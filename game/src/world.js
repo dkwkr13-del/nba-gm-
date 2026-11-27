@@ -87,6 +87,7 @@
       yos: 0, born: world.season - (base.age || 22),
     }, base);
     p.attrs.ovr = undefined; delete p.attrs.ovr;
+    if (!p.tend && p.attrs) p.tend = P.tendFromAttrs(p.attrs, p.pos, world.tendCal);
     world.players[id] = p;
     return p;
   }
@@ -241,6 +242,9 @@
   }
 
   function finishWorld(world, rng, opts) {
+    // calibrate attribute-derived tendencies to the real-record league means, then re-derive those players
+    world.tendCal = P.calibrateTend(Object.values(world.players));
+    for (const p of Object.values(world.players)) if (p.tend && p.tend.derived) p.tend = P.tendFromAttrs(p.attrs, p.pos, world.tendCal);
     G.CBA.rules(world, 2026);
     // Free-agent pool (fictional, labelled) so the market has depth from day one.
     for (let i = 0; i < 40; i++) {

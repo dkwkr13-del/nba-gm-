@@ -301,6 +301,10 @@ test(`Multi-season (${long ? 10 : 3} seasons): full loop, integrity each offseas
   }
   const first = w.history.seasons[0].avgOvr, last = w.history.seasons[w.history.seasons.length - 1].avgOvr;
   assert(Math.abs(last - first) < 2.0, `league talent drift ${first.toFixed(1)}→${last.toFixed(1)}`);
+  const t0 = w.history.seasons[0], tN = w.history.seasons[w.history.seasons.length - 1];
+  assert(Math.abs(tN.tpaShare - t0.tpaShare) < 0.04, `league 3PA share drift ${t0.tpaShare}→${tN.tpaShare}`);
+  assert(Math.abs(tN.avgUsgTend - t0.avgUsgTend) < 1.5, `usage tendency drift ${t0.avgUsgTend}→${tN.avgUsgTend}`);
+  out.push(`3PA share ${t0.tpaShare}→${tN.tpaShare}, usg ${t0.avgUsgTend}→${tN.avgUsgTend}`);
   const champs = new Set(w.history.champions.map(c => c.champion)).size;
   const tradeCount = w.ledger.filter(e => e.kind === 'trade').length;
   return out.join(' | ') + ` | distinct champions=${champs} trades=${tradeCount}`;
@@ -462,6 +466,63 @@ test('Realism: simulated stats, minutes, starts and shot diet track the real 3-s
   out.gs = r(ml.map(x => x.s.gs / x.s.gp), ml.map(x => x.p.role.start)); assert(out.gs >= 0.65, `starts r=${out.gs.toFixed(3)}`);
   const tl = lines.filter(x => x.p.tend); out.tpa = r(tl.map(x => x.s.tpa / Math.max(1, x.s.fga)), tl.map(x => x.p.tend.three)); assert(out.tpa >= 0.8, `3PA-rate r=${out.tpa.toFixed(3)}`);
   return `n=${lines.length} r(pts)=${out.pts.toFixed(3)} r(reb)=${out.reb.toFixed(3)} r(ast)=${out.ast.toFixed(3)} r(min)=${out.min.toFixed(3)} r(starts)=${out.gs.toFixed(3)} r(3PA rate)=${out.tpa.toFixed(3)}`;
+});
+
+// ---------------------------------------------------------------- tendency evolution (A)
+test('Tendencies: every active player has tendencies; attribute-derived ones are calibrated to the real-record league means', () => {
+  const w = newWorld('tnd');
+  const act = Object.values(w.players).filter(p => p.status === 'active');
+  assert(act.every(p => p.tend), 'player without tendencies');
+  const real = act.filter(p => !p.tend.derived), der = Object.values(w.players).filter(p => p.tend && p.tend.derived);
+  assert(der.length > 30, 'too few derived players to compare');
+  const m = (ps, k) => ps.reduce((a, p) => a + p.tend[k], 0) / ps.length;
+  const out = [];
+  // calibration check on the same players: calibrated attribute-derived tendencies reproduce the real league means
+  const calc = real.filter(p => p.attrs).map(p => ({ p, d: G.Players.tendFromAttrs(p.attrs, p.pos, w.tendCal) }));
+  for (const k of ['three', 'usg', 'ast', 'ftr', 'rim']) { const ratio = (calc.reduce((a, x) => a + x.d[k], 0) / calc.length) / m(real, k); out.push(`${k} ${ratio.toFixed(2)}`); assert(ratio > 0.9 && ratio < 1.1, `${k} calibrated/real = ${ratio.toFixed(2)}`); }
+  const du = m(der, 'usg'); assert(du > 10 && du < 24, 'derived usage mean ' + du);
+  return `real ${real.length}, derived ${der.length} (usg mean ${du.toFixed(1)}); calibrated/real: ${out.join(', ')}`;
+});
+
+test('Tendency evolution: veterans stretch out and dunk less; rising young starters gain usage; shares stay normalised', () => {
+  const w = newWorld('evo');
+  const P = G.Players;
+  const vet = G.util.deepClone(Object.values(w.players).find(p => p.tid && p.age >= 30 && p.tend && !p.tend.derived && p.tend.dunk > 0.03));
+  vet.age = 33;
+  const b1 = P.tendFromAttrs(vet.attrs, vet.pos, w.tendCal); const t0 = { ...vet.tend };
+  for (const k of ['spd', 'acc', 'vert', 'dunk']) vet.attrs[k] -= 4;
+  P.evolveTend(vet, b1, { season: 2026, ovrDelta: -2, rank: 4, cal: w.tendCal });
+  assert(vet.tend.three > t0.three, `vet 3PA share ${t0.three}→${vet.tend.three}`);
+  assert(vet.tend.dunk < t0.dunk, `vet dunk ${t0.dunk}→${vet.tend.dunk}`);
+  const kid = G.util.deepClone(Object.values(w.players).find(p => p.tid && p.age <= 22 && p.tend && p.tend.usg < 20));
+  const b2 = P.tendFromAttrs(kid.attrs, kid.pos, w.tendCal); const u0 = kid.tend.usg;
+  for (const k of ['layup', 'mid', 'three', 'handle', 'pass']) kid.attrs[k] += 5;
+  P.evolveTend(kid, b2, { season: 2026, ovrDelta: 4, rank: 1, cal: w.tendCal });
+  assert(kid.tend.usg > u0 + 1, `young riser usage ${u0}→${kid.tend.usg}`);
+  for (const p of [vet, kid]) { const sh = p.tend.three + p.tend.rim + p.tend.short + p.tend.mid; assert(Math.abs(sh - 1) < 0.01, 'shares not normalised ' + sh); }
+  assert(vet.tendHist && vet.tendHist.length === 1, 'history not recorded');
+  return `vet ${vet.name}: 3P share ${t0.three}→${vet.tend.three}, dunk ${t0.dunk}→${vet.tend.dunk}; young ${kid.name}: USG ${u0}→${kid.tend.usg}`;
+});
+
+test('Isolation: evolving one world never mutates the shared real-stat data used by the next new game', () => {
+  const a = newWorld('iso-a');
+  const pa = Object.values(a.players).find(p => p.tend && !p.tend.derived && p.role);
+  const key = G.Players.normName(pa.name);
+  const snap = JSON.stringify(G.REAL.players[key]);
+  pa.tend.three = 0.99; pa.tend.usg = 37; pa.role.mpg = 1; pa.statBasis.pts = -1;
+  assert(JSON.stringify(G.REAL.players[key]) === snap, 'G.REAL mutated through a world');
+  const b = newWorld('iso-b');
+  const pb = Object.values(b.players).find(p => p.name === pa.name);
+  assert(pb.tend.three !== 0.99 && pb.role.mpg !== 1, 'new world inherited mutated data');
+  return `${pa.name}: source data unchanged`;
+});
+
+test('Realism report: season-1 report compares the sim with the real record (r ≥ 0.85) and is archived', () => {
+  const w = seasonWorld; assert(w, 'needs season world');
+  const rr = G.History.realismReport(w, 2026);
+  assert(rr.n >= 300, 'n ' + rr.n);
+  assert(rr.r.pts >= 0.85 && rr.r.min >= 0.75, `r pts ${rr.r.pts} min ${rr.r.min}`);
+  return `n=${rr.n} r(pts)=${rr.r.pts.toFixed(3)} MAE(pts)=${rr.mae.pts} r(min)=${rr.r.min.toFixed(3)} MAE(min)=${rr.mae.min}`;
 });
 
 // ---------------------------------------------------------------- report

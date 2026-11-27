@@ -23,13 +23,31 @@
       const po = w.playoffs;
       if (!po || !po.rounds.length) body = '<p class="note">플레이오프가 아직 시작되지 않았습니다.</p>';
       else body = `<div class="bracket">${po.rounds.map((r, i) => `<div><h3>${['1라운드', '컨퍼런스 준결승', '컨퍼런스 결승', '파이널'][i]}</h3>${r.map(s => `<div class="series"><div class="${s.winner === s.hi ? 'w' : s.winner ? 'l' : ''}">(${s.hiSeed}) ${UI.abbr(s.hi)} ${s.w[0]}</div><div class="${s.winner === s.lo ? 'w' : s.winner ? 'l' : ''}">(${s.loSeed}) ${UI.abbr(s.lo)} ${s.w[1]}</div></div>`).join('')}</div>`).join('')}</div>${po.champion ? `<p>🏆 챔피언: <b>${esc(w.teams[po.champion].name)}</b></p>` : ''}`;
+    } else if (S.seasonTab === 'realism') {
+      const hist = (w.history.realism || []).slice().reverse();
+      const live = w.phase === 'regular' || w.phase === 'playin' || w.phase === 'playoffs' ? G.History.realismReport(w) : null;
+      const opts = (live ? [{ key: 'live', label: `${seasonLabel(w.season)} (진행 중)`, rep: live }] : []).concat(hist.map(h => ({ key: String(h.season), label: seasonLabel(h.season), rep: h })));
+      const sel = opts.find(o => o.key === S.realSeason) || opts[0];
+      if (!sel) body = '<p class="note">시즌을 진행하면 실제 기록 대비 리포트가 생성됩니다.</p>';
+      else {
+        const rp = sel.rep;
+        const fmtR = v => v == null ? '—' : v.toFixed(3);
+        const row = x => `<tr class="${x.tid === w.userTid ? 'me' : ''}"><td class="name">${w.players[x.pid] ? UI.pname(w.players[x.pid]) : esc(x.name)}</td><td>${UI.abbr(x.tid)}</td><td class="n">${x.gp}</td>${['pts', 'reb', 'ast', 'min'].map(k => { const d = x.real[k] == null ? null : x.sim[k] - x.real[k]; return `<td class="n">${x.sim[k]}</td><td class="n muted">${x.real[k] == null ? '—' : x.real[k]}</td><td class="n ${d == null ? '' : Math.abs(d) >= (k === 'min' ? 8 : 5) ? 'err' : ''}">${d == null ? '' : (d > 0 ? '+' : '') + d.toFixed(1)}</td>`; }).join('')}</tr>`;
+        const head = `<thead><tr><th>선수</th><th>팀</th><th class="n">G</th>${['득점', '리바운드', '어시스트', '출전'].map(l => `<th class="n">${l} 시뮬</th><th class="n">실제</th><th class="n">차이</th>`).join('')}</tr></thead>`;
+        const mine = rp.rows.filter(x => x.tid === w.userTid);
+        const gaps = rp.rows.slice().sort((a, b) => Math.abs(b.sim.pts - b.real.pts) - Math.abs(a.sim.pts - a.real.pts)).slice(0, 20);
+        body = `<div class="row"><label class="f">시즌<select id="realSel" data-bind="realSeason">${opts.map(o => `<option value="${o.key}" ${o === sel ? 'selected' : ''}>${o.label}</option>`).join('')}</select></label><span class="note">기준: 능력치 산정에 쓴 실제 3시즌 가중 기록(Basketball-Reference). 게임 연차가 지날수록 성장·노쇠·이적으로 차이가 커지는 것이 정상입니다 (기준 대비 ${rp.yearsFromBase}년 경과).</span></div>
+          <div class="kpis"><div class="kpi"><div class="k">비교 선수</div><div class="v">${rp.n}</div></div>${['pts', 'reb', 'ast', 'min'].map(k => `<div class="kpi"><div class="k">${{ pts: '득점', reb: '리바운드', ast: '어시스트', min: '출전시간' }[k]} 상관 r</div><div class="v">${fmtR(rp.r[k])}</div><div class="s">평균 절대 오차 ${rp.mae[k] == null ? '—' : rp.mae[k]}</div></div>`).join('')}</div>
+          <section class="panel"><header><h3>우리 팀</h3></header>${mine.length ? `<div class="tw"><table>${head}<tbody>${mine.map(row).join('')}</tbody></table></div>` : '<p class="note">실제 기록이 있는 우리 팀 선수가 없습니다.</p>'}</section>
+          <section class="panel"><header><h3>득점 차이가 큰 선수</h3><span class="note">대부분 역할·출전시간 변화에서 발생</span></header><div class="tw"><table>${head}<tbody>${gaps.map(row).join('')}</tbody></table></div></section>`;
+      }
     } else {
       const tot = G.Season.teamTotals(w, w.userTid);
       const gs = Object.values(w.games).filter(g => !g.playoffs && g.gid.startsWith('G' + w.season));
       const ppg = gs.length ? gs.reduce((s, g) => s + g.hs + g.as, 0) / (2 * gs.length) : 0;
       body = `<section class="panel"><header><h3>리그 지표 (경기 로그 집계)</h3></header><div class="kpis"><div class="kpi"><div class="k">경기</div><div class="v">${gs.length}</div></div><div class="kpi"><div class="k">평균 득점</div><div class="v">${ppg.toFixed(1)}</div></div><div class="kpi"><div class="k">우리 팀 FG%</div><div class="v">${tot.fga ? (tot.fgm / tot.fga * 100).toFixed(1) : '—'}</div></div><div class="kpi"><div class="k">우리 팀 3PA/G</div><div class="v">${tot.gp ? (tot.tpa / tot.gp).toFixed(1) : '—'}</div></div><div class="kpi"><div class="k">기록 검증 오류</div><div class="v ${(w.validation || []).length ? 'err' : 'ok'}">${(w.validation || []).length}</div></div></div></section>`;
     }
-    return `${UI.head('경기·시즌', `${seasonLabel(w.season)} · ${G.Game.PHASE_KO[w.phase]} · 모든 경기는 동일한 포제션 엔진으로 시뮬레이션됩니다.`)}${tabs('seasonTab', [['standings', '순위'], ['schedule', '일정·결과'], ['leaders', '부문 리더'], ['playoffs', '플레이오프'], ['metrics', '지표']])}${body}`;
+    return `${UI.head('경기·시즌', `${seasonLabel(w.season)} · ${G.Game.PHASE_KO[w.phase]} · 모든 경기는 동일한 포제션 엔진으로 시뮬레이션됩니다.`)}${tabs('seasonTab', [['standings', '순위'], ['schedule', '일정·결과'], ['leaders', '부문 리더'], ['playoffs', '플레이오프'], ['realism', '실제 대비'], ['metrics', '지표']])}${body}`;
   };
 
   // ---------------- Player DB

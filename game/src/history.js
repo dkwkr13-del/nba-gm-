@@ -86,6 +86,12 @@
   }
 
   function archiveSeason(world) {
+    const rr = realismReport(world);
+    world.history.realism = world.history.realism || [];
+    // keep summary + user-team rows + 30 largest scoring gaps (save size)
+    const gap = rr.rows.slice().sort((a, b) => Math.abs(b.sim.pts - b.real.pts) - Math.abs(a.sim.pts - a.real.pts)).slice(0, 30);
+    const mine = rr.rows.filter(x => x.tid === world.userTid);
+    world.history.realism.push({ ...rr, rows: [...new Map(mine.concat(gap).map(x => [x.pid, x])).values()] });
     const stand = G.Season.standings(world).map(r => ({ tid: r.tid, w: r.w, l: r.l }));
     const po = world.playoffs;
     const summary = {
@@ -94,6 +100,9 @@
       payrolls: Object.fromEntries(Object.keys(world.teams).map(tid => [tid, CBA.payroll(world, tid)])),
       leaders: leaders(world), avgAge: avgAge(world), avgOvr: avgOvr(world),
       ppg: leaguePPG(world), validationErrors: (world.validation || []).length,
+      tpaShare: (() => { let a = 0, f = 0; for (const x of seasonLines(world, world.season)) { a += x.s.tpa; f += x.s.fga; } return f ? +(a / f).toFixed(3) : 0; })(),
+      avgUsgTend: (() => { const ps = Object.values(world.players).filter(p => p.status === 'active' && p.tid && p.tend); return +(ps.reduce((a, p) => a + p.tend.usg, 0) / Math.max(1, ps.length)).toFixed(2); })(),
+      realismR: (() => { const r = realismReport(world); return { pts: r.r.pts != null ? +r.r.pts.toFixed(3) : null, n: r.n }; })(),
     };
     world.history.seasons.push(summary);
     for (const tid of Object.keys(world.teams)) { const r = stand.find(x => x.tid === tid); world.teams[tid].history.push({ season: world.season, w: r.w, l: r.l, strategy: world.teams[tid].strategy, coach: world.teams[tid].coachId, champion: po && po.champion === tid }); }
@@ -113,5 +122,21 @@
     return gs.length ? gs.reduce((s, g) => s + g.hs + g.as, 0) / (2 * gs.length) : 0;
   }
 
-  G.History = { perGame, seasonLines, awards, finals, finances, archiveSeason, leaders, impact, avgAge, avgOvr, leaguePPG };
+  // Sim-vs-real report: compares a simulated season with the real 3-season record each player's ratings came from.
+  function realismReport(world, season = world.season) {
+    const all = seasonLines(world, season);
+    const maxGp = all.reduce((m, x) => Math.max(m, x.s.gp), 0);
+    const minGp = Math.max(3, Math.min(20, Math.floor(maxGp * 0.5)));
+    const ls = all.filter(x => x.s.gp >= minGp && x.p.statBasis);
+    const corr = (xs, ys) => { const n = xs.length; if (n < 3) return null; const mx = xs.reduce((a, b) => a + b) / n, my = ys.reduce((a, b) => a + b) / n; let a = 0, b = 0, c = 0; xs.forEach((x, i) => { a += (x - mx) * (ys[i] - my); b += (x - mx) ** 2; c += (ys[i] - my) ** 2; }); return b && c ? a / Math.sqrt(b * c) : null; };
+    const rows = ls.map(x => ({ pid: x.p.id, name: x.p.name, tid: x.s.tid, age: x.p.age, gp: x.s.gp,
+      sim: { pts: +x.pg.pts.toFixed(1), reb: +x.pg.reb.toFixed(1), ast: +x.pg.ast.toFixed(1), min: +x.pg.min.toFixed(1), tpr: x.s.fga ? +(x.s.tpa / x.s.fga).toFixed(3) : 0 },
+      real: { pts: x.p.statBasis.pts, reb: x.p.statBasis.trb, ast: x.p.statBasis.ast, min: x.p.statBasis.role ? x.p.statBasis.role.mpg : null, tpr: x.p.tend && !x.p.tend.derived && x.p.tendHist && x.p.tendHist.length ? x.p.tendHist[0].three : (x.p.tend ? x.p.tend.three : null) } }));
+    const pick = k => rows.filter(r => r.real[k] != null);
+    const r = {}, mae = {};
+    for (const k of ['pts', 'reb', 'ast', 'min']) { const rr = pick(k); r[k] = corr(rr.map(x => x.sim[k]), rr.map(x => x.real[k])); mae[k] = rr.length ? +(rr.reduce((a, x) => a + Math.abs(x.sim[k] - x.real[k]), 0) / rr.length).toFixed(2) : null; }
+    return { season, n: rows.length, r, mae, rows, yearsFromBase: season - 2026 };
+  }
+
+  G.History = { realismReport, perGame, seasonLines, awards, finals, finances, archiveSeason, leaders, impact, avgAge, avgOvr, leaguePPG };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

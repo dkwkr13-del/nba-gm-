@@ -52,6 +52,13 @@
     return after - before;
   }
 
+  function teamRank(world, p) {
+    if (!p.tid) return null;
+    const ids = world.teamRoster[p.tid] || [];
+    const me = P.ovrOf(p.attrs);
+    return ids.filter(id => id !== p.id && P.ovrOf(world.players[id].attrs) > me).length;
+  }
+
   function retirementChance(world, p) {
     const o = P.ovrOf(p.attrs);
     const age = p.age;
@@ -90,11 +97,28 @@
     G.FA.applyExtensions(world, old);
     // 1) Development & aging for everyone (based on the season that ended)
     let deltas = [];
+    const ANCHOR = ['three', 'rim', 'short', 'mid', 'usg', 'ast', 'ftr', 'dunk'];
+    const evolved = [];
+    const meanOf = list => { const m = {}; for (const k of ANCHOR) m[k] = list.reduce((a, p) => a + p.tend[k], 0) / Math.max(1, list.length); return m; };
+    const activePool = () => Object.values(world.players).filter(p => p.status === 'active' && p.tend);
+    const before = meanOf(activePool());
     for (const id in world.players) {
       const p = world.players[id];
       if (p.status === 'retired') continue;
       if (p.status === 'prospect') continue;
-      deltas.push(developPlayer(world, p, rng));
+      if (p.tend) evolved.push(p);
+      const impliedBefore = p.tend ? P.tendFromAttrs(p.attrs, p.pos, world.tendCal) : null;
+      const dv = developPlayer(world, p, rng);
+      deltas.push(dv);
+      if (impliedBefore) P.evolveTend(p, impliedBefore, { season: old, ovrDelta: dv, rank: teamRank(world, p), cal: world.tendCal });
+    }
+    // League-norm anchor: individual tendencies evolve, but the league-wide mean of each tendency is held constant
+    // (no simulated league-wide style trend yet). Shares are renormalised afterwards.
+    const after = meanOf(activePool());
+    for (const p of evolved) {
+      for (const k of ANCHOR) p.tend[k] = Math.max(0, p.tend[k] - (after[k] - before[k]));
+      const sh = p.tend.three + p.tend.rim + p.tend.short + p.tend.mid || 1;
+      for (const k of ['three', 'rim', 'short', 'mid']) p.tend[k] = +(p.tend[k] / sh).toFixed(3);
     }
     // 2) Options for the season about to start (old+1)
     const next = old + 1;

@@ -165,7 +165,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
 </style></head><body><div id="root"><p style="padding:24px">불러오는 중…</p></div><script>// Core utilities: seeded RNG with serializable state, IDs, ledger, helpers.
 (function (G) {
   'use strict';
-  const VERSION = { game: '0.4.0', save: 1, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.5.0', save: 1, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -716,6 +716,58 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     return { three: t3 / s, mid: tm / s, rim: ti / s, post: tp / s, usage: clamp(0.5 + (Math.max(c.inside, c.shoot) * 0.6 + a.handle * 0.2 + 0.2 * c.play - 60) / 52 + (a.siq - 65) / 400, 0.2, 1.45), passer: c.play / 70 };
   }
 
+  // ---- Tendencies on the real-stat scale (shares of FGA, USG%, AST%, ...). Derived from attributes when no record exists.
+  // Ratio real/derived league means (computed from 460 real-stat players; recomputed per world in calibrateTend).
+  const DEFAULT_TEND_CAL = { three: 1.395, rim: 0.736, short: 1.03, mid: 0.82, usg: 1.392, ast: 1.169, tov: 1.023, ftr: 1.898, dunk: 1.406, orb: 0.988, drb: 1.198, stl: 1.134, blk: 0.949 };
+  function tendFromAttrs(a, pos, cal) {
+    const raw = rawTendFromAttrs(a, pos);
+    const c = cal || DEFAULT_TEND_CAL;
+    for (const k of Object.keys(c)) raw[k] = raw[k] * c[k];
+    const s = raw.three + raw.rim + raw.short + raw.mid; for (const k of ['three', 'rim', 'short', 'mid']) raw[k] = +(raw[k] / s).toFixed(3);
+    for (const k of ['usg', 'ast', 'tov', 'ftr', 'dunk', 'orb', 'drb', 'stl', 'blk']) raw[k] = +raw[k].toFixed(3);
+    return raw;
+  }
+  function calibrateTend(players) {
+    const ps = players.filter(p => p.tend && !p.tend.derived && p.attrs);
+    if (ps.length < 50) return { ...DEFAULT_TEND_CAL };
+    const out = {};
+    for (const k of Object.keys(DEFAULT_TEND_CAL)) { const r = ps.reduce((a, p) => a + p.tend[k], 0) / ps.length; const d = ps.reduce((a, p) => a + rawTendFromAttrs(p.attrs, p.pos)[k], 0) / ps.length; out[k] = +(r / Math.max(1e-6, d)).toFixed(3); }
+    return out;
+  }
+  function rawTendFromAttrs(a, pos) {
+    const t = tendencies(a);
+    const big = /C/.test(pos) || pos === 'PF';
+    return {
+      three: +(t.three).toFixed(3), rim: +(t.rim * 0.72).toFixed(3), short: +(t.rim * 0.28 + t.post).toFixed(3), mid: +(t.mid).toFixed(3),
+      usg: +(20 * Math.pow(t.usage / 0.8, 1 / 1.05)).toFixed(2), ast: +clamp((a.pass - 40) * 0.6, 3, 45).toFixed(2), tov: +clamp(12 + (62 - a.handle) * 0.06, 7, 20).toFixed(2),
+      ftr: +clamp(0.16 + (a.layup + a.dunk - 140) / 500 + (big ? 0.05 : 0), 0.08, 0.6).toFixed(3), dunk: +clamp((a.dunk - 45) / 300 + (big ? 0.04 : 0), 0, 0.45).toFixed(3),
+      orb: +clamp((a.oreb - 20) * 0.17, 0.5, 16).toFixed(2), drb: +clamp((a.dreb - 25) * 0.4, 5, 32).toFixed(2), stl: +clamp(a.stl * 0.025, 0.5, 3.2).toFixed(2),
+      blk: +clamp((a.blk - 20) * 0.06, 0.1, 9).toFixed(2), pf: 4, astd3: 0.85, derived: true,
+    };
+  }
+  const TEND_KEYS = ['three', 'rim', 'short', 'mid', 'usg', 'ast', 'tov', 'ftr', 'dunk', 'orb', 'drb', 'stl', 'blk'];
+  // Season-to-season evolution: (1) carry the change implied by attribute growth/decline, (2) age effects,
+  // (3) team role pressure on usage, (4) slow regression toward what the current skills imply. Shares renormalised.
+  function evolveTend(p, impliedBefore, ctx = {}) {
+    if (!p.tend) return;
+    const T = p.tend, now = tendFromAttrs(p.attrs, p.pos, ctx.cal), age = p.age;
+    const prev = { three: T.three, usg: T.usg, ast: T.ast, rim: T.rim };
+    for (const k of TEND_KEYS) {
+      const d = now[k] - impliedBefore[k];
+      T[k] = T[k] + d * 0.8 + (now[k] - T[k]) * 0.06;
+    }
+    if (age >= 30) { T.three += 0.010; T.rim -= 0.008; T.dunk *= 0.88; T.ftr *= 0.97; }
+    if (age >= 32) { T.usg -= 0.5; T.orb *= 0.95; }
+    if (age <= 24 && ctx.ovrDelta > 1) T.usg += 0.4 * Math.min(3, ctx.ovrDelta);
+    if (ctx.rank != null) { const roleUsg = ctx.rank <= 1 ? 27 : ctx.rank <= 3 ? 22 : ctx.rank <= 7 ? 18 : 15; T.usg += (roleUsg - T.usg) * 0.12; }
+    T.three = clamp(T.three, 0, 0.92); T.rim = clamp(T.rim, 0.02, 0.85); T.short = clamp(T.short, 0.02, 0.6); T.mid = clamp(T.mid, 0, 0.6);
+    const s = T.three + T.rim + T.short + T.mid; for (const k of ['three', 'rim', 'short', 'mid']) T[k] = +(T[k] / s).toFixed(3);
+    T.usg = +clamp(T.usg, 8, 38).toFixed(2); T.ast = +clamp(T.ast, 2, 50).toFixed(2); T.tov = +clamp(T.tov, 5, 22).toFixed(2); T.ftr = +clamp(T.ftr, 0.05, 0.8).toFixed(3); T.dunk = +clamp(T.dunk, 0, 0.6).toFixed(3);
+    for (const k of ['orb', 'drb', 'stl', 'blk']) T[k] = +clamp(T[k], 0.1, 40).toFixed(2);
+    (p.tendHist = p.tendHist || []).push({ season: ctx.season, three: prev.three, usg: prev.usg, ast: prev.ast, rim: prev.rim });
+    if (p.tendHist.length > 20) p.tendHist.shift();
+  }
+
   // ---- Real-stat ratings (tools/build-ratings.py → G.REAL). Profile from 1st/2nd-tier stat percentiles; level fitted to the impact target.
   function normName(n) { return String(n).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/ (jr|sr)\.?$/, '').replace(/ (iii|ii|iv)$/, '').replace(/[^a-z]/g, ''); }
   const REAL_SCALE = { a: 1.24, b: -23.5 }; // maps the stat impact target onto the engine's calibrated OVR scale (league mean ~70, MVP ~98)
@@ -726,9 +778,9 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const base = {}; for (const k of ATTRS) base[k] = R.attrs[k];
     let lo = -30, hi = 30, a = null;
     for (let it = 0; it < 22; it++) { const s = (lo + hi) / 2; a = {}; for (const k of ATTRS) a[k] = clamp(Math.round(base[k] + s), 1, 99); if (ovrOf(a) < target) lo = s; else hi = s; }
-    return { attrs: a, target, basis: R.basis, mp: R.mp, g: R.g, seasons: R.seasons, tend: R.tend, role: R.role };
+    return { attrs: a, target, basis: { ...R.basis }, mp: R.mp, g: R.g, seasons: R.seasons.slice(), tend: { ...R.tend }, role: { ...R.role } }; // copies: worlds must never share/mutate G.REAL
   }
-  G.Players = { normName, realRating, REAL_SCALE, ARCH, ARCH_KO, GKEYS, pickArchetype, ATTRS, ATTR_KO, GROUPS, ATHLETIC, BODY, fromSourceRatings, composites, ovrRaw, ovrOf, archetype, genAttrs, genName, genHidden, genPersonality, bodyFor, tendencies, primaryPos, COUNTRIES, OVR: { A: OVR_A, B: OVR_B } };
+  G.Players = { tendFromAttrs, rawTendFromAttrs, calibrateTend, DEFAULT_TEND_CAL, evolveTend, TEND_KEYS, normName, realRating, REAL_SCALE, ARCH, ARCH_KO, GKEYS, pickArchetype, ATTRS, ATTR_KO, GROUPS, ATHLETIC, BODY, fromSourceRatings, composites, ovrRaw, ovrOf, archetype, genAttrs, genName, genHidden, genPersonality, bodyFor, tendencies, primaryPos, COUNTRIES, OVR: { A: OVR_A, B: OVR_B } };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -1841,6 +1893,13 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     return after - before;
   }
 
+  function teamRank(world, p) {
+    if (!p.tid) return null;
+    const ids = world.teamRoster[p.tid] || [];
+    const me = P.ovrOf(p.attrs);
+    return ids.filter(id => id !== p.id && P.ovrOf(world.players[id].attrs) > me).length;
+  }
+
   function retirementChance(world, p) {
     const o = P.ovrOf(p.attrs);
     const age = p.age;
@@ -1879,11 +1938,28 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     G.FA.applyExtensions(world, old);
     // 1) Development & aging for everyone (based on the season that ended)
     let deltas = [];
+    const ANCHOR = ['three', 'rim', 'short', 'mid', 'usg', 'ast', 'ftr', 'dunk'];
+    const evolved = [];
+    const meanOf = list => { const m = {}; for (const k of ANCHOR) m[k] = list.reduce((a, p) => a + p.tend[k], 0) / Math.max(1, list.length); return m; };
+    const activePool = () => Object.values(world.players).filter(p => p.status === 'active' && p.tend);
+    const before = meanOf(activePool());
     for (const id in world.players) {
       const p = world.players[id];
       if (p.status === 'retired') continue;
       if (p.status === 'prospect') continue;
-      deltas.push(developPlayer(world, p, rng));
+      if (p.tend) evolved.push(p);
+      const impliedBefore = p.tend ? P.tendFromAttrs(p.attrs, p.pos, world.tendCal) : null;
+      const dv = developPlayer(world, p, rng);
+      deltas.push(dv);
+      if (impliedBefore) P.evolveTend(p, impliedBefore, { season: old, ovrDelta: dv, rank: teamRank(world, p), cal: world.tendCal });
+    }
+    // League-norm anchor: individual tendencies evolve, but the league-wide mean of each tendency is held constant
+    // (no simulated league-wide style trend yet). Shares are renormalised afterwards.
+    const after = meanOf(activePool());
+    for (const p of evolved) {
+      for (const k of ANCHOR) p.tend[k] = Math.max(0, p.tend[k] - (after[k] - before[k]));
+      const sh = p.tend.three + p.tend.rim + p.tend.short + p.tend.mid || 1;
+      for (const k of ['three', 'rim', 'short', 'mid']) p.tend[k] = +(p.tend[k] / sh).toFixed(3);
     }
     // 2) Options for the season about to start (old+1)
     const next = old + 1;
@@ -3217,6 +3293,12 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   }
 
   function archiveSeason(world) {
+    const rr = realismReport(world);
+    world.history.realism = world.history.realism || [];
+    // keep summary + user-team rows + 30 largest scoring gaps (save size)
+    const gap = rr.rows.slice().sort((a, b) => Math.abs(b.sim.pts - b.real.pts) - Math.abs(a.sim.pts - a.real.pts)).slice(0, 30);
+    const mine = rr.rows.filter(x => x.tid === world.userTid);
+    world.history.realism.push({ ...rr, rows: [...new Map(mine.concat(gap).map(x => [x.pid, x])).values()] });
     const stand = G.Season.standings(world).map(r => ({ tid: r.tid, w: r.w, l: r.l }));
     const po = world.playoffs;
     const summary = {
@@ -3225,6 +3307,9 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       payrolls: Object.fromEntries(Object.keys(world.teams).map(tid => [tid, CBA.payroll(world, tid)])),
       leaders: leaders(world), avgAge: avgAge(world), avgOvr: avgOvr(world),
       ppg: leaguePPG(world), validationErrors: (world.validation || []).length,
+      tpaShare: (() => { let a = 0, f = 0; for (const x of seasonLines(world, world.season)) { a += x.s.tpa; f += x.s.fga; } return f ? +(a / f).toFixed(3) : 0; })(),
+      avgUsgTend: (() => { const ps = Object.values(world.players).filter(p => p.status === 'active' && p.tid && p.tend); return +(ps.reduce((a, p) => a + p.tend.usg, 0) / Math.max(1, ps.length)).toFixed(2); })(),
+      realismR: (() => { const r = realismReport(world); return { pts: r.r.pts != null ? +r.r.pts.toFixed(3) : null, n: r.n }; })(),
     };
     world.history.seasons.push(summary);
     for (const tid of Object.keys(world.teams)) { const r = stand.find(x => x.tid === tid); world.teams[tid].history.push({ season: world.season, w: r.w, l: r.l, strategy: world.teams[tid].strategy, coach: world.teams[tid].coachId, champion: po && po.champion === tid }); }
@@ -3244,7 +3329,23 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     return gs.length ? gs.reduce((s, g) => s + g.hs + g.as, 0) / (2 * gs.length) : 0;
   }
 
-  G.History = { perGame, seasonLines, awards, finals, finances, archiveSeason, leaders, impact, avgAge, avgOvr, leaguePPG };
+  // Sim-vs-real report: compares a simulated season with the real 3-season record each player's ratings came from.
+  function realismReport(world, season = world.season) {
+    const all = seasonLines(world, season);
+    const maxGp = all.reduce((m, x) => Math.max(m, x.s.gp), 0);
+    const minGp = Math.max(3, Math.min(20, Math.floor(maxGp * 0.5)));
+    const ls = all.filter(x => x.s.gp >= minGp && x.p.statBasis);
+    const corr = (xs, ys) => { const n = xs.length; if (n < 3) return null; const mx = xs.reduce((a, b) => a + b) / n, my = ys.reduce((a, b) => a + b) / n; let a = 0, b = 0, c = 0; xs.forEach((x, i) => { a += (x - mx) * (ys[i] - my); b += (x - mx) ** 2; c += (ys[i] - my) ** 2; }); return b && c ? a / Math.sqrt(b * c) : null; };
+    const rows = ls.map(x => ({ pid: x.p.id, name: x.p.name, tid: x.s.tid, age: x.p.age, gp: x.s.gp,
+      sim: { pts: +x.pg.pts.toFixed(1), reb: +x.pg.reb.toFixed(1), ast: +x.pg.ast.toFixed(1), min: +x.pg.min.toFixed(1), tpr: x.s.fga ? +(x.s.tpa / x.s.fga).toFixed(3) : 0 },
+      real: { pts: x.p.statBasis.pts, reb: x.p.statBasis.trb, ast: x.p.statBasis.ast, min: x.p.statBasis.role ? x.p.statBasis.role.mpg : null, tpr: x.p.tend && !x.p.tend.derived && x.p.tendHist && x.p.tendHist.length ? x.p.tendHist[0].three : (x.p.tend ? x.p.tend.three : null) } }));
+    const pick = k => rows.filter(r => r.real[k] != null);
+    const r = {}, mae = {};
+    for (const k of ['pts', 'reb', 'ast', 'min']) { const rr = pick(k); r[k] = corr(rr.map(x => x.sim[k]), rr.map(x => x.real[k])); mae[k] = rr.length ? +(rr.reduce((a, x) => a + Math.abs(x.sim[k] - x.real[k]), 0) / rr.length).toFixed(2) : null; }
+    return { season, n: rows.length, r, mae, rows, yearsFromBase: season - 2026 };
+  }
+
+  G.History = { realismReport, perGame, seasonLines, awards, finals, finances, archiveSeason, leaders, impact, avgAge, avgOvr, leaguePPG };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -3476,6 +3577,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       yos: 0, born: world.season - (base.age || 22),
     }, base);
     p.attrs.ovr = undefined; delete p.attrs.ovr;
+    if (!p.tend && p.attrs) p.tend = P.tendFromAttrs(p.attrs, p.pos, world.tendCal);
     world.players[id] = p;
     return p;
   }
@@ -3630,6 +3732,9 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   }
 
   function finishWorld(world, rng, opts) {
+    // calibrate attribute-derived tendencies to the real-record league means, then re-derive those players
+    world.tendCal = P.calibrateTend(Object.values(world.players));
+    for (const p of Object.values(world.players)) if (p.tend && p.tend.derived) p.tend = P.tendFromAttrs(p.attrs, p.pos, world.tendCal);
     G.CBA.rules(world, 2026);
     // Free-agent pool (fictional, labelled) so the market has depth from day one.
     for (let i = 0; i < 40; i++) {
@@ -4257,7 +4362,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       <div class="row">${mine ? `<button class="btn" data-a="to-trade" data-id="${p.id}">트레이드 블록</button>${c && c.end === w.season && !p.extension && w.phase === 'regular' ? `<button class="btn" data-a="ext-open" data-id="${p.id}">연장 협상</button>` : ''}${c && (c.options || []).some(o => o.kind === 'TO' && o.season === w.season + 1 && !o.decided) ? `<button class="btn" data-a="decline-to" data-id="${p.id}">${p.userDeclineTO === w.season + 1 ? '팀 옵션 행사로 되돌리기' : '다음 시즌 팀 옵션 거부 예약'}</button>` : ''}` : ''}${p.tid && !mine ? `<button class="btn pri" data-a="to-trade" data-id="${p.id}">트레이드 문의</button>` : ''}${fa ? `<button class="btn pri" data-a="fa-open" data-id="${p.id}">FA 제안</button>` : ''}${!S.compare.includes(p.id) ? `<button class="btn" data-a="cmp-add" data-id="${p.id}">비교에 추가</button>` : ''}</div>
       ${S.ext && S.ext.pid === p.id ? extForm(w, p) : ''}
       ${p.statBasis ? `<p class="note">능력치 산정 근거 (Basketball-Reference ${p.statBasis.seasons.map(y => seasonLabel(Number(y))).join(' + ')}, ${p.statBasis.g}경기 ${p.statBasis.mp}분): ${p.statBasis.pts}점 ${p.statBasis.trb}리바 ${p.statBasis.ast}어시 · TS ${(p.statBasis.ts * 100).toFixed(1)}% · USG ${p.statBasis.usg}% · PER ${p.statBasis.per} · BPM ${p.statBasis.bpm} · WS/48 ${p.statBasis.ws48} — 슈팅 위치·어시스트·리바운드·스틸·블록 비율 백분위로 프로필, 영향력(BPM·출전시간)으로 수준 산정. 게임 시작 이후 변화는 게임 내 성장으로 결정됩니다.</p>` : ''}
-      ${p.tend ? `<p class="note">플레이 성향 (기록 기반): 슛 분포 3점 ${(p.tend.three * 100).toFixed(0)}% · 림(0-3ft) ${(p.tend.rim * 100).toFixed(0)}% · 근거리(3-10ft) ${(p.tend.short * 100).toFixed(0)}% · 미드 ${(p.tend.mid * 100).toFixed(0)}% · 사용률 ${p.tend.usg.toFixed(1)}% · 어시스트율 ${p.tend.ast.toFixed(1)}% · 턴오버율 ${p.tend.tov.toFixed(1)}% · 자유투 유도 ${p.tend.ftr.toFixed(2)} · 덩크 비중 ${(p.tend.dunk * 100).toFixed(0)}% · 공/수 리바운드율 ${p.tend.orb.toFixed(1)}/${p.tend.drb.toFixed(1)}%${p.role ? ` · 최근 역할 ${p.role.mpg}분, 선발 ${(p.role.start * 100).toFixed(0)}%` : ''}</p>` : '<p class="note">플레이 성향: 기록이 없어 능력치에서 추정</p>'}
+      ${p.tend ? `<p class="note">플레이 성향: 슛 분포 3점 ${(p.tend.three * 100).toFixed(0)}% · 림(0-3ft) ${(p.tend.rim * 100).toFixed(0)}% · 근거리(3-10ft) ${(p.tend.short * 100).toFixed(0)}% · 미드 ${(p.tend.mid * 100).toFixed(0)}% · 사용률 ${p.tend.usg.toFixed(1)}% · 어시스트율 ${p.tend.ast.toFixed(1)}% · 턴오버율 ${p.tend.tov.toFixed(1)}% · 자유투 유도 ${p.tend.ftr.toFixed(2)} · 덩크 비중 ${(p.tend.dunk * 100).toFixed(0)}% · 공/수 리바운드율 ${p.tend.orb.toFixed(1)}/${p.tend.drb.toFixed(1)}%${p.role ? ` · 최근 역할 ${p.role.mpg}분, 선발 ${(p.role.start * 100).toFixed(0)}%` : ''}${p.tend.derived ? ' · (기록 없음: 능력치에서 환산)' : ''}${p.tendHist && p.tendHist.length ? ` · 변화: ${p.tendHist.map(h => `${seasonLabel(h.season)} 3점 ${(h.three * 100).toFixed(0)}%/USG ${h.usg.toFixed(0)}`).join(' → ')} → 현재 3점 ${(p.tend.three * 100).toFixed(0)}%/USG ${p.tend.usg.toFixed(0)}` : ''}</p>` : ''}
       <div class="attrs">${groups}</div>
       <section><h3>시즌 기록</h3><div class="tw"><table><thead><tr><th>시즌</th><th>팀</th><th class="n">G</th><th class="n">GS</th><th class="n">MIN</th><th class="n">PTS</th><th class="n">REB</th><th class="n">AST</th><th class="n">STL</th><th class="n">BLK</th><th class="n">TOV</th><th class="n">FG%</th><th class="n">3P%</th><th class="n">FT%</th><th class="n">TS%</th><th class="n">+/-</th></tr></thead><tbody>${statRows || '<tr><td colspan="16" class="note">이 게임에서 기록된 경기가 없습니다.</td></tr>'}</tbody></table></div>
       <p class="note">통산(정규): ${tot.gp}경기 ${tot.pts}득점 ${tot.reb}리바운드 ${tot.ast}어시스트 · 수상: ${p.awards.map(a => `${seasonLabel(a.season)} ${a.award}`).join(', ') || '없음'}</p></section>
@@ -4586,13 +4691,31 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       const po = w.playoffs;
       if (!po || !po.rounds.length) body = '<p class="note">플레이오프가 아직 시작되지 않았습니다.</p>';
       else body = `<div class="bracket">${po.rounds.map((r, i) => `<div><h3>${['1라운드', '컨퍼런스 준결승', '컨퍼런스 결승', '파이널'][i]}</h3>${r.map(s => `<div class="series"><div class="${s.winner === s.hi ? 'w' : s.winner ? 'l' : ''}">(${s.hiSeed}) ${UI.abbr(s.hi)} ${s.w[0]}</div><div class="${s.winner === s.lo ? 'w' : s.winner ? 'l' : ''}">(${s.loSeed}) ${UI.abbr(s.lo)} ${s.w[1]}</div></div>`).join('')}</div>`).join('')}</div>${po.champion ? `<p>🏆 챔피언: <b>${esc(w.teams[po.champion].name)}</b></p>` : ''}`;
+    } else if (S.seasonTab === 'realism') {
+      const hist = (w.history.realism || []).slice().reverse();
+      const live = w.phase === 'regular' || w.phase === 'playin' || w.phase === 'playoffs' ? G.History.realismReport(w) : null;
+      const opts = (live ? [{ key: 'live', label: `${seasonLabel(w.season)} (진행 중)`, rep: live }] : []).concat(hist.map(h => ({ key: String(h.season), label: seasonLabel(h.season), rep: h })));
+      const sel = opts.find(o => o.key === S.realSeason) || opts[0];
+      if (!sel) body = '<p class="note">시즌을 진행하면 실제 기록 대비 리포트가 생성됩니다.</p>';
+      else {
+        const rp = sel.rep;
+        const fmtR = v => v == null ? '—' : v.toFixed(3);
+        const row = x => `<tr class="${x.tid === w.userTid ? 'me' : ''}"><td class="name">${w.players[x.pid] ? UI.pname(w.players[x.pid]) : esc(x.name)}</td><td>${UI.abbr(x.tid)}</td><td class="n">${x.gp}</td>${['pts', 'reb', 'ast', 'min'].map(k => { const d = x.real[k] == null ? null : x.sim[k] - x.real[k]; return `<td class="n">${x.sim[k]}</td><td class="n muted">${x.real[k] == null ? '—' : x.real[k]}</td><td class="n ${d == null ? '' : Math.abs(d) >= (k === 'min' ? 8 : 5) ? 'err' : ''}">${d == null ? '' : (d > 0 ? '+' : '') + d.toFixed(1)}</td>`; }).join('')}</tr>`;
+        const head = `<thead><tr><th>선수</th><th>팀</th><th class="n">G</th>${['득점', '리바운드', '어시스트', '출전'].map(l => `<th class="n">${l} 시뮬</th><th class="n">실제</th><th class="n">차이</th>`).join('')}</tr></thead>`;
+        const mine = rp.rows.filter(x => x.tid === w.userTid);
+        const gaps = rp.rows.slice().sort((a, b) => Math.abs(b.sim.pts - b.real.pts) - Math.abs(a.sim.pts - a.real.pts)).slice(0, 20);
+        body = `<div class="row"><label class="f">시즌<select id="realSel" data-bind="realSeason">${opts.map(o => `<option value="${o.key}" ${o === sel ? 'selected' : ''}>${o.label}</option>`).join('')}</select></label><span class="note">기준: 능력치 산정에 쓴 실제 3시즌 가중 기록(Basketball-Reference). 게임 연차가 지날수록 성장·노쇠·이적으로 차이가 커지는 것이 정상입니다 (기준 대비 ${rp.yearsFromBase}년 경과).</span></div>
+          <div class="kpis"><div class="kpi"><div class="k">비교 선수</div><div class="v">${rp.n}</div></div>${['pts', 'reb', 'ast', 'min'].map(k => `<div class="kpi"><div class="k">${{ pts: '득점', reb: '리바운드', ast: '어시스트', min: '출전시간' }[k]} 상관 r</div><div class="v">${fmtR(rp.r[k])}</div><div class="s">평균 절대 오차 ${rp.mae[k] == null ? '—' : rp.mae[k]}</div></div>`).join('')}</div>
+          <section class="panel"><header><h3>우리 팀</h3></header>${mine.length ? `<div class="tw"><table>${head}<tbody>${mine.map(row).join('')}</tbody></table></div>` : '<p class="note">실제 기록이 있는 우리 팀 선수가 없습니다.</p>'}</section>
+          <section class="panel"><header><h3>득점 차이가 큰 선수</h3><span class="note">대부분 역할·출전시간 변화에서 발생</span></header><div class="tw"><table>${head}<tbody>${gaps.map(row).join('')}</tbody></table></div></section>`;
+      }
     } else {
       const tot = G.Season.teamTotals(w, w.userTid);
       const gs = Object.values(w.games).filter(g => !g.playoffs && g.gid.startsWith('G' + w.season));
       const ppg = gs.length ? gs.reduce((s, g) => s + g.hs + g.as, 0) / (2 * gs.length) : 0;
       body = `<section class="panel"><header><h3>리그 지표 (경기 로그 집계)</h3></header><div class="kpis"><div class="kpi"><div class="k">경기</div><div class="v">${gs.length}</div></div><div class="kpi"><div class="k">평균 득점</div><div class="v">${ppg.toFixed(1)}</div></div><div class="kpi"><div class="k">우리 팀 FG%</div><div class="v">${tot.fga ? (tot.fgm / tot.fga * 100).toFixed(1) : '—'}</div></div><div class="kpi"><div class="k">우리 팀 3PA/G</div><div class="v">${tot.gp ? (tot.tpa / tot.gp).toFixed(1) : '—'}</div></div><div class="kpi"><div class="k">기록 검증 오류</div><div class="v ${(w.validation || []).length ? 'err' : 'ok'}">${(w.validation || []).length}</div></div></div></section>`;
     }
-    return `${UI.head('경기·시즌', `${seasonLabel(w.season)} · ${G.Game.PHASE_KO[w.phase]} · 모든 경기는 동일한 포제션 엔진으로 시뮬레이션됩니다.`)}${tabs('seasonTab', [['standings', '순위'], ['schedule', '일정·결과'], ['leaders', '부문 리더'], ['playoffs', '플레이오프'], ['metrics', '지표']])}${body}`;
+    return `${UI.head('경기·시즌', `${seasonLabel(w.season)} · ${G.Game.PHASE_KO[w.phase]} · 모든 경기는 동일한 포제션 엔진으로 시뮬레이션됩니다.`)}${tabs('seasonTab', [['standings', '순위'], ['schedule', '일정·결과'], ['leaders', '부문 리더'], ['playoffs', '플레이오프'], ['realism', '실제 대비'], ['metrics', '지표']])}${body}`;
   };
 
   // ---------------- Player DB

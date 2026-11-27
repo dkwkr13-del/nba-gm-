@@ -149,6 +149,58 @@
     return { three: t3 / s, mid: tm / s, rim: ti / s, post: tp / s, usage: clamp(0.5 + (Math.max(c.inside, c.shoot) * 0.6 + a.handle * 0.2 + 0.2 * c.play - 60) / 52 + (a.siq - 65) / 400, 0.2, 1.45), passer: c.play / 70 };
   }
 
+  // ---- Tendencies on the real-stat scale (shares of FGA, USG%, AST%, ...). Derived from attributes when no record exists.
+  // Ratio real/derived league means (computed from 460 real-stat players; recomputed per world in calibrateTend).
+  const DEFAULT_TEND_CAL = { three: 1.395, rim: 0.736, short: 1.03, mid: 0.82, usg: 1.392, ast: 1.169, tov: 1.023, ftr: 1.898, dunk: 1.406, orb: 0.988, drb: 1.198, stl: 1.134, blk: 0.949 };
+  function tendFromAttrs(a, pos, cal) {
+    const raw = rawTendFromAttrs(a, pos);
+    const c = cal || DEFAULT_TEND_CAL;
+    for (const k of Object.keys(c)) raw[k] = raw[k] * c[k];
+    const s = raw.three + raw.rim + raw.short + raw.mid; for (const k of ['three', 'rim', 'short', 'mid']) raw[k] = +(raw[k] / s).toFixed(3);
+    for (const k of ['usg', 'ast', 'tov', 'ftr', 'dunk', 'orb', 'drb', 'stl', 'blk']) raw[k] = +raw[k].toFixed(3);
+    return raw;
+  }
+  function calibrateTend(players) {
+    const ps = players.filter(p => p.tend && !p.tend.derived && p.attrs);
+    if (ps.length < 50) return { ...DEFAULT_TEND_CAL };
+    const out = {};
+    for (const k of Object.keys(DEFAULT_TEND_CAL)) { const r = ps.reduce((a, p) => a + p.tend[k], 0) / ps.length; const d = ps.reduce((a, p) => a + rawTendFromAttrs(p.attrs, p.pos)[k], 0) / ps.length; out[k] = +(r / Math.max(1e-6, d)).toFixed(3); }
+    return out;
+  }
+  function rawTendFromAttrs(a, pos) {
+    const t = tendencies(a);
+    const big = /C/.test(pos) || pos === 'PF';
+    return {
+      three: +(t.three).toFixed(3), rim: +(t.rim * 0.72).toFixed(3), short: +(t.rim * 0.28 + t.post).toFixed(3), mid: +(t.mid).toFixed(3),
+      usg: +(20 * Math.pow(t.usage / 0.8, 1 / 1.05)).toFixed(2), ast: +clamp((a.pass - 40) * 0.6, 3, 45).toFixed(2), tov: +clamp(12 + (62 - a.handle) * 0.06, 7, 20).toFixed(2),
+      ftr: +clamp(0.16 + (a.layup + a.dunk - 140) / 500 + (big ? 0.05 : 0), 0.08, 0.6).toFixed(3), dunk: +clamp((a.dunk - 45) / 300 + (big ? 0.04 : 0), 0, 0.45).toFixed(3),
+      orb: +clamp((a.oreb - 20) * 0.17, 0.5, 16).toFixed(2), drb: +clamp((a.dreb - 25) * 0.4, 5, 32).toFixed(2), stl: +clamp(a.stl * 0.025, 0.5, 3.2).toFixed(2),
+      blk: +clamp((a.blk - 20) * 0.06, 0.1, 9).toFixed(2), pf: 4, astd3: 0.85, derived: true,
+    };
+  }
+  const TEND_KEYS = ['three', 'rim', 'short', 'mid', 'usg', 'ast', 'tov', 'ftr', 'dunk', 'orb', 'drb', 'stl', 'blk'];
+  // Season-to-season evolution: (1) carry the change implied by attribute growth/decline, (2) age effects,
+  // (3) team role pressure on usage, (4) slow regression toward what the current skills imply. Shares renormalised.
+  function evolveTend(p, impliedBefore, ctx = {}) {
+    if (!p.tend) return;
+    const T = p.tend, now = tendFromAttrs(p.attrs, p.pos, ctx.cal), age = p.age;
+    const prev = { three: T.three, usg: T.usg, ast: T.ast, rim: T.rim };
+    for (const k of TEND_KEYS) {
+      const d = now[k] - impliedBefore[k];
+      T[k] = T[k] + d * 0.8 + (now[k] - T[k]) * 0.06;
+    }
+    if (age >= 30) { T.three += 0.010; T.rim -= 0.008; T.dunk *= 0.88; T.ftr *= 0.97; }
+    if (age >= 32) { T.usg -= 0.5; T.orb *= 0.95; }
+    if (age <= 24 && ctx.ovrDelta > 1) T.usg += 0.4 * Math.min(3, ctx.ovrDelta);
+    if (ctx.rank != null) { const roleUsg = ctx.rank <= 1 ? 27 : ctx.rank <= 3 ? 22 : ctx.rank <= 7 ? 18 : 15; T.usg += (roleUsg - T.usg) * 0.12; }
+    T.three = clamp(T.three, 0, 0.92); T.rim = clamp(T.rim, 0.02, 0.85); T.short = clamp(T.short, 0.02, 0.6); T.mid = clamp(T.mid, 0, 0.6);
+    const s = T.three + T.rim + T.short + T.mid; for (const k of ['three', 'rim', 'short', 'mid']) T[k] = +(T[k] / s).toFixed(3);
+    T.usg = +clamp(T.usg, 8, 38).toFixed(2); T.ast = +clamp(T.ast, 2, 50).toFixed(2); T.tov = +clamp(T.tov, 5, 22).toFixed(2); T.ftr = +clamp(T.ftr, 0.05, 0.8).toFixed(3); T.dunk = +clamp(T.dunk, 0, 0.6).toFixed(3);
+    for (const k of ['orb', 'drb', 'stl', 'blk']) T[k] = +clamp(T[k], 0.1, 40).toFixed(2);
+    (p.tendHist = p.tendHist || []).push({ season: ctx.season, three: prev.three, usg: prev.usg, ast: prev.ast, rim: prev.rim });
+    if (p.tendHist.length > 20) p.tendHist.shift();
+  }
+
   // ---- Real-stat ratings (tools/build-ratings.py → G.REAL). Profile from 1st/2nd-tier stat percentiles; level fitted to the impact target.
   function normName(n) { return String(n).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/ (jr|sr)\.?$/, '').replace(/ (iii|ii|iv)$/, '').replace(/[^a-z]/g, ''); }
   const REAL_SCALE = { a: 1.24, b: -23.5 }; // maps the stat impact target onto the engine's calibrated OVR scale (league mean ~70, MVP ~98)
@@ -159,7 +211,7 @@
     const base = {}; for (const k of ATTRS) base[k] = R.attrs[k];
     let lo = -30, hi = 30, a = null;
     for (let it = 0; it < 22; it++) { const s = (lo + hi) / 2; a = {}; for (const k of ATTRS) a[k] = clamp(Math.round(base[k] + s), 1, 99); if (ovrOf(a) < target) lo = s; else hi = s; }
-    return { attrs: a, target, basis: R.basis, mp: R.mp, g: R.g, seasons: R.seasons, tend: R.tend, role: R.role };
+    return { attrs: a, target, basis: { ...R.basis }, mp: R.mp, g: R.g, seasons: R.seasons.slice(), tend: { ...R.tend }, role: { ...R.role } }; // copies: worlds must never share/mutate G.REAL
   }
-  G.Players = { normName, realRating, REAL_SCALE, ARCH, ARCH_KO, GKEYS, pickArchetype, ATTRS, ATTR_KO, GROUPS, ATHLETIC, BODY, fromSourceRatings, composites, ovrRaw, ovrOf, archetype, genAttrs, genName, genHidden, genPersonality, bodyFor, tendencies, primaryPos, COUNTRIES, OVR: { A: OVR_A, B: OVR_B } };
+  G.Players = { tendFromAttrs, rawTendFromAttrs, calibrateTend, DEFAULT_TEND_CAL, evolveTend, TEND_KEYS, normName, realRating, REAL_SCALE, ARCH, ARCH_KO, GKEYS, pickArchetype, ATTRS, ATTR_KO, GROUPS, ATHLETIC, BODY, fromSourceRatings, composites, ovrRaw, ovrOf, archetype, genAttrs, genName, genHidden, genPersonality, bodyFor, tendencies, primaryPos, COUNTRIES, OVR: { A: OVR_A, B: OVR_B } };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

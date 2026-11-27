@@ -25,6 +25,10 @@ const path = require('path');
   await page.click('[data-a="sim"][data-days="7"]');
   await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeout: 60000 });
   results.push('after-week: ' + (await page.$eval('.board', e => e.innerText)).replace(/\s+/g, ' '));
+  // realism tab (live report during the season)
+  await page.click('.nav [data-a="nav"][data-v="season"]');
+  await page.click('[data-a="tab"][data-k="seasonTab"][data-v="realism"]');
+  results.push('realism tab: ' + (await page.$eval('main', e => { const k = e.querySelector('.kpis'); return k ? k.innerText.replace(/\s+/g, ' ').slice(0, 120) : 'none'; })));
   // box score from home
   await page.click('.nav [data-a="nav"][data-v="home"]');
   const box = await page.$('[data-a="box"]');
