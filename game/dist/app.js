@@ -1,7 +1,7 @@
 // Core utilities: seeded RNG with serializable state, IDs, ledger, helpers.
 (function (G) {
   'use strict';
-  const VERSION = { game: '0.7.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.8.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -551,12 +551,14 @@
   const ARCH_KO = { 'floor-general': '플로어 제너럴', 'scoring-guard': '득점형 가드', '3d-guard': '3&D 가드', 'slasher-guard': '돌파형 가드', 'shot-creator': '샷 크리에이터', '3d-wing': '3&D 윙', slasher: '슬래셔', 'combo-guard': '콤보 가드', 'point-forward': '포인트 포워드', 'athletic-wing': '운동능력 윙', 'stretch-four': '스트레치 4', 'power-forward': '파워 포워드', 'defensive-forward': '수비형 포워드', 'rim-protector': '림 프로텍터', 'stretch-big': '스트레치 빅', 'post-scorer': '포스트 스코어러', 'playmaking-big': '플레이메이킹 빅' };
   function pickArchetype(rng, pos) { const list = Object.keys(ARCH[primaryPos(pos)] || ARCH.SF); return rng.pick(list); }
 
+  const GEN_CAL = { shoot: -2.2, inside: -1.6, intD: 3.4, reb: -2.2, play: 1.2, perD: -0.8 };
   function genAttrs(rng, pos, targetOvr, flavor = 0, archKey = null) {
     const pp = primaryPos(pos);
     const t = TEMPLATES[pp] || TEMPLATES.SF;
     const arch = (ARCH[pp] || ARCH.SF)[archKey] || (ARCH[pp] || ARCH.SF)[archKey = pickArchetype(rng, pos)];
     const off = {};
-    for (const [g, keys] of Object.entries(GKEYS)) { const v = (arch[g] || 0) + rng.normal(0, 2.5) + (g === 'ath' ? flavor : 0); for (const k of keys) off[k] = v; }
+    // GEN_CAL: offsets that make generated profiles match real-stat profiles at equal OVR (measured: shoot +1.7, inside +1.2, intD −2.6, reb +1.8 before calibration)
+    for (const [g, keys] of Object.entries(GKEYS)) { const v = (arch[g] || 0) + (GEN_CAL[g] || 0) + rng.normal(0, 2.5) + (g === 'ath' ? flavor : 0); for (const k of keys) off[k] = v; }
     const noise = {}; for (const k of ATTRS) noise[k] = t[k] + (off[k] || 0) + rng.normal(0, 3);
     // Strengths stretch more than weaknesses as the target rises (stars are elite at their thing, not at everything).
     const shape = (base, k) => { const n = noise[k]; const stretch = n > 0 ? 1 + Math.max(0, base - 65) / 60 : 1 - Math.max(0, base - 65) / 120; return base + n * stretch; };

@@ -1,6 +1,6 @@
 {
   "name": "nba-gm-franchise-architect",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "description": "NBA GM front-office simulation (single-page web game)",
   "scripts": {
@@ -9,6 +9,7 @@
     "build": "node tools/build.js",
     "test": "node tests/run.js",
     "test:long": "node tests/run.js --long",
+    "longrun": "node tests/longrun.js 30 lr1,lr2,lr3",
     "test:ui": "node tools/build.js && node tests/ui-smoke.js"
   }
 }
