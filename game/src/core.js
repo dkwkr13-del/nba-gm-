@@ -1,0 +1,90 @@
+// Core utilities: seeded RNG with serializable state, IDs, ledger, helpers.
+(function (G) {
+  'use strict';
+  const VERSION = { game: '0.1.0', save: 1, engine: 'match-poss-1', rules: 'cba2023-v1' };
+
+  // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
+  class RNG {
+    constructor(seed) {
+      if (Array.isArray(seed)) { this.s = seed.slice(); return; }
+      let h = 1779033703 ^ String(seed).length;
+      const str = String(seed);
+      for (let i = 0; i < str.length; i++) { h = Math.imul(h ^ str.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19); }
+      const next = () => { h = Math.imul(h ^ (h >>> 16), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return (h ^= h >>> 16) >>> 0; };
+      this.s = [next(), next(), next(), next()];
+      for (let i = 0; i < 15; i++) this.next();
+    }
+    next() {
+      let [a, b, c, d] = this.s;
+      a >>>= 0; b >>>= 0; c >>>= 0; d >>>= 0;
+      let t = (a + b) | 0; a = b ^ (b >>> 9); b = (c + (c << 3)) | 0; c = (c << 21) | (c >>> 11); d = (d + 1) | 0; t = (t + d) | 0; c = (c + t) | 0;
+      this.s = [a, b, c, d];
+      return (t >>> 0) / 4294967296;
+    }
+    state() { return this.s.slice(); }
+    int(lo, hi) { return lo + Math.floor(this.next() * (hi - lo + 1)); }
+    range(lo, hi) { return lo + this.next() * (hi - lo); }
+    chance(p) { return this.next() < p; }
+    pick(arr) { return arr[Math.floor(this.next() * arr.length)]; }
+    normal(mu = 0, sd = 1) { let u = 0, v = 0; while (u === 0) u = this.next(); while (v === 0) v = this.next(); return mu + sd * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+    weighted(items, wfn) {
+      let tot = 0; const ws = items.map(x => { const w = Math.max(0, wfn(x)); tot += w; return w; });
+      if (tot <= 0) return items[Math.floor(this.next() * items.length)];
+      let r = this.next() * tot;
+      for (let i = 0; i < items.length; i++) { r -= ws[i]; if (r <= 0) return items[i]; }
+      return items[items.length - 1];
+    }
+    shuffle(arr) { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(this.next() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; }
+  }
+
+  // Stable hash -> [0,1) used for deterministic per-observer noise without storing it.
+  function hash01(...parts) {
+    let h = 2166136261;
+    const s = parts.join('|');
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+    h ^= h >>> 13; h = Math.imul(h, 1274126177); h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+  }
+  function hashNormal(...parts) {
+    const u = Math.max(1e-9, hash01(...parts, 'a')), v = hash01(...parts, 'b');
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+  }
+
+  const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+  const round = (x, d = 0) => { const f = 10 ** d; return Math.round(x * f) / f; };
+  const sum = arr => arr.reduce((a, b) => a + b, 0);
+  const avg = arr => arr.length ? sum(arr) / arr.length : 0;
+  const deepClone = o => JSON.parse(JSON.stringify(o));
+  const fmtM = x => (x < 0 ? '-' : '') + '$' + (Math.abs(x) / 1e6).toFixed(Math.abs(x) >= 1e8 ? 1 : 2) + 'M';
+  const seasonLabel = y => `${y - 1}-${String(y).slice(2)}`;
+
+  function nextId(world, prefix) {
+    world.counters[prefix] = (world.counters[prefix] || 0) + 1;
+    return `${prefix}${world.counters[prefix]}`;
+  }
+
+  // Append-only ledger of confirmed events. Corrections are new entries of kind 'audit'.
+  function ledger(world, kind, data) {
+    const e = { id: nextId(world, 'E'), seq: world.ledger.length, season: world.season, day: world.day, phase: world.phase, kind, ...data };
+    world.ledger.push(e);
+    return e;
+  }
+
+  function news(world, text, opts = {}) {
+    const n = { id: nextId(world, 'N'), season: world.season, day: world.day, text, teams: opts.teams || [], tag: opts.tag || 'league', status: opts.status || 'confirmed', important: !!opts.important };
+    world.news.unshift(n);
+    if (world.news.length > 600) world.news.length = 600;
+    return n;
+  }
+
+  // Live RNG kept off the serialized world; its state is written to world.rngState on save.
+  function rngOf(world) {
+    if (!world._rng) Object.defineProperty(world, '_rng', { value: new RNG(world.rngState || world.seed), writable: true, enumerable: false, configurable: true });
+    return world._rng;
+  }
+  function syncRng(world) { if (world._rng) world.rngState = world._rng.state(); }
+
+  G.rngOf = rngOf; G.syncRng = syncRng;
+  G.VERSION = VERSION; G.RNG = RNG; G.hash01 = hash01; G.hashNormal = hashNormal;
+  G.util = { clamp, round, sum, avg, deepClone, fmtM, seasonLabel, nextId, ledger, news };
+})(globalThis.NBAGM = globalThis.NBAGM || {});

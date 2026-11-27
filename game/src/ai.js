@@ -1,0 +1,208 @@
+// Independent team AI (strategy, roster management, coach hiring/firing) and owner model (goals, GM evaluation, firing).
+(function (G) {
+  'use strict';
+  const { clamp, ledger, news, nextId, fmtM } = G.util;
+  const CBA = G.CBA;
+
+  // Strategy is re-assessed from the team's OWN observed view of its roster, age, record and cap state.
+  function assessStrategy(world, tid, initial = false) {
+    const t = world.teams[tid];
+    const r = G.Value.teamRating(world, tid, tid, 60);
+    const ps = world.teamRoster[tid].map(id => world.players[id]).filter(p => p.contract && p.contract.type !== 'twoway');
+    const top = ps.map(p => ({ p, o: G.Scouting.obsOvr(world, tid, p) })).sort((a, b) => b.o - a.o).slice(0, 5);
+    const coreAge = top.length ? top.reduce((s, x) => s + x.p.age, 0) / top.length : 26;
+    const st = world.standingsCache && world.standingsCache[tid];
+    const pct = st && st.w + st.l >= 20 ? st.w / (st.w + st.l) : null;
+    const prev = t.strategy;
+    let s, reason;
+    const hasStar = top.some(x => x.o >= 88);
+    if (((r >= 80 || (hasStar && r >= 78.5)) && (pct == null || pct >= 0.5)) || (pct != null && pct >= 0.63)) { s = 'contend'; reason = `로스터 평가 ${r.toFixed(1)}${hasStar ? ', 슈퍼스타 보유' : ''}`; }
+    else if (r <= 75 || (coreAge <= 24 && r < 77.5) || (pct != null && pct < 0.33)) { s = 'rebuild'; reason = `로스터 평가 ${r.toFixed(1)}, 핵심 평균 나이 ${coreAge.toFixed(1)}${pct != null ? `, 승률 ${(pct * 100).toFixed(0)}%` : ''}`; }
+    else { s = 'retool'; reason = `중위권 평가 ${r.toFixed(1)}`; }
+    if (s === 'rebuild' && pct != null && pct >= 0.5) { s = 'retool'; reason += ' · 승률 5할 이상'; }
+    // owner influence: impatient, win-hungry owners resist rebuilds
+    if (s === 'rebuild' && t.owner.winDesire > 0.8 && t.owner.patience < 0.35 && r > 74) { s = 'retool'; reason += ' · 구단주가 리빌딩 반대'; }
+    if (s === 'contend' && t.owner.wealth < 0.2 && CBA.capStatus(world, tid).level === 'apron2') { s = 'retool'; reason += ' · 구단주 재정 한계'; }
+    if (tid === world.userTid) { t.aiStrategyView = { s, reason }; if (!t.strategy || initial) t.strategy = s; return s; }
+    t.strategy = s; t.strategyReason = reason;
+    if (!initial && prev && prev !== s) {
+      news(world, `${t.name}, 운영 방향 전환: ${label(prev)} → ${label(s)} (${reason})`, { teams: [tid], tag: 'strategy' });
+      ledger(world, 'strategy', { tid, from: prev, to: s, reason });
+    }
+    return s;
+  }
+  function label(s) { return { contend: '윈나우', retool: '리툴링', rebuild: '리빌딩' }[s] || s; }
+
+  function dailyAI(world) {
+    const rng = G.rngOf(world);
+    if (world.phase !== 'regular') return;
+    if (world.day <= world.calendar.tradeDeadline) {
+      if (rng.chance(world.day > world.calendar.tradeDeadline - 10 ? 0.8 : 0.35)) G.Trade.aiMarket(world, world.day > world.calendar.tradeDeadline - 10 ? 4 : 2);
+      if (rng.chance(0.03) && !Object.values(world.trades).some(t => t.status === 'awaiting-user')) G.Trade.aiOfferToUser(world);
+    }
+    if (world.day % 20 === 10) for (const tid of Object.keys(world.teams)) assessStrategy(world, tid);
+    G.FA.aiExtensions(world);
+    // in-season FA: fill short rosters with minimum deals
+    if (world.day % 7 === 0) for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) fillRoster(world, tid, 13);
+    // decisions for the user's inbox are produced by other modules
+  }
+
+  // AI roster compliance: fill to `min` with min contracts, trim to 15 before the season by waiving lowest value.
+  function fillRoster(world, tid, min = 14) {
+    let rc = CBA.rosterCounts(world, tid);
+    const season = G.FA.signingSeason(world);
+    let guard = 0;
+    while (rc.standard < min && guard++ < 15) {
+      const fa = world.freeAgents.map(id => world.players[id]).filter(p => p.status === 'fa').map(p => ({ p, o: G.Scouting.obsOvr(world, tid, p) })).sort((a, b) => b.o - a.o);
+      let signed = false;
+      for (const c of fa.slice(0, 25)) {
+        const mn = CBA.minSalary(world, c.p.yos || 0, season);
+        const o = { id: nextId(world, 'O'), pid: c.p.id, tid, salaries: [mn], years: 1, startSeason: season, type: 'min', status: 'pending', day: world.day, faDay: world.faDay || 0 };
+        world.offers[o.id] = o;
+        if (G.FA.sign(world, o)) { signed = true; break; }
+      }
+      if (!signed) break;
+      rc = CBA.rosterCounts(world, tid);
+    }
+  }
+  function trimRoster(world, tid, max = 15) {
+    let rc = CBA.rosterCounts(world, tid);
+    while (rc.standard > max) {
+      const ps = world.teamRoster[tid].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway').map(p => ({ p, v: G.Value.playerValue(world, tid, p, { taxAware: false }) - (p.contract.guaranteed === false ? 0.05 : 0) })).sort((a, b) => a.v - b.v);
+      G.FA.waive(world, tid, ps[0].p.id);
+      rc = CBA.rosterCounts(world, tid);
+    }
+    // two-way limit
+    const tw = world.teamRoster[tid].map(id => world.players[id]).filter(p => p.contract.type === 'twoway');
+    while (tw.length > 3) G.FA.waive(world, tid, tw.pop().id);
+  }
+
+  // AI renounces cap holds for free agents it does not value, at FA start.
+  function renounceHolds(world) {
+    for (const id of world.freeAgents) {
+      const p = world.players[id];
+      if (!p.lastTid || p.lastTid === world.userTid) continue;
+      const v = G.Value.playerValue(world, p.lastTid, { ...p, contract: { start: world.season, end: world.season + 1, salaries: [G.FA.asking(world, p), G.FA.asking(world, p)], type: 'vet' } }, { taxAware: false });
+      if (v < 0) p.renounced = true;
+    }
+  }
+
+  // Coaching carousel after the season
+  function coachCarousel(world) {
+    const rng = G.rngOf(world);
+    for (const tid of Object.keys(world.teams)) {
+      const t = world.teams[tid];
+      const c = world.coaches[t.coachId];
+      const st = world.standingsCache[tid] || { w: 41, l: 41 };
+      if (!c) continue;
+      c.record.w += st.w; c.record.l += st.l;
+      c.tenure = (c.tenure || 0) + 1;
+      c.history.push({ season: world.season, tid, w: st.w, l: st.l });
+      if (tid === world.userTid) continue; // the user decides about their own coach
+      const pct = st.w / Math.max(1, st.w + st.l);
+      const expected = t.strategy === 'contend' ? 0.58 : t.strategy === 'retool' ? 0.45 : 0.3;
+      if (pct < expected - 0.12 && c.tenure >= 2 && rng.chance(0.55 + (1 - t.owner.patience) * 0.3)) {
+        fireCoach(world, tid, `기대 이하 성적 (${st.w}-${st.l})`);
+        hireBestCoach(world, tid);
+      }
+    }
+  }
+  function fireCoach(world, tid, reason) {
+    const t = world.teams[tid]; const c = world.coaches[t.coachId];
+    if (!c) return;
+    c.tid = null; t.coachId = null;
+    news(world, `${t.name}, 감독 ${c.name} 경질 (${reason})`, { teams: [tid], tag: 'staff', important: tid === world.userTid });
+    ledger(world, 'coach-fired', { tid, coach: c.id, reason });
+  }
+  function hireBestCoach(world, tid, coachId = null) {
+    const rng = G.rngOf(world);
+    const t = world.teams[tid];
+    let pool = Object.values(world.coaches).filter(c => !c.tid && !c.retired);
+    while (pool.length < 5) pool.push(G.World.makeCoach(world, rng, {}));
+    const c = coachId ? world.coaches[coachId] : pool.sort((a, b) => (b.quality + G.hashNormal('fit', tid, b.id) * 8) - (a.quality + G.hashNormal('fit', tid, a.id) * 8))[0];
+    if (!c || c.tid) return null;
+    c.tid = tid; c.tenure = 0; t.coachId = c.id;
+    news(world, `${t.name}, 신임 감독 ${c.name} 선임`, { teams: [tid], tag: 'staff' });
+    ledger(world, 'coach-hired', { tid, coach: c.id });
+    return c;
+  }
+
+  // ---------------- Owner
+  function setGoals(world) {
+    for (const tid of Object.keys(world.teams)) {
+      const t = world.teams[tid];
+      const s = tid === world.userTid ? (t.aiStrategyView ? t.aiStrategyView.s : t.strategy) : t.strategy;
+      const r = CBA.rules(world);
+      const wins = s === 'contend' ? 50 : s === 'retool' ? 41 : 28;
+      t.goals = {
+        season: world.season, wins: Math.round(wins + (t.owner.winDesire - 0.5) * 8), playoffs: s !== 'rebuild',
+        budget: Math.round(r.tax + t.owner.taxTolerance * (r.apron2 - r.tax) * 1.3), development: s === 'rebuild' ? '유망주 출전시간·성장' : null,
+        text: s === 'contend' ? '우승 경쟁 — 플레이오프 2라운드 이상' : s === 'retool' ? '플레이오프 진출 경쟁' : '유망주 육성과 자산 축적',
+      };
+    }
+  }
+
+  function evaluateGM(world) {
+    const tid = world.userTid; const t = world.teams[tid]; const g = t.goals;
+    const st = world.standingsCache[tid] || { w: 0, l: 0 };
+    const po = world.playoffs;
+    let madePO = false, roundsWon = 0;
+    if (po) for (let i = 0; i < po.rounds.length; i++) for (const s of po.rounds[i]) if (s.hi === tid || s.lo === tid) { madePO = true; if (s.winner === tid) roundsWon = i + 1; }
+    const champion = po && po.champion === tid;
+    const pay = CBA.payroll(world, tid);
+    const tax = CBA.luxuryTax(world, tid);
+    let score = 0; const notes = [];
+    score += (st.w - g.wins) * 0.9; notes.push(`승리 ${st.w} / 목표 ${g.wins}`);
+    if (g.playoffs) { score += madePO ? 6 : -8; notes.push(madePO ? '플레이오프 진출' : '플레이오프 실패'); }
+    score += roundsWon * 4 + (champion ? 12 : 0);
+    if (pay > g.budget) { const over = (pay - g.budget) / 1e6; score -= over * 0.35 * (1 - t.owner.taxTolerance); notes.push(`예산 초과 ${fmtM(pay - g.budget)}`); }
+    if (tax > 0) notes.push(`사치세 ${fmtM(tax)}`);
+    if (g.development) {
+      const young = world.teamRoster[tid].map(id => world.players[id]).filter(p => p.age <= 23);
+      const grow = young.reduce((s, p) => s + (p.lastDelta || 0), 0);
+      score += clamp(grow * 0.3, -4, 6); notes.push(`유망주 성장 합계 ${grow >= 0 ? '+' : ''}${grow}`);
+    }
+    const trust0 = world.gm.ownerTrust;
+    world.gm.ownerTrust = clamp(Math.round(world.gm.ownerTrust + score * (0.6 + t.owner.meddling * 0.4)), 0, 100);
+    world.gm.record.w += st.w; world.gm.record.l += st.l; if (madePO) world.gm.record.playoffs++; if (champion) world.gm.record.titles++;
+    const ev = { season: world.season, tid, w: st.w, l: st.l, madePO, roundsWon, champion, payroll: pay, tax, trustBefore: trust0, trustAfter: world.gm.ownerTrust, notes };
+    world.gm.evals = world.gm.evals || []; world.gm.evals.push(ev);
+    const tenure = world.season - world.gm.jobs[world.gm.jobs.length - 1].from + 1;
+    if (world.gm.ownerTrust < 22 && tenure >= 2) { fireUserGM(world, '구단주 신뢰 상실'); ev.fired = true; }
+    else world.inbox.push({ id: nextId(world, 'I'), kind: 'owner-review', text: `구단주 시즌 평가: 신뢰도 ${trust0} → ${world.gm.ownerTrust} (${notes.join(', ')})`, stop: !!world.settings.notify.owner, day: world.day, season: world.season });
+    return ev;
+  }
+
+  function fireUserGM(world, reason) {
+    const tid = world.userTid;
+    const job = world.gm.jobs[world.gm.jobs.length - 1]; job.to = world.season; job.reason = reason;
+    world.gm.fired = true;
+    news(world, `${world.teams[tid].name}, GM ${world.gm.name} 경질 (${reason})`, { teams: [tid], tag: 'gm', important: true });
+    ledger(world, 'gm-fired', { tid, reason });
+    // AI GM takes over that team
+    const g = G.World.makeGM(world, G.rngOf(world), tid); world.teams[tid].gmId = g.id;
+    world.jobOffers = openJobs(world);
+    world.inbox.push({ id: nextId(world, 'I'), kind: 'fired', text: `경질되었습니다. GM 커리어 화면에서 다른 구단의 제안을 검토하거나 휴식할 수 있습니다.`, stop: true, day: world.day, season: world.season });
+  }
+
+  function openJobs(world) {
+    const rep = world.gm.record.titles * 10 + world.gm.record.playoffs * 3 + world.gm.ownerTrust / 5;
+    const teams = Object.values(world.teams).filter(t => t.tid !== world.userTid).map(t => ({ tid: t.tid, s: (world.standingsCache[t.tid] || { w: 41 }).w })).sort((a, b) => a.s - b.s);
+    const n = rep > 20 ? 4 : 2;
+    return teams.slice(0, 8).filter((x, i) => i % 2 === 0).slice(0, n).map(x => x.tid);
+  }
+  function takeJob(world, tid) {
+    if (!world.jobOffers || !world.jobOffers.includes(tid)) return false;
+    const old = world.teams[tid].gmId; if (world.gms[old]) world.gms[old].tid = null;
+    world.userTid = tid; world.gm.tid = tid; world.gm.fired = false; world.gm.ownerTrust = 55;
+    world.gm.jobs.push({ tid, from: world.season + (world.phase === 'draft' ? 1 : 0), to: null });
+    world.jobOffers = null;
+    news(world, `${world.gm.name}, ${world.teams[tid].name}의 새 GM으로 부임`, { teams: [tid], tag: 'gm', important: true });
+    ledger(world, 'gm-hired', { tid });
+    setGoals(world);
+    return true;
+  }
+
+  G.AI = { assessStrategy, dailyAI, fillRoster, trimRoster, renounceHolds, coachCarousel, fireCoach, hireBestCoach, label };
+  G.Owner = { setGoals, evaluateGM, fireUserGM, openJobs, takeJob };
+})(globalThis.NBAGM = globalThis.NBAGM || {});

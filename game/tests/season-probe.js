@@ -1,0 +1,21 @@
+const G=require('./load.js');
+const w=G.Game.newGame({seed:process.argv[2]||'s1',userTid:'BOS',mode:'real'});
+G.AI.fillRoster(w,w.userTid,14);
+let t=Date.now();
+G.Game.advance(w,{until:'event'}); // start season
+let r; do { r=G.Game.advance(w,{days:200}); } while(w.phase==='regular');
+console.log('season ms',Date.now()-t, r.stopReason);
+const gs=Object.values(w.games).filter(g=>!g.playoffs);
+const tot={pts:0,fga:0,fgm:0,tpa:0,tpm:0,fta:0,ftm:0,orb:0,drb:0,ast:0,tov:0,stl:0,blk:0,pf:0};
+for(const id in w.players) for(const s of w.players[id].stats) if(!s.playoffs) for(const k in tot) tot[k]+=s[k];
+const n=gs.length*2;const pg=k=>(tot[k]/n).toFixed(1);
+console.log('games',gs.length,'PPG',pg('pts'),'FGA',pg('fga'),'FG%',(tot.fgm/tot.fga).toFixed(3),'3PA',pg('tpa'),'3P%',(tot.tpm/tot.tpa).toFixed(3),'FTA',pg('fta'),'FT%',(tot.ftm/tot.fta).toFixed(3),'ORB',pg('orb'),'DRB',pg('drb'),'AST',pg('ast'),'TOV',pg('tov'),'STL',pg('stl'),'BLK',pg('blk'),'PF',pg('pf'));
+console.log('OT games',gs.filter(g=>g.ot).length);
+const st=G.Season.standings(w);console.log(st.slice(0,5).map(r=>r.tid+' '+r.w+'-'+r.l).join(', '),' ... ',st.slice(-3).map(r=>r.tid+' '+r.w+'-'+r.l).join(', '));
+console.log('validation',G.Validate.full(w).errs.slice(0,5), (w.validation||[]).slice(0,3));
+const lines=G.History.seasonLines(w,w.season).filter(x=>x.s.gp>=40).sort((a,b)=>b.pg.pts-a.pg.pts).slice(0,10);
+console.log(lines.map(x=>`${x.p.name} ${x.pg.pts.toFixed(1)}p ${x.pg.reb.toFixed(1)}r ${x.pg.ast.toFixed(1)}a ${x.pg.min.toFixed(1)}m ts${x.pg.ts.toFixed(3)}`).join('\n'));
+const inj=Object.values(w.players).reduce((s,p)=>s+p.injuries.filter(i=>i.season===2026).length,0);console.log('injuries',inj, 'major',Object.values(w.players).reduce((s,p)=>s+p.injuries.filter(i=>i.severity==='major').length,0));
+const trades=w.ledger.filter(e=>e.kind==='trade');console.log('trades',trades.length, trades.slice(0,4).map(e=>e.summary));
+console.log(Object.values(w.teams).map(t=>t.abbr+":"+t.strategy+" "+t.strategyReason).join("\n"));
+module.exports=w;

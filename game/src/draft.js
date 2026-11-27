@@ -1,0 +1,180 @@
+// Draft: prospect classes, lottery (2019 odds), pick rights & protections, AI boards, rookie contracts.
+(function (G) {
+  'use strict';
+  const { clamp, ledger, news, nextId } = G.util;
+  const P = G.Players;
+
+  const LOTTERY_ODDS = [140, 140, 140, 125, 105, 90, 75, 60, 45, 30, 20, 15, 10, 5]; // per 1000, top-4 draws (2019 reform)
+
+  function generateClass(world, rng, year, sourceList) {
+    const list = [];
+    const strength = rng.normal(0, 1.6); // golden/weak class factor (hidden)
+    if (sourceList && sourceList.length) {
+      for (const s of sourceList) {
+        const attrs = P.fromSourceRatings(s.ratings, s.pos, s.ht);
+        const ovr = P.ovrOf(attrs);
+        const hidden = P.genHidden(rng, s.age || 19);
+        // Source "ceiling/floor" are public scouting grades; hidden potential is drawn between them with bust/boom risk.
+        const ceil = s.ceil || 80, floor = s.floor || 65;
+        const pot = clamp(Math.round(floor + (ceil - floor) * clamp(rng.normal(0.5, 0.3), 0, 1.15) + rng.normal(0, 3)), ovr, 99);
+        hidden.potential = pot;
+        list.push(mkProspect(world, rng, { name: s.name, pos: s.pos, age: s.age || 19, ht: s.ht, wt: s.wt, ws: s.ws, attrs, hidden, origin: s.origin || '—', country: '—', source: 'source-draft-2026', publicRank: s.rank }));
+      }
+    } else {
+      const n = 78;
+      for (let i = 0; i < n; i++) {
+        const age = rng.weighted([19, 19, 20, 20, 21, 22, 23], () => 1);
+        const pos = rng.pick(['PG', 'SG', 'SF', 'PF', 'C', 'SG', 'SF']);
+        // potential distribution: long tail
+        const pot = clamp(Math.round(62 + Math.abs(rng.normal(0, 9)) + strength + (age <= 19 ? 3 : 0) - (age >= 22 ? 4 : 0)), 50, 99);
+        const cur = clamp(Math.round(pot - rng.range(8, 22) + (age - 19) * 2.5), 38, 74);
+        const attrs = P.genAttrs(rng, pos, cur, rng.normal(0, 3));
+        const hidden = P.genHidden(rng, age); hidden.potential = Math.max(P.ovrOf(attrs), pot);
+        const intl = rng.chance(0.27);
+        const origin = intl ? rng.pick(['스페인 ACB', '프랑스 LNB', '호주 NBL', '세르비아 ABA', '독일 BBL', '리투아니아 LKL', '일본 B리그']) : age <= 19 && rng.chance(0.12) ? rng.pick(['G리그 이그나이트', 'OTE', 'NBL 넥스트스타']) : rng.pick(['Duke', 'Kentucky', 'Kansas', 'UNC', 'UCLA', 'Gonzaga', 'Arizona', 'Houston', 'Baylor', 'Auburn', 'Alabama', 'Michigan', 'Villanova', 'UConn', 'Texas', 'Purdue', 'Arkansas', 'Tennessee', 'Iowa State', 'Creighton']) + ` (${['Freshman', 'Sophomore', 'Junior', 'Senior', 'Senior'][clamp(age - 19, 0, 4)]})`;
+        list.push(mkProspect(world, rng, { name: P.genName(rng), pos, age, ...P.bodyFor(rng, pos), attrs, hidden, origin, country: intl ? rng.pick(P.COUNTRIES.slice(6)) : '미국', source: 'generated' }));
+      }
+    }
+    world.prospects = list.map(p => p.id);
+    world.draftClassInfo = { year, strength, size: list.length };
+    return list;
+  }
+
+  function mkProspect(world, rng, o) {
+    const p = G.World.newPlayer(world, { ...o, personality: P.genPersonality(rng), yos: 0, contract: null, draft: { year: world.season, round: 0, pick: null, tid: null }, born: world.season - o.age });
+    p.status = 'prospect';
+    return p;
+  }
+
+  // Ordering: non-playoff teams (14) go to the lottery; the rest by record.
+  function lotteryAndOrder(world) {
+    const rng = G.rngOf(world);
+    const stand = G.Season.standings(world).slice().reverse(); // worst first
+    const po = world.playoffs;
+    const playoffTeams = new Set();
+    for (const r of po.rounds[0]) { playoffTeams.add(r.hi); playoffTeams.add(r.lo); }
+    const lotteryTeams = stand.filter(r => !playoffTeams.has(r.tid)).map(r => r.tid);
+    const others = stand.filter(r => playoffTeams.has(r.tid)).map(r => r.tid);
+    const pool = lotteryTeams.map((tid, i) => ({ tid, w: LOTTERY_ODDS[i] || 5, pre: i + 1 }));
+    const winners = [];
+    for (let k = 0; k < 4; k++) {
+      const left = pool.filter(x => !winners.includes(x));
+      winners.push(rng.weighted(left, x => x.w));
+    }
+    const rest = pool.filter(x => !winners.includes(x)).sort((a, b) => a.pre - b.pre);
+    const r1 = winners.concat(rest).map(x => x.tid).concat(others);
+    const lottery = winners.concat(rest).map((x, i) => ({ tid: x.tid, pre: x.pre, post: i + 1 }));
+    const r2 = stand.map(r => r.tid);
+    const order = [];
+    r1.forEach((tid, i) => order.push(slot(world, tid, 1, i + 1)));
+    r2.forEach((tid, i) => order.push(slot(world, tid, 2, i + 31)));
+    world.draft = { year: world.season, order, lottery, cursor: 0, results: [] };
+    const jumps = lottery.filter(x => x.post < x.pre).map(x => `${world.teams[x.tid].abbr} ${x.pre}→${x.post}`);
+    news(world, `${world.season} 드래프트 로터리: 1순위 ${world.teams[r1[0]].name}${jumps.length ? ' · 상승: ' + jumps.join(', ') : ''}`, { tag: 'draft', important: true });
+    ledger(world, 'lottery', { lottery });
+    return world.draft;
+  }
+
+  // Resolve the owner of the pick at a slot, applying protections.
+  function slot(world, originalTid, round, overall) {
+    const id = `K${world.season}-${round}-${originalTid}`;
+    const k = world.picks[id];
+    let owner = k ? k.owner : originalTid, note = '';
+    if (k && k.forfeited) return { overall, round, original: originalTid, owner: null, pickId: id, note: '리그 징계로 몰수' };
+    if (k && k.protection && owner !== originalTid) {
+      const posInRound = round === 1 ? overall : overall - 30;
+      if (posInRound <= k.protection) {
+        note = `Top-${k.protection} 보호 발동 → ${world.teams[originalTid].abbr} 보유`;
+        // Simplified rollover: obligation moves to next year's same-round pick (unprotected) if original still owns it.
+        const nid = `K${world.season + 1}-${round}-${originalTid}`;
+        const nk = world.picks[nid];
+        if (nk && nk.owner === originalTid && !nk.used) { nk.owner = k.owner; nk.note = `${world.season} 보호 미컨베이 → 이월 (보호 해제, 단순화 규칙)`; nk.protection = null; }
+        else note += ' (이월 대상 픽이 이미 거래되어 의무 소멸 — 단순화)';
+        owner = originalTid;
+      } else note = `Top-${k.protection} 보호 미발동 → ${world.teams[owner].abbr} 컨베이`;
+    }
+    return { overall, round, original: originalTid, owner, pickId: id, note };
+  }
+
+  // A team's board: observed current + observed potential, weighted by strategy & age; small positional need.
+  function board(world, tid) {
+    const team = world.teams[tid];
+    const ids = world.prospects.filter(id => world.players[id].status === 'prospect');
+    const need = positionNeed(world, tid);
+    const potW = team.strategy === 'rebuild' ? 0.65 : team.strategy === 'contend' ? 0.4 : 0.55;
+    return ids.map(id => {
+      const p = world.players[id];
+      const o = G.Scouting.obsOvr(world, tid, p);
+      const pot = G.Scouting.obsPotential(world, tid, p).est;
+      const score = o * (1 - potW) + pot * potW - Math.max(0, p.age - 20) * 0.8 + (need[P.primaryPos(p.pos)] || 0) + G.hashNormal('taste', tid, id) * 1.2;
+      return { id, score, o, pot };
+    }).sort((a, b) => b.score - a.score);
+  }
+
+  function positionNeed(world, tid) {
+    const ps = world.teamRoster[tid].map(id => world.players[id]);
+    const out = {};
+    for (const pos of ['PG', 'SG', 'SF', 'PF', 'C']) { const n = ps.filter(p => p.pos.includes(pos)).length; out[pos] = n <= 1 ? 1.5 : n >= 4 ? -0.8 : 0; }
+    return out;
+  }
+
+  function makePick(world, pid) {
+    const d = world.draft;
+    const s = d.order[d.cursor];
+    const p = world.players[pid];
+    if (!s) throw new Error('draft-over');
+    if (!p || p.status !== 'prospect') throw new Error('not-available');
+    if (s.owner) {
+      p.status = 'drafted'; p.draft = { year: world.season, round: s.round, pick: s.overall, tid: s.owner };
+      p.draftRights = s.owner;
+      const k = world.picks[s.pickId]; if (k) k.used = true;
+      signRookie(world, s.owner, p, s);
+      d.results.push({ overall: s.overall, round: s.round, tid: s.owner, pid, original: s.original, note: s.note });
+      ledger(world, 'draft-pick', { overall: s.overall, tid: s.owner, pid });
+      if (s.round === 1 && s.overall <= 14 || s.owner === world.userTid) news(world, `${world.season} 드래프트 ${s.overall}순위: ${world.teams[s.owner].abbr} — ${p.name} (${p.pos}, ${p.origin || ''})`, { teams: [s.owner], tag: 'draft' });
+    }
+    d.cursor++;
+    return s;
+  }
+
+  function signRookie(world, tid, p, s) {
+    const next = world.season + 1;
+    if (s.round === 1) {
+      const first = G.CBA.rookieScale(world, s.overall, next);
+      p.contract = { start: next, end: next + 3, salaries: G.CBA.buildSalaries(first, 4, 0.045), type: 'rookie', options: [{ season: next + 2, kind: 'TO' }, { season: next + 3, kind: 'TO' }], guaranteed: true, signed: world.season };
+    } else {
+      const yrs = 2;
+      const twoWay = G.CBA.rosterCounts(world, tid).twoWay < 3 && G.rngOf(world).chance(0.55);
+      const sal = twoWay ? G.CBA.rules(world, next).twoWay : G.CBA.minSalary(world, 0, next);
+      p.contract = { start: next, end: next + (twoWay ? 0 : yrs - 1), salaries: twoWay ? [sal] : [sal, Math.round(sal * 1.05)], type: twoWay ? 'twoway' : 'min', options: [], guaranteed: !twoWay ? false : true, signed: world.season };
+    }
+    p.tid = tid; p.status = 'active'; p.birdTid = tid; p.birdYears = 0; p.signedSeason = next;
+    world.teamRoster[tid].push(p.id);
+  }
+
+  // Advance the draft until it is the user's turn (or finished). Returns the pending slot if user.
+  function autoDraft(world, untilUser = true) {
+    const d = world.draft;
+    while (d.cursor < d.order.length) {
+      const s = d.order[d.cursor];
+      if (!s.owner) { d.cursor++; continue; }
+      if (untilUser && s.owner === world.userTid && !world.settings.autoDraftUser) return s;
+      const b = board(world, s.owner);
+      if (!b.length) { d.cursor++; continue; }
+      makePick(world, b[0].id);
+    }
+    return null;
+  }
+
+  function finishDraft(world) {
+    // Undrafted prospects become free agents (camp/two-way candidates)
+    for (const id of world.prospects) {
+      const p = world.players[id];
+      if (p.status === 'prospect') { p.status = 'fa'; p.undrafted = true; world.freeAgents.push(id); }
+    }
+    world.history.drafts.push({ year: world.season, results: world.draft.results.slice(), lottery: world.draft.lottery });
+    world.prospects = [];
+  }
+
+  G.Draft = { generateClass, lotteryAndOrder, board, makePick, autoDraft, finishDraft, LOTTERY_ODDS, positionNeed };
+})(globalThis.NBAGM = globalThis.NBAGM || {});

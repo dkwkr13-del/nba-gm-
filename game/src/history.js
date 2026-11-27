@@ -1,0 +1,117 @@
+// Season awards, history archive, finances, season summary.
+(function (G) {
+  'use strict';
+  const { clamp, ledger, news, fmtM } = G.util;
+  const CBA = G.CBA;
+
+  function perGame(s) { const g = Math.max(1, s.gp); return { gp: s.gp, min: s.min / g, pts: s.pts / g, reb: (s.orb + s.drb) / g, ast: s.ast / g, stl: s.stl / g, blk: s.blk / g, tov: s.tov / g, fg: s.fga ? s.fgm / s.fga : 0, tp: s.tpa ? s.tpm / s.tpa : 0, ft: s.fta ? s.ftm / s.fta : 0, ts: (s.fga + 0.44 * s.fta) ? s.pts / (2 * (s.fga + 0.44 * s.fta)) : 0, pm: s.pm / g }; }
+
+  function seasonLines(world, season, playoffs = false) {
+    const out = [];
+    for (const id in world.players) {
+      const p = world.players[id];
+      const ls = p.stats.filter(s => s.season === season && !!s.playoffs === playoffs);
+      if (!ls.length) continue;
+      const agg = G.Season.emptyLine(season, ls[ls.length - 1].tid, playoffs);
+      for (const s of ls) for (const k in agg) if (typeof agg[k] === 'number' && k !== 'season') agg[k] += s[k];
+      out.push({ p, s: agg, pg: perGame(agg) });
+    }
+    return out;
+  }
+
+  // Simple impact score from box score (game score-like, per game) blended with team success.
+  function impact(x, world) {
+    const pg = x.pg;
+    const st = world.standingsCache[x.s.tid] || { w: 41, l: 41 };
+    const wp = st.w / Math.max(1, st.w + st.l);
+    return (pg.pts + 1.2 * pg.reb + 1.5 * pg.ast + 2 * pg.stl + 2 * pg.blk - 1.5 * pg.tov + (pg.ts - 0.56) * 40) * Math.min(1, x.s.gp / 60) + wp * 8;
+  }
+
+  function awards(world) {
+    const lines = seasonLines(world, world.season).filter(x => x.s.gp >= 50 && x.pg.min >= 20);
+    const out = [];
+    const give = (award, x) => { if (!x) return; out.push({ award, pid: x.p.id, name: x.p.name, tid: x.s.tid }); x.p.awards.push({ season: world.season, award }); };
+    const byImpact = lines.slice().sort((a, b) => impact(b, world) - impact(a, world));
+    give('MVP', byImpact[0]);
+    const rookies = lines.filter(x => x.p.yos <= 0 || (x.p.draft && x.p.draft.year === world.season - 1));
+    give('올해의 신인', rookies.sort((a, b) => impact(b, world) - impact(a, world))[0]);
+    const dpoy = lines.slice().sort((a, b) => (b.pg.stl * 2 + b.pg.blk * 2.2 + b.pg.reb * 0.25 + (b.p.attrs.perim + b.p.attrs.intd) / 40) - (a.pg.stl * 2 + a.pg.blk * 2.2 + a.pg.reb * 0.25 + (a.p.attrs.perim + a.p.attrs.intd) / 40))[0];
+    give('올해의 수비수', dpoy);
+    const sixth = lines.filter(x => x.s.gs < x.s.gp * 0.3).sort((a, b) => impact(b, world) - impact(a, world))[0];
+    give('식스맨', sixth);
+    const mip = lines.filter(x => x.p.ovrHist.length && x.p.lastDelta != null).sort((a, b) => (b.p.lastDelta || 0) - (a.p.lastDelta || 0))[0];
+    // All-NBA: 3 teams × 5 (positionless since 2024)
+    for (let i = 0; i < 3; i++) for (const x of byImpact.slice(i * 5, i * 5 + 5)) give(`All-NBA ${i + 1}st`.replace('1st', '1st').replace('2st', '2nd').replace('3st', '3rd'), x);
+    const scoring = lines.slice().sort((a, b) => b.pg.pts - a.pg.pts)[0];
+    give('득점왕', scoring);
+    world.history.awards.push({ season: world.season, list: out });
+    const mvp = out.find(a => a.award === 'MVP');
+    if (mvp) news(world, `${G.util.seasonLabel(world.season)} MVP: ${mvp.name} (${world.teams[mvp.tid].abbr})`, { teams: [mvp.tid], tag: 'award', important: true });
+    ledger(world, 'awards', { list: out });
+    return out;
+  }
+
+  function finals(world) {
+    const po = world.playoffs; if (!po || !po.champion) return;
+    const f = po.rounds[3][0];
+    const lines = seasonLines(world, world.season, true).filter(x => x.s.tid === po.champion);
+    const best = lines.sort((a, b) => impact(b, world) - impact(a, world))[0];
+    if (best) { best.p.awards.push({ season: world.season, award: '파이널 MVP' }); world.history.awards[world.history.awards.length - 1].list.push({ award: '파이널 MVP', pid: best.p.id, name: best.p.name, tid: po.champion }); }
+    world.history.champions.push({ season: world.season, champion: po.champion, runnerUp: f.winner === f.hi ? f.lo : f.hi, result: `${Math.max(...f.w)}-${Math.min(...f.w)}`, fmvp: best ? best.p.name : null });
+  }
+
+  // Finances: revenue from market, hype, winning; expenses = payroll + tax + staff.
+  function finances(world) {
+    let leagueRev = 0;
+    for (const tid of Object.keys(world.teams)) {
+      const t = world.teams[tid];
+      const st = world.standingsCache[tid] || { w: 41, l: 41 };
+      const pct = st.w / Math.max(1, st.w + st.l);
+      t.fanHype = clamp(t.fanHype * 0.7 + pct * 0.3 + (world.playoffs && world.playoffs.champion === tid ? 0.1 : 0), 0.05, 1);
+      const rev = Math.round((210e6 + t.market * 38e6) * (0.8 + t.fanHype * 0.45) * (CBA.rules(world).cap / 154647000));
+      const pay = CBA.payroll(world, tid);
+      const tax = CBA.luxuryTax(world, tid);
+      const staff = (t.staff.scouting + t.staff.medical + t.staff.development) * 2.5e6;
+      const net = rev - pay - tax - staff - 40e6;
+      t.finances.history.push({ season: world.season, revenue: rev, payroll: pay, tax, staff, net });
+      t.finances.cash += net;
+      if (tax > 0) t.taxHistory.push(world.season);
+      leagueRev += rev;
+    }
+    // League revenue drives next cap (CBA smoothing ≤10%/yr). Revenue growth is simulated.
+    const rng = G.rngOf(world);
+    const last = world.economy.revenueHistory.length ? world.economy.revenueHistory[world.economy.revenueHistory.length - 1] : leagueRev;
+    world.economy.revenueHistory.push(leagueRev);
+    world.economy.capGrowth = clamp(0.055 + rng.normal(0, 0.025) + (leagueRev / Math.max(1, last) - 1) * 0.3, -0.02, 0.10);
+  }
+
+  function archiveSeason(world) {
+    const stand = G.Season.standings(world).map(r => ({ tid: r.tid, w: r.w, l: r.l }));
+    const po = world.playoffs;
+    const summary = {
+      season: world.season, standings: stand, champion: po ? po.champion : null,
+      strategies: Object.fromEntries(Object.values(world.teams).map(t => [t.tid, t.strategy])),
+      payrolls: Object.fromEntries(Object.keys(world.teams).map(tid => [tid, CBA.payroll(world, tid)])),
+      leaders: leaders(world), avgAge: avgAge(world), avgOvr: avgOvr(world),
+      ppg: leaguePPG(world), validationErrors: (world.validation || []).length,
+    };
+    world.history.seasons.push(summary);
+    for (const tid of Object.keys(world.teams)) { const r = stand.find(x => x.tid === tid); world.teams[tid].history.push({ season: world.season, w: r.w, l: r.l, strategy: world.teams[tid].strategy, coach: world.teams[tid].coachId, champion: po && po.champion === tid }); }
+    // memory: drop box scores of older seasons, keep results
+    for (const gid in world.games) if (!gid.includes(String(world.season))) delete world.games[gid];
+    return summary;
+  }
+  function leaders(world) {
+    const ls = seasonLines(world, world.season).filter(x => x.s.gp >= 40);
+    const top = (k) => { const x = ls.slice().sort((a, b) => b.pg[k] - a.pg[k])[0]; return x ? { name: x.p.name, tid: x.s.tid, v: Math.round(x.pg[k] * 10) / 10 } : null; };
+    return { pts: top('pts'), reb: top('reb'), ast: top('ast'), stl: top('stl'), blk: top('blk') };
+  }
+  function avgAge(world) { const ps = Object.values(world.players).filter(p => p.status === 'active' && p.tid); return ps.reduce((s, p) => s + p.age, 0) / Math.max(1, ps.length); }
+  function avgOvr(world) { const ps = Object.values(world.players).filter(p => p.status === 'active' && p.tid && p.contract.type !== 'twoway'); return ps.reduce((s, p) => s + G.Players.ovrOf(p.attrs), 0) / Math.max(1, ps.length); }
+  function leaguePPG(world) {
+    const gs = Object.values(world.games).filter(g => !g.playoffs && g.gid.startsWith('G' + world.season));
+    return gs.length ? gs.reduce((s, g) => s + g.hs + g.as, 0) / (2 * gs.length) : 0;
+  }
+
+  G.History = { perGame, seasonLines, awards, finals, finances, archiveSeason, leaders, impact, avgAge, avgOvr, leaguePPG };
+})(globalThis.NBAGM = globalThis.NBAGM || {});

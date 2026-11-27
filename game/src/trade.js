@@ -1,0 +1,356 @@
+// Trades: draft → proposed → (counter) → agreed → owner approval → league validation → executed (atomic) / failed (rollback).
+(function (G) {
+  'use strict';
+  const { clamp, ledger, news, nextId, fmtM, deepClone } = G.util;
+  const CBA = G.CBA;
+
+  const MARGIN = { easy: 0.0, normal: 0.035, hard: 0.07 };
+
+  function newTrade(world, teams, initiator) {
+    const t = { id: nextId(world, 'T'), teams: teams.slice(), assets: {}, dest: {}, status: 'draft', history: [], initiator, created: { season: world.season, day: world.day }, expires: null, responses: {} };
+    for (const tid of teams) t.assets[tid] = { players: [], picks: [] };
+    world.trades[t.id] = t;
+    return t;
+  }
+
+  function addAsset(world, trade, fromTid, kind, id, toTid) {
+    if (trade.status !== 'draft') throw new Error('편집할 수 없는 상태입니다.');
+    const list = trade.assets[fromTid][kind === 'player' ? 'players' : 'picks'];
+    if (!list.includes(id)) list.push(id);
+    trade.dest[id] = toTid || trade.teams.find(t => t !== fromTid);
+  }
+  function removeAsset(world, trade, fromTid, kind, id) {
+    const key = kind === 'player' ? 'players' : 'picks';
+    trade.assets[fromTid][key] = trade.assets[fromTid][key].filter(x => x !== id);
+    delete trade.dest[id];
+  }
+
+  function assetValueFor(world, tid, assetId) {
+    if (assetId.startsWith('P')) return G.Value.playerValue(world, tid, world.players[assetId]);
+    return G.Value.pickValue(world, tid, world.picks[assetId]);
+  }
+
+  // Team-specific evaluation. Returns {delta, inVal, outVal, notes}
+  function evaluate(world, trade, tid) {
+    let inVal = 0, outVal = 0;
+    const notes = [];
+    for (const from of trade.teams) {
+      const a = trade.assets[from];
+      for (const id of a.players.concat(a.picks)) {
+        if (from === tid) outVal += assetValueFor(world, tid, id);
+        else if (trade.dest[id] === tid) inVal += assetValueFor(world, tid, id);
+      }
+    }
+    // tax consequences (owner's budget, not legality)
+    const v = CBA.validateTrade(world, trade);
+    const rep = v.report[tid];
+    const team = world.teams[tid];
+    let taxCost = 0;
+    if (rep) {
+      const r = CBA.rules(world);
+      const preTaxable = Math.max(0, rep.pre - r.tax), postTaxable = Math.max(0, rep.post - r.tax);
+      taxCost = (postTaxable - preTaxable) * 1.75 / r.cap * (1 - team.owner.taxTolerance);
+      if (taxCost > 0.01) notes.push('사치세 증가 부담');
+      // roster spots: incoming more players than outgoing at full roster → must waive someone
+      if (rep.postStd > 15) { taxCost += 0.02 * (rep.postStd - 15); notes.push('로스터 정리 필요'); }
+    }
+    return { delta: inVal - outVal - taxCost, inVal, outVal, taxCost, notes, legal: v };
+  }
+
+  function feedback(gap) {
+    if (gap <= 0) return '수용 가능';
+    if (gap < 0.03) return '거의 근접 — 작은 추가 요소가 필요하다는 반응';
+    if (gap < 0.1) return '가치 차이가 있다는 반응';
+    if (gap < 0.25) return '상당한 가치 차이 — 핵심 자산 추가 요구';
+    return '진지한 제안으로 보지 않음';
+  }
+
+  function aiDecision(world, trade, tid) {
+    const team = world.teams[tid];
+    const ev = evaluate(world, trade, tid);
+    const rel = (team.relations[trade.initiator] || 0);
+    let margin = (MARGIN[world.settings.difficulty] || 0.035) - rel * 0.004;
+    if (trade.initiator === world.userTid) margin += 0.01; // counterparties are wary of the human GM's information edge
+    const daily = (team.rejectsToday && team.rejectsToday.day === world.day) ? team.rejectsToday.n : 0;
+    if (daily >= 4) return { accept: false, ev, reason: '오늘은 더 이상 협상하지 않겠다는 입장 (반복 제안)', margin, gap: Infinity };
+    return { accept: ev.delta >= margin, ev, margin, gap: margin - ev.delta };
+  }
+
+  function proposeTrade(world, trade) {
+    const v = CBA.validateTrade(world, trade);
+    trade.validation = v;
+    if (!v.ok) { trade.history.push({ day: world.day, actor: 'league', action: 'invalid', note: v.errors.join(' / ') }); return { ok: false, errors: v.errors }; }
+    trade.status = 'proposed';
+    trade.history.push({ day: world.day, actor: trade.initiator, action: 'propose' });
+    const results = {};
+    let allAccept = true;
+    for (const tid of trade.teams) {
+      if (tid === trade.initiator) continue;
+      if (tid === world.userTid) { results[tid] = { pending: true }; allAccept = false; continue; }
+      const d = aiDecision(world, trade, tid);
+      results[tid] = d;
+      trade.responses[tid] = d.accept ? 'accept' : 'reject';
+      if (!d.accept) {
+        allAccept = false;
+        const team = world.teams[tid];
+        team.rejectsToday = team.rejectsToday && team.rejectsToday.day === world.day ? { day: world.day, n: team.rejectsToday.n + 1 } : { day: world.day, n: 1 };
+      }
+    }
+    if (allAccept) {
+      trade.status = 'agreed';
+      trade.expires = { season: world.season, day: world.day + 2 };
+      reserve(world, trade, true);
+      trade.history.push({ day: world.day, actor: 'all', action: 'verbal-agreement' });
+    } else if (Object.values(results).some(r => r.pending)) {
+      trade.status = 'awaiting-user';
+      trade.expires = { season: world.season, day: world.day + 3 };
+    } else {
+      trade.status = 'rejected';
+      // build a counter-offer from the first rejecting AI team
+      const tid = Object.keys(results).find(t => results[t] && results[t].accept === false);
+      const c = counterOffer(world, trade, tid, results[tid]);
+      trade.counterId = c ? c.id : null;
+      trade.feedback = feedback(results[tid].gap) + (results[tid].reason ? ` (${results[tid].reason})` : '') + (results[tid].ev.notes.length ? ` · 고려사항: ${results[tid].ev.notes.join(', ')}` : '');
+      trade.history.push({ day: world.day, actor: tid, action: 'reject', note: trade.feedback });
+    }
+    return { ok: true, status: trade.status, results, counterId: trade.counterId, feedback: trade.feedback };
+  }
+
+  // Counter: ask for the smallest extra asset from the initiator that closes the gap, else drop one of our outgoing assets.
+  function counterOffer(world, trade, tid, d) {
+    if (!d || !isFinite(d.gap)) return null;
+    const from = trade.initiator;
+    const used = new Set(Object.keys(trade.dest));
+    const cands = [];
+    for (const pid of world.teamRoster[from]) if (!used.has(pid) && world.players[pid].contract.type !== 'twoway') cands.push({ id: pid, kind: 'player', v: assetValueFor(world, tid, pid) });
+    for (const k of Object.values(world.picks)) if (k.owner === from && !k.used && k.year > world.season - (world.phase === 'draft' ? 1 : 0) && !used.has(k.id)) cands.push({ id: k.id, kind: 'pick', v: assetValueFor(world, tid, k.id) });
+    cands.sort((a, b) => a.v - b.v);
+    for (const c of cands) {
+      if (c.v < d.gap + 0.005) continue;
+      const t2 = cloneTrade(world, trade);
+      addAsset(world, t2, from, c.kind, c.id, tid);
+      const v = CBA.validateTrade(world, t2);
+      if (!v.ok) { delete world.trades[t2.id]; continue; }
+      const d2 = aiDecision(world, t2, tid);
+      if (d2.accept) { t2.status = 'countered'; t2.counterOf = trade.id; t2.counterBy = tid; t2.history.push({ day: world.day, actor: tid, action: 'counter', note: `요구 추가: ${assetName(world, c.id)}` }); t2.expires = { season: world.season, day: world.day + 2 }; return t2; }
+      delete world.trades[t2.id];
+    }
+    // drop the AI's most valuable outgoing asset if that makes it work
+    const mine = trade.assets[tid].players.concat(trade.assets[tid].picks).map(id => ({ id, v: assetValueFor(world, tid, id) })).sort((a, b) => b.v - a.v);
+    for (const m of mine) {
+      const t2 = cloneTrade(world, trade);
+      removeAsset(world, t2, tid, m.id.startsWith('P') ? 'player' : 'pick', m.id);
+      if (!Object.keys(t2.dest).length) { delete world.trades[t2.id]; continue; }
+      const v = CBA.validateTrade(world, t2);
+      if (!v.ok) { delete world.trades[t2.id]; continue; }
+      const d2 = aiDecision(world, t2, tid);
+      if (d2.accept) { t2.status = 'countered'; t2.counterOf = trade.id; t2.counterBy = tid; t2.history.push({ day: world.day, actor: tid, action: 'counter', note: `제외 요구: ${assetName(world, m.id)}` }); t2.expires = { season: world.season, day: world.day + 2 }; return t2; }
+      delete world.trades[t2.id];
+    }
+    return null;
+  }
+
+  function cloneTrade(world, trade) {
+    const t2 = newTrade(world, trade.teams, trade.initiator);
+    t2.assets = deepClone(trade.assets); t2.dest = { ...trade.dest };
+    return t2;
+  }
+
+  function assetName(world, id) {
+    if (id.startsWith('P')) { const p = world.players[id]; return `${p.name}`; }
+    return CBA.pickLabel(world, world.picks[id]);
+  }
+
+  function reserve(world, trade, on) {
+    for (const tid of trade.teams) {
+      for (const pid of trade.assets[tid].players) { const p = world.players[pid]; if (on) p.reservedBy = trade.id; else if (p.reservedBy === trade.id) delete p.reservedBy; }
+      for (const kid of trade.assets[tid].picks) { const k = world.picks[kid]; if (on) k.reservedBy = trade.id; else if (k.reservedBy === trade.id) delete k.reservedBy; }
+    }
+  }
+
+  // User accepts a countered/AI-proposed deal → becomes agreed (AI side re-evaluates at this moment)
+  function userAccept(world, tradeId) {
+    const t = world.trades[tradeId];
+    if (!t || !['countered', 'awaiting-user', 'agreed'].includes(t.status)) return { ok: false, errors: ['수락할 수 없는 상태입니다.'] };
+    if (t.expires && (t.expires.season !== world.season || world.day > t.expires.day)) { t.status = 'expired'; reserve(world, t, false); return { ok: false, errors: ['제안 기한이 만료되었습니다.'] }; }
+    for (const tid of t.teams) if (tid !== world.userTid) { const d = aiDecision(world, t, tid); if (!d.accept) { t.status = 'withdrawn'; reserve(world, t, false); t.history.push({ day: world.day, actor: tid, action: 'withdraw', note: '상황 변화로 철회' }); return { ok: false, errors: [`${world.teams[tid].abbr}가 상황 변화로 제안을 철회했습니다.`] }; } }
+    t.status = 'agreed'; reserve(world, t, true);
+    return finalize(world, tradeId);
+  }
+
+  // Owner approval (user team) → league re-validation → atomic execution
+  function finalize(world, tradeId) {
+    const t = world.trades[tradeId];
+    if (t.status !== 'agreed') return { ok: false, errors: ['구두 합의 상태가 아닙니다.'] };
+    // 1) owner approval for the user's team
+    if (t.teams.includes(world.userTid)) {
+      const oa = ownerApproval(world, t);
+      if (!oa.ok) { t.status = 'owner-rejected'; reserve(world, t, false); t.history.push({ day: world.day, actor: 'owner', action: 'reject', note: oa.reason }); world.decisions.push({ season: world.season, day: world.day, kind: 'trade', text: `구단주 거래 거부: ${oa.reason}` }); return { ok: false, errors: [`구단주 승인 거부: ${oa.reason}`] }; }
+    }
+    // 2) league validation immediately before execution
+    const v = CBA.validateTrade(world, t);
+    if (!v.ok) { t.status = 'failed'; reserve(world, t, false); t.history.push({ day: world.day, actor: 'league', action: 'reject', note: v.errors.join(' / ') }); return { ok: false, errors: v.errors }; }
+    // 3) atomic execution with rollback
+    return execute(world, t);
+  }
+
+  function ownerApproval(world, t) {
+    const tid = world.userTid; const owner = world.teams[tid].owner;
+    const v = CBA.validateTrade(world, t); const rep = v.report[tid]; const r = CBA.rules(world);
+    const limit = r.tax + owner.taxTolerance * (r.apron2 - r.tax) * 1.3 + (world.gm.ownerTrust - 50) * 2e5;
+    if (rep.post > rep.pre && rep.post > limit) return { ok: false, reason: `페이롤 ${fmtM(rep.post)}이 구단주 예산 한도(약 ${fmtM(limit)})를 넘습니다. 세금 감수 의지가 낮습니다.` };
+    return { ok: true };
+  }
+
+  function snapshot(world, t) {
+    const s = { rosters: {}, players: {}, picks: {} };
+    for (const tid of t.teams) s.rosters[tid] = world.teamRoster[tid].slice();
+    for (const tid of t.teams) { for (const pid of t.assets[tid].players) s.players[pid] = deepClone({ tid: world.players[pid].tid, birdTid: world.players[pid].birdTid, transactions: world.players[pid].transactions }); for (const kid of t.assets[tid].picks) s.picks[kid] = deepClone(world.picks[kid]); }
+    return s;
+  }
+  function restore(world, s) {
+    for (const tid in s.rosters) world.teamRoster[tid] = s.rosters[tid];
+    for (const pid in s.players) Object.assign(world.players[pid], s.players[pid]);
+    for (const kid in s.picks) world.picks[kid] = s.picks[kid];
+  }
+
+  function execute(world, t, opts = {}) {
+    const snap = snapshot(world, t);
+    try {
+      for (const from of t.teams) {
+        for (const pid of t.assets[from].players) {
+          const to = t.dest[pid]; const p = world.players[pid];
+          world.teamRoster[from] = world.teamRoster[from].filter(x => x !== pid);
+          world.teamRoster[to].push(pid);
+          p.tid = to; p.birdTid = to; // Bird rights travel with the player
+          p.transactions.push({ season: world.season, day: world.day, kind: 'trade', from, to, trade: t.id });
+          p.acquiredDay = world.day; p.acquiredSeason = world.season;
+        }
+        for (const kid of t.assets[from].picks) world.picks[kid].owner = t.dest[kid];
+      }
+      if (opts.failAfterApply) throw new Error('test-injected-failure');
+      // post-condition invariants
+      const errs = G.Validate.rosterIntegrity(world, t.teams);
+      if (errs.length) throw new Error(errs.join('; '));
+    } catch (e) {
+      restore(world, snap);
+      t.status = 'failed'; reserve(world, t, false);
+      t.history.push({ day: world.day, actor: 'system', action: 'rollback', note: String(e.message || e) });
+      ledger(world, 'audit', { what: 'trade-rollback', trade: t.id, error: String(e.message || e) });
+      return { ok: false, errors: ['실행 중 오류로 롤백되었습니다: ' + (e.message || e)] };
+    }
+    reserve(world, t, false);
+    t.status = 'executed'; t.executed = { season: world.season, day: world.day };
+    t.history.push({ day: world.day, actor: 'league', action: 'executed' });
+    const summary = t.teams.map(tid => `${world.teams[tid].abbr} 획득: ${Object.keys(t.dest).filter(id => t.dest[id] === tid).map(id => assetName(world, id)).join(', ') || '없음'}`).join(' | ');
+    ledger(world, 'trade', { trade: t.id, teams: t.teams, assets: deepClone(t.assets), dest: { ...t.dest }, summary });
+    world.history.transactions.push({ season: world.season, day: world.day, kind: 'trade', summary, teams: t.teams });
+    news(world, `트레이드 확정 — ${summary}`, { teams: t.teams, tag: 'trade', important: t.teams.includes(world.userTid) });
+    for (const a of t.teams) for (const b of t.teams) if (a !== b) world.teams[a].relations[b] = clamp((world.teams[a].relations[b] || 0) + 1, -5, 5);
+    if (t.teams.includes(world.userTid)) { world.gm.trades++; world.decisions.push({ season: world.season, day: world.day, kind: 'trade', text: summary }); }
+    // cancel other negotiations that involved the same assets
+    for (const o of Object.values(world.trades)) if (o.id !== t.id && ['proposed', 'countered', 'awaiting-user', 'agreed', 'draft'].includes(o.status)) {
+      const ids = Object.keys(o.dest);
+      if (ids.some(id => t.dest[id])) { o.status = 'void'; reserve(world, o, false); o.history.push({ day: world.day, actor: 'system', action: 'void', note: '포함 자산이 다른 거래로 이동' }); }
+    }
+    return { ok: true, summary };
+  }
+
+  function userReject(world, tradeId) {
+    const t = world.trades[tradeId]; if (!t) return;
+    t.status = 'rejected-by-user'; reserve(world, t, false);
+    t.history.push({ day: world.day, actor: world.userTid, action: 'reject' });
+  }
+
+  function tickNegotiations(world) {
+    for (const t of Object.values(world.trades)) {
+      if (['countered', 'awaiting-user', 'agreed'].includes(t.status) && t.expires && (t.expires.season !== world.season || world.day > t.expires.day)) {
+        t.status = 'expired'; reserve(world, t, false); t.history.push({ day: world.day, actor: 'system', action: 'expired' });
+      }
+    }
+    // prune old dead trades to keep saves small
+    const ids = Object.keys(world.trades);
+    if (ids.length > 400) for (const id of ids.slice(0, ids.length - 300)) if (!['agreed', 'countered', 'awaiting-user'].includes(world.trades[id].status)) delete world.trades[id];
+  }
+
+  // ---- AI ↔ AI market (candidate filter → value/fit → legality; bounded search)
+  function aiMarket(world, attempts = 1) {
+    const rng = G.rngOf(world);
+    const tids = Object.keys(world.teams).filter(t => t !== world.userTid);
+    let done = 0;
+    for (let a = 0; a < attempts; a++) {
+      const buyers = tids.filter(t => world.teams[t].strategy === 'contend');
+      const sellers = tids.filter(t => world.teams[t].strategy !== 'contend');
+      if (!buyers.length || !sellers.length) return done;
+      const buyer = rng.pick(buyers), seller = rng.pick(sellers);
+      const t = buildPackage(world, buyer, seller, rng, { initiator: buyer });
+      if (!t) continue;
+      const db = aiDecision(world, t, buyer), ds = aiDecision(world, t, seller);
+      if (db.ev.delta > 0 && ds.accept) {
+        t.status = 'agreed';
+        const v = CBA.validateTrade(world, t);
+        if (v.ok) { const res = execute(world, t); if (res.ok) done++; }
+        else { t.status = 'failed'; }
+      } else { delete world.trades[t.id]; }
+    }
+    return done;
+  }
+
+  // Buyer targets a useful veteran on the seller; offers young players/picks + salary filler until legal & acceptable.
+  function buildPackage(world, buyer, seller, rng, opts = {}) {
+    const targets = world.teamRoster[seller].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway' && !p.reservedBy && p.age >= 24 && !(p.injury && p.injury.days > 20)).map(p => ({ p, o: G.Scouting.obsOvr(world, buyer, p) })).filter(x => x.o >= 72).sort((a, b) => b.o - a.o);
+    if (!targets.length) return null;
+    const target = targets[Math.min(targets.length - 1, rng.int(0, 2))].p;
+    const t = newTrade(world, [buyer, seller], opts.initiator || buyer);
+    addAsset(world, t, seller, 'player', target.id, buyer);
+    const need = CBA.salaryIn(target.contract, world.season);
+    const pool = world.teamRoster[buyer].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway' && !p.reservedBy && !(p.signedSeason === world.season && world.day - (p.signedDay || 0) < 60)).map(p => ({ p, v: G.Value.playerValue(world, buyer, p), sal: CBA.salaryIn(p.contract, world.season) })).sort((a, b) => a.v - b.v);
+    let sal = 0;
+    const r = CBA.rules(world);
+    const buyerPay = CBA.payroll(world, buyer);
+    const fillers = pool.filter(c => c.v <= 0.25);
+    // Over the first apron after the deal → must send out ≥100% of incoming salary; otherwise ~80% suffices.
+    const goal = () => (buyerPay + need - sal > r.apron1 ? need : need * 0.8);
+    while (fillers.length && sal < goal()) {
+      // pick the filler whose salary best closes the remaining gap (fewer bodies → roster limits)
+      const gap = goal() - sal;
+      fillers.sort((a, b) => Math.abs(a.sal - gap) - Math.abs(b.sal - gap) + (a.v - b.v) * 2e7);
+      const c = fillers.shift();
+      addAsset(world, t, buyer, 'player', c.p.id, seller); sal += c.sal;
+      if (t.assets[buyer].players.length >= 4) break;
+    }
+    // sweeten with picks until the seller accepts (bounded)
+    const picks = Object.values(world.picks).filter(k => k.owner === buyer && !k.used && !k.reservedBy && k.year > world.season && k.year <= world.season + 7).sort((a, b) => G.Value.pickValue(world, buyer, a) - G.Value.pickValue(world, buyer, b));
+    for (let i = 0; i < 4; i++) {
+      const v = CBA.validateTrade(world, t);
+      if (!v.ok) { delete world.trades[t.id]; return null; }
+      const ds = aiDecision(world, t, seller);
+      if (ds.accept) return t;
+      const k = picks.shift();
+      if (!k) break;
+      addAsset(world, t, buyer, 'pick', k.id, seller);
+    }
+    const v = CBA.validateTrade(world, t);
+    if (!v.ok) { delete world.trades[t.id]; return null; }
+    return t;
+  }
+
+  // AI occasionally sends the user an offer (inbox, with expiry).
+  function aiOfferToUser(world) {
+    const rng = G.rngOf(world);
+    const u = world.userTid;
+    const others = Object.keys(world.teams).filter(t => t !== u);
+    const buyer = rng.pick(others);
+    const t = buildPackage(world, buyer, u, rng, { initiator: buyer });
+    if (!t) return null;
+    const d = aiDecision(world, t, buyer);
+    if (d.ev.delta < -0.02) { delete world.trades[t.id]; return null; }
+    t.status = 'awaiting-user'; t.expires = { season: world.season, day: world.day + 3 };
+    t.history.push({ day: world.day, actor: buyer, action: 'propose' });
+    reserve(world, t, true);
+    world.inbox.push({ id: nextId(world, 'I'), kind: 'trade-offer', trade: t.id, text: `${world.teams[buyer].name}의 트레이드 제안 도착 (만료: ${G.Season.dateOf(world, t.expires.day)})`, stop: !!world.settings.notify.offers, day: world.day, season: world.season });
+    return t;
+  }
+
+  G.Trade = { newTrade, addAsset, removeAsset, evaluate, aiDecision, proposeTrade, counterOffer, userAccept, userReject, finalize, execute, tickNegotiations, aiMarket, buildPackage, aiOfferToUser, assetName, reserve, feedback, MARGIN };
+})(globalThis.NBAGM = globalThis.NBAGM || {});

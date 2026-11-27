@@ -1,0 +1,297 @@
+// Views: start screen, GM home, owner, roster, coach, staff/scouting, health, player card.
+(function (G) {
+  'use strict';
+  const UI = G.UI; const S = UI.S; const esc = UI.esc; const { fmtM, seasonLabel, clamp } = G.util; const CBA = G.CBA;
+  const V = UI.views = UI.views || {};
+  const W = () => UI.world();
+
+  // ---------------- Start screen
+  UI.startScreen = function () {
+    const st = S.start;
+    const teams = st.mode === 'real' ? G.SEED.teams.map(t => ({ tid: t.abbr, name: `${t.city} ${t.nick}`, conf: t.conf, note: t.payrollNote ? t.payrollNote.replace('Payroll: ', '') : '' })) : G.World.FICT.flatMap(([conf, div, l]) => l.map(x => ({ tid: x[0], name: `${x[1]} ${x[2]}`, conf, note: `시장 규모 ${x[3]}/5` })));
+    if (!teams.some(t => t.tid === st.tid)) st.tid = teams[0].tid;
+    const slots = S.slots.length ? `<div class="tw"><table><thead><tr><th>슬롯</th><th>내용</th><th>저장 시각</th><th class="n">크기</th><th></th></tr></thead><tbody>${S.slots.map(s => `<tr><td>${esc(s.slot)}</td><td>${esc(s.label)}</td><td>${esc((s.savedAt || '').replace('T', ' ').slice(0, 16))}</td><td class="n">${(s.size / 1e6).toFixed(1)}MB</td><td><button class="btn sm pri" data-a="load-slot" data-slot="${esc(s.slot)}">이어하기</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="note">저장된 게임이 없습니다.</p>';
+    return `<div class="start">
+      <div class="hero"><h1>NBA GM<br><span>FRANCHISE ARCHITECT</span></h1>
+      <p>확실히 알 수 없는 선수 가치, 제한된 캡과 픽, 독립적으로 움직이는 29개 구단. 구단주의 평가를 받으며 로스터를 설계하는 프런트 오피스 시뮬레이션입니다.</p></div>
+      <section class="panel"><header><h3>이어하기</h3></header>${slots}
+        <div class="row"><label class="f">JSON 세이브 가져오기<input type="file" id="importFile" accept=".json,application/json" data-a-change="import-file"></label></div></section>
+      <section class="panel"><header><h3>새 게임</h3></header>
+        <div class="row">
+          <div class="seg">${[['real', '실제 데이터 (2026-02-28 로스터)'], ['fictional', '가상 리그']].map(([v, l]) => `<button class="${st.mode === v ? 'on' : ''}" data-a="start-mode" data-v="${v}">${l}</button>`).join('')}</div>
+          <label class="f">난이도<select id="diff" data-bind="start.difficulty" data-lazy="1">${[['easy', '쉬움'], ['normal', '보통'], ['hard', '어려움']].map(([v, l]) => `<option value="${v}" ${st.difficulty === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+          <label class="f">GM 이름<input type="text" id="gmName" data-bind="start.gmName" data-lazy="1" value="${esc(st.gmName)}" placeholder="플레이어 GM"></label>
+          <label class="f">시뮬레이션 시드<input type="text" id="seed" data-bind="start.seed" data-lazy="1" value="${esc(st.seed)}" placeholder="비우면 무작위"></label>
+        </div>
+        ${st.mode === 'real' ? `<div class="callout warn">실제 데이터 모드는 업로드된 이전 프로젝트 자료(2026-02-28 기준 로스터·계약·픽)를 사용합니다. 공식 데이터로 재검증되지 않았고, 대부분의 선수 능력치는 연봉·나이·드래프트 순위로 만든 게임용 추정치입니다. 2025-26 시즌은 이 로스터로 처음부터 다시 진행하는 가상 시즌입니다.</div>` : ''}
+        <div class="teams">${teams.map(t => `<button class="${st.tid === t.tid ? 'on' : ''}" data-a="start-team" data-v="${t.tid}"><span class="ab">${t.tid}</span><span class="nm">${esc(t.name)}</span><span class="st">${esc(t.conf)} · ${esc(t.note)}</span></button>`).join('')}</div>
+        <div class="row end"><button class="btn pri" data-a="start-game">${esc(teams.find(t => t.tid === st.tid).name)} GM으로 시작</button></div>
+      </section></div>`;
+  };
+  UI.on('start-mode', d => { S.start.mode = d.v; UI.render(); });
+  UI.on('start-team', d => { S.start.tid = d.v; UI.render(); });
+  UI.on('start-game', () => {
+    const st = S.start;
+    const seed = st.seed || String(Math.floor(Math.random() * 1e9));
+    const w = G.Game.newGame({ seed, userTid: st.tid, mode: st.mode, difficulty: st.difficulty, gmName: st.gmName || '플레이어 GM', created: new Date().toISOString() });
+    UI.setWorld(w); S.view = 'home'; UI.render(); UI.autosave();
+  });
+  UI.on('load-slot', async d => { try { const w = await G.Save.loadSlot(d.slot); UI.setWorld(w); S.view = 'home'; UI.render(); UI.toast('불러오기 완료'); } catch (e) { UI.toast(`<span class="err">불러오기 실패: ${esc(e.message)}</span>`); } });
+  UI.on('import-file', (d, el) => {
+    const f = el.files && el.files[0]; if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => { try { const w = G.Save.deserialize(String(rd.result)); UI.setWorld(w); S.view = 'home'; UI.render(); UI.toast('가져오기 완료 — 무결성 검사 통과'); } catch (e) { UI.toast(`<span class="err">가져오기 실패 (기존 데이터는 그대로입니다): ${esc(e.message)}</span>`); } };
+    rd.readAsText(f);
+  });
+
+  // ---------------- shared bits
+  UI.newsFeed = (list, n = 12) => `<div class="feed">${list.slice(0, n).map(x => `<div class="it ${x.important ? 'imp' : ''}"><span class="d">${x.day >= 0 ? G.Season.dateOf(W(), x.day).slice(5) : '오프'} ${String(x.season).slice(2)}</span><span class="t">${esc(x.text)}</span></div>`).join('') || '<p class="note">소식이 없습니다.</p>'}</div>`;
+  UI.head = (title, sub, right = '') => `<div class="pagehead"><div><h2>${esc(title)}</h2>${sub ? `<p>${sub}</p>` : ''}</div><div class="spacer"></div>${right}</div>`;
+
+  // ---------------- GM Home
+  V.home = w => {
+    const t = w.teams[w.userTid];
+    const st = CBA.capStatus(w, w.userTid);
+    const stand = G.Season.standings(w, t.conf);
+    const rank = stand.findIndex(r => r.tid === w.userTid) + 1;
+    const inbox = w.inbox.filter(i => !i.read).slice(-8).reverse();
+    const upcoming = w.schedule.filter(s => !s.played && (s.home === w.userTid || s.away === w.userTid)).slice(0, 5);
+    const recent = w.schedule.filter(s => s.played && (s.home === w.userTid || s.away === w.userTid)).slice(-5).reverse();
+    const injured = w.teamRoster[w.userTid].map(id => w.players[id]).filter(p => p.injury && p.injury.days > 0);
+    const probs = G.Game.userRosterProblems(w);
+    const coach = w.coaches[t.coachId];
+    return `${UI.head(`${t.name}`, `${esc(t.division)} · ${esc(t.conf)} ${rank}위 · 감독 ${coach ? esc(coach.name) : '공석'} · 구단 방향 ${G.AI.label(t.strategy)}`)}
+      ${w.gm.fired ? `<div class="callout bad">경질되었습니다. <button class="btn sm" data-a="nav" data-v="career">GM 커리어에서 새 구단 선택</button></div>` : ''}
+      ${probs.length && ['preseason', 'freeagency'].includes(w.phase) ? `<div class="callout warn">${probs.map(esc).join('<br>')}</div>` : ''}
+      <div class="kpis">
+        <div class="kpi"><div class="k">전적</div><div class="v">${UI.record(w.userTid)}</div><div class="s">${t.conf} ${rank}위</div></div>
+        <div class="kpi"><div class="k">페이롤</div><div class="v">${fmtM(st.payroll)}</div><div class="s">${levelKo(st.level)}</div></div>
+        <div class="kpi"><div class="k">사치세까지</div><div class="v ${st.toTax < 0 ? 'err' : ''}">${fmtM(st.toTax)}</div><div class="s">1차 에이프런까지 ${fmtM(st.toApron1)}</div></div>
+        <div class="kpi"><div class="k">예상 사치세</div><div class="v">${fmtM(st.tax)}</div><div class="s">${st.hardCap ? `하드캡: ${st.hardCap.level === 'apron1' ? '1차' : '2차'} 에이프런` : '하드캡 없음'}</div></div>
+        <div class="kpi"><div class="k">구단주 신뢰</div><div class="v">${w.gm.ownerTrust}</div><div class="s">목표 ${t.goals ? t.goals.wins + '승' : '—'}</div></div>
+      </div>
+      <div class="grid two">
+        <section class="panel"><header><h3>알림·결정 대기</h3><button class="btn sm" data-a="nav" data-v="inbox">협상함</button></header>
+          ${inbox.length ? inbox.map(i => `<div class="row"><span class="chip ${i.stop ? 'warn' : ''}">${esc(kindKo(i.kind))}</span><span>${esc(i.text)}</span><span class="spacer"></span>${inboxAction(i)}</div>`).join('') : '<p class="note">새 알림이 없습니다.</p>'}
+        </section>
+        <section class="panel"><header><h3>최근 소식</h3><button class="btn sm" data-a="nav" data-v="news">전체</button></header>${UI.newsFeed(w.news.filter(n => n.teams.includes(w.userTid) || n.important), 10)}</section>
+        <section class="panel"><header><h3>경기</h3><button class="btn sm" data-a="nav" data-v="season">일정·순위</button></header>
+          ${recent.length ? `<div class="tw"><table><tbody>${recent.map(s => UI.gameRow(s)).join('')}</tbody></table></div>` : ''}
+          ${upcoming.length ? `<p class="note">다음 경기</p><div class="tw"><table><tbody>${upcoming.map(s => `<tr><td>${G.Season.dateOf(w, s.day)}</td><td>${s.home === w.userTid ? 'vs' : '@'} ${UI.abbr(s.home === w.userTid ? s.away : s.home)}</td><td>${UI.record(s.home === w.userTid ? s.away : s.home)}</td></tr>`).join('')}</tbody></table></div>` : `<p class="note">${esc(G.Game.PHASE_KO[w.phase] || '')} 단계 — 예정된 정규시즌 경기 없음</p>`}
+        </section>
+        <section class="panel"><header><h3>부상자</h3><button class="btn sm" data-a="nav" data-v="health">건강</button></header>
+          ${injured.length ? injured.map(p => `<div class="row">${UI.pname(p)}<span class="chip bad">${esc(p.injury.desc)}</span><span class="note">의료진 예상 ~${p.injury.estDays}일</span></div>`).join('') : '<p class="note">부상자 없음</p>'}
+        </section>
+      </div>`;
+  };
+  function levelKo(l) { return { 'under-cap': '캡 이하', 'over-cap': '캡 초과', tax: '사치세 구간', apron1: '1차 에이프런 초과', apron2: '2차 에이프런 초과' }[l] || l; }
+  UI.levelKo = levelKo;
+  function kindKo(k) { return { injury: '부상', 'trade-offer': '트레이드 제안', 'rfa-match': 'RFA 매칭', 'owner-review': '구단주 평가', draft: '드래프트', 'fa-own': 'FA', fired: '경질' }[k] || k; }
+  UI.kindKo = kindKo;
+  function inboxAction(i) {
+    if (i.kind === 'trade-offer') return `<button class="btn sm" data-a="nav" data-v="inbox">검토</button>`;
+    if (i.kind === 'rfa-match') return `<button class="btn sm pri" data-a="rfa" data-pid="${i.pid}" data-m="1">매칭</button><button class="btn sm" data-a="rfa" data-pid="${i.pid}" data-m="0">포기</button>`;
+    return `<button class="btn sm" data-a="inbox-read" data-id="${i.id}">확인</button>`;
+  }
+  UI.inboxAction = inboxAction;
+  UI.on('inbox-read', d => { const i = W().inbox.find(x => x.id === d.id); if (i) i.read = true; UI.render(); });
+  UI.on('rfa', d => { const ok = G.FA.userMatch(W(), d.pid, d.m === '1'); UI.toast(d.m === '1' ? (ok ? '오퍼시트를 매칭했습니다.' : '<span class="err">규정상 매칭할 수 없어 선수가 이적했습니다.</span>') : '매칭을 포기했습니다.'); });
+
+  UI.gameRow = s => {
+    const w = W(); const home = s.home === w.userTid; const opp = home ? s.away : s.home;
+    const my = home ? s.hs : s.as, op = home ? s.as : s.hs;
+    const g = w.games[s.gid];
+    return `<tr><td>${G.Season.dateOf(w, s.day)}</td><td>${home ? 'vs' : '@'} ${UI.abbr(opp)}</td><td class="${my > op ? 'ok' : 'err'}">${my > op ? 'W' : 'L'} ${my}-${op}${g && g.ot ? ` (${g.ot}OT)` : ''}</td><td>${g && g.box ? `<button class="btn sm" data-a="box" data-gid="${s.gid}">박스스코어</button>` : ''}</td></tr>`;
+  };
+
+  // ---------------- Owner & goals
+  V.owner = w => {
+    const t = w.teams[w.userTid]; const o = t.owner; const g = t.goals || {};
+    const trait = (k, v, lo, hi) => `<div class="row"><span style="width:120px" class="muted">${k}</span><div class="bar acc" style="flex:1;max-width:240px"><i style="width:${Math.round(v * 100)}%"></i></div><span class="note">${v < 0.35 ? lo : v > 0.65 ? hi : '중간'}</span></div>`;
+    const evals = (w.gm.evals || []).slice().reverse();
+    const view = t.aiStrategyView;
+    return `${UI.head('구단주·목표', `구단주 ${esc(o.name)} — 성향은 프런트 오피스의 관찰에 기반한 평가입니다.`)}
+      <div class="grid two">
+        <section class="panel"><header><h3>구단주 성향</h3></header>
+          ${trait('재정력', o.wealth, '제한적', '막강')}${trait('사치세 감수', o.taxTolerance, '회피', '감수')}${trait('우승 욕구', o.winDesire, '낮음', '강함')}${trait('인내심', o.patience, '조급', '장기적')}${trait('간섭 정도', o.meddling, '위임형', '간섭형')}
+        </section>
+        <section class="panel"><header><h3>${seasonLabel(w.season)} 목표</h3></header>
+          <div class="kpis"><div class="kpi"><div class="k">목표 승수</div><div class="v">${g.wins || '—'}</div></div><div class="kpi"><div class="k">플레이오프</div><div class="v">${g.playoffs ? '필수' : '선택'}</div></div><div class="kpi"><div class="k">예산 한도(페이롤)</div><div class="v">${g.budget ? fmtM(g.budget) : '—'}</div></div></div>
+          <p>${esc(g.text || '')}${g.development ? ` · ${esc(g.development)}` : ''}</p>
+          <p class="note">예산 한도는 구단주 승인 기준이며, 리그 규정상 거래 가능 여부(CBA)와 별개로 계산됩니다.</p>
+        </section>
+        <section class="panel"><header><h3>구단 운영 방향</h3></header>
+          <p>현재 방향: ${UI.stratChip(t.strategy)} ${view ? `<span class="note">프런트 분석 권고: ${G.AI.label(view.s)} (${esc(view.reason)})</span>` : ''}</p>
+          <div class="row">${['contend', 'retool', 'rebuild'].map(s => `<button class="btn ${t.strategy === s ? 'pri' : ''}" data-a="set-strategy" data-v="${s}">${G.AI.label(s)}</button>`).join('')}</div>
+          <p class="note">방향은 우리 프런트의 선수·픽 가치 평가(트레이드 센터의 가치 지표)와 구단주 목표에 반영됩니다. 다음 시즌 목표는 시즌 종료 후 다시 설정됩니다.</p>
+        </section>
+        <section class="panel"><header><h3>시즌 평가 이력</h3></header>
+          ${evals.length ? `<div class="tw"><table><thead><tr><th>시즌</th><th>구단</th><th class="n">승-패</th><th>PO</th><th class="n">페이롤</th><th class="n">신뢰</th><th>메모</th></tr></thead><tbody>${evals.map(e => `<tr><td>${seasonLabel(e.season)}</td><td>${UI.abbr(e.tid)}</td><td class="n">${e.w}-${e.l}</td><td>${e.champion ? '우승' : e.madePO ? `${e.roundsWon}R 통과` : '실패'}</td><td class="n">${fmtM(e.payroll)}</td><td class="n">${e.trustBefore}→${e.trustAfter}</td><td>${esc(e.notes.join(', '))}${e.fired ? ' · <span class="err">경질</span>' : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">첫 시즌 종료 후 평가가 기록됩니다.</p>'}
+        </section>
+      </div>`;
+  };
+  UI.on('set-strategy', d => { const w = W(); const t = w.teams[w.userTid]; t.strategy = d.v; t.strategyReason = 'GM 결정'; w.decisions.push({ season: w.season, day: w.day, kind: 'strategy', text: `구단 방향을 ${G.AI.label(d.v)}(으)로 설정` }); UI.render(); });
+
+  // ---------------- Roster
+  V.roster = w => {
+    const tid = w.userTid;
+    const ps = w.teamRoster[tid].map(id => w.players[id]);
+    const std = ps.filter(p => p.contract.type !== 'twoway').sort((a, b) => UI.obs(b).ovr - UI.obs(a).ovr);
+    const tw = ps.filter(p => p.contract.type === 'twoway');
+    const rc = CBA.rosterCounts(w, tid);
+    const rows = list => list.map(p => {
+      const s = p.stats.filter(x => x.season === w.season && !x.playoffs);
+      const agg = s.reduce((a, x) => { a.gp += x.gp; a.min += x.min; a.pts += x.pts; a.reb += x.orb + x.drb; a.ast += x.ast; return a; }, { gp: 0, min: 0, pts: 0, reb: 0, ast: 0 });
+      const g = Math.max(1, agg.gp);
+      const lab = G.Value.contractLabel(w, tid, p);
+      return `<tr><td class="name">${UI.pname(p)}</td><td>${esc(p.pos)}</td><td class="n">${p.age}</td><td>${UI.ovrCell(p)}</td><td>${UI.potCell(p)}</td><td>${esc(G.Players.archetype(p.attrs, p.pos))}</td><td class="n">${agg.gp}</td><td class="n">${(agg.min / g).toFixed(1)}</td><td class="n">${(agg.pts / g).toFixed(1)}</td><td class="n">${(agg.reb / g).toFixed(1)}</td><td class="n">${(agg.ast / g).toFixed(1)}</td><td>${UI.contractShort(p)}</td><td>${lab ? `<span class="chip ${lab.includes('악성') ? 'bad' : 'good'}">${lab}</span>` : ''} ${UI.injChip(p)} ${p.extension ? '<span class="chip info">연장 체결</span>' : ''}</td>
+        <td><button class="btn sm" data-a="to-trade" data-id="${p.id}">트레이드</button> <button class="btn sm danger" data-a="ask-waive" data-id="${p.id}">방출</button></td></tr>`;
+    }).join('');
+    const head = `<thead><tr><th>이름</th><th>포지션</th><th class="n">나이</th><th>관측 OVR</th><th>잠재력 추정</th><th>아키타입</th><th class="n">G</th><th class="n">MIN</th><th class="n">PTS</th><th class="n">REB</th><th class="n">AST</th><th>계약</th><th>상태</th><th></th></tr></thead>`;
+    return `${UI.head('로스터', `정규 ${rc.standard}/${CBA.maxStandard(w)} · 투웨이 ${rc.twoWay}/3 · 관측 OVR은 우리 스태프의 추정치(±는 불확실성)입니다. * 표시 계약은 연도별 금액이 추정값입니다.`)}
+      ${S.confirm && S.confirm.kind === 'waive' ? waiveConfirm(w, S.confirm.pid) : ''}
+      <section class="panel"><header><h3>정규 계약</h3></header><div class="tw"><table>${head}<tbody>${rows(std)}</tbody></table></div></section>
+      <section class="panel"><header><h3>투웨이 · 육성</h3><span class="note">투웨이 선수는 캡에 포함되지 않으며 경기 출전이 제한됩니다(감독 평가 -3). G리그 독립 경기 엔진은 아직 없습니다.</span></header>${tw.length ? `<div class="tw"><table>${head}<tbody>${rows(tw)}</tbody></table></div>` : '<p class="note">투웨이 선수 없음</p>'}</section>`;
+  };
+  function waiveConfirm(w, pid) {
+    const p = w.players[pid];
+    let dead = 0; if (p.contract.guaranteed !== false) for (let s = Math.max(w.season, p.contract.start); s <= p.contract.end; s++) dead += CBA.salaryIn(p.contract, s);
+    return `<div class="callout bad"><b>${esc(p.name)} 방출 확인</b> — 잔여 보장액 ${fmtM(dead)}이 데드캡으로 남습니다(스트레치 미지원). 되돌릴 수 없습니다.
+      <div class="row" style="margin-top:6px"><button class="btn danger" data-a="do-waive" data-id="${pid}">방출 확정</button><button class="btn" data-a="cancel-confirm">취소</button></div></div>`;
+  }
+  UI.on('ask-waive', d => { S.confirm = { kind: 'waive', pid: d.id }; S.modal = null; S.view = 'roster'; UI.render(); window.scrollTo(0, 0); });
+  UI.on('cancel-confirm', () => { S.confirm = null; UI.render(); });
+  UI.on('do-waive', d => { const w = W(); const r = G.FA.waive(w, w.userTid, d.id); S.confirm = null; w.decisions.push({ season: w.season, day: w.day, kind: 'waive', text: `${w.players[d.id].name} 방출` }); UI.toast(r.ok ? '방출 완료' : `<span class="err">${esc(r.error)}</span>`); });
+
+  // ---------------- Coach & tactics
+  V.coach = w => {
+    const t = w.teams[w.userTid]; const c = w.coaches[t.coachId];
+    let rot = null; try { rot = G.Match.buildRotation(w, w.userTid); } catch (e) { rot = null; }
+    const pool = Object.values(w.coaches).filter(x => !x.tid && !x.retired).sort((a, b) => b.quality - a.quality).slice(0, 8);
+    const scheme = { switch: '스위치 수비', drop: '드롭 커버리지', aggressive: '공격적 압박', 'zone-mix': '존 혼합' };
+    const staffEval = q => q >= 75 ? '최상급' : q >= 62 ? '상위' : q >= 50 ? '평균' : q >= 40 ? '평균 이하' : '약함';
+    return `${UI.head('감독·전술', '전술·선발·교체·출전시간은 감독이 결정합니다. GM은 역할을 논의할 수 있지만 출전시간을 강제할 수 없습니다.')}
+      <div class="grid two">
+        <section class="panel"><header><h3>감독</h3></header>
+          ${c ? `<h2>${esc(c.name)} <span class="note">${c.age}세 · 재임 ${c.tenure || 0}시즌 · 통산 ${c.record.w}-${c.record.l}</span></h2>
+          <div class="kpis"><div class="kpi"><div class="k">스태프 평가</div><div class="v">${staffEval(c.quality)}</div></div><div class="kpi"><div class="k">페이스</div><div class="v">${c.pace > 0.6 ? '빠름' : c.pace < 0.4 ? '느림' : '보통'}</div></div><div class="kpi"><div class="k">3점 지향</div><div class="v">${c.threeBias > 0.6 ? '높음' : c.threeBias < 0.4 ? '낮음' : '보통'}</div></div><div class="kpi"><div class="k">수비</div><div class="v">${scheme[c.scheme]}</div></div><div class="kpi"><div class="k">로테이션</div><div class="v">${c.depth}인</div></div><div class="kpi"><div class="k">유망주 신뢰</div><div class="v">${c.youthTrust > 0.6 ? '높음' : c.youthTrust < 0.4 ? '낮음' : '보통'}</div></div></div>
+          ${S.confirm && S.confirm.kind === 'fire-coach' ? `<div class="callout bad">감독을 경질하고 후보 중 한 명을 선임합니다. 잔여 계약 비용은 이 버전에서 재정에 반영되지 않습니다. <button class="btn danger sm" data-a="fire-coach">경질 확정</button> <button class="btn sm" data-a="cancel-confirm">취소</button></div>` : `<div class="row"><button class="btn danger" data-a="ask-fire-coach">감독 경질</button></div>`}` : `<p>감독 공석 — 아래 후보 중 선임하세요.</p>`}
+        </section>
+        <section class="panel"><header><h3>예상 로테이션 (감독 판단)</h3></header>
+          ${rot ? `<div class="tw"><table><thead><tr><th>#</th><th>선수</th><th>포지션</th><th class="n">목표 출전</th><th>역할 논의</th></tr></thead><tbody>${rot.players.map((x, i) => `<tr><td>${i < 5 ? '선발' : i + 1}</td><td class="name">${UI.pname(x.p)}</td><td>${esc(x.p.pos)}</td><td class="n">${(x.target / 60).toFixed(1)}분</td><td><button class="btn sm" data-a="role" data-id="${x.id}" data-d="1">비중 확대 요청</button> <button class="btn sm" data-a="role" data-id="${x.id}" data-d="-1">축소 요청</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="note">로테이션을 만들 수 있는 인원이 부족합니다.</p>'}
+          <p class="note">요청은 감독의 고집(ego)과 선수 평가에 따라 받아들여지거나 거절됩니다. 승인되어도 실제 출전은 경기 상황·파울·피로에 따라 달라집니다.</p>
+        </section>
+        <section class="panel"><header><h3>감독 후보 (무직)</h3></header>
+          <div class="tw"><table><thead><tr><th>이름</th><th class="n">나이</th><th>평가</th><th>페이스</th><th>수비</th><th></th></tr></thead><tbody>${pool.map(x => `<tr><td>${esc(x.name)}</td><td class="n">${x.age}</td><td>${staffEval(x.quality + G.hashNormal('cv', w.userTid, x.id) * 6)}</td><td>${x.pace > 0.6 ? '빠름' : x.pace < 0.4 ? '느림' : '보통'}</td><td>${scheme[x.scheme]}</td><td>${!c ? `<button class="btn sm pri" data-a="hire-coach" data-id="${x.id}">선임</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
+          <p class="note">후보 평가는 우리 스태프의 판단이며 오차가 있습니다.</p>
+        </section>
+      </div>`;
+  };
+  UI.on('ask-fire-coach', () => { S.confirm = { kind: 'fire-coach' }; UI.render(); });
+  UI.on('fire-coach', () => { const w = W(); G.AI.fireCoach(w, w.userTid, 'GM 결정'); S.confirm = null; w.decisions.push({ season: w.season, day: w.day, kind: 'staff', text: '감독 경질' }); UI.render(); });
+  UI.on('hire-coach', d => { const w = W(); G.AI.hireBestCoach(w, w.userTid, d.id); w.decisions.push({ season: w.season, day: w.day, kind: 'staff', text: `감독 ${w.coaches[d.id].name} 선임` }); UI.render(); });
+  UI.on('role', d => {
+    const w = W(); const t = w.teams[w.userTid]; const c = w.coaches[t.coachId]; const p = w.players[d.id];
+    if (!c) return UI.toast('감독이 없습니다.');
+    t.roleOverrides = t.roleOverrides || {};
+    const cur = t.roleOverrides[d.id] || 0;
+    const ok = (c.ego < 55 || G.util.clamp(cur * Number(d.d), -9, 9) < 2) && Math.abs(cur + Number(d.d) * 2) <= 4;
+    if (ok) { t.roleOverrides[d.id] = cur + Number(d.d) * 2; UI.toast(`${esc(c.name)} 감독: "${esc(p.name)}의 역할을 ${d.d > 0 ? '늘려' : '줄여'} 보겠습니다."`); }
+    else UI.toast(`${esc(c.name)} 감독: "로테이션은 제 판단으로 운영하겠습니다." (요청 거절)`);
+    w.decisions.push({ season: w.season, day: w.day, kind: 'coach', text: `${p.name} 역할 ${d.d > 0 ? '확대' : '축소'} 요청 — ${ok ? '수용' : '거절'}` });
+  });
+
+  // ---------------- Staff & scouting
+  V.staff = w => {
+    const t = w.teams[w.userTid];
+    const budget = (t.staff.scouting + t.staff.medical + t.staff.development) * 2.5;
+    const trips = t.staff.scouting * 4;
+    const used = Object.values(t.scoutFocus || {}).reduce((a, b) => a + b, 0);
+    const pros = w.prospects.map(id => w.players[id]).filter(p => p.status === 'prospect');
+    const lvl = (k, label, desc) => `<div class="row"><span style="width:110px">${label}</span>${[1, 2, 3, 4, 5].map(n => `<button class="btn sm ${t.staff[k] === n ? 'pri' : ''}" data-a="staff" data-k="${k}" data-v="${n}">${n}</button>`).join('')}<span class="note">${desc}</span></div>`;
+    return `${UI.head('스태프·스카우팅', `스태프 예산 약 ${budget.toFixed(1)}M/시즌 (재정 결산에 반영) — 수준이 높을수록 정보 오차·부상 위험·성장 환경이 개선됩니다.`)}
+      <div class="grid two">
+        <section class="panel"><header><h3>부서 수준</h3></header>
+          ${lvl('scouting', '스카우팅', '관측 OVR·잠재력 오차, 스카우팅 출장 횟수')}${lvl('medical', '의료', '부상 위험·진단 정확도')}${lvl('development', '육성', '젊은 선수 성장 환경')}
+          <p class="note">수준 변경은 즉시 적용되며 시즌 재정 결산에서 비용으로 계산됩니다.</p>
+        </section>
+        <section class="panel"><header><h3>스카우팅 출장 (${w.season} 드래프트)</h3><span class="chip">${used}/${trips}회 사용</span></header>
+          <p class="note">유망주 1명당 최대 4회. 출장할수록 해당 선수에 대한 우리 평가의 불확실성이 줄어듭니다(진짜 잠재력을 정확히 보여주지는 않습니다).</p>
+          <div class="tw" style="max-height:420px"><table><thead><tr><th>유망주</th><th>포지션</th><th class="n">나이</th><th>출신</th><th>관측 OVR</th><th>잠재력 추정</th><th>신뢰도</th><th class="n">출장</th><th></th></tr></thead><tbody>${pros.sort((a, b) => G.Scouting.obsPotential(w, w.userTid, b).est - G.Scouting.obsPotential(w, w.userTid, a).est).slice(0, 60).map(p => { const r = UI.obs(p); const f = (t.scoutFocus || {})[p.id] || 0; return `<tr><td class="name">${UI.pname(p)}</td><td>${esc(p.pos)}</td><td class="n">${p.age}</td><td>${esc(p.origin || '')}</td><td>${UI.ovrCell(p)}</td><td>${UI.potCell(p)}</td><td>${r.confidence}</td><td class="n">${f}</td><td><button class="btn sm" data-a="scout" data-id="${p.id}" ${used >= trips || f >= 4 ? 'disabled' : ''}>출장</button></td></tr>`; }).join('')}</tbody></table></div>
+        </section>
+      </div>`;
+  };
+  UI.on('staff', d => { const w = W(); w.teams[w.userTid].staff[d.k] = Number(d.v); w.decisions.push({ season: w.season, day: w.day, kind: 'staff', text: `${d.k} 부서 수준 ${d.v}` }); UI.render(); });
+  UI.on('scout', d => { const w = W(); const t = w.teams[w.userTid]; t.scoutFocus = t.scoutFocus || {}; t.scoutFocus[d.id] = (t.scoutFocus[d.id] || 0) + 1; UI.render(); });
+
+  // ---------------- Health
+  V.health = w => {
+    const ps = w.teamRoster[w.userTid].map(id => w.players[id]);
+    const league = Object.values(w.players).filter(p => p.tid && p.injury && p.injury.days > 0 && p.tid !== w.userTid).sort((a, b) => b.injury.days - a.injury.days).slice(0, 25);
+    return `${UI.head('건강·의료', '게임용 가상 의료 모델입니다. 실제 의학 정보가 아닙니다. 의료진 추정치에는 진단 불확실성이 있습니다.')}
+      <section class="panel"><header><h3>우리 팀 의료 리포트</h3></header><div class="tw"><table><thead><tr><th>선수</th><th class="n">나이</th><th>현재 상태</th><th class="n">예상 복귀</th><th>취약 부위(추정)</th><th>위험도</th><th class="n">누적 부하</th><th class="n">부상 이력</th></tr></thead><tbody>${ps.map(p => { const m = G.Scouting.medicalView(w, w.userTid, p); return `<tr><td class="name">${UI.pname(p)}</td><td class="n">${p.age}</td><td>${p.injury && p.injury.days > 0 ? `<span class="chip bad">${esc(p.injury.desc)}</span>` : p.rust ? '<span class="chip warn">경기 감각 회복 중</span>' : '<span class="chip good">출전 가능</span>'}</td><td class="n">${p.injury && p.injury.days > 0 ? '~' + p.injury.estDays + '일' : ''}</td><td>${m.known ? esc(bodyKo(m.weakest)) : ''}</td><td>${m.known ? `<span class="chip ${m.risk === '높음' ? 'bad' : m.risk === '보통' ? 'warn' : 'good'}">${m.risk}</span>` : ''}</td><td class="n">${Math.round(p.hidden.load)}</td><td class="n">${p.injuries.length}</td></tr>`; }).join('')}</tbody></table></div></section>
+      <section class="panel"><header><h3>리그 주요 부상자</h3></header><div class="tw"><table><tbody>${league.map(p => `<tr><td>${UI.abbr(p.tid)}</td><td class="name">${UI.pname(p)}</td><td>${esc(p.injury.desc)}</td><td class="n">${p.injury.severity === 'major' ? '장기' : '~' + (p.injury.estDays || p.injury.days) + '일'}</td></tr>`).join('') || '<tr><td>없음</td></tr>'}</tbody></table></div><p class="note">타 구단 부상은 공개 보고 기준입니다.</p></section>`;
+  };
+  function bodyKo(b) { return { kneeL: '왼쪽 무릎', kneeR: '오른쪽 무릎', ankle: '발목', achilles: '아킬레스건', hamstring: '햄스트링', back: '허리', foot: '발', shoulder: '어깨' }[b] || b; }
+  UI.bodyKo = bodyKo;
+
+  // ---------------- Player card
+  UI.openPlayer = pid => { S.modal = () => playerCard(pid); UI.render(); };
+  function playerCard(pid) {
+    const w = W(); const p = w.players[pid];
+    const r = UI.obs(p); const at = G.Scouting.obsAttrs(w, w.userTid, p);
+    const truth = w.settings.debugTruth;
+    const groups = Object.entries(G.Players.GROUPS).map(([g, keys]) => `<div class="g"><h4>${g}</h4>${keys.map(k => { const v = truth ? p.attrs[k] : at[k].v; return `<div class="a"><span>${G.Players.ATTR_KO[k]}</span><span class="v">${v}</span><div class="bar"><i style="width:${v}%"></i></div></div>`; }).join('')}</div>`).join('');
+    const lines = p.stats.slice().sort((a, b) => a.season - b.season || (a.playoffs ? 1 : 0) - (b.playoffs ? 1 : 0));
+    const statRows = lines.map(s => { const x = G.History.perGame(s); return `<tr><td>${seasonLabel(s.season)}${s.playoffs ? ' PO' : ''}</td><td>${UI.abbr(s.tid)}</td><td class="n">${s.gp}</td><td class="n">${s.gs}</td><td class="n">${x.min.toFixed(1)}</td><td class="n">${x.pts.toFixed(1)}</td><td class="n">${x.reb.toFixed(1)}</td><td class="n">${x.ast.toFixed(1)}</td><td class="n">${x.stl.toFixed(1)}</td><td class="n">${x.blk.toFixed(1)}</td><td class="n">${x.tov.toFixed(1)}</td><td class="n">${(x.fg * 100).toFixed(1)}</td><td class="n">${(x.tp * 100).toFixed(1)}</td><td class="n">${(x.ft * 100).toFixed(1)}</td><td class="n">${(x.ts * 100).toFixed(1)}</td><td class="n">${x.pm.toFixed(1)}</td></tr>`; }).join('');
+    const tot = G.Dev.careerTotals(p);
+    const c = p.contract;
+    const contractRows = c && !c.expired ? c.salaries.map((s, i) => { const yr = c.start + i; const o = (c.options || []).find(x => x.season === yr); return `<tr><td>${seasonLabel(yr)}</td><td class="n">${fmtM(s)}</td><td>${o ? o.kind + (o.result ? ` (${o.result === 'exercised' ? '행사' : '거부'})` : '') : ''}</td></tr>`; }).join('') : '';
+    const med = G.Scouting.medicalView(w, w.userTid, p);
+    const mine = p.tid === w.userTid;
+    const fa = p.status === 'fa';
+    const val = p.tid || fa ? G.Value.playerValue(w, w.userTid, p) : null;
+    const lab = p.contract && !p.contract.expired ? G.Value.contractLabel(w, w.userTid, p) : '';
+    const tx = p.transactions.slice(-8).reverse();
+    return `<div class="mh"><div><h2>${esc(p.name)}</h2><div class="row"><span class="chip">${esc(p.pos)}</span><span class="chip">${p.age}세</span><span class="chip">${p.ht || '—'}cm · ${p.wt || '—'}kg · 윙스팬 ${p.ws || '—'}cm</span><span class="chip">${esc(G.Players.archetype(p.attrs, p.pos))}</span><span class="chip">${p.tid ? esc(w.teams[p.tid].name) : statusKo(p.status)}</span>${p.source && p.source.startsWith('estimated') ? '<span class="chip warn">능력치 추정 데이터</span>' : ''}${UI.injChip(p)}</div></div><span class="spacer"></span><button class="btn" data-a="close-modal">닫기</button></div>
+      <div class="kpis">
+        <div class="kpi"><div class="k">관측 OVR</div><div class="v">${truth ? G.Scouting.trueOvr(p) : r.ovr}</div><div class="s">범위 ${r.lo}–${r.hi} · 신뢰도 ${r.confidence}</div></div>
+        <div class="kpi"><div class="k">잠재력 추정</div><div class="v">${truth ? p.hidden.potential : r.potential.est}</div><div class="s">${r.potential.lo}–${r.potential.hi}</div></div>
+        <div class="kpi"><div class="k">관측 표본</div><div class="v">${r.gamesSeen != null ? r.gamesSeen + '경기' : '스카우팅'}</div><div class="s">최근 3시즌</div></div>
+        <div class="kpi"><div class="k">우리 팀 기준 가치</div><div class="v">${val != null ? (val >= 0 ? '+' : '') + val.toFixed(2) : '—'}</div><div class="s">${lab || '캡 대비 잉여가치 지표'}</div></div>
+        <div class="kpi"><div class="k">의료</div><div class="v">${med.known ? med.risk : '비공개'}</div><div class="s">${esc(med.note)}</div></div>
+      </div>
+      ${truth ? '<div class="callout warn">디버그 모드: 내부 진실 데이터를 표시 중입니다(일반 게임 화면과 분리).</div>' : ''}
+      <div class="row">${mine ? `<button class="btn" data-a="to-trade" data-id="${p.id}">트레이드 블록</button>${c && c.end === w.season && !p.extension && w.phase === 'regular' ? `<button class="btn" data-a="ext-open" data-id="${p.id}">연장 협상</button>` : ''}${c && (c.options || []).some(o => o.kind === 'TO' && o.season === w.season + 1 && !o.decided) ? `<button class="btn" data-a="decline-to" data-id="${p.id}">${p.userDeclineTO === w.season + 1 ? '팀 옵션 행사로 되돌리기' : '다음 시즌 팀 옵션 거부 예약'}</button>` : ''}` : ''}${p.tid && !mine ? `<button class="btn pri" data-a="to-trade" data-id="${p.id}">트레이드 문의</button>` : ''}${fa ? `<button class="btn pri" data-a="fa-open" data-id="${p.id}">FA 제안</button>` : ''}${!S.compare.includes(p.id) ? `<button class="btn" data-a="cmp-add" data-id="${p.id}">비교에 추가</button>` : ''}</div>
+      ${S.ext && S.ext.pid === p.id ? extForm(w, p) : ''}
+      <div class="attrs">${groups}</div>
+      <section><h3>시즌 기록</h3><div class="tw"><table><thead><tr><th>시즌</th><th>팀</th><th class="n">G</th><th class="n">GS</th><th class="n">MIN</th><th class="n">PTS</th><th class="n">REB</th><th class="n">AST</th><th class="n">STL</th><th class="n">BLK</th><th class="n">TOV</th><th class="n">FG%</th><th class="n">3P%</th><th class="n">FT%</th><th class="n">TS%</th><th class="n">+/-</th></tr></thead><tbody>${statRows || '<tr><td colspan="16" class="note">이 게임에서 기록된 경기가 없습니다.</td></tr>'}</tbody></table></div>
+      <p class="note">통산(정규): ${tot.gp}경기 ${tot.pts}득점 ${tot.reb}리바운드 ${tot.ast}어시스트 · 수상: ${p.awards.map(a => `${seasonLabel(a.season)} ${a.award}`).join(', ') || '없음'}</p></section>
+      <div class="grid two">
+        <section><h3>계약</h3>${contractRows ? `<div class="tw"><table><tbody>${contractRows}</tbody></table></div><p class="note">${esc(c.raw || '')} ${c.estimated ? '· 연도별 금액 추정' : ''} ${c.exception ? '· ' + esc(c.exception) : ''}</p>` : '<p class="note">계약 없음</p>'}${p.extension ? `<p>연장: ${seasonLabel(p.extension.start)}부터 ${p.extension.salaries.length}년 ${fmtM(p.extension.salaries.reduce((a, b) => a + b, 0))}</p>` : ''}</section>
+        <section><h3>드래프트·이력</h3><p>${p.draft && p.draft.year ? `${p.draft.year} ${p.draft.round ? p.draft.round + '라운드' + (p.draft.pick ? ' ' + p.draft.pick + '순위' : '') : '미지명'}` : '—'} · ${esc(p.origin || p.country || '')}</p>${tx.map(x => `<div class="note">${seasonLabel(x.season)} ${x.kind === 'trade' ? `트레이드 ${UI.abbr(x.from)}→${UI.abbr(x.to)}` : `계약 ${UI.abbr(x.tid)}`}</div>`).join('')}${p.injuries.length ? `<p class="note">부상 이력: ${p.injuries.slice(-6).map(i => `${seasonLabel(i.season)} ${i.desc}(${i.days}일)`).join(', ')}</p>` : ''}</section>
+      </div>`;
+  }
+  function statusKo(s) { return { fa: 'FA', retired: '은퇴', prospect: '드래프트 유망주', overseas: '해외/G리그', drafted: '지명됨' }[s] || s; }
+  UI.statusKo = statusKo;
+  UI.on('cmp-add', d => { if (!S.compare.includes(d.id)) S.compare.push(d.id); if (S.compare.length > 4) S.compare.shift(); UI.toast('비교 목록에 추가했습니다.'); });
+  UI.on('decline-to', d => { const w = W(); const p = w.players[d.id]; p.userDeclineTO = p.userDeclineTO === w.season + 1 ? null : w.season + 1; w.decisions.push({ season: w.season, day: w.day, kind: 'option', text: `${p.name} 팀 옵션 ${p.userDeclineTO ? '거부 예약' : '행사로 변경'}` }); UI.render(); });
+  function extForm(w, p) {
+    const e = S.ext;
+    return `<div class="callout"><b>연장 협상</b> — 현재 계약 종료 후 ${seasonLabel(w.season + 1)}부터 발효. 에이전트 요구 수준: 약 ${fmtM(G.FA.asking(w, p, w.season + 1))}/년, ${G.FA.desiredYears(p)}년 선호.
+      <div class="row" style="margin-top:6px"><label class="f">첫해 연봉($M)<input type="number" id="extFirst" step="0.5" data-bind="ext.first" data-lazy="1" value="${e.first}"></label><label class="f">기간<select id="extYears" data-bind="ext.years" data-lazy="1">${[1, 2, 3, 4, 5].map(n => `<option ${e.years == n ? 'selected' : ''}>${n}</option>`).join('')}</select></label><button class="btn pri" data-a="ext-send" data-id="${p.id}">제안</button><button class="btn" data-a="ext-close">닫기</button></div>${e.result ? `<p class="${e.result.ok ? 'ok' : 'err'}">${e.result.ok ? '연장 계약 체결!' : esc(e.result.errors.join(' '))}</p>` : ''}</div>`;
+  }
+  UI.on('ext-open', d => { const w = W(); const p = w.players[d.id]; S.ext = { pid: d.id, first: Math.round(G.FA.asking(w, p, w.season + 1) / 1e5) / 10, years: G.FA.desiredYears(p), result: null }; UI.render(); });
+  UI.on('ext-close', () => { S.ext = null; UI.render(); });
+  UI.on('ext-send', d => { const w = W(); const r = G.FA.offerExtension(w, w.userTid, d.id, Math.round(Number(S.ext.first) * 1e6), Number(S.ext.years)); S.ext.result = r; w.decisions.push({ season: w.season, day: w.day, kind: 'extension', text: `${w.players[d.id].name} 연장 제안 ${S.ext.years}년 첫해 $${S.ext.first}M — ${r.ok ? '체결' : '불발'}` }); UI.render(); });
+
+  UI.on('box', d => { S.modal = () => boxScore(d.gid); UI.render(); });
+  function boxScore(gid) {
+    const w = W(); const g = w.games[gid];
+    if (!g || !g.box) return `<p>박스스코어가 보존되지 않은 경기입니다.</p><button class="btn" data-a="close-modal">닫기</button>`;
+    const tbl = (i, tid) => `<h3>${esc(w.teams[tid].name)} ${i === 0 ? g.hs : g.as}</h3><div class="tw"><table><thead><tr><th>선수</th><th class="n">MIN</th><th class="n">PTS</th><th class="n">FG</th><th class="n">3P</th><th class="n">FT</th><th class="n">OREB</th><th class="n">DREB</th><th class="n">AST</th><th class="n">STL</th><th class="n">BLK</th><th class="n">TOV</th><th class="n">PF</th><th class="n">+/-</th></tr></thead><tbody>${g.box[i].map(x => `<tr><td class="name">${x.gs ? '★ ' : ''}${esc(x.name)}</td><td class="n">${x.min}</td><td class="n">${x.pts}</td><td class="n">${x.fgm}-${x.fga}</td><td class="n">${x.tpm}-${x.tpa}</td><td class="n">${x.ftm}-${x.fta}</td><td class="n">${x.orb}</td><td class="n">${x.drb}</td><td class="n">${x.ast}</td><td class="n">${x.stl}</td><td class="n">${x.blk}</td><td class="n">${x.tov}</td><td class="n">${x.pf}</td><td class="n">${x.pm > 0 ? '+' : ''}${x.pm}</td></tr>`).join('')}</tbody></table></div>`;
+    const errs = G.Match.checkGame({ hs: g.hs, as: g.as, box: g.box, quarters: g.quarters, ot: g.ot });
+    return `<div class="mh"><h2>${UI.abbr(g.away)} ${g.as} @ ${UI.abbr(g.home)} ${g.hs}${g.ot ? ` · ${g.ot}OT` : ''}</h2><span class="spacer"></span><button class="btn" data-a="close-modal">닫기</button></div>
+      <p class="note">쿼터: ${UI.abbr(g.away)} ${g.quarters[1].join(' / ')} · ${UI.abbr(g.home)} ${g.quarters[0].join(' / ')} · 기록 검증 ${errs.length ? `<span class="err">${esc(errs.join(', '))}</span>` : '<span class="ok">통과</span>'}</p>${tbl(1, g.away)}${tbl(0, g.home)}`;
+  }
+})(globalThis.NBAGM = globalThis.NBAGM || {});

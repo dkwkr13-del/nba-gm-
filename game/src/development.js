@@ -1,0 +1,167 @@
+// Player development, aging (separate athletic vs skill curves), retirement, and season rollover of contracts.
+(function (G) {
+  'use strict';
+  const { clamp, ledger, news } = G.util;
+  const P = G.Players;
+
+  // Base yearly growth (in rating points before multipliers) by age and bloom type.
+  function growthBase(age, bloom) {
+    const shift = bloom === 'early' ? -1.5 : bloom === 'late' ? 2 : 0;
+    const a = age - shift;
+    if (a <= 19) return 4.2; if (a <= 20) return 3.6; if (a <= 21) return 3.0; if (a <= 22) return 2.4; if (a <= 23) return 1.8;
+    if (a <= 24) return 1.2; if (a <= 25) return 0.7; if (a <= 26) return 0.35; if (a <= 28) return 0.1; return 0;
+  }
+
+  function developPlayer(world, p, rng) {
+    if (p.status === 'retired') return;
+    const before = P.ovrOf(p.attrs);
+    const age = p.age; // age during the season that just finished
+    const team = world.teams[p.tid];
+    const coach = team ? world.coaches[team.coachId] : null;
+    const devStaff = team ? team.staff.development : 2.5;
+    const coachQ = coach ? coach.quality : 50;
+    // minutes played last season: playing time helps young players
+    const line = p.stats.filter(s => s.season === world.season && !s.playoffs);
+    const min = line.reduce((s, x) => s + x.min, 0);
+    const minF = age <= 24 ? clamp(0.75 + min / 2400, 0.75, 1.25) : 1;
+    const work = (p.personality.work - 50) / 100;
+    const env = 1 + (devStaff - 3) * 0.06 + (coachQ - 55) / 400 + work * 0.5;
+    const pot = p.hidden.potential || before;
+    const gap = pot - before;
+    let g = growthBase(age, p.hidden.bloom) * 0.88 * p.hidden.learn * env * minF;
+    // approaching ceiling slows; big gap with good environment can speed up
+    g *= gap > 0 ? clamp(gap / 8, 0.15, 1.2) : 0.1;
+    // random breakout / stagnation
+    const shock = rng.normal(0, age <= 24 ? 1.6 : 0.8);
+    if (age <= 25 && rng.chance(0.035)) { p.hidden.potential = Math.min(99, pot + rng.int(3, 9)); g += 2.5; p.breakout = world.season; }
+    if (age <= 24 && rng.chance(0.04)) { p.hidden.potential = Math.max(before, pot - rng.int(3, 10)); g -= 1.5; }
+    for (const k of P.ATTRS) {
+      let d = g + shock * 0.6 + rng.normal(0, 1.1);
+      const ath = P.ATHLETIC.has(k);
+      if (ath && age >= p.hidden.agingAthletic) d -= 1.3 + (age - p.hidden.agingAthletic) * 0.7;
+      if (!ath && age >= p.hidden.agingSkill) d -= 0.7 + (age - p.hidden.agingSkill) * 0.5;
+      if (['biq', 'siq', 'pass', 'diq', 'ft'].includes(k) && age >= 25 && age <= 30) d += 0.25; // IQ keeps growing
+      if (ath && age <= 23) d += 0.4;
+      // recurring knee damage erodes explosiveness
+      if (ath && (p.hidden.durability.kneeL < 50 || p.hidden.durability.kneeR < 50)) d -= 0.6;
+      p.attrs[k] = clamp(Math.round(p.attrs[k] + d), 1, 99);
+    }
+    const after = P.ovrOf(p.attrs);
+    p.ovrHist.push({ season: world.season, ovr: before });
+    p.lastDelta = after - before;
+    return after - before;
+  }
+
+  function retirementChance(world, p) {
+    const o = P.ovrOf(p.attrs);
+    const age = p.age;
+    if (age >= 41) return 0.97;
+    if (age < 31) return p.status === 'fa' && o < 52 && age >= 28 ? 0.12 : 0;
+    let c = (age - 30) * 0.05 + Math.max(0, 70 - o) * 0.025;
+    if (p.status === 'fa') c += 0.18;
+    if (p.status === 'overseas') c += 0.1 + (age >= 33 ? 0.25 : 0);
+    if (o >= 80) c *= 0.4;
+    return clamp(c, 0, 0.95);
+  }
+
+  function retire(world, p, reason) {
+    const team = p.tid;
+    if (team) world.teamRoster[team] = world.teamRoster[team].filter(id => id !== p.id);
+    world.freeAgents = world.freeAgents.filter(id => id !== p.id);
+    p.status = 'retired'; p.retired = world.season; p.lastTid = team || p.lastTid; p.tid = null;
+    const totals = careerTotals(p);
+    ledger(world, 'retire', { pid: p.id, reason });
+    if (totals.gp > 400 || totals.pts > 10000) news(world, `${p.name} 은퇴 (${p.age}세) — 통산 ${totals.gp}경기 ${totals.pts}득점`, { tag: 'retire' });
+    // Hall of Fame (simplified achievement score)
+    const allNba = p.awards.filter(a => /All-NBA|MVP|파이널 MVP/.test(a.award)).length;
+    if (totals.pts > 20000 || allNba >= 4) { p.hof = true; world.history.hof = world.history.hof || []; world.history.hof.push({ pid: p.id, name: p.name, season: world.season }); news(world, `${p.name}, 명예의 전당 헌액 자격 확보`, { tag: 'legacy' }); }
+  }
+
+  function careerTotals(p) {
+    const t = { gp: 0, pts: 0, reb: 0, ast: 0, min: 0 };
+    for (const s of p.stats) if (!s.playoffs) { t.gp += s.gp; t.pts += s.pts; t.reb += s.orb + s.drb; t.ast += s.ast; t.min += s.min; }
+    return t;
+  }
+
+  // Called once after the draft: new season label, contracts expire, options decided, development, retirements.
+  function rollover(world) {
+    const rng = G.rngOf(world);
+    const old = world.season;
+    G.FA.applyExtensions(world, old);
+    // 1) Development & aging for everyone (based on the season that ended)
+    let deltas = [];
+    for (const id in world.players) {
+      const p = world.players[id];
+      if (p.status === 'retired') continue;
+      if (p.status === 'prospect') continue;
+      deltas.push(developPlayer(world, p, rng));
+    }
+    // 2) Options for the season about to start (old+1)
+    const next = old + 1;
+    for (const id in world.players) {
+      const p = world.players[id];
+      if (!p.contract || p.status !== 'active') continue;
+      const opt = (p.contract.options || []).find(o => o.season === next && !o.decided);
+      if (!opt) continue;
+      opt.decided = true;
+      const sal = G.CBA.salaryIn(p.contract, next);
+      const mv = G.Value.marketSalary(world, G.Scouting.obsOvr(world, p.tid, p), p.age + 1, next);
+      if (opt.kind === 'PO') {
+        const exercise = sal >= mv * 0.92 || p.age >= 33;
+        opt.result = exercise ? 'exercised' : 'declined';
+        if (!exercise) { p.contract.end = old; news(world, `${p.name}, 플레이어 옵션 거부 → FA 시장 진출`, { teams: [p.tid], tag: 'contract' }); }
+      } else {
+        // team option: decided by team (user team: auto-exercise unless user declined in UI)
+        let exercise;
+        if (p.tid === world.userTid) exercise = !(p.userDeclineTO && p.userDeclineTO === next);
+        else exercise = G.Value.playerValue(world, p.tid, p) > -0.01;
+        opt.result = exercise ? 'exercised' : 'declined';
+        if (!exercise) { p.contract.end = old; p.contract.salaries = p.contract.salaries.slice(0, old - p.contract.start + 1); news(world, `${world.teams[p.tid].abbr}, ${p.name}의 팀 옵션 거부`, { teams: [p.tid], tag: 'contract' }); }
+      }
+      ledger(world, 'option', { pid: p.id, tid: p.tid, season: next, kind: opt.kind, result: opt.result });
+    }
+    // 3) Expiring contracts → free agency (Bird rights retained by last team)
+    for (const tid of Object.keys(world.teams)) {
+      for (const id of world.teamRoster[tid].slice()) {
+        const p = world.players[id];
+        if (p.contract && p.contract.end <= old) {
+          p.lastTid = tid; p.prevSalary = G.CBA.salaryIn(p.contract, old);
+          p.birdTid = tid; // birdYears counted below
+          p.rfa = p.contract.type === 'rookie'; p.justExpired = true;
+          p.tid = null; p.status = 'fa';
+          world.teamRoster[tid] = world.teamRoster[tid].filter(x => x !== id);
+          world.freeAgents.push(id);
+          p.contract = { ...p.contract, expired: true };
+        }
+      }
+    }
+    // 4) Season label change
+    world.season = next;
+    G.CBA.rules(world, next);
+    for (const id in world.players) {
+      const p = world.players[id];
+      if (p.status === 'retired') continue;
+      p.age += 1;
+      if (p.status === 'active') { if (!(p.draft && p.draft.year === old && p.contract && p.contract.start === next)) p.yos = (p.yos || 0) + 1; if (p.birdTid === p.tid) p.birdYears = (p.birdYears || 0) + 1; else { p.birdTid = p.tid; p.birdYears = 1; } }
+      else if (p.status === 'fa' && p.justExpired) { p.yos = (p.yos || 0) + 1; p.justExpired = false; }
+    }
+    // 5) Retirements (mostly older free agents, some active veterans)
+    for (const id in world.players) {
+      const p = world.players[id];
+      if (p.status !== 'fa' && p.status !== 'active' && p.status !== 'overseas') continue;
+      if (p.status === 'active' && p.contract && G.CBA.salaryIn(p.contract, next) > 0 && p.age < 38) continue; // under contract → keep playing (mostly)
+      if (rng.chance(retirementChance(world, p))) retire(world, p, p.age >= 35 ? 'age' : 'market');
+    }
+    // 6) Per-season resets
+    for (const tid of Object.keys(world.teams)) {
+      const t = world.teams[tid];
+      t.hardCap = null; t.exceptionsUsed = {};
+      t.deadMoney = (t.deadMoney || []).filter(d => d.season >= next);
+    }
+    world.standingsCache = {};
+    world.day = -1;
+    ledger(world, 'season-rollover', { from: old, to: next, avgDelta: deltas.length ? deltas.reduce((a, b) => a + b, 0) / deltas.length : 0 });
+  }
+
+  G.Dev = { developPlayer, growthBase, rollover, retire, retirementChance, careerTotals };
+})(globalThis.NBAGM = globalThis.NBAGM || {});

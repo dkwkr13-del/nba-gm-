@@ -1,0 +1,296 @@
+// CbaRulesEngine — season-versioned salary cap / CBA rules and legality checks.
+(function (G) {
+  'use strict';
+  const { clamp, sum, fmtM } = G.util;
+
+  // Season label = ending year (2026 = 2025-26).
+  // 2025-26 figures are the published NBA figures for that season (2023 CBA).
+  // Later seasons are SIMULATED projections: cap grows with league revenue, capped at +10%/yr by the CBA smoothing rule.
+  const BASE_2026 = {
+    season: 2026, status: 'official', source: '2023 NBA-NBPA CBA / NBA 2025-26 salary cap memo', effective: '2025-07-01',
+    cap: 154647000, tax: 187895000, apron1: 195945000, apron2: 207824000, floor: 139182000,
+    ntmle: 14104000, tpmle: 5685000, rmle: 8781000, bae: 5134000,
+    minByYos: [1272870, 2048494, 2296274, 2296274, 2296274, 2296274, 2296274, 2296274, 2296274, 2296274, 3634153],
+    twoWay: 636435, taxBracket: 5685000,
+  };
+  const TAX_RATES = [1.5, 1.75, 2.5, 3.25];
+  const REPEATER_RATES = [2.5, 2.75, 3.5, 4.25];
+  // Rookie scale (1st round, year-1 salary as % of cap, approximate 2023 CBA scale shape).
+  const ROOKIE_PCT = [0.0835, 0.0747, 0.0671, 0.0605, 0.0548, 0.0498, 0.0454, 0.0415, 0.0381, 0.0350, 0.0331, 0.0314, 0.0298, 0.0283, 0.0269, 0.0256, 0.0244, 0.0234, 0.0225, 0.0216, 0.0208, 0.0200, 0.0193, 0.0187, 0.0181, 0.0176, 0.0172, 0.0168, 0.0165, 0.0162];
+
+  function makeRules(season, prev, growth) {
+    if (season === 2026) return { ...BASE_2026 };
+    const g = clamp(growth, -0.02, 0.10);
+    const k = 1 + g;
+    const r = { ...prev };
+    r.season = season; r.status = 'simulated'; r.source = '시뮬레이션 리그 수익 기반 가상 캡 (CBA 연 10% 상승 제한 적용)'; r.effective = `${season - 1}-07-01`;
+    for (const key of ['cap', 'tax', 'apron1', 'apron2', 'floor', 'ntmle', 'tpmle', 'rmle', 'bae', 'twoWay', 'taxBracket']) r[key] = Math.round(prev[key] * k / 1000) * 1000;
+    r.minByYos = prev.minByYos.map(x => Math.round(x * k));
+    r.growth = g;
+    return r;
+  }
+
+  function rules(world, season = world.season) {
+    if (season <= 2026) { if (!world.rules[2026]) world.rules[2026] = { ...BASE_2026 }; return world.rules[2026]; }
+    if (!world.rules[season]) {
+      const prevSeason = season - 1;
+      const prev = rules(world, prevSeason);
+      const growth = world.economy && world.economy.capGrowth != null ? world.economy.capGrowth : 0.07;
+      world.rules[season] = makeRules(season, prev, growth);
+    }
+    return world.rules[season];
+  }
+
+  // ---- Contract helpers
+  function salaryIn(c, season) {
+    if (!c || season < c.start || season > c.end) return 0;
+    return c.salaries[season - c.start] || 0;
+  }
+  function yearsLeft(c, season) { return c ? Math.max(0, c.end - season + 1) : 0; }
+
+  function maxSalary(world, yos, season = world.season) {
+    const cap = rules(world, season).cap;
+    return Math.round(cap * (yos >= 10 ? 0.35 : yos >= 7 ? 0.30 : 0.25));
+  }
+  function minSalary(world, yos, season = world.season) {
+    const m = rules(world, season).minByYos; return m[clamp(yos, 0, m.length - 1)];
+  }
+  function rookieScale(world, pick, season = world.season) {
+    const cap = rules(world, season).cap; return Math.round(cap * (ROOKIE_PCT[clamp(pick - 1, 0, 29)]));
+  }
+
+  // Build a per-year salary array honoring raise limits (8% Bird / 5% non-Bird of first-year salary).
+  function buildSalaries(first, years, raisePct) {
+    const out = [];
+    for (let i = 0; i < years; i++) out.push(Math.round(first * (1 + raisePct * i)));
+    return out;
+  }
+
+  // ---- Team payroll
+  function teamPlayers(world, tid) { return world.teamRoster[tid] ? world.teamRoster[tid].map(id => world.players[id]) : []; }
+  function payroll(world, tid, season = world.season, opts = {}) {
+    let total = 0;
+    for (const p of teamPlayers(world, tid)) {
+      if (p.contract && p.contract.type === 'twoway') continue; // two-way salaries do not count toward cap
+      total += salaryIn(p.contract, season);
+    }
+    for (const d of world.teams[tid].deadMoney || []) if (d.season === season) total += d.amount;
+    if (opts.holds && season > world.season) for (const h of capHolds(world, tid, season)) total += h.amount;
+    return total;
+  }
+  function capHolds(world, tid, season) {
+    // Players whose contract ends the season before `season` and on whom the team holds Bird rights.
+    const out = [];
+    for (const p of teamPlayers(world, tid)) {
+      if (p.contract && p.contract.end === season - 1 && p.contract.type !== 'twoway') {
+        const prevSal = salaryIn(p.contract, season - 1);
+        out.push({ pid: p.id, amount: Math.round(prevSal * (p.contract.type === 'rookie' ? 2.5 : 1.5)) });
+      }
+    }
+    return out;
+  }
+  function luxuryTax(world, tid, season = world.season) {
+    const r = rules(world, season); const pay = payroll(world, tid, season);
+    const over = pay - r.tax; if (over <= 0) return 0;
+    const repeater = (world.teams[tid].taxHistory || []).filter(s => s >= season - 4 && s < season).length >= 3;
+    const rates = repeater ? REPEATER_RATES : TAX_RATES;
+    let tax = 0, rem = over, i = 0;
+    while (rem > 0) { const chunk = Math.min(rem, r.taxBracket); const rate = i < rates.length ? rates[i] : rates[rates.length - 1] + 0.5 * (i - rates.length + 1); tax += chunk * rate; rem -= chunk; i++; }
+    return Math.round(tax);
+  }
+  function capStatus(world, tid, season = world.season) {
+    const r = rules(world, season); const pay = payroll(world, tid, season);
+    const t = world.teams[tid];
+    let level = 'under-cap';
+    if (pay > r.apron2) level = 'apron2'; else if (pay > r.apron1) level = 'apron1'; else if (pay > r.tax) level = 'tax'; else if (pay > r.cap) level = 'over-cap';
+    return { payroll: pay, level, room: r.cap - pay, toTax: r.tax - pay, toApron1: r.apron1 - pay, toApron2: r.apron2 - pay, hardCap: t.hardCap && t.hardCap.season === season ? t.hardCap : null, tax: luxuryTax(world, tid, season), rules: r };
+  }
+
+  function maxStandard(world) { return ['regular', 'playin', 'playoffs'].includes(world.phase) ? 15 : 21; }
+  // Cap holds for a team's own unsigned free agents during free agency (until renounced).
+  function faHolds(world, tid, exceptPid) {
+    if (world.phase !== 'freeagency') return 0;
+    let tot = 0;
+    for (const id of world.freeAgents) {
+      const p = world.players[id];
+      if (!p || p.id === exceptPid || p.status !== 'fa' || p.lastTid !== tid || p.birdTid !== tid || p.renounced) continue;
+      const prev = p.prevSalary || 0; if (!prev) continue;
+      tot += Math.min(Math.round(prev * (p.rfa ? 2.5 : 1.5)), maxSalary(world, p.yos || 0));
+    }
+    return tot;
+  }
+  function rosterCounts(world, tid) {
+    const ps = teamPlayers(world, tid);
+    return { standard: ps.filter(p => p.contract.type !== 'twoway').length, twoWay: ps.filter(p => p.contract.type === 'twoway').length };
+  }
+
+  // ---- Trade validation (post-trade state is simulated on the asset lists, nothing is mutated)
+  // assets: { [tid]: { players:[pid], picks:[pickId] } } — what each team SENDS. receiver(asset) defined by trade.dest.
+  function validateTrade(world, trade) {
+    const errors = [], warnings = [];
+    const season = world.season;
+    const r = rules(world, season);
+    const teams = trade.teams;
+    if (teams.length < 2) errors.push('거래에는 최소 2개 구단이 필요합니다.');
+    if (world.phase === 'regular' && world.day > world.calendar.tradeDeadline) errors.push('트레이드 마감 이후에는 거래할 수 없습니다.');
+    if (['playoffs'].includes(world.phase)) errors.push('플레이오프 기간에는 거래할 수 없습니다.');
+    const incoming = {}, outgoing = {};
+    for (const tid of teams) { incoming[tid] = { players: [], picks: [], sal: 0 }; outgoing[tid] = { players: [], picks: [], sal: 0 }; }
+    const seenP = new Set(), seenK = new Set();
+    for (const tid of teams) {
+      const a = trade.assets[tid] || { players: [], picks: [] };
+      for (const pid of a.players) {
+        const p = world.players[pid];
+        if (!p) { errors.push(`존재하지 않는 선수 ${pid}`); continue; }
+        if (seenP.has(pid)) errors.push(`${p.name}이(가) 중복으로 포함되었습니다.`);
+        seenP.add(pid);
+        if (p.tid !== tid) errors.push(`${p.name}은(는) ${world.teams[tid].abbr} 소속이 아닙니다.`);
+        if (p.contract.type === 'twoway') errors.push(`${p.name}: 투웨이 계약 선수는 이 버전에서 트레이드할 수 없습니다.`);
+        if (p.injury && p.injury.days > 0) warnings.push(`${p.name}은(는) 부상 중입니다 (${p.injury.days}일).`);
+        if (p.signedDay != null && p.signedSeason === season && world.day - p.signedDay < 60 && world.phase === 'regular') errors.push(`${p.name}: 계약 직후 트레이드 제한 기간입니다.`);
+        if (p.reservedBy && p.reservedBy !== trade.id) errors.push(`${p.name}은(는) 다른 거래(${p.reservedBy})에 예약되어 있습니다.`);
+        const dest = trade.dest[pid];
+        if (!dest || !teams.includes(dest) || dest === tid) errors.push(`${p.name}의 행선지가 올바르지 않습니다.`);
+        const sal = salaryIn(p.contract, season);
+        outgoing[tid].players.push(pid); outgoing[tid].sal += sal;
+        if (dest && incoming[dest]) { incoming[dest].players.push(pid); incoming[dest].sal += sal; }
+      }
+      for (const kid of a.picks) {
+        const k = world.picks[kid];
+        if (!k) { errors.push(`존재하지 않는 픽 ${kid}`); continue; }
+        if (seenK.has(kid)) errors.push(`같은 픽이 중복으로 포함되었습니다 (${pickLabel(world, k)}).`);
+        seenK.add(kid);
+        if (k.owner !== tid) errors.push(`${pickLabel(world, k)}의 소유권이 ${world.teams[tid].abbr}에 없습니다.`);
+        if (k.used) errors.push(`${pickLabel(world, k)}은(는) 이미 사용된 픽입니다.`);
+        if (k.year > season + 7) errors.push(`${pickLabel(world, k)}: 7년 이후 픽은 거래할 수 없습니다.`);
+        if (k.reservedBy && k.reservedBy !== trade.id) errors.push(`${pickLabel(world, k)}은(는) 다른 거래에 예약되어 있습니다.`);
+        const dest = trade.dest[kid];
+        if (!dest || !teams.includes(dest) || dest === tid) errors.push(`${pickLabel(world, k)}의 행선지가 올바르지 않습니다.`);
+        outgoing[tid].picks.push(kid);
+        if (dest && incoming[dest]) incoming[dest].picks.push(kid);
+      }
+    }
+    const report = {};
+    for (const tid of teams) {
+      const t = world.teams[tid];
+      const pre = payroll(world, tid, season);
+      const post = pre - outgoing[tid].sal + incoming[tid].sal;
+      const out = outgoing[tid].sal, inn = incoming[tid].sal;
+      let allowedIn = Infinity, rule = '';
+      if (inn > 0 && post > r.cap) {
+        if (post > r.apron1) { allowedIn = out; rule = '1차 에이프런 초과 구단: 받는 연봉 ≤ 보내는 연봉 100%'; }
+        else {
+          // Salary-matching tiers (2023 CBA, thresholds indexed to cap growth from 2023-24 base 7.5M / 29M)
+          const idx = r.cap / 140588000;
+          const t1 = 7.5e6 * idx, t2 = 29e6 * idx, add = 250000 * idx;
+          if (out <= t1) allowedIn = out * 2 + add;
+          else if (out <= t2) allowedIn = out + t1;
+          else allowedIn = out * 1.25 + add;
+          rule = '연봉 매칭 단계 규정 (≤에이프런1)';
+          // A team under the cap may absorb up to its room (+ matching on the remainder)
+          if (pre < r.cap) allowedIn = Math.max(allowedIn, (r.cap - pre) + out + add);
+        }
+        if (inn > allowedIn + 1) errors.push(`${t.abbr}: 받는 연봉 ${fmtM(inn)}가 허용치 ${fmtM(allowedIn)}를 초과합니다 (${rule}).`);
+      }
+      // Second apron: no salary aggregation (more than one outgoing player for matching), no cash, no 7th-year pick out
+      if (post > r.apron2 && outgoing[tid].players.length > 1 && inn > 0) errors.push(`${t.abbr}: 2차 에이프런 초과 상태에서는 연봉 합산(복수 선수 묶기)으로 영입할 수 없습니다.`);
+      if (post > r.apron2 && outgoing[tid].picks.some(k => world.picks[k].year === season + 7)) errors.push(`${t.abbr}: 2차 에이프런 초과 구단은 7년 뒤 1라운드 픽을 거래할 수 없습니다.`);
+      // Hard cap
+      if (t.hardCap && t.hardCap.season === season) {
+        const limit = t.hardCap.level === 'apron1' ? r.apron1 : r.apron2;
+        if (post > limit) errors.push(`${t.abbr}: 하드캡(${t.hardCap.level === 'apron1' ? '1차' : '2차'} 에이프런, 사유: ${t.hardCap.reason}) 초과 — 거래 후 ${fmtM(post)}.`);
+      }
+      // Roster limits
+      const rc = rosterCounts(world, tid);
+      const postStd = rc.standard - outgoing[tid].players.length + incoming[tid].players.length;
+      if (postStd > maxStandard(world)) errors.push(`${t.abbr}: 거래 후 정규 로스터 ${postStd}명 (최대 ${maxStandard(world)}명). 먼저 선수를 방출하세요.`);
+      if (postStd < 12) warnings.push(`${t.abbr}: 거래 후 정규 로스터 ${postStd}명 — 최소 인원(14명, 2주 유예 13명)을 채워야 합니다.`);
+      // Stepien rule on the post-trade pick ownership
+      const st = stepienCheck(world, tid, outgoing[tid].picks, incoming[tid].picks);
+      if (st) errors.push(`${t.abbr}: ${st}`);
+      report[tid] = { pre, post, out, inn, allowedIn: isFinite(allowedIn) ? allowedIn : null, rule, postStd };
+    }
+    return { ok: errors.length === 0, errors, warnings, report };
+  }
+
+  // Stepien rule: a team may not be without a first-round pick in two consecutive future drafts.
+  function stepienCheck(world, tid, outPicks, inPicks) {
+    const season = world.season;
+    const outSet = new Set(outPicks), inSet = new Set(inPicks);
+    const has = {};
+    for (const k of Object.values(world.picks)) {
+      if (k.round !== 1 || k.used || k.year <= season) continue;
+      let owner = k.owner;
+      if (outSet.has(k.id)) owner = null;
+      if (inSet.has(k.id)) owner = tid;
+      if (owner === tid) has[k.year] = true;
+      // A protected pick still owed away is treated as "possibly lost" for Stepien purposes — real rule uses worst case.
+    }
+    const first = season + 1, last = season + 7;
+    for (let y = first; y < last; y++) {
+      if (!has[y] && !has[y + 1]) {
+        // only flag if the trade changes the situation (avoid blocking teams already in a pre-existing violation from source data)
+        const before = {};
+        for (const k of Object.values(world.picks)) if (k.round === 1 && !k.used && k.owner === tid && k.year > season) before[k.year] = true;
+        if (before[y] || before[y + 1]) return `Stepien 규정 위반 — ${y}·${y + 1} 연속 1라운드 픽이 없어집니다.`;
+      }
+    }
+    return null;
+  }
+
+  function pickLabel(world, k) {
+    const orig = world.teams[k.original] ? world.teams[k.original].abbr : k.original;
+    return `${k.year} ${k.round}R (${orig})${k.protection ? ` Top-${k.protection} 보호` : ''}`;
+  }
+
+  // ---- Signing validation (FA / re-sign / exceptions). Returns {ok, errors, exception, hardCap}
+  function validateSigning(world, tid, pid, offer) {
+    const errors = []; const season = offer.startSeason;
+    const r = rules(world, season); const p = world.players[pid]; const t = world.teams[tid];
+    const yos = p.yos || 0;
+    const first = offer.salaries[0];
+    const mx = maxSalary(world, yos, season), mn = minSalary(world, yos, season);
+    if (offer.type !== 'twoway') {
+      if (first > mx + 1) errors.push(`첫해 연봉이 최대 연봉(${fmtM(mx)})을 초과합니다.`);
+      if (first < mn - 1 && offer.type !== 'rookie') errors.push(`첫해 연봉이 최저 연봉(${fmtM(mn)})보다 낮습니다.`);
+    }
+    const bird = p.birdTid === tid && (p.birdYears || 0) >= 3;
+    const earlyBird = p.birdTid === tid && (p.birdYears || 0) === 2;
+    const maxYears = bird ? 5 : 4;
+    if (offer.salaries.length > maxYears) errors.push(`계약 기간 최대 ${maxYears}년 (${bird ? 'Bird 권리' : '일반'}).`);
+    const raise = bird || earlyBird ? 0.08 : 0.05;
+    for (let i = 1; i < offer.salaries.length; i++) if (offer.salaries[i] > Math.round(first * (1 + raise * i)) + 1) errors.push(`연간 인상률 한도(${raise * 100}%) 초과.`);
+    const rc = rosterCounts(world, tid);
+    if (offer.type === 'twoway') { if (rc.twoWay >= 3) errors.push('투웨이 슬롯(3명)이 가득 찼습니다.'); if (yos > 3) errors.push('투웨이 계약은 NBA 경력 3년 이하만 가능합니다.'); return { ok: errors.length === 0, errors, exception: 'two-way' }; }
+    if (rc.standard >= maxStandard(world) && !(p.tid === tid)) errors.push(`정규 로스터 ${maxStandard(world)}명이 가득 찼습니다.`);
+    // Which mechanism allows the signing?
+    const pay = payroll(world, tid, season, { holds: season > world.season }) - (p.tid === tid || p.lastTid === tid ? holdOf(world, tid, pid, season) : 0);
+    const holds = faHolds(world, tid, pid);
+    const post = pay + first;
+    let exception = null, hardCap = null;
+    if (offer.type === 'min' || Math.abs(first - mn) < 2) exception = 'minimum';
+    else if (offer.type === 'rookie') exception = 'rookie-scale';
+    else if (post + holds <= r.cap) exception = 'cap-room';
+    else if ((p.lastTid === tid || p.tid === tid) && (bird || earlyBird)) exception = bird ? 'bird' : 'early-bird';
+    else if ((p.lastTid === tid || p.tid === tid) && first <= Math.max(mn * 1.2, (p.prevSalary || 0) * 1.2)) exception = 'non-bird';
+    else {
+      const used = t.exceptionsUsed && t.exceptionsUsed[season] || {};
+      if (pay <= r.apron1 && first <= r.ntmle - (used.mle || 0) && post <= r.apron1) { exception = 'NT-MLE'; hardCap = { level: 'apron1', reason: '비납세자 MLE 사용' }; }
+      else if (pay <= r.apron2 && first <= r.tpmle - (used.mle || 0) && post <= r.apron2) { exception = 'TP-MLE'; hardCap = { level: 'apron2', reason: '납세자 MLE 사용' }; }
+      else if (pay <= r.apron1 && first <= r.bae && !used.bae && post <= r.apron1) { exception = 'BAE'; hardCap = { level: 'apron1', reason: 'BAE 사용' }; }
+    }
+    if (!exception) errors.push(`캡 여유 부족 — 사용 가능한 예외가 없습니다 (계약 후 페이롤 ${fmtM(post)}${holds ? ` + 캡홀드 ${fmtM(holds)}` : ''}, 캡 ${fmtM(r.cap)}).`);
+    if (t.hardCap && t.hardCap.season === season) {
+      const lim = t.hardCap.level === 'apron1' ? r.apron1 : r.apron2;
+      if (post > lim) errors.push(`하드캡(${fmtM(lim)}) 초과.`);
+    }
+    if (hardCap && post > (hardCap.level === 'apron1' ? r.apron1 : r.apron2)) errors.push('예외 사용 시 하드캡 초과.');
+    return { ok: errors.length === 0, errors, exception, hardCap, post };
+  }
+  function holdOf(world, tid, pid, season) {
+    if (season <= world.season) return 0;
+    const h = capHolds(world, tid, season).find(x => x.pid === pid); return h ? h.amount : 0;
+  }
+
+  G.CBA = { rules, makeRules, salaryIn, yearsLeft, maxSalary, minSalary, rookieScale, buildSalaries, payroll, capHolds, luxuryTax, capStatus, rosterCounts, maxStandard, faHolds, validateTrade, validateSigning, stepienCheck, pickLabel, teamPlayers, TAX_RATES, REPEATER_RATES };
+})(globalThis.NBAGM = globalThis.NBAGM || {});

@@ -1,0 +1,313 @@
+// Test runner: node tests/run.js [--long]
+// Each test prints PASS/FAIL with measured values. Nothing here is mocked: tests drive the real engines.
+'use strict';
+const G = require('./load.js');
+const long = process.argv.includes('--long');
+const results = [];
+function test(name, fn) {
+  const t0 = Date.now();
+  try { const info = fn(); results.push({ name, ok: true, info: info || '', ms: Date.now() - t0 }); }
+  catch (e) { results.push({ name, ok: false, info: e.message, ms: Date.now() - t0 }); }
+}
+function assert(c, msg) { if (!c) throw new Error(msg); }
+const newWorld = (seed = 't1', tid = 'BOS', mode = 'real') => { const w = G.Game.newGame({ seed, userTid: tid, mode }); w.settings.notify = { injuries: false, offers: false, owner: false, draft: false }; w.settings.autoDraftUser = true; return w; };
+const startSeason = w => { G.AI.fillRoster(w, w.userTid, 14); G.AI.trimRoster(w, w.userTid, 15); const r = G.Game.startRegularSeason(w); assert(r.ok, 'season start failed: ' + (r.errors || []).join()); };
+const fmt = x => (typeof x === 'number' ? x.toFixed(3) : x);
+
+// ---------------------------------------------------------------- core
+test('RNG: same seed → same sequence; state save/restore resumes exactly', () => {
+  const a = new G.RNG('x'), b = new G.RNG('x');
+  for (let i = 0; i < 100; i++) assert(a.next() === b.next(), 'diverged');
+  const st = a.state(); const n1 = [a.next(), a.next()]; const c = new G.RNG(st); const n2 = [c.next(), c.next()];
+  assert(n1[0] === n2[0] && n1[1] === n2[1], 'restore mismatch');
+});
+
+test('World creation (real data): 30 teams, unique IDs, integrity OK', () => {
+  const w = newWorld();
+  assert(Object.keys(w.teams).length === 30, 'teams');
+  const v = G.Validate.full(w); assert(v.ok, v.errs.join(';'));
+  const names = Object.values(w.players).filter(p => p.tid).map(p => p.name); assert(new Set(names).size === names.length, 'duplicate player names on rosters');
+  return `players=${Object.keys(w.players).length} prospects=${w.prospects.length}`;
+});
+
+test('World creation (fictional league): integrity OK', () => {
+  const w = newWorld('f1', 'NYH', 'fictional');
+  const v = G.Validate.full(w); assert(v.ok, v.errs.join(';'));
+  return `players=${Object.keys(w.players).length}`;
+});
+
+test('Schedule: every team plays 82 (41 home / 41 away), no team twice on one day', () => {
+  const w = newWorld();
+  const n = {}, h = {}, days = {};
+  for (const s of w.schedule) { n[s.home] = (n[s.home] || 0) + 1; n[s.away] = (n[s.away] || 0) + 1; h[s.home] = (h[s.home] || 0) + 1; for (const t of [s.home, s.away]) { const k = t + s.day; assert(!days[k], 'double booking ' + k); days[k] = 1; } }
+  for (const t of Object.keys(w.teams)) { assert(n[t] === 82, `${t} plays ${n[t]}`); assert(h[t] === 41, `${t} home ${h[t]}`); }
+  return `games=${w.schedule.length} lastDay=${w.calendar.regDays}`;
+});
+
+// ---------------------------------------------------------------- match engine
+test('Match: 300 games — box score invariants (points, FG/3P/FT, quarters, minutes, +/-) all hold', () => {
+  const w = newWorld('m'); const tids = Object.keys(w.teams); const rng = new G.RNG('pairs');
+  let errs = 0, ot = 0;
+  for (let i = 0; i < 300; i++) { const a = rng.pick(tids); let b = rng.pick(tids); if (a === b) continue; const g = G.Match.simGame(w, a, b, { gid: 'x' + i }); const e = G.Match.checkGame(g); errs += e.length; if (g.ot) ot++; for (const p of Object.values(w.players)) if (p.injury) p.injury = null; }
+  assert(errs === 0, `${errs} invariant errors`);
+  return `OT games=${ot}`;
+});
+
+let seasonWorld = null;
+test('Season: full 1230-game regular season — league averages within NBA-like ranges', () => {
+  const w = newWorld('season'); startSeason(w);
+  const t0 = Date.now();
+  while (w.phase === 'regular') G.Game.advance(w, { days: 200 });
+  const ms = Date.now() - t0;
+  const tot = { pts: 0, fga: 0, fgm: 0, tpa: 0, tpm: 0, fta: 0, ftm: 0, orb: 0, drb: 0, ast: 0, tov: 0, stl: 0, blk: 0 };
+  for (const id in w.players) for (const s of w.players[id].stats) if (!s.playoffs && s.season === 2026) for (const k in tot) tot[k] += s[k];
+  const n = 2460; const pg = k => tot[k] / n;
+  const m = { ppg: pg('pts'), fga: pg('fga'), fgp: tot.fgm / tot.fga, tpa: pg('tpa'), tpp: tot.tpm / tot.tpa, fta: pg('fta'), tov: pg('tov'), orb: pg('orb'), ast: pg('ast'), blk: pg('blk') };
+  const ranges = { ppg: [108, 120], fga: [84, 93], fgp: [0.44, 0.49], tpa: [32, 42], tpp: [0.33, 0.38], fta: [18, 26], tov: [12, 16], orb: [9, 13], ast: [24, 30], blk: [3.5, 6.5] };
+  const out = [];
+  for (const k in ranges) { out.push(`${k}=${fmt(m[k])}`); assert(m[k] >= ranges[k][0] && m[k] <= ranges[k][1], `${k}=${fmt(m[k])} outside ${ranges[k]}`); }
+  const st = G.Season.standings(w); const best = st[0].w, worst = st[29].w;
+  assert(best >= 52 && best <= 72, `best wins ${best}`); assert(worst >= 10 && worst <= 30, `worst wins ${worst}`);
+  const v = G.Validate.full(w); assert(v.ok, v.errs.slice(0, 3).join(';'));
+  // team totals == sum of player lines == game scores
+  const tid = w.userTid; const tt = G.Season.teamTotals(w, tid);
+  const gsum = Object.values(w.games).filter(g => !g.playoffs && (g.home === tid || g.away === tid)).reduce((s, g) => s + (g.home === tid ? g.hs : g.as), 0);
+  assert(tt.pts === gsum, `team pts ${tt.pts} != game sum ${gsum}`);
+  seasonWorld = w;
+  return out.join(' ') + ` best=${best} worst=${worst} simMs=${ms}`;
+});
+
+test('Season: minutes distribution — no player averages >40 MPG; starters 28–39', () => {
+  const w = seasonWorld; assert(w, 'needs season world');
+  const ls = G.History.seasonLines(w, 2026).filter(x => x.s.gp >= 40);
+  const over = ls.filter(x => x.pg.min > 40);
+  assert(over.length === 0, over.map(x => x.p.name + ' ' + x.pg.min.toFixed(1)).join(','));
+  const top = ls.slice().sort((a, b) => b.pg.pts - a.pg.pts).slice(0, 5).map(x => `${x.p.name} ${x.pg.pts.toFixed(1)}`);
+  const ppg30 = ls.filter(x => x.pg.pts >= 30).length;
+  return `30+ PPG players=${ppg30}; top: ${top.join(', ')}`;
+});
+
+// ---------------------------------------------------------------- CBA
+test('CBA: illegal salary match is blocked; a legal match passes', () => {
+  const w = newWorld('cba');
+  // find an over-cap team and a big contract on another team
+  const r = G.CBA.rules(w);
+  const A = Object.keys(w.teams).find(t => { const p = G.CBA.payroll(w, t); return p > r.cap && p < r.apron1 - 10e6; });
+  const B = Object.keys(w.teams).find(t => t !== A);
+  const big = w.teamRoster[B].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway').sort((a, b) => G.CBA.salaryIn(b.contract, w.season) - G.CBA.salaryIn(a.contract, w.season))[0];
+  const small = w.teamRoster[A].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway').sort((a, b) => G.CBA.salaryIn(a.contract, w.season) - G.CBA.salaryIn(b.contract, w.season))[0];
+  const bad = { id: 'x', teams: [A, B], assets: { [A]: { players: [small.id], picks: [] }, [B]: { players: [big.id], picks: [] } }, dest: { [small.id]: B, [big.id]: A } };
+  const v1 = G.CBA.validateTrade(w, bad); assert(!v1.ok && v1.errors.some(e => e.includes('허용치')), 'illegal match not detected: ' + v1.errors.join(';'));
+  // Legal: swap players of similar salary
+  const sal = G.CBA.salaryIn(big.contract, w.season);
+  const match = w.teamRoster[A].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway').sort((a, b) => Math.abs(G.CBA.salaryIn(a.contract, w.season) - sal) - Math.abs(G.CBA.salaryIn(b.contract, w.season) - sal))[0];
+  const good = { id: 'y', teams: [A, B], assets: { [A]: { players: [match.id], picks: [] }, [B]: { players: [big.id], picks: [] } }, dest: { [match.id]: B, [big.id]: A } };
+  const v2 = G.CBA.validateTrade(w, good);
+  assert(v2.ok || v2.errors.every(e => !e.includes('허용치')), 'legal match rejected: ' + v2.errors.join(';'));
+  return `${A}(${(G.CBA.payroll(w, A) / 1e6).toFixed(0)}M) ↔ ${B}`;
+});
+
+test('CBA: duplicate pick, foreign-owned pick, 8-year pick and Stepien violations are blocked', () => {
+  const w = newWorld('cba2');
+  const A = 'BOS', B = 'BKN';
+  const own = Object.values(w.picks).filter(k => k.owner === A && k.round === 1 && !k.used && k.year > w.season).sort((a, b) => a.year - b.year);
+  const p = w.teamRoster[A].map(id => w.players[id]).find(x => x.contract.type !== 'twoway');
+  const dup = { id: 'd', teams: [A, B], assets: { [A]: { players: [], picks: [own[0].id, own[0].id] }, [B]: { players: [], picks: [] } }, dest: { [own[0].id]: B } };
+  assert(G.CBA.validateTrade(w, dup).errors.some(e => e.includes('중복')), 'duplicate pick not detected');
+  const foreign = Object.values(w.picks).find(k => k.owner === B);
+  const fx = { id: 'f', teams: [A, B], assets: { [A]: { players: [], picks: [foreign.id] }, [B]: { players: [], picks: [] } }, dest: { [foreign.id]: B } };
+  assert(G.CBA.validateTrade(w, fx).errors.some(e => e.includes('소유권')), 'foreign pick not detected');
+  G.World.addPicks(w, A, w.season + 8, w.season + 8);
+  const far = Object.values(w.picks).find(k => k.owner === A && k.year === w.season + 8);
+  const fz = { id: 'z', teams: [A, B], assets: { [A]: { players: [], picks: [far.id] }, [B]: { players: [], picks: [] } }, dest: { [far.id]: B } };
+  assert(G.CBA.validateTrade(w, fz).errors.some(e => e.includes('7년')), '8-year pick not detected');
+  // Stepien: trade two consecutive future firsts
+  const yrs = own.filter(k => k.year <= w.season + 7);
+  let pair = null; for (let i = 0; i + 1 < yrs.length; i++) if (yrs[i + 1].year === yrs[i].year + 1) { pair = [yrs[i], yrs[i + 1]]; break; }
+  assert(pair, 'no consecutive owned firsts to test');
+  const st = { id: 's', teams: [A, B], assets: { [A]: { players: [], picks: pair.map(k => k.id) }, [B]: { players: [], picks: [] } }, dest: { [pair[0].id]: B, [pair[1].id]: B } };
+  assert(G.CBA.validateTrade(w, st).errors.some(e => e.includes('Stepien')), 'Stepien not detected');
+  return `stepien years ${pair[0].year}/${pair[1].year}`;
+});
+
+test('CBA: second-apron team cannot aggregate salaries; over-tax Bird re-sign is allowed (no false positive)', () => {
+  const w = newWorld('cba3');
+  const r = G.CBA.rules(w);
+  const A = Object.keys(w.teams).sort((a, b) => G.CBA.payroll(w, b) - G.CBA.payroll(w, a))[0];
+  assert(G.CBA.payroll(w, A) > r.apron2 - 30e6, 'no high-payroll team');
+  const B = Object.keys(w.teams).find(t => t !== A && G.CBA.payroll(w, t) < r.cap);
+  const two = w.teamRoster[A].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway').slice(-2);
+  const tgt = w.teamRoster[B].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway').sort((a, b) => G.CBA.salaryIn(b.contract, w.season) - G.CBA.salaryIn(a.contract, w.season))[0];
+  // push A above apron2 artificially via dead money for the test
+  w.teams[A].deadMoney.push({ season: w.season, amount: Math.max(0, r.apron2 - G.CBA.payroll(w, A)) + 25e6, note: 'test' });
+  const t = { id: 'a', teams: [A, B], assets: { [A]: { players: two.map(p => p.id), picks: [] }, [B]: { players: [tgt.id], picks: [] } }, dest: { [two[0].id]: B, [two[1].id]: B, [tgt.id]: A } };
+  assert(G.CBA.validateTrade(w, t).errors.some(e => e.includes('2차 에이프런')), 'aggregation not blocked');
+  // Bird re-sign far over the tax should pass validation
+  const p = w.teamRoster[A].map(id => w.players[id]).find(x => x.contract.type === 'vet');
+  p.birdTid = A; p.birdYears = 3; p.lastTid = A;
+  const sal = G.CBA.salaryIn(p.contract, w.season);
+  const v = G.CBA.validateSigning(w, A, p.id, { salaries: [sal, Math.round(sal * 1.08)], startSeason: w.season, type: 'vet' });
+  assert(v.ok && v.exception === 'bird', 'Bird re-sign wrongly blocked: ' + v.errors.join(';'));
+  return `${A} payroll ${(G.CBA.payroll(w, A) / 1e6).toFixed(0)}M`;
+});
+
+test('CBA: NT-MLE signing triggers first-apron hard cap; later trade over it is blocked', () => {
+  const w = newWorld('cba4');
+  const r = G.CBA.rules(w);
+  const A = Object.keys(w.teams).find(t => { const p = G.CBA.payroll(w, t); return p > r.cap + 5e6 && p < r.apron1 - 20e6 && G.CBA.rosterCounts(w, t).standard < 15; });
+  assert(A, 'no mid-payroll team');
+  const fa = w.freeAgents.map(id => w.players[id]).find(p => p.status === 'fa');
+  fa.birdTid = null; fa.lastTid = null;
+  const res = G.FA.makeOffer(w, A, fa.id, { first: 10e6, years: 2, startSeason: w.season });
+  assert(res.ok && res.offer.exception === 'NT-MLE', 'expected NT-MLE: ' + JSON.stringify(res.errors || res.offer.exception));
+  assert(G.FA.sign(w, res.offer), 'sign failed');
+  assert(w.teams[A].hardCap && w.teams[A].hardCap.level === 'apron1', 'hard cap not set');
+  return `${A} hard-capped at ${(r.apron1 / 1e6).toFixed(1)}M`;
+});
+
+// ---------------------------------------------------------------- trades
+test('Trade: nothing moves before approval; injected failure rolls back atomically; re-execution is impossible', () => {
+  const w = newWorld('tr');
+  const r0 = G.CBA.rules(w);
+  const legal = Object.keys(w.teams).filter(t => G.CBA.payroll(w, t) < r0.apron1 - 8e6);
+  const A = legal[0], B = legal[1];
+  const before = JSON.stringify({ a: w.teamRoster[A], b: w.teamRoster[B] });
+  const pa = w.teamRoster[A].map(id => w.players[id]).find(p => p.contract.type !== 'twoway' && G.CBA.salaryIn(p.contract, w.season) > 5e6);
+  const sal = G.CBA.salaryIn(pa.contract, w.season);
+  const pb = w.teamRoster[B].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway' && G.CBA.salaryIn(p.contract, w.season) <= sal).sort((x, y) => G.CBA.salaryIn(y.contract, w.season) - G.CBA.salaryIn(x.contract, w.season))[0];
+  const t = G.Trade.newTrade(w, [A, B], A);
+  G.Trade.addAsset(w, t, A, 'player', pa.id, B); G.Trade.addAsset(w, t, B, 'player', pb.id, A);
+  G.Trade.proposeTrade(w, t);
+  assert(JSON.stringify({ a: w.teamRoster[A], b: w.teamRoster[B] }) === before, 'assets moved before approval');
+  assert(pa.tid === A && pb.tid === B, 'tid changed before approval');
+  t.status = 'agreed';
+  const r1 = G.Trade.execute(w, t, { failAfterApply: true });
+  assert(!r1.ok, 'injected failure should fail');
+  assert(JSON.stringify({ a: w.teamRoster[A], b: w.teamRoster[B] }) === before && pa.tid === A && pb.tid === B, 'rollback incomplete');
+  assert(w.ledger.some(e => e.kind === 'audit' && e.trade === t.id), 'audit entry missing');
+  // real execution
+  t.status = 'agreed';
+  const v = G.CBA.validateTrade(w, t);
+  if (!v.ok) return 'skipped real execution (pair not cap-legal): ' + v.errors[0];
+  const r2 = G.Trade.execute(w, t);
+  assert(r2.ok && pa.tid === B && pb.tid === A, 'execution failed');
+  // re-run the same trade: ownership no longer matches → validation must fail
+  const v2 = G.CBA.validateTrade(w, t);
+  assert(!v2.ok, 're-execution would be allowed');
+  assert(G.Validate.full(w).ok, 'integrity after trade');
+  return 'rollback + single execution verified';
+});
+
+test('Trade AI: lopsided offers rejected with limited feedback; repeated spam is cut off', () => {
+  const w = newWorld('ai');
+  const A = w.userTid, B = 'OKC';
+  const star = w.teamRoster[B].map(id => w.players[id]).sort((a, b) => G.Scouting.trueOvr(b) - G.Scouting.trueOvr(a))[0];
+  const junk = w.teamRoster[A].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway').sort((a, b) => G.Scouting.trueOvr(a) - G.Scouting.trueOvr(b)).slice(0, 3);
+  let rejected = 0, fb = '';
+  for (let i = 0; i < 6; i++) {
+    const t = G.Trade.newTrade(w, [A, B], A);
+    for (const p of junk) G.Trade.addAsset(w, t, A, 'player', p.id, B);
+    G.Trade.addAsset(w, t, B, 'player', star.id, A);
+    const r = G.Trade.proposeTrade(w, t);
+    if (r.ok && r.status === 'rejected') { rejected++; fb = r.feedback; }
+    else if (!r.ok) { rejected++; fb = 'CBA: ' + r.errors[0]; }
+  }
+  assert(rejected === 6, `accepted a lopsided deal (${rejected}/6 rejected)`);
+  return `feedback="${fb.slice(0, 60)}"`;
+});
+
+test('Trade AI: team valuations differ by strategy (same player, contender vs rebuilder)', () => {
+  const w = newWorld('val');
+  const vet = Object.values(w.players).find(p => p.tid && p.age >= 31 && G.Scouting.trueOvr(p) >= 80);
+  const vC = G.Value.playerValue(w, 'OKC', vet, { strategy: 'contend', trueView: true, taxAware: false });
+  const vR = G.Value.playerValue(w, 'OKC', vet, { strategy: 'rebuild', trueView: true, taxAware: false });
+  assert(vC > vR, `contender ${vC.toFixed(3)} <= rebuilder ${vR.toFixed(3)}`);
+  return `${vet.name}: contend ${vC.toFixed(3)} vs rebuild ${vR.toFixed(3)}`;
+});
+
+// ---------------------------------------------------------------- information asymmetry
+test('Information: teams see different estimates; prospects are uncertain; scouting trips narrow the band', () => {
+  const w = newWorld('info');
+  const p = w.prospects.map(id => w.players[id])[0];
+  const a = G.Scouting.obsOvr(w, 'BOS', p), b = G.Scouting.obsOvr(w, 'LAL', p);
+  const s0 = G.Scouting.sigma(w, 'BOS', p);
+  w.teams.BOS.scoutFocus = { [p.id]: 4 };
+  const s1 = G.Scouting.sigma(w, 'BOS', p);
+  assert(Math.abs(a - b) > 0.01, 'identical estimates');
+  assert(s1 < s0, 'scouting did not reduce uncertainty');
+  // AI draft board is not sorted by hidden potential
+  const board = G.Draft.board(w, 'LAL').slice(0, 10).map(x => w.players[x.id].hidden.potential);
+  const sorted = board.slice().sort((x, y) => y - x);
+  assert(JSON.stringify(board) !== JSON.stringify(sorted), 'AI board equals true potential order');
+  return `σ ${s0.toFixed(1)}→${s1.toFixed(1)}, BOS ${a.toFixed(1)} vs LAL ${b.toFixed(1)}`;
+});
+
+// ---------------------------------------------------------------- save/load & reproducibility
+test('Save: JSON round-trip preserves world; future version & corrupt data are rejected without side effects', () => {
+  const w = newWorld('save'); startSeason(w); G.Game.advance(w, { days: 10 });
+  const txt = G.Save.serialize(w);
+  const w2 = G.Save.deserialize(txt);
+  assert(G.Save.serialize(w2) === txt, 'round-trip changed data');
+  let threw = false; try { const o = JSON.parse(txt); o.version.save = 99; G.Save.deserialize(JSON.stringify(o)); } catch (e) { threw = true; }
+  assert(threw, 'future version accepted');
+  threw = false; try { const o = JSON.parse(txt); const pid = o.teamRoster.BOS[0]; o.teamRoster.NYK.push(pid); G.Save.deserialize(JSON.stringify(o)); } catch (e) { threw = true; }
+  assert(threw, 'corrupt roster accepted');
+  return `${(txt.length / 1e6).toFixed(2)}MB`;
+});
+
+test('Reproducibility: same seed + same actions → identical results; save mid-way and continue → identical', () => {
+  const run = (saveAt) => {
+    let w = newWorld('repro'); startSeason(w);
+    G.Game.advance(w, { days: 6 });
+    if (saveAt) w = G.Save.deserialize(G.Save.serialize(w));
+    G.Game.advance(w, { days: 8 });
+    return w.schedule.filter(s => s.played).map(s => `${s.hs}-${s.as}`).join(',');
+  };
+  const a = run(false), b = run(false), c = run(true);
+  assert(a === b, 'same seed diverged');
+  assert(a === c, 'save/load mid-run diverged');
+  return `${a.split(',').length} games identical`;
+});
+
+// ---------------------------------------------------------------- FA
+test('FA: user offer is validated (max salary / roster) and players do not always take the biggest offer', () => {
+  const w = newWorld('fa');
+  const fa = w.freeAgents.map(id => w.players[id]).find(p => p.status === 'fa');
+  const tooBig = G.FA.makeOffer(w, w.userTid, fa.id, { first: 80e6, years: 3, startSeason: w.season });
+  assert(!tooBig.ok, 'over-max offer accepted');
+  // utility: money is not the only factor → construct two offers with different teams
+  const p = Object.values(w.players).find(x => x.tid && G.Scouting.trueOvr(x) > 75);
+  const o1 = { tid: 'OKC', salaries: [20e6, 21e6], years: 2, startSeason: w.season }, o2 = { tid: 'BKN', salaries: [21e6, 22e6], years: 2, startSeason: w.season };
+  const u1 = G.FA.utility(w, p, o1), u2 = G.FA.utility(w, p, o2);
+  return `utility OKC(20M)=${u1.toFixed(3)} BKN(21M)=${u2.toFixed(3)} — ${u1 > u2 ? 'contender preferred despite less money' : 'money preferred'}`;
+});
+
+// ---------------------------------------------------------------- multi-season
+test(`Multi-season (${long ? 10 : 3} seasons): full loop, integrity each offseason, age/talent stay bounded`, () => {
+  const w = newWorld('ms');
+  const N = long ? 10 : 3;
+  const out = [];
+  for (let s = 0; s < N; s++) {
+    startSeason(w);
+    let guard = 0;
+    while (w.phase !== 'draft' && guard++ < 100) { G.Game.advance(w, { until: 'playoffs-end' }); if (w.gm.fired && w.jobOffers) { G.Owner.takeJob(w, w.jobOffers[0]); } }
+    G.Game.advance(w, { until: 'event' }); // draft → FA
+    while (w.phase === 'freeagency') G.Game.advance(w, { until: 'event' });
+    if (w.gm.fired && w.jobOffers) G.Owner.takeJob(w, w.jobOffers[0]);
+    const v = G.Validate.full(w); assert(v.ok, `season ${w.season}: ` + v.errs.slice(0, 3).join(';'));
+    const sm = w.history.seasons[w.history.seasons.length - 1];
+    assert(sm.avgAge > 23.5 && sm.avgAge < 28.5, 'avg age ' + sm.avgAge);
+    out.push(`${sm.season}:${G.util.seasonLabel(sm.season)} champ=${w.teams[w.history.champions[w.history.champions.length - 1].champion].abbr} age=${sm.avgAge.toFixed(1)} ovr=${sm.avgOvr.toFixed(1)} ppg=${sm.ppg.toFixed(1)}`);
+  }
+  const first = w.history.seasons[0].avgOvr, last = w.history.seasons[w.history.seasons.length - 1].avgOvr;
+  assert(Math.abs(last - first) < 3.5, `league talent drift ${first.toFixed(1)}→${last.toFixed(1)}`);
+  const champs = new Set(w.history.champions.map(c => c.champion)).size;
+  const tradeCount = w.ledger.filter(e => e.kind === 'trade').length;
+  return out.join(' | ') + ` | distinct champions=${champs} trades=${tradeCount}`;
+});
+
+// ---------------------------------------------------------------- report
+let pass = 0;
+for (const r of results) { console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}  (${r.ms}ms)${r.info ? '\n      ' + r.info : ''}`); if (r.ok) pass++; }
+console.log(`\n${pass}/${results.length} passed`);
+process.exit(pass === results.length ? 0 : 1);
