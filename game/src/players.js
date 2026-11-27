@@ -159,7 +159,7 @@
     const base = {}; for (const k of ATTRS) base[k] = R.attrs[k];
     let lo = -30, hi = 30, a = null;
     for (let it = 0; it < 22; it++) { const s = (lo + hi) / 2; a = {}; for (const k of ATTRS) a[k] = clamp(Math.round(base[k] + s), 1, 99); if (ovrOf(a) < target) lo = s; else hi = s; }
-    return { attrs: a, target, basis: R.basis, mp: R.mp, g: R.g, seasons: R.seasons };
+    return { attrs: a, target, basis: R.basis, mp: R.mp, g: R.g, seasons: R.seasons, tend: R.tend, role: R.role };
   }
   G.Players = { normName, realRating, REAL_SCALE, ARCH, ARCH_KO, GKEYS, pickArchetype, ATTRS, ATTR_KO, GROUPS, ATHLETIC, BODY, fromSourceRatings, composites, ovrRaw, ovrOf, archetype, genAttrs, genName, genHidden, genPersonality, bodyFor, tendencies, primaryPos, COUNTRIES, OVR: { A: OVR_A, B: OVR_B } };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

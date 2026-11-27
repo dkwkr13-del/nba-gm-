@@ -9,16 +9,38 @@
   function prepPlayer(world, p, coachEval) {
     const a = p.attrs;
     const c = P.composites(a);
-    const t = P.tendencies(a);
+    const t = statTendencies(p) || P.tendencies(a);
+    // per-player event weights on a common (real-stat) scale: recorded rates when available, attribute-equivalents otherwise
+    const T = p.tend;
+    const w = T ? { ast: T.ast, orb: T.orb, drb: T.drb, stl: T.stl, blk: T.blk, tov: T.tov, ftr: T.ftr, pf: T.pf }
+      : { ast: clamp((a.pass - 40) * 0.6, 3, 45), orb: clamp((a.oreb - 20) * 0.17, 0.5, 16), drb: clamp((a.dreb - 25) * 0.4, 5, 32), stl: clamp(a.stl * 0.025, 0.5, 3.2), blk: clamp((a.blk - 20) * 0.06, 0.1, 9), tov: 12, ftr: 0.25, pf: 4 };
     const rust = p.rust ? 1 - Math.min(0.06, p.rust * 0.004) : 1;
     return {
       p, id: p.id, pos: p.pos, big: /C/.test(p.pos) ? 2 : /PF/.test(p.pos) ? 1 : 0, guard: /PG|SG/.test(p.pos),
       rim: (0.4 * a.layup + 0.25 * a.close + 0.2 * a.dunk + 0.15 * a.sdunk) * rust, mid: a.mid * rust, three: a.three * rust, ft: a.ft, post: Math.max(a.postc, a.hook) * rust,
       handle: (a.handle + a.biq) / 2, pass: a.pass, siq: a.siq, clutch: a.clutch, offball: a.offball,
       perD: c.perD * rust, intD: c.intD * rust, stl: a.stl, blk: a.blk, diq: a.diq, oreb: a.oreb, dreb: a.dreb, sta: a.sta, hus: a.hus, acc: a.acc,
-      tend: t, usage: t.usage, rating: coachEval, energy: 1, played: 0, fouls: 0, onFloor: false, target: 0, out: false,
+      tend: t, usage: t.usage, w, rating: coachEval, energy: 1, played: 0, fouls: 0, onFloor: false, target: 0, out: false,
       s: { min: 0, pts: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, orb: 0, drb: 0, ast: 0, stl: 0, blk: 0, tov: 0, pf: 0, pm: 0, gs: 0 },
     };
+  }
+
+  // Shot diet / usage from the player's recorded tendencies (tools/build-ratings.py), kept on the same scale as P.tendencies.
+  function statTendencies(p) {
+    const T = p.tend; if (!T) return null;
+    const big = /C/.test(p.pos) || p.pos === 'PF';
+    const three = T.three, rim = T.rim + T.short * (big ? 0.3 : 0.5), mid = T.mid + (big ? 0 : T.short * 0.5), post = big ? T.short * 0.7 : 0;
+    const s = three + rim + mid + post || 1;
+    return { three: three / s, rim: rim / s, mid: mid / s, post: post / s, usage: clamp(0.8 * Math.pow(T.usg / 20, 1.05), 0.15, 1.7), passer: T.ast / 20 };
+  }
+
+  // Established role: the real record's minutes/starts for the first season, then the player's own last simulated season.
+  function establishedRole(world, p) {
+    if (p.role && p.role.season === world.season) return { mpg: p.role.mpg, start: p.role.start, w: 1 };
+    const ls = p.stats.filter(s => s.season === world.season - 1 && !s.playoffs);
+    const gp = ls.reduce((a, s) => a + s.gp, 0);
+    if (gp >= 20) return { mpg: ls.reduce((a, s) => a + s.min, 0) / gp, start: ls.reduce((a, s) => a + s.gs, 0) / gp, w: 0.6 };
+    return null;
   }
 
   // Coach builds the rotation from what the coaching staff observes (own-team noise is small but not zero).
@@ -37,6 +59,8 @@
       if (p.age >= 31) ev += (coach.vetTrust - 0.5) * 3;
       if (p.contract.type === 'twoway') ev -= 3; // two-way players play limited NBA games
       if (team.roleOverrides && team.roleOverrides[p.id]) ev += team.roleOverrides[p.id]; // agreed role discussion with GM (coach still decides)
+      const est = establishedRole(world, p);
+      if (est) ev += est.w * ((est.mpg - 24) * 0.35 + (est.start - 0.5) * 3); // coaches lean on established roles (real record, then last season)
       return prepPlayer(world, p, ev);
     });
     players.sort((a, b) => b.rating - a.rating);
@@ -54,6 +78,8 @@
     const order = starters.concat(bench);
     order.forEach((x, i) => {
       let m = i < 5 ? sTargets[i] : (i - 5 < depth - 5 ? bTargets[i - 5] : 0);
+      const est = establishedRole(world, x.p);
+      if (est && m > 0) m = m * (1 - 0.5 * est.w) + est.mpg * 0.5 * est.w;
       // stamina-adjusted target
       m *= 0.85 + x.sta / 600;
       if (x.p.age >= 34) m *= 0.9;
@@ -133,7 +159,7 @@
 
     function shotType(x, O, D) {
       const t = x.tend;
-      const tb = 1.0 + 0.5 * O.threeBias;
+      const tb = 0.8 + 0.36 * O.threeBias; // coach shifts the (already real) shot diet modestly
       const rimProt = Math.max(...D.onFloor.map(d => d.intD));
       const w3 = t.three * tb, wr = t.rim * (1 - (rimProt - 65) / 200), wm = t.mid * (1.1 - 0.3 * O.threeBias), wp = t.post * (x.big ? 1 : 0.5);
       const r = rng.next() * (w3 + wr + wm + wp);
@@ -153,10 +179,10 @@
       const oR = O.onFloor.reduce((s, x) => s + x.oreb, 0) / 5, dR = D.onFloor.reduce((s, x) => s + x.dreb, 0) / 5;
       const pOff = clamp(0.255 + (oR - dR) * 0.0045 + (shotKind === '3' ? 0.015 : 0), 0.12, 0.42);
       if (rng.chance(pOff)) {
-        const r = rng.weighted(O.onFloor, x => Math.pow(x.oreb, 2.2) * (0.7 + x.hus / 300));
+        const r = rng.weighted(O.onFloor, x => Math.pow(x.w.orb + 1, 1.8));
         r.s.orb++; return oi;
       }
-      const r = rng.weighted(D.onFloor, x => Math.pow(x.dreb, 2.2));
+      const r = rng.weighted(D.onFloor, x => Math.pow(x.w.drb + 2, 1.8));
       r.s.drb++; return 1 - oi;
     }
 
@@ -169,22 +195,22 @@
       dur = Math.min(dur, Math.max(1, clock));
       // Non-shooting foul before a shot
       if (rng.chance(0.075)) {
-        const f = rng.weighted(D.onFloor, d => 120 - d.diq);
+        const f = rng.weighted(D.onFloor, d => d.w.pf + (100 - d.diq) / 25);
         f.fouls++; f.s.pf++; D.teamFouls++;
         if (f.fouls >= 6) { f.out = 'foul'; }
         addMinutes(dur * 0.4); gameTime += dur * 0.4; clock -= dur * 0.4;
-        if (D.teamFouls > 4) { const x = rng.weighted(O.onFloor, y => y.handle + y.usage * 30); freeThrows(oi, x, 2); return 1 - oi; }
+        if (D.teamFouls > 4) { const x = rng.weighted(O.onFloor, y => y.w.ftr * y.usage * 10 + 0.1); freeThrows(oi, x, 2); return 1 - oi; }
         dur *= 0.6; // continue possession
       }
       addMinutes(dur); gameTime += dur; clock -= dur;
       const shooter = pickShooter(O);
       // Turnover
-      const handler = rng.chance(0.55) ? shooter : rng.weighted(O.onFloor, x => x.handle * x.handle);
+      const handler = rng.chance(0.55) ? shooter : rng.weighted(O.onFloor, x => x.usage * x.w.tov);
       const dStl = D.onFloor.reduce((s, d) => s + d.stl + d.perD * 0.5, 0) / 7.5;
-      const pTo = clamp(0.126 * (1 + (66 - handler.handle) / 90) * (1 + (dStl - 60) / 160) * (D.scheme === 'aggressive' ? 1.06 : 1), 0.07, 0.22);
+      const pTo = clamp(0.126 * Math.pow(handler.w.tov / 12, 0.6) * (1 + (66 - handler.handle) / 120) * (1 + (dStl - 60) / 160) * (D.scheme === 'aggressive' ? 1.06 : 1), 0.07, 0.22);
       if (rng.chance(pTo)) {
         handler.s.tov++;
-        if (rng.chance(0.6)) { const st = rng.weighted(D.onFloor, d => Math.pow(d.stl, 2)); st.s.stl++; }
+        if (rng.chance(0.6)) { const st = rng.weighted(D.onFloor, d => Math.pow(d.w.stl + 0.3, 1.8)); st.s.stl++; }
         return 1 - oi;
       }
       const kind = shotType(shooter, O, D);
@@ -198,10 +224,11 @@
       const clutchAdj = clutchTime ? (shooter.clutch - 65) * 0.0012 : 0;
       const siqAdj = (shooter.siq - 65) * 0.0011;
       let pMake, foulP, pts = 2;
-      if (kind === '3') { pts = 3; pMake = 0.342 + (shooter.three * e - 72) * 0.0046 - (contest - 66) * 0.0022; foulP = 0.018; }
-      else if (kind === 'mid') { pMake = 0.415 + (shooter.mid * e - 70) * 0.0043 - (contest - 66) * 0.0025; foulP = 0.065; }
+      if (kind === '3') { pts = 3; pMake = 0.362 + (shooter.three * e - 72) * 0.0046 - (contest - 66) * 0.0022; foulP = 0.018; }
+      else if (kind === 'mid') { pMake = 0.428 + (shooter.mid * e - 70) * 0.0043 - (contest - 66) * 0.0025; foulP = 0.065; }
       else if (kind === 'post') { pMake = 0.48 + (shooter.post * e - 68) * 0.005 - (matchup.intD * me - 62) * 0.0028; foulP = 0.15; }
-      else { pMake = 0.608 + (shooter.rim * e - 70) * 0.0051 - (rimProt * eff(D.onFloor[0]) - 66) * 0.0035 - (D.scheme === 'drop' ? 0.008 : 0); foulP = 0.198 + (shooter.acc - 70) * 0.002; }
+      else { pMake = 0.632 + (shooter.rim * e - 70) * 0.0051 - (rimProt * eff(D.onFloor[0]) - 66) * 0.0035 - (D.scheme === 'drop' ? 0.008 : 0); foulP = 0.198 + (shooter.acc - 70) * 0.002; }
+      foulP *= clamp(Math.pow(shooter.w.ftr / 0.26, 0.8), 0.45, 2.2);
       pMake = clamp(pMake + ha + clutchAdj + siqAdj, 0.12, 0.85);
       const fouled = rng.chance(foulP);
       if (fouled) {
@@ -218,15 +245,15 @@
         const astP = kind === '3' ? 0.86 : kind === 'mid' ? 0.56 : kind === 'post' ? 0.35 : 0.62;
         if (rng.chance(astP)) {
           const mates = O.onFloor.filter(x => x !== shooter);
-          const as = rng.weighted(mates, x => Math.pow(x.pass, 3.4) * (0.6 + x.handle / 175));
+          const as = rng.weighted(mates, x => Math.pow(x.w.ast + 2, 1.7));
           as.s.ast++;
         }
         if (fouled) freeThrows(oi, shooter, 1);
         return 1 - oi;
       }
       // miss: block?
-      if ((kind === 'rim' || kind === 'post') && rng.chance(clamp(0.24 * Math.pow(rimProt / 70, 2.5), 0.06, 0.42))) { const b = rng.weighted(D.onFloor, d => Math.pow(d.blk, 3)); b.s.blk++; }
-      else if (kind === 'mid' && rng.chance(0.07)) { const b = rng.weighted(D.onFloor, d => Math.pow(d.blk, 2)); b.s.blk++; }
+      if ((kind === 'rim' || kind === 'post') && rng.chance(clamp(0.24 * Math.pow(rimProt / 70, 2.5), 0.06, 0.42))) { const b = rng.weighted(D.onFloor, d => Math.pow(d.w.blk + 0.2, 1.8)); b.s.blk++; }
+      else if (kind === 'mid' && rng.chance(0.07)) { const b = rng.weighted(D.onFloor, d => Math.pow(d.w.blk + 0.2, 1.4)); b.s.blk++; }
       const next = rebound(oi, kind);
       if (next === oi) {
         // putback/second chance: short possession continues with same offense

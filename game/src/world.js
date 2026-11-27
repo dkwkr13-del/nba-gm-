@@ -158,7 +158,7 @@
         let attrs, statBasis = null;
         const real = P.realRating(pl.name);
         const target = real ? real.target : src ? src.ovr : estimateOvr(pl, cap);
-        if (real) { attrs = real.attrs; statBasis = { ...real.basis, mp: real.mp, g: real.g, seasons: real.seasons }; }
+        if (real) { attrs = real.attrs; statBasis = { ...real.basis, mp: real.mp, g: real.g, seasons: real.seasons, role: real.role }; }
         else if (src) attrs = P.fromSourceRatings(src.ratings, pl.pos, body.ht);
         else attrs = P.genAttrs(rng, pl.pos, target);
         const hidden = P.genHidden(rng, pl.age);
@@ -168,7 +168,7 @@
         const p = newPlayer(world, {
           name: pl.name, pos: pl.pos, age: pl.age, ...body, country: '—', attrs, hidden, personality: P.genPersonality(rng),
           contract: contractFrom(world, pl), yos, draft: { ...pl.draft, tid: null }, birdTid: t.tid, birdYears: Math.min(3, Math.max(1, 2026 - (pl.contract.start || 2026) + 1)),
-          source: real ? 'real-stats' : src ? 'source-ratings' : 'estimated', estOvr: target, statBasis,
+          source: real ? 'real-stats' : src ? 'source-ratings' : 'estimated', estOvr: target, statBasis, tend: real ? real.tend : null, role: real ? { ...real.role, season: 2026 } : null,
         });
         p.tid = t.tid; world.teamRoster[t.tid].push(p.id);
         // Injuries noted in source notes (e.g. "아킬레스 파열, 시즌 아웃")

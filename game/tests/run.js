@@ -312,7 +312,7 @@ test('Market: AI trade volume per season in 6–22 incl. auctions; integrity hol
   const tr = w.ledger.filter(e => e.kind === 'trade' && e.season === 2026);
   const multi = tr.filter(e => e.teams.length > 2).length;
   const au = Object.values(w.auctions || {});
-  assert(tr.length >= 6 && tr.length <= 22, `trades ${tr.length}`);
+  assert(tr.length >= 6 && tr.length <= 18, `trades ${tr.length}`);
   assert(au.length >= 1, 'no auctions opened');
   return `trades=${tr.length} (3-team ${multi}) auctions=${au.length} bids=[${au.map(a => a.bids.length).join(',')}] winners=[${au.map(a => a.winner || '유찰').join(',')}]`;
 });
@@ -451,13 +451,17 @@ test('Ratings: real-stat profiles cover the league; positions keep their shape; 
   return `real-stat players=${real}/${act.length}; top6=${top.join(', ')}`;
 });
 
-test('Realism: simulated per-game stats track the real stats the ratings came from (Pearson r ≥ 0.7)', () => {
+test('Realism: simulated stats, minutes, starts and shot diet track the real 3-season record', () => {
   const w = seasonWorld; assert(w, 'needs season world');
   const lines = G.History.seasonLines(w, 2026).filter(x => x.s.gp >= 40 && x.p.statBasis && x.p.statBasis.mp >= 1000);
   const r = (xs, ys) => { const n = xs.length, mx = xs.reduce((a, b) => a + b) / n, my = ys.reduce((a, b) => a + b) / n; let sxy = 0, sxx = 0, syy = 0; xs.forEach((x, i) => { sxy += (x - mx) * (ys[i] - my); sxx += (x - mx) ** 2; syy += (ys[i] - my) ** 2; }); return sxy / Math.sqrt(sxx * syy); };
   const out = {};
-  for (const [k, real] of [['pts', 'pts'], ['reb', 'trb'], ['ast', 'ast']]) { out[k] = r(lines.map(x => x.pg[k]), lines.map(x => x.p.statBasis[real])); assert(out[k] >= 0.7, `${k} r=${out[k].toFixed(3)}`); }
-  return `n=${lines.length} r(pts)=${out.pts.toFixed(3)} r(reb)=${out.reb.toFixed(3)} r(ast)=${out.ast.toFixed(3)}`;
+  for (const [k, real] of [['pts', 'pts'], ['reb', 'trb'], ['ast', 'ast']]) { out[k] = r(lines.map(x => x.pg[k]), lines.map(x => x.p.statBasis[real])); assert(out[k] >= 0.85, `${k} r=${out[k].toFixed(3)}`); }
+  const ml = G.History.seasonLines(w, 2026).filter(x => x.s.gp >= 30 && x.p.role);
+  out.min = r(ml.map(x => x.pg.min), ml.map(x => x.p.role.mpg)); assert(out.min >= 0.75, `minutes r=${out.min.toFixed(3)}`);
+  out.gs = r(ml.map(x => x.s.gs / x.s.gp), ml.map(x => x.p.role.start)); assert(out.gs >= 0.65, `starts r=${out.gs.toFixed(3)}`);
+  const tl = lines.filter(x => x.p.tend); out.tpa = r(tl.map(x => x.s.tpa / Math.max(1, x.s.fga)), tl.map(x => x.p.tend.three)); assert(out.tpa >= 0.8, `3PA-rate r=${out.tpa.toFixed(3)}`);
+  return `n=${lines.length} r(pts)=${out.pts.toFixed(3)} r(reb)=${out.reb.toFixed(3)} r(ast)=${out.ast.toFixed(3)} r(min)=${out.min.toFixed(3)} r(starts)=${out.gs.toFixed(3)} r(3PA rate)=${out.tpa.toFixed(3)}`;
 });
 
 // ---------------------------------------------------------------- report

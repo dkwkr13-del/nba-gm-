@@ -37,7 +37,7 @@
     const rng = G.rngOf(world);
     if (world.phase !== 'regular') return;
     if (world.day <= world.calendar.tradeDeadline) {
-      if (rng.chance(world.day > world.calendar.tradeDeadline - 10 ? 0.55 : 0.16)) G.Trade.aiMarket(world, world.day > world.calendar.tradeDeadline - 10 ? 3 : 1);
+      if (rng.chance(world.day > world.calendar.tradeDeadline - 10 ? 0.7 : 0.24)) G.Trade.aiMarket(world, world.day > world.calendar.tradeDeadline - 10 ? 4 : 1);
       if (rng.chance(0.03) && !Object.values(world.trades).some(t => t.status === 'awaiting-user')) G.Trade.aiOfferToUser(world);
     }
     if (world.day % 20 === 10) for (const tid of Object.keys(world.teams)) assessStrategy(world, tid);

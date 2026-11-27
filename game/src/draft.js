@@ -13,15 +13,15 @@
       for (const s of sourceList) {
         // Rookie ratings: 2026-27 NBA stats when the sample is big enough (pre-draft level ~2 OVR lower), else the source scouting profile.
         const real = P.realRating(s.name, 100);
-        let attrs = P.fromSourceRatings(s.ratings, s.pos, s.ht), statBasis = null;
-        if (real) { attrs = real.attrs; for (const k of P.ATTRS) attrs[k] = clamp(attrs[k] - 2, 1, 99); statBasis = { ...real.basis, mp: real.mp, g: real.g, seasons: real.seasons }; }
+        let attrs = P.fromSourceRatings(s.ratings, s.pos, s.ht), statBasis = null, tendR = null;
+        if (real) { attrs = real.attrs; for (const k of P.ATTRS) attrs[k] = clamp(attrs[k] - 2, 1, 99); statBasis = { ...real.basis, mp: real.mp, g: real.g, seasons: real.seasons }; tendR = real.tend; }
         const ovr = P.ovrOf(attrs);
         const hidden = P.genHidden(rng, s.age || 19);
         // Source "ceiling/floor" are public scouting grades; hidden potential is drawn between them with bust/boom risk.
         const ceil = s.ceil || 80, floor = s.floor || 65;
         const pot = clamp(Math.round(floor + (ceil - floor) * clamp(rng.normal(0.5, 0.3), 0, 1.15) + rng.normal(0, 3)), ovr, 99);
         hidden.potential = pot;
-        list.push(mkProspect(world, rng, { name: s.name, pos: s.pos, age: s.age || 19, ht: s.ht, wt: s.wt, ws: s.ws, attrs, hidden, origin: s.origin || '—', country: '—', source: real ? 'real-stats-rookie' : 'source-draft-2026', publicRank: s.rank, statBasis }));
+        list.push(mkProspect(world, rng, { name: s.name, pos: s.pos, age: s.age || 19, ht: s.ht, wt: s.wt, ws: s.ws, attrs, hidden, origin: s.origin || '—', country: '—', source: real ? 'real-stats-rookie' : 'source-draft-2026', publicRank: s.rank, statBasis, tend: tendR }));
       }
     } else {
       const n = 78;

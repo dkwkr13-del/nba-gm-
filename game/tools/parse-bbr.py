@@ -30,7 +30,7 @@ def parse(path):
         rows[key] = rec
     return rows
 res = {}
-for y in (2026, 2027):
+for y in (2025, 2026, 2027):
     res[y] = {}
     for tb in ('per_game', 'advanced', 'shooting', 'per_poss'):
         rows = parse(f'{src}/NBA_{y}_{tb}.html')
@@ -39,6 +39,6 @@ for y in (2026, 2027):
     print(y, len(res[y]))
 json.dump(res, open(out, 'w'))
 k = 'nikolajokic'
-for y in (2026, 2027):
+for y in (2025, 2026, 2027):
     r = res[y].get(k, {})
     print(y, {t: {kk: r[t].get(kk) for kk in ('g', 'mp_per_g', 'pts_per_g', 'per', 'ts_pct', 'bpm', 'fg3a_per_fga_pct', 'pct_fga_00_03') if kk in r[t]} for t in r})
