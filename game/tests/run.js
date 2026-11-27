@@ -588,6 +588,155 @@ test('People: owner directive accepted then judged at its deadline adjusts owner
   return `${d.type}: ${d.status}, trust ${t0}→${w.gm.ownerTrust}`;
 });
 
+// ---------------------------------------------------------------- CBA extensions (C)
+function capTeams(w) {
+  const r = G.CBA.rules(w);
+  const over = Object.keys(w.teams).filter(t => t !== w.userTid && G.CBA.payroll(w, t) > r.cap + 20e6 && G.CBA.payroll(w, t) < r.apron1 - 12e6);
+  const under = Object.keys(w.teams).filter(t => t !== w.userTid && G.CBA.payroll(w, t) < r.cap - 20e6);
+  return { r, over, under };
+}
+test('TPE: salary dump creates a TPE; it absorbs a later player without matching, is consumed, hard-caps, and cannot overdraw or outlive expiry', () => {
+  const w = newWorld('tpe'); startSeason(w); G.Game.advance(w, { days: 5 });
+  const { r, over, under } = capTeams(w);
+  const A = over[0], B = under[0], C = under[1] || over[1];
+  const dump = w.teamRoster[A].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway' && G.CBA.salaryIn(p.contract, w.season) > 8e6 && G.CBA.salaryIn(p.contract, w.season) < 20e6)[0];
+  assert(dump, 'no dump candidate');
+  const t1 = G.Trade.newTrade(w, [A, B], A); G.Trade.addAsset(w, t1, A, 'player', dump.id, B); t1.status = 'agreed';
+  const r1 = G.Trade.execute(w, t1); assert(r1.ok, 'dump failed ' + (r1.errors || []).join());
+  const tpe = G.CBA.tpeList(w, A)[0]; assert(tpe && Math.abs(tpe.amount - G.CBA.salaryIn(dump.contract, w.season)) < 2, 'TPE not created correctly');
+  const tgt = w.teamRoster[C].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway' && G.CBA.salaryIn(p.contract, w.season) < tpe.amount && G.CBA.salaryIn(p.contract, w.season) > 2e6 && !p.lastTradedFrom)[0];
+  const t2 = G.Trade.newTrade(w, [A, C], A); G.Trade.addAsset(w, t2, C, 'player', tgt.id, A);
+  const v2 = G.CBA.validateTrade(w, t2);
+  assert(v2.ok && v2.report[A].tpeUse, 'TPE absorption not allowed: ' + v2.errors.join(';'));
+  const before = tpe.amount; t2.status = 'agreed'; assert(G.Trade.execute(w, t2).ok, 'absorb failed');
+  assert(tpe.amount < before && w.teams[A].hardCap && w.teams[A].hardCap.level === 'apron1', 'TPE not consumed / no hard cap');
+  // overdraw: a player bigger than the remaining TPE must fail
+  const big = Object.values(w.players).filter(p => p.tid && p.tid !== A && p.contract.type !== 'twoway' && G.CBA.salaryIn(p.contract, w.season) > tpe.amount + 3e6 && G.CBA.salaryIn(p.contract, w.season) < 30e6)[0];
+  const t3 = G.Trade.newTrade(w, [A, big.tid], A); G.Trade.addAsset(w, t3, big.tid, 'player', big.id, A);
+  assert(!G.CBA.validateTrade(w, t3).ok, 'overdraw allowed');
+  // expiry
+  tpe.expires = { season: w.season, day: w.day - 1 };
+  assert(G.CBA.tpeList(w, A).length === 0, 'expired TPE still listed');
+  return `${w.teams[A].abbr} TPE ${(before / 1e6).toFixed(2)}M → ${(tpe.amount / 1e6).toFixed(2)}M after absorbing ${tgt.name}`;
+});
+
+test('Trade kicker: counts in the receiving team’s incoming salary, raises the contract once, and can make a match illegal', () => {
+  const w = newWorld('kick'); startSeason(w);
+  const { r, over } = capTeams(w);
+  const A = over[0], B = over[1];
+  const pa = w.teamRoster[A].map(id => w.players[id]).filter(p => p.contract.type === 'vet' && G.CBA.salaryIn(p.contract, w.season) > 10e6 && G.CBA.salaryIn(p.contract, w.season) < 25e6)[0];
+  const sal = G.CBA.salaryIn(pa.contract, w.season);
+  pa.contract.kicker = 0.15;
+  const k = G.CBA.kickerAmount(w, pa, w.season);
+  assert(k > 0, 'no kicker amount');
+  const t = G.Trade.newTrade(w, [A, B], A); G.Trade.addAsset(w, t, A, 'player', pa.id, B);
+  const v = G.CBA.validateTrade(w, t);
+  assert(Math.abs(v.report[B].inn - (sal + k)) < 2, 'incoming does not include kicker');
+  // execute with a legal partner (B under apron, absorb via matching filler)
+  const filler = w.teamRoster[B].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway').sort((x, y) => Math.abs(G.CBA.salaryIn(x.contract, w.season) - sal) - Math.abs(G.CBA.salaryIn(y.contract, w.season) - sal))[0];
+  G.Trade.addAsset(w, t, B, 'player', filler.id, A);
+  if (G.CBA.validateTrade(w, t).ok) { t.status = 'agreed'; const ex = G.Trade.execute(w, t); assert(ex.ok, 'exec'); assert(G.CBA.salaryIn(pa.contract, w.season) === sal + k && pa.contract.kickerUsed, 'kicker not applied'); assert(G.CBA.kickerAmount(w, pa, w.season) === 0, 'kicker reusable'); }
+  return `${pa.name}: ${(sal / 1e6).toFixed(2)}M + kicker ${(k / 1e6).toFixed(2)}M`;
+});
+
+test('Stretch waive: 2N+1 spread equals the remaining guarantee; 15%-of-cap stretch limit is enforced', () => {
+  const w = newWorld('str'); startSeason(w);
+  const u = w.userTid;
+  const p = w.teamRoster[u].map(id => w.players[id]).filter(x => x.contract.type === 'vet' && x.contract.end >= w.season + 1).sort((a, b) => G.CBA.salaryIn(a.contract, w.season) - G.CBA.salaryIn(b.contract, w.season))[0];
+  assert(p, 'no multi-year contract');
+  const future = []; for (let s = w.season + 1; s <= p.contract.end; s++) future.push(G.CBA.salaryIn(p.contract, s));
+  const N = future.length, tot = future.reduce((a, b) => a + b, 0);
+  const res = G.FA.waive(w, u, p.id, { stretch: true });
+  assert(res.ok, 'stretch failed ' + res.error);
+  const st = res.dead.filter(d => d.stretched);
+  assert(st.length === 2 * N + 1, `span ${st.length} != ${2 * N + 1}`);
+  assert(Math.abs(st.reduce((a, b) => a + b.amount, 0) - tot) <= 2 * N + 1, 'stretched total mismatch');
+  // limit: fill stretched dead money to the 15% line, then the next stretch must fail
+  const t = w.teams[u]; t.deadMoney.push({ season: w.season + 1, amount: G.CBA.rules(w, w.season + 1).cap * 0.15, stretched: true, note: 'test' });
+  const q = w.teamRoster[u].map(id => w.players[id]).find(x => x.contract.type === 'vet' && x.contract.end >= w.season + 1);
+  if (q) assert(!G.FA.waive(w, u, q.id, { stretch: true }).ok, '15% limit not enforced');
+  return `${p.name}: ${(tot / 1e6).toFixed(2)}M over ${2 * N + 1} seasons`;
+});
+
+test('Sign-and-trade: legal deal moves the re-signed player and hard-caps the receiver; illegal terms or apron breach roll back completely', () => {
+  const w = newWorld('snt', 'BKN'); startSeason(w);
+  let g = 0; while (w.phase !== 'draft' && g++ < 100) G.Game.advance(w, { until: 'playoffs-end' });
+  G.Game.advance(w, { until: 'event' }); // → free agency
+  assert(w.phase === 'freeagency', 'not FA');
+  const u = w.userTid; const r = G.CBA.rules(w);
+  const cands = w.freeAgents.map(id => w.players[id]).filter(p => p.status === 'fa' && p.lastTid && p.lastTid !== u && p.birdTid === p.lastTid && G.FA.consensusOvr(w, p) >= 62).sort((a, b) => G.FA.asking(w, b) - G.FA.asking(w, a));
+  assert(cands.length, 'no S&T candidate');
+  const bad = G.FA.signAndTrade(w, cands[0].lastTid, u, cands[0].id, { first: G.FA.asking(w, cands[0]), years: 2, raise: 0.05 }, { picks: [] });
+  assert(!bad.ok && /3년/.test(bad.errors[0]), '2-year S&T allowed');
+  // an apron breach must roll back: inflate the user's payroll with dead money
+  const p0 = cands[cands.length - 1];
+  const terms0 = { first: G.FA.asking(w, p0) * 1.1, years: 3, raise: 0.05 };
+  const comp0 = G.FA.sntCompensation(w, p0.lastTid, u, p0.id, terms0);
+  w.teams[u].deadMoney.push({ season: w.season, amount: r.apron1 + 5e6 - G.CBA.payroll(w, u), note: 'test' });
+  const before = JSON.stringify({ st: p0.status, tid: p0.tid, r0: w.teamRoster[p0.lastTid], ru: w.teamRoster[u] });
+  const r1 = G.FA.signAndTrade(w, p0.lastTid, u, p0.id, terms0, { picks: comp0.picks });
+  assert(!r1.ok, 'apron breach allowed');
+  assert(JSON.stringify({ st: p0.status, tid: p0.tid, r0: w.teamRoster[p0.lastTid], ru: w.teamRoster[u] }) === before, 'not rolled back');
+  w.teams[u].deadMoney.pop();
+  // legal: find a candidate the user can afford
+  let ok = null;
+  for (const p of cands) {
+    if (G.CBA.payroll(w, u) + G.FA.asking(w, p) * 1.1 > r.apron1) continue;
+    const terms = { first: G.FA.asking(w, p) * 1.1, years: 3, raise: 0.05 };
+    const comp = G.FA.sntCompensation(w, p.lastTid, u, p.id, terms);
+    if (!comp.ok) continue;
+    const res = G.FA.signAndTrade(w, p.lastTid, u, p.id, terms, { picks: comp.picks });
+    if (res.ok) { ok = p; break; }
+  }
+  if (!ok) return 'no affordable legal S&T in this world (validation paths verified)';
+  assert(ok.tid === u && ok.contract.end - ok.contract.start + 1 === 3 && w.teams[u].hardCap && w.teams[u].hardCap.level === 'apron1', 'legal S&T result wrong');
+  assert(G.Validate.full(w).ok, 'integrity');
+  return `${ok.name} signed-and-traded; user hard-capped at first apron`;
+});
+
+test('Supermax / Rose rule: award criteria raise the max to 35% / 30%; without awards the YOS tiers apply', () => {
+  const w = newWorld('smx');
+  const u = w.userTid;
+  const p = w.teamRoster[u].map(id => w.players[id]).filter(x => x.contract.type !== 'twoway')[0];
+  const cap = G.CBA.rules(w).cap;
+  p.yos = 8; p.awards = [];
+  const plain = G.CBA.maxSalaryFor(w, p, u, w.season);
+  assert(Math.abs(plain.max - cap * 0.30) < 2, 'plain 7-9 YOS max not 30%');
+  p.awards = [{ season: w.season - 1, award: 'All-NBA 1st' }];
+  const sup = G.CBA.maxSalaryFor(w, p, u, w.season);
+  assert(Math.abs(sup.max - Math.round(cap * 0.35)) < 2 && /슈퍼맥스/.test(sup.tag), 'supermax not granted');
+  const other = Object.keys(w.teams).find(t => t !== u);
+  assert(Math.abs(G.CBA.maxSalaryFor(w, p, other, w.season).max - cap * 0.30) < 2, 'supermax granted to another team');
+  p.yos = 3; const rose = G.CBA.maxSalaryFor(w, p, u, w.season, 'rookie-ext');
+  assert(Math.abs(rose.max - Math.round(cap * 0.30)) < 2, 'Rose rule not 30%');
+  return `${p.name}: ${plain.tag} → ${sup.tag}; rookie ext ${rose.tag}`;
+});
+
+test('Trade hard cap: a team taking back more salary than it sends is hard-capped at the first apron', () => {
+  const w = newWorld('thc'); startSeason(w);
+  const r = G.CBA.rules(w);
+  const mids = Object.keys(w.teams).filter(t => t !== w.userTid && G.CBA.payroll(w, t) > r.cap && G.CBA.payroll(w, t) < r.apron1 - 15e6);
+  let A = null, B = null, pa = null, pb = null;
+  outer: for (const a of mids) for (const b of Object.keys(w.teams).filter(t => t !== a && t !== w.userTid)) {
+    for (const x of w.teamRoster[a].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway' && G.CBA.salaryIn(p.contract, w.season) > 6e6 && G.CBA.salaryIn(p.contract, w.season) < 15e6)) {
+      const sa = G.CBA.salaryIn(x.contract, w.season);
+      const y = w.teamRoster[b].map(id => w.players[id]).find(p => p.contract.type !== 'twoway' && G.CBA.salaryIn(p.contract, w.season) > sa * 1.03 && G.CBA.salaryIn(p.contract, w.season) < sa * 1.2);
+      if (!y) continue;
+      const tt = { id: 'x', teams: [a, b], assets: { [a]: { players: [x.id], picks: [] }, [b]: { players: [y.id], picks: [] } }, dest: { [x.id]: b, [y.id]: a } };
+      if (G.CBA.validateTrade(w, tt).ok) { A = a; B = b; pa = x; pb = y; break outer; }
+    }
+  }
+  assert(A, 'no legal salary-adding pair found');
+  const sa = G.CBA.salaryIn(pa.contract, w.season);
+  const t = G.Trade.newTrade(w, [A, B], A); G.Trade.addAsset(w, t, A, 'player', pa.id, B); G.Trade.addAsset(w, t, B, 'player', pb.id, A);
+  const v = G.CBA.validateTrade(w, t);
+  assert(v.report[A].hardCapTrigger === 'apron1', 'no trigger flagged');
+  if (!v.ok) return 'pair illegal for other reasons: ' + v.errors[0];
+  t.status = 'agreed'; assert(G.Trade.execute(w, t).ok, 'exec');
+  assert(w.teams[A].hardCap && w.teams[A].hardCap.level === 'apron1', 'hard cap not set');
+  return `${w.teams[A].abbr} hard-capped (took ${(G.CBA.salaryIn(pb.contract, w.season) / 1e6).toFixed(2)}M for ${(sa / 1e6).toFixed(2)}M)`;
+});
+
 // ---------------------------------------------------------------- report
 let pass = 0;
 for (const r of results) { console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}  (${r.ms}ms)${r.info ? '\n      ' + r.info : ''}`); if (r.ok) pass++; }

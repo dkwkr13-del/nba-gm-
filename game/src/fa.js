@@ -24,7 +24,7 @@
     const years = clamp(terms.years || 1, 1, 5);
     const raise = terms.raise != null ? terms.raise : 0.05;
     const salaries = terms.salaries || CBA.buildSalaries(Math.round(terms.first), years, raise);
-    const offer = { id: nextId(world, 'O'), pid, tid, salaries, years: salaries.length, startSeason, type: terms.type || 'vet', status: 'pending', day: world.day, faDay: world.faDay || 0, season: world.season, role: terms.role || null, playerOption: !!terms.playerOption };
+    const offer = { id: nextId(world, 'O'), pid, tid, salaries, years: salaries.length, startSeason, type: terms.type || 'vet', status: 'pending', day: world.day, faDay: world.faDay || 0, season: world.season, role: terms.role || null, playerOption: !!terms.playerOption, kicker: terms.type === 'twoway' || terms.type === 'min' ? 0 : clamp(Number(terms.kicker) || 0, 0, 0.15) };
     const v = CBA.validateSigning(world, tid, pid, offer);
     if (!v.ok) return { ok: false, errors: v.errors };
     offer.exception = v.exception; offer.hardCap = v.hardCap;
@@ -54,6 +54,7 @@
     if (p.lastTid === o.tid) u += (pers.loyalty - 40) / 500 + ((p.morale == null ? 60 : p.morale) - 55) / 400; // happy players re-sign more easily
     if (o.role === 'starter' && rank <= 5) u += 0.05;
     if (o.playerOption) u += 0.03;
+    if (o.kicker) u += o.kicker * 0.35; // trade kicker is a protection players value
     const coach = world.coaches[team.coachId];
     if (coach) u += (coach.quality - 55) / 1500;
     const trust = (team.relations && team.relations['agent:' + p.id]) || 0;
@@ -72,7 +73,7 @@
     if (!v.ok) { o.status = 'invalid'; o.errors = v.errors; return false; }
     world.freeAgents = world.freeAgents.filter(id => id !== p.id);
     const sameTeam = p.birdTid === o.tid;
-    p.contract = { start: o.startSeason, end: o.startSeason + o.salaries.length - 1, salaries: o.salaries.slice(), type: o.type === 'min' ? 'min' : o.type === 'twoway' ? 'twoway' : 'vet', options: o.playerOption ? [{ season: o.startSeason + o.salaries.length - 1, kind: 'PO' }] : [], guaranteed: true, signed: world.season, exception: v.exception };
+    p.contract = { start: o.startSeason, end: o.startSeason + o.salaries.length - 1, salaries: o.salaries.slice(), type: o.type === 'min' ? 'min' : o.type === 'twoway' ? 'twoway' : 'vet', options: o.playerOption ? [{ season: o.startSeason + o.salaries.length - 1, kind: 'PO' }] : [], guaranteed: true, signed: world.season, exception: v.exception, kicker: o.kicker || 0 };
     p.tid = o.tid; p.status = 'active'; p.signedDay = world.day; p.signedSeason = world.season; p.rfa = false; p.faSeasons = 0;
     if (!sameTeam) { p.birdTid = o.tid; p.birdYears = 1; }
     world.teamRoster[o.tid].push(p.id);
@@ -184,7 +185,7 @@
         if (c.score < -0.02) continue;
         if (pay + first > ownerLimit && c.ask > CBA.minSalary(world, c.p.yos, season) * 1.05) continue; // owner budget, separate from legality
         // Try mechanisms in order: room/bird/MLE/min
-        const terms = { first, years: c.yrs, startSeason: season, raise: c.p.birdTid === tid ? 0.08 : 0.05 };
+        const terms = { first, years: c.yrs, startSeason: season, raise: c.p.birdTid === tid ? 0.08 : 0.05, kicker: c.obs >= 76 && rng.chance(0.35) ? (c.obs >= 82 ? 0.15 : 0.1) : 0 };
         let res = makeOffer(world, tid, c.p.id, terms);
         if (!res.ok) {
           const mn = CBA.minSalary(world, c.p.yos || 0, season);
@@ -204,11 +205,27 @@
   }
 
   // Release a player: remaining guaranteed money becomes dead money on the cap.
-  function waive(world, tid, pid) {
+  // Stretch provision: remaining guaranteed money spread over 2N+1 seasons (in-season: future years only; off-season: incl. current).
+  function stretchPlan(world, tid, p) {
+    const c = p.contract; if (!c || c.guaranteed === false) return null;
+    const inSeason = ['regular', 'playin', 'playoffs'].includes(world.phase);
+    const from = inSeason ? world.season + 1 : world.season;
+    const years = []; for (let s = Math.max(from, c.start); s <= c.end; s++) years.push(CBA.salaryIn(c, s));
+    const N = years.length; if (!N) return null;
+    const total = years.reduce((a, b) => a + b, 0), span = 2 * N + 1, per = Math.round(total / span);
+    const plan = []; if (inSeason) plan.push({ season: world.season, amount: CBA.salaryIn(c, world.season), note: `${p.name} 웨이브` });
+    for (let i = 0; i < span; i++) plan.push({ season: from + i, amount: per, note: `${p.name} 스트레치 (${i + 1}/${span})`, stretched: true });
+    // game rule from the 2023 CBA's stretch limit: stretched dead money ≤ 15% of the cap in any season
+    const t = world.teams[tid]; let error = null;
+    for (const d of plan.filter(x => x.stretched)) { const existing = (t.deadMoney || []).filter(x => x.stretched && x.season === d.season).reduce((a, b) => a + b.amount, 0); if (existing + d.amount > CBA.rules(world, d.season).cap * 0.15) { error = `${d.season - 1}-${String(d.season).slice(2)} 시즌 스트레치 데드캡이 캡의 15%를 넘습니다.`; break; } }
+    return { plan, total, span, per, error };
+  }
+  function waive(world, tid, pid, opts = {}) {
     const p = world.players[pid];
     if (!p || p.tid !== tid) return { ok: false, error: '해당 구단 소속이 아닙니다.' };
-    const dead = [];
-    if (p.contract && p.contract.guaranteed !== false) for (let s = Math.max(world.season, p.contract.start); s <= p.contract.end; s++) { const a = CBA.salaryIn(p.contract, s); if (a > 0) dead.push({ season: s, amount: a, note: `${p.name} 웨이브` }); }
+    let dead = [];
+    if (opts.stretch) { const sp = stretchPlan(world, tid, p); if (!sp) return { ok: false, error: '스트레치할 보장 잔액이 없습니다.' }; if (sp.error) return { ok: false, error: sp.error }; dead = sp.plan; }
+    else if (p.contract && p.contract.guaranteed !== false) for (let s = Math.max(world.season, p.contract.start); s <= p.contract.end; s++) { const a = CBA.salaryIn(p.contract, s); if (a > 0) dead.push({ season: s, amount: a, note: `${p.name} 웨이브` }); }
     else if (p.contract && world.phase === 'regular') { const a = Math.round(CBA.salaryIn(p.contract, world.season) * clamp(world.day / 172, 0, 1)); if (a > 0) dead.push({ season: world.season, amount: a, note: `${p.name} 웨이브 (비보장, 일할 계산)` }); }
     const t = world.teams[tid];
     t.deadMoney = (t.deadMoney || []).concat(dead);
@@ -229,9 +246,10 @@
     if (p.extension) errors.push('이미 연장 계약이 체결되어 있습니다.');
     const start = world.season + 1;
     const cur = CBA.salaryIn(p.contract, world.season);
-    const cap = Math.max(cur * 1.4, CBA.maxSalary(world, (p.yos || 0) + 1, start) * (p.contract.type === 'rookie' ? 1 : 0));
-    if (first > Math.max(cur * 1.4, p.contract.type === 'rookie' ? CBA.maxSalary(world, (p.yos || 0) + 1, start) : 0) + 1 && first > cur * 1.4) errors.push(`연장 첫해 연봉 한도 초과 (현재 연봉의 140% ${fmtM(cur * 1.4)}${p.contract.type === 'rookie' ? ' 또는 루키 맥스' : ''}).`);
-    if (first > CBA.maxSalary(world, (p.yos || 0) + 1, start)) errors.push('최대 연봉 초과.');
+    const mxf = CBA.maxSalaryFor(world, { ...p, yos: (p.yos || 0) + 1 }, tid, start, p.contract.type === 'rookie' ? 'rookie-ext' : 'vet-ext');
+    const designated = /슈퍼맥스|로즈/.test(mxf.tag);
+    if (first > Math.max(cur * 1.4, p.contract.type === 'rookie' || designated ? mxf.max : 0) + 1 && first > cur * 1.4) errors.push(`연장 첫해 연봉 한도 초과 (현재 연봉의 140% ${fmtM(cur * 1.4)}${p.contract.type === 'rookie' ? ' 또는 루키 맥스' : ''}).`);
+    if (first > mxf.max + 1) errors.push(`최대 연봉 초과 (${mxf.tag} ${fmtM(mxf.max)}).`);
     if (years < 1 || years > (p.contract.type === 'rookie' ? 5 : 4)) errors.push('연장 기간 범위 오류.');
     if (errors.length) return { ok: false, errors };
     const salaries = CBA.buildSalaries(first, years, 0.08);
@@ -273,5 +291,61 @@
     }
   }
 
-  G.FA = { asking, desiredYears, makeOffer, utility, decide, sign, aiOffers, faDay, waive, offerExtension, applyExtensions, aiExtensions, userMatch, consensusOvr, signingSeason };
+  // ---- Sign-and-trade: the former team re-signs its free agent (Bird rights) and trades him in one transaction.
+  // Rules: ≥3 years, raises ≤5%, receiving team hard-capped at the first apron (2023 CBA). Atomic: any failure restores everything.
+  function signAndTrade(world, fromTid, toTid, pid, terms, comp) {
+    const p = world.players[pid];
+    const errors = [];
+    if (world.phase !== 'freeagency') errors.push('사인앤트레이드는 FA 기간에만 가능합니다.');
+    if (!p || p.status !== 'fa') errors.push('FA 선수가 아닙니다.');
+    else if (p.lastTid !== fromTid || p.birdTid !== fromTid) errors.push('원소속 구단이 Bird 권리를 가진 선수만 가능합니다.');
+    const years = Number(terms.years);
+    if (years < 3) errors.push('사인앤트레이드 계약은 3년 이상이어야 합니다.');
+    if ((terms.raise || 0) > 0.05) errors.push('사인앤트레이드 계약의 인상률은 5% 이하입니다.');
+    if (errors.length) return { ok: false, errors };
+    const salaries = CBA.buildSalaries(Math.round(terms.first), years, terms.raise || 0.05);
+    const o = { pid, tid: toTid, salaries, years, startSeason: world.season, type: 'vet', kicker: terms.kicker || 0 };
+    if (utility(world, p, o) < reservation(world, p)) return { ok: false, errors: [`${p.name} 측이 조건을 거절했습니다 (FA 시장 기대치 미달).`] };
+    // former team must be compensated vs. losing him for nothing
+    const fromV = (comp.players || []).reduce((a, id) => a + G.Value.playerValue(world, fromTid, world.players[id]), 0) + (comp.picks || []).reduce((a, id) => a + G.Value.pickValue(world, fromTid, world.picks[id]), 0);
+    const needV = Math.max(0.02, 0.2 * Math.max(0, G.Value.playerValue(world, fromTid, { ...p, contract: { start: world.season, end: world.season + years - 1, salaries, type: 'vet' } })));
+    if (fromV < needV) return { ok: false, errors: [`${world.teams[fromTid].abbr}: 보상이 부족합니다 (가치 ${fromV.toFixed(3)} < 요구 ${needV.toFixed(3)}).`], need: needV };
+    const snap = G.util.deepClone({ p, rosters: { [fromTid]: world.teamRoster[fromTid], [toTid]: world.teamRoster[toTid] }, fa: world.freeAgents, from: { hardCap: world.teams[fromTid].hardCap, ex: world.teams[fromTid].exceptionsUsed }, to: { hardCap: world.teams[toTid].hardCap, ex: world.teams[toTid].exceptionsUsed } });
+    const offersBefore = Object.keys(world.offers);
+    const restore = () => { Object.assign(world.players[pid], snap.p); world.teamRoster[fromTid] = snap.rosters[fromTid]; world.teamRoster[toTid] = snap.rosters[toTid]; world.freeAgents = snap.fa; Object.assign(world.teams[fromTid], { hardCap: snap.from.hardCap, exceptionsUsed: snap.from.ex }); Object.assign(world.teams[toTid], { hardCap: snap.to.hardCap, exceptionsUsed: snap.to.ex }); for (const k of Object.keys(world.offers)) if (!offersBefore.includes(k)) delete world.offers[k]; };
+    try {
+      const so = { id: nextId(world, 'O'), pid, tid: fromTid, salaries, years, startSeason: world.season, type: 'vet', status: 'pending', day: world.day, faDay: world.faDay || 0, season: world.season, kicker: terms.kicker || 0 };
+      world.offers[so.id] = so;
+      if (!sign(world, so)) throw new Error('원소속 구단 재계약이 규정을 통과하지 못했습니다: ' + (so.errors || []).join(' '));
+      const t = G.Trade.newTrade(world, [fromTid, toTid], toTid);
+      G.Trade.addAsset(world, t, fromTid, 'player', pid, toTid);
+      for (const id of comp.players || []) G.Trade.addAsset(world, t, toTid, 'player', id, fromTid);
+      for (const id of comp.picks || []) G.Trade.addAsset(world, t, toTid, 'pick', id, fromTid);
+      const v = CBA.validateTrade(world, t);
+      const post = v.report[toTid] ? v.report[toTid].post : 0;
+      if (post > CBA.rules(world).apron1) v.errors.push(`${world.teams[toTid].abbr}: 사인앤트레이드 영입 구단은 1차 에이프런(${fmtM(CBA.rules(world).apron1)}) 하드캡 — 거래 후 ${fmtM(post)}.`);
+      const tc = world.teams[toTid].hardCap;
+      if (tc && tc.season === world.season && post > (tc.level === 'apron1' ? CBA.rules(world).apron1 : CBA.rules(world).apron2)) v.errors.push('기존 하드캡 초과');
+      if (v.errors.length) { delete world.trades[t.id]; throw new Error(v.errors.join(' / ')); }
+      t.status = 'agreed';
+      const r = G.Trade.execute(world, t);
+      if (!r.ok) throw new Error(r.errors.join(' '));
+      world.teams[toTid].hardCap = { season: world.season, level: 'apron1', reason: '사인앤트레이드 영입' };
+      ledger(world, 'sign-and-trade', { pid, from: fromTid, to: toTid, salaries, trade: t.id });
+      news(world, `[사인앤트레이드] ${p.name}: ${world.teams[fromTid].abbr} 재계약 후 ${world.teams[toTid].abbr} 이적 (${years}년 ${fmtM(salaries.reduce((a, b) => a + b, 0))})`, { teams: [fromTid, toTid], tag: 'trade', important: toTid === world.userTid || fromTid === world.userTid });
+      return { ok: true, trade: t.id };
+    } catch (e) { restore(); return { ok: false, errors: [String(e.message || e)], rolledBack: true }; }
+  }
+  // Minimal compensation package the former team would accept, built from the receiving team's assets (cheapest first).
+  function sntCompensation(world, fromTid, toTid, pid, terms) {
+    const p = world.players[pid]; const years = Number(terms.years);
+    const salaries = CBA.buildSalaries(Math.round(terms.first), years, terms.raise || 0.05);
+    const need = Math.max(0.02, 0.2 * Math.max(0, G.Value.playerValue(world, fromTid, { ...p, contract: { start: world.season, end: world.season + years - 1, salaries, type: 'vet' } })));
+    const picks = Object.values(world.picks).filter(k => k.owner === toTid && !k.used && !k.reservedBy && k.year > world.season && k.year <= world.season + 7).map(k => ({ id: k.id, v: G.Value.pickValue(world, fromTid, k) })).sort((a, b) => a.v - b.v);
+    const out = []; let v = 0;
+    for (const k of picks) { if (v >= need) break; if (k.v >= need - v || out.length < 2) { out.push(k.id); v += k.v; } }
+    return { picks: out, value: v, need, ok: v >= need };
+  }
+
+  G.FA = { signAndTrade, sntCompensation, stretchPlan, asking, desiredYears, makeOffer, utility, decide, sign, aiOffers, faDay, waive, offerExtension, applyExtensions, aiExtensions, userMatch, consensusOvr, signingSeason };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

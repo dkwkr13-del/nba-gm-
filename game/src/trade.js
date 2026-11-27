@@ -203,19 +203,22 @@
   }
 
   function snapshot(world, t) {
-    const s = { rosters: {}, players: {}, picks: {} };
-    for (const tid of t.teams) s.rosters[tid] = world.teamRoster[tid].slice();
-    for (const tid of t.teams) { for (const pid of t.assets[tid].players) s.players[pid] = deepClone({ tid: world.players[pid].tid, birdTid: world.players[pid].birdTid, transactions: world.players[pid].transactions }); for (const kid of t.assets[tid].picks) s.picks[kid] = deepClone(world.picks[kid]); }
+    const s = { rosters: {}, players: {}, picks: {}, teams: {} };
+    for (const tid of t.teams) { s.rosters[tid] = world.teamRoster[tid].slice(); s.teams[tid] = deepClone({ tpes: world.teams[tid].tpes || [], hardCap: world.teams[tid].hardCap || null }); }
+    for (const tid of t.teams) { for (const pid of t.assets[tid].players) s.players[pid] = deepClone({ tid: world.players[pid].tid, birdTid: world.players[pid].birdTid, transactions: world.players[pid].transactions, contract: world.players[pid].contract, tradeRequest: world.players[pid].tradeRequest || null, morale: world.players[pid].morale }); for (const kid of t.assets[tid].picks) s.picks[kid] = deepClone(world.picks[kid]); }
     return s;
   }
   function restore(world, s) {
     for (const tid in s.rosters) world.teamRoster[tid] = s.rosters[tid];
     for (const pid in s.players) Object.assign(world.players[pid], s.players[pid]);
     for (const kid in s.picks) world.picks[kid] = s.picks[kid];
+    for (const tid in s.teams) Object.assign(world.teams[tid], s.teams[tid]);
   }
 
   function execute(world, t, opts = {}) {
     const snap = snapshot(world, t);
+    const pre = CBA.validateTrade(world, t).report; // TPE / kicker / hard-cap effects are computed on the pre-trade state
+    const cbaNotes = [];
     try {
       for (const from of t.teams) {
         for (const pid of t.assets[from].players) {
@@ -234,6 +237,15 @@
           if (world.draft && world.draft.year === world.picks[kid].year) for (const s of world.draft.order) if (s.pickId === kid) s.owner = t.dest[kid];
         }
       }
+      // CBA side effects: trade kickers, TPE consumption/creation, first-apron hard cap
+      for (const tid of t.teams) {
+        const rep = pre[tid]; if (!rep) continue;
+        const team = world.teams[tid];
+        for (const k of rep.kickers || []) { const add = CBA.applyKicker(world, world.players[k.pid]); if (add) cbaNotes.push(`${world.players[k.pid].name} 트레이드 키커 +${fmtM(add)}`); }
+        if (rep.tpeUse) { const x = (team.tpes || []).find(e => e.id === rep.tpeUse.id); if (!x || x.amount + 250000 < rep.tpeUse.amount) throw new Error('TPE 잔액 부족'); x.amount = Math.max(0, x.amount - rep.tpeUse.amount); cbaNotes.push(`${team.abbr} TPE ${fmtM(rep.tpeUse.amount)} 사용`); }
+        if (rep.tpeCreate > 250000) { team.tpes = (team.tpes || []).concat([{ id: nextId(world, 'TPE'), amount: rep.tpeCreate, created: { season: world.season, day: world.day }, expires: { season: world.season + 1, day: Math.max(0, world.day) }, from: t.id }]); cbaNotes.push(`${team.abbr} TPE ${fmtM(rep.tpeCreate)} 생성`); }
+        if (rep.hardCapTrigger && !(team.hardCap && team.hardCap.season === world.season && team.hardCap.level === 'apron1')) { team.hardCap = { season: world.season, level: 'apron1', reason: '트레이드로 보낸 연봉보다 많이 받음' }; cbaNotes.push(`${team.abbr} 1차 에이프런 하드캡`); }
+      }
       if (opts.failAfterApply) throw new Error('test-injected-failure');
       // post-condition invariants
       const errs = G.Validate.rosterIntegrity(world, t.teams);
@@ -249,9 +261,11 @@
     t.status = 'executed'; t.executed = { season: world.season, day: world.day };
     t.history.push({ day: world.day, actor: 'league', action: 'executed' });
     const summary = t.teams.map(tid => `${world.teams[tid].abbr} 획득: ${Object.keys(t.dest).filter(id => t.dest[id] === tid).map(id => assetName(world, id)).join(', ') || '없음'}`).join(' | ');
-    ledger(world, 'trade', { trade: t.id, teams: t.teams, assets: deepClone(t.assets), dest: { ...t.dest }, summary });
+    t.cbaNotes = cbaNotes;
+    const summaryFull = summary + (cbaNotes.length ? ` [${cbaNotes.join(', ')}]` : '');
+    ledger(world, 'trade', { trade: t.id, teams: t.teams, assets: deepClone(t.assets), dest: { ...t.dest }, summary, cbaNotes });
     world.history.transactions.push({ season: world.season, day: world.day, kind: 'trade', summary, teams: t.teams });
-    news(world, `트레이드 확정 — ${summary}`, { teams: t.teams, tag: 'trade', important: t.teams.includes(world.userTid) });
+    news(world, `트레이드 확정 — ${summaryFull}`, { teams: t.teams, tag: 'trade', important: t.teams.includes(world.userTid) });
     for (const a of t.teams) for (const b of t.teams) if (a !== b) world.teams[a].relations[b] = clamp((world.teams[a].relations[b] || 0) + 1, -5, 5);
     if (t.teams.includes(world.userTid)) { world.gm.trades++; world.decisions.push({ season: world.season, day: world.day, kind: 'trade', text: summary }); }
     // cancel other negotiations that involved the same assets
@@ -329,7 +343,14 @@
     let sal = 0;
     const r = CBA.rules(world);
     const buyerPay = CBA.payroll(world, buyer);
-    const fillers = pool.filter(c => c.v <= (opts.richer ? 0.4 : 0.25));
+    // a buyer holding a large enough TPE (and room under the first apron) absorbs the target without sending salary
+    const tpeFit = CBA.tpeList(world, buyer).some(x => x.amount + 250000 >= need) && buyerPay + need <= r.apron1;
+    const fillers = tpeFit ? [] : pool.filter(c => c.v <= (opts.richer ? 0.4 : 0.25));
+    if (tpeFit && CBA.rosterCounts(world, buyer).standard >= CBA.maxStandard(world)) {
+      // roster spot: send back the cheapest low-value body (small salary keeps the TPE route intact)
+      const body = pool.filter(c => c.v <= 0.1).sort((a, b) => a.sal - b.sal)[0];
+      if (body) { addAsset(world, t, buyer, 'player', body.p.id, seller); sal += body.sal; }
+    }
     // Over the first apron after the deal → must send out ≥100% of incoming salary; otherwise ~80% suffices.
     const goal = () => (buyerPay + need - sal > r.apron1 ? need : need * 0.8);
     // the seller must have roster room for the bodies it receives (it sends one back)

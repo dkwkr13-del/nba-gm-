@@ -52,6 +52,27 @@
     const cap = rules(world, season).cap;
     return Math.round(cap * (yos >= 10 ? 0.35 : yos >= 7 ? 0.30 : 0.25));
   }
+  // Award-based higher max (2023 CBA): Designated Veteran (35%, 7–9 YOS, with his drafting/only team) and
+  // Rose Rule rookie extension (30%). Criteria use awards earned in this game (no pre-2026 real awards are loaded).
+  function awardCriteria(world, p, startSeason) {
+    const last = startSeason - 1;
+    const a = (p.awards || []).filter(x => x.season >= last - 2 && x.season <= last);
+    const allNba = a.filter(x => /All-NBA/.test(x.award));
+    const lastAllNba = allNba.some(x => x.season === last);
+    const mvp = a.some(x => x.award === 'MVP'), dpoy = a.filter(x => x.award === '올해의 수비수');
+    return lastAllNba || allNba.length >= 2 || mvp || dpoy.some(x => x.season === last) || dpoy.length >= 2;
+  }
+  function maxSalaryFor(world, p, tid, season = world.season, kind = 'any') {
+    const yos = p.yos || 0;
+    let mx = maxSalary(world, yos, season), tag = yos >= 10 ? '35% (10년차 이상)' : yos >= 7 ? '30% (7~9년차)' : '25% (0~6년차)';
+    const cap = rules(world, season).cap;
+    // real-data players have no drafting team in the source → treated as homegrown if they never changed teams in-game (assumption)
+    const neverMoved = (p.transactions || []).every(x => x.kind !== 'trade' || x.to === tid);
+    const homegrown = neverMoved && (p.draft && p.draft.tid ? p.draft.tid === tid : (p.birdTid === tid || p.lastTid === tid));
+    if (yos >= 7 && yos <= 9 && homegrown && awardCriteria(world, p, season)) { mx = Math.round(cap * 0.35); tag = '35% 지명 베테랑(슈퍼맥스)'; }
+    else if (kind === 'rookie-ext' && awardCriteria(world, p, season)) { mx = Math.max(mx, Math.round(cap * 0.30)); tag = '30% 로즈 룰'; }
+    return { max: mx, tag };
+  }
   function minSalary(world, yos, season = world.season) {
     const m = rules(world, season).minByYos; return m[clamp(yos, 0, m.length - 1)];
   }
@@ -154,8 +175,9 @@
         if (p.lastTradedFrom && p.lastTradedFrom.tid === dest && p.lastTradedFrom.season === season) errors.push(`${p.name}: 같은 시즌에 트레이드로 내보낸 구단(${world.teams[dest].abbr})이 재영입할 수 없습니다 (반복 교환 방지 규칙).`);
         if (!dest || !teams.includes(dest) || dest === tid) errors.push(`${p.name}의 행선지가 올바르지 않습니다.`);
         const sal = salaryIn(p.contract, season);
+        const kick = kickerAmount(world, p, season);
         outgoing[tid].players.push(pid); outgoing[tid].sal += sal;
-        if (dest && incoming[dest]) { incoming[dest].players.push(pid); incoming[dest].sal += sal; }
+        if (dest && incoming[dest]) { incoming[dest].players.push(pid); incoming[dest].sal += sal + kick; if (kick) (incoming[dest].kickers = incoming[dest].kickers || []).push({ pid, amount: kick }); }
       }
       for (const kid of a.picks) {
         const k = world.picks[kid];
@@ -178,7 +200,7 @@
       const pre = payroll(world, tid, season);
       const post = pre - outgoing[tid].sal + incoming[tid].sal;
       const out = outgoing[tid].sal, inn = incoming[tid].sal;
-      let allowedIn = Infinity, rule = '';
+      let allowedIn = Infinity, rule = '', tpeUse = null;
       if (inn > 0 && post > r.cap) {
         if (post > r.apron1) { allowedIn = out; rule = '1차 에이프런 초과 구단: 받는 연봉 ≤ 보내는 연봉 100%'; }
         else {
@@ -192,8 +214,16 @@
           // A team under the cap may absorb up to its room (+ matching on the remainder)
           if (pre < r.cap) allowedIn = Math.max(allowedIn, (r.cap - pre) + out + add);
         }
-        if (inn > allowedIn + 1) errors.push(`${t.abbr}: 받는 연봉 ${fmtM(inn)}가 허용치 ${fmtM(allowedIn)}를 초과합니다 (${rule}).`);
+        if (inn > allowedIn + 1) {
+          // Traded player exception: absorbs incoming salary without matching (not usable above the first apron in this game)
+          const tpe = tpeList(world, tid).filter(x => x.amount + 250000 >= inn - Math.min(out, allowedIn) - 1).sort((a, b) => a.amount - b.amount)[0];
+          if (tpe && post <= r.apron1) { tpeUse = { id: tpe.id, amount: Math.min(tpe.amount, inn - out) }; rule = `TPE 사용 (${fmtM(tpe.amount)})`; allowedIn = inn; }
+          else errors.push(`${t.abbr}: 받는 연봉 ${fmtM(inn)}가 허용치 ${fmtM(allowedIn)}를 초과합니다 (${rule}).`);
+        }
       }
+      // 2023 CBA: a team that takes back more salary than it sends out (while over the cap) is hard-capped at the first apron
+      const hardCapTrigger = inn > out && post > r.cap ? 'apron1' : null;
+      if (hardCapTrigger && post > r.apron1) errors.push(`${t.abbr}: 보내는 연봉보다 많이 받으면 1차 에이프런(${fmtM(r.apron1)}) 하드캡이 적용되는데, 거래 후 ${fmtM(post)}입니다.`);
       // Second apron: no salary aggregation (more than one outgoing player for matching), no cash, no 7th-year pick out
       // Players acquired by trade cannot be aggregated with other salaries for two months (2023 CBA).
       if (outgoing[tid].players.length > 1 && inn > 0) for (const pid of outgoing[tid].players) { const p = world.players[pid]; if (p.acquiredSeason === season && world.day - (p.acquiredDay || 0) < 60 && world.phase === 'regular') errors.push(`${p.name}: 트레이드 영입 후 2개월이 지나지 않아 다른 연봉과 합산할 수 없습니다.`); }
@@ -212,9 +242,34 @@
       // Stepien rule on the post-trade pick ownership
       const st = stepienCheck(world, tid, outgoing[tid].picks, incoming[tid].picks);
       if (st) errors.push(`${t.abbr}: ${st}`);
-      report[tid] = { pre, post, out, inn, allowedIn: isFinite(allowedIn) ? allowedIn : null, rule, postStd };
+      report[tid] = { pre, post, out, inn, allowedIn: isFinite(allowedIn) ? allowedIn : null, rule, postStd, tpeUse, hardCapTrigger, kickers: incoming[tid].kickers || [], tpeCreate: out > inn && post > r.cap && world.phase !== 'playoffs' ? out - inn : 0 };
     }
     return { ok: errors.length === 0, errors, warnings, report };
+  }
+
+  // ---- Trade kicker: % bonus on the remaining contract when traded (once per contract in this game), capped by the max salary.
+  function kickerAmount(world, p, season) {
+    const c = p.contract;
+    if (!c || !c.kicker || c.kickerUsed) return 0;
+    const cur = salaryIn(c, season); if (!cur) return 0;
+    const mx = maxSalary(world, p.yos || 0, season);
+    return Math.max(0, Math.min(Math.round(cur * c.kicker), mx - cur));
+  }
+  function applyKicker(world, p) {
+    const c = p.contract; if (!c || !c.kicker || c.kickerUsed) return 0;
+    let total = 0;
+    for (let y = Math.max(world.season, c.start); y <= c.end; y++) {
+      const i = y - c.start; const mx = maxSalary(world, p.yos || 0, y);
+      const add = Math.max(0, Math.min(Math.round(c.salaries[i] * c.kicker), mx - c.salaries[i]));
+      c.salaries[i] += add; total += add;
+    }
+    c.kickerUsed = true;
+    return total;
+  }
+  // ---- Traded player exceptions
+  function tpeList(world, tid) {
+    const t = world.teams[tid];
+    return (t.tpes || []).filter(x => x.amount > 0 && (x.expires.season > world.season || (x.expires.season === world.season && x.expires.day >= Math.max(0, world.day))));
   }
 
   // Stepien rule: a team may not be without a first-round pick in two consecutive future drafts.
@@ -254,7 +309,7 @@
     const r = rules(world, season); const p = world.players[pid]; const t = world.teams[tid];
     const yos = p.yos || 0;
     const first = offer.salaries[0];
-    const mx = maxSalary(world, yos, season), mn = minSalary(world, yos, season);
+    const mx = maxSalaryFor(world, p, tid, season).max, mn = minSalary(world, yos, season);
     if (offer.type !== 'twoway') {
       if (first > mx + 1) errors.push(`첫해 연봉이 최대 연봉(${fmtM(mx)})을 초과합니다.`);
       if (first < mn - 1 && offer.type !== 'rookie') errors.push(`첫해 연봉이 최저 연봉(${fmtM(mn)})보다 낮습니다.`);
@@ -297,5 +352,5 @@
     const h = capHolds(world, tid, season).find(x => x.pid === pid); return h ? h.amount : 0;
   }
 
-  G.CBA = { rules, makeRules, salaryIn, yearsLeft, maxSalary, minSalary, rookieScale, buildSalaries, payroll, capHolds, luxuryTax, capStatus, rosterCounts, maxStandard, faHolds, validateTrade, validateSigning, stepienCheck, pickLabel, teamPlayers, TAX_RATES, REPEATER_RATES };
+  G.CBA = { rules, makeRules, salaryIn, yearsLeft, maxSalary, minSalary, rookieScale, buildSalaries, payroll, capHolds, luxuryTax, capStatus, rosterCounts, maxStandard, faHolds, awardCriteria, maxSalaryFor, kickerAmount, applyKicker, tpeList, validateTrade, validateSigning, stepienCheck, pickLabel, teamPlayers, TAX_RATES, REPEATER_RATES };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

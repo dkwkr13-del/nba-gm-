@@ -182,12 +182,14 @@
   function waiveConfirm(w, pid) {
     const p = w.players[pid];
     let dead = 0; if (p.contract.guaranteed !== false) for (let s = Math.max(w.season, p.contract.start); s <= p.contract.end; s++) dead += CBA.salaryIn(p.contract, s);
-    return `<div class="callout bad"><b>${esc(p.name)} 방출 확인</b> — 잔여 보장액 ${fmtM(dead)}이 데드캡으로 남습니다(스트레치 미지원). 되돌릴 수 없습니다.
-      <div class="row" style="margin-top:6px"><button class="btn danger" data-a="do-waive" data-id="${pid}">방출 확정</button><button class="btn" data-a="cancel-confirm">취소</button></div></div>`;
+    const sp = G.FA.stretchPlan(w, w.userTid, p);
+    return `<div class="callout bad"><b>${esc(p.name)} 방출 확인</b> — 일반 방출: 잔여 보장액 ${fmtM(dead)}이 남은 계약 기간 그대로 데드캡이 됩니다.
+      ${sp ? `<br>스트레치 방출: ${sp.error ? `<span class="err">${esc(sp.error)}</span>` : `${['regular', 'playin', 'playoffs'].includes(w.phase) ? '이번 시즌 연봉은 그대로, ' : ''}남은 ${fmtM(sp.total)}을 ${sp.span}시즌에 걸쳐 연 ${fmtM(sp.per)}씩 분산 (2N+1)`}` : ''} — 되돌릴 수 없습니다.
+      <div class="row" style="margin-top:6px"><button class="btn danger" data-a="do-waive" data-id="${pid}">일반 방출 확정</button>${sp && !sp.error ? `<button class="btn danger" data-a="do-waive" data-id="${pid}" data-stretch="1">스트레치 방출 확정</button>` : ''}<button class="btn" data-a="cancel-confirm">취소</button></div></div>`;
   }
   UI.on('ask-waive', d => { S.confirm = { kind: 'waive', pid: d.id }; S.modal = null; S.view = 'roster'; UI.render(); window.scrollTo(0, 0); });
   UI.on('cancel-confirm', () => { S.confirm = null; UI.render(); });
-  UI.on('do-waive', d => { const w = W(); const r = G.FA.waive(w, w.userTid, d.id); S.confirm = null; w.decisions.push({ season: w.season, day: w.day, kind: 'waive', text: `${w.players[d.id].name} 방출` }); UI.toast(r.ok ? '방출 완료' : `<span class="err">${esc(r.error)}</span>`); });
+  UI.on('do-waive', d => { const w = W(); const r = G.FA.waive(w, w.userTid, d.id, { stretch: d.stretch === '1' }); S.confirm = null; w.decisions.push({ season: w.season, day: w.day, kind: 'waive', text: `${w.players[d.id].name} 방출` }); UI.toast(r.ok ? '방출 완료' : `<span class="err">${esc(r.error)}</span>`); });
 
   // ---------------- Coach & tactics
   V.coach = w => {
@@ -306,7 +308,7 @@
   UI.on('decline-to', d => { const w = W(); const p = w.players[d.id]; p.userDeclineTO = p.userDeclineTO === w.season + 1 ? null : w.season + 1; w.decisions.push({ season: w.season, day: w.day, kind: 'option', text: `${p.name} 팀 옵션 ${p.userDeclineTO ? '거부 예약' : '행사로 변경'}` }); UI.render(); });
   function extForm(w, p) {
     const e = S.ext;
-    return `<div class="callout"><b>연장 협상</b> — 현재 계약 종료 후 ${seasonLabel(w.season + 1)}부터 발효. 에이전트 요구 수준: 약 ${fmtM(G.FA.asking(w, p, w.season + 1))}/년, ${G.FA.desiredYears(p)}년 선호.
+    return `<div class="callout"><b>연장 협상</b> — 현재 계약 종료 후 ${seasonLabel(w.season + 1)}부터 발효. 최대 연봉 규정: ${esc(G.CBA.maxSalaryFor(w, { ...p, yos: (p.yos || 0) + 1 }, w.userTid, w.season + 1, p.contract.type === 'rookie' ? 'rookie-ext' : 'vet-ext').tag)} ${fmtM(G.CBA.maxSalaryFor(w, { ...p, yos: (p.yos || 0) + 1 }, w.userTid, w.season + 1, p.contract.type === 'rookie' ? 'rookie-ext' : 'vet-ext').max)} · 에이전트 요구 수준: 약 ${fmtM(G.FA.asking(w, p, w.season + 1))}/년, ${G.FA.desiredYears(p)}년 선호.
       <div class="row" style="margin-top:6px"><label class="f">첫해 연봉($M)<input type="number" id="extFirst" step="0.5" data-bind="ext.first" data-lazy="1" value="${e.first}"></label><label class="f">기간<select id="extYears" data-bind="ext.years" data-lazy="1">${[1, 2, 3, 4, 5].map(n => `<option ${e.years == n ? 'selected' : ''}>${n}</option>`).join('')}</select></label><button class="btn pri" data-a="ext-send" data-id="${p.id}">제안</button><button class="btn" data-a="ext-close">닫기</button></div>${e.result ? `<p class="${e.result.ok ? 'ok' : 'err'}">${e.result.ok ? '연장 계약 체결!' : esc(e.result.errors.join(' '))}</p>` : ''}</div>`;
   }
   UI.on('ext-open', d => { const w = W(); const p = w.players[d.id]; S.ext = { pid: d.id, first: Math.round(G.FA.asking(w, p, w.season + 1) / 1e5) / 10, years: G.FA.desiredYears(p), result: null }; UI.render(); });

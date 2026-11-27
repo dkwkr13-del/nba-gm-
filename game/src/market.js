@@ -293,12 +293,49 @@
     return t;
   }
 
+  // TPE market: a team holding a traded player exception absorbs a useful player from a team that wants salary relief.
+  function tpeMarket(world) {
+    const rng = G.rngOf(world); const r = CBA.rules(world);
+    let done = 0;
+    for (const holder of Object.keys(world.teams)) {
+      if (holder === world.userTid || world.teams[holder].strategy === 'rebuild') continue;
+      const tpe = CBA.tpeList(world, holder).sort((a, b) => b.amount - a.amount)[0];
+      if (!tpe || tpe.amount < 4e6 || !rng.chance(0.5)) continue;
+      const room = r.apron1 - CBA.payroll(world, holder);
+      const cands = [];
+      for (const seller of Object.keys(world.teams)) {
+        if (seller === holder || seller === world.userTid) continue;
+        const st = world.teams[seller];
+        const wantsRelief = st.strategy === 'rebuild' || (CBA.payroll(world, seller) > r.tax && st.owner.taxTolerance < 0.55);
+        if (!wantsRelief) continue;
+        for (const id of world.teamRoster[seller]) {
+          const p = world.players[id]; const sal = CBA.salaryIn(p.contract, world.season);
+          if (p.contract.type === 'twoway' || p.reservedBy || sal > tpe.amount + 250000 || sal > room || sal < 2e6) continue;
+          const v = G.Value.playerValue(world, holder, p);
+          if (v > 0.02 && G.Scouting.obsOvr(world, holder, p) >= 68) cands.push({ p, seller, v });
+        }
+      }
+      cands.sort((a, b) => b.v - a.v);
+      for (const c of cands.slice(0, 3)) {
+        const t = T.buildPackage(world, holder, c.seller, rng, { initiator: holder, targetPid: c.p.id });
+        if (!t) continue;
+        const v = CBA.validateTrade(world, t);
+        if (v.ok && v.report[holder].tpeUse && T.evaluate(world, t, holder).delta > 0 && T.aiDecision(world, t, c.seller).accept) {
+          t.status = 'agreed'; if (T.execute(world, t).ok) { done++; break; }
+        }
+        delete world.trades[t.id];
+      }
+    }
+    return done;
+  }
+
   // Daily hook during the regular season
   function daily(world) {
     if (world.phase !== 'regular') return;
     if (world.day % 7 === 0) updateAIBlocks(world);
+    if (world.day <= world.calendar.tradeDeadline && world.day % 7 === 5) tpeMarket(world);
     if (world.day <= world.calendar.tradeDeadline) { openAuctions(world); aiBids(world); resolveAuctions(world, world.day >= world.calendar.tradeDeadline); }
   }
 
-  G.Market = { updateAIBlocks, toggleUserBlock, leagueBlock, ask, broker, openAuctions, aiBids, userBid, resolveAuctions, slotValue, draftDayTrade, draftOfferToUser, daily, buildBid };
+  G.Market = { tpeMarket, updateAIBlocks, toggleUserBlock, leagueBlock, ask, broker, openAuctions, aiBids, userBid, resolveAuctions, slotValue, draftDayTrade, draftOfferToUser, daily, buildBid };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
