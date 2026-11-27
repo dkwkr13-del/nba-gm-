@@ -29,6 +29,8 @@ const path = require('path');
   await page.click('.nav [data-a="nav"][data-v="season"]');
   await page.click('[data-a="tab"][data-k="seasonTab"][data-v="realism"]');
   results.push('realism tab: ' + (await page.$eval('main', e => { const k = e.querySelector('.kpis'); return k ? k.innerText.replace(/\s+/g, ' ').slice(0, 120) : 'none'; })));
+  await page.click('.nav [data-a="nav"][data-v="home"]');
+  results.push('locker panel: ' + (await page.$eval('main', e => e.innerText.includes('라커룸') && e.innerText.includes('케미스트리') ? 'ok' : 'missing')));
   // box score from home
   await page.click('.nav [data-a="nav"][data-v="home"]');
   const box = await page.$('[data-a="box"]');

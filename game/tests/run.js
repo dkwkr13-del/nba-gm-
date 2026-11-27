@@ -525,6 +525,69 @@ test('Realism report: season-1 report compares the sim with the real record (r �
   return `n=${rr.n} r(pts)=${rr.r.pts.toFixed(3)} MAE(pts)=${rr.mae.pts} r(min)=${rr.r.min.toFixed(3)} MAE(min)=${rr.mae.min}`;
 });
 
+// ---------------------------------------------------------------- people AI (E)
+test('People: losing an established role lowers morale, triggers discontent and a user decision scene', () => {
+  const w = newWorld('ppl'); startSeason(w);
+  const u = w.userTid;
+  const p = w.teamRoster[u].map(id => w.players[id]).filter(x => x.role && x.role.mpg >= 24 && !x.injury).sort((a, b) => b.role.mpg - a.role.mpg)[0];
+  assert(p, 'no established rotation player');
+  p.personality.ego = 92; p.personality.leadership = 30;
+  w.teams[u].roleOverrides = { [p.id]: -40 }; // coach benches him (simulates a lost role)
+  G.Game.advance(w, { days: 63 }); // morale moves ~35%/week toward its target, so this takes weeks
+  const ev = w.ledger.find(e => e.kind === 'discontent' && e.pid === p.id);
+  const sc = (w.scenes || []).find(x => x.pid === p.id);
+  assert(p.morale < 45, 'morale ' + p.morale);
+  assert(ev && sc, 'no discontent event / scene');
+  return `${p.name}: role ${p.role.mpg}분 → ${ev.mpg}분, morale ${p.morale}, scene "${sc.title}"`;
+});
+
+test('People: scene choice creates a promise that is checked later (kept or broken changes morale and trust)', () => {
+  const w = newWorld('prm'); startSeason(w);
+  const u = w.userTid;
+  const p = w.teamRoster[u].map(id => w.players[id]).filter(x => x.role && x.role.mpg >= 20 && !x.injury)[0];
+  w.teams[u].roleOverrides = { [p.id]: -40 };
+  G.Game.advance(w, { days: 14 });
+  const sc = G.People.addScene(w, { kind: 'role-talk', pid: p.id, title: 'test', lines: [], options: [{ key: 'A', label: 'a', effect: '' }, { key: 'B', label: 'b', effect: '' }, { key: 'C', label: 'c', effect: '' }] });
+  const m0 = p.morale;
+  const r = G.People.resolveScene(w, sc.id, 'A');
+  assert(r.ok && p.promises && p.promises.length === 1, 'promise not created');
+  assert(G.People.resolveScene(w, sc.id, 'A').ok === false, 'scene resolved twice');
+  G.Game.advance(w, { days: 22 });
+  const pr = p.promises[0];
+  assert(pr.status === 'kept' || pr.status === 'broken', 'promise not evaluated: ' + pr.status);
+  assert(w.ledger.some(e => e.kind === 'promise' && e.pid === p.id), 'promise ledger missing');
+  return `${p.name}: promise ${pr.status}, morale ${m0}→${p.morale}`;
+});
+
+test('People: a public trade request lowers the player’s value to his team and puts him on the deadline auction block', () => {
+  const w = newWorld('req'); startSeason(w); G.Game.advance(w, { days: 30 });
+  const tid = Object.keys(w.teams).find(t => t !== w.userTid);
+  const p = w.teamRoster[tid].map(id => w.players[id]).filter(x => x.contract.type !== 'twoway' && !x.injury).sort((a, b) => G.Scouting.trueOvr(b) - G.Scouting.trueOvr(a))[2];
+  const v0 = G.Value.playerValue(w, tid, p);
+  p.tradeRequest = { season: w.season, day: w.day, public: true };
+  const v1 = G.Value.playerValue(w, tid, p);
+  assert(v1 < v0 - 0.04, `value ${v0.toFixed(3)}→${v1.toFixed(3)}`);
+  w.day = w.calendar.tradeDeadline - 10; w.auctions = {};
+  for (let i = 0; i < 40 && !Object.values(w.auctions).some(a => a.pid === p.id); i++) G.Market.openAuctions(w);
+  assert(Object.values(w.auctions).some(a => a.pid === p.id), 'requested player not auctioned');
+  return `${p.name}: own-team value ${v0.toFixed(3)}→${v1.toFixed(3)}, auctioned`;
+});
+
+test('People: owner directive accepted then judged at its deadline adjusts owner trust; morale effects stay bounded', () => {
+  const w = newWorld('own'); startSeason(w); G.Game.advance(w, { days: 20 });
+  const t = w.teams[w.userTid]; t.owner.meddling = 1;
+  let d = null; for (let i = 0; i < 30 && !d; i++) d = G.People.ownerDirective(w);
+  assert(d, 'no directive issued');
+  const sc = w.scenes.find(x => x.directive === d.id);
+  G.People.resolveScene(w, sc.id, 'A');
+  const t0 = w.gm.ownerTrust;
+  if (typeof d.due === 'number') { w.day = d.due; G.People.checkDirectives(w, 'deadline'); } else G.People.checkDirectives(w, 'season-end');
+  assert(d.status === 'met' || d.status === 'failed', 'not judged: ' + d.status);
+  assert(w.gm.ownerTrust !== t0, 'trust unchanged');
+  for (const p of Object.values(w.players).filter(x => x.tid)) { const f = G.People.matchFactor(w, p); assert(f > 0.94 && f < 1.06, 'match factor ' + f); }
+  return `${d.type}: ${d.status}, trust ${t0}→${w.gm.ownerTrust}`;
+});
+
 // ---------------------------------------------------------------- report
 let pass = 0;
 for (const r of results) { console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}  (${r.ms}ms)${r.info ? '\n      ' + r.info : ''}`); if (r.ok) pass++; }

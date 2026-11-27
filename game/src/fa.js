@@ -51,7 +51,7 @@
     const pers = p.personality;
     const wMoney = 0.55 + pers.money / 160, wWin = pers.winning / 110 * (p.age >= 29 ? 1.3 : 0.8), wRole = 0.15 + pers.ego / 250, wMarket = 0.04 + pers.family / 900;
     let u = wMoney * (0.65 * money + 0.35 * total) + wWin * strength * 0.35 + wRole * role * 0.4 + wMarket * (team.market - 3) * 0.5 + 0.06 * yearsFit;
-    if (p.lastTid === o.tid) u += (pers.loyalty - 40) / 500;
+    if (p.lastTid === o.tid) u += (pers.loyalty - 40) / 500 + ((p.morale == null ? 60 : p.morale) - 55) / 400; // happy players re-sign more easily
     if (o.role === 'starter' && rank <= 5) u += 0.05;
     if (o.playerOption) u += 0.03;
     const coach = world.coaches[team.coachId];

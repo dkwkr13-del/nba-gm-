@@ -77,6 +77,7 @@
   }
 
   function endOfSeason(world) {
+    if (G.People) G.People.seasonEnd(world);
     G.History.awards(world);
     G.History.finals(world);
     G.History.finances(world);

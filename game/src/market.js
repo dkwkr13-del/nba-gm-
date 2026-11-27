@@ -145,11 +145,15 @@
     const rng = G.rngOf(world);
     world.auctions = world.auctions || {};
     const open = Object.values(world.auctions).filter(a => a.status === 'open');
-    if (open.length >= 3 || !rng.chance(0.22)) return;
-    const sellers = Object.keys(world.teams).filter(t => t !== world.userTid && world.teams[t].strategy !== 'contend' && !open.some(a => a.seller === t));
+    const hasReq = Object.values(world.players).some(q => q.tid && q.tid !== world.userTid && q.tradeRequest && q.tradeRequest.public && !Object.values(world.auctions).some(a => a.pid === q.id));
+    if (open.length >= 3 || !rng.chance(hasReq ? 0.6 : 0.22)) return;
+    // teams with a public trade request sell first (any strategy); otherwise a non-contender shops its block
+    const reqTeams = Object.keys(world.teams).filter(t => t !== world.userTid && !open.some(a => a.seller === t) && world.teamRoster[t].some(id => { const q = world.players[id]; return q.tradeRequest && q.tradeRequest.public && !q.reservedBy && !Object.values(world.auctions).some(a => a.pid === id); }));
+    const sellers = reqTeams.length ? reqTeams : Object.keys(world.teams).filter(t => t !== world.userTid && world.teams[t].strategy !== 'contend' && !open.some(a => a.seller === t));
     if (!sellers.length) return;
     const seller = rng.pick(sellers);
-    const cands = (world.teams[seller].tradeBlock || []).map(id => world.players[id]).filter(p => p && p.tid === seller && !p.reservedBy && !(p.injury && p.injury.days > 15) && G.Scouting.obsOvr(world, seller, p) >= 74);
+    const requested = world.teamRoster[seller].map(id => world.players[id]).filter(q => q.tradeRequest && q.tradeRequest.public && !q.reservedBy && !Object.values(world.auctions).some(a => a.pid === q.id));
+    const cands = requested.length ? requested : (world.teams[seller].tradeBlock || []).map(id => world.players[id]).filter(p => p && p.tid === seller && !p.reservedBy && !(p.injury && p.injury.days > 15) && G.Scouting.obsOvr(world, seller, p) >= 74);
     if (!cands.length) return;
     const p = cands.sort((a, b) => G.Scouting.trueOvr(b) - G.Scouting.trueOvr(a))[0];
     const a = { id: nextId(world, 'AU'), seller, pid: p.id, season: world.season, opened: world.day, closes: Math.min(world.day + rng.int(3, 6), dl), bids: [], status: 'open' };
@@ -165,7 +169,7 @@
       const buyers = Object.keys(world.teams).filter(t => t !== a.seller && t !== world.userTid && (world.teams[t].strategy === 'contend' || world.teams[t].strategy === 'retool') && !a.bids.some(b => b.buyer === t));
       for (const b of buyers) {
         if (!rng.chance(world.teams[b].strategy === 'contend' ? 0.3 : 0.1)) continue;
-        if (G.Scouting.obsOvr(world, b, world.players[a.pid]) < 74) continue;
+        if (G.Scouting.obsOvr(world, b, world.players[a.pid]) < (world.players[a.pid].tradeRequest ? 64 : 74)) continue;
         let t = buildBid(world, b, a, rng);
         if (!t) continue;
         a.bids.push({ buyer: b, tradeId: t.id, day: world.day });

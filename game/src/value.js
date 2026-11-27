@@ -57,6 +57,8 @@
       const winBonus = strat === 'contend' && k <= 1 ? Math.max(0, salaryPct(o) - 0.10) * 0.8 : 0;
       v += w * ((prod - sal) * keep + winBonus + (k < yrsCtl ? 0.15 * prod : 0));
     }
+    // a player who asked out is worth less to his own team (chemistry cost, leverage lost)
+    if (p.tradeRequest && p.tid === tid && p.tradeRequest.season === world.season) v -= 0.06;
     // Superstar premium (scarcity)
     if (obs >= 88) v += (obs - 87) * 0.05 * (strat === 'rebuild' && p.age > 29 ? 0.4 : 1);
     // Youth premium for rebuilders, age penalty

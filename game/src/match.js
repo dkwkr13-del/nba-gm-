@@ -14,7 +14,7 @@
     const T = p.tend;
     const w = T ? { ast: T.ast, orb: T.orb, drb: T.drb, stl: T.stl, blk: T.blk, tov: T.tov, ftr: T.ftr, pf: T.pf }
       : { ast: clamp((a.pass - 40) * 0.6, 3, 45), orb: clamp((a.oreb - 20) * 0.17, 0.5, 16), drb: clamp((a.dreb - 25) * 0.4, 5, 32), stl: clamp(a.stl * 0.025, 0.5, 3.2), blk: clamp((a.blk - 20) * 0.06, 0.1, 9), tov: 12, ftr: 0.25, pf: 4 };
-    const rust = p.rust ? 1 - Math.min(0.06, p.rust * 0.004) : 1;
+    const rust = (p.rust ? 1 - Math.min(0.06, p.rust * 0.004) : 1) * (G.People ? G.People.matchFactor(world, p) : 1); // morale & chemistry ±
     return {
       p, id: p.id, pos: p.pos, big: /C/.test(p.pos) ? 2 : /PF/.test(p.pos) ? 1 : 0, guard: /PG|SG/.test(p.pos),
       rim: (0.4 * a.layup + 0.25 * a.close + 0.2 * a.dunk + 0.15 * a.sdunk) * rust, mid: a.mid * rust, three: a.three * rust, ft: a.ft, post: Math.max(a.postc, a.hook) * rust,

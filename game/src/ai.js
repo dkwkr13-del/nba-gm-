@@ -42,6 +42,7 @@
     }
     if (world.day % 20 === 10) for (const tid of Object.keys(world.teams)) assessStrategy(world, tid);
     if (G.Market) G.Market.daily(world);
+    if (G.People) G.People.daily(world);
     G.FA.aiExtensions(world);
     // in-season FA: fill short rosters with minimum deals
     if (world.day % 7 === 0) for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) fillRoster(world, tid, 13);

@@ -223,6 +223,8 @@
           world.teamRoster[from] = world.teamRoster[from].filter(x => x !== pid);
           world.teamRoster[to].push(pid);
           p.tid = to; p.birdTid = to; // Bird rights travel with the player
+          if (p.tradeRequest) { p.tradeRequest = null; p.morale = Math.min(100, (p.morale || 50) + 15); if (p.mood) p.mood.promise = 0; }
+          if (p.promises) for (const pr of p.promises) if (pr.status === 'open') pr.status = 'void';
           p.transactions.push({ season: world.season, day: world.day, kind: 'trade', from, to, trade: t.id });
           p.acquiredDay = world.day; p.acquiredSeason = world.season; p.lastTradedFrom = { tid: from, season: world.season, day: world.day };
         }
@@ -314,7 +316,7 @@
     let target;
     if (opts.targetPid) target = world.players[opts.targetPid];
     else {
-      const targets = world.teamRoster[seller].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway' && !p.reservedBy && p.age >= 24 && !(p.injury && p.injury.days > 20) && !(p.lastTradedFrom && p.lastTradedFrom.tid === buyer && p.lastTradedFrom.season === world.season)).map(p => ({ p, o: G.Scouting.obsOvr(world, buyer, p) })).filter(x => x.o >= 72).sort((a, b) => b.o - a.o);
+      const targets = world.teamRoster[seller].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway' && !p.reservedBy && p.age >= 24 && !(p.injury && p.injury.days > 20) && !(p.lastTradedFrom && p.lastTradedFrom.tid === buyer && p.lastTradedFrom.season === world.season)).map(p => ({ p, o: G.Scouting.obsOvr(world, buyer, p) + (p.tradeRequest && p.tradeRequest.public ? 4 : 0) })).filter(x => x.o >= 72).sort((a, b) => b.o - a.o);
       if (!targets.length) return null;
       target = targets[Math.min(targets.length - 1, rng.int(0, 2))].p;
     }

@@ -107,7 +107,7 @@
 
   // ---------------- News
   V.news = w => {
-    const tagsKo = { '': '전체', trade: '트레이드', fa: 'FA', contract: '계약', injury: '부상', draft: '드래프트', playoffs: '플레이오프', award: '수상', strategy: '구단 전략', staff: '감독·스태프', gm: 'GM', retire: '은퇴', league: '리그', transaction: '이동' };
+    const tagsKo = { '': '전체', trade: '트레이드', fa: 'FA', contract: '계약', injury: '부상', draft: '드래프트', playoffs: '플레이오프', award: '수상', strategy: '구단 전략', staff: '감독·스태프', gm: 'GM', retire: '은퇴', league: '리그', transaction: '이동', locker: '라커룸' };
     const list = w.news.filter(n => !S.newsTag || n.tag === S.newsTag);
     return `${UI.head('뉴스', '모든 기사는 확정된 시뮬레이션 결과에서 생성됩니다 (루머 시스템 미구현).')}<div class="row">${Object.entries(tagsKo).map(([k, l]) => `<button class="btn sm ${S.newsTag === k ? 'pri' : ''}" data-a="news-tag" data-v="${k}">${l}</button>`).join('')}</div><section class="panel">${UI.newsFeed(list, 200)}</section>`;
   };
