@@ -155,18 +155,20 @@
       for (const pl of st.players) {
         const src = S.ratings[pl.name];
         const body = P.bodyFor(rng, pl.pos);
-        let attrs;
-        const target = src ? src.ovr : estimateOvr(pl, cap);
-        if (src) attrs = P.fromSourceRatings(src.ratings, pl.pos, body.ht);
+        let attrs, statBasis = null;
+        const real = P.realRating(pl.name);
+        const target = real ? real.target : src ? src.ovr : estimateOvr(pl, cap);
+        if (real) { attrs = real.attrs; statBasis = { ...real.basis, mp: real.mp, g: real.g, seasons: real.seasons }; }
+        else if (src) attrs = P.fromSourceRatings(src.ratings, pl.pos, body.ht);
         else attrs = P.genAttrs(rng, pl.pos, target);
         const hidden = P.genHidden(rng, pl.age);
         const ovr = P.ovrOf(attrs);
-        hidden.potential = src ? Math.max(src.peak, ovr) : Math.max(ovr, Math.round(ovr + Math.max(0, (25 - pl.age)) * rng.range(0.8, 2.6) + rng.normal(0, 2)));
+        hidden.potential = src && !real ? Math.max(src.peak, ovr) : Math.max(ovr, Math.round(ovr + Math.max(0, (25 - pl.age)) * rng.range(0.8, 2.6) + rng.normal(0, 2)));
         const yos = pl.draft.year ? Math.max(0, 2025 - pl.draft.year) : Math.max(0, pl.age - 22);
         const p = newPlayer(world, {
           name: pl.name, pos: pl.pos, age: pl.age, ...body, country: '—', attrs, hidden, personality: P.genPersonality(rng),
           contract: contractFrom(world, pl), yos, draft: { ...pl.draft, tid: null }, birdTid: t.tid, birdYears: Math.min(3, Math.max(1, 2026 - (pl.contract.start || 2026) + 1)),
-          source: src ? 'source-ratings' : 'estimated', estOvr: target,
+          source: real ? 'real-stats' : src ? 'source-ratings' : 'estimated', estOvr: target, statBasis,
         });
         p.tid = t.tid; world.teamRoster[t.tid].push(p.id);
         // Injuries noted in source notes (e.g. "아킬레스 파열, 시즌 아웃")

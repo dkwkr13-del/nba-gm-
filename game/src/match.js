@@ -133,7 +133,7 @@
 
     function shotType(x, O, D) {
       const t = x.tend;
-      const tb = 0.92 + 0.5 * O.threeBias;
+      const tb = 1.0 + 0.5 * O.threeBias;
       const rimProt = Math.max(...D.onFloor.map(d => d.intD));
       const w3 = t.three * tb, wr = t.rim * (1 - (rimProt - 65) / 200), wm = t.mid * (1.1 - 0.3 * O.threeBias), wp = t.post * (x.big ? 1 : 0.5);
       const r = rng.next() * (w3 + wr + wm + wp);
@@ -198,10 +198,10 @@
       const clutchAdj = clutchTime ? (shooter.clutch - 65) * 0.0012 : 0;
       const siqAdj = (shooter.siq - 65) * 0.0011;
       let pMake, foulP, pts = 2;
-      if (kind === '3') { pts = 3; pMake = 0.349 + (shooter.three * e - 72) * 0.0046 - (contest - 66) * 0.0022; foulP = 0.018; }
-      else if (kind === 'mid') { pMake = 0.43 + (shooter.mid * e - 70) * 0.0043 - (contest - 66) * 0.0025; foulP = 0.065; }
+      if (kind === '3') { pts = 3; pMake = 0.342 + (shooter.three * e - 72) * 0.0046 - (contest - 66) * 0.0022; foulP = 0.018; }
+      else if (kind === 'mid') { pMake = 0.415 + (shooter.mid * e - 70) * 0.0043 - (contest - 66) * 0.0025; foulP = 0.065; }
       else if (kind === 'post') { pMake = 0.48 + (shooter.post * e - 68) * 0.005 - (matchup.intD * me - 62) * 0.0028; foulP = 0.15; }
-      else { pMake = 0.625 + (shooter.rim * e - 70) * 0.0051 - (rimProt * eff(D.onFloor[0]) - 66) * 0.0035 - (D.scheme === 'drop' ? 0.008 : 0); foulP = 0.215 + (shooter.acc - 70) * 0.002; }
+      else { pMake = 0.608 + (shooter.rim * e - 70) * 0.0051 - (rimProt * eff(D.onFloor[0]) - 66) * 0.0035 - (D.scheme === 'drop' ? 0.008 : 0); foulP = 0.198 + (shooter.acc - 70) * 0.002; }
       pMake = clamp(pMake + ha + clutchAdj + siqAdj, 0.12, 0.85);
       const fouled = rng.chance(foulP);
       if (fouled) {

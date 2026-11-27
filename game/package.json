@@ -1,10 +1,11 @@
 {
   "name": "nba-gm-franchise-architect",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "NBA GM front-office simulation (single-page web game)",
   "scripts": {
     "data": "node tools/parse-data.js",
+    "ratings": "bash tools/fetch-bbr.sh .bbr && python3 -I tools/parse-bbr.py .bbr .bbr/stats.json && python3 -I tools/build-ratings.py .bbr/stats.json src/real-ratings.js",
     "build": "node tools/build.js",
     "test": "node tests/run.js",
     "test:long": "node tests/run.js --long",

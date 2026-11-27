@@ -300,7 +300,7 @@ test(`Multi-season (${long ? 10 : 3} seasons): full loop, integrity each offseas
     out.push(`${sm.season}:${G.util.seasonLabel(sm.season)} champ=${w.teams[w.history.champions[w.history.champions.length - 1].champion].abbr} age=${sm.avgAge.toFixed(1)} ovr=${sm.avgOvr.toFixed(1)} ppg=${sm.ppg.toFixed(1)}`);
   }
   const first = w.history.seasons[0].avgOvr, last = w.history.seasons[w.history.seasons.length - 1].avgOvr;
-  assert(Math.abs(last - first) < 3.5, `league talent drift ${first.toFixed(1)}→${last.toFixed(1)}`);
+  assert(Math.abs(last - first) < 2.0, `league talent drift ${first.toFixed(1)}→${last.toFixed(1)}`);
   const champs = new Set(w.history.champions.map(c => c.champion)).size;
   const tradeCount = w.ledger.filter(e => e.kind === 'trade').length;
   return out.join(' | ') + ` | distinct champions=${champs} trades=${tradeCount}`;
@@ -433,6 +433,31 @@ test('Anti-exploit: same-season reacquisition and aggregating recently acquired 
   const agg = G.Trade.newTrade(w, [A, C], A); G.Trade.addAsset(w, agg, A, 'player', pb.id, C); G.Trade.addAsset(w, agg, A, 'player', filler.id, C); G.Trade.addAsset(w, agg, C, 'player', tgt.id, A);
   assert(G.CBA.validateTrade(w, agg).errors.some(e => e.includes('2개월')), 'aggregation of recently acquired not blocked');
   return 'both rules enforced';
+});
+
+// ---------------------------------------------------------------- ratings from real stats (A)
+test('Ratings: real-stat profiles cover the league; positions keep their shape; no flat-elite estimated stars', () => {
+  const w = newWorld('rat');
+  const act = Object.values(w.players).filter(p => p.tid && p.contract.type !== 'twoway');
+  const real = act.filter(p => p.source === 'real-stats').length;
+  assert(real >= 380, `only ${real} real-stat players`);
+  const m = (pos, k) => { const ps = act.filter(p => G.Players.primaryPos(p.pos) === pos); return ps.reduce((a, p) => a + p.attrs[k], 0) / ps.length; };
+  assert(m('C', 'blk') > m('PG', 'blk') + 10, 'C blk not above PG');
+  assert(m('PG', 'pass') > m('C', 'pass') + 8, 'PG pass not above C');
+  assert(m('C', 'dreb') > m('SG', 'dreb') + 10, 'C dreb not above SG');
+  const flat = act.filter(p => G.Scouting.trueOvr(p) >= 85).filter(p => Object.values(G.Players.GROUPS).every(keys => keys.reduce((a, k) => a + p.attrs[k], 0) / keys.length >= 78));
+  assert(flat.length <= 2, 'flat-elite players: ' + flat.map(p => p.name).join(','));
+  const top = act.sort((a, b) => G.Scouting.trueOvr(b) - G.Scouting.trueOvr(a)).slice(0, 6).map(p => p.name);
+  return `real-stat players=${real}/${act.length}; top6=${top.join(', ')}`;
+});
+
+test('Realism: simulated per-game stats track the real stats the ratings came from (Pearson r ≥ 0.7)', () => {
+  const w = seasonWorld; assert(w, 'needs season world');
+  const lines = G.History.seasonLines(w, 2026).filter(x => x.s.gp >= 40 && x.p.statBasis && x.p.statBasis.mp >= 1000);
+  const r = (xs, ys) => { const n = xs.length, mx = xs.reduce((a, b) => a + b) / n, my = ys.reduce((a, b) => a + b) / n; let sxy = 0, sxx = 0, syy = 0; xs.forEach((x, i) => { sxy += (x - mx) * (ys[i] - my); sxx += (x - mx) ** 2; syy += (ys[i] - my) ** 2; }); return sxy / Math.sqrt(sxx * syy); };
+  const out = {};
+  for (const [k, real] of [['pts', 'pts'], ['reb', 'trb'], ['ast', 'ast']]) { out[k] = r(lines.map(x => x.pg[k]), lines.map(x => x.p.statBasis[real])); assert(out[k] >= 0.7, `${k} r=${out[k].toFixed(3)}`); }
+  return `n=${lines.length} r(pts)=${out.pts.toFixed(3)} r(reb)=${out.reb.toFixed(3)} r(ast)=${out.ast.toFixed(3)}`;
 });
 
 // ---------------------------------------------------------------- report

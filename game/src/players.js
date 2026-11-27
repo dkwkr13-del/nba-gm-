@@ -78,19 +78,36 @@
   };
   function primaryPos(pos) { return (pos || 'SF').split('/')[0]; }
 
-  function genAttrs(rng, pos, targetOvr, flavor = 0) {
-    const t = TEMPLATES[primaryPos(pos)] || TEMPLATES.SF;
-    // random specialisation: some players lean shooter, some lean slasher/defender
-    const tilt = { shoot: rng.normal(0, 5), inside: rng.normal(0, 5), play: rng.normal(0, 4), def: rng.normal(0, 5), ath: rng.normal(0, 4) + flavor };
-    const groupTilt = k => (['mid', 'three', 'ft'].includes(k) ? tilt.shoot : ['close', 'layup', 'dunk', 'sdunk', 'hook', 'postc'].includes(k) ? tilt.inside : ['pass', 'handle', 'spdball', 'offball'].includes(k) ? tilt.play : ['perim', 'lat', 'diq', 'intd', 'blk', 'stl'].includes(k) ? tilt.def : ['spd', 'acc', 'vert', 'str', 'sta', 'hus'].includes(k) ? tilt.ath : 0);
-    const noise = {}; for (const k of ATTRS) noise[k] = rng.normal(0, 4) + groupTilt(k) + t[k];
+  // Archetype profiles (group offsets on top of the position template). Strengths and weaknesses are kept
+  // so a high target OVR comes from elite specialties, not from inflating every skill.
+  const GKEYS = { shoot: ['mid', 'three', 'ft'], inside: ['close', 'layup', 'dunk', 'sdunk'], post: ['hook', 'postc'], play: ['pass', 'handle', 'spdball'], off: ['offball'],
+    perD: ['perim', 'lat', 'stl'], intD: ['intd', 'blk'], diq: ['diq'], reb: ['oreb', 'dreb'], ath: ['spd', 'acc', 'vert'], str: ['str'], motor: ['sta', 'hus'], iq: ['biq', 'siq', 'clutch'] };
+  const ARCH = {
+    PG: { 'floor-general': { play: 12, iq: 7, shoot: 3, perD: -5, inside: -3 }, 'scoring-guard': { shoot: 9, inside: 7, play: 3, perD: -11, intD: -4, iq: 3 }, '3d-guard': { shoot: 7, perD: 9, play: -7, inside: -6 }, 'slasher-guard': { inside: 10, ath: 8, shoot: -9, play: 2 } },
+    SG: { 'shot-creator': { shoot: 10, inside: 5, play: 2, perD: -10, iq: 3 }, '3d-wing': { shoot: 8, perD: 9, play: -8, inside: -5 }, 'slasher': { inside: 10, ath: 8, shoot: -8 }, 'combo-guard': { play: 8, shoot: 4, perD: -6 } },
+    SF: { '3d-wing': { shoot: 8, perD: 9, play: -6, inside: -4 }, 'shot-creator': { shoot: 9, inside: 6, perD: -8, play: 2 }, 'point-forward': { play: 10, iq: 6, shoot: -3, ath: 2 }, 'athletic-wing': { ath: 9, inside: 8, perD: 4, shoot: -9 } },
+    PF: { 'stretch-four': { shoot: 10, intD: -5, reb: -4, inside: -3 }, 'power-forward': { inside: 8, reb: 7, str: 8, shoot: -10 }, 'defensive-forward': { perD: 7, intD: 7, shoot: -6, play: -4 }, 'point-forward': { play: 9, iq: 5, shoot: -2, reb: -2 } },
+    C: { 'rim-protector': { intD: 12, reb: 9, shoot: -14, play: -6, post: -4 }, 'stretch-big': { shoot: 13, intD: -6, reb: -5, post: -2 }, 'post-scorer': { post: 12, inside: 6, str: 6, shoot: -8, perD: -6 }, 'playmaking-big': { play: 12, iq: 8, post: 4, ath: -4, intD: -3 } },
+  };
+  const ARCH_KO = { 'floor-general': '플로어 제너럴', 'scoring-guard': '득점형 가드', '3d-guard': '3&D 가드', 'slasher-guard': '돌파형 가드', 'shot-creator': '샷 크리에이터', '3d-wing': '3&D 윙', slasher: '슬래셔', 'combo-guard': '콤보 가드', 'point-forward': '포인트 포워드', 'athletic-wing': '운동능력 윙', 'stretch-four': '스트레치 4', 'power-forward': '파워 포워드', 'defensive-forward': '수비형 포워드', 'rim-protector': '림 프로텍터', 'stretch-big': '스트레치 빅', 'post-scorer': '포스트 스코어러', 'playmaking-big': '플레이메이킹 빅' };
+  function pickArchetype(rng, pos) { const list = Object.keys(ARCH[primaryPos(pos)] || ARCH.SF); return rng.pick(list); }
+
+  function genAttrs(rng, pos, targetOvr, flavor = 0, archKey = null) {
+    const pp = primaryPos(pos);
+    const t = TEMPLATES[pp] || TEMPLATES.SF;
+    const arch = (ARCH[pp] || ARCH.SF)[archKey] || (ARCH[pp] || ARCH.SF)[archKey = pickArchetype(rng, pos)];
+    const off = {};
+    for (const [g, keys] of Object.entries(GKEYS)) { const v = (arch[g] || 0) + rng.normal(0, 2.5) + (g === 'ath' ? flavor : 0); for (const k of keys) off[k] = v; }
+    const noise = {}; for (const k of ATTRS) noise[k] = t[k] + (off[k] || 0) + rng.normal(0, 3);
+    // Strengths stretch more than weaknesses as the target rises (stars are elite at their thing, not at everything).
+    const shape = (base, k) => { const n = noise[k]; const stretch = n > 0 ? 1 + Math.max(0, base - 65) / 60 : 1 - Math.max(0, base - 65) / 120; return base + n * stretch; };
     let lo = 20, hi = 95, a = null;
-    for (let it = 0; it < 18; it++) {
+    for (let it = 0; it < 20; it++) {
       const base = (lo + hi) / 2;
-      a = {}; for (const k of ATTRS) a[k] = clamp(Math.round(base + noise[k]), 5, 99);
-      const o = ovrOf(a);
-      if (o < targetOvr) lo = base; else hi = base;
+      a = {}; for (const k of ATTRS) a[k] = clamp(Math.round(shape(base, k)), 5, 99);
+      if (ovrOf(a) < targetOvr) lo = base; else hi = base;
     }
+    a._arch = archKey;
     return a;
   }
 
@@ -106,8 +123,8 @@
       potential: opts.potential != null ? opts.potential : null, // peak OVR target (hidden)
       learn: clamp(rng.normal(1, 0.25), 0.4, 1.7),                 // learning-speed multiplier
       injuryProne: clamp(rng.normal(1, 0.25), 0.5, 2.0),
-      agingAthletic: clamp(Math.round(rng.normal(29, 1.8)), 25, 34), // athletic decline onset age
-      agingSkill: clamp(Math.round(rng.normal(30.5, 1.6)), 27, 36),
+      agingAthletic: clamp(Math.round(rng.normal(28, 1.8)), 25, 34), // athletic decline onset age
+      agingSkill: clamp(Math.round(rng.normal(29.8, 1.6)), 27, 36),
       bloom: rng.pick(['early', 'standard', 'standard', 'standard', 'late']),
       durability, load: 0,
     };
@@ -132,5 +149,17 @@
     return { three: t3 / s, mid: tm / s, rim: ti / s, post: tp / s, usage: clamp(0.5 + (Math.max(c.inside, c.shoot) * 0.6 + a.handle * 0.2 + 0.2 * c.play - 60) / 52 + (a.siq - 65) / 400, 0.2, 1.45), passer: c.play / 70 };
   }
 
-  G.Players = { ATTRS, ATTR_KO, GROUPS, ATHLETIC, BODY, fromSourceRatings, composites, ovrRaw, ovrOf, archetype, genAttrs, genName, genHidden, genPersonality, bodyFor, tendencies, primaryPos, COUNTRIES, OVR: { A: OVR_A, B: OVR_B } };
+  // ---- Real-stat ratings (tools/build-ratings.py → G.REAL). Profile from 1st/2nd-tier stat percentiles; level fitted to the impact target.
+  function normName(n) { return String(n).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/ (jr|sr)\.?$/, '').replace(/ (iii|ii|iv)$/, '').replace(/[^a-z]/g, ''); }
+  const REAL_SCALE = { a: 1.24, b: -23.5 }; // maps the stat impact target onto the engine's calibrated OVR scale (league mean ~70, MVP ~98)
+  function realRating(name, minMp = 150) {
+    const R = G.REAL && G.REAL.players[normName(name)];
+    if (!R || R.mp < minMp) return null;
+    const target = clamp(Math.round(REAL_SCALE.a * R.target + REAL_SCALE.b), 45, 99);
+    const base = {}; for (const k of ATTRS) base[k] = R.attrs[k];
+    let lo = -30, hi = 30, a = null;
+    for (let it = 0; it < 22; it++) { const s = (lo + hi) / 2; a = {}; for (const k of ATTRS) a[k] = clamp(Math.round(base[k] + s), 1, 99); if (ovrOf(a) < target) lo = s; else hi = s; }
+    return { attrs: a, target, basis: R.basis, mp: R.mp, g: R.g, seasons: R.seasons };
+  }
+  G.Players = { normName, realRating, REAL_SCALE, ARCH, ARCH_KO, GKEYS, pickArchetype, ATTRS, ATTR_KO, GROUPS, ATHLETIC, BODY, fromSourceRatings, composites, ovrRaw, ovrOf, archetype, genAttrs, genName, genHidden, genPersonality, bodyFor, tendencies, primaryPos, COUNTRIES, OVR: { A: OVR_A, B: OVR_B } };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

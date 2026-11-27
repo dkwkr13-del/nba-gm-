@@ -40,7 +40,7 @@
       const ath = P.ATHLETIC.has(k);
       if (ath && age >= p.hidden.agingAthletic) d -= 1.3 + (age - p.hidden.agingAthletic) * 0.7;
       if (!ath && age >= p.hidden.agingSkill) d -= 0.7 + (age - p.hidden.agingSkill) * 0.5;
-      if (['biq', 'siq', 'pass', 'diq', 'ft'].includes(k) && age >= 25 && age <= 30) d += 0.25; // IQ keeps growing
+      if (['biq', 'siq', 'pass', 'diq', 'ft'].includes(k) && age >= 25 && age <= 28) d += 0.25; // IQ keeps growing
       if (ath && age <= 23) d += 0.4;
       // recurring knee damage erodes explosiveness
       if (ath && (p.hidden.durability.kneeL < 50 || p.hidden.durability.kneeR < 50)) d -= 0.6;

@@ -1,2 +1,3 @@
 dist/ui-*.png
 node_modules/
+.bbr/
