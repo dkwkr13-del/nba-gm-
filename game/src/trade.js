@@ -123,7 +123,7 @@
     const used = new Set(Object.keys(trade.dest));
     const cands = [];
     for (const pid of world.teamRoster[from]) if (!used.has(pid) && world.players[pid].contract.type !== 'twoway') cands.push({ id: pid, kind: 'player', v: assetValueFor(world, tid, pid) });
-    for (const k of Object.values(world.picks)) if (k.owner === from && !k.used && k.year > world.season - (world.phase === 'draft' ? 1 : 0) && !used.has(k.id)) cands.push({ id: k.id, kind: 'pick', v: assetValueFor(world, tid, k.id) });
+    for (const k of Object.values(world.picks)) if (k.owner === from && !k.used && k.year >= world.season && k.year <= world.season + 7 && !used.has(k.id)) cands.push({ id: k.id, kind: 'pick', v: assetValueFor(world, tid, k.id) });
     cands.sort((a, b) => a.v - b.v);
     for (const c of cands) {
       if (c.v < d.gap + 0.005) continue;
@@ -224,9 +224,13 @@
           world.teamRoster[to].push(pid);
           p.tid = to; p.birdTid = to; // Bird rights travel with the player
           p.transactions.push({ season: world.season, day: world.day, kind: 'trade', from, to, trade: t.id });
-          p.acquiredDay = world.day; p.acquiredSeason = world.season;
+          p.acquiredDay = world.day; p.acquiredSeason = world.season; p.lastTradedFrom = { tid: from, season: world.season, day: world.day };
         }
-        for (const kid of t.assets[from].picks) world.picks[kid].owner = t.dest[kid];
+        for (const kid of t.assets[from].picks) {
+          world.picks[kid].owner = t.dest[kid];
+          // keep the live draft order in sync (draft-day trades)
+          if (world.draft && world.draft.year === world.picks[kid].year) for (const s of world.draft.order) if (s.pickId === kid) s.owner = t.dest[kid];
+        }
       }
       if (opts.failAfterApply) throw new Error('test-injected-failure');
       // post-condition invariants
@@ -249,7 +253,7 @@
     for (const a of t.teams) for (const b of t.teams) if (a !== b) world.teams[a].relations[b] = clamp((world.teams[a].relations[b] || 0) + 1, -5, 5);
     if (t.teams.includes(world.userTid)) { world.gm.trades++; world.decisions.push({ season: world.season, day: world.day, kind: 'trade', text: summary }); }
     // cancel other negotiations that involved the same assets
-    for (const o of Object.values(world.trades)) if (o.id !== t.id && ['proposed', 'countered', 'awaiting-user', 'agreed', 'draft'].includes(o.status)) {
+    for (const o of Object.values(world.trades)) if (o.id !== t.id && ['proposed', 'countered', 'awaiting-user', 'agreed', 'draft', 'bid'].includes(o.status)) {
       const ids = Object.keys(o.dest);
       if (ids.some(id => t.dest[id])) { o.status = 'void'; reserve(world, o, false); o.history.push({ day: world.day, actor: 'system', action: 'void', note: '포함 자산이 다른 거래로 이동' }); }
     }
@@ -270,7 +274,7 @@
     }
     // prune old dead trades to keep saves small
     const ids = Object.keys(world.trades);
-    if (ids.length > 400) for (const id of ids.slice(0, ids.length - 300)) if (!['agreed', 'countered', 'awaiting-user'].includes(world.trades[id].status)) delete world.trades[id];
+    if (ids.length > 400) for (const id of ids.slice(0, ids.length - 300)) if (!['agreed', 'countered', 'awaiting-user', 'bid'].includes(world.trades[id].status)) delete world.trades[id];
   }
 
   // ---- AI ↔ AI market (candidate filter → value/fit → legality; bounded search)
@@ -279,14 +283,22 @@
     const tids = Object.keys(world.teams).filter(t => t !== world.userTid);
     let done = 0;
     for (let a = 0; a < attempts; a++) {
-      const buyers = tids.filter(t => world.teams[t].strategy === 'contend');
+      const buyers = tids.filter(t => world.teams[t].strategy === 'contend' || (world.teams[t].strategy === 'retool' && rng.chance(0.35)));
       const sellers = tids.filter(t => world.teams[t].strategy !== 'contend');
       if (!buyers.length || !sellers.length) return done;
-      const buyer = rng.pick(buyers), seller = rng.pick(sellers);
-      const t = buildPackage(world, buyer, seller, rng, { initiator: buyer });
+      const buyer = rng.pick(buyers), seller = rng.pick(sellers.filter(s => s !== buyer).concat([]));
+      if (!seller || seller === buyer) continue;
+      let t = buildPackage(world, buyer, seller, rng, { initiator: buyer, allowInvalid: true });
       if (!t) continue;
-      const db = aiDecision(world, t, buyer), ds = aiDecision(world, t, seller);
-      if (db.ev.delta > 0 && ds.accept) {
+      // Illegal as a 2-team deal → ask a third team with cap room to broker (absorb salary for a pick)
+      if (!CBA.validateTrade(world, t).ok) {
+        const b = G.Market ? G.Market.broker(world, t) : null;
+        delete world.trades[t.id];
+        if (!b) continue;
+        t = b;
+      }
+      const all = t.teams.every(tid => tid === buyer ? aiDecision(world, t, tid).ev.delta > 0 : aiDecision(world, t, tid).accept);
+      if (all) {
         t.status = 'agreed';
         const v = CBA.validateTrade(world, t);
         if (v.ok) { const res = execute(world, t); if (res.ok) done++; }
@@ -296,34 +308,44 @@
     return done;
   }
 
-  // Buyer targets a useful veteran on the seller; offers young players/picks + salary filler until legal & acceptable.
+  // Buyer targets a useful veteran on the seller (or a given target); offers young players/picks + salary filler until legal & acceptable.
+  // opts.allowInvalid: return the best package even if it is not cap-legal (used by the broker).
   function buildPackage(world, buyer, seller, rng, opts = {}) {
-    const targets = world.teamRoster[seller].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway' && !p.reservedBy && p.age >= 24 && !(p.injury && p.injury.days > 20)).map(p => ({ p, o: G.Scouting.obsOvr(world, buyer, p) })).filter(x => x.o >= 72).sort((a, b) => b.o - a.o);
-    if (!targets.length) return null;
-    const target = targets[Math.min(targets.length - 1, rng.int(0, 2))].p;
+    let target;
+    if (opts.targetPid) target = world.players[opts.targetPid];
+    else {
+      const targets = world.teamRoster[seller].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway' && !p.reservedBy && p.age >= 24 && !(p.injury && p.injury.days > 20) && !(p.lastTradedFrom && p.lastTradedFrom.tid === buyer && p.lastTradedFrom.season === world.season)).map(p => ({ p, o: G.Scouting.obsOvr(world, buyer, p) })).filter(x => x.o >= 72).sort((a, b) => b.o - a.o);
+      if (!targets.length) return null;
+      target = targets[Math.min(targets.length - 1, rng.int(0, 2))].p;
+    }
+    if (!target || target.tid !== seller) return null;
     const t = newTrade(world, [buyer, seller], opts.initiator || buyer);
     addAsset(world, t, seller, 'player', target.id, buyer);
     const need = CBA.salaryIn(target.contract, world.season);
-    const pool = world.teamRoster[buyer].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway' && !p.reservedBy && !(p.signedSeason === world.season && world.day - (p.signedDay || 0) < 60)).map(p => ({ p, v: G.Value.playerValue(world, buyer, p), sal: CBA.salaryIn(p.contract, world.season) })).sort((a, b) => a.v - b.v);
+    const recentlyAcquired = p => p.acquiredSeason === world.season && world.day - (p.acquiredDay || 0) < 60;
+    const pool = world.teamRoster[buyer].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway' && !p.reservedBy && !(p.signedSeason === world.season && world.day - (p.signedDay || 0) < 60) && !(p.lastTradedFrom && p.lastTradedFrom.tid === seller && p.lastTradedFrom.season === world.season)).map(p => ({ p, v: G.Value.playerValue(world, buyer, p), sal: CBA.salaryIn(p.contract, world.season) })).sort((a, b) => a.v - b.v);
     let sal = 0;
     const r = CBA.rules(world);
     const buyerPay = CBA.payroll(world, buyer);
-    const fillers = pool.filter(c => c.v <= 0.25);
+    const fillers = pool.filter(c => c.v <= (opts.richer ? 0.4 : 0.25));
     // Over the first apron after the deal → must send out ≥100% of incoming salary; otherwise ~80% suffices.
     const goal = () => (buyerPay + need - sal > r.apron1 ? need : need * 0.8);
+    // the seller must have roster room for the bodies it receives (it sends one back)
+    const maxBodies = Math.max(1, Math.min(4, CBA.maxStandard(world) - CBA.rosterCounts(world, seller).standard + t.assets[seller].players.length));
     while (fillers.length && sal < goal()) {
-      // pick the filler whose salary best closes the remaining gap (fewer bodies → roster limits)
       const gap = goal() - sal;
       fillers.sort((a, b) => Math.abs(a.sal - gap) - Math.abs(b.sal - gap) + (a.v - b.v) * 2e7);
       const c = fillers.shift();
+      if (t.assets[buyer].players.length >= 1 && recentlyAcquired(c.p)) continue; // cannot aggregate recently acquired salary
       addAsset(world, t, buyer, 'player', c.p.id, seller); sal += c.sal;
-      if (t.assets[buyer].players.length >= 4) break;
+      if (t.assets[buyer].players.length >= maxBodies) break;
     }
     // sweeten with picks until the seller accepts (bounded)
-    const picks = Object.values(world.picks).filter(k => k.owner === buyer && !k.used && !k.reservedBy && k.year > world.season && k.year <= world.season + 7).sort((a, b) => G.Value.pickValue(world, buyer, a) - G.Value.pickValue(world, buyer, b));
-    for (let i = 0; i < 4; i++) {
+    const picks = Object.values(world.picks).filter(k => k.owner === buyer && !k.used && !k.reservedBy && k.year >= world.season && k.year <= world.season + 7).sort((a, b) => G.Value.pickValue(world, buyer, a) - G.Value.pickValue(world, buyer, b));
+    const maxPicks = opts.richer ? 6 : 4;
+    for (let i = 0; i < maxPicks; i++) {
       const v = CBA.validateTrade(world, t);
-      if (!v.ok) { delete world.trades[t.id]; return null; }
+      if (!v.ok) { if (opts.allowInvalid) return t; delete world.trades[t.id]; return null; }
       const ds = aiDecision(world, t, seller);
       if (ds.accept) return t;
       const k = picks.shift();
@@ -331,7 +353,7 @@
       addAsset(world, t, buyer, 'pick', k.id, seller);
     }
     const v = CBA.validateTrade(world, t);
-    if (!v.ok) { delete world.trades[t.id]; return null; }
+    if (!v.ok && !opts.allowInvalid) { delete world.trades[t.id]; return null; }
     return t;
   }
 

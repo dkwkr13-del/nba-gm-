@@ -37,6 +37,16 @@ const path = require('path');
   results.push('cba: ' + (await page.$eval('main', e => { const h = [...e.querySelectorAll('section.panel')].find(s => s.innerText.includes('CBA 검증')); return h ? h.innerText : ''; })).slice(0, 220).replace(/\s+/g, ' '));
   await page.click('[data-a="tr-propose"]');
   results.push('trade: ' + (await page.$eval('main', e => { const c = [...e.querySelectorAll('.callout')].pop(); return c ? c.innerText : 'no-result'; })).slice(0, 200).replace(/\s+/g, ' '));
+  // market UI: trade block toggle, ask, panels
+  results.push('market panels: ' + (await page.$eval('main', e => ['영입전', '트레이드 블록'].every(k => e.innerText.includes(k)) ? 'ok' : 'missing')));
+  await page.click('[data-a="tr-clear"]');
+  const theirId = await page.$$eval('main section.panel', secs => { const i = secs[1].querySelector('input[data-a-change="tr-toggle"][id^="c-P"]'); return i ? i.id : null; });
+  await page.click('#' + theirId);
+  const askBtn = await page.$('[data-a="tr-ask"]');
+  if (askBtn) { await askBtn.click(); results.push('ask: ' + (await page.$eval('main', e => { const c = [...e.querySelectorAll('.callout')].pop(); return c ? c.innerText : 'none'; })).slice(0, 140).replace(/\s+/g, ' ')); } else results.push('ask: button missing');
+  await page.click('.nav [data-a="nav"][data-v="roster"]');
+  await page.click('[data-a="block"]');
+  results.push('block: ' + ((await page.$('[data-a="block"].pri')) ? 'registered' : 'not registered'));
   // FA minimum offer
   await page.click('.nav [data-a="nav"][data-v="fa"]');
   await page.click('[data-a="fa-open"]');

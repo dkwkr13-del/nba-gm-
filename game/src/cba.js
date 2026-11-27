@@ -150,6 +150,8 @@
         if (p.signedDay != null && p.signedSeason === season && world.day - p.signedDay < 60 && world.phase === 'regular') errors.push(`${p.name}: 계약 직후 트레이드 제한 기간입니다.`);
         if (p.reservedBy && p.reservedBy !== trade.id) errors.push(`${p.name}은(는) 다른 거래(${p.reservedBy})에 예약되어 있습니다.`);
         const dest = trade.dest[pid];
+        // Anti-exploit (game rule): a team that traded a player away may not reacquire him by trade in the same season.
+        if (p.lastTradedFrom && p.lastTradedFrom.tid === dest && p.lastTradedFrom.season === season) errors.push(`${p.name}: 같은 시즌에 트레이드로 내보낸 구단(${world.teams[dest].abbr})이 재영입할 수 없습니다 (반복 교환 방지 규칙).`);
         if (!dest || !teams.includes(dest) || dest === tid) errors.push(`${p.name}의 행선지가 올바르지 않습니다.`);
         const sal = salaryIn(p.contract, season);
         outgoing[tid].players.push(pid); outgoing[tid].sal += sal;
@@ -193,6 +195,8 @@
         if (inn > allowedIn + 1) errors.push(`${t.abbr}: 받는 연봉 ${fmtM(inn)}가 허용치 ${fmtM(allowedIn)}를 초과합니다 (${rule}).`);
       }
       // Second apron: no salary aggregation (more than one outgoing player for matching), no cash, no 7th-year pick out
+      // Players acquired by trade cannot be aggregated with other salaries for two months (2023 CBA).
+      if (outgoing[tid].players.length > 1 && inn > 0) for (const pid of outgoing[tid].players) { const p = world.players[pid]; if (p.acquiredSeason === season && world.day - (p.acquiredDay || 0) < 60 && world.phase === 'regular') errors.push(`${p.name}: 트레이드 영입 후 2개월이 지나지 않아 다른 연봉과 합산할 수 없습니다.`); }
       if (post > r.apron2 && outgoing[tid].players.length > 1 && inn > 0) errors.push(`${t.abbr}: 2차 에이프런 초과 상태에서는 연봉 합산(복수 선수 묶기)으로 영입할 수 없습니다.`);
       if (post > r.apron2 && outgoing[tid].picks.some(k => world.picks[k].year === season + 7)) errors.push(`${t.abbr}: 2차 에이프런 초과 구단은 7년 뒤 1라운드 픽을 거래할 수 없습니다.`);
       // Hard cap
@@ -226,7 +230,8 @@
       if (owner === tid) has[k.year] = true;
       // A protected pick still owed away is treated as "possibly lost" for Stepien purposes — real rule uses worst case.
     }
-    const first = season + 1, last = season + 7;
+    const created = Object.values(world.picks).filter(k => k.original === tid && k.round === 1).reduce((m, k) => Math.max(m, k.year), season);
+    const first = season + 1, last = Math.min(season + 7, created);
     for (let y = first; y < last; y++) {
       if (!has[y] && !has[y + 1]) {
         // only flag if the trade changes the situation (avoid blocking teams already in a pre-existing violation from source data)

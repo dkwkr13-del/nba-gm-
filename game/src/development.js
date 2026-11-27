@@ -137,6 +137,7 @@
     }
     // 4) Season label change
     world.season = next;
+    for (const tid of Object.keys(world.teams)) G.World.addPicks(world, tid, next + 7, next + 7); // 7-year tradable window
     G.CBA.rules(world, next);
     for (const id in world.players) {
       const p = world.players[id];

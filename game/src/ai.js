@@ -37,10 +37,11 @@
     const rng = G.rngOf(world);
     if (world.phase !== 'regular') return;
     if (world.day <= world.calendar.tradeDeadline) {
-      if (rng.chance(world.day > world.calendar.tradeDeadline - 10 ? 0.8 : 0.35)) G.Trade.aiMarket(world, world.day > world.calendar.tradeDeadline - 10 ? 4 : 2);
+      if (rng.chance(world.day > world.calendar.tradeDeadline - 10 ? 0.55 : 0.16)) G.Trade.aiMarket(world, world.day > world.calendar.tradeDeadline - 10 ? 3 : 1);
       if (rng.chance(0.03) && !Object.values(world.trades).some(t => t.status === 'awaiting-user')) G.Trade.aiOfferToUser(world);
     }
     if (world.day % 20 === 10) for (const tid of Object.keys(world.teams)) assessStrategy(world, tid);
+    if (G.Market) G.Market.daily(world);
     G.FA.aiExtensions(world);
     // in-season FA: fill short rosters with minimum deals
     if (world.day % 7 === 0) for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) fillRoster(world, tid, 13);

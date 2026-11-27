@@ -306,6 +306,135 @@ test(`Multi-season (${long ? 10 : 3} seasons): full loop, integrity each offseas
   return out.join(' | ') + ` | distinct champions=${champs} trades=${tradeCount}`;
 });
 
+// ---------------------------------------------------------------- market (B)
+test('Market: AI trade volume per season in 6–22 incl. auctions; integrity holds', () => {
+  const w = seasonWorld; assert(w, 'needs season world');
+  const tr = w.ledger.filter(e => e.kind === 'trade' && e.season === 2026);
+  const multi = tr.filter(e => e.teams.length > 2).length;
+  const au = Object.values(w.auctions || {});
+  assert(tr.length >= 6 && tr.length <= 22, `trades ${tr.length}`);
+  assert(au.length >= 1, 'no auctions opened');
+  return `trades=${tr.length} (3-team ${multi}) auctions=${au.length} bids=[${au.map(a => a.bids.length).join(',')}] winners=[${au.map(a => a.winner || '유찰').join(',')}]`;
+});
+
+function marketWorld(seed) { const w = newWorld(seed); startSeason(w); G.Game.advance(w, { days: 20 }); return w; }
+
+test('Auction: nothing moves before close; winner = best package by seller valuation; losers keep assets', () => {
+  const w = marketWorld('auc');
+  const rng = G.rngOf(w);
+  w.auctions = w.auctions || {};
+  let won = null, unsold = 0, n = 0;
+  const sellers = Object.keys(w.teams).filter(t => t !== w.userTid && w.teams[t].strategy !== 'contend');
+  for (const seller of sellers) {
+    if (won) break;
+    const p = w.teamRoster[seller].map(id => w.players[id]).filter(x => x.contract.type !== 'twoway' && !x.injury && !x.reservedBy).sort((a, b) => G.Scouting.trueOvr(b) - G.Scouting.trueOvr(a))[1];
+    if (!p) continue;
+    const a = { id: 'AUt' + (n++), seller, pid: p.id, season: w.season, opened: w.day, closes: w.day + 3, bids: [], status: 'open' };
+    w.auctions[a.id] = a;
+    for (const b of Object.keys(w.teams).filter(t => t !== seller && t !== w.userTid)) { if (a.bids.length >= 4) break; const t = G.Market.buildBid(w, b, a, rng); if (t) a.bids.push({ buyer: b, tradeId: t.id, day: w.day }); }
+    if (a.bids.length < 2) { a.status = 'closed'; continue; }
+    const snap = JSON.stringify(w.teamRoster);
+    G.Market.resolveAuctions(w);
+    assert(JSON.stringify(w.teamRoster) === snap && a.status === 'open', 'moved before close');
+    const sv = a.bids.map(b => ({ b, v: G.CBA.validateTrade(w, w.trades[b.tradeId]).ok ? G.Trade.evaluate(w, w.trades[b.tradeId], seller).delta : -9 }));
+    const owners = {}; for (const b of a.bids) owners[b.buyer] = w.trades[b.tradeId].assets[b.buyer].players.slice();
+    G.Market.resolveAuctions(w, true);
+    assert(a.status === 'closed', 'not closed');
+    if (!a.winner) { assert(p.tid === seller, 'unsold but moved'); unsold++; continue; }
+    const best = sv.filter(x => x.v > -9).sort((x, y) => y.v - x.v)[0];
+    assert(best.b.buyer === a.winner, `winner ${a.winner} != best ${best.b.buyer}`);
+    assert(p.tid === a.winner, 'player not with winner');
+    for (const b of a.bids) if (b.buyer !== a.winner) for (const id of owners[b.buyer]) assert(w.players[id].tid === b.buyer, 'loser lost a player');
+    won = a;
+  }
+  assert(won, `no auction produced a winner (${unsold} unsold)`);
+  assert(G.Validate.full(w).ok, 'integrity');
+  return `winner=${won.winner} after ${unsold} unsold, bids=${won.bids.length}`;
+});
+
+test('Broker: an illegal 2-team package becomes a legal 3-team deal that every AI side accepts', () => {
+  const w = marketWorld('brk');
+  const rng = new G.RNG('brk-pairs'); let found = null, tries = 0;
+  const tids = Object.keys(w.teams).filter(t => t !== w.userTid);
+  while (!found && tries++ < 400) {
+    const buyer = rng.pick(tids), seller = rng.pick(tids); if (buyer === seller) continue;
+    const t = G.Trade.buildPackage(w, buyer, seller, G.rngOf(w), { allowInvalid: true });
+    if (!t) continue;
+    if (!G.CBA.validateTrade(w, t).ok) { const b = G.Market.broker(w, t); if (b) found = { t, b }; }
+  }
+  assert(found, 'no brokered deal in 400 attempts');
+  const { b } = found;
+  assert(b.teams.length === 3 && G.CBA.validateTrade(w, b).ok, 'broker result not legal');
+  assert(G.Trade.aiDecision(w, b, b.brokeredBy).accept, 'broker team does not accept');
+  b.status = 'agreed'; const r = G.Trade.execute(w, b);
+  assert(r.ok && G.Validate.full(w).ok, 'execution/integrity');
+  return r.summary.slice(0, 120);
+});
+
+test('Ask: counterpart demand is cap-legal, acceptable to the seller, and executes only after user acceptance', () => {
+  const w = marketWorld('ask');
+  const u = w.userTid; let res = null, tgt = null;
+  for (const tid of Object.keys(w.teams).filter(t => t !== u)) {
+    const cands = w.teamRoster[tid].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway' && G.CBA.salaryIn(p.contract, w.season) > 3e6 && G.CBA.salaryIn(p.contract, w.season) < 20e6);
+    for (const p of cands) { const r = G.Market.ask(w, tid, p.id, u); if (r.ok) { res = r; tgt = p; break; } }
+    if (res) break;
+  }
+  assert(res, 'no ask produced');
+  assert(G.CBA.validateTrade(w, res.trade).ok, 'ask not legal');
+  assert(tgt.tid !== u, 'moved before acceptance');
+  const r = G.Trade.userAccept(w, res.trade.id);
+  if (!r.ok && /구단주/.test(r.errors.join())) return 'owner budget veto (valid outcome)';
+  assert(r.ok && tgt.tid === u, 'accept failed: ' + (r.errors || []).join());
+  return `${tgt.name}: ${r.summary.slice(0, 100)}`;
+});
+
+test('Draft day: pick trades keep draft order in sync; used picks and double-reserved picks cannot be traded', () => {
+  const w = newWorld('dd');
+  startSeason(w);
+  let g = 0; while (w.phase !== 'draft' && g++ < 100) G.Game.advance(w, { until: 'playoffs-end' });
+  assert(w.phase === 'draft', 'not at draft');
+  const d = w.draft;
+  // a pick reserved by one agreed deal cannot appear in another
+  const s0 = d.order.find(s => s.owner && s.owner !== w.userTid && s.round === 1);
+  const other = Object.keys(w.teams).find(t => t !== s0.owner && t !== w.userTid);
+  const t1 = G.Trade.newTrade(w, [s0.owner, other], other); G.Trade.addAsset(w, t1, s0.owner, 'pick', s0.pickId, other); t1.status = 'agreed'; G.Trade.reserve(w, t1, true);
+  const t2 = G.Trade.newTrade(w, [s0.owner, w.userTid], w.userTid); G.Trade.addAsset(w, t2, s0.owner, 'pick', s0.pickId, w.userTid);
+  assert(G.CBA.validateTrade(w, t2).errors.some(e => e.includes('예약')), 'double reservation not blocked');
+  G.Trade.reserve(w, t1, false); delete w.trades[t1.id]; delete w.trades[t2.id];
+  G.Game.advance(w, { until: 'event' }); // run the draft (auto for user) → FA
+  const res = w.history.drafts[w.history.drafts.length - 1];
+  for (const r of res.results) { const k = w.picks[`K${res.year}-${r.round}-${r.original}`]; if (k) { assert(k.used, 'drafted pick not marked used ' + k.id); } }
+  const dd = w.ledger.filter(e => e.kind === 'trade' && e.season === res.year && e.summary.includes(`${res.year} 1R`)).length;
+  // used pick cannot be traded
+  const used = Object.values(w.picks).find(k => k.used && k.year === res.year && k.owner);
+  const t3 = G.Trade.newTrade(w, [used.owner, other === used.owner ? w.userTid : other], used.owner); G.Trade.addAsset(w, t3, used.owner, 'pick', used.id, t3.teams[1]);
+  assert(G.CBA.validateTrade(w, t3).errors.some(e => e.includes('사용된')), 'used pick tradable');
+  // every drafted player belongs to the team that owned the slot at pick time
+  for (const r of res.results) assert(w.players[r.pid].draft.tid === r.tid, 'draft owner mismatch');
+  assert(G.Validate.full(w).ok, 'integrity');
+  return `draft-day pick trades=${dd}`;
+});
+
+test('Anti-exploit: same-season reacquisition and aggregating recently acquired salary are blocked', () => {
+  const w = marketWorld('anti');
+  const r0 = G.CBA.rules(w);
+  const legal = Object.keys(w.teams).filter(t => G.CBA.payroll(w, t) < r0.apron1 - 8e6);
+  const A = legal[0], B = legal[1];
+  const pa = w.teamRoster[A].map(id => w.players[id]).find(p => p.contract.type !== 'twoway' && G.CBA.salaryIn(p.contract, w.season) > 4e6);
+  const sal = G.CBA.salaryIn(pa.contract, w.season);
+  const pb = w.teamRoster[B].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway' && G.CBA.salaryIn(p.contract, w.season) <= sal).sort((x, y) => G.CBA.salaryIn(y.contract, w.season) - G.CBA.salaryIn(x.contract, w.season))[0];
+  const t = G.Trade.newTrade(w, [A, B], A); G.Trade.addAsset(w, t, A, 'player', pa.id, B); G.Trade.addAsset(w, t, B, 'player', pb.id, A);
+  t.status = 'agreed'; const r = G.Trade.execute(w, t); assert(r.ok, 'setup trade failed');
+  const back = G.Trade.newTrade(w, [A, B], A); G.Trade.addAsset(w, back, A, 'player', pb.id, B); G.Trade.addAsset(w, back, B, 'player', pa.id, A);
+  const v = G.CBA.validateTrade(w, back);
+  assert(v.errors.some(e => e.includes('재영입')), 'reacquisition not blocked');
+  const C = legal[2]; const tgt = w.teamRoster[C].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway').sort((x, y) => G.CBA.salaryIn(y.contract, w.season) - G.CBA.salaryIn(x.contract, w.season))[0];
+  const filler = w.teamRoster[A].map(id => w.players[id]).find(p => p.id !== pb.id && p.contract.type !== 'twoway');
+  const agg = G.Trade.newTrade(w, [A, C], A); G.Trade.addAsset(w, agg, A, 'player', pb.id, C); G.Trade.addAsset(w, agg, A, 'player', filler.id, C); G.Trade.addAsset(w, agg, C, 'player', tgt.id, A);
+  assert(G.CBA.validateTrade(w, agg).errors.some(e => e.includes('2개월')), 'aggregation of recently acquired not blocked');
+  return 'both rules enforced';
+});
+
 // ---------------------------------------------------------------- report
 let pass = 0;
 for (const r of results) { console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}  (${r.ms}ms)${r.info ? '\n      ' + r.info : ''}`); if (r.ok) pass++; }

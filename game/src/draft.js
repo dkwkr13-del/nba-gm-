@@ -90,7 +90,7 @@
         const nk = world.picks[nid];
         if (nk && nk.owner === originalTid && !nk.used) { nk.owner = k.owner; nk.note = `${world.season} 보호 미컨베이 → 이월 (보호 해제, 단순화 규칙)`; nk.protection = null; }
         else note += ' (이월 대상 픽이 이미 거래되어 의무 소멸 — 단순화)';
-        owner = originalTid;
+        owner = originalTid; k.owner = originalTid; // pick record stays consistent with the slot
       } else note = `Top-${k.protection} 보호 미발동 → ${world.teams[owner].abbr} 컨베이`;
     }
     return { overall, round, original: originalTid, owner, pickId: id, note };
@@ -127,7 +127,9 @@
     if (s.owner) {
       p.status = 'drafted'; p.draft = { year: world.season, round: s.round, pick: s.overall, tid: s.owner };
       p.draftRights = s.owner;
-      const k = world.picks[s.pickId]; if (k) k.used = true;
+      const k = world.picks[s.pickId];
+      if (k && k.reservedBy) { const tr = world.trades[k.reservedBy]; if (tr) { tr.status = 'void'; tr.history.push({ day: world.day, actor: 'system', action: 'void', note: '지명권 사용됨' }); G.Trade.reserve(world, tr, false); } }
+      if (k) k.used = true;
       signRookie(world, s.owner, p, s);
       d.results.push({ overall: s.overall, round: s.round, tid: s.owner, pid, original: s.original, note: s.note });
       ledger(world, 'draft-pick', { overall: s.overall, tid: s.owner, pid });
@@ -158,7 +160,8 @@
     while (d.cursor < d.order.length) {
       const s = d.order[d.cursor];
       if (!s.owner) { d.cursor++; continue; }
-      if (untilUser && s.owner === world.userTid && !world.settings.autoDraftUser) return s;
+      if (s.owner !== world.userTid && G.Market) G.Market.draftDayTrade(world, d.cursor); // may change s.owner
+      if (untilUser && s.owner === world.userTid && !world.settings.autoDraftUser) { if (G.Market) G.Market.draftOfferToUser(world, d.cursor); return s; }
       const b = board(world, s.owner);
       if (!b.length) { d.cursor++; continue; }
       makePick(world, b[0].id);
@@ -167,6 +170,7 @@
   }
 
   function finishDraft(world) {
+    for (const t of Object.values(world.trades)) if (['awaiting-user', 'countered', 'agreed'].includes(t.status)) { t.status = 'expired'; G.Trade.reserve(world, t, false); }
     // Undrafted prospects become free agents (camp/two-way candidates)
     for (const id of world.prospects) {
       const p = world.players[id];

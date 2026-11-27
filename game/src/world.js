@@ -181,7 +181,7 @@
       if (world.picks[id]) continue;
       world.picks[id] = { id, year: k.year, round: k.round, original: k.original, owner: k.forfeited ? null : (world.teams[k.owner] ? k.owner : k.original), protection: k.protection || null, used: !!k.forfeited, forfeited: !!k.forfeited, note: k.note, uncertain: !k.certain };
     }
-    for (const tid of Object.keys(world.teams)) addPicks(world, tid, 2026, 2032);
+    for (const tid of Object.keys(world.teams)) addPicks(world, tid, 2026, 2033);
     const unc = Object.values(world.picks).filter(k => k.uncertain).length;
     if (unc) world.dataNotes.push(`픽 ${unc}건은 원문에 행선지가 명확하지 않아 원소유 구단 보유로 처리했습니다(픽 보드에 '불확실' 표시). 스왑 권리는 원문 메모로만 표시되며 엔진에서 실행되지 않습니다.`);
     finishWorld(world, rng, opts);
@@ -214,7 +214,7 @@
         genFreshPlayer(world, rng, { pos, age, target, tid, yos: Math.max(0, age - 21) });
       });
       for (let i = 0; i < 2; i++) genFreshPlayer(world, rng, { pos: rng.pick(['PG', 'SG', 'SF', 'PF', 'C']), age: rng.int(20, 24), target: rng.int(52, 60), tid, twoWay: true, yos: rng.int(0, 2) });
-      addPicks(world, tid, 2026, 2032);
+      addPicks(world, tid, 2026, 2033);
     }
     finishWorld(world, rng, opts);
     return world;

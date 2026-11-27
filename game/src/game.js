@@ -20,6 +20,7 @@
     if (probs.length) return { ok: false, errors: probs };
     for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) { G.AI.fillRoster(world, tid, 14); G.AI.trimRoster(world, tid, 15); }
     world.phase = 'regular'; world.day = 0;
+    if (G.Market) G.Market.updateAIBlocks(world);
     ledger(world, 'phase', { to: 'regular' });
     news(world, `${G.util.seasonLabel(world.season)} 정규시즌 개막`, { tag: 'league', important: true });
     return { ok: true };
