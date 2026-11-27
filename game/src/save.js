@@ -5,17 +5,35 @@
   let memory = {}; // fallback when IndexedDB is unavailable (e.g. sandboxed preview)
   let idbOk = null;
 
+  // ---- v2 codec: per-season stat rows are stored as positional arrays (≈60% smaller than keyed objects).
+  const STAT_FIELDS = ['season', 'tid', 'playoffs', 'gp', 'gs', 'min', 'pts', 'fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta', 'orb', 'drb', 'ast', 'stl', 'blk', 'tov', 'pf', 'pm'];
+  const encRow = s => STAT_FIELDS.map(k => k === 'playoffs' ? (s.playoffs ? 1 : 0) : s[k]);
+  const decRow = a => { const s = {}; STAT_FIELDS.forEach((k, i) => { s[k] = k === 'playoffs' ? !!a[i] : a[i]; }); return s; };
   function serialize(world) {
     G.syncRng(world);
-    return JSON.stringify(world);
+    const players = {};
+    for (const id in world.players) { const p = world.players[id]; players[id] = Object.assign({}, p, { stats: undefined, S: p.stats.map(encRow) }); }
+    return JSON.stringify(Object.assign({}, world, { players, codec: { stats: STAT_FIELDS } }));
   }
   function migrate(obj) {
     if (!obj || !obj.version) throw new Error('세이브 형식이 아닙니다 (version 없음).');
     const v = obj.version.save || 0;
     if (v > G.VERSION.save) throw new Error(`더 최신 버전의 세이브입니다 (save v${v} > v${G.VERSION.save}).`);
-    // v1 is the first format; future migrations go here in order.
+    // v1 → v2: v1 stored keyed stat objects (already the runtime form) and had no codec; nothing else changed.
+    if (obj.codec && obj.codec.stats) { for (const id in obj.players) { const p = obj.players[id]; if (p.S) { p.stats = p.S.map(decRow); delete p.S; } } delete obj.codec; }
+    for (const id in obj.players) if (!obj.players[id].stats) obj.players[id].stats = [];
     obj.version = { ...G.VERSION, migratedFrom: v !== G.VERSION.save ? v : undefined };
     return obj;
+  }
+  // gzip (browser CompressionStream / Node ≥18) — used for IndexedDB slots; JSON export stays plain text.
+  async function gzip(text) {
+    if (typeof CompressionStream === 'undefined') return null;
+    const cs = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
+    return new Uint8Array(await new Response(cs).arrayBuffer());
+  }
+  async function gunzip(bytes) {
+    const ds = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return await new Response(ds).text();
   }
   function deserialize(text) {
     const obj = migrate(JSON.parse(text));
@@ -49,10 +67,11 @@
     const text = serialize(world);
     // verify round-trip before writing so a bad save never overwrites a good one
     deserialize(text);
-    const rec = { slot, label: label || `${world.teams[world.userTid].abbr} ${G.util.seasonLabel(world.season)} ${world.phase}`, savedAt: new Date().toISOString(), season: world.season, phase: world.phase, team: world.userTid, size: text.length, data: text };
+    let packed = null; try { packed = await gzip(text); } catch (e) { packed = null; }
+    const rec = { slot, label: label || `${world.teams[world.userTid].abbr} ${G.util.seasonLabel(world.season)} ${world.phase}`, savedAt: new Date().toISOString(), season: world.season, phase: world.phase, team: world.userTid, size: packed ? packed.length : text.length, raw: text.length, gz: !!packed, data: packed || text };
     try { await tx('readwrite', s => s.put(rec, slot)); idbOk = true; }
     catch (e) { idbOk = false; memory[slot] = rec; }
-    return { ok: true, size: text.length, storage: idbOk ? 'IndexedDB' : '메모리(새로고침 시 사라짐)' };
+    return { ok: true, size: rec.size, raw: text.length, storage: idbOk ? 'IndexedDB' : '메모리(새로고침 시 사라짐)' };
   }
   async function listSlots() {
     let recs = [];
@@ -66,9 +85,9 @@
     try { rec = await tx('readonly', s => s.get(slot)); } catch (e) { rec = null; }
     if (!rec) rec = memory[slot];
     if (!rec) throw new Error('세이브 슬롯이 비어 있습니다.');
-    return deserialize(rec.data);
+    return deserialize(rec.gz ? await gunzip(rec.data) : rec.data);
   }
   async function deleteSlot(slot) { try { await tx('readwrite', s => s.delete(slot)); } catch (e) { } delete memory[slot]; }
 
-  G.Save = { serialize, deserialize, migrate, saveSlot, listSlots, loadSlot, deleteSlot, storageKind: () => idbOk };
+  G.Save = { gzip, gunzip, STAT_FIELDS, serialize, deserialize, migrate, saveSlot, listSlots, loadSlot, deleteSlot, storageKind: () => idbOk };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

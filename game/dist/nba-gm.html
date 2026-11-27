@@ -165,7 +165,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
 </style></head><body><div id="root"><p style="padding:24px">불러오는 중…</p></div><script>// Core utilities: seeded RNG with serializable state, IDs, ledger, helpers.
 (function (G) {
   'use strict';
-  const VERSION = { game: '0.7.0', save: 1, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.7.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -673,6 +673,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
 
   // Archetype is derived from actual skill profile (changes with career).
   function archetype(a, pos) {
+    if (!a) return '—';
     const c = composites(a);
     const big = /C/.test(pos) || (a.intd + a.blk) / 2 > 65;
     const tags = [];
@@ -870,9 +871,10 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   // Observation epoch changes twice a season, so estimates are refreshed (not frozen) but stable within a period.
   function epoch(world) { return world.season * 2 + (world.phase === 'regular' && world.day > 80 ? 1 : 0) + (['playoffs', 'draft', 'freeagency', 'offseason'].includes(world.phase) ? 1 : 0); }
 
-  function trueOvr(p) { return P.ovrOf(p.attrs); }
+  function trueOvr(p) { return p.attrs ? P.ovrOf(p.attrs) : (p.peak ? p.peak.ovr : 0); }
 
   function obsOvr(world, observerTid, p) {
+    if (!p.attrs) return trueOvr(p);
     const s = sigma(world, observerTid, p);
     // Persistent team bias (an organisation's taste) + epoch noise
     const bias = G.hashNormal('bias', observerTid, p.id) * s * 0.55 + G.hashNormal('ep', observerTid, p.id, epoch(world)) * s * 0.45;
@@ -880,6 +882,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   }
 
   function obsPotential(world, observerTid, p) {
+    if (!p.hidden) { const o = trueOvr(p); return { est: o, lo: o, hi: o, sd: 0 }; }
     const tru = Math.max(trueOvr(p), p.hidden.potential || trueOvr(p));
     const age = p.age;
     const s = sigma(world, observerTid, p) * (age <= 22 ? 1.4 : age <= 25 ? 1.0 : 0.5) + (age <= 21 ? 2 : 0);
@@ -889,6 +892,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
 
   // Attribute-level observation (rounded, with confidence band)
   function obsAttrs(world, observerTid, p) {
+    if (!p.attrs) return null;
     const s = sigma(world, observerTid, p) * 1.1;
     const out = {};
     for (const k of P.ATTRS) {
@@ -909,6 +913,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
 
   // Medical view: own team's doctors see durability in ranges; others only see injury history.
   function medicalView(world, observerTid, p) {
+    if (!p.hidden) return { known: false, note: '보관된 은퇴 선수', history: p.injuryCount || 0 };
     const t = world.teams[observerTid];
     const med = t ? t.staff.medical : 3;
     const own = p.tid === observerTid;
@@ -2085,7 +2090,8 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     // new season: moods relax toward neutral, unfulfilled promises expire
     for (const p of Object.values(world.players)) { if (p.status !== 'active') continue; p.morale = Math.round((p.morale == null ? 60 : p.morale) * 0.5 + 30); if (p.mood) p.mood.promise = 0; if (p.promises) p.promises = p.promises.filter(x => x.season >= old); }
     world.day = -1;
-    ledger(world, 'season-rollover', { from: old, to: next, avgDelta: deltas.length ? deltas.reduce((a, b) => a + b, 0) / deltas.length : 0 });
+    const cmp = G.History.compact(world);
+    ledger(world, 'season-rollover', { compact: cmp, from: old, to: next, avgDelta: deltas.length ? deltas.reduce((a, b) => a + b, 0) / deltas.length : 0 });
   }
 
   G.Dev = { developPlayer, growthBase, rollover, retire, retirementChance, careerTotals };
@@ -2248,13 +2254,17 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   function aiOffers(world) {
     const rng = G.rngOf(world);
     const season = signingSeason(world);
-    const fas = world.freeAgents.map(id => world.players[id]).filter(p => p.status === 'fa');
+    // Precompute once per day (perf): FA shortlist by consensus rating, asking prices, existing offer pairs, pending counts.
+    const fas = world.freeAgents.map(id => world.players[id]).filter(p => p.status === 'fa').map(p => ({ p, c: consensusOvr(world, p) })).filter(x => x.c >= 50).sort((a, b) => b.c - a.c).slice(0, 90).map(x => x.p);
     if (!fas.length) return;
+    const askOf = new Map(fas.map(p => [p.id, asking(world, p, season)]));
+    const offered = new Set(), pendingBy = {};
+    for (const o of Object.values(world.offers)) { if (o.status !== 'withdrawn') offered.add(o.pid + '|' + o.tid); if (o.status === 'pending') pendingBy[o.tid] = (pendingBy[o.tid] || 0) + 1; }
     const tids = rng.shuffle(Object.keys(world.teams).filter(t => t !== world.userTid));
     for (const tid of tids) {
       const t = world.teams[tid];
       const rc = CBA.rosterCounts(world, tid);
-      const pending = Object.values(world.offers).filter(o => o.tid === tid && o.status === 'pending').length;
+      const pending = pendingBy[tid] || 0;
       const maxStd = world.phase === 'regular' ? 15 : 15;
       if (rc.standard + pending >= maxStd) continue;
       if (pending >= 2) continue;
@@ -2264,8 +2274,8 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       // candidates by value to this team at roughly the asking price
       const cands = [];
       for (const p of fas) {
-        if (Object.values(world.offers).some(o => o.pid === p.id && o.tid === tid && o.status !== 'withdrawn')) continue;
-        const ask = asking(world, p, season);
+        if (offered.has(p.id + '|' + tid)) continue;
+        const ask = askOf.get(p.id);
         const yrs = desiredYears(p);
         const obs = G.Scouting.obsOvr(world, tid, p);
         if (obs < 52) continue;
@@ -3791,7 +3801,41 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     return { season, n: rows.length, r, mae, rows, yearsFromBase: season - 2026 };
   }
 
-  G.History = { realismReport, perGame, seasonLines, awards, finals, finances, archiveSeason, leaders, impact, avgAge, avgOvr, leaguePPG };
+  // ---- Long-run compaction (run each rollover): keeps history, drops simulation-only detail that history never needs.
+  function compact(world) {
+    const out = { archived: 0, purged: 0, ledgerSlim: 0 };
+    const keepDraft = new Set(); for (const d of world.history.drafts) for (const r of d.results) keepDraft.add(r.pid);
+    for (const id of Object.keys(world.players)) {
+      const p = world.players[id];
+      const gone = p.status === 'retired' || p.status === 'overseas';
+      const since = p.retired || p.overseasSince || world.season;
+      // purge: never played an NBA game, never drafted, gone for >1 season → no history references it
+      if (gone && !p.stats.length && !keepDraft.has(id) && !(p.awards || []).length && since < world.season - 1) {
+        delete world.players[id]; out.purged++; continue;
+      }
+      // archive: retired more than one season ago → keep bio, stats, awards, transactions, peak OVR
+      // (overseas players have no NBA return path yet, so they are archived the same way)
+      if (gone && !p.archived && since < world.season - 1) {
+        const peak = (p.ovrHist || []).reduce((m, h) => h.ovr > m.ovr ? h : m, { ovr: p.attrs ? G.Players.ovrOf(p.attrs) : 0, season: p.retired });
+        p.peak = { ovr: peak.ovr, season: peak.season }; p.injuryCount = (p.injuries || []).length;
+        for (const k of ['attrs', 'hidden', 'personality', 'tend', 'tendHist', 'mood', 'statBasis', 'role', 'flags', 'promises', 'injury', 'injuries', 'ovrHist', 'contract', 'extension', 'rust', 'morale', 'lastDelta']) delete p[k];
+        if (p.status === 'overseas') { p.status = 'retired'; p.leftFor = 'overseas'; p.retired = p.retired || since; } // no return path → closed career
+        p.archived = true; out.archived++;
+      }
+    }
+    const live = new Set(Object.keys(world.players));
+    world.freeAgents = world.freeAgents.filter(id => live.has(id));
+    for (const [tid, t] of Object.entries(world.trades)) if (Object.keys(t.dest || {}).some(x => x.startsWith('P') && !live.has(x))) delete world.trades[tid];
+    for (const [oid, o] of Object.entries(world.offers)) if (!live.has(o.pid)) delete world.offers[oid];
+    // ledger: entries older than 3 seasons keep their identity and summary, drop bulky payloads
+    for (const e of world.ledger) if (e.season < world.season - 3 && !e.slim) { for (const k of ['assets', 'dest', 'standings', 'lottery', 'list', 'salaries', 'dead']) if (k in e) delete e[k]; e.slim = true; out.ledgerSlim++; }
+    for (const p of Object.values(world.players)) if (p.injuries && p.injuries.length > 15) p.injuries = p.injuries.slice(-15);
+    // round long floats in tendencies (anchor arithmetic)
+    for (const p of Object.values(world.players)) if (p.tend) for (const k in p.tend) if (typeof p.tend[k] === 'number') p.tend[k] = Math.round(p.tend[k] * 1000) / 1000;
+    return out;
+  }
+
+  G.History = { compact, realismReport, perGame, seasonLines, awards, finals, finances, archiveSeason, leaders, impact, avgAge, avgOvr, leaguePPG };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -3865,17 +3909,35 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   let memory = {}; // fallback when IndexedDB is unavailable (e.g. sandboxed preview)
   let idbOk = null;
 
+  // ---- v2 codec: per-season stat rows are stored as positional arrays (≈60% smaller than keyed objects).
+  const STAT_FIELDS = ['season', 'tid', 'playoffs', 'gp', 'gs', 'min', 'pts', 'fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta', 'orb', 'drb', 'ast', 'stl', 'blk', 'tov', 'pf', 'pm'];
+  const encRow = s => STAT_FIELDS.map(k => k === 'playoffs' ? (s.playoffs ? 1 : 0) : s[k]);
+  const decRow = a => { const s = {}; STAT_FIELDS.forEach((k, i) => { s[k] = k === 'playoffs' ? !!a[i] : a[i]; }); return s; };
   function serialize(world) {
     G.syncRng(world);
-    return JSON.stringify(world);
+    const players = {};
+    for (const id in world.players) { const p = world.players[id]; players[id] = Object.assign({}, p, { stats: undefined, S: p.stats.map(encRow) }); }
+    return JSON.stringify(Object.assign({}, world, { players, codec: { stats: STAT_FIELDS } }));
   }
   function migrate(obj) {
     if (!obj || !obj.version) throw new Error('세이브 형식이 아닙니다 (version 없음).');
     const v = obj.version.save || 0;
     if (v > G.VERSION.save) throw new Error(`더 최신 버전의 세이브입니다 (save v${v} > v${G.VERSION.save}).`);
-    // v1 is the first format; future migrations go here in order.
+    // v1 → v2: v1 stored keyed stat objects (already the runtime form) and had no codec; nothing else changed.
+    if (obj.codec && obj.codec.stats) { for (const id in obj.players) { const p = obj.players[id]; if (p.S) { p.stats = p.S.map(decRow); delete p.S; } } delete obj.codec; }
+    for (const id in obj.players) if (!obj.players[id].stats) obj.players[id].stats = [];
     obj.version = { ...G.VERSION, migratedFrom: v !== G.VERSION.save ? v : undefined };
     return obj;
+  }
+  // gzip (browser CompressionStream / Node ≥18) — used for IndexedDB slots; JSON export stays plain text.
+  async function gzip(text) {
+    if (typeof CompressionStream === 'undefined') return null;
+    const cs = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
+    return new Uint8Array(await new Response(cs).arrayBuffer());
+  }
+  async function gunzip(bytes) {
+    const ds = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return await new Response(ds).text();
   }
   function deserialize(text) {
     const obj = migrate(JSON.parse(text));
@@ -3909,10 +3971,11 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const text = serialize(world);
     // verify round-trip before writing so a bad save never overwrites a good one
     deserialize(text);
-    const rec = { slot, label: label || `${world.teams[world.userTid].abbr} ${G.util.seasonLabel(world.season)} ${world.phase}`, savedAt: new Date().toISOString(), season: world.season, phase: world.phase, team: world.userTid, size: text.length, data: text };
+    let packed = null; try { packed = await gzip(text); } catch (e) { packed = null; }
+    const rec = { slot, label: label || `${world.teams[world.userTid].abbr} ${G.util.seasonLabel(world.season)} ${world.phase}`, savedAt: new Date().toISOString(), season: world.season, phase: world.phase, team: world.userTid, size: packed ? packed.length : text.length, raw: text.length, gz: !!packed, data: packed || text };
     try { await tx('readwrite', s => s.put(rec, slot)); idbOk = true; }
     catch (e) { idbOk = false; memory[slot] = rec; }
-    return { ok: true, size: text.length, storage: idbOk ? 'IndexedDB' : '메모리(새로고침 시 사라짐)' };
+    return { ok: true, size: rec.size, raw: text.length, storage: idbOk ? 'IndexedDB' : '메모리(새로고침 시 사라짐)' };
   }
   async function listSlots() {
     let recs = [];
@@ -3926,11 +3989,11 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     try { rec = await tx('readonly', s => s.get(slot)); } catch (e) { rec = null; }
     if (!rec) rec = memory[slot];
     if (!rec) throw new Error('세이브 슬롯이 비어 있습니다.');
-    return deserialize(rec.data);
+    return deserialize(rec.gz ? await gunzip(rec.data) : rec.data);
   }
   async function deleteSlot(slot) { try { await tx('readwrite', s => s.delete(slot)); } catch (e) { } delete memory[slot]; }
 
-  G.Save = { serialize, deserialize, migrate, saveSlot, listSlots, loadSlot, deleteSlot, storageKind: () => idbOk };
+  G.Save = { gzip, gunzip, STAT_FIELDS, serialize, deserialize, migrate, saveSlot, listSlots, loadSlot, deleteSlot, storageKind: () => idbOk };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -4372,11 +4435,12 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   UI.abbr = tid => tid && W.teams[tid] ? W.teams[tid].abbr : (tid || '—');
   UI.obs = p => G.Scouting.report(W, W.userTid, p);
   UI.ovrCell = p => {
+    if (!p.attrs) return `<span class="band">최고 ${p.peak ? p.peak.ovr : '—'}</span>`;
     if (W.settings.debugTruth) return `<span class="ovr">${G.Scouting.trueOvr(p)}</span> <span class="band">진실</span>`;
     const r = UI.obs(p); const b = Math.round(r.sd * 1.3);
     return `<span class="ovr">${r.ovr}</span> <span class="band">±${b}</span>`;
   };
-  UI.potCell = p => { if (W.settings.debugTruth) return `<span class="band">${p.hidden.potential}</span>`; const r = G.Scouting.obsPotential(W, W.userTid, p); return `<span class="band">${r.lo}–${r.hi}</span>`; };
+  UI.potCell = p => { if (!p.hidden) return '<span class="band">—</span>'; if (W.settings.debugTruth) return `<span class="band">${p.hidden.potential}</span>`; const r = G.Scouting.obsPotential(W, W.userTid, p); return `<span class="band">${r.lo}–${r.hi}</span>`; };
   UI.pname = (p, extra = '') => `<button class="link" data-a="player" data-id="${p.id}">${esc(p.name)}</button>${extra}`;
   UI.injChip = p => p.injury && p.injury.days > 0 ? `<span class="chip bad" title="${esc(p.injury.desc)}">부상 ${p.injury.estDays != null ? '~' + p.injury.estDays : p.injury.days}일</span>` : (p.rust ? '<span class="chip warn">복귀 직후</span>' : '');
   UI.contractShort = p => { const c = p.contract; if (!c || c.expired) return '—'; const yl = c.end - W.season + 1; const opts = (c.options || []).filter(o => o.season >= W.season && !o.decided).map(o => `${o.kind} ${String(o.season).slice(2)}`).join(' '); return `${fmtM(CBA.salaryIn(c, W.season) || c.salaries[0])} · ${Math.max(0, yl)}년${c.type === 'rookie' ? ' RS' : c.type === 'twoway' ? ' TW' : c.type === 'min' ? ' min' : ''}${opts ? ' · ' + opts : ''}${c.estimated ? ' *' : ''}${c.kicker && !c.kickerUsed ? ` · 키커 ${Math.round(c.kicker * 100)}%` : ''}`; };
@@ -4813,7 +4877,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const w = W(); const p = w.players[pid];
     const r = UI.obs(p); const at = G.Scouting.obsAttrs(w, w.userTid, p);
     const truth = w.settings.debugTruth;
-    const groups = Object.entries(G.Players.GROUPS).map(([g, keys]) => `<div class="g"><h4>${g}</h4>${keys.map(k => { const v = truth ? p.attrs[k] : at[k].v; return `<div class="a"><span>${G.Players.ATTR_KO[k]}</span><span class="v">${v}</span><div class="bar"><i style="width:${v}%"></i></div></div>`; }).join('')}</div>`).join('');
+    const groups = !p.attrs ? `<p class="note">보관된 은퇴 선수입니다 — 능력치·내부 데이터는 세이브 용량 관리를 위해 은퇴 1년 뒤 정리되며, 기록·수상·이력과 최고 OVR(${p.peak ? p.peak.ovr : '—'})만 보존됩니다.</p>` : Object.entries(G.Players.GROUPS).map(([g, keys]) => `<div class="g"><h4>${g}</h4>${keys.map(k => { const v = truth ? p.attrs[k] : at[k].v; return `<div class="a"><span>${G.Players.ATTR_KO[k]}</span><span class="v">${v}</span><div class="bar"><i style="width:${v}%"></i></div></div>`; }).join('')}</div>`).join('');
     const lines = p.stats.slice().sort((a, b) => a.season - b.season || (a.playoffs ? 1 : 0) - (b.playoffs ? 1 : 0));
     const statRows = lines.map(s => { const x = G.History.perGame(s); return `<tr><td>${seasonLabel(s.season)}${s.playoffs ? ' PO' : ''}</td><td>${UI.abbr(s.tid)}</td><td class="n">${s.gp}</td><td class="n">${s.gs}</td><td class="n">${x.min.toFixed(1)}</td><td class="n">${x.pts.toFixed(1)}</td><td class="n">${x.reb.toFixed(1)}</td><td class="n">${x.ast.toFixed(1)}</td><td class="n">${x.stl.toFixed(1)}</td><td class="n">${x.blk.toFixed(1)}</td><td class="n">${x.tov.toFixed(1)}</td><td class="n">${(x.fg * 100).toFixed(1)}</td><td class="n">${(x.tp * 100).toFixed(1)}</td><td class="n">${(x.ft * 100).toFixed(1)}</td><td class="n">${(x.ts * 100).toFixed(1)}</td><td class="n">${x.pm.toFixed(1)}</td></tr>`; }).join('');
     const tot = G.Dev.careerTotals(p);
@@ -4843,7 +4907,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       <p class="note">통산(정규): ${tot.gp}경기 ${tot.pts}득점 ${tot.reb}리바운드 ${tot.ast}어시스트 · 수상: ${p.awards.map(a => `${seasonLabel(a.season)} ${a.award}`).join(', ') || '없음'}</p></section>
       <div class="grid two">
         <section><h3>계약</h3>${contractRows ? `<div class="tw"><table><tbody>${contractRows}</tbody></table></div><p class="note">${esc(c.raw || '')} ${c.estimated ? '· 연도별 금액 추정' : ''} ${c.exception ? '· ' + esc(c.exception) : ''}</p>` : '<p class="note">계약 없음</p>'}${p.extension ? `<p>연장: ${seasonLabel(p.extension.start)}부터 ${p.extension.salaries.length}년 ${fmtM(p.extension.salaries.reduce((a, b) => a + b, 0))}</p>` : ''}</section>
-        <section><h3>드래프트·이력</h3><p>${p.draft && p.draft.year ? `${p.draft.year} ${p.draft.round ? p.draft.round + '라운드' + (p.draft.pick ? ' ' + p.draft.pick + '순위' : '') : '미지명'}` : '—'} · ${esc(p.origin || p.country || '')}</p>${tx.map(x => `<div class="note">${seasonLabel(x.season)} ${x.kind === 'trade' ? `트레이드 ${UI.abbr(x.from)}→${UI.abbr(x.to)}` : `계약 ${UI.abbr(x.tid)}`}</div>`).join('')}${p.injuries.length ? `<p class="note">부상 이력: ${p.injuries.slice(-6).map(i => `${seasonLabel(i.season)} ${i.desc}(${i.days}일)`).join(', ')}</p>` : ''}</section>
+        <section><h3>드래프트·이력</h3><p>${p.draft && p.draft.year ? `${p.draft.year} ${p.draft.round ? p.draft.round + '라운드' + (p.draft.pick ? ' ' + p.draft.pick + '순위' : '') : '미지명'}` : '—'} · ${esc(p.origin || p.country || '')}</p>${tx.map(x => `<div class="note">${seasonLabel(x.season)} ${x.kind === 'trade' ? `트레이드 ${UI.abbr(x.from)}→${UI.abbr(x.to)}` : `계약 ${UI.abbr(x.tid)}`}</div>`).join('')}${(p.injuries || []).length ? `<p class="note">부상 이력: ${p.injuries.slice(-6).map(i => `${seasonLabel(i.season)} ${i.desc}(${i.days}일)`).join(', ')}</p>` : ''}</section>
       </div>`;
   }
   function statusKo(s) { return { fa: 'FA', retired: '은퇴', prospect: '드래프트 유망주', overseas: '해외/G리그', drafted: '지명됨' }[s] || s; }
@@ -5234,7 +5298,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
 
   // ---------------- Compare
   V.compare = w => {
-    const ps = S.compare.map(id => w.players[id]).filter(Boolean);
+    const ps = S.compare.map(id => w.players[id]).filter(p => p && p.attrs);
     if (!ps.length) return `${UI.head('선수 비교', '선수 카드나 데이터베이스에서 "비교"를 눌러 최대 4명을 추가하세요.')}`;
     const obs = ps.map(p => G.Scouting.obsAttrs(w, w.userTid, p));
     const rows = G.Players.ATTRS.map(k => { const vals = ps.map((p, i) => w.settings.debugTruth ? p.attrs[k] : obs[i][k].v); const mx = Math.max(...vals); return `<tr><td>${G.Players.ATTR_KO[k]}</td>${vals.map(v => `<td class="n ${v === mx && ps.length > 1 ? 'ok' : ''}">${v}</td>`).join('')}</tr>`; }).join('');
@@ -5325,7 +5389,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
         </section>
       </div>`;
   };
-  UI.on('save-slot', async d => { try { const r = await G.Save.saveSlot(d.slot, W()); S.slots = await G.Save.listSlots(); UI.toast(`저장 완료 (${(r.size / 1e6).toFixed(1)}MB, ${esc(r.storage)})`); } catch (e) { UI.toast(`<span class="err">저장 실패 — 기존 슬롯은 유지됩니다: ${esc(e.message)}</span>`); } });
+  UI.on('save-slot', async d => { try { const r = await G.Save.saveSlot(d.slot, W()); S.slots = await G.Save.listSlots(); UI.toast(`저장 완료 (${r.raw && r.raw !== r.size ? `gzip ${(r.size / 1e6).toFixed(2)}MB · 원본 ${(r.raw / 1e6).toFixed(1)}MB` : `${(r.size / 1e6).toFixed(1)}MB`}, ${esc(r.storage)})`); } catch (e) { UI.toast(`<span class="err">저장 실패 — 기존 슬롯은 유지됩니다: ${esc(e.message)}</span>`); } });
   UI.on('refresh-slots', async () => { S.slots = await G.Save.listSlots(); UI.render(); });
   UI.on('del-slot', async d => { await G.Save.deleteSlot(d.slot); S.slots = await G.Save.listSlots(); UI.render(); });
   UI.on('export', () => { S.exportText = G.Save.serialize(W()); UI.render(); });

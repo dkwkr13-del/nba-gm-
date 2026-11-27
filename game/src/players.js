@@ -51,6 +51,7 @@
 
   // Archetype is derived from actual skill profile (changes with career).
   function archetype(a, pos) {
+    if (!a) return '—';
     const c = composites(a);
     const big = /C/.test(pos) || (a.intd + a.blk) / 2 > 65;
     const tags = [];

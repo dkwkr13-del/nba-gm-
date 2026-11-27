@@ -138,5 +138,39 @@
     return { season, n: rows.length, r, mae, rows, yearsFromBase: season - 2026 };
   }
 
-  G.History = { realismReport, perGame, seasonLines, awards, finals, finances, archiveSeason, leaders, impact, avgAge, avgOvr, leaguePPG };
+  // ---- Long-run compaction (run each rollover): keeps history, drops simulation-only detail that history never needs.
+  function compact(world) {
+    const out = { archived: 0, purged: 0, ledgerSlim: 0 };
+    const keepDraft = new Set(); for (const d of world.history.drafts) for (const r of d.results) keepDraft.add(r.pid);
+    for (const id of Object.keys(world.players)) {
+      const p = world.players[id];
+      const gone = p.status === 'retired' || p.status === 'overseas';
+      const since = p.retired || p.overseasSince || world.season;
+      // purge: never played an NBA game, never drafted, gone for >1 season → no history references it
+      if (gone && !p.stats.length && !keepDraft.has(id) && !(p.awards || []).length && since < world.season - 1) {
+        delete world.players[id]; out.purged++; continue;
+      }
+      // archive: retired more than one season ago → keep bio, stats, awards, transactions, peak OVR
+      // (overseas players have no NBA return path yet, so they are archived the same way)
+      if (gone && !p.archived && since < world.season - 1) {
+        const peak = (p.ovrHist || []).reduce((m, h) => h.ovr > m.ovr ? h : m, { ovr: p.attrs ? G.Players.ovrOf(p.attrs) : 0, season: p.retired });
+        p.peak = { ovr: peak.ovr, season: peak.season }; p.injuryCount = (p.injuries || []).length;
+        for (const k of ['attrs', 'hidden', 'personality', 'tend', 'tendHist', 'mood', 'statBasis', 'role', 'flags', 'promises', 'injury', 'injuries', 'ovrHist', 'contract', 'extension', 'rust', 'morale', 'lastDelta']) delete p[k];
+        if (p.status === 'overseas') { p.status = 'retired'; p.leftFor = 'overseas'; p.retired = p.retired || since; } // no return path → closed career
+        p.archived = true; out.archived++;
+      }
+    }
+    const live = new Set(Object.keys(world.players));
+    world.freeAgents = world.freeAgents.filter(id => live.has(id));
+    for (const [tid, t] of Object.entries(world.trades)) if (Object.keys(t.dest || {}).some(x => x.startsWith('P') && !live.has(x))) delete world.trades[tid];
+    for (const [oid, o] of Object.entries(world.offers)) if (!live.has(o.pid)) delete world.offers[oid];
+    // ledger: entries older than 3 seasons keep their identity and summary, drop bulky payloads
+    for (const e of world.ledger) if (e.season < world.season - 3 && !e.slim) { for (const k of ['assets', 'dest', 'standings', 'lottery', 'list', 'salaries', 'dead']) if (k in e) delete e[k]; e.slim = true; out.ledgerSlim++; }
+    for (const p of Object.values(world.players)) if (p.injuries && p.injuries.length > 15) p.injuries = p.injuries.slice(-15);
+    // round long floats in tendencies (anchor arithmetic)
+    for (const p of Object.values(world.players)) if (p.tend) for (const k in p.tend) if (typeof p.tend[k] === 'number') p.tend[k] = Math.round(p.tend[k] * 1000) / 1000;
+    return out;
+  }
+
+  G.History = { compact, realismReport, perGame, seasonLines, awards, finals, finances, archiveSeason, leaders, impact, avgAge, avgOvr, leaguePPG };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

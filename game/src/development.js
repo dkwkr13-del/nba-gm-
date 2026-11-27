@@ -187,7 +187,8 @@
     // new season: moods relax toward neutral, unfulfilled promises expire
     for (const p of Object.values(world.players)) { if (p.status !== 'active') continue; p.morale = Math.round((p.morale == null ? 60 : p.morale) * 0.5 + 30); if (p.mood) p.mood.promise = 0; if (p.promises) p.promises = p.promises.filter(x => x.season >= old); }
     world.day = -1;
-    ledger(world, 'season-rollover', { from: old, to: next, avgDelta: deltas.length ? deltas.reduce((a, b) => a + b, 0) / deltas.length : 0 });
+    const cmp = G.History.compact(world);
+    ledger(world, 'season-rollover', { compact: cmp, from: old, to: next, avgDelta: deltas.length ? deltas.reduce((a, b) => a + b, 0) / deltas.length : 0 });
   }
 
   G.Dev = { developPlayer, growthBase, rollover, retire, retirementChance, careerTotals };

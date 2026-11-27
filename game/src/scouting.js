@@ -29,9 +29,10 @@
   // Observation epoch changes twice a season, so estimates are refreshed (not frozen) but stable within a period.
   function epoch(world) { return world.season * 2 + (world.phase === 'regular' && world.day > 80 ? 1 : 0) + (['playoffs', 'draft', 'freeagency', 'offseason'].includes(world.phase) ? 1 : 0); }
 
-  function trueOvr(p) { return P.ovrOf(p.attrs); }
+  function trueOvr(p) { return p.attrs ? P.ovrOf(p.attrs) : (p.peak ? p.peak.ovr : 0); }
 
   function obsOvr(world, observerTid, p) {
+    if (!p.attrs) return trueOvr(p);
     const s = sigma(world, observerTid, p);
     // Persistent team bias (an organisation's taste) + epoch noise
     const bias = G.hashNormal('bias', observerTid, p.id) * s * 0.55 + G.hashNormal('ep', observerTid, p.id, epoch(world)) * s * 0.45;
@@ -39,6 +40,7 @@
   }
 
   function obsPotential(world, observerTid, p) {
+    if (!p.hidden) { const o = trueOvr(p); return { est: o, lo: o, hi: o, sd: 0 }; }
     const tru = Math.max(trueOvr(p), p.hidden.potential || trueOvr(p));
     const age = p.age;
     const s = sigma(world, observerTid, p) * (age <= 22 ? 1.4 : age <= 25 ? 1.0 : 0.5) + (age <= 21 ? 2 : 0);
@@ -48,6 +50,7 @@
 
   // Attribute-level observation (rounded, with confidence band)
   function obsAttrs(world, observerTid, p) {
+    if (!p.attrs) return null;
     const s = sigma(world, observerTid, p) * 1.1;
     const out = {};
     for (const k of P.ATTRS) {
@@ -68,6 +71,7 @@
 
   // Medical view: own team's doctors see durability in ranges; others only see injury history.
   function medicalView(world, observerTid, p) {
+    if (!p.hidden) return { known: false, note: '보관된 은퇴 선수', history: p.injuryCount || 0 };
     const t = world.teams[observerTid];
     const med = t ? t.staff.medical : 3;
     const own = p.tid === observerTid;

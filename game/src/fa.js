@@ -154,13 +154,17 @@
   function aiOffers(world) {
     const rng = G.rngOf(world);
     const season = signingSeason(world);
-    const fas = world.freeAgents.map(id => world.players[id]).filter(p => p.status === 'fa');
+    // Precompute once per day (perf): FA shortlist by consensus rating, asking prices, existing offer pairs, pending counts.
+    const fas = world.freeAgents.map(id => world.players[id]).filter(p => p.status === 'fa').map(p => ({ p, c: consensusOvr(world, p) })).filter(x => x.c >= 50).sort((a, b) => b.c - a.c).slice(0, 90).map(x => x.p);
     if (!fas.length) return;
+    const askOf = new Map(fas.map(p => [p.id, asking(world, p, season)]));
+    const offered = new Set(), pendingBy = {};
+    for (const o of Object.values(world.offers)) { if (o.status !== 'withdrawn') offered.add(o.pid + '|' + o.tid); if (o.status === 'pending') pendingBy[o.tid] = (pendingBy[o.tid] || 0) + 1; }
     const tids = rng.shuffle(Object.keys(world.teams).filter(t => t !== world.userTid));
     for (const tid of tids) {
       const t = world.teams[tid];
       const rc = CBA.rosterCounts(world, tid);
-      const pending = Object.values(world.offers).filter(o => o.tid === tid && o.status === 'pending').length;
+      const pending = pendingBy[tid] || 0;
       const maxStd = world.phase === 'regular' ? 15 : 15;
       if (rc.standard + pending >= maxStd) continue;
       if (pending >= 2) continue;
@@ -170,8 +174,8 @@
       // candidates by value to this team at roughly the asking price
       const cands = [];
       for (const p of fas) {
-        if (Object.values(world.offers).some(o => o.pid === p.id && o.tid === tid && o.status !== 'withdrawn')) continue;
-        const ask = asking(world, p, season);
+        if (offered.has(p.id + '|' + tid)) continue;
+        const ask = askOf.get(p.id);
         const yrs = desiredYears(p);
         const obs = G.Scouting.obsOvr(world, tid, p);
         if (obs < 52) continue;

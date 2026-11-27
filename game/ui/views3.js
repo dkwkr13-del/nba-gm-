@@ -83,7 +83,7 @@
 
   // ---------------- Compare
   V.compare = w => {
-    const ps = S.compare.map(id => w.players[id]).filter(Boolean);
+    const ps = S.compare.map(id => w.players[id]).filter(p => p && p.attrs);
     if (!ps.length) return `${UI.head('선수 비교', '선수 카드나 데이터베이스에서 "비교"를 눌러 최대 4명을 추가하세요.')}`;
     const obs = ps.map(p => G.Scouting.obsAttrs(w, w.userTid, p));
     const rows = G.Players.ATTRS.map(k => { const vals = ps.map((p, i) => w.settings.debugTruth ? p.attrs[k] : obs[i][k].v); const mx = Math.max(...vals); return `<tr><td>${G.Players.ATTR_KO[k]}</td>${vals.map(v => `<td class="n ${v === mx && ps.length > 1 ? 'ok' : ''}">${v}</td>`).join('')}</tr>`; }).join('');
@@ -174,7 +174,7 @@
         </section>
       </div>`;
   };
-  UI.on('save-slot', async d => { try { const r = await G.Save.saveSlot(d.slot, W()); S.slots = await G.Save.listSlots(); UI.toast(`저장 완료 (${(r.size / 1e6).toFixed(1)}MB, ${esc(r.storage)})`); } catch (e) { UI.toast(`<span class="err">저장 실패 — 기존 슬롯은 유지됩니다: ${esc(e.message)}</span>`); } });
+  UI.on('save-slot', async d => { try { const r = await G.Save.saveSlot(d.slot, W()); S.slots = await G.Save.listSlots(); UI.toast(`저장 완료 (${r.raw && r.raw !== r.size ? `gzip ${(r.size / 1e6).toFixed(2)}MB · 원본 ${(r.raw / 1e6).toFixed(1)}MB` : `${(r.size / 1e6).toFixed(1)}MB`}, ${esc(r.storage)})`); } catch (e) { UI.toast(`<span class="err">저장 실패 — 기존 슬롯은 유지됩니다: ${esc(e.message)}</span>`); } });
   UI.on('refresh-slots', async () => { S.slots = await G.Save.listSlots(); UI.render(); });
   UI.on('del-slot', async d => { await G.Save.deleteSlot(d.slot); S.slots = await G.Save.listSlots(); UI.render(); });
   UI.on('export', () => { S.exportText = G.Save.serialize(W()); UI.render(); });

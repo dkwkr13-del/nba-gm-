@@ -9,6 +9,8 @@ function test(name, fn) {
   try { const info = fn(); results.push({ name, ok: true, info: info || '', ms: Date.now() - t0 }); }
   catch (e) { results.push({ name, ok: false, info: e.message, ms: Date.now() - t0 }); }
 }
+const asyncTests = [];
+function testAsync(name, fn) { asyncTests.push({ name, fn }); }
 function assert(c, msg) { if (!c) throw new Error(msg); }
 const newWorld = (seed = 't1', tid = 'BOS', mode = 'real') => { const w = G.Game.newGame({ seed, userTid: tid, mode }); w.settings.notify = { injuries: false, offers: false, owner: false, draft: false }; w.settings.autoDraftUser = true; return w; };
 const startSeason = w => { G.AI.fillRoster(w, w.userTid, 14); G.AI.trimRoster(w, w.userTid, 15); const r = G.Game.startRegularSeason(w); assert(r.ok, 'season start failed: ' + (r.errors || []).join()); };
@@ -737,8 +739,78 @@ test('Trade hard cap: a team taking back more salary than it sends is hard-cappe
   return `${w.teams[A].abbr} hard-capped (took ${(G.CBA.salaryIn(pb.contract, w.season) / 1e6).toFixed(2)}M for ${(sa / 1e6).toFixed(2)}M)`;
 });
 
+// ---------------------------------------------------------------- long-run storage & performance (F)
+test('Save v2: compact codec round-trips exactly; a v1 save (keyed stats) migrates; codec is smaller than v1', () => {
+  const w = newWorld('v2'); startSeason(w); G.Game.advance(w, { days: 20 });
+  const v2 = G.Save.serialize(w);
+  const back = G.Save.deserialize(v2);
+  assert(G.Save.serialize(back) === v2, 'v2 round-trip changed data');
+  // build a v1 save the way v0.1–0.7 wrote it: plain JSON of the world, save version 1
+  G.syncRng(w); const legacy = JSON.parse(JSON.stringify(w)); legacy.version = { ...legacy.version, save: 1 };
+  const v1 = JSON.stringify(legacy);
+  const m = G.Save.deserialize(v1);
+  assert(m.version.migratedFrom === 1 && m.version.save === G.VERSION.save, 'migration metadata');
+  const pid = Object.keys(w.players).find(id => w.players[id].stats.length);
+  assert(JSON.stringify(m.players[pid].stats) === JSON.stringify(w.players[pid].stats), 'migrated stats differ');
+  assert(v2.length < v1.length * 0.97, `codec not smaller (${v2.length} vs ${v1.length})`);
+  return `v1 ${(v1.length / 1e6).toFixed(2)}MB → v2 ${(v2.length / 1e6).toFixed(2)}MB`;
+});
+
+testAsync('Save gzip: compressed slot data round-trips and is ≥4x smaller', async () => {
+  const w = newWorld('gz'); startSeason(w); G.Game.advance(w, { days: 10 });
+  const txt = G.Save.serialize(w);
+  const gz = await G.Save.gzip(txt);
+  assert(gz, 'CompressionStream unavailable');
+  const back = await G.Save.gunzip(gz);
+  assert(back === txt, 'gzip round-trip mismatch');
+  assert(gz.length * 4 <= txt.length, `ratio only ${(txt.length / gz.length).toFixed(1)}x`);
+  const w2 = G.Save.deserialize(back); assert(G.Validate.full(w2).ok, 'integrity');
+  return `${(txt.length / 1e6).toFixed(2)}MB → ${(gz.length / 1e6).toFixed(3)}MB (${(txt.length / gz.length).toFixed(1)}x)`;
+});
+
+test('Compaction: archived retirees keep history (stats, awards, peak) and no reference points to a purged player', () => {
+  const w = newWorld('cmp');
+  w.settings.autoDraftUser = true;
+  for (let s = 0; s < 3; s++) {
+    startSeason(w);
+    let g = 0; while (w.phase !== 'draft' && g++ < 100) { G.Game.advance(w, { until: 'playoffs-end' }); if (w.gm.fired && w.jobOffers) G.Owner.takeJob(w, w.jobOffers[0]); }
+    G.Game.advance(w, { until: 'event' }); while (w.phase === 'freeagency') G.Game.advance(w, { until: 'event' });
+    if (w.gm.fired && w.jobOffers) G.Owner.takeJob(w, w.jobOffers[0]);
+  }
+  const arch = Object.values(w.players).filter(p => p.archived);
+  assert(arch.length > 10, 'nothing archived');
+  for (const p of arch) { assert(!p.attrs && !p.hidden && p.peak && Array.isArray(p.stats), 'archived player shape'); }
+  const withStats = arch.filter(p => p.stats.length);
+  assert(withStats.length > 0, 'archived players lost their stats');
+  // references
+  for (const d of w.history.drafts) for (const r of d.results) assert(w.players[r.pid], 'draft history points to purged player');
+  for (const a of w.history.awards) for (const x of a.list) assert(w.players[x.pid], 'award points to purged player');
+  for (const t of Object.values(w.trades)) for (const id of Object.keys(t.dest)) if (id.startsWith('P')) assert(w.players[id], 'trade points to purged player');
+  for (const id of w.freeAgents) assert(w.players[id], 'FA list points to purged player');
+  // UI-facing helpers must not throw on archived players
+  for (const p of arch.slice(0, 20)) { G.Scouting.report(w, w.userTid, p); G.Players.archetype(p.attrs, p.pos); G.Scouting.obsPotential(w, w.userTid, p); }
+  assert(G.Validate.full(w).ok, 'integrity');
+  const rb = G.Save.deserialize(G.Save.serialize(w)); assert(Object.keys(rb.players).length === Object.keys(w.players).length, 'save lost players');
+  return `archived ${arch.length} (with stats ${withStats.length}), players ${Object.keys(w.players).length}, save ${(G.Save.serialize(w).length / 1e6).toFixed(2)}MB`;
+});
+
+test('Performance budget: one regular season + offseason under 15s (Node); FA AI day under 150ms', () => {
+  const w = newWorld('perf'); w.settings.autoDraftUser = true;
+  const t0 = Date.now(); startSeason(w);
+  let g = 0; while (w.phase !== 'draft' && g++ < 100) G.Game.advance(w, { until: 'playoffs-end' });
+  G.Game.advance(w, { until: 'event' });
+  const fa0 = Date.now(); G.FA.faDay(w); const faMs = Date.now() - fa0;
+  while (w.phase === 'freeagency') G.Game.advance(w, { until: 'event' });
+  const sec = (Date.now() - t0) / 1000;
+  assert(sec < 15, `season took ${sec}s`); assert(faMs < 150, `FA day ${faMs}ms`);
+  return `season+offseason ${sec.toFixed(1)}s, FA day ${faMs}ms`;
+});
+
 // ---------------------------------------------------------------- report
+(async () => {
+for (const t of asyncTests) { const t0 = Date.now(); try { const info = await t.fn(); results.push({ name: t.name, ok: true, info: info || '', ms: Date.now() - t0 }); } catch (e) { results.push({ name: t.name, ok: false, info: e.message, ms: Date.now() - t0 }); } }
 let pass = 0;
 for (const r of results) { console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}  (${r.ms}ms)${r.info ? '\n      ' + r.info : ''}`); if (r.ok) pass++; }
 console.log(`\n${pass}/${results.length} passed`);
 process.exit(pass === results.length ? 0 : 1);
+})();
