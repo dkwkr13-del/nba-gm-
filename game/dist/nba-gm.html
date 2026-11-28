@@ -237,7 +237,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
 
   // Append-only ledger of confirmed events. Corrections are new entries of kind 'audit'.
   function ledger(world, kind, data) {
-    const e = { id: nextId(world, 'E'), seq: world.ledger.length, season: world.season, day: world.day, phase: world.phase, kind, ...data };
+    const e = { id: nextId(world, 'E'), seq: world.ledger.length, season: world.season, day: world.day, phase: world.phase, ...data, kind }; // kind always wins (payload fields must not clobber it)
     world.ledger.push(e);
     return e;
   }
@@ -2126,7 +2126,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
         opt.result = exercise ? 'exercised' : 'declined';
         if (!exercise) { p.contract.end = old; p.contract.salaries = p.contract.salaries.slice(0, old - p.contract.start + 1); news(world, `${world.teams[p.tid].abbr}, ${p.name}의 팀 옵션 거부`, { teams: [p.tid], tag: 'contract' }); }
       }
-      ledger(world, 'option', { pid: p.id, tid: p.tid, season: next, kind: opt.kind, result: opt.result });
+      ledger(world, 'option', { pid: p.id, tid: p.tid, optSeason: next, optKind: opt.kind, result: opt.result });
     }
     // 3) Expiring contracts → free agency (Bird rights retained by last team)
     for (const tid of Object.keys(world.teams)) {
@@ -3540,7 +3540,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     sc.status = 'resolved'; sc.choice = key; sc.result = result;
     world.inbox.forEach(i => { if (i.scene === sc.id) i.read = true; });
     world.decisions.push({ season: world.season, day: world.day, kind: 'scene', text: `${sc.title} → ${sc.options.find(o => o.key === key).label}` });
-    ledger(world, 'scene', { scene: sc.id, kind: sc.kind, choice: key });
+    ledger(world, 'scene', { scene: sc.id, sceneKind: sc.kind, choice: key });
     return { ok: true, result };
   }
 
@@ -4086,7 +4086,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   const KIND_KO = { expansion: '확장 드래프트', dispersal: '분산 드래프트' };
   function createDraft(world, d) {
     world.specialDraft = { id: nextId(world, 'SD'), done: false, cursor: 0, picks: [], taken: [], ...d };
-    ledger(world, 'special-draft', { kind: d.kind, turns: d.order.length });
+    ledger(world, 'special-draft', { draftKind: d.kind, turns: d.order.length });
     return world.specialDraft;
   }
   function candidates(world, sd) {

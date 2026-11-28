@@ -143,7 +143,7 @@
         opt.result = exercise ? 'exercised' : 'declined';
         if (!exercise) { p.contract.end = old; p.contract.salaries = p.contract.salaries.slice(0, old - p.contract.start + 1); news(world, `${world.teams[p.tid].abbr}, ${p.name}의 팀 옵션 거부`, { teams: [p.tid], tag: 'contract' }); }
       }
-      ledger(world, 'option', { pid: p.id, tid: p.tid, season: next, kind: opt.kind, result: opt.result });
+      ledger(world, 'option', { pid: p.id, tid: p.tid, optSeason: next, optKind: opt.kind, result: opt.result });
     }
     // 3) Expiring contracts → free agency (Bird rights retained by last team)
     for (const tid of Object.keys(world.teams)) {

@@ -10,7 +10,7 @@
   const KIND_KO = { expansion: '확장 드래프트', dispersal: '분산 드래프트' };
   function createDraft(world, d) {
     world.specialDraft = { id: nextId(world, 'SD'), done: false, cursor: 0, picks: [], taken: [], ...d };
-    ledger(world, 'special-draft', { kind: d.kind, turns: d.order.length });
+    ledger(world, 'special-draft', { draftKind: d.kind, turns: d.order.length });
     return world.specialDraft;
   }
   function candidates(world, sd) {

@@ -65,7 +65,7 @@
 
   // Append-only ledger of confirmed events. Corrections are new entries of kind 'audit'.
   function ledger(world, kind, data) {
-    const e = { id: nextId(world, 'E'), seq: world.ledger.length, season: world.season, day: world.day, phase: world.phase, kind, ...data };
+    const e = { id: nextId(world, 'E'), seq: world.ledger.length, season: world.season, day: world.day, phase: world.phase, ...data, kind }; // kind always wins (payload fields must not clobber it)
     world.ledger.push(e);
     return e;
   }

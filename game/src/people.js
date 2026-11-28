@@ -208,7 +208,7 @@
     sc.status = 'resolved'; sc.choice = key; sc.result = result;
     world.inbox.forEach(i => { if (i.scene === sc.id) i.read = true; });
     world.decisions.push({ season: world.season, day: world.day, kind: 'scene', text: `${sc.title} → ${sc.options.find(o => o.key === key).label}` });
-    ledger(world, 'scene', { scene: sc.id, kind: sc.kind, choice: key });
+    ledger(world, 'scene', { scene: sc.id, sceneKind: sc.kind, choice: key });
     return { ok: true, result };
   }
 
