@@ -3917,11 +3917,11 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const lg = L(world), n = nTeams(world);
     if (lg.expansion && lg.expansion.status === 'announced') return;
     const last = Math.max(0, ...(lg.expansionHistory || (lg.expansion ? [lg.expansion] : [])).map(e => e.season || 0), lg.lastContraction || 0);
-    if (n >= MAX_TEAMS || world.season < 2032 || world.season - last < 7) return;
+    if (n >= MAX_TEAMS || world.season < 2032 || world.season - last < (n >= 32 ? 12 : 7)) return; // later waves get rarer (market saturation)
     const k = n % 2 ? 1 : 2;
     const pool = availableCities(world); if (pool.length < k) return;
     const rng = G.rngOf(world);
-    if (!rng.chance(n < 30 ? 0.5 : world.season >= 2038 ? 0.4 : 0.22)) return;
+    if (!rng.chance(n < 30 ? 0.5 : n >= 32 ? 0.12 : world.season >= 2038 ? 0.4 : 0.22)) return;
     const pick = [];
     const left = pool.slice();
     for (let i = 0; i < k; i++) { const c = rng.weighted(left, x => (x.market + 1) * (x.left ? 1.6 : 1)); pick.push(c); left.splice(left.indexOf(c), 1); }
