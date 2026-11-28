@@ -25,7 +25,7 @@
     return msg;
   }
   const owner = w => { const t = w.teams[w.userTid]; return { name: t && t.owner ? t.owner.name : '구단주', role: '구단주', tid: w.userTid }; };
-  const gmOf = (w, tid) => { const t = w.teams[tid]; const g = t && w.gms && w.gms[t.gmId]; return { name: g ? g.name : `${t ? t.abbr : tid} 프런트`, role: `${t ? t.name : tid} 단장`, tid }; };
+  const gmOf = (w, tid) => { const t = w.teams[tid]; const g = t && w.gms && w.gms[t.gmId]; const st = G.GMNet ? G.GMNet.style(w, tid) : null; return { name: g ? g.name : `${t ? t.abbr : tid} 프런트`, role: `${t ? t.name : tid} 단장${st ? ` · ${st.label}` : ''}`, tid }; };
   const coach = w => { const t = w.teams[w.userTid]; const c = t && w.coaches[t.coachId]; return { name: c ? c.name : '코칭스태프', role: '감독' }; };
   const LEAGUE = { name: '리그 사무국', role: '커미셔너 오피스' };
 
@@ -152,7 +152,7 @@
   // ------------------------------------------------------------ replies
   // Each reply-able letter carries replyKind + data; HANDLERS apply the chosen answer and return a one-line result.
   const clampT = v => Math.max(0, Math.min(100, v));
-  const rel = (world, tid, key, d) => { const t = world.teams[tid]; if (!t) return; t.relations = t.relations || {}; t.relations[key] = Math.max(-5, Math.min(5, (t.relations[key] || 0) + d)); };
+  const rel = (world, tid, key, d, note) => { const t = world.teams[tid]; if (!t) return; if (key === world.userTid && G.GMNet) return G.GMNet.log(world, tid, 'mail', note || '편지 답장', d); t.relations = t.relations || {}; t.relations[key] = Math.max(-5, Math.min(5, (t.relations[key] || 0) + d)); };
   const HANDLERS = {
     // agent asks about an extension for a player in the last year of his deal
     ext(world, m, key, auto) {
@@ -172,17 +172,17 @@
         if (world.phase === 'regular' && world.day > world.calendar.tradeDeadline) return '트레이드 마감이 지나 협상할 수 없습니다.';
         const rng = G.rngOf(world);
         const t = G.Trade.buildPackage(world, buyer, u, rng, { initiator: buyer, targetPid: p.id });
-        if (!t) { rel(world, buyer, u, 1); return `${world.teams[buyer].abbr}: "지금은 맞는 조합을 못 찾겠군요. 나중에 다시 연락하죠."`; }
+        if (!t) { rel(world, buyer, u, 1, '문의에 성의 있게 응답'); return `${world.teams[buyer].abbr}: "지금은 맞는 조합을 못 찾겠군요. 나중에 다시 연락하죠."`; }
         t.status = 'awaiting-user'; t.expires = { season: world.season, day: Math.max(0, world.day) + 4 }; t.history.push({ day: world.day, actor: buyer, action: 'propose' });
         G.Trade.reserve(world, t, true);
         world.inbox.push({ id: nextId(world, 'I'), kind: 'trade-offer', trade: t.id, text: `${world.teams[buyer].name}의 ${p.name} 영입 제안 도착 (문의 후속)`, stop: false, day: world.day, season: world.season });
-        rel(world, buyer, u, 1);
+        rel(world, buyer, u, 1, '문의에 응해 협상 시작');
         return `${world.teams[buyer].abbr}가 구체적인 제안을 보냈습니다. 협상함에서 검토하세요.`;
       }
-      if (key === 'B') { rel(world, buyer, u, auto ? -1 : 0); if (!auto && p && p.tid === u) p.morale = Math.min(100, (p.morale || 50) + 3); return auto ? `답장이 없어 ${world.teams[buyer].abbr}는 관심을 접었습니다(관계 소폭 하락).` : `"${p ? p.name : '선수'}는 비매물입니다." — 소식을 들은 선수의 기분이 조금 좋아졌습니다.`; }
+      if (key === 'B') { rel(world, buyer, u, auto ? -1 : 0, auto ? '문의 무응답' : '비매물 통보'); if (!auto && p && p.tid === u) p.morale = Math.min(100, (p.morale || 50) + 3); return auto ? `답장이 없어 ${world.teams[buyer].abbr}는 관심을 접었습니다(관계 소폭 하락).` : `"${p ? p.name : '선수'}는 비매물입니다." — 소식을 들은 선수의 기분이 조금 좋아졌습니다.`; }
       const cand = world.teamRoster[u].map(id => world.players[id]).filter(q => q.id !== m.data.pid && q.contract && q.contract.type !== 'twoway').sort((a, b) => G.Value.playerValue(world, u, a) - G.Value.playerValue(world, u, b)).slice(2, 4);
       for (const q of cand) if (!(world.teams[u].tradeBlock || []).includes(q.id)) G.Market.toggleUserBlock(world, q.id);
-      rel(world, buyer, u, 1);
+      rel(world, buyer, u, 1, '대안 선수 제시');
       return `대안으로 ${cand.map(q => q.name).join(', ')}을(를) 트레이드 블록에 올렸습니다.`;
     },
     // owner: luxury tax question
@@ -231,14 +231,14 @@
       const p = world.players[m.data.pid]; if (!p || p.tid !== world.userTid) return '선수가 더 이상 우리 소속이 아닙니다.';
       if (key === 'A') { p.retireNudge = { season: world.season, d: -0.25 }; mood(p, 4); return `${p.name}: "그 말이 큰 힘이 됩니다. 한 시즌 더 생각해 보겠습니다." — 은퇴 가능성 하락`; }
       if (key === 'B') { p.retireNudge = { season: world.season, d: 0.25 }; chem(world, 2, 60); return `${p.name}: "고맙습니다. 남은 경기를 마지막처럼 뛰겠습니다." — 케미 +2(은퇴 가능성 상승)`; }
-      p.retireNudge = { season: world.season, d: -0.15 }; p.mentor = world.season; chem(world, 3, 60); for (const q of ourRoster(world)) if (q.age <= 23 && q.id !== p.id) mood(q, 3);
+      p.retireNudge = { season: world.season, d: -0.15 }; const mr = G.DevProgram.setMentor(world, world.userTid, p.id); if (!mr.ok) { p.mentor = world.season; p.mentorFrac = 0.3; } chem(world, 3, 60); for (const q of ourRoster(world)) if (q.age <= 23 && q.id !== p.id) mood(q, 3);
       return `${p.name}: "젊은 선수들을 돕는 건 저도 원하던 일입니다." — 멘토 역할, 케미 +3, 유망주 기분 +3`;
     },
     'player-dev'(world, m, key) {
       const p = world.players[m.data.pid]; if (!p || p.tid !== world.userTid) return '선수가 더 이상 우리 소속이 아닙니다.';
       const t = world.teams[world.userTid];
       if (key === 'A') { t.roleOverrides = t.roleOverrides || {}; t.roleOverrides[p.id] = (t.roleOverrides[p.id] || 0) + 4; mood(p, 6); return `감독에게 ${p.name}의 출전 비중을 늘리도록 요청했습니다(최종 결정은 감독). 선수 기분 +6`; }
-      if (key === 'B') { mood(p, p.personality.work >= 60 ? 2 : -1); p.devFocus = world.season; return `${p.name}에게 개인 훈련 계획을 주었습니다(시즌 뒤 성장에 반영). ${p.personality.work >= 60 ? '선수가 의욕을 보였습니다.' : '선수는 시큰둥한 반응입니다.'}`; }
+      if (key === 'B') { const r = G.DevProgram.setFocus(world, world.userTid, p.id, true); if (!r.ok) { mood(p, -1); return `훈련 계획을 줄 수 없었습니다: ${r.error}`; } mood(p, p.personality.work >= 60 ? 2 : -1); return `${p.name}에게 개인 훈련 계획을 주었습니다(시즌 뒤 성장에 반영). ${p.personality.work >= 60 ? '선수가 의욕을 보였습니다.' : '선수는 시큰둥한 반응입니다.'}`; }
       mood(p, (p.personality.ego || 50) > 60 ? -6 : -4); return `${p.name}: "...알겠습니다." — 선수 기분 하락`;
     },
     'player-conflict'(world, m, key, auto) {
@@ -313,7 +313,7 @@
       const top = roster.filter(p => p.contract && p.contract.type !== 'twoway' && !(p.injury && p.injury.days > 15)).sort((a, b) => G.Value.playerValue(world, u, b) - G.Value.playerValue(world, u, a)).slice(0, 6);
       const p = top[Math.floor(G.hash01('inq-p', u, S, blk) * top.length)];
       const buyers = Object.keys(world.teams).filter(x => x !== u && world.teams[x].strategy !== 'rebuild');
-      const buyer = buyers[Math.floor(G.hash01('inq-b', u, S, blk) * buyers.length)];
+      const buyer = G.GMNet ? G.GMNet.pickWeighted(buyers, x => G.GMNet.callWeight(world, x), G.hash01('inq-b', u, S, blk)) : buyers[Math.floor(G.hash01('inq-b', u, S, blk) * buyers.length)];
       if (p && buyer) send(world, { cat: 'market', from: gmOf(world, buyer), subject: `${p.name}에 대한 문의`, replyKind: 'inquiry', data: { pid: p.id, buyer }, expires: exp(5), defaultKey: 'B',
         body: [`${world.teams[buyer].name}입니다. ${p.name}을(를) 눈여겨보고 있습니다.`, '공식 제안 전에 협상 여지가 있는지 알고 싶습니다. 닷새 안에 답이 없으면 관심을 접겠습니다.'],
         replies: [{ key: 'A', label: '조건을 들어보겠다', effect: '상대가 구체적 트레이드 제안을 보냄(협상함)' }, { key: 'B', label: '비매물이다', effect: '선수 기분 +3, 상대 관계 변화 없음' }, { key: 'C', label: '다른 선수라면 가능하다', effect: '하위 가치 선수 2명을 트레이드 블록에 등록, 상대 관계 +1' }] });

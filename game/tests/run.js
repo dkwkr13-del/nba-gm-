@@ -1228,6 +1228,53 @@ test('Mentor & training plan feed development: controlled same-seed experiment s
   return `per season: base +${base.ovr.toFixed(2)} OVR · training plan +${dF.toFixed(2)} · mentor(${vet.personality.leadership}) +${dM.toFixed(2)} OVR, IQ attrs +${(mentor.iq - base.iq).toFixed(2)}`;
 });
 
+test('Development program: slots = staff+1, age rules, deadline lock, pro-rata mid-season, cost in finances; AI clubs plan by strategy', () => {
+  const w = newWorld('devprog', 'OKC'); const u = w.userTid, t = w.teams[u], D = G.DevProgram;
+  t.staff.development = 2;
+  const young = w.teamRoster[u].map(id => w.players[id]).filter(p => p.age <= 25);
+  let ok = 0; for (const p of young) if (D.setFocus(w, u, p.id, true).ok) ok++;
+  assert(ok === Math.min(3, young.length) && D.plans(w, u).length === ok, `slots not enforced (${ok})`);
+  const old = w.teamRoster[u].map(id => w.players[id]).find(p => p.age > 25);
+  if (old) assert(!D.setFocus(w, u, old.id, true).ok, 'plan allowed for 26+');
+  const kid = w.teamRoster[u].map(id => w.players[id]).find(p => p.age < 30); assert(!D.setMentor(w, u, kid.id).ok, 'young mentor allowed');
+  const vet = w.teamRoster[u].map(id => w.players[id]).find(p => p.age >= 30); if (vet) assert(D.setMentor(w, u, vet.id).ok && D.mentor(w, u).id === vet.id, 'mentor not set');
+  startSeason(w); G.Game.advance(w, { days: 60 });
+  const extra = young.find(p => p.devFocus !== w.season);
+  D.setFocus(w, u, young[0].id, false);
+  if (extra) { const r = D.setFocus(w, u, extra.id, true); assert(r.ok && extra.devFocusFrac < 1 && extra.devFocusFrac > 0.3, 'mid-season pro-rata missing'); }
+  w.day = w.calendar.tradeDeadline + 1; assert(!D.setFocus(w, u, young[0].id, true).ok && D.locked(w), 'not locked after deadline');
+  // AI planning by strategy
+  const reb = Object.keys(w.teams).find(x => x !== u && w.teams[x].strategy === 'rebuild'), con = Object.keys(w.teams).find(x => x !== u && w.teams[x].strategy === 'contend');
+  const nReb = reb ? D.plans(w, reb).length : -1, nCon = con ? D.plans(w, con).length : -1;
+  if (reb) assert(nReb >= 1 && nReb <= D.slots(w, reb), 'rebuild club has no plans');
+  if (con) assert(nCon <= 1, 'contender over-invests');
+  // cost booked with staff expenses
+  const cost = D.cost(w, u); const before = t.finances.history.length; G.History.finances(w);
+  const row = t.finances.history[before]; assert(row.staff === (t.staff.scouting + t.staff.medical + t.staff.development) * 2.5e6 + cost, 'plan cost not in finances');
+  return `user plans ${D.plans(w, u).length}/${D.slots(w, u)} (cost ${G.util.fmtM(cost)}), mid-season frac ${extra ? extra.devFocusFrac.toFixed(2) : '—'}; AI: rebuild ${reb}=${nReb}, contend ${con}=${nCon}`;
+});
+
+test('GM network: styles from risk/philosophy change acceptance margins and call frequency; relations build from trades, rejections and letters', () => {
+  const w = newWorld('gmnet'); const u = w.userTid, N = G.GMNet;
+  const others = Object.keys(w.teams).filter(x => x !== u);
+  const styles = new Set(others.map(x => N.style(w, x).tone)); assert(styles.size >= 2, 'no style variety');
+  const a = others[0], g = N.gm(w, a);
+  g.risk = 0.9; const mAgg = N.margin(w, a, u); g.risk = 0.1; const mCon = N.margin(w, a, u);
+  assert(mCon - mAgg > 0.012, `conservative should demand more (${mAgg} vs ${mCon})`);
+  g.risk = 0.5; const w0 = N.callWeight(w, a); N.log(w, a, 'test', '좋은 거래', 3); const w1 = N.callWeight(w, a);
+  assert(w1 > w0 * 1.4 && N.rel(w, a) === 3 && g.history.length === 1, 'relation does not drive call weight/history');
+  // rejection of an AI offer lowers the relation and is logged
+  startSeason(w); G.Game.advance(w, { days: 5 });
+  let t = null; for (let i = 0; i < 40 && !t; i++) t = G.Trade.aiOfferToUser(w);
+  if (t) { const r0 = N.rel(w, t.initiator); G.Trade.userReject(w, t.id); assert(N.rel(w, t.initiator) === Math.max(-5, r0 - 0.25) && N.gm(w, t.initiator).history.slice(-1)[0].kind === 'rejected', 'rejection not logged'); }
+  // letters: answering an inquiry with alternatives builds the relation through the network log
+  const buyer = others[1]; const p = w.players[w.teamRoster[u][0]];
+  const m = G.Mail.send(w, { cat: 'market', subject: 'x', replyKind: 'inquiry', data: { pid: p.id, buyer }, expires: { season: w.season, day: w.day + 5 }, defaultKey: 'B', replies: [{ key: 'A', label: 'a' }, { key: 'B', label: 'b' }, { key: 'C', label: 'c' }] });
+  const rb = N.rel(w, buyer); G.Mail.reply(w, m.id, 'C'); assert(N.rel(w, buyer) === rb + 1 && N.gm(w, buyer).history.slice(-1)[0].kind === 'mail', 'letter not in network history');
+  const w2 = G.Save.deserialize(G.Save.serialize(w)); assert(w2.gms[N.gm(w, buyer).id].history.length === N.gm(w, buyer).history.length, 'history lost on save');
+  return `styles ${[...styles].join('/')}; margin aggressive ${mAgg.toFixed(3)} vs conservative ${mCon.toFixed(3)}; call weight ×${(w1 / w0).toFixed(2)} at rel +3${t ? '; rejection logged' : ''}`;
+});
+
 test('Expansion: vote → expansion draft (8 protected, ≤1 per team) → 32-team realigned league plays a full season, 64-pick draft, valid & saved', () => {
   const w = newWorld('exp'); const lg = G.League.ensure(w);
   const ex = G.League.EXPANSION_POOL.slice(0, 2).map(x => x.abbr);

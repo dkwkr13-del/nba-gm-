@@ -219,6 +219,39 @@
     return true;
   }
 
+  // ------------------------------------------------------------ GM network: style from each GM's risk/philosophy, a relationship
+  // with the user's front office (team.relations[userTid], −5..5) and an interaction history that explains it.
+  const PHIL_KO = { analytics: '분석형', 'old-school': '전통형', 'player-dev': '육성형', 'star-hunter': '스타 수집형', value: '가성비형' };
+  const GMNet = {
+    gm(world, tid) { const t = world.teams[tid]; return t && world.gms ? world.gms[t.gmId] : null; },
+    style(world, tid) {
+      const g = GMNet.gm(world, tid); if (!g) return { key: 'unknown', label: '—', risk: 0.5 };
+      const tone = g.risk >= 0.65 ? '공격적' : g.risk <= 0.35 ? '보수적' : '균형형';
+      return { key: g.philosophy, tone, label: `${tone} · ${PHIL_KO[g.philosophy] || g.philosophy}`, risk: g.risk, skill: g.skill };
+    },
+    rel(world, tid) { const t = world.teams[tid]; return t && t.relations ? (t.relations[world.userTid] || 0) : 0; },
+    log(world, tid, kind, note, delta = 0) {
+      const t = world.teams[tid]; if (!t || tid === world.userTid) return;
+      t.relations = t.relations || {};
+      if (delta) t.relations[world.userTid] = clamp((t.relations[world.userTid] || 0) + delta, -5, 5);
+      const g = GMNet.gm(world, tid); if (!g) return;
+      (g.history = g.history || []).push({ season: world.season, day: world.day, kind, note, delta, rel: +(t.relations[world.userTid] || 0).toFixed(2) });
+      if (g.history.length > 40) g.history.splice(0, g.history.length - 40);
+    },
+    // how likely this GM is to call us: risk appetite, relationship, and whether they are buying at all
+    callWeight(world, tid) {
+      const t = world.teams[tid], st = GMNet.style(world, tid);
+      return Math.max(0.05, (0.4 + st.risk) * (1 + GMNet.rel(world, tid) / 5) * (t && t.strategy === 'rebuild' ? 0.5 : 1));
+    },
+    // extra acceptance margin a GM demands (positive = harder to deal with)
+    margin(world, tid, initiator) {
+      const g = GMNet.gm(world, tid); if (!g) return 0;
+      return (0.5 - g.risk) * 0.02 + (g.philosophy === 'analytics' && initiator === world.userTid ? 0.006 : 0);
+    },
+    pickWeighted(list, wfn, h) { const ws = list.map(wfn), tot = ws.reduce((a, b) => a + b, 0); let x = h * tot; for (let i = 0; i < list.length; i++) { x -= ws[i]; if (x <= 0) return list[i]; } return list[list.length - 1]; },
+  };
+  G.GMNet = GMNet;
+
   G.AI = { assessStrategy, dailyAI, fillRoster, trimRoster, renounceHolds, coachCarousel, fireCoach, hireBestCoach, label };
   G.Owner = { setGoals, evaluateGM, fireUserGM, openJobs, takeJob };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

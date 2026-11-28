@@ -74,7 +74,7 @@
       const rev = Math.round((210e6 + t.market * 38e6) * (0.8 + t.fanHype * 0.45) * (CBA.rules(world).cap / 154647000) * revF * (G.Franchise ? G.Franchise.attendance(world, t).mult : 1));
       const pay = Math.round(CBA.payroll(world, tid) * gf);
       const tax = CBA.luxuryTax(world, tid);
-      const staff = (t.staff.scouting + t.staff.medical + t.staff.development) * 2.5e6;
+      const staff = (t.staff.scouting + t.staff.medical + t.staff.development) * 2.5e6 + (G.DevProgram ? G.DevProgram.cost(world, tid) : 0); // incl. development-program plans
       const net = rev - pay - tax - staff - 40e6;
       t.finances.history.push({ season: world.season, revenue: rev, payroll: pay, tax, staff, net });
       t.finances.cash += net;

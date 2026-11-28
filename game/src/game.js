@@ -25,6 +25,7 @@
     const probs = userRosterProblems(world);
     if (probs.length) return { ok: false, errors: probs };
     for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) { G.AI.fillRoster(world, tid, 14); G.AI.trimRoster(world, tid, 15); }
+    if (G.DevProgram) for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) G.DevProgram.aiPlan(world, tid);
     world.phase = 'regular'; world.day = 0;
     if (G.Franchise) G.Franchise.exhibitions(world);
     if (G.Market) G.Market.updateAIBlocks(world);

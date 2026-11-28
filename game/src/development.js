@@ -27,9 +27,9 @@
     const minF = age <= 24 ? clamp(0.75 + min / 2400, 0.75, 1.25) : 1;
     const work = (p.personality.work - 50) / 100;
     // GM decisions from the mailbox: an individual training plan (scaled by work ethic) and a veteran mentor on the roster
-    const focus = p.devFocus === world.season && age <= 25 ? 0.08 + 0.1 * (p.personality.work / 100) : 0;
+    const focus = p.devFocus === world.season && age <= 25 ? (0.08 + 0.1 * (p.personality.work / 100)) * (p.devFocusFrac || 1) : 0;
     const mentor = age <= 23 && p.tid ? (world.teamRoster[p.tid] || []).map(id => world.players[id]).find(m => m && m.id !== p.id && m.mentor === world.season && m.tid === p.tid) : null;
-    const mentorF = mentor ? (0.05 + 0.08 * (mentor.personality.leadership / 100)) * (0.6 + 0.8 * (p.personality.coachable / 100)) : 0;
+    const mentorF = mentor ? (0.05 + 0.08 * (mentor.personality.leadership / 100)) * (0.6 + 0.8 * (p.personality.coachable / 100)) * (mentor.mentorFrac || 1) : 0;
     const env = 1 + (devStaff - 3) * 0.06 + (coachQ - 55) / 400 + work * 0.5 + focus + mentorF;
     if (focus || mentor) p.devNotes = (p.devNotes || []).concat([{ season: world.season, focus: !!focus, mentor: mentor ? mentor.name : null, envBonus: +(focus + mentorF).toFixed(3) }]).slice(-6);
     const pot = p.hidden.potential || before;
@@ -47,7 +47,7 @@
       if (ath && age >= p.hidden.agingAthletic) d -= 1.3 + (age - p.hidden.agingAthletic) * 0.7 + (age >= 30 ? Math.min(0.8, poMin / 900) : 0); // deep playoff runs wear veterans down
       if (!ath && age >= p.hidden.agingSkill) d -= 0.7 + (age - p.hidden.agingSkill) * 0.5;
       if (['biq', 'siq', 'pass', 'diq', 'ft'].includes(k) && age >= 25 && age <= 28) d += 0.25; // IQ keeps growing
-      if (mentor && ['biq', 'siq', 'diq', 'pass'].includes(k)) d += 0.3 * (mentor.personality.leadership / 100) + 0.1; // a mentor passes on reads and habits
+      if (mentor && ['biq', 'siq', 'diq', 'pass'].includes(k)) d += (0.3 * (mentor.personality.leadership / 100) + 0.1) * (mentor.mentorFrac || 1); // a mentor passes on reads and habits
       if (ath && age <= 23) d += 0.4;
       // recurring knee damage erodes explosiveness
       if (ath && (p.hidden.durability.kneeL < 50 || p.hidden.durability.kneeR < 50)) d -= 0.6;
@@ -201,5 +201,54 @@
     ledger(world, 'season-rollover', { compact: cmp, from: old, to: next, avgDelta: deltas.length ? deltas.reduce((a, b) => a + b, 0) / deltas.length : 0 });
   }
 
+  // ------------------------------------------------------------ development program (training plans + one mentor per season)
+  // Slots = development staff level + 1. Each plan costs PLAN_COST (charged with staff expenses at season end).
+  // Changes are allowed from the off-season until the trade deadline; a plan or mentor assigned mid-season counts pro rata.
+  const PLAN_COST = 0.75e6;
+  const DevProgram = {
+    PLAN_COST,
+    slots(world, tid) { const t = world.teams[tid]; return t ? (t.staff.development || 2) + 1 : 0; },
+    plans(world, tid) { return (world.teamRoster[tid] || []).map(id => world.players[id]).filter(p => p.devFocus === world.season); },
+    mentor(world, tid) { return (world.teamRoster[tid] || []).map(id => world.players[id]).find(p => p.mentor === world.season) || null; },
+    locked(world) { return (world.phase === 'regular' && world.calendar && world.day > world.calendar.tradeDeadline) || ['playin', 'playoffs', 'draft'].includes(world.phase); },
+    frac(world) { return world.phase === 'regular' && world.calendar ? clamp(1 - world.day / (world.calendar.regDays || 164), 0.3, 1) : 1; },
+    setFocus(world, tid, pid, on) {
+      const p = world.players[pid];
+      if (!p || p.tid !== tid) return { ok: false, error: '우리 소속 선수가 아닙니다.' };
+      if (DevProgram.locked(world)) return { ok: false, error: '트레이드 마감 이후에는 육성 프로그램을 바꿀 수 없습니다.' };
+      if (on) {
+        if (p.age > 25) return { ok: false, error: '개인 훈련 계획은 25세 이하만 효과가 있습니다.' };
+        if (p.devFocus === world.season) return { ok: true };
+        if (DevProgram.plans(world, tid).length >= DevProgram.slots(world, tid)) return { ok: false, error: `훈련 계획 슬롯(${DevProgram.slots(world, tid)}개, 육성 스태프 수준 + 1)이 가득 찼습니다.` };
+        p.devFocus = world.season; p.devFocusFrac = DevProgram.frac(world);
+      } else if (p.devFocus === world.season) { p.devFocus = null; p.devFocusFrac = null; }
+      return { ok: true };
+    },
+    setMentor(world, tid, pid) {
+      if (DevProgram.locked(world)) return { ok: false, error: '트레이드 마감 이후에는 멘토를 바꿀 수 없습니다.' };
+      const cur = DevProgram.mentor(world, tid);
+      if (!pid) { if (cur) { cur.mentor = null; cur.mentorFrac = null; } return { ok: true }; }
+      const p = world.players[pid];
+      if (!p || p.tid !== tid) return { ok: false, error: '우리 소속 선수가 아닙니다.' };
+      if (p.age < 30) return { ok: false, error: '멘토는 30세 이상 베테랑만 맡을 수 있습니다.' };
+      if (cur && cur.id !== p.id) { cur.mentor = null; cur.mentorFrac = null; }
+      p.mentor = world.season; p.mentorFrac = DevProgram.frac(world);
+      return { ok: true };
+    },
+    cost(world, tid) { return DevProgram.plans(world, tid).length * PLAN_COST; },
+    // AI clubs: rebuilders fill every slot with their best young prospects (as they observe them); retooling clubs use half; contenders one.
+    aiPlan(world, tid) {
+      const t = world.teams[tid]; if (!t || tid === world.userTid) return;
+      const roster = (world.teamRoster[tid] || []).map(id => world.players[id]);
+      for (const p of roster) if (p.devFocus === world.season) p.devFocus = null;
+      const n = t.strategy === 'rebuild' ? DevProgram.slots(world, tid) : t.strategy === 'retool' ? Math.ceil(DevProgram.slots(world, tid) / 2) : 1;
+      const young = roster.filter(p => p.age <= 23 && p.contract && p.contract.type !== 'twoway').map(p => ({ p, pot: G.Scouting.obsPotential(world, tid, p).est })).sort((a, b) => b.pot - a.pot).slice(0, n);
+      for (const x of young) { x.p.devFocus = world.season; x.p.devFocusFrac = 1; }
+      const cur = roster.find(p => p.mentor === world.season);
+      if (!cur && t.strategy !== 'contend' && young.length) { const vet = roster.filter(p => p.age >= 30).sort((a, b) => b.personality.leadership - a.personality.leadership)[0]; if (vet && vet.personality.leadership >= 55) { vet.mentor = world.season; vet.mentorFrac = 1; } }
+    },
+  };
+
+  G.DevProgram = DevProgram;
   G.Dev = { developPlayer, growthBase, rollover, retire, retirementChance, careerTotals };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

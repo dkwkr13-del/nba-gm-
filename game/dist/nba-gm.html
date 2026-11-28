@@ -194,7 +194,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
 </style></head><body><div id="root"><p style="padding:24px">불러오는 중…</p></div><script>// Core utilities: seeded RNG with serializable state, IDs, ledger, helpers.
 (function (G) {
   'use strict';
-  const VERSION = { game: '0.17.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.18.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -2037,9 +2037,9 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const minF = age <= 24 ? clamp(0.75 + min / 2400, 0.75, 1.25) : 1;
     const work = (p.personality.work - 50) / 100;
     // GM decisions from the mailbox: an individual training plan (scaled by work ethic) and a veteran mentor on the roster
-    const focus = p.devFocus === world.season && age <= 25 ? 0.08 + 0.1 * (p.personality.work / 100) : 0;
+    const focus = p.devFocus === world.season && age <= 25 ? (0.08 + 0.1 * (p.personality.work / 100)) * (p.devFocusFrac || 1) : 0;
     const mentor = age <= 23 && p.tid ? (world.teamRoster[p.tid] || []).map(id => world.players[id]).find(m => m && m.id !== p.id && m.mentor === world.season && m.tid === p.tid) : null;
-    const mentorF = mentor ? (0.05 + 0.08 * (mentor.personality.leadership / 100)) * (0.6 + 0.8 * (p.personality.coachable / 100)) : 0;
+    const mentorF = mentor ? (0.05 + 0.08 * (mentor.personality.leadership / 100)) * (0.6 + 0.8 * (p.personality.coachable / 100)) * (mentor.mentorFrac || 1) : 0;
     const env = 1 + (devStaff - 3) * 0.06 + (coachQ - 55) / 400 + work * 0.5 + focus + mentorF;
     if (focus || mentor) p.devNotes = (p.devNotes || []).concat([{ season: world.season, focus: !!focus, mentor: mentor ? mentor.name : null, envBonus: +(focus + mentorF).toFixed(3) }]).slice(-6);
     const pot = p.hidden.potential || before;
@@ -2057,7 +2057,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       if (ath && age >= p.hidden.agingAthletic) d -= 1.3 + (age - p.hidden.agingAthletic) * 0.7 + (age >= 30 ? Math.min(0.8, poMin / 900) : 0); // deep playoff runs wear veterans down
       if (!ath && age >= p.hidden.agingSkill) d -= 0.7 + (age - p.hidden.agingSkill) * 0.5;
       if (['biq', 'siq', 'pass', 'diq', 'ft'].includes(k) && age >= 25 && age <= 28) d += 0.25; // IQ keeps growing
-      if (mentor && ['biq', 'siq', 'diq', 'pass'].includes(k)) d += 0.3 * (mentor.personality.leadership / 100) + 0.1; // a mentor passes on reads and habits
+      if (mentor && ['biq', 'siq', 'diq', 'pass'].includes(k)) d += (0.3 * (mentor.personality.leadership / 100) + 0.1) * (mentor.mentorFrac || 1); // a mentor passes on reads and habits
       if (ath && age <= 23) d += 0.4;
       // recurring knee damage erodes explosiveness
       if (ath && (p.hidden.durability.kneeL < 50 || p.hidden.durability.kneeR < 50)) d -= 0.6;
@@ -2211,6 +2211,55 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     ledger(world, 'season-rollover', { compact: cmp, from: old, to: next, avgDelta: deltas.length ? deltas.reduce((a, b) => a + b, 0) / deltas.length : 0 });
   }
 
+  // ------------------------------------------------------------ development program (training plans + one mentor per season)
+  // Slots = development staff level + 1. Each plan costs PLAN_COST (charged with staff expenses at season end).
+  // Changes are allowed from the off-season until the trade deadline; a plan or mentor assigned mid-season counts pro rata.
+  const PLAN_COST = 0.75e6;
+  const DevProgram = {
+    PLAN_COST,
+    slots(world, tid) { const t = world.teams[tid]; return t ? (t.staff.development || 2) + 1 : 0; },
+    plans(world, tid) { return (world.teamRoster[tid] || []).map(id => world.players[id]).filter(p => p.devFocus === world.season); },
+    mentor(world, tid) { return (world.teamRoster[tid] || []).map(id => world.players[id]).find(p => p.mentor === world.season) || null; },
+    locked(world) { return (world.phase === 'regular' && world.calendar && world.day > world.calendar.tradeDeadline) || ['playin', 'playoffs', 'draft'].includes(world.phase); },
+    frac(world) { return world.phase === 'regular' && world.calendar ? clamp(1 - world.day / (world.calendar.regDays || 164), 0.3, 1) : 1; },
+    setFocus(world, tid, pid, on) {
+      const p = world.players[pid];
+      if (!p || p.tid !== tid) return { ok: false, error: '우리 소속 선수가 아닙니다.' };
+      if (DevProgram.locked(world)) return { ok: false, error: '트레이드 마감 이후에는 육성 프로그램을 바꿀 수 없습니다.' };
+      if (on) {
+        if (p.age > 25) return { ok: false, error: '개인 훈련 계획은 25세 이하만 효과가 있습니다.' };
+        if (p.devFocus === world.season) return { ok: true };
+        if (DevProgram.plans(world, tid).length >= DevProgram.slots(world, tid)) return { ok: false, error: `훈련 계획 슬롯(${DevProgram.slots(world, tid)}개, 육성 스태프 수준 + 1)이 가득 찼습니다.` };
+        p.devFocus = world.season; p.devFocusFrac = DevProgram.frac(world);
+      } else if (p.devFocus === world.season) { p.devFocus = null; p.devFocusFrac = null; }
+      return { ok: true };
+    },
+    setMentor(world, tid, pid) {
+      if (DevProgram.locked(world)) return { ok: false, error: '트레이드 마감 이후에는 멘토를 바꿀 수 없습니다.' };
+      const cur = DevProgram.mentor(world, tid);
+      if (!pid) { if (cur) { cur.mentor = null; cur.mentorFrac = null; } return { ok: true }; }
+      const p = world.players[pid];
+      if (!p || p.tid !== tid) return { ok: false, error: '우리 소속 선수가 아닙니다.' };
+      if (p.age < 30) return { ok: false, error: '멘토는 30세 이상 베테랑만 맡을 수 있습니다.' };
+      if (cur && cur.id !== p.id) { cur.mentor = null; cur.mentorFrac = null; }
+      p.mentor = world.season; p.mentorFrac = DevProgram.frac(world);
+      return { ok: true };
+    },
+    cost(world, tid) { return DevProgram.plans(world, tid).length * PLAN_COST; },
+    // AI clubs: rebuilders fill every slot with their best young prospects (as they observe them); retooling clubs use half; contenders one.
+    aiPlan(world, tid) {
+      const t = world.teams[tid]; if (!t || tid === world.userTid) return;
+      const roster = (world.teamRoster[tid] || []).map(id => world.players[id]);
+      for (const p of roster) if (p.devFocus === world.season) p.devFocus = null;
+      const n = t.strategy === 'rebuild' ? DevProgram.slots(world, tid) : t.strategy === 'retool' ? Math.ceil(DevProgram.slots(world, tid) / 2) : 1;
+      const young = roster.filter(p => p.age <= 23 && p.contract && p.contract.type !== 'twoway').map(p => ({ p, pot: G.Scouting.obsPotential(world, tid, p).est })).sort((a, b) => b.pot - a.pot).slice(0, n);
+      for (const x of young) { x.p.devFocus = world.season; x.p.devFocusFrac = 1; }
+      const cur = roster.find(p => p.mentor === world.season);
+      if (!cur && t.strategy !== 'contend' && young.length) { const vet = roster.filter(p => p.age >= 30).sort((a, b) => b.personality.leadership - a.personality.leadership)[0]; if (vet && vet.personality.leadership >= 55) { vet.mentor = world.season; vet.mentorFrac = 1; } }
+    },
+  };
+
+  G.DevProgram = DevProgram;
   G.Dev = { developPlayer, growthBase, rollover, retire, retirementChance, careerTotals };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
@@ -2648,7 +2697,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const team = world.teams[tid];
     const ev = evaluate(world, trade, tid);
     const rel = (team.relations[trade.initiator] || 0);
-    let margin = (MARGIN[world.settings.difficulty] || 0.035) - rel * 0.004;
+    let margin = (MARGIN[world.settings.difficulty] || 0.035) - rel * 0.004 + (G.GMNet ? G.GMNet.margin(world, tid, trade.initiator) : 0); // GM style
     if (trade.initiator === world.userTid) margin += 0.01; // counterparties are wary of the human GM's information edge
     const daily = (team.rejectsToday && team.rejectsToday.day === world.day) ? team.rejectsToday.n : 0;
     if (daily >= 4) return { accept: false, ev, reason: '오늘은 더 이상 협상하지 않겠다는 입장 (반복 제안)', margin, gap: Infinity };
@@ -2846,6 +2895,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     world.history.transactions.push({ season: world.season, day: world.day, kind: 'trade', summary, teams: t.teams });
     news(world, `트레이드 확정 — ${summaryFull}`, { teams: t.teams, tag: 'trade', important: t.teams.includes(world.userTid) });
     for (const a of t.teams) for (const b of t.teams) if (a !== b) world.teams[a].relations[b] = clamp((world.teams[a].relations[b] || 0) + 1, -5, 5);
+    if (G.GMNet && t.teams.includes(world.userTid)) for (const a of t.teams) if (a !== world.userTid) G.GMNet.log(world, a, 'trade', `트레이드 성사 (${t.id})`, 0);
     if (t.teams.includes(world.userTid)) { world.gm.trades++; world.decisions.push({ season: world.season, day: world.day, kind: 'trade', text: summary }); }
     // cancel other negotiations that involved the same assets
     for (const o of Object.values(world.trades)) if (o.id !== t.id && ['proposed', 'countered', 'awaiting-user', 'agreed', 'draft', 'bid'].includes(o.status)) {
@@ -2859,6 +2909,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const t = world.trades[tradeId]; if (!t) return;
     t.status = 'rejected-by-user'; reserve(world, t, false);
     t.history.push({ day: world.day, actor: world.userTid, action: 'reject' });
+    if (G.GMNet && t.initiator !== world.userTid) G.GMNet.log(world, t.initiator, 'rejected', '우리가 제안을 거절', -0.25);
   }
 
   function tickNegotiations(world) {
@@ -2968,7 +3019,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const rng = G.rngOf(world);
     const u = world.userTid;
     const others = Object.keys(world.teams).filter(t => t !== u);
-    const buyer = rng.pick(others);
+    const buyer = G.GMNet ? rng.weighted(others, x => G.GMNet.callWeight(world, x)) : rng.pick(others); // aggressive GMs with good relations call more
     const t = buildPackage(world, buyer, u, rng, { initiator: buyer });
     if (!t) return null;
     const d = aiDecision(world, t, buyer);
@@ -4410,7 +4461,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     return msg;
   }
   const owner = w => { const t = w.teams[w.userTid]; return { name: t && t.owner ? t.owner.name : '구단주', role: '구단주', tid: w.userTid }; };
-  const gmOf = (w, tid) => { const t = w.teams[tid]; const g = t && w.gms && w.gms[t.gmId]; return { name: g ? g.name : `${t ? t.abbr : tid} 프런트`, role: `${t ? t.name : tid} 단장`, tid }; };
+  const gmOf = (w, tid) => { const t = w.teams[tid]; const g = t && w.gms && w.gms[t.gmId]; const st = G.GMNet ? G.GMNet.style(w, tid) : null; return { name: g ? g.name : `${t ? t.abbr : tid} 프런트`, role: `${t ? t.name : tid} 단장${st ? ` · ${st.label}` : ''}`, tid }; };
   const coach = w => { const t = w.teams[w.userTid]; const c = t && w.coaches[t.coachId]; return { name: c ? c.name : '코칭스태프', role: '감독' }; };
   const LEAGUE = { name: '리그 사무국', role: '커미셔너 오피스' };
 
@@ -4537,7 +4588,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   // ------------------------------------------------------------ replies
   // Each reply-able letter carries replyKind + data; HANDLERS apply the chosen answer and return a one-line result.
   const clampT = v => Math.max(0, Math.min(100, v));
-  const rel = (world, tid, key, d) => { const t = world.teams[tid]; if (!t) return; t.relations = t.relations || {}; t.relations[key] = Math.max(-5, Math.min(5, (t.relations[key] || 0) + d)); };
+  const rel = (world, tid, key, d, note) => { const t = world.teams[tid]; if (!t) return; if (key === world.userTid && G.GMNet) return G.GMNet.log(world, tid, 'mail', note || '편지 답장', d); t.relations = t.relations || {}; t.relations[key] = Math.max(-5, Math.min(5, (t.relations[key] || 0) + d)); };
   const HANDLERS = {
     // agent asks about an extension for a player in the last year of his deal
     ext(world, m, key, auto) {
@@ -4557,17 +4608,17 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
         if (world.phase === 'regular' && world.day > world.calendar.tradeDeadline) return '트레이드 마감이 지나 협상할 수 없습니다.';
         const rng = G.rngOf(world);
         const t = G.Trade.buildPackage(world, buyer, u, rng, { initiator: buyer, targetPid: p.id });
-        if (!t) { rel(world, buyer, u, 1); return `${world.teams[buyer].abbr}: "지금은 맞는 조합을 못 찾겠군요. 나중에 다시 연락하죠."`; }
+        if (!t) { rel(world, buyer, u, 1, '문의에 성의 있게 응답'); return `${world.teams[buyer].abbr}: "지금은 맞는 조합을 못 찾겠군요. 나중에 다시 연락하죠."`; }
         t.status = 'awaiting-user'; t.expires = { season: world.season, day: Math.max(0, world.day) + 4 }; t.history.push({ day: world.day, actor: buyer, action: 'propose' });
         G.Trade.reserve(world, t, true);
         world.inbox.push({ id: nextId(world, 'I'), kind: 'trade-offer', trade: t.id, text: `${world.teams[buyer].name}의 ${p.name} 영입 제안 도착 (문의 후속)`, stop: false, day: world.day, season: world.season });
-        rel(world, buyer, u, 1);
+        rel(world, buyer, u, 1, '문의에 응해 협상 시작');
         return `${world.teams[buyer].abbr}가 구체적인 제안을 보냈습니다. 협상함에서 검토하세요.`;
       }
-      if (key === 'B') { rel(world, buyer, u, auto ? -1 : 0); if (!auto && p && p.tid === u) p.morale = Math.min(100, (p.morale || 50) + 3); return auto ? `답장이 없어 ${world.teams[buyer].abbr}는 관심을 접었습니다(관계 소폭 하락).` : `"${p ? p.name : '선수'}는 비매물입니다." — 소식을 들은 선수의 기분이 조금 좋아졌습니다.`; }
+      if (key === 'B') { rel(world, buyer, u, auto ? -1 : 0, auto ? '문의 무응답' : '비매물 통보'); if (!auto && p && p.tid === u) p.morale = Math.min(100, (p.morale || 50) + 3); return auto ? `답장이 없어 ${world.teams[buyer].abbr}는 관심을 접었습니다(관계 소폭 하락).` : `"${p ? p.name : '선수'}는 비매물입니다." — 소식을 들은 선수의 기분이 조금 좋아졌습니다.`; }
       const cand = world.teamRoster[u].map(id => world.players[id]).filter(q => q.id !== m.data.pid && q.contract && q.contract.type !== 'twoway').sort((a, b) => G.Value.playerValue(world, u, a) - G.Value.playerValue(world, u, b)).slice(2, 4);
       for (const q of cand) if (!(world.teams[u].tradeBlock || []).includes(q.id)) G.Market.toggleUserBlock(world, q.id);
-      rel(world, buyer, u, 1);
+      rel(world, buyer, u, 1, '대안 선수 제시');
       return `대안으로 ${cand.map(q => q.name).join(', ')}을(를) 트레이드 블록에 올렸습니다.`;
     },
     // owner: luxury tax question
@@ -4616,14 +4667,14 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       const p = world.players[m.data.pid]; if (!p || p.tid !== world.userTid) return '선수가 더 이상 우리 소속이 아닙니다.';
       if (key === 'A') { p.retireNudge = { season: world.season, d: -0.25 }; mood(p, 4); return `${p.name}: "그 말이 큰 힘이 됩니다. 한 시즌 더 생각해 보겠습니다." — 은퇴 가능성 하락`; }
       if (key === 'B') { p.retireNudge = { season: world.season, d: 0.25 }; chem(world, 2, 60); return `${p.name}: "고맙습니다. 남은 경기를 마지막처럼 뛰겠습니다." — 케미 +2(은퇴 가능성 상승)`; }
-      p.retireNudge = { season: world.season, d: -0.15 }; p.mentor = world.season; chem(world, 3, 60); for (const q of ourRoster(world)) if (q.age <= 23 && q.id !== p.id) mood(q, 3);
+      p.retireNudge = { season: world.season, d: -0.15 }; const mr = G.DevProgram.setMentor(world, world.userTid, p.id); if (!mr.ok) { p.mentor = world.season; p.mentorFrac = 0.3; } chem(world, 3, 60); for (const q of ourRoster(world)) if (q.age <= 23 && q.id !== p.id) mood(q, 3);
       return `${p.name}: "젊은 선수들을 돕는 건 저도 원하던 일입니다." — 멘토 역할, 케미 +3, 유망주 기분 +3`;
     },
     'player-dev'(world, m, key) {
       const p = world.players[m.data.pid]; if (!p || p.tid !== world.userTid) return '선수가 더 이상 우리 소속이 아닙니다.';
       const t = world.teams[world.userTid];
       if (key === 'A') { t.roleOverrides = t.roleOverrides || {}; t.roleOverrides[p.id] = (t.roleOverrides[p.id] || 0) + 4; mood(p, 6); return `감독에게 ${p.name}의 출전 비중을 늘리도록 요청했습니다(최종 결정은 감독). 선수 기분 +6`; }
-      if (key === 'B') { mood(p, p.personality.work >= 60 ? 2 : -1); p.devFocus = world.season; return `${p.name}에게 개인 훈련 계획을 주었습니다(시즌 뒤 성장에 반영). ${p.personality.work >= 60 ? '선수가 의욕을 보였습니다.' : '선수는 시큰둥한 반응입니다.'}`; }
+      if (key === 'B') { const r = G.DevProgram.setFocus(world, world.userTid, p.id, true); if (!r.ok) { mood(p, -1); return `훈련 계획을 줄 수 없었습니다: ${r.error}`; } mood(p, p.personality.work >= 60 ? 2 : -1); return `${p.name}에게 개인 훈련 계획을 주었습니다(시즌 뒤 성장에 반영). ${p.personality.work >= 60 ? '선수가 의욕을 보였습니다.' : '선수는 시큰둥한 반응입니다.'}`; }
       mood(p, (p.personality.ego || 50) > 60 ? -6 : -4); return `${p.name}: "...알겠습니다." — 선수 기분 하락`;
     },
     'player-conflict'(world, m, key, auto) {
@@ -4698,7 +4749,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       const top = roster.filter(p => p.contract && p.contract.type !== 'twoway' && !(p.injury && p.injury.days > 15)).sort((a, b) => G.Value.playerValue(world, u, b) - G.Value.playerValue(world, u, a)).slice(0, 6);
       const p = top[Math.floor(G.hash01('inq-p', u, S, blk) * top.length)];
       const buyers = Object.keys(world.teams).filter(x => x !== u && world.teams[x].strategy !== 'rebuild');
-      const buyer = buyers[Math.floor(G.hash01('inq-b', u, S, blk) * buyers.length)];
+      const buyer = G.GMNet ? G.GMNet.pickWeighted(buyers, x => G.GMNet.callWeight(world, x), G.hash01('inq-b', u, S, blk)) : buyers[Math.floor(G.hash01('inq-b', u, S, blk) * buyers.length)];
       if (p && buyer) send(world, { cat: 'market', from: gmOf(world, buyer), subject: `${p.name}에 대한 문의`, replyKind: 'inquiry', data: { pid: p.id, buyer }, expires: exp(5), defaultKey: 'B',
         body: [`${world.teams[buyer].name}입니다. ${p.name}을(를) 눈여겨보고 있습니다.`, '공식 제안 전에 협상 여지가 있는지 알고 싶습니다. 닷새 안에 답이 없으면 관심을 접겠습니다.'],
         replies: [{ key: 'A', label: '조건을 들어보겠다', effect: '상대가 구체적 트레이드 제안을 보냄(협상함)' }, { key: 'B', label: '비매물이다', effect: '선수 기분 +3, 상대 관계 변화 없음' }, { key: 'C', label: '다른 선수라면 가능하다', effect: '하위 가치 선수 2명을 트레이드 블록에 등록, 상대 관계 +1' }] });
@@ -5131,6 +5182,39 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     return true;
   }
 
+  // ------------------------------------------------------------ GM network: style from each GM's risk/philosophy, a relationship
+  // with the user's front office (team.relations[userTid], −5..5) and an interaction history that explains it.
+  const PHIL_KO = { analytics: '분석형', 'old-school': '전통형', 'player-dev': '육성형', 'star-hunter': '스타 수집형', value: '가성비형' };
+  const GMNet = {
+    gm(world, tid) { const t = world.teams[tid]; return t && world.gms ? world.gms[t.gmId] : null; },
+    style(world, tid) {
+      const g = GMNet.gm(world, tid); if (!g) return { key: 'unknown', label: '—', risk: 0.5 };
+      const tone = g.risk >= 0.65 ? '공격적' : g.risk <= 0.35 ? '보수적' : '균형형';
+      return { key: g.philosophy, tone, label: `${tone} · ${PHIL_KO[g.philosophy] || g.philosophy}`, risk: g.risk, skill: g.skill };
+    },
+    rel(world, tid) { const t = world.teams[tid]; return t && t.relations ? (t.relations[world.userTid] || 0) : 0; },
+    log(world, tid, kind, note, delta = 0) {
+      const t = world.teams[tid]; if (!t || tid === world.userTid) return;
+      t.relations = t.relations || {};
+      if (delta) t.relations[world.userTid] = clamp((t.relations[world.userTid] || 0) + delta, -5, 5);
+      const g = GMNet.gm(world, tid); if (!g) return;
+      (g.history = g.history || []).push({ season: world.season, day: world.day, kind, note, delta, rel: +(t.relations[world.userTid] || 0).toFixed(2) });
+      if (g.history.length > 40) g.history.splice(0, g.history.length - 40);
+    },
+    // how likely this GM is to call us: risk appetite, relationship, and whether they are buying at all
+    callWeight(world, tid) {
+      const t = world.teams[tid], st = GMNet.style(world, tid);
+      return Math.max(0.05, (0.4 + st.risk) * (1 + GMNet.rel(world, tid) / 5) * (t && t.strategy === 'rebuild' ? 0.5 : 1));
+    },
+    // extra acceptance margin a GM demands (positive = harder to deal with)
+    margin(world, tid, initiator) {
+      const g = GMNet.gm(world, tid); if (!g) return 0;
+      return (0.5 - g.risk) * 0.02 + (g.philosophy === 'analytics' && initiator === world.userTid ? 0.006 : 0);
+    },
+    pickWeighted(list, wfn, h) { const ws = list.map(wfn), tot = ws.reduce((a, b) => a + b, 0); let x = h * tot; for (let i = 0; i < list.length; i++) { x -= ws[i]; if (x <= 0) return list[i]; } return list[list.length - 1]; },
+  };
+  G.GMNet = GMNet;
+
   G.AI = { assessStrategy, dailyAI, fillRoster, trimRoster, renounceHolds, coachCarousel, fireCoach, hireBestCoach, label };
   G.Owner = { setGoals, evaluateGM, fireUserGM, openJobs, takeJob };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
@@ -5212,7 +5296,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       const rev = Math.round((210e6 + t.market * 38e6) * (0.8 + t.fanHype * 0.45) * (CBA.rules(world).cap / 154647000) * revF * (G.Franchise ? G.Franchise.attendance(world, t).mult : 1));
       const pay = Math.round(CBA.payroll(world, tid) * gf);
       const tax = CBA.luxuryTax(world, tid);
-      const staff = (t.staff.scouting + t.staff.medical + t.staff.development) * 2.5e6;
+      const staff = (t.staff.scouting + t.staff.medical + t.staff.development) * 2.5e6 + (G.DevProgram ? G.DevProgram.cost(world, tid) : 0); // incl. development-program plans
       const net = rev - pay - tax - staff - 40e6;
       t.finances.history.push({ season: world.season, revenue: rev, payroll: pay, tax, staff, net });
       t.finances.cash += net;
@@ -5776,6 +5860,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const probs = userRosterProblems(world);
     if (probs.length) return { ok: false, errors: probs };
     for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) { G.AI.fillRoster(world, tid, 14); G.AI.trimRoster(world, tid, 15); }
+    if (G.DevProgram) for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) G.DevProgram.aiPlan(world, tid);
     world.phase = 'regular'; world.day = 0;
     if (G.Franchise) G.Franchise.exhibitions(world);
     if (G.Market) G.Market.updateAIBlocks(world);
@@ -6302,8 +6387,21 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     return `${UI.head('로스터', `정규 ${rc.standard}/${CBA.maxStandard(w)} · 투웨이 ${rc.twoWay}/3 · 관측 OVR은 우리 스태프의 추정치(±는 불확실성)입니다. * 표시 계약은 연도별 금액이 추정값입니다.`)}
       ${S.confirm && S.confirm.kind === 'waive' ? waiveConfirm(w, S.confirm.pid) : ''}
       <section class="panel"><header><h3>정규 계약</h3></header><div class="tw"><table>${head}<tbody>${rows(std)}</tbody></table></div></section>
+      ${devPanel(w)}
       <section class="panel"><header><h3>투웨이 · 육성</h3><span class="note">투웨이 선수는 캡에 포함되지 않으며 경기 출전이 제한됩니다(감독 평가 -3). G리그 독립 경기 엔진은 아직 없습니다.</span></header>${tw.length ? `<div class="tw"><table>${head}<tbody>${rows(tw)}</tbody></table></div>` : '<p class="note">투웨이 선수 없음</p>'}</section>`;
   };
+  function devPanel(w) {
+    const tid = w.userTid, D = G.DevProgram, ps = w.teamRoster[tid].map(id => w.players[id]);
+    const plans = D.plans(w, tid), slots = D.slots(w, tid), m = D.mentor(w, tid), locked = D.locked(w);
+    const young = ps.filter(p => p.age <= 25).sort((a, b) => a.age - b.age), vets = ps.filter(p => p.age >= 30).sort((a, b) => b.personality.leadership - a.personality.leadership);
+    const frac = D.frac(w);
+    return `<section class="panel"><header><h3>육성 프로그램 · ${seasonLabel(w.season)}</h3><span class="chip ${locked ? 'warn' : ''}">${locked ? '마감 — 시즌 뒤 성장에 반영' : `훈련 계획 ${plans.length}/${slots}`}</span></header>
+      <p class="note">슬롯 수는 육성 스태프 수준 + 1입니다. 계획 1건당 ${fmtM(D.PLAN_COST)}가 시즌 말 스태프 비용에 더해집니다. 트레이드 마감까지 바꿀 수 있고${frac < 1 ? `, 지금 지정하면 효과는 남은 시즌 비율(${Math.round(frac * 100)}%)만큼 적용됩니다` : ''}. 효과는 시즌 뒤 성장 단계에서 반영됩니다(통제 실험 기준 계획 +0.27, 멘토 +0.36 OVR/시즌 수준).</p>
+      <div class="grid two"><div><h4>개인 훈련 계획 (25세 이하)</h4><div class="tw"><table><thead><tr><th>선수</th><th class="n">나이</th><th>잠재력 추정</th><th class="n">근면</th><th></th></tr></thead><tbody>${young.map(p => `<tr><td class="name">${UI.pname(p)}</td><td class="n">${p.age}</td><td>${UI.potCell(p)}</td><td class="n">${p.personality.work}</td><td>${p.devFocus === w.season ? `<button class="btn sm pri" data-a="dev-focus" data-id="${p.id}" data-v="0" ${locked ? 'disabled' : ''}>계획 중 ✓</button>` : `<button class="btn sm" data-a="dev-focus" data-id="${p.id}" data-v="1" ${locked || plans.length >= slots ? 'disabled' : ''}>계획 지정</button>`}</td></tr>`).join('') || '<tr><td class="note">25세 이하 선수가 없습니다.</td></tr>'}</tbody></table></div></div>
+      <div><h4>멘토 (30세 이상, 1명)</h4><div class="tw"><table><thead><tr><th>선수</th><th class="n">나이</th><th class="n">리더십</th><th></th></tr></thead><tbody>${vets.map(p => `<tr><td class="name">${UI.pname(p)}</td><td class="n">${p.age}</td><td class="n">${p.personality.leadership}</td><td>${m && m.id === p.id ? `<button class="btn sm pri" data-a="dev-mentor" data-id="" ${locked ? 'disabled' : ''}>멘토 ✓ (해제)</button>` : `<button class="btn sm" data-a="dev-mentor" data-id="${p.id}" ${locked ? 'disabled' : ''}>멘토 지정</button>`}</td></tr>`).join('') || '<tr><td class="note">30세 이상 선수가 없습니다.</td></tr>'}</tbody></table></div><p class="note">멘토 효과는 23세 이하 동료에게 적용되며 리더십과 유망주의 지도 수용성에 비례합니다. 멘토를 트레이드하면 효과가 사라집니다.</p></div></div></section>`;
+  }
+  UI.on('dev-focus', d => { const w = W(); const r = G.DevProgram.setFocus(w, w.userTid, d.id, d.v === '1'); if (!r.ok) UI.toast(`<span class="err">${esc(r.error)}</span>`); else w.decisions.push({ season: w.season, day: w.day, kind: 'dev', text: `${w.players[d.id].name} 개인 훈련 계획 ${d.v === '1' ? '지정' : '해제'}` }); UI.render(); });
+  UI.on('dev-mentor', d => { const w = W(); const r = G.DevProgram.setMentor(w, w.userTid, d.id || null); if (!r.ok) UI.toast(`<span class="err">${esc(r.error)}</span>`); else w.decisions.push({ season: w.season, day: w.day, kind: 'dev', text: d.id ? `${w.players[d.id].name} 멘토 지정` : '멘토 해제' }); UI.render(); });
   function waiveConfirm(w, pid) {
     const p = w.players[pid];
     let dead = 0; if (p.contract.guaranteed !== false) for (let s = Math.max(w.season, p.contract.start); s <= p.contract.end; s++) dead += CBA.salaryIn(p.contract, s);
@@ -6929,8 +7027,17 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const office = `<div class="grid two"><section class="panel"><header><h3>리그 트렌드·규정</h3></header><div class="kpis"><div class="kpi"><div class="k">3점 비중 목표(시대 흐름)</div><div class="v">${(tr.three * 100).toFixed(1)}%</div><div class="s">연 ±1%p 이내 이동, 36~50% 범위</div></div><div class="kpi"><div class="k">페이스 계수</div><div class="v">${tr.pace.toFixed(3)}</div></div><div class="kpi"><div class="k">공격 규정 보정</div><div class="v">${tr.off >= 0 ? '+' : ''}${(tr.off * 100).toFixed(1)}%p</div><div class="s">3점 라인 ${tr.threeLine >= 0 ? '+' : ''}${(tr.threeLine * 100).toFixed(1)}%p</div></div><div class="kpi"><div class="k">트레이드 마감</div><div class="v">${G.Season.dateOf(w, w.calendar.tradeDeadline).slice(5)}</div><div class="s">로터리: ${lg.lotteryOdds ? '평준화(하위 5팀)' : '2019 방식'}</div></div></div>${lg.rulesLog.length ? `<div class="tw"><table><tbody>${lg.rulesLog.slice().reverse().map(x => `<tr><td>${seasonLabel(x.season)} 발효</td><td>${esc(x.title)}</td><td class="n">찬성 ${x.votes}/${x.of || 30}</td><td>${x.verdict ? esc(x.verdict) : x.season > w.season ? '유예 중' : '평가 대기'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">가결된 규정 개편이 아직 없습니다.</p>'}${lg.proposals.filter(p => p.status === 'voting').map(p => `<div class="callout">투표 중: ${esc(p.title)} — ${esc(p.why)} <button class="btn sm" data-a="scene" data-id="${(w.scenes || []).find(s => s.proposal === p.id) ? w.scenes.find(s => s.proposal === p.id).id : ''}">투표하기</button></div>`).join('')}<p class="note">사무국은 시즌 종료 후 리그 지표(득점·3점 비중·탱킹)를 보고 안건을 올리고, ${Object.keys(w.teams).length}개 구단이 각자의 이익에 따라 투표합니다(2/3 가결, 다음 시즌 발효 — 3점 라인·로터리 같은 구조 개편은 1시즌 유예). 같은 계열 안건은 가결 후 3시즌·부결 후 2시즌 재상정 금지, 발효 2시즌 뒤 효과를 평가해 과잉·역효과면 철회안을 올립니다. 모두 시뮬레이션 속 가상 규정입니다.</p></section>
       <section class="panel"><header><h3>노사 단체협약</h3><span class="chip ${c.status === 'real' ? 'good' : 'warn'}">${c.status === 'real' ? '실제' : '가상'}</span></header><p><b>${esc(c.name)}</b> · ${seasonLabel(c.start)} ~ ${seasonLabel(c.end)} · 상호 옵트아웃: ${seasonLabel(c.optOut)} 종료 후</p><div class="tw"><table><tbody><tr><td>사치세선 / 캡</td><td class="n">${(P.taxRatio * 100).toFixed(1)}%</td></tr><tr><td>1차 / 2차 에이프런 / 캡</td><td class="n">${(P.apron1Ratio * 100).toFixed(1)}% / ${(P.apron2Ratio * 100).toFixed(1)}%</td></tr><tr><td>최대 연봉(0-6 / 7-9 / 10년+)</td><td class="n">${P.maxPct.map(x => Math.round(x * 100) + '%').join(' / ')}</td></tr><tr><td>캡 연 상승 상한</td><td class="n">${Math.round(P.smoothing * 100)}%</td></tr></tbody></table></div>${lg.cbaHistory.length ? `<p class="note">이전: ${lg.cbaHistory.map(h => `${esc(h.name)}(${seasonLabel(h.start)}~, ${seasonLabel(h.replaced)} 교체)`).join(' · ')}</p>` : ''}<p class="note">2023 CBA의 기간·옵트아웃(2028-29 종료 후)과 2025-26 비율은 실제 기준이며, 이후 협상 결과는 시뮬레이션입니다.</p></section></div>`;
     return `${UI.head('리그 월드', `${Object.keys(w.teams).length - 1}개 구단은 각자의 평가·재정·구단주 성향으로 독립적으로 움직입니다. 전력 평가는 우리 스카우팅 관측 기준입니다.`)}
-      <div class="tw"><table><thead><tr><th>구단</th><th class="n">전적</th><th>방향</th><th>판단 근거(공개 정보)</th><th class="n">전력(관측)</th><th class="n">페이롤</th><th>구간</th><th>감독</th><th class="n">시장</th><th class="n">현금</th></tr></thead><tbody>${rows.map(({ t, st, r }) => `<tr class="${t.tid === w.userTid ? 'me' : ''}"><td>${t.abbr} <span class="note">${esc(t.nick)}</span></td><td class="n">${UI.record(t.tid)}</td><td>${UI.stratChip(t.strategy)}</td><td class="note">${esc(t.tid === w.userTid ? 'GM 결정' : t.strategyReason || '')}</td><td class="n">${r.toFixed(1)}</td><td class="n">${fmtM(st.payroll)}</td><td>${UI.levelKo(st.level)}${st.hardCap ? ' · 하드캡' : ''}</td><td>${w.coaches[t.coachId] ? esc(w.coaches[t.coachId].name) : '공석'}</td><td class="n">${t.market}/5</td><td class="n">${fmtM(t.finances.cash)}</td></tr>`).join('')}</tbody></table></div>${office}${officeExtra(w, lg)}`;
+      <div class="tw"><table><thead><tr><th>구단</th><th class="n">전적</th><th>방향</th><th>판단 근거(공개 정보)</th><th class="n">전력(관측)</th><th class="n">페이롤</th><th>구간</th><th>감독</th><th>단장(성향)</th><th class="n">관계</th><th class="n">시장</th><th class="n">현금</th></tr></thead><tbody>${rows.map(({ t, st, r }) => `<tr class="${t.tid === w.userTid ? 'me' : ''}"><td>${t.abbr} <span class="note">${esc(t.nick)}</span></td><td class="n">${UI.record(t.tid)}</td><td>${UI.stratChip(t.strategy)}</td><td class="note">${esc(t.tid === w.userTid ? 'GM 결정' : t.strategyReason || '')}</td><td class="n">${r.toFixed(1)}</td><td class="n">${fmtM(st.payroll)}</td><td>${UI.levelKo(st.level)}${st.hardCap ? ' · 하드캡' : ''}</td><td>${w.coaches[t.coachId] ? esc(w.coaches[t.coachId].name) : '공석'}</td><td>${t.tid === w.userTid ? '우리 구단' : `${esc((G.GMNet.gm(w, t.tid) || {}).name || '—')} <span class="chip">${esc(G.GMNet.style(w, t.tid).label)}</span>`}</td><td class="n">${t.tid === w.userTid ? '' : relChip(G.GMNet.rel(w, t.tid))}</td><td class="n">${t.market}/5</td><td class="n">${fmtM(t.finances.cash)}</td></tr>`).join('')}</tbody></table></div>${gmNetwork(w)}${office}${officeExtra(w, lg)}`;
   };
+  function relChip(v) { const r = Math.round(v * 10) / 10; return `<span class="chip ${r >= 1.5 ? 'good' : r <= -1.5 ? 'bad' : ''}">${r > 0 ? '+' : ''}${r}</span>`; }
+  function gmNetwork(w) {
+    const rows = Object.keys(w.teams).filter(t => t !== w.userTid).map(t => ({ t, g: G.GMNet.gm(w, t), st: G.GMNet.style(w, t), rel: G.GMNet.rel(w, t) })).filter(x => x.g);
+    const best = rows.slice().sort((a, b) => b.rel - a.rel).slice(0, 5), worst = rows.slice().sort((a, b) => a.rel - b.rel).slice(0, 5).filter(x => x.rel < 0);
+    const line = x => `<tr><td>${UI.abbr(x.t)}</td><td>${esc(x.g.name)} <span class="chip">${esc(x.st.label)}</span></td><td class="n">${relChip(x.rel)}</td><td class="note">${(x.g.history || []).slice(-3).reverse().map(h => `${G.util.seasonLabel(h.season)} ${esc(h.note)}${h.delta ? ` (${h.delta > 0 ? '+' : ''}${h.delta})` : ''}`).join(' · ') || '교류 없음'}</td></tr>`;
+    return `<section class="panel"><header><h3>단장 네트워크</h3><span class="note">관계는 상대 단장이 우리 프런트를 보는 시각(−5~+5)입니다</span></header>
+      <div class="tw"><table><thead><tr><th>구단</th><th>단장</th><th class="n">관계</th><th>최근 교류</th></tr></thead><tbody>${best.map(line).join('')}${worst.length ? `<tr><td colspan="4" class="note">관계가 나쁜 구단</td></tr>${worst.map(line).join('')}` : ''}</tbody></table></div>
+      <p class="note">공격적인 단장은 문의와 제안을 더 자주 보내고 더 얇은 이득에도 거래에 응합니다. 보수적인 단장은 더 큰 이득을 요구하고, 분석형 단장은 우리 제안을 더 의심합니다(정보 우위 경계). 트레이드 성사, 편지 답장, 제안 거절이 관계에 쌓입니다.</p></section>`;
+  }
   function officeExtra(w, lg) {
     const ex = lg.expansion, lo = lg.lockouts || [], evs = (lg.evaluations || []).slice(-6).reverse();
     let exHtml = '<p class="note">확장 안건은 2031-32 시즌 이후 사무국이 상정할 수 있습니다(가상 구단, 2/3 가결 시 2시즌 뒤 참가).</p>';

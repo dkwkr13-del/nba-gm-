@@ -195,8 +195,21 @@
     return `${UI.head('로스터', `정규 ${rc.standard}/${CBA.maxStandard(w)} · 투웨이 ${rc.twoWay}/3 · 관측 OVR은 우리 스태프의 추정치(±는 불확실성)입니다. * 표시 계약은 연도별 금액이 추정값입니다.`)}
       ${S.confirm && S.confirm.kind === 'waive' ? waiveConfirm(w, S.confirm.pid) : ''}
       <section class="panel"><header><h3>정규 계약</h3></header><div class="tw"><table>${head}<tbody>${rows(std)}</tbody></table></div></section>
+      ${devPanel(w)}
       <section class="panel"><header><h3>투웨이 · 육성</h3><span class="note">투웨이 선수는 캡에 포함되지 않으며 경기 출전이 제한됩니다(감독 평가 -3). G리그 독립 경기 엔진은 아직 없습니다.</span></header>${tw.length ? `<div class="tw"><table>${head}<tbody>${rows(tw)}</tbody></table></div>` : '<p class="note">투웨이 선수 없음</p>'}</section>`;
   };
+  function devPanel(w) {
+    const tid = w.userTid, D = G.DevProgram, ps = w.teamRoster[tid].map(id => w.players[id]);
+    const plans = D.plans(w, tid), slots = D.slots(w, tid), m = D.mentor(w, tid), locked = D.locked(w);
+    const young = ps.filter(p => p.age <= 25).sort((a, b) => a.age - b.age), vets = ps.filter(p => p.age >= 30).sort((a, b) => b.personality.leadership - a.personality.leadership);
+    const frac = D.frac(w);
+    return `<section class="panel"><header><h3>육성 프로그램 · ${seasonLabel(w.season)}</h3><span class="chip ${locked ? 'warn' : ''}">${locked ? '마감 — 시즌 뒤 성장에 반영' : `훈련 계획 ${plans.length}/${slots}`}</span></header>
+      <p class="note">슬롯 수는 육성 스태프 수준 + 1입니다. 계획 1건당 ${fmtM(D.PLAN_COST)}가 시즌 말 스태프 비용에 더해집니다. 트레이드 마감까지 바꿀 수 있고${frac < 1 ? `, 지금 지정하면 효과는 남은 시즌 비율(${Math.round(frac * 100)}%)만큼 적용됩니다` : ''}. 효과는 시즌 뒤 성장 단계에서 반영됩니다(통제 실험 기준 계획 +0.27, 멘토 +0.36 OVR/시즌 수준).</p>
+      <div class="grid two"><div><h4>개인 훈련 계획 (25세 이하)</h4><div class="tw"><table><thead><tr><th>선수</th><th class="n">나이</th><th>잠재력 추정</th><th class="n">근면</th><th></th></tr></thead><tbody>${young.map(p => `<tr><td class="name">${UI.pname(p)}</td><td class="n">${p.age}</td><td>${UI.potCell(p)}</td><td class="n">${p.personality.work}</td><td>${p.devFocus === w.season ? `<button class="btn sm pri" data-a="dev-focus" data-id="${p.id}" data-v="0" ${locked ? 'disabled' : ''}>계획 중 ✓</button>` : `<button class="btn sm" data-a="dev-focus" data-id="${p.id}" data-v="1" ${locked || plans.length >= slots ? 'disabled' : ''}>계획 지정</button>`}</td></tr>`).join('') || '<tr><td class="note">25세 이하 선수가 없습니다.</td></tr>'}</tbody></table></div></div>
+      <div><h4>멘토 (30세 이상, 1명)</h4><div class="tw"><table><thead><tr><th>선수</th><th class="n">나이</th><th class="n">리더십</th><th></th></tr></thead><tbody>${vets.map(p => `<tr><td class="name">${UI.pname(p)}</td><td class="n">${p.age}</td><td class="n">${p.personality.leadership}</td><td>${m && m.id === p.id ? `<button class="btn sm pri" data-a="dev-mentor" data-id="" ${locked ? 'disabled' : ''}>멘토 ✓ (해제)</button>` : `<button class="btn sm" data-a="dev-mentor" data-id="${p.id}" ${locked ? 'disabled' : ''}>멘토 지정</button>`}</td></tr>`).join('') || '<tr><td class="note">30세 이상 선수가 없습니다.</td></tr>'}</tbody></table></div><p class="note">멘토 효과는 23세 이하 동료에게 적용되며 리더십과 유망주의 지도 수용성에 비례합니다. 멘토를 트레이드하면 효과가 사라집니다.</p></div></div></section>`;
+  }
+  UI.on('dev-focus', d => { const w = W(); const r = G.DevProgram.setFocus(w, w.userTid, d.id, d.v === '1'); if (!r.ok) UI.toast(`<span class="err">${esc(r.error)}</span>`); else w.decisions.push({ season: w.season, day: w.day, kind: 'dev', text: `${w.players[d.id].name} 개인 훈련 계획 ${d.v === '1' ? '지정' : '해제'}` }); UI.render(); });
+  UI.on('dev-mentor', d => { const w = W(); const r = G.DevProgram.setMentor(w, w.userTid, d.id || null); if (!r.ok) UI.toast(`<span class="err">${esc(r.error)}</span>`); else w.decisions.push({ season: w.season, day: w.day, kind: 'dev', text: d.id ? `${w.players[d.id].name} 멘토 지정` : '멘토 해제' }); UI.render(); });
   function waiveConfirm(w, pid) {
     const p = w.players[pid];
     let dead = 0; if (p.contract.guaranteed !== false) for (let s = Math.max(w.season, p.contract.start); s <= p.contract.end; s++) dead += CBA.salaryIn(p.contract, s);

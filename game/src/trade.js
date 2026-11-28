@@ -69,7 +69,7 @@
     const team = world.teams[tid];
     const ev = evaluate(world, trade, tid);
     const rel = (team.relations[trade.initiator] || 0);
-    let margin = (MARGIN[world.settings.difficulty] || 0.035) - rel * 0.004;
+    let margin = (MARGIN[world.settings.difficulty] || 0.035) - rel * 0.004 + (G.GMNet ? G.GMNet.margin(world, tid, trade.initiator) : 0); // GM style
     if (trade.initiator === world.userTid) margin += 0.01; // counterparties are wary of the human GM's information edge
     const daily = (team.rejectsToday && team.rejectsToday.day === world.day) ? team.rejectsToday.n : 0;
     if (daily >= 4) return { accept: false, ev, reason: '오늘은 더 이상 협상하지 않겠다는 입장 (반복 제안)', margin, gap: Infinity };
@@ -267,6 +267,7 @@
     world.history.transactions.push({ season: world.season, day: world.day, kind: 'trade', summary, teams: t.teams });
     news(world, `트레이드 확정 — ${summaryFull}`, { teams: t.teams, tag: 'trade', important: t.teams.includes(world.userTid) });
     for (const a of t.teams) for (const b of t.teams) if (a !== b) world.teams[a].relations[b] = clamp((world.teams[a].relations[b] || 0) + 1, -5, 5);
+    if (G.GMNet && t.teams.includes(world.userTid)) for (const a of t.teams) if (a !== world.userTid) G.GMNet.log(world, a, 'trade', `트레이드 성사 (${t.id})`, 0);
     if (t.teams.includes(world.userTid)) { world.gm.trades++; world.decisions.push({ season: world.season, day: world.day, kind: 'trade', text: summary }); }
     // cancel other negotiations that involved the same assets
     for (const o of Object.values(world.trades)) if (o.id !== t.id && ['proposed', 'countered', 'awaiting-user', 'agreed', 'draft', 'bid'].includes(o.status)) {
@@ -280,6 +281,7 @@
     const t = world.trades[tradeId]; if (!t) return;
     t.status = 'rejected-by-user'; reserve(world, t, false);
     t.history.push({ day: world.day, actor: world.userTid, action: 'reject' });
+    if (G.GMNet && t.initiator !== world.userTid) G.GMNet.log(world, t.initiator, 'rejected', '우리가 제안을 거절', -0.25);
   }
 
   function tickNegotiations(world) {
@@ -389,7 +391,7 @@
     const rng = G.rngOf(world);
     const u = world.userTid;
     const others = Object.keys(world.teams).filter(t => t !== u);
-    const buyer = rng.pick(others);
+    const buyer = G.GMNet ? rng.weighted(others, x => G.GMNet.callWeight(world, x)) : rng.pick(others); // aggressive GMs with good relations call more
     const t = buildPackage(world, buyer, u, rng, { initiator: buyer });
     if (!t) return null;
     const d = aiDecision(world, t, buyer);
