@@ -1,7 +1,7 @@
 // Core utilities: seeded RNG with serializable state, IDs, ledger, helpers.
 (function (G) {
   'use strict';
-  const VERSION = { game: '0.18.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.19.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -2736,10 +2736,13 @@
     const tids = Object.keys(world.teams).filter(t => t !== world.userTid);
     let done = 0;
     for (let a = 0; a < attempts; a++) {
-      const buyers = tids.filter(t => world.teams[t].strategy === 'contend' || (world.teams[t].strategy === 'retool' && rng.chance(0.35)));
+      const risk = t => (G.GMNet ? G.GMNet.style(world, t).risk : 0.5);
+      const buyers = tids.filter(t => world.teams[t].strategy === 'contend' || (world.teams[t].strategy === 'retool' && rng.chance(0.35 * (0.6 + 0.8 * risk(t)))));
       const sellers = tids.filter(t => world.teams[t].strategy !== 'contend');
       if (!buyers.length || !sellers.length) return done;
-      const buyer = rng.pick(buyers), seller = rng.pick(sellers.filter(s => s !== buyer).concat([]));
+      // GM style decides who picks up the phone: aggressive GMs initiate more, conservative ones less (same number of attempts league-wide)
+      const buyer = rng.weighted(buyers, t => 0.4 + risk(t)), sellPool = sellers.filter(s => s !== buyer);
+      const seller = sellPool.length ? rng.weighted(sellPool, t => 0.6 + 0.8 * risk(t)) : null;
       if (!seller || seller === buyer) continue;
       let t = buildPackage(world, buyer, seller, rng, { initiator: buyer, allowInvalid: true });
       if (!t) continue;
@@ -3804,6 +3807,7 @@
   function maybeProposeExpansion(world, mk) {
     const lg = L(world), n = nTeams(world);
     if (lg.expansion && lg.expansion.status === 'announced') return;
+    if (world.settings.exp && world.settings.exp.noExpansion) return; // experiment switch
     const last = Math.max(0, ...(lg.expansionHistory || (lg.expansion ? [lg.expansion] : [])).map(e => e.season || 0), lg.lastContraction || 0);
     if (n >= MAX_TEAMS || world.season < 2032 || world.season - last < (n >= 32 ? 12 : 7)) return; // later waves get rarer (market saturation)
     const k = n % 2 ? 1 : 2;
@@ -5667,7 +5671,7 @@
     const probs = userRosterProblems(world);
     if (probs.length) return { ok: false, errors: probs };
     for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) { G.AI.fillRoster(world, tid, 14); G.AI.trimRoster(world, tid, 15); }
-    if (G.DevProgram) for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) G.DevProgram.aiPlan(world, tid);
+    if (G.DevProgram && !(world.settings.exp && world.settings.exp.noAIDev)) for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) G.DevProgram.aiPlan(world, tid);
     world.phase = 'regular'; world.day = 0;
     if (G.Franchise) G.Franchise.exhibitions(world);
     if (G.Market) G.Market.updateAIBlocks(world);

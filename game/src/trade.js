@@ -301,10 +301,13 @@
     const tids = Object.keys(world.teams).filter(t => t !== world.userTid);
     let done = 0;
     for (let a = 0; a < attempts; a++) {
-      const buyers = tids.filter(t => world.teams[t].strategy === 'contend' || (world.teams[t].strategy === 'retool' && rng.chance(0.35)));
+      const risk = t => (G.GMNet ? G.GMNet.style(world, t).risk : 0.5);
+      const buyers = tids.filter(t => world.teams[t].strategy === 'contend' || (world.teams[t].strategy === 'retool' && rng.chance(0.35 * (0.6 + 0.8 * risk(t)))));
       const sellers = tids.filter(t => world.teams[t].strategy !== 'contend');
       if (!buyers.length || !sellers.length) return done;
-      const buyer = rng.pick(buyers), seller = rng.pick(sellers.filter(s => s !== buyer).concat([]));
+      // GM style decides who picks up the phone: aggressive GMs initiate more, conservative ones less (same number of attempts league-wide)
+      const buyer = rng.weighted(buyers, t => 0.4 + risk(t)), sellPool = sellers.filter(s => s !== buyer);
+      const seller = sellPool.length ? rng.weighted(sellPool, t => 0.6 + 0.8 * risk(t)) : null;
       if (!seller || seller === buyer) continue;
       let t = buildPackage(world, buyer, seller, rng, { initiator: buyer, allowInvalid: true });
       if (!t) continue;

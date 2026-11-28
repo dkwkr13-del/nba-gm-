@@ -825,6 +825,7 @@ test('10-day contracts: date gate, 10-day expiry back to FA, max two per team; h
   const f2 = fa();
   assert(!C.tenDayCheck(w, u, f2.id).ok, 'signing over 15 without hardship');
   const hurt = w.teamRoster[u].map(id => w.players[id]).filter(x => x.contract.type !== 'twoway').slice(0, 4);
+  for (const id of w.teamRoster[u]) w.players[id].injury = null; // isolate from injuries the simulation produced on its own
   for (const x of hurt) x.injury = { part: 'ankle', desc: 'test', days: 30, estDays: 30, severity: 'moderate', since: { season: w.season, day: w.day } };
   assert(C.hardshipSlots(w, u) === 1, 'hardship slots ' + C.hardshipSlots(w, u));
   const r2 = C.signTenDay(w, u, f2.id); assert(r2.ok && f2.hardship, 'hardship signing failed ' + (r2.errors || []).join());

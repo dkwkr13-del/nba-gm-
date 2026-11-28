@@ -8,6 +8,7 @@ const SEEDS = (process.argv[3] || 'lr1,lr2,lr3').split(',');
 
 async function runSeed(seed) {
   const w = G.Game.newGame({ seed, userTid: 'BOS', mode: 'real' });
+  if (process.env.EXP) w.settings.exp = Object.fromEntries(process.env.EXP.split(',').map(k => [k, true]));
   w.settings.autoDraftUser = true; w.settings.notify = { injuries: false, offers: false, owner: false, draft: false };
   const rows = [];
   let prevTeam = new Map(Object.values(w.players).filter(p => p.tid).map(p => [p.id, p.tid]));
@@ -65,11 +66,12 @@ function analyse(rows) {
   const dynasties = Object.keys(titles).filter(t => { for (let i = 0; i + 5 <= champs.length; i++) if (champs.slice(i, i + 5).filter(c => c === t).length >= 3) return true; return false; });
   // rebuild: season with ≤28 wins → first later season with ≥48 wins
   const teams = Object.keys(rows[0].wins);
-  const rebuilds = [], declines = [], neverRecovered = [];
+  const rebuilds = [], declines = [], neverRecovered = [], stuck = []; // stuck: no recovery although ≥10 seasons remained (right-censoring removed)
   for (const t of teams) {
     const w = rows.map(r => r.wins[t]);
     for (let i = 0; i < w.length; i++) {
       if (w[i] <= 28 && (i === 0 || w[i - 1] > 28)) { const j = w.findIndex((x, k) => k > i && x >= 48); if (j > 0) rebuilds.push(j - i); else neverRecovered.push(w.length - i); }
+      if (w[i] != null && w[i] <= 28 && (i === 0 || w[i - 1] > 28) && w.length - i >= 10 && w.findIndex((x, k) => k > i && x >= 48) < 0) stuck.push(t);
       if (w[i] >= 55 && (i === 0 || w[i - 1] < 55)) { const j = w.findIndex((x, k) => k > i && x < 41); if (j > 0) declines.push(j - i); }
     }
   }
@@ -78,7 +80,7 @@ function analyse(rows) {
   const first = rows[0], last = rows[rows.length - 1];
   return {
     distinctChampions: Object.keys(titles).length, maxTitles: Math.max(...Object.values(titles)), longestStreak: longest, dynasties,
-    rebuildSeasonsMedian: med(rebuilds), rebuildEpisodes: rebuilds.length, rebuildsNotRecovered: neverRecovered.length,
+    rebuildSeasonsMedian: med(rebuilds), rebuildEpisodes: rebuilds.length, rebuildsNotRecovered: neverRecovered.length, rebuildsStuck: stuck.length, rebuildsCensored: neverRecovered.length - stuck.length,
     declineSeasonsMedian: med(declines), declineEpisodes: declines.length,
     avg: { trades: avg('trades'), multi: avg('multi'), tpeUsed: avg('tpeUsed'), hardCaps: avg('hardCaps'), requests: avg('requests'), auctions: avg('auctions'), turnoverYear: avg('turnoverYear'), ppg: avg('ppg'), seconds: avg('seconds') },
     drift: { ovr: [first.avgOvr, last.avgOvr], age: [first.avgAge, last.avgAge], ppg: [first.ppg, last.ppg], tpaShare: [first.tpaShare, last.tpaShare] },
@@ -100,12 +102,14 @@ function analyse(rows) {
   for (const s of SEEDS) res.push(await runSeed(s));
   const out = { generated: new Date().toISOString(), version: G.VERSION, seasons: SEASONS, seeds: SEEDS, wallSeconds: Math.round((Date.now() - t0) / 1000), results: res };
   const dir = path.join(__dirname, '../reports'); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'longrun.json'), JSON.stringify(out));
+  const TAG = process.env.LR_TAG ? '-' + process.env.LR_TAG : '';
+  out.exp = process.env.EXP || null;
+  fs.writeFileSync(path.join(dir, `longrun${TAG}.json`), JSON.stringify(out));
   const A = res.map(r => ({ seed: r.seed, ...r.analysis }));
   const md = [`# 장기 시뮬레이션 리포트 (${SEASONS}시즌 × ${SEEDS.length}시드)`, '', `생성: ${out.generated} · 버전 ${G.VERSION.game} · 총 ${out.wallSeconds}초`, '',
     '| 지표 | ' + A.map(a => a.seed).join(' | ') + ' |', '|---|' + A.map(() => '---').join('|') + '|',
     ...[['우승 구단 수', a => a.distinctChampions], ['최다 우승', a => a.maxTitles], ['최장 연속 우승', a => a.longestStreak], ['상위 2팀 우승 점유율', a => a.top2Share], ['왕조(5년 내 3회+)', a => a.dynasties.join(', ') || '없음'],
-      ['리빌딩 기간 중앙값(≤28승→≥48승)', a => `${a.rebuildSeasonsMedian ?? '—'}시즌 (${a.rebuildEpisodes}건, 미회복 ${a.rebuildsNotRecovered})`], ['강팀 쇠퇴 중앙값(≥55승→<41승)', a => `${a.declineSeasonsMedian ?? '—'}시즌 (${a.declineEpisodes}건)`],
+      ['리빌딩 기간 중앙값(≤28승→≥48승)', a => `${a.rebuildSeasonsMedian ?? '—'}시즌 (${a.rebuildEpisodes}건, 미회복 ${a.rebuildsNotRecovered} = 장기 정체 ${a.rebuildsStuck} + 기간 부족 ${a.rebuildsCensored})`], ['강팀 쇠퇴 중앙값(≥55승→<41승)', a => `${a.declineSeasonsMedian ?? '—'}시즌 (${a.declineEpisodes}건)`],
       ['시즌당 AI 거래 / 3구단', a => `${a.avg.trades} / ${a.avg.multi}`], ['시즌당 TPE 사용 / 하드캡', a => `${a.avg.tpeUsed} / ${a.avg.hardCaps}`], ['시즌당 트레이드 요청 / 영입전', a => `${a.avg.requests} / ${a.avg.auctions}`],
       ['연간 로스터 이동률', a => a.avg.turnoverYear], ['평균 득점 (첫→끝)', a => `${a.drift.ppg[0]} → ${a.drift.ppg[1]}`], ['평균 OVR (첫→끝)', a => `${a.drift.ovr[0]} → ${a.drift.ovr[1]}`],
       ['평균 나이 (첫→끝)', a => `${a.drift.age[0]} → ${a.drift.age[1]}`], ['3점 비중 (첫→끝)', a => `${a.drift.tpaShare[0]} → ${a.drift.tpaShare[1]}`],
@@ -113,7 +117,7 @@ function analyse(rows) {
       ['세이브 (첫→끝, gzip)', a => `${a.save.firstMB} → ${a.save.lastMB}MB (${a.save.lastGzMB}MB)`], ['시즌당 처리 시간', a => `${a.avg.seconds}초`], ['무결성 전 시즌 통과', a => a.allValid ? '예' : '아니오']]
       .map(([k, f]) => `| ${k} | ${A.map(f).join(' | ')} |`), '',
     '참고(실제 NBA 1995-96~2024-25, 30시즌): 우승 구단 13곳 · 최다 우승 LAL 6회(SAS 5회) · 최장 연속 3회(CHI 1996-98, LAL 2000-02) · 상위 2팀 점유율 0.37.', '참고(실제 확장팀 MIA·MIN·TOR·VAN·CHA 평균 승수): 1년차 19.8 / 2년차 24.6 / 3년차 21.4 / 4년차 28.2 / 5년차 31.8.', ''].join('\n');
-  fs.writeFileSync(path.join(dir, 'longrun.md'), md);
+  fs.writeFileSync(path.join(dir, `longrun${TAG}.md`), md);
   console.log(md);
   // dynasty regression gate (30-season runs): real NBA 1996-2025 had 13 champions, max 6 titles, max 3 in a row
   if (SEASONS >= 30) { const bad = A.filter(a => a.maxTitles > 7 || a.distinctChampions < 10 || a.longestStreak > 5); if (bad.length) { console.error('DYNASTY GATE FAILED: ' + bad.map(b => `${b.seed} max=${b.maxTitles} distinct=${b.distinctChampions} streak=${b.longestStreak}`).join('; ')); process.exitCode = 2; } else console.log('dynasty gate: pass (max titles ≤7, ≥10 champions, streak ≤5)'); }

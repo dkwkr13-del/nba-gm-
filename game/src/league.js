@@ -322,6 +322,7 @@
   function maybeProposeExpansion(world, mk) {
     const lg = L(world), n = nTeams(world);
     if (lg.expansion && lg.expansion.status === 'announced') return;
+    if (world.settings.exp && world.settings.exp.noExpansion) return; // experiment switch
     const last = Math.max(0, ...(lg.expansionHistory || (lg.expansion ? [lg.expansion] : [])).map(e => e.season || 0), lg.lastContraction || 0);
     if (n >= MAX_TEAMS || world.season < 2032 || world.season - last < (n >= 32 ? 12 : 7)) return; // later waves get rarer (market saturation)
     const k = n % 2 ? 1 : 2;
