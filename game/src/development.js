@@ -26,7 +26,12 @@
     const min = line.reduce((s, x) => s + x.min, 0);
     const minF = age <= 24 ? clamp(0.75 + min / 2400, 0.75, 1.25) : 1;
     const work = (p.personality.work - 50) / 100;
-    const env = 1 + (devStaff - 3) * 0.06 + (coachQ - 55) / 400 + work * 0.5;
+    // GM decisions from the mailbox: an individual training plan (scaled by work ethic) and a veteran mentor on the roster
+    const focus = p.devFocus === world.season && age <= 25 ? 0.08 + 0.1 * (p.personality.work / 100) : 0;
+    const mentor = age <= 23 && p.tid ? (world.teamRoster[p.tid] || []).map(id => world.players[id]).find(m => m && m.id !== p.id && m.mentor === world.season && m.tid === p.tid) : null;
+    const mentorF = mentor ? (0.05 + 0.08 * (mentor.personality.leadership / 100)) * (0.6 + 0.8 * (p.personality.coachable / 100)) : 0;
+    const env = 1 + (devStaff - 3) * 0.06 + (coachQ - 55) / 400 + work * 0.5 + focus + mentorF;
+    if (focus || mentor) p.devNotes = (p.devNotes || []).concat([{ season: world.season, focus: !!focus, mentor: mentor ? mentor.name : null, envBonus: +(focus + mentorF).toFixed(3) }]).slice(-6);
     const pot = p.hidden.potential || before;
     const gap = pot - before;
     let g = growthBase(age, p.hidden.bloom) * 0.88 * p.hidden.learn * env * minF;
@@ -42,6 +47,7 @@
       if (ath && age >= p.hidden.agingAthletic) d -= 1.3 + (age - p.hidden.agingAthletic) * 0.7 + (age >= 30 ? Math.min(0.8, poMin / 900) : 0); // deep playoff runs wear veterans down
       if (!ath && age >= p.hidden.agingSkill) d -= 0.7 + (age - p.hidden.agingSkill) * 0.5;
       if (['biq', 'siq', 'pass', 'diq', 'ft'].includes(k) && age >= 25 && age <= 28) d += 0.25; // IQ keeps growing
+      if (mentor && ['biq', 'siq', 'diq', 'pass'].includes(k)) d += 0.3 * (mentor.personality.leadership / 100) + 0.1; // a mentor passes on reads and habits
       if (ath && age <= 23) d += 0.4;
       // recurring knee damage erodes explosiveness
       if (ath && (p.hidden.durability.kneeL < 50 || p.hidden.durability.kneeR < 50)) d -= 0.6;

@@ -1209,6 +1209,25 @@ test('Media & player letters: streak interview, rumour denial backfire, veteran 
   return `interview fanHype ${h0.toFixed(2)}→${hb.toFixed(2)}→${t.fanHype.toFixed(2)} · media ${med0}→${w.gm.media} · retire ${(c0 * 100).toFixed(0)}%→${(c1 * 100).toFixed(0)}% · chemistry ${ch0}→${t.chemistry}`;
 });
 
+test('Mentor & training plan feed development: controlled same-seed experiment shows modest gains; notes, card and report letter', () => {
+  const w = newWorld('devlink', 'OKC');
+  const young = Object.values(w.players).filter(p => p.status === 'active' && p.age <= 22 && p.tid).slice(0, 50);
+  const vet = Object.values(w.players).find(p => p.age >= 33 && p.tid && p.personality.leadership >= 60) || Object.values(w.players).find(p => p.age >= 33 && p.tid);
+  const run = mod => { let tot = 0, iq = 0, n = 0; young.forEach((p0, i) => { for (let k = 0; k < 4; k++) { const p = JSON.parse(JSON.stringify(p0)); w.players[p.id] = p; const undo = mod(p) || (() => {}); const iq0 = ['biq', 'siq', 'diq', 'pass'].reduce((a, x) => a + p.attrs[x], 0); tot += G.Dev.developPlayer(w, p, new G.RNG('e' + i + '-' + k)); iq += ['biq', 'siq', 'diq', 'pass'].reduce((a, x) => a + p.attrs[x], 0) - iq0; n++; undo(); w.players[p.id] = p0; } }); return { ovr: tot / n, iq: iq / n }; };
+  const base = run(() => null), focus = run(p => { p.devFocus = w.season; });
+  const mentor = run(p => { const t0 = vet.tid, m0 = vet.mentor, had = w.teamRoster[p.tid].includes(vet.id); vet.tid = p.tid; vet.mentor = w.season; if (!had) w.teamRoster[p.tid].push(vet.id); return () => { vet.tid = t0; vet.mentor = m0; if (!had) w.teamRoster[p.tid] = w.teamRoster[p.tid].filter(x => x !== vet.id); }; });
+  const dF = focus.ovr - base.ovr, dM = mentor.ovr - base.ovr;
+  assert(dF > 0.1 && dF < 1.2, `training plan effect ${dF.toFixed(2)}`);
+  assert(dM > 0.1 && dM < 1.2 && mentor.iq - base.iq > 0.5, `mentor effect ${dM.toFixed(2)} / IQ ${(mentor.iq - base.iq).toFixed(2)}`);
+  // notes + report letter after the offseason step
+  const u = w.userTid, y = w.teamRoster[u].map(id => w.players[id]).sort((a, b) => a.age - b.age)[0];
+  y.devFocus = w.season; G.Dev.developPlayer(w, y, new G.RNG('one'));
+  assert(y.devNotes && y.devNotes[0].focus, 'dev note missing');
+  w.season += 1; w.phase = 'freeagency'; G.Mail.sync(w);
+  assert(w.mail.items.some(m => m.subject.includes('육성 보고') && m.body.some(b => b.includes(y.name))), 'development report letter missing');
+  return `per season: base +${base.ovr.toFixed(2)} OVR · training plan +${dF.toFixed(2)} · mentor(${vet.personality.leadership}) +${dM.toFixed(2)} OVR, IQ attrs +${(mentor.iq - base.iq).toFixed(2)}`;
+});
+
 test('Expansion: vote → expansion draft (8 protected, ≤1 per team) → 32-team realigned league plays a full season, 64-pick draft, valid & saved', () => {
   const w = newWorld('exp'); const lg = G.League.ensure(w);
   const ex = G.League.EXPANSION_POOL.slice(0, 2).map(x => x.abbr);

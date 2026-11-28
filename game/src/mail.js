@@ -116,6 +116,12 @@
         send(world, { cat: 'owner', from: owner(world), subject: '트레이드 마감 2주 전', important: true, body: [`현재 페이스면 ${pace}승입니다. 목표는 ${goal}승이었소.`, pace >= goal + 3 ? '기회가 왔을 때 잡읍시다. 다만 미래 자산을 몽땅 내주는 건 원치 않소.' : pace <= goal - 6 ? '올해는 냉정하게 봅시다. 나이 든 계약을 정리하고 자산을 모으는 쪽도 고려하시오.' : '무리한 승부수보다 균형 잡힌 판단을 바라오.', `페이롤 한도는 ${G.util.fmtM(t.goals ? t.goals.budget : 0)}입니다.`], action: { a: 'nav', v: 'trade', label: '트레이드 센터' } });
       }
     }
+    // development report after the offseason growth step: what the training plans and mentors did
+    if (world.phase === 'freeagency' && !f[`devrep-${world.season - 1}`]) {
+      f[`devrep-${world.season - 1}`] = 1;
+      const rows = world.teamRoster[world.userTid].map(id => world.players[id]).filter(p => (p.devNotes || []).some(n => n.season === world.season - 1));
+      if (rows.length) send(world, { cat: 'staff', from: { name: '육성 코치', role: '선수 육성' }, subject: `${G.util.seasonLabel(world.season - 1)} 시즌 뒤 육성 보고`, body: ['지난 시즌 개인 훈련 계획과 멘토링을 받은 선수들의 성장 결과입니다(관측 OVR 변화는 스카우팅 오차를 포함합니다).'].concat(rows.map(p => { const n = p.devNotes.find(x => x.season === world.season - 1); return `• ${p.name}(${p.age - 1}세): ${p.lastDelta >= 0 ? '+' : ''}${p.lastDelta} — ${[n.focus ? '개인 훈련 계획' : null, n.mentor ? `멘토 ${n.mentor}` : null].filter(Boolean).join(', ')} (환경 보너스 +${Math.round(n.envBonus * 100)}%)`; })), action: { a: 'nav', v: 'roster', label: '로스터' } });
+    }
     // lottery result
     const d = world.draft;
     if (d && d.year === world.season && d.lottery && !f['lot-' + d.year]) {
@@ -232,7 +238,7 @@
       const p = world.players[m.data.pid]; if (!p || p.tid !== world.userTid) return '선수가 더 이상 우리 소속이 아닙니다.';
       const t = world.teams[world.userTid];
       if (key === 'A') { t.roleOverrides = t.roleOverrides || {}; t.roleOverrides[p.id] = (t.roleOverrides[p.id] || 0) + 4; mood(p, 6); return `감독에게 ${p.name}의 출전 비중을 늘리도록 요청했습니다(최종 결정은 감독). 선수 기분 +6`; }
-      if (key === 'B') { mood(p, p.personality.workEthic >= 60 ? 2 : -1); p.devFocus = world.season; return `${p.name}에게 개인 훈련 계획을 주었습니다. ${p.personality.workEthic >= 60 ? '선수가 의욕을 보였습니다.' : '선수는 시큰둥한 반응입니다.'}`; }
+      if (key === 'B') { mood(p, p.personality.work >= 60 ? 2 : -1); p.devFocus = world.season; return `${p.name}에게 개인 훈련 계획을 주었습니다(시즌 뒤 성장에 반영). ${p.personality.work >= 60 ? '선수가 의욕을 보였습니다.' : '선수는 시큰둥한 반응입니다.'}`; }
       mood(p, (p.personality.ego || 50) > 60 ? -6 : -4); return `${p.name}: "...알겠습니다." — 선수 기분 하락`;
     },
     'player-conflict'(world, m, key, auto) {
