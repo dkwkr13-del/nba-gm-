@@ -59,7 +59,8 @@
     const avg = rot.reduce((a, p) => a + p.morale, 0) / Math.max(1, rot.length);
     const lead = Math.max(0, ...ps.filter(p => p.age >= 27).map(p => p.personality.leadership)) - 50;
     const req = ps.filter(p => p.tradeRequest && p.tradeRequest.season === world.season).length;
-    t.chemistry = Math.round(clamp(avg + lead * 0.15 - req * 6, 0, 100));
+    const bonus = t.chemBonus && t.chemBonus.season === world.season && t.chemBonus.until >= world.day ? t.chemBonus.v : 0; // GM interventions (mail replies)
+    t.chemistry = Math.round(clamp(avg + lead * 0.15 - req * 6 + bonus, 0, 100));
     return t.chemistry;
   }
 

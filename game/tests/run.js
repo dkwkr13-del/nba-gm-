@@ -1177,6 +1177,38 @@ test('Mail replies: agent/rival GM/owner letters take answers with real effects;
   return `agent +2 · inquiry → ${after.length ? 'proposal ' + after[0].id : 'no fit'} · tax promise broken (trust ${trust0}→${w.gm.ownerTrust}) · silence → default`;
 });
 
+test('Media & player letters: streak interview, rumour denial backfire, veteran retirement talk, development request, locker conflict', () => {
+  const w = newWorld('media', 'DET'); startSeason(w); G.Game.advance(w, { days: 15 });
+  const u = w.userTid, t = w.teams[u], R = w.teamRoster[u].map(id => w.players[id]);
+  const mk = (kind, data) => G.Mail.send(w, { cat: 'media', subject: kind, replyKind: kind, data, expires: { season: w.season, day: w.day + 3 }, defaultKey: 'C', replies: [{ key: 'A', label: 'a' }, { key: 'B', label: 'b' }, { key: 'C', label: 'c' }] });
+  // 1) generator: a 6-game win streak triggers an interview
+  w.standingsCache[u].streak = 6; G.Mail.sync(w);
+  const iv = w.mail.items.find(m => m.replyKind === 'media-streak'); assert(iv && iv.data.win, 'no streak interview');
+  const h0 = t.fanHype; G.Mail.reply(w, iv.id, 'B'); assert(t.fanHype > h0 && w.mail.flags.boast === w.season, 'boast had no effect');
+  // 2) rumour denial then trade within 15 days → backfire
+  const p = R.sort((a, b) => G.Value.playerValue(w, u, a) - G.Value.playerValue(w, u, b))[3];
+  const rm = mk('media-rumor', { pid: p.id }); G.Mail.reply(w, rm.id, 'A'); assert(p.denied, 'denial not recorded');
+  const other = Object.keys(w.teams).find(x => x !== u);
+  w.teamRoster[u] = w.teamRoster[u].filter(id => id !== p.id); w.teamRoster[other].push(p.id); p.tid = other;
+  p.transactions.push({ season: w.season, day: w.day + 2, kind: 'trade', from: u, to: other });
+  const med0 = w.gm.media; w.day += 3; G.Mail.sync(w);
+  assert(w.gm.media === Math.max(0, med0 - 8) && w.mail.items.some(m => m.subject.includes('사실무근')), 'denial backfire missing');
+  // 3) veteran letter: "one more season" lowers the retirement chance
+  const v = R.filter(q => q.tid === u).sort((a, b) => b.age - a.age)[0]; v.age = Math.max(v.age, 35);
+  const c0 = G.Dev.retirementChance(w, v); const vm = mk('player-vet', { pid: v.id }); G.Mail.reply(w, vm.id, 'A');
+  const c1 = G.Dev.retirementChance(w, v); assert(c1 < c0 || c0 === 0, `retirement chance ${c0}→${c1}`);
+  // 4) development request: minutes request goes to the coach as a role override
+  const y = R.filter(q => q.tid === u).sort((a, b) => a.age - b.age)[0]; const dm = mk('player-dev', { pid: y.id });
+  const ro0 = (t.roleOverrides || {})[y.id] || 0; G.Mail.reply(w, dm.id, 'A'); assert(t.roleOverrides[y.id] === ro0 + 4, 'role override not set');
+  // 5) locker conflict left alone → chemistry drops via the bonus channel
+  const ch0 = G.People.chemistry(w, u); const cf = mk('player-conflict', { a: R[0].id, b: R[1].id }); G.Mail.reply(w, cf.id, 'C');
+  assert(G.People.chemistry(w, u) < ch0 + 0.01 && t.chemBonus && t.chemBonus.v < 0, 'conflict neglect did not hurt chemistry');
+  // boast evaluated after the regular season when the goal is missed
+  t.goals.wins = 99; w.phase = 'playoffs'; const hb = t.fanHype; G.Mail.sync(w);
+  assert(t.fanHype < hb && w.mail.items.some(m => m.subject.includes('우승 후보')), 'boast aftermath missing');
+  return `interview fanHype ${h0.toFixed(2)}→${hb.toFixed(2)}→${t.fanHype.toFixed(2)} · media ${med0}→${w.gm.media} · retire ${(c0 * 100).toFixed(0)}%→${(c1 * 100).toFixed(0)}% · chemistry ${ch0}→${t.chemistry}`;
+});
+
 test('Expansion: vote → expansion draft (8 protected, ≤1 per team) → 32-team realigned league plays a full season, 64-pick draft, valid & saved', () => {
   const w = newWorld('exp'); const lg = G.League.ensure(w);
   const ex = G.League.EXPANSION_POOL.slice(0, 2).map(x => x.abbr);

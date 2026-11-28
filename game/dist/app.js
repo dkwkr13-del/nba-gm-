@@ -1,7 +1,7 @@
 // Core utilities: seeded RNG with serializable state, IDs, ledger, helpers.
 (function (G) {
   'use strict';
-  const VERSION = { game: '0.15.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.16.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -1886,6 +1886,7 @@
     if (p.status === 'fa') c += 0.18;
     if (p.status === 'overseas') c += 0.1 + (age >= 33 ? 0.25 : 0);
     if (o >= 80) c *= 0.4;
+    if (p.retireNudge && world.season - p.retireNudge.season <= 1) c += p.retireNudge.d; // the GM's answer to a veteran's letter
     return clamp(c, 0, 0.95);
   }
 
@@ -3226,7 +3227,8 @@
     const avg = rot.reduce((a, p) => a + p.morale, 0) / Math.max(1, rot.length);
     const lead = Math.max(0, ...ps.filter(p => p.age >= 27).map(p => p.personality.leadership)) - 50;
     const req = ps.filter(p => p.tradeRequest && p.tradeRequest.season === world.season).length;
-    t.chemistry = Math.round(clamp(avg + lead * 0.15 - req * 6, 0, 100));
+    const bonus = t.chemBonus && t.chemBonus.season === world.season && t.chemBonus.until >= world.day ? t.chemBonus.v : 0; // GM interventions (mail replies)
+    t.chemistry = Math.round(clamp(avg + lead * 0.15 - req * 6 + bonus, 0, 100));
     return t.chemistry;
   }
 
@@ -4319,6 +4321,8 @@
     if (fresh.length) { mb.lastNews = num(fresh[0].id); for (const n of fresh.reverse()) mirrorNews(world, n); }
     letters(world);
     replyLetters(world);
+    moreLetters(world);
+    aftermath(world);
     expire(world);
     checkPromises(world);
   }
@@ -4378,6 +4382,57 @@
       return d > 0 && !auto ? '구단주: "좋소, 조금 더 기다리겠소."' : '구단주: "인내에도 한계가 있소." — 신뢰 하락';
     },
   };
+  // ---- media (A) and players (B)
+  const media = w => { w.gm.media = w.gm.media == null ? 50 : w.gm.media; return w.gm; };
+  const hype = (w, d) => { const t = w.teams[w.userTid]; t.fanHype = Math.max(0.05, Math.min(1, t.fanHype + d * (0.7 + media(w).media / 170))); };
+  const mood = (p, d) => { if (p) p.morale = Math.max(0, Math.min(100, (p.morale || 50) + d)); };
+  const chem = (w, d, days = 30) => { const t = w.teams[w.userTid]; t.chemBonus = { v: Math.max(-8, Math.min(8, ((t.chemBonus && t.chemBonus.until >= w.day && t.chemBonus.season === w.season) ? t.chemBonus.v : 0) + d)), season: w.season, until: w.day + days }; if (G.People) G.People.chemistry(w, w.userTid); };
+  const ourRoster = w => w.teamRoster[w.userTid].map(id => w.players[id]);
+  Object.assign(HANDLERS, {
+    'media-streak'(world, m, key, auto) {
+      const win = m.data.win, g = media(world);
+      if (key === 'C') { g.media = Math.max(0, g.media - (auto ? 3 : 2)); return auto ? '답이 없자 기사는 "GM 침묵"으로 나갔습니다(언론 관계 −3).' : '"노코멘트." — 언론 관계 −2'; }
+      g.media = Math.min(100, g.media + 1);
+      if (win && key === 'A') { chem(world, 2); return '"아직 갈 길이 멉니다." — 겸손한 메시지에 라커룸이 차분해졌습니다(케미 +2).'; }
+      if (win && key === 'B') { hype(world, 0.03); world.mail.flags.boast = world.season; return '"우승 후보입니다." — 팬 열기가 올랐습니다. 시즌 목표에 못 미치면 실망도 커집니다.'; }
+      if (!win && key === 'A') { for (const p of ourRoster(world)) mood(p, 2); return '"선수들을 믿습니다." — 선수단 기분 +2'; }
+      for (const p of ourRoster(world)) if ((p.morale || 50) < 55) mood(p, -3);
+      hype(world, 0.01); world.mail.flags.changeSignal = world.day;
+      return '"변화가 필요합니다." — 팬들은 반겼지만 입지가 불안한 선수들은 동요했습니다. 다른 구단들의 문의가 늘 수 있습니다.';
+    },
+    'media-rumor'(world, m, key, auto) {
+      const p = world.players[m.data.pid], g = media(world);
+      if (!p || p.tid !== world.userTid) return '해당 선수는 이미 팀을 떠났습니다.';
+      if (key === 'A') { mood(p, 4); p.denied = { season: world.season, day: world.day }; g.media = Math.min(100, g.media + 1); return `"${p.name} 트레이드는 사실무근입니다." — 선수 기분 +4. 15일 안에 트레이드하면 신뢰를 잃습니다.`; }
+      if (key === 'B') { mood(p, -5); world.mail.flags.changeSignal = world.day; g.media = Math.min(100, g.media + 1); return '"모든 가능성을 열어 둡니다." — 선수 기분 −5, 타 구단 문의가 늘 수 있습니다.'; }
+      g.media = Math.max(0, g.media - (auto ? 3 : 2)); return auto ? '답이 없자 "GM이 부인하지 않았다"는 기사가 나왔습니다(언론 관계 −3).' : '"노코멘트." — 언론 관계 −2';
+    },
+    'player-vet'(world, m, key) {
+      const p = world.players[m.data.pid]; if (!p || p.tid !== world.userTid) return '선수가 더 이상 우리 소속이 아닙니다.';
+      if (key === 'A') { p.retireNudge = { season: world.season, d: -0.25 }; mood(p, 4); return `${p.name}: "그 말이 큰 힘이 됩니다. 한 시즌 더 생각해 보겠습니다." — 은퇴 가능성 하락`; }
+      if (key === 'B') { p.retireNudge = { season: world.season, d: 0.25 }; chem(world, 2, 60); return `${p.name}: "고맙습니다. 남은 경기를 마지막처럼 뛰겠습니다." — 케미 +2(은퇴 가능성 상승)`; }
+      p.retireNudge = { season: world.season, d: -0.15 }; p.mentor = world.season; chem(world, 3, 60); for (const q of ourRoster(world)) if (q.age <= 23 && q.id !== p.id) mood(q, 3);
+      return `${p.name}: "젊은 선수들을 돕는 건 저도 원하던 일입니다." — 멘토 역할, 케미 +3, 유망주 기분 +3`;
+    },
+    'player-dev'(world, m, key) {
+      const p = world.players[m.data.pid]; if (!p || p.tid !== world.userTid) return '선수가 더 이상 우리 소속이 아닙니다.';
+      const t = world.teams[world.userTid];
+      if (key === 'A') { t.roleOverrides = t.roleOverrides || {}; t.roleOverrides[p.id] = (t.roleOverrides[p.id] || 0) + 4; mood(p, 6); return `감독에게 ${p.name}의 출전 비중을 늘리도록 요청했습니다(최종 결정은 감독). 선수 기분 +6`; }
+      if (key === 'B') { mood(p, p.personality.workEthic >= 60 ? 2 : -1); p.devFocus = world.season; return `${p.name}에게 개인 훈련 계획을 주었습니다. ${p.personality.workEthic >= 60 ? '선수가 의욕을 보였습니다.' : '선수는 시큰둥한 반응입니다.'}`; }
+      mood(p, (p.personality.ego || 50) > 60 ? -6 : -4); return `${p.name}: "...알겠습니다." — 선수 기분 하락`;
+    },
+    'player-conflict'(world, m, key, auto) {
+      const a = world.players[m.data.a], b = world.players[m.data.b];
+      if (!a || !b || a.tid !== world.userTid || b.tid !== world.userTid) return '갈등 당사자 중 한 명이 팀을 떠나 문제가 사라졌습니다.';
+      if (key === 'A') {
+        const ok = G.hash01('mediate', a.id, b.id, world.season) < 0.65;
+        if (ok) { mood(a, 3); mood(b, 3); chem(world, 4); return `중재 성공 — ${a.name}과(와) ${b.name}이(가) 화해했습니다. 케미 +4`; }
+        mood(a, -2); mood(b, -2); chem(world, -1); return '중재가 실패했습니다. 두 선수 모두 GM이 상대 편을 든다고 느꼈습니다.';
+      }
+      if (key === 'B') { const [hi, lo] = G.Value.playerValue(world, world.userTid, a) >= G.Value.playerValue(world, world.userTid, b) ? [a, b] : [b, a]; mood(hi, 3); mood(lo, -5); chem(world, 2); return `${lo.name}의 비중을 줄이고 ${hi.name} 중심으로 정리했습니다. 케미 +2, ${lo.name} 기분 −5`; }
+      chem(world, -3); return auto ? '아무 조치가 없자 갈등이 라커룸 전체로 번졌습니다(케미 −3).' : '선수들끼리 해결하게 두었습니다. 케미 −3';
+    },
+  });
   function addPromise(world, pr) { const mb = box(world); (mb.promises = mb.promises || []).push({ id: nextId(world, 'MP'), status: 'open', made: { season: world.season, day: world.day }, ...pr }); }
   function checkPromises(world) {
     const mb = box(world);
@@ -4433,7 +4488,7 @@
     }
     // 2) rival GM inquiry about one of our better players (before the deadline, ~every 3–4 weeks)
     const blk = Math.floor(day / 30);
-    if (day >= 12 && day < world.calendar.tradeDeadline - 3 && !f[`inq-${S}-${blk}`] && G.hash01('inq', u, S, blk) < 0.4) {
+    if (day >= 12 && day < world.calendar.tradeDeadline - 3 && !f[`inq-${S}-${blk}`] && G.hash01('inq', u, S, blk) < (f.changeSignal != null && day - f.changeSignal < 30 ? 0.8 : 0.4)) {
       f[`inq-${S}-${blk}`] = 1;
       const top = roster.filter(p => p.contract && p.contract.type !== 'twoway' && !(p.injury && p.injury.days > 15)).sort((a, b) => G.Value.playerValue(world, u, b) - G.Value.playerValue(world, u, a)).slice(0, 6);
       const p = top[Math.floor(G.hash01('inq-p', u, S, blk) * top.length)];
@@ -4459,6 +4514,87 @@
           body: [`${st.w}승 ${st.l}패, 이 페이스면 ${pace}승이오. 목표는 ${g.wins}승이었소.`, '무엇을 할 생각인지 듣고 싶소.'],
           replies: [{ key: 'A', label: '트레이드로 로스터를 손보겠다', effect: '약속: 20일 안(마감 전) 트레이드 — 지키면 +3, 못 지키면 −5' }, { key: 'B', label: '감독 평가를 엄격히 하겠다', effect: '약속: 시즌 끝까지 반등하거나 감독 교체 — 지키면 +3, 못 지키면 −5' }, { key: 'C', label: '시간이 더 필요하다', effect: '구단주 인내심에 따라 +1 또는 −2' }] });
       }
+    }
+  }
+
+  function moreLetters(world) {
+    const mb = box(world), f = mb.flags, u = world.userTid, t = world.teams[u]; if (!t || world.phase !== 'regular' || !world.calendar) return;
+    const day = world.day, S = world.season, exp = d => ({ season: S, day: day + d }), st = (world.standingsCache || {})[u];
+    const roster = ourRoster(world);
+    const reporter = { name: `${t.city} 지역지 농구 담당 기자`, role: '언론' };
+    const recentMedia = f[`mlast-${S}`] != null && day - f[`mlast-${S}`] < 20;
+    // A1) streak questions (5+ wins or losses, once per streak)
+    if (st && Math.abs(st.streak) >= 6 && !recentMedia && !f[`streak-${S}-${day - Math.abs(st.streak)}`]) {
+      f[`streak-${S}-${day - Math.abs(st.streak)}`] = 1; f[`mlast-${S}`] = day;
+      const win = st.streak > 0, n = Math.abs(st.streak);
+      send(world, { cat: 'media', from: reporter, subject: win ? `${n}연승 — 우승 후보라고 봐도 됩니까?` : `${n}연패 — 해법이 있습니까?`, replyKind: 'media-streak', data: { win }, expires: exp(3), defaultKey: 'C',
+        body: [win ? `${t.name}이(가) ${n}연승을 달렸습니다(${st.w}승 ${st.l}패). 팬들은 벌써 우승 이야기를 합니다.` : `${t.name}이(가) ${n}연패에 빠졌습니다(${st.w}승 ${st.l}패). 팬들의 인내심이 바닥나고 있습니다.`, '내일 기사에 GM의 코멘트를 싣고 싶습니다.'],
+        replies: win ? [{ key: 'A', label: '아직 갈 길이 멀다', effect: '라커룸 케미 +2' }, { key: 'B', label: '우리는 우승 후보다', effect: '팬 열기 상승(목표 미달 시 실망 증가)' }, { key: 'C', label: '노코멘트', effect: '언론 관계 −2' }]
+          : [{ key: 'A', label: '선수들을 믿는다', effect: '선수단 기분 +2' }, { key: 'B', label: '변화가 필요하다', effect: '팬 열기 소폭 상승, 입지 불안 선수 기분 −3, 타 구단 문의 증가' }, { key: 'C', label: '노코멘트', effect: '언론 관계 −2' }] });
+      return;
+    }
+    // A2) trade-rumour question about a player on our block (or with a public request)
+    if (!recentMedia && day >= 10 && day < world.calendar.tradeDeadline) {
+      const cand = roster.filter(p => ((t.tradeBlock || []).includes(p.id) || (p.tradeRequest && p.tradeRequest.public)) && !f[`rum-${S}-${p.id}`]);
+      const p = cand[0];
+      if (p && G.hash01('rum', p.id, S, Math.floor(day / 10)) < 0.35) {
+        f[`rum-${S}-${p.id}`] = 1; f[`mlast-${S}`] = day;
+        send(world, { cat: 'media', from: { name: '전국 매체 NBA 인사이더', role: '언론' }, subject: `${p.name} 트레이드설 확인 요청`, replyKind: 'media-rumor', data: { pid: p.id }, expires: exp(3), defaultKey: 'C',
+          body: [`복수의 구단 관계자에 따르면 ${t.abbr}가 ${p.name} 트레이드를 검토 중이라고 합니다.`, '사실입니까? 선수 본인도 기사를 볼 겁니다.'],
+          replies: [{ key: 'A', label: '사실무근이다', effect: '선수 기분 +4 — 15일 안에 트레이드하면 신뢰 하락' }, { key: 'B', label: '모든 가능성을 열어 둔다', effect: '선수 기분 −5, 타 구단 문의 증가' }, { key: 'C', label: '노코멘트', effect: '언론 관계 −2' }] });
+        return;
+      }
+    }
+    // B1) veteran thinking about retirement (age ≥34, last contract year, after mid-season)
+    if (day >= Math.round(world.calendar.regDays * 0.55)) for (const p of roster) {
+      if (p.age < 34 || !p.contract || p.contract.end !== S || f[`vet-${S}-${p.id}`]) continue;
+      if (G.hash01('vet', p.id, S) > 0.6) { f[`vet-${S}-${p.id}`] = 1; continue; }
+      f[`vet-${S}-${p.id}`] = 1;
+      send(world, { cat: 'player', from: { name: p.name, role: `선수 · ${p.pos} · ${p.age}세`, pid: p.id }, subject: '시즌이 끝나면 은퇴할까 고민 중입니다', replyKind: 'player-vet', data: { pid: p.id }, expires: exp(10), defaultKey: 'B',
+        body: [`단장님, ${p.name}입니다. 몸이 예전 같지 않습니다. 이번 시즌이 마지막일지도 모르겠습니다.`, '구단이 저를 어떻게 생각하는지 듣고 결정하고 싶습니다.'],
+        replies: [{ key: 'A', label: '한 시즌 더 함께하자', effect: '은퇴 가능성 하락, 선수 기분 +4' }, { key: 'B', label: '결정을 존중한다', effect: '은퇴 가능성 상승, 라커룸 케미 +2(고별 시즌)' }, { key: 'C', label: '멘토 역할을 맡아 달라', effect: '은퇴 가능성 소폭 하락, 케미 +3, 유망주 기분 +3' }] });
+      return;
+    }
+    // B2) young player asking for development minutes (≤23, low minutes after 20 games, rated potential)
+    if (day >= 30) for (const p of roster) {
+      if (p.age > 23 || p.contract.type === 'twoway' || f[`dev-${S}-${p.id}`]) continue;
+      const line = G.People.seasonLine(world, p);
+      if (!line || line.gp < 12 || line.mpg >= 16) continue;
+      const pot = G.Scouting.obsPotential ? G.Scouting.obsPotential(world, u, p) : null;
+      const potV = pot ? (pot.est || pot.mid || pot) : 70;
+      if (typeof potV === 'number' && potV < 70) continue;
+      f[`dev-${S}-${p.id}`] = 1;
+      send(world, { cat: 'player', from: { name: p.name, role: `선수 · ${p.pos} · ${p.age}세`, pid: p.id }, subject: '성장할 기회를 원합니다', replyKind: 'player-dev', data: { pid: p.id }, expires: exp(8), defaultKey: 'C',
+        body: [`단장님, ${p.name}입니다. 평균 ${line.mpg.toFixed(1)}분밖에 못 뛰고 있습니다.`, '코트에서 실수하면서 배우고 싶습니다. 기회를 주실 수 있을까요?'],
+        replies: [{ key: 'A', label: '출전 시간을 늘리겠다', effect: '감독에게 비중 확대 요청, 기분 +6' }, { key: 'B', label: '개인 훈련 계획을 주겠다', effect: '근면한 선수면 기분 +2' }, { key: 'C', label: '지금은 기다려라', effect: '기분 −4(자존심 강하면 −6)' }], action: { a: 'player', id: p.id, label: '선수 카드' } });
+      return;
+    }
+    // B3) locker-room conflict reported by the captain (chemistry low)
+    const ch = t.chemistry != null ? t.chemistry : 60;
+    if (day >= 20 && ch < 55 && !f[`conf-${S}-${Math.floor(day / 40)}`] && G.hash01('conf', u, S, Math.floor(day / 40)) < 0.6) {
+      f[`conf-${S}-${Math.floor(day / 40)}`] = 1;
+      const rot = roster.filter(p => p.contract.type !== 'twoway').sort((a, b) => (b.personality.ego || 50) - (a.personality.ego || 50));
+      const [a, b] = rot; const cap = roster.slice().sort((x, y) => (y.personality.leadership || 50) - (x.personality.leadership || 50))[0];
+      if (a && b && cap) send(world, { cat: 'player', from: { name: cap.name, role: '주장' }, subject: `${a.name}와 ${b.name} 사이 문제`, replyKind: 'player-conflict', data: { a: a.id, b: b.id }, expires: exp(6), defaultKey: 'C',
+        body: [`단장님, ${cap.name}입니다. 라커룸 분위기가 좋지 않습니다(케미 ${ch}).`, `${a.name}와 ${b.name}이(가) 볼 소유와 역할 문제로 부딪히고 있습니다. 더 커지기 전에 정리가 필요합니다.`],
+        replies: [{ key: 'A', label: '내가 직접 중재하겠다', effect: '성공(약 65%) 시 두 선수 기분 +3, 케미 +4 / 실패 시 기분 −2' }, { key: 'B', label: '출전 비중으로 정리하겠다', effect: '핵심 선수 기분 +3, 다른 선수 −5, 케미 +2' }, { key: 'C', label: '선수들끼리 해결하게 두라', effect: '케미 −3' }] });
+    }
+  }
+  // consequences that play out later: boasting before a disappointing season, denying a rumour then trading the player
+  function aftermath(world) {
+    const f = box(world).flags, u = world.userTid, t = world.teams[u]; if (!t) return;
+    if (f.boast && world.phase !== 'regular' && f.boast === world.season && !f[`boastEval-${world.season}`]) {
+      f[`boastEval-${world.season}`] = 1;
+      const st = (world.standingsCache || {})[u] || { w: 0, l: 0 };
+      if (t.goals && st.w < t.goals.wins) { t.fanHype = Math.max(0.05, t.fanHype - 0.04); send(world, { cat: 'media', from: { name: `${t.city} 지역지 칼럼니스트`, role: '언론' }, subject: '"우승 후보"라던 GM의 말은 어디로 갔나', body: [`시즌 중 "우승 후보"를 자처했던 ${t.name}은(는) ${st.w}승에 그쳤다. 팬들의 실망이 크다(팬 열기 하락).`] }); }
+    }
+    for (const id of Object.keys(world.players)) {
+      const p = world.players[id]; if (!p.denied || p.denied.season !== world.season || p.denied.checked) continue;
+      if (p.tid !== u && p.transactions.some(x => x.kind === 'trade' && x.from === u && x.season === world.season && x.day >= p.denied.day && x.day - p.denied.day <= 15)) {
+        p.denied.checked = true; media(world).media = Math.max(0, media(world).media - 8); t.fanHype = Math.max(0.05, t.fanHype - 0.03); chem(world, -2);
+        for (const q of ourRoster(world)) mood(q, -2);
+        send(world, { cat: 'media', from: { name: '전국 매체 NBA 인사이더', role: '언론' }, subject: `"사실무근"이라더니 — ${p.name} 트레이드`, important: true, body: [`${t.abbr} GM이 부인한 지 며칠 만에 ${p.name}이(가) 트레이드됐다. 선수단과 언론의 신뢰가 흔들린다.`, '언론 관계 −8, 팬 열기 하락, 선수단 기분 −2'] });
+      } else if (world.day - p.denied.day > 15 || world.phase !== 'regular') p.denied.checked = true;
     }
   }
 
@@ -6125,6 +6261,7 @@
     const reader = sel ? `<article class="mread"><header><h3>${esc(sel.subject || '')}</h3><div class="note">${esc(sel.from.name || '')}${sel.from.role ? ` · ${esc(sel.from.role)}` : ''} · ${esc(G.Mail.CATS[sel.cat] || '')} · ${esc(when(sel))}</div></header>${sel.body.map(l => l ? `<p>${esc(l)}</p>` : '<br>').join('')}${replyBox}<div class="row">${act}<button class="btn sm" data-a="mail-star" data-id="${sel.id}">${sel.star ? '별표 해제' : '별표'}</button><button class="btn sm" data-a="mail-archive" data-id="${sel.id}">${sel.archived ? '보관 해제' : '보관'}</button><button class="btn sm" data-a="mail-unread" data-id="${sel.id}">안 읽음으로</button></div></article>` : '<p class="note">왼쪽 목록에서 편지를 고르세요.</p>';
     return `${UI.head('수신함', '구단주, 선수·에이전트, 리그 사무국, 스태프, 타 구단, 지역 사회가 보낸 편지입니다. 결정이 필요한 편지에는 바로 가는 버튼이 있습니다.')}
       <div class="row wrap">${tabs.map(([k, l]) => { const c = k === 'reply' ? G.Mail.needsReply(w) : ['all', ...Object.keys(G.Mail.CATS)].includes(k) ? count(k) : 0; return `<button class="btn sm ${cat === k ? 'pri' : ''}" data-a="mail-cat" data-v="${k}">${l}${c ? ` <span class="badge">${c}</span>` : ''}</button>`; }).join('')}<span class="spacer"></span><button class="btn sm" data-a="mail-readall">모두 읽음</button></div>
+      <div class="row wrap" style="margin-top:6px"><span class="chip">언론 관계 ${w.gm.media == null ? 50 : Math.round(w.gm.media)}/100</span><span class="chip">라커룸 케미 ${w.teams[w.userTid].chemistry != null ? w.teams[w.userTid].chemistry : '—'}</span><span class="chip">구단주 신뢰 ${Math.round(w.gm.ownerTrust)}</span><span class="chip">팬 열기 ${Math.round(w.teams[w.userTid].fanHype * 100)}</span>${(G.Mail.box(w).promises || []).filter(x => x.status === 'open').map(x => `<span class="chip warn">약속: ${esc(x.text)}</span>`).join('')}</div>
       <div class="mailgrid"><section class="panel mlist">${list || '<p class="note">편지가 없습니다.</p>'}</section><section class="panel">${reader}</section></div>`;
   };
   const MB = () => G.Mail.box(W());

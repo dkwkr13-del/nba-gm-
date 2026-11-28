@@ -1,6 +1,6 @@
 {
   "name": "nba-gm-franchise-architect",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "private": true,
   "description": "NBA GM front-office simulation (single-page web game)",
   "scripts": {

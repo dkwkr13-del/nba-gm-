@@ -69,6 +69,7 @@
     if (p.status === 'fa') c += 0.18;
     if (p.status === 'overseas') c += 0.1 + (age >= 33 ? 0.25 : 0);
     if (o >= 80) c *= 0.4;
+    if (p.retireNudge && world.season - p.retireNudge.season <= 1) c += p.retireNudge.d; // the GM's answer to a veteran's letter
     return clamp(c, 0, 0.95);
   }
 
