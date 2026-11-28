@@ -9,7 +9,7 @@
   // Absolute thresholds drifted as the rating distribution changed over decades (rebuilders vanished → no sellers).
   let rankCache = null;
   function selfRanks(world) {
-    const key = world.season + ':' + world.day + ':' + world.phase;
+    const key = world.season + ':' + world.day + ':' + world.phase + ':' + Object.keys(world.teams).length;
     if (rankCache && rankCache.key === key && rankCache.w === world) return rankCache.ranks;
     const arr = Object.keys(world.teams).map(t => ({ t, r: G.Value.teamRating(world, t, t, 60) })).sort((a, b) => b.r - a.r);
     const ranks = {}; arr.forEach((x, i) => { ranks[x.t] = i + 1; });
@@ -148,11 +148,12 @@
       const t = world.teams[tid];
       const s = tid === world.userTid ? (t.aiStrategyView ? t.aiStrategyView.s : t.strategy) : t.strategy;
       const r = CBA.rules(world);
-      const wins = s === 'contend' ? 50 : s === 'retool' ? 41 : 28;
+      const young = t.expansion && world.season - t.expansion < 3; // new franchises: owners expect patience
+      const wins = young ? 22 + (world.season - t.expansion) * 6 : s === 'contend' ? 50 : s === 'retool' ? 41 : 28;
       t.goals = {
-        season: world.season, wins: Math.round(wins + (t.owner.winDesire - 0.5) * 8), playoffs: s !== 'rebuild',
+        season: world.season, wins: Math.round(wins + (t.owner.winDesire - 0.5) * 8), playoffs: s !== 'rebuild' && !young,
         budget: Math.round(r.tax + t.owner.taxTolerance * (r.apron2 - r.tax) * 1.3), development: s === 'rebuild' ? '유망주 출전시간·성장' : null,
-        text: s === 'contend' ? '우승 경쟁 — 플레이오프 2라운드 이상' : s === 'retool' ? '플레이오프 진출 경쟁' : '유망주 육성과 자산 축적',
+        text: young ? '창단 초기 — 경쟁력 있는 팀 문화와 자산 축적' : s === 'contend' ? '우승 경쟁 — 플레이오프 2라운드 이상' : s === 'retool' ? '플레이오프 진출 경쟁' : '유망주 육성과 자산 축적',
       };
     }
   }

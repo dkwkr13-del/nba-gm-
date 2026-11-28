@@ -71,7 +71,7 @@
       t.fanHype = clamp(t.fanHype * 0.7 + pct * 0.3 + (world.playoffs && world.playoffs.champion === tid ? 0.1 : 0), 0.05, 1);
       // lockout-shortened season: game-day revenue and player salaries scale with games played (national TV keeps ~15%)
       const gf = (world.calendar && world.calendar.games || 82) / 82, revF = 0.15 + 0.85 * gf;
-      const rev = Math.round((210e6 + t.market * 38e6) * (0.8 + t.fanHype * 0.45) * (CBA.rules(world).cap / 154647000) * revF);
+      const rev = Math.round((210e6 + t.market * 38e6) * (0.8 + t.fanHype * 0.45) * (CBA.rules(world).cap / 154647000) * revF * (G.Franchise ? G.Franchise.attendance(world, t).mult : 1));
       const pay = Math.round(CBA.payroll(world, tid) * gf);
       const tax = CBA.luxuryTax(world, tid);
       const staff = (t.staff.scouting + t.staff.medical + t.staff.development) * 2.5e6;

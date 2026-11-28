@@ -1,1 +1,27 @@
-["core.js", "seed-data.js", "real-ratings.js", "cba.js", "players.js", "scouting.js", "value.js", "injury.js", "match.js", "season.js", "draft.js", "development.js", "fa.js", "trade.js", "market.js", "people.js", "league.js", "contracts.js", "ai.js", "history.js", "validate.js", "save.js", "world.js", "game.js"]
+[
+ "core.js",
+ "seed-data.js",
+ "real-ratings.js",
+ "cba.js",
+ "players.js",
+ "scouting.js",
+ "value.js",
+ "injury.js",
+ "match.js",
+ "season.js",
+ "draft.js",
+ "development.js",
+ "fa.js",
+ "trade.js",
+ "market.js",
+ "people.js",
+ "league.js",
+ "franchise.js",
+ "contracts.js",
+ "ai.js",
+ "history.js",
+ "validate.js",
+ "save.js",
+ "world.js",
+ "game.js"
+]

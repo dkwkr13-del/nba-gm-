@@ -24,8 +24,10 @@
           <label class="f">시뮬레이션 시드<input type="text" id="seed" data-bind="start.seed" data-lazy="1" value="${esc(st.seed)}" placeholder="비우면 무작위"></label>
         </div>
         ${st.mode === 'real' ? `<div class="callout warn">실제 데이터 모드는 업로드된 이전 프로젝트 자료(2026-02-28 기준 로스터·계약·픽)를 사용합니다. 공식 데이터로 재검증되지 않았고, 대부분의 선수 능력치는 연봉·나이·드래프트 순위로 만든 게임용 추정치입니다. 2025-26 시즌은 이 로스터로 처음부터 다시 진행하는 가상 시즌입니다.</div>` : ''}
-        <div class="teams">${teams.map(t => `<button class="${st.tid === t.tid ? 'on' : ''}" data-a="start-team" data-v="${t.tid}"><span class="ab">${t.tid}</span><span class="nm">${esc(t.name)}</span><span class="st">${esc(t.conf)} · ${esc(t.note)}</span></button>`).join('')}</div>
-        <div class="row end"><button class="btn pri" data-a="start-game">${esc(teams.find(t => t.tid === st.tid).name)} GM으로 시작</button></div>
+        <div class="row"><label class="f"><span><input type="checkbox" data-bind="start.expansion" ${st.expansion ? 'checked' : ''}> 확장팀 GM으로 시작 (가상 신생 구단, 확장 드래프트로 로스터 구성)</span></label>
+          ${st.expansion ? `<label class="f">연고 도시<select data-bind="start.expCity">${G.League.CITY_POOL.map(c => `<option value="${c.abbr}" ${st.expCity === c.abbr ? 'selected' : ''}>${c.city} ${c.nick} (시장 ${c.market}/5, ${c.conf === 'East' ? '동부' : '서부'})</option>`).join('')}</select></label>` : ''}</div>
+        ${st.expansion ? '' : `<div class="teams">${teams.map(t => `<button class="${st.tid === t.tid ? 'on' : ''}" data-a="start-team" data-v="${t.tid}"><span class="ab">${t.tid}</span><span class="nm">${esc(t.name)}</span><span class="st">${esc(t.conf)} · ${esc(t.note)}</span></button>`).join('')}</div>`}
+        <div class="row end"><button class="btn pri" data-a="start-game">${st.expansion ? `${esc((G.League.CITY_POOL.find(c => c.abbr === (st.expCity || 'SEA')) || {}).city || '')} 확장팀 GM으로 시작` : `${esc(teams.find(t => t.tid === st.tid).name)} GM으로 시작`}</button></div>
       </section></div>`;
   };
   UI.on('start-mode', d => { S.start.mode = d.v; UI.render(); });
@@ -33,8 +35,8 @@
   UI.on('start-game', () => {
     const st = S.start;
     const seed = st.seed || String(Math.floor(Math.random() * 1e9));
-    const w = G.Game.newGame({ seed, userTid: st.tid, mode: st.mode, difficulty: st.difficulty, gmName: st.gmName || '플레이어 GM', created: new Date().toISOString() });
-    UI.setWorld(w); S.view = 'home'; UI.render(); UI.autosave();
+    const w = G.Game.newGame({ seed, userTid: st.tid, mode: st.mode, difficulty: st.difficulty, gmName: st.gmName || '플레이어 GM', created: new Date().toISOString(), expansionCity: st.expansion ? (st.expCity || 'SEA') : null });
+    UI.setWorld(w); S.view = st.expansion ? 'draft' : 'home'; UI.render(); UI.autosave();
   });
   UI.on('load-slot', async d => { try { const w = await G.Save.loadSlot(d.slot); UI.setWorld(w); S.view = 'home'; UI.render(); UI.toast('불러오기 완료'); } catch (e) { UI.toast(`<span class="err">불러오기 실패: ${esc(e.message)}</span>`); } });
   UI.on('import-file', (d, el) => {
@@ -154,8 +156,24 @@
         <section class="panel"><header><h3>시즌 평가 이력</h3></header>
           ${evals.length ? `<div class="tw"><table><thead><tr><th>시즌</th><th>구단</th><th class="n">승-패</th><th>PO</th><th class="n">페이롤</th><th class="n">신뢰</th><th>메모</th></tr></thead><tbody>${evals.map(e => `<tr><td>${seasonLabel(e.season)}</td><td>${UI.abbr(e.tid)}</td><td class="n">${e.w}-${e.l}</td><td>${e.champion ? '우승' : e.madePO ? `${e.roundsWon}R 통과` : '실패'}</td><td class="n">${fmtM(e.payroll)}</td><td class="n">${e.trustBefore}→${e.trustAfter}</td><td>${esc(e.notes.join(', '))}${e.fired ? ' · <span class="err">경질</span>' : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">첫 시즌 종료 후 평가가 기록됩니다.</p>'}
         </section>
-      </div>`;
+      </div>${arenaPanel(w, t)}`;
   };
+  function arenaPanel(w, t) {
+    const a = t.arena; if (!a) return '';
+    const att = G.Franchise.attendance(w, t);
+    const st = { ok: ['정상', 'good'], negotiating: ['시와 협상 중', 'warn'], expired: ['임대 만료(1년 단위)', 'bad'], construction: ['신구장 공사 중', 'warn'] }[a.status] || [a.status, ''];
+    const fr = (w.league.franchise || {})[t.tid];
+    const sc = (w.scenes || []).find(x => x.kind === 'arena' && x.tid === t.tid && x.status === 'open');
+    return `<section class="panel"><header><h3>홈 구장 · ${esc(a.name)}</h3><span class="chip ${st[1]}">${st[0]}</span></header>
+      <div class="kpis"><div class="kpi"><div class="k">수용 인원</div><div class="v">${a.capacity.toLocaleString()}</div><div class="s">${a.built} 개장/보수${a.real ? ' · 실제 구장' : ' · 가상'}</div></div>
+      <div class="kpi"><div class="k">구장 상태</div><div class="v">${Math.round(a.condition)}/100</div><div class="s">노후화 연 1~2점</div></div>
+      <div class="kpi"><div class="k">관중 점유율(추정)</div><div class="v">${Math.round(att.rate * 100)}%</div><div class="s">수입 계수 ×${att.mult.toFixed(2)}</div></div>
+      <div class="kpi"><div class="k">임대 만료</div><div class="v">${G.util.seasonLabel(a.leaseEnd)}</div><div class="s">공공 분담 ${Math.round(a.publicShare * 100)}%</div></div></div>
+      ${a.project ? `<p>신구장 <b>${esc(a.project.name)}</b> 공사 중 — ${a.project.left}시즌 남음 · ${a.project.capacity.toLocaleString()}석 · 공공 분담 ${Math.round(a.project.publicShare * 100)}%</p>` : ''}
+      ${sc ? `<div class="callout">구장 협상 입장을 정해야 합니다. <button class="btn sm" data-a="scene" data-id="${sc.id}">협상 장면 열기</button></div>` : a.userStance ? `<p class="note">이번 협상 입장: ${{ A: '공공 자금 최대 요구', B: '구단 부담 확대', C: '신구장 추진', D: '구단주 위임' }[a.userStance]}</p>` : ''}
+      ${fr && fr.stage ? `<div class="callout warn">연고지 위기 단계: ${{ threat: '이전 검토 보도', application: '이전 신청', contraction: '해체 논의' }[fr.stage] || fr.stage} (위기 지수 ${fr.distress.toFixed(1)})</div>` : ''}
+      <p class="note">관중과 구장 상태는 경기 수입에 반영됩니다. 임대가 끝날 때까지 시와 합의하지 못하면 연고지 이전 위기로 이어질 수 있습니다. 임대 조건, 구장 상태, 협상 과정은 시뮬레이션입니다.</p></section>`;
+  }
   UI.on('set-strategy', d => { const w = W(); const t = w.teams[w.userTid]; t.strategy = d.v; t.strategyReason = 'GM 결정'; w.decisions.push({ season: w.season, day: w.day, kind: 'strategy', text: `구단 방향을 ${G.AI.label(d.v)}(으)로 설정` }); UI.render(); });
 
   // ---------------- Roster

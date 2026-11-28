@@ -1022,6 +1022,92 @@ test('Contraction: dispersal draft re-homes contracts, the rest become FAs, pick
   return `${name}: ${placed.length} placed via dispersal, ${fa.length} to FA; 29-team schedule ok; ${w.news.filter(n => n.text.includes(t.city)).length} narrative items`;
 });
 
+test('Expansion-team GM start: user owns a new club, picks in the expansion draft (protected players unavailable), season starts valid', () => {
+  const w = G.Game.newGame({ seed: 'xstart', userTid: 'BOS', mode: 'real', expansionCity: 'LVN' });
+  w.settings.notify = { injuries: false, offers: false, owner: false, draft: false };
+  assert(w.userTid === 'LVN' && w.teams.LVN.expansion && Object.keys(w.teams).length === 32, 'not an expansion start');
+  assert(w.specialDraft && G.Franchise.userTurn(w), 'user not on the clock');
+  assert(G.Game.startRegularSeason(w).ok === false, 'season started with a pending draft');
+  const stop = G.Game.advance(w, { until: 'event' }); assert(/지명 차례/.test(stop.stopReason || ''), 'advance did not stop for our pick: ' + stop.stopReason);
+  const prot = new Set(Object.keys(w.teams).filter(t => !w.teams[t].expansion).flatMap(t => G.League.protectedList(w, t)));
+  let mine = 0, guard = 0;
+  while (w.specialDraft && guard++ < 100) {
+    if (G.Franchise.userTurn(w)) {
+      const o = G.Franchise.options(w); assert(o.every(x => !prot.has(x.p.id)), 'protected player offered');
+      const bad = G.Franchise.userPick(w, [...prot][0]); assert(!bad.ok, 'protected pick allowed');
+      const r = G.Franchise.userPick(w, o.sort((a, b) => G.Value.playerValue(w, w.userTid, b.p) - G.Value.playerValue(w, w.userTid, a.p))[0].p.id); assert(r.ok, r.error); mine++;
+    }
+    G.Franchise.step(w);
+  }
+  const froms = w.league.expansion.draft.map(x => x.from); assert(new Set(froms).size === froms.length, 'two picks from one team');
+  const r = G.Game.startRegularSeason(w); assert(r.ok, (r.errors || []).join());
+  const v = G.Validate.full(w); assert(v.ok, v.errs.slice(0, 3).join(';'));
+  return `LVN drafted ${mine}; partner ${w.league.expansion.teams[1]}; payroll ${(G.CBA.payroll(w, 'LVN') / 1e6).toFixed(1)}M; season started`;
+});
+
+test('Interactive dispersal draft: contraction pauses FA for our pick, pass/auto work, leftovers become FA', () => {
+  const w = newWorld('disp'); w.settings.autoDraftUser = false; const lg = G.League.ensure(w);
+  const p = { id: 'RPD', key: 'contraction', title: 'x', effect: { contract: 'NOP' }, season: w.season, effective: w.season + 1, status: 'passed', votes: { yes: 24 }, threshold: 0.75 };
+  lg.proposals.push(p); const pool = w.teamRoster.NOP.slice(); G.League.rollover(w);
+  assert(w.specialDraft && w.specialDraft.kind === 'dispersal' && G.Franchise.userTurn(w), 'no pending dispersal for user');
+  w.phase = 'freeagency'; w.faDay = 0;
+  const st = G.Game.advance(w, { until: 'event' }); assert(/분산 드래프트/.test(st.stopReason || '') && w.faDay === 0, 'FA advanced past our pick');
+  const o = G.Franchise.options(w); const r = G.Franchise.userPick(w, o[0].p.id); assert(r.ok && w.players[o[0].p.id].tid === w.userTid, 'pick failed');
+  G.Franchise.step(w); if (G.Franchise.userTurn(w)) G.Franchise.userPass(w);
+  G.Franchise.step(w, { auto: true });
+  assert(!w.specialDraft, 'draft not finished');
+  assert(pool.every(id => { const q = w.players[id]; return (q.tid && w.teams[q.tid]) || q.status === 'fa'; }), 'player left in limbo');
+  const v = G.Validate.full(w); assert(v.ok, v.errs.slice(0, 3).join(';'));
+  return `${lg.contraction.draft.length} re-homed (incl. ours: ${r.name}), ${pool.filter(id => w.players[id].status === 'fa').length} to FA`;
+});
+
+test('Arena model: lease talks → deal/renovation/new arena or expiry; owner-funded offers close more deals; construction opens a new building; attendance feeds revenue', () => {
+  const w = newWorld('arena'); G.League.ensure(w); const tids = Object.keys(w.teams);
+  const deals = { A: 0, B: 0 };
+  for (let k = 0; k < 6; k++) { // repeated trials on fresh leases (statistical comparison)
+    tids.forEach((t, i) => { const a = w.teams[t].arena; a.leaseEnd = w.season + 1; a.condition = 70; a.status = 'ok'; a.project = null; a.userStance = (i + k) % 2 ? 'B' : 'A'; });
+    G.Franchise.arenaSeason(w);
+    tids.forEach((t, i) => { const a = w.teams[t].arena; if (a.status === 'ok') deals[(i + k) % 2 ? 'B' : 'A']++; });
+  }
+  tids.forEach((t, i) => { const a = w.teams[t].arena; a.leaseEnd = w.season + 1; a.condition = i % 3 === 0 ? 45 : 70; a.status = 'ok'; a.project = null; a.userStance = i % 3 === 0 ? 'C' : 'D'; });
+  G.Franchise.arenaSeason(w);
+  assert(deals.B > deals.A, `owner-funded offers should close more deals: A ${deals.A} vs B ${deals.B}`);
+  const built = tids.filter(t => w.teams[t].arena.status === 'construction');
+  for (let k = 0; k < 4; k++) { w.season++; G.Franchise.arenaSeason(w); }
+  const states = {}; tids.forEach(t => { const s = w.teams[t].arena.status; states[s] = (states[s] || 0) + 1; });
+  assert(built.length === 0 || built.some(t => w.teams[t].arena.built > w.season - 4 && w.teams[t].arena.condition >= 95), 'construction never finished');
+  assert(states.expired || states.negotiating || states.construction, 'no unresolved talks at all');
+  const t = w.teams.BOS, hi = { ...t.arena }, m1 = G.Franchise.attendance(w, t).mult; t.arena.condition = 20; t.fanHype = 0.2; const m2 = G.Franchise.attendance(w, t).mult; t.arena = hi;
+  assert(m2 < m1, 'attendance does not react');
+  const ex = tids.find(x => w.teams[x].arena.status === 'expired'); if (ex) assert(G.League.distressSignal(w, w.teams[ex]) >= 1, 'expired lease adds no distress');
+  return `deals A ${deals.A}/B ${deals.B}; new arenas started ${built.length}; after 4 seasons ${JSON.stringify(states)}; revenue mult ${m1.toFixed(2)}→${m2.toFixed(2)}`;
+});
+
+test('User relocation branding & narrative: brand scene → fan-contest name → move, first-season beats and old-city exhibition', () => {
+  const w = newWorld('ubrand', 'SAC'); const lg = G.League.ensure(w); const t = w.teams.SAC; const oldCity = t.city;
+  t.market = 1; t.fanHype = 0.3; t.finances.cash = -90e6; t.arena.status = 'expired';
+  for (let i = 0; i < 10 && !lg.proposals.some(p => p.key === 'relocation'); i++) {
+    t.finances.history.push({ season: w.season, net: -45e6, revenue: 0, payroll: 0, tax: 0, staff: 0 });
+    w.history.seasons.push({ season: w.season, ppg: 112, tpaShare: 0.43, standings: G.Season.standings(w).map(r => ({ tid: r.tid, w: 41, l: 41 })) });
+    G.League.proposeRules(w); w.season++;
+  }
+  const p = lg.proposals.find(x => x.key === 'relocation'); assert(p, 'no application');
+  const sc = w.scenes.find(x => x.kind === 'relocation-brand' && x.proposal === p.id); assert(sc && sc.options.length >= 3, 'no branding scene');
+  const res = G.People.resolveScene(w, sc.id, 'C'); assert(res.ok, res.error);
+  const fanNick = p.effect.to.nick; assert(fanNick !== 'Kings', 'fan nickname not applied');
+  p.status = 'passed'; p.votes = { yes: 20 }; G.League.rollover(w);
+  assert(t.city !== oldCity && t.nick === fanNick && t.brand === 'fan' && t.arena && t.arena.condition >= 95, 'move/brand/arena wrong');
+  w.season = t.relocatedSeason; w.phase = 'preseason'; w.standingsCache = {}; w.playoffs = null;
+  for (const x of Object.keys(w.teams)) { G.AI.fillRoster(w, x, 14); G.AI.trimRoster(w, x, 15); }
+  for (const x of Object.keys(w.teams)) G.World.addPicks(w, x, w.season, w.season + 7);
+  G.Season.setupCalendar(w); startSeason(w);
+  G.Game.advance(w, { days: Math.round(w.calendar.regDays * 0.4) + 2 });
+  const beats = w.news.filter(n => n.text.includes(t.name) && /개막전|중간 점검/.test(n.text)).length;
+  const exh = w.news.some(n => n.text.includes('[시범경기]') && n.text.includes(oldCity));
+  assert(beats >= 2 && exh, `beats ${beats}, exhibition ${exh}`);
+  return `${oldCity} Kings → ${t.name} (fan contest); first-season beats ${beats}, old-city exhibition ✓`;
+});
+
 test('Expansion: vote → expansion draft (8 protected, ≤1 per team) → 32-team realigned league plays a full season, 64-pick draft, valid & saved', () => {
   const w = newWorld('exp'); const lg = G.League.ensure(w);
   const ex = G.League.EXPANSION_POOL.slice(0, 2).map(x => x.abbr);

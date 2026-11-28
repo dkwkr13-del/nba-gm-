@@ -188,6 +188,26 @@
   };
 
   // ---------------- Draft & picks
+  // special drafts (expansion / dispersal): our picks when we are a drafter
+  function specialDraftPanel(w) {
+    const sd = w.specialDraft; if (!sd || sd.done) return '';
+    const kind = G.Franchise.KIND_KO[sd.kind], on = sd.order[sd.cursor], mine = on === w.userTid;
+    const myPicks = sd.picks.filter(x => x.tid === w.userTid && !x.pass);
+    const left = sd.order.slice(sd.cursor).filter(t => t === w.userTid).length;
+    const opts = mine ? G.Franchise.options(w).map(x => ({ ...x, r: UI.obs(x.p), sal: CBA.salaryIn(x.p.contract, sd.salarySeason) })).sort((a, b) => b.r.ovr - a.r.ovr).slice(0, 150) : [];
+    const pay = CBA.payroll(w, w.userTid, sd.salarySeason), cap = CBA.rules(w, sd.salarySeason).cap;
+    return `<section class="panel"><header><h3>${kind}</h3><span class="chip ${mine ? 'good' : ''}">${mine ? '우리 지명 차례' : `${UI.abbr(on)} 지명 중`}</span></header>
+      <p class="note">${sd.kind === 'expansion' ? '기존 구단마다 8명을 보호하고, 한 구단에서는 1명만 지명할 수 있습니다. 계약은 그대로 승계됩니다.' : '해체 구단 선수의 계약을 승계합니다. 지명되지 않은 선수는 FA가 됩니다.'} 진행 ${sd.cursor}/${sd.order.length} · 우리 남은 지명 ${left}회 · 다음 시즌 페이롤 ${G.util.fmtM(pay)} / 캡 ${G.util.fmtM(cap)}</p>
+      ${myPicks.length ? `<div class="row">${myPicks.map(x => `<span class="chip">${esc(x.name)}${x.from && w.teams[x.from] ? ' · ' + UI.abbr(x.from) : ''}</span>`).join('')}</div>` : ''}
+      ${mine ? `<div class="row"><button class="btn sm" data-a="sd-pass">이번 차례 패스</button><button class="btn sm" data-a="sd-auto">남은 지명 자동 진행</button></div>
+      <div class="tw"><table><thead><tr><th>선수</th><th>포지션</th><th class="n">나이</th><th>OVR(관측)</th><th>전 소속</th><th class="n">연봉(다음 시즌)</th><th class="n">계약 종료</th><th></th></tr></thead><tbody>${opts.map(x => `<tr><td class="name">${UI.pname(x.p)}</td><td>${esc(x.p.pos)}</td><td class="n">${x.p.age}</td><td>${UI.ovrCell(x.p)}</td><td>${UI.abbr(x.src)}</td><td class="n">${G.util.fmtM(x.sal)}</td><td class="n">${x.p.contract ? G.util.seasonLabel(x.p.contract.end) : '—'}</td><td>${pay + x.sal > CBA.rules(w, sd.salarySeason).apron2 ? '<span class="chip bad">에이프런 초과</span>' : `<button class="btn sm pri" data-a="sd-pick" data-id="${x.p.id}">지명</button>`}</td></tr>`).join('') || '<tr><td class="note">지명 가능한 선수가 없습니다. 패스하세요.</td></tr>'}</tbody></table></div>` : `<div class="row"><button class="btn pri" data-a="sd-continue">우리 차례까지 진행</button></div>`}
+    </section>`;
+  }
+  UI.on('sd-pick', d => { const w = W(); const r = G.Franchise.userPick(w, d.id); if (!r.ok) return UI.toast(`<span class="err">${esc(r.error)}</span>`); UI.toast(`${esc(r.name)} 지명`); G.Franchise.step(w); UI.render(); });
+  UI.on('sd-pass', () => { const w = W(); G.Franchise.userPass(w); G.Franchise.step(w); UI.render(); });
+  UI.on('sd-auto', () => { const w = W(); G.Franchise.step(w, { auto: true }); UI.toast('특별 드래프트 완료'); UI.render(); });
+  UI.on('sd-continue', () => { const w = W(); const r = G.Franchise.step(w); if (r.done) UI.toast('특별 드래프트 완료'); UI.render(); });
+
   V.draft = w => {
     const tabs = `<div class="seg">${[['board', '유망주 보드'], ['order', '드래프트 진행'], ['picks', '픽 권리']].map(([v, l]) => `<button class="${S.draftTab === v ? 'on' : ''}" data-a="draft-tab" data-v="${v}">${l}</button>`).join('')}</div>`;
     let body = '';
@@ -212,7 +232,7 @@
       body = `<section class="panel"><header><h3>우리 픽 권리 체인</h3></header><div class="tw"><table><thead><tr><th>연도</th><th>라운드</th><th>원소유</th><th>현재 보유</th><th>보호</th><th>원문 메모</th></tr></thead><tbody>${picks.map(k => `<tr class="${k.owner === w.userTid ? '' : 'muted'}"><td>${k.year}</td><td>${k.round}R</td><td>${UI.abbr(k.original)}</td><td>${k.owner ? UI.abbr(k.owner) : '몰수'}${k.uncertain ? ' <span class="chip warn">불확실</span>' : ''}</td><td>${k.protection ? `Top-${k.protection}` : '없음'}</td><td class="note">${esc(k.note || '')}</td></tr>`).join('')}</tbody></table></div>
         <p class="note">보호 조건이 발동하면 픽은 원소유 구단에 남고, 의무는 다음 해 같은 라운드 픽(보호 해제)으로 이월됩니다 — 원문의 복잡한 롤오버·스왑 조건은 단순화되어 있으며 스왑 권리는 메모로만 표시됩니다.</p></section>`;
     }
-    return `${UI.head('드래프트·픽 보드', w.phase === 'draft' ? `${w.season} 드래프트 진행 중` : '시즌 중에도 스카우팅 출장으로 정보를 보강할 수 있습니다 (스태프·스카우팅)')}${tabs}${body}`;
+    return `${UI.head('드래프트·픽 보드', w.phase === 'draft' ? `${w.season} 드래프트 진행 중` : '시즌 중에도 스카우팅 출장으로 정보를 보강할 수 있습니다 (스태프·스카우팅)')}${specialDraftPanel(w)}${tabs}${body}`;
   };
   function lotteryPreview(w) {
     const st = G.Season.standings(w).slice().reverse().slice(0, 14);

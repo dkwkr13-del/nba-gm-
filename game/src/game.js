@@ -15,11 +15,18 @@
     return out;
   }
 
+  function specialDraftStop(world) {
+    if (!world.specialDraft || world.specialDraft.done || !G.Franchise) return null;
+    const r = G.Franchise.step(world);
+    return r.userTurn ? `${G.Franchise.KIND_KO[r.kind]} — 우리 지명 차례 (드래프트·픽 보드)` : null;
+  }
   function startRegularSeason(world) {
+    if (world.specialDraft && !world.specialDraft.done) return { ok: false, errors: [`${G.Franchise.KIND_KO[world.specialDraft.kind]}를 먼저 마쳐야 합니다.`] };
     const probs = userRosterProblems(world);
     if (probs.length) return { ok: false, errors: probs };
     for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) { G.AI.fillRoster(world, tid, 14); G.AI.trimRoster(world, tid, 15); }
     world.phase = 'regular'; world.day = 0;
+    if (G.Franchise) G.Franchise.exhibitions(world);
     if (G.Market) G.Market.updateAIBlocks(world);
     ledger(world, 'phase', { to: 'regular' });
     news(world, `${G.util.seasonLabel(world.season)} 정규시즌 개막`, { tag: 'league', important: true });
@@ -37,6 +44,7 @@
     while (guard++ < 2000) {
       if (opts.maxDays && simmed >= opts.maxDays && ['regular', 'playoffs', 'freeagency'].includes(world.phase)) break;
       if (world.gm.fired && world.jobOffers) { stopReason = '경질됨 — GM 커리어에서 새 구단 선택'; break; }
+      if ((world.phase === 'preseason' || world.phase === 'freeagency') && world.specialDraft) { const sr = specialDraftStop(world); if (sr) { stopReason = sr; break; } }
       if (world.phase === 'preseason') {
         if (until || simmed < days) { const r = startRegularSeason(world); if (!r.ok) { stopReason = r.errors.join(' '); break; } if (until === 'event') { stopReason = '정규시즌 개막'; break; } continue; }
         break;
@@ -46,6 +54,7 @@
         if (!until && simmed >= days) break;
         const before = world.day;
         G.Season.simDay(world); world.day++; simmed++;
+        if (G.Franchise) G.Franchise.daily(world);
         if (before === world.calendar.tradeDeadline) { news(world, '트레이드 마감 — 이후 시즌 종료까지 트레이드 불가', { tag: 'league', important: true }); if (until === 'deadline' || until === 'event') { stopReason = '트레이드 마감'; break; } }
         if (until === 'deadline' && world.day > world.calendar.tradeDeadline) { stopReason = '트레이드 마감 통과'; break; }
         if (until === 'event' && pendingStops(world).length) { stopReason = pendingStops(world)[0].text; break; }
@@ -136,6 +145,7 @@
 
   function newGame(opts) {
     const w = opts.mode === 'fictional' ? G.World.createFictionalWorld(opts) : G.World.createRealWorld(opts);
+    if (opts.expansionCity && G.Franchise) G.Franchise.startAsExpansion(w, opts.expansionCity);
     return w;
   }
 

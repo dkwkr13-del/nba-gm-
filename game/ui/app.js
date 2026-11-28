@@ -71,12 +71,12 @@
     if (W.gm.fired && W.jobOffers) return `<button class="btn pri" data-a="nav" data-v="career">새 구단 선택</button>`;
     const b = (label, a, extra = '', pri = false) => `<button class="btn ${pri ? 'pri' : ''}" data-a="${a}" ${extra}>${label}</button>`;
     switch (W.phase) {
-      case 'preseason': return b('정규시즌 개막', 'sim', 'data-until="event"', true);
+      case 'preseason': if (W.specialDraft && !W.specialDraft.done) return b(`${G.Franchise.KIND_KO[W.specialDraft.kind]} 화면`, 'nav', 'data-v="draft"', true); return b('정규시즌 개막', 'sim', 'data-until="event"', true);
       case 'regular': return b('1일', 'sim', 'data-days="1"') + b('1주', 'sim', 'data-days="7"') + b('다음 이벤트', 'sim', 'data-until="event"', true) + (W.day <= W.calendar.tradeDeadline ? b('트레이드 마감까지', 'sim', 'data-until="deadline"') : '') + b('정규시즌 끝까지', 'sim', 'data-until="season-end"');
       case 'playin': return b('플레이인 진행', 'sim', 'data-until="event"', true);
       case 'playoffs': return b('하루', 'sim', 'data-days="1"') + b('다음 이벤트', 'sim', 'data-until="event"', true) + b('플레이오프 끝까지', 'sim', 'data-until="playoffs-end"');
       case 'draft': { const s = W.draft && W.draft.order[W.draft.cursor]; return s && s.owner === W.userTid ? b(`${s.overall}순위 지명 화면`, 'nav', 'data-v="draft"', true) : b(W.draft.cursor ? '드래프트 계속' : '드래프트 시작', 'sim', 'data-until="event"', true); }
-      case 'freeagency': return b('FA 1일', 'sim', 'data-days="1"') + b('다음 이벤트', 'sim', 'data-until="event"', true) + b(`FA 종료까지 (${G.Game.FA_DAYS - W.faDay}일)`, 'sim', `data-days="${G.Game.FA_DAYS - W.faDay}"`);
+      case 'freeagency': if (W.specialDraft && !W.specialDraft.done) return b(`${G.Franchise.KIND_KO[W.specialDraft.kind]} 화면`, 'nav', 'data-v="draft"', true); return b('FA 1일', 'sim', 'data-days="1"') + b('다음 이벤트', 'sim', 'data-until="event"', true) + b(`FA 종료까지 (${G.Game.FA_DAYS - W.faDay}일)`, 'sim', `data-days="${G.Game.FA_DAYS - W.faDay}"`);
     }
     return '';
   }
