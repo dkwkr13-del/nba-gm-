@@ -120,5 +120,5 @@ function analyse(rows) {
   fs.writeFileSync(path.join(dir, `longrun${TAG}.md`), md);
   console.log(md);
   // dynasty regression gate (30-season runs): real NBA 1996-2025 had 13 champions, max 6 titles, max 3 in a row
-  if (SEASONS >= 30) { const bad = A.filter(a => a.maxTitles > 7 || a.distinctChampions < 10 || a.longestStreak > 5); if (bad.length) { console.error('DYNASTY GATE FAILED: ' + bad.map(b => `${b.seed} max=${b.maxTitles} distinct=${b.distinctChampions} streak=${b.longestStreak}`).join('; ')); process.exitCode = 2; } else console.log('dynasty gate: pass (max titles ≤7, ≥10 champions, streak ≤5)'); }
+  if (SEASONS >= 30) { const bad = A.filter(a => a.maxTitles > 7 || a.distinctChampions < 10 || a.longestStreak > 5 || a.rebuildsStuck > 12); if (bad.length) { console.error('DYNASTY GATE FAILED: ' + bad.map(b => `${b.seed} max=${b.maxTitles} distinct=${b.distinctChampions} streak=${b.longestStreak} stuck=${b.rebuildsStuck}`).join('; ')); process.exitCode = 2; } else console.log('dynasty gate: pass (max titles ≤7, ≥10 champions, streak ≤5, stuck rebuilds ≤12)'); }
 })().catch(e => { console.error(e); process.exit(1); });
