@@ -5,7 +5,9 @@
 
   const REG_DAYS = 172;
   function setupCalendar(world) {
-    world.calendar = { regDays: REG_DAYS, tradeDeadline: (world.league && world.league.deadlineDay) || 106, allStar: 118, startDate: `${world.season - 1}-10-21` };
+    const lo = world.league && world.league.lockout && world.league.lockout.season === world.season ? world.league.lockout : null;
+    const games = lo ? lo.games : 82, f = games / 82;
+    world.calendar = { regDays: REG_DAYS, games, lockout: !!lo, tradeDeadline: Math.round(((world.league && world.league.deadlineDay) || 106) * f), allStar: Math.round(118 * f), startDate: lo ? lo.startDate : `${world.season - 1}-10-21` };
     world.schedule = makeSchedule(world);
     world.games = {};
     world.playoffs = null;
@@ -17,9 +19,55 @@
   }
 
   // NBA scheduling formula: 4×division(16) + conference non-division 6×4 + 4×3 (36) + other conference 15×2 (30) = 82.
+  // Generic matchup builder for any league size / game count (lockout-shortened seasons, expansion).
+  // Base counts (division 4, conference 3, other conference 2) are adjusted pair-by-pair until every team hits the
+  // target exactly; odd series are oriented greedily so each team's home games stay balanced (±1).
+  function genericPairs(world, target) {
+    const rng = G.rngOf(world);
+    const T = Object.values(world.teams), n = T.length, idx = {}; T.forEach((t, i) => idx[t.tid] = i);
+    const tier = (a, b) => a.division === b.division ? 0 : a.conf === b.conf ? 1 : 2;
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const c = Array.from({ length: n }, () => new Array(n).fill(0));
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const k = [4, 3, 2][tier(T[i], T[j])]; c[i][j] = c[j][i] = k; }
+      const tot = i => c[i].reduce((a, b) => a + b, 0);
+      const order = rng.shuffle(T.map((_, i) => i));
+      let guard = 0;
+      for (let changed = true; changed && guard++ < 400;) {
+        changed = false;
+        for (const i of order) {
+          const d = target - tot(i); if (!d) continue;
+          // partners with the same need; prefer conference opponents for additions, other-conference for removals
+          const cands = order.filter(j => j !== i && Math.sign(target - tot(j)) === Math.sign(d) && (d > 0 ? c[i][j] < 5 : c[i][j] > (tier(T[i], T[j]) === 0 ? 2 : 1)));
+          if (!cands.length) {
+            // repair move: change i-j and i-k by the needed sign and compensate j-k the other way (keeps j,k totals)
+            const sg = Math.sign(d), lo = (x, y) => tier(T[x], T[y]) === 0 ? 2 : 1, ok = (x, y, dd) => dd > 0 ? c[x][y] < 5 : c[x][y] > lo(x, y);
+            let done = false;
+            if (Math.abs(d) >= 2) for (const j of order) { if (done) break; if (j === i || !ok(i, j, sg)) continue; for (const k of order) { if (k === i || k === j || !ok(i, k, sg) || !ok(j, k, -sg)) continue; c[i][j] += sg; c[j][i] += sg; c[i][k] += sg; c[k][i] += sg; c[j][k] -= sg; c[k][j] -= sg; done = true; break; } }
+            else { const m = order.find(x => x !== i && target - tot(x) === d); if (m !== undefined) for (const j of order) { if (done) break; if (j === i || j === m || !ok(i, j, sg)) continue; for (const k of order) { if (k === i || k === m || k === j || !ok(m, k, sg) || !ok(j, k, -sg)) continue; c[i][j] += sg; c[j][i] += sg; c[m][k] += sg; c[k][m] += sg; c[j][k] -= sg; c[k][j] -= sg; done = true; break; } } }
+            if (done) changed = true;
+            continue;
+          }
+          cands.sort((a, b) => (d > 0 ? tier(T[i], T[a]) - tier(T[i], T[b]) : tier(T[i], T[b]) - tier(T[i], T[a])) || rng.next() - 0.5);
+          const j = cands[0]; c[i][j] += Math.sign(d); c[j][i] += Math.sign(d); changed = true;
+        }
+      }
+      if (T.every((_, i) => tot(i) === target) || attempt === 39) {
+        const pairs = [], home = new Array(n).fill(0), odd = [];
+        for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const k = c[i][j], h = Math.floor(k / 2); for (let x = 0; x < h; x++) { pairs.push([T[i].tid, T[j].tid]); pairs.push([T[j].tid, T[i].tid]); } home[i] += h; home[j] += h; if (k % 2) odd.push([i, j]); }
+        rng.shuffle(odd);
+        const ori = odd.map(([i, j]) => { const hi = home[i] <= home[j] ? i : j; home[hi]++; return hi === i ? [i, j] : [j, i]; });
+        for (let pass = 0, fl = true; fl && pass < 50; pass++) { fl = false; for (const o of ori) if (home[o[0]] - home[o[1]] >= 2) { home[o[0]]--; home[o[1]]++; o.reverse(); fl = true; } }
+        for (const [hi, lo] of ori) pairs.push([T[hi].tid, T[lo].tid]);
+        return { pairs, exact: T.every((_, i) => tot(i) === target) };
+      }
+    }
+  }
+
   function makeSchedule(world) {
     const rng = G.rngOf(world);
     const teams = Object.values(world.teams);
+    const target = world.calendar.games || 82;
+    if (teams.length !== 30 || target !== 82) { const g = genericPairs(world, target); world.calendar.scheduleExact = g.exact; return spread(world, rng, g.pairs, Math.round(REG_DAYS * target / 82)); }
     const pairs = [];
     const add = (h, a, n) => { for (let i = 0; i < n; i++) pairs.push([h, a]); };
     const byDiv = {};
@@ -40,11 +88,15 @@
       else if (k === 1) { add(X.tid, Y.tid, 1); add(Y.tid, X.tid, 2); }
       else { add(X.tid, Y.tid, 2); add(Y.tid, X.tid, 2); }
     }
+    return spread(world, rng, pairs, REG_DAYS);
+  }
+  function spread(world, rng, pairs, regDays) {
     rng.shuffle(pairs);
     // Spread over the calendar: each team at most 1 game per day, limited back-to-backs.
     const last = {}, sched = [];
     let remaining = pairs, day = 0;
-    const perDay = Math.ceil(pairs.length / (REG_DAYS - 12));
+    const perDay = Math.ceil(pairs.length / (regDays - 12));
+    const REG_DAYS = regDays;
     while (remaining.length && day < 400) {
       const used = new Set(); const rest = []; let n = 0;
       for (const g of remaining) {
@@ -244,5 +296,5 @@
     return tot;
   }
 
-  G.Season = { setupCalendar, makeSchedule, dateOf, simDay, recordGame, standings, startPlayoffs, runPlayIn, simPlayoffDay, regularSeasonOver, teamTotals, statLine, emptyLine };
+  G.Season = { genericPairs, setupCalendar, makeSchedule, dateOf, simDay, recordGame, standings, startPlayoffs, runPlayIn, simPlayoffDay, regularSeasonOver, teamTotals, statLine, emptyLine };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

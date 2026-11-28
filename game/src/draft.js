@@ -49,7 +49,7 @@
     return p;
   }
 
-  // Ordering: non-playoff teams (14) go to the lottery; the rest by record.
+  // Ordering: non-playoff teams (14 with 30 teams; n−16 after expansion) go to the lottery; the rest by record.
   function lotteryAndOrder(world) {
     const rng = G.rngOf(world);
     const stand = G.Season.standings(world).slice().reverse(); // worst first
@@ -71,7 +71,7 @@
     const r2 = stand.map(r => r.tid);
     const order = [];
     r1.forEach((tid, i) => order.push(slot(world, tid, 1, i + 1)));
-    r2.forEach((tid, i) => order.push(slot(world, tid, 2, i + 31)));
+    r2.forEach((tid, i) => order.push(slot(world, tid, 2, i + 1 + r1.length)));
     world.draft = { year: world.season, order, lottery, cursor: 0, results: [] };
     const jumps = lottery.filter(x => x.post < x.pre).map(x => `${world.teams[x.tid].abbr} ${x.pre}→${x.post}`);
     news(world, `${world.season} 드래프트 로터리: 1순위 ${world.teams[r1[0]].name}${jumps.length ? ' · 상승: ' + jumps.join(', ') : ''}`, { tag: 'draft', important: true });
@@ -86,7 +86,7 @@
     let owner = k ? k.owner : originalTid, note = '';
     if (k && k.forfeited) return { overall, round, original: originalTid, owner: null, pickId: id, note: '리그 징계로 몰수' };
     if (k && k.protection && owner !== originalTid) {
-      const posInRound = round === 1 ? overall : overall - 30;
+      const posInRound = round === 1 ? overall : overall - Object.keys(world.teams).length;
       if (posInRound <= k.protection) {
         note = `Top-${k.protection} 보호 발동 → ${world.teams[originalTid].abbr} 보유`;
         // Simplified rollover: obligation moves to next year's same-round pick (unprotected) if original still owns it.

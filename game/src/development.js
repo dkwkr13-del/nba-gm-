@@ -22,6 +22,7 @@
     const coachQ = coach ? coach.quality : 50;
     // minutes played last season: playing time helps young players
     const line = p.stats.filter(s => s.season === world.season && !s.playoffs);
+    const poMin = p.stats.filter(s => s.season === world.season && s.playoffs).reduce((x, s) => x + s.min, 0);
     const min = line.reduce((s, x) => s + x.min, 0);
     const minF = age <= 24 ? clamp(0.75 + min / 2400, 0.75, 1.25) : 1;
     const work = (p.personality.work - 50) / 100;
@@ -38,7 +39,7 @@
     for (const k of P.ATTRS) {
       let d = g + shock * 0.6 + rng.normal(0, 1.1);
       const ath = P.ATHLETIC.has(k);
-      if (ath && age >= p.hidden.agingAthletic) d -= 1.3 + (age - p.hidden.agingAthletic) * 0.7;
+      if (ath && age >= p.hidden.agingAthletic) d -= 1.3 + (age - p.hidden.agingAthletic) * 0.7 + (age >= 30 ? Math.min(0.8, poMin / 900) : 0); // deep playoff runs wear veterans down
       if (!ath && age >= p.hidden.agingSkill) d -= 0.7 + (age - p.hidden.agingSkill) * 0.5;
       if (['biq', 'siq', 'pass', 'diq', 'ft'].includes(k) && age >= 25 && age <= 28) d += 0.25; // IQ keeps growing
       if (ath && age <= 23) d += 0.4;
@@ -184,6 +185,8 @@
       t.deadMoney = (t.deadMoney || []).filter(d => d.season >= next);
     }
     world.standingsCache = {};
+    // summer rest: accumulated load mostly clears, but a deep playoff run carries some fatigue into next season
+    for (const p of Object.values(world.players)) { if (!p.hidden || p.status === 'retired') continue; const po = p.stats.filter(s => s.season === old && s.playoffs).reduce((a, s) => a + s.min, 0); p.hidden.load = Math.round(p.hidden.load * 0.25 + Math.min(45, po / 18)); }
     // new season: moods relax toward neutral, unfulfilled promises expire
     for (const p of Object.values(world.players)) { if (p.status !== 'active') continue; p.morale = Math.round((p.morale == null ? 60 : p.morale) * 0.5 + 30); if (p.mood) p.mood.promise = 0; if (p.promises) p.promises = p.promises.filter(x => x.season >= old); }
     world.day = -1;

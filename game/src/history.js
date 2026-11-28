@@ -55,6 +55,7 @@
     const po = world.playoffs; if (!po || !po.champion) return;
     const f = po.rounds[3][0];
     const lines = seasonLines(world, world.season, true).filter(x => x.s.tid === po.champion);
+    for (const pid of world.teamRoster[po.champion]) { const p = world.players[pid]; (p.rings = p.rings || []).push(world.season); }
     const best = lines.sort((a, b) => impact(b, world) - impact(a, world))[0];
     if (best) { best.p.awards.push({ season: world.season, award: '파이널 MVP' }); world.history.awards[world.history.awards.length - 1].list.push({ award: '파이널 MVP', pid: best.p.id, name: best.p.name, tid: po.champion }); }
     world.history.champions.push({ season: world.season, champion: po.champion, runnerUp: f.winner === f.hi ? f.lo : f.hi, result: `${Math.max(...f.w)}-${Math.min(...f.w)}`, fmvp: best ? best.p.name : null });
@@ -68,8 +69,10 @@
       const st = world.standingsCache[tid] || { w: 41, l: 41 };
       const pct = st.w / Math.max(1, st.w + st.l);
       t.fanHype = clamp(t.fanHype * 0.7 + pct * 0.3 + (world.playoffs && world.playoffs.champion === tid ? 0.1 : 0), 0.05, 1);
-      const rev = Math.round((210e6 + t.market * 38e6) * (0.8 + t.fanHype * 0.45) * (CBA.rules(world).cap / 154647000));
-      const pay = CBA.payroll(world, tid);
+      // lockout-shortened season: game-day revenue and player salaries scale with games played (national TV keeps ~15%)
+      const gf = (world.calendar && world.calendar.games || 82) / 82, revF = 0.15 + 0.85 * gf;
+      const rev = Math.round((210e6 + t.market * 38e6) * (0.8 + t.fanHype * 0.45) * (CBA.rules(world).cap / 154647000) * revF);
+      const pay = Math.round(CBA.payroll(world, tid) * gf);
       const tax = CBA.luxuryTax(world, tid);
       const staff = (t.staff.scouting + t.staff.medical + t.staff.development) * 2.5e6;
       const net = rev - pay - tax - staff - 40e6;
@@ -83,7 +86,8 @@
     const avgHype = Object.values(world.teams).reduce((a, t) => a + t.fanHype, 0) / Object.keys(world.teams).length;
     const last = world.economy.revenueHistory.length ? world.economy.revenueHistory[world.economy.revenueHistory.length - 1] : leagueRev;
     world.economy.revenueHistory.push(leagueRev);
-    world.economy.capGrowth = clamp(0.048 + rng.normal(0, 0.02) + (avgHype - 0.5) * 0.04, -0.02, 0.10); // revenue growth is exogenous (no cap→revenue→cap feedback loop); fan hype nudges it
+    const lostF = 1 - ((world.calendar && world.calendar.games) || 82) / 82;
+    world.economy.capGrowth = clamp(0.048 + rng.normal(0, 0.02) + (avgHype - 0.5) * 0.04 - lostF * 0.12, -0.02, 0.10); // revenue growth is exogenous (no cap→revenue→cap feedback loop); fan hype nudges it
   }
 
   function archiveSeason(world) {

@@ -165,7 +165,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
 </style></head><body><div id="root"><p style="padding:24px">불러오는 중…</p></div><script>// Core utilities: seeded RNG with serializable state, IDs, ledger, helpers.
 (function (G) {
   'use strict';
-  const VERSION = { game: '0.10.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.11.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -1487,7 +1487,9 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
 
   const REG_DAYS = 172;
   function setupCalendar(world) {
-    world.calendar = { regDays: REG_DAYS, tradeDeadline: (world.league && world.league.deadlineDay) || 106, allStar: 118, startDate: `${world.season - 1}-10-21` };
+    const lo = world.league && world.league.lockout && world.league.lockout.season === world.season ? world.league.lockout : null;
+    const games = lo ? lo.games : 82, f = games / 82;
+    world.calendar = { regDays: REG_DAYS, games, lockout: !!lo, tradeDeadline: Math.round(((world.league && world.league.deadlineDay) || 106) * f), allStar: Math.round(118 * f), startDate: lo ? lo.startDate : `${world.season - 1}-10-21` };
     world.schedule = makeSchedule(world);
     world.games = {};
     world.playoffs = null;
@@ -1499,9 +1501,55 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   }
 
   // NBA scheduling formula: 4×division(16) + conference non-division 6×4 + 4×3 (36) + other conference 15×2 (30) = 82.
+  // Generic matchup builder for any league size / game count (lockout-shortened seasons, expansion).
+  // Base counts (division 4, conference 3, other conference 2) are adjusted pair-by-pair until every team hits the
+  // target exactly; odd series are oriented greedily so each team's home games stay balanced (±1).
+  function genericPairs(world, target) {
+    const rng = G.rngOf(world);
+    const T = Object.values(world.teams), n = T.length, idx = {}; T.forEach((t, i) => idx[t.tid] = i);
+    const tier = (a, b) => a.division === b.division ? 0 : a.conf === b.conf ? 1 : 2;
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const c = Array.from({ length: n }, () => new Array(n).fill(0));
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const k = [4, 3, 2][tier(T[i], T[j])]; c[i][j] = c[j][i] = k; }
+      const tot = i => c[i].reduce((a, b) => a + b, 0);
+      const order = rng.shuffle(T.map((_, i) => i));
+      let guard = 0;
+      for (let changed = true; changed && guard++ < 400;) {
+        changed = false;
+        for (const i of order) {
+          const d = target - tot(i); if (!d) continue;
+          // partners with the same need; prefer conference opponents for additions, other-conference for removals
+          const cands = order.filter(j => j !== i && Math.sign(target - tot(j)) === Math.sign(d) && (d > 0 ? c[i][j] < 5 : c[i][j] > (tier(T[i], T[j]) === 0 ? 2 : 1)));
+          if (!cands.length) {
+            // repair move: change i-j and i-k by the needed sign and compensate j-k the other way (keeps j,k totals)
+            const sg = Math.sign(d), lo = (x, y) => tier(T[x], T[y]) === 0 ? 2 : 1, ok = (x, y, dd) => dd > 0 ? c[x][y] < 5 : c[x][y] > lo(x, y);
+            let done = false;
+            if (Math.abs(d) >= 2) for (const j of order) { if (done) break; if (j === i || !ok(i, j, sg)) continue; for (const k of order) { if (k === i || k === j || !ok(i, k, sg) || !ok(j, k, -sg)) continue; c[i][j] += sg; c[j][i] += sg; c[i][k] += sg; c[k][i] += sg; c[j][k] -= sg; c[k][j] -= sg; done = true; break; } }
+            else { const m = order.find(x => x !== i && target - tot(x) === d); if (m !== undefined) for (const j of order) { if (done) break; if (j === i || j === m || !ok(i, j, sg)) continue; for (const k of order) { if (k === i || k === m || k === j || !ok(m, k, sg) || !ok(j, k, -sg)) continue; c[i][j] += sg; c[j][i] += sg; c[m][k] += sg; c[k][m] += sg; c[j][k] -= sg; c[k][j] -= sg; done = true; break; } } }
+            if (done) changed = true;
+            continue;
+          }
+          cands.sort((a, b) => (d > 0 ? tier(T[i], T[a]) - tier(T[i], T[b]) : tier(T[i], T[b]) - tier(T[i], T[a])) || rng.next() - 0.5);
+          const j = cands[0]; c[i][j] += Math.sign(d); c[j][i] += Math.sign(d); changed = true;
+        }
+      }
+      if (T.every((_, i) => tot(i) === target) || attempt === 39) {
+        const pairs = [], home = new Array(n).fill(0), odd = [];
+        for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const k = c[i][j], h = Math.floor(k / 2); for (let x = 0; x < h; x++) { pairs.push([T[i].tid, T[j].tid]); pairs.push([T[j].tid, T[i].tid]); } home[i] += h; home[j] += h; if (k % 2) odd.push([i, j]); }
+        rng.shuffle(odd);
+        const ori = odd.map(([i, j]) => { const hi = home[i] <= home[j] ? i : j; home[hi]++; return hi === i ? [i, j] : [j, i]; });
+        for (let pass = 0, fl = true; fl && pass < 50; pass++) { fl = false; for (const o of ori) if (home[o[0]] - home[o[1]] >= 2) { home[o[0]]--; home[o[1]]++; o.reverse(); fl = true; } }
+        for (const [hi, lo] of ori) pairs.push([T[hi].tid, T[lo].tid]);
+        return { pairs, exact: T.every((_, i) => tot(i) === target) };
+      }
+    }
+  }
+
   function makeSchedule(world) {
     const rng = G.rngOf(world);
     const teams = Object.values(world.teams);
+    const target = world.calendar.games || 82;
+    if (teams.length !== 30 || target !== 82) { const g = genericPairs(world, target); world.calendar.scheduleExact = g.exact; return spread(world, rng, g.pairs, Math.round(REG_DAYS * target / 82)); }
     const pairs = [];
     const add = (h, a, n) => { for (let i = 0; i < n; i++) pairs.push([h, a]); };
     const byDiv = {};
@@ -1522,11 +1570,15 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       else if (k === 1) { add(X.tid, Y.tid, 1); add(Y.tid, X.tid, 2); }
       else { add(X.tid, Y.tid, 2); add(Y.tid, X.tid, 2); }
     }
+    return spread(world, rng, pairs, REG_DAYS);
+  }
+  function spread(world, rng, pairs, regDays) {
     rng.shuffle(pairs);
     // Spread over the calendar: each team at most 1 game per day, limited back-to-backs.
     const last = {}, sched = [];
     let remaining = pairs, day = 0;
-    const perDay = Math.ceil(pairs.length / (REG_DAYS - 12));
+    const perDay = Math.ceil(pairs.length / (regDays - 12));
+    const REG_DAYS = regDays;
     while (remaining.length && day < 400) {
       const used = new Set(); const rest = []; let n = 0;
       for (const g of remaining) {
@@ -1726,7 +1778,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     return tot;
   }
 
-  G.Season = { setupCalendar, makeSchedule, dateOf, simDay, recordGame, standings, startPlayoffs, runPlayIn, simPlayoffDay, regularSeasonOver, teamTotals, statLine, emptyLine };
+  G.Season = { genericPairs, setupCalendar, makeSchedule, dateOf, simDay, recordGame, standings, startPlayoffs, runPlayIn, simPlayoffDay, regularSeasonOver, teamTotals, statLine, emptyLine };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -1781,7 +1833,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     return p;
   }
 
-  // Ordering: non-playoff teams (14) go to the lottery; the rest by record.
+  // Ordering: non-playoff teams (14 with 30 teams; n−16 after expansion) go to the lottery; the rest by record.
   function lotteryAndOrder(world) {
     const rng = G.rngOf(world);
     const stand = G.Season.standings(world).slice().reverse(); // worst first
@@ -1803,7 +1855,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const r2 = stand.map(r => r.tid);
     const order = [];
     r1.forEach((tid, i) => order.push(slot(world, tid, 1, i + 1)));
-    r2.forEach((tid, i) => order.push(slot(world, tid, 2, i + 31)));
+    r2.forEach((tid, i) => order.push(slot(world, tid, 2, i + 1 + r1.length)));
     world.draft = { year: world.season, order, lottery, cursor: 0, results: [] };
     const jumps = lottery.filter(x => x.post < x.pre).map(x => `${world.teams[x.tid].abbr} ${x.pre}→${x.post}`);
     news(world, `${world.season} 드래프트 로터리: 1순위 ${world.teams[r1[0]].name}${jumps.length ? ' · 상승: ' + jumps.join(', ') : ''}`, { tag: 'draft', important: true });
@@ -1818,7 +1870,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     let owner = k ? k.owner : originalTid, note = '';
     if (k && k.forfeited) return { overall, round, original: originalTid, owner: null, pickId: id, note: '리그 징계로 몰수' };
     if (k && k.protection && owner !== originalTid) {
-      const posInRound = round === 1 ? overall : overall - 30;
+      const posInRound = round === 1 ? overall : overall - Object.keys(world.teams).length;
       if (posInRound <= k.protection) {
         note = `Top-${k.protection} 보호 발동 → ${world.teams[originalTid].abbr} 보유`;
         // Simplified rollover: obligation moves to next year's same-round pick (unprotected) if original still owns it.
@@ -1945,6 +1997,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const coachQ = coach ? coach.quality : 50;
     // minutes played last season: playing time helps young players
     const line = p.stats.filter(s => s.season === world.season && !s.playoffs);
+    const poMin = p.stats.filter(s => s.season === world.season && s.playoffs).reduce((x, s) => x + s.min, 0);
     const min = line.reduce((s, x) => s + x.min, 0);
     const minF = age <= 24 ? clamp(0.75 + min / 2400, 0.75, 1.25) : 1;
     const work = (p.personality.work - 50) / 100;
@@ -1961,7 +2014,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     for (const k of P.ATTRS) {
       let d = g + shock * 0.6 + rng.normal(0, 1.1);
       const ath = P.ATHLETIC.has(k);
-      if (ath && age >= p.hidden.agingAthletic) d -= 1.3 + (age - p.hidden.agingAthletic) * 0.7;
+      if (ath && age >= p.hidden.agingAthletic) d -= 1.3 + (age - p.hidden.agingAthletic) * 0.7 + (age >= 30 ? Math.min(0.8, poMin / 900) : 0); // deep playoff runs wear veterans down
       if (!ath && age >= p.hidden.agingSkill) d -= 0.7 + (age - p.hidden.agingSkill) * 0.5;
       if (['biq', 'siq', 'pass', 'diq', 'ft'].includes(k) && age >= 25 && age <= 28) d += 0.25; // IQ keeps growing
       if (ath && age <= 23) d += 0.4;
@@ -2107,6 +2160,8 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       t.deadMoney = (t.deadMoney || []).filter(d => d.season >= next);
     }
     world.standingsCache = {};
+    // summer rest: accumulated load mostly clears, but a deep playoff run carries some fatigue into next season
+    for (const p of Object.values(world.players)) { if (!p.hidden || p.status === 'retired') continue; const po = p.stats.filter(s => s.season === old && s.playoffs).reduce((a, s) => a + s.min, 0); p.hidden.load = Math.round(p.hidden.load * 0.25 + Math.min(45, po / 18)); }
     // new season: moods relax toward neutral, unfulfilled promises expire
     for (const p of Object.values(world.players)) { if (p.status !== 'active') continue; p.morale = Math.round((p.morale == null ? 60 : p.morale) * 0.5 + 30); if (p.mood) p.mood.promise = 0; if (p.promises) p.promises = p.promises.filter(x => x.season >= old); }
     world.day = -1;
@@ -2129,6 +2184,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   function asking(world, p, season = world.season) {
     const o = consensusOvr(world, p);
     let a = G.Value.marketSalary(world, o, p.age, season) * (0.92 + p.personality.ego / 400);
+    if (p.rings && p.rings.includes(season - 1)) a *= 1.07; // champions' market leverage
     const days = world.phase === 'freeagency' ? world.faDay || 0 : 30;
     a *= clamp(1 - Math.max(0, days - 3) * 0.012, 0.65, 1);
     const yos = p.yos || 0;
@@ -3537,9 +3593,29 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
         lotteryOdds: null, deadlineDay: null, proposals: [], rulesLog: [], eras: [],
       };
     }
+    if (!world.league.evaluations) { world.league.evaluations = []; world.league.lockouts = world.league.lockouts || []; } // v0.11 migration
     return world.league;
   }
   const L = w => ensure(w);
+  const nTeams = w => Object.keys(w.teams).length;
+  const needed = w => Math.ceil(nTeams(w) * 2 / 3);
+  const lbl = s => `${s - 1}-${String(s).slice(2)}`;
+  // Rule families: opposite proposals share a family so the office cannot flip-flop. After a vote the family rests
+  // (passed: 3 seasons — grace + evaluation window; failed: 2 seasons).
+  const FAMILY = { 'def-emphasis': 'officiating', freedom: 'officiating', 'three-line': 'line', 'three-in': 'line', lottery: 'lottery', 'lottery-restore': 'lottery', deadline: 'deadline', expansion: 'expansion' };
+  const GRACE = { 'three-line': 1, lottery: 1, 'lottery-restore': 1 }; // structural rules get a one-season transition before they take effect
+  function onCooldown(world, key) {
+    const fam = FAMILY[key] || key;
+    return L(world).proposals.some(p => (FAMILY[p.key] || p.key) === fam && (p.status === 'voting' || world.season - p.season < (p.status === 'passed' ? 3 : 2)));
+  }
+  function metricOf(world, fam, sum) {
+    if (!sum) return null;
+    if (fam === 'officiating') return { name: '평균 득점', v: +sum.ppg.toFixed(1) };
+    if (fam === 'line') return { name: '3점 시도 비중', v: +(sum.tpaShare * 100).toFixed(1) };
+    if (fam === 'lottery') { const b = sum.standings.slice(-5).map(r => r.w / Math.max(1, r.w + r.l) * 82); return { name: '하위 5팀 평균 승수(82경기 환산)', v: +(b.reduce((a, x) => a + x, 0) / b.length).toFixed(1) }; }
+    if (fam === 'deadline') return { name: '시즌 트레이드 수', v: (world.ledger || []).filter(e => e.kind === 'trade' && e.season === sum.season).length };
+    return null;
+  }
   function params(world) { return L(world).cba.params; }
 
   // ------------------------------------------------------------ style trend (rollover)
@@ -3563,7 +3639,27 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   function proposeRules(world) {
     const lg = L(world); const sum = world.history.seasons[world.history.seasons.length - 1]; if (!sum) return [];
     const props = [];
-    const mk = (key, title, why, effect) => props.push({ id: nextId(world, 'RP'), key, title, why, effect, season: world.season, effective: world.season + 1, status: 'voting', votes: null });
+    const mk = (key, title, why, effect, extra) => { if (onCooldown(world, key)) return; props.push({ id: nextId(world, 'RP'), key, title, why, effect, season: world.season, effective: world.season + 1 + (GRACE[key] || 0), status: 'voting', votes: null, baseline: metricOf(world, FAMILY[key] || key, sum), ...(extra || {}) }); };
+    // effect evaluation: two seasons after a rule took effect, the office measures it; overshoot or no effect → rollback proposal
+    for (const r of lg.rulesLog) {
+      if (r.evaluated || world.season !== r.season + 1) continue;
+      const fam = FAMILY[r.key] || r.key, now = metricOf(world, fam, sum); r.evaluated = true;
+      if (!r.baseline || !now) continue;
+      const d = +(now.v - r.baseline.v).toFixed(1);
+      let verdict = '효과 미미', over = false;
+      if (fam === 'officiating') { const dir = r.effect.off > 0 ? 1 : -1; verdict = d * dir >= 1.5 ? '의도대로 효과' : d * dir <= -0.5 ? '역효과' : '효과 미미'; over = r.effect.off < 0 ? now.v < 108.5 : now.v > 116.5; }
+      if (fam === 'line') { const dir = r.effect.threeLine > 0 ? 1 : -1; verdict = d * dir >= 1 ? '의도대로 효과' : d * dir <= -0.5 ? '역효과' : '효과 미미'; over = r.effect.threeLine < 0 ? now.v < 38 : now.v > 47; }
+      if (fam === 'lottery') verdict = d >= 1.5 ? '탱킹 완화' : '효과 미미';
+      if (fam === 'deadline') verdict = d >= 1 ? '거래 증가' : '효과 미미';
+      if (over) verdict = '과잉 교정';
+      const ev = { rule: r.title, key: r.key, season: world.season, metric: now.name, before: r.baseline.v, after: now.v, delta: d, verdict };
+      lg.evaluations.push(ev); r.verdict = verdict;
+      ledger(world, 'rule-eval', ev);
+      news(world, `[사무국] 규정 효과 평가: ${r.title} — ${now.name} ${r.baseline.v} → ${now.v} (${d >= 0 ? '+' : ''}${d}) · ${verdict}`, { tag: 'league', important: verdict !== '효과 미미' });
+      if ((over || verdict === '역효과') && r.effect.off) props.push({ id: nextId(world, 'RP'), key: r.effect.off > 0 ? 'def-emphasis' : 'freedom', title: `${r.title} 철회(판정 기준 원복)`, why: `효과 평가: ${verdict}`, effect: { off: -r.effect.off }, season: world.season, effective: world.season + 1, status: 'voting', votes: null, baseline: now, rollback: r.key });
+      else if ((over || verdict === '역효과') && r.effect.threeLine) props.push({ id: nextId(world, 'RP'), key: r.effect.threeLine < 0 ? 'three-in' : 'three-line', title: `${r.title} 철회`, why: `효과 평가: ${verdict}`, effect: { threeLine: -r.effect.threeLine, three: r.effect.three ? -r.effect.three : 0 }, season: world.season, effective: world.season + 1, status: 'voting', votes: null, baseline: now, rollback: r.key });
+      else if (fam === 'lottery' && r.effect.lottery === 'flat5' && verdict === '효과 미미') props.push({ id: nextId(world, 'RP'), key: 'lottery-restore', title: '로터리 확률 2019 방식 복귀', why: `평준화 후 ${now.name} 변화 ${d >= 0 ? '+' : ''}${d} — 효과 미미`, effect: { lottery: '2019' }, season: world.season, effective: world.season + 2, status: 'voting', votes: null, baseline: now, rollback: r.key });
+    }
     if (sum.ppg > 117) mk('def-emphasis', '수비 허용 범위 확대(핸드체킹 판정 완화)', `리그 평균 ${sum.ppg.toFixed(1)}점 — 공격 과열`, { off: -0.008 });
     else if (sum.ppg < 107.5) mk('freedom', '공격자 보호 판정 강화', `리그 평균 ${sum.ppg.toFixed(1)}점 — 득점 저하`, { off: +0.008 });
     if (sum.tpaShare > 0.48) mk('three-line', '3점 라인 15cm 후퇴', `3점 시도 비중 ${(sum.tpaShare * 100).toFixed(1)}%`, { threeLine: -0.008, three: -0.02 });
@@ -3571,11 +3667,16 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const st = sum.standings; const bottom = st.slice(-3).map(r => r.w);
     if (Math.min(...bottom) <= 15 && !lg.lotteryOdds) mk('lottery', '로터리 확률 평준화(하위 5팀 동일 확률)', `최하위권 ${bottom.join('·')}승 — 탱킹 우려`, { lottery: 'flat5' });
     if (world.season % 7 === 0) mk('deadline', '트레이드 마감일 1주 연기', '시장 활성화 요구', { deadline: +7 });
+    if (!lg.expansion && nTeams(world) === 30 && world.season >= 2032 && G.rngOf(world).chance(world.season >= 2038 ? 0.45 : 0.22)) {
+      const ex = EXPANSION_POOL.filter(x => !world.teams[x.abbr]).slice(0, 2);
+      if (ex.length === 2) mk('expansion', `리그 확장: ${ex.map(x => x.city).join('·')} 2개 구단 창단`, `확장 가입비(구단당 약 ${(EXPANSION_FEE / 1e9).toFixed(1)}B 달러) 분배·시장 확대`, { expansion: ex.map(x => x.abbr) }, { effective: world.season + 2 });
+    }
+    for (const p of props.filter(x => x.rollback)) ledger(world, 'rule-proposal', { id: p.id, title: p.title, rollback: p.rollback });
     lg.proposals.push(...props);
     for (const p of props) {
       ledger(world, 'rule-proposal', { id: p.id, title: p.title });
       news(world, `[사무국] 이사회 안건: ${p.title} (${p.why}) — 다음 시즌 발효 여부 투표 예정`, { tag: 'league', important: true });
-      if (G.People) G.People.addScene(world, { kind: 'rule-vote', proposal: p.id, title: `이사회 투표: ${p.title}`, lines: [`사무국: "${p.why}. ${p.title} 안건을 표결합니다. 30개 구단 중 2/3(20표) 찬성 시 ${p.effective - 1}-${String(p.effective).slice(2)} 시즌부터 발효됩니다."`, `우리 구단 입장: ${selfInterestNote(world, world.userTid, p)}`], options: [{ key: 'A', label: '찬성', effect: '투표에 반영' }, { key: 'B', label: '반대', effect: '투표에 반영' }] });
+      if (G.People) G.People.addScene(world, { kind: 'rule-vote', proposal: p.id, title: `이사회 투표: ${p.title}`, lines: [`사무국: "${p.why}. ${p.title} 안건을 표결합니다. ${nTeams(world)}개 구단 중 2/3(${needed(world)}표) 찬성 시 ${lbl(p.effective)} 시즌부터 발효됩니다.${GRACE[p.key] ? ' (전환을 위해 1시즌 유예)' : ''}"`, `우리 구단 입장: ${selfInterestNote(world, world.userTid, p)}`], options: [{ key: 'A', label: '찬성', effect: '투표에 반영' }, { key: 'B', label: '반대', effect: '투표에 반영' }] });
     }
     return props;
   }
@@ -3586,6 +3687,8 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     if (p.key === 'def-emphasis' || p.key === 'three-line') return 0.35 + own;           // owners favour league balance
     if (p.key === 'freedom' || p.key === 'three-in') return 0.3 + own;
     if (p.key === 'deadline') return (t.strategy === 'contend' ? 0.2 : 0) + own;
+    if (p.key === 'lottery-restore') return (st.w > 41 ? 0.2 : -0.2) + own;
+    if (p.key === 'expansion') return 0.45 - (t.market <= 1 ? 0.15 : 0) + own; // fee share outweighs diluted national revenue for most owners
     return own;
   }
   function selfInterestNote(world, tid, p) { const v = selfInterest(world, tid, p); return v > 0.2 ? '구단 이익에 부합' : v < -0.1 ? '구단 이익에 불리할 수 있음' : '중립'; }
@@ -3603,12 +3706,14 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
         } else v = selfInterest(world, tid, p) > 0;
         ballots[tid] = v; if (v) yes++;
       }
-      p.votes = { yes, no: 30 - yes, ballots };
-      p.status = yes >= 20 ? 'passed' : 'failed';
+      p.votes = { yes, no: nTeams(world) - yes, ballots, needed: needed(world) };
+      p.status = yes >= needed(world) ? 'passed' : 'failed';
       ledger(world, 'rule-vote', { id: p.id, title: p.title, yes, result: p.status });
-      news(world, `[사무국] ${p.title} — ${p.status === 'passed' ? '가결' : '부결'} (찬성 ${yes}/30)${p.status === 'passed' ? `, ${p.effective - 1}-${String(p.effective).slice(2)} 시즌 발효` : ''}`, { tag: 'league', important: true });
-      if (p.status === 'passed') apply(world, p);
+      news(world, `[사무국] ${p.title} — ${p.status === 'passed' ? '가결' : '부결'} (찬성 ${yes}/${nTeams(world)})${p.status === 'passed' ? `, ${lbl(p.effective)} 시즌 발효${p.effective > world.season + 1 ? ' (유예 기간 적용)' : ''}` : ''}`, { tag: 'league', important: true });
+      if (p.status === 'passed' && p.key === 'expansion') announceExpansion(world, p);
     }
+    // rules take effect at the start of their effective season (grace period for structural changes)
+    for (const p of lg.proposals) if (p.status === 'passed' && !p.applied && p.key !== 'expansion' && p.effective <= world.season + 1) { p.applied = true; apply(world, p); }
   }
   function apply(world, p) {
     const lg = L(world), e = p.effect;
@@ -3616,8 +3721,9 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     if (e.threeLine) lg.trend.threeLine = clamp(lg.trend.threeLine + e.threeLine, -0.03, 0.02);
     if (e.three) lg.trend.three = clamp(lg.trend.three + e.three, 0.36, 0.50);
     if (e.lottery === 'flat5') lg.lotteryOdds = [140, 140, 140, 140, 140, 90, 75, 60, 45, 30, 20, 15, 10, 5].map(x => x * 1000 / 1050).map(Math.round);
+    if (e.lottery === '2019') lg.lotteryOdds = null;
     if (e.deadline) lg.deadlineDay = clamp((lg.deadlineDay || 106) + e.deadline, 95, 125);
-    lg.rulesLog.push({ season: p.effective, title: p.title, effect: e, votes: p.votes.yes });
+    lg.rulesLog.push({ season: p.effective, title: p.title, key: p.key, effect: e, votes: p.votes.yes, of: p.votes.ballots ? Object.keys(p.votes.ballots).length : 30, baseline: p.baseline || null, rollback: p.rollback || null });
   }
 
   // ------------------------------------------------------------ CBA cycle
@@ -3643,8 +3749,16 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     p.smoothing = clamp(p.smoothing + rng.normal(0, 0.01), 0.07, 0.12);
     if (world.economy.capGrowth > 0.08 && rng.chance(0.3)) p.maxPct = [0.26, 0.31, 0.36];
     const lockoutRisk = Math.abs(tighten) > 0.02 && rng.chance(0.35);
+    // A hard negotiation can become a work stoppage: the next season is shortened and its schedule regenerated.
+    const lockout = lockoutRisk && rng.chance(0.5) ? { season: season + 1, games: rng.weighted([66, 72, 50], x => x === 66 ? 5 : x === 72 ? 3 : 1), startDate: `${season}-12-25` } : null;
     const term = rng.int(6, 7);
-    const deal = { name: `${season + 1} CBA (가상)`, start: season + 1, end: season + term, optOut: season + term - 1, status: 'simulated', params: p, negotiated: season, hardNegotiation: lockoutRisk };
+    const deal = { name: `${season + 1} CBA (가상)`, start: season + 1, end: season + term, optOut: season + term - 1, status: 'simulated', params: p, negotiated: season, hardNegotiation: lockoutRisk, lockout: !!lockout };
+    if (lockout) {
+      lockout.lostGames = 82 - lockout.games;
+      lg.lockout = lockout; lg.lockouts.push({ ...lockout });
+      ledger(world, 'lockout', lockout);
+      news(world, `[노사] 직장폐쇄 — 협상 결렬로 ${lbl(lockout.season)} 시즌 개막 연기, ${lockout.games}경기 단축 시즌(${lockout.lostGames}경기 취소). 연봉·구단 수입은 경기 수에 비례해 감소합니다.`, { tag: 'league', important: true });
+    }
     lg.cbaHistory.push({ ...c, replaced: season });
     lg.cba = deal;
     ledger(world, 'cba-new', { name: deal.name, start: deal.start, end: deal.end, params: p });
@@ -3654,10 +3768,95 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     return deal;
   }
 
-  function seasonEnd(world) { proposeRules(world); }
-  function rollover(world) { tallyVotes(world); cbaCycle(world); stepTrend(world); }
+  // ------------------------------------------------------------ expansion (fictional franchises; real-data teams untouched)
+  const EXPANSION_FEE = 5.5e9;
+  const EXPANSION_POOL = [
+    { abbr: 'SEA', city: 'Seattle', nick: 'Squall', market: 3, conf: 'West', division: 'Northwest' },
+    { abbr: 'LVN', city: 'Las Vegas', nick: 'Neon', market: 2, conf: 'West', division: 'Pacific' },
+    { abbr: 'MXC', city: 'Mexico City', nick: 'Aztecas', market: 4, conf: 'West', division: 'Southwest' },
+    { abbr: 'LOU', city: 'Louisville', nick: 'Thoroughbreds', market: 1, conf: 'East', division: 'Central' },
+  ];
+  function announceExpansion(world, p) {
+    const lg = L(world);
+    lg.expansion = { season: p.effective, teams: p.effect.expansion, status: 'announced', fee: EXPANSION_FEE, protect: 8, picksPerTeam: 14, announced: world.season };
+    ledger(world, 'expansion-approved', lg.expansion);
+    news(world, `[사무국] 리그 확장 확정 — ${p.effect.expansion.map(a => EXPANSION_POOL.find(x => x.abbr === a).city).join('·')} 구단이 ${lbl(p.effective)} 시즌부터 참가(가상). ${lbl(p.effective - 1)} 시즌 종료 후 확장 드래프트(구단당 8명 보호, 최대 1명 지명).`, { tag: 'league', important: true });
+  }
+  // Protected list: AI protects its 8 most valuable players; the user's list can be set in world.league.expansion.userProtect.
+  function protectedList(world, tid) {
+    const ex = L(world).expansion, roster = world.teamRoster[tid].map(id => world.players[id]);
+    const manual = tid === world.userTid && ex.userProtect ? ex.userProtect.filter(id => roster.some(p => p.id === id)).slice(0, ex.protect) : null;
+    if (manual && ex.userProtectManual) return manual;
+    if (manual && manual.length) { const rest = roster.filter(p => !manual.includes(p.id)).sort((a, b) => G.Value.playerValue(world, tid, b) - G.Value.playerValue(world, tid, a)); return manual.concat(rest.slice(0, ex.protect - manual.length).map(p => p.id)); }
+    return roster.slice().sort((a, b) => G.Value.playerValue(world, tid, b) - G.Value.playerValue(world, tid, a)).slice(0, ex.protect).map(p => p.id);
+  }
+  function exposed(world, tid) {
+    const prot = new Set(protectedList(world, tid));
+    return world.teamRoster[tid].map(id => world.players[id]).filter(p => !prot.has(p.id) && p.contract && p.contract.type !== 'twoway' && p.contract.end > world.season && !(p.draft && p.draft.year === world.season));
+  }
+  function runExpansion(world) {
+    const lg = L(world), ex = lg.expansion, rng = G.rngOf(world);
+    const old = Object.keys(world.teams);
+    const realign = [];
+    for (const abbr of ex.teams) {
+      const meta = EXPANSION_POOL.find(x => x.abbr === abbr);
+      const t = G.World.baseTeam(world, rng, meta);
+      t.expansion = ex.season; t.fanHype = 0.7; t.strategy = 'rebuild'; t.strategyReason = '창단 구단';
+      t.finances.cash = 150e6; t.virtual = true;
+      G.World.addPicks(world, t.tid, world.season + 1, world.season + 7);
+    }
+    // realignment: keep conferences even (move the easternmost West team to the smallest East division)
+    const conf = c => Object.values(world.teams).filter(t => t.conf === c);
+    while (conf('West').length - conf('East').length >= 2 || conf('East').length - conf('West').length >= 2) {
+      const from = conf('West').length > conf('East').length ? 'West' : 'East', to = from === 'West' ? 'East' : 'West';
+      const order = from === 'West' ? ['MEM', 'NOP', 'SAS', 'MIN'] : ['CHI', 'IND', 'DET'];
+      const mv = order.map(a => world.teams[a]).find(t => t && t.conf === from && !t.expansion) || conf(from).find(t => !t.expansion);
+      const divs = {}; for (const t of conf(to)) divs[t.division] = (divs[t.division] || 0) + 1;
+      const pref = to === 'East' ? ['Southeast', 'Central', 'Atlantic'] : ['Southwest', 'Northwest', 'Pacific']; const div = Object.keys(divs).sort((a, b) => divs[a] - divs[b] || pref.indexOf(a) - pref.indexOf(b))[0];
+      realign.push(`${mv.abbr}: ${mv.conf}/${mv.division} → ${to}/${div}`);
+      mv.conf = to; mv.division = div;
+    }
+    // expansion draft: teams alternate; each existing team loses at most one player
+    const taken = new Set(), picks = [], capRoom = G.CBA.rules(world, world.season + 1).cap * 0.92;
+    const pay = tid => G.CBA.payroll(world, tid, world.season + 1);
+    for (let r = 0; r < ex.picksPerTeam; r++) for (const tid of (r % 2 ? ex.teams.slice().reverse() : ex.teams)) {
+      let best = null, bv = -Infinity;
+      for (const src of old) {
+        if (taken.has(src)) continue;
+        for (const p of exposed(world, src)) {
+          const sal = G.CBA.salaryIn(p.contract, world.season + 1);
+          if (pay(tid) + sal > capRoom && r >= 6) continue;
+          const v = G.Value.playerValue(world, tid, p) - (sal / 1e6) * 0.004 + rng.normal(0, 0.01);
+          if (v > bv) { bv = v; best = { p, src }; }
+        }
+      }
+      if (!best) continue;
+      const { p, src } = best; taken.add(src);
+      world.teamRoster[src] = world.teamRoster[src].filter(x => x !== p.id); world.teamRoster[tid].push(p.id);
+      p.tid = tid; p.birdTid = tid;
+      if (p.tradeRequest) p.tradeRequest = null;
+      p.transactions.push({ season: world.season, day: world.day, kind: 'expansion-draft', from: src, to: tid });
+      picks.push({ round: r + 1, tid, pid: p.id, name: p.name, from: src });
+      ledger(world, 'expansion-pick', { tid, pid: p.id, from: src });
+      if (src === world.userTid) news(world, `[확장 드래프트] ${world.teams[tid].name}이(가) 우리 구단의 ${p.name}을(를) 지명했습니다.`, { teams: [src, tid], tag: 'league', important: true });
+    }
+    // fee distribution to incumbent owners
+    const share = Math.round(ex.fee * ex.teams.length / old.length);
+    for (const tid of old) { world.teams[tid].finances.cash += share; world.teams[tid].finances.history.push({ season: world.season, revenue: share, payroll: 0, tax: 0, staff: 0, net: share, note: '확장 가입비 분배' }); }
+    ex.status = 'done'; ex.draft = picks; ex.realign = realign; ex.feeShare = share;
+    ledger(world, 'expansion', { teams: ex.teams, picks: picks.length, realign });
+    news(world, `[사무국] 확장 드래프트 완료 — ${ex.teams.map(t => `${world.teams[t].name} ${picks.filter(x => x.tid === t).length}명`).join(', ')} 지명. ${realign.length ? '지구 재편: ' + realign.join(', ') + '. ' : ''}기존 구단당 가입비 분배 약 ${(share / 1e6).toFixed(0)}M 달러.`, { tag: 'league', important: true });
+    return ex;
+  }
 
-  G.League = { CBA_2023, ensure, params, stepTrend, anchorTarget, proposeRules, tallyVotes, apply, cbaCycle, seasonEnd, rollover, selfInterest };
+  function seasonEnd(world) { proposeRules(world); }
+  function rollover(world) {
+    tallyVotes(world); cbaCycle(world); stepTrend(world);
+    const ex = L(world).expansion;
+    if (ex && ex.status === 'announced' && world.season + 1 >= ex.season) runExpansion(world);
+  }
+
+  G.League = { CBA_2023, EXPANSION_POOL, announceExpansion, runExpansion, protectedList, exposed, onCooldown, metricOf, ensure, params, stepTrend, anchorTarget, proposeRules, tallyVotes, apply, cbaCycle, seasonEnd, rollover, selfInterest };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -4046,6 +4245,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const po = world.playoffs; if (!po || !po.champion) return;
     const f = po.rounds[3][0];
     const lines = seasonLines(world, world.season, true).filter(x => x.s.tid === po.champion);
+    for (const pid of world.teamRoster[po.champion]) { const p = world.players[pid]; (p.rings = p.rings || []).push(world.season); }
     const best = lines.sort((a, b) => impact(b, world) - impact(a, world))[0];
     if (best) { best.p.awards.push({ season: world.season, award: '파이널 MVP' }); world.history.awards[world.history.awards.length - 1].list.push({ award: '파이널 MVP', pid: best.p.id, name: best.p.name, tid: po.champion }); }
     world.history.champions.push({ season: world.season, champion: po.champion, runnerUp: f.winner === f.hi ? f.lo : f.hi, result: `${Math.max(...f.w)}-${Math.min(...f.w)}`, fmvp: best ? best.p.name : null });
@@ -4059,8 +4259,10 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       const st = world.standingsCache[tid] || { w: 41, l: 41 };
       const pct = st.w / Math.max(1, st.w + st.l);
       t.fanHype = clamp(t.fanHype * 0.7 + pct * 0.3 + (world.playoffs && world.playoffs.champion === tid ? 0.1 : 0), 0.05, 1);
-      const rev = Math.round((210e6 + t.market * 38e6) * (0.8 + t.fanHype * 0.45) * (CBA.rules(world).cap / 154647000));
-      const pay = CBA.payroll(world, tid);
+      // lockout-shortened season: game-day revenue and player salaries scale with games played (national TV keeps ~15%)
+      const gf = (world.calendar && world.calendar.games || 82) / 82, revF = 0.15 + 0.85 * gf;
+      const rev = Math.round((210e6 + t.market * 38e6) * (0.8 + t.fanHype * 0.45) * (CBA.rules(world).cap / 154647000) * revF);
+      const pay = Math.round(CBA.payroll(world, tid) * gf);
       const tax = CBA.luxuryTax(world, tid);
       const staff = (t.staff.scouting + t.staff.medical + t.staff.development) * 2.5e6;
       const net = rev - pay - tax - staff - 40e6;
@@ -4074,7 +4276,8 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const avgHype = Object.values(world.teams).reduce((a, t) => a + t.fanHype, 0) / Object.keys(world.teams).length;
     const last = world.economy.revenueHistory.length ? world.economy.revenueHistory[world.economy.revenueHistory.length - 1] : leagueRev;
     world.economy.revenueHistory.push(leagueRev);
-    world.economy.capGrowth = clamp(0.048 + rng.normal(0, 0.02) + (avgHype - 0.5) * 0.04, -0.02, 0.10); // revenue growth is exogenous (no cap→revenue→cap feedback loop); fan hype nudges it
+    const lostF = 1 - ((world.calendar && world.calendar.games) || 82) / 82;
+    world.economy.capGrowth = clamp(0.048 + rng.normal(0, 0.02) + (avgHype - 0.5) * 0.04 - lostF * 0.12, -0.02, 0.10); // revenue growth is exogenous (no cap→revenue→cap feedback loop); fan hype nudges it
   }
 
   function archiveSeason(world) {
@@ -4594,7 +4797,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     news(world, `${world.teams[world.userTid].name}의 새 GM으로 부임했습니다. (${world.mode === 'real' ? '실제 데이터 모드' : '가상 리그'})`, { teams: [world.userTid], tag: 'gm', important: true });
   }
 
-  G.World = { createRealWorld, createFictionalWorld, genFreshPlayer, newPlayer, makeCoach, makeGM, addPicks, estimateOvr, OVR_HINTS, FICT };
+  G.World = { createRealWorld, createFictionalWorld, genFreshPlayer, newPlayer, makeCoach, makeGM, addPicks, baseTeam, estimateOvr, OVR_HINTS, FICT };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -5660,11 +5863,32 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   V.world = w => {
     const rows = Object.values(w.teams).map(t => ({ t, st: CBA.capStatus(w, t.tid), r: G.Value.teamRating(w, t.tid, w.userTid) })).sort((a, b) => b.r - a.r);
     const lg = G.League.ensure(w); const c = lg.cba; const P = c.params; const tr = lg.trend;
-    const office = `<div class="grid two"><section class="panel"><header><h3>리그 트렌드·규정</h3></header><div class="kpis"><div class="kpi"><div class="k">3점 비중 목표(시대 흐름)</div><div class="v">${(tr.three * 100).toFixed(1)}%</div><div class="s">연 ±1%p 이내 이동, 36~50% 범위</div></div><div class="kpi"><div class="k">페이스 계수</div><div class="v">${tr.pace.toFixed(3)}</div></div><div class="kpi"><div class="k">공격 규정 보정</div><div class="v">${tr.off >= 0 ? '+' : ''}${(tr.off * 100).toFixed(1)}%p</div><div class="s">3점 라인 ${tr.threeLine >= 0 ? '+' : ''}${(tr.threeLine * 100).toFixed(1)}%p</div></div><div class="kpi"><div class="k">트레이드 마감</div><div class="v">${G.Season.dateOf(w, w.calendar.tradeDeadline).slice(5)}</div><div class="s">로터리: ${lg.lotteryOdds ? '평준화(하위 5팀)' : '2019 방식'}</div></div></div>${lg.rulesLog.length ? `<div class="tw"><table><tbody>${lg.rulesLog.slice().reverse().map(x => `<tr><td>${seasonLabel(x.season)} 발효</td><td>${esc(x.title)}</td><td class="n">찬성 ${x.votes}/30</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">가결된 규정 개편이 아직 없습니다.</p>'}${lg.proposals.filter(p => p.status === 'voting').map(p => `<div class="callout">투표 중: ${esc(p.title)} — ${esc(p.why)} <button class="btn sm" data-a="scene" data-id="${(w.scenes || []).find(s => s.proposal === p.id) ? w.scenes.find(s => s.proposal === p.id).id : ''}">투표하기</button></div>`).join('')}<p class="note">사무국은 시즌 종료 후 리그 지표(득점·3점 비중·탱킹)를 보고 안건을 올리고, 30개 구단이 각자의 이익에 따라 투표합니다(2/3 가결, 다음 시즌 발효). 모두 시뮬레이션 속 가상 규정입니다.</p></section>
+    const office = `<div class="grid two"><section class="panel"><header><h3>리그 트렌드·규정</h3></header><div class="kpis"><div class="kpi"><div class="k">3점 비중 목표(시대 흐름)</div><div class="v">${(tr.three * 100).toFixed(1)}%</div><div class="s">연 ±1%p 이내 이동, 36~50% 범위</div></div><div class="kpi"><div class="k">페이스 계수</div><div class="v">${tr.pace.toFixed(3)}</div></div><div class="kpi"><div class="k">공격 규정 보정</div><div class="v">${tr.off >= 0 ? '+' : ''}${(tr.off * 100).toFixed(1)}%p</div><div class="s">3점 라인 ${tr.threeLine >= 0 ? '+' : ''}${(tr.threeLine * 100).toFixed(1)}%p</div></div><div class="kpi"><div class="k">트레이드 마감</div><div class="v">${G.Season.dateOf(w, w.calendar.tradeDeadline).slice(5)}</div><div class="s">로터리: ${lg.lotteryOdds ? '평준화(하위 5팀)' : '2019 방식'}</div></div></div>${lg.rulesLog.length ? `<div class="tw"><table><tbody>${lg.rulesLog.slice().reverse().map(x => `<tr><td>${seasonLabel(x.season)} 발효</td><td>${esc(x.title)}</td><td class="n">찬성 ${x.votes}/${x.of || 30}</td><td>${x.verdict ? esc(x.verdict) : x.season > w.season ? '유예 중' : '평가 대기'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">가결된 규정 개편이 아직 없습니다.</p>'}${lg.proposals.filter(p => p.status === 'voting').map(p => `<div class="callout">투표 중: ${esc(p.title)} — ${esc(p.why)} <button class="btn sm" data-a="scene" data-id="${(w.scenes || []).find(s => s.proposal === p.id) ? w.scenes.find(s => s.proposal === p.id).id : ''}">투표하기</button></div>`).join('')}<p class="note">사무국은 시즌 종료 후 리그 지표(득점·3점 비중·탱킹)를 보고 안건을 올리고, ${Object.keys(w.teams).length}개 구단이 각자의 이익에 따라 투표합니다(2/3 가결, 다음 시즌 발효 — 3점 라인·로터리 같은 구조 개편은 1시즌 유예). 같은 계열 안건은 가결 후 3시즌·부결 후 2시즌 재상정 금지, 발효 2시즌 뒤 효과를 평가해 과잉·역효과면 철회안을 올립니다. 모두 시뮬레이션 속 가상 규정입니다.</p></section>
       <section class="panel"><header><h3>노사 단체협약</h3><span class="chip ${c.status === 'real' ? 'good' : 'warn'}">${c.status === 'real' ? '실제' : '가상'}</span></header><p><b>${esc(c.name)}</b> · ${seasonLabel(c.start)} ~ ${seasonLabel(c.end)} · 상호 옵트아웃: ${seasonLabel(c.optOut)} 종료 후</p><div class="tw"><table><tbody><tr><td>사치세선 / 캡</td><td class="n">${(P.taxRatio * 100).toFixed(1)}%</td></tr><tr><td>1차 / 2차 에이프런 / 캡</td><td class="n">${(P.apron1Ratio * 100).toFixed(1)}% / ${(P.apron2Ratio * 100).toFixed(1)}%</td></tr><tr><td>최대 연봉(0-6 / 7-9 / 10년+)</td><td class="n">${P.maxPct.map(x => Math.round(x * 100) + '%').join(' / ')}</td></tr><tr><td>캡 연 상승 상한</td><td class="n">${Math.round(P.smoothing * 100)}%</td></tr></tbody></table></div>${lg.cbaHistory.length ? `<p class="note">이전: ${lg.cbaHistory.map(h => `${esc(h.name)}(${seasonLabel(h.start)}~, ${seasonLabel(h.replaced)} 교체)`).join(' · ')}</p>` : ''}<p class="note">2023 CBA의 기간·옵트아웃(2028-29 종료 후)과 2025-26 비율은 실제 기준이며, 이후 협상 결과는 시뮬레이션입니다.</p></section></div>`;
-    return `${UI.head('리그 월드', '29개 구단은 각자의 평가·재정·구단주 성향으로 독립적으로 움직입니다. 전력 평가는 우리 스카우팅 관측 기준입니다.')}
-      <div class="tw"><table><thead><tr><th>구단</th><th class="n">전적</th><th>방향</th><th>판단 근거(공개 정보)</th><th class="n">전력(관측)</th><th class="n">페이롤</th><th>구간</th><th>감독</th><th class="n">시장</th><th class="n">현금</th></tr></thead><tbody>${rows.map(({ t, st, r }) => `<tr class="${t.tid === w.userTid ? 'me' : ''}"><td>${t.abbr} <span class="note">${esc(t.nick)}</span></td><td class="n">${UI.record(t.tid)}</td><td>${UI.stratChip(t.strategy)}</td><td class="note">${esc(t.tid === w.userTid ? 'GM 결정' : t.strategyReason || '')}</td><td class="n">${r.toFixed(1)}</td><td class="n">${fmtM(st.payroll)}</td><td>${UI.levelKo(st.level)}${st.hardCap ? ' · 하드캡' : ''}</td><td>${w.coaches[t.coachId] ? esc(w.coaches[t.coachId].name) : '공석'}</td><td class="n">${t.market}/5</td><td class="n">${fmtM(t.finances.cash)}</td></tr>`).join('')}</tbody></table></div>${office}`;
+    return `${UI.head('리그 월드', `${Object.keys(w.teams).length - 1}개 구단은 각자의 평가·재정·구단주 성향으로 독립적으로 움직입니다. 전력 평가는 우리 스카우팅 관측 기준입니다.`)}
+      <div class="tw"><table><thead><tr><th>구단</th><th class="n">전적</th><th>방향</th><th>판단 근거(공개 정보)</th><th class="n">전력(관측)</th><th class="n">페이롤</th><th>구간</th><th>감독</th><th class="n">시장</th><th class="n">현금</th></tr></thead><tbody>${rows.map(({ t, st, r }) => `<tr class="${t.tid === w.userTid ? 'me' : ''}"><td>${t.abbr} <span class="note">${esc(t.nick)}</span></td><td class="n">${UI.record(t.tid)}</td><td>${UI.stratChip(t.strategy)}</td><td class="note">${esc(t.tid === w.userTid ? 'GM 결정' : t.strategyReason || '')}</td><td class="n">${r.toFixed(1)}</td><td class="n">${fmtM(st.payroll)}</td><td>${UI.levelKo(st.level)}${st.hardCap ? ' · 하드캡' : ''}</td><td>${w.coaches[t.coachId] ? esc(w.coaches[t.coachId].name) : '공석'}</td><td class="n">${t.market}/5</td><td class="n">${fmtM(t.finances.cash)}</td></tr>`).join('')}</tbody></table></div>${office}${officeExtra(w, lg)}`;
   };
+  function officeExtra(w, lg) {
+    const ex = lg.expansion, lo = lg.lockouts || [], evs = (lg.evaluations || []).slice(-6).reverse();
+    let exHtml = '<p class="note">확장 안건은 2031-32 시즌 이후 사무국이 상정할 수 있습니다(가상 구단, 2/3 가결 시 2시즌 뒤 참가).</p>';
+    if (ex && ex.status === 'announced') {
+      const prot = new Set(G.League.protectedList(w, w.userTid));
+      const roster = w.teamRoster[w.userTid].map(id => w.players[id]);
+      exHtml = `<p><b>${ex.teams.join('·')}</b> 창단 확정 — ${seasonLabel(ex.season)} 참가 · ${seasonLabel(ex.season - 1)} 시즌 종료(드래프트 직후) 확장 드래프트. 구단당 ${ex.protect}명 보호, 최대 1명 지명.</p>
+        <div class="tw"><table><thead><tr><th>보호</th><th>선수</th><th class="n">계약 종료</th><th>상태</th></tr></thead><tbody>${roster.map(p => `<tr><td><button class="btn sm ${prot.has(p.id) ? 'pri' : ''}" data-a="exp-protect" data-id="${p.id}">${prot.has(p.id) ? '보호' : '노출'}</button></td><td>${esc(p.name)}</td><td class="n">${p.contract ? seasonLabel(p.contract.end) : '—'}</td><td>${!p.contract || p.contract.type === 'twoway' || p.contract.end <= w.season || (p.draft && p.draft.year === w.season) ? '지명 대상 아님' : prot.has(p.id) ? '' : '지명 가능'}</td></tr>`).join('')}</tbody></table></div><p class="note">보호 ${prot.size}/${ex.protect}명. 직접 지정하지 않으면 우리 구단 평가 기준 상위 ${ex.protect}명이 자동 보호됩니다. 투웨이·계약 만료·당해 드래프티는 지명 대상이 아닙니다.</p>`;
+    } else if (ex && ex.status === 'done') exHtml = `<p><b>${ex.teams.map(t => w.teams[t] ? esc(w.teams[t].name) : t).join(' · ')}</b> — ${seasonLabel(ex.season)} 참가 완료. 가입비 분배 구단당 ${fmtM(ex.feeShare)}. ${ex.realign && ex.realign.length ? '지구 재편: ' + esc(ex.realign.join(', ')) : ''}</p><div class="tw"><table><thead><tr><th class="n">#</th><th>구단</th><th>선수</th><th>전 소속</th></tr></thead><tbody>${ex.draft.map((d, i) => `<tr><td class="n">${i + 1}</td><td>${UI.abbr(d.tid)}</td><td>${esc(d.name)}</td><td>${UI.abbr(d.from)}</td></tr>`).join('')}</tbody></table></div>`;
+    const loHtml = lo.length ? `<div class="tw"><table><tbody>${lo.map(x => `<tr><td>${seasonLabel(x.season)}</td><td>직장폐쇄 · ${x.games}경기 단축(${x.lostGames}경기 취소)</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">직장폐쇄 이력 없음. 협상이 강경하게 흘러가면(사치세 구단 과다 등) 단축 시즌이 발생할 수 있습니다.</p>';
+    const cur = w.calendar && w.calendar.lockout ? `<div class="callout">이번 시즌은 직장폐쇄로 ${w.calendar.games}경기 단축 시즌입니다. 연봉·수입이 경기 수에 비례해 감소하고 일정이 압축됩니다.</div>` : '';
+    const evHtml = evs.length ? `<div class="tw"><table><thead><tr><th>평가 시즌</th><th>규정</th><th>지표</th><th class="n">전 → 후</th><th>판정</th></tr></thead><tbody>${evs.map(e => `<tr><td>${seasonLabel(e.season)}</td><td>${esc(e.rule)}</td><td>${esc(e.metric)}</td><td class="n">${e.before} → ${e.after}</td><td>${esc(e.verdict)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">아직 평가된 규정이 없습니다(발효 2시즌 뒤 평가).</p>';
+    return `<div class="grid two"><section class="panel"><header><h3>리그 확장</h3><span class="chip warn">가상</span></header>${exHtml}</section><section class="panel"><header><h3>노사 분쟁 · 규정 효과 평가</h3></header>${cur}${loHtml}${evHtml}</section></div>`;
+  }
+  UI.on('exp-protect', d => {
+    const w = W(), ex = w.league.expansion; if (!ex || ex.status !== 'announced') return;
+    const cur = G.League.protectedList(w, w.userTid);
+    let list = cur.includes(d.id) ? cur.filter(x => x !== d.id) : cur.concat([d.id]);
+    if (list.length > ex.protect) { UI.toast(`<span class="err">보호 인원은 최대 ${ex.protect}명입니다. 먼저 다른 선수를 노출로 바꾸세요.</span>`); return; }
+    ex.userProtect = list; ex.userProtectManual = true; UI.render();
+  });
 
   // ---------------- News
   V.news = w => {
@@ -5680,7 +5904,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const h = w.history;
     if (S.histTab === 'champions') body = `<div class="tw"><table><thead><tr><th>시즌</th><th>챔피언</th><th>준우승</th><th>결과</th><th>파이널 MVP</th><th>MVP</th></tr></thead><tbody>${h.champions.slice().reverse().map(c => { const aw = h.awards.find(a => a.season === c.season); const mvp = aw && aw.list.find(x => x.award === 'MVP'); return `<tr><td>${seasonLabel(c.season)}</td><td>${esc(w.teams[c.champion].name)}</td><td>${UI.abbr(c.runnerUp)}</td><td>${c.result}</td><td>${esc(c.fmvp || '')}</td><td>${mvp ? esc(mvp.name) : ''}</td></tr>`; }).join('') || '<tr><td class="note">아직 완료된 시즌이 없습니다.</td></tr>'}</tbody></table></div>`;
     else if (S.histTab === 'awards') body = h.awards.slice().reverse().map(a => `<section class="panel"><header><h3>${seasonLabel(a.season)}</h3></header><div class="row">${a.list.map(x => `<span class="chip">${esc(x.award)}: ${esc(x.name)} (${UI.abbr(x.tid)})</span>`).join('')}</div></section>`).join('') || '<p class="note">수상 기록 없음</p>';
-    else if (S.histTab === 'seasons') body = `<div class="tw"><table><thead><tr><th>시즌</th><th>1위</th><th>최하위</th><th class="n">평균 득점</th><th class="n">평균 나이</th><th class="n">리그 평균 OVR</th><th>득점왕</th><th class="n">검증 오류</th></tr></thead><tbody>${h.seasons.slice().reverse().map(s => `<tr><td>${seasonLabel(s.season)}</td><td>${UI.abbr(s.standings[0].tid)} ${s.standings[0].w}-${s.standings[0].l}</td><td>${UI.abbr(s.standings[29].tid)} ${s.standings[29].w}-${s.standings[29].l}</td><td class="n">${s.ppg.toFixed(1)}</td><td class="n">${s.avgAge.toFixed(1)}</td><td class="n">${s.avgOvr.toFixed(1)}</td><td>${s.leaders.pts ? esc(s.leaders.pts.name) + ' ' + s.leaders.pts.v : ''}</td><td class="n">${s.validationErrors}</td></tr>`).join('')}</tbody></table></div>`;
+    else if (S.histTab === 'seasons') body = `<div class="tw"><table><thead><tr><th>시즌</th><th>1위</th><th>최하위</th><th class="n">평균 득점</th><th class="n">평균 나이</th><th class="n">리그 평균 OVR</th><th>득점왕</th><th class="n">검증 오류</th></tr></thead><tbody>${h.seasons.slice().reverse().map(s => `<tr><td>${seasonLabel(s.season)}</td><td>${UI.abbr(s.standings[0].tid)} ${s.standings[0].w}-${s.standings[0].l}</td><td>${UI.abbr(s.standings[s.standings.length - 1].tid)} ${s.standings[s.standings.length - 1].w}-${s.standings[s.standings.length - 1].l}</td><td class="n">${s.ppg.toFixed(1)}</td><td class="n">${s.avgAge.toFixed(1)}</td><td class="n">${s.avgOvr.toFixed(1)}</td><td>${s.leaders.pts ? esc(s.leaders.pts.name) + ' ' + s.leaders.pts.v : ''}</td><td class="n">${s.validationErrors}</td></tr>`).join('')}</tbody></table></div>`;
     else if (S.histTab === 'drafts') body = h.drafts.slice().reverse().map(d => `<section class="panel"><header><h3>${d.year} 드래프트 1라운드</h3></header><div class="tw"><table><tbody>${d.results.filter(r => r.round === 1).map(r => { const p = w.players[r.pid]; return `<tr><td class="n">${r.overall}</td><td>${UI.abbr(r.tid)}</td><td class="name">${UI.pname(p)}</td><td>${esc(p.pos)}</td><td>현재 ${UI.ovrCell(p)}</td><td>${UI.statusKo(p.status) === p.status ? (p.tid ? UI.abbr(p.tid) : '') : UI.statusKo(p.status)}</td></tr>`; }).join('')}</tbody></table></div></section>`).join('') || '<p class="note">드래프트 기록 없음</p>';
     else body = `<div class="tw"><table><tbody>${(h.hof || []).map(x => `<tr><td>${seasonLabel(x.season)}</td><td class="name">${UI.pname(w.players[x.pid])}</td></tr>`).join('') || '<tr><td class="note">명예의 전당 헌액자 없음 (통산 20,000점 또는 All-NBA/MVP 4회 이상)</td></tr>'}</tbody></table></div>`;
     return `${UI.head('역사', '시즌·우승·수상·드래프트 기록은 확정 원장에서 보존됩니다.')}${tabs('histTab', [['champions', '우승'], ['awards', '수상'], ['seasons', '시즌 요약'], ['drafts', '드래프트'], ['hof', '명예의 전당']])}${body}`;

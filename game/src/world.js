@@ -265,5 +265,5 @@
     news(world, `${world.teams[world.userTid].name}의 새 GM으로 부임했습니다. (${world.mode === 'real' ? '실제 데이터 모드' : '가상 리그'})`, { teams: [world.userTid], tag: 'gm', important: true });
   }
 
-  G.World = { createRealWorld, createFictionalWorld, genFreshPlayer, newPlayer, makeCoach, makeGM, addPicks, estimateOvr, OVR_HINTS, FICT };
+  G.World = { createRealWorld, createFictionalWorld, genFreshPlayer, newPlayer, makeCoach, makeGM, addPicks, baseTeam, estimateOvr, OVR_HINTS, FICT };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

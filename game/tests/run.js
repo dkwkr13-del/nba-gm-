@@ -7,7 +7,7 @@ const results = [];
 function test(name, fn) {
   const t0 = Date.now();
   try { const info = fn(); results.push({ name, ok: true, info: info || '', ms: Date.now() - t0 }); }
-  catch (e) { results.push({ name, ok: false, info: e.message, ms: Date.now() - t0 }); }
+  catch (e) { results.push({ name, ok: false, info: e.message + (process.env.STACK ? '\n' + e.stack : ''), ms: Date.now() - t0 }); }
 }
 const asyncTests = [];
 function testAsync(name, fn) { asyncTests.push({ name, fn }); }
@@ -910,6 +910,95 @@ test('CBA cycle: a new deal re-derives tax/apron lines from its ratios for its s
   assert(P.taxRatio >= 1.14 && P.taxRatio <= 1.30 && P.apron1Ratio > P.taxRatio && P.apron2Ratio > P.apron1Ratio, 'ratios out of bounds/order');
   for (let i = 0; i < 300; i++) { const t = G.League.stepTrend(w); assert(t.three >= 0.36 && t.three <= 0.50 && t.pace >= 0.95 && t.pace <= 1.05, 'trend out of bounds'); }
   return `${deal.name}: tax ${(P.taxRatio * 100).toFixed(1)}% / aprons ${(P.apron1Ratio * 100).toFixed(1)}%·${(P.apron2Ratio * 100).toFixed(1)}% of cap, term to ${deal.end}`;
+});
+
+const schedStats = w => { const c = {}, h = {}; for (const x of w.schedule) { c[x.home] = (c[x.home] || 0) + 1; c[x.away] = (c[x.away] || 0) + 1; h[x.home] = (h[x.home] || 0) + 1; } const days = {}; let clash = 0; for (const x of w.schedule) { for (const t of [x.home, x.away]) { const k = x.day + t; if (days[k]) clash++; days[k] = 1; } } return { gp: Object.values(c), home: Object.values(h), clash }; };
+test('Schedule generator: lockout-shortened 66/50-game seasons — every team exact games, home ±2, no team twice a day', () => {
+  const out = [];
+  for (const g of [66, 50]) {
+    const w = newWorld('sch' + g); const lg = G.League.ensure(w); lg.lockout = { season: w.season, games: g, startDate: `${w.season - 1}-12-25` };
+    G.Season.setupCalendar(w); const s = schedStats(w);
+    assert(s.gp.every(x => x === g), `games ${Math.min(...s.gp)}-${Math.max(...s.gp)} != ${g}`);
+    assert(Math.max(...s.home) - Math.min(...s.home) <= 2 && s.clash === 0, `home ${Math.min(...s.home)}-${Math.max(...s.home)}, clashes ${s.clash}`);
+    assert(w.calendar.tradeDeadline < 106 && w.calendar.regDays < 164, 'calendar not compressed');
+    out.push(`${g}g: home ${Math.min(...s.home)}-${Math.max(...s.home)}, ${w.calendar.regDays} days, deadline day ${w.calendar.tradeDeadline}`);
+  }
+  return out.join(' | ');
+});
+
+test('Lockout: hard CBA negotiation can shorten the next season — real 66-game season plays out, salaries/revenue prorated, saved & reloaded', () => {
+  const w = newWorld('lock'); const lg = G.League.ensure(w);
+  lg.lockout = { season: w.season, games: 66, startDate: `${w.season - 1}-12-25`, lostGames: 16 }; lg.lockouts.push({ ...lg.lockout });
+  G.Season.setupCalendar(w); startSeason(w);
+  while (w.phase === 'regular') G.Game.advance(w, { days: 200 });
+  const st = G.Season.standings(w); assert(st.every(r => r.w + r.l === 66), 'not 66 games each');
+  let g = 0; while (w.phase !== 'draft' && g++ < 100) G.Game.advance(w, { until: 'playoffs-end' });
+  const f = w.teams.BOS.finances.history.slice(-1)[0], full = G.CBA.payroll(w, 'BOS');
+  assert(Math.abs(f.payroll - full * 66 / 82) < full * 0.02, `payroll not prorated ${f.payroll} vs ${full}`);
+  const w2 = G.Save.deserialize(G.Save.serialize(w)); assert(w2.calendar.games === 66 && w2.league.lockouts.length === 1, 'lockout lost on save');
+  // the cycle itself: with a forced hard negotiation the lockout flag propagates to the next season's calendar
+  const w3 = newWorld('lock2'); const l3 = G.League.ensure(w3); let found = null;
+  for (let i = 0; i < 60 && !found; i++) { const ww = newWorld('lock-c' + i); const ll = G.League.ensure(ww); ww.season = ll.cba.end; for (const t of Object.keys(ww.teams).slice(0, 22)) ww.teams[t].taxHistory = []; const d = G.League.cbaCycle(ww); if (d && d.lockout) found = ww; }
+  assert(found, 'no lockout produced in 60 hard negotiations');
+  found.season += 1; G.Season.setupCalendar(found);
+  assert(found.calendar.lockout && found.calendar.games < 82 && found.schedule.length === found.calendar.games * 15, 'next season not shortened');
+  return `66-game season ok; BOS payroll paid ${(f.payroll / 1e6).toFixed(1)}M of ${(full / 1e6).toFixed(1)}M; cycle → ${found.calendar.games} games`;
+});
+
+test('Rule cooldown & grace & evaluation: no re-proposal within 3 seasons; structural rules wait a season; effect measured, overshoot → rollback proposal', () => {
+  const w = newWorld('cool'); const lg = G.League.ensure(w);
+  const sum = (ppg, tpa) => ({ season: w.season, ppg, tpaShare: tpa, standings: G.Season.standings(w).map((r, i) => ({ tid: r.tid, w: 41, l: 41 })) });
+  w.history.seasons.push(sum(119, 0.50));
+  const p1 = G.League.proposeRules(w); const tl = p1.find(p => p.key === 'three-line');
+  assert(p1.some(p => p.key === 'def-emphasis') && tl, 'expected two proposals');
+  assert(tl.effective === w.season + 2, 'three-line has no grace season');
+  for (const sc of w.scenes.filter(s => s.kind === 'rule-vote')) G.People.resolveScene(w, sc.id, 'A');
+  G.League.tallyVotes(w);
+  assert(tl.status === 'passed' && !tl.applied && lg.trend.threeLine === 0, 'three-line applied during grace');
+  w.season += 1; w.history.seasons.push(sum(119, 0.50));
+  const p2 = G.League.proposeRules(w);
+  assert(!p2.some(p => p.key === 'def-emphasis' || p.key === 'freedom' || p.key === 'three-in'), 'family re-proposed within cooldown');
+  G.League.tallyVotes(w);
+  assert(tl.applied && lg.trend.threeLine < 0, 'three-line not applied at its effective season');
+  // evaluation two seasons after effect: scoring collapsed → overshoot → rollback
+  const de = lg.rulesLog.find(r => r.key === 'def-emphasis');
+  w.season = de.season + 1; w.history.seasons.push(sum(106.0, 0.44));
+  const p3 = G.League.proposeRules(w);
+  const ev = lg.evaluations.find(e => e.key === 'def-emphasis');
+  assert(ev && ev.verdict === '과잉 교정' && ev.before === 119 && ev.after === 106, 'evaluation wrong ' + JSON.stringify(ev));
+  const rb = p3.find(p => p.rollback === 'def-emphasis'); assert(rb && rb.effect.off > 0, 'no rollback proposal');
+  return `grace: three-line ${tl.season}→${tl.effective}; eval ${ev.metric} ${ev.before}→${ev.after} (${ev.verdict}); rollback "${rb.title}"`;
+});
+
+test('Expansion: vote → expansion draft (8 protected, ≤1 per team) → 32-team realigned league plays a full season, 64-pick draft, valid & saved', () => {
+  const w = newWorld('exp'); const lg = G.League.ensure(w);
+  const ex = G.League.EXPANSION_POOL.slice(0, 2).map(x => x.abbr);
+  const prop = { id: 'RPX', key: 'expansion', title: 'x', effect: { expansion: ex }, season: w.season, effective: w.season + 1, status: 'passed', votes: { yes: 25 } };
+  lg.proposals.push(prop); G.League.announceExpansion(w, prop);
+  const userProt = new Set(G.League.protectedList(w, w.userTid));
+  const before = Object.fromEntries(Object.keys(w.teams).map(t => [t, w.teamRoster[t].slice()]));
+  const cash0 = w.teams.BOS.finances.cash;
+  G.League.runExpansion(w);
+  assert(Object.keys(w.teams).length === 32, 'teams ' + Object.keys(w.teams).length);
+  const conf = c => Object.values(w.teams).filter(t => t.conf === c).length; assert(conf('East') === 16 && conf('West') === 16, `conf ${conf('East')}/${conf('West')}`);
+  const lost = {}; for (const d of lg.expansion.draft) { lost[d.from] = (lost[d.from] || 0) + 1; assert(before[d.from].includes(d.pid), 'picked from wrong team'); if (d.from === w.userTid) assert(!userProt.has(d.pid), 'protected player taken'); }
+  assert(Object.values(lost).every(x => x === 1), 'team lost >1');
+  for (const t of ex) assert(w.teamRoster[t].length >= 12, `${t} roster ${w.teamRoster[t].length}`);
+  assert(w.teams.BOS.finances.cash > cash0, 'fee not distributed');
+  assert(w.picks[`K${w.season + 1}-1-${ex[0]}`], 'expansion team has no picks');
+  // full season with 32 teams
+  w.season += 1; w.phase = 'preseason'; w.standingsCache = {}; w.playoffs = null;
+  for (const t of Object.keys(w.teams)) if (t !== w.userTid) { G.AI.fillRoster(w, t, 14); G.AI.trimRoster(w, t, 15); }
+  for (const t of Object.keys(w.teams)) G.World.addPicks(w, t, w.season, w.season + 7);
+  G.Season.setupCalendar(w); startSeason(w);
+  const s = schedStats(w); assert(s.gp.every(x => x === 82) && s.clash === 0, 'schedule ' + Math.min(...s.gp) + '-' + Math.max(...s.gp));
+  let g = 0; while (w.phase !== 'draft' && g++ < 100) G.Game.advance(w, { until: 'playoffs-end' });
+  assert(w.draft && w.draft.order.length === 64 && w.draft.lottery.length === 16, `draft ${w.draft && w.draft.order.length} / lottery ${w.draft && w.draft.lottery.length}`);
+  G.Game.advance(w, { until: 'event' }); while (w.phase === 'freeagency') G.Game.advance(w, { until: 'event' });
+  const v = G.Validate.full(w); assert(v.ok, v.errs.slice(0, 3).join(';'));
+  const w2 = G.Save.deserialize(G.Save.serialize(w)); assert(Object.keys(w2.teams).length === 32 && w2.teams[ex[0]].expansion, 'save lost expansion');
+  const sm = w.history.seasons[w.history.seasons.length - 1];
+  return `${ex.join('/')} drafted ${lg.expansion.draft.length}; realign ${lg.expansion.realign.join(', ')}; ${ex.map(t => t + ' ' + sm.standings.find(r => r.tid === t).w + 'W').join(', ')}; fee ${(lg.expansion.feeShare / 1e6).toFixed(0)}M/team`;
 });
 
 // ---------------------------------------------------------------- report

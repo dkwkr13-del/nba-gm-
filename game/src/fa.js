@@ -9,6 +9,7 @@
   function asking(world, p, season = world.season) {
     const o = consensusOvr(world, p);
     let a = G.Value.marketSalary(world, o, p.age, season) * (0.92 + p.personality.ego / 400);
+    if (p.rings && p.rings.includes(season - 1)) a *= 1.07; // champions' market leverage
     const days = world.phase === 'freeagency' ? world.faDay || 0 : 30;
     a *= clamp(1 - Math.max(0, days - 3) * 0.012, 0.65, 1);
     const yos = p.yos || 0;
