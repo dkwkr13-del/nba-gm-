@@ -112,7 +112,7 @@
 
   function baseTeam(world, rng, meta) {
     const t = {
-      tid: meta.abbr, abbr: meta.abbr, city: meta.city, nick: meta.nick, name: `${meta.city} ${meta.nick}`, conf: meta.conf, division: meta.division,
+      tid: meta.tid || meta.abbr, abbr: meta.abbr, city: meta.city, nick: meta.nick, name: `${meta.city} ${meta.nick}`, conf: meta.conf, division: meta.division,
       market: meta.market, owner: makeOwner(rng, meta.market), coachId: null, gmId: null,
       strategy: 'retool', strategyReason: '시즌 시작 평가 전', deadMoney: [], taxHistory: [], hardCap: null, exceptionsUsed: {},
       staff: { scouting: rng.int(2, 4), medical: rng.int(2, 4), development: rng.int(2, 4) },

@@ -970,6 +970,58 @@ test('Rule cooldown & grace & evaluation: no re-proposal within 3 seasons; struc
   return `grace: three-line ${tl.season}→${tl.effective}; eval ${ev.metric} ${ev.before}→${ev.after} (${ev.verdict}); rollback "${rb.title}"`;
 });
 
+test('Expansion waves: league is not fixed at 32 — a second wave reaches 34 with unique ids, balanced conferences, exact 82-game schedule', () => {
+  const w = newWorld('exp2'); const lg = G.League.ensure(w);
+  const wave = () => { const c = G.League.availableCities(w).slice(0, 2); const p = { id: 'RP' + w.season, key: 'expansion', title: 'x', effect: { expansion: c.map(x => x.abbr), meta: c }, season: w.season, effective: w.season + 1, status: 'passed', votes: { yes: 25 } }; lg.proposals.push(p); G.League.announceExpansion(w, p); G.League.runExpansion(w); return c.map(x => x.city); };
+  const a = wave(); w.season += 8; const b = wave();
+  const n = Object.keys(w.teams).length; assert(n === 34, 'teams ' + n);
+  assert(lg.expansionHistory.length === 2 && lg.expansion.wave === 2, 'wave history');
+  const ab = Object.values(w.teams).map(t => t.abbr); assert(new Set(ab).size === ab.length, 'duplicate abbr');
+  const e = Object.values(w.teams).filter(t => t.conf === 'East').length; assert(Math.abs(e - (n - e)) <= 1, 'conf ' + e);
+  G.Season.setupCalendar(w); const s = schedStats(w); assert(s.gp.every(x => x === 82) && s.clash === 0, 'schedule');
+  const v = G.Validate.full(w); assert(v.ok, v.errs.slice(0, 3).join(';'));
+  return `wave1 ${a.join('/')}, wave2 ${b.join('/')} → ${n} teams (East ${e}); next cities: ${G.League.availableCities(w).slice(0, 3).map(c => c.city).join(', ')}`;
+});
+
+test('Relocation arc: sustained losses → rumor → board application → move keeps franchise id/history, old city vacated and can return later', () => {
+  const w = newWorld('reloc'); const lg = G.League.ensure(w); const tid = 'CHA'; const t = w.teams[tid];
+  t.market = 1; t.fanHype = 0.3; t.finances.cash = -90e6;
+  const stories = [];
+  for (let i = 0; i < 8 && !lg.proposals.some(p => p.key === 'relocation'); i++) {
+    t.finances.history.push({ season: w.season, net: -45e6, revenue: 0, payroll: 0, tax: 0, staff: 0 });
+    w.history.seasons.push({ season: w.season, ppg: 112, tpaShare: 0.43, standings: G.Season.standings(w).map(r => ({ tid: r.tid, w: 41, l: 41 })) });
+    G.League.proposeRules(w); const f = lg.franchise[tid]; stories.push(`${w.season}:${f.stage || '-'}(${f.distress.toFixed(1)})`); w.season++;
+  }
+  const p = lg.proposals.find(x => x.key === 'relocation'); assert(p && p.effect.relocate === tid, 'no relocation application: ' + stories.join(' '));
+  assert(w.news.some(n => n.text.includes('신축 구장') && n.status === 'rumor'), 'no rumor narrative');
+  p.status = 'passed'; p.votes = { yes: 20 }; const oldName = t.name, oldCity = t.city, season = w.season;
+  G.League.rollover(w);
+  assert(w.teams[tid] && t.city !== oldCity && t.lineage[0].name === oldName, 'not relocated');
+  assert(G.League.nameAt(w, tid, season) === oldName && G.League.nameAt(w, tid, season + 1) === t.name, 'nameAt lineage');
+  assert(lg.vacated.some(v => v.city === oldCity), 'old city not vacated');
+  w.season += 5; assert(G.League.availableCities(w).some(c => c.city === oldCity && c.abbr !== tid), 'vacated city not available for return');
+  const w2 = G.Save.deserialize(G.Save.serialize(w)); assert(w2.teams[tid].lineage.length === 1, 'lineage lost on save');
+  assert(G.Validate.full(w).ok, 'invalid after relocation');
+  return `${stories.join(' ')} → ${oldName} → ${t.name} (vote ${p.threshold * 100}%); return candidate ${G.League.availableCities(w).find(c => c.city === oldCity).abbr}`;
+});
+
+test('Contraction: dispersal draft re-homes contracts, the rest become FAs, picks cleaned, history kept; 29-team league schedules & validates', () => {
+  const w = newWorld('contr'); const lg = G.League.ensure(w); const tid = 'WAS'; const t = w.teams[tid];
+  const roster = w.teamRoster[tid].slice(); const name = t.name;
+  const p = { id: 'RPC', key: 'contraction', title: 'x', effect: { contract: tid }, season: w.season, effective: w.season + 1, status: 'passed', votes: { yes: 24 }, threshold: 0.75 };
+  lg.proposals.push(p); G.League.rollover(w);
+  assert(!w.teams[tid] && w.defunctTeams[tid] && w.defunctTeams[tid].name === name, 'team not archived');
+  const placed = roster.filter(id => w.players[id].tid), fa = roster.filter(id => !w.players[id].tid);
+  assert(placed.every(id => w.teams[w.players[id].tid]), 'player on missing team');
+  assert(fa.every(id => w.freeAgents.includes(id)), 'released players not FA');
+  assert(!Object.values(w.picks).some(k => k.original === tid || k.owner === tid), 'stale picks');
+  assert(Object.keys(w.teams).length === 29 && G.League.nameAt(w, tid, w.season) === name, 'count/name');
+  G.Season.setupCalendar(w); const s = schedStats(w); assert(s.gp.every(x => x === 82) && s.clash === 0, 'schedule ' + Math.min(...s.gp) + '-' + Math.max(...s.gp));
+  const v = G.Validate.full(w); assert(v.ok, v.errs.slice(0, 3).join(';'));
+  const w2 = G.Save.deserialize(G.Save.serialize(w)); assert(w2.defunctTeams[tid], 'defunct lost on save');
+  return `${name}: ${placed.length} placed via dispersal, ${fa.length} to FA; 29-team schedule ok; ${w.news.filter(n => n.text.includes(t.city)).length} narrative items`;
+});
+
 test('Expansion: vote → expansion draft (8 protected, ≤1 per team) → 32-team realigned league plays a full season, 64-pick draft, valid & saved', () => {
   const w = newWorld('exp'); const lg = G.League.ensure(w);
   const ex = G.League.EXPANSION_POOL.slice(0, 2).map(x => x.abbr);

@@ -24,7 +24,7 @@
   }
   const L = w => ensure(w);
   const nTeams = w => Object.keys(w.teams).length;
-  const needed = w => Math.ceil(nTeams(w) * 2 / 3);
+  const needed = (w, p) => Math.ceil(nTeams(w) * ((p && p.threshold) || 2 / 3) + (p && p.threshold === 0.5 ? 0.01 : 0));
   const lbl = s => `${s - 1}-${String(s).slice(2)}`;
   // Rule families: opposite proposals share a family so the office cannot flip-flop. After a vote the family rests
   // (passed: 3 seasons — grace + evaluation window; failed: 2 seasons).
@@ -65,7 +65,7 @@
   function proposeRules(world) {
     const lg = L(world); const sum = world.history.seasons[world.history.seasons.length - 1]; if (!sum) return [];
     const props = [];
-    const mk = (key, title, why, effect, extra) => { if (onCooldown(world, key)) return; props.push({ id: nextId(world, 'RP'), key, title, why, effect, season: world.season, effective: world.season + 1 + (GRACE[key] || 0), status: 'voting', votes: null, baseline: metricOf(world, FAMILY[key] || key, sum), ...(extra || {}) }); };
+    const mk = (key, title, why, effect, extra) => { if (onCooldown(world, key) && key !== 'relocation' && key !== 'contraction') return; props.push({ id: nextId(world, 'RP'), key, title, why, effect, season: world.season, effective: world.season + 1 + (GRACE[key] || 0), status: 'voting', votes: null, baseline: metricOf(world, FAMILY[key] || key, sum), ...(extra || {}) }); };
     // effect evaluation: two seasons after a rule took effect, the office measures it; overshoot or no effect → rollback proposal
     for (const r of lg.rulesLog) {
       if (r.evaluated || world.season !== r.season + 1) continue;
@@ -93,16 +93,14 @@
     const st = sum.standings; const bottom = st.slice(-3).map(r => r.w);
     if (Math.min(...bottom) <= 15 && !lg.lotteryOdds) mk('lottery', '로터리 확률 평준화(하위 5팀 동일 확률)', `최하위권 ${bottom.join('·')}승 — 탱킹 우려`, { lottery: 'flat5' });
     if (world.season % 7 === 0) mk('deadline', '트레이드 마감일 1주 연기', '시장 활성화 요구', { deadline: +7 });
-    if (!lg.expansion && nTeams(world) === 30 && world.season >= 2032 && G.rngOf(world).chance(world.season >= 2038 ? 0.45 : 0.22)) {
-      const ex = EXPANSION_POOL.filter(x => !world.teams[x.abbr]).slice(0, 2);
-      if (ex.length === 2) mk('expansion', `리그 확장: ${ex.map(x => x.city).join('·')} 2개 구단 창단`, `확장 가입비(구단당 약 ${(EXPANSION_FEE / 1e9).toFixed(1)}B 달러) 분배·시장 확대`, { expansion: ex.map(x => x.abbr) }, { effective: world.season + 2 });
-    }
+    maybeProposeExpansion(world, mk);
+    franchiseReview(world, mk);
     for (const p of props.filter(x => x.rollback)) ledger(world, 'rule-proposal', { id: p.id, title: p.title, rollback: p.rollback });
     lg.proposals.push(...props);
     for (const p of props) {
       ledger(world, 'rule-proposal', { id: p.id, title: p.title });
       news(world, `[사무국] 이사회 안건: ${p.title} (${p.why}) — 다음 시즌 발효 여부 투표 예정`, { tag: 'league', important: true });
-      if (G.People) G.People.addScene(world, { kind: 'rule-vote', proposal: p.id, title: `이사회 투표: ${p.title}`, lines: [`사무국: "${p.why}. ${p.title} 안건을 표결합니다. ${nTeams(world)}개 구단 중 2/3(${needed(world)}표) 찬성 시 ${lbl(p.effective)} 시즌부터 발효됩니다.${GRACE[p.key] ? ' (전환을 위해 1시즌 유예)' : ''}"`, `우리 구단 입장: ${selfInterestNote(world, world.userTid, p)}`], options: [{ key: 'A', label: '찬성', effect: '투표에 반영' }, { key: 'B', label: '반대', effect: '투표에 반영' }] });
+      if (G.People) G.People.addScene(world, { kind: 'rule-vote', proposal: p.id, title: `이사회 투표: ${p.title}`, lines: [`사무국: "${p.why}. ${p.title} 안건을 표결합니다. ${nTeams(world)}개 구단 중 ${p.threshold === 0.5 ? '과반' : p.threshold === 0.75 ? '3/4' : '2/3'}(${needed(world, p)}표) 찬성 시 ${lbl(p.effective)} 시즌부터 발효됩니다.${GRACE[p.key] ? ' (전환을 위해 1시즌 유예)' : ''}"`, `우리 구단 입장: ${selfInterestNote(world, world.userTid, p)}`], options: [{ key: 'A', label: '찬성', effect: '투표에 반영' }, { key: 'B', label: '반대', effect: '투표에 반영' }] });
     }
     return props;
   }
@@ -114,7 +112,9 @@
     if (p.key === 'freedom' || p.key === 'three-in') return 0.3 + own;
     if (p.key === 'deadline') return (t.strategy === 'contend' ? 0.2 : 0) + own;
     if (p.key === 'lottery-restore') return (st.w > 41 ? 0.2 : -0.2) + own;
-    if (p.key === 'expansion') return 0.45 - (t.market <= 1 ? 0.15 : 0) + own; // fee share outweighs diluted national revenue for most owners
+    if (p.key === 'expansion') return 0.45 - (t.market <= 1 ? 0.15 : 0) - Math.max(0, nTeams(world) - 30) * 0.08 + own; // fee share vs. diluted national revenue
+    if (p.key === 'relocation') { if (tid === p.effect.relocate) return 1; const to = p.effect.to; return 0.05 + (to && to.conf === t.conf && t.market >= 4 ? -0.15 : 0) + own; }
+    if (p.key === 'contraction') { if (tid === p.effect.contract) return -1; const c = world.teams[p.effect.contract]; return 0.08 + (c && c.finances.cash < -400e6 ? 0.15 : 0) + own; }
     return own;
   }
   function selfInterestNote(world, tid, p) { const v = selfInterest(world, tid, p); return v > 0.2 ? '구단 이익에 부합' : v < -0.1 ? '구단 이익에 불리할 수 있음' : '중립'; }
@@ -132,14 +132,14 @@
         } else v = selfInterest(world, tid, p) > 0;
         ballots[tid] = v; if (v) yes++;
       }
-      p.votes = { yes, no: nTeams(world) - yes, ballots, needed: needed(world) };
-      p.status = yes >= needed(world) ? 'passed' : 'failed';
+      p.votes = { yes, no: nTeams(world) - yes, ballots, needed: needed(world, p) };
+      p.status = yes >= needed(world, p) ? 'passed' : 'failed';
       ledger(world, 'rule-vote', { id: p.id, title: p.title, yes, result: p.status });
       news(world, `[사무국] ${p.title} — ${p.status === 'passed' ? '가결' : '부결'} (찬성 ${yes}/${nTeams(world)})${p.status === 'passed' ? `, ${lbl(p.effective)} 시즌 발효${p.effective > world.season + 1 ? ' (유예 기간 적용)' : ''}` : ''}`, { tag: 'league', important: true });
       if (p.status === 'passed' && p.key === 'expansion') announceExpansion(world, p);
     }
     // rules take effect at the start of their effective season (grace period for structural changes)
-    for (const p of lg.proposals) if (p.status === 'passed' && !p.applied && p.key !== 'expansion' && p.effective <= world.season + 1) { p.applied = true; apply(world, p); }
+    for (const p of lg.proposals) if (p.status === 'passed' && !p.applied && !['expansion', 'relocation', 'contraction'].includes(p.key) && p.effective <= world.season + 1) { p.applied = true; apply(world, p); }
   }
   function apply(world, p) {
     const lg = L(world), e = p.effect;
@@ -194,19 +194,64 @@
     return deal;
   }
 
-  // ------------------------------------------------------------ expansion (fictional franchises; real-data teams untouched)
-  const EXPANSION_FEE = 5.5e9;
-  const EXPANSION_POOL = [
+  // ------------------------------------------------------------ franchise map: expansion waves, relocation, contraction
+  // All new/relocated identities are fictional. One city pool feeds expansion and relocation; a city that loses its team
+  // joins the pool again ("return" narrative). The league has no fixed size: waves can keep coming up to MAX_TEAMS.
+  const EXPANSION_FEE = 5.5e9, MAX_TEAMS = 36, MIN_TEAMS = 26;
+  const CITY_POOL = [
     { abbr: 'SEA', city: 'Seattle', nick: 'Squall', market: 3, conf: 'West', division: 'Northwest' },
     { abbr: 'LVN', city: 'Las Vegas', nick: 'Neon', market: 2, conf: 'West', division: 'Pacific' },
     { abbr: 'MXC', city: 'Mexico City', nick: 'Aztecas', market: 4, conf: 'West', division: 'Southwest' },
     { abbr: 'LOU', city: 'Louisville', nick: 'Thoroughbreds', market: 1, conf: 'East', division: 'Central' },
+    { abbr: 'KCP', city: 'Kansas City', nick: 'Pioneers', market: 2, conf: 'West', division: 'Northwest' },
+    { abbr: 'VAN', city: 'Vancouver', nick: 'Tides', market: 2, conf: 'West', division: 'Northwest' },
+    { abbr: 'NSH', city: 'Nashville', nick: 'Rhythm', market: 2, conf: 'East', division: 'Southeast' },
+    { abbr: 'SDS', city: 'San Diego', nick: 'Surf', market: 3, conf: 'West', division: 'Pacific' },
+    { abbr: 'PIT', city: 'Pittsburgh', nick: 'Forge', market: 2, conf: 'East', division: 'Atlantic' },
+    { abbr: 'MTL', city: 'Montreal', nick: 'Voyageurs', market: 3, conf: 'East', division: 'Atlantic' },
+    { abbr: 'STL', city: 'St. Louis', nick: 'Spirits', market: 2, conf: 'East', division: 'Central' },
+    { abbr: 'TPA', city: 'Tampa', nick: 'Tarpons', market: 2, conf: 'East', division: 'Southeast' },
   ];
+  const EXPANSION_POOL = CITY_POOL; // v0.11 name
+  // approximate longitude, used only to pick the most "border" team when conferences are rebalanced
+  const LON = { Boston: -71.1, Brooklyn: -73.9, 'New York': -74, Philadelphia: -75.2, Toronto: -79.4, Chicago: -87.6, Cleveland: -81.7, Detroit: -83, Indiana: -86.2, Milwaukee: -87.9, Atlanta: -84.4, Charlotte: -80.8, Miami: -80.2, Orlando: -81.4, Washington: -77, Denver: -105, Minnesota: -93.3, 'Oklahoma City': -97.5, Portland: -122.7, Utah: -111.9, 'Golden State': -122.4, LA: -118.2, 'Los Angeles': -118.2, Phoenix: -112.1, Sacramento: -121.5, Dallas: -96.8, Houston: -95.4, Memphis: -90, 'New Orleans': -90.1, 'San Antonio': -98.5, Seattle: -122.3, 'Las Vegas': -115.1, 'Mexico City': -99.1, Louisville: -85.8, 'Kansas City': -94.6, Vancouver: -123.1, Nashville: -86.8, 'San Diego': -117.2, Pittsburgh: -80, Montreal: -73.6, 'St. Louis': -90.2, Tampa: -82.5, Austin: -97.7 };
+  const NICKS = ['Comets', 'Blaze', 'Rapids', 'Vipers', 'Summit', 'Express', 'Gale', 'Pilots', 'Foxes', 'Quake'];
+  function freshNick(world, nick, seed) { const used = new Set(Object.values(world.teams).map(t => t.nick)); if (!used.has(nick)) return nick; const free = NICKS.filter(n => !used.has(n)); return free.length ? free[Math.floor(G.hash01('nick', seed) * free.length)] : nick + ' II'; }
+  const defunct = w => w.defunctTeams || (w.defunctTeams = {});
+  function tidFree(world, id) { return !world.teams[id] && !defunct(world)[id] && !Object.values(world.teams).some(t => t.abbr === id); }
+  function uniqueTid(world, abbr) {
+    if (tidFree(world, abbr)) return abbr;
+    for (const c of 'ABCDEFGHJKLMNPRSTVWXYZ') { const id = abbr.slice(0, 2) + c; if (tidFree(world, id)) return id; }
+    return abbr + world.season;
+  }
+  function availableCities(world) {
+    const used = new Set(Object.values(world.teams).map(t => t.city));
+    const vac = (L(world).vacated || []).filter(v => !used.has(v.city) && world.season - v.left >= 4); // a vacated city waits a few years
+    const out = [];
+    for (const c of CITY_POOL.concat(vac)) if (!used.has(c.city) && !out.some(o => o.city === c.city)) out.push({ ...c, abbr: uniqueTid(world, c.abbr), nick: freshNick(world, c.nick, c.city + world.season) });
+    return out;
+  }
+  function franchiseLog(world, entry) { const lg = L(world); (lg.franchiseLog = lg.franchiseLog || []).push({ season: world.season, ...entry }); }
+  // name of a franchise in a given season (relocations keep the tid; contracted teams live in defunctTeams)
+  function nameAt(world, tid, season) {
+    const t = world.teams[tid] || defunct(world)[tid]; if (!t) return tid || '—';
+    const lin = (t.lineage || []).filter(x => season <= x.until).sort((a, b) => a.until - b.until)[0];
+    return lin ? `${lin.city} ${lin.nick}` : t.name;
+  }
+  function abbrAt(world, tid, season) {
+    const t = world.teams[tid] || defunct(world)[tid]; if (!t) return tid || '—';
+    const lin = (t.lineage || []).filter(x => season <= x.until).sort((a, b) => a.until - b.until)[0];
+    return lin ? lin.abbr : t.abbr;
+  }
+
   function announceExpansion(world, p) {
     const lg = L(world);
-    lg.expansion = { season: p.effective, teams: p.effect.expansion, status: 'announced', fee: EXPANSION_FEE, protect: 8, picksPerTeam: 14, announced: world.season };
+    const metas = (p.effect.meta || p.effect.expansion.map(a => CITY_POOL.find(x => x.abbr === a))).map(m => ({ ...m }));
+    lg.expansion = { season: p.effective, teams: metas.map(m => m.abbr), meta: metas, status: 'announced', fee: EXPANSION_FEE, protect: 8, picksPerTeam: 14, announced: world.season, wave: (lg.expansionHistory || []).length + 1 };
     ledger(world, 'expansion-approved', { joinSeason: lg.expansion.season, teams: lg.expansion.teams });
-    news(world, `[사무국] 리그 확장 확정 — ${p.effect.expansion.map(a => EXPANSION_POOL.find(x => x.abbr === a).city).join('·')} 구단이 ${lbl(p.effective)} 시즌부터 참가(가상). ${lbl(p.effective - 1)} 시즌 종료 후 확장 드래프트(구단당 8명 보호, 최대 1명 지명).`, { tag: 'league', important: true });
+    const returning = metas.filter(m => m.left);
+    news(world, `[사무국] 리그 ${lg.expansion.wave}차 확장 확정 — ${metas.map(m => m.city).join('·')} 구단이 ${lbl(p.effective)} 시즌부터 참가(가상). ${lbl(p.effective - 1)} 시즌 종료 후 확장 드래프트(구단당 8명 보호, 최대 1명 지명).${returning.length ? ` ${returning.map(m => `${m.city}은(는) ${world.season - m.left}년 만에 NBA를 되찾는다.`).join(' ')}` : ''}`, { tag: 'league', important: true });
+    for (const m of metas) news(world, `[현지] ${m.city} 시내에 축포 — "${m.city} ${m.nick}" 시즌권 예약 첫날 매진 행렬${m.left ? '. 옛 팬들: "떠난 팀을 원망하던 시간이 끝났다"' : ''}`, { tag: 'league' });
   }
   // Protected list: AI protects its 8 most valuable players; the user's list can be set in world.league.expansion.userProtect.
   function protectedList(world, tid) {
@@ -220,32 +265,42 @@
     const prot = new Set(protectedList(world, tid));
     return world.teamRoster[tid].map(id => world.players[id]).filter(p => !prot.has(p.id) && p.contract && p.contract.type !== 'twoway' && p.contract.end > world.season && !(p.draft && p.draft.year === world.season));
   }
+  // Keep conferences within one team of each other: move the most "border" team of the larger conference.
+  function rebalance(world) {
+    const moves = [], conf = c => Object.values(world.teams).filter(t => t.conf === c);
+    for (let g = 0; g < 6 && Math.abs(conf('West').length - conf('East').length) >= 2; g++) {
+      const from = conf('West').length > conf('East').length ? 'West' : 'East', to = from === 'West' ? 'East' : 'West';
+      // the West team furthest east (or East team furthest west) crosses over; unknown cities fall back to the middle
+      const lon = t => LON[t.city] !== undefined ? LON[t.city] : -95;
+      const mv = conf(from).slice().sort((a, b) => from === 'West' ? lon(b) - lon(a) : lon(a) - lon(b))[0];
+      const divs = {}; for (const t of conf(to)) divs[t.division] = (divs[t.division] || 0) + 1;
+      const pref = to === 'East' ? ['Southeast', 'Central', 'Atlantic'] : ['Southwest', 'Northwest', 'Pacific'];
+      const div = Object.keys(divs).sort((a, b) => divs[a] - divs[b] || pref.indexOf(a) - pref.indexOf(b))[0];
+      moves.push(`${mv.abbr}: ${mv.conf}/${mv.division} → ${to}/${div}`);
+      mv.conf = to; mv.division = div;
+    }
+    return moves;
+  }
   function runExpansion(world) {
     const lg = L(world), ex = lg.expansion, rng = G.rngOf(world);
     const old = Object.keys(world.teams);
-    const realign = [];
-    for (const abbr of ex.teams) {
-      const meta = EXPANSION_POOL.find(x => x.abbr === abbr);
-      const t = G.World.baseTeam(world, rng, meta);
+    ex.teams = [];
+    for (const m of ex.meta || []) {
+      const tid = uniqueTid(world, m.abbr);
+      const t = G.World.baseTeam(world, rng, { ...m, abbr: m.abbr, tid });
       t.expansion = ex.season; t.fanHype = 0.7; t.strategy = 'rebuild'; t.strategyReason = '창단 구단';
       t.finances.cash = 150e6; t.virtual = true;
       G.World.addPicks(world, t.tid, world.season + 1, world.season + 7);
+      ex.teams.push(t.tid);
+      if (m.left) lg.vacated = (lg.vacated || []).filter(v => v.city !== m.city);
+      franchiseLog(world, { kind: 'expansion', tid: t.tid, text: `${t.name} 창단${m.left ? ` — ${m.city}, ${world.season - m.left}년 만의 귀환` : ''}` });
     }
-    // realignment: keep conferences even (move the easternmost West team to the smallest East division)
-    const conf = c => Object.values(world.teams).filter(t => t.conf === c);
-    while (conf('West').length - conf('East').length >= 2 || conf('East').length - conf('West').length >= 2) {
-      const from = conf('West').length > conf('East').length ? 'West' : 'East', to = from === 'West' ? 'East' : 'West';
-      const order = from === 'West' ? ['MEM', 'NOP', 'SAS', 'MIN'] : ['CHI', 'IND', 'DET'];
-      const mv = order.map(a => world.teams[a]).find(t => t && t.conf === from && !t.expansion) || conf(from).find(t => !t.expansion);
-      const divs = {}; for (const t of conf(to)) divs[t.division] = (divs[t.division] || 0) + 1;
-      const pref = to === 'East' ? ['Southeast', 'Central', 'Atlantic'] : ['Southwest', 'Northwest', 'Pacific']; const div = Object.keys(divs).sort((a, b) => divs[a] - divs[b] || pref.indexOf(a) - pref.indexOf(b))[0];
-      realign.push(`${mv.abbr}: ${mv.conf}/${mv.division} → ${to}/${div}`);
-      mv.conf = to; mv.division = div;
-    }
+    const realign = rebalance(world);
     // expansion draft: teams alternate; each existing team loses at most one player
     const taken = new Set(), picks = [], capRoom = G.CBA.rules(world, world.season + 1).cap * 0.92;
     const pay = tid => G.CBA.payroll(world, tid, world.season + 1);
-    for (let r = 0; r < ex.picksPerTeam; r++) for (const tid of (r % 2 ? ex.teams.slice().reverse() : ex.teams)) {
+    const per = Math.min(ex.picksPerTeam, Math.floor(old.length / ex.teams.length));
+    for (let r = 0; r < per; r++) for (const tid of (r % 2 ? ex.teams.slice().reverse() : ex.teams)) {
       let best = null, bv = -Infinity;
       for (const src of old) {
         if (taken.has(src)) continue;
@@ -264,23 +319,176 @@
       p.transactions.push({ season: world.season, day: world.day, kind: 'expansion-draft', from: src, to: tid });
       picks.push({ round: r + 1, tid, pid: p.id, name: p.name, from: src });
       ledger(world, 'expansion-pick', { tid, pid: p.id, from: src });
-      if (src === world.userTid) news(world, `[확장 드래프트] ${world.teams[tid].name}이(가) 우리 구단의 ${p.name}을(를) 지명했습니다.`, { teams: [src, tid], tag: 'league', important: true });
+      if (src === world.userTid) news(world, `[확장 드래프트] ${world.teams[tid].name}이(가) 우리 구단의 ${p.name}을(를) 지명했습니다. 라커룸 동료들: "${p.name}은(는) 새 팀에서 리더가 될 것"`, { teams: [src, tid], tag: 'league', important: true });
     }
-    // fee distribution to incumbent owners
     const share = Math.round(ex.fee * ex.teams.length / old.length);
     for (const tid of old) { world.teams[tid].finances.cash += share; world.teams[tid].finances.history.push({ season: world.season, revenue: share, payroll: 0, tax: 0, staff: 0, net: share, note: '확장 가입비 분배' }); }
     ex.status = 'done'; ex.draft = picks; ex.realign = realign; ex.feeShare = share;
-    ledger(world, 'expansion', { teams: ex.teams, picks: picks.length, realign });
-    news(world, `[사무국] 확장 드래프트 완료 — ${ex.teams.map(t => `${world.teams[t].name} ${picks.filter(x => x.tid === t).length}명`).join(', ')} 지명. ${realign.length ? '지구 재편: ' + realign.join(', ') + '. ' : ''}기존 구단당 가입비 분배 약 ${(share / 1e6).toFixed(0)}M 달러.`, { tag: 'league', important: true });
+    (lg.expansionHistory = lg.expansionHistory || []).push(ex);
+    ledger(world, 'expansion', { teams: ex.teams, picks: picks.length, realign, wave: ex.wave });
+    news(world, `[사무국] ${ex.wave || 1}차 확장 드래프트 완료 — ${ex.teams.map(t => `${world.teams[t].name} ${picks.filter(x => x.tid === t).length}명`).join(', ')} 지명. ${realign.length ? '지구 재편: ' + realign.join(', ') + '. ' : ''}기존 구단당 가입비 분배 약 ${(share / 1e6).toFixed(0)}M 달러. 리그는 이제 ${nTeams(world)}개 구단.`, { tag: 'league', important: true });
     return ex;
+  }
+  function maybeProposeExpansion(world, mk) {
+    const lg = L(world), n = nTeams(world);
+    if (lg.expansion && lg.expansion.status === 'announced') return;
+    const last = Math.max(0, ...(lg.expansionHistory || (lg.expansion ? [lg.expansion] : [])).map(e => e.season || 0), lg.lastContraction || 0);
+    if (n >= MAX_TEAMS || world.season < 2032 || world.season - last < 7) return;
+    const k = n % 2 ? 1 : 2;
+    const pool = availableCities(world); if (pool.length < k) return;
+    const rng = G.rngOf(world);
+    if (!rng.chance(n < 30 ? 0.5 : world.season >= 2038 ? 0.4 : 0.22)) return;
+    const pick = [];
+    const left = pool.slice();
+    for (let i = 0; i < k; i++) { const c = rng.weighted(left, x => (x.market + 1) * (x.left ? 1.6 : 1)); pick.push(c); left.splice(left.indexOf(c), 1); }
+    mk('expansion', `리그 확장: ${pick.map(x => x.city).join('·')} ${k}개 구단 창단`, `확장 가입비(구단당 약 ${(EXPANSION_FEE / 1e9).toFixed(1)}B 달러) 분배·시장 확대 · 현재 ${n}개 구단`, { expansion: pick.map(x => x.abbr), meta: pick }, { effective: world.season + 2 });
+  }
+
+  // ---- relocation & contraction: a story arc driven by finances (distress) rather than a dice roll
+  function fr(world, tid) { const lg = L(world); lg.franchise = lg.franchise || {}; return lg.franchise[tid] || (lg.franchise[tid] = { distress: 0, stage: null, since: null, blocked: 0, cool: 0 }); }
+  function distressSignal(world, t) {
+    const h = t.finances.history.filter(x => !x.note).slice(-3);
+    if (h.length < 2) return 0;
+    const net = h.reduce((a, x) => a + x.net, 0) / h.length;
+    const st = (world.standingsCache || {})[t.tid] || { w: 41, l: 41 };
+    let s = 0;
+    if (net < -12e6) s += 0.5; if (net < -30e6) s += 0.5;
+    if (t.finances.cash < -40e6) s += 0.5;
+    if (t.market <= 2 && t.fanHype < 0.42) s += 0.5;
+    if (st.w < 28) s += 0.25;
+    if (t.expansion && world.season - t.expansion < 8) s *= 0.4; // new franchises get patience
+    if (t.relocatedSeason && world.season - t.relocatedSeason < 10) s *= 0.3;
+    return s;
+  }
+  function franchiseReview(world, mk) {
+    const lg = L(world), rng = G.rngOf(world);
+    if (lg.proposals.some(p => p.status === 'voting' && (p.key === 'relocation' || p.key === 'contraction'))) return;
+    for (const t of Object.values(world.teams)) {
+      const f = fr(world, t.tid), s = distressSignal(world, t);
+      f.distress = clamp(s > 0 ? f.distress + s * 0.8 : f.distress - 1, 0, 6);
+      if (f.cool > 0) { f.cool--; continue; }
+      const user = t.tid === world.userTid;
+      if (!f.stage && f.distress >= 2.5 && rng.chance(clamp(0.2 + (f.distress - 2.5) * 0.25, 0, 0.9))) {
+        f.stage = 'threat'; f.since = world.season;
+        news(world, `[소식통] ${t.name} 구단주, 신축 구장 협상 난항 — "다른 도시의 제안을 들어볼 수밖에 없다" (누적 적자·관중 감소)`, { teams: [t.tid], tag: 'league', status: 'rumor', important: user });
+        franchiseLog(world, { kind: 'relocation-threat', tid: t.tid, text: `${t.name} 연고지 이전 검토 보도` });
+        if (user && G.People) G.People.addScene(world, { kind: 'relocation', tid: t.tid, title: `구단주 면담 — 연고지 이전 검토`, lines: [`구단주: "${t.city}에서 3년째 적자입니다. 시와 신구장 협상이 끝내 안 되면 이전 신청을 낼 겁니다."`, `지역 언론: "${t.nick} 팬들이 시청 앞에서 '우리 팀을 지켜라' 집회를 예고했다."`, `GM으로서의 입장은 구단주 신뢰와 팬 여론, 그리고 이전 가능성에 영향을 줍니다.`], options: [{ key: 'A', label: '이전 계획 지지', effect: '구단주 신뢰 +3, 이전 가능성 상승' }, { key: 'B', label: '잔류 캠페인 지원(시와 협상 중재)', effect: '구단주 신뢰 −3, 팬 열기 +, 50% 확률로 위기 완화' }, { key: 'C', label: '공식 입장 유보', effect: '변화 없음' }] });
+        continue;
+      }
+      if (f.stage === 'threat' && f.distress < 0.75) {
+        f.stage = null; f.cool = 3;
+        news(world, `[현지] ${t.city}, ${t.nick}와 신구장 합의 — 구단주 "이 도시에 남겠다". 팬들 환호`, { teams: [t.tid], tag: 'league', important: user });
+        franchiseLog(world, { kind: 'stay', tid: t.tid, text: `${t.name} 잔류 확정(신구장 합의)` });
+        continue;
+      }
+      if (f.stage === 'threat' && world.season - f.since >= 2 && f.distress >= 3.5 && !(lg.lastRelocation && world.season - lg.lastRelocation < 5)) {
+        const cand = availableCities(world); const dest = cand.length ? rng.weighted(cand, x => (x.market + 1) ** 2) : null;
+        if (dest && nTeams(world) > MIN_TEAMS) {
+          const keepNick = rng.chance(0.4);
+          const to = { ...dest, nick: keepNick ? t.nick : dest.nick };
+          mk('relocation', `연고지 이전: ${t.name} → ${to.city} ${to.nick}`, `누적 적자·관중 감소(위기 지수 ${f.distress.toFixed(1)}), ${to.city} 신구장 제안`, { relocate: t.tid, to }, { threshold: 0.5 });
+          f.stage = 'application';
+          continue;
+        }
+      }
+      // contraction: only when relocation is impossible or repeatedly blocked and the club is deeply insolvent
+      if (!user && f.stage && f.distress >= 4.5 && (f.blocked >= 1 || !availableCities(world).length) && t.finances.cash < -150e6 && nTeams(world) > MIN_TEAMS && rng.chance(0.35)) {
+        mk('contraction', `구단 해체: ${t.name}`, `만성 적자(현금 ${(t.finances.cash / 1e6).toFixed(0)}M), 이전 대안 무산 — 분산 드래프트로 선수 재배치`, { contract: t.tid }, { threshold: 0.75 });
+        f.stage = 'contraction';
+      }
+    }
+  }
+  function relocationChoice(world, sc, key) {
+    const t = world.teams[sc.tid]; if (!t) return '구단 정보가 없습니다.';
+    const f = fr(world, t.tid);
+    if (key === 'A') { world.gm.ownerTrust = clamp(world.gm.ownerTrust + 3, 0, 100); f.distress += 0.5; return '구단주: "든든하군. 다음 이사회에 신청서를 올리겠소."'; }
+    if (key === 'B') {
+      world.gm.ownerTrust = clamp(world.gm.ownerTrust - 3, 0, 100); t.fanHype = clamp(t.fanHype + 0.05, 0, 1);
+      if (G.hash01('reloc', t.tid, world.season) < 0.5) { f.distress = Math.max(0, f.distress - 1.5); news(world, `[현지] ${t.city} 시의회, ${t.nick} 경기장 보수 예산 승인 — GM 중재 효과`, { teams: [t.tid], tag: 'league' }); return '시의회가 경기장 보수 예산을 승인했습니다. 이전 위기가 완화되었습니다.'; }
+      return '시와의 협상은 진전이 없었습니다. 구단주는 불쾌해했지만 팬들은 지지를 보냈습니다.';
+    }
+    return '입장을 유보했습니다.';
+  }
+  function relocate(world, p) {
+    const t = world.teams[p.effect.relocate], to = p.effect.to; if (!t) return;
+    const lg = L(world);
+    const prev = { city: t.city, nick: t.nick, abbr: t.abbr, name: t.name, market: t.market, conf: t.conf, division: t.division, until: world.season };
+    (t.lineage = t.lineage || []).push(prev);
+    (lg.vacated = lg.vacated || []).push({ abbr: prev.abbr, city: prev.city, nick: prev.nick, market: prev.market, conf: prev.conf, division: prev.division, left: world.season, fromTid: t.tid });
+    t.city = to.city; t.nick = to.nick; t.abbr = uniqueTid(world, to.abbr) === t.tid ? to.abbr : uniqueTid(world, to.abbr); t.name = `${to.city} ${to.nick}`;
+    t.market = to.market; t.conf = to.conf; t.division = to.division; t.relocatedSeason = world.season + 1; t.fanHype = 0.66; t.virtual = true;
+    t.finances.cash -= 120e6; t.finances.history.push({ season: world.season, revenue: 0, payroll: 0, tax: 0, staff: 0, net: -120e6, note: '연고지 이전 비용·이전료' });
+    const f = fr(world, t.tid); f.distress = 0; f.stage = null; f.cool = 6; f.blocked = 0; lg.lastRelocation = world.season;
+    const realign = rebalance(world);
+    ledger(world, 'relocation', { tid: t.tid, from: prev.name, to: t.name, realign });
+    franchiseLog(world, { kind: 'relocation', tid: t.tid, text: `${prev.name} → ${t.name} 연고지 이전${realign.length ? ` (재편: ${realign.join(', ')})` : ''}` });
+    news(world, `[사무국] ${prev.name}, ${t.name}(으)로 연고지 이전 확정 — ${lbl(world.season + 1)} 시즌부터 ${t.city}에서 경기.${realign.length ? ' 지구 재편: ' + realign.join(', ') : ''}`, { teams: [t.tid], tag: 'league', important: true });
+    news(world, `[현지] ${prev.city}의 마지막 밤 — 팬들은 경기장 앞에 ${prev.nick} 유니폼을 내려놓았다. "언젠가 농구는 이 도시로 돌아올 것"`, { teams: [t.tid], tag: 'league' });
+    news(world, `[현지] ${t.city}, ${t.name} 환영 퍼레이드 — 첫 시즌권 판매 신기록`, { teams: [t.tid], tag: 'league' });
+    if (t.tid === world.userTid) world.inbox.push({ id: G.util.nextId(world, 'I'), kind: 'note', text: `우리 구단이 ${t.city}로 이전합니다. 새 시장 규모 ${t.market}/5, 팬 열기는 새 도시 효과로 상승했습니다.`, day: world.day, season: world.season });
+  }
+  function contract(world, p) {
+    const tid = p.effect.contract, t = world.teams[tid]; if (!t || tid === world.userTid) return;
+    const lg = L(world), rng = G.rngOf(world);
+    // dispersal draft: worst records pick first, one player per round per team, best available by each team's own valuation
+    const order = G.Season.standings(world).slice().reverse().map(r => r.tid).filter(x => x !== tid);
+    let pool = world.teamRoster[tid].map(id => world.players[id]).filter(q => q.contract && !q.contract.expired && q.contract.end > world.season);
+    const picks = [];
+    for (let r = 0; r < 3 && pool.length; r++) for (const o of order) {
+      if (!pool.length) break;
+      if (G.CBA.rosterCounts && world.teamRoster[o].length >= 17) continue;
+      const scored = pool.map(q => ({ q, v: G.Value.playerValue(world, o, q) })).sort((a, b) => b.v - a.v);
+      if (!scored.length || scored[0].v <= 0.02) continue;
+      const q = scored[0].q; pool = pool.filter(x => x !== q);
+      world.teamRoster[tid] = world.teamRoster[tid].filter(x => x !== q.id); world.teamRoster[o].push(q.id);
+      q.tid = o; q.birdTid = o; q.transactions.push({ season: world.season, day: world.day, kind: 'dispersal-draft', from: tid, to: o });
+      picks.push({ round: r + 1, tid: o, pid: q.id, name: q.name });
+      if (o === world.userTid) news(world, `[분산 드래프트] 우리 구단이 ${q.name}을(를) 지명했습니다(계약 승계).`, { teams: [o], tag: 'league', important: true });
+    }
+    // everyone left becomes a free agent; the league absorbs remaining salary
+    for (const id of world.teamRoster[tid].slice()) {
+      const q = world.players[id]; q.tid = null; q.status = 'fa'; q.lastTid = tid; q.birdTid = null; q.birdYears = 0; q.contract = { ...(q.contract || {}), expired: true, waived: true }; world.freeAgents.push(id);
+      q.transactions.push({ season: world.season, day: world.day, kind: 'contraction-release', from: tid });
+    }
+    world.teamRoster[tid] = [];
+    // picks: the club's own future picks vanish (holders get cash), picks it held go back to their original teams
+    const comp = [];
+    for (const k of Object.values(world.picks)) {
+      if (k.used) continue;
+      if (k.original === tid) { if (k.owner !== tid && world.teams[k.owner]) { comp.push(k.owner); world.teams[k.owner].finances.cash += k.round === 1 ? 25e6 : 4e6; } delete world.picks[k.id]; }
+      else if (k.owner === tid) { k.owner = k.original; k.note = `${t.abbr} 해체로 원소유 구단 반환`; }
+    }
+    for (const tr of Object.values(world.trades || {})) if (tr.teams && tr.teams.includes(tid) && !['executed', 'rejected', 'cancelled'].includes(tr.status)) tr.status = 'cancelled';
+    for (const o of Object.values(world.offers || {})) if (o.tid === tid && o.status === 'pending') o.status = 'withdrawn';
+    if (world.coaches[t.coachId]) world.coaches[t.coachId].tid = null;
+    if (world.standingsCache) delete world.standingsCache[tid];
+    const keep = { ...t, defunct: world.season };
+    defunct(world)[tid] = keep;
+    delete world.teams[tid]; delete world.teamRoster[tid];
+    (lg.vacated = lg.vacated || []).push({ abbr: t.abbr, city: t.city, nick: t.nick, market: t.market, conf: t.conf, division: t.division, left: world.season, fromTid: tid });
+    lg.lastContraction = world.season;
+    const realign = rebalance(world);
+    ledger(world, 'contraction', { tid, picks: picks.length, released: world.freeAgents.length, realign });
+    franchiseLog(world, { kind: 'contraction', tid, text: `${t.name} 해체 — 분산 드래프트 ${picks.length}명${comp.length ? `, 픽 보유 ${new Set(comp).size}개 구단 현금 보상` : ''}` });
+    news(world, `[사무국] ${t.name} 해체 확정 — 분산 드래프트에서 ${picks.length}명이 새 팀을 찾았고 나머지는 FA가 됩니다. 리그는 ${nTeams(world)}개 구단으로 축소.${realign.length ? ' 지구 재편: ' + realign.join(', ') : ''}`, { tag: 'league', important: true });
+    news(world, `[현지] ${t.city}의 농구가 멈췄다 — 마지막 홈경기 티켓이 기념품이 되었다. 선수협 "구성원 보호를 위해 모든 수단 검토"`, { tag: 'league' });
+    return { picks };
   }
 
   function seasonEnd(world) { proposeRules(world); }
   function rollover(world) {
-    tallyVotes(world); cbaCycle(world); stepTrend(world);
-    const ex = L(world).expansion;
+    tallyVotes(world);
+    const lg = L(world);
+    for (const p of lg.proposals) if (p.status === 'passed' && !p.applied && (p.key === 'relocation' || p.key === 'contraction')) { p.applied = true; if (p.key === 'relocation') relocate(world, p); else contract(world, p); }
+    for (const p of lg.proposals) if (p.status === 'failed' && !p.handled && (p.key === 'relocation' || p.key === 'contraction')) {
+      p.handled = true; const tid = p.effect.relocate || p.effect.contract, f = fr(world, tid);
+      f.stage = 'threat'; f.blocked++; f.cool = 1; f.distress = Math.max(0, f.distress - 0.5);
+      if (world.teams[tid]) { news(world, `[사무국] ${world.teams[tid].name} ${p.key === 'relocation' ? '이전 신청 부결 — 구단주 "포기하지 않겠다"' : '해체안 부결 — 리그가 매각 주선에 나선다'}`, { teams: [tid], tag: 'league', important: true }); franchiseLog(world, { kind: p.key + '-blocked', tid, text: `${world.teams[tid].name} ${p.key === 'relocation' ? '이전' : '해체'}안 부결` }); }
+    }
+    cbaCycle(world); stepTrend(world);
+    const ex = lg.expansion;
     if (ex && ex.status === 'announced' && world.season + 1 >= ex.season) runExpansion(world);
   }
 
-  G.League = { CBA_2023, EXPANSION_POOL, announceExpansion, runExpansion, protectedList, exposed, onCooldown, metricOf, ensure, params, stepTrend, anchorTarget, proposeRules, tallyVotes, apply, cbaCycle, seasonEnd, rollover, selfInterest };
+  G.League = { CBA_2023, CITY_POOL, EXPANSION_POOL, MAX_TEAMS, announceExpansion, runExpansion, protectedList, exposed, availableCities, rebalance, franchiseReview, relocationChoice, relocate, contract, nameAt, abbrAt, distressSignal, onCooldown, metricOf, ensure, params, stepTrend, anchorTarget, proposeRules, tallyVotes, apply, cbaCycle, seasonEnd, rollover, selfInterest };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

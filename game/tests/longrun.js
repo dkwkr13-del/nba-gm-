@@ -45,6 +45,7 @@ async function runSeed(seed) {
       games: sum.standings[0].w + sum.standings[0].l, teams: Object.keys(w.teams).length,
       lockout: w.ledger.filter(e => e.kind === 'lockout' && e.season === season).map(e => e.lockoutSeason),
       expansion: w.ledger.filter(e => e.kind === 'expansion' && e.season === season).map(e => e.teams.join('/')),
+      franchise: ((w.league && w.league.franchiseLog) || []).filter(x => x.season === season).map(x => x.text),
       evals: w.ledger.filter(e => e.kind === 'rule-eval' && e.season === season).map(e => `${e.rule}:${e.verdict}`),
       turnoverInSeason: +(moved / prevTeam.size).toFixed(3), turnoverYear: +(movedOff / prevTeam.size).toFixed(3),
       players: Object.keys(w.players).length, saveMB: +(txt.length / 1e6).toFixed(2), gzMB: gz ? +(gz.length / 1e6).toFixed(3) : null,
@@ -82,6 +83,7 @@ function analyse(rows) {
     drift: { ovr: [first.avgOvr, last.avgOvr], age: [first.avgAge, last.avgAge], ppg: [first.ppg, last.ppg], tpaShare: [first.tpaShare, last.tpaShare] },
     ppgRange: [Math.min(...rows.map(r => r.ppg)), Math.max(...rows.map(r => r.ppg))], tpaRange: [Math.min(...rows.map(r => r.tpaShare)), Math.max(...rows.map(r => r.tpaShare))],
     top2Share: +(Object.values(titles).sort((a, b) => b - a).slice(0, 2).reduce((a, b) => a + b, 0) / champs.length).toFixed(2),
+    franchise: rows.flatMap(r => (r.franchise || []).map(x => `${r.season}:${x}`)), teamsEnd: rows[rows.length - 1].teams,
     lockouts: rows.flatMap(r => r.lockout.map(x => `${x}(${(rows.find(q => q.season === x) || {}).games || '?'}g)`)), expansions: rows.flatMap(r => r.expansion.map(x => `${r.season}:${x}`)), evals: rows.flatMap(r => r.evals.map(x => `${r.season}:${x}`)),
     rules: rows.flatMap(r => r.rulesPassed.map(t => `${r.season}:${t}`)), cbas: rows.flatMap(r => r.cbaNew.map(n => `${r.season}:${n}`)), tenDays: avg('tenDays'), conversions: avg('conversions'),
     save: { firstMB: first.saveMB, lastMB: last.saveMB, lastGzMB: last.gzMB, players: last.players },
@@ -104,7 +106,7 @@ function analyse(rows) {
       ['시즌당 AI 거래 / 3구단', a => `${a.avg.trades} / ${a.avg.multi}`], ['시즌당 TPE 사용 / 하드캡', a => `${a.avg.tpeUsed} / ${a.avg.hardCaps}`], ['시즌당 트레이드 요청 / 영입전', a => `${a.avg.requests} / ${a.avg.auctions}`],
       ['연간 로스터 이동률', a => a.avg.turnoverYear], ['평균 득점 (첫→끝)', a => `${a.drift.ppg[0]} → ${a.drift.ppg[1]}`], ['평균 OVR (첫→끝)', a => `${a.drift.ovr[0]} → ${a.drift.ovr[1]}`],
       ['평균 나이 (첫→끝)', a => `${a.drift.age[0]} → ${a.drift.age[1]}`], ['3점 비중 (첫→끝)', a => `${a.drift.tpaShare[0]} → ${a.drift.tpaShare[1]}`],
-      ['득점 범위 (전 시즌)', a => `${a.ppgRange[0]} ~ ${a.ppgRange[1]}`], ['3점 비중 범위', a => `${a.tpaRange[0]} ~ ${a.tpaRange[1]}`], ['가결된 규정 개편', a => a.rules.join('; ') || '없음'], ['신규 CBA', a => a.cbas.join('; ') || '없음'], ['직장폐쇄(단축 시즌)', a => a.lockouts.join('; ') || '없음'], ['리그 확장', a => a.expansions.join('; ') || '없음'], ['규정 효과 평가', a => a.evals.join('; ') || '없음'], ['시즌당 10일 계약 / 투웨이 전환', a => `${a.tenDays} / ${a.conversions}`],
+      ['득점 범위 (전 시즌)', a => `${a.ppgRange[0]} ~ ${a.ppgRange[1]}`], ['3점 비중 범위', a => `${a.tpaRange[0]} ~ ${a.tpaRange[1]}`], ['가결된 규정 개편', a => a.rules.join('; ') || '없음'], ['신규 CBA', a => a.cbas.join('; ') || '없음'], ['직장폐쇄(단축 시즌)', a => a.lockouts.join('; ') || '없음'], ['리그 확장', a => a.expansions.join('; ') || '없음'], ['구단 변동(창단·이전·해체·위기)', a => a.franchise.join('; ') || '없음'], ['최종 구단 수', a => a.teamsEnd], ['규정 효과 평가', a => a.evals.join('; ') || '없음'], ['시즌당 10일 계약 / 투웨이 전환', a => `${a.tenDays} / ${a.conversions}`],
       ['세이브 (첫→끝, gzip)', a => `${a.save.firstMB} → ${a.save.lastMB}MB (${a.save.lastGzMB}MB)`], ['시즌당 처리 시간', a => `${a.avg.seconds}초`], ['무결성 전 시즌 통과', a => a.allValid ? '예' : '아니오']]
       .map(([k, f]) => `| ${k} | ${A.map(f).join(' | ')} |`), '',
     '참고(실제 NBA 1995-96~2024-25, 30시즌): 우승 구단 13곳 · 최다 우승 LAL 6회(SAS 5회) · 최장 연속 3회(CHI 1996-98, LAL 2000-02) · 상위 2팀 점유율 0.37.', ''].join('\n');

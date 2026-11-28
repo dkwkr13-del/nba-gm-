@@ -9,7 +9,7 @@
     view: 'home', modal: null, toast: null, busy: null, start: { mode: 'real', tid: 'BOS', seed: '', difficulty: 'normal', gmName: '' },
     db: { q: '', team: '', pos: '', status: 'active', sort: 'ovr', dir: -1, page: 0 }, compare: [], newsTag: '', ledgerKind: '',
     trade: { partners: [], sel: {}, dest: {}, result: null, lastId: null }, fa: { pid: null, first: 0, years: 1, raise: 0.05, po: false, type: 'vet', result: null },
-    seasonTab: 'standings', draftTab: 'board', histTab: 'champions', boxGid: null, rosterTab: 'roster', slots: [], importText: '', exportText: '', confirm: null,
+    seasonTab: 'standings', draftTab: 'board', histTab: 'league', boxGid: null, rosterTab: 'roster', slots: [], importText: '', exportText: '', confirm: null,
   };
   UI.world = () => W;
   UI.setWorld = w => { W = w; };
@@ -20,7 +20,8 @@
 
   // ---------- helpers that all views use
   UI.team = tid => W.teams[tid];
-  UI.abbr = tid => tid && W.teams[tid] ? W.teams[tid].abbr : (tid || '—');
+  UI.abbr = (tid, season) => !tid ? '—' : season && G.League ? G.League.abbrAt(W, tid, season) + (W.teams[tid] ? '' : '†') : W.teams[tid] ? W.teams[tid].abbr : W.defunctTeams && W.defunctTeams[tid] ? W.defunctTeams[tid].abbr + '†' : tid;
+  UI.tname = tid => (W.teams[tid] || (W.defunctTeams || {})[tid] || { name: tid || '—' }).name;
   UI.obs = p => G.Scouting.report(W, W.userTid, p);
   UI.ovrCell = p => {
     if (!p.attrs) return `<span class="band">최고 ${p.peak ? p.peak.ovr : '—'}</span>`;
