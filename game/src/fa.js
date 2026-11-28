@@ -264,7 +264,7 @@
     const salaries = CBA.buildSalaries(first, years, 0.08);
     const o = { tid, pid, salaries, years, startSeason: start, type: 'vet' };
     const u = utility(world, p, o);
-    const need = reservation(world, p) + 0.06 - (p.personality.loyalty - 50) / 600;
+    const need = reservation(world, p) + 0.06 - (p.personality.loyalty - 50) / 600 - (p.extGoodwill === world.season ? 0.02 : 0); // goodwill from answering the agent's letter
     if (u < need) return { ok: false, errors: [`${p.name} 측 에이전트가 거절했습니다 — 조건이 FA 시장 기대치보다 낮다고 판단.`], rejected: true };
     p.extension = { start, end: start + years - 1, salaries, signedSeason: world.season, signedDay: world.day };
     ledger(world, 'extension', { pid, tid, salaries, start });

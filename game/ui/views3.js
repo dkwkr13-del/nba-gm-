@@ -222,7 +222,7 @@
           <label class="f">JSON 붙여넣기 가져오기<textarea id="importBox" rows="3" data-bind="importText" data-lazy="1"></textarea></label><div class="row"><button class="btn" data-a="import-text">붙여넣은 JSON 가져오기</button></div>
         </section>
         <section class="panel"><header><h3>진행·알림 정책</h3></header>
-          ${[['injuries', '주요 부상 시 정지'], ['offers', '트레이드 제안 도착 시 정지'], ['owner', '구단주 평가 시 정지'], ['draft', '드래프트 알림']].map(([k, l]) => `<label><input type="checkbox" id="n-${k}" data-a-change="set-notify" data-k="${k}" ${w.settings.notify[k] ? 'checked' : ''}> ${l}</label>`).join('')}
+          ${[['injuries', '주요 부상 시 정지'], ['offers', '트레이드 제안 도착 시 정지'], ['owner', '구단주 평가 시 정지'], ['draft', '드래프트 알림'], ['mail', '답장이 필요한 편지 도착 시 정지']].map(([k, l]) => `<label><input type="checkbox" id="n-${k}" data-a-change="set-notify" data-k="${k}" ${(k === 'mail' ? w.settings.notify[k] !== false : w.settings.notify[k]) ? 'checked' : ''}> ${l}</label>`).join('')}
           <p class="note">"다음 이벤트" 진행은 정지 대상 알림이 생기면 멈춥니다. 난이도: ${esc(w.settings.difficulty)} (AI 협상 요구 마진에 영향, 경기 결과는 조작하지 않음).</p>
         </section>
         <section class="panel"><header><h3>데이터·무결성</h3></header>

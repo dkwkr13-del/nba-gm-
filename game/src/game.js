@@ -55,7 +55,7 @@
         const before = world.day;
         G.Season.simDay(world); world.day++; simmed++;
         if (G.Franchise) G.Franchise.daily(world);
-        if (G.Mail) G.Mail.sync(world);
+        if (G.Mail) { G.Mail.sync(world); const f = G.Mail.box(world).flags; if (f.replyStop && until === 'event' && world.settings.notify.mail !== false) { const m = G.Mail.box(world).items.find(x => x.id === f.replyStop); f.replyStop = null; if (m && !m.replied) { stopReason = `수신함: ${m.subject} — 답장 필요`; break; } } else if (f.replyStop) f.replyStop = null; }
         if (before === world.calendar.tradeDeadline) { news(world, '트레이드 마감 — 이후 시즌 종료까지 트레이드 불가', { tag: 'league', important: true }); if (until === 'deadline' || until === 'event') { stopReason = '트레이드 마감'; break; } }
         if (until === 'deadline' && world.day > world.calendar.tradeDeadline) { stopReason = '트레이드 마감 통과'; break; }
         if (until === 'event' && pendingStops(world).length) { stopReason = pendingStops(world)[0].text; break; }

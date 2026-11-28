@@ -1146,6 +1146,37 @@ test('Mailbox: letters from owner/league/staff mirror notices & scenes once, kee
   return `${n0} letters after 40 days: ${JSON.stringify(cats)}; unread ${G.Mail.unread(w)}`;
 });
 
+test('Mail replies: agent/rival GM/owner letters take answers with real effects; promises are checked; silence auto-resolves', () => {
+  const w = newWorld('reply', 'MIL'); startSeason(w); G.Game.advance(w, { days: 12 });
+  const u = w.userTid, t = w.teams[u];
+  const p = w.teamRoster[u].map(id => w.players[id]).sort((a, b) => G.Value.playerValue(w, u, b) - G.Value.playerValue(w, u, a))[0];
+  // agent letter → A: relation +2 and goodwill
+  const ext = G.Mail.send(w, { cat: 'player', subject: 'ext test', replyKind: 'ext', data: { pid: p.id }, expires: { season: w.season, day: w.day + 10 }, defaultKey: 'B', replies: [{ key: 'A', label: 'a' }, { key: 'B', label: 'b' }, { key: 'C', label: 'c' }] });
+  const r0 = (t.relations['agent:' + p.id] || 0); const r1 = G.Mail.reply(w, ext.id, 'A');
+  assert(r1.ok && t.relations['agent:' + p.id] === r0 + 2 && p.extGoodwill === w.season, 'agent reply had no effect');
+  assert(!G.Mail.reply(w, ext.id, 'C').ok, 'double reply allowed');
+  // rival GM inquiry → A: real trade proposal awaiting us
+  const buyer = Object.keys(w.teams).find(x => x !== u && w.teams[x].strategy === 'contend') || Object.keys(w.teams).find(x => x !== u);
+  const inq = G.Mail.send(w, { cat: 'market', subject: 'inq test', replyKind: 'inquiry', data: { pid: p.id, buyer }, expires: { season: w.season, day: w.day + 5 }, defaultKey: 'B', replies: [{ key: 'A', label: 'a' }, { key: 'B', label: 'b' }, { key: 'C', label: 'c' }] });
+  const before = Object.values(w.trades).filter(x => x.status === 'awaiting-user').length; const r2 = G.Mail.reply(w, inq.id, 'A');
+  const after = Object.values(w.trades).filter(x => x.status === 'awaiting-user' && x.teams.includes(buyer));
+  assert(r2.ok && (after.length > 0 || /맞는 조합/.test(r2.result)), 'inquiry A produced nothing: ' + r2.result);
+  if (after.length) { G.Mail.sync(w); assert(w.mail.items.some(m => m.subject === '트레이드 제안' && m.from.tid === buyer), 'follow-up proposal not in mailbox'); }
+  // owner tax question → promise B, broken at the deadline → trust −5
+  const tax = G.Mail.send(w, { cat: 'owner', subject: 'tax test', replyKind: 'owner-tax', expires: { season: w.season, day: w.day + 7 }, defaultKey: 'C', replies: [{ key: 'A', label: 'a' }, { key: 'B', label: 'b' }, { key: 'C', label: 'c' }] });
+  G.Mail.reply(w, tax.id, 'B');
+  t.deadMoney.push({ season: w.season, amount: 300e6, note: 'test: keep payroll above tax' });
+  const trust0 = w.gm.ownerTrust; w.day = w.calendar.tradeDeadline + 2; G.Mail.sync(w);
+  const pr = w.mail.promises.find(x => x.kind === 'tax-cut'); assert(pr && pr.status === 'broken' && w.gm.ownerTrust === Math.max(0, trust0 - 5), `promise not enforced (${pr && pr.status}, ${trust0}→${w.gm.ownerTrust})`);
+  // silence: an unanswered inquiry expires into its default answer
+  const late = G.Mail.send(w, { cat: 'market', subject: 'late', replyKind: 'inquiry', data: { pid: p.id, buyer }, expires: { season: w.season, day: w.day + 1 }, defaultKey: 'B', replies: [{ key: 'A', label: 'a' }, { key: 'B', label: 'b' }] });
+  w.day += 3; G.Mail.sync(w);
+  assert(late.replied && late.replied.auto && late.replied.key === 'B', 'unanswered letter not auto-resolved');
+  assert(w.decisions.some(d => d.kind === 'mail'), 'replies not in the decision log');
+  const w2 = G.Save.deserialize(G.Save.serialize(w)); assert(w2.mail.promises.length === w.mail.promises.length && w2.mail.items.find(m => m.id === ext.id).replied, 'replies lost on save');
+  return `agent +2 · inquiry → ${after.length ? 'proposal ' + after[0].id : 'no fit'} · tax promise broken (trust ${trust0}→${w.gm.ownerTrust}) · silence → default`;
+});
+
 test('Expansion: vote → expansion draft (8 protected, ≤1 per team) → 32-team realigned league plays a full season, 64-pick draft, valid & saved', () => {
   const w = newWorld('exp'); const lg = G.League.ensure(w);
   const ex = G.League.EXPANSION_POOL.slice(0, 2).map(x => x.abbr);
