@@ -80,9 +80,10 @@
     }
     // League revenue drives next cap (CBA smoothing ≤10%/yr). Revenue growth is simulated.
     const rng = G.rngOf(world);
+    const avgHype = Object.values(world.teams).reduce((a, t) => a + t.fanHype, 0) / Object.keys(world.teams).length;
     const last = world.economy.revenueHistory.length ? world.economy.revenueHistory[world.economy.revenueHistory.length - 1] : leagueRev;
     world.economy.revenueHistory.push(leagueRev);
-    world.economy.capGrowth = clamp(0.055 + rng.normal(0, 0.025) + (leagueRev / Math.max(1, last) - 1) * 0.3, -0.02, 0.10);
+    world.economy.capGrowth = clamp(0.048 + rng.normal(0, 0.02) + (avgHype - 0.5) * 0.04, -0.02, 0.10); // revenue growth is exogenous (no cap→revenue→cap feedback loop); fan hype nudges it
   }
 
   function archiveSeason(world) {

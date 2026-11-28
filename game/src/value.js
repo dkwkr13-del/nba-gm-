@@ -5,7 +5,10 @@
   const CBA = G.CBA;
 
   // Fair market salary (fraction of cap) for an observed OVR. Convex: stars are scarce.
-  function salaryPct(ovr) {
+  // Market curve. The rotation-player band is scaled ×1.15 (v0.10): with the old curve a roster of league-average players
+  // cost exactly the cap, so over decades payrolls fell below the cap and luxury-tax teams disappeared (real NBA ≈ 1.1× cap).
+  function salaryPct(ovr) { const b = baseSalaryPct(ovr); const k = ovr <= 60 ? 1 : ovr >= 86 ? 1.05 : ovr <= 64 ? 1 + (ovr - 60) * 0.0375 : ovr >= 82 ? 1.15 - (ovr - 82) * 0.025 : 1.15; return Math.min(0.40, b * k); }
+  function baseSalaryPct(ovr) {
     if (ovr <= 60) return 0.008;
     if (ovr <= 66) return 0.008 + (ovr - 60) * 0.004;      // ~3.2% at 66
     if (ovr <= 72) return 0.032 + (ovr - 66) * 0.008;      // ~8% at 72

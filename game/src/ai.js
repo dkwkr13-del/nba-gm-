@@ -5,6 +5,17 @@
   const CBA = G.CBA;
 
   // Strategy is re-assessed from the team's OWN observed view of its roster, age, record and cap state.
+  // League-relative standing: each team rates itself (own scouting view); ranks are cached per day.
+  // Absolute thresholds drifted as the rating distribution changed over decades (rebuilders vanished → no sellers).
+  let rankCache = null;
+  function selfRanks(world) {
+    const key = world.season + ':' + world.day + ':' + world.phase;
+    if (rankCache && rankCache.key === key && rankCache.w === world) return rankCache.ranks;
+    const arr = Object.keys(world.teams).map(t => ({ t, r: G.Value.teamRating(world, t, t, 60) })).sort((a, b) => b.r - a.r);
+    const ranks = {}; arr.forEach((x, i) => { ranks[x.t] = i + 1; });
+    rankCache = { key, w: world, ranks };
+    return ranks;
+  }
   function assessStrategy(world, tid, initial = false) {
     const t = world.teams[tid];
     const r = G.Value.teamRating(world, tid, tid, 60);
@@ -16,12 +27,13 @@
     const prev = t.strategy;
     let s, reason;
     const hasStar = top.some(x => x.o >= 88);
-    if (((r >= 80 || (hasStar && r >= 78.5)) && (pct == null || pct >= 0.5)) || (pct != null && pct >= 0.63)) { s = 'contend'; reason = `로스터 평가 ${r.toFixed(1)}${hasStar ? ', 슈퍼스타 보유' : ''}`; }
-    else if (r <= 75 || (coreAge <= 24 && r < 77.5) || (pct != null && pct < 0.33)) { s = 'rebuild'; reason = `로스터 평가 ${r.toFixed(1)}, 핵심 평균 나이 ${coreAge.toFixed(1)}${pct != null ? `, 승률 ${(pct * 100).toFixed(0)}%` : ''}`; }
-    else { s = 'retool'; reason = `중위권 평가 ${r.toFixed(1)}`; }
+    const rank = selfRanks(world)[tid];
+    if (((rank <= 8 || (hasStar && rank <= 11)) && (pct == null || pct >= 0.5)) || (pct != null && pct >= 0.63)) { s = 'contend'; reason = `자체 전력 평가 리그 ${rank}위 (${r.toFixed(1)})${hasStar ? ', 슈퍼스타 보유' : ''}`; }
+    else if (rank >= 23 || (coreAge <= 24 && rank >= 17) || (pct != null && pct < 0.33)) { s = 'rebuild'; reason = `자체 전력 평가 리그 ${rank}위, 핵심 평균 나이 ${coreAge.toFixed(1)}${pct != null ? `, 승률 ${(pct * 100).toFixed(0)}%` : ''}`; }
+    else { s = 'retool'; reason = `중위권 (리그 ${rank}위)`; }
     if (s === 'rebuild' && pct != null && pct >= 0.5) { s = 'retool'; reason += ' · 승률 5할 이상'; }
     // owner influence: impatient, win-hungry owners resist rebuilds
-    if (s === 'rebuild' && t.owner.winDesire > 0.8 && t.owner.patience < 0.35 && r > 74) { s = 'retool'; reason += ' · 구단주가 리빌딩 반대'; }
+    if (s === 'rebuild' && t.owner.winDesire > 0.8 && t.owner.patience < 0.35 && rank < 26) { s = 'retool'; reason += ' · 구단주가 리빌딩 반대'; }
     if (s === 'contend' && t.owner.wealth < 0.2 && CBA.capStatus(world, tid).level === 'apron2') { s = 'retool'; reason += ' · 구단주 재정 한계'; }
     if (tid === world.userTid) { t.aiStrategyView = { s, reason }; if (!t.strategy || initial) t.strategy = s; return s; }
     t.strategy = s; t.strategyReason = reason;
@@ -37,7 +49,7 @@
     const rng = G.rngOf(world);
     if (world.phase !== 'regular') return;
     if (world.day <= world.calendar.tradeDeadline) {
-      if (rng.chance(world.day > world.calendar.tradeDeadline - 10 ? 0.7 : 0.24)) G.Trade.aiMarket(world, world.day > world.calendar.tradeDeadline - 10 ? 4 : 1);
+      if (rng.chance(world.day > world.calendar.tradeDeadline - 10 ? 0.8 : 0.32)) G.Trade.aiMarket(world, world.day > world.calendar.tradeDeadline - 10 ? 4 : 2);
       if (rng.chance(0.03) && !Object.values(world.trades).some(t => t.status === 'awaiting-user')) G.Trade.aiOfferToUser(world);
     }
     if (world.day % 20 === 10) for (const tid of Object.keys(world.teams)) assessStrategy(world, tid);

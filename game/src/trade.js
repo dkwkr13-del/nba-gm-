@@ -313,7 +313,11 @@
         if (!b) continue;
         t = b;
       }
-      const all = t.teams.every(tid => tid === buyer ? aiDecision(world, t, tid).ev.delta > 0 : aiDecision(world, t, tid).accept);
+      let all = t.teams.every(tid => tid === buyer ? aiDecision(world, t, tid).ev.delta > 0 : aiDecision(world, t, tid).accept);
+      if (!all && t.teams.length === 2 && G.Market && aiDecision(world, t, buyer).ev.delta > 0) {
+        const rb = G.Market.reliefBroker(world, t, seller);
+        if (rb) { delete world.trades[t.id]; t = rb; all = true; }
+      }
       if (all) {
         t.status = 'agreed';
         const v = CBA.validateTrade(world, t);

@@ -182,13 +182,15 @@
         if (obs < 52) continue;
         const fair = G.Value.marketSalary(world, obs, p.age, season);
         const surplus = (fair - ask) / r.cap + (t.strategy === 'contend' ? (obs - 70) * 0.004 : 0) + (t.strategy === 'rebuild' ? (p.age <= 25 ? 0.02 : -0.02) : 0);
-        cands.push({ p, ask, yrs, obs, fair, score: surplus + obs / 1000 });
+        // keeping your own core (Bird rights) is how real teams end up in the tax: contenders/retoolers pay market price for them
+        const core = p.birdTid === tid && p.lastTid === tid && obs >= 70 && t.strategy !== 'rebuild' && p.age <= 32;
+        cands.push({ p, ask, yrs, obs, fair, core, score: surplus + obs / 1000 + (core ? 0.08 : 0) });
       }
       cands.sort((a, b) => b.score - a.score);
       for (const c of cands.slice(0, 6)) {
-        let first = Math.min(c.ask * rng.range(0.92, 1.06), c.fair * 1.05);
+        let first = c.core ? c.ask * rng.range(0.97, 1.03) : Math.min(c.ask * rng.range(0.92, 1.06), c.fair * 1.05);
         if (c.score < -0.02) continue;
-        if (pay + first > ownerLimit && c.ask > CBA.minSalary(world, c.p.yos, season) * 1.05) continue; // owner budget, separate from legality
+        if (pay + first > ownerLimit + (c.core ? t.owner.taxTolerance * 25e6 : 0) && c.ask > CBA.minSalary(world, c.p.yos, season) * 1.05) continue; // owner budget, separate from legality
         // Try mechanisms in order: room/bird/MLE/min
         const terms = { first, years: c.yrs, startSeason: season, raise: c.p.birdTid === tid ? 0.08 : 0.05, kicker: c.obs >= 76 && rng.chance(0.35) ? (c.obs >= 82 ? 0.15 : 0.1) : 0 };
         let res = makeOffer(world, tid, c.p.id, terms);

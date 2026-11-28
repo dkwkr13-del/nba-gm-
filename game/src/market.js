@@ -96,14 +96,19 @@
     if (!p0.out.length) return null;
     // problems a third team cannot solve
     if (p0.v.errors.some(e => /Stepien|2차 에이프런|하드캡|예약|소유|재영입|2개월/.test(e))) return null;
-    const thirds = Object.keys(world.teams).filter(t => !trade.teams.includes(t) && t !== (opts.exclude || '') && CBA.payroll(world, t) < r.cap - 2e6 && CBA.rosterCounts(world, t).standard < maxStd && (t !== world.userTid || opts.allowUser))
-      .sort((a, b) => CBA.payroll(world, a) - CBA.payroll(world, b)).slice(0, 6);
+    // third teams: cap room, or a usable TPE (2023-CBA style salary absorption) while under the first apron
+    const tpeRoom = t => CBA.payroll(world, t) <= r.apron1 - 3e6 ? CBA.tpeList(world, t).reduce((m, x) => Math.max(m, x.amount), 0) : 0;
+    const absorb = t => Math.max(r.cap - CBA.payroll(world, t), tpeRoom(t));
+    const thirds = Object.keys(world.teams).filter(t => !trade.teams.includes(t) && t !== (opts.exclude || '') && absorb(t) > 2e6 && (t !== world.userTid || opts.allowUser))
+      .sort((a, b) => absorb(b) - absorb(a)).slice(0, 8);
     for (const C of thirds) {
       const t = T.newTrade(world, trade.teams.concat([C]), trade.initiator);
-      const cap = () => maxStd - CBA.rosterCounts(world, C).standard - Object.keys(t.dest).filter(id => id.startsWith('P') && t.dest[id] === C).length;
+      // a third team with a full roster sends back its cheapest low-value player (keeps everyone within roster limits)
+      const backBody = () => { const b = world.teamRoster[C].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway' && !p.reservedBy && !t.dest[p.id] && CBA.salaryIn(p.contract, world.season) <= 3.5e6).map(p => ({ p, v: G.Value.playerValue(world, C, p) })).sort((a, b) => a.v - b.v)[0]; return b ? b.p : null; };
+      const cap = () => maxStd - CBA.rosterCounts(world, C).standard + t.assets[C].players.length - Object.keys(t.dest).filter(id => id.startsWith('P') && t.dest[id] === C).length + 1;
       for (const from of trade.teams) { for (const id of trade.assets[from].players) T.addAsset(world, t, from, 'player', id, trade.dest[id]); for (const id of trade.assets[from].picks) T.addAsset(world, t, from, 'pick', id, trade.dest[id]); }
       const used = new Set(Object.keys(t.dest));
-      const room = () => r.cap - CBA.payroll(world, C) - ((CBA.validateTrade(world, t).report[C] || { inn: 0 }).inn);
+      const room = () => absorb(C) - ((CBA.validateTrade(world, t).report[C] || { inn: 0 }).inn);
       let ok = true, payer = null;
       for (let iter = 0; iter < 4 && ok; iter++) {
         const pr = problems(t);
@@ -124,12 +129,45 @@
           T.addAsset(world, t, X, 'player', cand.p.id, C); used.add(cand.p.id); payer = payer || X;
         }
       }
+      if (ok && CBA.rosterCounts(world, C).standard - t.assets[C].players.length + Object.keys(t.dest).filter(id => id.startsWith('P') && t.dest[id] === C).length > maxStd) {
+        const body = backBody(); const recv = trade.teams.find(x => Object.keys(t.dest).some(id => t.dest[id] === C && (t.assets[x].players.includes(id))));
+        if (body && recv) T.addAsset(world, t, C, 'player', body.id, recv); else ok = false;
+      }
       if (!ok || problems(t).out.length) { delete world.trades[t.id]; continue; }
       // pay the broker with the payer's second-round picks (max 3)
       const seconds = Object.values(world.picks).filter(k => k.owner === payer && !k.used && !k.reservedBy && k.round === 2 && k.year >= world.season && k.year <= world.season + 7 && !used.has(k.id)).sort((a, b) => a.year - b.year);
       for (let i = 0; i < 3 && !T.aiDecision(world, t, C).accept; i++) { const k = seconds.shift(); if (!k) break; T.addAsset(world, t, payer, 'pick', k.id, C); used.add(k.id); }
       if ((C === world.userTid || T.aiDecision(world, t, C).accept) && CBA.validateTrade(world, t).ok) {
         t.brokeredBy = C; t.history.push({ day: world.day, actor: C, action: 'broker', note: `${world.teams[C].abbr}가 연봉·로스터 흡수로 3구단 거래 중개` });
+        return t;
+      }
+      delete world.trades[t.id];
+    }
+    return null;
+  }
+
+  // Relief broker: the 2-team deal is legal but the seller balks at the filler contracts it would absorb.
+  // A third team with room/TPE takes the least wanted filler (paid with the buyer's 2nd-round picks).
+  function reliefBroker(world, trade, seller) {
+    if (trade.teams.length !== 2) return null;
+    const buyer = trade.teams.find(t => t !== seller);
+    const fillers = trade.assets[buyer].players.filter(id => trade.dest[id] === seller).map(id => ({ id, v: G.Value.playerValue(world, seller, world.players[id]), sal: CBA.salaryIn(world.players[id].contract, world.season) })).filter(x => x.v < 0.02).sort((a, b) => a.v - b.v);
+    if (!fillers.length) return null;
+    const r = CBA.rules(world), maxStd = CBA.maxStandard(world);
+    const absorb = t => Math.max(r.cap - CBA.payroll(world, t), CBA.payroll(world, t) <= r.apron1 - 3e6 ? CBA.tpeList(world, t).reduce((m, x) => Math.max(m, x.amount), 0) : 0);
+    const thirds = Object.keys(world.teams).filter(t => !trade.teams.includes(t) && t !== world.userTid).filter(t => absorb(t) >= fillers[0].sal).sort((a, b) => absorb(b) - absorb(a)).slice(0, 6);
+    for (const C of thirds) {
+      const t = T.newTrade(world, trade.teams.concat([C]), trade.initiator);
+      for (const from of trade.teams) { for (const id of trade.assets[from].players) T.addAsset(world, t, from, 'player', id, trade.dest[id]); for (const id of trade.assets[from].picks) T.addAsset(world, t, from, 'pick', id, trade.dest[id]); }
+      t.dest[fillers[0].id] = C;
+      if (CBA.rosterCounts(world, C).standard >= maxStd) { const b = world.teamRoster[C].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway' && !p.reservedBy && CBA.salaryIn(p.contract, world.season) <= 3.5e6).sort((a, c) => G.Value.playerValue(world, C, a) - G.Value.playerValue(world, C, c))[0]; if (!b) { delete world.trades[t.id]; continue; } T.addAsset(world, t, C, 'player', b.id, buyer); }
+      const seconds = Object.values(world.picks).filter(k => k.owner === buyer && !k.used && !k.reservedBy && k.round === 2 && k.year >= world.season && k.year <= world.season + 7 && !t.dest[k.id]).sort((a, b) => a.year - b.year);
+      for (let i = 0; i < 3 && !T.aiDecision(world, t, C).accept; i++) { const k = seconds.shift(); if (!k) break; T.addAsset(world, t, buyer, 'pick', k.id, C); }
+      const firsts = () => Object.values(world.picks).filter(k => k.owner === buyer && !k.used && !k.reservedBy && k.round === 1 && k.year > world.season && k.year <= world.season + 7 && !t.dest[k.id]).sort((a, b) => G.Value.pickValue(world, buyer, a) - G.Value.pickValue(world, buyer, b));
+      if (!T.aiDecision(world, t, C).accept) { const k = firsts()[0]; if (k) T.addAsset(world, t, buyer, 'pick', k.id, C); }         // pay the facilitator with a far-future first
+      for (let i = 0; i < 2 && !T.aiDecision(world, t, seller).accept; i++) { const k = seconds.shift() || firsts()[0]; if (!k) break; T.addAsset(world, t, buyer, 'pick', k.id, seller); }
+      if (CBA.validateTrade(world, t).ok && T.aiDecision(world, t, C).accept && T.aiDecision(world, t, seller).accept && T.evaluate(world, t, buyer).delta > 0) {
+        t.brokeredBy = C; t.history.push({ day: world.day, actor: C, action: 'broker', note: `${world.teams[C].abbr}가 원치 않는 계약을 흡수해 3구단 거래 성사` });
         return t;
       }
       delete world.trades[t.id];
@@ -337,5 +375,5 @@
     if (world.day <= world.calendar.tradeDeadline) { openAuctions(world); aiBids(world); resolveAuctions(world, world.day >= world.calendar.tradeDeadline); }
   }
 
-  G.Market = { tpeMarket, updateAIBlocks, toggleUserBlock, leagueBlock, ask, broker, openAuctions, aiBids, userBid, resolveAuctions, slotValue, draftDayTrade, draftOfferToUser, daily, buildBid };
+  G.Market = { reliefBroker, tpeMarket, updateAIBlocks, toggleUserBlock, leagueBlock, ask, broker, openAuctions, aiBids, userBid, resolveAuctions, slotValue, draftDayTrade, draftOfferToUser, daily, buildBid };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
