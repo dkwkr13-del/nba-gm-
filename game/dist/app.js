@@ -4310,7 +4310,9 @@
   function sync(world) {
     if (!world || !world.teams) return;
     const mb = box(world);
-    for (const i of world.inbox || []) { const k = num(i.id); if (k > mb.lastInbox) { mb.lastInbox = k; mirrorInbox(world, i); } }
+    const ib = world.inbox || [], fi = [];
+    for (let j = ib.length - 1; j >= 0; j--) { const k = num(ib[j].id); if (k <= mb.lastInbox) break; fi.push(ib[j]); } // inbox is append-only: scan back to the last mirrored id
+    if (fi.length) { mb.lastInbox = num(fi[0].id); for (const i of fi.reverse()) mirrorInbox(world, i); }
     const fresh = []; for (const n of world.news || []) { const k = num(n.id); if (k > mb.lastNews) fresh.push(n); else break; }
     if (fresh.length) { mb.lastNews = num(fresh[0].id); for (const n of fresh.reverse()) mirrorNews(world, n); }
     letters(world);
