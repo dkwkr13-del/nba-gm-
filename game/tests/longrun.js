@@ -43,7 +43,7 @@ async function runSeed(seed) {
       retirements: w.ledger.filter(e => e.kind === 'retire' && e.season === season).length,
       rulesPassed: w.ledger.filter(e => e.kind === 'rule-vote' && e.season === season && e.result === 'passed').map(e => e.title), cbaNew: w.ledger.filter(e => e.kind === 'cba-new' && e.season === season).map(e => e.name), tenDays: led.filter(e => e.kind === 'ten-day').length, conversions: led.filter(e => e.kind === 'two-way-convert').length, eraThree: w.league ? +w.league.trend.three.toFixed(3) : null,
       games: sum.standings[0].w + sum.standings[0].l, teams: Object.keys(w.teams).length,
-      lockout: w.ledger.filter(e => e.kind === 'lockout' && e.season === season).map(e => e.season + 1),
+      lockout: w.ledger.filter(e => e.kind === 'lockout' && e.season === season).map(e => e.lockoutSeason),
       expansion: w.ledger.filter(e => e.kind === 'expansion' && e.season === season).map(e => e.teams.join('/')),
       evals: w.ledger.filter(e => e.kind === 'rule-eval' && e.season === season).map(e => `${e.rule}:${e.verdict}`),
       turnoverInSeason: +(moved / prevTeam.size).toFixed(3), turnoverYear: +(movedOff / prevTeam.size).toFixed(3),
@@ -110,4 +110,6 @@ function analyse(rows) {
     '참고(실제 NBA 1995-96~2024-25, 30시즌): 우승 구단 13곳 · 최다 우승 LAL 6회(SAS 5회) · 최장 연속 3회(CHI 1996-98, LAL 2000-02) · 상위 2팀 점유율 0.37.', ''].join('\n');
   fs.writeFileSync(path.join(dir, 'longrun.md'), md);
   console.log(md);
+  // dynasty regression gate (30-season runs): real NBA 1996-2025 had 13 champions, max 6 titles, max 3 in a row
+  if (SEASONS >= 30) { const bad = A.filter(a => a.maxTitles > 7 || a.distinctChampions < 10 || a.longestStreak > 5); if (bad.length) { console.error('DYNASTY GATE FAILED: ' + bad.map(b => `${b.seed} max=${b.maxTitles} distinct=${b.distinctChampions} streak=${b.longestStreak}`).join('; ')); process.exitCode = 2; } else console.log('dynasty gate: pass (max titles ≤7, ≥10 champions, streak ≤5)'); }
 })().catch(e => { console.error(e); process.exit(1); });

@@ -3592,7 +3592,7 @@
     if (lockout) {
       lockout.lostGames = 82 - lockout.games;
       lg.lockout = lockout; lg.lockouts.push({ ...lockout });
-      ledger(world, 'lockout', lockout);
+      ledger(world, 'lockout', { lockoutSeason: lockout.season, games: lockout.games, lostGames: lockout.lostGames, startDate: lockout.startDate });
       news(world, `[노사] 직장폐쇄 — 협상 결렬로 ${lbl(lockout.season)} 시즌 개막 연기, ${lockout.games}경기 단축 시즌(${lockout.lostGames}경기 취소). 연봉·구단 수입은 경기 수에 비례해 감소합니다.`, { tag: 'league', important: true });
     }
     lg.cbaHistory.push({ ...c, replaced: season });
@@ -3615,7 +3615,7 @@
   function announceExpansion(world, p) {
     const lg = L(world);
     lg.expansion = { season: p.effective, teams: p.effect.expansion, status: 'announced', fee: EXPANSION_FEE, protect: 8, picksPerTeam: 14, announced: world.season };
-    ledger(world, 'expansion-approved', lg.expansion);
+    ledger(world, 'expansion-approved', { joinSeason: lg.expansion.season, teams: lg.expansion.teams });
     news(world, `[사무국] 리그 확장 확정 — ${p.effect.expansion.map(a => EXPANSION_POOL.find(x => x.abbr === a).city).join('·')} 구단이 ${lbl(p.effective)} 시즌부터 참가(가상). ${lbl(p.effective - 1)} 시즌 종료 후 확장 드래프트(구단당 8명 보호, 최대 1명 지명).`, { tag: 'league', important: true });
   }
   // Protected list: AI protects its 8 most valuable players; the user's list can be set in world.league.expansion.userProtect.
