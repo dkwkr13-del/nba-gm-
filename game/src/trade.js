@@ -241,9 +241,9 @@
       for (const tid of t.teams) {
         const rep = pre[tid]; if (!rep) continue;
         const team = world.teams[tid];
-        for (const k of rep.kickers || []) { const add = CBA.applyKicker(world, world.players[k.pid]); if (add) cbaNotes.push(`${world.players[k.pid].name} 트레이드 키커 +${fmtM(add)}`); }
+        for (const k of rep.kickers || []) { const add = CBA.applyKicker(world, world.players[k.pid], 1 - ((t.kickerWaive || {})[k.pid] || 0)); if (add) cbaNotes.push(`${world.players[k.pid].name} 트레이드 키커 +${fmtM(add)}`); }
         if (rep.tpeUse) { const x = (team.tpes || []).find(e => e.id === rep.tpeUse.id); if (!x || x.amount + 250000 < rep.tpeUse.amount) throw new Error('TPE 잔액 부족'); x.amount = Math.max(0, x.amount - rep.tpeUse.amount); cbaNotes.push(`${team.abbr} TPE ${fmtM(rep.tpeUse.amount)} 사용`); }
-        if (rep.tpeCreate > 250000) { team.tpes = (team.tpes || []).concat([{ id: nextId(world, 'TPE'), amount: rep.tpeCreate, created: { season: world.season, day: world.day }, expires: { season: world.season + 1, day: Math.max(0, world.day) }, from: t.id }]); cbaNotes.push(`${team.abbr} TPE ${fmtM(rep.tpeCreate)} 생성`); }
+        if (rep.tpeCreate > 250000) { team.tpes = (team.tpes || []).concat([{ id: nextId(world, 'TPE'), amount: rep.tpeCreate, created: { season: world.season, day: world.day }, expires: { season: world.season + 1, day: Math.max(0, world.day) }, from: t.id, aggregated: !!rep.tpeAggregated }]); cbaNotes.push(`${team.abbr} ${rep.tpeAggregated ? '합산 ' : ''}TPE ${fmtM(rep.tpeCreate)} 생성`); }
         if (rep.hardCapTrigger && !(team.hardCap && team.hardCap.season === world.season && team.hardCap.level === 'apron1')) { team.hardCap = { season: world.season, level: 'apron1', reason: '트레이드로 보낸 연봉보다 많이 받음' }; cbaNotes.push(`${team.abbr} 1차 에이프런 하드캡`); }
       }
       if (opts.failAfterApply) throw new Error('test-injected-failure');

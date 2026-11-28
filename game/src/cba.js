@@ -18,15 +18,23 @@
   // Rookie scale (1st round, year-1 salary as % of cap, approximate 2023 CBA scale shape).
   const ROOKIE_PCT = [0.0835, 0.0747, 0.0671, 0.0605, 0.0548, 0.0498, 0.0454, 0.0415, 0.0381, 0.0350, 0.0331, 0.0314, 0.0298, 0.0283, 0.0269, 0.0256, 0.0244, 0.0234, 0.0225, 0.0216, 0.0208, 0.0200, 0.0193, 0.0187, 0.0181, 0.0176, 0.0172, 0.0168, 0.0165, 0.0162];
 
-  function makeRules(season, prev, growth) {
+  // Later seasons: the cap grows with simulated revenue (limited by the CBA smoothing cap); tax/aprons/exceptions are
+  // derived from the cap with the ratios of the CBA in force (League.cba.params — real 2023 ratios until a simulated new deal).
+  function makeRules(season, prev, growth, world) {
     if (season === 2026) return { ...BASE_2026 };
-    const g = clamp(growth, -0.02, 0.10);
+    const lg = world && G.League ? G.League.ensure(world) : null;
+    const P = lg ? lg.cba.params : null;
+    const g = clamp(growth, -0.02, P ? P.smoothing : 0.10);
     const k = 1 + g;
     const r = { ...prev };
-    r.season = season; r.status = 'simulated'; r.source = '시뮬레이션 리그 수익 기반 가상 캡 (CBA 연 10% 상승 제한 적용)'; r.effective = `${season - 1}-07-01`;
-    for (const key of ['cap', 'tax', 'apron1', 'apron2', 'floor', 'ntmle', 'tpmle', 'rmle', 'bae', 'twoWay', 'taxBracket']) r[key] = Math.round(prev[key] * k / 1000) * 1000;
+    r.season = season; r.status = 'simulated'; r.effective = `${season - 1}-07-01`;
+    r.source = `시뮬레이션 리그 수익 기반 가상 캡 (${lg ? lg.cba.name : '2023 CBA'} 비율, 연 상승 상한 ${Math.round((P ? P.smoothing : 0.10) * 100)}%)`;
+    r.cap = Math.round(prev.cap * k / 1000) * 1000;
+    if (P) { for (const [key, ratio] of [['tax', P.taxRatio], ['apron1', P.apron1Ratio], ['apron2', P.apron2Ratio], ['floor', P.floorRatio], ['ntmle', P.ntmle], ['tpmle', P.tpmle], ['rmle', P.rmle], ['bae', P.bae]]) r[key] = Math.round(r.cap * ratio / 1000) * 1000; }
+    else for (const key of ['tax', 'apron1', 'apron2', 'floor', 'ntmle', 'tpmle', 'rmle', 'bae']) r[key] = Math.round(prev[key] * k / 1000) * 1000;
+    for (const key of ['twoWay', 'taxBracket']) r[key] = Math.round(prev[key] * k / 1000) * 1000;
     r.minByYos = prev.minByYos.map(x => Math.round(x * k));
-    r.growth = g;
+    r.growth = g; r.cbaName = lg ? lg.cba.name : '2023 CBA';
     return r;
   }
 
@@ -36,7 +44,7 @@
       const prevSeason = season - 1;
       const prev = rules(world, prevSeason);
       const growth = world.economy && world.economy.capGrowth != null ? world.economy.capGrowth : 0.07;
-      world.rules[season] = makeRules(season, prev, growth);
+      world.rules[season] = makeRules(season, prev, growth, world);
     }
     return world.rules[season];
   }
@@ -50,7 +58,8 @@
 
   function maxSalary(world, yos, season = world.season) {
     const cap = rules(world, season).cap;
-    return Math.round(cap * (yos >= 10 ? 0.35 : yos >= 7 ? 0.30 : 0.25));
+    const pct = G.League ? G.League.params(world).maxPct : [0.25, 0.30, 0.35];
+    return Math.round(cap * (yos >= 10 ? pct[2] : yos >= 7 ? pct[1] : pct[0]));
   }
   // Award-based higher max (2023 CBA): Designated Veteran (35%, 7–9 YOS, with his drafting/only team) and
   // Rose Rule rookie extension (30%). Criteria use awards earned in this game (no pre-2026 real awards are loaded).
@@ -127,7 +136,7 @@
     return { payroll: pay, level, room: r.cap - pay, toTax: r.tax - pay, toApron1: r.apron1 - pay, toApron2: r.apron2 - pay, hardCap: t.hardCap && t.hardCap.season === season ? t.hardCap : null, tax: luxuryTax(world, tid, season), rules: r };
   }
 
-  function maxStandard(world) { return ['regular', 'playin', 'playoffs'].includes(world.phase) ? 15 : 21; }
+  function maxStandard(world, tid) { return ['regular', 'playin', 'playoffs'].includes(world.phase) ? 15 + (tid && G.Contracts ? G.Contracts.hardshipSlots(world, tid) : 0) : 21; }
   // Cap holds for a team's own unsigned free agents during free agency (until renounced).
   function faHolds(world, tid, exceptPid) {
     if (world.phase !== 'freeagency') return 0;
@@ -175,7 +184,7 @@
         if (p.lastTradedFrom && p.lastTradedFrom.tid === dest && p.lastTradedFrom.season === season) errors.push(`${p.name}: 같은 시즌에 트레이드로 내보낸 구단(${world.teams[dest].abbr})이 재영입할 수 없습니다 (반복 교환 방지 규칙).`);
         if (!dest || !teams.includes(dest) || dest === tid) errors.push(`${p.name}의 행선지가 올바르지 않습니다.`);
         const sal = salaryIn(p.contract, season);
-        const kick = kickerAmount(world, p, season);
+        const kick = Math.round(kickerAmount(world, p, season) * (1 - ((trade.kickerWaive || {})[pid] || 0))); // waived share does not count
         outgoing[tid].players.push(pid); outgoing[tid].sal += sal;
         if (dest && incoming[dest]) { incoming[dest].players.push(pid); incoming[dest].sal += sal + kick; if (kick) (incoming[dest].kickers = incoming[dest].kickers || []).push({ pid, amount: kick }); }
       }
@@ -216,7 +225,9 @@
         }
         if (inn > allowedIn + 1) {
           // Traded player exception: absorbs incoming salary without matching (not usable above the first apron in this game)
-          const tpe = tpeList(world, tid).filter(x => x.amount + 250000 >= inn - Math.min(out, allowedIn) - 1).sort((a, b) => a.amount - b.amount)[0];
+          // TPE usage rules in this game (simplified from the 2023 CBA): no TPE use for a team already above the 2nd apron;
+          // an aggregated TPE (created by sending out several players) is usable only if the team stays at or below the tax line.
+          const tpe = pre > r.apron2 ? null : tpeList(world, tid).filter(x => x.amount + 250000 >= inn - Math.min(out, allowedIn) - 1 && (!x.aggregated || post <= r.tax)).sort((a, b) => a.amount - b.amount)[0];
           if (tpe && post <= r.apron1) { tpeUse = { id: tpe.id, amount: Math.min(tpe.amount, inn - out) }; rule = `TPE 사용 (${fmtM(tpe.amount)})`; allowedIn = inn; }
           else errors.push(`${t.abbr}: 받는 연봉 ${fmtM(inn)}가 허용치 ${fmtM(allowedIn)}를 초과합니다 (${rule}).`);
         }
@@ -242,7 +253,7 @@
       // Stepien rule on the post-trade pick ownership
       const st = stepienCheck(world, tid, outgoing[tid].picks, incoming[tid].picks);
       if (st) errors.push(`${t.abbr}: ${st}`);
-      report[tid] = { pre, post, out, inn, allowedIn: isFinite(allowedIn) ? allowedIn : null, rule, postStd, tpeUse, hardCapTrigger, kickers: incoming[tid].kickers || [], tpeCreate: out > inn && post > r.cap && world.phase !== 'playoffs' ? out - inn : 0 };
+      report[tid] = { pre, post, out, inn, allowedIn: isFinite(allowedIn) ? allowedIn : null, rule, postStd, tpeUse, hardCapTrigger, kickers: incoming[tid].kickers || [], tpeCreate: out > inn && post > r.cap && world.phase !== 'playoffs' ? out - inn : 0, tpeAggregated: outgoing[tid].players.length > 1 };
     }
     return { ok: errors.length === 0, errors, warnings, report };
   }
@@ -255,12 +266,12 @@
     const mx = maxSalary(world, p.yos || 0, season);
     return Math.max(0, Math.min(Math.round(cur * c.kicker), mx - cur));
   }
-  function applyKicker(world, p) {
+  function applyKicker(world, p, factor = 1) {
     const c = p.contract; if (!c || !c.kicker || c.kickerUsed) return 0;
     let total = 0;
     for (let y = Math.max(world.season, c.start); y <= c.end; y++) {
       const i = y - c.start; const mx = maxSalary(world, p.yos || 0, y);
-      const add = Math.max(0, Math.min(Math.round(c.salaries[i] * c.kicker), mx - c.salaries[i]));
+      const add = Math.max(0, Math.min(Math.round(c.salaries[i] * c.kicker * factor), mx - c.salaries[i]));
       c.salaries[i] += add; total += add;
     }
     c.kickerUsed = true;

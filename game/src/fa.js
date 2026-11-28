@@ -24,7 +24,7 @@
     const years = clamp(terms.years || 1, 1, 5);
     const raise = terms.raise != null ? terms.raise : 0.05;
     const salaries = terms.salaries || CBA.buildSalaries(Math.round(terms.first), years, raise);
-    const offer = { id: nextId(world, 'O'), pid, tid, salaries, years: salaries.length, startSeason, type: terms.type || 'vet', status: 'pending', day: world.day, faDay: world.faDay || 0, season: world.season, role: terms.role || null, playerOption: !!terms.playerOption, kicker: terms.type === 'twoway' || terms.type === 'min' ? 0 : clamp(Number(terms.kicker) || 0, 0, 0.15) };
+    const offer = { id: nextId(world, 'O'), pid, tid, salaries, years: salaries.length, startSeason, type: terms.type || 'vet', status: 'pending', day: world.day, faDay: world.faDay || 0, season: world.season, role: terms.role || null, playerOption: !!terms.playerOption, nonGuaranteed: !!terms.nonGuaranteed, partial: terms.partial || 0, kicker: terms.type === 'twoway' || terms.type === 'min' ? 0 : clamp(Number(terms.kicker) || 0, 0, 0.15) };
     const v = CBA.validateSigning(world, tid, pid, offer);
     if (!v.ok) return { ok: false, errors: v.errors };
     offer.exception = v.exception; offer.hardCap = v.hardCap;
@@ -74,6 +74,7 @@
     world.freeAgents = world.freeAgents.filter(id => id !== p.id);
     const sameTeam = p.birdTid === o.tid;
     p.contract = { start: o.startSeason, end: o.startSeason + o.salaries.length - 1, salaries: o.salaries.slice(), type: o.type === 'min' ? 'min' : o.type === 'twoway' ? 'twoway' : 'vet', options: o.playerOption ? [{ season: o.startSeason + o.salaries.length - 1, kind: 'PO' }] : [], guaranteed: true, signed: world.season, exception: v.exception, kicker: o.kicker || 0 };
+    if (o.nonGuaranteed && o.type !== 'twoway' && G.Contracts) G.Contracts.makeNonGuaranteed(world, p.contract, o.partial || 0);
     p.tid = o.tid; p.status = 'active'; p.signedDay = world.day; p.signedSeason = world.season; p.rfa = false; p.faSeasons = 0;
     if (!sameTeam) { p.birdTid = o.tid; p.birdYears = 1; }
     world.teamRoster[o.tid].push(p.id);
@@ -230,7 +231,7 @@
     let dead = [];
     if (opts.stretch) { const sp = stretchPlan(world, tid, p); if (!sp) return { ok: false, error: '스트레치할 보장 잔액이 없습니다.' }; if (sp.error) return { ok: false, error: sp.error }; dead = sp.plan; }
     else if (p.contract && p.contract.guaranteed !== false) for (let s = Math.max(world.season, p.contract.start); s <= p.contract.end; s++) { const a = CBA.salaryIn(p.contract, s); if (a > 0) dead.push({ season: s, amount: a, note: `${p.name} 웨이브` }); }
-    else if (p.contract && world.phase === 'regular') { const a = Math.round(CBA.salaryIn(p.contract, world.season) * clamp(world.day / 172, 0, 1)); if (a > 0) dead.push({ season: world.season, amount: a, note: `${p.name} 웨이브 (비보장, 일할 계산)` }); }
+    else if (p.contract && p.contract.type !== 'ten-day') { const accrued = world.phase === 'regular' && p.contract.start === world.season ? Math.round(CBA.salaryIn(p.contract, world.season) * clamp(world.day / 172, 0, 1)) : 0; const a = accrued + (p.contract.partial || 0); if (a > 0) dead.push({ season: world.season, amount: a, note: `${p.name} 웨이브 (비보장${p.contract.partial ? `, 부분보장 ${fmtM(p.contract.partial)}` : ''}${accrued ? ', 일할 계산' : ''})` }); }
     const t = world.teams[tid];
     t.deadMoney = (t.deadMoney || []).concat(dead);
     world.teamRoster[tid] = world.teamRoster[tid].filter(id => id !== pid);

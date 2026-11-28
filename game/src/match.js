@@ -101,7 +101,8 @@
     if (H.players.length < 5 || A.players.length < 5) throw new Error('lineup-short');
     const sides = [H, A];
     for (const S of sides) { S.score = 0; S.teamFouls = 0; S.onFloor.forEach(x => { x.onFloor = true; x.s.gs = 1; }); S.qScores = []; S.timeouts = 7; }
-    const paceSec = 13.9 * (1.06 - 0.12 * ((H.pace + A.pace) / 2));
+    const LT = world.league ? world.league.trend : { pace: 1, off: 0, threeLine: 0 };
+    const paceSec = 13.9 * (1.06 - 0.12 * ((H.pace + A.pace) / 2)) / (LT.pace || 1); // league era pace
     let period = 1, clock = Q_SEC, offense = rng.chance(0.5) ? 0 : 1, possessions = 0;
     const qStart = [0, 0];
     const log = opts.log ? [] : null;
@@ -229,7 +230,7 @@
       else if (kind === 'post') { pMake = 0.48 + (shooter.post * e - 68) * 0.005 - (matchup.intD * me - 62) * 0.0028; foulP = 0.15; }
       else { pMake = 0.632 + (shooter.rim * e - 70) * 0.0051 - (rimProt * eff(D.onFloor[0]) - 66) * 0.0035 - (D.scheme === 'drop' ? 0.008 : 0); foulP = 0.198 + (shooter.acc - 70) * 0.002; }
       foulP *= clamp(Math.pow(shooter.w.ftr / 0.26, 0.8), 0.45, 2.2);
-      pMake = clamp(pMake + ha + clutchAdj + siqAdj, 0.12, 0.85);
+      pMake = clamp(pMake + ha + clutchAdj + siqAdj + (LT.off || 0) + (kind === '3' ? (LT.threeLine || 0) : 0), 0.12, 0.85); // league rules
       const fouled = rng.chance(foulP);
       if (fouled) {
         const f = kind === 'rim' && rng.chance(0.5) ? D.onFloor.reduce((b, d) => d.intD > b.intD ? d : b, D.onFloor[0]) : matchup;

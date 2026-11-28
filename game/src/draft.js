@@ -58,7 +58,8 @@
     for (const r of po.rounds[0]) { playoffTeams.add(r.hi); playoffTeams.add(r.lo); }
     const lotteryTeams = stand.filter(r => !playoffTeams.has(r.tid)).map(r => r.tid);
     const others = stand.filter(r => playoffTeams.has(r.tid)).map(r => r.tid);
-    const pool = lotteryTeams.map((tid, i) => ({ tid, w: LOTTERY_ODDS[i] || 5, pre: i + 1 }));
+    const odds = (world.league && world.league.lotteryOdds) || LOTTERY_ODDS;
+    const pool = lotteryTeams.map((tid, i) => ({ tid, w: odds[i] || 5, pre: i + 1 }));
     const winners = [];
     for (let k = 0; k < 4; k++) {
       const left = pool.filter(x => !winners.includes(x));
@@ -151,7 +152,8 @@
       const yrs = 2;
       const twoWay = G.CBA.rosterCounts(world, tid).twoWay < 3 && G.rngOf(world).chance(0.55);
       const sal = twoWay ? G.CBA.rules(world, next).twoWay : G.CBA.minSalary(world, 0, next);
-      p.contract = { start: next, end: next + (twoWay ? 0 : yrs - 1), salaries: twoWay ? [sal] : [sal, Math.round(sal * 1.05)], type: twoWay ? 'twoway' : 'min', options: [], guaranteed: !twoWay ? false : true, signed: world.season };
+      p.contract = { start: next, end: next + (twoWay ? 0 : yrs - 1), salaries: twoWay ? [sal] : [sal, Math.round(sal * 1.05)], type: twoWay ? 'twoway' : 'min', options: [], guaranteed: true, signed: world.season };
+      if (!twoWay && G.Contracts) G.Contracts.makeNonGuaranteed(world, p.contract, Math.round(sal * 0.25)); // 2nd-rounders: partial guarantee until the guarantee date
     }
     p.tid = tid; p.status = 'active'; p.birdTid = tid; p.birdYears = 0; p.signedSeason = next;
     world.teamRoster[tid].push(p.id);

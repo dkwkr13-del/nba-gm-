@@ -42,7 +42,8 @@
     // roster limits (regular season)
     if (world.phase === 'regular') for (const tid of Object.keys(world.teams)) {
       const rc = CBA.rosterCounts(world, tid);
-      if (rc.standard > 15) errs.push(`${tid}: 정규 로스터 ${rc.standard}명 > 15`);
+      const hs = world.teamRoster[tid].filter(id => world.players[id].hardship).length;
+      if (rc.standard - hs > 15) errs.push(`${tid}: 정규 로스터 ${rc.standard}명 > 15 (하드십 ${hs}명 제외)`);
       if (rc.twoWay > 3) errs.push(`${tid}: 투웨이 ${rc.twoWay}명 > 3`);
       if (rc.standard < 12) warns.push(`${tid}: 정규 로스터 ${rc.standard}명 (최소 미달)`);
     }

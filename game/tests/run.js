@@ -806,6 +806,112 @@ test('Performance budget: one regular season + offseason under 15s (Node); FA AI
   return `season+offseason ${sec.toFixed(1)}s, FA day ${faMs}ms`;
 });
 
+// ---------------------------------------------------------------- contract details (C) & league office / CBA cycle (E)
+test('10-day contracts: date gate, 10-day expiry back to FA, max two per team; hardship opens a 16th spot only with ≥4 long injuries', () => {
+  const w = newWorld('ten'); startSeason(w);
+  const u = w.userTid; const C = G.Contracts;
+  const fa = () => w.freeAgents.map(id => w.players[id]).filter(p => p.status === 'fa' && p.attrs)[0];
+  assert(!C.tenDayCheck(w, u, fa().id).ok, '10-day allowed before the start date');
+  while (w.day < C.TEN_DAY_START) G.Game.advance(w, { days: 10 });
+  G.AI.trimRoster(w, u, 14);
+  const p = fa(); const r1 = C.signTenDay(w, u, p.id); assert(r1.ok, 'sign failed ' + (r1.errors || []).join());
+  assert(p.contract.type === 'ten-day' && p.tid === u, 'not signed');
+  G.Game.advance(w, { days: 11 });
+  assert(p.status === 'fa' && !p.tid, 'did not expire to FA');
+  assert(C.signTenDay(w, u, p.id).ok, 'second 10-day refused'); G.Game.advance(w, { days: 11 });
+  assert(!C.tenDayCheck(w, u, p.id).ok, 'third 10-day allowed');
+  // hardship
+  while (G.CBA.rosterCounts(w, u).standard < 15) { const f = fa(); G.FA.sign(w, { id: 'x' + f.id, pid: f.id, tid: u, salaries: [G.CBA.minSalary(w, f.yos || 0)], years: 1, startSeason: w.season, type: 'min', status: 'pending' }); }
+  const f2 = fa();
+  assert(!C.tenDayCheck(w, u, f2.id).ok, 'signing over 15 without hardship');
+  const hurt = w.teamRoster[u].map(id => w.players[id]).filter(x => x.contract.type !== 'twoway').slice(0, 4);
+  for (const x of hurt) x.injury = { part: 'ankle', desc: 'test', days: 30, estDays: 30, severity: 'moderate', since: { season: w.season, day: w.day } };
+  assert(C.hardshipSlots(w, u) === 1, 'hardship slots ' + C.hardshipSlots(w, u));
+  const r2 = C.signTenDay(w, u, f2.id); assert(r2.ok && f2.hardship, 'hardship signing failed ' + (r2.errors || []).join());
+  assert(G.Validate.full(w).ok, 'integrity with hardship: ' + G.Validate.full(w).errs.join(';'));
+  return `${p.name}: two 10-days then blocked; hardship 16th spot for ${f2.name}`;
+});
+
+test('Non-guaranteed deals: waived before the guarantee date cost only the partial/accrued amount; after it they are guaranteed', () => {
+  const w = newWorld('ng'); const u = w.userTid; const C = G.Contracts;
+  const f = w.freeAgents.map(id => w.players[id]).find(p => p.status === 'fa');
+  w.phase = 'preseason';
+  G.FA.sign(w, { id: 'ng1', pid: f.id, tid: u, salaries: [G.CBA.minSalary(w, f.yos || 0)], years: 1, startSeason: w.season, type: 'min', status: 'pending', nonGuaranteed: true, partial: 300000 });
+  assert(f.contract.guaranteed === false && f.contract.gDay === C.GUARANTEE_DAY, 'not non-guaranteed');
+  const r = G.FA.waive(w, u, f.id); const dead = r.dead.reduce((a, d) => a + d.amount, 0);
+  assert(dead === 300000, 'dead money should equal partial guarantee, got ' + dead);
+  // in season, crossing the guarantee date guarantees the contract
+  const w2 = newWorld('ng2'); const u2 = w2.userTid; w2.phase = 'preseason';
+  const g = w2.freeAgents.map(id => w2.players[id]).find(p => p.status === 'fa');
+  G.FA.sign(w2, { id: 'ng2', pid: g.id, tid: u2, salaries: [G.CBA.minSalary(w2, g.yos || 0)], years: 1, startSeason: w2.season, type: 'min', status: 'pending', nonGuaranteed: true });
+  w2.phase = 'preseason'; startSeason(w2);
+  while (w2.day <= C.GUARANTEE_DAY) G.Game.advance(w2, { days: 10 });
+  if (g.tid === u2) assert(g.contract.guaranteed === true, 'not guaranteed after the date');
+  return `waive before date: dead ${(dead / 1e6).toFixed(2)}M; ${g.tid === u2 ? 'guaranteed on ' + G.Season.dateOf(w2, C.GUARANTEE_DAY) : '(player moved)'}`;
+});
+
+test('Two-way conversion needs an open standard spot; kicker waiver reduces counted and applied bonus; TPE apron/aggregation rules', () => {
+  const w = newWorld('tw'); startSeason(w);
+  const u = w.userTid; const C = G.Contracts;
+  const tw = w.teamRoster[u].map(id => w.players[id]).find(p => p.contract.type === 'twoway');
+  G.AI.trimRoster(w, u, 14);
+  const ok = C.convertTwoWay(w, u, tw.id, 2); assert(ok.ok && tw.contract.type === 'min' && tw.contract.end === w.season + 1, 'conversion failed');
+  while (G.CBA.rosterCounts(w, u).standard < 15) { const f = w.freeAgents.map(id => w.players[id]).find(p => p.status === 'fa'); G.FA.sign(w, { id: 'y' + f.id, pid: f.id, tid: u, salaries: [G.CBA.minSalary(w, f.yos || 0)], years: 1, startSeason: w.season, type: 'min', status: 'pending' }); }
+  const tw2 = w.teamRoster[u].map(id => w.players[id]).find(p => p.contract.type === 'twoway');
+  if (tw2) assert(!C.convertTwoWay(w, u, tw2.id).ok, 'conversion without a spot');
+  // kicker waiver
+  const A = Object.keys(w.teams).find(t => t !== u); const pa = w.teamRoster[A].map(id => w.players[id]).find(p => p.contract.type === 'vet' && G.CBA.salaryIn(p.contract, w.season) > 8e6 && G.CBA.salaryIn(p.contract, w.season) < 25e6);
+  pa.contract.kicker = 0.15;
+  const t = G.Trade.newTrade(w, [A, u], u); G.Trade.addAsset(w, t, A, 'player', pa.id, u);
+  const full = G.CBA.validateTrade(w, t).report[u].inn;
+  t.kickerWaive = { [pa.id]: 1 };
+  const waived = G.CBA.validateTrade(w, t).report[u].inn;
+  assert(waived === G.CBA.salaryIn(pa.contract, w.season) && full > waived, 'waiver not reflected');
+  const kw = C.requestKickerWaiver(w, pa.id, u); assert(kw.ok && [0, 0.5, 1].includes(kw.fraction), 'waiver decision');
+  assert(C.requestKickerWaiver(w, pa.id, u).fraction === kw.fraction, 'waiver decision not deterministic');
+  // TPE: a team over the 2nd apron cannot use one; an aggregated TPE needs the team at/below the tax line
+  const r = G.CBA.rules(w); const T = Object.keys(w.teams).find(x => x !== u && x !== A && G.CBA.payroll(w, x) < r.tax - 25e6 && G.CBA.rosterCounts(w, x).standard < 15);
+  w.teams[T].tpes = [{ id: 'TPEx', amount: 30e6, created: { season: w.season, day: 0 }, expires: { season: w.season + 1, day: 0 }, aggregated: true }];
+  const tgt = Object.values(w.players).find(p => p.tid && p.tid !== T && p.contract.type !== 'twoway' && G.CBA.salaryIn(p.contract, w.season) > 5e6 && G.CBA.salaryIn(p.contract, w.season) < 12e6 && !p.lastTradedFrom);
+  const t2 = G.Trade.newTrade(w, [T, tgt.tid], T); G.Trade.addAsset(w, t2, tgt.tid, 'player', tgt.id, T);
+  const set = pay => { w.teams[T].deadMoney = (w.teams[T].deadMoney || []).filter(d => d.note !== 'tpe-test'); const cur = G.CBA.payroll(w, T); if (pay > cur) w.teams[T].deadMoney.push({ season: w.season, amount: pay - cur, note: 'tpe-test' }); };
+  set(r.tax - 20e6); const under = G.CBA.validateTrade(w, t2).report[T];
+  set(r.tax + 2e6); const over = G.CBA.validateTrade(w, t2).report[T];
+  set(r.apron2 + 1e6); const ap2 = G.CBA.validateTrade(w, t2).report[T];
+  assert(under.tpeUse && !over.tpeUse && !ap2.tpeUse, `aggregated TPE rules: under ${!!under.tpeUse} overTax ${!!over.tpeUse} apron2 ${!!ap2.tpeUse}`);
+  return `${tw.name} converted; ${pa.name} kicker counted ${(full / 1e6).toFixed(2)}M → waived ${(waived / 1e6).toFixed(2)}M (${kw.text}); aggregated TPE usable only ≤ tax`;
+});
+
+test('League office: high scoring produces a proposal, owners vote, the passed rule changes next-season play; user ballot is honoured', () => {
+  const w = newWorld('ofc'); G.League.ensure(w);
+  w.history.seasons.push({ season: w.season, ppg: 119.4, tpaShare: 0.43, standings: G.Season.standings(w).map(r => ({ tid: r.tid, w: 41, l: 41 })) });
+  const props = G.League.proposeRules(w);
+  const p = props.find(x => x.key === 'def-emphasis'); assert(p, 'no defensive proposal');
+  const sc = w.scenes.find(x => x.proposal === p.id); assert(sc, 'no user ballot scene');
+  G.People.resolveScene(w, sc.id, 'B');
+  G.League.tallyVotes(w);
+  assert(p.votes && p.votes.ballots[w.userTid] === false, 'user ballot ignored');
+  assert(p.status === 'passed' ? w.league.trend.off < 0 : w.league.trend.off === 0, 'effect inconsistent with result');
+  // effect on play: league scoring with off −0.03 vs 0 over the same pairings
+  const sim = off => { const ww = newWorld('ofc-sim'); G.League.ensure(ww).trend.off = off; let pts = 0; const tids = Object.keys(ww.teams); for (let i = 0; i < 120; i++) { const g = G.Match.simGame(ww, tids[i % 30], tids[(i * 7 + 3) % 30] === tids[i % 30] ? tids[(i + 1) % 30] : tids[(i * 7 + 3) % 30], { gid: 'o' + i }); pts += g.hs + g.as; } return pts / 240; };
+  const a = sim(0), b = sim(-0.03);
+  assert(b < a - 1.5, `rule effect too small: ${a.toFixed(1)} vs ${b.toFixed(1)}`);
+  return `"${p.title}" ${p.status} (${p.votes.yes}/30); PPG ${a.toFixed(1)} → ${b.toFixed(1)} with off −3%p`;
+});
+
+test('CBA cycle: a new deal re-derives tax/apron lines from its ratios for its seasons; era trend stays within bounds', () => {
+  const w = newWorld('cba-c'); const lg = G.League.ensure(w);
+  const s = lg.cba.end; w.season = s;
+  for (const k of Object.keys(w.rules)) if (Number(k) > 2026) delete w.rules[k];
+  const deal = G.League.cbaCycle(w);
+  assert(deal && deal.start === s + 1 && lg.cba === deal, 'no new deal at CBA end');
+  const P = deal.params, r = G.CBA.rules(w, deal.start);
+  assert(Math.abs(r.tax / r.cap - P.taxRatio) < 0.002 && Math.abs(r.apron2 / r.cap - P.apron2Ratio) < 0.002, 'rules not derived from new ratios');
+  assert(P.taxRatio >= 1.14 && P.taxRatio <= 1.30 && P.apron1Ratio > P.taxRatio && P.apron2Ratio > P.apron1Ratio, 'ratios out of bounds/order');
+  for (let i = 0; i < 300; i++) { const t = G.League.stepTrend(w); assert(t.three >= 0.36 && t.three <= 0.50 && t.pace >= 0.95 && t.pace <= 1.05, 'trend out of bounds'); }
+  return `${deal.name}: tax ${(P.taxRatio * 100).toFixed(1)}% / aprons ${(P.apron1Ratio * 100).toFixed(1)}%·${(P.apron2Ratio * 100).toFixed(1)}% of cap, term to ${deal.end}`;
+});
+
 // ---------------------------------------------------------------- report
 (async () => {
 for (const t of asyncTests) { const t0 = Date.now(); try { const info = await t.fn(); results.push({ name: t.name, ok: true, info: info || '', ms: Date.now() - t0 }); } catch (e) { results.push({ name: t.name, ok: false, info: e.message, ms: Date.now() - t0 }); } }

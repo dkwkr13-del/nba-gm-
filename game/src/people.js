@@ -192,6 +192,8 @@
     } else if (sc.kind === 'trade-request') {
       if (key === 'A') { const t = world.teams[p.tid]; t.tradeBlock = [...new Set([p.id].concat(t.tradeBlock || []))]; p.mood.promise += 8; if (!p.tradeRequest.public) { p.tradeRequest.public = true; news(world, `${world.teams[p.tid].abbr}, ${p.name} 트레이드 요청 공식 인정 — 협상 시작`, { teams: [p.tid], tag: 'locker' }); } result = '요청을 수용하고 블록에 공개했습니다.'; }
       else if (key === 'C') { p.mood.promise -= 10; world.teams[p.tid].chemistry = clamp((world.teams[p.tid].chemistry || 60) - 5, 0, 100); result = `${p.name}의 요청을 거절했습니다. 관계가 악화되었습니다.`; }
+    } else if (sc.kind === 'rule-vote') {
+      result = key === 'A' ? '찬성 투표를 제출했습니다. 결과는 시즌 전환 시 집계됩니다.' : '반대 투표를 제출했습니다. 결과는 시즌 전환 시 집계됩니다.';
     } else if (sc.kind === 'owner-directive') {
       const d = (world.directives || []).find(x => x.id === sc.directive);
       if (key === 'A') { d.accepted = true; result = '지시를 수용했습니다.'; }

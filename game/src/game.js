@@ -84,6 +84,7 @@
     G.Owner.evaluateGM(world);
     G.AI.coachCarousel(world);
     G.History.archiveSeason(world);
+    if (G.League) G.League.seasonEnd(world);
     G.Draft.lotteryAndOrder(world);
     world.phase = 'draft';
     for (const tid of Object.keys(world.teams)) G.AI.assessStrategy(world, tid);
@@ -92,6 +93,7 @@
 
   function finishDraftAndRollover(world) {
     G.Draft.finishDraft(world);
+    if (G.League) G.League.rollover(world);
     G.Dev.rollover(world);
     world.phase = 'freeagency'; world.faDay = 0;
     G.AI.renounceHolds(world);

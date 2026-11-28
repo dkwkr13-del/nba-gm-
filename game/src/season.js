@@ -5,7 +5,7 @@
 
   const REG_DAYS = 172;
   function setupCalendar(world) {
-    world.calendar = { regDays: REG_DAYS, tradeDeadline: 106, allStar: 118, startDate: `${world.season - 1}-10-21` };
+    world.calendar = { regDays: REG_DAYS, tradeDeadline: (world.league && world.league.deadlineDay) || 106, allStar: 118, startDate: `${world.season - 1}-10-21` };
     world.schedule = makeSchedule(world);
     world.games = {};
     world.playoffs = null;

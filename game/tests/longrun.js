@@ -41,6 +41,7 @@ async function runSeed(seed) {
       hardCaps: notes.filter(n => n.includes('하드캡')).length, kickers: notes.filter(n => n.includes('키커')).length,
       requests: led.filter(e => e.kind === 'trade-request').length, discontent: led.filter(e => e.kind === 'discontent').length, auctions: led.filter(e => e.kind === 'auction').length,
       retirements: w.ledger.filter(e => e.kind === 'retire' && e.season === season).length,
+      rulesPassed: w.ledger.filter(e => e.kind === 'rule-vote' && e.season === season && e.result === 'passed').map(e => e.title), cbaNew: w.ledger.filter(e => e.kind === 'cba-new' && e.season === season).map(e => e.name), tenDays: led.filter(e => e.kind === 'ten-day').length, conversions: led.filter(e => e.kind === 'two-way-convert').length, eraThree: w.league ? +w.league.trend.three.toFixed(3) : null,
       turnoverInSeason: +(moved / prevTeam.size).toFixed(3), turnoverYear: +(movedOff / prevTeam.size).toFixed(3),
       players: Object.keys(w.players).length, saveMB: +(txt.length / 1e6).toFixed(2), gzMB: gz ? +(gz.length / 1e6).toFixed(3) : null,
       seconds: +((Date.now() - t0) / 1000).toFixed(1), valid: v.ok, errs: v.errs.slice(0, 2),
@@ -75,6 +76,8 @@ function analyse(rows) {
     declineSeasonsMedian: med(declines), declineEpisodes: declines.length,
     avg: { trades: avg('trades'), multi: avg('multi'), tpeUsed: avg('tpeUsed'), hardCaps: avg('hardCaps'), requests: avg('requests'), auctions: avg('auctions'), turnoverYear: avg('turnoverYear'), ppg: avg('ppg'), seconds: avg('seconds') },
     drift: { ovr: [first.avgOvr, last.avgOvr], age: [first.avgAge, last.avgAge], ppg: [first.ppg, last.ppg], tpaShare: [first.tpaShare, last.tpaShare] },
+    ppgRange: [Math.min(...rows.map(r => r.ppg)), Math.max(...rows.map(r => r.ppg))], tpaRange: [Math.min(...rows.map(r => r.tpaShare)), Math.max(...rows.map(r => r.tpaShare))],
+    rules: rows.flatMap(r => r.rulesPassed.map(t => `${r.season}:${t}`)), cbas: rows.flatMap(r => r.cbaNew.map(n => `${r.season}:${n}`)), tenDays: avg('tenDays'), conversions: avg('conversions'),
     save: { firstMB: first.saveMB, lastMB: last.saveMB, lastGzMB: last.gzMB, players: last.players },
     allValid: rows.every(r => r.valid),
   };
@@ -95,6 +98,7 @@ function analyse(rows) {
       ['시즌당 AI 거래 / 3구단', a => `${a.avg.trades} / ${a.avg.multi}`], ['시즌당 TPE 사용 / 하드캡', a => `${a.avg.tpeUsed} / ${a.avg.hardCaps}`], ['시즌당 트레이드 요청 / 영입전', a => `${a.avg.requests} / ${a.avg.auctions}`],
       ['연간 로스터 이동률', a => a.avg.turnoverYear], ['평균 득점 (첫→끝)', a => `${a.drift.ppg[0]} → ${a.drift.ppg[1]}`], ['평균 OVR (첫→끝)', a => `${a.drift.ovr[0]} → ${a.drift.ovr[1]}`],
       ['평균 나이 (첫→끝)', a => `${a.drift.age[0]} → ${a.drift.age[1]}`], ['3점 비중 (첫→끝)', a => `${a.drift.tpaShare[0]} → ${a.drift.tpaShare[1]}`],
+      ['득점 범위 (전 시즌)', a => `${a.ppgRange[0]} ~ ${a.ppgRange[1]}`], ['3점 비중 범위', a => `${a.tpaRange[0]} ~ ${a.tpaRange[1]}`], ['가결된 규정 개편', a => a.rules.join('; ') || '없음'], ['신규 CBA', a => a.cbas.join('; ') || '없음'], ['시즌당 10일 계약 / 투웨이 전환', a => `${a.tenDays} / ${a.conversions}`],
       ['세이브 (첫→끝, gzip)', a => `${a.save.firstMB} → ${a.save.lastMB}MB (${a.save.lastGzMB}MB)`], ['시즌당 처리 시간', a => `${a.avg.seconds}초`], ['무결성 전 시즌 통과', a => a.allValid ? '예' : '아니오']]
       .map(([k, f]) => `| ${k} | ${A.map(f).join(' | ')} |`), ''].join('\n');
   fs.writeFileSync(path.join(dir, 'longrun.md'), md);

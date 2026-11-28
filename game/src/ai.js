@@ -43,6 +43,7 @@
     if (world.day % 20 === 10) for (const tid of Object.keys(world.teams)) assessStrategy(world, tid);
     if (G.Market) G.Market.daily(world);
     if (G.People) G.People.daily(world);
+    if (G.Contracts) G.Contracts.daily(world);
     G.FA.aiExtensions(world);
     // in-season FA: fill short rosters with minimum deals
     if (world.day % 7 === 0) for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) fillRoster(world, tid, 13);
@@ -59,7 +60,7 @@
       let signed = false;
       for (const c of fa.slice(0, 25)) {
         const mn = CBA.minSalary(world, c.p.yos || 0, season);
-        const o = { id: nextId(world, 'O'), pid: c.p.id, tid, salaries: [mn], years: 1, startSeason: season, type: 'min', status: 'pending', day: world.day, faDay: world.faDay || 0 };
+        const o = { id: nextId(world, 'O'), pid: c.p.id, tid, salaries: [mn], years: 1, startSeason: season, type: 'min', status: 'pending', day: world.day, faDay: world.faDay || 0, nonGuaranteed: world.phase !== 'regular' }; // camp deals stay non-guaranteed until the guarantee date
         world.offers[o.id] = o;
         if (G.FA.sign(world, o)) { signed = true; break; }
       }

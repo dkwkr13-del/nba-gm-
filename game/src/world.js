@@ -242,6 +242,7 @@
   }
 
   function finishWorld(world, rng, opts) {
+    if (G.League) G.League.ensure(world);
     // calibrate attribute-derived tendencies to the real-record league means, then re-derive those players
     world.tendCal = P.calibrateTend(Object.values(world.players));
     for (const p of Object.values(world.players)) if (p.tend && p.tend.derived) p.tend = P.tendFromAttrs(p.attrs, p.pos, world.tendCal);

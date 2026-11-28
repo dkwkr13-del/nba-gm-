@@ -116,7 +116,7 @@
     // (no simulated league-wide style trend yet). Shares are renormalised afterwards.
     const after = meanOf(activePool());
     for (const p of evolved) {
-      for (const k of ANCHOR) p.tend[k] = Math.max(0, p.tend[k] - (after[k] - before[k]));
+      for (const k of ANCHOR) p.tend[k] = Math.max(0, p.tend[k] - (after[k] - (G.League ? G.League.anchorTarget(world, k, before[k]) : before[k])));
       const sh = p.tend.three + p.tend.rim + p.tend.short + p.tend.mid || 1;
       for (const k of ['three', 'rim', 'short', 'mid']) p.tend[k] = +(p.tend[k] / sh).toFixed(3);
     }
