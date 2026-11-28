@@ -1108,6 +1108,44 @@ test('User relocation branding & narrative: brand scene → fan-contest name →
   return `${oldCity} Kings → ${t.name} (fan contest); first-season beats ${beats}, old-city exhibition ✓`;
 });
 
+test('Expansion-club support: EXP exception above the cap (first 3 seasons only, apron-1 hard cap), lottery odds = worst team', () => {
+  const w = newWorld('expsup'); const lg = G.League.ensure(w);
+  const c = G.League.availableCities(w).slice(0, 2); const p = { id: 'RPS', key: 'expansion', title: 'x', effect: { expansion: c.map(x => x.abbr), meta: c }, season: w.season, effective: w.season + 1, status: 'passed', votes: { yes: 25 } };
+  lg.proposals.push(p); G.League.announceExpansion(w, p); G.League.runExpansion(w);
+  const tid = lg.expansion.teams[0], t = w.teams[tid]; const season = w.season + 1;
+  const r = G.CBA.rules(w, season);
+  // push payroll just above the cap with MLE already used, then offer a mid-level-sized deal
+  t.exceptionsUsed[season] = { mle: r.ntmle, bae: true };
+  const fa = w.freeAgents.map(id => w.players[id]).find(q => q.status === 'fa');
+  const pay = G.CBA.payroll(w, tid, season); const filler = Math.max(0, r.cap - pay + 1e6);
+  t.deadMoney.push({ season, amount: filler, note: 'test filler' });
+  const offer = { tid, pid: fa.id, years: 2, salaries: [Math.round(r.ntmle * 0.8), Math.round(r.ntmle * 0.84)], startSeason: season, type: 'standard' };
+  const v = G.CBA.validateSigning(w, tid, fa.id, offer);
+  assert(v.exception === 'EXP' && v.hardCap && v.hardCap.level === 'apron1', 'EXP not offered: ' + v.exception + ' ' + v.errors.join(';'));
+  t.expansion = season - 3; const v2 = G.CBA.validateSigning(w, tid, fa.id, offer);
+  assert(v2.exception !== 'EXP', 'EXP still offered after 3 seasons');
+  return `EXP ${G.util.fmtM(offer.salaries[0])} over cap (payroll ${G.util.fmtM(v.post)}), expires after 3 seasons`;
+});
+
+test('Mailbox: letters from owner/league/staff mirror notices & scenes once, keep actions, survive save, migrate old saves without replay', () => {
+  const w = newWorld('mail');
+  const subj = w.mail.items.map(m => m.subject);
+  assert(subj.includes('부임을 환영합니다') && subj.some(s => s.includes('시즌 목표')), 'no welcome/goals letters: ' + subj.join(','));
+  const sc = G.People.addScene(w, { kind: 'owner-directive', directive: 'D1', title: '구단주 지시 — 테스트', lines: ['구단주: "테스트"'], options: [{ key: 'A', label: '수용' }, { key: 'B', label: '반대' }] });
+  G.util.news(w, '[사무국] 테스트 공지 — 리그 규정 안내', { tag: 'league', important: true });
+  G.util.news(w, '평범한 경기 결과', { tag: 'game' });
+  G.Mail.sync(w); G.Mail.sync(w);
+  const m1 = w.mail.items.filter(m => m.action && m.action.a === 'scene' && m.action.id === sc.id);
+  assert(m1.length === 1 && m1[0].cat === 'owner', 'scene letter missing/duplicated');
+  assert(w.mail.items.filter(m => m.subject.includes('테스트 공지')).length === 1, 'league memo missing/duplicated');
+  assert(!w.mail.items.some(m => m.subject.includes('평범한')), 'routine news leaked into mail');
+  startSeason(w); G.Game.advance(w, { days: 40 });
+  const cats = {}; for (const m of w.mail.items) cats[m.cat] = (cats[m.cat] || 0) + 1;
+  const w2 = G.Save.deserialize(G.Save.serialize(w)); assert(w2.mail.items.length === w.mail.items.length, 'mail lost on save');
+  const n0 = w2.mail.items.length; delete w2.mail; G.Mail.sync(w2); assert(w2.mail.items.length <= 2, 'old notices replayed on migration: ' + w2.mail.items.length);
+  return `${n0} letters after 40 days: ${JSON.stringify(cats)}; unread ${G.Mail.unread(w)}`;
+});
+
 test('Expansion: vote → expansion draft (8 protected, ≤1 per team) → 32-team realigned league plays a full season, 64-pick draft, valid & saved', () => {
   const w = newWorld('exp'); const lg = G.League.ensure(w);
   const ex = G.League.EXPANSION_POOL.slice(0, 2).map(x => x.abbr);
@@ -1131,7 +1169,9 @@ test('Expansion: vote → expansion draft (8 protected, ≤1 per team) → 32-te
   G.Season.setupCalendar(w); startSeason(w);
   const s = schedStats(w); assert(s.gp.every(x => x === 82) && s.clash === 0, 'schedule ' + Math.min(...s.gp) + '-' + Math.max(...s.gp));
   let g = 0; while (w.phase !== 'draft' && g++ < 100) G.Game.advance(w, { until: 'playoffs-end' });
-  assert(w.draft && w.draft.order.length === 64 && w.draft.lottery.length === 16, `draft ${w.draft && w.draft.order.length} / lottery ${w.draft && w.draft.lottery.length}`);
+  assert(w.draft && w.draft.order.length === 66 && w.draft.lottery.length === 16, `draft ${w.draft && w.draft.order.length} / lottery ${w.draft && w.draft.lottery.length}`);
+  assert(w.draft.order.filter(x => /추가/.test(x.note || '')).length === 2 && w.draft.order.slice(-2).every(x => ex.includes(x.original)), 'extra 2nd-round picks not at end of round');
+  assert(w.draft.lottery.filter(x => ex.includes(x.tid)).every(x => x.boost), 'expansion lottery boost missing');
   G.Game.advance(w, { until: 'event' }); while (w.phase === 'freeagency') G.Game.advance(w, { until: 'event' });
   const v = G.Validate.full(w); assert(v.ok, v.errs.slice(0, 3).join(';'));
   const w2 = G.Save.deserialize(G.Save.serialize(w)); assert(Object.keys(w2.teams).length === 32 && w2.teams[ex[0]].expansion, 'save lost expansion');

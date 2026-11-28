@@ -73,7 +73,7 @@
         <div class="kpi"><div class="k">구단주 신뢰</div><div class="v">${w.gm.ownerTrust}</div><div class="s">목표 ${t.goals ? t.goals.wins + '승' : '—'}</div></div>
       </div>
       <div class="grid two">
-        <section class="panel"><header><h3>알림·결정 대기</h3><button class="btn sm" data-a="nav" data-v="inbox">협상함</button></header>
+        <section class="panel"><header><h3>알림·결정 대기</h3><div class="row"><button class="btn sm" data-a="nav" data-v="mail">수신함${G.Mail && G.Mail.unread(w) ? ` (${G.Mail.unread(w)})` : ''}</button><button class="btn sm" data-a="nav" data-v="inbox">협상함</button></div></header>
           ${inbox.length ? inbox.map(i => `<div class="row"><span class="chip ${i.stop ? 'warn' : ''}">${esc(kindKo(i.kind))}</span><span>${esc(i.text)}</span><span class="spacer"></span>${inboxAction(i)}</div>`).join('') : '<p class="note">새 알림이 없습니다.</p>'}
         </section>
         <section class="panel"><header><h3>최근 소식</h3><button class="btn sm" data-a="nav" data-v="news">전체</button></header>${UI.newsFeed(w.news.filter(n => n.teams.includes(w.userTid) || n.important), 10)}</section>
@@ -342,4 +342,28 @@
     return `<div class="mh"><h2>${UI.abbr(g.away)} ${g.as} @ ${UI.abbr(g.home)} ${g.hs}${g.ot ? ` · ${g.ot}OT` : ''}</h2><span class="spacer"></span><button class="btn" data-a="close-modal">닫기</button></div>
       <p class="note">쿼터: ${UI.abbr(g.away)} ${g.quarters[1].join(' / ')} · ${UI.abbr(g.home)} ${g.quarters[0].join(' / ')} · 기록 검증 ${errs.length ? `<span class="err">${esc(errs.join(', '))}</span>` : '<span class="ok">통과</span>'}</p>${tbl(1, g.away)}${tbl(0, g.home)}`;
   }
+
+  // ---------------- Mailbox (수신함)
+  V.mail = w => {
+    G.Mail.sync(w);
+    const mb = G.Mail.box(w), cat = S.mailCat || 'all';
+    const vis = mb.items.filter(m => cat === 'archived' ? m.archived : !m.archived && (cat === 'all' || (cat === 'star' ? m.star : cat === 'unread' ? !m.read : m.cat === cat))).slice().reverse();
+    const count = c => mb.items.filter(m => !m.archived && !m.read && (c === 'all' || m.cat === c)).length;
+    const sel = mb.items.find(m => m.id === S.mailSel) || null;
+    const when = m => { let d = ''; try { d = m.day >= 0 && w.calendar ? G.Season.dateOf(w, m.day).slice(5) : (G.Game.PHASE_KO[m.phase] || ''); } catch (e) { d = ''; } return `${seasonLabel(m.season)} ${d}`; };
+    const tabs = [['all', '전체'], ['unread', '안 읽음'], ['star', '별표'], ...Object.entries(G.Mail.CATS), ['archived', '보관함']];
+    const list = vis.slice(0, 150).map(m => `<button class="mrow ${m.read ? '' : 'unread'} ${sel && sel.id === m.id ? 'on' : ''}" data-a="mail-open" data-id="${m.id}"><span class="mdot" aria-hidden="true"></span><span class="mfrom">${esc(m.from.name || '')}${m.star ? ' ★' : ''}</span><span class="msub">${m.important ? '<b>' : ''}${esc(m.subject || '')}${m.important ? '</b>' : ''}</span><span class="mmeta"><span class="chip">${esc(G.Mail.CATS[m.cat] || m.cat)}</span> ${esc(when(m))}</span></button>`).join('');
+    const act = sel && sel.action ? (sel.action.a === 'scene' ? ((w.scenes || []).some(s => s.id === sel.action.id && s.status === 'open') ? `<button class="btn pri" data-a="scene" data-id="${sel.action.id}">${esc(sel.action.label || '장면 열기')}</button>` : '<span class="chip good">처리 완료</span>') : `<button class="btn pri" data-a="nav" data-v="${sel.action.v}">${esc(sel.action.label || '이동')}</button>`) : '';
+    const reader = sel ? `<article class="mread"><header><h3>${esc(sel.subject || '')}</h3><div class="note">${esc(sel.from.name || '')}${sel.from.role ? ` · ${esc(sel.from.role)}` : ''} · ${esc(G.Mail.CATS[sel.cat] || '')} · ${esc(when(sel))}</div></header>${sel.body.map(l => l ? `<p>${esc(l)}</p>` : '<br>').join('')}<div class="row">${act}<button class="btn sm" data-a="mail-star" data-id="${sel.id}">${sel.star ? '별표 해제' : '별표'}</button><button class="btn sm" data-a="mail-archive" data-id="${sel.id}">${sel.archived ? '보관 해제' : '보관'}</button><button class="btn sm" data-a="mail-unread" data-id="${sel.id}">안 읽음으로</button></div></article>` : '<p class="note">왼쪽 목록에서 편지를 고르세요.</p>';
+    return `${UI.head('수신함', '구단주, 선수·에이전트, 리그 사무국, 스태프, 타 구단, 지역 사회가 보낸 편지입니다. 결정이 필요한 편지에는 바로 가는 버튼이 있습니다.')}
+      <div class="row wrap">${tabs.map(([k, l]) => { const c = ['all', ...Object.keys(G.Mail.CATS)].includes(k) ? count(k) : 0; return `<button class="btn sm ${cat === k ? 'pri' : ''}" data-a="mail-cat" data-v="${k}">${l}${c ? ` <span class="badge">${c}</span>` : ''}</button>`; }).join('')}<span class="spacer"></span><button class="btn sm" data-a="mail-readall">모두 읽음</button></div>
+      <div class="mailgrid"><section class="panel mlist">${list || '<p class="note">편지가 없습니다.</p>'}</section><section class="panel">${reader}</section></div>`;
+  };
+  const MB = () => G.Mail.box(W());
+  UI.on('mail-open', d => { const m = MB().items.find(x => x.id === d.id); if (m) { m.read = true; S.mailSel = m.id; } UI.render(); });
+  UI.on('mail-cat', d => { S.mailCat = d.v; UI.render(); });
+  UI.on('mail-star', d => { const m = MB().items.find(x => x.id === d.id); if (m) m.star = !m.star; UI.render(); });
+  UI.on('mail-archive', d => { const m = MB().items.find(x => x.id === d.id); if (m) { m.archived = !m.archived; m.read = true; } UI.render(); });
+  UI.on('mail-unread', d => { const m = MB().items.find(x => x.id === d.id); if (m) m.read = false; S.mailSel = null; UI.render(); });
+  UI.on('mail-readall', () => { const c = S.mailCat || 'all'; for (const m of MB().items) if (!m.archived && (c === 'all' || m.cat === c || c === 'unread')) m.read = true; UI.render(); });
 })(globalThis.NBAGM = globalThis.NBAGM || {});

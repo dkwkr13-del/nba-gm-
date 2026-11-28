@@ -17,6 +17,7 @@
  "people.js",
  "league.js",
  "franchise.js",
+ "mail.js",
  "contracts.js",
  "ai.js",
  "history.js",

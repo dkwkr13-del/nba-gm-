@@ -170,6 +170,22 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
 .hb-f{display:block;height:100%;background:var(--accent);border-radius:0 4px 4px 0;min-width:4px}
 .hb:hover .hb-f{filter:brightness(1.15)}
 .hb-v{font-size:12px;color:var(--fg);text-align:right}
+
+.mailgrid{display:grid;grid-template-columns:minmax(260px,380px) 1fr;gap:12px;margin-top:10px;align-items:start}
+.mlist{max-height:70vh;overflow:auto;padding:4px}
+.mrow{display:grid;grid-template-columns:10px 1fr;grid-template-areas:"dot from" "dot sub" "dot meta";gap:2px 8px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:8px;color:var(--muted);cursor:pointer;font:inherit}
+.mrow:hover{background:var(--panel2)}
+.mrow.on{background:var(--panel2);box-shadow:inset 3px 0 0 var(--accent)}
+.mrow .mdot{grid-area:dot;width:8px;height:8px;border-radius:50%;margin-top:6px;background:transparent}
+.mrow.unread .mdot{background:var(--accent)}
+.mrow.unread .mfrom,.mrow.unread .msub{color:var(--fg)}
+.mfrom{grid-area:from;font-size:12px}
+.msub{grid-area:sub;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mmeta{grid-area:meta;font-size:11px;color:var(--dim)}
+.mread h3{margin:0 0 4px}
+.mread p{margin:8px 0;line-height:1.6}
+.row.wrap{flex-wrap:wrap}
+@media (max-width:760px){.mailgrid{grid-template-columns:1fr}.mlist{max-height:45vh}}
 </style>
 <div id="root"><p style="padding:24px">불러오는 중…</p></div>
 <script src="app.js"></script>

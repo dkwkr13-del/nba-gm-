@@ -312,7 +312,7 @@
 
   function pickLabel(world, k) {
     const orig = world.teams[k.original] ? world.teams[k.original].abbr : k.original;
-    return `${k.year} ${k.round}R (${orig})${k.protection ? ` Top-${k.protection} 보호` : ''}`;
+    return `${k.year} ${k.round}R${k.extra ? '(추가)' : ''} (${orig})${k.protection ? ` Top-${k.protection} 보호` : ''}`;
   }
 
   // ---- Signing validation (FA / re-sign / exceptions). Returns {ok, errors, exception, hardCap}
@@ -350,6 +350,8 @@
       if (pay <= r.apron1 && first <= r.ntmle - (used.mle || 0) && post <= r.apron1) { exception = 'NT-MLE'; hardCap = { level: 'apron1', reason: '비납세자 MLE 사용' }; }
       else if (pay <= r.apron2 && first <= r.tpmle - (used.mle || 0) && post <= r.apron2) { exception = 'TP-MLE'; hardCap = { level: 'apron2', reason: '납세자 MLE 사용' }; }
       else if (pay <= r.apron1 && first <= r.bae && !used.bae && post <= r.apron1) { exception = 'BAE'; hardCap = { level: 'apron1', reason: 'BAE 사용' }; }
+      // expansion-club exception (game rule, first three seasons): one more NT-MLE-sized slot, hard-capped at the first apron
+      else if (t.expansion && season - t.expansion < 3 && post <= r.apron1 && first <= r.ntmle - (used.exp || 0)) { exception = 'EXP'; hardCap = { level: 'apron1', reason: '확장팀 특례 사용' }; }
     }
     if (!exception) errors.push(`캡 여유 부족 — 사용 가능한 예외가 없습니다 (계약 후 페이롤 ${fmtM(post)}${holds ? ` + 캡홀드 ${fmtM(holds)}` : ''}, 캡 ${fmtM(r.cap)}).`);
     if (t.hardCap && t.hardCap.season === season) {

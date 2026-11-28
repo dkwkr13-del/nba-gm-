@@ -295,6 +295,7 @@
       t.finances.cash = 150e6; t.virtual = true;
       if (G.Franchise) t.arena = G.Franchise.makeArena(world, t, { built: from, condition: 96, leaseEnd: from + 25, publicShare: 0.55, salt: 'exp' });
       G.World.addPicks(world, t.tid, from, from + 6);
+      for (let y = from; y < from + 2; y++) { const id = `K${y}-2X-${t.tid}`; world.picks[id] = { id, year: y, round: 2, original: t.tid, owner: t.tid, protection: null, used: false, extra: true, note: '확장팀 추가 2라운드' }; }
       ex.teams.push(t.tid);
       if (m.left) lg.vacated = (lg.vacated || []).filter(v => v.city !== m.city);
       franchiseLog(world, { kind: 'expansion', tid: t.tid, text: `${t.name} 창단${m.left ? ` — ${m.city}, ${world.season - m.left}년 만의 귀환` : ''}` });

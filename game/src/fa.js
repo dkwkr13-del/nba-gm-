@@ -81,6 +81,7 @@
     world.teamRoster[o.tid].push(p.id);
     const t = world.teams[o.tid];
     if (v.exception === 'NT-MLE' || v.exception === 'TP-MLE') { t.exceptionsUsed[o.startSeason] = t.exceptionsUsed[o.startSeason] || {}; t.exceptionsUsed[o.startSeason].mle = (t.exceptionsUsed[o.startSeason].mle || 0) + o.salaries[0]; }
+    if (v.exception === 'EXP') { t.exceptionsUsed[o.startSeason] = t.exceptionsUsed[o.startSeason] || {}; t.exceptionsUsed[o.startSeason].exp = (t.exceptionsUsed[o.startSeason].exp || 0) + o.salaries[0]; }
     if (v.exception === 'BAE') { t.exceptionsUsed[o.startSeason] = t.exceptionsUsed[o.startSeason] || {}; t.exceptionsUsed[o.startSeason].bae = true; }
     if (v.hardCap && !(t.hardCap && t.hardCap.season === o.startSeason)) t.hardCap = { season: o.startSeason, ...v.hardCap };
     o.status = 'accepted'; o.exception = v.exception;

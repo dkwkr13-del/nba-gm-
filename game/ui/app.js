@@ -40,7 +40,7 @@
 
   // ---------- navigation
   const NAV = [
-    ['운영', [['home', 'GM 홈'], ['owner', '구단주·목표'], ['roster', '로스터'], ['coach', '감독·전술'], ['staff', '스태프·스카우팅'], ['health', '건강·의료']]],
+    ['운영', [['home', 'GM 홈'], ['mail', '수신함'], ['owner', '구단주·목표'], ['roster', '로스터'], ['coach', '감독·전술'], ['staff', '스태프·스카우팅'], ['health', '건강·의료']]],
     ['거래', [['trade', '트레이드 센터'], ['inbox', '협상함'], ['fa', 'FA 시장'], ['cap', '계약·샐러리캡'], ['draft', '드래프트·픽 보드']]],
     ['리그', [['season', '경기·시즌'], ['players', '선수 데이터베이스'], ['compare', '선수 비교'], ['world', '리그 월드'], ['news', '뉴스'], ['history', '역사']]],
     ['기록', [['career', 'GM 커리어'], ['log', '결정 로그'], ['settings', '저장·설정']]],
@@ -50,7 +50,8 @@
   function topBar() {
     const t = W.teams[W.userTid];
     const st = CBA.capStatus(W, W.userTid);
-    const unread = W.inbox.filter(i => !i.read).length;
+    if (G.Mail) G.Mail.sync(W);
+    const unread = G.Mail ? G.Mail.unread(W) : W.inbox.filter(i => !i.read).length;
     const phase = G.Game.PHASE_KO[W.phase] || W.phase;
     return `<header class="top">
       <div class="brand">FRANCHISE ARCHITECT <small>${esc(t.name)}</small></div>
@@ -62,7 +63,7 @@
         <div class="cell"><span class="k">페이롤</span><span class="v">${fmtM(st.payroll)}</span></div>
         <div class="cell"><span class="k">구단주 신뢰</span><span class="v">${W.gm.ownerTrust}</span></div>
       </div>
-      <div class="controls">${simControls()}<button class="btn" data-a="nav" data-v="inbox">알림 ${unread ? `<span class="badge">${unread}</span>` : ''}</button></div>
+      <div class="controls">${simControls()}<button class="btn" data-a="nav" data-v="mail">수신함 ${unread ? `<span class="badge">${unread}</span>` : ''}</button></div>
     </header>`;
   }
 

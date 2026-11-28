@@ -59,7 +59,9 @@
     const lotteryTeams = stand.filter(r => !playoffTeams.has(r.tid)).map(r => r.tid);
     const others = stand.filter(r => playoffTeams.has(r.tid)).map(r => r.tid);
     const odds = (world.league && world.league.lotteryOdds) || LOTTERY_ODDS;
-    const pool = lotteryTeams.map((tid, i) => ({ tid, w: odds[i] || 5, pre: i + 1 }));
+    // expansion clubs: in their first two drafts they get the best lottery odds regardless of record (game rule)
+    const young = tid => { const t = world.teams[tid]; return t && t.expansion && world.season - t.expansion <= 1; };
+    const pool = lotteryTeams.map((tid, i) => ({ tid, w: young(tid) ? Math.max(odds[i] || 5, odds[0]) : (odds[i] || 5), pre: i + 1, boost: young(tid) }));
     const winners = [];
     for (let k = 0; k < 4; k++) {
       const left = pool.filter(x => !winners.includes(x));
@@ -67,11 +69,13 @@
     }
     const rest = pool.filter(x => !winners.includes(x)).sort((a, b) => a.pre - b.pre);
     const r1 = winners.concat(rest).map(x => x.tid).concat(others);
-    const lottery = winners.concat(rest).map((x, i) => ({ tid: x.tid, pre: x.pre, post: i + 1 }));
+    const lottery = winners.concat(rest).map((x, i) => ({ tid: x.tid, pre: x.pre, post: i + 1, boost: !!x.boost }));
     const r2 = stand.map(r => r.tid);
     const order = [];
     r1.forEach((tid, i) => order.push(slot(world, tid, 1, i + 1)));
     r2.forEach((tid, i) => order.push(slot(world, tid, 2, i + 1 + r1.length)));
+    // supplemental 2nd-round picks granted to expansion clubs (K{year}-2X-{tid}) go to the end of the round
+    for (const k of Object.values(world.picks)) if (k.year === world.season && k.extra && !k.used && world.teams[k.original]) order.push({ overall: order.length + 1, round: 2, original: k.original, owner: world.teams[k.owner] ? k.owner : k.original, pickId: k.id, note: '확장팀 추가 2라운드 지명권' });
     world.draft = { year: world.season, order, lottery, cursor: 0, results: [] };
     const jumps = lottery.filter(x => x.post < x.pre).map(x => `${world.teams[x.tid].abbr} ${x.pre}→${x.post}`);
     news(world, `${world.season} 드래프트 로터리: 1순위 ${world.teams[r1[0]].name}${jumps.length ? ' · 상승: ' + jumps.join(', ') : ''}`, { tag: 'draft', important: true });
