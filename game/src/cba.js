@@ -251,7 +251,8 @@
       if (postStd > maxStandard(world)) errors.push(`${t.abbr}: 거래 후 정규 로스터 ${postStd}명 (최대 ${maxStandard(world)}명). 먼저 선수를 방출하세요.`);
       if (postStd < 12) warnings.push(`${t.abbr}: 거래 후 정규 로스터 ${postStd}명 — 최소 인원(14명, 2주 유예 13명)을 채워야 합니다.`);
       // Stepien rule on the post-trade pick ownership
-      const st = stepienCheck(world, tid, outgoing[tid].picks, incoming[tid].picks);
+      // Stepien can only change when this team's pick holdings change (perf: skip the league-wide pick scan otherwise)
+      const st = outgoing[tid].picks.length || incoming[tid].picks.length ? stepienCheck(world, tid, outgoing[tid].picks, incoming[tid].picks) : null;
       if (st) errors.push(`${t.abbr}: ${st}`);
       report[tid] = { pre, post, out, inn, allowedIn: isFinite(allowedIn) ? allowedIn : null, rule, postStd, tpeUse, hardCapTrigger, kickers: incoming[tid].kickers || [], tpeCreate: out > inn && post > r.cap && world.phase !== 'playoffs' ? out - inn : 0, tpeAggregated: outgoing[tid].players.length > 1 };
     }
