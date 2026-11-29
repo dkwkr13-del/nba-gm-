@@ -49,7 +49,7 @@
   // The league target for 3PA share follows a slow random walk (era drift) with reversion toward 0.43, bounded to [0.36, 0.50].
   function stepTrend(world) {
     const rng = G.rngOf(world), t = L(world).trend;
-    t.three = clamp(t.three + rng.normal(0, 0.006) + (0.425 - t.three) * 0.1, 0.36, 0.50); // no built-in upward drift: the shot-diet model already adds ≈+0.02 on top (v0.23)
+    t.three = clamp(t.three + rng.normal(0, 0.006) + (0.435 - t.three) * 0.1, 0.36, 0.50); // no built-in upward drift: the shot-diet model already adds ≈+0.02 on top (v0.23)
     t.pace = clamp(t.pace + rng.normal(0, 0.006) + (1 - t.pace) * 0.15, 0.95, 1.05);
     L(world).eras.push({ season: world.season, three: +t.three.toFixed(3), pace: +t.pace.toFixed(3), off: +t.off.toFixed(3), threeLine: +t.threeLine.toFixed(3) });
     if (L(world).eras.length > 80) L(world).eras.shift();

@@ -1373,11 +1373,11 @@ test('Offseason plan check after the deadline: contend plan with a losing pace /
   return `rebuild plan + traded 1st → trust ${t0}→${w.gm.ownerTrust}`;
 });
 
-test('Three-point era: league target mean-reverts around 0.425 without upward drift (100 simulated seasons)', () => {
+test('Three-point era: league target mean-reverts around 0.435 without upward drift (100 simulated seasons)', () => {
   const w = newWorld('three'); const lg = G.League.ensure(w); const xs = [];
   for (let i = 0; i < 100; i++) { G.League.stepTrend(w); xs.push(lg.trend.three); }
   const m = xs.slice(20).reduce((a, b) => a + b, 0) / 80;
-  assert(m > 0.405 && m < 0.445 && Math.max(...xs) < 0.48, `mean ${m.toFixed(3)} max ${Math.max(...xs).toFixed(3)}`);
+  assert(m > 0.415 && m < 0.455 && Math.max(...xs) < 0.49, `mean ${m.toFixed(3)} max ${Math.max(...xs).toFixed(3)}`);
   return `target mean ${m.toFixed(3)}, range ${Math.min(...xs).toFixed(3)}–${Math.max(...xs).toFixed(3)}`;
 });
 
