@@ -123,8 +123,13 @@
     // League-norm anchor: individual tendencies evolve, but the league-wide mean of each tendency is held constant
     // (no simulated league-wide style trend yet). Shares are renormalised afterwards.
     const after = meanOf(activePool());
+    // realised-share feedback (v0.23): the in-game 3PA share also depends on rotations, coaches and incoming classes, so the
+    // mean tendency is steered by last season's measured share vs. the era target (≤ ±0.012 per season), not by the mean alone
+    const lastSum = world.history && world.history.seasons.length ? world.history.seasons[world.history.seasons.length - 1] : null;
+    const eraT = G.League ? G.League.ensure(world).trend.three : null;
+    const fb = lastSum && eraT != null && typeof lastSum.tpaShare === 'number' ? clamp(eraT - lastSum.tpaShare, -0.012, 0.012) : 0;
     for (const p of evolved) {
-      for (const k of ANCHOR) p.tend[k] = Math.max(0, p.tend[k] - (after[k] - (G.League ? G.League.anchorTarget(world, k, before[k]) : before[k])));
+      for (const k of ANCHOR) p.tend[k] = Math.max(0, p.tend[k] - (after[k] - (k === 'three' && fb ? before[k] + fb : (G.League ? G.League.anchorTarget(world, k, before[k]) : before[k]))));
       const sh = p.tend.three + p.tend.rim + p.tend.short + p.tend.mid || 1;
       for (const k of ['three', 'rim', 'short', 'mid']) p.tend[k] = +(p.tend[k] / sh).toFixed(3);
     }

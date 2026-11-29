@@ -1955,8 +1955,13 @@
     // League-norm anchor: individual tendencies evolve, but the league-wide mean of each tendency is held constant
     // (no simulated league-wide style trend yet). Shares are renormalised afterwards.
     const after = meanOf(activePool());
+    // realised-share feedback (v0.23): the in-game 3PA share also depends on rotations, coaches and incoming classes, so the
+    // mean tendency is steered by last season's measured share vs. the era target (≤ ±0.012 per season), not by the mean alone
+    const lastSum = world.history && world.history.seasons.length ? world.history.seasons[world.history.seasons.length - 1] : null;
+    const eraT = G.League ? G.League.ensure(world).trend.three : null;
+    const fb = lastSum && eraT != null && typeof lastSum.tpaShare === 'number' ? clamp(eraT - lastSum.tpaShare, -0.012, 0.012) : 0;
     for (const p of evolved) {
-      for (const k of ANCHOR) p.tend[k] = Math.max(0, p.tend[k] - (after[k] - (G.League ? G.League.anchorTarget(world, k, before[k]) : before[k])));
+      for (const k of ANCHOR) p.tend[k] = Math.max(0, p.tend[k] - (after[k] - (k === 'three' && fb ? before[k] + fb : (G.League ? G.League.anchorTarget(world, k, before[k]) : before[k]))));
       const sh = p.tend.three + p.tend.rim + p.tend.short + p.tend.mid || 1;
       for (const k of ['three', 'rim', 'short', 'mid']) p.tend[k] = +(p.tend[k] / sh).toFixed(3);
     }
@@ -5285,8 +5290,9 @@
       (g.results = g.results || []).push({ season: world.season, tid, score: +(pct - exp).toFixed(3) }); if (g.results.length > 12) g.results.shift();
       g.tenure = (g.tenure || 0) + 1;
       const recent = g.results.filter(x => x.tid === tid).slice(-3);
-      const bad = recent.filter(x => x.score < -0.07).length;
-      if (g.tenure >= 3 && bad >= 2 && rng.chance(0.35 + (1 - t.owner.patience) * 0.35)) moves.push(tid);
+      const bad = recent.filter(x => x.score < -0.05).length;
+      // fired after repeated shortfalls (owner patience matters), or leaves for other reasons (≈3%/season)
+      if ((g.tenure >= 2 && bad >= 2 && rng.chance(0.45 + (1 - t.owner.patience) * 0.4)) || (g.tenure >= 2 && rng.chance(0.03))) moves.push(tid);
     }
     for (const tid of moves) {
       const t = world.teams[tid], old = world.gms[t.gmId];

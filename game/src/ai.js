@@ -282,8 +282,9 @@
       (g.results = g.results || []).push({ season: world.season, tid, score: +(pct - exp).toFixed(3) }); if (g.results.length > 12) g.results.shift();
       g.tenure = (g.tenure || 0) + 1;
       const recent = g.results.filter(x => x.tid === tid).slice(-3);
-      const bad = recent.filter(x => x.score < -0.07).length;
-      if (g.tenure >= 3 && bad >= 2 && rng.chance(0.35 + (1 - t.owner.patience) * 0.35)) moves.push(tid);
+      const bad = recent.filter(x => x.score < -0.05).length;
+      // fired after repeated shortfalls (owner patience matters), or leaves for other reasons (≈3%/season)
+      if ((g.tenure >= 2 && bad >= 2 && rng.chance(0.45 + (1 - t.owner.patience) * 0.4)) || (g.tenure >= 2 && rng.chance(0.03))) moves.push(tid);
     }
     for (const tid of moves) {
       const t = world.teams[tid], old = world.gms[t.gmId];
