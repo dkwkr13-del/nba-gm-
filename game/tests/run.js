@@ -1276,6 +1276,22 @@ test('GM network: styles from risk/philosophy change acceptance margins and call
   return `styles ${[...styles].join('/')}; margin aggressive ${mAgg.toFixed(3)} vs conservative ${mCon.toFixed(3)}; call weight ×${(w1 / w0).toFixed(2)} at rel +3${t ? '; rejection logged' : ''}`;
 });
 
+test('Season recap: owner/coach/captain/media letters + GM report card (performance, money, communication, promises, locker room, media)', () => {
+  const w = newWorld('recap', 'NYK'); startSeason(w); G.Game.advance(w, { days: 30 });
+  // answer one reply letter, leave another unanswered, keep one promise
+  const mk = (d) => G.Mail.send(w, { cat: 'market', subject: 'x', replyKind: 'inquiry', data: { pid: w.teamRoster[w.userTid][0], buyer: Object.keys(w.teams).find(t => t !== w.userTid) }, expires: { season: w.season, day: w.day + d }, defaultKey: 'B', replies: [{ key: 'A', label: 'a' }, { key: 'B', label: 'b' }, { key: 'C', label: 'c' }] });
+  const a = mk(5); G.Mail.reply(w, a.id, 'C'); mk(1);
+  let g = 0; while (w.phase !== 'draft' && g++ < 200) G.Game.advance(w, { until: 'playoffs-end' });
+  const S = w.season, recap = w.mail.items.filter(m => m.season === S && /돌아보며|시즌 결산|주장으로서|시즌 총평|GM 성적표/.test(m.subject));
+  assert(recap.length === 5, 'recap letters: ' + recap.map(m => m.subject).join(' | '));
+  const card = recap.find(m => m.card); assert(card && card.card.rows.length === 6 && /^[ABCDF]$/.test(card.card.overall), 'report card missing');
+  const comm = card.card.rows.find(r => r.k === '소통'); assert(/직접 답장 1/.test(comm.detail), 'communication not counted: ' + comm.detail);
+  assert(w.gm.reportCards.length === 1 && w.gm.reportCards[0].season === S, 'card not archived for the career page');
+  G.Mail.sync(w); assert(w.mail.items.filter(m => m.card && m.season === S).length === 1, 'recap duplicated');
+  const w2 = G.Save.deserialize(G.Save.serialize(w)); assert(w2.gm.reportCards.length === 1 && w2.mail.items.some(m => m.card), 'report card lost on save');
+  return `overall ${card.card.overall} (${card.card.gpa}) · ${card.card.rows.map(r => r.k + ' ' + r.grade).join(', ')}`;
+});
+
 test('Expansion: vote → expansion draft (8 protected, ≤1 per team) → 32-team realigned league plays a full season, 64-pick draft, valid & saved', () => {
   const w = newWorld('exp'); const lg = G.League.ensure(w);
   const ex = G.League.EXPANSION_POOL.slice(0, 2).map(x => x.abbr);
