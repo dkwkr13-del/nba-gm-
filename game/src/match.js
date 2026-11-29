@@ -125,6 +125,9 @@
       const margin = Math.abs(H.score - A.score);
       const late = period >= 4 && clock < 300 && margin <= 10;
       const blowout = period >= 4 && clock < 420 && margin >= 22;
+      // substitution decisions happen at dead balls, not every trip: re-evaluate at most every 24 game seconds (closing time and forced subs excepted)
+      if (!force && !late && S.lastSubT != null && gameTime - S.lastSubT < 24) return;
+      S.lastSubT = gameTime;
       const elapsed = gameTime;
       const horizon = Math.min(totalTime, elapsed + 150);
       let avail = S.players.filter(x => !x.out);
@@ -132,7 +135,7 @@
       if (avail.length < 5) avail = S.players.slice();
       let cand;
       if (late) {
-        cand = avail.slice().sort((a, b) => (b.rating * eff(b) - b.fouls * 0.5) - (a.rating * eff(a) - a.fouls * 0.5));
+        cand = avail.map(x => [x, x.rating * eff(x) - x.fouls * 0.5]).sort((a, b) => b[1] - a[1]).map(z => z[0]); // key computed once per player
       } else {
         const owed = x => {
           let o = x.target * horizon / totalTime - x.played;
@@ -142,7 +145,7 @@
           if (blowout) o = x.starter ? -999 : o + 200 + (x.target < 600 ? 150 : 0);
           return o + (x.onFloor ? 45 : 0); // hysteresis keeps stints realistic
         };
-        cand = avail.slice().sort((a, b) => owed(b) - owed(a));
+        cand = avail.map(x => [x, owed(x)]).sort((a, b) => b[1] - a[1]).map(z => z[0]);
       }
       let next = cand.slice(0, 5);
       // keep at least one ball handler on the floor

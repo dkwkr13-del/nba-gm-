@@ -150,12 +150,17 @@
   function compact(world) {
     const out = { archived: 0, purged: 0, ledgerSlim: 0 };
     const keepDraft = new Set(); for (const d of world.history.drafts) for (const r of d.results) keepDraft.add(r.pid);
+    const keepR1 = new Set(); for (const d of world.history.drafts) for (const r of d.results) if (r.round === 1) keepR1.add(r.pid);
     for (const id of Object.keys(world.players)) {
       const p = world.players[id];
       const gone = p.status === 'retired' || p.status === 'overseas';
       const since = p.retired || p.overseasSince || world.season;
       // purge: never played an NBA game, never drafted, gone for >1 season → no history references it
       if (gone && !p.stats.length && !keepDraft.has(id) && !(p.awards || []).length && since < world.season - 1) {
+        delete world.players[id]; out.purged++; continue;
+      }
+      // purge minor careers retired ≥10 seasons: <82 games, no awards/rings/HOF, not a first-round draft record (history keeps season leaders already)
+      if (p.archived && since <= world.season - 10 && !(p.awards || []).length && !(p.rings || []).length && !p.hof && !keepR1.has(id) && (p.stats || []).reduce((a, x) => a + (x.gp || 0), 0) < 82) {
         delete world.players[id]; out.purged++; continue;
       }
       // archive: retired more than one season ago → keep bio, stats, awards, transactions, peak OVR
@@ -174,7 +179,49 @@
     for (const [oid, o] of Object.entries(world.offers)) if (!live.has(o.pid)) delete world.offers[oid];
     // ledger: entries older than 3 seasons keep their identity and summary, drop bulky payloads
     for (const e of world.ledger) if (e.season < world.season - 3 && !e.slim) { for (const k of ['assets', 'dest', 'standings', 'lottery', 'list', 'salaries', 'dead']) if (k in e) delete e[k]; e.slim = true; out.ledgerSlim++; }
-    for (const p of Object.values(world.players)) if (p.injuries && p.injuries.length > 15) p.injuries = p.injuries.slice(-15);
+    // injury history: keep the last 4 seasons (max 10) in detail; older entries fold into per-part counts used for recurrence risk
+    for (const p of Object.values(world.players)) {
+      if (!p.injuries || !p.injuries.length) continue;
+      const keep = p.injuries.filter(x => x.season >= world.season - 3).slice(-10), drop = p.injuries.filter(x => !keep.includes(x));
+      if (drop.length) { p.injuryPrior = p.injuryPrior || {}; for (const x of drop) p.injuryPrior[x.part] = (p.injuryPrior[x.part] || 0) + 1; p.injuries = keep; out.injuryFold = (out.injuryFold || 0) + drop.length; }
+    }
+    for (const p of Object.values(world.players)) {
+      if (p.tendHist && p.tendHist.length > 5) p.tendHist = p.tendHist.slice(-5);
+      if (p.devNotes && p.devNotes.length > 3) p.devNotes = p.devNotes.slice(-3);
+      if (p.archived) {
+        for (const k of ['devNotes', 'source', 'injuryPrior', 'retireNudge', 'mentorFrac', 'devFocusFrac', 'lastTradedFrom', 'prevSalary', 'lastTid', 'rfa', 'birdTid', 'justExpired', 'renounced', 'signedSeason', 'signedDay', 'draftRights', 'pendingMatch', 'overseasSince', 'devFocus', 'birdYears', 'faSeasons', 'acquiredSeason', 'acquiredDay', 'mentor', 'estOvr', 'breakout', 'tenDays', 'hardship', 'ask', 'tradeRequest', 'denied', 'extGoodwill']) delete p[k];
+        if (p.tid === null) delete p.tid;
+        if (p.transactions && p.transactions.length > 8) p.transactions = p.transactions.slice(-8); // the player card shows the last 8
+      }
+    }
+    // ledger: routine high-volume entries older than 5 seasons are folded into per-season counts (structural events stay in full)
+    const ROUTINE = new Set(['retire', 'ten-day-end', 'injury', 'signing', 'option', 'draft-pick', 'strategy', 'extension', 'waive', 'ten-day', 'two-way-convert', 'mail-reply', 'scene', 'special-draft', 'expansion-pick', 'dispersal-pick', 'phase', 'discontent', 'auction', 'release']);
+    const cut = world.season - 5, kept = [];
+    world.ledgerArchive = world.ledgerArchive || {};
+    for (const e of world.ledger) {
+      if (e.season < cut && ROUTINE.has(e.kind)) { const a = world.ledgerArchive[e.season] || (world.ledgerArchive[e.season] = {}); a[e.kind] = (a[e.kind] || 0) + 1; out.ledgerFold = (out.ledgerFold || 0) + 1; }
+      else kept.push(e);
+    }
+    world.ledger = kept;
+    // used draft picks from past drafts (the draft history keeps every result)
+    for (const [id, k] of Object.entries(world.picks)) if (k.used && k.year < world.season - 1) { delete world.picks[id]; out.pickFold = (out.pickFold || 0) + 1; }
+    if (G.CBA.picksChanged) G.CBA.picksChanged(world);
+    // realism detail rows: last 5 seasons in full (seasons keep the summary r)
+    for (const r of world.history.realism || []) if (r.season != null && r.season < world.season - 4 && r.rows) { delete r.rows; r.slim = true; }
+    // drafts older than 10 seasons keep the first round only
+    for (const d of world.history.drafts || []) if (d.year < world.season - 10 && !d.slim) { d.results = d.results.filter(x => x.round === 1); d.slim = true; }
+    // team finance history: last 15 seasons
+    for (const t of Object.values(world.teams)) if (t.finances && t.finances.history.length > 40) t.finances.history = t.finances.history.slice(-40);
+    // finished trade negotiations older than last season (the negotiation inbox shows recent ones; executed trades stay in the ledger)
+    for (const [id, t] of Object.entries(world.trades)) if (t.created && t.created.season < world.season - 1 && !['awaiting-user', 'countered', 'agreed'].includes(t.status)) { delete world.trades[id]; out.tradeFold = (out.tradeFold || 0) + 1; }
+    // round long floats in hidden traits and tendency history (runs at rollover whether or not the game is saved → deterministic)
+    const r3 = x => Math.round(x * 1000) / 1000;
+    for (const p of Object.values(world.players)) {
+      if (p.hidden) for (const k of ['learn', 'injuryProne']) if (typeof p.hidden[k] === 'number') p.hidden[k] = r3(p.hidden[k]);
+      if (p.hidden && typeof p.hidden.load === 'number') p.hidden.load = Math.round(p.hidden.load * 10) / 10;
+      if (p.tendHist) for (const h of p.tendHist) for (const k in h) if (typeof h[k] === 'number' && k !== 'season') h[k] = r3(h[k]);
+      if (p.mood) for (const k in p.mood) if (typeof p.mood[k] === 'number') p.mood[k] = Math.round(p.mood[k] * 10) / 10;
+    }
     // round long floats in tendencies (anchor arithmetic)
     for (const p of Object.values(world.players)) if (p.tend) for (const k in p.tend) if (typeof p.tend[k] === 'number') p.tend[k] = Math.round(p.tend[k] * 1000) / 1000;
     return out;

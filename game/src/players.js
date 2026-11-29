@@ -201,7 +201,7 @@
     T.usg = +clamp(T.usg, 8, 38).toFixed(2); T.ast = +clamp(T.ast, 2, 50).toFixed(2); T.tov = +clamp(T.tov, 5, 22).toFixed(2); T.ftr = +clamp(T.ftr, 0.05, 0.8).toFixed(3); T.dunk = +clamp(T.dunk, 0, 0.6).toFixed(3);
     for (const k of ['orb', 'drb', 'stl', 'blk']) T[k] = +clamp(T[k], 0.1, 40).toFixed(2);
     (p.tendHist = p.tendHist || []).push({ season: ctx.season, three: prev.three, usg: prev.usg, ast: prev.ast, rim: prev.rim });
-    if (p.tendHist.length > 20) p.tendHist.shift();
+    if (p.tendHist.length > 5) p.tendHist.splice(0, p.tendHist.length - 5); // only recent drift matters (save size)
   }
 
   // ---- Real-stat ratings (tools/build-ratings.py → G.REAL). Profile from 1st/2nd-tier stat percentiles; level fitted to the impact target.

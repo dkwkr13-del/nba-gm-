@@ -106,7 +106,7 @@
   function addPicks(world, tid, fromYear, toYear) {
     for (let y = fromYear; y <= toYear; y++) for (const round of [1, 2]) {
       const id = `K${y}-${round}-${tid}`;
-      if (!world.picks[id]) world.picks[id] = { id, year: y, round, original: tid, owner: tid, protection: null, used: false, note: '' };
+      if (!world.picks[id]) { world.picks[id] = { id, year: y, round, original: tid, owner: tid, protection: null, used: false, note: '' }; if (G.CBA.picksChanged) G.CBA.picksChanged(world); }
     }
   }
 

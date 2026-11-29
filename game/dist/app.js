@@ -1,12 +1,12 @@
 // Core utilities: seeded RNG with serializable state, IDs, ledger, helpers.
 (function (G) {
   'use strict';
-  const VERSION = { game: '0.21.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.22.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
     constructor(seed) {
-      if (Array.isArray(seed)) { this.s = seed.slice(); return; }
+      if (Array.isArray(seed)) { this.s = seed; return; }
       let h = 1779033703 ^ String(seed).length;
       const str = String(seed);
       for (let i = 0; i < str.length; i++) { h = Math.imul(h ^ str.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19); }
@@ -14,14 +14,16 @@
       this.s = [next(), next(), next(), next()];
       for (let i = 0; i < 15; i++) this.next();
     }
+    // state lives in four numeric fields (no array allocation per draw); `s` stays the serialisable view
+    get s() { return [this._a >>> 0, this._b >>> 0, this._c >>> 0, this._d >>> 0]; }
+    set s(v) { this._a = v[0] >>> 0; this._b = v[1] >>> 0; this._c = v[2] >>> 0; this._d = v[3] >>> 0; }
     next() {
-      let [a, b, c, d] = this.s;
-      a >>>= 0; b >>>= 0; c >>>= 0; d >>>= 0;
+      let a = this._a >>> 0, b = this._b >>> 0, c = this._c >>> 0, d = this._d >>> 0;
       let t = (a + b) | 0; a = b ^ (b >>> 9); b = (c + (c << 3)) | 0; c = (c << 21) | (c >>> 11); d = (d + 1) | 0; t = (t + d) | 0; c = (c + t) | 0;
-      this.s = [a, b, c, d];
+      this._a = a; this._b = b; this._c = c; this._d = d;
       return (t >>> 0) / 4294967296;
     }
-    state() { return this.s.slice(); }
+    state() { return this.s; }
     int(lo, hi) { return lo + Math.floor(this.next() * (hi - lo + 1)); }
     range(lo, hi) { return lo + this.next() * (hi - lo); }
     chance(p) { return this.next() < p; }
@@ -65,7 +67,8 @@
 
   // Append-only ledger of confirmed events. Corrections are new entries of kind 'audit'.
   function ledger(world, kind, data) {
-    const e = { id: nextId(world, 'E'), seq: world.ledger.length, season: world.season, day: world.day, phase: world.phase, ...data, kind }; // kind always wins (payload fields must not clobber it)
+    const id = nextId(world, 'E');
+    const e = { id, seq: Number(String(id).replace(/\D/g, '')) || world.ledger.length, season: world.season, day: world.day, phase: world.phase, ...data, kind }; // kind always wins (payload fields must not clobber it)
     world.ledger.push(e);
     return e;
   }
@@ -385,26 +388,34 @@
   }
 
   // Stepien rule: a team may not be without a first-round pick in two consecutive future drafts.
-  function stepienCheck(world, tid, outPicks, inPicks) {
-    const season = world.season;
-    const outSet = new Set(outPicks), inSet = new Set(inPicks);
-    const has = {};
-    for (const k of Object.values(world.picks)) {
-      if (k.round !== 1 || k.used || k.year <= season) continue;
-      let owner = k.owner;
-      if (outSet.has(k.id)) owner = null;
-      if (inSet.has(k.id)) owner = tid;
-      if (owner === tid) has[k.year] = true;
-      // A protected pick still owed away is treated as "possibly lost" for Stepien purposes — real rule uses worst case.
+  // Per-team count of owned, unused future 1st-round picks by year (+ the last created year), cached per world state.
+  // Key: season|phase|day|ledger length|pick count; trades/draft/expansion also clear it explicitly (picksChanged).
+  function pickIndex(world) {
+    const led = world.ledger || [], key = `${world.season}|${world.phase}|${world.day}|${led.length ? led[led.length - 1].id : ''}|${Object.keys(world.picks).length}`;
+    const c = world._pickIdx;
+    if (c && c.key === key) return c;
+    const own = {}, created = {};
+    for (const id in world.picks) {
+      const k = world.picks[id]; if (k.round !== 1) continue;
+      created[k.original] = Math.max(created[k.original] || 0, k.year);
+      if (k.used || k.year <= world.season || !k.owner) continue;
+      const m = own[k.owner] || (own[k.owner] = {}); m[k.year] = (m[k.year] || 0) + 1;
     }
-    const created = Object.values(world.picks).filter(k => k.original === tid && k.round === 1).reduce((m, k) => Math.max(m, k.year), season);
-    const first = season + 1, last = Math.min(season + 7, created);
+    const idx = { key, own, created };
+    Object.defineProperty(world, '_pickIdx', { value: idx, writable: true, enumerable: false, configurable: true });
+    return idx;
+  }
+  function picksChanged(world) { if (world._pickIdx) world._pickIdx = null; }
+  function stepienCheck(world, tid, outPicks, inPicks) {
+    const season = world.season, idx = pickIndex(world);
+    const before = idx.own[tid] || {}, has = { ...before };
+    for (const id of outPicks) { const k = world.picks[id]; if (k && k.round === 1 && !k.used && k.year > season && k.owner === tid) has[k.year] = (has[k.year] || 0) - 1; }
+    for (const id of inPicks) { const k = world.picks[id]; if (k && k.round === 1 && !k.used && k.year > season && k.owner !== tid) has[k.year] = (has[k.year] || 0) + 1; }
+    const first = season + 1, last = Math.min(season + 7, Math.max(season, idx.created[tid] || season));
     for (let y = first; y < last; y++) {
-      if (!has[y] && !has[y + 1]) {
+      if (!(has[y] > 0) && !(has[y + 1] > 0)) {
         // only flag if the trade changes the situation (avoid blocking teams already in a pre-existing violation from source data)
-        const before = {};
-        for (const k of Object.values(world.picks)) if (k.round === 1 && !k.used && k.owner === tid && k.year > season) before[k.year] = true;
-        if (before[y] || before[y + 1]) return `Stepien 규정 위반 — ${y}·${y + 1} 연속 1라운드 픽이 없어집니다.`;
+        if (before[y] > 0 || before[y + 1] > 0) return `Stepien 규정 위반 — ${y}·${y + 1} 연속 1라운드 픽이 없어집니다.`;
       }
     }
     return null;
@@ -466,7 +477,7 @@
     const h = capHolds(world, tid, season).find(x => x.pid === pid); return h ? h.amount : 0;
   }
 
-  G.CBA = { rules, makeRules, salaryIn, yearsLeft, maxSalary, minSalary, rookieScale, buildSalaries, payroll, capHolds, luxuryTax, capStatus, rosterCounts, maxStandard, faHolds, awardCriteria, maxSalaryFor, kickerAmount, applyKicker, tpeList, validateTrade, validateSigning, stepienCheck, pickLabel, teamPlayers, TAX_RATES, REPEATER_RATES };
+  G.CBA = { picksChanged, pickIndex, rules, makeRules, salaryIn, yearsLeft, maxSalary, minSalary, rookieScale, buildSalaries, payroll, capHolds, luxuryTax, capStatus, rosterCounts, maxStandard, faHolds, awardCriteria, maxSalaryFor, kickerAmount, applyKicker, tpeList, validateTrade, validateSigning, stepienCheck, pickLabel, teamPlayers, TAX_RATES, REPEATER_RATES };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -673,7 +684,7 @@
     T.usg = +clamp(T.usg, 8, 38).toFixed(2); T.ast = +clamp(T.ast, 2, 50).toFixed(2); T.tov = +clamp(T.tov, 5, 22).toFixed(2); T.ftr = +clamp(T.ftr, 0.05, 0.8).toFixed(3); T.dunk = +clamp(T.dunk, 0, 0.6).toFixed(3);
     for (const k of ['orb', 'drb', 'stl', 'blk']) T[k] = +clamp(T[k], 0.1, 40).toFixed(2);
     (p.tendHist = p.tendHist || []).push({ season: ctx.season, three: prev.three, usg: prev.usg, ast: prev.ast, rim: prev.rim });
-    if (p.tendHist.length > 20) p.tendHist.shift();
+    if (p.tendHist.length > 5) p.tendHist.splice(0, p.tendHist.length - 5); // only recent drift matters (save size)
   }
 
   // ---- Real-stat ratings (tools/build-ratings.py → G.REAL). Profile from 1st/2nd-tier stat percentiles; level fitted to the impact target.
@@ -940,7 +951,7 @@
     return rng.weighted(TYPES, t => {
       const dur = p.hidden.durability[t[0]] || 80;
       let w = t[4] * (1 + (80 - dur) / 40);
-      const prior = p.injuries.filter(x => x.part === t[0]).length;
+      const prior = p.injuries.filter(x => x.part === t[0]).length + ((p.injuryPrior || {})[t[0]] || 0); // + trimmed history (compaction)
       w *= 1 + prior * 0.35; // recurrence
       if (t[3] === 'major' && p.age >= 30) w *= 1.4;
       return w;
@@ -1116,6 +1127,9 @@
       const margin = Math.abs(H.score - A.score);
       const late = period >= 4 && clock < 300 && margin <= 10;
       const blowout = period >= 4 && clock < 420 && margin >= 22;
+      // substitution decisions happen at dead balls, not every trip: re-evaluate at most every 24 game seconds (closing time and forced subs excepted)
+      if (!force && !late && S.lastSubT != null && gameTime - S.lastSubT < 24) return;
+      S.lastSubT = gameTime;
       const elapsed = gameTime;
       const horizon = Math.min(totalTime, elapsed + 150);
       let avail = S.players.filter(x => !x.out);
@@ -1123,7 +1137,7 @@
       if (avail.length < 5) avail = S.players.slice();
       let cand;
       if (late) {
-        cand = avail.slice().sort((a, b) => (b.rating * eff(b) - b.fouls * 0.5) - (a.rating * eff(a) - a.fouls * 0.5));
+        cand = avail.map(x => [x, x.rating * eff(x) - x.fouls * 0.5]).sort((a, b) => b[1] - a[1]).map(z => z[0]); // key computed once per player
       } else {
         const owed = x => {
           let o = x.target * horizon / totalTime - x.played;
@@ -1133,7 +1147,7 @@
           if (blowout) o = x.starter ? -999 : o + 200 + (x.target < 600 ? 150 : 0);
           return o + (x.onFloor ? 45 : 0); // hysteresis keeps stints realistic
         };
-        cand = avail.slice().sort((a, b) => owed(b) - owed(a));
+        cand = avail.map(x => [x, owed(x)]).sort((a, b) => b[1] - a[1]).map(z => z[0]);
       }
       let next = cand.slice(0, 5);
       // keep at least one ball handler on the floor
@@ -1760,6 +1774,7 @@
       const k = world.picks[s.pickId];
       if (k && k.reservedBy) { const tr = world.trades[k.reservedBy]; if (tr) { tr.status = 'void'; tr.history.push({ day: world.day, actor: 'system', action: 'void', note: '지명권 사용됨' }); G.Trade.reserve(world, tr, false); } }
       if (k) k.used = true;
+      G.CBA.picksChanged(world);
       signRookie(world, s.owner, p, s);
       d.results.push({ overall: s.overall, round: s.round, tid: s.owner, pid, original: s.original, note: s.note });
       ledger(world, 'draft-pick', { overall: s.overall, tid: s.owner, pid });
@@ -2651,6 +2666,7 @@
     for (const tid in s.rosters) world.teamRoster[tid] = s.rosters[tid];
     for (const pid in s.players) Object.assign(world.players[pid], s.players[pid]);
     for (const kid in s.picks) world.picks[kid] = s.picks[kid];
+    if (CBA.picksChanged) CBA.picksChanged(world);
     for (const tid in s.teams) Object.assign(world.teams[tid], s.teams[tid]);
   }
 
@@ -2671,7 +2687,7 @@
           p.acquiredDay = world.day; p.acquiredSeason = world.season; p.lastTradedFrom = { tid: from, season: world.season, day: world.day };
         }
         for (const kid of t.assets[from].picks) {
-          world.picks[kid].owner = t.dest[kid];
+          world.picks[kid].owner = t.dest[kid]; CBA.picksChanged(world);
           // keep the live draft order in sync (draft-day trades)
           if (world.draft && world.draft.year === world.picks[kid].year) for (const s of world.draft.order) if (s.pickId === kid) s.owner = t.dest[kid];
         }
@@ -4272,7 +4288,12 @@
     const msg = { card: m.card || null, id: nextId(world, 'M'), season: world.season, day: world.day, phase: world.phase, read: false, star: false, archived: false, cat: m.cat || 'league', from: m.from || { name: CATS[m.cat] || '리그' }, subject: m.subject, body: m.body || [], action: m.action || null, important: !!m.important, ref: m.ref || null };
     if (m.replies) { mb.flags.replyStop = msg.id; msg.replies = m.replies; msg.replyKind = m.replyKind; msg.data = m.data || {}; msg.expires = m.expires || null; msg.defaultKey = m.defaultKey || m.replies[m.replies.length - 1].key; msg.replied = null; msg.important = true; }
     mb.items.push(msg);
-    if (mb.items.length > MAX) { const keep = mb.items.filter(x => x.star || !x.read); const old = mb.items.filter(x => !x.star && x.read); mb.items = old.slice(old.length - Math.max(0, MAX - keep.length)).concat(keep).sort((a, b) => num(a.id) - num(b.id)); }
+    if (mb.items.length > MAX) { // drop oldest read letters first, then oldest unread ones; starred and pending replies stay
+      const pinned = x => x.star || (x.replies && !x.replied);
+      const order = mb.items.filter(x => !pinned(x)).sort((a, b) => (a.read === b.read ? num(a.id) - num(b.id) : a.read ? -1 : 1));
+      const drop = new Set(order.slice(0, mb.items.length - MAX).map(x => x.id));
+      mb.items = mb.items.filter(x => !drop.has(x.id));
+    }
     return msg;
   }
   const owner = w => { const t = w.teams[w.userTid]; return { name: t && t.owner ? t.owner.name : '구단주', role: '구단주', tid: w.userTid }; };
@@ -5309,12 +5330,17 @@
   function compact(world) {
     const out = { archived: 0, purged: 0, ledgerSlim: 0 };
     const keepDraft = new Set(); for (const d of world.history.drafts) for (const r of d.results) keepDraft.add(r.pid);
+    const keepR1 = new Set(); for (const d of world.history.drafts) for (const r of d.results) if (r.round === 1) keepR1.add(r.pid);
     for (const id of Object.keys(world.players)) {
       const p = world.players[id];
       const gone = p.status === 'retired' || p.status === 'overseas';
       const since = p.retired || p.overseasSince || world.season;
       // purge: never played an NBA game, never drafted, gone for >1 season → no history references it
       if (gone && !p.stats.length && !keepDraft.has(id) && !(p.awards || []).length && since < world.season - 1) {
+        delete world.players[id]; out.purged++; continue;
+      }
+      // purge minor careers retired ≥10 seasons: <82 games, no awards/rings/HOF, not a first-round draft record (history keeps season leaders already)
+      if (p.archived && since <= world.season - 10 && !(p.awards || []).length && !(p.rings || []).length && !p.hof && !keepR1.has(id) && (p.stats || []).reduce((a, x) => a + (x.gp || 0), 0) < 82) {
         delete world.players[id]; out.purged++; continue;
       }
       // archive: retired more than one season ago → keep bio, stats, awards, transactions, peak OVR
@@ -5333,7 +5359,49 @@
     for (const [oid, o] of Object.entries(world.offers)) if (!live.has(o.pid)) delete world.offers[oid];
     // ledger: entries older than 3 seasons keep their identity and summary, drop bulky payloads
     for (const e of world.ledger) if (e.season < world.season - 3 && !e.slim) { for (const k of ['assets', 'dest', 'standings', 'lottery', 'list', 'salaries', 'dead']) if (k in e) delete e[k]; e.slim = true; out.ledgerSlim++; }
-    for (const p of Object.values(world.players)) if (p.injuries && p.injuries.length > 15) p.injuries = p.injuries.slice(-15);
+    // injury history: keep the last 4 seasons (max 10) in detail; older entries fold into per-part counts used for recurrence risk
+    for (const p of Object.values(world.players)) {
+      if (!p.injuries || !p.injuries.length) continue;
+      const keep = p.injuries.filter(x => x.season >= world.season - 3).slice(-10), drop = p.injuries.filter(x => !keep.includes(x));
+      if (drop.length) { p.injuryPrior = p.injuryPrior || {}; for (const x of drop) p.injuryPrior[x.part] = (p.injuryPrior[x.part] || 0) + 1; p.injuries = keep; out.injuryFold = (out.injuryFold || 0) + drop.length; }
+    }
+    for (const p of Object.values(world.players)) {
+      if (p.tendHist && p.tendHist.length > 5) p.tendHist = p.tendHist.slice(-5);
+      if (p.devNotes && p.devNotes.length > 3) p.devNotes = p.devNotes.slice(-3);
+      if (p.archived) {
+        for (const k of ['devNotes', 'source', 'injuryPrior', 'retireNudge', 'mentorFrac', 'devFocusFrac', 'lastTradedFrom', 'prevSalary', 'lastTid', 'rfa', 'birdTid', 'justExpired', 'renounced', 'signedSeason', 'signedDay', 'draftRights', 'pendingMatch', 'overseasSince', 'devFocus', 'birdYears', 'faSeasons', 'acquiredSeason', 'acquiredDay', 'mentor', 'estOvr', 'breakout', 'tenDays', 'hardship', 'ask', 'tradeRequest', 'denied', 'extGoodwill']) delete p[k];
+        if (p.tid === null) delete p.tid;
+        if (p.transactions && p.transactions.length > 8) p.transactions = p.transactions.slice(-8); // the player card shows the last 8
+      }
+    }
+    // ledger: routine high-volume entries older than 5 seasons are folded into per-season counts (structural events stay in full)
+    const ROUTINE = new Set(['retire', 'ten-day-end', 'injury', 'signing', 'option', 'draft-pick', 'strategy', 'extension', 'waive', 'ten-day', 'two-way-convert', 'mail-reply', 'scene', 'special-draft', 'expansion-pick', 'dispersal-pick', 'phase', 'discontent', 'auction', 'release']);
+    const cut = world.season - 5, kept = [];
+    world.ledgerArchive = world.ledgerArchive || {};
+    for (const e of world.ledger) {
+      if (e.season < cut && ROUTINE.has(e.kind)) { const a = world.ledgerArchive[e.season] || (world.ledgerArchive[e.season] = {}); a[e.kind] = (a[e.kind] || 0) + 1; out.ledgerFold = (out.ledgerFold || 0) + 1; }
+      else kept.push(e);
+    }
+    world.ledger = kept;
+    // used draft picks from past drafts (the draft history keeps every result)
+    for (const [id, k] of Object.entries(world.picks)) if (k.used && k.year < world.season - 1) { delete world.picks[id]; out.pickFold = (out.pickFold || 0) + 1; }
+    if (G.CBA.picksChanged) G.CBA.picksChanged(world);
+    // realism detail rows: last 5 seasons in full (seasons keep the summary r)
+    for (const r of world.history.realism || []) if (r.season != null && r.season < world.season - 4 && r.rows) { delete r.rows; r.slim = true; }
+    // drafts older than 10 seasons keep the first round only
+    for (const d of world.history.drafts || []) if (d.year < world.season - 10 && !d.slim) { d.results = d.results.filter(x => x.round === 1); d.slim = true; }
+    // team finance history: last 15 seasons
+    for (const t of Object.values(world.teams)) if (t.finances && t.finances.history.length > 40) t.finances.history = t.finances.history.slice(-40);
+    // finished trade negotiations older than last season (the negotiation inbox shows recent ones; executed trades stay in the ledger)
+    for (const [id, t] of Object.entries(world.trades)) if (t.created && t.created.season < world.season - 1 && !['awaiting-user', 'countered', 'agreed'].includes(t.status)) { delete world.trades[id]; out.tradeFold = (out.tradeFold || 0) + 1; }
+    // round long floats in hidden traits and tendency history (runs at rollover whether or not the game is saved → deterministic)
+    const r3 = x => Math.round(x * 1000) / 1000;
+    for (const p of Object.values(world.players)) {
+      if (p.hidden) for (const k of ['learn', 'injuryProne']) if (typeof p.hidden[k] === 'number') p.hidden[k] = r3(p.hidden[k]);
+      if (p.hidden && typeof p.hidden.load === 'number') p.hidden.load = Math.round(p.hidden.load * 10) / 10;
+      if (p.tendHist) for (const h of p.tendHist) for (const k in h) if (typeof h[k] === 'number' && k !== 'season') h[k] = r3(h[k]);
+      if (p.mood) for (const k in p.mood) if (typeof p.mood[k] === 'number') p.mood[k] = Math.round(p.mood[k] * 10) / 10;
+    }
     // round long floats in tendencies (anchor arithmetic)
     for (const p of Object.values(world.players)) if (p.tend) for (const k in p.tend) if (typeof p.tend[k] === 'number') p.tend[k] = Math.round(p.tend[k] * 1000) / 1000;
     return out;
@@ -5610,7 +5678,7 @@
   function addPicks(world, tid, fromYear, toYear) {
     for (let y = fromYear; y <= toYear; y++) for (const round of [1, 2]) {
       const id = `K${y}-${round}-${tid}`;
-      if (!world.picks[id]) world.picks[id] = { id, year: y, round, original: tid, owner: tid, protection: null, used: false, note: '' };
+      if (!world.picks[id]) { world.picks[id] = { id, year: y, round, original: tid, owner: tid, protection: null, used: false, note: '' }; if (G.CBA.picksChanged) G.CBA.picksChanged(world); }
     }
   }
 
@@ -6430,6 +6498,7 @@
   UI.openPlayer = pid => { S.modal = () => playerCard(pid); UI.render(); };
   function playerCard(pid) {
     const w = W(); const p = w.players[pid];
+    if (!p) return `<div class="mh"><div><h2>기록 정리된 선수</h2></div><span class="spacer"></span><button class="btn" data-a="close-modal">닫기</button></div><p class="note">은퇴 후 10시즌이 지나고 출전 82경기 미만·수상 없음이라 세이브 경량화로 상세 기록이 정리된 선수입니다.</p>`;
     const r = UI.obs(p); const at = G.Scouting.obsAttrs(w, w.userTid, p);
     const truth = w.settings.debugTruth;
     const groups = !p.attrs ? `<p class="note">보관된 은퇴 선수입니다 — 능력치·내부 데이터는 세이브 용량 관리를 위해 은퇴 1년 뒤 정리되며, 기록·수상·이력과 최고 OVR(${p.peak ? p.peak.ovr : '—'})만 보존됩니다.</p>` : Object.entries(G.Players.GROUPS).map(([g, keys]) => `<div class="g"><h4>${g}</h4>${keys.map(k => { const v = truth ? p.attrs[k] : at[k].v; return `<div class="a"><span>${G.Players.ATTR_KO[k]}</span><span class="v">${v}</span><div class="bar"><i style="width:${v}%"></i></div></div>`; }).join('')}</div>`).join('');
@@ -6858,7 +6927,7 @@
       const sel = opts.find(o => o.key === S.realSeason) || opts[0];
       if (!sel) body = '<p class="note">시즌을 진행하면 실제 기록 대비 리포트가 생성됩니다.</p>';
       else {
-        const rp = sel.rep;
+        const rp = sel.rep.rows ? sel.rep : { ...sel.rep, rows: [] }; // seasons older than 5 keep only the summary (save size)
         const fmtR = v => v == null ? '—' : v.toFixed(3);
         const row = x => `<tr class="${x.tid === w.userTid ? 'me' : ''}"><td class="name">${w.players[x.pid] ? UI.pname(w.players[x.pid]) : esc(x.name)}</td><td>${UI.abbr(x.tid)}</td><td class="n">${x.gp}</td>${['pts', 'reb', 'ast', 'min'].map(k => { const d = x.real[k] == null ? null : x.sim[k] - x.real[k]; return `<td class="n">${x.sim[k]}</td><td class="n muted">${x.real[k] == null ? '—' : x.real[k]}</td><td class="n ${d == null ? '' : Math.abs(d) >= (k === 'min' ? 8 : 5) ? 'err' : ''}">${d == null ? '' : (d > 0 ? '+' : '') + d.toFixed(1)}</td>`; }).join('')}</tr>`;
         const head = `<thead><tr><th>선수</th><th>팀</th><th class="n">G</th>${['득점', '리바운드', '어시스트', '출전'].map(l => `<th class="n">${l} 시뮬</th><th class="n">실제</th><th class="n">차이</th>`).join('')}</tr></thead>`;
@@ -7031,7 +7100,7 @@
       <div class="kpis"><div class="kpi"><div class="k">통산 정규시즌</div><div class="v">${g.record.w}-${g.record.l}</div></div><div class="kpi"><div class="k">플레이오프 진출</div><div class="v">${g.record.playoffs}</div></div><div class="kpi"><div class="k">우승</div><div class="v">${g.record.titles}</div></div><div class="kpi"><div class="k">트레이드</div><div class="v">${g.trades}</div></div><div class="kpi"><div class="k">FA 계약</div><div class="v">${g.signings}</div></div><div class="kpi"><div class="k">구단주 신뢰</div><div class="v">${g.ownerTrust}</div></div></div>
       ${(g.reportCards || []).length ? `<section class="panel"><header><h3>시즌 성적표</h3><span class="note">프런트 오피스 분석팀의 내부 평가(구단주 신뢰도와 별개)</span></header><div class="tw"><table><thead><tr><th>시즌</th><th>구단</th><th>종합</th>${g.reportCards[0].rows.map(r => `<th>${esc(r.k)}</th>`).join('')}</tr></thead><tbody>${g.reportCards.slice().reverse().map(c => `<tr><td>${seasonLabel(c.season)}</td><td>${UI.abbr(c.tid, c.season)}</td><td><b>${c.overall}</b> <span class="note">${c.gpa.toFixed(2)}</span></td>${c.rows.map(r => `<td>${r.grade}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>` : ''}
       <section class="panel"><header><h3>경력</h3></header><div class="tw"><table><tbody>${g.jobs.map(j => `<tr><td>${esc(UI.tname(j.tid))}</td><td>${seasonLabel(j.from)} – ${j.to ? seasonLabel(j.to) : '현재'}</td><td>${esc(j.reason || '')}</td></tr>`).join('')}</tbody></table></div></section>
-      <section class="panel"><header><h3>우리 드래프트 지명</h3></header><div class="tw"><table><tbody>${w.history.drafts.flatMap(d => d.results.filter(r => g.jobs.some(j => j.tid === r.tid) && r.tid === r.tid && w.decisions.some(x => x.kind === 'draft' && x.text.includes(w.players[r.pid].name))).map(r => ({ d, r }))).map(({ d, r }) => `<tr><td>${d.year} #${r.overall}</td><td class="name">${UI.pname(w.players[r.pid])}</td><td>현재 ${UI.ovrCell(w.players[r.pid])}</td></tr>`).join('') || '<tr><td class="note">아직 직접 지명한 선수가 없습니다.</td></tr>'}</tbody></table></div></section>`;
+      <section class="panel"><header><h3>우리 드래프트 지명</h3></header><div class="tw"><table><tbody>${w.history.drafts.flatMap(d => d.results.filter(r => g.jobs.some(j => j.tid === r.tid) && r.tid === r.tid && w.decisions.some(x => x.kind === 'draft' && w.players[r.pid] && x.text.includes(w.players[r.pid].name))).map(r => ({ d, r }))).map(({ d, r }) => `<tr><td>${d.year} #${r.overall}</td><td class="name">${UI.pname(w.players[r.pid])}</td><td>현재 ${UI.ovrCell(w.players[r.pid])}</td></tr>`).join('') || '<tr><td class="note">아직 직접 지명한 선수가 없습니다.</td></tr>'}</tbody></table></div></section>`;
   };
   UI.on('take-job', d => { const w = W(); if (G.Owner.takeJob(w, d.v)) { S.view = 'home'; UI.toast(`${esc(UI.tname(d.v))} GM 부임`); } });
 
@@ -7041,7 +7110,7 @@
     const led = w.ledger.filter(e => !S.ledgerKind || e.kind === S.ledgerKind).slice(-200).reverse();
     return `${UI.head('결정 로그', 'GM의 결정과 리그 확정 원장(append-only). 오류 정정은 audit 항목으로 기록됩니다.')}
       <div class="grid two"><section class="panel"><header><h3>GM 결정</h3></header><div class="tw" style="max-height:560px"><table><tbody>${w.decisions.slice().reverse().map(d => `<tr><td>${seasonLabel(d.season)} ${d.day >= 0 ? G.Season.dateOf(w, d.day).slice(5) : '오프'}</td><td><span class="chip">${esc(d.kind)}</span></td><td>${esc(d.text)}</td></tr>`).join('') || '<tr><td class="note">결정 기록 없음</td></tr>'}</tbody></table></div></section>
-      <section class="panel"><header><h3>확정 원장</h3><select id="ledk" data-bind="ledgerKind"><option value="">전체 (${w.ledger.length})</option>${kinds.map(k => `<option ${S.ledgerKind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></header><div class="tw" style="max-height:560px"><table><tbody>${led.map(e => `<tr><td class="n">#${e.seq}</td><td>${seasonLabel(e.season)} ${e.day >= 0 ? 'D' + e.day : ''}</td><td><span class="chip">${esc(e.kind)}</span></td><td class="note">${esc(e.summary || e.desc || e.reason || (e.pid && w.players[e.pid] ? w.players[e.pid].name : '') || '')}</td></tr>`).join('')}</tbody></table></div></section></div>`;
+      <section class="panel"><header><h3>확정 원장</h3><select id="ledk" data-bind="ledgerKind"><option value="">전체 (${w.ledger.length}${w.ledgerArchive && Object.keys(w.ledgerArchive).length ? ' + 요약 보관 ' + Object.values(w.ledgerArchive).reduce((a, x) => a + Object.values(x).reduce((b, c) => b + c, 0), 0) : ''})</option>${kinds.map(k => `<option ${S.ledgerKind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></header><div class="tw" style="max-height:560px"><table><tbody>${led.map(e => `<tr><td class="n">#${e.seq}</td><td>${seasonLabel(e.season)} ${e.day >= 0 ? 'D' + e.day : ''}</td><td><span class="chip">${esc(e.kind)}</span></td><td class="note">${esc(e.summary || e.desc || e.reason || (e.pid && w.players[e.pid] ? w.players[e.pid].name : '') || '')}</td></tr>`).join('')}</tbody></table></div></section></div>`;
   };
 
   // ---------------- Save & settings

@@ -285,26 +285,34 @@
   }
 
   // Stepien rule: a team may not be without a first-round pick in two consecutive future drafts.
-  function stepienCheck(world, tid, outPicks, inPicks) {
-    const season = world.season;
-    const outSet = new Set(outPicks), inSet = new Set(inPicks);
-    const has = {};
-    for (const k of Object.values(world.picks)) {
-      if (k.round !== 1 || k.used || k.year <= season) continue;
-      let owner = k.owner;
-      if (outSet.has(k.id)) owner = null;
-      if (inSet.has(k.id)) owner = tid;
-      if (owner === tid) has[k.year] = true;
-      // A protected pick still owed away is treated as "possibly lost" for Stepien purposes — real rule uses worst case.
+  // Per-team count of owned, unused future 1st-round picks by year (+ the last created year), cached per world state.
+  // Key: season|phase|day|ledger length|pick count; trades/draft/expansion also clear it explicitly (picksChanged).
+  function pickIndex(world) {
+    const led = world.ledger || [], key = `${world.season}|${world.phase}|${world.day}|${led.length ? led[led.length - 1].id : ''}|${Object.keys(world.picks).length}`;
+    const c = world._pickIdx;
+    if (c && c.key === key) return c;
+    const own = {}, created = {};
+    for (const id in world.picks) {
+      const k = world.picks[id]; if (k.round !== 1) continue;
+      created[k.original] = Math.max(created[k.original] || 0, k.year);
+      if (k.used || k.year <= world.season || !k.owner) continue;
+      const m = own[k.owner] || (own[k.owner] = {}); m[k.year] = (m[k.year] || 0) + 1;
     }
-    const created = Object.values(world.picks).filter(k => k.original === tid && k.round === 1).reduce((m, k) => Math.max(m, k.year), season);
-    const first = season + 1, last = Math.min(season + 7, created);
+    const idx = { key, own, created };
+    Object.defineProperty(world, '_pickIdx', { value: idx, writable: true, enumerable: false, configurable: true });
+    return idx;
+  }
+  function picksChanged(world) { if (world._pickIdx) world._pickIdx = null; }
+  function stepienCheck(world, tid, outPicks, inPicks) {
+    const season = world.season, idx = pickIndex(world);
+    const before = idx.own[tid] || {}, has = { ...before };
+    for (const id of outPicks) { const k = world.picks[id]; if (k && k.round === 1 && !k.used && k.year > season && k.owner === tid) has[k.year] = (has[k.year] || 0) - 1; }
+    for (const id of inPicks) { const k = world.picks[id]; if (k && k.round === 1 && !k.used && k.year > season && k.owner !== tid) has[k.year] = (has[k.year] || 0) + 1; }
+    const first = season + 1, last = Math.min(season + 7, Math.max(season, idx.created[tid] || season));
     for (let y = first; y < last; y++) {
-      if (!has[y] && !has[y + 1]) {
+      if (!(has[y] > 0) && !(has[y + 1] > 0)) {
         // only flag if the trade changes the situation (avoid blocking teams already in a pre-existing violation from source data)
-        const before = {};
-        for (const k of Object.values(world.picks)) if (k.round === 1 && !k.used && k.owner === tid && k.year > season) before[k.year] = true;
-        if (before[y] || before[y + 1]) return `Stepien 규정 위반 — ${y}·${y + 1} 연속 1라운드 픽이 없어집니다.`;
+        if (before[y] > 0 || before[y + 1] > 0) return `Stepien 규정 위반 — ${y}·${y + 1} 연속 1라운드 픽이 없어집니다.`;
       }
     }
     return null;
@@ -366,5 +374,5 @@
     const h = capHolds(world, tid, season).find(x => x.pid === pid); return h ? h.amount : 0;
   }
 
-  G.CBA = { rules, makeRules, salaryIn, yearsLeft, maxSalary, minSalary, rookieScale, buildSalaries, payroll, capHolds, luxuryTax, capStatus, rosterCounts, maxStandard, faHolds, awardCriteria, maxSalaryFor, kickerAmount, applyKicker, tpeList, validateTrade, validateSigning, stepienCheck, pickLabel, teamPlayers, TAX_RATES, REPEATER_RATES };
+  G.CBA = { picksChanged, pickIndex, rules, makeRules, salaryIn, yearsLeft, maxSalary, minSalary, rookieScale, buildSalaries, payroll, capHolds, luxuryTax, capStatus, rosterCounts, maxStandard, faHolds, awardCriteria, maxSalaryFor, kickerAmount, applyKicker, tpeList, validateTrade, validateSigning, stepienCheck, pickLabel, teamPlayers, TAX_RATES, REPEATER_RATES };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

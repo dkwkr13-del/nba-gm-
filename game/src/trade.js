@@ -212,6 +212,7 @@
     for (const tid in s.rosters) world.teamRoster[tid] = s.rosters[tid];
     for (const pid in s.players) Object.assign(world.players[pid], s.players[pid]);
     for (const kid in s.picks) world.picks[kid] = s.picks[kid];
+    if (CBA.picksChanged) CBA.picksChanged(world);
     for (const tid in s.teams) Object.assign(world.teams[tid], s.teams[tid]);
   }
 
@@ -232,7 +233,7 @@
           p.acquiredDay = world.day; p.acquiredSeason = world.season; p.lastTradedFrom = { tid: from, season: world.season, day: world.day };
         }
         for (const kid of t.assets[from].picks) {
-          world.picks[kid].owner = t.dest[kid];
+          world.picks[kid].owner = t.dest[kid]; CBA.picksChanged(world);
           // keep the live draft order in sync (draft-day trades)
           if (world.draft && world.draft.year === world.picks[kid].year) for (const s of world.draft.order) if (s.pickId === kid) s.owner = t.dest[kid];
         }

@@ -298,6 +298,7 @@
   UI.openPlayer = pid => { S.modal = () => playerCard(pid); UI.render(); };
   function playerCard(pid) {
     const w = W(); const p = w.players[pid];
+    if (!p) return `<div class="mh"><div><h2>기록 정리된 선수</h2></div><span class="spacer"></span><button class="btn" data-a="close-modal">닫기</button></div><p class="note">은퇴 후 10시즌이 지나고 출전 82경기 미만·수상 없음이라 세이브 경량화로 상세 기록이 정리된 선수입니다.</p>`;
     const r = UI.obs(p); const at = G.Scouting.obsAttrs(w, w.userTid, p);
     const truth = w.settings.debugTruth;
     const groups = !p.attrs ? `<p class="note">보관된 은퇴 선수입니다 — 능력치·내부 데이터는 세이브 용량 관리를 위해 은퇴 1년 뒤 정리되며, 기록·수상·이력과 최고 OVR(${p.peak ? p.peak.ovr : '—'})만 보존됩니다.</p>` : Object.entries(G.Players.GROUPS).map(([g, keys]) => `<div class="g"><h4>${g}</h4>${keys.map(k => { const v = truth ? p.attrs[k] : at[k].v; return `<div class="a"><span>${G.Players.ATTR_KO[k]}</span><span class="v">${v}</span><div class="bar"><i style="width:${v}%"></i></div></div>`; }).join('')}</div>`).join('');

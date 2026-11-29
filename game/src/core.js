@@ -1,12 +1,12 @@
 // Core utilities: seeded RNG with serializable state, IDs, ledger, helpers.
 (function (G) {
   'use strict';
-  const VERSION = { game: '0.21.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.22.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
     constructor(seed) {
-      if (Array.isArray(seed)) { this.s = seed.slice(); return; }
+      if (Array.isArray(seed)) { this.s = seed; return; }
       let h = 1779033703 ^ String(seed).length;
       const str = String(seed);
       for (let i = 0; i < str.length; i++) { h = Math.imul(h ^ str.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19); }
@@ -14,14 +14,16 @@
       this.s = [next(), next(), next(), next()];
       for (let i = 0; i < 15; i++) this.next();
     }
+    // state lives in four numeric fields (no array allocation per draw); `s` stays the serialisable view
+    get s() { return [this._a >>> 0, this._b >>> 0, this._c >>> 0, this._d >>> 0]; }
+    set s(v) { this._a = v[0] >>> 0; this._b = v[1] >>> 0; this._c = v[2] >>> 0; this._d = v[3] >>> 0; }
     next() {
-      let [a, b, c, d] = this.s;
-      a >>>= 0; b >>>= 0; c >>>= 0; d >>>= 0;
+      let a = this._a >>> 0, b = this._b >>> 0, c = this._c >>> 0, d = this._d >>> 0;
       let t = (a + b) | 0; a = b ^ (b >>> 9); b = (c + (c << 3)) | 0; c = (c << 21) | (c >>> 11); d = (d + 1) | 0; t = (t + d) | 0; c = (c + t) | 0;
-      this.s = [a, b, c, d];
+      this._a = a; this._b = b; this._c = c; this._d = d;
       return (t >>> 0) / 4294967296;
     }
-    state() { return this.s.slice(); }
+    state() { return this.s; }
     int(lo, hi) { return lo + Math.floor(this.next() * (hi - lo + 1)); }
     range(lo, hi) { return lo + this.next() * (hi - lo); }
     chance(p) { return this.next() < p; }
@@ -65,7 +67,8 @@
 
   // Append-only ledger of confirmed events. Corrections are new entries of kind 'audit'.
   function ledger(world, kind, data) {
-    const e = { id: nextId(world, 'E'), seq: world.ledger.length, season: world.season, day: world.day, phase: world.phase, ...data, kind }; // kind always wins (payload fields must not clobber it)
+    const id = nextId(world, 'E');
+    const e = { id, seq: Number(String(id).replace(/\D/g, '')) || world.ledger.length, season: world.season, day: world.day, phase: world.phase, ...data, kind }; // kind always wins (payload fields must not clobber it)
     world.ledger.push(e);
     return e;
   }

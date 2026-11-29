@@ -138,6 +138,7 @@
       const k = world.picks[s.pickId];
       if (k && k.reservedBy) { const tr = world.trades[k.reservedBy]; if (tr) { tr.status = 'void'; tr.history.push({ day: world.day, actor: 'system', action: 'void', note: '지명권 사용됨' }); G.Trade.reserve(world, tr, false); } }
       if (k) k.used = true;
+      G.CBA.picksChanged(world);
       signRookie(world, s.owner, p, s);
       d.results.push({ overall: s.overall, round: s.round, tid: s.owner, pid, original: s.original, note: s.note });
       ledger(world, 'draft-pick', { overall: s.overall, tid: s.owner, pid });

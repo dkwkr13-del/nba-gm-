@@ -32,7 +32,7 @@
     return rng.weighted(TYPES, t => {
       const dur = p.hidden.durability[t[0]] || 80;
       let w = t[4] * (1 + (80 - dur) / 40);
-      const prior = p.injuries.filter(x => x.part === t[0]).length;
+      const prior = p.injuries.filter(x => x.part === t[0]).length + ((p.injuryPrior || {})[t[0]] || 0); // + trimmed history (compaction)
       w *= 1 + prior * 0.35; // recurrence
       if (t[3] === 'major' && p.age >= 30) w *= 1.4;
       return w;
