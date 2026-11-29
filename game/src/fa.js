@@ -175,6 +175,11 @@
       const pay = CBA.payroll(world, tid, season);
       const r = CBA.rules(world, season);
       const ownerLimit = r.tax + t.owner.taxTolerance * (r.apron2 - r.tax) * 1.2 + (t.strategy === 'contend' ? 12e6 * t.owner.winDesire : -6e6);
+      // small markets and long-suffering clubs pay a premium to land free agents (stagnation analysis v0.21: market size was the
+      // strongest separator between stuck and recovering rebuilds; FA utility penalises small markets, so they must outbid)
+      const losing = (world.history.seasons || []).slice(-3).filter(sm => { const row = (sm.standings || []).find(x => x.tid === tid); return row && row.w / Math.max(1, row.w + row.l) < 0.37; }).length;
+      const premium = Math.max(0, 3 - t.market) * 0.05 + (losing >= 3 ? 0.05 : 0);
+      const roomy = pay < r.cap - 8e6;
       // candidates by value to this team at roughly the asking price
       const cands = [];
       for (const p of fas) {
@@ -184,14 +189,14 @@
         const obs = G.Scouting.obsOvr(world, tid, p);
         if (obs < 52) continue;
         const fair = G.Value.marketSalary(world, obs, p.age, season);
-        const surplus = (fair - ask) / r.cap + (t.strategy === 'contend' ? (obs - 70) * 0.004 : 0) + (t.strategy === 'rebuild' ? (p.age <= 25 ? 0.02 : -0.02) : 0);
+        const surplus = (fair - ask) / r.cap + (t.strategy === 'contend' ? (obs - 70) * 0.004 : 0) + (t.strategy === 'rebuild' ? (p.age <= 25 ? 0.02 : -0.02) : 0) + (roomy ? premium * 0.4 : 0);
         // keeping your own core (Bird rights) is how real teams end up in the tax: contenders/retoolers pay market price for them
         const core = p.birdTid === tid && p.lastTid === tid && obs >= 70 && t.strategy !== 'rebuild' && p.age <= 32;
         cands.push({ p, ask, yrs, obs, fair, core, score: surplus + obs / 1000 + (core ? 0.08 : 0) });
       }
       cands.sort((a, b) => b.score - a.score);
       for (const c of cands.slice(0, 6)) {
-        let first = c.core ? c.ask * rng.range(0.97, 1.03) : Math.min(c.ask * rng.range(0.92, 1.06), c.fair * 1.05);
+        let first = c.core ? c.ask * rng.range(0.97, 1.03) : Math.min(c.ask * rng.range(0.92, 1.06) * (roomy ? 1 + premium : 1), c.fair * (1.05 + (roomy ? premium : 0)));
         if (c.score < -0.02) continue;
         if (pay + first > ownerLimit + (c.core ? t.owner.taxTolerance * 25e6 : 0) && c.ask > CBA.minSalary(world, c.p.yos, season) * 1.05) continue; // owner budget, separate from legality
         // Try mechanisms in order: room/bird/MLE/min
