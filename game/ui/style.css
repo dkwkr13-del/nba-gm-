@@ -186,3 +186,11 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
 .replies h4{margin:0 0 8px;font-size:13px}
 .reply{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:0 0 8px;color:var(--fg);cursor:pointer;font:inherit}
 .reply:hover{border-color:var(--accent)}
+
+.guide-list{list-style:none;margin:6px 0;padding:0;display:grid;gap:6px}
+.guide-list li{display:flex;align-items:center;gap:8px;color:var(--muted)}
+.guide-list li.done{color:var(--dim);text-decoration:line-through}
+.guide-list li.next{color:var(--fg);font-weight:600}
+.guide-list .gk{width:16px;text-align:center;color:var(--accent)}
+.btn.help{padding:0 8px;font-size:12px;vertical-align:middle;margin-left:6px}
+.helpbox{margin:0 0 12px}

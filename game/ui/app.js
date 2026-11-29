@@ -150,7 +150,7 @@
 
   // ---------- events
   const A = UI.actions = {
-    nav: d => { S.view = d.v; S.modal = null; window.scrollTo(0, 0); render(); },
+    nav: d => { S.view = d.v; S.modal = null; S.help = false; if (W && G.Guide) G.Guide.visit(W, d.v); window.scrollTo(0, 0); render(); },
     sim: d => simulate(d.days ? { days: Number(d.days) } : { until: d.until }),
     stop: () => { stopFlag = true; },
     'close-modal': () => { S.modal = null; render(); },
@@ -177,7 +177,7 @@
       if (el.dataset.bind && el.dataset.live) { setPath(el.dataset.bind, el.value); clearTimeout(tmr); tmr = setTimeout(render, 180); }
     });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.modal) { S.modal = null; render(); } });
-    A.navsel = (d, el) => { S.view = el.value; render(); };
+    A.navsel = (d, el) => { S.view = el.value; S.help = false; if (W && G.Guide) G.Guide.visit(W, el.value); render(); };
   }
   function setPath(path, v) { const ks = path.split('.'); let o = S; for (let i = 0; i < ks.length - 1; i++) o = o[ks[i]]; o[ks[ks.length - 1]] = v; if (path.startsWith('db.') && path !== 'db.page') S.db.page = 0; }
   UI.setPath = setPath;

@@ -269,5 +269,40 @@
   G.GMNet = GMNet;
 
   G.AI = { assessStrategy, dailyAI, fillRoster, trimRoster, renounceHolds, coachCarousel, fireCoach, hireBestCoach, label };
-  G.Owner = { setGoals, evaluateGM, fireUserGM, openJobs, takeJob, reputation };
+  // ------------------------------------------------------------ AI GM carousel: underperforming GMs are fired, the pool is hired from,
+  // and a GM's relationship with the user's front office travels with him (stored on the GM, mirrored on his current team).
+  function gmRecord(world, g) { const h = g.results || []; return h.length ? h.reduce((a, x) => a + x.score, 0) / h.length : 0; }
+  function gmCarousel(world) {
+    const rng = G.rngOf(world), moves = [];
+    for (const tid of Object.keys(world.teams)) {
+      if (tid === world.userTid) continue;
+      const t = world.teams[tid], g = world.gms[t.gmId]; if (!g) continue;
+      const st = (world.standingsCache || {})[tid] || { w: 41, l: 41 };
+      const pct = st.w / Math.max(1, st.w + st.l), exp = t.strategy === 'contend' ? 0.58 : t.strategy === 'retool' ? 0.47 : 0.33;
+      (g.results = g.results || []).push({ season: world.season, tid, score: +(pct - exp).toFixed(3) }); if (g.results.length > 12) g.results.shift();
+      g.tenure = (g.tenure || 0) + 1;
+      const recent = g.results.filter(x => x.tid === tid).slice(-3);
+      const bad = recent.filter(x => x.score < -0.07).length;
+      if (g.tenure >= 3 && bad >= 2 && rng.chance(0.35 + (1 - t.owner.patience) * 0.35)) moves.push(tid);
+    }
+    for (const tid of moves) {
+      const t = world.teams[tid], old = world.gms[t.gmId];
+      old.relUser = (t.relations || {})[world.userTid] || 0; old.tid = null; old.firedFrom = tid; old.firedSeason = world.season; old.tenure = 0;
+      // hire: best record among unemployed GMs who have rested a season, else a new GM
+      const pool = Object.values(world.gms).filter(x => x.tid == null && x.id !== old.id && (x.firedSeason == null || x.firedSeason < world.season) && (x.results || []).length);
+      pool.sort((a, b) => gmRecord(world, b) - gmRecord(world, a));
+      let g = pool.length && gmRecord(world, pool[0]) > -0.03 && rng.chance(0.7) ? pool[0] : null;
+      const fresh = !g; if (!g) g = G.World.makeGM(world, rng, tid);
+      g.tid = tid; g.tenure = 0; t.gmId = g.id;
+      t.relations = t.relations || {}; t.relations[world.userTid] = g.relUser || 0;
+      ledger(world, 'gm-carousel', { tid, out: old.id, in: g.id, fresh });
+      news(world, `${t.name}, ${old.name} 단장 경질 — ${fresh ? `신임 ${g.name} 단장 선임` : `${g.name} 단장 영입(전 ${g.firedFrom && world.teams[g.firedFrom] ? world.teams[g.firedFrom].abbr : '무소속'})`}`, { teams: [tid], tag: 'league' });
+      if (G.GMNet) G.GMNet.log(world, tid, 'gm-change', `${g.name} 단장 부임${g.relUser ? ` (우리와의 관계 ${g.relUser > 0 ? '+' : ''}${g.relUser.toFixed(1)} 승계)` : ''}`, 0);
+      if (G.Mail && Math.abs(g.relUser || 0) >= 1.5) G.Mail.send(world, { cat: 'market', from: { name: g.name, role: `${t.name} 신임 단장`, tid }, subject: g.relUser > 0 ? `${t.abbr}에서 다시 인사드립니다` : `${t.abbr} 단장으로 왔습니다`, body: [g.relUser > 0 ? `${t.name} 단장을 맡게 됐습니다. 예전처럼 좋은 거래를 해 봅시다.` : `${t.name} 단장이 됐습니다. 지난 일은 잊기 어렵지만, 거래는 거래입니다.`, `(관계 ${g.relUser > 0 ? '+' : ''}${g.relUser.toFixed(1)}이 새 구단으로 이어집니다)`] });
+      if (G.Mail && Math.abs(old.relUser) >= 1.5) G.Mail.send(world, { cat: 'media', from: { name: '리그 담당 기자', role: '언론' }, subject: `${old.name} 단장, ${t.abbr}에서 경질`, body: [`${old.relUser > 0 ? '우리와 거래가 잦았던' : '우리와 껄끄러웠던'} ${old.name} 단장이 ${t.name}에서 물러났다. 다른 구단에서 다시 만날 수 있다.`] });
+    }
+    return moves.length;
+  }
+
+  G.Owner = { setGoals, evaluateGM, fireUserGM, openJobs, takeJob, reputation, gmCarousel };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

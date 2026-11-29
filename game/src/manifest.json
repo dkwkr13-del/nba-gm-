@@ -18,6 +18,7 @@
  "league.js",
  "franchise.js",
  "mail.js",
+ "guide.js",
  "contracts.js",
  "ai.js",
  "history.js",

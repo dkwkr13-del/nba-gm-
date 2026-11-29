@@ -49,7 +49,7 @@
   // The league target for 3PA share follows a slow random walk (era drift) with reversion toward 0.43, bounded to [0.36, 0.50].
   function stepTrend(world) {
     const rng = G.rngOf(world), t = L(world).trend;
-    t.three = clamp(t.three + rng.normal(0.002, 0.006) + (0.43 - t.three) * 0.08, 0.36, 0.50);
+    t.three = clamp(t.three + rng.normal(0, 0.006) + (0.425 - t.three) * 0.1, 0.36, 0.50); // no built-in upward drift: the shot-diet model already adds ≈+0.02 on top (v0.23)
     t.pace = clamp(t.pace + rng.normal(0, 0.006) + (1 - t.pace) * 0.15, 0.95, 1.05);
     L(world).eras.push({ season: world.season, three: +t.three.toFixed(3), pace: +t.pace.toFixed(3), off: +t.off.toFixed(3), threeLine: +t.threeLine.toFixed(3) });
     if (L(world).eras.length > 80) L(world).eras.shift();
@@ -89,8 +89,8 @@
     }
     if (sum.ppg > 117) mk('def-emphasis', '수비 허용 범위 확대(핸드체킹 판정 완화)', `리그 평균 ${sum.ppg.toFixed(1)}점 — 공격 과열`, { off: -0.008 });
     else if (sum.ppg < 107.5) mk('freedom', '공격자 보호 판정 강화', `리그 평균 ${sum.ppg.toFixed(1)}점 — 득점 저하`, { off: +0.008 });
-    if (sum.tpaShare > 0.48) mk('three-line', '3점 라인 15cm 후퇴', `3점 시도 비중 ${(sum.tpaShare * 100).toFixed(1)}%`, { threeLine: -0.008, three: -0.02 });
-    else if (sum.tpaShare < 0.37) mk('three-in', '3점 라인 원상 복귀', `3점 시도 비중 ${(sum.tpaShare * 100).toFixed(1)}%`, { threeLine: +0.006 });
+    if (sum.tpaShare > 0.47) mk('three-line', '3점 라인 15cm 후퇴', `3점 시도 비중 ${(sum.tpaShare * 100).toFixed(1)}%`, { threeLine: -0.008, three: -0.02 });
+    else if (sum.tpaShare < 0.39) mk('three-in', '3점 라인 원상 복귀', `3점 시도 비중 ${(sum.tpaShare * 100).toFixed(1)}%`, { threeLine: +0.006 });
     const st = sum.standings; const bottom = st.slice(-3).map(r => r.w);
     if (Math.min(...bottom) <= 15 && !lg.lotteryOdds) mk('lottery', '로터리 확률 평준화(하위 5팀 동일 확률)', `최하위권 ${bottom.join('·')}승 — 탱킹 우려`, { lottery: 'flat5' });
     if (world.season % 7 === 0) mk('deadline', '트레이드 마감일 1주 연기', '시장 활성화 요구', { deadline: +7 });

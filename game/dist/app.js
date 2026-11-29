@@ -1,7 +1,7 @@
 // Core utilities: seeded RNG with serializable state, IDs, ledger, helpers.
 (function (G) {
   'use strict';
-  const VERSION = { game: '0.22.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.23.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -3554,7 +3554,7 @@
   // The league target for 3PA share follows a slow random walk (era drift) with reversion toward 0.43, bounded to [0.36, 0.50].
   function stepTrend(world) {
     const rng = G.rngOf(world), t = L(world).trend;
-    t.three = clamp(t.three + rng.normal(0.002, 0.006) + (0.43 - t.three) * 0.08, 0.36, 0.50);
+    t.three = clamp(t.three + rng.normal(0, 0.006) + (0.425 - t.three) * 0.1, 0.36, 0.50); // no built-in upward drift: the shot-diet model already adds ≈+0.02 on top (v0.23)
     t.pace = clamp(t.pace + rng.normal(0, 0.006) + (1 - t.pace) * 0.15, 0.95, 1.05);
     L(world).eras.push({ season: world.season, three: +t.three.toFixed(3), pace: +t.pace.toFixed(3), off: +t.off.toFixed(3), threeLine: +t.threeLine.toFixed(3) });
     if (L(world).eras.length > 80) L(world).eras.shift();
@@ -3594,8 +3594,8 @@
     }
     if (sum.ppg > 117) mk('def-emphasis', '수비 허용 범위 확대(핸드체킹 판정 완화)', `리그 평균 ${sum.ppg.toFixed(1)}점 — 공격 과열`, { off: -0.008 });
     else if (sum.ppg < 107.5) mk('freedom', '공격자 보호 판정 강화', `리그 평균 ${sum.ppg.toFixed(1)}점 — 득점 저하`, { off: +0.008 });
-    if (sum.tpaShare > 0.48) mk('three-line', '3점 라인 15cm 후퇴', `3점 시도 비중 ${(sum.tpaShare * 100).toFixed(1)}%`, { threeLine: -0.008, three: -0.02 });
-    else if (sum.tpaShare < 0.37) mk('three-in', '3점 라인 원상 복귀', `3점 시도 비중 ${(sum.tpaShare * 100).toFixed(1)}%`, { threeLine: +0.006 });
+    if (sum.tpaShare > 0.47) mk('three-line', '3점 라인 15cm 후퇴', `3점 시도 비중 ${(sum.tpaShare * 100).toFixed(1)}%`, { threeLine: -0.008, three: -0.02 });
+    else if (sum.tpaShare < 0.39) mk('three-in', '3점 라인 원상 복귀', `3점 시도 비중 ${(sum.tpaShare * 100).toFixed(1)}%`, { threeLine: +0.006 });
     const st = sum.standings; const bottom = st.slice(-3).map(r => r.w);
     if (Math.min(...bottom) <= 15 && !lg.lotteryOdds) mk('lottery', '로터리 확률 평준화(하위 5팀 동일 확률)', `최하위권 ${bottom.join('·')}승 — 탱킹 우려`, { lottery: 'flat5' });
     if (world.season % 7 === 0) mk('deadline', '트레이드 마감일 1주 연기', '시장 활성화 요구', { deadline: +7 });
@@ -4415,6 +4415,7 @@
     letters(world);
     recap(world);
     offseasonLetter(world);
+    planCheck(world);
     replyLetters(world);
     moreLetters(world);
     aftermath(world);
@@ -4796,7 +4797,104 @@
       replies: [{ key: 'A', label: '우승에 도전하자 (윈나우)', effect: '목표 50승대·플레이오프 필수, 예산 +8%(구단주가 세금을 감수할 때)' }, { key: 'B', label: '경쟁력을 유지하자', effect: '목표 41승 안팎·플레이오프 필수, 예산 유지' }, { key: 'C', label: '리빌딩하자', effect: '목표 28승 안팎·유망주 성장 평가, 예산 −8% (우승 욕심 큰 구단주는 신뢰 −3)' }, { key: 'D', label: '구단주께 맡기겠다', effect: '구단주가 구단 상황을 보고 결정' }] });
   }
 
+  // the owner checks right after the trade deadline whether the club is run the way the GM planned in the off-season
+  function planCheck(world) {
+    const f = box(world).flags, S = world.season, u = world.userTid, t = world.teams[u], plan = world.gm.plan;
+    if (!t || world.phase !== 'regular' || !world.calendar || world.day <= world.calendar.tradeDeadline || f[`pcheck-${S}`]) return;
+    if (!plan || plan.season !== S || !plan.plan || !plan.chosen || plan.plan === 'retool') return;
+    f[`pcheck-${S}`] = 1;
+    const st = (world.standingsCache || {})[u] || { w: 0, l: 0 }, games = world.calendar.games || 82;
+    const pace = Math.round(st.w / Math.max(1, st.w + st.l) * games), goal = t.goals ? t.goals.wins : 41;
+    const trades = (world.ledger || []).filter(e => e.kind === 'trade' && e.season === S && (e.teams || []).includes(u));
+    const lines = [], deltas = [];
+    if (plan.plan === 'contend') {
+      lines.push(`우승 도전을 하겠다고 했소. 지금 페이스는 ${pace}승, 목표는 ${goal}승이오.`);
+      deltas.push(pace >= goal - 4 ? 2 : -2);
+      const pay = G.CBA.payroll(world, u), budget = t.goals ? t.goals.budget : pay;
+      if (pay < budget * 0.85 && !trades.length) { lines.push(`그런데 예산의 ${Math.round(pay / budget * 100)}%만 쓰고 마감까지 거래도 없었소. 말과 행동이 다르군.`); deltas.push(-1); }
+      else if (trades.length) lines.push(`마감 전 거래 ${trades.length}건 — 승부를 걸겠다는 의지는 보였소.`);
+    } else {
+      const gaveFirsts = trades.reduce((n, e) => n + Object.entries((e.dest || {})).filter(([id, to]) => id.startsWith('K') && /-1-/.test(id) && to !== u).length, 0);
+      const lines23 = G.History.seasonLines(world, S).filter(x => x.p.tid === u);
+      const totMin = lines23.reduce((a, x) => a + x.s.min, 0), youngMin = lines23.filter(x => x.p.age <= 23).reduce((a, x) => a + x.s.min, 0);
+      const share = totMin ? youngMin / totMin : 0;
+      lines.push(`리빌딩을 하겠다고 했소. 23세 이하 선수들의 출전 비중은 ${Math.round(share * 100)}%요.`);
+      deltas.push(share >= 0.25 ? 2 : -1);
+      if (gaveFirsts) { lines.push(`그런데 1라운드 지명권 ${gaveFirsts}장을 내줬소. 리빌딩하는 팀이 할 일은 아니오.`); deltas.push(-3); }
+    }
+    const d = deltas.reduce((a, b) => a + b, 0);
+    world.gm.ownerTrust = clampT(world.gm.ownerTrust + d);
+    lines.push(`구단주 신뢰 ${d >= 0 ? '+' : ''}${d}.`);
+    send(world, { cat: 'owner', from: owner(world), subject: `오프시즌 계획 점검 — ${plan.plan === 'contend' ? '우승 도전' : '리빌딩'}`, important: d < 0, body: lines, action: { a: 'nav', v: 'owner', label: '구단주·목표' } });
+    G.util.ledger(world, 'plan-check', { plan: plan.plan, delta: d });
+  }
+
   G.Mail = { CATS, send, sync, unread, needsReply, reply, box, HANDLERS, reportCard };
+})(globalThis.NBAGM = globalThis.NBAGM || {});
+
+;
+// First-season guide: a checklist that completes itself from what the player actually does, an assistant-GM
+// letter with the basic loop, and short per-screen help texts (used by the UI's "?" button).
+(function (G) {
+  'use strict';
+  const STEPS = [
+    { k: 'mail', t: '수신함에서 구단주의 환영 편지 읽기', v: 'mail', done: w => (w.mail && w.mail.items || []).some(m => m.subject === '부임을 환영합니다' && m.read) },
+    { k: 'owner', t: '구단주·목표 화면에서 시즌 목표와 예산 확인', v: 'owner', done: w => !!(w.guide.visited.owner) },
+    { k: 'roster', t: '로스터를 정규 계약 13~15명으로 맞추기', v: 'roster', done: w => { const rc = G.CBA.rosterCounts(w, w.userTid); return !!w.guide.visited.roster && rc.standard >= 13 && rc.standard <= 15; } },
+    { k: 'dev', t: '로스터 화면 아래 육성 프로그램에서 유망주 1명 지정', v: 'roster', done: w => G.DevProgram && (G.DevProgram.plans(w, w.userTid).length > 0 || !!G.DevProgram.mentor(w, w.userTid)) },
+    { k: 'trade', t: '트레이드 센터 둘러보기 (다른 구단 선수 문의)', v: 'trade', done: w => !!w.guide.visited.trade },
+    { k: 'start', t: '정규시즌 개막 (상단 오른쪽 버튼)', v: 'home', done: w => w.phase !== 'preseason' || w.season > w.guide.season },
+    { k: 'reply', t: '답장이 필요한 편지에 첫 답장 보내기', v: 'mail', done: w => (w.mail && w.mail.items || []).some(m => m.replied && !m.replied.auto) },
+    { k: 'block', t: '트레이드 마감 전에 블록 등록 또는 제안 1건', v: 'trade', done: w => ((w.teams[w.userTid].tradeBlock || []).length > 0) || Object.values(w.trades || {}).some(t => t.initiator === w.userTid && t.status !== 'draft') },
+    { k: 'card', t: '시즌 종료 후 GM 성적표 확인', v: 'mail', done: w => (w.mail && w.mail.items || []).some(m => m.card && m.read) },
+  ];
+  function ensure(world) {
+    if (!world.guide) world.guide = { on: true, season: world.season, visited: {} };
+    return world.guide;
+  }
+  function status(world) {
+    const g = ensure(world);
+    const steps = STEPS.map(s => ({ k: s.k, t: s.t, v: s.v, done: !!s.done(world) }));
+    const next = steps.find(s => !s.done) || null;
+    return { on: g.on && !!next, steps, next, done: steps.filter(s => s.done).length, total: steps.length };
+  }
+  function visit(world, view) { const g = ensure(world); g.visited[view] = 1; }
+  function welcomeLetter(world) {
+    if (!G.Mail) return;
+    G.Mail.send(world, { cat: 'staff', from: { name: '어시스턴트 GM', role: '프런트 오피스' }, subject: '첫 시즌 업무 안내', body: [
+      '단장님, 업무를 시작하시기 전에 한 시즌의 흐름을 정리했습니다.',
+      '1) 프리시즌: 구단주 목표를 확인하고, 로스터를 13~15명으로 맞추고, 육성 프로그램(유망주 훈련 계획·멘토)을 정합니다.',
+      '2) 정규시즌: 상단 버튼으로 하루·일주일·다음 이벤트 단위로 진행합니다. 답장이 필요한 편지가 오면 진행이 멈춥니다.',
+      '3) 트레이드 마감 전: 트레이드 센터에서 제안하거나 블록에 올립니다. 선수 가치는 우리 스카우팅 관측치라 실제와 다를 수 있습니다.',
+      '4) 시즌 종료: 결산 편지와 GM 성적표가 오고, 구단주가 오프시즌 방향을 묻습니다.',
+      '5) 드래프트 → FA: 지명 차례에 멈추고, FA 시장에서 오퍼를 냅니다. 캡과 예외 규정은 계약·샐러리캡 화면에서 확인합니다.',
+      'GM 홈의 "첫 시즌 가이드" 체크리스트가 진행 상황을 자동으로 표시합니다. 각 화면 제목 옆 "?" 버튼에는 짧은 도움말이 있습니다.'],
+      action: { a: 'nav', v: 'home', label: 'GM 홈(가이드)' } });
+  }
+  const HELP = {
+    home: '구단 현황, 최근·다음 경기, 결정이 필요한 알림을 모아 봅니다. 첫 시즌에는 가이드 체크리스트가 표시됩니다.',
+    mail: '구단주·선수·에이전트·리그·언론의 편지입니다. "답장" 표시가 있는 편지는 기한 안에 답하지 않으면 기본 답으로 처리되고, 답에 따라 신뢰·관계·기분이 바뀝니다.',
+    owner: '구단주 성향, 시즌 목표(승수·플레이오프·예산), 구단 운영 방향, 홈 구장 상태를 봅니다. 시즌 말 평가로 구단주 신뢰가 오르내리고, 너무 낮아지면 경질됩니다.',
+    roster: '선수 계약·기록·기분과 육성 프로그램(훈련 계획·멘토)을 관리합니다. OVR은 우리 스카우팅 관측치이며 ± 범위만큼 불확실합니다.',
+    coach: '감독의 철학과 전술 성향, 로테이션 방침을 봅니다.',
+    staff: '스카우팅·의료·육성 스태프 수준을 정합니다. 수준이 높을수록 비용이 들고, 정보 정확도·부상 관리·성장이 좋아집니다.',
+    health: '부상자와 의료 리포트입니다. 예상 복귀일은 추정치입니다.',
+    trade: '자산을 골라 제안하면 상대가 평가해 수락·거절·역제안합니다. 오른쪽 CBA 패널이 연봉 매칭·에이프런·Stepien 규정을 실시간으로 검사합니다.',
+    inbox: '진행 중인 트레이드 협상, FA 오퍼, 지난 협상을 봅니다.',
+    fa: 'FA 선수에게 오퍼를 냅니다. 선수는 돈·역할·우승 가능성·시장·에이전트 관계·GM 평판을 따져 결정합니다.',
+    cap: '페이롤, 캡·사치세·에이프런, 사용 가능한 예외(MLE·BAE·TPE), 데드머니를 봅니다.',
+    draft: '유망주 보드, 드래프트 진행, 보유 픽을 봅니다. 확장·분산 드래프트도 여기서 직접 지명합니다.',
+    season: '순위, 일정, 박스스코어, 리그 기록과 시뮬레이션 사실성 지표를 봅니다.',
+    players: '리그 전체 선수를 검색·정렬합니다.',
+    compare: '선수 두 명 이상을 나란히 비교합니다.',
+    world: '29개 구단의 전력·재정·단장 성향과 관계, 사무국 규정·노사·확장 현황을 봅니다.',
+    news: '리그 뉴스입니다. "소식통" 표시는 확인되지 않은 루머일 수 있습니다.',
+    history: '리그 연표, 우승, 수상, 시즌 요약, 드래프트, 명예의 전당입니다.',
+    career: 'GM 평판, 시즌 성적표, 경력과 드래프트 기록입니다. 평판은 경질 뒤 받는 제안과 새 구단주의 첫 신뢰에 영향을 줍니다.',
+    log: '내가 내린 결정과 확정 원장(모든 거래·계약 기록)입니다.',
+    settings: '저장·불러오기, 알림 정지 조건, 난이도 등을 설정합니다.',
+  };
+  G.Guide = { STEPS, ensure, status, visit, welcomeLetter, HELP };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -5174,7 +5272,42 @@
   G.GMNet = GMNet;
 
   G.AI = { assessStrategy, dailyAI, fillRoster, trimRoster, renounceHolds, coachCarousel, fireCoach, hireBestCoach, label };
-  G.Owner = { setGoals, evaluateGM, fireUserGM, openJobs, takeJob, reputation };
+  // ------------------------------------------------------------ AI GM carousel: underperforming GMs are fired, the pool is hired from,
+  // and a GM's relationship with the user's front office travels with him (stored on the GM, mirrored on his current team).
+  function gmRecord(world, g) { const h = g.results || []; return h.length ? h.reduce((a, x) => a + x.score, 0) / h.length : 0; }
+  function gmCarousel(world) {
+    const rng = G.rngOf(world), moves = [];
+    for (const tid of Object.keys(world.teams)) {
+      if (tid === world.userTid) continue;
+      const t = world.teams[tid], g = world.gms[t.gmId]; if (!g) continue;
+      const st = (world.standingsCache || {})[tid] || { w: 41, l: 41 };
+      const pct = st.w / Math.max(1, st.w + st.l), exp = t.strategy === 'contend' ? 0.58 : t.strategy === 'retool' ? 0.47 : 0.33;
+      (g.results = g.results || []).push({ season: world.season, tid, score: +(pct - exp).toFixed(3) }); if (g.results.length > 12) g.results.shift();
+      g.tenure = (g.tenure || 0) + 1;
+      const recent = g.results.filter(x => x.tid === tid).slice(-3);
+      const bad = recent.filter(x => x.score < -0.07).length;
+      if (g.tenure >= 3 && bad >= 2 && rng.chance(0.35 + (1 - t.owner.patience) * 0.35)) moves.push(tid);
+    }
+    for (const tid of moves) {
+      const t = world.teams[tid], old = world.gms[t.gmId];
+      old.relUser = (t.relations || {})[world.userTid] || 0; old.tid = null; old.firedFrom = tid; old.firedSeason = world.season; old.tenure = 0;
+      // hire: best record among unemployed GMs who have rested a season, else a new GM
+      const pool = Object.values(world.gms).filter(x => x.tid == null && x.id !== old.id && (x.firedSeason == null || x.firedSeason < world.season) && (x.results || []).length);
+      pool.sort((a, b) => gmRecord(world, b) - gmRecord(world, a));
+      let g = pool.length && gmRecord(world, pool[0]) > -0.03 && rng.chance(0.7) ? pool[0] : null;
+      const fresh = !g; if (!g) g = G.World.makeGM(world, rng, tid);
+      g.tid = tid; g.tenure = 0; t.gmId = g.id;
+      t.relations = t.relations || {}; t.relations[world.userTid] = g.relUser || 0;
+      ledger(world, 'gm-carousel', { tid, out: old.id, in: g.id, fresh });
+      news(world, `${t.name}, ${old.name} 단장 경질 — ${fresh ? `신임 ${g.name} 단장 선임` : `${g.name} 단장 영입(전 ${g.firedFrom && world.teams[g.firedFrom] ? world.teams[g.firedFrom].abbr : '무소속'})`}`, { teams: [tid], tag: 'league' });
+      if (G.GMNet) G.GMNet.log(world, tid, 'gm-change', `${g.name} 단장 부임${g.relUser ? ` (우리와의 관계 ${g.relUser > 0 ? '+' : ''}${g.relUser.toFixed(1)} 승계)` : ''}`, 0);
+      if (G.Mail && Math.abs(g.relUser || 0) >= 1.5) G.Mail.send(world, { cat: 'market', from: { name: g.name, role: `${t.name} 신임 단장`, tid }, subject: g.relUser > 0 ? `${t.abbr}에서 다시 인사드립니다` : `${t.abbr} 단장으로 왔습니다`, body: [g.relUser > 0 ? `${t.name} 단장을 맡게 됐습니다. 예전처럼 좋은 거래를 해 봅시다.` : `${t.name} 단장이 됐습니다. 지난 일은 잊기 어렵지만, 거래는 거래입니다.`, `(관계 ${g.relUser > 0 ? '+' : ''}${g.relUser.toFixed(1)}이 새 구단으로 이어집니다)`] });
+      if (G.Mail && Math.abs(old.relUser) >= 1.5) G.Mail.send(world, { cat: 'media', from: { name: '리그 담당 기자', role: '언론' }, subject: `${old.name} 단장, ${t.abbr}에서 경질`, body: [`${old.relUser > 0 ? '우리와 거래가 잦았던' : '우리와 껄끄러웠던'} ${old.name} 단장이 ${t.name}에서 물러났다. 다른 구단에서 다시 만날 수 있다.`] });
+    }
+    return moves.length;
+  }
+
+  G.Owner = { setGoals, evaluateGM, fireUserGM, openJobs, takeJob, reputation, gmCarousel };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -5938,6 +6071,7 @@
     G.History.finances(world);
     G.Owner.evaluateGM(world);
     G.AI.coachCarousel(world);
+    if (G.Owner.gmCarousel) G.Owner.gmCarousel(world);
     G.History.archiveSeason(world);
     if (G.League) G.League.seasonEnd(world);
     G.Draft.lotteryAndOrder(world);
@@ -5992,7 +6126,8 @@
   function newGame(opts) {
     const w = opts.mode === 'fictional' ? G.World.createFictionalWorld(opts) : G.World.createRealWorld(opts);
     if (opts.expansionCity && G.Franchise) G.Franchise.startAsExpansion(w, opts.expansionCity);
-    if (G.Mail) { G.Mail.box(w); G.Mail.send(w, { cat: 'owner', from: { name: w.teams[w.userTid].owner.name, role: '구단주' }, subject: '부임을 환영합니다', important: true, body: [`${w.teams[w.userTid].name}의 새 GM이 된 것을 환영하오.`, '구단 운영에 관한 보고와 요청은 이 수신함으로 오갈 것이오. 시즌 목표는 곧 따로 보내겠소.'], action: { a: 'nav', v: 'owner', label: '구단주·목표' } }); G.Mail.sync(w); }
+    if (G.Guide) G.Guide.ensure(w);
+    if (G.Mail) { G.Mail.box(w); G.Mail.send(w, { cat: 'owner', from: { name: w.teams[w.userTid].owner.name, role: '구단주' }, subject: '부임을 환영합니다', important: true, body: [`${w.teams[w.userTid].name}의 새 GM이 된 것을 환영하오.`, '구단 운영에 관한 보고와 요청은 이 수신함으로 오갈 것이오. 시즌 목표는 곧 따로 보내겠소.'], action: { a: 'nav', v: 'owner', label: '구단주·목표' } }); if (G.Guide) G.Guide.welcomeLetter(w); G.Mail.sync(w); }
     return w;
   }
 
@@ -6152,7 +6287,7 @@
 
   // ---------- events
   const A = UI.actions = {
-    nav: d => { S.view = d.v; S.modal = null; window.scrollTo(0, 0); render(); },
+    nav: d => { S.view = d.v; S.modal = null; S.help = false; if (W && G.Guide) G.Guide.visit(W, d.v); window.scrollTo(0, 0); render(); },
     sim: d => simulate(d.days ? { days: Number(d.days) } : { until: d.until }),
     stop: () => { stopFlag = true; },
     'close-modal': () => { S.modal = null; render(); },
@@ -6179,7 +6314,7 @@
       if (el.dataset.bind && el.dataset.live) { setPath(el.dataset.bind, el.value); clearTimeout(tmr); tmr = setTimeout(render, 180); }
     });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.modal) { S.modal = null; render(); } });
-    A.navsel = (d, el) => { S.view = el.value; render(); };
+    A.navsel = (d, el) => { S.view = el.value; S.help = false; if (W && G.Guide) G.Guide.visit(W, el.value); render(); };
   }
   function setPath(path, v) { const ks = path.split('.'); let o = S; for (let i = 0; i < ks.length - 1; i++) o = o[ks[i]]; o[ks[ks.length - 1]] = v; if (path.startsWith('db.') && path !== 'db.page') S.db.page = 0; }
   UI.setPath = setPath;
@@ -6248,7 +6383,8 @@
 
   // ---------------- shared bits
   UI.newsFeed = (list, n = 12) => `<div class="feed">${list.slice(0, n).map(x => `<div class="it ${x.important ? 'imp' : ''}"><span class="d">${x.day >= 0 ? G.Season.dateOf(W(), x.day).slice(5) : '오프'} ${String(x.season).slice(2)}</span><span class="t">${x.status === 'rumor' ? '<span class="chip warn">루머</span> ' : ''}${esc(x.text)}</span></div>`).join('') || '<p class="note">소식이 없습니다.</p>'}</div>`;
-  UI.head = (title, sub, right = '') => `<div class="pagehead"><div><h2>${esc(title)}</h2>${sub ? `<p>${sub}</p>` : ''}</div><div class="spacer"></div>${right}</div>`;
+  UI.head = (title, sub, right = '') => { const h = G.Guide && G.Guide.HELP[S.view]; return `<div class="pagehead"><div><h2>${esc(title)}${h ? ` <button class="btn sm help" data-a="help-toggle" aria-label="도움말" aria-expanded="${S.help ? 'true' : 'false'}">?</button>` : ''}</h2>${sub ? `<p>${sub}</p>` : ''}</div><div class="spacer"></div>${right}</div>${h && S.help ? `<div class="callout helpbox">${esc(h)}</div>` : ''}`; };
+  UI.on('help-toggle', () => { S.help = !S.help; UI.render(); });
 
   // ---------------- GM Home
   V.home = w => {
@@ -6273,6 +6409,7 @@
         <div class="kpi"><div class="k">구단주 신뢰</div><div class="v">${w.gm.ownerTrust}</div><div class="s">목표 ${t.goals ? t.goals.wins + '승' : '—'}</div></div>
       </div>
       <div class="grid two">
+        ${guidePanel(w)}
         <section class="panel"><header><h3>알림·결정 대기</h3><div class="row"><button class="btn sm" data-a="nav" data-v="mail">수신함${G.Mail && G.Mail.unread(w) ? ` (${G.Mail.unread(w)})` : ''}${G.Mail && G.Mail.needsReply(w) ? ` · 답장 ${G.Mail.needsReply(w)}` : ''}</button><button class="btn sm" data-a="nav" data-v="inbox">협상함</button></div></header>
           ${inbox.length ? inbox.map(i => `<div class="row"><span class="chip ${i.stop ? 'warn' : ''}">${esc(kindKo(i.kind))}</span><span>${esc(i.text)}</span><span class="spacer"></span>${inboxAction(i)}</div>`).join('') : '<p class="note">새 알림이 없습니다.</p>'}
         </section>
@@ -6283,7 +6420,7 @@
         </section>
         ${lockerPanel(w)}
         <section class="panel"><header><h3>부상자</h3><button class="btn sm" data-a="nav" data-v="health">건강</button></header>
-          ${injured.length ? injured.map(p => `<div class="row">${UI.pname(p)}<span class="chip bad">${esc(p.injury.desc)}</span><span class="note">의료진 예상 ~${p.injury.estDays}일</span></div>`).join('') : '<p class="note">부상자 없음</p>'}
+          ${injured.length ? injured.map(p => `<div class="row">${UI.pname(p)}<span class="chip bad">${esc(p.injury.desc)}</span><span class="note">${p.injury.estDays != null ? `의료진 예상 ~${p.injury.estDays}일` : /시즌 아웃/.test(p.injury.desc || '') ? '시즌 아웃' : `남은 기간 약 ${p.injury.days}일`}</span></div>`).join('') : '<p class="note">부상자 없음</p>'}
         </section>
       </div>`;
   };
@@ -6321,6 +6458,14 @@
     return `<button class="btn sm" data-a="inbox-read" data-id="${i.id}">확인</button>`;
   }
   UI.inboxAction = inboxAction;
+  function guidePanel(w) {
+    if (!G.Guide) return '';
+    const g = G.Guide.status(w); if (!g.on) return '';
+    return `<section class="panel guide"><header><h3>첫 시즌 가이드 · ${g.done}/${g.total}</h3><button class="btn sm" data-a="guide-off">숨기기</button></header>
+      <ol class="guide-list">${g.steps.map(s => `<li class="${s.done ? 'done' : s === g.next ? 'next' : ''}"><span class="gk" aria-hidden="true">${s.done ? '✓' : s === g.next ? '→' : '·'}</span><span>${esc(s.t)}</span>${s === g.next ? ` <button class="btn sm pri" data-a="nav" data-v="${s.v}">바로 가기</button>` : ''}</li>`).join('')}</ol>
+      <p class="note">할 일을 마치면 자동으로 체크됩니다. 각 화면 제목 옆 "?"에서 도움말을 볼 수 있습니다.</p></section>`;
+  }
+  UI.on('guide-off', () => { const w = W(); G.Guide.ensure(w).on = false; UI.render(); });
   UI.on('inbox-read', d => { const i = W().inbox.find(x => x.id === d.id); if (i) i.read = true; UI.render(); });
   UI.on('rfa', d => { const ok = G.FA.userMatch(W(), d.pid, d.m === '1'); UI.toast(d.m === '1' ? (ok ? '오퍼시트를 매칭했습니다.' : '<span class="err">규정상 매칭할 수 없어 선수가 이적했습니다.</span>') : '매칭을 포기했습니다.'); });
 

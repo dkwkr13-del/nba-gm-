@@ -48,7 +48,8 @@
 
   // ---------------- shared bits
   UI.newsFeed = (list, n = 12) => `<div class="feed">${list.slice(0, n).map(x => `<div class="it ${x.important ? 'imp' : ''}"><span class="d">${x.day >= 0 ? G.Season.dateOf(W(), x.day).slice(5) : '오프'} ${String(x.season).slice(2)}</span><span class="t">${x.status === 'rumor' ? '<span class="chip warn">루머</span> ' : ''}${esc(x.text)}</span></div>`).join('') || '<p class="note">소식이 없습니다.</p>'}</div>`;
-  UI.head = (title, sub, right = '') => `<div class="pagehead"><div><h2>${esc(title)}</h2>${sub ? `<p>${sub}</p>` : ''}</div><div class="spacer"></div>${right}</div>`;
+  UI.head = (title, sub, right = '') => { const h = G.Guide && G.Guide.HELP[S.view]; return `<div class="pagehead"><div><h2>${esc(title)}${h ? ` <button class="btn sm help" data-a="help-toggle" aria-label="도움말" aria-expanded="${S.help ? 'true' : 'false'}">?</button>` : ''}</h2>${sub ? `<p>${sub}</p>` : ''}</div><div class="spacer"></div>${right}</div>${h && S.help ? `<div class="callout helpbox">${esc(h)}</div>` : ''}`; };
+  UI.on('help-toggle', () => { S.help = !S.help; UI.render(); });
 
   // ---------------- GM Home
   V.home = w => {
@@ -73,6 +74,7 @@
         <div class="kpi"><div class="k">구단주 신뢰</div><div class="v">${w.gm.ownerTrust}</div><div class="s">목표 ${t.goals ? t.goals.wins + '승' : '—'}</div></div>
       </div>
       <div class="grid two">
+        ${guidePanel(w)}
         <section class="panel"><header><h3>알림·결정 대기</h3><div class="row"><button class="btn sm" data-a="nav" data-v="mail">수신함${G.Mail && G.Mail.unread(w) ? ` (${G.Mail.unread(w)})` : ''}${G.Mail && G.Mail.needsReply(w) ? ` · 답장 ${G.Mail.needsReply(w)}` : ''}</button><button class="btn sm" data-a="nav" data-v="inbox">협상함</button></div></header>
           ${inbox.length ? inbox.map(i => `<div class="row"><span class="chip ${i.stop ? 'warn' : ''}">${esc(kindKo(i.kind))}</span><span>${esc(i.text)}</span><span class="spacer"></span>${inboxAction(i)}</div>`).join('') : '<p class="note">새 알림이 없습니다.</p>'}
         </section>
@@ -83,7 +85,7 @@
         </section>
         ${lockerPanel(w)}
         <section class="panel"><header><h3>부상자</h3><button class="btn sm" data-a="nav" data-v="health">건강</button></header>
-          ${injured.length ? injured.map(p => `<div class="row">${UI.pname(p)}<span class="chip bad">${esc(p.injury.desc)}</span><span class="note">의료진 예상 ~${p.injury.estDays}일</span></div>`).join('') : '<p class="note">부상자 없음</p>'}
+          ${injured.length ? injured.map(p => `<div class="row">${UI.pname(p)}<span class="chip bad">${esc(p.injury.desc)}</span><span class="note">${p.injury.estDays != null ? `의료진 예상 ~${p.injury.estDays}일` : /시즌 아웃/.test(p.injury.desc || '') ? '시즌 아웃' : `남은 기간 약 ${p.injury.days}일`}</span></div>`).join('') : '<p class="note">부상자 없음</p>'}
         </section>
       </div>`;
   };
@@ -121,6 +123,14 @@
     return `<button class="btn sm" data-a="inbox-read" data-id="${i.id}">확인</button>`;
   }
   UI.inboxAction = inboxAction;
+  function guidePanel(w) {
+    if (!G.Guide) return '';
+    const g = G.Guide.status(w); if (!g.on) return '';
+    return `<section class="panel guide"><header><h3>첫 시즌 가이드 · ${g.done}/${g.total}</h3><button class="btn sm" data-a="guide-off">숨기기</button></header>
+      <ol class="guide-list">${g.steps.map(s => `<li class="${s.done ? 'done' : s === g.next ? 'next' : ''}"><span class="gk" aria-hidden="true">${s.done ? '✓' : s === g.next ? '→' : '·'}</span><span>${esc(s.t)}</span>${s === g.next ? ` <button class="btn sm pri" data-a="nav" data-v="${s.v}">바로 가기</button>` : ''}</li>`).join('')}</ol>
+      <p class="note">할 일을 마치면 자동으로 체크됩니다. 각 화면 제목 옆 "?"에서 도움말을 볼 수 있습니다.</p></section>`;
+  }
+  UI.on('guide-off', () => { const w = W(); G.Guide.ensure(w).on = false; UI.render(); });
   UI.on('inbox-read', d => { const i = W().inbox.find(x => x.id === d.id); if (i) i.read = true; UI.render(); });
   UI.on('rfa', d => { const ok = G.FA.userMatch(W(), d.pid, d.m === '1'); UI.toast(d.m === '1' ? (ok ? '오퍼시트를 매칭했습니다.' : '<span class="err">규정상 매칭할 수 없어 선수가 이적했습니다.</span>') : '매칭을 포기했습니다.'); });
 

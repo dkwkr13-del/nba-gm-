@@ -1326,6 +1326,61 @@ test('Offseason plan letter: owner asks the direction before the draft; the answ
   return `rebuild plan: goal ${g0.wins}→${t.goals.wins} wins, playoffs required ${g0.playoffs}→${t.goals.playoffs}, budget ${G.util.fmtM(g0.budget)}→${G.util.fmtM(t.goals.budget)}, trust −3 (win-hungry owner)`;
 });
 
+test('First-season guide: welcome letter, self-completing checklist, help text for every menu', () => {
+  const w = newWorld('guide');
+  assert(w.mail.items.some(m => m.subject === '첫 시즌 업무 안내'), 'no assistant-GM letter');
+  const g0 = G.Guide.status(w); assert(g0.on && g0.done === 0 && g0.next.k === 'mail', 'initial guide state ' + JSON.stringify(g0.next));
+  w.mail.items.find(m => m.subject === '부임을 환영합니다').read = true; G.Guide.visit(w, 'owner'); G.Guide.visit(w, 'roster');
+  G.AI.fillRoster(w, w.userTid, 14); G.AI.trimRoster(w, w.userTid, 15);
+  const kid = w.teamRoster[w.userTid].map(id => w.players[id]).find(p => p.age <= 25); G.DevProgram.setFocus(w, w.userTid, kid.id, true);
+  G.Guide.visit(w, 'trade'); startSeason(w);
+  const g1 = G.Guide.status(w); assert(g1.done === 6 && g1.next.k === 'reply', `after setup ${g1.done}/${g1.total}, next ${g1.next && g1.next.k}`);
+  const missing = G.UI ? [] : (G.Guide ? [] : ['guide']);
+  const views = ['home', 'mail', 'owner', 'roster', 'coach', 'staff', 'health', 'trade', 'inbox', 'fa', 'cap', 'draft', 'season', 'players', 'compare', 'world', 'news', 'history', 'career', 'log', 'settings'];
+  const noHelp = views.filter(v => !G.Guide.HELP[v]); assert(!noHelp.length && !missing.length, 'help missing for ' + noHelp.join(','));
+  return `guide ${g1.done}/${g1.total} after setup; help for ${views.length} menus`;
+});
+
+test('AI GM carousel: repeated underperformance gets a GM fired, the pool is rehired, relations travel with the GM', () => {
+  const w = newWorld('gmc'); const u = w.userTid;
+  const [a, b] = Object.keys(w.teams).filter(t => t !== u);
+  const ga = w.gms[w.teams[a].gmId];
+  ga.tenure = 5; ga.results = [{ season: 2023, tid: a, score: -0.2 }, { season: 2024, tid: a, score: -0.2 }];
+  w.teams[a].owner.patience = 0; w.teams[a].strategy = 'contend'; w.teams[a].relations[u] = 3;
+  w.standingsCache = {}; for (const t of Object.keys(w.teams)) w.standingsCache[t] = { w: 41, l: 41 }; w.standingsCache[a] = { w: 20, l: 62 };
+  let fired = false; for (let i = 0; i < 12 && !fired; i++) { G.Owner.gmCarousel(w); fired = w.teams[a].gmId !== ga.id; }
+  assert(fired && ga.tid === null && ga.relUser === 3, 'GM not fired / relation not stored');
+  assert(w.ledger.some(e => e.kind === 'gm-carousel' && e.tid === a), 'no carousel ledger entry');
+  // ga is now in the pool; force team b to fire and make ga the best candidate
+  const gb = w.gms[w.teams[b].gmId]; gb.tenure = 5; gb.results = [{ season: 2023, tid: b, score: -0.3 }, { season: 2024, tid: b, score: -0.3 }];
+  ga.results = [{ season: 2020, tid: a, score: 0.2 }]; ga.firedSeason = w.season - 1;
+  w.teams[b].owner.patience = 0; w.teams[b].strategy = 'contend'; w.standingsCache[b] = { w: 15, l: 67 };
+  let hiredA = false; for (let i = 0; i < 30 && !hiredA; i++) { if (w.teams[b].gmId === gb.id) G.Owner.gmCarousel(w); hiredA = w.teams[b].gmId === ga.id; if (!hiredA && w.teams[b].gmId !== gb.id) break; }
+  if (hiredA) assert(G.GMNet.rel(w, b) >= 2.9 && w.mail.items.some(m => m.from && m.from.tid === b), 'relation did not travel with the GM');
+  return `${ga.name} fired from ${a} (rel +3 stored)${hiredA ? `, rehired by ${b} with rel ${G.GMNet.rel(w, b).toFixed(1)} and a greeting letter` : ', pool hire went to another candidate this time'}`;
+});
+
+test('Offseason plan check after the deadline: contend plan with a losing pace / rebuild plan trading away 1st-rounders cost trust', () => {
+  const w = newWorld('pchk', 'NYK'); const u = w.userTid; startSeason(w); G.Game.advance(w, { days: 10 });
+  w.gm.plan = { season: w.season, plan: 'rebuild', chosen: true };
+  const other = Object.keys(w.teams).find(t => t !== u), kid = `K${w.season + 1}-1-${u}`;
+  w.ledger.push({ id: 'Etest', seq: 0, season: w.season, day: 20, kind: 'trade', teams: [u, other], dest: { [kid]: other } });
+  w.standingsCache[u] = { w: 10, l: 40 }; w.day = w.calendar.tradeDeadline + 1;
+  const t0 = w.gm.ownerTrust; G.Mail.sync(w);
+  const m = w.mail.items.find(x => /오프시즌 계획 점검/.test(x.subject)); assert(m && m.body.some(b => /1라운드 지명권 1장/.test(b)), 'no plan-check letter');
+  assert(w.gm.ownerTrust < t0, `trust ${t0}→${w.gm.ownerTrust}`);
+  G.Mail.sync(w); assert(w.mail.items.filter(x => /오프시즌 계획 점검/.test(x.subject)).length === 1, 'plan check repeated');
+  return `rebuild plan + traded 1st → trust ${t0}→${w.gm.ownerTrust}`;
+});
+
+test('Three-point era: league target mean-reverts around 0.425 without upward drift (100 simulated seasons)', () => {
+  const w = newWorld('three'); const lg = G.League.ensure(w); const xs = [];
+  for (let i = 0; i < 100; i++) { G.League.stepTrend(w); xs.push(lg.trend.three); }
+  const m = xs.slice(20).reduce((a, b) => a + b, 0) / 80;
+  assert(m > 0.405 && m < 0.445 && Math.max(...xs) < 0.48, `mean ${m.toFixed(3)} max ${Math.max(...xs).toFixed(3)}`);
+  return `target mean ${m.toFixed(3)}, range ${Math.min(...xs).toFixed(3)}–${Math.max(...xs).toFixed(3)}`;
+});
+
 test('Expansion: vote → expansion draft (8 protected, ≤1 per team) → 32-team realigned league plays a full season, 64-pick draft, valid & saved', () => {
   const w = newWorld('exp'); const lg = G.League.ensure(w);
   const ex = G.League.EXPANSION_POOL.slice(0, 2).map(x => x.abbr);

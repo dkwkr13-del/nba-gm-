@@ -148,6 +148,7 @@
     letters(world);
     recap(world);
     offseasonLetter(world);
+    planCheck(world);
     replyLetters(world);
     moreLetters(world);
     aftermath(world);
@@ -527,6 +528,38 @@
     send(world, { cat: 'owner', from: owner(world), subject: `${G.util.seasonLabel(S + 1)} 오프시즌 방향을 정합시다`, replyKind: 'offseason', data: { next: S + 1 }, expires: { season: S, day: 9999, phase: 'draft' }, defaultKey: 'D',
       body: [`${st.w}승 ${st.l}패로 시즌을 마쳤소. 핵심 5명 평균 나이는 ${age}세요.`, '드래프트와 FA 전에 다음 시즌 방향을 정해 두고 싶소. 선택에 따라 목표 승수와 예산이 달라질 것이오.', '드래프트가 끝날 때까지 답이 없으면 내가 정하겠소.'],
       replies: [{ key: 'A', label: '우승에 도전하자 (윈나우)', effect: '목표 50승대·플레이오프 필수, 예산 +8%(구단주가 세금을 감수할 때)' }, { key: 'B', label: '경쟁력을 유지하자', effect: '목표 41승 안팎·플레이오프 필수, 예산 유지' }, { key: 'C', label: '리빌딩하자', effect: '목표 28승 안팎·유망주 성장 평가, 예산 −8% (우승 욕심 큰 구단주는 신뢰 −3)' }, { key: 'D', label: '구단주께 맡기겠다', effect: '구단주가 구단 상황을 보고 결정' }] });
+  }
+
+  // the owner checks right after the trade deadline whether the club is run the way the GM planned in the off-season
+  function planCheck(world) {
+    const f = box(world).flags, S = world.season, u = world.userTid, t = world.teams[u], plan = world.gm.plan;
+    if (!t || world.phase !== 'regular' || !world.calendar || world.day <= world.calendar.tradeDeadline || f[`pcheck-${S}`]) return;
+    if (!plan || plan.season !== S || !plan.plan || !plan.chosen || plan.plan === 'retool') return;
+    f[`pcheck-${S}`] = 1;
+    const st = (world.standingsCache || {})[u] || { w: 0, l: 0 }, games = world.calendar.games || 82;
+    const pace = Math.round(st.w / Math.max(1, st.w + st.l) * games), goal = t.goals ? t.goals.wins : 41;
+    const trades = (world.ledger || []).filter(e => e.kind === 'trade' && e.season === S && (e.teams || []).includes(u));
+    const lines = [], deltas = [];
+    if (plan.plan === 'contend') {
+      lines.push(`우승 도전을 하겠다고 했소. 지금 페이스는 ${pace}승, 목표는 ${goal}승이오.`);
+      deltas.push(pace >= goal - 4 ? 2 : -2);
+      const pay = G.CBA.payroll(world, u), budget = t.goals ? t.goals.budget : pay;
+      if (pay < budget * 0.85 && !trades.length) { lines.push(`그런데 예산의 ${Math.round(pay / budget * 100)}%만 쓰고 마감까지 거래도 없었소. 말과 행동이 다르군.`); deltas.push(-1); }
+      else if (trades.length) lines.push(`마감 전 거래 ${trades.length}건 — 승부를 걸겠다는 의지는 보였소.`);
+    } else {
+      const gaveFirsts = trades.reduce((n, e) => n + Object.entries((e.dest || {})).filter(([id, to]) => id.startsWith('K') && /-1-/.test(id) && to !== u).length, 0);
+      const lines23 = G.History.seasonLines(world, S).filter(x => x.p.tid === u);
+      const totMin = lines23.reduce((a, x) => a + x.s.min, 0), youngMin = lines23.filter(x => x.p.age <= 23).reduce((a, x) => a + x.s.min, 0);
+      const share = totMin ? youngMin / totMin : 0;
+      lines.push(`리빌딩을 하겠다고 했소. 23세 이하 선수들의 출전 비중은 ${Math.round(share * 100)}%요.`);
+      deltas.push(share >= 0.25 ? 2 : -1);
+      if (gaveFirsts) { lines.push(`그런데 1라운드 지명권 ${gaveFirsts}장을 내줬소. 리빌딩하는 팀이 할 일은 아니오.`); deltas.push(-3); }
+    }
+    const d = deltas.reduce((a, b) => a + b, 0);
+    world.gm.ownerTrust = clampT(world.gm.ownerTrust + d);
+    lines.push(`구단주 신뢰 ${d >= 0 ? '+' : ''}${d}.`);
+    send(world, { cat: 'owner', from: owner(world), subject: `오프시즌 계획 점검 — ${plan.plan === 'contend' ? '우승 도전' : '리빌딩'}`, important: d < 0, body: lines, action: { a: 'nav', v: 'owner', label: '구단주·목표' } });
+    G.util.ledger(world, 'plan-check', { plan: plan.plan, delta: d });
   }
 
   G.Mail = { CATS, send, sync, unread, needsReply, reply, box, HANDLERS, reportCard };
