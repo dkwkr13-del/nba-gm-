@@ -2248,11 +2248,9 @@
       const pay = CBA.payroll(world, tid, season);
       const r = CBA.rules(world, season);
       const ownerLimit = r.tax + t.owner.taxTolerance * (r.apron2 - r.tax) * 1.2 + (t.strategy === 'contend' ? 12e6 * t.owner.winDesire : -6e6);
-      // small markets and long-suffering clubs pay a premium to land free agents (stagnation analysis v0.21: market size was the
-      // strongest separator between stuck and recovering rebuilds; FA utility penalises small markets, so they must outbid)
-      const losing = (world.history.seasons || []).slice(-3).filter(sm => { const row = (sm.standings || []).find(x => x.tid === tid); return row && row.w / Math.max(1, row.w + row.l) < 0.37; }).length;
-      const premium = Math.max(0, 3 - t.market) * 0.05 + (losing >= 3 ? 0.05 : 0);
-      const roomy = pay < r.cap - 8e6;
+      // Salary floor (real CBA: 90% of the cap; a shortfall is paid to the players anyway). Money under the floor is "free",
+      // so clubs below it spend — the stagnation analysis (v0.21) found stuck rebuilders sitting far under the cap with idle cash.
+      const floorGap = Math.max(0, (r.floor || r.cap * 0.9) - pay);
       // candidates by value to this team at roughly the asking price
       const cands = [];
       for (const p of fas) {
@@ -2262,14 +2260,14 @@
         const obs = G.Scouting.obsOvr(world, tid, p);
         if (obs < 52) continue;
         const fair = G.Value.marketSalary(world, obs, p.age, season);
-        const surplus = (fair - ask) / r.cap + (t.strategy === 'contend' ? (obs - 70) * 0.004 : 0) + (t.strategy === 'rebuild' ? (p.age <= 25 ? 0.02 : -0.02) : 0) + (roomy ? premium * 0.4 : 0);
+        const surplus = (fair - ask) / r.cap + (t.strategy === 'contend' ? (obs - 70) * 0.004 : 0) + (t.strategy === 'rebuild' ? (p.age <= 25 ? 0.02 : floorGap > 0 && p.age <= 30 ? 0 : -0.02) : 0) + (floorGap > 0 ? Math.min(ask, floorGap) / r.cap * 0.8 : 0);
         // keeping your own core (Bird rights) is how real teams end up in the tax: contenders/retoolers pay market price for them
         const core = p.birdTid === tid && p.lastTid === tid && obs >= 70 && t.strategy !== 'rebuild' && p.age <= 32;
         cands.push({ p, ask, yrs, obs, fair, core, score: surplus + obs / 1000 + (core ? 0.08 : 0) });
       }
       cands.sort((a, b) => b.score - a.score);
       for (const c of cands.slice(0, 6)) {
-        let first = c.core ? c.ask * rng.range(0.97, 1.03) : Math.min(c.ask * rng.range(0.92, 1.06) * (roomy ? 1 + premium : 1), c.fair * (1.05 + (roomy ? premium : 0)));
+        let first = c.core ? c.ask * rng.range(0.97, 1.03) : Math.min(c.ask * rng.range(0.92, 1.06), c.fair * 1.05 + Math.min(floorGap, c.ask * 0.15)); // under the floor, overpaying a little costs nothing
         if (c.score < -0.02) continue;
         if (pay + first > ownerLimit + (c.core ? t.owner.taxTolerance * 25e6 : 0) && c.ask > CBA.minSalary(world, c.p.yos, season) * 1.05) continue; // owner budget, separate from legality
         // Try mechanisms in order: room/bird/MLE/min
@@ -5235,9 +5233,12 @@
       const rev = Math.round((210e6 + t.market * 38e6) * (0.8 + t.fanHype * 0.45) * (CBA.rules(world).cap / 154647000) * revF * (G.Franchise ? G.Franchise.attendance(world, t).mult : 1));
       const pay = Math.round(CBA.payroll(world, tid) * gf);
       const tax = CBA.luxuryTax(world, tid);
+      const floor = CBA.rules(world).floor || CBA.rules(world).cap * 0.9;
+      const shortfall = Math.max(0, Math.round(floor - CBA.payroll(world, tid))); // salary-floor shortfall is paid out to the roster (CBA)
+      if (shortfall > 0) { t.floorHistory = (t.floorHistory || []).concat([{ season: world.season, shortfall }]).slice(-10); }
       const staff = (t.staff.scouting + t.staff.medical + t.staff.development) * 2.5e6 + (G.DevProgram ? G.DevProgram.cost(world, tid) : 0); // incl. development-program plans
-      const net = rev - pay - tax - staff - 40e6;
-      t.finances.history.push({ season: world.season, revenue: rev, payroll: pay, tax, staff, net });
+      const net = rev - pay - tax - staff - shortfall - 40e6;
+      t.finances.history.push({ season: world.season, revenue: rev, payroll: pay, tax, staff, floorShortfall: shortfall, net });
       t.finances.cash += net;
       if (tax > 0) t.taxHistory.push(world.season);
       leagueRev += rev;

@@ -74,9 +74,12 @@
       const rev = Math.round((210e6 + t.market * 38e6) * (0.8 + t.fanHype * 0.45) * (CBA.rules(world).cap / 154647000) * revF * (G.Franchise ? G.Franchise.attendance(world, t).mult : 1));
       const pay = Math.round(CBA.payroll(world, tid) * gf);
       const tax = CBA.luxuryTax(world, tid);
+      const floor = CBA.rules(world).floor || CBA.rules(world).cap * 0.9;
+      const shortfall = Math.max(0, Math.round(floor - CBA.payroll(world, tid))); // salary-floor shortfall is paid out to the roster (CBA)
+      if (shortfall > 0) { t.floorHistory = (t.floorHistory || []).concat([{ season: world.season, shortfall }]).slice(-10); }
       const staff = (t.staff.scouting + t.staff.medical + t.staff.development) * 2.5e6 + (G.DevProgram ? G.DevProgram.cost(world, tid) : 0); // incl. development-program plans
-      const net = rev - pay - tax - staff - 40e6;
-      t.finances.history.push({ season: world.season, revenue: rev, payroll: pay, tax, staff, net });
+      const net = rev - pay - tax - staff - shortfall - 40e6;
+      t.finances.history.push({ season: world.season, revenue: rev, payroll: pay, tax, staff, floorShortfall: shortfall, net });
       t.finances.cash += net;
       if (tax > 0) t.taxHistory.push(world.season);
       leagueRev += rev;
