@@ -1292,6 +1292,40 @@ test('Season recap: owner/coach/captain/media letters + GM report card (performa
   return `overall ${card.card.overall} (${card.card.gpa}) · ${card.card.rows.map(r => r.k + ' ' + r.grade).join(', ')}`;
 });
 
+test('GM reputation: report cards/titles/firings set reputation, which shapes job offers, the new owner\'s trust, GM relations and agents', () => {
+  const w = newWorld('rep'); const O = G.Owner;
+  const r0 = O.reputation(w).value; assert(r0 === 50, 'fresh reputation should be 50, got ' + r0);
+  w.gm.reportCards = [3.8, 3.6, 3.9].map((gpa, i) => ({ season: 2026 + i, gpa, overall: 'A', rows: [] })); w.gm.record.titles = 1; w.gm.record.playoffs = 3;
+  const hi = O.reputation(w); const jobsHi = O.openJobs(w);
+  const other = Object.keys(w.teams).find(t => t !== w.userTid);
+  const relHi = G.GMNet.rel(w, other);
+  const faP = w.freeAgents.map(id => w.players[id]).find(p => p.status === 'fa'); const offer = { tid: w.userTid, pid: faP.id, salaries: [5e6, 5.2e6], years: 2, startSeason: w.season, type: 'standard' };
+  const uHi = G.FA.utility(w, faP, offer);
+  w.gm.reportCards = [0.6, 0.8, 0.5].map((gpa, i) => ({ season: 2026 + i, gpa, overall: 'F', rows: [] })); w.gm.record.titles = 0; w.gm.record.playoffs = 0; w.gm.jobs.push({ tid: other, from: 2027, to: 2028, reason: '구단주 신뢰 상실' });
+  const lo = O.reputation(w); const jobsLo = O.openJobs(w); const relLo = G.GMNet.rel(w, other); const uLo = G.FA.utility(w, faP, offer);
+  assert(hi.value >= 70 && lo.value <= 30, `reputation ${hi.value} / ${lo.value}`);
+  assert(jobsHi.length > jobsLo.length, `offers ${jobsHi.length} vs ${jobsLo.length}`);
+  assert(relHi > relLo && uHi > uLo, 'reputation does not reach GMs/agents');
+  w.gm.fired = true; w.jobOffers = jobsLo; O.takeJob(w, jobsLo[0]); const trustLo = w.gm.ownerTrust;
+  assert(trustLo < 45, 'new owner trust ignores reputation: ' + trustLo);
+  return `reputation ${hi.value}(${hi.label}) vs ${lo.value}(${lo.label}); offers ${jobsHi.length} vs ${jobsLo.length}; GM rel ${relHi.toFixed(1)} vs ${relLo.toFixed(1)}; new-owner trust ${trustLo}`;
+});
+
+test('Offseason plan letter: owner asks the direction before the draft; the answer sets next season goals and budget', () => {
+  const w = newWorld('plan', 'NYK'); const u = w.userTid, t = w.teams[u];
+  t.owner.winDesire = 0.8; G.Owner.setGoals(w); const g0 = { ...t.goals };
+  w.phase = 'draft'; G.Mail.sync(w);
+  const m = w.mail.items.find(x => x.replyKind === 'offseason'); assert(m && m.replies.length === 4, 'no offseason letter');
+  const trust0 = w.gm.ownerTrust; const r = G.Mail.reply(w, m.id, 'C'); assert(r.ok, r.error);
+  assert(w.gm.plan.plan === 'rebuild' && w.gm.ownerTrust === trust0 - 3, 'plan/trust wrong');
+  w.season += 1; G.Owner.setGoals(w);
+  assert(t.goals.plan === 'rebuild' && t.goals.wins < g0.wins && !t.goals.playoffs && t.goals.budget < g0.budget && t.strategy === 'rebuild', 'goals did not follow the plan');
+  // unanswered → owner decides (no plan)
+  const w2 = newWorld('plan2'); w2.phase = 'draft'; G.Mail.sync(w2); w2.season += 1; w2.phase = 'freeagency'; G.Mail.sync(w2);
+  const m2 = w2.mail.items.find(x => x.replyKind === 'offseason'); assert(m2.replied && m2.replied.auto && w2.gm.plan.plan === null, 'unanswered plan not defaulted');
+  return `rebuild plan: goal ${g0.wins}→${t.goals.wins} wins, playoffs required ${g0.playoffs}→${t.goals.playoffs}, budget ${G.util.fmtM(g0.budget)}→${G.util.fmtM(t.goals.budget)}, trust −3 (win-hungry owner)`;
+});
+
 test('Expansion: vote → expansion draft (8 protected, ≤1 per team) → 32-team realigned league plays a full season, 64-pick draft, valid & saved', () => {
   const w = newWorld('exp'); const lg = G.League.ensure(w);
   const ex = G.League.EXPANSION_POOL.slice(0, 2).map(x => x.abbr);

@@ -146,13 +146,15 @@
   function setGoals(world) {
     for (const tid of Object.keys(world.teams)) {
       const t = world.teams[tid];
-      const s = tid === world.userTid ? (t.aiStrategyView ? t.aiStrategyView.s : t.strategy) : t.strategy;
+      const plan = tid === world.userTid && world.gm.plan && world.gm.plan.season === world.season && world.gm.plan.plan ? world.gm.plan.plan : null;
+      if (plan) { t.strategy = plan; t.strategyReason = 'GM 오프시즌 계획'; }
+      const s = plan || (tid === world.userTid ? (t.aiStrategyView ? t.aiStrategyView.s : t.strategy) : t.strategy);
       const r = CBA.rules(world);
       const young = t.expansion && world.season - t.expansion < 3; // new franchises: owners expect patience
       const wins = young ? 22 + (world.season - t.expansion) * 6 : s === 'contend' ? 50 : s === 'retool' ? 41 : 28;
       t.goals = {
         season: world.season, wins: Math.round(wins + (t.owner.winDesire - 0.5) * 8), playoffs: s !== 'rebuild' && !young,
-        budget: Math.round(r.tax + t.owner.taxTolerance * (r.apron2 - r.tax) * 1.3), development: s === 'rebuild' ? '유망주 출전시간·성장' : null,
+        budget: Math.round((r.tax + t.owner.taxTolerance * (r.apron2 - r.tax) * 1.3) * (plan === 'contend' && t.owner.taxTolerance >= 0.4 ? 1.08 : plan === 'rebuild' ? 0.92 : 1)), development: s === 'rebuild' ? '유망주 출전시간·성장' : null, plan,
         text: young ? '창단 초기 — 경쟁력 있는 팀 문화와 자산 축적' : s === 'contend' ? '우승 경쟁 — 플레이오프 2라운드 이상' : s === 'retool' ? '플레이오프 진출 경쟁' : '유망주 육성과 자산 축적',
       };
     }
@@ -201,16 +203,30 @@
     world.inbox.push({ id: nextId(world, 'I'), kind: 'fired', text: `경질되었습니다. GM 커리어 화면에서 다른 구단의 제안을 검토하거나 휴식할 수 있습니다.`, stop: true, day: world.day, season: world.season });
   }
 
+  // GM reputation (0–100): recent report cards (weighted), titles, playoff trips, experience, firings.
+  function reputation(world) {
+    const g = world.gm, cards = (g.reportCards || []).slice(-5);
+    let wsum = 0, gsum = 0; cards.forEach((c, i) => { const wt = i + 1; wsum += wt; gsum += c.gpa * wt; });
+    const gpa = wsum ? gsum / wsum : 2;
+    const fired = (g.jobs || []).filter(j => j.reason).length;
+    const seasons = (g.evals || []).length;
+    const parts = { base: 50, cards: Math.round((gpa - 2) * 12), titles: (g.record.titles || 0) * 6, playoffs: Math.round((g.record.playoffs || 0) * 1.5), exp: Math.min(5, Math.round(seasons * 0.5)), fired: -6 * fired };
+    const v = clamp(Object.values(parts).reduce((a, b) => a + b, 0), 5, 95);
+    return { value: v, parts, gpa: +gpa.toFixed(2), label: v >= 75 ? '리그 최고 수준' : v >= 60 ? '유능한 GM' : v >= 45 ? '평범' : v >= 30 ? '검증 필요' : '기피 대상' };
+  }
   function openJobs(world) {
-    const rep = world.gm.record.titles * 10 + world.gm.record.playoffs * 3 + world.gm.ownerTrust / 5;
-    const teams = Object.values(world.teams).filter(t => t.tid !== world.userTid).map(t => ({ tid: t.tid, s: (world.standingsCache[t.tid] || { w: 41 }).w })).sort((a, b) => a.s - b.s);
-    const n = rep > 20 ? 4 : 2;
-    return teams.slice(0, 8).filter((x, i) => i % 2 === 0).slice(0, n).map(x => x.tid);
+    const rep = reputation(world).value;
+    const teams = Object.values(world.teams).filter(t => t.tid !== world.userTid).map(t => ({ tid: t.tid, s: ((world.standingsCache || {})[t.tid] || { w: 41 }).w })).sort((a, b) => a.s - b.s);
+    // more offers and better clubs with a better reputation: low reputation → only the worst clubs call
+    const n = rep >= 75 ? 5 : rep >= 60 ? 4 : rep >= 45 ? 3 : rep >= 30 ? 2 : 1;
+    const pool = teams.slice(0, Math.min(teams.length, Math.round(6 + rep / 100 * 18)));
+    const scored = pool.map((x, i) => ({ x, k: G.hash01('job', world.seed, world.season, x.tid) * (1 + (rep / 40) * (i / pool.length)) })).sort((a, b) => b.k - a.k);
+    return scored.slice(0, n).map(o => o.x.tid);
   }
   function takeJob(world, tid) {
     if (!world.jobOffers || !world.jobOffers.includes(tid)) return false;
     const old = world.teams[tid].gmId; if (world.gms[old]) world.gms[old].tid = null;
-    world.userTid = tid; world.gm.tid = tid; world.gm.fired = false; world.gm.ownerTrust = 55;
+    world.userTid = tid; world.gm.tid = tid; world.gm.fired = false; world.gm.ownerTrust = Math.round(clamp(45 + (reputation(world).value - 50) * 0.3, 30, 65)); // new owners start from the GM's reputation
     world.gm.jobs.push({ tid, from: world.season + (world.phase === 'draft' ? 1 : 0), to: null });
     world.jobOffers = null;
     news(world, `${world.gm.name}, ${world.teams[tid].name}의 새 GM으로 부임`, { teams: [tid], tag: 'gm', important: true });
@@ -229,7 +245,7 @@
       const tone = g.risk >= 0.65 ? '공격적' : g.risk <= 0.35 ? '보수적' : '균형형';
       return { key: g.philosophy, tone, label: `${tone} · ${PHIL_KO[g.philosophy] || g.philosophy}`, risk: g.risk, skill: g.skill };
     },
-    rel(world, tid) { const t = world.teams[tid]; return t && t.relations ? (t.relations[world.userTid] || 0) : 0; },
+    rel(world, tid) { const t = world.teams[tid]; const base = clamp((reputation(world).value - 50) / 25, -2, 2) * 0.5; return clamp((t && t.relations ? (t.relations[world.userTid] || 0) : 0) + base, -5, 5); }, // reputation gives every GM a starting impression of us
     log(world, tid, kind, note, delta = 0) {
       const t = world.teams[tid]; if (!t || tid === world.userTid) return;
       t.relations = t.relations || {};
@@ -253,5 +269,5 @@
   G.GMNet = GMNet;
 
   G.AI = { assessStrategy, dailyAI, fillRoster, trimRoster, renounceHolds, coachCarousel, fireCoach, hireBestCoach, label };
-  G.Owner = { setGoals, evaluateGM, fireUserGM, openJobs, takeJob };
+  G.Owner = { setGoals, evaluateGM, fireUserGM, openJobs, takeJob, reputation };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

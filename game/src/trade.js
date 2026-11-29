@@ -68,7 +68,7 @@
   function aiDecision(world, trade, tid) {
     const team = world.teams[tid];
     const ev = evaluate(world, trade, tid);
-    const rel = (team.relations[trade.initiator] || 0);
+    const rel = trade.initiator === world.userTid && G.GMNet ? G.GMNet.rel(world, tid) : (team.relations[trade.initiator] || 0);
     let margin = (MARGIN[world.settings.difficulty] || 0.035) - rel * 0.004 + (G.GMNet ? G.GMNet.margin(world, tid, trade.initiator) : 0); // GM style
     if (trade.initiator === world.userTid) margin += 0.01; // counterparties are wary of the human GM's information edge
     const daily = (team.rejectsToday && team.rejectsToday.day === world.day) ? team.rejectsToday.n : 0;

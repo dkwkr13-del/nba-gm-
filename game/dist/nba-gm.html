@@ -194,7 +194,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
 </style></head><body><div id="root"><p style="padding:24px">불러오는 중…</p></div><script>// Core utilities: seeded RNG with serializable state, IDs, ledger, helpers.
 (function (G) {
   'use strict';
-  const VERSION = { game: '0.20.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.21.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -2325,7 +2325,8 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const coach = world.coaches[team.coachId];
     if (coach) u += (coach.quality - 55) / 1500;
     const trust = (team.relations && team.relations['agent:' + p.id]) || 0;
-    return u + trust * 0.02;
+    const repB = team.tid === world.userTid && G.Owner && G.Owner.reputation ? (G.Owner.reputation(world).value - 50) / 2500 : 0; // agents read the GM's reputation
+    return u + trust * 0.02 + repB;
   }
 
   function reservation(world, p) {
@@ -2696,7 +2697,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   function aiDecision(world, trade, tid) {
     const team = world.teams[tid];
     const ev = evaluate(world, trade, tid);
-    const rel = (team.relations[trade.initiator] || 0);
+    const rel = trade.initiator === world.userTid && G.GMNet ? G.GMNet.rel(world, tid) : (team.relations[trade.initiator] || 0);
     let margin = (MARGIN[world.settings.difficulty] || 0.035) - rel * 0.004 + (G.GMNet ? G.GMNet.margin(world, tid, trade.initiator) : 0); // GM style
     if (trade.initiator === world.userTid) margin += 0.01; // counterparties are wary of the human GM's information edge
     const daily = (team.rejectsToday && team.rejectsToday.day === world.day) ? team.rejectsToday.n : 0;
@@ -4582,6 +4583,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     seasonSnapshot(world);
     letters(world);
     recap(world);
+    offseasonLetter(world);
     replyLetters(world);
     moreLetters(world);
     aftermath(world);
@@ -4726,7 +4728,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   function expire(world) {
     for (const m of box(world).items) {
       if (!m.replies || m.replied || !m.expires) continue;
-      const past = world.season > m.expires.season || (world.season === m.expires.season && world.phase === 'regular' && world.day > m.expires.day) || (world.season === m.expires.season && m.expires.phase && world.phase !== m.expires.phase);
+      const past = world.season > m.expires.season || (world.season === m.expires.season && !m.expires.phase && world.phase === 'regular' && world.day > m.expires.day) || (world.season === m.expires.season && m.expires.phase && world.phase !== m.expires.phase);
       if (past) reply(world, m.id, m.defaultKey, { auto: true });
     }
   }
@@ -4938,6 +4940,29 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     send(world, { cat: 'staff', from: { name: '프런트 오피스 분석팀', role: '구단 내부 평가' }, subject: `GM 성적표 — ${G.util.seasonLabel(S)} · 종합 ${c.overall}`, important: true,
       body: [`종합 ${c.overall} (평점 ${c.gpa.toFixed(2)}/4.0). 항목별 근거는 아래 표와 같습니다. 구단주 평가(신뢰도)와는 별개인 내부 참고 지표입니다.`], card: { rows: c.rows, overall: c.overall, gpa: c.gpa }, action: { a: 'nav', v: 'career', label: 'GM 커리어(역대 성적표)' } });
     G.util.ledger(world, 'report-card', { season: S, overall: c.overall, gpa: c.gpa });
+  }
+
+  HANDLERS.offseason = function (world, m, key, auto) {
+    const t = world.teams[world.userTid], o = t.owner, S = m.data.next;
+    const plan = { A: 'contend', B: 'retool', C: 'rebuild', D: null }[key];
+    world.gm.plan = { season: S, plan, chosen: !auto };
+    if (!plan) return auto ? '답이 없자 구단주는 "내가 정하겠소"라고 했습니다. 다음 시즌 목표는 구단주 판단으로 정해집니다.' : '구단주가 직접 방향을 정합니다.';
+    let d = 1, note = '';
+    if (plan === 'rebuild' && o.winDesire >= 0.65) { d = -3; note = ' 우승 욕심이 큰 구단주는 리빌딩 계획이 달갑지 않습니다.'; }
+    if (plan === 'contend' && o.taxTolerance < 0.4) { d = -1; note = ' 지출에 보수적인 구단주라 예산은 늘지 않습니다.'; }
+    world.gm.ownerTrust = clampT(world.gm.ownerTrust + d);
+    return `${{ contend: '우승 도전', retool: '경쟁력 유지', rebuild: '리빌딩' }[plan]} 계획이 다음 시즌 목표·예산에 반영됩니다(신뢰 ${d > 0 ? '+' : ''}${d}).${note}`;
+  };
+  function offseasonLetter(world) {
+    const f = box(world).flags, S = world.season, t = world.teams[world.userTid];
+    if (!t || world.phase !== 'draft' || f[`plan-${S}`] || world.gm.fired) return;
+    f[`plan-${S}`] = 1;
+    const st = (world.standingsCache || {})[world.userTid] || { w: 0, l: 0 };
+    const core = (world.teamRoster[world.userTid] || []).map(id => world.players[id]).sort((a, b) => G.Value.playerValue(world, world.userTid, b) - G.Value.playerValue(world, world.userTid, a)).slice(0, 5);
+    const age = core.length ? (core.reduce((a, p) => a + p.age, 0) / core.length).toFixed(1) : '—';
+    send(world, { cat: 'owner', from: owner(world), subject: `${G.util.seasonLabel(S + 1)} 오프시즌 방향을 정합시다`, replyKind: 'offseason', data: { next: S + 1 }, expires: { season: S, day: 9999, phase: 'draft' }, defaultKey: 'D',
+      body: [`${st.w}승 ${st.l}패로 시즌을 마쳤소. 핵심 5명 평균 나이는 ${age}세요.`, '드래프트와 FA 전에 다음 시즌 방향을 정해 두고 싶소. 선택에 따라 목표 승수와 예산이 달라질 것이오.', '드래프트가 끝날 때까지 답이 없으면 내가 정하겠소.'],
+      replies: [{ key: 'A', label: '우승에 도전하자 (윈나우)', effect: '목표 50승대·플레이오프 필수, 예산 +8%(구단주가 세금을 감수할 때)' }, { key: 'B', label: '경쟁력을 유지하자', effect: '목표 41승 안팎·플레이오프 필수, 예산 유지' }, { key: 'C', label: '리빌딩하자', effect: '목표 28승 안팎·유망주 성장 평가, 예산 −8% (우승 욕심 큰 구단주는 신뢰 −3)' }, { key: 'D', label: '구단주께 맡기겠다', effect: '구단주가 구단 상황을 보고 결정' }] });
   }
 
   G.Mail = { CATS, send, sync, unread, needsReply, reply, box, HANDLERS, reportCard };
@@ -5195,13 +5220,15 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   function setGoals(world) {
     for (const tid of Object.keys(world.teams)) {
       const t = world.teams[tid];
-      const s = tid === world.userTid ? (t.aiStrategyView ? t.aiStrategyView.s : t.strategy) : t.strategy;
+      const plan = tid === world.userTid && world.gm.plan && world.gm.plan.season === world.season && world.gm.plan.plan ? world.gm.plan.plan : null;
+      if (plan) { t.strategy = plan; t.strategyReason = 'GM 오프시즌 계획'; }
+      const s = plan || (tid === world.userTid ? (t.aiStrategyView ? t.aiStrategyView.s : t.strategy) : t.strategy);
       const r = CBA.rules(world);
       const young = t.expansion && world.season - t.expansion < 3; // new franchises: owners expect patience
       const wins = young ? 22 + (world.season - t.expansion) * 6 : s === 'contend' ? 50 : s === 'retool' ? 41 : 28;
       t.goals = {
         season: world.season, wins: Math.round(wins + (t.owner.winDesire - 0.5) * 8), playoffs: s !== 'rebuild' && !young,
-        budget: Math.round(r.tax + t.owner.taxTolerance * (r.apron2 - r.tax) * 1.3), development: s === 'rebuild' ? '유망주 출전시간·성장' : null,
+        budget: Math.round((r.tax + t.owner.taxTolerance * (r.apron2 - r.tax) * 1.3) * (plan === 'contend' && t.owner.taxTolerance >= 0.4 ? 1.08 : plan === 'rebuild' ? 0.92 : 1)), development: s === 'rebuild' ? '유망주 출전시간·성장' : null, plan,
         text: young ? '창단 초기 — 경쟁력 있는 팀 문화와 자산 축적' : s === 'contend' ? '우승 경쟁 — 플레이오프 2라운드 이상' : s === 'retool' ? '플레이오프 진출 경쟁' : '유망주 육성과 자산 축적',
       };
     }
@@ -5250,16 +5277,30 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     world.inbox.push({ id: nextId(world, 'I'), kind: 'fired', text: `경질되었습니다. GM 커리어 화면에서 다른 구단의 제안을 검토하거나 휴식할 수 있습니다.`, stop: true, day: world.day, season: world.season });
   }
 
+  // GM reputation (0–100): recent report cards (weighted), titles, playoff trips, experience, firings.
+  function reputation(world) {
+    const g = world.gm, cards = (g.reportCards || []).slice(-5);
+    let wsum = 0, gsum = 0; cards.forEach((c, i) => { const wt = i + 1; wsum += wt; gsum += c.gpa * wt; });
+    const gpa = wsum ? gsum / wsum : 2;
+    const fired = (g.jobs || []).filter(j => j.reason).length;
+    const seasons = (g.evals || []).length;
+    const parts = { base: 50, cards: Math.round((gpa - 2) * 12), titles: (g.record.titles || 0) * 6, playoffs: Math.round((g.record.playoffs || 0) * 1.5), exp: Math.min(5, Math.round(seasons * 0.5)), fired: -6 * fired };
+    const v = clamp(Object.values(parts).reduce((a, b) => a + b, 0), 5, 95);
+    return { value: v, parts, gpa: +gpa.toFixed(2), label: v >= 75 ? '리그 최고 수준' : v >= 60 ? '유능한 GM' : v >= 45 ? '평범' : v >= 30 ? '검증 필요' : '기피 대상' };
+  }
   function openJobs(world) {
-    const rep = world.gm.record.titles * 10 + world.gm.record.playoffs * 3 + world.gm.ownerTrust / 5;
-    const teams = Object.values(world.teams).filter(t => t.tid !== world.userTid).map(t => ({ tid: t.tid, s: (world.standingsCache[t.tid] || { w: 41 }).w })).sort((a, b) => a.s - b.s);
-    const n = rep > 20 ? 4 : 2;
-    return teams.slice(0, 8).filter((x, i) => i % 2 === 0).slice(0, n).map(x => x.tid);
+    const rep = reputation(world).value;
+    const teams = Object.values(world.teams).filter(t => t.tid !== world.userTid).map(t => ({ tid: t.tid, s: ((world.standingsCache || {})[t.tid] || { w: 41 }).w })).sort((a, b) => a.s - b.s);
+    // more offers and better clubs with a better reputation: low reputation → only the worst clubs call
+    const n = rep >= 75 ? 5 : rep >= 60 ? 4 : rep >= 45 ? 3 : rep >= 30 ? 2 : 1;
+    const pool = teams.slice(0, Math.min(teams.length, Math.round(6 + rep / 100 * 18)));
+    const scored = pool.map((x, i) => ({ x, k: G.hash01('job', world.seed, world.season, x.tid) * (1 + (rep / 40) * (i / pool.length)) })).sort((a, b) => b.k - a.k);
+    return scored.slice(0, n).map(o => o.x.tid);
   }
   function takeJob(world, tid) {
     if (!world.jobOffers || !world.jobOffers.includes(tid)) return false;
     const old = world.teams[tid].gmId; if (world.gms[old]) world.gms[old].tid = null;
-    world.userTid = tid; world.gm.tid = tid; world.gm.fired = false; world.gm.ownerTrust = 55;
+    world.userTid = tid; world.gm.tid = tid; world.gm.fired = false; world.gm.ownerTrust = Math.round(clamp(45 + (reputation(world).value - 50) * 0.3, 30, 65)); // new owners start from the GM's reputation
     world.gm.jobs.push({ tid, from: world.season + (world.phase === 'draft' ? 1 : 0), to: null });
     world.jobOffers = null;
     news(world, `${world.gm.name}, ${world.teams[tid].name}의 새 GM으로 부임`, { teams: [tid], tag: 'gm', important: true });
@@ -5278,7 +5319,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       const tone = g.risk >= 0.65 ? '공격적' : g.risk <= 0.35 ? '보수적' : '균형형';
       return { key: g.philosophy, tone, label: `${tone} · ${PHIL_KO[g.philosophy] || g.philosophy}`, risk: g.risk, skill: g.skill };
     },
-    rel(world, tid) { const t = world.teams[tid]; return t && t.relations ? (t.relations[world.userTid] || 0) : 0; },
+    rel(world, tid) { const t = world.teams[tid]; const base = clamp((reputation(world).value - 50) / 25, -2, 2) * 0.5; return clamp((t && t.relations ? (t.relations[world.userTid] || 0) : 0) + base, -5, 5); }, // reputation gives every GM a starting impression of us
     log(world, tid, kind, note, delta = 0) {
       const t = world.teams[tid]; if (!t || tid === world.userTid) return;
       t.relations = t.relations || {};
@@ -5302,7 +5343,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   G.GMNet = GMNet;
 
   G.AI = { assessStrategy, dailyAI, fillRoster, trimRoster, renounceHolds, coachCarousel, fireCoach, hireBestCoach, label };
-  G.Owner = { setGoals, evaluateGM, fireUserGM, openJobs, takeJob };
+  G.Owner = { setGoals, evaluateGM, fireUserGM, openJobs, takeJob, reputation };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -6650,7 +6691,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const reader = sel ? `<article class="mread"><header><h3>${esc(sel.subject || '')}</h3><div class="note">${esc(sel.from.name || '')}${sel.from.role ? ` · ${esc(sel.from.role)}` : ''} · ${esc(G.Mail.CATS[sel.cat] || '')} · ${esc(when(sel))}</div></header>${sel.body.map(l => l ? `<p>${esc(l)}</p>` : '<br>').join('')}${sel.card ? `<div class="tw"><table><thead><tr><th>항목</th><th>등급</th><th>근거</th></tr></thead><tbody>${sel.card.rows.map(r => `<tr><td>${esc(r.k)}</td><td><span class="chip ${r.grade === 'A' || r.grade === 'B' ? 'good' : r.grade === 'D' || r.grade === 'F' ? 'bad' : ''}">${r.grade}</span></td><td>${esc(r.detail)}</td></tr>`).join('')}<tr><td><b>종합</b></td><td><b>${sel.card.overall}</b></td><td>평점 ${sel.card.gpa.toFixed(2)}/4.0</td></tr></tbody></table></div>` : ''}${replyBox}<div class="row">${act}<button class="btn sm" data-a="mail-star" data-id="${sel.id}">${sel.star ? '별표 해제' : '별표'}</button><button class="btn sm" data-a="mail-archive" data-id="${sel.id}">${sel.archived ? '보관 해제' : '보관'}</button><button class="btn sm" data-a="mail-unread" data-id="${sel.id}">안 읽음으로</button></div></article>` : '<p class="note">왼쪽 목록에서 편지를 고르세요.</p>';
     return `${UI.head('수신함', '구단주, 선수·에이전트, 리그 사무국, 스태프, 타 구단, 지역 사회가 보낸 편지입니다. 결정이 필요한 편지에는 바로 가는 버튼이 있습니다.')}
       <div class="row wrap">${tabs.map(([k, l]) => { const c = k === 'reply' ? G.Mail.needsReply(w) : ['all', ...Object.keys(G.Mail.CATS)].includes(k) ? count(k) : 0; return `<button class="btn sm ${cat === k ? 'pri' : ''}" data-a="mail-cat" data-v="${k}">${l}${c ? ` <span class="badge">${c}</span>` : ''}</button>`; }).join('')}<span class="spacer"></span><button class="btn sm" data-a="mail-readall">모두 읽음</button></div>
-      <div class="row wrap" style="margin-top:6px"><span class="chip">언론 관계 ${w.gm.media == null ? 50 : Math.round(w.gm.media)}/100</span><span class="chip">라커룸 케미 ${w.teams[w.userTid].chemistry != null ? w.teams[w.userTid].chemistry : '—'}</span><span class="chip">구단주 신뢰 ${Math.round(w.gm.ownerTrust)}</span><span class="chip">팬 열기 ${Math.round(w.teams[w.userTid].fanHype * 100)}</span>${(G.Mail.box(w).promises || []).filter(x => x.status === 'open').map(x => `<span class="chip warn">약속: ${esc(x.text)}</span>`).join('')}</div>
+      <div class="row wrap" style="margin-top:6px"><span class="chip">언론 관계 ${w.gm.media == null ? 50 : Math.round(w.gm.media)}/100</span><span class="chip">라커룸 케미 ${w.teams[w.userTid].chemistry != null ? w.teams[w.userTid].chemistry : '—'}</span><span class="chip">구단주 신뢰 ${Math.round(w.gm.ownerTrust)}</span><span class="chip">GM 평판 ${G.Owner.reputation(w).value}</span><span class="chip">팬 열기 ${Math.round(w.teams[w.userTid].fanHype * 100)}</span>${(G.Mail.box(w).promises || []).filter(x => x.status === 'open').map(x => `<span class="chip warn">약속: ${esc(x.text)}</span>`).join('')}</div>
       <div class="mailgrid"><section class="panel mlist">${list || '<p class="note">편지가 없습니다.</p>'}</section><section class="panel">${reader}</section></div>`;
   };
   const MB = () => G.Mail.box(W());
@@ -7173,6 +7214,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const offers = w.jobOffers || [];
     return `${UI.head('GM 커리어', `${esc(g.name)} · 성향 ${esc(g.personality)}`)}
       ${g.fired && offers.length ? `<section class="panel"><header><h3>GM 제안</h3></header><p>경질 이후 다음 구단들이 면접을 제안했습니다.</p><div class="row">${offers.map(tid => `<button class="btn pri" data-a="take-job" data-v="${tid}">${esc(UI.tname(tid))} (${UI.record(tid)})</button>`).join('')}</div><p class="note">휴식(무직 상태로 시즌 관전)은 아직 지원되지 않습니다.</p></section>` : ''}
+      ${(() => { const R = G.Owner.reputation(w); return `<section class="panel"><header><h3>GM 평판 · ${R.value}/100</h3><span class="chip ${R.value >= 60 ? 'good' : R.value < 35 ? 'bad' : ''}">${esc(R.label)}</span></header><p class="note">기본 50 · 성적표(최근 5시즌 가중 평점 ${R.gpa}) ${R.parts.cards >= 0 ? '+' : ''}${R.parts.cards} · 우승 +${R.parts.titles} · 플레이오프 +${R.parts.playoffs} · 경력 +${R.parts.exp}${R.parts.fired ? ` · 경질 ${R.parts.fired}` : ''}</p><p class="note">평판은 경질 뒤 받는 제안의 수(1~5곳)와 구단 수준, 새 구단주의 첫 신뢰, 다른 단장의 첫인상(관계 ±1), FA 에이전트의 판단에 반영됩니다.</p></section>`; })()}
       <div class="kpis"><div class="kpi"><div class="k">통산 정규시즌</div><div class="v">${g.record.w}-${g.record.l}</div></div><div class="kpi"><div class="k">플레이오프 진출</div><div class="v">${g.record.playoffs}</div></div><div class="kpi"><div class="k">우승</div><div class="v">${g.record.titles}</div></div><div class="kpi"><div class="k">트레이드</div><div class="v">${g.trades}</div></div><div class="kpi"><div class="k">FA 계약</div><div class="v">${g.signings}</div></div><div class="kpi"><div class="k">구단주 신뢰</div><div class="v">${g.ownerTrust}</div></div></div>
       ${(g.reportCards || []).length ? `<section class="panel"><header><h3>시즌 성적표</h3><span class="note">프런트 오피스 분석팀의 내부 평가(구단주 신뢰도와 별개)</span></header><div class="tw"><table><thead><tr><th>시즌</th><th>구단</th><th>종합</th>${g.reportCards[0].rows.map(r => `<th>${esc(r.k)}</th>`).join('')}</tr></thead><tbody>${g.reportCards.slice().reverse().map(c => `<tr><td>${seasonLabel(c.season)}</td><td>${UI.abbr(c.tid, c.season)}</td><td><b>${c.overall}</b> <span class="note">${c.gpa.toFixed(2)}</span></td>${c.rows.map(r => `<td>${r.grade}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>` : ''}
       <section class="panel"><header><h3>경력</h3></header><div class="tw"><table><tbody>${g.jobs.map(j => `<tr><td>${esc(UI.tname(j.tid))}</td><td>${seasonLabel(j.from)} – ${j.to ? seasonLabel(j.to) : '현재'}</td><td>${esc(j.reason || '')}</td></tr>`).join('')}</tbody></table></div></section>

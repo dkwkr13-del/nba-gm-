@@ -142,6 +142,7 @@
     seasonSnapshot(world);
     letters(world);
     recap(world);
+    offseasonLetter(world);
     replyLetters(world);
     moreLetters(world);
     aftermath(world);
@@ -286,7 +287,7 @@
   function expire(world) {
     for (const m of box(world).items) {
       if (!m.replies || m.replied || !m.expires) continue;
-      const past = world.season > m.expires.season || (world.season === m.expires.season && world.phase === 'regular' && world.day > m.expires.day) || (world.season === m.expires.season && m.expires.phase && world.phase !== m.expires.phase);
+      const past = world.season > m.expires.season || (world.season === m.expires.season && !m.expires.phase && world.phase === 'regular' && world.day > m.expires.day) || (world.season === m.expires.season && m.expires.phase && world.phase !== m.expires.phase);
       if (past) reply(world, m.id, m.defaultKey, { auto: true });
     }
   }
@@ -498,6 +499,29 @@
     send(world, { cat: 'staff', from: { name: '프런트 오피스 분석팀', role: '구단 내부 평가' }, subject: `GM 성적표 — ${G.util.seasonLabel(S)} · 종합 ${c.overall}`, important: true,
       body: [`종합 ${c.overall} (평점 ${c.gpa.toFixed(2)}/4.0). 항목별 근거는 아래 표와 같습니다. 구단주 평가(신뢰도)와는 별개인 내부 참고 지표입니다.`], card: { rows: c.rows, overall: c.overall, gpa: c.gpa }, action: { a: 'nav', v: 'career', label: 'GM 커리어(역대 성적표)' } });
     G.util.ledger(world, 'report-card', { season: S, overall: c.overall, gpa: c.gpa });
+  }
+
+  HANDLERS.offseason = function (world, m, key, auto) {
+    const t = world.teams[world.userTid], o = t.owner, S = m.data.next;
+    const plan = { A: 'contend', B: 'retool', C: 'rebuild', D: null }[key];
+    world.gm.plan = { season: S, plan, chosen: !auto };
+    if (!plan) return auto ? '답이 없자 구단주는 "내가 정하겠소"라고 했습니다. 다음 시즌 목표는 구단주 판단으로 정해집니다.' : '구단주가 직접 방향을 정합니다.';
+    let d = 1, note = '';
+    if (plan === 'rebuild' && o.winDesire >= 0.65) { d = -3; note = ' 우승 욕심이 큰 구단주는 리빌딩 계획이 달갑지 않습니다.'; }
+    if (plan === 'contend' && o.taxTolerance < 0.4) { d = -1; note = ' 지출에 보수적인 구단주라 예산은 늘지 않습니다.'; }
+    world.gm.ownerTrust = clampT(world.gm.ownerTrust + d);
+    return `${{ contend: '우승 도전', retool: '경쟁력 유지', rebuild: '리빌딩' }[plan]} 계획이 다음 시즌 목표·예산에 반영됩니다(신뢰 ${d > 0 ? '+' : ''}${d}).${note}`;
+  };
+  function offseasonLetter(world) {
+    const f = box(world).flags, S = world.season, t = world.teams[world.userTid];
+    if (!t || world.phase !== 'draft' || f[`plan-${S}`] || world.gm.fired) return;
+    f[`plan-${S}`] = 1;
+    const st = (world.standingsCache || {})[world.userTid] || { w: 0, l: 0 };
+    const core = (world.teamRoster[world.userTid] || []).map(id => world.players[id]).sort((a, b) => G.Value.playerValue(world, world.userTid, b) - G.Value.playerValue(world, world.userTid, a)).slice(0, 5);
+    const age = core.length ? (core.reduce((a, p) => a + p.age, 0) / core.length).toFixed(1) : '—';
+    send(world, { cat: 'owner', from: owner(world), subject: `${G.util.seasonLabel(S + 1)} 오프시즌 방향을 정합시다`, replyKind: 'offseason', data: { next: S + 1 }, expires: { season: S, day: 9999, phase: 'draft' }, defaultKey: 'D',
+      body: [`${st.w}승 ${st.l}패로 시즌을 마쳤소. 핵심 5명 평균 나이는 ${age}세요.`, '드래프트와 FA 전에 다음 시즌 방향을 정해 두고 싶소. 선택에 따라 목표 승수와 예산이 달라질 것이오.', '드래프트가 끝날 때까지 답이 없으면 내가 정하겠소.'],
+      replies: [{ key: 'A', label: '우승에 도전하자 (윈나우)', effect: '목표 50승대·플레이오프 필수, 예산 +8%(구단주가 세금을 감수할 때)' }, { key: 'B', label: '경쟁력을 유지하자', effect: '목표 41승 안팎·플레이오프 필수, 예산 유지' }, { key: 'C', label: '리빌딩하자', effect: '목표 28승 안팎·유망주 성장 평가, 예산 −8% (우승 욕심 큰 구단주는 신뢰 −3)' }, { key: 'D', label: '구단주께 맡기겠다', effect: '구단주가 구단 상황을 보고 결정' }] });
   }
 
   G.Mail = { CATS, send, sync, unread, needsReply, reply, box, HANDLERS, reportCard };

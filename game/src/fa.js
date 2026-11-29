@@ -59,7 +59,8 @@
     const coach = world.coaches[team.coachId];
     if (coach) u += (coach.quality - 55) / 1500;
     const trust = (team.relations && team.relations['agent:' + p.id]) || 0;
-    return u + trust * 0.02;
+    const repB = team.tid === world.userTid && G.Owner && G.Owner.reputation ? (G.Owner.reputation(world).value - 50) / 2500 : 0; // agents read the GM's reputation
+    return u + trust * 0.02 + repB;
   }
 
   function reservation(world, p) {
