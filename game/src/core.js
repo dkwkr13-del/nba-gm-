@@ -1,7 +1,7 @@
 // Core utilities: seeded RNG with serializable state, IDs, ledger, helpers.
 (function (G) {
   'use strict';
-  const VERSION = { game: '0.23.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.24.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -60,6 +60,9 @@
   const fmtM = x => (x < 0 ? '-' : '') + '$' + (Math.abs(x) / 1e6).toFixed(Math.abs(x) >= 1e8 ? 1 : 2) + 'M';
   const seasonLabel = y => `${y - 1}-${String(y).slice(2)}`;
 
+  // granular difficulty (v0.24): AI negotiation, scouting fog, owner patience. Defaults follow the old single difficulty.
+  const TUNING_PRESET = { easy: { ai: 'easy', scout: 'sharp', owner: 'lenient' }, normal: { ai: 'normal', scout: 'normal', owner: 'normal' }, hard: { ai: 'hard', scout: 'foggy', owner: 'strict' } };
+  function tuning(world) { const s = world.settings || {}; return Object.assign({}, TUNING_PRESET[s.difficulty] || TUNING_PRESET.normal, s.tuning || {}); }
   function nextId(world, prefix) {
     world.counters[prefix] = (world.counters[prefix] || 0) + 1;
     return `${prefix}${world.counters[prefix]}`;
@@ -89,5 +92,5 @@
 
   G.rngOf = rngOf; G.syncRng = syncRng;
   G.VERSION = VERSION; G.RNG = RNG; G.hash01 = hash01; G.hashNormal = hashNormal;
-  G.util = { clamp, round, sum, avg, deepClone, fmtM, seasonLabel, nextId, ledger, news };
+  G.util = { tuning, TUNING_PRESET, clamp, round, sum, avg, deepClone, fmtM, seasonLabel, nextId, ledger, news };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

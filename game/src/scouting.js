@@ -16,7 +16,8 @@
   function sigma(world, observerTid, p) {
     const t = world.teams[observerTid];
     const scout = t ? t.staff.scouting : 3;
-    const scoutF = 1.35 - scout * 0.12; // level 1 → 1.23, level 5 → 0.75
+    const fog = { sharp: 0.7, normal: 1, foggy: 1.35 }[G.util.tuning(world).scout] || 1; // difficulty: scouting fog
+    const scoutF = (1.35 - scout * 0.12) * fog; // level 1 → 1.23, level 5 → 0.75 (× fog)
     if (p.status === 'prospect') {
       const focus = t && t.scoutFocus && t.scoutFocus[p.id] ? t.scoutFocus[p.id] : 0; // scouting trips/workouts on this player
       return clamp((7.5 - Math.min(4, focus) * 1.1) * scoutF, 2, 10);

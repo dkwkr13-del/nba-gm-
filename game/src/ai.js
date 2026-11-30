@@ -49,7 +49,7 @@
     const rng = G.rngOf(world);
     if (world.phase !== 'regular') return;
     if (world.day <= world.calendar.tradeDeadline) {
-      if (rng.chance(world.day > world.calendar.tradeDeadline - 10 ? 0.8 : 0.32)) G.Trade.aiMarket(world, world.day > world.calendar.tradeDeadline - 10 ? 4 : 2);
+      if (rng.chance(world.day > world.calendar.tradeDeadline - 10 ? 0.9 : 0.6)) G.Trade.aiMarket(world, world.day > world.calendar.tradeDeadline - 10 ? 5 : 3); // v0.24 balance: real volume ≈ 40–60 trades/yr
       if (rng.chance(0.03) && !Object.values(world.trades).some(t => t.status === 'awaiting-user')) G.Trade.aiOfferToUser(world);
     }
     if (world.day % 20 === 10) for (const tid of Object.keys(world.teams)) assessStrategy(world, tid);
@@ -181,12 +181,13 @@
       score += clamp(grow * 0.3, -4, 6); notes.push(`유망주 성장 합계 ${grow >= 0 ? '+' : ''}${grow}`);
     }
     const trust0 = world.gm.ownerTrust;
-    world.gm.ownerTrust = clamp(Math.round(world.gm.ownerTrust + score * (0.6 + t.owner.meddling * 0.4)), 0, 100);
+    const OT = { lenient: { up: 1.2, down: 0.75, fire: 15 }, normal: { up: 1, down: 1, fire: 22 }, strict: { up: 0.85, down: 1.25, fire: 30 } }[G.util.tuning(world).owner] || { up: 1, down: 1, fire: 22 };
+    world.gm.ownerTrust = clamp(Math.round(world.gm.ownerTrust + score * (0.6 + t.owner.meddling * 0.4) * (score >= 0 ? OT.up : OT.down)), 0, 100);
     world.gm.record.w += st.w; world.gm.record.l += st.l; if (madePO) world.gm.record.playoffs++; if (champion) world.gm.record.titles++;
     const ev = { season: world.season, tid, w: st.w, l: st.l, madePO, roundsWon, champion, payroll: pay, tax, trustBefore: trust0, trustAfter: world.gm.ownerTrust, notes };
     world.gm.evals = world.gm.evals || []; world.gm.evals.push(ev);
     const tenure = world.season - world.gm.jobs[world.gm.jobs.length - 1].from + 1;
-    if (world.gm.ownerTrust < 22 && tenure >= 2) { fireUserGM(world, '구단주 신뢰 상실'); ev.fired = true; }
+    if (world.gm.ownerTrust < OT.fire && tenure >= 2) { fireUserGM(world, '구단주 신뢰 상실'); ev.fired = true; }
     else world.inbox.push({ id: nextId(world, 'I'), kind: 'owner-review', text: `구단주 시즌 평가: 신뢰도 ${trust0} → ${world.gm.ownerTrust} (${notes.join(', ')})`, stop: !!world.settings.notify.owner, day: world.day, season: world.season });
     return ev;
   }
@@ -284,7 +285,7 @@
       const recent = g.results.filter(x => x.tid === tid).slice(-3);
       const bad = recent.filter(x => x.score < -0.05).length;
       // fired after repeated shortfalls (owner patience matters), or leaves for other reasons (≈3%/season)
-      if ((g.tenure >= 2 && bad >= 2 && rng.chance(0.45 + (1 - t.owner.patience) * 0.4)) || (g.tenure >= 2 && rng.chance(0.03))) moves.push(tid);
+      if ((g.tenure >= 2 && bad >= 2 && rng.chance(0.45 + (1 - t.owner.patience) * 0.4)) || (g.tenure >= 2 && rng.chance(0.07))) moves.push(tid);
     }
     for (const tid of moves) {
       const t = world.teams[tid], old = world.gms[t.gmId];

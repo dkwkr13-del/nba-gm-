@@ -256,7 +256,7 @@
         const ev = T.evaluate(world, t, a.seller);
         return { b, t, sv: ev.delta };
       }).filter(Boolean).sort((x, y) => y.sv - x.sv);
-      const margin = T.MARGIN[world.settings.difficulty] || 0.035;
+      const margin = T.MARGIN[G.util.tuning(world).ai] || 0.035;
       let winner = null;
       for (const s of scored) {
         if (s.sv < margin * 0.5) break;

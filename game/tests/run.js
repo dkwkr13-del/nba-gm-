@@ -313,12 +313,12 @@ test(`Multi-season (${long ? 10 : 3} seasons): full loop, integrity each offseas
 });
 
 // ---------------------------------------------------------------- market (B)
-test('Market: AI trade volume per season in 6–25 incl. auctions; integrity holds', () => {
+test('Market: AI trade volume per regular season in 15–70 incl. auctions; integrity holds', () => {
   const w = seasonWorld; assert(w, 'needs season world');
   const tr = w.ledger.filter(e => e.kind === 'trade' && e.season === 2026);
   const multi = tr.filter(e => e.teams.length > 2).length;
   const au = Object.values(w.auctions || {});
-  assert(tr.length >= 6 && tr.length <= 25, `trades ${tr.length}`);
+  assert(tr.length >= 15 && tr.length <= 70, `trades ${tr.length}`); // v0.24 balance: real NBA ≈ 40–60 trades a year incl. off-season (regular season only here)
   assert(au.length >= 1, 'no auctions opened');
   return `trades=${tr.length} (3-team ${multi}) auctions=${au.length} bids=[${au.map(a => a.bids.length).join(',')}] winners=[${au.map(a => a.winner || '유찰').join(',')}]`;
 });

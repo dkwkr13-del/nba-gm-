@@ -1,0 +1,34 @@
+// Balance report: long-run metrics vs. approximate real-NBA reference ranges (from memory, not an exact dataset).
+// Usage: node tools/balance.js [reports/longrun.json] [reports/balance.md]
+'use strict';
+const fs = require('fs'), path = require('path');
+const file = process.argv[2] || path.join(__dirname, '../reports/longrun.json');
+const out = process.argv[3] || path.join(__dirname, '../reports/balance.md');
+const J = JSON.parse(fs.readFileSync(file, 'utf8'));
+const A = J.results.map(r => r.analysis), R = J.results.map(r => r.rows);
+const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+const perRow = k => mean(R.map(rows => mean(rows.map(x => x[k] || 0))));
+const M = [
+  ['평균 득점(PPG)', perRow('ppg'), [108, 117], '2020~25 실제 약 111~115'],
+  ['3점 시도 비중', perRow('tpaShare'), [0.38, 0.46], '2023-24 약 0.39, 2024-25 약 0.42'],
+  ['최고 승률 팀 승수', perRow('topWins'), [57, 68], '대체로 60승 안팎'],
+  ['최저 승률 팀 승수', perRow('botWins'), [10, 24], '대체로 15~20승'],
+  ['평균 나이(로스터)', perRow('avgAge'), [25.5, 27.5], '약 26~27세'],
+  ['30시즌 우승 구단 수', mean(A.map(a => a.distinctChampions)), [10, 18], '1996~2025 13곳'],
+  ['30시즌 최다 우승', mean(A.map(a => a.maxTitles)), [3, 7], 'LAL 6회'],
+  ['최장 연속 우승', mean(A.map(a => a.longestStreak)), [1, 4], '3연패(CHI·LAL)'],
+  ['시즌당 트레이드', perRow('trades'), [25, 70], '연간 약 40~60건(드래프트·오프시즌 포함)'],
+  ['시즌당 3구단 이상 트레이드', perRow('multi'), [2, 10], '연간 수 건'],
+  ['연간 로스터 이동률', perRow('turnoverYear'), [0.3, 0.5], '선수의 약 1/3 이상이 매년 소속이 바뀜'],
+  ['시즌당 단장 교체', perRow('gmChanges'), [2, 6], '연간 3~5회 안팎'],
+  ['리빌딩 기간 중앙값(시즌)', mean(A.map(a => a.rebuildSeasonsMedian || 0)), [4, 8], '수년'],
+];
+const rows = M.map(([k, v, [lo, hi], ref]) => ({ k, v, lo, hi, ref, ok: v >= lo && v <= hi, dir: v < lo ? '낮음' : v > hi ? '높음' : '' }));
+const f = v => Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2);
+const md = [`# 밸런스 종합 리포트 (${J.seasons}시즌 × ${J.seeds.length}시드, 버전 ${J.version.game})`, '',
+  '실제 NBA 기준 범위는 기억에 기반한 근사치입니다(정확한 통계 집계가 아님). 범위를 벗어나면 "조정 대상"으로 표시합니다.', '',
+  '| 지표 | 게임 | 기준 범위 | 실제 참고 | 판정 |', '|---|---|---|---|---|',
+  ...rows.map(r => `| ${r.k} | ${f(r.v)} | ${r.lo}~${r.hi} | ${r.ref} | ${r.ok ? '정상' : `조정 대상(${r.dir})`} |`), '',
+  `정상 ${rows.filter(r => r.ok).length}/${rows.length}`, ''].join('\n');
+fs.writeFileSync(out, md);
+console.log(md);

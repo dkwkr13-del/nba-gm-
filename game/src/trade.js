@@ -69,7 +69,7 @@
     const team = world.teams[tid];
     const ev = evaluate(world, trade, tid);
     const rel = trade.initiator === world.userTid && G.GMNet ? G.GMNet.rel(world, tid) : (team.relations[trade.initiator] || 0);
-    let margin = (MARGIN[world.settings.difficulty] || 0.035) - rel * 0.004 + (G.GMNet ? G.GMNet.margin(world, tid, trade.initiator) : 0); // GM style
+    let margin = (MARGIN[G.util.tuning(world).ai] || 0.035) - rel * 0.004 + (G.GMNet ? G.GMNet.margin(world, tid, trade.initiator) : 0); // GM style
     if (trade.initiator === world.userTid) margin += 0.01; // counterparties are wary of the human GM's information edge
     const daily = (team.rejectsToday && team.rejectsToday.day === world.day) ? team.rejectsToday.n : 0;
     if (daily >= 4) return { accept: false, ev, reason: '오늘은 더 이상 협상하지 않겠다는 입장 (반복 제안)', margin, gap: Infinity };

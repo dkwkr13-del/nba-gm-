@@ -78,6 +78,8 @@
       if (world.phase === 'freeagency') {
         if (!until && simmed >= days) break;
         G.FA.faDay(world); simmed++;
+        // offseason trade market (v0.24): real clubs trade most between the draft and training camp
+        if (world.faDay >= 3 && G.rngOf(world).chance(0.85)) G.Trade.aiMarket(world, 3);
         if (world.faDay >= FA_DAYS) { endFreeAgency(world); stopReason = '프리시즌 — 훈련캠프'; break; }
         if (until === 'event' && pendingStops(world).length) { stopReason = pendingStops(world)[0].text; break; }
         continue;

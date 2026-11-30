@@ -194,3 +194,6 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
 .guide-list .gk{width:16px;text-align:center;color:var(--accent)}
 .btn.help{padding:0 8px;font-size:12px;vertical-align:middle;margin-left:6px}
 .helpbox{margin:0 0 12px}
+
+.grid.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media (max-width:900px){.grid.three{grid-template-columns:1fr}}
