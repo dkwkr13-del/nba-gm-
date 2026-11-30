@@ -267,7 +267,7 @@
       if (!(pay + sal <= r.cap || sal <= minS * 1.05)) continue;
       const restore = { ...p.contract, expired: false, waived: false };
       const v = G.Value.playerValue(world, tid, { ...p, contract: restore });
-      if (v < 0.03) continue;
+      if (v < (sal <= minS * 1.05 ? 0.012 : 0.03)) continue; // a minimum-salary claim costs little, so useful depth gets claimed
       // claim
       p.contract = restore; p.status = 'active'; p.tid = tid; p.birdTid = tid; p.devFocus = null; p.mentor = null;
       world.freeAgents = world.freeAgents.filter(id => id !== p.id); world.teamRoster[tid].push(p.id);
