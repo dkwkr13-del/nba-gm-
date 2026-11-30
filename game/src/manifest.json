@@ -19,6 +19,7 @@
  "franchise.js",
  "mail.js",
  "guide.js",
+ "scenario.js",
  "contracts.js",
  "ai.js",
  "history.js",

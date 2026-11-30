@@ -205,7 +205,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
 </style></head><body><div id="root"><p style="padding:24px">불러오는 중…</p></div><script>// Core utilities: seeded RNG with serializable state, IDs, ledger, helpers.
 (function (G) {
   'use strict';
-  const VERSION = { game: '0.24.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.25.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -5111,6 +5111,93 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
+// Scenario mode: goal-driven starts on top of the normal game. A scenario picks the club and some owner settings,
+// then is judged at the end of each season; success or failure is reported by letter and recorded on the GM career
+// (success adds reputation). The game always continues afterwards.
+(function (G) {
+  'use strict';
+  const { news, ledger, seasonLabel, clamp } = G.util;
+  const rating = (w, tid) => G.Value.teamRating(w, tid, tid, 60);
+  const SCEN = {
+    rebuild: {
+      title: '재건 프로젝트', blurb: '리그 최약체 구단을 맡아 3시즌 안에 플레이오프에 올려라.', seasons: 3,
+      pick: w => Object.keys(w.teams).sort((a, b) => rating(w, a) - rating(w, b))[0],
+      setup: (w, t) => { t.owner.patience = Math.max(t.owner.patience, 0.7); },
+      goalText: '3시즌 안에 플레이오프 진출(플레이인 승리 포함)',
+      judge: (w, s) => ({ ok: madePlayoffs(w), final: false }),
+    },
+    capHell: {
+      title: '샐러리캡 지옥', blurb: '2차 에이프런을 넘긴 고연봉 구단. 2시즌 안에 사치세선 아래로 내리되, 매 시즌 5할 이상을 지켜라.', seasons: 2,
+      pick: w => Object.keys(w.teams).sort((a, b) => G.CBA.payroll(w, b) - G.CBA.payroll(w, a))[0],
+      setup: (w, t) => { t.owner.taxTolerance = Math.min(t.owner.taxTolerance, 0.3); },
+      goalText: '2시즌 안에 페이롤을 사치세선 아래로(시즌 종료 기준) + 매 시즌 5할 이상',
+      judge: (w, s) => { const st = rec(w); const half = st.w >= st.l; if (!half) return { ok: false, final: true, why: `${st.w}승 ${st.l}패 — 5할 미달` }; return { ok: G.CBA.payroll(w, w.userTid) <= G.CBA.rules(w).tax, final: false }; },
+    },
+    titleOrBust: {
+      title: '우승 아니면 경질', blurb: '최강 전력을 물려받았다. 인내심 없는 구단주는 2시즌 안에 우승만을 원한다.', seasons: 2,
+      pick: w => Object.keys(w.teams).sort((a, b) => rating(w, b) - rating(w, a))[0],
+      setup: (w, t) => { t.owner.patience = Math.min(t.owner.patience, 0.25); t.owner.winDesire = Math.max(t.owner.winDesire, 0.85); w.settings.tuning = Object.assign({}, G.util.tuning(w), { owner: 'strict' }); },
+      goalText: '2시즌 안에 우승',
+      judge: (w, s) => ({ ok: !!(w.playoffs && w.playoffs.champion === w.userTid), final: false }),
+    },
+    expansionMyth: {
+      title: '확장팀 신화', blurb: '신생 확장팀으로 시작한다. 5시즌 안에 플레이오프에 올라 도시를 열광시켜라.', seasons: 5, expansion: true,
+      goalText: '5시즌 안에 플레이오프 진출',
+      judge: (w, s) => ({ ok: madePlayoffs(w), final: false }),
+    },
+  };
+  function rec(w) { return (w.standingsCache || {})[w.userTid] || { w: 0, l: 0 }; }
+  function madePlayoffs(w) { const po = w.playoffs; return !!(po && po.rounds && po.rounds[0] && po.rounds[0].some(x => x.hi === w.userTid || x.lo === w.userTid)); }
+
+  // opts → { userTid?, expansionCity? } for newGame; the scenario itself is attached after the world exists
+  function prepare(id, mode) {
+    const sc = SCEN[id]; if (!sc) throw new Error('unknown scenario ' + id);
+    return sc.expansion ? { expansionCity: 'SEA' } : {};
+  }
+  function attach(world, id) {
+    const sc = SCEN[id];
+    if (!sc.expansion) {
+      const tid = sc.pick(world);
+      if (tid !== world.userTid) {
+        const prev = world.userTid;
+        world.userTid = tid; world.gm.tid = tid; if (world.gm.jobs && world.gm.jobs[0]) world.gm.jobs[0].tid = tid;
+        world.news = world.news.filter(n => !(n.text || '').includes(`${world.teams[prev].name}의 새 GM으로 부임`));
+        if (world.mail) world.mail.items = world.mail.items.filter(m => !/부임을 환영합니다|시즌 목표/.test(m.subject || ''));
+        if (world.mail && world.mail.flags) delete world.mail.flags.goals;
+        if (G.Mail) G.Mail.send(world, { cat: 'owner', from: { name: world.teams[tid].owner.name, role: '구단주' }, subject: '부임을 환영합니다', important: true, body: [`${world.teams[tid].name}의 새 GM이 된 것을 환영하오.`, '구단 운영에 관한 보고와 요청은 이 수신함으로 오갈 것이오.'], action: { a: 'nav', v: 'owner', label: '구단주·목표' } });
+      }
+      if (sc.setup) sc.setup(world, world.teams[world.userTid]);
+      G.Owner.setGoals(world);
+    }
+    world.scenario = { id, title: sc.title, goal: sc.goalText, start: world.season, deadline: world.season + sc.seasons - 1, status: 'active', log: [] };
+    ledger(world, 'scenario-start', { id, tid: world.userTid });
+    news(world, `[시나리오] ${sc.title} — ${world.teams[world.userTid].name}: ${sc.goalText} (${seasonLabel(world.season)}~${seasonLabel(world.season + sc.seasons - 1)})`, { teams: [world.userTid], tag: 'gm', important: true });
+    if (G.Mail) G.Mail.send(world, { cat: 'owner', from: { name: world.teams[world.userTid].owner.name, role: '구단주' }, subject: `시나리오: ${sc.title}`, important: true, body: [sc.blurb, `목표: ${sc.goalText}.`, `기한: ${seasonLabel(world.scenario.deadline)} 시즌 종료까지. 성공하면 GM 평판이 크게 오르고, 실패해도 게임은 계속됩니다.`], action: { a: 'nav', v: 'owner', label: '구단주·목표' } });
+    return world.scenario;
+  }
+  // called at the end of each season (before the draft)
+  function judge(world) {
+    const s = world.scenario; if (!s || s.status !== 'active') return null;
+    if (world.gm.fired) { s.status = 'lost'; s.why = '경질'; s.ended = world.season; return finish(world, false); }
+    const sc = SCEN[s.id], r = sc.judge(world, s), st = rec(world);
+    s.log.push({ season: world.season, w: st.w, l: st.l, ok: r.ok, why: r.why || null });
+    if (r.ok) { s.status = 'won'; s.ended = world.season; return finish(world, true); }
+    if (r.final || world.season >= s.deadline) { s.status = 'lost'; s.ended = world.season; s.why = r.why || '기한 내 목표 미달성'; return finish(world, false); }
+    return null;
+  }
+  function finish(world, won) {
+    const s = world.scenario, t = world.teams[world.userTid];
+    (world.gm.scenarios = world.gm.scenarios || []).push({ id: s.id, title: s.title, tid: world.userTid, start: s.start, ended: s.ended, won });
+    if (won) world.gm.scenarioBonus = (world.gm.scenarioBonus || 0) + 8;
+    ledger(world, 'scenario-end', { id: s.id, won });
+    news(world, `[시나리오] ${s.title} ${won ? '성공' : '실패'} — ${t ? t.name : ''} (${seasonLabel(s.start)}~${seasonLabel(s.ended)})`, { teams: [world.userTid], tag: 'gm', important: true });
+    if (G.Mail) G.Mail.send(world, { cat: 'owner', from: { name: t ? t.owner.name : '구단주', role: '구단주' }, subject: won ? `해냈소 — ${s.title}` : `${s.title}: 목표 미달`, important: true, body: won ? [`목표("${s.goal}")를 ${seasonLabel(s.ended)} 시즌에 달성했소. 이 도시는 당신을 기억할 것이오.`, 'GM 평판 +8. 게임은 이대로 계속됩니다.'] : [`목표("${s.goal}")를 이루지 못했소${s.why ? ` (${s.why})` : ''}.`, '시나리오는 끝났지만 구단 운영은 계속됩니다. 다음 시즌 목표는 평소대로 정해집니다.'] });
+    return { won };
+  }
+  G.Scenario = { SCEN, prepare, attach, judge };
+})(globalThis.NBAGM = globalThis.NBAGM || {});
+
+;
 // Contract details: 10-day contracts, hardship exception, non-guaranteed guarantee dates, two-way conversion, kicker waivers.
 (function (G) {
   'use strict';
@@ -5427,7 +5514,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const gpa = wsum ? gsum / wsum : 2;
     const fired = (g.jobs || []).filter(j => j.reason).length;
     const seasons = (g.evals || []).length;
-    const parts = { base: 50, cards: Math.round((gpa - 2) * 12), titles: (g.record.titles || 0) * 6, playoffs: Math.round((g.record.playoffs || 0) * 1.5), exp: Math.min(5, Math.round(seasons * 0.5)), fired: -6 * fired };
+    const parts = { base: 50, cards: Math.round((gpa - 2) * 12), titles: (g.record.titles || 0) * 6, playoffs: Math.round((g.record.playoffs || 0) * 1.5), exp: Math.min(5, Math.round(seasons * 0.5)), fired: -6 * fired, scenario: g.scenarioBonus || 0 };
     const v = clamp(Object.values(parts).reduce((a, b) => a + b, 0), 5, 95);
     return { value: v, parts, gpa: +gpa.toFixed(2), label: v >= 75 ? '리그 최고 수준' : v >= 60 ? '유능한 GM' : v >= 45 ? '평범' : v >= 30 ? '검증 필요' : '기피 대상' };
   }
@@ -5621,6 +5708,27 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     world.economy.capGrowth = clamp(0.048 + rng.normal(0, 0.02) + (avgHype - 0.5) * 0.04 - lostF * 0.12, -0.02, 0.10); // revenue growth is exogenous (no cap→revenue→cap feedback loop); fan hype nudges it
   }
 
+  // career milestones (in-game regular-season totals since 2025-26), checked at season end
+  const MILESTONES = { pts: [5000, 10000, 15000, 20000, 25000, 30000], reb: [3000, 6000, 9000, 12000], ast: [2000, 4000, 6000, 8000], gp: [500, 750, 1000, 1250] };
+  const MS_KO = { pts: '득점', reb: '리바운드', ast: '어시스트', gp: '출전' };
+  function milestones(world) {
+    const hits = [];
+    for (const p of Object.values(world.players)) {
+      if (p.status !== 'active' || !p.stats || !p.stats.length) continue;
+      const tot = { pts: 0, reb: 0, ast: 0, gp: 0 };
+      for (const x of p.stats) if (!x.playoffs) { tot.pts += x.pts; tot.reb += (x.orb || 0) + (x.drb || 0); tot.ast += x.ast; tot.gp += x.gp; }
+      p.milestones = p.milestones || [];
+      for (const k of Object.keys(MILESTONES)) for (const m of MILESTONES[k]) {
+        const key = k + m; if (tot[k] >= m && !p.milestones.includes(key)) { p.milestones.push(key); hits.push({ p, k, m }); }
+      }
+    }
+    for (const h of hits) {
+      const big = h.m === MILESTONES[h.k][MILESTONES[h.k].length - 1] || h.m >= (h.k === 'pts' ? 20000 : h.k === 'gp' ? 1000 : 6000);
+      news(world, `[기록] ${h.p.name}, 통산 ${h.m.toLocaleString()} ${MS_KO[h.k]} 돌파 (게임 내 기록 기준)`, { teams: [h.p.tid], tag: 'record', important: big || h.p.tid === world.userTid });
+      if (h.p.tid === world.userTid && G.Mail) G.Mail.send(world, { cat: 'staff', from: { name: '구단 홍보팀', role: '커뮤니케이션' }, subject: `${h.p.name} 통산 ${h.m.toLocaleString()} ${MS_KO[h.k]}`, body: [`${h.p.name}이(가) 이번 시즌 통산 ${h.m.toLocaleString()} ${MS_KO[h.k]}을 넘어섰습니다(2025-26 이후 게임 내 기록 기준).`, '홈 경기에서 기념 영상을 상영할 예정입니다.'], action: { a: 'player', id: h.p.id, label: '선수 카드' } });
+    }
+    return hits;
+  }
   function archiveSeason(world) {
     const rr = realismReport(world);
     world.history.realism = world.history.realism || [];
@@ -5755,7 +5863,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     return out;
   }
 
-  G.History = { compact, realismReport, perGame, seasonLines, awards, finals, finances, archiveSeason, leaders, impact, avgAge, avgOvr, leaguePPG };
+  G.History = { milestones, MILESTONES, compact, realismReport, perGame, seasonLines, awards, finals, finances, archiveSeason, leaders, impact, avgAge, avgOvr, leaguePPG };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -6287,9 +6395,11 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     G.History.finals(world);
     G.History.finances(world);
     G.Owner.evaluateGM(world);
+    if (G.Scenario) G.Scenario.judge(world);
     G.AI.coachCarousel(world);
     if (G.Owner.gmCarousel) G.Owner.gmCarousel(world);
     G.History.archiveSeason(world);
+    G.History.milestones(world);
     if (G.League) G.League.seasonEnd(world);
     G.Draft.lotteryAndOrder(world);
     world.phase = 'draft';
@@ -6341,10 +6451,12 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   }
 
   function newGame(opts) {
+    if (opts.scenario && G.Scenario) Object.assign(opts, G.Scenario.prepare(opts.scenario, opts.mode));
     const w = opts.mode === 'fictional' ? G.World.createFictionalWorld(opts) : G.World.createRealWorld(opts);
     if (opts.expansionCity && G.Franchise) G.Franchise.startAsExpansion(w, opts.expansionCity);
     if (G.Guide) G.Guide.ensure(w);
     if (G.Mail) { G.Mail.box(w); G.Mail.send(w, { cat: 'owner', from: { name: w.teams[w.userTid].owner.name, role: '구단주' }, subject: '부임을 환영합니다', important: true, body: [`${w.teams[w.userTid].name}의 새 GM이 된 것을 환영하오.`, '구단 운영에 관한 보고와 요청은 이 수신함으로 오갈 것이오. 시즌 목표는 곧 따로 보내겠소.'], action: { a: 'nav', v: 'owner', label: '구단주·목표' } }); if (G.Guide) G.Guide.welcomeLetter(w); G.Mail.sync(w); }
+    if (opts.scenario && G.Scenario) { G.Scenario.attach(w, opts.scenario); if (G.Mail) G.Mail.sync(w); }
     return w;
   }
 
@@ -6568,6 +6680,8 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       <p>확실히 알 수 없는 선수 가치, 제한된 캡과 픽, 독립적으로 움직이는 29개 구단. 구단주의 평가를 받으며 로스터를 설계하는 프런트 오피스 시뮬레이션입니다.</p></div>
       <section class="panel"><header><h3>이어하기</h3></header>${slots}
         <div class="row"><label class="f">JSON 세이브 가져오기<input type="file" id="importFile" accept=".json,application/json" data-a-change="import-file"></label></div></section>
+      <section class="panel"><header><h3>시나리오</h3><span class="note">목표가 정해진 시작 — 위 새 게임 설정(데이터 모드·난이도·시드)을 그대로 사용</span></header>
+        <div class="grid two">${Object.entries(G.Scenario.SCEN).map(([id, sc]) => `<div class="callout"><b>${esc(sc.title)}</b><p class="note">${esc(sc.blurb)}</p><p class="note">목표: ${esc(sc.goalText)}</p><button class="btn pri" data-a="start-scenario" data-v="${id}">이 시나리오로 시작</button></div>`).join('')}</div></section>
       <section class="panel"><header><h3>새 게임</h3></header>
         <div class="row">
           <div class="seg">${[['real', '실제 데이터 (2026-02-28 로스터)'], ['fictional', '가상 리그']].map(([v, l]) => `<button class="${st.mode === v ? 'on' : ''}" data-a="start-mode" data-v="${v}">${l}</button>`).join('')}</div>
@@ -6583,6 +6697,11 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       </section></div>`;
   };
   UI.on('start-mode', d => { S.start.mode = d.v; UI.render(); });
+  UI.on('start-scenario', d => {
+    const st = S.start; const seed = st.seed || String(Math.floor(Math.random() * 1e9));
+    const w = G.Game.newGame({ seed, userTid: st.tid, mode: st.mode, difficulty: st.difficulty, gmName: st.gmName || '플레이어 GM', created: new Date().toISOString(), scenario: d.v });
+    UI.setWorld(w); S.view = G.Scenario.SCEN[d.v].expansion ? 'draft' : 'mail'; UI.render(); UI.autosave();
+  });
   UI.on('start-team', d => { S.start.tid = d.v; UI.render(); });
   UI.on('start-game', () => {
     const st = S.start;
@@ -6718,8 +6837,13 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
         <section class="panel"><header><h3>시즌 평가 이력</h3></header>
           ${evals.length ? `<div class="tw"><table><thead><tr><th>시즌</th><th>구단</th><th class="n">승-패</th><th>PO</th><th class="n">페이롤</th><th class="n">신뢰</th><th>메모</th></tr></thead><tbody>${evals.map(e => `<tr><td>${seasonLabel(e.season)}</td><td>${UI.abbr(e.tid)}</td><td class="n">${e.w}-${e.l}</td><td>${e.champion ? '우승' : e.madePO ? `${e.roundsWon}R 통과` : '실패'}</td><td class="n">${fmtM(e.payroll)}</td><td class="n">${e.trustBefore}→${e.trustAfter}</td><td>${esc(e.notes.join(', '))}${e.fired ? ' · <span class="err">경질</span>' : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">첫 시즌 종료 후 평가가 기록됩니다.</p>'}
         </section>
-      </div>${arenaPanel(w, t)}`;
+      </div>${scenarioPanel(w)}${arenaPanel(w, t)}`;
   };
+  function scenarioPanel(w) {
+    const s = w.scenario; if (!s) return '';
+    const st = { active: ['진행 중', 'warn'], won: ['성공', 'good'], lost: ['실패', 'bad'] }[s.status];
+    return `<section class="panel"><header><h3>시나리오 · ${esc(s.title)}</h3><span class="chip ${st[1]}">${st[0]}</span></header><p>목표: ${esc(s.goal)} · 기한 ${seasonLabel(s.deadline)} 시즌 종료${s.why ? ` · ${esc(s.why)}` : ''}</p>${s.log.length ? `<div class="tw"><table><tbody>${s.log.map(x => `<tr><td>${seasonLabel(x.season)}</td><td class="n">${x.w}-${x.l}</td><td>${x.ok ? '목표 달성' : x.why ? esc(x.why) : '미달성'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">시즌이 끝날 때마다 판정합니다.</p>'}</section>`;
+  }
   function arenaPanel(w, t) {
     const a = t.arena; if (!a) return '';
     const att = G.Franchise.attendance(w, t);
@@ -7357,6 +7481,52 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   };
   UI.on('cmp-rm', d => { S.compare = S.compare.filter(x => x !== d.id); UI.render(); });
 
+  // ---------------- Share: league summary as text (clipboard) or a PNG card (canvas)
+  function shareData(w) {
+    const t = w.teams[w.userTid], R = G.Owner.reputation(w), h = w.history;
+    const champs = (h.champions || []).slice(-10).reverse().map(c => `${seasonLabel(c.season)} ${G.League.nameAt(w, c.champion, c.season)}`);
+    const titles = {}; for (const c of h.champions || []) titles[c.champion] = (titles[c.champion] || 0) + 1;
+    const topT = Object.entries(titles).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([tid, n]) => `${UI.abbr(tid)} ${n}회`);
+    const ev = (w.league && w.league.franchiseLog || []).filter(x => /expansion|relocation|contraction/.test(x.kind)).slice(-4).map(x => `${seasonLabel(x.season)} ${x.text}`);
+    const cards = (w.gm.reportCards || []).slice(-5).map(c => `${seasonLabel(c.season)} ${c.overall}`);
+    return { t, R, champs, topT, ev, cards, seasons: (h.seasons || []).length };
+  }
+  function shareText(w) {
+    const d = shareData(w), g = w.gm;
+    return [`🏀 NBA GM · ${w.mode === 'real' ? '실제 데이터' : '가상 리그'} · 시드 ${w.seed}`, `${seasonLabel(w.season)} 현재 · 완료 ${d.seasons}시즌 · ${Object.keys(w.teams).length}개 구단`, '',
+      `GM ${g.name} — ${d.t.name} · 통산 ${g.record.w}-${g.record.l} · 우승 ${g.record.titles} · 평판 ${d.R.value}(${d.R.label})`,
+      d.cards.length ? `성적표: ${d.cards.join(' · ')}` : '', w.scenario ? `시나리오: ${w.scenario.title} — ${{ active: '진행 중', won: '성공', lost: '실패' }[w.scenario.status]}` : '', '',
+      d.champs.length ? `최근 우승: ${d.champs.join(' / ')}` : '아직 우승 기록 없음', d.topT.length ? `최다 우승: ${d.topT.join(', ')}` : '', d.ev.length ? `리그 변화: ${d.ev.join(' / ')}` : ''].filter(x => x !== '').join('\n');
+  }
+  function sharePng(w) {
+    const d = shareData(w), c = document.createElement('canvas'); c.width = 1080; c.height = 1350;
+    const x = c.getContext('2d'), cs = getComputedStyle(document.body), col = v => cs.getPropertyValue(v).trim() || null;
+    const bg = col('--bg') || '#111', fg = col('--fg') || '#eee', mu = col('--muted') || '#aaa', ac = col('--accent') || '#e8a33d', pn = col('--panel') || '#1a1d22';
+    x.fillStyle = bg; x.fillRect(0, 0, 1080, 1350); x.fillStyle = pn; x.fillRect(48, 48, 984, 1254);
+    const font = (w8, sz) => `${w8} ${sz}px ${cs.getPropertyValue('--font-body') || 'sans-serif'}`;
+    let y = 130; const line = (txt, sz = 30, c2 = fg, w8 = 400, gap = 1.6) => { x.font = font(w8, sz); x.fillStyle = c2; x.fillText(txt, 96, y, 888); y += sz * gap; };
+    line('FRANCHISE ARCHITECT', 26, ac, 700); y += 40; line(`${d.t.name}`, 64, fg, 700, 1.3); line(`GM ${w.gm.name} · ${seasonLabel(w.season)} · 완료 ${d.seasons}시즌`, 30, mu);
+    y += 20; line(`통산 ${w.gm.record.w}-${w.gm.record.l}  ·  우승 ${w.gm.record.titles}  ·  평판 ${d.R.value}`, 38, fg, 600);
+    if (d.cards.length) line(`성적표  ${d.cards.join('   ')}`, 28, mu);
+    if (w.scenario) line(`시나리오  ${w.scenario.title} — ${{ active: '진행 중', won: '성공', lost: '실패' }[w.scenario.status]}`, 28, mu);
+    y += 30; line('최근 우승', 30, ac, 700); for (const s2 of d.champs.slice(0, 8)) line(s2, 28, fg, 400, 1.45);
+    if (d.topT.length) { y += 16; line(`최다 우승  ${d.topT.join('  ·  ')}`, 28, mu); }
+    if (d.ev.length) { y += 16; line('리그 변화', 30, ac, 700); for (const e of d.ev) line(e.length > 52 ? e.slice(0, 51) + '…' : e, 24, mu, 400, 1.45); }
+    x.font = font(400, 22); x.fillStyle = mu; x.fillText(`시드 ${w.seed} · ${w.mode === 'real' ? '실제 데이터 모드' : '가상 리그'} · 시뮬레이션 기록`, 96, 1262);
+    return c.toDataURL('image/png');
+  }
+  UI.on('share-text', async () => {
+    const txt = shareText(W());
+    try { await navigator.clipboard.writeText(txt); UI.toast('요약을 클립보드에 복사했습니다.'); }
+    catch (e) { S.modal = () => `<div class="mh"><div><h2>리그 요약</h2></div><span class="spacer"></span><button class="btn" data-a="close-modal">닫기</button></div><p class="note">클립보드 접근이 막혀 있습니다. 아래 내용을 직접 복사하세요.</p><textarea readonly style="width:100%;min-height:260px">${esc(txt)}</textarea>`; UI.render(); }
+  });
+  UI.on('share-png', () => {
+    const url = sharePng(W()), name = `nba-gm-${W().season}.png`;
+    S.modal = () => `<div class="mh"><div><h2>요약 카드</h2></div><span class="spacer"></span><a class="btn pri" href="${url}" download="${name}">PNG 저장</a><button class="btn" data-a="close-modal">닫기</button></div><img src="${url}" alt="리그 요약 카드" style="max-width:100%;height:auto;border-radius:8px"><p class="note">저장이 안 되면 이미지를 길게 눌러(또는 우클릭) 저장하세요.</p>`;
+    UI.render();
+  });
+  UI.shareText = shareText;
+
   // ---------------- Records archive: all-time leaders, single-season bests, franchise season-by-season, folded ledger
   function recordsView(w) {
     const car = [], one = [];
@@ -7381,12 +7551,19 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const fr = `<section class="panel"><header><h3>구단별 시즌 성적</h3><select data-a-change="rec-team" aria-label="구단">${teamOpts.map(t => `<option value="${t.tid}" ${t.tid === tid ? 'selected' : ''}>${esc(t.name)}${w.teams[t.tid] ? '' : '†'}</option>`).join('')}</select></header>
       ${rows.length ? `<div class="hbars">${rows.slice().reverse().map(r => `<div class="hb" title="${seasonLabel(r.season)} ${r.w}-${r.l}${r.champ ? ' · 우승' : r.runner ? ' · 준우승' : ''}"><span class="hb-l">${seasonLabel(r.season)}</span><span class="hb-t"><span class="hb-f" style="width:${(r.w / maxW * 100).toFixed(1)}%"></span></span><span class="hb-v n">${r.w}-${r.l}${r.champ ? ' 🏆' : r.runner ? ' ·준' : ''}</span></div>`).join('')}</div>
       <p class="note">통산 ${rows.reduce((a, r) => a + r.w, 0)}승 ${rows.reduce((a, r) => a + r.l, 0)}패 · 우승 ${rows.filter(r => r.champ).length}회 · 시즌명은 당시 기준입니다(${esc(G.League.nameAt(w, tid, rows[0].season))} → ${esc(G.League.nameAt(w, tid, rows[rows.length - 1].season))}).</p>` : '<p class="note">완료된 시즌이 없습니다.</p>'}</section>`;
+    // franchise all-time leaders (regular season with this club)
+    const fl = [];
+    for (const p of Object.values(w.players)) { const ls = (p.stats || []).filter(x => !x.playoffs && x.tid === tid); if (!ls.length) continue; const c = { p, gp: 0, pts: 0, reb: 0, ast: 0, seasons: new Set() }; for (const x of ls) { c.gp += x.gp; c.pts += x.pts; c.reb += (x.orb || 0) + (x.drb || 0); c.ast += x.ast; c.seasons.add(x.season); } fl.push(c); }
+    const flHtml = `<section class="panel"><header><h3>${esc(G.League.nameAt(w, tid, w.season))} 역대 기록</h3></header><div class="tw"><table><thead><tr><th>#</th><th>선수</th><th class="n">시즌</th><th class="n">경기</th><th class="n">득점</th><th class="n">리바운드</th><th class="n">어시스트</th></tr></thead><tbody>${top(fl, 'pts', 8).map((c, i) => `<tr><td class="n">${i + 1}</td><td class="name">${nm(c.p)}</td><td class="n">${c.seasons.size}</td><td class="n">${c.gp}</td><td class="n">${n0(c.pts)}</td><td class="n">${n0(c.reb)}</td><td class="n">${n0(c.ast)}</td></tr>`).join('') || '<tr><td class="note">기록 없음</td></tr>'}</tbody></table></div><p class="note">이 구단 소속으로 뛴 정규시즌 기록(게임 내) 기준, 득점순.</p></section>`;
+    // our GM tenure
+    const jobs = (w.gm.jobs || []).map(j => { const ev = (w.gm.evals || []).filter(e => e.tid === j.tid && e.season >= j.from && (!j.to || e.season <= j.to)); const trades = (w.ledger || []).filter(e => e.kind === 'trade' && (e.teams || []).includes(j.tid) && e.season >= j.from && (!j.to || e.season <= j.to)).length; return { j, ev, trades }; });
+    const tenure = `<section class="panel"><header><h3>우리 GM 시절</h3></header><div class="tw"><table><thead><tr><th>구단</th><th>기간</th><th class="n">시즌</th><th class="n">전적</th><th class="n">PO</th><th class="n">우승</th><th class="n">트레이드</th></tr></thead><tbody>${jobs.map(({ j, ev, trades }) => `<tr><td>${esc(UI.tname(j.tid))}</td><td>${seasonLabel(j.from)}~${j.to ? seasonLabel(j.to) : '현재'}${j.reason ? ` <span class="chip bad">${esc(j.reason)}</span>` : ''}</td><td class="n">${ev.length}</td><td class="n">${ev.reduce((a, e) => a + e.w, 0)}-${ev.reduce((a, e) => a + e.l, 0)}</td><td class="n">${ev.filter(e => e.madePO).length}</td><td class="n">${ev.filter(e => e.champion).length}</td><td class="n">${trades}</td></tr>`).join('')}</tbody></table></div></section>`;
     const la = w.ledgerArchive || {}, seasons = Object.keys(la).sort();
     const kinds = [...new Set(seasons.flatMap(x => Object.keys(la[x])))];
     const arch = seasons.length ? `<section class="panel"><header><h3>정리된 옛 원장(요약)</h3><span class="note">5시즌보다 오래된 일상 기록은 종류별 개수로 보관됩니다</span></header><div class="tw"><table><thead><tr><th>시즌</th>${kinds.map(k => `<th class="n">${esc(k)}</th>`).join('')}</tr></thead><tbody>${seasons.map(x => `<tr><td>${seasonLabel(+x)}</td>${kinds.map(k => `<td class="n">${la[x][k] || ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>` : '';
     return `<div class="grid three">${lead('통산 득점', top(car, 'pts'), 'pts', n0)}${lead('통산 리바운드', top(car, 'reb'), 'reb', n0)}${lead('통산 어시스트', top(car, 'ast'), 'ast', n0)}${lead('통산 출전 경기', top(car, 'gp'), 'gp', n0)}${lead('통산 스틸', top(car, 'stl'), 'stl', n0)}${lead('통산 블록', top(car, 'blk'), 'blk', n0)}</div>
       <div class="grid three">${lead('단일 시즌 득점(경기당, 50경기+)', top(one, 'ppg'), 'ppg', f1)}${lead('단일 시즌 리바운드', top(one, 'rpg'), 'rpg', f1)}${lead('단일 시즌 어시스트', top(one, 'apg'), 'apg', f1)}</div>
-      ${fr}${arch}<p class="note">통산 기록은 이 게임 안에서 쌓인 정규시즌 기록입니다(2025-26 이전 실제 통산 기록은 포함하지 않음). 기록이 정리된 은퇴 선수(82경기 미만·수상 없음)는 집계에서 빠집니다.</p>`;
+      <div class="grid two">${fr}${flHtml}</div>${tenure}${arch}<p class="note">통산 기록은 이 게임 안에서 쌓인 정규시즌 기록입니다(2025-26 이전 실제 통산 기록은 포함하지 않음). 기록이 정리된 은퇴 선수(82경기 미만·수상 없음)는 집계에서 빠집니다.</p>`;
   }
   UI.on('rec-team', (d, el) => { S.recTeam = el.value; UI.render(); });
 
@@ -7483,7 +7660,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     else if (S.histTab === 'seasons') body = `<div class="tw"><table><thead><tr><th>시즌</th><th>1위</th><th>최하위</th><th class="n">평균 득점</th><th class="n">평균 나이</th><th class="n">리그 평균 OVR</th><th>득점왕</th><th class="n">검증 오류</th></tr></thead><tbody>${h.seasons.slice().reverse().map(s => `<tr><td>${seasonLabel(s.season)}</td><td>${UI.abbr(s.standings[0].tid)} ${s.standings[0].w}-${s.standings[0].l}</td><td>${UI.abbr(s.standings[s.standings.length - 1].tid)} ${s.standings[s.standings.length - 1].w}-${s.standings[s.standings.length - 1].l}</td><td class="n">${s.ppg.toFixed(1)}</td><td class="n">${s.avgAge.toFixed(1)}</td><td class="n">${s.avgOvr.toFixed(1)}</td><td>${s.leaders.pts ? esc(s.leaders.pts.name) + ' ' + s.leaders.pts.v : ''}</td><td class="n">${s.validationErrors}</td></tr>`).join('')}</tbody></table></div>`;
     else if (S.histTab === 'drafts') body = h.drafts.slice().reverse().map(d => `<section class="panel"><header><h3>${d.year} 드래프트 1라운드</h3></header><div class="tw"><table><tbody>${d.results.filter(r => r.round === 1).map(r => { const p = w.players[r.pid]; return `<tr><td class="n">${r.overall}</td><td>${UI.abbr(r.tid)}</td><td class="name">${UI.pname(p)}</td><td>${esc(p.pos)}</td><td>현재 ${UI.ovrCell(p)}</td><td>${UI.statusKo(p.status) === p.status ? (p.tid ? UI.abbr(p.tid) : '') : UI.statusKo(p.status)}</td></tr>`; }).join('')}</tbody></table></div></section>`).join('') || '<p class="note">드래프트 기록 없음</p>';
     else body = `<div class="tw"><table><tbody>${(h.hof || []).map(x => `<tr><td>${seasonLabel(x.season)}</td><td class="name">${UI.pname(w.players[x.pid])}</td></tr>`).join('') || '<tr><td class="note">명예의 전당 헌액자 없음 (통산 20,000점 또는 All-NBA/MVP 4회 이상)</td></tr>'}</tbody></table></div>`;
-    return `${UI.head('역사', '시즌·우승·수상·드래프트 기록은 확정 원장에서 보존됩니다.')}${tabs('histTab', [['league', '리그 연표'], ['records', '기록 보관소'], ['champions', '우승'], ['awards', '수상'], ['seasons', '시즌 요약'], ['drafts', '드래프트'], ['hof', '명예의 전당']])}${body}`;
+    return `${UI.head('역사', '시즌·우승·수상·드래프트 기록은 확정 원장에서 보존됩니다.', '<div class="row"><button class="btn sm" data-a="share-text">요약 텍스트 복사</button><button class="btn sm" data-a="share-png">요약 카드 이미지</button></div>')}${tabs('histTab', [['league', '리그 연표'], ['records', '기록 보관소'], ['champions', '우승'], ['awards', '수상'], ['seasons', '시즌 요약'], ['drafts', '드래프트'], ['hof', '명예의 전당']])}${body}`;
   };
 
   // ---------------- GM career
@@ -7494,6 +7671,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       ${g.fired && offers.length ? `<section class="panel"><header><h3>GM 제안</h3></header><p>경질 이후 다음 구단들이 면접을 제안했습니다.</p><div class="row">${offers.map(tid => `<button class="btn pri" data-a="take-job" data-v="${tid}">${esc(UI.tname(tid))} (${UI.record(tid)})</button>`).join('')}</div><p class="note">휴식(무직 상태로 시즌 관전)은 아직 지원되지 않습니다.</p></section>` : ''}
       ${(() => { const R = G.Owner.reputation(w); return `<section class="panel"><header><h3>GM 평판 · ${R.value}/100</h3><span class="chip ${R.value >= 60 ? 'good' : R.value < 35 ? 'bad' : ''}">${esc(R.label)}</span></header><p class="note">기본 50 · 성적표(최근 5시즌 가중 평점 ${R.gpa}) ${R.parts.cards >= 0 ? '+' : ''}${R.parts.cards} · 우승 +${R.parts.titles} · 플레이오프 +${R.parts.playoffs} · 경력 +${R.parts.exp}${R.parts.fired ? ` · 경질 ${R.parts.fired}` : ''}</p><p class="note">평판은 경질 뒤 받는 제안의 수(1~5곳)와 구단 수준, 새 구단주의 첫 신뢰, 다른 단장의 첫인상(관계 ±1), FA 에이전트의 판단에 반영됩니다.</p></section>`; })()}
       <div class="kpis"><div class="kpi"><div class="k">통산 정규시즌</div><div class="v">${g.record.w}-${g.record.l}</div></div><div class="kpi"><div class="k">플레이오프 진출</div><div class="v">${g.record.playoffs}</div></div><div class="kpi"><div class="k">우승</div><div class="v">${g.record.titles}</div></div><div class="kpi"><div class="k">트레이드</div><div class="v">${g.trades}</div></div><div class="kpi"><div class="k">FA 계약</div><div class="v">${g.signings}</div></div><div class="kpi"><div class="k">구단주 신뢰</div><div class="v">${g.ownerTrust}</div></div></div>
+      ${(g.scenarios || []).length ? `<section class="panel"><header><h3>시나리오 기록</h3></header><div class="tw"><table><tbody>${g.scenarios.map(x => `<tr><td>${esc(x.title)}</td><td>${UI.abbr(x.tid, x.start)}</td><td>${seasonLabel(x.start)}~${seasonLabel(x.ended)}</td><td><span class="chip ${x.won ? 'good' : 'bad'}">${x.won ? '성공' : '실패'}</span></td></tr>`).join('')}</tbody></table></div></section>` : ''}
       ${(g.reportCards || []).length ? `<section class="panel"><header><h3>시즌 성적표</h3><span class="note">프런트 오피스 분석팀의 내부 평가(구단주 신뢰도와 별개)</span></header><div class="tw"><table><thead><tr><th>시즌</th><th>구단</th><th>종합</th>${g.reportCards[0].rows.map(r => `<th>${esc(r.k)}</th>`).join('')}</tr></thead><tbody>${g.reportCards.slice().reverse().map(c => `<tr><td>${seasonLabel(c.season)}</td><td>${UI.abbr(c.tid, c.season)}</td><td><b>${c.overall}</b> <span class="note">${c.gpa.toFixed(2)}</span></td>${c.rows.map(r => `<td>${r.grade}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>` : ''}
       <section class="panel"><header><h3>경력</h3></header><div class="tw"><table><tbody>${g.jobs.map(j => `<tr><td>${esc(UI.tname(j.tid))}</td><td>${seasonLabel(j.from)} – ${j.to ? seasonLabel(j.to) : '현재'}</td><td>${esc(j.reason || '')}</td></tr>`).join('')}</tbody></table></div></section>
       <section class="panel"><header><h3>우리 드래프트 지명</h3></header><div class="tw"><table><tbody>${w.history.drafts.flatMap(d => d.results.filter(r => g.jobs.some(j => j.tid === r.tid) && r.tid === r.tid && w.decisions.some(x => x.kind === 'draft' && w.players[r.pid] && x.text.includes(w.players[r.pid].name))).map(r => ({ d, r }))).map(({ d, r }) => `<tr><td>${d.year} #${r.overall}</td><td class="name">${UI.pname(w.players[r.pid])}</td><td>현재 ${UI.ovrCell(w.players[r.pid])}</td></tr>`).join('') || '<tr><td class="note">아직 직접 지명한 선수가 없습니다.</td></tr>'}</tbody></table></div></section>`;

@@ -16,6 +16,8 @@
       <p>확실히 알 수 없는 선수 가치, 제한된 캡과 픽, 독립적으로 움직이는 29개 구단. 구단주의 평가를 받으며 로스터를 설계하는 프런트 오피스 시뮬레이션입니다.</p></div>
       <section class="panel"><header><h3>이어하기</h3></header>${slots}
         <div class="row"><label class="f">JSON 세이브 가져오기<input type="file" id="importFile" accept=".json,application/json" data-a-change="import-file"></label></div></section>
+      <section class="panel"><header><h3>시나리오</h3><span class="note">목표가 정해진 시작 — 위 새 게임 설정(데이터 모드·난이도·시드)을 그대로 사용</span></header>
+        <div class="grid two">${Object.entries(G.Scenario.SCEN).map(([id, sc]) => `<div class="callout"><b>${esc(sc.title)}</b><p class="note">${esc(sc.blurb)}</p><p class="note">목표: ${esc(sc.goalText)}</p><button class="btn pri" data-a="start-scenario" data-v="${id}">이 시나리오로 시작</button></div>`).join('')}</div></section>
       <section class="panel"><header><h3>새 게임</h3></header>
         <div class="row">
           <div class="seg">${[['real', '실제 데이터 (2026-02-28 로스터)'], ['fictional', '가상 리그']].map(([v, l]) => `<button class="${st.mode === v ? 'on' : ''}" data-a="start-mode" data-v="${v}">${l}</button>`).join('')}</div>
@@ -31,6 +33,11 @@
       </section></div>`;
   };
   UI.on('start-mode', d => { S.start.mode = d.v; UI.render(); });
+  UI.on('start-scenario', d => {
+    const st = S.start; const seed = st.seed || String(Math.floor(Math.random() * 1e9));
+    const w = G.Game.newGame({ seed, userTid: st.tid, mode: st.mode, difficulty: st.difficulty, gmName: st.gmName || '플레이어 GM', created: new Date().toISOString(), scenario: d.v });
+    UI.setWorld(w); S.view = G.Scenario.SCEN[d.v].expansion ? 'draft' : 'mail'; UI.render(); UI.autosave();
+  });
   UI.on('start-team', d => { S.start.tid = d.v; UI.render(); });
   UI.on('start-game', () => {
     const st = S.start;
@@ -166,8 +173,13 @@
         <section class="panel"><header><h3>시즌 평가 이력</h3></header>
           ${evals.length ? `<div class="tw"><table><thead><tr><th>시즌</th><th>구단</th><th class="n">승-패</th><th>PO</th><th class="n">페이롤</th><th class="n">신뢰</th><th>메모</th></tr></thead><tbody>${evals.map(e => `<tr><td>${seasonLabel(e.season)}</td><td>${UI.abbr(e.tid)}</td><td class="n">${e.w}-${e.l}</td><td>${e.champion ? '우승' : e.madePO ? `${e.roundsWon}R 통과` : '실패'}</td><td class="n">${fmtM(e.payroll)}</td><td class="n">${e.trustBefore}→${e.trustAfter}</td><td>${esc(e.notes.join(', '))}${e.fired ? ' · <span class="err">경질</span>' : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">첫 시즌 종료 후 평가가 기록됩니다.</p>'}
         </section>
-      </div>${arenaPanel(w, t)}`;
+      </div>${scenarioPanel(w)}${arenaPanel(w, t)}`;
   };
+  function scenarioPanel(w) {
+    const s = w.scenario; if (!s) return '';
+    const st = { active: ['진행 중', 'warn'], won: ['성공', 'good'], lost: ['실패', 'bad'] }[s.status];
+    return `<section class="panel"><header><h3>시나리오 · ${esc(s.title)}</h3><span class="chip ${st[1]}">${st[0]}</span></header><p>목표: ${esc(s.goal)} · 기한 ${seasonLabel(s.deadline)} 시즌 종료${s.why ? ` · ${esc(s.why)}` : ''}</p>${s.log.length ? `<div class="tw"><table><tbody>${s.log.map(x => `<tr><td>${seasonLabel(x.season)}</td><td class="n">${x.w}-${x.l}</td><td>${x.ok ? '목표 달성' : x.why ? esc(x.why) : '미달성'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">시즌이 끝날 때마다 판정합니다.</p>'}</section>`;
+  }
   function arenaPanel(w, t) {
     const a = t.arena; if (!a) return '';
     const att = G.Franchise.attendance(w, t);

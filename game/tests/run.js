@@ -1381,6 +1381,40 @@ test('Three-point era: league target mean-reverts around 0.435 without upward dr
   return `target mean ${m.toFixed(3)}, range ${Math.min(...xs).toFixed(3)}–${Math.max(...xs).toFixed(3)}`;
 });
 
+test('Scenarios: each picks the right club and goal; judged at season end (win → reputation, loss → game continues)', () => {
+  const out = [];
+  for (const id of Object.keys(G.Scenario.SCEN)) {
+    const w = G.Game.newGame({ seed: 'scn-' + id, userTid: 'BOS', mode: 'real', scenario: id });
+    assert(w.scenario && w.scenario.id === id && w.scenario.status === 'active', id + ': not attached');
+    assert(w.mail.items.some(m => m.subject === '부임을 환영합니다') && w.mail.items.some(m => m.subject.startsWith('시나리오:')), id + ': letters');
+    out.push(`${id}:${w.userTid}`);
+  }
+  const ratings = w => Object.keys(w.teams).map(t => [t, G.Value.teamRating(w, t, t, 60)]).sort((a, b) => a[1] - b[1]);
+  const wr = G.Game.newGame({ seed: 'scn-chk', userTid: 'BOS', mode: 'real', scenario: 'rebuild' }); assert(wr.userTid === ratings(wr)[0][0], 'rebuild did not pick the weakest club');
+  // win path: title-or-bust, champion this season
+  const w = G.Game.newGame({ seed: 'scn-win', userTid: 'BOS', mode: 'real', scenario: 'titleOrBust' }); w.settings.notify = { injuries: false, offers: false, owner: false, draft: false, mail: false };
+  const rep0 = G.Owner.reputation(w).value; w.playoffs = { champion: w.userTid, rounds: [] }; w.standingsCache = { [w.userTid]: { w: 60, l: 22 } };
+  G.Scenario.judge(w); assert(w.scenario.status === 'won' && G.Owner.reputation(w).value === rep0 + 8 && w.gm.scenarios.length === 1, 'win not recorded');
+  // loss path: cap hell, losing record ends it at once
+  const wl = G.Game.newGame({ seed: 'scn-loss', userTid: 'BOS', mode: 'real', scenario: 'capHell' }); wl.standingsCache = { [wl.userTid]: { w: 30, l: 52 } }; wl.playoffs = { rounds: [] };
+  G.Scenario.judge(wl); assert(wl.scenario.status === 'lost' && /5할/.test(wl.scenario.why), 'loss not judged');
+  // a full season under the rebuild scenario keeps integrity
+  startSeason(wr); let g = 0; while (wr.phase !== 'draft' && g++ < 200) G.Game.advance(wr, { until: 'playoffs-end' });
+  assert(wr.scenario.log.length === 1 && G.Validate.full(wr).ok, 'season judge/integrity');
+  return out.join(' ') + ` · rebuild year 1: ${wr.scenario.log[0].w}-${wr.scenario.log[0].l} (${wr.scenario.status})`;
+});
+
+test('Milestones: in-game career totals cross thresholds once → news (+ letter for our players)', () => {
+  const w = newWorld('ms2'); const u = w.userTid; const p = w.players[w.teamRoster[u][0]];
+  p.stats.push({ season: 2020, tid: u, playoffs: false, gp: 1000, gs: 1000, min: 30000, pts: 10500, orb: 500, drb: 2600, ast: 2100, stl: 0, blk: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, tov: 0, pf: 0, pm: 0 });
+  const hits = G.History.milestones(w);
+  const mine = hits.filter(h => h.p === p).map(h => h.k + h.m);
+  assert(mine.includes('pts10000') && mine.includes('pts5000') && mine.includes('reb3000') && mine.includes('ast2000') && mine.includes('gp750'), 'milestones: ' + mine.join(','));
+  assert(w.mail.items.some(m => m.subject.includes('10,000 득점')), 'no PR letter');
+  assert(G.History.milestones(w).filter(h => h.p === p).length === 0, 'milestones repeated');
+  return `${p.name}: ${mine.join(', ')}`;
+});
+
 test('Expansion: vote → expansion draft (8 protected, ≤1 per team) → 32-team realigned league plays a full season, 64-pick draft, valid & saved', () => {
   const w = newWorld('exp'); const lg = G.League.ensure(w);
   const ex = G.League.EXPANSION_POOL.slice(0, 2).map(x => x.abbr);
