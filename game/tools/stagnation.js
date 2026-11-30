@@ -14,9 +14,13 @@ for (const r of J.results) {
   const teams = Object.keys(rows[0].wins);
   for (const t of teams) {
     const w = rows.map(x => x.wins[t] == null ? null : x.wins[t] / ((x.games || 82) / 82));
+    let openUntil = -1; // one episode per drought: dips inside an unrecovered drought are not new episodes
     for (let i = 0; i < w.length; i++) {
-      if (w[i] == null || !(w[i] <= 28 && (i === 0 || w[i - 1] > 28)) || w.length - i < 10) continue;
+      if (i <= openUntil) continue;
+      if (w[i] == null || !(w[i] <= 28 && (i === 0 || w[i - 1] > 28))) continue;
       const j = w.findIndex((x, k) => k > i && x != null && x >= 48);
+      openUntil = j > 0 ? j : w.length;
+      if (w.length - i < 10) continue;
       const span = rows.slice(i, Math.min(rows.length, i + 5)).map(x => x.snap && x.snap[t]).filter(Boolean);
       if (!span.length) continue;
       const avg = k => { const v = span.map(s => s[k]).filter(x => typeof x === 'number'); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };

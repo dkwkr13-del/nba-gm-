@@ -74,9 +74,10 @@ function analyse(rows) {
   const rebuilds = [], declines = [], neverRecovered = [], stuck = []; // stuck: no recovery although ≥10 seasons remained (right-censoring removed)
   for (const t of teams) {
     const w = rows.map(r => r.wins[t]);
+    let openUntil = -1; // an episode lasts until the team reaches 48 wins; dips inside one drought are not new episodes
     for (let i = 0; i < w.length; i++) {
-      if (w[i] <= 28 && (i === 0 || w[i - 1] > 28)) { const j = w.findIndex((x, k) => k > i && x >= 48); if (j > 0) rebuilds.push(j - i); else neverRecovered.push(w.length - i); }
-      if (w[i] != null && w[i] <= 28 && (i === 0 || w[i - 1] > 28) && w.length - i >= 10 && w.findIndex((x, k) => k > i && x >= 48) < 0) stuck.push(t);
+      if (i <= openUntil) continue;
+      if (w[i] <= 28 && (i === 0 || w[i - 1] > 28)) { const j = w.findIndex((x, k) => k > i && x >= 48); openUntil = j > 0 ? j : w.length; if (j > 0) rebuilds.push(j - i); else { neverRecovered.push(w.length - i); if (w.length - i >= 10) stuck.push(t); } }
       if (w[i] >= 55 && (i === 0 || w[i - 1] < 55)) { const j = w.findIndex((x, k) => k > i && x < 41); if (j > 0) declines.push(j - i); }
     }
   }
