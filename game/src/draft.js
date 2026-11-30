@@ -26,7 +26,9 @@
     } else {
       const n = 78;
       for (let i = 0; i < n; i++) {
-        const age = rng.weighted([19, 19, 20, 20, 21, 22, 23], () => 1);
+        const minAge = (G.League && world.league && G.League.params(world).draftAge) || 19; // CBA draft-age rule
+        let age = Math.max(minAge, rng.weighted([19, 19, 20, 20, 21, 22, 23], () => 1));
+        if (minAge === 18 && G.hash01('hs', year, i) < 0.12) age = 18; // high-schoolers allowed again
         const pos = rng.pick(['PG', 'SG', 'SF', 'PF', 'C', 'SG', 'SF']);
         // potential distribution: long tail
         const pot = clamp(Math.round(62 + Math.abs(rng.normal(0, 9)) + strength + (age <= 19 ? 3 : 0) - (age >= 22 ? 4 : 0)), 50, 99);
@@ -34,7 +36,7 @@
         const attrs = P.genAttrs(rng, pos, cur, rng.normal(0, 3));
         const hidden = P.genHidden(rng, age); hidden.potential = Math.max(P.ovrOf(attrs), pot);
         const intl = rng.chance(0.27);
-        const origin = intl ? rng.pick(['스페인 ACB', '프랑스 LNB', '호주 NBL', '세르비아 ABA', '독일 BBL', '리투아니아 LKL', '일본 B리그']) : age <= 19 && rng.chance(0.12) ? rng.pick(['G리그 이그나이트', 'OTE', 'NBL 넥스트스타']) : rng.pick(['Duke', 'Kentucky', 'Kansas', 'UNC', 'UCLA', 'Gonzaga', 'Arizona', 'Houston', 'Baylor', 'Auburn', 'Alabama', 'Michigan', 'Villanova', 'UConn', 'Texas', 'Purdue', 'Arkansas', 'Tennessee', 'Iowa State', 'Creighton']) + ` (${['Freshman', 'Sophomore', 'Junior', 'Senior', 'Senior'][clamp(age - 19, 0, 4)]})`;
+        const origin = age === 18 && !intl ? '고교 (프렙 스쿨)' : intl ? rng.pick(['스페인 ACB', '프랑스 LNB', '호주 NBL', '세르비아 ABA', '독일 BBL', '리투아니아 LKL', '일본 B리그']) : age <= 19 && rng.chance(0.12) ? rng.pick(['G리그 이그나이트', 'OTE', 'NBL 넥스트스타']) : rng.pick(['Duke', 'Kentucky', 'Kansas', 'UNC', 'UCLA', 'Gonzaga', 'Arizona', 'Houston', 'Baylor', 'Auburn', 'Alabama', 'Michigan', 'Villanova', 'UConn', 'Texas', 'Purdue', 'Arkansas', 'Tennessee', 'Iowa State', 'Creighton']) + ` (${['Freshman', 'Sophomore', 'Junior', 'Senior', 'Senior'][clamp(age - 19, 0, 4)]})`;
         list.push(mkProspect(world, rng, { name: P.genName(rng), pos, age, ...P.bodyFor(rng, pos), attrs, hidden, origin, country: intl ? rng.pick(P.COUNTRIES.slice(6)) : '미국', source: 'generated' }));
       }
     }
@@ -156,7 +158,7 @@
       const p = world.players[id];
       const o = G.Scouting.obsOvr(world, tid, p);
       const pot = G.Scouting.obsPotential(world, tid, p).est;
-      const score = o * (1 - potW) + pot * potW - Math.max(0, p.age - 20) * 0.8 + (need[P.primaryPos(p.pos)] || 0) + G.hashNormal('taste', tid, id) * 1.2;
+      const score = o * (1 - potW) + pot * potW - Math.max(0, p.age - 20) * 0.8 + (need[P.primaryPos(p.pos)] || 0) + G.hashNormal('taste', tid, id) * 1.2 + (G.Scouts ? G.Scouts.characterAdj(world, tid, p) : 0);
       return { id, score, o, pot };
     }).sort((a, b) => b.score - a.score);
   }
@@ -209,10 +211,12 @@
   // Advance the draft until it is the user's turn (or finished). Returns the pending slot if user.
   function autoDraft(world, untilUser = true) {
     const d = world.draft;
+    // v0.28: the week of the draft is one of the busiest trade windows (picks + players move before the first pick)
+    if (!d.preMarket && d.cursor === 0) { d.preMarket = true; if (G.Trade && G.Trade.aiMarket) G.Trade.aiMarket(world, 6); }
     while (d.cursor < d.order.length) {
       const s = d.order[d.cursor];
       if (!s.owner) { d.cursor++; continue; }
-      if (s.owner !== world.userTid && G.Market) G.Market.draftDayTrade(world, d.cursor); // may change s.owner
+      if (s.owner !== world.userTid && G.Market) { G.Market.draftDayTrade(world, d.cursor); G.Market.secondRoundBuy(world, d.cursor); } // may change s.owner
       if (untilUser && s.owner === world.userTid && !world.settings.autoDraftUser) { if (G.Market) G.Market.draftOfferToUser(world, d.cursor); return s; }
       const b = board(world, s.owner);
       if (!b.length) { d.cursor++; continue; }

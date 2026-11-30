@@ -281,8 +281,8 @@
   function draftDayTrade(world, slotIdx) {
     const rng = G.rngOf(world);
     const d = world.draft; const s = d.order[slotIdx];
-    if (!s || !s.owner || s.round !== 1 || s.overall > 24) return null;
-    if (!rng.chance(0.14)) return null;
+    if (!s || !s.owner || s.round !== 1 || s.overall > 30) return null;
+    if (!rng.chance(0.22)) return null;
     const later = d.order.slice(slotIdx + 1, slotIdx + 15).filter(x => x.owner && x.round === 1 && x.owner !== s.owner && x.owner !== world.userTid);
     if (!later.length) return null;
     const up = rng.pick(later);
@@ -304,6 +304,29 @@
     const r = T.execute(world, t);
     if (r.ok) news(world, `[드래프트 트레이드] ${world.teams[buyer].abbr}, ${s.overall}순위로 상향 (${world.teams[seller].abbr}에 ${up.overall}순위 + ${CBA.pickLabel(world, fut.k)})`, { teams: [buyer, seller], tag: 'draft', important: true });
     return r.ok ? t : null;
+  }
+
+  // Second-round picks are bought for cash on draft night (real: dozens of 2nd-rounders change hands each draft).
+  // The selling club (usually rebuilding or roster-full) takes $1–3M; the buyer is one whose board has a target left.
+  function secondRoundBuy(world, slotIdx) {
+    const d = world.draft; const s = d.order[slotIdx];
+    if (!s || !s.owner || s.round !== 2 || s.owner === world.userTid) return null;
+    if (G.hash01('2ndbuy', world.season, s.overall) > 0.2) return null;
+    const seller = s.owner, st = world.teams[seller];
+    const full = CBA.rosterCounts(world, seller).standard >= 15;
+    if (!full && st.strategy === 'contend') return null;
+    const buyers = Object.keys(world.teams).filter(t => t !== seller && t !== world.userTid && (world.teams[t].finances.cash || 0) > 20e6); // a 2nd-rounder can be stashed or signed to a two-way
+    if (!buyers.length) return null;
+    const buyer = buyers[Math.floor(G.hash01('2ndbuyer', world.season, s.overall) * buyers.length)];
+    const cash = Math.round((1 + G.hash01('2ndcash', world.season, s.overall) * 2) * 1e6 / 1e5) * 1e5;
+    const k = world.picks[s.pickId];
+    if (!k || k.reservedBy) return null;
+    k.owner = buyer; s.owner = buyer; G.CBA.picksChanged(world);
+    world.teams[buyer].finances.cash -= cash; st.finances.cash += cash;
+    const assets = { [seller]: { players: [], picks: [s.pickId], swaps: [] }, [buyer]: { players: [], picks: [], swaps: [], cash } };
+    ledger(world, 'trade', { trade: null, teams: [buyer, seller], assets, dest: { [s.pickId]: buyer }, summary: `${world.teams[buyer].abbr}, ${s.overall}순위(2R) 현금 ${G.util.fmtM(cash)}에 구매`, cbaNotes: [], cashDeal: true });
+    news(world, `[드래프트 트레이드] ${world.teams[buyer].abbr}, ${world.teams[seller].abbr}로부터 ${s.overall}순위(2라운드)를 현금 ${G.util.fmtM(cash)}에 구매`, { teams: [buyer, seller], tag: 'draft' });
+    return buyer;
   }
 
   // When the user is on the clock, an AI team may call with a trade-up offer (inbox, expires at end of draft).
@@ -375,5 +398,5 @@
     if (world.day <= world.calendar.tradeDeadline) { openAuctions(world); aiBids(world); resolveAuctions(world, world.day >= world.calendar.tradeDeadline); }
   }
 
-  G.Market = { reliefBroker, tpeMarket, updateAIBlocks, toggleUserBlock, leagueBlock, ask, broker, openAuctions, aiBids, userBid, resolveAuctions, slotValue, draftDayTrade, draftOfferToUser, daily, buildBid };
+  G.Market = { secondRoundBuy, reliefBroker, tpeMarket, updateAIBlocks, toggleUserBlock, leagueBlock, ask, broker, openAuctions, aiBids, userBid, resolveAuctions, slotValue, draftDayTrade, draftOfferToUser, daily, buildBid };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

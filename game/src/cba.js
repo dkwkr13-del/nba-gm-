@@ -25,7 +25,8 @@
     const lg = world && G.League ? G.League.ensure(world) : null;
     const P = lg ? lg.cba.params : null;
     const g = clamp(growth, -0.02, P ? P.smoothing : 0.10);
-    const k = 1 + g;
+    const cbaNow = lg && lg.cba;
+    const k = (1 + g) * (cbaNow && cbaNow.start === season && P && P.briShift ? P.briShift : 1); // a new BRI split resets the cap once
     const r = { ...prev };
     r.season = season; r.status = 'simulated'; r.effective = `${season - 1}-07-01`;
     r.source = `시뮬레이션 리그 수익 기반 가상 캡 (${lg ? lg.cba.name : '2023 CBA'} 비율, 연 상승 상한 ${Math.round((P ? P.smoothing : 0.10) * 100)}%)`;
@@ -86,7 +87,7 @@
     const m = rules(world, season).minByYos; return m[clamp(yos, 0, m.length - 1)];
   }
   function rookieScale(world, pick, season = world.season) {
-    const cap = rules(world, season).cap; return Math.round(cap * (ROOKIE_PCT[clamp(pick - 1, 0, 29)]));
+    const cap = rules(world, season).cap; const sc = G.League && world.league ? (G.League.params(world).rookiePctScale || 1) : 1; return Math.round(cap * (ROOKIE_PCT[clamp(pick - 1, 0, 29)]) * sc);
   }
 
   // Build a per-year salary array honoring raise limits (8% Bird / 5% non-Bird of first-year salary).
@@ -159,6 +160,7 @@
   function validateTrade(world, trade) {
     const errors = [], warnings = [];
     const season = world.season;
+    if (G.FA && G.FA.frozen && G.FA.frozen(world)) errors.push('직장폐쇄 중에는 트레이드가 금지됩니다.');
     const r = rules(world, season);
     const teams = trade.teams;
     if (teams.length < 2) errors.push('거래에는 최소 2개 구단이 필요합니다.');

@@ -13,7 +13,13 @@
   function agencyName(p) { return AGENCIES[agencyOf(p)]; }
   function agencyRel(world, p, tid) { const a = world.agencies && world.agencies[agencyOf(p)]; return (a && a[tid]) || 0; }
   function bumpAgency(world, p, tid, d) { world.agencies = world.agencies || {}; const k = agencyOf(p); const a = world.agencies[k] = world.agencies[k] || {}; a[tid] = clamp(Math.round(((a[tid] || 0) + d) * 10) / 10, -5, 5); }
-  function inMoratorium(world) { return world.phase === 'freeagency' && (world.faDay || 0) < MORATORIUM; }
+  // Lockout (v0.28): while owners lock players out, no club may talk to or sign players and no trades are made.
+  // When the lockout ends the moratorium follows (real 2011: freeze until Dec 8, then a compressed market).
+  const FREEZE = 12;
+  function freezeDays(world) { const lo = world.league && world.league.lockout; return lo && lo.season === world.season && world.phase === 'freeagency' ? FREEZE : 0; }
+  function frozen(world) { const f = freezeDays(world); return f > 0 && (world.faDay || 0) < f; }
+  function moratoriumEnd(world) { return MORATORIUM + freezeDays(world); }
+  function inMoratorium(world) { return world.phase === 'freeagency' && (world.faDay || 0) < moratoriumEnd(world); }
   // What a player cares about, ranked from the same weights the utility uses.
   function priorities(world, p) {
     const pers = p.personality;
@@ -166,6 +172,7 @@
     const years = clamp(terms.years || 1, 1, 5);
     const raise = terms.raise != null ? terms.raise : 0.05;
     const salaries = terms.salaries || CBA.buildSalaries(Math.round(terms.first), years, raise);
+    if (frozen(world)) return { ok: false, errors: ['직장폐쇄 중 — 선수와의 접촉·계약이 금지되어 있습니다.'] };
     if (p.spurnedBy && p.spurnedBy.tid === tid && p.spurnedBy.season === world.season) return { ok: false, errors: ['구두 합의를 철회한 선수입니다 — 이번 FA 기간에는 협상이 불가능합니다.'] };
     if (p.verbal && p.verbal.tid === tid) return { ok: false, errors: ['이미 구두 합의한 선수입니다.'] };
     const offer = { id: nextId(world, 'O'), pid, tid, salaries, years: salaries.length, startSeason, type: terms.type || 'vet', status: 'pending', day: world.day, faDay: world.faDay || 0, season: world.season, role: terms.role || null, playerOption: !!terms.playerOption, nonGuaranteed: !!terms.nonGuaranteed, partial: terms.partial || 0, kicker: terms.type === 'twoway' || terms.type === 'min' ? 0 : clamp(Number(terms.kicker) || 0, 0, 0.15) };
@@ -376,12 +383,17 @@
   }
 
   function faDay(world) {
+    if (frozen(world)) {
+      world.faDay = (world.faDay || 0) + 1;
+      if (world.faDay === freezeDays(world)) { ledger(world, 'lockout-ends', { season: world.season }); news(world, `[노사] 직장폐쇄 종료 — 선수 접촉 재개, 모라토리엄 ${MORATORIUM}일 후 서명·트레이드 가능`, { tag: 'league', important: true }); }
+      return;
+    }
     aiOffers(world);
     decide(world);
     // expire stale offers
     for (const o of Object.values(world.offers)) if (o.status === 'pending' && (world.faDay - o.faDay) > 6 && world.phase === 'freeagency') o.status = 'expired';
     world.faDay = (world.faDay || 0) + 1;
-    if (world.phase === 'freeagency' && world.faDay >= MORATORIUM) finalizeAgreements(world);
+    if (world.phase === 'freeagency' && world.faDay >= moratoriumEnd(world)) finalizeAgreements(world);
   }
 
   // Release a player: remaining guaranteed money becomes dead money on the cap.
@@ -435,7 +447,7 @@
       if (!fit.ok) continue;
       // award() expects the player off the FA list after
       p.status = 'waivers';
-      return G.Waivers.__award ? G.Waivers.__award(world, p, fromTid, tid, { wid }, fit.cut) : null;
+      return G.Waivers.__award ? G.Waivers.__award(world, p, fromTid, tid, { wid }, fit.cut, fit.tpe) : null;
     }
     return null;
   }
@@ -550,5 +562,5 @@
     return { picks: out, value: v, need, ok: v >= need };
   }
 
-  G.FA = { MORATORIUM, AGENCIES, PITCH, agencyOf, agencyName, agencyRel, bumpAgency, inMoratorium, priorities, pitchCredible, meetingBonus, expressInterest, holdMeeting, agreedFor, withdrawAgreement, finalizeAgreements, conclude, waiverClaim, signAndTrade, sntCompensation, stretchPlan, asking, desiredYears, makeOffer, utility, decide, sign, aiOffers, faDay, waive, offerExtension, applyExtensions, aiExtensions, userMatch, consensusOvr, signingSeason };
+  G.FA = { FREEZE, freezeDays, frozen, moratoriumEnd, MORATORIUM, AGENCIES, PITCH, agencyOf, agencyName, agencyRel, bumpAgency, inMoratorium, priorities, pitchCredible, meetingBonus, expressInterest, holdMeeting, agreedFor, withdrawAgreement, finalizeAgreements, conclude, waiverClaim, signAndTrade, sntCompensation, stretchPlan, asking, desiredYears, makeOffer, utility, decide, sign, aiOffers, faDay, waive, offerExtension, applyExtensions, aiExtensions, userMatch, consensusOvr, signingSeason };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

@@ -301,12 +301,35 @@
           ${lvl('scouting', '스카우팅', '관측 OVR·잠재력 오차, 스카우팅 출장 횟수')}${lvl('medical', '의료', '부상 위험·진단 정확도')}${lvl('development', '육성', '젊은 선수 성장 환경')}
           <p class="note">수준 변경은 즉시 적용되며 시즌 재정 결산에서 비용으로 계산됩니다.</p>
         </section>
+        ${scoutsPanel(w)}
+      </div>
         <section class="panel"><header><h3>스카우팅 출장 (${w.season} 드래프트)</h3><span class="chip">${used}/${trips}회 사용</span></header>
           <p class="note">유망주 1명당 최대 4회. 출장할수록 해당 선수에 대한 우리 평가의 불확실성이 줄어듭니다(진짜 잠재력을 정확히 보여주지는 않습니다).</p>
-          <div class="tw" style="max-height:420px"><table><thead><tr><th>유망주</th><th>포지션</th><th class="n">나이</th><th>출신</th><th>관측 OVR</th><th>잠재력 추정</th><th>신뢰도</th><th class="n">출장</th><th></th></tr></thead><tbody>${pros.sort((a, b) => G.Scouting.obsPotential(w, w.userTid, b).est - G.Scouting.obsPotential(w, w.userTid, a).est).slice(0, 60).map(p => { const r = UI.obs(p); const f = (t.scoutFocus || {})[p.id] || 0; return `<tr><td class="name">${UI.pname(p)}</td><td>${esc(p.pos)}</td><td class="n">${p.age}</td><td>${esc(p.origin || '')}</td><td>${UI.ovrCell(p)}</td><td>${UI.potCell(p)}</td><td>${r.confidence}</td><td class="n">${f}</td><td><button class="btn sm" data-a="scout" data-id="${p.id}" ${used >= trips || f >= 4 ? 'disabled' : ''}>출장</button></td></tr>`; }).join('')}</tbody></table></div>
+          <div class="tw" style="max-height:420px"><table><thead><tr><th>유망주</th><th>포지션</th><th class="n">나이</th><th>출신</th><th>관측 OVR</th><th>잠재력 추정</th><th>신뢰도</th><th>지역(담당)</th><th>컴바인</th><th class="n">출장</th><th></th><th>워크아웃·인터뷰</th></tr></thead><tbody>${pros.sort((a, b) => G.Scouting.obsPotential(w, w.userTid, b).est - G.Scouting.obsPotential(w, w.userTid, a).est).slice(0, 60).map(p => { const r = UI.obs(p); const f = (t.scoutFocus || {})[p.id] || 0; return `<tr><td class="name">${UI.pname(p)}</td><td>${esc(p.pos)}</td><td class="n">${p.age}</td><td>${esc(p.origin || '')}</td><td>${UI.ovrCell(p)}</td><td>${UI.potCell(p)}</td><td>${r.confidence}</td><td>${esc(G.Scouts.REGIONS[G.Scouts.regionOf(p)])}${(() => { const c = G.Scouts.coverage(w, w.userTid, p); return c ? ` <span class="note">${esc(c.name)}(${c.skill})</span>` : ' <span class="chip warn">담당 없음</span>'; })()}</td><td>${combineCell(p)}</td><td class="n">${f}</td><td><button class="btn sm" data-a="scout" data-id="${p.id}" ${used >= trips || f >= 4 ? 'disabled' : ''}>출장</button></td><td>${woCell(w, p)}</td></tr>`; }).join('')}</tbody></table></div>
         </section>
-      </div>`;
+      `;
   };
+  function combineCell(p) {
+    const c = p.combine; if (!c) return '<span class="note">컴바인 전</span>';
+    if (!c.invited) return '<span class="note">미초청</span>';
+    if (c.skipDrills) return `<span class="note">신장 ${Math.floor(c.ht / 12)}'${c.ht % 12}" · 윙 ${Math.floor(c.ws / 12)}'${c.ws % 12}" · 측정만</span>`;
+    return `<span class="note">윙 ${Math.floor(c.ws / 12)}'${c.ws % 12}" · 버티컬 ${c.vert}" · 레인 ${c.lane}s · 스프린트 ${c.sprint}s</span>`;
+  }
+  function woCell(w, p) {
+    const u = w.userTid, wo = p.workoutNotes && p.workoutNotes[u], iv = p.interviews && p.interviews[u];
+    return `${wo ? `<span class="note">슈팅 ${wo.shooting} · 운동 ${wo.athletic} · 활동량 ${wo.motor}</span>` : `<button class="btn sm" data-a="workout" data-id="${p.id}">워크아웃</button>`} ${iv ? `<span class="note">성실 ${iv.work} · 코칭 ${iv.coachable}${iv.flag ? ` <span class="chip bad">${esc(iv.flag)}</span>` : ''}</span>` : `<button class="btn sm" data-a="interview" data-id="${p.id}">인터뷰</button>`}`;
+  }
+  function scoutsPanel(w) {
+    const S2 = G.Scouts, u = w.userTid, sc = S2.ensure(w, u), pl = S2.pool(w), L = S2.limits(w, u), U = S2.used(w, u);
+    return `<section class="panel"><header><h3>스카우트 (${sc.length}명)</h3><span class="note">인원 = 스카우팅 수준 + 1 · 연봉 합계 ${G.util.fmtM(S2.salaries(w, u))} · 워크아웃 ${U.workouts}/${L.workouts} · 인터뷰 ${U.interviews}/${L.interviews}</span></header>
+      <div class="tw"><table><thead><tr><th>이름</th><th>주 지역</th><th>담당 배정</th><th>전문</th><th class="n">능력</th><th>보고서 성향</th><th class="n">연봉</th></tr></thead><tbody>${sc.map(s => `<tr><td class="name">${esc(s.name)}</td><td>${esc(S2.REGIONS[s.region])}</td><td><select data-a-change="scout-assign" data-id="${s.id}">${Object.entries(S2.REGIONS).map(([k, l]) => `<option value="${k}" ${s.assign === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></td><td>${esc(S2.SPECS[s.spec])}</td><td class="n">${'★'.repeat(s.skill)}</td><td>${S2.biasKnown(w, s) ? esc(S2.BIAS[s.bias]) : '<span class="note">아직 파악 중(함께 2시즌 후)</span>'}</td><td class="n">${G.util.fmtM(s.salary)}</td></tr>`).join('')}</tbody></table></div>
+      <p class="note">담당 지역 유망주에 대한 오차가 줄고(능력 5 ≈ −35%), 전문 분야 능력치는 더 정확히 보입니다. 스카우트마다 숨은 성향이 있어 같은 선수를 체계적으로 높게·낮게 볼 수 있습니다. 컴바인 측정은 모든 구단에 공개되고, 워크아웃·인터뷰는 우리만 압니다.</p>
+      ${pl.length ? `<details><summary>스카우트 시장 (${pl.length}명)</summary><div class="tw"><table><tbody>${pl.map(c => `<tr><td class="name">${esc(c.name)}</td><td>${esc(S2.REGIONS[c.region])}</td><td>${esc(S2.SPECS[c.spec])}</td><td class="n">${'★'.repeat(c.skill)}</td><td class="n">${G.util.fmtM(c.salary)}</td><td><select data-a-change="scout-hire" data-id="${c.id}"><option value="">교체 대상 선택…</option>${sc.map(s => `<option value="${s.id}">${esc(s.name)} (${s.skill})</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div></details>` : ''}</section>`;
+  }
+  UI.on('scout-assign', (d, el) => { const w = W(); G.Scouts.assign(w, d.id, el.value); UI.render(); });
+  UI.on('scout-hire', (d, el) => { if (!el.value) return; const w = W(); const r = G.Scouts.hire(w, d.id, el.value); UI.toast(r.ok ? '스카우트 교체 완료' : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
+  UI.on('workout', d => { const w = W(); const r = G.Scouts.workout(w, w.userTid, d.id); UI.toast(r.ok ? esc(r.text) : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
+  UI.on('interview', d => { const w = W(); const r = G.Scouts.interview(w, w.userTid, d.id); UI.toast(r.ok ? esc(r.text) : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
   UI.on('staff', d => { const w = W(); w.teams[w.userTid].staff[d.k] = Number(d.v); w.decisions.push({ season: w.season, day: w.day, kind: 'staff', text: `${d.k} 부서 수준 ${d.v}` }); UI.render(); });
   UI.on('scout', d => { const w = W(); const t = w.teams[w.userTid]; t.scoutFocus = t.scoutFocus || {}; t.scoutFocus[d.id] = (t.scoutFocus[d.id] || 0) + 1; UI.render(); });
 

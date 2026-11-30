@@ -218,6 +218,15 @@
   const chem = (w, d, days = 30) => { const t = w.teams[w.userTid]; t.chemBonus = { v: Math.max(-8, Math.min(8, ((t.chemBonus && t.chemBonus.until >= w.day && t.chemBonus.season === w.season) ? t.chemBonus.v : 0) + d)), season: w.season, until: w.day + days }; if (G.People) G.People.chemistry(w, w.userTid); };
   const ourRoster = w => w.teamRoster[w.userTid].map(id => w.players[id]);
   Object.assign(HANDLERS, {
+    'lockout-staff'(world, m, key) {
+      const t = world.teams[world.userTid], o = t.owner || { taxTolerance: 0.5 };
+      if (key === 'A') { t.finances.cash -= 3e6; const d = o.taxTolerance >= 0.5 ? 1 : -1; world.gm.ownerTrust = clampT(world.gm.ownerTrust + d); return `직원들이 고마워합니다. 구단주 신뢰 ${d > 0 ? '+1' : '−1'} (현금 −$3M)`; }
+      t.finances.cash += 3e6;
+      const sc = G.Scouts ? G.Scouts.ensure(world, world.userTid).slice().sort((a, b) => b.skill - a.skill)[0] : null;
+      if (sc && G.hash01('lockout-leave', world.season, sc.id) < 0.5) { const s = G.Scouts.ensure(world, world.userTid); s.splice(s.indexOf(sc), 1); G.Scouts.ensure(world, world.userTid); return `현금 $3M 절감 — 그러나 ${sc.name} 스카우트가 휴직 중 다른 구단으로 떠났습니다.`; }
+      return '현금 $3M 절감. 직원 사기는 떨어졌지만 이탈은 없었습니다.';
+    },
+    'scout-poach'(world, m, key) { return G.Scouts ? G.Scouts.poachReply(world, m, key) : ''; },
     'cba-stance'(world, m, key, auto) { const r = G.CBATalks ? G.CBATalks.stanceReply(world, key) : ''; return auto ? `답장이 없어 균형 입장으로 처리됐습니다. ${r}` : r; },
     'cba-ratify'(world, m, key, auto) { const r = G.CBATalks ? G.CBATalks.ratifyReply(world, key) : ''; return auto ? `답장이 없어 찬성표를 던졌습니다. ${r}` : r; },
     'media-streak'(world, m, key, auto) {

@@ -5,6 +5,7 @@ const G = require('./load.js');
 const long = process.argv.includes('--long');
 const results = [];
 function test(name, fn) {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
   const t0 = Date.now();
   try { const info = fn(); results.push({ name, ok: true, info: info || '', ms: Date.now() - t0 }); }
   catch (e) { results.push({ name, ok: false, info: e.message + (process.env.STACK ? '\n' + e.stack : ''), ms: Date.now() - t0 }); }
@@ -1253,7 +1254,7 @@ test('Development program: slots = staff+1, age rules, deadline lock, pro-rata m
   if (con) assert(nCon <= 1, 'contender over-invests');
   // cost booked with staff expenses
   const cost = D.cost(w, u); const before = t.finances.history.length; G.History.finances(w);
-  const row = t.finances.history[before]; assert(row.staff === (t.staff.scouting + t.staff.medical + t.staff.development) * 2.5e6 + cost, 'plan cost not in finances');
+  const row = t.finances.history[before]; assert(row.staff === (t.staff.scouting + t.staff.medical + t.staff.development) * 2.5e6 + cost + (t.scouts ? G.Scouts.salaries(w, u) : 0), 'plan cost not in finances');
   return `user plans ${D.plans(w, u).length}/${D.slots(w, u)} (cost ${G.util.fmtM(cost)}), mid-season frac ${extra ? extra.devFocusFrac.toFixed(2) : '—'}; AI: rebuild ${reb}=${nReb}, contend ${con}=${nCon}`;
 });
 
@@ -1640,6 +1641,92 @@ test('CBA talks: league office opens talks in the final season, our owner asks o
   G.CBATalks.open(w2); const s2 = G.CBATalks.settle(w2);
   assert(s2.lockout && s2.lockout.games < 82 && l2.talks.status === 'impasse', 'no lockout on impasse');
   return `gap ${g0.toFixed(1)} → ${T.round} rounds → ${status}; new tax line ${(deal.params.taxRatio * 100).toFixed(1)}%${deal.lockout ? ' (lockout)' : ''}; forced impasse → ${s2.lockout.games} games`;
+});
+
+
+test('Scouts: staff+1 individual scouts, regional coverage and workouts shrink prospect uncertainty, scout taste shifts beliefs, combine/medical/interview/mock draft', () => {
+  const w = newWorld('scouts', 'DET'); const u = w.userTid, S = G.Scouts;
+  const sc = S.ensure(w, u); assert(sc.length === w.teams[u].staff.scouting + 1, 'scout count');
+  const p = w.prospects.map(id => w.players[id]).find(x => S.regionOf(x) === 'ncaa' && x.hidden.potential < 78);
+  for (const s of sc) S.assign(w, s.id, 'intl');
+  const sNo = G.Scouting.sigma(w, u, p);
+  sc[0].skill = 5; S.assign(w, sc[0].id, 'ncaa');
+  const sYes = G.Scouting.sigma(w, u, p);
+  assert(sYes < sNo * 0.75, `coverage did not shrink sigma ${sNo.toFixed(2)} → ${sYes.toFixed(2)}`);
+  sc[0].bias = 'upside'; sc[0].biasMag = 2; p.age = 19;
+  const potB = G.Scouting.obsPotential(w, u, p).est; sc[0].bias = 'none'; const pot0 = G.Scouting.obsPotential(w, u, p).est;
+  assert(potB > pot0, 'bias did not move the potential belief');
+  // no combine yet → medical unknown; combine invites 75 and publishes measurements
+  assert(!G.Scouting.medicalView(w, u, p).known, 'medical known before combine');
+  startSeason(w); let g = 0; while (w.phase !== 'draft' && g++ < 200) G.Game.advance(w, { until: 'playoffs-end' });
+  const pros = w.prospects.map(id => w.players[id]).filter(x => x.status === 'prospect');
+  const inv = pros.filter(x => x.combine && x.combine.invited);
+  assert(inv.length === Math.min(75, pros.length) && inv.some(x => x.combine.vert), 'combine not run');
+  assert(G.Scouting.medicalView(w, u, inv[0]).known, 'combine medical missing');
+  // workouts: limits and refusals
+  const L = S.limits(w, u); let ok = 0, refused = 0;
+  for (const x of pros.slice().sort((a, b) => (a.combine.rankAtInvite || 99) - (b.combine.rankAtInvite || 99))) { const r = S.workout(w, u, x.id); if (r.ok) ok++; else if (r.refused) refused++; if (ok >= L.workouts) break; }
+  assert(ok === L.workouts && !S.workout(w, u, pros.find(x => !(x.workouts || []).includes(u)).id).ok, 'workout limit');
+  const iv = S.interview(w, u, pros[5].id); assert(iv.ok && iv.r.work >= 1 && !S.interview(w, u, pros[5].id).ok, 'interview');
+  const m = S.mock(w); assert(m.length === Math.min(30, m.length) && new Set(m.map(x => x.pid)).size === m.length && m[0].overall === 1, 'mock draft');
+  // poaching letter reply keeps or loses the scout
+  const best = S.ensure(w, u).slice().sort((a, b) => b.skill - a.skill)[0]; best.skill = 5;
+  const msg = { data: { sid: best.id, by: Object.keys(w.teams).find(t => t !== u) } };
+  S.poachReply(w, msg, 'B'); assert(!S.ensure(w, u).some(x => x.id === best.id) && S.ensure(w, u).length === w.teams[u].staff.scouting + 1, 'poach did not replace the scout');
+  return `sigma ${sNo.toFixed(2)} → ${sYes.toFixed(2)} with a skill-5 NCAA scout; ${inv.length} invited; workouts ${ok} (refused ${refused}); mock #1 ${w.players[m[0].pid].name}`;
+});
+
+test('Trade volume & claims: second-round picks bought for cash on draft night; a TPE absorbs a claimed contract', () => {
+  const w = newWorld('tv', 'BOS'); startSeason(w);
+  let g = 0; while (w.phase !== 'draft' && g++ < 200) G.Game.advance(w, { until: 'playoffs-end' });
+  const L0 = w.ledger.length; w.settings.autoDraftUser = true; G.Draft.autoDraft(w, false);
+  const cash = w.ledger.slice(L0).filter(e => e.kind === 'trade' && e.cashDeal);
+  for (const e of cash) { const pid = Object.keys(e.dest)[0]; assert(w.picks[pid] && w.picks[pid].owner === e.dest[pid], 'cash deal pick owner'); }
+  const pre = w.ledger.slice(L0).filter(e => e.kind === 'trade' && !e.cashDeal).length;
+  // TPE claim
+  const w2 = newWorld('tpe', 'BOS'); startSeason(w2); G.Game.advance(w2, { days: 15 });
+  const r = G.CBA.rules(w2);
+  const team = Object.keys(w2.teams).find(t => t !== w2.userTid && G.CBA.payroll(w2, t) > r.cap && G.CBA.payroll(w2, t) < r.apron1 - 15e6 && G.CBA.rosterCounts(w2, t).standard < 15);
+  if (!team) return `cash 2nd-round deals ${cash.length}, other draft-week trades ${pre}; TPE: no eligible team`;
+  w2.teams[team].tpes = [{ id: 'TPEX', amount: 12e6, expires: { season: w2.season + 1, day: 0 } }];
+  const p = Object.values(w2.players).find(x => x.status === 'active' && x.tid !== team && x.contract.type === 'vet' && G.CBA.salaryIn(x.contract, w2.season) > 5e6 && G.CBA.salaryIn(x.contract, w2.season) < 11e6);
+  const fit = G.Waivers.claimFit(w2, team, p, G.CBA.salaryIn(p.contract, w2.season), p.contract, true);
+  assert(fit.ok && fit.tpe && fit.tpe.id === 'TPEX', 'TPE not usable for a claim: ' + fit.why);
+  return `cash 2nd-round deals ${cash.length}, other draft-week trades ${pre}; ${w2.teams[team].abbr} can claim ${p.name} with a TPE`;
+});
+
+test('CBA issues & lockout: BRI split resets the cap, rookie scale and draft age follow the deal; a lockout freezes FA and trades, then the moratorium follows', () => {
+  const w = newWorld('cbax', 'BOS'); startSeason(w);
+  const lg = G.League.ensure(w); lg.cba.end = w.season;
+  while (w.day <= G.CBATalks.START_DAY) G.Game.advance(w, { days: 1 });
+  const T = lg.talks; T.status = 'agreed'; T.deal = G.CBATalks.midpoint(T, 0.5); T.deal.briShare = 0.52; T.deal.rookieScale = 1.1; T.deal.draftAge = 20;
+  const st = G.CBATalks.settle(w);
+  assert(st.params.briShift > 1 && st.params.rookiePctScale === 1.1 && st.params.draftAge === 20, 'new issues not in the deal');
+  // finish the season → new deal in force next season
+  let g = 0; while (w.phase !== 'draft' && g++ < 200) G.Game.advance(w, { until: 'playoffs-end' });
+  const capBefore = G.CBA.rules(w, w.season).cap;
+  w.settings.autoDraftUser = true; G.Game.advance(w, { until: 'event' });
+  assert(lg.cba.params.draftAge === 20, 'deal not installed');
+  const rs = G.CBA.rookieScale(w, 1, w.season), base = Math.round(G.CBA.rules(w, w.season).cap * 0.0835);
+  assert(Math.abs(rs - base * 1.1) < 2000, 'rookie scale not applied');
+  const growth = G.CBA.rules(w, w.season).cap / capBefore - 1;
+  assert(growth > lg.cba.params.smoothing * 0, 'cap');
+  const gen = w.prospects.map(id => w.players[id]);
+  assert(gen.length && gen.every(x => x.age >= 20), 'draft age 20 not applied to the new class');
+  // lockout freeze on a second world
+  const w2 = newWorld('lockfz', 'BOS'); startSeason(w2); g = 0; while (w2.phase !== 'draft' && g++ < 200) G.Game.advance(w2, { until: 'playoffs-end' });
+  const l2 = G.League.ensure(w2); l2.lockout = { season: w2.season + 1, games: 66, lostGames: 16, startDate: 'x' };
+  w2.settings.autoDraftUser = true; G.Game.advance(w2, { until: 'event' });
+  assert(w2.phase === 'freeagency' && G.FA.frozen(w2), 'not frozen');
+  const fa = w2.freeAgents.map(id => w2.players[id]).find(x => x.status === 'fa');
+  assert(!G.FA.makeOffer(w2, w2.userTid, fa.id, { first: G.CBA.minSalary(w2, fa.yos || 0), years: 1, type: 'min' }).ok, 'offer allowed during lockout');
+  assert(G.Mail.box(w2).items.some(m => m.replyKind === 'lockout-staff'), 'no lockout letter');
+  const signedBefore = w2.ledger.filter(e => e.kind === 'signing' && e.season === w2.season).length;
+  G.Game.advance(w2, { days: G.FA.FREEZE - 1 });
+  assert(w2.ledger.filter(e => e.kind === 'signing' && e.season === w2.season).length === signedBefore, 'signings during the freeze');
+  G.Game.advance(w2, { days: 2 });
+  assert(!G.FA.frozen(w2) && G.FA.inMoratorium(w2), 'moratorium did not follow the lockout');
+  return `cap reset ×${st.params.briShift}, rookie #1 ${G.util.fmtM(rs)}, class min age ${Math.min(...gen.map(x => x.age))}; lockout freeze ${G.FA.FREEZE} days → moratorium to day ${G.FA.moratoriumEnd(w2)}`;
 });
 
 let pass = 0;

@@ -79,7 +79,7 @@
         if (!until && simmed >= days) break;
         G.FA.faDay(world); simmed++;
         // offseason trade market (v0.24): real clubs trade most between the draft and training camp
-        if (world.faDay >= (G.FA.MORATORIUM || 3) && G.rngOf(world).chance(0.85)) G.Trade.aiMarket(world, world.faDay === G.FA.MORATORIUM ? 10 : 3); // moratorium end: deals agreed during it are executed (real July burst) // v0.27: no trades are executed during the moratorium (real rule)
+        if (world.faDay >= G.FA.moratoriumEnd(world) && G.rngOf(world).chance(0.85)) G.Trade.aiMarket(world, world.faDay === G.FA.moratoriumEnd(world) ? 10 : 3); // moratorium end: deals agreed during it are executed (real July burst) // v0.27: no trades are executed during the moratorium (real rule)
         if (world.faDay >= FA_DAYS) { endFreeAgency(world); stopReason = '프리시즌 — 훈련캠프'; break; }
         if (until === 'event' && pendingStops(world).length) { stopReason = pendingStops(world)[0].text; break; }
         continue;
@@ -103,6 +103,7 @@
     G.History.archiveSeason(world);
     G.History.milestones(world);
     if (G.League) G.League.seasonEnd(world);
+    if (G.Scouts) G.Scouts.combine(world);
     G.Draft.lotteryAndOrder(world);
     world.phase = 'draft';
     for (const tid of Object.keys(world.teams)) G.AI.assessStrategy(world, tid);
@@ -113,6 +114,14 @@
     G.Draft.finishDraft(world);
     if (G.League) G.League.rollover(world);
     G.Dev.rollover(world);
+    if (G.Scouts) G.Scouts.offseason(world);
+    if (world.league && world.league.lockout && world.league.lockout.season === world.season && G.Mail) {
+      news(world, `[노사] 직장폐쇄 — 구단 시설 폐쇄, FA·트레이드 ${G.FA.FREEZE}일 동결`, { tag: 'league', important: true });
+      const t = world.teams[world.userTid];
+      G.Mail.send(world, { cat: 'owner', from: { name: t.owner ? t.owner.name : '구단주', role: '구단주', tid: world.userTid }, subject: '직장폐쇄 기간 직원 급여 문제요', replyKind: 'lockout-staff', expires: { season: world.season, phase: 'preseason' }, defaultKey: 'A',
+        body: ['선수들이 문 밖에 있는 동안 수입도 끊겼소. 다른 구단들은 프런트 직원 무급 휴직을 시작했소.', '우리도 따라가야 하겠소? GM의 생각을 듣고 싶소.'],
+        replies: [{ key: 'A', label: '급여를 유지한다 — 사람이 자산이다', effect: '현금 −$3M, 스태프 충성(스카우트 이탈 방지)' }, { key: 'B', label: '무급 휴직을 시행한다', effect: '현금 +$3M 절감, 최고 스카우트가 떠날 수 있음' }] });
+    }
     world.phase = 'freeagency'; world.faDay = 0;
     G.AI.renounceHolds(world);
     G.Draft.generateClass(world, G.rngOf(world), world.season, null);

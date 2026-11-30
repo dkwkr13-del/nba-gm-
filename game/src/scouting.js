@@ -20,7 +20,7 @@
     const scoutF = (1.35 - scout * 0.12) * fog; // level 1 → 1.23, level 5 → 0.75 (× fog)
     if (p.status === 'prospect') {
       const focus = t && t.scoutFocus && t.scoutFocus[p.id] ? t.scoutFocus[p.id] : 0; // scouting trips/workouts on this player
-      return clamp((7.5 - Math.min(4, focus) * 1.1) * scoutF, 2, 10);
+      return clamp((7.5 - Math.min(4, focus) * 1.1) * scoutF * (G.Scouts && t ? G.Scouts.sigmaMult(world, observerTid, p) : 1), 1.6, 10);
     }
     const g = samples(world, p);
     const own = p.tid === observerTid ? 0.6 : 1;
@@ -37,7 +37,8 @@
     const s = sigma(world, observerTid, p);
     // Persistent team bias (an organisation's taste) + epoch noise
     const bias = G.hashNormal('bias', observerTid, p.id) * s * 0.55 + G.hashNormal('ep', observerTid, p.id, epoch(world)) * s * 0.45;
-    return clamp(trueOvr(p) + bias, 25, 99);
+    const taste = p.status === 'prospect' && G.Scouts && world.teams[observerTid] ? G.Scouts.biasOf(world, observerTid, p).ovr : 0; // the covering scout's taste
+    return clamp(trueOvr(p) + bias + taste, 25, 99);
   }
 
   function obsPotential(world, observerTid, p) {
@@ -45,7 +46,7 @@
     const tru = Math.max(trueOvr(p), p.hidden.potential || trueOvr(p));
     const age = p.age;
     const s = sigma(world, observerTid, p) * (age <= 22 ? 1.4 : age <= 25 ? 1.0 : 0.5) + (age <= 21 ? 2 : 0);
-    const est = tru + G.hashNormal('pot', observerTid, p.id, epoch(world)) * s;
+    const est = tru + G.hashNormal('pot', observerTid, p.id, epoch(world)) * s + (p.status === 'prospect' && G.Scouts && world.teams[observerTid] ? G.Scouts.biasOf(world, observerTid, p).pot : 0);
     return { est: clamp(Math.round(est), 30, 99), lo: clamp(Math.round(est - 1.3 * s), 25, 99), hi: clamp(Math.round(est + 1.3 * s), 25, 99), sd: round(s, 1) };
   }
 
@@ -55,8 +56,9 @@
     const s = sigma(world, observerTid, p) * 1.1;
     const out = {};
     for (const k of P.ATTRS) {
-      const v = p.attrs[k] + G.hashNormal('at', observerTid, p.id, k, epoch(world)) * s;
-      out[k] = { v: clamp(Math.round(v), 1, 99), band: Math.round(s * 1.3) };
+      const sk = p.status === 'prospect' && G.Scouts && world.teams[observerTid] ? s * G.Scouts.specFactor(world, observerTid, p, k) : s; // a specialist sees his area sharper
+      const v = p.attrs[k] + G.hashNormal('at', observerTid, p.id, k, epoch(world)) * sk;
+      out[k] = { v: clamp(Math.round(v), 1, 99), band: Math.round(sk * 1.3) };
     }
     return out;
   }
@@ -77,6 +79,7 @@
     const med = t ? t.staff.medical : 3;
     const own = p.tid === observerTid;
     if (!own && p.status !== 'prospect') return { known: false, note: '타 구단 선수 — 공개 부상 이력만 확인 가능', history: p.injuries.length };
+    if (p.status === 'prospect' && G.Scouts && !(p.combine && p.combine.invited) && !(p.workouts && p.workouts.includes(observerTid))) return { known: false, note: '컴바인 미초청 — 의료 정보 없음(워크아웃 때 검사 가능)', history: p.injuries.length };
     const worst = Object.entries(p.hidden.durability).sort((a, b) => a[1] - b[1])[0];
     const noise = G.hashNormal('med', observerTid, p.id, epoch(world)) * (14 - med * 2.2);
     const est = clamp(Math.round(worst[1] + noise), 20, 99);

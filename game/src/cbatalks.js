@@ -14,13 +14,17 @@
     apron2Ratio: { label: '2차 에이프런 (캡 대비)', scale: 0.02, owners: -1, lo: 1.25, hi: 1.45, fmt: v => `${(v * 100).toFixed(1)}%` },
     smoothing: { label: '연간 캡 상승 상한', scale: 0.01, owners: -1, lo: 0.06, hi: 0.13, fmt: v => `${(v * 100).toFixed(1)}%` },
     maxTop: { label: '최고 연봉 (10년차+ 캡 대비)', scale: 0.01, owners: -1, lo: 0.33, hi: 0.37, fmt: v => `${(v * 100).toFixed(1)}%` },
+    briShare: { label: 'BRI 선수 몫 (리그 수익 대비)', scale: 0.006, owners: -1, lo: 0.47, hi: 0.53, fmt: v => `${(v * 100).toFixed(1)}%` },
+    rookieScale: { label: '신인 계약 규모 (현행 대비)', scale: 0.06, owners: -1, lo: 0.85, hi: 1.2, fmt: v => `×${v.toFixed(2)}` },
+    draftAge: { label: '드래프트 최소 나이', scale: 1.4, owners: 1, lo: 18, hi: 20, fmt: v => `${Math.round(v)}세`, step: 1 },
     floorRatio: { label: '샐러리 플로어 (캡 대비)', scale: 0.015, owners: -1, lo: 0.85, hi: 0.95, fmt: v => `${(v * 100).toFixed(1)}%` },
   };
   const STANCE = { A: { key: 'hawk', label: '강경 — 재정 건전성 우선', h: 1 }, B: { key: 'balanced', label: '균형 — 조기 타결 우선', h: 0.5 }, C: { key: 'dove', label: '유연 — 선수 친화·전력 투자 여지', h: 0 } };
 
   const lg = w => G.League.ensure(w);
   const lbl = s => `${s - 1}-${String(s).slice(2)}`;
-  function current(world) { const P = lg(world).cba.params; return { taxRatio: P.taxRatio, apron2Ratio: P.apron2Ratio, smoothing: P.smoothing, maxTop: P.maxPct[2], floorRatio: P.floorRatio }; }
+  function current(world) { const P = lg(world).cba.params; return { taxRatio: P.taxRatio, apron2Ratio: P.apron2Ratio, smoothing: P.smoothing, maxTop: P.maxPct[2], briShare: P.briShare || 0.505, rookieScale: P.rookiePctScale || 1, draftAge: P.draftAge || 19, floorRatio: P.floorRatio }; }
+  const GAPN = () => Object.keys(ISSUES).length / 5; // thresholds were calibrated on 5 issues
   // Each owner's hawkishness (0 dove … 1 hawk): tax tolerance, cash, market size. The user's club follows the GM's advice.
   function ownerHawk(world, tid) {
     const t = world.teams[tid], o = t.owner || { taxTolerance: 0.5 };
@@ -44,8 +48,8 @@
     const issues = {};
     for (const [k, d] of Object.entries(ISSUES)) {
       const jitter = G.hashNormal('cbatalk', k, season) * 0.25;
-      const ow = clamp(cur[k] + d.owners * d.scale * (push + jitter), d.lo, d.hi);
-      const un = clamp(cur[k] - d.owners * d.scale * (upush - jitter * 0.5), d.lo, d.hi);
+      const ow = clamp(cur[k] + d.owners * d.scale * (d.step ? 0.72 : push + jitter), d.lo, d.hi);
+      const un = clamp(cur[k] - d.owners * d.scale * (d.step ? 0.72 : upush - jitter * 0.5), d.lo, d.hi);
       issues[k] = { cur: cur[k], owners: ow, union: un };
     }
     const T = L.talks = { season, cba: c.name, status: 'open', started: world.day, round: 0, nextDay: world.day + ROUND_EVERY, issues, log: [], userStance: null, ratify: null, pressure: { owners: 0.12, union: 0.12 }, resolve: { owners: +(0.7 + G.hash01('resolve-o', season) * 0.9 + bloc.h * 0.3).toFixed(2), union: +(0.7 + G.hash01('resolve-u', season) * 0.9).toFixed(2) } };
@@ -98,7 +102,7 @@
     const kd = ISSUES[key.k], ki = T.issues[key.k];
     T.log.push({ day: world.day, round: T.round, text: `${T.round}차 협상 — 최대 쟁점 ${kd.label}: 구단 ${kd.fmt(ki.owners)} vs 선수 ${kd.fmt(ki.union)}`, gap: +g.toFixed(2) });
     news(world, `[노사] ${T.round}차 협상 — 격차 ${before.toFixed(1)} → ${g.toFixed(1)}, 최대 쟁점 ${kd.label} (구단 ${kd.fmt(ki.owners)} / 선수 ${kd.fmt(ki.union)})`, { tag: 'league' });
-    if (g < 1.4) tentative(world);
+    if (g < 1.4 * GAPN()) tentative(world);
     return g;
   }
   function tentative(world) {
@@ -114,7 +118,7 @@
     if (G.Mail) {
       const t = world.teams[world.userTid];
       G.Mail.send(world, { cat: 'owner', from: { name: t.owner ? t.owner.name : '구단주', role: '구단주', tid: world.userTid }, subject: '잠정 합의안 비준 — 찬성하겠소, 반대하겠소?', replyKind: 'cba-ratify', expires: { season: world.season, day: world.day + 5 }, defaultKey: 'A',
-        body: [`잠정 합의안: 사치세선 ${ISSUES.taxRatio.fmt(T.deal.taxRatio)} (현행 ${ISSUES.taxRatio.fmt(T.issues.taxRatio.cur)}), 2차 에이프런 ${ISSUES.apron2Ratio.fmt(T.deal.apron2Ratio)}, 캡 상승 상한 ${ISSUES.smoothing.fmt(T.deal.smoothing)}, 최고 연봉 ${ISSUES.maxTop.fmt(T.deal.maxTop)}, 플로어 ${ISSUES.floorRatio.fmt(T.deal.floorRatio)}.`, '비준에는 3분의 2 찬성이 필요하오. 우리 표를 어떻게 던질까?'],
+        body: [`잠정 합의안: 사치세선 ${ISSUES.taxRatio.fmt(T.deal.taxRatio)} (현행 ${ISSUES.taxRatio.fmt(T.issues.taxRatio.cur)}), 2차 에이프런 ${ISSUES.apron2Ratio.fmt(T.deal.apron2Ratio)}, 캡 상승 상한 ${ISSUES.smoothing.fmt(T.deal.smoothing)}, 최고 연봉 ${ISSUES.maxTop.fmt(T.deal.maxTop)}, BRI 선수 몫 ${ISSUES.briShare.fmt(T.deal.briShare)}, 신인 계약 ${ISSUES.rookieScale.fmt(T.deal.rookieScale)}, 드래프트 최소 나이 ${ISSUES.draftAge.fmt(T.deal.draftAge)}, 플로어 ${ISSUES.floorRatio.fmt(T.deal.floorRatio)}.`, '비준에는 3분의 2 찬성이 필요하오. 우리 표를 어떻게 던질까?'],
         replies: [{ key: 'A', label: '찬성 — 시즌을 지키자', effect: '비준 가능성 ↑' }, { key: 'B', label: '반대 — 더 받아낼 수 있다', effect: '부결 시 협상 재개, 직장폐쇄 위험 ↑' }] });
     }
   }
@@ -176,7 +180,7 @@
     let lockout = null;
     if (T.status !== 'agreed') {
       const g = gap(T);
-      const games = g > 5 ? 50 : g > 3 ? 66 : 72;
+      const games = g > 5 * GAPN() ? 50 : g > 3 * GAPN() ? 66 : 72;
       lockout = { season: season + 1, games, startDate: `${season}-12-25`, gap: +g.toFixed(2) };
       T.deal = midpoint(T, 0.5);
       T.status = 'impasse';
@@ -190,6 +194,10 @@
     p.smoothing = clamp(d.smoothing, 0.06, 0.13);
     p.maxPct = [+(d.maxTop - 0.10).toFixed(3), +(d.maxTop - 0.05).toFixed(3), +d.maxTop.toFixed(3)];
     p.floorRatio = clamp(d.floorRatio, 0.85, 0.95);
+    // v0.28 issues: BRI split resets the cap once when the deal starts; rookie scale multiplies the 1st-round scale; draft age
+    const oldBri = p.briShare || 0.505; p.briShare = +clamp(d.briShare, 0.47, 0.53).toFixed(4); p.briShift = +(p.briShare / oldBri).toFixed(4);
+    p.rookiePctScale = +clamp(d.rookieScale, 0.85, 1.2).toFixed(3);
+    p.draftAge = clamp(Math.round(d.draftAge), 18, 20);
     T.final = { params: p, lockout: !!lockout };
     return { params: p, lockout, rounds: T.round, hard: T.round >= 5 || !!lockout };
   }

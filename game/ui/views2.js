@@ -159,10 +159,11 @@
     const F = G.FA, u = w.userTid;
     const mine = Object.values(w.offers).filter(o => o.tid === u && ['agreed', 'reneged', 'withdrawn-agreed', 'collapsed'].includes(o.status) && o.season === w.season);
     const mor = F.inMoratorium(w);
+    if (F.frozen(w)) return `<section class="panel"><header><h3>직장폐쇄 — FA·트레이드 동결</h3><span class="chip bad">D${w.faDay}/${F.freezeDays(w)}</span></header><p>노사 협상 결렬로 구단은 선수와 접촉할 수 없습니다. 동결이 풀리면 모라토리엄(${F.MORATORIUM}일)을 거쳐 ${F.moratoriumEnd(w)}일차부터 서명·트레이드가 가능합니다.</p></section>`;
     if (!mor && !mine.some(o => o.status === 'agreed')) return '';
     const ag = F.agreedFor(w, u, null, G.FA.signingSeason(w));
-    return `<section class="panel"><header><h3>FA 절차 ${mor ? `<span class="chip warn">모라토리엄 D${w.faDay}/${F.MORATORIUM}</span>` : ''}</h3><span class="note">관심 전달 → 미팅 → 구두 합의 → 서명</span></header>
-      ${mor ? `<p class="note">모라토리엄 기간에는 구두 합의만 가능하고 서명은 ${F.MORATORIUM}일차에 이뤄집니다(트레이드도 그때부터 실행). 그 사이 다른 구단이 더 좋은 조건으로 끼어들면 선수가 합의를 깰 수 있고, 우리가 철회하면 에이전시 관계가 나빠집니다.</p>` : ''}
+    return `<section class="panel"><header><h3>FA 절차 ${mor ? `<span class="chip warn">모라토리엄 D${w.faDay}/${F.moratoriumEnd(w)}</span>` : ''}</h3><span class="note">관심 전달 → 미팅 → 구두 합의 → 서명</span></header>
+      ${mor ? `<p class="note">모라토리엄 기간에는 구두 합의만 가능하고 서명은 ${F.moratoriumEnd(w)}일차에 이뤄집니다(트레이드도 그때부터 실행). 그 사이 다른 구단이 더 좋은 조건으로 끼어들면 선수가 합의를 깰 수 있고, 우리가 철회하면 에이전시 관계가 나빠집니다.</p>` : ''}
       ${ag.n ? `<p>합의 반영 예상: 페이롤 ${fmtM(CBA.payroll(w, u, G.FA.signingSeason(w)) + ag.sal)} · 로스터 +${ag.n}명</p>` : ''}
       ${mine.length ? `<div class="tw"><table><thead><tr><th>선수</th><th>에이전시</th><th class="n">조건</th><th>상태</th><th></th></tr></thead><tbody>${mine.map(o => { const p = w.players[o.pid]; return `<tr><td class="name">${UI.pname(p)}</td><td>${esc(F.agencyName(p))}</td><td class="n">${o.years}년 ${fmtM(o.salaries.reduce((a, b) => a + b, 0))}</td><td><span class="chip ${o.status === 'agreed' ? 'good' : 'bad'}">${esc(offerKo(o.status))}</span></td><td>${o.status === 'agreed' ? `<button class="btn sm danger" data-a="fa-withdraw" data-id="${o.id}">합의 철회</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="note">구두 합의 없음</p>'}</section>`;
   }
@@ -258,7 +259,7 @@
   UI.on('sd-continue', () => { const w = W(); const r = G.Franchise.step(w); if (r.done) UI.toast('특별 드래프트 완료'); UI.render(); });
 
   V.draft = w => {
-    const tabs = `<div class="seg">${[['board', '유망주 보드'], ['order', '드래프트 진행'], ['picks', '픽 권리']].map(([v, l]) => `<button class="${S.draftTab === v ? 'on' : ''}" data-a="draft-tab" data-v="${v}">${l}</button>`).join('')}</div>`;
+    const tabs = `<div class="seg">${[['board', '유망주 보드'], ['mock', '모의 드래프트'], ['order', '드래프트 진행'], ['picks', '픽 권리']].map(([v, l]) => `<button class="${S.draftTab === v ? 'on' : ''}" data-a="draft-tab" data-v="${v}">${l}</button>`).join('')}</div>`;
     let body = '';
     const d = w.draft;
     const onClock = w.phase === 'draft' && d && d.order[d.cursor];
@@ -272,6 +273,9 @@
         <section class="panel"><header><h3>${w.season} 드래프트 클래스</h3><span class="note">${pros.length}명 · 정렬: 우리 스카우팅 보드 · 정확한 잠재력은 알 수 없습니다</span></header><div class="tw" style="max-height:620px"><table><thead><tr><th class="n">보드</th><th>유망주</th><th>포지션</th><th class="n">나이</th><th>신체</th><th>출신</th><th>관측 OVR</th><th>잠재력 추정</th><th>신뢰도</th><th>의료</th><th></th></tr></thead><tbody>
         ${pros.sort((a, b) => rank[a.id] - rank[b.id]).map(p => { const r = UI.obs(p); return `<tr><td class="n">${rank[p.id]}</td><td class="name">${UI.pname(p)}${p.publicRank ? ` <span class="band">원문 #${p.publicRank}</span>` : ''}</td><td>${esc(p.pos)}</td><td class="n">${p.age}</td><td>${p.ht}cm/${p.wt}kg · WS ${p.ws}</td><td>${esc(p.origin || '')}</td><td>${UI.ovrCell(p)}</td><td>${UI.potCell(p)}</td><td>${r.confidence}</td><td>${r.medical.known ? r.medical.risk : '—'}</td><td>${myTurn ? `<button class="btn sm pri" data-a="draft-pick" data-id="${p.id}">지명</button>` : ''}</td></tr>`; }).join('')}
         </tbody></table></div></section>`;
+    } else if (S.draftTab === 'mock') {
+      const m = G.Scouts.mock(w); const ob = G.Draft.board(w, w.userTid); const rk = {}; ob.forEach((x, i) => rk[x.id] = i + 1);
+      body = `<section class="panel"><header><h3>모의 드래프트 (언론 컨센서스)</h3><span class="note">${w.draft && w.draft.year === w.season ? '로터리 후 실제 순서' : '현재 순위 기준 예상 순서'} · 공개 정보 기반이라 실제 지명과 다를 수 있습니다</span></header><div class="tw"><table><thead><tr><th class="n">#</th><th>구단</th><th>예상 지명</th><th>포지션</th><th class="n">나이</th><th>출신</th><th class="n">우리 보드</th><th>예상 범위</th></tr></thead><tbody>${m.map(x => { const p = x.pid && w.players[x.pid]; return `<tr class="${x.tid === w.userTid ? 'me' : ''}"><td class="n">${x.overall}</td><td>${x.tid ? UI.abbr(x.tid) : '—'}</td><td class="name">${p ? UI.pname(p) : '—'}</td><td>${p ? esc(p.pos) : ''}</td><td class="n">${p ? p.age : ''}</td><td>${p ? esc(p.origin || '') : ''}</td><td class="n">${p ? rk[p.id] || '—' : ''}</td><td>${x.range}</td></tr>`; }).join('')}</tbody></table></div><p class="note">우리 보드 순위가 모의 드래프트보다 훨씬 높으면 남들이 놓치는 선수(또는 우리 스카우트의 편향)일 수 있습니다.</p></section>`;
     } else if (S.draftTab === 'order') {
       if (!d || d.year !== w.season) body = `<p class="note">드래프트 순서는 플레이오프 종료 후 로터리로 결정됩니다. 현재 순위 기준 로터리 확률(2019 개편): 하위 3팀 각 14%.</p>${lotteryPreview(w)}`;
       else body = `<section class="panel"><header><h3>로터리 결과</h3></header><div class="tw"><table><thead><tr><th class="n">결과</th><th>구단</th><th class="n">로터리 전 순위</th><th></th></tr></thead><tbody>${d.lottery.map(x => `<tr class="${x.tid === w.userTid ? 'me' : ''}"><td class="n">${x.post}</td><td>${UI.abbr(x.tid)}</td><td class="n">${x.pre}</td><td>${x.post < x.pre ? '<span class="chip good">상승</span>' : x.post > x.pre ? '<span class="chip bad">하락</span>' : ''}</td></tr>`).join('')}</tbody></table></div></section>

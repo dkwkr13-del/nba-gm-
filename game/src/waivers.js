@@ -33,22 +33,28 @@
   function claimFit(world, tid, p, sal, contract, user) {
     const r = CBA.rules(world, world.season), minS = minOf(world, p);
     const pay = CBA.payroll(world, tid, world.season);
-    if (!(pay + sal <= r.cap || sal <= minS * 1.05)) return { ok: false, why: '캡 스페이스 부족(최저 연봉 수준 계약만 캡 초과 클레임 가능)' };
+    // A traded player exception can absorb a claimed contract (real CBA), within the same apron limits as trades.
+    let tpe = null;
+    if (!(pay + sal <= r.cap || sal <= minS * 1.05)) {
+      tpe = pay <= r.apron2 && pay + sal <= r.apron1 ? CBA.tpeList(world, tid).filter(x => x.amount + 250000 >= sal && !x.aggregated).sort((a, b) => a.amount - b.amount)[0] : null;
+      if (!tpe) return { ok: false, why: '캡 스페이스 부족(최저 연봉 수준 계약이나 충분한 TPE가 있어야 클레임 가능)' };
+    }
     const full = CBA.rosterCounts(world, tid).standard >= CBA.maxStandard(world);
-    if (user) return full ? { ok: false, why: '정규 로스터가 가득 찼습니다(먼저 방출 필요).' } : { ok: true };
+    if (user) return full ? { ok: false, why: '정규 로스터가 가득 찼습니다(먼저 방출 필요).' } : { ok: true, tpe };
     const t = world.teams[tid];
     if (t.lastClaim && t.lastClaim.season === world.season && world.day - t.lastClaim.day < 25) return { ok: false }; // front offices do not live on the wire
     // why claim (and inherit the contract) when he would clear and sign for the minimum — or a free agent as good is out there?
     if (G.Scouting.obsOvr(world, tid, p) < faTop(world) + 3) return { ok: false };
     const v = G.Value.playerValue(world, tid, { ...p, contract });
     if (v < (sal <= minS * 1.05 ? 0.03 : 0.05)) return { ok: false };
-    if (!full) return { ok: true, v };
+    if (!full) return { ok: true, v, tpe };
     const c = cutCandidate(world, tid, p.id);
     if (!c || v - c.v < 0.045) return { ok: false };
-    return { ok: true, cut: c.p, v };
+    return { ok: true, cut: c.p, v, tpe };
   }
-  function award(world, p, fromTid, tid, entry, cut) {
+  function award(world, p, fromTid, tid, entry, cut, tpe) {
     if (cut) G.FA.waive(world, tid, cut.id, { note: `${p.name} 클레임 자리 확보` });
+    if (tpe) { const x = (world.teams[tid].tpes || []).find(y => y.id === tpe.id); if (x) x.amount = Math.max(0, x.amount - CBA.salaryIn({ ...p.contract, expired: false }, world.season)); }
     const restore = { ...p.contract, expired: false, waived: false };
     const sal = CBA.salaryIn(restore, world.season);
     p.contract = restore; p.status = 'active'; p.tid = tid; p.birdTid = tid; p.devFocus = null; p.mentor = null; p.buyout = null;
@@ -58,8 +64,8 @@
     if (ft) ft.deadMoney = (ft.deadMoney || []).filter(d => !(d.wpid === p.id && d.wid === entry.wid));
     world.teams[tid].lastClaim = { season: world.season, day: world.day };
     p.transactions.push({ season: world.season, day: world.day, kind: 'waiver-claim', from: fromTid, to: tid });
-    ledger(world, 'waiver-claim', { pid: p.id, from: fromTid, to: tid, salary: sal, cut: cut ? cut.id : null });
-    news(world, `${world.teams[tid].abbr}, 웨이버 클레임으로 ${p.name} 영입 (${ft ? ft.abbr : '?'} 방출, 계약 승계 ${fmtM(sal)})${cut ? ` — 자리 확보 위해 ${cut.name} 방출` : ''}`, { teams: [tid, fromTid], tag: 'transaction', important: fromTid === world.userTid || tid === world.userTid });
+    ledger(world, 'waiver-claim', { pid: p.id, from: fromTid, to: tid, salary: sal, cut: cut ? cut.id : null, tpe: tpe ? tpe.id : null });
+    news(world, `${world.teams[tid].abbr}, 웨이버 클레임으로 ${p.name} 영입 (${ft ? ft.abbr : '?'} 방출, 계약 승계 ${fmtM(sal)}${tpe ? ' · TPE 사용' : ''})${cut ? ` — 자리 확보 위해 ${cut.name} 방출` : ''}`, { teams: [tid, fromTid], tag: 'transaction', important: fromTid === world.userTid || tid === world.userTid });
     if (tid === world.userTid) world.inbox.push({ id: nextId(world, 'I'), kind: 'waiver-won', pid: p.id, text: `웨이버 클레임 성공 — ${p.name} 합류 (계약 ${fmtM(sal)} 승계)`, stop: false, day: world.day, season: world.season });
     return tid;
   }
@@ -98,12 +104,12 @@
       if (tid === world.userTid) {
         if (!e.claims.includes(tid)) continue;
         const fit = claimFit(world, tid, p, e.salary, contract, true);
-        if (fit.ok) return award(world, p, e.from, tid, e, null);
+        if (fit.ok) return award(world, p, e.from, tid, e, null, fit.tpe);
         world.inbox.push({ id: nextId(world, 'I'), kind: 'waiver-fail', pid: p.id, text: `${p.name} 클레임 무효 — ${fit.why}`, stop: false, day: world.day, season: world.season });
         continue;
       }
       const fit = claimFit(world, tid, p, e.salary, contract, false);
-      if (fit.ok) return award(world, p, e.from, tid, e, fit.cut);
+      if (fit.ok) return award(world, p, e.from, tid, e, fit.cut, fit.tpe);
     }
     // cleared waivers → free agent (the waiving club keeps paying)
     p.status = 'fa';
