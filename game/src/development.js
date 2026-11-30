@@ -23,7 +23,9 @@
     // minutes played last season: playing time helps young players
     const line = p.stats.filter(s => s.season === world.season && !s.playoffs);
     const poMin = p.stats.filter(s => s.season === world.season && s.playoffs).reduce((x, s) => x + s.min, 0);
-    const min = line.reduce((s, x) => s + x.min, 0);
+    const gl = p.glStats && p.glStats[world.season];
+    const nbaMin = line.reduce((s, x) => s + x.min, 0);
+    const min = nbaMin + (gl && nbaMin < 1500 ? Math.min(gl.min * 0.4, 1500 - nbaMin) : 0); // G League minutes stand in (at 40%) only for players short of NBA minutes
     const minF = age <= 24 ? clamp(0.75 + min / 2400, 0.75, 1.25) : 1;
     const work = (p.personality.work - 50) / 100;
     // GM decisions from the mailbox: an individual training plan (scaled by work ethic) and a veteran mentor on the roster
@@ -86,6 +88,7 @@
     p.status = 'retired'; p.retired = world.season; p.lastTid = team || p.lastTid; p.tid = null;
     const totals = careerTotals(p);
     ledger(world, 'retire', { pid: p.id, reason });
+    if (G.Legacy) G.Legacy.onRetire(world, p); // retired numbers, coaching path
     if (totals.gp > 400 || totals.pts > 10000) news(world, `${p.name} 은퇴 (${p.age}세) — 통산 ${totals.gp}경기 ${totals.pts}득점`, { tag: 'retire' });
     // Hall of Fame (simplified achievement score)
     const allNba = p.awards.filter(a => /All-NBA|MVP|파이널 MVP/.test(a.award)).length;

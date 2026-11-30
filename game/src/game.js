@@ -24,6 +24,7 @@
     if (world.specialDraft && !world.specialDraft.done) return { ok: false, errors: [`${G.Franchise.KIND_KO[world.specialDraft.kind]}를 먼저 마쳐야 합니다.`] };
     const probs = userRosterProblems(world);
     if (probs.length) return { ok: false, errors: probs };
+    if (G.GLeague) G.GLeague.campCuts(world); // Exhibit 10 camp decisions
     for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) { G.AI.fillRoster(world, tid, 14); G.AI.trimRoster(world, tid, 15); }
     if (G.DevProgram && !(world.settings.exp && world.settings.exp.noAIDev)) for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) G.DevProgram.aiPlan(world, tid);
     world.phase = 'regular'; world.day = 0;
@@ -92,6 +93,7 @@
 
   function endOfSeason(world) {
     if (G.Waivers) G.Waivers.flush(world);
+    for (const id in world.players) if (world.players[id].assigned) world.players[id].assigned = null; // everyone back for the off-season
     if (G.People) G.People.seasonEnd(world);
     G.History.awards(world);
     G.History.finals(world);
@@ -133,6 +135,7 @@
   }
 
   function endFreeAgency(world) {
+    if (G.GLeague) G.GLeague.aiEx10(world);
     for (const o of Object.values(world.offers)) if (o.status === 'pending') o.status = 'expired';
     world.offers = Object.fromEntries(Object.entries(world.offers).filter(([, o]) => o.season === world.season && o.status !== 'void'));
     for (const id of world.freeAgents) { const p = world.players[id]; if (p) { p.renounced = false; p.rfa = false; p.pendingMatch = null; } }

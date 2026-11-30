@@ -606,7 +606,7 @@ test('TPE: salary dump creates a TPE; it absorbs a later player without matching
   assert(dump, 'no dump candidate');
   const t1 = G.Trade.newTrade(w, [A, B], A); G.Trade.addAsset(w, t1, A, 'player', dump.id, B); t1.status = 'agreed';
   const r1 = G.Trade.execute(w, t1); assert(r1.ok, 'dump failed ' + (r1.errors || []).join());
-  const tpe = G.CBA.tpeList(w, A)[0]; assert(tpe && Math.abs(tpe.amount - G.CBA.salaryIn(dump.contract, w.season)) < 2, 'TPE not created correctly');
+  const tpe = G.CBA.tpeList(w, A).slice(-1)[0]; assert(tpe && Math.abs(tpe.amount - G.CBA.salaryIn(dump.contract, w.season)) < 2, 'TPE not created correctly');
   const tgt = w.teamRoster[C].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway' && G.CBA.salaryIn(p.contract, w.season) < tpe.amount && G.CBA.salaryIn(p.contract, w.season) > 2e6 && !p.lastTradedFrom)[0];
   const t2 = G.Trade.newTrade(w, [A, C], A); G.Trade.addAsset(w, t2, C, 'player', tgt.id, A);
   const v2 = G.CBA.validateTrade(w, t2);
@@ -619,7 +619,7 @@ test('TPE: salary dump creates a TPE; it absorbs a later player without matching
   assert(!G.CBA.validateTrade(w, t3).ok, 'overdraw allowed');
   // expiry
   tpe.expires = { season: w.season, day: w.day - 1 };
-  assert(G.CBA.tpeList(w, A).length === 0, 'expired TPE still listed');
+  assert(!G.CBA.tpeList(w, A).some(x => x.id === tpe.id), 'expired TPE still listed'); // other TPEs the club built earlier may remain
   return `${w.teams[A].abbr} TPE ${(before / 1e6).toFixed(2)}M → ${(tpe.amount / 1e6).toFixed(2)}M after absorbing ${tgt.name}`;
 });
 
@@ -1145,7 +1145,7 @@ test('Mailbox: letters from owner/league/staff mirror notices & scenes once, kee
   startSeason(w); G.Game.advance(w, { days: 40 });
   const cats = {}; for (const m of w.mail.items) cats[m.cat] = (cats[m.cat] || 0) + 1;
   const w2 = G.Save.deserialize(G.Save.serialize(w)); assert(w2.mail.items.length === w.mail.items.length, 'mail lost on save');
-  const n0 = w2.mail.items.length; delete w2.mail; G.Mail.sync(w2); assert(w2.mail.items.length <= 2, 'old notices replayed on migration: ' + w2.mail.items.length);
+  const n0 = w2.mail.items.length; delete w2.mail; G.Mail.sync(w2); assert(w2.mail.items.length <= 4 && !w2.mail.items.some(m => (w.news || []).some(n => n.text && m.subject && n.text.includes(m.subject))), 'old notices replayed on migration: ' + w2.mail.items.map(m => m.subject).join(' / ')); // current-state letters (goals, owner/player letters) may be generated
   return `${n0} letters after 40 days: ${JSON.stringify(cats)}; unread ${G.Mail.unread(w)}`;
 });
 
@@ -1727,6 +1727,101 @@ test('CBA issues & lockout: BRI split resets the cap, rookie scale and draft age
   G.Game.advance(w2, { days: 2 });
   assert(!G.FA.frozen(w2) && G.FA.inMoratorium(w2), 'moratorium did not follow the lockout');
   return `cap reset ×${st.params.briShift}, rookie #1 ${G.util.fmtM(rs)}, class min age ${Math.min(...gen.map(x => x.age))}; lockout freeze ${G.FA.FREEZE} days → moratorium to day ${G.FA.moratoriumEnd(w2)}`;
+});
+
+
+test('Engine v0.29: dead-ball turnovers split into violations (travel, offensive foul, shot clock …), goaltending & defensive 3 s; series adjustments change outcomes; advanced stats are in NBA ranges', () => {
+  const w = newWorld('eng29'); startSeason(w); G.Game.advance(w, { days: 60 });
+  const ex = w.teamExtras[w.season]; let gp = 0; const tot = {};
+  for (const e of Object.values(ex)) { gp += e.gp; for (const [k, v] of Object.entries(e.viol)) tot[k] = (tot[k] || 0) + v; }
+  const per = k => (tot[k] || 0) / gp;
+  assert(per('travel') > 0.4 && per('offFoul') > 0.6 && per('shotClock') > 0.1 && per('goaltend') > 0.02 && per('def3') > 0.1, 'violation rates ' + JSON.stringify(tot));
+  const tr = G.AdvStats.teamRows(w); const avg = k => tr.reduce((a, r) => a + r[k], 0) / tr.length;
+  assert(avg('pace') > 94 && avg('pace') < 106 && avg('ortg') > 104 && avg('ortg') < 120, `pace ${avg('pace').toFixed(1)} ortg ${avg('ortg').toFixed(1)}`);
+  const pr = G.AdvStats.playerRows(w); assert(pr.length > 100 && pr.every(x => x.usg >= 0 && x.usg < 50 && x.ts > 0.2 && x.ts < 0.9), 'player advanced stats');
+  // series adjustment: doubling the opponent's star lowers his efficiency over a sample of games
+  const [a, b] = ['BOS', 'NYK'];
+  const star = id => { const r = G.Match.buildRotation(w, id); return r.players.slice().sort((x, y) => y.usage * y.rating - x.usage * x.rating)[0].id; };
+  const heal = () => { for (const id of w.teamRoster[a].concat(w.teamRoster[b])) w.players[id].injury = null; };
+  heal(); const sa = star(a); let base = [0, 0], dbl = [0, 0];
+  for (let i = 0; i < 60; i++) {
+    const g1 = G.Match.simGame(w, a, b, { playoffs: true }); const l1 = g1.box[0].find(x => x.pid === sa); if (l1) { base[0] += l1.pts; base[1] += l1.min; }
+    const g2 = G.Match.simGame(w, a, b, { playoffs: true, adj: { [b]: 'double' } }); const l2 = g2.box[0].find(x => x.pid === sa); if (l2) { dbl[0] += l2.pts; dbl[1] += l2.min; }
+    heal();
+  }
+  const tsB = base[0] / base[1] * 36, tsD = dbl[0] / dbl[1] * 36; // points per 36 minutes (usage and efficiency both fall)
+  assert(tsD < tsB, `double team did not hurt the star: pts/36 ${tsB.toFixed(1)} → ${tsD.toFixed(1)}`);
+  // user adjustment API in a live series
+  const s = { hi: w.userTid, lo: 'NYK', w: [0, 0], games: [], hiSeed: 1, loSeed: 8 };
+  w.phase = 'playoffs'; w.playoffs = { rounds: [[s]] };
+  assert(G.Season.setAdjust(w, 'hack').ok && s.adj[w.userTid] === 'hack' && !G.Season.setAdjust(w, 'nope').ok, 'set adjustment');
+  const k = G.Season.aiAdjust(w, s, 'NYK', w.userTid, true); assert(G.Season.ADJUST[k], 'AI adjustment');
+  return `per team-game: travel ${per('travel').toFixed(2)}, off. foul ${per('offFoul').toFixed(2)}, shot clock ${per('shotClock').toFixed(2)}, def 3s ${per('def3').toFixed(2)}; pace ${avg('pace').toFixed(1)} ORtg ${avg('ortg').toFixed(1)}; star pts/36 ${tsB.toFixed(1)} → ${tsD.toFixed(1)} vs double; AI plan ${k}`;
+});
+
+test('G League: assignment rules, assigned players sit out NBA games and log G League games, Exhibit 10 → affiliate with bonus, G League minutes feed development', () => {
+  const w = newWorld('gl', 'DET'); startSeason(w);
+  const u = w.userTid, GL = G.GLeague;
+  const young = w.teamRoster[u].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway' && (p.yos || 0) <= 3 && !(p.injury && p.injury.days > 0)).sort((a, b) => G.Players.ovrOf(a.attrs) - G.Players.ovrOf(b.attrs))[0];
+  assert(young, 'no young player');
+  assert(GL.assign(w, u, young.id).ok && !GL.assign(w, u, young.id).ok, 'assign');
+  const vet = w.teamRoster[u].map(id => w.players[id]).find(p => (p.yos || 0) > 6 && p.age >= 28);
+  if (vet) assert(!GL.assign(w, u, vet.id).ok, 'veteran assigned without consent');
+  G.Game.advance(w, { days: 20 });
+  const nbaGames = young.stats.filter(s => s.season === w.season && !s.playoffs).reduce((a, s) => a + s.gp, 0);
+  const gls = young.glStats && young.glStats[w.season];
+  assert(gls && gls.gp >= 2 && nbaGames === 0, `assigned player: NBA gp ${nbaGames}, GL ${gls ? gls.gp : 0}`);
+  assert(GL.recall(w, u, young.id).ok && !young.assigned, 'recall');
+  // Exhibit 10 in the next off-season
+  let g = 0; while (w.phase !== 'freeagency' && g++ < 300) G.Game.advance(w, { until: 'playoffs-end' });
+  w.settings.autoDraftUser = true; while (w.phase !== 'freeagency' && g++ < 400) G.Game.advance(w, { until: 'event' });
+  const cand = w.freeAgents.map(id => w.players[id]).filter(p => p.status === 'fa' && (p.yos || 0) <= 2 && p.age <= 25 && G.FA.consensusOvr(w, p) < 60)[0];
+  assert(cand && GL.signEx10(w, u, cand.id).ok && cand.status === 'camp', 'Exhibit 10');
+  const cash = w.teams[u].finances.cash;
+  const r = GL.campDecide(w, cand.id, 'affiliate');
+  assert(r.ok && cand.status === 'fa' && cand.gl && cand.gl.tid === u && w.teams[u].finances.cash === cash - GL.EX10_BONUS, 'affiliate conversion');
+  assert(GL.affiliatePlayers(w, u).includes(cand), 'affiliate list');
+  assert(G.Validate.full(w).ok, 'integrity');
+  return `${young.name}: ${gls.gp} G League games (${(gls.pts / gls.gp).toFixed(1)} ppg), 0 NBA games while assigned; ${cand.name} Ex10 → ${GL.affName(w, u)}`;
+});
+
+test('Legacy: All-Star selection at the break (12 per conference, 2 guards + 3 frontcourt starters), retired numbers for franchise icons, retired players become coach candidates after an assistant period', () => {
+  const w = newWorld('legacy', 'BOS'); startSeason(w);
+  while (w.day <= w.calendar.allStar) G.Game.advance(w, { days: 5 });
+  const a = w.history.allStars && w.history.allStars[0];
+  assert(a && a.East.length === 12 && a.West.length === 12 && a.mvp, 'all-star rosters');
+  for (const c of ['East', 'West']) { const st = a[c].filter(r => r.starter).map(r => w.players[r.pid]); assert(st.length === 5 && st.filter(p => /PG|SG/.test(p.pos.split('/')[0])).length >= 2, 'starter positions'); }
+  assert(w.players[a.East[0].pid].allStars.includes(w.season), 'player record');
+  // icon retires: number goes up
+  const p = Object.values(w.players).find(x => x.status === 'active' && x.tid && x.age >= 30);
+  const tid = p.tid;
+  p.stats = [5, 4, 3, 2, 1, 0].map(k => ({ ...G.Season.emptyLine(w.season - k, tid, false), gp: 75, min: 2500, pts: 1800 }));
+  p.allStars = [w.season - 3, w.season - 2, w.season - 1];
+  p.attrs.biq = 90; p.attrs.siq = 88; p.attrs.diq = 85; p.personality.leadership = 90; p.personality.coachable = 80; p.age = 34;
+  const before = Object.keys(w.coaches).length;
+  G.Dev.retire ? G.Dev.retire(w, p, 'test') : null;
+  if (!G.Dev.retire) { G.Legacy.onRetire(w, p); }
+  const rn = (w.teams[tid].retiredNumbers || []).find(r => r.pid === p.id);
+  assert(rn && rn.num >= 0, 'number not retired');
+  const coach = Object.values(w.coaches).find(c => c.formerPlayer === p.id);
+  if (coach) { assert(coach.availableFrom > w.season, 'assistant period'); w.teams[w.userTid].coachId = null; const hired = G.AI.hireBestCoach(w, 'NYK'); assert(!hired || hired.id !== coach.id, 'hired before availability'); }
+  return `All-Star MVP ${a.mvp.name}; ${p.name} #${rn.num} retired by ${w.teams[tid].abbr} (${rn.why})${coach ? `; coach candidate from ${coach.availableFrom}` : ''} (coaches ${before} → ${Object.keys(w.coaches).length})`;
+});
+
+test('Pro scouts: a scout assigned to pro coverage narrows and tilts how the club sees other teams’ players (and so trade values); scout report letters', () => {
+  const w = newWorld('pros', 'BOS'); const u = w.userTid, S = G.Scouts;
+  const sc = S.ensure(w, u); for (const s of sc) S.assign(w, s.id, 'ncaa');
+  const p = Object.values(w.players).find(x => x.status === 'active' && x.tid && x.tid !== u && /C/.test(x.pos) && x.age >= 26);
+  const s0 = G.Scouting.sigma(w, u, p), o0 = G.Scouting.obsOvr(w, u, p), v0 = G.Value.playerValue(w, u, p);
+  sc[0].skill = 5; sc[0].bias = 'size'; sc[0].biasMag = 2; S.assign(w, sc[0].id, 'pro');
+  const s1 = G.Scouting.sigma(w, u, p), o1 = G.Scouting.obsOvr(w, u, p), v1 = G.Value.playerValue(w, u, p);
+  assert(s1 < s0 && Math.abs(o1 - o0) > 0.01 && v1 !== v0, `pro scout had no effect (σ ${s0.toFixed(2)}→${s1.toFixed(2)}, ovr ${o0.toFixed(1)}→${o1.toFixed(1)})`);
+  assert(S.proBias(w, u, w.players[w.teamRoster[u][0]]) === 0, 'own players should not be tilted');
+  startSeason(w); w.settings.notify.mail = true; G.Game.advance(w, { days: 52 });
+  const rep = G.Mail.box(w).items.filter(m => m.cat === 'staff' && /보고서/.test(m.subject));
+  assert(rep.length >= 1, 'no scout report letter');
+  const names = rep.map(m => m.subject); assert(new Set(names).size === names.length, 'duplicate reports');
+  return `σ ${s0.toFixed(2)} → ${s1.toFixed(2)}, ${p.name} observed ${o0.toFixed(1)} → ${o1.toFixed(1)} with a size-loving pro scout; ${rep.length} report letter(s): ${rep[0].subject}`;
 });
 
 let pass = 0;

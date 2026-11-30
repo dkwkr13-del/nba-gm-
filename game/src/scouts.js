@@ -5,7 +5,7 @@
 (function (G) {
   'use strict';
   const { clamp, ledger, news, nextId } = G.util;
-  const REGIONS = { ncaa: 'NCAA', intl: '해외 리그', pro: 'G리그·OTE·기타' };
+  const REGIONS = { ncaa: 'NCAA', intl: '해외 리그', pro: '프로(NBA·G리그·OTE)' }; // 'pro' scouts also cover NBA players (v0.29)
   const SPECS = { shooting: '슈팅', athletic: '운동능력', defense: '수비', iq: '농구 IQ·플레이메이킹', character: '인성·인터뷰' };
   const SPEC_ATTRS = { shooting: ['mid', 'three', 'ft', 'close'], athletic: ['spd', 'acc', 'vert', 'str', 'sta'], defense: ['perim', 'lat', 'diq', 'intd', 'blk', 'stl'], iq: ['pass', 'handle', 'offball', 'biq', 'siq', 'hus'], character: [] };
   const BIAS = { none: '뚜렷한 성향 없음', upside: '어린 원석 선호(잠재력 과대평가)', production: '대학 생산성 선호(완성형 과대평가)', size: '사이즈 선호(빅맨 과대평가)', skeptic: '해외 유망주 회의적', athletic: '운동능력 과신' };
@@ -66,6 +66,45 @@
       case 'athletic': { const ath = ((p.attrs.spd + p.attrs.vert + p.attrs.acc) / 3 - 60) / 15; return { ovr: ath * 0.8 * m, pot: ath * 1.3 * m }; }
     }
     return { ovr: 0, pot: 0 };
+  }
+
+  // ---- pro scouting (v0.29): scouts assigned to 'pro' also shape how the club sees NBA players (and therefore trades)
+  function proScout(world, tid) { let best = null; for (const s of ensure(world, tid)) if (s.assign === 'pro' && (!best || s.skill > best.skill)) best = s; return best; }
+  function proSigmaMult(world, tid, p) { if (p.tid === tid) return 1; const c = proScout(world, tid); return c ? 1.06 - c.skill * 0.05 : 1.08; }
+  function proBias(world, tid, p) {
+    if (p.tid === tid) return 0; // our own players are seen by the coaches every day
+    const c = proScout(world, tid); if (!c || c.bias === 'none') return 0;
+    const m = c.biasMag * 0.5, big = /C|PF/.test(p.pos || '');
+    switch (c.bias) {
+      case 'upside': return p.age <= 23 ? 1.2 * m : p.age >= 30 ? -0.8 * m : 0;
+      case 'production': { const g = p.stats.filter(s => s.season === world.season && !s.playoffs).reduce((a, s) => a + s.pts, 0); return p.age >= 26 && g > 600 ? 1 * m : 0; }
+      case 'size': return big ? 0.9 * m : -0.3 * m;
+      case 'skeptic': return p.country && p.country !== '미국' && p.country !== 'USA' ? -1 * m : 0;
+      case 'athletic': return (((p.attrs.spd + p.attrs.vert + p.attrs.acc) / 3 - 60) / 15) * 0.6 * m;
+    }
+    return 0;
+  }
+  // Scout report letters: every ~30 days a pro or college scout flags a player our view rates well above the league's
+  function reports(world) {
+    if (!G.Mail || world.phase !== 'regular' || world.day < 20 || world.day % 30 !== 20) return null;
+    const u = world.userTid, sc = ensure(world, u); if (!sc.length) return null;
+    const pro = proScout(world, u);
+    const seen = world.scoutReported && world.scoutReported.season === world.season ? world.scoutReported : (world.scoutReported = { season: world.season, ids: [] });
+    const fresh = x => !seen.ids.includes(x.p.id);
+    const late = world.day > world.calendar.tradeDeadline;
+    if (pro && !late) {
+      const cands = Object.values(world.players).filter(p => p.status === 'active' && p.tid && p.tid !== u && p.age <= 30 && p.attrs).map(p => ({ p, gap: G.Scouting.obsOvr(world, u, p) - G.FA.consensusOvr(world, p) })).filter(x => x.gap >= 3 && fresh(x)).sort((a, b) => b.gap - a.gap).slice(0, 3);
+      seen.ids.push(...cands.map(x => x.p.id));
+      if (cands.length) { G.Mail.send(world, { cat: 'staff', from: { name: pro.name, role: `프로 스카우트 · ${SPECS[pro.spec]}` }, subject: `저평가 선수 보고서 — ${cands.map(x => x.p.name).join(', ')}`, body: [`리그가 보는 것보다 우리 평가가 높은 선수들입니다: ${cands.map(x => `${x.p.name}(${world.teams[x.p.tid].abbr}, 우리 관측이 리그 평균보다 +${x.gap.toFixed(1)})`).join(', ')}.`, biasKnown(world, pro) ? `참고: 제 보고서는 '${BIAS[pro.bias]}' 성향이 있다는 평을 듣습니다.` : '트레이드 시장에서 검토해 볼 만합니다.'] }); return 'pro'; }
+    }
+    const pros = (world.prospects || []).map(id => world.players[id]).filter(p => p && p.status === 'prospect');
+    const amateur = sc.filter(s => s.assign !== 'pro').sort((a, b) => b.skill - a.skill)[0];
+    if (amateur && pros.length) {
+      const cov = pros.filter(p => regionOf(p) === amateur.assign).map(p => ({ p, gap: G.Scouting.obsPotential(world, u, p).est - publicScore(world, p) })).filter(fresh).sort((a, b) => b.gap - a.gap).slice(0, 2);
+      seen.ids.push(...cov.map(x => x.p.id));
+      if (cov.length) { G.Mail.send(world, { cat: 'staff', from: { name: amateur.name, role: `${REGIONS[amateur.assign]} 스카우트` }, subject: `현장 보고서 — ${cov.map(x => x.p.name).join(', ')}`, body: [`${REGIONS[amateur.assign]}에서 눈여겨본 유망주: ${cov.map(x => `${x.p.name}(${x.p.pos}, ${x.p.origin || ''}, 예상 지명 ${projectedRange(world, x.p.id).lo}~${projectedRange(world, x.p.id).hi}순위)`).join(', ')}.`, '언론 순위보다 우리가 높게 봅니다. 시즌 뒤 워크아웃을 잡아 확인해 보시죠.'] }); return 'amateur'; }
+    }
+    return null;
   }
 
   // ---- combine (public): invitations, measurements, medical exams
@@ -236,5 +275,5 @@
   // What the club has learned about a scout's taste: visible after two drafts with him.
   function biasKnown(world, s) { return world.season - s.since >= 2; }
 
-  G.Scouts = { REGIONS, SPECS, SPEC_ATTRS, BIAS, regionOf, ensure, coverage, specFactor, sigmaMult, biasOf, combine, limits, used, workout, interview, interviewRaw, characterAdj, mock, projectedRange, publicScore, pool, offseason, poachReply, hire, assign, salaries, biasKnown, ourFirstPick };
+  G.Scouts = { proScout, proSigmaMult, proBias, reports, REGIONS, SPECS, SPEC_ATTRS, BIAS, regionOf, ensure, coverage, specFactor, sigmaMult, biasOf, combine, limits, used, workout, interview, interviewRaw, characterAdj, mock, projectedRange, publicScore, pool, offseason, poachReply, hire, assign, salaries, biasKnown, ourFirstPick };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

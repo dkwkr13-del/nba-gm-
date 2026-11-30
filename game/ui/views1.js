@@ -221,6 +221,34 @@
       ${devPanel(w)}
       <section class="panel"><header><h3>투웨이 · 육성</h3><span class="note">투웨이 선수는 캡에 포함되지 않으며 경기 출전이 제한됩니다(감독 평가 -3). G리그 독립 경기 엔진은 아직 없습니다.</span></header>${tw.length ? `<div class="tw"><table>${head}<tbody>${rows(tw)}</tbody></table></div>` : '<p class="note">투웨이 선수 없음</p>'}</section>`;
   };
+  // ---------------- Development & G League (v0.29)
+  V.gleague = w => {
+    const GL = G.GLeague, tid = w.userTid, t = w.teams[tid];
+    const ros = w.teamRoster[tid].map(id => w.players[id]);
+    const st = ((w.gleague || {}).seasons || {})[w.season]; const rec = st && st.standings[tid];
+    const assigned = ros.filter(p => p.assigned), tw = ros.filter(p => p.contract.type === 'twoway'), aff = GL.affiliatePlayers(w, tid), camp = GL.ex10List(w, tid);
+    const glCell = p => { const g = p.glStats && p.glStats[w.season]; return g && g.gp ? `${g.gp}경기 · ${(g.min / g.gp).toFixed(1)}분 · ${(g.pts / g.gp).toFixed(1)}점 ${(g.reb / g.gp).toFixed(1)}리 ${(g.ast / g.gp).toFixed(1)}어` : '<span class="note">기록 없음</span>'; };
+    const inSeason = w.phase === 'regular' || w.phase === 'preseason';
+    const cands = ros.filter(p => !p.assigned && p.contract.type !== 'twoway').map(p => ({ p, o: G.Scouting.obsOvr(w, tid, p) })).sort((a, b) => a.o - b.o).slice(0, 8);
+    const exPool = (w.phase === 'freeagency' || w.phase === 'preseason') ? w.freeAgents.map(id => w.players[id]).filter(p => p && p.status === 'fa' && (p.yos || 0) <= 3 && p.age <= 27 && p.attrs).map(p => ({ p, c: G.FA.consensusOvr(w, p) })).filter(x => x.c >= 44).sort((a, b) => b.c - a.c).slice(0, 25) : [];
+    const lg = st ? Object.entries(st.standings).map(([k, v]) => ({ k, ...v })).sort((a, b) => b.w / Math.max(1, b.w + b.l) - a.w / Math.max(1, a.w + a.l)) : [];
+    return `${UI.head('육성·G리그', `${GL.affName(w, tid)} · 어사인먼트·콜업, 투웨이, Exhibit 10 캠프 계약. NBA 출전이 부족한 젊은 선수는 G리그 출전 시간이 성장에 40% 비중으로 반영됩니다.`)}
+      <div class="kpis"><div class="kpi"><div class="k">${esc(GL.affName(w, tid))}</div><div class="v">${rec ? `${rec.w}-${rec.l}` : '—'}</div><div class="s">G리그 시즌 성적</div></div><div class="kpi"><div class="k">어사인</div><div class="v">${assigned.length}</div></div><div class="kpi"><div class="k">투웨이</div><div class="v">${tw.length}/3</div></div><div class="kpi"><div class="k">제휴 선수</div><div class="v">${aff.length}</div><div class="s">Exhibit 10 방출 후 합류</div></div><div class="kpi"><div class="k">Exhibit 10</div><div class="v">${camp.length}/${GL.EX10_MAX}</div><div class="s">훈련캠프</div></div></div>
+      <div class="grid two">
+        <section class="panel"><header><h3>G리그 어사인 중</h3></header>${assigned.length ? `<div class="tw"><table><tbody>${assigned.map(p => `<tr><td class="name">${UI.pname(p)}</td><td>${UI.ovrCell(p)}</td><td class="note">${glCell(p)}</td><td><button class="btn sm" data-a="gl-recall" data-id="${p.id}">콜업</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="note">없음</p>'}
+          ${inSeason ? `<h4>보낼 수 있는 선수(관측 OVR 낮은 순)</h4><div class="tw"><table><tbody>${cands.map(({ p }) => `<tr><td class="name">${UI.pname(p)}</td><td class="n">${p.age}세 · ${p.yos || 0}년차</td><td>${UI.ovrCell(p)}</td><td><button class="btn sm" data-a="gl-assign" data-id="${p.id}">G리그 어사인</button></td></tr>`).join('')}</tbody></table></div><p class="note">NBA 경력 3년 이하는 자유롭게, 그 이상은 본인 동의가 필요합니다. 어사인된 선수는 NBA 경기에 나서지 않습니다.</p>` : '<p class="note">어사인은 시즌 중에만 가능합니다.</p>'}</section>
+        <section class="panel"><header><h3>투웨이 · 제휴 선수</h3></header><div class="tw"><table><tbody>${tw.map(p => `<tr><td class="name">${UI.pname(p)} <span class="chip info">투웨이</span></td><td>${UI.ovrCell(p)}</td><td class="note">${glCell(p)}</td><td><button class="btn sm" data-a="convert-tw" data-id="${p.id}">정규 전환</button></td></tr>`).join('')}${aff.map(p => `<tr><td class="name">${UI.pname(p)} <span class="chip">제휴</span></td><td>${UI.ovrCell(p)}</td><td class="note">${glCell(p)}</td><td><button class="btn sm" data-a="fa-open" data-id="${p.id}">NBA 계약(콜업)</button></td></tr>`).join('') || ''}</tbody></table></div>${!tw.length && !aff.length ? '<p class="note">없음</p>' : '<p class="note">제휴 선수는 G리그 계약 신분이라 다른 NBA 구단도 계약할 수 있습니다.</p>'}</section>
+      </div>
+      ${camp.length || exPool.length ? `<section class="panel"><header><h3>Exhibit 10 (훈련캠프 계약)</h3><span class="note">1년 최저 연봉·비보장 · 구단당 ${GL.EX10_MAX}명 · 개막 때 정규/투웨이 전환 또는 방출 후 G리그 합류(보너스 ${G.util.fmtM(GL.EX10_BONUS)})</span></header>
+        ${camp.length ? `<div class="tw"><table><tbody>${camp.map(p => `<tr><td class="name">${UI.pname(p)}</td><td>${UI.ovrCell(p)}</td><td><button class="btn sm" data-a="ex10-decide" data-id="${p.id}" data-v="standard">정규 전환</button><button class="btn sm" data-a="ex10-decide" data-id="${p.id}" data-v="twoway">투웨이 전환</button><button class="btn sm" data-a="ex10-decide" data-id="${p.id}" data-v="affiliate">방출 → G리그</button></td></tr>`).join('')}</tbody></table></div><p class="note">결정하지 않은 캠프 선수는 개막 때 방출되어 G리그 팀에 합류합니다.</p>` : ''}
+        ${exPool.length ? `<details><summary>후보 FA (${exPool.length}명)</summary><div class="tw"><table><tbody>${exPool.map(({ p }) => `<tr><td class="name">${UI.pname(p)}${p.undrafted ? ' <span class="chip">미지명</span>' : ''}</td><td class="n">${p.age}세</td><td>${UI.ovrCell(p)}</td><td>${UI.potCell(p)}</td><td><button class="btn sm" data-a="ex10-sign" data-id="${p.id}">Exhibit 10</button></td></tr>`).join('')}</tbody></table></div></details>` : ''}</section>` : ''}
+      ${lg.length ? `<section class="panel"><header><h3>G리그 순위 (${seasonLabel(w.season)})</h3></header><div class="tw" style="max-height:320px"><table><tbody>${lg.map((r, i) => `<tr class="${r.k === tid ? 'me' : ''}"><td class="n">${i + 1}</td><td>${esc(GL.affName(w, r.k))}</td><td class="n">${r.w}-${r.l}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
+      <section class="panel"><header><h3>육성 프로그램</h3></header>${devPanel(w)}</section>`;
+  };
+  UI.on('gl-assign', d => { const w = W(); const r = G.GLeague.assign(w, w.userTid, d.id); UI.toast(r.ok ? 'G리그 어사인' : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
+  UI.on('gl-recall', d => { const w = W(); const r = G.GLeague.recall(w, w.userTid, d.id); UI.toast(r.ok ? '콜업' : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
+  UI.on('ex10-sign', d => { const w = W(); const r = G.GLeague.signEx10(w, w.userTid, d.id); UI.toast(r.ok ? 'Exhibit 10 계약' : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
+  UI.on('ex10-decide', d => { const w = W(); const r = G.GLeague.campDecide(w, d.id, d.v); UI.toast(r.ok ? esc(r.text) : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
   function devPanel(w) {
     const tid = w.userTid, D = G.DevProgram, ps = w.teamRoster[tid].map(id => w.players[id]);
     const plans = D.plans(w, tid), slots = D.slots(w, tid), m = D.mentor(w, tid), locked = D.locked(w);

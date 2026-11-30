@@ -189,7 +189,8 @@
       lockout.lostGames = 82 - lockout.games;
       lg.lockout = lockout; lg.lockouts.push({ ...lockout });
       ledger(world, 'lockout', { lockoutSeason: lockout.season, games: lockout.games, lostGames: lockout.lostGames, startDate: lockout.startDate });
-      news(world, `[노사] 직장폐쇄 — 협상 결렬로 ${lbl(lockout.season)} 시즌 개막 연기, ${lockout.games}경기 단축 시즌(${lockout.lostGames}경기 취소). 연봉·구단 수입은 경기 수에 비례해 감소합니다.`, { tag: 'league', important: true });
+      if (lockout.games >= 82) news(world, `[노사] 오프시즌 직장폐쇄 — FA·트레이드 동결 후 개막 전 타결, ${lbl(lockout.season)} 시즌은 82경기 정상 진행`, { tag: 'league', important: true });
+      else news(world, `[노사] 직장폐쇄 — 협상 결렬로 ${lbl(lockout.season)} 시즌 개막 연기, ${lockout.games}경기 단축 시즌(${lockout.lostGames}경기 취소). 연봉·구단 수입은 경기 수에 비례해 감소합니다.`, { tag: 'league', important: true });
     }
     lg.cbaHistory.push({ ...c, replaced: season });
     lg.cba = deal;

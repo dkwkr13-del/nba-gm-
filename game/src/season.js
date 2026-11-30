@@ -97,13 +97,15 @@
     let remaining = pairs, day = 0;
     const perDay = Math.ceil(pairs.length / (regDays - 12));
     const REG_DAYS = regDays;
+    const cnt = {}; // v0.29: teams behind on games are scheduled first, so records stay comparable (real spread is a few games)
     while (remaining.length && day < 400) {
       const used = new Set(); const rest = []; let n = 0;
+      remaining.sort((x, y) => ((cnt[x[0]] || 0) + (cnt[x[1]] || 0)) - ((cnt[y[0]] || 0) + (cnt[y[1]] || 0)));
       for (const g of remaining) {
         const [h, a] = g;
         const b2b = (last[h] === day - 1) || (last[a] === day - 1);
         if (n < perDay && !used.has(h) && !used.has(a) && (!b2b || rng.chance(0.25) || day > REG_DAYS - 10)) {
-          used.add(h); used.add(a); last[h] = day; last[a] = day; n++;
+          used.add(h); used.add(a); last[h] = day; last[a] = day; n++; cnt[h] = (cnt[h] || 0) + 1; cnt[a] = (cnt[a] || 0) + 1;
           sched.push({ gid: `G${world.season}-${sched.length + 1}`, day, home: h, away: a, played: false });
         } else rest.push(g);
       }
@@ -137,6 +139,15 @@
         s.min = Math.round(s.min * 10) / 10;
       }
     }
+    // team season extras (v0.29): violations, possessions — feed the advanced stats page
+    if (g.viol) {
+      const ex = world.teamExtras = world.teamExtras || {};
+      const key = `${world.season}${playoffs ? 'P' : ''}`;
+      const bySeason = ex[key] = ex[key] || {};
+      [g.home, g.away].forEach((tid, i) => { const e = bySeason[tid] = bySeason[tid] || { gp: 0, poss: 0, viol: {} }; e.gp++; e.poss += g.poss / 2; for (const [k, v] of Object.entries(g.viol[i])) e.viol[k] = (e.viol[k] || 0) + v; });
+      for (const k of Object.keys(ex)) if (parseInt(k, 10) < world.season - 2) delete ex[k]; // keep three seasons
+    }
+    if (playoffs && g.adj) res.adj = g.adj;
     const errs = G.Match.checkGame(g);
     if (errs.length) { world.validation = world.validation || []; world.validation.push({ gid: sched.gid, errs }); }
     if (!playoffs) {
@@ -262,9 +273,13 @@
       const home = hiHome ? s.hi : s.lo, away = hiHome ? s.lo : s.hi;
       const gid = `PO${world.season}-R${rIdx + 1}-${s.hi}-${s.lo}-${gn + 1}`;
       const sched = { gid, day: world.day, home, away, played: false };
-      const g = G.Match.simGame(world, home, away, { gid, playoffs: true });
+      s.adj = s.adj || {};
+      const g = G.Match.simGame(world, home, away, { gid, playoffs: true, adj: s.adj });
       recordGame(world, g, sched, true);
       const hw = g.hs > g.as; const winner = hw ? home : away;
+      // series chess: the loser's coach changes the plan (the user's own plan is the user's call)
+      const loser = winner === home ? away : home;
+      for (const tid of [s.hi, s.lo]) if (tid !== world.userTid) { const k = aiAdjust(world, s, tid, tid === s.hi ? s.lo : s.hi, tid === loser); if (k !== s.adj[tid]) { s.adj[tid] = k; (s.adjLog = s.adjLog || []).push({ g: gn + 2, tid, key: k }); } }
       s.w[winner === s.hi ? 0 : 1]++; s.games.push(gid);
       if (s.w[0] === 4 || s.w[1] === 4) {
         s.winner = s.w[0] === 4 ? s.hi : s.lo;
@@ -287,6 +302,40 @@
     return 'continue';
   }
 
+  // ---- playoff series adjustments (v0.29)
+  const ADJUST = { double: '스타 더블팀', slow: '템포 늦추기', pressure: '압박 수비', small: '스몰 라인업', hack: '핵어(약한 자유투 파울)', tighten: '로테이션 축소' };
+  function aiAdjust(world, s, tid, opp, lost) {
+    const cur = s.adj[tid] || null;
+    if (!lost) return cur; // winning plan stays
+    const coach = world.coaches[world.teams[tid].coachId] || { quality: 55 };
+    const ov = id => G.Scouting.obsOvr(world, tid, world.players[id]);
+    const oppTop = world.teamRoster[opp].filter(id => !(world.players[id].injury && world.players[id].injury.days > 0)).map(id => ({ id, o: ov(id) })).sort((a, b) => b.o - a.o);
+    const oppStarters = oppTop.slice(0, 5).map(x => world.players[x.id]);
+    const cands = [];
+    if (oppTop.length > 1 && oppTop[0].o - oppTop[1].o >= 5) cands.push(['double', 3]);
+    if (oppStarters.some(p => p.attrs && p.attrs.ft < 55)) cands.push(['hack', 2]);
+    if (G.Value.teamRating(world, tid) < G.Value.teamRating(world, opp)) cands.push(['slow', 2]);
+    cands.push(['pressure', 1.5], ['tighten', 1.5], ['small', 1]);
+    // better coaches pick the matchup-specific answer more often
+    const sharp = (coach.quality || 55) / 100;
+    const pick = G.hash01('adj', s.hi, s.lo, tid, s.w[0] + s.w[1], world.season);
+    const sorted = cands.filter(c => c[0] !== cur).sort((a, b) => b[1] - a[1]);
+    return pick < sharp ? sorted[0][0] : sorted[Math.min(sorted.length - 1, 1 + Math.floor(pick * (sorted.length - 1)))][0];
+  }
+  function userSeries(world) {
+    const po = world.playoffs; if (!po || world.phase !== 'playoffs') return null;
+    const round = po.rounds[po.rounds.length - 1];
+    return round.find(s => !s.winner && (s.hi === world.userTid || s.lo === world.userTid)) || null;
+  }
+  function setAdjust(world, key) {
+    const s = userSeries(world); if (!s) return { ok: false, error: '진행 중인 우리 시리즈가 없습니다.' };
+    if (key && !ADJUST[key]) return { ok: false, error: '알 수 없는 조정입니다.' };
+    s.adj = s.adj || {}; s.adj[world.userTid] = key || null;
+    (s.adjLog = s.adjLog || []).push({ g: s.w[0] + s.w[1] + 1, tid: world.userTid, key: key || null });
+    world.decisions.push({ season: world.season, day: world.day, kind: 'series-adjust', text: `플레이오프 ${s.w[0] + s.w[1] + 1}차전 전술: ${key ? ADJUST[key] : '기본'}` });
+    return { ok: true };
+  }
+
   // Team season totals (from player lines) for team stat pages and validation.
   function teamTotals(world, tid, season = world.season, playoffs = false) {
     const tot = { gp: 0, pts: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, orb: 0, drb: 0, ast: 0, stl: 0, blk: 0, tov: 0 };
@@ -296,5 +345,5 @@
     return tot;
   }
 
-  G.Season = { genericPairs, setupCalendar, makeSchedule, dateOf, simDay, recordGame, standings, startPlayoffs, runPlayIn, simPlayoffDay, regularSeasonOver, teamTotals, statLine, emptyLine };
+  G.Season = { ADJUST, aiAdjust, userSeries, setAdjust, genericPairs, setupCalendar, makeSchedule, dateOf, simDay, recordGame, standings, startPlayoffs, runPlayIn, simPlayoffDay, regularSeasonOver, teamTotals, statLine, emptyLine };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

@@ -24,7 +24,8 @@
     }
     const g = samples(world, p);
     const own = p.tid === observerTid ? 0.6 : 1;
-    return clamp((1.2 + 6 / Math.sqrt(1 + g / 25)) * scoutF * own, 0.8, 9);
+    const pro = G.Scouts && t ? G.Scouts.proSigmaMult(world, observerTid, p) : 1; // pro scouts cover other clubs' players
+    return clamp((1.2 + 6 / Math.sqrt(1 + g / 25)) * scoutF * own * pro, 0.8, 9);
   }
 
   // Observation epoch changes twice a season, so estimates are refreshed (not frozen) but stable within a period.
@@ -37,7 +38,7 @@
     const s = sigma(world, observerTid, p);
     // Persistent team bias (an organisation's taste) + epoch noise
     const bias = G.hashNormal('bias', observerTid, p.id) * s * 0.55 + G.hashNormal('ep', observerTid, p.id, epoch(world)) * s * 0.45;
-    const taste = p.status === 'prospect' && G.Scouts && world.teams[observerTid] ? G.Scouts.biasOf(world, observerTid, p).ovr : 0; // the covering scout's taste
+    const taste = !G.Scouts || !world.teams[observerTid] ? 0 : p.status === 'prospect' ? G.Scouts.biasOf(world, observerTid, p).ovr : G.Scouts.proBias(world, observerTid, p); // the covering scout's taste (v0.29: pro scouts too)
     return clamp(trueOvr(p) + bias + taste, 25, 99);
   }
 

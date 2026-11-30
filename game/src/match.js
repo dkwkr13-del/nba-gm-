@@ -47,7 +47,7 @@
   function buildRotation(world, tid, opts = {}) {
     const team = world.teams[tid];
     const coach = world.coaches[team.coachId] || { depth: 9, youthTrust: 0.5, vetTrust: 0.5, pace: 0.5, threeBias: 0.5 };
-    const ids = world.teamRoster[tid].filter(id => { const p = world.players[id]; return !(p.injury && p.injury.days > 0) && p.contract && (p.contract.type !== 'twoway' || opts.allowTwoWay !== false); });
+    const ids = world.teamRoster[tid].filter(id => { const p = world.players[id]; return !(p.injury && p.injury.days > 0) && !p.assigned && p.contract && (p.contract.type !== 'twoway' || opts.allowTwoWay !== false); });
     // Emergency depth: if fewer than 8 healthy players, the least-injured players dress (reduced effectiveness via rust).
     if (ids.length < 8) {
       const hurt = world.teamRoster[tid].filter(id => !ids.includes(id)).map(id => world.players[id]).sort((a, b) => (a.injury ? a.injury.days : 0) - (b.injury ? b.injury.days : 0));
@@ -72,8 +72,9 @@
     while (starters.length < 5 && pool.length) starters.push(pool.shift());
     const bench = pool;
     const playoffs = !!opts.playoffs;
-    const depth = clamp((coach.depth || 9) - (playoffs ? 1 : 0), 7, 11);
-    const sTargets = [35, 34, 33, 32, 30].map(m => m + (playoffs ? 2.5 : 0));
+    const tight = opts.adj && opts.adj[tid] === 'tighten';
+    const depth = clamp((coach.depth || 9) - (playoffs ? 1 : 0) - (tight ? 1 : 0), 7, 11);
+    const sTargets = [35, 34, 33, 32, 30].map(m => m + (playoffs ? 2.5 : 0) + (tight ? 1.5 : 0));
     const bTargets = [25, 21, 17, 13, 9, 6, 4, 2];
     const order = starters.concat(bench);
     order.forEach((x, i) => {
@@ -100,9 +101,17 @@
     const H = buildRotation(world, homeTid, opts), A = buildRotation(world, awayTid, opts);
     if (H.players.length < 5 || A.players.length < 5) throw new Error('lineup-short');
     const sides = [H, A];
-    for (const S of sides) { S.score = 0; S.teamFouls = 0; S.onFloor.forEach(x => { x.onFloor = true; x.s.gs = 1; }); S.qScores = []; S.timeouts = 7; }
+    for (const S of sides) { S.score = 0; S.teamFouls = 0; S.onFloor.forEach(x => { x.onFloor = true; x.s.gs = 1; }); S.qScores = []; S.timeouts = 7; S.viol = { steal: 0, badPass: 0, travel: 0, offFoul: 0, shotClock: 0, threeSec: 0, backcourt: 0, def3: 0, goaltend: 0 }; }
+    // v0.29 playoff series adjustments (coach's game plan for this game): double the star, slow down, pressure, small ball, hack-a, tighten
+    const ADJ = opts.adj || {};
+    for (const S of sides) {
+      S.adj = ADJ[S.tid] || null;
+      S.star = S.players.slice().sort((a, b) => b.usage * b.rating - a.usage * a.rating)[0];
+      if (S.adj === 'pressure') S.scheme = 'aggressive';
+      if (S.adj === 'small') S.threeBias = Math.min(1, (S.threeBias || 0.5) + 0.25);
+    }
     const LT = world.league ? world.league.trend : { pace: 1, off: 0, threeLine: 0 };
-    const paceSec = 13.9 * (1.06 - 0.12 * ((H.pace + A.pace) / 2)) / (LT.pace || 1); // league era pace
+    const paceSec = 13.9 * (1.06 - 0.12 * ((H.pace + A.pace) / 2)) / (LT.pace || 1) * (H.adj === 'slow' || A.adj === 'slow' ? 1.08 : 1); // league era pace (a 'slow' plan grinds the game)
     let period = 1, clock = Q_SEC, offense = rng.chance(0.5) ? 0 : 1, possessions = 0;
     const qStart = [0, 0];
     const log = opts.log ? [] : null;
@@ -158,7 +167,8 @@
     }
 
     function pickShooter(O) {
-      return rng.weighted(O.onFloor, x => x.usage * (0.75 + 0.25 * x.energy) * (x.fouls >= 5 ? 0.9 : 1));
+      const D = O === H ? A : H; // a double team takes the ball out of the star's hands
+      return rng.weighted(O.onFloor, x => x.usage * (0.75 + 0.25 * x.energy) * (x.fouls >= 5 ? 0.9 : 1) * (D.adj === 'double' && x === O.star ? 0.8 : 1));
     }
 
     function shotType(x, O, D) {
@@ -186,7 +196,7 @@
         const r = rng.weighted(O.onFloor, x => Math.pow(x.w.orb + 1, 1.8));
         r.s.orb++; return oi;
       }
-      const r = rng.weighted(D.onFloor, x => Math.pow(x.w.drb + 2, 1.8));
+      const r = rng.weighted(D.onFloor, x => Math.pow(x.w.drb + 2, 1.8) * (D.adj === 'small' ? (x.big ? 0.8 : 1) : 1));
       r.s.drb++; return 1 - oi;
     }
 
@@ -197,6 +207,21 @@
       if (clutchTime) dur = Math.max(4, rng.normal(paceSec + 4, 3));
       if (second) dur = Math.max(2, rng.normal(6, 3));
       dur = Math.min(dur, Math.max(1, clock));
+      // Hack-a: the defence fouls the worst free-throw shooter on purpose late in quarters
+      if (D.adj === 'hack' && !second && clock < 150 && period >= 2 && D.teamFouls > 4 && rng.chance(0.4)) {
+        const bad = O.onFloor.slice().sort((a, b) => a.ft - b.ft)[0];
+        if (bad.ft < 62) {
+          const f = rng.weighted(D.onFloor, d => d.starter ? 0.3 : 1);
+          f.fouls++; f.s.pf++; D.teamFouls++; if (f.fouls >= 6) f.out = 'foul';
+          addMinutes(3); gameTime += 3; clock -= 3;
+          freeThrows(oi, bad, 2); return 1 - oi;
+        }
+      }
+      // Defensive three seconds: technical free throw, possession continues
+      if (!second && rng.chance(D.scheme === 'drop' ? 0.006 : 0.004)) {
+        D.viol.def3++;
+        freeThrows(oi, O.onFloor.slice().sort((a, b) => b.ft - a.ft)[0], 1);
+      }
       // Non-shooting foul before a shot
       if (rng.chance(0.075)) {
         const f = rng.weighted(D.onFloor, d => d.w.pf + (100 - d.diq) / 25);
@@ -211,10 +236,21 @@
       // Turnover
       const handler = rng.chance(0.55) ? shooter : rng.weighted(O.onFloor, x => x.usage * x.w.tov);
       const dStl = D.onFloor.reduce((s, d) => s + d.stl + d.perD * 0.5, 0) / 7.5;
-      const pTo = clamp(0.126 * Math.pow(handler.w.tov / 12, 0.6) * (1 + (66 - handler.handle) / 120) * (1 + (dStl - 60) / 160) * (D.scheme === 'aggressive' ? 1.06 : 1), 0.07, 0.22);
+      const dbl = D.adj === 'double' && shooter === O.star;
+      const pTo = clamp(0.126 * Math.pow(handler.w.tov / 12, 0.6) * (1 + (66 - handler.handle) / 120) * (1 + (dStl - 60) / 160) * (D.scheme === 'aggressive' ? 1.06 : 1) * (dbl ? 1.1 : 1), 0.07, 0.24);
       if (rng.chance(pTo)) {
         handler.s.tov++;
-        if (rng.chance(0.6)) { const st = rng.weighted(D.onFloor, d => Math.pow(d.w.stl + 0.3, 1.8)); st.s.stl++; }
+        if (rng.chance(0.6)) { const st = rng.weighted(D.onFloor, d => Math.pow(d.w.stl + 0.3, 1.8)); st.s.stl++; O.viol.steal++; }
+        else {
+          // dead-ball turnovers by type (NBA play-by-play shares, approx.): bad pass out of bounds, travel, offensive foul,
+          // shot clock (more likely on long or late possessions), three seconds (bigs), backcourt/8 seconds (vs pressure)
+          const longP = dur > paceSec + 5 || clutchTime;
+          const wts = { badPass: 0.36, travel: 0.2, offFoul: 0.22 + (handler.big ? 0.06 : 0), shotClock: 0.06 * (longP ? 2.8 : 1), threeSec: handler.big ? 0.07 : 0.02, backcourt: D.scheme === 'aggressive' ? 0.06 : 0.025 };
+          let r = rng.next() * Object.values(wts).reduce((a, b) => a + b, 0), kind = 'badPass';
+          for (const [k, v] of Object.entries(wts)) { if (r < v) { kind = k; break; } r -= v; }
+          O.viol[kind]++;
+          if (kind === 'offFoul') { handler.fouls++; handler.s.pf++; if (handler.fouls >= 6) handler.out = 'foul'; } // charges count as personal fouls, not team fouls
+        }
         return 1 - oi;
       }
       const kind = shotType(shooter, O, D);
@@ -233,6 +269,8 @@
       else if (kind === 'post') { pMake = 0.48 + (shooter.post * e - 68) * 0.005 - (matchup.intD * me - 62) * 0.0028; foulP = 0.15; }
       else { pMake = 0.632 + (shooter.rim * e - 70) * 0.0051 - (rimProt * eff(D.onFloor[0]) - 66) * 0.0035 - (D.scheme === 'drop' ? 0.008 : 0); foulP = 0.198 + (shooter.acc - 70) * 0.002; }
       foulP *= clamp(Math.pow(shooter.w.ftr / 0.26, 0.8), 0.45, 2.2);
+      if (dbl) pMake -= 0.04; else if (D.adj === 'double' && kind === '3') pMake += 0.008; // help leaves shooters open
+      if (O.adj === 'small' && kind === '3') pMake += 0.004;
       pMake = clamp(pMake + ha + clutchAdj + siqAdj + (LT.off || 0) + (kind === '3' ? (LT.threeLine || 0) : 0), 0.12, 0.85); // league rules
       const fouled = rng.chance(foulP);
       if (fouled) {
@@ -240,7 +278,8 @@
         f.fouls++; f.s.pf++; D.teamFouls++;
         if (f.fouls >= 6) f.out = 'foul';
       }
-      const made = rng.chance(fouled ? pMake * 0.55 : pMake);
+      let made = rng.chance(fouled ? pMake * 0.55 : pMake);
+      if (!made && !fouled && kind === 'rim' && rng.chance(0.012)) { made = true; D.viol.goaltend++; } // goaltending: basket counts
       if (fouled && !made) { freeThrows(oi, shooter, pts); return 1 - oi; } // FT miss rebound simplified: possession ends
       shooter.s.fga++; if (pts === 3) shooter.s.tpa++;
       if (made) {
@@ -297,7 +336,7 @@
     for (const x of injuryEvents) G.Injury.injure(world, x.p, rng, { gid: opts.gid });
     const box = sides.map(S => S.players.filter(x => x.s.min > 0 || x.s.gs).map(x => ({ pid: x.id, name: x.p.name, ...x.s, min: Math.round(x.s.min / 6) / 10 })));
     return {
-      home: homeTid, away: awayTid, hs: H.score, as: A.score, ot: Math.max(0, period - 4), poss: possessions,
+      home: homeTid, away: awayTid, hs: H.score, as: A.score, ot: Math.max(0, period - 4), poss: possessions, viol: [H.viol, A.viol], adj: [H.adj, A.adj],
       quarters: [H.qScores, A.qScores], box,
     };
   }

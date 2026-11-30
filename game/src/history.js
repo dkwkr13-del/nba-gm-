@@ -229,6 +229,7 @@
       if (p.tendHist && p.tendHist.length > 5) p.tendHist = p.tendHist.slice(-5);
       if (p.devNotes && p.devNotes.length > 3) p.devNotes = p.devNotes.slice(-3);
       // v0.27 per-FA-period fields lose meaning once the season has passed
+      if (p.glStats) for (const k of Object.keys(p.glStats)) if (Number(k) < world.season - 3) delete p.glStats[k];
       for (const k of ['faMeet', 'faInterest', 'verbal', 'spurnedBy', 'buyoutMkt', 'buyout']) { const v = p[k]; if (v && (v.season == null ? Object.values(v).every(x => x && x.season < world.season) : v.season < world.season)) delete p[k]; }
       if (p.archived) {
         for (const k of ['devNotes', 'source', 'injuryPrior', 'retireNudge', 'mentorFrac', 'devFocusFrac', 'lastTradedFrom', 'prevSalary', 'lastTid', 'rfa', 'birdTid', 'justExpired', 'renounced', 'signedSeason', 'signedDay', 'draftRights', 'pendingMatch', 'overseasSince', 'devFocus', 'birdYears', 'faSeasons', 'acquiredSeason', 'acquiredDay', 'mentor', 'estOvr', 'breakout', 'tenDays', 'hardship', 'ask', 'tradeRequest', 'denied', 'extGoodwill']) delete p[k];

@@ -102,7 +102,7 @@
     const kd = ISSUES[key.k], ki = T.issues[key.k];
     T.log.push({ day: world.day, round: T.round, text: `${T.round}차 협상 — 최대 쟁점 ${kd.label}: 구단 ${kd.fmt(ki.owners)} vs 선수 ${kd.fmt(ki.union)}`, gap: +g.toFixed(2) });
     news(world, `[노사] ${T.round}차 협상 — 격차 ${before.toFixed(1)} → ${g.toFixed(1)}, 최대 쟁점 ${kd.label} (구단 ${kd.fmt(ki.owners)} / 선수 ${kd.fmt(ki.union)})`, { tag: 'league' });
-    if (g < 1.4 * GAPN()) tentative(world);
+    if (g < 1.6 * GAPN()) tentative(world);
     return g;
   }
   function tentative(world) {
@@ -180,7 +180,7 @@
     let lockout = null;
     if (T.status !== 'agreed') {
       const g = gap(T);
-      const games = g > 5 * GAPN() ? 50 : g > 3 * GAPN() ? 66 : 72;
+      const games = g > 5 * GAPN() ? 50 : g > 3 * GAPN() ? 66 : g > 2.2 * GAPN() ? 72 : 82; // a small gap is settled in the summer: off-season lockout, no games lost (1995/1996 style)
       lockout = { season: season + 1, games, startDate: `${season}-12-25`, gap: +g.toFixed(2) };
       T.deal = midpoint(T, 0.5);
       T.status = 'impasse';

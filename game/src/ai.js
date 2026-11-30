@@ -58,6 +58,9 @@
     if (G.Contracts) G.Contracts.daily(world);
     if (G.Waivers) G.Waivers.daily(world);
     if (G.CBATalks) G.CBATalks.daily(world);
+    if (G.Legacy && world.day === world.calendar.allStar) G.Legacy.allStar(world);
+    if (G.Scouts) G.Scouts.reports(world);
+    if (G.GLeague) { G.GLeague.aiManage(world); G.GLeague.daily(world); }
     G.FA.aiExtensions(world);
     // in-season FA: fill short rosters with minimum deals
     if (world.day % 7 === 0) for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) fillRoster(world, tid, 13);
@@ -134,7 +137,7 @@
   function hireBestCoach(world, tid, coachId = null) {
     const rng = G.rngOf(world);
     const t = world.teams[tid];
-    let pool = Object.values(world.coaches).filter(c => !c.tid && !c.retired);
+    let pool = Object.values(world.coaches).filter(c => !c.tid && !c.retired && !(c.availableFrom > world.season));
     while (pool.length < 5) pool.push(G.World.makeCoach(world, rng, {}));
     const c = coachId ? world.coaches[coachId] : pool.sort((a, b) => (b.quality + G.hashNormal('fit', tid, b.id) * 8) - (a.quality + G.hashNormal('fit', tid, a.id) * 8))[0];
     if (!c || c.tid) return null;

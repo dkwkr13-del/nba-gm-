@@ -1,7 +1,7 @@
 // Core utilities: seeded RNG with serializable state, IDs, ledger, helpers.
 (function (G) {
   'use strict';
-  const VERSION = { game: '0.28.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.29.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -752,7 +752,8 @@
     }
     const g = samples(world, p);
     const own = p.tid === observerTid ? 0.6 : 1;
-    return clamp((1.2 + 6 / Math.sqrt(1 + g / 25)) * scoutF * own, 0.8, 9);
+    const pro = G.Scouts && t ? G.Scouts.proSigmaMult(world, observerTid, p) : 1; // pro scouts cover other clubs' players
+    return clamp((1.2 + 6 / Math.sqrt(1 + g / 25)) * scoutF * own * pro, 0.8, 9);
   }
 
   // Observation epoch changes twice a season, so estimates are refreshed (not frozen) but stable within a period.
@@ -765,7 +766,7 @@
     const s = sigma(world, observerTid, p);
     // Persistent team bias (an organisation's taste) + epoch noise
     const bias = G.hashNormal('bias', observerTid, p.id) * s * 0.55 + G.hashNormal('ep', observerTid, p.id, epoch(world)) * s * 0.45;
-    const taste = p.status === 'prospect' && G.Scouts && world.teams[observerTid] ? G.Scouts.biasOf(world, observerTid, p).ovr : 0; // the covering scout's taste
+    const taste = !G.Scouts || !world.teams[observerTid] ? 0 : p.status === 'prospect' ? G.Scouts.biasOf(world, observerTid, p).ovr : G.Scouts.proBias(world, observerTid, p); // the covering scout's taste (v0.29: pro scouts too)
     return clamp(trueOvr(p) + bias + taste, 25, 99);
   }
 
@@ -825,7 +826,7 @@
 (function (G) {
   'use strict';
   const { clamp, ledger, news, nextId } = G.util;
-  const REGIONS = { ncaa: 'NCAA', intl: '해외 리그', pro: 'G리그·OTE·기타' };
+  const REGIONS = { ncaa: 'NCAA', intl: '해외 리그', pro: '프로(NBA·G리그·OTE)' }; // 'pro' scouts also cover NBA players (v0.29)
   const SPECS = { shooting: '슈팅', athletic: '운동능력', defense: '수비', iq: '농구 IQ·플레이메이킹', character: '인성·인터뷰' };
   const SPEC_ATTRS = { shooting: ['mid', 'three', 'ft', 'close'], athletic: ['spd', 'acc', 'vert', 'str', 'sta'], defense: ['perim', 'lat', 'diq', 'intd', 'blk', 'stl'], iq: ['pass', 'handle', 'offball', 'biq', 'siq', 'hus'], character: [] };
   const BIAS = { none: '뚜렷한 성향 없음', upside: '어린 원석 선호(잠재력 과대평가)', production: '대학 생산성 선호(완성형 과대평가)', size: '사이즈 선호(빅맨 과대평가)', skeptic: '해외 유망주 회의적', athletic: '운동능력 과신' };
@@ -886,6 +887,45 @@
       case 'athletic': { const ath = ((p.attrs.spd + p.attrs.vert + p.attrs.acc) / 3 - 60) / 15; return { ovr: ath * 0.8 * m, pot: ath * 1.3 * m }; }
     }
     return { ovr: 0, pot: 0 };
+  }
+
+  // ---- pro scouting (v0.29): scouts assigned to 'pro' also shape how the club sees NBA players (and therefore trades)
+  function proScout(world, tid) { let best = null; for (const s of ensure(world, tid)) if (s.assign === 'pro' && (!best || s.skill > best.skill)) best = s; return best; }
+  function proSigmaMult(world, tid, p) { if (p.tid === tid) return 1; const c = proScout(world, tid); return c ? 1.06 - c.skill * 0.05 : 1.08; }
+  function proBias(world, tid, p) {
+    if (p.tid === tid) return 0; // our own players are seen by the coaches every day
+    const c = proScout(world, tid); if (!c || c.bias === 'none') return 0;
+    const m = c.biasMag * 0.5, big = /C|PF/.test(p.pos || '');
+    switch (c.bias) {
+      case 'upside': return p.age <= 23 ? 1.2 * m : p.age >= 30 ? -0.8 * m : 0;
+      case 'production': { const g = p.stats.filter(s => s.season === world.season && !s.playoffs).reduce((a, s) => a + s.pts, 0); return p.age >= 26 && g > 600 ? 1 * m : 0; }
+      case 'size': return big ? 0.9 * m : -0.3 * m;
+      case 'skeptic': return p.country && p.country !== '미국' && p.country !== 'USA' ? -1 * m : 0;
+      case 'athletic': return (((p.attrs.spd + p.attrs.vert + p.attrs.acc) / 3 - 60) / 15) * 0.6 * m;
+    }
+    return 0;
+  }
+  // Scout report letters: every ~30 days a pro or college scout flags a player our view rates well above the league's
+  function reports(world) {
+    if (!G.Mail || world.phase !== 'regular' || world.day < 20 || world.day % 30 !== 20) return null;
+    const u = world.userTid, sc = ensure(world, u); if (!sc.length) return null;
+    const pro = proScout(world, u);
+    const seen = world.scoutReported && world.scoutReported.season === world.season ? world.scoutReported : (world.scoutReported = { season: world.season, ids: [] });
+    const fresh = x => !seen.ids.includes(x.p.id);
+    const late = world.day > world.calendar.tradeDeadline;
+    if (pro && !late) {
+      const cands = Object.values(world.players).filter(p => p.status === 'active' && p.tid && p.tid !== u && p.age <= 30 && p.attrs).map(p => ({ p, gap: G.Scouting.obsOvr(world, u, p) - G.FA.consensusOvr(world, p) })).filter(x => x.gap >= 3 && fresh(x)).sort((a, b) => b.gap - a.gap).slice(0, 3);
+      seen.ids.push(...cands.map(x => x.p.id));
+      if (cands.length) { G.Mail.send(world, { cat: 'staff', from: { name: pro.name, role: `프로 스카우트 · ${SPECS[pro.spec]}` }, subject: `저평가 선수 보고서 — ${cands.map(x => x.p.name).join(', ')}`, body: [`리그가 보는 것보다 우리 평가가 높은 선수들입니다: ${cands.map(x => `${x.p.name}(${world.teams[x.p.tid].abbr}, 우리 관측이 리그 평균보다 +${x.gap.toFixed(1)})`).join(', ')}.`, biasKnown(world, pro) ? `참고: 제 보고서는 '${BIAS[pro.bias]}' 성향이 있다는 평을 듣습니다.` : '트레이드 시장에서 검토해 볼 만합니다.'] }); return 'pro'; }
+    }
+    const pros = (world.prospects || []).map(id => world.players[id]).filter(p => p && p.status === 'prospect');
+    const amateur = sc.filter(s => s.assign !== 'pro').sort((a, b) => b.skill - a.skill)[0];
+    if (amateur && pros.length) {
+      const cov = pros.filter(p => regionOf(p) === amateur.assign).map(p => ({ p, gap: G.Scouting.obsPotential(world, u, p).est - publicScore(world, p) })).filter(fresh).sort((a, b) => b.gap - a.gap).slice(0, 2);
+      seen.ids.push(...cov.map(x => x.p.id));
+      if (cov.length) { G.Mail.send(world, { cat: 'staff', from: { name: amateur.name, role: `${REGIONS[amateur.assign]} 스카우트` }, subject: `현장 보고서 — ${cov.map(x => x.p.name).join(', ')}`, body: [`${REGIONS[amateur.assign]}에서 눈여겨본 유망주: ${cov.map(x => `${x.p.name}(${x.p.pos}, ${x.p.origin || ''}, 예상 지명 ${projectedRange(world, x.p.id).lo}~${projectedRange(world, x.p.id).hi}순위)`).join(', ')}.`, '언론 순위보다 우리가 높게 봅니다. 시즌 뒤 워크아웃을 잡아 확인해 보시죠.'] }); return 'amateur'; }
+    }
+    return null;
   }
 
   // ---- combine (public): invitations, measurements, medical exams
@@ -1056,7 +1096,7 @@
   // What the club has learned about a scout's taste: visible after two drafts with him.
   function biasKnown(world, s) { return world.season - s.since >= 2; }
 
-  G.Scouts = { REGIONS, SPECS, SPEC_ATTRS, BIAS, regionOf, ensure, coverage, specFactor, sigmaMult, biasOf, combine, limits, used, workout, interview, interviewRaw, characterAdj, mock, projectedRange, publicScore, pool, offseason, poachReply, hire, assign, salaries, biasKnown, ourFirstPick };
+  G.Scouts = { proScout, proSigmaMult, proBias, reports, REGIONS, SPECS, SPEC_ATTRS, BIAS, regionOf, ensure, coverage, specFactor, sigmaMult, biasOf, combine, limits, used, workout, interview, interviewRaw, characterAdj, mock, projectedRange, publicScore, pool, offseason, poachReply, hire, assign, salaries, biasKnown, ourFirstPick };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -1318,7 +1358,7 @@
   function buildRotation(world, tid, opts = {}) {
     const team = world.teams[tid];
     const coach = world.coaches[team.coachId] || { depth: 9, youthTrust: 0.5, vetTrust: 0.5, pace: 0.5, threeBias: 0.5 };
-    const ids = world.teamRoster[tid].filter(id => { const p = world.players[id]; return !(p.injury && p.injury.days > 0) && p.contract && (p.contract.type !== 'twoway' || opts.allowTwoWay !== false); });
+    const ids = world.teamRoster[tid].filter(id => { const p = world.players[id]; return !(p.injury && p.injury.days > 0) && !p.assigned && p.contract && (p.contract.type !== 'twoway' || opts.allowTwoWay !== false); });
     // Emergency depth: if fewer than 8 healthy players, the least-injured players dress (reduced effectiveness via rust).
     if (ids.length < 8) {
       const hurt = world.teamRoster[tid].filter(id => !ids.includes(id)).map(id => world.players[id]).sort((a, b) => (a.injury ? a.injury.days : 0) - (b.injury ? b.injury.days : 0));
@@ -1343,8 +1383,9 @@
     while (starters.length < 5 && pool.length) starters.push(pool.shift());
     const bench = pool;
     const playoffs = !!opts.playoffs;
-    const depth = clamp((coach.depth || 9) - (playoffs ? 1 : 0), 7, 11);
-    const sTargets = [35, 34, 33, 32, 30].map(m => m + (playoffs ? 2.5 : 0));
+    const tight = opts.adj && opts.adj[tid] === 'tighten';
+    const depth = clamp((coach.depth || 9) - (playoffs ? 1 : 0) - (tight ? 1 : 0), 7, 11);
+    const sTargets = [35, 34, 33, 32, 30].map(m => m + (playoffs ? 2.5 : 0) + (tight ? 1.5 : 0));
     const bTargets = [25, 21, 17, 13, 9, 6, 4, 2];
     const order = starters.concat(bench);
     order.forEach((x, i) => {
@@ -1371,9 +1412,17 @@
     const H = buildRotation(world, homeTid, opts), A = buildRotation(world, awayTid, opts);
     if (H.players.length < 5 || A.players.length < 5) throw new Error('lineup-short');
     const sides = [H, A];
-    for (const S of sides) { S.score = 0; S.teamFouls = 0; S.onFloor.forEach(x => { x.onFloor = true; x.s.gs = 1; }); S.qScores = []; S.timeouts = 7; }
+    for (const S of sides) { S.score = 0; S.teamFouls = 0; S.onFloor.forEach(x => { x.onFloor = true; x.s.gs = 1; }); S.qScores = []; S.timeouts = 7; S.viol = { steal: 0, badPass: 0, travel: 0, offFoul: 0, shotClock: 0, threeSec: 0, backcourt: 0, def3: 0, goaltend: 0 }; }
+    // v0.29 playoff series adjustments (coach's game plan for this game): double the star, slow down, pressure, small ball, hack-a, tighten
+    const ADJ = opts.adj || {};
+    for (const S of sides) {
+      S.adj = ADJ[S.tid] || null;
+      S.star = S.players.slice().sort((a, b) => b.usage * b.rating - a.usage * a.rating)[0];
+      if (S.adj === 'pressure') S.scheme = 'aggressive';
+      if (S.adj === 'small') S.threeBias = Math.min(1, (S.threeBias || 0.5) + 0.25);
+    }
     const LT = world.league ? world.league.trend : { pace: 1, off: 0, threeLine: 0 };
-    const paceSec = 13.9 * (1.06 - 0.12 * ((H.pace + A.pace) / 2)) / (LT.pace || 1); // league era pace
+    const paceSec = 13.9 * (1.06 - 0.12 * ((H.pace + A.pace) / 2)) / (LT.pace || 1) * (H.adj === 'slow' || A.adj === 'slow' ? 1.08 : 1); // league era pace (a 'slow' plan grinds the game)
     let period = 1, clock = Q_SEC, offense = rng.chance(0.5) ? 0 : 1, possessions = 0;
     const qStart = [0, 0];
     const log = opts.log ? [] : null;
@@ -1429,7 +1478,8 @@
     }
 
     function pickShooter(O) {
-      return rng.weighted(O.onFloor, x => x.usage * (0.75 + 0.25 * x.energy) * (x.fouls >= 5 ? 0.9 : 1));
+      const D = O === H ? A : H; // a double team takes the ball out of the star's hands
+      return rng.weighted(O.onFloor, x => x.usage * (0.75 + 0.25 * x.energy) * (x.fouls >= 5 ? 0.9 : 1) * (D.adj === 'double' && x === O.star ? 0.8 : 1));
     }
 
     function shotType(x, O, D) {
@@ -1457,7 +1507,7 @@
         const r = rng.weighted(O.onFloor, x => Math.pow(x.w.orb + 1, 1.8));
         r.s.orb++; return oi;
       }
-      const r = rng.weighted(D.onFloor, x => Math.pow(x.w.drb + 2, 1.8));
+      const r = rng.weighted(D.onFloor, x => Math.pow(x.w.drb + 2, 1.8) * (D.adj === 'small' ? (x.big ? 0.8 : 1) : 1));
       r.s.drb++; return 1 - oi;
     }
 
@@ -1468,6 +1518,21 @@
       if (clutchTime) dur = Math.max(4, rng.normal(paceSec + 4, 3));
       if (second) dur = Math.max(2, rng.normal(6, 3));
       dur = Math.min(dur, Math.max(1, clock));
+      // Hack-a: the defence fouls the worst free-throw shooter on purpose late in quarters
+      if (D.adj === 'hack' && !second && clock < 150 && period >= 2 && D.teamFouls > 4 && rng.chance(0.4)) {
+        const bad = O.onFloor.slice().sort((a, b) => a.ft - b.ft)[0];
+        if (bad.ft < 62) {
+          const f = rng.weighted(D.onFloor, d => d.starter ? 0.3 : 1);
+          f.fouls++; f.s.pf++; D.teamFouls++; if (f.fouls >= 6) f.out = 'foul';
+          addMinutes(3); gameTime += 3; clock -= 3;
+          freeThrows(oi, bad, 2); return 1 - oi;
+        }
+      }
+      // Defensive three seconds: technical free throw, possession continues
+      if (!second && rng.chance(D.scheme === 'drop' ? 0.006 : 0.004)) {
+        D.viol.def3++;
+        freeThrows(oi, O.onFloor.slice().sort((a, b) => b.ft - a.ft)[0], 1);
+      }
       // Non-shooting foul before a shot
       if (rng.chance(0.075)) {
         const f = rng.weighted(D.onFloor, d => d.w.pf + (100 - d.diq) / 25);
@@ -1482,10 +1547,21 @@
       // Turnover
       const handler = rng.chance(0.55) ? shooter : rng.weighted(O.onFloor, x => x.usage * x.w.tov);
       const dStl = D.onFloor.reduce((s, d) => s + d.stl + d.perD * 0.5, 0) / 7.5;
-      const pTo = clamp(0.126 * Math.pow(handler.w.tov / 12, 0.6) * (1 + (66 - handler.handle) / 120) * (1 + (dStl - 60) / 160) * (D.scheme === 'aggressive' ? 1.06 : 1), 0.07, 0.22);
+      const dbl = D.adj === 'double' && shooter === O.star;
+      const pTo = clamp(0.126 * Math.pow(handler.w.tov / 12, 0.6) * (1 + (66 - handler.handle) / 120) * (1 + (dStl - 60) / 160) * (D.scheme === 'aggressive' ? 1.06 : 1) * (dbl ? 1.1 : 1), 0.07, 0.24);
       if (rng.chance(pTo)) {
         handler.s.tov++;
-        if (rng.chance(0.6)) { const st = rng.weighted(D.onFloor, d => Math.pow(d.w.stl + 0.3, 1.8)); st.s.stl++; }
+        if (rng.chance(0.6)) { const st = rng.weighted(D.onFloor, d => Math.pow(d.w.stl + 0.3, 1.8)); st.s.stl++; O.viol.steal++; }
+        else {
+          // dead-ball turnovers by type (NBA play-by-play shares, approx.): bad pass out of bounds, travel, offensive foul,
+          // shot clock (more likely on long or late possessions), three seconds (bigs), backcourt/8 seconds (vs pressure)
+          const longP = dur > paceSec + 5 || clutchTime;
+          const wts = { badPass: 0.36, travel: 0.2, offFoul: 0.22 + (handler.big ? 0.06 : 0), shotClock: 0.06 * (longP ? 2.8 : 1), threeSec: handler.big ? 0.07 : 0.02, backcourt: D.scheme === 'aggressive' ? 0.06 : 0.025 };
+          let r = rng.next() * Object.values(wts).reduce((a, b) => a + b, 0), kind = 'badPass';
+          for (const [k, v] of Object.entries(wts)) { if (r < v) { kind = k; break; } r -= v; }
+          O.viol[kind]++;
+          if (kind === 'offFoul') { handler.fouls++; handler.s.pf++; if (handler.fouls >= 6) handler.out = 'foul'; } // charges count as personal fouls, not team fouls
+        }
         return 1 - oi;
       }
       const kind = shotType(shooter, O, D);
@@ -1504,6 +1580,8 @@
       else if (kind === 'post') { pMake = 0.48 + (shooter.post * e - 68) * 0.005 - (matchup.intD * me - 62) * 0.0028; foulP = 0.15; }
       else { pMake = 0.632 + (shooter.rim * e - 70) * 0.0051 - (rimProt * eff(D.onFloor[0]) - 66) * 0.0035 - (D.scheme === 'drop' ? 0.008 : 0); foulP = 0.198 + (shooter.acc - 70) * 0.002; }
       foulP *= clamp(Math.pow(shooter.w.ftr / 0.26, 0.8), 0.45, 2.2);
+      if (dbl) pMake -= 0.04; else if (D.adj === 'double' && kind === '3') pMake += 0.008; // help leaves shooters open
+      if (O.adj === 'small' && kind === '3') pMake += 0.004;
       pMake = clamp(pMake + ha + clutchAdj + siqAdj + (LT.off || 0) + (kind === '3' ? (LT.threeLine || 0) : 0), 0.12, 0.85); // league rules
       const fouled = rng.chance(foulP);
       if (fouled) {
@@ -1511,7 +1589,8 @@
         f.fouls++; f.s.pf++; D.teamFouls++;
         if (f.fouls >= 6) f.out = 'foul';
       }
-      const made = rng.chance(fouled ? pMake * 0.55 : pMake);
+      let made = rng.chance(fouled ? pMake * 0.55 : pMake);
+      if (!made && !fouled && kind === 'rim' && rng.chance(0.012)) { made = true; D.viol.goaltend++; } // goaltending: basket counts
       if (fouled && !made) { freeThrows(oi, shooter, pts); return 1 - oi; } // FT miss rebound simplified: possession ends
       shooter.s.fga++; if (pts === 3) shooter.s.tpa++;
       if (made) {
@@ -1568,7 +1647,7 @@
     for (const x of injuryEvents) G.Injury.injure(world, x.p, rng, { gid: opts.gid });
     const box = sides.map(S => S.players.filter(x => x.s.min > 0 || x.s.gs).map(x => ({ pid: x.id, name: x.p.name, ...x.s, min: Math.round(x.s.min / 6) / 10 })));
     return {
-      home: homeTid, away: awayTid, hs: H.score, as: A.score, ot: Math.max(0, period - 4), poss: possessions,
+      home: homeTid, away: awayTid, hs: H.score, as: A.score, ot: Math.max(0, period - 4), poss: possessions, viol: [H.viol, A.viol], adj: [H.adj, A.adj],
       quarters: [H.qScores, A.qScores], box,
     };
   }
@@ -1700,13 +1779,15 @@
     let remaining = pairs, day = 0;
     const perDay = Math.ceil(pairs.length / (regDays - 12));
     const REG_DAYS = regDays;
+    const cnt = {}; // v0.29: teams behind on games are scheduled first, so records stay comparable (real spread is a few games)
     while (remaining.length && day < 400) {
       const used = new Set(); const rest = []; let n = 0;
+      remaining.sort((x, y) => ((cnt[x[0]] || 0) + (cnt[x[1]] || 0)) - ((cnt[y[0]] || 0) + (cnt[y[1]] || 0)));
       for (const g of remaining) {
         const [h, a] = g;
         const b2b = (last[h] === day - 1) || (last[a] === day - 1);
         if (n < perDay && !used.has(h) && !used.has(a) && (!b2b || rng.chance(0.25) || day > REG_DAYS - 10)) {
-          used.add(h); used.add(a); last[h] = day; last[a] = day; n++;
+          used.add(h); used.add(a); last[h] = day; last[a] = day; n++; cnt[h] = (cnt[h] || 0) + 1; cnt[a] = (cnt[a] || 0) + 1;
           sched.push({ gid: `G${world.season}-${sched.length + 1}`, day, home: h, away: a, played: false });
         } else rest.push(g);
       }
@@ -1740,6 +1821,15 @@
         s.min = Math.round(s.min * 10) / 10;
       }
     }
+    // team season extras (v0.29): violations, possessions — feed the advanced stats page
+    if (g.viol) {
+      const ex = world.teamExtras = world.teamExtras || {};
+      const key = `${world.season}${playoffs ? 'P' : ''}`;
+      const bySeason = ex[key] = ex[key] || {};
+      [g.home, g.away].forEach((tid, i) => { const e = bySeason[tid] = bySeason[tid] || { gp: 0, poss: 0, viol: {} }; e.gp++; e.poss += g.poss / 2; for (const [k, v] of Object.entries(g.viol[i])) e.viol[k] = (e.viol[k] || 0) + v; });
+      for (const k of Object.keys(ex)) if (parseInt(k, 10) < world.season - 2) delete ex[k]; // keep three seasons
+    }
+    if (playoffs && g.adj) res.adj = g.adj;
     const errs = G.Match.checkGame(g);
     if (errs.length) { world.validation = world.validation || []; world.validation.push({ gid: sched.gid, errs }); }
     if (!playoffs) {
@@ -1865,9 +1955,13 @@
       const home = hiHome ? s.hi : s.lo, away = hiHome ? s.lo : s.hi;
       const gid = `PO${world.season}-R${rIdx + 1}-${s.hi}-${s.lo}-${gn + 1}`;
       const sched = { gid, day: world.day, home, away, played: false };
-      const g = G.Match.simGame(world, home, away, { gid, playoffs: true });
+      s.adj = s.adj || {};
+      const g = G.Match.simGame(world, home, away, { gid, playoffs: true, adj: s.adj });
       recordGame(world, g, sched, true);
       const hw = g.hs > g.as; const winner = hw ? home : away;
+      // series chess: the loser's coach changes the plan (the user's own plan is the user's call)
+      const loser = winner === home ? away : home;
+      for (const tid of [s.hi, s.lo]) if (tid !== world.userTid) { const k = aiAdjust(world, s, tid, tid === s.hi ? s.lo : s.hi, tid === loser); if (k !== s.adj[tid]) { s.adj[tid] = k; (s.adjLog = s.adjLog || []).push({ g: gn + 2, tid, key: k }); } }
       s.w[winner === s.hi ? 0 : 1]++; s.games.push(gid);
       if (s.w[0] === 4 || s.w[1] === 4) {
         s.winner = s.w[0] === 4 ? s.hi : s.lo;
@@ -1890,6 +1984,40 @@
     return 'continue';
   }
 
+  // ---- playoff series adjustments (v0.29)
+  const ADJUST = { double: '스타 더블팀', slow: '템포 늦추기', pressure: '압박 수비', small: '스몰 라인업', hack: '핵어(약한 자유투 파울)', tighten: '로테이션 축소' };
+  function aiAdjust(world, s, tid, opp, lost) {
+    const cur = s.adj[tid] || null;
+    if (!lost) return cur; // winning plan stays
+    const coach = world.coaches[world.teams[tid].coachId] || { quality: 55 };
+    const ov = id => G.Scouting.obsOvr(world, tid, world.players[id]);
+    const oppTop = world.teamRoster[opp].filter(id => !(world.players[id].injury && world.players[id].injury.days > 0)).map(id => ({ id, o: ov(id) })).sort((a, b) => b.o - a.o);
+    const oppStarters = oppTop.slice(0, 5).map(x => world.players[x.id]);
+    const cands = [];
+    if (oppTop.length > 1 && oppTop[0].o - oppTop[1].o >= 5) cands.push(['double', 3]);
+    if (oppStarters.some(p => p.attrs && p.attrs.ft < 55)) cands.push(['hack', 2]);
+    if (G.Value.teamRating(world, tid) < G.Value.teamRating(world, opp)) cands.push(['slow', 2]);
+    cands.push(['pressure', 1.5], ['tighten', 1.5], ['small', 1]);
+    // better coaches pick the matchup-specific answer more often
+    const sharp = (coach.quality || 55) / 100;
+    const pick = G.hash01('adj', s.hi, s.lo, tid, s.w[0] + s.w[1], world.season);
+    const sorted = cands.filter(c => c[0] !== cur).sort((a, b) => b[1] - a[1]);
+    return pick < sharp ? sorted[0][0] : sorted[Math.min(sorted.length - 1, 1 + Math.floor(pick * (sorted.length - 1)))][0];
+  }
+  function userSeries(world) {
+    const po = world.playoffs; if (!po || world.phase !== 'playoffs') return null;
+    const round = po.rounds[po.rounds.length - 1];
+    return round.find(s => !s.winner && (s.hi === world.userTid || s.lo === world.userTid)) || null;
+  }
+  function setAdjust(world, key) {
+    const s = userSeries(world); if (!s) return { ok: false, error: '진행 중인 우리 시리즈가 없습니다.' };
+    if (key && !ADJUST[key]) return { ok: false, error: '알 수 없는 조정입니다.' };
+    s.adj = s.adj || {}; s.adj[world.userTid] = key || null;
+    (s.adjLog = s.adjLog || []).push({ g: s.w[0] + s.w[1] + 1, tid: world.userTid, key: key || null });
+    world.decisions.push({ season: world.season, day: world.day, kind: 'series-adjust', text: `플레이오프 ${s.w[0] + s.w[1] + 1}차전 전술: ${key ? ADJUST[key] : '기본'}` });
+    return { ok: true };
+  }
+
   // Team season totals (from player lines) for team stat pages and validation.
   function teamTotals(world, tid, season = world.season, playoffs = false) {
     const tot = { gp: 0, pts: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, orb: 0, drb: 0, ast: 0, stl: 0, blk: 0, tov: 0 };
@@ -1899,7 +2027,7 @@
     return tot;
   }
 
-  G.Season = { genericPairs, setupCalendar, makeSchedule, dateOf, simDay, recordGame, standings, startPlayoffs, runPlayIn, simPlayoffDay, regularSeasonOver, teamTotals, statLine, emptyLine };
+  G.Season = { ADJUST, aiAdjust, userSeries, setAdjust, genericPairs, setupCalendar, makeSchedule, dateOf, simDay, recordGame, standings, startPlayoffs, runPlayIn, simPlayoffDay, regularSeasonOver, teamTotals, statLine, emptyLine };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -2170,7 +2298,9 @@
     // minutes played last season: playing time helps young players
     const line = p.stats.filter(s => s.season === world.season && !s.playoffs);
     const poMin = p.stats.filter(s => s.season === world.season && s.playoffs).reduce((x, s) => x + s.min, 0);
-    const min = line.reduce((s, x) => s + x.min, 0);
+    const gl = p.glStats && p.glStats[world.season];
+    const nbaMin = line.reduce((s, x) => s + x.min, 0);
+    const min = nbaMin + (gl && nbaMin < 1500 ? Math.min(gl.min * 0.4, 1500 - nbaMin) : 0); // G League minutes stand in (at 40%) only for players short of NBA minutes
     const minF = age <= 24 ? clamp(0.75 + min / 2400, 0.75, 1.25) : 1;
     const work = (p.personality.work - 50) / 100;
     // GM decisions from the mailbox: an individual training plan (scaled by work ethic) and a veteran mentor on the roster
@@ -2233,6 +2363,7 @@
     p.status = 'retired'; p.retired = world.season; p.lastTid = team || p.lastTid; p.tid = null;
     const totals = careerTotals(p);
     ledger(world, 'retire', { pid: p.id, reason });
+    if (G.Legacy) G.Legacy.onRetire(world, p); // retired numbers, coaching path
     if (totals.gp > 400 || totals.pts > 10000) news(world, `${p.name} 은퇴 (${p.age}세) — 통산 ${totals.gp}경기 ${totals.pts}득점`, { tag: 'retire' });
     // Hall of Fame (simplified achievement score)
     const allNba = p.awards.filter(a => /All-NBA|MVP|파이널 MVP/.test(a.award)).length;
@@ -4295,7 +4426,8 @@
       lockout.lostGames = 82 - lockout.games;
       lg.lockout = lockout; lg.lockouts.push({ ...lockout });
       ledger(world, 'lockout', { lockoutSeason: lockout.season, games: lockout.games, lostGames: lockout.lostGames, startDate: lockout.startDate });
-      news(world, `[노사] 직장폐쇄 — 협상 결렬로 ${lbl(lockout.season)} 시즌 개막 연기, ${lockout.games}경기 단축 시즌(${lockout.lostGames}경기 취소). 연봉·구단 수입은 경기 수에 비례해 감소합니다.`, { tag: 'league', important: true });
+      if (lockout.games >= 82) news(world, `[노사] 오프시즌 직장폐쇄 — FA·트레이드 동결 후 개막 전 타결, ${lbl(lockout.season)} 시즌은 82경기 정상 진행`, { tag: 'league', important: true });
+      else news(world, `[노사] 직장폐쇄 — 협상 결렬로 ${lbl(lockout.season)} 시즌 개막 연기, ${lockout.games}경기 단축 시즌(${lockout.lostGames}경기 취소). 연봉·구단 수입은 경기 수에 비례해 감소합니다.`, { tag: 'league', important: true });
     }
     lg.cbaHistory.push({ ...c, replaced: season });
     lg.cba = deal;
@@ -4702,7 +4834,7 @@
     const kd = ISSUES[key.k], ki = T.issues[key.k];
     T.log.push({ day: world.day, round: T.round, text: `${T.round}차 협상 — 최대 쟁점 ${kd.label}: 구단 ${kd.fmt(ki.owners)} vs 선수 ${kd.fmt(ki.union)}`, gap: +g.toFixed(2) });
     news(world, `[노사] ${T.round}차 협상 — 격차 ${before.toFixed(1)} → ${g.toFixed(1)}, 최대 쟁점 ${kd.label} (구단 ${kd.fmt(ki.owners)} / 선수 ${kd.fmt(ki.union)})`, { tag: 'league' });
-    if (g < 1.4 * GAPN()) tentative(world);
+    if (g < 1.6 * GAPN()) tentative(world);
     return g;
   }
   function tentative(world) {
@@ -4780,7 +4912,7 @@
     let lockout = null;
     if (T.status !== 'agreed') {
       const g = gap(T);
-      const games = g > 5 * GAPN() ? 50 : g > 3 * GAPN() ? 66 : 72;
+      const games = g > 5 * GAPN() ? 50 : g > 3 * GAPN() ? 66 : g > 2.2 * GAPN() ? 72 : 82; // a small gap is settled in the summer: off-season lockout, no games lost (1995/1996 style)
       lockout = { season: season + 1, games, startDate: `${season}-12-25`, gap: +g.toFixed(2) };
       T.deal = midpoint(T, 0.5);
       T.status = 'impasse';
@@ -5298,6 +5430,7 @@
   const chem = (w, d, days = 30) => { const t = w.teams[w.userTid]; t.chemBonus = { v: Math.max(-8, Math.min(8, ((t.chemBonus && t.chemBonus.until >= w.day && t.chemBonus.season === w.season) ? t.chemBonus.v : 0) + d)), season: w.season, until: w.day + days }; if (G.People) G.People.chemistry(w, w.userTid); };
   const ourRoster = w => w.teamRoster[w.userTid].map(id => w.players[id]);
   Object.assign(HANDLERS, {
+    jersey(world, m, key) { return G.Legacy ? G.Legacy.jerseyReply(world, m, key) : ''; },
     'lockout-staff'(world, m, key) {
       const t = world.teams[world.userTid], o = t.owner || { taxTolerance: 0.5 };
       if (key === 'A') { t.finances.cash -= 3e6; const d = o.taxTolerance >= 0.5 ? 1 : -1; world.gm.ownerTrust = clampT(world.gm.ownerTrust + d); return `직원들이 고마워합니다. 구단주 신뢰 ${d > 0 ? '+1' : '−1'} (현금 −$3M)`; }
@@ -6186,6 +6319,157 @@
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
+// G League (v0.29, lightweight): affiliates, assignments and recalls, two-way and affiliate players' G League games,
+// Exhibit 10 camp deals that turn into affiliate players, and an affiliate standings table. G League minutes count
+// (at 40%, for players short of NBA minutes) towards the playing-time factor of young players' development.
+// Real rules used: assignment for players with ≤3 years of service (veterans only with consent); Exhibit 10 = one-year
+// minimum, non-guaranteed camp deal, up to 6 per team, convertible to two-way; if waived and he joins the affiliate for
+// 60+ days he earns a bonus (up to $77.5K in 2023-24; simulated with the same figure).
+(function (G) {
+  'use strict';
+  const { clamp, ledger, news, nextId, fmtM } = G.util;
+  const CBA = G.CBA;
+  const EX10_MAX = 6, EX10_BONUS = 77500, GAME_P = 50 / 172;
+
+  function affName(world, tid) { const t = world.teams[tid]; const city = (t.name || t.abbr).split(' ').slice(0, -1).join(' ') || t.abbr; return `${city} G리그`; }
+  function eligible(world, tid, p) {
+    if (!p || p.tid !== tid || !p.contract) return { ok: false, why: '우리 선수가 아닙니다.' };
+    if (p.injury && p.injury.days > 0) return { ok: false, why: '부상 중입니다.' };
+    if ((p.yos || 0) > 3) {
+      const ego = (p.personality && p.personality.ego) || 50;
+      if (ego > 55 || p.age >= 27) return { ok: false, why: '4년차 이상 베테랑은 본인 동의가 필요합니다 — 거절했습니다.' };
+    }
+    return { ok: true };
+  }
+  function assign(world, tid, pid) {
+    if (!['regular', 'preseason'].includes(world.phase)) return { ok: false, error: 'G리그 어사인먼트는 시즌 중에만 가능합니다.' };
+    const p = world.players[pid], e = eligible(world, tid, p);
+    if (!e.ok) return { ok: false, error: e.why };
+    if (p.assigned) return { ok: false, error: '이미 G리그에 있습니다.' };
+    p.assigned = { tid, since: world.day, season: world.season };
+    ledger(world, 'gl-assign', { pid, tid });
+    if (tid === world.userTid) world.decisions.push({ season: world.season, day: world.day, kind: 'gleague', text: `${p.name} G리그 어사인 (${affName(world, tid)})` });
+    return { ok: true };
+  }
+  function recall(world, tid, pid) {
+    const p = world.players[pid];
+    if (!p || !p.assigned || p.assigned.tid !== tid) return { ok: false, error: 'G리그에 보낸 선수가 아닙니다.' };
+    p.assigned = null;
+    ledger(world, 'gl-recall', { pid, tid });
+    if (tid === world.userTid) world.decisions.push({ season: world.season, day: world.day, kind: 'gleague', text: `${p.name} 콜업(복귀)` });
+    return { ok: true };
+  }
+  // Players who suit up for a club's affiliate today
+  function affiliateRoster(world, tid) {
+    const out = [];
+    for (const id of world.teamRoster[tid] || []) { const p = world.players[id]; if (p && (p.assigned && p.assigned.tid === tid || p.contract.type === 'twoway')) out.push(p); }
+    for (const id of world.freeAgents) { const p = world.players[id]; if (p && p.status === 'fa' && p.gl && p.gl.tid === tid && p.gl.season === world.season) out.push(p); }
+    return out;
+  }
+  function glLine(world, p, minutes, day) {
+    const a = p.attrs, o = G.Players.ovrOf(a), n = k => G.hashNormal('gl', p.id, world.season, day, k);
+    const lvl = o - 50; // G League level ≈ 50 OVR
+    const per36 = { pts: clamp(10 + lvl * 0.7 + n('p') * 4, 2, 40), reb: clamp(3 + (a.dreb + a.oreb - 80) * 0.06 + n('r') * 1.5, 1, 18), ast: clamp(1.5 + (a.pass - 45) * 0.08 + n('a') * 1.2, 0, 12) };
+    const f = minutes / 36;
+    return { min: minutes, pts: Math.round(per36.pts * f), reb: Math.round(per36.reb * f), ast: Math.round(per36.ast * f) };
+  }
+  function daily(world) {
+    if (world.phase !== 'regular') return;
+    const gl = world.gleague = world.gleague || { seasons: {} };
+    const S = gl.seasons[world.season] = gl.seasons[world.season] || { standings: {} };
+    for (const tid of Object.keys(world.teams)) {
+      if (G.hash01('glgame', tid, world.season, world.day) > GAME_P) continue;
+      const ros = affiliateRoster(world, tid).filter(p => !(p.injury && p.injury.days > 0));
+      // affiliate team result: strength of who plays vs a G League average side
+      const top = ros.map(p => G.Players.ovrOf(p.attrs)).sort((a, b) => b - a).slice(0, 8);
+      const str = top.length ? top.reduce((a, b) => a + b, 0) / top.length : 48;
+      const st = S.standings[tid] = S.standings[tid] || { w: 0, l: 0 };
+      if (G.hash01('glres', tid, world.season, world.day) < clamp(0.5 + (str - 53) * 0.03, 0.15, 0.85)) st.w++; else st.l++;
+      ros.sort((a, b) => G.Players.ovrOf(b.attrs) - G.Players.ovrOf(a.attrs));
+      ros.forEach((p, i) => {
+        const mins = clamp(36 - i * 3.2 + G.hashNormal('glmin', p.id, world.day) * 3, 8, 40);
+        const l = glLine(world, p, Math.round(mins), world.day);
+        const tot = (p.glStats = p.glStats || {})[world.season] = p.glStats[world.season] || { gp: 0, min: 0, pts: 0, reb: 0, ast: 0, tid };
+        tot.gp++; for (const k of ['min', 'pts', 'reb', 'ast']) tot[k] += l[k];
+      });
+    }
+  }
+  // AI: send young non-rotation players down, bring them back when injuries thin the roster
+  function aiManage(world) {
+    if (world.phase !== 'regular' || world.day % 7 !== 2) return;
+    for (const tid of Object.keys(world.teams)) {
+      if (tid === world.userTid) continue;
+      const ros = world.teamRoster[tid].map(id => world.players[id]);
+      const healthy = ros.filter(p => !(p.injury && p.injury.days > 0) && !p.assigned && p.contract.type !== 'twoway').length;
+      if (healthy < 11) { for (const p of ros.filter(p => p.assigned)) recall(world, tid, p.id); continue; }
+      const order = ros.filter(p => p.contract.type !== 'twoway').map(p => ({ p, o: G.Scouting.obsOvr(world, tid, p) })).sort((a, b) => b.o - a.o);
+      order.slice(11).forEach(({ p }) => { if (!p.assigned && p.age <= 23 && (p.yos || 0) <= 3 && healthy > 12 && eligible(world, tid, p).ok) assign(world, tid, p.id); });
+    }
+  }
+
+  // ---- Exhibit 10 (camp deals)
+  function ex10List(world, tid) { return Object.values(world.players).filter(p => p.status === 'camp' && p.camp && p.camp.tid === tid); }
+  function signEx10(world, tid, pid) {
+    if (world.phase !== 'freeagency' && world.phase !== 'preseason') return { ok: false, error: 'Exhibit 10은 오프시즌(캠프 전)에만 가능합니다.' };
+    const p = world.players[pid];
+    if (!p || p.status !== 'fa') return { ok: false, error: 'FA 선수가 아닙니다.' };
+    if (G.FA.frozen && G.FA.frozen(world)) return { ok: false, error: '직장폐쇄 중에는 계약할 수 없습니다.' };
+    if (ex10List(world, tid).length >= EX10_MAX) return { ok: false, error: `Exhibit 10은 구단당 ${EX10_MAX}명까지입니다.` };
+    if ((p.yos || 0) > 3 || p.age > 27) return { ok: false, error: 'Exhibit 10 대상(젊은 선수·NBA 경력 3년 이하)이 아닙니다.' };
+    if (G.FA.consensusOvr(world, p) > 66 && G.hash01('ex10no', p.id, tid) < 0.7) return { ok: false, error: `${p.name} 측: 보장 계약을 원합니다(캠프 계약 거절).` };
+    world.freeAgents = world.freeAgents.filter(id => id !== pid);
+    p.status = 'camp'; p.camp = { tid, season: world.season };
+    ledger(world, 'ex10', { pid, tid });
+    if (tid === world.userTid) world.decisions.push({ season: world.season, day: world.day, kind: 'ex10', text: `${p.name} Exhibit 10 캠프 계약` });
+    return { ok: true };
+  }
+  // camp decision for one player: 'standard' | 'twoway' | 'affiliate'
+  function campDecide(world, pid, choice) {
+    const p = world.players[pid]; if (!p || p.status !== 'camp') return { ok: false, error: '캠프 선수가 아닙니다.' };
+    const tid = p.camp.tid, season = world.season;
+    p.status = 'fa'; if (!world.freeAgents.includes(pid)) world.freeAgents.push(pid);
+    if (choice === 'standard' || choice === 'twoway') {
+      const o = { id: nextId(world, 'O'), pid, tid, salaries: [choice === 'twoway' ? CBA.rules(world, season).twoWay : CBA.minSalary(world, p.yos || 0, season)], years: choice === 'twoway' ? 2 : 1, startSeason: season, type: choice === 'twoway' ? 'twoway' : 'min', status: 'pending', day: world.day, faDay: world.faDay || 0, season };
+      if (choice === 'twoway') o.salaries = [o.salaries[0], o.salaries[0]];
+      world.offers[o.id] = o;
+      if (G.FA.sign(world, o)) { p.camp = null; ledger(world, 'ex10-convert', { pid, tid, to: choice }); return { ok: true, text: `${p.name} ${choice === 'twoway' ? '투웨이' : '정규'} 계약 전환` }; }
+      p.status = 'camp'; world.freeAgents = world.freeAgents.filter(id => id !== pid);
+      return { ok: false, error: (o.errors || ['계약 불가']).join(' ') };
+    }
+    // waived → joins the affiliate, earns the bonus
+    p.camp = null; p.gl = { tid, season, bonus: EX10_BONUS };
+    world.teams[tid].finances.cash -= EX10_BONUS;
+    ledger(world, 'ex10-affiliate', { pid, tid });
+    return { ok: true, text: `${p.name} 방출 → ${affName(world, tid)} 합류 (보너스 ${fmtM(EX10_BONUS)})` };
+  }
+  // Start of the regular season: every remaining camp player is decided (AI by value; the user's default is the affiliate).
+  function campCuts(world) {
+    for (const p of Object.values(world.players).filter(x => x.status === 'camp' && x.camp)) {
+      const tid = p.camp.tid;
+      if (tid === world.userTid) { campDecide(world, p.id, 'affiliate'); continue; }
+      const rc = CBA.rosterCounts(world, tid), o = G.Scouting.obsOvr(world, tid, p);
+      const worst = world.teamRoster[tid].map(id => world.players[id]).filter(q => q.contract.type !== 'twoway').map(q => G.Scouting.obsOvr(world, tid, q)).sort((a, b) => a - b)[0] || 0;
+      if (rc.standard < 15 && o >= worst - 1) campDecide(world, p.id, 'standard');
+      else if (rc.twoWay < 3 && (p.yos || 0) <= 3) campDecide(world, p.id, 'twoway');
+      else campDecide(world, p.id, 'affiliate');
+    }
+  }
+  function aiEx10(world) {
+    const pool = world.freeAgents.map(id => world.players[id]).filter(p => p && p.status === 'fa' && (p.yos || 0) <= 2 && p.age <= 25 && p.attrs).map(p => ({ p, c: G.FA.consensusOvr(world, p) })).filter(x => x.c >= 46 && x.c <= 63).sort((a, b) => b.c - a.c);
+    let i = 0;
+    for (const tid of Object.keys(world.teams)) {
+      if (tid === world.userTid) continue;
+      const n = 1 + Math.floor(G.hash01('ex10n', tid, world.season) * 3);
+      for (let k = 0; k < n && i < pool.length; k++, i++) signEx10(world, tid, pool[i].p.id);
+    }
+  }
+  // a signing elsewhere ends affiliate status (handled lazily: gl only counts while the player is a free agent)
+  function affiliatePlayers(world, tid) { return world.freeAgents.map(id => world.players[id]).filter(p => p && p.status === 'fa' && p.gl && p.gl.tid === tid && p.gl.season === world.season); }
+
+  G.GLeague = { EX10_MAX, EX10_BONUS, affName, eligible, assign, recall, affiliateRoster, daily, aiManage, ex10List, signEx10, campDecide, campCuts, aiEx10, affiliatePlayers };
+})(globalThis.NBAGM = globalThis.NBAGM || {});
+
+;
 // Independent team AI (strategy, roster management, coach hiring/firing) and owner model (goals, GM evaluation, firing).
 (function (G) {
   'use strict';
@@ -6246,6 +6530,9 @@
     if (G.Contracts) G.Contracts.daily(world);
     if (G.Waivers) G.Waivers.daily(world);
     if (G.CBATalks) G.CBATalks.daily(world);
+    if (G.Legacy && world.day === world.calendar.allStar) G.Legacy.allStar(world);
+    if (G.Scouts) G.Scouts.reports(world);
+    if (G.GLeague) { G.GLeague.aiManage(world); G.GLeague.daily(world); }
     G.FA.aiExtensions(world);
     // in-season FA: fill short rosters with minimum deals
     if (world.day % 7 === 0) for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) fillRoster(world, tid, 13);
@@ -6322,7 +6609,7 @@
   function hireBestCoach(world, tid, coachId = null) {
     const rng = G.rngOf(world);
     const t = world.teams[tid];
-    let pool = Object.values(world.coaches).filter(c => !c.tid && !c.retired);
+    let pool = Object.values(world.coaches).filter(c => !c.tid && !c.retired && !(c.availableFrom > world.season));
     while (pool.length < 5) pool.push(G.World.makeCoach(world, rng, {}));
     const c = coachId ? world.coaches[coachId] : pool.sort((a, b) => (b.quality + G.hashNormal('fit', tid, b.id) * 8) - (a.quality + G.hashNormal('fit', tid, a.id) * 8))[0];
     if (!c || c.tid) return null;
@@ -6731,6 +7018,7 @@
       if (p.tendHist && p.tendHist.length > 5) p.tendHist = p.tendHist.slice(-5);
       if (p.devNotes && p.devNotes.length > 3) p.devNotes = p.devNotes.slice(-3);
       // v0.27 per-FA-period fields lose meaning once the season has passed
+      if (p.glStats) for (const k of Object.keys(p.glStats)) if (Number(k) < world.season - 3) delete p.glStats[k];
       for (const k of ['faMeet', 'faInterest', 'verbal', 'spurnedBy', 'buyoutMkt', 'buyout']) { const v = p[k]; if (v && (v.season == null ? Object.values(v).every(x => x && x.season < world.season) : v.season < world.season)) delete p[k]; }
       if (p.archived) {
         for (const k of ['devNotes', 'source', 'injuryPrior', 'retireNudge', 'mentorFrac', 'devFocusFrac', 'lastTradedFrom', 'prevSalary', 'lastTid', 'rfa', 'birdTid', 'justExpired', 'renounced', 'signedSeason', 'signedDay', 'draftRights', 'pendingMatch', 'overseasSince', 'devFocus', 'birdYears', 'faSeasons', 'acquiredSeason', 'acquiredDay', 'mentor', 'estOvr', 'breakout', 'tenDays', 'hardship', 'ask', 'tradeRequest', 'denied', 'extGoodwill']) delete p[k];
@@ -6772,6 +7060,165 @@
   }
 
   G.History = { milestones, MILESTONES, compact, realismReport, perGame, seasonLines, awards, finals, finances, archiveSeason, leaders, impact, avgAge, avgOvr, leaguePPG };
+})(globalThis.NBAGM = globalThis.NBAGM || {});
+
+;
+// Advanced stats (v0.29): team ratings per 100 possessions, four factors, violations; player TS/eFG/USG/AST/TRB/STL/BLK/TOV%,
+// Game Score per 36 and on-court +/- per 100. Formulas follow Basketball-Reference's definitions, with league averages
+// standing in for opponent totals the box score does not keep.
+(function (G) {
+  'use strict';
+  const div = (a, b) => b > 0 ? a / b : 0;
+  function teamRows(world, season = world.season, playoffs = false) {
+    const ex = ((world.teamExtras || {})[`${season}${playoffs ? 'P' : ''}`]) || {};
+    const st = world.standingsCache || {};
+    const rows = Object.keys(world.teams).map(tid => {
+      const t = G.Season.teamTotals(world, tid, season, playoffs), e = ex[tid] || { gp: 0, poss: 0, viol: {} };
+      const gp = e.gp || t.gp || 0; const poss = t.fga + 0.44 * t.fta - t.orb + t.tov; // standard estimate (the engine counts putbacks as new trips)
+      const s = st[tid] || {}; const pa = playoffs ? null : s.pa;
+      const v = e.viol || {};
+      return { tid, gp, poss, pace: div(poss, gp), ortg: div(t.pts, poss) * 100, drtg: pa != null ? div(pa, poss) * 100 : null,
+        efg: div(t.fgm + 0.5 * t.tpm, t.fga), tovp: div(t.tov, t.fga + 0.44 * t.fta + t.tov), orb: t.orb, drb: t.drb, ftr: div(t.ftm, t.fga), tpar: div(t.tpa, t.fga),
+        ts: div(t.pts, 2 * (t.fga + 0.44 * t.fta)), viol: v, t };
+    }).filter(r => r.gp > 0);
+    // offensive rebound % needs the opponents' defensive rebounds: league average stands in
+    const lgDrb = div(rows.reduce((a, r) => a + r.drb / r.gp, 0), rows.length), lgOrb = div(rows.reduce((a, r) => a + r.orb / r.gp, 0), rows.length);
+    for (const r of rows) { r.orbp = div(r.orb / r.gp, r.orb / r.gp + lgDrb); r.drbp = div(r.drb / r.gp, r.drb / r.gp + lgOrb); r.net = r.drtg != null ? r.ortg - r.drtg : null; }
+    return rows;
+  }
+  function playerRows(world, season = world.season, opts = {}) {
+    const lines = G.History.seasonLines(world, season).filter(x => x.s.gp >= (opts.minGp || 5) && x.s.min >= (opts.minMin || 100));
+    const teams = {}; for (const r of teamRows(world, season)) teams[r.tid] = r;
+    const lg = Object.values(teams); const lgTrb = div(lg.reduce((a, r) => a + (r.orb + r.drb) / r.gp, 0), lg.length), lgPoss = div(lg.reduce((a, r) => a + r.pace, 0), lg.length), lgFga = div(lg.reduce((a, r) => a + r.t.fga / r.gp, 0), lg.length), lgTpa = div(lg.reduce((a, r) => a + r.t.tpa / r.gp, 0), lg.length);
+    return lines.map(x => {
+      const s = x.s, T = teams[s.tid]; if (!T) return null;
+      const tmMp = T.gp * 240, mp = s.min, share = div(mp, tmMp / 5), t = T.t;
+      const trb = s.orb + s.drb;
+      const gmsc = s.pts + 0.4 * s.fgm - 0.7 * s.fga - 0.4 * (s.fta - s.ftm) + 0.7 * s.orb + 0.3 * s.drb + s.stl + 0.7 * s.ast + 0.7 * s.blk - 0.4 * s.pf - s.tov;
+      return {
+        p: x.p, tid: s.tid, gp: s.gp, mpg: div(mp, s.gp),
+        ts: div(s.pts, 2 * (s.fga + 0.44 * s.fta)), efg: div(s.fgm + 0.5 * s.tpm, s.fga),
+        usg: 100 * div((s.fga + 0.44 * s.fta + s.tov) * (tmMp / 5), mp * (t.fga + 0.44 * t.fta + t.tov)),
+        astp: 100 * div(s.ast, share * t.fgm - s.fgm),
+        trbp: 100 * div(trb * (tmMp / 5), mp * (lgTrb * T.gp * 2)),
+        stlp: 100 * div(s.stl * (tmMp / 5), mp * lgPoss * T.gp),
+        blkp: 100 * div(s.blk * (tmMp / 5), mp * (lgFga - lgTpa) * T.gp),
+        tovp: 100 * div(s.tov, s.fga + 0.44 * s.fta + s.tov),
+        gmsc36: div(gmsc, mp) * 36, pm100: div(s.pm, mp) * 48 * 100 / Math.max(1, lgPoss),
+      };
+    }).filter(Boolean);
+  }
+  G.AdvStats = { teamRows, playerRows };
+})(globalThis.NBAGM = globalThis.NBAGM || {});
+
+;
+// History finishing touches (v0.29): All-Star selection and game, retired jersey numbers, retired players becoming coaches.
+// Real-world shape: All-Stars are 12 per conference (5 starters by fan/player/media vote: 2 backcourt + 3 frontcourt;
+// 7 reserves by the coaches). Clubs retire numbers of franchise icons; many coaches are former players who first spend
+// a few years as assistants.
+(function (G) {
+  'use strict';
+  const { clamp, ledger, news } = G.util;
+
+  const isGuard = p => /PG|SG/.test(p.pos.split('/')[0]);
+  function jersey(world, p) {
+    if (p.jersey == null) p.jersey = [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 30, 32, 33, 34, 35, 41, 44, 50, 55][Math.floor(G.hash01('jersey', p.id) * 30)];
+    return p.jersey;
+  }
+  function score(world, x) {
+    const pg = x.pg, st = (world.standingsCache || {})[x.s.tid] || { w: 1, l: 1 };
+    const wp = st.w / Math.max(1, st.w + st.l);
+    return pg.pts + 0.45 * pg.reb + 0.75 * pg.ast + 1.1 * (pg.stl + pg.blk) + ((pg.ts || 0.56) - 0.56) * 40 + wp * 8;
+  }
+  function allStar(world) {
+    const H = world.history; H.allStars = H.allStars || [];
+    if (H.allStars.some(a => a.season === world.season)) return null;
+    const played = Math.max(1, ...Object.values(world.standingsCache || {}).map(s => s.w + s.l));
+    const lines = G.History.seasonLines(world, world.season).filter(x => x.s.gp >= Math.max(10, played * 0.55) && x.pg.min >= 22 && world.teams[x.s.tid]);
+    const out = { season: world.season, East: [], West: [], starters: [] };
+    for (const conf of ['East', 'West']) {
+      const pool = lines.filter(x => world.teams[x.s.tid].conf === conf).map(x => ({ x, sc: score(world, x), pop: score(world, x) + (world.teams[x.s.tid].fanHype || 0.5) * 3 + (x.p.allStars || []).length * 0.6 + G.hashNormal('asfan', x.p.id, world.season) * 1.5 }));
+      // fans/players/media: starters by popularity-weighted score; coaches: reserves by score, at least 2 guards & 3 frontcourt
+      const st = pool.filter(z => isGuard(z.x.p)).sort((a, b) => b.pop - a.pop).slice(0, 2).concat(pool.filter(z => !isGuard(z.x.p)).sort((a, b) => b.pop - a.pop).slice(0, 3));
+      const rest = pool.filter(z => !st.includes(z)).sort((a, b) => b.sc - a.sc);
+      const res = [];
+      for (const need of [[isGuard, 2], [p => !isGuard(p), 3]]) for (const z of rest) { if (res.filter(r => need[0](r.x.p)).length >= need[1]) break; if (need[0](z.x.p) && !res.includes(z)) res.push(z); }
+      for (const z of rest) { if (res.length >= 7) break; if (!res.includes(z)) res.push(z); }
+      for (const z of st.concat(res)) {
+        const p = z.x.p; (p.allStars = p.allStars || []).push(world.season); p.awards.push({ season: world.season, award: st.includes(z) ? '올스타(선발)' : '올스타' });
+        out[conf].push({ pid: p.id, name: p.name, tid: z.x.s.tid, starter: st.includes(z) });
+      }
+    }
+    // the game: deterministic, the better side usually wins; MVP from the winners
+    const side = c => out[c].reduce((a, r) => a + G.Players.ovrOf(world.players[r.pid].attrs), 0);
+    const eastWin = G.hash01('asg', world.season) < clamp(0.5 + (side('East') - side('West')) / 400, 0.2, 0.8);
+    const winners = out[eastWin ? 'East' : 'West'];
+    const mvp = winners.slice().sort((a, b) => (G.Players.ovrOf(world.players[b.pid].attrs) + G.hashNormal('asmvp', b.pid, world.season) * 4) - (G.Players.ovrOf(world.players[a.pid].attrs) + G.hashNormal('asmvp', a.pid, world.season) * 4))[0];
+    const base = 160 + Math.floor(G.hash01('asscore', world.season) * 30);
+    out.result = { winner: eastWin ? 'East' : 'West', w: base + 4 + Math.floor(G.hash01('asm', world.season) * 15), l: base };
+    if (mvp) { out.mvp = mvp; world.players[mvp.pid].awards.push({ season: world.season, award: '올스타 MVP' }); }
+    H.allStars.push(out);
+    ledger(world, 'all-star', { east: out.East.length, west: out.West.length, mvp: mvp && mvp.pid });
+    news(world, `[올스타] ${G.util.seasonLabel(world.season)} 올스타 발표 — 동부·서부 각 12명${mvp ? ` · 올스타전 ${out.result.winner === 'East' ? '동부' : '서부'} ${out.result.w}-${out.result.l} 승, MVP ${mvp.name}` : ''}`, { tag: 'award', important: true });
+    const ours = out.East.concat(out.West).filter(r => r.tid === world.userTid);
+    if (ours.length && G.Mail) G.Mail.send(world, { cat: 'league', from: { name: '리그 사무국', role: '커미셔너 오피스' }, subject: `올스타 선정: ${ours.map(r => r.name).join(', ')}`, body: [`${ours.map(r => `${r.name}${r.starter ? '(선발)' : ''}`).join(', ')}가 ${G.util.seasonLabel(world.season)} 올스타로 선정되었습니다.`, '팬들의 관심이 커집니다.'] });
+    if (ours.length) { const t = world.teams[world.userTid]; t.fanHype = Math.min(1, (t.fanHype || 0.5) + 0.01 * ours.length); }
+    return out;
+  }
+
+  // Retired numbers: the club where a player built his legacy hangs his jersey.
+  function legacyWith(world, p) {
+    const by = {};
+    for (const s of p.stats) if (!s.playoffs && s.tid) { const b = by[s.tid] = by[s.tid] || { gp: 0, seasons: new Set() }; b.gp += s.gp; b.seasons.add(s.season); }
+    const best = Object.entries(by).sort((a, b) => b[1].gp - a[1].gp)[0];
+    if (!best) return null;
+    const [tid, b] = best, seasons = [...b.seasons];
+    const as = (p.allStars || []).filter(y => seasons.includes(y)).length;
+    const mvps = p.awards.filter(a => (a.award === 'MVP' || a.award === '파이널 MVP') && seasons.includes(a.season)).length;
+    const rings = (p.rings || []).filter(y => seasons.includes(y)).length;
+    return { tid, gp: b.gp, seasons: seasons.length, as, mvps, rings };
+  }
+  function onRetire(world, p) {
+    const L = legacyWith(world, p);
+    if (L && world.teams[L.tid] && L.seasons >= 5 && (L.mvps >= 1 || L.as >= 3 || (L.rings >= 1 && L.seasons >= 7 && L.as >= 1) || L.gp >= 820)) {
+      const t = world.teams[L.tid]; t.retiredNumbers = t.retiredNumbers || [];
+      if (!t.retiredNumbers.some(r => r.pid === p.id)) {
+        let num = jersey(world, p); while (t.retiredNumbers.some(r => r.num === num)) num = (num + 1) % 100;
+        const why = L.mvps ? `MVP ${L.mvps}회` : L.as >= 3 ? `올스타 ${L.as}회` : L.rings ? `우승 ${L.rings}회` : `${L.gp}경기`;
+        t.retiredNumbers.push({ num, pid: p.id, name: p.name, season: world.season + 1, why, seasons: L.seasons });
+        ledger(world, 'number-retired', { tid: L.tid, pid: p.id, num });
+        news(world, `[영구결번] ${t.name}, ${p.name}의 ${num}번 영구결번 (${L.seasons}시즌 · ${why})`, { teams: [L.tid], tag: 'history', important: L.tid === world.userTid });
+        if (L.tid === world.userTid && G.Mail) G.Mail.send(world, { cat: 'owner', from: { name: t.owner ? t.owner.name : '구단주', role: '구단주', tid: L.tid }, subject: `${p.name} ${num}번 영구결번식을 열겠소`, replyKind: 'jersey', data: { pid: p.id }, expires: { season: world.season + 1, phase: 'regular' }, defaultKey: 'B',
+          body: [`${p.name}가 은퇴했소. 우리 구단에서 ${L.seasons}시즌을 뛰었고 ${why}의 업적을 남겼소.`, '다음 시즌 홈 경기에서 영구결번식을 열려 하오. 규모는 어떻게 하겠소?'],
+          replies: [{ key: 'A', label: '성대하게 — 하프타임 행사와 기념 영상', effect: '현금 −$1M, 팬 열기 +' }, { key: 'B', label: '간소하게 경기 전 행사로', effect: '비용 없음' }] });
+      }
+    }
+    toCoach(world, p);
+  }
+  // Former players with a high basketball IQ and leadership may start a coaching path (assistant years first).
+  function toCoach(world, p) {
+    const a = p.attrs || {}, pers = p.personality || {};
+    const gp = p.stats.filter(s => !s.playoffs).reduce((x, s) => x + s.gp, 0);
+    const iq = ((a.biq || 50) + (a.siq || 50) + (a.diq || 50)) / 3;
+    const fit = (iq - 60) / 20 + ((pers.leadership || 50) - 50) / 40 + ((pers.coachable || 50) - 50) / 80 + Math.min(1, gp / 700) * 0.5;
+    if (p.age > 42 || gp < 250 || fit < 0.6 || G.hash01('tocoach', p.id) > 0.35 + fit * 0.15) return null;
+    const rng = G.rngOf(world);
+    const c = G.World.makeCoach(world, rng, {});
+    const shotThree = p.tend ? p.tend.three : 0.35;
+    Object.assign(c, { name: p.name, age: p.age + 3, formerPlayer: p.id, availableFrom: world.season + 3,
+      quality: clamp(Math.round(48 + (iq - 60) * 0.6 + ((pers.leadership || 50) - 50) * 0.2 + G.hashNormal('cq', p.id) * 6), 35, 85),
+      threeBias: clamp(0.3 + shotThree, 0, 1), youthTrust: clamp(0.5 + ((pers.coachable || 50) - 50) / 150, 0, 1), ego: clamp(pers.ego || 50, 5, 95) });
+    ledger(world, 'player-to-coach', { pid: p.id, coach: c.id });
+    if (gp >= 600) news(world, `${p.name}, 은퇴 후 지도자의 길로 — 어시스턴트 코치로 출발(${world.season + 2}-${String(world.season + 3).slice(2)} 시즌부터 감독 후보)`, { tag: 'staff' });
+    return c;
+  }
+  function jerseyReply(world, m, key) {
+    const t = world.teams[world.userTid];
+    if (key === 'A') { t.finances.cash -= 1e6; t.fanHype = Math.min(1, (t.fanHype || 0.5) + 0.04); return '팬들이 몰려들었소. 팬 열기 +4%p (현금 −$1M)'; }
+    t.fanHype = Math.min(1, (t.fanHype || 0.5) + 0.01); return '조촐하지만 의미 있는 행사였소. 팬 열기 +1%p';
+  }
+
+  G.Legacy = { jersey, score, allStar, legacyWith, onRetire, toCoach, jerseyReply };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -7231,6 +7678,7 @@
     if (world.specialDraft && !world.specialDraft.done) return { ok: false, errors: [`${G.Franchise.KIND_KO[world.specialDraft.kind]}를 먼저 마쳐야 합니다.`] };
     const probs = userRosterProblems(world);
     if (probs.length) return { ok: false, errors: probs };
+    if (G.GLeague) G.GLeague.campCuts(world); // Exhibit 10 camp decisions
     for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) { G.AI.fillRoster(world, tid, 14); G.AI.trimRoster(world, tid, 15); }
     if (G.DevProgram && !(world.settings.exp && world.settings.exp.noAIDev)) for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) G.DevProgram.aiPlan(world, tid);
     world.phase = 'regular'; world.day = 0;
@@ -7299,6 +7747,7 @@
 
   function endOfSeason(world) {
     if (G.Waivers) G.Waivers.flush(world);
+    for (const id in world.players) if (world.players[id].assigned) world.players[id].assigned = null; // everyone back for the off-season
     if (G.People) G.People.seasonEnd(world);
     G.History.awards(world);
     G.History.finals(world);
@@ -7340,6 +7789,7 @@
   }
 
   function endFreeAgency(world) {
+    if (G.GLeague) G.GLeague.aiEx10(world);
     for (const o of Object.values(world.offers)) if (o.status === 'pending') o.status = 'expired';
     world.offers = Object.fromEntries(Object.entries(world.offers).filter(([, o]) => o.season === world.season && o.status !== 'void'));
     for (const id of world.freeAgents) { const p = world.players[id]; if (p) { p.renounced = false; p.rfa = false; p.pendingMatch = null; } }
@@ -7424,7 +7874,7 @@
 
   // ---------- navigation
   const NAV = [
-    ['운영', [['home', 'GM 홈'], ['mail', '수신함'], ['owner', '구단주·목표'], ['roster', '로스터'], ['coach', '감독·전술'], ['staff', '스태프·스카우팅'], ['health', '건강·의료']]],
+    ['운영', [['home', 'GM 홈'], ['mail', '수신함'], ['owner', '구단주·목표'], ['roster', '로스터'], ['coach', '감독·전술'], ['staff', '스태프·스카우팅'], ['gleague', '육성·G리그'], ['health', '건강·의료']]],
     ['거래', [['trade', '트레이드 센터'], ['inbox', '협상함'], ['fa', 'FA 시장'], ['cap', '계약·샐러리캡'], ['draft', '드래프트·픽 보드']]],
     ['리그', [['season', '경기·시즌'], ['players', '선수 데이터베이스'], ['compare', '선수 비교'], ['world', '리그 월드'], ['news', '뉴스'], ['history', '역사']]],
     ['기록', [['career', 'GM 커리어'], ['log', '결정 로그'], ['settings', '저장·설정']]],
@@ -7803,6 +8253,34 @@
       ${devPanel(w)}
       <section class="panel"><header><h3>투웨이 · 육성</h3><span class="note">투웨이 선수는 캡에 포함되지 않으며 경기 출전이 제한됩니다(감독 평가 -3). G리그 독립 경기 엔진은 아직 없습니다.</span></header>${tw.length ? `<div class="tw"><table>${head}<tbody>${rows(tw)}</tbody></table></div>` : '<p class="note">투웨이 선수 없음</p>'}</section>`;
   };
+  // ---------------- Development & G League (v0.29)
+  V.gleague = w => {
+    const GL = G.GLeague, tid = w.userTid, t = w.teams[tid];
+    const ros = w.teamRoster[tid].map(id => w.players[id]);
+    const st = ((w.gleague || {}).seasons || {})[w.season]; const rec = st && st.standings[tid];
+    const assigned = ros.filter(p => p.assigned), tw = ros.filter(p => p.contract.type === 'twoway'), aff = GL.affiliatePlayers(w, tid), camp = GL.ex10List(w, tid);
+    const glCell = p => { const g = p.glStats && p.glStats[w.season]; return g && g.gp ? `${g.gp}경기 · ${(g.min / g.gp).toFixed(1)}분 · ${(g.pts / g.gp).toFixed(1)}점 ${(g.reb / g.gp).toFixed(1)}리 ${(g.ast / g.gp).toFixed(1)}어` : '<span class="note">기록 없음</span>'; };
+    const inSeason = w.phase === 'regular' || w.phase === 'preseason';
+    const cands = ros.filter(p => !p.assigned && p.contract.type !== 'twoway').map(p => ({ p, o: G.Scouting.obsOvr(w, tid, p) })).sort((a, b) => a.o - b.o).slice(0, 8);
+    const exPool = (w.phase === 'freeagency' || w.phase === 'preseason') ? w.freeAgents.map(id => w.players[id]).filter(p => p && p.status === 'fa' && (p.yos || 0) <= 3 && p.age <= 27 && p.attrs).map(p => ({ p, c: G.FA.consensusOvr(w, p) })).filter(x => x.c >= 44).sort((a, b) => b.c - a.c).slice(0, 25) : [];
+    const lg = st ? Object.entries(st.standings).map(([k, v]) => ({ k, ...v })).sort((a, b) => b.w / Math.max(1, b.w + b.l) - a.w / Math.max(1, a.w + a.l)) : [];
+    return `${UI.head('육성·G리그', `${GL.affName(w, tid)} · 어사인먼트·콜업, 투웨이, Exhibit 10 캠프 계약. NBA 출전이 부족한 젊은 선수는 G리그 출전 시간이 성장에 40% 비중으로 반영됩니다.`)}
+      <div class="kpis"><div class="kpi"><div class="k">${esc(GL.affName(w, tid))}</div><div class="v">${rec ? `${rec.w}-${rec.l}` : '—'}</div><div class="s">G리그 시즌 성적</div></div><div class="kpi"><div class="k">어사인</div><div class="v">${assigned.length}</div></div><div class="kpi"><div class="k">투웨이</div><div class="v">${tw.length}/3</div></div><div class="kpi"><div class="k">제휴 선수</div><div class="v">${aff.length}</div><div class="s">Exhibit 10 방출 후 합류</div></div><div class="kpi"><div class="k">Exhibit 10</div><div class="v">${camp.length}/${GL.EX10_MAX}</div><div class="s">훈련캠프</div></div></div>
+      <div class="grid two">
+        <section class="panel"><header><h3>G리그 어사인 중</h3></header>${assigned.length ? `<div class="tw"><table><tbody>${assigned.map(p => `<tr><td class="name">${UI.pname(p)}</td><td>${UI.ovrCell(p)}</td><td class="note">${glCell(p)}</td><td><button class="btn sm" data-a="gl-recall" data-id="${p.id}">콜업</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="note">없음</p>'}
+          ${inSeason ? `<h4>보낼 수 있는 선수(관측 OVR 낮은 순)</h4><div class="tw"><table><tbody>${cands.map(({ p }) => `<tr><td class="name">${UI.pname(p)}</td><td class="n">${p.age}세 · ${p.yos || 0}년차</td><td>${UI.ovrCell(p)}</td><td><button class="btn sm" data-a="gl-assign" data-id="${p.id}">G리그 어사인</button></td></tr>`).join('')}</tbody></table></div><p class="note">NBA 경력 3년 이하는 자유롭게, 그 이상은 본인 동의가 필요합니다. 어사인된 선수는 NBA 경기에 나서지 않습니다.</p>` : '<p class="note">어사인은 시즌 중에만 가능합니다.</p>'}</section>
+        <section class="panel"><header><h3>투웨이 · 제휴 선수</h3></header><div class="tw"><table><tbody>${tw.map(p => `<tr><td class="name">${UI.pname(p)} <span class="chip info">투웨이</span></td><td>${UI.ovrCell(p)}</td><td class="note">${glCell(p)}</td><td><button class="btn sm" data-a="convert-tw" data-id="${p.id}">정규 전환</button></td></tr>`).join('')}${aff.map(p => `<tr><td class="name">${UI.pname(p)} <span class="chip">제휴</span></td><td>${UI.ovrCell(p)}</td><td class="note">${glCell(p)}</td><td><button class="btn sm" data-a="fa-open" data-id="${p.id}">NBA 계약(콜업)</button></td></tr>`).join('') || ''}</tbody></table></div>${!tw.length && !aff.length ? '<p class="note">없음</p>' : '<p class="note">제휴 선수는 G리그 계약 신분이라 다른 NBA 구단도 계약할 수 있습니다.</p>'}</section>
+      </div>
+      ${camp.length || exPool.length ? `<section class="panel"><header><h3>Exhibit 10 (훈련캠프 계약)</h3><span class="note">1년 최저 연봉·비보장 · 구단당 ${GL.EX10_MAX}명 · 개막 때 정규/투웨이 전환 또는 방출 후 G리그 합류(보너스 ${G.util.fmtM(GL.EX10_BONUS)})</span></header>
+        ${camp.length ? `<div class="tw"><table><tbody>${camp.map(p => `<tr><td class="name">${UI.pname(p)}</td><td>${UI.ovrCell(p)}</td><td><button class="btn sm" data-a="ex10-decide" data-id="${p.id}" data-v="standard">정규 전환</button><button class="btn sm" data-a="ex10-decide" data-id="${p.id}" data-v="twoway">투웨이 전환</button><button class="btn sm" data-a="ex10-decide" data-id="${p.id}" data-v="affiliate">방출 → G리그</button></td></tr>`).join('')}</tbody></table></div><p class="note">결정하지 않은 캠프 선수는 개막 때 방출되어 G리그 팀에 합류합니다.</p>` : ''}
+        ${exPool.length ? `<details><summary>후보 FA (${exPool.length}명)</summary><div class="tw"><table><tbody>${exPool.map(({ p }) => `<tr><td class="name">${UI.pname(p)}${p.undrafted ? ' <span class="chip">미지명</span>' : ''}</td><td class="n">${p.age}세</td><td>${UI.ovrCell(p)}</td><td>${UI.potCell(p)}</td><td><button class="btn sm" data-a="ex10-sign" data-id="${p.id}">Exhibit 10</button></td></tr>`).join('')}</tbody></table></div></details>` : ''}</section>` : ''}
+      ${lg.length ? `<section class="panel"><header><h3>G리그 순위 (${seasonLabel(w.season)})</h3></header><div class="tw" style="max-height:320px"><table><tbody>${lg.map((r, i) => `<tr class="${r.k === tid ? 'me' : ''}"><td class="n">${i + 1}</td><td>${esc(GL.affName(w, r.k))}</td><td class="n">${r.w}-${r.l}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
+      <section class="panel"><header><h3>육성 프로그램</h3></header>${devPanel(w)}</section>`;
+  };
+  UI.on('gl-assign', d => { const w = W(); const r = G.GLeague.assign(w, w.userTid, d.id); UI.toast(r.ok ? 'G리그 어사인' : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
+  UI.on('gl-recall', d => { const w = W(); const r = G.GLeague.recall(w, w.userTid, d.id); UI.toast(r.ok ? '콜업' : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
+  UI.on('ex10-sign', d => { const w = W(); const r = G.GLeague.signEx10(w, w.userTid, d.id); UI.toast(r.ok ? 'Exhibit 10 계약' : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
+  UI.on('ex10-decide', d => { const w = W(); const r = G.GLeague.campDecide(w, d.id, d.v); UI.toast(r.ok ? esc(r.text) : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
   function devPanel(w) {
     const tid = w.userTid, D = G.DevProgram, ps = w.teamRoster[tid].map(id => w.players[id]);
     const plans = D.plans(w, tid), slots = D.slots(w, tid), m = D.mentor(w, tid), locked = D.locked(w);
@@ -8392,6 +8870,16 @@
   UI.on('tab', d => { S[d.k] = d.v; UI.render(); });
 
   // ---------------- Season
+  function seriesPanel(w) {
+    const s = G.Season.userSeries(w); if (!s) return '';
+    const opp = s.hi === w.userTid ? s.lo : s.hi, mine = (s.adj || {})[w.userTid] || null, theirs = (s.adj || {})[opp] || null;
+    const log = (s.adjLog || []).slice(-6).reverse();
+    return `<section class="panel"><header><h3>시리즈 전술 조정 — vs ${UI.abbr(opp)} (${s.hi === w.userTid ? s.w[0] : s.w[1]}-${s.hi === w.userTid ? s.w[1] : s.w[0]})</h3><span class="note">다음 경기부터 적용 · 상대 감독도 지면 계획을 바꿉니다</span></header>
+      <div class="row">${[[null, '기본']].concat(Object.entries(G.Season.ADJUST)).map(([k, l]) => `<button class="btn sm ${mine === k ? 'pri' : ''}" data-a="series-adj" data-v="${k || ''}">${l}</button>`).join('')}</div>
+      <p class="note">상대 현재 계획: <b>${theirs ? G.Season.ADJUST[theirs] : '기본'}</b>. 더블팀은 상대 에이스 효율을 떨어뜨리지만 외곽을 열어주고, 핵어는 자유투가 약한 선수를 노립니다. 템포 늦추기는 전력이 약한 쪽에 유리하고, 로테이션 축소는 주전 출전을 늘립니다.</p>
+      ${log.length ? `<ul class="note">${log.map(l => `<li>${l.g}차전 전: ${UI.abbr(l.tid)} → ${l.key ? G.Season.ADJUST[l.key] : '기본'}</li>`).join('')}</ul>` : ''}</section>`;
+  }
+  UI.on('series-adj', d => { const w = W(); const r = G.Season.setAdjust(w, d.v || null); UI.toast(r.ok ? '전술 조정 — 다음 경기부터 적용' : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
   V.season = w => {
     let body = '';
     if (S.seasonTab === 'standings') {
@@ -8406,7 +8894,14 @@
     } else if (S.seasonTab === 'playoffs') {
       const po = w.playoffs;
       if (!po || !po.rounds.length) body = '<p class="note">플레이오프가 아직 시작되지 않았습니다.</p>';
-      else body = `<div class="bracket">${po.rounds.map((r, i) => `<div><h3>${['1라운드', '컨퍼런스 준결승', '컨퍼런스 결승', '파이널'][i]}</h3>${r.map(s => `<div class="series"><div class="${s.winner === s.hi ? 'w' : s.winner ? 'l' : ''}">(${s.hiSeed}) ${UI.abbr(s.hi)} ${s.w[0]}</div><div class="${s.winner === s.lo ? 'w' : s.winner ? 'l' : ''}">(${s.loSeed}) ${UI.abbr(s.lo)} ${s.w[1]}</div></div>`).join('')}</div>`).join('')}</div>${po.champion ? `<p>🏆 챔피언: <b>${esc(UI.tname(po.champion))}</b></p>` : ''}`;
+      else body = `<div class="bracket">${po.rounds.map((r, i) => `<div><h3>${['1라운드', '컨퍼런스 준결승', '컨퍼런스 결승', '파이널'][i]}</h3>${r.map(s => `<div class="series"><div class="${s.winner === s.hi ? 'w' : s.winner ? 'l' : ''}">(${s.hiSeed}) ${UI.abbr(s.hi)} ${s.w[0]}</div><div class="${s.winner === s.lo ? 'w' : s.winner ? 'l' : ''}">(${s.loSeed}) ${UI.abbr(s.lo)} ${s.w[1]}</div></div>`).join('')}</div>`).join('')}</div>${po.champion ? `<p>🏆 챔피언: <b>${esc(UI.tname(po.champion))}</b></p>` : ''}${seriesPanel(w)}`;
+    } else if (S.seasonTab === 'advanced') {
+      const pct = v => (v * 100).toFixed(1), f1 = v => v == null ? '—' : v.toFixed(1);
+      const tr = G.AdvStats.teamRows(w).sort((a, b) => (b.net || 0) - (a.net || 0));
+      const pr = G.AdvStats.playerRows(w).sort((a, b) => b.gmsc36 * Math.min(1, b.mpg / 20) - a.gmsc36 * Math.min(1, a.mpg / 20));
+      const mineOnly = S.advMine; const prs = (mineOnly ? pr.filter(x => x.tid === w.userTid) : pr).slice(0, 60);
+      body = tr.length ? `<section class="panel"><header><h3>팀 고급 지표</h3><span class="note">100포제션당 득실 · 4요소 · 바이얼레이션(경기당)</span></header><div class="tw"><table><thead><tr><th>구단</th><th class="n">G</th><th class="n">페이스</th><th class="n">ORtg</th><th class="n">DRtg</th><th class="n">Net</th><th class="n">eFG%</th><th class="n">TOV%</th><th class="n">ORB%</th><th class="n">FT/FGA</th><th class="n">3PAr</th><th class="n">24초</th><th class="n">트래블</th><th class="n">공격자 파울</th><th class="n">수비 3초</th><th class="n">골텐딩</th></tr></thead><tbody>${tr.map(r => `<tr class="${r.tid === w.userTid ? 'me' : ''}"><td>${UI.abbr(r.tid)}</td><td class="n">${r.gp}</td><td class="n">${f1(r.pace)}</td><td class="n">${f1(r.ortg)}</td><td class="n">${f1(r.drtg)}</td><td class="n">${r.net == null ? '—' : (r.net > 0 ? '+' : '') + r.net.toFixed(1)}</td><td class="n">${pct(r.efg)}</td><td class="n">${pct(r.tovp)}</td><td class="n">${pct(r.orbp)}</td><td class="n">${r.ftr.toFixed(3)}</td><td class="n">${pct(r.tpar)}</td>${['shotClock', 'travel', 'offFoul', 'def3', 'goaltend'].map(k => `<td class="n">${((r.viol[k] || 0) / r.gp).toFixed(2)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>
+        <section class="panel"><header><h3>선수 고급 지표</h3><label class="f"><input type="checkbox" data-bind="advMine" ${mineOnly ? 'checked' : ''}> 우리 팀만</label><span class="note">출전 100분 이상 · GmSc/36 순(출전시간 보정)</span></header><div class="tw" style="max-height:620px"><table><thead><tr><th>선수</th><th>팀</th><th class="n">G</th><th class="n">MPG</th><th class="n">TS%</th><th class="n">eFG%</th><th class="n">USG%</th><th class="n">AST%</th><th class="n">TRB%</th><th class="n">STL%</th><th class="n">BLK%</th><th class="n">TOV%</th><th class="n">GmSc/36</th><th class="n">+/-/100</th></tr></thead><tbody>${prs.map(x => `<tr class="${x.tid === w.userTid ? 'me' : ''}"><td class="name">${UI.pname(x.p)}</td><td>${UI.abbr(x.tid)}</td><td class="n">${x.gp}</td><td class="n">${x.mpg.toFixed(1)}</td><td class="n">${pct(x.ts)}</td><td class="n">${pct(x.efg)}</td><td class="n">${x.usg.toFixed(1)}</td><td class="n">${x.astp.toFixed(1)}</td><td class="n">${x.trbp.toFixed(1)}</td><td class="n">${x.stlp.toFixed(1)}</td><td class="n">${x.blkp.toFixed(1)}</td><td class="n">${x.tovp.toFixed(1)}</td><td class="n">${x.gmsc36.toFixed(1)}</td><td class="n">${x.pm100 > 0 ? '+' : ''}${x.pm100.toFixed(1)}</td></tr>`).join('')}</tbody></table></div><p class="note">상대 리바운드·포제션은 리그 평균으로 근사합니다(박스스코어에 상대 기록이 없음). 트레이드된 선수는 마지막 팀 기준.</p></section>` : '<p class="note">시즌 경기가 진행되면 집계됩니다.</p>';
     } else if (S.seasonTab === 'realism') {
       const hist = (w.history.realism || []).slice().reverse();
       const live = w.phase === 'regular' || w.phase === 'playin' || w.phase === 'playoffs' ? G.History.realismReport(w) : null;
@@ -8431,7 +8926,7 @@
       const ppg = gs.length ? gs.reduce((s, g) => s + g.hs + g.as, 0) / (2 * gs.length) : 0;
       body = `<section class="panel"><header><h3>리그 지표 (경기 로그 집계)</h3></header><div class="kpis"><div class="kpi"><div class="k">경기</div><div class="v">${gs.length}</div></div><div class="kpi"><div class="k">평균 득점</div><div class="v">${ppg.toFixed(1)}</div></div><div class="kpi"><div class="k">우리 팀 FG%</div><div class="v">${tot.fga ? (tot.fgm / tot.fga * 100).toFixed(1) : '—'}</div></div><div class="kpi"><div class="k">우리 팀 3PA/G</div><div class="v">${tot.gp ? (tot.tpa / tot.gp).toFixed(1) : '—'}</div></div><div class="kpi"><div class="k">기록 검증 오류</div><div class="v ${(w.validation || []).length ? 'err' : 'ok'}">${(w.validation || []).length}</div></div></div></section>`;
     }
-    return `${UI.head('경기·시즌', `${seasonLabel(w.season)} · ${G.Game.PHASE_KO[w.phase]} · 모든 경기는 동일한 포제션 엔진으로 시뮬레이션됩니다.`)}${tabs('seasonTab', [['standings', '순위'], ['schedule', '일정·결과'], ['leaders', '부문 리더'], ['playoffs', '플레이오프'], ['realism', '실제 대비'], ['metrics', '지표']])}${body}`;
+    return `${UI.head('경기·시즌', `${seasonLabel(w.season)} · ${G.Game.PHASE_KO[w.phase]} · 모든 경기는 동일한 포제션 엔진으로 시뮬레이션됩니다.`)}${tabs('seasonTab', [['standings', '순위'], ['schedule', '일정·결과'], ['leaders', '부문 리더'], ['playoffs', '플레이오프'], ['advanced', '고급 통계'], ['realism', '실제 대비'], ['metrics', '지표']])}${body}`;
   };
 
   // ---------------- Player DB
@@ -8574,7 +9069,7 @@
     for (const c of h.champions) ev.push({ s: c.season, k: 'champ', t: `${G.League.nameAt(w, c.champion, c.season)} 우승 (${c.result || ''}${c.fmvp ? ', FMVP ' + c.fmvp : ''})` });
     for (const r of lg.rulesLog || []) ev.push({ s: r.season, k: 'rule', t: `규정 발효: ${r.title}${r.verdict ? ` → 평가 "${r.verdict}"` : ''}` });
     for (const c of (lg.cbaHistory || []).concat([lg.cba])) if (c.status !== 'real') ev.push({ s: c.start, k: 'cba', t: `${c.name} 발효 (~${seasonLabel(c.end)})` });
-    for (const x of lg.lockouts || []) ev.push({ s: x.season, k: 'lockout', t: `직장폐쇄 — ${x.games}경기 단축 시즌` });
+    for (const x of lg.lockouts || []) ev.push({ s: x.season, k: 'lockout', t: x.games >= 82 ? '오프시즌 직장폐쇄 (경기 손실 없음)' : `직장폐쇄 — ${x.games}경기 단축 시즌` });
     for (const x of lg.franchiseLog || []) ev.push({ s: x.season, k: x.kind.startsWith('relocation') || x.kind === 'stay' ? 'move' : x.kind.startsWith('contraction') ? 'contract' : 'expansion', t: x.text });
     return ev.sort((a, b) => b.s - a.s);
   }
@@ -8638,7 +9133,7 @@
       exHtml = `<p><b>${ex.teams.join('·')}</b> 창단 확정 — ${seasonLabel(ex.season)} 참가 · ${seasonLabel(ex.season - 1)} 시즌 종료(드래프트 직후) 확장 드래프트. 구단당 ${ex.protect}명 보호, 최대 1명 지명.</p>
         <div class="tw"><table><thead><tr><th>보호</th><th>선수</th><th class="n">계약 종료</th><th>상태</th></tr></thead><tbody>${roster.map(p => `<tr><td><button class="btn sm ${prot.has(p.id) ? 'pri' : ''}" data-a="exp-protect" data-id="${p.id}">${prot.has(p.id) ? '보호' : '노출'}</button></td><td>${esc(p.name)}</td><td class="n">${p.contract ? seasonLabel(p.contract.end) : '—'}</td><td>${!p.contract || p.contract.type === 'twoway' || p.contract.end <= w.season || (p.draft && p.draft.year === w.season) ? '지명 대상 아님' : prot.has(p.id) ? '' : '지명 가능'}</td></tr>`).join('')}</tbody></table></div><p class="note">보호 ${prot.size}/${ex.protect}명. 직접 지정하지 않으면 우리 구단 평가 기준 상위 ${ex.protect}명이 자동 보호됩니다. 투웨이·계약 만료·당해 드래프티는 지명 대상이 아닙니다.</p>`;
     } else if (ex && ex.status === 'done') exHtml = `<p><b>${ex.teams.map(t => w.teams[t] ? esc(UI.tname(t)) : t).join(' · ')}</b> — ${seasonLabel(ex.season)} 참가 완료. 가입비 분배 구단당 ${fmtM(ex.feeShare)}. ${ex.realign && ex.realign.length ? '지구 재편: ' + esc(ex.realign.join(', ')) : ''}</p><div class="tw"><table><thead><tr><th class="n">#</th><th>구단</th><th>선수</th><th>전 소속</th></tr></thead><tbody>${ex.draft.map((d, i) => `<tr><td class="n">${i + 1}</td><td>${UI.abbr(d.tid)}</td><td>${esc(d.name)}</td><td>${UI.abbr(d.from)}</td></tr>`).join('')}</tbody></table></div>`;
-    const loHtml = lo.length ? `<div class="tw"><table><tbody>${lo.map(x => `<tr><td>${seasonLabel(x.season)}</td><td>직장폐쇄 · ${x.games}경기 단축(${x.lostGames}경기 취소)</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">직장폐쇄 이력 없음. 협상이 강경하게 흘러가면(사치세 구단 과다 등) 단축 시즌이 발생할 수 있습니다.</p>';
+    const loHtml = lo.length ? `<div class="tw"><table><tbody>${lo.map(x => `<tr><td>${seasonLabel(x.season)}</td><td>${x.games >= 82 ? '오프시즌 직장폐쇄 · 경기 손실 없음' : `직장폐쇄 · ${x.games}경기 단축(${x.lostGames}경기 취소)`}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">직장폐쇄 이력 없음. 협상이 강경하게 흘러가면(사치세 구단 과다 등) 단축 시즌이 발생할 수 있습니다.</p>';
     const cur = w.calendar && w.calendar.lockout ? `<div class="callout">이번 시즌은 직장폐쇄로 ${w.calendar.games}경기 단축 시즌입니다. 연봉·수입이 경기 수에 비례해 감소하고 일정이 압축됩니다.</div>` : '';
     const evHtml = evs.length ? `<div class="tw"><table><thead><tr><th>평가 시즌</th><th>규정</th><th>지표</th><th class="n">전 → 후</th><th>판정</th></tr></thead><tbody>${evs.map(e => `<tr><td>${seasonLabel(e.season)}</td><td>${esc(e.rule)}</td><td>${esc(e.metric)}</td><td class="n">${e.before} → ${e.after}</td><td>${esc(e.verdict)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">아직 평가된 규정이 없습니다(발효 2시즌 뒤 평가).</p>';
     return `<div class="grid two"><section class="panel"><header><h3>리그 확장</h3><span class="chip warn">가상</span></header>${exHtml}</section><section class="panel"><header><h3>노사 분쟁 · 규정 효과 평가</h3></header>${cur}${loHtml}${evHtml}</section></div>`;
@@ -8666,11 +9161,13 @@
     if (S.histTab === 'champions') body = `<div class="tw"><table><thead><tr><th>시즌</th><th>챔피언</th><th>준우승</th><th>결과</th><th>파이널 MVP</th><th>MVP</th></tr></thead><tbody>${h.champions.slice().reverse().map(c => { const aw = h.awards.find(a => a.season === c.season); const mvp = aw && aw.list.find(x => x.award === 'MVP'); return `<tr><td>${seasonLabel(c.season)}</td><td>${esc(G.League.nameAt(w, c.champion, c.season))}</td><td>${UI.abbr(c.runnerUp, c.season)}</td><td>${c.result}</td><td>${esc(c.fmvp || '')}</td><td>${mvp ? esc(mvp.name) : ''}</td></tr>`; }).join('') || '<tr><td class="note">아직 완료된 시즌이 없습니다.</td></tr>'}</tbody></table></div>`;
     else if (S.histTab === 'league') body = leagueHistory(w);
     else if (S.histTab === 'records') body = recordsView(w);
+    else if (S.histTab === 'allstar') body = (h.allStars || []).slice().reverse().map(a => `<section class="panel"><header><h3>${seasonLabel(a.season)} 올스타</h3><span class="note">${a.result ? `${a.result.winner === 'East' ? '동부' : '서부'} ${a.result.w}-${a.result.l} 승` : ''}${a.mvp ? ` · MVP ${esc(a.mvp.name)}` : ''}</span></header><div class="grid two">${['East', 'West'].map(c => `<div><h4>${c === 'East' ? '동부' : '서부'}</h4><div class="tw"><table><tbody>${a[c].map(r => `<tr class="${r.tid === w.userTid ? 'me' : ''}"><td class="name">${w.players[r.pid] ? UI.pname(w.players[r.pid]) : esc(r.name)}${r.starter ? ' <span class="chip info">선발</span>' : ''}</td><td>${UI.abbr(r.tid)}</td></tr>`).join('')}</tbody></table></div></div>`).join('')}</div></section>`).join('') || '<p class="note">올스타 휴식기에 선정됩니다(정규시즌 중반).</p>';
+    else if (S.histTab === 'jerseys') { const rows = Object.values(w.teams).flatMap(t => (t.retiredNumbers || []).map(r => ({ ...r, tid: t.tid }))).sort((a, b) => b.season - a.season); body = rows.length ? `<div class="tw"><table><thead><tr><th>구단</th><th class="n">번호</th><th>선수</th><th>업적</th><th>영구결번</th></tr></thead><tbody>${rows.map(r => `<tr class="${r.tid === w.userTid ? 'me' : ''}"><td>${UI.abbr(r.tid)}</td><td class="n"><b>${r.num}</b></td><td class="name">${w.players[r.pid] ? UI.pname(w.players[r.pid]) : esc(r.name)}</td><td>${r.seasons || ''}시즌 · ${esc(r.why || '')}</td><td>${seasonLabel(r.season)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">구단에서 오래 뛴 스타(5시즌 이상, MVP·올스타 3회·우승 등)가 은퇴하면 등번호가 영구결번됩니다. 시뮬레이션 이전의 실제 영구결번은 포함하지 않습니다.</p>'; }
     else if (S.histTab === 'awards') body = h.awards.slice().reverse().map(a => `<section class="panel"><header><h3>${seasonLabel(a.season)}</h3></header><div class="row">${a.list.map(x => `<span class="chip">${esc(x.award)}: ${esc(x.name)} (${UI.abbr(x.tid)})</span>`).join('')}</div></section>`).join('') || '<p class="note">수상 기록 없음</p>';
     else if (S.histTab === 'seasons') body = `<div class="tw"><table><thead><tr><th>시즌</th><th>1위</th><th>최하위</th><th class="n">평균 득점</th><th class="n">평균 나이</th><th class="n">리그 평균 OVR</th><th>득점왕</th><th class="n">검증 오류</th></tr></thead><tbody>${h.seasons.slice().reverse().map(s => `<tr><td>${seasonLabel(s.season)}</td><td>${UI.abbr(s.standings[0].tid)} ${s.standings[0].w}-${s.standings[0].l}</td><td>${UI.abbr(s.standings[s.standings.length - 1].tid)} ${s.standings[s.standings.length - 1].w}-${s.standings[s.standings.length - 1].l}</td><td class="n">${s.ppg.toFixed(1)}</td><td class="n">${s.avgAge.toFixed(1)}</td><td class="n">${s.avgOvr.toFixed(1)}</td><td>${s.leaders.pts ? esc(s.leaders.pts.name) + ' ' + s.leaders.pts.v : ''}</td><td class="n">${s.validationErrors}</td></tr>`).join('')}</tbody></table></div>`;
     else if (S.histTab === 'drafts') body = h.drafts.slice().reverse().map(d => `<section class="panel"><header><h3>${d.year} 드래프트 1라운드</h3></header><div class="tw"><table><tbody>${d.results.filter(r => r.round === 1).map(r => { const p = w.players[r.pid]; return `<tr><td class="n">${r.overall}</td><td>${UI.abbr(r.tid)}</td><td class="name">${UI.pname(p)}</td><td>${esc(p.pos)}</td><td>현재 ${UI.ovrCell(p)}</td><td>${UI.statusKo(p.status) === p.status ? (p.tid ? UI.abbr(p.tid) : '') : UI.statusKo(p.status)}</td></tr>`; }).join('')}</tbody></table></div></section>`).join('') || '<p class="note">드래프트 기록 없음</p>';
     else body = `<div class="tw"><table><tbody>${(h.hof || []).map(x => `<tr><td>${seasonLabel(x.season)}</td><td class="name">${UI.pname(w.players[x.pid])}</td></tr>`).join('') || '<tr><td class="note">명예의 전당 헌액자 없음 (통산 20,000점 또는 All-NBA/MVP 4회 이상)</td></tr>'}</tbody></table></div>`;
-    return `${UI.head('역사', '시즌·우승·수상·드래프트 기록은 확정 원장에서 보존됩니다.', '<div class="row"><button class="btn sm" data-a="share-text">요약 텍스트 복사</button><button class="btn sm" data-a="share-png">요약 카드 이미지</button></div>')}${tabs('histTab', [['league', '리그 연표'], ['records', '기록 보관소'], ['champions', '우승'], ['awards', '수상'], ['seasons', '시즌 요약'], ['drafts', '드래프트'], ['hof', '명예의 전당']])}${body}`;
+    return `${UI.head('역사', '시즌·우승·수상·드래프트 기록은 확정 원장에서 보존됩니다.', '<div class="row"><button class="btn sm" data-a="share-text">요약 텍스트 복사</button><button class="btn sm" data-a="share-png">요약 카드 이미지</button></div>')}${tabs('histTab', [['league', '리그 연표'], ['records', '기록 보관소'], ['champions', '우승'], ['awards', '수상'], ['seasons', '시즌 요약'], ['allstar', '올스타'], ['jerseys', '영구결번'], ['drafts', '드래프트'], ['hof', '명예의 전당']])}${body}`;
   };
 
   // ---------------- GM career

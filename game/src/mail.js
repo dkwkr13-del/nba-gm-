@@ -218,6 +218,7 @@
   const chem = (w, d, days = 30) => { const t = w.teams[w.userTid]; t.chemBonus = { v: Math.max(-8, Math.min(8, ((t.chemBonus && t.chemBonus.until >= w.day && t.chemBonus.season === w.season) ? t.chemBonus.v : 0) + d)), season: w.season, until: w.day + days }; if (G.People) G.People.chemistry(w, w.userTid); };
   const ourRoster = w => w.teamRoster[w.userTid].map(id => w.players[id]);
   Object.assign(HANDLERS, {
+    jersey(world, m, key) { return G.Legacy ? G.Legacy.jerseyReply(world, m, key) : ''; },
     'lockout-staff'(world, m, key) {
       const t = world.teams[world.userTid], o = t.owner || { taxTolerance: 0.5 };
       if (key === 'A') { t.finances.cash -= 3e6; const d = o.taxTolerance >= 0.5 ? 1 : -1; world.gm.ownerTrust = clampT(world.gm.ownerTrust + d); return `직원들이 고마워합니다. 구단주 신뢰 ${d > 0 ? '+1' : '−1'} (현금 −$3M)`; }
