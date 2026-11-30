@@ -205,7 +205,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
 </style></head><body><div id="root"><p style="padding:24px">불러오는 중…</p></div><script>// Core utilities: seeded RNG with serializable state, IDs, ledger, helpers.
 (function (G) {
   'use strict';
-  const VERSION = { game: '0.25.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.26.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -498,9 +498,21 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
         outgoing[tid].players.push(pid); outgoing[tid].sal += sal;
         if (dest && incoming[dest]) { incoming[dest].players.push(pid); incoming[dest].sal += sal + kick; if (kick) (incoming[dest].kickers = incoming[dest].kickers || []).push({ pid, amount: kick }); }
       }
+      // swap rights granted by this team on its own first-round pick (Stepien unaffected: no pick leaves)
+      for (const sid of a.swaps || []) {
+        const [, ys, g] = sid.split(':'), y = +ys, holder = trade.dest[sid];
+        const mine = world.picks[`K${y}-1-${g}`], theirs = world.picks[`K${y}-1-${holder}`];
+        if (g !== tid) errors.push(`스왑 권리는 자기 구단 픽에 대해서만 부여할 수 있습니다.`);
+        if (y <= season || y > season + 7) errors.push(`${y} 스왑: 다음 시즌~7년 이내 드래프트만 가능합니다.`);
+        if (!mine || mine.owner !== tid || mine.used) errors.push(`${y} 스왑: ${world.teams[tid].abbr}가 자기 ${y} 1라운드 픽을 보유하고 있어야 합니다.`);
+        if (!theirs || theirs.owner !== holder || theirs.used) errors.push(`${y} 스왑: ${world.teams[holder] ? world.teams[holder].abbr : holder}가 자기 ${y} 1라운드 픽을 보유하고 있어야 합니다.`);
+        if (Object.values(world.swaps || {}).some(x => x.status === 'open' && x.year === y && [x.pickA, x.pickB].some(id => id === `K${y}-1-${g}` || id === `K${y}-1-${holder}`))) errors.push(`${y} 스왑: 이미 스왑이 걸린 픽입니다.`);
+        if (trade.assets[tid].picks.includes(`K${y}-1-${g}`)) errors.push(`${y} 스왑: 같은 거래에서 해당 픽을 내보내면서 스왑을 걸 수 없습니다.`);
+      }
       for (const kid of a.picks) {
         const k = world.picks[kid];
         if (!k) { errors.push(`존재하지 않는 픽 ${kid}`); continue; }
+        if (k.round === 1 && k.year > season && Object.values(world.swaps || {}).some(x => x.status === 'open' && (x.pickA === kid || x.pickB === kid))) errors.push(`${pickLabel(world, k)}: 스왑이 걸린 픽은 스왑 정산 전까지 거래할 수 없습니다(게임 규칙 단순화).`);
         if (seenK.has(kid)) errors.push(`같은 픽이 중복으로 포함되었습니다 (${pickLabel(world, k)}).`);
         seenK.add(kid);
         if (k.owner !== tid) errors.push(`${pickLabel(world, k)}의 소유권이 ${world.teams[tid].abbr}에 없습니다.`);
@@ -671,6 +683,8 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       // expansion-club exception (game rule, first three seasons): one more NT-MLE-sized slot, hard-capped at the first apron
       else if (t.expansion && season - t.expansion < 3 && post <= r.apron1 && first <= r.ntmle - (used.exp || 0)) { exception = 'EXP'; hardCap = { level: 'apron1', reason: '확장팀 특례 사용' }; }
     }
+    // first apron: no signing of a player waived this season whose pre-waiver salary exceeded the non-taxpayer MLE (buyout market rule)
+    if (p.waivedSeason === season && (p.waivedSalary || 0) > r.ntmle && post > r.apron1) errors.push(`1차 에이프런 초과 구단은 이번 시즌 방출된 고액 연봉 선수(방출 전 ${fmtM(p.waivedSalary)} > 비납세자 MLE)와 계약할 수 없습니다.`);
     if (!exception) errors.push(`캡 여유 부족 — 사용 가능한 예외가 없습니다 (계약 후 페이롤 ${fmtM(post)}${holds ? ` + 캡홀드 ${fmtM(holds)}` : ''}, 캡 ${fmtM(r.cap)}).`);
     if (t.hardCap && t.hardCap.season === season) {
       const lim = t.hardCap.level === 'apron1' ? r.apron1 : r.apron2;
@@ -1917,6 +1931,8 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const r2 = stand.map(r => r.tid);
     const order = [];
     r1.forEach((tid, i) => order.push(slot(world, tid, 1, i + 1)));
+    resolveSwaps(world, order);
+    applyApronPenalty(world, order);
     r2.forEach((tid, i) => order.push(slot(world, tid, 2, i + 1 + r1.length)));
     // supplemental 2nd-round picks granted to expansion clubs (K{year}-2X-{tid}) go to the end of the round
     for (const k of Object.values(world.picks)) if (k.year === world.season && k.extra && !k.used && world.teams[k.original]) order.push({ overall: order.length + 1, round: 2, original: k.original, owner: world.teams[k.owner] ? k.owner : k.original, pickId: k.id, note: '확장팀 추가 2라운드 지명권' });
@@ -1925,6 +1941,36 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     news(world, `${world.season} 드래프트 로터리: 1순위 ${world.teams[r1[0]].name}${jumps.length ? ' · 상승: ' + jumps.join(', ') : ''}`, { tag: 'draft', important: true });
     ledger(world, 'lottery', { lottery });
     return world.draft;
+  }
+
+  // Swap rights: the holder takes the better of its own pick and the granter's pick (both must still be owned by the
+  // respective teams at the draft; otherwise the swap lapses). Applied after protections resolve.
+  function resolveSwaps(world, order) {
+    for (const sw of Object.values(world.swaps || {})) {
+      if (sw.status !== 'open' || sw.year !== world.season) continue;
+      const a = order.find(x => x.pickId === sw.pickA), b = order.find(x => x.pickId === sw.pickB);
+      if (!a || !b || a.owner !== sw.holder || b.owner !== sw.granter) { sw.status = 'void'; sw.note = '소유권 변동으로 스왑 소멸'; ledger(world, 'swap', { swap: sw.id, result: 'void' }); continue; }
+      if (b.overall < a.overall) {
+        a.owner = sw.granter; b.owner = sw.holder;
+        world.picks[sw.pickA].owner = sw.granter; world.picks[sw.pickB].owner = sw.holder;
+        a.note = (a.note ? a.note + ' · ' : '') + `스왑 행사 → ${world.teams[sw.granter].abbr}`; b.note = (b.note ? b.note + ' · ' : '') + `스왑 행사 → ${world.teams[sw.holder].abbr}`;
+        sw.status = 'exercised'; sw.result = { holderGot: b.overall, gave: a.overall };
+        news(world, `[드래프트] ${world.teams[sw.holder].abbr}, ${world.teams[sw.granter].abbr}와의 1라운드 스왑 행사 — ${a.overall}순위 ↔ ${b.overall}순위`, { teams: [sw.holder, sw.granter], tag: 'draft' });
+      } else { sw.status = 'declined'; sw.result = { kept: a.overall }; }
+      ledger(world, 'swap', { swap: sw.id, result: sw.status });
+      G.CBA.picksChanged(world);
+    }
+  }
+  // 2023 CBA: a team above the second apron in 3 of 5 seasons has its first-round pick seven years out moved to the end
+  // of the first round. The flag is set at the season end that triggers it (see History.finances) and applied here.
+  function applyApronPenalty(world, order) {
+    const r1 = order.filter(x => x.round === 1);
+    const moved = r1.filter(x => world.picks[x.pickId] && world.picks[x.pickId].apronPenalty);
+    if (!moved.length) return;
+    const rest = r1.filter(x => !moved.includes(x)), seq = rest.concat(moved);
+    seq.forEach((x, i) => { x.overall = i + 1; });
+    for (const x of moved) x.note = (x.note ? x.note + ' · ' : '') + '2차 에이프런 3/5시즌 초과 → 1라운드 맨 뒤로 이동';
+    order.splice(0, r1.length, ...seq);
   }
 
   // Resolve the owner of the pick at a slot, applying protections.
@@ -1937,12 +1983,22 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       const posInRound = round === 1 ? overall : overall - Object.keys(world.teams).length;
       if (posInRound <= k.protection) {
         note = `Top-${k.protection} 보호 발동 → ${world.teams[originalTid].abbr} 보유`;
-        // Simplified rollover: obligation moves to next year's same-round pick (unprotected) if original still owns it.
-        const nid = `K${world.season + 1}-${round}-${originalTid}`;
-        const nk = world.picks[nid];
-        if (nk && nk.owner === originalTid && !nk.used) { nk.owner = k.owner; nk.note = `${world.season} 보호 미컨베이 → 이월 (보호 해제, 단순화 규칙)`; nk.protection = null; }
-        else note += ' (이월 대상 픽이 이미 거래되어 의무 소멸 — 단순화)';
+        const holder = k.owner, chain = k.chain || [{ protection: 0 }]; // seed-data protections: next year unprotected (as before)
+        const next = chain[0];
+        const nid = `K${world.season + 1}-${round}-${originalTid}`, nk = world.picks[nid];
+        if (next && nk && nk.owner === originalTid && !nk.used) {
+          nk.owner = holder; nk.protection = next.protection || null; nk.chain = chain.slice(1); nk.fallback = k.fallback || 'two-seconds';
+          nk.note = `${world.season} 보호 발동으로 이월${next.protection ? ` (Top-${next.protection} 보호)` : ' (무보호)'}`;
+          note += ` · ${world.season + 1} 픽으로 이월${next.protection ? ` (Top-${next.protection})` : ' (무보호)'}`;
+        } else {
+          // the rollover pick is gone (already traded) or the chain ended: convey two future 2nd-round picks instead
+          const seconds = Object.values(world.picks).filter(x => x.round === 2 && x.original === originalTid && x.owner === originalTid && !x.used && x.year > world.season && !x.reservedBy).sort((a, b) => a.year - b.year).slice(0, 2);
+          for (const x of seconds) { x.owner = holder; x.note = `${world.season} 보호 의무 대체(2라운드 2장)`; }
+          note += seconds.length ? ` · 이월 불가 → 2라운드 ${seconds.length}장(${seconds.map(x => x.year).join('·')}) 대체 전달` : ' · 이월 불가, 대체할 2라운드 픽도 없어 의무 소멸';
+          ledger(world, 'pick-obligation', { pick: id, holder, seconds: seconds.map(x => x.id) });
+        }
         owner = originalTid; k.owner = originalTid; // pick record stays consistent with the slot
+        G.CBA.picksChanged(world);
       } else note = `Top-${k.protection} 보호 미발동 → ${world.teams[owner].abbr} 컨베이`;
     }
     return { overall, round, original: originalTid, owner, pickId: id, note };
@@ -2034,7 +2090,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     world.prospects = [];
   }
 
-  G.Draft = { generateClass, lotteryAndOrder, board, makePick, autoDraft, finishDraft, LOTTERY_ODDS, positionNeed };
+  G.Draft = { slot, resolveSwaps, applyApronPenalty, generateClass, lotteryAndOrder, board, makePick, autoDraft, finishDraft, LOTTERY_ODDS, positionNeed };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -2286,6 +2342,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       const t = world.teams[tid]; if (!t || tid === world.userTid) return;
       const roster = (world.teamRoster[tid] || []).map(id => world.players[id]);
       for (const p of roster) if (p.devFocus === world.season) p.devFocus = null;
+      t.devPlanStrategy = { season: world.season, strategy: t.strategy };
       const n = t.strategy === 'rebuild' ? DevProgram.slots(world, tid) : t.strategy === 'retool' ? Math.ceil(DevProgram.slots(world, tid) / 2) : 1;
       const young = roster.filter(p => p.age <= 23 && p.contract && p.contract.type !== 'twoway').map(p => ({ p, pot: G.Scouting.obsPotential(world, tid, p).est })).sort((a, b) => b.pot - a.pot).slice(0, n);
       for (const x of young) { x.p.devFocus = world.season; x.p.devFocusFrac = 1; }
@@ -2546,9 +2603,39 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     world.teamRoster[tid] = world.teamRoster[tid].filter(id => id !== pid);
     p.tid = null; p.status = 'fa'; p.lastTid = tid; p.birdTid = null; p.birdYears = 0; p.contract = { ...p.contract, expired: true, waived: true };
     world.freeAgents.push(pid);
+    p.waivedSeason = world.season; p.waivedSalary = CBA.salaryIn({ ...p.contract, expired: false }, world.season);
     ledger(world, 'waive', { pid, tid, dead });
     news(world, `${t.abbr}, ${p.name} 방출${dead.length ? ` (데드캡 ${fmtM(dead.reduce((a, b) => a + b.amount, 0))})` : ''}`, { teams: [tid], tag: 'transaction' });
-    return { ok: true, dead };
+    const claim = opts.noClaim ? null : waiverClaim(world, p, tid, dead);
+    return { ok: true, dead, claimedBy: claim };
+  }
+  // Waivers (CBA): during the season a waived player under contract can be claimed, worst record first. The claiming
+  // club takes over the contract (it needs a roster spot and room under the cap, or a minimum-level salary); the
+  // waiving club's dead money for him disappears. AI clubs claim only players they value.
+  function waiverClaim(world, p, fromTid, dead) {
+    if (!['regular', 'preseason'].includes(world.phase) || !p.contract || p.contract.type === 'ten-day' || p.contract.type === 'twoway') return null;
+    const season = world.season, sal = CBA.salaryIn({ ...p.contract, expired: false }, season);
+    if (sal <= 0) return null;
+    const r = CBA.rules(world, season), minS = CBA.minSalary(world, p.yos || 0, season);
+    const stand = (world.standingsCache && Object.keys(world.standingsCache).length) ? G.Season.standings(world).slice().reverse().map(x => x.tid) : Object.keys(world.teams);
+    for (const tid of stand) {
+      if (tid === fromTid || tid === world.userTid || !world.teams[tid]) continue;
+      if (CBA.rosterCounts(world, tid).standard >= CBA.maxStandard(world, tid)) continue;
+      const pay = CBA.payroll(world, tid, season);
+      if (!(pay + sal <= r.cap || sal <= minS * 1.05)) continue;
+      const restore = { ...p.contract, expired: false, waived: false };
+      const v = G.Value.playerValue(world, tid, { ...p, contract: restore });
+      if (v < 0.03) continue;
+      // claim
+      p.contract = restore; p.status = 'active'; p.tid = tid; p.birdTid = tid; p.devFocus = null; p.mentor = null;
+      world.freeAgents = world.freeAgents.filter(id => id !== p.id); world.teamRoster[tid].push(p.id);
+      const ft = world.teams[fromTid]; ft.deadMoney = (ft.deadMoney || []).filter(d => !dead.includes(d));
+      p.transactions.push({ season, day: world.day, kind: 'waiver-claim', from: fromTid, to: tid });
+      ledger(world, 'waiver-claim', { pid: p.id, from: fromTid, to: tid, salary: sal });
+      news(world, `${world.teams[tid].abbr}, 웨이버 클레임으로 ${p.name} 영입 (${world.teams[fromTid].abbr} 방출, 계약 승계 ${fmtM(sal)})`, { teams: [tid, fromTid], tag: 'transaction', important: fromTid === world.userTid });
+      return tid;
+    }
+    return null;
   }
 
   // Extension: signed now, effective from the season after the current contract ends.
@@ -2661,7 +2748,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     return { picks: out, value: v, need, ok: v >= need };
   }
 
-  G.FA = { signAndTrade, sntCompensation, stretchPlan, asking, desiredYears, makeOffer, utility, decide, sign, aiOffers, faDay, waive, offerExtension, applyExtensions, aiExtensions, userMatch, consensusOvr, signingSeason };
+  G.FA = { waiverClaim, signAndTrade, sntCompensation, stretchPlan, asking, desiredYears, makeOffer, utility, decide, sign, aiOffers, faDay, waive, offerExtension, applyExtensions, aiExtensions, userMatch, consensusOvr, signingSeason };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -2674,19 +2761,42 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   const MARGIN = { easy: 0.0, normal: 0.035, hard: 0.07 };
 
   function newTrade(world, teams, initiator) {
-    const t = { id: nextId(world, 'T'), teams: teams.slice(), assets: {}, dest: {}, status: 'draft', history: [], initiator, created: { season: world.season, day: world.day }, expires: null, responses: {} };
-    for (const tid of teams) t.assets[tid] = { players: [], picks: [] };
+    const t = { id: nextId(world, 'T'), teams: teams.slice(), assets: {}, dest: {}, status: 'draft', history: [], initiator, created: { season: world.season, day: world.day }, expires: null, responses: {}, terms: {} };
+    for (const tid of teams) t.assets[tid] = { players: [], picks: [], swaps: [] };
     world.trades[t.id] = t;
     return t;
   }
 
   function addAsset(world, trade, fromTid, kind, id, toTid) {
     if (trade.status !== 'draft') throw new Error('편집할 수 없는 상태입니다.');
+    if (kind === 'swap') { const a = trade.assets[fromTid]; a.swaps = a.swaps || []; if (!a.swaps.includes(id)) a.swaps.push(id); trade.dest[id] = toTid || trade.teams.find(t => t !== fromTid); return; }
     const list = trade.assets[fromTid][kind === 'player' ? 'players' : 'picks'];
     if (!list.includes(id)) list.push(id);
     trade.dest[id] = toTid || trade.teams.find(t => t !== fromTid);
   }
+  // Pick terms set when a team trades away its own first-round pick: Top-N protection with a rollover chain
+  // (default: same protection next year, unprotected the year after); if a rollover pick is no longer owned, two
+  // second-round picks convey instead.
+  function setPickTerms(world, trade, pickId, protection) {
+    const k = world.picks[pickId]; if (!k) return { ok: false, error: '픽이 없습니다.' };
+    const from = trade.teams.find(t => (trade.assets[t].picks || []).includes(pickId));
+    if (!from || k.original !== from || k.owner !== from || k.round !== 1) return { ok: false, error: '자기 구단의 1라운드 픽에만 새 보호 조건을 걸 수 있습니다.' };
+    if (!protection) { delete trade.terms[pickId]; return { ok: true }; }
+    trade.terms = trade.terms || {};
+    trade.terms[pickId] = { protection, chain: [{ protection }, { protection: 0 }], fallback: 'two-seconds' };
+    return { ok: true };
+  }
+  const swapId = (year, granter) => `SW:${year}:${granter}`;
+  function swapParts(id) { const [, y, g] = id.split(':'); return { year: +y, granter: g }; }
+  // value of holding the right to swap our year-Y 1st for the granter's (expected upgrade)
+  function swapValue(world, holder, id) {
+    const { year, granter } = swapParts(id);
+    const a = world.picks[`K${year}-1-${holder}`], b = world.picks[`K${year}-1-${granter}`];
+    if (!a || !b) return 0;
+    return Math.max(0, G.Value.pickValue(world, holder, b) - G.Value.pickValue(world, holder, a)) * 0.8 + 0.01;
+  }
   function removeAsset(world, trade, fromTid, kind, id) {
+    if (kind === 'swap') { trade.assets[fromTid].swaps = (trade.assets[fromTid].swaps || []).filter(x => x !== id); delete trade.dest[id]; return; }
     const key = kind === 'player' ? 'players' : 'picks';
     trade.assets[fromTid][key] = trade.assets[fromTid][key].filter(x => x !== id);
     delete trade.dest[id];
@@ -2704,8 +2814,15 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     for (const from of trade.teams) {
       const a = trade.assets[from];
       for (const id of a.players.concat(a.picks)) {
-        if (from === tid) outVal += assetValueFor(world, tid, id);
-        else if (trade.dest[id] === tid) inVal += assetValueFor(world, tid, id);
+        const term = trade.terms && trade.terms[id];
+        const val = term ? G.Value.pickValue(world, tid, { ...world.picks[id], protection: term.protection }) * 1.08 : assetValueFor(world, tid, id); // rollover chain keeps part of the value
+        if (from === tid) outVal += val;
+        else if (trade.dest[id] === tid) inVal += val;
+      }
+      for (const id of a.swaps || []) {
+        const holder = trade.dest[id];
+        if (from === tid) outVal += swapValue(world, holder, id);
+        else if (holder === tid) inVal += swapValue(world, tid, id);
       }
     }
     // tax consequences (owner's budget, not legality)
@@ -2824,7 +2941,8 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   }
 
   function assetName(world, id) {
-    if (id.startsWith('P')) { const p = world.players[id]; return `${p.name}`; }
+    if (id.startsWith('SW:')) { const { year, granter } = swapParts(id); return `${year} 1R 스왑 권리 (${world.teams[granter] ? world.teams[granter].abbr : granter} 픽과 교환)`; }
+    if (id.startsWith('P')) { const p = world.players[id]; return p ? `${p.name}` : id; }
     return CBA.pickLabel(world, world.picks[id]);
   }
 
@@ -2894,6 +3012,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
           world.teamRoster[from] = world.teamRoster[from].filter(x => x !== pid);
           world.teamRoster[to].push(pid);
           p.tid = to; p.birdTid = to; // Bird rights travel with the player
+          p.devFocus = null; p.devFocusFrac = null; p.mentor = null; p.mentorFrac = null; // development plans belong to the club
           if (p.tradeRequest) { p.tradeRequest = null; p.morale = Math.min(100, (p.morale || 50) + 15); if (p.mood) p.mood.promise = 0; }
           if (p.promises) for (const pr of p.promises) if (pr.status === 'open') pr.status = 'void';
           p.transactions.push({ season: world.season, day: world.day, kind: 'trade', from, to, trade: t.id });
@@ -2901,6 +3020,8 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
         }
         for (const kid of t.assets[from].picks) {
           world.picks[kid].owner = t.dest[kid]; CBA.picksChanged(world);
+          const term = t.terms && t.terms[kid];
+          if (term) { const k = world.picks[kid]; k.protection = term.protection; k.chain = term.chain.slice(); k.fallback = term.fallback; k.note = `Top-${term.protection} 보호 (다음 해 Top-${term.chain[0].protection}, 그다음 해 무보호 · 이월 불가 시 2라운드 2장)`; }
           // keep the live draft order in sync (draft-day trades)
           if (world.draft && world.draft.year === world.picks[kid].year) for (const s of world.draft.order) if (s.pickId === kid) s.owner = t.dest[kid];
         }
@@ -2913,6 +3034,14 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
         if (rep.tpeUse) { const x = (team.tpes || []).find(e => e.id === rep.tpeUse.id); if (!x || x.amount + 250000 < rep.tpeUse.amount) throw new Error('TPE 잔액 부족'); x.amount = Math.max(0, x.amount - rep.tpeUse.amount); cbaNotes.push(`${team.abbr} TPE ${fmtM(rep.tpeUse.amount)} 사용`); }
         if (rep.tpeCreate > 250000) { team.tpes = (team.tpes || []).concat([{ id: nextId(world, 'TPE'), amount: rep.tpeCreate, created: { season: world.season, day: world.day }, expires: { season: world.season + 1, day: Math.max(0, world.day) }, from: t.id, aggregated: !!rep.tpeAggregated }]); cbaNotes.push(`${team.abbr} ${rep.tpeAggregated ? '합산 ' : ''}TPE ${fmtM(rep.tpeCreate)} 생성`); }
         if (rep.hardCapTrigger && !(team.hardCap && team.hardCap.season === world.season && team.hardCap.level === 'apron1')) { team.hardCap = { season: world.season, level: 'apron1', reason: '트레이드로 보낸 연봉보다 많이 받음' }; cbaNotes.push(`${team.abbr} 1차 에이프런 하드캡`); }
+      }
+      // swap rights granted in this deal
+      for (const from of t.teams) for (const sid of t.assets[from].swaps || []) {
+        const { year, granter } = swapParts(sid), holder = t.dest[sid];
+        world.swaps = world.swaps || {};
+        const id = nextId(world, 'SWP');
+        world.swaps[id] = { id, year, granter, holder, pickA: `K${year}-1-${holder}`, pickB: `K${year}-1-${granter}`, status: 'open', trade: t.id, created: { season: world.season, day: world.day } };
+        cbaNotes.push(`${year} 1R 스왑 권리: ${world.teams[holder].abbr} ← ${world.teams[granter].abbr}`);
       }
       if (opts.failAfterApply) throw new Error('test-injected-failure');
       // post-condition invariants
@@ -3049,8 +3178,21 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       const ds = aiDecision(world, t, seller);
       if (ds.accept) return t;
       const k = picks.shift();
-      if (!k) break;
+      if (!k) {
+        // out of picks: offer a first-round swap right in a year the seller would value (buyer projects to decline)
+        if (!(t.assets[buyer].swaps || []).length) for (let y = world.season + 2; y <= world.season + 6; y++) {
+          const sid = swapId(y, buyer);
+          if (swapValue(world, seller, sid) < 0.03) continue;
+          addAsset(world, t, buyer, 'swap', sid, seller);
+          if (!CBA.validateTrade(world, t).ok) { removeAsset(world, t, buyer, 'swap', sid); continue; }
+          break;
+        }
+        if (!(t.assets[buyer].swaps || []).length) break;
+        continue;
+      }
       addAsset(world, t, buyer, 'pick', k.id, seller);
+      // a buyer trading its own first sometimes protects it (contenders rarely need to)
+      if (k.round === 1 && k.original === buyer && k.year > world.season && !k.protection && rng.chance(world.teams[buyer].strategy === 'contend' ? 0.2 : 0.4)) setPickTerms(world, t, k.id, world.teams[buyer].strategy === 'contend' ? 5 : 10);
     }
     const v = CBA.validateTrade(world, t);
     if (!v.ok && !opts.allowInvalid) { delete world.trades[t.id]; return null; }
@@ -3074,7 +3216,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     return t;
   }
 
-  G.Trade = { newTrade, addAsset, removeAsset, evaluate, aiDecision, proposeTrade, counterOffer, userAccept, userReject, finalize, execute, tickNegotiations, aiMarket, buildPackage, aiOfferToUser, assetName, reserve, feedback, MARGIN };
+  G.Trade = { setPickTerms, swapValue, swapId, swapParts, newTrade, addAsset, removeAsset, evaluate, aiDecision, proposeTrade, counterOffer, userAccept, userReject, finalize, execute, tickNegotiations, aiMarket, buildPackage, aiOfferToUser, assetName, reserve, feedback, MARGIN };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -4248,7 +4390,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const p = x.p, from = x.src;
     if (world.teamRoster[from]) world.teamRoster[from] = world.teamRoster[from].filter(id => id !== p.id);
     world.teamRoster[tid].push(p.id);
-    p.tid = tid; p.birdTid = tid; p.status = 'active'; if (p.tradeRequest) p.tradeRequest = null;
+    p.tid = tid; p.birdTid = tid; p.status = 'active'; p.devFocus = null; p.mentor = null; if (p.tradeRequest) p.tradeRequest = null;
     p.transactions.push({ season: world.season, day: world.day, kind: sd.kind + '-draft', from, to: tid });
     if (sd.kind === 'expansion') sd.taken.push(from);
     sd.picks.push({ round: Math.floor(sd.cursor / sd.drafters.length) + 1, tid, pid: p.id, name: p.name, from });
@@ -5699,6 +5841,25 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       if (tax > 0) t.taxHistory.push(world.season);
       leagueRev += rev;
     }
+    // luxury-tax distribution: half of the tax collected is shared equally by the non-taxpaying teams (CBA)
+    const rows = Object.keys(world.teams).map(tid => [tid, world.teams[tid].finances.history[world.teams[tid].finances.history.length - 1]]).filter(([, h]) => h && h.season === world.season);
+    const pot = rows.reduce((a, [, h]) => a + (h.tax || 0), 0) * 0.5, clean = rows.filter(([, h]) => !(h.tax > 0));
+    if (pot > 0 && clean.length) { const share = Math.round(pot / clean.length); for (const [tid, h] of clean) { world.teams[tid].finances.cash += share; h.taxShare = share; h.net += share; } world.economy.taxDistributed = (world.economy.taxDistributed || []).concat([{ season: world.season, pot: Math.round(pot), teams: clean.length, share }]).slice(-30); }
+    // second-apron history; 3 of the last 5 seasons above it → first-round pick 7 years out moves to the end of round 1
+    const r = CBA.rules(world);
+    for (const tid of Object.keys(world.teams)) {
+      const t = world.teams[tid], over = CBA.payroll(world, tid) > r.apron2;
+      t.apron2History = (t.apron2History || []).filter(x => x > world.season - 5);
+      if (over && !t.apron2History.includes(world.season)) t.apron2History.push(world.season);
+      if (over && t.apron2History.length >= 3) {
+        const k = world.picks[`K${world.season + 7}-1-${tid}`];
+        if (k && !k.apronPenalty) {
+          k.apronPenalty = true; k.note = (k.note ? k.note + ' · ' : '') + '2차 에이프런 3/5시즌 초과 → 1라운드 맨 뒤 지명';
+          ledger(world, 'apron2-penalty', { tid, pick: k.id, seasons: t.apron2History.slice() });
+          news(world, `[CBA] ${t.name}, 최근 5시즌 중 3시즌 2차 에이프런 초과 — ${world.season + 7} 1라운드 지명권이 라운드 맨 뒤로 이동`, { teams: [tid], tag: 'league', important: tid === world.userTid });
+        }
+      }
+    }
     // League revenue drives next cap (CBA smoothing ≤10%/yr). Revenue growth is simulated.
     const rng = G.rngOf(world);
     const avgHype = Object.values(world.teams).reduce((a, t) => a + t.fanHype, 0) / Object.keys(world.teams).length;
@@ -7085,13 +7246,16 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   function tmpTrade() {
     const teams = tradeTeams();
     const t = { id: 'tmp', teams, assets: {}, dest: {}, kickerWaive: { ...(S.trade.kickerWaive || {}) } };
-    for (const tid of teams) t.assets[tid] = { players: [], picks: [] };
+    for (const tid of teams) t.assets[tid] = { players: [], picks: [], swaps: [] };
+    t.terms = {};
     for (const id of Object.keys(S.trade.sel)) {
       if (!S.trade.sel[id]) continue;
+      if (id.startsWith('SW:')) { const g = id.split(':')[2]; if (!t.assets[g]) continue; t.assets[g].swaps.push(id); t.dest[id] = S.trade.dest[id] && teams.includes(S.trade.dest[id]) && S.trade.dest[id] !== g ? S.trade.dest[id] : teams.find(x => x !== g); continue; }
       const from = id.startsWith('P') ? W().players[id].tid : W().picks[id].owner;
       if (!t.assets[from]) continue;
       t.assets[from][id.startsWith('P') ? 'players' : 'picks'].push(id);
       t.dest[id] = S.trade.dest[id] && teams.includes(S.trade.dest[id]) && S.trade.dest[id] !== from ? S.trade.dest[id] : teams.find(x => x !== from);
+      const prot = (S.trade.prot || {})[id]; if (prot && !id.startsWith('P')) t.terms[id] = { protection: +prot, chain: [{ protection: +prot }, { protection: 0 }], fallback: 'two-seconds' };
     }
     return t;
   }
@@ -7104,13 +7268,14 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   UI.on('tr-add-team', () => { const w = W(); const free = Object.keys(w.teams).find(t => t !== w.userTid && !S.trade.partners.includes(t)); if (S.trade.partners.length < 3 && free) S.trade.partners.push(free); UI.render(); });
   UI.on('tr-toggle', (d, el) => { S.trade.sel[d.id] = el.checked; S.trade.result = null; UI.render(); });
   UI.on('tr-dest', (d, el) => { S.trade.dest[d.id] = el.value; UI.render(); });
-  UI.on('tr-clear', () => { S.trade.sel = {}; S.trade.dest = {}; S.trade.result = null; S.trade.kickerWaive = {}; UI.render(); });
+  UI.on('tr-prot', (d, el) => { S.trade.prot = S.trade.prot || {}; if (el.value) S.trade.prot[d.id] = el.value; else delete S.trade.prot[d.id]; S.trade.result = null; UI.render(); });
+  UI.on('tr-clear', () => { S.trade.prot = {}; S.trade.sel = {}; S.trade.dest = {}; S.trade.result = null; S.trade.kickerWaive = {}; UI.render(); });
   UI.on('tr-propose', () => {
     const w = W(); const tmp = tmpTrade();
     if (!Object.keys(tmp.dest).length) return UI.toast('거래 자산을 선택하세요.');
     const t = G.Trade.newTrade(w, tmp.teams, w.userTid);
     t.kickerWaive = { ...(S.trade.kickerWaive || {}) };
-    for (const from of tmp.teams) { for (const id of tmp.assets[from].players) G.Trade.addAsset(w, t, from, 'player', id, tmp.dest[id]); for (const id of tmp.assets[from].picks) G.Trade.addAsset(w, t, from, 'pick', id, tmp.dest[id]); }
+    for (const from of tmp.teams) { for (const id of tmp.assets[from].players) G.Trade.addAsset(w, t, from, 'player', id, tmp.dest[id]); for (const id of tmp.assets[from].picks) G.Trade.addAsset(w, t, from, 'pick', id, tmp.dest[id]); for (const id of tmp.assets[from].swaps || []) G.Trade.addAsset(w, t, from, 'swap', id, tmp.dest[id]); } for (const id of Object.keys(tmp.terms || {})) G.Trade.setPickTerms(w, t, id, tmp.terms[id].protection);
     const r = G.Trade.proposeTrade(w, t);
     S.trade.result = { ...r, id: t.id };
     w.decisions.push({ season: w.season, day: w.day, kind: 'trade-proposal', text: `트레이드 제안 (${tmp.teams.map(UI.abbr).join('·')}) → ${r.ok ? r.status : '규정 위반'}` });
@@ -7127,8 +7292,13 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const destSel = (id, from) => teams.length > 2 && S.trade.sel[id] ? `<select data-a-change="tr-dest" data-id="${id}" id="d-${id}">${teams.filter(t => t !== from).map(t => `<option value="${t}" ${tmp.dest[id] === t ? 'selected' : ''}>→ ${UI.abbr(t)}</option>`).join('')}</select>` : '';
     return `<div class="tw" style="max-height:380px"><table><thead><tr><th></th><th>선수</th><th class="n">나이</th><th>관측</th><th class="n">연봉</th><th class="n">잔여</th><th></th></tr></thead><tbody>
       ${ps.map(p => `<tr><td><input type="checkbox" id="c-${p.id}" data-a-change="tr-toggle" data-id="${p.id}" ${S.trade.sel[p.id] ? 'checked' : ''}></td><td class="name">${UI.pname(p)} ${UI.injChip(p)}${p.reservedBy ? ' <span class="chip warn">예약됨</span>' : ''}${p.contract.ntc ? ' <span class="chip">NTC</span>' : ''}</td><td class="n">${p.age}</td><td>${UI.ovrCell(p)}</td><td class="n">${fmtM(CBA.salaryIn(p.contract, w.season))}</td><td class="n">${p.contract.end - w.season + 1}년</td><td>${destSel(p.id, tid)}</td></tr>`).join('')}
-      ${picks.map(k => `<tr><td><input type="checkbox" id="c-${k.id}" data-a-change="tr-toggle" data-id="${k.id}" ${S.trade.sel[k.id] ? 'checked' : ''}></td><td>${esc(CBA.pickLabel(w, k))}${k.uncertain ? ' <span class="chip warn">원문 불확실</span>' : ''}${k.reservedBy ? ' <span class="chip warn">예약됨</span>' : ''}</td><td></td><td class="note">${esc((k.note || '').slice(0, 40))}</td><td></td><td></td><td>${destSel(k.id, tid)}</td></tr>`).join('')}
-      </tbody></table></div>`;
+      ${picks.map(k => `<tr><td><input type="checkbox" id="c-${k.id}" data-a-change="tr-toggle" data-id="${k.id}" ${S.trade.sel[k.id] ? 'checked' : ''}></td><td>${esc(CBA.pickLabel(w, k))}${S.trade.sel[k.id] && k.round === 1 && k.original === tid && k.owner === tid && !k.protection && k.year > w.season ? ` <select data-a-change="tr-prot" data-id="${k.id}" aria-label="보호 조건">${[['', '무보호'], ['3', 'Top-3 보호'], ['5', 'Top-5 보호'], ['10', 'Top-10 보호'], ['14', '로터리 보호']].map(([v, l]) => `<option value="${v}" ${String((S.trade.prot || {})[k.id] || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>` : ''}${(w.swaps && Object.values(w.swaps).some(x => x.status === 'open' && (x.pickA === k.id || x.pickB === k.id))) ? ' <span class="chip warn">스왑 걸림</span>' : ''}${k.uncertain ? ' <span class="chip warn">원문 불확실</span>' : ''}${k.reservedBy ? ' <span class="chip warn">예약됨</span>' : ''}</td><td></td><td class="note">${esc((k.note || '').slice(0, 40))}</td><td></td><td></td><td>${destSel(k.id, tid)}</td></tr>`).join('')}
+      </tbody></table></div>${swapRow(w, tid, teams)}`;
+  }
+  function swapRow(w, tid, teams) {
+    const years = []; for (let y = w.season + 1; y <= w.season + 7; y++) { const k = w.picks[`K${y}-1-${tid}`]; if (k && k.owner === tid && !k.used) years.push(y); }
+    if (!years.length) return '';
+    return `<div class="row wrap" style="margin-top:6px"><span class="note">1R 스왑 권리 부여:</span>${years.map(y => { const id = `SW:${y}:${tid}`; return `<label class="chip"><input type="checkbox" data-a-change="tr-toggle" data-id="${id}" ${S.trade.sel[id] ? 'checked' : ''}> ${y}</label>${S.trade.sel[id] && teams.length > 2 ? `<select data-a-change="tr-dest" data-id="${id}">${teams.filter(t => t !== tid).map(t => `<option value="${t}" ${S.trade.dest[id] === t ? 'selected' : ''}>→ ${UI.abbr(t)}</option>`).join('')}</select>` : ''}`; }).join('')}</div>`;
   }
 
   V.trade = w => {
@@ -7304,7 +7474,9 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
         <section class="panel"><header><h3>지명 순서</h3><span class="note">${d.cursor}/${d.order.length} 진행</span></header><div class="tw" style="max-height:620px"><table><thead><tr><th class="n">#</th><th>지명권</th><th>원소유</th><th>메모</th><th>지명</th></tr></thead><tbody>${d.order.map((s, i) => { const r = d.results.find(x => x.overall === s.overall); return `<tr class="${s.owner === w.userTid ? 'me' : ''}"><td class="n">${s.overall}</td><td>${s.owner ? UI.abbr(s.owner) : '몰수'}</td><td>${UI.abbr(s.original)}</td><td class="note">${esc(s.note || '')}</td><td>${r ? UI.pname(w.players[r.pid]) : i === d.cursor ? '<span class="chip acc">지명 중</span>' : ''}</td></tr>`; }).join('')}</tbody></table></div></section>`;
     } else {
       const picks = Object.values(w.picks).filter(k => !k.used && k.year >= w.season && (k.owner === w.userTid || k.original === w.userTid)).sort((a, b) => a.year - b.year || a.round - b.round);
-      body = `<section class="panel"><header><h3>우리 픽 권리 체인</h3></header><div class="tw"><table><thead><tr><th>연도</th><th>라운드</th><th>원소유</th><th>현재 보유</th><th>보호</th><th>원문 메모</th></tr></thead><tbody>${picks.map(k => `<tr class="${k.owner === w.userTid ? '' : 'muted'}"><td>${k.year}</td><td>${k.round}R</td><td>${UI.abbr(k.original)}</td><td>${k.owner ? UI.abbr(k.owner) : '몰수'}${k.uncertain ? ' <span class="chip warn">불확실</span>' : ''}</td><td>${k.protection ? `Top-${k.protection}` : '없음'}</td><td class="note">${esc(k.note || '')}</td></tr>`).join('')}</tbody></table></div>
+      const sws = Object.values(w.swaps || {}).filter(x => x.holder === w.userTid || x.granter === w.userTid).sort((a, b) => a.year - b.year);
+      const swapHtml = sws.length ? `<section class="panel"><header><h3>1라운드 스왑 권리</h3></header><div class="tw"><table><thead><tr><th>연도</th><th>보유(더 좋은 픽 선택)</th><th>부여</th><th>상태</th></tr></thead><tbody>${sws.map(x => `<tr><td>${x.year}</td><td>${UI.abbr(x.holder)}</td><td>${UI.abbr(x.granter)}</td><td>${{ open: '대기', exercised: `행사 (${x.result.gave}↔${x.result.holderGot}순위)`, declined: '미행사(자기 픽이 더 좋음)', void: '소멸' }[x.status] || x.status}</td></tr>`).join('')}</tbody></table></div><p class="note">스왑이 걸린 픽은 정산 전까지 다른 거래에 넣을 수 없습니다(게임 규칙 단순화). 보유 구단은 드래프트 순서 확정 뒤 두 픽 중 더 높은 순위를 갖습니다.</p></section>` : '';
+      body = swapHtml + `<section class="panel"><header><h3>우리 픽 권리 체인</h3></header><div class="tw"><table><thead><tr><th>연도</th><th>라운드</th><th>원소유</th><th>현재 보유</th><th>보호</th><th>원문 메모</th></tr></thead><tbody>${picks.map(k => `<tr class="${k.owner === w.userTid ? '' : 'muted'}"><td>${k.year}</td><td>${k.round}R</td><td>${UI.abbr(k.original)}</td><td>${k.owner ? UI.abbr(k.owner) : '몰수'}${k.uncertain ? ' <span class="chip warn">불확실</span>' : ''}</td><td>${k.protection ? `Top-${k.protection}${(k.chain || []).length ? ` → ${k.chain.map(c => c.protection ? `Top-${c.protection}` : '무보호').join(' → ')}` : ''}` : '없음'}${k.apronPenalty ? ' <span class="chip bad">에이프런 페널티</span>' : ''}</td><td class="note">${esc(k.note || '')}</td></tr>`).join('')}</tbody></table></div>
         <p class="note">보호 조건이 발동하면 픽은 원소유 구단에 남고, 의무는 다음 해 같은 라운드 픽(보호 해제)으로 이월됩니다 — 원문의 복잡한 롤오버·스왑 조건은 단순화되어 있으며 스왑 권리는 메모로만 표시됩니다.</p></section>`;
     }
     return `${UI.head('드래프트·픽 보드', w.phase === 'draft' ? `${w.season} 드래프트 진행 중` : '시즌 중에도 스카우팅 출장으로 정보를 보강할 수 있습니다 (스태프·스카우팅)')}${specialDraftPanel(w)}${tabs}${body}`;
@@ -7350,7 +7522,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   UI.on('tr-broker', () => {
     const w = W(); const tmp = tmpTradeFromState();
     const t = G.Trade.newTrade(w, tmp.teams, w.userTid);
-    for (const from of tmp.teams) { for (const id of tmp.assets[from].players) G.Trade.addAsset(w, t, from, 'player', id, tmp.dest[id]); for (const id of tmp.assets[from].picks) G.Trade.addAsset(w, t, from, 'pick', id, tmp.dest[id]); }
+    for (const from of tmp.teams) { for (const id of tmp.assets[from].players) G.Trade.addAsset(w, t, from, 'player', id, tmp.dest[id]); for (const id of tmp.assets[from].picks) G.Trade.addAsset(w, t, from, 'pick', id, tmp.dest[id]); for (const id of tmp.assets[from].swaps || []) G.Trade.addAsset(w, t, from, 'swap', id, tmp.dest[id]); } for (const id of Object.keys(tmp.terms || {})) G.Trade.setPickTerms(w, t, id, tmp.terms[id].protection);
     const b = G.Market.broker(w, t);
     delete w.trades[t.id];
     if (!b) { S.trade.result = { ok: false, title: '중개 불발', errors: ['연봉·로스터를 흡수해 줄 제3구단을 찾지 못했습니다 (캡 여유·로스터 자리·대가 조건).'] }; return UI.render(); }

@@ -10,13 +10,16 @@
   function tmpTrade() {
     const teams = tradeTeams();
     const t = { id: 'tmp', teams, assets: {}, dest: {}, kickerWaive: { ...(S.trade.kickerWaive || {}) } };
-    for (const tid of teams) t.assets[tid] = { players: [], picks: [] };
+    for (const tid of teams) t.assets[tid] = { players: [], picks: [], swaps: [] };
+    t.terms = {};
     for (const id of Object.keys(S.trade.sel)) {
       if (!S.trade.sel[id]) continue;
+      if (id.startsWith('SW:')) { const g = id.split(':')[2]; if (!t.assets[g]) continue; t.assets[g].swaps.push(id); t.dest[id] = S.trade.dest[id] && teams.includes(S.trade.dest[id]) && S.trade.dest[id] !== g ? S.trade.dest[id] : teams.find(x => x !== g); continue; }
       const from = id.startsWith('P') ? W().players[id].tid : W().picks[id].owner;
       if (!t.assets[from]) continue;
       t.assets[from][id.startsWith('P') ? 'players' : 'picks'].push(id);
       t.dest[id] = S.trade.dest[id] && teams.includes(S.trade.dest[id]) && S.trade.dest[id] !== from ? S.trade.dest[id] : teams.find(x => x !== from);
+      const prot = (S.trade.prot || {})[id]; if (prot && !id.startsWith('P')) t.terms[id] = { protection: +prot, chain: [{ protection: +prot }, { protection: 0 }], fallback: 'two-seconds' };
     }
     return t;
   }
@@ -29,13 +32,14 @@
   UI.on('tr-add-team', () => { const w = W(); const free = Object.keys(w.teams).find(t => t !== w.userTid && !S.trade.partners.includes(t)); if (S.trade.partners.length < 3 && free) S.trade.partners.push(free); UI.render(); });
   UI.on('tr-toggle', (d, el) => { S.trade.sel[d.id] = el.checked; S.trade.result = null; UI.render(); });
   UI.on('tr-dest', (d, el) => { S.trade.dest[d.id] = el.value; UI.render(); });
-  UI.on('tr-clear', () => { S.trade.sel = {}; S.trade.dest = {}; S.trade.result = null; S.trade.kickerWaive = {}; UI.render(); });
+  UI.on('tr-prot', (d, el) => { S.trade.prot = S.trade.prot || {}; if (el.value) S.trade.prot[d.id] = el.value; else delete S.trade.prot[d.id]; S.trade.result = null; UI.render(); });
+  UI.on('tr-clear', () => { S.trade.prot = {}; S.trade.sel = {}; S.trade.dest = {}; S.trade.result = null; S.trade.kickerWaive = {}; UI.render(); });
   UI.on('tr-propose', () => {
     const w = W(); const tmp = tmpTrade();
     if (!Object.keys(tmp.dest).length) return UI.toast('거래 자산을 선택하세요.');
     const t = G.Trade.newTrade(w, tmp.teams, w.userTid);
     t.kickerWaive = { ...(S.trade.kickerWaive || {}) };
-    for (const from of tmp.teams) { for (const id of tmp.assets[from].players) G.Trade.addAsset(w, t, from, 'player', id, tmp.dest[id]); for (const id of tmp.assets[from].picks) G.Trade.addAsset(w, t, from, 'pick', id, tmp.dest[id]); }
+    for (const from of tmp.teams) { for (const id of tmp.assets[from].players) G.Trade.addAsset(w, t, from, 'player', id, tmp.dest[id]); for (const id of tmp.assets[from].picks) G.Trade.addAsset(w, t, from, 'pick', id, tmp.dest[id]); for (const id of tmp.assets[from].swaps || []) G.Trade.addAsset(w, t, from, 'swap', id, tmp.dest[id]); } for (const id of Object.keys(tmp.terms || {})) G.Trade.setPickTerms(w, t, id, tmp.terms[id].protection);
     const r = G.Trade.proposeTrade(w, t);
     S.trade.result = { ...r, id: t.id };
     w.decisions.push({ season: w.season, day: w.day, kind: 'trade-proposal', text: `트레이드 제안 (${tmp.teams.map(UI.abbr).join('·')}) → ${r.ok ? r.status : '규정 위반'}` });
@@ -52,8 +56,13 @@
     const destSel = (id, from) => teams.length > 2 && S.trade.sel[id] ? `<select data-a-change="tr-dest" data-id="${id}" id="d-${id}">${teams.filter(t => t !== from).map(t => `<option value="${t}" ${tmp.dest[id] === t ? 'selected' : ''}>→ ${UI.abbr(t)}</option>`).join('')}</select>` : '';
     return `<div class="tw" style="max-height:380px"><table><thead><tr><th></th><th>선수</th><th class="n">나이</th><th>관측</th><th class="n">연봉</th><th class="n">잔여</th><th></th></tr></thead><tbody>
       ${ps.map(p => `<tr><td><input type="checkbox" id="c-${p.id}" data-a-change="tr-toggle" data-id="${p.id}" ${S.trade.sel[p.id] ? 'checked' : ''}></td><td class="name">${UI.pname(p)} ${UI.injChip(p)}${p.reservedBy ? ' <span class="chip warn">예약됨</span>' : ''}${p.contract.ntc ? ' <span class="chip">NTC</span>' : ''}</td><td class="n">${p.age}</td><td>${UI.ovrCell(p)}</td><td class="n">${fmtM(CBA.salaryIn(p.contract, w.season))}</td><td class="n">${p.contract.end - w.season + 1}년</td><td>${destSel(p.id, tid)}</td></tr>`).join('')}
-      ${picks.map(k => `<tr><td><input type="checkbox" id="c-${k.id}" data-a-change="tr-toggle" data-id="${k.id}" ${S.trade.sel[k.id] ? 'checked' : ''}></td><td>${esc(CBA.pickLabel(w, k))}${k.uncertain ? ' <span class="chip warn">원문 불확실</span>' : ''}${k.reservedBy ? ' <span class="chip warn">예약됨</span>' : ''}</td><td></td><td class="note">${esc((k.note || '').slice(0, 40))}</td><td></td><td></td><td>${destSel(k.id, tid)}</td></tr>`).join('')}
-      </tbody></table></div>`;
+      ${picks.map(k => `<tr><td><input type="checkbox" id="c-${k.id}" data-a-change="tr-toggle" data-id="${k.id}" ${S.trade.sel[k.id] ? 'checked' : ''}></td><td>${esc(CBA.pickLabel(w, k))}${S.trade.sel[k.id] && k.round === 1 && k.original === tid && k.owner === tid && !k.protection && k.year > w.season ? ` <select data-a-change="tr-prot" data-id="${k.id}" aria-label="보호 조건">${[['', '무보호'], ['3', 'Top-3 보호'], ['5', 'Top-5 보호'], ['10', 'Top-10 보호'], ['14', '로터리 보호']].map(([v, l]) => `<option value="${v}" ${String((S.trade.prot || {})[k.id] || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>` : ''}${(w.swaps && Object.values(w.swaps).some(x => x.status === 'open' && (x.pickA === k.id || x.pickB === k.id))) ? ' <span class="chip warn">스왑 걸림</span>' : ''}${k.uncertain ? ' <span class="chip warn">원문 불확실</span>' : ''}${k.reservedBy ? ' <span class="chip warn">예약됨</span>' : ''}</td><td></td><td class="note">${esc((k.note || '').slice(0, 40))}</td><td></td><td></td><td>${destSel(k.id, tid)}</td></tr>`).join('')}
+      </tbody></table></div>${swapRow(w, tid, teams)}`;
+  }
+  function swapRow(w, tid, teams) {
+    const years = []; for (let y = w.season + 1; y <= w.season + 7; y++) { const k = w.picks[`K${y}-1-${tid}`]; if (k && k.owner === tid && !k.used) years.push(y); }
+    if (!years.length) return '';
+    return `<div class="row wrap" style="margin-top:6px"><span class="note">1R 스왑 권리 부여:</span>${years.map(y => { const id = `SW:${y}:${tid}`; return `<label class="chip"><input type="checkbox" data-a-change="tr-toggle" data-id="${id}" ${S.trade.sel[id] ? 'checked' : ''}> ${y}</label>${S.trade.sel[id] && teams.length > 2 ? `<select data-a-change="tr-dest" data-id="${id}">${teams.filter(t => t !== tid).map(t => `<option value="${t}" ${S.trade.dest[id] === t ? 'selected' : ''}>→ ${UI.abbr(t)}</option>`).join('')}</select>` : ''}`; }).join('')}</div>`;
   }
 
   V.trade = w => {
@@ -229,7 +238,9 @@
         <section class="panel"><header><h3>지명 순서</h3><span class="note">${d.cursor}/${d.order.length} 진행</span></header><div class="tw" style="max-height:620px"><table><thead><tr><th class="n">#</th><th>지명권</th><th>원소유</th><th>메모</th><th>지명</th></tr></thead><tbody>${d.order.map((s, i) => { const r = d.results.find(x => x.overall === s.overall); return `<tr class="${s.owner === w.userTid ? 'me' : ''}"><td class="n">${s.overall}</td><td>${s.owner ? UI.abbr(s.owner) : '몰수'}</td><td>${UI.abbr(s.original)}</td><td class="note">${esc(s.note || '')}</td><td>${r ? UI.pname(w.players[r.pid]) : i === d.cursor ? '<span class="chip acc">지명 중</span>' : ''}</td></tr>`; }).join('')}</tbody></table></div></section>`;
     } else {
       const picks = Object.values(w.picks).filter(k => !k.used && k.year >= w.season && (k.owner === w.userTid || k.original === w.userTid)).sort((a, b) => a.year - b.year || a.round - b.round);
-      body = `<section class="panel"><header><h3>우리 픽 권리 체인</h3></header><div class="tw"><table><thead><tr><th>연도</th><th>라운드</th><th>원소유</th><th>현재 보유</th><th>보호</th><th>원문 메모</th></tr></thead><tbody>${picks.map(k => `<tr class="${k.owner === w.userTid ? '' : 'muted'}"><td>${k.year}</td><td>${k.round}R</td><td>${UI.abbr(k.original)}</td><td>${k.owner ? UI.abbr(k.owner) : '몰수'}${k.uncertain ? ' <span class="chip warn">불확실</span>' : ''}</td><td>${k.protection ? `Top-${k.protection}` : '없음'}</td><td class="note">${esc(k.note || '')}</td></tr>`).join('')}</tbody></table></div>
+      const sws = Object.values(w.swaps || {}).filter(x => x.holder === w.userTid || x.granter === w.userTid).sort((a, b) => a.year - b.year);
+      const swapHtml = sws.length ? `<section class="panel"><header><h3>1라운드 스왑 권리</h3></header><div class="tw"><table><thead><tr><th>연도</th><th>보유(더 좋은 픽 선택)</th><th>부여</th><th>상태</th></tr></thead><tbody>${sws.map(x => `<tr><td>${x.year}</td><td>${UI.abbr(x.holder)}</td><td>${UI.abbr(x.granter)}</td><td>${{ open: '대기', exercised: `행사 (${x.result.gave}↔${x.result.holderGot}순위)`, declined: '미행사(자기 픽이 더 좋음)', void: '소멸' }[x.status] || x.status}</td></tr>`).join('')}</tbody></table></div><p class="note">스왑이 걸린 픽은 정산 전까지 다른 거래에 넣을 수 없습니다(게임 규칙 단순화). 보유 구단은 드래프트 순서 확정 뒤 두 픽 중 더 높은 순위를 갖습니다.</p></section>` : '';
+      body = swapHtml + `<section class="panel"><header><h3>우리 픽 권리 체인</h3></header><div class="tw"><table><thead><tr><th>연도</th><th>라운드</th><th>원소유</th><th>현재 보유</th><th>보호</th><th>원문 메모</th></tr></thead><tbody>${picks.map(k => `<tr class="${k.owner === w.userTid ? '' : 'muted'}"><td>${k.year}</td><td>${k.round}R</td><td>${UI.abbr(k.original)}</td><td>${k.owner ? UI.abbr(k.owner) : '몰수'}${k.uncertain ? ' <span class="chip warn">불확실</span>' : ''}</td><td>${k.protection ? `Top-${k.protection}${(k.chain || []).length ? ` → ${k.chain.map(c => c.protection ? `Top-${c.protection}` : '무보호').join(' → ')}` : ''}` : '없음'}${k.apronPenalty ? ' <span class="chip bad">에이프런 페널티</span>' : ''}</td><td class="note">${esc(k.note || '')}</td></tr>`).join('')}</tbody></table></div>
         <p class="note">보호 조건이 발동하면 픽은 원소유 구단에 남고, 의무는 다음 해 같은 라운드 픽(보호 해제)으로 이월됩니다 — 원문의 복잡한 롤오버·스왑 조건은 단순화되어 있으며 스왑 권리는 메모로만 표시됩니다.</p></section>`;
     }
     return `${UI.head('드래프트·픽 보드', w.phase === 'draft' ? `${w.season} 드래프트 진행 중` : '시즌 중에도 스카우팅 출장으로 정보를 보강할 수 있습니다 (스태프·스카우팅)')}${specialDraftPanel(w)}${tabs}${body}`;
@@ -275,7 +286,7 @@
   UI.on('tr-broker', () => {
     const w = W(); const tmp = tmpTradeFromState();
     const t = G.Trade.newTrade(w, tmp.teams, w.userTid);
-    for (const from of tmp.teams) { for (const id of tmp.assets[from].players) G.Trade.addAsset(w, t, from, 'player', id, tmp.dest[id]); for (const id of tmp.assets[from].picks) G.Trade.addAsset(w, t, from, 'pick', id, tmp.dest[id]); }
+    for (const from of tmp.teams) { for (const id of tmp.assets[from].players) G.Trade.addAsset(w, t, from, 'player', id, tmp.dest[id]); for (const id of tmp.assets[from].picks) G.Trade.addAsset(w, t, from, 'pick', id, tmp.dest[id]); for (const id of tmp.assets[from].swaps || []) G.Trade.addAsset(w, t, from, 'swap', id, tmp.dest[id]); } for (const id of Object.keys(tmp.terms || {})) G.Trade.setPickTerms(w, t, id, tmp.terms[id].protection);
     const b = G.Market.broker(w, t);
     delete w.trades[t.id];
     if (!b) { S.trade.result = { ok: false, title: '중개 불발', errors: ['연봉·로스터를 흡수해 줄 제3구단을 찾지 못했습니다 (캡 여유·로스터 자리·대가 조건).'] }; return UI.render(); }

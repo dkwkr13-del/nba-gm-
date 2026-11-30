@@ -73,6 +73,8 @@
     const r2 = stand.map(r => r.tid);
     const order = [];
     r1.forEach((tid, i) => order.push(slot(world, tid, 1, i + 1)));
+    resolveSwaps(world, order);
+    applyApronPenalty(world, order);
     r2.forEach((tid, i) => order.push(slot(world, tid, 2, i + 1 + r1.length)));
     // supplemental 2nd-round picks granted to expansion clubs (K{year}-2X-{tid}) go to the end of the round
     for (const k of Object.values(world.picks)) if (k.year === world.season && k.extra && !k.used && world.teams[k.original]) order.push({ overall: order.length + 1, round: 2, original: k.original, owner: world.teams[k.owner] ? k.owner : k.original, pickId: k.id, note: '확장팀 추가 2라운드 지명권' });
@@ -81,6 +83,36 @@
     news(world, `${world.season} 드래프트 로터리: 1순위 ${world.teams[r1[0]].name}${jumps.length ? ' · 상승: ' + jumps.join(', ') : ''}`, { tag: 'draft', important: true });
     ledger(world, 'lottery', { lottery });
     return world.draft;
+  }
+
+  // Swap rights: the holder takes the better of its own pick and the granter's pick (both must still be owned by the
+  // respective teams at the draft; otherwise the swap lapses). Applied after protections resolve.
+  function resolveSwaps(world, order) {
+    for (const sw of Object.values(world.swaps || {})) {
+      if (sw.status !== 'open' || sw.year !== world.season) continue;
+      const a = order.find(x => x.pickId === sw.pickA), b = order.find(x => x.pickId === sw.pickB);
+      if (!a || !b || a.owner !== sw.holder || b.owner !== sw.granter) { sw.status = 'void'; sw.note = '소유권 변동으로 스왑 소멸'; ledger(world, 'swap', { swap: sw.id, result: 'void' }); continue; }
+      if (b.overall < a.overall) {
+        a.owner = sw.granter; b.owner = sw.holder;
+        world.picks[sw.pickA].owner = sw.granter; world.picks[sw.pickB].owner = sw.holder;
+        a.note = (a.note ? a.note + ' · ' : '') + `스왑 행사 → ${world.teams[sw.granter].abbr}`; b.note = (b.note ? b.note + ' · ' : '') + `스왑 행사 → ${world.teams[sw.holder].abbr}`;
+        sw.status = 'exercised'; sw.result = { holderGot: b.overall, gave: a.overall };
+        news(world, `[드래프트] ${world.teams[sw.holder].abbr}, ${world.teams[sw.granter].abbr}와의 1라운드 스왑 행사 — ${a.overall}순위 ↔ ${b.overall}순위`, { teams: [sw.holder, sw.granter], tag: 'draft' });
+      } else { sw.status = 'declined'; sw.result = { kept: a.overall }; }
+      ledger(world, 'swap', { swap: sw.id, result: sw.status });
+      G.CBA.picksChanged(world);
+    }
+  }
+  // 2023 CBA: a team above the second apron in 3 of 5 seasons has its first-round pick seven years out moved to the end
+  // of the first round. The flag is set at the season end that triggers it (see History.finances) and applied here.
+  function applyApronPenalty(world, order) {
+    const r1 = order.filter(x => x.round === 1);
+    const moved = r1.filter(x => world.picks[x.pickId] && world.picks[x.pickId].apronPenalty);
+    if (!moved.length) return;
+    const rest = r1.filter(x => !moved.includes(x)), seq = rest.concat(moved);
+    seq.forEach((x, i) => { x.overall = i + 1; });
+    for (const x of moved) x.note = (x.note ? x.note + ' · ' : '') + '2차 에이프런 3/5시즌 초과 → 1라운드 맨 뒤로 이동';
+    order.splice(0, r1.length, ...seq);
   }
 
   // Resolve the owner of the pick at a slot, applying protections.
@@ -93,12 +125,22 @@
       const posInRound = round === 1 ? overall : overall - Object.keys(world.teams).length;
       if (posInRound <= k.protection) {
         note = `Top-${k.protection} 보호 발동 → ${world.teams[originalTid].abbr} 보유`;
-        // Simplified rollover: obligation moves to next year's same-round pick (unprotected) if original still owns it.
-        const nid = `K${world.season + 1}-${round}-${originalTid}`;
-        const nk = world.picks[nid];
-        if (nk && nk.owner === originalTid && !nk.used) { nk.owner = k.owner; nk.note = `${world.season} 보호 미컨베이 → 이월 (보호 해제, 단순화 규칙)`; nk.protection = null; }
-        else note += ' (이월 대상 픽이 이미 거래되어 의무 소멸 — 단순화)';
+        const holder = k.owner, chain = k.chain || [{ protection: 0 }]; // seed-data protections: next year unprotected (as before)
+        const next = chain[0];
+        const nid = `K${world.season + 1}-${round}-${originalTid}`, nk = world.picks[nid];
+        if (next && nk && nk.owner === originalTid && !nk.used) {
+          nk.owner = holder; nk.protection = next.protection || null; nk.chain = chain.slice(1); nk.fallback = k.fallback || 'two-seconds';
+          nk.note = `${world.season} 보호 발동으로 이월${next.protection ? ` (Top-${next.protection} 보호)` : ' (무보호)'}`;
+          note += ` · ${world.season + 1} 픽으로 이월${next.protection ? ` (Top-${next.protection})` : ' (무보호)'}`;
+        } else {
+          // the rollover pick is gone (already traded) or the chain ended: convey two future 2nd-round picks instead
+          const seconds = Object.values(world.picks).filter(x => x.round === 2 && x.original === originalTid && x.owner === originalTid && !x.used && x.year > world.season && !x.reservedBy).sort((a, b) => a.year - b.year).slice(0, 2);
+          for (const x of seconds) { x.owner = holder; x.note = `${world.season} 보호 의무 대체(2라운드 2장)`; }
+          note += seconds.length ? ` · 이월 불가 → 2라운드 ${seconds.length}장(${seconds.map(x => x.year).join('·')}) 대체 전달` : ' · 이월 불가, 대체할 2라운드 픽도 없어 의무 소멸';
+          ledger(world, 'pick-obligation', { pick: id, holder, seconds: seconds.map(x => x.id) });
+        }
         owner = originalTid; k.owner = originalTid; // pick record stays consistent with the slot
+        G.CBA.picksChanged(world);
       } else note = `Top-${k.protection} 보호 미발동 → ${world.teams[owner].abbr} 컨베이`;
     }
     return { overall, round, original: originalTid, owner, pickId: id, note };
@@ -190,5 +232,5 @@
     world.prospects = [];
   }
 
-  G.Draft = { generateClass, lotteryAndOrder, board, makePick, autoDraft, finishDraft, LOTTERY_ODDS, positionNeed };
+  G.Draft = { slot, resolveSwaps, applyApronPenalty, generateClass, lotteryAndOrder, board, makePick, autoDraft, finishDraft, LOTTERY_ODDS, positionNeed };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

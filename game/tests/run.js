@@ -1240,12 +1240,13 @@ test('Development program: slots = staff+1, age rules, deadline lock, pro-rata m
   const kid = w.teamRoster[u].map(id => w.players[id]).find(p => p.age < 30); assert(!D.setMentor(w, u, kid.id).ok, 'young mentor allowed');
   const vet = w.teamRoster[u].map(id => w.players[id]).find(p => p.age >= 30); if (vet) assert(D.setMentor(w, u, vet.id).ok && D.mentor(w, u).id === vet.id, 'mentor not set');
   startSeason(w); G.Game.advance(w, { days: 60 });
-  const extra = young.find(p => p.devFocus !== w.season);
-  D.setFocus(w, u, young[0].id, false);
+  const extra = young.find(p => p.devFocus !== w.season && p.tid === u); // still on our roster (waivers can move players now)
+  const first = young.find(p => p.devFocus === w.season && p.tid === u); if (first) D.setFocus(w, u, first.id, false);
   if (extra) { const r = D.setFocus(w, u, extra.id, true); assert(r.ok && extra.devFocusFrac < 1 && extra.devFocusFrac > 0.3, 'mid-season pro-rata missing'); }
   w.day = w.calendar.tradeDeadline + 1; assert(!D.setFocus(w, u, young[0].id, true).ok && D.locked(w), 'not locked after deadline');
   // AI planning by strategy
-  const reb = Object.keys(w.teams).find(x => x !== u && w.teams[x].strategy === 'rebuild'), con = Object.keys(w.teams).find(x => x !== u && w.teams[x].strategy === 'contend');
+  const planned = x => (w.teams[x].devPlanStrategy || {}).strategy; // strategy at planning time (it can change mid-season)
+  const reb = Object.keys(w.teams).find(x => x !== u && planned(x) === 'rebuild'), con = Object.keys(w.teams).find(x => x !== u && planned(x) === 'contend');
   const nReb = reb ? D.plans(w, reb).length : -1, nCon = con ? D.plans(w, con).length : -1;
   if (reb) assert(nReb >= 1 && nReb <= D.slots(w, reb), 'rebuild club has no plans');
   if (con) assert(nCon <= 1, 'contender over-invests');
@@ -1413,6 +1414,72 @@ test('Milestones: in-game career totals cross thresholds once → news (+ letter
   assert(w.mail.items.some(m => m.subject.includes('10,000 득점')), 'no PR letter');
   assert(G.History.milestones(w).filter(h => h.p === p).length === 0, 'milestones repeated');
   return `${p.name}: ${mine.join(', ')}`;
+});
+
+test('Pick rights: protected 1st with rollover chain (Top-10 → Top-10 → unprotected → two 2nds fallback) set in a real trade', () => {
+  const w = newWorld('prot', 'BOS'); const u = w.userTid, other = 'DET', Y = w.season + 1;
+  const t = G.Trade.newTrade(w, [u, other], u);
+  G.Trade.addAsset(w, t, u, 'pick', `K${Y}-1-${u}`, other);
+  G.Trade.addAsset(w, t, other, 'pick', `K${Y}-2-${other}`, u);
+  assert(G.Trade.setPickTerms(w, t, `K${Y}-1-${u}`, 10).ok && !G.Trade.setPickTerms(w, t, `K${Y}-2-${other}`, 5).ok, 'terms rules');
+  t.status = 'agreed'; const r = G.Trade.execute(w, t); assert(r.ok, (r.errors || []).join());
+  const k = w.picks[`K${Y}-1-${u}`]; assert(k.owner === other && k.protection === 10 && k.chain.length === 2 && k.chain[0].protection === 10 && k.chain[1].protection === 0, 'terms not applied');
+  // year Y: our pick lands 7th → protected, rolls to Y+1 with Top-10, chain → unprotected
+  w.season = Y; let sl = G.Draft.slot(w, u, 1, 7);
+  const k2 = w.picks[`K${Y + 1}-1-${u}`]; assert(sl.owner === u && k2.owner === other && k2.protection === 10 && k2.chain.length === 1, 'first rollover wrong: ' + sl.note);
+  // year Y+1: protected again, but we traded Y+2 away meanwhile → fallback two seconds
+  w.picks[`K${Y + 2}-1-${u}`].owner = 'LAL'; w.season = Y + 1;
+  const sec0 = Object.values(w.picks).filter(x => x.round === 2 && x.original === u && x.owner === other).length;
+  sl = G.Draft.slot(w, u, 1, 4);
+  const sec1 = Object.values(w.picks).filter(x => x.round === 2 && x.original === u && x.owner === other).length;
+  assert(sl.owner === u && sec1 === sec0 + 2 && /2라운드 2장/.test(sl.note), 'fallback not applied: ' + sl.note);
+  return `Top-10 ${Y} → rolled to ${Y + 1} (Top-10) → rollover pick gone → two 2nds conveyed`;
+});
+
+test('Pick swaps: granted in a trade, validated (ownership, duplicates, frozen picks), resolved at the draft for the holder', () => {
+  const w = newWorld('swap', 'BOS'); const u = w.userTid, g = 'WAS', Y = w.season + 2;
+  const bad = G.Trade.newTrade(w, [u, g], u); G.Trade.addAsset(w, bad, u, 'swap', `SW:${Y}:${g}`, g);
+  assert(!G.CBA.validateTrade(w, bad).ok, 'granting a swap on another team\'s pick allowed');
+  const t = G.Trade.newTrade(w, [u, g], g); G.Trade.addAsset(w, t, g, 'swap', `SW:${Y}:${g}`, u); G.Trade.addAsset(w, t, u, 'pick', `K${w.season + 1}-2-${u}`, g);
+  assert(G.CBA.validateTrade(w, t).ok, 'valid swap rejected: ' + G.CBA.validateTrade(w, t).errors.join(';'));
+  t.status = 'agreed'; assert(G.Trade.execute(w, t).ok, 'execute failed');
+  const sw = Object.values(w.swaps)[0]; assert(sw && sw.holder === u && sw.granter === g && sw.status === 'open', 'swap not created');
+  const t2 = G.Trade.newTrade(w, [g, 'LAL'], g); G.Trade.addAsset(w, t2, g, 'pick', `K${Y}-1-${g}`, 'LAL');
+  assert(!G.CBA.validateTrade(w, t2).ok, 'swapped pick tradable before settlement');
+  // draft year: holder's pick is 25th, granter's 3rd → holder gets #3
+  w.season = Y; const order = [{ overall: 3, round: 1, owner: g, pickId: `K${Y}-1-${g}`, note: '' }, { overall: 25, round: 1, owner: u, pickId: `K${Y}-1-${u}`, note: '' }];
+  G.Draft.resolveSwaps(w, order);
+  assert(sw.status === 'exercised' && order[0].owner === u && order[1].owner === g && w.picks[`K${Y}-1-${g}`].owner === u, 'swap not exercised');
+  return `swap ${Y}: ${u} 25th ↔ ${g} 3rd exercised`;
+});
+
+test('CBA depth: waiver claims, first-apron buyout ban, luxury-tax distribution, second-apron 3-of-5 pick penalty', () => {
+  const w = newWorld('cbad', 'BOS'); startSeason(w); G.Game.advance(w, { days: 5 });
+  // waiver claim: a useful player on a modest contract waived by an AI team is claimed by a team with room
+  const from = Object.keys(w.teams).find(t => t !== w.userTid);
+  const p = w.teamRoster[from].map(id => w.players[id]).filter(x => x.contract.type !== 'twoway' && G.CBA.salaryIn(x.contract, w.season) < 6e6 && x.age < 30).sort((a, b) => G.Value.playerValue(w, from, b) - G.Value.playerValue(w, from, a))[0];
+  const deadBefore = (w.teams[from].deadMoney || []).length;
+  const r = G.FA.waive(w, from, p.id);
+  if (r.claimedBy) { assert(p.tid === r.claimedBy && p.status === 'active' && !w.freeAgents.includes(p.id) && (w.teams[from].deadMoney || []).length === deadBefore, 'claim bookkeeping'); }
+  assert(G.Validate.full(w).ok, 'integrity after waiver');
+  // buyout ban: a waived player whose salary exceeded the NT-MLE cannot sign with a team above the first apron
+  const big = w.freeAgents.map(id => w.players[id])[0]; big.waivedSeason = w.season; big.waivedSalary = G.CBA.rules(w).ntmle + 5e6;
+  const rich = Object.keys(w.teams).sort((a, b) => G.CBA.payroll(w, b) - G.CBA.payroll(w, a))[0];
+  const v = G.CBA.validateSigning(w, rich, big.id, { tid: rich, pid: big.id, salaries: [G.CBA.minSalary(w, big.yos || 0)], years: 1, startSeason: w.season, type: 'min' });
+  const overA1 = G.CBA.payroll(w, rich) > G.CBA.rules(w).apron1;
+  if (overA1) assert(!v.ok && v.errors.some(e => /1차 에이프런/.test(e)), 'buyout ban missing');
+  // tax distribution + apron2 penalty at season end
+  const taxer = rich; w.teams[taxer].apron2History = [w.season - 2, w.season - 1];
+  w.teams[taxer].deadMoney.push({ season: w.season, amount: 200e6, note: 'test: push above apron2' });
+  const clean = Object.keys(w.teams).find(t => G.CBA.luxuryTax(w, t) === 0 && t !== taxer);
+  G.History.finances(w);
+  const h = w.teams[clean].finances.history.slice(-1)[0];
+  assert(h.taxShare > 0, 'no tax share for non-taxpayer');
+  const pk = w.picks[`K${w.season + 7}-1-${taxer}`]; assert(pk && pk.apronPenalty, 'apron2 penalty not flagged');
+  const order = [{ overall: 1, round: 1, owner: 'X', pickId: 'K0' }, { overall: 2, round: 1, owner: taxer, pickId: pk.id }, { overall: 3, round: 1, owner: 'Y', pickId: 'K1' }];
+  w.picks.K0 = { id: 'K0' }; w.picks.K1 = { id: 'K1' }; G.Draft.applyApronPenalty(w, order); delete w.picks.K0; delete w.picks.K1;
+  assert(order[2].pickId === pk.id && order[2].overall === 3, 'penalised pick not moved to the end');
+  return `claim: ${r.claimedBy ? p.name + ' → ' + r.claimedBy : 'none (no fit this time)'}; buyout ban ${overA1 ? 'enforced on ' + rich : 'n/a'}; tax share ${G.util.fmtM(h.taxShare)}; ${pk.id} moved to end`;
 });
 
 test('Expansion: vote → expansion draft (8 protected, ≤1 per team) → 32-team realigned league plays a full season, 64-pick draft, valid & saved', () => {

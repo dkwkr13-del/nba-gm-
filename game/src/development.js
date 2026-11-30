@@ -246,6 +246,7 @@
       const t = world.teams[tid]; if (!t || tid === world.userTid) return;
       const roster = (world.teamRoster[tid] || []).map(id => world.players[id]);
       for (const p of roster) if (p.devFocus === world.season) p.devFocus = null;
+      t.devPlanStrategy = { season: world.season, strategy: t.strategy };
       const n = t.strategy === 'rebuild' ? DevProgram.slots(world, tid) : t.strategy === 'retool' ? Math.ceil(DevProgram.slots(world, tid) / 2) : 1;
       const young = roster.filter(p => p.age <= 23 && p.contract && p.contract.type !== 'twoway').map(p => ({ p, pot: G.Scouting.obsPotential(world, tid, p).est })).sort((a, b) => b.pot - a.pot).slice(0, n);
       for (const x of young) { x.p.devFocus = world.season; x.p.devFocusFrac = 1; }

@@ -40,7 +40,7 @@
     const p = x.p, from = x.src;
     if (world.teamRoster[from]) world.teamRoster[from] = world.teamRoster[from].filter(id => id !== p.id);
     world.teamRoster[tid].push(p.id);
-    p.tid = tid; p.birdTid = tid; p.status = 'active'; if (p.tradeRequest) p.tradeRequest = null;
+    p.tid = tid; p.birdTid = tid; p.status = 'active'; p.devFocus = null; p.mentor = null; if (p.tradeRequest) p.tradeRequest = null;
     p.transactions.push({ season: world.season, day: world.day, kind: sd.kind + '-draft', from, to: tid });
     if (sd.kind === 'expansion') sd.taken.push(from);
     sd.picks.push({ round: Math.floor(sd.cursor / sd.drafters.length) + 1, tid, pid: p.id, name: p.name, from });

@@ -188,9 +188,21 @@
         outgoing[tid].players.push(pid); outgoing[tid].sal += sal;
         if (dest && incoming[dest]) { incoming[dest].players.push(pid); incoming[dest].sal += sal + kick; if (kick) (incoming[dest].kickers = incoming[dest].kickers || []).push({ pid, amount: kick }); }
       }
+      // swap rights granted by this team on its own first-round pick (Stepien unaffected: no pick leaves)
+      for (const sid of a.swaps || []) {
+        const [, ys, g] = sid.split(':'), y = +ys, holder = trade.dest[sid];
+        const mine = world.picks[`K${y}-1-${g}`], theirs = world.picks[`K${y}-1-${holder}`];
+        if (g !== tid) errors.push(`스왑 권리는 자기 구단 픽에 대해서만 부여할 수 있습니다.`);
+        if (y <= season || y > season + 7) errors.push(`${y} 스왑: 다음 시즌~7년 이내 드래프트만 가능합니다.`);
+        if (!mine || mine.owner !== tid || mine.used) errors.push(`${y} 스왑: ${world.teams[tid].abbr}가 자기 ${y} 1라운드 픽을 보유하고 있어야 합니다.`);
+        if (!theirs || theirs.owner !== holder || theirs.used) errors.push(`${y} 스왑: ${world.teams[holder] ? world.teams[holder].abbr : holder}가 자기 ${y} 1라운드 픽을 보유하고 있어야 합니다.`);
+        if (Object.values(world.swaps || {}).some(x => x.status === 'open' && x.year === y && [x.pickA, x.pickB].some(id => id === `K${y}-1-${g}` || id === `K${y}-1-${holder}`))) errors.push(`${y} 스왑: 이미 스왑이 걸린 픽입니다.`);
+        if (trade.assets[tid].picks.includes(`K${y}-1-${g}`)) errors.push(`${y} 스왑: 같은 거래에서 해당 픽을 내보내면서 스왑을 걸 수 없습니다.`);
+      }
       for (const kid of a.picks) {
         const k = world.picks[kid];
         if (!k) { errors.push(`존재하지 않는 픽 ${kid}`); continue; }
+        if (k.round === 1 && k.year > season && Object.values(world.swaps || {}).some(x => x.status === 'open' && (x.pickA === kid || x.pickB === kid))) errors.push(`${pickLabel(world, k)}: 스왑이 걸린 픽은 스왑 정산 전까지 거래할 수 없습니다(게임 규칙 단순화).`);
         if (seenK.has(kid)) errors.push(`같은 픽이 중복으로 포함되었습니다 (${pickLabel(world, k)}).`);
         seenK.add(kid);
         if (k.owner !== tid) errors.push(`${pickLabel(world, k)}의 소유권이 ${world.teams[tid].abbr}에 없습니다.`);
@@ -361,6 +373,8 @@
       // expansion-club exception (game rule, first three seasons): one more NT-MLE-sized slot, hard-capped at the first apron
       else if (t.expansion && season - t.expansion < 3 && post <= r.apron1 && first <= r.ntmle - (used.exp || 0)) { exception = 'EXP'; hardCap = { level: 'apron1', reason: '확장팀 특례 사용' }; }
     }
+    // first apron: no signing of a player waived this season whose pre-waiver salary exceeded the non-taxpayer MLE (buyout market rule)
+    if (p.waivedSeason === season && (p.waivedSalary || 0) > r.ntmle && post > r.apron1) errors.push(`1차 에이프런 초과 구단은 이번 시즌 방출된 고액 연봉 선수(방출 전 ${fmtM(p.waivedSalary)} > 비납세자 MLE)와 계약할 수 없습니다.`);
     if (!exception) errors.push(`캡 여유 부족 — 사용 가능한 예외가 없습니다 (계약 후 페이롤 ${fmtM(post)}${holds ? ` + 캡홀드 ${fmtM(holds)}` : ''}, 캡 ${fmtM(r.cap)}).`);
     if (t.hardCap && t.hardCap.season === season) {
       const lim = t.hardCap.level === 'apron1' ? r.apron1 : r.apron2;

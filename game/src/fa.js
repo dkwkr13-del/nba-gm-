@@ -245,9 +245,39 @@
     world.teamRoster[tid] = world.teamRoster[tid].filter(id => id !== pid);
     p.tid = null; p.status = 'fa'; p.lastTid = tid; p.birdTid = null; p.birdYears = 0; p.contract = { ...p.contract, expired: true, waived: true };
     world.freeAgents.push(pid);
+    p.waivedSeason = world.season; p.waivedSalary = CBA.salaryIn({ ...p.contract, expired: false }, world.season);
     ledger(world, 'waive', { pid, tid, dead });
     news(world, `${t.abbr}, ${p.name} 방출${dead.length ? ` (데드캡 ${fmtM(dead.reduce((a, b) => a + b.amount, 0))})` : ''}`, { teams: [tid], tag: 'transaction' });
-    return { ok: true, dead };
+    const claim = opts.noClaim ? null : waiverClaim(world, p, tid, dead);
+    return { ok: true, dead, claimedBy: claim };
+  }
+  // Waivers (CBA): during the season a waived player under contract can be claimed, worst record first. The claiming
+  // club takes over the contract (it needs a roster spot and room under the cap, or a minimum-level salary); the
+  // waiving club's dead money for him disappears. AI clubs claim only players they value.
+  function waiverClaim(world, p, fromTid, dead) {
+    if (!['regular', 'preseason'].includes(world.phase) || !p.contract || p.contract.type === 'ten-day' || p.contract.type === 'twoway') return null;
+    const season = world.season, sal = CBA.salaryIn({ ...p.contract, expired: false }, season);
+    if (sal <= 0) return null;
+    const r = CBA.rules(world, season), minS = CBA.minSalary(world, p.yos || 0, season);
+    const stand = (world.standingsCache && Object.keys(world.standingsCache).length) ? G.Season.standings(world).slice().reverse().map(x => x.tid) : Object.keys(world.teams);
+    for (const tid of stand) {
+      if (tid === fromTid || tid === world.userTid || !world.teams[tid]) continue;
+      if (CBA.rosterCounts(world, tid).standard >= CBA.maxStandard(world, tid)) continue;
+      const pay = CBA.payroll(world, tid, season);
+      if (!(pay + sal <= r.cap || sal <= minS * 1.05)) continue;
+      const restore = { ...p.contract, expired: false, waived: false };
+      const v = G.Value.playerValue(world, tid, { ...p, contract: restore });
+      if (v < 0.03) continue;
+      // claim
+      p.contract = restore; p.status = 'active'; p.tid = tid; p.birdTid = tid; p.devFocus = null; p.mentor = null;
+      world.freeAgents = world.freeAgents.filter(id => id !== p.id); world.teamRoster[tid].push(p.id);
+      const ft = world.teams[fromTid]; ft.deadMoney = (ft.deadMoney || []).filter(d => !dead.includes(d));
+      p.transactions.push({ season, day: world.day, kind: 'waiver-claim', from: fromTid, to: tid });
+      ledger(world, 'waiver-claim', { pid: p.id, from: fromTid, to: tid, salary: sal });
+      news(world, `${world.teams[tid].abbr}, 웨이버 클레임으로 ${p.name} 영입 (${world.teams[fromTid].abbr} 방출, 계약 승계 ${fmtM(sal)})`, { teams: [tid, fromTid], tag: 'transaction', important: fromTid === world.userTid });
+      return tid;
+    }
+    return null;
   }
 
   // Extension: signed now, effective from the season after the current contract ends.
@@ -360,5 +390,5 @@
     return { picks: out, value: v, need, ok: v >= need };
   }
 
-  G.FA = { signAndTrade, sntCompensation, stretchPlan, asking, desiredYears, makeOffer, utility, decide, sign, aiOffers, faDay, waive, offerExtension, applyExtensions, aiExtensions, userMatch, consensusOvr, signingSeason };
+  G.FA = { waiverClaim, signAndTrade, sntCompensation, stretchPlan, asking, desiredYears, makeOffer, utility, decide, sign, aiOffers, faDay, waive, offerExtension, applyExtensions, aiExtensions, userMatch, consensusOvr, signingSeason };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

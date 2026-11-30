@@ -84,6 +84,25 @@
       if (tax > 0) t.taxHistory.push(world.season);
       leagueRev += rev;
     }
+    // luxury-tax distribution: half of the tax collected is shared equally by the non-taxpaying teams (CBA)
+    const rows = Object.keys(world.teams).map(tid => [tid, world.teams[tid].finances.history[world.teams[tid].finances.history.length - 1]]).filter(([, h]) => h && h.season === world.season);
+    const pot = rows.reduce((a, [, h]) => a + (h.tax || 0), 0) * 0.5, clean = rows.filter(([, h]) => !(h.tax > 0));
+    if (pot > 0 && clean.length) { const share = Math.round(pot / clean.length); for (const [tid, h] of clean) { world.teams[tid].finances.cash += share; h.taxShare = share; h.net += share; } world.economy.taxDistributed = (world.economy.taxDistributed || []).concat([{ season: world.season, pot: Math.round(pot), teams: clean.length, share }]).slice(-30); }
+    // second-apron history; 3 of the last 5 seasons above it → first-round pick 7 years out moves to the end of round 1
+    const r = CBA.rules(world);
+    for (const tid of Object.keys(world.teams)) {
+      const t = world.teams[tid], over = CBA.payroll(world, tid) > r.apron2;
+      t.apron2History = (t.apron2History || []).filter(x => x > world.season - 5);
+      if (over && !t.apron2History.includes(world.season)) t.apron2History.push(world.season);
+      if (over && t.apron2History.length >= 3) {
+        const k = world.picks[`K${world.season + 7}-1-${tid}`];
+        if (k && !k.apronPenalty) {
+          k.apronPenalty = true; k.note = (k.note ? k.note + ' · ' : '') + '2차 에이프런 3/5시즌 초과 → 1라운드 맨 뒤 지명';
+          ledger(world, 'apron2-penalty', { tid, pick: k.id, seasons: t.apron2History.slice() });
+          news(world, `[CBA] ${t.name}, 최근 5시즌 중 3시즌 2차 에이프런 초과 — ${world.season + 7} 1라운드 지명권이 라운드 맨 뒤로 이동`, { teams: [tid], tag: 'league', important: tid === world.userTid });
+        }
+      }
+    }
     // League revenue drives next cap (CBA smoothing ≤10%/yr). Revenue growth is simulated.
     const rng = G.rngOf(world);
     const avgHype = Object.values(world.teams).reduce((a, t) => a + t.fanHype, 0) / Object.keys(world.teams).length;
