@@ -823,6 +823,7 @@ test('10-day contracts: date gate, 10-day expiry back to FA, max two per team; h
   // hardship
   while (G.CBA.rosterCounts(w, u).standard < 15) { const f = fa(); G.FA.sign(w, { id: 'x' + f.id, pid: f.id, tid: u, salaries: [G.CBA.minSalary(w, f.yos || 0)], years: 1, startSeason: w.season, type: 'min', status: 'pending' }); }
   const f2 = fa();
+  for (const id of w.teamRoster[u]) w.players[id].injury = null; // natural injuries could open a hardship slot
   assert(!C.tenDayCheck(w, u, f2.id).ok, 'signing over 15 without hardship');
   const hurt = w.teamRoster[u].map(id => w.players[id]).filter(x => x.contract.type !== 'twoway').slice(0, 4);
   for (const id of w.teamRoster[u]) w.players[id].injury = null; // isolate from injuries the simulation produced on its own
@@ -1518,6 +1519,129 @@ test('Expansion: vote → expansion draft (8 protected, ≤1 per team) → 32-te
 // ---------------------------------------------------------------- report
 (async () => {
 for (const t of asyncTests) { const t0 = Date.now(); try { const info = await t.fn(); results.push({ name: t.name, ok: true, info: info || '', ms: Date.now() - t0 }); } catch (e) { results.push({ name: t.name, ok: false, info: e.message, ms: Date.now() - t0 }); } }
+
+test('FA process: interest → meeting (pitch fit, priorities revealed) → moratorium verbal deal → signing at day 6; withdrawal costs agency trust; reneging for a better offer', () => {
+  const w = newWorld('fap', 'DET'); startSeason(w);
+  let g = 0; while (w.phase !== 'draft' && g++ < 100) G.Game.advance(w, { until: 'playoffs-end' });
+  G.Game.advance(w, { until: 'event' });
+  assert(w.phase === 'freeagency' && w.faDay === 0 && G.FA.inMoratorium(w), 'not at FA day 0');
+  const u = w.userTid, F = G.FA;
+  const target = w.freeAgents.map(id => w.players[id]).filter(p => p.status === 'fa' && F.consensusOvr(w, p) >= 66 && F.consensusOvr(w, p) <= 74 && p.lastTid !== u).sort((a, b) => F.asking(w, a) - F.asking(w, b))[0];
+  assert(target, 'no target FA');
+  assert(!F.holdMeeting(w, u, target.id, 'win').ok, 'meeting allowed before interest');
+  const ir = F.expressInterest(w, u, target.id); assert(ir.ok && ir.hi > ir.lo, 'interest failed');
+  const top = F.priorities(w, target)[0].k;
+  const m = F.holdMeeting(w, u, target.id, top); assert(m.ok && m.revealed.length === 2, 'meeting failed');
+  if (F.pitchCredible(w, u, target, top)) assert(m.bonus >= 0.03, 'top-priority pitch should land');
+  assert(!F.holdMeeting(w, u, target.id, 'money').ok, 'second meeting allowed');
+  // a generous offer; the player agrees verbally during the moratorium but is not signed yet
+  const ask = F.asking(w, target);
+  w.teams[u].deadMoney = []; for (const id of w.teamRoster[u].slice()) { const q = w.players[id]; if (G.CBA.salaryIn(q.contract, w.season) > 20e6) G.FA.waive(w, u, id); }
+  w.teams[u].deadMoney = [];
+  const off = F.makeOffer(w, u, target.id, { first: Math.min(ask * 1.25, G.CBA.maxSalaryFor(w, target, u, w.season).max), years: F.desiredYears(target) });
+  assert(off.ok, 'offer invalid: ' + (off.errors || []).join());
+  let d = 0; while (!target.verbal && target.status === 'fa' && d++ < 5) G.Game.advance(w, { days: 1 });
+  assert(target.verbal && target.verbal.tid === u && target.status === 'fa', 'no verbal agreement during moratorium');
+  assert(w.offers[target.verbal.offerId].status === 'agreed', 'offer not agreed');
+  // committed money counts against the cap for our next offer
+  const ag = F.agreedFor(w, u, null, w.season); assert(ag.n === 1 && ag.sal === off.offer.salaries[0], 'agreed commitment not tracked');
+  while (w.faDay < F.MORATORIUM) G.Game.advance(w, { days: 1 });
+  assert(target.tid === u && target.status === 'active', 'not signed at moratorium end');
+  // withdrawal: a second target, agreed then withdrawn
+  const t2 = w.freeAgents.map(id => w.players[id]).filter(p => p.status === 'fa' && F.consensusOvr(w, p) >= 55).sort((a, b) => F.asking(w, a) - F.asking(w, b))[0];
+  const o2 = F.makeOffer(w, u, t2.id, { first: G.CBA.minSalary(w, t2.yos || 0), years: 1, type: 'min' }); assert(o2.ok, 'min offer');
+  o2.offer.status = 'agreed'; t2.verbal = { offerId: o2.offer.id, tid: u, faDay: w.faDay, season: w.season };
+  const relBefore = F.agencyRel(w, t2, u);
+  const wd = F.withdrawAgreement(w, u, o2.offer.id); assert(wd.ok, 'withdraw failed');
+  assert(F.agencyRel(w, t2, u) === relBefore - 2 && !F.makeOffer(w, u, t2.id, { first: G.CBA.minSalary(w, t2.yos || 0), years: 1, type: 'min' }).ok, 'withdrawal penalty / block missing');
+  // renege: an AI agreement broken for a much better rival offer
+  const w3 = newWorld('fap2', 'DET'); w3.phase = 'freeagency'; w3.faDay = 1;
+  const fa3 = w3.players[Object.keys(w3.players).find(id => w3.players[id].status === 'active' && w3.players[id].tid !== 'DET' && w3.players[id].personality.loyalty < 50)];
+  const from = fa3.tid; w3.teamRoster[from] = w3.teamRoster[from].filter(x => x !== fa3.id); fa3.tid = null; fa3.status = 'fa'; w3.freeAgents.push(fa3.id);
+  const a = { id: 'OA', pid: fa3.id, tid: 'WAS', salaries: [G.CBA.minSalary(w3, fa3.yos || 0)], years: 1, startSeason: w3.season, type: 'min', status: 'agreed', faDay: 0, agreedSeq: 1 };
+  const b = { id: 'OB', pid: fa3.id, tid: 'OKC', salaries: [F.asking(w3, fa3) * 1.4], years: F.desiredYears(fa3), startSeason: w3.season, type: 'vet', status: 'pending', faDay: 0 };
+  w3.offers.OA = a; w3.offers.OB = b; fa3.verbal = { offerId: 'OA', tid: 'WAS', faDay: 0, season: w3.season };
+  G.FA.decide(w3);
+  const broke = a.status === 'reneged';
+  if (broke) assert(fa3.verbal && fa3.verbal.tid === 'OKC' && b.status === 'agreed', 'renege did not move the agreement');
+  return `${target.name}: meeting "${m.verdict}" → verbal → signed day ${F.MORATORIUM}; withdrawal −2 agency; renege test ${broke ? 'broke WAS deal → OKC' : 'held (hash)'}`;
+});
+
+test('Waiver wire: in-season waivers last 2 days, worst record claims first (user can claim), claim wipes the dead money; AI claims only real upgrades', () => {
+  const w = newWorld('wire', 'BOS'); startSeason(w); G.Game.advance(w, { days: 20 });
+  const u = w.userTid;
+  // free a roster spot for us
+  while (G.CBA.rosterCounts(w, u).standard >= 15) { const q = w.teamRoster[u].map(id => w.players[id]).filter(x => x.contract.type !== 'twoway').sort((a, b) => G.CBA.salaryIn(a.contract, w.season) - G.CBA.salaryIn(b.contract, w.season))[0]; G.FA.waive(w, u, q.id, { noClaim: true }); }
+  const from = Object.keys(w.teams).find(t => t !== u);
+  const p = w.teamRoster[from].map(id => w.players[id]).filter(x => x.contract.type === 'vet' && G.CBA.salaryIn(x.contract, w.season) <= G.CBA.minSalary(w, x.yos || 0) * 1.05 + 1).concat(w.teamRoster[from].map(id => w.players[id]).filter(x => x.contract.type === 'min'))[0]
+    || w.teamRoster[from].map(id => w.players[id]).filter(x => x.contract.type !== 'twoway').sort((a, b) => G.CBA.salaryIn(a.contract, w.season) - G.CBA.salaryIn(b.contract, w.season))[0];
+  const r = G.FA.waive(w, from, p.id);
+  assert(r.ok && p.status === 'waivers' && r.onWire === w.day + 2 && !w.freeAgents.includes(p.id), 'not on the wire');
+  assert(G.Validate.full(w).ok, 'integrity with a player on waivers');
+  const c = G.Waivers.userClaim(w, p.id); assert(c.ok, 'user claim refused: ' + c.error);
+  // make us the worst team so our claim has priority
+  w.standingsCache = w.standingsCache || {}; for (const t of Object.keys(w.teams)) { w.standingsCache[t] = w.standingsCache[t] || { w: 0, l: 0 }; }
+  const st = G.Season.standings(w); const worst = st[st.length - 1].tid;
+  if (worst !== u) { const a = w.standingsCache[u], b = w.standingsCache[worst]; const tmp = { ...a }; Object.assign(a, b); Object.assign(b, tmp); }
+  G.Game.advance(w, { days: G.Waivers.WIRE_DAYS + 1 });
+  const deadLeft = (w.teams[from].deadMoney || []).filter(d => d.wpid === p.id).length;
+  const fail = w.inbox.find(i => i.kind === 'waiver-fail' && i.pid === p.id);
+  if (G.Season.standings(w).slice(-1)[0].tid === u) assert(p.tid === u || fail && p.status === 'active' && deadLeft === 0, `claim not awarded to us (tid ${p.tid}, dead ${deadLeft}) ${fail ? fail.text : ''}`);
+  else assert(p.status !== 'waivers', 'wire not resolved');
+  assert(G.Validate.full(w).ok, 'integrity after claim');
+  return `${p.name} (${w.teams[from].abbr}) → ${p.tid || 'FA'}; dead money removed: ${deadLeft === 0}`;
+});
+
+test('Buyouts: post-deadline window, player gives money back (dead money reduced), clears waivers, contenders bid; waiving club cannot re-sign him', () => {
+  const w = newWorld('bo', 'DET'); startSeason(w);
+  while (w.day <= w.calendar.tradeDeadline) G.Game.advance(w, { days: 10 });
+  const u = w.userTid, W = G.Waivers;
+  const vet = w.teamRoster[u].map(id => w.players[id]).filter(p => p.contract.type === 'vet' && G.CBA.salaryIn(p.contract, w.season) > G.CBA.minSalary(w, p.yos || 0) * 1.5).sort((a, b) => b.age - a.age)[0];
+  assert(vet, 'no veteran to buy out');
+  vet.age = Math.max(vet.age, 32); vet.personality.winning = 95; vet.morale = 30;
+  const terms = W.buyoutTerms(w, u, vet.id); assert(terms.ok, terms.error);
+  assert(terms.giveback > 0 && terms.giveback <= terms.total * 0.25 && terms.dead === terms.total - terms.giveback, 'bad buyout terms');
+  if (!terms.agree) return 'player refused (allowed outcome)';
+  const deadBefore = (w.teams[u].deadMoney || []).reduce((a, d) => a + d.amount, 0);
+  const r = W.buyout(w, u, vet.id); assert(r.ok, 'buyout failed ' + r.error);
+  const deadAfter = (w.teams[u].deadMoney || []).reduce((a, d) => a + d.amount, 0);
+  assert(vet.status === 'waivers' && vet.buyout && deadAfter - deadBefore < terms.total + G.CBA.salaryIn({ ...vet.contract, expired: false }, w.season) - terms.giveback + 1, 'dead money not reduced by the give-back');
+  assert(!G.CBA.validateSigning(w, u, vet.id, { tid: u, pid: vet.id, salaries: [G.CBA.minSalary(w, vet.yos || 0)], years: 1, startSeason: w.season, type: 'min' }).ok, 'waiving club could re-sign');
+  G.Game.advance(w, { days: 2 });
+  const market = vet.status === 'fa' && vet.buyoutMkt;
+  G.Game.advance(w, { days: W.MARKET_DAYS + 1 });
+  assert(G.Validate.full(w).ok, 'integrity after buyout market');
+  assert(vet.tid !== u, 'bought-out player back with his old club');
+  return `${vet.name}: gave back ${G.util.fmtM(terms.giveback)} of ${G.util.fmtM(terms.total)}; ${vet.status === 'active' ? 'signed with ' + vet.tid : market ? 'market closed unsigned' : 'claimed by ' + vet.tid}`;
+});
+
+test('CBA talks: league office opens talks in the final season, our owner asks our stance, rounds narrow the gap, ratification vote, deal or lockout at rollover', () => {
+  const w = newWorld('cbat', 'BOS'); startSeason(w);
+  const lg = G.League.ensure(w); lg.cba.end = w.season; lg.cba.optOut = w.season - 1;
+  w.settings.notify.mail = true;
+  while (w.day <= G.CBATalks.START_DAY) G.Game.advance(w, { days: 1 });
+  const T = lg.talks; assert(T && T.season === w.season && T.status === 'open', 'talks did not open');
+  const letter = G.Mail.box(w).items.find(m => m.replyKind === 'cba-stance'); assert(letter, 'no owner stance letter');
+  const g0 = G.CBATalks.gap(T);
+  assert(G.Mail.reply(w, letter.id, 'A').ok && T.userStance === 'A', 'stance reply failed');
+  let guard = 0; while (T.status === 'open' && w.phase === 'regular' && guard++ < 200) G.Game.advance(w, { days: 4 });
+  assert(T.round >= 1 && T.log.length >= 2, 'no negotiation rounds');
+  if (T.status === 'tentative') { const r = G.Mail.box(w).items.find(m => m.replyKind === 'cba-ratify'); assert(r, 'no ratification letter'); G.Mail.reply(w, r.id, 'A'); while (T.status === 'tentative' && w.phase === 'regular') G.Game.advance(w, { days: 1 }); }
+  const status = T.status;
+  // finish the season → rollover applies the deal (or a lockout when there was no agreement)
+  let g = 0; while (w.phase !== 'draft' && g++ < 200) G.Game.advance(w, { until: 'playoffs-end' });
+  G.Game.advance(w, { until: 'event' });
+  const deal = lg.cba;
+  assert(deal.negotiated === w.season - 1 && deal.talks && deal.talks.rounds === T.round, 'deal not from talks');
+  assert(Math.abs(deal.params.taxRatio - T.final.params.taxRatio) < 1e-9, 'deal params differ from talks');
+  if (status !== 'agreed') assert(deal.lockout && lg.lockout, 'impasse without lockout');
+  // impasse path forced on a second world
+  const w2 = newWorld('cbat2', 'BOS'); const l2 = G.League.ensure(w2); l2.cba.end = w2.season; w2.phase = 'regular'; w2.day = G.CBATalks.START_DAY; w2.calendar = w2.calendar || { regDays: 172 };
+  G.CBATalks.open(w2); const s2 = G.CBATalks.settle(w2);
+  assert(s2.lockout && s2.lockout.games < 82 && l2.talks.status === 'impasse', 'no lockout on impasse');
+  return `gap ${g0.toFixed(1)} → ${T.round} rounds → ${status}; new tax line ${(deal.params.taxRatio * 100).toFixed(1)}%${deal.lockout ? ' (lockout)' : ''}; forced impasse → ${s2.lockout.games} games`;
+});
+
 let pass = 0;
 for (const r of results) { console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}  (${r.ms}ms)${r.info ? '\n      ' + r.info : ''}`); if (r.ok) pass++; }
 console.log(`\n${pass}/${results.length} passed`);

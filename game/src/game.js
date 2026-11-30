@@ -79,7 +79,7 @@
         if (!until && simmed >= days) break;
         G.FA.faDay(world); simmed++;
         // offseason trade market (v0.24): real clubs trade most between the draft and training camp
-        if (world.faDay >= 3 && G.rngOf(world).chance(0.85)) G.Trade.aiMarket(world, 3);
+        if (world.faDay >= (G.FA.MORATORIUM || 3) && G.rngOf(world).chance(0.85)) G.Trade.aiMarket(world, world.faDay === G.FA.MORATORIUM ? 10 : 3); // moratorium end: deals agreed during it are executed (real July burst) // v0.27: no trades are executed during the moratorium (real rule)
         if (world.faDay >= FA_DAYS) { endFreeAgency(world); stopReason = '프리시즌 — 훈련캠프'; break; }
         if (until === 'event' && pendingStops(world).length) { stopReason = pendingStops(world)[0].text; break; }
         continue;
@@ -91,6 +91,7 @@
   }
 
   function endOfSeason(world) {
+    if (G.Waivers) G.Waivers.flush(world);
     if (G.People) G.People.seasonEnd(world);
     G.History.awards(world);
     G.History.finals(world);

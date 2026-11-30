@@ -56,6 +56,8 @@
     if (G.Market) G.Market.daily(world);
     if (G.People) G.People.daily(world);
     if (G.Contracts) G.Contracts.daily(world);
+    if (G.Waivers) G.Waivers.daily(world);
+    if (G.CBATalks) G.CBATalks.daily(world);
     G.FA.aiExtensions(world);
     // in-season FA: fill short rosters with minimum deals
     if (world.day % 7 === 0) for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) fillRoster(world, tid, 13);
@@ -68,7 +70,7 @@
     const season = G.FA.signingSeason(world);
     let guard = 0;
     while (rc.standard < min && guard++ < 15) {
-      const fa = world.freeAgents.map(id => world.players[id]).filter(p => p.status === 'fa').map(p => ({ p, o: G.Scouting.obsOvr(world, tid, p) })).sort((a, b) => b.o - a.o);
+      const fa = world.freeAgents.map(id => world.players[id]).filter(p => p.status === 'fa' && !(p.buyoutMkt && !p.buyoutMkt.closed)).map(p => ({ p, o: G.Scouting.obsOvr(world, tid, p) })).sort((a, b) => b.o - a.o);
       let signed = false;
       for (const c of fa.slice(0, 25)) {
         const mn = CBA.minSalary(world, c.p.yos || 0, season);

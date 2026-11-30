@@ -160,7 +160,10 @@
     const lg = L(world), c = lg.cba, rng = G.rngOf(world);
     const season = world.season; // season that just ended
     if (season !== c.optOut && season !== c.end) return null;
-    if (season === c.optOut) {
+    // v0.27: if the league office ran interactive talks during the season, their outcome is the deal
+    const settled = G.CBATalks ? G.CBATalks.settle(world) : null;
+    if (settled && settled.none) return null;
+    if (season === c.optOut && !settled) {
       const revG = world.economy.capGrowth;
       const optOut = rng.chance(revG > 0.07 ? 0.55 : 0.3);
       ledger(world, 'cba-optout', { season, optOut });
@@ -169,18 +172,19 @@
     }
     // negotiation outcome (simulated): owners push tax/apron tightening when many teams pay tax; players push max %/cap growth when revenue grows
     const taxTeams = Object.keys(world.teams).filter(t => G.CBA.luxuryTax(world, t) > 0).length;
-    const p = JSON.parse(JSON.stringify(c.params));
+    let p = JSON.parse(JSON.stringify(c.params));
     const tighten = (taxTeams - 8) * 0.004 + rng.normal(0, 0.01);
     p.taxRatio = clamp(p.taxRatio - tighten, 1.14, 1.30);
     p.apron1Ratio = clamp(Math.max(p.taxRatio + 0.04, p.apron1Ratio - tighten), 1.19, 1.36);
     p.apron2Ratio = clamp(Math.max(p.apron1Ratio + 0.05, p.apron2Ratio - tighten), 1.25, 1.45);
     p.smoothing = clamp(p.smoothing + rng.normal(0, 0.01), 0.07, 0.12);
     if (world.economy.capGrowth > 0.08 && rng.chance(0.3)) p.maxPct = [0.26, 0.31, 0.36];
-    const lockoutRisk = Math.abs(tighten) > 0.02 && rng.chance(0.35);
+    let lockoutRisk = Math.abs(tighten) > 0.02 && rng.chance(0.35);
     // A hard negotiation can become a work stoppage: the next season is shortened and its schedule regenerated.
-    const lockout = lockoutRisk && rng.chance(0.5) ? { season: season + 1, games: rng.weighted([66, 72, 50], x => x === 66 ? 5 : x === 72 ? 3 : 1), startDate: `${season}-12-25` } : null;
+    let lockout = lockoutRisk && rng.chance(0.5) ? { season: season + 1, games: rng.weighted([66, 72, 50], x => x === 66 ? 5 : x === 72 ? 3 : 1), startDate: `${season}-12-25` } : null;
+    if (settled) { p = settled.params; lockout = settled.lockout; lockoutRisk = settled.hard; }
     const term = rng.int(6, 7);
-    const deal = { name: `${season + 1} CBA (가상)`, start: season + 1, end: season + term, optOut: season + term - 1, status: 'simulated', params: p, negotiated: season, hardNegotiation: lockoutRisk, lockout: !!lockout };
+    const deal = { name: `${season + 1} CBA (가상)`, start: season + 1, end: season + term, optOut: season + term - 1, status: 'simulated', params: p, negotiated: season, talks: settled ? { rounds: settled.rounds } : null, hardNegotiation: lockoutRisk, lockout: !!lockout };
     if (lockout) {
       lockout.lostGames = 82 - lockout.games;
       lg.lockout = lockout; lg.lockouts.push({ ...lockout });

@@ -354,10 +354,12 @@
     for (let i = 1; i < offer.salaries.length; i++) if (offer.salaries[i] > Math.round(first * (1 + raise * i)) + 1) errors.push(`연간 인상률 한도(${raise * 100}%) 초과.`);
     const rc = rosterCounts(world, tid);
     if (offer.type === 'twoway') { if (rc.twoWay >= 3) errors.push('투웨이 슬롯(3명)이 가득 찼습니다.'); if (yos > 3) errors.push('투웨이 계약은 NBA 경력 3년 이하만 가능합니다.'); return { ok: errors.length === 0, errors, exception: 'two-way' }; }
-    if (rc.standard >= maxStandard(world) && !(p.tid === tid)) errors.push(`정규 로스터 ${maxStandard(world)}명이 가득 찼습니다.`);
+    // verbal agreements (FA moratorium) already commit roster spots and money; at signing time (offer.final) they are signed one by one
+    const ag = !offer.final && world.phase === 'freeagency' && G.FA && G.FA.agreedFor ? G.FA.agreedFor(world, tid, offer.id, season) : { sal: 0, n: 0 };
+    if (rc.standard + ag.n >= maxStandard(world) && !(p.tid === tid)) errors.push(`정규 로스터 ${maxStandard(world)}명이 가득 찼습니다${ag.n ? ` (구두 합의 ${ag.n}명 포함)` : ''}.`);
     // Which mechanism allows the signing?
-    const pay = payroll(world, tid, season, { holds: season > world.season }) - (p.tid === tid || p.lastTid === tid ? holdOf(world, tid, pid, season) : 0);
-    const holds = faHolds(world, tid, pid);
+    const pay = payroll(world, tid, season, { holds: season > world.season }) - (p.tid === tid || p.lastTid === tid ? holdOf(world, tid, pid, season) : 0) + ag.sal;
+    const holds = Math.max(0, faHolds(world, tid, pid) - (ag.pids || []).reduce((a, q) => a + holdOf(world, tid, q, season), 0)); // an agreed deal replaces that player's cap hold
     const post = pay + first;
     let exception = null, hardCap = null;
     if (offer.type === 'min' || Math.abs(first - mn) < 2) exception = 'minimum';
@@ -366,13 +368,15 @@
     else if ((p.lastTid === tid || p.tid === tid) && (bird || earlyBird)) exception = bird ? 'bird' : 'early-bird';
     else if ((p.lastTid === tid || p.tid === tid) && first <= Math.max(mn * 1.2, (p.prevSalary || 0) * 1.2)) exception = 'non-bird';
     else {
-      const used = t.exceptionsUsed && t.exceptionsUsed[season] || {};
+      const used = Object.assign({}, t.exceptionsUsed && t.exceptionsUsed[season] || {});
+      if (ag.n) for (const o of Object.values(world.offers)) if (o.status === 'agreed' && o.tid === tid && o.id !== offer.id && (o.exception === 'NT-MLE' || o.exception === 'TP-MLE')) used.mle = (used.mle || 0) + o.salaries[0]; // agreed MLE deals already spend the exception
       if (pay <= r.apron1 && first <= r.ntmle - (used.mle || 0) && post <= r.apron1) { exception = 'NT-MLE'; hardCap = { level: 'apron1', reason: '비납세자 MLE 사용' }; }
       else if (pay <= r.apron2 && first <= r.tpmle - (used.mle || 0) && post <= r.apron2) { exception = 'TP-MLE'; hardCap = { level: 'apron2', reason: '납세자 MLE 사용' }; }
       else if (pay <= r.apron1 && first <= r.bae && !used.bae && post <= r.apron1) { exception = 'BAE'; hardCap = { level: 'apron1', reason: 'BAE 사용' }; }
       // expansion-club exception (game rule, first three seasons): one more NT-MLE-sized slot, hard-capped at the first apron
       else if (t.expansion && season - t.expansion < 3 && post <= r.apron1 && first <= r.ntmle - (used.exp || 0)) { exception = 'EXP'; hardCap = { level: 'apron1', reason: '확장팀 특례 사용' }; }
     }
+    if (p.buyout && p.buyout.season === season && p.buyout.from === tid) errors.push('바이아웃한 구단은 같은 시즌에 그 선수와 다시 계약할 수 없습니다.');
     // first apron: no signing of a player waived this season whose pre-waiver salary exceeded the non-taxpayer MLE (buyout market rule)
     if (p.waivedSeason === season && (p.waivedSalary || 0) > r.ntmle && post > r.apron1) errors.push(`1차 에이프런 초과 구단은 이번 시즌 방출된 고액 연봉 선수(방출 전 ${fmtM(p.waivedSalary)} > 비납세자 MLE)와 계약할 수 없습니다.`);
     if (!exception) errors.push(`캡 여유 부족 — 사용 가능한 예외가 없습니다 (계약 후 페이롤 ${fmtM(post)}${holds ? ` + 캡홀드 ${fmtM(holds)}` : ''}, 캡 ${fmtM(r.cap)}).`);

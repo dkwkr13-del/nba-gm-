@@ -205,7 +205,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
 </style></head><body><div id="root"><p style="padding:24px">불러오는 중…</p></div><script>// Core utilities: seeded RNG with serializable state, IDs, ledger, helpers.
 (function (G) {
   'use strict';
-  const VERSION = { game: '0.26.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.27.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -664,10 +664,12 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     for (let i = 1; i < offer.salaries.length; i++) if (offer.salaries[i] > Math.round(first * (1 + raise * i)) + 1) errors.push(`연간 인상률 한도(${raise * 100}%) 초과.`);
     const rc = rosterCounts(world, tid);
     if (offer.type === 'twoway') { if (rc.twoWay >= 3) errors.push('투웨이 슬롯(3명)이 가득 찼습니다.'); if (yos > 3) errors.push('투웨이 계약은 NBA 경력 3년 이하만 가능합니다.'); return { ok: errors.length === 0, errors, exception: 'two-way' }; }
-    if (rc.standard >= maxStandard(world) && !(p.tid === tid)) errors.push(`정규 로스터 ${maxStandard(world)}명이 가득 찼습니다.`);
+    // verbal agreements (FA moratorium) already commit roster spots and money; at signing time (offer.final) they are signed one by one
+    const ag = !offer.final && world.phase === 'freeagency' && G.FA && G.FA.agreedFor ? G.FA.agreedFor(world, tid, offer.id, season) : { sal: 0, n: 0 };
+    if (rc.standard + ag.n >= maxStandard(world) && !(p.tid === tid)) errors.push(`정규 로스터 ${maxStandard(world)}명이 가득 찼습니다${ag.n ? ` (구두 합의 ${ag.n}명 포함)` : ''}.`);
     // Which mechanism allows the signing?
-    const pay = payroll(world, tid, season, { holds: season > world.season }) - (p.tid === tid || p.lastTid === tid ? holdOf(world, tid, pid, season) : 0);
-    const holds = faHolds(world, tid, pid);
+    const pay = payroll(world, tid, season, { holds: season > world.season }) - (p.tid === tid || p.lastTid === tid ? holdOf(world, tid, pid, season) : 0) + ag.sal;
+    const holds = Math.max(0, faHolds(world, tid, pid) - (ag.pids || []).reduce((a, q) => a + holdOf(world, tid, q, season), 0)); // an agreed deal replaces that player's cap hold
     const post = pay + first;
     let exception = null, hardCap = null;
     if (offer.type === 'min' || Math.abs(first - mn) < 2) exception = 'minimum';
@@ -676,13 +678,15 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     else if ((p.lastTid === tid || p.tid === tid) && (bird || earlyBird)) exception = bird ? 'bird' : 'early-bird';
     else if ((p.lastTid === tid || p.tid === tid) && first <= Math.max(mn * 1.2, (p.prevSalary || 0) * 1.2)) exception = 'non-bird';
     else {
-      const used = t.exceptionsUsed && t.exceptionsUsed[season] || {};
+      const used = Object.assign({}, t.exceptionsUsed && t.exceptionsUsed[season] || {});
+      if (ag.n) for (const o of Object.values(world.offers)) if (o.status === 'agreed' && o.tid === tid && o.id !== offer.id && (o.exception === 'NT-MLE' || o.exception === 'TP-MLE')) used.mle = (used.mle || 0) + o.salaries[0]; // agreed MLE deals already spend the exception
       if (pay <= r.apron1 && first <= r.ntmle - (used.mle || 0) && post <= r.apron1) { exception = 'NT-MLE'; hardCap = { level: 'apron1', reason: '비납세자 MLE 사용' }; }
       else if (pay <= r.apron2 && first <= r.tpmle - (used.mle || 0) && post <= r.apron2) { exception = 'TP-MLE'; hardCap = { level: 'apron2', reason: '납세자 MLE 사용' }; }
       else if (pay <= r.apron1 && first <= r.bae && !used.bae && post <= r.apron1) { exception = 'BAE'; hardCap = { level: 'apron1', reason: 'BAE 사용' }; }
       // expansion-club exception (game rule, first three seasons): one more NT-MLE-sized slot, hard-capped at the first apron
       else if (t.expansion && season - t.expansion < 3 && post <= r.apron1 && first <= r.ntmle - (used.exp || 0)) { exception = 'EXP'; hardCap = { level: 'apron1', reason: '확장팀 특례 사용' }; }
     }
+    if (p.buyout && p.buyout.season === season && p.buyout.from === tid) errors.push('바이아웃한 구단은 같은 시즌에 그 선수와 다시 계약할 수 없습니다.');
     // first apron: no signing of a player waived this season whose pre-waiver salary exceeded the non-taxpayer MLE (buyout market rule)
     if (p.waivedSeason === season && (p.waivedSalary || 0) > r.ntmle && post > r.apron1) errors.push(`1차 에이프런 초과 구단은 이번 시즌 방출된 고액 연봉 선수(방출 전 ${fmtM(p.waivedSalary)} > 비납세자 MLE)와 계약할 수 없습니다.`);
     if (!exception) errors.push(`캡 여유 부족 — 사용 가능한 예외가 없습니다 (계약 후 페이롤 ${fmtM(post)}${holds ? ` + 캡홀드 ${fmtM(holds)}` : ''}, 캡 ${fmtM(r.cap)}).`);
@@ -2362,6 +2366,147 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   const { clamp, ledger, news, nextId, fmtM } = G.util;
   const CBA = G.CBA;
 
+  // ---- FA process (v0.27): agencies, interest, meetings, moratorium verbal agreements.
+  // Real NBA: negotiations open on the first day of free agency, but contracts can only be signed after the moratorium
+  // (about six days). Deals agreed in that window are verbal and are sometimes broken by the player or withdrawn by the team.
+  const MORATORIUM = 6;
+  const AGENCIES = ['클러치 스포츠', 'CAA 바스켓볼', '와서먼', '엑셀 스포츠', '프라이오리티', '빈티지 스포츠', 'ASM', '에브리싱 스포츠', '레지던트', '디비전 원', '베이스라인', '타워 매니지먼트'];
+  function agencyOf(p) { return Math.floor(G.hash01('agency', p.id) * AGENCIES.length); }
+  function agencyName(p) { return AGENCIES[agencyOf(p)]; }
+  function agencyRel(world, p, tid) { const a = world.agencies && world.agencies[agencyOf(p)]; return (a && a[tid]) || 0; }
+  function bumpAgency(world, p, tid, d) { world.agencies = world.agencies || {}; const k = agencyOf(p); const a = world.agencies[k] = world.agencies[k] || {}; a[tid] = clamp(Math.round(((a[tid] || 0) + d) * 10) / 10, -5, 5); }
+  function inMoratorium(world) { return world.phase === 'freeagency' && (world.faDay || 0) < MORATORIUM; }
+  // What a player cares about, ranked from the same weights the utility uses.
+  function priorities(world, p) {
+    const pers = p.personality;
+    const w = { money: 0.55 + pers.money / 160, win: pers.winning / 110 * (p.age >= 29 ? 1.3 : 0.8) * 0.35 * 2.2, role: (0.15 + pers.ego / 250) * 0.4 * 2.2, market: (0.04 + pers.family / 900) * 4, home: p.lastTid ? (pers.loyalty / 100) * 0.9 : 0 };
+    return Object.keys(w).map(k => ({ k, w: w[k] })).sort((a, b) => b.w - a.w);
+  }
+  const PITCH = { win: '우승 도전', role: '주전 역할 보장', money: '최고 대우', market: '도시·시장·가족', home: '익숙한 집으로' };
+  // credibility of a pitch for this team (agents check it)
+  function pitchCredible(world, tid, p, pitch) {
+    if (pitch === 'win') return G.Value.teamRating(world, tid) >= 74;
+    if (pitch === 'role') { const mine = G.Scouting.obsOvr(world, tid, p); return world.teamRoster[tid].filter(id => G.Scouting.obsOvr(world, tid, world.players[id]) > mine).length <= 4; }
+    if (pitch === 'market') return world.teams[tid].market >= 3;
+    if (pitch === 'home') return p.lastTid === tid;
+    return true; // money: proven by the offer itself
+  }
+  function meetingBonus(world, tid, p, pitch) {
+    const pr = priorities(world, p), idx = pr.findIndex(x => x.k === pitch);
+    if (!pitchCredible(world, tid, p, pitch)) return -0.01;
+    return idx === 0 ? 0.035 : idx === 1 ? 0.015 : -0.005;
+  }
+  function expressInterest(world, tid, pid) {
+    const p = world.players[pid];
+    if (!p || p.status !== 'fa') return { ok: false, error: 'FA 선수가 아닙니다.' };
+    p.faInterest = p.faInterest && p.faInterest.season === world.season ? p.faInterest : { season: world.season, tids: [] };
+    if (p.faInterest.tids.includes(tid)) return { ok: false, error: '이미 관심을 전달했습니다.' };
+    p.faInterest.tids.push(tid);
+    const ask = asking(world, p, signingSeason(world));
+    const lo = Math.round(ask * (0.9 + G.hashNormal('askband', p.id, world.season) * 0.03) / 1e5) * 1e5, hi = Math.round(ask * 1.12 / 1e5) * 1e5;
+    if (tid === world.userTid) world.decisions.push({ season: world.season, day: world.day, kind: 'fa-interest', text: `${p.name} 측(${agencyName(p)})에 관심 전달` });
+    return { ok: true, text: `${agencyName(p)}: "관심 감사합니다. 첫해 ${fmtM(lo)}~${fmtM(hi)} 선이면 이야기가 됩니다."`, lo, hi };
+  }
+  function holdMeeting(world, tid, pid, pitch) {
+    const p = world.players[pid];
+    if (!p || p.status !== 'fa') return { ok: false, error: 'FA 선수가 아닙니다.' };
+    if (!PITCH[pitch]) return { ok: false, error: '알 수 없는 설득 방향입니다.' };
+    if (!(p.faInterest && p.faInterest.season === world.season && p.faInterest.tids.includes(tid))) return { ok: false, error: '먼저 관심을 전달해야 미팅이 잡힙니다.' };
+    p.faMeet = p.faMeet || {};
+    if (p.faMeet[tid] && p.faMeet[tid].season === world.season) return { ok: false, error: '이번 FA 기간에 이미 미팅했습니다.' };
+    if (tid === world.userTid) {
+      const k = `${world.season}:${world.phase}:${world.faDay || 0}:${world.day}`;
+      world.gm.meetings = world.gm.meetings && world.gm.meetings.k === k ? world.gm.meetings : { k, n: 0 };
+      if (world.gm.meetings.n >= 3) return { ok: false, error: '하루 미팅은 3건까지입니다.' };
+      world.gm.meetings.n++;
+    }
+    const bonus = meetingBonus(world, tid, p, pitch), pr = priorities(world, p);
+    p.faMeet[tid] = { season: world.season, pitch, bonus, revealed: pr.slice(0, 2).map(x => x.k) };
+    bumpAgency(world, p, tid, 0.2);
+    const verdict = bonus >= 0.03 ? '선수가 크게 공감했습니다' : bonus > 0 ? '좋은 인상을 남겼습니다' : bonus > -0.008 ? '반응이 미지근했습니다' : '설득력이 없다는 반응입니다(근거 부족)';
+    if (tid === world.userTid) world.decisions.push({ season: world.season, day: world.day, kind: 'fa-meeting', text: `${p.name} 미팅 — ${PITCH[pitch]}: ${verdict}` });
+    return { ok: true, bonus, verdict, revealed: p.faMeet[tid].revealed.map(k => PITCH[k]), text: `${p.name} 미팅 (${PITCH[pitch]}) — ${verdict}. 선수가 중시하는 것: ${p.faMeet[tid].revealed.map(k => PITCH[k]).join(', ')}` };
+  }
+  // AI clubs meet the free agents they court (competition for the user's meetings)
+  function aiMeet(world, tid, p) {
+    if (p.faMeet && p.faMeet[tid] && p.faMeet[tid].season === world.season) return;
+    const t = world.teams[tid];
+    const order = t.strategy === 'contend' ? ['win', 'role', 'money'] : ['role', 'money', 'market'];
+    const pitch = order.find(k => pitchCredible(world, tid, p, k)) || 'money';
+    p.faMeet = p.faMeet || {};
+    p.faMeet[tid] = { season: world.season, pitch, bonus: meetingBonus(world, tid, p, pitch), ai: true };
+  }
+  // Committed (verbally agreed, unsigned) salary and roster spots for a team.
+  function agreedFor(world, tid, exceptId, season) {
+    let sal = 0, n = 0; const pids = [];
+    for (const o of Object.values(world.offers)) if (o.status === 'agreed' && o.tid === tid && o.id !== exceptId && (season == null || o.startSeason === season)) { sal += o.salaries[0]; n++; pids.push(o.pid); }
+    return { sal, n, pids };
+  }
+  function agree(world, p, o, u) {
+    o.status = 'agreed'; o.agreedDay = world.faDay || 0; o.agreedU = u; o.agreedSeq = world.faAgreeSeq = (world.faAgreeSeq || 0) + 1;
+    p.verbal = { offerId: o.id, tid: o.tid, faDay: world.faDay || 0, season: world.season };
+    for (const x of Object.values(world.offers)) if (x.pid === p.id && x.status === 'pending' && x.id !== o.id && x.faDay < o.faDay) x.status = 'rejected';
+    const t = world.teams[o.tid];
+    ledger(world, 'fa-verbal', { pid: p.id, tid: o.tid, offer: o.id, salaries: o.salaries });
+    const big = o.salaries[0] >= CBA.rules(world, o.startSeason).cap * 0.08;
+    if (big || o.tid === world.userTid) news(world, `[구두 합의] ${t.abbr}, ${p.name}와 ${o.years}년 ${fmtM(o.salaries.reduce((a, b) => a + b, 0))} 합의 — 모라토리엄 종료 후 서명 예정`, { teams: [o.tid], tag: 'fa', important: o.tid === world.userTid });
+    if (o.tid === world.userTid) world.inbox.push({ id: nextId(world, 'I'), kind: 'fa-verbal', pid: p.id, text: `${p.name} 구두 합의 — ${MORATORIUM}일차 모라토리엄 종료 때 서명됩니다. 그 전에 다른 구단이 끼어들 수 있습니다.`, stop: false, day: world.day, season: world.season });
+  }
+  // The player breaks a verbal agreement for a clearly better offer (loyalty and agency standing slow it down).
+  function renegeCheck(world, p, offers) {
+    const ag = world.offers[p.verbal.offerId];
+    if (!ag || ag.status !== 'agreed') { p.verbal = null; return false; }
+    const rivals = offers.filter(o => o.id !== ag.id && o.tid !== ag.tid);
+    if (!rivals.length) return true;
+    const base = utility(world, p, ag);
+    const best = rivals.map(o => ({ o, u: utility(world, p, o) })).sort((a, b) => b.u - a.u)[0];
+    const margin = 0.07 + (p.personality.loyalty - 50) / 500 + Math.max(0, agencyRel(world, p, ag.tid)) * 0.01;
+    if (best.u - base > margin && G.hash01('renege', p.id, best.o.id) < 0.55) {
+      ag.status = 'reneged';
+      const t = world.teams[ag.tid], nt = world.teams[best.o.tid];
+      ledger(world, 'fa-renege', { pid: p.id, from: ag.tid, to: best.o.tid });
+      news(world, `[번복] ${p.name}, ${t.abbr}와의 구두 합의를 깨고 ${nt.abbr}로 — ${nt.abbr}의 막판 개입`, { teams: [ag.tid, best.o.tid], tag: 'fa', important: true });
+      if (ag.tid === world.userTid) { bumpAgency(world, p, ag.tid, 0.5); world.inbox.push({ id: nextId(world, 'I'), kind: 'fa-renege', pid: p.id, text: `${p.name}가 구두 합의를 번복했습니다(${nt.abbr} 개입). 에이전시가 미안함을 표했습니다(관계 +0.5).`, stop: true, day: world.day, season: world.season }); }
+      p.verbal = null;
+      agree(world, p, best.o, best.u);
+      return true;
+    }
+    return true;
+  }
+  // The team walks away from a verbal agreement: legal, but agencies remember.
+  function withdrawAgreement(world, tid, offerId) {
+    const o = world.offers[offerId];
+    if (!o || o.status !== 'agreed' || o.tid !== tid) return { ok: false, error: '철회할 구두 합의가 없습니다.' };
+    const p = world.players[o.pid];
+    o.status = 'withdrawn-agreed'; p.verbal = null;
+    p.spurnedBy = { tid, season: world.season };
+    bumpAgency(world, p, tid, -2);
+    const t = world.teams[tid]; t.relations = t.relations || {}; t.relations['agent:' + p.id] = (t.relations['agent:' + p.id] || 0) - 1;
+    ledger(world, 'fa-withdraw', { pid: p.id, tid, offer: o.id });
+    news(world, `[철회] ${t.abbr}, ${p.name}와의 구두 합의 철회 — ${agencyName(p)} 강하게 반발`, { teams: [tid], tag: 'fa', important: true });
+    if (tid === world.userTid) world.decisions.push({ season: world.season, day: world.day, kind: 'fa-withdraw', text: `${p.name} 구두 합의 철회 (${agencyName(p)} 관계 −2)` });
+    return { ok: true, text: `${agencyName(p)} 관계 −2 — 이 에이전시 선수들은 당분간 우리 제안을 덜 신뢰합니다.` };
+  }
+  // Moratorium ends: agreements become contracts, re-validated now in the order they were agreed — each was checked
+  // against the earlier ones, so signing in that order reproduces the books the club agreed on.
+  function finalizeAgreements(world) {
+    const ags = Object.values(world.offers).filter(o => o.status === 'agreed').sort((a, b) => (a.agreedSeq || 0) - (b.agreedSeq || 0));
+    let signed = 0, collapsed = 0;
+    for (const o of ags) {
+      const p = world.players[o.pid];
+      p.verbal = null; o.status = 'pending'; o.final = true; // later agreements were not on the books when this one was made
+      if (p.status !== 'fa') { o.status = 'void'; continue; }
+      const ok = conclude(world, p, o);
+      if (ok === false) {
+        o.status = 'collapsed'; collapsed++;
+        news(world, `[무산] ${world.teams[o.tid].abbr}–${p.name} 구두 합의가 서명 단계에서 무산 (${(o.errors || ['규정']).join(' ')})`, { teams: [o.tid], tag: 'fa', important: o.tid === world.userTid });
+      } else signed++;
+      delete o.final;
+    }
+    if (ags.length) ledger(world, 'fa-moratorium-end', { signed, collapsed });
+    return { signed, collapsed };
+  }
+
   function consensusOvr(world, p) { return clamp(G.Scouting.trueOvr(p) + G.hashNormal('league', p.id, world.season) * 2.5, 25, 99); }
 
   function asking(world, p, season = world.season) {
@@ -2383,6 +2528,8 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const years = clamp(terms.years || 1, 1, 5);
     const raise = terms.raise != null ? terms.raise : 0.05;
     const salaries = terms.salaries || CBA.buildSalaries(Math.round(terms.first), years, raise);
+    if (p.spurnedBy && p.spurnedBy.tid === tid && p.spurnedBy.season === world.season) return { ok: false, errors: ['구두 합의를 철회한 선수입니다 — 이번 FA 기간에는 협상이 불가능합니다.'] };
+    if (p.verbal && p.verbal.tid === tid) return { ok: false, errors: ['이미 구두 합의한 선수입니다.'] };
     const offer = { id: nextId(world, 'O'), pid, tid, salaries, years: salaries.length, startSeason, type: terms.type || 'vet', status: 'pending', day: world.day, faDay: world.faDay || 0, season: world.season, role: terms.role || null, playerOption: !!terms.playerOption, nonGuaranteed: !!terms.nonGuaranteed, partial: terms.partial || 0, kicker: terms.type === 'twoway' || terms.type === 'min' ? 0 : clamp(Number(terms.kicker) || 0, 0, 0.15) };
     const v = CBA.validateSigning(world, tid, pid, offer);
     if (!v.ok) return { ok: false, errors: v.errors };
@@ -2418,6 +2565,9 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     if (coach) u += (coach.quality - 55) / 1500;
     const trust = (team.relations && team.relations['agent:' + p.id]) || 0;
     const repB = team.tid === world.userTid && G.Owner && G.Owner.reputation ? (G.Owner.reputation(world).value - 50) / 2500 : 0; // agents read the GM's reputation
+    const mt = p.faMeet && p.faMeet[o.tid]; if (mt && mt.season === world.season) u += mt.bonus;
+    if (p.faInterest && p.faInterest.season === world.season && p.faInterest.tids.includes(o.tid)) u += 0.005;
+    u += agencyRel(world, p, o.tid) * 0.008;
     return u + trust * 0.02 + repB;
   }
 
@@ -2462,6 +2612,8 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       const p = world.players[pid];
       if (p.status !== 'fa') { byPlayer[pid].forEach(o => o.status = 'void'); continue; }
       if (p.pendingMatch) continue;
+      if (p.verbal && p.verbal.season === world.season) { renegeCheck(world, p, byPlayer[pid].filter(o => (world.faDay - o.faDay) >= 1)); continue; }
+      if (p.buyoutMkt && p.buyoutMkt.season === world.season && world.day < p.buyoutMkt.until) continue; // buyout bidding stays open
       const cons = consensusOvr(world, p);
       const waitDays = cons >= 82 ? 3 : cons >= 72 ? 2 : 1;
       const offers = byPlayer[pid].filter(o => (world.phase !== 'freeagency') || (world.faDay - o.faDay) >= 1);
@@ -2474,22 +2626,36 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
         for (const s of scored) if (s.u < reservation(world, p) - 0.1 || world.faDay - s.o.faDay > 4) { s.o.status = 'rejected'; s.o.reason = '제안 조건이 기대치에 못 미침'; s.o.hint = Math.round(asking(world, p, s.o.startSeason)); }
         continue;
       }
+      if (inMoratorium(world)) {
+        // the club must still be able to make this deal today (other agreements since the offer count)
+        const ok = scored.find(x => x.u >= reservation(world, p) && CBA.validateSigning(world, x.o.tid, x.o.pid, x.o).ok);
+        for (const x of scored) if (x !== ok && x.u >= reservation(world, p) && x.u > (ok ? ok.u : -1)) { x.o.status = 'invalid'; x.o.reason = '구단 캡·로스터 사정으로 제안 무효'; }
+        if (ok) agree(world, p, ok.o, ok.u);
+        continue;
+      }
+      conclude(world, p, best.o);
+    }
+  }
+  // Turn an accepted offer into a contract (RFA right of first refusal first). Returns false if the signing is invalid.
+  function conclude(world, p, best0) {
+    const best = { o: best0 }, pid = p.id;
+    {
       // RFA: original team gets right of first refusal
       if (p.rfa && p.lastTid && best.o.tid !== p.lastTid) {
         const orig = p.lastTid;
         if (orig === world.userTid) {
           p.pendingMatch = { offerId: best.o.id, deadline: (world.faDay || 0) + 2 };
           world.inbox.push({ id: nextId(world, 'I'), kind: 'rfa-match', pid, offerId: best.o.id, text: `RFA ${p.name}: ${world.teams[best.o.tid].abbr}가 ${best.o.years}년 ${fmtM(best.o.salaries.reduce((a, b) => a + b, 0))} 오퍼시트 — 매칭 여부 결정 필요`, stop: true, day: world.day, season: world.season });
-          continue;
+          return true;
         }
         const val = G.Value.playerValue(world, orig, { ...p, contract: { start: best.o.startSeason, end: best.o.startSeason + best.o.years - 1, salaries: best.o.salaries, type: 'vet' } });
         if (val > 0.02) {
           const mo = { ...best.o, id: nextId(world, 'O'), tid: orig, status: 'pending' };
           const ok = CBA.validateSigning(world, orig, pid, mo).ok;
-          if (ok) { world.offers[mo.id] = mo; best.o.status = 'matched'; sign(world, mo, true); continue; }
+          if (ok) { world.offers[mo.id] = mo; best.o.status = 'matched'; sign(world, mo, true); return true; }
         }
       }
-      sign(world, best.o);
+      return sign(world, best.o);
     }
   }
 
@@ -2521,7 +2687,8 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     if (!fas.length) return;
     const askOf = new Map(fas.map(p => [p.id, asking(world, p, season)]));
     const offered = new Set(), pendingBy = {};
-    for (const o of Object.values(world.offers)) { if (o.status !== 'withdrawn') offered.add(o.pid + '|' + o.tid); if (o.status === 'pending') pendingBy[o.tid] = (pendingBy[o.tid] || 0) + 1; }
+    const agreedSal = {};
+    for (const o of Object.values(world.offers)) { if (o.status !== 'withdrawn') offered.add(o.pid + '|' + o.tid); if (o.status === 'pending' || o.status === 'agreed') pendingBy[o.tid] = (pendingBy[o.tid] || 0) + 1; if (o.status === 'agreed') agreedSal[o.tid] = (agreedSal[o.tid] || 0) + o.salaries[0]; }
     const tids = rng.shuffle(Object.keys(world.teams).filter(t => t !== world.userTid));
     for (const tid of tids) {
       const t = world.teams[tid];
@@ -2529,8 +2696,8 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       const pending = pendingBy[tid] || 0;
       const maxStd = world.phase === 'regular' ? 15 : 15;
       if (rc.standard + pending >= maxStd) continue;
-      if (pending >= 2) continue;
-      const pay = CBA.payroll(world, tid, season);
+      if (pending - Object.values(world.offers).filter(o => o.tid === tid && o.status === 'agreed').length >= 2) continue;
+      const pay = CBA.payroll(world, tid, season) + (agreedSal[tid] || 0);
       const r = CBA.rules(world, season);
       const ownerLimit = r.tax + t.owner.taxTolerance * (r.apron2 - r.tax) * 1.2 + (t.strategy === 'contend' ? 12e6 * t.owner.winDesire : -6e6);
       // Salary floor (real CBA: 90% of the cap; a shortfall is paid to the players anyway). Money under the floor is "free",
@@ -2540,6 +2707,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       const cands = [];
       for (const p of fas) {
         if (offered.has(p.id + '|' + tid)) continue;
+        if (p.spurnedBy && p.spurnedBy.tid === tid && p.spurnedBy.season === world.season) continue;
         const ask = askOf.get(p.id);
         const yrs = desiredYears(p);
         const obs = G.Scouting.obsOvr(world, tid, p);
@@ -2554,6 +2722,8 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       for (const c of cands.slice(0, 6)) {
         let first = c.core ? c.ask * rng.range(0.97, 1.03) : Math.min(c.ask * rng.range(0.92, 1.06), c.fair * 1.05 + Math.min(floorGap, c.ask * 0.15)); // under the floor, overpaying a little costs nothing
         if (c.score < -0.02) continue;
+        // a player with a verbal agreement elsewhere: only strongly interested clubs try to pry him loose
+        if (c.p.verbal && c.p.verbal.season === world.season && (c.score < 0.04 || G.hash01('pry', c.p.id, tid, world.faDay || 0) > 0.3)) continue;
         if (pay + first > ownerLimit + (c.core ? t.owner.taxTolerance * 25e6 : 0) && c.ask > CBA.minSalary(world, c.p.yos, season) * 1.05) continue; // owner budget, separate from legality
         // Try mechanisms in order: room/bird/MLE/min
         const terms = { first, years: c.yrs, startSeason: season, raise: c.p.birdTid === tid ? 0.08 : 0.05, kicker: c.obs >= 76 && rng.chance(0.35) ? (c.obs >= 82 ? 0.15 : 0.1) : 0 };
@@ -2562,7 +2732,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
           const mn = CBA.minSalary(world, c.p.yos || 0, season);
           if (c.obs <= 70 || c.ask <= mn * 1.3) res = makeOffer(world, tid, c.p.id, { first: mn, years: 1, startSeason: season, type: 'min' });
         }
-        if (res.ok) break;
+        if (res.ok) { if (c.obs >= 70) aiMeet(world, tid, c.p); break; }
       }
     }
   }
@@ -2573,6 +2743,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     // expire stale offers
     for (const o of Object.values(world.offers)) if (o.status === 'pending' && (world.faDay - o.faDay) > 6 && world.phase === 'freeagency') o.status = 'expired';
     world.faDay = (world.faDay || 0) + 1;
+    if (world.phase === 'freeagency' && world.faDay >= MORATORIUM) finalizeAgreements(world);
   }
 
   // Release a player: remaining guaranteed money becomes dead money on the cap.
@@ -2606,7 +2777,9 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     p.waivedSeason = world.season; p.waivedSalary = CBA.salaryIn({ ...p.contract, expired: false }, world.season);
     ledger(world, 'waive', { pid, tid, dead });
     news(world, `${t.abbr}, ${p.name} 방출${dead.length ? ` (데드캡 ${fmtM(dead.reduce((a, b) => a + b.amount, 0))})` : ''}`, { teams: [tid], tag: 'transaction' });
-    const claim = opts.noClaim ? null : waiverClaim(world, p, tid, dead);
+    const wireOk = !opts.noClaim && p.contract && p.contract.type !== 'ten-day' && p.contract.type !== 'twoway' && CBA.salaryIn({ ...p.contract, expired: false }, world.season) > 0;
+    if (wireOk && world.phase === 'regular' && G.Waivers) { const e = G.Waivers.place(world, p, tid, dead, { buyout: !!opts.buyout }); return { ok: true, dead, claimedBy: null, onWire: e.until }; }
+    const claim = wireOk ? waiverClaim(world, p, tid, dead) : null;
     return { ok: true, dead, claimedBy: claim };
   }
   // Waivers (CBA): during the season a waived player under contract can be claimed, worst record first. The claiming
@@ -2615,25 +2788,16 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   function waiverClaim(world, p, fromTid, dead) {
     if (!['regular', 'preseason'].includes(world.phase) || !p.contract || p.contract.type === 'ten-day' || p.contract.type === 'twoway') return null;
     const season = world.season, sal = CBA.salaryIn({ ...p.contract, expired: false }, season);
-    if (sal <= 0) return null;
-    const r = CBA.rules(world, season), minS = CBA.minSalary(world, p.yos || 0, season);
+    if (sal <= 0 || !G.Waivers) return null;
+    const wid = nextId(world, 'WV'); for (const d of dead) { d.wpid = p.id; d.wid = wid; }
     const stand = (world.standingsCache && Object.keys(world.standingsCache).length) ? G.Season.standings(world).slice().reverse().map(x => x.tid) : Object.keys(world.teams);
     for (const tid of stand) {
       if (tid === fromTid || tid === world.userTid || !world.teams[tid]) continue;
-      if (CBA.rosterCounts(world, tid).standard >= CBA.maxStandard(world, tid)) continue;
-      const pay = CBA.payroll(world, tid, season);
-      if (!(pay + sal <= r.cap || sal <= minS * 1.05)) continue;
-      const restore = { ...p.contract, expired: false, waived: false };
-      const v = G.Value.playerValue(world, tid, { ...p, contract: restore });
-      if (v < (sal <= minS * 1.05 ? 0.012 : 0.03)) continue; // a minimum-salary claim costs little, so useful depth gets claimed
-      // claim
-      p.contract = restore; p.status = 'active'; p.tid = tid; p.birdTid = tid; p.devFocus = null; p.mentor = null;
-      world.freeAgents = world.freeAgents.filter(id => id !== p.id); world.teamRoster[tid].push(p.id);
-      const ft = world.teams[fromTid]; ft.deadMoney = (ft.deadMoney || []).filter(d => !dead.includes(d));
-      p.transactions.push({ season, day: world.day, kind: 'waiver-claim', from: fromTid, to: tid });
-      ledger(world, 'waiver-claim', { pid: p.id, from: fromTid, to: tid, salary: sal });
-      news(world, `${world.teams[tid].abbr}, 웨이버 클레임으로 ${p.name} 영입 (${world.teams[fromTid].abbr} 방출, 계약 승계 ${fmtM(sal)})`, { teams: [tid, fromTid], tag: 'transaction', important: fromTid === world.userTid });
-      return tid;
+      const fit = G.Waivers.claimFit(world, tid, p, sal, { ...p.contract, expired: false, waived: false }, false);
+      if (!fit.ok) continue;
+      // award() expects the player off the FA list after
+      p.status = 'waivers';
+      return G.Waivers.__award ? G.Waivers.__award(world, p, fromTid, tid, { wid }, fit.cut) : null;
     }
     return null;
   }
@@ -2748,7 +2912,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     return { picks: out, value: v, need, ok: v >= need };
   }
 
-  G.FA = { waiverClaim, signAndTrade, sntCompensation, stretchPlan, asking, desiredYears, makeOffer, utility, decide, sign, aiOffers, faDay, waive, offerExtension, applyExtensions, aiExtensions, userMatch, consensusOvr, signingSeason };
+  G.FA = { MORATORIUM, AGENCIES, PITCH, agencyOf, agencyName, agencyRel, bumpAgency, inMoratorium, priorities, pitchCredible, meetingBonus, expressInterest, holdMeeting, agreedFor, withdrawAgreement, finalizeAgreements, conclude, waiverClaim, signAndTrade, sntCompensation, stretchPlan, asking, desiredYears, makeOffer, utility, decide, sign, aiOffers, faDay, waive, offerExtension, applyExtensions, aiExtensions, userMatch, consensusOvr, signingSeason };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -4020,7 +4184,10 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const lg = L(world), c = lg.cba, rng = G.rngOf(world);
     const season = world.season; // season that just ended
     if (season !== c.optOut && season !== c.end) return null;
-    if (season === c.optOut) {
+    // v0.27: if the league office ran interactive talks during the season, their outcome is the deal
+    const settled = G.CBATalks ? G.CBATalks.settle(world) : null;
+    if (settled && settled.none) return null;
+    if (season === c.optOut && !settled) {
       const revG = world.economy.capGrowth;
       const optOut = rng.chance(revG > 0.07 ? 0.55 : 0.3);
       ledger(world, 'cba-optout', { season, optOut });
@@ -4029,18 +4196,19 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     }
     // negotiation outcome (simulated): owners push tax/apron tightening when many teams pay tax; players push max %/cap growth when revenue grows
     const taxTeams = Object.keys(world.teams).filter(t => G.CBA.luxuryTax(world, t) > 0).length;
-    const p = JSON.parse(JSON.stringify(c.params));
+    let p = JSON.parse(JSON.stringify(c.params));
     const tighten = (taxTeams - 8) * 0.004 + rng.normal(0, 0.01);
     p.taxRatio = clamp(p.taxRatio - tighten, 1.14, 1.30);
     p.apron1Ratio = clamp(Math.max(p.taxRatio + 0.04, p.apron1Ratio - tighten), 1.19, 1.36);
     p.apron2Ratio = clamp(Math.max(p.apron1Ratio + 0.05, p.apron2Ratio - tighten), 1.25, 1.45);
     p.smoothing = clamp(p.smoothing + rng.normal(0, 0.01), 0.07, 0.12);
     if (world.economy.capGrowth > 0.08 && rng.chance(0.3)) p.maxPct = [0.26, 0.31, 0.36];
-    const lockoutRisk = Math.abs(tighten) > 0.02 && rng.chance(0.35);
+    let lockoutRisk = Math.abs(tighten) > 0.02 && rng.chance(0.35);
     // A hard negotiation can become a work stoppage: the next season is shortened and its schedule regenerated.
-    const lockout = lockoutRisk && rng.chance(0.5) ? { season: season + 1, games: rng.weighted([66, 72, 50], x => x === 66 ? 5 : x === 72 ? 3 : 1), startDate: `${season}-12-25` } : null;
+    let lockout = lockoutRisk && rng.chance(0.5) ? { season: season + 1, games: rng.weighted([66, 72, 50], x => x === 66 ? 5 : x === 72 ? 3 : 1), startDate: `${season}-12-25` } : null;
+    if (settled) { p = settled.params; lockout = settled.lockout; lockoutRisk = settled.hard; }
     const term = rng.int(6, 7);
-    const deal = { name: `${season + 1} CBA (가상)`, start: season + 1, end: season + term, optOut: season + term - 1, status: 'simulated', params: p, negotiated: season, hardNegotiation: lockoutRisk, lockout: !!lockout };
+    const deal = { name: `${season + 1} CBA (가상)`, start: season + 1, end: season + term, optOut: season + term - 1, status: 'simulated', params: p, negotiated: season, talks: settled ? { rounds: settled.rounds } : null, hardNegotiation: lockoutRisk, lockout: !!lockout };
     if (lockout) {
       lockout.lostGames = 82 - lockout.games;
       lg.lockout = lockout; lg.lockouts.push({ ...lockout });
@@ -4345,6 +4513,206 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   }
 
   G.League = { franchiseState: fr, logFranchise: franchiseLog, freshNick, finishExpansion, finishContraction, CBA_2023, CITY_POOL, EXPANSION_POOL, MAX_TEAMS, announceExpansion, runExpansion, protectedList, exposed, availableCities, rebalance, franchiseReview, relocationChoice, relocate, contract, nameAt, abbrAt, distressSignal, onCooldown, metricOf, ensure, params, stepTrend, anchorTarget, proposeRules, tallyVotes, apply, cbaCycle, seasonEnd, rollover, selfInterest };
+})(globalThis.NBAGM = globalThis.NBAGM || {});
+
+;
+// League office: interactive CBA negotiation (v0.27).
+// In the last season of a deal (or the opt-out season, if either side opts out) owners and the players' union bargain
+// over five issues in rounds during the regular season. Each side concedes under pressure (owners: clubs losing money;
+// union: lost paychecks as the deadline nears). A tentative deal goes to an owners' ratification vote (2/3). No deal by
+// season's end means a lockout; its length follows the remaining gap. Our owner asks the GM where the club should stand,
+// and the GM's answer is our club's vote. Modelled on how real NBA talks run (1998-99, 2011 lockouts; 2017, 2023 deals).
+(function (G) {
+  'use strict';
+  const { clamp, ledger, news } = G.util;
+  const START_DAY = 45, ROUND_EVERY = 16;
+  // issue: label, param, scale (one "unit" of disagreement), which way owners pull (−1 = lower), bounds
+  const ISSUES = {
+    taxRatio: { label: '사치세선 (캡 대비)', scale: 0.02, owners: -1, lo: 1.14, hi: 1.30, fmt: v => `${(v * 100).toFixed(1)}%` },
+    apron2Ratio: { label: '2차 에이프런 (캡 대비)', scale: 0.02, owners: -1, lo: 1.25, hi: 1.45, fmt: v => `${(v * 100).toFixed(1)}%` },
+    smoothing: { label: '연간 캡 상승 상한', scale: 0.01, owners: -1, lo: 0.06, hi: 0.13, fmt: v => `${(v * 100).toFixed(1)}%` },
+    maxTop: { label: '최고 연봉 (10년차+ 캡 대비)', scale: 0.01, owners: -1, lo: 0.33, hi: 0.37, fmt: v => `${(v * 100).toFixed(1)}%` },
+    floorRatio: { label: '샐러리 플로어 (캡 대비)', scale: 0.015, owners: -1, lo: 0.85, hi: 0.95, fmt: v => `${(v * 100).toFixed(1)}%` },
+  };
+  const STANCE = { A: { key: 'hawk', label: '강경 — 재정 건전성 우선', h: 1 }, B: { key: 'balanced', label: '균형 — 조기 타결 우선', h: 0.5 }, C: { key: 'dove', label: '유연 — 선수 친화·전력 투자 여지', h: 0 } };
+
+  const lg = w => G.League.ensure(w);
+  const lbl = s => `${s - 1}-${String(s).slice(2)}`;
+  function current(world) { const P = lg(world).cba.params; return { taxRatio: P.taxRatio, apron2Ratio: P.apron2Ratio, smoothing: P.smoothing, maxTop: P.maxPct[2], floorRatio: P.floorRatio }; }
+  // Each owner's hawkishness (0 dove … 1 hawk): tax tolerance, cash, market size. The user's club follows the GM's advice.
+  function ownerHawk(world, tid) {
+    const t = world.teams[tid], o = t.owner || { taxTolerance: 0.5 };
+    const T = lg(world).talks;
+    if (tid === world.userTid && T && T.userStance) return STANCE[T.userStance].h;
+    return clamp(0.85 - o.taxTolerance * 0.7 + (t.cash != null && t.cash < 0 ? 0.15 : 0) + (3 - (t.market || 3)) * 0.05, 0, 1);
+  }
+  function ownersBloc(world) {
+    const tids = Object.keys(world.teams);
+    const h = tids.reduce((a, t) => a + ownerHawk(world, t), 0) / tids.length;
+    const losers = tids.filter(t => { const f = world.teams[t].finances; const last = f && f.history && f.history.slice(-1)[0]; return last && last.profit < 0; }).length;
+    const taxTeams = tids.filter(t => G.CBA.luxuryTax(world, t) > 0).length;
+    return { h, losers, taxTeams, n: tids.length };
+  }
+  function open(world) {
+    const L = lg(world), c = L.cba, season = world.season;
+    const cur = current(world), bloc = ownersBloc(world);
+    const growth = (world.economy && world.economy.capGrowth) || 0.05;
+    const push = 0.6 + bloc.h * 0.8 + bloc.losers / bloc.n + Math.max(0, bloc.taxTeams - 7) / 10; // owners' appetite (in issue units)
+    const upush = 0.8 + growth * 6; // union's appetite
+    const issues = {};
+    for (const [k, d] of Object.entries(ISSUES)) {
+      const jitter = G.hashNormal('cbatalk', k, season) * 0.25;
+      const ow = clamp(cur[k] + d.owners * d.scale * (push + jitter), d.lo, d.hi);
+      const un = clamp(cur[k] - d.owners * d.scale * (upush - jitter * 0.5), d.lo, d.hi);
+      issues[k] = { cur: cur[k], owners: ow, union: un };
+    }
+    const T = L.talks = { season, cba: c.name, status: 'open', started: world.day, round: 0, nextDay: world.day + ROUND_EVERY, issues, log: [], userStance: null, ratify: null, pressure: { owners: 0.12, union: 0.12 }, resolve: { owners: +(0.7 + G.hash01('resolve-o', season) * 0.9 + bloc.h * 0.3).toFixed(2), union: +(0.7 + G.hash01('resolve-u', season) * 0.9).toFixed(2) } };
+    T.log.push({ day: world.day, round: 0, text: `협상 개시 — 구단 측 강경도 ${(bloc.h * 100).toFixed(0)}, 적자 구단 ${bloc.losers}곳, 사치세 납부 ${bloc.taxTeams}곳`, gap: +gap(T).toFixed(2) });
+    ledger(world, 'cba-talks-open', { season, gap: gap(T) });
+    news(world, `[노사] ${c.name} 갱신 협상 개시 — 쟁점: ${Object.values(ISSUES).map(d => d.label.split(' ')[0]).join('·')}`, { tag: 'league', important: true });
+    if (G.Mail) {
+      const t = world.teams[world.userTid];
+      G.Mail.send(world, { cat: 'owner', from: { name: t.owner ? t.owner.name : '구단주', role: '구단주', tid: world.userTid }, subject: '노사 협상 — 구단주 회의에서 우리 입장을 정하겠소', replyKind: 'cba-stance', expires: { season, day: world.day + 10 }, defaultKey: 'B',
+        body: [`단체협약 협상이 시작됐소. 구단주 측 초안은 사치세선 ${ISSUES.taxRatio.fmt(issues.taxRatio.owners)}, 캡 상승 상한 ${ISSUES.smoothing.fmt(issues.smoothing.owners)}이고, 선수협은 사치세선 ${ISSUES.taxRatio.fmt(issues.taxRatio.union)}를 요구하고 있소.`, '구단주 회의에서 우리 구단은 어떤 입장을 취해야 하겠소? GM의 의견이 우리 표가 되고, 회의에도 전달될 것이오.'],
+        replies: Object.entries(STANCE).map(([key, s]) => ({ key, label: s.label, effect: key === 'A' ? '구단 측 요구 강화, 직장폐쇄 위험 ↑' : key === 'B' ? '타결 속도 ↑' : '선수 친화 조정, 우리 지출 여지 ↑' })) });
+    }
+    return T;
+  }
+  function gap(T) { let g = 0; for (const [k, d] of Object.entries(ISSUES)) g += Math.abs(T.issues[k].owners - T.issues[k].union) / d.scale; return g; }
+  function midpoint(T, lean = 0.5) { const o = {}; for (const k of Object.keys(ISSUES)) { const i = T.issues[k]; o[k] = i.owners * lean + i.union * (1 - lean); } return o; }
+  function stanceReply(world, key) {
+    const T = lg(world).talks; if (!T) return '';
+    T.userStance = key;
+    const t = world.teams[world.userTid], tol = t.owner ? t.owner.taxTolerance : 0.5;
+    const ownerLean = tol < 0.4 ? 'A' : tol > 0.6 ? 'C' : 'B';
+    const d = key === ownerLean ? 2 : (key === 'B' || ownerLean === 'B') ? 0 : -1;
+    world.gm.ownerTrust = clamp((world.gm.ownerTrust || 50) + d, 0, 100);
+    // the GM's argument carries a little weight in the owners' room (reputation-weighted)
+    const rep = G.Owner && G.Owner.reputation ? G.Owner.reputation(world).value : 50;
+    const nudge = (STANCE[key].h - 0.5) * (0.15 + rep / 400);
+    for (const [k, dd] of Object.entries(ISSUES)) { const i = T.issues[k]; i.owners = clamp(i.owners + dd.owners * dd.scale * nudge, dd.lo, dd.hi); }
+    if (key === 'B') T.pressure.owners += 0.05;
+    T.log.push({ day: world.day, round: T.round, text: `우리 구단 입장: ${STANCE[key].label}`, gap: +gap(T).toFixed(2), user: true });
+    ledger(world, 'cba-stance', { key });
+    return `구단주: "${d > 0 ? '내 생각과 같소. 회의에서 그렇게 밀겠소.' : d < 0 ? '내 생각과는 다르지만, GM 의견을 존중하겠소.' : '알겠소. 그 선에서 움직이겠소.'}" (신뢰 ${d >= 0 ? '+' : ''}${d})`;
+  }
+  function round(world) {
+    const T = lg(world).talks, rng = G.rngOf(world);
+    T.round++;
+    const regDays = (world.calendar && world.calendar.regDays) || 172;
+    const late = clamp((world.day - START_DAY) / (regDays - START_DAY), 0, 1);
+    const bloc = ownersBloc(world);
+    T.pressure.owners = clamp(T.pressure.owners + 0.03 + bloc.losers / bloc.n * 0.1 + late * 0.04, 0, 0.7);
+    T.pressure.union = clamp(T.pressure.union + 0.035 + late * 0.06, 0, 0.75);
+    const before = gap(T);
+    for (const [k, d] of Object.entries(ISSUES)) {
+      const i = T.issues[k], diff = i.union - i.owners;
+      // each side's resolve (hard-liners in the room, war chest) slows its concessions
+      const R = T.resolve || { owners: 1, union: 1 };
+      const co = clamp(T.pressure.owners * (0.3 + rng.range(0, 0.45)) / R.owners, 0, 0.4), cu = clamp(T.pressure.union * (0.3 + rng.range(0, 0.45)) / R.union, 0, 0.4);
+      i.owners = clamp(i.owners + diff * co, d.lo, d.hi); i.union = clamp(i.union - diff * cu, d.lo, d.hi);
+    }
+    const g = gap(T), key = Object.entries(ISSUES).map(([k, d]) => ({ k, g: Math.abs(T.issues[k].owners - T.issues[k].union) / d.scale })).sort((a, b) => b.g - a.g)[0];
+    const kd = ISSUES[key.k], ki = T.issues[key.k];
+    T.log.push({ day: world.day, round: T.round, text: `${T.round}차 협상 — 최대 쟁점 ${kd.label}: 구단 ${kd.fmt(ki.owners)} vs 선수 ${kd.fmt(ki.union)}`, gap: +g.toFixed(2) });
+    news(world, `[노사] ${T.round}차 협상 — 격차 ${before.toFixed(1)} → ${g.toFixed(1)}, 최대 쟁점 ${kd.label} (구단 ${kd.fmt(ki.owners)} / 선수 ${kd.fmt(ki.union)})`, { tag: 'league' });
+    if (g < 1.4) tentative(world);
+    return g;
+  }
+  function tentative(world) {
+    const T = lg(world).talks;
+    T.status = 'tentative';
+    T.deal = midpoint(T, 0.5 + (T.pressure.union - T.pressure.owners) * 0.3);
+    // hard-line owners vote no unless the deal tightens spending enough
+    const tight = (T.issues.taxRatio.cur - T.deal.taxRatio) / ISSUES.taxRatio.scale + (T.issues.smoothing.cur - T.deal.smoothing) / ISSUES.smoothing.scale * 0.5;
+    const yes = Object.keys(world.teams).filter(t => t !== world.userTid && ownerHawk(world, t) < 0.77 + tight * 0.05 + G.hashNormal('ratify', t, world.season, T.round) * 0.12).length;
+    T.ratify = { aiYes: yes, n: Object.keys(world.teams).length, user: null, day: world.day + 6 };
+    T.log.push({ day: world.day, round: T.round, text: `잠정 합의 — 사치세선 ${ISSUES.taxRatio.fmt(T.deal.taxRatio)}, 2차 에이프런 ${ISSUES.apron2Ratio.fmt(T.deal.apron2Ratio)}, 캡 상승 상한 ${ISSUES.smoothing.fmt(T.deal.smoothing)} · 구단주 비준 투표 예정`, gap: +gap(T).toFixed(2) });
+    news(world, `[노사] 잠정 합의 도출 — 구단주 비준 투표(3분의 2) 예정`, { tag: 'league', important: true });
+    if (G.Mail) {
+      const t = world.teams[world.userTid];
+      G.Mail.send(world, { cat: 'owner', from: { name: t.owner ? t.owner.name : '구단주', role: '구단주', tid: world.userTid }, subject: '잠정 합의안 비준 — 찬성하겠소, 반대하겠소?', replyKind: 'cba-ratify', expires: { season: world.season, day: world.day + 5 }, defaultKey: 'A',
+        body: [`잠정 합의안: 사치세선 ${ISSUES.taxRatio.fmt(T.deal.taxRatio)} (현행 ${ISSUES.taxRatio.fmt(T.issues.taxRatio.cur)}), 2차 에이프런 ${ISSUES.apron2Ratio.fmt(T.deal.apron2Ratio)}, 캡 상승 상한 ${ISSUES.smoothing.fmt(T.deal.smoothing)}, 최고 연봉 ${ISSUES.maxTop.fmt(T.deal.maxTop)}, 플로어 ${ISSUES.floorRatio.fmt(T.deal.floorRatio)}.`, '비준에는 3분의 2 찬성이 필요하오. 우리 표를 어떻게 던질까?'],
+        replies: [{ key: 'A', label: '찬성 — 시즌을 지키자', effect: '비준 가능성 ↑' }, { key: 'B', label: '반대 — 더 받아낼 수 있다', effect: '부결 시 협상 재개, 직장폐쇄 위험 ↑' }] });
+    }
+  }
+  function ratifyReply(world, key) {
+    const T = lg(world).talks; if (!T || !T.ratify) return '';
+    T.ratify.user = key === 'A';
+    const t = world.teams[world.userTid], tol = t.owner ? t.owner.taxTolerance : 0.5;
+    const dealHawk = (T.issues.taxRatio.cur - T.deal.taxRatio) / ISSUES.taxRatio.scale; // >0: tighter than now
+    const ownerLikes = tol < 0.5 ? dealHawk > -0.3 : dealHawk < 0.6;
+    const d = (key === 'A') === ownerLikes ? 1 : -1;
+    world.gm.ownerTrust = clamp((world.gm.ownerTrust || 50) + d, 0, 100);
+    ledger(world, 'cba-ratify-vote', { key });
+    return `구단주: "${d > 0 ? '같은 생각이오.' : '내키지는 않지만 그렇게 하겠소.'}" (신뢰 ${d > 0 ? '+1' : '−1'})`;
+  }
+  function vote(world) {
+    const T = lg(world).talks, R = T.ratify;
+    const yes = R.aiYes + (R.user === false ? 0 : 1); // no reply → our owner follows the league office
+    const need = Math.ceil(R.n * 2 / 3);
+    R.yes = yes; R.need = need;
+    if (yes >= need) {
+      T.status = 'agreed';
+      T.log.push({ day: world.day, round: T.round, text: `비준 통과 (${yes}/${R.n}) — ${lbl(world.season + 1)} 시즌부터 발효`, gap: 0 });
+      ledger(world, 'cba-ratified', { yes, n: R.n });
+      news(world, `[노사] 신규 단체협약 비준 (${yes}/${R.n}) — 직장폐쇄 없이 타결`, { tag: 'league', important: true });
+    } else {
+      T.status = 'open';
+      for (const [k, d] of Object.entries(ISSUES)) { const i = T.issues[k]; i.owners = clamp(i.owners + d.owners * d.scale * 0.6, d.lo, d.hi); }
+      T.pressure.owners = Math.max(0.1, T.pressure.owners - 0.1);
+      T.log.push({ day: world.day, round: T.round, text: `비준 부결 (${yes}/${R.n}, 필요 ${need}) — 강경파 반발로 재협상`, gap: +gap(T).toFixed(2) });
+      ledger(world, 'cba-rejected', { yes, n: R.n });
+      news(world, `[노사] 잠정 합의안 비준 부결 (${yes}/${R.n}) — 협상 재개, 직장폐쇄 우려 커져`, { tag: 'league', important: true });
+      T.ratify = null; T.deal = null; T.nextDay = world.day + ROUND_EVERY;
+    }
+  }
+  function daily(world) {
+    if (world.phase !== 'regular') return;
+    const L = lg(world), c = L.cba, season = world.season;
+    if (season !== c.optOut && season !== c.end) return;
+    const T = L.talks && L.talks.season === season ? L.talks : null;
+    if (!T) {
+      if (world.day !== START_DAY) return;
+      if (season === c.optOut && season !== c.end) {
+        const revG = (world.economy && world.economy.capGrowth) || 0.05;
+        const optOut = G.hash01('cba-optout', season) < (revG > 0.07 ? 0.55 : 0.3);
+        ledger(world, 'cba-optout', { season, optOut });
+        if (!optOut) { L.talks = { season, status: 'none' }; news(world, `[노사] ${c.name} 상호 옵트아웃 미행사 — ${lbl(c.end)} 시즌까지 유지`, { tag: 'league' }); return; }
+        news(world, `[노사] ${c.name} 옵트아웃 행사 — 신규 단체협약 협상 시작`, { tag: 'league', important: true });
+      }
+      open(world); return;
+    }
+    if (T.status === 'tentative' && T.ratify && world.day >= T.ratify.day) { vote(world); return; }
+    if (T.status === 'open' && world.day >= T.nextDay) { round(world); T.nextDay = world.day + ROUND_EVERY; }
+  }
+  // Called by League.cbaCycle at rollover. Returns { params, lockout } or null (no talks this season).
+  function settle(world) {
+    const L = lg(world), season = world.season, T = L.talks;
+    if (!T || T.season !== season) return null;
+    if (T.status === 'none') return { none: true };
+    let lockout = null;
+    if (T.status !== 'agreed') {
+      const g = gap(T);
+      const games = g > 5 ? 50 : g > 3 ? 66 : 72;
+      lockout = { season: season + 1, games, startDate: `${season}-12-25`, gap: +g.toFixed(2) };
+      T.deal = midpoint(T, 0.5);
+      T.status = 'impasse';
+      T.log.push({ day: world.day, round: T.round, text: `시즌 종료까지 미타결(격차 ${g.toFixed(1)}) — 직장폐쇄, ${games}경기 단축 시즌으로 타결`, gap: +g.toFixed(2) });
+    }
+    const p = JSON.parse(JSON.stringify(L.cba.params)), d = T.deal;
+    const dTax = d.taxRatio - p.taxRatio;
+    p.taxRatio = clamp(d.taxRatio, 1.14, 1.30);
+    p.apron1Ratio = clamp(Math.max(p.taxRatio + 0.04, p.apron1Ratio + dTax), 1.19, 1.36);
+    p.apron2Ratio = clamp(Math.max(p.apron1Ratio + 0.05, d.apron2Ratio), 1.25, 1.45);
+    p.smoothing = clamp(d.smoothing, 0.06, 0.13);
+    p.maxPct = [+(d.maxTop - 0.10).toFixed(3), +(d.maxTop - 0.05).toFixed(3), +d.maxTop.toFixed(3)];
+    p.floorRatio = clamp(d.floorRatio, 0.85, 0.95);
+    T.final = { params: p, lockout: !!lockout };
+    return { params: p, lockout, rounds: T.round, hard: T.round >= 5 || !!lockout };
+  }
+
+  G.CBATalks = { ISSUES, STANCE, START_DAY, ROUND_EVERY, current, ownerHawk, ownersBloc, open, gap, midpoint, round, tentative, vote, stanceReply, ratifyReply, daily, settle };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -4840,6 +5208,8 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   const chem = (w, d, days = 30) => { const t = w.teams[w.userTid]; t.chemBonus = { v: Math.max(-8, Math.min(8, ((t.chemBonus && t.chemBonus.until >= w.day && t.chemBonus.season === w.season) ? t.chemBonus.v : 0) + d)), season: w.season, until: w.day + days }; if (G.People) G.People.chemistry(w, w.userTid); };
   const ourRoster = w => w.teamRoster[w.userTid].map(id => w.players[id]);
   Object.assign(HANDLERS, {
+    'cba-stance'(world, m, key, auto) { const r = G.CBATalks ? G.CBATalks.stanceReply(world, key) : ''; return auto ? `답장이 없어 균형 입장으로 처리됐습니다. ${r}` : r; },
+    'cba-ratify'(world, m, key, auto) { const r = G.CBATalks ? G.CBATalks.ratifyReply(world, key) : ''; return auto ? `답장이 없어 찬성표를 던졌습니다. ${r}` : r; },
     'media-streak'(world, m, key, auto) {
       const win = m.data.win, g = media(world);
       if (key === 'C') { g.media = Math.max(0, g.media - (auto ? 3 : 2)); return auto ? '답이 없자 기사는 "GM 침묵"으로 나갔습니다(언론 관계 −3).' : '"노코멘트." — 언론 관계 −2'; }
@@ -5236,7 +5606,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     health: '부상자와 의료 리포트입니다. 예상 복귀일은 추정치입니다.',
     trade: '자산을 골라 제안하면 상대가 평가해 수락·거절·역제안합니다. 오른쪽 CBA 패널이 연봉 매칭·에이프런·Stepien 규정을 실시간으로 검사합니다.',
     inbox: '진행 중인 트레이드 협상, FA 오퍼, 지난 협상을 봅니다.',
-    fa: 'FA 선수에게 오퍼를 냅니다. 선수는 돈·역할·우승 가능성·시장·에이전트 관계·GM 평판을 따져 결정합니다.',
+    fa: 'FA 선수에게 오퍼를 냅니다. 선수는 돈·역할·우승 가능성·시장·에이전시 관계·GM 평판을 따져 결정합니다. 관심 전달 → 미팅(설득 방향) → 구두 합의 → 서명 순서이고, 첫 6일(모라토리엄)의 합의는 6일차에 서명됩니다. 시즌 중에는 웨이버 와이어(2일)와 마감 후 바이아웃 영입전이 열립니다.',
     cap: '페이롤, 캡·사치세·에이프런, 사용 가능한 예외(MLE·BAE·TPE), 데드머니를 봅니다.',
     draft: '유망주 보드, 드래프트 진행, 보유 픽을 봅니다. 확장·분산 드래프트도 여기서 직접 지명합니다.',
     season: '순위, 일정, 박스스코어, 리그 기록과 시뮬레이션 사실성 지표를 봅니다.',
@@ -5429,7 +5799,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       if (tid === world.userTid) continue;
       const healthy = world.teamRoster[tid].map(id => world.players[id]).filter(p => !(p.injury && p.injury.days > 0) && p.contract.type !== 'twoway').length;
       if (healthy >= 10) continue;
-      const fa = world.freeAgents.map(id => world.players[id]).filter(p => p.status === 'fa' && p.attrs).sort((a, b) => G.Scouting.obsOvr(world, tid, b) - G.Scouting.obsOvr(world, tid, a));
+      const fa = world.freeAgents.map(id => world.players[id]).filter(p => p.status === 'fa' && p.attrs && !(p.buyoutMkt && !p.buyoutMkt.closed)).sort((a, b) => G.Scouting.obsOvr(world, tid, b) - G.Scouting.obsOvr(world, tid, a));
       for (const p of fa.slice(0, 5)) if (tenDayCheck(world, tid, p.id).ok) { signTenDay(world, tid, p.id); break; }
     }
     if (world.day % 14 === 7) for (const tid of Object.keys(world.teams)) {
@@ -5440,6 +5810,274 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   }
 
   G.Contracts = { TEN_DAY_START, GUARANTEE_DAY, hardshipSlots, longInjured, tenDayCheck, signTenDay, convertTwoWay, makeNonGuaranteed, requestKickerWaiver, daily };
+})(globalThis.NBAGM = globalThis.NBAGM || {});
+
+;
+// Waiver wire and buyout market (v0.27).
+// Real NBA: a player waived during the season sits on waivers for 48 hours; any club may claim him (worst record first)
+// and takes over his contract, which wipes the waiving club's dead money. After the trade deadline, rebuilding clubs
+// buy out veterans (the player gives back part of what he is owed); once he clears waivers, contenders bid for him.
+// v0.26 diagnosis: claims were ~0.03/season because every club carried 15 players and claims never cut anyone, and
+// nothing reached the wire after camp. Fixes: claim-and-cut, a real 2-day wire, in-season churn and buyouts.
+(function (G) {
+  'use strict';
+  const { clamp, ledger, news, nextId, fmtM } = G.util;
+  const CBA = G.CBA;
+  const WIRE_DAYS = 2, MARKET_DAYS = 3, BUYOUT_WINDOW = 16;
+
+  function wire(world) { return (world.waiverWire = world.waiverWire || []); }
+  const stand = world => (world.standingsCache && Object.keys(world.standingsCache).length) ? G.Season.standings(world).slice().reverse().map(x => x.tid) : Object.keys(world.teams);
+  const minOf = (world, p) => CBA.minSalary(world, p.yos || 0, world.season);
+
+  // Lowest-value end-of-bench player a club would cut to make room (cheap or non-guaranteed only).
+  function cutCandidate(world, tid, except) {
+    const season = world.season;
+    const ps = world.teamRoster[tid].map(id => world.players[id]).filter(p => p.id !== except && p.contract && p.contract.type !== 'twoway' && p.contract.type !== 'ten-day' && !(p.injury && p.injury.days > 20) && (CBA.salaryIn(p.contract, season) <= minOf(world, p) * 1.3 || p.contract.guaranteed === false) && !(p.signedSeason === season && world.day - (p.signedDay || 0) < 10));
+    if (!ps.length) return null;
+    return ps.map(p => ({ p, v: G.Value.playerValue(world, tid, p, { taxAware: false }) })).sort((a, b) => a.v - b.v)[0];
+  }
+  // best free agent available today (consensus view), cached per day
+  function faTop(world) {
+    const k = `${world.season}:${world.phase}:${world.day}`;
+    if (world._faTop && world._faTop.k === k) return world._faTop.v;
+    let v = 0; for (const id of world.freeAgents) { const p = world.players[id]; if (p && p.status === 'fa' && p.attrs && !(p.buyoutMkt && !p.buyoutMkt.closed)) v = Math.max(v, G.FA.consensusOvr(world, p)); }
+    Object.defineProperty(world, '_faTop', { value: { k, v }, writable: true, configurable: true, enumerable: false });
+    return v;
+  }
+  // Can this club take the player's contract? Returns { ok, cut } (cut = player to release first).
+  function claimFit(world, tid, p, sal, contract, user) {
+    const r = CBA.rules(world, world.season), minS = minOf(world, p);
+    const pay = CBA.payroll(world, tid, world.season);
+    if (!(pay + sal <= r.cap || sal <= minS * 1.05)) return { ok: false, why: '캡 스페이스 부족(최저 연봉 수준 계약만 캡 초과 클레임 가능)' };
+    const full = CBA.rosterCounts(world, tid).standard >= CBA.maxStandard(world);
+    if (user) return full ? { ok: false, why: '정규 로스터가 가득 찼습니다(먼저 방출 필요).' } : { ok: true };
+    const t = world.teams[tid];
+    if (t.lastClaim && t.lastClaim.season === world.season && world.day - t.lastClaim.day < 25) return { ok: false }; // front offices do not live on the wire
+    // why claim (and inherit the contract) when he would clear and sign for the minimum — or a free agent as good is out there?
+    if (G.Scouting.obsOvr(world, tid, p) < faTop(world) + 3) return { ok: false };
+    const v = G.Value.playerValue(world, tid, { ...p, contract });
+    if (v < (sal <= minS * 1.05 ? 0.03 : 0.05)) return { ok: false };
+    if (!full) return { ok: true, v };
+    const c = cutCandidate(world, tid, p.id);
+    if (!c || v - c.v < 0.045) return { ok: false };
+    return { ok: true, cut: c.p, v };
+  }
+  function award(world, p, fromTid, tid, entry, cut) {
+    if (cut) G.FA.waive(world, tid, cut.id, { note: `${p.name} 클레임 자리 확보` });
+    const restore = { ...p.contract, expired: false, waived: false };
+    const sal = CBA.salaryIn(restore, world.season);
+    p.contract = restore; p.status = 'active'; p.tid = tid; p.birdTid = tid; p.devFocus = null; p.mentor = null; p.buyout = null;
+    world.freeAgents = world.freeAgents.filter(id => id !== p.id);
+    if (!world.teamRoster[tid].includes(p.id)) world.teamRoster[tid].push(p.id);
+    const ft = world.teams[fromTid];
+    if (ft) ft.deadMoney = (ft.deadMoney || []).filter(d => !(d.wpid === p.id && d.wid === entry.wid));
+    world.teams[tid].lastClaim = { season: world.season, day: world.day };
+    p.transactions.push({ season: world.season, day: world.day, kind: 'waiver-claim', from: fromTid, to: tid });
+    ledger(world, 'waiver-claim', { pid: p.id, from: fromTid, to: tid, salary: sal, cut: cut ? cut.id : null });
+    news(world, `${world.teams[tid].abbr}, 웨이버 클레임으로 ${p.name} 영입 (${ft ? ft.abbr : '?'} 방출, 계약 승계 ${fmtM(sal)})${cut ? ` — 자리 확보 위해 ${cut.name} 방출` : ''}`, { teams: [tid, fromTid], tag: 'transaction', important: fromTid === world.userTid || tid === world.userTid });
+    if (tid === world.userTid) world.inbox.push({ id: nextId(world, 'I'), kind: 'waiver-won', pid: p.id, text: `웨이버 클레임 성공 — ${p.name} 합류 (계약 ${fmtM(sal)} 승계)`, stop: false, day: world.day, season: world.season });
+    return tid;
+  }
+
+  // Put a just-waived player on the wire (regular season only). Called by FA.waive.
+  function place(world, p, fromTid, dead, opts = {}) {
+    const wid = nextId(world, 'WV');
+    for (const d of dead) { d.wpid = p.id; d.wid = wid; }
+    world.freeAgents = world.freeAgents.filter(id => id !== p.id);
+    p.status = 'waivers';
+    const sal = CBA.salaryIn({ ...p.contract, expired: false }, world.season);
+    const e = { wid, pid: p.id, from: fromTid, day: world.day, until: world.day + WIRE_DAYS, season: world.season, salary: sal, claims: [], buyout: !!opts.buyout };
+    wire(world).push(e);
+    return e;
+  }
+  function userClaim(world, pid, on = true) {
+    const e = wire(world).find(x => x.pid === pid);
+    if (!e) return { ok: false, error: '웨이버 명단에 없는 선수입니다.' };
+    const u = world.userTid;
+    if (e.from === u) return { ok: false, error: '우리가 방출한 선수는 클레임할 수 없습니다.' };
+    if (!on) { e.claims = e.claims.filter(t => t !== u); return { ok: true, text: '클레임 취소' }; }
+    const p = world.players[pid];
+    const fit = claimFit(world, u, p, e.salary, { ...p.contract, expired: false, waived: false }, true);
+    if (!fit.ok) return { ok: false, error: fit.why };
+    if (!e.claims.includes(u)) e.claims.push(u);
+    world.decisions.push({ season: world.season, day: world.day, kind: 'waiver-claim', text: `${p.name} 웨이버 클레임 신청 (${fmtM(e.salary)} 승계)` });
+    return { ok: true, text: `클레임 신청 — 마감 시 우선순위(성적 역순) 상위 구단이 클레임하면 그 구단이 데려갑니다.` };
+  }
+  function clear(world, e) {
+    const p = world.players[e.pid];
+    if (!p || p.status !== 'waivers') return;
+    const order = stand(world);
+    for (const tid of order) {
+      if (tid === e.from || !world.teams[tid]) continue;
+      const contract = { ...p.contract, expired: false, waived: false };
+      if (tid === world.userTid) {
+        if (!e.claims.includes(tid)) continue;
+        const fit = claimFit(world, tid, p, e.salary, contract, true);
+        if (fit.ok) return award(world, p, e.from, tid, e, null);
+        world.inbox.push({ id: nextId(world, 'I'), kind: 'waiver-fail', pid: p.id, text: `${p.name} 클레임 무효 — ${fit.why}`, stop: false, day: world.day, season: world.season });
+        continue;
+      }
+      const fit = claimFit(world, tid, p, e.salary, contract, false);
+      if (fit.ok) return award(world, p, e.from, tid, e, fit.cut);
+    }
+    // cleared waivers → free agent (the waiving club keeps paying)
+    p.status = 'fa';
+    if (!world.freeAgents.includes(p.id)) world.freeAgents.push(p.id);
+    ledger(world, 'waiver-clear', { pid: p.id, from: e.from, buyout: e.buyout });
+    if (p.buyout && p.buyout.season === world.season) openMarket(world, p);
+    return null;
+  }
+  function resolve(world, force) {
+    const w = wire(world); if (!w.length) return;
+    const due = w.filter(e => force || world.day >= e.until || e.season !== world.season);
+    world.waiverWire = w.filter(e => !due.includes(e));
+    for (const e of due) clear(world, e);
+  }
+
+  // ---- buyouts
+  // Remaining money owed: rest of this season (pro-rated) + later seasons.
+  function owed(world, p) {
+    const c = p.contract; if (!c) return 0;
+    const regDays = (world.calendar && world.calendar.regDays) || 172;
+    let o = CBA.salaryIn(c, world.season) * clamp(1 - world.day / regDays, 0, 1);
+    for (let s = world.season + 1; s <= c.end; s++) o += CBA.salaryIn(c, s);
+    return Math.round(o);
+  }
+  // The player's side: how much he gives back (what he expects to earn back on a minimum deal elsewhere) and whether he agrees.
+  function buyoutTerms(world, tid, pid) {
+    const p = world.players[pid];
+    if (!p || p.tid !== tid) return { ok: false, error: '해당 구단 소속이 아닙니다.' };
+    if (world.phase !== 'regular' || world.day <= world.calendar.tradeDeadline || world.day > world.calendar.tradeDeadline + BUYOUT_WINDOW) return { ok: false, error: `바이아웃은 트레이드 마감 후 ${BUYOUT_WINDOW}일 안에만 가능합니다(플레이오프 출전 자격 기한).` };
+    if (!p.contract || p.contract.type === 'twoway' || p.contract.type === 'ten-day' || p.contract.guaranteed === false) return { ok: false, error: '바이아웃 대상 계약이 아닙니다.' };
+    const total = owed(world, p);
+    const minS = minOf(world, p);
+    if (CBA.salaryIn(p.contract, world.season) <= minS * 1.2) return { ok: false, error: '최저 연봉 수준 계약은 바이아웃 대신 일반 방출합니다.' };
+    const regDays = world.calendar.regDays || 172;
+    const expectBack = minS * clamp(1 - world.day / regDays, 0, 1); // he can earn this back on a minimum deal
+    const pers = p.personality || { winning: 50, money: 50 };
+    const giveback = Math.round(clamp(expectBack * (0.6 + pers.winning / 200) + total * (0.04 + (pers.winning - pers.money) / 2500), 0, total * 0.25) / 1e4) * 1e4;
+    const rank = Object.keys(world.teams).map(t => ({ t, r: G.Value.teamRating(world, t) })).sort((a, b) => b.r - a.r).findIndex(x => x.t === tid);
+    const want = (p.age >= 30 ? 0.25 : p.age >= 27 ? 0.1 : -0.1) + (pers.winning - 50) / 120 + (rank - Object.keys(world.teams).length / 2) / 40 + (p.morale != null ? (55 - p.morale) / 150 : 0) + G.hashNormal('buyoutwant', pid, world.season) * 0.1;
+    const agree = want > 0.1;
+    return { ok: true, agree, total, giveback, dead: total - giveback, text: agree ? `${p.name} 측: 잔여 ${fmtM(total)} 중 ${fmtM(giveback)} 반납에 동의 (우승 경쟁팀행 희망)` : `${p.name} 측: 바이아웃 거절 — 남은 계약을 이 팀에서 채우겠다는 입장` };
+  }
+  function buyout(world, tid, pid) {
+    const t = buyoutTerms(world, tid, pid);
+    if (!t.ok) return t;
+    if (!t.agree) return { ok: false, error: t.text };
+    const p = world.players[pid];
+    p.buyout = { season: world.season, from: tid, giveback: t.giveback };
+    const r = G.FA.waive(world, tid, pid, { buyout: true });
+    if (!r.ok) { p.buyout = null; return r; }
+    // the give-back comes off the dead money, current season first
+    let left = t.giveback;
+    for (const d of (world.teams[tid].deadMoney || []).filter(d => d.wpid === pid).sort((a, b) => a.season - b.season)) { const cut = Math.min(d.amount, left); d.amount -= cut; left -= cut; d.note = `${p.name} 바이아웃`; if (left <= 0) break; }
+    world.teams[tid].deadMoney = world.teams[tid].deadMoney.filter(d => d.amount > 0);
+    ledger(world, 'buyout', { pid, tid, giveback: t.giveback, owed: t.total });
+    news(world, `[바이아웃] ${world.teams[tid].abbr}, ${p.name}와 바이아웃 합의 (선수 ${fmtM(t.giveback)} 반납) — 웨이버 통과 시 우승 경쟁팀 행 전망`, { teams: [tid], tag: 'transaction', important: true });
+    if (tid === world.userTid) world.decisions.push({ season: world.season, day: world.day, kind: 'buyout', text: `${p.name} 바이아웃 (${fmtM(t.giveback)} 반납, 데드캡 ${fmtM(t.dead)})` });
+    return { ok: true, ...t };
+  }
+  // AI rebuilders shop veterans after the deadline.
+  function aiBuyouts(world) {
+    const dl = world.calendar.tradeDeadline;
+    if (world.day <= dl || world.day > dl + BUYOUT_WINDOW) return;
+    for (const tid of Object.keys(world.teams)) {
+      if (tid === world.userTid) continue;
+      const t = world.teams[tid];
+      if (t.strategy === 'contend') continue;
+      for (const pid of world.teamRoster[tid].slice()) {
+        const p = world.players[pid];
+        if (!p.contract || p.age < 29 || p.contract.end > world.season + 1 || p.contract.type !== 'vet') continue;
+        if (G.Scouting.obsOvr(world, tid, p) < 63) continue;
+        if (G.hash01('buyout-try', pid, world.season, world.day) > 0.01 + (t.strategy === 'rebuild' ? 0.008 : 0)) continue;
+        const terms = buyoutTerms(world, tid, pid);
+        if (terms.ok && terms.agree) buyout(world, tid, pid);
+      }
+    }
+  }
+  // A bought-out player who cleared waivers: contenders bid for MARKET_DAYS, then he picks a team.
+  function openMarket(world, p) {
+    p.buyoutMkt = { season: world.season, from: p.buyout.from, opened: world.day, until: world.day + MARKET_DAYS };
+    const minS = minOf(world, p);
+    const ov = G.Scouting.obsOvr;
+    let bidders = 0;
+    for (const tid of Object.keys(world.teams)) {
+      if (tid === world.userTid || tid === p.buyout.from) continue;
+      const t = world.teams[tid];
+      if (t.strategy !== 'contend' && G.Value.teamRating(world, tid) < 76) continue;
+      const mine = ov(world, tid, p);
+      const rot = world.teamRoster[tid].map(id => ov(world, tid, world.players[id])).sort((a, b) => b - a);
+      if (mine < (rot[7] || 0)) continue; // must crack the 8-man playoff rotation
+      const full = CBA.rosterCounts(world, tid).standard >= CBA.maxStandard(world);
+      if (full && !cutCandidate(world, tid, p.id)) continue;
+      if (p.waivedSalary > CBA.rules(world).ntmle && CBA.payroll(world, tid) > CBA.rules(world).apron1) continue; // buyout ban
+      const o = { id: nextId(world, 'O'), pid: p.id, tid, salaries: [minS], years: 1, startSeason: world.season, type: 'min', status: 'pending', day: world.day, faDay: world.faDay || 0, season: world.season, buyoutBid: true, needCut: full };
+      world.offers[o.id] = o; bidders++;
+      if (!(p.faMeet && p.faMeet[tid] && p.faMeet[tid].season === world.season)) { p.faMeet = p.faMeet || {}; p.faMeet[tid] = { season: world.season, pitch: 'win', bonus: 0.02, ai: true }; }
+    }
+    news(world, `[바이아웃 시장] ${p.name} 웨이버 통과 — ${bidders}개 구단 영입전 (${MARKET_DAYS}일)`, { tag: 'transaction', important: bidders >= 3 });
+    if (world.settings.notify.trade !== false) world.inbox.push({ id: nextId(world, 'I'), kind: 'buyout-market', pid: p.id, text: `바이아웃 시장: ${p.name} (${p.age}세 ${p.pos}) — ${bidders}개 구단 경쟁, ${MARKET_DAYS}일 안에 FA 화면에서 제안 가능`, stop: false, day: world.day, season: world.season });
+  }
+  // Buyout players care about winning and minutes far more than money.
+  function bidScore(world, p, o) {
+    const strength = clamp((G.Value.teamRating(world, o.tid) - 70) / 14, 0, 1.2);
+    const mine = G.Scouting.obsOvr(world, o.tid, p);
+    const rank = world.teamRoster[o.tid].filter(id => G.Scouting.obsOvr(world, o.tid, world.players[id]) > mine).length;
+    const role = rank <= 4 ? 1 : rank <= 6 ? 0.6 : rank <= 8 ? 0.25 : 0;
+    const mt = p.faMeet && p.faMeet[o.tid] && p.faMeet[o.tid].season === world.season ? p.faMeet[o.tid].bonus : 0;
+    return strength * (0.35 + p.personality.winning / 250) + role * 0.6 + (o.salaries[0] / minOf(world, p) - 1) * 0.3 + mt * 2 + G.FA.agencyRel(world, p, o.tid) * 0.01 + G.hashNormal('bidpick', p.id, o.tid) * 0.04;
+  }
+  function closeMarkets(world, force) {
+    for (const pid of world.freeAgents.slice()) {
+      const p = world.players[pid];
+      if (!p || !p.buyoutMkt || p.buyoutMkt.closed || p.status !== 'fa') continue;
+      if (!force && world.day < p.buyoutMkt.until && p.buyoutMkt.season === world.season) continue;
+      p.buyoutMkt.closed = true;
+      const offers = Object.values(world.offers).filter(o => o.pid === pid && o.status === 'pending' && o.season === world.season).map(o => ({ o, s: bidScore(world, p, o) })).sort((a, b) => b.s - a.s);
+      let done = false;
+      for (const { o } of offers) {
+        if (o.needCut) { const c = cutCandidate(world, o.tid, p.id); if (!c) { o.status = 'void'; continue; } G.FA.waive(world, o.tid, c.p.id, { note: `${p.name} 영입 자리 확보` }); }
+        if (G.FA.sign(world, o)) {
+          done = true;
+          ledger(world, 'buyout-sign', { pid, tid: o.tid, from: p.buyoutMkt.from, bidders: offers.length });
+          news(world, `[바이아웃 시장] ${p.name}, ${world.teams[o.tid].abbr} 선택 — ${offers.length}개 구단 경쟁 끝에 우승 도전`, { teams: [o.tid], tag: 'transaction', important: o.tid === world.userTid || offers.some(x => x.o.tid === world.userTid) });
+          if (offers.some(x => x.o.tid === world.userTid) && o.tid !== world.userTid) world.inbox.push({ id: nextId(world, 'I'), kind: 'buyout-lost', pid, text: `${p.name}가 ${world.teams[o.tid].abbr}를 택했습니다(바이아웃 영입전 패배).`, stop: false, day: world.day, season: world.season });
+          break;
+        }
+      }
+      if (!done) for (const { o } of offers) if (o.status === 'pending') o.status = 'rejected';
+    }
+  }
+
+  // ---- in-season roster churn: clubs swap their 15th man for a clearly better free agent (feeds the wire)
+  function churn(world) {
+    if (world.day % 10 !== 3 || world.day < 10) return;
+    const fa = world.freeAgents.map(id => world.players[id]).filter(p => p.status === 'fa' && p.attrs && !p.buyoutMkt);
+    if (!fa.length) return;
+    const tids = Object.keys(world.teams).filter(t => t !== world.userTid && G.hash01('churn', t, world.season, world.day) < 0.1);
+    for (const tid of tids) {
+      if (CBA.rosterCounts(world, tid).standard < CBA.maxStandard(world)) continue;
+      const c = cutCandidate(world, tid); if (!c) continue;
+      const best = fa.filter(p => p.status === 'fa').map(p => ({ p, o: G.Scouting.obsOvr(world, tid, p) })).sort((a, b) => b.o - a.o)[0];
+      if (!best || best.o - G.Scouting.obsOvr(world, tid, c.p) < 5) continue;
+      const mn = minOf(world, best.p);
+      G.FA.waive(world, tid, c.p.id, { note: '로스터 교체' });
+      const o = { id: nextId(world, 'O'), pid: best.p.id, tid, salaries: [mn], years: 1, startSeason: world.season, type: 'min', status: 'pending', day: world.day, faDay: world.faDay || 0, season: world.season };
+      world.offers[o.id] = o; G.FA.sign(world, o);
+    }
+  }
+
+  function daily(world) {
+    if (world.phase !== 'regular') return;
+    resolve(world, false);
+    aiBuyouts(world);
+    closeMarkets(world, false);
+    churn(world);
+  }
+  function flush(world) { resolve(world, true); closeMarkets(world, true); }
+
+  G.Waivers = { __award: award, WIRE_DAYS, MARKET_DAYS, BUYOUT_WINDOW, wire, place, userClaim, resolve, claimFit, cutCandidate, owed, buyoutTerms, buyout, aiBuyouts, openMarket, closeMarkets, bidScore, churn, daily, flush };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -5501,6 +6139,8 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     if (G.Market) G.Market.daily(world);
     if (G.People) G.People.daily(world);
     if (G.Contracts) G.Contracts.daily(world);
+    if (G.Waivers) G.Waivers.daily(world);
+    if (G.CBATalks) G.CBATalks.daily(world);
     G.FA.aiExtensions(world);
     // in-season FA: fill short rosters with minimum deals
     if (world.day % 7 === 0) for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) fillRoster(world, tid, 13);
@@ -5513,7 +6153,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const season = G.FA.signingSeason(world);
     let guard = 0;
     while (rc.standard < min && guard++ < 15) {
-      const fa = world.freeAgents.map(id => world.players[id]).filter(p => p.status === 'fa').map(p => ({ p, o: G.Scouting.obsOvr(world, tid, p) })).sort((a, b) => b.o - a.o);
+      const fa = world.freeAgents.map(id => world.players[id]).filter(p => p.status === 'fa' && !(p.buyoutMkt && !p.buyoutMkt.closed)).map(p => ({ p, o: G.Scouting.obsOvr(world, tid, p) })).sort((a, b) => b.o - a.o);
       let signed = false;
       for (const c of fa.slice(0, 25)) {
         const mn = CBA.minSalary(world, c.p.yos || 0, season);
@@ -5985,6 +6625,8 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     for (const p of Object.values(world.players)) {
       if (p.tendHist && p.tendHist.length > 5) p.tendHist = p.tendHist.slice(-5);
       if (p.devNotes && p.devNotes.length > 3) p.devNotes = p.devNotes.slice(-3);
+      // v0.27 per-FA-period fields lose meaning once the season has passed
+      for (const k of ['faMeet', 'faInterest', 'verbal', 'spurnedBy', 'buyoutMkt', 'buyout']) { const v = p[k]; if (v && (v.season == null ? Object.values(v).every(x => x && x.season < world.season) : v.season < world.season)) delete p[k]; }
       if (p.archived) {
         for (const k of ['devNotes', 'source', 'injuryPrior', 'retireNudge', 'mentorFrac', 'devFocusFrac', 'lastTradedFrom', 'prevSalary', 'lastTid', 'rfa', 'birdTid', 'justExpired', 'renounced', 'signedSeason', 'signedDay', 'draftRights', 'pendingMatch', 'overseasSince', 'devFocus', 'birdYears', 'faSeasons', 'acquiredSeason', 'acquiredDay', 'mentor', 'estOvr', 'breakout', 'tenDays', 'hardship', 'ask', 'tradeRequest', 'denied', 'extGoodwill']) delete p[k];
         if (p.tid === null) delete p.tid;
@@ -5992,7 +6634,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       }
     }
     // ledger: routine high-volume entries older than 5 seasons are folded into per-season counts (structural events stay in full)
-    const ROUTINE = new Set(['retire', 'ten-day-end', 'injury', 'signing', 'option', 'draft-pick', 'strategy', 'extension', 'waive', 'ten-day', 'two-way-convert', 'mail-reply', 'scene', 'special-draft', 'expansion-pick', 'dispersal-pick', 'phase', 'discontent', 'auction', 'release']);
+    const ROUTINE = new Set(['waiver-clear', 'fa-verbal', 'retire', 'ten-day-end', 'injury', 'signing', 'option', 'draft-pick', 'strategy', 'extension', 'waive', 'ten-day', 'two-way-convert', 'mail-reply', 'scene', 'special-draft', 'expansion-pick', 'dispersal-pick', 'phase', 'discontent', 'auction', 'release']);
     const cut = world.season - 5, kept = [];
     world.ledgerArchive = world.ledgerArchive || {};
     for (const e of world.ledger) {
@@ -6539,7 +7181,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
         if (!until && simmed >= days) break;
         G.FA.faDay(world); simmed++;
         // offseason trade market (v0.24): real clubs trade most between the draft and training camp
-        if (world.faDay >= 3 && G.rngOf(world).chance(0.85)) G.Trade.aiMarket(world, 3);
+        if (world.faDay >= (G.FA.MORATORIUM || 3) && G.rngOf(world).chance(0.85)) G.Trade.aiMarket(world, world.faDay === G.FA.MORATORIUM ? 10 : 3); // moratorium end: deals agreed during it are executed (real July burst) // v0.27: no trades are executed during the moratorium (real rule)
         if (world.faDay >= FA_DAYS) { endFreeAgency(world); stopReason = '프리시즌 — 훈련캠프'; break; }
         if (until === 'event' && pendingStops(world).length) { stopReason = pendingStops(world)[0].text; break; }
         continue;
@@ -6551,6 +7193,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   }
 
   function endOfSeason(world) {
+    if (G.Waivers) G.Waivers.flush(world);
     if (G.People) G.People.seasonEnd(world);
     G.History.awards(world);
     G.History.finals(world);
@@ -6946,11 +7589,12 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   UI.on('scene-choose', d => { const w = W(); const r = G.People.resolveScene(w, d.id, d.k); UI.toast(r.ok ? esc(r.result) : `<span class="err">${esc(r.error)}</span>`); S.modal = () => sceneModal(d.id); UI.render(); });
   function levelKo(l) { return { 'under-cap': '캡 이하', 'over-cap': '캡 초과', tax: '사치세 구간', apron1: '1차 에이프런 초과', apron2: '2차 에이프런 초과' }[l] || l; }
   UI.levelKo = levelKo;
-  function kindKo(k) { return { injury: '부상', scene: '결정 장면', locker: '라커룸', auction: '영입전', 'trade-offer': '트레이드 제안', 'rfa-match': 'RFA 매칭', 'owner-review': '구단주 평가', draft: '드래프트', 'fa-own': 'FA', fired: '경질' }[k] || k; }
+  function kindKo(k) { return { injury: '부상', scene: '결정 장면', locker: '라커룸', auction: '영입전', 'trade-offer': '트레이드 제안', 'rfa-match': 'RFA 매칭', 'owner-review': '구단주 평가', draft: '드래프트', 'fa-own': 'FA', fired: '경질', 'fa-verbal': '구두 합의', 'fa-renege': '합의 번복', 'waiver-won': '웨이버', 'waiver-fail': '웨이버', 'buyout-market': '바이아웃', 'buyout-lost': '바이아웃' }[k] || k; }
   UI.kindKo = kindKo;
   function inboxAction(i) {
     if (i.kind === 'scene') return `<button class="btn sm pri" data-a="scene" data-id="${i.scene}">장면 열기</button>`;
     if (i.kind === 'trade-offer') return `<button class="btn sm" data-a="nav" data-v="inbox">검토</button>`;
+    if (i.kind === 'buyout-market' && i.pid) return `<button class="btn sm pri" data-a="fa-open" data-id="${i.pid}">영입전 참여</button><button class="btn sm" data-a="inbox-read" data-id="${i.id}">확인</button>`;
     if (i.kind === 'rfa-match') return `<button class="btn sm pri" data-a="rfa" data-pid="${i.pid}" data-m="1">매칭</button><button class="btn sm" data-a="rfa" data-pid="${i.pid}" data-m="0">포기</button>`;
     return `<button class="btn sm" data-a="inbox-read" data-id="${i.id}">확인</button>`;
   }
@@ -7061,10 +7705,14 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const p = w.players[pid];
     let dead = 0; if (p.contract.guaranteed !== false) for (let s = Math.max(w.season, p.contract.start); s <= p.contract.end; s++) dead += CBA.salaryIn(p.contract, s);
     const sp = G.FA.stretchPlan(w, w.userTid, p);
-    return `<div class="callout bad"><b>${esc(p.name)} 방출 확인</b> — 일반 방출: 잔여 보장액 ${fmtM(dead)}이 남은 계약 기간 그대로 데드캡이 됩니다.
+    const bo = G.Waivers ? G.Waivers.buyoutTerms(w, w.userTid, pid) : null;
+    const wireNote = w.phase === 'regular' && p.contract.type !== 'twoway' && p.contract.type !== 'ten-day' ? ` 시즌 중 방출 선수는 ${G.Waivers.WIRE_DAYS}일간 웨이버에 올라 다른 구단이 계약을 승계할 수 있고(클레임), 그러면 우리 데드캡이 사라집니다.` : '';
+    return `<div class="callout bad"><b>${esc(p.name)} 방출 확인</b>${wireNote} — 일반 방출: 잔여 보장액 ${fmtM(dead)}이 남은 계약 기간 그대로 데드캡이 됩니다.
       ${sp ? `<br>스트레치 방출: ${sp.error ? `<span class="err">${esc(sp.error)}</span>` : `${['regular', 'playin', 'playoffs'].includes(w.phase) ? '이번 시즌 연봉은 그대로, ' : ''}남은 ${fmtM(sp.total)}을 ${sp.span}시즌에 걸쳐 연 ${fmtM(sp.per)}씩 분산 (2N+1)`}` : ''} — 되돌릴 수 없습니다.
-      <div class="row" style="margin-top:6px"><button class="btn danger" data-a="do-waive" data-id="${pid}">일반 방출 확정</button>${sp && !sp.error ? `<button class="btn danger" data-a="do-waive" data-id="${pid}" data-stretch="1">스트레치 방출 확정</button>` : ''}<button class="btn" data-a="cancel-confirm">취소</button></div></div>`;
+      <div class="row" style="margin-top:6px"><button class="btn danger" data-a="do-waive" data-id="${pid}">일반 방출 확정</button>${sp && !sp.error ? `<button class="btn danger" data-a="do-waive" data-id="${pid}" data-stretch="1">스트레치 방출 확정</button>` : ''}<button class="btn" data-a="cancel-confirm">취소</button></div>
+      ${bo && bo.ok ? `<div style="margin-top:8px"><b>바이아웃 협상</b> — 잔여 ${fmtM(bo.total)} 중 선수 반납 ${fmtM(bo.giveback)}, 데드캡 ${fmtM(bo.dead)}. ${esc(bo.text)}${bo.agree ? `<div class="row" style="margin-top:6px"><button class="btn danger" data-a="do-buyout" data-id="${pid}">바이아웃 확정</button></div>` : ''}</div>` : bo && w.phase === 'regular' && w.day > w.calendar.tradeDeadline ? `<p class="note">바이아웃: ${esc(bo.error)}</p>` : ''}</div>`;
   }
+  UI.on('do-buyout', d => { const w = W(); const r = G.Waivers.buyout(w, w.userTid, d.id); S.confirm = null; UI.toast(r.ok ? `바이아웃 완료 — ${fmtM(r.giveback)} 반납` : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
   UI.on('ask-waive', d => { S.confirm = { kind: 'waive', pid: d.id }; S.modal = null; S.view = 'roster'; UI.render(); window.scrollTo(0, 0); });
   UI.on('cancel-confirm', () => { S.confirm = null; UI.render(); });
   UI.on('do-waive', d => { const w = W(); const r = G.FA.waive(w, w.userTid, d.id, { stretch: d.stretch === '1' }); S.confirm = null; w.decisions.push({ season: w.season, day: w.day, kind: 'waive', text: `${w.players[d.id].name} 방출` }); UI.toast(r.ok ? '방출 완료' : `<span class="err">${esc(r.error)}</span>`); });
@@ -7363,7 +8011,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       </div>
       <section class="panel"><header><h3>지난 협상</h3></header><div class="tw"><table><tbody>${past.map(t => `<tr><td>${seasonLabel(t.created.season)} ${t.created.day >= 0 ? G.Season.dateOf(w, t.created.day).slice(5) : ''}</td><td><span class="chip">${stKo(t.status)}</span></td><td>${tdesc(t)}</td><td class="note">${esc((t.history[t.history.length - 1] || {}).note || '')}</td></tr>`).join('') || '<tr><td class="note">없음</td></tr>'}</tbody></table></div></section>`;
   };
-  function offerKo(s) { return { pending: '검토 중', accepted: '계약 체결', rejected: '거절', withdrawn: '철회', expired: '만료', invalid: '규정 위반', matched: '원소속 매칭', void: '무효' }[s] || s; }
+  function offerKo(s) { return { pending: '검토 중', accepted: '계약 체결', rejected: '거절', withdrawn: '철회', expired: '만료', invalid: '규정 위반', matched: '원소속 매칭', void: '무효', agreed: '구두 합의', reneged: '선수 번복', 'withdrawn-agreed': '합의 철회', collapsed: '서명 무산' }[s] || s; }
 
   // ---------------- Free agency
   V.fa = w => {
@@ -7378,9 +8026,11 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const pend = Object.values(w.offers).filter(o => o.status === 'pending' && o.pid === f.pid);
     return `${UI.head('FA 시장', `${seasonLabel(season)} 시즌 계약 · 선수와 에이전트는 연봉·기간·역할·전력·시장·감독·충성도를 독립적으로 평가합니다. 최고액이 항상 이기지 않습니다.`)}
       <div class="kpis"><div class="kpi"><div class="k">페이롤</div><div class="v">${fmtM(st.payroll)}</div><div class="s">캡 ${fmtM(r.cap)}</div></div><div class="kpi"><div class="k">캡 여유</div><div class="v">${fmtM(st.room - holds)}</div><div class="s">캡홀드 ${fmtM(holds)} 반영</div></div><div class="kpi"><div class="k">NT-MLE</div><div class="v">${fmtM(Math.max(0, r.ntmle - (used.mle || 0)))}</div><div class="s">사용 시 1차 에이프런 하드캡</div></div><div class="kpi"><div class="k">TP-MLE</div><div class="v">${fmtM(r.tpmle)}</div><div class="s">사용 시 2차 에이프런 하드캡</div></div><div class="kpi"><div class="k">BAE</div><div class="v">${used.bae ? '사용함' : fmtM(r.bae)}</div><div class="s">${G.Game.PHASE_KO[w.phase]}${w.phase === 'freeagency' ? ` · D${w.faDay}/${G.Game.FA_DAYS}` : ''}</div></div></div>
+      ${faProcessPanel(w)}${wirePanel(w)}
       ${own.length ? `<section class="panel"><header><h3>우리 팀 출신 FA (Bird 권리 · 캡홀드)</h3></header><div class="tw"><table><tbody>${own.map(x => `<tr><td class="name">${UI.pname(x.p)} ${x.p.rfa ? '<span class="chip info">RFA</span>' : ''}</td><td>${UI.ovrCell(x.p)}</td><td>Bird ${x.p.birdYears || 0}년</td><td class="n">이전 연봉 ${fmtM(x.p.prevSalary || 0)}</td><td>${x.p.renounced ? '<span class="chip">권리 포기</span>' : `<button class="btn sm" data-a="renounce" data-id="${x.p.id}">권리 포기(캡홀드 해제)</button>`}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
       ${fp ? `<section class="panel"><header><h3>${esc(fp.name)} 제안 작성</h3><button class="btn sm" data-a="fa-close">닫기</button></header>
         <p>에이전트 요구: 약 <b>${fmtM(G.FA.asking(w, fp, season))}</b>/년 · 선호 기간 ${G.FA.desiredYears(fp)}년 · 최저 ${fmtM(CBA.minSalary(w, fp.yos || 0, season))} · 최대 ${fmtM(CBA.maxSalary(w, fp.yos || 0, season))}${pend.length ? ` · 현재 경쟁 오퍼 ${pend.filter(o => o.tid !== w.userTid).length}건` : ''}</p>
+        ${meetBlock(w, fp)}
         <div class="row"><label class="f">계약 유형<select id="faType" data-bind="fa.type">${[['vet', '일반'], ['min', '최저연봉'], ['twoway', '투웨이']].concat(w.phase === 'regular' && w.day >= G.Contracts.TEN_DAY_START ? [['ten-day', '10일 계약']] : []).map(([v, l]) => `<option value="${v}" ${f.type === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>${f.type === 'min' && w.phase !== 'regular' ? `<label class="f">비보장(보장일 ${G.Season.dateOf(w, G.Contracts.GUARANTEE_DAY).slice(5)})<input type="checkbox" id="faNG" data-bind="fa.ng" data-lazy="1" ${f.ng ? 'checked' : ''}></label>` : ''}
           ${f.type === 'vet' ? `<label class="f">첫해 연봉($M)<input type="number" id="faFirst" step="0.25" data-bind="fa.first" data-lazy="1" value="${f.first}"></label><label class="f">기간<select id="faYears" data-bind="fa.years" data-lazy="1">${[1, 2, 3, 4, 5].map(n => `<option ${f.years == n ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label class="f">연 인상률<select id="faRaise" data-bind="fa.raise" data-lazy="1">${[0, 0.03, 0.05, 0.08].map(n => `<option value="${n}" ${f.raise == n ? 'selected' : ''}>${n * 100}%</option>`).join('')}</select></label><label class="f">마지막 해 PO<input type="checkbox" id="faPO" data-bind="fa.po" data-lazy="1" ${f.po ? 'checked' : ''}></label><label class="f">트레이드 키커<select id="faKick" data-bind="fa.kicker" data-lazy="1">${[0, 0.05, 0.1, 0.15].map(n => `<option value="${n}" ${Number(f.kicker || 0) === n ? 'selected' : ''}>${n * 100}%</option>`).join('')}</select></label>` : ''}
           <button class="btn pri" data-a="fa-send">제안 보내기</button>${w.phase === 'freeagency' && fp.lastTid && fp.lastTid !== w.userTid && fp.birdTid === fp.lastTid && f.type === 'vet' ? `<button class="btn" data-a="snt-plan">사인앤트레이드 검토 (${UI.abbr(fp.lastTid)})</button>` : ''}</div>
@@ -7389,6 +8039,44 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       </section>` : ''}
       <section class="panel"><header><h3>FA 목록</h3><span class="note">상위 120명 · 관측 OVR 기준</span></header><div class="tw" style="max-height:560px"><table><thead><tr><th>선수</th><th>포지션</th><th class="n">나이</th><th>관측</th><th>잠재력</th><th class="n">요구 연봉</th><th class="n">선호 기간</th><th>이전 소속</th><th>오퍼</th><th></th></tr></thead><tbody>${fas.map(x => { const n = Object.values(w.offers).filter(o => o.pid === x.p.id && o.status === 'pending').length; const mine = Object.values(w.offers).some(o => o.pid === x.p.id && o.tid === w.userTid && o.status === 'pending'); return `<tr><td class="name">${UI.pname(x.p)} ${x.p.rfa ? '<span class="chip info">RFA</span>' : ''}${x.p.undrafted ? ' <span class="chip">미지명</span>' : ''}</td><td>${esc(x.p.pos)}</td><td class="n">${x.p.age}</td><td>${UI.ovrCell(x.p)}</td><td>${UI.potCell(x.p)}</td><td class="n">${fmtM(x.ask)}</td><td class="n">${G.FA.desiredYears(x.p)}년</td><td>${UI.abbr(x.p.lastTid)}</td><td>${n ? `<span class="chip ${mine ? 'acc' : ''}">${n}건${mine ? ' (우리 포함)' : ''}</span>` : ''}</td><td><button class="btn sm" data-a="fa-open" data-id="${x.p.id}">제안</button></td></tr>`; }).join('')}</tbody></table></div></section>`;
   };
+  function faProcessPanel(w) {
+    const F = G.FA, u = w.userTid;
+    const mine = Object.values(w.offers).filter(o => o.tid === u && ['agreed', 'reneged', 'withdrawn-agreed', 'collapsed'].includes(o.status) && o.season === w.season);
+    const mor = F.inMoratorium(w);
+    if (!mor && !mine.some(o => o.status === 'agreed')) return '';
+    const ag = F.agreedFor(w, u, null, G.FA.signingSeason(w));
+    return `<section class="panel"><header><h3>FA 절차 ${mor ? `<span class="chip warn">모라토리엄 D${w.faDay}/${F.MORATORIUM}</span>` : ''}</h3><span class="note">관심 전달 → 미팅 → 구두 합의 → 서명</span></header>
+      ${mor ? `<p class="note">모라토리엄 기간에는 구두 합의만 가능하고 서명은 ${F.MORATORIUM}일차에 이뤄집니다(트레이드도 그때부터 실행). 그 사이 다른 구단이 더 좋은 조건으로 끼어들면 선수가 합의를 깰 수 있고, 우리가 철회하면 에이전시 관계가 나빠집니다.</p>` : ''}
+      ${ag.n ? `<p>합의 반영 예상: 페이롤 ${fmtM(CBA.payroll(w, u, G.FA.signingSeason(w)) + ag.sal)} · 로스터 +${ag.n}명</p>` : ''}
+      ${mine.length ? `<div class="tw"><table><thead><tr><th>선수</th><th>에이전시</th><th class="n">조건</th><th>상태</th><th></th></tr></thead><tbody>${mine.map(o => { const p = w.players[o.pid]; return `<tr><td class="name">${UI.pname(p)}</td><td>${esc(F.agencyName(p))}</td><td class="n">${o.years}년 ${fmtM(o.salaries.reduce((a, b) => a + b, 0))}</td><td><span class="chip ${o.status === 'agreed' ? 'good' : 'bad'}">${esc(offerKo(o.status))}</span></td><td>${o.status === 'agreed' ? `<button class="btn sm danger" data-a="fa-withdraw" data-id="${o.id}">합의 철회</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="note">구두 합의 없음</p>'}</section>`;
+  }
+  function meetBlock(w, p) {
+    const F = G.FA, u = w.userTid;
+    if (p.buyoutMkt && !p.buyoutMkt.closed && p.buyoutMkt.season === w.season) {
+      const n = Object.values(w.offers).filter(o => o.pid === p.id && o.status === 'pending').length;
+      return `<div class="callout"><b>바이아웃 영입전</b> — ${UI.abbr(p.buyoutMkt.from)}에서 바이아웃 · 마감 ${G.Season.dateOf(w, p.buyoutMkt.until).slice(5)} · 제안 ${n}건. 바이아웃 선수는 돈보다 우승 가능성과 출전 시간을 봅니다(최저 연봉 제안이 일반적).</div>`;
+    }
+    if (w.phase !== 'freeagency' && w.phase !== 'draft') return '';
+    const int = p.faInterest && p.faInterest.season === w.season && p.faInterest.tids.includes(u);
+    const mt = p.faMeet && p.faMeet[u] && p.faMeet[u].season === w.season ? p.faMeet[u] : null;
+    const rivals = p.faMeet ? Object.keys(p.faMeet).filter(t => t !== u && p.faMeet[t].season === w.season).length : 0;
+    const verbal = p.verbal && p.verbal.season === w.season ? p.verbal : null;
+    return `<div class="callout"><b>에이전시</b> ${esc(F.agencyName(p))} · 우리와의 관계 ${F.agencyRel(w, p, u) >= 0 ? '+' : ''}${F.agencyRel(w, p, u)}${rivals ? ` · 다른 구단 미팅 ${rivals}건` : ''}${verbal ? ` · <span class="chip warn">${UI.abbr(verbal.tid)}와 구두 합의</span>` : ''}
+      <div class="row" style="margin-top:6px">${int ? '<span class="chip good">관심 전달함</span>' : `<button class="btn sm" data-a="fa-interest" data-id="${p.id}">관심 전달</button>`}
+      ${mt ? `<span class="chip">미팅: ${esc(F.PITCH[mt.pitch])}</span> <span class="note">선수가 중시: ${(mt.revealed || []).map(k => esc(F.PITCH[k])).join(', ')}</span>` : int ? Object.entries(F.PITCH).filter(([k]) => k !== 'home' || p.lastTid === u).map(([k, l]) => `<button class="btn sm" data-a="fa-meet" data-id="${p.id}" data-v="${k}">미팅: ${esc(l)}</button>`).join('') : '<span class="note">관심을 전달하면 미팅(설득 방향 선택)을 잡을 수 있습니다.</span>'}</div>
+      ${S.faMsg && S.faMsg.pid === p.id ? `<p class="${S.faMsg.ok ? 'ok' : 'err'}">${esc(S.faMsg.text)}</p>` : ''}</div>`;
+  }
+  function wirePanel(w) {
+    if (w.phase !== 'regular' || !G.Waivers) return '';
+    const wire = G.Waivers.wire(w);
+    if (!wire.length) return '';
+    const u = w.userTid;
+    return `<section class="panel"><header><h3>웨이버 와이어</h3><span class="note">마감 시 성적 역순으로 우선권 · 클레임하면 남은 계약을 그대로 승계</span></header><div class="tw"><table><thead><tr><th>선수</th><th>관측</th><th>방출 구단</th><th class="n">승계 연봉</th><th class="n">계약 종료</th><th>마감</th><th></th></tr></thead><tbody>${wire.map(e => { const p = w.players[e.pid]; const on = e.claims.includes(u); return `<tr><td class="name">${UI.pname(p)}${e.buyout ? ' <span class="chip info">바이아웃</span>' : ''}</td><td>${UI.ovrCell(p)}</td><td>${UI.abbr(e.from)}</td><td class="n">${fmtM(e.salary)}</td><td class="n">${seasonLabel(p.contract.end)}</td><td>${G.Season.dateOf(w, e.until).slice(5)}</td><td>${e.from === u ? '<span class="note">우리 방출</span>' : `<button class="btn sm ${on ? '' : 'pri'}" data-a="wire-claim" data-id="${p.id}" data-v="${on ? 0 : 1}">${on ? '클레임 취소' : '클레임'}</button>`}</td></tr>`; }).join('')}</tbody></table></div></section>`;
+  }
+  UI.on('fa-interest', d => { const w = W(); const r = G.FA.expressInterest(w, w.userTid, d.id); S.faMsg = { pid: d.id, ok: r.ok, text: r.ok ? r.text : r.error }; UI.render(); });
+  UI.on('fa-meet', d => { const w = W(); const r = G.FA.holdMeeting(w, w.userTid, d.id, d.v); S.faMsg = { pid: d.id, ok: r.ok, text: r.ok ? r.text : r.error }; UI.render(); });
+  UI.on('fa-withdraw', d => { const w = W(); const r = G.FA.withdrawAgreement(w, w.userTid, d.id); UI.toast(r.ok ? esc(r.text) : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
+  UI.on('wire-claim', d => { const w = W(); const r = G.Waivers.userClaim(w, d.id, d.v === '1'); UI.toast(r.ok ? esc(r.text) : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
   UI.on('fa-open', d => { const w = W(); const p = w.players[d.id]; const season = G.FA.signingSeason(w); S.fa = { pid: d.id, first: Math.round(G.FA.asking(w, p, season) / 1e5) / 10, years: G.FA.desiredYears(p), raise: p.birdTid === w.userTid ? 0.08 : 0.05, po: false, type: 'vet', result: null }; S.modal = null; S.view = 'fa'; UI.render(); window.scrollTo(0, 0); });
   UI.on('fa-close', () => { S.fa.pid = null; UI.render(); });
   UI.on('fa-send', () => {
@@ -7778,10 +8466,19 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const rows = Object.values(w.teams).map(t => ({ t, st: CBA.capStatus(w, t.tid), r: G.Value.teamRating(w, t.tid, w.userTid) })).sort((a, b) => b.r - a.r);
     const lg = G.League.ensure(w); const c = lg.cba; const P = c.params; const tr = lg.trend;
     const office = `<div class="grid two"><section class="panel"><header><h3>리그 트렌드·규정</h3></header><div class="kpis"><div class="kpi"><div class="k">3점 비중 목표(시대 흐름)</div><div class="v">${(tr.three * 100).toFixed(1)}%</div><div class="s">연 ±1%p 이내 이동, 36~50% 범위</div></div><div class="kpi"><div class="k">페이스 계수</div><div class="v">${tr.pace.toFixed(3)}</div></div><div class="kpi"><div class="k">공격 규정 보정</div><div class="v">${tr.off >= 0 ? '+' : ''}${(tr.off * 100).toFixed(1)}%p</div><div class="s">3점 라인 ${tr.threeLine >= 0 ? '+' : ''}${(tr.threeLine * 100).toFixed(1)}%p</div></div><div class="kpi"><div class="k">트레이드 마감</div><div class="v">${G.Season.dateOf(w, w.calendar.tradeDeadline).slice(5)}</div><div class="s">로터리: ${lg.lotteryOdds ? '평준화(하위 5팀)' : '2019 방식'}</div></div></div>${lg.rulesLog.length ? `<div class="tw"><table><tbody>${lg.rulesLog.slice().reverse().map(x => `<tr><td>${seasonLabel(x.season)} 발효</td><td>${esc(x.title)}</td><td class="n">찬성 ${x.votes}/${x.of || 30}</td><td>${x.verdict ? esc(x.verdict) : x.season > w.season ? '유예 중' : '평가 대기'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">가결된 규정 개편이 아직 없습니다.</p>'}${lg.proposals.filter(p => p.status === 'voting').map(p => `<div class="callout">투표 중: ${esc(p.title)} — ${esc(p.why)} <button class="btn sm" data-a="scene" data-id="${(w.scenes || []).find(s => s.proposal === p.id) ? w.scenes.find(s => s.proposal === p.id).id : ''}">투표하기</button></div>`).join('')}<p class="note">사무국은 시즌 종료 후 리그 지표(득점·3점 비중·탱킹)를 보고 안건을 올리고, ${Object.keys(w.teams).length}개 구단이 각자의 이익에 따라 투표합니다(2/3 가결, 다음 시즌 발효 — 3점 라인·로터리 같은 구조 개편은 1시즌 유예). 같은 계열 안건은 가결 후 3시즌·부결 후 2시즌 재상정 금지, 발효 2시즌 뒤 효과를 평가해 과잉·역효과면 철회안을 올립니다. 모두 시뮬레이션 속 가상 규정입니다.</p></section>
-      <section class="panel"><header><h3>노사 단체협약</h3><span class="chip ${c.status === 'real' ? 'good' : 'warn'}">${c.status === 'real' ? '실제' : '가상'}</span></header><p><b>${esc(c.name)}</b> · ${seasonLabel(c.start)} ~ ${seasonLabel(c.end)} · 상호 옵트아웃: ${seasonLabel(c.optOut)} 종료 후</p><div class="tw"><table><tbody><tr><td>사치세선 / 캡</td><td class="n">${(P.taxRatio * 100).toFixed(1)}%</td></tr><tr><td>1차 / 2차 에이프런 / 캡</td><td class="n">${(P.apron1Ratio * 100).toFixed(1)}% / ${(P.apron2Ratio * 100).toFixed(1)}%</td></tr><tr><td>최대 연봉(0-6 / 7-9 / 10년+)</td><td class="n">${P.maxPct.map(x => Math.round(x * 100) + '%').join(' / ')}</td></tr><tr><td>캡 연 상승 상한</td><td class="n">${Math.round(P.smoothing * 100)}%</td></tr></tbody></table></div>${lg.cbaHistory.length ? `<p class="note">이전: ${lg.cbaHistory.map(h => `${esc(h.name)}(${seasonLabel(h.start)}~, ${seasonLabel(h.replaced)} 교체)`).join(' · ')}</p>` : ''}<p class="note">2023 CBA의 기간·옵트아웃(2028-29 종료 후)과 2025-26 비율은 실제 기준이며, 이후 협상 결과는 시뮬레이션입니다.</p></section></div>`;
+      <section class="panel"><header><h3>노사 단체협약</h3><span class="chip ${c.status === 'real' ? 'good' : 'warn'}">${c.status === 'real' ? '실제' : '가상'}</span></header><p><b>${esc(c.name)}</b> · ${seasonLabel(c.start)} ~ ${seasonLabel(c.end)} · 상호 옵트아웃: ${seasonLabel(c.optOut)} 종료 후</p><div class="tw"><table><tbody><tr><td>사치세선 / 캡</td><td class="n">${(P.taxRatio * 100).toFixed(1)}%</td></tr><tr><td>1차 / 2차 에이프런 / 캡</td><td class="n">${(P.apron1Ratio * 100).toFixed(1)}% / ${(P.apron2Ratio * 100).toFixed(1)}%</td></tr><tr><td>최대 연봉(0-6 / 7-9 / 10년+)</td><td class="n">${P.maxPct.map(x => Math.round(x * 100) + '%').join(' / ')}</td></tr><tr><td>캡 연 상승 상한</td><td class="n">${Math.round(P.smoothing * 100)}%</td></tr></tbody></table></div>${lg.cbaHistory.length ? `<p class="note">이전: ${lg.cbaHistory.map(h => `${esc(h.name)}(${seasonLabel(h.start)}~, ${seasonLabel(h.replaced)} 교체)`).join(' · ')}</p>` : ''}<p class="note">2023 CBA의 기간·옵트아웃(2028-29 종료 후)과 2025-26 비율은 실제 기준이며, 이후 협상 결과는 시뮬레이션입니다.</p></section></div>${talksPanel(w, lg)}`;
     return `${UI.head('리그 월드', `${Object.keys(w.teams).length - 1}개 구단은 각자의 평가·재정·구단주 성향으로 독립적으로 움직입니다. 전력 평가는 우리 스카우팅 관측 기준입니다.`)}
       <div class="tw"><table><thead><tr><th>구단</th><th class="n">전적</th><th>방향</th><th>판단 근거(공개 정보)</th><th class="n">전력(관측)</th><th class="n">페이롤</th><th>구간</th><th>감독</th><th>단장(성향)</th><th class="n">관계</th><th class="n">시장</th><th class="n">현금</th></tr></thead><tbody>${rows.map(({ t, st, r }) => `<tr class="${t.tid === w.userTid ? 'me' : ''}"><td>${t.abbr} <span class="note">${esc(t.nick)}</span></td><td class="n">${UI.record(t.tid)}</td><td>${UI.stratChip(t.strategy)}</td><td class="note">${esc(t.tid === w.userTid ? 'GM 결정' : t.strategyReason || '')}</td><td class="n">${r.toFixed(1)}</td><td class="n">${fmtM(st.payroll)}</td><td>${UI.levelKo(st.level)}${st.hardCap ? ' · 하드캡' : ''}</td><td>${w.coaches[t.coachId] ? esc(w.coaches[t.coachId].name) : '공석'}</td><td>${t.tid === w.userTid ? '우리 구단' : `${esc((G.GMNet.gm(w, t.tid) || {}).name || '—')} <span class="chip">${esc(G.GMNet.style(w, t.tid).label)}</span>`}</td><td class="n">${t.tid === w.userTid ? '' : relChip(G.GMNet.rel(w, t.tid))}</td><td class="n">${t.market}/5</td><td class="n">${fmtM(t.finances.cash)}</td></tr>`).join('')}</tbody></table></div>${gmNetwork(w)}${office}${officeExtra(w, lg)}`;
   };
+  function talksPanel(w, lg) {
+    const T = lg.talks; if (!T || T.status === 'none' || !T.issues) return '';
+    const C = G.CBATalks, ST = { open: ['협상 중', 'warn'], tentative: ['잠정 합의·비준 대기', 'info'], agreed: ['비준 통과', 'good'], impasse: ['결렬 — 직장폐쇄', 'bad'] }[T.status] || [T.status, ''];
+    const deal = T.deal || (T.final && null);
+    return `<section class="panel"><header><h3>사무국 · 단체협약 협상 (${seasonLabel(T.season)})</h3><span class="chip ${ST[1]}">${ST[0]}</span></header>
+      <p>${T.round}차까지 진행 · 쟁점 격차 ${C.gap(T).toFixed(1)}${T.status === 'open' ? ` · 격차 1.4 미만이면 잠정 합의 · 시즌 종료까지 미타결이면 직장폐쇄` : ''} · 우리 구단 입장: ${T.userStance ? esc(C.STANCE[T.userStance].label) : '미정(구단주 편지에 답장)'}${T.ratify && T.ratify.yes != null ? ` · 비준 ${T.ratify.yes}/${T.ratify.n}` : ''}</p>
+      <div class="tw"><table><thead><tr><th>쟁점</th><th class="n">현행</th><th class="n">구단 측</th><th class="n">선수협</th>${deal ? '<th class="n">합의안</th>' : ''}</tr></thead><tbody>${Object.entries(C.ISSUES).map(([k, d]) => { const i = T.issues[k]; return `<tr><td>${esc(d.label)}</td><td class="n">${d.fmt(i.cur)}</td><td class="n">${d.fmt(i.owners)}</td><td class="n">${d.fmt(i.union)}</td>${deal ? `<td class="n">${d.fmt(deal[k])}</td>` : ''}</tr>`; }).join('')}</tbody></table></div>
+      <ul class="note">${T.log.slice().reverse().slice(0, 8).map(l => `<li>${G.Season.dateOf(w, l.day).slice(5)} · ${esc(l.text)}</li>`).join('')}</ul></section>`;
+  }
   function relChip(v) { const r = Math.round(v * 10) / 10; return `<span class="chip ${r >= 1.5 ? 'good' : r <= -1.5 ? 'bad' : ''}">${r > 0 ? '+' : ''}${r}</span>`; }
   function gmNetwork(w) {
     const rows = Object.keys(w.teams).filter(t => t !== w.userTid).map(t => ({ t, g: G.GMNet.gm(w, t), st: G.GMNet.style(w, t), rel: G.GMNet.rel(w, t) })).filter(x => x.g);

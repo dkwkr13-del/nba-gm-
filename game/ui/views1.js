@@ -121,11 +121,12 @@
   UI.on('scene-choose', d => { const w = W(); const r = G.People.resolveScene(w, d.id, d.k); UI.toast(r.ok ? esc(r.result) : `<span class="err">${esc(r.error)}</span>`); S.modal = () => sceneModal(d.id); UI.render(); });
   function levelKo(l) { return { 'under-cap': '캡 이하', 'over-cap': '캡 초과', tax: '사치세 구간', apron1: '1차 에이프런 초과', apron2: '2차 에이프런 초과' }[l] || l; }
   UI.levelKo = levelKo;
-  function kindKo(k) { return { injury: '부상', scene: '결정 장면', locker: '라커룸', auction: '영입전', 'trade-offer': '트레이드 제안', 'rfa-match': 'RFA 매칭', 'owner-review': '구단주 평가', draft: '드래프트', 'fa-own': 'FA', fired: '경질' }[k] || k; }
+  function kindKo(k) { return { injury: '부상', scene: '결정 장면', locker: '라커룸', auction: '영입전', 'trade-offer': '트레이드 제안', 'rfa-match': 'RFA 매칭', 'owner-review': '구단주 평가', draft: '드래프트', 'fa-own': 'FA', fired: '경질', 'fa-verbal': '구두 합의', 'fa-renege': '합의 번복', 'waiver-won': '웨이버', 'waiver-fail': '웨이버', 'buyout-market': '바이아웃', 'buyout-lost': '바이아웃' }[k] || k; }
   UI.kindKo = kindKo;
   function inboxAction(i) {
     if (i.kind === 'scene') return `<button class="btn sm pri" data-a="scene" data-id="${i.scene}">장면 열기</button>`;
     if (i.kind === 'trade-offer') return `<button class="btn sm" data-a="nav" data-v="inbox">검토</button>`;
+    if (i.kind === 'buyout-market' && i.pid) return `<button class="btn sm pri" data-a="fa-open" data-id="${i.pid}">영입전 참여</button><button class="btn sm" data-a="inbox-read" data-id="${i.id}">확인</button>`;
     if (i.kind === 'rfa-match') return `<button class="btn sm pri" data-a="rfa" data-pid="${i.pid}" data-m="1">매칭</button><button class="btn sm" data-a="rfa" data-pid="${i.pid}" data-m="0">포기</button>`;
     return `<button class="btn sm" data-a="inbox-read" data-id="${i.id}">확인</button>`;
   }
@@ -236,10 +237,14 @@
     const p = w.players[pid];
     let dead = 0; if (p.contract.guaranteed !== false) for (let s = Math.max(w.season, p.contract.start); s <= p.contract.end; s++) dead += CBA.salaryIn(p.contract, s);
     const sp = G.FA.stretchPlan(w, w.userTid, p);
-    return `<div class="callout bad"><b>${esc(p.name)} 방출 확인</b> — 일반 방출: 잔여 보장액 ${fmtM(dead)}이 남은 계약 기간 그대로 데드캡이 됩니다.
+    const bo = G.Waivers ? G.Waivers.buyoutTerms(w, w.userTid, pid) : null;
+    const wireNote = w.phase === 'regular' && p.contract.type !== 'twoway' && p.contract.type !== 'ten-day' ? ` 시즌 중 방출 선수는 ${G.Waivers.WIRE_DAYS}일간 웨이버에 올라 다른 구단이 계약을 승계할 수 있고(클레임), 그러면 우리 데드캡이 사라집니다.` : '';
+    return `<div class="callout bad"><b>${esc(p.name)} 방출 확인</b>${wireNote} — 일반 방출: 잔여 보장액 ${fmtM(dead)}이 남은 계약 기간 그대로 데드캡이 됩니다.
       ${sp ? `<br>스트레치 방출: ${sp.error ? `<span class="err">${esc(sp.error)}</span>` : `${['regular', 'playin', 'playoffs'].includes(w.phase) ? '이번 시즌 연봉은 그대로, ' : ''}남은 ${fmtM(sp.total)}을 ${sp.span}시즌에 걸쳐 연 ${fmtM(sp.per)}씩 분산 (2N+1)`}` : ''} — 되돌릴 수 없습니다.
-      <div class="row" style="margin-top:6px"><button class="btn danger" data-a="do-waive" data-id="${pid}">일반 방출 확정</button>${sp && !sp.error ? `<button class="btn danger" data-a="do-waive" data-id="${pid}" data-stretch="1">스트레치 방출 확정</button>` : ''}<button class="btn" data-a="cancel-confirm">취소</button></div></div>`;
+      <div class="row" style="margin-top:6px"><button class="btn danger" data-a="do-waive" data-id="${pid}">일반 방출 확정</button>${sp && !sp.error ? `<button class="btn danger" data-a="do-waive" data-id="${pid}" data-stretch="1">스트레치 방출 확정</button>` : ''}<button class="btn" data-a="cancel-confirm">취소</button></div>
+      ${bo && bo.ok ? `<div style="margin-top:8px"><b>바이아웃 협상</b> — 잔여 ${fmtM(bo.total)} 중 선수 반납 ${fmtM(bo.giveback)}, 데드캡 ${fmtM(bo.dead)}. ${esc(bo.text)}${bo.agree ? `<div class="row" style="margin-top:6px"><button class="btn danger" data-a="do-buyout" data-id="${pid}">바이아웃 확정</button></div>` : ''}</div>` : bo && w.phase === 'regular' && w.day > w.calendar.tradeDeadline ? `<p class="note">바이아웃: ${esc(bo.error)}</p>` : ''}</div>`;
   }
+  UI.on('do-buyout', d => { const w = W(); const r = G.Waivers.buyout(w, w.userTid, d.id); S.confirm = null; UI.toast(r.ok ? `바이아웃 완료 — ${fmtM(r.giveback)} 반납` : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
   UI.on('ask-waive', d => { S.confirm = { kind: 'waive', pid: d.id }; S.modal = null; S.view = 'roster'; UI.render(); window.scrollTo(0, 0); });
   UI.on('cancel-confirm', () => { S.confirm = null; UI.render(); });
   UI.on('do-waive', d => { const w = W(); const r = G.FA.waive(w, w.userTid, d.id, { stretch: d.stretch === '1' }); S.confirm = null; w.decisions.push({ season: w.season, day: w.day, kind: 'waive', text: `${w.players[d.id].name} 방출` }); UI.toast(r.ok ? '방출 완료' : `<span class="err">${esc(r.error)}</span>`); });

@@ -218,6 +218,8 @@
   const chem = (w, d, days = 30) => { const t = w.teams[w.userTid]; t.chemBonus = { v: Math.max(-8, Math.min(8, ((t.chemBonus && t.chemBonus.until >= w.day && t.chemBonus.season === w.season) ? t.chemBonus.v : 0) + d)), season: w.season, until: w.day + days }; if (G.People) G.People.chemistry(w, w.userTid); };
   const ourRoster = w => w.teamRoster[w.userTid].map(id => w.players[id]);
   Object.assign(HANDLERS, {
+    'cba-stance'(world, m, key, auto) { const r = G.CBATalks ? G.CBATalks.stanceReply(world, key) : ''; return auto ? `답장이 없어 균형 입장으로 처리됐습니다. ${r}` : r; },
+    'cba-ratify'(world, m, key, auto) { const r = G.CBATalks ? G.CBATalks.ratifyReply(world, key) : ''; return auto ? `답장이 없어 찬성표를 던졌습니다. ${r}` : r; },
     'media-streak'(world, m, key, auto) {
       const win = m.data.win, g = media(world);
       if (key === 'C') { g.media = Math.max(0, g.media - (auto ? 3 : 2)); return auto ? '답이 없자 기사는 "GM 침묵"으로 나갔습니다(언론 관계 −3).' : '"노코멘트." — 언론 관계 −2'; }

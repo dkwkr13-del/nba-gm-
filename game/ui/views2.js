@@ -127,7 +127,7 @@
       </div>
       <section class="panel"><header><h3>지난 협상</h3></header><div class="tw"><table><tbody>${past.map(t => `<tr><td>${seasonLabel(t.created.season)} ${t.created.day >= 0 ? G.Season.dateOf(w, t.created.day).slice(5) : ''}</td><td><span class="chip">${stKo(t.status)}</span></td><td>${tdesc(t)}</td><td class="note">${esc((t.history[t.history.length - 1] || {}).note || '')}</td></tr>`).join('') || '<tr><td class="note">없음</td></tr>'}</tbody></table></div></section>`;
   };
-  function offerKo(s) { return { pending: '검토 중', accepted: '계약 체결', rejected: '거절', withdrawn: '철회', expired: '만료', invalid: '규정 위반', matched: '원소속 매칭', void: '무효' }[s] || s; }
+  function offerKo(s) { return { pending: '검토 중', accepted: '계약 체결', rejected: '거절', withdrawn: '철회', expired: '만료', invalid: '규정 위반', matched: '원소속 매칭', void: '무효', agreed: '구두 합의', reneged: '선수 번복', 'withdrawn-agreed': '합의 철회', collapsed: '서명 무산' }[s] || s; }
 
   // ---------------- Free agency
   V.fa = w => {
@@ -142,9 +142,11 @@
     const pend = Object.values(w.offers).filter(o => o.status === 'pending' && o.pid === f.pid);
     return `${UI.head('FA 시장', `${seasonLabel(season)} 시즌 계약 · 선수와 에이전트는 연봉·기간·역할·전력·시장·감독·충성도를 독립적으로 평가합니다. 최고액이 항상 이기지 않습니다.`)}
       <div class="kpis"><div class="kpi"><div class="k">페이롤</div><div class="v">${fmtM(st.payroll)}</div><div class="s">캡 ${fmtM(r.cap)}</div></div><div class="kpi"><div class="k">캡 여유</div><div class="v">${fmtM(st.room - holds)}</div><div class="s">캡홀드 ${fmtM(holds)} 반영</div></div><div class="kpi"><div class="k">NT-MLE</div><div class="v">${fmtM(Math.max(0, r.ntmle - (used.mle || 0)))}</div><div class="s">사용 시 1차 에이프런 하드캡</div></div><div class="kpi"><div class="k">TP-MLE</div><div class="v">${fmtM(r.tpmle)}</div><div class="s">사용 시 2차 에이프런 하드캡</div></div><div class="kpi"><div class="k">BAE</div><div class="v">${used.bae ? '사용함' : fmtM(r.bae)}</div><div class="s">${G.Game.PHASE_KO[w.phase]}${w.phase === 'freeagency' ? ` · D${w.faDay}/${G.Game.FA_DAYS}` : ''}</div></div></div>
+      ${faProcessPanel(w)}${wirePanel(w)}
       ${own.length ? `<section class="panel"><header><h3>우리 팀 출신 FA (Bird 권리 · 캡홀드)</h3></header><div class="tw"><table><tbody>${own.map(x => `<tr><td class="name">${UI.pname(x.p)} ${x.p.rfa ? '<span class="chip info">RFA</span>' : ''}</td><td>${UI.ovrCell(x.p)}</td><td>Bird ${x.p.birdYears || 0}년</td><td class="n">이전 연봉 ${fmtM(x.p.prevSalary || 0)}</td><td>${x.p.renounced ? '<span class="chip">권리 포기</span>' : `<button class="btn sm" data-a="renounce" data-id="${x.p.id}">권리 포기(캡홀드 해제)</button>`}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
       ${fp ? `<section class="panel"><header><h3>${esc(fp.name)} 제안 작성</h3><button class="btn sm" data-a="fa-close">닫기</button></header>
         <p>에이전트 요구: 약 <b>${fmtM(G.FA.asking(w, fp, season))}</b>/년 · 선호 기간 ${G.FA.desiredYears(fp)}년 · 최저 ${fmtM(CBA.minSalary(w, fp.yos || 0, season))} · 최대 ${fmtM(CBA.maxSalary(w, fp.yos || 0, season))}${pend.length ? ` · 현재 경쟁 오퍼 ${pend.filter(o => o.tid !== w.userTid).length}건` : ''}</p>
+        ${meetBlock(w, fp)}
         <div class="row"><label class="f">계약 유형<select id="faType" data-bind="fa.type">${[['vet', '일반'], ['min', '최저연봉'], ['twoway', '투웨이']].concat(w.phase === 'regular' && w.day >= G.Contracts.TEN_DAY_START ? [['ten-day', '10일 계약']] : []).map(([v, l]) => `<option value="${v}" ${f.type === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>${f.type === 'min' && w.phase !== 'regular' ? `<label class="f">비보장(보장일 ${G.Season.dateOf(w, G.Contracts.GUARANTEE_DAY).slice(5)})<input type="checkbox" id="faNG" data-bind="fa.ng" data-lazy="1" ${f.ng ? 'checked' : ''}></label>` : ''}
           ${f.type === 'vet' ? `<label class="f">첫해 연봉($M)<input type="number" id="faFirst" step="0.25" data-bind="fa.first" data-lazy="1" value="${f.first}"></label><label class="f">기간<select id="faYears" data-bind="fa.years" data-lazy="1">${[1, 2, 3, 4, 5].map(n => `<option ${f.years == n ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label class="f">연 인상률<select id="faRaise" data-bind="fa.raise" data-lazy="1">${[0, 0.03, 0.05, 0.08].map(n => `<option value="${n}" ${f.raise == n ? 'selected' : ''}>${n * 100}%</option>`).join('')}</select></label><label class="f">마지막 해 PO<input type="checkbox" id="faPO" data-bind="fa.po" data-lazy="1" ${f.po ? 'checked' : ''}></label><label class="f">트레이드 키커<select id="faKick" data-bind="fa.kicker" data-lazy="1">${[0, 0.05, 0.1, 0.15].map(n => `<option value="${n}" ${Number(f.kicker || 0) === n ? 'selected' : ''}>${n * 100}%</option>`).join('')}</select></label>` : ''}
           <button class="btn pri" data-a="fa-send">제안 보내기</button>${w.phase === 'freeagency' && fp.lastTid && fp.lastTid !== w.userTid && fp.birdTid === fp.lastTid && f.type === 'vet' ? `<button class="btn" data-a="snt-plan">사인앤트레이드 검토 (${UI.abbr(fp.lastTid)})</button>` : ''}</div>
@@ -153,6 +155,44 @@
       </section>` : ''}
       <section class="panel"><header><h3>FA 목록</h3><span class="note">상위 120명 · 관측 OVR 기준</span></header><div class="tw" style="max-height:560px"><table><thead><tr><th>선수</th><th>포지션</th><th class="n">나이</th><th>관측</th><th>잠재력</th><th class="n">요구 연봉</th><th class="n">선호 기간</th><th>이전 소속</th><th>오퍼</th><th></th></tr></thead><tbody>${fas.map(x => { const n = Object.values(w.offers).filter(o => o.pid === x.p.id && o.status === 'pending').length; const mine = Object.values(w.offers).some(o => o.pid === x.p.id && o.tid === w.userTid && o.status === 'pending'); return `<tr><td class="name">${UI.pname(x.p)} ${x.p.rfa ? '<span class="chip info">RFA</span>' : ''}${x.p.undrafted ? ' <span class="chip">미지명</span>' : ''}</td><td>${esc(x.p.pos)}</td><td class="n">${x.p.age}</td><td>${UI.ovrCell(x.p)}</td><td>${UI.potCell(x.p)}</td><td class="n">${fmtM(x.ask)}</td><td class="n">${G.FA.desiredYears(x.p)}년</td><td>${UI.abbr(x.p.lastTid)}</td><td>${n ? `<span class="chip ${mine ? 'acc' : ''}">${n}건${mine ? ' (우리 포함)' : ''}</span>` : ''}</td><td><button class="btn sm" data-a="fa-open" data-id="${x.p.id}">제안</button></td></tr>`; }).join('')}</tbody></table></div></section>`;
   };
+  function faProcessPanel(w) {
+    const F = G.FA, u = w.userTid;
+    const mine = Object.values(w.offers).filter(o => o.tid === u && ['agreed', 'reneged', 'withdrawn-agreed', 'collapsed'].includes(o.status) && o.season === w.season);
+    const mor = F.inMoratorium(w);
+    if (!mor && !mine.some(o => o.status === 'agreed')) return '';
+    const ag = F.agreedFor(w, u, null, G.FA.signingSeason(w));
+    return `<section class="panel"><header><h3>FA 절차 ${mor ? `<span class="chip warn">모라토리엄 D${w.faDay}/${F.MORATORIUM}</span>` : ''}</h3><span class="note">관심 전달 → 미팅 → 구두 합의 → 서명</span></header>
+      ${mor ? `<p class="note">모라토리엄 기간에는 구두 합의만 가능하고 서명은 ${F.MORATORIUM}일차에 이뤄집니다(트레이드도 그때부터 실행). 그 사이 다른 구단이 더 좋은 조건으로 끼어들면 선수가 합의를 깰 수 있고, 우리가 철회하면 에이전시 관계가 나빠집니다.</p>` : ''}
+      ${ag.n ? `<p>합의 반영 예상: 페이롤 ${fmtM(CBA.payroll(w, u, G.FA.signingSeason(w)) + ag.sal)} · 로스터 +${ag.n}명</p>` : ''}
+      ${mine.length ? `<div class="tw"><table><thead><tr><th>선수</th><th>에이전시</th><th class="n">조건</th><th>상태</th><th></th></tr></thead><tbody>${mine.map(o => { const p = w.players[o.pid]; return `<tr><td class="name">${UI.pname(p)}</td><td>${esc(F.agencyName(p))}</td><td class="n">${o.years}년 ${fmtM(o.salaries.reduce((a, b) => a + b, 0))}</td><td><span class="chip ${o.status === 'agreed' ? 'good' : 'bad'}">${esc(offerKo(o.status))}</span></td><td>${o.status === 'agreed' ? `<button class="btn sm danger" data-a="fa-withdraw" data-id="${o.id}">합의 철회</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="note">구두 합의 없음</p>'}</section>`;
+  }
+  function meetBlock(w, p) {
+    const F = G.FA, u = w.userTid;
+    if (p.buyoutMkt && !p.buyoutMkt.closed && p.buyoutMkt.season === w.season) {
+      const n = Object.values(w.offers).filter(o => o.pid === p.id && o.status === 'pending').length;
+      return `<div class="callout"><b>바이아웃 영입전</b> — ${UI.abbr(p.buyoutMkt.from)}에서 바이아웃 · 마감 ${G.Season.dateOf(w, p.buyoutMkt.until).slice(5)} · 제안 ${n}건. 바이아웃 선수는 돈보다 우승 가능성과 출전 시간을 봅니다(최저 연봉 제안이 일반적).</div>`;
+    }
+    if (w.phase !== 'freeagency' && w.phase !== 'draft') return '';
+    const int = p.faInterest && p.faInterest.season === w.season && p.faInterest.tids.includes(u);
+    const mt = p.faMeet && p.faMeet[u] && p.faMeet[u].season === w.season ? p.faMeet[u] : null;
+    const rivals = p.faMeet ? Object.keys(p.faMeet).filter(t => t !== u && p.faMeet[t].season === w.season).length : 0;
+    const verbal = p.verbal && p.verbal.season === w.season ? p.verbal : null;
+    return `<div class="callout"><b>에이전시</b> ${esc(F.agencyName(p))} · 우리와의 관계 ${F.agencyRel(w, p, u) >= 0 ? '+' : ''}${F.agencyRel(w, p, u)}${rivals ? ` · 다른 구단 미팅 ${rivals}건` : ''}${verbal ? ` · <span class="chip warn">${UI.abbr(verbal.tid)}와 구두 합의</span>` : ''}
+      <div class="row" style="margin-top:6px">${int ? '<span class="chip good">관심 전달함</span>' : `<button class="btn sm" data-a="fa-interest" data-id="${p.id}">관심 전달</button>`}
+      ${mt ? `<span class="chip">미팅: ${esc(F.PITCH[mt.pitch])}</span> <span class="note">선수가 중시: ${(mt.revealed || []).map(k => esc(F.PITCH[k])).join(', ')}</span>` : int ? Object.entries(F.PITCH).filter(([k]) => k !== 'home' || p.lastTid === u).map(([k, l]) => `<button class="btn sm" data-a="fa-meet" data-id="${p.id}" data-v="${k}">미팅: ${esc(l)}</button>`).join('') : '<span class="note">관심을 전달하면 미팅(설득 방향 선택)을 잡을 수 있습니다.</span>'}</div>
+      ${S.faMsg && S.faMsg.pid === p.id ? `<p class="${S.faMsg.ok ? 'ok' : 'err'}">${esc(S.faMsg.text)}</p>` : ''}</div>`;
+  }
+  function wirePanel(w) {
+    if (w.phase !== 'regular' || !G.Waivers) return '';
+    const wire = G.Waivers.wire(w);
+    if (!wire.length) return '';
+    const u = w.userTid;
+    return `<section class="panel"><header><h3>웨이버 와이어</h3><span class="note">마감 시 성적 역순으로 우선권 · 클레임하면 남은 계약을 그대로 승계</span></header><div class="tw"><table><thead><tr><th>선수</th><th>관측</th><th>방출 구단</th><th class="n">승계 연봉</th><th class="n">계약 종료</th><th>마감</th><th></th></tr></thead><tbody>${wire.map(e => { const p = w.players[e.pid]; const on = e.claims.includes(u); return `<tr><td class="name">${UI.pname(p)}${e.buyout ? ' <span class="chip info">바이아웃</span>' : ''}</td><td>${UI.ovrCell(p)}</td><td>${UI.abbr(e.from)}</td><td class="n">${fmtM(e.salary)}</td><td class="n">${seasonLabel(p.contract.end)}</td><td>${G.Season.dateOf(w, e.until).slice(5)}</td><td>${e.from === u ? '<span class="note">우리 방출</span>' : `<button class="btn sm ${on ? '' : 'pri'}" data-a="wire-claim" data-id="${p.id}" data-v="${on ? 0 : 1}">${on ? '클레임 취소' : '클레임'}</button>`}</td></tr>`; }).join('')}</tbody></table></div></section>`;
+  }
+  UI.on('fa-interest', d => { const w = W(); const r = G.FA.expressInterest(w, w.userTid, d.id); S.faMsg = { pid: d.id, ok: r.ok, text: r.ok ? r.text : r.error }; UI.render(); });
+  UI.on('fa-meet', d => { const w = W(); const r = G.FA.holdMeeting(w, w.userTid, d.id, d.v); S.faMsg = { pid: d.id, ok: r.ok, text: r.ok ? r.text : r.error }; UI.render(); });
+  UI.on('fa-withdraw', d => { const w = W(); const r = G.FA.withdrawAgreement(w, w.userTid, d.id); UI.toast(r.ok ? esc(r.text) : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
+  UI.on('wire-claim', d => { const w = W(); const r = G.Waivers.userClaim(w, d.id, d.v === '1'); UI.toast(r.ok ? esc(r.text) : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
   UI.on('fa-open', d => { const w = W(); const p = w.players[d.id]; const season = G.FA.signingSeason(w); S.fa = { pid: d.id, first: Math.round(G.FA.asking(w, p, season) / 1e5) / 10, years: G.FA.desiredYears(p), raise: p.birdTid === w.userTid ? 0.08 : 0.05, po: false, type: 'vet', result: null }; S.modal = null; S.view = 'fa'; UI.render(); window.scrollTo(0, 0); });
   UI.on('fa-close', () => { S.fa.pid = null; UI.render(); });
   UI.on('fa-send', () => {

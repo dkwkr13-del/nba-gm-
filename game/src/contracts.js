@@ -87,7 +87,7 @@
       if (tid === world.userTid) continue;
       const healthy = world.teamRoster[tid].map(id => world.players[id]).filter(p => !(p.injury && p.injury.days > 0) && p.contract.type !== 'twoway').length;
       if (healthy >= 10) continue;
-      const fa = world.freeAgents.map(id => world.players[id]).filter(p => p.status === 'fa' && p.attrs).sort((a, b) => G.Scouting.obsOvr(world, tid, b) - G.Scouting.obsOvr(world, tid, a));
+      const fa = world.freeAgents.map(id => world.players[id]).filter(p => p.status === 'fa' && p.attrs && !(p.buyoutMkt && !p.buyoutMkt.closed)).sort((a, b) => G.Scouting.obsOvr(world, tid, b) - G.Scouting.obsOvr(world, tid, a));
       for (const p of fa.slice(0, 5)) if (tenDayCheck(world, tid, p.id).ok) { signTenDay(world, tid, p.id); break; }
     }
     if (world.day % 14 === 7) for (const tid of Object.keys(world.teams)) {
