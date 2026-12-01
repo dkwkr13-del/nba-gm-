@@ -1863,6 +1863,25 @@ test('Determinism: batch caches return identical results; a played season leaves
   return `deadline-season hash identical with/without cache (${a.ledger.filter(e => e.kind === 'trade').length} trades); source data untouched`;
 });
 
+
+test('New-game options: GM personality & career and owner type change the right levers (sigma, relations, margins, dev slots, trust, reputation)', () => {
+  const mk = o => { const w = G.Game.newGame({ seed: 'prof', userTid: 'BOS', mode: 'real', ...o }); w.settings.notify = { mail: false }; return w; };
+  const base = mk({}), an = mk({ gmPersonality: 'analytics' }), rel = mk({ gmPersonality: 'relationship' }), dev = mk({ gmPersonality: 'developer' }), deal = mk({ gmPersonality: 'dealmaker' });
+  const vet = mk({ gmCareer: 'veteran' }), sc = mk({ gmCareer: 'scout' }), frugal = mk({ ownerStyle: 'frugal' });
+  const other = Object.values(base.players).find(p => p.status === 'active' && p.tid !== 'BOS');
+  assert(G.Scouting.sigma(an, 'BOS', an.players[other.id]) < G.Scouting.sigma(base, 'BOS', other), 'analytics sigma');
+  const pro = base.prospects[0]; assert(G.Scouting.sigma(sc, 'BOS', sc.players[pro]) < G.Scouting.sigma(base, 'BOS', base.players[pro]), 'scout career prospect sigma');
+  assert(G.Scouting.sigma(an, 'NYK', an.players[other.id]) === G.Scouting.sigma(base, 'NYK', other), 'profile leaked to AI clubs');
+  assert(Math.abs(G.GMNet.rel(rel, 'NYK') - G.GMNet.rel(base, 'NYK') - 0.5) < 1e-9, 'relationship base');
+  assert(G.GMNet.margin(deal, 'NYK', 'BOS') < G.GMNet.margin(base, 'NYK', 'BOS'), 'dealmaker margin');
+  assert(G.DevProgram.slots(dev, 'BOS') === G.DevProgram.slots(base, 'BOS') + 1 && G.DevProgram.slots(dev, 'NYK') === G.DevProgram.slots(base, 'NYK'), 'developer slots');
+  assert(vet.gm.ownerTrust === 60 && G.Owner.reputation(vet).value === G.Owner.reputation(base).value + 8 && vet.gm.pastCareer.length === 2, 'veteran career');
+  assert(frugal.teams.BOS.owner.taxTolerance <= 0.1 && frugal.teams.BOS.owner.style === 'frugal' && frugal.teams.NYK.owner.style == null, 'owner preset');
+  // the injury hazard split is bit-identical to the original formula
+  for (const p of Object.values(base.players).filter(x => x.tid).slice(0, 80)) for (const e of [1, 0.7]) assert(G.Injury.hazard(base, p, e) === G.Injury.hazardFrom(G.Injury.hazardConst(base, p), p, e), 'hazard split changed values');
+  return `analytics σ ${G.Scouting.sigma(base, 'BOS', other).toFixed(2)} → ${G.Scouting.sigma(an, 'BOS', an.players[other.id]).toFixed(2)}; veteran rep ${G.Owner.reputation(vet).value}; frugal owner tax tolerance ${frugal.teams.BOS.owner.taxTolerance}`;
+});
+
 let pass = 0;
 for (const r of results) { console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}  (${r.ms}ms)${r.info ? '\n      ' + r.info : ''}`); if (r.ok) pass++; }
 console.log(`\n${pass}/${results.length} passed`);

@@ -20,7 +20,7 @@
       rim: (0.4 * a.layup + 0.25 * a.close + 0.2 * a.dunk + 0.15 * a.sdunk) * rust, mid: a.mid * rust, three: a.three * rust, ft: a.ft, post: Math.max(a.postc, a.hook) * rust,
       handle: (a.handle + a.biq) / 2, pass: a.pass, siq: a.siq, clutch: a.clutch, offball: a.offball,
       perD: c.perD * rust, intD: c.intD * rust, stl: a.stl, blk: a.blk, diq: a.diq, oreb: a.oreb, dreb: a.dreb, sta: a.sta, hus: a.hus, acc: a.acc,
-      tend: t, usage: t.usage, w, rating: coachEval, energy: 1, played: 0, fouls: 0, onFloor: false, target: 0, out: false,
+      tend: t, usage: t.usage, w, rating: coachEval, energy: 1, played: 0, fouls: 0, onFloor: false, target: 0, out: false, _k: 0, hz: G.Injury.hazardConst(world, p), // fixed shape (v0.31)
       s: { min: 0, pts: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, orb: 0, drb: 0, ast: 0, stl: 0, blk: 0, tov: 0, pf: 0, pm: 0, gs: 0 },
     };
   }
@@ -91,7 +91,7 @@
     // normalise to 240 minutes
     const tot = order.reduce((s, x) => s + x.target, 0);
     if (tot > 0) order.forEach(x => { x.target = x.target * (240 * 60) / tot; });
-    return { tid, coach, players: order, onFloor: order.slice(0, 5), pace: coach.pace, threeBias: coach.threeBias, scheme: coach.scheme };
+    return { tid, coach, players: order, onFloor: order.slice(0, 5), pace: coach.pace, threeBias: coach.threeBias, scheme: coach.scheme, score: 0, teamFouls: 0, qScores: null, timeouts: 7, viol: null, adj: null, star: null, lastSubT: null, _agg: null, _aggFor: null };
   }
 
   function eff(x) { return 0.9 + 0.1 * x.energy; }
@@ -122,7 +122,7 @@
 
     function addMinutes(sec) {
       for (const S of sides) for (const x of S.onFloor) { x.played += sec; x.s.min += sec; x.energy = Math.max(0.35, x.energy - sec * (0.00042 * (1.45 - x.sta / 100))); x.p.hidden.load += sec / 60 * 0.08; }
-      for (const S of sides) for (const x of S.players) if (!x.onFloor) x.energy = Math.min(1, x.energy + sec * 0.0011);
+      for (const S of sides) for (const x of S.players) if (!x.onFloor && x.energy < 1) x.energy = Math.min(1, x.energy + sec * 0.0011); // at 1 the update is a no-op
     }
     function scoreUpdate(si, pts) {
       sides[si].score += pts;
@@ -144,7 +144,8 @@
       if (avail.length < 5) avail = S.players.slice();
       let cand;
       if (late) {
-        cand = avail.map(x => [x, x.rating * eff(x) - x.fouls * 0.5]).sort((a, b) => b[1] - a[1]).map(z => z[0]); // key computed once per player
+        for (const x of avail) x._k = x.rating * eff(x) - x.fouls * 0.5; // key computed once per player (no pair arrays; stable sort → same order)
+        cand = avail.slice().sort((a, b) => b._k - a._k);
       } else {
         const owed = x => {
           let o = x.target * horizon / totalTime - x.played;
@@ -154,7 +155,8 @@
           if (blowout) o = x.starter ? -999 : o + 200 + (x.target < 600 ? 150 : 0);
           return o + (x.onFloor ? 45 : 0); // hysteresis keeps stints realistic
         };
-        cand = avail.map(x => [x, owed(x)]).sort((a, b) => b[1] - a[1]).map(z => z[0]);
+        for (const x of avail) x._k = owed(x);
+        cand = avail.slice().sort((a, b) => b._k - a._k);
       }
       let next = cand.slice(0, 5);
       // keep at least one ball handler on the floor
@@ -166,6 +168,13 @@
       S.onFloor = next;
     }
 
+    // v0.31: lineup aggregates are pure functions of who is on the floor: computed once per lineup, not per possession
+    function agg(S) {
+      if (S._aggFor === S.onFloor) return S._agg;
+      const f = S.onFloor;
+      const g = { rimProt: Math.max(...f.map(d => d.intD)), perDSum: f.reduce((s, d) => s + d.perD, 0), stlSum: f.reduce((s, d) => s + d.stl + d.perD * 0.5, 0), oreb: f.reduce((s, x) => s + x.oreb, 0), dreb: f.reduce((s, x) => s + x.dreb, 0), bestIntD: f.reduce((b, d) => d.intD > b.intD ? d : b, f[0]) };
+      S._agg = g; S._aggFor = f; return g;
+    }
     function pickShooter(O) {
       const D = O === H ? A : H; // a double team takes the ball out of the star's hands
       return rng.weighted(O.onFloor, x => x.usage * (0.75 + 0.25 * x.energy) * (x.fouls >= 5 ? 0.9 : 1) * (D.adj === 'double' && x === O.star ? 0.8 : 1));
@@ -174,7 +183,7 @@
     function shotType(x, O, D) {
       const t = x.tend;
       const tb = 0.8 + 0.36 * O.threeBias; // coach shifts the (already real) shot diet modestly
-      const rimProt = Math.max(...D.onFloor.map(d => d.intD));
+      const rimProt = agg(D).rimProt;
       const w3 = t.three * tb, wr = t.rim * (1 - (rimProt - 65) / 200), wm = t.mid * (1.1 - 0.3 * O.threeBias), wp = t.post * (x.big ? 1 : 0.5);
       const r = rng.next() * (w3 + wr + wm + wp);
       if (r < w3) return '3'; if (r < w3 + wr) return 'rim'; if (r < w3 + wr + wm) return 'mid'; return 'post';
@@ -190,7 +199,7 @@
 
     function rebound(oi, shotKind) {
       const O = sides[oi], D = sides[1 - oi];
-      const oR = O.onFloor.reduce((s, x) => s + x.oreb, 0) / 5, dR = D.onFloor.reduce((s, x) => s + x.dreb, 0) / 5;
+      const oR = agg(O).oreb / 5, dR = agg(D).dreb / 5;
       const pOff = clamp(0.255 + (oR - dR) * 0.0045 + (shotKind === '3' ? 0.015 : 0), 0.12, 0.42);
       if (rng.chance(pOff)) {
         const r = rng.weighted(O.onFloor, x => Math.pow(x.w.orb + 1, 1.8));
@@ -235,7 +244,7 @@
       const shooter = pickShooter(O);
       // Turnover
       const handler = rng.chance(0.55) ? shooter : rng.weighted(O.onFloor, x => x.usage * x.w.tov);
-      const dStl = D.onFloor.reduce((s, d) => s + d.stl + d.perD * 0.5, 0) / 7.5;
+      const dStl = agg(D).stlSum / 7.5;
       const dbl = D.adj === 'double' && shooter === O.star;
       const pTo = clamp(0.126 * Math.pow(handler.w.tov / 12, 0.6) * (1 + (66 - handler.handle) / 120) * (1 + (dStl - 60) / 160) * (D.scheme === 'aggressive' ? 1.06 : 1) * (dbl ? 1.1 : 1), 0.07, 0.24);
       if (rng.chance(pTo)) {
@@ -256,8 +265,8 @@
       const kind = shotType(shooter, O, D);
       const ix = O.onFloor.indexOf(shooter);
       const matchup = D.onFloor[ix] || D.onFloor[0];
-      const teamPerD = D.onFloor.reduce((s, d) => s + d.perD, 0) / 5;
-      const rimProt = Math.max(...D.onFloor.map(d => d.intD));
+      const teamPerD = agg(D).perDSum / 5;
+      const rimProt = agg(D).rimProt;
       const e = eff(shooter), me = eff(matchup);
       const contest = (0.6 * matchup.perD * me + 0.4 * teamPerD);
       const ha = oi === 0 ? homeAdv : -homeAdv;
@@ -274,7 +283,7 @@
       pMake = clamp(pMake + ha + clutchAdj + siqAdj + (LT.off || 0) + (kind === '3' ? (LT.threeLine || 0) : 0), 0.12, 0.85); // league rules
       const fouled = rng.chance(foulP);
       if (fouled) {
-        const f = kind === 'rim' && rng.chance(0.5) ? D.onFloor.reduce((b, d) => d.intD > b.intD ? d : b, D.onFloor[0]) : matchup;
+        const f = kind === 'rim' && rng.chance(0.5) ? agg(D).bestIntD : matchup;
         f.fouls++; f.s.pf++; D.teamFouls++;
         if (f.fouls >= 6) f.out = 'foul';
       }
@@ -316,7 +325,7 @@
         possessions++;
         // Injury hazard for players on the floor
         for (const S of sides) for (const x of S.onFloor) {
-          if (!x.out && rng.chance(G.Injury.hazard(world, x.p, x.energy))) { x.out = 'inj'; injuryEvents.push(x); }
+          if (!x.out && rng.chance(G.Injury.hazardFrom(x.hz, x.p, x.energy))) { x.out = 'inj'; injuryEvents.push(x); }
         }
         for (const S of sides) if (S.onFloor.some(x => x.out)) subs(S, true);
         if (possessions > 600) break;

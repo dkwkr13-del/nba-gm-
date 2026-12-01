@@ -215,7 +215,7 @@
   const PLAN_COST = 0.75e6;
   const DevProgram = {
     PLAN_COST,
-    slots(world, tid) { const t = world.teams[tid]; return t ? (t.staff.development || 2) + 1 : 0; },
+    slots(world, tid) { const t = world.teams[tid]; return t ? (t.staff.development || 2) + 1 + (G.Profile ? G.Profile.devSlots(world, tid) : 0) : 0; },
     plans(world, tid) { return (world.teamRoster[tid] || []).map(id => world.players[id]).filter(p => p.devFocus === world.season); },
     mentor(world, tid) { return (world.teamRoster[tid] || []).map(id => world.players[id]).find(p => p.mentor === world.season) || null; },
     locked(world) { return (world.phase === 'regular' && world.calendar && world.day > world.calendar.tradeDeadline) || ['playin', 'playoffs', 'draft'].includes(world.phase); },

@@ -1,7 +1,8 @@
 // Core utilities: seeded RNG with serializable state, IDs, ledger, helpers.
 (function (G) {
   'use strict';
-  const VERSION = { game: '0.30.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
+  const VERSION = { game: '0.31.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -30,11 +31,13 @@
     pick(arr) { return arr[Math.floor(this.next() * arr.length)]; }
     normal(mu = 0, sd = 1) { let u = 0, v = 0; while (u === 0) u = this.next(); while (v === 0) v = this.next(); return mu + sd * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
     weighted(items, wfn) {
-      let tot = 0; const ws = items.map(x => { const w = Math.max(0, wfn(x)); tot += w; return w; });
-      if (tot <= 0) return items[Math.floor(this.next() * items.length)];
+      // v0.31: reuses one buffer instead of allocating a weight array per call (same arithmetic, same results)
+      const n = items.length; let ws = WBUF; if (ws.length < n) ws = WBUF = new Float64Array(Math.max(n, ws.length * 2));
+      let tot = 0; for (let i = 0; i < n; i++) { const w = Math.max(0, wfn(items[i])); ws[i] = w; tot += w; }
+      if (tot <= 0) return items[Math.floor(this.next() * n)];
       let r = this.next() * tot;
-      for (let i = 0; i < items.length; i++) { r -= ws[i]; if (r <= 0) return items[i]; }
-      return items[items.length - 1];
+      for (let i = 0; i < n; i++) { r -= ws[i]; if (r <= 0) return items[i]; }
+      return items[n - 1];
     }
     shuffle(arr) { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(this.next() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; }
   }

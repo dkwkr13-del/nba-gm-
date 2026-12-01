@@ -25,6 +25,7 @@
           <label class="f">GM 이름<input type="text" id="gmName" data-bind="start.gmName" data-lazy="1" value="${esc(st.gmName)}" placeholder="플레이어 GM"></label>
           <label class="f">시뮬레이션 시드<input type="text" id="seed" data-bind="start.seed" data-lazy="1" value="${esc(st.seed)}" placeholder="비우면 무작위"></label>
         </div>
+        ${profileOptions(st)}
         ${st.mode === 'real' ? `<div class="callout warn">실제 데이터 모드는 업로드된 이전 프로젝트 자료(2026-02-28 기준 로스터·계약·픽)를 사용합니다. 공식 데이터로 재검증되지 않았고, 대부분의 선수 능력치는 연봉·나이·드래프트 순위로 만든 게임용 추정치입니다. 2025-26 시즌은 이 로스터로 처음부터 다시 진행하는 가상 시즌입니다.</div>` : ''}
         <div class="row"><label class="f"><span><input type="checkbox" data-bind="start.expansion" ${st.expansion ? 'checked' : ''}> 확장팀 GM으로 시작 (가상 신생 구단, 확장 드래프트로 로스터 구성)</span></label>
           ${st.expansion ? `<label class="f">연고 도시<select data-bind="start.expCity">${G.League.CITY_POOL.map(c => `<option value="${c.abbr}" ${st.expCity === c.abbr ? 'selected' : ''}>${c.city} ${c.nick} (시장 ${c.market}/5, ${c.conf === 'East' ? '동부' : '서부'})</option>`).join('')}</select></label>` : ''}</div>
@@ -32,17 +33,23 @@
         <div class="row end"><button class="btn pri" data-a="start-game">${st.expansion ? `${esc((G.League.CITY_POOL.find(c => c.abbr === (st.expCity || 'SEA')) || {}).city || '')} 확장팀 GM으로 시작` : `${esc(teams.find(t => t.tid === st.tid).name)} GM으로 시작`}</button></div>
       </section></div>`;
   };
+  function profileOptions(st) {
+    const Pf = G.Profile; st.gmPersonality = st.gmPersonality || 'balanced'; st.gmCareer = st.gmCareer || 'rookie'; st.ownerStyle = st.ownerStyle || 'random';
+    const sel = (key, label, map) => `<label class="f">${label}<select data-bind="start.${key}">${Object.entries(map).map(([k, v]) => `<option value="${k}" ${st[key] === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select><span class="note">${esc(map[st[key]].desc)}</span></label>`;
+    return `<div class="grid">${sel('gmPersonality', 'GM 성향', Pf.PERSONALITY)}${sel('gmCareer', 'GM 경력', Pf.CAREER)}${sel('ownerStyle', '구단주 성향', Pf.OWNER)}</div>`;
+  }
+  const profOpts = st => ({ gmPersonality: st.gmPersonality, gmCareer: st.gmCareer, ownerStyle: st.ownerStyle });
   UI.on('start-mode', d => { S.start.mode = d.v; UI.render(); });
   UI.on('start-scenario', d => {
     const st = S.start; const seed = st.seed || String(Math.floor(Math.random() * 1e9));
-    const w = G.Game.newGame({ seed, userTid: st.tid, mode: st.mode, difficulty: st.difficulty, gmName: st.gmName || '플레이어 GM', created: new Date().toISOString(), scenario: d.v });
+    const w = G.Game.newGame({ seed, userTid: st.tid, mode: st.mode, difficulty: st.difficulty, gmName: st.gmName || '플레이어 GM', created: new Date().toISOString(), scenario: d.v, ...profOpts(st) });
     UI.setWorld(w); S.view = G.Scenario.SCEN[d.v].expansion ? 'draft' : 'mail'; UI.render(); UI.autosave();
   });
   UI.on('start-team', d => { S.start.tid = d.v; UI.render(); });
   UI.on('start-game', () => {
     const st = S.start;
     const seed = st.seed || String(Math.floor(Math.random() * 1e9));
-    const w = G.Game.newGame({ seed, userTid: st.tid, mode: st.mode, difficulty: st.difficulty, gmName: st.gmName || '플레이어 GM', created: new Date().toISOString(), expansionCity: st.expansion ? (st.expCity || 'SEA') : null });
+    const w = G.Game.newGame({ seed, userTid: st.tid, mode: st.mode, difficulty: st.difficulty, gmName: st.gmName || '플레이어 GM', created: new Date().toISOString(), expansionCity: st.expansion ? (st.expCity || 'SEA') : null, ...profOpts(st) });
     UI.setWorld(w); S.view = st.expansion ? 'draft' : 'home'; UI.render(); UI.autosave();
   });
   UI.on('load-slot', async d => { try { const w = await G.Save.loadSlot(d.slot); const warn = w._restoredFrom ? `손상 감지(${w._loadError}) — 백업에서 복구했습니다` : ''; delete w._restoredFrom; delete w._loadError; UI.setWorld(w); S.view = 'home'; UI.render(); UI.toast(warn ? `<span class="err">${esc(warn)}</span>` : '불러오기 완료'); } catch (e) { UI.toast(`<span class="err">불러오기 실패: ${esc(e.message)}</span>`); } });
@@ -155,7 +162,7 @@
     const trait = (k, v, lo, hi) => `<div class="row"><span style="width:120px" class="muted">${k}</span><div class="bar acc" style="flex:1;max-width:240px"><i style="width:${Math.round(v * 100)}%"></i></div><span class="note">${v < 0.35 ? lo : v > 0.65 ? hi : '중간'}</span></div>`;
     const evals = (w.gm.evals || []).slice().reverse();
     const view = t.aiStrategyView;
-    return `${UI.head('구단주·목표', `구단주 ${esc(o.name)} — 성향은 프런트 오피스의 관찰에 기반한 평가입니다.`)}
+    return `${UI.head('구단주·목표', `구단주 ${esc(o.name)}${o.style && o.style !== 'random' && G.Profile ? ` (${esc(G.Profile.OWNER[o.style].label)})` : ''} — 성향은 프런트 오피스의 관찰에 기반한 평가입니다.`)}
       <div class="grid two">
         <section class="panel"><header><h3>구단주 성향</h3></header>
           ${trait('재정력', o.wealth, '제한적', '막강')}${trait('사치세 감수', o.taxTolerance, '회피', '감수')}${trait('우승 욕구', o.winDesire, '낮음', '강함')}${trait('인내심', o.patience, '조급', '장기적')}${trait('간섭 정도', o.meddling, '위임형', '간섭형')}

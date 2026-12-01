@@ -1,5 +1,6 @@
 [
   "core.js",
+  "profile.js",
   "seed-data.js",
   "real-ratings.js",
   "cba.js",

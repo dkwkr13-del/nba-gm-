@@ -18,14 +18,19 @@
   ];
 
   // Per-possession injury hazard for a player on the floor.
-  function hazard(world, p, energy) {
+  function hazard(world, p, energy) { const k = hazardConst(world, p); return hazardFrom(k, p, energy); }
+  // v0.31: the per-game constant part (age, proneness, medical staff) is computed once per game by the match engine;
+  // the multiplication order is unchanged, so results are bit-identical.
+  function hazardConst(world, p) {
     const age = p.age;
     const ageF = age < 24 ? 0.9 : age < 30 ? 1 : 1 + (age - 30) * 0.08;
+    const med = world.teams[p.tid] ? world.teams[p.tid].staff.medical : 3;
+    return { pre: 0.00021 * p.hidden.injuryProne * ageF, medF: 1.12 - med * 0.04 };
+  }
+  function hazardFrom(k, p, energy) {
     const loadF = 1 + Math.max(0, p.hidden.load - 60) / 80;
     const fatigueF = energy < 0.75 ? 1.35 : 1;
-    const med = world.teams[p.tid] ? world.teams[p.tid].staff.medical : 3;
-    const medF = 1.12 - med * 0.04;
-    return 0.00021 * p.hidden.injuryProne * ageF * loadF * fatigueF * medF;
+    return k.pre * loadF * fatigueF * k.medF;
   }
 
   function pickType(rng, p) {
@@ -77,5 +82,5 @@
     }
   }
 
-  G.Injury = { TYPES, hazard, injure, dailyRecovery };
+  G.Injury = { hazardConst, hazardFrom, TYPES, hazard, injure, dailyRecovery };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

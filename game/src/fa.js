@@ -11,7 +11,7 @@
   const AGENCIES = ['클러치 스포츠', 'CAA 바스켓볼', '와서먼', '엑셀 스포츠', '프라이오리티', '빈티지 스포츠', 'ASM', '에브리싱 스포츠', '레지던트', '디비전 원', '베이스라인', '타워 매니지먼트'];
   function agencyOf(p) { return Math.floor(G.hash01('agency', p.id) * AGENCIES.length); }
   function agencyName(p) { return AGENCIES[agencyOf(p)]; }
-  function agencyRel(world, p, tid) { const a = world.agencies && world.agencies[agencyOf(p)]; return (a && a[tid]) || 0; }
+  function agencyRel(world, p, tid) { const a = world.agencies && world.agencies[agencyOf(p)]; return clamp(((a && a[tid]) || 0) + (G.Profile ? G.Profile.agencyBase(world, tid) : 0), -5, 5); }
   function bumpAgency(world, p, tid, d) { world.agencies = world.agencies || {}; const k = agencyOf(p); const a = world.agencies[k] = world.agencies[k] || {}; a[tid] = clamp(Math.round(((a[tid] || 0) + d) * 10) / 10, -5, 5); }
   // Lockout (v0.28): while owners lock players out, no club may talk to or sign players and no trades are made.
   // When the lockout ends the moratorium follows (real 2011: freeze until Dec 8, then a compressed market).

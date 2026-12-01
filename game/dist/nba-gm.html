@@ -205,7 +205,8 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
 </style></head><body><div id="root"><p style="padding:24px">불러오는 중…</p></div><script>// Core utilities: seeded RNG with serializable state, IDs, ledger, helpers.
 (function (G) {
   'use strict';
-  const VERSION = { game: '0.30.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
+  const VERSION = { game: '0.31.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -234,11 +235,13 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     pick(arr) { return arr[Math.floor(this.next() * arr.length)]; }
     normal(mu = 0, sd = 1) { let u = 0, v = 0; while (u === 0) u = this.next(); while (v === 0) v = this.next(); return mu + sd * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
     weighted(items, wfn) {
-      let tot = 0; const ws = items.map(x => { const w = Math.max(0, wfn(x)); tot += w; return w; });
-      if (tot <= 0) return items[Math.floor(this.next() * items.length)];
+      // v0.31: reuses one buffer instead of allocating a weight array per call (same arithmetic, same results)
+      const n = items.length; let ws = WBUF; if (ws.length < n) ws = WBUF = new Float64Array(Math.max(n, ws.length * 2));
+      let tot = 0; for (let i = 0; i < n; i++) { const w = Math.max(0, wfn(items[i])); ws[i] = w; tot += w; }
+      if (tot <= 0) return items[Math.floor(this.next() * n)];
       let r = this.next() * tot;
-      for (let i = 0; i < items.length; i++) { r -= ws[i]; if (r <= 0) return items[i]; }
-      return items[items.length - 1];
+      for (let i = 0; i < n; i++) { r -= ws[i]; if (r <= 0) return items[i]; }
+      return items[n - 1];
     }
     shuffle(arr) { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(this.next() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; }
   }
@@ -297,6 +300,66 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   G.rngOf = rngOf; G.syncRng = syncRng;
   G.VERSION = VERSION; G.RNG = RNG; G.hash01 = hash01; G.hashNormal = hashNormal;
   G.util = { tuning, TUNING_PRESET, clamp, round, sum, avg, deepClone, fmtM, seasonLabel, nextId, ledger, news };
+})(globalThis.NBAGM = globalThis.NBAGM || {});
+
+;
+// New-game options (v0.31): the user's GM personality and career background, and the owner's type for the user's club.
+// Each choice has concrete mechanical effects (listed in the start screen); none of them touches game results directly.
+(function (G) {
+  'use strict';
+  const { clamp } = G.util;
+  const PERSONALITY = {
+    balanced: { label: '균형형', desc: '특별한 보정 없음.' },
+    analytics: { label: '분석형', desc: '우리 관측 오차 −12%. 분석형 AI 단장은 우리 제안을 더 의심합니다(기존 규칙).', sigma: 0.88 },
+    relationship: { label: '관계형', desc: '모든 단장과의 관계 +0.5, 에이전시 관계 +0.5로 시작. 관측 오차 +5%.', rel: 0.5, agency: 0.5, sigma: 1.05 },
+    developer: { label: '육성형', desc: '육성 프로그램 슬롯 +1. 구단주 인내심 +0.05.', devSlot: 1, patience: 0.05 },
+    dealmaker: { label: '딜메이커', desc: 'AI 구단의 트레이드 제안 전화 ×1.6, AI가 요구하는 마진 −0.5%p. 구단주 인내심 −0.05.', calls: 1.6, margin: -0.005, patience: -0.05 },
+  };
+  const CAREER = {
+    rookie: { label: '신인 GM', desc: '평판 기본값, 구단주 신뢰 55로 시작(기본 설정).', trust: 55 },
+    veteran: { label: '경력직 GM', desc: '다른 두 구단을 거친 경력. 평판 +8, 구단주 신뢰 60, 단장 관계 +0.3.', trust: 60, rep: 8, rel: 0.3, pastJobs: 2 },
+    formerPlayer: { label: '선수 출신', desc: '언론 호감 +10, 선수·에이전시 관계 +0.5, 구단주 신뢰 57.', trust: 57, media: 10, agency: 0.5 },
+    scout: { label: '스카우트 출신', desc: '유망주 관측 오차 −10%, 구단주 신뢰 55.', trust: 55, prospectSigma: 0.9 },
+  };
+  const OWNER = {
+    random: { label: '무작위', desc: '시장 규모에 따른 무작위 성향.' },
+    winNow: { label: '우승 지상주의', desc: '승리 욕구·사치세 감수 높음, 인내심 낮음.', set: { winDesire: 0.92, taxTolerance: 0.8, patience: 0.32, meddling: 0.5, wealth: 0.8 } },
+    frugal: { label: '절약형', desc: '사치세를 싫어하고 예산이 빠듯하지만 재건에는 관대.', set: { winDesire: 0.5, taxTolerance: 0.08, patience: 0.62, meddling: 0.4, wealth: 0.3 } },
+    patient: { label: '장기 계획형', desc: '인내심이 높고 간섭이 적음.', set: { winDesire: 0.55, taxTolerance: 0.45, patience: 0.9, meddling: 0.15 } },
+    meddler: { label: '간섭형', desc: '자주 지시하고 인내심이 낮음.', set: { winDesire: 0.7, taxTolerance: 0.5, patience: 0.35, meddling: 0.9 } },
+  };
+  function of(world) { const g = world.gm || {}; return { p: PERSONALITY[g.personality] || PERSONALITY.balanced, c: CAREER[g.career] || CAREER.rookie }; }
+  // modifiers used around the code base (all default to neutral)
+  function sigmaMult(world, observerTid, prospect) {
+    if (observerTid !== world.userTid) return 1;
+    const { p, c } = of(world);
+    return (p.sigma || 1) * (prospect ? (c.prospectSigma || 1) : 1);
+  }
+  function relBase(world) { const { p, c } = of(world); return (p.rel || 0) + (c.rel || 0); }
+  function agencyBase(world, tid) { if (tid !== world.userTid) return 0; const { p, c } = of(world); return (p.agency || 0) + (c.agency || 0); }
+  function devSlots(world, tid) { return tid === world.userTid ? (of(world).p.devSlot || 0) : 0; }
+  function callMult(world) { return of(world).p.calls || 1; }
+  function marginAdj(world, initiator) { return initiator === world.userTid ? (of(world).p.margin || 0) : 0; }
+  function repBonus(world) { return of(world).c.rep || 0; }
+  // apply at new game: owner preset, trust, media, a short past career for veterans
+  function apply(world, opts = {}) {
+    const g = world.gm;
+    g.personality = PERSONALITY[opts.gmPersonality] ? opts.gmPersonality : 'balanced';
+    g.career = CAREER[opts.gmCareer] ? opts.gmCareer : 'rookie';
+    const { p, c } = of(world);
+    g.ownerTrust = clamp(c.trust || g.ownerTrust, 0, 100);
+    if (c.media) g.media = clamp((g.media == null ? 50 : g.media) + c.media, 0, 100);
+    const t = world.teams[world.userTid];
+    const preset = OWNER[opts.ownerStyle];
+    if (t && t.owner && preset && preset.set) Object.assign(t.owner, preset.set);
+    if (t && t.owner) { t.owner.style = preset && preset.set ? opts.ownerStyle : 'random'; t.owner.patience = clamp(t.owner.patience + (p.patience || 0), 0.1, 0.95); }
+    if (c.pastJobs && !g.pastCareer) {
+      const others = Object.keys(world.teams).filter(x => x !== world.userTid);
+      g.pastCareer = Array.from({ length: c.pastJobs }, (_, i) => ({ tid: others[Math.floor(G.hash01('pastjob', world.seed, i) * others.length)], seasons: 3 + Math.floor(G.hash01('pastlen', world.seed, i) * 3), note: i === 0 ? '플레이오프 2회' : '리빌딩 완수' }));
+    }
+    return { personality: g.personality, career: g.career, owner: t && t.owner ? t.owner.style : 'random' };
+  }
+  G.Profile = { PERSONALITY, CAREER, OWNER, of, sigmaMult, relBase, agencyBase, devSlots, callMult, marginAdj, repBonus, apply };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -953,7 +1016,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const t = world.teams[observerTid];
     const scout = t ? t.staff.scouting : 3;
     const fog = { sharp: 0.7, normal: 1, foggy: 1.35 }[G.util.tuning(world).scout] || 1; // difficulty: scouting fog
-    const scoutF = (1.35 - scout * 0.12) * fog; // level 1 → 1.23, level 5 → 0.75 (× fog)
+    const scoutF = (1.35 - scout * 0.12) * fog * (G.Profile ? G.Profile.sigmaMult(world, observerTid, p.status === 'prospect') : 1); // level 1 → 1.23, level 5 → 0.75 (× fog × GM profile)
     if (p.status === 'prospect') {
       const focus = t && t.scoutFocus && t.scoutFocus[p.id] ? t.scoutFocus[p.id] : 0; // scouting trips/workouts on this player
       return clamp((7.5 - Math.min(4, focus) * 1.1) * scoutF * (G.Scouts && t ? G.Scouts.sigmaMult(world, observerTid, p) : 1), 1.6, 10);
@@ -1471,14 +1534,19 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   ];
 
   // Per-possession injury hazard for a player on the floor.
-  function hazard(world, p, energy) {
+  function hazard(world, p, energy) { const k = hazardConst(world, p); return hazardFrom(k, p, energy); }
+  // v0.31: the per-game constant part (age, proneness, medical staff) is computed once per game by the match engine;
+  // the multiplication order is unchanged, so results are bit-identical.
+  function hazardConst(world, p) {
     const age = p.age;
     const ageF = age < 24 ? 0.9 : age < 30 ? 1 : 1 + (age - 30) * 0.08;
+    const med = world.teams[p.tid] ? world.teams[p.tid].staff.medical : 3;
+    return { pre: 0.00021 * p.hidden.injuryProne * ageF, medF: 1.12 - med * 0.04 };
+  }
+  function hazardFrom(k, p, energy) {
     const loadF = 1 + Math.max(0, p.hidden.load - 60) / 80;
     const fatigueF = energy < 0.75 ? 1.35 : 1;
-    const med = world.teams[p.tid] ? world.teams[p.tid].staff.medical : 3;
-    const medF = 1.12 - med * 0.04;
-    return 0.00021 * p.hidden.injuryProne * ageF * loadF * fatigueF * medF;
+    return k.pre * loadF * fatigueF * k.medF;
   }
 
   function pickType(rng, p) {
@@ -1530,7 +1598,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     }
   }
 
-  G.Injury = { TYPES, hazard, injure, dailyRecovery };
+  G.Injury = { hazardConst, hazardFrom, TYPES, hazard, injure, dailyRecovery };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -1556,7 +1624,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       rim: (0.4 * a.layup + 0.25 * a.close + 0.2 * a.dunk + 0.15 * a.sdunk) * rust, mid: a.mid * rust, three: a.three * rust, ft: a.ft, post: Math.max(a.postc, a.hook) * rust,
       handle: (a.handle + a.biq) / 2, pass: a.pass, siq: a.siq, clutch: a.clutch, offball: a.offball,
       perD: c.perD * rust, intD: c.intD * rust, stl: a.stl, blk: a.blk, diq: a.diq, oreb: a.oreb, dreb: a.dreb, sta: a.sta, hus: a.hus, acc: a.acc,
-      tend: t, usage: t.usage, w, rating: coachEval, energy: 1, played: 0, fouls: 0, onFloor: false, target: 0, out: false,
+      tend: t, usage: t.usage, w, rating: coachEval, energy: 1, played: 0, fouls: 0, onFloor: false, target: 0, out: false, _k: 0, hz: G.Injury.hazardConst(world, p), // fixed shape (v0.31)
       s: { min: 0, pts: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, orb: 0, drb: 0, ast: 0, stl: 0, blk: 0, tov: 0, pf: 0, pm: 0, gs: 0 },
     };
   }
@@ -1627,7 +1695,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     // normalise to 240 minutes
     const tot = order.reduce((s, x) => s + x.target, 0);
     if (tot > 0) order.forEach(x => { x.target = x.target * (240 * 60) / tot; });
-    return { tid, coach, players: order, onFloor: order.slice(0, 5), pace: coach.pace, threeBias: coach.threeBias, scheme: coach.scheme };
+    return { tid, coach, players: order, onFloor: order.slice(0, 5), pace: coach.pace, threeBias: coach.threeBias, scheme: coach.scheme, score: 0, teamFouls: 0, qScores: null, timeouts: 7, viol: null, adj: null, star: null, lastSubT: null, _agg: null, _aggFor: null };
   }
 
   function eff(x) { return 0.9 + 0.1 * x.energy; }
@@ -1658,7 +1726,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
 
     function addMinutes(sec) {
       for (const S of sides) for (const x of S.onFloor) { x.played += sec; x.s.min += sec; x.energy = Math.max(0.35, x.energy - sec * (0.00042 * (1.45 - x.sta / 100))); x.p.hidden.load += sec / 60 * 0.08; }
-      for (const S of sides) for (const x of S.players) if (!x.onFloor) x.energy = Math.min(1, x.energy + sec * 0.0011);
+      for (const S of sides) for (const x of S.players) if (!x.onFloor && x.energy < 1) x.energy = Math.min(1, x.energy + sec * 0.0011); // at 1 the update is a no-op
     }
     function scoreUpdate(si, pts) {
       sides[si].score += pts;
@@ -1680,7 +1748,8 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       if (avail.length < 5) avail = S.players.slice();
       let cand;
       if (late) {
-        cand = avail.map(x => [x, x.rating * eff(x) - x.fouls * 0.5]).sort((a, b) => b[1] - a[1]).map(z => z[0]); // key computed once per player
+        for (const x of avail) x._k = x.rating * eff(x) - x.fouls * 0.5; // key computed once per player (no pair arrays; stable sort → same order)
+        cand = avail.slice().sort((a, b) => b._k - a._k);
       } else {
         const owed = x => {
           let o = x.target * horizon / totalTime - x.played;
@@ -1690,7 +1759,8 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
           if (blowout) o = x.starter ? -999 : o + 200 + (x.target < 600 ? 150 : 0);
           return o + (x.onFloor ? 45 : 0); // hysteresis keeps stints realistic
         };
-        cand = avail.map(x => [x, owed(x)]).sort((a, b) => b[1] - a[1]).map(z => z[0]);
+        for (const x of avail) x._k = owed(x);
+        cand = avail.slice().sort((a, b) => b._k - a._k);
       }
       let next = cand.slice(0, 5);
       // keep at least one ball handler on the floor
@@ -1702,6 +1772,13 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       S.onFloor = next;
     }
 
+    // v0.31: lineup aggregates are pure functions of who is on the floor: computed once per lineup, not per possession
+    function agg(S) {
+      if (S._aggFor === S.onFloor) return S._agg;
+      const f = S.onFloor;
+      const g = { rimProt: Math.max(...f.map(d => d.intD)), perDSum: f.reduce((s, d) => s + d.perD, 0), stlSum: f.reduce((s, d) => s + d.stl + d.perD * 0.5, 0), oreb: f.reduce((s, x) => s + x.oreb, 0), dreb: f.reduce((s, x) => s + x.dreb, 0), bestIntD: f.reduce((b, d) => d.intD > b.intD ? d : b, f[0]) };
+      S._agg = g; S._aggFor = f; return g;
+    }
     function pickShooter(O) {
       const D = O === H ? A : H; // a double team takes the ball out of the star's hands
       return rng.weighted(O.onFloor, x => x.usage * (0.75 + 0.25 * x.energy) * (x.fouls >= 5 ? 0.9 : 1) * (D.adj === 'double' && x === O.star ? 0.8 : 1));
@@ -1710,7 +1787,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     function shotType(x, O, D) {
       const t = x.tend;
       const tb = 0.8 + 0.36 * O.threeBias; // coach shifts the (already real) shot diet modestly
-      const rimProt = Math.max(...D.onFloor.map(d => d.intD));
+      const rimProt = agg(D).rimProt;
       const w3 = t.three * tb, wr = t.rim * (1 - (rimProt - 65) / 200), wm = t.mid * (1.1 - 0.3 * O.threeBias), wp = t.post * (x.big ? 1 : 0.5);
       const r = rng.next() * (w3 + wr + wm + wp);
       if (r < w3) return '3'; if (r < w3 + wr) return 'rim'; if (r < w3 + wr + wm) return 'mid'; return 'post';
@@ -1726,7 +1803,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
 
     function rebound(oi, shotKind) {
       const O = sides[oi], D = sides[1 - oi];
-      const oR = O.onFloor.reduce((s, x) => s + x.oreb, 0) / 5, dR = D.onFloor.reduce((s, x) => s + x.dreb, 0) / 5;
+      const oR = agg(O).oreb / 5, dR = agg(D).dreb / 5;
       const pOff = clamp(0.255 + (oR - dR) * 0.0045 + (shotKind === '3' ? 0.015 : 0), 0.12, 0.42);
       if (rng.chance(pOff)) {
         const r = rng.weighted(O.onFloor, x => Math.pow(x.w.orb + 1, 1.8));
@@ -1771,7 +1848,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       const shooter = pickShooter(O);
       // Turnover
       const handler = rng.chance(0.55) ? shooter : rng.weighted(O.onFloor, x => x.usage * x.w.tov);
-      const dStl = D.onFloor.reduce((s, d) => s + d.stl + d.perD * 0.5, 0) / 7.5;
+      const dStl = agg(D).stlSum / 7.5;
       const dbl = D.adj === 'double' && shooter === O.star;
       const pTo = clamp(0.126 * Math.pow(handler.w.tov / 12, 0.6) * (1 + (66 - handler.handle) / 120) * (1 + (dStl - 60) / 160) * (D.scheme === 'aggressive' ? 1.06 : 1) * (dbl ? 1.1 : 1), 0.07, 0.24);
       if (rng.chance(pTo)) {
@@ -1792,8 +1869,8 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       const kind = shotType(shooter, O, D);
       const ix = O.onFloor.indexOf(shooter);
       const matchup = D.onFloor[ix] || D.onFloor[0];
-      const teamPerD = D.onFloor.reduce((s, d) => s + d.perD, 0) / 5;
-      const rimProt = Math.max(...D.onFloor.map(d => d.intD));
+      const teamPerD = agg(D).perDSum / 5;
+      const rimProt = agg(D).rimProt;
       const e = eff(shooter), me = eff(matchup);
       const contest = (0.6 * matchup.perD * me + 0.4 * teamPerD);
       const ha = oi === 0 ? homeAdv : -homeAdv;
@@ -1810,7 +1887,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       pMake = clamp(pMake + ha + clutchAdj + siqAdj + (LT.off || 0) + (kind === '3' ? (LT.threeLine || 0) : 0), 0.12, 0.85); // league rules
       const fouled = rng.chance(foulP);
       if (fouled) {
-        const f = kind === 'rim' && rng.chance(0.5) ? D.onFloor.reduce((b, d) => d.intD > b.intD ? d : b, D.onFloor[0]) : matchup;
+        const f = kind === 'rim' && rng.chance(0.5) ? agg(D).bestIntD : matchup;
         f.fouls++; f.s.pf++; D.teamFouls++;
         if (f.fouls >= 6) f.out = 'foul';
       }
@@ -1852,7 +1929,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
         possessions++;
         // Injury hazard for players on the floor
         for (const S of sides) for (const x of S.onFloor) {
-          if (!x.out && rng.chance(G.Injury.hazard(world, x.p, x.energy))) { x.out = 'inj'; injuryEvents.push(x); }
+          if (!x.out && rng.chance(G.Injury.hazardFrom(x.hz, x.p, x.energy))) { x.out = 'inj'; injuryEvents.push(x); }
         }
         for (const S of sides) if (S.onFloor.some(x => x.out)) subs(S, true);
         if (possessions > 600) break;
@@ -2715,7 +2792,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   const PLAN_COST = 0.75e6;
   const DevProgram = {
     PLAN_COST,
-    slots(world, tid) { const t = world.teams[tid]; return t ? (t.staff.development || 2) + 1 : 0; },
+    slots(world, tid) { const t = world.teams[tid]; return t ? (t.staff.development || 2) + 1 + (G.Profile ? G.Profile.devSlots(world, tid) : 0) : 0; },
     plans(world, tid) { return (world.teamRoster[tid] || []).map(id => world.players[id]).filter(p => p.devFocus === world.season); },
     mentor(world, tid) { return (world.teamRoster[tid] || []).map(id => world.players[id]).find(p => p.mentor === world.season) || null; },
     locked(world) { return (world.phase === 'regular' && world.calendar && world.day > world.calendar.tradeDeadline) || ['playin', 'playoffs', 'draft'].includes(world.phase); },
@@ -2776,7 +2853,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   const AGENCIES = ['클러치 스포츠', 'CAA 바스켓볼', '와서먼', '엑셀 스포츠', '프라이오리티', '빈티지 스포츠', 'ASM', '에브리싱 스포츠', '레지던트', '디비전 원', '베이스라인', '타워 매니지먼트'];
   function agencyOf(p) { return Math.floor(G.hash01('agency', p.id) * AGENCIES.length); }
   function agencyName(p) { return AGENCIES[agencyOf(p)]; }
-  function agencyRel(world, p, tid) { const a = world.agencies && world.agencies[agencyOf(p)]; return (a && a[tid]) || 0; }
+  function agencyRel(world, p, tid) { const a = world.agencies && world.agencies[agencyOf(p)]; return clamp(((a && a[tid]) || 0) + (G.Profile ? G.Profile.agencyBase(world, tid) : 0), -5, 5); }
   function bumpAgency(world, p, tid, d) { world.agencies = world.agencies || {}; const k = agencyOf(p); const a = world.agencies[k] = world.agencies[k] || {}; a[tid] = clamp(Math.round(((a[tid] || 0) + d) * 10) / 10, -5, 5); }
   // Lockout (v0.28): while owners lock players out, no club may talk to or sign players and no trades are made.
   // When the lockout ends the moratorium follows (real 2011: freeze until Dec 8, then a compressed market).
@@ -6760,7 +6837,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     if (world.phase !== 'regular') return;
     if (world.day <= world.calendar.tradeDeadline) {
       if (rng.chance(world.day > world.calendar.tradeDeadline - 10 ? 0.9 : 0.6)) G.Trade.aiMarket(world, world.day > world.calendar.tradeDeadline - 10 ? 5 : 3); // v0.24 balance: real volume ≈ 40–60 trades/yr
-      if (rng.chance(0.03) && !Object.values(world.trades).some(t => t.status === 'awaiting-user')) G.Trade.aiOfferToUser(world);
+      if (rng.chance(0.03 * (G.Profile ? G.Profile.callMult(world) : 1)) && !Object.values(world.trades).some(t => t.status === 'awaiting-user')) G.Trade.aiOfferToUser(world);
     }
     if (world.day % 20 === 10) for (const tid of Object.keys(world.teams)) assessStrategy(world, tid);
     if (G.Market) G.Market.daily(world);
@@ -6926,7 +7003,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const gpa = wsum ? gsum / wsum : 2;
     const fired = (g.jobs || []).filter(j => j.reason).length;
     const seasons = (g.evals || []).length;
-    const parts = { base: 50, cards: Math.round((gpa - 2) * 12), titles: (g.record.titles || 0) * 6, playoffs: Math.round((g.record.playoffs || 0) * 1.5), exp: Math.min(5, Math.round(seasons * 0.5)), fired: -6 * fired, scenario: g.scenarioBonus || 0 };
+    const parts = { base: 50 + (G.Profile ? G.Profile.repBonus(world) : 0), cards: Math.round((gpa - 2) * 12), titles: (g.record.titles || 0) * 6, playoffs: Math.round((g.record.playoffs || 0) * 1.5), exp: Math.min(5, Math.round(seasons * 0.5)), fired: -6 * fired, scenario: g.scenarioBonus || 0 };
     const v = clamp(Object.values(parts).reduce((a, b) => a + b, 0), 5, 95);
     return { value: v, parts, gpa: +gpa.toFixed(2), label: v >= 75 ? '리그 최고 수준' : v >= 60 ? '유능한 GM' : v >= 45 ? '평범' : v >= 30 ? '검증 필요' : '기피 대상' };
   }
@@ -6961,7 +7038,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
       const tone = g.risk >= 0.65 ? '공격적' : g.risk <= 0.35 ? '보수적' : '균형형';
       return { key: g.philosophy, tone, label: `${tone} · ${PHIL_KO[g.philosophy] || g.philosophy}`, risk: g.risk, skill: g.skill };
     },
-    rel(world, tid) { const t = world.teams[tid]; const base = clamp((reputation(world).value - 50) / 25, -2, 2) * 0.5; return clamp((t && t.relations ? (t.relations[world.userTid] || 0) : 0) + base, -5, 5); }, // reputation gives every GM a starting impression of us
+    rel(world, tid) { const t = world.teams[tid]; const base = clamp((reputation(world).value - 50) / 25, -2, 2) * 0.5 + (G.Profile ? G.Profile.relBase(world) : 0); return clamp((t && t.relations ? (t.relations[world.userTid] || 0) : 0) + base, -5, 5); }, // reputation gives every GM a starting impression of us
     log(world, tid, kind, note, delta = 0) {
       const t = world.teams[tid]; if (!t || tid === world.userTid) return;
       t.relations = t.relations || {};
@@ -6978,7 +7055,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     // extra acceptance margin a GM demands (positive = harder to deal with)
     margin(world, tid, initiator) {
       const g = GMNet.gm(world, tid); if (!g) return 0;
-      return (0.5 - g.risk) * 0.02 + (g.philosophy === 'analytics' && initiator === world.userTid ? 0.006 : 0);
+      return (0.5 - g.risk) * 0.02 + (g.philosophy === 'analytics' && initiator === world.userTid ? 0.006 : 0) + (G.Profile ? G.Profile.marginAdj(world, initiator) : 0);
     },
     pickWeighted(list, wfn, h) { const ws = list.map(wfn), tot = ws.reduce((a, b) => a + b, 0); let x = h * tot; for (let i = 0; i < list.length; i++) { x -= ws[i]; if (x <= 0) return list[i]; } return list[list.length - 1]; },
   };
@@ -8118,6 +8195,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   function newGame(opts) {
     if (opts.scenario && G.Scenario) Object.assign(opts, G.Scenario.prepare(opts.scenario, opts.mode));
     const w = opts.mode === 'fictional' ? G.World.createFictionalWorld(opts) : G.World.createRealWorld(opts);
+    if (G.Profile) G.Profile.apply(w, opts); // GM personality / career / owner type (v0.31)
     if (opts.expansionCity && G.Franchise) G.Franchise.startAsExpansion(w, opts.expansionCity);
     if (G.Guide) G.Guide.ensure(w);
     if (G.Mail) { G.Mail.box(w); G.Mail.send(w, { cat: 'owner', from: { name: w.teams[w.userTid].owner.name, role: '구단주' }, subject: '부임을 환영합니다', important: true, body: [`${w.teams[w.userTid].name}의 새 GM이 된 것을 환영하오.`, '구단 운영에 관한 보고와 요청은 이 수신함으로 오갈 것이오. 시즌 목표는 곧 따로 보내겠소.'], action: { a: 'nav', v: 'owner', label: '구단주·목표' } }); if (G.Guide) G.Guide.welcomeLetter(w); G.Mail.sync(w); }
@@ -8354,6 +8432,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
           <label class="f">GM 이름<input type="text" id="gmName" data-bind="start.gmName" data-lazy="1" value="${esc(st.gmName)}" placeholder="플레이어 GM"></label>
           <label class="f">시뮬레이션 시드<input type="text" id="seed" data-bind="start.seed" data-lazy="1" value="${esc(st.seed)}" placeholder="비우면 무작위"></label>
         </div>
+        ${profileOptions(st)}
         ${st.mode === 'real' ? `<div class="callout warn">실제 데이터 모드는 업로드된 이전 프로젝트 자료(2026-02-28 기준 로스터·계약·픽)를 사용합니다. 공식 데이터로 재검증되지 않았고, 대부분의 선수 능력치는 연봉·나이·드래프트 순위로 만든 게임용 추정치입니다. 2025-26 시즌은 이 로스터로 처음부터 다시 진행하는 가상 시즌입니다.</div>` : ''}
         <div class="row"><label class="f"><span><input type="checkbox" data-bind="start.expansion" ${st.expansion ? 'checked' : ''}> 확장팀 GM으로 시작 (가상 신생 구단, 확장 드래프트로 로스터 구성)</span></label>
           ${st.expansion ? `<label class="f">연고 도시<select data-bind="start.expCity">${G.League.CITY_POOL.map(c => `<option value="${c.abbr}" ${st.expCity === c.abbr ? 'selected' : ''}>${c.city} ${c.nick} (시장 ${c.market}/5, ${c.conf === 'East' ? '동부' : '서부'})</option>`).join('')}</select></label>` : ''}</div>
@@ -8361,17 +8440,23 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
         <div class="row end"><button class="btn pri" data-a="start-game">${st.expansion ? `${esc((G.League.CITY_POOL.find(c => c.abbr === (st.expCity || 'SEA')) || {}).city || '')} 확장팀 GM으로 시작` : `${esc(teams.find(t => t.tid === st.tid).name)} GM으로 시작`}</button></div>
       </section></div>`;
   };
+  function profileOptions(st) {
+    const Pf = G.Profile; st.gmPersonality = st.gmPersonality || 'balanced'; st.gmCareer = st.gmCareer || 'rookie'; st.ownerStyle = st.ownerStyle || 'random';
+    const sel = (key, label, map) => `<label class="f">${label}<select data-bind="start.${key}">${Object.entries(map).map(([k, v]) => `<option value="${k}" ${st[key] === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select><span class="note">${esc(map[st[key]].desc)}</span></label>`;
+    return `<div class="grid">${sel('gmPersonality', 'GM 성향', Pf.PERSONALITY)}${sel('gmCareer', 'GM 경력', Pf.CAREER)}${sel('ownerStyle', '구단주 성향', Pf.OWNER)}</div>`;
+  }
+  const profOpts = st => ({ gmPersonality: st.gmPersonality, gmCareer: st.gmCareer, ownerStyle: st.ownerStyle });
   UI.on('start-mode', d => { S.start.mode = d.v; UI.render(); });
   UI.on('start-scenario', d => {
     const st = S.start; const seed = st.seed || String(Math.floor(Math.random() * 1e9));
-    const w = G.Game.newGame({ seed, userTid: st.tid, mode: st.mode, difficulty: st.difficulty, gmName: st.gmName || '플레이어 GM', created: new Date().toISOString(), scenario: d.v });
+    const w = G.Game.newGame({ seed, userTid: st.tid, mode: st.mode, difficulty: st.difficulty, gmName: st.gmName || '플레이어 GM', created: new Date().toISOString(), scenario: d.v, ...profOpts(st) });
     UI.setWorld(w); S.view = G.Scenario.SCEN[d.v].expansion ? 'draft' : 'mail'; UI.render(); UI.autosave();
   });
   UI.on('start-team', d => { S.start.tid = d.v; UI.render(); });
   UI.on('start-game', () => {
     const st = S.start;
     const seed = st.seed || String(Math.floor(Math.random() * 1e9));
-    const w = G.Game.newGame({ seed, userTid: st.tid, mode: st.mode, difficulty: st.difficulty, gmName: st.gmName || '플레이어 GM', created: new Date().toISOString(), expansionCity: st.expansion ? (st.expCity || 'SEA') : null });
+    const w = G.Game.newGame({ seed, userTid: st.tid, mode: st.mode, difficulty: st.difficulty, gmName: st.gmName || '플레이어 GM', created: new Date().toISOString(), expansionCity: st.expansion ? (st.expCity || 'SEA') : null, ...profOpts(st) });
     UI.setWorld(w); S.view = st.expansion ? 'draft' : 'home'; UI.render(); UI.autosave();
   });
   UI.on('load-slot', async d => { try { const w = await G.Save.loadSlot(d.slot); const warn = w._restoredFrom ? `손상 감지(${w._loadError}) — 백업에서 복구했습니다` : ''; delete w._restoredFrom; delete w._loadError; UI.setWorld(w); S.view = 'home'; UI.render(); UI.toast(warn ? `<span class="err">${esc(warn)}</span>` : '불러오기 완료'); } catch (e) { UI.toast(`<span class="err">불러오기 실패: ${esc(e.message)}</span>`); } });
@@ -8484,7 +8569,7 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
     const trait = (k, v, lo, hi) => `<div class="row"><span style="width:120px" class="muted">${k}</span><div class="bar acc" style="flex:1;max-width:240px"><i style="width:${Math.round(v * 100)}%"></i></div><span class="note">${v < 0.35 ? lo : v > 0.65 ? hi : '중간'}</span></div>`;
     const evals = (w.gm.evals || []).slice().reverse();
     const view = t.aiStrategyView;
-    return `${UI.head('구단주·목표', `구단주 ${esc(o.name)} — 성향은 프런트 오피스의 관찰에 기반한 평가입니다.`)}
+    return `${UI.head('구단주·목표', `구단주 ${esc(o.name)}${o.style && o.style !== 'random' && G.Profile ? ` (${esc(G.Profile.OWNER[o.style].label)})` : ''} — 성향은 프런트 오피스의 관찰에 기반한 평가입니다.`)}
       <div class="grid two">
         <section class="panel"><header><h3>구단주 성향</h3></header>
           ${trait('재정력', o.wealth, '제한적', '막강')}${trait('사치세 감수', o.taxTolerance, '회피', '감수')}${trait('우승 욕구', o.winDesire, '낮음', '강함')}${trait('인내심', o.patience, '조급', '장기적')}${trait('간섭 정도', o.meddling, '위임형', '간섭형')}
@@ -9471,7 +9556,9 @@ td.name button:hover, .link:hover { color: var(--accent); text-decoration: under
   V.career = w => {
     const g = w.gm;
     const offers = w.jobOffers || [];
-    return `${UI.head('GM 커리어', `${esc(g.name)} · 성향 ${esc(g.personality)}`)}
+    const pf = G.Profile ? G.Profile.of(w) : null;
+    return `${UI.head('GM 커리어', `${esc(g.name)} · ${pf ? `${esc(pf.p.label)} · ${esc(pf.c.label)}` : esc(g.personality)}`)}
+      ${pf ? `<section class="panel"><header><h3>GM 프로필</h3></header><p><b>${esc(pf.p.label)}</b> — ${esc(pf.p.desc)}</p><p><b>${esc(pf.c.label)}</b> — ${esc(pf.c.desc)}</p>${(g.pastCareer || []).length ? `<p class="note">이전 경력: ${g.pastCareer.map(j => `${esc(UI.tname(j.tid))} ${j.seasons}시즌(${esc(j.note)})`).join(' · ')}</p>` : ''}</section>` : ''}
       ${g.fired && offers.length ? `<section class="panel"><header><h3>GM 제안</h3></header><p>경질 이후 다음 구단들이 면접을 제안했습니다.</p><div class="row">${offers.map(tid => `<button class="btn pri" data-a="take-job" data-v="${tid}">${esc(UI.tname(tid))} (${UI.record(tid)})</button>`).join('')}</div><p class="note">휴식(무직 상태로 시즌 관전)은 아직 지원되지 않습니다.</p></section>` : ''}
       ${(() => { const R = G.Owner.reputation(w); return `<section class="panel"><header><h3>GM 평판 · ${R.value}/100</h3><span class="chip ${R.value >= 60 ? 'good' : R.value < 35 ? 'bad' : ''}">${esc(R.label)}</span></header><p class="note">기본 50 · 성적표(최근 5시즌 가중 평점 ${R.gpa}) ${R.parts.cards >= 0 ? '+' : ''}${R.parts.cards} · 우승 +${R.parts.titles} · 플레이오프 +${R.parts.playoffs} · 경력 +${R.parts.exp}${R.parts.fired ? ` · 경질 ${R.parts.fired}` : ''}</p><p class="note">평판은 경질 뒤 받는 제안의 수(1~5곳)와 구단 수준, 새 구단주의 첫 신뢰, 다른 단장의 첫인상(관계 ±1), FA 에이전트의 판단에 반영됩니다.</p></section>`; })()}
       <div class="kpis"><div class="kpi"><div class="k">통산 정규시즌</div><div class="v">${g.record.w}-${g.record.l}</div></div><div class="kpi"><div class="k">플레이오프 진출</div><div class="v">${g.record.playoffs}</div></div><div class="kpi"><div class="k">우승</div><div class="v">${g.record.titles}</div></div><div class="kpi"><div class="k">트레이드</div><div class="v">${g.trades}</div></div><div class="kpi"><div class="k">FA 계약</div><div class="v">${g.signings}</div></div><div class="kpi"><div class="k">구단주 신뢰</div><div class="v">${g.ownerTrust}</div></div></div>

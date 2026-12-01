@@ -50,7 +50,7 @@
     if (world.phase !== 'regular') return;
     if (world.day <= world.calendar.tradeDeadline) {
       if (rng.chance(world.day > world.calendar.tradeDeadline - 10 ? 0.9 : 0.6)) G.Trade.aiMarket(world, world.day > world.calendar.tradeDeadline - 10 ? 5 : 3); // v0.24 balance: real volume ≈ 40–60 trades/yr
-      if (rng.chance(0.03) && !Object.values(world.trades).some(t => t.status === 'awaiting-user')) G.Trade.aiOfferToUser(world);
+      if (rng.chance(0.03 * (G.Profile ? G.Profile.callMult(world) : 1)) && !Object.values(world.trades).some(t => t.status === 'awaiting-user')) G.Trade.aiOfferToUser(world);
     }
     if (world.day % 20 === 10) for (const tid of Object.keys(world.teams)) assessStrategy(world, tid);
     if (G.Market) G.Market.daily(world);
@@ -216,7 +216,7 @@
     const gpa = wsum ? gsum / wsum : 2;
     const fired = (g.jobs || []).filter(j => j.reason).length;
     const seasons = (g.evals || []).length;
-    const parts = { base: 50, cards: Math.round((gpa - 2) * 12), titles: (g.record.titles || 0) * 6, playoffs: Math.round((g.record.playoffs || 0) * 1.5), exp: Math.min(5, Math.round(seasons * 0.5)), fired: -6 * fired, scenario: g.scenarioBonus || 0 };
+    const parts = { base: 50 + (G.Profile ? G.Profile.repBonus(world) : 0), cards: Math.round((gpa - 2) * 12), titles: (g.record.titles || 0) * 6, playoffs: Math.round((g.record.playoffs || 0) * 1.5), exp: Math.min(5, Math.round(seasons * 0.5)), fired: -6 * fired, scenario: g.scenarioBonus || 0 };
     const v = clamp(Object.values(parts).reduce((a, b) => a + b, 0), 5, 95);
     return { value: v, parts, gpa: +gpa.toFixed(2), label: v >= 75 ? '리그 최고 수준' : v >= 60 ? '유능한 GM' : v >= 45 ? '평범' : v >= 30 ? '검증 필요' : '기피 대상' };
   }
@@ -251,7 +251,7 @@
       const tone = g.risk >= 0.65 ? '공격적' : g.risk <= 0.35 ? '보수적' : '균형형';
       return { key: g.philosophy, tone, label: `${tone} · ${PHIL_KO[g.philosophy] || g.philosophy}`, risk: g.risk, skill: g.skill };
     },
-    rel(world, tid) { const t = world.teams[tid]; const base = clamp((reputation(world).value - 50) / 25, -2, 2) * 0.5; return clamp((t && t.relations ? (t.relations[world.userTid] || 0) : 0) + base, -5, 5); }, // reputation gives every GM a starting impression of us
+    rel(world, tid) { const t = world.teams[tid]; const base = clamp((reputation(world).value - 50) / 25, -2, 2) * 0.5 + (G.Profile ? G.Profile.relBase(world) : 0); return clamp((t && t.relations ? (t.relations[world.userTid] || 0) : 0) + base, -5, 5); }, // reputation gives every GM a starting impression of us
     log(world, tid, kind, note, delta = 0) {
       const t = world.teams[tid]; if (!t || tid === world.userTid) return;
       t.relations = t.relations || {};
@@ -268,7 +268,7 @@
     // extra acceptance margin a GM demands (positive = harder to deal with)
     margin(world, tid, initiator) {
       const g = GMNet.gm(world, tid); if (!g) return 0;
-      return (0.5 - g.risk) * 0.02 + (g.philosophy === 'analytics' && initiator === world.userTid ? 0.006 : 0);
+      return (0.5 - g.risk) * 0.02 + (g.philosophy === 'analytics' && initiator === world.userTid ? 0.006 : 0) + (G.Profile ? G.Profile.marginAdj(world, initiator) : 0);
     },
     pickWeighted(list, wfn, h) { const ws = list.map(wfn), tot = ws.reduce((a, b) => a + b, 0); let x = h * tot; for (let i = 0; i < list.length; i++) { x -= ws[i]; if (x <= 0) return list[i]; } return list[list.length - 1]; },
   };
