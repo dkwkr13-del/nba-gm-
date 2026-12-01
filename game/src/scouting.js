@@ -35,6 +35,10 @@
 
   function obsOvr(world, observerTid, p) {
     if (!p.attrs) return trueOvr(p);
+    if (G.Value && G.Value.memo && world.players[p.id] === p) return G.Value.memo(`oo|${observerTid}|${p.id}`, () => obsOvrRaw(world, observerTid, p));
+    return obsOvrRaw(world, observerTid, p);
+  }
+  function obsOvrRaw(world, observerTid, p) {
     const s = sigma(world, observerTid, p);
     // Persistent team bias (an organisation's taste) + epoch noise
     const bias = G.hashNormal('bias', observerTid, p.id) * s * 0.55 + G.hashNormal('ep', observerTid, p.id, epoch(world)) * s * 0.45;

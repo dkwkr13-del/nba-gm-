@@ -11,7 +11,7 @@ function test(name, fn) {
   catch (e) { results.push({ name, ok: false, info: e.message + (process.env.STACK ? '\n' + e.stack : ''), ms: Date.now() - t0 }); }
 }
 const asyncTests = [];
-function testAsync(name, fn) { asyncTests.push({ name, fn }); }
+function testAsync(name, fn) { if (process.env.ONLY && !name.includes(process.env.ONLY)) return; asyncTests.push({ name, fn }); }
 function assert(c, msg) { if (!c) throw new Error(msg); }
 const newWorld = (seed = 't1', tid = 'BOS', mode = 'real') => { const w = G.Game.newGame({ seed, userTid: tid, mode }); w.settings.notify = { injuries: false, offers: false, owner: false, draft: false }; w.settings.autoDraftUser = true; return w; };
 const startSeason = w => { G.AI.fillRoster(w, w.userTid, 14); G.AI.trimRoster(w, w.userTid, 15); const r = G.Game.startRegularSeason(w); assert(r.ok, 'season start failed: ' + (r.errors || []).join()); };
@@ -755,6 +755,34 @@ test('Save v2: compact codec round-trips exactly; a v1 save (keyed stats) migrat
   assert(JSON.stringify(m.players[pid].stats) === JSON.stringify(w.players[pid].stats), 'migrated stats differ');
   assert(v2.length < v1.length * 0.97, `codec not smaller (${v2.length} vs ${v1.length})`);
   return `v1 ${(v1.length / 1e6).toFixed(2)}MB → v2 ${(v2.length / 1e6).toFixed(2)}MB`;
+});
+
+testAsync('Save safety: checksum + read-back verify, ~bak on overwrite, corrupted slot restores from backup, auto-save milestones, snapshots, branch lineage, safe import', async () => {
+  const S = G.Save;
+  const w = newWorld('safe', 'BOS'); startSeason(w); G.Game.advance(w, { days: 3 });
+  const r1 = await S.saveSlot('slot1', w); assert(r1.ok, 'save 1');
+  const day1 = w.day; G.Game.advance(w, { days: 4 });
+  const r2 = await S.saveSlot('slot1', w); assert(r2.ok, 'save 2');
+  const bak = await S.getRec('slot1~bak'); assert(bak && bak.backupOf === 'slot1', 'no backup on overwrite');
+  assert((await S.loadSlot('slot1~bak')).day === day1, 'backup is not the previous state');
+  // corrupt the current record → load falls back to the backup and says so
+  const rec = await S.getRec('slot1'); const txt = rec.gz ? await S.gunzip(rec.data) : rec.data;
+  rec.gz = false; rec.data = txt.replace('"season"', '"seasoX"');
+  const back = await S.loadSlot('slot1'); assert(back._restoredFrom === 'slot1~bak' && back.day === day1, 'corruption not detected / no fallback');
+  // auto-save milestones: crossing the deadline keeps the previous part of the season
+  await S.saveSlot('auto', w, '자동 저장');
+  while (w.day <= w.calendar.tradeDeadline) G.Game.advance(w, { days: 10 });
+  await S.saveSlot('auto', w, '자동 저장');
+  const list = await S.listSlots(); assert(list.some(x => x.slot === `auto@${w.season}-reg`), 'milestone auto-save missing: ' + list.map(x => x.slot).join(','));
+  // snapshot + branch lineage
+  const sn = await S.snapshot(w); assert(sn.ok && (await S.listSlots()).some(x => x.slot === sn.id), 'snapshot');
+  const br = await S.branch(w, '탱킹 루트'); assert(br.ok && w.saveMeta.branch === '탱킹 루트' && w.saveMeta.parent === 'slot1', 'branch lineage ' + JSON.stringify(w.saveMeta));
+  const wb = await S.loadSlot('branch:탱킹 루트'); assert(wb.saveMeta.branch === '탱킹 루트' && wb.saveMeta.forkedAt, 'branch meta lost');
+  // safe import: garbage is refused; a good file is accepted and the current game is kept aside first
+  const bad = await S.safeImport('{"not":"a save"}', w); assert(!bad.ok, 'garbage import accepted');
+  const good = await S.safeImport(S.serialize(wb), w); assert(good.ok && good.safety === 'pre-import' && (await S.getRec('pre-import')), 'safe import');
+  for (const x of await S.listSlots()) await S.deleteSlot(x.slot);
+  return `backup + checksum fallback ok; milestones ${list.filter(x => String(x.slot).startsWith('auto@')).length}; branch '${wb.saveMeta.branch}' from ${w.saveMeta.parent}`;
 });
 
 testAsync('Save gzip: compressed slot data round-trips and is ≥4x smaller', async () => {
@@ -1822,6 +1850,17 @@ test('Pro scouts: a scout assigned to pro coverage narrows and tilts how the clu
   assert(rep.length >= 1, 'no scout report letter');
   const names = rep.map(m => m.subject); assert(new Set(names).size === names.length, 'duplicate reports');
   return `σ ${s0.toFixed(2)} → ${s1.toFixed(2)}, ${p.name} observed ${o0.toFixed(1)} → ${o1.toFixed(1)} with a size-loving pro scout; ${rep.length} report letter(s): ${rep[0].subject}`;
+});
+
+
+test('Determinism: batch caches return identical results; a played season leaves the shared source data untouched; two new games from one seed match', () => {
+  const crypto = require('crypto'); const H = w => crypto.createHash('md5').update(G.Save.serialize(w)).digest('hex');
+  const seed0 = JSON.stringify([G.SEED.teams.map(t => t.players.map(p => p.contract)), G.League.CBA_2023]);
+  const run = noCache => { G.Value.noCache = noCache; const w = newWorld('detx'); startSeason(w); while (w.day <= w.calendar.tradeDeadline + 2) G.Game.advance(w, { days: 6 }); G.Value.noCache = false; return w; };
+  const a = run(true), b = run(false);
+  assert(H(a) === H(b), 'cache changed the simulation');
+  assert(JSON.stringify([G.SEED.teams.map(t => t.players.map(p => p.contract)), G.League.CBA_2023]) === seed0, 'a game mutated the shared source data');
+  return `deadline-season hash identical with/without cache (${a.ledger.filter(e => e.kind === 'trade').length} trades); source data untouched`;
 });
 
 let pass = 0;

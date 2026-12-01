@@ -248,6 +248,10 @@
   }
 
   function execute(world, t, opts = {}) {
+    if (G.Value.clearBatch) G.Value.clearBatch();
+    try { return executeRaw(world, t, opts); } finally { if (G.Value.clearBatch) G.Value.clearBatch(); }
+  }
+  function executeRaw(world, t, opts = {}) {
     const snap = snapshot(world, t);
     const pre = CBA.validateTrade(world, t).report; // TPE / kicker / hard-cap effects are computed on the pre-trade state
     const cbaNotes = [];
@@ -339,7 +343,8 @@
   }
 
   // ---- AI ↔ AI market (candidate filter → value/fit → legality; bounded search)
-  function aiMarket(world, attempts = 1) {
+  function aiMarket(world, attempts = 1) { return G.Value.batch ? G.Value.batch(() => aiMarketRaw(world, attempts)) : aiMarketRaw(world, attempts); }
+  function aiMarketRaw(world, attempts = 1) {
     const rng = G.rngOf(world);
     const tids = Object.keys(world.teams).filter(t => t !== world.userTid);
     let done = 0;

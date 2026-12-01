@@ -36,8 +36,20 @@
     return o;
   }
 
+  // ---- v0.30 batch cache: inside an AI market pass nothing but executed trades changes rosters/contracts, so player
+  // values, team ratings and observed ratings can be reused until a trade executes (Trade.execute clears it). Values are
+  // identical to uncached ones (checked by a determinism test with the cache off).
+  let BC = null, depth = 0;
+  function batch(fn) { if (!depth) BC = new Map(); depth++; try { return fn(); } finally { depth--; if (!depth) BC = null; } }
+  function clearBatch() { if (BC) BC.clear(); }
+  function inBatch() { return !!BC && !G.Value.noCache; }
+  function memo(key, fn) { if (!BC || G.Value.noCache || (G.Value.skip && G.Value.skip.test(key))) return fn(); if (BC.has(key)) return BC.get(key); const v = fn(); BC.set(key, v); return v; }
   // Team-specific player value in "cap-share units" (1.0 ≈ one full cap of surplus over a season).
   function playerValue(world, tid, p, opts = {}) {
+    if (BC && world.players[p.id] === p) return memo(`pv|${tid}|${p.id}|${opts.strategy || ''}|${opts.trueView ? 1 : 0}|${opts.taxAware === false ? 0 : 1}|${opts.ignoreSalary ? 1 : 0}`, () => playerValueRaw(world, tid, p, opts));
+    return playerValueRaw(world, tid, p, opts);
+  }
+  function playerValueRaw(world, tid, p, opts = {}) {
     const team = world.teams[tid];
     const strat = opts.strategy || (team ? team.strategy : 'retool');
     const obs = opts.trueView ? G.Scouting.trueOvr(p) : G.Scouting.obsOvr(world, tid, p);
@@ -100,7 +112,8 @@
   }
 
   // Roster strength (true view, used only by engines that are allowed truth, e.g. odds/power ranking uses observed).
-  function teamRating(world, tid, observer = null, injuredDays = 10) {
+  function teamRating(world, tid, observer = null, injuredDays = 10) { return BC ? memo(`tr|${tid}|${observer}|${injuredDays}`, () => teamRatingRaw(world, tid, observer, injuredDays)) : teamRatingRaw(world, tid, observer, injuredDays); }
+  function teamRatingRaw(world, tid, observer = null, injuredDays = 10) {
     const ids = world.teamRoster[tid] || [];
     const arr = ids.map(id => world.players[id]).filter(p => !(p.injury && p.injury.days > injuredDays) && p.contract.type !== 'twoway').map(p => observer ? G.Scouting.obsOvr(world, observer, p) : G.Scouting.trueOvr(p)).sort((a, b) => b - a);
     const w = [0.2, 0.17, 0.15, 0.13, 0.11, 0.08, 0.06, 0.05, 0.03, 0.02];
@@ -120,5 +133,5 @@
     return '';
   }
 
-  G.Value = { salaryPct, marketSalary, projectOvr, playerValue, pickValue, teamRating, teamStrengthEstimate, contractLabel };
+  G.Value = { batch, clearBatch, inBatch, memo, salaryPct, marketSalary, projectOvr, playerValue, pickValue, teamRating, teamStrengthEstimate, contractLabel };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

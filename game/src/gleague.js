@@ -79,10 +79,16 @@
     for (const tid of Object.keys(world.teams)) {
       if (tid === world.userTid) continue;
       const ros = world.teamRoster[tid].map(id => world.players[id]);
-      const healthy = ros.filter(p => !(p.injury && p.injury.days > 0) && !p.assigned && p.contract.type !== 'twoway').length;
-      if (healthy < 11) { for (const p of ros.filter(p => p.assigned)) recall(world, tid, p.id); continue; }
+      let healthy = ros.filter(p => !(p.injury && p.injury.days > 0) && !p.assigned && p.contract.type !== 'twoway').length;
+      // hysteresis (v0.30): recall only when the active group falls below 10, send down only while 12+ stay healthy,
+      // and never re-assign a player within three weeks of a recall (no assign/recall churn)
+      if (healthy < 10) { for (const p of ros.filter(p => p.assigned)) { recall(world, tid, p.id); p.glRecalled = { season: world.season, day: world.day }; } continue; }
       const order = ros.filter(p => p.contract.type !== 'twoway').map(p => ({ p, o: G.Scouting.obsOvr(world, tid, p) })).sort((a, b) => b.o - a.o);
-      order.slice(11).forEach(({ p }) => { if (!p.assigned && p.age <= 23 && (p.yos || 0) <= 3 && healthy > 12 && eligible(world, tid, p).ok) assign(world, tid, p.id); });
+      for (const { p } of order.slice(11)) {
+        if (healthy <= 12) break;
+        const recent = p.glRecalled && p.glRecalled.season === world.season && world.day - p.glRecalled.day < 21;
+        if (!p.assigned && !recent && p.age <= 23 && (p.yos || 0) <= 3 && eligible(world, tid, p).ok && assign(world, tid, p.id).ok) healthy--;
+      }
     }
   }
 

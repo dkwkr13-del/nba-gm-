@@ -1,7 +1,7 @@
 // Core utilities: seeded RNG with serializable state, IDs, ledger, helpers.
 (function (G) {
   'use strict';
-  const VERSION = { game: '0.29.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.30.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -408,6 +408,10 @@
   // Per-team count of owned, unused future 1st-round picks by year (+ the last created year), cached per world state.
   // Key: season|phase|day|ledger length|pick count; trades/draft/expansion also clear it explicitly (picksChanged).
   function pickIndex(world) {
+    if (G.Value && G.Value.inBatch && G.Value.inBatch()) return G.Value.memo(`pi|${world.season}|${world.phase}`, () => pickIndexRaw(world)); // v0.30: inside a market pass only executed trades move picks
+    return pickIndexRaw(world);
+  }
+  function pickIndexRaw(world) {
     const led = world.ledger || [], key = `${world.season}|${world.phase}|${world.day}|${led.length ? led[led.length - 1].id : ''}|${Object.keys(world.picks).length}`;
     const c = world._pickIdx;
     if (c && c.key === key) return c;
@@ -763,6 +767,10 @@
 
   function obsOvr(world, observerTid, p) {
     if (!p.attrs) return trueOvr(p);
+    if (G.Value && G.Value.memo && world.players[p.id] === p) return G.Value.memo(`oo|${observerTid}|${p.id}`, () => obsOvrRaw(world, observerTid, p));
+    return obsOvrRaw(world, observerTid, p);
+  }
+  function obsOvrRaw(world, observerTid, p) {
     const s = sigma(world, observerTid, p);
     // Persistent team bias (an organisation's taste) + epoch noise
     const bias = G.hashNormal('bias', observerTid, p.id) * s * 0.55 + G.hashNormal('ep', observerTid, p.id, epoch(world)) * s * 0.45;
@@ -1138,8 +1146,20 @@
     return o;
   }
 
+  // ---- v0.30 batch cache: inside an AI market pass nothing but executed trades changes rosters/contracts, so player
+  // values, team ratings and observed ratings can be reused until a trade executes (Trade.execute clears it). Values are
+  // identical to uncached ones (checked by a determinism test with the cache off).
+  let BC = null, depth = 0;
+  function batch(fn) { if (!depth) BC = new Map(); depth++; try { return fn(); } finally { depth--; if (!depth) BC = null; } }
+  function clearBatch() { if (BC) BC.clear(); }
+  function inBatch() { return !!BC && !G.Value.noCache; }
+  function memo(key, fn) { if (!BC || G.Value.noCache || (G.Value.skip && G.Value.skip.test(key))) return fn(); if (BC.has(key)) return BC.get(key); const v = fn(); BC.set(key, v); return v; }
   // Team-specific player value in "cap-share units" (1.0 ≈ one full cap of surplus over a season).
   function playerValue(world, tid, p, opts = {}) {
+    if (BC && world.players[p.id] === p) return memo(`pv|${tid}|${p.id}|${opts.strategy || ''}|${opts.trueView ? 1 : 0}|${opts.taxAware === false ? 0 : 1}|${opts.ignoreSalary ? 1 : 0}`, () => playerValueRaw(world, tid, p, opts));
+    return playerValueRaw(world, tid, p, opts);
+  }
+  function playerValueRaw(world, tid, p, opts = {}) {
     const team = world.teams[tid];
     const strat = opts.strategy || (team ? team.strategy : 'retool');
     const obs = opts.trueView ? G.Scouting.trueOvr(p) : G.Scouting.obsOvr(world, tid, p);
@@ -1202,7 +1222,8 @@
   }
 
   // Roster strength (true view, used only by engines that are allowed truth, e.g. odds/power ranking uses observed).
-  function teamRating(world, tid, observer = null, injuredDays = 10) {
+  function teamRating(world, tid, observer = null, injuredDays = 10) { return BC ? memo(`tr|${tid}|${observer}|${injuredDays}`, () => teamRatingRaw(world, tid, observer, injuredDays)) : teamRatingRaw(world, tid, observer, injuredDays); }
+  function teamRatingRaw(world, tid, observer = null, injuredDays = 10) {
     const ids = world.teamRoster[tid] || [];
     const arr = ids.map(id => world.players[id]).filter(p => !(p.injury && p.injury.days > injuredDays) && p.contract.type !== 'twoway').map(p => observer ? G.Scouting.obsOvr(world, observer, p) : G.Scouting.trueOvr(p)).sort((a, b) => b - a);
     const w = [0.2, 0.17, 0.15, 0.13, 0.11, 0.08, 0.06, 0.05, 0.03, 0.02];
@@ -1222,7 +1243,7 @@
     return '';
   }
 
-  G.Value = { salaryPct, marketSalary, projectOvr, playerValue, pickValue, teamRating, teamStrengthEstimate, contractLabel };
+  G.Value = { batch, clearBatch, inBatch, memo, salaryPct, marketSalary, projectOvr, playerValue, pickValue, teamRating, teamStrengthEstimate, contractLabel };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -3356,6 +3377,10 @@
   }
 
   function execute(world, t, opts = {}) {
+    if (G.Value.clearBatch) G.Value.clearBatch();
+    try { return executeRaw(world, t, opts); } finally { if (G.Value.clearBatch) G.Value.clearBatch(); }
+  }
+  function executeRaw(world, t, opts = {}) {
     const snap = snapshot(world, t);
     const pre = CBA.validateTrade(world, t).report; // TPE / kicker / hard-cap effects are computed on the pre-trade state
     const cbaNotes = [];
@@ -3447,7 +3472,8 @@
   }
 
   // ---- AI ↔ AI market (candidate filter → value/fit → legality; bounded search)
-  function aiMarket(world, attempts = 1) {
+  function aiMarket(world, attempts = 1) { return G.Value.batch ? G.Value.batch(() => aiMarketRaw(world, attempts)) : aiMarketRaw(world, attempts); }
+  function aiMarketRaw(world, attempts = 1) {
     const rng = G.rngOf(world);
     const tids = Object.keys(world.teams).filter(t => t !== world.userTid);
     let done = 0;
@@ -5528,9 +5554,11 @@
     const roster = world.teamRoster[u].map(id => world.players[id]);
     // 1) agent extension requests (day 15–90, last-year contracts of rotation-level players)
     const extSent = Object.keys(f).filter(k => k.startsWith(`ext-${S}-`)).length;
+    let ranked = null; // computed once, only if a candidate needs it (perf v0.30)
     if (day >= 15 && day <= 90 && extSent < 2 && !(f[`extlast-${S}`] && day - f[`extlast-${S}`] < 20)) for (const p of roster) {
       const c = p.contract; if (!c || c.end !== S || p.extension || c.type === 'twoway' || p.age > 33 || f[`ext-${S}-${p.id}`]) continue;
-      const rank = roster.slice().sort((a, b) => G.Value.playerValue(world, u, b) - G.Value.playerValue(world, u, a)).indexOf(p);
+      if (!ranked) { const v = new Map(roster.map(q => [q.id, G.Value.playerValue(world, u, q)])); ranked = roster.slice().sort((a, b) => v.get(b.id) - v.get(a.id)); }
+      const rank = ranked.indexOf(p);
       if (rank > 7 || G.hash01('extmail', p.id, S, day) > 0.08) continue;
       f[`ext-${S}-${p.id}`] = 1; f[`extlast-${S}`] = day;
       const ask = G.FA.asking ? G.FA.asking(world, p, S + 1) : null;
@@ -6400,10 +6428,16 @@
     for (const tid of Object.keys(world.teams)) {
       if (tid === world.userTid) continue;
       const ros = world.teamRoster[tid].map(id => world.players[id]);
-      const healthy = ros.filter(p => !(p.injury && p.injury.days > 0) && !p.assigned && p.contract.type !== 'twoway').length;
-      if (healthy < 11) { for (const p of ros.filter(p => p.assigned)) recall(world, tid, p.id); continue; }
+      let healthy = ros.filter(p => !(p.injury && p.injury.days > 0) && !p.assigned && p.contract.type !== 'twoway').length;
+      // hysteresis (v0.30): recall only when the active group falls below 10, send down only while 12+ stay healthy,
+      // and never re-assign a player within three weeks of a recall (no assign/recall churn)
+      if (healthy < 10) { for (const p of ros.filter(p => p.assigned)) { recall(world, tid, p.id); p.glRecalled = { season: world.season, day: world.day }; } continue; }
       const order = ros.filter(p => p.contract.type !== 'twoway').map(p => ({ p, o: G.Scouting.obsOvr(world, tid, p) })).sort((a, b) => b.o - a.o);
-      order.slice(11).forEach(({ p }) => { if (!p.assigned && p.age <= 23 && (p.yos || 0) <= 3 && healthy > 12 && eligible(world, tid, p).ok) assign(world, tid, p.id); });
+      for (const { p } of order.slice(11)) {
+        if (healthy <= 12) break;
+        const recent = p.glRecalled && p.glRecalled.season === world.season && world.day - p.glRecalled.day < 21;
+        if (!p.assigned && !recent && p.age <= 23 && (p.yos || 0) <= 3 && eligible(world, tid, p).ok && assign(world, tid, p.id).ok) healthy--;
+      }
     }
   }
 
@@ -7019,6 +7053,7 @@
       if (p.devNotes && p.devNotes.length > 3) p.devNotes = p.devNotes.slice(-3);
       // v0.27 per-FA-period fields lose meaning once the season has passed
       if (p.glStats) for (const k of Object.keys(p.glStats)) if (Number(k) < world.season - 3) delete p.glStats[k];
+      if (p.status !== 'prospect') { for (const k of ['interviews', 'workouts', 'workoutNotes', 'glRecalled']) delete p[k]; if (p.combine && (!p.combine.invited || (p.draft && p.draft.year && p.draft.year < world.season - 1))) delete p.combine; } // measurements matter for the draft they were taken for // pre-draft scouting notes end with the draft
       for (const k of ['faMeet', 'faInterest', 'verbal', 'spurnedBy', 'buyoutMkt', 'buyout']) { const v = p[k]; if (v && (v.season == null ? Object.values(v).every(x => x && x.season < world.season) : v.season < world.season)) delete p[k]; }
       if (p.archived) {
         for (const k of ['devNotes', 'source', 'injuryPrior', 'retireNudge', 'mentorFrac', 'devFocusFrac', 'lastTradedFrom', 'prevSalary', 'lastTid', 'rfa', 'birdTid', 'justExpired', 'renounced', 'signedSeason', 'signedDay', 'draftRights', 'pendingMatch', 'overseasSince', 'devFocus', 'birdYears', 'faSeasons', 'acquiredSeason', 'acquiredDay', 'mentor', 'estOvr', 'breakout', 'tenDays', 'hardship', 'ask', 'tradeRequest', 'denied', 'extGoodwill']) delete p[k];
@@ -7027,7 +7062,7 @@
       }
     }
     // ledger: routine high-volume entries older than 5 seasons are folded into per-season counts (structural events stay in full)
-    const ROUTINE = new Set(['waiver-clear', 'fa-verbal', 'retire', 'ten-day-end', 'injury', 'signing', 'option', 'draft-pick', 'strategy', 'extension', 'waive', 'ten-day', 'two-way-convert', 'mail-reply', 'scene', 'special-draft', 'expansion-pick', 'dispersal-pick', 'phase', 'discontent', 'auction', 'release']);
+    const ROUTINE = new Set(['gl-assign', 'gl-recall', 'ex10', 'ex10-affiliate', 'ex10-convert', 'workout-refused', 'combine', 'waiver-clear', 'fa-verbal', 'retire', 'ten-day-end', 'injury', 'signing', 'option', 'draft-pick', 'strategy', 'extension', 'waive', 'ten-day', 'two-way-convert', 'mail-reply', 'scene', 'special-draft', 'expansion-pick', 'dispersal-pick', 'phase', 'discontent', 'auction', 'release']);
     const cut = world.season - 5, kept = [];
     world.ledgerArchive = world.ledgerArchive || {};
     for (const e of world.ledger) {
@@ -7351,33 +7386,90 @@
     });
   }
 
-  async function saveSlot(slot, world, label) {
+  // ---- v0.30 save safety: checksum, one-generation backup on overwrite, auto-save milestones, snapshots, branches.
+  function checksum(text) { let h = 0x811c9dc5; for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(16) + ':' + text.length; }
+  async function getRec(slot) { let rec = null; try { rec = await tx('readonly', s => s.get(slot)); } catch (e) { rec = null; } return rec || memory[slot] || null; }
+  async function putRec(slot, rec) { try { await tx('readwrite', s => s.put(rec, slot)); idbOk = true; } catch (e) { idbOk = false; memory[slot] = rec; } }
+  async function recText(rec) { return rec.gz ? await gunzip(rec.data) : rec.data; }
+  const milestone = w => `${w.season}-${w.phase === 'regular' ? (w.day < (w.calendar ? w.calendar.tradeDeadline : 100) ? 'reg' : 'post') : w.phase}`;
+  async function saveSlot(slot, world, label, opts = {}) {
+    // branch lineage: which save this world came from
+    world.saveMeta = Object.assign({ branch: '본선', lineage: [] }, world.saveMeta || {});
+    if (opts.branch) { world.saveMeta = { branch: opts.branch, parent: world.saveMeta.slot || null, forkedAt: { season: world.season, phase: world.phase, day: world.day }, lineage: (world.saveMeta.lineage || []).concat([{ branch: world.saveMeta.branch, slot: world.saveMeta.slot || null }]).slice(-6) }; }
+    if (/^(slot|branch:)/.test(String(slot)) && !String(slot).includes('~')) world.saveMeta.slot = slot; // snapshots/auto/backups do not move the lineage
     const text = serialize(world);
     // verify round-trip before writing so a bad save never overwrites a good one
     deserialize(text);
     let packed = null; try { packed = await gzip(text); } catch (e) { packed = null; }
-    const rec = { slot, label: label || `${world.teams[world.userTid].abbr} ${G.util.seasonLabel(world.season)} ${world.phase}`, savedAt: new Date().toISOString(), season: world.season, phase: world.phase, team: world.userTid, size: packed ? packed.length : text.length, raw: text.length, gz: !!packed, data: packed || text };
-    try { await tx('readwrite', s => s.put(rec, slot)); idbOk = true; }
-    catch (e) { idbOk = false; memory[slot] = rec; }
+    // keep the record we are about to overwrite as '<slot>~bak' (one generation)
+    if (!opts.noBackup) { const prev = await getRec(slot); if (prev) await putRec(`${slot}~bak`, Object.assign({}, prev, { slot: `${slot}~bak`, label: `${prev.label} (백업)`, backupOf: slot })); }
+    // auto-save: also keep the last state of each season milestone ('auto@2027-reg', …), at most 4
+    if (slot === 'auto' && !opts.noMilestone) {
+      const ms = milestone(world), prev = await getRec('auto');
+      if (prev && prev.milestone && prev.milestone !== ms) {
+        await putRec(`auto@${prev.milestone}`, Object.assign({}, prev, { slot: `auto@${prev.milestone}`, label: `자동 · ${prev.milestone}` }));
+        const all = (await listSlots()).filter(x => String(x.slot).startsWith('auto@')).sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt)));
+        for (const x of all.slice(4)) await deleteSlot(x.slot);
+      }
+    }
+    const rec = { sum: checksum(text), milestone: milestone(world), branch: world.saveMeta.branch, parent: world.saveMeta.parent || null, kind: opts.kind || (String(slot).startsWith('snap:') ? 'snapshot' : slot === 'auto' ? 'auto' : 'slot'), slot, label: label || `${world.teams[world.userTid].abbr} ${G.util.seasonLabel(world.season)} ${world.phase}`, savedAt: new Date().toISOString(), season: world.season, phase: world.phase, team: world.userTid, size: packed ? packed.length : text.length, raw: text.length, gz: !!packed, data: packed || text };
+    await putRec(slot, rec);
+    // read back and verify what was written (catches quota/partial-write problems)
+    try { const back = await getRec(slot); if (!back || checksum(await recText(back)) !== rec.sum) throw new Error('verify'); } catch (e) { return { ok: false, error: '저장 확인 실패 — 백업 슬롯을 사용하세요.', backup: `${slot}~bak` }; }
     return { ok: true, size: rec.size, raw: text.length, storage: idbOk ? 'IndexedDB' : '메모리(새로고침 시 사라짐)' };
   }
   async function listSlots() {
     let recs = [];
-    try { recs = await tx('readonly', s => { const out = []; const c = s.openCursor(); c.onsuccess = () => { const cur = c.result; if (cur) { const v = cur.value; out.push({ slot: cur.key, label: v.label, savedAt: v.savedAt, size: v.size, season: v.season, phase: v.phase }); cur.continue(); } }; return out; }); idbOk = true; }
+    try { recs = await tx('readonly', s => { const out = []; const c = s.openCursor(); c.onsuccess = () => { const cur = c.result; if (cur) { const v = cur.value; out.push({ slot: cur.key, label: v.label, savedAt: v.savedAt, size: v.size, season: v.season, phase: v.phase, kind: v.kind, branch: v.branch, parent: v.parent, sum: v.sum }); cur.continue(); } }; return out; }); idbOk = true; }
     catch (e) { idbOk = false; }
-    for (const k in memory) recs.push({ slot: k, label: memory[k].label + ' (메모리)', savedAt: memory[k].savedAt, size: memory[k].size });
+    for (const k in memory) recs.push({ slot: k, label: memory[k].label + ' (메모리)', savedAt: memory[k].savedAt, size: memory[k].size, kind: memory[k].kind, branch: memory[k].branch, parent: memory[k].parent, season: memory[k].season, phase: memory[k].phase });
     return recs;
   }
-  async function loadSlot(slot) {
-    let rec = null;
-    try { rec = await tx('readonly', s => s.get(slot)); } catch (e) { rec = null; }
-    if (!rec) rec = memory[slot];
+  async function loadSlot(slot, opts = {}) {
+    const rec = await getRec(slot);
     if (!rec) throw new Error('세이브 슬롯이 비어 있습니다.');
-    return deserialize(rec.gz ? await gunzip(rec.data) : rec.data);
+    let w;
+    try {
+      const text = await recText(rec);
+      if (rec.sum && checksum(text) !== rec.sum) throw new Error('체크섬 불일치 — 저장 데이터가 손상되었습니다.');
+      w = deserialize(text);
+    } catch (e) {
+      // corrupted: fall back to the backup generation if there is one (never silently: the caller is told)
+      if (!opts.noFallback && !String(slot).endsWith('~bak') && await getRec(`${slot}~bak`)) { const b = await loadSlot(`${slot}~bak`, { noFallback: true }); b._restoredFrom = `${slot}~bak`; b._loadError = e.message; return b; }
+      throw e;
+    }
+    if (!String(slot).startsWith('auto') && !String(slot).includes('~')) { w.saveMeta = Object.assign({ branch: '본선', lineage: [] }, w.saveMeta || {}, { slot: String(slot).startsWith('snap:') ? (w.saveMeta && w.saveMeta.slot) || null : slot }); }
+    return w;
   }
+  async function snapshot(world, label) {
+    const id = `snap:${world.season}-${world.phase}-${world.day}-${Date.now().toString(36)}`;
+    const r = await saveSlot(id, world, label || `스냅샷 · ${G.util.seasonLabel(world.season)} ${world.phase}${world.phase === 'regular' ? ` ${world.day}일` : ''}`, { noBackup: true, kind: 'snapshot' });
+    const snaps = (await listSlots()).filter(x => String(x.slot).startsWith('snap:')).sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt)));
+    for (const x of snaps.slice(12)) await deleteSlot(x.slot); // keep the 12 newest
+    return Object.assign({ id }, r);
+  }
+  async function branch(world, name) {
+    const nm = String(name || '').trim().slice(0, 24) || `분기 ${new Date().toISOString().slice(5, 16).replace('T', ' ')}`;
+    const slot = `branch:${nm}`;
+    return Object.assign({ slot }, await saveSlot(slot, world, `분기 · ${nm} (${G.util.seasonLabel(world.season)} ${world.phase})`, { branch: nm, noBackup: true, kind: 'branch' }));
+  }
+  // Import without risk: the current world is snapshotted first; the import is only accepted after full validation.
+  async function safeImport(text, current) {
+    let w;
+    try { w = deserialize(text); } catch (e) { return { ok: false, error: e.message }; }
+    let snap = null;
+    if (current) { try { snap = await saveSlot('pre-import', current, '가져오기 직전 자동 보관', { noBackup: false, kind: 'safety' }); } catch (e) { snap = null; } }
+    return { ok: true, world: w, safety: snap && snap.ok ? 'pre-import' : null };
+  }
+  async function storageInfo() {
+    const out = { kind: idbOk === false ? 'memory' : 'indexeddb' };
+    try { if (typeof navigator !== 'undefined' && navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); out.usage = e.usage; out.quota = e.quota; out.persisted = navigator.storage.persisted ? await navigator.storage.persisted() : null; } } catch (e) { }
+    return out;
+  }
+  async function requestPersist() { try { return typeof navigator !== 'undefined' && navigator.storage && navigator.storage.persist ? await navigator.storage.persist() : false; } catch (e) { return false; } }
   async function deleteSlot(slot) { try { await tx('readwrite', s => s.delete(slot)); } catch (e) { } delete memory[slot]; }
 
-  G.Save = { gzip, gunzip, STAT_FIELDS, serialize, deserialize, migrate, saveSlot, listSlots, loadSlot, deleteSlot, storageKind: () => idbOk };
+  G.Save = { checksum, snapshot, branch, safeImport, storageInfo, requestPersist, getRec, gzip, gunzip, STAT_FIELDS, serialize, deserialize, migrate, saveSlot, listSlots, loadSlot, deleteSlot, storageKind: () => idbOk };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -7483,7 +7575,8 @@
     const idx = 2026 - start;
     const first = pl.salary / (1 + raise * idx);
     const salaries = []; for (let i = 0; i < years; i++) salaries.push(Math.round(first * (1 + raise * i)));
-    return { start, end, salaries, type: c.type, options: c.options || [], ntc: !!c.ntc, raw: c.raw, estimated: years > 1 && c.type !== 'min', guaranteed: true, signed: start - 1 };
+    return { start, end, salaries, type: c.type, options: (c.options || []).map(o => ({ ...o })), ntc: !!c.ntc, // copies: a world must never mutate the shared source data
+       raw: c.raw, estimated: years > 1 && c.type !== 'min', guaranteed: true, signed: start - 1 };
   }
 
   function addPicks(world, tid, fromYear, toYear) {
@@ -8077,11 +8170,11 @@
     const w = G.Game.newGame({ seed, userTid: st.tid, mode: st.mode, difficulty: st.difficulty, gmName: st.gmName || '플레이어 GM', created: new Date().toISOString(), expansionCity: st.expansion ? (st.expCity || 'SEA') : null });
     UI.setWorld(w); S.view = st.expansion ? 'draft' : 'home'; UI.render(); UI.autosave();
   });
-  UI.on('load-slot', async d => { try { const w = await G.Save.loadSlot(d.slot); UI.setWorld(w); S.view = 'home'; UI.render(); UI.toast('불러오기 완료'); } catch (e) { UI.toast(`<span class="err">불러오기 실패: ${esc(e.message)}</span>`); } });
+  UI.on('load-slot', async d => { try { const w = await G.Save.loadSlot(d.slot); const warn = w._restoredFrom ? `손상 감지(${w._loadError}) — 백업에서 복구했습니다` : ''; delete w._restoredFrom; delete w._loadError; UI.setWorld(w); S.view = 'home'; UI.render(); UI.toast(warn ? `<span class="err">${esc(warn)}</span>` : '불러오기 완료'); } catch (e) { UI.toast(`<span class="err">불러오기 실패: ${esc(e.message)}</span>`); } });
   UI.on('import-file', (d, el) => {
     const f = el.files && el.files[0]; if (!f) return;
     const rd = new FileReader();
-    rd.onload = () => { try { const w = G.Save.deserialize(String(rd.result)); UI.setWorld(w); S.view = 'home'; UI.render(); UI.toast('가져오기 완료 — 무결성 검사 통과'); } catch (e) { UI.toast(`<span class="err">가져오기 실패 (기존 데이터는 그대로입니다): ${esc(e.message)}</span>`); } };
+    rd.onload = async () => { const r = await G.Save.safeImport(String(rd.result), W()); el.value = ''; if (!r.ok) return UI.toast(`<span class="err">가져오기 실패 (기존 데이터는 그대로입니다): ${esc(r.error)}</span>`); UI.setWorld(r.world); S.view = 'home'; UI.render(); UI.toast(`가져오기 완료 — 무결성 검사 통과${r.safety ? ' · 이전 게임은 가져오기 직전 자동 보관에 저장됨' : ''}`); };
     rd.readAsText(f);
   });
 
@@ -9199,10 +9292,12 @@
     const chk = S.lastCheck;
     return `${UI.head('저장·설정', `버전 ${G.VERSION.game} · 세이브 v${G.VERSION.save} · 엔진 ${G.VERSION.engine} · 규정 ${G.VERSION.rules} · 시드 ${esc(w.seed)}`)}
       <div class="grid two">
-        <section class="panel"><header><h3>저장</h3><span class="note">저장소: ${G.Save.storageKind() === false ? '메모리(브라우저 저장소 차단됨)' : 'IndexedDB'}</span></header>
-          <div class="row">${['slot1', 'slot2', 'slot3'].map(s => `<button class="btn" data-a="save-slot" data-slot="${s}">${s} 저장</button>`).join('')}<button class="btn" data-a="refresh-slots">목록 새로고침</button></div>
-          <div class="tw"><table><tbody>${S.slots.map(s => `<tr><td>${esc(s.slot)}</td><td>${esc(s.label)}</td><td>${esc((s.savedAt || '').replace('T', ' ').slice(0, 16))}</td><td class="n">${(s.size / 1e6).toFixed(1)}MB</td><td><button class="btn sm" data-a="load-slot" data-slot="${esc(s.slot)}">불러오기</button> <button class="btn sm danger" data-a="del-slot" data-slot="${esc(s.slot)}">삭제</button></td></tr>`).join('') || '<tr><td class="note">목록 새로고침을 누르세요.</td></tr>'}</tbody></table></div>
-          <p class="note">저장 전 직렬화→역직렬화→무결성 검사를 먼저 통과해야 기록됩니다. 실패 시 기존 슬롯은 그대로 유지됩니다. 자동 저장은 진행 버튼 사용 후 'auto' 슬롯에 기록됩니다.</p>
+        <section class="panel"><header><h3>저장</h3><span class="note">저장소: ${G.Save.storageKind() === false ? '메모리(브라우저 저장소 차단됨 — 새로고침하면 사라짐)' : 'IndexedDB'}${S.storage && S.storage.quota ? ` · 사용 ${(S.storage.usage / 1e6).toFixed(1)}MB / ${(S.storage.quota / 1e9).toFixed(1)}GB${S.storage.persisted ? ' · 영구 보관' : ''}` : ''}</span></header>
+          <p>현재 계보: <b>${esc((w.saveMeta && w.saveMeta.branch) || '본선')}</b>${w.saveMeta && w.saveMeta.slot ? ` · 마지막 슬롯 ${esc(w.saveMeta.slot)}` : ''}${w.saveMeta && w.saveMeta.forkedAt ? ` · ${seasonLabel(w.saveMeta.forkedAt.season)} ${esc(w.saveMeta.forkedAt.phase)}에서 분기` : ''}</p>
+          <div class="row wrap">${['slot1', 'slot2', 'slot3'].map(s => `<button class="btn" data-a="save-slot" data-slot="${s}">${s} 저장</button>`).join('')}<button class="btn" data-a="snapshot">스냅샷 만들기</button><button class="btn" data-a="refresh-slots">목록 새로고침</button><button class="btn sm" data-a="persist">영구 보관 요청</button></div>
+          <div class="row"><label class="f">분기 이름<input type="text" maxlength="24" data-bind="branchName" data-lazy="1" value="${esc(S.branchName || '')}" placeholder="예: 탱킹 루트"></label><button class="btn" data-a="branch">분기 저장</button></div>
+          ${slotGroups(S.slots)}
+          <p class="note">저장은 직렬화 → 역직렬화 → 무결성 검사 → 체크섬 기록 → 다시 읽어 확인 순서로 진행되고, 덮어쓰기 전 기존 기록을 '~bak'으로 남깁니다. 불러올 때 체크섬이 맞지 않으면 손상으로 판정하고 백업에서 복구합니다. 자동 저장은 시즌 구간(정규시즌 전반·후반, 플레이오프, 드래프트, FA)마다 마지막 상태를 최대 4개까지 따로 남깁니다. 스냅샷은 최근 12개까지 보관합니다.</p>
           <label class="f"><span><input type="checkbox" id="autos" data-a-change="set-auto" ${w.settings.autoSave ? 'checked' : ''}> 자동 저장</span></label>
         </section>
         <section class="panel"><header><h3>JSON 내보내기·가져오기</h3></header>
@@ -9226,12 +9321,21 @@
         </section>
       </div>`;
   };
+  function slotGroups(list) {
+    const groups = [['수동 슬롯', x => /^slot/.test(x.slot) && !/~bak$/.test(x.slot)], ['분기', x => /^branch:/.test(x.slot) && !/~bak$/.test(x.slot)], ['스냅샷', x => /^snap:/.test(x.slot)], ['자동 저장', x => /^auto/.test(x.slot) && !/~bak$/.test(x.slot)], ['백업·안전 보관', x => /~bak$/.test(x.slot) || x.slot === 'pre-import']];
+    const row = x => `<tr><td>${esc(x.label || x.slot)}${x.branch && x.branch !== '본선' && !/^branch:/.test(x.slot) ? ` <span class="chip info">${esc(x.branch)}</span>` : ''}</td><td>${esc((x.savedAt || '').replace('T', ' ').slice(0, 16))}</td><td class="n">${((x.size || 0) / 1e6).toFixed(1)}MB</td><td><button class="btn sm" data-a="load-slot" data-slot="${esc(x.slot)}">불러오기</button> <button class="btn sm danger" data-a="del-slot" data-slot="${esc(x.slot)}">삭제</button></td></tr>`;
+    const out = groups.map(([name, f]) => { const xs = (list || []).filter(f).sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt))); return xs.length ? `<h4>${name}</h4><div class="tw"><table><tbody>${xs.map(row).join('')}</tbody></table></div>` : ''; }).join('');
+    return out || '<p class="note">저장된 기록이 없습니다.</p>';
+  }
+  UI.on('snapshot', async () => { try { const r = await G.Save.snapshot(W()); S.slots = await G.Save.listSlots(); UI.toast(r.ok ? '스냅샷 저장' : `<span class="err">${esc(r.error)}</span>`); UI.render(); } catch (e) { UI.toast(`<span class="err">스냅샷 실패 — 기존 기록은 유지됩니다: ${esc(e.message)}</span>`); } });
+  UI.on('branch', async () => { try { const r = await G.Save.branch(W(), S.branchName); S.slots = await G.Save.listSlots(); S.branchName = ''; UI.toast(r.ok ? `분기 저장: ${esc(r.slot.slice(7))} — 이후 저장은 이 계보로 기록됩니다` : `<span class="err">${esc(r.error)}</span>`); UI.render(); } catch (e) { UI.toast(`<span class="err">분기 저장 실패: ${esc(e.message)}</span>`); } });
+  UI.on('persist', async () => { const ok = await G.Save.requestPersist(); S.storage = await G.Save.storageInfo(); UI.toast(ok ? '브라우저가 영구 보관을 허용했습니다(저장 공간 정리 시에도 유지).' : '브라우저가 영구 보관을 허용하지 않았습니다. 중요한 진행은 JSON 내보내기로도 보관하세요.'); UI.render(); });
   UI.on('save-slot', async d => { try { const r = await G.Save.saveSlot(d.slot, W()); S.slots = await G.Save.listSlots(); UI.toast(`저장 완료 (${r.raw && r.raw !== r.size ? `gzip ${(r.size / 1e6).toFixed(2)}MB · 원본 ${(r.raw / 1e6).toFixed(1)}MB` : `${(r.size / 1e6).toFixed(1)}MB`}, ${esc(r.storage)})`); } catch (e) { UI.toast(`<span class="err">저장 실패 — 기존 슬롯은 유지됩니다: ${esc(e.message)}</span>`); } });
-  UI.on('refresh-slots', async () => { S.slots = await G.Save.listSlots(); UI.render(); });
+  UI.on('refresh-slots', async () => { S.slots = await G.Save.listSlots(); S.storage = await G.Save.storageInfo(); UI.render(); });
   UI.on('del-slot', async d => { await G.Save.deleteSlot(d.slot); S.slots = await G.Save.listSlots(); UI.render(); });
   UI.on('export', () => { S.exportText = G.Save.serialize(W()); UI.render(); });
   UI.on('copy-export', () => { const txt = S.exportText; try { navigator.clipboard.writeText(txt).then(() => UI.toast('복사했습니다.'), () => { const el = document.getElementById('exportBox'); if (el) el.select(); UI.toast('자동 복사가 막혀 있어 텍스트를 선택했습니다.'); }); } catch (e) { const el = document.getElementById('exportBox'); if (el) el.select(); } });
-  UI.on('import-text', () => { try { const w = G.Save.deserialize(S.importText); UI.setWorld(w); S.importText = ''; S.view = 'home'; UI.toast('가져오기 완료 — 무결성 검사 통과'); } catch (e) { UI.toast(`<span class="err">가져오기 실패 (현재 게임은 그대로입니다): ${esc(e.message)}</span>`); } });
+  UI.on('import-text', async () => { const r = await G.Save.safeImport(S.importText, W()); if (!r.ok) return UI.toast(`<span class="err">가져오기 실패 (현재 게임은 그대로입니다): ${esc(r.error)}</span>`); UI.setWorld(r.world); S.importText = ''; S.view = 'home'; UI.toast(`가져오기 완료 — 무결성 검사 통과${r.safety ? ' · 이전 게임은 \'가져오기 직전 자동 보관\'에 저장됨' : ''}`); });
   UI.on('set-auto', (d, el) => { W().settings.autoSave = el.checked; });
   UI.on('set-notify', (d, el) => { W().settings.notify[d.k] = el.checked; });
   UI.on('set-tuning', (d, el) => { const w = W(); w.settings.tuning = Object.assign({}, G.util.tuning(w), { [d.k]: el.value }); w.decisions.push({ season: w.season, day: w.day, kind: 'settings', text: `난이도 세부: ${d.k} → ${el.value}` }); UI.render(); });

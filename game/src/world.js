@@ -100,7 +100,8 @@
     const idx = 2026 - start;
     const first = pl.salary / (1 + raise * idx);
     const salaries = []; for (let i = 0; i < years; i++) salaries.push(Math.round(first * (1 + raise * i)));
-    return { start, end, salaries, type: c.type, options: c.options || [], ntc: !!c.ntc, raw: c.raw, estimated: years > 1 && c.type !== 'min', guaranteed: true, signed: start - 1 };
+    return { start, end, salaries, type: c.type, options: (c.options || []).map(o => ({ ...o })), ntc: !!c.ntc, // copies: a world must never mutate the shared source data
+       raw: c.raw, estimated: years > 1 && c.type !== 'min', guaranteed: true, signed: start - 1 };
   }
 
   function addPicks(world, tid, fromYear, toYear) {

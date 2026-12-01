@@ -230,6 +230,7 @@
       if (p.devNotes && p.devNotes.length > 3) p.devNotes = p.devNotes.slice(-3);
       // v0.27 per-FA-period fields lose meaning once the season has passed
       if (p.glStats) for (const k of Object.keys(p.glStats)) if (Number(k) < world.season - 3) delete p.glStats[k];
+      if (p.status !== 'prospect') { for (const k of ['interviews', 'workouts', 'workoutNotes', 'glRecalled']) delete p[k]; if (p.combine && (!p.combine.invited || (p.draft && p.draft.year && p.draft.year < world.season - 1))) delete p.combine; } // measurements matter for the draft they were taken for // pre-draft scouting notes end with the draft
       for (const k of ['faMeet', 'faInterest', 'verbal', 'spurnedBy', 'buyoutMkt', 'buyout']) { const v = p[k]; if (v && (v.season == null ? Object.values(v).every(x => x && x.season < world.season) : v.season < world.season)) delete p[k]; }
       if (p.archived) {
         for (const k of ['devNotes', 'source', 'injuryPrior', 'retireNudge', 'mentorFrac', 'devFocusFrac', 'lastTradedFrom', 'prevSalary', 'lastTid', 'rfa', 'birdTid', 'justExpired', 'renounced', 'signedSeason', 'signedDay', 'draftRights', 'pendingMatch', 'overseasSince', 'devFocus', 'birdYears', 'faSeasons', 'acquiredSeason', 'acquiredDay', 'mentor', 'estOvr', 'breakout', 'tenDays', 'hardship', 'ask', 'tradeRequest', 'denied', 'extGoodwill']) delete p[k];
@@ -238,7 +239,7 @@
       }
     }
     // ledger: routine high-volume entries older than 5 seasons are folded into per-season counts (structural events stay in full)
-    const ROUTINE = new Set(['waiver-clear', 'fa-verbal', 'retire', 'ten-day-end', 'injury', 'signing', 'option', 'draft-pick', 'strategy', 'extension', 'waive', 'ten-day', 'two-way-convert', 'mail-reply', 'scene', 'special-draft', 'expansion-pick', 'dispersal-pick', 'phase', 'discontent', 'auction', 'release']);
+    const ROUTINE = new Set(['gl-assign', 'gl-recall', 'ex10', 'ex10-affiliate', 'ex10-convert', 'workout-refused', 'combine', 'waiver-clear', 'fa-verbal', 'retire', 'ten-day-end', 'injury', 'signing', 'option', 'draft-pick', 'strategy', 'extension', 'waive', 'ten-day', 'two-way-convert', 'mail-reply', 'scene', 'special-draft', 'expansion-pick', 'dispersal-pick', 'phase', 'discontent', 'auction', 'release']);
     const cut = world.season - 5, kept = [];
     world.ledgerArchive = world.ledgerArchive || {};
     for (const e of world.ledger) {

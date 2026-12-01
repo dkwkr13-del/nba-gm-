@@ -316,9 +316,11 @@
     const roster = world.teamRoster[u].map(id => world.players[id]);
     // 1) agent extension requests (day 15–90, last-year contracts of rotation-level players)
     const extSent = Object.keys(f).filter(k => k.startsWith(`ext-${S}-`)).length;
+    let ranked = null; // computed once, only if a candidate needs it (perf v0.30)
     if (day >= 15 && day <= 90 && extSent < 2 && !(f[`extlast-${S}`] && day - f[`extlast-${S}`] < 20)) for (const p of roster) {
       const c = p.contract; if (!c || c.end !== S || p.extension || c.type === 'twoway' || p.age > 33 || f[`ext-${S}-${p.id}`]) continue;
-      const rank = roster.slice().sort((a, b) => G.Value.playerValue(world, u, b) - G.Value.playerValue(world, u, a)).indexOf(p);
+      if (!ranked) { const v = new Map(roster.map(q => [q.id, G.Value.playerValue(world, u, q)])); ranked = roster.slice().sort((a, b) => v.get(b.id) - v.get(a.id)); }
+      const rank = ranked.indexOf(p);
       if (rank > 7 || G.hash01('extmail', p.id, S, day) > 0.08) continue;
       f[`ext-${S}-${p.id}`] = 1; f[`extlast-${S}`] = day;
       const ask = G.FA.asking ? G.FA.asking(world, p, S + 1) : null;

@@ -302,6 +302,10 @@
   // Per-team count of owned, unused future 1st-round picks by year (+ the last created year), cached per world state.
   // Key: season|phase|day|ledger length|pick count; trades/draft/expansion also clear it explicitly (picksChanged).
   function pickIndex(world) {
+    if (G.Value && G.Value.inBatch && G.Value.inBatch()) return G.Value.memo(`pi|${world.season}|${world.phase}`, () => pickIndexRaw(world)); // v0.30: inside a market pass only executed trades move picks
+    return pickIndexRaw(world);
+  }
+  function pickIndexRaw(world) {
     const led = world.ledger || [], key = `${world.season}|${world.phase}|${world.day}|${led.length ? led[led.length - 1].id : ''}|${Object.keys(world.picks).length}`;
     const c = world._pickIdx;
     if (c && c.key === key) return c;

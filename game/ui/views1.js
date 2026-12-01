@@ -45,11 +45,11 @@
     const w = G.Game.newGame({ seed, userTid: st.tid, mode: st.mode, difficulty: st.difficulty, gmName: st.gmName || '플레이어 GM', created: new Date().toISOString(), expansionCity: st.expansion ? (st.expCity || 'SEA') : null });
     UI.setWorld(w); S.view = st.expansion ? 'draft' : 'home'; UI.render(); UI.autosave();
   });
-  UI.on('load-slot', async d => { try { const w = await G.Save.loadSlot(d.slot); UI.setWorld(w); S.view = 'home'; UI.render(); UI.toast('불러오기 완료'); } catch (e) { UI.toast(`<span class="err">불러오기 실패: ${esc(e.message)}</span>`); } });
+  UI.on('load-slot', async d => { try { const w = await G.Save.loadSlot(d.slot); const warn = w._restoredFrom ? `손상 감지(${w._loadError}) — 백업에서 복구했습니다` : ''; delete w._restoredFrom; delete w._loadError; UI.setWorld(w); S.view = 'home'; UI.render(); UI.toast(warn ? `<span class="err">${esc(warn)}</span>` : '불러오기 완료'); } catch (e) { UI.toast(`<span class="err">불러오기 실패: ${esc(e.message)}</span>`); } });
   UI.on('import-file', (d, el) => {
     const f = el.files && el.files[0]; if (!f) return;
     const rd = new FileReader();
-    rd.onload = () => { try { const w = G.Save.deserialize(String(rd.result)); UI.setWorld(w); S.view = 'home'; UI.render(); UI.toast('가져오기 완료 — 무결성 검사 통과'); } catch (e) { UI.toast(`<span class="err">가져오기 실패 (기존 데이터는 그대로입니다): ${esc(e.message)}</span>`); } };
+    rd.onload = async () => { const r = await G.Save.safeImport(String(rd.result), W()); el.value = ''; if (!r.ok) return UI.toast(`<span class="err">가져오기 실패 (기존 데이터는 그대로입니다): ${esc(r.error)}</span>`); UI.setWorld(r.world); S.view = 'home'; UI.render(); UI.toast(`가져오기 완료 — 무결성 검사 통과${r.safety ? ' · 이전 게임은 가져오기 직전 자동 보관에 저장됨' : ''}`); };
     rd.readAsText(f);
   });
 

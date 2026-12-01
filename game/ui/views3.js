@@ -337,10 +337,12 @@
     const chk = S.lastCheck;
     return `${UI.head('저장·설정', `버전 ${G.VERSION.game} · 세이브 v${G.VERSION.save} · 엔진 ${G.VERSION.engine} · 규정 ${G.VERSION.rules} · 시드 ${esc(w.seed)}`)}
       <div class="grid two">
-        <section class="panel"><header><h3>저장</h3><span class="note">저장소: ${G.Save.storageKind() === false ? '메모리(브라우저 저장소 차단됨)' : 'IndexedDB'}</span></header>
-          <div class="row">${['slot1', 'slot2', 'slot3'].map(s => `<button class="btn" data-a="save-slot" data-slot="${s}">${s} 저장</button>`).join('')}<button class="btn" data-a="refresh-slots">목록 새로고침</button></div>
-          <div class="tw"><table><tbody>${S.slots.map(s => `<tr><td>${esc(s.slot)}</td><td>${esc(s.label)}</td><td>${esc((s.savedAt || '').replace('T', ' ').slice(0, 16))}</td><td class="n">${(s.size / 1e6).toFixed(1)}MB</td><td><button class="btn sm" data-a="load-slot" data-slot="${esc(s.slot)}">불러오기</button> <button class="btn sm danger" data-a="del-slot" data-slot="${esc(s.slot)}">삭제</button></td></tr>`).join('') || '<tr><td class="note">목록 새로고침을 누르세요.</td></tr>'}</tbody></table></div>
-          <p class="note">저장 전 직렬화→역직렬화→무결성 검사를 먼저 통과해야 기록됩니다. 실패 시 기존 슬롯은 그대로 유지됩니다. 자동 저장은 진행 버튼 사용 후 'auto' 슬롯에 기록됩니다.</p>
+        <section class="panel"><header><h3>저장</h3><span class="note">저장소: ${G.Save.storageKind() === false ? '메모리(브라우저 저장소 차단됨 — 새로고침하면 사라짐)' : 'IndexedDB'}${S.storage && S.storage.quota ? ` · 사용 ${(S.storage.usage / 1e6).toFixed(1)}MB / ${(S.storage.quota / 1e9).toFixed(1)}GB${S.storage.persisted ? ' · 영구 보관' : ''}` : ''}</span></header>
+          <p>현재 계보: <b>${esc((w.saveMeta && w.saveMeta.branch) || '본선')}</b>${w.saveMeta && w.saveMeta.slot ? ` · 마지막 슬롯 ${esc(w.saveMeta.slot)}` : ''}${w.saveMeta && w.saveMeta.forkedAt ? ` · ${seasonLabel(w.saveMeta.forkedAt.season)} ${esc(w.saveMeta.forkedAt.phase)}에서 분기` : ''}</p>
+          <div class="row wrap">${['slot1', 'slot2', 'slot3'].map(s => `<button class="btn" data-a="save-slot" data-slot="${s}">${s} 저장</button>`).join('')}<button class="btn" data-a="snapshot">스냅샷 만들기</button><button class="btn" data-a="refresh-slots">목록 새로고침</button><button class="btn sm" data-a="persist">영구 보관 요청</button></div>
+          <div class="row"><label class="f">분기 이름<input type="text" maxlength="24" data-bind="branchName" data-lazy="1" value="${esc(S.branchName || '')}" placeholder="예: 탱킹 루트"></label><button class="btn" data-a="branch">분기 저장</button></div>
+          ${slotGroups(S.slots)}
+          <p class="note">저장은 직렬화 → 역직렬화 → 무결성 검사 → 체크섬 기록 → 다시 읽어 확인 순서로 진행되고, 덮어쓰기 전 기존 기록을 '~bak'으로 남깁니다. 불러올 때 체크섬이 맞지 않으면 손상으로 판정하고 백업에서 복구합니다. 자동 저장은 시즌 구간(정규시즌 전반·후반, 플레이오프, 드래프트, FA)마다 마지막 상태를 최대 4개까지 따로 남깁니다. 스냅샷은 최근 12개까지 보관합니다.</p>
           <label class="f"><span><input type="checkbox" id="autos" data-a-change="set-auto" ${w.settings.autoSave ? 'checked' : ''}> 자동 저장</span></label>
         </section>
         <section class="panel"><header><h3>JSON 내보내기·가져오기</h3></header>
@@ -364,12 +366,21 @@
         </section>
       </div>`;
   };
+  function slotGroups(list) {
+    const groups = [['수동 슬롯', x => /^slot/.test(x.slot) && !/~bak$/.test(x.slot)], ['분기', x => /^branch:/.test(x.slot) && !/~bak$/.test(x.slot)], ['스냅샷', x => /^snap:/.test(x.slot)], ['자동 저장', x => /^auto/.test(x.slot) && !/~bak$/.test(x.slot)], ['백업·안전 보관', x => /~bak$/.test(x.slot) || x.slot === 'pre-import']];
+    const row = x => `<tr><td>${esc(x.label || x.slot)}${x.branch && x.branch !== '본선' && !/^branch:/.test(x.slot) ? ` <span class="chip info">${esc(x.branch)}</span>` : ''}</td><td>${esc((x.savedAt || '').replace('T', ' ').slice(0, 16))}</td><td class="n">${((x.size || 0) / 1e6).toFixed(1)}MB</td><td><button class="btn sm" data-a="load-slot" data-slot="${esc(x.slot)}">불러오기</button> <button class="btn sm danger" data-a="del-slot" data-slot="${esc(x.slot)}">삭제</button></td></tr>`;
+    const out = groups.map(([name, f]) => { const xs = (list || []).filter(f).sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt))); return xs.length ? `<h4>${name}</h4><div class="tw"><table><tbody>${xs.map(row).join('')}</tbody></table></div>` : ''; }).join('');
+    return out || '<p class="note">저장된 기록이 없습니다.</p>';
+  }
+  UI.on('snapshot', async () => { try { const r = await G.Save.snapshot(W()); S.slots = await G.Save.listSlots(); UI.toast(r.ok ? '스냅샷 저장' : `<span class="err">${esc(r.error)}</span>`); UI.render(); } catch (e) { UI.toast(`<span class="err">스냅샷 실패 — 기존 기록은 유지됩니다: ${esc(e.message)}</span>`); } });
+  UI.on('branch', async () => { try { const r = await G.Save.branch(W(), S.branchName); S.slots = await G.Save.listSlots(); S.branchName = ''; UI.toast(r.ok ? `분기 저장: ${esc(r.slot.slice(7))} — 이후 저장은 이 계보로 기록됩니다` : `<span class="err">${esc(r.error)}</span>`); UI.render(); } catch (e) { UI.toast(`<span class="err">분기 저장 실패: ${esc(e.message)}</span>`); } });
+  UI.on('persist', async () => { const ok = await G.Save.requestPersist(); S.storage = await G.Save.storageInfo(); UI.toast(ok ? '브라우저가 영구 보관을 허용했습니다(저장 공간 정리 시에도 유지).' : '브라우저가 영구 보관을 허용하지 않았습니다. 중요한 진행은 JSON 내보내기로도 보관하세요.'); UI.render(); });
   UI.on('save-slot', async d => { try { const r = await G.Save.saveSlot(d.slot, W()); S.slots = await G.Save.listSlots(); UI.toast(`저장 완료 (${r.raw && r.raw !== r.size ? `gzip ${(r.size / 1e6).toFixed(2)}MB · 원본 ${(r.raw / 1e6).toFixed(1)}MB` : `${(r.size / 1e6).toFixed(1)}MB`}, ${esc(r.storage)})`); } catch (e) { UI.toast(`<span class="err">저장 실패 — 기존 슬롯은 유지됩니다: ${esc(e.message)}</span>`); } });
-  UI.on('refresh-slots', async () => { S.slots = await G.Save.listSlots(); UI.render(); });
+  UI.on('refresh-slots', async () => { S.slots = await G.Save.listSlots(); S.storage = await G.Save.storageInfo(); UI.render(); });
   UI.on('del-slot', async d => { await G.Save.deleteSlot(d.slot); S.slots = await G.Save.listSlots(); UI.render(); });
   UI.on('export', () => { S.exportText = G.Save.serialize(W()); UI.render(); });
   UI.on('copy-export', () => { const txt = S.exportText; try { navigator.clipboard.writeText(txt).then(() => UI.toast('복사했습니다.'), () => { const el = document.getElementById('exportBox'); if (el) el.select(); UI.toast('자동 복사가 막혀 있어 텍스트를 선택했습니다.'); }); } catch (e) { const el = document.getElementById('exportBox'); if (el) el.select(); } });
-  UI.on('import-text', () => { try { const w = G.Save.deserialize(S.importText); UI.setWorld(w); S.importText = ''; S.view = 'home'; UI.toast('가져오기 완료 — 무결성 검사 통과'); } catch (e) { UI.toast(`<span class="err">가져오기 실패 (현재 게임은 그대로입니다): ${esc(e.message)}</span>`); } });
+  UI.on('import-text', async () => { const r = await G.Save.safeImport(S.importText, W()); if (!r.ok) return UI.toast(`<span class="err">가져오기 실패 (현재 게임은 그대로입니다): ${esc(r.error)}</span>`); UI.setWorld(r.world); S.importText = ''; S.view = 'home'; UI.toast(`가져오기 완료 — 무결성 검사 통과${r.safety ? ' · 이전 게임은 \'가져오기 직전 자동 보관\'에 저장됨' : ''}`); });
   UI.on('set-auto', (d, el) => { W().settings.autoSave = el.checked; });
   UI.on('set-notify', (d, el) => { W().settings.notify[d.k] = el.checked; });
   UI.on('set-tuning', (d, el) => { const w = W(); w.settings.tuning = Object.assign({}, G.util.tuning(w), { [d.k]: el.value }); w.decisions.push({ season: w.season, day: w.day, kind: 'settings', text: `난이도 세부: ${d.k} → ${el.value}` }); UI.render(); });
