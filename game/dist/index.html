@@ -527,6 +527,16 @@ td.name { font-weight: 500; }
   .mu-mid { grid-column: 1 / -1; order: -1; padding-top: 0; }
   .plays li { grid-template-columns: 58px 20px 1fr auto; font-size: 12.5px; }
 }
+
+/* ---------- v0.36: live lineup control ---------- */
+.lvr td { padding: 4px 6px; vertical-align: middle; }
+.lvr tr.on td { background: color-mix(in oklab, var(--good-soft) 55%, transparent); }
+.lvr .en { width: 56px; }
+.lvn { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.seg.sm button { padding: 2px 7px; font-size: 12px; }
+.lvgrid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; }
+.lvr .lvn { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1100px) { .lvgrid { grid-template-columns: 1fr; } }
 </style>
 <div id="root"><p style="padding:24px">불러오는 중…</p></div>
 <script src="app.js"></script>

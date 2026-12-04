@@ -59,24 +59,18 @@
 
   // ---- live driver
   function liveState() { return S.live && S.live.game.state(); }
+  // one possession at a time; the other bench thinks after each one (live games only)
   function stepLive(mode) {
     const L = S.live; if (!L || L.sched.played) return;
-    const g = L.game, st0 = g.state();
+    const g = L.game, st0 = g.state(), w = W(), notes = [];
+    const one = () => { const more = g.tick(); const a = G.Season.liveAiThink(w, L); if (a) notes.push(a); return more; };
     let guard = 0;
-    if (mode === 'poss') g.tick();
-    else if (mode === '2m') { while (guard++ < 200) { const s = g.state(); if (s.done || s.period !== st0.period || st0.clock - s.clock >= 120) break; if (!g.tick()) break; } }
-    else if (mode === 'q') { while (guard++ < 400) { if (!g.tick()) break; if (g.state().period !== st0.period) break; } }
-    else if (mode === 'end') { while (g.tick()) { } }
-    aiTimeout(L);
+    if (mode === 'poss') one();
+    else if (mode === '2m') { while (guard++ < 200) { const s = g.state(); if (s.done || s.period !== st0.period || st0.clock - s.clock >= 120) break; if (!one() || notes.length) break; } }
+    else if (mode === 'q') { while (guard++ < 400) { if (!one() || notes.length) break; if (g.state().period !== st0.period) break; } }
+    else if (mode === 'end') { while (one()) { } }
+    if (notes.length) { UI.toast(notes.map(n => esc(n.text)).join('<br>')); if (mode !== 'poss' || S.liveTimer) stopAuto(); }
     if (g.isDone()) endLive();
-  }
-  // the other bench reacts to a run against it (live games only; simulated games have no timeouts)
-  function aiTimeout(L) {
-    const st = L.game.state(), ai = 1 - L.us; if (st.done || st.timeouts[ai] <= 2 || !st.flow) return;
-    const f = st.flow; let run = 0;
-    for (let i = f.length - 1; i > 0; i--) { const dh = f[i][1] - f[i - 1][1], da = f[i][2] - f[i - 1][2]; const ourPts = L.us === 0 ? dh : da, theirPts = L.us === 0 ? da : dh; if (theirPts > 0) break; run += ourPts; }
-    const k = `${st.period}-${st.hs}-${st.as}`;
-    if (run >= 9 && L.aiTo !== k && !(L.aiToAt && L.aiToAt >= f.length - 3)) { L.aiTo = k; L.aiToAt = f.length; L.game.timeout(ai, null); UI.toast(`${esc(UI.abbr(ai === 0 ? L.sched.home : L.sched.away))} 작전 타임 (우리 ${run}-0 런)`); }
   }
   function endLive() {
     const w = W(), L = S.live; if (!L || L.sched.played) return;
@@ -92,6 +86,7 @@
   UI.on('lv-auto', () => { if (S.liveTimer) stopAuto(); else startAuto(); UI.render(); });
   UI.on('lv-speed', (d, el) => { S.liveSpeed = el.value; if (S.liveTimer) { stopAuto(); startAuto(); } });
   UI.on('lv-to', () => { const L = S.live; if (!L) return; const el = document.getElementById('lvPlan'); const plan = el && el.value ? el.value : null; const r = L.game.timeout(L.us, plan); if (!r.ok) return UI.toast(`<span class="err">${esc(r.error)}</span>`); stopAuto(); UI.toast(`작전 타임 — 남은 ${r.left}개${plan ? ` · ${esc(L.game.PLANS[plan])}` : ''}. 코트 위 선수들이 숨을 고릅니다.`); UI.render(); });
+  UI.on('lv-role', d => { const L = S.live; if (!L) return; const r = L.game.setRole(L.us, d.id, d.v); if (!r.ok) return UI.toast(`<span class="err">${esc(r.error)}</span>`); UI.render(); });
   UI.on('lv-close', () => { S.live = null; UI.render(); });
   UI.on('gc-sel', d => { S.gcGid = d.gid; UI.render(); });
 
@@ -120,6 +115,15 @@
       ${tops.length === 2 ? `<h4>수훈 선수</h4><div class="tops">${tops.map((b, i) => b.map(x => `<button class="topp" data-a="player" data-id="${x.pid}">${UI.person(x.pid, { kind: 'player', tid: i ? g.away : g.home, size: 34 })}<span><b>${esc(x.name)}</b><span class="note">${x.pts}점 ${x.orb + x.drb}리 ${x.ast}어 · ${x.min}분</span></span></button>`).join('')).join('')}</div>` : ''}
     </section>`;
   }
+  function benchCtl(L, st) {
+    const rs = L.game.roster(L.us), tid = L.us ? L.sched.away : L.sched.home;
+    const status = x => x.out === 'inj' ? '<span class="chip bad">부상</span>' : x.out === 'foul' ? '<span class="chip bad">퇴장</span>' : x.on ? '<span class="chip good">코트</span>' : '<span class="chip">벤치</span>';
+    return `<div class="tw"><table class="lvr"><thead><tr><th>선수</th><th></th><th class="n">분</th><th class="n">득점</th><th class="n">리·어</th><th class="n">파울</th><th>체력</th><th>지시</th></tr></thead><tbody>${rs.map(x => `<tr class="${x.on ? 'on' : ''}">
+      <td class="name"><span class="lvn">${UI.person(x.pid, { kind: 'player', tid, size: 24 })}${esc(x.name)}</span></td><td>${status(x)}</td><td class="n">${x.min}</td><td class="n">${x.pts}</td><td class="n">${x.reb}·${x.ast}</td>
+      <td class="n">${x.pf}${x.trouble ? ' <span class="chip warn" title="이 쿼터 기준 파울 트러블 — 자동이면 감독이 벤치로 뺍니다">!</span>' : ''}</td>
+      <td><span class="en" title="체력 ${x.energy}"><i style="width:${x.energy}%" class="${x.energy < 70 ? 'lo' : ''}"></i></span></td>
+      <td>${x.out ? '<span class="note">—</span>' : `<div class="seg sm">${[['auto', '자동'], ['lock', '고정'], ['rest', '휴식']].map(([k, l]) => `<button class="${x.role === k ? 'on' : ''}" data-a="lv-role" data-id="${x.pid}" data-v="${k}">${l}</button>`).join('')}</div>`}</td></tr>`).join('')}</tbody></table></div>`;
+  }
   function liveView(w, L) {
     const st = L.game.state(), us = L.us, h = L.sched.home, a = L.sched.away;
     const sub = `<b>${perTxt(st.period)} ${clockTxt(st.clock)}</b><span class="note">작전 타임 ${st.timeouts[0]} · ${st.timeouts[1]}</span><span class="note">팀파울 ${st.fouls[0]} · ${st.fouls[1]}</span>`;
@@ -127,6 +131,7 @@
     const five = (i) => `<div class="five">${st.onFloor[i].map(x => `<div class="fp">${UI.person(x.pid, { kind: 'player', tid: i ? a : h, size: 30 })}<div><b>${esc(x.name)}</b><span class="note">${x.pts}점 ${x.reb}리 ${x.ast}어 · 파울 ${x.pf}</span><span class="en" title="체력 ${x.energy}"><i style="width:${x.energy}%" class="${x.energy < 70 ? 'lo' : ''}"></i></span></div></div>`).join('')}</div>`;
     const plan = st.adj[us];
     return `${UI.head('경기 센터 — 직접 지휘', '포제션 단위로 진행됩니다. 작전 타임은 코트 위 5명의 체력을 회복시키고, 남은 경기 전술을 바꿀 수 있습니다. 결과는 일반 시뮬레이션과 같은 엔진으로 계산됩니다.')}
+      ${L.playoffs ? `<div class="callout">${esc(['1라운드', '컨퍼런스 준결승', '컨퍼런스 결승', 'NBA 파이널'][L.sched.rIdx] || '플레이오프')} ${L.sched.spec.gn + 1}차전 · 시리즈 ${(() => { const se = L.sched.series, m = se.hi === w.userTid ? 0 : 1; return `${se.w[m]}-${se.w[1 - m]}`; })()} · 상대 감독은 경기 중에도 전술을 바꿉니다</div>` : ''}
       <section class="panel live">${scoreboard(w, h, a, st.hs, st.as, sub)}
         <div class="lvc"><div class="seg">${[['poss', '1 포제션'], ['2m', '2분'], ['q', '쿼터 끝까지'], ['end', '경기 끝까지']].map(([k, l]) => `<button data-a="lv-step" data-v="${k}">${l}</button>`).join('')}</div>
           <button class="btn ${S.liveTimer ? '' : 'pri'}" data-a="lv-auto">${S.liveTimer ? '중계 멈춤' : '자동 중계'}</button>
@@ -135,7 +140,8 @@
           <label class="f inl">전술<select id="lvPlan"><option value="">유지 (${esc(plan ? L.game.PLANS[plan] : '기본 전술')})</option>${Object.entries(L.game.PLANS).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select></label>
           <button class="btn" data-a="lv-to" ${st.timeouts[us] <= 0 ? 'disabled' : ''}>작전 타임 (${st.timeouts[us]})</button></div>
         ${UI.flowChart(st.flow, h, a, us, { until: Math.max(t, 1) })}
-        <div class="grid two"><div><h4>${esc(UI.abbr(h))} 코트 위</h4>${five(0)}<h4>${esc(UI.abbr(a))} 코트 위</h4>${five(1)}</div><div><h4>주요 장면</h4>${playsList(st.plays, h, a, us, 25)}</div></div>
+        <div class="lvgrid"><div><h4>우리 선수단 <span class="note">자동 = 감독 판단 · 고정 = 코트 유지 · 휴식 = 벤치 대기</span></h4>${benchCtl(L, st)}</div>
+          <div><h4>${esc(UI.abbr(us ? h : a))} 코트 위 <span class="note">전술: ${esc(st.adj[1 - us] ? L.game.PLANS[st.adj[1 - us]] : '기본 전술')}</span></h4>${five(1 - us)}<h4>주요 장면</h4>${playsList(st.plays, h, a, us, 25)}</div></div>
       </section>`;
   }
 
@@ -154,7 +160,7 @@
     const a = avg(u), b = avg(opp);
     return `<div class="mu">${side(home ? u : opp, home)}<div class="mu-mid"><span class="note">${G.Season.dateOf(w, s.day)}</span><b>${home ? 'vs' : '@'}</b><span class="note">${home ? '홈' : '원정'}</span>
         <div class="mu-cmp"><span>${a}</span><span class="note">로테이션 평균(관측)</span><span>${b}</span></div>
-        <span class="note">시즌 맞대결 ${h2h[0]}승 ${h2h[1]}패</span>
+        <span class="note">${s.playoffs ? (() => { const se = s.series, m = se.hi === u ? 0 : 1; return `플레이오프 ${s.spec.gn + 1}차전 · 시리즈 ${se.w[m]}-${se.w[1 - m]}`; })() : `시즌 맞대결 ${h2h[0]}승 ${h2h[1]}패`}</span>
         ${today ? `<button class="btn pri" data-a="lv-start">직접 지휘</button><span class="note">진행하면 자동 시뮬레이션됩니다</span>` : `<button class="btn sm" data-a="nav" data-v="game">경기 센터</button>`}</div>${side(home ? opp : u, !home)}</div>`;
   };
   // our seed and W−L margin after each game day this season (reconstructed from results; tiebreaks simplified to win%)
@@ -203,9 +209,10 @@
   }
   UI.homeDash = w => {
     if (!['regular', 'playin', 'playoffs', 'preseason'].includes(w.phase)) return '';
+    if (w.phase === 'playoffs' && !G.Season.todayUserGame(w)) return '';
     const u = w.userTid;
-    const next = w.schedule.find(s => !s.played && (s.home === u || s.away === u));
-    const today = next && next.day === w.day && w.phase === 'regular';
+    const next = w.phase === 'playoffs' ? G.Season.todayUserGame(w) : w.schedule.find(s => !s.played && (s.home === u || s.away === u));
+    const today = next && ((next.day === w.day && w.phase === 'regular') || next.playoffs);
     return `${next ? `<section class="panel mu-panel"><header><h3>${today ? '오늘 경기' : '다음 경기'}</h3><button class="btn sm" data-a="nav" data-v="game">경기 센터</button></header>${UI.matchup(w, next, today)}</section>` : ''}
       <div class="grid two"><section class="panel"><header><h3>시드 추이</h3><span class="note">${esc(w.teams[u].conf)}</span></header>${seedChart(w)}</section>
       <section class="panel"><header><h3>부상자 현황</h3><button class="btn sm" data-a="nav" data-v="health">건강·의료</button></header>${injuryBoard(w)}</section></div>`;

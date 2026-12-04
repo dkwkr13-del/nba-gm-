@@ -204,20 +204,53 @@
 
   // ---- Live game (v0.35): the GM watches/coaches today's regular-season game possession by possession.
   // The game object lives outside the save (closures); it is recorded exactly like a simulated game when it ends.
+  // v0.36: playoff series games too (play-in games are still simulated in one go)
+  function liveSeries(world) {
+    const po = world.playoffs; if (world.phase !== 'playoffs' || !po || !po.rounds.length) return null;
+    const rIdx = po.rounds.length - 1, s = po.rounds[rIdx].find(x => !x.winner && (x.hi === world.userTid || x.lo === world.userTid));
+    return s && s.liveDay !== world.day ? { s, rIdx } : null;
+  }
   function todayUserGame(world) {
+    if (world.phase === 'playoffs') { const u = liveSeries(world); if (!u) return null; const sp = seriesGame(world, u.s, u.rIdx); return Object.assign(sp.sched, { playoffs: true, series: u.s, rIdx: u.rIdx, spec: sp }); }
     if (world.phase !== 'regular') return null;
     return world.schedule.find(s => s.day === world.day && !s.played && (s.home === world.userTid || s.away === world.userTid)) || null;
   }
   function startLive(world) {
     const s = todayUserGame(world); if (!s) return { ok: false, error: '오늘은 우리 경기가 없습니다.' };
-    let game; try { game = G.Match.createGame(world, s.home, s.away, { gid: s.gid, log: true }); } catch (e) { return { ok: false, error: '출전 가능한 선수가 5명보다 적습니다.' }; }
-    return { ok: true, live: { gid: s.gid, sched: s, game, us: s.home === world.userTid ? 0 : 1 } };
+    let game; try { game = G.Match.createGame(world, s.home, s.away, { gid: s.gid, log: true, playoffs: !!s.playoffs, adj: s.playoffs ? s.series.adj : undefined }); } catch (e) { return { ok: false, error: '출전 가능한 선수가 5명보다 적습니다.' }; }
+    return { ok: true, live: { gid: s.gid, sched: s, game, us: s.home === world.userTid ? 0 : 1, playoffs: !!s.playoffs } };
+  }
+  // The other bench in a live game (v0.36): stops our runs with a timeout and, at period breaks, changes plan when behind.
+  // Used only in live games (simulated games have no in-game timeouts, which keeps them reproducible).
+  function liveAiThink(world, L) {
+    const g = L.game, st = g.state(), ai = 1 - L.us, us = L.us; if (st.done || !st.flow) return null;
+    const f = st.flow; let run = 0;
+    for (let i = f.length - 1; i > 0; i--) { const dh = f[i][1] - f[i - 1][1], da = f[i][2] - f[i - 1][2]; const our = us === 0 ? dh : da, their = us === 0 ? da : dh; if (their > 0) break; run += our; }
+    const coach = world.coaches[world.teams[ai === 0 ? L.sched.home : L.sched.away].coachId] || { quality: 55 };
+    const need = coach.quality >= 65 ? 8 : 10; // better coaches react sooner
+    if (run >= need && st.timeouts[ai] > 2 && L.aiRunAt !== f.length) {
+      L.aiRunAt = f.length; const r = g.timeout(ai, null);
+      if (r.ok) return { kind: 'timeout', text: `상대 작전 타임 (우리 ${run}-0 런)` };
+    }
+    const margin = ai === 0 ? st.hs - st.as : st.as - st.hs;
+    if (L.aiPer !== st.period && st.period >= 2 && st.clock >= (st.period <= 4 ? 700 : 290) && margin <= -6 && st.timeouts[ai] > 1) {
+      L.aiPer = st.period;
+      const ours = g.roster(us).filter(x => !x.out).sort((a, b) => b.pts - a.pts)[0], ourScore = us === 0 ? st.hs : st.as;
+      let plan = null;
+      if (ours && ours.pts >= 14 && ours.pts >= ourScore * 0.3 && st.adj[ai] !== 'double') plan = 'double';
+      else if (st.period >= 4 && margin <= -10 && st.adj[ai] !== 'pressure') plan = 'pressure';
+      else if (st.adj[ai] == null) plan = coach.quality >= 60 ? 'small' : 'pressure';
+      if (plan) { const r = g.timeout(ai, plan); if (r.ok) return { kind: 'plan', plan, text: `상대 감독 전술 변경: ${g.PLANS[plan]}${plan === 'double' && ours ? ` (${ours.name} 견제)` : ''}` }; }
+    }
+    return null;
   }
   function finishLive(world, L) {
     if (L.sched.played) return world.games[L.gid];
     while (L.game.tick()) { }
     const g = L.game.result(); g.live = true;
-    const res = recordGame(world, g, L.sched, false);
+    let res;
+    if (L.playoffs) { const sp = L.sched.spec; L.sched.series.liveDay = world.day; applySeriesGame(world, L.sched.series, L.sched.rIdx, g, sp); sp.sched.played = true; L.sched.played = true; res = world.games[L.gid]; }
+    else res = recordGame(world, g, L.sched, false);
     world.decisions.push({ season: world.season, day: world.day, kind: 'live-game', text: `직접 지휘: ${world.teams[L.sched.home].abbr} ${g.hs}-${g.as} ${world.teams[L.sched.away].abbr}` });
     return res;
   }
@@ -293,13 +326,24 @@
     const rIdx = po.rounds.length - 1;
     for (const s of round) {
       if (s.winner) continue;
-      const gn = s.w[0] + s.w[1];
-      const hiHome = [0, 1, 4, 6].includes(gn);
-      const home = hiHome ? s.hi : s.lo, away = hiHome ? s.lo : s.hi;
-      const gid = `PO${world.season}-R${rIdx + 1}-${s.hi}-${s.lo}-${gn + 1}`;
-      const sched = { gid, day: world.day, home, away, played: false };
-      s.adj = s.adj || {};
-      const g = G.Match.simGame(world, home, away, { gid, playoffs: true, log: home === world.userTid || away === world.userTid, adj: s.adj });
+      if (s.liveDay === world.day) continue; // the GM coached today's game live (already recorded)
+      const sp = seriesGame(world, s, rIdx);
+      const g = G.Match.simGame(world, sp.home, sp.away, { gid: sp.gid, playoffs: true, log: sp.home === world.userTid || sp.away === world.userTid, adj: s.adj });
+      applySeriesGame(world, s, rIdx, g, sp);
+    }
+    return finishPlayoffDay(world, po, round, rIdx);
+  }
+  function seriesGame(world, s, rIdx) {
+    const gn = s.w[0] + s.w[1];
+    const hiHome = [0, 1, 4, 6].includes(gn);
+    const home = hiHome ? s.hi : s.lo, away = hiHome ? s.lo : s.hi;
+    const gid = `PO${world.season}-R${rIdx + 1}-${s.hi}-${s.lo}-${gn + 1}`;
+    s.adj = s.adj || {};
+    return { gn, home, away, gid, sched: { gid, day: world.day, home, away, played: false } };
+  }
+  function applySeriesGame(world, s, rIdx, g, sp) {
+    const { gn, home, away, gid, sched } = sp;
+    {
       recordGame(world, g, sched, true);
       const hw = g.hs > g.as; const winner = hw ? home : away;
       // series chess: the loser's coach changes the plan (the user's own plan is the user's call)
@@ -312,6 +356,9 @@
         news(world, `${['1라운드', '컨퍼런스 준결승', '컨퍼런스 결승', 'NBA 파이널'][rIdx]}: ${world.teams[s.winner].name}, ${lname}를 ${Math.max(...s.w)}-${Math.min(...s.w)}로 꺾음`, { teams: [s.hi, s.lo], tag: 'playoffs', important: s.hi === world.userTid || s.lo === world.userTid || rIdx === 3 });
       }
     }
+    return sched;
+  }
+  function finishPlayoffDay(world, po, round, rIdx) {
     G.Injury.dailyRecovery(world, 1);
     world.day++;
     if (round.every(s => s.winner)) {
@@ -370,5 +417,5 @@
     return tot;
   }
 
-  G.Season = { todayUserGame, startLive, finishLive, ADJUST, aiAdjust, userSeries, setAdjust, genericPairs, setupCalendar, makeSchedule, dateOf, simDay, recordGame, standings, startPlayoffs, runPlayIn, simPlayoffDay, regularSeasonOver, teamTotals, statLine, emptyLine };
+  G.Season = { liveAiThink, todayUserGame, startLive, finishLive, ADJUST, aiAdjust, userSeries, setAdjust, genericPairs, setupCalendar, makeSchedule, dateOf, simDay, recordGame, standings, startPlayoffs, runPlayIn, simPlayoffDay, regularSeasonOver, teamTotals, statLine, emptyLine };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

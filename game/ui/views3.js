@@ -15,7 +15,8 @@
     return `<section class="panel"><header><h3>시리즈 전술 조정 — vs ${UI.abbr(opp)} (${s.hi === w.userTid ? s.w[0] : s.w[1]}-${s.hi === w.userTid ? s.w[1] : s.w[0]})</h3><span class="note">다음 경기부터 적용 · 상대 감독도 지면 계획을 바꿉니다</span></header>
       <div class="row">${[[null, '기본']].concat(Object.entries(G.Season.ADJUST)).map(([k, l]) => `<button class="btn sm ${mine === k ? 'pri' : ''}" data-a="series-adj" data-v="${k || ''}">${l}</button>`).join('')}</div>
       <p class="note">상대 현재 계획: <b>${theirs ? G.Season.ADJUST[theirs] : '기본'}</b>. 더블팀은 상대 에이스 효율을 떨어뜨리지만 외곽을 열어주고, 핵어는 자유투가 약한 선수를 노립니다. 템포 늦추기는 전력이 약한 쪽에 유리하고, 로테이션 축소는 주전 출전을 늘립니다.</p>
-      ${log.length ? `<ul class="note">${log.map(l => `<li>${l.g}차전 전: ${UI.abbr(l.tid)} → ${l.key ? G.Season.ADJUST[l.key] : '기본'}</li>`).join('')}</ul>` : ''}</section>`;
+      ${log.length ? `<ul class="note">${log.map(l => `<li>${l.g}차전 전: ${UI.abbr(l.tid)} → ${l.key ? G.Season.ADJUST[l.key] : '기본'}</li>`).join('')}</ul>` : ''}
+      ${G.Season.todayUserGame(w) ? `<div class="row"><button class="btn pri" data-a="lv-start">${s.w[0] + s.w[1] + 1}차전 직접 지휘</button><span class="note">진행 버튼을 누르면 자동 시뮬레이션됩니다</span></div>` : ''}</section>`;
   }
   UI.on('series-adj', d => { const w = W(); const r = G.Season.setAdjust(w, d.v || null); UI.toast(r.ok ? '전술 조정 — 다음 경기부터 적용' : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
   V.season = w => {

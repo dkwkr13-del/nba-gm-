@@ -91,7 +91,7 @@
     // normalise to 240 minutes
     const tot = order.reduce((s, x) => s + x.target, 0);
     if (tot > 0) order.forEach(x => { x.target = x.target * (240 * 60) / tot; });
-    return { tid, coach, players: order, onFloor: order.slice(0, 5), pace: coach.pace, threeBias: coach.threeBias, scheme: coach.scheme, score: 0, teamFouls: 0, qScores: null, timeouts: 7, viol: null, adj: null, star: null, lastSubT: null, _agg: null, _aggFor: null };
+    return { tid, coach, players: order, onFloor: order.slice(0, 5), pace: coach.pace, threeBias: coach.threeBias, scheme: coach.scheme, score: 0, teamFouls: 0, qScores: null, timeouts: 7, viol: null, adj: null, star: null, lastSubT: null, _agg: null, _aggFor: null, ctl: null };
   }
 
   function eff(x) { return 0.9 + 0.1 * x.energy; }
@@ -144,11 +144,13 @@
       const elapsed = gameTime;
       const horizon = Math.min(totalTime, elapsed + 150);
       let avail = S.players.filter(x => !x.out);
+      if (S.ctl) { const r = avail.filter(x => !S.ctl.rest.has(x.id)); if (r.length >= 5) avail = r; } // live: the GM's rest orders
       if (avail.length < 5) avail = S.players.filter(x => x.out !== 'inj'); // no eligible subs: fouled-out player stays in (NBA rule)
       if (avail.length < 5) avail = S.players.slice();
       let cand;
       if (late) {
         for (const x of avail) x._k = x.rating * eff(x) - x.fouls * 0.5; // key computed once per player (no pair arrays; stable sort → same order)
+        if (S.ctl) for (const x of avail) if (S.ctl.lock.has(x.id)) x._k += 1e6; // live: locked players stay on
         cand = avail.slice().sort((a, b) => b._k - a._k);
       } else {
         const owed = x => {
@@ -160,11 +162,12 @@
           return o + (x.onFloor ? 45 : 0); // hysteresis keeps stints realistic
         };
         for (const x of avail) x._k = owed(x);
+        if (S.ctl) for (const x of avail) if (S.ctl.lock.has(x.id)) x._k += 1e6;
         cand = avail.slice().sort((a, b) => b._k - a._k);
       }
       let next = cand.slice(0, 5);
       // keep at least one ball handler on the floor
-      if (!next.some(x => x.handle >= 58) ) { const h = cand.slice(5).find(x => x.handle >= 58); if (h) next[4] = h; }
+      if (!next.some(x => x.handle >= 58) && !(S.ctl && S.ctl.lock.has(next[4].id))) { const h = cand.slice(5).find(x => x.handle >= 58); if (h) next[4] = h; }
       const changed = next.some(x => !x.onFloor);
       if (!changed && !force) return;
       for (const x of S.onFloor) x.onFloor = false;
@@ -399,6 +402,25 @@
       if (log) log.push({ t: Math.round(elapsedNow()), si, k: 'to', txt: `작전 타임${plan ? ` — ${LIVE_PLANS[plan]}` : ''}`, hs: H.score, as: A.score });
       return { ok: true, left: S.timeouts };
     }
+    // Live lineup control (v0.36): lock = keep on the floor, rest = keep on the bench. Applied at once (we are between possessions).
+    function setRole(si, pid, role) {
+      const S = sides[si], x = S.players.find(y => y.id === pid);
+      if (!x) return { ok: false, error: '출전 명단에 없는 선수입니다.' };
+      if (done) return { ok: false, error: '경기가 끝났습니다.' };
+      if (role === 'lock' && x.out) return { ok: false, error: x.out === 'inj' ? '부상으로 뛸 수 없습니다.' : '5반칙 퇴장입니다.' };
+      const c = S.ctl || (S.ctl = { lock: new Set(), rest: new Set() });
+      c.lock.delete(pid); c.rest.delete(pid);
+      if (role === 'lock') { if (c.lock.size >= 5) return { ok: false, error: '코트 고정은 5명까지입니다.' }; c.lock.add(pid); }
+      if (role === 'rest') { if (S.players.filter(y => !y.out && !c.rest.has(y.id)).length <= 5) return { ok: false, error: '뛸 수 있는 선수가 5명보다 적어집니다.' }; c.rest.add(pid); }
+      if (role === 'lock' || role === 'rest') { S.lastSubT = null; subs(S, true); }
+      if (log && role !== 'auto') log.push({ t: Math.round(elapsedNow()), si, pid, k: 'sub', txt: `${x.p.name} ${role === 'lock' ? '투입·코트 고정' : '벤치 휴식 지시'}`, hs: H.score, as: A.score });
+      return { ok: true, onFloor: S.onFloor.map(y => y.id) };
+    }
+    function roster(si) {
+      const S = sides[si], c = S.ctl, lim = period <= 1 ? 2 : period === 2 ? 3 : period === 3 ? 4 : 5;
+      return S.players.map(x => ({ pid: x.id, name: x.p.name, pos: x.p.pos, on: x.onFloor, out: x.out || null, min: Math.round(x.s.min / 6) / 10, pts: x.s.pts, reb: x.s.orb + x.s.drb, ast: x.s.ast, pf: x.s.pf, energy: Math.round(x.energy * 100),
+        trouble: !x.out && x.s.pf >= lim, role: c && c.lock.has(x.id) ? 'lock' : c && c.rest.has(x.id) ? 'rest' : 'auto' }));
+    }
     function result() {
       if (finished) return finished;
       // Apply injuries after the game (minutes already recorded)
@@ -416,7 +438,7 @@
         onFloor: sides.map(S => S.onFloor.map(x => ({ pid: x.id, name: x.p.name, pts: x.s.pts, reb: x.s.orb + x.s.drb, ast: x.s.ast, pf: x.s.pf, energy: Math.round(x.energy * 100) }))),
         flow: flow ? flow.slice() : null, plays: log ? log.slice() : null };
     }
-    return { tick, timeout, result, state, PLANS: LIVE_PLANS, isDone: () => done };
+    return { tick, timeout, result, state, setRole, roster, PLANS: LIVE_PLANS, isDone: () => done };
   }
 
   // Invariant checks on one game result.

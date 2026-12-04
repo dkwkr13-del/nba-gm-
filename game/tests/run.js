@@ -2023,6 +2023,47 @@ test('Game center (v0.35): a stepped game equals simGame bit for bit; our games 
   return `6 stepped games identical; ${withFlow.length}/${ours.length} of our games keep a log; live ${res.hs}-${res.as} with ${res.plays.filter(e => e.k === 'to').length} timeout mark(s)`;
 });
 
+test('Live coaching (v0.36): lock/rest orders hold through play, limits enforced; the other bench calls timeouts and changes plan only in live games; a playoff game coached live counts once in the series', () => {
+  const w = newWorld('live36'); startSeason(w); const u = w.userTid;
+  const tids = Object.keys(w.teams); const opp = tids.find(t => t !== u);
+  const g = G.Match.createGame(w, u, opp, { gid: 'L1', log: true });
+  for (let i = 0; i < 10; i++) g.tick();
+  let rs = g.roster(0); const bench = rs.filter(x => !x.on && !x.out).slice(0, 2), starter = rs.find(x => x.on);
+  for (const b of bench) assert(g.setRole(0, b.pid, 'lock').ok, 'lock failed');
+  assert(g.setRole(0, starter.pid, 'rest').ok, 'rest failed');
+  let ok = true;
+  for (let i = 0; i < 60 && !g.isDone(); i++) { g.tick(); rs = g.roster(0); for (const b of bench) { const x = rs.find(y => y.pid === b.pid); if (!x.out && !x.on) ok = false; } if (rs.find(y => y.pid === starter.pid).on) ok = false; }
+  assert(ok, 'orders not held');
+  assert(g.setRole(0, starter.pid, 'auto').ok && g.roster(0).find(y => y.pid === starter.pid).role === 'auto', 'auto not restored');
+  const avail = g.roster(0).filter(x => !x.out).map(x => x.pid);
+  let refused = false; for (const pid of avail) { const r = g.setRole(0, pid, 'rest'); if (!r.ok) { refused = true; break; } }
+  assert(refused, 'resting below five allowed');
+  for (const pid of avail) g.setRole(0, pid, 'auto');
+  let lockRefused = false; for (const pid of avail) { const r = g.setRole(0, pid, 'lock'); if (!r.ok) { lockRefused = true; break; } }
+  assert(lockRefused, 'more than five locks allowed');
+  // the other bench: over several live games it uses timeouts and changes plan; never more than 7 timeouts
+  let tos = 0, plans = 0;
+  for (let k = 0; k < 8; k++) {
+    const L = { game: G.Match.createGame(w, tids[k], tids[k + 10], { gid: 'A' + k, log: true }), us: 0, sched: { home: tids[k], away: tids[k + 10] } };
+    while (L.game.tick()) { const a = G.Season.liveAiThink(w, L); if (a) { if (a.kind === 'timeout') tos++; else plans++; } }
+    assert(L.game.state().timeouts[1] >= 0, 'negative timeouts');
+  }
+  assert(tos > 0 && plans > 0, `AI never reacted (timeouts ${tos}, plans ${plans})`);
+  // playoff live game
+  G.Game.advance(w, { until: 'season-end' }); G.Game.advance(w, { until: 'event' });
+  assert(w.phase === 'playoffs', 'not in playoffs: ' + w.phase);
+  const po = w.playoffs; if (!po.rounds[0].some(s => s.hi === w.userTid || s.lo === w.userTid)) w.userTid = po.rounds[0][0].hi;
+  const st = G.Season.todayUserGame(w); assert(st && st.playoffs, 'no playoff game today');
+  const r = G.Season.startLive(w); assert(r.ok, r.error);
+  const se = st.series, games0 = se.games.length, wsum0 = se.w[0] + se.w[1], day0 = w.day;
+  const res = G.Season.finishLive(w, r.live);
+  assert(res && res.playoffs && res.live && se.games.length === games0 + 1 && se.w[0] + se.w[1] === wsum0 + 1, 'series not updated by the live game');
+  assert(G.Season.todayUserGame(w) === null, 'still offered a game today');
+  G.Game.advance(w, { days: 1 });
+  assert(w.day === day0 + 1 && se.w[0] + se.w[1] === wsum0 + 1 || se.winner, 'series game played twice on the same day');
+  return `orders held 60 possessions; AI: ${tos} timeouts, ${plans} plan changes over 8 games; playoff G${wsum0 + 1} live ${res.hs}-${res.as}`;
+});
+
 let pass = 0;
 for (const r of results) { console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}  (${r.ms}ms)${r.info ? '\n      ' + r.info : ''}`); if (r.ok) pass++; }
 console.log(`\n${pass}/${results.length} passed`);
