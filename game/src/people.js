@@ -76,7 +76,7 @@
       if (isUser) sceneRoleTalk(world, p, exp, cur);
     }
     const eligible = ovr >= 64 && p.age >= 21 && !p.tradeRequest && world.phase === 'regular' && world.day <= world.calendar.tradeDeadline;
-    const unhappyBefore = p.flags && p.flags.discontent === world.season;
+    const unhappyBefore = p.flags && (p.flags.discontent === world.season || p.flags.pressSlight === world.season); // v0.34: a public shrug from his GM counts too
     const st = (world.standingsCache || {})[p.tid] || { w: 0, l: 0 };
     const starLosing = ovr >= 80 && st.w + st.l >= 30 && st.w / (st.w + st.l) < 0.4 && pers.winning > 60 && p.morale < 40;
     if (eligible && ((unhappyBefore && p.morale < 32 && (pers.ego > 55 || (pers.winning > 65 && p.mood.win < -3))) || starLosing)) {

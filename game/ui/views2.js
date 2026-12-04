@@ -147,7 +147,7 @@
       ${own.length ? `<section class="panel"><header><h3>우리 팀 출신 FA (Bird 권리 · 캡홀드)</h3></header><div class="tw"><table><tbody>${own.map(x => `<tr><td class="name">${UI.pname(x.p)} ${x.p.rfa ? '<span class="chip info">RFA</span>' : ''}</td><td>${UI.ovrCell(x.p)}</td><td>Bird ${x.p.birdYears || 0}년</td><td class="n">이전 연봉 ${fmtM(x.p.prevSalary || 0)}</td><td>${x.p.renounced ? '<span class="chip">권리 포기</span>' : `<button class="btn sm" data-a="renounce" data-id="${x.p.id}">권리 포기(캡홀드 해제)</button>`}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
       ${fp ? `<section class="panel"><header><h3>${esc(fp.name)} 제안 작성</h3><button class="btn sm" data-a="fa-close">닫기</button></header>
         <p>에이전트 요구: 약 <b>${fmtM(G.FA.asking(w, fp, season))}</b>/년 · 선호 기간 ${G.FA.desiredYears(fp)}년 · 최저 ${fmtM(CBA.minSalary(w, fp.yos || 0, season))} · 최대 ${fmtM(CBA.maxSalary(w, fp.yos || 0, season))}${pend.length ? ` · 현재 경쟁 오퍼 ${pend.filter(o => o.tid !== w.userTid).length}건` : ''}</p>
-        ${meetBlock(w, fp)}
+        ${meetBlock(w, fp)}${UI.faPressLine ? UI.faPressLine(w, fp) : ''}
         <div class="row"><label class="f">계약 유형<select id="faType" data-bind="fa.type">${[['vet', '일반'], ['min', '최저연봉'], ['twoway', '투웨이']].concat(w.phase === 'regular' && w.day >= G.Contracts.TEN_DAY_START ? [['ten-day', '10일 계약']] : []).map(([v, l]) => `<option value="${v}" ${f.type === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>${f.type === 'min' && w.phase !== 'regular' ? `<label class="f">비보장(보장일 ${G.Season.dateOf(w, G.Contracts.GUARANTEE_DAY).slice(5)})<input type="checkbox" id="faNG" data-bind="fa.ng" data-lazy="1" ${f.ng ? 'checked' : ''}></label>` : ''}
           ${f.type === 'vet' ? `<label class="f">첫해 연봉($M)<input type="number" id="faFirst" step="0.25" data-bind="fa.first" data-lazy="1" value="${f.first}"></label><label class="f">기간<select id="faYears" data-bind="fa.years" data-lazy="1">${[1, 2, 3, 4, 5].map(n => `<option ${f.years == n ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label class="f">연 인상률<select id="faRaise" data-bind="fa.raise" data-lazy="1">${[0, 0.03, 0.05, 0.08].map(n => `<option value="${n}" ${f.raise == n ? 'selected' : ''}>${n * 100}%</option>`).join('')}</select></label><label class="f">마지막 해 PO<input type="checkbox" id="faPO" data-bind="fa.po" data-lazy="1" ${f.po ? 'checked' : ''}></label><label class="f">트레이드 키커<select id="faKick" data-bind="fa.kicker" data-lazy="1">${[0, 0.05, 0.1, 0.15].map(n => `<option value="${n}" ${Number(f.kicker || 0) === n ? 'selected' : ''}>${n * 100}%</option>`).join('')}</select></label>` : ''}
           <button class="btn pri" data-a="fa-send">제안 보내기</button>${w.phase === 'freeagency' && fp.lastTid && fp.lastTid !== w.userTid && fp.birdTid === fp.lastTid && f.type === 'vet' ? `<button class="btn" data-a="snt-plan">사인앤트레이드 검토 (${UI.abbr(fp.lastTid)})</button>` : ''}</div>
@@ -265,13 +265,15 @@
     const d = w.draft;
     const onClock = w.phase === 'draft' && d && d.order[d.cursor];
     if (onClock && onClock.owner === w.userTid) S.draftTab = S.draftTab === 'picks' ? 'picks' : 'board';
-    if (S.draftTab === 'board') {
+    if (S.draftTab === 'board' && UI.draftBoard && !S.draftTable) {
+      body = UI.draftBoard(w, onClock);
+    } else if (S.draftTab === 'board') {
       const pros = w.prospects.map(id => w.players[id]).filter(p => p.status === 'prospect');
       const ourBoard = G.Draft.board(w, w.userTid);
       const rank = {}; ourBoard.forEach((x, i) => rank[x.id] = i + 1);
       const myTurn = onClock && onClock.owner === w.userTid;
       body = `${myTurn ? `<div class="callout good"><b>${onClock.overall}순위 — 우리 차례입니다.</b> ${onClock.note ? esc(onClock.note) : ''} <button class="btn sm" data-a="draft-auto">스태프 보드 1순위 지명</button></div>` : ''}
-        <section class="panel"><header><h3>${w.season} 드래프트 클래스</h3><span class="note">${pros.length}명 · 정렬: 우리 스카우팅 보드 · 정확한 잠재력은 알 수 없습니다</span></header><div class="tw" style="max-height:620px"><table><thead><tr><th class="n">보드</th><th>유망주</th><th>포지션</th><th class="n">나이</th><th>신체</th><th>출신</th><th>관측 OVR</th><th>잠재력 추정</th><th>신뢰도</th><th>의료</th><th></th></tr></thead><tbody>
+        <section class="panel"><header><h3>${w.season} 드래프트 클래스</h3><span class="note">${pros.length}명 · 정렬: 우리 스카우팅 보드 · 정확한 잠재력은 알 수 없습니다</span><button class="btn sm" data-a="db-view" data-v="cards">보드 화면</button></header><div class="tw" style="max-height:620px"><table><thead><tr><th class="n">보드</th><th>유망주</th><th>포지션</th><th class="n">나이</th><th>신체</th><th>출신</th><th>관측 OVR</th><th>잠재력 추정</th><th>신뢰도</th><th>의료</th><th></th></tr></thead><tbody>
         ${pros.sort((a, b) => rank[a.id] - rank[b.id]).map(p => { const r = UI.obs(p); return `<tr><td class="n">${rank[p.id]}</td><td class="name">${UI.pname(p)}${p.publicRank ? ` <span class="band">원문 #${p.publicRank}</span>` : ''}</td><td>${esc(p.pos)}</td><td class="n">${p.age}</td><td>${p.ht}cm/${p.wt}kg · WS ${p.ws}</td><td>${esc(p.origin || '')}</td><td>${UI.ovrCell(p)}</td><td>${UI.potCell(p)}</td><td>${r.confidence}</td><td>${r.medical.known ? r.medical.risk : '—'}</td><td>${myTurn ? `<button class="btn sm pri" data-a="draft-pick" data-id="${p.id}">지명</button>` : ''}</td></tr>`; }).join('')}
         </tbody></table></div></section>`;
     } else if (S.draftTab === 'mock') {

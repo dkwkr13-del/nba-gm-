@@ -154,14 +154,33 @@
     const ids = world.prospects.filter(id => world.players[id].status === 'prospect');
     const need = positionNeed(world, tid);
     const potW = team.strategy === 'rebuild' ? 0.65 : team.strategy === 'contend' ? 0.4 : 0.55;
-    return ids.map(id => {
+    const list = ids.map(id => {
       const p = world.players[id];
       const o = G.Scouting.obsOvr(world, tid, p);
       const pot = G.Scouting.obsPotential(world, tid, p).est;
       const score = o * (1 - potW) + pot * potW - Math.max(0, p.age - 20) * 0.8 + (need[P.primaryPos(p.pos)] || 0) + G.hashNormal('taste', tid, id) * 1.2 + (G.Scouts ? G.Scouts.characterAdj(world, tid, p) : 0);
       return { id, score, o, pot };
     }).sort((a, b) => b.score - a.score);
+    return tid === world.userTid ? applyUserOrder(world, list) : list;
   }
+  // The GM's own big board (v0.34): ranked prospects first in the GM's order, the rest after them in staff order.
+  function applyUserOrder(world, list) {
+    const ub = (world.teams[world.userTid].userBoard || null); if (!ub || ub.season !== world.season || !ub.ids.length) return list;
+    const at = new Map(ub.ids.map((id, i) => [id, i]));
+    const mine = list.filter(x => at.has(x.id)).sort((a, b) => at.get(a.id) - at.get(b.id));
+    return mine.concat(list.filter(x => !at.has(x.id)));
+  }
+  // Move a prospect on the GM's board: to = new index (0-based) in the full board.
+  function moveOnBoard(world, pid, to) {
+    const t = world.teams[world.userTid];
+    const cur = board(world, world.userTid).map(x => x.id);
+    const i = cur.indexOf(pid); if (i < 0) return { ok: false, error: '보드에 없는 유망주입니다.' };
+    cur.splice(i, 1); cur.splice(Math.max(0, Math.min(cur.length, to)), 0, pid);
+    const cut = Math.max(to + 1, t.userBoard && t.userBoard.season === world.season ? t.userBoard.ids.length : 0);
+    t.userBoard = { season: world.season, ids: cur.slice(0, Math.min(cur.length, Math.max(cut, 1))) };
+    return { ok: true, rank: cur.indexOf(pid) + 1 };
+  }
+  function resetBoard(world) { world.teams[world.userTid].userBoard = null; }
 
   function positionNeed(world, tid) {
     const ps = world.teamRoster[tid].map(id => world.players[id]);
@@ -236,5 +255,5 @@
     world.prospects = [];
   }
 
-  G.Draft = { slot, resolveSwaps, applyApronPenalty, generateClass, lotteryAndOrder, board, makePick, autoDraft, finishDraft, LOTTERY_ODDS, positionNeed };
+  G.Draft = { slot, resolveSwaps, applyApronPenalty, generateClass, lotteryAndOrder, board, moveOnBoard, resetBoard, makePick, autoDraft, finishDraft, LOTTERY_ODDS, positionNeed };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

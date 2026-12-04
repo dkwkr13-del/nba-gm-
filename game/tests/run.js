@@ -1921,6 +1921,70 @@ test('Press (v0.33): interview request letter, answers apply effects in order, p
   return `season interview ${iv.qs.length} Qs (media ${media0}→${w.gm.media}), pledge ${pledgeOpt.pledge ? G.Press.box(w).pledges[pl0].status : 'none'}, decline + delegated statement ok`;
 });
 
+test('Draft board (v0.34): GM reorders the big board (auto-pick follows it, AI boards untouched, reset restores staff order); scout opinions are deterministic, centred on the club view and tighter for good on-region scouts', () => {
+  const w = newWorld('dboard'); const u = w.userTid;
+  const staff = G.Draft.board(w, u).map(x => x.id); assert(staff.length > 40, 'no class');
+  const other = Object.keys(w.teams).find(t => t !== u), aiBefore = G.Draft.board(w, other).map(x => x.id).join();
+  const target = staff[17];
+  let r = G.Draft.moveOnBoard(w, target, 0); assert(r.ok && r.rank === 1, 'move failed');
+  let now = G.Draft.board(w, u).map(x => x.id);
+  assert(now[0] === target && now.length === staff.length && new Set(now).size === now.length, 'board not reordered cleanly');
+  assert(G.Draft.board(w, other).map(x => x.id).join() === aiBefore, 'AI board changed');
+  r = G.Draft.moveOnBoard(w, staff[0], 5); now = G.Draft.board(w, u).map(x => x.id); assert(now[5] === staff[0] && now[0] === target, 'second move wrong');
+  // next season the stale order is ignored
+  const ub = w.teams[u].userBoard; ub.season = w.season - 1; assert(G.Draft.board(w, u)[0].id === staff[0], 'stale board used'); ub.season = w.season;
+  G.Draft.resetBoard(w); assert(G.Draft.board(w, u).map(x => x.id).join() === staff.join(), 'reset failed');
+  // opinions
+  const p = w.players[staff[2]];
+  const a = G.Scouts.opinions(w, u, p), b = G.Scouts.opinions(w, u, p);
+  assert(a.length === G.Scouts.ensure(w, u).length && JSON.stringify(a) === JSON.stringify(b), 'opinions not one per scout / not deterministic');
+  // spread: across the class, a 5-star on-region scout strays less from the club view than a 1-star off-region one
+  const sc = G.Scouts.ensure(w, u); const save = sc.map(s => ({ ...s }));
+  const reg = G.Scouts.regionOf(p); sc[0].skill = 5; sc[0].assign = reg; sc[0].bias = 'none'; sc[1].skill = 1; sc[1].assign = reg === 'intl' ? 'ncaa' : 'intl'; sc[1].bias = 'none';
+  let d0 = 0, d1 = 0, n = 0;
+  for (const id of staff.slice(0, 60)) { const q = w.players[id]; if (G.Scouts.regionOf(q) !== reg) continue; const base = G.Scouting.obsPotential(w, u, q).est - G.Scouts.biasOf(w, u, q).pot; const o = G.Scouts.opinions(w, u, q); d0 += Math.abs(o[0].pot - base); d1 += Math.abs(o[1].pot - base); n++; }
+  sc.forEach((s, i) => Object.assign(s, save[i]));
+  assert(n >= 5 && d0 < d1 * 0.6, `spread not ordered: good ${(d0 / n).toFixed(2)} vs poor ${(d1 / n).toFixed(2)}`);
+  assert(a.every(o => typeof o.grade === 'string' && o.note), 'missing grade/note');
+  return `moved #18 → #1, reset ok; mean |opinion − club view|: 5★ on-region ${(d0 / n).toFixed(1)} vs 1★ off-region ${(d1 / n).toFixed(1)} (n=${n})`;
+});
+
+test('Press consequences (v0.34): a shrug about the star hurts his trust and counts as a grievance; locker-room words persist through weekly morale; FA utility reads media, fans and the pledge record; a broken keep-pledge costs the agency', () => {
+  const w = newWorld('presscons'); startSeason(w); const u = w.userTid; const other = x => Object.keys(x.teams).find(t => t !== x.userTid);
+  G.Game.advance(w, { days: 1 }); G.Mail.sync(w);
+  // find an interview that carries the star question (generic questions vary by interview)
+  let iv = null, guard = 0;
+  while (guard++ < 12) {
+    const cur = G.Press.open(w);
+    if (cur && cur.qs.some(q => q.opts.some(o => o.k === 'open' && o.starPid))) { iv = cur; break; }
+    if (cur) G.Mail.reply(w, cur.mailId, 'A');
+    w.day += 9; G.Press.request(w, 'coach', { key: 'k' + guard });
+  }
+  assert(iv, 'no interview with the star question');
+  const qi = iv.qs.findIndex(q => q.opts.some(o => o.k === 'open' && o.starPid)), star = w.players[iv.qs[qi].opts.find(o => o.k === 'open').starPid];
+  for (let i = 0; i < qi; i++) G.Press.answer(w, iv.id, i, iv.qs[i].opts[0].k);
+  const pr0 = (star.mood && star.mood.promise) || 0;
+  G.Press.answer(w, iv.id, qi, 'open');
+  assert(star.mood.promise <= pr0 - 7 && star.flags.pressSlight === w.season, 'star not slighted');
+  // team words persist: +team goes into the promise component and survives a weekly update
+  const mate = w.teamRoster[u].map(id => w.players[id]).find(p => p !== star && p.contract.type !== 'twoway');
+  const before = (mate.mood && mate.mood.promise) || 0; G.Press.apply(w, { team: 2 }); assert(mate.mood.promise >= before + 2.9, 'team effect not stored');
+  G.People.weeklyMorale(w); assert(mate.mood.promise > before + 2, 'team effect gone after a week');
+  // FA factor
+  const fa = w.players[w.freeAgents[0]] || star;
+  w.gm.media = 80; const hi = G.Press.faFactor(w, fa, u).v; w.gm.media = 20; const lo = G.Press.faFactor(w, fa, u).v;
+  assert(hi > lo && hi > 0 && lo < 0 && G.Press.faFactor(w, fa, other(w)).v === 0, 'media not read / leaks to AI');
+  w.gm.media = 50; const base = G.Press.faFactor(w, fa, u).v;
+  const P = G.Press.box(w); P.pledges.push({ kind: 'title', status: 'broken', season: w.season, text: 'x', quote: 'x' }, { kind: 'playoffs', status: 'broken', season: w.season, text: 'x', quote: 'x' });
+  assert(G.Press.faFactor(w, fa, u).v < base - 0.015, 'broken pledges not read');
+  // keep pledge broken → agency relation drops
+  const ag0 = G.FA.agencyRel(w, star, u);
+  P.pledges.push({ kind: 'keep', pid: star.id, status: 'open', season: w.season, text: 'k', quote: 'q', ok: {}, fail: { fan: -1 } });
+  star.tid = other(w); G.Press.checkPledges(w, 'trade'); star.tid = u;
+  assert(G.FA.agencyRel(w, star, u) <= ag0 - 1.4, 'agency not hurt by the broken keep pledge');
+  return `star promise ${pr0.toFixed(1)}→${star.mood.promise.toFixed(1)}; FA factor media80 ${hi.toFixed(3)} / media20 ${lo.toFixed(3)}; agency ${ag0}→${G.FA.agencyRel(w, star, u)}`;
+});
+
 let pass = 0;
 for (const r of results) { console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}  (${r.ms}ms)${r.info ? '\n      ' + r.info : ''}`); if (r.ok) pass++; }
 console.log(`\n${pass}/${results.length} passed`);

@@ -56,7 +56,10 @@
   }
   // Systematic belief shift from the covering scout's taste.
   function biasOf(world, tid, p) {
-    const c = coverage(world, tid, p); if (!c || c.bias === 'none') return { ovr: 0, pot: 0 };
+    return scoutBias(coverage(world, tid, p), p);
+  }
+  function scoutBias(c, p) {
+    if (!c || c.bias === 'none') return { ovr: 0, pot: 0 };
     const m = c.biasMag, big = /C|PF/.test(p.pos), r = regionOf(p);
     switch (c.bias) {
       case 'upside': return { ovr: 0, pot: (p.age <= 19 ? 2 : p.age >= 22 ? -1.5 : 0.5) * m };
@@ -275,5 +278,35 @@
   // What the club has learned about a scout's taste: visible after two drafts with him.
   function biasKnown(world, s) { return world.season - s.since >= 2; }
 
-  G.Scouts = { proScout, proSigmaMult, proBias, reports, REGIONS, SPECS, SPEC_ATTRS, BIAS, regionOf, ensure, coverage, specFactor, sigmaMult, biasOf, combine, limits, used, workout, interview, interviewRaw, characterAdj, mock, projectedRange, publicScore, pool, offseason, poachReply, hire, assign, salaries, biasKnown, ourFirstPick };
+  // ---- individual scout opinions (v0.34). Centred on the club's consensus view (which already holds the covering scout's
+  // taste); each scout adds his own taste and his own read. Better and on-region scouts stray less. No extra truth leaks:
+  // the deviation is noise + bias, so two scouts disagreeing tells you about uncertainty, not the answer.
+  const GRADES = [[88, '올스타 잠재력'], [80, '주전급'], [73, '로테이션'], [67, '벤치 자원'], [0, '프로 적응 미지수']]; // league scale: top-10 ≈ 88, 30th ≈ 83, 150th ≈ 72
+  function gradeOf(v) { return GRADES.find(g => v >= g[0])[1]; }
+  function opinions(world, tid, p) {
+    if (!p || !p.attrs) return [];
+    const base = G.Scouting.obsPotential(world, tid, p), baseO = G.Scouting.obsOvr(world, tid, p), teamB = biasOf(world, tid, p), r = regionOf(p);
+    const ep = world.season;
+    return ensure(world, tid).map(sc => {
+      const here = sc.assign === r, b = scoutBias(sc, p);
+      const spread = (6 - sc.skill) * 0.85 * (here ? 0.75 : 1.35);
+      const pot = clamp(Math.round(base.est - teamB.pot + b.pot + G.hashNormal('sop', sc.id, p.id, ep) * spread), 30, 99);
+      const ovr = clamp(Math.round(baseO - teamB.ovr + b.ovr + G.hashNormal('soo', sc.id, p.id, ep) * spread * 0.6), 25, 99);
+      // a specialty line: the scout's read of his own area (noisy observation of the true attributes)
+      let note = '';
+      const keys = SPEC_ATTRS[sc.spec] || [];
+      if (keys.length) {
+        const v = keys.reduce((a, k) => a + p.attrs[k], 0) / keys.length + G.hashNormal('son', sc.id, p.id, ep) * spread * 1.4;
+        const L = { shooting: ['슈팅 폼이 완성형', '슈팅은 평균 수준', '슈팅은 큰 공사가 필요'], athletic: ['운동능력은 리그 상위권', '운동능력은 평범', '운동능력이 NBA 기준에 못 미침'], defense: ['수비 본능이 좋음', '수비는 배우는 중', '수비에서 공략당할 것'], iq: ['코트 비전이 뛰어남', '판단력은 보통', '판단이 늦음'] }[sc.spec];
+        note = v >= 62 ? L[0] : v >= 48 ? L[1] : L[2];
+      } else {
+        const iv = p.interviews && p.interviews[tid];
+        note = iv ? (iv.flag ? `인터뷰에서 우려: ${iv.flag}` : `성실 ${iv.work} · 코칭 수용 ${iv.coachable}`) : '인터뷰 전이라 성격 판단 유보';
+      }
+      const conf = spread <= 2.2 ? '확신' : spread <= 3.6 ? '보통' : '불확실';
+      return { id: sc.id, name: sc.name, region: sc.assign, here, spec: sc.spec, skill: sc.skill, pot, ovr, grade: gradeOf(pot), conf, note, biasKnown: biasKnown(world, sc), bias: sc.bias };
+    });
+  }
+
+  G.Scouts = { opinions, gradeOf, scoutBias, proScout, proSigmaMult, proBias, reports, REGIONS, SPECS, SPEC_ATTRS, BIAS, regionOf, ensure, coverage, specFactor, sigmaMult, biasOf, combine, limits, used, workout, interview, interviewRaw, characterAdj, mock, projectedRange, publicScore, pool, offseason, poachReply, hire, assign, salaries, biasKnown, ourFirstPick };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

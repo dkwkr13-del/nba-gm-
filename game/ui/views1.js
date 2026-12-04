@@ -309,6 +309,7 @@
     const u = w.userTid, wo = p.workoutNotes && p.workoutNotes[u], iv = p.interviews && p.interviews[u];
     return `${wo ? `<span class="note">슈팅 ${wo.shooting} · 운동 ${wo.athletic} · 활동량 ${wo.motor}</span>` : `<button class="btn sm" data-a="workout" data-id="${p.id}">워크아웃</button>`} ${iv ? `<span class="note">성실 ${iv.work} · 코칭 ${iv.coachable}${iv.flag ? ` <span class="chip bad">${esc(iv.flag)}</span>` : ''}</span>` : `<button class="btn sm" data-a="interview" data-id="${p.id}">인터뷰</button>`}`;
   }
+  UI.combineCell = combineCell; UI.woCell = (w, p) => woCell(w, p);
   function scoutsPanel(w) {
     const S2 = G.Scouts, u = w.userTid, sc = S2.ensure(w, u), pl = S2.pool(w), L = S2.limits(w, u), U = S2.used(w, u);
     return `<section class="panel"><header><h3>스카우트 (${sc.length}명)</h3><span class="note">인원 = 스카우팅 수준 + 1 · 연봉 합계 ${G.util.fmtM(S2.salaries(w, u))} · 워크아웃 ${U.workouts}/${L.workouts} · 인터뷰 ${U.interviews}/${L.interviews}</span></header>

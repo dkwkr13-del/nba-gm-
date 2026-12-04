@@ -13,14 +13,44 @@
   const user = w => w.teams[w.userTid];
 
   // ---- effects: fan (team fanHype, ±points/100), media (gm.media), owner (gm.ownerTrust), team (roster morale)
-  const EFF_KO = { fan: '팬 여론', media: '언론', owner: '구단주', team: '선수단' };
-  function apply(w, eff) {
+  const EFF_KO = { fan: '팬 여론', media: '언론', owner: '구단주', team: '선수단', star: '에이스 신뢰' };
+  function apply(w, eff, o) {
     if (!eff) return;
     const t = user(w);
     if (eff.fan) t.fanHype = clamp((t.fanHype || 0.5) + eff.fan / 100, 0.05, 1);
     if (eff.media) w.gm.media = clamp((w.gm.media == null ? 50 : w.gm.media) + eff.media, 0, 100);
     if (eff.owner) w.gm.ownerTrust = clamp(w.gm.ownerTrust + eff.owner, 0, 100);
-    if (eff.team) for (const id of w.teamRoster[w.userTid]) { const p = w.players[id]; p.morale = clamp((p.morale == null ? 60 : p.morale) + eff.team, 0, 100); }
+    // v0.34: words stick. Locker-room effects also go into each player's promise component (fades ~8%/week), so they
+    // outlast the weekly morale update instead of being smoothed away within a fortnight.
+    if (eff.team) for (const id of w.teamRoster[w.userTid]) { const p = w.players[id]; p.morale = clamp((p.morale == null ? 60 : p.morale) + eff.team, 0, 100); const m = p.mood || (p.mood = { role: 0, win: 0, promise: 0, contract: 0, history: [] }); m.promise = clamp((m.promise || 0) + eff.team * 1.5, -20, 20); }
+    if (eff.star && o && o.starPid) {
+      const p = w.players[o.starPid];
+      if (p && p.tid === w.userTid) {
+        const m = p.mood || (p.mood = { role: 0, win: 0, promise: 0, contract: 0, history: [] });
+        m.promise = clamp((m.promise || 0) + eff.star, -20, 20); p.morale = clamp((p.morale == null ? 60 : p.morale) + Math.round(eff.star / 2), 0, 100);
+        // a public shrug about his future is remembered: it counts as a grievance when trade requests are weighed
+        if (eff.star < 0) (p.flags = p.flags || {}).pressSlight = w.season;
+      }
+    }
+  }
+  // ---- credibility & FA (v0.34): agents read the papers. Media standing, fan mood and the GM's pledge record shift what
+  // free agents think of an offer from us (utility units; a typical offer gap is 0.02–0.08).
+  function credibility(w) {
+    const P = w.press; if (!P) return { kept: 0, broken: 0 };
+    const recent = P.pledges.filter(p => p.season >= w.season - 1);
+    return { kept: recent.filter(p => p.status === 'kept').length, broken: recent.filter(p => p.status === 'broken').length };
+  }
+  function faFactor(w, p, tid) {
+    if (tid !== w.userTid) return { v: 0, parts: [] };
+    const media = w.gm.media == null ? 50 : w.gm.media, t = user(w), cr = credibility(w), parts = [];
+    parts.push(['언론 관계', (media - 50) / 2500]);
+    parts.push(['팬 여론', ((t.fanHype == null ? 0.5 : t.fanHype) - 0.5) / 25 * (0.6 + ((p.personality && p.personality.family) || 50) / 125)]);
+    if (cr.kept || cr.broken) parts.push(['공약 이행 기록', Math.min(3, cr.kept) * 0.004 - Math.min(3, cr.broken) * 0.008]);
+    // a winning-minded player believes a title pledge only from a GM who keeps his word
+    const title = w.press && w.press.pledges.find(x => x.kind === 'title' && x.status === 'open' && x.season === w.season);
+    if (title && p.personality && p.personality.winning >= 60) parts.push(['우승 공약', cr.broken ? -0.004 : 0.006]);
+    const v = clamp(parts.reduce((a, x) => a + x[1], 0), -0.04, 0.04);
+    return { v, parts: parts.filter(x => Math.abs(x[1]) >= 0.0005) };
   }
   function effText(eff) { return Object.entries(eff || {}).filter(([k, v]) => v && EFF_KO[k]).map(([k, v]) => `${EFF_KO[k]} ${v > 0 ? '+' : '−'}${Math.abs(v)}`).join(' · '); }
 
@@ -63,8 +93,8 @@
       { k: 'line', tag: '절제', quote: '선은 지킵니다. 효율로 이기겠습니다.', eff: { owner: (user(w).owner || {}).taxTolerance < 0.5 ? 2 : 0, fan: -1 } },
       { k: 'see', tag: '유보', quote: '상황을 보겠습니다.', eff: {} }] }),
     w => { const s = star(w); return { q: `${s ? s.name : '에이스'} 트레이드설이 계속 나옵니다.`, opts: [
-      { k: 'never', tag: '부인', quote: '절대 없습니다. 우리 팀의 얼굴입니다.', eff: { fan: 2, team: 2 }, pledge: s ? { kind: 'keep', pid: s.id, text: `${s.name} 이번 시즌 트레이드 안 함`, fail: { fan: -8, media: -3, team: -3 }, ok: { team: 1 } } : null },
-      { k: 'open', tag: '열어둠', quote: '모든 가능성은 열려 있습니다.', eff: { media: 1, team: -2 } },
+      { k: 'never', tag: '부인', quote: '절대 없습니다. 우리 팀의 얼굴입니다.', eff: { fan: 2, team: 2, star: s ? 6 : 0 }, starPid: s && s.id, pledge: s ? { kind: 'keep', pid: s.id, text: `${s.name} 이번 시즌 트레이드 안 함`, fail: { fan: -8, media: -3, team: -3 }, ok: { team: 1 } } : null },
+      { k: 'open', tag: '열어둠', quote: '모든 가능성은 열려 있습니다.', eff: { media: 1, team: -2, star: s ? -8 : 0 }, starPid: s && s.id },
       { k: 'skip', tag: '즉답 회피', quote: '선수 개인에 대한 질문엔 답하지 않겠습니다.', eff: { media: -1 } }] }; },
     w => ({ q: '끝으로 팬들께 하실 말씀이 있습니까?', opts: [
       { k: 'none', tag: '없음', quote: '오늘은 여기까지 하겠습니다.', eff: {} },
@@ -102,7 +132,7 @@
     if (!iv || iv.status !== 'open') return { ok: false, error: '진행 중인 인터뷰가 아닙니다.' };
     if (qi !== iv.answers.length) return { ok: false, error: '질문 순서가 맞지 않습니다.' };
     const o = iv.qs[qi].opts.find(x => x.k === optKey); if (!o) return { ok: false, error: '없는 답입니다.' };
-    apply(w, o.eff);
+    apply(w, o.eff, o);
     if (o.pledge) box(w).pledges.push({ ...o.pledge, season: w.season, day: w.day, iv: iv.id, status: 'open', quote: o.quote });
     iv.answers.push({ k: o.k, tag: o.tag, quote: o.quote, eff: o.eff });
     if (iv.answers.length === iv.qs.length) finish(w, iv, 'done');
@@ -172,10 +202,11 @@
       if (res == null) continue;
       pl.status = res ? 'kept' : 'broken';
       apply(w, res ? pl.ok : pl.fail);
+      if (!res && pl.kind === 'keep' && w.players[pl.pid] && G.FA && G.FA.bumpAgency) G.FA.bumpAgency(w, w.players[pl.pid], u, -1.5); // his agency won't forget
       article(w, { headline: res ? `${user(w).abbr} 단장, "${pl.text}" 약속 지켰다` : `${user(w).abbr} 단장의 "${pl.text}" 공약, 빈말로 끝나`, tone: res ? 'pos' : 'neg', body: [`단장은 앞서 "${pl.quote}"라고 말했다.`, res ? '약속은 지켜졌다.' : '결과는 달랐다. 팬들의 실망이 크다.'] });
       fanPosts(w, res ? 'happy' : 'angry', `pl-${pl.iv}-${pl.kind}`, 3);
       ledger(w, 'pledge', { kind: pl.kind, kept: res });
-      if (G.Mail) G.Mail.send(w, { cat: 'media', from: { name: '홍보팀', role: '커뮤니케이션' }, subject: res ? `공약 이행: ${pl.text}` : `공약 불이행: ${pl.text}`, important: !res, body: [`"${pl.quote}"`, res ? `지켜졌습니다. ${effText(pl.ok)}` : `지키지 못했습니다. ${effText(pl.fail)}`] });
+      if (G.Mail) G.Mail.send(w, { cat: 'media', from: { name: '홍보팀', role: '커뮤니케이션' }, subject: res ? `공약 이행: ${pl.text}` : `공약 불이행: ${pl.text}`, important: !res, body: [`"${pl.quote}"`, res ? `지켜졌습니다. ${effText(pl.ok)}` : `지키지 못했습니다. ${effText(pl.fail)}`, `에이전트들도 기사를 읽습니다. 공약 기록은 FA 선수들이 우리 제안을 평가할 때 반영됩니다${!res && pl.kind === 'keep' ? ' — 특히 이 선수의 에이전시와 관계가 나빠졌습니다' : ''}.`] });
     }
   }
 
@@ -218,5 +249,5 @@
   }
   function open(w) { return box(w).interviews.find(x => x.status === 'open') || null; }
 
-  G.Press = { EFF_KO, OUTLETS, box, apply, effText, request, answer, finish, replyHandler, article, fanPosts, fanMood, checkPledges, sync, open, TOPIC_KO };
+  G.Press = { credibility, faFactor, EFF_KO, OUTLETS, box, apply, effText, request, answer, finish, replyHandler, article, fanPosts, fanMood, checkPledges, sync, open, TOPIC_KO };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

@@ -213,7 +213,8 @@
     const mt = p.faMeet && p.faMeet[o.tid]; if (mt && mt.season === world.season) u += mt.bonus;
     if (p.faInterest && p.faInterest.season === world.season && p.faInterest.tids.includes(o.tid)) u += 0.005;
     u += agencyRel(world, p, o.tid) * 0.008;
-    return u + trust * 0.02 + repB;
+    const press = o.tid === world.userTid && G.Press ? G.Press.faFactor(world, p, o.tid).v : 0; // v0.34: what the papers say about the GM
+    return u + trust * 0.02 + repB + press;
   }
 
   function reservation(world, p) {
