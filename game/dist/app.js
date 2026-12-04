@@ -2,7 +2,7 @@
 (function (G) {
   'use strict';
   let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
-  const VERSION = { game: '0.32.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.33.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -5313,6 +5313,230 @@
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
+// Press & fans (v0.33): interview requests after real events, question-by-question answers with visible consequences,
+// pledges that are checked later, newspaper articles and a fan board. Text is chosen by stable hashes (no RNG draws),
+// and only the user's answers change state (fan mood, media relations, owner trust, locker room).
+(function (G) {
+  'use strict';
+  const { clamp, ledger } = G.util;
+  const OUTLETS = ['데일리 후프스', '코트사이드 리포트', '농구일보', '더 림 매거진', '하프코트 뉴스'];
+  const REPORTERS = ['이하은', '김태성', '박서진', '최민호', '정유나', '한도윤', '오지민'];
+  // start from 'now': a new or migrated save does not replay old events as interviews
+  const box = w => (w.press = w.press || { lastSeq: (w.ledger || []).reduce((m, e) => Math.max(m, e.seq || 0), 0), interviews: [], articles: [], posts: [], pledges: [], flags: {} });
+  const hh = (...k) => G.hash01('press', ...k);
+  const pick = (arr, ...k) => arr[Math.floor(hh(...k) * arr.length)];
+  const user = w => w.teams[w.userTid];
+
+  // ---- effects: fan (team fanHype, ±points/100), media (gm.media), owner (gm.ownerTrust), team (roster morale)
+  const EFF_KO = { fan: '팬 여론', media: '언론', owner: '구단주', team: '선수단' };
+  function apply(w, eff) {
+    if (!eff) return;
+    const t = user(w);
+    if (eff.fan) t.fanHype = clamp((t.fanHype || 0.5) + eff.fan / 100, 0.05, 1);
+    if (eff.media) w.gm.media = clamp((w.gm.media == null ? 50 : w.gm.media) + eff.media, 0, 100);
+    if (eff.owner) w.gm.ownerTrust = clamp(w.gm.ownerTrust + eff.owner, 0, 100);
+    if (eff.team) for (const id of w.teamRoster[w.userTid]) { const p = w.players[id]; p.morale = clamp((p.morale == null ? 60 : p.morale) + eff.team, 0, 100); }
+  }
+  function effText(eff) { return Object.entries(eff || {}).filter(([k, v]) => v && EFF_KO[k]).map(([k, v]) => `${EFF_KO[k]} ${v > 0 ? '+' : '−'}${Math.abs(v)}`).join(' · '); }
+
+  // ---- question bank. eff values are applied as-is; pledge = a promise checked later.
+  function star(w) { return w.teamRoster[w.userTid].map(id => w.players[id]).filter(p => p.contract && p.contract.type !== 'twoway').sort((a, b) => G.Scouting.obsOvr(w, w.userTid, b) - G.Scouting.obsOvr(w, w.userTid, a))[0]; }
+  const TOPIC_Q = {
+    season: w => ({ q: '올 시즌 목표는 어디입니까?', opts: [
+      { k: 'title', tag: '우승 공약', quote: '우승에 도전합니다. 그만한 전력을 만들었습니다.', eff: { fan: 6, media: 2 }, pledge: { kind: 'title', text: '올 시즌 우승', fail: { fan: -10, owner: -4, media: -4 }, ok: { fan: 6, owner: 3 } } },
+      { k: 'po', tag: '플레이오프 공약', quote: '플레이오프는 반드시 갑니다.', eff: { fan: 3, media: 1 }, pledge: { kind: 'playoffs', text: '올 시즌 플레이오프 진출', fail: { fan: -6, owner: -2, media: -2 }, ok: { fan: 3, owner: 1 } } },
+      { k: 'step', tag: '신중', quote: '한 경기씩 이기다 보면 결과가 따라올 겁니다.', eff: { media: 1 } },
+      { k: 'grow', tag: '현실', quote: '아직 만들어 가는 팀입니다. 성장하는 과정을 봐 주십시오.', eff: { fan: -2, owner: user(w).strategy === 'contend' ? -2 : 0, team: 1 } }] }),
+    trade: w => ({ q: '이번 트레이드의 목적은 무엇입니까?', opts: [
+      { k: 'now', tag: '승부수', quote: '지금 이기기 위한 승부수입니다.', eff: { fan: 3, owner: user(w).strategy === 'contend' ? 1 : -1 } },
+      { k: 'future', tag: '미래', quote: '몇 년 뒤를 보고 내린 선택입니다.', eff: { fan: -1, media: 1, owner: user(w).strategy === 'rebuild' ? 1 : 0 } },
+      { k: 'no', tag: '함구', quote: '거래 배경은 말씀드리기 어렵습니다.', eff: { media: -2 } }] }),
+    coach: w => ({ q: '새 감독을 선임한 이유는 무엇입니까?', opts: [
+      { k: 'fit', tag: '방향', quote: '우리가 가려는 농구와 가장 잘 맞는 분입니다.', eff: { fan: 1, media: 1, team: 1 } },
+      { k: 'proven', tag: '실적', quote: '검증된 지도자입니다. 결과로 보여 주실 겁니다.', eff: { fan: 2 } },
+      { k: 'dev', tag: '육성', quote: '젊은 선수들을 키울 수 있는 분이 필요했습니다.', eff: { media: 1, team: 1 } }] }),
+    signing: (w, ev) => ({ q: `${ev && ev.name ? ev.name + ' 영입은 ' : '이번 계약은 '}과감했다는 평가가 많습니다.`, opts: [
+      { k: 'core', tag: '확신', quote: '팀의 중심이 될 선수입니다. 아깝지 않습니다.', eff: { fan: 3, team: 1 } },
+      { k: 'market', tag: '시장가', quote: '시장 가격에 맞췄을 뿐입니다.', eff: { media: 1 } },
+      { k: 'owner', tag: '감사', quote: '구단주님의 지원 덕분에 가능했습니다.', eff: { owner: 2, media: -1 } }] }),
+    deadline: w => ({ q: '트레이드 마감일을 어떻게 평가하십니까?', opts: [
+      { k: 'done', tag: '만족', quote: '할 일은 다 했습니다.', eff: { fan: 1 } },
+      { k: 'wait', tag: '인내', quote: '무리하지 않고 기회를 기다렸습니다.', eff: { media: 1, fan: -1 } },
+      { k: 'regret', tag: '솔직', quote: '아쉬움이 남습니다. 제 책임입니다.', eff: { media: 2, fan: -1, owner: -1 } }] }),
+    end: w => { const st = (w.standingsCache || {})[w.userTid] || { w: 41, l: 41 }, good = st.w >= st.l; return { q: `${st.w}승 ${st.l}패, 시즌을 돌아보면 어떻습니까?`, opts: [
+      { k: 'own', tag: good ? '성과' : '책임', quote: good ? '선수들이 잘해 줬습니다. 다음 단계로 가겠습니다.' : '결과가 말해 줍니다. 제가 책임지겠습니다.', eff: good ? { fan: 2, team: 1 } : { media: 2, owner: 1, fan: -1 } },
+      { k: 'luck', tag: '변명', quote: '부상과 운이 따르지 않았습니다.', eff: { media: -2, team: 1 } },
+      { k: 'plan', tag: '계획', quote: '오프시즌 계획은 이미 서 있습니다.', eff: { fan: 1, owner: 1 } }] }; },
+  };
+  const GENERIC_Q = [
+    w => ({ q: '단장과 감독의 역할은 어떻게 나눕니까?', opts: [
+      { k: 'clear', tag: '분명', quote: '선수 구성은 프런트, 기용은 감독입니다. 그 선은 지킵니다.', eff: { media: 1, team: 1 } },
+      { k: 'collab', tag: '협업', quote: '늘 상의합니다. 생각이 다를 때는 대화로 풉니다.', eff: { team: 1 } },
+      { k: 'push', tag: '개입', quote: '방향이 다르면 프런트가 말할 겁니다.', eff: { media: -1, team: -2, owner: 1 } }] }),
+    w => ({ q: '사치세를 낼 생각이 있습니까?', opts: [
+      { k: 'pay', tag: '투자', quote: '이길 수 있다면 냅니다.', eff: { fan: 2, owner: (user(w).owner || {}).taxTolerance >= 0.5 ? 1 : -2 } },
+      { k: 'line', tag: '절제', quote: '선은 지킵니다. 효율로 이기겠습니다.', eff: { owner: (user(w).owner || {}).taxTolerance < 0.5 ? 2 : 0, fan: -1 } },
+      { k: 'see', tag: '유보', quote: '상황을 보겠습니다.', eff: {} }] }),
+    w => { const s = star(w); return { q: `${s ? s.name : '에이스'} 트레이드설이 계속 나옵니다.`, opts: [
+      { k: 'never', tag: '부인', quote: '절대 없습니다. 우리 팀의 얼굴입니다.', eff: { fan: 2, team: 2 }, pledge: s ? { kind: 'keep', pid: s.id, text: `${s.name} 이번 시즌 트레이드 안 함`, fail: { fan: -8, media: -3, team: -3 }, ok: { team: 1 } } : null },
+      { k: 'open', tag: '열어둠', quote: '모든 가능성은 열려 있습니다.', eff: { media: 1, team: -2 } },
+      { k: 'skip', tag: '즉답 회피', quote: '선수 개인에 대한 질문엔 답하지 않겠습니다.', eff: { media: -1 } }] }; },
+    w => ({ q: '끝으로 팬들께 하실 말씀이 있습니까?', opts: [
+      { k: 'none', tag: '없음', quote: '오늘은 여기까지 하겠습니다.', eff: {} },
+      { k: 'invest', tag: '투자 선언', quote: '올해는 과감하게 투자하겠습니다.', eff: { fan: 4 }, pledge: { kind: 'spend', base: G.CBA.payroll(w, w.userTid), text: '트레이드 마감까지 페이롤 5% 이상 늘리기', fail: { fan: -6, owner: -1 }, ok: { fan: 2 } } },
+      { k: 'patience', tag: '인내 부탁', quote: '조금만 더 기다려 주십시오.', eff: { fan: -1, media: 1 } }] }),
+  ];
+  const TOPIC_KO = { season: '시즌 전망', trade: '트레이드', coach: '감독 선임', signing: 'FA 계약', deadline: '마감일 평가', end: '시즌 결산' };
+
+  function request(w, topic, ev) {
+    const P = box(w), key = `${topic}:${w.season}:${ev && ev.key ? ev.key : ''}`;
+    if (P.flags[key]) return null;
+    const last = P.interviews[P.interviews.length - 1];
+    if (last && last.status === 'open') return null; // one at a time
+    if (last && last.season === w.season && w.phase === 'regular' && w.day >= 0 && last.day >= 0 && w.day - last.day < 8 && topic !== 'season' && topic !== 'end') return null; // cool-down
+    P.flags[key] = 1;
+    const id = `IV${w.season}-${P.interviews.length + 1}`;
+    const outlet = pick(OUTLETS, id, 'o'), rep = pick(REPORTERS, id, 'r');
+    const gens = [TOPIC_Q[topic]].concat([0, 1, 2, 3].sort((a, b) => hh(id, 'g', a) - hh(id, 'g', b)).slice(0, 2).sort().map(i => GENERIC_Q[i]));
+    const qs = gens.map(g => g(w, ev));
+    const iv = { id, topic, season: w.season, day: w.day, phase: w.phase, outlet, reporter: rep, qs, answers: [], status: 'open' };
+    P.interviews.push(iv);
+    if (P.interviews.length > 30) P.interviews.splice(0, P.interviews.length - 30);
+    if (G.Mail) {
+      const m = G.Mail.send(w, { cat: 'media', from: { name: `${outlet} ${rep} 기자`, role: '언론' }, subject: `[인터뷰 요청] ${outlet}: ${TOPIC_KO[topic]}`, replyKind: 'interview-req', data: { iv: id }, defaultKey: 'A',
+        expires: w.phase === 'regular' ? { season: w.season, day: Math.max(0, w.day) + 5 } : { season: w.season, phase: w.phase === 'draft' ? 'freeagency' : 'preseason' },
+        action: { a: 'nav', v: 'press', label: '인터뷰 직접 하기' },
+        body: [`${outlet} ${rep} 기자가 ${TOPIC_KO[topic]} 관련 단장 인터뷰를 요청했습니다. 질문은 ${qs.length}개입니다.`, '답에 따라 팬 여론·언론 관계·구단주 신뢰·선수단 분위기가 달라지고, 공약은 나중에 지켰는지 평가됩니다.', '직접 답하려면 "인터뷰 직접 하기"를 누르세요. 아래 답장으로는 홍보팀 입장문으로 대신하거나 거절할 수 있습니다.'],
+        replies: [{ key: 'A', label: '홍보팀 입장문으로 대신한다', effect: '변화 없음' }, { key: 'B', label: '정중히 거절한다', effect: '언론 −2 · 팬 여론 −1 · "단장 침묵" 기사' }] });
+      iv.mailId = m.id;
+    }
+    return iv;
+  }
+  function answer(w, ivId, qi, optKey) {
+    const iv = box(w).interviews.find(x => x.id === ivId);
+    if (!iv || iv.status !== 'open') return { ok: false, error: '진행 중인 인터뷰가 아닙니다.' };
+    if (qi !== iv.answers.length) return { ok: false, error: '질문 순서가 맞지 않습니다.' };
+    const o = iv.qs[qi].opts.find(x => x.k === optKey); if (!o) return { ok: false, error: '없는 답입니다.' };
+    apply(w, o.eff);
+    if (o.pledge) box(w).pledges.push({ ...o.pledge, season: w.season, day: w.day, iv: iv.id, status: 'open', quote: o.quote });
+    iv.answers.push({ k: o.k, tag: o.tag, quote: o.quote, eff: o.eff });
+    if (iv.answers.length === iv.qs.length) finish(w, iv, 'done');
+    return { ok: true, eff: effText(o.eff), done: iv.status === 'done' };
+  }
+  function finish(w, iv, status) {
+    iv.status = status;
+    const P = box(w), t = user(w);
+    const lead = iv.answers[0];
+    const headline = status === 'done' ? `${t.abbr} 단장 "${lead.quote.replace(/[.。]$/, '')}"` : status === 'declined' ? `${t.abbr} 단장, ${TOPIC_KO[iv.topic]} 질문에 침묵` : `${t.abbr}, ${TOPIC_KO[iv.topic]} 관련 입장문 발표`;
+    const tone = status === 'declined' ? 'neg' : status === 'statement' ? 'neu' : (iv.answers.reduce((a, x) => a + (x.eff.media || 0) + (x.eff.fan || 0), 0) >= 0 ? 'pos' : 'neg');
+    article(w, { outlet: iv.outlet, reporter: iv.reporter, headline, tone, body: status === 'done' ? iv.answers.map((a, i) => `${iv.qs[i].q} — "${a.quote}"`) : status === 'declined' ? ['단장은 인터뷰 요청에 응하지 않았다. 구단은 "적절한 때 말씀드리겠다"는 입장만 냈다.'] : ['구단 홍보팀이 짧은 입장문을 냈다. 단장의 직접 발언은 없었다.'] });
+    fanPosts(w, status === 'declined' ? 'silence' : tone === 'pos' ? 'happy' : 'mixed', iv.id);
+    if (iv.mailId && G.Mail) { const m = G.Mail.box(w).items.find(x => x.id === iv.mailId); if (m && !m.replied) { m.replied = { key: 'I', label: status === 'done' ? '인터뷰에 응함' : status, result: status === 'done' ? `답변 ${iv.answers.length}개 · ${iv.answers.map(a => a.tag).join(' / ')}` : '', season: w.season, day: w.day }; m.read = true; const f = G.Mail.box(w).flags; if (f.replyStop === m.id) f.replyStop = null; } }
+    ledger(w, 'interview', { id: iv.id, topic: iv.topic, status });
+  }
+  function replyHandler(w, m, key) {
+    const iv = box(w).interviews.find(x => x.id === (m.data || {}).iv);
+    if (!iv || iv.status !== 'open') return '이미 처리된 인터뷰입니다.';
+    if (key === 'B') { apply(w, { media: -2, fan: -1 }); finish(w, iv, 'declined'); return '거절했습니다. 언론 −2 · 팬 여론 −1. "단장 침묵" 기사가 나갑니다.'; }
+    finish(w, iv, 'statement'); return '홍보팀이 짧은 입장문을 냈습니다.';
+  }
+
+  // ---- articles & fan board
+  function article(w, a) {
+    const P = box(w);
+    P.articles.push({ id: `AR${w.season}-${P.articles.length}-${w.day}`, season: w.season, day: w.day, phase: w.phase, outlet: a.outlet || pick(OUTLETS, w.season, w.day, a.headline), reporter: a.reporter || pick(REPORTERS, a.headline), headline: a.headline, body: a.body || [], tone: a.tone || 'neu', tid: a.tid || w.userTid });
+    if (P.articles.length > 80) P.articles.splice(0, P.articles.length - 80);
+  }
+  const HANDLE_A = ['농구', '코트', '덩크', '림', '스윕', '버저비터', '픽앤롤', '클러치', '리바', '3점'];
+  const HANDLE_B = ['장인', '중독', '사랑', '일기', '귀신', '요정', '수집가', '덕후', '지킴이', '천재'];
+  const POSTS = {
+    happy: ['이번엔 프런트가 일 좀 했네', '단장 말에 믿음이 간다', '올해는 진짜 다를 것 같은 느낌', '오랜만에 경기 볼 맛 난다', '이 조합 기대된다'],
+    mixed: ['말은 좋은데 결과로 보여줘야지', '일단 지켜보자', '반은 맞고 반은 모르겠다', '기대 반 걱정 반', '인터뷰는 무난했네'],
+    angry: ['이게 무슨 운영이냐', '단장 나와라', '시즌권 환불하고 싶다', '도대체 계획이 뭐냐', '또 이렇게 시즌 날리네'],
+    silence: ['단장은 왜 말을 안 하냐', '인터뷰 거절은 좀 아니지 않나', '설명 좀 해줬으면', '팬들은 궁금하다고요'],
+    trade: ['이 트레이드 이긴 거 맞음?', '보낸 선수 생각하면 눈물 난다', '받은 선수 하이라이트 보고 왔다 괜찮네', '트레이드 평가는 3년 뒤에'],
+    signing: ['이 계약 너무 비싸지 않나', '드디어 거물 영입!', '연봉값만 해 주면 된다', '에이전트가 이겼네'],
+    win: ['연승 가자!', '요즘 경기력 미쳤다', '이대로만 가자', '우승 후보 소리 들을 만하다'],
+    lose: ['연패 언제 끊냐', '감독 교체해야 하는 거 아님?', '보기 힘들다 진짜', '로테이션 좀 바꿔라'],
+  };
+  function fanPosts(w, kind, key, n = 3) {
+    const P = box(w), list = POSTS[kind] || POSTS.mixed;
+    for (let i = 0; i < n; i++) {
+      const h = `${pick(HANDLE_A, key, i, 'a')}${pick(HANDLE_B, key, i, 'b')}${Math.floor(hh(key, i, 'n') * 99)}`;
+      P.posts.push({ id: `FP${w.season}-${P.posts.length}-${i}`, season: w.season, day: w.day, phase: w.phase, handle: h, text: pick(list, key, i, 't'), likes: Math.floor(hh(key, i, 'l') * (kind === 'angry' || kind === 'signing' ? 400 : 180)), kind });
+    }
+    if (P.posts.length > 90) P.posts.splice(0, P.posts.length - 90);
+  }
+  function fanMood(w) { const t = user(w); return Math.round((t.fanHype == null ? 0.5 : t.fanHype) * 100); }
+
+  // ---- pledges: checked when their moment comes
+  function checkPledges(w, moment) {
+    const P = box(w), u = w.userTid;
+    for (const pl of P.pledges) {
+      if (pl.status !== 'open' || pl.season !== w.season) continue;
+      let res = null;
+      if (moment === 'deadline' && pl.kind === 'spend') res = G.CBA.payroll(w, u) >= pl.base * 1.05;
+      if (moment === 'trade' && pl.kind === 'keep') { const p = w.players[pl.pid]; if (p && p.tid !== u) res = false; }
+      if (moment === 'season-end') {
+        const po = w.playoffs, inPO = po && po.rounds && po.rounds[0] && po.rounds[0].some(s => s.hi === u || s.lo === u);
+        if (pl.kind === 'title') res = !!(po && po.champion === u);
+        if (pl.kind === 'playoffs') res = !!inPO;
+        if (pl.kind === 'keep') { const p = w.players[pl.pid]; res = !!(p && p.tid === u); }
+        if (pl.kind === 'spend') res = G.CBA.payroll(w, u) >= pl.base * 1.05;
+      }
+      if (res == null) continue;
+      pl.status = res ? 'kept' : 'broken';
+      apply(w, res ? pl.ok : pl.fail);
+      article(w, { headline: res ? `${user(w).abbr} 단장, "${pl.text}" 약속 지켰다` : `${user(w).abbr} 단장의 "${pl.text}" 공약, 빈말로 끝나`, tone: res ? 'pos' : 'neg', body: [`단장은 앞서 "${pl.quote}"라고 말했다.`, res ? '약속은 지켜졌다.' : '결과는 달랐다. 팬들의 실망이 크다.'] });
+      fanPosts(w, res ? 'happy' : 'angry', `pl-${pl.iv}-${pl.kind}`, 3);
+      ledger(w, 'pledge', { kind: pl.kind, kept: res });
+      if (G.Mail) G.Mail.send(w, { cat: 'media', from: { name: '홍보팀', role: '커뮤니케이션' }, subject: res ? `공약 이행: ${pl.text}` : `공약 불이행: ${pl.text}`, important: !res, body: [`"${pl.quote}"`, res ? `지켜졌습니다. ${effText(pl.ok)}` : `지키지 못했습니다. ${effText(pl.fail)}`] });
+    }
+  }
+
+  // ---- event scan (called from Mail.sync; idempotent via ledger sequence and flags)
+  function sync(w) {
+    if (!w || !w.teams || !w.teams[w.userTid]) return;
+    const P = box(w), u = w.userTid, cap = G.CBA.rules(w).cap;
+    const led = w.ledger || [];
+    const fresh = led.filter(e => (e.seq || 0) > P.lastSeq);
+    if (fresh.length) P.lastSeq = Math.max(...fresh.map(e => e.seq || 0));
+    for (const e of fresh) {
+      if (e.kind === 'trade' && (e.teams || []).includes(u)) {
+        const got = Object.keys(e.dest || {}).filter(id => e.dest[id] === u && /^P/.test(id)).map(id => w.players[id] && w.players[id].name).filter(Boolean);
+        const sent = Object.keys(e.dest || {}).filter(id => e.dest[id] !== u && /^P/.test(id) && (e.assets[u] || {}).players && e.assets[u].players.includes(id)).map(id => w.players[id] && w.players[id].name).filter(Boolean);
+        article(w, { headline: `${user(w).abbr}, ${got.length ? got.join('·') + ' 영입' : '트레이드 단행'}${sent.length ? ` — ${sent.join('·')} 내줘` : ''}`, tone: 'neu', body: [e.summary || '트레이드가 확정됐다.', '팬들의 평가는 엇갈린다.'] });
+        fanPosts(w, 'trade', `tr-${e.seq}`, 3);
+        checkPledges(w, 'trade');
+        request(w, 'trade', { key: e.seq });
+      }
+      if (e.kind === 'signing' && e.tid === u && (e.salaries || [0])[0] >= cap * 0.08) {
+        const p = w.players[e.pid];
+        article(w, { headline: `${user(w).abbr}, ${p ? p.name : '대형 FA'}와 ${e.salaries.length}년 계약`, tone: 'neu', body: [`첫해 연봉 ${G.util.fmtM(e.salaries[0])}.`, '구단은 "팀의 중심"이라고 설명했다.'] });
+        fanPosts(w, 'signing', `sg-${e.seq}`, 3);
+        request(w, 'signing', { key: e.seq, name: p && p.name });
+      }
+      if (e.kind === 'coach-hired' && e.tid === u) request(w, 'coach', { key: e.seq });
+      if (e.kind === 'champion') { const ch = w.teams[e.tid]; if (ch) { article(w, { headline: `${ch.name}, ${G.util.seasonLabel(w.season)} 챔피언`, tone: e.tid === u ? 'pos' : 'neu', tid: e.tid, body: ['시즌이 막을 내렸다.'] }); if (e.tid === u) fanPosts(w, 'win', `ch-${w.season}`, 4); } }
+    }
+    // calendar moments
+    if (w.phase === 'regular' && w.day >= 1 && w.day <= 3) request(w, 'season');
+    if (w.phase === 'regular' && w.calendar && w.day === w.calendar.tradeDeadline + 1 && !P.flags[`dl-${w.season}`]) { P.flags[`dl-${w.season}`] = 1; checkPledges(w, 'deadline'); request(w, 'deadline'); }
+    if (w.phase === 'draft' && !P.flags[`end-${w.season}`]) { P.flags[`end-${w.season}`] = 1; checkPledges(w, 'season-end'); request(w, 'end'); }
+    // weekly fan mood post from the record
+    if (w.phase === 'regular' && w.day > 0 && w.day % 7 === 0 && !P.flags[`wk-${w.season}-${w.day}`]) {
+      P.flags[`wk-${w.season}-${w.day}`] = 1;
+      const s = (w.standingsCache || {})[u]; if (s) { const st = s.streak || 0; fanPosts(w, st >= 4 ? 'win' : st <= -4 ? 'lose' : fanMood(w) >= 62 ? 'happy' : fanMood(w) <= 38 ? 'angry' : 'mixed', `wk-${w.season}-${w.day}`, 2); }
+    }
+    // trim old flags (keep this and last season)
+    for (const k of Object.keys(P.flags)) { const m = k.match(/(\d{4})/); if (m && Number(m[1]) < w.season - 1) delete P.flags[k]; }
+  }
+  function open(w) { return box(w).interviews.find(x => x.status === 'open') || null; }
+
+  G.Press = { EFF_KO, OUTLETS, box, apply, effText, request, answer, finish, replyHandler, article, fanPosts, fanMood, checkPledges, sync, open, TOPIC_KO };
+})(globalThis.NBAGM = globalThis.NBAGM || {});
+
+;
 // Mailbox (수신함): letters from people around the club — owner, players/agents, league office, staff, other GMs, the city, media.
 // Messages are derived from what the simulation already does (inbox notices, scenes, important news about our club or the league)
 // plus a few dedicated letters (season goals, owner review, expansion welcome, special-draft turn, lottery result). sync() is idempotent.
@@ -5455,6 +5679,7 @@
   }
   function sync(world) {
     if (!world || !world.teams) return;
+    if (G.Press) G.Press.sync(world); // v0.33: interviews, articles, fan board
     const mb = box(world);
     const ib = world.inbox || [], fi = [];
     for (let j = ib.length - 1; j >= 0; j--) { const k = num(ib[j].id); if (k <= mb.lastInbox) break; fi.push(ib[j]); } // inbox is append-only: scan back to the last mirrored id
@@ -5544,6 +5769,7 @@
       if (sc && G.hash01('lockout-leave', world.season, sc.id) < 0.5) { const s = G.Scouts.ensure(world, world.userTid); s.splice(s.indexOf(sc), 1); G.Scouts.ensure(world, world.userTid); return `현금 $3M 절감 — 그러나 ${sc.name} 스카우트가 휴직 중 다른 구단으로 떠났습니다.`; }
       return '현금 $3M 절감. 직원 사기는 떨어졌지만 이탈은 없었습니다.';
     },
+    'interview-req'(world, m, key) { return G.Press ? G.Press.replyHandler(world, m, key) : ''; },
     'scout-poach'(world, m, key) { return G.Scouts ? G.Scouts.poachReply(world, m, key) : ''; },
     'cba-stance'(world, m, key, auto) { const r = G.CBATalks ? G.CBATalks.stanceReply(world, key) : ''; return auto ? `답장이 없어 균형 입장으로 처리됐습니다. ${r}` : r; },
     'cba-ratify'(world, m, key, auto) { const r = G.CBATalks ? G.CBATalks.ratifyReply(world, key) : ''; return auto ? `답장이 없어 찬성표를 던졌습니다. ${r}` : r; },
@@ -8147,7 +8373,7 @@
 
   // ---------- navigation
   const NAV = [
-    ['운영', [['home', 'GM 홈', 'home'], ['mail', '수신함', 'mail'], ['owner', '구단주·목표', 'crown'], ['roster', '로스터', 'users'], ['coach', '감독·전술', 'clipboard'], ['staff', '스태프·스카우팅', 'badge'], ['gleague', '육성·G리그', 'sprout'], ['health', '건강·의료', 'health']]],
+    ['운영', [['home', 'GM 홈', 'home'], ['mail', '수신함', 'mail'], ['press', '언론·팬', 'news'], ['owner', '구단주·목표', 'crown'], ['roster', '로스터', 'users'], ['coach', '감독·전술', 'clipboard'], ['staff', '스태프·스카우팅', 'badge'], ['gleague', '육성·G리그', 'sprout'], ['health', '건강·의료', 'health']]],
     ['거래', [['trade', '트레이드 센터', 'swap'], ['inbox', '협상함', 'inbox'], ['fa', 'FA 시장', 'pen'], ['cap', '계약·샐러리캡', 'dollar'], ['draft', '드래프트·픽 보드', 'list']]],
     ['리그', [['season', '경기·시즌', 'calendar'], ['players', '선수 데이터베이스', 'search'], ['compare', '선수 비교', 'columns'], ['world', '리그 월드', 'globe'], ['news', '뉴스', 'news'], ['history', '역사', 'trophy']]],
     ['기록', [['career', 'GM 커리어', 'briefcase'], ['log', '결정 로그', 'log'], ['settings', '저장·설정', 'gear']]],
@@ -8622,6 +8848,7 @@
     }).join('');
     const head = `<thead><tr><th>이름</th><th>포지션</th><th class="n">나이</th><th>관측 OVR</th><th>잠재력 추정</th><th>아키타입</th><th class="n">G</th><th class="n">MIN</th><th class="n">PTS</th><th class="n">REB</th><th class="n">AST</th><th>계약</th><th>기분</th><th>상태</th><th></th></tr></thead>`;
     return `${UI.head('로스터', `정규 ${rc.standard}/${CBA.maxStandard(w)} · 투웨이 ${rc.twoWay}/3 · 관측 OVR은 우리 스태프의 추정치(±는 불확실성)입니다. * 표시 계약은 연도별 금액이 추정값입니다.`)}
+      ${UI.rosterTop ? UI.rosterTop(w) : ''}
       ${S.confirm && S.confirm.kind === 'waive' ? waiveConfirm(w, S.confirm.pid) : ''}
       <section class="panel"><header><h3>정규 계약</h3></header><div class="tw"><table>${head}<tbody>${rows(std)}</tbody></table></div></section>
       ${devPanel(w)}
@@ -8958,6 +9185,7 @@
       ${!canTrade ? '<div class="callout bad">현재 단계에서는 트레이드할 수 없습니다 (마감 이후 또는 플레이오프).</div>' : ''}
       <div class="row">${S.trade.partners.map((p, i) => `<label class="f">상대 구단 ${i + 1}<select id="tp-${i}" data-a-change="tr-partner" data-i="${i}">${opts(p)}${i > 0 ? '<option value="">— 제외 —</option>' : ''}</select></label>`).join('')}${S.trade.partners.length < 3 ? '<button class="btn" data-a="tr-add-team">구단 추가 (다자 거래)</button>' : ''}<span class="spacer"></span><button class="btn" data-a="tr-clear">초기화</button></div>
       <div class="grid ${teams.length > 2 ? '' : 'two'}">${teams.map(tid => `<section class="panel"><header><h3>${UI.abbr(tid)} 보냄</h3><span class="note">${tid === w.userTid ? '우리 팀' : esc(UI.tname(tid))} · ${UI.levelKo(CBA.capStatus(w, tid).level)} · ${fmtM(CBA.payroll(w, tid))}</span></header>${assetTable(w, tid, tmp, teams)}</section>`).join('')}</div>
+      ${hasAssets && UI.dealBoard ? UI.dealBoard(w, tmp, v) : ''}
       <section class="panel"><header><h3>CBA 검증 (실시간)</h3>${hasAssets ? (v.ok ? '<span class="chip good">규정 통과</span>' : '<span class="chip bad">위반</span>') : ''}</header>
         ${hasAssets ? `<div class="tw"><table><thead><tr><th>구단</th><th class="n">보내는 연봉</th><th class="n">받는 연봉</th><th class="n">허용 한도</th><th class="n">거래 전</th><th class="n">거래 후</th><th>거래 후 구간</th><th class="n">정규 로스터</th></tr></thead><tbody>${teams.map(tid => { const r = v.report[tid]; return `<tr><td>${UI.abbr(tid)}</td><td class="n">${fmtM(r.out)}</td><td class="n">${fmtM(r.inn)}</td><td class="n">${r.allowedIn != null ? fmtM(r.allowedIn) : '캡 이하'}</td><td class="n">${fmtM(r.pre)}</td><td class="n">${fmtM(r.post)}</td><td>${esc(postLevel(w, r.post))}${r.tpeUse ? ` · <span class="chip info">TPE ${fmtM(r.tpeUse.amount)} 사용</span>` : ''}${r.tpeCreate > 250000 ? ` · <span class="chip">TPE ${fmtM(r.tpeCreate)} 생성</span>` : ''}${r.hardCapTrigger ? ' · <span class="chip warn">1차 에이프런 하드캡 발생</span>' : ''}${r.kickers && r.kickers.length ? ` · <span class="chip warn">키커 +${fmtM(r.kickers.reduce((a, k) => a + k.amount, 0))}</span>${r.kickers.map(k => (S.trade.kickerWaive || {})[k.pid] == null ? ` <button class="btn sm" data-a="kick-waive" data-id="${k.pid}" data-to="${tid}">${esc(w.players[k.pid].name)} 키커 포기 요청</button>` : '').join('')}` : ''}</td><td class="n">${r.postStd}</td></tr>`; }).join('')}</tbody></table></div>
         ${v.errors.length ? `<div class="callout bad">${v.errors.map(esc).join('<br>')}</div>` : ''}${v.warnings.length ? `<div class="callout warn">${v.warnings.map(esc).join('<br>')}</div>` : ''}
@@ -9016,7 +9244,7 @@
     const pend = Object.values(w.offers).filter(o => o.status === 'pending' && o.pid === f.pid);
     return `${UI.head('FA 시장', `${seasonLabel(season)} 시즌 계약 · 선수와 에이전트는 연봉·기간·역할·전력·시장·감독·충성도를 독립적으로 평가합니다. 최고액이 항상 이기지 않습니다.`)}
       <div class="kpis"><div class="kpi"><div class="k">페이롤</div><div class="v">${fmtM(st.payroll)}</div><div class="s">캡 ${fmtM(r.cap)}</div></div><div class="kpi"><div class="k">캡 여유</div><div class="v">${fmtM(st.room - holds)}</div><div class="s">캡홀드 ${fmtM(holds)} 반영</div></div><div class="kpi"><div class="k">NT-MLE</div><div class="v">${fmtM(Math.max(0, r.ntmle - (used.mle || 0)))}</div><div class="s">사용 시 1차 에이프런 하드캡</div></div><div class="kpi"><div class="k">TP-MLE</div><div class="v">${fmtM(r.tpmle)}</div><div class="s">사용 시 2차 에이프런 하드캡</div></div><div class="kpi"><div class="k">BAE</div><div class="v">${used.bae ? '사용함' : fmtM(r.bae)}</div><div class="s">${G.Game.PHASE_KO[w.phase]}${w.phase === 'freeagency' ? ` · D${w.faDay}/${G.Game.FA_DAYS}` : ''}</div></div></div>
-      ${faProcessPanel(w)}${wirePanel(w)}
+      ${faProcessPanel(w)}${wirePanel(w)}${UI.faCards ? UI.faCards(w, fas, season) : ''}
       ${own.length ? `<section class="panel"><header><h3>우리 팀 출신 FA (Bird 권리 · 캡홀드)</h3></header><div class="tw"><table><tbody>${own.map(x => `<tr><td class="name">${UI.pname(x.p)} ${x.p.rfa ? '<span class="chip info">RFA</span>' : ''}</td><td>${UI.ovrCell(x.p)}</td><td>Bird ${x.p.birdYears || 0}년</td><td class="n">이전 연봉 ${fmtM(x.p.prevSalary || 0)}</td><td>${x.p.renounced ? '<span class="chip">권리 포기</span>' : `<button class="btn sm" data-a="renounce" data-id="${x.p.id}">권리 포기(캡홀드 해제)</button>`}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
       ${fp ? `<section class="panel"><header><h3>${esc(fp.name)} 제안 작성</h3><button class="btn sm" data-a="fa-close">닫기</button></header>
         <p>에이전트 요구: 약 <b>${fmtM(G.FA.asking(w, fp, season))}</b>/년 · 선호 기간 ${G.FA.desiredYears(fp)}년 · 최저 ${fmtM(CBA.minSalary(w, fp.yos || 0, season))} · 최대 ${fmtM(CBA.maxSalary(w, fp.yos || 0, season))}${pend.length ? ` · 현재 경쟁 오퍼 ${pend.filter(o => o.tid !== w.userTid).length}건` : ''}</p>
@@ -9635,6 +9863,116 @@
   UI.on('run-check', () => { S.lastCheck = G.Validate.full(W()); UI.render(); });
   UI.on('ask-quit', () => { S.confirm = { kind: 'quit' }; UI.render(); });
   UI.on('quit', async () => { S.confirm = null; UI.setWorld(null); S.slots = await G.Save.listSlots(); UI.render(); });
+})(globalThis.NBAGM = globalThis.NBAGM || {});
+
+;
+// v0.33 views: press & fans (interviews, articles, fan board, pledges) and visual blocks for roster, trade and FA.
+(function (G) {
+  'use strict';
+  const UI = G.UI, S = UI.S, esc = UI.esc, V = UI.views;
+  const { fmtM, seasonLabel, clamp } = G.util;
+  const CBA = G.CBA, P = G.Players;
+  const W = () => UI.world();
+  const art = () => UI.art;
+  const effChips = eff => Object.entries(eff || {}).filter(([k, v]) => v && G.Press.EFF_KO[k]).map(([k, v]) => `<span class="chip ${v > 0 ? 'good' : 'bad'}">${G.Press.EFF_KO[k]} ${v > 0 ? '+' : '−'}${Math.abs(v)}</span>`).join('');
+  const when = (w, x) => { try { return x.day >= 0 && ['regular', 'playin', 'playoffs'].includes(x.phase) ? UI.korDate(G.Season.dateOf(w, x.day)) : `${seasonLabel(x.season)} ${G.Game.PHASE_KO[x.phase] || ''}`; } catch (e) { return ''; } };
+
+  // ---------------- Press & fans
+  V.press = w => {
+    G.Mail.sync(w);
+    const Pr = G.Press.box(w), iv = G.Press.open(w), tab = S.pressTab || (iv ? 'interview' : 'articles');
+    const openPl = Pr.pledges.filter(p => p.status === 'open');
+    const media = w.gm.media == null ? 50 : Math.round(w.gm.media);
+    const tabs = [['interview', `인터뷰${iv ? ' ●' : ''}`], ['articles', '기사'], ['board', '팬 게시판'], ['pledges', `공약${openPl.length ? ` (${openPl.length})` : ''}`]];
+    let body = '';
+    if (tab === 'interview') {
+      const past = Pr.interviews.filter(x => x.status !== 'open').slice().reverse().slice(0, 8);
+      body = iv ? interviewPanel(w, iv) : `<section class="panel"><p class="note">진행 중인 인터뷰 요청이 없습니다. 감독 선임·트레이드·대형 FA 계약·개막·트레이드 마감·시즌 종료 뒤에 기자들이 찾아옵니다.</p></section>`;
+      body += past.length ? `<section class="panel"><header><h3>지난 인터뷰</h3></header><div class="tw"><table><tbody>${past.map(x => `<tr><td>${esc(when(w, x))}</td><td>${esc(x.outlet)}</td><td>${esc(G.Press.TOPIC_KO[x.topic] || x.topic)}</td><td>${x.status === 'done' ? x.answers.map(a => `<span class="chip">${esc(a.tag)}</span>`).join(' ') : `<span class="chip ${x.status === 'declined' ? 'bad' : ''}">${x.status === 'declined' ? '거절' : '입장문'}</span>`}</td></tr>`).join('')}</tbody></table></div></section>` : '';
+    } else if (tab === 'articles') {
+      const list = Pr.articles.slice().reverse();
+      body = list.length ? `<div class="articles">${list.map(a => `<article class="news-card ${a.tone}"><div class="nc-k">${esc(a.outlet)} · ${esc(a.reporter)} 기자 · ${esc(when(w, a))}</div><h3>${esc(a.headline)}</h3>${a.body.map(p => `<p>${esc(p)}</p>`).join('')}</article>`).join('')}</div>` : '<section class="panel"><p class="note">아직 기사가 없습니다.</p></section>';
+    } else if (tab === 'board') {
+      const list = Pr.posts.slice().reverse().slice(0, 60);
+      body = list.length ? `<section class="panel board">${list.map(p => `<div class="post">${UI.person('fan-' + p.handle, { size: 32 })}<div class="post-b"><div class="post-h"><b>${esc(p.handle)}</b><span class="note">${esc(when(w, p))}</span></div><div>${esc(p.text)}</div></div><span class="likes" aria-label="공감 ${p.likes}">♥ ${p.likes}</span></div>`).join('')}</section>` : '<section class="panel"><p class="note">게시글이 없습니다.</p></section>';
+    } else {
+      body = Pr.pledges.length ? `<div class="tw"><table><thead><tr><th>공약</th><th>발언</th><th>시점</th><th>상태</th><th>지키면 / 못 지키면</th></tr></thead><tbody>${Pr.pledges.slice().reverse().map(p => `<tr><td>${esc(p.text)}</td><td class="note">"${esc(p.quote)}"</td><td>${esc(when(w, p))}</td><td><span class="chip ${p.status === 'kept' ? 'good' : p.status === 'broken' ? 'bad' : 'warn'}">${p.status === 'kept' ? '이행' : p.status === 'broken' ? '불이행' : '진행 중'}</span></td><td>${effChips(p.ok)} / ${effChips(p.fail)}</td></tr>`).join('')}</tbody></table></div>` : '<section class="panel"><p class="note">공약이 없습니다. 인터뷰에서 "우승 공약"처럼 약속하는 답을 고르면 여기에 기록되고, 때가 되면 지켰는지 평가됩니다.</p></section>';
+    }
+    return `${UI.head('언론·팬', '기자 인터뷰, 기사, 팬 게시판, 공약. 답변은 팬 여론·언론 관계·구단주 신뢰·선수단 분위기에 바로 반영됩니다.')}
+      <div class="kpis"><div class="kpi"><div class="k">팬 여론</div><div class="v">${G.Press.fanMood(w)}</div><div class="s">관중·수입에 반영</div></div><div class="kpi"><div class="k">언론 관계</div><div class="v">${media}</div><div class="s">기사 논조</div></div><div class="kpi"><div class="k">구단주 신뢰</div><div class="v">${w.gm.ownerTrust}</div></div><div class="kpi"><div class="k">진행 중 공약</div><div class="v">${openPl.length}</div><div class="s">이행 ${Pr.pledges.filter(p => p.status === 'kept').length} · 불이행 ${Pr.pledges.filter(p => p.status === 'broken').length}</div></div></div>
+      <div class="seg">${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-a="press-tab" data-v="${k}">${l}</button>`).join('')}</div>${body}`;
+  };
+  function interviewPanel(w, iv) {
+    const qi = iv.answers.length, q = iv.qs[qi];
+    const chat = iv.answers.map((a, i) => `<div class="bubble q">${UI.person('rep-' + iv.reporter, { kind: 'media', size: 30 })}<div><div class="note">${esc(iv.reporter)} 기자 · ${i + 1}/${iv.qs.length}</div>${esc(iv.qs[i].q)}</div></div><div class="bubble a"><div><div class="note">단장 · ${esc(a.tag)}</div>"${esc(a.quote)}"<div class="eff">${effChips(a.eff)}</div></div></div>`).join('');
+    return `<section class="panel interview"><header><h3>${esc(iv.outlet)} · ${esc(G.Press.TOPIC_KO[iv.topic] || '')} 인터뷰</h3><span class="note">답할 때마다 효과가 바로 적용됩니다</span></header>${chat}
+      ${q ? `<div class="bubble q">${UI.person('rep-' + iv.reporter, { kind: 'media', size: 30 })}<div><div class="note">${esc(iv.reporter)} 기자 · ${qi + 1}/${iv.qs.length}</div>${esc(q.q)}</div></div>
+      <div class="answers">${q.opts.map(o => `<button class="answer" data-a="iv-answer" data-id="${iv.id}" data-q="${qi}" data-k="${o.k}"><span class="chip acc">${esc(o.tag)}</span><span class="aq">"${esc(o.quote)}"</span><span class="eff">${effChips(o.eff)}${o.pledge ? `<span class="chip warn">공약: ${esc(o.pledge.text)}</span>` : ''}</span></button>`).join('')}</div>` : ''}</section>`;
+  }
+  UI.on('press-tab', d => { S.pressTab = d.v; UI.render(); });
+  UI.on('iv-answer', d => { const w = W(); const r = G.Press.answer(w, d.id, Number(d.q), d.k); if (!r.ok) return UI.toast(`<span class="err">${esc(r.error)}</span>`); if (r.done) { UI.toast('인터뷰를 마쳤습니다. 기사와 팬 반응을 확인하세요.'); } UI.render(); });
+
+  // ---------------- Roster: lineup, composition, salary structure
+  function obsComp(w, tid, p) { const oa = G.Scouting.obsAttrs(w, tid, p); if (!oa) return null; const a = {}; for (const k of P.ATTRS) a[k] = oa[k].v; return P.composites(a); }
+  const COMP = [['inside', '골밑 득점'], ['shoot', '슈팅'], ['play', '플레이메이킹'], ['perD', '외곽 수비'], ['intD', '골밑 수비'], ['reb', '리바운드'], ['ath', '운동능력'], ['iq', '농구 IQ']];
+  function teamComp(w, tid) {
+    let rot; try { rot = G.Match.buildRotation(w, tid).players.slice(0, 8); } catch (e) { return null; }
+    const out = {}; let n = 0;
+    for (const x of rot) { const c = obsComp(w, w.userTid, x.p); if (!c) continue; n++; for (const [k] of COMP) out[k] = (out[k] || 0) + c[k]; }
+    for (const [k] of COMP) out[k] = n ? out[k] / n : 0;
+    return out;
+  }
+  UI.rosterTop = w => {
+    const tid = w.userTid;
+    let rot; try { rot = G.Match.buildRotation(w, tid); } catch (e) { return ''; }
+    const starters = rot.players.slice(0, 5), bench = rot.players.slice(5, 10);
+    const line = p => { const s = p.stats.filter(x => x.season === w.season && !x.playoffs).reduce((a, x) => { a.gp += x.gp; a.pts += x.pts; a.reb += x.orb + x.drb; a.ast += x.ast; return a; }, { gp: 0, pts: 0, reb: 0, ast: 0 }); return s.gp ? `${(s.pts / s.gp).toFixed(1)}점 ${(s.reb / s.gp).toFixed(1)}리 ${(s.ast / s.gp).toFixed(1)}어` : '기록 없음'; };
+    const mine = teamComp(w, tid);
+    const key = `${w.season}|${w.phase}|${w.day}`;
+    if (!S.lgComp || S.lgComp.key !== key) { const all = Object.keys(w.teams).map(t => ({ t, c: teamComp(w, t) })).filter(x => x.c); S.lgComp = { key, all }; }
+    const all = S.lgComp.all;
+    const bars = mine ? COMP.map(([k, l]) => { const vals = all.map(x => x.c[k]).sort((a, b) => b - a); const rank = vals.findIndex(v => v <= mine[k]) + 1; const lo = vals[vals.length - 1], hi = vals[0]; const pctv = hi > lo ? (mine[k] - lo) / (hi - lo) : .5; return `<div class="cbar"><span class="cl">${l}</span><span class="ct"><i style="width:${Math.round(8 + pctv * 92)}%"></i></span><span class="cv">${Math.round(mine[k])}</span><span class="cr ${rank <= 8 ? 'ok' : rank >= 23 ? 'err' : 'note'}">${rank}위</span></div>`; }).join('') : '';
+    // salary structure with cap lines
+    const r = CBA.rules(w), ps = w.teamRoster[tid].map(id => w.players[id]).filter(p => p.contract && p.contract.type !== 'twoway').map(p => ({ p, s: CBA.salaryIn(p.contract, w.season) })).filter(x => x.s > 0).sort((a, b) => b.s - a.s);
+    const dead = (w.teams[tid].deadMoney || []).filter(d => d.season === w.season).reduce((a, d) => a + d.amount, 0);
+    const total = ps.reduce((a, x) => a + x.s, 0) + dead, scale = Math.max(r.apron2 * 1.08, total * 1.04);
+    const segs = ps.slice(0, 6).map((x, i) => ({ l: x.p.name, v: x.s, c: i })).concat(ps.length > 6 ? [{ l: `기타 ${ps.length - 6}명`, v: ps.slice(6).reduce((a, x) => a + x.s, 0), c: 6 }] : []).concat(dead ? [{ l: '데드캡', v: dead, c: 7 }] : []);
+    const mark = (v, l, lo) => `<span class="sline${lo ? ' lo' : ''}" style="left:${(v / scale * 100).toFixed(2)}%"><em>${l}</em></span>`;
+    return `<div class="grid two">
+      <section class="panel"><header><h3>주전 라인업</h3><span class="note">감독 ${esc((rot.coach && rot.coach.name) || '')}의 현재 기용 · 출전 예상</span></header>
+        <div class="lineup">${starters.map(x => `<button class="pcard" data-a="player" data-id="${x.p.id}">${UI.person(x.p.id, { kind: 'player', tid, size: 52 })}<b>${esc(x.p.name)}</b><span class="note">${esc(x.p.pos)} · ${x.p.age}세</span><span>${UI.ovrCell(x.p)}</span><span class="note">${Math.round(x.target / 60)}분 · ${line(x.p)}</span></button>`).join('')}</div>
+        <div class="benchrow"><span class="note">벤치</span>${bench.map(x => `<button class="chip" data-a="player" data-id="${x.p.id}">${esc(x.p.name)} · ${Math.round(x.target / 60)}분</button>`).join('')}</div></section>
+      <section class="panel"><header><h3>팀 구성 분석</h3><span class="note">로테이션 8명 평균(우리 관측) · 리그 순위</span></header><div class="cbars">${bars}</div></section>
+    </div>
+    <section class="panel"><header><h3>연봉 구조</h3><span class="note">${seasonLabel(w.season)} · 총 ${fmtM(total)}</span></header>
+      <div class="sbar">${segs.map(s => `<span class="seg-${s.c}" style="width:${(s.v / scale * 100).toFixed(2)}%" title="${esc(s.l)} ${fmtM(s.v)}"></span>`).join('')}${mark(r.cap, '캡')}${mark(r.tax, '사치세')}${mark(r.apron1, '1차', 1)}${mark(r.apron2, '2차')}</div>
+      <div class="slegend">${segs.map(s => `<span><i class="seg-${s.c}"></i>${esc(s.l)} ${fmtM(s.v)}</span>`).join('')}</div></section>`;
+  };
+
+  // ---------------- Trade: deal board
+  UI.dealBoard = (w, tmp, v) => {
+    const ids = Object.keys(tmp.dest || {}); if (!ids.length) return '';
+    const u = w.userTid;
+    let ev = null; try { ev = G.Trade.evaluate(w, tmp, u); } catch (e) { ev = null; }
+    const card = id => { if (/^P/.test(id)) { const p = w.players[id]; return `<div class="acard">${UI.person(p.id, { kind: 'player', tid: p.tid, size: 36 })}<div><b>${esc(p.name)}</b><span class="note">${esc(p.pos)} · ${p.age}세 · ${fmtM(CBA.salaryIn(p.contract, w.season))}${p.contract.end > w.season ? ` ~${String(p.contract.end).slice(2)}` : ''}</span></div><span class="ac-o">${UI.ovrCell(p)}</span></div>`; } return `<div class="acard pick"><span class="pk">픽</span><div><b>${esc(G.Trade.assetName(w, id))}</b></div></div>`; };
+    const col = tid => { const out = ids.filter(id => (/^P/.test(id) ? w.players[id].tid : (w.picks[id] || {}).owner) === tid), inn = ids.filter(id => tmp.dest[id] === tid), rep = v && v.report ? v.report[tid] : null;
+      const allowed = rep && rep.allowedIn != null ? rep.allowedIn : null, max = Math.max(rep ? rep.inn : 0, rep ? rep.out : 0, allowed || 0, 1);
+      return `<div class="dcol"><div class="dh">${art().mark(tid, 30, UI.abbr(tid))}<b>${esc(UI.tname(tid))}</b></div><div class="note">보냄</div>${out.map(card).join('') || '<p class="note">없음</p>'}<div class="note">받음</div>${inn.map(card).join('') || '<p class="note">없음</p>'}
+        ${rep ? `<div class="salm"><div class="sm-row"><span>보내는 연봉</span><span class="sm-t"><i style="width:${(rep.out / max * 100).toFixed(1)}%"></i></span><b>${fmtM(rep.out)}</b></div><div class="sm-row"><span>받는 연봉</span><span class="sm-t in ${allowed != null && rep.inn > allowed ? 'over' : ''}"><i style="width:${(rep.inn / max * 100).toFixed(1)}%"></i>${allowed != null ? `<em style="left:${(allowed / max * 100).toFixed(1)}%"></em>` : ''}</span><b>${fmtM(rep.inn)}</b></div><div class="note">${allowed != null ? `받을 수 있는 한도 ${fmtM(allowed)}` : '한도 제한 없음(캡 여유)'}${rep.rule ? ` · ${esc(rep.rule)}` : ''}</div></div>` : ''}</div>`; };
+    const d = ev ? ev.delta : 0, pos = clamp(50 + d * 120, 2, 98);
+    return `<section class="panel deal"><header><h3>거래판</h3>${v ? `<span class="chip ${v.ok ? 'good' : 'bad'}">${v.ok ? '규정 통과' : '규정 위반'}</span>` : ''}</header>
+      <div class="dcols">${tmp.teams.map(col).join('')}</div>
+      ${ev ? `<div class="vmeter"><span class="note">우리 평가</span><span class="vm-t"><i style="left:${pos}%"></i></span><b class="${d >= 0 ? 'ok' : 'err'}">${d >= 0 ? '+' : ''}${d.toFixed(3)}</b><span class="note">${d >= 0.02 ? '우리에게 유리' : d <= -0.02 ? '우리가 손해' : '비슷한 가치'} · 상대 평가는 알 수 없습니다</span></div>` : ''}
+      ${v && !v.ok ? `<p class="err">${v.errors.map(esc).join(' ')}</p>` : ''}</section>`;
+  };
+
+  // ---------------- FA: top free agent cards
+  UI.faCards = (w, fas, season) => {
+    const top = fas.slice(0, 12);
+    if (!top.length) return '';
+    const u = w.userTid;
+    return `<section class="panel"><header><h3>주요 FA</h3><span class="note">관측 OVR 상위 12명 · 경쟁 오퍼와 우리 진행 상황</span></header><div class="facards">${top.map(x => { const p = x.p; const offers = Object.values(w.offers).filter(o => o.pid === p.id && (o.status === 'pending' || o.status === 'agreed')); const mine = offers.find(o => o.tid === u); const verbal = p.verbal ? p.verbal.tid : null; const int = p.faInterest && p.faInterest.season === w.season && p.faInterest.tids.includes(u); return `<button class="facard" data-a="fa-open" data-id="${p.id}"><div class="fh">${UI.person(p.id, { kind: 'player', tid: p.lastTid, size: 44 })}<div><b>${esc(p.name)}</b><span class="note">${esc(p.pos)} · ${p.age}세${p.rfa ? ' · RFA' : ''}</span></div><span class="fo">${UI.ovrCell(p)}</span></div><div class="fk"><span><i>요구</i><b>${fmtM(x.ask)}</b></span><span><i>기간</i><b>${G.FA.desiredYears(p)}년</b></span><span><i>오퍼</i><b>${offers.length}</b></span></div><div class="fs">${verbal ? `<span class="chip ${verbal === u ? 'good' : 'warn'}">${verbal === u ? '우리와 구두 합의' : UI.abbr(verbal) + '와 구두 합의'}</span>` : mine ? '<span class="chip info">우리 제안 검토 중</span>' : int ? '<span class="chip">관심 전달함</span>' : ''}${p.lastTid ? `<span class="note">전 소속 ${esc(UI.abbr(p.lastTid))}</span>` : ''}</div></button>`; }).join('')}</div></section>`;
+  };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;

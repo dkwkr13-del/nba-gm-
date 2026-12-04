@@ -1313,7 +1313,7 @@ test('Season recap: owner/coach/captain/media letters + GM report card (performa
   const mk = (d) => G.Mail.send(w, { cat: 'market', subject: 'x', replyKind: 'inquiry', data: { pid: w.teamRoster[w.userTid][0], buyer: Object.keys(w.teams).find(t => t !== w.userTid) }, expires: { season: w.season, day: w.day + d }, defaultKey: 'B', replies: [{ key: 'A', label: 'a' }, { key: 'B', label: 'b' }, { key: 'C', label: 'c' }] });
   const a = mk(5); G.Mail.reply(w, a.id, 'C'); mk(1);
   let g = 0; while (w.phase !== 'draft' && g++ < 200) G.Game.advance(w, { until: 'playoffs-end' });
-  const S = w.season, recap = w.mail.items.filter(m => m.season === S && /돌아보며|시즌 결산|주장으로서|시즌 총평|GM 성적표/.test(m.subject));
+  const S = w.season, recap = w.mail.items.filter(m => m.season === S && !/^\[인터뷰 요청\]/.test(m.subject) && /돌아보며|시즌 결산|주장으로서|시즌 총평|GM 성적표/.test(m.subject)); // v0.33 interview requests are separate
   assert(recap.length === 5, 'recap letters: ' + recap.map(m => m.subject).join(' | '));
   const card = recap.find(m => m.card); assert(card && card.card.rows.length === 6 && /^[ABCDF]$/.test(card.card.overall), 'report card missing');
   const comm = card.card.rows.find(r => r.k === '소통'); assert(/직접 답장 1/.test(comm.detail), 'communication not counted: ' + comm.detail);
@@ -1892,6 +1892,33 @@ test('UI support (v0.32): secretary delegation answers a letter kind on arrival 
   assert(G.Mail.box(w).flags.replyStop !== b.id, 'delegated letter still stops the advance');
   assert(typeof G.Game.pendingStops === 'function' && Array.isArray(G.Game.pendingStops(w)), 'pendingStops not exported');
   return `delegated owner-tax letter answered "${b.replied.label}" by the secretary`;
+});
+
+test('Press (v0.33): interview request letter, answers apply effects in order, pledge recorded and judged, article + fan posts; decline and delegated default', () => {
+  const w = newWorld('press'); startSeason(w);
+  G.Game.advance(w, 'day'); G.Mail.sync(w);
+  let iv = G.Press.open(w);
+  assert(iv && iv.topic === 'season', 'no season-opening interview request');
+  const m = G.Mail.box(w).items.find(x => x.id === iv.mailId); assert(m && m.replyKind === 'interview-req' && m.action && m.action.v === 'press', 'request letter missing');
+  assert(!G.Press.answer(w, iv.id, 1, iv.qs[1].opts[0].k).ok, 'out-of-order answer accepted');
+  const media0 = w.gm.media == null ? 50 : w.gm.media, pl0 = G.Press.box(w).pledges.length, ar0 = G.Press.box(w).articles.length, fp0 = G.Press.box(w).posts.length;
+  const pledgeOpt = iv.qs[0].opts.find(o => o.pledge) || iv.qs[0].opts[0];
+  for (let i = 0; i < iv.qs.length; i++) { const r = G.Press.answer(w, iv.id, i, i === 0 ? pledgeOpt.k : iv.qs[i].opts[0].k); assert(r.ok, r.error); }
+  assert(iv.status === 'done' && m.replied && m.replied.key === 'I', 'interview not finished / letter not closed');
+  assert(G.Press.box(w).articles.length > ar0 && G.Press.box(w).posts.length > fp0, 'no article or fan posts');
+  if (pledgeOpt.pledge) {
+    const pl = G.Press.box(w).pledges[pl0]; assert(pl && pl.status === 'open', 'pledge not recorded');
+    G.Press.checkPledges(w, 'season-end'); assert(pl.status === 'kept' || pl.status === 'broken', 'pledge not judged at season end');
+  }
+  // a second request: decline costs media
+  w.day += 10; const ev = { key: 'x1' }; const iv2 = G.Press.request(w, 'trade', ev); assert(iv2, 'second request blocked');
+  const m2 = G.Mail.box(w).items.find(x => x.id === iv2.mailId); const med = w.gm.media == null ? 50 : w.gm.media;
+  G.Mail.reply(w, m2.id, 'B'); assert(iv2.status === 'declined' && w.gm.media < med, 'decline had no cost');
+  // delegated default -> statement
+  w.settings.delegate = { 'interview-req': true }; w.day += 30;
+  const iv3 = G.Press.request(w, 'coach', { key: 'x2' }); assert(iv3 && iv3.status === 'statement', 'delegated interview not answered with the statement');
+  assert(G.Press.request(w, 'coach', { key: 'x2' }) === null, 'duplicate request for one event');
+  return `season interview ${iv.qs.length} Qs (media ${media0}→${w.gm.media}), pledge ${pledgeOpt.pledge ? G.Press.box(w).pledges[pl0].status : 'none'}, decline + delegated statement ok`;
 });
 
 let pass = 0;

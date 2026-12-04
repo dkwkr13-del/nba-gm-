@@ -140,6 +140,7 @@
   }
   function sync(world) {
     if (!world || !world.teams) return;
+    if (G.Press) G.Press.sync(world); // v0.33: interviews, articles, fan board
     const mb = box(world);
     const ib = world.inbox || [], fi = [];
     for (let j = ib.length - 1; j >= 0; j--) { const k = num(ib[j].id); if (k <= mb.lastInbox) break; fi.push(ib[j]); } // inbox is append-only: scan back to the last mirrored id
@@ -229,6 +230,7 @@
       if (sc && G.hash01('lockout-leave', world.season, sc.id) < 0.5) { const s = G.Scouts.ensure(world, world.userTid); s.splice(s.indexOf(sc), 1); G.Scouts.ensure(world, world.userTid); return `현금 $3M 절감 — 그러나 ${sc.name} 스카우트가 휴직 중 다른 구단으로 떠났습니다.`; }
       return '현금 $3M 절감. 직원 사기는 떨어졌지만 이탈은 없었습니다.';
     },
+    'interview-req'(world, m, key) { return G.Press ? G.Press.replyHandler(world, m, key) : ''; },
     'scout-poach'(world, m, key) { return G.Scouts ? G.Scouts.poachReply(world, m, key) : ''; },
     'cba-stance'(world, m, key, auto) { const r = G.CBATalks ? G.CBATalks.stanceReply(world, key) : ''; return auto ? `답장이 없어 균형 입장으로 처리됐습니다. ${r}` : r; },
     'cba-ratify'(world, m, key, auto) { const r = G.CBATalks ? G.CBATalks.ratifyReply(world, key) : ''; return auto ? `답장이 없어 찬성표를 던졌습니다. ${r}` : r; },
