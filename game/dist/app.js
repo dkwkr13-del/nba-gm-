@@ -2,7 +2,7 @@
 (function (G) {
   'use strict';
   let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
-  const VERSION = { game: '0.31.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.32.0', save: 2, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -5331,11 +5331,13 @@
     }
     return world.mail;
   }
+  const setTimeout0 = fn => fn(); // synchronous on purpose: keeps the simulation deterministic
   function send(world, m) {
     const mb = box(world);
     const msg = { card: m.card || null, id: nextId(world, 'M'), season: world.season, day: world.day, phase: world.phase, read: false, star: false, archived: false, cat: m.cat || 'league', from: m.from || { name: CATS[m.cat] || '리그' }, subject: m.subject, body: m.body || [], action: m.action || null, important: !!m.important, ref: m.ref || null };
     if (m.replies) { mb.flags.replyStop = msg.id; msg.replies = m.replies; msg.replyKind = m.replyKind; msg.data = m.data || {}; msg.expires = m.expires || null; msg.defaultKey = m.defaultKey || m.replies[m.replies.length - 1].key; msg.replied = null; msg.important = true; }
     mb.items.push(msg);
+    if (msg.replies && world.settings && world.settings.delegate && world.settings.delegate[msg.replyKind]) { mb.flags.replyStop = null; setTimeout0(() => reply(world, msg.id, msg.defaultKey, { delegated: true })); } // the secretary answers kinds the GM delegated
     if (mb.items.length > MAX) { // drop oldest read letters first, then oldest unread ones; starred and pending replies stay
       const pinned = x => x.star || (x.replies && !x.replied);
       const order = mb.items.filter(x => !pinned(x)).sort((a, b) => (a.read === b.read ? num(a.id) - num(b.id) : a.read ? -1 : 1));
@@ -5612,7 +5614,7 @@
     if (m.replied) return { ok: false, error: '이미 답장했습니다.' };
     const r = m.replies.find(x => x.key === key); if (!r) return { ok: false, error: '선택지가 없습니다.' };
     const result = HANDLERS[m.replyKind] ? HANDLERS[m.replyKind](world, m, key, !!opts.auto) : '';
-    m.replied = { key, label: r.label, result, auto: !!opts.auto, season: world.season, day: world.day }; m.read = true;
+    m.replied = { key, label: r.label, result, auto: !!opts.auto, delegated: !!opts.delegated, season: world.season, day: world.day }; m.read = !opts.delegated || m.read;
     world.decisions.push({ season: world.season, day: world.day, kind: 'mail', text: `${m.subject} → ${opts.auto ? '무응답(기본 처리)' : r.label}` });
     G.util.ledger(world, 'mail-reply', { mail: m.id, replyKind: m.replyKind, key, auto: !!opts.auto });
     return { ok: true, result };
@@ -7999,11 +8001,74 @@
     return w;
   }
 
-  G.Game = { newGame, advance, startRegularSeason, userPick, endOfSeason, finishDraftAndRollover, endFreeAgency, userRosterProblems, PHASE_KO, FA_DAYS };
+  G.Game = { pendingStops, newGame, advance, startRegularSeason, userPick, endOfSeason, finishDraftAndRollover, endFreeAgency, userRosterProblems, PHASE_KO, FA_DAYS };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
-// UI shell: state, rendering, event delegation, simulation controls, saving.
+// Visual identity (v0.32): procedural team marks, fictional person avatars, and a small stroke icon set.
+// Everything is generated from stable hashes — no real logos or photos are used.
+(function (G) {
+  'use strict';
+  const UI = G.UI = G.UI || {};
+  const h = (...k) => G.hash01('art', ...k);
+  // Team palettes: [primary, secondary, ink-on-primary]. Assigned by hash, so marks are original, not real team logos.
+  const PAL = [['#b3263a', '#f2c14e', '#fff'], ['#1f4e9c', '#e8eef7', '#fff'], ['#0f7a5c', '#d9e9e1', '#fff'], ['#5b2a86', '#f4b942', '#fff'], ['#c2571a', '#1d2a35', '#fff'], ['#1b2733', '#e24b3c', '#fff'],
+    ['#0b6e99', '#f5d547', '#fff'], ['#8c1c13', '#e9d8a6', '#fff'], ['#2f6f3e', '#f0c808', '#fff'], ['#3d348b', '#e6e1ff', '#fff'], ['#d1495b', '#00798c', '#fff'], ['#14213d', '#fca311', '#fff'],
+    ['#006d77', '#ffddd2', '#fff'], ['#7a1e48', '#f7b2ad', '#fff'], ['#4a4e69', '#c9ada7', '#fff'], ['#bc4b51', '#f4e285', '#fff'], ['#25587a', '#9bd1e5', '#fff'], ['#5c3d2e', '#e0c097', '#fff']];
+  function colors(tid) { return PAL[Math.floor(h('team', tid) * PAL.length)]; }
+  function mark(tid, size = 32, abbr) {
+    const [p, s, ink] = colors(tid), t = String(abbr || tid || '?').slice(0, 3);
+    const shape = Math.floor(h('shape', tid) * 3);
+    const body = shape === 0 ? `<path d="M20 2 L36 7 V20 C36 30 29 36 20 39 C11 36 4 30 4 20 V7 Z" fill="${p}"/><path d="M6.2 30 H33.8" stroke="${s}" stroke-width="3"/>`
+      : shape === 1 ? `<circle cx="20" cy="20" r="18" fill="${p}"/><circle cx="20" cy="20" r="14.5" fill="none" stroke="${s}" stroke-width="2.2"/>`
+        : `<rect x="3" y="3" width="34" height="34" rx="9" fill="${p}"/><path d="M3 29 H37 V30 C37 34 34 37 30 37 H10 C6 37 3 34 3 30 Z" fill="${s}"/>`;
+    return `<svg class="mark" width="${size}" height="${size}" viewBox="0 0 40 40" role="img" aria-label="${t}">${body}<text x="20" y="${shape === 2 ? 23 : 25}" text-anchor="middle" font-family="Barlow Condensed, Arial Narrow, sans-serif" font-weight="700" font-size="${t.length > 2 ? 12.5 : 15}" fill="${ink}" letter-spacing=".5">${t}</text></svg>`;
+  }
+  // Fictional avatar. kind: 'player' | 'staff' | 'owner' | 'media' | 'agent'. tid tints the jersey for players.
+  const SKIN = ['#f5d0b5', '#e9b896', '#d39a6f', '#b07850', '#8a5a3b', '#5e3b26'];
+  const HAIR = ['#1d1a18', '#3a2a1e', '#5a3d25', '#8b6b47', '#c9a36a', '#9a9a9a', '#2b2b2b'];
+  function avatar(key, opts = {}) {
+    const size = opts.size || 40, r = k => h('av', key, k);
+    const skin = SKIN[Math.floor(r('s') * SKIN.length)], hair = (opts.kind === 'owner' && r('g') < .6) ? '#b9b9b9' : HAIR[Math.floor(r('h') * HAIR.length)];
+    const style = Math.floor(r('hs') * 6), fem = opts.fem != null ? opts.fem : r('f') < (opts.kind === 'player' ? 0 : 0.4);
+    const bg = opts.bg || ['#dfe7ee', '#e8e1d8', '#dbe8df', '#e6dde9', '#e9e4d6'][Math.floor(r('bg') * 5)];
+    const shirt = opts.kind === 'player' && opts.tid ? colors(opts.tid)[0] : opts.kind === 'media' ? '#2f5d8a' : opts.kind === 'agent' ? '#3a3f47' : '#2e3440';
+    const collar = opts.kind === 'player' ? `<path d="M15 33 L20 37 L25 33" fill="none" stroke="#fff" stroke-width="1.6"/>` : `<path d="M16 32 L20 38 L24 32" fill="#f3f3f3"/><path d="M19.2 34 L20 40 L20.8 34 Z" fill="${opts.kind === 'owner' ? '#8c1c13' : '#456'}"/>`;
+    const hairPath = fem ? [`<path d="M9 19 C9 8 31 8 31 19 L31 27 C28 22 12 22 9 27 Z" fill="${hair}"/>`, `<path d="M10 18 C10 8 30 8 30 18 L30 30 L26 30 L27 18 L13 18 L14 30 L10 30 Z" fill="${hair}"/>`, `<circle cx="20" cy="9" r="5" fill="${hair}"/><path d="M10 18 C10 9 30 9 30 18 C26 14 14 14 10 18 Z" fill="${hair}"/>`][style % 3]
+      : [`<path d="M11 16 C11 8 29 8 29 16 C26 12 14 12 11 16 Z" fill="${hair}"/>`, `<path d="M11.5 15 C12 10 28 10 28.5 15 C25 13.5 15 13.5 11.5 15 Z" fill="${hair}" opacity=".85"/>`,
+        `<g fill="${hair}"><circle cx="13" cy="13" r="3.2"/><circle cx="17" cy="10.5" r="3.4"/><circle cx="21.5" cy="10" r="3.4"/><circle cx="26" cy="12" r="3.2"/><circle cx="28" cy="15.5" r="2.6"/><circle cx="11.5" cy="16" r="2.4"/></g>`,
+        '', `<path d="M11 17 C10 8 30 8 29 17 L27 14 L13 14 Z" fill="${hair}"/>`, `<path d="M11 15 C12 9 28 9 29 15 Z" fill="${hair}"/><rect x="11" y="13" width="18" height="2.5" rx="1" fill="${hair}"/>`][style];
+    const beard = !fem && r('b') < 0.28 ? `<path d="M13 22 C13 30 27 30 27 22 C25 26 15 26 13 22 Z" fill="${hair}" opacity=".9"/>` : '';
+    const glasses = r('gl') < (opts.kind === 'staff' || opts.kind === 'media' ? 0.35 : 0.08) ? `<g fill="none" stroke="#2b2b2b" stroke-width=".9"><circle cx="16.5" cy="19" r="2.6"/><circle cx="23.5" cy="19" r="2.6"/><path d="M19.1 19 H20.9"/></g>` : '';
+    const mouth = r('m') < 0.55 ? `<path d="M17.5 25 C19 26.4 21 26.4 22.5 25" fill="none" stroke="#6b3a2a" stroke-width="1" stroke-linecap="round"/>` : `<path d="M17.8 25.4 H22.2" stroke="#6b3a2a" stroke-width="1" stroke-linecap="round"/>`;
+    return `<svg class="avatar" width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="9" fill="${bg}"/>
+      <path d="M5 40 C6 33 12 31 20 31 C28 31 34 33 35 40 Z" fill="${shirt}"/>${collar}
+      <rect x="17" y="26" width="6" height="6" fill="${skin}"/><ellipse cx="10.6" cy="20" rx="1.8" ry="2.6" fill="${skin}"/><ellipse cx="29.4" cy="20" rx="1.8" ry="2.6" fill="${skin}"/>
+      <ellipse cx="20" cy="19" rx="9" ry="10.2" fill="${skin}"/>${beard}${hairPath}
+      <path d="M15 16.6 H18 M22 16.6 H25" stroke="${hair}" stroke-width="1.1" stroke-linecap="round"/><circle cx="16.5" cy="19.2" r="1.05" fill="#222"/><circle cx="23.5" cy="19.2" r="1.05" fill="#222"/>
+      <path d="M20 19.8 L19.2 22.8 H20.8" fill="none" stroke="#00000033" stroke-width=".9"/>${mouth}${glasses}</svg>`;
+  }
+  // Stroke icons (24×24)
+  const I = {
+    home: 'M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', mail: 'M3 6h18v12H3z M3 7l9 6 9-6', users: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M2 21c0-4 3-6 7-6s7 2 7 6 M17 11a3 3 0 1 0 0-6 M22 20c0-3-2-5-5-5',
+    crown: 'M3 8l4 4 5-7 5 7 4-4-2 11H5z', clipboard: 'M9 4h6v3H9z M7 5H5v16h14V5h-2 M8 12h8 M8 16h5', badge: 'M4 4h16v16H4z M9 10a3 3 0 1 0 6 0 3 3 0 0 0-6 0 M7 18c1-2 3-3 5-3s4 1 5 3',
+    sprout: 'M12 21V11 M12 11C12 7 9 5 5 5c0 4 3 6 7 6z M12 13c0-3 3-5 7-5 0 3-3 5-7 5z', health: 'M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7z', swap: 'M4 8h14l-3-3 M20 16H6l3 3',
+    inbox: 'M3 13l3-8h12l3 8v6H3z M3 13h5l1 2h6l1-2h5', pen: 'M4 20l4-1 11-11-3-3L5 16z M14 6l3 3', dollar: 'M12 3v18 M16 7c-1-1.5-2.5-2-4-2-2.5 0-4 1.3-4 3s1.5 2.5 4 3 4 1.3 4 3-1.5 3-4 3c-2 0-3.5-.7-4.5-2',
+    list: 'M8 6h13 M8 12h13 M8 18h13 M3 6h1 M3 12h1 M3 18h1', calendar: 'M4 5h16v16H4z M4 10h16 M9 3v4 M15 3v4', search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M21 21l-5-5',
+    columns: 'M4 4h7v16H4z M13 4h7v16h-7z', globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M3 12h18 M12 3c3 3 3 15 0 18 M12 3c-3 3-3 15 0 18', news: 'M4 5h13v15H6a2 2 0 0 1-2-2z M17 9h3v9a2 2 0 0 1-2 2 M7 9h7 M7 13h7 M7 16h4',
+    book: 'M4 5c3-1 6-1 8 1 2-2 5-2 8-1v14c-3-1-6-1-8 1-2-2-5-2-8-1z M12 6v14', briefcase: 'M3 8h18v12H3z M9 8V5h6v3 M3 13h18', log: 'M6 3h9l4 4v14H6z M14 3v5h5 M9 12h7 M9 16h7',
+    gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19 12l2-1-1-3-2 .3-1.5-1.5.3-2-3-1-1 2h-2l-1-2-3 1 .3 2L6.8 8.3 5 8 4 11l2 1v2l-2 1 1 3 2-.3 1.5 1.5-.3 2 3 1 1-2h2l1 2 3-1-.3-2 1.5-1.5 2 .3 1-3-2-1z',
+    menu: 'M4 7h16 M4 12h16 M4 17h16', chevron: 'M6 9l6 6 6-6', play: 'M7 5l12 7-12 7z', forward: 'M5 6l7 6-7 6z M12 6l7 6-7 6z', x: 'M6 6l12 12 M18 6L6 18', check: 'M5 12l5 5 9-10', clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2',
+    trophy: 'M8 4h8v5a4 4 0 0 1-8 0z M8 6H5c0 3 1 4 3 4 M16 6h3c0 3-1 4-3 4 M12 13v4 M8 20h8 M10 17h4', sun: 'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10z M12 2v2 M12 20v2 M4 12H2 M22 12h-2 M5 5l1.5 1.5 M17.5 17.5 19 19 M5 19l1.5-1.5 M17.5 6.5 19 5',
+    moon: 'M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z',
+  };
+  function icon(name, size = 18) { const d = I[name] || I.list; return `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`; }
+  UI.art = { colors, mark, avatar, icon, PAL };
+})(globalThis.NBAGM = globalThis.NBAGM || {});
+
+;
+// UI shell (v0.32 redesign): team-tinted top bar with search and an advance split button, icon sidebar, secretary
+// briefing and pre-advance check, approval (결재) dialogs for irreversible or costly actions, theme switch.
 (function (G) {
   'use strict';
   const { fmtM, seasonLabel, clamp } = G.util;
@@ -8011,17 +8076,19 @@
   const UI = G.UI = G.UI || {};
   let W = null;
   const S = UI.S = {
-    view: 'home', modal: null, toast: null, busy: null, start: { mode: 'real', tid: 'BOS', seed: '', difficulty: 'normal', gmName: '' },
+    view: 'home', modal: null, toast: null, busy: null, start: { step: 0, mode: 'real', tid: 'BOS', seed: '', difficulty: 'normal', gmName: '' },
     db: { q: '', team: '', pos: '', status: 'active', sort: 'ovr', dir: -1, page: 0 }, compare: [], newsTag: '', ledgerKind: '',
     trade: { partners: [], sel: {}, dest: {}, result: null, lastId: null }, fa: { pid: null, first: 0, years: 1, raise: 0.05, po: false, type: 'vet', result: null },
     seasonTab: 'standings', draftTab: 'board', histTab: 'league', boxGid: null, rosterTab: 'roster', slots: [], importText: '', exportText: '', confirm: null,
+    drawer: false, advMenu: false, advMode: null, advDate: '', precheck: null, approve: null, q: '',
   };
   UI.world = () => W;
-  UI.setWorld = w => { W = w; };
+  UI.setWorld = w => { W = w; S.view = 'home'; S.precheck = null; S.approve = null; };
 
   const esc = UI.esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const pct = (x, d = 1) => (x * 100).toFixed(d) + '%';
   UI.pct = pct;
+  const A = () => UI.art;
 
   // ---------- helpers that all views use
   UI.team = tid => W.teams[tid];
@@ -8032,75 +8099,178 @@
     if (!p.attrs) return `<span class="band">최고 ${p.peak ? p.peak.ovr : '—'}</span>`;
     if (W.settings.debugTruth) return `<span class="ovr">${G.Scouting.trueOvr(p)}</span> <span class="band">진실</span>`;
     const r = UI.obs(p); const b = Math.round(r.sd * 1.3);
-    return `<span class="ovr">${r.ovr}</span> <span class="band">±${b}</span>`;
+    return `<span class="ovr ${r.ovr >= 80 ? 'o-hi' : r.ovr >= 70 ? 'o-mid' : r.ovr >= 60 ? 'o-lo' : 'o-min'}">${r.ovr}</span> <span class="band">±${b}</span>`;
   };
   UI.potCell = p => { if (!p.hidden) return '<span class="band">—</span>'; if (W.settings.debugTruth) return `<span class="band">${p.hidden.potential}</span>`; const r = G.Scouting.obsPotential(W, W.userTid, p); return `<span class="band">${r.lo}–${r.hi}</span>`; };
   UI.pname = (p, extra = '') => `<button class="link" data-a="player" data-id="${p.id}">${esc(p.name)}</button>${extra}`;
   UI.injChip = p => p.injury && p.injury.days > 0 ? `<span class="chip bad" title="${esc(p.injury.desc)}">부상 ${p.injury.estDays != null ? '~' + p.injury.estDays : p.injury.days}일</span>` : (p.rust ? '<span class="chip warn">복귀 직후</span>' : '');
   UI.contractShort = p => { const c = p.contract; if (!c || c.expired) return '—'; const yl = c.end - W.season + 1; const opts = (c.options || []).filter(o => o.season >= W.season && !o.decided).map(o => `${o.kind} ${String(o.season).slice(2)}`).join(' '); return `${fmtM(CBA.salaryIn(c, W.season) || c.salaries[0])} · ${Math.max(0, yl)}년${c.type === 'rookie' ? ' RS' : c.type === 'twoway' ? ' TW' : c.type === 'min' ? ' min' : c.type === 'ten-day' ? ` 10일(~${G.Season.dateOf(W, c.tenDay.until).slice(5)})` : ''}${c.guaranteed === false ? ` · 비보장(${G.Season.dateOf(W, c.gDay || 81).slice(5)})` : ''}${p.hardship ? ' · 하드십' : ''}${opts ? ' · ' + opts : ''}${c.estimated ? ' *' : ''}${c.kicker && !c.kickerUsed ? ` · 키커 ${Math.round(c.kicker * 100)}%` : ''}`; };
-  UI.date = () => W.day < 0 ? `${W.season - 1} 오프시즌` : G.Season.dateOf(W, W.day);
+  const korDate = iso => { const [, m, d] = iso.split('-').map(Number); return `${m}월 ${d}일`; };
+  const dow = iso => '일월화수목금토'[new Date(iso + 'T00:00:00Z').getUTCDay()];
+  UI.korDate = korDate;
+  UI.date = () => W.day < 0 || !['regular', 'playin', 'playoffs'].includes(W.phase) ? `${seasonLabel(W.season)} 오프시즌` : `${korDate(G.Season.dateOf(W, W.day))} (${dow(G.Season.dateOf(W, W.day))})`;
   UI.record = tid => { const s = (W.standingsCache || {})[tid]; return s ? `${s.w}-${s.l}` : '0-0'; };
   UI.stratChip = s => `<span class="chip ${s === 'contend' ? 'acc' : s === 'rebuild' ? 'info' : ''}">${G.AI.label(s)}</span>`;
   UI.toast = (msg, kind) => { S.toast = { msg, kind, t: Date.now() }; render(); setTimeout(() => { if (S.toast && Date.now() - S.toast.t >= 4800) { S.toast = null; render(); } }, 5000); };
+  UI.person = (key, opts = {}) => A() ? A().avatar(key, opts) : '';
+
+  // ---------- secretary
+  const SEC_NAMES = ['한서윤', '정다은', '윤지호', '김도연', '이수아', '박하준', '최유진', '오세린'];
+  UI.secretary = w => { w.assistant = w.assistant || { name: SEC_NAMES[Math.floor(G.hash01('sec', w.seed) * SEC_NAMES.length)] }; return w.assistant; };
+  // Everything waiting for the GM: decisions (answer or a default applies) and things worth reading.
+  function dl(w, exp) {
+    if (!exp) return null;
+    if (exp.phase) return { label: `${G.Game.PHASE_KO[exp.phase] || exp.phase} 전까지`, days: 99 };
+    if (exp.season === w.season && exp.day != null && ['regular', 'playin', 'playoffs'].includes(w.phase)) { const d = exp.day - Math.max(0, w.day); return { label: d <= 0 ? '오늘 마감' : `D-${d}`, days: d }; }
+    return { label: '이번 단계', days: 50 };
+  }
+  function pending(w) {
+    const out = [], u = w.userTid;
+    if (G.Mail) for (const m of G.Mail.box(w).items) if (m.replies && !m.replied) out.push({ decision: true, kind: '답장', text: m.subject, who: m.from && m.from.name, dl: dl(w, m.expires), go: { view: 'mail', mail: m.id } });
+    for (const t of Object.values(w.trades || {})) if (t.status === 'awaiting-user') out.push({ decision: true, kind: '트레이드', text: `${t.teams.filter(x => x !== u).map(x => UI.abbr(x)).join('·')}의 트레이드 제안`, dl: dl(w, t.expires), go: { view: 'inbox' } });
+    for (const i of w.inbox || []) if (i.stop && !i.read) { const dec = ['scene', 'rfa-match'].includes(i.kind); out.push({ decision: dec, kind: dec ? '결정' : '소식', text: i.text, go: i.kind === 'scene' ? { scene: i.scene } : { view: i.kind === 'rfa-match' ? 'fa' : 'inbox' } }); }
+    if (['preseason', 'freeagency'].includes(w.phase)) for (const p of G.Game.userRosterProblems(w)) out.push({ decision: true, kind: '로스터', text: p, go: { view: 'roster' }, block: w.phase === 'preseason' });
+    const s = w.phase === 'draft' && w.draft && w.draft.order[w.draft.cursor];
+    if (s && s.owner === u) out.push({ decision: true, kind: '드래프트', text: `${s.overall}순위 지명 차례`, go: { view: 'draft' } });
+    return out.sort((a, b) => (b.decision - a.decision) || ((a.dl ? a.dl.days : 99) - (b.dl ? b.dl.days : 99)));
+  }
+  UI.pending = pending;
+  UI.briefing = w => {
+    const sec = UI.secretary(w), items = pending(w), dec = items.filter(x => x.decision);
+    const unread = G.Mail ? G.Mail.unread(w) : 0;
+    const next = milestones(w).filter(m => m.day != null && m.day > w.day).slice(0, 2);
+    const line = dec.length ? `결정할 일이 ${dec.length}건 있습니다.${dec[0].dl ? ` 가장 급한 건 ${esc(dec[0].dl.label)}입니다.` : ''}` : unread ? `결정할 일은 없고, 읽지 않은 소식이 ${unread}건 있습니다.` : '지금은 처리할 일이 없습니다. 진행하셔도 됩니다.';
+    return `<section class="panel brief"><div class="brief-h">${UI.person('sec' + w.seed, { kind: 'staff', fem: true, size: 44 })}<div><div class="brief-who">비서 ${esc(sec.name)}</div><div class="brief-line">${line}</div></div></div>
+      ${dec.length ? `<ul class="todo">${dec.slice(0, 6).map(x => `<li><span class="chip ${x.dl && x.dl.days <= 2 ? 'bad' : 'warn'}">${esc(x.kind)}</span><span class="todo-t">${esc(x.text)}</span>${x.dl ? `<span class="todo-d">${esc(x.dl.label)}</span>` : ''}<button class="btn sm" data-a="go-pending" data-i="${items.indexOf(x)}">처리</button></li>`).join('')}</ul>` : ''}
+      ${next.length ? `<p class="note">다가오는 일정: ${next.map(m => `${esc(m.label)} ${korDate(G.Season.dateOf(w, m.day))}`).join(' · ')}</p>` : ''}</section>`;
+  };
 
   // ---------- navigation
   const NAV = [
-    ['운영', [['home', 'GM 홈'], ['mail', '수신함'], ['owner', '구단주·목표'], ['roster', '로스터'], ['coach', '감독·전술'], ['staff', '스태프·스카우팅'], ['gleague', '육성·G리그'], ['health', '건강·의료']]],
-    ['거래', [['trade', '트레이드 센터'], ['inbox', '협상함'], ['fa', 'FA 시장'], ['cap', '계약·샐러리캡'], ['draft', '드래프트·픽 보드']]],
-    ['리그', [['season', '경기·시즌'], ['players', '선수 데이터베이스'], ['compare', '선수 비교'], ['world', '리그 월드'], ['news', '뉴스'], ['history', '역사']]],
-    ['기록', [['career', 'GM 커리어'], ['log', '결정 로그'], ['settings', '저장·설정']]],
+    ['운영', [['home', 'GM 홈', 'home'], ['mail', '수신함', 'mail'], ['owner', '구단주·목표', 'crown'], ['roster', '로스터', 'users'], ['coach', '감독·전술', 'clipboard'], ['staff', '스태프·스카우팅', 'badge'], ['gleague', '육성·G리그', 'sprout'], ['health', '건강·의료', 'health']]],
+    ['거래', [['trade', '트레이드 센터', 'swap'], ['inbox', '협상함', 'inbox'], ['fa', 'FA 시장', 'pen'], ['cap', '계약·샐러리캡', 'dollar'], ['draft', '드래프트·픽 보드', 'list']]],
+    ['리그', [['season', '경기·시즌', 'calendar'], ['players', '선수 데이터베이스', 'search'], ['compare', '선수 비교', 'columns'], ['world', '리그 월드', 'globe'], ['news', '뉴스', 'news'], ['history', '역사', 'trophy']]],
+    ['기록', [['career', 'GM 커리어', 'briefcase'], ['log', '결정 로그', 'log'], ['settings', '저장·설정', 'gear']]],
   ];
   UI.NAV = NAV;
+  const label = v => { for (const [, l] of NAV) for (const x of l) if (x[0] === v) return x[1]; return ''; };
 
+  // ---------- advance: modes, milestones, dates
+  function milestones(w) {
+    const out = [];
+    if (w.phase === 'regular' && w.calendar) {
+      if (w.day < w.calendar.tradeDeadline) out.push({ key: 'deadline', label: '트레이드 마감', day: w.calendar.tradeDeadline });
+      if (w.day < w.calendar.allStar) out.push({ key: 'allstar', label: '올스타 휴식', day: w.calendar.allStar });
+      const last = Math.max(...w.schedule.map(s => s.day)); if (w.day < last) out.push({ key: 'end', label: '정규시즌 마지막 날', day: last });
+    }
+    return out.sort((a, b) => a.day - b.day);
+  }
+  function modes(w) {
+    const d = w.day, iso = k => korDate(G.Season.dateOf(w, d + k));
+    if (w.gm.fired && w.jobOffers) return [{ k: 'job', label: '새 구단 선택', nav: 'career' }];
+    if ((w.phase === 'preseason' || w.phase === 'freeagency') && w.specialDraft && !w.specialDraft.done) return [{ k: 'sd', label: `${G.Franchise.KIND_KO[w.specialDraft.kind]} 화면`, nav: 'draft' }];
+    switch (w.phase) {
+      case 'preseason': return [{ k: 'open', label: '정규시즌 개막', sub: '훈련캠프 마무리', run: { until: 'event' } }];
+      case 'regular': {
+        const out = [{ k: 'day', label: '하루', sub: `${iso(1)}까지`, run: { days: 1 } }, { k: 'week', label: '1주일', sub: `${iso(7)}까지 · 중요한 소식이 오면 멈춤`, run: { days: 7, stopOnEvents: true } },
+          { k: 'month', label: '한 달', sub: `${iso(30)}까지 · 중요한 소식이 오면 멈춤`, run: { days: 30, stopOnEvents: true } }, { k: 'event', label: '다음 이벤트', sub: '결정·중요 소식이 생길 때까지', run: { until: 'event' } }];
+        for (const m of milestones(w).filter(x => x.key !== 'end')) out.push({ k: 'ms-' + m.key, label: `${m.label} 전날`, sub: `${korDate(G.Season.dateOf(w, m.day - 1))}까지 · 중요한 소식이 오면 멈춤`, run: { days: Math.max(1, m.day - 1 - d), stopOnEvents: true } });
+        out.push({ k: 'season', label: '정규시즌 끝까지', sub: '플레이오프 직전', run: { until: 'season-end' } });
+        return out;
+      }
+      case 'playin': return [{ k: 'event', label: '플레이인 진행', sub: '플레이오프 대진 확정', run: { until: 'event' } }];
+      case 'playoffs': return [{ k: 'day', label: '하루', sub: '다음 경기일', run: { days: 1 } }, { k: 'event', label: '다음 이벤트', sub: '시리즈 결과·중요 소식', run: { until: 'event' } }, { k: 'po', label: '플레이오프 끝까지', sub: '챔피언 결정', run: { until: 'playoffs-end' } }];
+      case 'draft': { const s = w.draft && w.draft.order[w.draft.cursor]; return s && s.owner === w.userTid ? [{ k: 'pick', label: `${s.overall}순위 지명`, nav: 'draft' }] : [{ k: 'draft', label: w.draft && w.draft.cursor ? '드래프트 계속' : '드래프트 시작', sub: '우리 지명 차례까지', run: { until: 'event' } }]; }
+      case 'freeagency': { const left = G.Game.FA_DAYS - w.faDay; return [{ k: 'day', label: 'FA 하루', sub: `D${w.faDay + 1}`, run: { days: 1 } }, { k: 'week', label: 'FA 1주일', sub: `D${Math.min(G.Game.FA_DAYS, w.faDay + 7)}까지 · 중요한 소식이 오면 멈춤`, run: { days: Math.min(7, left), stopOnEvents: true } }, { k: 'event', label: '다음 이벤트', sub: '결정·중요 소식', run: { until: 'event' } }, { k: 'end', label: 'FA 종료까지', sub: `${left}일 · 훈련캠프`, run: { days: left } }]; }
+    }
+    return [];
+  }
+  UI.modes = modes; UI.milestones = milestones;
+  function currentMode(w) { const ms = modes(w); return ms.find(m => m.k === S.advMode) || ms.find(m => m.k === 'event') || ms[0]; }
+
+  // ---------- shell pieces
   function topBar() {
-    const t = W.teams[W.userTid];
-    const st = CBA.capStatus(W, W.userTid);
+    const t = W.teams[W.userTid], [p1] = A().colors(W.userTid);
     if (G.Mail) G.Mail.sync(W);
-    const unread = G.Mail ? G.Mail.unread(W) : W.inbox.filter(i => !i.read).length;
-    const phase = G.Game.PHASE_KO[W.phase] || W.phase;
-    return `<header class="top">
-      <div class="brand">FRANCHISE ARCHITECT <small>${esc(t.name)}</small></div>
-      <div class="board">
-        <div class="cell"><span class="k">시즌</span><span class="v">${seasonLabel(W.season)}</span></div>
-        <div class="cell"><span class="k">단계</span><span class="v acc">${esc(phase)}${W.phase === 'freeagency' ? ` D${W.faDay}` : ''}</span></div>
-        <div class="cell"><span class="k">날짜</span><span class="v">${UI.date()}</span></div>
-        <div class="cell"><span class="k">전적</span><span class="v">${UI.record(W.userTid)}</span></div>
-        <div class="cell"><span class="k">페이롤</span><span class="v">${fmtM(st.payroll)}</span></div>
-        <div class="cell"><span class="k">구단주 신뢰</span><span class="v">${W.gm.ownerTrust}</span></div>
+    const unread = G.Mail ? G.Mail.unread(W) : 0;
+    const cm = currentMode(W);
+    const q = S.q.trim().toLowerCase();
+    const hits = q.length >= 2 ? Object.values(W.players).filter(p => p.name && p.name.toLowerCase().includes(q) && p.status !== 'retired').slice(0, 8) : [];
+    const thits = q.length >= 2 ? Object.values(W.teams).filter(x => x.name.toLowerCase().includes(q) || x.abbr.toLowerCase() === q).slice(0, 3) : [];
+    return `<header class="top" style="--team:${p1}">
+      <button class="iconbtn m-only" data-a="drawer" aria-label="메뉴">${A().icon('menu', 20)}</button>
+      <div class="ident">${A().mark(W.userTid, 34, t.abbr)}<div class="ident-t"><div class="tname">${esc(t.name)}</div><div class="ptitle">${esc(label(S.view) || '')}</div></div></div>
+      <div class="gsearch"><span class="gs-ico">${A().icon('search', 16)}</span><input id="gq" type="search" autocomplete="off" placeholder="선수·구단 검색" aria-label="선수·구단 검색" data-bind="q" data-live="1" value="${esc(S.q)}"><kbd>/</kbd>
+        ${hits.length || thits.length ? `<div class="gs-res">${thits.map(x => `<button data-a="gs-team" data-v="${x.tid}">${A().mark(x.tid, 20, x.abbr)}<span>${esc(x.name)}</span><span class="note">구단</span></button>`).join('')}${hits.map(p => `<button data-a="gs-player" data-id="${p.id}">${UI.person(p.id, { kind: 'player', tid: p.tid, size: 22 })}<span>${esc(p.name)}</span><span class="note">${esc(p.pos || '')} · ${p.tid ? esc(UI.abbr(p.tid)) : p.status === 'fa' ? 'FA' : p.status === 'prospect' ? '유망주' : ''}</span></button>`).join('')}</div>` : ''}</div>
+      <div class="tools">
+        <button class="iconbtn" data-a="nav" data-v="season" title="일정·순위" aria-label="일정·순위">${A().icon('calendar')}</button>
+        <button class="iconbtn" data-a="nav" data-v="mail" title="수신함" aria-label="수신함">${A().icon('mail')}${unread ? `<span class="dot">${unread > 99 ? '99+' : unread}</span>` : ''}</button>
+        <button class="iconbtn" data-a="nav" data-v="roster" title="로스터" aria-label="로스터">${A().icon('users')}</button>
+        <button class="iconbtn" data-a="theme" title="밝게·어둡게" aria-label="테마 전환">${A().icon(isDark() ? 'sun' : 'moon')}</button>
+        <button class="iconbtn" data-a="nav" data-v="settings" title="저장·설정" aria-label="저장·설정">${A().icon('gear')}</button>
       </div>
-      <div class="controls">${simControls()}<button class="btn" data-a="nav" data-v="mail">수신함 ${unread ? `<span class="badge">${unread}</span>` : ''}</button></div>
+      <div class="when"><div class="w-d">${esc(UI.date())}</div><div class="w-p">${esc(G.Game.PHASE_KO[W.phase] || W.phase)}${W.phase === 'freeagency' ? ` D${W.faDay}` : ''} · ${UI.record(W.userTid)}</div></div>
+      <div class="adv">${S.busy ? `<button class="advbtn stop" data-a="stop">${A().icon('x', 16)}<span><b>중지</b><small>${esc(S.busy)}</small></span></button>` : cm ? `<button class="advbtn" data-a="adv" data-k="${cm.k}"><span><b>${cm.nav ? esc(cm.label) : '진행하기'}</b><small>${esc(cm.nav ? '해당 화면으로' : cm.label + (cm.sub ? ' · ' + cm.sub.split(' · ')[0] : ''))}</small></span>${A().icon('forward', 18)}</button><button class="advmore" data-a="adv-menu" aria-label="진행 방식 선택" aria-expanded="${S.advMenu}">${A().icon('chevron', 16)}</button>` : ''}
+        ${S.advMenu && !S.busy ? advMenu() : ''}</div>
     </header>`;
   }
-
-  function simControls() {
-    if (S.busy) return `<button class="btn" data-a="stop">중지</button>`;
-    if (W.gm.fired && W.jobOffers) return `<button class="btn pri" data-a="nav" data-v="career">새 구단 선택</button>`;
-    const b = (label, a, extra = '', pri = false) => `<button class="btn ${pri ? 'pri' : ''}" data-a="${a}" ${extra}>${label}</button>`;
-    switch (W.phase) {
-      case 'preseason': if (W.specialDraft && !W.specialDraft.done) return b(`${G.Franchise.KIND_KO[W.specialDraft.kind]} 화면`, 'nav', 'data-v="draft"', true); return b('정규시즌 개막', 'sim', 'data-until="event"', true);
-      case 'regular': return b('1일', 'sim', 'data-days="1"') + b('1주', 'sim', 'data-days="7"') + b('다음 이벤트', 'sim', 'data-until="event"', true) + (W.day <= W.calendar.tradeDeadline ? b('트레이드 마감까지', 'sim', 'data-until="deadline"') : '') + b('정규시즌 끝까지', 'sim', 'data-until="season-end"');
-      case 'playin': return b('플레이인 진행', 'sim', 'data-until="event"', true);
-      case 'playoffs': return b('하루', 'sim', 'data-days="1"') + b('다음 이벤트', 'sim', 'data-until="event"', true) + b('플레이오프 끝까지', 'sim', 'data-until="playoffs-end"');
-      case 'draft': { const s = W.draft && W.draft.order[W.draft.cursor]; return s && s.owner === W.userTid ? b(`${s.overall}순위 지명 화면`, 'nav', 'data-v="draft"', true) : b(W.draft.cursor ? '드래프트 계속' : '드래프트 시작', 'sim', 'data-until="event"', true); }
-      case 'freeagency': if (W.specialDraft && !W.specialDraft.done) return b(`${G.Franchise.KIND_KO[W.specialDraft.kind]} 화면`, 'nav', 'data-v="draft"', true); return b('FA 1일', 'sim', 'data-days="1"') + b('다음 이벤트', 'sim', 'data-until="event"', true) + b(`FA 종료까지 (${G.Game.FA_DAYS - W.faDay}일)`, 'sim', `data-days="${G.Game.FA_DAYS - W.faDay}"`);
+  function advMenu() {
+    const ms = modes(W), cm = currentMode(W), n = W.settings.notify;
+    const lastDay = W.phase === 'regular' ? Math.max(...W.schedule.map(s => s.day)) : null;
+    const dateRow = W.phase === 'regular' ? `<div class="am-date"><label class="f">날짜 지정<input type="date" min="${G.Season.dateOf(W, W.day + 1)}" max="${G.Season.dateOf(W, lastDay)}" value="${esc(S.advDate)}" data-bind="advDate"></label><button class="btn sm" data-a="adv-date" ${S.advDate ? '' : 'disabled'}>그날까지 진행</button></div>` : '';
+    const stopRow = `<details class="am-stop"><summary>멈춤 조건</summary>${[['injuries', '주요 부상'], ['offers', '트레이드 제안 도착'], ['owner', '구단주 평가'], ['draft', '드래프트 알림'], ['mail', '답장이 필요한 편지']].map(([k, l]) => `<label><input type="checkbox" data-a-change="set-notify" data-k="${k}" ${(k === 'mail' ? n[k] !== false : n[k]) ? 'checked' : ''}> ${l}</label>`).join('')}<label><input type="checkbox" data-a-change="set-precheck" ${W.settings.precheck !== false ? 'checked' : ''}> 진행 전 확인 창 보기</label></details>`;
+    return `<div class="am" role="menu">${ms.map(m => `<button role="menuitem" class="${m.k === cm.k ? 'on' : ''}" data-a="adv" data-k="${m.k}"><b>${esc(m.label)}</b>${m.sub ? `<small>${esc(m.sub)}</small>` : ''}</button>`).join('')}${dateRow}${stopRow}</div>`;
+  }
+  function sideNav() {
+    const unread = G.Mail ? G.Mail.unread(W) : 0, offers = Object.values(W.trades || {}).filter(t => t.status === 'awaiting-user').length;
+    const badge = id => id === 'mail' && unread ? `<span class="nb">${unread > 99 ? '99+' : unread}</span>` : id === 'inbox' && offers ? `<span class="nb">${offers}</span>` : '';
+    return `<nav class="side ${S.drawer ? 'open' : ''}" aria-label="메뉴">${NAV.map(([g, list]) => `<div class="sg">${g}</div>${list.map(([id, l, ic]) => `<button class="${S.view === id ? 'on' : ''}" data-a="nav" data-v="${id}">${A().icon(ic)}<span>${l}</span>${badge(id)}</button>`).join('')}`).join('')}
+      <div class="side-foot">버전 ${esc(G.VERSION.game)}</div></nav>${S.drawer ? '<div class="drawer-scrim" data-a="drawer"></div>' : ''}`;
+  }
+  function statusStrip() {
+    const t = W.teams[W.userTid], st = CBA.capStatus(W, W.userTid), dec = pending(W).filter(x => x.decision).length;
+    const lv = UI.levelKo ? UI.levelKo(st.level) : st.level;
+    return `<div class="strip">
+      <span class="sc"><i>시즌</i><b>${seasonLabel(W.season)}</b></span>
+      <span class="sc"><i>페이롤</i><b>${fmtM(st.payroll)}</b><em class="${st.level === 'apron2' || st.level === 'apron1' ? 'bad' : st.level === 'tax' ? 'warn' : ''}">${esc(lv)}</em></span>
+      <span class="sc"><i>사치세선까지</i><b class="${st.toTax < 0 ? 'err' : ''}">${fmtM(st.toTax)}</b></span>
+      <span class="sc"><i>구단주 신뢰</i><b>${W.gm.ownerTrust}</b></span>
+      <span class="sc"><i>구단 방향</i><b>${esc(G.AI.label(t.strategy))}</b></span>
+      ${dec ? `<button class="sc sc-alert" data-a="nav" data-v="home"><i>결정 대기</i><b>${dec}건</b></button>` : ''}
+    </div>`;
+  }
+  function overlays() {
+    let out = '';
+    if (S.precheck) {
+      const sec = UI.secretary(W), it = S.precheck.items, dec = it.filter(x => x.decision), info = it.filter(x => !x.decision), block = it.find(x => x.block);
+      out += `<div class="scrim center"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="pc-t">
+        <div class="dlg-h">${UI.person('sec' + W.seed, { kind: 'staff', fem: true, size: 40 })}<div><div class="dlg-k">진행 전 확인 · 비서 ${esc(sec.name)}</div><h3 id="pc-t">${block ? '먼저 처리해야 할 일이 있습니다' : '확인하지 않은 일이 있습니다'}</h3></div></div>
+        ${dec.length ? `<div class="dlg-sec"><b>결정 ${dec.length}건</b><ul>${dec.slice(0, 6).map(x => `<li><span class="chip warn">${esc(x.kind)}</span> ${esc(x.text)}${x.dl ? ` <span class="note">${esc(x.dl.label)}</span>` : ''}</li>`).join('')}</ul></div>` : ''}
+        ${info.length ? `<div class="dlg-sec"><b>확인할 중요 소식 ${info.length}건</b><ul>${info.slice(0, 4).map(x => `<li>${esc(x.text)}</li>`).join('')}</ul></div>` : ''}
+        <p class="note">${block ? '로스터 규정을 맞추기 전에는 개막할 수 없습니다.' : '그대로 진행하면 기한이 지난 결정은 기본안으로 처리됩니다.'}</p>
+        <div class="dlg-b"><button class="btn" data-a="pc-go">확인하러 가기</button>${block ? '' : `<button class="btn pri" data-a="pc-run">그대로 진행</button>`}</div></div></div>`;
     }
-    return '';
+    if (S.approve) {
+      const a = S.approve.info;
+      out += `<div class="scrim center"><div class="dialog appr" role="dialog" aria-modal="true" aria-labelledby="ap-t">
+        <div class="dlg-k">결재 요청 · ${esc(a.dept || '운영팀')}</div><h3 id="ap-t">${esc(a.title)}</h3>
+        <ul class="appr-l">${a.lines.map(l => `<li>${l}</li>`).join('')}</ul>
+        ${a.warn ? `<p class="appr-w">${esc(a.warn)}</p>` : ''}
+        <div class="dlg-b"><button class="btn" data-a="ap-cancel">취소</button><button class="btn pri" data-a="ap-ok">진행(결재)</button></div></div></div>`;
+    }
+    return out;
   }
-
-  function nav() {
-    const unread = W.inbox.filter(i => !i.read).length;
-    const items = NAV.map(([g, list]) => `<div class="grp">${g}</div>` + list.map(([id, label]) => `<button class="${S.view === id ? 'on' : ''}" data-a="nav" data-v="${id}">${label}${id === 'inbox' && unread ? `<span class="badge">${unread}</span>` : ''}</button>`).join('')).join('');
-    const sel = `<select class="navsel" id="navsel" data-a-change="navsel">${NAV.map(([g, list]) => `<optgroup label="${g}">${list.map(([id, label]) => `<option value="${id}" ${S.view === id ? 'selected' : ''}>${label}</option>`).join('')}</optgroup>`).join('')}</select>`;
-    return { items, sel };
-  }
-
   function shell() {
-    const n = nav();
     const view = UI.views[S.view] || UI.views.home;
     let body;
     try { body = view(W); } catch (e) { console.error(e); body = `<div class="callout bad">화면 렌더링 오류: ${esc(e.message)}</div>`; }
-    return `<div class="app">${topBar()}<nav class="nav">${n.items}</nav><main>${n.sel}${body}</main></div>${S.modal ? `<div class="scrim" data-a="close-modal-bg"><div class="modal" role="dialog" aria-modal="true">${S.modal()}</div></div>` : ''}${S.toast ? `<div class="toast">${S.toast.msg}</div>` : ''}${S.busy ? `<div class="busy">${esc(S.busy)}</div>` : ''}`;
+    return `<div class="app">${topBar()}${sideNav()}<main>${statusStrip()}${body}</main></div>${S.modal ? `<div class="scrim" data-a="close-modal-bg"><div class="modal" role="dialog" aria-modal="true">${S.modal()}</div></div>` : ''}${overlays()}${S.toast ? `<div class="toast" role="status">${S.toast.msg}</div>` : ''}`;
   }
+
+  // ---------- theme
+  function prefTheme() { try { return localStorage.getItem('nbagm-theme'); } catch (e) { return null; } }
+  function isDark() { const t = document.documentElement.dataset.theme; if (t) return t === 'dark'; return typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches; }
+  function applyTheme(t) { if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; try { if (t) localStorage.setItem('nbagm-theme', t); else localStorage.removeItem('nbagm-theme'); } catch (e) { } }
 
   // ---------- render (keeps focus on inputs)
   let root;
@@ -8118,12 +8288,13 @@
   let stopFlag = false;
   async function simulate(opts) {
     if (S.busy) return;
-    stopFlag = false; S.busy = '진행 중…'; render();
-    let total = 0, last = null;
+    stopFlag = false; S.busy = '진행 중…'; S.advMenu = false; render();
+    let total = 0, last = null, reason = null;
     const target = opts.days || null;
+    const stops0 = G.Game.pendingStops ? G.Game.pendingStops(W).length : 0;
     try {
       while (!stopFlag) {
-        const chunk = target ? Math.min(4, target - total) : 4;
+        const chunk = target ? Math.min(opts.stopOnEvents ? 1 : 4, target - total) : 4;
         if (target && chunk <= 0) break;
         const before = W.phase;
         const r = G.Game.advance(W, target ? { days: chunk } : { until: opts.until, maxDays: 4 });
@@ -8131,18 +8302,36 @@
         S.busy = `${G.Game.PHASE_KO[W.phase] || W.phase} · ${UI.date()} · ${UI.record(W.userTid)}`;
         render();
         await new Promise(res => setTimeout(res, 0));
-        if (r.stopReason) break;
+        if (r.stopReason) { reason = r.stopReason; break; }
+        if (opts.stopOnEvents) { // week / month / milestone runs stop for important news, like "다음 이벤트"
+          const ps = G.Game.pendingStops ? G.Game.pendingStops(W) : [];
+          if (ps.length > stops0) { reason = ps[ps.length - 1].text; break; }
+          const f = G.Mail && G.Mail.box(W).flags;
+          if (f && f.replyStop && W.settings.notify.mail !== false) { const m = G.Mail.box(W).items.find(x => x.id === f.replyStop); f.replyStop = null; if (m && !m.replied) { reason = `답장이 필요한 편지: ${m.subject}`; break; } }
+        }
         if (target && (total >= target || before !== W.phase)) break;
         if (!r.simmed && before === W.phase) break;
       }
     } catch (e) { console.error(e); UI.toast(`<span class="err">진행 오류: ${esc(e.message)}</span>`); }
     S.busy = null;
-    if (last && last.stopReason) UI.toast(esc(last.stopReason));
+    if (reason) UI.toast(esc(reason));
     if (W.phase === 'draft' && W.draft && W.draft.order[W.draft.cursor] && W.draft.order[W.draft.cursor].owner === W.userTid) S.view = 'draft';
     render();
     autosave();
   }
   UI.simulate = simulate;
+  function requestAdvance(run) {
+    const items = pending(W), dec = items.filter(x => x.decision), block = items.find(x => x.block);
+    if ((block || (dec.length && W.settings.precheck !== false)) && !run.skipCheck) { S.precheck = { run, items }; S.advMenu = false; render(); return; }
+    simulate(run);
+  }
+  function goPending(x) {
+    S.precheck = null; S.drawer = false;
+    if (!x) return render();
+    if (x.go.scene && UI.actions.scene) return UI.actions.scene({ id: x.go.scene });
+    if (x.go.mail) { const m = G.Mail.box(W).items.find(y => y.id === x.go.mail); if (m) { m.read = true; S.mailSel = m.id; S.mailCat = 'reply'; } }
+    S.view = x.go.view || 'home'; window.scrollTo(0, 0); render();
+  }
 
   let saving = false;
   async function autosave() {
@@ -8153,27 +8342,76 @@
   }
   UI.autosave = autosave;
 
+  // ---------- approvals (결재): a summary of consequences before irreversible or costly actions
+  const APPROVE = {
+    'tr-accept': d => tradeInfo(d.id, '트레이드 수락'),
+    'tr-finalize': d => tradeInfo(d.id, '트레이드 확정'),
+    'fa-send': () => {
+      const f = S.fa, p = W.players[f.pid]; if (!p || f.type === 'ten-day') return null;
+      const season = G.FA.signingSeason(W), pay = CBA.payroll(W, W.userTid, season), r = CBA.rules(W, season);
+      const first = f.type === 'min' ? CBA.minSalary(W, p.yos || 0, season) : f.type === 'twoway' ? r.twoWay : Math.round(Number(f.first) * 1e6);
+      const yrs = f.type === 'vet' ? Number(f.years) : f.type === 'twoway' ? 2 : 1;
+      const moratorium = G.FA.inMoratorium && G.FA.inMoratorium(W);
+      return { dept: 'FA 협상팀', title: `${p.name}에게 계약 제안`, lines: [`${{ vet: '일반', min: '최저연봉', twoway: '투웨이' }[f.type] || f.type} · ${yrs}년 · 첫해 ${fmtM(first)}${f.type === 'vet' && yrs > 1 ? ` (총액 약 ${fmtM(first * yrs * (1 + Number(f.raise || 0) * (yrs - 1) / 2))})` : ''}`, f.type === 'twoway' ? '투웨이 연봉은 캡에 포함되지 않습니다.' : `${seasonLabel(season)} 페이롤 ${fmtM(pay)} → 약 ${fmtM(pay + first)} (사치세선 ${fmtM(r.tax)})`, moratorium ? `모라토리엄 중: 받아들이면 구두 합의, ${G.FA.moratoriumEnd(W)}일차에 서명됩니다.` : W.phase === 'freeagency' ? '선수가 경쟁 제안과 비교한 뒤 결정합니다.' : '선수가 받아들이면 바로 계약됩니다.'], warn: moratorium ? '합의를 철회하면 에이전시 관계가 나빠집니다.' : '계약되면 되돌릴 수 없습니다(방출 시 잔여 연봉은 데드캡).' };
+    },
+    'ext-send': d => { const p = W.players[d.id], x = S.ext || {}; if (!p) return null; const first = Math.round(Number(x.first) * 1e6); return { dept: 'FA 협상팀', title: `${p.name} 연장 계약 제안`, lines: [`${x.years}년 · 첫해 ${fmtM(first)} · ${seasonLabel(p.contract.end + 1)}부터`, `현재 연봉 ${fmtM(CBA.salaryIn(p.contract, W.season))}`], warn: '선수가 받아들이면 계약이 확정되어 되돌릴 수 없습니다.' }; },
+    staff: d => { const t = W.teams[W.userTid], cur = t.staff[d.k], v = Number(d.v); if (cur === v) return null; const nm = { scouting: '스카우팅', medical: '의료', development: '육성' }[d.k] || d.k; return { dept: '재정팀', title: `${nm} 부서 수준 ${cur} → ${v}`, lines: [`스태프 비용 연 ${v > cur ? '+' : '−'}${fmtM(Math.abs(v - cur) * 2.5e6)} (시즌 결산 반영)`, d.k === 'scouting' ? `스카우트 인원 ${cur + 1}명 → ${v + 1}명` : d.k === 'development' ? `육성 프로그램 슬롯 ${cur + 1} → ${v + 1}` : '부상 위험·진단 정확도 변화'], warn: v < cur ? '수준을 낮추면 인원이 줄어듭니다(스카우트는 능력 낮은 순으로 정리).' : '' }; },
+    'fire-coach': () => { const c = W.coaches[W.teams[W.userTid].coachId]; return { dept: '운영팀', title: `${c ? c.name : '감독'} 경질`, lines: ['구단주 동의가 필요한 결정입니다.', '새 감독을 바로 선임해야 합니다.'], warn: '경질하면 되돌릴 수 없습니다.' }; },
+    'hire-coach': d => { const c = W.coaches[d.id]; return c ? { dept: '운영팀', title: `${c.name} 감독 선임`, lines: [`${c.age}세 · 지도 능력 ${c.quality} · 템포 ${Math.round(c.pace * 100)} · 3점 성향 ${Math.round(c.threeBias * 100)}`, `수비 체계: ${esc(c.scheme || '—')}`], warn: '선임하면 되돌릴 수 없습니다.' } : null; },
+    'snt-go': () => { const p = W.players[S.snt && S.snt.pid]; return p ? { dept: 'FA 협상팀', title: `${p.name} 사인앤트레이드`, lines: [`${UI.abbr(p.lastTid)}에 보낼 보상: ${(S.snt.comp.picks || []).map(id => esc(G.Trade.assetName(W, id))).join(', ') || '없음'}`, '이번 시즌 우리 구단은 1차 에이프런 하드캡이 걸립니다.'], warn: '실행하면 되돌릴 수 없습니다.' } : null; },
+    rfa: d => { if (d.m !== '1') return null; const p = W.players[d.pid], o = p && p.pendingMatch && W.offers[p.pendingMatch.offerId]; return o ? { dept: 'FA 협상팀', title: `${p.name} 오퍼시트 매칭`, lines: [`${o.years}년 총 ${fmtM(o.salaries.reduce((a, b) => a + b, 0))} · 첫해 ${fmtM(o.salaries[0])}`, `제안 구단 ${UI.abbr(o.tid)}의 조건을 그대로 떠안습니다.`], warn: '매칭하면 되돌릴 수 없습니다.' } : null; },
+    renounce: d => { const p = W.players[d.id]; return p ? { dept: '재정팀', title: `${p.name} 권리 포기`, lines: ['캡홀드가 사라져 캡 여유가 생깁니다.', 'Bird 권리를 잃어 캡을 넘겨 재계약할 수 없습니다.'], warn: '포기하면 되돌릴 수 없습니다.' } : null; },
+    'wire-claim': d => { if (d.v !== '1') return null; const p = W.players[d.id], e = G.Waivers && G.Waivers.wire(W).find(x => x.pid === d.id); return p && e ? { dept: '운영팀', title: `${p.name} 웨이버 클레임`, lines: [`남은 계약 승계: 올해 ${fmtM(e.salary)} · ${seasonLabel(p.contract.end)}까지`, '마감 때 우선권이 가장 높은 구단이 데려갑니다.'], warn: '클레임이 성사되면 계약을 떠안습니다.' } : null; },
+    'take-job': d => ({ dept: '인사', title: `${UI.tname(d.v)} 단장 취임`, lines: [`현재 ${UI.record(d.v)} · 시장 ${W.teams[d.v].market}/5`], warn: '취임하면 되돌릴 수 없습니다.' }),
+  };
+  function tradeInfo(id, title) {
+    const t = W.trades[id]; if (!t) return null;
+    const u = W.userTid, lines = [];
+    for (const tid of t.teams) {
+      const out = [].concat(t.assets[tid].players || [], t.assets[tid].picks || [], t.assets[tid].swaps || []);
+      if (out.length) lines.push(`<b>${esc(UI.abbr(tid))}</b> 보냄: ${out.map(x => esc(G.Trade.assetName(W, x)) + (t.teams.length > 2 ? ` → ${esc(UI.abbr(t.dest[x]))}` : '')).join(', ')}`);
+    }
+    try { const v = CBA.validateTrade(W, t), r = v.report[u]; if (r) lines.push(`우리 페이롤 ${fmtM(r.pre)} → ${fmtM(r.post)}${r.hardCapTrigger ? ` · 하드캡 발생(${r.hardCapTrigger === 'apron1' ? '1차 에이프런' : r.hardCapTrigger === 'apron2' ? '2차 에이프런' : esc(r.hardCapTrigger)})` : ''}`); if (!v.ok) lines.push(`<span class="err">${esc(v.errors.join(' '))}</span>`); } catch (e) { }
+    return { dept: '운영팀', title, lines, warn: '트레이드가 확정되면 되돌릴 수 없습니다.' };
+  }
+
   // ---------- events
-  const A = UI.actions = {
-    nav: d => { S.view = d.v; S.modal = null; S.help = false; if (W && G.Guide) G.Guide.visit(W, d.v); window.scrollTo(0, 0); render(); },
+  const AC = UI.actions = {
+    nav: d => { S.view = d.v; S.modal = null; S.help = false; S.drawer = false; S.advMenu = false; S.q = ''; if (W && G.Guide) G.Guide.visit(W, d.v); window.scrollTo(0, 0); render(); },
     sim: d => simulate(d.days ? { days: Number(d.days) } : { until: d.until }),
+    adv: d => { const m = modes(W).find(x => x.k === d.k); if (!m) return; S.advMode = m.k; S.advMenu = false; if (m.nav) { S.view = m.nav; return render(); } requestAdvance(m.run); },
+    'adv-menu': () => { S.advMenu = !S.advMenu; render(); },
+    'adv-date': () => { if (!S.advDate) return; const base = new Date(G.Season.dateOf(W, 0) + 'T00:00:00Z'), tgt = new Date(S.advDate + 'T00:00:00Z'); const day = Math.round((tgt - base) / 864e5); if (day <= W.day) return UI.toast('오늘 이후 날짜를 고르세요.'); S.advMenu = false; requestAdvance({ days: day - W.day, stopOnEvents: true }); },
+    'pc-run': () => { const run = S.precheck && S.precheck.run; S.precheck = null; if (run) simulate({ ...run, skipCheck: true }); },
+    'pc-go': () => { const it = S.precheck && S.precheck.items; goPending(it && (it.find(x => x.decision) || it[0])); },
+    'go-pending': d => { goPending(pending(W)[Number(d.i)]); },
+    'set-precheck': (d, el) => { W.settings.precheck = el.checked; },
+    'ap-ok': () => { const a = S.approve; S.approve = null; if (a && AC[a.a]) AC[a.a](a.d, null, null); else render(); },
+    'ap-cancel': () => { S.approve = null; render(); },
     stop: () => { stopFlag = true; },
+    drawer: () => { S.drawer = !S.drawer; render(); },
+    theme: () => { applyTheme(isDark() ? 'light' : 'dark'); render(); },
+    'gs-player': d => { S.q = ''; UI.openPlayer(d.id); },
+    'gs-team': d => { S.q = ''; S.view = d.v === W.userTid ? 'roster' : 'world'; render(); },
     'close-modal': () => { S.modal = null; render(); },
     'close-modal-bg': (d, el, e) => { if (e.target === el) { S.modal = null; render(); } },
     player: d => { UI.openPlayer(d.id); },
   };
-  UI.on = (name, fn) => { A[name] = fn; };
+  UI.on = (name, fn) => { AC[name] = fn; };
 
   function bind() {
     document.addEventListener('click', e => {
       const el = e.target.closest('[data-a]');
-      if (!el) return;
-      const fn = A[el.dataset.a];
-      if (fn) { if (el.tagName === 'A') e.preventDefault(); fn(el.dataset, el, e); }
+      if (!el) { if (S.advMenu && !e.target.closest('.am')) { S.advMenu = false; render(); } return; }
+      const a = el.dataset.a, fn = AC[a];
+      if (!fn) return;
+      if (el.tagName === 'A') e.preventDefault();
+      if (W && APPROVE[a] && W.settings.approvals !== false) { let info = null; try { info = APPROVE[a](el.dataset); } catch (err) { info = null; } if (info) { S.approve = { a, d: { ...el.dataset }, info }; render(); return; } }
+      fn(el.dataset, el, e);
     });
     document.addEventListener('change', e => {
       const el = e.target;
-      if (el.dataset.aChange && A[el.dataset.aChange]) return A[el.dataset.aChange](el.dataset, el, e);
+      if (el.dataset.aChange && AC[el.dataset.aChange]) return AC[el.dataset.aChange](el.dataset, el, e);
       if (el.dataset.bind) { setPath(el.dataset.bind, el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value); if (!el.dataset.lazy) render(); }
     });
     let tmr = null;
@@ -8181,13 +8419,17 @@
       const el = e.target;
       if (el.dataset.bind && el.dataset.live) { setPath(el.dataset.bind, el.value); clearTimeout(tmr); tmr = setTimeout(render, 180); }
     });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.modal) { S.modal = null; render(); } });
-    A.navsel = (d, el) => { S.view = el.value; S.help = false; if (W && G.Guide) G.Guide.visit(W, el.value); render(); };
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { if (S.approve) { S.approve = null; return render(); } if (S.precheck) { S.precheck = null; return render(); } if (S.advMenu) { S.advMenu = false; return render(); } if (S.modal) { S.modal = null; return render(); } if (S.q) { S.q = ''; return render(); } if (S.drawer) { S.drawer = false; return render(); } }
+      if (e.key === '/' && W && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) { const q = document.getElementById('gq'); if (q) { e.preventDefault(); q.focus(); } }
+    });
+    AC.navsel = (d, el) => { S.view = el.value; S.help = false; if (W && G.Guide) G.Guide.visit(W, el.value); render(); };
   }
   function setPath(path, v) { const ks = path.split('.'); let o = S; for (let i = 0; i < ks.length - 1; i++) o = o[ks[i]]; o[ks[ks.length - 1]] = v; if (path.startsWith('db.') && path !== 'db.page') S.db.page = 0; }
   UI.setPath = setPath;
 
   UI.boot = function () {
+    applyTheme(prefTheme());
     bind();
     const hot = typeof window !== 'undefined' && window.claude && window.claude.hot;
     const start = data => {
@@ -8208,53 +8450,6 @@
   const V = UI.views = UI.views || {};
   const W = () => UI.world();
 
-  // ---------------- Start screen
-  UI.startScreen = function () {
-    const st = S.start;
-    const teams = st.mode === 'real' ? G.SEED.teams.map(t => ({ tid: t.abbr, name: `${t.city} ${t.nick}`, conf: t.conf, note: t.payrollNote ? t.payrollNote.replace('Payroll: ', '') : '' })) : G.World.FICT.flatMap(([conf, div, l]) => l.map(x => ({ tid: x[0], name: `${x[1]} ${x[2]}`, conf, note: `시장 규모 ${x[3]}/5` })));
-    if (!teams.some(t => t.tid === st.tid)) st.tid = teams[0].tid;
-    const slots = S.slots.length ? `<div class="tw"><table><thead><tr><th>슬롯</th><th>내용</th><th>저장 시각</th><th class="n">크기</th><th></th></tr></thead><tbody>${S.slots.map(s => `<tr><td>${esc(s.slot)}</td><td>${esc(s.label)}</td><td>${esc((s.savedAt || '').replace('T', ' ').slice(0, 16))}</td><td class="n">${(s.size / 1e6).toFixed(1)}MB</td><td><button class="btn sm pri" data-a="load-slot" data-slot="${esc(s.slot)}">이어하기</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="note">저장된 게임이 없습니다.</p>';
-    return `<div class="start">
-      <div class="hero"><h1>NBA GM<br><span>FRANCHISE ARCHITECT</span></h1>
-      <p>확실히 알 수 없는 선수 가치, 제한된 캡과 픽, 독립적으로 움직이는 29개 구단. 구단주의 평가를 받으며 로스터를 설계하는 프런트 오피스 시뮬레이션입니다.</p></div>
-      <section class="panel"><header><h3>이어하기</h3></header>${slots}
-        <div class="row"><label class="f">JSON 세이브 가져오기<input type="file" id="importFile" accept=".json,application/json" data-a-change="import-file"></label></div></section>
-      <section class="panel"><header><h3>시나리오</h3><span class="note">목표가 정해진 시작 — 위 새 게임 설정(데이터 모드·난이도·시드)을 그대로 사용</span></header>
-        <div class="grid two">${Object.entries(G.Scenario.SCEN).map(([id, sc]) => `<div class="callout"><b>${esc(sc.title)}</b><p class="note">${esc(sc.blurb)}</p><p class="note">목표: ${esc(sc.goalText)}</p><button class="btn pri" data-a="start-scenario" data-v="${id}">이 시나리오로 시작</button></div>`).join('')}</div></section>
-      <section class="panel"><header><h3>새 게임</h3></header>
-        <div class="row">
-          <div class="seg">${[['real', '실제 데이터 (2026-02-28 로스터)'], ['fictional', '가상 리그']].map(([v, l]) => `<button class="${st.mode === v ? 'on' : ''}" data-a="start-mode" data-v="${v}">${l}</button>`).join('')}</div>
-          <label class="f">난이도<select id="diff" data-bind="start.difficulty" data-lazy="1">${[['easy', '쉬움'], ['normal', '보통'], ['hard', '어려움']].map(([v, l]) => `<option value="${v}" ${st.difficulty === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-          <label class="f">GM 이름<input type="text" id="gmName" data-bind="start.gmName" data-lazy="1" value="${esc(st.gmName)}" placeholder="플레이어 GM"></label>
-          <label class="f">시뮬레이션 시드<input type="text" id="seed" data-bind="start.seed" data-lazy="1" value="${esc(st.seed)}" placeholder="비우면 무작위"></label>
-        </div>
-        ${profileOptions(st)}
-        ${st.mode === 'real' ? `<div class="callout warn">실제 데이터 모드는 업로드된 이전 프로젝트 자료(2026-02-28 기준 로스터·계약·픽)를 사용합니다. 공식 데이터로 재검증되지 않았고, 대부분의 선수 능력치는 연봉·나이·드래프트 순위로 만든 게임용 추정치입니다. 2025-26 시즌은 이 로스터로 처음부터 다시 진행하는 가상 시즌입니다.</div>` : ''}
-        <div class="row"><label class="f"><span><input type="checkbox" data-bind="start.expansion" ${st.expansion ? 'checked' : ''}> 확장팀 GM으로 시작 (가상 신생 구단, 확장 드래프트로 로스터 구성)</span></label>
-          ${st.expansion ? `<label class="f">연고 도시<select data-bind="start.expCity">${G.League.CITY_POOL.map(c => `<option value="${c.abbr}" ${st.expCity === c.abbr ? 'selected' : ''}>${c.city} ${c.nick} (시장 ${c.market}/5, ${c.conf === 'East' ? '동부' : '서부'})</option>`).join('')}</select></label>` : ''}</div>
-        ${st.expansion ? '' : `<div class="teams">${teams.map(t => `<button class="${st.tid === t.tid ? 'on' : ''}" data-a="start-team" data-v="${t.tid}"><span class="ab">${t.tid}</span><span class="nm">${esc(t.name)}</span><span class="st">${esc(t.conf)} · ${esc(t.note)}</span></button>`).join('')}</div>`}
-        <div class="row end"><button class="btn pri" data-a="start-game">${st.expansion ? `${esc((G.League.CITY_POOL.find(c => c.abbr === (st.expCity || 'SEA')) || {}).city || '')} 확장팀 GM으로 시작` : `${esc(teams.find(t => t.tid === st.tid).name)} GM으로 시작`}</button></div>
-      </section></div>`;
-  };
-  function profileOptions(st) {
-    const Pf = G.Profile; st.gmPersonality = st.gmPersonality || 'balanced'; st.gmCareer = st.gmCareer || 'rookie'; st.ownerStyle = st.ownerStyle || 'random';
-    const sel = (key, label, map) => `<label class="f">${label}<select data-bind="start.${key}">${Object.entries(map).map(([k, v]) => `<option value="${k}" ${st[key] === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select><span class="note">${esc(map[st[key]].desc)}</span></label>`;
-    return `<div class="grid">${sel('gmPersonality', 'GM 성향', Pf.PERSONALITY)}${sel('gmCareer', 'GM 경력', Pf.CAREER)}${sel('ownerStyle', '구단주 성향', Pf.OWNER)}</div>`;
-  }
-  const profOpts = st => ({ gmPersonality: st.gmPersonality, gmCareer: st.gmCareer, ownerStyle: st.ownerStyle });
-  UI.on('start-mode', d => { S.start.mode = d.v; UI.render(); });
-  UI.on('start-scenario', d => {
-    const st = S.start; const seed = st.seed || String(Math.floor(Math.random() * 1e9));
-    const w = G.Game.newGame({ seed, userTid: st.tid, mode: st.mode, difficulty: st.difficulty, gmName: st.gmName || '플레이어 GM', created: new Date().toISOString(), scenario: d.v, ...profOpts(st) });
-    UI.setWorld(w); S.view = G.Scenario.SCEN[d.v].expansion ? 'draft' : 'mail'; UI.render(); UI.autosave();
-  });
-  UI.on('start-team', d => { S.start.tid = d.v; UI.render(); });
-  UI.on('start-game', () => {
-    const st = S.start;
-    const seed = st.seed || String(Math.floor(Math.random() * 1e9));
-    const w = G.Game.newGame({ seed, userTid: st.tid, mode: st.mode, difficulty: st.difficulty, gmName: st.gmName || '플레이어 GM', created: new Date().toISOString(), expansionCity: st.expansion ? (st.expCity || 'SEA') : null, ...profOpts(st) });
-    UI.setWorld(w); S.view = st.expansion ? 'draft' : 'home'; UI.render(); UI.autosave();
-  });
   UI.on('load-slot', async d => { try { const w = await G.Save.loadSlot(d.slot); const warn = w._restoredFrom ? `손상 감지(${w._loadError}) — 백업에서 복구했습니다` : ''; delete w._restoredFrom; delete w._loadError; UI.setWorld(w); S.view = 'home'; UI.render(); UI.toast(warn ? `<span class="err">${esc(warn)}</span>` : '불러오기 완료'); } catch (e) { UI.toast(`<span class="err">불러오기 실패: ${esc(e.message)}</span>`); } });
   UI.on('import-file', (d, el) => {
     const f = el.files && el.files[0]; if (!f) return;
@@ -8281,6 +8476,7 @@
     const probs = G.Game.userRosterProblems(w);
     const coach = w.coaches[t.coachId];
     return `${UI.head(`${t.name}`, `${esc(t.division)} · ${esc(t.conf)} ${rank}위 · 감독 ${coach ? esc(coach.name) : '공석'} · 구단 방향 ${G.AI.label(t.strategy)}`)}
+      ${UI.briefing ? UI.briefing(w) : ''}
       ${w.gm.fired ? `<div class="callout bad">경질되었습니다. <button class="btn sm" data-a="nav" data-v="career">GM 커리어에서 새 구단 선택</button></div>` : ''}
       ${probs.length && ['preseason', 'freeagency'].includes(w.phase) ? `<div class="callout warn">${probs.map(esc).join('<br>')}</div>` : ''}
       <div class="kpis">
@@ -8601,7 +8797,7 @@
     const val = p.tid || fa ? G.Value.playerValue(w, w.userTid, p) : null;
     const lab = p.contract && !p.contract.expired ? G.Value.contractLabel(w, w.userTid, p) : '';
     const tx = p.transactions.slice(-8).reverse();
-    return `<div class="mh"><div><h2>${esc(p.name)}</h2><div class="row"><span class="chip">${esc(p.pos)}</span><span class="chip">${p.age}세</span><span class="chip">${p.ht || '—'}cm · ${p.wt || '—'}kg · 윙스팬 ${p.ws || '—'}cm</span><span class="chip">${esc(G.Players.archetype(p.attrs, p.pos))}</span><span class="chip">${p.tid ? esc(UI.tname(p.tid)) : statusKo(p.status)}</span>${p.tid === w.userTid && p.devFocus === w.season ? '<span class="chip info">개인 훈련 계획</span>' : ''}${p.tid === w.userTid && p.mentor === w.season ? '<span class="chip good">멘토</span>' : ''}${(p.devNotes || []).length ? `<span class="chip" title="${esc(p.devNotes.map(n => `${seasonLabel(n.season)}: ${[n.focus ? '훈련 계획' : '', n.mentor ? '멘토 ' + n.mentor : ''].filter(Boolean).join(', ')} +${Math.round(n.envBonus * 100)}%`).join(' / '))}">육성 이력 ${p.devNotes.length}</span>` : ''}${p.source && p.source.startsWith('estimated') ? '<span class="chip warn">능력치 추정 데이터</span>' : p.statBasis ? '<span class="chip info">실제 기록 기반 능력치</span>' : ''}${UI.injChip(p)}</div></div><span class="spacer"></span><button class="btn" data-a="close-modal">닫기</button></div>
+    return `<div class="mh">${UI.person(p.id, { kind: 'player', tid: p.tid, size: 72 })}<div><h2>${esc(p.name)}</h2><div class="row"><span class="chip">${esc(p.pos)}</span><span class="chip">${p.age}세</span><span class="chip">${p.ht || '—'}cm · ${p.wt || '—'}kg · 윙스팬 ${p.ws || '—'}cm</span><span class="chip">${esc(G.Players.archetype(p.attrs, p.pos))}</span><span class="chip">${p.tid ? esc(UI.tname(p.tid)) : statusKo(p.status)}</span>${p.tid === w.userTid && p.devFocus === w.season ? '<span class="chip info">개인 훈련 계획</span>' : ''}${p.tid === w.userTid && p.mentor === w.season ? '<span class="chip good">멘토</span>' : ''}${(p.devNotes || []).length ? `<span class="chip" title="${esc(p.devNotes.map(n => `${seasonLabel(n.season)}: ${[n.focus ? '훈련 계획' : '', n.mentor ? '멘토 ' + n.mentor : ''].filter(Boolean).join(', ')} +${Math.round(n.envBonus * 100)}%`).join(' / '))}">육성 이력 ${p.devNotes.length}</span>` : ''}${p.source && p.source.startsWith('estimated') ? '<span class="chip warn">능력치 추정 데이터</span>' : p.statBasis ? '<span class="chip info">실제 기록 기반 능력치</span>' : ''}${UI.injChip(p)}</div></div><span class="spacer"></span><button class="btn" data-a="close-modal">닫기</button></div>
       <div class="kpis">
         <div class="kpi"><div class="k">관측 OVR</div><div class="v">${truth ? G.Scouting.trueOvr(p) : r.ovr}</div><div class="s">범위 ${r.lo}–${r.hi} · 신뢰도 ${r.confidence}</div></div>
         <div class="kpi"><div class="k">잠재력 추정</div><div class="v">${truth ? p.hidden.potential : r.potential.est}</div><div class="s">${r.potential.lo}–${r.potential.hi}</div></div>
@@ -8657,8 +8853,8 @@
     const list = vis.slice(0, 150).map(m => `<button class="mrow ${m.read ? '' : 'unread'} ${sel && sel.id === m.id ? 'on' : ''}" data-a="mail-open" data-id="${m.id}"><span class="mdot" aria-hidden="true"></span><span class="mfrom">${esc(m.from.name || '')}${m.star ? ' ★' : ''}</span><span class="msub">${m.replies && !m.replied ? '<span class="chip warn">답장</span> ' : ''}${m.important ? '<b>' : ''}${esc(m.subject || '')}${m.important ? '</b>' : ''}</span><span class="mmeta"><span class="chip">${esc(G.Mail.CATS[m.cat] || m.cat)}</span> ${esc(when(m))}</span></button>`).join('');
     const act = sel && sel.action ? (sel.action.a === 'scene' ? ((w.scenes || []).some(s => s.id === sel.action.id && s.status === 'open') ? `<button class="btn pri" data-a="scene" data-id="${sel.action.id}">${esc(sel.action.label || '장면 열기')}</button>` : '<span class="chip good">처리 완료</span>') : sel.action.a === 'player' ? `<button class="btn" data-a="player" data-id="${sel.action.id}">${esc(sel.action.label || '선수 카드')}</button>` : `<button class="btn pri" data-a="nav" data-v="${sel.action.v}">${esc(sel.action.label || '이동')}</button>`) : '';
     const exp = sel && sel.expires ? (() => { try { return G.Season.dateOf(w, sel.expires.day).slice(5); } catch (e) { return ''; } })() : '';
-    const replyBox = sel && sel.replies ? (sel.replied ? `<div class="callout ${sel.replied.auto ? 'warn' : ''}"><b>${sel.replied.auto ? '무응답 처리' : '보낸 답장'}:</b> ${esc(sel.replied.label)}<br>${esc(sel.replied.result || '')}</div>` : `<div class="replies"><h4>답장${exp ? ` <span class="note">(${esc(exp)}까지, 없으면 "${esc((sel.replies.find(r => r.key === sel.defaultKey) || {}).label || '')}"로 처리)</span>` : ''}</h4>${sel.replies.map(r => `<button class="reply" data-a="mail-reply" data-id="${sel.id}" data-k="${r.key}"><b>${esc(r.label)}</b><span class="note">${esc(r.effect || '')}</span></button>`).join('')}</div>`) : '';
-    const reader = sel ? `<article class="mread"><header><h3>${esc(sel.subject || '')}</h3><div class="note">${esc(sel.from.name || '')}${sel.from.role ? ` · ${esc(sel.from.role)}` : ''} · ${esc(G.Mail.CATS[sel.cat] || '')} · ${esc(when(sel))}</div></header>${sel.body.map(l => l ? `<p>${esc(l)}</p>` : '<br>').join('')}${sel.card ? `<div class="tw"><table><thead><tr><th>항목</th><th>등급</th><th>근거</th></tr></thead><tbody>${sel.card.rows.map(r => `<tr><td>${esc(r.k)}</td><td><span class="chip ${r.grade === 'A' || r.grade === 'B' ? 'good' : r.grade === 'D' || r.grade === 'F' ? 'bad' : ''}">${r.grade}</span></td><td>${esc(r.detail)}</td></tr>`).join('')}<tr><td><b>종합</b></td><td><b>${sel.card.overall}</b></td><td>평점 ${sel.card.gpa.toFixed(2)}/4.0</td></tr></tbody></table></div>` : ''}${replyBox}<div class="row">${act}<button class="btn sm" data-a="mail-star" data-id="${sel.id}">${sel.star ? '별표 해제' : '별표'}</button><button class="btn sm" data-a="mail-archive" data-id="${sel.id}">${sel.archived ? '보관 해제' : '보관'}</button><button class="btn sm" data-a="mail-unread" data-id="${sel.id}">안 읽음으로</button></div></article>` : '<p class="note">왼쪽 목록에서 편지를 고르세요.</p>';
+    const replyBox = sel && sel.replies ? (sel.replied ? `<div class="callout ${sel.replied.auto ? 'warn' : ''}"><b>${sel.replied.delegated ? `비서 처리(${esc(UI.secretary(w).name)})` : sel.replied.auto ? '무응답 처리' : '보낸 답장'}:</b> ${esc(sel.replied.label)}<br>${esc(sel.replied.result || '')}</div>` : `<div class="replies"><h4>답장${exp ? ` <span class="note">(${esc(exp)}까지, 없으면 "${esc((sel.replies.find(r => r.key === sel.defaultKey) || {}).label || '')}"로 처리)</span>` : ''}</h4>${sel.replies.map(r => `<button class="reply" data-a="mail-reply" data-id="${sel.id}" data-k="${r.key}"><b>${esc(r.label)}</b><span class="note">${esc(r.effect || '')}</span></button>`).join('')}<div class="delegate"><button class="btn sm" data-a="mail-delegate" data-id="${sel.id}">비서에게 맡기기</button><button class="btn sm" data-a="mail-delegate" data-id="${sel.id}" data-always="1">같은 종류는 앞으로도 맡기기</button><span class="note">비서는 기본안 "${esc((sel.replies.find(r => r.key === sel.defaultKey) || {}).label || '')}"로 답합니다.</span></div></div>`) : '';
+    const reader = sel ? `<article class="mread"><header class="mread-h">${UI.person((sel.from && (sel.from.pid || sel.from.name)) || sel.id, { kind: sel.cat === 'owner' ? 'owner' : sel.cat === 'media' ? 'media' : sel.cat === 'player' ? 'agent' : 'staff', size: 48 })}<div><h3>${esc(sel.subject || '')}</h3><div class="note">${esc(sel.from.name || '')}${sel.from.role ? ` · ${esc(sel.from.role)}` : ''} · ${esc(G.Mail.CATS[sel.cat] || '')} · ${esc(when(sel))}</div></div></header>${sel.body.map(l => l ? `<p>${esc(l)}</p>` : '<br>').join('')}${sel.card ? `<div class="tw"><table><thead><tr><th>항목</th><th>등급</th><th>근거</th></tr></thead><tbody>${sel.card.rows.map(r => `<tr><td>${esc(r.k)}</td><td><span class="chip ${r.grade === 'A' || r.grade === 'B' ? 'good' : r.grade === 'D' || r.grade === 'F' ? 'bad' : ''}">${r.grade}</span></td><td>${esc(r.detail)}</td></tr>`).join('')}<tr><td><b>종합</b></td><td><b>${sel.card.overall}</b></td><td>평점 ${sel.card.gpa.toFixed(2)}/4.0</td></tr></tbody></table></div>` : ''}${replyBox}<div class="row">${act}<button class="btn sm" data-a="mail-star" data-id="${sel.id}">${sel.star ? '별표 해제' : '별표'}</button><button class="btn sm" data-a="mail-archive" data-id="${sel.id}">${sel.archived ? '보관 해제' : '보관'}</button><button class="btn sm" data-a="mail-unread" data-id="${sel.id}">안 읽음으로</button></div></article>` : '<p class="note">왼쪽 목록에서 편지를 고르세요.</p>';
     return `${UI.head('수신함', '구단주, 선수·에이전트, 리그 사무국, 스태프, 타 구단, 지역 사회가 보낸 편지입니다. 결정이 필요한 편지에는 바로 가는 버튼이 있습니다.')}
       <div class="row wrap">${tabs.map(([k, l]) => { const c = k === 'reply' ? G.Mail.needsReply(w) : ['all', ...Object.keys(G.Mail.CATS)].includes(k) ? count(k) : 0; return `<button class="btn sm ${cat === k ? 'pri' : ''}" data-a="mail-cat" data-v="${k}">${l}${c ? ` <span class="badge">${c}</span>` : ''}</button>`; }).join('')}<span class="spacer"></span><button class="btn sm" data-a="mail-readall">모두 읽음</button></div>
       <div class="row wrap" style="margin-top:6px"><span class="chip">언론 관계 ${w.gm.media == null ? 50 : Math.round(w.gm.media)}/100</span><span class="chip">라커룸 케미 ${w.teams[w.userTid].chemistry != null ? w.teams[w.userTid].chemistry : '—'}</span><span class="chip">구단주 신뢰 ${Math.round(w.gm.ownerTrust)}</span><span class="chip">GM 평판 ${G.Owner.reputation(w).value}</span><span class="chip">팬 열기 ${Math.round(w.teams[w.userTid].fanHype * 100)}</span>${(G.Mail.box(w).promises || []).filter(x => x.status === 'open').map(x => `<span class="chip warn">약속: ${esc(x.text)}</span>`).join('')}</div>
@@ -8667,6 +8863,7 @@
   const MB = () => G.Mail.box(W());
   UI.on('mail-open', d => { const m = MB().items.find(x => x.id === d.id); if (m) { m.read = true; S.mailSel = m.id; } UI.render(); });
   UI.on('mail-cat', d => { S.mailCat = d.v; UI.render(); });
+  UI.on('mail-delegate', d => { const w = W(), m = MB().items.find(x => x.id === d.id); if (!m) return; if (d.always) { w.settings.delegate = Object.assign({}, w.settings.delegate, { [m.replyKind]: true }); } const r = G.Mail.reply(w, m.id, m.defaultKey, { delegated: true }); UI.toast(r.ok ? `비서 ${esc(UI.secretary(w).name)}: 기본안으로 처리했습니다${d.always ? ' — 같은 종류는 앞으로도 처리합니다(설정에서 해제)' : ''}. ${esc(r.result || '')}` : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
   UI.on('mail-reply', d => { const r = G.Mail.reply(W(), d.id, d.k); UI.toast(r.ok ? esc(r.result || '답장을 보냈습니다.') : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
   UI.on('mail-star', d => { const m = MB().items.find(x => x.id === d.id); if (m) m.star = !m.star; UI.render(); });
   UI.on('mail-archive', d => { const m = MB().items.find(x => x.id === d.id); if (m) { m.archived = !m.archived; m.read = true; } UI.render(); });
@@ -9392,6 +9589,11 @@
           ${S.exportText ? `<textarea id="exportBox" rows="5" readonly>${esc(S.exportText.slice(0, 200000))}${S.exportText.length > 200000 ? '\n…(미리보기 잘림 — 복사 버튼은 전체를 복사합니다)' : ''}</textarea><p class="note">${(S.exportText.length / 1e6).toFixed(2)}MB · 이 페이지는 파일 다운로드를 시작할 수 없으므로 복사해서 .json으로 저장하세요.</p>` : ''}
           <label class="f">JSON 붙여넣기 가져오기<textarea id="importBox" rows="3" data-bind="importText" data-lazy="1"></textarea></label><div class="row"><button class="btn" data-a="import-text">붙여넣은 JSON 가져오기</button></div>
         </section>
+        <section class="panel"><header><h3>비서·결재</h3></header>
+          <label><input type="checkbox" data-a-change="set-flag" data-k="approvals" ${w.settings.approvals !== false ? 'checked' : ''}> 결재 창 보기 (트레이드·계약·감독 교체 등 되돌릴 수 없는 결정 전에 요약 확인)</label>
+          <label><input type="checkbox" data-a-change="set-flag" data-k="precheck" ${w.settings.precheck !== false ? 'checked' : ''}> 진행 전 확인 (결정이 남아 있으면 진행 전에 비서가 알림)</label>
+          <div><div class="note">비서에게 맡긴 편지 종류</div>${Object.keys(w.settings.delegate || {}).filter(k => w.settings.delegate[k]).map(k => `<span class="chip">${esc(k)} <button class="link" data-a="undelegate" data-k="${esc(k)}" aria-label="위임 해제">✕</button></span>`).join(' ') || '<span class="note">없음</span>'}</div>
+        </section>
         <section class="panel"><header><h3>진행·알림 정책</h3></header>
           ${[['injuries', '주요 부상 시 정지'], ['offers', '트레이드 제안 도착 시 정지'], ['owner', '구단주 평가 시 정지'], ['draft', '드래프트 알림'], ['mail', '답장이 필요한 편지 도착 시 정지']].map(([k, l]) => `<label><input type="checkbox" id="n-${k}" data-a-change="set-notify" data-k="${k}" ${(k === 'mail' ? w.settings.notify[k] !== false : w.settings.notify[k]) ? 'checked' : ''}> ${l}</label>`).join('')}
           <p class="note">"다음 이벤트" 진행은 정지 대상 알림이 생기면 멈춥니다.</p>
@@ -9424,6 +9626,8 @@
   UI.on('copy-export', () => { const txt = S.exportText; try { navigator.clipboard.writeText(txt).then(() => UI.toast('복사했습니다.'), () => { const el = document.getElementById('exportBox'); if (el) el.select(); UI.toast('자동 복사가 막혀 있어 텍스트를 선택했습니다.'); }); } catch (e) { const el = document.getElementById('exportBox'); if (el) el.select(); } });
   UI.on('import-text', async () => { const r = await G.Save.safeImport(S.importText, W()); if (!r.ok) return UI.toast(`<span class="err">가져오기 실패 (현재 게임은 그대로입니다): ${esc(r.error)}</span>`); UI.setWorld(r.world); S.importText = ''; S.view = 'home'; UI.toast(`가져오기 완료 — 무결성 검사 통과${r.safety ? ' · 이전 게임은 \'가져오기 직전 자동 보관\'에 저장됨' : ''}`); });
   UI.on('set-auto', (d, el) => { W().settings.autoSave = el.checked; });
+  UI.on('set-flag', (d, el) => { W().settings[d.k] = el.checked; });
+  UI.on('undelegate', d => { const w = W(); if (w.settings.delegate) delete w.settings.delegate[d.k]; UI.render(); });
   UI.on('set-notify', (d, el) => { W().settings.notify[d.k] = el.checked; });
   UI.on('set-tuning', (d, el) => { const w = W(); w.settings.tuning = Object.assign({}, G.util.tuning(w), { [d.k]: el.value }); w.decisions.push({ season: w.season, day: w.day, kind: 'settings', text: `난이도 세부: ${d.k} → ${el.value}` }); UI.render(); });
   UI.on('tuning-preset', d => { const w = W(); w.settings.difficulty = d.v; w.settings.tuning = Object.assign({}, G.util.TUNING_PRESET[d.v]); UI.render(); UI.toast('난이도 프리셋 적용'); });
@@ -9431,6 +9635,135 @@
   UI.on('run-check', () => { S.lastCheck = G.Validate.full(W()); UI.render(); });
   UI.on('ask-quit', () => { S.confirm = { kind: 'quit' }; UI.render(); });
   UI.on('quit', async () => { S.confirm = null; UI.setWorld(null); S.slots = await G.Save.listSlots(); UI.render(); });
+})(globalThis.NBAGM = globalThis.NBAGM || {});
+
+;
+// Start flow (v0.32): title menu → ① how to start → ② club → ③ GM introduction. A preview league is built with the
+// same seed so the club cards can show projected strength, payroll and key players that match the real start.
+(function (G) {
+  'use strict';
+  const UI = G.UI, S = UI.S, esc = UI.esc;
+  const { fmtM } = G.util;
+  const A = () => UI.art;
+  const st = () => S.start;
+  const MODES = [
+    { k: 'real', t: '단장 취임 · 실제 로스터', d: '2026년 2월 28일 기준 로스터·계약·픽으로 30개 구단 중 하나를 맡습니다.', tag: '추천' },
+    { k: 'fictional', t: '가상 리그', d: '모든 구단·선수가 가상입니다. 매번 다른 리그가 만들어집니다.' },
+    { k: 'expansion', t: '확장팀 창단', d: '신생 구단 단장으로 확장 드래프트부터 로스터를 만듭니다.' },
+    { k: 'scenario', t: '시나리오', d: '목표와 기한이 정해진 도전. 실패하면 경질됩니다.' },
+  ];
+  const court = `<svg class="court" viewBox="0 0 400 300" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2"><rect x="10" y="10" width="380" height="280" rx="4"/><path d="M200 10V290"/><circle cx="200" cy="150" r="42"/><path d="M10 95H90V205H10 M390 95H310V205H390"/><path d="M10 40H40A110 110 0 0 1 40 260H10 M390 40H360A110 110 0 0 0 360 260H390"/><circle cx="90" cy="150" r="30"/><circle cx="310" cy="150" r="30"/></g></svg>`;
+
+  function preview(mode, seed) {
+    const key = `${mode}|${seed}`;
+    if (S.startPreview && S.startPreview.key === key) return S.startPreview;
+    if (S.startPreview && S.startPreview.key === key + '…') return null;
+    S.startPreview = { key: key + '…' };
+    setTimeout(() => {
+      try {
+        const w = G.Game.newGame({ seed, userTid: mode === 'fictional' ? G.World.FICT[0][2][0][0] : 'BOS', mode: mode === 'fictional' ? 'fictional' : 'real', difficulty: 'normal', gmName: 'preview' });
+        const ranks = Object.keys(w.teams).map(t => ({ t, r: G.Value.teamRating(w, t) })).sort((a, b) => b.r - a.r);
+        const teams = {};
+        ranks.forEach(({ t }, i) => {
+          const tm = w.teams[t], ros = w.teamRoster[t].map(id => w.players[id]).sort((a, b) => G.Scouting.trueOvr(b) - G.Scouting.trueOvr(a));
+          const cs = G.CBA.capStatus(w, t);
+          teams[t] = { tid: t, abbr: tm.abbr, name: tm.name, conf: tm.conf, div: tm.division, market: tm.market, rank: i + 1, payroll: cs.payroll, level: cs.level, stars: ros.slice(0, 2).map(p => p.name), owner: tm.owner };
+        });
+        S.startPreview = { key, teams, n: ranks.length };
+      } catch (e) { console.error(e); S.startPreview = { key, error: e.message }; }
+      UI.render();
+    }, 30);
+    return null;
+  }
+  const levelKo = l => (UI.levelKo ? UI.levelKo(l) : l);
+  function steps(n) { return `<ol class="steps">${['시작 방식', '구단', '단장 소개'].map((l, i) => `<li class="${i + 1 === n ? 'on' : i + 1 < n ? 'done' : ''}"><span>${i + 1}</span>${l}</li>`).join('')}</ol>`; }
+
+  function title() {
+    const slots = (S.slots || []).filter(s => !/~bak$/.test(s.slot)).sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt)));
+    return `<div class="title-screen">${court}
+      <div class="title-l"><div class="logo-word">FRANCHISE<br><span>ARCHITECT</span></div><p class="lede">확신할 수 없는 선수 가치, 제한된 캡과 픽, 각자 움직이는 다른 구단들. 구단주의 평가를 받으며 팀을 설계하는 NBA 프런트 오피스 시뮬레이션.</p>
+        <div class="menu">
+          <button class="menu-i pri" data-a="st-step" data-v="1"><b>새 게임</b><small>단장 취임, 가상 리그, 확장팀, 시나리오</small></button>
+          <button class="menu-i" data-a="st-continue" ${slots.length ? '' : 'disabled'}><b>이어하기</b><small>${slots.length ? `${esc(slots[0].label || slots[0].slot)} · ${esc((slots[0].savedAt || '').replace('T', ' ').slice(0, 16))}` : '저장된 게임이 없습니다'}</small></button>
+          <label class="menu-i file"><b>세이브 파일 불러오기</b><small>JSON 파일 · 검증을 통과해야 열립니다</small><input type="file" accept=".json,application/json" data-a-change="import-file"></label>
+        </div>
+        ${slots.length > 1 ? `<details class="slots"><summary>다른 저장 ${slots.length - 1}개</summary>${slots.slice(1, 12).map(s => `<button class="slot" data-a="load-slot" data-slot="${esc(s.slot)}"><span>${esc(s.label || s.slot)}</span><span class="note">${esc((s.savedAt || '').replace('T', ' ').slice(0, 16))}</span></button>`).join('')}</details>` : ''}
+        <p class="fine">가상의 시뮬레이션입니다. 실제 리그·구단의 승인이나 후원을 받지 않았으며, 구단 마크와 인물 초상은 게임이 만든 그림입니다.</p></div></div>`;
+  }
+  function step1() {
+    const s = st(); s.kind = s.kind || 'real';
+    return `${steps(1)}<h1 class="st-h">어떻게 시작할까요</h1>
+      <div class="mode-grid">${MODES.map(m => `<button class="mode ${s.kind === m.k ? 'on' : ''}" data-a="st-kind" data-v="${m.k}">${m.tag ? `<span class="chip acc">${m.tag}</span>` : ''}<b>${m.t}</b><small>${m.d}</small></button>`).join('')}</div>
+      <div class="st-opts"><div><div class="lbl">난이도</div><div class="seg">${[['easy', '쉬움'], ['normal', '보통'], ['hard', '어려움']].map(([v, l]) => `<button class="${s.difficulty === v ? 'on' : ''}" data-a="st-diff" data-v="${v}">${l}</button>`).join('')}</div></div>
+        <label class="f">시뮬레이션 시드<input type="text" id="st-seed" data-bind="start.seed" data-lazy="1" value="${esc(s.seed)}" placeholder="비우면 무작위"></label></div>
+      ${s.kind === 'real' || s.kind === 'expansion' ? `<p class="note">실제 로스터 데이터는 이전 프로젝트 자료(2026-02-28 기준)이며 공식 데이터로 다시 검증하지 않았습니다. 능력치는 최근 3시즌 기록으로 산정했습니다.</p>` : ''}
+      <div class="st-nav"><button class="btn" data-a="st-step" data-v="0">처음 화면</button><button class="btn pri" data-a="st-step" data-v="2" ${s.kind ? '' : 'disabled'}>다음 · 구단 고르기</button></div>`;
+  }
+  function teamCard(t, on) {
+    return `<button class="tcard ${on ? 'on' : ''}" data-a="st-team" data-v="${t.tid}">
+      <div class="tc-h">${A().mark(t.tid, 40, t.abbr)}<div><b>${esc(t.name)}</b><small>${esc(t.conf === 'East' ? '동부' : '서부')} · ${esc(t.div || '')}</small></div></div>
+      <div class="tc-k"><span><i>예상 전력</i><b>${t.rank}위</b></span><span><i>시장</i><b>${'●'.repeat(t.market)}${'○'.repeat(5 - t.market)}</b></span><span><i>페이롤</i><b>${fmtM(t.payroll)}</b></span></div>
+      <div class="tc-s"><span class="chip ${/apron/.test(t.level) ? 'bad' : t.level === 'tax' ? 'warn' : ''}">${esc(levelKo(t.level))}</span><span class="note">핵심: ${t.stars.map(esc).join(', ')}</span></div></button>`;
+  }
+  function step2() {
+    const s = st();
+    let body = '';
+    if (s.kind === 'expansion') {
+      body = `<div class="tgrid">${G.League.CITY_POOL.map(c => `<button class="tcard ${s.expCity === c.abbr ? 'on' : ''}" data-a="st-city" data-v="${c.abbr}"><div class="tc-h">${A().mark(c.abbr, 40, c.abbr)}<div><b>${esc(c.city)} ${esc(c.nick)}</b><small>${c.conf === 'East' ? '동부' : '서부'} · ${esc(c.division)}</small></div></div><div class="tc-k"><span><i>시장</i><b>${'●'.repeat(c.market)}${'○'.repeat(5 - c.market)}</b></span><span><i>시작</i><b>확장 드래프트</b></span></div></button>`).join('')}</div>`;
+    } else if (s.kind === 'scenario') {
+      body = `<div class="tgrid wide">${Object.entries(G.Scenario.SCEN).map(([id, sc]) => `<button class="tcard ${s.scenario === id ? 'on' : ''}" data-a="st-scen" data-v="${id}"><div class="tc-h"><div><b>${esc(sc.title)}</b><small>${esc(sc.blurb)}</small></div></div><div class="tc-s"><span class="note">목표: ${esc(sc.goalText)}</span></div></button>`).join('')}</div><p class="note">구단은 시나리오가 정합니다.</p>`;
+    } else {
+      const pv = preview(s.kind === 'fictional' ? 'fictional' : 'real', s.seedUsed);
+      if (!pv) body = `<div class="loading"><span class="spin" aria-hidden="true"></span>리그를 만드는 중입니다… 구단별 예상 전력을 계산합니다.</div>`;
+      else if (pv.error) body = `<div class="callout bad">미리보기 실패: ${esc(pv.error)}</div>`;
+      else {
+        const ts = Object.values(pv.teams).sort((a, b) => a.conf.localeCompare(b.conf) || a.name.localeCompare(b.name));
+        if (!pv.teams[s.tid]) s.tid = ts[0].tid;
+        body = ['East', 'West'].map(cf => `<h3 class="conf-h">${cf === 'East' ? '동부 컨퍼런스' : '서부 컨퍼런스'}</h3><div class="tgrid">${ts.filter(t => t.conf === cf).map(t => teamCard(t, s.tid === t.tid)).join('')}</div>`).join('');
+      }
+    }
+    const ok = s.kind === 'expansion' ? !!s.expCity : s.kind === 'scenario' ? !!s.scenario : !!s.tid;
+    return `${steps(2)}<h1 class="st-h">${s.kind === 'expansion' ? '연고 도시를 고르세요' : s.kind === 'scenario' ? '시나리오를 고르세요' : '맡을 구단을 고르세요'}</h1>${body}
+      <div class="st-nav sticky"><button class="btn" data-a="st-step" data-v="1">이전</button><button class="btn pri" data-a="st-step" data-v="3" ${ok ? '' : 'disabled'}>다음 · 단장 소개</button></div>`;
+  }
+  function step3() {
+    const s = st(), Pf = G.Profile;
+    s.gmPersonality = s.gmPersonality || 'balanced'; s.gmCareer = s.gmCareer || 'rookie'; s.ownerStyle = s.ownerStyle || 'random'; s.avatar = s.avatar == null ? 0 : s.avatar;
+    const pv = S.startPreview && S.startPreview.teams, t = s.kind === 'real' || s.kind === 'fictional' ? pv && pv[s.tid] : null;
+    const sel = (key, lab, map) => `<label class="f">${lab}<select data-bind="start.${key}">${Object.entries(map).map(([k, v]) => `<option value="${k}" ${s[key] === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select><span class="note">${esc(map[s[key]].desc)}</span></label>`;
+    const club = s.kind === 'expansion' ? (G.League.CITY_POOL.find(c => c.abbr === s.expCity) || {}) : null;
+    const where = t ? `${A().mark(t.tid, 44, t.abbr)}<div><b>${esc(t.name)}</b><small>예상 전력 ${t.rank}위 · ${fmtM(t.payroll)} · ${esc(levelKo(t.level))}</small></div>` : club ? `${A().mark(club.abbr, 44, club.abbr)}<div><b>${esc(club.city)} ${esc(club.nick)}</b><small>확장팀 · 시장 ${club.market}/5</small></div>` : `<div><b>${esc((G.Scenario.SCEN[s.scenario] || {}).title || '')}</b><small>${esc((G.Scenario.SCEN[s.scenario] || {}).goalText || '')}</small></div>`;
+    return `${steps(3)}<h1 class="st-h">단장 소개</h1>
+      <div class="gm-grid"><section class="panel"><div class="club-sum">${where}</div>
+        <div class="lbl">얼굴</div><div class="avs">${[0, 1, 2, 3, 4, 5, 6, 7].map(i => `<button class="av ${s.avatar === i ? 'on' : ''}" data-a="st-av" data-v="${i}" aria-label="얼굴 ${i + 1}">${UI.person('gm-face-' + i, { kind: 'staff', size: 56 })}</button>`).join('')}</div>
+        <label class="f">이름<input type="text" id="st-name" data-bind="start.gmName" data-lazy="1" value="${esc(s.gmName)}" placeholder="플레이어 GM" maxlength="16"></label></section>
+        <section class="panel">${sel('gmPersonality', 'GM 성향', Pf.PERSONALITY)}${sel('gmCareer', '경력', Pf.CAREER)}${sel('ownerStyle', '구단주 성향', Pf.OWNER)}
+          <p class="note">성향·경력의 효과는 처음 취임할 때 정해지고, 경기 결과 자체는 바꾸지 않습니다.</p></section></div>
+      <div class="st-nav sticky"><button class="btn" data-a="st-step" data-v="2">이전</button><button class="btn pri big" data-a="st-go">이 단장으로 시작</button></div>`;
+  }
+  UI.startScreen = function () {
+    const s = st(); s.step = s.step || 0;
+    const body = s.step === 0 ? title() : s.step === 1 ? step1() : s.step === 2 ? step2() : step3();
+    return `<div class="start ${s.step === 0 ? 'is-title' : ''}">${body}</div>${S.toast ? `<div class="toast" role="status">${S.toast.msg}</div>` : ''}`;
+  };
+  UI.on('st-step', d => { const s = st(); s.step = Number(d.v); if (s.step === 2 && !s.seedUsed) s.seedUsed = s.seed || String(Math.floor(Math.random() * 1e9)); if (s.step === 1) s.seedUsed = null; window.scrollTo(0, 0); UI.render(); });
+  UI.on('st-kind', d => { const s = st(); s.kind = d.v; s.seedUsed = null; UI.render(); });
+  UI.on('st-diff', d => { st().difficulty = d.v; UI.render(); });
+  UI.on('st-team', d => { st().tid = d.v; UI.render(); });
+  UI.on('st-city', d => { st().expCity = d.v; UI.render(); });
+  UI.on('st-scen', d => { st().scenario = d.v; UI.render(); });
+  UI.on('st-av', d => { st().avatar = Number(d.v); UI.render(); });
+  UI.on('st-continue', async () => { const s = (S.slots || []).filter(x => !/~bak$/.test(x.slot)).sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt)))[0]; if (s && UI.actions['load-slot']) UI.actions['load-slot']({ slot: s.slot }); });
+  UI.on('st-go', () => {
+    const s = st(), seed = s.seedUsed || s.seed || String(Math.floor(Math.random() * 1e9));
+    const base = { seed, mode: s.kind === 'fictional' ? 'fictional' : 'real', difficulty: s.difficulty || 'normal', gmName: s.gmName || '플레이어 GM', created: new Date().toISOString(), gmPersonality: s.gmPersonality, gmCareer: s.gmCareer, ownerStyle: s.ownerStyle };
+    const opts = s.kind === 'expansion' ? { ...base, userTid: 'BOS', expansionCity: s.expCity } : s.kind === 'scenario' ? { ...base, userTid: 'BOS', scenario: s.scenario } : { ...base, userTid: s.tid };
+    S.busy = null;
+    const w = G.Game.newGame(opts);
+    w.gm.avatar = 'gm-face-' + (s.avatar || 0);
+    UI.setWorld(w); S.view = s.kind === 'expansion' || (s.kind === 'scenario' && G.Scenario.SCEN[s.scenario].expansion) ? 'draft' : 'home';
+    s.step = 0; S.startPreview = null; UI.render(); UI.autosave();
+  });
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;NBAGM.UI.boot();

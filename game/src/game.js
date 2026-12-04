@@ -175,5 +175,5 @@
     return w;
   }
 
-  G.Game = { newGame, advance, startRegularSeason, userPick, endOfSeason, finishDraftAndRollover, endFreeAgency, userRosterProblems, PHASE_KO, FA_DAYS };
+  G.Game = { pendingStops, newGame, advance, startRegularSeason, userPick, endOfSeason, finishDraftAndRollover, endFreeAgency, userRosterProblems, PHASE_KO, FA_DAYS };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

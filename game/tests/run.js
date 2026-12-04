@@ -1882,6 +1882,18 @@ test('New-game options: GM personality & career and owner type change the right 
   return `analytics σ ${G.Scouting.sigma(base, 'BOS', other).toFixed(2)} → ${G.Scouting.sigma(an, 'BOS', an.players[other.id]).toFixed(2)}; veteran rep ${G.Owner.reputation(vet).value}; frugal owner tax tolerance ${frugal.teams.BOS.owner.taxTolerance}`;
 });
 
+
+test('UI support (v0.32): secretary delegation answers a letter kind on arrival with its default; pendingStops is exported for week/month advances', () => {
+  const w = newWorld('deleg'); startSeason(w);
+  const mk = () => G.Mail.send(w, { cat: 'owner', from: { name: 'o', role: '구단주' }, subject: 'x', replyKind: 'owner-tax', expires: { season: w.season, day: w.day + 5 }, defaultKey: 'C', body: ['x'], replies: [{ key: 'A', label: 'A' }, { key: 'C', label: 'C' }] });
+  const a = mk(); assert(!a.replied, 'answered without delegation');
+  w.settings.delegate = { 'owner-tax': true };
+  const b = mk(); assert(b.replied && b.replied.key === 'C' && b.replied.delegated, 'delegated letter not answered with the default');
+  assert(G.Mail.box(w).flags.replyStop !== b.id, 'delegated letter still stops the advance');
+  assert(typeof G.Game.pendingStops === 'function' && Array.isArray(G.Game.pendingStops(w)), 'pendingStops not exported');
+  return `delegated owner-tax letter answered "${b.replied.label}" by the secretary`;
+});
+
 let pass = 0;
 for (const r of results) { console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}  (${r.ms}ms)${r.info ? '\n      ' + r.info : ''}`); if (r.ok) pass++; }
 console.log(`\n${pass}/${results.length} passed`);

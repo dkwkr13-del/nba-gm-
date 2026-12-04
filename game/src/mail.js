@@ -16,11 +16,13 @@
     }
     return world.mail;
   }
+  const setTimeout0 = fn => fn(); // synchronous on purpose: keeps the simulation deterministic
   function send(world, m) {
     const mb = box(world);
     const msg = { card: m.card || null, id: nextId(world, 'M'), season: world.season, day: world.day, phase: world.phase, read: false, star: false, archived: false, cat: m.cat || 'league', from: m.from || { name: CATS[m.cat] || '리그' }, subject: m.subject, body: m.body || [], action: m.action || null, important: !!m.important, ref: m.ref || null };
     if (m.replies) { mb.flags.replyStop = msg.id; msg.replies = m.replies; msg.replyKind = m.replyKind; msg.data = m.data || {}; msg.expires = m.expires || null; msg.defaultKey = m.defaultKey || m.replies[m.replies.length - 1].key; msg.replied = null; msg.important = true; }
     mb.items.push(msg);
+    if (msg.replies && world.settings && world.settings.delegate && world.settings.delegate[msg.replyKind]) { mb.flags.replyStop = null; setTimeout0(() => reply(world, msg.id, msg.defaultKey, { delegated: true })); } // the secretary answers kinds the GM delegated
     if (mb.items.length > MAX) { // drop oldest read letters first, then oldest unread ones; starred and pending replies stay
       const pinned = x => x.star || (x.replies && !x.replied);
       const order = mb.items.filter(x => !pinned(x)).sort((a, b) => (a.read === b.read ? num(a.id) - num(b.id) : a.read ? -1 : 1));
@@ -297,7 +299,7 @@
     if (m.replied) return { ok: false, error: '이미 답장했습니다.' };
     const r = m.replies.find(x => x.key === key); if (!r) return { ok: false, error: '선택지가 없습니다.' };
     const result = HANDLERS[m.replyKind] ? HANDLERS[m.replyKind](world, m, key, !!opts.auto) : '';
-    m.replied = { key, label: r.label, result, auto: !!opts.auto, season: world.season, day: world.day }; m.read = true;
+    m.replied = { key, label: r.label, result, auto: !!opts.auto, delegated: !!opts.delegated, season: world.season, day: world.day }; m.read = !opts.delegated || m.read;
     world.decisions.push({ season: world.season, day: world.day, kind: 'mail', text: `${m.subject} → ${opts.auto ? '무응답(기본 처리)' : r.label}` });
     G.util.ledger(world, 'mail-reply', { mail: m.id, replyKind: m.replyKind, key, auto: !!opts.auto });
     return { ok: true, result };

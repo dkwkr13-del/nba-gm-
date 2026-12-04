@@ -352,6 +352,11 @@
           ${S.exportText ? `<textarea id="exportBox" rows="5" readonly>${esc(S.exportText.slice(0, 200000))}${S.exportText.length > 200000 ? '\n…(미리보기 잘림 — 복사 버튼은 전체를 복사합니다)' : ''}</textarea><p class="note">${(S.exportText.length / 1e6).toFixed(2)}MB · 이 페이지는 파일 다운로드를 시작할 수 없으므로 복사해서 .json으로 저장하세요.</p>` : ''}
           <label class="f">JSON 붙여넣기 가져오기<textarea id="importBox" rows="3" data-bind="importText" data-lazy="1"></textarea></label><div class="row"><button class="btn" data-a="import-text">붙여넣은 JSON 가져오기</button></div>
         </section>
+        <section class="panel"><header><h3>비서·결재</h3></header>
+          <label><input type="checkbox" data-a-change="set-flag" data-k="approvals" ${w.settings.approvals !== false ? 'checked' : ''}> 결재 창 보기 (트레이드·계약·감독 교체 등 되돌릴 수 없는 결정 전에 요약 확인)</label>
+          <label><input type="checkbox" data-a-change="set-flag" data-k="precheck" ${w.settings.precheck !== false ? 'checked' : ''}> 진행 전 확인 (결정이 남아 있으면 진행 전에 비서가 알림)</label>
+          <div><div class="note">비서에게 맡긴 편지 종류</div>${Object.keys(w.settings.delegate || {}).filter(k => w.settings.delegate[k]).map(k => `<span class="chip">${esc(k)} <button class="link" data-a="undelegate" data-k="${esc(k)}" aria-label="위임 해제">✕</button></span>`).join(' ') || '<span class="note">없음</span>'}</div>
+        </section>
         <section class="panel"><header><h3>진행·알림 정책</h3></header>
           ${[['injuries', '주요 부상 시 정지'], ['offers', '트레이드 제안 도착 시 정지'], ['owner', '구단주 평가 시 정지'], ['draft', '드래프트 알림'], ['mail', '답장이 필요한 편지 도착 시 정지']].map(([k, l]) => `<label><input type="checkbox" id="n-${k}" data-a-change="set-notify" data-k="${k}" ${(k === 'mail' ? w.settings.notify[k] !== false : w.settings.notify[k]) ? 'checked' : ''}> ${l}</label>`).join('')}
           <p class="note">"다음 이벤트" 진행은 정지 대상 알림이 생기면 멈춥니다.</p>
@@ -384,6 +389,8 @@
   UI.on('copy-export', () => { const txt = S.exportText; try { navigator.clipboard.writeText(txt).then(() => UI.toast('복사했습니다.'), () => { const el = document.getElementById('exportBox'); if (el) el.select(); UI.toast('자동 복사가 막혀 있어 텍스트를 선택했습니다.'); }); } catch (e) { const el = document.getElementById('exportBox'); if (el) el.select(); } });
   UI.on('import-text', async () => { const r = await G.Save.safeImport(S.importText, W()); if (!r.ok) return UI.toast(`<span class="err">가져오기 실패 (현재 게임은 그대로입니다): ${esc(r.error)}</span>`); UI.setWorld(r.world); S.importText = ''; S.view = 'home'; UI.toast(`가져오기 완료 — 무결성 검사 통과${r.safety ? ' · 이전 게임은 \'가져오기 직전 자동 보관\'에 저장됨' : ''}`); });
   UI.on('set-auto', (d, el) => { W().settings.autoSave = el.checked; });
+  UI.on('set-flag', (d, el) => { W().settings[d.k] = el.checked; });
+  UI.on('undelegate', d => { const w = W(); if (w.settings.delegate) delete w.settings.delegate[d.k]; UI.render(); });
   UI.on('set-notify', (d, el) => { W().settings.notify[d.k] = el.checked; });
   UI.on('set-tuning', (d, el) => { const w = W(); w.settings.tuning = Object.assign({}, G.util.tuning(w), { [d.k]: el.value }); w.decisions.push({ season: w.season, day: w.day, kind: 'settings', text: `난이도 세부: ${d.k} → ${el.value}` }); UI.render(); });
   UI.on('tuning-preset', d => { const w = W(); w.settings.difficulty = d.v; w.settings.tuning = Object.assign({}, G.util.TUNING_PRESET[d.v]); UI.render(); UI.toast('난이도 프리셋 적용'); });
