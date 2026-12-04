@@ -128,6 +128,11 @@
     // top performers kept; full box kept only for the user's team and playoff games (memory)
     res.top = g.box.map(b => { const x = b.slice().sort((a, c) => c.pts - a.pts)[0]; return x ? { pid: x.pid, name: x.name, pts: x.pts, reb: x.orb + x.drb, ast: x.ast } : null; });
     if (playoffs || g.home === world.userTid || g.away === world.userTid) res.box = g.box;
+    if (g.flow) { // broadcast log for the user's games (v0.35); only the latest dozen keep it (save size)
+      res.flow = g.flow; res.plays = g.plays; res.live = !!g.live;
+      const ug = world.userGameLog = (world.userGameLog || []).concat(sched.gid);
+      while (ug.length > 12) { const old = world.games[ug.shift()]; if (old) { delete old.flow; delete old.plays; } }
+    }
     world.games[sched.gid] = res;
     sched.played = true; sched.hs = g.hs; sched.as = g.as;
     for (let i = 0; i < 2; i++) {
@@ -188,13 +193,33 @@
     const day = world.day;
     const todays = world.schedule.filter(s => s.day === day && !s.played);
     for (const s of todays) {
-      const g = G.Match.simGame(world, s.home, s.away, { gid: s.gid });
+      const g = G.Match.simGame(world, s.home, s.away, { gid: s.gid, log: s.home === world.userTid || s.away === world.userTid });
       recordGame(world, g, s, false);
     }
     G.Injury.dailyRecovery(world, 1);
     G.AI.dailyAI(world);
     G.Trade.tickNegotiations(world);
     return todays.length;
+  }
+
+  // ---- Live game (v0.35): the GM watches/coaches today's regular-season game possession by possession.
+  // The game object lives outside the save (closures); it is recorded exactly like a simulated game when it ends.
+  function todayUserGame(world) {
+    if (world.phase !== 'regular') return null;
+    return world.schedule.find(s => s.day === world.day && !s.played && (s.home === world.userTid || s.away === world.userTid)) || null;
+  }
+  function startLive(world) {
+    const s = todayUserGame(world); if (!s) return { ok: false, error: '오늘은 우리 경기가 없습니다.' };
+    let game; try { game = G.Match.createGame(world, s.home, s.away, { gid: s.gid, log: true }); } catch (e) { return { ok: false, error: '출전 가능한 선수가 5명보다 적습니다.' }; }
+    return { ok: true, live: { gid: s.gid, sched: s, game, us: s.home === world.userTid ? 0 : 1 } };
+  }
+  function finishLive(world, L) {
+    if (L.sched.played) return world.games[L.gid];
+    while (L.game.tick()) { }
+    const g = L.game.result(); g.live = true;
+    const res = recordGame(world, g, L.sched, false);
+    world.decisions.push({ season: world.season, day: world.day, kind: 'live-game', text: `직접 지휘: ${world.teams[L.sched.home].abbr} ${g.hs}-${g.as} ${world.teams[L.sched.away].abbr}` });
+    return res;
   }
 
   function regularSeasonOver(world) { return world.schedule.every(s => s.played); }
@@ -212,7 +237,7 @@
   function playSingle(world, home, away, tag) {
     const gid = `PI${world.season}-${tag}`;
     const sched = { gid, day: world.day, home, away, played: false };
-    const g = G.Match.simGame(world, home, away, { gid, playoffs: true });
+    const g = G.Match.simGame(world, home, away, { gid, playoffs: true, log: home === world.userTid || away === world.userTid });
     recordGame(world, g, sched, true);
     return g.hs > g.as ? home : away;
   }
@@ -274,7 +299,7 @@
       const gid = `PO${world.season}-R${rIdx + 1}-${s.hi}-${s.lo}-${gn + 1}`;
       const sched = { gid, day: world.day, home, away, played: false };
       s.adj = s.adj || {};
-      const g = G.Match.simGame(world, home, away, { gid, playoffs: true, adj: s.adj });
+      const g = G.Match.simGame(world, home, away, { gid, playoffs: true, log: home === world.userTid || away === world.userTid, adj: s.adj });
       recordGame(world, g, sched, true);
       const hw = g.hs > g.as; const winner = hw ? home : away;
       // series chess: the loser's coach changes the plan (the user's own plan is the user's call)
@@ -345,5 +370,5 @@
     return tot;
   }
 
-  G.Season = { ADJUST, aiAdjust, userSeries, setAdjust, genericPairs, setupCalendar, makeSchedule, dateOf, simDay, recordGame, standings, startPlayoffs, runPlayIn, simPlayoffDay, regularSeasonOver, teamTotals, statLine, emptyLine };
+  G.Season = { todayUserGame, startLive, finishLive, ADJUST, aiAdjust, userSeries, setAdjust, genericPairs, setupCalendar, makeSchedule, dateOf, simDay, recordGame, standings, startPlayoffs, runPlayIn, simPlayoffDay, regularSeasonOver, teamTotals, statLine, emptyLine };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

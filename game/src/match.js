@@ -96,7 +96,10 @@
 
   function eff(x) { return 0.9 + 0.1 * x.energy; }
 
-  function simGame(world, homeTid, awayTid, opts = {}) {
+  function simGame(world, homeTid, awayTid, opts = {}) { const g = createGame(world, homeTid, awayTid, opts); while (g.tick()) { } return g.result(); }
+  // v0.35: the game is a resumable state machine. simGame runs it straight through (identical RNG order to the old loop);
+  // a live game (UI broadcast) runs it in steps and may call timeouts between possessions.
+  function createGame(world, homeTid, awayTid, opts = {}) {
     const rng = G.rngOf(world);
     const H = buildRotation(world, homeTid, opts), A = buildRotation(world, awayTid, opts);
     if (H.players.length < 5 || A.players.length < 5) throw new Error('lineup-short');
@@ -107,11 +110,12 @@
     for (const S of sides) {
       S.adj = ADJ[S.tid] || null;
       S.star = S.players.slice().sort((a, b) => b.usage * b.rating - a.usage * a.rating)[0];
+      S._baseScheme = S.scheme; S._baseThree = S.threeBias;
       if (S.adj === 'pressure') S.scheme = 'aggressive';
       if (S.adj === 'small') S.threeBias = Math.min(1, (S.threeBias || 0.5) + 0.25);
     }
     const LT = world.league ? world.league.trend : { pace: 1, off: 0, threeLine: 0 };
-    const paceSec = 13.9 * (1.06 - 0.12 * ((H.pace + A.pace) / 2)) / (LT.pace || 1) * (H.adj === 'slow' || A.adj === 'slow' ? 1.08 : 1); // league era pace (a 'slow' plan grinds the game)
+    let paceSec = 13.9 * (1.06 - 0.12 * ((H.pace + A.pace) / 2)) / (LT.pace || 1) * (H.adj === 'slow' || A.adj === 'slow' ? 1.08 : 1); // league era pace (a 'slow' plan grinds the game)
     let period = 1, clock = Q_SEC, offense = rng.chance(0.5) ? 0 : 1, possessions = 0;
     const qStart = [0, 0];
     const log = opts.log ? [] : null;
@@ -314,10 +318,40 @@
       return next;
     }
 
-    // ---- Game loop
-    let injuryEvents = [], secondChance = false;
-    while (true) {
-      while (clock > 0) {
+    // ---- Game loop as steps: tick() plays one possession, or closes a period when the clock is out.
+    let injuryEvents = [], secondChance = false, done = false, force600 = false, finished = null;
+    const elapsedNow = () => (period <= 4 ? (period - 1) * Q_SEC + (Q_SEC - clock) : 4 * Q_SEC + (period - 5) * OT_SEC + (OT_SEC - clock));
+    // broadcast log (no RNG used): score flow + key plays, only when asked for
+    const flow = log ? [[0, 0, 0]] : null; let runSi = -1, runPts = 0, lastLead = 0;
+    const SNAP = ['pts', 'tpm', 'fgm', 'ftm', 'blk', 'stl', 'ast'];
+    function snap() { const m = new Map(); for (const S of sides) for (const x of S.onFloor) m.set(x, SNAP.map(k => x.s[k])); return m; }
+    function logPlays(before, hs0, as0) {
+      const t = Math.round(elapsedNow()), clutch = period >= 4 && clock <= 120 && Math.abs(H.score - A.score) <= 5;
+      for (const [x, v] of before) {
+        const si = H.players.includes(x) ? 0 : 1, d = SNAP.map((k, i) => x.s[k] - v[i]);
+        if (d[1] > 0) log.push({ t, si, pid: x.id, k: clutch ? 'clutch3' : '3', txt: `${x.p.name} 3점슛`, hs: H.score, as: A.score });
+        else if (d[2] > 0 && d[3] > 0) log.push({ t, si, pid: x.id, k: 'and1', txt: `${x.p.name} 앤드원`, hs: H.score, as: A.score });
+        else if (d[2] > 0 && clutch) log.push({ t, si, pid: x.id, k: 'clutch', txt: `${x.p.name} 결정적 득점`, hs: H.score, as: A.score });
+        if (d[4] > 0 && (clutch || x.s.blk >= 3)) log.push({ t, si, pid: x.id, k: 'blk', txt: `${x.p.name} 블록${x.s.blk >= 3 ? ` (${x.s.blk}개째)` : ''}`, hs: H.score, as: A.score });
+        if (d[5] > 0 && clutch) log.push({ t, si, pid: x.id, k: 'stl', txt: `${x.p.name} 스틸`, hs: H.score, as: A.score });
+        const M = d[0] > 0 ? [20, 30, 40, 50].find(m => v[0] < m && x.s.pts >= m) : 0;
+        if (M) log.push({ t, si, pid: x.id, k: 'mile', txt: `${x.p.name} ${M}득점 돌파`, hs: H.score, as: A.score });
+      }
+      const dh = H.score - hs0, da = A.score - as0;
+      if (dh || da) {
+        flow.push([t, H.score, A.score]);
+        const si = dh > da ? 0 : 1, pts = Math.abs(dh - da);
+        if (si === runSi) runPts += pts; else { if (runPts >= 10) log.push({ t, si: runSi, k: 'runEnd', txt: `${runPts}-0 런 종료`, hs: H.score, as: A.score }); runSi = si; runPts = pts; }
+        if (runPts >= 8 && runPts - pts < 8) log.push({ t, si, k: 'run', txt: `${sides[si].tid} ${runPts}-0 런`, hs: H.score, as: A.score });
+        const lead = Math.sign(H.score - A.score);
+        if (lead && lastLead && lead !== lastLead) log.push({ t, si: lead > 0 ? 0 : 1, k: 'lead', txt: '역전', hs: H.score, as: A.score });
+        if (lead) lastLead = lead;
+      }
+    }
+    function tick() {
+      if (done) return false;
+      if (clock > 0 && !force600) {
+        const before = log ? snap() : null, hs0 = H.score, as0 = A.score, inj0 = injuryEvents.length;
         if (rng.chance(0.65)) { subs(H); subs(A); }
         const prevO = offense; const wasSecond = secondChance;
         offense = possession(offense, wasSecond);
@@ -328,26 +362,61 @@
           if (!x.out && rng.chance(G.Injury.hazardFrom(x.hz, x.p, x.energy))) { x.out = 'inj'; injuryEvents.push(x); }
         }
         for (const S of sides) if (S.onFloor.some(x => x.out)) subs(S, true);
-        if (possessions > 600) break;
+        if (possessions > 600) force600 = true;
+        if (log) { logPlays(before, hs0, as0); for (const x of injuryEvents.slice(inj0)) log.push({ t: Math.round(elapsedNow()), si: H.players.includes(x) ? 0 : 1, pid: x.id, k: 'inj', txt: `${x.p.name} 부상으로 벤치행`, hs: H.score, as: A.score }); }
+        return true;
       }
+      force600 = false;
       for (let si = 0; si < 2; si++) { sides[si].qScores.push(sides[si].score - qStart[si]); qStart[si] = sides[si].score; sides[si].teamFouls = 0; }
-      if (period >= 4 && H.score !== A.score) break;
+      if (log) log.push({ t: Math.round(elapsedNow()), k: 'period', txt: period <= 4 ? `${period}쿼터 종료` : `연장 ${period - 4}차 종료`, hs: H.score, as: A.score });
+      if (period >= 4 && H.score !== A.score) { done = true; return false; }
       period++;
       clock = period > 4 ? OT_SEC : Q_SEC;
       for (const S of sides) for (const x of S.players) x.energy = Math.min(1, x.energy + (period === 3 ? 0.25 : 0.08));
       offense = period % 2 === 0 ? 1 : 0;
       if (period > 9) { // extremely rare: force decision
-        const si = rng.chance(0.5) ? 0 : 1; sides[si].score += 1; sides[si].onFloor[0].s.pts += 1; sides[si].onFloor[0].s.ftm++; sides[si].onFloor[0].s.fta++; sides[si].qScores[sides[si].qScores.length - 1] += 1; break;
+        const si = rng.chance(0.5) ? 0 : 1; sides[si].score += 1; sides[si].onFloor[0].s.pts += 1; sides[si].onFloor[0].s.ftm++; sides[si].onFloor[0].s.fta++; sides[si].qScores[sides[si].qScores.length - 1] += 1; done = true; return false;
       }
       subs(H, true); subs(A, true);
+      return true;
     }
-    // Apply injuries after the game (minutes already recorded)
-    for (const x of injuryEvents) G.Injury.injure(world, x.p, rng, { gid: opts.gid });
-    const box = sides.map(S => S.players.filter(x => x.s.min > 0 || x.s.gs).map(x => ({ pid: x.id, name: x.p.name, ...x.s, min: Math.round(x.s.min / 6) / 10 })));
-    return {
-      home: homeTid, away: awayTid, hs: H.score, as: A.score, ot: Math.max(0, period - 4), poss: possessions, viol: [H.viol, A.viol], adj: [H.adj, A.adj],
-      quarters: [H.qScores, A.qScores], box,
-    };
+    // Timeout (live games only): rest for the five on the floor, and optionally a new plan for the rest of the game.
+    const LIVE_PLANS = { none: '기본 전술', double: '스타 더블팀', pressure: '압박 수비', small: '스몰 라인업', slow: '템포 늦추기', hack: '핵어(약한 자유투 파울)' };
+    function timeout(si, plan) {
+      const S = sides[si]; if (done) return { ok: false, error: '경기가 끝났습니다.' };
+      if (S.timeouts <= 0) return { ok: false, error: '남은 작전 타임이 없습니다.' };
+      if (plan && !LIVE_PLANS[plan]) return { ok: false, error: '알 수 없는 전술입니다.' };
+      S.timeouts--;
+      for (const x of S.onFloor) x.energy = Math.min(1, x.energy + 0.12);
+      for (const x of sides[1 - si].onFloor) x.energy = Math.min(1, x.energy + 0.06); // both benches breathe
+      if (plan) {
+        S.adj = plan === 'none' ? null : plan; S.scheme = S._baseScheme; S.threeBias = S._baseThree;
+        if (S.adj === 'pressure') S.scheme = 'aggressive';
+        if (S.adj === 'small') S.threeBias = Math.min(1, (S.threeBias || 0.5) + 0.25);
+        paceSec = 13.9 * (1.06 - 0.12 * ((H.pace + A.pace) / 2)) / (LT.pace || 1) * (H.adj === 'slow' || A.adj === 'slow' ? 1.08 : 1);
+      }
+      if (runSi !== si) runPts = 0; // the run is stopped as a story either way
+      if (log) log.push({ t: Math.round(elapsedNow()), si, k: 'to', txt: `작전 타임${plan ? ` — ${LIVE_PLANS[plan]}` : ''}`, hs: H.score, as: A.score });
+      return { ok: true, left: S.timeouts };
+    }
+    function result() {
+      if (finished) return finished;
+      // Apply injuries after the game (minutes already recorded)
+      for (const x of injuryEvents) G.Injury.injure(world, x.p, rng, { gid: opts.gid });
+      const box = sides.map(S => S.players.filter(x => x.s.min > 0 || x.s.gs).map(x => ({ pid: x.id, name: x.p.name, ...x.s, min: Math.round(x.s.min / 6) / 10 })));
+      finished = {
+        home: homeTid, away: awayTid, hs: H.score, as: A.score, ot: Math.max(0, period - 4), poss: possessions, viol: [H.viol, A.viol], adj: [H.adj, A.adj],
+        quarters: [H.qScores, A.qScores], box,
+      };
+      if (log) { finished.flow = flow; finished.plays = log.slice(-90); }
+      return finished;
+    }
+    function state() {
+      return { period, clock: Math.max(0, clock), hs: H.score, as: A.score, done, timeouts: [H.timeouts, A.timeouts], adj: [H.adj, A.adj], fouls: [H.teamFouls, A.teamFouls],
+        onFloor: sides.map(S => S.onFloor.map(x => ({ pid: x.id, name: x.p.name, pts: x.s.pts, reb: x.s.orb + x.s.drb, ast: x.s.ast, pf: x.s.pf, energy: Math.round(x.energy * 100) }))),
+        flow: flow ? flow.slice() : null, plays: log ? log.slice() : null };
+    }
+    return { tick, timeout, result, state, PLANS: LIVE_PLANS, isDone: () => done };
   }
 
   // Invariant checks on one game result.
@@ -374,5 +443,5 @@
     return errs;
   }
 
-  G.Match = { simGame, buildRotation, checkGame };
+  G.Match = { simGame, createGame, buildRotation, checkGame };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

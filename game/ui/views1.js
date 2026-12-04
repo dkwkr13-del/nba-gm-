@@ -32,6 +32,7 @@
     const coach = w.coaches[t.coachId];
     return `${UI.head(`${t.name}`, `${esc(t.division)} · ${esc(t.conf)} ${rank}위 · 감독 ${coach ? esc(coach.name) : '공석'} · 구단 방향 ${G.AI.label(t.strategy)}`)}
       ${UI.briefing ? UI.briefing(w) : ''}
+      ${UI.homeDash ? UI.homeDash(w) : ''}
       ${w.gm.fired ? `<div class="callout bad">경질되었습니다. <button class="btn sm" data-a="nav" data-v="career">GM 커리어에서 새 구단 선택</button></div>` : ''}
       ${probs.length && ['preseason', 'freeagency'].includes(w.phase) ? `<div class="callout warn">${probs.map(esc).join('<br>')}</div>` : ''}
       <div class="kpis">
@@ -52,9 +53,9 @@
           ${upcoming.length ? `<p class="note">다음 경기</p><div class="tw"><table><tbody>${upcoming.map(s => `<tr><td>${G.Season.dateOf(w, s.day)}</td><td>${s.home === w.userTid ? 'vs' : '@'} ${UI.abbr(s.home === w.userTid ? s.away : s.home)}</td><td>${UI.record(s.home === w.userTid ? s.away : s.home)}</td></tr>`).join('')}</tbody></table></div>` : `<p class="note">${esc(G.Game.PHASE_KO[w.phase] || '')} 단계 — 예정된 정규시즌 경기 없음</p>`}
         </section>
         ${lockerPanel(w)}
-        <section class="panel"><header><h3>부상자</h3><button class="btn sm" data-a="nav" data-v="health">건강</button></header>
+        ${UI.homeDash && UI.homeDash(w) ? '' : `<section class="panel"><header><h3>부상자</h3><button class="btn sm" data-a="nav" data-v="health">건강</button></header>
           ${injured.length ? injured.map(p => `<div class="row">${UI.pname(p)}<span class="chip bad">${esc(p.injury.desc)}</span><span class="note">${p.injury.estDays != null ? `의료진 예상 ~${p.injury.estDays}일` : /시즌 아웃/.test(p.injury.desc || '') ? '시즌 아웃' : `남은 기간 약 ${p.injury.days}일`}</span></div>`).join('') : '<p class="note">부상자 없음</p>'}
-        </section>
+        </section>`}
       </div>`;
   };
   UI.moodChip = p => { const m = p.morale == null ? 60 : p.morale; const tip = p.mood ? `역할 ${p.mood.role.toFixed(0)} · 성적 ${p.mood.win.toFixed(0)} · 계약 ${p.mood.contract.toFixed(0)} · 약속 ${(p.mood.promise || 0).toFixed(0)}` : ''; return `<span class="chip ${m < 35 ? 'bad' : m < 50 ? 'warn' : m >= 72 ? 'good' : ''}" title="${esc(tip)}">${m}</span>${p.tradeRequest ? ' <span class="chip bad">트레이드 요청</span>' : ''}`; };

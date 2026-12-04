@@ -1985,6 +1985,44 @@ test('Press consequences (v0.34): a shrug about the star hurts his trust and cou
   return `star promise ${pr0.toFixed(1)}→${star.mood.promise.toFixed(1)}; FA factor media80 ${hi.toFixed(3)} / media20 ${lo.toFixed(3)}; agency ${ag0}→${G.FA.agencyRel(w, star, u)}`;
 });
 
+test('Game center (v0.35): a stepped game equals simGame bit for bit; our games carry a score flow + key plays (latest 12 kept); live game: timeouts, plan change, recorded once like any game', () => {
+  const a = newWorld('live1'), b = newWorld('live1');
+  const tids = Object.keys(a.teams);
+  for (let i = 0; i < 6; i++) {
+    const h = tids[i], v = tids[i + 9];
+    const g1 = G.Match.simGame(a, h, v, { gid: 'x' + i });
+    const L = G.Match.createGame(b, h, v, { gid: 'x' + i, log: true }); let n = 0; while (L.tick()) { if (++n % 17 === 0) L.state(); }
+    const g2 = L.result();
+    assert(JSON.stringify([g1.hs, g1.as, g1.box, g1.quarters]) === JSON.stringify([g2.hs, g2.as, g2.box, g2.quarters]), 'stepped game differs (game ' + i + ')');
+    const last = g2.flow[g2.flow.length - 1]; assert(last[1] === g2.hs && last[2] === g2.as, 'flow does not end at the final score');
+    assert(g2.plays.some(e => e.k === 'period'), 'no period marks in plays');
+  }
+  // season: our games keep a log, pruned to 12
+  const w = newWorld('live2'); startSeason(w); const u = w.userTid;
+  G.Game.advance(w, { days: 40 });
+  const ours = Object.values(w.games).filter(g => g.home === u || g.away === u);
+  const withFlow = ours.filter(g => g.flow);
+  assert(ours.length >= 15 && withFlow.length === 12, `log pruning wrong: ${withFlow.length} of ${ours.length}`);
+  assert(Object.values(w.games).filter(g => g.flow && g.home !== u && g.away !== u).length === 0, 'non-user game logged');
+  // live game
+  let guard = 0; while (!G.Season.todayUserGame(w) && guard++ < 10) G.Game.advance(w, { days: 1 });
+  const s = G.Season.todayUserGame(w); assert(s, 'no user game day found');
+  const r = G.Season.startLive(w); assert(r.ok, r.error); const Lv = r.live, us = Lv.us;
+  for (let i = 0; i < 40; i++) Lv.game.tick();
+  const st0 = Lv.game.state(), e0 = st0.onFloor[us].reduce((x, p) => x + p.energy, 0);
+  const t1 = Lv.game.timeout(us, 'pressure'); assert(t1.ok && t1.left === st0.timeouts[us] - 1, 'timeout not counted');
+  const st1 = Lv.game.state(); assert(st1.adj[us] === 'pressure' && st1.onFloor[us].reduce((x, p) => x + p.energy, 0) >= e0, 'timeout effects missing');
+  assert(!Lv.game.timeout(us, 'bogus').ok, 'bad plan accepted');
+  const w0 = (w.standingsCache[u] || { w: 0, l: 0 }); const gp0 = w0.w + w0.l;
+  const res = G.Season.finishLive(w, Lv);
+  assert(s.played && res && res.live && res.flow && res.plays.some(e => e.k === 'to'), 'live game not recorded with its log');
+  assert(w.standingsCache[u].w + w.standingsCache[u].l === gp0 + 1, 'standings not updated once');
+  assert(G.Season.finishLive(w, Lv) === res, 'finishLive not idempotent');
+  const day = w.day; G.Game.advance(w, { days: 1 }); assert(w.day === day + 1 && w.standingsCache[u].w + w.standingsCache[u].l === gp0 + 1, 'live game replayed by the day sim');
+  for (let i = 0; i < 8; i++) Lv.game.timeout(us, null);
+  return `6 stepped games identical; ${withFlow.length}/${ours.length} of our games keep a log; live ${res.hs}-${res.as} with ${res.plays.filter(e => e.k === 'to').length} timeout mark(s)`;
+});
+
 let pass = 0;
 for (const r of results) { console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}  (${r.ms}ms)${r.info ? '\n      ' + r.info : ''}`); if (r.ok) pass++; }
 console.log(`\n${pass}/${results.length} passed`);
