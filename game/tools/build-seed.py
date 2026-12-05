@@ -307,14 +307,32 @@ RCBY = {p['id']: p for p in (RC['players'].values() if isinstance(RC['players'],
 GLGDIR = sys.argv[4] if len(sys.argv) > 4 else None
 _glc, nglmatch = {}, [0, 0]
 def _nk(x): return re.sub(r'[^a-z]', '', unicodedata.normalize('NFKD', x).encode('ascii', 'ignore').decode().lower())
+def _nparts(x):
+    w = [t for t in re.sub(r"[^a-z ]", "", unicodedata.normalize('NFKD', x.replace(' G-League Stats', '')).encode('ascii', 'ignore').decode().lower()).split() if t not in ('jr', 'sr', 'ii', 'iii', 'iv')]
+    return (w[0] if w else ''), (w[-1] if w else '')
+def _same(a, b):
+    """Same person: same last name and one first name a prefix of the other (Nic/Nicolas, Svi/Sviatoslav, Jr. dropped)."""
+    (fa, la), (fb, lb) = _nparts(a), _nparts(b)
+    return la == lb and fa and fb and (fa.startswith(fb) or fb.startswith(fa))
+_glidx = None
 def glg(p):
-    """G League games per season for this player, only when the BBR G League page under his id is really him."""
+    """G League games per season for this player. The page under his own id is used only if it is really him;
+    BBR G League ids do not always follow NBA ids (Jabari Walker is walkeja02d), so otherwise the fetched pages are
+    searched by exact name."""
+    global _glidx
     if p['bbr'] in _glc: return _glc[p['bbr']]
     r = {}
     if GLGDIR:
+        if _glidx is None:
+            _glidx = {}
+            for f in os.listdir(GLGDIR):
+                nm, g = gamelog.gleague_games(os.path.join(GLGDIR, f))
+                if nm and g: _glidx.setdefault(_nk(nm.replace(' G-League Stats', '')), []).append(g)
         nm, r = gamelog.gleague_games(os.path.join(GLGDIR, p['bbr'] + '.html'))
-        if r and not (nm and _nk(nm.replace(' G-League Stats', '')) == _nk(p['name'])):
-            nglmatch[1] += 1; print('  G League page name mismatch', p['bbr'], nm, '!=', p['name']); r = {}
+        if r and not (nm and _same(nm, p['name'])):
+            alt = _glidx.get(_nk(p['name']), [])
+            if len(alt) == 1: r = alt[0]; nglmatch[0] += 1; print('  G League page by name', p['name'], '(own id is', nm, ')')
+            else: nglmatch[1] += 1; print('  G League page name mismatch', p['bbr'], nm, '!=', p['name']); r = {}
         elif r: nglmatch[0] += 1
     _glc[p['bbr']] = r; return r
 nlog, nmiss = 0, 0
