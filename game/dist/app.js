@@ -1480,6 +1480,9 @@
   // kept its rotation plays better than its talent says, most of all early in the season (design value: a full-
   // continuity team vs a brand-new one ≈ +2 points a game at the start, half of that from mid-season on).
   const CHEM_EDGE = 0.012;
+  // v0.52 playoff home court: real 2016-25 playoff games (BBR, bubble and restricted-crowd 2020-21 left out, 666 games)
+  // home teams won 60.8% by +4.8; with the regular-season edge the game gave 56.7% / +2.1. 0.016 gives 61.1% / +3.9.
+  const PO_HOME_EDGE = 0.016;
   const PACE_BASE = 14.6, PNR_SHARE = 0.22, OPEN_LOOK = 0.03, SPACING = 0.0012, SPACE0 = 57.5, PASS0 = 67.5; // league means of the floor-mates' three rating and of passers' passing
   const FAST_SHARE = 0.7, FAST_RIM = 0.08, FAST_OTHER = 0.03, FT_OREB = 0.13, TEAM_REB = 0.11; // v0.50 back-to-back fatigue (calibrated to real −2.7 points) // v0.49 calibration (see createGame)
 
@@ -1647,7 +1650,7 @@
     // - score effects also squeeze real strength gaps, so the stronger rotation (minutes-weighted OVR) keeps a small
     //   edge (0.0018 per OVR point): team margin spread stays ~5.3 (real 4.0~5.9) and records track strength
     //   (first/second-half win% correlation ~0.73, real 0.63~0.79).
-    const homeAdv = opts.neutral ? 0 : HOME_EDGE;
+    const homeAdv = opts.neutral ? 0 : opts.playoffs ? PO_HOME_EDGE : HOME_EDGE;
     // v0.50 back-to-backs: a team that also played yesterday starts a little tired and shoots a little worse.
     // Real 2023-25 (BBR schedules): second night vs a rested team costs −2.6~−2.9 points against expectation.
     const tired = opts.tired || { [homeTid]: playedYesterday(world, homeTid), [awayTid]: playedYesterday(world, awayTid) };

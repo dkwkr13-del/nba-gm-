@@ -1811,7 +1811,11 @@ test('Long-run balance (v0.52): a team never sells a player below 70% of what a 
   G.Game.startRegularSeason(w);
   let d = 0, n = 0; for (let i = 0; i < 200; i++) { const g1 = G.Match.simGame(w, hi, lo, { gid: 'C' + i, tired: {} }), g0 = G.Match.simGame(w, hi, lo, { gid: 'C' + i, tired: {}, noChem: true }); d += (g1.hs - g1.as) - (g0.hs - g0.as); n++; }
   assert(d / n > 0.2 && d / n < 3, `continuity edge ${hi} ${(c.map[hi] * 100).toFixed(0)}% vs ${lo} ${(c.map[lo] * 100).toFixed(0)}%: ${(d / n).toFixed(2)} pts`);
-  return `${p.x.name}: own ${p.o.toFixed(3)} / contender ${p.m.toFixed(3)} / outgoing ${ev.outVal.toFixed(3)}, delta ${ev.delta.toFixed(3)}; continuity mean ${(c.mean * 100).toFixed(0)}%, ${hi} ${(c.map[hi] * 100).toFixed(0)}% vs ${lo} ${(c.map[lo] * 100).toFixed(0)}% → ${(d / n).toFixed(2)} pts`;
+  // playoff home court (real 2016-25 playoffs: home 60.8%, +4.8): same games at home vs neutral, playoffs vs regular season
+  const ts = Object.keys(w.teams); const edge = po => { let x = 0, k = 0; for (let i = 0; i < 900; i++) { const a = ts[i % 30], b = ts[(i * 7 + 3) % 30]; if (a === b) continue; const h = G.Match.simGame(w, a, b, { gid: 'H' + i, tired: {}, playoffs: po }), n0 = G.Match.simGame(w, a, b, { gid: 'H' + i, tired: {}, playoffs: po, neutral: true }); x += (h.hs - h.as) - (n0.hs - n0.as); k++; } return x / k; };
+  const eR = edge(false), eP = edge(true);
+  assert(eP > eR && eP > 2.5 && eP < 7, `home edge regular ${eR.toFixed(2)} / playoffs ${eP.toFixed(2)}`);
+  return `home edge regular ${eR.toFixed(2)} / playoffs ${eP.toFixed(2)} pts; ${p.x.name}: own ${p.o.toFixed(3)} / contender ${p.m.toFixed(3)} / outgoing ${ev.outVal.toFixed(3)}, delta ${ev.delta.toFixed(3)}; continuity mean ${(c.mean * 100).toFixed(0)}%, ${hi} ${(c.map[hi] * 100).toFixed(0)}% vs ${lo} ${(c.map[lo] * 100).toFixed(0)}% → ${(d / n).toFixed(2)} pts`;
 });
 
 for (const t of asyncTests) { const t0 = Date.now(); try { const info = await t.fn(); results.push({ name: t.name, ok: true, info: info || '', ms: Date.now() - t0 }); } catch (e) { results.push({ name: t.name, ok: false, info: e.message, ms: Date.now() - t0 }); } }
