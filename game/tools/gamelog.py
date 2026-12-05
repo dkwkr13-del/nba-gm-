@@ -20,3 +20,21 @@ def parse(path):
         rows.append({'date': cells['date'], 'g': int(cells['team_game_num_season'] or 0), 'team': cells.get('team_name_abbr'),
                      'status': label or ('played' if mp else 'unknown'), 'mp': mp})
     return rows
+
+def gleague_games(path):
+    """G League games per season (end year) from a BBR G League player page: Tip-Off Tournament + regular season.
+    Returns (name, {year: games}) or (None, {}) for a missing page."""
+    import os
+    if not os.path.exists(path) or os.path.getsize(path) == 0: return None, {}
+    t = open(path, encoding='utf-8', errors='replace').read().replace('<!--', '').replace('-->', '')
+    name = re.search(r'<h1[^>]*>\s*<span>([^<]+)</span>', t)
+    out = {}
+    for tbl in ('nbdl_totals-sc', 'nbdl_totals-reg'):
+        i = t.find('id="' + tbl + '"')
+        if i < 0: continue
+        for m in re.finditer(r'<tr[^>]*>(.*?)</tr>', t[i:t.find('</table>', i)], re.S):
+            c = dict((k, re.sub(r'<[^>]+>', '', v).strip()) for k, v in re.findall(r'data-stat="([a-z_0-9]+)"[^>]*>(.*?)</t[dh]>', m.group(1), re.S))
+            s = c.get('season', '')
+            if re.match(r'^\d{4}-\d{2}$', s) and c.get('g', '').isdigit():
+                y = int(s[:4]) + 1; out[y] = out.get(y, 0) + int(c['g'])
+    return (html.unescape(name.group(1)) if name else None), out

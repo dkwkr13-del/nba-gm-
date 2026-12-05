@@ -304,6 +304,19 @@ print('pick deals', {k: len(v) for k, v in deals.items()}, [g['order'] for g in 
 # one or two games he missed are counted as absences.
 RC = json.loads(re.search(r'G\.REAL_CAREERS=(\{.*\});\}\)', open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'real-careers.js'), encoding='utf-8').read(), re.S).group(1))
 RCBY = {p['id']: p for p in (RC['players'].values() if isinstance(RC['players'], dict) else RC['players'])}
+GLGDIR = sys.argv[4] if len(sys.argv) > 4 else None
+_glc, nglmatch = {}, [0, 0]
+def _nk(x): return re.sub(r'[^a-z]', '', unicodedata.normalize('NFKD', x).encode('ascii', 'ignore').decode().lower())
+def glg(p):
+    """G League games per season for this player, only when the BBR G League page under his id is really him."""
+    if p['bbr'] in _glc: return _glc[p['bbr']]
+    r = {}
+    if GLGDIR:
+        nm, r = gamelog.gleague_games(os.path.join(GLGDIR, p['bbr'] + '.html'))
+        if r and not (nm and _nk(nm.replace(' G-League Stats', '')) == _nk(p['name'])):
+            nglmatch[1] += 1; print('  G League page name mismatch', p['bbr'], nm, '!=', p['name']); r = {}
+        elif r: nglmatch[0] += 1
+    _glc[p['bbr']] = r; return r
 nlog, nmiss = 0, 0
 for t in teams:
     for p in t['players']:
@@ -320,7 +333,12 @@ for t in teams:
             if log:
                 a['logs'] += 1; nlog += 1
                 a['played'] += sum(1 for x in log if x['status'] == 'played')
-                a['out'] += sum(1 for x in log if x['status'] in ('Did Not Dress', 'Inactive'))
+                ina = sum(1 for x in log if x['status'] == 'Inactive')
+                # v0.46: Inactive also covers G League assignments. Each G League game he played that season stands for one
+                # Inactive NBA game that was an assignment, not an injury (count-based: BBR has no assignment dates).
+                gl = min(ina, glg(p).get(y, 0))
+                a['out'] += sum(1 for x in log if x['status'] == 'Did Not Dress') + ina - gl
+                if gl: a['gleague'] = a.get('gleague', 0) + gl
                 a['dnp'] += sum(1 for x in log if x['status'] == 'Did Not Play')
                 a['other'] += sum(1 for x in log if x['status'] in ('Not With Team', 'Player Suspended'))
             elif gp >= 80: a['played'] += gp; a['out'] += 82 - gp
@@ -328,6 +346,7 @@ for t in teams:
         if a and a['played']: p['avail'] = a
 ok = [p['avail'] for t in teams for p in t['players'] if p.get('avail') and p['avail']['min'] / max(1, p['avail']['played']) >= 24]
 AVAIL_CENTER = round(sum(a['out'] / (a['out'] + a['played']) for a in ok) / max(1, len(ok)), 4)
+print('G League pages matched', nglmatch[0], 'rejected', nglmatch[1], 'assignment games removed', sum(p['avail'].get('gleague', 0) for t in teams for p in t['players'] if p.get('avail')))
 print('availability: logs', nlog, 'players', sum(1 for t in teams for p in t['players'] if p.get('avail')), 'missing logs', nmiss, 'starter mean miss rate', AVAIL_CENTER)
 
 data = {

@@ -138,7 +138,7 @@
   function realAvailability(pl) {
     const a = pl.avail; if (!a || !a.played) return null;
     const mpg = a.min / a.played;
-    return { gp: a.played, games: a.played + a.out, out: a.out, dnp: a.dnp, other: a.other, seasons: a.seasons, mpg: Math.round(mpg * 10) / 10,
+    return { gp: a.played, games: a.played + a.out, out: a.out, dnp: a.dnp, other: a.other, gleague: a.gleague || 0, seasons: a.seasons, mpg: Math.round(mpg * 10) / 10,
       w: (mpg >= 20 ? 1 : mpg >= 10 ? 0.7 : 0.4) * Math.min(1, a.seasons / 3) };
   }
 

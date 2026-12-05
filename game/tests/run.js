@@ -1704,6 +1704,19 @@ test('Real data instead of estimates (v0.45): absences from BBR game logs (coach
   return `${av.length} players with game-log availability (center ${G.SEED.availCenter}); ${benchy.length} DNP-heavy bench players kept healthy; Sharpe ${sh.injury.days}d (${sh.injury.missedReal} missed by ${sh.injury.missedTo}); Beal ${be.injury.days}d open-ended; prone mean ${mean.toFixed(3)}`;
 });
 
+test('G League assignments are not injury absences (v0.46): Inactive games matched by G League games played that season are removed from absences', () => {
+  const w = G.Game.newGame({ seed: 's46', userTid: 'TOR', mode: 'real' });
+  const by = n => Object.values(w.players).find(p => p.name === n);
+  const mi = by('Leonard Miller');
+  assert(mi && mi.realAvail && mi.realAvail.gleague >= 40 && mi.realAvail.out <= 30, 'Miller assignments removed ' + JSON.stringify(mi && mi.realAvail));
+  assert(G.Players.durabilityRating(mi) >= 55, 'Miller no longer rated fragile: ' + G.Players.durabilityRating(mi));
+  const gl = Object.values(w.players).filter(p => p.realAvail && p.realAvail.gleague);
+  assert(gl.length >= 10 && gl.every(p => p.realAvail.games === p.realAvail.gp + p.realAvail.out), 'G League-adjusted players ' + gl.length);
+  const mean = Object.values(w.players).filter(p => p.tid).reduce((a, p, _, arr) => a + p.hidden.injuryProne / arr.length, 0);
+  assert(mean > 0.94 && mean < 1.06, 'league mean proneness ' + mean.toFixed(3));
+  return `${gl.length} players with G League assignments removed (${gl.reduce((a, p) => a + p.realAvail.gleague, 0)} games); Miller out ${mi.realAvail.out}/${mi.realAvail.games}, durability ${G.Players.durabilityRating(mi)}; prone mean ${mean.toFixed(3)}`;
+});
+
 for (const t of asyncTests) { const t0 = Date.now(); try { const info = await t.fn(); results.push({ name: t.name, ok: true, info: info || '', ms: Date.now() - t0 }); } catch (e) { results.push({ name: t.name, ok: false, info: e.message, ms: Date.now() - t0 }); } }
 
 test('FA process: interest → meeting (pitch fit, priorities revealed) → moratorium verbal deal → signing at day 6; withdrawal costs agency trust; reneging for a better offer', () => {
