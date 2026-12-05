@@ -1717,6 +1717,17 @@ test('G League assignments are not injury absences (v0.46): Inactive games match
   return `${gl.length} players with G League assignments removed (${gl.reduce((a, p) => a + p.realAvail.gleague, 0)} games); Miller out ${mi.realAvail.out}/${mi.realAvail.games}, durability ${G.Players.durabilityRating(mi)}; prone mean ${mean.toFixed(3)}`;
 });
 
+test('Title-parity probe (v0.47): distinct champions, most titles and longest streak counted from a champions list; saved 8-seed results stay inside the balance ranges', () => {
+  const { titles } = require('../tools/parity-probe.js');
+  const t = titles(['A', 'A', 'B', 'A', 'A', 'A', 'C']);
+  assert(t.distinct === 3 && t.maxTitles === 5 && t.longestStreak === 3, 'titles ' + JSON.stringify(t));
+  const fs = require('fs'), P = JSON.parse(fs.readFileSync(require('path').join(__dirname, '../reports/parity.json'), 'utf8'));
+  const r = Object.values(P.results), mean = k => r.reduce((a, x) => a + x[k], 0) / r.length;
+  assert(r.length >= 8 && r.every(x => x.champs.length === P.seasons), 'probe seeds ' + r.length);
+  assert(mean('distinct') >= 10 && mean('distinct') <= 18 && mean('maxTitles') >= 3 && mean('longestStreak') <= 4, 'parity in range');
+  return `${r.length} seeds × ${P.seasons} (v${P.version}): distinct ${mean('distinct').toFixed(2)}, most titles ${mean('maxTitles').toFixed(2)}, streak ${mean('longestStreak').toFixed(2)}`;
+});
+
 for (const t of asyncTests) { const t0 = Date.now(); try { const info = await t.fn(); results.push({ name: t.name, ok: true, info: info || '', ms: Date.now() - t0 }); } catch (e) { results.push({ name: t.name, ok: false, info: e.message, ms: Date.now() - t0 }); } }
 
 test('FA process: interest → meeting (pitch fit, priorities revealed) → moratorium verbal deal → signing at day 6; withdrawal costs agency trust; reneging for a better offer', () => {

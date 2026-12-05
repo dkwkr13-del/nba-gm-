@@ -7,6 +7,13 @@ const out = process.argv[3] || path.join(__dirname, '../reports/balance.md');
 const J = JSON.parse(fs.readFileSync(file, 'utf8'));
 const A = J.results.map(r => r.analysis), R = J.results.map(r => r.rows);
 const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+// v0.47: title metrics from the larger parity probe (tools/parity-probe.js, 8 seeds) when present. 3 seeds alone swing by
+// ±2~3 distinct champions, which is wider than the gap the range is meant to catch.
+const PF = path.join(path.dirname(out), 'parity.json');
+const P = fs.existsSync(PF) ? JSON.parse(fs.readFileSync(PF, 'utf8')) : null;
+const PR = P ? Object.values(P.results) : null;
+const sd = a => Math.sqrt(a.reduce((x, y) => x + (y - mean(a)) ** 2, 0) / Math.max(1, a.length - 1));
+const title = (k, ak) => PR ? mean(PR.map(x => x[k])) : mean(A.map(a => a[ak]));
 const perRow = k => mean(R.map(rows => mean(rows.map(x => x[k] || 0))));
 const M = [
   ['평균 득점(PPG)', perRow('ppg'), [108, 117], '2020~25 실제 약 111~115'],
@@ -14,9 +21,9 @@ const M = [
   ['최고 승률 팀 승수', perRow('topWins'), [57, 68], '대체로 60승 안팎'],
   ['최저 승률 팀 승수', perRow('botWins'), [10, 24], '대체로 15~20승'],
   ['평균 나이(로스터)', perRow('avgAge'), [25.5, 27.5], '약 26~27세'],
-  ['30시즌 우승 구단 수', mean(A.map(a => a.distinctChampions)), [10, 18], '1996~2025 13곳'],
-  ['30시즌 최다 우승', mean(A.map(a => a.maxTitles)), [3, 7], 'LAL 6회'],
-  ['최장 연속 우승', mean(A.map(a => a.longestStreak)), [1, 4], '3연패(CHI·LAL)'],
+  ['30시즌 우승 구단 수', title('distinct', 'distinctChampions'), [10, 18], '1996~2025 13곳'],
+  ['30시즌 최다 우승', title('maxTitles', 'maxTitles'), [3, 7], 'LAL 6회'],
+  ['최장 연속 우승', title('longestStreak', 'longestStreak'), [1, 4], '3연패(CHI·LAL)'],
   ['시즌당 트레이드', perRow('trades'), [25, 70], '연간 약 40~60건(드래프트·오프시즌 포함)'],
   ['시즌당 3구단 이상 트레이드', perRow('multi'), [2, 10], '연간 수 건'],
   ['연간 로스터 이동률', perRow('turnoverYear'), [0.3, 0.5], '선수의 약 1/3 이상이 매년 소속이 바뀜'],
@@ -29,6 +36,7 @@ const md = [`# 밸런스 종합 리포트 (${J.seasons}시즌 × ${J.seeds.lengt
   '실제 NBA 기준 범위는 기억에 기반한 근사치입니다(정확한 통계 집계가 아님). 범위를 벗어나면 "조정 대상"으로 표시합니다.', '',
   '| 지표 | 게임 | 기준 범위 | 실제 참고 | 판정 |', '|---|---|---|---|---|',
   ...rows.map(r => `| ${r.k} | ${f(r.v)} | ${r.lo}~${r.hi} | ${r.ref} | ${r.ok ? '정상' : `조정 대상(${r.dir})`} |`), '',
-  `정상 ${rows.filter(r => r.ok).length}/${rows.length}`, ''].join('\n');
+  `정상 ${rows.filter(r => r.ok).length}/${rows.length}`, '',
+  ...(PR ? [`우승 관련 3개 지표(우승 구단 수·최다 우승·최장 연속)는 우승 전용 프로브 ${PR.length}시드 × ${P.seasons}시즌(버전 ${P.version}) 평균. 우승 구단 수 시드별 ${PR.map(x => x.distinct).join('·')}, 표준편차 ${sd(PR.map(x => x.distinct)).toFixed(2)}. 장기 테스트 ${A.length}시드만의 값은 ${f(mean(A.map(a => a.distinctChampions)))}.`, ''] : [])].join('\n');
 fs.writeFileSync(out, md);
 console.log(md);
