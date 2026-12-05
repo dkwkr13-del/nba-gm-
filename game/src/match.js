@@ -73,8 +73,9 @@
     const bench = pool;
     const playoffs = !!opts.playoffs;
     const tight = opts.adj && opts.adj[tid] === 'tighten';
-    const depth = clamp((coach.depth || 9) - (playoffs ? 1 : 0) - (tight ? 1 : 0), 7, 11);
-    const sTargets = [35, 34, 33, 32, 30].map(m => m + (playoffs ? 2.5 : 0) + (tight ? 1.5 : 0));
+    const __K = globalThis.__PO || {};
+    const depth = clamp((coach.depth || 9) - (playoffs ? (__K.depth ?? 1) : 0) - (tight ? 1 : 0), 7, 11);
+    const sTargets = [35, 34, 33, 32, 30].map(m => m + (playoffs ? (__K.star ?? 2.5) : 0) + (tight ? 1.5 : 0));
     const bTargets = [25, 21, 17, 13, 9, 6, 4, 2];
     const order = starters.concat(bench);
     order.forEach((x, i) => {
@@ -122,7 +123,7 @@
     let gameTime = 0; // elapsed seconds
     const totalTime = 4 * Q_SEC;
 
-    const homeAdv = opts.neutral ? 0 : 0.011;
+    const homeAdv = opts.neutral ? 0 : (opts.playoffs && (globalThis.__PO || {}).home != null ? globalThis.__PO.home : 0.011);
 
     function addMinutes(sec) {
       for (const S of sides) for (const x of S.onFloor) { x.played += sec; x.s.min += sec; x.energy = Math.max(0.35, x.energy - sec * (0.00042 * (1.45 - x.sta / 100))); x.p.hidden.load += sec / 60 * 0.08; }
