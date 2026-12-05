@@ -3030,7 +3030,7 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
   // ---- playoff series adjustments (v0.29)
   const ADJUST = { double: '스타 더블팀', slow: '템포 늦추기', pressure: '압박 수비', small: '스몰 라인업', hack: '핵어(약한 자유투 파울)', tighten: '로테이션 축소' };
   function aiAdjust(world, s, tid, opp, lost) {
-    const cur = s.adj[tid] || null; if (globalThis.__NOADJ) return null;
+    const cur = s.adj[tid] || null;
     if (!lost) return cur; // winning plan stays
     const coach = world.coaches[world.teams[tid].coachId] || { quality: 55 };
     const ov = id => G.Scouting.obsOvr(world, tid, world.players[id]);
