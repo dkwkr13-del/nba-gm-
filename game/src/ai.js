@@ -49,7 +49,7 @@
     const rng = G.rngOf(world);
     if (world.phase !== 'regular') return;
     if (world.day <= world.calendar.tradeDeadline) {
-      if (rng.chance(world.day > world.calendar.tradeDeadline - 10 ? 0.9 : 0.6)) G.Trade.aiMarket(world, world.day > world.calendar.tradeDeadline - 10 ? 5 : 3); // v0.24 balance: real volume ≈ 40–60 trades/yr
+      if (rng.chance(world.day > world.calendar.tradeDeadline - 10 ? 0.9 : 0.6)) G.Trade.aiMarket(world, world.day > world.calendar.tradeDeadline - 10 ? 20 : 12); // v0.52: ×4 attempts — with the resale floor only fair deals pass; real in-season trades 17/27/24 in 2023-25 (BBR), game ~22
       if (rng.chance(0.03 * (G.Profile ? G.Profile.callMult(world) : 1)) && !Object.values(world.trades).some(t => t.status === 'awaiting-user')) G.Trade.aiOfferToUser(world);
     }
     if (world.day % 20 === 10) for (const tid of Object.keys(world.teams)) assessStrategy(world, tid);
