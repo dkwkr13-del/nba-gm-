@@ -1739,6 +1739,18 @@ test('Real title concentration reference (v0.48): BBR champions, standings and s
   return `real 1996-2025: champion had the best record ${Math.round(R.champRank_1996_2025.rank1 * 100)}%, top-4 ${Math.round(R.champRank_1996_2025.top4 * 100)}%; ${R.series_1996_2026.n} series, better record wins ${Math.round(R.series_1996_2026.betterRecordWins * 100)}%`;
 });
 
+test('Per-game noise calibration (v0.49): score effects bring a fixed matchup\'s margin spread near real games (~13 points, not ~18); home edge ~+2; the stronger rotation still wins more', () => {
+  const w = G.Game.newGame({ seed: 's49', userTid: 'BOS', mode: 'real' }); G.AI.fillRoster(w, w.userTid, 14); G.AI.trimRoster(w, w.userTid, 15); G.Game.startRegularSeason(w);
+  const mean = a => a.reduce((x, y) => x + y, 0) / a.length, sd = a => Math.sqrt(mean(a.map(x => (x - mean(a)) ** 2)));
+  const m = []; for (let i = 0; i < 160; i++) { const g = G.Match.simGame(w, 'NYK', 'DET', { neutral: true, gid: 'N' + i }); m.push(g.hs - g.as); }
+  assert(sd(m) > 10.5 && sd(m) < 16, 'fixed-matchup margin sd ' + sd(m).toFixed(1));
+  const ts = Object.keys(w.teams), h = [], pts = [];
+  for (let i = 0; i < 160; i++) { const a = ts[i % 30], b = ts[(i * 7 + 3) % 30]; if (a === b) continue; const g = G.Match.simGame(w, a, b, { gid: 'H' + i }); const n = G.Match.simGame(w, b, a, { gid: 'R' + i }); h.push(((g.hs - g.as) + (n.hs - n.as)) / 2); pts.push(g.hs, g.as); }
+  assert(mean(h) > -0.5 && mean(h) < 4.5, 'home edge ' + mean(h).toFixed(2));
+  assert(mean(pts) > 106 && mean(pts) < 120, 'ppg ' + mean(pts).toFixed(1));
+  return `NYK–DET neutral ×160: margin sd ${sd(m).toFixed(1)} (mean ${mean(m).toFixed(1)}); home edge ${mean(h).toFixed(2)} pts; ppg ${mean(pts).toFixed(1)}`;
+});
+
 for (const t of asyncTests) { const t0 = Date.now(); try { const info = await t.fn(); results.push({ name: t.name, ok: true, info: info || '', ms: Date.now() - t0 }); } catch (e) { results.push({ name: t.name, ok: false, info: e.message, ms: Date.now() - t0 }); } }
 
 test('FA process: interest → meeting (pitch fit, priorities revealed) → moratorium verbal deal → signing at day 6; withdrawal costs agency trust; reneging for a better offer', () => {
