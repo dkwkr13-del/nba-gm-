@@ -123,6 +123,9 @@
     let gameTime = 0; // elapsed seconds
     const totalTime = 4 * Q_SEC;
 
+    // playoff edge: the stronger rotation (minutes-weighted OVR) gets a larger per-shot edge in the playoffs
+    const strOf = S => { let n = 0, d = 0; for (const x of S.players) { if (!x.target) continue; n += x.target * P.ovrOf(x.p.attrs); d += x.target; } return d ? n / d : 70; };
+    const poEdge = opts.playoffs && (globalThis.__PO || {}).elev ? (strOf(H) - strOf(A)) * globalThis.__PO.elev : 0;
     const homeAdv = opts.neutral ? 0 : (opts.playoffs && (globalThis.__PO || {}).home != null ? globalThis.__PO.home : 0.011);
 
     function addMinutes(sec) {
@@ -288,7 +291,7 @@
       foulP *= clamp(Math.pow(shooter.w.ftr / 0.26, 0.8), 0.45, 2.2);
       if (dbl) pMake -= 0.04; else if (D.adj === 'double' && kind === '3') pMake += 0.008; // help leaves shooters open
       if (O.adj === 'small' && kind === '3') pMake += 0.004;
-      pMake = clamp(pMake + ha + clutchAdj + siqAdj + (LT.off || 0) + (kind === '3' ? (LT.threeLine || 0) : 0), 0.12, 0.85); // league rules
+      pMake = clamp(pMake + ha + (oi === 0 ? poEdge : -poEdge) + clutchAdj + siqAdj + (LT.off || 0) + (kind === '3' ? (LT.threeLine || 0) : 0), 0.12, 0.85); // league rules
       const fouled = rng.chance(foulP);
       if (fouled) {
         const f = kind === 'rim' && rng.chance(0.5) ? agg(D).bestIntD : matchup;
