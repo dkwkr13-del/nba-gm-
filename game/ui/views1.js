@@ -177,7 +177,9 @@
         <td>${p.contract.type === 'twoway' ? `<button class="btn sm" data-a="convert-tw" data-id="${p.id}">정규 전환</button> ` : ''}<button class="btn sm ${(w.teams[tid].tradeBlock || []).includes(p.id) ? 'pri' : ''}" data-a="block" data-id="${p.id}">블록</button> <button class="btn sm" data-a="to-trade" data-id="${p.id}">트레이드</button> <button class="btn sm danger" data-a="ask-waive" data-id="${p.id}">방출</button></td></tr>`;
     }).join('');
     const head = `<thead><tr><th>이름</th><th>포지션</th><th class="n">나이</th><th>관측 OVR</th><th>잠재력 추정</th><th>아키타입</th><th class="n">G</th><th class="n">MIN</th><th class="n">PTS</th><th class="n">REB</th><th class="n">AST</th><th>계약</th><th>기분</th><th>상태</th><th></th></tr></thead>`;
-    return `${UI.head('로스터', `정규 ${rc.standard}/${CBA.maxStandard(w)} · 투웨이 ${rc.twoWay}/3 · 관측 OVR은 우리 스태프의 추정치(±는 불확실성)입니다. * 표시 계약은 연도별 금액이 추정값입니다.`)}
+    const ct = G.Match.continuity ? G.Match.continuity(w) : null;
+    const ctTxt = ct ? ` · 로스터 연속성 ${Math.round(ct.map[tid] * 100)}%(리그 평균 ${Math.round(ct.mean * 100)}%, ${Object.values(ct.map).filter(v => v > ct.map[tid]).length + 1}위 — 지난 시즌 출전 시간 중 남아 있는 선수 몫, 시즌 초반 경기력에 영향)` : '';
+    return `${UI.head('로스터', `정규 ${rc.standard}/${CBA.maxStandard(w)} · 투웨이 ${rc.twoWay}/3${ctTxt} · 관측 OVR은 우리 스태프의 추정치(±는 불확실성)입니다. * 표시 계약은 연도별 금액이 추정값입니다.`)}
       ${UI.rosterTop ? UI.rosterTop(w) : ''}
       ${S.confirm && S.confirm.kind === 'waive' ? waiveConfirm(w, S.confirm.pid) : ''}
       <section class="panel"><header><h3>정규 계약</h3></header><div class="tw"><table>${head}<tbody>${rows(std)}</tbody></table></div></section>

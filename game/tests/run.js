@@ -1794,6 +1794,26 @@ test('Half-court play (v0.51): pick-and-roll whose payoff follows the defensive 
   return `centre share of points vs drop ${(drop * 100).toFixed(1)}% / vs trap ${(trap * 100).toFixed(1)}%; AST/FGM ${(ast / fgm).toFixed(3)}; tags fast ${kinds.fast} ifoul ${kinds.ifoul} treb ${kinds.treb || 0} pnr ${kinds.pnr || 0}`;
 });
 
+test('Long-run balance (v0.52): a team never sells a player below 70% of what a contender would pay (resale floor), so rebuilders stop giving starters away for second-round picks; roster continuity from last season\'s minutes; a team that kept its rotation plays a little better, more so early in the season', () => {
+  const w = G.Game.newGame({ seed: 's52', userTid: 'BOS', mode: 'real' }); G.AI.fillRoster(w, w.userTid, 14); G.AI.trimRoster(w, w.userTid, 15);
+  // resale floor: make a team rebuild and offer its best positive-value starter for a single second-round pick
+  const S = 'DEN'; w.teams[S].strategy = 'rebuild'; // a rebuilding Denver values Jokić (31) at ~0.1, a contender at ~1.1
+  const p = w.teamRoster[S].map(id => w.players[id]).filter(x => x.contract.type !== 'twoway' && x.age >= 27).map(x => ({ x, m: G.Value.playerValue(w, S, x, { strategy: 'contend', taxAware: false }), o: G.Value.playerValue(w, S, x) })).filter(y => y.m > 0.1).sort((a, b) => (0.7 * b.m - b.o) - (0.7 * a.m - a.o))[0];
+  const pk = Object.values(w.picks).find(k => k.owner === 'MIL' && k.round === 2);
+  const t = G.Trade.newTrade(w, [S, 'MIL'], 'MIL'); G.Trade.addAsset(w, t, S, 'player', p.x.id, 'MIL'); G.Trade.addAsset(w, t, 'MIL', 'pick', pk.id, S);
+  const ev = G.Trade.evaluate(w, t, S);
+  assert(0.7 * p.m > p.o && ev.outVal >= 0.7 * p.m - 1e-9 && ev.outVal >= p.o - 1e-9, `outgoing valued at ${ev.outVal.toFixed(3)} (own ${p.o.toFixed(3)}, contender ${p.m.toFixed(3)})`);
+  assert(ev.delta < 0, 'a rebuilder does not give ' + p.x.name + ' away for a second-round pick');
+  // continuity
+  const c = G.Match.continuity(w);
+  assert(c.mean > 0.5 && c.mean < 0.9 && Object.values(c.map).every(v => v >= 0 && v <= 1), 'continuity ' + c.mean.toFixed(2));
+  const hi = Object.keys(c.map).sort((a, b) => c.map[b] - c.map[a])[0], lo = Object.keys(c.map).sort((a, b) => c.map[a] - c.map[b])[0];
+  G.Game.startRegularSeason(w);
+  let d = 0, n = 0; for (let i = 0; i < 200; i++) { const g1 = G.Match.simGame(w, hi, lo, { gid: 'C' + i, tired: {} }), g0 = G.Match.simGame(w, hi, lo, { gid: 'C' + i, tired: {}, noChem: true }); d += (g1.hs - g1.as) - (g0.hs - g0.as); n++; }
+  assert(d / n > 0.2 && d / n < 3, `continuity edge ${hi} ${(c.map[hi] * 100).toFixed(0)}% vs ${lo} ${(c.map[lo] * 100).toFixed(0)}%: ${(d / n).toFixed(2)} pts`);
+  return `${p.x.name}: own ${p.o.toFixed(3)} / contender ${p.m.toFixed(3)} / outgoing ${ev.outVal.toFixed(3)}, delta ${ev.delta.toFixed(3)}; continuity mean ${(c.mean * 100).toFixed(0)}%, ${hi} ${(c.map[hi] * 100).toFixed(0)}% vs ${lo} ${(c.map[lo] * 100).toFixed(0)}% → ${(d / n).toFixed(2)} pts`;
+});
+
 for (const t of asyncTests) { const t0 = Date.now(); try { const info = await t.fn(); results.push({ name: t.name, ok: true, info: info || '', ms: Date.now() - t0 }); } catch (e) { results.push({ name: t.name, ok: false, info: e.message, ms: Date.now() - t0 }); } }
 
 test('FA process: interest → meeting (pitch fit, priorities revealed) → moratorium verbal deal → signing at day 6; withdrawal costs agency trust; reneging for a better offer', () => {

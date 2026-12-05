@@ -53,6 +53,16 @@
     return G.Value.pickValue(world, tid, world.picks[assetId]);
   }
 
+  // v0.51+: a team does not give a player away below what the market would pay for him. Its own valuation can be low
+  // (a rebuilder weighs this season at 0.45), but he is still an asset it could sell to a contender; before this a
+  // rebuilder let a starter go for second-round picks, and contenders stacked stars (long-run best record 67.5 wins vs
+  // real 63.9). Negative-value contracts are unaffected (the floor only raises a value).
+  const RESALE = 0.7;
+  function resaleFloor(world, tid, p, own) {
+    if (!p || !RESALE) return own;
+    const mkt = G.Value.playerValue(world, tid, p, { strategy: 'contend', taxAware: false });
+    return Math.max(own, RESALE * mkt);
+  }
   // Team-specific evaluation. Returns {delta, inVal, outVal, notes}
   function evaluate(world, trade, tid) {
     let inVal = 0, outVal = 0;
@@ -62,7 +72,7 @@
       for (const id of a.players.concat(a.picks)) {
         const term = trade.terms && trade.terms[id];
         const val = term ? G.Value.pickValue(world, tid, { ...world.picks[id], protection: term.protection }) * 1.08 : assetValueFor(world, tid, id); // rollover chain keeps part of the value
-        if (from === tid) outVal += val;
+        if (from === tid) outVal += id.startsWith('P') ? resaleFloor(world, tid, world.players[id], val) : val;
         else if (trade.dest[id] === tid) inVal += val;
       }
       for (const id of a.swaps || []) {

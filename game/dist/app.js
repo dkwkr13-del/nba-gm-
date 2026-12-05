@@ -2,7 +2,7 @@
 (function (G) {
   'use strict';
   let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
-  const VERSION = { game: '0.51.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.52.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -1476,6 +1476,10 @@
   // v0.50 transition and rebounds: share of steals that become fast breaks, make-chance bonus on them, FT-miss offensive
   // rebound rate, share of rebounds credited to the team
   // v0.51 half-court play: pick-and-roll share and scheme effects, assisted-look bonus (zero-mean by shot kind), spacing
+  // v0.52 roster continuity ("chemistry"): share of last season's team minutes that are still on the roster. A team that
+  // kept its rotation plays better than its talent says, most of all early in the season (design value: a full-
+  // continuity team vs a brand-new one ≈ +2 points a game at the start, half of that from mid-season on).
+  const CHEM_EDGE = 0.012;
   const PACE_BASE = 14.6, PNR_SHARE = 0.22, OPEN_LOOK = 0.03, SPACING = 0.0012, SPACE0 = 57.5, PASS0 = 67.5; // league means of the floor-mates' three rating and of passers' passing
   const FAST_SHARE = 0.7, FAST_RIM = 0.08, FAST_OTHER = 0.03, FT_OREB = 0.13, TEAM_REB = 0.11; // v0.50 back-to-back fatigue (calibrated to real −2.7 points) // v0.49 calibration (see createGame)
 
@@ -1584,6 +1588,29 @@
     const y = m.get(world.day - 1); return !!(y && y.has(tid));
   }
   function eff(x) { return 0.9 + 0.1 * x.energy; }
+  // v0.52 continuity per team (no RNG), cached until the season or any roster move changes it
+  const CONT = new WeakMap();
+  function continuity(world) {
+    const key = world.season + '|' + (world.ledger ? world.ledger.length : 0) + '|' + Object.keys(world.teams).length;
+    const c = CONT.get(world); if (c && c.key === key) return c;
+    const prev = world.season - 1, tot = {}, kept = {};
+    for (const p of Object.values(world.players)) {
+      for (const r of p.stats || []) if (r.season === prev && !r.playoffs && r.min > 0) {
+        tot[r.tid] = (tot[r.tid] || 0) + r.min;
+        if (p.tid === r.tid && p.status !== 'retired') kept[r.tid] = (kept[r.tid] || 0) + r.min;
+      }
+    }
+    const map = {}; for (const t of Object.keys(world.teams)) map[t] = tot[t] ? (kept[t] || 0) / tot[t] : 0;
+    const vals = Object.values(map), mean = vals.reduce((a, b) => a + b, 0) / Math.max(1, vals.length);
+    const out = { key, map, mean }; CONT.set(world, out); return out;
+  }
+  function chemistryEdge(world, homeTid, awayTid, opts) {
+    if (opts.noChem || !world.players) return 0;
+    const c = continuity(world), st = world.standingsCache || {};
+    const gp = t => (st[t] ? st[t].w + st[t].l : 0);
+    const fade = t => opts.playoffs ? 0.5 : Math.max(0.5, 1 - gp(t) / 82);
+    return ((c.map[homeTid] - c.mean) * fade(homeTid) - (c.map[awayTid] - c.mean) * fade(awayTid)) * CHEM_EDGE;
+  }
 
   function simGame(world, homeTid, awayTid, opts = {}) { const g = createGame(world, homeTid, awayTid, opts); while (g.tick()) { } return g.result(); }
   // v0.35: the game is a resumable state machine. simGame runs it straight through (identical RNG order to the old loop);
@@ -1628,6 +1655,7 @@
     const b2bEdge = ((tired[homeTid] ? 1 : 0) - (tired[awayTid] ? 1 : 0)) * -B2B_EDGE;
     const strOf = S => { let n = 0, d = 0; for (const x of S.players) { if (!x.target) continue; n += x.target * P.ovrOf(x.p.attrs); d += x.target; } return d ? n / d : 70; };
     const talEdge = (strOf(H) - strOf(A)) * STRENGTH_EDGE;
+    const chemEdge = chemistryEdge(world, homeTid, awayTid, opts);
 
     function addMinutes(sec) {
       for (const S of sides) for (const x of S.onFloor) { x.played += sec; x.s.min += sec; x.energy = Math.max(0.35, x.energy - sec * (0.00042 * (1.45 - x.sta / 100))); x.p.hidden.load += sec / 60 * 0.08; }
@@ -1848,7 +1876,7 @@
       if (pnr) pMake += D.scheme === 'drop' ? (pnr.roll ? -0.02 : 0.025) : D.scheme === 'aggressive' ? (pnr.roll ? 0.03 : -0.015) : 0;
       if (dbl) pMake -= 0.04; else if (D.adj === 'double' && kind === '3') pMake += 0.008; // help leaves shooters open
       if (O.adj === 'small' && kind === '3') pMake += 0.004;
-      pMake = clamp(pMake + ha + (fast ? (kind === 'rim' ? FAST_RIM : FAST_OTHER) : 0) + (oi === 0 ? talEdge + b2bEdge : -talEdge - b2bEdge) - clamp((O.score - D.score) * SCORE_EFFECT, -0.05, 0.05) + clutchAdj + siqAdj + (LT.off || 0) + (kind === '3' ? (LT.threeLine || 0) : 0), 0.12, 0.85); // league rules
+      pMake = clamp(pMake + ha + (fast ? (kind === 'rim' ? FAST_RIM : FAST_OTHER) : 0) + (oi === 0 ? talEdge + b2bEdge + chemEdge : -talEdge - b2bEdge - chemEdge) - clamp((O.score - D.score) * SCORE_EFFECT, -0.05, 0.05) + clutchAdj + siqAdj + (LT.off || 0) + (kind === '3' ? (LT.threeLine || 0) : 0), 0.12, 0.85); // league rules
       const fouled = rng.chance(foulP);
       if (fouled) {
         const f = kind === 'rim' && rng.chance(0.5) ? agg(D).bestIntD : matchup;
@@ -2025,7 +2053,7 @@
     return errs;
   }
 
-  G.Match = { simGame, createGame, buildRotation, checkGame };
+  G.Match = { simGame, createGame, buildRotation, checkGame, continuity };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -3656,6 +3684,16 @@
     return G.Value.pickValue(world, tid, world.picks[assetId]);
   }
 
+  // v0.51+: a team does not give a player away below what the market would pay for him. Its own valuation can be low
+  // (a rebuilder weighs this season at 0.45), but he is still an asset it could sell to a contender; before this a
+  // rebuilder let a starter go for second-round picks, and contenders stacked stars (long-run best record 67.5 wins vs
+  // real 63.9). Negative-value contracts are unaffected (the floor only raises a value).
+  const RESALE = 0.7;
+  function resaleFloor(world, tid, p, own) {
+    if (!p || !RESALE) return own;
+    const mkt = G.Value.playerValue(world, tid, p, { strategy: 'contend', taxAware: false });
+    return Math.max(own, RESALE * mkt);
+  }
   // Team-specific evaluation. Returns {delta, inVal, outVal, notes}
   function evaluate(world, trade, tid) {
     let inVal = 0, outVal = 0;
@@ -3665,7 +3703,7 @@
       for (const id of a.players.concat(a.picks)) {
         const term = trade.terms && trade.terms[id];
         const val = term ? G.Value.pickValue(world, tid, { ...world.picks[id], protection: term.protection }) * 1.08 : assetValueFor(world, tid, id); // rollover chain keeps part of the value
-        if (from === tid) outVal += val;
+        if (from === tid) outVal += id.startsWith('P') ? resaleFloor(world, tid, world.players[id], val) : val;
         else if (trade.dest[id] === tid) inVal += val;
       }
       for (const id of a.swaps || []) {
@@ -10078,7 +10116,9 @@
         <td>${p.contract.type === 'twoway' ? `<button class="btn sm" data-a="convert-tw" data-id="${p.id}">정규 전환</button> ` : ''}<button class="btn sm ${(w.teams[tid].tradeBlock || []).includes(p.id) ? 'pri' : ''}" data-a="block" data-id="${p.id}">블록</button> <button class="btn sm" data-a="to-trade" data-id="${p.id}">트레이드</button> <button class="btn sm danger" data-a="ask-waive" data-id="${p.id}">방출</button></td></tr>`;
     }).join('');
     const head = `<thead><tr><th>이름</th><th>포지션</th><th class="n">나이</th><th>관측 OVR</th><th>잠재력 추정</th><th>아키타입</th><th class="n">G</th><th class="n">MIN</th><th class="n">PTS</th><th class="n">REB</th><th class="n">AST</th><th>계약</th><th>기분</th><th>상태</th><th></th></tr></thead>`;
-    return `${UI.head('로스터', `정규 ${rc.standard}/${CBA.maxStandard(w)} · 투웨이 ${rc.twoWay}/3 · 관측 OVR은 우리 스태프의 추정치(±는 불확실성)입니다. * 표시 계약은 연도별 금액이 추정값입니다.`)}
+    const ct = G.Match.continuity ? G.Match.continuity(w) : null;
+    const ctTxt = ct ? ` · 로스터 연속성 ${Math.round(ct.map[tid] * 100)}%(리그 평균 ${Math.round(ct.mean * 100)}%, ${Object.values(ct.map).filter(v => v > ct.map[tid]).length + 1}위 — 지난 시즌 출전 시간 중 남아 있는 선수 몫, 시즌 초반 경기력에 영향)` : '';
+    return `${UI.head('로스터', `정규 ${rc.standard}/${CBA.maxStandard(w)} · 투웨이 ${rc.twoWay}/3${ctTxt} · 관측 OVR은 우리 스태프의 추정치(±는 불확실성)입니다. * 표시 계약은 연도별 금액이 추정값입니다.`)}
       ${UI.rosterTop ? UI.rosterTop(w) : ''}
       ${S.confirm && S.confirm.kind === 'waive' ? waiveConfirm(w, S.confirm.pid) : ''}
       <section class="panel"><header><h3>정규 계약</h3></header><div class="tw"><table>${head}<tbody>${rows(std)}</tbody></table></div></section>
