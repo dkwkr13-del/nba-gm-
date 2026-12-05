@@ -2101,6 +2101,39 @@ test('Awards & bench (v0.37): coach relationship reacts to orders vs tolerance, 
   return `${a.rel}; MVP ${c.mvp}`;
 });
 
+test('Coach contract & refusals (v0.38): a soured coach refuses some live orders (none when the relationship is fine); buyout on firing is paid in cash; vacancy filled at season start; extension odds follow the relationship; expiring contract letter', () => {
+  const w = newWorld('cc38'); startSeason(w); const u = w.userTid, t = w.teams[u];
+  const b = G.Bench.box(w); const c0 = w.coaches[t.coachId];
+  // refusals
+  const L = { gid: 'X1' };
+  b.rel = 70; let ref = 0; for (let i = 0; i < 40; i++) if (!G.Bench.liveOrder(w, L, 'role').ok) ref++;
+  assert(ref === 0 && G.Bench.refuseChance(w) === 0, 'refused while relationship is fine');
+  b.rel = 5; const p = G.Bench.refuseChance(w); let ref2 = 0; for (let i = 0; i < 200; i++) if (!G.Bench.liveOrder(w, L, 'role').ok) ref2++;
+  assert(p > 0.5 && Math.abs(ref2 / 200 - p) < 0.12, `refusal rate ${ref2 / 200} vs ${p}`);
+  const L2 = { gid: 'X1' }; const seq = []; for (let i = 0; i < 20; i++) seq.push(G.Bench.liveOrder(w, L2, 'role').ok);
+  const L3 = { gid: 'X1' }; const seq2 = []; for (let i = 0; i < 20; i++) seq2.push(G.Bench.liveOrder(w, L3, 'role').ok);
+  assert(JSON.stringify(seq) === JSON.stringify(seq2), 'refusals not deterministic');
+  // extension odds
+  b.rel = 90; const hi = G.Bench.extendChance(w); b.rel = 10; const lo = G.Bench.extendChance(w);
+  assert(hi > lo + 0.5, `extension odds ${lo} -> ${hi}`);
+  b.rel = 60;
+  // contract + buyout
+  const k = G.Bench.contract(w); assert(k && k.salary >= 2e6 && k.salary <= 12e6 && k.exp >= w.season + 1, 'contract ' + JSON.stringify(k));
+  const due = G.Bench.buyout(w), cash0 = t.finances.cash;
+  assert(due === Math.round(G.Bench.yearsLeft(w) * k.salary * 0.75 / 1e5) * 1e5 && due > 0, 'buyout ' + due);
+  const fr = G.Bench.fire(w, 'test'); assert(fr.ok && t.coachId == null && Math.abs(cash0 - t.finances.cash - due) < 1, 'fire did not charge the buyout');
+  // vacancy is filled when the next season starts (simulate by calling the start hook)
+  const nc = G.Bench.ensureCoach(w); assert(nc && t.coachId === nc.id && nc.id !== c0.id, 'vacancy not filled');
+  const nk = G.Bench.contract(w); assert(G.Bench.box(w).rel === G.Bench.START && G.Bench.yearsLeft(w) === 3, 'new coach should start fresh on a 3-year deal');
+  // expiring contract letter at season end
+  nk.exp = w.season;
+  let g = 0; while (w.phase !== 'draft' && g++ < 100) G.Game.advance(w, { until: 'playoffs-end' });
+  const m = G.Mail.box(w).items.find(x => x.replyKind === 'coach-expiring'); assert(m, 'no expiring-contract letter');
+  const res = G.Mail.reply(w, m.id, 'B'); assert(t.coachId == null, 'coach should leave after B: ' + res);
+  assert(G.History.finances && (t.finances.history.slice(-1)[0].staff >= 0), 'finances');
+  return `refuse p=${p.toFixed(2)} rate=${(ref2 / 200).toFixed(2)}; ext odds ${lo.toFixed(2)}→${hi.toFixed(2)}; buyout ${G.util.fmtM(due)}`;
+});
+
 let pass = 0;
 for (const r of results) { console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}  (${r.ms}ms)${r.info ? '\n      ' + r.info : ''}`); if (r.ok) pass++; }
 console.log(`\n${pass}/${results.length} passed`);

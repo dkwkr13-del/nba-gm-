@@ -32,9 +32,20 @@
   // Eligibility follows the 2023 CBA 65-game rule (scaled to the season length) for MVP, All-NBA, DPOY and All-Defensive.
   const VOTERS = 100;
   function defScore(x) { return x.pg.stl * 2 + x.pg.blk * 2.2 + x.pg.reb * 0.25 + ((x.p.attrs.perim || 50) + (x.p.attrs.intd || 50)) / 40; }
+  // Voter fatigue (v0.38): consecutive past winners of MVP/DPOY lose a little of their case each straight year.
+  const FATIGUE = { MVP: 'MVP', DPOY: '올해의 수비수' };
+  function streakOf(world, award, pid) {
+    let n = 0; const H = world.history.awards;
+    for (let i = H.length - 1; i >= 0 && H[i].season >= world.season - 4; i--) { if (H[i].season >= world.season) continue; if (H[i].list.some(x => x.award === award && x.pid === pid)) n++; else break; }
+    return n;
+  }
   function ballot(world, award, cands, score, slots, sd) {
     const pts = new Map(), firsts = new Map();
     const base = cands.map(x => ({ x, v: score(x) }));
+    if (FATIGUE[award] && base.length > 1) {
+      const range = Math.max(...base.map(b => b.v)) - Math.min(...base.map(b => b.v));
+      for (const b of base) { const n = b.x.p ? streakOf(world, FATIGUE[award], b.x.p.id) : 0; if (n) b.v -= range * (award === "DPOY" ? 0.12 : 0.07) * Math.min(3, n) ** 1.3; }
+    }
     const spread = sd != null ? sd : Math.max(0.6, (Math.max(...base.map(b => b.v)) - Math.min(...base.map(b => b.v))) * 0.08);
     for (let v = 0; v < VOTERS; v++) {
       const order = base.map(b => ({ x: b.x, v: b.v + G.hashNormal('vote', world.season, award, v, b.x.p ? b.x.p.id : b.x.id) * spread })).sort((a, b) => b.v - a.v);
@@ -157,7 +168,7 @@
       const floor = CBA.rules(world).floor || CBA.rules(world).cap * 0.9;
       const shortfall = Math.max(0, Math.round(floor - CBA.payroll(world, tid))); // salary-floor shortfall is paid out to the roster (CBA)
       if (shortfall > 0) { t.floorHistory = (t.floorHistory || []).concat([{ season: world.season, shortfall }]).slice(-10); }
-      const staff = (t.staff.scouting + t.staff.medical + t.staff.development) * 2.5e6 + (G.DevProgram ? G.DevProgram.cost(world, tid) : 0) + (G.Scouts && t.scouts ? G.Scouts.salaries(world, tid) : 0); // incl. development-program plans
+      const staff = (t.staff.scouting + t.staff.medical + t.staff.development) * 2.5e6 + (G.DevProgram ? G.DevProgram.cost(world, tid) : 0) + (G.Scouts && t.scouts ? G.Scouts.salaries(world, tid) : 0) + (G.Bench ? G.Bench.staffCost(world, tid) : 0); // incl. development-program plans
       const net = rev - pay - tax - staff - shortfall - 40e6;
       t.finances.history.push({ season: world.season, revenue: rev, payroll: pay, tax, staff, floorShortfall: shortfall, net });
       t.finances.cash += net;

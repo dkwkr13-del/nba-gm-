@@ -531,7 +531,7 @@ td.name { font-weight: 500; }
 .seg.sm button { padding: 2px 7px; font-size: 12px; }
 .lvgrid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; }
 .lvr .lvn { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 1100px) { .lvgrid { grid-template-columns: 1fr; } }
+@media (max-width: 1100px) { .lvgrid { grid-template-columns: minmax(0, 1fr); } }
 .bench-line { margin: 6px 0 2px; } .bench-line b.neg { color: var(--bad); } .bench-line b.pos { color: var(--good); }
 /* v0.37 awards */
 .awgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }

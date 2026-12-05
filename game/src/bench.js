@@ -5,18 +5,27 @@
   'use strict';
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const START = 60;
+  const OFF = ['draft', 'freeagency'];
 
   function coachOf(world) { const t = world.teams[world.userTid]; return t ? world.coaches[t.coachId] : null; }
   function box(world) {
     const c = coachOf(world), g = world.gm;
     if (!g.bench) g.bench = { coachId: c ? c.id : null, rel: START, seasons: {}, hist: [] };
     const b = g.bench;
-    if (c && b.coachId !== c.id) { b.hist.push({ coachId: b.coachId, rel: b.rel, season: world.season }); b.coachId = c.id; b.rel = START; b.mailed = null; b.handsOff = null; }
+    if (c && b.coachId !== c.id) { b.hist.push({ coachId: b.coachId, rel: b.rel, season: world.season }); b.coachId = c.id; b.rel = START; b.mailed = null; b.handsOff = null; b.extTried = null; c.contract = { tid: world.userTid, salary: askSalary(c), exp: world.season + (OFF.includes(world.phase) ? 3 : 2), signed: world.season }; } // three seasons
     return b;
   }
   function seasonLog(b, S) { return b.seasons[S] || (b.seasons[S] = { games: 0, wins: 0, orders: 0, timeouts: 0 }); }
   // How many orders per game the coach shrugs off: 2..6, fewer for big egos.
   function tolerance(world) { const c = coachOf(world); const ego = c && c.ego != null ? c.ego : 50; return clamp(Math.round(6 - (ego - 20) / 18), 2, 6); }
+  // A vacant bench at the start of the season is filled by the front office's best available candidate.
+  function ensureCoach(world) {
+    const t = world.teams[world.userTid]; if (!t || t.coachId) return null;
+    const c = G.AI.hireBestCoach(world, world.userTid); if (!c) return null;
+    box(world);
+    G.util.news(world, `${t.name}, 감독 공석으로 ${c.name}을(를) 임시 선임`, { teams: [world.userTid], tag: 'staff', important: true });
+    return c;
+  }
   function label(v) { return v >= 80 ? '두터운 신뢰' : v >= 65 ? '원만' : v >= 50 ? '보통' : v >= 35 ? '불편' : '갈등'; }
 
   // Called by Season.finishLive. L.orders/L.tos are counted by the UI (or tests); g is the final game result.
@@ -89,5 +98,85 @@
     return g >= 10 ? clamp(Math.round((w / g - 0.5) * 10), -3, 3) : 0;
   }
 
-  G.Bench = { box, afterLive, reply, chemMod, seasonEnd, repPart, tolerance, label, START };
+  // ---------------- v0.38: the coach can refuse live orders
+  // Refusal chance grows as the relationship sours (none at 50+), more with a big ego; deterministic per game & order.
+  function refuseChance(world) {
+    const b = world.gm.bench, c = coachOf(world); if (!b || !c) return 0;
+    const ego = c.ego != null ? c.ego : 50;
+    return clamp((50 - b.rel) / 60 + (ego - 50) / 250, 0, 0.65);
+  }
+  // kind: 'role' | 'plan'. Returns {ok:true} (caller applies the order) or {ok:false, refused:true, error}.
+  function liveOrder(world, L, kind) {
+    box(world);
+    const n = (L.orderSeq = (L.orderSeq || 0) + 1);
+    const p = refuseChance(world);
+    if (p > 0 && G.hash01('coach-refuse', L.gid, n, kind) < p) {
+      L.refused = (L.refused || 0) + 1;
+      const c = coachOf(world);
+      return { ok: false, refused: true, error: kind === 'plan' ? `${c ? c.name : '감독'} 감독이 전술 변경을 받아들이지 않았습니다 (작전 타임은 사용됨).` : `${c ? c.name : '감독'} 감독이 지시를 무시했습니다 — "선수 기용은 제가 합니다."` };
+    }
+    return { ok: true };
+  }
+
+  // ---------------- v0.38: the user's head-coach contract
+  // Salaries are paid inside the fixed operating budget up to BASE; anything above shows up as staff cost.
+  const BASE = 4e6;
+  function askSalary(c) { return Math.round(clamp(3e6 + (c.quality - 40) * 0.13e6 + (c.ego - 50) * 0.02e6 + Math.max(0, (c.record.titles || 0)) * 0.5e6, 2e6, 12e6) / 1e5) * 1e5; }
+  function contract(world) {
+    const c = coachOf(world); if (!c) return null;
+    if (!c.contract || c.contract.tid !== world.userTid) c.contract = { tid: world.userTid, salary: askSalary(c), exp: world.season + Math.floor(G.hash01('coach-yrs', c.id, world.season) * 3), signed: world.season }; // 1–3 seasons incl. this one
+    return c.contract;
+  }
+  function yearsLeft(world) { const k = contract(world); if (!k) return 0; return Math.max(0, k.exp - world.season + (OFF.includes(world.phase) ? 0 : 1)); }
+  function buyout(world) { const k = contract(world); return k ? Math.round(yearsLeft(world) * k.salary * 0.75 / 1e5) * 1e5 : 0; }
+  function staffCost(world, tid) { if (tid !== world.userTid) return 0; const c = world.coaches[world.teams[tid].coachId]; return c && c.contract && c.contract.tid === tid ? Math.max(0, c.contract.salary - BASE) : 0; }
+  // Fire the user's coach: the buyout is paid in cash now.
+  function fire(world, reason) {
+    const t = world.teams[world.userTid], c = coachOf(world); if (!c) return { ok: false, error: '감독이 없습니다.' };
+    const cost = buyout(world);
+    t.finances.cash -= cost;
+    c.contract = null;
+    G.AI.fireCoach(world, world.userTid, reason || 'GM 결정');
+    if (cost) G.util.ledger(world, 'coach-buyout', { tid: world.userTid, coach: c.id, cost });
+    return { ok: true, cost };
+  }
+  // Extension talk: once per season. Acceptance depends on the relationship, results and ego.
+  function extendChance(world) {
+    const c = coachOf(world), b = box(world); if (!c) return 0;
+    const st = (world.standingsCache || {})[world.userTid] || { w: 41, l: 41 }, pct = st.w / Math.max(1, st.w + st.l);
+    return clamp(0.25 + (b.rel - 50) / 50 + (pct - 0.5) * 0.8 - (c.ego - 50) / 200, 0.03, 0.97);
+  }
+  function extend(world) {
+    const c = coachOf(world), b = box(world); if (!c) return { ok: false, error: '감독이 없습니다.' };
+    const k = contract(world);
+    if (b.extTried === world.season) return { ok: false, error: '이번 시즌에는 이미 연장 협상을 했습니다.' };
+    b.extTried = world.season;
+    const p = extendChance(world), yes = G.hash01('coach-ext', world.season, c.id) < p;
+    if (!yes) return { ok: false, refused: true, p, error: `${c.name} 감독이 연장 제안을 거절했습니다${b.rel < 40 ? ' — 단장과의 관계를 이유로 들었습니다' : ''}.` };
+    const raise = 1.04 + Math.max(0, b.rel - 60) / 400 + Math.max(0, c.quality - 60) / 500;
+    k.salary = Math.round(Math.min(14e6, Math.max(k.salary * raise, askSalary(c))) / 1e5) * 1e5; k.exp = Math.max(k.exp, world.season) + 3; k.signed = world.season;
+    b.rel = clamp(b.rel + 4, 0, 100);
+    G.util.news(world, `${world.teams[world.userTid].name}, ${c.name} 감독과 3년 연장 (연 ${G.util.fmtM(k.salary)})`, { teams: [world.userTid], tag: 'staff' });
+    return { ok: true, p, salary: k.salary, exp: k.exp };
+  }
+  // Offseason: a contract that ran out this season asks for a decision.
+  function offseason(world) {
+    const c = coachOf(world); if (!c || world.gm.fired) return;
+    const k = contract(world); if (k.exp > world.season || !G.Mail) return;
+    G.Mail.send(world, { cat: 'staff', from: { name: c.name, role: '감독', tid: world.userTid }, subject: '제 계약이 이번 시즌으로 끝납니다', replyKind: 'coach-expiring', expires: { season: world.season, phase: 'draft' }, defaultKey: 'A',
+      body: [`단장님, 제 계약이 이번 시즌으로 만료됩니다. 통산 ${c.record.w}승 ${c.record.l}패로 이 팀을 맡아 왔습니다.`, `계속 함께할지 정해 주시죠. (관계 ${Math.round(box(world).rel)} · 수락 가능성 ${Math.round(extendChance(world) * 100)}%)`],
+      replies: [{ key: 'A', label: '3년 연장을 제안한다', effect: `수락 시 연봉 약 ${G.util.fmtM(Math.max(k.salary * 1.04, askSalary(c)))}, 거절하면 감독이 떠남` }, { key: 'B', label: '계약을 끝내고 새 감독을 찾는다', effect: '위약금 없음, 감독 공석' }] });
+  }
+  function expiringReply(world, m, key, auto) {
+    const c = coachOf(world); if (!c) return '감독이 이미 팀을 떠났습니다.';
+    if (key === 'A') {
+      const r = extend(world); if (r.ok) return `${c.name} 감독이 3년 연장에 합의했습니다 (연 ${G.util.fmtM(r.salary)}).`;
+      c.contract = null; G.AI.fireCoach(world, world.userTid, '계약 만료 — 재계약 거절');
+      return `${c.name} 감독이 재계약을 거절하고 떠났습니다. 감독·전술 화면에서 새 감독을 선임하세요.`;
+    }
+    c.contract = null; G.AI.fireCoach(world, world.userTid, '계약 만료');
+    return `${c.name} 감독과 결별했습니다. 감독·전술 화면에서 새 감독을 선임하세요.`;
+  }
+
+  G.Bench = { box, afterLive, reply, chemMod, seasonEnd, repPart, tolerance, label, START, refuseChance, liveOrder, contract, yearsLeft, buyout, staffCost, fire, extend, extendChance, offseason, expiringReply, askSalary, ensureCoach };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

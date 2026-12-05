@@ -253,7 +253,7 @@
           ${c ? `<h2>${esc(c.name)} <span class="note">${c.age}세 · 재임 ${c.tenure || 0}시즌 · 통산 ${c.record.w}-${c.record.l}</span></h2>
           <div class="kpis"><div class="kpi"><div class="k">스태프 평가</div><div class="v">${staffEval(c.quality)}</div></div><div class="kpi"><div class="k">페이스</div><div class="v">${c.pace > 0.6 ? '빠름' : c.pace < 0.4 ? '느림' : '보통'}</div></div><div class="kpi"><div class="k">3점 지향</div><div class="v">${c.threeBias > 0.6 ? '높음' : c.threeBias < 0.4 ? '낮음' : '보통'}</div></div><div class="kpi"><div class="k">수비</div><div class="v">${scheme[c.scheme]}</div></div><div class="kpi"><div class="k">로테이션</div><div class="v">${c.depth}인</div></div><div class="kpi"><div class="k">유망주 신뢰</div><div class="v">${c.youthTrust > 0.6 ? '높음' : c.youthTrust < 0.4 ? '낮음' : '보통'}</div></div></div>
           ${UI.benchPanel ? UI.benchPanel(w) : ''}
-          ${S.confirm && S.confirm.kind === 'fire-coach' ? `<div class="callout bad">감독을 경질하고 후보 중 한 명을 선임합니다. 잔여 계약 비용은 이 버전에서 재정에 반영되지 않습니다. <button class="btn danger sm" data-a="fire-coach">경질 확정</button> <button class="btn sm" data-a="cancel-confirm">취소</button></div>` : `<div class="row"><button class="btn danger" data-a="ask-fire-coach">감독 경질</button></div>`}` : `<p>감독 공석 — 아래 후보 중 선임하세요.</p>`}
+          ${S.confirm && S.confirm.kind === 'fire-coach' ? `<div class="callout bad">감독을 경질합니다. 위약금 ${G.Bench ? G.util.fmtM(G.Bench.buyout(w)) : '—'}(잔여 연봉의 75%)을 현금으로 지급하고, 아래 후보 중 새 감독을 선임해야 합니다(공석이면 시즌 시작 때 자동 선임). <button class="btn danger sm" data-a="fire-coach">경질 확정</button> <button class="btn sm" data-a="cancel-confirm">취소</button></div>` : `<div class="row"><button class="btn danger" data-a="ask-fire-coach">감독 경질</button></div>`}` : `<p>감독 공석 — 아래 후보 중 선임하세요.</p>`}
         </section>
         <section class="panel"><header><h3>예상 로테이션 (감독 판단)</h3></header>
           ${rot ? `<div class="tw"><table><thead><tr><th>#</th><th>선수</th><th>포지션</th><th class="n">목표 출전</th><th>역할 논의</th></tr></thead><tbody>${rot.players.map((x, i) => `<tr><td>${i < 5 ? '선발' : i + 1}</td><td class="name">${UI.pname(x.p)}</td><td>${esc(x.p.pos)}</td><td class="n">${(x.target / 60).toFixed(1)}분</td><td><button class="btn sm" data-a="role" data-id="${x.id}" data-d="1">비중 확대 요청</button> <button class="btn sm" data-a="role" data-id="${x.id}" data-d="-1">축소 요청</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="note">로테이션을 만들 수 있는 인원이 부족합니다.</p>'}
@@ -266,7 +266,7 @@
       </div>`;
   };
   UI.on('ask-fire-coach', () => { S.confirm = { kind: 'fire-coach' }; UI.render(); });
-  UI.on('fire-coach', () => { const w = W(); G.AI.fireCoach(w, w.userTid, 'GM 결정'); S.confirm = null; w.decisions.push({ season: w.season, day: w.day, kind: 'staff', text: '감독 경질' }); UI.render(); });
+  UI.on('fire-coach', () => { const w = W(); const fr = G.Bench ? G.Bench.fire(w, 'GM 결정') : (G.AI.fireCoach(w, w.userTid, 'GM 결정'), {}); if (fr.cost) UI.toast(`위약금 ${G.util.fmtM(fr.cost)} 지급`); S.confirm = null; w.decisions.push({ season: w.season, day: w.day, kind: 'staff', text: '감독 경질' }); UI.render(); });
   UI.on('hire-coach', d => { const w = W(); G.AI.hireBestCoach(w, w.userTid, d.id); w.decisions.push({ season: w.season, day: w.day, kind: 'staff', text: `감독 ${w.coaches[d.id].name} 선임` }); UI.render(); });
   UI.on('role', d => {
     const w = W(); const t = w.teams[w.userTid]; const c = w.coaches[t.coachId]; const p = w.players[d.id];

@@ -25,6 +25,7 @@
     const probs = userRosterProblems(world);
     if (probs.length) return { ok: false, errors: probs };
     if (G.GLeague) G.GLeague.campCuts(world); // Exhibit 10 camp decisions
+    if (G.Bench) G.Bench.ensureCoach(world);
     for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) { G.AI.fillRoster(world, tid, 14); G.AI.trimRoster(world, tid, 15); }
     if (G.DevProgram && !(world.settings.exp && world.settings.exp.noAIDev)) for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) G.DevProgram.aiPlan(world, tid);
     world.phase = 'regular'; world.day = 0;
@@ -103,6 +104,7 @@
     G.Owner.evaluateGM(world);
     if (G.Scenario) G.Scenario.judge(world);
     G.AI.coachCarousel(world);
+    if (G.Bench) G.Bench.offseason(world);
     if (G.Owner.gmCarousel) G.Owner.gmCarousel(world);
     G.History.archiveSeason(world);
     G.History.milestones(world);

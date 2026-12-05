@@ -85,8 +85,8 @@
   function startAuto() { S.liveTimer = setInterval(() => { if (!S.live || S.live.sched.played || S.view !== 'game') { stopAuto(); UI.render(); return; } stepLive('poss'); UI.render(); }, Number(S.liveSpeed || 450)); }
   UI.on('lv-auto', () => { if (S.liveTimer) stopAuto(); else startAuto(); UI.render(); });
   UI.on('lv-speed', (d, el) => { S.liveSpeed = el.value; if (S.liveTimer) { stopAuto(); startAuto(); } });
-  UI.on('lv-to', () => { const L = S.live; if (!L) return; const el = document.getElementById('lvPlan'); const plan = el && el.value ? el.value : null; const r = L.game.timeout(L.us, plan); if (!r.ok) return UI.toast(`<span class="err">${esc(r.error)}</span>`); L.tos = (L.tos || 0) + 1; if (plan) L.orders = (L.orders || 0) + 1; stopAuto(); UI.toast(`작전 타임 — 남은 ${r.left}개${plan ? ` · ${esc(L.game.PLANS[plan])}` : ''}. 코트 위 선수들이 숨을 고릅니다.`); UI.render(); });
-  UI.on('lv-role', d => { const L = S.live; if (!L) return; const r = L.game.setRole(L.us, d.id, d.v); if (!r.ok) return UI.toast(`<span class="err">${esc(r.error)}</span>`); L.orders = (L.orders || 0) + 1; UI.render(); });
+  UI.on('lv-to', () => { const L = S.live; if (!L) return; const el = document.getElementById('lvPlan'); let plan = el && el.value ? el.value : null, refusal = null; if (plan && G.Bench) { const o = G.Bench.liveOrder(W(), L, 'plan'); if (!o.ok) { refusal = o.error; plan = null; } } const r = L.game.timeout(L.us, plan); if (!r.ok) return UI.toast(`<span class="err">${esc(r.error)}</span>`); L.tos = (L.tos || 0) + 1; if (plan) L.orders = (L.orders || 0) + 1; stopAuto(); UI.toast(`작전 타임 — 남은 ${r.left}개${plan ? ` · ${esc(L.game.PLANS[plan])}` : ''}. 코트 위 선수들이 숨을 고릅니다.${refusal ? `<br><span class="err">${esc(refusal)}</span>` : ''}`); UI.render(); });
+  UI.on('lv-role', d => { const L = S.live; if (!L) return; if (d.v !== 'auto' && G.Bench) { const o = G.Bench.liveOrder(W(), L, 'role'); if (!o.ok) { L.orders = (L.orders || 0) + 1; UI.toast(`<span class="err">${esc(o.error)}</span>`); return UI.render(); } } const r = L.game.setRole(L.us, d.id, d.v); if (!r.ok) return UI.toast(`<span class="err">${esc(r.error)}</span>`); L.orders = (L.orders || 0) + 1; UI.render(); });
   UI.on('lv-close', () => { S.live = null; UI.render(); });
   UI.on('gc-sel', d => { S.gcGid = d.gid; UI.render(); });
 
@@ -149,14 +149,19 @@
   function benchLine(w, L) {
     if (!G.Bench) return '';
     const b = G.Bench.box(w), tol = G.Bench.tolerance(w), n = (L.orders || 0) + (L.tos || 0), r = Math.round(b.rel);
-    return `<p class="note bench-line">감독 관계 <b class="${r < 35 ? 'neg' : r >= 65 ? 'pos' : ''}">${esc(G.Bench.label(r))} ${r}</b> · 이번 경기 지시 <b class="${n > tol ? 'neg' : ''}">${n}</b> / 감독이 받아들이는 선 ${tol}회 — 넘기면 관계가 나빠지고, 이기면 회복됩니다.</p>`;
+    return `<p class="note bench-line">감독 관계 <b class="${r < 35 ? 'neg' : r >= 65 ? 'pos' : ''}">${esc(G.Bench.label(r))} ${r}</b> · 이번 경기 지시 <b class="${n > tol ? 'neg' : ''}">${n}</b> / 감독이 받아들이는 선 ${tol}회 — 넘기면 관계가 나빠지고, 이기면 회복됩니다.${G.Bench.refuseChance(w) > 0 ? ` <b class="neg">지시 거부 가능성 ${Math.round(G.Bench.refuseChance(w) * 100)}%</b>${L.refused ? ` (이번 경기 ${L.refused}회 거부)` : ''}` : ''}</p>`;
   }
 
   UI.benchPanel = w => {
     if (!G.Bench) return '';
     const b = w.gm.bench, c = w.coaches[w.teams[w.userTid].coachId], tol = G.Bench.tolerance(w);
     const rel = b && c && b.coachId === c.id ? Math.round(b.rel) : G.Bench.START, log = b && b.seasons[w.season];
-    return `<div class="callout ${rel < 35 ? 'bad' : ''}"><b>감독과의 관계: ${esc(G.Bench.label(rel))} (${rel}/100)</b><br><span class="note">직접 지휘 때 작전 타임·전술 변경·교체 지시가 한 경기 ${tol}회를 넘으면 관계가 나빠집니다(감독 고집이 셀수록 허용 폭이 좁음). 이기면 회복되고, 35 아래로 떨어지면 감독이 항의 편지를 보내며 40 아래에선 라커룸 케미가 떨어집니다.</span>${log ? `<br><span class="note">이번 시즌 직접 지휘 ${log.games}경기 ${log.wins}승 · 지시 ${log.orders + log.timeouts}회</span>` : ''}</div>`;
+    return `<div class="callout ${rel < 35 ? 'bad' : ''}"><b>감독과의 관계: ${esc(G.Bench.label(rel))} (${rel}/100)</b><br><span class="note">직접 지휘 때 작전 타임·전술 변경·교체 지시가 한 경기 ${tol}회를 넘으면 관계가 나빠집니다(감독 고집이 셀수록 허용 폭이 좁음). 이기면 회복되고, 35 아래로 떨어지면 감독이 항의 편지를 보내며 40 아래에선 라커룸 케미가 떨어집니다.</span>${log ? `<br><span class="note">이번 시즌 직접 지휘 ${log.games}경기 ${log.wins}승 · 지시 ${log.orders + log.timeouts}회</span>` : ''}${G.Bench.refuseChance(w) > 0 ? `<br><span class="note">관계가 50 아래라 직접 지휘 중 고정·휴식·전술 지시를 ${Math.round(G.Bench.refuseChance(w) * 100)}% 확률로 거부합니다.</span>` : ''}</div>${c ? UI.coachContract(w) : ''}`;
+  };
+  UI.coachContract = w => {
+    const k = G.Bench.contract(w), yl = G.Bench.yearsLeft(w), b = G.Bench.box(w), tried = b.extTried === w.season;
+    return `<div class="kpis"><div class="kpi"><div class="k">연봉</div><div class="v">${G.util.fmtM(k.salary)}</div><div class="note">${k.salary > 4e6 ? `운영비 초과분 ${G.util.fmtM(k.salary - 4e6)}/시즌` : '기본 운영비 안'}</div></div><div class="kpi"><div class="k">계약</div><div class="v">${G.util.seasonLabel(k.exp)}까지</div><div class="note">남은 ${yl}시즌</div></div><div class="kpi"><div class="k">경질 위약금</div><div class="v">${G.util.fmtM(G.Bench.buyout(w))}</div><div class="note">잔여 연봉의 75%</div></div></div>
+      <div class="row">${yl <= 2 ? `<button class="btn" data-a="coach-extend" ${tried ? 'disabled' : ''}>3년 연장 제안${tried ? ' (이번 시즌 완료)' : ` · 수락 가능성 ${Math.round(G.Bench.extendChance(w) * 100)}%`}</button>` : '<span class="note">연장 협상은 계약이 2시즌 이하 남았을 때 가능합니다.</span>'}</div>`;
   };
 
   // ---------------- Home dashboard blocks
@@ -271,5 +276,6 @@
       <section class="panel"><header><h3>${G.util.seasonLabel(season)} 개인상</h3>${fm ? `<span class="note">파이널 MVP ${esc(fm.name)} (${esc(UI.abbr(fm.tid))})${sc ? ` · 득점왕 ${esc(sc.name)}` : ''}</span>` : ''}</header><div class="awgrid">${cards}</div></section>
       <section class="panel"><header><h3>올-NBA · 올-디펜시브 · 올-루키</h3></header>${teamTbl}</section>`;
   };
+  UI.on('coach-extend', () => { const w = W(); const r = G.Bench.extend(w); w.decisions.push({ season: w.season, day: w.day, kind: 'staff', text: r.ok ? '감독 연장 계약' : '감독 연장 제안 거절됨' }); UI.toast(r.ok ? `연장 합의 — 연 ${G.util.fmtM(r.salary)}, ${G.util.seasonLabel(r.exp)}까지` : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
   UI.on('aw-season', (d, el) => { S.awSeason = Number(el.value); UI.render(); });
 })(globalThis.NBAGM = globalThis.NBAGM || {});

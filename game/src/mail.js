@@ -167,6 +167,7 @@
   const rel = (world, tid, key, d, note) => { const t = world.teams[tid]; if (!t) return; if (key === world.userTid && G.GMNet) return G.GMNet.log(world, tid, 'mail', note || '편지 답장', d); t.relations = t.relations || {}; t.relations[key] = Math.max(-5, Math.min(5, (t.relations[key] || 0) + d)); };
   const HANDLERS = {
     'bench-rel': (world, m, key, auto) => G.Bench.reply(world, m, key, auto),
+    'coach-expiring': (world, m, key, auto) => G.Bench.expiringReply(world, m, key, auto),
     // agent asks about an extension for a player in the last year of his deal
     ext(world, m, key, auto) {
       const p = world.players[m.data.pid]; if (!p || p.tid !== world.userTid) return '선수가 더 이상 우리 소속이 아닙니다.';
