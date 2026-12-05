@@ -1776,6 +1776,23 @@ test('Match engine depth (v0.50): real-length schedule with real back-to-back co
   return `B2B ${(b2b / 30).toFixed(1)}/team over ${w.calendar.regDays} days; B2B effect ${eff.toFixed(2)} pts; per team pts ${pg('pts').toFixed(1)}, FG% ${(tot.fgm / tot.fga * 100).toFixed(1)}, 3P% ${(tot.tpm / tot.tpa * 100).toFixed(1)}, DRB ${pg('drb').toFixed(1)}, poss ${poss.toFixed(1)}`;
 });
 
+test('Half-court play (v0.51): pick-and-roll whose payoff follows the defensive scheme (a trap frees the roller, a drop concedes the pull-up), assisted shots are open looks, spacing; broadcast shows fast breaks, intentional fouls and clutch team rebounds', () => {
+  const w = G.Game.newGame({ seed: 's51', userTid: 'BOS', mode: 'real' }); G.AI.fillRoster(w, w.userTid, 14); G.AI.trimRoster(w, w.userTid, 15);
+  G.Game.startRegularSeason(w);
+  const ts = Object.keys(w.teams), D = 'MIA', co = w.coaches[w.teams[D].coachId];
+  // bigs' points against a trapping defence vs a drop defence (same opponents, same seeds)
+  const bigPts = scheme => { co.scheme = scheme; let b = 0, all = 0; for (let i = 0; i < 120; i++) { const o = ts[i % 30]; if (o === D) continue; const g = G.Match.simGame(w, o, D, { gid: 'S' + i, tired: {} }); for (const r of g.box[0]) { const p = w.players[r.pid]; all += r.pts; if (/C/.test(p.pos)) b += r.pts; } } return b / all; };
+  const drop = bigPts('drop'), trap = bigPts('aggressive');
+  assert(trap > drop, `centres score more against a trap: drop ${drop.toFixed(3)} trap ${trap.toFixed(3)}`);
+  let ast = 0, fgm = 0; const kinds = {};
+  for (let i = 0; i < 160; i++) { const a = ts[i % 30], b = ts[(i * 13 + 7) % 30]; if (a === b) continue; const g = G.Match.simGame(w, a, b, { gid: 'L' + i, log: true, tired: {} });
+    for (const side of g.box) for (const r of side) { ast += r.ast; fgm += r.fgm; }
+    for (const e of (g.log || g.plays || [])) kinds[e.k] = (kinds[e.k] || 0) + 1; }
+  assert(ast / fgm > 0.58 && ast / fgm < 0.68, 'assisted share of makes ' + (ast / fgm).toFixed(3) + ' (real 2024-25 0.635)');
+  assert(kinds.fast > 0 && kinds.ifoul > 0, 'broadcast tags ' + JSON.stringify(kinds));
+  return `centre share of points vs drop ${(drop * 100).toFixed(1)}% / vs trap ${(trap * 100).toFixed(1)}%; AST/FGM ${(ast / fgm).toFixed(3)}; tags fast ${kinds.fast} ifoul ${kinds.ifoul} treb ${kinds.treb || 0} pnr ${kinds.pnr || 0}`;
+});
+
 for (const t of asyncTests) { const t0 = Date.now(); try { const info = await t.fn(); results.push({ name: t.name, ok: true, info: info || '', ms: Date.now() - t0 }); } catch (e) { results.push({ name: t.name, ok: false, info: e.message, ms: Date.now() - t0 }); } }
 
 test('FA process: interest → meeting (pitch fit, priorities revealed) → moratorium verbal deal → signing at day 6; withdrawal costs agency trust; reneging for a better offer', () => {

@@ -1471,10 +1471,12 @@
   'use strict';
   const { clamp } = G.util;
   const P = G.Players;
-  const HOME_EDGE = 0.008, SCORE_EFFECT = 0.0018, STRENGTH_EDGE = 0.0018;
+  const HOME_EDGE = 0.008, SCORE_EFFECT = 0.0018, STRENGTH_EDGE = 0.0012;
   const B2B_ENERGY = 0.06, B2B_EDGE = 0.008;
   // v0.50 transition and rebounds: share of steals that become fast breaks, make-chance bonus on them, FT-miss offensive
   // rebound rate, share of rebounds credited to the team
+  // v0.51 half-court play: pick-and-roll share and scheme effects, assisted-look bonus (zero-mean by shot kind), spacing
+  const PACE_BASE = 14.6, PNR_SHARE = 0.22, OPEN_LOOK = 0.03, SPACING = 0.0012, SPACE0 = 57.5, PASS0 = 67.5; // league means of the floor-mates' three rating and of passers' passing
   const FAST_SHARE = 0.7, FAST_RIM = 0.08, FAST_OTHER = 0.03, FT_OREB = 0.13, TEAM_REB = 0.11; // v0.50 back-to-back fatigue (calibrated to real −2.7 points) // v0.49 calibration (see createGame)
 
   const Q_SEC = 720, OT_SEC = 300;
@@ -1598,7 +1600,7 @@
     const LT = world.league ? world.league.trend : { pace: 1, off: 0, threeLine: 0 };
     // v0.50 recalibrated with transition, FT rebounds and team rebounds to 2024-25 league averages (BBR): pace 13.9→14.6,
     // make-chance base 3PT .362→.374, mid .428→.432, rim .632→.636
-    let paceSec = 14.6 * (1.06 - 0.12 * ((H.pace + A.pace) / 2)) / (LT.pace || 1) * (H.adj === 'slow' || A.adj === 'slow' ? 1.08 : 1); // league era pace (a 'slow' plan grinds the game)
+    let paceSec = PACE_BASE * (1.06 - 0.12 * ((H.pace + A.pace) / 2)) / (LT.pace || 1) * (H.adj === 'slow' || A.adj === 'slow' ? 1.08 : 1); // league era pace (a 'slow' plan grinds the game)
     let period = 1, clock = Q_SEC, offense = rng.chance(0.5) ? 0 : 1, possessions = 0;
     const qStart = [0, 0];
     const log = opts.log ? [] : null;
@@ -1699,7 +1701,7 @@
 
     function shotType(x, O, D) {
       const t = x.tend;
-      const tb = 0.8 + 0.36 * O.threeBias; // coach shifts the (already real) shot diet modestly
+      const tb = (0.8 + 0.36 * O.threeBias) * 1.08; // coach shifts the (already real) shot diet modestly; ×1.08 (v0.51) keeps the league 3PA share after pick-and-roll plays
       const rimProt = agg(D).rimProt;
       const w3 = t.three * tb, wr = t.rim * (1 - (rimProt - 65) / 200), wm = t.mid * (1.1 - 0.3 * O.threeBias), wp = t.post * (x.big ? 1 : 0.5);
       const r = rng.next() * (w3 + wr + wm + wp);
@@ -1723,7 +1725,7 @@
       const pOff = shotKind === 'ft' ? FT_OREB : clamp(0.255 + (oR - dR) * 0.0045 + (shotKind === '3' ? 0.015 : 0), 0.12, 0.42);
       // v0.50 team rebounds: real box scores credit some rebounds to the team (ball out of bounds, tie-ups, end of period)
       // rather than a player; before this every miss was a player rebound (DRB 37.7 vs real 33.0)
-      if (rng.chance(TEAM_REB)) return rng.chance(pOff) ? oi : 1 - oi;
+      if (rng.chance(TEAM_REB)) { const r = rng.chance(pOff) ? oi : 1 - oi; if (log && endTag()) tag = { si: r, k: 'treb', txt: '팀 리바운드' }; return r; }
       if (rng.chance(pOff)) {
         const r = rng.weighted(O.onFloor, x => Math.pow(x.w.orb + 1, 1.8));
         r.s.orb++; return oi;
@@ -1750,6 +1752,7 @@
         const f = rng.weighted(D.onFloor, d => d.starter ? 0.4 : 1);
         f.fouls++; f.s.pf++; D.teamFouls++; if (f.fouls >= 6) f.out = 'foul';
         const t = Math.min(clock, Math.max(1, rng.normal(4, 1.5))); addMinutes(t); gameTime += t; clock -= t;
+        if (log) tag = { si: 1 - oi, pid: f.id, k: 'ifoul', txt: `${f.p.name} 고의 파울 (${lead}점 차)` };
         return ftEnd(oi, rng.weighted(O.onFloor, y => (y.handle + 20) * Math.pow(y.ft / 80, 4)), 2);
       }
       // Hack-a: the defence fouls the worst free-throw shooter on purpose late in quarters
@@ -1777,12 +1780,23 @@
         dur *= 0.6; // continue possession
       }
       addMinutes(dur); gameTime += dur; clock -= dur;
+      // v0.51 pick-and-roll: who shoots still follows usage (the real record); the play decides how. A big who shoots is
+      // the roller (a guard handles), a guard who shoots is the handler. A trap leaves the roller open more often and
+      // takes the handler's shot away; a drop concedes the pull-up and walls off the roll.
       const shooter = pickShooter(O);
+      let pnr = null;
+      if (!fast && !second && !chasing) {
+        const sch = D.scheme === 'drop' ? (shooter.big ? 0.8 : 1.2) : D.scheme === 'aggressive' ? (shooter.big ? 1.3 : 0.85) : 1;
+        if (rng.chance(PNR_SHARE * sch)) {
+          if (shooter.big) { const g = O.onFloor.filter(x => !x.big); if (g.length) pnr = { hd: rng.weighted(g, x => Math.pow(x.w.ast + 2, 1.7)), bg: shooter, roll: true }; }
+          else { const bg = O.onFloor.find(x => x.big); if (bg) pnr = { hd: shooter, bg, roll: false }; }
+        }
+      }
       // Turnover
-      const handler = rng.chance(0.55) ? shooter : rng.weighted(O.onFloor, x => x.usage * x.w.tov);
+      const handler = pnr ? pnr.hd : rng.chance(0.55) ? shooter : rng.weighted(O.onFloor, x => x.usage * x.w.tov);
       const dStl = agg(D).stlSum / 7.5;
       const dbl = D.adj === 'double' && shooter === O.star;
-      const pTo = (fast ? 0.7 : 1) * clamp(0.126 * Math.pow(handler.w.tov / 12, 0.6) * (1 + (66 - handler.handle) / 120) * (1 + (dStl - 60) / 160) * (D.scheme === 'aggressive' ? 1.06 : 1) * (dbl ? 1.1 : 1), 0.07, 0.24);
+      const pTo = (fast ? 0.7 : 1) * clamp(0.132 * Math.pow(handler.w.tov / 12, 0.6) * (1 + (66 - handler.handle) / 120) * (1 + (dStl - 60) / 160) * (D.scheme === 'aggressive' ? (pnr ? 1.12 : 1.06) : 1) * (dbl ? 1.1 : 1), 0.07, 0.24);
       if (rng.chance(pTo)) {
         handler.s.tov++;
         if (rng.chance(0.6)) { const st = rng.weighted(D.onFloor, d => Math.pow(d.w.stl + 0.3, 1.8)); st.s.stl++; O.viol.steal++; fastNext = rng.chance(FAST_SHARE); }
@@ -1798,7 +1812,10 @@
         }
         return 1 - oi;
       }
-      const kind = fast && rng.chance(0.55) ? 'rim' : chasing && rng.chance(0.5) ? '3' : shotType(shooter, O, D);
+      const kind = fast && rng.chance(0.55) ? 'rim'
+        : pnr && pnr.roll ? (shooter.three >= 72 && rng.chance(0.4) ? '3' : 'rim')                             // roll or pop
+        : pnr && D.scheme === 'drop' && rng.chance(0.3) ? (rng.chance(0.5) ? '3' : 'mid')                      // pull-up over the drop
+        : chasing && rng.chance(0.5) ? '3' : shotType(shooter, O, D);
       const matchup = matchups(D, O).get(shooter) || D.onFloor[0];
       const teamPerD = agg(D).perDSum / 5;
       const rimProt = agg(D).rimProt;
@@ -1813,6 +1830,16 @@
       else if (kind === 'post') { pMake = 0.48 + (shooter.post * e - 68) * 0.005 - (matchup.intD * me - 62) * 0.0028; foulP = 0.15; }
       else { pMake = 0.636 + (shooter.rim * e - 70) * 0.0051 - (rimProt * eff(D.onFloor[0]) - 66) * 0.0035 - (D.scheme === 'drop' ? 0.008 : 0); foulP = 0.198 + (shooter.acc - 70) * 0.002; }
       foulP *= clamp(Math.pow(shooter.w.ftr / 0.26, 0.8), 0.45, 2.2);
+      // v0.51 shot quality: a shot set up by a pass is an open look (a good passer makes it more open); a shot off the
+      // dribble is contested. The two offsets cancel on average for each shot kind (real assisted FG% runs well above
+      // unassisted). Spacing: shooters around a rim attempt pull the help away.
+      const astP = (kind === '3' ? 0.84 : kind === 'mid' ? 0.5 : kind === 'post' ? 0.32 : 0.6);
+      const mates = O.onFloor.filter(x => x !== shooter);
+      const passer = pnr ? (pnr.roll && rng.chance(0.9) ? pnr.hd : null)
+        : rng.chance(astP) ? rng.weighted(mates, x => Math.pow(x.w.ast + 2, 1.7)) : null;
+      if (!pnr) pMake += passer ? OPEN_LOOK + (passer.pass - PASS0) * 0.0006 : -OPEN_LOOK * astP / (1 - astP);
+      if (kind === 'rim' || kind === 'post') pMake += (mates.reduce((t, x) => t + x.three, 0) / 4 - SPACE0) * SPACING;
+      if (pnr) pMake += D.scheme === 'drop' ? (pnr.roll ? -0.02 : 0.025) : D.scheme === 'aggressive' ? (pnr.roll ? 0.03 : -0.015) : 0;
       if (dbl) pMake -= 0.04; else if (D.adj === 'double' && kind === '3') pMake += 0.008; // help leaves shooters open
       if (O.adj === 'small' && kind === '3') pMake += 0.004;
       pMake = clamp(pMake + ha + (fast ? (kind === 'rim' ? FAST_RIM : FAST_OTHER) : 0) + (oi === 0 ? talEdge + b2bEdge : -talEdge - b2bEdge) - clamp((O.score - D.score) * SCORE_EFFECT, -0.05, 0.05) + clutchAdj + siqAdj + (LT.off || 0) + (kind === '3' ? (LT.threeLine || 0) : 0), 0.12, 0.85); // league rules
@@ -1829,12 +1856,8 @@
       if (made) {
         shooter.s.fgm++; if (pts === 3) shooter.s.tpm++;
         shooter.s.pts += pts; scoreUpdate(oi, pts);
-        const astP = kind === '3' ? 0.86 : kind === 'mid' ? 0.56 : kind === 'post' ? 0.35 : 0.62;
-        if (rng.chance(astP)) {
-          const mates = O.onFloor.filter(x => x !== shooter);
-          const as = rng.weighted(mates, x => Math.pow(x.w.ast + 2, 1.7));
-          as.s.ast++;
-        }
+        if (passer) { passer.s.ast++; if (log && pnr && pnr.roll && endTag()) tag = { si: oi, pid: shooter.id, k: 'pnr', txt: `${passer.p.name}–${shooter.p.name} 픽앤롤` }; }
+        if (log && fast) tag = { si: oi, pid: shooter.id, k: 'fast', txt: `${shooter.p.name} 속공 ${pts === 3 ? '3점' : '득점'}` };
         if (fouled) return ftEnd(oi, shooter, 1);
         return 1 - oi;
       }
@@ -1850,6 +1873,8 @@
     }
 
     // ---- Game loop as steps: tick() plays one possession, or closes a period when the clock is out.
+    let tag = null; // v0.51 broadcast tag set inside a possession (no RNG)
+    const endTag = () => period >= 4 && clock <= 120 && Math.abs(H.score - A.score) <= 5; // team rebounds are shown only in the clutch
     let fastNext = false; // v0.50: the next possession is a fast break (set by a steal)
     let injuryEvents = [], secondChance = false, done = false, force600 = false, finished = null;
     const elapsedNow = () => (period <= 4 ? (period - 1) * Q_SEC + (Q_SEC - clock) : 4 * Q_SEC + (period - 5) * OT_SEC + (OT_SEC - clock));
@@ -1895,7 +1920,7 @@
         }
         for (const S of sides) if (S.onFloor.some(x => x.out)) subs(S, true);
         if (possessions > 600) force600 = true;
-        if (log) { logPlays(before, hs0, as0); for (const x of injuryEvents.slice(inj0)) log.push({ t: Math.round(elapsedNow()), si: H.players.includes(x) ? 0 : 1, pid: x.id, k: 'inj', txt: `${x.p.name} 부상으로 벤치행`, hs: H.score, as: A.score }); }
+        if (log) { if (tag) { log.push({ t: Math.round(elapsedNow()), ...tag, hs: H.score, as: A.score }); tag = null; } logPlays(before, hs0, as0); for (const x of injuryEvents.slice(inj0)) log.push({ t: Math.round(elapsedNow()), si: H.players.includes(x) ? 0 : 1, pid: x.id, k: 'inj', txt: `${x.p.name} 부상으로 벤치행`, hs: H.score, as: A.score }); }
         return true;
       }
       force600 = false;
@@ -1925,7 +1950,7 @@
         S.adj = plan === 'none' ? null : plan; S.scheme = S._baseScheme; S.threeBias = S._baseThree;
         if (S.adj === 'pressure') S.scheme = 'aggressive';
         if (S.adj === 'small') S.threeBias = Math.min(1, (S.threeBias || 0.5) + 0.25);
-        paceSec = 13.9 * (1.06 - 0.12 * ((H.pace + A.pace) / 2)) / (LT.pace || 1) * (H.adj === 'slow' || A.adj === 'slow' ? 1.08 : 1);
+        paceSec = PACE_BASE * (1.06 - 0.12 * ((H.pace + A.pace) / 2)) / (LT.pace || 1) * (H.adj === 'slow' || A.adj === 'slow' ? 1.08 : 1);
       }
       if (runSi !== si) runPts = 0; // the run is stopped as a story either way
       if (log) log.push({ t: Math.round(elapsedNow()), si, k: 'to', txt: `작전 타임${plan ? ` — ${LIVE_PLANS[plan]}` : ''}`, hs: H.score, as: A.score });
@@ -11313,13 +11338,13 @@
       ${opts.until ? `<circle cx="${X(end)}" cy="${Y(prev)}" r="3.5" fill="currentColor"/>` : ''}
     </svg><figcaption><span><i style="background:${cm}"></i>${esc(UI.abbr(me))} 리드</span><span><i style="background:${co}"></i>${esc(UI.abbr(opp))} 리드</span><span class="note">최대 리드 ${big.mx} · 최대 열세 ${-big.mn}</span></figcaption></figure>`;
   };
-  const PLAY_IC = { '3': '3점', clutch3: '클러치 3점', and1: '앤드원', clutch: '클러치', blk: '블록', stl: '스틸', mile: '기록', run: '런', runEnd: '런 종료', lead: '역전', inj: '부상', to: '작전 타임', period: '' };
+  const PLAY_IC = { '3': '3점', clutch3: '클러치 3점', and1: '앤드원', clutch: '클러치', blk: '블록', stl: '스틸', mile: '기록', run: '런', runEnd: '런 종료', lead: '역전', inj: '부상', to: '작전 타임', fast: '속공', ifoul: '고의 파울', treb: '팀 리바운드', pnr: '픽앤롤', period: '' };
   function playsList(plays, home, away, us, n = 40) {
     if (!plays || !plays.length) return '<p class="note">주요 장면이 아직 없습니다.</p>';
     return `<ol class="plays">${plays.slice().reverse().slice(0, n).map(e => {
       const side = e.si == null ? '' : e.si === us ? 'me' : 'op'; const tid = e.si == null ? null : e.si === 0 ? home : away;
       return e.k === 'period' ? `<li class="pl-per"><b>${esc(e.txt)}</b><span>${e.hs}-${e.as}</span></li>`
-        : `<li class="pl ${side}"><span class="pt">${tAt(e.t)}</span>${tid ? `<span class="pm">${art().mark(tid, 20, UI.abbr(tid))}</span>` : ''}<span class="ptx">${PLAY_IC[e.k] ? `<span class="chip ${e.k === 'inj' ? 'bad' : e.k === 'to' ? 'info' : /clutch|lead|run$/.test(e.k) ? 'warn' : ''}">${PLAY_IC[e.k]}</span> ` : ''}${esc(e.txt.replace(/^[A-Z]{2,4} (?=\d+-0 런)/, ''))}</span><span class="ps">${e.hs}-${e.as}</span></li>`;
+        : `<li class="pl ${side}"><span class="pt">${tAt(e.t)}</span>${tid ? `<span class="pm">${art().mark(tid, 20, UI.abbr(tid))}</span>` : ''}<span class="ptx">${PLAY_IC[e.k] ? `<span class="chip ${e.k === 'inj' ? 'bad' : e.k === 'to' || e.k === 'ifoul' ? 'info' : e.k === 'fast' || e.k === 'pnr' ? 'good' : /clutch|lead|run$/.test(e.k) ? 'warn' : ''}">${PLAY_IC[e.k]}</span> ` : ''}${esc(e.txt.replace(/^[A-Z]{2,4} (?=\d+-0 런)/, ''))}</span><span class="ps">${e.hs}-${e.as}</span></li>`;
     }).join('')}</ol>`;
   }
   function quarterTable(q, home, away) {

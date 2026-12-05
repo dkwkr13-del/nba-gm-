@@ -40,13 +40,13 @@
       ${opts.until ? `<circle cx="${X(end)}" cy="${Y(prev)}" r="3.5" fill="currentColor"/>` : ''}
     </svg><figcaption><span><i style="background:${cm}"></i>${esc(UI.abbr(me))} 리드</span><span><i style="background:${co}"></i>${esc(UI.abbr(opp))} 리드</span><span class="note">최대 리드 ${big.mx} · 최대 열세 ${-big.mn}</span></figcaption></figure>`;
   };
-  const PLAY_IC = { '3': '3점', clutch3: '클러치 3점', and1: '앤드원', clutch: '클러치', blk: '블록', stl: '스틸', mile: '기록', run: '런', runEnd: '런 종료', lead: '역전', inj: '부상', to: '작전 타임', period: '' };
+  const PLAY_IC = { '3': '3점', clutch3: '클러치 3점', and1: '앤드원', clutch: '클러치', blk: '블록', stl: '스틸', mile: '기록', run: '런', runEnd: '런 종료', lead: '역전', inj: '부상', to: '작전 타임', fast: '속공', ifoul: '고의 파울', treb: '팀 리바운드', pnr: '픽앤롤', period: '' };
   function playsList(plays, home, away, us, n = 40) {
     if (!plays || !plays.length) return '<p class="note">주요 장면이 아직 없습니다.</p>';
     return `<ol class="plays">${plays.slice().reverse().slice(0, n).map(e => {
       const side = e.si == null ? '' : e.si === us ? 'me' : 'op'; const tid = e.si == null ? null : e.si === 0 ? home : away;
       return e.k === 'period' ? `<li class="pl-per"><b>${esc(e.txt)}</b><span>${e.hs}-${e.as}</span></li>`
-        : `<li class="pl ${side}"><span class="pt">${tAt(e.t)}</span>${tid ? `<span class="pm">${art().mark(tid, 20, UI.abbr(tid))}</span>` : ''}<span class="ptx">${PLAY_IC[e.k] ? `<span class="chip ${e.k === 'inj' ? 'bad' : e.k === 'to' ? 'info' : /clutch|lead|run$/.test(e.k) ? 'warn' : ''}">${PLAY_IC[e.k]}</span> ` : ''}${esc(e.txt.replace(/^[A-Z]{2,4} (?=\d+-0 런)/, ''))}</span><span class="ps">${e.hs}-${e.as}</span></li>`;
+        : `<li class="pl ${side}"><span class="pt">${tAt(e.t)}</span>${tid ? `<span class="pm">${art().mark(tid, 20, UI.abbr(tid))}</span>` : ''}<span class="ptx">${PLAY_IC[e.k] ? `<span class="chip ${e.k === 'inj' ? 'bad' : e.k === 'to' || e.k === 'ifoul' ? 'info' : e.k === 'fast' || e.k === 'pnr' ? 'good' : /clutch|lead|run$/.test(e.k) ? 'warn' : ''}">${PLAY_IC[e.k]}</span> ` : ''}${esc(e.txt.replace(/^[A-Z]{2,4} (?=\d+-0 런)/, ''))}</span><span class="ps">${e.hs}-${e.as}</span></li>`;
     }).join('')}</ol>`;
   }
   function quarterTable(q, home, away) {
