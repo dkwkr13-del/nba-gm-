@@ -348,10 +348,10 @@
           <p class="note">저장은 직렬화 → 역직렬화 → 무결성 검사 → 체크섬 기록 → 다시 읽어 확인 순서로 진행되고, 덮어쓰기 전 기존 기록을 '~bak'으로 남깁니다. 불러올 때 체크섬이 맞지 않으면 손상으로 판정하고 백업에서 복구합니다. 자동 저장은 시즌 구간(정규시즌 전반·후반, 플레이오프, 드래프트, FA)마다 마지막 상태를 최대 4개까지 따로 남깁니다. 스냅샷은 최근 12개까지 보관합니다.</p>
           <label class="f"><span><input type="checkbox" id="autos" data-a-change="set-auto" ${w.settings.autoSave ? 'checked' : ''}> 자동 저장</span></label>
         </section>
-        <section class="panel"><header><h3>JSON 내보내기·가져오기</h3></header>
-          <div class="row"><button class="btn" data-a="export">JSON 생성</button><button class="btn" data-a="copy-export" ${S.exportText ? '' : 'disabled'}>클립보드 복사</button><label class="f">파일 가져오기<input type="file" id="importFile2" accept=".json,application/json" data-a-change="import-file"></label></div>
-          ${S.exportText ? `<textarea id="exportBox" rows="5" readonly>${esc(S.exportText.slice(0, 200000))}${S.exportText.length > 200000 ? '\n…(미리보기 잘림 — 복사 버튼은 전체를 복사합니다)' : ''}</textarea><p class="note">${(S.exportText.length / 1e6).toFixed(2)}MB · 이 페이지는 파일 다운로드를 시작할 수 없으므로 복사해서 .json으로 저장하세요.</p>` : ''}
-          <label class="f">JSON 붙여넣기 가져오기<textarea id="importBox" rows="3" data-bind="importText" data-lazy="1"></textarea></label><div class="row"><button class="btn" data-a="import-text">붙여넣은 JSON 가져오기</button></div>
+        <section class="panel"><header><h3>내보내기·가져오기</h3></header>
+          <div class="row"><button class="btn pri" data-a="export-packed">압축 텍스트 생성 (권장)</button><button class="btn" data-a="export">JSON 생성</button><button class="btn" data-a="copy-export" ${S.exportText ? '' : 'disabled'}>클립보드 복사</button><label class="f">파일 가져오기<input type="file" id="importFile2" accept=".json,.gz,.txt,application/json,application/gzip" data-a-change="import-file"></label></div>
+          ${S.exportText ? `<textarea id="exportBox" rows="5" readonly>${esc(S.exportText.slice(0, 200000))}${S.exportText.length > 200000 ? '\n…(미리보기 잘림 — 복사 버튼은 전체를 복사합니다)' : ''}</textarea><p class="note">${(S.exportText.length / 1e6).toFixed(2)}MB${S.exportRaw ? ` (일반 JSON ${(S.exportRaw / 1e6).toFixed(2)}MB의 ${Math.round(S.exportText.length / S.exportRaw * 100)}%)` : ''} · 이 페이지는 파일 다운로드를 시작할 수 없으므로 복사해서 ${S.exportRaw ? '.txt' : '.json'} 파일로 저장하세요. ${S.exportRaw ? '압축 텍스트는 "NBAGMZ1:"로 시작하며, 아래 붙여넣기나 파일 가져오기로 그대로 불러올 수 있습니다.' : ''}</p>` : ''}
+          <label class="f">JSON·압축 텍스트 붙여넣기 가져오기<textarea id="importBox" rows="3" data-bind="importText" data-lazy="1"></textarea></label><div class="row"><button class="btn" data-a="import-text">붙여넣은 내용 가져오기</button></div>
         </section>
         <section class="panel"><header><h3>비서·결재</h3></header>
           <label><input type="checkbox" data-a-change="set-flag" data-k="approvals" ${w.settings.approvals !== false ? 'checked' : ''}> 결재 창 보기 (트레이드·계약·감독 교체 등 되돌릴 수 없는 결정 전에 요약 확인)</label>
@@ -386,7 +386,8 @@
   UI.on('save-slot', async d => { try { const r = await G.Save.saveSlot(d.slot, W()); S.slots = await G.Save.listSlots(); UI.toast(`저장 완료 (${r.raw && r.raw !== r.size ? `gzip ${(r.size / 1e6).toFixed(2)}MB · 원본 ${(r.raw / 1e6).toFixed(1)}MB` : `${(r.size / 1e6).toFixed(1)}MB`}, ${esc(r.storage)})`); } catch (e) { UI.toast(`<span class="err">저장 실패 — 기존 슬롯은 유지됩니다: ${esc(e.message)}</span>`); } });
   UI.on('refresh-slots', async () => { S.slots = await G.Save.listSlots(); S.storage = await G.Save.storageInfo(); UI.render(); });
   UI.on('del-slot', async d => { await G.Save.deleteSlot(d.slot); S.slots = await G.Save.listSlots(); UI.render(); });
-  UI.on('export', () => { S.exportText = G.Save.serialize(W()); UI.render(); });
+  UI.on('export', () => { S.exportText = G.Save.serialize(W()); S.exportRaw = null; UI.render(); });
+  UI.on('export-packed', async () => { const r = await G.Save.exportPacked(W()); if (!r.ok) { UI.toast(`<span class="err">${esc(r.error)}</span>`); S.exportText = r.text; S.exportRaw = null; } else { S.exportText = r.text; S.exportRaw = r.raw; } UI.render(); });
   UI.on('copy-export', () => { const txt = S.exportText; try { navigator.clipboard.writeText(txt).then(() => UI.toast('복사했습니다.'), () => { const el = document.getElementById('exportBox'); if (el) el.select(); UI.toast('자동 복사가 막혀 있어 텍스트를 선택했습니다.'); }); } catch (e) { const el = document.getElementById('exportBox'); if (el) el.select(); } });
   UI.on('import-text', async () => { const r = await G.Save.safeImport(S.importText, W()); if (!r.ok) return UI.toast(`<span class="err">가져오기 실패 (현재 게임은 그대로입니다): ${esc(r.error)}</span>`); UI.setWorld(r.world); S.importText = ''; S.view = 'home'; UI.toast(`가져오기 완료 — 무결성 검사 통과${r.safety ? ' · 이전 게임은 \'가져오기 직전 자동 보관\'에 저장됨' : ''}`); });
   UI.on('set-auto', (d, el) => { W().settings.autoSave = el.checked; });

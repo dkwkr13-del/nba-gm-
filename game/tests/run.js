@@ -1547,6 +1547,27 @@ test('Expansion: vote → expansion draft (8 protected, ≤1 per team) → 32-te
 
 // ---------------------------------------------------------------- report
 (async () => {
+testAsync('Save v3 (v0.39): shape codec round-trips exactly and is smaller than v2; v2 saves still load; packed export (gzip+base64) and .gz/.txt imports restore the same world; damaged text is refused', async () => {
+  const w = newWorld('v39'); startSeason(w); G.Game.advance(w, { days: 40 });
+  const v3 = G.Save.serialize(w); const back = G.Save.deserialize(v3);
+  assert(G.Save.serialize(back) === v3, 'v3 round-trip changed data');
+  const o = JSON.parse(v3); assert(o.codec.v === 3 && o.codec.schemas.length && o.codec.pObj.includes('attrs') && o.codec.pObj.includes('contract') && Array.isArray(o.codec.pRows), 'codec header');
+  // a v2 save: the v0.38 layout (stat rows only, no shapes)
+  G.syncRng(w); const players = {}; for (const id in w.players) { const p = w.players[id]; players[id] = Object.assign({}, p, { stats: undefined, S: p.stats.map(s => G.Save.STAT_FIELDS.map(k => k === 'playoffs' ? (s.playoffs ? 1 : 0) : s[k])) }); }
+  const v2obj = Object.assign({}, JSON.parse(JSON.stringify(w)), { players: JSON.parse(JSON.stringify(players)), codec: { stats: G.Save.STAT_FIELDS } }); v2obj.version = { ...v2obj.version, save: 2 };
+  const v2 = JSON.stringify(v2obj); const m = G.Save.deserialize(v2);
+  assert(m.version.migratedFrom === 2, 'v2 migration flag');
+  const strip = x => { const c = JSON.parse(JSON.stringify(x)); delete c.version; return JSON.stringify(c); };
+  assert(strip(m) === strip(back), 'v2 load differs from v3 load');
+  assert(v3.length < v2.length * 0.85, `v3 not smaller (${v3.length} vs ${v2.length})`);
+  const p = await G.Save.exportPacked(w); assert(p.ok && p.text.startsWith(G.Save.PACK) && p.text.length < v3.length * 0.45, 'packed size ' + (p.text && p.text.length));
+  const r1 = await G.Save.safeImport(p.text, null); assert(r1.ok && strip(r1.world) === strip(back), 'packed import differs');
+  const r2 = await G.Save.safeImport(new Uint8Array(require('zlib').gzipSync(v3)), null); assert(r2.ok && strip(r2.world) === strip(back), '.gz import');
+  const r3 = await G.Save.safeImport(new TextEncoder().encode(p.text), null); assert(r3.ok, '.txt file with packed text');
+  const r4 = await G.Save.safeImport(p.text.slice(0, p.text.length - 300), null); assert(!r4.ok && /손상/.test(r4.error), 'truncated text accepted');
+  return `v2 ${(v2.length / 1e6).toFixed(2)}MB → v3 ${(v3.length / 1e6).toFixed(2)}MB → packed ${(p.text.length / 1e6).toFixed(2)}MB`;
+});
+
 for (const t of asyncTests) { const t0 = Date.now(); try { const info = await t.fn(); results.push({ name: t.name, ok: true, info: info || '', ms: Date.now() - t0 }); } catch (e) { results.push({ name: t.name, ok: false, info: e.message, ms: Date.now() - t0 }); } }
 
 test('FA process: interest → meeting (pitch fit, priorities revealed) → moratorium verbal deal → signing at day 6; withdrawal costs agency trust; reneging for a better offer', () => {

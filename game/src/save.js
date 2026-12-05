@@ -9,17 +9,60 @@
   const STAT_FIELDS = ['season', 'tid', 'playoffs', 'gp', 'gs', 'min', 'pts', 'fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta', 'orb', 'drb', 'ast', 'stl', 'blk', 'tov', 'pf', 'pm'];
   const encRow = s => STAT_FIELDS.map(k => k === 'playoffs' ? (s.playoffs ? 1 : 0) : s[k]);
   const decRow = a => { const s = {}; STAT_FIELDS.forEach((k, i) => { s[k] = k === 'playoffs' ? !!a[i] : a[i]; }); return s; };
+  // ---- v3 codec (v0.39): repeated object shapes are stored once. A plain object becomes [schemaIndex, ...values]
+  // (values keep any JSON type, keys with undefined are dropped exactly as JSON.stringify would). Applied to player
+  // fields that are always objects (attrs, tend, hidden, contract …) or always arrays of objects (ovrHist, tendHist,
+  // injuries, transactions …) across the league, and to every ledger entry. Lossless; the codec header lists what it did.
+  const isPlain = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+  function shaper() {
+    const schemas = [], index = new Map();
+    const enc = o => { const keys = Object.keys(o).filter(k => o[k] !== undefined); const sig = keys.join('\u0001'); let i = index.get(sig); if (i == null) { i = schemas.length; schemas.push(keys); index.set(sig, i); } const a = new Array(keys.length + 1); a[0] = i; for (let j = 0; j < keys.length; j++) a[j + 1] = o[keys[j]]; return a; };
+    return { schemas, enc };
+  }
+  function decShape(schemas, a) { const keys = schemas[a[0]], o = {}; for (let j = 0; j < keys.length; j++) o[keys[j]] = a[j + 1]; return o; }
+  function playerFieldPlan(players) {
+    const obj = new Set(), rows = new Set(), bad = new Set();
+    for (const id in players) {
+      const p = players[id];
+      for (const k in p) {
+        if (k === 'stats' || bad.has(k)) continue;
+        const v = p[k]; if (v === undefined || v === null) continue;
+        if (isPlain(v)) { if (rows.has(k)) { rows.delete(k); bad.add(k); } else obj.add(k); }
+        else if (Array.isArray(v) && v.every(isPlain)) { if (obj.has(k)) { obj.delete(k); bad.add(k); } else if (v.length) rows.add(k); }
+        else { obj.delete(k); rows.delete(k); bad.add(k); }
+      }
+    }
+    return { obj: [...obj].filter(k => !bad.has(k)), rows: [...rows].filter(k => !bad.has(k)) };
+  }
   function serialize(world) {
     G.syncRng(world);
+    const sh = shaper(), plan = playerFieldPlan(world.players);
     const players = {};
-    for (const id in world.players) { const p = world.players[id]; players[id] = Object.assign({}, p, { stats: undefined, S: p.stats.map(encRow) }); }
-    return JSON.stringify(Object.assign({}, world, { players, codec: { stats: STAT_FIELDS } }));
+    for (const id in world.players) {
+      const p = world.players[id], q = Object.assign({}, p, { stats: undefined, S: p.stats.map(encRow) });
+      for (const k of plan.obj) if (isPlain(p[k])) q[k] = sh.enc(p[k]);
+      for (const k of plan.rows) if (Array.isArray(p[k])) q[k] = p[k].map(sh.enc);
+      players[id] = q;
+    }
+    const ledger = Array.isArray(world.ledger) ? world.ledger.map(e => isPlain(e) ? sh.enc(e) : e) : world.ledger;
+    return JSON.stringify(Object.assign({}, world, { players, ledger, codec: { stats: STAT_FIELDS, v: 3, schemas: sh.schemas, pObj: plan.obj, pRows: plan.rows, ledger: true } }));
+  }
+  function decodeV3(obj) {
+    const c = obj.codec, sc = c.schemas;
+    for (const id in obj.players) {
+      const p = obj.players[id];
+      for (const k of c.pObj) if (Array.isArray(p[k])) p[k] = decShape(sc, p[k]);
+      for (const k of c.pRows) if (Array.isArray(p[k])) p[k] = p[k].map(r => Array.isArray(r) ? decShape(sc, r) : r);
+    }
+    if (c.ledger && Array.isArray(obj.ledger)) obj.ledger = obj.ledger.map(e => Array.isArray(e) ? decShape(sc, e) : e);
   }
   function migrate(obj) {
     if (!obj || !obj.version) throw new Error('세이브 형식이 아닙니다 (version 없음).');
     const v = obj.version.save || 0;
     if (v > G.VERSION.save) throw new Error(`더 최신 버전의 세이브입니다 (save v${v} > v${G.VERSION.save}).`);
+    // v2 → v3: shape codec (decoded above when present); v2 saves have no schemas and load unchanged.
     // v1 → v2: v1 stored keyed stat objects (already the runtime form) and had no codec; nothing else changed.
+    if (obj.codec && obj.codec.v === 3) decodeV3(obj);
     if (obj.codec && obj.codec.stats) { for (const id in obj.players) { const p = obj.players[id]; if (p.S) { p.stats = p.S.map(decRow); delete p.S; } } delete obj.codec; }
     for (const id in obj.players) if (!obj.players[id].stats) obj.players[id].stats = [];
     obj.version = { ...G.VERSION, migratedFrom: v !== G.VERSION.save ? v : undefined };
@@ -34,6 +77,33 @@
   async function gunzip(bytes) {
     const ds = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
     return await new Response(ds).text();
+  }
+  // Packed export text (v0.39): 'NBAGMZ1:' + base64(gzip(json)). About a quarter of the plain JSON, still copy-pasteable.
+  const PACK = 'NBAGMZ1:';
+  function b64(bytes) {
+    if (typeof Buffer !== 'undefined') return Buffer.from(bytes).toString('base64');
+    let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+  function unb64(str) {
+    if (typeof Buffer !== 'undefined') return new Uint8Array(Buffer.from(str, 'base64'));
+    const bin = atob(str), out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out;
+  }
+  async function exportPacked(world) {
+    const text = serialize(world); deserialize(text);
+    const z = await gzip(text); if (!z) return { ok: false, error: '이 브라우저는 압축을 지원하지 않습니다. 일반 JSON을 사용하세요.', text };
+    return { ok: true, text: PACK + b64(z), raw: text.length };
+  }
+  // Accepts plain JSON text, packed text, or raw gzip bytes (a .json.gz file); returns JSON text.
+  async function unpack(input) {
+    if (input instanceof Uint8Array || (typeof ArrayBuffer !== 'undefined' && input instanceof ArrayBuffer)) {
+      const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+      if (bytes[0] === 0x1f && bytes[1] === 0x8b) return await gunzip(bytes);
+      input = new TextDecoder().decode(bytes); // a .txt/.json file: fall through (it may hold packed text)
+    }
+    const t = String(input || '').trim();
+    if (t.startsWith(PACK)) { try { return await gunzip(unb64(t.slice(PACK.length).replace(/\s+/g, ''))); } catch (e) { throw new Error('압축 텍스트가 손상되었습니다 (일부만 복사되었을 수 있음).'); } }
+    return t;
   }
   function deserialize(text) {
     const obj = migrate(JSON.parse(text));
@@ -133,7 +203,7 @@
   // Import without risk: the current world is snapshotted first; the import is only accepted after full validation.
   async function safeImport(text, current) {
     let w;
-    try { w = deserialize(text); } catch (e) { return { ok: false, error: e.message }; }
+    try { w = deserialize(await unpack(text)); } catch (e) { return { ok: false, error: e.message }; }
     let snap = null;
     if (current) { try { snap = await saveSlot('pre-import', current, '가져오기 직전 자동 보관', { noBackup: false, kind: 'safety' }); } catch (e) { snap = null; } }
     return { ok: true, world: w, safety: snap && snap.ok ? 'pre-import' : null };
@@ -146,5 +216,5 @@
   async function requestPersist() { try { return typeof navigator !== 'undefined' && navigator.storage && navigator.storage.persist ? await navigator.storage.persist() : false; } catch (e) { return false; } }
   async function deleteSlot(slot) { try { await tx('readwrite', s => s.delete(slot)); } catch (e) { } delete memory[slot]; }
 
-  G.Save = { checksum, snapshot, branch, safeImport, storageInfo, requestPersist, getRec, gzip, gunzip, STAT_FIELDS, serialize, deserialize, migrate, saveSlot, listSlots, loadSlot, deleteSlot, storageKind: () => idbOk };
+  G.Save = { exportPacked, unpack, PACK, checksum, snapshot, branch, safeImport, storageInfo, requestPersist, getRec, gzip, gunzip, STAT_FIELDS, serialize, deserialize, migrate, saveSlot, listSlots, loadSlot, deleteSlot, storageKind: () => idbOk };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

@@ -9,8 +9,8 @@
   UI.on('import-file', (d, el) => {
     const f = el.files && el.files[0]; if (!f) return;
     const rd = new FileReader();
-    rd.onload = async () => { const r = await G.Save.safeImport(String(rd.result), W()); el.value = ''; if (!r.ok) return UI.toast(`<span class="err">가져오기 실패 (기존 데이터는 그대로입니다): ${esc(r.error)}</span>`); UI.setWorld(r.world); S.view = 'home'; UI.render(); UI.toast(`가져오기 완료 — 무결성 검사 통과${r.safety ? ' · 이전 게임은 가져오기 직전 자동 보관에 저장됨' : ''}`); };
-    rd.readAsText(f);
+    rd.onload = async () => { const r = await G.Save.safeImport(new Uint8Array(rd.result), W()); el.value = ''; if (!r.ok) return UI.toast(`<span class="err">가져오기 실패 (기존 데이터는 그대로입니다): ${esc(r.error)}</span>`); UI.setWorld(r.world); S.view = 'home'; UI.render(); UI.toast(`가져오기 완료 — 무결성 검사 통과${r.safety ? ' · 이전 게임은 가져오기 직전 자동 보관에 저장됨' : ''}`); };
+    rd.readAsArrayBuffer(f);
   });
 
   // ---------------- shared bits
