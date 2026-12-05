@@ -147,6 +147,8 @@
   function playerVotes(world, pid) {
     const out = [];
     for (const a of world.history.awards) for (const k in (a.votes || {})) { const i = (a.votes[k] || []).findIndex(r => r.pid === pid); if (i >= 0 && VOTE_KO[k]) { const r = a.votes[k][i]; out.push({ season: a.season, key: k, award: VOTE_KO[k], rank: i + 1, pts: r.pts, first: r.first, share: r.share }); } }
+    const p = world.players[pid];
+    for (const [season, k, rank] of (p && p.preVotes) || []) if (VOTE_KO[k] && !out.some(o => o.season === season && o.key === k)) out.push({ season, key: k, award: VOTE_KO[k], rank, pts: null, first: null, share: null, pre: true });
     return out.sort((a, b) => a.season - b.season || a.rank - b.rank);
   }
 
@@ -211,13 +213,15 @@
     world.economy.capGrowth = clamp(0.048 + rng.normal(0, 0.02) + (avgHype - 0.5) * 0.04 - lostF * 0.12, -0.02, 0.10); // revenue growth is exogenous (no cap→revenue→cap feedback loop); fan hype nudges it
   }
 
-  // career milestones (in-game regular-season totals since 2025-26), checked at season end
+  // career milestones (regular-season career totals, including the pre-game past since v0.41), checked at season end
   const MILESTONES = { pts: [5000, 10000, 15000, 20000, 25000, 30000], reb: [3000, 6000, 9000, 12000], ast: [2000, 4000, 6000, 8000], gp: [500, 750, 1000, 1250] };
   const MS_KO = { pts: '득점', reb: '리바운드', ast: '어시스트', gp: '출전' };
-  function milestones(world) {
+  // marks milestones already passed before the game starts, so the first season end doesn't announce them
+  function seedMilestones(world) { milestones(world, true); }
+  function milestones(world, silent) {
     const hits = [];
     for (const p of Object.values(world.players)) {
-      if (p.status !== 'active' || !p.stats || !p.stats.length) continue;
+      if ((!silent && p.status !== 'active') || p.status === 'retired' || !p.stats || !p.stats.length) continue;
       const tot = { pts: 0, reb: 0, ast: 0, gp: 0 };
       for (const x of p.stats) if (!x.playoffs) { tot.pts += x.pts; tot.reb += (x.orb || 0) + (x.drb || 0); tot.ast += x.ast; tot.gp += x.gp; }
       p.milestones = p.milestones || [];
@@ -225,10 +229,11 @@
         const key = k + m; if (tot[k] >= m && !p.milestones.includes(key)) { p.milestones.push(key); hits.push({ p, k, m }); }
       }
     }
+    if (silent) return;
     for (const h of hits) {
       const big = h.m === MILESTONES[h.k][MILESTONES[h.k].length - 1] || h.m >= (h.k === 'pts' ? 20000 : h.k === 'gp' ? 1000 : 6000);
-      news(world, `[기록] ${h.p.name}, 통산 ${h.m.toLocaleString()} ${MS_KO[h.k]} 돌파 (게임 내 기록 기준)`, { teams: [h.p.tid], tag: 'record', important: big || h.p.tid === world.userTid });
-      if (h.p.tid === world.userTid && G.Mail) G.Mail.send(world, { cat: 'staff', from: { name: '구단 홍보팀', role: '커뮤니케이션' }, subject: `${h.p.name} 통산 ${h.m.toLocaleString()} ${MS_KO[h.k]}`, body: [`${h.p.name}이(가) 이번 시즌 통산 ${h.m.toLocaleString()} ${MS_KO[h.k]}을 넘어섰습니다(2025-26 이후 게임 내 기록 기준).`, '홈 경기에서 기념 영상을 상영할 예정입니다.'], action: { a: 'player', id: h.p.id, label: '선수 카드' } });
+      news(world, `[기록] ${h.p.name}, 통산 ${h.m.toLocaleString()} ${MS_KO[h.k]} 돌파`, { teams: [h.p.tid], tag: 'record', important: big || h.p.tid === world.userTid });
+      if (h.p.tid === world.userTid && G.Mail) G.Mail.send(world, { cat: 'staff', from: { name: '구단 홍보팀', role: '커뮤니케이션' }, subject: `${h.p.name} 통산 ${h.m.toLocaleString()} ${MS_KO[h.k]}`, body: [`${h.p.name}이(가) 이번 시즌 통산 ${h.m.toLocaleString()} ${MS_KO[h.k]}을 넘어섰습니다.`, '홈 경기에서 기념 영상을 상영할 예정입니다.'], action: { a: 'player', id: h.p.id, label: '선수 카드' } });
     }
     return hits;
   }
@@ -370,5 +375,5 @@
     return out;
   }
 
-  G.History = { playerVotes, VOTE_KO, review, MAJOR, milestones, MILESTONES, compact, realismReport, perGame, seasonLines, awards, finals, finances, archiveSeason, leaders, impact, avgAge, avgOvr, leaguePPG };
+  G.History = { seedMilestones, playerVotes, VOTE_KO, review, MAJOR, milestones, MILESTONES, compact, realismReport, perGame, seasonLines, awards, finals, finances, archiveSeason, leaders, impact, avgAge, avgOvr, leaguePPG };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

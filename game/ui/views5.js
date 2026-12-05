@@ -332,9 +332,30 @@
         <div class="kpi"><div class="k">올스타</div><div class="v">${(p.allStars || []).length}회</div><div class="s">우승 ${(p.rings || []).length}회</div></div>
         <div class="kpi"><div class="k">투표 최고 순위</div><div class="v">${votes.length ? `${votes.slice().sort((a, b) => a.rank - b.rank || b.share - a.share)[0].award} ${votes.slice().sort((a, b) => a.rank - b.rank || b.share - a.share)[0].rank}위` : '—'}</div><div class="s">${votes.length}회 득표</div></div>
       </div>
+      ${p.preCareer ? `<p class="note">${p.preCareer === 'real' ? '게임 시작 전 실제 NBA 커리어(2024-25 시즌까지, Basketball-Reference)가 포함되어 있습니다. 이전 시즌 투표는 순위만 기록됩니다.' : '게임 시작 전 커리어는 가상 리그 역사로 생성된 기록입니다.'}</p>` : ''}
       ${UI.careerChart(w, p)}
-      ${votes.length ? `<h4>개인상 투표 기록</h4><div class="tw"><table><thead><tr><th>시즌</th><th>상</th><th class="n">순위</th><th class="n">1위표</th><th class="n">득표율</th></tr></thead><tbody>${votes.slice().reverse().map(v => `<tr class="${v.rank === 1 ? 'win' : ''}"><td>${G.util.seasonLabel(v.season)}</td><td>${esc(v.award)}</td><td class="n">${v.rank}위</td><td class="n">${v.first}</td><td class="n">${(v.share * 100).toFixed(0)}%</td></tr>`).join('')}</tbody></table></div>` : ''}
+      ${votes.length ? `<h4>개인상 투표 기록</h4><div class="tw"><table><thead><tr><th>시즌</th><th>상</th><th class="n">순위</th><th class="n">1위표</th><th class="n">득표율</th></tr></thead><tbody>${votes.slice().reverse().map(v => `<tr class="${v.rank === 1 ? 'win' : ''}"><td>${G.util.seasonLabel(v.season)}</td><td>${esc(v.award)}</td><td class="n">${v.rank}위</td><td class="n">${v.first != null ? v.first : '—'}</td><td class="n">${v.share != null ? (v.share * 100).toFixed(0) + '%' : '—'}</td></tr>`).join('')}</tbody></table></div>` : ''}
       ${honours.length ? `<h4>수상 연표</h4><div class="aw-tl">${Object.entries(bySeason).map(([s, list]) => `<div><b>${G.util.seasonLabel(Number(s))}</b>${list.map(a => `<span class="chip">${esc(a)}</span>`).join('')}</div>`).join('')}</div>` : ''}
     </section>`;
   };
+
+  // ---------------- v0.41 record book
+  V.records = w => {
+    const scope = S.recScope || 'career', stat = S.recStat || 'pts', R = G.Records, st = R.STATS[stat];
+    const real = w.mode !== 'fictional';
+    const head = UI.head('기록실', real ? '통산·단일 시즌 기록은 실제 NBA 역대 기록(Basketball-Reference, 2024-25 시즌까지)과 이 게임에서 쌓인 기록을 합친 순위입니다. 한 경기 기록은 이 게임에서 나온 기록입니다.' : '가상 리그의 역대 기록입니다. 전설적인 은퇴 선수들의 기록과 현역 선수들의 지난 커리어(게임 시작 전 생성)에 이 게임에서 쌓인 기록을 더했습니다.');
+    const scopes = [['career', '통산'], ['season', '단일 시즌'], ['game', '한 경기']];
+    const stats = Object.entries(R.STATS).filter(([k, v]) => scope !== 'game' || v.game);
+    const cur = stats.some(([k]) => k === stat) ? stat : 'pts';
+    const rows = R.leaders(w, scope, cur, 25);
+    const bar = scope === 'game' && real && R.REAL_GAME[cur] ? `<p class="note">실제 NBA 한 경기 최고 기록: ${esc(R.REAL_GAME[cur][0])} ${R.REAL_GAME[cur][1]} (${G.util.seasonLabel(R.REAL_GAME[cur][2])}) — 이 기록을 넘기면 신기록 뉴스가 나옵니다.</p>` : '';
+    const who = r => r.pid && w.players[r.pid] ? UI.pname(w.players[r.pid]) : esc(r.name);
+    const tag = r => r.legend ? '<span class="chip">은퇴 레전드</span>' : r.active ? `<span class="chip ${r.tid === w.userTid ? 'good' : ''}">현역${r.tid ? ' · ' + esc(UI.abbr(r.tid)) : ''}</span>` : '<span class="chip">은퇴</span>';
+    const table = rows.length ? `<div class="tw"><table class="rec"><thead><tr><th class="n">#</th><th>선수</th><th></th>${scope !== 'career' ? '<th>시즌</th>' : ''}${scope === 'game' ? '<th>상대</th>' : ''}<th class="n">${esc(R.STATS[cur].ko)}</th></tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.tid === w.userTid && r.active ? 'mine' : ''}"><td class="n">${i + 1}</td><td class="name">${who(r)}</td><td>${tag(r)}</td>${scope !== 'career' ? `<td>${r.season ? G.util.seasonLabel(r.season) : '—'}</td>` : ''}${scope === 'game' ? `<td>${r.opp ? 'vs ' + esc(UI.abbr(r.opp)) : '—'}</td>` : ''}<td class="n"><b>${r.val.toLocaleString()}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="note">아직 기록이 없습니다. 경기가 진행되면 채워집니다.</p>';
+    const recent = w.news.filter(n => n.tag === 'record').slice(0, 8);
+    return `${head}<section class="panel"><div class="row wrap"><div class="seg">${scopes.map(([k, l]) => `<button class="${scope === k ? 'on' : ''}" data-a="rec-scope" data-v="${k}">${l}</button>`).join('')}</div><div class="seg">${stats.map(([k, v]) => `<button class="${cur === k ? 'on' : ''}" data-a="rec-stat" data-v="${k}">${esc(v.ko)}</button>`).join('')}</div></div>${bar}${table}</section>
+      ${recent.length ? `<section class="panel"><header><h3>최근 기록 소식</h3></header>${UI.newsFeed(recent, 8)}</section>` : ''}`;
+  };
+  UI.on('rec-scope', d => { S.recScope = d.v; UI.render(); });
+  UI.on('rec-stat', d => { S.recStat = d.v; UI.render(); });
 })(globalThis.NBAGM = globalThis.NBAGM || {});

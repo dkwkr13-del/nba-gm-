@@ -785,14 +785,14 @@ testAsync('Save safety: checksum + read-back verify, ~bak on overwrite, corrupte
   return `backup + checksum fallback ok; milestones ${list.filter(x => String(x.slot).startsWith('auto@')).length}; branch '${wb.saveMeta.branch}' from ${w.saveMeta.parent}`;
 });
 
-testAsync('Save gzip: compressed slot data round-trips and is ≥4x smaller', async () => {
+testAsync('Save gzip: compressed slot data round-trips and is ≥3.5x smaller (v0.41: real career stat rows compress less than text)', async () => {
   const w = newWorld('gz'); startSeason(w); G.Game.advance(w, { days: 10 });
   const txt = G.Save.serialize(w);
   const gz = await G.Save.gzip(txt);
   assert(gz, 'CompressionStream unavailable');
   const back = await G.Save.gunzip(gz);
   assert(back === txt, 'gzip round-trip mismatch');
-  assert(gz.length * 4 <= txt.length, `ratio only ${(txt.length / gz.length).toFixed(1)}x`);
+  assert(gz.length * 3.5 <= txt.length, `ratio only ${(txt.length / gz.length).toFixed(1)}x`);
   const w2 = G.Save.deserialize(back); assert(G.Validate.full(w2).ok, 'integrity');
   return `${(txt.length / 1e6).toFixed(2)}MB → ${(gz.length / 1e6).toFixed(3)}MB (${(txt.length / gz.length).toFixed(1)}x)`;
 });
@@ -1437,6 +1437,7 @@ test('Scenarios: each picks the right club and goal; judged at season end (win �
 
 test('Milestones: in-game career totals cross thresholds once → news (+ letter for our players)', () => {
   const w = newWorld('ms2'); const u = w.userTid; const p = w.players[w.teamRoster[u][0]];
+  p.stats = []; p.milestones = []; // v0.41: start from a blank career (real players now carry their pre-game past)
   p.stats.push({ season: 2020, tid: u, playoffs: false, gp: 1000, gs: 1000, min: 30000, pts: 10500, orb: 500, drb: 2600, ast: 2100, stl: 0, blk: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, tov: 0, pf: 0, pm: 0 });
   const hits = G.History.milestones(w);
   const mine = hits.filter(h => h.p === p).map(h => h.k + h.m);
@@ -2177,6 +2178,37 @@ test('Career & ceremony (v0.40): Hall of Fame odds follow the induction rule (me
   const r2 = G.Press.awardSpeech(w, w.season, 'MVP', mvp.id, 'team'); assert(!r2.ok, 'speech applied twice');
   assert(G.Press.box(w).articles.some(a => a.headline.includes('MVP 수상 — 단장')), 'no speech article');
   return `MVP ${mvp.name} HOF ${Math.round(o.prob * 100)}% (proj ${o.projPts} pts, ${o.projHon} honours); runner-up ballots ${v.length}`;
+});
+
+test('Pre-game careers & records (v0.41): real careers match Basketball-Reference (LeBron 42,184 pts, 4 MVP, 4 rings), teams mapped, no RNG drawn; fictional past is deterministic with one MVP per past season and sane scoring; record book merges legends and live play', () => {
+  const w = G.Game.newGame({ seed: 'pc41', userTid: 'BOS', mode: 'real' }), w0 = G.Game.newGame({ seed: 'pc41', userTid: 'BOS', mode: 'real', noHistory: true });
+  G.syncRng(w); G.syncRng(w0); assert(JSON.stringify(w.rngState) === JSON.stringify(w0.rngState), 'history generation drew from the world RNG');
+  const lb = Object.values(w.players).find(p => p.name === 'LeBron James');
+  const t = G.Dev.careerTotals(lb); assert(t.pts === 42184 && t.gp === 1562, 'LeBron totals ' + JSON.stringify(t));
+  assert(lb.awards.filter(a => a.award === 'MVP').length === 4 && lb.awards.filter(a => a.award === '파이널 MVP').length === 4 && JSON.stringify(lb.rings) === '[2012,2013,2016,2020]' && lb.allStars.length === 21, 'LeBron honours');
+  assert(lb.preVotes.some(v => v[0] === 2006 && v[1] === 'MVP' && v[2] === 2), 'vote finishes');
+  for (const p of Object.values(w.players)) for (const s of p.stats) assert(s.season < w.season && (s.tid === null || w.teams[s.tid]), `bad pre row ${p.name} ${s.season} ${s.tid}`);
+  const vets = Object.values(w.players).filter(p => p.tid && p.yos > 0), real = vets.filter(p => p.preCareer === 'real').length; assert(real / vets.length >= 0.95, `matched ${real}/${vets.length} rostered veterans`);
+  assert(Object.values(w.players).every(p => p.preCareer !== 'generated' || !p.awards.length), 'generated filler players got awards');
+  assert(lb.milestones.includes('pts30000') && lb.milestones.includes('gp1250'), 'pre-game milestones should be pre-marked (no news at the first season end)');
+  // supermax criteria now see real awards (SGA: 2025 MVP + All-NBA)
+  const sga = Object.values(w.players).find(p => p.name === 'Shai Gilgeous-Alexander'); assert(G.CBA.awardCriteria(w, sga, w.season), 'real awards ignored by supermax criteria');
+  // record book: career list mixes retired legends (Kareem) with active players; season list stays before the game start for legends
+  const car = G.Records.leaders(w, 'career', 'pts', 10); assert(car[0].name === 'LeBron James' && car.some(r => r.legend && r.name === 'Kareem Abdul-Jabbar'), 'career leaders');
+  const sea = G.Records.leaders(w, 'season', 'pts', 25); assert(sea[0].val === 4029 && sea.every(r => !r.legend || r.season < w.season), 'season leaders');
+  // fictional
+  const f1 = G.Game.newGame({ seed: 'pf41', userTid: 'BOS', mode: 'fictional' }), f2 = G.Game.newGame({ seed: 'pf41', userTid: 'BOS', mode: 'fictional' });
+  const pick = f => Object.values(f.players).filter(p => p.preCareer).slice(0, 40).map(p => JSON.stringify([p.stats, p.awards, p.rings || []])).join('|');
+  assert(pick(f1) === pick(f2), 'fictional past not deterministic');
+  const seasons = f1.preHistory.champions.map(c => c.season);
+  for (const s of seasons) { const n = Object.values(f1.players).reduce((a, p) => a + p.awards.filter(x => x.season === s && x.award === 'MVP').length, 0); assert(n === 1, `season ${s} has ${n} MVPs`); }
+  const last = f1.season - 1, ppg = Object.values(f1.players).map(p => p.stats.find(s => s.season === last)).filter(Boolean).map(s => s.pts / s.gp).sort((a, b) => b - a);
+  assert(ppg[0] > 22 && ppg[0] < 42 && ppg[Math.floor(ppg.length / 2)] < 12, 'fictional scoring ' + ppg[0].toFixed(1));
+  const fl = G.Records.leaders(f1, 'career', 'pts', 10); assert(fl.some(r => r.legend) && fl.length === 10, 'fictional legends');
+  // live single-game records
+  startSeason(w); G.Game.advance(w, { days: 15 });
+  const gm = G.Records.leaders(w, 'game', 'pts', 5); assert(gm.length === 5 && gm[0].val >= gm[4].val && gm[0].season === w.season, 'game records');
+  return `real ${real} careers; fictional past ${seasons.length} seasons; top single game ${gm[0].name} ${gm[0].val}`;
 });
 
 let pass = 0;

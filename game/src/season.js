@@ -144,6 +144,7 @@
         s.min = Math.round(s.min * 10) / 10;
       }
     }
+    if (G.Records) { if (!g.gid) g.gid = sched.gid; G.Records.afterGame(world, g, playoffs); }
     // team season extras (v0.29): violations, possessions — feed the advanced stats page
     if (g.viol) {
       const ex = world.teamExtras = world.teamExtras || {};

@@ -557,3 +557,4 @@ tr.win td { font-weight: 600; }
 .stage { border-color: var(--accent); } .stage-h { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; } .stage-h h2 { margin: 4px 0; }
 .speech { border-top: 1px dashed var(--line); padding-top: 8px; display: grid; gap: 6px; font-size: 12px; } .speech .col { display: grid; gap: 4px; } .speech .btn { text-align: left; white-space: normal; height: auto; padding: 6px 8px; }
 .cer-call { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; border-color: var(--accent); } .cer-call > div:nth-child(2) { flex: 1; min-width: 200px; } .cer-call p { margin: 2px 0 0; }
+.rec td.name { white-space: nowrap; } .rec tr.mine td { background: var(--accent-soft); }

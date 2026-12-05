@@ -171,6 +171,8 @@
   function newGame(opts) {
     if (opts.scenario && G.Scenario) Object.assign(opts, G.Scenario.prepare(opts.scenario, opts.mode));
     const w = opts.mode === 'fictional' ? G.World.createFictionalWorld(opts) : G.World.createRealWorld(opts);
+    w.startSeason = w.season;
+    if (G.Careers && !opts.noHistory) G.Careers.seed(w); // v0.41 pre-game careers (hash-seeded, no RNG draw)
     if (G.Profile) G.Profile.apply(w, opts); // GM personality / career / owner type (v0.31)
     if (opts.expansionCity && G.Franchise) G.Franchise.startAsExpansion(w, opts.expansionCity);
     if (G.Guide) G.Guide.ensure(w);
