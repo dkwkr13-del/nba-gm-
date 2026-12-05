@@ -585,7 +585,7 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
 (function (G) {
   'use strict';
   let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
-  const VERSION = { game: '0.49.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.50.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -2054,7 +2054,11 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
   'use strict';
   const { clamp } = G.util;
   const P = G.Players;
-  const HOME_EDGE = 0.008, SCORE_EFFECT = 0.0018, STRENGTH_EDGE = 0.0018; // v0.49 calibration (see createGame)
+  const HOME_EDGE = 0.008, SCORE_EFFECT = 0.0018, STRENGTH_EDGE = 0.0018;
+  const B2B_ENERGY = 0.06, B2B_EDGE = 0.008;
+  // v0.50 transition and rebounds: share of steals that become fast breaks, make-chance bonus on them, FT-miss offensive
+  // rebound rate, share of rebounds credited to the team
+  const FAST_SHARE = 0.7, FAST_RIM = 0.08, FAST_OTHER = 0.03, FT_OREB = 0.13, TEAM_REB = 0.11; // v0.50 back-to-back fatigue (calibrated to real −2.7 points) // v0.49 calibration (see createGame)
 
   const Q_SEC = 720, OT_SEC = 300;
 
@@ -2146,6 +2150,14 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
     return { tid, coach, players: order, onFloor: order.slice(0, 5), pace: coach.pace, threeBias: coach.threeBias, scheme: coach.scheme, score: 0, teamFouls: 0, qScores: null, timeouts: 7, viol: null, adj: null, star: null, lastSubT: null, _agg: null, _aggFor: null, ctl: null };
   }
 
+  // teams that played the day before (regular season only; playoff and play-in schedules always leave a day off)
+  const _yday = new WeakMap();
+  function playedYesterday(world, tid) {
+    if (world.phase !== 'regular' || !world.schedule || !world.schedule.length) return false;
+    let m = _yday.get(world.schedule);
+    if (!m) { m = new Map(); for (const g of world.schedule) { if (!m.has(g.day)) m.set(g.day, new Set()); m.get(g.day).add(g.home).add(g.away); } _yday.set(world.schedule, m); }
+    const y = m.get(world.day - 1); return !!(y && y.has(tid));
+  }
   function eff(x) { return 0.9 + 0.1 * x.energy; }
 
   function simGame(world, homeTid, awayTid, opts = {}) { const g = createGame(world, homeTid, awayTid, opts); while (g.tick()) { } return g.result(); }
@@ -2167,7 +2179,9 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
       if (S.adj === 'small') S.threeBias = Math.min(1, (S.threeBias || 0.5) + 0.25);
     }
     const LT = world.league ? world.league.trend : { pace: 1, off: 0, threeLine: 0 };
-    let paceSec = 13.9 * (1.06 - 0.12 * ((H.pace + A.pace) / 2)) / (LT.pace || 1) * (H.adj === 'slow' || A.adj === 'slow' ? 1.08 : 1); // league era pace (a 'slow' plan grinds the game)
+    // v0.50 recalibrated with transition, FT rebounds and team rebounds to 2024-25 league averages (BBR): pace 13.9→14.6,
+    // make-chance base 3PT .362→.374, mid .428→.432, rim .632→.636
+    let paceSec = 14.6 * (1.06 - 0.12 * ((H.pace + A.pace) / 2)) / (LT.pace || 1) * (H.adj === 'slow' || A.adj === 'slow' ? 1.08 : 1); // league era pace (a 'slow' plan grinds the game)
     let period = 1, clock = Q_SEC, offense = rng.chance(0.5) ? 0 : 1, possessions = 0;
     const qStart = [0, 0];
     const log = opts.log ? [] : null;
@@ -2182,6 +2196,11 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
     //   edge (0.0018 per OVR point): team margin spread stays ~5.3 (real 4.0~5.9) and records track strength
     //   (first/second-half win% correlation ~0.73, real 0.63~0.79).
     const homeAdv = opts.neutral ? 0 : HOME_EDGE;
+    // v0.50 back-to-backs: a team that also played yesterday starts a little tired and shoots a little worse.
+    // Real 2023-25 (BBR schedules): second night vs a rested team costs −2.6~−2.9 points against expectation.
+    const tired = opts.tired || { [homeTid]: playedYesterday(world, homeTid), [awayTid]: playedYesterday(world, awayTid) };
+    for (const S of sides) if (tired[S.tid]) for (const x of S.players) x.energy = 1 - B2B_ENERGY;
+    const b2bEdge = ((tired[homeTid] ? 1 : 0) - (tired[awayTid] ? 1 : 0)) * -B2B_EDGE;
     const strOf = S => { let n = 0, d = 0; for (const x of S.players) { if (!x.target) continue; n += x.target * P.ovrOf(x.p.attrs); d += x.target; } return d ? n / d : 70; };
     const talEdge = (strOf(H) - strOf(A)) * STRENGTH_EDGE;
 
@@ -2243,6 +2262,19 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
       const g = { rimProt: Math.max(...f.map(d => d.intD)), perDSum: f.reduce((s, d) => s + d.perD, 0), stlSum: f.reduce((s, d) => s + d.stl + d.perD * 0.5, 0), oreb: f.reduce((s, x) => s + x.oreb, 0), dreb: f.reduce((s, x) => s + x.dreb, 0), bestIntD: f.reduce((b, d) => d.intD > b.intD ? d : b, f[0]) };
       S._agg = g; S._aggFor = f; return g;
     }
+    // v0.50 defensive assignments (no RNG): per lineup pair, the defence covers the offence's players in usage order;
+    // a perimeter scorer gets the best available perimeter defender, a big gets the best interior defender, and a
+    // position mismatch costs a little. Before this a shooter was guarded by whoever stood at the same array slot.
+    function matchups(D, O) {
+      if (D._mFor === D.onFloor && D._mVs === O.onFloor) return D._m;
+      const m = new Map(), free = D.onFloor.slice();
+      for (const o of O.onFloor.slice().sort((a, b) => b.usage - a.usage)) {
+        let best = 0, bs = -1e9;
+        free.forEach((d, i) => { const sc = (o.big ? d.intD : d.perD) - Math.abs(o.big - d.big) * 6; if (sc > bs) { bs = sc; best = i; } });
+        m.set(o, free.splice(best, 1)[0]);
+      }
+      D._m = m; D._mFor = D.onFloor; D._mVs = O.onFloor; return m;
+    }
     function pickShooter(O) {
       const D = O === H ? A : H; // a double team takes the ball out of the star's hands
       return rng.weighted(O.onFloor, x => x.usage * (0.75 + 0.25 * x.energy) * (x.fouls >= 5 ? 0.9 : 1) * (D.adj === 'double' && x === O.star ? 0.8 : 1));
@@ -2261,14 +2293,20 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
       for (let i = 0; i < n; i++) {
         x.s.fta++;
         const pct = clamp(0.42 + x.ft * 0.0058 - (period >= 4 && clock < 120 ? (60 - x.clutch) * 0.0008 : 0), 0.35, 0.95);
-        if (rng.chance(pct)) { x.s.ftm++; x.s.pts++; scoreUpdate(si, 1); }
+        if (rng.chance(pct)) { x.s.ftm++; x.s.pts++; scoreUpdate(si, 1); if (i === n - 1) return false; }
       }
+      return n > 0;
     }
+    // v0.50: a missed last free throw is a live ball (before this the possession simply ended)
+    function ftEnd(oi, x, n) { return freeThrows(oi, x, n) ? rebound(oi, 'ft') : 1 - oi; }
 
     function rebound(oi, shotKind) {
       const O = sides[oi], D = sides[1 - oi];
       const oR = agg(O).oreb / 5, dR = agg(D).dreb / 5;
-      const pOff = clamp(0.255 + (oR - dR) * 0.0045 + (shotKind === '3' ? 0.015 : 0), 0.12, 0.42);
+      const pOff = shotKind === 'ft' ? FT_OREB : clamp(0.255 + (oR - dR) * 0.0045 + (shotKind === '3' ? 0.015 : 0), 0.12, 0.42);
+      // v0.50 team rebounds: real box scores credit some rebounds to the team (ball out of bounds, tie-ups, end of period)
+      // rather than a player; before this every miss was a player rebound (DRB 37.7 vs real 33.0)
+      if (rng.chance(TEAM_REB)) return rng.chance(pOff) ? oi : 1 - oi;
       if (rng.chance(pOff)) {
         const r = rng.weighted(O.onFloor, x => Math.pow(x.w.orb + 1, 1.8));
         r.s.orb++; return oi;
@@ -2280,32 +2318,45 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
     function possession(oi, second) {
       const O = sides[oi], D = sides[1 - oi];
       const clutchTime = period >= 4 && clock < 120 && Math.abs(H.score - A.score) <= 6;
+      const fast = fastNext && !second; fastNext = false;
+      const lead = O.score - D.score, endGame = period >= 4 && clock <= 45;
       let dur = Math.max(4, rng.normal(paceSec, 3.6));
       if (clutchTime) dur = Math.max(4, rng.normal(paceSec + 4, 3));
       if (second) dur = Math.max(2, rng.normal(6, 3));
+      if (fast) dur = Math.max(3, rng.normal(7, 2));                                  // v0.50 transition after a steal
+      const chasing = endGame && lead <= -3;                                           // trailing late: quick shots, more threes
+      if (chasing && !second) dur = Math.max(3, rng.normal(8, 2.5));
       dur = Math.min(dur, Math.max(1, clock));
+      // v0.50 late-game fouling: trailing by 4-9 inside the last 45 seconds, the defence fouls at once; the offence gets
+      // the ball to a good free-throw shooter
+      if (endGame && !second && lead >= 4 && lead <= 9 && !fast) {
+        const f = rng.weighted(D.onFloor, d => d.starter ? 0.4 : 1);
+        f.fouls++; f.s.pf++; D.teamFouls++; if (f.fouls >= 6) f.out = 'foul';
+        const t = Math.min(clock, Math.max(1, rng.normal(4, 1.5))); addMinutes(t); gameTime += t; clock -= t;
+        return ftEnd(oi, rng.weighted(O.onFloor, y => (y.handle + 20) * Math.pow(y.ft / 80, 4)), 2);
+      }
       // Hack-a: the defence fouls the worst free-throw shooter on purpose late in quarters
-      if (D.adj === 'hack' && !second && clock < 150 && period >= 2 && D.teamFouls > 4 && rng.chance(0.4)) {
+      if (D.adj === 'hack' && !second && !fast && clock < 150 && period >= 2 && D.teamFouls > 4 && rng.chance(0.4)) {
         const bad = O.onFloor.slice().sort((a, b) => a.ft - b.ft)[0];
         if (bad.ft < 62) {
           const f = rng.weighted(D.onFloor, d => d.starter ? 0.3 : 1);
           f.fouls++; f.s.pf++; D.teamFouls++; if (f.fouls >= 6) f.out = 'foul';
           addMinutes(3); gameTime += 3; clock -= 3;
-          freeThrows(oi, bad, 2); return 1 - oi;
+          return ftEnd(oi, bad, 2);
         }
       }
       // Defensive three seconds: technical free throw, possession continues
-      if (!second && rng.chance(D.scheme === 'drop' ? 0.006 : 0.004)) {
+      if (!second && !fast && rng.chance(D.scheme === 'drop' ? 0.006 : 0.004)) {
         D.viol.def3++;
         freeThrows(oi, O.onFloor.slice().sort((a, b) => b.ft - a.ft)[0], 1);
       }
       // Non-shooting foul before a shot
-      if (rng.chance(0.075)) {
+      if (!fast && rng.chance(0.075)) {
         const f = rng.weighted(D.onFloor, d => d.w.pf + (100 - d.diq) / 25);
         f.fouls++; f.s.pf++; D.teamFouls++;
         if (f.fouls >= 6) { f.out = 'foul'; }
         addMinutes(dur * 0.4); gameTime += dur * 0.4; clock -= dur * 0.4;
-        if (D.teamFouls > 4) { const x = rng.weighted(O.onFloor, y => y.w.ftr * y.usage * 10 + 0.1); freeThrows(oi, x, 2); return 1 - oi; }
+        if (D.teamFouls > 4) { const x = rng.weighted(O.onFloor, y => y.w.ftr * y.usage * 10 + 0.1); return ftEnd(oi, x, 2); }
         dur *= 0.6; // continue possession
       }
       addMinutes(dur); gameTime += dur; clock -= dur;
@@ -2314,10 +2365,10 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
       const handler = rng.chance(0.55) ? shooter : rng.weighted(O.onFloor, x => x.usage * x.w.tov);
       const dStl = agg(D).stlSum / 7.5;
       const dbl = D.adj === 'double' && shooter === O.star;
-      const pTo = clamp(0.126 * Math.pow(handler.w.tov / 12, 0.6) * (1 + (66 - handler.handle) / 120) * (1 + (dStl - 60) / 160) * (D.scheme === 'aggressive' ? 1.06 : 1) * (dbl ? 1.1 : 1), 0.07, 0.24);
+      const pTo = (fast ? 0.7 : 1) * clamp(0.126 * Math.pow(handler.w.tov / 12, 0.6) * (1 + (66 - handler.handle) / 120) * (1 + (dStl - 60) / 160) * (D.scheme === 'aggressive' ? 1.06 : 1) * (dbl ? 1.1 : 1), 0.07, 0.24);
       if (rng.chance(pTo)) {
         handler.s.tov++;
-        if (rng.chance(0.6)) { const st = rng.weighted(D.onFloor, d => Math.pow(d.w.stl + 0.3, 1.8)); st.s.stl++; O.viol.steal++; }
+        if (rng.chance(0.6)) { const st = rng.weighted(D.onFloor, d => Math.pow(d.w.stl + 0.3, 1.8)); st.s.stl++; O.viol.steal++; fastNext = rng.chance(FAST_SHARE); }
         else {
           // dead-ball turnovers by type (NBA play-by-play shares, approx.): bad pass out of bounds, travel, offensive foul,
           // shot clock (more likely on long or late possessions), three seconds (bigs), backcourt/8 seconds (vs pressure)
@@ -2330,9 +2381,8 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
         }
         return 1 - oi;
       }
-      const kind = shotType(shooter, O, D);
-      const ix = O.onFloor.indexOf(shooter);
-      const matchup = D.onFloor[ix] || D.onFloor[0];
+      const kind = fast && rng.chance(0.55) ? 'rim' : chasing && rng.chance(0.5) ? '3' : shotType(shooter, O, D);
+      const matchup = matchups(D, O).get(shooter) || D.onFloor[0];
       const teamPerD = agg(D).perDSum / 5;
       const rimProt = agg(D).rimProt;
       const e = eff(shooter), me = eff(matchup);
@@ -2341,14 +2391,14 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
       const clutchAdj = clutchTime ? (shooter.clutch - 65) * 0.0012 : 0;
       const siqAdj = (shooter.siq - 65) * 0.0011;
       let pMake, foulP, pts = 2;
-      if (kind === '3') { pts = 3; pMake = 0.362 + (shooter.three * e - 72) * 0.0046 - (contest - 66) * 0.0022; foulP = 0.018; }
-      else if (kind === 'mid') { pMake = 0.428 + (shooter.mid * e - 70) * 0.0043 - (contest - 66) * 0.0025; foulP = 0.065; }
+      if (kind === '3') { pts = 3; pMake = 0.374 + (shooter.three * e - 72) * 0.0046 - (contest - 66) * 0.0022; foulP = 0.018; }
+      else if (kind === 'mid') { pMake = 0.432 + (shooter.mid * e - 70) * 0.0043 - (contest - 66) * 0.0025; foulP = 0.065; }
       else if (kind === 'post') { pMake = 0.48 + (shooter.post * e - 68) * 0.005 - (matchup.intD * me - 62) * 0.0028; foulP = 0.15; }
-      else { pMake = 0.632 + (shooter.rim * e - 70) * 0.0051 - (rimProt * eff(D.onFloor[0]) - 66) * 0.0035 - (D.scheme === 'drop' ? 0.008 : 0); foulP = 0.198 + (shooter.acc - 70) * 0.002; }
+      else { pMake = 0.636 + (shooter.rim * e - 70) * 0.0051 - (rimProt * eff(D.onFloor[0]) - 66) * 0.0035 - (D.scheme === 'drop' ? 0.008 : 0); foulP = 0.198 + (shooter.acc - 70) * 0.002; }
       foulP *= clamp(Math.pow(shooter.w.ftr / 0.26, 0.8), 0.45, 2.2);
       if (dbl) pMake -= 0.04; else if (D.adj === 'double' && kind === '3') pMake += 0.008; // help leaves shooters open
       if (O.adj === 'small' && kind === '3') pMake += 0.004;
-      pMake = clamp(pMake + ha + (oi === 0 ? talEdge : -talEdge) - clamp((O.score - D.score) * SCORE_EFFECT, -0.05, 0.05) + clutchAdj + siqAdj + (LT.off || 0) + (kind === '3' ? (LT.threeLine || 0) : 0), 0.12, 0.85); // league rules
+      pMake = clamp(pMake + ha + (fast ? (kind === 'rim' ? FAST_RIM : FAST_OTHER) : 0) + (oi === 0 ? talEdge + b2bEdge : -talEdge - b2bEdge) - clamp((O.score - D.score) * SCORE_EFFECT, -0.05, 0.05) + clutchAdj + siqAdj + (LT.off || 0) + (kind === '3' ? (LT.threeLine || 0) : 0), 0.12, 0.85); // league rules
       const fouled = rng.chance(foulP);
       if (fouled) {
         const f = kind === 'rim' && rng.chance(0.5) ? agg(D).bestIntD : matchup;
@@ -2357,7 +2407,7 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
       }
       let made = rng.chance(fouled ? pMake * 0.55 : pMake);
       if (!made && !fouled && kind === 'rim' && rng.chance(0.012)) { made = true; D.viol.goaltend++; } // goaltending: basket counts
-      if (fouled && !made) { freeThrows(oi, shooter, pts); return 1 - oi; } // FT miss rebound simplified: possession ends
+      if (fouled && !made) return ftEnd(oi, shooter, pts);
       shooter.s.fga++; if (pts === 3) shooter.s.tpa++;
       if (made) {
         shooter.s.fgm++; if (pts === 3) shooter.s.tpm++;
@@ -2368,7 +2418,7 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
           const as = rng.weighted(mates, x => Math.pow(x.w.ast + 2, 1.7));
           as.s.ast++;
         }
-        if (fouled) freeThrows(oi, shooter, 1);
+        if (fouled) return ftEnd(oi, shooter, 1);
         return 1 - oi;
       }
       // miss: block?
@@ -2383,6 +2433,7 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
     }
 
     // ---- Game loop as steps: tick() plays one possession, or closes a period when the clock is out.
+    let fastNext = false; // v0.50: the next possession is a fast break (set by a steal)
     let injuryEvents = [], secondChance = false, done = false, force600 = false, finished = null;
     const elapsedNow = () => (period <= 4 ? (period - 1) * Q_SEC + (Q_SEC - clock) : 4 * Q_SEC + (period - 5) * OT_SEC + (OT_SEC - clock));
     // broadcast log (no RNG used): score flow + key plays, only when asked for
@@ -2535,7 +2586,8 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
   'use strict';
   const { clamp, ledger, news, nextId } = G.util;
 
-  const REG_DAYS = 172;
+  const REG_DAYS = 174; // v0.50: 2025-26 regular season Oct 21 – Apr 12
+  const B2B_ACCEPT = 0.01; // v0.50: back-to-back acceptance → ~14.5 per team (real 2023-25: 13.4~15.0, BBR schedules)
   function setupCalendar(world) {
     const lo = world.league && world.league.lockout && world.league.lockout.season === world.season ? world.league.lockout : null;
     const games = lo ? lo.games : 82, f = games / 82;
@@ -2627,16 +2679,21 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
     // Spread over the calendar: each team at most 1 game per day, limited back-to-backs.
     const last = {}, sched = [];
     let remaining = pairs, day = 0;
-    const perDay = Math.ceil(pairs.length / (regDays - 12));
     const REG_DAYS = regDays;
+    // v0.50: games per day follow what is left over the days left (All-Star break excluded), so the season runs to its
+    // real length and teams get real rest: 2025-26 runs Oct 21 – Apr 12 (day 0..173); before this the greedy fill ended
+    // ~day 161 and 60% of games had a team on a back-to-back (real 2023-25: 29.5%, BBR schedules).
+    const lastDay = REG_DAYS - 1, asb = world.calendar.allStar;
+    const daysLeft = d => Math.max(1, lastDay - d + 1 - (asb != null && d <= asb ? 5 : 0));
     const cnt = {}; // v0.29: teams behind on games are scheduled first, so records stay comparable (real spread is a few games)
     while (remaining.length && day < 400) {
       const used = new Set(); const rest = []; let n = 0;
+      const perDay = Math.max(1, Math.round(remaining.length / daysLeft(day)) + (rng.chance(0.3) ? 1 : 0));
       remaining.sort((x, y) => ((cnt[x[0]] || 0) + (cnt[x[1]] || 0)) - ((cnt[y[0]] || 0) + (cnt[y[1]] || 0)));
       for (const g of remaining) {
         const [h, a] = g;
         const b2b = (last[h] === day - 1) || (last[a] === day - 1);
-        if (n < perDay && !used.has(h) && !used.has(a) && (!b2b || rng.chance(0.25) || day > REG_DAYS - 10)) {
+        if (n < perDay && !used.has(h) && !used.has(a) && (!b2b || rng.chance(B2B_ACCEPT) || day > REG_DAYS - 6)) {
           used.add(h); used.add(a); last[h] = day; last[a] = day; n++; cnt[h] = (cnt[h] || 0) + 1; cnt[a] = (cnt[a] || 0) + 1;
           sched.push({ gid: `G${world.season}-${sched.length + 1}`, day, home: h, away: a, played: false });
         } else rest.push(g);

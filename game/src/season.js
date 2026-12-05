@@ -3,7 +3,8 @@
   'use strict';
   const { clamp, ledger, news, nextId } = G.util;
 
-  const REG_DAYS = 172;
+  const REG_DAYS = 174; // v0.50: 2025-26 regular season Oct 21 – Apr 12
+  const B2B_ACCEPT = 0.01; // v0.50: back-to-back acceptance → ~14.5 per team (real 2023-25: 13.4~15.0, BBR schedules)
   function setupCalendar(world) {
     const lo = world.league && world.league.lockout && world.league.lockout.season === world.season ? world.league.lockout : null;
     const games = lo ? lo.games : 82, f = games / 82;
@@ -95,16 +96,21 @@
     // Spread over the calendar: each team at most 1 game per day, limited back-to-backs.
     const last = {}, sched = [];
     let remaining = pairs, day = 0;
-    const perDay = Math.ceil(pairs.length / (regDays - 12));
     const REG_DAYS = regDays;
+    // v0.50: games per day follow what is left over the days left (All-Star break excluded), so the season runs to its
+    // real length and teams get real rest: 2025-26 runs Oct 21 – Apr 12 (day 0..173); before this the greedy fill ended
+    // ~day 161 and 60% of games had a team on a back-to-back (real 2023-25: 29.5%, BBR schedules).
+    const lastDay = REG_DAYS - 1, asb = world.calendar.allStar;
+    const daysLeft = d => Math.max(1, lastDay - d + 1 - (asb != null && d <= asb ? 5 : 0));
     const cnt = {}; // v0.29: teams behind on games are scheduled first, so records stay comparable (real spread is a few games)
     while (remaining.length && day < 400) {
       const used = new Set(); const rest = []; let n = 0;
+      const perDay = Math.max(1, Math.round(remaining.length / daysLeft(day)) + (rng.chance(0.3) ? 1 : 0));
       remaining.sort((x, y) => ((cnt[x[0]] || 0) + (cnt[x[1]] || 0)) - ((cnt[y[0]] || 0) + (cnt[y[1]] || 0)));
       for (const g of remaining) {
         const [h, a] = g;
         const b2b = (last[h] === day - 1) || (last[a] === day - 1);
-        if (n < perDay && !used.has(h) && !used.has(a) && (!b2b || rng.chance(0.25) || day > REG_DAYS - 10)) {
+        if (n < perDay && !used.has(h) && !used.has(a) && (!b2b || rng.chance(B2B_ACCEPT) || day > REG_DAYS - 6)) {
           used.add(h); used.add(a); last[h] = day; last[a] = day; n++; cnt[h] = (cnt[h] || 0) + 1; cnt[a] = (cnt[a] || 0) + 1;
           sched.push({ gid: `G${world.season}-${sched.length + 1}`, day, home: h, away: a, played: false });
         } else rest.push(g);
