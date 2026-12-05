@@ -98,6 +98,8 @@
     G.History.awards(world);
     G.History.finals(world);
     G.History.finances(world);
+    if (G.Bench) G.Bench.seasonEnd(world);
+    G.History.review(world);
     G.Owner.evaluateGM(world);
     if (G.Scenario) G.Scenario.judge(world);
     G.AI.coachCarousel(world);

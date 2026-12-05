@@ -75,7 +75,7 @@
   function endLive() {
     const w = W(), L = S.live; if (!L || L.sched.played) return;
     G.Season.finishLive(w, L); S.gcGid = L.gid; S.liveDone = L.gid; stopAuto();
-    UI.toast('경기가 끝났습니다. 결과가 기록되었습니다.');
+    const b = L.benchResult; UI.toast(`경기가 끝났습니다. 결과가 기록되었습니다.${b ? `<br>감독 관계 ${b.d >= 0 ? '+' : ''}${b.d} → ${Math.round(b.rel)} (지시 ${b.orders + b.tos}회 / 감독 허용 ${b.tol}회)` : ''}`);
   }
   function stopAuto() { if (S.liveTimer) { clearInterval(S.liveTimer); S.liveTimer = null; } }
   UI.finishLiveIfAny = () => { if (S.live && !S.live.sched.played) { stopAuto(); G.Season.finishLive(W(), S.live); } S.live = null; };
@@ -85,8 +85,8 @@
   function startAuto() { S.liveTimer = setInterval(() => { if (!S.live || S.live.sched.played || S.view !== 'game') { stopAuto(); UI.render(); return; } stepLive('poss'); UI.render(); }, Number(S.liveSpeed || 450)); }
   UI.on('lv-auto', () => { if (S.liveTimer) stopAuto(); else startAuto(); UI.render(); });
   UI.on('lv-speed', (d, el) => { S.liveSpeed = el.value; if (S.liveTimer) { stopAuto(); startAuto(); } });
-  UI.on('lv-to', () => { const L = S.live; if (!L) return; const el = document.getElementById('lvPlan'); const plan = el && el.value ? el.value : null; const r = L.game.timeout(L.us, plan); if (!r.ok) return UI.toast(`<span class="err">${esc(r.error)}</span>`); stopAuto(); UI.toast(`작전 타임 — 남은 ${r.left}개${plan ? ` · ${esc(L.game.PLANS[plan])}` : ''}. 코트 위 선수들이 숨을 고릅니다.`); UI.render(); });
-  UI.on('lv-role', d => { const L = S.live; if (!L) return; const r = L.game.setRole(L.us, d.id, d.v); if (!r.ok) return UI.toast(`<span class="err">${esc(r.error)}</span>`); UI.render(); });
+  UI.on('lv-to', () => { const L = S.live; if (!L) return; const el = document.getElementById('lvPlan'); const plan = el && el.value ? el.value : null; const r = L.game.timeout(L.us, plan); if (!r.ok) return UI.toast(`<span class="err">${esc(r.error)}</span>`); L.tos = (L.tos || 0) + 1; if (plan) L.orders = (L.orders || 0) + 1; stopAuto(); UI.toast(`작전 타임 — 남은 ${r.left}개${plan ? ` · ${esc(L.game.PLANS[plan])}` : ''}. 코트 위 선수들이 숨을 고릅니다.`); UI.render(); });
+  UI.on('lv-role', d => { const L = S.live; if (!L) return; const r = L.game.setRole(L.us, d.id, d.v); if (!r.ok) return UI.toast(`<span class="err">${esc(r.error)}</span>`); L.orders = (L.orders || 0) + 1; UI.render(); });
   UI.on('lv-close', () => { S.live = null; UI.render(); });
   UI.on('gc-sel', d => { S.gcGid = d.gid; UI.render(); });
 
@@ -139,11 +139,25 @@
           <span class="spacer"></span>
           <label class="f inl">전술<select id="lvPlan"><option value="">유지 (${esc(plan ? L.game.PLANS[plan] : '기본 전술')})</option>${Object.entries(L.game.PLANS).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select></label>
           <button class="btn" data-a="lv-to" ${st.timeouts[us] <= 0 ? 'disabled' : ''}>작전 타임 (${st.timeouts[us]})</button></div>
+        ${benchLine(w, L)}
         ${UI.flowChart(st.flow, h, a, us, { until: Math.max(t, 1) })}
         <div class="lvgrid"><div><h4>우리 선수단 <span class="note">자동 = 감독 판단 · 고정 = 코트 유지 · 휴식 = 벤치 대기</span></h4>${benchCtl(L, st)}</div>
           <div><h4>${esc(UI.abbr(us ? h : a))} 코트 위 <span class="note">전술: ${esc(st.adj[1 - us] ? L.game.PLANS[st.adj[1 - us]] : '기본 전술')}</span></h4>${five(1 - us)}<h4>주요 장면</h4>${playsList(st.plays, h, a, us, 25)}</div></div>
       </section>`;
   }
+
+  function benchLine(w, L) {
+    if (!G.Bench) return '';
+    const b = G.Bench.box(w), tol = G.Bench.tolerance(w), n = (L.orders || 0) + (L.tos || 0), r = Math.round(b.rel);
+    return `<p class="note bench-line">감독 관계 <b class="${r < 35 ? 'neg' : r >= 65 ? 'pos' : ''}">${esc(G.Bench.label(r))} ${r}</b> · 이번 경기 지시 <b class="${n > tol ? 'neg' : ''}">${n}</b> / 감독이 받아들이는 선 ${tol}회 — 넘기면 관계가 나빠지고, 이기면 회복됩니다.</p>`;
+  }
+
+  UI.benchPanel = w => {
+    if (!G.Bench) return '';
+    const b = w.gm.bench, c = w.coaches[w.teams[w.userTid].coachId], tol = G.Bench.tolerance(w);
+    const rel = b && c && b.coachId === c.id ? Math.round(b.rel) : G.Bench.START, log = b && b.seasons[w.season];
+    return `<div class="callout ${rel < 35 ? 'bad' : ''}"><b>감독과의 관계: ${esc(G.Bench.label(rel))} (${rel}/100)</b><br><span class="note">직접 지휘 때 작전 타임·전술 변경·교체 지시가 한 경기 ${tol}회를 넘으면 관계가 나빠집니다(감독 고집이 셀수록 허용 폭이 좁음). 이기면 회복되고, 35 아래로 떨어지면 감독이 항의 편지를 보내며 40 아래에선 라커룸 케미가 떨어집니다.</span>${log ? `<br><span class="note">이번 시즌 직접 지휘 ${log.games}경기 ${log.wins}승 · 지시 ${log.orders + log.timeouts}회</span>` : ''}</div>`;
+  };
 
   // ---------------- Home dashboard blocks
   UI.matchup = (w, s, today) => {
@@ -217,4 +231,45 @@
       <div class="grid two"><section class="panel"><header><h3>시드 추이</h3><span class="note">${esc(w.teams[u].conf)}</span></header>${seedChart(w)}</section>
       <section class="panel"><header><h3>부상자 현황</h3><button class="btn sm" data-a="nav" data-v="health">건강·의료</button></header>${injuryBoard(w)}</section></div>`;
   };
+
+  // ---------------- v0.37 Awards ceremony & year-end review
+  const AW_CARDS = [['MVP', 'MVP', '정규시즌 최우수 선수'], ['ROY', '올해의 신인', '신인왕'], ['DPOY', '올해의 수비수', '수비왕'], ['6MOY', '식스맨', '최우수 식스맨'], ['MIP', '기량발전상', '기량발전상'], ['COY', '올해의 감독', '감독상'], ['EOY', '올해의 단장', '단장상']];
+  const statTxt = l => l ? `${l.pts}점 ${l.reb}리 ${l.ast}어${l.stl >= 1.4 ? ` ${l.stl}스` : ''}${l.blk >= 1.4 ? ` ${l.blk}블` : ''} · ${l.gp}경기` : '';
+  function awardCard(w, A, key, award, sub) {
+    const v = (A.votes || {})[key] || [], win = A.list.find(x => x.award === award);
+    if (!win && !v.length) return '';
+    const top = v[0] || {}, isPl = !!(win && win.pid), mine = win && win.tid === w.userTid;
+    const face = isPl ? UI.person(win.pid, { kind: 'player', tid: win.tid, size: 56 }) : UI.person((key === 'COY' ? 'coach' : 'gm') + (win ? win.coachId || win.tid : ''), { kind: 'staff', size: 56 });
+    const who = isPl && w.players[win.pid] ? UI.pname(w.players[win.pid]) : esc(win ? win.name : top.name || '—');
+    const fin = v.slice(1, 3).map(r => `<li><span>${esc(r.name)} <span class="note">${esc(UI.abbr(r.tid))}</span></span><span class="awbar"><i style="width:${Math.max(2, r.share * 100)}%"></i></span><span class="note">${(r.share * 100).toFixed(0)}%</span></li>`).join('');
+    return `<article class="awc ${mine ? 'mine' : ''}"><div class="awc-k">${esc(sub)}</div><div class="awc-w">${face}<div><b>${who}</b><span class="note">${esc(UI.abbr(win ? win.tid : top.tid))}${mine ? ' · 우리 구단' : ''}</span>${top.line ? `<span class="note">${statTxt(top.line)}</span>` : ''}</div></div>
+      ${v.length ? `<div class="awc-v"><span>1위표 <b>${top.first}</b>/100</span><span>득표율 <b>${(top.share * 100).toFixed(0)}%</b></span></div><ol class="awc-f">${fin}</ol>` : ''}</article>`;
+  }
+  V.awards = w => {
+    const H = w.history, seasons = H.awards.map(a => a.season);
+    const head = UI.head('시상식·연말 결산', '정규시즌 종료 뒤 미디어 투표인단 100명이 수상자를 뽑습니다. MVP는 10-7-5-3-1점, 나머지 개인상은 5-3-1점이며 MVP·올-NBA·수비상은 65경기 출전 규정을 적용합니다.');
+    if (!seasons.length) return `${head}<section class="panel"><p class="note">아직 시상식이 열린 시즌이 없습니다. 정규시즌과 플레이오프가 끝나면 이 화면에 수상자와 우리 구단 결산이 정리됩니다.</p></section>`;
+    const season = seasons.includes(S.awSeason) ? S.awSeason : seasons[seasons.length - 1];
+    const A = H.awards.find(a => a.season === season);
+    const sel = `<label class="f inl">시즌<select data-a-change="aw-season">${seasons.slice().reverse().map(s => `<option value="${s}" ${s === season ? 'selected' : ''}>${G.util.seasonLabel(s)}</option>`).join('')}</select></label>`;
+    const cards = AW_CARDS.map(([k, a, sub]) => awardCard(w, A, k, a, sub)).join('');
+    const fm = A.list.find(x => x.award === '파이널 MVP'), sc = A.list.find(x => x.award === '득점왕');
+    const teams = [['All-NBA', ['All-NBA 1st', 'All-NBA 2nd', 'All-NBA 3rd']], ['All-Defensive', ['All-Defensive 1st', 'All-Defensive 2nd']], ['All-Rookie', ['All-Rookie 1st', 'All-Rookie 2nd']]];
+    const nm = x => `${x.pid && w.players[x.pid] ? UI.pname(w.players[x.pid]) : esc(x.name)} <span class="note">${esc(UI.abbr(x.tid))}</span>`;
+    const teamTbl = teams.map(([title, labels]) => { const rows = labels.map(l => [l, A.list.filter(x => x.award === l)]).filter(r => r[1].length); return rows.length ? `<h4>${title}</h4><div class="tw"><table class="awt"><tbody>${rows.map(([l, xs]) => `<tr><th>${esc(l.split(' ').pop())}</th>${xs.map(x => `<td class="${x.tid === w.userTid ? 'mine' : ''}">${nm(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''; }).join('');
+    const rv = (H.reviews || []).find(r => r.season === season && r.tid === w.userTid) || (H.reviews || []).find(r => r.season === season);
+    const card = (w.gm.reportCards || []).find(c => c.season === season);
+    const review = rv ? `<section class="panel"><header><h3>${esc(UI.abbr(rv.tid))} 연말 결산</h3>${card ? `<span class="chip ${'AB'.includes(card.overall[0]) ? 'good' : card.overall[0] === 'D' || card.overall[0] === 'F' ? 'bad' : ''}">종합 ${esc(card.overall)}</span>` : ''}</header>
+      <div class="kpis"><div class="kpi"><div class="k">정규시즌</div><div class="v">${rv.w}-${rv.l}</div>${rv.prevW != null ? `<div class="note">전 시즌 대비 ${rv.w - rv.prevW >= 0 ? '+' : ''}${rv.w - rv.prevW}승</div>` : ''}</div><div class="kpi"><div class="k">${esc(rv.conf)} 순위</div><div class="v">${rv.seed}위</div></div><div class="kpi"><div class="k">플레이오프</div><div class="v">${esc(rv.poText)}</div></div><div class="kpi"><div class="k">수상</div><div class="v">${rv.ours.length}개</div></div></div>
+      ${card ? `<div class="grades">${card.rows.map(r => `<span class="chip">${esc(r.k)} <b>${esc(r.grade)}</b></span>`).join('')}</div>` : ''}
+      <h4>시즌을 이끈 선수</h4><ol class="awc-f">${rv.top.map(p => `<li><span>${w.players[p.pid] ? UI.pname(w.players[p.pid]) : esc(p.name)}</span><span class="note">${statTxt(p)}</span></li>`).join('') || '<li class="note">기록 없음</li>'}</ol>
+      ${rv.ours.length ? `<h4>우리 구단 수상</h4><div class="row">${rv.ours.map(x => `<span class="chip good">${esc(x.award)} · ${esc(x.name)}</span>`).join('')}</div>` : ''}
+      ${rv.bench ? `<h4>단장 직접 지휘</h4><p class="note">${rv.bench.games}경기 ${rv.bench.wins}승 (승률 ${(rv.bench.live * 100).toFixed(0)}%, 팀 전체 ${(rv.bench.all * 100).toFixed(0)}%) · 경기당 지시 ${(rv.bench.orders / rv.bench.games).toFixed(1)}회 · 구단주 신뢰 ${rv.bench.trust >= 0 ? '+' : ''}${rv.bench.trust} · 언론 ${rv.bench.media >= 0 ? '+' : ''}${rv.bench.media} · 감독 관계 ${Math.round(rv.bench.rel)}</p>` : ''}
+    </section>` : '';
+    return `${head}<div class="row">${sel}<span class="spacer"></span><button class="btn sm" data-a="nav" data-v="press">시상식 기사 보기</button></div>
+      ${review}
+      <section class="panel"><header><h3>${G.util.seasonLabel(season)} 개인상</h3>${fm ? `<span class="note">파이널 MVP ${esc(fm.name)} (${esc(UI.abbr(fm.tid))})${sc ? ` · 득점왕 ${esc(sc.name)}` : ''}</span>` : ''}</header><div class="awgrid">${cards}</div></section>
+      <section class="panel"><header><h3>올-NBA · 올-디펜시브 · 올-루키</h3></header>${teamTbl}</section>`;
+  };
+  UI.on('aw-season', (d, el) => { S.awSeason = Number(el.value); UI.render(); });
 })(globalThis.NBAGM = globalThis.NBAGM || {});

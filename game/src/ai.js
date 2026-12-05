@@ -216,7 +216,7 @@
     const gpa = wsum ? gsum / wsum : 2;
     const fired = (g.jobs || []).filter(j => j.reason).length;
     const seasons = (g.evals || []).length;
-    const parts = { base: 50 + (G.Profile ? G.Profile.repBonus(world) : 0), cards: Math.round((gpa - 2) * 12), titles: (g.record.titles || 0) * 6, playoffs: Math.round((g.record.playoffs || 0) * 1.5), exp: Math.min(5, Math.round(seasons * 0.5)), fired: -6 * fired, scenario: g.scenarioBonus || 0 };
+    const parts = { base: 50 + (G.Profile ? G.Profile.repBonus(world) : 0), cards: Math.round((gpa - 2) * 12), titles: (g.record.titles || 0) * 6, playoffs: Math.round((g.record.playoffs || 0) * 1.5), exp: Math.min(5, Math.round(seasons * 0.5)), fired: -6 * fired, scenario: g.scenarioBonus || 0, bench: G.Bench ? G.Bench.repPart(world) : 0 };
     const v = clamp(Object.values(parts).reduce((a, b) => a + b, 0), 5, 95);
     return { value: v, parts, gpa: +gpa.toFixed(2), label: v >= 75 ? '리그 최고 수준' : v >= 60 ? '유능한 GM' : v >= 45 ? '평범' : v >= 30 ? '검증 필요' : '기피 대상' };
   }

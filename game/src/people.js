@@ -60,7 +60,7 @@
     const lead = Math.max(0, ...ps.filter(p => p.age >= 27).map(p => p.personality.leadership)) - 50;
     const req = ps.filter(p => p.tradeRequest && p.tradeRequest.season === world.season).length;
     const bonus = t.chemBonus && t.chemBonus.season === world.season && t.chemBonus.until >= world.day ? t.chemBonus.v : 0; // GM interventions (mail replies)
-    t.chemistry = Math.round(clamp(avg + lead * 0.15 - req * 6 + bonus, 0, 100));
+    t.chemistry = Math.round(clamp(avg + lead * 0.15 - req * 6 + bonus + (G.Bench ? G.Bench.chemMod(world, tid) : 0), 0, 100));
     return t.chemistry;
   }
 

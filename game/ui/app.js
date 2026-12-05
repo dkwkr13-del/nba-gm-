@@ -80,7 +80,7 @@
   const NAV = [
     ['운영', [['home', 'GM 홈', 'home'], ['game', '경기 센터', 'play'], ['mail', '수신함', 'mail'], ['press', '언론·팬', 'news'], ['owner', '구단주·목표', 'crown'], ['roster', '로스터', 'users'], ['coach', '감독·전술', 'clipboard'], ['staff', '스태프·스카우팅', 'badge'], ['gleague', '육성·G리그', 'sprout'], ['health', '건강·의료', 'health']]],
     ['거래', [['trade', '트레이드 센터', 'swap'], ['inbox', '협상함', 'inbox'], ['fa', 'FA 시장', 'pen'], ['cap', '계약·샐러리캡', 'dollar'], ['draft', '드래프트·픽 보드', 'list']]],
-    ['리그', [['season', '경기·시즌', 'calendar'], ['players', '선수 데이터베이스', 'search'], ['compare', '선수 비교', 'columns'], ['world', '리그 월드', 'globe'], ['news', '뉴스', 'news'], ['history', '역사', 'trophy']]],
+    ['리그', [['season', '경기·시즌', 'calendar'], ['players', '선수 데이터베이스', 'search'], ['compare', '선수 비교', 'columns'], ['world', '리그 월드', 'globe'], ['news', '뉴스', 'news'], ['history', '역사', 'trophy'], ['awards', '시상식·결산', 'badge']]],
     ['기록', [['career', 'GM 커리어', 'briefcase'], ['log', '결정 로그', 'log'], ['settings', '저장·설정', 'gear']]],
   ];
   UI.NAV = NAV;

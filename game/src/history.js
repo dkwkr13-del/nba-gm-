@@ -27,28 +27,108 @@
     return (pg.pts + 1.2 * pg.reb + 1.5 * pg.ast + 2 * pg.stl + 2 * pg.blk - 1.5 * pg.tov + (pg.ts - 0.56) * 40) * Math.min(1, x.s.gp / 60) + wp * 8;
   }
 
+  // v0.37: awards are voted on. 100 media voters each see a candidate's case with their own deterministic slant
+  // (hash noise, no RNG), fill a ballot, and points decide (MVP 10-7-5-3-1, others 5-3-1; All-teams 5/3/1 or 2/1).
+  // Eligibility follows the 2023 CBA 65-game rule (scaled to the season length) for MVP, All-NBA, DPOY and All-Defensive.
+  const VOTERS = 100;
+  function defScore(x) { return x.pg.stl * 2 + x.pg.blk * 2.2 + x.pg.reb * 0.25 + ((x.p.attrs.perim || 50) + (x.p.attrs.intd || 50)) / 40; }
+  function ballot(world, award, cands, score, slots, sd) {
+    const pts = new Map(), firsts = new Map();
+    const base = cands.map(x => ({ x, v: score(x) }));
+    const spread = sd != null ? sd : Math.max(0.6, (Math.max(...base.map(b => b.v)) - Math.min(...base.map(b => b.v))) * 0.08);
+    for (let v = 0; v < VOTERS; v++) {
+      const order = base.map(b => ({ x: b.x, v: b.v + G.hashNormal('vote', world.season, award, v, b.x.p ? b.x.p.id : b.x.id) * spread })).sort((a, b) => b.v - a.v);
+      slots.forEach((w, i) => { const c = order[i]; if (!c) return; const k = c.x.p ? c.x.p.id : c.x.id; pts.set(k, (pts.get(k) || 0) + w); if (i === 0) firsts.set(k, (firsts.get(k) || 0) + 1); });
+    }
+    const max = VOTERS * slots[0];
+    return cands.map(x => { const k = x.p ? x.p.id : x.id; return { x, pts: pts.get(k) || 0, first: firsts.get(k) || 0, share: +((pts.get(k) || 0) / max).toFixed(3) }; }).filter(r => r.pts > 0).sort((a, b) => b.pts - a.pts || b.first - a.first);
+  }
+  const r1 = v => Math.round(v * 10) / 10;
+  function statLine(x) { return { gp: x.s.gp, pts: r1(x.pg.pts), reb: r1(x.pg.reb), ast: r1(x.pg.ast), stl: r1(x.pg.stl), blk: r1(x.pg.blk) }; }
+  function teamWinsPrev(world, tid) { const h = (world.teams[tid].history || []).find(x => x.season === world.season - 1); return h ? h.w / Math.max(1, h.w + h.l) : null; }
   function awards(world) {
-    const lines = seasonLines(world, world.season).filter(x => x.s.gp >= 50 && x.pg.min >= 20);
-    const out = [];
+    const games = (world.calendar && world.calendar.games) || 82, need = g => Math.round(g * games / 82);
+    const all = seasonLines(world, world.season);
+    const lines = all.filter(x => x.s.gp >= need(50) && x.pg.min >= 20);
+    const rule65 = lines.filter(x => x.s.gp >= need(65));
+    const out = [], votes = {};
     const give = (award, x) => { if (!x) return; out.push({ award, pid: x.p.id, name: x.p.name, tid: x.s.tid }); x.p.awards.push({ season: world.season, award }); };
-    const byImpact = lines.slice().sort((a, b) => impact(b, world) - impact(a, world));
-    give('MVP', byImpact[0]);
-    const rookies = lines.filter(x => x.p.yos <= 0 || (x.p.draft && x.p.draft.year === world.season - 1));
-    give('올해의 신인', rookies.sort((a, b) => impact(b, world) - impact(a, world))[0]);
-    const dpoy = lines.slice().sort((a, b) => (b.pg.stl * 2 + b.pg.blk * 2.2 + b.pg.reb * 0.25 + (b.p.attrs.perim + b.p.attrs.intd) / 40) - (a.pg.stl * 2 + a.pg.blk * 2.2 + a.pg.reb * 0.25 + (a.p.attrs.perim + a.p.attrs.intd) / 40))[0];
-    give('올해의 수비수', dpoy);
-    const sixth = lines.filter(x => x.s.gs < x.s.gp * 0.3).sort((a, b) => impact(b, world) - impact(a, world))[0];
-    give('식스맨', sixth);
-    const mip = lines.filter(x => x.p.ovrHist.length && x.p.lastDelta != null).sort((a, b) => (b.p.lastDelta || 0) - (a.p.lastDelta || 0))[0];
-    // All-NBA: 3 teams × 5 (positionless since 2024)
-    for (let i = 0; i < 3; i++) for (const x of byImpact.slice(i * 5, i * 5 + 5)) give(`All-NBA ${i + 1}st`.replace('1st', '1st').replace('2st', '2nd').replace('3st', '3rd'), x);
+    const keep = (award, rows, n = 5) => { votes[award] = rows.slice(0, n).map(r => ({ pid: r.x.p ? r.x.p.id : null, id: r.x.id || null, name: r.x.p ? r.x.p.name : r.x.name, tid: r.x.p ? r.x.s.tid : r.x.tid, pts: r.pts, first: r.first, share: r.share, line: r.x.pg ? statLine(r.x) : null })); };
+    const imp = x => impact(x, world);
+    const top = (arr, f, n) => arr.slice().sort((a, b) => f(b) - f(a)).slice(0, n);
+    // MVP
+    const mvp = ballot(world, 'MVP', top(rule65, imp, 12), imp, [10, 7, 5, 3, 1]); keep('MVP', mvp); give('MVP', mvp[0] && mvp[0].x);
+    // Rookie of the Year
+    const rookies = all.filter(x => x.s.gp >= need(30) && (x.p.yos <= 0 || (x.p.draft && x.p.draft.year === world.season - 1)));
+    const roy = ballot(world, 'ROY', top(rookies, imp, 10), imp, [5, 3, 1]); keep('ROY', roy, 3); give('올해의 신인', roy[0] && roy[0].x);
+    // Defensive Player of the Year
+    const dpoy = ballot(world, 'DPOY', top(rule65, defScore, 10), defScore, [5, 3, 1]); keep('DPOY', dpoy, 3); give('올해의 수비수', dpoy[0] && dpoy[0].x);
+    // Sixth Man
+    const benchers = lines.filter(x => x.s.gs < x.s.gp * 0.5 && x.s.gp >= need(60));
+    const smoy = ballot(world, '6MOY', top(benchers, imp, 10), imp, [5, 3, 1]); keep('6MOY', smoy, 3); give('식스맨', smoy[0] && smoy[0].x);
+    // Most Improved: jump in production from last season (players with a real role both years)
+    const prevBy = new Map(seasonLines(world, world.season - 1).filter(x => x.s.gp >= need(30)).map(x => [x.p.id, x]));
+    const mipScore = x => { const q = prevBy.get(x.p.id); if (!q) return -99; return (x.pg.pts - q.pg.pts) + 0.6 * (x.pg.reb - q.pg.reb) + 0.8 * (x.pg.ast - q.pg.ast) + (x.p.lastDelta || 0) * 0.3; };
+    const mipC = lines.filter(x => prevBy.has(x.p.id) && x.p.age <= 29);
+    const mip = ballot(world, 'MIP', top(mipC, mipScore, 10), mipScore, [5, 3, 1]); keep('MIP', mip, 3); give('기량발전상', mip[0] && mip[0].x);
+    // All-NBA (3 × 5, positionless), All-Defensive (2 × 5), All-Rookie (2 × 5)
+    const teamsOf = (award, rows, labels) => labels.forEach((l, i) => rows.slice(i * 5, i * 5 + 5).forEach(r => give(l, r.x)));
+    const allNba = ballot(world, 'ALLNBA', top(rule65, imp, 24), imp, Array.from({ length: 15 }, (_, i) => i < 5 ? 5 : i < 10 ? 3 : 1));
+    teamsOf('ALLNBA', allNba, ['All-NBA 1st', 'All-NBA 2nd', 'All-NBA 3rd']);
+    const allDef = ballot(world, 'ALLDEF', top(rule65, defScore, 18), defScore, Array.from({ length: 10 }, (_, i) => i < 5 ? 2 : 1));
+    teamsOf('ALLDEF', allDef, ['All-Defensive 1st', 'All-Defensive 2nd']);
+    const allRook = ballot(world, 'ALLROOK', top(rookies, imp, 16), imp, Array.from({ length: 10 }, (_, i) => i < 5 ? 2 : 1));
+    teamsOf('ALLROOK', allRook, ['All-Rookie 1st', 'All-Rookie 2nd']);
+    // Coach and Executive of the Year: wins against last season (scaled), seed, and for executives the roster turnover that drove it
+    const tw = Object.keys(world.teams).map(tid => { const st = world.standingsCache[tid] || { w: 0, l: 0 }; const pct = st.w / Math.max(1, st.w + st.l), prev = teamWinsPrev(world, tid); return { id: tid, tid, pct, gain: prev == null ? 0 : pct - prev }; });
+    const coachScore = x => x.gain * 82 * 0.8 + (x.pct - 0.5) * 30;
+    const coy = ballot(world, 'COY', top(tw, coachScore, 8), coachScore, [5, 3, 1]);
+    votes.COY = coy.slice(0, 3).map(r => { const c = world.coaches[world.teams[r.x.tid].coachId]; return { id: c ? c.id : null, name: c ? c.name : '—', tid: r.x.tid, pts: r.pts, first: r.first, share: r.share }; });
+    if (coy[0]) { const c = world.coaches[world.teams[coy[0].x.tid].coachId]; if (c) { (c.awards = c.awards || []).push({ season: world.season, award: '올해의 감독' }); out.push({ award: '올해의 감독', coachId: c.id, name: c.name, tid: coy[0].x.tid }); } }
+    const moved = tid => (world.ledger || []).filter(e => e.season === world.season && ((e.kind === 'trade' && (e.teams || []).includes(tid)) || (e.kind === 'signing' && e.tid === tid && (e.salaries || [0])[0] >= 8e6))).length;
+    const execScore = x => x.gain * 82 * 0.7 + (x.pct - 0.5) * 22 + Math.min(4, moved(x.tid)) * 1.2;
+    const eoy = ballot(world, 'EOY', top(tw, execScore, 8), execScore, [5, 3, 1]);
+    const gmName = tid => tid === world.userTid ? (world.gm.name || '단장(나)') : (world.gms && world.teams[tid].gmId && world.gms[world.teams[tid].gmId] ? world.gms[world.teams[tid].gmId].name : `${world.teams[tid].abbr} 단장`);
+    votes.EOY = eoy.slice(0, 3).map(r => ({ id: r.x.tid, name: gmName(r.x.tid), tid: r.x.tid, pts: r.pts, first: r.first, share: r.share, user: r.x.tid === world.userTid }));
+    if (eoy[0]) { out.push({ award: '올해의 단장', tid: eoy[0].x.tid, name: gmName(eoy[0].x.tid), user: eoy[0].x.tid === world.userTid }); if (eoy[0].x.tid === world.userTid) { (world.gm.awards = world.gm.awards || []).push({ season: world.season, award: '올해의 단장' }); world.gm.ownerTrust = Math.min(100, world.gm.ownerTrust + 3); } }
     const scoring = lines.slice().sort((a, b) => b.pg.pts - a.pg.pts)[0];
     give('득점왕', scoring);
-    world.history.awards.push({ season: world.season, list: out });
-    const mvp = out.find(a => a.award === 'MVP');
-    if (mvp) news(world, `${G.util.seasonLabel(world.season)} MVP: ${mvp.name} (${world.teams[mvp.tid].abbr})`, { teams: [mvp.tid], tag: 'award', important: true });
+    world.history.awards.push({ season: world.season, list: out, votes });
+    const m = out.find(a => a.award === 'MVP');
+    if (m) news(world, `${G.util.seasonLabel(world.season)} MVP: ${m.name} (${world.teams[m.tid].abbr})${mvp[0] ? ` — 1위표 ${mvp[0].first}/${VOTERS}` : ''}`, { teams: [m.tid], tag: 'award', important: true });
+    const e = out.find(a => a.award === '올해의 단장'); if (e && e.user) news(world, `${G.util.seasonLabel(world.season)} 올해의 단장: ${e.name} (${world.teams[e.tid].abbr})`, { teams: [e.tid], tag: 'award', important: true });
     ledger(world, 'awards', { list: out });
     return out;
+  }
+
+  // v0.37 year-end review: a snapshot of the user's season plus ceremony articles. Runs after finals().
+  const MAJOR = ['MVP', '올해의 신인', '올해의 수비수', '식스맨', '기량발전상', '올해의 감독', '올해의 단장', '파이널 MVP'];
+  function review(world) {
+    const u = world.userTid, t = world.teams[u]; if (!t || world.gm.fired) return null;
+    const S = world.season, A = world.history.awards.find(a => a.season === S) || { list: [], votes: {} };
+    const st = world.standingsCache[u] || { w: 0, l: 0 };
+    const seed = G.Season.standings(world, t.conf).findIndex(r => r.tid === u) + 1;
+    const po = world.playoffs, rounds = po ? po.rounds.filter(r => r.some(x => x.hi === u || x.lo === u)).length : 0, champ = !!po && po.champion === u;
+    const poText = champ ? '우승' : rounds >= 4 ? '파이널 준우승' : rounds === 3 ? '컨퍼런스 결승' : rounds === 2 ? '2라운드' : rounds === 1 ? '1라운드' : '플레이오프 탈락';
+    const top = seasonLines(world, S).filter(x => x.s.tid === u && x.s.gp >= 10).sort((a, b) => impact(b, world) - impact(a, world)).slice(0, 3).map(x => ({ pid: x.p.id, name: x.p.name, ...statLine(x) }));
+    const ours = A.list.filter(x => x.tid === u).map(x => ({ award: x.award, name: x.name, pid: x.pid || null }));
+    const prev = (t.history || []).find(h => h.season === S - 1);
+    const bench = world.gm.bench && world.gm.bench.seasons[S] ? world.gm.bench.seasons[S].review || null : null;
+    const rv = { season: S, tid: u, w: st.w, l: st.l, seed, conf: t.conf, poText, champ, rounds, prevW: prev ? prev.w : null, top, ours, bench };
+    const H = world.history; (H.reviews = H.reviews || []).push(rv); if (H.reviews.length > 40) H.reviews.splice(0, H.reviews.length - 40);
+    if (G.Press) ceremonyArticles(world, A, u);
+    return rv;
+  }
+  function ceremonyArticles(world, A, u) {
+    const S = world.season, lbl = G.util.seasonLabel(S), ab = tid => world.teams[tid] ? world.teams[tid].abbr : tid;
+    const won = MAJOR.map(k => A.list.find(x => x.award === k)).filter(Boolean);
+    if (!won.length) return;
+    const m = (A.votes.MVP || [])[0];
+    G.Press.article(world, { headline: `${lbl} NBA 시상식 — MVP ${won[0].award === 'MVP' ? won[0].name : '미선정'}${m ? `, 1위표 ${m.first}장` : ''}`, tone: 'neu', tid: won[0].tid,
+      body: [won.map(x => `${x.award} ${x.name}(${ab(x.tid)})`).join(' · '), m && (A.votes.MVP || [])[1] ? `MVP 투표 2위는 ${A.votes.MVP[1].name}(${A.votes.MVP[1].pts}점), 1위와 ${m.pts - A.votes.MVP[1].pts}점 차이였다.` : ''].filter(Boolean) });
+    const mine = A.list.filter(x => x.tid === u && (MAJOR.includes(x.award) || x.award === 'All-NBA 1st'));
+    for (const x of mine.slice(0, 3)) G.Press.article(world, { headline: x.award === '올해의 단장' ? `우리 단장, 올해의 단장 선정 — "프런트의 승리"` : x.award === '올해의 감독' ? `${x.name} 감독, 올해의 감독 수상` : `${x.name}, ${x.award} 수상 — ${ab(u)}의 자랑`, tone: 'pos', tid: u,
+      body: [`${lbl} 시즌 ${x.award} 수상자로 ${x.name}이(가) 선정됐다.`, '구단은 "팀 전체가 함께 만든 상"이라며 기쁨을 감추지 않았다.'] });
   }
 
   function finals(world) {
@@ -271,5 +351,5 @@
     return out;
   }
 
-  G.History = { milestones, MILESTONES, compact, realismReport, perGame, seasonLines, awards, finals, finances, archiveSeason, leaders, impact, avgAge, avgOvr, leaguePPG };
+  G.History = { review, MAJOR, milestones, MILESTONES, compact, realismReport, perGame, seasonLines, awards, finals, finances, archiveSeason, leaders, impact, avgAge, avgOvr, leaguePPG };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

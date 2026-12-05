@@ -813,7 +813,7 @@ test('Compaction: archived retirees keep history (stats, awards, peak) and no re
   assert(withStats.length > 0, 'archived players lost their stats');
   // references
   for (const d of w.history.drafts) for (const r of d.results) assert(w.players[r.pid], 'draft history points to purged player');
-  for (const a of w.history.awards) for (const x of a.list) assert(w.players[x.pid], 'award points to purged player');
+  for (const a of w.history.awards) for (const x of a.list) if (x.pid != null) assert(w.players[x.pid], 'award points to purged player'); // coach & executive awards carry no player
   for (const t of Object.values(w.trades)) for (const id of Object.keys(t.dest)) if (id.startsWith('P')) assert(w.players[id], 'trade points to purged player');
   for (const id of w.freeAgents) assert(w.players[id], 'FA list points to purged player');
   // UI-facing helpers must not throw on archived players
@@ -2062,6 +2062,43 @@ test('Live coaching (v0.36): lock/rest orders hold through play, limits enforced
   G.Game.advance(w, { days: 1 });
   assert(w.day === day0 + 1 && se.w[0] + se.w[1] === wsum0 + 1 || se.winner, 'series game played twice on the same day');
   return `orders held 60 possessions; AI: ${tos} timeouts, ${plans} plan changes over 8 games; playoff G${wsum0 + 1} live ${res.hs}-${res.as}`;
+});
+
+test('Awards & bench (v0.37): coach relationship reacts to orders vs tolerance, complaint letter + replies, chemistry hit; voting is deterministic with 100 ballots, 65-game rule, ceremony articles and a year-end review', () => {
+  const run = (seed, live) => {
+    const w = newWorld(seed); startSeason(w); const u = w.userTid; const out = {};
+    const playLive = orders => { let g = 0; while (!G.Season.todayUserGame(w) && g++ < 10) G.Game.advance(w, { days: 1 }); const r = G.Season.startLive(w); assert(r.ok, r.error); r.live.orders = orders; G.Season.finishLive(w, r.live); G.Game.advance(w, { days: 1 }); return r.live.benchResult; };
+    if (live) {
+      const tol = G.Bench.tolerance(w); assert(tol >= 2 && tol <= 6, 'tolerance ' + tol);
+      const calm = playLive(0); assert(calm && calm.d >= 0, 'hands-off game hurt the relationship: ' + JSON.stringify(calm));
+      const b = G.Bench.box(w); const r0 = b.rel;
+      const loud = playLive(tol + 6); assert(loud.d < 0 && b.rel < r0, 'meddling did not hurt: ' + JSON.stringify(loud));
+      b.rel = 35.5; const r1 = playLive(tol + 6); assert(b.rel < 35, 'rel not below 35');
+      const mb = G.Mail.box(w), m = mb.items.find(x => x.replyKind === 'bench-rel'); assert(m && b.mailed === w.season, 'no complaint letter');
+      const before = b.rel; const txt = G.Mail.reply(w, m.id, 'A'); assert(b.rel === Math.min(100, before + 10) && b.handsOff, 'reply A not applied: ' + txt);
+      const chemOk = G.People.chemistry(w, u); b.rel = 10; const chemBad = G.People.chemistry(w, u); b.rel = before + 10;
+      assert(G.Bench.chemMod(w, u) === 0 || before + 10 < 40, 'chem mod'); assert(chemBad <= chemOk - 5 || chemOk < 6, `chemistry ${chemOk} -> ${chemBad}`);
+      out.rel = `tol ${tol} calm ${calm.d} loud ${loud.d} chem ${chemOk}->${chemBad}`;
+      out.liveGames = b.seasons[w.season].games;
+    }
+    let g = 0; while (w.phase !== 'draft' && g++ < 100) G.Game.advance(w, { until: 'playoffs-end' });
+    assert(w.phase === 'draft', 'not at draft');
+    const A = w.history.awards.find(a => a.season === w.season); assert(A && A.votes, 'no votes stored');
+    const mvp = A.votes.MVP; assert(mvp.length >= 3 && mvp[0].name === A.list.find(x => x.award === 'MVP').name, 'MVP winner != top of ballot');
+    assert(mvp.reduce((a, r) => a + r.first, 0) <= 100 && mvp[0].first > 0 && mvp.every((r, i) => !i || r.pts <= mvp[i - 1].pts), 'MVP ballot shape');
+    const games = w.calendar.games; const mw = w.players[mvp[0].pid]; const gp = mw.stats.filter(s => s.season === w.season && !s.playoffs).reduce((a, s) => a + s.gp, 0);
+    assert(gp >= Math.round(65 * games / 82), 'MVP under 65-game rule: ' + gp);
+    for (const k of ['All-NBA 1st', 'All-NBA 2nd', 'All-NBA 3rd']) assert(A.list.filter(x => x.award === k).length === 5, k);
+    assert(A.list.some(x => x.award === '올해의 감독') && A.list.some(x => x.award === '올해의 단장'), 'COY/EOY missing');
+    const rv = (w.history.reviews || []).find(r => r.season === w.season); assert(rv && rv.tid === w.userTid && rv.top.length, 'no year-end review');
+    assert(G.Press.box(w).articles.some(a => a.headline.includes('시상식')), 'no ceremony article');
+    if (live) assert(rv.bench && rv.bench.games === out.liveGames, 'bench review missing');
+    out.votes = JSON.stringify(A.votes); out.mvp = `${mvp[0].name} ${mvp[0].first}/100 share ${mvp[0].share}`;
+    return out;
+  };
+  const a = run('aw37', true);
+  const c = run('aw37b', false), d = run('aw37b', false); assert(c.votes === d.votes, 'voting not deterministic');
+  return `${a.rel}; MVP ${c.mvp}`;
 });
 
 let pass = 0;

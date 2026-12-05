@@ -532,3 +532,16 @@ td.name { font-weight: 500; }
 .lvgrid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; }
 .lvr .lvn { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 1100px) { .lvgrid { grid-template-columns: 1fr; } }
+.bench-line { margin: 6px 0 2px; } .bench-line b.neg { color: var(--bad); } .bench-line b.pos { color: var(--good); }
+/* v0.37 awards */
+.awgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+.awc { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface); display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.awc.mine { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.awc-k { font-size: 11px; letter-spacing: .04em; color: var(--muted); text-transform: uppercase; }
+.awc-w { display: flex; gap: 10px; align-items: center; min-width: 0; } .awc-w > div { display: flex; flex-direction: column; min-width: 0; }
+.awc-v { display: flex; gap: 14px; font-size: 12px; color: var(--muted); } .awc-v b { color: var(--fg); }
+.awc-f { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 12px; }
+.awc-f li > * { vertical-align: middle; } .awc-f li { display: list-item; } .awc-f li > span:first-child { margin-right: 6px; }
+.awbar { display: inline-block; width: 70px; height: 6px; background: var(--line); border-radius: 3px; margin: 0 6px; overflow: hidden; } .awbar i { display: block; height: 100%; background: var(--accent); }
+.awt th { width: 48px; color: var(--muted); font-weight: 600; } .awt td { white-space: nowrap; } .awt td.mine { background: var(--accent-soft); }
+.grades { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }

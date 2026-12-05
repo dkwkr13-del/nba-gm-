@@ -251,6 +251,7 @@
     let res;
     if (L.playoffs) { const sp = L.sched.spec; L.sched.series.liveDay = world.day; applySeriesGame(world, L.sched.series, L.sched.rIdx, g, sp); sp.sched.played = true; L.sched.played = true; res = world.games[L.gid]; }
     else res = recordGame(world, g, L.sched, false);
+    if (G.Bench) G.Bench.afterLive(world, L, g);
     world.decisions.push({ season: world.season, day: world.day, kind: 'live-game', text: `직접 지휘: ${world.teams[L.sched.home].abbr} ${g.hs}-${g.as} ${world.teams[L.sched.away].abbr}` });
     return res;
   }
