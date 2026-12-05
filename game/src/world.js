@@ -133,21 +133,13 @@
     return Math.min(3, n + 1);
   }
 
-  // games played / team games over the last three real seasons the player was in the league (traded seasons: TOT or sum)
+  // v0.45: availability from BBR game logs (seed): games played vs games missed out of uniform / inactive.
+  // Coach's-decision DNPs are not absences (he was available), so they do not lower durability.
   function realAvailability(pl) {
-    const R = G.REAL_CAREERS, c = R && pl.bbr ? (R.byId || (R.byId = Object.fromEntries(Object.values(R.players).map(x => [x.id, x]))))[pl.bbr] : null;
-    if (!c) return null;
-    let gp = 0, games = 0, min = 0, n = 0;
-    const first = Math.min(...c.rows.map(r => r[0]));
-    for (let y = START - 3; y <= START - 1; y++) {
-      if (y < first) continue;
-      const rows = c.rows.filter(r => r[0] === y), tot = rows.find(r => r[1] === 'TOT');
-      const g = tot ? tot[2] : rows.reduce((a, r) => a + r[2], 0), m = tot ? tot[4] : rows.reduce((a, r) => a + r[4], 0);
-      gp += Math.min(82, g); min += m; games += 82; n++;
-    }
-    if (!n || !gp) return null;
-    const mpg = min / gp;
-    return { gp, games, seasons: n, mpg: Math.round(mpg * 10) / 10, w: (mpg >= 24 ? 1 : mpg >= 15 ? 0.6 : 0.25) * Math.min(1, n / 3) };
+    const a = pl.avail; if (!a || !a.played) return null;
+    const mpg = a.min / a.played;
+    return { gp: a.played, games: a.played + a.out, out: a.out, dnp: a.dnp, other: a.other, seasons: a.seasons, mpg: Math.round(mpg * 10) / 10,
+      w: (mpg >= 20 ? 1 : mpg >= 10 ? 0.7 : 0.4) * Math.min(1, a.seasons / 3) };
   }
 
   function addPicks(world, tid, fromYear, toYear) {
@@ -203,7 +195,7 @@
       for (const pl of st.players) {
         const src = S.ratings[pl.name];
         const body = P.bodyFor(rng, pl.pos);
-        if (pl.ht) { body.ht = pl.ht; body.ws = Math.round(pl.ht + 5 + G.hashNormal('ws', pl.name) * 4); body.wsEstimated = true; }
+        if (pl.ht) { body.ht = pl.ht; body.ws = null; } // v0.45: no public wingspan source reachable — shown as unmeasured, never estimated
         if (pl.wt) body.wt = pl.wt;
         let attrs, statBasis = null;
         const real = P.realRating(pl.name);
@@ -223,11 +215,11 @@
         p.tid = t.tid; world.teamRoster[t.tid].push(p.id);
         if (pl.acquired) p.acquired = { ...pl.acquired }; // latest real trade to this club (BBR note)
         // v0.43: injuries from the real injury report that began before opening night (BBR, estimated days out)
-        if (pl.injury) p.injury = { part: pl.injury.part, days: pl.injury.days, estDays: pl.injury.days, severity: pl.injury.seasonOut || pl.injury.days > 90 ? 'major' : 'moderate', desc: `${pl.injury.label}${pl.injury.seasonOut ? ' · 시즌 아웃' : ''} (실제 부상 보고)`, since: { season: START, day: 0 }, source: true, real: true, report: pl.injury.note };
-        // v0.44: injury proneness from real availability — games played over the last three real seasons (BBR), weighted
-        // by role (a deep-bench player misses games for coaching reasons too); a season-ending injury now wears that body part
+        if (pl.injury) p.injury = { part: pl.injury.part, days: pl.injury.days, estDays: pl.injury.days, severity: pl.injury.seasonOut || pl.injury.days > 90 ? 'major' : 'moderate', desc: `${pl.injury.label}${pl.injury.seasonOut ? ' · 시즌 아웃' : ''} (실제 부상 보고)`, since: { season: START, day: 0 }, source: true, real: true, report: pl.injury.note, basis: pl.injury.basis || null, missedReal: pl.injury.missed || 0, missedTo: pl.injury.missedTo || null };
+        // v0.44/0.45: injury proneness from real availability (BBR game logs: absences out of uniform / inactive, coach DNPs
+        // excluded), weighted by role and seasons seen; a season-ending injury now wears that body part
         const av = realAvailability(pl);
-        if (av) { p.realAvail = av; const est = clamp(1 + (1 - av.gp / av.games - (av.w >= 1 ? 0.245 : 0.4)) * 2.4, 0.5, 2.0); /* centred on the average miss rate of starters (24.5%) and of bench players (40%, coach DNPs incl.): league injury rate unchanged */ p.hidden.injuryProne = Math.round(((1 - av.w) * p.hidden.injuryProne + av.w * est) * 1000) / 1000; }
+        if (av) { p.realAvail = av; const est = clamp(1 + (av.out / av.games - (S.availCenter || 0.17)) * 2.4, 0.5, 2.0); /* centred on real starters' average absence rate (from the seed), so the league injury rate stays the same */ p.hidden.injuryProne = Math.round(((1 - av.w) * p.hidden.injuryProne + av.w * est) * 1000) / 1000; }
         if (pl.injury && (pl.injury.seasonOut || pl.injury.days > 90) && p.hidden.durability[pl.injury.part] != null) p.hidden.durability[pl.injury.part] = clamp(p.hidden.durability[pl.injury.part] - 15, 20, 99);
         // Injuries noted in source notes (e.g. "아킬레스 파열, 시즌 아웃")
         for (const n of (st.notes || [])) if (n.includes(pl.name) && /시즌 아웃|파열|수술|ACL/.test(n)) {

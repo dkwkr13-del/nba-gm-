@@ -419,10 +419,13 @@
   // the guaranteed part). Returns null for a fully guaranteed season, else the amount still owed.
   const GUARANTEE_DAY = 81; // same league-wide date as G.Contracts.GUARANTEE_DAY (≈ Jan 10)
   function ngShare(world, c, s) {
-    const part = c && c.partialGtd && c.partialGtd[s] ? c.partialGtd[s].amount : null;
-    if (!c || (!(c.notGuaranteed || []).includes(s) && part === null)) return null;
-    const g = part || 0;
+    const pg = c && c.partialGtd && c.partialGtd[s] && c.partialGtd[s].amount ? c.partialGtd[s] : null; // amount unknown → fully guaranteed
+    if (!c || (!(c.notGuaranteed || []).includes(s) && !pg)) return null;
+    const started = s === world.season && ['regular', 'playin', 'playoffs'].includes(world.phase);
+    if (pg && pg.fullAt === 'opening' && (started || s < world.season)) return null;   // fully guaranteed from opening night
+    const g = pg ? (started && pg.step ? pg.step : pg.amount) : 0;
     if (s > world.season) return g;
+    if (s === world.season && world.phase !== 'regular' && started) return null;
     if (s === world.season && world.phase === 'regular' && world.day >= ((G.Contracts && G.Contracts.GUARANTEE_DAY) || GUARANTEE_DAY)) return null;
     return world.phase === 'regular' && s === world.season ? Math.max(g, Math.round(CBA.salaryIn(c, s) * clamp(world.day / 172, 0, 1))) : g;
   }

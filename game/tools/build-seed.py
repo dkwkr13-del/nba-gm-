@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import unicodedata
 # v0.42: builds src/seed-data.js (G.SEED) for the 2026-27 start from Basketball-Reference pages fetched by
 # tools/fetch-season.sh: team rosters (position, height, weight, birth date, country, college, experience, two-way),
 # team contract pages (exact salaries 2026-27..2031-32, player/team options, payroll notes: non-guaranteed years,
@@ -68,6 +69,24 @@ PART = [(r'ACL|Anterior Cruciate', 'kneeL', '전방십자인대 파열'), (r'Ach
         (r'Ankle', 'ankle', '발목 부상'), (r'Foot|Toe|Heel|Plantar', 'foot', '발 부상'), (r'Hamstring|Calf|Groin|Quad|Thigh|Hip|Adductor', 'hamstring', '하체 근육 부상'),
         (r'Back|Spine|Disc', 'back', '허리 부상'), (r'Shoulder|Wrist|Hand|Finger|Elbow|Thumb|Arm|Hamate', 'shoulder', '상체 부상')]
 injuries = {}
+GAME0 = datetime.date(2026, 10, 21)   # game day 0 (first day of the season calendar)
+GLDIR = sys.argv[3] if len(sys.argv) > 3 else None
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gamelog
+NUM = {'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5, 'six': 6, 'seven': 7, 'eight': 8, 'nine': 9, 'ten': 10, 'twelve': 12}
+MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+def timeline(note, upd):
+    # reported return timeline: "expected to miss 6 months" / "re-evaluated in six months" (from the report date),
+    # "return between January and February" (the boundary between the two months)
+    m = re.search(r'(?:miss|re-evaluated in|out)\s+(?:about |approximately )?(\d+|[a-z]+)(?:-to-\d+)?\s+(week|month)s?', note, re.I)
+    if m:
+        k = int(m.group(1)) if m.group(1).isdigit() else NUM.get(m.group(1).lower())
+        if k: return upd + datetime.timedelta(days=round(k * (30.4 if m.group(2).lower() == 'month' else 7))), f'보고된 예상 기간({m.group(0)}, {upd} 보고)'
+    m = re.search(r'between (' + '|'.join(MONTHS) + r') and (' + '|'.join(MONTHS) + r')', note)
+    if m:
+        mo = MONTHS.index(m.group(2)) + 1; y = 2026 if mo >= 7 else 2027
+        return datetime.date(y, mo, 1), f'보고된 복귀 시점({m.group(1)}~{m.group(2)}, 두 달의 경계로 계산)'
+    return None, None
 try:
     ip = read('friv_injuries.fcgi') if os.path.exists(os.path.join(src, 'friv_injuries.fcgi')) else read('friv_injuries.html')
     for r in rows_of(ip, 'injuries'):
@@ -82,9 +101,24 @@ try:
         if began > OPEN: continue                     # happened after the season started: not part of the starting state
         season_out = 'Out For Season' in note
         part, label = next(((p, l) for rx, p, l in PART if re.search(rx, note.split(' - ')[0] + ' ' + note[:160], re.I)), ('foot', '부상'))
-        # days out from opening night: still listed on the fetch date, so at least that long, plus a short estimate left
-        days = 175 if season_out else (FETCH - OPEN).days + (21 if 'Out' in note.split(' - ')[0] else 5)
-        injuries[n] = {'part': part, 'label': label, 'days': days, 'seasonOut': season_out, 'note': note[:200], 'updated': str(upd)}
+        # v0.45: days out from the first game day, from real sources only — season-ending report; else the reported
+        # timeline; else the games the BBR game log shows him missing up to the fetch date (return date not announced)
+        pm = re.search(r'/players/\w/(\w+)\.html', c.get('player') or '')
+        log = gamelog.parse(os.path.join(GLDIR, f'{pm.group(1)}_2027.html')) if pm and GLDIR and os.path.exists(os.path.join(GLDIR, f'{pm.group(1)}_2027.html')) else None
+        missed = [x for x in (log or []) if x['status'] != 'played']
+        back = next((x for x in (log or []) if x['status'] == 'played'), None)
+        seen_to = datetime.date.fromisoformat(missed[-1]['date']) if missed and not back else None
+        ret, basis = None, None
+        if season_out: days, basis = 175, '시즌 아웃 보고'
+        elif back: ret, basis = datetime.date.fromisoformat(back['date']), f"{back['date']} 복귀(BBR 경기 기록)"
+        else: ret, basis = timeline(note, upd)
+        if not season_out:
+            if ret is None and seen_to: ret, basis = seen_to + datetime.timedelta(days=1), f'{seen_to} 까지 결장 확인(BBR 경기 기록), 복귀 일정 미발표'
+            if ret is None: ret, basis = FETCH, f'{FETCH} 부상 보고 기준 결장, 복귀 일정 미발표'
+            if seen_to and ret <= seen_to: ret = seen_to + datetime.timedelta(days=1)
+            days = max(1, (ret - GAME0).days)
+        injuries[n] = {'part': part, 'label': label, 'days': days, 'seasonOut': season_out, 'note': note[:200], 'updated': str(upd),
+                       'missed': len(missed), 'missedTo': missed[-1]['date'] if missed else None, 'basis': basis, 'openEnded': '미발표' in (basis or '')}
 except FileNotFoundError: pass
 
 # ---- 2027 draft picks (Tankathon, as of the fetch date): owner from the full order, protections from team pages
@@ -123,6 +157,18 @@ for ab, slug in TKSLUG.items():
         if top and k[0] == to: k[1] = int(top)
         if not k[3] and desc.strip() != 'Details': k[3] = desc[:140]
 print('2027 picks', len(picks27), 'traded', sum(1 for (o, r), k in picks27.items() if k[0] != o), 'protected', sum(1 for k in picks27.values() if k[1]))
+
+# Partial guarantees reported by Hoops Rumors (2025-06 … 2026-10): amount, and when the rest becomes guaranteed.
+# fullAt 'opening' = opening night, 'jan10' = league-wide guarantee date; step = a higher partial from opening night.
+PARTIAL_SRC = {
+    'Neemias Queta': {2027: {'amount': 1333972, 'fullAt': 'opening', 'source': 'Hoops Rumors 2026-06: 절반 보장, 개막일 전액 보장'}},
+    'Jabari Walker': {2027: {'amount': 250000, 'fullAt': 'jan10', 'source': 'Hoops Rumors 2026-09: $250K 부분 보장'}},
+    'Duncan Robinson': {2027: {'amount': 2000000, 'fullAt': 'jan10', 'source': 'Hoops Rumors 2025-07·2026-11: $2M 보장, 1월 10일까지'}},
+    'Oso Ighodaro': {2027: {'amount': 250000, 'step': 500000, 'fullAt': 'jan10', 'source': 'Hoops Rumors 2026-06: $250K, 개막일 로스터 잔류 시 $500K'}},
+    'Jaylen Wells': {2027: {'amount': 300000, 'fullAt': 'opening', 'source': 'Hoops Rumors 2026-10: $300K → 개막일 전액 보장'}},
+    'Moussa Cisse': {2027: {'full': True, 'source': 'Hoops Rumors 2026-07: 10월 1일 잔류로 전액 보장'}},
+    'Luke Kornet': {2028: {'amount': 2550000, 'fullAt': 'jan10', 'source': 'Hoops Rumors 2025-06: 3년차 $2.55M 부분 보장'}},
+}
 
 def gyears(note, kind):
     # "2026-27 is not guaranteed", "2025-26 and 2026-27 are partially guaranteed", "2027-28, 2028-29 and 2029-30 are not guaranteed"
@@ -186,14 +232,19 @@ for bt in base['teams']:
         # partial guarantee amount: guaranteed total minus the fully guaranteed seasons, spread over the partial ones;
         # when that does not add up (the source column is not always consistent) fall back to an estimated half
         pamt = {}
-        if pg and sal:
+        src_pg = PARTIAL_SRC.get(unicodedata.normalize('NFKD', name).encode('ascii', 'ignore').decode(), {})
+        for y, v in src_pg.items():   # amounts and guarantee dates reported by Hoops Rumors
+            if y in pg or v.get('full'): pamt[str(y)] = dict(v, estimated=False)
+        pg = [y for y in pg if not (src_pg.get(y) or {}).get('full')]   # already fully guaranteed before the game starts
+        if pg and sal and not src_pg:
             yrs = list(range(S0, S0 + len(sal))); optyrs = {o['season'] for o in deal['options']}
             full = sum(v for y, v in zip(yrs, sal) if y not in ng and y not in pg and y not in optyrs)
             left = (deal['gtd'] or 0) - full; psal = {y: sal[y - S0] for y in pg if 0 <= y - S0 < len(sal)}
             tot = sum(psal.values())
             for y, v in psal.items():
                 share = round(left * v / tot) if tot and 0 < left < tot else None
-                pamt[str(y)] = {'amount': share if share is not None else round(v * 0.5), 'estimated': share is None}
+                # consistent with the guaranteed-total column: use it; otherwise the amount is unknown (counted as fully guaranteed)
+                pamt[str(y)] = {'amount': share, 'fullAt': 'jan10', 'source': 'BBR 보장 총액'} if share is not None else {'amount': None, 'unknown': True}
         trade = re.search(r'Traded from (\w{3}) to (\w{3}) ([A-Z][a-z]+ \d+, \d{4})', note)
         players.append({
             'name': name, 'bbr': pid, 'pos': text(c.get('pos')) or 'SF', 'age': age_at(born) if born else None, 'born': bd,
@@ -247,11 +298,43 @@ for y, r, ps, order, prot, note in GROUPS:
 for y, r, o, chain, fb, note in CHAINS: deals['chains'].append({'year': y, 'round': r, 'original': o, 'chain': chain, 'fallback': fb, 'note': note})
 print('pick deals', {k: len(v) for k, v in deals.items()}, [g['order'] for g in deals['groups'] if g['year'] == 2027])
 
+# ---- v0.45: real availability over the last three seasons from BBR game logs. Only games he missed while out of
+# uniform ("Did Not Dress") or off the active list ("Inactive") count against him; "Did Not Play" (dressed, coach's
+# decision), "Not With Team" and suspensions are left out of both sides. Seasons with 80+ games were not fetched: the
+# one or two games he missed are counted as absences.
+RC = json.loads(re.search(r'G\.REAL_CAREERS=(\{.*\});\}\)', open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'real-careers.js'), encoding='utf-8').read(), re.S).group(1))
+RCBY = {p['id']: p for p in (RC['players'].values() if isinstance(RC['players'], dict) else RC['players'])}
+nlog, nmiss = 0, 0
+for t in teams:
+    for p in t['players']:
+        c = RCBY.get(p.get('bbr'))
+        if not c: continue
+        a = {'played': 0, 'out': 0, 'dnp': 0, 'other': 0, 'min': 0, 'seasons': 0, 'logs': 0}
+        for y in (S0 - 3, S0 - 2, S0 - 1):
+            rows = [r for r in c['rows'] if r[0] == y]
+            if not rows: continue
+            tot = next((r for r in rows if r[1] == 'TOT'), None)
+            gp = tot[2] if tot else sum(r[2] for r in rows); mn = tot[4] if tot else sum(r[4] for r in rows)
+            a['seasons'] += 1; a['min'] += mn
+            log = gamelog.parse(os.path.join(GLDIR, f"{p['bbr']}_{y}.html")) if GLDIR and os.path.exists(os.path.join(GLDIR, f"{p['bbr']}_{y}.html")) else None
+            if log:
+                a['logs'] += 1; nlog += 1
+                a['played'] += sum(1 for x in log if x['status'] == 'played')
+                a['out'] += sum(1 for x in log if x['status'] in ('Did Not Dress', 'Inactive'))
+                a['dnp'] += sum(1 for x in log if x['status'] == 'Did Not Play')
+                a['other'] += sum(1 for x in log if x['status'] in ('Not With Team', 'Player Suspended'))
+            elif gp >= 80: a['played'] += gp; a['out'] += 82 - gp
+            else: nmiss += 1; a = None; break      # a season without its game log: no availability for this player
+        if a and a['played']: p['avail'] = a
+ok = [p['avail'] for t in teams for p in t['players'] if p.get('avail') and p['avail']['min'] / max(1, p['avail']['played']) >= 24]
+AVAIL_CENTER = round(sum(a['out'] / (a['out'] + a['played']) for a in ok) / max(1, len(ok)), 4)
+print('availability: logs', nlog, 'players', sum(1 for t in teams for p in t['players'] if p.get('avail')), 'missing logs', nmiss, 'starter mean miss rate', AVAIL_CENTER)
+
 data = {
     'source': {'rosterAsOf': '2026-12-05', 'startSeason': S0, 'site': 'Basketball-Reference (team rosters, team contract pages, draft pages, salary cap history)',
                'fetched': '2026-12-05', 'picksFrom': base['source'].get('rosterAsOf'),
                'caveat': '로스터·계약은 2026-12-05에 받은 Basketball-Reference 자료입니다. 2026-27 개막 뒤 바뀐 이동이 일부 섞여 있을 수 있습니다. 2027 지명권은 Tankathon(2026-12-05), 2028년 이후 지명권은 이전 자료(2026-02-28) 기준입니다.'},
-    'cap2027': cap, 'pickDeals': deals, 'teams': teams, 'ratings': base['ratings'], 'draft2026': None,
+    'cap2027': cap, 'availCenter': AVAIL_CENTER, 'pickDeals': deals, 'teams': teams, 'ratings': base['ratings'], 'draft2026': None,
 }
 js = '// AUTO-GENERATED by tools/build-seed.py from Basketball-Reference (2026-27 rosters, contracts, profiles)\n(function(G){G.SEED=' + json.dumps(data, ensure_ascii=False, separators=(',', ':')) + ';})(globalThis.NBAGM=globalThis.NBAGM||{});\n'
 open(out, 'w', encoding='utf-8').write(js)
@@ -259,5 +342,5 @@ n = sum(len(t['players']) for t in teams)
 from collections import Counter
 print('teams', len(teams), 'players', n, 'twoway', sum(p['contract']['type'] == 'twoway' for t in teams for p in t['players']),
       'types', Counter(p['contract']['type'] for t in teams for p in t['players']), 'no draft match', unmatched_draft, 'cap', cap, 'bytes', len(js))
-print('opening-night injuries', sum(1 for t in teams for p in t['players'] if p.get('injury')), 'of', len(injuries), 'ng years', sum(len(p['contract']['notGuaranteed']) for t in teams for p in t['players']), 'partial', sum(len(p['contract']['partialAmounts']) for t in teams for p in t['players']), 'est', sum(1 for t in teams for p in t['players'] for v in p['contract']['partialAmounts'].values() if v['estimated']))
+print('opening-night injuries', sum(1 for t in teams for p in t['players'] if p.get('injury')), 'of', len(injuries), 'ng years', sum(len(p['contract']['notGuaranteed']) for t in teams for p in t['players']), 'partial', sum(1 for t in teams for p in t['players'] for v in p['contract']['partialAmounts'].values() if v.get('amount')), 'unknown', sum(1 for t in teams for p in t['players'] for v in p['contract']['partialAmounts'].values() if v.get('unknown')))
 print('payroll range', min(t['payroll'] for t in teams), max(t['payroll'] for t in teams))

@@ -1613,7 +1613,7 @@ test('Real starting state (v0.43): 2027 pick rights and protections (Tankathon),
   assert(Object.values(w.picks).filter(k => k.year === 2027).length === 60, '60 picks in 2027');
   const vs = by('Henri Veesaar'), sh = by('Shaedon Sharpe');
   assert(vs.injury && vs.injury.real && vs.injury.days >= 150 && vs.injury.severity === 'major', 'Veesaar ACL ' + JSON.stringify(vs.injury));
-  assert(sh.injury && sh.injury.days > 40 && sh.injury.days < 100, 'Sharpe meniscus');
+  assert(sh.injury && sh.injury.days >= 118 && sh.injury.days <= 130 && /6 months/.test(sh.injury.basis), 'Sharpe meniscus: reported 6-month timeline ' + JSON.stringify(sh.injury)); // v0.45: reported timeline, not an estimate
   const nInj = Object.values(w.players).filter(p => p.injury && p.injury.real).length; assert(nInj >= 8, 'opening-night injuries');
   // future non-guaranteed season: waiving leaves no dead money for it
   const dr = by('Duncan Robinson'); assert(dr.contract.notGuaranteed.includes(2028), 'Robinson 2027-28 not guaranteed');
@@ -1672,6 +1672,36 @@ test('Real conditional picks, partial guarantees, durability (v0.44): swap right
   const own = G.Scouting.durabilityView(w, 'BOS', ps.find(p => p.tid === 'BOS')), other = G.Scouting.durabilityView(w, 'BOS', em);
   assert(own.known && !other.known && own.hi - own.lo < other.hi - other.lo, 'durability info asymmetry');
   return `${sws.length} swaps, ${grs.length} groups; 2027 group → ${order.map(o => o.original + ':' + o.owner).join(' ')}; SAS 2030 swap took DAL #5; MPJ partial $12.0M; Kornet 2028 dead ${(d28 / 1e6).toFixed(2)}M; prone mean ${mean.toFixed(3)}; Embiid ${D(em)} / Bridges ${D(mb)}`;
+});
+
+test('Real data instead of estimates (v0.45): absences from BBR game logs (coach DNPs do not count), opening-night injury lengths from reports/logs, partial guarantees with reported amounts and dates, no estimated wingspans', () => {
+  const w = G.Game.newGame({ seed: 's45', userTid: 'BOS', mode: 'real' });
+  const by = n => Object.values(w.players).find(p => p.name === n);
+  const real = Object.values(w.players).filter(p => p.tid && p.bbr);
+  assert(real.every(p => p.ws == null), 'no estimated wingspans for real players');
+  // availability: DNP (coach's decision) are outside both sides of the ratio
+  const av = real.filter(p => p.realAvail);
+  assert(av.length >= 380, 'players with game-log availability ' + av.length);
+  assert(av.every(p => p.realAvail.games === p.realAvail.gp + p.realAvail.out), 'games = played + out only');
+  const benchy = av.filter(p => p.realAvail.dnp >= 30 && p.realAvail.out / p.realAvail.games < (G.SEED.availCenter || 0.17));
+  assert(benchy.length >= 5 && benchy.every(p => p.hidden.injuryProne <= 1.0 + 1e-9 || p.realAvail.w < 1), 'many coach DNPs but rarely out: not marked fragile ' + benchy.slice(0, 3).map(p => `${p.name} ${p.realAvail.dnp}DNP ${p.hidden.injuryProne}`).join(','));
+  const mean = Object.values(w.players).filter(p => p.tid).reduce((a, p, _, arr) => a + p.hidden.injuryProne / arr.length, 0);
+  assert(mean > 0.94 && mean < 1.06, 'league mean proneness ' + mean.toFixed(3));
+  // opening-night injuries: reported timeline, confirmed absences, open-ended when no date was given
+  const sh = by('Shaedon Sharpe'), be = by('Bradley Beal'), mo = by('Moses Moody');
+  assert(/6 months/.test(sh.injury.basis) && sh.injury.missedReal >= 20, 'Sharpe basis ' + sh.injury.basis);
+  assert(/미발표/.test(be.injury.basis) && be.injury.days >= 40, 'Beal open-ended ' + be.injury.basis);
+  assert(/December~January/.test(mo.injury.basis) && mo.injury.days > 60 && mo.injury.days < 80, 'Moody timeline ' + mo.injury.basis);
+  // partial guarantees: reported amounts and when they turn full
+  const qu = by('Neemias Queta'), ig = by('Oso Ighodaro'), wa = by('Jabari Walker'), pr = by('Tyrese Proctor'), ci = by('Moussa Cissé');
+  assert(G.FA.ngShare(w, qu.contract, 2027) === 1333972 && G.FA.ngShare(w, wa.contract, 2027) === 250000 && G.FA.ngShare(w, ig.contract, 2027) === 250000, 'preseason partial amounts');
+  assert(G.FA.ngShare(w, pr.contract, 2028) === null && pr.contract.partialGtd[2028].unknown, 'unknown amount → fully guaranteed');
+  assert(!ci.contract.partialGtd[2027] || ci.contract.partialGtd[2027].full, 'Cissé guaranteed since Oct 1');
+  G.AI.fillRoster(w, w.userTid, 14); G.AI.trimRoster(w, w.userTid, 15); G.Game.startRegularSeason(w); G.Game.advance(w, { days: 3 });
+  assert(G.FA.ngShare(w, qu.contract, 2027) === null, 'Queta fully guaranteed from opening night');
+  assert(G.FA.ngShare(w, ig.contract, 2027) >= 500000, 'Ighodaro step to $500K from opening night');
+  w.day = 85; assert(G.FA.ngShare(w, wa.contract, 2027) === null, 'Walker guaranteed after Jan 10');
+  return `${av.length} players with game-log availability (center ${G.SEED.availCenter}); ${benchy.length} DNP-heavy bench players kept healthy; Sharpe ${sh.injury.days}d (${sh.injury.missedReal} missed by ${sh.injury.missedTo}); Beal ${be.injury.days}d open-ended; prone mean ${mean.toFixed(3)}`;
 });
 
 for (const t of asyncTests) { const t0 = Date.now(); try { const info = await t.fn(); results.push({ name: t.name, ok: true, info: info || '', ms: Date.now() - t0 }); } catch (e) { results.push({ name: t.name, ok: false, info: e.message, ms: Date.now() - t0 }); } }
