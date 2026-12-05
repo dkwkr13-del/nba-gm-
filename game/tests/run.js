@@ -1728,6 +1728,17 @@ test('Title-parity probe (v0.47): distinct champions, most titles and longest st
   return `${r.length} seeds × ${P.seasons} (v${P.version}): distinct ${mean('distinct').toFixed(2)}, most titles ${mean('maxTitles').toFixed(2)}, streak ${mean('longestStreak').toFixed(2)}`;
 });
 
+test('Real title concentration reference (v0.48): BBR champions, standings and series parsed into reports/real-parity.json; balance report flags the game against it', () => {
+  const fs = require('fs'), path = require('path');
+  const R = JSON.parse(fs.readFileSync(path.join(__dirname, '../reports/real-parity.json'), 'utf8'));
+  assert(R.seasons[2025].champ === 'OKC' && R.seasons[2025].rank === 1 && R.seasons[2016].champ === 'CLE' && R.seasons[2016].rank === 3, 'known seasons');
+  assert(R.champRank_1996_2025.n === 30 && R.champRank_1996_2025.rank1 > 0.4 && R.champRank_1996_2025.top4 >= 0.85, 'champion ranks');
+  assert(R.series_1996_2026.n >= 450 && R.series_1996_2026.byGap['14+'] > R.series_1996_2026.byGap['0-4'], 'series');
+  const md = fs.readFileSync(path.join(__dirname, '../reports/balance.md'), 'utf8');
+  assert(/우승팀이 정규시즌 승률 1위인 비율/.test(md), 'balance report has the real-reference rows');
+  return `real 1996-2025: champion had the best record ${Math.round(R.champRank_1996_2025.rank1 * 100)}%, top-4 ${Math.round(R.champRank_1996_2025.top4 * 100)}%; ${R.series_1996_2026.n} series, better record wins ${Math.round(R.series_1996_2026.betterRecordWins * 100)}%`;
+});
+
 for (const t of asyncTests) { const t0 = Date.now(); try { const info = await t.fn(); results.push({ name: t.name, ok: true, info: info || '', ms: Date.now() - t0 }); } catch (e) { results.push({ name: t.name, ok: false, info: e.message, ms: Date.now() - t0 }); } }
 
 test('FA process: interest → meeting (pitch fit, priorities revealed) → moratorium verbal deal → signing at day 6; withdrawal costs agency trust; reneging for a better offer', () => {

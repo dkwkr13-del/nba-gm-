@@ -12,6 +12,8 @@ const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
 const PF = path.join(path.dirname(out), 'parity.json');
 const P = fs.existsSync(PF) ? JSON.parse(fs.readFileSync(PF, 'utf8')) : null;
 const PR = P ? Object.values(P.results) : null;
+const RPF = path.join(path.dirname(out), 'real-parity.json');
+const RP = fs.existsSync(RPF) ? JSON.parse(fs.readFileSync(RPF, 'utf8')) : null;
 const sd = a => Math.sqrt(a.reduce((x, y) => x + (y - mean(a)) ** 2, 0) / Math.max(1, a.length - 1));
 const title = (k, ak) => PR ? mean(PR.map(x => x[k])) : mean(A.map(a => a[ak]));
 const perRow = k => mean(R.map(rows => mean(rows.map(x => x[k] || 0))));
@@ -22,6 +24,10 @@ const M = [
   ['최저 승률 팀 승수', perRow('botWins'), [10, 24], '대체로 15~20승'],
   ['평균 나이(로스터)', perRow('avgAge'), [25.5, 27.5], '약 26~27세'],
   ['30시즌 우승 구단 수', title('distinct', 'distinctChampions'), [10, 18], '1996~2025 13곳'],
+  ...(PR && PR[0].champRecordRank ? [
+    ['우승팀이 정규시즌 승률 1위인 비율', mean(PR.flatMap(x => x.champRecordRank).map(r => r === 1 ? 1 : 0)), [0.33, 0.55], `실제 ${RP ? Math.round(RP.champRank_1996_2025.rank1 * 100) : 43}%(1996~2025, BBR)`],
+    ['우승팀이 정규시즌 승률 4위 이내인 비율', mean(PR.flatMap(x => x.champRecordRank).map(r => r <= 4 ? 1 : 0)), [0.8, 0.97], `실제 ${RP ? Math.round(RP.champRank_1996_2025.top4 * 100) : 90}%(1996~2025, BBR)`],
+  ] : []),
   ['30시즌 최다 우승', title('maxTitles', 'maxTitles'), [3, 7], 'LAL 6회'],
   ['최장 연속 우승', title('longestStreak', 'longestStreak'), [1, 4], '3연패(CHI·LAL)'],
   ['시즌당 트레이드', perRow('trades'), [25, 70], '연간 약 40~60건(드래프트·오프시즌 포함)'],
@@ -37,6 +43,7 @@ const md = [`# 밸런스 종합 리포트 (${J.seasons}시즌 × ${J.seeds.lengt
   '| 지표 | 게임 | 기준 범위 | 실제 참고 | 판정 |', '|---|---|---|---|---|',
   ...rows.map(r => `| ${r.k} | ${f(r.v)} | ${r.lo}~${r.hi} | ${r.ref} | ${r.ok ? '정상' : `조정 대상(${r.dir})`} |`), '',
   `정상 ${rows.filter(r => r.ok).length}/${rows.length}`, '',
+  ...(RP ? [`실제 플레이오프(${RP.series_1996_2026.n}개 시리즈, 1996~2026): 승률이 높은 팀의 시리즈 승률 ${Math.round(RP.series_1996_2026.betterRecordWins * 100)}%, 승수 차이 14승 이상 ${Math.round(RP.series_1996_2026.byGap['14+'] * 100)}%. 실제 정규시즌 경기 점수 차 표준편차 ${Object.values(RP.regularSeason).map(x => x.marginSd).join('·')}점(2023~25). 게임 비교는 DEVLOG v0.48 참고.`, ''] : []),
   ...(PR ? [`우승 관련 3개 지표(우승 구단 수·최다 우승·최장 연속)는 우승 전용 프로브 ${PR.length}시드 × ${P.seasons}시즌(버전 ${P.version}) 평균. 우승 구단 수 시드별 ${PR.map(x => x.distinct).join('·')}, 표준편차 ${sd(PR.map(x => x.distinct)).toFixed(2)}. 장기 테스트 ${A.length}시드만의 값은 ${f(mean(A.map(a => a.distinctChampions)))}.`, ''] : [])].join('\n');
 fs.writeFileSync(out, md);
 console.log(md);
