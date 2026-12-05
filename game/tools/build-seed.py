@@ -124,6 +124,13 @@ for ab, slug in TKSLUG.items():
         if not k[3] and desc.strip() != 'Details': k[3] = desc[:140]
 print('2027 picks', len(picks27), 'traded', sum(1 for (o, r), k in picks27.items() if k[0] != o), 'protected', sum(1 for k in picks27.values() if k[1]))
 
+def gyears(note, kind):
+    # "2026-27 is not guaranteed", "2025-26 and 2026-27 are partially guaranteed", "2027-28, 2028-29 and 2029-30 are not guaranteed"
+    out = set()
+    for m in re.finditer(r'((?:\d{4}-\d{2}(?:, | and |, and ))*\d{4}-\d{2}) (?:is|are) (?:a )?' + kind, note):
+        for y in re.findall(r'\d{4}-\d{2}', m.group(1)): out.add(S0 + int(y[:4]) - 2026)
+    return sorted(y for y in out if y >= S0)
+
 teams, unmatched_draft = [], 0
 for bt in base['teams']:
     ab = bt['abbr']; code = BBR.get(ab, ab)
@@ -167,8 +174,8 @@ for bt in base['teams']:
             if not old: unmatched_draft += 1
         deal = deals.get(name, {'salaries': [], 'options': [], 'gtd': 0})
         note = notes.get(name, '')
-        ng = sorted({S0 + int(y[:4]) - 2026 for y in re.findall(r'(\d{4}-\d{2}) is (?:a )?not guaranteed', note)} - set(range(0, S0)))
-        pg = sorted({S0 + int(y[:4]) - 2026 for y in re.findall(r'(\d{4}-\d{2}) is partially guaranteed', note)})
+        ng, pg = gyears(note, 'not guaranteed'), gyears(note, 'partially guaranteed')
+        pg = [y for y in pg if y not in ng]
         # contract type: two-way / rookie scale (1st-rounder within four seasons of the draft) / minimum / veteran
         sal = deal['salaries']
         if tw: kind = 'twoway'
@@ -176,13 +183,24 @@ for bt in base['teams']:
         elif sal and sal[0] <= MIN[min(yos, 10)] * CAPK * 1.02: kind = 'min'  # at the league minimum for his service years
         else: kind = 'vet'
         if not sal and not tw: sal = [0]; kind = 'min'  # on the roster without a listed salary (camp/Exhibit 10): league minimum
+        # partial guarantee amount: guaranteed total minus the fully guaranteed seasons, spread over the partial ones;
+        # when that does not add up (the source column is not always consistent) fall back to an estimated half
+        pamt = {}
+        if pg and sal:
+            yrs = list(range(S0, S0 + len(sal))); optyrs = {o['season'] for o in deal['options']}
+            full = sum(v for y, v in zip(yrs, sal) if y not in ng and y not in pg and y not in optyrs)
+            left = (deal['gtd'] or 0) - full; psal = {y: sal[y - S0] for y in pg if 0 <= y - S0 < len(sal)}
+            tot = sum(psal.values())
+            for y, v in psal.items():
+                share = round(left * v / tot) if tot and 0 < left < tot else None
+                pamt[str(y)] = {'amount': share if share is not None else round(v * 0.5), 'estimated': share is None}
         trade = re.search(r'Traded from (\w{3}) to (\w{3}) ([A-Z][a-z]+ \d+, \d{4})', note)
         players.append({
             'name': name, 'bbr': pid, 'pos': text(c.get('pos')) or 'SF', 'age': age_at(born) if born else None, 'born': bd,
             'ht': ht_cm(text(c.get('height'))), 'wt': round(int(text(c.get('weight')) or 0) * 0.4536) or None,
             'country': COUNTRY.get(cc, cc.upper()), 'countryCode': cc, 'college': text(c.get('college')) or None, 'yos': yos,
             'draft': {k: d.get(k) for k in ('year', 'round', 'pick', 'tid')},
-            'contract': {'salaries': sal if not tw else [], 'options': deal['options'], 'type': kind, 'notGuaranteed': ng, 'partialGuaranteed': pg, 'guaranteedTotal': deal['gtd'], 'raw': note[:260]},
+            'contract': {'salaries': sal if not tw else [], 'options': deal['options'], 'type': kind, 'notGuaranteed': ng, 'partialGuaranteed': pg, 'partialAmounts': pamt, 'guaranteedTotal': deal['gtd'], 'raw': note[:260]},
             'injury': injuries.get(name), 'number': text(c.get('number')) or None, 'acquired': {'from': TEAMMAP.get(trade.group(1), trade.group(1)), 'date': trade.group(3)} if trade else None,
         })
     t = {k: bt[k] for k in ('name', 'abbr', 'city', 'nick', 'market', 'division', 'conf', 'picks')}
@@ -196,11 +214,44 @@ for bt in base['teams']:
     t['payroll'] = sum(p['contract']['salaries'][0] for p in players if p['contract']['salaries'])
     teams.append(t)
 
+# ---- conditional pick terms, structured from the pick notes (swap rights, "best/worst of" groups, rollover rules).
+# Swap: the holder may exchange its own 1st for the best eligible granter pick; protection = granter's pick protected 1..N.
+SWAPS = [
+    (2028, 'SAS', ['BOS'], 1, 'BOS 1R 스왑 권리 (Top-1 보호)'), (2028, 'BKN', ['NYK'], None, 'NYK 1R 스왑 권리 (브리지스 트레이드)'),
+    (2028, 'UTA', ['CLE'], None, 'CLE 1R 스왑 권리 (미첼 트레이드)'), (2028, 'POR', ['MIL'], None, 'MIL 1R 스왑 권리 (릴라드 트레이드)'),
+    (2030, 'POR', ['MIL'], None, 'MIL 1R 스왑 권리 (릴라드 트레이드)'), (2029, 'PHI', ['LAC'], 3, 'LAC 1R 스왑 권리 (Top-3 보호, 하든 트레이드)'),
+    (2029, 'MEM', ['ORL'], 2, 'ORL 1R 스왑 권리 (Top-2 보호, 베인 트레이드)'), (2028, 'BKN', ['PHX'], None, 'PHX 1R 스왑 권리 (듀랜트 트레이드)'),
+    (2028, 'WAS', ['PHX'], None, 'PHX 1R 스왑 권리 (빌 트레이드, BKN 스왑 다음 순위)'), (2030, 'WAS', ['PHX'], None, 'PHX 1R 스왑 권리 (빌 트레이드)'),
+    (2028, 'OKC', ['DAL'], None, 'DAL 1R 스왑 권리'), (2030, 'SAS', ['DAL', 'MIN'], 1, 'DAL·MIN 중 유리한 1R과 스왑 (Top-1 보호)'),
+    (2031, 'SAS', ['SAC'], None, 'SAC 1R 스왑 권리 (드로잔 트레이드)'),
+]
+# Group: the picks are ranked by draft position and handed out in this order (best first); protect = original keeps it.
+GROUPS = [
+    (2027, 1, ['UTA', 'CLE', 'MIN'], None, {'UTA': 5}, 'MEM은 UTA(Top-5 보호)·CLE·MIN 중 최고, UTA는 다음, PHX는 최하'),
+    (2027, 2, ['OKC', 'HOU', 'IND', 'MIA'], None, {}, 'OKC·HOU·IND·MIA 2R 4장 순위 정렬 (최고 순위는 PHI 권리였으나 WAS로 넘어감)'),
+    (2027, 2, ['GSW', 'PHX'], None, {}, 'PHI가 GSW·PHX 2R 중 유리한 쪽, WAS가 나머지'),
+    (2029, 1, ['CLE', 'MIN'], ['UTA', 'CHA'], {'CLE': 5, 'MIN': 5}, 'UTA는 CLE·MIN 중 유리한 픽, CHA는 불리한 픽 (각 Top-5 보호)'),
+    (2029, 1, ['POR', 'MIL', 'BOS'], ['POR', 'WAS', 'POR'], {}, 'POR·MIL·BOS 3장 정렬: POR 최고+최저, WAS 중간'),
+    (2029, 1, ['HOU', 'DAL', 'PHX'], ['HOU', 'HOU', 'BKN'], {}, 'HOU·DAL·PHX 3장 정렬: HOU 유리한 2장, BKN 최하'),
+    (2030, 2, ['UTA', 'LAC'], ['CHA', 'UTA'], {}, 'UTA·LAC 2R: CHA가 유리한 쪽, UTA가 불리한 쪽'),
+]
+# Rollover rules for protected picks that differ from the default (next year unprotected).
+CHAINS = [(2027, 1, 'DEN', [5, 5, 5], 'two-seconds', 'Top-5 보호, 미컨베이 시 다음 해도 Top-5 보호로 이월'),
+          (2027, 1, 'LAL', [], 'one-second', 'Top-4 보호, 미컨베이 시 LAL 2라운드 픽으로 전환')]
+deals = {'swaps': [], 'groups': [], 'chains': []}
+for y, h, gs, prot, note in SWAPS: deals['swaps'].append({'year': y, 'holder': h, 'granters': gs, 'protection': prot, 'note': note})
+for y, r, ps, order, prot, note in GROUPS:
+    if order is None:  # 2027: the Tankathon order already shows who gets which slot
+        order = [picks27[(o, r)][0] for o in sorted(ps, key=lambda o: picks27[(o, r)][2])]
+    deals['groups'].append({'year': y, 'round': r, 'picks': ps, 'order': order, 'protect': prot, 'note': note})
+for y, r, o, chain, fb, note in CHAINS: deals['chains'].append({'year': y, 'round': r, 'original': o, 'chain': chain, 'fallback': fb, 'note': note})
+print('pick deals', {k: len(v) for k, v in deals.items()}, [g['order'] for g in deals['groups'] if g['year'] == 2027])
+
 data = {
     'source': {'rosterAsOf': '2026-12-05', 'startSeason': S0, 'site': 'Basketball-Reference (team rosters, team contract pages, draft pages, salary cap history)',
                'fetched': '2026-12-05', 'picksFrom': base['source'].get('rosterAsOf'),
                'caveat': '로스터·계약은 2026-12-05에 받은 Basketball-Reference 자료입니다. 2026-27 개막 뒤 바뀐 이동이 일부 섞여 있을 수 있습니다. 2027 지명권은 Tankathon(2026-12-05), 2028년 이후 지명권은 이전 자료(2026-02-28) 기준입니다.'},
-    'cap2027': cap, 'teams': teams, 'ratings': base['ratings'], 'draft2026': None,
+    'cap2027': cap, 'pickDeals': deals, 'teams': teams, 'ratings': base['ratings'], 'draft2026': None,
 }
 js = '// AUTO-GENERATED by tools/build-seed.py from Basketball-Reference (2026-27 rosters, contracts, profiles)\n(function(G){G.SEED=' + json.dumps(data, ensure_ascii=False, separators=(',', ':')) + ';})(globalThis.NBAGM=globalThis.NBAGM||{});\n'
 open(out, 'w', encoding='utf-8').write(js)
@@ -208,5 +259,5 @@ n = sum(len(t['players']) for t in teams)
 from collections import Counter
 print('teams', len(teams), 'players', n, 'twoway', sum(p['contract']['type'] == 'twoway' for t in teams for p in t['players']),
       'types', Counter(p['contract']['type'] for t in teams for p in t['players']), 'no draft match', unmatched_draft, 'cap', cap, 'bytes', len(js))
-print('opening-night injuries', sum(1 for t in teams for p in t['players'] if p.get('injury')), 'of', len(injuries), 'ng years', sum(len(p['contract']['notGuaranteed']) for t in teams for p in t['players']))
+print('opening-night injuries', sum(1 for t in teams for p in t['players'] if p.get('injury')), 'of', len(injuries), 'ng years', sum(len(p['contract']['notGuaranteed']) for t in teams for p in t['players']), 'partial', sum(len(p['contract']['partialAmounts']) for t in teams for p in t['players']), 'est', sum(1 for t in teams for p in t['players'] for v in p['contract']['partialAmounts'].values() if v['estimated']))
 print('payroll range', min(t['payroll'] for t in teams), max(t['payroll'] for t in teams))

@@ -132,6 +132,16 @@
       durability, load: 0,
     };
   }
+  // v0.44: visible injury durability (1–99) — how well a player holds up: the injury-proneness multiplier (60%), average
+  // body-part durability (40%, worn down by past major injuries), minus age wear after 30. Higher = fewer/shorter injuries.
+  function durabilityRating(p) {
+    const h = p.hidden; if (!h) return null;
+    const prone = clamp(100 - ((h.injuryProne || 1) - 0.5) * 66, 1, 99);
+    const parts = Object.values(h.durability || {}); const body = parts.length ? parts.reduce((a, b) => a + b, 0) / parts.length : 80;
+    const weakest = parts.length ? Math.min(...parts) : 80;
+    return clamp(Math.round(prone * 0.6 + body * 0.3 + weakest * 0.1 - Math.max(0, (p.age || 25) - 30) * 1.5), 1, 99);
+  }
+  function durabilityLabel(v) { return v == null ? '—' : v >= 80 ? '철인' : v >= 68 ? '튼튼함' : v >= 55 ? '보통' : v >= 40 ? '잔부상 우려' : '부상 잦음'; }
   function genPersonality(rng) {
     const t = () => clamp(Math.round(rng.normal(55, 18)), 5, 99);
     return { work: t(), ego: t(), loyalty: t(), winning: t(), money: t(), leadership: t(), coachable: t(), family: t() };
@@ -216,5 +226,5 @@
     for (let it = 0; it < 22; it++) { const s = (lo + hi) / 2; a = {}; for (const k of ATTRS) a[k] = clamp(Math.round(base[k] + s), 1, 99); if (ovrOf(a) < target) lo = s; else hi = s; }
     return { attrs: a, target, basis: { ...R.basis }, mp: R.mp, g: R.g, seasons: R.seasons.slice(), tend: { ...R.tend }, role: { ...R.role } }; // copies: worlds must never share/mutate G.REAL
   }
-  G.Players = { tendFromAttrs, rawTendFromAttrs, calibrateTend, DEFAULT_TEND_CAL, evolveTend, TEND_KEYS, normName, realRating, REAL_SCALE, ARCH, ARCH_KO, GKEYS, pickArchetype, ATTRS, ATTR_KO, GROUPS, ATHLETIC, BODY, fromSourceRatings, composites, ovrRaw, ovrOf, archetype, genAttrs, genName, genHidden, genPersonality, bodyFor, tendencies, primaryPos, COUNTRIES, OVR: { A: OVR_A, B: OVR_B } };
+  G.Players = { durabilityRating, durabilityLabel, tendFromAttrs, rawTendFromAttrs, calibrateTend, DEFAULT_TEND_CAL, evolveTend, TEND_KEYS, normName, realRating, REAL_SCALE, ARCH, ARCH_KO, GKEYS, pickArchetype, ATTRS, ATTR_KO, GROUPS, ATHLETIC, BODY, fromSourceRatings, composites, ovrRaw, ovrOf, archetype, genAttrs, genName, genHidden, genPersonality, bodyFor, tendencies, primaryPos, COUNTRIES, OVR: { A: OVR_A, B: OVR_B } };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

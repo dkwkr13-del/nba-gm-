@@ -207,13 +207,14 @@
         if (y <= season || y > season + 7) errors.push(`${y} 스왑: 다음 시즌~7년 이내 드래프트만 가능합니다.`);
         if (!mine || mine.owner !== tid || mine.used) errors.push(`${y} 스왑: ${world.teams[tid].abbr}가 자기 ${y} 1라운드 픽을 보유하고 있어야 합니다.`);
         if (!theirs || theirs.owner !== holder || theirs.used) errors.push(`${y} 스왑: ${world.teams[holder] ? world.teams[holder].abbr : holder}가 자기 ${y} 1라운드 픽을 보유하고 있어야 합니다.`);
-        if (Object.values(world.swaps || {}).some(x => x.status === 'open' && x.year === y && [x.pickA, x.pickB].some(id => id === `K${y}-1-${g}` || id === `K${y}-1-${holder}`))) errors.push(`${y} 스왑: 이미 스왑이 걸린 픽입니다.`);
+        if (Object.values(world.swaps || {}).some(x => x.status === 'open' && x.year === y && [x.pickA, x.pickB, ...(x.pickBs || [])].some(id => id === `K${y}-1-${g}` || id === `K${y}-1-${holder}`))) errors.push(`${y} 스왑: 이미 스왑이 걸린 픽입니다.`);
         if (trade.assets[tid].picks.includes(`K${y}-1-${g}`)) errors.push(`${y} 스왑: 같은 거래에서 해당 픽을 내보내면서 스왑을 걸 수 없습니다.`);
       }
       for (const kid of a.picks) {
         const k = world.picks[kid];
         if (!k) { errors.push(`존재하지 않는 픽 ${kid}`); continue; }
-        if (k.round === 1 && k.year > season && Object.values(world.swaps || {}).some(x => x.status === 'open' && (x.pickA === kid || x.pickB === kid))) errors.push(`${pickLabel(world, k)}: 스왑이 걸린 픽은 스왑 정산 전까지 거래할 수 없습니다(게임 규칙 단순화).`);
+        if (k.round === 1 && k.year > season && Object.values(world.swaps || {}).some(x => x.status === 'open' && (x.pickA === kid || x.pickB === kid || (x.pickBs || []).includes(kid)))) errors.push(`${pickLabel(world, k)}: 스왑이 걸린 픽은 스왑 정산 전까지 거래할 수 없습니다(게임 규칙 단순화).`);
+        if (k.group && world.pickGroups && world.pickGroups[k.group] && world.pickGroups[k.group].status === 'open') errors.push(`${pickLabel(world, k)}: 여러 구단 픽을 순위로 나누는 조건부 지명권이라 정산 전까지 거래할 수 없습니다.`);
         if (seenK.has(kid)) errors.push(`같은 픽이 중복으로 포함되었습니다 (${pickLabel(world, k)}).`);
         seenK.add(kid);
         if (k.owner !== tid) errors.push(`${pickLabel(world, k)}의 소유권이 ${world.teams[tid].abbr}에 없습니다.`);

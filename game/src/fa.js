@@ -403,32 +403,35 @@
     const c = p.contract; if (!c || c.guaranteed === false) return null;
     const inSeason = ['regular', 'playin', 'playoffs'].includes(world.phase);
     const from = inSeason ? world.season + 1 : world.season;
-    const years = []; for (let s = Math.max(from, c.start); s <= c.end; s++) if (ngShare(world, c, s) === null) years.push(CBA.salaryIn(c, s));
+    const years = []; for (let s = Math.max(from, c.start); s <= c.end; s++) { const ng = ngShare(world, c, s); const a = ng === null ? CBA.salaryIn(c, s) : ng; if (a > 0) years.push(a); }
     const N = years.length; if (!N) return null;
     const total = years.reduce((a, b) => a + b, 0), span = 2 * N + 1, per = Math.round(total / span);
-    const plan = []; if (inSeason) plan.push({ season: world.season, amount: CBA.salaryIn(c, world.season), note: `${p.name} 웨이브` });
+    const plan = []; if (inSeason) { const ng = ngShare(world, c, world.season); const a = ng === null ? CBA.salaryIn(c, world.season) : ng; if (a > 0) plan.push({ season: world.season, amount: a, note: `${p.name} 웨이브` }); }
     for (let i = 0; i < span; i++) plan.push({ season: from + i, amount: per, note: `${p.name} 스트레치 (${i + 1}/${span})`, stretched: true });
     // game rule from the 2023 CBA's stretch limit: stretched dead money ≤ 15% of the cap in any season
     const t = world.teams[tid]; let error = null;
     for (const d of plan.filter(x => x.stretched)) { const existing = (t.deadMoney || []).filter(x => x.stretched && x.season === d.season).reduce((a, b) => a + b.amount, 0); if (existing + d.amount > CBA.rules(world, d.season).cap * 0.15) { error = `${d.season - 1}-${String(d.season).slice(2)} 시즌 스트레치 데드캡이 캡의 15%를 넘습니다.`; break; } }
     return { plan, total, span, per, error };
   }
-  // v0.42/0.43: non-guaranteed seasons from the real contract data (BBR payroll notes). A future non-guaranteed season
-  // costs nothing when waived; this season's becomes guaranteed on Jan 10 (game day 81 of 172) — before that only the
-  // days already paid count. Returns null for a guaranteed season, else the amount still owed.
+  // v0.42–0.44: non-guaranteed and partially guaranteed seasons from the real contract data (BBR payroll notes).
+  // A future non-guaranteed season costs nothing when waived, a partially guaranteed one its guaranteed part; this
+  // season's becomes fully guaranteed on Jan 10 (game day 81 of 172) — before that the days already paid count (at least
+  // the guaranteed part). Returns null for a fully guaranteed season, else the amount still owed.
   const GUARANTEE_DAY = 81; // same league-wide date as G.Contracts.GUARANTEE_DAY (≈ Jan 10)
   function ngShare(world, c, s) {
-    if (!c || !(c.notGuaranteed || []).includes(s)) return null;
-    if (s > world.season) return 0;
+    const part = c && c.partialGtd && c.partialGtd[s] ? c.partialGtd[s].amount : null;
+    if (!c || (!(c.notGuaranteed || []).includes(s) && part === null)) return null;
+    const g = part || 0;
+    if (s > world.season) return g;
     if (s === world.season && world.phase === 'regular' && world.day >= ((G.Contracts && G.Contracts.GUARANTEE_DAY) || GUARANTEE_DAY)) return null;
-    return world.phase === 'regular' && s === world.season ? Math.round(CBA.salaryIn(c, s) * clamp(world.day / 172, 0, 1)) : 0;
+    return world.phase === 'regular' && s === world.season ? Math.max(g, Math.round(CBA.salaryIn(c, s) * clamp(world.day / 172, 0, 1))) : g;
   }
   function waive(world, tid, pid, opts = {}) {
     const p = world.players[pid];
     if (!p || p.tid !== tid) return { ok: false, error: '해당 구단 소속이 아닙니다.' };
     let dead = [];
     if (opts.stretch) { const sp = stretchPlan(world, tid, p); if (!sp) return { ok: false, error: '스트레치할 보장 잔액이 없습니다.' }; if (sp.error) return { ok: false, error: sp.error }; dead = sp.plan; }
-    else if (p.contract && p.contract.guaranteed !== false) for (let s = Math.max(world.season, p.contract.start); s <= p.contract.end; s++) { const ng = ngShare(world, p.contract, s); const a = ng === null ? CBA.salaryIn(p.contract, s) : ng; if (a > 0) dead.push({ season: s, amount: a, note: `${p.name} 웨이브${ng !== null ? ' (비보장 연도, 일할 계산)' : ''}` }); }
+    else if (p.contract && p.contract.guaranteed !== false) for (let s = Math.max(world.season, p.contract.start); s <= p.contract.end; s++) { const ng = ngShare(world, p.contract, s); const a = ng === null ? CBA.salaryIn(p.contract, s) : ng; if (a > 0) dead.push({ season: s, amount: a, note: `${p.name} 웨이브${ng !== null ? (p.contract.partialGtd && p.contract.partialGtd[s] ? ' (부분 보장분)' : ' (비보장 연도, 일할 계산)') : ''}` }); }
     else if (p.contract && p.contract.type !== 'ten-day') { const accrued = world.phase === 'regular' && p.contract.start === world.season ? Math.round(CBA.salaryIn(p.contract, world.season) * clamp(world.day / 172, 0, 1)) : 0; const a = accrued + (p.contract.partial || 0); if (a > 0) dead.push({ season: world.season, amount: a, note: `${p.name} 웨이브 (비보장${p.contract.partial ? `, 부분보장 ${fmtM(p.contract.partial)}` : ''}${accrued ? ', 일할 계산' : ''})` }); }
     const t = world.teams[tid];
     t.deadMoney = (t.deadMoney || []).concat(dead);

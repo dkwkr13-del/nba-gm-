@@ -1455,7 +1455,7 @@ test('Milestones: in-game career totals cross thresholds once → news (+ letter
 });
 
 test('Pick rights: protected 1st with rollover chain (Top-10 → Top-10 → unprotected → two 2nds fallback) set in a real trade', () => {
-  const w = newWorld('prot', 'BOS'); const u = w.userTid, other = 'DET', Y = w.season + 1;
+  const w = newWorld('prot', 'DET'); const u = w.userTid, other = 'ATL', Y = w.season + 1; // v0.44: teams without real pick conditions in these years
   const t = G.Trade.newTrade(w, [u, other], u);
   G.Trade.addAsset(w, t, u, 'pick', `K${Y}-1-${u}`, other);
   G.Trade.addAsset(w, t, other, 'pick', `K${Y}-2-${other}`, u);
@@ -1475,13 +1475,13 @@ test('Pick rights: protected 1st with rollover chain (Top-10 → Top-10 → unpr
 });
 
 test('Pick swaps: granted in a trade, validated (ownership, duplicates, frozen picks), resolved at the draft for the holder', () => {
-  const w = newWorld('swap', 'BOS'); const u = w.userTid, g = 'WAS', Y = w.season + 2;
+  const w = newWorld('swap', 'DET'); const u = w.userTid, g = 'WAS', Y = w.season + 2; // v0.44: BOS's own 2029 1st is in a real three-team group
   const bad = G.Trade.newTrade(w, [u, g], u); G.Trade.addAsset(w, bad, u, 'swap', `SW:${Y}:${g}`, g);
   assert(!G.CBA.validateTrade(w, bad).ok, 'granting a swap on another team\'s pick allowed');
   const t = G.Trade.newTrade(w, [u, g], g); G.Trade.addAsset(w, t, g, 'swap', `SW:${Y}:${g}`, u); G.Trade.addAsset(w, t, u, 'pick', `K${w.season + 1}-2-${u}`, g);
   assert(G.CBA.validateTrade(w, t).ok, 'valid swap rejected: ' + G.CBA.validateTrade(w, t).errors.join(';'));
   t.status = 'agreed'; assert(G.Trade.execute(w, t).ok, 'execute failed');
-  const sw = Object.values(w.swaps)[0]; assert(sw && sw.holder === u && sw.granter === g && sw.status === 'open', 'swap not created');
+  const sw = Object.values(w.swaps).find(x => !x.source); assert(sw && sw.holder === u && sw.granter === g && sw.status === 'open', 'swap not created');
   const t2 = G.Trade.newTrade(w, [g, 'LAL'], g); G.Trade.addAsset(w, t2, g, 'pick', `K${Y}-1-${g}`, 'LAL');
   assert(!G.CBA.validateTrade(w, t2).ok, 'swapped pick tradable before settlement');
   // draft year: holder's pick is 25th, granter's 3rd → holder gets #3
@@ -1630,6 +1630,48 @@ test('Real starting state (v0.43): 2027 pick rights and protections (Tankathon),
   G.Game.advance(w, { until: 'event' }); let n = 0; while (w.phase === 'draft' && n++ < 20) G.Game.advance(w, { until: 'event' });
   assert(G.Validate.full(w).ok, 'integrity after the 2027 draft');
   return `NYK 1st → BKN, MIA 1st → CHA (Top-14); ${nInj} real injuries at start; Robinson waive dead ${(r1.dead[0].amount / 1e6).toFixed(1)}M (2027-28 free)`;
+});
+
+test('Real conditional picks, partial guarantees, durability (v0.44): swap rights with protection/several granters, "best/worst of" groups, rollover rules, partial guarantees on waive, visible durability from real availability', () => {
+  const w = G.Game.newGame({ seed: 's44', userTid: 'BOS', mode: 'real' });
+  const by = n => Object.values(w.players).find(p => p.name === n);
+  const sws = Object.values(w.swaps).filter(s => s.source), grs = Object.values(w.pickGroups);
+  assert(sws.length >= 12 && grs.length >= 6, `seeded ${sws.length} swaps / ${grs.length} groups`);
+  assert(w.picks['K2027-1-DEN'].chain.length === 3 && w.picks['K2027-1-LAL'].fallback === 'one-second', 'rollover rules');
+  // group 2027 R1 (MEM best of UTA[Top-5]/CLE/MIN, UTA next, PHX worst): UTA lands 3rd → protected, stays home; MEM best of the rest
+  const g = grs.find(x => x.year === 2027 && x.round === 1);
+  const order = [{ overall: 3, round: 1, original: 'UTA', owner: w.picks['K2027-1-UTA'].owner, pickId: 'K2027-1-UTA', note: '' }, { overall: 20, round: 1, original: 'CLE', owner: w.picks['K2027-1-CLE'].owner, pickId: 'K2027-1-CLE', note: '' }, { overall: 11, round: 1, original: 'MIN', owner: w.picks['K2027-1-MIN'].owner, pickId: 'K2027-1-MIN', note: '' }];
+  G.Draft.resolveGroups(w, order, 1);
+  assert(g.status === 'resolved' && order[0].owner === 'UTA' && order[2].owner === 'MEM' && order[1].owner === 'UTA', 'group result ' + JSON.stringify(order.map(o => o.owner)));
+  // 2030 SAS swap with the better of DAL / MIN (Top-1 protected): MIN #1 is protected → SAS takes DAL's #5 for its #20
+  w.season = 2030;
+  const sw = sws.find(x => x.year === 2030 && x.holder === 'SAS');
+  const o2 = [['SAS', 20], ['DAL', 5], ['MIN', 1]].map(([t, n]) => ({ overall: n, round: 1, original: t, owner: t, pickId: `K2030-1-${t}`, note: '' }));
+  G.Draft.resolveSwaps(w, o2);
+  assert(sw.status === 'exercised' && o2[1].owner === 'SAS' && o2[0].owner === 'DAL' && o2[2].owner === 'MIN', 'multi-granter swap ' + JSON.stringify(o2.map(o => o.owner)) + sw.status);
+  const sb = sws.find(x => x.year === 2028 && x.holder === 'SAS'); w.season = 2028;
+  G.Draft.resolveSwaps(w, [['SAS', 15], ['BOS', 1]].map(([t, n]) => ({ overall: n, round: 1, original: t, owner: t, pickId: `K2028-1-${t}`, note: '' })));
+  assert(sb.status === 'declined' && sb.result.protectedOut, 'protected swap declined ' + sb.status);
+  w.season = 2027;
+  // group picks cannot be traded before they settle
+  const pg = grs.find(x => x.year === 2029 && x.picks.includes('K2029-1-MIL')); const holder = w.picks['K2029-1-MIL'].owner;
+  const t = G.Trade.newTrade(w, [holder, 'BOS'], 'BOS'); G.Trade.addAsset(w, t, holder, 'pick', 'K2029-1-MIL', 'BOS');
+  const v = G.CBA.validateTrade(w, t); assert(pg && !v.ok && v.errors.some(e => /조건부/.test(e)), 'group pick trade blocked');
+  // partial guarantees: MPJ's 2026-27 guarantee from the source ($12M), Kornet's 2028-29 partial guarantee
+  const mpj = by('Michael Porter Jr.'), ko = by('Luke Kornet');
+  assert(mpj.contract.partialGtd[2027].amount === 12000000 && !mpj.contract.partialGtd[2027].estimated, 'MPJ partial');
+  const r = G.FA.waive(w, ko.tid, ko.id, { noClaim: true });
+  const d28 = r.dead.filter(d => d.season === 2028).reduce((a, d) => a + d.amount, 0);
+  assert(r.ok && d28 === ko.contract.partialGtd[2028].amount && d28 < G.CBA.salaryIn(ko.contract, 2028), `Kornet 2028 dead ${d28}`);
+  // durability: real availability drives it, league average proneness unchanged, own doctors see a narrower range
+  const ps = Object.values(w.players).filter(p => p.tid);
+  const mean = ps.reduce((a, p) => a + p.hidden.injuryProne, 0) / ps.length;
+  assert(mean > 0.94 && mean < 1.06, 'mean injury proneness ' + mean.toFixed(3));
+  const em = by('Joel Embiid'), mb = by('Mikal Bridges'), D = G.Players.durabilityRating;
+  assert(D(em) < 45 && D(mb) > 75, `Embiid ${D(em)} Bridges ${D(mb)}`);
+  const own = G.Scouting.durabilityView(w, 'BOS', ps.find(p => p.tid === 'BOS')), other = G.Scouting.durabilityView(w, 'BOS', em);
+  assert(own.known && !other.known && own.hi - own.lo < other.hi - other.lo, 'durability info asymmetry');
+  return `${sws.length} swaps, ${grs.length} groups; 2027 group → ${order.map(o => o.original + ':' + o.owner).join(' ')}; SAS 2030 swap took DAL #5; MPJ partial $12.0M; Kornet 2028 dead ${(d28 / 1e6).toFixed(2)}M; prone mean ${mean.toFixed(3)}; Embiid ${D(em)} / Bridges ${D(mb)}`;
 });
 
 for (const t of asyncTests) { const t0 = Date.now(); try { const info = await t.fn(); results.push({ name: t.name, ok: true, info: info || '', ms: Date.now() - t0 }); } catch (e) { results.push({ name: t.name, ok: false, info: e.message, ms: Date.now() - t0 }); } }

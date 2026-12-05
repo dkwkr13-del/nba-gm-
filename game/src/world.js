@@ -99,7 +99,31 @@
     let salaries = c.type === 'twoway' ? [G.CBA.rules(world, S0).twoWay] : c.salaries.map(v => v || G.CBA.minSalary(world, pl.yos || 0, S0));
     if (!salaries.length) salaries = [G.CBA.minSalary(world, pl.yos || 0, S0)];
     return { start: S0, end: S0 + salaries.length - 1, salaries, type: c.type, options: (c.options || []).map(o => ({ ...o })), ntc: false, // copies: a world must never mutate the shared source data
-      raw: c.raw, estimated: false, guaranteed: true, notGuaranteed: (c.notGuaranteed || []).slice(), signed: S0 - 1 };
+      raw: c.raw, estimated: false, guaranteed: true, notGuaranteed: (c.notGuaranteed || []).slice(), partialGtd: Object.fromEntries(Object.entries(c.partialAmounts || {}).map(([y, v]) => [y, { ...v }])), signed: S0 - 1 };
+  }
+  // v0.44: real conditional pick terms — swap rights (with protection / several granters), "best/worst of" groups, and
+  // rollover rules for protected picks. Group picks get a provisional owner; the draft settles them by position.
+  function applyPickDeals(world, D) {
+    world.swaps = world.swaps || {}; world.pickGroups = world.pickGroups || {};
+    for (const d of D.swaps || []) {
+      const pickA = `K${d.year}-1-${d.holder}`, pickBs = d.granters.map(g => `K${d.year}-1-${g}`);
+      if (d.year < START || !world.picks[pickA] || pickBs.some(id => !world.picks[id])) continue;
+      const id = nextId(world, 'SWP');
+      world.swaps[id] = { id, year: d.year, holder: d.holder, granter: d.granters[0], granters: d.granters.slice(), pickA, pickB: pickBs[0], pickBs, protection: d.protection || null, status: 'open', source: true, note: d.note, created: { season: START - 1, day: 0 } };
+    }
+    for (const d of D.groups || []) {
+      const ids = d.picks.map(o => `K${d.year}-${d.round}-${o}`);
+      if (d.year < START || ids.some(id => !world.picks[id] || world.picks[id].forfeited)) continue;
+      const gid = nextId(world, 'PG');
+      world.pickGroups[gid] = { id: gid, year: d.year, round: d.round, picks: ids, order: d.order.slice(), protect: { ...d.protect }, note: d.note, status: 'open' };
+      const cur = ids.map(id => world.picks[id].owner).sort().join(), want = d.order.slice().sort().join();
+      ids.forEach((id, i) => { const k = world.picks[id]; k.group = gid; if (cur !== want) k.owner = d.order[i]; k.protection = null; k.note = `묶음 조건(드래프트 순위로 결정): ${d.note}`; });
+    }
+    for (const d of D.chains || []) {
+      const k = world.picks[`K${d.year}-${d.round}-${d.original}`];
+      if (!k || !k.protection) continue;
+      k.chain = d.chain.map(p => ({ protection: p })); k.fallback = d.fallback; k.note = `${k.note || ''} · ${d.note}`;
+    }
   }
   // seasons in a row with the current team up to the start (real careers), for Bird rights
   function birdYearsFor(pl, tid) {
@@ -107,6 +131,23 @@
     if (!c) return 1;
     let n = 0; for (let y = START - 1; ; y--) { const row = c.rows.find(r => r[0] === y); if (row && row[1] === tid) n++; else break; }
     return Math.min(3, n + 1);
+  }
+
+  // games played / team games over the last three real seasons the player was in the league (traded seasons: TOT or sum)
+  function realAvailability(pl) {
+    const R = G.REAL_CAREERS, c = R && pl.bbr ? (R.byId || (R.byId = Object.fromEntries(Object.values(R.players).map(x => [x.id, x]))))[pl.bbr] : null;
+    if (!c) return null;
+    let gp = 0, games = 0, min = 0, n = 0;
+    const first = Math.min(...c.rows.map(r => r[0]));
+    for (let y = START - 3; y <= START - 1; y++) {
+      if (y < first) continue;
+      const rows = c.rows.filter(r => r[0] === y), tot = rows.find(r => r[1] === 'TOT');
+      const g = tot ? tot[2] : rows.reduce((a, r) => a + r[2], 0), m = tot ? tot[4] : rows.reduce((a, r) => a + r[4], 0);
+      gp += Math.min(82, g); min += m; games += 82; n++;
+    }
+    if (!n || !gp) return null;
+    const mpg = min / gp;
+    return { gp, games, seasons: n, mpg: Math.round(mpg * 10) / 10, w: (mpg >= 24 ? 1 : mpg >= 15 ? 0.6 : 0.25) * Math.min(1, n / 3) };
   }
 
   function addPicks(world, tid, fromYear, toYear) {
@@ -180,8 +221,14 @@
           source: real ? 'real-stats' : src ? 'source-ratings' : 'estimated', estOvr: target, statBasis, tend: real ? real.tend : null, role: real ? { ...real.role, season: START } : null,
         });
         p.tid = t.tid; world.teamRoster[t.tid].push(p.id);
+        if (pl.acquired) p.acquired = { ...pl.acquired }; // latest real trade to this club (BBR note)
         // v0.43: injuries from the real injury report that began before opening night (BBR, estimated days out)
         if (pl.injury) p.injury = { part: pl.injury.part, days: pl.injury.days, estDays: pl.injury.days, severity: pl.injury.seasonOut || pl.injury.days > 90 ? 'major' : 'moderate', desc: `${pl.injury.label}${pl.injury.seasonOut ? ' · 시즌 아웃' : ''} (실제 부상 보고)`, since: { season: START, day: 0 }, source: true, real: true, report: pl.injury.note };
+        // v0.44: injury proneness from real availability — games played over the last three real seasons (BBR), weighted
+        // by role (a deep-bench player misses games for coaching reasons too); a season-ending injury now wears that body part
+        const av = realAvailability(pl);
+        if (av) { p.realAvail = av; const est = clamp(1 + (1 - av.gp / av.games - (av.w >= 1 ? 0.245 : 0.4)) * 2.4, 0.5, 2.0); /* centred on the average miss rate of starters (24.5%) and of bench players (40%, coach DNPs incl.): league injury rate unchanged */ p.hidden.injuryProne = Math.round(((1 - av.w) * p.hidden.injuryProne + av.w * est) * 1000) / 1000; }
+        if (pl.injury && (pl.injury.seasonOut || pl.injury.days > 90) && p.hidden.durability[pl.injury.part] != null) p.hidden.durability[pl.injury.part] = clamp(p.hidden.durability[pl.injury.part] - 15, 20, 99);
         // Injuries noted in source notes (e.g. "아킬레스 파열, 시즌 아웃")
         for (const n of (st.notes || [])) if (n.includes(pl.name) && /시즌 아웃|파열|수술|ACL/.test(n)) {
           p.injury = { part: /아킬레스/.test(n) ? 'achilles' : /ACL|무릎/.test(n) ? 'kneeL' : 'foot', days: 160, severity: 'major', desc: n.replace(pl.name, '').replace(/^[\s-–:]+/, '').slice(0, 40) || '시즌 아웃 부상', since: { season: START, day: 0 }, source: true };
@@ -195,8 +242,9 @@
       world.picks[id] = { id, year: k.year, round: k.round, original: k.original, owner: k.forfeited ? null : (world.teams[k.owner] ? k.owner : k.original), protection: k.protection || null, used: !!k.forfeited, forfeited: !!k.forfeited, note: k.note, uncertain: !k.certain };
     }
     for (const tid of Object.keys(world.teams)) addPicks(world, tid, START, START + 7);
+    applyPickDeals(world, S.pickDeals || {});
     const unc = Object.values(world.picks).filter(k => k.uncertain).length;
-    if (unc) world.dataNotes.push(`픽 ${unc}건은 원문에 행선지가 명확하지 않아 원소유 구단 보유로 처리했습니다(픽 보드에 '불확실' 표시). 스왑 권리는 원문 메모로만 표시되며 엔진에서 실행되지 않습니다.`);
+    if (unc) world.dataNotes.push(`픽 ${unc}건은 원문에 행선지가 명확하지 않아 원소유 구단 보유로 처리했습니다(픽 보드에 '불확실' 표시).`);
     finishWorld(world, rng, opts);
     return world;
   }

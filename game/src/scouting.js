@@ -91,5 +91,15 @@
     return { known: true, weakest: worst[0], est, risk: est < 55 ? '높음' : est < 70 ? '보통' : '낮음', note: p.status === 'prospect' ? '컴바인 의료검사 기반 추정' : '팀 의료진 평가(불확실성 포함)', history: p.injuries.length };
   }
 
-  G.Scouting = { sigma, obsOvr, obsPotential, obsAttrs, report, trueOvr, medicalView, epoch };
+  // v0.44: injury durability as seen by a club — own medical staff: narrow range (better staff, narrower); other players:
+  // a public estimate from availability and injury history (wide range)
+  function durabilityView(world, observerTid, p) {
+    const v = G.Players.durabilityRating(p); if (v == null) return null;
+    const t = world.teams[observerTid], med = t ? t.staff.medical : 3, own = p.tid === observerTid;
+    const spread = own ? Math.max(2, 7 - med) : 10;
+    const est = clamp(Math.round(v + G.hashNormal('dur', observerTid, p.id, epoch(world)) * spread * 0.6), 1, 99);
+    return { v: est, lo: clamp(est - spread, 1, 99), hi: clamp(est + spread, 1, 99), known: own, label: G.Players.durabilityLabel(est) };
+  }
+
+  G.Scouting = { sigma, obsOvr, obsPotential, obsAttrs, report, trueOvr, medicalView, durabilityView, epoch };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
