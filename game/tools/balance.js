@@ -20,7 +20,7 @@ const perRow = k => mean(R.map(rows => mean(rows.map(x => x[k] || 0))));
 const M = [
   ['평균 득점(PPG)', perRow('ppg'), [108, 117], '2020~25 실제 약 111~115'],
   ['3점 시도 비중', perRow('tpaShare'), [0.38, 0.46], '2023-24 약 0.39, 2024-25 약 0.42'],
-  ['최고 승률 팀 승수', perRow('topWins'), [57, 68], '대체로 60승 안팎'],
+  ['최고 승률 팀 승수', perRow('topWins'), [57, 68], '실제 1996~2025 평균 63.9승(58~73, BBR)'],
   ['최저 승률 팀 승수', perRow('botWins'), [10, 24], '대체로 15~20승'],
   ['평균 나이(로스터)', perRow('avgAge'), [25.5, 27.5], '약 26~27세'],
   ['30시즌 우승 구단 수', title('distinct', 'distinctChampions'), [10, 18], '1996~2025 13곳'],
