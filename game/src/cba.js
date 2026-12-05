@@ -13,6 +13,14 @@
     minByYos: [1272870, 2048494, 2296274, 2296274, 2296274, 2296274, 2296274, 2296274, 2296274, 2296274, 3634153],
     twoWay: 636435, taxBracket: 5685000,
   };
+  // 2026-27 (the first game season since v0.42): the real cap from the source (Basketball-Reference cap history);
+  // tax line, aprons, floor, exceptions and minimums follow from it with the 2023 CBA ratios of 2025-26.
+  function base2027() {
+    const cap = (G.SEED && G.SEED.cap2027) || 165000000, k = cap / BASE_2026.cap, sc = x => Math.round(x * k / 1000) * 1000;
+    return { season: 2027, status: 'official', source: `NBA 2026-27 샐러리캡 $${(cap / 1e6).toFixed(1)}M (Basketball-Reference) · 사치세선·에이프런·예외 조항은 2023 CBA 비율로 환산`, effective: '2026-07-01',
+      cap, tax: sc(BASE_2026.tax), apron1: sc(BASE_2026.apron1), apron2: sc(BASE_2026.apron2), floor: sc(BASE_2026.floor), ntmle: sc(BASE_2026.ntmle), tpmle: sc(BASE_2026.tpmle), rmle: sc(BASE_2026.rmle), bae: sc(BASE_2026.bae),
+      minByYos: BASE_2026.minByYos.map(x => Math.round(x * k)), twoWay: Math.round(BASE_2026.twoWay * k), taxBracket: sc(BASE_2026.taxBracket), derived: true };
+  }
   const TAX_RATES = [1.5, 1.75, 2.5, 3.25];
   const REPEATER_RATES = [2.5, 2.75, 3.5, 4.25];
   // Rookie scale (1st round, year-1 salary as % of cap, approximate 2023 CBA scale shape).
@@ -22,6 +30,7 @@
   // derived from the cap with the ratios of the CBA in force (League.cba.params — real 2023 ratios until a simulated new deal).
   function makeRules(season, prev, growth, world) {
     if (season === 2026) return { ...BASE_2026 };
+    if (season === 2027) return base2027();
     const lg = world && G.League ? G.League.ensure(world) : null;
     const P = lg ? lg.cba.params : null;
     const g = clamp(growth, -0.02, P ? P.smoothing : 0.10);
@@ -63,7 +72,7 @@
     return Math.round(cap * (yos >= 10 ? pct[2] : yos >= 7 ? pct[1] : pct[0]));
   }
   // Award-based higher max (2023 CBA): Designated Veteran (35%, 7–9 YOS, with his drafting/only team) and
-  // Rose Rule rookie extension (30%). Criteria use awards earned in this game (no pre-2026 real awards are loaded).
+  // Rose Rule rookie extension (30%). Criteria see real pre-game awards (v0.41) plus those earned in this game.
   function awardCriteria(world, p, startSeason) {
     const last = startSeason - 1;
     const a = (p.awards || []).filter(x => x.season >= last - 2 && x.season <= last);

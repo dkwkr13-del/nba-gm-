@@ -3,6 +3,7 @@
   'use strict';
   const { clamp, nextId, ledger, news } = G.util;
   const P = G.Players;
+  const START = G.START_SEASON; // first game season (2027 = 2026-27)
 
   // Estimated game ratings (OVR scale) for notable players whose value is not reflected by salary
   // (rookie-scale stars, bargains, declines). These are game estimates, not official data.
@@ -37,7 +38,7 @@
     const age = pl.age;
     if (pl.contract.type === 'twoway') return 56 + Math.round((24 - Math.min(age, 26)) * 0.5);
     if (pl.contract.type === 'rookie' && pl.draft.round === 1 && pl.draft.pick) {
-      const yrsIn = 2026 - pl.draft.year;
+      const yrsIn = START - pl.draft.year;
       const base = 74 - pl.draft.pick * 0.35;
       return Math.round(clamp(base - 6 + yrsIn * 2.2, 58, 82));
     }
@@ -92,16 +93,20 @@
     return p;
   }
 
+  // v0.42: exact year-by-year salaries from the source (Basketball-Reference contract pages), starting this season.
   function contractFrom(world, pl) {
-    const c = pl.contract;
-    const start = c.start || 2026, end = Math.max(c.end || 2026, 2026);
-    const years = end - start + 1;
-    const raise = c.type === 'rookie' ? 0.045 : c.type === 'min' || c.type === 'twoway' ? 0 : 0.05;
-    const idx = 2026 - start;
-    const first = pl.salary / (1 + raise * idx);
-    const salaries = []; for (let i = 0; i < years; i++) salaries.push(Math.round(first * (1 + raise * i)));
-    return { start, end, salaries, type: c.type, options: (c.options || []).map(o => ({ ...o })), ntc: !!c.ntc, // copies: a world must never mutate the shared source data
-       raw: c.raw, estimated: years > 1 && c.type !== 'min', guaranteed: true, signed: start - 1 };
+    const c = pl.contract, S0 = world.season;
+    let salaries = c.type === 'twoway' ? [G.CBA.rules(world, S0).twoWay] : c.salaries.map(v => v || G.CBA.minSalary(world, pl.yos || 0, S0));
+    if (!salaries.length) salaries = [G.CBA.minSalary(world, pl.yos || 0, S0)];
+    return { start: S0, end: S0 + salaries.length - 1, salaries, type: c.type, options: (c.options || []).map(o => ({ ...o })), ntc: false, // copies: a world must never mutate the shared source data
+      raw: c.raw, estimated: false, guaranteed: true, notGuaranteed: (c.notGuaranteed || []).slice(), signed: S0 - 1 };
+  }
+  // seasons in a row with the current team up to the start (real careers), for Bird rights
+  function birdYearsFor(pl, tid) {
+    const R = G.REAL_CAREERS, c = R && pl.bbr ? (R.byId || (R.byId = Object.fromEntries(Object.values(R.players).map(x => [x.id, x]))))[pl.bbr] : null;
+    if (!c) return 1;
+    let n = 0; for (let y = START - 1; ; y--) { const row = c.rows.find(r => r[0] === y); if (row && row[1] === tid) n++; else break; }
+    return Math.min(3, n + 1);
   }
 
   function addPicks(world, tid, fromYear, toYear) {
@@ -130,12 +135,12 @@
     const rng = new G.RNG(opts.seed);
     const world = {
       version: { ...G.VERSION }, seed: opts.seed, rngState: null, mode: opts.mode, created: opts.created || null,
-      season: 2026, day: -1, phase: 'preseason', userTid: opts.userTid,
+      season: START, day: -1, phase: 'preseason', userTid: opts.userTid,
       settings: { difficulty: opts.difficulty || 'normal', autoSave: true, notify: { injuries: true, offers: true, owner: true, draft: true }, debugTruth: false },
       teams: {}, teamRoster: {}, players: {}, picks: {}, coaches: {}, gms: {}, freeAgents: [], prospects: [],
       schedule: [], games: {}, rules: {}, economy: { capGrowth: 0.07, revenue: 0, revenueHistory: [] },
       calendar: {}, ledger: [], news: [], decisions: [], inbox: [], trades: {}, offers: {}, history: { seasons: [], champions: [], awards: [], drafts: [], transactions: [] },
-      counters: {}, gm: { name: opts.gmName || '플레이어 GM', personality: opts.gmPersonality || 'balanced', tid: opts.userTid, hired: 2026, rating: 50, ownerTrust: 55, jobs: [{ tid: opts.userTid, from: 2026, to: null }], fired: false, record: { w: 0, l: 0, playoffs: 0, titles: 0 }, trades: 0, signings: 0 },
+      counters: {}, gm: { name: opts.gmName || '플레이어 GM', personality: opts.gmPersonality || 'balanced', tid: opts.userTid, hired: START, rating: 50, ownerTrust: 55, jobs: [{ tid: opts.userTid, from: START, to: null }], fired: false, record: { w: 0, l: 0, playoffs: 0, titles: 0 }, trades: 0, signings: 0 },
       dataNotes: [],
     };
     return { world, rng };
@@ -144,19 +149,21 @@
   function createRealWorld(opts) {
     const { world, rng } = emptyWorld({ ...opts, mode: 'real' });
     const S = G.SEED;
-    const cap = 154647000;
-    world.dataNotes.push(`실제 데이터 모드: 로스터·연봉·계약·픽은 업로드된 ${S.source.rosterAsOf} 기준 자료(${S.source.files.slice(0, 2).join(', ')})를 사용합니다.`);
+    const cap = G.CBA.rules(world, START).cap;
+    world.dataNotes.push(`실제 데이터 모드: 로스터·연봉(연도별 실제 금액)·옵션·선수 프로필은 ${S.source.site} 자료(${S.source.fetched} 수집)를 사용합니다.`);
     world.dataNotes.push(S.source.caveat);
-    world.dataNotes.push('선수 능력치: 24명은 원본 자료의 능력치, 나머지는 연봉·나이·드래프트 순위와 게임용 추정 OVR로부터 생성한 추정치입니다. 실제 기량 평가가 아닙니다.');
-    world.dataNotes.push('2025-26 시즌은 기준일 로스터로 처음부터 다시 진행되는 가상 시즌입니다. 실제 경기 결과·순위를 사용하지 않습니다.');
+    world.dataNotes.push('선수 능력치: 실제 기록(2024-25~2026-27)에서 만든 능력치. 기록이 부족한 선수만 연봉·나이·드래프트 순위로 추정합니다. 윙스팬은 공개 자료가 없어 키로 추정합니다.');
+    world.dataNotes.push('2026-27 시즌은 개막 전 로스터로 처음부터 진행되는 가상 시즌입니다. 실제 경기 결과·순위를 사용하지 않습니다.');
     for (const st of S.teams) baseTeam(world, rng, st);
     for (const st of S.teams) {
       const t = world.teams[st.abbr];
-      if (st.deadCap) t.deadMoney.push({ season: 2026, amount: st.deadCap, note: st.deadNote });
-      t.sourceNotes = st.notes; t.payrollNote = st.payrollNote;
+      if (st.deadCap) t.deadMoney.push({ season: START, amount: st.deadCap, note: st.deadNote });
+      t.sourceNotes = st.notes || []; t.payrollNote = st.payrollNote || null;
       for (const pl of st.players) {
         const src = S.ratings[pl.name];
         const body = P.bodyFor(rng, pl.pos);
+        if (pl.ht) { body.ht = pl.ht; body.ws = Math.round(pl.ht + 5 + G.hashNormal('ws', pl.name) * 4); body.wsEstimated = true; }
+        if (pl.wt) body.wt = pl.wt;
         let attrs, statBasis = null;
         const real = P.realRating(pl.name);
         const target = real ? real.target : src ? src.ovr : estimateOvr(pl, cap);
@@ -166,26 +173,26 @@
         const hidden = P.genHidden(rng, pl.age);
         const ovr = P.ovrOf(attrs);
         hidden.potential = src && !real ? Math.max(src.peak, ovr) : Math.max(ovr, Math.round(ovr + Math.max(0, (25 - pl.age)) * rng.range(0.8, 2.6) + rng.normal(0, 2)));
-        const yos = pl.draft.year ? Math.max(0, 2025 - pl.draft.year) : Math.max(0, pl.age - 22);
+        const yos = pl.yos != null ? pl.yos : pl.draft.year ? Math.max(0, START - 1 - pl.draft.year) : Math.max(0, pl.age - 22);
         const p = newPlayer(world, {
-          name: pl.name, pos: pl.pos, age: pl.age, ...body, country: '—', attrs, hidden, personality: P.genPersonality(rng),
-          contract: contractFrom(world, pl), yos, draft: { ...pl.draft, tid: null }, birdTid: t.tid, birdYears: Math.min(3, Math.max(1, 2026 - (pl.contract.start || 2026) + 1)),
-          source: real ? 'real-stats' : src ? 'source-ratings' : 'estimated', estOvr: target, statBasis, tend: real ? real.tend : null, role: real ? { ...real.role, season: 2026 } : null,
+          name: pl.name, pos: pl.pos, age: pl.age, ...body, country: pl.country || '—', origin: pl.college || pl.country || '—', born: pl.age != null ? START - pl.age : undefined, birthDate: pl.born || null, number: pl.number || null, bbr: pl.bbr || null, attrs, hidden, personality: P.genPersonality(rng),
+          contract: contractFrom(world, { ...pl, yos }), yos, draft: { ...pl.draft }, birdTid: t.tid, birdYears: birdYearsFor(pl, t.tid),
+          source: real ? 'real-stats' : src ? 'source-ratings' : 'estimated', estOvr: target, statBasis, tend: real ? real.tend : null, role: real ? { ...real.role, season: START } : null,
         });
         p.tid = t.tid; world.teamRoster[t.tid].push(p.id);
         // Injuries noted in source notes (e.g. "아킬레스 파열, 시즌 아웃")
-        for (const n of st.notes) if (n.includes(pl.name) && /시즌 아웃|파열|수술|ACL/.test(n)) {
-          p.injury = { part: /아킬레스/.test(n) ? 'achilles' : /ACL|무릎/.test(n) ? 'kneeL' : 'foot', days: 160, severity: 'major', desc: n.replace(pl.name, '').replace(/^[\s-–:]+/, '').slice(0, 40) || '시즌 아웃 부상', since: { season: 2026, day: 0 }, source: true };
+        for (const n of (st.notes || [])) if (n.includes(pl.name) && /시즌 아웃|파열|수술|ACL/.test(n)) {
+          p.injury = { part: /아킬레스/.test(n) ? 'achilles' : /ACL|무릎/.test(n) ? 'kneeL' : 'foot', days: 160, severity: 'major', desc: n.replace(pl.name, '').replace(/^[\s-–:]+/, '').slice(0, 40) || '시즌 아웃 부상', since: { season: START, day: 0 }, source: true };
         }
       }
     }
-    // Picks from source (2026-2032), then fill missing up to 2032.
+    // Future picks (2027+) from the earlier source, then fill missing up to START+7.
     for (const st of S.teams) for (const k of st.picks) {
       const id = `K${k.year}-${k.round}-${k.original}`;
-      if (world.picks[id]) continue;
+      if (world.picks[id] || k.year < START) continue;
       world.picks[id] = { id, year: k.year, round: k.round, original: k.original, owner: k.forfeited ? null : (world.teams[k.owner] ? k.owner : k.original), protection: k.protection || null, used: !!k.forfeited, forfeited: !!k.forfeited, note: k.note, uncertain: !k.certain };
     }
-    for (const tid of Object.keys(world.teams)) addPicks(world, tid, 2026, 2033);
+    for (const tid of Object.keys(world.teams)) addPicks(world, tid, START, START + 7);
     const unc = Object.values(world.picks).filter(k => k.uncertain).length;
     if (unc) world.dataNotes.push(`픽 ${unc}건은 원문에 행선지가 명확하지 않아 원소유 구단 보유로 처리했습니다(픽 보드에 '불확실' 표시). 스왑 권리는 원문 메모로만 표시되며 엔진에서 실행되지 않습니다.`);
     finishWorld(world, rng, opts);
@@ -218,7 +225,7 @@
         genFreshPlayer(world, rng, { pos, age, target, tid, yos: Math.max(0, age - 21) });
       });
       for (let i = 0; i < 2; i++) genFreshPlayer(world, rng, { pos: rng.pick(['PG', 'SG', 'SF', 'PF', 'C']), age: rng.int(20, 24), target: rng.int(52, 60), tid, twoWay: true, yos: rng.int(0, 2) });
-      addPicks(world, tid, 2026, 2033);
+      addPicks(world, tid, START, START + 7);
     }
     finishWorld(world, rng, opts);
     return world;
@@ -247,7 +254,7 @@
     // calibrate attribute-derived tendencies to the real-record league means, then re-derive those players
     world.tendCal = P.calibrateTend(Object.values(world.players));
     for (const p of Object.values(world.players)) if (p.tend && p.tend.derived) p.tend = P.tendFromAttrs(p.attrs, p.pos, world.tendCal);
-    G.CBA.rules(world, 2026);
+    G.CBA.rules(world, START);
     // Free-agent pool (fictional, labelled) so the market has depth from day one.
     for (let i = 0; i < 40; i++) {
       const age = clamp(Math.round(rng.normal(28, 4)), 21, 37);
@@ -257,7 +264,7 @@
     }
     for (let i = 0; i < 12; i++) makeCoach(world, rng, {}); // unemployed coaching pool
     G.Season.setupCalendar(world);
-    G.Draft.generateClass(world, rng, world.season, world.mode === 'real' ? G.SEED.draft2026 : null);
+    G.Draft.generateClass(world, rng, world.season, world.mode === 'real' ? G.SEED.draft2026 || null : null);
     for (const tid of Object.keys(world.teams)) G.AI.assessStrategy(world, tid, true);
     G.Owner.setGoals(world);
     world.rngState = rng.state();

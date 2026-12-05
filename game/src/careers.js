@@ -1,5 +1,5 @@
 // Pre-game careers (v0.41). Real mode: real season totals, awards, vote finishes, All-Star selections, titles and
-// Finals MVPs through 2024-25 (tools/build-careers.py → G.REAL_CAREERS). Fictional mode: the league gets an invented
+// Finals MVPs through 2025-26, plus playoff lines (tools/build-careers.py → G.REAL_CAREERS). Fictional mode: the league gets an invented
 // past — season lines generated from each player's ratings and an age curve, then past award votes, All-Star teams
 // and champions decided from those lines. Everything is hash-seeded (no draw from the world RNG), so the simulation
 // itself is unchanged; the history lands in the normal p.stats / p.awards / p.allStars / p.rings fields.
@@ -8,16 +8,18 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const H = (...k) => G.hash01('career', ...k), HN = (...k) => G.hashNormal('career', ...k);
   const KEYS = ['gp', 'gs', 'min', 'fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta', 'orb', 'drb', 'ast', 'stl', 'blk', 'tov', 'pf', 'pts'];
-  const line = (season, tid, v) => { const s = { season, tid, playoffs: false }; KEYS.forEach((k, i) => { s[k] = v[i]; }); s.pm = 0; return s; };
+  const line = (season, tid, v, po) => { const s = { season, tid, playoffs: !!po }; KEYS.forEach((k, i) => { s[k] = v[i]; }); s.pm = 0; return s; };
 
   // ---------------- real mode
   function seedReal(world) {
     const R = G.REAL_CAREERS; if (!R) return 0;
     let n = 0;
     for (const id in world.players) {
-      const p = world.players[id], c = R.players[G.Players.normName(p.name)];
+      const byId = R.byId || (R.byId = Object.fromEntries(Object.values(R.players).map(x => [x.id, x])));
+      const p = world.players[id], c = (p.bbr && byId[p.bbr]) || R.players[G.Players.normName(p.name)];
       if (!c || p.preCareer) continue;
       for (const r of c.rows) if (r[0] < world.season) p.stats.push(line(r[0], world.teams[r[1]] ? r[1] : null, r.slice(2)));
+      for (const r of (c.po || [])) if (r[0] < world.season) p.stats.push(line(r[0], world.teams[r[1]] ? r[1] : null, r.slice(2), true));
       for (const [season, award] of c.aw) if (season < world.season) p.awards.push({ season, award });
       for (const season of c.as) if (season < world.season) { (p.allStars = p.allStars || []).push(season); p.awards.push({ season, award: '올스타' }); }
       if (c.rings.length) p.rings = (p.rings || []).concat(c.rings.filter(y => y < world.season));
@@ -107,9 +109,20 @@
       const rook = rank(past[season].filter(x => x.rookie && x.v[0] >= 25), imp, 'roy'); vote('ROY', '올해의 신인', rook);
       const bench = rank(L.filter(x => x.v[1] < x.v[0] * 0.5), imp, '6moy'); vote('6MOY', '식스맨', bench);
       for (const x of byImp.slice(0, 24)) { (x.p.allStars = x.p.allStars || []).push(season); give(x, season, '올스타'); }
-      // champion: the club whose players that season add up to the most, with some luck
+      // champion: the club whose players that season add up to the most, with some luck; the same order sets how far
+      // the top 16 went in the playoffs (champion and runner-up 4 rounds, then 3 / 2 / 1), and each player gets a playoff line
       const power = {}; for (const x of past[season]) power[x.tid] = (power[x.tid] || 0) + Math.max(0, x.ovr - 60) ** 1.6;
-      const champ = Object.keys(power).sort((a, b) => (power[b] * (1 + HN('ch', season, b) * 0.12)) - (power[a] * (1 + HN('ch', season, a) * 0.12)))[0];
+      const order = Object.keys(power).sort((a, b) => (power[b] * (1 + HN('ch', season, b) * 0.12)) - (power[a] * (1 + HN('ch', season, a) * 0.12)));
+      const champ = order[0];
+      order.slice(0, 16).forEach((tid, i) => {
+        const rounds = i < 2 ? 4 : i < 4 ? 3 : i < 8 ? 2 : 1;
+        let games = 0; for (let k = 0; k < rounds; k++) games += 4 + Math.floor(H('pog', season, tid, k) * 4);
+        for (const x of past[season]) if (x.tid === tid && x.v[0] >= 20) {
+          const g = Math.max(1, x.v[0]), mpg = x.v[2] / g, star = mpg >= 28 ? 1.08 : mpg < 14 ? 0.7 : 1, play = mpg < 8 ? Math.round(games * 0.5) : games;
+          const v = x.v.map((t, j) => j === 0 ? play : j === 1 ? (x.v[1] >= g * 0.5 ? play : 0) : Math.round(t / g * play * star));
+          if (play > 0) x.p.stats.push(line(season, tid, v, true));
+        }
+      });
       const team = past[season].filter(x => x.tid === champ);
       for (const x of team) x.p.rings = (x.p.rings || []).concat([season]);
       const fm = team.slice().sort((a, b) => imp(b) - imp(a))[0]; if (fm) give(fm, season, '파이널 MVP');
@@ -126,7 +139,7 @@
     const key = world.seed + ':' + (world.preHistory && world.preHistory.kind);
     if (legendCache.has(key)) return legendCache.get(key);
     const rng = new G.RNG('legends:' + world.seed), names = new Set();
-    const out = { career: {}, season: {} };
+    const out = { career: {}, season: {}, careerP: {}, seasonP: {} };
     const tops = { pts: [24000, 38500], trb: [10500, 21000], ast: [6500, 14500], stl: [1600, 3100], blk: [1600, 3600], fg3: [1900, 3600], g: [1150, 1600] };
     const seasonTop = { pts: [2300, 3300], trb: [1050, 1700], ast: [750, 1150], stl: [180, 270], blk: [230, 400], fg3: [260, 420], g: [82, 82] };
     for (const [k, [lo, hi]] of Object.entries(tops)) {
@@ -135,6 +148,9 @@
       const [slo, shi] = seasonTop[k], sa = [];
       for (let i = 0; i < 25; i++) sa.push([[...names][Math.floor(rng.next() * names.size)], Math.round(shi - (shi - slo) * Math.pow(i / 24, 0.8)), world.season - 12 - Math.floor(rng.next() * 50)]);
       out.season[k] = sa.sort((a, b) => b[1] - a[1]);
+      // playoffs: about a fifth of the regular-season career marks, a quarter of the single-season ones
+      out.careerP[k] = out.career[k].map(r => [r[0], Math.round(r[1] * (k === 'g' ? 0.17 : 0.19) * (0.8 + rng.next() * 0.35)), 0]).sort((a, b) => b[1] - a[1]);
+      out.seasonP[k] = out.season[k].map(r => [r[0], Math.round(r[1] * (k === 'g' ? 0.29 : 0.24) * (0.85 + rng.next() * 0.25)), r[2]]).sort((a, b) => b[1] - a[1]);
     }
     legendCache.set(key, out);
     return out;

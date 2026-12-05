@@ -78,7 +78,12 @@
     else G.League.finishContraction(world, sd);
     world.specialDraft = null;
   }
-  function options(world) { const sd = world.specialDraft; return sd && !sd.done ? candidates(world, sd) : []; }
+  // candidates the user can actually take (v0.42: real payrolls run high, so picks past the second apron are left out)
+  function options(world) {
+    const sd = world.specialDraft; if (!sd || sd.done) return [];
+    const r = G.CBA.rules(world, sd.salarySeason), base = G.CBA.payroll(world, world.userTid, sd.salarySeason);
+    return candidates(world, sd).filter(x => base + G.CBA.salaryIn(x.p.contract, sd.salarySeason) <= r.apron2);
+  }
 
   // ------------------------------------------------------------ arenas
   // Real arenas for the 30 real-data clubs (opened year, basketball capacity, approximate); leases/conditions are simulated.

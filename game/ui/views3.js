@@ -198,7 +198,7 @@
     const arch = seasons.length ? `<section class="panel"><header><h3>정리된 옛 원장(요약)</h3><span class="note">5시즌보다 오래된 일상 기록은 종류별 개수로 보관됩니다</span></header><div class="tw"><table><thead><tr><th>시즌</th>${kinds.map(k => `<th class="n">${esc(k)}</th>`).join('')}</tr></thead><tbody>${seasons.map(x => `<tr><td>${seasonLabel(+x)}</td>${kinds.map(k => `<td class="n">${la[x][k] || ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>` : '';
     return `<div class="grid three">${lead('통산 득점', top(car, 'pts'), 'pts', n0)}${lead('통산 리바운드', top(car, 'reb'), 'reb', n0)}${lead('통산 어시스트', top(car, 'ast'), 'ast', n0)}${lead('통산 출전 경기', top(car, 'gp'), 'gp', n0)}${lead('통산 스틸', top(car, 'stl'), 'stl', n0)}${lead('통산 블록', top(car, 'blk'), 'blk', n0)}</div>
       <div class="grid three">${lead('단일 시즌 득점(경기당, 50경기+)', top(one, 'ppg'), 'ppg', f1)}${lead('단일 시즌 리바운드', top(one, 'rpg'), 'rpg', f1)}${lead('단일 시즌 어시스트', top(one, 'apg'), 'apg', f1)}</div>
-      <div class="grid two">${fr}${flHtml}</div>${tenure}${arch}<p class="note">통산 기록은 이 게임 안에서 쌓인 정규시즌 기록입니다(2025-26 이전 실제 통산 기록은 포함하지 않음). 기록이 정리된 은퇴 선수(82경기 미만·수상 없음)는 집계에서 빠집니다.</p>`;
+      <div class="grid two">${fr}${flHtml}</div>${tenure}${arch}<p class="note">통산 기록은 정규시즌 기록입니다(실제 리그는 2003-04 이후 실제 기록 포함, 가상 리그는 생성된 과거 기록 포함). 기록이 정리된 은퇴 선수(82경기 미만·수상 없음)는 집계에서 빠집니다.</p>`;
   }
   UI.on('rec-team', (d, el) => { S.recTeam = el.value; UI.render(); });
 

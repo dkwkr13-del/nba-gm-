@@ -287,7 +287,7 @@
     const pick = k => rows.filter(r => r.real[k] != null);
     const r = {}, mae = {};
     for (const k of ['pts', 'reb', 'ast', 'min']) { const rr = pick(k); r[k] = corr(rr.map(x => x.sim[k]), rr.map(x => x.real[k])); mae[k] = rr.length ? +(rr.reduce((a, x) => a + Math.abs(x.sim[k] - x.real[k]), 0) / rr.length).toFixed(2) : null; }
-    return { season, n: rows.length, r, mae, rows, yearsFromBase: season - 2026 };
+    return { season, n: rows.length, r, mae, rows, yearsFromBase: season - (G.START_SEASON || 2027) };
   }
 
   // ---- Long-run compaction (run each rollover): keeps history, drops simulation-only detail that history never needs.

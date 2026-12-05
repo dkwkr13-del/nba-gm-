@@ -63,7 +63,7 @@ test('Season: full 1230-game regular season — league averages within NBA-like 
   while (w.phase === 'regular') G.Game.advance(w, { days: 200 });
   const ms = Date.now() - t0;
   const tot = { pts: 0, fga: 0, fgm: 0, tpa: 0, tpm: 0, fta: 0, ftm: 0, orb: 0, drb: 0, ast: 0, tov: 0, stl: 0, blk: 0 };
-  for (const id in w.players) for (const s of w.players[id].stats) if (!s.playoffs && s.season === 2026) for (const k in tot) tot[k] += s[k];
+  for (const id in w.players) for (const s of w.players[id].stats) if (!s.playoffs && s.season === G.START_SEASON) for (const k in tot) tot[k] += s[k];
   const n = 2460; const pg = k => tot[k] / n;
   const m = { ppg: pg('pts'), fga: pg('fga'), fgp: tot.fgm / tot.fga, tpa: pg('tpa'), tpp: tot.tpm / tot.tpa, fta: pg('fta'), tov: pg('tov'), orb: pg('orb'), ast: pg('ast'), blk: pg('blk') };
   const ranges = { ppg: [108, 120], fga: [84, 93], fgp: [0.44, 0.49], tpa: [32, 42], tpp: [0.33, 0.38], fta: [18, 26], tov: [12, 16], orb: [9, 13], ast: [24, 30], blk: [3.5, 6.5] };
@@ -82,7 +82,7 @@ test('Season: full 1230-game regular season — league averages within NBA-like 
 
 test('Season: minutes distribution — no player averages >40 MPG; starters 28–39', () => {
   const w = seasonWorld; assert(w, 'needs season world');
-  const ls = G.History.seasonLines(w, 2026).filter(x => x.s.gp >= 40);
+  const ls = G.History.seasonLines(w, G.START_SEASON).filter(x => x.s.gp >= 40);
   const over = ls.filter(x => x.pg.min > 40);
   assert(over.length === 0, over.map(x => x.p.name + ' ' + x.pg.min.toFixed(1)).join(','));
   const top = ls.slice().sort((a, b) => b.pg.pts - a.pg.pts).slice(0, 5).map(x => `${x.p.name} ${x.pg.pts.toFixed(1)}`);
@@ -102,9 +102,11 @@ test('CBA: illegal salary match is blocked; a legal match passes', () => {
   const bad = { id: 'x', teams: [A, B], assets: { [A]: { players: [small.id], picks: [] }, [B]: { players: [big.id], picks: [] } }, dest: { [small.id]: B, [big.id]: A } };
   const v1 = G.CBA.validateTrade(w, bad); assert(!v1.ok && v1.errors.some(e => e.includes('허용치')), 'illegal match not detected: ' + v1.errors.join(';'));
   // Legal: swap players of similar salary
-  const sal = G.CBA.salaryIn(big.contract, w.season);
-  const match = w.teamRoster[A].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway').sort((a, b) => Math.abs(G.CBA.salaryIn(a.contract, w.season) - sal) - Math.abs(G.CBA.salaryIn(b.contract, w.season) - sal))[0];
-  const good = { id: 'y', teams: [A, B], assets: { [A]: { players: [match.id], picks: [] }, [B]: { players: [big.id], picks: [] } }, dest: { [match.id]: B, [big.id]: A } };
+  // v0.42: pick the closest pair where A takes back no more than it sends (works for any real payroll layout)
+  const S = p => G.CBA.salaryIn(p.contract, w.season), std = t => w.teamRoster[t].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway' && S(p) > 5e6);
+  let match = null, take = null, gap = Infinity;
+  for (const a of std(A)) for (const b of std(B)) { const d = S(a) - S(b); if (d >= 0 && d < gap) { gap = d; match = a; take = b; } }
+  const good = { id: 'y', teams: [A, B], assets: { [A]: { players: [match.id], picks: [] }, [B]: { players: [take.id], picks: [] } }, dest: { [match.id]: B, [take.id]: A } };
   const v2 = G.CBA.validateTrade(w, good);
   assert(v2.ok || v2.errors.every(e => !e.includes('허용치')), 'legal match rejected: ' + v2.errors.join(';'));
   return `${A}(${(G.CBA.payroll(w, A) / 1e6).toFixed(0)}M) ↔ ${B}`;
@@ -146,7 +148,7 @@ test('CBA: second-apron team cannot aggregate salaries; over-tax Bird re-sign is
   const t = { id: 'a', teams: [A, B], assets: { [A]: { players: two.map(p => p.id), picks: [] }, [B]: { players: [tgt.id], picks: [] } }, dest: { [two[0].id]: B, [two[1].id]: B, [tgt.id]: A } };
   assert(G.CBA.validateTrade(w, t).errors.some(e => e.includes('2차 에이프런')), 'aggregation not blocked');
   // Bird re-sign far over the tax should pass validation
-  const p = w.teamRoster[A].map(id => w.players[id]).find(x => x.contract.type === 'vet');
+  const p = w.teamRoster[A].map(id => w.players[id]).find(x => x.contract.type === 'vet' && G.CBA.salaryIn(x.contract, w.season) * 1.08 <= G.CBA.maxSalary(w, x.yos || 0)); // v0.42: real deals can sit above today's max tier
   p.birdTid = A; p.birdYears = 3; p.lastTid = A;
   const sal = G.CBA.salaryIn(p.contract, w.season);
   const v = G.CBA.validateSigning(w, A, p.id, { salaries: [sal, Math.round(sal * 1.08)], startSeason: w.season, type: 'vet' });
@@ -157,8 +159,10 @@ test('CBA: second-apron team cannot aggregate salaries; over-tax Bird re-sign is
 test('CBA: NT-MLE signing triggers first-apron hard cap; later trade over it is blocked', () => {
   const w = newWorld('cba4');
   const r = G.CBA.rules(w);
-  const A = Object.keys(w.teams).find(t => { const p = G.CBA.payroll(w, t); return p > r.cap + 5e6 && p < r.apron1 - 20e6 && G.CBA.rosterCounts(w, t).standard < 15; });
+  const A = Object.keys(w.teams).find(t => { const p = G.CBA.payroll(w, t); return p > r.cap + 5e6 && p < r.apron1 - 14e6; });
   assert(A, 'no mid-payroll team');
+  // v0.42: real rosters open at 15 — waive the cheapest standard contract to make room
+  while (G.CBA.rosterCounts(w, A).standard >= 15) { const c = w.teamRoster[A].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway').sort((a, b) => G.CBA.salaryIn(a.contract, w.season) - G.CBA.salaryIn(b.contract, w.season))[0]; G.FA.waive(w, A, c.id); }
   const fa = w.freeAgents.map(id => w.players[id]).find(p => p.status === 'fa');
   fa.birdTid = null; fa.lastTid = null;
   const res = G.FA.makeOffer(w, A, fa.id, { first: 10e6, years: 2, startSeason: w.season });
@@ -316,7 +320,7 @@ test(`Multi-season (${long ? 10 : 3} seasons): full loop, integrity each offseas
 // ---------------------------------------------------------------- market (B)
 test('Market: AI trade volume per regular season in 15–70 incl. auctions; integrity holds', () => {
   const w = seasonWorld; assert(w, 'needs season world');
-  const tr = w.ledger.filter(e => e.kind === 'trade' && e.season === 2026);
+  const tr = w.ledger.filter(e => e.kind === 'trade' && e.season === G.START_SEASON);
   const multi = tr.filter(e => e.teams.length > 2).length;
   const au = Object.values(w.auctions || {});
   assert(tr.length >= 15 && tr.length <= 70, `trades ${tr.length}`); // v0.24 balance: real NBA ≈ 40–60 trades a year incl. off-season (regular season only here)
@@ -460,11 +464,11 @@ test('Ratings: real-stat profiles cover the league; positions keep their shape; 
 
 test('Realism: simulated stats, minutes, starts and shot diet track the real 3-season record', () => {
   const w = seasonWorld; assert(w, 'needs season world');
-  const lines = G.History.seasonLines(w, 2026).filter(x => x.s.gp >= 40 && x.p.statBasis && x.p.statBasis.mp >= 1000);
+  const lines = G.History.seasonLines(w, G.START_SEASON).filter(x => x.s.gp >= 40 && x.p.statBasis && x.p.statBasis.mp >= 1000);
   const r = (xs, ys) => { const n = xs.length, mx = xs.reduce((a, b) => a + b) / n, my = ys.reduce((a, b) => a + b) / n; let sxy = 0, sxx = 0, syy = 0; xs.forEach((x, i) => { sxy += (x - mx) * (ys[i] - my); sxx += (x - mx) ** 2; syy += (ys[i] - my) ** 2; }); return sxy / Math.sqrt(sxx * syy); };
   const out = {};
   for (const [k, real] of [['pts', 'pts'], ['reb', 'trb'], ['ast', 'ast']]) { out[k] = r(lines.map(x => x.pg[k]), lines.map(x => x.p.statBasis[real])); assert(out[k] >= 0.85, `${k} r=${out[k].toFixed(3)}`); }
-  const ml = G.History.seasonLines(w, 2026).filter(x => x.s.gp >= 30 && x.p.role);
+  const ml = G.History.seasonLines(w, G.START_SEASON).filter(x => x.s.gp >= 30 && x.p.role);
   out.min = r(ml.map(x => x.pg.min), ml.map(x => x.p.role.mpg)); assert(out.min >= 0.75, `minutes r=${out.min.toFixed(3)}`);
   out.gs = r(ml.map(x => x.s.gs / x.s.gp), ml.map(x => x.p.role.start)); assert(out.gs >= 0.65, `starts r=${out.gs.toFixed(3)}`);
   const tl = lines.filter(x => x.p.tend); out.tpa = r(tl.map(x => x.s.tpa / Math.max(1, x.s.fga)), tl.map(x => x.p.tend.three)); assert(out.tpa >= 0.8, `3PA-rate r=${out.tpa.toFixed(3)}`);
@@ -494,13 +498,13 @@ test('Tendency evolution: veterans stretch out and dunk less; rising young start
   vet.age = 33;
   const b1 = P.tendFromAttrs(vet.attrs, vet.pos, w.tendCal); const t0 = { ...vet.tend };
   for (const k of ['spd', 'acc', 'vert', 'dunk']) vet.attrs[k] -= 4;
-  P.evolveTend(vet, b1, { season: 2026, ovrDelta: -2, rank: 4, cal: w.tendCal });
+  P.evolveTend(vet, b1, { season: G.START_SEASON, ovrDelta: -2, rank: 4, cal: w.tendCal });
   assert(vet.tend.three > t0.three, `vet 3PA share ${t0.three}→${vet.tend.three}`);
   assert(vet.tend.dunk < t0.dunk, `vet dunk ${t0.dunk}→${vet.tend.dunk}`);
   const kid = G.util.deepClone(Object.values(w.players).find(p => p.tid && p.age <= 22 && p.tend && p.tend.usg < 20));
   const b2 = P.tendFromAttrs(kid.attrs, kid.pos, w.tendCal); const u0 = kid.tend.usg;
   for (const k of ['layup', 'mid', 'three', 'handle', 'pass']) kid.attrs[k] += 5;
-  P.evolveTend(kid, b2, { season: 2026, ovrDelta: 4, rank: 1, cal: w.tendCal });
+  P.evolveTend(kid, b2, { season: G.START_SEASON, ovrDelta: 4, rank: 1, cal: w.tendCal });
   assert(kid.tend.usg > u0 + 1, `young riser usage ${u0}→${kid.tend.usg}`);
   for (const p of [vet, kid]) { const sh = p.tend.three + p.tend.rim + p.tend.short + p.tend.mid; assert(Math.abs(sh - 1) < 0.01, 'shares not normalised ' + sh); }
   assert(vet.tendHist && vet.tendHist.length === 1, 'history not recorded');
@@ -522,7 +526,7 @@ test('Isolation: evolving one world never mutates the shared real-stat data used
 
 test('Realism report: season-1 report compares the sim with the real record (r ≥ 0.85) and is archived', () => {
   const w = seasonWorld; assert(w, 'needs season world');
-  const rr = G.History.realismReport(w, 2026);
+  const rr = G.History.realismReport(w, G.START_SEASON);
   assert(rr.n >= 300, 'n ' + rr.n);
   assert(rr.r.pts >= 0.85 && rr.r.min >= 0.75, `r pts ${rr.r.pts} min ${rr.r.min}`);
   return `n=${rr.n} r(pts)=${rr.r.pts.toFixed(3)} MAE(pts)=${rr.mae.pts} r(min)=${rr.r.min.toFixed(3)} MAE(min)=${rr.mae.min}`;
@@ -933,7 +937,7 @@ test('League office: high scoring produces a proposal, owners vote, the passed r
 test('CBA cycle: a new deal re-derives tax/apron lines from its ratios for its seasons; era trend stays within bounds', () => {
   const w = newWorld('cba-c'); const lg = G.League.ensure(w);
   const s = lg.cba.end; w.season = s;
-  for (const k of Object.keys(w.rules)) if (Number(k) > 2026) delete w.rules[k];
+  for (const k of Object.keys(w.rules)) if (Number(k) > G.START_SEASON) delete w.rules[k];
   const deal = G.League.cbaCycle(w);
   assert(deal && deal.start === s + 1 && lg.cba === deal, 'no new deal at CBA end');
   const P = deal.params, r = G.CBA.rules(w, deal.start);
@@ -1110,7 +1114,8 @@ test('Arena model: lease talks → deal/renovation/new arena or expiry; owner-fu
   assert(states.expired || states.negotiating || states.construction, 'no unresolved talks at all');
   const t = w.teams.BOS, hi = { ...t.arena }, m1 = G.Franchise.attendance(w, t).mult; t.arena.condition = 20; t.fanHype = 0.2; const m2 = G.Franchise.attendance(w, t).mult; t.arena = hi;
   assert(m2 < m1, 'attendance does not react');
-  const ex = tids.find(x => w.teams[x].arena.status === 'expired'); if (ex) assert(G.League.distressSignal(w, w.teams[ex]) >= 1, 'expired lease adds no distress');
+  const ex = tids.find(x => w.teams[x].arena.status === 'expired'); if (ex && w.teams[ex].finances.history.filter(x => !x.note).length < 2) w.teams[ex].finances.history.push({ net: 0 }, { net: 0 }); // the signal needs two seasons of books
+  if (ex) assert(G.League.distressSignal(w, w.teams[ex]) >= 1, 'expired lease adds no distress');
   return `deals A ${deals.A}/B ${deals.B}; new arenas started ${built.length}; after 4 seasons ${JSON.stringify(states)}; revenue mult ${m1.toFixed(2)}→${m2.toFixed(2)}`;
 });
 
@@ -1326,13 +1331,13 @@ test('Season recap: owner/coach/captain/media letters + GM report card (performa
 test('GM reputation: report cards/titles/firings set reputation, which shapes job offers, the new owner\'s trust, GM relations and agents', () => {
   const w = newWorld('rep'); const O = G.Owner;
   const r0 = O.reputation(w).value; assert(r0 === 50, 'fresh reputation should be 50, got ' + r0);
-  w.gm.reportCards = [3.8, 3.6, 3.9].map((gpa, i) => ({ season: 2026 + i, gpa, overall: 'A', rows: [] })); w.gm.record.titles = 1; w.gm.record.playoffs = 3;
+  w.gm.reportCards = [3.8, 3.6, 3.9].map((gpa, i) => ({ season: G.START_SEASON + i, gpa, overall: 'A', rows: [] })); w.gm.record.titles = 1; w.gm.record.playoffs = 3;
   const hi = O.reputation(w); const jobsHi = O.openJobs(w);
   const other = Object.keys(w.teams).find(t => t !== w.userTid);
   const relHi = G.GMNet.rel(w, other);
   const faP = w.freeAgents.map(id => w.players[id]).find(p => p.status === 'fa'); const offer = { tid: w.userTid, pid: faP.id, salaries: [5e6, 5.2e6], years: 2, startSeason: w.season, type: 'standard' };
   const uHi = G.FA.utility(w, faP, offer);
-  w.gm.reportCards = [0.6, 0.8, 0.5].map((gpa, i) => ({ season: 2026 + i, gpa, overall: 'F', rows: [] })); w.gm.record.titles = 0; w.gm.record.playoffs = 0; w.gm.jobs.push({ tid: other, from: 2027, to: 2028, reason: '구단주 신뢰 상실' });
+  w.gm.reportCards = [0.6, 0.8, 0.5].map((gpa, i) => ({ season: G.START_SEASON + i, gpa, overall: 'F', rows: [] })); w.gm.record.titles = 0; w.gm.record.playoffs = 0; w.gm.jobs.push({ tid: other, from: 2027, to: 2028, reason: '구단주 신뢰 상실' });
   const lo = O.reputation(w); const jobsLo = O.openJobs(w); const relLo = G.GMNet.rel(w, other); const uLo = G.FA.utility(w, faP, offer);
   assert(hi.value >= 70 && lo.value <= 30, `reputation ${hi.value} / ${lo.value}`);
   assert(jobsHi.length > jobsLo.length, `offers ${jobsHi.length} vs ${jobsLo.length}`);
@@ -1569,6 +1574,34 @@ testAsync('Save v3 (v0.39): shape codec round-trips exactly and is smaller than 
   return `v2 ${(v2.length / 1e6).toFixed(2)}MB → v3 ${(v3.length / 1e6).toFixed(2)}MB → packed ${(p.text.length / 1e6).toFixed(2)}MB`;
 });
 
+test('2026-27 start (v0.42): real rosters/contracts/profiles from Basketball-Reference, exact salaries and options, real cap; playoff record book and record chase', () => {
+  const w = G.Game.newGame({ seed: 's42', userTid: 'BOS', mode: 'real' });
+  assert(w.season === 2027 && w.phase === 'preseason' && w.startSeason === 2027, 'start season ' + w.season + ' ' + w.phase);
+  assert(G.CBA.rules(w).cap === 164961000 && G.CBA.rules(w).status === 'official', 'cap 2026-27');
+  const by = n => Object.values(w.players).find(p => p.name === n);
+  const cu = by('Stephen Curry'); assert(cu.tid === 'GSW' && cu.contract.salaries[0] === 62587158 && cu.contract.end === 2029 && cu.contract.options.some(o => o.season === 2029 && o.kind === 'PO'), 'Curry contract ' + JSON.stringify(cu.contract));
+  const lb = by('LeBron James'); assert(lb.ht === 206 && lb.birthDate === 'December 30, 1984' && lb.age === 42 && lb.draft.year === 2003 && lb.draft.pick === 1, 'LeBron profile');
+  assert(Object.keys(w.teams).every(t => w.teamRoster[t].length >= 13), 'thin roster');
+  assert(Object.values(w.players).every(p => !p.contract || !p.contract.options.some(o => o.season === w.season)), 'this season\'s option left open');
+  assert(Object.values(w.players).filter(p => p.tid).every(p => p.contract.start === 2027 && p.contract.salaries.every(v => v > 0)), 'salary rows');
+  assert(G.Validate.full(w).ok, 'integrity at start');
+  // playoffs: real postseason lines and tables
+  const po = lb.stats.filter(s => s.playoffs).reduce((a, s) => a + s.pts, 0); assert(po === 8521, 'LeBron playoff points ' + po);
+  const lp = G.Records.leaders(w, 'career', 'pts', 5, true); assert(lp[0].name === 'LeBron James' && lp[0].val === 8521, 'playoff career table');
+  const sp = G.Records.leaders(w, 'season', 'pts', 3, true); assert(sp[0].name === 'Michael Jordan' && sp[0].val === 759, 'single postseason table');
+  // chase: Durant's next all-time scoring mark, with a target above him and a positive gap
+  const kd = by('Kevin Durant'); const ch = G.Records.chase(w, kd.id, ['pts'])[0]; assert(ch && ch.target && ch.need > 0 && ch.rank > 1 && ch.games > 0, 'chase ' + JSON.stringify(ch));
+  const board = G.Records.chaseBoard(w, 10); assert(board.length >= 5 && board.every(c => c.target && c.rank <= 26), 'chase board');
+  // a simulated postseason fills the playoff single-game list
+  G.Game.startRegularSeason(w); let g = 0; while (w.phase !== 'draft' && g++ < 200) G.Game.advance(w, { until: 'playoffs-end' });
+  assert((w.records.gameP.pts || []).length >= 10 && w.records.gameP.pts.every(r => r.season === 2027), 'playoff game records');
+  // fictional league: invented past playoffs too
+  const f = G.Game.newGame({ seed: 's42f', userTid: 'BOS', mode: 'fictional' });
+  const fp = Object.values(f.players).filter(p => p.stats.some(s => s.playoffs)).length; assert(fp > 150, 'fictional playoff lines ' + fp);
+  assert(G.Records.leaders(f, 'career', 'pts', 5, true).length === 5, 'fictional playoff table');
+  return `Curry $62.6M→2029(PO) · LeBron PO 8,521 · KD next: ${ch.target.name} in ${ch.need} pts (${G.Records.etaText(ch)}) · board ${board.length}`;
+});
+
 for (const t of asyncTests) { const t0 = Date.now(); try { const info = await t.fn(); results.push({ name: t.name, ok: true, info: info || '', ms: Date.now() - t0 }); } catch (e) { results.push({ name: t.name, ok: false, info: e.message, ms: Date.now() - t0 }); } }
 
 test('FA process: interest → meeting (pitch fit, priorities revealed) → moratorium verbal deal → signing at day 6; withdrawal costs agency trust; reneging for a better offer', () => {
@@ -1623,8 +1656,9 @@ test('Waiver wire: in-season waivers last 2 days, worst record claims first (use
   const u = w.userTid;
   // free a roster spot for us
   while (G.CBA.rosterCounts(w, u).standard >= 15) { const q = w.teamRoster[u].map(id => w.players[id]).filter(x => x.contract.type !== 'twoway').sort((a, b) => G.CBA.salaryIn(a.contract, w.season) - G.CBA.salaryIn(b.contract, w.season))[0]; G.FA.waive(w, u, q.id, { noClaim: true }); }
-  const from = Object.keys(w.teams).find(t => t !== u);
-  const p = w.teamRoster[from].map(id => w.players[id]).filter(x => x.contract.type === 'vet' && G.CBA.salaryIn(x.contract, w.season) <= G.CBA.minSalary(w, x.yos || 0) * 1.05 + 1).concat(w.teamRoster[from].map(id => w.players[id]).filter(x => x.contract.type === 'min'))[0]
+  const atMin = x => x.contract.type !== 'twoway' && G.CBA.salaryIn(x.contract, w.season) <= G.CBA.minSalary(w, x.yos || 0) * 1.05 + 1;
+  const from = Object.keys(w.teams).find(t => t !== u && w.teamRoster[t].some(id => atMin(w.players[id]))) || Object.keys(w.teams).find(t => t !== u); // v0.42: a club with a minimum deal
+  const p = w.teamRoster[from].map(id => w.players[id]).filter(x => x.contract.type === 'vet' && G.CBA.salaryIn(x.contract, w.season) <= G.CBA.minSalary(w, x.yos || 0) * 1.05 + 1).concat(w.teamRoster[from].map(id => w.players[id]).filter(x => x.contract.type === 'min' && G.CBA.salaryIn(x.contract, w.season) <= G.CBA.minSalary(w, x.yos || 0) * 1.05 + 1))[0]
     || w.teamRoster[from].map(id => w.players[id]).filter(x => x.contract.type !== 'twoway').sort((a, b) => G.CBA.salaryIn(a.contract, w.season) - G.CBA.salaryIn(b.contract, w.season))[0];
   const r = G.FA.waive(w, from, p.id);
   assert(r.ok && p.status === 'waivers' && r.onWire === w.day + 2 && !w.freeAgents.includes(p.id), 'not on the wire');
@@ -1962,11 +1996,13 @@ test('Draft board (v0.34): GM reorders the big board (auto-pick follows it, AI b
   assert(a.length === G.Scouts.ensure(w, u).length && JSON.stringify(a) === JSON.stringify(b), 'opinions not one per scout / not deterministic');
   // spread: across the class, a 5-star on-region scout strays less from the club view than a 1-star off-region one
   const sc = G.Scouts.ensure(w, u); const save = sc.map(s => ({ ...s }));
-  const reg = G.Scouts.regionOf(p); sc[0].skill = 5; sc[0].assign = reg; sc[0].bias = 'none'; sc[1].skill = 1; sc[1].assign = reg === 'intl' ? 'ncaa' : 'intl'; sc[1].bias = 'none';
+  const regs = {}; for (const id of staff) { const r = G.Scouts.regionOf(w.players[id]); regs[r] = (regs[r] || 0) + 1; }
+  // v0.42: the class's main region (enough prospects to compare)
+  const reg = Object.keys(regs).sort((a, b) => regs[b] - regs[a])[0]; sc[0].skill = 5; sc[0].assign = reg; sc[0].bias = 'none'; sc[1].skill = 1; sc[1].assign = reg === 'intl' ? 'ncaa' : 'intl'; sc[1].bias = 'none';
   let d0 = 0, d1 = 0, n = 0;
-  for (const id of staff.slice(0, 60)) { const q = w.players[id]; if (G.Scouts.regionOf(q) !== reg) continue; const base = G.Scouting.obsPotential(w, u, q).est - G.Scouts.biasOf(w, u, q).pot; const o = G.Scouts.opinions(w, u, q); d0 += Math.abs(o[0].pot - base); d1 += Math.abs(o[1].pot - base); n++; }
+  for (const id of staff) { const q = w.players[id]; if (G.Scouts.regionOf(q) !== reg) continue; const base = G.Scouting.obsPotential(w, u, q).est - G.Scouts.biasOf(w, u, q).pot; const o = G.Scouts.opinions(w, u, q); d0 += Math.abs(o[0].pot - base); d1 += Math.abs(o[1].pot - base); n++; }
   sc.forEach((s, i) => Object.assign(s, save[i]));
-  assert(n >= 5 && d0 < d1 * 0.6, `spread not ordered: good ${(d0 / n).toFixed(2)} vs poor ${(d1 / n).toFixed(2)}`);
+  assert(n >= 5 && d0 < d1 * 0.6, `spread not ordered (n ${n}): good ${(d0 / n).toFixed(2)} vs poor ${(d1 / n).toFixed(2)}`);
   assert(a.every(o => typeof o.grade === 'string' && o.note), 'missing grade/note');
   return `moved #18 → #1, reset ok; mean |opinion − club view|: 5★ on-region ${(d0 / n).toFixed(1)} vs 1★ off-region ${(d1 / n).toFixed(1)} (n=${n})`;
 });
@@ -2180,12 +2216,12 @@ test('Career & ceremony (v0.40): Hall of Fame odds follow the induction rule (me
   return `MVP ${mvp.name} HOF ${Math.round(o.prob * 100)}% (proj ${o.projPts} pts, ${o.projHon} honours); runner-up ballots ${v.length}`;
 });
 
-test('Pre-game careers & records (v0.41): real careers match Basketball-Reference (LeBron 42,184 pts, 4 MVP, 4 rings), teams mapped, no RNG drawn; fictional past is deterministic with one MVP per past season and sane scoring; record book merges legends and live play', () => {
+test('Pre-game careers & records (v0.41): real careers match Basketball-Reference (LeBron 43,440 pts through 2025-26, 4 MVP, 4 rings), teams mapped, no RNG drawn; fictional past is deterministic with one MVP per past season and sane scoring; record book merges legends and live play', () => {
   const w = G.Game.newGame({ seed: 'pc41', userTid: 'BOS', mode: 'real' }), w0 = G.Game.newGame({ seed: 'pc41', userTid: 'BOS', mode: 'real', noHistory: true });
   G.syncRng(w); G.syncRng(w0); assert(JSON.stringify(w.rngState) === JSON.stringify(w0.rngState), 'history generation drew from the world RNG');
   const lb = Object.values(w.players).find(p => p.name === 'LeBron James');
-  const t = G.Dev.careerTotals(lb); assert(t.pts === 42184 && t.gp === 1562, 'LeBron totals ' + JSON.stringify(t));
-  assert(lb.awards.filter(a => a.award === 'MVP').length === 4 && lb.awards.filter(a => a.award === '파이널 MVP').length === 4 && JSON.stringify(lb.rings) === '[2012,2013,2016,2020]' && lb.allStars.length === 21, 'LeBron honours');
+  const t = G.Dev.careerTotals(lb); assert(t.pts === 43440 && t.gp === 1622, 'LeBron totals ' + JSON.stringify(t));
+  assert(lb.awards.filter(a => a.award === 'MVP').length === 4 && lb.awards.filter(a => a.award === '파이널 MVP').length === 4 && JSON.stringify(lb.rings) === '[2012,2013,2016,2020]' && lb.allStars.length === 22, 'LeBron honours');
   assert(lb.preVotes.some(v => v[0] === 2006 && v[1] === 'MVP' && v[2] === 2), 'vote finishes');
   for (const p of Object.values(w.players)) for (const s of p.stats) assert(s.season < w.season && (s.tid === null || w.teams[s.tid]), `bad pre row ${p.name} ${s.season} ${s.tid}`);
   const vets = Object.values(w.players).filter(p => p.tid && p.yos > 0), real = vets.filter(p => p.preCareer === 'real').length; assert(real / vets.length >= 0.95, `matched ${real}/${vets.length} rostered veterans`);

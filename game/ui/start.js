@@ -7,7 +7,7 @@
   const A = () => UI.art;
   const st = () => S.start;
   const MODES = [
-    { k: 'real', t: '단장 취임 · 실제 로스터', d: '2026년 2월 28일 기준 로스터·계약·픽으로 30개 구단 중 하나를 맡습니다.', tag: '추천' },
+    { k: 'real', t: '단장 취임 · 실제 로스터', d: '2026-27 개막 전 실제 로스터·연봉·선수 프로필로 30개 구단 중 하나를 맡습니다.', tag: '추천' },
     { k: 'fictional', t: '가상 리그', d: '모든 구단·선수가 가상입니다. 매번 다른 리그가 만들어집니다.' },
     { k: 'expansion', t: '확장팀 창단', d: '신생 구단 단장으로 확장 드래프트부터 로스터를 만듭니다.' },
     { k: 'scenario', t: '시나리오', d: '목표와 기한이 정해진 도전. 실패하면 경질됩니다.' },
@@ -56,7 +56,7 @@
       <div class="mode-grid">${MODES.map(m => `<button class="mode ${s.kind === m.k ? 'on' : ''}" data-a="st-kind" data-v="${m.k}">${m.tag ? `<span class="chip acc">${m.tag}</span>` : ''}<b>${m.t}</b><small>${m.d}</small></button>`).join('')}</div>
       <div class="st-opts"><div><div class="lbl">난이도</div><div class="seg">${[['easy', '쉬움'], ['normal', '보통'], ['hard', '어려움']].map(([v, l]) => `<button class="${s.difficulty === v ? 'on' : ''}" data-a="st-diff" data-v="${v}">${l}</button>`).join('')}</div></div>
         <label class="f">시뮬레이션 시드<input type="text" id="st-seed" data-bind="start.seed" data-lazy="1" value="${esc(s.seed)}" placeholder="비우면 무작위"></label></div>
-      ${s.kind === 'real' || s.kind === 'expansion' ? `<p class="note">실제 로스터 데이터는 이전 프로젝트 자료(2026-02-28 기준)이며 공식 데이터로 다시 검증하지 않았습니다. 능력치는 최근 3시즌 기록으로 산정했습니다.</p>` : ''}
+      ${s.kind === 'real' || s.kind === 'expansion' ? `<p class="note">로스터·연봉(연도별 실제 금액)·옵션·선수 프로필은 Basketball-Reference 자료(2026-12-05 수집)입니다. 미래 지명권 소유는 이전 자료(2026-02-28) 기준입니다. 능력치는 최근 3시즌 기록으로 산정했습니다.</p>` : ''}
       <div class="st-nav"><button class="btn" data-a="st-step" data-v="0">처음 화면</button><button class="btn pri" data-a="st-step" data-v="2" ${s.kind ? '' : 'disabled'}>다음 · 구단 고르기</button></div>`;
   }
   function teamCard(t, on) {

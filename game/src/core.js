@@ -2,7 +2,7 @@
 (function (G) {
   'use strict';
   let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
-  const VERSION = { game: '0.41.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.42.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -94,6 +94,7 @@
   function syncRng(world) { if (world._rng) world.rngState = world._rng.state(); }
 
   G.rngOf = rngOf; G.syncRng = syncRng;
+  G.START_SEASON = 2027; // v0.42: games start before 2026-27 (season label = ending year)
   G.VERSION = VERSION; G.RNG = RNG; G.hash01 = hash01; G.hashNormal = hashNormal;
   G.util = { tuning, TUNING_PRESET, clamp, round, sum, avg, deepClone, fmtM, seasonLabel, nextId, ledger, news };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

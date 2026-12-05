@@ -123,7 +123,8 @@
     const recentHon = (p.awards || []).filter(a => AWD.test(a.award) && seasons.includes(a.season)).length / Math.max(1, seasons.length);
     const projHon = +(honours + recentHon * fade(Math.min(left, 8)) * 0.8).toFixed(1);
     const score = Math.max(projPts / 20000, projHon / 4);
-    const prob = 1 / (1 + Math.exp(-(score - 1) * 7));
+    let prob = 1 / (1 + Math.exp(-(score - 1) * 7));
+    if (honours >= 4 || tot.pts >= 20000) prob = Math.max(prob, 0.99); // already meets the induction rule (v0.42 fix: was 50% with no career left)
     return { prob: +prob.toFixed(3), done: false, pts: tot.pts, honours, projPts, projHon, left: +left.toFixed(1), ppg: +ppg.toFixed(1) };
   }
 
