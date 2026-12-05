@@ -403,7 +403,7 @@
     const c = p.contract; if (!c || c.guaranteed === false) return null;
     const inSeason = ['regular', 'playin', 'playoffs'].includes(world.phase);
     const from = inSeason ? world.season + 1 : world.season;
-    const years = []; for (let s = Math.max(from, c.start); s <= c.end; s++) years.push(CBA.salaryIn(c, s));
+    const years = []; for (let s = Math.max(from, c.start); s <= c.end; s++) if (ngShare(world, c, s) === null) years.push(CBA.salaryIn(c, s));
     const N = years.length; if (!N) return null;
     const total = years.reduce((a, b) => a + b, 0), span = 2 * N + 1, per = Math.round(total / span);
     const plan = []; if (inSeason) plan.push({ season: world.season, amount: CBA.salaryIn(c, world.season), note: `${p.name} 웨이브` });
@@ -413,12 +413,22 @@
     for (const d of plan.filter(x => x.stretched)) { const existing = (t.deadMoney || []).filter(x => x.stretched && x.season === d.season).reduce((a, b) => a + b.amount, 0); if (existing + d.amount > CBA.rules(world, d.season).cap * 0.15) { error = `${d.season - 1}-${String(d.season).slice(2)} 시즌 스트레치 데드캡이 캡의 15%를 넘습니다.`; break; } }
     return { plan, total, span, per, error };
   }
+  // v0.42/0.43: non-guaranteed seasons from the real contract data (BBR payroll notes). A future non-guaranteed season
+  // costs nothing when waived; this season's becomes guaranteed on Jan 10 (game day 81 of 172) — before that only the
+  // days already paid count. Returns null for a guaranteed season, else the amount still owed.
+  const GUARANTEE_DAY = 81; // same league-wide date as G.Contracts.GUARANTEE_DAY (≈ Jan 10)
+  function ngShare(world, c, s) {
+    if (!c || !(c.notGuaranteed || []).includes(s)) return null;
+    if (s > world.season) return 0;
+    if (s === world.season && world.phase === 'regular' && world.day >= ((G.Contracts && G.Contracts.GUARANTEE_DAY) || GUARANTEE_DAY)) return null;
+    return world.phase === 'regular' && s === world.season ? Math.round(CBA.salaryIn(c, s) * clamp(world.day / 172, 0, 1)) : 0;
+  }
   function waive(world, tid, pid, opts = {}) {
     const p = world.players[pid];
     if (!p || p.tid !== tid) return { ok: false, error: '해당 구단 소속이 아닙니다.' };
     let dead = [];
     if (opts.stretch) { const sp = stretchPlan(world, tid, p); if (!sp) return { ok: false, error: '스트레치할 보장 잔액이 없습니다.' }; if (sp.error) return { ok: false, error: sp.error }; dead = sp.plan; }
-    else if (p.contract && p.contract.guaranteed !== false) for (let s = Math.max(world.season, p.contract.start); s <= p.contract.end; s++) { const a = CBA.salaryIn(p.contract, s); if (a > 0) dead.push({ season: s, amount: a, note: `${p.name} 웨이브` }); }
+    else if (p.contract && p.contract.guaranteed !== false) for (let s = Math.max(world.season, p.contract.start); s <= p.contract.end; s++) { const ng = ngShare(world, p.contract, s); const a = ng === null ? CBA.salaryIn(p.contract, s) : ng; if (a > 0) dead.push({ season: s, amount: a, note: `${p.name} 웨이브${ng !== null ? ' (비보장 연도, 일할 계산)' : ''}` }); }
     else if (p.contract && p.contract.type !== 'ten-day') { const accrued = world.phase === 'regular' && p.contract.start === world.season ? Math.round(CBA.salaryIn(p.contract, world.season) * clamp(world.day / 172, 0, 1)) : 0; const a = accrued + (p.contract.partial || 0); if (a > 0) dead.push({ season: world.season, amount: a, note: `${p.name} 웨이브 (비보장${p.contract.partial ? `, 부분보장 ${fmtM(p.contract.partial)}` : ''}${accrued ? ', 일할 계산' : ''})` }); }
     const t = world.teams[tid];
     t.deadMoney = (t.deadMoney || []).concat(dead);
@@ -563,5 +573,5 @@
     return { picks: out, value: v, need, ok: v >= need };
   }
 
-  G.FA = { FREEZE, freezeDays, frozen, moratoriumEnd, MORATORIUM, AGENCIES, PITCH, agencyOf, agencyName, agencyRel, bumpAgency, inMoratorium, priorities, pitchCredible, meetingBonus, expressInterest, holdMeeting, agreedFor, withdrawAgreement, finalizeAgreements, conclude, waiverClaim, signAndTrade, sntCompensation, stretchPlan, asking, desiredYears, makeOffer, utility, decide, sign, aiOffers, faDay, waive, offerExtension, applyExtensions, aiExtensions, userMatch, consensusOvr, signingSeason };
+  G.FA = { FREEZE, freezeDays, frozen, moratoriumEnd, MORATORIUM, AGENCIES, PITCH, agencyOf, agencyName, agencyRel, bumpAgency, inMoratorium, priorities, pitchCredible, meetingBonus, expressInterest, holdMeeting, agreedFor, withdrawAgreement, finalizeAgreements, conclude, waiverClaim, signAndTrade, sntCompensation, stretchPlan, asking, desiredYears, makeOffer, utility, decide, sign, aiOffers, faDay, waive, ngShare, GUARANTEE_DAY, offerExtension, applyExtensions, aiExtensions, userMatch, consensusOvr, signingSeason };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

@@ -180,6 +180,8 @@
           source: real ? 'real-stats' : src ? 'source-ratings' : 'estimated', estOvr: target, statBasis, tend: real ? real.tend : null, role: real ? { ...real.role, season: START } : null,
         });
         p.tid = t.tid; world.teamRoster[t.tid].push(p.id);
+        // v0.43: injuries from the real injury report that began before opening night (BBR, estimated days out)
+        if (pl.injury) p.injury = { part: pl.injury.part, days: pl.injury.days, estDays: pl.injury.days, severity: pl.injury.seasonOut || pl.injury.days > 90 ? 'major' : 'moderate', desc: `${pl.injury.label}${pl.injury.seasonOut ? ' · 시즌 아웃' : ''} (실제 부상 보고)`, since: { season: START, day: 0 }, source: true, real: true, report: pl.injury.note };
         // Injuries noted in source notes (e.g. "아킬레스 파열, 시즌 아웃")
         for (const n of (st.notes || [])) if (n.includes(pl.name) && /시즌 아웃|파열|수술|ACL/.test(n)) {
           p.injury = { part: /아킬레스/.test(n) ? 'achilles' : /ACL|무릎/.test(n) ? 'kneeL' : 'foot', days: 160, severity: 'major', desc: n.replace(pl.name, '').replace(/^[\s-–:]+/, '').slice(0, 40) || '시즌 아웃 부상', since: { season: START, day: 0 }, source: true };

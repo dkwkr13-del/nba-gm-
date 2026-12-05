@@ -324,8 +324,10 @@ test('Market: AI trade volume per regular season in 15–70 incl. auctions; inte
   const multi = tr.filter(e => e.teams.length > 2).length;
   const au = Object.values(w.auctions || {});
   assert(tr.length >= 15 && tr.length <= 70, `trades ${tr.length}`); // v0.24 balance: real NBA ≈ 40–60 trades a year incl. off-season (regular season only here)
-  assert(au.length >= 1, 'no auctions opened');
-  return `trades=${tr.length} (3-team ${multi}) auctions=${au.length} bids=[${au.map(a => a.bids.length).join(',')}] winners=[${au.map(a => a.winner || '유찰').join(',')}]`;
+  let au2 = au.length; // auctions are chance-driven (v0.43: injured stars are no longer shopped); one seed can miss — check a second season
+  if (!au2) { const w2 = newWorld('season-b'); startSeason(w2); while (w2.phase === 'regular' && w2.day <= w2.calendar.tradeDeadline) G.Game.advance(w2, { days: 10 }); au2 = Object.keys(w2.auctions || {}).length; }
+  assert(au2 >= 1, 'no auctions opened in two seasons');
+  return `trades=${tr.length} (3-team ${multi}) auctions=${au.length}${au.length ? '' : ` (2nd seed ${au2})`} bids=[${au.map(a => a.bids.length).join(',')}] winners=[${au.map(a => a.winner || '유찰').join(',')}]`;
 });
 
 function marketWorld(seed) { const w = newWorld(seed); startSeason(w); G.Game.advance(w, { days: 20 }); return w; }
@@ -1600,6 +1602,34 @@ test('2026-27 start (v0.42): real rosters/contracts/profiles from Basketball-Ref
   const fp = Object.values(f.players).filter(p => p.stats.some(s => s.playoffs)).length; assert(fp > 150, 'fictional playoff lines ' + fp);
   assert(G.Records.leaders(f, 'career', 'pts', 5, true).length === 5, 'fictional playoff table');
   return `Curry $62.6M→2029(PO) · LeBron PO 8,521 · KD next: ${ch.target.name} in ${ch.need} pts (${G.Records.etaText(ch)}) · board ${board.length}`;
+});
+
+test('Real starting state (v0.43): 2027 pick rights and protections (Tankathon), opening-night injuries (BBR report), non-guaranteed seasons cost no dead money when waived', () => {
+  const w = G.Game.newGame({ seed: 's43', userTid: 'BOS', mode: 'real' });
+  const by = n => Object.values(w.players).find(p => p.name === n);
+  const k1 = w.picks['K2027-1-NYK'], k2 = w.picks['K2027-1-MIA'];
+  assert(k1 && k1.owner === 'BKN' && !k1.protection, 'NYK 2027 1st should belong to BKN ' + JSON.stringify(k1));
+  assert(k2 && k2.owner === 'CHA' && k2.protection === 14, 'MIA 2027 1st → CHA, lottery protected ' + JSON.stringify(k2));
+  assert(Object.values(w.picks).filter(k => k.year === 2027).length === 60, '60 picks in 2027');
+  const vs = by('Henri Veesaar'), sh = by('Shaedon Sharpe');
+  assert(vs.injury && vs.injury.real && vs.injury.days >= 150 && vs.injury.severity === 'major', 'Veesaar ACL ' + JSON.stringify(vs.injury));
+  assert(sh.injury && sh.injury.days > 40 && sh.injury.days < 100, 'Sharpe meniscus');
+  const nInj = Object.values(w.players).filter(p => p.injury && p.injury.real).length; assert(nInj >= 8, 'opening-night injuries');
+  // future non-guaranteed season: waiving leaves no dead money for it
+  const dr = by('Duncan Robinson'); assert(dr.contract.notGuaranteed.includes(2028), 'Robinson 2027-28 not guaranteed');
+  const r1 = G.FA.waive(w, dr.tid, dr.id, { noClaim: true }); assert(r1.ok && r1.dead.length === 1 && r1.dead[0].season === 2027, 'dead money ' + JSON.stringify(r1.dead));
+  // this season's non-guaranteed salary: before Jan 10 only the days paid, after it the full amount
+  const ds = by('Dru Smith'); assert(ds.contract.notGuaranteed.includes(2027), 'Dru Smith 2026-27 not guaranteed');
+  G.Game.startRegularSeason(w); G.Game.advance(w, { days: 20 });
+  const sal = G.CBA.salaryIn(ds.contract, 2027), owed = G.FA.ngShare(w, ds.contract, 2027);
+  assert(owed > 0 && owed < sal * 0.2, `accrued share ${owed} of ${sal}`);
+  w.day = 90; assert(G.FA.ngShare(w, ds.contract, 2027) === null, 'guaranteed after Jan 10'); w.day = 20;
+  const r2 = G.FA.waive(w, ds.tid, ds.id, { noClaim: true }); assert(r2.ok && r2.dead.filter(d => d.season === 2027).reduce((a, d) => a + d.amount, 0) === owed, 'current-season dead money ' + JSON.stringify(r2.dead));
+  // the season plays through to a valid 2027 draft with these rights
+  let g = 0; while (w.phase !== 'draft' && g++ < 200) G.Game.advance(w, { until: 'playoffs-end' });
+  G.Game.advance(w, { until: 'event' }); let n = 0; while (w.phase === 'draft' && n++ < 20) G.Game.advance(w, { until: 'event' });
+  assert(G.Validate.full(w).ok, 'integrity after the 2027 draft');
+  return `NYK 1st → BKN, MIA 1st → CHA (Top-14); ${nInj} real injuries at start; Robinson waive dead ${(r1.dead[0].amount / 1e6).toFixed(1)}M (2027-28 free)`;
 });
 
 for (const t of asyncTests) { const t0 = Date.now(); try { const info = await t.fn(); results.push({ name: t.name, ok: true, info: info || '', ms: Date.now() - t0 }); } catch (e) { results.push({ name: t.name, ok: false, info: e.message, ms: Date.now() - t0 }); } }

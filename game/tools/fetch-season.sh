@@ -14,3 +14,8 @@ get leagues/NBA_2026_totals.html; get playoffs/
 for y in $(seq 2005 2025); do get "draft/NBA_$y.html"; done
 # rating inputs: 2026-27 to date (re-fetched) for tools/build-ratings.py
 for t in per_game advanced shooting per_poss; do rm -f "$out/leagues_NBA_2027_$t.html"; get "leagues/NBA_2027_$t.html"; done
+# v0.43: current injury report (BBR) and 2027 draft-pick ownership/protections (Tankathon team pages + full order)
+get friv/injuries.fcgi
+tk() { local f="$out/tk_$1.html"; [ -s "$f" ] || { curl -sL -m 30 -A "Mozilla/5.0" -o "$f" "https://www.tankathon.com/$1"; sleep 3; }; }
+tk full-draft
+for t in hawks celtics nets hornets bulls cavaliers mavericks nuggets pistons warriors rockets pacers clippers lakers grizzlies heat bucks timberwolves pelicans knicks thunder magic sixers suns blazers kings spurs raptors jazz wizards; do tk "$t"; done

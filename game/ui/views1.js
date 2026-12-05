@@ -349,7 +349,7 @@
     const statRows = lines.map(s => { const x = G.History.perGame(s); return `<tr><td>${seasonLabel(s.season)}${s.playoffs ? ' PO' : ''}</td><td>${UI.abbr(s.tid)}</td><td class="n">${s.gp}</td><td class="n">${s.gs}</td><td class="n">${x.min.toFixed(1)}</td><td class="n">${x.pts.toFixed(1)}</td><td class="n">${x.reb.toFixed(1)}</td><td class="n">${x.ast.toFixed(1)}</td><td class="n">${x.stl.toFixed(1)}</td><td class="n">${x.blk.toFixed(1)}</td><td class="n">${x.tov.toFixed(1)}</td><td class="n">${(x.fg * 100).toFixed(1)}</td><td class="n">${(x.tp * 100).toFixed(1)}</td><td class="n">${(x.ft * 100).toFixed(1)}</td><td class="n">${(x.ts * 100).toFixed(1)}</td><td class="n">${x.pm.toFixed(1)}</td></tr>`; }).join('');
     const tot = G.Dev.careerTotals(p);
     const c = p.contract;
-    const contractRows = c && !c.expired ? c.salaries.map((s, i) => { const yr = c.start + i; const o = (c.options || []).find(x => x.season === yr); return `<tr><td>${seasonLabel(yr)}</td><td class="n">${fmtM(s)}</td><td>${o ? o.kind + (o.result ? ` (${o.result === 'exercised' ? '행사' : '거부'})` : '') : ''}</td></tr>`; }).join('') : '';
+    const contractRows = c && !c.expired ? c.salaries.map((s, i) => { const yr = c.start + i; const o = (c.options || []).find(x => x.season === yr); return `<tr><td>${seasonLabel(yr)}</td><td class="n">${fmtM(s)}</td><td>${o ? o.kind + (o.result ? ` (${o.result === 'exercised' ? '행사' : '거부'})` : '') : ''}${(c.notGuaranteed || []).includes(yr) ? ` <span class="chip warn" title="방출하면 이 연도 연봉은 데드캡이 되지 않습니다(이번 시즌은 1월 10일 보장일 전까지 지급분만)">비보장</span>` : ''}</td></tr>`; }).join('') : '';
     const med = G.Scouting.medicalView(w, w.userTid, p);
     const mine = p.tid === w.userTid;
     const fa = p.status === 'fa';
