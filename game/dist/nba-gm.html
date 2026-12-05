@@ -2149,6 +2149,12 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
     // normalise to 240 minutes
     const tot = order.reduce((s, x) => s + x.target, 0);
     if (tot > 0) order.forEach(x => { x.target = x.target * (240 * 60) / tot; });
+    // v0.51: a short rotation (injuries) no longer pushes a starter past a real workload; the excess goes to the bench
+    const cap = (playoffs ? 42 : 38.5) * 60; let extra = 0;
+    for (const x of order) if (x.target > cap) { extra += x.target - cap; x.target = cap; }
+    const room = order.filter(x => x.target > 0 && x.target < cap);
+    const rs = room.reduce((t, x) => t + (cap - x.target), 0);
+    if (extra > 0 && rs > 0) room.forEach(x => { x.target += extra * (cap - x.target) / rs; });
     return { tid, coach, players: order, onFloor: order.slice(0, 5), pace: coach.pace, threeBias: coach.threeBias, scheme: coach.scheme, score: 0, teamFouls: 0, qScores: null, timeouts: 7, viol: null, adj: null, star: null, lastSubT: null, _agg: null, _aggFor: null, ctl: null };
   }
 
