@@ -550,6 +550,18 @@ td.name { font-weight: 500; }
 .awbar { display: inline-block; width: 70px; height: 6px; background: var(--line); border-radius: 3px; margin: 0 6px; overflow: hidden; } .awbar i { display: block; height: 100%; background: var(--accent); }
 .awt th { width: 48px; color: var(--muted); font-weight: 600; } .awt td { white-space: nowrap; } .awt td.mine { background: var(--accent-soft); }
 .grades { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+/* v0.40 career */
+.career { margin: 10px 0; } .career h4 { margin: 12px 0 6px; }
+.cc { margin: 8px 0 0; } .cc svg { width: 100%; height: auto; display: block; }
+.cc-bar { fill: var(--accent); opacity: .55; } .cc-line { fill: none; stroke: var(--fg); stroke-width: 1.8; } .cc-dot { fill: var(--surface); stroke: var(--fg); stroke-width: 1.5; } .cc-dot.aw { fill: var(--accent); stroke: var(--accent); }
+.cc-g { stroke: var(--line); stroke-width: 1; } .cc-t { font-size: 10px; fill: var(--muted); }
+.cc-k { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 8px; vertical-align: -1px; } .cc-k.bar { background: var(--accent); opacity: .55; } .cc-k.ln { height: 2px; background: var(--fg); vertical-align: 3px; }
+tr.win td { font-weight: 600; }
+.aw-tl { display: grid; gap: 4px; font-size: 12px; } .aw-tl > div { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; } .aw-tl b { min-width: 58px; }
+.awc.sealed { border-style: dashed; justify-content: center; min-height: 120px; } .awc-seal { font-size: 18px; font-weight: 700; color: var(--muted); }
+.stage { border-color: var(--accent); } .stage-h { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; } .stage-h h2 { margin: 4px 0; }
+.speech { border-top: 1px dashed var(--line); padding-top: 8px; display: grid; gap: 6px; font-size: 12px; } .speech .col { display: grid; gap: 4px; } .speech .btn { text-align: left; white-space: normal; height: auto; padding: 6px 8px; }
+.cer-call { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; border-color: var(--accent); } .cer-call > div:nth-child(2) { flex: 1; min-width: 200px; } .cer-call p { margin: 2px 0 0; }
 </style>
 <div id="root"><p style="padding:24px">불러오는 중…</p></div>
 <script src="app.js"></script>

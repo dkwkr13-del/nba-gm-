@@ -249,5 +249,22 @@
   }
   function open(w) { return box(w).interviews.find(x => x.status === 'open') || null; }
 
-  G.Press = { credibility, faFactor, EFF_KO, OUTLETS, box, apply, effText, request, answer, finish, replyHandler, article, fanPosts, fanMood, checkPledges, sync, open, TOPIC_KO };
+  // v0.40 award ceremony: when one of our players wins, the GM answers one question on stage. Once per award.
+  const SPEECH = [
+    { key: 'team', label: '"이 상은 팀 전체의 것입니다"', eff: { team: 2, media: 1 }, tone: 'pos', line: '단장은 수상의 공을 선수단 전체에 돌렸다.' },
+    { key: 'star', label: '"리그 최고의 선수가 우리 팀에 있다"', eff: { star: 6, fan: 2, team: -1 }, tone: 'pos', line: '단장은 수상자를 "리그 최고"라 부르며 치켜세웠다.' },
+    { key: 'ring', label: '"개인상은 시작일 뿐, 목표는 우승"', eff: { fan: 3, owner: 1, media: 1 }, tone: 'neu', line: '단장은 곧바로 우승을 다음 목표로 못 박았다.' },
+  ];
+  function awardSpeech(w, season, award, pid, key) {
+    const P = box(w), flag = `aw-${season}-${award}`;
+    if (P.flags[flag]) return { ok: false, error: '이미 답한 질문입니다.' };
+    const s = SPEECH.find(x => x.key === key); if (!s) return { ok: false, error: '알 수 없는 답변' };
+    const p = w.players[pid]; if (!p) return { ok: false, error: '선수 정보 없음' };
+    P.flags[flag] = key;
+    apply(w, s.eff, { starPid: pid });
+    article(w, { headline: `${p.name} ${award} 수상 — 단장 ${s.label}`, tone: s.tone, tid: w.userTid, body: [`${G.util.seasonLabel(season)} ${award} 시상식에서 ${s.line}`, effText ? `반응: ${effText(s.eff)}` : ''].filter(Boolean) });
+    return { ok: true, eff: s.eff, text: effText ? effText(s.eff) : '' };
+  }
+
+  G.Press = { SPEECH, awardSpeech, credibility, faFactor, EFF_KO, OUTLETS, box, apply, effText, request, answer, finish, replyHandler, article, fanPosts, fanMood, checkPledges, sync, open, TOPIC_KO };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

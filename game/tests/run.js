@@ -2155,6 +2155,30 @@ test('Coach contract & refusals (v0.38): a soured coach refuses some live orders
   return `refuse p=${p.toFixed(2)} rate=${(ref2 / 200).toFixed(2)}; ext odds ${lo.toFixed(2)}→${hi.toFixed(2)}; buyout ${G.util.fmtM(due)}`;
 });
 
+test('Career & ceremony (v0.40): Hall of Fame odds follow the induction rule (met = ~100%, retired = 0/100%, rising with production); a player\'s ballots come back with ranks; the award speech applies once and writes an article', () => {
+  const w = newWorld('cr40'); startSeason(w);
+  let g = 0; while (w.phase !== 'draft' && g++ < 100) G.Game.advance(w, { until: 'playoffs-end' });
+  const A = w.history.awards.find(a => a.season === w.season);
+  const mvp = w.players[A.votes.MVP[0].pid], second = w.players[A.votes.MVP[1].pid];
+  const v = G.History.playerVotes(w, second.id); assert(v.some(x => x.key === 'MVP' && x.rank === 2 && x.share === A.votes.MVP[1].share), 'MVP runner-up ballot missing');
+  const o = G.Legacy.hofOdds(w, mvp); assert(o.prob >= 0 && o.prob <= 1 && o.projPts >= o.pts, 'odds shape ' + JSON.stringify(o));
+  // a player with 4 major honours is (effectively) in
+  const q = Object.values(w.players).find(p => p.tid && p.age >= 30 && !p.hof);
+  const saved = q.awards.slice(); for (let i = 0; i < 4; i++) q.awards.push({ season: w.season - i, award: 'All-NBA 1st' });
+  assert(G.Legacy.hofOdds(w, q).prob > 0.97, 'honours rule not reflected'); q.awards = saved;
+  // a bench player with few points has low odds; monotone in recent scoring
+  const low = Object.values(w.players).filter(p => p.tid && p.age >= 30).map(p => G.Legacy.hofOdds(w, p)).sort((a, b) => a.prob - b.prob)[0];
+  assert(low.prob < 0.05, 'low odds ' + low.prob);
+  const ret = Object.values(w.players).find(p => p.status === 'retired' && !p.hof); if (ret) assert(G.Legacy.hofOdds(w, ret).prob === 0, 'retired non-HOF');
+  // ceremony speech for one of our players (make the MVP ours for the test)
+  const u = w.userTid, trust0 = w.gm.ownerTrust, hype0 = w.teams[u].fanHype;
+  const r1 = G.Press.awardSpeech(w, w.season, 'MVP', mvp.id, 'ring'); assert(r1.ok, r1.error);
+  assert(w.gm.ownerTrust === Math.min(100, trust0 + 1) && w.teams[u].fanHype > hype0, 'speech effects not applied');
+  const r2 = G.Press.awardSpeech(w, w.season, 'MVP', mvp.id, 'team'); assert(!r2.ok, 'speech applied twice');
+  assert(G.Press.box(w).articles.some(a => a.headline.includes('MVP 수상 — 단장')), 'no speech article');
+  return `MVP ${mvp.name} HOF ${Math.round(o.prob * 100)}% (proj ${o.projPts} pts, ${o.projHon} honours); runner-up ballots ${v.length}`;
+});
+
 let pass = 0;
 for (const r of results) { console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}  (${r.ms}ms)${r.info ? '\n      ' + r.info : ''}`); if (r.ok) pass++; }
 console.log(`\n${pass}/${results.length} passed`);

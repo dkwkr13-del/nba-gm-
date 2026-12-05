@@ -142,6 +142,14 @@
       body: [`${lbl} 시즌 ${x.award} 수상자로 ${x.name}이(가) 선정됐다.`, '구단은 "팀 전체가 함께 만든 상"이라며 기쁨을 감추지 않았다.'] });
   }
 
+  // v0.40: every ballot a player appeared on (top finishers kept in history.awards[].votes).
+  const VOTE_KO = { MVP: 'MVP', ROY: '신인왕', DPOY: '수비왕', '6MOY': '식스맨', MIP: '기량발전상' };
+  function playerVotes(world, pid) {
+    const out = [];
+    for (const a of world.history.awards) for (const k in (a.votes || {})) { const i = (a.votes[k] || []).findIndex(r => r.pid === pid); if (i >= 0 && VOTE_KO[k]) { const r = a.votes[k][i]; out.push({ season: a.season, key: k, award: VOTE_KO[k], rank: i + 1, pts: r.pts, first: r.first, share: r.share }); } }
+    return out.sort((a, b) => a.season - b.season || a.rank - b.rank);
+  }
+
   function finals(world) {
     const po = world.playoffs; if (!po || !po.champion) return;
     const f = po.rounds[3][0];
@@ -362,5 +370,5 @@
     return out;
   }
 
-  G.History = { review, MAJOR, milestones, MILESTONES, compact, realismReport, perGame, seasonLines, awards, finals, finances, archiveSeason, leaders, impact, avgAge, avgOvr, leaguePPG };
+  G.History = { playerVotes, VOTE_KO, review, MAJOR, milestones, MILESTONES, compact, realismReport, perGame, seasonLines, awards, finals, finances, archiveSeason, leaders, impact, avgAge, avgOvr, leaguePPG };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

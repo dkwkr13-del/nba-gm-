@@ -104,5 +104,28 @@
     t.fanHype = Math.min(1, (t.fanHype || 0.5) + 0.01); return '조촐하지만 의미 있는 행사였소. 팬 열기 +1%p';
   }
 
-  G.Legacy = { jersey, score, allStar, legacyWith, onRetire, toCoach, jerseyReply };
+  // v0.40 Hall of Fame odds. The induction rule (Dev.retire) is 20,000 career points or 4 All-NBA/MVP/Finals MVP
+  // honours. Project both forward from recent form over an expected remaining career, then squash to a probability.
+  function hofOdds(world, p) {
+    const AWD = /All-NBA|MVP|파이널 MVP/;
+    const tot = G.Dev.careerTotals(p), honours = (p.awards || []).filter(a => AWD.test(a.award)).length;
+    if (p.hof) return { prob: 1, done: true, pts: tot.pts, honours, projPts: tot.pts, projHon: honours };
+    if (p.status === 'retired') return { prob: 0, done: true, pts: tot.pts, honours, projPts: tot.pts, projHon: honours };
+    const reg = p.stats.filter(s => !s.playoffs);
+    const seasons = [...new Set(reg.map(s => s.season))].sort((a, b) => b - a).slice(0, 3);
+    let gp = 0, pts = 0; for (const s of reg) if (seasons.includes(s.season)) { gp += s.gp; pts += s.pts; }
+    const ppg = gp ? pts / gp : 0, gpPer = seasons.length ? Math.min(78, gp / seasons.length) : 0;
+    const ovr = G.Scouting.trueOvr ? G.Scouting.trueOvr(p) : 60;
+    const left = Math.max(0, Math.min(16, 34.5 - p.age)) * (ovr >= 72 ? 1 : ovr >= 65 ? 0.75 : 0.45);
+    // production fades: ~6% a year on average over what is left
+    const fade = n => { let f = 0; for (let i = 0; i < Math.floor(n); i++) f += Math.pow(0.94, i); return f + (n % 1) * Math.pow(0.94, Math.floor(n)); };
+    const projPts = Math.round(tot.pts + ppg * gpPer * fade(left));
+    const recentHon = (p.awards || []).filter(a => AWD.test(a.award) && seasons.includes(a.season)).length / Math.max(1, seasons.length);
+    const projHon = +(honours + recentHon * fade(Math.min(left, 8)) * 0.8).toFixed(1);
+    const score = Math.max(projPts / 20000, projHon / 4);
+    const prob = 1 / (1 + Math.exp(-(score - 1) * 7));
+    return { prob: +prob.toFixed(3), done: false, pts: tot.pts, honours, projPts, projHon, left: +left.toFixed(1), ppg: +ppg.toFixed(1) };
+  }
+
+  G.Legacy = { hofOdds, jersey, score, allStar, legacyWith, onRetire, toCoach, jerseyReply };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
