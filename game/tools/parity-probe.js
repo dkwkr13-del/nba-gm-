@@ -28,16 +28,18 @@ if (require.main === module) {
   for (const seed of SEEDS) {
     const w = G.Game.newGame({ seed, userTid: 'BOS', mode: 'real' });
     w.settings.autoDraftUser = true; w.settings.notify = { injuries: false, offers: false, owner: false, draft: false };
-    const champs = [], rank = [];
+    const champs = [], rank = [], series = [];
     for (let s = 0; s < SEASONS; s++) {
       G.AI.fillRoster(w, w.userTid, 14); G.AI.trimRoster(w, w.userTid, 15); G.Game.startRegularSeason(w);
       let g = 0; while (w.phase !== 'draft' && g++ < 200) { G.Game.advance(w, { until: 'playoffs-end' }); if (w.gm.fired && w.jobOffers) { G.Owner.takeJob(w, w.jobOffers[0]); G.AI.fillRoster(w, w.userTid, 14); } }
       const ch = w.history.champions[w.history.champions.length - 1].champion; champs.push(ch);
       rank.push(w.history.seasons[w.history.seasons.length - 1].standings.findIndex(x => x.tid === ch) + 1);
+      const st = w.history.seasons[w.history.seasons.length - 1].standings, pct = Object.fromEntries(st.map(x => [x.tid, x.w / (x.w + x.l)]));
+      if (w.playoffs && w.playoffs.rounds) w.playoffs.rounds.forEach(rd => rd.forEach(x => { if (!x.winner) return; const l = x.winner === x.hi ? x.lo : x.hi; series.push([Math.round((pct[x.winner] - pct[l]) * 820) / 10, x.w[0] + x.w[1]]); }));
       G.Game.advance(w, { until: 'event' }); while (w.phase === 'freeagency') G.Game.advance(w, { until: 'event' });
       if (w.gm.fired && w.jobOffers) G.Owner.takeJob(w, w.jobOffers[0]);
     }
-    m.results[seed] = { champs, champRecordRank: rank, ...titles(champs) };
+    m.results[seed] = { champs, champRecordRank: rank, series, ...titles(champs) }; // series: [record gap in wins (winner − loser, per 82), games]
     fs.writeFileSync(OUT, JSON.stringify(m)); console.log(seed, m.results[seed].distinct, champs.join(' '));
   }
   console.log(summary(m));

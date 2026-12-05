@@ -3,6 +3,7 @@
   'use strict';
   const { clamp } = G.util;
   const P = G.Players;
+  const HOME_EDGE = 0.008, SCORE_EFFECT = 0.0018, STRENGTH_EDGE = 0.0018; // v0.49 calibration (see createGame)
 
   const Q_SEC = 720, OT_SEC = 300;
 
@@ -122,7 +123,16 @@
     let gameTime = 0; // elapsed seconds
     const totalTime = 4 * Q_SEC;
 
-    const homeAdv = opts.neutral ? 0 : 0.011;
+    // v0.49 calibration against real 2023-25 results (BBR scores, tools/real-parity.py):
+    // - home edge 0.011 → 0.008: home margin +3.8 → ~+1.8 points (real +1.6~2.5).
+    // - score effects: the leading side eases off and the trailing side pushes (−/+0.0018 make chance per point of lead,
+    //   capped at ±0.05). Per-game margin noise 17.5 → ~13 points (real 12.5~13.7), as in real games.
+    // - score effects also squeeze real strength gaps, so the stronger rotation (minutes-weighted OVR) keeps a small
+    //   edge (0.0018 per OVR point): team margin spread stays ~5.3 (real 4.0~5.9) and records track strength
+    //   (first/second-half win% correlation ~0.73, real 0.63~0.79).
+    const homeAdv = opts.neutral ? 0 : HOME_EDGE;
+    const strOf = S => { let n = 0, d = 0; for (const x of S.players) { if (!x.target) continue; n += x.target * P.ovrOf(x.p.attrs); d += x.target; } return d ? n / d : 70; };
+    const talEdge = (strOf(H) - strOf(A)) * STRENGTH_EDGE;
 
     function addMinutes(sec) {
       for (const S of sides) for (const x of S.onFloor) { x.played += sec; x.s.min += sec; x.energy = Math.max(0.35, x.energy - sec * (0.00042 * (1.45 - x.sta / 100))); x.p.hidden.load += sec / 60 * 0.08; }
@@ -287,7 +297,7 @@
       foulP *= clamp(Math.pow(shooter.w.ftr / 0.26, 0.8), 0.45, 2.2);
       if (dbl) pMake -= 0.04; else if (D.adj === 'double' && kind === '3') pMake += 0.008; // help leaves shooters open
       if (O.adj === 'small' && kind === '3') pMake += 0.004;
-      pMake = clamp(pMake + ha + clutchAdj + siqAdj + (LT.off || 0) + (kind === '3' ? (LT.threeLine || 0) : 0), 0.12, 0.85); // league rules
+      pMake = clamp(pMake + ha + (oi === 0 ? talEdge : -talEdge) - clamp((O.score - D.score) * SCORE_EFFECT, -0.05, 0.05) + clutchAdj + siqAdj + (LT.off || 0) + (kind === '3' ? (LT.threeLine || 0) : 0), 0.12, 0.85); // league rules
       const fouled = rng.chance(foulP);
       if (fouled) {
         const f = kind === 'rim' && rng.chance(0.5) ? agg(D).bestIntD : matchup;
