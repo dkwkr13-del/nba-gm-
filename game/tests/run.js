@@ -1938,6 +1938,27 @@ test('Fantasy-draft start (v0.56 new-game option): every standard contract goes 
   return `${Object.values(w.teamRoster).reduce((a, x) => a + x.length, 0)} players drafted/kept, ${w.freeAgents.length} FAs, season opened`;
 });
 
+test('Fantasy draft board (v0.58): position needs count the user roster, the mock order matches what the clubs before us value, picks-before and apron room are consistent', () => {
+  const w = G.Game.newGame({ seed: 't58a', userTid: 'BOS', mode: 'real', startRoster: 'fantasy' });
+  G.Franchise.step(w); const sd = w.specialDraft; assert(sd && sd.order[sd.cursor] === 'BOS', 'not our turn');
+  const b = G.Franchise.board(w);
+  assert(G.Franchise.board(w) === b, 'board not cached for the same cursor');
+  assert(Object.keys(b.need).every(k => b.need[k] === Math.max(0, b.target[k] - b.have[k])), 'needs inconsistent');
+  const between = sd.order.slice(sd.cursor + 1, b.nextMine).filter(t => t !== 'BOS').length; assert(b.picksBefore === between, 'picks before ' + b.picksBefore + ' vs ' + between);
+  const ranks = Object.values(b.mock).sort((x, y) => x - y); assert(ranks.length === G.Franchise.options(w).length && ranks[0] === 1 && ranks[ranks.length - 1] === ranks.length, 'mock ranks not 1..n');
+  assert(Math.abs(b.room - (b.apron2 - G.CBA.payroll(w, 'BOS', sd.salarySeason))) < 1, 'room');
+  // take a center: the C need drops by one and the board moves on
+  const c = G.Franchise.options(w).find(x => G.Franchise.posGroup(x.p.pos) === 'C'); const n0 = b.need.C;
+  assert(G.Franchise.userPick(w, c.p.id).ok, 'pick failed');
+  const K = b.picksBefore, top = new Set(Object.entries(b.mock).filter(([, k]) => k <= K).map(([id]) => id)), n1 = sd.picks.length;
+  G.Franchise.step(w); const b2 = G.Franchise.board(w);
+  assert(b2 !== b && b2.need.C === Math.max(0, n0 - 1), 'C need after pick ' + b2.need.C);
+  const taken = sd.picks.slice(n1).filter(x => !x.pass).slice(0, K).map(x => x.pid), hit = taken.filter(id => top.has(id)).length;
+  assert(hit >= K * 0.35, `mock top-${K} caught only ${hit}`);
+  assert(G.Franchise.posGroup('PF-C') === 'F' && G.Franchise.posGroup('C') === 'C' && G.Franchise.posGroup('SG') === 'G', 'posGroup');
+  return `needs G${b.need.G}/F${b.need.F}/C${b.need.C}, ${K} picks before our next, mock caught ${hit}/${K}`;
+});
+
 test('Summer league & overseas (v0.56): summer games give plausible lines and sharpen every club\'s estimate of the rookies; departures fill tiers with import limits; deals that end send NBA-level players back to free agency', () => {
   const w = G.Game.newGame({ seed: 't56e', userTid: 'BOS', mode: 'real' });
   const rook = Object.values(w.players).find(p => p.status === 'active' && (p.yos || 0) === 0 && p.tid && p.tid !== 'DET');

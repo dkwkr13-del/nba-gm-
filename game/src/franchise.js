@@ -104,6 +104,34 @@
     news(world, `[판타지 드래프트] 종료 — ${sd.picks.filter(x => !x.pass).length}명 지명, ${n}명은 FA 시장으로.`, { tag: 'league', important: true });
   }
 
+  // ------------------------------------------------------------ draft board for the user's picks (v0.58)
+  // Position needs (G/F/C against a 5/6/3 split of 15), payroll room under the second apron, picks until our next turn,
+  // and a mock order: how the clubs picking before us would rank the pool (each of those clubs' own observed valuation, averaged; as aiChoice
+  // ranks it, without its random tie-break). Cached per draft cursor, outside the save.
+  const POS_TARGET = { G: 5, F: 6, C: 3 };
+  function posGroup(pos) { const p = String(pos || '').split(/[-\/]/)[0]; return p === 'C' ? 'C' : (p === 'PF' || p === 'SF') ? 'F' : 'G'; }
+  const boardCache = new WeakMap();
+  function board(world) {
+    const sd = world.specialDraft; if (!sd || sd.done) return null;
+    const hit = boardCache.get(sd); if (hit && hit.cursor === sd.cursor && hit.n === sd.picks.length) return hit.data;
+    const u = world.userTid, r = G.CBA.rules(world, sd.salarySeason);
+    const mine = world.teamRoster[u].map(id => world.players[id]).filter(p => p && p.contract && p.contract.type !== 'twoway');
+    const have = { G: 0, F: 0, C: 0 }; for (const p of mine) have[posGroup(p.pos)]++;
+    const need = {}; for (const k of Object.keys(POS_TARGET)) need[k] = Math.max(0, POS_TARGET[k] - have[k]);
+    const start = sd.order[sd.cursor] === u ? sd.cursor + 1 : sd.cursor;
+    let nextMine = -1; for (let i = start; i < sd.order.length; i++) if (sd.order[i] === u) { nextMine = i; break; }
+    const before = nextMine < 0 ? [] : sd.order.slice(start, nextMine).filter(t => t !== u && world.teams[t]);
+    const raters = [...new Set(before)];
+    const cands = candidates(world, sd);
+    const score = x => { const sal = G.CBA.salaryIn(x.p.contract, sd.salarySeason); const vs = raters.length ? raters : [u]; return vs.reduce((a, t) => a + G.Value.playerValue(world, t, x.p) - (sal / 1e6) * 0.004, 0) / vs.length; };
+    const ranked = (G.Value.batch ? G.Value.batch(() => cands.map(x => ({ id: x.p.id, v: score(x) }))) : cands.map(x => ({ id: x.p.id, v: score(x) }))).sort((a, b) => b.v - a.v);
+    const mock = {}; ranked.forEach((x, i) => { mock[x.id] = i + 1; });
+    const pay = G.CBA.payroll(world, u, sd.salarySeason);
+    const data = { have, need, target: POS_TARGET, picksBefore: before.length, nextMine, raters, mock, payroll: pay, apron2: r.apron2, room: r.apron2 - pay, cap: r.cap };
+    boardCache.set(sd, { cursor: sd.cursor, n: sd.picks.length, data });
+    return data;
+  }
+
   // candidates the user can actually take (v0.42: real payrolls run high, so picks past the second apron are left out)
   function options(world) {
     const sd = world.specialDraft; if (!sd || sd.done) return [];
@@ -297,5 +325,5 @@
     return tid;
   }
 
-  G.Franchise = { startFantasy, KIND_KO, createDraft, step, userTurn, userPick, userPass, options, candidates, ARENAS, makeArena, ensureArenas, attendance, arenaSeason, arenaChoice, arenaDistress, brandScene, brandChoice, daily, exhibitions, startAsExpansion };
+  G.Franchise = { board, posGroup, startFantasy, KIND_KO, createDraft, step, userTurn, userPick, userPass, options, candidates, ARENAS, makeArena, ensureArenas, attendance, arenaSeason, arenaChoice, arenaDistress, brandScene, brandChoice, daily, exhibitions, startAsExpansion };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
