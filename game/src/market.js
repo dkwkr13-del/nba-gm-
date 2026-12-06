@@ -181,23 +181,33 @@
     if (trade.teams.length !== 2 || payer === world.userTid) return null;
     const r = CBA.rules(world), maxStd = CBA.maxStandard(world);
     const rep = CBA.validateTrade(world, trade).report[payer]; if (!rep || rep.post <= r.tax) return null;
+    // v0.57: at most one dump leg per club per season (three in one season let a champion keep its core under the tax)
+    if (world.ledger.some(e => e.kind === 'trade' && e.season === world.season && e.dumpBy === payer)) return null;
     const over = rep.post - r.tax;
     const cands = world.teamRoster[payer].map(id => world.players[id]).filter(p => !trade.dest[p.id] && p.contract.type !== 'twoway' && !p.reservedBy && !(p.acquiredSeason === world.season && world.day - (p.acquiredDay || 0) < 60))
       .map(p => ({ p, sal: CBA.salaryIn(p.contract, world.season), v: G.Value.playerValue(world, payer, p) }))
       .filter(c => c.sal >= 2e6 && c.sal <= over + 15e6 && c.v < 0.05).sort((a, b) => a.v - b.v).slice(0, 3); // v0.57: wider search (3 contracts, 6 third teams)
     if (!cands.length) return null;
     const absorb = t => Math.max(r.cap - CBA.payroll(world, t), CBA.payroll(world, t) <= r.apron1 - 3e6 ? CBA.tpeList(world, t).reduce((m, x) => Math.max(m, x.amount), 0) : 0);
+    // v0.57: in season almost nobody has cap room, so a third team under the tax line may also take the contract by
+    // sending back a cheaper one (half to 85% of the salary — inside the over-cap matching rules); the payer still saves.
+    const backFor = (C, c) => world.teamRoster[C].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway' && !p.reservedBy && !(p.acquiredSeason === world.season && world.day - (p.acquiredDay || 0) < 60))
+      .map(p => ({ p, sal: CBA.salaryIn(p.contract, world.season) })).filter(x => x.sal >= c.sal * 0.5 && x.sal <= c.sal * 0.85 && G.Value.playerValue(world, C, x.p) < 0.04)
+      .sort((a, b) => a.sal - b.sal)[0];
     for (const c of cands) {
-      const thirds = Object.keys(world.teams).filter(t => !trade.teams.includes(t) && t !== world.userTid && absorb(t) >= c.sal && CBA.rosterCounts(world, t).standard < maxStd).sort((a, b) => absorb(b) - absorb(a)).slice(0, 6);
-      for (const C of thirds) {
+      const roomT = Object.keys(world.teams).filter(t => !trade.teams.includes(t) && t !== world.userTid && absorb(t) >= c.sal && CBA.rosterCounts(world, t).standard < maxStd).sort((a, b) => absorb(b) - absorb(a)).slice(0, 6).map(C => ({ C, back: null }));
+      const swapT = roomT.length ? [] : Object.keys(world.teams).filter(t => !trade.teams.includes(t) && t !== world.userTid && CBA.payroll(world, t) + c.sal * 0.5 <= r.tax - 1e6)
+        .sort((a, b) => CBA.payroll(world, a) - CBA.payroll(world, b)).map(C => ({ C, back: backFor(C, c) })).filter(x => x.back).slice(0, 6);
+      for (const { C, back } of roomT.concat(swapT)) {
         const t = T.newTrade(world, trade.teams.concat([C]), trade.initiator);
         for (const from of trade.teams) { for (const id of trade.assets[from].players) T.addAsset(world, t, from, 'player', id, trade.dest[id]); for (const id of trade.assets[from].picks) T.addAsset(world, t, from, 'pick', id, trade.dest[id]); }
         T.addAsset(world, t, payer, 'player', c.p.id, C);
+        if (back) T.addAsset(world, t, C, 'player', back.p.id, payer);
         const seconds = Object.values(world.picks).filter(k => k.owner === payer && !k.used && !k.reservedBy && k.round === 2 && k.year >= world.season && k.year <= world.season + 7 && !t.dest[k.id]).sort((a, b) => a.year - b.year);
         for (let i = 0; i < 3 && !T.aiDecision(world, t, C).accept; i++) { const k = seconds.shift(); if (!k) break; T.addAsset(world, t, payer, 'pick', k.id, C); }
         if (!T.aiDecision(world, t, C).accept) { const k = Object.values(world.picks).filter(k => k.owner === payer && !k.used && !k.reservedBy && k.round === 1 && k.year >= world.season + 4 && k.year <= world.season + 7 && !t.dest[k.id]).sort((a, b) => b.year - a.year)[0]; if (k) T.addAsset(world, t, payer, 'pick', k.id, C); }
         const ok = CBA.validateTrade(world, t).ok && t.teams.every(x => T.aiDecision(world, t, x).accept || (x === payer && T.evaluate(world, t, x).delta > T.evaluate(world, trade, x).delta));
-        if (ok) { t.brokeredBy = C; t.history.push({ day: world.day, actor: C, action: 'broker', note: `${world.teams[payer].abbr}의 사치세 절감 계약을 ${world.teams[C].abbr}가 흡수(3구단)` }); return t; }
+        if (ok) { t.brokeredBy = C; t.dumpBy = payer; t.history.push({ day: world.day, actor: C, action: 'broker', note: `${world.teams[payer].abbr}의 사치세 절감 계약을 ${world.teams[C].abbr}가 흡수(3구단)` }); return t; }
         delete world.trades[t.id];
       }
     }

@@ -320,7 +320,7 @@
     const summary = t.teams.map(tid => `${world.teams[tid].abbr} 획득: ${Object.keys(t.dest).filter(id => t.dest[id] === tid).map(id => assetName(world, id)).join(', ') || '없음'}`).join(' | ');
     t.cbaNotes = cbaNotes;
     const summaryFull = summary + (cbaNotes.length ? ` [${cbaNotes.join(', ')}]` : '');
-    ledger(world, 'trade', { trade: t.id, teams: t.teams, assets: deepClone(t.assets), dest: { ...t.dest }, summary, cbaNotes });
+    ledger(world, 'trade', { trade: t.id, ...(t.dumpBy ? { dumpBy: t.dumpBy } : {}), teams: t.teams, assets: deepClone(t.assets), dest: { ...t.dest }, summary, cbaNotes });
     world.history.transactions.push({ season: world.season, day: world.day, kind: 'trade', summary, teams: t.teams });
     news(world, `트레이드 확정 — ${summaryFull}`, { teams: t.teams, tag: 'trade', important: t.teams.includes(world.userTid) });
     for (const a of t.teams) for (const b of t.teams) if (a !== b) world.teams[a].relations[b] = clamp((world.teams[a].relations[b] || 0) + 1, -5, 5);
@@ -352,6 +352,12 @@
     if (ids.length > 400) for (const id of ids.slice(0, ids.length - 300)) if (!['agreed', 'countered', 'awaiting-user', 'bid'].includes(world.trades[id].status)) delete world.trades[id];
   }
 
+  // v0.56: tax-weary contenders sell too — v0.57: only off-season or while losing (in season they kept selling the
+  // league's best record before the playoffs: champion had the best record 41% → 29%; without fatigue 46%, real 43%)
+  function aiSellers(world, tids) {
+    const winning = t => { if (world.phase !== 'regular') return false; const st = world.standingsCache && world.standingsCache[t]; return !!st && st.w >= st.l; };
+    return tids.filter(t => world.teams[t].strategy !== 'contend' || (CBA.payroll(world, t) > CBA.rules(world).tax && CBA.taxFatigue(world, t) < 0.7 && !winning(t)));
+  }
   // ---- AI ↔ AI market (candidate filter → value/fit → legality; bounded search)
   function aiMarket(world, attempts = 1) { return G.Value.batch ? G.Value.batch(() => aiMarketRaw(world, attempts)) : aiMarketRaw(world, attempts); }
   function aiMarketRaw(world, attempts = 1) {
@@ -361,7 +367,7 @@
     for (let a = 0; a < attempts; a++) {
       const risk = t => (G.GMNet ? G.GMNet.style(world, t).risk : 0.5);
       const buyers = tids.filter(t => world.teams[t].strategy === 'contend' || (world.teams[t].strategy === 'retool' && rng.chance(0.35 * (0.6 + 0.8 * risk(t)))));
-      const sellers = tids.filter(t => world.teams[t].strategy !== 'contend' || (CBA.payroll(world, t) > CBA.rules(world).tax && CBA.taxFatigue(world, t) < 0.7)); // v0.56: tax-weary contenders sell too
+      const sellers = aiSellers(world, tids);
       if (!buyers.length || !sellers.length) return done;
       // GM style decides who picks up the phone: aggressive GMs initiate more, conservative ones less (same number of attempts league-wide)
       const buyer = rng.weighted(buyers, t => 0.4 + risk(t)), sellPool = sellers.filter(s => s !== buyer);
@@ -480,5 +486,5 @@
     return t;
   }
 
-  G.Trade = { setPickTerms, swapValue, swapId, swapParts, newTrade, addAsset, removeAsset, evaluate, aiDecision, proposeTrade, counterOffer, userAccept, userReject, finalize, execute, tickNegotiations, aiMarket, buildPackage, aiOfferToUser, assetName, reserve, feedback, MARGIN };
+  G.Trade = { aiSellers, setPickTerms, swapValue, swapId, swapParts, newTrade, addAsset, removeAsset, evaluate, aiDecision, proposeTrade, counterOffer, userAccept, userReject, finalize, execute, tickNegotiations, aiMarket, buildPackage, aiOfferToUser, assetName, reserve, feedback, MARGIN };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
