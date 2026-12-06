@@ -189,7 +189,7 @@
     for (const S of sides) if (tired[S.tid]) for (const x of S.players) x.energy = 1 - B2B_ENERGY;
     const b2bEdge = ((tired[homeTid] ? 1 : 0) - (tired[awayTid] ? 1 : 0)) * -B2B_EDGE;
     const strOf = S => { let n = 0, d = 0; for (const x of S.players) { if (!x.target) continue; n += x.target * P.ovrOf(x.p.attrs); d += x.target; } return d ? n / d : 70; };
-    const talEdge = (strOf(H) - strOf(A)) * STRENGTH_EDGE;
+    const talEdge = (strOf(H) - strOf(A)) * STRENGTH_EDGE * (opts.playoffs ? (globalThis.__POS ?? 1) : 1);
     const chemEdge = chemistryEdge(world, homeTid, awayTid, opts);
 
     function addMinutes(sec) {
