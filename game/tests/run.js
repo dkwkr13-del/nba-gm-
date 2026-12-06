@@ -1777,12 +1777,15 @@ test('Match engine depth (v0.50): real-length schedule with real back-to-back co
   return `B2B ${(b2b / 30).toFixed(1)}/team over ${w.calendar.regDays} days; B2B effect ${eff.toFixed(2)} pts; per team pts ${pg('pts').toFixed(1)}, FG% ${(tot.fgm / tot.fga * 100).toFixed(1)}, 3P% ${(tot.tpm / tot.tpa * 100).toFixed(1)}, DRB ${pg('drb').toFixed(1)}, poss ${poss.toFixed(1)}`;
 });
 
+// engine-mechanism tests replay many games on one world: injuries would pile up and change the rotations under test
+function heal(w) { for (const p of Object.values(w.players)) if (p.injury) p.injury = null; }
+
 test('Half-court play (v0.51): pick-and-roll whose payoff follows the defensive scheme (a trap frees the roller, a drop concedes the pull-up), assisted shots are open looks, spacing; broadcast shows fast breaks, intentional fouls and clutch team rebounds', () => {
   const w = G.Game.newGame({ seed: 's51', userTid: 'BOS', mode: 'real' }); G.AI.fillRoster(w, w.userTid, 14); G.AI.trimRoster(w, w.userTid, 15);
   G.Game.startRegularSeason(w);
   const ts = Object.keys(w.teams), D = 'MIA', co = w.coaches[w.teams[D].coachId];
   // bigs' points against a trapping defence vs a drop defence (same opponents, same seeds)
-  const bigPts = scheme => { co.scheme = scheme; let b = 0, all = 0; for (let i = 0; i < 120; i++) { const o = ts[i % 30]; if (o === D) continue; const g = G.Match.simGame(w, o, D, { gid: 'S' + i, tired: {} }); for (const r of g.box[0]) { const p = w.players[r.pid]; all += r.pts; if (/C/.test(p.pos)) b += r.pts; } } return b / all; };
+  const bigPts = scheme => { co.scheme = scheme; let b = 0, all = 0; for (let i = 0; i < 900; i++) { const o = ts[i % 30]; if (o === D) continue; const g = G.Match.simGame(w, o, D, { gid: 'S' + i, tired: {} }); heal(w); for (const r of g.box[0]) { const p = w.players[r.pid]; all += r.pts; if (/C/.test(p.pos)) b += r.pts; } } return b / all; };
   const drop = bigPts('drop'), trap = bigPts('aggressive');
   assert(trap > drop, `centres score more against a trap: drop ${drop.toFixed(3)} trap ${trap.toFixed(3)}`);
   let ast = 0, fgm = 0; const kinds = {};
@@ -1809,7 +1812,7 @@ test('Long-run balance (v0.52): a team never sells a player below 70% of what a 
   assert(c.mean > 0.5 && c.mean < 0.9 && Object.values(c.map).every(v => v >= 0 && v <= 1), 'continuity ' + c.mean.toFixed(2));
   const hi = Object.keys(c.map).sort((a, b) => c.map[b] - c.map[a])[0], lo = Object.keys(c.map).sort((a, b) => c.map[a] - c.map[b])[0];
   G.Game.startRegularSeason(w);
-  let d = 0, n = 0; for (let i = 0; i < 200; i++) { const g1 = G.Match.simGame(w, hi, lo, { gid: 'C' + i, tired: {} }), g0 = G.Match.simGame(w, hi, lo, { gid: 'C' + i, tired: {}, noChem: true }); d += (g1.hs - g1.as) - (g0.hs - g0.as); n++; }
+  let d = 0, n = 0; for (let i = 0; i < 400; i++) { const g1 = G.Match.simGame(w, hi, lo, { gid: 'C' + i, tired: {} }); heal(w); const g0 = G.Match.simGame(w, hi, lo, { gid: 'C' + i, tired: {}, noChem: true }); heal(w); d += (g1.hs - g1.as) - (g0.hs - g0.as); n++; }
   assert(d / n > 0.2 && d / n < 3, `continuity edge ${hi} ${(c.map[hi] * 100).toFixed(0)}% vs ${lo} ${(c.map[lo] * 100).toFixed(0)}%: ${(d / n).toFixed(2)} pts`);
   // playoff home court (real 2016-25 playoffs: home 60.8%, +4.8): same games at home vs neutral, playoffs vs regular season
   const ts = Object.keys(w.teams); const edge = po => { let x = 0, k = 0; for (let i = 0; i < 900; i++) { const a = ts[i % 30], b = ts[(i * 7 + 3) % 30]; if (a === b) continue; const h = G.Match.simGame(w, a, b, { gid: 'H' + i, tired: {}, playoffs: po }), n0 = G.Match.simGame(w, a, b, { gid: 'H' + i, tired: {}, playoffs: po, neutral: true }); x += (h.hs - h.as) - (n0.hs - n0.as); k++; } return x / k; };
@@ -1826,6 +1829,32 @@ test('Playoff strength (v0.53): on a neutral floor a stronger rotation wins by m
   const reg = m(false), po = m(true);
   assert(po > reg + 0.5, `stronger side's margin regular ${reg.toFixed(2)} vs playoffs ${po.toFixed(2)}`);
   return `stronger side margin (4 pairs × 150, neutral): regular ${reg.toFixed(2)}, playoffs ${po.toFixed(2)}`;
+});
+
+test('Free-agent market (v0.54): a roster fill gives a minimum deal only to a player who would take one, an unsigned player keeps lowering his price in season, and a guaranteed contract is cut by on-court value', () => {
+  const w = G.Game.newGame({ seed: 's54', userTid: 'BOS', mode: 'real' }); G.AI.fillRoster(w, w.userTid, 14); G.AI.trimRoster(w, w.userTid, 15); G.Game.startRegularSeason(w);
+  const ovr = p => G.Players.ovrOf(p.attrs);
+  // a good player released into free agency asks far more than the minimum
+  const star = Object.values(w.players).filter(p => p.tid && p.tid !== w.userTid && ovr(p) >= 80 && p.contract && p.contract.type === 'vet').sort((a, b) => ovr(b) - ovr(a))[5];
+  const from = star.tid; G.FA.waive(w, from, star.id); if (G.Waivers) G.Waivers.resolve(w, true);
+  if (star.status === 'fa') {
+    const mn = G.CBA.minSalary(w, star.yos || 0, w.season);
+    assert(G.FA.asking(w, star) > mn * 1.3, 'ask near minimum: ' + G.FA.asking(w, star));
+    const thin = Object.keys(w.teams).find(t => t !== w.userTid && t !== from);
+    while (G.CBA.rosterCounts(w, thin).standard > 12) { const id = w.teamRoster[thin].find(x => w.players[x].contract.type !== 'twoway'); G.FA.waive(w, thin, id); }
+    G.AI.fillRoster(w, thin, 13);
+    assert(star.tid !== thin, star.name + ' signed at the minimum by a roster fill');
+    const a0 = G.FA.asking(w, star); w.day = 45; const a1 = G.FA.asking(w, star); w.day = 70; const a2 = G.FA.asking(w, star);
+    assert(a1 < a0 * 0.4 && a2 <= mn * 1.01, `in-season ask ${a0} → ${a1} → ${a2}`);
+    w.day = 0;
+  }
+  // trimming by on-court value: an overpaid regular is kept over a cheap end-of-bench player
+  const tid = Object.keys(w.teams).find(t => t !== w.userTid);
+  const top = w.teamRoster[tid].map(id => w.players[id]).sort((a, b) => ovr(b) - ovr(a))[2];
+  top.contract.salaries = top.contract.salaries.map(x => Math.max(x, 50e6));
+  const fa = w.freeAgents.map(id => w.players[id]).filter(p => p.status === 'fa' && ovr(p) < 60)[0];
+  if (fa && G.CBA.rosterCounts(w, tid).standard >= 15) { fa.tid = tid; fa.status = 'active'; fa.contract = { start: w.season, end: w.season, salaries: [1.2e6], type: 'min', options: [] }; w.teamRoster[tid].push(fa.id); w.freeAgents = w.freeAgents.filter(x => x !== fa.id); G.AI.trimRoster(w, tid, 15); assert(top.tid === tid, top.name + ' (OVR ' + ovr(top) + ', overpaid) was the one cut'); }
+  return `released ${star.name} OVR ${ovr(star)}: not filled at the minimum; ask falls in season; overpaid starter kept at roster trim`;
 });
 
 for (const t of asyncTests) { const t0 = Date.now(); try { const info = await t.fn(); results.push({ name: t.name, ok: true, info: info || '', ms: Date.now() - t0 }); } catch (e) { results.push({ name: t.name, ok: false, info: e.message, ms: Date.now() - t0 }); } }

@@ -159,6 +159,9 @@
     if (p.rings && p.rings.includes(season - 1)) a *= 1.07; // champions' market leverage
     const days = world.phase === 'freeagency' ? world.faDay || 0 : 30;
     a *= clamp(1 - Math.max(0, days - 3) * 0.012, 0.65, 1);
+    // v0.54: a free agent still unsigned once the season is under way keeps lowering his price, down to a minimum deal in
+    // about two months (how unsigned veterans end up on in-season minimum contracts)
+    if (world.phase === 'regular' && season === world.season) a *= clamp(1 - (world.day || 0) / 60, 0, 1);
     const yos = p.yos || 0;
     return Math.round(clamp(a, CBA.minSalary(world, yos, season), CBA.maxSalary(world, yos, season)));
   }
@@ -361,7 +364,7 @@
         const fair = G.Value.marketSalary(world, obs, p.age, season);
         const surplus = (fair - ask) / r.cap + (t.strategy === 'contend' ? (obs - 70) * 0.004 : 0) + (t.strategy === 'rebuild' ? (p.age <= 25 ? 0.02 : floorGap > 0 && p.age <= 30 ? 0 : -0.02) : 0) + (floorGap > 0 ? Math.min(ask, floorGap) / r.cap * 0.8 : 0);
         // keeping your own core (Bird rights) is how real teams end up in the tax: contenders/retoolers pay market price for them
-        const core = p.birdTid === tid && p.lastTid === tid && obs >= 70 && t.strategy !== 'rebuild' && p.age <= 32;
+        const core = p.birdTid === tid && p.lastTid === tid && obs >= 70 && (t.strategy !== 'rebuild' || obs >= 84) && (p.age <= 32 || (obs >= 84 && p.age <= 35)); // v0.54: a star is still core past 32 (real clubs re-sign them over the cap)
         cands.push({ p, ask, yrs, obs, fair, core, score: surplus + obs / 1000 + (core ? 0.08 : 0) });
       }
       cands.sort((a, b) => b.score - a.score);
@@ -370,13 +373,18 @@
         if (c.score < -0.02) continue;
         // a player with a verbal agreement elsewhere: only strongly interested clubs try to pry him loose
         if (c.p.verbal && c.p.verbal.season === world.season && (c.score < 0.04 || G.hash01('pry', c.p.id, tid, world.faDay || 0) > 0.3)) continue;
-        if (pay + first > ownerLimit + (c.core ? t.owner.taxTolerance * 25e6 : 0) && c.ask > CBA.minSalary(world, c.p.yos, season) * 1.05) continue; // owner budget, separate from legality
+        const overBudget = pay + first > ownerLimit + (c.core ? t.owner.taxTolerance * 25e6 : 0) && c.ask > CBA.minSalary(world, c.p.yos, season) * 1.05; // owner budget, separate from legality
         // Try mechanisms in order: room/bird/MLE/min
         const terms = { first, years: c.yrs, startSeason: season, raise: c.p.birdTid === tid ? 0.08 : 0.05, kicker: c.obs >= 76 && rng.chance(0.35) ? (c.obs >= 82 ? 0.15 : 0.1) : 0 };
-        let res = makeOffer(world, tid, c.p.id, terms);
+        let res = overBudget ? { ok: false } : makeOffer(world, tid, c.p.id, terms);
         if (!res.ok) {
           const mn = CBA.minSalary(world, c.p.yos || 0, season);
-          if (c.obs <= 70 || c.ask <= mn * 1.3) res = makeOffer(world, tid, c.p.id, { first: mn, years: 1, startSeason: season, type: 'min' });
+          // v0.54: no room for the asking price — offer what the mid-level exception still holds (how real clubs over the cap
+          // add a starter-level free agent); the player weighs it against his ask in decide()
+          const usedMle = ((t.exceptionsUsed || {})[season] || {}).mle || 0;
+          const mle = (pay <= r.apron1 ? r.ntmle : pay <= r.apron2 ? r.tpmle : 0) - usedMle;
+          if (mle > mn * 1.3 && mle >= c.ask * 0.5 && pay + mle <= ownerLimit + 10e6) res = makeOffer(world, tid, c.p.id, { first: Math.min(mle, c.ask), years: Math.min(c.yrs, 3), startSeason: season });
+          if (!res.ok && (c.obs <= 70 || c.ask <= mn * 1.3)) res = makeOffer(world, tid, c.p.id, { first: mn, years: 1, startSeason: season, type: 'min' });
         }
         if (res.ok) { if (c.obs >= 70) aiMeet(world, tid, c.p); break; }
       }

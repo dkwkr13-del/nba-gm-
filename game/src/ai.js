@@ -63,17 +63,26 @@
     if (G.GLeague) { G.GLeague.aiManage(world); G.GLeague.daily(world); }
     G.FA.aiExtensions(world);
     // in-season FA: fill short rosters with minimum deals
+    // v0.54: the market stays open in season — clubs bid (room, mid-level exception) for good free agents still unsigned,
+    // whose asks keep falling (FA.asking); offers not taken the same day lapse
+    if (world.day % 7 === 0 && world.phase === 'regular' && world.freeAgents.some(id => { const p = world.players[id]; return p.status === 'fa' && G.FA.consensusOvr(world, p) >= 70; })) {
+      G.FA.aiOffers(world); G.FA.decide(world);
+      for (const o of Object.values(world.offers)) if (o.status === 'pending' && o.tid !== world.userTid) o.status = 'expired';
+    }
     if (world.day % 7 === 0) for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) fillRoster(world, tid, 13);
     // decisions for the user's inbox are produced by other modules
   }
 
   // AI roster compliance: fill to `min` with min contracts, trim to 15 before the season by waiving lowest value.
+  // v0.54: a minimum deal only goes to a player who would take one (his ask is near the minimum). Before this the best
+  // unsigned free agent was signed at the minimum whatever he asked: about two 80+ OVR players a season (ask ~9× the
+  // minimum) joined clubs on minimum deals, a main source of the long-run top-team excess.
   function fillRoster(world, tid, min = 14) {
     let rc = CBA.rosterCounts(world, tid);
     const season = G.FA.signingSeason(world);
     let guard = 0;
     while (rc.standard < min && guard++ < 15) {
-      const fa = world.freeAgents.map(id => world.players[id]).filter(p => p.status === 'fa' && !(p.buyoutMkt && !p.buyoutMkt.closed)).map(p => ({ p, o: G.Scouting.obsOvr(world, tid, p) })).sort((a, b) => b.o - a.o);
+      const fa = world.freeAgents.map(id => world.players[id]).filter(p => p.status === 'fa' && !(p.buyoutMkt && !p.buyoutMkt.closed) && G.FA.asking(world, p, season) <= CBA.minSalary(world, p.yos || 0, season) * 1.3).map(p => ({ p, o: G.Scouting.obsOvr(world, tid, p) })).sort((a, b) => b.o - a.o);
       let signed = false;
       for (const c of fa.slice(0, 25)) {
         const mn = CBA.minSalary(world, c.p.yos || 0, season);
@@ -88,7 +97,7 @@
   function trimRoster(world, tid, max = 15) {
     let rc = CBA.rosterCounts(world, tid);
     while (rc.standard > max) {
-      const ps = world.teamRoster[tid].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway').map(p => ({ p, v: G.Value.playerValue(world, tid, p, { taxAware: false }) - (p.contract.guaranteed === false ? 0.05 : 0) })).sort((a, b) => a.v - b.v);
+      const ps = world.teamRoster[tid].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway').map(p => ({ p, v: G.Value.playerValue(world, tid, p, { taxAware: false, ignoreSalary: true }) - (p.contract.guaranteed === false ? 0.05 : 0) })) /* v0.54: a guaranteed salary is owed either way (dead money), so the cut goes by what the player gives on the court; before this an overpaid 25-year-old 82 OVR starter could be the one cut */.sort((a, b) => a.v - b.v);
       G.FA.waive(world, tid, ps[0].p.id);
       rc = CBA.rosterCounts(world, tid);
     }

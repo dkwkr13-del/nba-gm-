@@ -585,7 +585,7 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
 (function (G) {
   'use strict';
   let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
-  const VERSION = { game: '0.53.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.54.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -1888,7 +1888,8 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
     for (let k = 0; k < Math.min(5, horizon + 1); k++) {
       const o = projectOvr(obs, pot, p.age, k);
       const prod = salaryPct(o) * (k === 0 && injured ? Math.max(0, 1 - injured / 170) : 1);
-      const sal = k < yrsCtl ? CBA.salaryIn(p.contract, world.season + k) / cap : (k === yrsCtl ? salaryPct(o) * 0.85 : salaryPct(o));
+      // ignoreSalary (v0.54): money already owed either way (a guaranteed contract being cut) — count it at the market rate
+      const sal = k < yrsCtl ? (opts.ignoreSalary ? salaryPct(o) : CBA.salaryIn(p.contract, world.season + k) / cap) : (k === yrsCtl ? salaryPct(o) * 0.85 : salaryPct(o));
       // Beyond contract: team keeps only part of the surplus (Bird rights / RFA advantage)
       const keep = k < yrsCtl ? 1 : k === yrsCtl && p.contract && p.contract.type === 'rookie' ? 0.6 : 0.15;
       const w = (k === 0 ? wNow : wFut) * Math.pow(0.88, k);
@@ -3797,6 +3798,9 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
     if (p.rings && p.rings.includes(season - 1)) a *= 1.07; // champions' market leverage
     const days = world.phase === 'freeagency' ? world.faDay || 0 : 30;
     a *= clamp(1 - Math.max(0, days - 3) * 0.012, 0.65, 1);
+    // v0.54: a free agent still unsigned once the season is under way keeps lowering his price, down to a minimum deal in
+    // about two months (how unsigned veterans end up on in-season minimum contracts)
+    if (world.phase === 'regular' && season === world.season) a *= clamp(1 - (world.day || 0) / 60, 0, 1);
     const yos = p.yos || 0;
     return Math.round(clamp(a, CBA.minSalary(world, yos, season), CBA.maxSalary(world, yos, season)));
   }
@@ -3999,7 +4003,7 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
         const fair = G.Value.marketSalary(world, obs, p.age, season);
         const surplus = (fair - ask) / r.cap + (t.strategy === 'contend' ? (obs - 70) * 0.004 : 0) + (t.strategy === 'rebuild' ? (p.age <= 25 ? 0.02 : floorGap > 0 && p.age <= 30 ? 0 : -0.02) : 0) + (floorGap > 0 ? Math.min(ask, floorGap) / r.cap * 0.8 : 0);
         // keeping your own core (Bird rights) is how real teams end up in the tax: contenders/retoolers pay market price for them
-        const core = p.birdTid === tid && p.lastTid === tid && obs >= 70 && t.strategy !== 'rebuild' && p.age <= 32;
+        const core = p.birdTid === tid && p.lastTid === tid && obs >= 70 && (t.strategy !== 'rebuild' || obs >= 84) && (p.age <= 32 || (obs >= 84 && p.age <= 35)); // v0.54: a star is still core past 32 (real clubs re-sign them over the cap)
         cands.push({ p, ask, yrs, obs, fair, core, score: surplus + obs / 1000 + (core ? 0.08 : 0) });
       }
       cands.sort((a, b) => b.score - a.score);
@@ -4008,13 +4012,18 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
         if (c.score < -0.02) continue;
         // a player with a verbal agreement elsewhere: only strongly interested clubs try to pry him loose
         if (c.p.verbal && c.p.verbal.season === world.season && (c.score < 0.04 || G.hash01('pry', c.p.id, tid, world.faDay || 0) > 0.3)) continue;
-        if (pay + first > ownerLimit + (c.core ? t.owner.taxTolerance * 25e6 : 0) && c.ask > CBA.minSalary(world, c.p.yos, season) * 1.05) continue; // owner budget, separate from legality
+        const overBudget = pay + first > ownerLimit + (c.core ? t.owner.taxTolerance * 25e6 : 0) && c.ask > CBA.minSalary(world, c.p.yos, season) * 1.05; // owner budget, separate from legality
         // Try mechanisms in order: room/bird/MLE/min
         const terms = { first, years: c.yrs, startSeason: season, raise: c.p.birdTid === tid ? 0.08 : 0.05, kicker: c.obs >= 76 && rng.chance(0.35) ? (c.obs >= 82 ? 0.15 : 0.1) : 0 };
-        let res = makeOffer(world, tid, c.p.id, terms);
+        let res = overBudget ? { ok: false } : makeOffer(world, tid, c.p.id, terms);
         if (!res.ok) {
           const mn = CBA.minSalary(world, c.p.yos || 0, season);
-          if (c.obs <= 70 || c.ask <= mn * 1.3) res = makeOffer(world, tid, c.p.id, { first: mn, years: 1, startSeason: season, type: 'min' });
+          // v0.54: no room for the asking price — offer what the mid-level exception still holds (how real clubs over the cap
+          // add a starter-level free agent); the player weighs it against his ask in decide()
+          const usedMle = ((t.exceptionsUsed || {})[season] || {}).mle || 0;
+          const mle = (pay <= r.apron1 ? r.ntmle : pay <= r.apron2 ? r.tpmle : 0) - usedMle;
+          if (mle > mn * 1.3 && mle >= c.ask * 0.5 && pay + mle <= ownerLimit + 10e6) res = makeOffer(world, tid, c.p.id, { first: Math.min(mle, c.ask), years: Math.min(c.yrs, 3), startSeason: season });
+          if (!res.ok && (c.obs <= 70 || c.ask <= mn * 1.3)) res = makeOffer(world, tid, c.p.id, { first: mn, years: 1, startSeason: season, type: 'min' });
         }
         if (res.ok) { if (c.obs >= 70) aiMeet(world, tid, c.p); break; }
       }
@@ -7826,7 +7835,10 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
       for (const pid of world.teamRoster[tid].slice()) {
         const p = world.players[pid];
         if (!p.contract || p.age < 29 || p.contract.end > world.season + 1 || p.contract.type !== 'vet') continue;
-        if (G.Scouting.obsOvr(world, tid, p) < 63) continue;
+        const ob = G.Scouting.obsOvr(world, tid, p);
+        // v0.54: a starter-level player is traded, not bought out (real buyouts are fading veterans); before this a 97 OVR
+        // star on a retooling club could be bought out and join a contender
+        if (ob < 63 || ob >= 78) continue;
         if (G.hash01('buyout-try', pid, world.season, world.day) > 0.01 + (t.strategy === 'rebuild' ? 0.008 : 0)) continue;
         const terms = buyoutTerms(world, tid, pid);
         if (terms.ok && terms.agree) buyout(world, tid, pid);
@@ -8140,17 +8152,26 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
     if (G.GLeague) { G.GLeague.aiManage(world); G.GLeague.daily(world); }
     G.FA.aiExtensions(world);
     // in-season FA: fill short rosters with minimum deals
+    // v0.54: the market stays open in season — clubs bid (room, mid-level exception) for good free agents still unsigned,
+    // whose asks keep falling (FA.asking); offers not taken the same day lapse
+    if (world.day % 7 === 0 && world.phase === 'regular' && world.freeAgents.some(id => { const p = world.players[id]; return p.status === 'fa' && G.FA.consensusOvr(world, p) >= 70; })) {
+      G.FA.aiOffers(world); G.FA.decide(world);
+      for (const o of Object.values(world.offers)) if (o.status === 'pending' && o.tid !== world.userTid) o.status = 'expired';
+    }
     if (world.day % 7 === 0) for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) fillRoster(world, tid, 13);
     // decisions for the user's inbox are produced by other modules
   }
 
   // AI roster compliance: fill to `min` with min contracts, trim to 15 before the season by waiving lowest value.
+  // v0.54: a minimum deal only goes to a player who would take one (his ask is near the minimum). Before this the best
+  // unsigned free agent was signed at the minimum whatever he asked: about two 80+ OVR players a season (ask ~9× the
+  // minimum) joined clubs on minimum deals, a main source of the long-run top-team excess.
   function fillRoster(world, tid, min = 14) {
     let rc = CBA.rosterCounts(world, tid);
     const season = G.FA.signingSeason(world);
     let guard = 0;
     while (rc.standard < min && guard++ < 15) {
-      const fa = world.freeAgents.map(id => world.players[id]).filter(p => p.status === 'fa' && !(p.buyoutMkt && !p.buyoutMkt.closed)).map(p => ({ p, o: G.Scouting.obsOvr(world, tid, p) })).sort((a, b) => b.o - a.o);
+      const fa = world.freeAgents.map(id => world.players[id]).filter(p => p.status === 'fa' && !(p.buyoutMkt && !p.buyoutMkt.closed) && G.FA.asking(world, p, season) <= CBA.minSalary(world, p.yos || 0, season) * 1.3).map(p => ({ p, o: G.Scouting.obsOvr(world, tid, p) })).sort((a, b) => b.o - a.o);
       let signed = false;
       for (const c of fa.slice(0, 25)) {
         const mn = CBA.minSalary(world, c.p.yos || 0, season);
@@ -8165,7 +8186,7 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
   function trimRoster(world, tid, max = 15) {
     let rc = CBA.rosterCounts(world, tid);
     while (rc.standard > max) {
-      const ps = world.teamRoster[tid].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway').map(p => ({ p, v: G.Value.playerValue(world, tid, p, { taxAware: false }) - (p.contract.guaranteed === false ? 0.05 : 0) })).sort((a, b) => a.v - b.v);
+      const ps = world.teamRoster[tid].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway').map(p => ({ p, v: G.Value.playerValue(world, tid, p, { taxAware: false, ignoreSalary: true }) - (p.contract.guaranteed === false ? 0.05 : 0) })) /* v0.54: a guaranteed salary is owed either way (dead money), so the cut goes by what the player gives on the court; before this an overpaid 25-year-old 82 OVR starter could be the one cut */.sort((a, b) => a.v - b.v);
       G.FA.waive(world, tid, ps[0].p.id);
       rc = CBA.rosterCounts(world, tid);
     }

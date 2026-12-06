@@ -64,7 +64,8 @@
     for (let k = 0; k < Math.min(5, horizon + 1); k++) {
       const o = projectOvr(obs, pot, p.age, k);
       const prod = salaryPct(o) * (k === 0 && injured ? Math.max(0, 1 - injured / 170) : 1);
-      const sal = k < yrsCtl ? CBA.salaryIn(p.contract, world.season + k) / cap : (k === yrsCtl ? salaryPct(o) * 0.85 : salaryPct(o));
+      // ignoreSalary (v0.54): money already owed either way (a guaranteed contract being cut) — count it at the market rate
+      const sal = k < yrsCtl ? (opts.ignoreSalary ? salaryPct(o) : CBA.salaryIn(p.contract, world.season + k) / cap) : (k === yrsCtl ? salaryPct(o) * 0.85 : salaryPct(o));
       // Beyond contract: team keeps only part of the surplus (Bird rights / RFA advantage)
       const keep = k < yrsCtl ? 1 : k === yrsCtl && p.contract && p.contract.type === 'rookie' ? 0.6 : 0.15;
       const w = (k === 0 ? wNow : wFut) * Math.pow(0.88, k);

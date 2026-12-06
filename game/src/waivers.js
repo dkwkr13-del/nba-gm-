@@ -180,7 +180,10 @@
       for (const pid of world.teamRoster[tid].slice()) {
         const p = world.players[pid];
         if (!p.contract || p.age < 29 || p.contract.end > world.season + 1 || p.contract.type !== 'vet') continue;
-        if (G.Scouting.obsOvr(world, tid, p) < 63) continue;
+        const ob = G.Scouting.obsOvr(world, tid, p);
+        // v0.54: a starter-level player is traded, not bought out (real buyouts are fading veterans); before this a 97 OVR
+        // star on a retooling club could be bought out and join a contender
+        if (ob < 63 || ob >= 78) continue;
         if (G.hash01('buyout-try', pid, world.season, world.day) > 0.01 + (t.strategy === 'rebuild' ? 0.008 : 0)) continue;
         const terms = buyoutTerms(world, tid, pid);
         if (terms.ok && terms.agree) buyout(world, tid, pid);
