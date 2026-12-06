@@ -1995,6 +1995,23 @@ test('Young cornerstone (v0.59): an AI club asks a premium for its young top-two
   return `${star.name} (${T}) premium ${(v1 - v2).toFixed(3)}, ${n} cornerstones league-wide`;
 });
 
+test('Star-absence adaptation (v0.61): a team missing its top players recovers part of the loss; with everyone healthy nothing changes', () => {
+  const H = 'MIL', A = 'CHA', ovr = p => G.Players.ovrOf(p.attrs);
+  const run = (adapt, out, n) => { // fresh world per run: game load and in-game injuries would otherwise pile up
+    const w = G.Game.newGame({ seed: 't61a', userTid: 'BOS', mode: 'real' }); G.Match._adapt = adapt;
+    const tops = w.teamRoster[H].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway').sort((a, b) => ovr(b) - ovr(a)).slice(0, 2);
+    let wins = 0;
+    for (let i = 0; i < n; i++) { for (const p of tops) p.injury = out ? { days: 30, desc: 'test', type: 'test' } : null; for (const id of w.teamRoster[H].concat(w.teamRoster[A])) { const q = w.players[id]; q.hidden.load = 0; if (!out || !tops.includes(q)) q.injury = null; }
+      const g = G.Match.simGame(w, H, A, { gid: 'T' + i, playoffs: true }); if (g.hs > g.as) wins++; } // playoff games: the credit is scaled ×PO_STRENGTH there
+    return { r: wins / n, names: tops.map(p => p.name) };
+  };
+  const base = run(0, true, 250), adapted = run(1, true, 250), h0 = run(0, false, 250), h1 = run(1, false, 250);
+  G.Match._adapt = null;
+  assert(adapted.r > base.r + 0.03, `missing stars: ${base.r.toFixed(3)} → ${adapted.r.toFixed(3)}`);
+  assert(h0.r === h1.r, `healthy changed ${h0.r.toFixed(3)} → ${h1.r.toFixed(3)}`);
+  return `${H} without ${base.names.join(', ')}: ${(base.r * 100).toFixed(0)}% → ${(adapted.r * 100).toFixed(0)}%; healthy ${(h0.r * 100).toFixed(0)}% both`;
+});
+
 test('Summer league & overseas (v0.56): summer games give plausible lines and sharpen every club\'s estimate of the rookies; departures fill tiers with import limits; deals that end send NBA-level players back to free agency', () => {
   const w = G.Game.newGame({ seed: 't56e', userTid: 'BOS', mode: 'real' });
   const rook = Object.values(w.players).find(p => p.status === 'active' && (p.yos || 0) === 0 && p.tid && p.tid !== 'DET');
