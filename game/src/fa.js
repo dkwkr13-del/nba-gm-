@@ -160,8 +160,10 @@
     const days = world.phase === 'freeagency' ? world.faDay || 0 : 30;
     a *= clamp(1 - Math.max(0, days - 3) * 0.012, 0.65, 1);
     // v0.54: a free agent still unsigned once the season is under way keeps lowering his price, down to a minimum deal in
-    // about two months (how unsigned veterans end up on in-season minimum contracts)
-    if (world.phase === 'regular' && season === world.season) a *= clamp(1 - (world.day || 0) / 60, 0, 1);
+    // about two months for most players (how unsigned veterans end up on in-season minimum contracts)
+    // v0.55: a player worth more than the mid-level exception stops at that level (real unsigned quality players sign
+    // MLE-sized deals); before this an 84 OVR 22-year-old could fall to a minimum and join an over-the-apron contender
+    if (world.phase === 'regular' && season === world.season) { const full = a; a *= clamp(1 - (world.day || 0) / 60, 0, 1); a = Math.max(a, Math.min(full, CBA.rules(world, season).ntmle)); }
     const yos = p.yos || 0;
     return Math.round(clamp(a, CBA.minSalary(world, yos, season), CBA.maxSalary(world, yos, season)));
   }

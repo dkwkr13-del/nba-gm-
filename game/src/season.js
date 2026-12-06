@@ -196,11 +196,40 @@
   }
 
   // ---- Daily simulation
+  // v0.55 late-season rest: once a club's playoff seed is practically settled (neither neighbour is expected to close the
+  // gap), the coach rests stars on some nights. Real 2023-25 (BBR): the three best records won .738 of
+  // their first 72 games and .678 of their last 10; in the game the best team won more late (.81) with no rest at all.
+  // AI clubs only (the user's coach plays the user's rotation); each of the top three sits a given night with chance 0.45 (design value; the real sample, 9 team-seasons, is ±5 pts).
+  const REST_P = 0.45, REST_DAYS = 24;
+  function restPlan(world, todays) {
+    const regDays = (world.calendar && world.calendar.regDays) || 172;
+    if (world.day < regDays - REST_DAYS) return null;
+    const st = world.standingsCache || {};
+    const left = {}; for (const s of world.schedule) if (!s.played) { left[s.home] = (left[s.home] || 0) + 1; left[s.away] = (left[s.away] || 0) + 1; }
+    const playing = new Set(todays.flatMap(s => [s.home, s.away]));
+    const out = {};
+    for (const conf of [...new Set(Object.values(world.teams).map(t => t.conf))]) {
+      const rows = Object.values(world.teams).filter(t => t.conf === conf).map(t => ({ tid: t.tid, w: (st[t.tid] || {}).w || 0, rem: left[t.tid] || 0 })).sort((a, b) => b.w - a.w);
+      rows.forEach((r, i) => {
+        if (i >= 6 || r.tid === world.userTid || !playing.has(r.tid)) return;
+        const below = rows[i + 1], above = rows[i - 1];
+        // practically settled: neither neighbour is expected to close the gap (they would need more than half the games left)
+        const safeBelow = !below || below.w + below.rem * 0.5 < r.w;
+        const safeAbove = !above || r.w + r.rem * 0.5 < above.w;
+        if (!safeBelow || !safeAbove) return;
+        const top = world.teamRoster[r.tid].map(id => world.players[id]).filter(p => !(p.injury && p.injury.days > 0)).sort((a, b) => G.Players.ovrOf(b.attrs) - G.Players.ovrOf(a.attrs)).slice(0, 3);
+        const sit = top.filter(p => G.hash01('rest', p.id, world.season, world.day) < REST_P).map(p => p.id);
+        if (sit.length) out[r.tid] = sit;
+      });
+    }
+    return Object.keys(out).length ? out : null;
+  }
   function simDay(world) {
     const day = world.day;
     const todays = world.schedule.filter(s => s.day === day && !s.played);
+    const rest = todays.length ? restPlan(world, todays) : null;
     for (const s of todays) {
-      const g = G.Match.simGame(world, s.home, s.away, { gid: s.gid, log: s.home === world.userTid || s.away === world.userTid });
+      const g = G.Match.simGame(world, s.home, s.away, { gid: s.gid, log: s.home === world.userTid || s.away === world.userTid, rest });
       recordGame(world, g, s, false);
     }
     G.Injury.dailyRecovery(world, 1);
@@ -425,5 +454,5 @@
     return tot;
   }
 
-  G.Season = { liveAiThink, todayUserGame, startLive, finishLive, ADJUST, aiAdjust, userSeries, setAdjust, genericPairs, setupCalendar, makeSchedule, dateOf, simDay, recordGame, standings, startPlayoffs, runPlayIn, simPlayoffDay, regularSeasonOver, teamTotals, statLine, emptyLine };
+  G.Season = { restPlan, liveAiThink, todayUserGame, startLive, finishLive, ADJUST, aiAdjust, userSeries, setAdjust, genericPairs, setupCalendar, makeSchedule, dateOf, simDay, recordGame, standings, startPlayoffs, runPlayIn, simPlayoffDay, regularSeasonOver, teamTotals, statLine, emptyLine };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

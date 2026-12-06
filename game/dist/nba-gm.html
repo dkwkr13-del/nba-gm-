@@ -585,7 +585,7 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
 (function (G) {
   'use strict';
   let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
-  const VERSION = { game: '0.54.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.55.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -2119,7 +2119,9 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
   function buildRotation(world, tid, opts = {}) {
     const team = world.teams[tid];
     const coach = world.coaches[team.coachId] || { depth: 9, youthTrust: 0.5, vetTrust: 0.5, pace: 0.5, threeBias: 0.5 };
-    const ids = world.teamRoster[tid].filter(id => { const p = world.players[id]; return !(p.injury && p.injury.days > 0) && !p.assigned && p.contract && (p.contract.type !== 'twoway' || opts.allowTwoWay !== false); });
+    let ids = world.teamRoster[tid].filter(id => { const p = world.players[id]; return !(p.injury && p.injury.days > 0) && !p.assigned && p.contract && (p.contract.type !== 'twoway' || opts.allowTwoWay !== false); });
+    // v0.55 rest days: a club whose playoff seed is settled sits some of its stars late in the season (season.js restPlan)
+    if (opts.rest && opts.rest[tid]) { const r = new Set(opts.rest[tid]); const kept = ids.filter(id => !r.has(id)); if (kept.length >= 9) ids = kept; }
     // Emergency depth: if fewer than 8 healthy players, the least-injured players dress (reduced effectiveness via rust).
     if (ids.length < 8) {
       const hurt = world.teamRoster[tid].filter(id => !ids.includes(id)).map(id => world.players[id]).sort((a, b) => (a.injury ? a.injury.days : 0) - (b.injury ? b.injury.days : 0));
@@ -2848,11 +2850,40 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
   }
 
   // ---- Daily simulation
+  // v0.55 late-season rest: once a club's playoff seed is practically settled (neither neighbour is expected to close the
+  // gap), the coach rests stars on some nights. Real 2023-25 (BBR): the three best records won .738 of
+  // their first 72 games and .678 of their last 10; in the game the best team won more late (.81) with no rest at all.
+  // AI clubs only (the user's coach plays the user's rotation); each of the top three sits a given night with chance 0.45 (design value; the real sample, 9 team-seasons, is ±5 pts).
+  const REST_P = 0.45, REST_DAYS = 24;
+  function restPlan(world, todays) {
+    const regDays = (world.calendar && world.calendar.regDays) || 172;
+    if (world.day < regDays - REST_DAYS) return null;
+    const st = world.standingsCache || {};
+    const left = {}; for (const s of world.schedule) if (!s.played) { left[s.home] = (left[s.home] || 0) + 1; left[s.away] = (left[s.away] || 0) + 1; }
+    const playing = new Set(todays.flatMap(s => [s.home, s.away]));
+    const out = {};
+    for (const conf of [...new Set(Object.values(world.teams).map(t => t.conf))]) {
+      const rows = Object.values(world.teams).filter(t => t.conf === conf).map(t => ({ tid: t.tid, w: (st[t.tid] || {}).w || 0, rem: left[t.tid] || 0 })).sort((a, b) => b.w - a.w);
+      rows.forEach((r, i) => {
+        if (i >= 6 || r.tid === world.userTid || !playing.has(r.tid)) return;
+        const below = rows[i + 1], above = rows[i - 1];
+        // practically settled: neither neighbour is expected to close the gap (they would need more than half the games left)
+        const safeBelow = !below || below.w + below.rem * 0.5 < r.w;
+        const safeAbove = !above || r.w + r.rem * 0.5 < above.w;
+        if (!safeBelow || !safeAbove) return;
+        const top = world.teamRoster[r.tid].map(id => world.players[id]).filter(p => !(p.injury && p.injury.days > 0)).sort((a, b) => G.Players.ovrOf(b.attrs) - G.Players.ovrOf(a.attrs)).slice(0, 3);
+        const sit = top.filter(p => G.hash01('rest', p.id, world.season, world.day) < REST_P).map(p => p.id);
+        if (sit.length) out[r.tid] = sit;
+      });
+    }
+    return Object.keys(out).length ? out : null;
+  }
   function simDay(world) {
     const day = world.day;
     const todays = world.schedule.filter(s => s.day === day && !s.played);
+    const rest = todays.length ? restPlan(world, todays) : null;
     for (const s of todays) {
-      const g = G.Match.simGame(world, s.home, s.away, { gid: s.gid, log: s.home === world.userTid || s.away === world.userTid });
+      const g = G.Match.simGame(world, s.home, s.away, { gid: s.gid, log: s.home === world.userTid || s.away === world.userTid, rest });
       recordGame(world, g, s, false);
     }
     G.Injury.dailyRecovery(world, 1);
@@ -3077,7 +3108,7 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
     return tot;
   }
 
-  G.Season = { liveAiThink, todayUserGame, startLive, finishLive, ADJUST, aiAdjust, userSeries, setAdjust, genericPairs, setupCalendar, makeSchedule, dateOf, simDay, recordGame, standings, startPlayoffs, runPlayIn, simPlayoffDay, regularSeasonOver, teamTotals, statLine, emptyLine };
+  G.Season = { restPlan, liveAiThink, todayUserGame, startLive, finishLive, ADJUST, aiAdjust, userSeries, setAdjust, genericPairs, setupCalendar, makeSchedule, dateOf, simDay, recordGame, standings, startPlayoffs, runPlayIn, simPlayoffDay, regularSeasonOver, teamTotals, statLine, emptyLine };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -3799,8 +3830,10 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
     const days = world.phase === 'freeagency' ? world.faDay || 0 : 30;
     a *= clamp(1 - Math.max(0, days - 3) * 0.012, 0.65, 1);
     // v0.54: a free agent still unsigned once the season is under way keeps lowering his price, down to a minimum deal in
-    // about two months (how unsigned veterans end up on in-season minimum contracts)
-    if (world.phase === 'regular' && season === world.season) a *= clamp(1 - (world.day || 0) / 60, 0, 1);
+    // about two months for most players (how unsigned veterans end up on in-season minimum contracts)
+    // v0.55: a player worth more than the mid-level exception stops at that level (real unsigned quality players sign
+    // MLE-sized deals); before this an 84 OVR 22-year-old could fall to a minimum and join an over-the-apron contender
+    if (world.phase === 'regular' && season === world.season) { const full = a; a *= clamp(1 - (world.day || 0) / 60, 0, 1); a = Math.max(a, Math.min(full, CBA.rules(world, season).ntmle)); }
     const yos = p.yos || 0;
     return Math.round(clamp(a, CBA.minSalary(world, yos, season), CBA.maxSalary(world, yos, season)));
   }
@@ -8157,12 +8190,43 @@ section.health .a.dur .bar { grid-column: 1 / -1; }
     if (world.day % 7 === 0 && world.phase === 'regular' && world.freeAgents.some(id => { const p = world.players[id]; return p.status === 'fa' && G.FA.consensusOvr(world, p) >= 70; })) {
       G.FA.aiOffers(world); G.FA.decide(world);
       for (const o of Object.values(world.offers)) if (o.status === 'pending' && o.tid !== world.userTid) o.status = 'expired';
+      fullRosterBids(world);
     }
     if (world.day % 7 === 0) for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) fillRoster(world, tid, 13);
     // decisions for the user's inbox are produced by other modules
   }
 
   // AI roster compliance: fill to `min` with min contracts, trim to 15 before the season by waiving lowest value.
+  // v0.55: in season most clubs carry 15, so a good free agent found no bidder and drifted down to a minimum deal (about
+  // 0.75 80+ OVR players a season). A full club with mid-level room cuts its weakest cheap player to sign him at his
+  // (falling) ask when he is clearly better — how real teams open a spot for a useful veteran.
+  function fullRosterBids(world) {
+    const season = world.season, r = CBA.rules(world, season);
+    const fas = world.freeAgents.map(id => world.players[id]).filter(p => p.status === 'fa' && !(p.buyoutMkt && !p.buyoutMkt.closed) && G.FA.consensusOvr(world, p) >= 74).sort((a, b) => G.FA.consensusOvr(world, b) - G.FA.consensusOvr(world, a));
+    for (const p of fas) {
+      const ask = G.FA.asking(world, p, season);
+      let best = null;
+      for (const tid of Object.keys(world.teams)) {
+        if (tid === world.userTid) continue;
+        const t = world.teams[tid];
+        if (t.strategy === 'rebuild' && p.age > 27) continue;
+        if (CBA.rosterCounts(world, tid).standard < 15) continue;
+        const pay = CBA.payroll(world, tid, season), used = ((t.exceptionsUsed || {})[season] || {}).mle || 0;
+        const mle = (pay <= r.apron1 ? r.ntmle : pay <= r.apron2 ? r.tpmle : 0) - used;
+        if (mle < ask || pay + ask > (pay <= r.apron1 ? r.apron1 : r.apron2)) continue;
+        const cut = world.teamRoster[tid].map(id => world.players[id]).filter(q => q.contract && q.contract.type !== 'twoway' && CBA.salaryIn(q.contract, season) <= CBA.minSalary(world, q.yos || 0, season) * 1.5)
+          .map(q => ({ q, o: G.Scouting.obsOvr(world, tid, q) })).sort((a, b) => a.o - b.o)[0];
+        if (!cut || G.Scouting.obsOvr(world, tid, p) - cut.o < 8) continue;
+        const score = G.hash01('frb', p.id, tid, world.day); // any club with the room and the need, not the best club first
+        if (!best || score > best.score) best = { tid, cut: cut.q, score };
+      }
+      if (!best) continue;
+      G.FA.waive(world, best.tid, best.cut.id);
+      const res = G.FA.makeOffer(world, best.tid, p.id, { first: ask, years: Math.min(G.FA.desiredYears(p), 2), startSeason: season });
+      if (res && res.ok) G.FA.decide(world);
+      for (const o of Object.values(world.offers)) if (o.status === 'pending' && o.tid !== world.userTid) o.status = 'expired';
+    }
+  }
   // v0.54: a minimum deal only goes to a player who would take one (his ask is near the minimum). Before this the best
   // unsigned free agent was signed at the minimum whatever he asked: about two 80+ OVR players a season (ask ~9× the
   // minimum) joined clubs on minimum deals, a main source of the long-run top-team excess.

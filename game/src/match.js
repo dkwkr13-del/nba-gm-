@@ -67,7 +67,9 @@
   function buildRotation(world, tid, opts = {}) {
     const team = world.teams[tid];
     const coach = world.coaches[team.coachId] || { depth: 9, youthTrust: 0.5, vetTrust: 0.5, pace: 0.5, threeBias: 0.5 };
-    const ids = world.teamRoster[tid].filter(id => { const p = world.players[id]; return !(p.injury && p.injury.days > 0) && !p.assigned && p.contract && (p.contract.type !== 'twoway' || opts.allowTwoWay !== false); });
+    let ids = world.teamRoster[tid].filter(id => { const p = world.players[id]; return !(p.injury && p.injury.days > 0) && !p.assigned && p.contract && (p.contract.type !== 'twoway' || opts.allowTwoWay !== false); });
+    // v0.55 rest days: a club whose playoff seed is settled sits some of its stars late in the season (season.js restPlan)
+    if (opts.rest && opts.rest[tid]) { const r = new Set(opts.rest[tid]); const kept = ids.filter(id => !r.has(id)); if (kept.length >= 9) ids = kept; }
     // Emergency depth: if fewer than 8 healthy players, the least-injured players dress (reduced effectiveness via rust).
     if (ids.length < 8) {
       const hurt = world.teamRoster[tid].filter(id => !ids.includes(id)).map(id => world.players[id]).sort((a, b) => (a.injury ? a.injury.days : 0) - (b.injury ? b.injury.days : 0));

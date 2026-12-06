@@ -1831,7 +1831,7 @@ test('Playoff strength (v0.53): on a neutral floor a stronger rotation wins by m
   return `stronger side margin (4 pairs × 150, neutral): regular ${reg.toFixed(2)}, playoffs ${po.toFixed(2)}`;
 });
 
-test('Free-agent market (v0.54): a roster fill gives a minimum deal only to a player who would take one, an unsigned player keeps lowering his price in season, and a guaranteed contract is cut by on-court value', () => {
+test('Free-agent market (v0.54): a roster fill gives a minimum deal only to a player who would take one, an unsigned player keeps lowering his price in season (a player worth more than the mid-level stops there, v0.55), and a guaranteed contract is cut by on-court value', () => {
   const w = G.Game.newGame({ seed: 's54', userTid: 'BOS', mode: 'real' }); G.AI.fillRoster(w, w.userTid, 14); G.AI.trimRoster(w, w.userTid, 15); G.Game.startRegularSeason(w);
   const ovr = p => G.Players.ovrOf(p.attrs);
   // a good player released into free agency asks far more than the minimum
@@ -1845,7 +1845,8 @@ test('Free-agent market (v0.54): a roster fill gives a minimum deal only to a pl
     G.AI.fillRoster(w, thin, 13);
     assert(star.tid !== thin, star.name + ' signed at the minimum by a roster fill');
     const a0 = G.FA.asking(w, star); w.day = 45; const a1 = G.FA.asking(w, star); w.day = 70; const a2 = G.FA.asking(w, star);
-    assert(a1 < a0 * 0.4 && a2 <= mn * 1.01, `in-season ask ${a0} → ${a1} → ${a2}`);
+    const mle = G.CBA.rules(w, w.season).ntmle;
+    assert(a1 < a0 && a2 <= a1 && a2 >= Math.min(a0, mle) - 1 && a2 > mn * 1.3, `in-season ask ${a0} → ${a1} → ${a2} (floor: the mid-level ${mle} for a player worth more)`);
     w.day = 0;
   }
   // trimming by on-court value: an overpaid regular is kept over a cheap end-of-bench player
@@ -1855,6 +1856,23 @@ test('Free-agent market (v0.54): a roster fill gives a minimum deal only to a pl
   const fa = w.freeAgents.map(id => w.players[id]).filter(p => p.status === 'fa' && ovr(p) < 60)[0];
   if (fa && G.CBA.rosterCounts(w, tid).standard >= 15) { fa.tid = tid; fa.status = 'active'; fa.contract = { start: w.season, end: w.season, salaries: [1.2e6], type: 'min', options: [] }; w.teamRoster[tid].push(fa.id); w.freeAgents = w.freeAgents.filter(x => x !== fa.id); G.AI.trimRoster(w, tid, 15); assert(top.tid === tid, top.name + ' (OVR ' + ovr(top) + ', overpaid) was the one cut'); }
   return `released ${star.name} OVR ${ovr(star)}: not filled at the minimum; ask falls in season; overpaid starter kept at roster trim`;
+});
+
+test('Late-season rest (v0.55): a club whose seed is settled rests stars some nights in the last weeks (real 2023-25 top-3 records: .738 first 72 games → .678 last 10), never in a close race or earlier in the season', () => {
+  const w = G.Game.newGame({ seed: 's55', userTid: 'BOS', mode: 'real' }); G.AI.fillRoster(w, w.userTid, 14); G.AI.trimRoster(w, w.userTid, 15); G.Game.startRegularSeason(w);
+  const regDays = w.calendar.regDays;
+  const conf = w.teams[Object.keys(w.teams).find(t => t !== w.userTid)].conf;
+  const cts = Object.keys(w.teams).filter(t => w.teams[t].conf === conf && t !== w.userTid);
+  w.standingsCache = {}; cts.forEach((t, i) => { w.standingsCache[t] = { w: 60 - i * 4, l: 15 + i * 4 }; });
+  w.day = regDays - 10; for (const s of w.schedule) if (s.day < w.day) s.played = true;
+  const todays = [{ home: cts[0], away: cts[1] }];
+  const nightsIn = () => { let n = 0, p = 0; for (let d = 0; d < 10; d++) { w.day = regDays - 10 + d; const r = G.Season.restPlan(w, todays); if (r && r[cts[0]]) { n++; p += r[cts[0]].length; } } return [n, p]; };
+  const [nights, sat] = nightsIn();
+  assert(nights > 0, 'settled leader never rested anyone');
+  w.day = 10; assert(!G.Season.restPlan(w, todays), 'rest early in the season');
+  w.standingsCache[cts[1]].w = 59; const [close] = nightsIn();
+  assert(close === 0, 'rested stars in a seed race');
+  return `settled leader rested stars on ${nights}/10 late nights (${sat} player-nights); none in a close race`;
 });
 
 for (const t of asyncTests) { const t0 = Date.now(); try { const info = await t.fn(); results.push({ name: t.name, ok: true, info: info || '', ms: Date.now() - t0 }); } catch (e) { results.push({ name: t.name, ok: false, info: e.message, ms: Date.now() - t0 }); } }

@@ -68,12 +68,43 @@
     if (world.day % 7 === 0 && world.phase === 'regular' && world.freeAgents.some(id => { const p = world.players[id]; return p.status === 'fa' && G.FA.consensusOvr(world, p) >= 70; })) {
       G.FA.aiOffers(world); G.FA.decide(world);
       for (const o of Object.values(world.offers)) if (o.status === 'pending' && o.tid !== world.userTid) o.status = 'expired';
+      fullRosterBids(world);
     }
     if (world.day % 7 === 0) for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) fillRoster(world, tid, 13);
     // decisions for the user's inbox are produced by other modules
   }
 
   // AI roster compliance: fill to `min` with min contracts, trim to 15 before the season by waiving lowest value.
+  // v0.55: in season most clubs carry 15, so a good free agent found no bidder and drifted down to a minimum deal (about
+  // 0.75 80+ OVR players a season). A full club with mid-level room cuts its weakest cheap player to sign him at his
+  // (falling) ask when he is clearly better — how real teams open a spot for a useful veteran.
+  function fullRosterBids(world) {
+    const season = world.season, r = CBA.rules(world, season);
+    const fas = world.freeAgents.map(id => world.players[id]).filter(p => p.status === 'fa' && !(p.buyoutMkt && !p.buyoutMkt.closed) && G.FA.consensusOvr(world, p) >= 74).sort((a, b) => G.FA.consensusOvr(world, b) - G.FA.consensusOvr(world, a));
+    for (const p of fas) {
+      const ask = G.FA.asking(world, p, season);
+      let best = null;
+      for (const tid of Object.keys(world.teams)) {
+        if (tid === world.userTid) continue;
+        const t = world.teams[tid];
+        if (t.strategy === 'rebuild' && p.age > 27) continue;
+        if (CBA.rosterCounts(world, tid).standard < 15) continue;
+        const pay = CBA.payroll(world, tid, season), used = ((t.exceptionsUsed || {})[season] || {}).mle || 0;
+        const mle = (pay <= r.apron1 ? r.ntmle : pay <= r.apron2 ? r.tpmle : 0) - used;
+        if (mle < ask || pay + ask > (pay <= r.apron1 ? r.apron1 : r.apron2)) continue;
+        const cut = world.teamRoster[tid].map(id => world.players[id]).filter(q => q.contract && q.contract.type !== 'twoway' && CBA.salaryIn(q.contract, season) <= CBA.minSalary(world, q.yos || 0, season) * 1.5)
+          .map(q => ({ q, o: G.Scouting.obsOvr(world, tid, q) })).sort((a, b) => a.o - b.o)[0];
+        if (!cut || G.Scouting.obsOvr(world, tid, p) - cut.o < 8) continue;
+        const score = G.hash01('frb', p.id, tid, world.day); // any club with the room and the need, not the best club first
+        if (!best || score > best.score) best = { tid, cut: cut.q, score };
+      }
+      if (!best) continue;
+      G.FA.waive(world, best.tid, best.cut.id);
+      const res = G.FA.makeOffer(world, best.tid, p.id, { first: ask, years: Math.min(G.FA.desiredYears(p), 2), startSeason: season });
+      if (res && res.ok) G.FA.decide(world);
+      for (const o of Object.values(world.offers)) if (o.status === 'pending' && o.tid !== world.userTid) o.status = 'expired';
+    }
+  }
   // v0.54: a minimum deal only goes to a player who would take one (his ask is near the minimum). Before this the best
   // unsigned free agent was signed at the minimum whatever he asked: about two 80+ OVR players a season (ask ~9× the
   // minimum) joined clubs on minimum deals, a main source of the long-run top-team excess.
