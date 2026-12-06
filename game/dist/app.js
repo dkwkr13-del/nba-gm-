@@ -2,7 +2,7 @@
 (function (G) {
   'use strict';
   let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
-  const VERSION = { game: '0.60.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.61.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -1500,7 +1500,7 @@
   // 14+ win gap; injuries, series adjustments and rotations checked and ruled out), so per-game odds fell to 69% and
   // series went to the worse record too often. ×5 was chosen against real titles and series (BBR 1996-2025, 465 series):
   // champion had the best record 34% → 43% (real 43%), better record wins the series 71% → 74% (real 76%); ×8 was no better.
-  const PO_STRENGTH = 5;
+  const PO_STRENGTH = 5, ADAPT = 1;
   const PACE_BASE = 14.6, PNR_SHARE = 0.22, OPEN_LOOK = 0.03, SPACING = 0.0012, SPACE0 = 57.5, PASS0 = 67.5; // league means of the floor-mates' three rating and of passers' passing
   const FAST_SHARE = 0.7, FAST_RIM = 0.08, FAST_OTHER = 0.03, FT_OREB = 0.13, TEAM_REB = 0.11; // v0.50 back-to-back fatigue (calibrated to real −2.7 points) // v0.49 calibration (see createGame)
 
@@ -1689,7 +1689,18 @@
     for (const S of sides) if (tired[S.tid]) for (const x of S.players) x.energy = 1 - B2B_ENERGY;
     const b2bEdge = ((tired[homeTid] ? 1 : 0) - (tired[awayTid] ? 1 : 0)) * -B2B_EDGE;
     const strOf = S => { let n = 0, d = 0; for (const x of S.players) { if (!x.target) continue; n += x.target * P.ovrOf(x.p.attrs); d += x.target; } return d ? n / d : 70; };
-    const talEdge = (strOf(H) - strOf(A)) * STRENGTH_EDGE * (opts.playoffs ? PO_STRENGTH : 1);
+    // v0.61 adaptation: when top players are injured, real teams recover part of the loss (usage moves to others, the scheme
+    // changes). The gap between tonight's top-8 and tonight's top-8 plus the injured is credited back at ADAPT (design value).
+    // Regular season: the credit is small (~0.3%p shot quality for a two-star absence); BBR game logs 2024-26 put teams of
+    // 88+ stars at 46.8% in games the star missed, the sim at 40.5% before / 46.0% after (sample noise about ±3%p).
+    // Playoffs (×PO_STRENGTH): the main effect — a team missing stars no longer plays as if they never existed; better
+    // record wins the series 71 → 75% (real 76%), champion had the best record 37 → 43% (real 43%), 16 seeds × 30 seasons.
+    const top8 = a => { a.sort((x, y) => y - x); let t = 0; for (let i = 0; i < 8; i++) t += a[i] || 60; return t / 8; };
+    const gapOf = S => { const here = S.players.map(x => P.ovrOf(x.p.attrs)), ids = new Set(S.players.map(x => x.p.id)); // tonight vs tonight + the injured
+      const out = (world.teamRoster[S.tid] || []).map(id => world.players[id]).filter(p => p && p.attrs && !ids.has(p.id) && p.injury && p.injury.days > 0).map(p => P.ovrOf(p.attrs));
+      return out.length ? Math.max(0, top8(here.concat(out)) - top8(here.slice())) : 0; };
+    const adapt = G.Match._adapt != null ? G.Match._adapt : ADAPT;
+    const talEdge = ((strOf(H) + adapt * gapOf(H)) - (strOf(A) + adapt * gapOf(A))) * STRENGTH_EDGE * (opts.playoffs ? PO_STRENGTH : 1);
     const chemEdge = chemistryEdge(world, homeTid, awayTid, opts);
     const fitEdge = (fitOf(H) - fitOf(A)) * FIT_EDGE * (opts.playoffs ? PO_FIT : 1);
     if (G.Match._fitLog) G.Match._fitLog.push([homeTid, fitOf(H), strOf(H)], [awayTid, fitOf(A), strOf(A)]);
