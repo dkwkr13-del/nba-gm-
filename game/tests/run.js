@@ -2000,6 +2000,27 @@ test('In-season dump leg (v0.57): a losing taxpayer with no cap-room partner sen
   return `${tried} packages; ${found.teams.join('+')} — ${w.teams[C].abbr} sent back a cheaper contract; ${w.teams[payer].abbr} payroll ${(pre / 1e6).toFixed(1)}M → ${(G.CBA.payroll(w, payer) / 1e6).toFixed(1)}M (incl. the main deal)`;
 });
 
+test('Owner sell-off (v0.57): a club worn out by repeated tax bills (fatigue ≤ 0.35) and still over the tax line moves a big non-best contract in the off-season to a club under the tax (paying picks if it must); a fresh taxpayer does not', () => {
+  const w = G.Game.newGame({ seed: 't57c', userTid: 'BOS', mode: 'real' });
+  const r = G.CBA.rules(w), s = w.season;
+  for (const t of Object.keys(w.teams)) { w.teams[t].taxHistory = []; w.teams[t].finances.history = []; }
+  const payers = Object.keys(w.teams).filter(t => t !== w.userTid && G.CBA.payroll(w, t) > r.tax).sort((a, b) => G.CBA.payroll(w, b) - G.CBA.payroll(w, a));
+  assert(payers.length >= 2, 'need two taxpayers');
+  // setup: two clubs get real cap room (their biggest contracts released), as off-season clubs have; the 2026-27 league has none
+  for (const roomT of Object.keys(w.teams).filter(t => t !== w.userTid && !payers.includes(t)).sort((a, b) => G.CBA.payroll(w, a) - G.CBA.payroll(w, b)).slice(0, 2))
+    for (const p of w.teamRoster[roomT].map(id => w.players[id]).sort((a, b) => G.CBA.salaryIn(b.contract, w.season) - G.CBA.salaryIn(a.contract, w.season)).slice(0, 4)) { w.teamRoster[roomT] = w.teamRoster[roomT].filter(x => x !== p.id); p.tid = null; p.status = 'fa'; w.freeAgents.push(p.id); }
+  const tired = payers.slice(0, 4), fresh = payers[payers.length - 1];
+  for (const tid of tired) { const T = w.teams[tid]; T.taxHistory = [s - 5, s - 4, s - 3, s - 2, s - 1]; T.finances.history = [1, 2, 3, 4, 5].map(k => ({ season: s - k, tax: r.cap * 0.35 })); assert(G.CBA.taxFatigue(w, tid) <= 0.35, 'fatigue'); }
+  const pre = Object.fromEntries(tired.map(t => [t, G.CBA.payroll(w, t)]));
+  const done = G.AI.ownerSelloff(w);
+  assert(done.length >= 1, 'no sell-off among ' + tired.join(','));
+  for (const d of done) { assert(tired.includes(d.tid), 'non-fatigued club sold ' + d.tid); assert(G.CBA.payroll(w, d.tid) < pre[d.tid], 'payroll not reduced'); }
+  assert(!done.some(d => d.tid === fresh), 'fresh taxpayer sold');
+  assert(!G.AI.ownerSelloff(w).length, 'second sell-off in the same season');
+  const v = G.Validate.full(w); assert(v.ok, v.errs.slice(0, 3).join(';'));
+  return done.map(d => `${d.tid} moved ${w.players[d.pid].name} to ${d.to} (payroll ${(pre[d.tid] / 1e6).toFixed(1)}M → ${(G.CBA.payroll(w, d.tid) / 1e6).toFixed(1)}M)`).join('; ');
+});
+
 for (const t of asyncTests) { const t0 = Date.now(); try { const info = await t.fn(); results.push({ name: t.name, ok: true, info: info || '', ms: Date.now() - t0 }); } catch (e) { results.push({ name: t.name, ok: false, info: e.message, ms: Date.now() - t0 }); } }
 
 test('FA process: interest → meeting (pitch fit, priorities revealed) → moratorium verbal deal → signing at day 6; withdrawal costs agency trust; reneging for a better offer', () => {

@@ -314,7 +314,52 @@
   };
   G.GMNet = GMNet;
 
-  G.AI = { assessStrategy, dailyAI, fillRoster, trimRoster, renounceHolds, coachCarousel, fireCoach, hireBestCoach, label };
+  // v0.57 owner sell-off: tax fatigue alone only shrank budgets, so a club with a 98-OVR draftee kept paying (fatigue 0.25,
+  // payroll far past the second apron) and won 11 titles in 30 seasons. Once fatigue is ≤ 0.35 and payroll is over the
+  // tax line in the off-season, the owner orders one big contract moved: one of the two highest-paid players who are not the
+  // club's best, dumped on a club under the tax that absorbs it (cap room or matching filler) for a pick if it values one.
+  function ownerSelloff(world) {
+    const r = CBA.rules(world), rng = G.rngOf(world), done = [];
+    for (const tid of Object.keys(world.teams)) {
+      const t = world.teams[tid];
+      if (tid === world.userTid || t.selloff === world.season) continue;
+      if (CBA.taxFatigue(world, tid) > 0.35 || CBA.payroll(world, tid) <= r.tax) continue; // over the tax line in the off-season (repeater rates)
+      t.selloff = world.season;
+      const ps = world.teamRoster[tid].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway' && !p.reservedBy);
+      const best = ps.slice().sort((a, b) => G.Scouting.obsOvr(world, tid, b) - G.Scouting.obsOvr(world, tid, a))[0];
+      const targets = ps.filter(p => p !== best && CBA.salaryIn(p.contract, world.season) >= r.cap * 0.08).sort((a, b) => CBA.salaryIn(b.contract, world.season) - CBA.salaryIn(a.contract, world.season)).slice(0, 2);
+      let moved = false;
+      for (const target of targets) { if (moved) break;
+      const sal = CBA.salaryIn(target.contract, world.season);
+      const buyers = Object.keys(world.teams).filter(b => b !== tid && b !== world.userTid && CBA.payroll(world, b) < r.tax).sort((a, b) => CBA.payroll(world, a) - CBA.payroll(world, b)).slice(0, 12);
+      for (const b of buyers) {
+        // a salary dump: the buyer absorbs the contract (cap room, or the matching rules with cheap filler going back)
+        // and sends a pick; the owner's order overrides the seller's own valuation
+        const tr = G.Trade.newTrade(world, [tid, b], tid);
+        G.Trade.addAsset(world, tr, tid, 'player', target.id, b);
+        const fillers = world.teamRoster[b].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway' && !p.reservedBy && CBA.salaryIn(p.contract, world.season) <= sal * 0.3).sort((x, y) => G.Value.playerValue(world, b, x) - G.Value.playerValue(world, b, y));
+        for (let i = 0; i < 3 && !CBA.validateTrade(world, tr).ok && fillers[i]; i++) G.Trade.addAsset(world, tr, b, 'player', fillers[i].id, tid);
+        const pick = Object.values(world.picks).filter(k => k.owner === b && !k.used && !k.reservedBy && k.year > world.season && k.year <= world.season + 7).sort((x, y) => G.Value.pickValue(world, b, x) - G.Value.pickValue(world, b, y))[0];
+        if (pick) { G.Trade.addAsset(world, tr, b, 'pick', pick.id, tid); if (G.Trade.aiDecision(world, tr, b).ev.delta <= 0) G.Trade.removeAsset(world, tr, b, 'pick', pick.id); }
+        // a buyer that does not want the contract is paid to take it: up to two far-future firsts, then up to three seconds
+        const avail = Object.values(world.picks).filter(k => k.owner === tid && !k.used && !k.reservedBy && k.year > world.season && k.year <= world.season + 7 && !tr.dest[k.id]).sort((x, y) => y.year - x.year);
+        const sweet = avail.filter(k => k.round === 1).slice(0, 2).concat(avail.filter(k => k.round === 2).slice(0, 3));
+        for (let i = 0; i < sweet.length && G.Trade.aiDecision(world, tr, b).ev.delta <= 0; i++) G.Trade.addAsset(world, tr, tid, 'pick', sweet[i].id, b);
+        const v = CBA.validateTrade(world, tr), rep = v.report[tid];
+        const shed = rep ? rep.pre - rep.post : 0;
+        const ok = v.ok && shed >= sal * 0.4 && G.Trade.aiDecision(world, tr, b).ev.delta > 0;
+        if (!ok) { delete world.trades[tr.id]; continue; }
+        tr.status = 'agreed'; tr.history.push({ day: world.day, actor: tid, action: 'owner-selloff', note: '구단주 지시: 사치세 부담 정리' });
+        const res = G.Trade.execute(world, tr);
+        if (res.ok) { moved = true; done.push({ tid, pid: target.id, to: b }); G.util.news(world, `[구단주 지시] ${t.name}, 사치세 누적으로 ${target.name} 트레이드 (${world.teams[b].abbr}행, 페이롤 −${G.util.fmtM(shed)})`, { teams: [tid, b], tag: 'transaction', important: true }); }
+        break;
+      }
+      }
+    }
+    return done;
+  }
+
+  G.AI = { ownerSelloff, assessStrategy, dailyAI, fillRoster, trimRoster, renounceHolds, coachCarousel, fireCoach, hireBestCoach, label };
   // ------------------------------------------------------------ AI GM carousel: underperforming GMs are fired, the pool is hired from,
   // and a GM's relationship with the user's front office travels with him (stored on the GM, mirrored on his current team).
   function gmRecord(world, g) { const h = g.results || []; return h.length ? h.reduce((a, x) => a + x.score, 0) / h.length : 0; }

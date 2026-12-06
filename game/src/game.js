@@ -88,6 +88,7 @@
         if (world.faDay === G.Abroad.SL_DAY) G.Abroad.runSummer(world); // v0.56 summer league
         // offseason trade market (v0.24): real clubs trade most between the draft and training camp
         if (world.faDay >= G.FA.moratoriumEnd(world) && G.rngOf(world).chance(0.85)) G.Trade.aiMarket(world, world.faDay === G.FA.moratoriumEnd(world) ? 10 : 3); // moratorium end: deals agreed during it are executed (real July burst) // v0.27: no trades are executed during the moratorium (real rule)
+        if (world.faDay === G.FA.moratoriumEnd(world) + 1) G.AI.ownerSelloff(world); // v0.57 owner-ordered tax sell-off
         if (world.faDay >= FA_DAYS) { endFreeAgency(world); stopReason = '프리시즌 — 훈련캠프'; break; }
         if (until === 'event' && pendingStops(world).length) { stopReason = pendingStops(world)[0].text; break; }
         continue;
