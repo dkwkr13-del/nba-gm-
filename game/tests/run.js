@@ -1959,6 +1959,24 @@ test('Fantasy draft board (v0.58): position needs count the user roster, the moc
   return `needs G${b.need.G}/F${b.need.F}/C${b.need.C}, ${K} picks before our next, mock caught ${hit}/${K}`;
 });
 
+test('CSV export (v0.59): quoting and formula guard, a season table row per completed season, team lines per game, BOM for Excel', () => {
+  const E = G.Export;
+  assert(E.cell('a,b') === '"a,b"' && E.cell('say "hi"') === '"say ""hi"""' && E.cell('=SUM(A1)') === "'=SUM(A1)" && E.cell(-3) === '-3' && E.cell(2.345) === '2.3' && E.cell(null) === '', 'cell quoting');
+  const w = G.Game.newGame({ seed: 't59a', userTid: 'BOS', mode: 'real' });
+  assert(E.seasonsCsv(w).split('\r\n').filter(Boolean).length === 1, 'header only before any season');
+  G.Game.advance(w, { until: 'season-end' }); G.Game.advance(w, { until: 'playoffs-end' });
+  const sc = E.seasonsCsv(w), lines = sc.split('\r\n').filter(Boolean);
+  assert(sc.charCodeAt(0) === 0xFEFF, 'BOM'); assert(lines.length === 2, 'one season row: ' + lines.length);
+  const champ = w.history.champions[0]; assert(lines[1].includes(w.teams[champ.champion].name), 'champion missing');
+  const tc = E.teamStatsCsv(w, 'BOS', w.season).split('\r\n').filter(Boolean);
+  const rows = Object.values(w.players).filter(p => (p.stats || []).some(s => s.season === w.season && s.tid === 'BOS' && !s.playoffs && s.gp));
+  assert(tc.length === rows.length + 1, `team rows ${tc.length - 1} vs ${rows.length}`);
+  const cols = tc[0].split(','), r1 = tc[1].split(','), ppg = +r1[cols.indexOf('득점')], p = rows.find(x => x.name === r1[0]), st = p.stats.find(s => s.season === w.season && s.tid === 'BOS' && !s.playoffs);
+  assert(Math.abs(ppg - st.pts / st.gp) < 0.051, 'ppg'); assert(tc.slice(2).every(l => +l.split(',')[cols.indexOf('득점')] <= ppg), 'not sorted by ppg');
+  assert(E.transactionsCsv(w).split('\r\n').filter(Boolean).length === w.history.transactions.length + 1, 'transactions');
+  return `${tc.length - 1} BOS lines, ${w.history.transactions.length} transactions`;
+});
+
 test('Summer league & overseas (v0.56): summer games give plausible lines and sharpen every club\'s estimate of the rookies; departures fill tiers with import limits; deals that end send NBA-level players back to free agency', () => {
   const w = G.Game.newGame({ seed: 't56e', userTid: 'BOS', mode: 'real' });
   const rook = Object.values(w.players).find(p => p.status === 'active' && (p.yos || 0) === 0 && p.tid && p.tid !== 'DET');

@@ -158,10 +158,11 @@
     catch (e) { S.modal = () => `<div class="mh"><div><h2>리그 요약</h2></div><span class="spacer"></span><button class="btn" data-a="close-modal">닫기</button></div><p class="note">클립보드 접근이 막혀 있습니다. 아래 내용을 직접 복사하세요.</p><textarea readonly style="width:100%;min-height:260px">${esc(txt)}</textarea>`; UI.render(); }
   });
   UI.on('share-png', () => {
-    const url = sharePng(W()), name = `nba-gm-${W().season}.png`;
-    S.modal = () => `<div class="mh"><div><h2>요약 카드</h2></div><span class="spacer"></span><a class="btn pri" href="${url}" download="${name}">PNG 저장</a><button class="btn" data-a="close-modal">닫기</button></div><img src="${url}" alt="리그 요약 카드" style="max-width:100%;height:auto;border-radius:8px"><p class="note">저장이 안 되면 이미지를 길게 눌러(또는 우클릭) 저장하세요.</p>`;
+    const url = sharePng(W()); S.pngUrl = url;
+    S.modal = () => `<div class="mh"><div><h2>요약 카드</h2></div><span class="spacer"></span><button class="btn pri" data-a="png-save">PNG 저장</button><button class="btn" data-a="close-modal">닫기</button></div><img src="${url}" alt="리그 요약 카드" style="max-width:100%;height:auto;border-radius:8px"><p class="note">저장이 안 되면 이미지를 길게 눌러(또는 우클릭) 저장하세요.</p>`;
     UI.render();
   });
+  UI.on('png-save', () => { const url = S.pngUrl; if (!url) return; const b = atob(url.split(',')[1]), u8 = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u8[i] = b.charCodeAt(i); const blob = new Blob([u8], { type: 'image/png' }); UI.saveFile(`nba-gm-${W().season}.png`, blob); });
   UI.shareText = shareText;
 
   // ---------------- Records archive: all-time leaders, single-season bests, franchise season-by-season, folded ledger
@@ -351,8 +352,9 @@
           <label class="f"><span><input type="checkbox" id="autos" data-a-change="set-auto" ${w.settings.autoSave ? 'checked' : ''}> 자동 저장</span></label>
         </section>
         <section class="panel"><header><h3>내보내기·가져오기</h3></header>
-          <div class="row"><button class="btn pri" data-a="export-packed">압축 텍스트 생성 (권장)</button><button class="btn" data-a="export">JSON 생성</button><button class="btn" data-a="copy-export" ${S.exportText ? '' : 'disabled'}>클립보드 복사</button><label class="f">파일 가져오기<input type="file" id="importFile2" accept=".json,.gz,.txt,application/json,application/gzip" data-a-change="import-file"></label></div>
-          ${S.exportText ? `<textarea id="exportBox" rows="5" readonly>${esc(S.exportText.slice(0, 200000))}${S.exportText.length > 200000 ? '\n…(미리보기 잘림 — 복사 버튼은 전체를 복사합니다)' : ''}</textarea><p class="note">${(S.exportText.length / 1e6).toFixed(2)}MB${S.exportRaw ? ` (일반 JSON ${(S.exportRaw / 1e6).toFixed(2)}MB의 ${Math.round(S.exportText.length / S.exportRaw * 100)}%)` : ''} · 이 페이지는 파일 다운로드를 시작할 수 없으므로 복사해서 ${S.exportRaw ? '.txt' : '.json'} 파일로 저장하세요. ${S.exportRaw ? '압축 텍스트는 "NBAGMZ1:"로 시작하며, 아래 붙여넣기나 파일 가져오기로 그대로 불러올 수 있습니다.' : ''}</p>` : ''}
+          <div class="row"><button class="btn pri" data-a="export-packed">압축 텍스트 생성 (권장)</button><button class="btn" data-a="export">JSON 생성</button><button class="btn" data-a="copy-export" ${S.exportText ? '' : 'disabled'}>클립보드 복사</button><button class="btn" data-a="file-export" ${S.exportText ? '' : 'disabled'}>파일로 저장</button><label class="f">파일 가져오기<input type="file" id="importFile2" accept=".json,.gz,.txt,application/json,application/gzip" data-a-change="import-file"></label></div>
+          ${S.exportText ? `<textarea id="exportBox" rows="5" readonly>${esc(S.exportText.slice(0, 200000))}${S.exportText.length > 200000 ? '\n…(미리보기 잘림 — 복사 버튼은 전체를 복사합니다)' : ''}</textarea><p class="note">${(S.exportText.length / 1e6).toFixed(2)}MB${S.exportRaw ? ` (일반 JSON ${(S.exportRaw / 1e6).toFixed(2)}MB의 ${Math.round(S.exportText.length / S.exportRaw * 100)}%)` : ''} · "파일로 저장"이 막힌 화면에서는 복사해서 ${S.exportRaw ? '.txt' : '.json'} 파일로 저장하세요. ${S.exportRaw ? '압축 텍스트는 "NBAGMZ1:"로 시작하며, 아래 붙여넣기나 파일 가져오기로 그대로 불러올 수 있습니다.' : ''}</p>` : ''}
+          <h4>기록 파일(CSV)</h4><div class="row wrap"><button class="btn sm" data-a="csv" data-k="seasons">시즌별 우승·수상</button><button class="btn sm" data-a="csv" data-k="team">우리 팀 선수 기록(이번 시즌)</button><button class="btn sm" data-a="csv" data-k="team-po">우리 팀 플레이오프 기록</button><button class="btn sm" data-a="csv" data-k="tx">거래 기록</button></div><p class="note">CSV는 엑셀·구글 시트에서 열 수 있습니다. 저장 파일(.json·.txt)은 아래 '파일 가져오기'로 다시 불러올 수 있습니다.</p>
           <label class="f">JSON·압축 텍스트 붙여넣기 가져오기<textarea id="importBox" rows="3" data-bind="importText" data-lazy="1"></textarea></label><div class="row"><button class="btn" data-a="import-text">붙여넣은 내용 가져오기</button></div>
         </section>
         <section class="panel"><header><h3>비서·결재</h3></header>
@@ -388,6 +390,10 @@
   UI.on('save-slot', async d => { try { const r = await G.Save.saveSlot(d.slot, W()); S.slots = await G.Save.listSlots(); UI.toast(`저장 완료 (${r.raw && r.raw !== r.size ? `gzip ${(r.size / 1e6).toFixed(2)}MB · 원본 ${(r.raw / 1e6).toFixed(1)}MB` : `${(r.size / 1e6).toFixed(1)}MB`}, ${esc(r.storage)})`); } catch (e) { UI.toast(`<span class="err">저장 실패 — 기존 슬롯은 유지됩니다: ${esc(e.message)}</span>`); } });
   UI.on('refresh-slots', async () => { S.slots = await G.Save.listSlots(); S.storage = await G.Save.storageInfo(); UI.render(); });
   UI.on('del-slot', async d => { await G.Save.deleteSlot(d.slot); S.slots = await G.Save.listSlots(); UI.render(); });
+  UI.on('file-export', () => { const t = S.exportText; if (!t) return; const packed = t.startsWith(G.Save.PACK); UI.saveFile(`nba-gm-${W().seed}-${W().season}.${packed ? 'txt' : 'json'}`, t); });
+  UI.on('csv', d => { const w = W(), E = G.Export, ab = w.userTid;
+    const f = { seasons: () => [`nba-gm-seasons-${w.seed}.csv`, E.seasonsCsv(w)], team: () => [`nba-gm-${ab}-${w.season}.csv`, E.teamStatsCsv(w, ab, w.season)], 'team-po': () => [`nba-gm-${ab}-${w.season}-playoffs.csv`, E.teamStatsCsv(w, ab, w.season, true)], tx: () => [`nba-gm-transactions-${w.seed}.csv`, E.transactionsCsv(w)] }[d.k];
+    const [name, text] = f(); if (text.split('\r\n').length <= 2) return UI.toast('아직 기록이 없습니다.'); UI.saveFile(name, text); });
   UI.on('export', () => { S.exportText = G.Save.serialize(W()); S.exportRaw = null; UI.render(); });
   UI.on('export-packed', async () => { const r = await G.Save.exportPacked(W()); if (!r.ok) { UI.toast(`<span class="err">${esc(r.error)}</span>`); S.exportText = r.text; S.exportRaw = null; } else { S.exportText = r.text; S.exportRaw = r.raw; } UI.render(); });
   UI.on('copy-export', () => { const txt = S.exportText; try { navigator.clipboard.writeText(txt).then(() => UI.toast('복사했습니다.'), () => { const el = document.getElementById('exportBox'); if (el) el.select(); UI.toast('자동 복사가 막혀 있어 텍스트를 선택했습니다.'); }); } catch (e) { const el = document.getElementById('exportBox'); if (el) el.select(); } });

@@ -42,6 +42,23 @@
   UI.date = () => W.day < 0 || !['regular', 'playin', 'playoffs'].includes(W.phase) ? `${seasonLabel(W.season)} 오프시즌` : `${korDate(G.Season.dateOf(W, W.day))} (${dow(G.Season.dateOf(W, W.day))})`;
   UI.record = tid => { const s = (W.standingsCache || {})[tid]; return s ? `${s.w}-${s.l}` : '0-0'; };
   UI.stratChip = s => `<span class="chip ${s === 'contend' ? 'acc' : s === 'rebuild' ? 'info' : ''}">${G.AI.label(s)}</span>`;
+  // File saves (v0.59): inside the claude.ai artifact viewer through the `downloads` capability (the viewer confirms);
+  // opened as a standalone file, a plain browser download. `claude.use` resolves null when the view cannot save.
+  const dlCap = (typeof window !== 'undefined' && window.claude && typeof window.claude.use === 'function') ? window.claude.use('downloads').catch(() => null) : null;
+  const DL_ERR = { declined: '저장을 취소했습니다.', rate_limited: '저장 확인 창이 이미 열려 있습니다. 잠시 후 다시 시도하세요.', host_unavailable: '이 앱에서는 파일을 저장할 수 없습니다. 브라우저나 컴퓨터에서 여세요.', rejected_extension: '이 파일 형식은 저장할 수 없습니다.', extension_not_enabled: '이 파일 형식은 여기서 저장할 수 없습니다.', too_large: '파일이 너무 큽니다.' };
+  UI.saveFile = async (filename, data) => {
+    const dl = dlCap ? await dlCap : null;
+    if (dl) {
+      try { await dl.save({ filename, data }); UI.toast(`${esc(filename)} 저장`); return true; }
+      catch (e) { const c = e && e.code; UI.toast(`<span class="err">${esc(DL_ERR[c] || '이 화면에서는 파일 저장을 쓸 수 없습니다. 텍스트 복사를 이용하세요.')}</span>`); return false; }
+    }
+    if (dlCap) { UI.toast('<span class="err">이 화면에서는 파일 저장을 쓸 수 없습니다. 텍스트 복사를 이용하세요.</span>'); return false; }
+    try { // standalone file: ordinary browser download
+      const blob = data instanceof Blob ? data : new Blob([data], { type: /\.csv$/.test(filename) ? 'text/csv' : /\.json$/.test(filename) ? 'application/json' : 'text/plain' });
+      const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+      return true;
+    } catch (e) { UI.toast(`<span class="err">파일 저장 실패: ${esc(e.message)}</span>`); return false; }
+  };
   UI.toast = (msg, kind) => { S.toast = { msg, kind, t: Date.now() }; render(); setTimeout(() => { if (S.toast && Date.now() - S.toast.t >= 4800) { S.toast = null; render(); } }, 5000); };
   UI.person = (key, opts = {}) => A() ? A().avatar(key, opts) : '';
 

@@ -35,6 +35,7 @@
   "history.js",
   "careers.js",
   "records.js",
+  "export.js",
   "advstats.js",
   "legacy.js",
   "validate.js",
