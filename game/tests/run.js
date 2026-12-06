@@ -1975,9 +1975,10 @@ test('Tax-weary contenders sell (v0.57): only in the off-season or while losing 
   return `${tid} (fatigue ${G.CBA.taxFatigue(w, tid).toFixed(2)}): winning in season keeps, losing sells, off-season sells`;
 });
 
-test('In-season dump leg (v0.57): with no cap room in the league a third team under the tax line takes the contract and sends back a cheaper one (legal over-cap matching); one dump leg per club per season', () => {
+test('In-season dump leg (v0.57): a losing taxpayer with no cap-room partner sends the contract to a club under the tax line that returns a cheaper one (legal over-cap matching); one dump leg per club per season; a winning club does not swap in season', () => {
   const w = G.Game.newGame({ seed: 't57b', userTid: 'BOS', mode: 'real' }); G.AI.fillRoster(w, w.userTid, 14); G.AI.trimRoster(w, w.userTid, 15); G.Game.startRegularSeason(w);
   const rng = G.rngOf(w), r = G.CBA.rules(w), tids = Object.keys(w.teams).filter(t => t !== w.userTid);
+  const sc0 = JSON.stringify(w.standingsCache || {}); w.standingsCache = w.standingsCache || {}; for (const t of tids) w.standingsCache[t] = { w: 10, l: 20 }; // in season only losing clubs swap
   let found = null, tried = 0;
   for (const buyer of tids.filter(t => G.CBA.payroll(w, t) > r.tax - 5e6)) { for (const seller of tids) { if (seller === buyer || found) continue;
     const t = G.Trade.buildPackage(w, buyer, seller, rng, { initiator: buyer }); if (!t) continue; tried++;
@@ -1988,9 +1989,14 @@ test('In-season dump leg (v0.57): with no cap room in the league a third team un
   assert(G.CBA.validateTrade(w, found).ok, 'swap dump leg not legal');
   const pre = G.CBA.payroll(w, payer);
   assert(G.Trade.execute(w, found).ok, 'execute failed');
-  const v = G.Validate.full(w); assert(v.ok, v.errs.slice(0, 3).join(';'));
+  const lose = JSON.stringify(w.standingsCache); w.standingsCache = JSON.parse(sc0);
+  const v = G.Validate.full(w); w.standingsCache = JSON.parse(lose); assert(v.ok, v.errs.slice(0, 3).join(';'));
   let again = null; for (const seller of tids) { if (again || seller === payer || seller === C) continue; const t = G.Trade.buildPackage(w, payer, seller, rng, { initiator: payer }); if (!t) continue; if (G.CBA.validateTrade(w, t).ok) again = G.Market.dumpLeg(w, t, payer); delete w.trades[t.id]; }
   assert(!again, 'second dump leg in the same season');
+  // a winning club in season gets no swap-type leg
+  for (const t of tids) w.standingsCache[t] = { w: 20, l: 10 };
+  let win = null; for (const buyer of tids.filter(t => t !== payer && G.CBA.payroll(w, t) > r.tax - 5e6)) for (const seller of tids) { if (win || seller === buyer) continue; const t = G.Trade.buildPackage(w, buyer, seller, rng, { initiator: buyer }); if (!t) continue; if (G.CBA.validateTrade(w, t).ok) { const d = G.Market.dumpLeg(w, t, buyer); if (d && d.assets[d.brokeredBy].players.length) win = d; } delete w.trades[t.id]; }
+  assert(!win, 'winning club swapped in season');
   return `${tried} packages; ${found.teams.join('+')} — ${w.teams[C].abbr} sent back a cheaper contract; ${w.teams[payer].abbr} payroll ${(pre / 1e6).toFixed(1)}M → ${(G.CBA.payroll(w, payer) / 1e6).toFixed(1)}M (incl. the main deal)`;
 });
 

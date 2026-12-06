@@ -196,7 +196,10 @@
       .sort((a, b) => a.sal - b.sal)[0];
     for (const c of cands) {
       const roomT = Object.keys(world.teams).filter(t => !trade.teams.includes(t) && t !== world.userTid && absorb(t) >= c.sal && CBA.rosterCounts(world, t).standard < maxStd).sort((a, b) => absorb(b) - absorb(a)).slice(0, 6).map(C => ({ C, back: null }));
-      const swapT = roomT.length ? [] : Object.keys(world.teams).filter(t => !trade.teams.includes(t) && t !== world.userTid && CBA.payroll(world, t) + c.sal * 0.5 <= r.tax - 1e6)
+      // in season only a losing club swaps (winning clubs reshuffling their bench before the playoffs cut the share of
+      // best-record champions 42% → 32%)
+      const st = world.standingsCache && world.standingsCache[payer], losing = world.phase !== 'regular' || (st && st.w < st.l);
+      const swapT = roomT.length || !losing ? [] : Object.keys(world.teams).filter(t => !trade.teams.includes(t) && t !== world.userTid && CBA.payroll(world, t) + c.sal * 0.5 <= r.tax - 1e6)
         .sort((a, b) => CBA.payroll(world, a) - CBA.payroll(world, b)).map(C => ({ C, back: backFor(C, c) })).filter(x => x.back).slice(0, 6);
       for (const { C, back } of roomT.concat(swapT)) {
         const t = T.newTrade(world, trade.teams.concat([C]), trade.initiator);
