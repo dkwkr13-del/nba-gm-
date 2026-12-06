@@ -1,47 +1,47 @@
-# 장기 시뮬레이션 리포트 (12시즌 × 1시드)
+# 장기 시뮬레이션 리포트 (30시즌 × 3시드)
 
-생성: 2026-12-06T14:46:19.315Z · 버전 0.55.0 · 총 52초
+생성: 2026-12-06T15:07:52.046Z · 버전 0.56.0 · 총 474초
 
-| 지표 | lr1 |
-|---|---|
-| 우승 구단 수 | 7 |
-| 최다 우승 | 3 |
-| 최장 연속 우승 | 2 |
-| 상위 2팀 우승 점유율 | 0.42 |
-| 왕조(5년 내 3회+) | 없음 |
-| 리빌딩 기간 중앙값(≤28승→≥48승) | 5시즌 (13건, 미회복 10 = 장기 정체 3 + 기간 부족 7) |
-| 강팀 쇠퇴 중앙값(≥55승→<41승) | 4시즌 (21건) |
-| 시즌당 AI 거래 / 3구단 | 39 / 2.33 |
-| 시즌당 TPE 사용 / 하드캡 | 0.75 / 2.75 |
-| 시즌당 트레이드 요청 / 영입전 | 0.17 / 2.58 |
-| 연간 로스터 이동률 | 0.41 |
-| 평균 득점 (첫→끝) | 115.8 → 116.3 |
-| 평균 OVR (첫→끝) | 70.33 → 71.06 |
-| 평균 나이 (첫→끝) | 26.13 → 26.01 |
-| 3점 비중 (첫→끝) | 0.421 → 0.457 |
-| 득점 범위 (전 시즌) | 113.7 ~ 116.4 |
-| 3점 비중 범위 | 0.421 ~ 0.457 |
-| 가결된 규정 개편 | 2029:로터리 확률 평준화(하위 5팀 동일 확률); 2030:트레이드 마감일 1주 연기; 2033:리그 확장: Montreal·Kansas City 2개 구단 창단 |
-| 신규 CBA | 2030:2031 CBA (가상); 2036:2037 CBA (가상) |
-| 직장폐쇄(단축 시즌) | 없음 |
-| 리그 확장 | 2034:MTL/KCP |
-| 구단 변동(창단·이전·해체·위기) | 2030:Miami Heat 임대 연장·보수(공공 28%); 2031:Toronto Raptors 임대 연장·보수(공공 36%); 2031:Portland Trail Blazers 신구장 건설 합의(공공 40%); 2032:Boston Celtics 신구장 건설 합의(공공 35%); 2032:New Orleans Pelicans 임대 연장·보수(공공 39%); 2033:Los Angeles Lakers 임대 연장·보수(공공 43%); 2034:Charlotte Hornets 임대 연장·보수(공공 43%); 2034:Portland Trail Blazers 신구장 Portland Center 개장; 2034:Dallas Mavericks 임대 연장·보수(공공 46%); 2034:San Antonio Spurs 구장 임대 만료(협상 결렬); 2034:Montreal Voyageurs 창단; 2034:Kansas City Pioneers 창단; 2035:Boston Celtics 신구장 Boston Pavilion 개장; 2035:Chicago Bulls 신구장 건설 합의(공공 49%); 2035:Denver Nuggets 신구장 건설 합의(공공 43%); 2036:Philadelphia 76ers 신구장 건설 합의(공공 52%); 2036:Washington Wizards 신구장 건설 합의(공공 62%); 2036:Houston Rockets 임대 연장·보수(공공 53%); 2036:San Antonio Spurs 신구장 건설 합의(공공 41%); 2037:Brooklyn Nets 임대 연장·보수(공공 32%); 2037:Oklahoma City Thunder 임대 연장·보수(공공 62%); 2037:Memphis Grizzlies 신구장 건설 합의(공공 60%); 2038:Chicago Bulls 신구장 Chicago Pavilion 개장; 2038:Denver Nuggets 신구장 Denver Fieldhouse 개장 |
-| 최종 구단 수 | 32 |
-| 확장팀 승수 곡선(1~6년차, 82경기 환산) | 22.5 / 32 / 30.5 / 34 / — / — |
-| 구장: 신축 합의/개장 · 연장 · 임대 만료 | 17건 합의 · 4 개장 · 만료 1 |
-| 이전 위기 → 이전/잔류/부결 | 0 → 0/0/0 |
-| 규정 효과 평가 | 2032:로터리 확률 평준화(하위 5팀 동일 확률):탱킹 완화; 2032:트레이드 마감일 1주 연기:거래 증가 |
-| 시즌당 AI 단장 교체 | 2.33 |
-| 시즌당 웨이버 클레임 / 스왑 정산(행사) / 2차 에이프런 페널티 | 1.92 / 1.08(0.58) / 0.08 |
-| 시즌당 웨이버 공시 / 바이아웃 / 바이아웃 영입 | 41.33 / 8.25 / 3 |
-| 시즌당 FA 구두 합의 / 번복 / 서명 무산 | 25.83 / 0.58 / 0.17 |
-| 시즌당 2라운드 현금 매입 | 6.75 |
-| 노사 협상 경과 | 2030:talks-open; 2030:ratified; 2036:talks-open; 2036:ratified |
-| 보호 조건 걸린 미래 픽(평균 보유 수) | 4 |
-| 시즌당 10일 계약 / 투웨이 전환 | 5.92 / 2 |
-| 세이브 (첫→끝, gzip) | 2.04 → 4.74MB (1.174MB) |
-| 시즌당 처리 시간 | 4.33초 |
-| 무결성 전 시즌 통과 | 예 |
+| 지표 | lr1 | lr2 | lr3 |
+|---|---|---|---|
+| 우승 구단 수 | 14 | 14 | 13 |
+| 최다 우승 | 4 | 4 | 5 |
+| 최장 연속 우승 | 3 | 4 | 3 |
+| 상위 2팀 우승 점유율 | 0.27 | 0.23 | 0.33 |
+| 왕조(5년 내 3회+) | OKC, DET, CLE | ORL, IND | OKC, MEM, WAS, SAS, PHI |
+| 리빌딩 기간 중앙값(≤28승→≥48승) | 6시즌 (43건, 미회복 9 = 장기 정체 3 + 기간 부족 6) | 5시즌 (38건, 미회복 12 = 장기 정체 3 + 기간 부족 9) | 5시즌 (43건, 미회복 14 = 장기 정체 2 + 기간 부족 12) |
+| 강팀 쇠퇴 중앙값(≥55승→<41승) | 5시즌 (47건) | 4시즌 (54건) | 3시즌 (41건) |
+| 시즌당 AI 거래 / 3구단 | 39.17 / 1.9 | 44.43 / 2.27 | 41.77 / 1.67 |
+| 시즌당 TPE 사용 / 하드캡 | 0.43 / 2.37 | 0.63 / 2.73 | 0.47 / 2.83 |
+| 시즌당 트레이드 요청 / 영입전 | 0.2 / 1.93 | 0.5 / 2 | 0.3 / 1.8 |
+| 연간 로스터 이동률 | 0.41 | 0.42 | 0.4 |
+| 평균 득점 (첫→끝) | 115.1 → 116.5 | 115.3 → 112.4 | 115 → 114.5 |
+| 평균 OVR (첫→끝) | 70.37 → 69.77 | 70.29 → 69.94 | 70.26 → 70.89 |
+| 평균 나이 (첫→끝) | 26.13 → 25.97 | 26.1 → 25.96 | 26.15 → 26.29 |
+| 3점 비중 (첫→끝) | 0.422 → 0.429 | 0.427 → 0.431 | 0.416 → 0.438 |
+| 득점 범위 (전 시즌) | 113.4 ~ 117.9 | 112.4 ~ 117.3 | 113.1 ~ 117 |
+| 3점 비중 범위 | 0.411 ~ 0.454 | 0.418 ~ 0.462 | 0.416 ~ 0.444 |
+| 가결된 규정 개편 | 2030:트레이드 마감일 1주 연기; 2031:로터리 확률 평준화(하위 5팀 동일 확률); 2034:연고지 이전: Oklahoma City Thunder → Seattle Squall; 2035:리그 확장: Las Vegas·Vancouver 2개 구단 창단; 2045:수비 허용 범위 확대(핸드체킹 판정 완화); 2047:연고지 이전: Utah Jazz → St. Louis Jazz; 2050:리그 확장: Kansas City·Pittsburgh 2개 구단 창단; 2052:연고지 이전: Milwaukee Bucks → Nashville Bucks | 2030:로터리 확률 평준화(하위 5팀 동일 확률); 2030:트레이드 마감일 1주 연기; 2033:리그 확장: Montreal·San Diego 2개 구단 창단; 2037:수비 허용 범위 확대(핸드체킹 판정 완화); 2037:트레이드 마감일 1주 연기; 2040:연고지 이전: Indiana Pacers → Mexico City Pacers; 2042:수비 허용 범위 확대(핸드체킹 판정 완화); 2048:연고지 이전: Oklahoma City Thunder → Louisville Thoroughbreds | 2031:로터리 확률 평준화(하위 5팀 동일 확률); 2034:로터리 확률 2019 방식 복귀; 2034:연고지 이전: Oklahoma City Thunder → Mexico City Aztecas; 2036:리그 확장: San Diego·Nashville 2개 구단 창단; 2037:트레이드 마감일 1주 연기; 2044:연고지 이전: Charlotte Hornets → Montreal Voyageurs; 2051:수비 허용 범위 확대(핸드체킹 판정 완화); 2052:연고지 이전: Nashville Rhythm → Seattle Squall; 2053:리그 확장: Tampa·Vancouver 2개 구단 창단 |
+| 신규 CBA | 2030:2031 CBA (가상); 2036:2037 CBA (가상); 2042:2043 CBA (가상); 2048:2049 CBA (가상); 2054:2055 CBA (가상) | 2030:2031 CBA (가상); 2036:2037 CBA (가상); 2042:2043 CBA (가상); 2048:2049 CBA (가상); 2054:2055 CBA (가상) | 2030:2031 CBA (가상); 2036:2037 CBA (가상); 2042:2043 CBA (가상); 2048:2049 CBA (가상); 2054:2055 CBA (가상) |
+| 직장폐쇄(단축 시즌) | 없음 | 없음 | 없음 |
+| 리그 확장 | 2036:LVN/VAN; 2051:KCP/PIT | 2034:MTL/SDS | 2037:SDS/NSH; 2054:TPA/VAN |
+| 구단 변동(창단·이전·해체·위기) | 2030:Miami Heat 임대 연장·보수(공공 28%); 2032:Boston Celtics 신구장 건설 합의(공공 35%); 2032:Oklahoma City Thunder 연고지 이전 검토 보도; 2032:Portland Trail Blazers 연고지 이전 검토 보도; 2032:New Orleans Pelicans 연고지 이전 검토 보도; 2033:Toronto Raptors 임대 연장·보수(공공 36%); 2033:Portland Trail Blazers 신구장 건설 합의(공공 40%); 2033:Los Angeles Lakers 임대 연장·보수(공공 43%); 2033:Dallas Mavericks 임대 연장·보수(공공 46%); 2033:Portland Trail Blazers 잔류 확정(신구장 합의); 2034:Philadelphia 76ers 신구장 건설 합의(공공 52%); 2034:Chicago Bulls 신구장 건설 합의(공공 49%); 2034:Charlotte Hornets 임대 연장·보수(공공 43%); 2034:Denver Nuggets 신구장 건설 합의(공공 43%); 2034:New Orleans Pelicans 구장 임대 만료(협상 결렬); 2034:San Antonio Spurs 신구장 건설 합의(공공 41%); 2034:Indiana Pacers 연고지 이전 검토 보도; 2034:Oklahoma City Thunder → Seattle Squall 연고지 이전; 2034:New Orleans Pelicans 이전안 부결; 2035:Boston Celtics 신구장 Boston Center 개장; 2035:Houston Rockets 임대 연장·보수(공공 53%); 2036:Brooklyn Nets 임대 연장·보수(공공 32%); 2036:Portland Trail Blazers 신구장 Portland Center 개장; 2036:Las Vegas Neon 창단; 2036:Vancouver Tides 창단; 2037:Philadelphia 76ers 신구장 Philadelphia Center 개장; 2037:Chicago Bulls 신구장 Chicago Pavilion 개장; 2037:Denver Nuggets 신구장 Denver Arena 개장; 2037:New Orleans Pelicans 신구장 건설 합의(공공 39%); 2037:San Antonio Spurs 신구장 San Antonio Arena 개장; 2038:Washington Wizards 신구장 건설 합의(공공 62%); 2039:Cleveland Cavaliers 임대 연장·보수(공공 28%); 2039:Orlando Magic 임대 연장·보수(공공 53%); 2039:Memphis Grizzlies 구장 임대 만료(협상 결렬); 2040:Miami Heat 임대 연장·보수(공공 28%); 2040:Memphis Grizzlies 신구장 건설 합의(공공 60%); 2040:New Orleans Pelicans 신구장 New Orleans Arena 개장; 2040:New Orleans Pelicans 잔류 확정(신구장 합의); 2041:New York Knicks 임대 연장·보수(공공 51%); 2041:Detroit Pistons 임대 연장·보수(공공 44%); 2041:Washington Wizards 신구장 Washington Arena 개장; 2041:Minnesota Timberwolves 임대 연장·보수(공공 44%); 2042:Indiana Pacers 잔류 확정(신구장 합의); 2043:Indiana Pacers 임대 연장·보수(공공 40%); 2043:Los Angeles Lakers 임대 연장·보수(공공 43%); 2043:Memphis Grizzlies 신구장 Memphis Fieldhouse 개장; 2043:Utah Jazz 연고지 이전 검토 보도; 2044:Atlanta Hawks 임대 연장·보수(공공 51%); 2044:Sacramento Kings 임대 연장·보수(공공 57%); 2045:Brooklyn Nets 임대 연장·보수(공공 32%); 2045:Milwaukee Bucks 임대 연장·보수(공공 62%); 2045:Charlotte Hornets 임대 연장·보수(공공 43%); 2045:Utah Jazz 이전안 부결; 2046:Golden State Warriors 임대 연장·보수(공공 63%); 2046:Dallas Mavericks 임대 연장·보수(공공 46%); 2046:Milwaukee Bucks 연고지 이전 검토 보도; 2047:Toronto Raptors 임대 연장·보수(공공 36%); 2047:Utah Jazz 구장 임대 만료(협상 결렬); 2047:Phoenix Suns 임대 연장·보수(공공 59%); 2047:Utah Jazz → St. Louis Jazz 연고지 이전 (재편: STL: East/Central → West/Southwest); 2048:Cleveland Cavaliers 임대 연장·보수(공공 28%); 2048:Miami Heat 임대 연장·보수(공공 28%); 2048:LA Clippers 임대 연장·보수(공공 58%); 2049:Houston Rockets 임대 연장·보수(공공 53%); 2050:Detroit Pistons 임대 연장·보수(공공 44%); 2050:Orlando Magic 임대 연장·보수(공공 53%); 2051:Kansas City Pioneers 창단; 2051:Pittsburgh Forge 창단; 2052:Sacramento Kings 연고지 이전 검토 보도; 2052:Milwaukee Bucks → Nashville Bucks 연고지 이전; 2053:New York Knicks 임대 연장·보수(공공 51%); 2053:Sacramento Kings 임대 연장·보수(공공 57%); 2054:Indiana Pacers 임대 연장·보수(공공 40%); 2054:Atlanta Hawks 임대 연장·보수(공공 51%); 2054:Minnesota Timberwolves 임대 연장·보수(공공 44%); 2054:Golden State Warriors 임대 연장·보수(공공 63%); 2055:Brooklyn Nets 임대 연장·보수(공공 32%); 2055:Los Angeles Lakers 임대 연장·보수(공공 43%); 2055:Phoenix Suns 임대 연장·보수(공공 59%); 2055:Sacramento Kings 잔류 확정(신구장 합의); 2056:Toronto Raptors 임대 연장·보수(공공 36%); 2056:Charlotte Hornets 구장 임대 만료(협상 결렬) | 2029:Dallas Mavericks 임대 연장·보수(공공 27%); 2030:Philadelphia 76ers 신구장 건설 합의(공공 28%); 2030:Portland Trail Blazers 신구장 건설 합의(공공 31%); 2032:Chicago Bulls 신구장 건설 합의(공공 39%); 2032:Miami Heat 임대 연장·보수(공공 39%); 2032:Denver Nuggets 임대 연장·보수(공공 37%); 2032:Houston Rockets 임대 연장·보수(공공 36%); 2033:Philadelphia 76ers 신구장 Philadelphia Pavilion 개장; 2033:Toronto Raptors 임대 연장·보수(공공 46%); 2033:Oklahoma City Thunder 임대 연장·보수(공공 46%); 2033:Portland Trail Blazers 신구장 Portland Pavilion 개장; 2033:New Orleans Pelicans 임대 연장·보수(공공 40%); 2034:Boston Celtics 신구장 건설 합의(공공 38%); 2034:Montreal Voyageurs 창단; 2034:San Diego Surf 창단; 2035:Chicago Bulls 신구장 Chicago Center 개장; 2035:Los Angeles Lakers 신구장 건설 합의(공공 55%); 2035:Indiana Pacers 연고지 이전 검토 보도; 2036:New York Knicks 임대 연장·보수(공공 29%); 2036:Washington Wizards 신구장 건설 합의(공공 59%); 2037:Boston Celtics 신구장 Boston Pavilion 개장; 2037:San Antonio Spurs 구장 임대 만료(협상 결렬); 2037:Charlotte Hornets 연고지 이전 검토 보도; 2038:Charlotte Hornets 임대 연장·보수(공공 63%); 2038:Los Angeles Lakers 신구장 Los Angeles Arena 개장; 2038:Sacramento Kings 임대 연장·보수(공공 34%); 2038:Indiana Pacers 이전안 부결; 2039:Washington Wizards 신구장 Washington Arena 개장; 2039:San Antonio Spurs 신구장 건설 합의(공공 53%); 2040:Brooklyn Nets 임대 연장·보수(공공 53%); 2040:Atlanta Hawks 임대 연장·보수(공공 27%); 2040:Miami Heat 임대 연장·보수(공공 39%); 2040:Golden State Warriors 임대 연장·보수(공공 27%); 2040:Dallas Mavericks 임대 연장·보수(공공 27%); 2040:Houston Rockets 임대 연장·보수(공공 36%); 2040:Memphis Grizzlies 구장 임대 만료(협상 결렬); 2040:Charlotte Hornets 잔류 확정(신구장 합의); 2040:Minnesota Timberwolves 연고지 이전 검토 보도; 2040:Indiana Pacers → Mexico City Pacers 연고지 이전 (재편: MEM: West/Southwest → East/Central); 2041:Memphis Grizzlies 신구장 건설 합의(공공 65%); 2042:Toronto Raptors 임대 연장·보수(공공 46%); 2042:San Antonio Spurs 신구장 San Antonio Arena 개장; 2043:Orlando Magic 구장 임대 만료(협상 결렬); 2043:New Orleans Pelicans 임대 연장·보수(공공 40%); 2043:Milwaukee Bucks 연고지 이전 검토 보도; 2044:Milwaukee Bucks 임대 연장·보수(공공 54%); 2044:Orlando Magic 신구장 건설 합의(공공 63%); 2044:Denver Nuggets 구장 임대 만료(협상 결렬); 2044:Phoenix Suns 임대 연장·보수(공공 44%); 2044:Memphis Grizzlies 신구장 Memphis Pavilion 개장; 2045:Denver Nuggets 임대 연장·보수(공공 37%); 2045:Minnesota Timberwolves 구장 임대 만료(협상 결렬); 2046:Cleveland Cavaliers 임대 연장·보수(공공 64%); 2046:Detroit Pistons 임대 연장·보수(공공 63%); 2046:Minnesota Timberwolves 임대 연장·보수(공공 53%); 2046:Utah Jazz 임대 연장·보수(공공 44%); 2046:Minnesota Timberwolves 잔류 확정(신구장 합의); 2046:Oklahoma City Thunder 연고지 이전 검토 보도; 2047:Orlando Magic 신구장 Orlando Arena 개장; 2047:Oklahoma City Thunder 구장 임대 만료(협상 결렬); 2047:Milwaukee Bucks 잔류 확정(신구장 합의); 2048:New York Knicks 임대 연장·보수(공공 29%); 2048:LA Clippers 임대 연장·보수(공공 62%); 2048:Oklahoma City Thunder → Louisville Thoroughbreds 연고지 이전 (재편: MEM: East/Central → West/Northwest); 2049:Atlanta Hawks 임대 연장·보수(공공 27%); 2049:Sacramento Kings 임대 연장·보수(공공 34%); 2051:Brooklyn Nets 임대 연장·보수(공공 53%); 2051:Miami Heat 임대 연장·보수(공공 39%); 2051:Dallas Mavericks 임대 연장·보수(공공 27%); 2052:Charlotte Hornets 임대 연장·보수(공공 63%); 2052:Houston Rockets 임대 연장·보수(공공 36%); 2053:Golden State Warriors 임대 연장·보수(공공 27%); 2054:Milwaukee Bucks 임대 연장·보수(공공 54%); 2054:Phoenix Suns 임대 연장·보수(공공 44%); 2055:New Orleans Pelicans 임대 연장·보수(공공 40%); 2055:Orlando Magic 연고지 이전 검토 보도; 2056:Toronto Raptors 임대 연장·보수(공공 46%); 2056:Cleveland Cavaliers 임대 연장·보수(공공 64%); 2056:Minnesota Timberwolves 임대 연장·보수(공공 53%) | 2029:Los Angeles Lakers 임대 연장·보수(공공 26%); 2030:Toronto Raptors 임대 연장·보수(공공 26%); 2031:Chicago Bulls 임대 연장·보수(공공 33%); 2031:New Orleans Pelicans 구장 임대 만료(협상 결렬); 2032:Philadelphia 76ers 신구장 건설 합의(공공 39%); 2032:Portland Trail Blazers 신구장 건설 합의(공공 61%); 2032:San Antonio Spurs 신구장 건설 합의(공공 38%); 2032:Oklahoma City Thunder 연고지 이전 검토 보도; 2033:Charlotte Hornets 임대 연장·보수(공공 39%); 2033:Oklahoma City Thunder 임대 연장·보수(공공 47%); 2034:Miami Heat 임대 연장·보수(공공 50%); 2034:Washington Wizards 구장 임대 만료(협상 결렬); 2034:Dallas Mavericks 임대 연장·보수(공공 51%); 2034:Houston Rockets 임대 연장·보수(공공 48%); 2034:New Orleans Pelicans 연고지 이전 검토 보도; 2034:Oklahoma City Thunder → Mexico City Aztecas 연고지 이전; 2035:Boston Celtics 신구장 건설 합의(공공 53%); 2035:Philadelphia 76ers 신구장 Philadelphia Center 개장; 2035:Portland Trail Blazers 신구장 Portland Arena 개장; 2035:San Antonio Spurs 신구장 San Antonio Center 개장; 2036:Washington Wizards 신구장 건설 합의(공공 39%); 2037:Denver Nuggets 신구장 건설 합의(공공 63%); 2037:Memphis Grizzlies 구장 임대 만료(협상 결렬); 2037:San Diego Surf 창단; 2037:Nashville Rhythm 창단; 2038:Boston Celtics 신구장 Boston Pavilion 개장; 2038:New York Knicks 임대 연장·보수(공공 37%); 2038:Minnesota Timberwolves 임대 연장·보수(공공 27%); 2038:New Orleans Pelicans 신구장 건설 합의(공공 27%); 2039:Atlanta Hawks 임대 연장·보수(공공 29%); 2039:Washington Wizards 신구장 Washington Pavilion 개장; 2039:Memphis Grizzlies 신구장 건설 합의(공공 50%); 2040:Detroit Pistons 임대 연장·보수(공공 35%); 2040:Denver Nuggets 신구장 Denver Fieldhouse 개장; 2041:Toronto Raptors 구장 임대 만료(협상 결렬); 2041:Chicago Bulls 임대 연장·보수(공공 33%); 2041:Indiana Pacers 임대 연장·보수(공공 31%); 2041:Orlando Magic 임대 연장·보수(공공 56%); 2041:Los Angeles Lakers 임대 연장·보수(공공 26%); 2041:Sacramento Kings 임대 연장·보수(공공 46%); 2041:New Orleans Pelicans 신구장 New Orleans Center 개장; 2041:New Orleans Pelicans 잔류 확정(신구장 합의); 2042:Brooklyn Nets 임대 연장·보수(공공 59%); 2042:Toronto Raptors 임대 연장·보수(공공 26%); 2042:Milwaukee Bucks 임대 연장·보수(공공 48%); 2042:Houston Rockets 임대 연장·보수(공공 48%); 2042:Memphis Grizzlies 신구장 Memphis Arena 개장; 2042:Charlotte Hornets 연고지 이전 검토 보도; 2042:Portland Trail Blazers 연고지 이전 검토 보도; 2043:Golden State Warriors 임대 연장·보수(공공 46%); 2044:Charlotte Hornets 구장 임대 만료(협상 결렬); 2044:LA Clippers 임대 연장·보수(공공 39%); 2044:Charlotte Hornets → Montreal Voyageurs 연고지 이전; 2045:Cleveland Cavaliers 임대 연장·보수(공공 50%); 2045:Miami Heat 구장 임대 만료(협상 결렬); 2045:Portland Trail Blazers 잔류 확정(신구장 합의); 2046:Miami Heat 임대 연장·보수(공공 50%); 2046:Phoenix Suns 임대 연장·보수(공공 51%); 2047:Dallas Mavericks 임대 연장·보수(공공 51%); 2048:New York Knicks 임대 연장·보수(공공 37%); 2048:Utah Jazz 임대 연장·보수(공공 52%); 2049:Indiana Pacers 임대 연장·보수(공공 31%); 2050:Brooklyn Nets 임대 연장·보수(공공 59%); 2050:Minnesota Timberwolves 임대 연장·보수(공공 27%); 2050:Los Angeles Lakers 임대 연장·보수(공공 26%); 2050:Nashville Rhythm 연고지 이전 검토 보도; 2051:Detroit Pistons 임대 연장·보수(공공 35%); 2051:Milwaukee Bucks 임대 연장·보수(공공 48%); 2051:Atlanta Hawks 임대 연장·보수(공공 29%); 2051:Orlando Magic 임대 연장·보수(공공 56%); 2051:Houston Rockets 임대 연장·보수(공공 48%); 2052:Toronto Raptors 임대 연장·보수(공공 26%); 2052:LA Clippers 임대 연장·보수(공공 39%); 2052:Nashville Rhythm → Seattle Squall 연고지 이전 (재편: MEM: West/Southwest → East/Southeast); 2054:Chicago Bulls 임대 연장·보수(공공 33%); 2054:Sacramento Kings 임대 연장·보수(공공 46%); 2054:Tampa Tarpons 창단; 2054:Vancouver Tides 창단; 2055:Phoenix Suns 임대 연장·보수(공공 51%); 2056:New York Knicks 임대 연장·보수(공공 37%); 2056:Cleveland Cavaliers 임대 연장·보수(공공 50%); 2056:Memphis Grizzlies 연고지 이전 검토 보도 |
+| 최종 구단 수 | 34 | 32 | 34 |
+| 확장팀 승수 곡선(1~6년차, 82경기 환산) | 14 / 24.5 / 26.5 / 28.3 / 32 / 41.5 | 26.5 / 28 / 34 / 26.5 / 40.5 / 43 | 18.8 / 27.8 / 35 / 44 / 42.5 / 40 |
+| 구장: 신축 합의/개장 · 연장 · 임대 만료 | 49건 합의 · 9 개장 · 만료 4 | 50건 합의 · 9 개장 · 만료 6 | 53건 합의 · 8 개장 · 만료 6 |
+| 이전 위기 → 이전/잔류/부결 | 7 → 3/4/2 | 6 → 2/3/1 | 6 → 3/2/0 |
+| 규정 효과 평가 | 2032:트레이드 마감일 1주 연기:거래 증가; 2034:로터리 확률 평준화(하위 5팀 동일 확률):효과 미미; 2047:수비 허용 범위 확대(핸드체킹 판정 완화):의도대로 효과 | 2032:트레이드 마감일 1주 연기:효과 미미; 2033:로터리 확률 평준화(하위 5팀 동일 확률):효과 미미; 2039:수비 허용 범위 확대(핸드체킹 판정 완화):효과 미미; 2039:트레이드 마감일 1주 연기:거래 증가; 2044:수비 허용 범위 확대(핸드체킹 판정 완화):의도대로 효과 | 2034:로터리 확률 평준화(하위 5팀 동일 확률):효과 미미; 2037:로터리 확률 2019 방식 복귀:효과 미미; 2039:트레이드 마감일 1주 연기:거래 증가; 2053:수비 허용 범위 확대(핸드체킹 판정 완화):의도대로 효과 |
+| 시즌당 AI 단장 교체 | 3.17 | 2.67 | 2.87 |
+| 시즌당 웨이버 클레임 / 스왑 정산(행사) / 2차 에이프런 페널티 | 2.03 / 0.43(0.13) / 0.07 | 2.1 / 0.43(0.17) / 0.1 | 2.23 / 0.43(0.13) / 0.1 |
+| 시즌당 웨이버 공시 / 바이아웃 / 바이아웃 영입 | 41.7 / 9.13 / 2.73 | 45.27 / 9.17 / 2.77 | 40.47 / 8.33 / 2.27 |
+| 시즌당 FA 구두 합의 / 번복 / 서명 무산 | 26.67 / 0.83 / 0.4 | 26.17 / 0.9 / 0.77 | 26.33 / 0.33 / 0.53 |
+| 시즌당 2라운드 현금 매입 | 6.27 | 6.6 | 6.33 |
+| 노사 협상 경과 | 2030:talks-open; 2030:ratified; 2036:talks-open; 2036:ratified; 2042:talks-open; 2042:ratified; 2048:talks-open; 2048:ratified; 2054:talks-open; 2054:ratified | 2030:talks-open; 2030:ratified; 2036:talks-open; 2036:ratified; 2042:talks-open; 2042:ratified; 2048:talks-open; 2048:ratified; 2054:talks-open; 2054:ratified | 2030:talks-open; 2030:ratified; 2036:talks-open; 2036:ratified; 2042:talks-open; 2042:ratified; 2048:talks-open; 2048:ratified; 2054:talks-open; 2054:ratified |
+| 보호 조건 걸린 미래 픽(평균 보유 수) | 5.9 | 5.07 | 5.73 |
+| 시즌당 10일 계약 / 투웨이 전환 | 3.6 / 1.8 | 4.6 / 2.07 | 3.13 / 1.23 |
+| 세이브 (첫→끝, gzip) | 2.07 → 8.02MB (2.01MB) | 2.08 → 8.15MB (2.035MB) | 2.06 → 8.05MB (2.017MB) |
+| 시즌당 처리 시간 | 5.84초 | 5.05초 | 4.9초 |
+| 무결성 전 시즌 통과 | 예 | 예 | 예 |
 
 참고(실제 NBA 1995-96~2024-25, 30시즌): 우승 구단 13곳 · 최다 우승 LAL 6회(SAS 5회) · 최장 연속 3회(CHI 1996-98, LAL 2000-02) · 상위 2팀 점유율 0.37.
 참고(실제 확장팀 MIA·MIN·TOR·VAN·CHA 평균 승수): 1년차 19.8 / 2년차 24.6 / 3년차 21.4 / 4년차 28.2 / 5년차 31.8.
