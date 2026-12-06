@@ -1818,6 +1818,16 @@ test('Long-run balance (v0.52): a team never sells a player below 70% of what a 
   return `home edge regular ${eR.toFixed(2)} / playoffs ${eP.toFixed(2)} pts; ${p.x.name}: own ${p.o.toFixed(3)} / contender ${p.m.toFixed(3)} / outgoing ${ev.outVal.toFixed(3)}, delta ${ev.delta.toFixed(3)}; continuity mean ${(c.mean * 100).toFixed(0)}%, ${hi} ${(c.map[hi] * 100).toFixed(0)}% vs ${lo} ${(c.map[lo] * 100).toFixed(0)}% → ${(d / n).toFixed(2)} pts`;
 });
 
+test('Playoff strength (v0.53): on a neutral floor a stronger rotation wins by more in the playoffs than in the regular season (real 2023-25: a 14+ win gap wins 77% of playoff games vs 79% in the regular season; the game had 69%)', () => {
+  const w = G.Game.newGame({ seed: 's53', userTid: 'BOS', mode: 'real' }); G.AI.fillRoster(w, w.userTid, 14); G.AI.trimRoster(w, w.userTid, 15); G.Game.startRegularSeason(w);
+  const r = t => G.Value.teamRating(w, t); const ts = Object.keys(w.teams).sort((a, b) => r(b) - r(a));
+  const pairs = [[ts[0], ts[12]], [ts[1], ts[14]], [ts[2], ts[10]], [ts[3], ts[16]]];
+  const m = po => { let x = 0, k = 0; for (const [a, b] of pairs) for (let i = 0; i < 150; i++) { const g = G.Match.simGame(w, a, b, { gid: 'P' + i, tired: {}, neutral: true, playoffs: po }); x += g.hs - g.as; k++; } return x / k; };
+  const reg = m(false), po = m(true);
+  assert(po > reg + 0.5, `stronger side's margin regular ${reg.toFixed(2)} vs playoffs ${po.toFixed(2)}`);
+  return `stronger side margin (4 pairs × 150, neutral): regular ${reg.toFixed(2)}, playoffs ${po.toFixed(2)}`;
+});
+
 for (const t of asyncTests) { const t0 = Date.now(); try { const info = await t.fn(); results.push({ name: t.name, ok: true, info: info || '', ms: Date.now() - t0 }); } catch (e) { results.push({ name: t.name, ok: false, info: e.message, ms: Date.now() - t0 }); } }
 
 test('FA process: interest → meeting (pitch fit, priorities revealed) → moratorium verbal deal → signing at day 6; withdrawal costs agency trust; reneging for a better offer', () => {

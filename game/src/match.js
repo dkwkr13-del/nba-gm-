@@ -15,6 +15,12 @@
   // v0.52 playoff home court: real 2016-25 playoff games (BBR, bubble and restricted-crowd 2020-21 left out, 666 games)
   // home teams won 60.8% by +4.8; with the regular-season edge the game gave 56.7% / +2.1. 0.016 gives 61.1% / +3.9.
   const PO_HOME_EDGE = 0.016;
+  // v0.53 playoff strength: in real games a better record wins as often per game in the playoffs as in the regular season
+  // (2023-25: 14+ win gap 77% vs 79%), but in the game the on-court talent gap shrank in the playoffs (3.6 → 3.1 OVR at a
+  // 14+ win gap; injuries, series adjustments and rotations checked and ruled out), so per-game odds fell to 69% and
+  // series went to the worse record too often. ×5 was chosen against real titles and series (BBR 1996-2025, 465 series):
+  // champion had the best record 34% → 43% (real 43%), better record wins the series 71% → 74% (real 76%); ×8 was no better.
+  const PO_STRENGTH = 5;
   const PACE_BASE = 14.6, PNR_SHARE = 0.22, OPEN_LOOK = 0.03, SPACING = 0.0012, SPACE0 = 57.5, PASS0 = 67.5; // league means of the floor-mates' three rating and of passers' passing
   const FAST_SHARE = 0.7, FAST_RIM = 0.08, FAST_OTHER = 0.03, FT_OREB = 0.13, TEAM_REB = 0.11; // v0.50 back-to-back fatigue (calibrated to real −2.7 points) // v0.49 calibration (see createGame)
 
@@ -189,7 +195,7 @@
     for (const S of sides) if (tired[S.tid]) for (const x of S.players) x.energy = 1 - B2B_ENERGY;
     const b2bEdge = ((tired[homeTid] ? 1 : 0) - (tired[awayTid] ? 1 : 0)) * -B2B_EDGE;
     const strOf = S => { let n = 0, d = 0; for (const x of S.players) { if (!x.target) continue; n += x.target * P.ovrOf(x.p.attrs); d += x.target; } return d ? n / d : 70; };
-    const talEdge = (strOf(H) - strOf(A)) * STRENGTH_EDGE * (opts.playoffs ? (globalThis.__POS ?? 1) : 1);
+    const talEdge = (strOf(H) - strOf(A)) * STRENGTH_EDGE * (opts.playoffs ? PO_STRENGTH : 1);
     const chemEdge = chemistryEdge(world, homeTid, awayTid, opts);
 
     function addMinutes(sec) {
