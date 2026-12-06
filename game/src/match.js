@@ -20,7 +20,7 @@
   // 14+ win gap; injuries, series adjustments and rotations checked and ruled out), so per-game odds fell to 69% and
   // series went to the worse record too often. ×5 was chosen against real titles and series (BBR 1996-2025, 465 series):
   // champion had the best record 34% → 43% (real 43%), better record wins the series 71% → 74% (real 76%); ×8 was no better.
-  const PO_STRENGTH = 5;
+  const PO_STRENGTH = 5, ADAPT = 0.5;
   const PACE_BASE = 14.6, PNR_SHARE = 0.22, OPEN_LOOK = 0.03, SPACING = 0.0012, SPACE0 = 57.5, PASS0 = 67.5; // league means of the floor-mates' three rating and of passers' passing
   const FAST_SHARE = 0.7, FAST_RIM = 0.08, FAST_OTHER = 0.03, FT_OREB = 0.13, TEAM_REB = 0.11; // v0.50 back-to-back fatigue (calibrated to real −2.7 points) // v0.49 calibration (see createGame)
 
@@ -209,7 +209,14 @@
     for (const S of sides) if (tired[S.tid]) for (const x of S.players) x.energy = 1 - B2B_ENERGY;
     const b2bEdge = ((tired[homeTid] ? 1 : 0) - (tired[awayTid] ? 1 : 0)) * -B2B_EDGE;
     const strOf = S => { let n = 0, d = 0; for (const x of S.players) { if (!x.target) continue; n += x.target * P.ovrOf(x.p.attrs); d += x.target; } return d ? n / d : 70; };
-    const talEdge = (strOf(H) - strOf(A)) * STRENGTH_EDGE * (opts.playoffs ? PO_STRENGTH : 1);
+    // v0.61 adaptation: when top players are out, real teams recover part of the loss (usage moves to others, the scheme
+    // changes). BBR game logs 2024-26: teams of 88+ stars won 46.8% of the games the star missed (sim before: 40.5%).
+    // A share ADAPT of the gap between the healthy top-8 and tonight's available top-8 is credited back (design value).
+    const top8 = a => { a.sort((x, y) => y - x); let t = 0; for (let i = 0; i < 8; i++) t += a[i] || 60; return t / 8; };
+    const gapOf = S => { const ros = (world.teamRoster[S.tid] || []).map(id => world.players[id]).filter(p => p && p.attrs); const here = new Set(S.players.map(x => x.p.id));
+      return Math.max(0, top8(ros.map(p => P.ovrOf(p.attrs))) - top8(ros.filter(p => here.has(p.id)).map(p => P.ovrOf(p.attrs)))); };
+    const adapt = G.Match._adapt != null ? G.Match._adapt : ADAPT;
+    const talEdge = ((strOf(H) + adapt * gapOf(H)) - (strOf(A) + adapt * gapOf(A))) * STRENGTH_EDGE * (opts.playoffs ? PO_STRENGTH : 1);
     const chemEdge = chemistryEdge(world, homeTid, awayTid, opts);
     const fitEdge = (fitOf(H) - fitOf(A)) * FIT_EDGE * (opts.playoffs ? PO_FIT : 1);
     if (G.Match._fitLog) G.Match._fitLog.push([homeTid, fitOf(H), strOf(H)], [awayTid, fitOf(A), strOf(A)]);
