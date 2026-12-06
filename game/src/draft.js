@@ -31,7 +31,10 @@
         if (minAge === 18 && G.hash01('hs', year, i) < 0.12) age = 18; // high-schoolers allowed again
         const pos = rng.pick(['PG', 'SG', 'SF', 'PF', 'C', 'SG', 'SF']);
         // potential distribution: long tail
-        const pot = clamp(Math.round(62 + Math.abs(rng.normal(0, 9)) + strength + (age <= 19 ? 3 : 0) - (age >= 22 ? 4 : 0)), 50, 99);
+        // v0.59: the top of the tail is stretched a little (beyond +14 the excess counts 1.25×). Over 30 seasons the count of
+        // 85+ players fell from 15–17 (real 2026-27 league) to 9–11, and a club with three good draftees ran away with the
+        // league (design value, checked against the long-run 85+ count).
+        const tail = Math.abs(rng.normal(0, 9)), pot = clamp(Math.round(62 + tail + Math.max(0, tail - 14) * 0.25 + strength + (age <= 19 ? 3 : 0) - (age >= 22 ? 4 : 0)), 50, 99);
         const cur = clamp(Math.round(pot - rng.range(8, 22) + (age - 19) * 2.5), 38, 74);
         const attrs = P.genAttrs(rng, pos, cur, rng.normal(0, 3));
         const hidden = P.genHidden(rng, age); hidden.potential = Math.max(P.ovrOf(attrs), pot);

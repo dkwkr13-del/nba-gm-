@@ -2641,7 +2641,10 @@
         if (minAge === 18 && G.hash01('hs', year, i) < 0.12) age = 18; // high-schoolers allowed again
         const pos = rng.pick(['PG', 'SG', 'SF', 'PF', 'C', 'SG', 'SF']);
         // potential distribution: long tail
-        const pot = clamp(Math.round(62 + Math.abs(rng.normal(0, 9)) + strength + (age <= 19 ? 3 : 0) - (age >= 22 ? 4 : 0)), 50, 99);
+        // v0.59: the top of the tail is stretched a little (beyond +14 the excess counts 1.25×). Over 30 seasons the count of
+        // 85+ players fell from 15–17 (real 2026-27 league) to 9–11, and a club with three good draftees ran away with the
+        // league (design value, checked against the long-run 85+ count).
+        const tail = Math.abs(rng.normal(0, 9)), pot = clamp(Math.round(62 + tail + Math.max(0, tail - 14) * 0.25 + strength + (age <= 19 ? 3 : 0) - (age >= 22 ? 4 : 0)), 50, 99);
         const cur = clamp(Math.round(pot - rng.range(8, 22) + (age - 19) * 2.5), 38, 74);
         const attrs = P.genAttrs(rng, pos, cur, rng.normal(0, 3));
         const hidden = P.genHidden(rng, age); hidden.potential = Math.max(P.ovrOf(attrs), pot);
@@ -3824,6 +3827,16 @@
     const mkt = G.Value.playerValue(world, tid, p, { strategy: 'contend', taxAware: false });
     return Math.max(own, RESALE * mkt);
   }
+  // v0.59 young cornerstone: real clubs almost never trade a young star (≤26, top two on the roster, OVR ≥ 84) unless he
+  // asks out; long-run probes showed AI clubs giving one up for two role players (an 87/24 for 74/23 + 67/28), which fed
+  // 5–6-season dynasties. An AI club now asks for a premium on top of his value (design values).
+  const CORNER = { age: 26, ovr: 84, base: 0.12, share: 0.3 };
+  function isCornerstone(world, tid, p) {
+    if (!p || tid === world.userTid || p.tid !== tid || p.age > CORNER.age || p.tradeRequest) return false;
+    const o = G.Players.ovrOf(p.attrs); if (o < CORNER.ovr) return false;
+    return world.teamRoster[tid].map(id => world.players[id]).filter(q => q && q.attrs && G.Players.ovrOf(q.attrs) > o).length < 2;
+  }
+  function cornerPremium(world, tid, p) { return isCornerstone(world, tid, p) ? CORNER.base + CORNER.share * Math.max(0, G.Value.playerValue(world, tid, p, { strategy: 'contend', taxAware: false })) : 0; }
   // Team-specific evaluation. Returns {delta, inVal, outVal, notes}
   function evaluate(world, trade, tid) {
     let inVal = 0, outVal = 0;
@@ -3833,7 +3846,7 @@
       for (const id of a.players.concat(a.picks)) {
         const term = trade.terms && trade.terms[id];
         const val = term ? G.Value.pickValue(world, tid, { ...world.picks[id], protection: term.protection }) * 1.08 : assetValueFor(world, tid, id); // rollover chain keeps part of the value
-        if (from === tid) outVal += id.startsWith('P') ? resaleFloor(world, tid, world.players[id], val) : val;
+        if (from === tid) outVal += id.startsWith('P') ? resaleFloor(world, tid, world.players[id], val) + cornerPremium(world, tid, world.players[id]) : val;
         else if (trade.dest[id] === tid) inVal += val;
       }
       for (const id of a.swaps || []) {
@@ -4247,7 +4260,7 @@
     return t;
   }
 
-  G.Trade = { aiSellers, setPickTerms, swapValue, swapId, swapParts, newTrade, addAsset, removeAsset, evaluate, aiDecision, proposeTrade, counterOffer, userAccept, userReject, finalize, execute, tickNegotiations, aiMarket, buildPackage, aiOfferToUser, assetName, reserve, feedback, MARGIN };
+  G.Trade = { isCornerstone, CORNER, aiSellers, setPickTerms, swapValue, swapId, swapParts, newTrade, addAsset, removeAsset, evaluate, aiDecision, proposeTrade, counterOffer, userAccept, userReject, finalize, execute, tickNegotiations, aiMarket, buildPackage, aiOfferToUser, assetName, reserve, feedback, MARGIN };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;

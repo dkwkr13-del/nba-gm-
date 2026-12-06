@@ -1977,6 +1977,24 @@ test('CSV export (v0.59): quoting and formula guard, a season table row per comp
   return `${tc.length - 1} BOS lines, ${w.history.transactions.length} transactions`;
 });
 
+test('Young cornerstone (v0.59): an AI club asks a premium for its young top-two star, not for a veteran or a player who asked out; the user club is exempt', () => {
+  const w = G.Game.newGame({ seed: 't59b', userTid: 'BOS', mode: 'real' });
+  const ovr = p => G.Players.ovrOf(p.attrs);
+  const star = Object.values(w.players).find(p => p.status === 'active' && p.tid && p.tid !== 'BOS' && G.Trade.isCornerstone(w, p.tid, p));
+  assert(star, 'no cornerstone found'); const T = star.tid;
+  const vet = w.teamRoster[T].map(id => w.players[id]).find(p => p.age > 26 && ovr(p) >= 75 && p.id !== star.id);
+  const buyer = Object.keys(w.teams).find(t => t !== T && t !== 'BOS');
+  const out = p => { const tr = G.Trade.newTrade(w, [T, buyer], buyer); G.Trade.addAsset(w, tr, T, 'player', p.id, buyer); return G.Trade.evaluate(w, tr, T).outVal; };
+  const v1 = out(star); star.tradeRequest = { season: w.season }; const v2 = out(star); star.tradeRequest = null;
+  assert(v1 - v2 >= G.Trade.CORNER.base - 1e-9, `premium ${(v1 - v2).toFixed(3)}`);
+  if (vet) assert(!G.Trade.isCornerstone(w, T, vet), 'veteran treated as cornerstone');
+  const mine = w.teamRoster.BOS.map(id => w.players[id]).find(p => p.age <= 26 && ovr(p) >= 84);
+  if (mine) assert(!G.Trade.isCornerstone(w, 'BOS', mine), 'user club not exempt');
+  const n = Object.values(w.players).filter(p => p.status === 'active' && p.tid && G.Trade.isCornerstone(w, p.tid, p)).length;
+  assert(n >= 5 && n <= 20, 'cornerstone count ' + n);
+  return `${star.name} (${T}) premium ${(v1 - v2).toFixed(3)}, ${n} cornerstones league-wide`;
+});
+
 test('Summer league & overseas (v0.56): summer games give plausible lines and sharpen every club\'s estimate of the rookies; departures fill tiers with import limits; deals that end send NBA-level players back to free agency', () => {
   const w = G.Game.newGame({ seed: 't56e', userTid: 'BOS', mode: 'real' });
   const rook = Object.values(w.players).find(p => p.status === 'active' && (p.yos || 0) === 0 && p.tid && p.tid !== 'DET');
