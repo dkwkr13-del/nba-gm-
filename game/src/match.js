@@ -26,6 +26,18 @@
 
   const Q_SEC = 720, OT_SEC = 300;
 
+  // v0.56 lineup fit (design values): the rotation's spacing, its best creator, its best rim protector and its
+  // defensive rebounding, each measured against a league-typical level; only shortfalls count (a rotation with no
+  // shooting or no big man plays below its talent). In the playoffs opponents game-plan against the weak spot (×PO_FIT).
+  const FIT_EDGE = 0.0005, PO_FIT = 2;
+  function fitOf(S) {
+    let n = 0, sp = 0, reb = 0, cre = 0, rim = 0;
+    for (const x of S.players) { if (!x.target) continue; n += x.target; sp += x.target * x.three; reb += x.target * x.dreb; if (x.target >= 20 * 60) cre = Math.max(cre, (x.handle + x.pass) / 2); if (x.target >= 15 * 60) rim = Math.max(rim, x.intD); }
+    if (!n) return 0;
+    return -(Math.max(0, FIT0.sp - sp / n) + Math.max(0, FIT0.cre - cre) + Math.max(0, FIT0.rim - rim) + Math.max(0, FIT0.reb - reb / n));
+  }
+  const FIT0 = { sp: 60, cre: 72, rim: 70, reb: 55 };
+
   function prepPlayer(world, p, coachEval) {
     const a = p.attrs;
     const c = P.composites(a);
@@ -199,6 +211,8 @@
     const strOf = S => { let n = 0, d = 0; for (const x of S.players) { if (!x.target) continue; n += x.target * P.ovrOf(x.p.attrs); d += x.target; } return d ? n / d : 70; };
     const talEdge = (strOf(H) - strOf(A)) * STRENGTH_EDGE * (opts.playoffs ? PO_STRENGTH : 1);
     const chemEdge = chemistryEdge(world, homeTid, awayTid, opts);
+    const fitEdge = (fitOf(H) - fitOf(A)) * FIT_EDGE * (opts.playoffs ? PO_FIT : 1);
+    if (G.Match._fitLog) G.Match._fitLog.push([homeTid, fitOf(H), strOf(H)], [awayTid, fitOf(A), strOf(A)]);
 
     function addMinutes(sec) {
       for (const S of sides) for (const x of S.onFloor) { x.played += sec; x.s.min += sec; x.energy = Math.max(0.35, x.energy - sec * (0.00042 * (1.45 - x.sta / 100))); x.p.hidden.load += sec / 60 * 0.08; }
@@ -419,7 +433,7 @@
       if (pnr) pMake += D.scheme === 'drop' ? (pnr.roll ? -0.02 : 0.025) : D.scheme === 'aggressive' ? (pnr.roll ? 0.03 : -0.015) : 0;
       if (dbl) pMake -= 0.04; else if (D.adj === 'double' && kind === '3') pMake += 0.008; // help leaves shooters open
       if (O.adj === 'small' && kind === '3') pMake += 0.004;
-      pMake = clamp(pMake + ha + (fast ? (kind === 'rim' ? FAST_RIM : FAST_OTHER) : 0) + (oi === 0 ? talEdge + b2bEdge + chemEdge : -talEdge - b2bEdge - chemEdge) - clamp((O.score - D.score) * SCORE_EFFECT, -0.05, 0.05) + clutchAdj + siqAdj + (LT.off || 0) + (kind === '3' ? (LT.threeLine || 0) : 0), 0.12, 0.85); // league rules
+      pMake = clamp(pMake + ha + (fast ? (kind === 'rim' ? FAST_RIM : FAST_OTHER) : 0) + (oi === 0 ? talEdge + b2bEdge + chemEdge + fitEdge : -talEdge - b2bEdge - chemEdge - fitEdge) - clamp((O.score - D.score) * SCORE_EFFECT, -0.05, 0.05) + clutchAdj + siqAdj + (LT.off || 0) + (kind === '3' ? (LT.threeLine || 0) : 0), 0.12, 0.85); // league rules
       const fouled = rng.chance(foulP);
       if (fouled) {
         const f = kind === 'rim' && rng.chance(0.5) ? agg(D).bestIntD : matchup;
@@ -596,5 +610,5 @@
     return errs;
   }
 
-  G.Match = { simGame, createGame, buildRotation, checkGame, continuity };
+  G.Match = { fitOf, simGame, createGame, buildRotation, checkGame, continuity };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

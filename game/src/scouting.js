@@ -9,6 +9,7 @@
     // games observed: career NBA games (last 3 seasons weighted)
     let g = 0;
     for (const s of p.stats) if (s.season >= world.season - 2 && !s.playoffs) g += s.gp;
+    if (p.summer && G.Abroad) g += G.Abroad.scoutGames(world, p); // v0.56 summer league
     return g;
   }
 

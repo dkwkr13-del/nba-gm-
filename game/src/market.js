@@ -175,6 +175,35 @@
     return null;
   }
 
+  // Dump leg (v0.56): an agreed 2-team deal leaves the payer in the tax → it routes one low-value contract
+  // (not part of the deal) into a third team's cap room/TPE, paid with second-round picks (or a far first).
+  function dumpLeg(world, trade, payer) {
+    if (trade.teams.length !== 2 || payer === world.userTid) return null;
+    const r = CBA.rules(world), maxStd = CBA.maxStandard(world);
+    const rep = CBA.validateTrade(world, trade).report[payer]; if (!rep || rep.post <= r.tax) return null;
+    const over = rep.post - r.tax;
+    const cands = world.teamRoster[payer].map(id => world.players[id]).filter(p => !trade.dest[p.id] && p.contract.type !== 'twoway' && !p.reservedBy && !(p.acquiredSeason === world.season && world.day - (p.acquiredDay || 0) < 60))
+      .map(p => ({ p, sal: CBA.salaryIn(p.contract, world.season), v: G.Value.playerValue(world, payer, p) }))
+      .filter(c => c.sal >= 2e6 && c.sal <= over + 8e6 && c.v < 0.05).sort((a, b) => a.v - b.v).slice(0, 2);
+    if (!cands.length) return null;
+    const absorb = t => Math.max(r.cap - CBA.payroll(world, t), CBA.payroll(world, t) <= r.apron1 - 3e6 ? CBA.tpeList(world, t).reduce((m, x) => Math.max(m, x.amount), 0) : 0);
+    for (const c of cands) {
+      const thirds = Object.keys(world.teams).filter(t => !trade.teams.includes(t) && t !== world.userTid && absorb(t) >= c.sal && CBA.rosterCounts(world, t).standard < maxStd).sort((a, b) => absorb(b) - absorb(a)).slice(0, 4);
+      for (const C of thirds) {
+        const t = T.newTrade(world, trade.teams.concat([C]), trade.initiator);
+        for (const from of trade.teams) { for (const id of trade.assets[from].players) T.addAsset(world, t, from, 'player', id, trade.dest[id]); for (const id of trade.assets[from].picks) T.addAsset(world, t, from, 'pick', id, trade.dest[id]); }
+        T.addAsset(world, t, payer, 'player', c.p.id, C);
+        const seconds = Object.values(world.picks).filter(k => k.owner === payer && !k.used && !k.reservedBy && k.round === 2 && k.year >= world.season && k.year <= world.season + 7 && !t.dest[k.id]).sort((a, b) => a.year - b.year);
+        for (let i = 0; i < 3 && !T.aiDecision(world, t, C).accept; i++) { const k = seconds.shift(); if (!k) break; T.addAsset(world, t, payer, 'pick', k.id, C); }
+        if (!T.aiDecision(world, t, C).accept) { const k = Object.values(world.picks).filter(k => k.owner === payer && !k.used && !k.reservedBy && k.round === 1 && k.year >= world.season + 4 && k.year <= world.season + 7 && !t.dest[k.id]).sort((a, b) => b.year - a.year)[0]; if (k) T.addAsset(world, t, payer, 'pick', k.id, C); }
+        const ok = CBA.validateTrade(world, t).ok && t.teams.every(x => T.aiDecision(world, t, x).accept || (x === payer && T.evaluate(world, t, x).delta > T.evaluate(world, trade, x).delta));
+        if (ok) { t.brokeredBy = C; t.history.push({ day: world.day, actor: C, action: 'broker', note: `${world.teams[payer].abbr}의 사치세 절감 계약을 ${world.teams[C].abbr}가 흡수(3구단)` }); return t; }
+        delete world.trades[t.id];
+      }
+    }
+    return null;
+  }
+
   // ------------------------------------------------------------ deadline auctions (competitive bidding)
   function openAuctions(world) {
     if (world.phase !== 'regular') return;
@@ -367,7 +396,7 @@
       for (const seller of Object.keys(world.teams)) {
         if (seller === holder || seller === world.userTid) continue;
         const st = world.teams[seller];
-        const wantsRelief = st.strategy === 'rebuild' || (CBA.payroll(world, seller) > r.tax && st.owner.taxTolerance < 0.55);
+        const wantsRelief = st.strategy === 'rebuild' || (CBA.payroll(world, seller) > r.tax && CBA.ownerTol(world, seller) < 0.55);
         if (!wantsRelief) continue;
         for (const id of world.teamRoster[seller]) {
           const p = world.players[id]; const sal = CBA.salaryIn(p.contract, world.season);
@@ -398,5 +427,5 @@
     if (world.day <= world.calendar.tradeDeadline) { openAuctions(world); aiBids(world); resolveAuctions(world, world.day >= world.calendar.tradeDeadline); }
   }
 
-  G.Market = { secondRoundBuy, reliefBroker, tpeMarket, updateAIBlocks, toggleUserBlock, leagueBlock, ask, broker, openAuctions, aiBids, userBid, resolveAuctions, slotValue, draftDayTrade, draftOfferToUser, daily, buildBid };
+  G.Market = { dumpLeg, secondRoundBuy, reliefBroker, tpeMarket, updateAIBlocks, toggleUserBlock, leagueBlock, ask, broker, openAuctions, aiBids, userBid, resolveAuctions, slotValue, draftDayTrade, draftOfferToUser, daily, buildBid };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

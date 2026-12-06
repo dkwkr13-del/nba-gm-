@@ -1825,7 +1825,7 @@ test('Playoff strength (v0.53): on a neutral floor a stronger rotation wins by m
   const w = G.Game.newGame({ seed: 's53', userTid: 'BOS', mode: 'real' }); G.AI.fillRoster(w, w.userTid, 14); G.AI.trimRoster(w, w.userTid, 15); G.Game.startRegularSeason(w);
   const r = t => G.Value.teamRating(w, t); const ts = Object.keys(w.teams).sort((a, b) => r(b) - r(a));
   const pairs = [[ts[0], ts[12]], [ts[1], ts[14]], [ts[2], ts[10]], [ts[3], ts[16]]];
-  const m = po => { let x = 0, k = 0; for (const [a, b] of pairs) for (let i = 0; i < 150; i++) { const g = G.Match.simGame(w, a, b, { gid: 'P' + i, tired: {}, neutral: true, playoffs: po }); x += g.hs - g.as; k++; } return x / k; };
+  const m = po => { let x = 0, k = 0; for (const [a, b] of pairs) for (let i = 0; i < 150; i++) { heal(w); const g = G.Match.simGame(w, a, b, { gid: 'P' + i, tired: {}, neutral: true, playoffs: po }); x += g.hs - g.as; k++; } return x / k; }; // heal: no injury drift across 1,200 games (v0.56)
   const reg = m(false), po = m(true);
   assert(po > reg + 0.5, `stronger side's margin regular ${reg.toFixed(2)} vs playoffs ${po.toFixed(2)}`);
   return `stronger side margin (4 pairs × 150, neutral): regular ${reg.toFixed(2)}, playoffs ${po.toFixed(2)}`;
@@ -1873,6 +1873,93 @@ test('Late-season rest (v0.55): a club whose seed is settled rests stars some ni
   w.standingsCache[cts[1]].w = 59; const [close] = nightsIn();
   assert(close === 0, 'rested stars in a seed race');
   return `settled leader rested stars on ${nights}/10 late nights (${sat} player-nights); none in a close race`;
+});
+
+test('Owner tax fatigue (v0.56): consecutive tax seasons and the 5-season tax bill lower the owner\'s effective tolerance and budget; a recent title buys some back', () => {
+  const w = G.Game.newGame({ seed: 't56a', userTid: 'BOS', mode: 'real' });
+  const tid = Object.keys(w.teams).find(t => t !== w.userTid), t = w.teams[tid], s = w.season, cap = G.CBA.rules(w).cap;
+  t.taxHistory = []; t.finances.history = [];
+  const f0 = G.CBA.taxFatigue(w, tid); assert(f0 === 1, 'fatigue without tax history ' + f0);
+  t.taxHistory = [s - 4, s - 3, s - 2, s - 1]; t.finances.history = [1, 2, 3, 4].map(k => ({ season: s - k, tax: cap * 0.3 }));
+  const f1 = G.CBA.taxFatigue(w, tid); assert(f1 < 0.4, 'four straight heavy tax bills barely matter ' + f1);
+  assert(Math.abs(G.CBA.ownerTol(w, tid) - t.owner.taxTolerance * f1) < 1e-9, 'ownerTol not tolerance × fatigue');
+  w.history.champions.push({ season: s - 1, champion: tid });
+  const f2 = G.CBA.taxFatigue(w, tid); assert(f2 > f1, 'title gave no patience');
+  t.taxHistory = [s - 4, s - 2]; const f3 = G.CBA.taxFatigue(w, tid); assert(f3 > f2, 'broken streak not milder');
+  return `fatigue: none 1.00 → four straight bills ${f1.toFixed(2)} → with a title ${f2.toFixed(2)} → broken streak ${f3.toFixed(2)}`;
+});
+
+test('AI multi-team deals (v0.56): a deal that leaves a side in the tax gets a dump leg — a spare contract routed into a third team\'s room for picks; the 3-team deal is CBA-legal and every club accepts it', () => {
+  const w = G.Game.newGame({ seed: 't56b', userTid: 'BOS', mode: 'real' }); G.AI.fillRoster(w, w.userTid, 14); G.AI.trimRoster(w, w.userTid, 15); G.Game.startRegularSeason(w);
+  const rng = G.rngOf(w), r = G.CBA.rules(w), tids = Object.keys(w.teams).filter(t => t !== w.userTid);
+  // setup: one club gets real cap room (its two biggest contracts released), as off-season clubs have
+  const roomT = tids.slice().sort((a, b) => G.CBA.payroll(w, a) - G.CBA.payroll(w, b))[0];
+  for (const p of w.teamRoster[roomT].map(id => w.players[id]).sort((a, b) => G.CBA.salaryIn(b.contract, w.season) - G.CBA.salaryIn(a.contract, w.season)).slice(0, 2)) { w.teamRoster[roomT] = w.teamRoster[roomT].filter(x => x !== p.id); p.tid = null; p.status = 'fa'; w.freeAgents.push(p.id); }
+  const payers = tids.filter(t => t !== roomT && G.CBA.payroll(w, t) > r.tax - 5e6);
+  let found = null, tried = 0;
+  for (const buyer of payers) { for (const seller of tids) { if (seller === buyer || found) continue;
+    const t = G.Trade.buildPackage(w, buyer, seller, rng, { initiator: buyer }); if (!t) continue; tried++;
+    if (G.CBA.validateTrade(w, t).ok) { const d = G.Market.dumpLeg(w, t, buyer) || G.Market.dumpLeg(w, t, seller); if (d) found = d; }
+    if (found !== t) delete w.trades[t.id]; } if (found) break; }
+  assert(found, `no dump leg in ${tried} packages`);
+  assert(found.teams.length === 3 && G.CBA.validateTrade(w, found).ok, 'dump leg not a legal 3-team deal');
+  const C = found.brokeredBy; assert(G.Trade.aiDecision(w, found, C).accept, 'third team does not accept');
+  const res = G.Trade.execute(w, found); assert(res.ok, 'execute failed');
+  const v = G.Validate.full(w); assert(v.ok, v.errs.slice(0, 3).join(';'));
+  return `${tried} packages tried; ${found.teams.join('+')} — ${w.teams[C].abbr} absorbed a contract for ${found.assets[found.teams.find(x => x !== C && found.assets[x].picks.some(k => found.dest[k] === C))] ? 'picks' : 'roster value'}`;
+});
+
+test('Event queue (v0.56): season milestones are queued at the start, fire once in order, GM reminders stop the sim and survive a save round trip', () => {
+  const w = G.Game.newGame({ seed: 't56c', userTid: 'BOS', mode: 'real' }); G.AI.fillRoster(w, w.userTid, 14); G.AI.trimRoster(w, w.userTid, 15); G.Game.startRegularSeason(w);
+  const up = G.Events.upcoming(w).map(e => e.kind);
+  assert(up[0] === 'deadline' && up.includes('allstar') && up.includes('reg-end'), 'milestones not queued: ' + up.join(','));
+  assert(!G.Events.addReminder(w, 0, 'x').ok, 'reminder in the past accepted');
+  assert(G.Events.addReminder(w, 15, '연장 협상').ok, 'reminder rejected');
+  const w2 = G.Save.deserialize(G.Save.serialize(w));
+  assert(G.Events.upcoming(w2).some(e => e.kind === 'reminder' && e.day === 15), 'reminder lost in save');
+  let r = G.Game.advance(w2, { until: 'deadline' });
+  assert(/예약 알림/.test(r.stopReason) && w2.day === 16, 'reminder did not stop the sim: ' + r.stopReason + ' day ' + w2.day);
+  w2.inbox.forEach(i => i.read = true);
+  r = G.Game.advance(w2, { until: 'deadline' });
+  assert(r.stopReason === '트레이드 마감' && w2.day === w2.calendar.tradeDeadline + 1, 'deadline stop: ' + r.stopReason + ' day ' + w2.day);
+  const n = w2.news.filter(x => /트레이드 마감 — 이후/.test(x.text)).length; assert(n === 1, 'deadline news count ' + n);
+  assert(G.Events.cancel(w, G.Events.upcoming(w).find(e => e.kind === 'reminder').id) && !G.Events.upcoming(w).some(e => e.kind === 'reminder'), 'cancel failed');
+  return `queued ${up.join(' → ')}; reminder stopped day 16; deadline fired once`;
+});
+
+test('Fantasy-draft start (v0.56 new-game option): every standard contract goes into one pool, the snake draft fills rosters without passing the second apron, undrafted players become free agents, same seed → same draft', () => {
+  const run = () => { const w = G.Game.newGame({ seed: 't56d', userTid: 'BOS', mode: 'real', startRoster: 'fantasy' }); w.settings.autoDraftUser = true; G.Franchise.step(w); return w; };
+  const w = run(), r = G.CBA.rules(w);
+  assert(!w.specialDraft, 'draft not finished');
+  for (const t of Object.keys(w.teams)) { const rc = G.CBA.rosterCounts(w, t); assert(rc.standard >= 11 && rc.standard <= 15, `${t} roster ${rc.standard}`); assert(G.CBA.payroll(w, t) <= r.apron2 + 1, `${t} over the second apron`); }
+  assert(w.freeAgents.some(id => (w.players[id].contract || {}).waived), 'no undrafted free agents');
+  const w2 = run(); assert(Object.keys(w.teams).every(t => w.teamRoster[t].join() === w2.teamRoster[t].join()), 'not deterministic');
+  const g = G.Game.advance(w, { until: 'event' }); assert(w.phase === 'regular', 'season did not start: ' + g.stopReason);
+  return `${Object.values(w.teamRoster).reduce((a, x) => a + x.length, 0)} players drafted/kept, ${w.freeAgents.length} FAs, season opened`;
+});
+
+test('Summer league & overseas (v0.56): summer games give plausible lines and sharpen every club\'s estimate of the rookies; departures fill tiers with import limits; deals that end send NBA-level players back to free agency', () => {
+  const w = G.Game.newGame({ seed: 't56e', userTid: 'BOS', mode: 'real' });
+  const rook = Object.values(w.players).find(p => p.status === 'active' && (p.yos || 0) === 0 && p.tid && p.tid !== 'DET');
+  const s0 = G.Scouting.sigma(w, 'DET', rook);
+  const sl = G.Abroad.runSummer(w);
+  assert(sl.leaders.length >= 10 && sl.leaders[0].ppg < 40 && sl.leaders[0].ppg > 12, 'leader ppg ' + (sl.leaders[0] && sl.leaders[0].ppg));
+  assert(sl.standings.reduce((a, x) => a + x.w, 0) === sl.standings.reduce((a, x) => a + x.l, 0), 'wins ≠ losses');
+  assert(G.Scouting.sigma(w, 'DET', rook) < s0, 'summer games did not sharpen the estimate');
+  const fas = Object.values(w.players).filter(p => p.status === 'active').sort((a, b) => G.Players.ovrOf(b.attrs) - G.Players.ovrOf(a.attrs)).slice(40, 70);
+  const tiers = fas.map(p => G.Abroad.depart(w, p, 'test').k);
+  assert(tiers.filter(k => k === 'euro').length === 10, 'euro import limit not applied: ' + tiers.filter(k => k === 'euro').length);
+  const p = fas[0]; p.abroad.until = w.season - 1; p.age = 27;
+  const back = G.Abroad.offseason(w);
+  assert(back.includes(p) && p.status === 'fa' && w.freeAgents.includes(p.id), 'ended deal did not return');
+  return `leader ${sl.leaders[0].ppg.toFixed(1)} ppg; rookie σ ${s0.toFixed(2)} → ${G.Scouting.sigma(w, 'DET', rook).toFixed(2)}; tiers ${['euro', 'top', 'other'].map(k => tiers.filter(x => x === k).length).join('/')}; ${back.length} returned`;
+});
+
+test('Lineup fit (v0.56): a rotation without shooting, a creator or a rim protector scores below a balanced one; fit is applied in the engine with a playoff multiplier', () => {
+  const mk = (three, cre, intD, dreb) => ({ players: Array.from({ length: 9 }, () => ({ target: 26 * 60, three, handle: cre, pass: cre, intD, dreb })) });
+  const bal = G.Match.fitOf(mk(64, 75, 72, 58)), noShoot = G.Match.fitOf(mk(45, 75, 72, 58)), noBig = G.Match.fitOf(mk(64, 75, 50, 40));
+  assert(bal === 0 && noShoot < -10 && noBig < -20, `fit ${bal} ${noShoot} ${noBig}`);
+  return `balanced ${bal}, no shooting ${noShoot.toFixed(1)}, no big ${noBig.toFixed(1)}`;
 });
 
 for (const t of asyncTests) { const t0 = Date.now(); try { const info = await t.fn(); results.push({ name: t.name, ok: true, info: info || '', ms: Date.now() - t0 }); } catch (e) { results.push({ name: t.name, ok: false, info: e.message, ms: Date.now() - t0 }); } }

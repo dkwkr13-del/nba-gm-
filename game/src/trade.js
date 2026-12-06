@@ -89,7 +89,7 @@
     if (rep) {
       const r = CBA.rules(world);
       const preTaxable = Math.max(0, rep.pre - r.tax), postTaxable = Math.max(0, rep.post - r.tax);
-      taxCost = (postTaxable - preTaxable) * 1.75 / r.cap * (1 - team.owner.taxTolerance);
+      taxCost = (postTaxable - preTaxable) * 1.75 / r.cap * (1 - CBA.ownerTol(world, tid));
       if (taxCost > 0.01) notes.push('사치세 증가 부담');
       // roster spots: incoming more players than outgoing at full roster → must waive someone
       if (rep.postStd > 15) { taxCost += 0.02 * (rep.postStd - 15); notes.push('로스터 정리 필요'); }
@@ -361,7 +361,7 @@
     for (let a = 0; a < attempts; a++) {
       const risk = t => (G.GMNet ? G.GMNet.style(world, t).risk : 0.5);
       const buyers = tids.filter(t => world.teams[t].strategy === 'contend' || (world.teams[t].strategy === 'retool' && rng.chance(0.35 * (0.6 + 0.8 * risk(t)))));
-      const sellers = tids.filter(t => world.teams[t].strategy !== 'contend');
+      const sellers = tids.filter(t => world.teams[t].strategy !== 'contend' || (CBA.payroll(world, t) > CBA.rules(world).tax && CBA.taxFatigue(world, t) < 0.7)); // v0.56: tax-weary contenders sell too
       if (!buyers.length || !sellers.length) return done;
       // GM style decides who picks up the phone: aggressive GMs initiate more, conservative ones less (same number of attempts league-wide)
       const buyer = rng.weighted(buyers, t => 0.4 + risk(t)), sellPool = sellers.filter(s => s !== buyer);
@@ -380,6 +380,9 @@
       if (!all && t.teams.length === 2 && G.Market && aiDecision(world, t, buyer).ev.delta > 0) {
         const rb = G.Market.reliefBroker(world, t, seller);
         if (rb) { delete world.trades[t.id]; t = rb; all = true; }
+      }
+      if (all && t.teams.length === 2 && G.Market) { // a taxpaying side may route a spare contract into a third team's room
+        for (const payer of t.teams) { const d = G.Market.dumpLeg(world, t, payer); if (d) { delete world.trades[t.id]; t = d; break; } }
       }
       if (all) {
         t.status = 'agreed';

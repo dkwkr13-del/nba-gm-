@@ -29,6 +29,7 @@
     for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) { G.AI.fillRoster(world, tid, 14); G.AI.trimRoster(world, tid, 15); }
     if (G.DevProgram && !(world.settings.exp && world.settings.exp.noAIDev)) for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) G.DevProgram.aiPlan(world, tid);
     world.phase = 'regular'; world.day = 0;
+    G.Events.seasonStart(world);
     if (G.Franchise) G.Franchise.exhibitions(world);
     if (G.Market) G.Market.updateAIBlocks(world);
     ledger(world, 'phase', { to: 'regular' });
@@ -59,7 +60,11 @@
         G.Season.simDay(world); world.day++; simmed++;
         if (G.Franchise) G.Franchise.daily(world);
         if (G.Mail) { G.Mail.sync(world); const f = G.Mail.box(world).flags; if (f.replyStop && until === 'event' && world.settings.notify.mail !== false) { const m = G.Mail.box(world).items.find(x => x.id === f.replyStop); f.replyStop = null; if (m && !m.replied) { stopReason = `수신함: ${m.subject} — 답장 필요`; break; } } else if (f.replyStop) f.replyStop = null; }
-        if (before === world.calendar.tradeDeadline) { news(world, '트레이드 마감 — 이후 시즌 종료까지 트레이드 불가', { tag: 'league', important: true }); if (until === 'deadline' || until === 'event') { stopReason = '트레이드 마감'; break; } }
+        // v0.56 scheduled-event queue (src/events.js): deadline, All-Star break, last day, GM reminders
+        const fired = G.Events.runDue(world, before);
+        const dl = fired.find(e => e.kind === 'deadline'), rem = fired.find(e => e.kind === 'reminder');
+        if (dl && (until === 'deadline' || until === 'event')) { stopReason = '트레이드 마감'; break; }
+        if (rem && until !== 'season-end' && until !== 'playoffs-end' && until !== 'draft') { stopReason = `예약 알림: ${rem.text}`; break; }
         if (until === 'deadline' && world.day > world.calendar.tradeDeadline) { stopReason = '트레이드 마감 통과'; break; }
         if (until === 'event' && pendingStops(world).length) { stopReason = pendingStops(world)[0].text; break; }
         continue;
@@ -80,6 +85,7 @@
       if (world.phase === 'freeagency') {
         if (!until && simmed >= days) break;
         G.FA.faDay(world); simmed++;
+        if (world.faDay === G.Abroad.SL_DAY) G.Abroad.runSummer(world); // v0.56 summer league
         // offseason trade market (v0.24): real clubs trade most between the draft and training camp
         if (world.faDay >= G.FA.moratoriumEnd(world) && G.rngOf(world).chance(0.85)) G.Trade.aiMarket(world, world.faDay === G.FA.moratoriumEnd(world) ? 10 : 3); // moratorium end: deals agreed during it are executed (real July burst) // v0.27: no trades are executed during the moratorium (real rule)
         if (world.faDay >= FA_DAYS) { endFreeAgency(world); stopReason = '프리시즌 — 훈련캠프'; break; }
@@ -129,6 +135,7 @@
         replies: [{ key: 'A', label: '급여를 유지한다 — 사람이 자산이다', effect: '현금 −$3M, 스태프 충성(스카우트 이탈 방지)' }, { key: 'B', label: '무급 휴직을 시행한다', effect: '현금 +$3M 절감, 최고 스카우트가 떠날 수 있음' }] });
     }
     world.phase = 'freeagency'; world.faDay = 0;
+    G.Abroad.offseason(world); // v0.56 overseas deals ending → back on the NBA market
     G.AI.renounceHolds(world);
     G.Draft.generateClass(world, G.rngOf(world), world.season, null);
     news(world, `${G.util.seasonLabel(world.season)} FA 시장 개장 — FA ${world.freeAgents.filter(id => world.players[id].status === 'fa').length}명`, { tag: 'fa', important: true });
@@ -148,7 +155,7 @@
       const p = world.players[id]; if (!p || p.status !== 'fa') continue;
       p.faSeasons = (p.faSeasons || 0) + 1;
       const o = G.Players.ovrOf(p.attrs);
-      if (p.faSeasons >= 2 || o < 50) { p.status = 'overseas'; p.overseasSince = world.season; if (o >= 68) news(world, `${p.name}, NBA 계약 실패 후 해외 리그 진출`, { tag: 'transaction' }); }
+      if (p.faSeasons >= 2 || o < 50) { const tier = G.Abroad.depart(world, p, 'fa'); if (o >= 68) news(world, `${p.name}, NBA 계약 실패 후 해외 리그 진출(${tier.name})`, { tag: 'transaction' }); }
     }
     world.freeAgents = world.freeAgents.filter(id => world.players[id] && world.players[id].status === 'fa');
     for (const tid of Object.keys(world.teams)) if (tid !== world.userTid) { G.AI.fillRoster(world, tid, 14); G.AI.trimRoster(world, tid, 15); }
@@ -175,6 +182,7 @@
     if (G.Careers && !opts.noHistory) G.Careers.seed(w); // v0.41 pre-game careers (hash-seeded, no RNG draw)
     if (G.Profile) G.Profile.apply(w, opts); // GM personality / career / owner type (v0.31)
     if (opts.expansionCity && G.Franchise) G.Franchise.startAsExpansion(w, opts.expansionCity);
+    if (opts.startRoster === 'fantasy' && G.Franchise && !opts.expansionCity && !opts.scenario) { w.settings.startRoster = 'fantasy'; G.Franchise.startFantasy(w); }
     if (G.Guide) G.Guide.ensure(w);
     if (G.Mail) { G.Mail.box(w); G.Mail.send(w, { cat: 'owner', from: { name: w.teams[w.userTid].owner.name, role: '구단주' }, subject: '부임을 환영합니다', important: true, body: [`${w.teams[w.userTid].name}의 새 GM이 된 것을 환영하오.`, '구단 운영에 관한 보고와 요청은 이 수신함으로 오갈 것이오. 시즌 목표는 곧 따로 보내겠소.'], action: { a: 'nav', v: 'owner', label: '구단주·목표' } }); if (G.Guide) G.Guide.welcomeLetter(w); G.Mail.sync(w); }
     if (opts.scenario && G.Scenario) { G.Scenario.attach(w, opts.scenario); if (G.Mail) G.Mail.sync(w); }

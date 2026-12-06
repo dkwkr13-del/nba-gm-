@@ -199,7 +199,7 @@
       const wins = young ? 22 + (world.season - t.expansion) * 6 : s === 'contend' ? 50 : s === 'retool' ? 41 : 28;
       t.goals = {
         season: world.season, wins: Math.round(wins + (t.owner.winDesire - 0.5) * 8), playoffs: s !== 'rebuild' && !young,
-        budget: Math.round((r.tax + t.owner.taxTolerance * (r.apron2 - r.tax) * 1.3) * (plan === 'contend' && t.owner.taxTolerance >= 0.4 ? 1.08 : plan === 'rebuild' ? 0.92 : 1)), development: s === 'rebuild' ? '유망주 출전시간·성장' : null, plan,
+        budget: Math.round((r.tax + CBA.ownerTol(world, tid) * (r.apron2 - r.tax) * 1.3) * (plan === 'contend' && t.owner.taxTolerance >= 0.4 ? 1.08 : plan === 'rebuild' ? 0.92 : 1)), development: s === 'rebuild' ? '유망주 출전시간·성장' : null, plan,
         text: young ? '창단 초기 — 경쟁력 있는 팀 문화와 자산 축적' : s === 'contend' ? '우승 경쟁 — 플레이오프 2라운드 이상' : s === 'retool' ? '플레이오프 진출 경쟁' : '유망주 육성과 자산 축적',
       };
     }

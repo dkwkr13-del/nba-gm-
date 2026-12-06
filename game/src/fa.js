@@ -350,7 +350,7 @@
       if (pending - Object.values(world.offers).filter(o => o.tid === tid && o.status === 'agreed').length >= 2) continue;
       const pay = CBA.payroll(world, tid, season) + (agreedSal[tid] || 0);
       const r = CBA.rules(world, season);
-      const ownerLimit = r.tax + t.owner.taxTolerance * (r.apron2 - r.tax) * 1.2 + (t.strategy === 'contend' ? 12e6 * t.owner.winDesire : -6e6);
+      const ownerLimit = r.tax + CBA.ownerTol(world, tid) * (r.apron2 - r.tax) * 1.2 + (t.strategy === 'contend' ? 12e6 * t.owner.winDesire : -6e6);
       // Salary floor (real CBA: 90% of the cap; a shortfall is paid to the players anyway). Money under the floor is "free",
       // so clubs below it spend — the stagnation analysis (v0.21) found stuck rebuilders sitting far under the cap with idle cash.
       const floorGap = Math.max(0, (r.floor || r.cap * 0.9) - pay);
@@ -375,7 +375,7 @@
         if (c.score < -0.02) continue;
         // a player with a verbal agreement elsewhere: only strongly interested clubs try to pry him loose
         if (c.p.verbal && c.p.verbal.season === world.season && (c.score < 0.04 || G.hash01('pry', c.p.id, tid, world.faDay || 0) > 0.3)) continue;
-        const overBudget = pay + first > ownerLimit + (c.core ? t.owner.taxTolerance * 25e6 : 0) && c.ask > CBA.minSalary(world, c.p.yos, season) * 1.05; // owner budget, separate from legality
+        const overBudget = pay + first > ownerLimit + (c.core ? CBA.ownerTol(world, tid) * 25e6 : 0) && c.ask > CBA.minSalary(world, c.p.yos, season) * 1.05; // owner budget, separate from legality
         // Try mechanisms in order: room/bird/MLE/min
         const terms = { first, years: c.yrs, startSeason: season, raise: c.p.birdTid === tid ? 0.08 : 0.05, kicker: c.obs >= 76 && rng.chance(0.35) ? (c.obs >= 82 ? 0.15 : 0.1) : 0 };
         let res = overBudget ? { ok: false } : makeOffer(world, tid, c.p.id, terms);

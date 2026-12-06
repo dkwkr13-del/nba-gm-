@@ -83,7 +83,7 @@
     // Luxury-tax pain for the owner: future salary costs more for taxpayers
     if (team && opts.taxAware !== false) {
       const st = CBA.capStatus(world, tid);
-      if (st.level === 'tax' || st.level === 'apron1' || st.level === 'apron2') v -= (CBA.salaryIn(p.contract, world.season) / cap) * (1 - team.owner.taxTolerance) * 0.6;
+      if (st.level === 'tax' || st.level === 'apron1' || st.level === 'apron2') v -= (CBA.salaryIn(p.contract, world.season) / cap) * (1 - CBA.ownerTol(world, tid)) * 0.6;
     }
     return v;
   }

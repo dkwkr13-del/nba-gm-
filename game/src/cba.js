@@ -138,6 +138,16 @@
     while (rem > 0) { const chunk = Math.min(rem, r.taxBracket); const rate = i < rates.length ? rates[i] : rates[rates.length - 1] + 0.5 * (i - rates.length + 1); tax += chunk * rate; rem -= chunk; i++; }
     return Math.round(tax);
   }
+  // Owner tax fatigue (v0.56, design values): consecutive taxpaying seasons and the tax bill of the last 5 seasons
+  // wear down an owner's willingness to pay; a title in the last 2 seasons buys some patience back.
+  function taxFatigue(world, tid, season = world.season) {
+    const t = world.teams[tid]; if (!t) return 1;
+    const hist = t.taxHistory || []; let streak = 0; while (hist.includes(season - 1 - streak)) streak++;
+    const cum = (t.finances && t.finances.history || []).filter(h => h.season >= season - 5 && h.season < season).reduce((a, h) => a + (h.tax || 0), 0);
+    const champ = (world.history && world.history.champions || []).some(c => c.champion === tid && c.season >= season - 2);
+    return clamp(1 - 0.15 * Math.max(0, streak - 1) - 0.3 * Math.max(0, cum / rules(world, season).cap - 0.4) + (champ ? 0.1 : 0), 0.25, 1);
+  }
+  function ownerTol(world, tid) { const t = world.teams[tid]; return ((t && t.owner) ? t.owner.taxTolerance : 0.5) * taxFatigue(world, tid); }
   function capStatus(world, tid, season = world.season) {
     const r = rules(world, season); const pay = payroll(world, tid, season);
     const t = world.teams[tid];
@@ -408,5 +418,5 @@
     const h = capHolds(world, tid, season).find(x => x.pid === pid); return h ? h.amount : 0;
   }
 
-  G.CBA = { picksChanged, pickIndex, rules, makeRules, salaryIn, yearsLeft, maxSalary, minSalary, rookieScale, buildSalaries, payroll, capHolds, luxuryTax, capStatus, rosterCounts, maxStandard, faHolds, awardCriteria, maxSalaryFor, kickerAmount, applyKicker, tpeList, validateTrade, validateSigning, stepienCheck, pickLabel, teamPlayers, TAX_RATES, REPEATER_RATES };
+  G.CBA = { taxFatigue, ownerTol, picksChanged, pickIndex, rules, makeRules, salaryIn, yearsLeft, maxSalary, minSalary, rookieScale, buildSalaries, payroll, capHolds, luxuryTax, capStatus, rosterCounts, maxStandard, faHolds, awardCriteria, maxSalaryFor, kickerAmount, applyKicker, tpeList, validateTrade, validateSigning, stepienCheck, pickLabel, teamPlayers, TAX_RATES, REPEATER_RATES };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

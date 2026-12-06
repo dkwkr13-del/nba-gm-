@@ -297,7 +297,7 @@
     const keepR1 = new Set(); for (const d of world.history.drafts) for (const r of d.results) if (r.round === 1) keepR1.add(r.pid);
     for (const id of Object.keys(world.players)) {
       const p = world.players[id];
-      const gone = p.status === 'retired' || p.status === 'overseas';
+      const gone = p.status === 'retired' || (p.status === 'overseas' && (p.age >= 33 || (p.overseasSince || world.season) < world.season - 4)); // v0.56: younger players abroad can still return
       const since = p.retired || p.overseasSince || world.season;
       // purge: never played an NBA game, never drafted, gone for >1 season → no history references it
       if (gone && !p.stats.length && !keepDraft.has(id) && !(p.awards || []).length && since < world.season - 1) {
@@ -313,7 +313,7 @@
         const peak = (p.ovrHist || []).reduce((m, h) => h.ovr > m.ovr ? h : m, { ovr: p.attrs ? G.Players.ovrOf(p.attrs) : 0, season: p.retired });
         p.peak = { ovr: peak.ovr, season: peak.season }; p.injuryCount = (p.injuries || []).length;
         for (const k of ['attrs', 'hidden', 'personality', 'tend', 'tendHist', 'mood', 'statBasis', 'role', 'flags', 'promises', 'injury', 'injuries', 'ovrHist', 'contract', 'extension', 'rust', 'morale', 'lastDelta']) delete p[k];
-        if (p.status === 'overseas') { p.status = 'retired'; p.leftFor = 'overseas'; p.retired = p.retired || since; } // no return path → closed career
+        if (p.status === 'overseas') { p.status = 'retired'; p.leftFor = 'overseas'; p.retired = p.retired || since; } // aged out abroad → closed career
         p.archived = true; out.archived++;
       }
     }

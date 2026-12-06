@@ -55,6 +55,7 @@
     return `${steps(1)}<h1 class="st-h">어떻게 시작할까요</h1>
       <div class="mode-grid">${MODES.map(m => `<button class="mode ${s.kind === m.k ? 'on' : ''}" data-a="st-kind" data-v="${m.k}">${m.tag ? `<span class="chip acc">${m.tag}</span>` : ''}<b>${m.t}</b><small>${m.d}</small></button>`).join('')}</div>
       <div class="st-opts"><div><div class="lbl">난이도</div><div class="seg">${[['easy', '쉬움'], ['normal', '보통'], ['hard', '어려움']].map(([v, l]) => `<button class="${s.difficulty === v ? 'on' : ''}" data-a="st-diff" data-v="${v}">${l}</button>`).join('')}</div></div>
+        ${s.kind === 'real' || s.kind === 'fictional' ? `<div><div class="lbl">시작 로스터</div><div class="seg">${[['actual', s.kind === 'real' ? '실제 로스터' : '생성 로스터'], ['fantasy', '판타지 드래프트']].map(([v, l]) => `<button class="${(s.startRoster || 'actual') === v ? 'on' : ''}" data-a="st-roster" data-v="${v}">${l}</button>`).join('')}</div></div>` : ''}
         <label class="f">시뮬레이션 시드<input type="text" id="st-seed" data-bind="start.seed" data-lazy="1" value="${esc(s.seed)}" placeholder="비우면 무작위"></label></div>
       ${s.kind === 'real' || s.kind === 'expansion' ? `<p class="note">로스터·연봉(연도별 실제 금액)·옵션·선수 프로필은 Basketball-Reference 자료(2026-12-05 수집)입니다. 미래 지명권 소유는 이전 자료(2026-02-28) 기준입니다. 능력치는 최근 3시즌 기록으로 산정했습니다.</p>` : ''}
       <div class="st-nav"><button class="btn" data-a="st-step" data-v="0">처음 화면</button><button class="btn pri" data-a="st-step" data-v="2" ${s.kind ? '' : 'disabled'}>다음 · 구단 고르기</button></div>`;
@@ -109,6 +110,7 @@
   UI.on('st-step', d => { const s = st(); s.step = Number(d.v); if (s.step === 2 && !s.seedUsed) s.seedUsed = s.seed || String(Math.floor(Math.random() * 1e9)); if (s.step === 1) s.seedUsed = null; window.scrollTo(0, 0); UI.render(); });
   UI.on('st-kind', d => { const s = st(); s.kind = d.v; s.seedUsed = null; UI.render(); });
   UI.on('st-diff', d => { st().difficulty = d.v; UI.render(); });
+  UI.on('st-roster', d => { st().startRoster = d.v; UI.render(); });
   UI.on('st-team', d => { st().tid = d.v; UI.render(); });
   UI.on('st-city', d => { st().expCity = d.v; UI.render(); });
   UI.on('st-scen', d => { st().scenario = d.v; UI.render(); });
@@ -116,12 +118,12 @@
   UI.on('st-continue', async () => { const s = (S.slots || []).filter(x => !/~bak$/.test(x.slot)).sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt)))[0]; if (s && UI.actions['load-slot']) UI.actions['load-slot']({ slot: s.slot }); });
   UI.on('st-go', () => {
     const s = st(), seed = s.seedUsed || s.seed || String(Math.floor(Math.random() * 1e9));
-    const base = { seed, mode: s.kind === 'fictional' ? 'fictional' : 'real', difficulty: s.difficulty || 'normal', gmName: s.gmName || '플레이어 GM', created: new Date().toISOString(), gmPersonality: s.gmPersonality, gmCareer: s.gmCareer, ownerStyle: s.ownerStyle };
+    const base = { seed, mode: s.kind === 'fictional' ? 'fictional' : 'real', difficulty: s.difficulty || 'normal', gmName: s.gmName || '플레이어 GM', created: new Date().toISOString(), gmPersonality: s.gmPersonality, gmCareer: s.gmCareer, ownerStyle: s.ownerStyle, startRoster: s.kind === 'real' || s.kind === 'fictional' ? s.startRoster : undefined };
     const opts = s.kind === 'expansion' ? { ...base, userTid: 'BOS', expansionCity: s.expCity } : s.kind === 'scenario' ? { ...base, userTid: 'BOS', scenario: s.scenario } : { ...base, userTid: s.tid };
     S.busy = null;
     const w = G.Game.newGame(opts);
     w.gm.avatar = 'gm-face-' + (s.avatar || 0);
-    UI.setWorld(w); S.view = s.kind === 'expansion' || (s.kind === 'scenario' && G.Scenario.SCEN[s.scenario].expansion) ? 'draft' : 'home';
+    UI.setWorld(w); S.view = s.kind === 'expansion' || w.specialDraft || (s.kind === 'scenario' && G.Scenario.SCEN[s.scenario].expansion) ? 'draft' : 'home';
     s.step = 0; S.startPreview = null; UI.render(); UI.autosave();
   });
 })(globalThis.NBAGM = globalThis.NBAGM || {});

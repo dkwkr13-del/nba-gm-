@@ -7,7 +7,7 @@
   const lbl = s => `${s - 1}-${String(s).slice(2)}`;
 
   // ------------------------------------------------------------ special drafts
-  const KIND_KO = { expansion: '확장 드래프트', dispersal: '분산 드래프트' };
+  const KIND_KO = { expansion: '확장 드래프트', dispersal: '분산 드래프트', fantasy: '판타지 드래프트' };
   function createDraft(world, d) {
     world.specialDraft = { id: nextId(world, 'SD'), done: false, cursor: 0, picks: [], taken: [], ...d };
     ledger(world, 'special-draft', { draftKind: d.kind, turns: d.order.length });
@@ -19,17 +19,19 @@
       for (const src of sd.sources) { if (sd.taken.includes(src) || !world.teams[src]) continue; for (const p of G.League.exposed(world, src)) out.push({ p, src }); }
       return out;
     }
-    return sd.pool.map(id => world.players[id]).filter(p => p && p.status === 'dispersal').map(p => ({ p, src: sd.from }));
+    return sd.pool.map(id => world.players[id]).filter(p => p && p.status === sd.kind).map(p => ({ p, src: sd.from }));
   }
   function aiChoice(world, sd, tid) {
     const rng = G.rngOf(world);
     if (sd.kind === 'dispersal' && world.teamRoster[tid].length >= 17) return null;
+    if (sd.kind === 'fantasy' && world.teamRoster[tid].filter(id => world.players[id].contract.type !== 'twoway').length >= 15) return null;
     const cap = G.CBA.rules(world, sd.salarySeason).cap * 0.92, pay = G.CBA.payroll(world, tid, sd.salarySeason);
     const late = sd.kind === 'expansion' && sd.picks.filter(x => x.tid === tid).length >= 6;
     let best = null, bv = -Infinity;
     for (const x of candidates(world, sd)) {
       const sal = G.CBA.salaryIn(x.p.contract, sd.salarySeason);
       if (late && pay + sal > cap) continue;
+      if (sd.kind === 'fantasy' && pay + sal > G.CBA.rules(world, sd.salarySeason).apron2) continue; // same guard as the user's picks
       const v = G.Value.playerValue(world, tid, x.p) - (sal / 1e6) * 0.004 + rng.normal(0, 0.01);
       if (v > bv) { bv = v; best = x; }
     }
@@ -75,9 +77,33 @@
   function finish(world, sd) {
     sd.done = true;
     if (sd.kind === 'expansion') G.League.finishExpansion(world, sd);
+    else if (sd.kind === 'fantasy') finishFantasy(world, sd);
     else G.League.finishContraction(world, sd);
     world.specialDraft = null;
   }
+  // ------------------------------------------------------------ fantasy draft (v0.56 new-game option, master prompt §02)
+  // Every standard-contract player goes into one pool (contracts unchanged); the 30 clubs draft in a snake order drawn
+  // from the seed until rosters reach 15. Two-way players stay. Undrafted players become free agents.
+  function startFantasy(world) {
+    const pool = [];
+    for (const tid of Object.keys(world.teams)) {
+      const keep = [];
+      for (const id of world.teamRoster[tid]) { const p = world.players[id]; if (p.contract.type === 'twoway') { keep.push(id); continue; } p.status = 'fantasy'; p.fantasyFrom = tid; pool.push(id); }
+      world.teamRoster[tid] = keep;
+    }
+    const teams = Object.keys(world.teams).sort((a, b) => G.hash01('fantasy', world.seed, a) - G.hash01('fantasy', world.seed, b));
+    const order = []; for (let r = 0; r < 15; r++) order.push(...(r % 2 ? teams.slice().reverse() : teams));
+    createDraft(world, { kind: 'fantasy', drafters: teams, order, pool, from: null, salarySeason: world.season });
+    news(world, `[판타지 드래프트] 리그 전체 선수 ${pool.length}명이 하나의 풀로 — 30구단이 스네이크 방식 15라운드로 지명합니다(계약은 그대로).`, { tag: 'league', important: true });
+    return world.specialDraft;
+  }
+  function finishFantasy(world, sd) {
+    let n = 0;
+    for (const id of sd.pool) { const q = world.players[id]; if (q && q.status === 'fantasy') { q.status = 'fa'; q.tid = null; q.birdYears = 0; q.contract = { ...(q.contract || {}), expired: true, waived: true }; world.freeAgents.push(id); n++; } }
+    for (const id in world.players) { const q = world.players[id]; if (q.fantasyFrom) delete q.fantasyFrom; }
+    news(world, `[판타지 드래프트] 종료 — ${sd.picks.filter(x => !x.pass).length}명 지명, ${n}명은 FA 시장으로.`, { tag: 'league', important: true });
+  }
+
   // candidates the user can actually take (v0.42: real payrolls run high, so picks past the second apron are left out)
   function options(world) {
     const sd = world.specialDraft; if (!sd || sd.done) return [];
@@ -271,5 +297,5 @@
     return tid;
   }
 
-  G.Franchise = { KIND_KO, createDraft, step, userTurn, userPick, userPass, options, candidates, ARENAS, makeArena, ensureArenas, attendance, arenaSeason, arenaChoice, arenaDistress, brandScene, brandChoice, daily, exhibitions, startAsExpansion };
+  G.Franchise = { startFantasy, KIND_KO, createDraft, step, userTurn, userPick, userPass, options, candidates, ARENAS, makeArena, ensureArenas, attendance, arenaSeason, arenaChoice, arenaDistress, brandScene, brandChoice, daily, exhibitions, startAsExpansion };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

@@ -65,6 +65,7 @@
     if (obj.codec && obj.codec.v === 3) decodeV3(obj);
     if (obj.codec && obj.codec.stats) { for (const id in obj.players) { const p = obj.players[id]; if (p.S) { p.stats = p.S.map(decRow); delete p.S; } } delete obj.codec; }
     for (const id in obj.players) if (!obj.players[id].stats) obj.players[id].stats = [];
+    if (!Array.isArray(obj.events)) obj.events = []; // v0.56 event queue (older saves: milestones are queued at the next season start)
     obj.version = { ...G.VERSION, migratedFrom: v !== G.VERSION.save ? v : undefined };
     return obj;
   }
