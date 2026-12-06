@@ -184,11 +184,11 @@
     const over = rep.post - r.tax;
     const cands = world.teamRoster[payer].map(id => world.players[id]).filter(p => !trade.dest[p.id] && p.contract.type !== 'twoway' && !p.reservedBy && !(p.acquiredSeason === world.season && world.day - (p.acquiredDay || 0) < 60))
       .map(p => ({ p, sal: CBA.salaryIn(p.contract, world.season), v: G.Value.playerValue(world, payer, p) }))
-      .filter(c => c.sal >= 2e6 && c.sal <= over + 8e6 && c.v < 0.05).sort((a, b) => a.v - b.v).slice(0, 2);
+      .filter(c => c.sal >= 2e6 && c.sal <= over + 15e6 && c.v < 0.05).sort((a, b) => a.v - b.v).slice(0, 3); // v0.57: wider search (3 contracts, 6 third teams)
     if (!cands.length) return null;
     const absorb = t => Math.max(r.cap - CBA.payroll(world, t), CBA.payroll(world, t) <= r.apron1 - 3e6 ? CBA.tpeList(world, t).reduce((m, x) => Math.max(m, x.amount), 0) : 0);
     for (const c of cands) {
-      const thirds = Object.keys(world.teams).filter(t => !trade.teams.includes(t) && t !== world.userTid && absorb(t) >= c.sal && CBA.rosterCounts(world, t).standard < maxStd).sort((a, b) => absorb(b) - absorb(a)).slice(0, 4);
+      const thirds = Object.keys(world.teams).filter(t => !trade.teams.includes(t) && t !== world.userTid && absorb(t) >= c.sal && CBA.rosterCounts(world, t).standard < maxStd).sort((a, b) => absorb(b) - absorb(a)).slice(0, 6);
       for (const C of thirds) {
         const t = T.newTrade(world, trade.teams.concat([C]), trade.initiator);
         for (const from of trade.teams) { for (const id of trade.assets[from].players) T.addAsset(world, t, from, 'player', id, trade.dest[id]); for (const id of trade.assets[from].picks) T.addAsset(world, t, from, 'pick', id, trade.dest[id]); }
