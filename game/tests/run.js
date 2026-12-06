@@ -547,7 +547,7 @@ test('People: losing an established role lowers morale, triggers discontent and 
   assert(p, 'no established rotation player');
   p.personality.ego = 92; p.personality.leadership = 30; p.personality.winning = 15; // isolate the role effect from team success
   w.teams[u].roleOverrides = { [p.id]: -40 }; // coach benches him (simulates a lost role)
-  G.Game.advance(w, { days: 77 }); // morale moves ~35%/week toward its target, so this takes weeks (v0.50: real-length schedule → fewer games by a given date)
+  G.Game.advance(w, { days: 98 }); // morale moves ~35%/week toward its target, so this takes weeks (v0.50: real-length schedule → fewer games by a given date; v0.59: 98 days — with the v0.59 draft-class change this seed first fires discontent around day 84)
   const ev = w.ledger.find(e => e.kind === 'discontent' && e.pid === p.id);
   const sc = (w.scenes || []).find(x => x.pid === p.id);
   assert(p.morale < 45, 'morale ' + p.morale);
