@@ -1692,9 +1692,10 @@
     // v0.61 adaptation: when top players are injured, real teams recover part of the loss (usage moves to others, the scheme
     // changes). The gap between tonight's top-8 and tonight's top-8 plus the injured is credited back at ADAPT (design value).
     // Regular season: the credit is small (~0.3%p shot quality for a two-star absence); BBR game logs 2024-26 put teams of
-    // 88+ stars at 46.8% in games the star missed, the sim at 40.5% before / 46.0% after (sample noise about ±3%p).
+    // 88+ stars at 46.8% in games the star missed (played − missed +0.139), the sim at 40.5% (+0.207) before and 48.8% (+0.163)
+    // after, 3 seeds × 3 seasons (sample noise about ±3%p).
     // Playoffs (×PO_STRENGTH): the main effect — a team missing stars no longer plays as if they never existed; better
-    // record wins the series 71 → 75% (real 76%), champion had the best record 37 → 43% (real 43%), 16 seeds × 30 seasons.
+    // record wins the series 71 → 74% (real 76%), champion had the best record 37 → 40% (real 43%), 16 seeds × 30 seasons.
     const top8 = a => { a.sort((x, y) => y - x); let t = 0; for (let i = 0; i < 8; i++) t += a[i] || 60; return t / 8; };
     const gapOf = S => { const here = S.players.map(x => P.ovrOf(x.p.attrs)), ids = new Set(S.players.map(x => x.p.id)); // tonight vs tonight + the injured
       const out = (world.teamRoster[S.tid] || []).map(id => world.players[id]).filter(p => p && p.attrs && !ids.has(p.id) && p.injury && p.injury.days > 0).map(p => P.ovrOf(p.attrs));
