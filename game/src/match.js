@@ -628,5 +628,23 @@
     return errs;
   }
 
-  G.Match = { fitOf, simGame, createGame, buildRotation, checkGame, continuity };
+  // v0.73 what the engine would see if this club's roster were `ids` (a trade preview): the coach's rotation, its
+  // minutes-weighted OVR (strOf), its lineup fit (fitOf), and the share of last season's team minutes that would still be
+  // here. Read-only: the roster list and any rust the emergency-depth rule sets are put back.
+  function rosterView(world, tid, ids) {
+    const keep = world.teamRoster[tid], rust = {};
+    for (const id of new Set([...(keep || []), ...ids])) { const p = world.players[id]; if (p) rust[id] = p.rust; }
+    world.teamRoster[tid] = ids.slice();
+    try {
+      const S = buildRotation(world, tid, {});
+      let n = 0, d = 0; for (const x of S.players) { if (!x.target) continue; n += x.target * P.ovrOf(x.p.attrs); d += x.target; }
+      // continuity as continuity() counts it: last season's minutes for this club by players who would be here now
+      const prev = world.season - 1, set = new Set(ids); let tot = 0, kept = 0;
+      for (const p of Object.values(world.players)) for (const r of p.stats || []) if (r.season === prev && !r.playoffs && r.min > 0 && r.tid === tid) { tot += r.min; if (set.has(p.id) && p.status !== 'retired') kept += r.min; }
+      return { str: d ? n / d : 70, fit: fitOf(S), cont: tot ? kept / tot : 0 };
+    } finally { world.teamRoster[tid] = keep; for (const id of Object.keys(rust)) { const p = world.players[id]; if (p) { if (rust[id] === undefined) delete p.rust; else p.rust = rust[id]; } } }
+  }
+  // OVR-equivalents of the other two edges, from their game constants (a fit point and a whole team's continuity)
+  const EQ = { fit: FIT_EDGE / STRENGTH_EDGE, chem: CHEM_EDGE / STRENGTH_EDGE };
+  G.Match = { rosterView, EQ, fitOf, simGame, createGame, buildRotation, checkGame, continuity };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

@@ -2026,6 +2026,55 @@ test('Calls to the user (v0.66/v0.67): AI offers to our club are no longer lowba
   return `${made} offers from 80 calls, worst ${(worst * 100).toFixed(0)}% of what we give`;
 });
 
+test('Trade engine view (v0.73): rotation OVR + lineup fit + continuity, read-only, losing a starter costs continuity', () => {
+  const w = newWorld('engv', 'OKC'), T = G.Trade, u = w.userTid;
+  const tm = Object.keys(w.teams).find(t => t !== u);
+  // our most-played player from last season for their cheapest player
+  const mins = p => (p.stats || []).filter(r => r.season === w.season - 1 && !r.playoffs && r.tid === u).reduce((a, r) => a + r.min, 0);
+  const star = w.teamRoster[u].map(id => w.players[id]).sort((a, b) => mins(b) - mins(a))[0];
+  const back = w.teamRoster[tm].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway').sort((a, b) => G.CBA.salaryIn(a.contract, w.season) - G.CBA.salaryIn(b.contract, w.season))[0];
+  const t = T.newTrade(w, [u, tm], u); T.addAsset(w, t, u, 'player', star.id, tm); T.addAsset(w, t, tm, 'player', back.id, u);
+  const snap = JSON.stringify([w.teamRoster[u], w.teamRoster[tm], Object.values(w.players).map(p => p.rust || 0)]);
+  const r = T.rotationDelta(w, t, u, { engine: true }), e = r.engine;
+  assert(JSON.stringify([w.teamRoster[u], w.teamRoster[tm], Object.values(w.players).map(p => p.rust || 0)]) === snap, 'engine view changed the world');
+  assert(e && Number.isFinite(e.total) && Math.abs(e.total - (e.str + e.fit + e.cont)) < 1e-9, 'total is not the sum');
+  assert(mins(star) > 0 && e.contAfter < e.contBefore && e.cont < 0, 'trading our most-played player did not cost continuity');
+  assert(Math.abs(e.contBefore - G.Match.continuity(w).map[u]) < 1e-9, 'continuity does not match the engine');
+  assert(e.str < 0, 'swapping our best for their cheapest did not lower rotation OVR');
+  return `${star.name} → ${back.name}: str ${e.str.toFixed(2)} fit ${e.fit.toFixed(2)} cont ${e.cont.toFixed(2)} (${(e.contBefore * 100).toFixed(0)}→${(e.contAfter * 100).toFixed(0)}%) total ${e.total.toFixed(2)}`;
+});
+test('Trade unblock (v0.73): a salary-blocked deal gets fixes that really clear the error, roster overflow is explained, the trade is untouched', () => {
+  const w = newWorld('unb', 'NYK'), T = G.Trade, C = G.CBA, u = w.userTid;
+  const sal = p => C.salaryIn(p.contract, w.season);
+  // cheapest NYK player for an expensive player of an over-the-cap team → the receiving side breaks salary matching
+  const cheap = w.teamRoster[u].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway').sort((a, b) => sal(a) - sal(b))[0];
+  let found = null;
+  for (const tid of Object.keys(w.teams).filter(t => t !== u)) {
+    const big = w.teamRoster[tid].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway').sort((a, b) => sal(b) - sal(a))[0];
+    const t = T.newTrade(w, [u, tid], u); T.addAsset(w, t, u, 'player', cheap.id, tid); T.addAsset(w, t, tid, 'player', big.id, u);
+    const v = C.validateTrade(w, t);
+    if (!v.ok && v.errors.some(e => e.startsWith(w.teams[u].abbr + ':') && /받는 연봉/.test(e))) { found = t; break; }
+    delete w.trades[t.id];
+  }
+  assert(found, 'no salary-blocked trade found');
+  const before = JSON.stringify([found.assets, found.dest]);
+  const list = T.unblock(w, found);
+  assert(JSON.stringify([found.assets, found.dest]) === before, 'unblock changed the trade');
+  const s = list.find(x => x.kind === 'salary' && x.tid === u);
+  assert(s && s.fixes.length, 'no salary fix');
+  const add = s.fixes.find(f => f.add);
+  if (add) { T.addAsset(w, found, add.add.from, 'player', add.add.id, add.add.to);
+    assert(!C.validateTrade(w, found).errors.some(e => e.startsWith(w.teams[u].abbr + ':') && /받는 연봉|하드캡/.test(e)), 'suggested player did not clear the salary error'); }
+  // roster overflow: four of their cheap players for one of ours at a full roster
+  const r2 = Object.keys(w.teams).find(t => t !== u && t !== found.teams[1]);
+  const t2 = T.newTrade(w, [u, r2], u); T.addAsset(w, t2, u, 'player', cheap.id === (add && add.add.id) ? w.teamRoster[u][0] : cheap.id, r2);
+  w.teamRoster[r2].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway').sort((a, b) => sal(a) - sal(b)).slice(0, 4).forEach(p => T.addAsset(w, t2, r2, 'player', p.id, u));
+  const l2 = T.unblock(w, t2);
+  const rost = C.rosterCounts(w, u).standard + 3 > C.maxStandard(w) ? l2.find(x => x.kind === 'roster') : true;
+  assert(rost, 'roster overflow not explained');
+  return `${s.problem}; ${s.fixes.length} fixes (${s.fixes.map(f => f.add ? 'add' : f.remove ? 'remove' : 'note').join(',')})${add ? '; first add clears it' : ''}`;
+});
+
 test('Trade market floor & tradable picks (v0.72): resale floor is the second-best bid capped at the v0.51 floor; packages skip untradable picks', () => {
   const w = newWorld('mkt72', 'SAC'); w.teams.SAC.strategy = 'rebuild';
   const T = G.Trade, V = G.Value;

@@ -37,8 +37,15 @@ const path = require('path');
     const ids = await page.$$eval('main section.panel', secs => secs.map(sec => [...sec.querySelectorAll('input[data-a-change="tr-toggle"]')].map(i => i.id)).filter(a => a.length).slice(0, 2));
     if (ids.length < 2) throw new Error('no roster checkboxes');
     await page.click('#' + ids[0][Math.min(2, ids[0].length - 1)]); await page.click('#' + ids[1][Math.min(3, ids[1].length - 1)]);
+    // v0.73: a blocked deal explains itself, and a suggested fix can be applied with one click
+    let fixNote = '';
+    if ((await mainText()).includes('위반')) {
+      if (!(await mainText()).includes('막힌 이유와 풀 방법')) throw new Error('blocked deal without the unblock box');
+      const fix = await page.$('[data-a="tr-fix-add"], [data-a="tr-fix-del"]');
+      if (fix) { await fix.click(); fixNote = (await mainText()).includes('규정 통과') ? ' · fix applied → 규정 통과' : ' · fix applied'; }
+    }
     await page.click('[data-a="tr-propose"]');
-    return page.$eval('main', e => { const c = [...e.querySelectorAll('.callout')].pop(); return c ? c.innerText : 'no-result'; });
+    return (await page.$eval('main', e => { const c = [...e.querySelectorAll('.callout')].pop(); return c ? c.innerText.slice(0, 120) : 'no-result'; })) + fixNote;
   });
   await step('trade block on roster', async () => { await nav('roster'); const b = await page.$('[data-a="block"]'); if (!b) return 'no block button'; await b.click(); return (await page.$('[data-a="block"].pri')) ? 'registered' : 'toggled'; });
   await step('FA minimum offer', async () => {
