@@ -1,7 +1,6 @@
 // 정규시즌 대비 플레이오프 출전 시간(팀 내 정규시즌 출전시간 순위 1-3 / 4-7 / 8+)
 // 사용: node tools/po-minutes.js <seed>  (2시즌)
 const G = require(require('path').join(__dirname, '../tests/load.js'));
-if (process.env.POROT) G.Match._poRot = JSON.parse(process.env.POROT);
 const w = G.Game.newGame({ seed: process.argv[2], userTid: 'BOS', mode: 'real' }); w.settings.autoDraftUser = true; w.settings.notify = { injuries: false, offers: false, owner: false, draft: false };
 const rows = [];
 for (let s = 0; s < 2; s++) {

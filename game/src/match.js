@@ -220,6 +220,12 @@
     const gapOf = S => { const here = S.players.map(x => P.ovrOf(x.p.attrs)), ids = new Set(S.players.map(x => x.p.id)); // tonight vs tonight + the injured
       const out = (world.teamRoster[S.tid] || []).map(id => world.players[id]).filter(p => p && p.attrs && !ids.has(p.id) && p.injury && p.injury.days > 0).map(p => P.ovrOf(p.attrs));
       return out.length ? Math.max(0, top8(here.concat(out)) - top8(here.slice())) : 0; };
+    // v0.63 playoffs adapt more (PO_ADAPT 1.5, design value): between playoff games a team has days to re-plan around a
+    // missing star. Regular season stays at ADAPT 1 (matched to the BBR on/off above). 16 seeds × 30 seasons: champion had
+    // the best record 40 → 43% (real 43%), top-4 81 → 84% (real 90%), rank 9+ 5.6 → 4.0% (real 2.1%), 4~8-win-gap series
+    // 65 → 68% (real 71%); distinct champions 15.7 → 14.9 (real 13), most titles 4.7 → 5.2 (real 6). Tried and dropped:
+    // playoff chemistry ×5 (best-record champions ~20%), playoff fit ×5 (top-4 78%, 7-title runs), shorter playoff
+    // rotations (the game already gives ranks 4~7 more playoff minutes than real teams do).
     const adapt = G.Match._adapt != null ? G.Match._adapt : opts.playoffs ? PO_ADAPT : ADAPT;
     const talEdge = ((strOf(H) + adapt * gapOf(H)) - (strOf(A) + adapt * gapOf(A))) * STRENGTH_EDGE * (opts.playoffs ? PO_STRENGTH : 1);
     const chemEdge = chemistryEdge(world, homeTid, awayTid, opts);
