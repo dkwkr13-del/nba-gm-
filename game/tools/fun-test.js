@@ -31,10 +31,10 @@ const ACCEPT = 0.03;
 function activeGM(w, act) {
   const u = w.userTid;
   for (const t of Object.values(w.trades)) if (t.status === 'awaiting-user' && t.teams.includes(u) && !act.seen.has(t.id)) {
-    act.seen.add(t.id); const e = G.Trade.evaluate(w, t, u), rot = G.Trade.rotationDelta(w, t, u); act.deltas.push({ d: e.delta, rel: e.delta / Math.max(0.2, e.outVal) });
+    act.seen.add(t.id); const e = G.Trade.fairness(w, t, u), rot = G.Trade.rotationDelta(w, t, u); act.deltas.push({ d: e.delta, rel: e.rel });
     if (act.on && e.delta >= ACCEPT && (w.teams[u].strategy !== 'contend' || rot.delta >= -0.3)) { /* v0.67: a contending club also checks this season's rotation */ const r = G.Trade.userAccept(w, t.id); if (r.ok && w.trades[t.id].status === 'agreed') G.Trade.finalize(w, t.id); if (w.trades[t.id].status === 'executed') { act.accepted++; const side = (pred) => Object.keys(t.dest).filter(pred); const pl = ids => ids.filter(id => id.startsWith('P')).map(id => w.players[id]).filter(Boolean);
         const out = pl(side(id => t.dest[id] !== u && t.assets[u].players.includes(id))), inn = pl(side(id => t.dest[id] === u)); const ov = p => G.Players.ovrOf(p.attrs), top = a => a.length ? Math.max(...a.map(ov)) : 0;
-        act.deals.push({ outTop: top(out), inTop: top(inn), outAge: out.length ? Math.max(...out.map(p => p.age)) : 0, inN: inn.length, outN: out.length, picksIn: Object.keys(t.dest).filter(id => t.dest[id] === u && !id.startsWith('P')).length, picksOut: (t.assets[u].picks || []).length + (t.assets[u].swaps || []).length, rel: e.delta / Math.max(0.2, e.outVal), rot: rot.delta }); } }
+        act.deals.push({ outTop: top(out), inTop: top(inn), outAge: out.length ? Math.max(...out.map(p => p.age)) : 0, inN: inn.length, outN: out.length, picksIn: Object.keys(t.dest).filter(id => t.dest[id] === u && !id.startsWith('P')).length, picksOut: (t.assets[u].picks || []).length + (t.assets[u].swaps || []).length, rel: e.rel, rot: rot.delta }); } }
   }
   if (!act.on || w.phase !== 'freeagency') return;
   const season = G.FA.signingSeason(w), pend = Object.values(w.offers).filter(o => o.tid === u && (o.status === 'pending' || o.status === 'agreed')).length;
@@ -131,7 +131,7 @@ if (require.main === module) {
   md.push('', '## 진행 흐름 (멈춤)', '', '| 출발점 | 시즌당 멈춤 | 정규시즌 멈춤 간격 중앙/최대(일) | 받은 트레이드 제안(2시즌) | 멈춤 종류(2시즌 합계, 시드 평균) |', '|---|---|---|---|---|');
   for (const key of ['contender', 'middle', 'rebuild']) { const a = R.filter(x => x.key === key); if (!a.length) continue; const kinds = {}; a.forEach(x => Object.entries(x.pacing.byKind).forEach(([k, v]) => kinds[k] = (kinds[k] || 0) + v / a.length));
     md.push(`| ${a[0].name} | ${avg(a, x => x.pacing.perSeason).toFixed(1)} | ${avg(a, x => x.pacing.medianDaysBetween).toFixed(1)} / ${Math.max(...a.map(x => x.pacing.maxDaysBetween))} | ${avg(a, x => x.pacing.offers).toFixed(1)} | ${Object.entries(kinds).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', ')} |`); }
-  md.push('', '## 받은 트레이드 제안의 질 (우리 스카우트 기준, 수동 모드)', '', '가치 차이 ÷ 주는 가치. ±10% 이내를 비슷으로 셉니다.', '', '| 출발점 | 제안 수(2시즌) | 우리에게 유리(+10% 이상) | 비슷 | 불리(−10% 이하) | 평균 |', '|---|---|---|---|---|---|');
+  md.push('', '## 받은 트레이드 제안의 질 (우리 스카우트 기준, 수동 모드)', '', '가치 차이 ÷ 큰 쪽 가치(최소 0.3 = 상위 10% 선수의 잉여 가치 수준). ±10% 이내를 비슷으로 셉니다.', '', '| 출발점 | 제안 수(2시즌) | 우리에게 유리(+10% 이상) | 비슷 | 불리(−10% 이하) | 평균 |', '|---|---|---|---|---|---|');
   for (const key of ['contender', 'middle', 'rebuild']) { const a = R.filter(x => x.key === key); if (!a.length) continue; const q = k => avg(a, x => x.quality[k]);
     md.push(`| ${a[0].name} | ${q('n').toFixed(1)} | ${q('favorable').toFixed(1)} | ${q('even').toFixed(1)} | ${q('unfavorable').toFixed(1)} | ${q('mean') >= 0 ? '+' : ''}${(q('mean') * 100).toFixed(0)}% |`); }
   md.push('', '## 움직이는 단장 vs 아무것도 안 한 단장', '', `움직이는 단장: 가치 차이 +${ACCEPT} 이상인 제안 수락(윈나우 구단은 상위 8명 평균 OVR이 0.3 넘게 떨어지면 거절), FA 기간에 관측 OVR 62+ FA에게 요구액으로 제안(대기 2건까지). 성적은 시드별 2시즌.`, '', '| 출발점 | 수동 성적 | 움직인 단장 성적 | 수락한 트레이드 | FA 제안 / 계약 | 2시즌 승수 차이(평균) |', '|---|---|---|---|---|---|');

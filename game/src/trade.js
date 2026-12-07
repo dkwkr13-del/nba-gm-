@@ -455,8 +455,8 @@
     for (let i = 0; i < maxPicks; i++) {
       const v = CBA.validateTrade(world, t);
       if (!v.ok) { if (opts.allowInvalid) return t; delete world.trades[t.id]; return null; }
-      const ds = aiDecision(world, t, seller);
-      if (ds.accept) return t;
+      if (opts.forUser) { if (fairness(world, t, seller).rel >= (USER_TARGET[G.util.tuning(world).ai] ?? USER_TARGET.normal)) return t; } // v0.68: stop sweetening once fair for us
+      else { const ds = aiDecision(world, t, seller); if (ds.accept) return t; }
       const k = picks.shift();
       if (!k) {
         // out of picks: offer a first-round swap right in a year the seller would value (buyer projects to decline)
@@ -489,6 +489,15 @@
     return { before, after, delta: after - before };
   }
   const P0 = p => G.Players.ovrOf(p.attrs);
+  // v0.68 calls to the user stop adding sweeteners once the deal reaches this share of what we give, through our scouts'
+  // eyes (design values by the AI-negotiation setting). v0.67 sweetened until our side "would accept" with the AI margin, so
+  // the fun test saw calls at +25~45% in our favour.
+  const USER_TARGET = { easy: 0.08, normal: -0.04, hard: -0.1 };
+  // v0.68 one scale for "how fair is this for us": the value gap over the bigger side, floored at 0.3 (about a 90th-percentile
+  // player's surplus value; the median player is ~0.02). v0.66~0.67 floored at 0.2 over what we give, which turned small gaps
+  // between near-zero role-player values into "+45%".
+  const FAIR_FLOOR = 0.3;
+  function fairness(world, trade, tid) { const e = evaluate(world, trade, tid); return { ...e, rel: e.delta / Math.max(FAIR_FLOOR, e.outVal, e.inVal) }; }
   const USER_LOWBALL = 0.15; // design value: real calls start a little below fair
   // AI occasionally sends the user an offer (inbox, with expiry).
   function aiOfferToUser(world) {
@@ -496,14 +505,13 @@
     const u = world.userTid;
     const others = Object.keys(world.teams).filter(t => t !== u);
     const buyer = G.GMNet ? rng.weighted(others, x => G.GMNet.callWeight(world, x)) : rng.pick(others); // aggressive GMs with good relations call more
-    const t = buildPackage(world, buyer, u, rng, { initiator: buyer, richer: true, forUser: true }); // v0.67: wider target list (age 22+, observed 70+, any of the top 5)
+    const t = buildPackage(world, buyer, u, rng, { initiator: buyer, forUser: true }); // v0.67: wider target list (age 22+, observed 70+, any of the top 5)
     if (!t) return null;
     const d = aiDecision(world, t, buyer);
     if (d.ev.delta < -0.02) { delete world.trades[t.id]; return null; }
     // v0.66: buildPackage hands back its last try even when our side would never take it; the v0.65 fun test found every
     // call to us was a lowball (our-scouts value −0.37 ~ −0.94). A call now has to be within USER_LOWBALL of fair for us.
-    const us = evaluate(world, t, u);
-    if (us.delta < -USER_LOWBALL * Math.max(0.2, us.outVal)) { delete world.trades[t.id]; return null; }
+    if (fairness(world, t, u).rel < -USER_LOWBALL) { delete world.trades[t.id]; return null; }
     t.status = 'awaiting-user'; t.expires = { season: world.season, day: world.day + 3 };
     t.history.push({ day: world.day, actor: buyer, action: 'propose' });
     reserve(world, t, true);
@@ -511,5 +519,5 @@
     return t;
   }
 
-  G.Trade = { rotationDelta, isCornerstone, CORNER, aiSellers, setPickTerms, swapValue, swapId, swapParts, newTrade, addAsset, removeAsset, evaluate, aiDecision, proposeTrade, counterOffer, userAccept, userReject, finalize, execute, tickNegotiations, aiMarket, buildPackage, aiOfferToUser, assetName, reserve, feedback, MARGIN };
+  G.Trade = { fairness, FAIR_FLOOR, rotationDelta, isCornerstone, CORNER, aiSellers, setPickTerms, swapValue, swapId, swapParts, newTrade, addAsset, removeAsset, evaluate, aiDecision, proposeTrade, counterOffer, userAccept, userReject, finalize, execute, tickNegotiations, aiMarket, buildPackage, aiOfferToUser, assetName, reserve, feedback, MARGIN };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

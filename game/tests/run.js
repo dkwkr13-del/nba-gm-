@@ -2017,7 +2017,7 @@ test('Calls to the user (v0.66/v0.67): AI offers to our club are no longer lowba
   const u = w.userTid; let made = 0, worst = Infinity;
   for (let i = 0; i < 80 && made < 6; i++) {
     const t = G.Trade.aiOfferToUser(w); if (!t) continue; made++;
-    const e = G.Trade.evaluate(w, t, u); worst = Math.min(worst, e.delta / Math.max(0.2, e.outVal));
+    const e = G.Trade.fairness(w, t, u); worst = Math.min(worst, e.rel);
     const rd = G.Trade.rotationDelta(w, t, u); assert(isFinite(rd.before) && isFinite(rd.after) && Math.abs(rd.delta - (rd.after - rd.before)) < 1e-9 && rd.before > 50, 'bad rotation delta');
     G.Trade.userReject(w, t.id);
   }

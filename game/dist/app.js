@@ -2,7 +2,7 @@
 (function (G) {
   'use strict';
   let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
-  const VERSION = { game: '0.67.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.68.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -4237,8 +4237,8 @@
     for (let i = 0; i < maxPicks; i++) {
       const v = CBA.validateTrade(world, t);
       if (!v.ok) { if (opts.allowInvalid) return t; delete world.trades[t.id]; return null; }
-      const ds = aiDecision(world, t, seller);
-      if (ds.accept) return t;
+      if (opts.forUser) { if (fairness(world, t, seller).rel >= (USER_TARGET[G.util.tuning(world).ai] ?? USER_TARGET.normal)) return t; } // v0.68: stop sweetening once fair for us
+      else { const ds = aiDecision(world, t, seller); if (ds.accept) return t; }
       const k = picks.shift();
       if (!k) {
         // out of picks: offer a first-round swap right in a year the seller would value (buyer projects to decline)
@@ -4271,6 +4271,15 @@
     return { before, after, delta: after - before };
   }
   const P0 = p => G.Players.ovrOf(p.attrs);
+  // v0.68 calls to the user stop adding sweeteners once the deal reaches this share of what we give, through our scouts'
+  // eyes (design values by the AI-negotiation setting). v0.67 sweetened until our side "would accept" with the AI margin, so
+  // the fun test saw calls at +25~45% in our favour.
+  const USER_TARGET = { easy: 0.08, normal: -0.04, hard: -0.1 };
+  // v0.68 one scale for "how fair is this for us": the value gap over the bigger side, floored at 0.3 (about a 90th-percentile
+  // player's surplus value; the median player is ~0.02). v0.66~0.67 floored at 0.2 over what we give, which turned small gaps
+  // between near-zero role-player values into "+45%".
+  const FAIR_FLOOR = 0.3;
+  function fairness(world, trade, tid) { const e = evaluate(world, trade, tid); return { ...e, rel: e.delta / Math.max(FAIR_FLOOR, e.outVal, e.inVal) }; }
   const USER_LOWBALL = 0.15; // design value: real calls start a little below fair
   // AI occasionally sends the user an offer (inbox, with expiry).
   function aiOfferToUser(world) {
@@ -4278,14 +4287,13 @@
     const u = world.userTid;
     const others = Object.keys(world.teams).filter(t => t !== u);
     const buyer = G.GMNet ? rng.weighted(others, x => G.GMNet.callWeight(world, x)) : rng.pick(others); // aggressive GMs with good relations call more
-    const t = buildPackage(world, buyer, u, rng, { initiator: buyer, richer: true, forUser: true }); // v0.67: wider target list (age 22+, observed 70+, any of the top 5)
+    const t = buildPackage(world, buyer, u, rng, { initiator: buyer, forUser: true }); // v0.67: wider target list (age 22+, observed 70+, any of the top 5)
     if (!t) return null;
     const d = aiDecision(world, t, buyer);
     if (d.ev.delta < -0.02) { delete world.trades[t.id]; return null; }
     // v0.66: buildPackage hands back its last try even when our side would never take it; the v0.65 fun test found every
     // call to us was a lowball (our-scouts value −0.37 ~ −0.94). A call now has to be within USER_LOWBALL of fair for us.
-    const us = evaluate(world, t, u);
-    if (us.delta < -USER_LOWBALL * Math.max(0.2, us.outVal)) { delete world.trades[t.id]; return null; }
+    if (fairness(world, t, u).rel < -USER_LOWBALL) { delete world.trades[t.id]; return null; }
     t.status = 'awaiting-user'; t.expires = { season: world.season, day: world.day + 3 };
     t.history.push({ day: world.day, actor: buyer, action: 'propose' });
     reserve(world, t, true);
@@ -4293,7 +4301,7 @@
     return t;
   }
 
-  G.Trade = { rotationDelta, isCornerstone, CORNER, aiSellers, setPickTerms, swapValue, swapId, swapParts, newTrade, addAsset, removeAsset, evaluate, aiDecision, proposeTrade, counterOffer, userAccept, userReject, finalize, execute, tickNegotiations, aiMarket, buildPackage, aiOfferToUser, assetName, reserve, feedback, MARGIN };
+  G.Trade = { fairness, FAIR_FLOOR, rotationDelta, isCornerstone, CORNER, aiSellers, setPickTerms, swapValue, swapId, swapParts, newTrade, addAsset, removeAsset, evaluate, aiDecision, proposeTrade, counterOffer, userAccept, userReject, finalize, execute, tickNegotiations, aiMarket, buildPackage, aiOfferToUser, assetName, reserve, feedback, MARGIN };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -11082,8 +11090,8 @@
   };
   // v0.66 summary of an offer to us, through our own scouts' eyes (observed ratings, our value model)
   function offerSummary(w, t) {
-    const u = w.userTid, e = G.Trade.evaluate(w, t, u), rep = e.legal && e.legal.report && e.legal.report[u];
-    const rel = e.delta / Math.max(0.2, e.outVal), tag = rel >= 0.1 ? ['good', '우리에게 유리'] : rel <= -0.1 ? ['bad', '우리에게 불리'] : ['', '대체로 비슷'];
+    const u = w.userTid, e = G.Trade.fairness(w, t, u), rep = e.legal && e.legal.report && e.legal.report[u];
+    const rel = e.rel, tag = rel >= 0.1 ? ['good', '우리에게 유리'] : rel <= -0.1 ? ['bad', '우리에게 불리'] : ['', '대체로 비슷'];
     const pay = rep ? rep.post - rep.pre : 0;
     return `<div class="row wrap"><span class="chip ${tag[0]}">${tag[1]}</span><span class="note">우리 스카우트 기준 받는 가치 ${e.inVal.toFixed(2)} · 주는 가치 ${e.outVal.toFixed(2)}${e.taxCost > 0.005 ? ` · 사치세 부담 ${e.taxCost.toFixed(2)}` : ''} · 차이 ${e.delta >= 0 ? '+' : ''}${e.delta.toFixed(2)} (${rel >= 0 ? '+' : ''}${(rel * 100).toFixed(0)}%)</span><span class="note">페이롤 ${pay >= 0 ? '+' : '−'}${fmtM(Math.abs(pay))}${rep ? ` → ${fmtM(rep.post)}` : ''}</span>${(() => { const r = G.Trade.rotationDelta(w, t, u); return `<span class="chip ${r.delta <= -0.5 ? 'warn' : r.delta >= 0.5 ? 'good' : ''}">이번 시즌 전력 ${r.delta >= 0 ? '+' : ''}${r.delta.toFixed(1)}</span><span class="note">상위 8명 평균 OVR ${r.before.toFixed(1)} → ${r.after.toFixed(1)}</span>`; })()}${e.notes.length ? `<span class="note">${esc(e.notes.join(', '))}</span>` : ''}</div><p class="note">가치는 픽·나이·계약을 포함한 장기 평가라서, 유리한 거래도 이번 시즌 전력은 약해질 수 있습니다.</p>`;
   }
