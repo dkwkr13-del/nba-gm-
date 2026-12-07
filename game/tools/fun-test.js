@@ -52,12 +52,12 @@ function activeFA(w, act) {
   const obs = p => p.tid === u ? G.Players.ovrOf(p.attrs) : G.Scouting.obsOvr(w, u, p);
   const mine = (w.teamRoster[u] || []).map(id => w.players[id]).filter(p => p && p.contract && p.contract.type !== 'twoway').sort((a, b) => obs(b) - obs(a));
   const slot = k => mine[k - 1] ? obs(mine[k - 1]) : 0, s8 = slot(8), s13 = slot(13);
+  const rebuild = w.teams[u].strategy === 'rebuild';
   for (const id of w.freeAgents) { const p = w.players[id]; // renounce holds on our FAs we will not keep, to open cap room
-    if (p && p.status === 'fa' && p.lastTid === u && p.birdTid === u && !p.renounced && obs(p) < s8 - 2) { p.renounced = true; act.renounced = (act.renounced || 0) + 1; } }
+    if (p && p.status === 'fa' && p.lastTid === u && p.birdTid === u && !p.renounced && (obs(p) < s8 - 2 || (rebuild && p.age >= 31))) { p.renounced = true; act.renounced = (act.renounced || 0) + 1; } }
   const st = CBA.capStatus(w, u, season), used = ((w.teams[u].exceptionsUsed || {})[season]) || {};
   const room = Math.max(0, st.room - CBA.faHolds(w, u)), mle = st.payroll <= r.apron1 ? Math.max(0, r.ntmle - (used.mle || 0), used.bae ? 0 : r.bae) : st.payroll <= r.apron2 ? Math.max(0, r.tpmle - (used.mle || 0)) : 0;
   const contend = w.teams[u].strategy === 'contend';
-  const rebuild = w.teams[u].strategy === 'rebuild';
   const offered = new Set(Object.values(w.offers).filter(o => o.tid === u && o.status !== 'withdrawn').map(o => o.pid));
   const cands = w.freeAgents.map(id => w.players[id]).filter(p => p && p.status === 'fa' && !offered.has(p.id) && !(p.verbal && p.verbal.tid && p.verbal.tid !== u))
     .map(p => { const o0 = obs(p), own = p.lastTid === u && p.birdTid === u && !p.renounced;
@@ -187,7 +187,7 @@ function render(out, OUT) {
   md.push('', '## 받은 트레이드 제안의 질 (우리 스카우트 기준, 수동 모드)', '', '가치 차이 ÷ 큰 쪽 가치(최소 0.3 = 상위 10% 선수의 잉여 가치 수준). ±10% 이내를 비슷으로 셉니다.', '', '| 출발점 | 제안 수(2시즌) | 우리에게 유리(+10% 이상) | 비슷 | 불리(−10% 이하) | 평균 |', '|---|---|---|---|---|---|');
   for (const key of ['contender', 'middle', 'rebuild']) { const a = R.filter(x => x.key === key); if (!a.length) continue; const q = k => avg(a, x => x.quality[k]);
     md.push(`| ${a[0].name} | ${q('n').toFixed(1)} | ${q('favorable').toFixed(1)} | ${q('even').toFixed(1)} | ${q('unfavorable').toFixed(1)} | ${q('mean') >= 0 ? '+' : ''}${(q('mean') * 100).toFixed(0)}% |`); }
-  md.push('', '## 움직이는 단장 vs 아무것도 안 한 단장', '', `움직이는 단장: 가치 차이 +${ACCEPT} 이상인 제안 수락(윈나우 구단은 상위 8명 평균 OVR이 0.3 넘게 떨어지면 거절), FA 기간 매일 시장 확인 — 남길 자기 FA는 재계약(버드), 나머지 홀드는 포기해 캡 여유 확보, 8번째 선수보다 나은 FA(빈 자리면 13번째보다 나은 FA)에게 캡 여유 → 남은 MLE(납세자 MLE·BAE 포함) → 최저연봉 순으로 낼 수 있는 만큼 제안(요구액 85% 미만이면 포기 — 윈나우 구단은 30세+ 베테랑에게 최저연봉 제안 가능(요구액이 최저의 1.6배 이하), 대기 3건까지, 리빌딩은 25세 이하를 관측 OVR과 잠재력의 중간값으로 평가하고 나이 가중을 크게 두며, 자리가 부족하지 않으면 29세+ 외부 FA는 보지 않음). 성적은 시드별 2시즌.`, '', '| 출발점 | 수동 성적 | 움직인 단장 성적 | 수락한 트레이드 | FA 제안 / 계약 | 2시즌 승수 차이(평균) |', '|---|---|---|---|---|---|');
+  md.push('', '## 움직이는 단장 vs 아무것도 안 한 단장', '', `움직이는 단장: 가치 차이 +${ACCEPT} 이상인 제안 수락(윈나우 구단은 상위 8명 평균 OVR이 0.3 넘게 떨어지면 거절), FA 기간 매일 시장 확인 — 남길 자기 FA는 재계약(버드), 나머지(리빌딩은 31세+ 자기 FA도) 홀드는 포기해 캡 여유 확보, 8번째 선수보다 나은 FA(빈 자리면 13번째보다 나은 FA)에게 캡 여유 → 남은 MLE(납세자 MLE·BAE 포함) → 최저연봉 순으로 낼 수 있는 만큼 제안(요구액 85% 미만이면 포기 — 윈나우 구단은 30세+ 베테랑에게 최저연봉 제안 가능(요구액이 최저의 1.6배 이하), 대기 3건까지, 리빌딩은 25세 이하를 관측 OVR과 잠재력의 중간값으로 평가하고 나이 가중을 크게 두며, 자리가 부족하지 않으면 29세+ 외부 FA는 보지 않음). 성적은 시드별 2시즌.`, '', '| 출발점 | 수동 성적 | 움직인 단장 성적 | 수락한 트레이드 | FA 제안 / 계약 | 2시즌 승수 차이(평균) |', '|---|---|---|---|---|---|');
   const wins = x => x.seasons.reduce((t, s) => t + (s.w || 0), 0);
   for (const key of ['contender', 'middle', 'rebuild']) { const a = R.filter(x => x.key === key), b = RA.filter(x => x.key === key); if (!a.length || !b.length) continue; const fmt = arr => arr.map(x => x.seasons.map(s => `${s.w}-${s.l}${s.champion ? '🏆' : ''}`).join('→')).join(' / ');
     md.push(`| ${a[0].name} | ${fmt(a)} | ${fmt(b)} | ${avg(b, x => x.quality.accepted).toFixed(1)} | ${avg(b, x => x.quality.faOffers).toFixed(1)} / ${avg(b, x => x.quality.signed).toFixed(1)} | ${(avg(b, wins) - avg(a, wins)) >= 0 ? '+' : ''}${(avg(b, wins) - avg(a, wins)).toFixed(1)} |`); }
