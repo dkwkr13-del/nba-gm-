@@ -20,7 +20,7 @@
   // 14+ win gap; injuries, series adjustments and rotations checked and ruled out), so per-game odds fell to 69% and
   // series went to the worse record too often. ×5 was chosen against real titles and series (BBR 1996-2025, 465 series):
   // champion had the best record 34% → 43% (real 43%), better record wins the series 71% → 74% (real 76%); ×8 was no better.
-  const PO_STRENGTH = 5, ADAPT = 1;
+  const PO_STRENGTH = 5, ADAPT = 1, PO_ADAPT = 1.5;
   const PACE_BASE = 14.6, PNR_SHARE = 0.22, OPEN_LOOK = 0.03, SPACING = 0.0012, SPACE0 = 57.5, PASS0 = 67.5; // league means of the floor-mates' three rating and of passers' passing
   const FAST_SHARE = 0.7, FAST_RIM = 0.08, FAST_OTHER = 0.03, FT_OREB = 0.13, TEAM_REB = 0.11; // v0.50 back-to-back fatigue (calibrated to real −2.7 points) // v0.49 calibration (see createGame)
 
@@ -220,7 +220,7 @@
     const gapOf = S => { const here = S.players.map(x => P.ovrOf(x.p.attrs)), ids = new Set(S.players.map(x => x.p.id)); // tonight vs tonight + the injured
       const out = (world.teamRoster[S.tid] || []).map(id => world.players[id]).filter(p => p && p.attrs && !ids.has(p.id) && p.injury && p.injury.days > 0).map(p => P.ovrOf(p.attrs));
       return out.length ? Math.max(0, top8(here.concat(out)) - top8(here.slice())) : 0; };
-    const adapt = G.Match._adapt != null ? G.Match._adapt : ADAPT;
+    const adapt = G.Match._adapt != null ? G.Match._adapt : opts.playoffs ? PO_ADAPT : ADAPT;
     const talEdge = ((strOf(H) + adapt * gapOf(H)) - (strOf(A) + adapt * gapOf(A))) * STRENGTH_EDGE * (opts.playoffs ? PO_STRENGTH : 1);
     const chemEdge = chemistryEdge(world, homeTid, awayTid, opts);
     const fitEdge = (fitOf(H) - fitOf(A)) * FIT_EDGE * (opts.playoffs ? PO_FIT : 1);
