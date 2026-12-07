@@ -28,12 +28,12 @@
     if (p.tid !== w.userTid && !S.trade.partners.includes(p.tid)) S.trade.partners = [p.tid];
     S.trade.sel[d.id] = true; S.trade.result = null; S.modal = null; S.view = 'trade'; UI.render();
   });
-  UI.on('tr-partner', (d, el) => { const v = el.value; const i = Number(d.i); const p = S.trade.partners.slice(); if (v) p[i] = v; else p.splice(i, 1); S.trade.partners = [...new Set(p.filter(Boolean))]; S.trade.result = null; UI.render(); });
+  UI.on('tr-partner', (d, el) => { S.trade.fit = null; const v = el.value; const i = Number(d.i); const p = S.trade.partners.slice(); if (v) p[i] = v; else p.splice(i, 1); S.trade.partners = [...new Set(p.filter(Boolean))]; S.trade.result = null; UI.render(); });
   UI.on('tr-add-team', () => { const w = W(); const free = Object.keys(w.teams).find(t => t !== w.userTid && !S.trade.partners.includes(t)); if (S.trade.partners.length < 3 && free) S.trade.partners.push(free); UI.render(); });
   UI.on('tr-toggle', (d, el) => { S.trade.sel[d.id] = el.checked; S.trade.result = null; UI.render(); });
   UI.on('tr-dest', (d, el) => { S.trade.dest[d.id] = el.value; UI.render(); });
   UI.on('tr-prot', (d, el) => { S.trade.prot = S.trade.prot || {}; if (el.value) S.trade.prot[d.id] = el.value; else delete S.trade.prot[d.id]; S.trade.result = null; UI.render(); });
-  UI.on('tr-clear', () => { S.trade.prot = {}; S.trade.sel = {}; S.trade.dest = {}; S.trade.result = null; S.trade.kickerWaive = {}; UI.render(); });
+  UI.on('tr-clear', () => { S.trade.prot = {}; S.trade.sel = {}; S.trade.dest = {}; S.trade.result = null; S.trade.fit = null; S.trade.kickerWaive = {}; UI.render(); });
   UI.on('tr-propose', () => {
     const w = W(); const tmp = tmpTrade();
     if (!Object.keys(tmp.dest).length) return UI.toast('거래 자산을 선택하세요.');
@@ -95,11 +95,24 @@
       <section class="panel"><header><h3>CBA 검증 (실시간)</h3>${hasAssets ? (v.ok ? '<span class="chip good">규정 통과</span>' : '<span class="chip bad">위반</span>') : ''}</header>
         ${hasAssets ? `<div class="tw"><table><thead><tr><th>구단</th><th class="n">보내는 연봉</th><th class="n">받는 연봉</th><th class="n">허용 한도</th><th class="n">거래 전</th><th class="n">거래 후</th><th>거래 후 구간</th><th class="n">정규 로스터</th></tr></thead><tbody>${teams.map(tid => { const r = v.report[tid]; return `<tr><td>${UI.abbr(tid)}</td><td class="n">${fmtM(r.out)}</td><td class="n">${fmtM(r.inn)}</td><td class="n">${r.allowedIn != null ? fmtM(r.allowedIn) : '캡 이하'}</td><td class="n">${fmtM(r.pre)}</td><td class="n">${fmtM(r.post)}</td><td>${esc(postLevel(w, r.post))}${r.tpeUse ? ` · <span class="chip info">TPE ${fmtM(r.tpeUse.amount)} 사용</span>` : ''}${r.tpeCreate > 250000 ? ` · <span class="chip">TPE ${fmtM(r.tpeCreate)} 생성</span>` : ''}${r.hardCapTrigger ? ' · <span class="chip warn">1차 에이프런 하드캡 발생</span>' : ''}${r.kickers && r.kickers.length ? ` · <span class="chip warn">키커 +${fmtM(r.kickers.reduce((a, k) => a + k.amount, 0))}</span>${r.kickers.map(k => (S.trade.kickerWaive || {})[k.pid] == null ? ` <button class="btn sm" data-a="kick-waive" data-id="${k.pid}" data-to="${tid}">${esc(w.players[k.pid].name)} 키커 포기 요청</button>` : '').join('')}` : ''}</td><td class="n">${r.postStd}</td></tr>`; }).join('')}</tbody></table></div>
         ${v.errors.length ? `<div class="callout bad">${v.errors.map(esc).join('<br>')}</div>` : ''}${!v.ok ? unblockBox(w, tmp) : ''}${v.warnings.length ? `<div class="callout warn">${v.warnings.map(esc).join('<br>')}</div>` : ''}
-        <div class="row"><span class="note">받는 자산: ${teams.map(t => `${UI.abbr(t)} ← ${Object.keys(tmp.dest).filter(id => tmp.dest[id] === t).map(id => esc(G.Trade.assetName(w, id))).join(', ') || '없음'}`).join(' · ')}</span><span class="spacer"></span>${!v.ok && teams.length === 2 ? `<button class="btn" data-a="tr-broker" ${!canTrade ? 'disabled' : ''}>3구단 중개 요청</button>` : ''}${askTarget(w, tmp) ? `<button class="btn" data-a="tr-ask" data-id="${askTarget(w, tmp)}" ${!canTrade ? 'disabled' : ''}>상대 요구안 받기</button>` : ''}${openAuctionFor(w, tmp) ? `<button class="btn" data-a="tr-bid" data-id="${openAuctionFor(w, tmp).id}">영입전 입찰로 제출</button>` : ''}<button class="btn pri" data-a="tr-propose" ${!canTrade ? 'disabled' : ''}>제안 보내기</button></div>` : '<p class="note">양쪽 자산을 선택하면 연봉 매칭·에이프런·하드캡·로스터·Stepien 규정을 실시간으로 검증합니다.</p>'}
-        ${resultBox}
+        <div class="row"><span class="note">받는 자산: ${teams.map(t => `${UI.abbr(t)} ← ${Object.keys(tmp.dest).filter(id => tmp.dest[id] === t).map(id => esc(G.Trade.assetName(w, id))).join(', ') || '없음'}`).join(' · ')}</span><span class="spacer"></span>${!v.ok && teams.length === 2 ? `<button class="btn" data-a="tr-broker" ${!canTrade ? 'disabled' : ''}>3구단 중개 요청</button>` : ''}${askTarget(w, tmp) ? `<button class="btn" data-a="tr-ask" data-id="${askTarget(w, tmp)}" ${!canTrade ? 'disabled' : ''}>상대 요구안 받기</button>` : ''}${askTarget(w, tmp) ? `<button class="btn" data-a="tr-fit" data-id="${askTarget(w, tmp)}" ${!canTrade ? 'disabled' : ''}>맞춰 보기</button>` : ''}${openAuctionFor(w, tmp) ? `<button class="btn" data-a="tr-bid" data-id="${openAuctionFor(w, tmp).id}">영입전 입찰로 제출</button>` : ''}<button class="btn pri" data-a="tr-propose" ${!canTrade ? 'disabled' : ''}>제안 보내기</button></div>` : '<p class="note">양쪽 자산을 선택하면 연봉 매칭·에이프런·하드캡·로스터·Stepien 규정을 실시간으로 검증합니다.</p>'}
+        ${resultBox}${fitBox(w)}
       </section>
       ${marketPanels(w)}`;
   };
+  // v0.74 "맞춰 보기": packages the seller would likely take for the chosen player, each loadable into the editor
+  function fitBox(w) {
+    const f = S.trade.fit; if (!f) return '';
+    if (!f.ok) return `<div class="callout bad"><b>맞춰 보기 불발</b><br>${f.errors.map(esc).join('<br>')}</div>`;
+    const p = w.players[f.pid]; if (!p || p.tid !== f.seller) return '';
+    const sg = x => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(1);
+    return `<div class="callout"><b>맞춰 보기 — ${esc(p.name)}를 받는 대가로 ${UI.abbr(f.seller)}가 받아들일 만한 조합</b>
+      <div class="grid ${f.packages.length > 1 ? 'two' : ''}" style="margin-top:6px">${f.packages.map((k, i) => `<div class="panel" style="padding:8px"><div class="row wrap">${k.tags.map((t, j) => `<span class="chip ${t === '출혈 큼' ? 'warn' : t === '우리에게 유리' ? 'good' : j === 0 ? 'acc' : ''}">${esc(t)}</span>`).join('')}</div>
+        <div style="margin-top:4px">${k.give.map(id => esc(G.Trade.assetName(w, id))).join(' + ')}</div>
+        <div class="note">우리 스카우트 기준 가치 ${k.ourRel >= 0 ? '+' : '−'}${Math.abs(k.ourRel * 100).toFixed(0)}% · 이번 시즌 전력(엔진) ${sg(k.engine)} · 페이롤 ${k.payroll >= 0 ? '+' : '−'}${fmtM(Math.abs(k.payroll))}</div>
+        <button class="btn sm pri" style="margin-top:4px" data-a="tr-fit-load" data-i="${i}">이 조합 불러오기</button></div>`).join('')}</div>
+      <p class="note">상대 구단 자체 평가로 맞춘 조합이라 수락 가능성이 높지만 확정은 아닙니다(관계·그날 기분·다른 협상). 맞춰 보기는 상대 요구안 문의와 같은 하루 3회 한도를 씁니다.</p></div>`;
+  }
   // first selected player coming from an AI partner → target for "what would you want?"
   function askTarget(w, tmp) { for (const id of Object.keys(tmp.dest)) if (id.startsWith('P') && tmp.dest[id] === w.userTid && w.players[id].tid !== w.userTid) return id; return null; }
   function openAuctionFor(w, tmp) { return Object.values(w.auctions || {}).find(a => a.status === 'open' && tmp.dest[a.pid] === w.userTid) || null; }
@@ -377,6 +390,18 @@
     w.decisions.push({ season: w.season, day: w.day, kind: 'trade-ask', text: `${p.name} 요구안 문의 → ${r.ok ? '제시됨' : '불발'}` });
     S.trade.result = r.ok ? { ok: true, status: 'ask', counterId: r.trade.id } : { ok: false, errors: r.errors, title: '요구안을 받지 못했습니다.' };
     UI.render();
+  });
+  UI.on('tr-fit', d => {
+    const w = W(); const p = w.players[d.id];
+    S.trade.fit = G.Market.fitPackages(w, d.id, w.userTid);
+    w.decisions.push({ season: w.season, day: w.day, kind: 'trade-fit', text: `${p.name} 맞춰 보기 → ${S.trade.fit.ok ? S.trade.fit.packages.length + '개 조합' : '불발'}` });
+    S.trade.result = null; UI.render();
+  });
+  UI.on('tr-fit-load', d => {
+    const f = S.trade.fit; const k = f && f.packages && f.packages[+d.i]; if (!k) return;
+    S.trade.partners = [f.seller]; S.trade.sel = {}; S.trade.dest = {}; S.trade.prot = {};
+    for (const id of Object.keys(k.assets)) { S.trade.sel[id] = true; S.trade.dest[id] = k.assets[id]; }
+    S.trade.result = null; UI.render(); UI.toast('맞춰 본 조합을 불러왔습니다. 확인하고 제안 보내기를 누르세요.');
   });
   UI.on('tr-broker', () => {
     const w = W(); const tmp = tmpTradeFromState();

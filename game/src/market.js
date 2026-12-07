@@ -84,6 +84,76 @@
     return { ok: true, trade: t };
   }
 
+  // ------------------------------------------------------------ v0.74 "맞춰 보기": several packages the seller would take for one player
+  // Each style fills the value gap from a different pool (picks first / veteran players / young players). The seller is
+  // asked once (shares the 3-a-day ask limit) and every package is built just above its walk-away point plus a small
+  // premium, so a match reads "likely" rather than revealing the exact internal number. Trades are not registered.
+  const FIT_STYLES = [
+    { key: 'picks', label: '픽 중심', pool: a => a.kind === 'pick' },
+    { key: 'vets', label: '선수 중심', pool: a => a.kind === 'player' && a.age >= 24 },
+    { key: 'young', label: '유망주 중심', pool: a => a.kind === 'player' && a.age <= 23 }
+  ];
+  function fitPackages(world, pid, buyerTid, opts = {}) {
+    const p = world.players[pid];
+    if (!p || p.tid === buyerTid) return { ok: false, errors: ['상대 구단 소속 선수를 골라야 합니다.'] };
+    const sellerTid = p.tid, seller = world.teams[sellerTid];
+    if (p.reservedBy) return { ok: false, errors: [`${p.name}은(는) 다른 협상에 묶여 있습니다.`] };
+    if (!opts.free) {
+      seller.asksToday = seller.asksToday && seller.asksToday.day === world.day ? seller.asksToday : { day: world.day, n: 0 };
+      if (seller.asksToday.n >= 3) return { ok: false, errors: [`${seller.abbr}: 오늘은 더 이상 요구안을 제시하지 않겠다는 입장입니다.`] };
+      seller.asksToday.n++;
+    }
+    const premium = 0.015;
+    const pool = [];
+    for (const id of world.teamRoster[buyerTid]) { const q = world.players[id]; if (q.contract.type !== 'twoway' && !q.reservedBy && !(q.signedSeason === world.season && world.day - (q.signedDay || 0) < 60)) pool.push({ id, kind: 'player', age: q.age, sv: G.Value.playerValue(world, sellerTid, q), bv: G.Value.playerValue(world, buyerTid, q), sal: CBA.salaryIn(q.contract, world.season) }); }
+    for (const k of Object.values(world.picks)) if (k.owner === buyerTid && !k.used && CBA.pickTradable(world, k) && !k.reservedBy && k.year >= world.season && k.year <= world.season + 7) pool.push({ id: k.id, kind: 'pick', sv: G.Value.pickValue(world, sellerTid, k), bv: G.Value.pickValue(world, buyerTid, k), sal: 0 });
+    const out = [], seen = new Set();
+    for (const st of FIT_STYLES) {
+      const t = T.newTrade(world, [buyerTid, sellerTid], buyerTid);
+      T.addAsset(world, t, sellerTid, 'player', pid, buyerTid);
+      const used = new Set([pid]);
+      const add = a => { T.addAsset(world, t, buyerTid, a.kind, a.id, sellerTid); used.add(a.id); };
+      let ok = false;
+      for (let step = 0; step < 10; step++) {
+        const d = T.aiDecision(world, t, sellerTid), v = CBA.validateTrade(world, t);
+        const gap = d.margin + premium - d.ev.delta;
+        if (gap <= 0 && v.ok) { ok = true; break; }
+        const free = pool.filter(a => !used.has(a.id));
+        const rep = v.report[buyerTid];
+        if (!v.ok && rep && rep.allowedIn != null && rep.inn > rep.allowedIn) {
+          // salary first: a contract near the shortfall that we value least (we keep our core; the value gap is closed below)
+          const need = rep.inn - rep.allowedIn, cost = a => (a.sal > need * 1.25 ? (a.sal - need) / need * 2 : Math.max(0, need - a.sal) / need) + Math.max(0, a.bv) * 3 - (st.pool(a) ? 0.3 : 0); // overshoot breaks the seller's own matching; undershoot is filled next step
+          const f = free.filter(a => a.kind === 'player' && a.sal > 0).sort((a, b) => cost(a) - cost(b))[0];
+          if (!f) break; add(f); continue;
+        }
+        if (!v.ok) break;
+        // value gap: within the style's pool, the asset that covers the gap at the lowest cost to us (else the biggest one)
+        const c = free.filter(a => a.sv > 0 && st.pool(a)), any = c.length ? c : free.filter(a => a.sv > 0);
+        const cover = any.filter(a => a.sv >= gap).sort((a, b) => a.bv - b.bv);
+        const pick = cover[0] || any.sort((a, b) => b.sv - a.sv)[0];
+        if (!pick) break; add(pick);
+      }
+      const v = CBA.validateTrade(world, t);
+      if (ok && v.ok) {
+        const ids = Object.keys(t.dest).filter(id => id !== pid).sort();
+        const key = ids.join(',');
+        if (!seen.has(key)) {
+          seen.add(key);
+          const our = T.fairness(world, t, buyerTid), rot = T.rotationDelta(world, t, buyerTid, { engine: true }), rep = v.report[buyerTid];
+          const nPick = ids.filter(id => !id.startsWith('P')).length, nPl = ids.length - nPick;
+          const tags = [st.label];
+          // a package that costs us more than the incoming player is worth (salary forced a core player in) is not shown
+          if (our.rel <= -0.15) tags.push('출혈 큼'); else if (our.rel >= 0.05) tags.push('우리에게 유리');
+          tags.push(nPick && nPl ? '선수+픽' : nPick ? '픽만' : '선수만');
+          if (our.rel > -1) out.push({ style: st.key, label: st.label, tags, assets: Object.fromEntries(Object.entries(t.dest)), give: ids, ourRel: our.rel, ourDelta: our.delta, engine: rot.engine ? rot.engine.total : rot.delta, payroll: rep ? rep.post - rep.pre : 0 });
+        }
+      }
+      delete world.trades[t.id];
+    }
+    if (!out.length) return { ok: false, errors: [`${seller.abbr}가 받아들일 만한 조합을 찾지 못했습니다 (가치 차이가 너무 크거나 연봉을 맞출 자산이 없음).`] };
+    return { ok: true, pid, seller: sellerTid, packages: out };
+  }
+
   // ------------------------------------------------------------ broker: turn an illegal 2-team deal into a legal 3-team deal
   // For each team receiving too much salary, route one of its low-value contracts to a third team with cap room;
   // that team is paid with the routing team's second-round pick(s). Returns a new trade (not proposed) or null.
@@ -440,5 +510,5 @@
     if (world.day <= world.calendar.tradeDeadline) { openAuctions(world); aiBids(world); resolveAuctions(world, world.day >= world.calendar.tradeDeadline); }
   }
 
-  G.Market = { dumpLeg, secondRoundBuy, reliefBroker, tpeMarket, updateAIBlocks, toggleUserBlock, leagueBlock, ask, broker, openAuctions, aiBids, userBid, resolveAuctions, slotValue, draftDayTrade, draftOfferToUser, daily, buildBid };
+  G.Market = { dumpLeg, secondRoundBuy, reliefBroker, tpeMarket, updateAIBlocks, toggleUserBlock, leagueBlock, ask, fitPackages, FIT_STYLES, broker, openAuctions, aiBids, userBid, resolveAuctions, slotValue, draftDayTrade, draftOfferToUser, daily, buildBid };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

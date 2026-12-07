@@ -47,6 +47,22 @@ const path = require('path');
     await page.click('[data-a="tr-propose"]');
     return (await page.$eval('main', e => { const c = [...e.querySelectorAll('.callout')].pop(); return c ? c.innerText.slice(0, 120) : 'no-result'; })) + fixNote;
   });
+  await step('trade fit (v0.74): pick a partner player, 맞춰 보기, load a package', async () => {
+    await nav('trade'); await page.click('[data-a="tr-clear"]');
+    const ids = await page.$$eval('main section.panel', secs => secs.map(sec => [...sec.querySelectorAll('input[data-a-change="tr-toggle"]')].map(i => i.id)).filter(a => a.length));
+    let note = 'none';
+    for (const id of ids[1].filter(Boolean).slice(6, 13)) {
+      await page.click('[data-a="tr-clear"]'); await page.click('#' + id);
+      const b = await page.$('[data-a="tr-fit"]'); if (!b) throw new Error('no 맞춰 보기 button');
+      await b.click();
+      const load = await page.$('[data-a="tr-fit-load"]');
+      if (!load) { note = (await mainText()).includes('맞춰 보기 불발') ? 'refused' : 'nothing'; if (/오늘은 더 이상/.test(await mainText())) break; continue; }
+      const n = (await page.$$('[data-a="tr-fit-load"]')).length; await load.click();
+      if (!(await mainText()).includes('규정 통과')) throw new Error('loaded package is not legal');
+      return `${n}개 조합 · 불러오기 → 규정 통과`;
+    }
+    return 'no package found (' + note + ')';
+  });
   await step('trade block on roster', async () => { await nav('roster'); const b = await page.$('[data-a="block"]'); if (!b) return 'no block button'; await b.click(); return (await page.$('[data-a="block"].pri')) ? 'registered' : 'toggled'; });
   await step('FA minimum offer', async () => {
     await nav('fa'); await page.click('[data-a="fa-open"]'); await page.selectOption('#faType', 'min'); await page.click('[data-a="fa-send"]');

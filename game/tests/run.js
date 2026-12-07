@@ -2043,6 +2043,36 @@ test('Trade engine view (v0.73): rotation OVR + lineup fit + continuity, read-on
   assert(e.str < 0, 'swapping our best for their cheapest did not lower rotation OVR');
   return `${star.name} → ${back.name}: str ${e.str.toFixed(2)} fit ${e.fit.toFixed(2)} cont ${e.cont.toFixed(2)} (${(e.contBefore * 100).toFixed(0)}→${(e.contAfter * 100).toFixed(0)}%) total ${e.total.toFixed(2)}`;
 });
+test('Trade fit packages (v0.74): every package is legal and accepted by the seller, styles differ, world untouched, ask limit shared', () => {
+  const w = newWorld('fit', 'BOS'), T = G.Trade, M = G.Market, u = w.userTid;
+  // a mid-value rotation player on another club (OVR 70-78), so a package is reachable
+  let res = null, target = null;
+  for (const tid of Object.keys(w.teams).filter(t => t !== u)) {
+    const c = w.teamRoster[tid].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway' && G.Players.ovrOf(p.attrs) >= 68 && G.Players.ovrOf(p.attrs) <= 78)[0];
+    if (!c) continue;
+    const r = M.fitPackages(w, c.id, u, { free: true });
+    if (r.ok && r.packages.length >= 2) { res = r; target = c; break; }
+  }
+  assert(res, 'no target with two or more packages');
+  const nTrades = Object.keys(w.trades).length;
+  for (const k of res.packages) {
+    const t = T.newTrade(w, [u, res.seller], u);
+    for (const id of Object.keys(k.assets)) { const from = id.startsWith('P') ? w.players[id].tid : w.picks[id].owner; T.addAsset(w, t, from, id.startsWith('P') ? 'player' : 'pick', id, k.assets[id]); }
+    assert(G.CBA.validateTrade(w, t).ok, k.label + ': package is not legal');
+    assert(T.aiDecision(w, t, res.seller).accept, k.label + ': seller would not accept');
+    assert(k.assets[target.id] === u && k.give.length >= 1, k.label + ': target or give side missing');
+    delete w.trades[t.id];
+  }
+  assert(new Set(res.packages.map(k => k.give.join(','))).size === res.packages.length, 'duplicate packages');
+  assert(Object.keys(w.trades).length === nTrades, 'fitPackages left trades registered');
+  assert(!target.reservedBy && target.tid === res.seller, 'target was moved or reserved');
+  // shared daily limit with ask: 3 calls, then refused
+  const s = res.seller; w.teams[s].asksToday = null;
+  for (let i = 0; i < 3; i++) M.fitPackages(w, target.id, u);
+  const r4 = M.fitPackages(w, target.id, u);
+  assert(!r4.ok && /오늘은 더 이상/.test(r4.errors[0]), 'daily limit not enforced');
+  return `${target.name} (${w.teams[s].abbr}): ` + res.packages.map(k => `${k.label}[${k.tags.slice(1).join('/')}] ${k.give.length}건 우리 ${(k.ourRel * 100).toFixed(0)}% 엔진 ${k.engine.toFixed(1)}`).join(' | ');
+});
 test('Trade unblock (v0.73): a salary-blocked deal gets fixes that really clear the error, roster overflow is explained, the trade is untouched', () => {
   const w = newWorld('unb', 'NYK'), T = G.Trade, C = G.CBA, u = w.userTid;
   const sal = p => C.salaryIn(p.contract, w.season);
