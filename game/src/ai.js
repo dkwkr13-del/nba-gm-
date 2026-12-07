@@ -45,7 +45,7 @@
   }
   function label(s) { return { contend: '윈나우', retool: '리툴링', rebuild: '리빌딩' }[s] || s; }
 
-  const USER_CALL = { base: 0.07, late: 0.2, tries: 4 };
+  const USER_CALL = { base: 0.1, late: 0.25, tries: 5 }; // v0.67: fair-only calls (v0.66) came 1.7~4.0 per two seasons
   function dailyAI(world) {
     const rng = G.rngOf(world);
     if (world.phase !== 'regular') return;

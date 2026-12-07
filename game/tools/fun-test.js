@@ -31,8 +31,10 @@ const ACCEPT = 0.03;
 function activeGM(w, act) {
   const u = w.userTid;
   for (const t of Object.values(w.trades)) if (t.status === 'awaiting-user' && t.teams.includes(u) && !act.seen.has(t.id)) {
-    act.seen.add(t.id); const e = G.Trade.evaluate(w, t, u); act.deltas.push({ d: e.delta, rel: e.delta / Math.max(0.2, e.outVal) });
-    if (act.on && e.delta >= ACCEPT) { const r = G.Trade.userAccept(w, t.id); if (r.ok && w.trades[t.id].status === 'agreed') G.Trade.finalize(w, t.id); if (w.trades[t.id].status === 'executed') act.accepted++; }
+    act.seen.add(t.id); const e = G.Trade.evaluate(w, t, u), rot = G.Trade.rotationDelta(w, t, u); act.deltas.push({ d: e.delta, rel: e.delta / Math.max(0.2, e.outVal) });
+    if (act.on && e.delta >= ACCEPT && (w.teams[u].strategy !== 'contend' || rot.delta >= -0.3)) { /* v0.67: a contending club also checks this season's rotation */ const r = G.Trade.userAccept(w, t.id); if (r.ok && w.trades[t.id].status === 'agreed') G.Trade.finalize(w, t.id); if (w.trades[t.id].status === 'executed') { act.accepted++; const side = (pred) => Object.keys(t.dest).filter(pred); const pl = ids => ids.filter(id => id.startsWith('P')).map(id => w.players[id]).filter(Boolean);
+        const out = pl(side(id => t.dest[id] !== u && t.assets[u].players.includes(id))), inn = pl(side(id => t.dest[id] === u)); const ov = p => G.Players.ovrOf(p.attrs), top = a => a.length ? Math.max(...a.map(ov)) : 0;
+        act.deals.push({ outTop: top(out), inTop: top(inn), outAge: out.length ? Math.max(...out.map(p => p.age)) : 0, inN: inn.length, outN: out.length, picksIn: Object.keys(t.dest).filter(id => t.dest[id] === u && !id.startsWith('P')).length, picksOut: (t.assets[u].picks || []).length + (t.assets[u].swaps || []).length, rel: e.delta / Math.max(0.2, e.outVal), rot: rot.delta }); } }
   }
   if (!act.on || w.phase !== 'freeagency') return;
   const season = G.FA.signingSeason(w), pend = Object.values(w.offers).filter(o => o.tid === u && (o.status === 'pending' || o.status === 'agreed')).length;
@@ -43,7 +45,7 @@ function activeGM(w, act) {
 }
 
 function run(sc, active) {
-  const act = { on: !!active, seen: new Set(), deltas: [], accepted: 0, faOffers: 0, ids: [] };
+  const act = { on: !!active, seen: new Set(), deltas: [], accepted: 0, faOffers: 0, ids: [], deals: [] };
   const w = G.Game.newGame({ seed: SEED, userTid: sc.tid, mode: 'real' });
   w.settings.autoDraftUser = true;
   const games = [], mine = [];
@@ -86,7 +88,7 @@ function run(sc, active) {
   } finally { G.Match.simGame = orig; }
   const offers = w.inbox.filter(i => i.kind === 'trade-offer').length; // 멈춤 사유에 가려진 제안까지 수신함에서 직접 셈
   const signed = act.ids.filter(id => w.offers[id] && w.offers[id].status === 'accepted').length;
-  return { games, mine, stops, seasons, offers, act: { accepted: act.accepted, faOffers: act.faOffers, signed, deltas: act.deltas }, userTid: w.userTid };
+  return { games, mine, stops, seasons, offers, act: { deals: act.deals, accepted: act.accepted, faOffers: act.faOffers, signed, deltas: act.deltas }, userTid: w.userTid };
 }
 
 const pct = (n, d) => d ? n / d : 0;
@@ -109,7 +111,7 @@ function summarize(sc, r) {
   const cats = {}; for (const s of r.stops) cats[s.cat] = (cats[s.cat] || 0) + 1;
   const pacing = { stops: r.stops.length, perSeason: r.stops.length / SEASONS, byKind: cats, medianDaysBetween: gaps.length ? gaps[Math.floor(gaps.length / 2)] : null, maxDaysBetween: gaps.length ? gaps[gaps.length - 1] : null, offers: r.offers };
   const d = r.act.deltas.map(x => x.rel); const quality = { n: d.length, favorable: d.filter(x => x >= 0.1).length, even: d.filter(x => x > -0.1 && x < 0.1).length, unfavorable: d.filter(x => x <= -0.1).length, mean: d.length ? d.reduce((a, b) => a + b, 0) / d.length : 0, accepted: r.act.accepted, faOffers: r.act.faOffers, signed: r.act.signed };
-  return { quality, active: !!sc.active, key: sc.key, name: sc.name, tid: sc.tid, seasons: r.seasons, league, user, pacing, fired: sc.fired || 0 };
+  return { deals: r.act.deals, quality, active: !!sc.active, key: sc.key, name: sc.name, tid: sc.tid, seasons: r.seasons, league, user, pacing, fired: sc.fired || 0 };
 }
 
 if (require.main === module) {
@@ -132,10 +134,14 @@ if (require.main === module) {
   md.push('', '## 받은 트레이드 제안의 질 (우리 스카우트 기준, 수동 모드)', '', '가치 차이 ÷ 주는 가치. ±10% 이내를 비슷으로 셉니다.', '', '| 출발점 | 제안 수(2시즌) | 우리에게 유리(+10% 이상) | 비슷 | 불리(−10% 이하) | 평균 |', '|---|---|---|---|---|---|');
   for (const key of ['contender', 'middle', 'rebuild']) { const a = R.filter(x => x.key === key); if (!a.length) continue; const q = k => avg(a, x => x.quality[k]);
     md.push(`| ${a[0].name} | ${q('n').toFixed(1)} | ${q('favorable').toFixed(1)} | ${q('even').toFixed(1)} | ${q('unfavorable').toFixed(1)} | ${q('mean') >= 0 ? '+' : ''}${(q('mean') * 100).toFixed(0)}% |`); }
-  md.push('', '## 움직이는 단장 vs 아무것도 안 한 단장', '', `움직이는 단장: 가치 차이 +${ACCEPT} 이상인 제안 수락, FA 기간에 관측 OVR 62+ FA에게 요구액으로 제안(대기 2건까지). 성적은 시드별 2시즌.`, '', '| 출발점 | 수동 성적 | 움직인 단장 성적 | 수락한 트레이드 | FA 제안 / 계약 | 2시즌 승수 차이(평균) |', '|---|---|---|---|---|---|');
+  md.push('', '## 움직이는 단장 vs 아무것도 안 한 단장', '', `움직이는 단장: 가치 차이 +${ACCEPT} 이상인 제안 수락(윈나우 구단은 상위 8명 평균 OVR이 0.3 넘게 떨어지면 거절), FA 기간에 관측 OVR 62+ FA에게 요구액으로 제안(대기 2건까지). 성적은 시드별 2시즌.`, '', '| 출발점 | 수동 성적 | 움직인 단장 성적 | 수락한 트레이드 | FA 제안 / 계약 | 2시즌 승수 차이(평균) |', '|---|---|---|---|---|---|');
   const wins = x => x.seasons.reduce((t, s) => t + (s.w || 0), 0);
   for (const key of ['contender', 'middle', 'rebuild']) { const a = R.filter(x => x.key === key), b = RA.filter(x => x.key === key); if (!a.length || !b.length) continue; const fmt = arr => arr.map(x => x.seasons.map(s => `${s.w}-${s.l}${s.champion ? '🏆' : ''}`).join('→')).join(' / ');
     md.push(`| ${a[0].name} | ${fmt(a)} | ${fmt(b)} | ${avg(b, x => x.quality.accepted).toFixed(1)} | ${avg(b, x => x.quality.faOffers).toFixed(1)} / ${avg(b, x => x.quality.signed).toFixed(1)} | ${(avg(b, wins) - avg(a, wins)) >= 0 ? '+' : ''}${(avg(b, wins) - avg(a, wins)).toFixed(1)} |`); }
+  const D = RA.flatMap(x => x.deals.map(d => ({ ...d, key: x.key })));
+  if (D.length) { md.push('', '## 움직인 단장이 수락한 거래의 구성', '', '| 출발점 | 거래 수 | 내준 최고 OVR(평균) | 받은 최고 OVR(평균) | 내준 선수 최고 나이 | 받은 픽·스왑 / 내준 픽 | 가치 차이(평균) | 상위 8명 평균 OVR 변화 |', '|---|---|---|---|---|---|---|---|');
+    for (const key of ['contender', 'middle', 'rebuild']) { const a = D.filter(x => x.key === key); if (!a.length) continue; const m = k => avg(a, x => x[k]);
+      md.push(`| ${RA.find(x => x.key === key).name} | ${a.length} | ${m('outTop').toFixed(1)} | ${m('inTop').toFixed(1)} | ${m('outAge').toFixed(1)} | ${m('picksIn').toFixed(1)} / ${m('picksOut').toFixed(1)} | +${(m('rel') * 100).toFixed(0)}% | ${m('rot') >= 0 ? '+' : ''}${m('rot').toFixed(2)} |`); } }
   fs.writeFileSync(OUT.replace(/\.json$/, '.md'), md.join('\n') + '\n');
   console.log(md.join('\n'));
 }

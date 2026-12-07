@@ -2012,12 +2012,13 @@ test('Star-absence adaptation (v0.61): a team missing its top players recovers p
   return `${H} without ${base.names.join(', ')}: ${(base.r * 100).toFixed(0)}% → ${(adapted.r * 100).toFixed(0)}%; healthy ${(h0.r * 100).toFixed(0)}% both`;
 });
 
-test('Calls to the user (v0.66): AI offers to our club are no longer lowballs from our scouts\' view; the summary values match evaluate()', () => {
+test('Calls to the user (v0.66/v0.67): AI offers to our club are no longer lowballs from our scouts\' view; win-now rotation change is reported', () => {
   const w = newWorld('ucall', 'MIA'); startSeason(w); G.Game.advance(w, { days: 20 });
   const u = w.userTid; let made = 0, worst = Infinity;
   for (let i = 0; i < 80 && made < 6; i++) {
     const t = G.Trade.aiOfferToUser(w); if (!t) continue; made++;
     const e = G.Trade.evaluate(w, t, u); worst = Math.min(worst, e.delta / Math.max(0.2, e.outVal));
+    const rd = G.Trade.rotationDelta(w, t, u); assert(isFinite(rd.before) && isFinite(rd.after) && Math.abs(rd.delta - (rd.after - rd.before)) < 1e-9 && rd.before > 50, 'bad rotation delta');
     G.Trade.userReject(w, t.id);
   }
   assert(made >= 2, `only ${made} offers in 80 calls`);

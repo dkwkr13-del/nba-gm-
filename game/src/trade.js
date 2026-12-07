@@ -416,9 +416,9 @@
     let target;
     if (opts.targetPid) target = world.players[opts.targetPid];
     else {
-      const targets = world.teamRoster[seller].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway' && !p.reservedBy && p.age >= 24 && !(p.injury && p.injury.days > 20) && !(p.lastTradedFrom && p.lastTradedFrom.tid === buyer && p.lastTradedFrom.season === world.season)).map(p => ({ p, o: G.Scouting.obsOvr(world, buyer, p) + (p.tradeRequest && p.tradeRequest.public ? 4 : 0) })).filter(x => x.o >= 72).sort((a, b) => b.o - a.o);
+      const targets = world.teamRoster[seller].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway' && !p.reservedBy && p.age >= (opts.forUser ? 22 : 24) && !(p.injury && p.injury.days > 20) && !(p.lastTradedFrom && p.lastTradedFrom.tid === buyer && p.lastTradedFrom.season === world.season)).map(p => ({ p, o: G.Scouting.obsOvr(world, buyer, p) + (p.tradeRequest && p.tradeRequest.public ? 4 : 0) })).filter(x => x.o >= (opts.forUser ? 70 : 72)).sort((a, b) => b.o - a.o);
       if (!targets.length) return null;
-      target = targets[Math.min(targets.length - 1, rng.int(0, 2))].p;
+      target = targets[Math.min(targets.length - 1, rng.int(0, opts.forUser ? 4 : 2))].p;
     }
     if (!target || target.tid !== seller) return null;
     const t = newTrade(world, [buyer, seller], opts.initiator || buyer);
@@ -479,6 +479,16 @@
     return t;
   }
 
+  // v0.67 win-now view of a trade for one club: top-8 average observed OVR (that club's scouts) before and after.
+  // The value model also prices picks and future years, so a deal can be "worth more" yet weaken this season's rotation.
+  function rotationDelta(world, trade, tid) {
+    const ids = new Set(world.teamRoster[tid] || []);
+    for (const id of Object.keys(trade.dest)) if (id.startsWith('P')) { if (trade.dest[id] === tid) ids.add(id); else if (trade.assets[tid] && trade.assets[tid].players.includes(id)) ids.delete(id); }
+    const top8 = set => { const a = [...set].map(id => world.players[id]).filter(p => p && p.attrs && !(p.contract && p.contract.type === 'twoway')).map(p => p.tid === tid ? P0(p) : G.Scouting.obsOvr(world, tid, p)).sort((a, b) => b - a).slice(0, 8); return a.reduce((x, y) => x + y, 0) / Math.max(1, a.length); };
+    const before = top8(new Set(world.teamRoster[tid] || [])), after = top8(ids);
+    return { before, after, delta: after - before };
+  }
+  const P0 = p => G.Players.ovrOf(p.attrs);
   const USER_LOWBALL = 0.15; // design value: real calls start a little below fair
   // AI occasionally sends the user an offer (inbox, with expiry).
   function aiOfferToUser(world) {
@@ -486,7 +496,7 @@
     const u = world.userTid;
     const others = Object.keys(world.teams).filter(t => t !== u);
     const buyer = G.GMNet ? rng.weighted(others, x => G.GMNet.callWeight(world, x)) : rng.pick(others); // aggressive GMs with good relations call more
-    const t = buildPackage(world, buyer, u, rng, { initiator: buyer, richer: true });
+    const t = buildPackage(world, buyer, u, rng, { initiator: buyer, richer: true, forUser: true }); // v0.67: wider target list (age 22+, observed 70+, any of the top 5)
     if (!t) return null;
     const d = aiDecision(world, t, buyer);
     if (d.ev.delta < -0.02) { delete world.trades[t.id]; return null; }
@@ -501,5 +511,5 @@
     return t;
   }
 
-  G.Trade = { isCornerstone, CORNER, aiSellers, setPickTerms, swapValue, swapId, swapParts, newTrade, addAsset, removeAsset, evaluate, aiDecision, proposeTrade, counterOffer, userAccept, userReject, finalize, execute, tickNegotiations, aiMarket, buildPackage, aiOfferToUser, assetName, reserve, feedback, MARGIN };
+  G.Trade = { rotationDelta, isCornerstone, CORNER, aiSellers, setPickTerms, swapValue, swapId, swapParts, newTrade, addAsset, removeAsset, evaluate, aiDecision, proposeTrade, counterOffer, userAccept, userReject, finalize, execute, tickNegotiations, aiMarket, buildPackage, aiOfferToUser, assetName, reserve, feedback, MARGIN };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

@@ -2,7 +2,7 @@
 (function (G) {
   'use strict';
   let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
-  const VERSION = { game: '0.66.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.67.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -4198,9 +4198,9 @@
     let target;
     if (opts.targetPid) target = world.players[opts.targetPid];
     else {
-      const targets = world.teamRoster[seller].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway' && !p.reservedBy && p.age >= 24 && !(p.injury && p.injury.days > 20) && !(p.lastTradedFrom && p.lastTradedFrom.tid === buyer && p.lastTradedFrom.season === world.season)).map(p => ({ p, o: G.Scouting.obsOvr(world, buyer, p) + (p.tradeRequest && p.tradeRequest.public ? 4 : 0) })).filter(x => x.o >= 72).sort((a, b) => b.o - a.o);
+      const targets = world.teamRoster[seller].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway' && !p.reservedBy && p.age >= (opts.forUser ? 22 : 24) && !(p.injury && p.injury.days > 20) && !(p.lastTradedFrom && p.lastTradedFrom.tid === buyer && p.lastTradedFrom.season === world.season)).map(p => ({ p, o: G.Scouting.obsOvr(world, buyer, p) + (p.tradeRequest && p.tradeRequest.public ? 4 : 0) })).filter(x => x.o >= (opts.forUser ? 70 : 72)).sort((a, b) => b.o - a.o);
       if (!targets.length) return null;
-      target = targets[Math.min(targets.length - 1, rng.int(0, 2))].p;
+      target = targets[Math.min(targets.length - 1, rng.int(0, opts.forUser ? 4 : 2))].p;
     }
     if (!target || target.tid !== seller) return null;
     const t = newTrade(world, [buyer, seller], opts.initiator || buyer);
@@ -4261,6 +4261,16 @@
     return t;
   }
 
+  // v0.67 win-now view of a trade for one club: top-8 average observed OVR (that club's scouts) before and after.
+  // The value model also prices picks and future years, so a deal can be "worth more" yet weaken this season's rotation.
+  function rotationDelta(world, trade, tid) {
+    const ids = new Set(world.teamRoster[tid] || []);
+    for (const id of Object.keys(trade.dest)) if (id.startsWith('P')) { if (trade.dest[id] === tid) ids.add(id); else if (trade.assets[tid] && trade.assets[tid].players.includes(id)) ids.delete(id); }
+    const top8 = set => { const a = [...set].map(id => world.players[id]).filter(p => p && p.attrs && !(p.contract && p.contract.type === 'twoway')).map(p => p.tid === tid ? P0(p) : G.Scouting.obsOvr(world, tid, p)).sort((a, b) => b - a).slice(0, 8); return a.reduce((x, y) => x + y, 0) / Math.max(1, a.length); };
+    const before = top8(new Set(world.teamRoster[tid] || [])), after = top8(ids);
+    return { before, after, delta: after - before };
+  }
+  const P0 = p => G.Players.ovrOf(p.attrs);
   const USER_LOWBALL = 0.15; // design value: real calls start a little below fair
   // AI occasionally sends the user an offer (inbox, with expiry).
   function aiOfferToUser(world) {
@@ -4268,7 +4278,7 @@
     const u = world.userTid;
     const others = Object.keys(world.teams).filter(t => t !== u);
     const buyer = G.GMNet ? rng.weighted(others, x => G.GMNet.callWeight(world, x)) : rng.pick(others); // aggressive GMs with good relations call more
-    const t = buildPackage(world, buyer, u, rng, { initiator: buyer, richer: true });
+    const t = buildPackage(world, buyer, u, rng, { initiator: buyer, richer: true, forUser: true }); // v0.67: wider target list (age 22+, observed 70+, any of the top 5)
     if (!t) return null;
     const d = aiDecision(world, t, buyer);
     if (d.ev.delta < -0.02) { delete world.trades[t.id]; return null; }
@@ -4283,7 +4293,7 @@
     return t;
   }
 
-  G.Trade = { isCornerstone, CORNER, aiSellers, setPickTerms, swapValue, swapId, swapParts, newTrade, addAsset, removeAsset, evaluate, aiDecision, proposeTrade, counterOffer, userAccept, userReject, finalize, execute, tickNegotiations, aiMarket, buildPackage, aiOfferToUser, assetName, reserve, feedback, MARGIN };
+  G.Trade = { rotationDelta, isCornerstone, CORNER, aiSellers, setPickTerms, swapValue, swapId, swapParts, newTrade, addAsset, removeAsset, evaluate, aiDecision, proposeTrade, counterOffer, userAccept, userReject, finalize, execute, tickNegotiations, aiMarket, buildPackage, aiOfferToUser, assetName, reserve, feedback, MARGIN };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -7917,7 +7927,7 @@
   }
   function label(s) { return { contend: '윈나우', retool: '리툴링', rebuild: '리빌딩' }[s] || s; }
 
-  const USER_CALL = { base: 0.07, late: 0.2, tries: 4 };
+  const USER_CALL = { base: 0.1, late: 0.25, tries: 5 }; // v0.67: fair-only calls (v0.66) came 1.7~4.0 per two seasons
   function dailyAI(world) {
     const rng = G.rngOf(world);
     if (world.phase !== 'regular') return;
@@ -11075,7 +11085,7 @@
     const u = w.userTid, e = G.Trade.evaluate(w, t, u), rep = e.legal && e.legal.report && e.legal.report[u];
     const rel = e.delta / Math.max(0.2, e.outVal), tag = rel >= 0.1 ? ['good', '우리에게 유리'] : rel <= -0.1 ? ['bad', '우리에게 불리'] : ['', '대체로 비슷'];
     const pay = rep ? rep.post - rep.pre : 0;
-    return `<div class="row wrap"><span class="chip ${tag[0]}">${tag[1]}</span><span class="note">우리 스카우트 기준 받는 가치 ${e.inVal.toFixed(2)} · 주는 가치 ${e.outVal.toFixed(2)}${e.taxCost > 0.005 ? ` · 사치세 부담 ${e.taxCost.toFixed(2)}` : ''} · 차이 ${e.delta >= 0 ? '+' : ''}${e.delta.toFixed(2)} (${rel >= 0 ? '+' : ''}${(rel * 100).toFixed(0)}%)</span><span class="note">페이롤 ${pay >= 0 ? '+' : '−'}${fmtM(Math.abs(pay))}${rep ? ` → ${fmtM(rep.post)}` : ''}</span>${e.notes.length ? `<span class="note">${esc(e.notes.join(', '))}</span>` : ''}</div>`;
+    return `<div class="row wrap"><span class="chip ${tag[0]}">${tag[1]}</span><span class="note">우리 스카우트 기준 받는 가치 ${e.inVal.toFixed(2)} · 주는 가치 ${e.outVal.toFixed(2)}${e.taxCost > 0.005 ? ` · 사치세 부담 ${e.taxCost.toFixed(2)}` : ''} · 차이 ${e.delta >= 0 ? '+' : ''}${e.delta.toFixed(2)} (${rel >= 0 ? '+' : ''}${(rel * 100).toFixed(0)}%)</span><span class="note">페이롤 ${pay >= 0 ? '+' : '−'}${fmtM(Math.abs(pay))}${rep ? ` → ${fmtM(rep.post)}` : ''}</span>${(() => { const r = G.Trade.rotationDelta(w, t, u); return `<span class="chip ${r.delta <= -0.5 ? 'warn' : r.delta >= 0.5 ? 'good' : ''}">이번 시즌 전력 ${r.delta >= 0 ? '+' : ''}${r.delta.toFixed(1)}</span><span class="note">상위 8명 평균 OVR ${r.before.toFixed(1)} → ${r.after.toFixed(1)}</span>`; })()}${e.notes.length ? `<span class="note">${esc(e.notes.join(', '))}</span>` : ''}</div><p class="note">가치는 픽·나이·계약을 포함한 장기 평가라서, 유리한 거래도 이번 시즌 전력은 약해질 수 있습니다.</p>`;
   }
   function offerKo(s) { return { pending: '검토 중', accepted: '계약 체결', rejected: '거절', withdrawn: '철회', expired: '만료', invalid: '규정 위반', matched: '원소속 매칭', void: '무효', agreed: '구두 합의', reneged: '선수 번복', 'withdrawn-agreed': '합의 철회', collapsed: '서명 무산' }[s] || s; }
 
