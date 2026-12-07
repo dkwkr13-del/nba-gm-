@@ -37,15 +37,52 @@ function activeGM(w, act) {
         act.deals.push({ outTop: top(out), inTop: top(inn), outAge: out.length ? Math.max(...out.map(p => p.age)) : 0, inN: inn.length, outN: out.length, picksIn: Object.keys(t.dest).filter(id => t.dest[id] === u && !id.startsWith('P')).length, picksOut: (t.assets[u].picks || []).length + (t.assets[u].swaps || []).length, rel: e.rel, rot: rot.delta }); } }
   }
   if (!act.on || w.phase !== 'freeagency') return;
-  const season = G.FA.signingSeason(w), pend = Object.values(w.offers).filter(o => o.tid === u && (o.status === 'pending' || o.status === 'agreed')).length;
-  if (G.CBA.rosterCounts(w, u).standard + pend >= 14 || pend >= 2) return;
-  const fas = w.freeAgents.map(id => w.players[id]).filter(p => p && p.status === 'fa' && !Object.values(w.offers).some(o => o.pid === p.id && o.tid === u)).map(p => ({ p, o: G.Scouting.obsOvr(w, u, p) })).filter(x => x.o >= 62).sort((a, b) => b.o - a.o).slice(0, 12);
-  let made = pend;
-  for (const x of fas) { if (made >= 2) break; const r = G.FA.makeOffer(w, u, x.p.id, { first: G.FA.asking(w, x.p, season) * 1.02, years: G.FA.desiredYears(x.p), startSeason: season }); if (r && r.ok) { made++; act.faOffers++; act.ids.push(r.offer.id); } }
+  activeFA(w, act);
+}
+
+// v0.69 FA for the active GM: checked every FA day (not only at stops). Re-sign our own useful FAs first (Bird rights, asking
+// price), then chase upgrades: a player worth a rotation spot (better than our 8th man) or, with an open spot, better than
+// our 13th. Pay what the mechanism allows: cap room, else what is left of the non-taxpayer MLE (if under the first apron),
+// else the minimum for a vet who asks little. Rebuilding clubs prefer players 26 or younger. Full roster: waive the cheapest
+// low-rated player (≤ $3M) when the target is at least 5 better. Up to 3 open offers.
+function activeFA(w, act) {
+  const u = w.userTid, season = G.FA.signingSeason(w), CBA = G.CBA, r = CBA.rules(w, season);
+  const open = Object.values(w.offers).filter(o => o.tid === u && (o.status === 'pending' || o.status === 'agreed'));
+  if (open.length >= 3) return;
+  const obs = p => p.tid === u ? G.Players.ovrOf(p.attrs) : G.Scouting.obsOvr(w, u, p);
+  const mine = (w.teamRoster[u] || []).map(id => w.players[id]).filter(p => p && p.contract && p.contract.type !== 'twoway').sort((a, b) => obs(b) - obs(a));
+  const slot = k => mine[k - 1] ? obs(mine[k - 1]) : 0, s8 = slot(8), s13 = slot(13);
+  for (const id of w.freeAgents) { const p = w.players[id]; // renounce holds on our FAs we will not keep, to open cap room
+    if (p && p.status === 'fa' && p.lastTid === u && p.birdTid === u && !p.renounced && obs(p) < s8 - 2) { p.renounced = true; act.renounced = (act.renounced || 0) + 1; } }
+  const st = CBA.capStatus(w, u, season), used = ((w.teams[u].exceptionsUsed || {})[season]) || {};
+  const room = Math.max(0, st.room - CBA.faHolds(w, u)), mle = st.payroll <= r.apron1 ? Math.max(0, r.ntmle - (used.mle || 0), used.bae ? 0 : r.bae) : st.payroll <= r.apron2 ? Math.max(0, r.tpmle - (used.mle || 0)) : 0;
+  const contend = w.teams[u].strategy === 'contend';
+  const rebuild = w.teams[u].strategy === 'rebuild';
+  const offered = new Set(Object.values(w.offers).filter(o => o.tid === u && o.status !== 'withdrawn').map(o => o.pid));
+  const cands = w.freeAgents.map(id => w.players[id]).filter(p => p && p.status === 'fa' && !offered.has(p.id) && !(p.verbal && p.verbal.tid && p.verbal.tid !== u))
+    .map(p => { const o = obs(p), own = p.lastTid === u && p.birdTid === u && !p.renounced; return { p, o, own, score: o + (own ? 3 : 0) + (rebuild ? (26 - Math.min(p.age, 32)) * 0.5 : 0) }; })
+    .filter(x => (x.own && x.o >= s8 - 2) || x.o > s8 + 1 || (mine.length + open.length < 15 && x.o > s13 + 1)).sort((a, b) => b.score - a.score).slice(0, 6);
+  let n = open.length;
+  for (const c of cands) {
+    if (n >= 3) break;
+    const ask = G.FA.asking(w, c.p, season), minS = CBA.minSalary(w, c.p.yos || 0, season);
+    // a contender may offer the minimum to a 30+ vet asking up to 1.6× it (ring chasers take less; the player's own utility decides)
+    const vetMin = contend && c.p.age >= 30 && ask <= minS * 1.6;
+    const cap = c.own ? ask * 1.02 : Math.max(room, mle, ask <= minS * 1.1 || vetMin ? minS : 0);
+    const first = Math.min(ask * 1.02, cap);
+    if (first < ask * (vetMin ? 0.6 : 0.85)) { act.skipSet.add(c.p.id); continue; } // cannot pay near the price
+    if (CBA.rosterCounts(w, u).standard + n >= 15) { // make a spot
+      const cut = mine.filter(p => CBA.salaryIn(p.contract, season) <= 3e6 && !p.contract.ntc).sort((a, b) => obs(a) - obs(b))[0];
+      if (!cut || c.o < obs(cut) + 5) continue;
+      const wv = G.FA.waive(w, u, cut.id); if (!wv || wv.ok === false) continue; act.waived++;
+    }
+    const res = G.FA.makeOffer(w, u, c.p.id, { first, years: G.FA.desiredYears(c.p), startSeason: season, raise: c.own ? 0.08 : 0.05 });
+    if (res && res.ok) { n++; act.faOffers++; act.ids.push(res.offer.id); act.meta[res.offer.id] = { ovr: c.o, own: c.own, age: c.p.age }; if (c.own) act.ownOffers++; }
+  }
 }
 
 function run(sc, active) {
-  const act = { on: !!active, seen: new Set(), deltas: [], accepted: 0, faOffers: 0, ids: [], deals: [] };
+  const act = { on: !!active, seen: new Set(), deltas: [], accepted: 0, faOffers: 0, ownOffers: 0, waived: 0, ids: [], meta: {}, skipSet: new Set(), deals: [] };
   const w = G.Game.newGame({ seed: SEED, userTid: sc.tid, mode: 'real' });
   w.settings.autoDraftUser = true;
   const games = [], mine = [];
@@ -71,9 +108,11 @@ function run(sc, active) {
       const before = w.season, phase = w.phase, day = w.day;
       if (phase === 'preseason') { G.AI.fillRoster(w, w.userTid, 14); G.AI.trimRoster(w, w.userTid, 15); } // 플레이어가 로스터를 채우는 단계
       activeGM(w, act);
-      const r = G.Game.advance(w, { until: 'event' });
+      const daily = act.on && w.phase === 'freeagency'; // the active GM checks the market every FA day
+      const r = G.Game.advance(w, daily ? { days: 1 } : { until: 'event' });
       const reason = r && (r.stopReason || r.reason) || '';
-      if (w.phase === 'regular' && phase === 'regular') { stops.push({ cat: category(reason), gap: lastStopDay == null ? null : w.day - lastStopDay }); lastStopDay = w.day; }
+      if (daily && !(r && r.stopReason)) { /* daily FA check, not a stop */ }
+      else if (w.phase === 'regular' && phase === 'regular') { stops.push({ cat: category(reason), gap: lastStopDay == null ? null : w.day - lastStopDay }); lastStopDay = w.day; }
       else stops.push({ cat: category(reason), gap: null });
       for (const i of w.inbox) if (i.stop && !i.read) i.read = true; // 플레이어가 읽고 넘어감(트레이드 제안·편지는 무응답 → 만료·기본 답장)
       if (w.gm.fired && w.jobOffers) { G.Owner.takeJob(w, w.jobOffers[0]); sc.fired = (sc.fired || 0) + 1; }
@@ -87,8 +126,9 @@ function run(sc, active) {
     }
   } finally { G.Match.simGame = orig; }
   const offers = w.inbox.filter(i => i.kind === 'trade-offer').length; // 멈춤 사유에 가려진 제안까지 수신함에서 직접 셈
-  const signed = act.ids.filter(id => w.offers[id] && w.offers[id].status === 'accepted').length;
-  return { games, mine, stops, seasons, offers, act: { deals: act.deals, accepted: act.accepted, faOffers: act.faOffers, signed, deltas: act.deltas }, userTid: w.userTid };
+  const signedIds = act.ids.filter(id => w.offers[id] && w.offers[id].status === 'accepted'), signed = signedIds.length;
+  const signings = signedIds.map(id => ({ ...act.meta[id], exception: w.offers[id].exception || '?', first: w.offers[id].salaries[0] }));
+  return { games, mine, stops, seasons, offers, act: { deals: act.deals, accepted: act.accepted, faOffers: act.faOffers, ownOffers: act.ownOffers, waived: act.waived, faSkipped: act.skipSet.size, renounced: act.renounced || 0, signed, signings, deltas: act.deltas }, userTid: w.userTid };
 }
 
 const pct = (n, d) => d ? n / d : 0;
@@ -110,8 +150,8 @@ function summarize(sc, r) {
   const reg = r.stops.filter(x => x.gap != null), gaps = reg.map(x => x.gap).sort((a, b) => a - b);
   const cats = {}; for (const s of r.stops) cats[s.cat] = (cats[s.cat] || 0) + 1;
   const pacing = { stops: r.stops.length, perSeason: r.stops.length / SEASONS, byKind: cats, medianDaysBetween: gaps.length ? gaps[Math.floor(gaps.length / 2)] : null, maxDaysBetween: gaps.length ? gaps[gaps.length - 1] : null, offers: r.offers };
-  const d = r.act.deltas.map(x => x.rel); const quality = { n: d.length, favorable: d.filter(x => x >= 0.1).length, even: d.filter(x => x > -0.1 && x < 0.1).length, unfavorable: d.filter(x => x <= -0.1).length, mean: d.length ? d.reduce((a, b) => a + b, 0) / d.length : 0, accepted: r.act.accepted, faOffers: r.act.faOffers, signed: r.act.signed };
-  return { deals: r.act.deals, quality, active: !!sc.active, key: sc.key, name: sc.name, tid: sc.tid, seasons: r.seasons, league, user, pacing, fired: sc.fired || 0 };
+  const d = r.act.deltas.map(x => x.rel); const quality = { n: d.length, favorable: d.filter(x => x >= 0.1).length, even: d.filter(x => x > -0.1 && x < 0.1).length, unfavorable: d.filter(x => x <= -0.1).length, mean: d.length ? d.reduce((a, b) => a + b, 0) / d.length : 0, accepted: r.act.accepted, faOffers: r.act.faOffers, signed: r.act.signed, own: r.act.ownOffers, waived: r.act.waived, skipped: r.act.faSkipped, renounced: r.act.renounced };
+  return { deals: r.act.deals, signings: r.act.signings, quality, active: !!sc.active, key: sc.key, name: sc.name, tid: sc.tid, seasons: r.seasons, league, user, pacing, fired: sc.fired || 0 };
 }
 
 if (require.main === module) {
@@ -134,10 +174,14 @@ if (require.main === module) {
   md.push('', '## 받은 트레이드 제안의 질 (우리 스카우트 기준, 수동 모드)', '', '가치 차이 ÷ 큰 쪽 가치(최소 0.3 = 상위 10% 선수의 잉여 가치 수준). ±10% 이내를 비슷으로 셉니다.', '', '| 출발점 | 제안 수(2시즌) | 우리에게 유리(+10% 이상) | 비슷 | 불리(−10% 이하) | 평균 |', '|---|---|---|---|---|---|');
   for (const key of ['contender', 'middle', 'rebuild']) { const a = R.filter(x => x.key === key); if (!a.length) continue; const q = k => avg(a, x => x.quality[k]);
     md.push(`| ${a[0].name} | ${q('n').toFixed(1)} | ${q('favorable').toFixed(1)} | ${q('even').toFixed(1)} | ${q('unfavorable').toFixed(1)} | ${q('mean') >= 0 ? '+' : ''}${(q('mean') * 100).toFixed(0)}% |`); }
-  md.push('', '## 움직이는 단장 vs 아무것도 안 한 단장', '', `움직이는 단장: 가치 차이 +${ACCEPT} 이상인 제안 수락(윈나우 구단은 상위 8명 평균 OVR이 0.3 넘게 떨어지면 거절), FA 기간에 관측 OVR 62+ FA에게 요구액으로 제안(대기 2건까지). 성적은 시드별 2시즌.`, '', '| 출발점 | 수동 성적 | 움직인 단장 성적 | 수락한 트레이드 | FA 제안 / 계약 | 2시즌 승수 차이(평균) |', '|---|---|---|---|---|---|');
+  md.push('', '## 움직이는 단장 vs 아무것도 안 한 단장', '', `움직이는 단장: 가치 차이 +${ACCEPT} 이상인 제안 수락(윈나우 구단은 상위 8명 평균 OVR이 0.3 넘게 떨어지면 거절), FA 기간 매일 시장 확인 — 남길 자기 FA는 재계약(버드), 나머지 홀드는 포기해 캡 여유 확보, 8번째 선수보다 나은 FA(빈 자리면 13번째보다 나은 FA)에게 캡 여유 → 남은 MLE(납세자 MLE·BAE 포함) → 최저연봉 순으로 낼 수 있는 만큼 제안(요구액 85% 미만이면 포기 — 윈나우 구단은 30세+ 베테랑에게 최저연봉 제안 가능(요구액이 최저의 1.6배 이하), 대기 3건까지, 리빌딩은 26세 이하 우대). 성적은 시드별 2시즌.`, '', '| 출발점 | 수동 성적 | 움직인 단장 성적 | 수락한 트레이드 | FA 제안 / 계약 | 2시즌 승수 차이(평균) |', '|---|---|---|---|---|---|');
   const wins = x => x.seasons.reduce((t, s) => t + (s.w || 0), 0);
   for (const key of ['contender', 'middle', 'rebuild']) { const a = R.filter(x => x.key === key), b = RA.filter(x => x.key === key); if (!a.length || !b.length) continue; const fmt = arr => arr.map(x => x.seasons.map(s => `${s.w}-${s.l}${s.champion ? '🏆' : ''}`).join('→')).join(' / ');
     md.push(`| ${a[0].name} | ${fmt(a)} | ${fmt(b)} | ${avg(b, x => x.quality.accepted).toFixed(1)} | ${avg(b, x => x.quality.faOffers).toFixed(1)} / ${avg(b, x => x.quality.signed).toFixed(1)} | ${(avg(b, wins) - avg(a, wins)) >= 0 ? '+' : ''}${(avg(b, wins) - avg(a, wins)).toFixed(1)} |`); }
+  md.push('', '## 움직인 단장의 FA (2시즌, 시드 평균)', '', '| 출발점 | 제안 | 자기 FA 재계약 제안 | 홀드 포기 | 가격 못 맞춰 포기(선수 수) | 자리 만들려 웨이브 | 계약 | 계약 방식 | 계약 선수 OVR·나이(평균) |', '|---|---|---|---|---|---|---|---|---|');
+  for (const key of ['contender', 'middle', 'rebuild']) { const b = RA.filter(x => x.key === key); if (!b.length) continue; const q = k => avg(b, x => x.quality[k] || 0).toFixed(1);
+    const S = b.flatMap(x => x.signings || []), ex = {}; S.forEach(x => ex[x.exception] = (ex[x.exception] || 0) + 1);
+    md.push(`| ${b[0].name} | ${q('faOffers')} | ${q('own')} | ${q('renounced')} | ${q('skipped')} | ${q('waived')} | ${q('signed')} | ${Object.entries(ex).map(([k, v]) => `${k} ${v}`).join(', ') || '—'} | ${S.length ? `${avg(S, x => x.ovr).toFixed(1)} · ${avg(S, x => x.age).toFixed(1)}세` : '—'} |`); }
   const D = RA.flatMap(x => x.deals.map(d => ({ ...d, key: x.key })));
   if (D.length) { md.push('', '## 움직인 단장이 수락한 거래의 구성', '', '| 출발점 | 거래 수 | 내준 최고 OVR(평균) | 받은 최고 OVR(평균) | 내준 선수 최고 나이 | 받은 픽·스왑 / 내준 픽 | 가치 차이(평균) | 상위 8명 평균 OVR 변화 |', '|---|---|---|---|---|---|---|---|');
     for (const key of ['contender', 'middle', 'rebuild']) { const a = D.filter(x => x.key === key); if (!a.length) continue; const m = k => avg(a, x => x[k]);
