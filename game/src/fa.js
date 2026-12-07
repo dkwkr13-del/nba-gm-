@@ -169,6 +169,37 @@
   }
   function desiredYears(p) { return p.age >= 33 ? 1 : p.age >= 30 ? 2 : p.age >= 27 ? 3 : 4; }
 
+  // v0.71: the most this team can offer a player in the first year right now, and through which mechanism (cap room, Bird,
+  // MLE, BAE, minimum), found by asking the signing validator itself. Valid amounts run from the minimum up to one limit
+  // (cap room, then each exception above it), so a binary search on the first-year salary finds it. null: no way to sign.
+  function reach(world, tid, p, season = signingSeason(world)) {
+    const CBA = G.CBA, mn = CBA.minSalary(world, p.yos || 0, season), mx = CBA.maxSalaryFor(world, p, tid, season).max;
+    const test = first => CBA.validateSigning(world, tid, p.id, { id: '_reach', pid: p.id, tid, salaries: [Math.round(first)], years: 1, startSeason: season, type: 'vet' });
+    const at = test(mn);
+    if (!at.ok) return { ok: false, max: 0, via: null, errors: at.errors };
+    let lo = mn, hi = mx, via = at.exception;
+    const top = test(mx); if (top.ok) return { ok: true, max: mx, via: top.exception, min: mn };
+    for (let i = 0; i < 22 && hi - lo > 25000; i++) { const mid = (lo + hi) / 2, v = test(mid); if (v.ok) { lo = mid; via = v.exception; } else hi = mid; }
+    return { ok: true, max: Math.floor(lo / 10000) * 10000, via, min: mn };
+  }
+  // What the team can still use this signing season (for the FA screen): cap room after holds, and each exception with what
+  // is left of it and why it is closed.
+  function means(world, tid, season = signingSeason(world)) {
+    const CBA = G.CBA, r = CBA.rules(world, season), st = CBA.capStatus(world, tid, season), t = world.teams[tid];
+    const used = ((t.exceptionsUsed || {})[season]) || {}, holds = CBA.faHolds(world, tid), pay = st.payroll;
+    const room = r.cap - pay - holds;
+    const hard = t.hardCap && t.hardCap.season === season ? t.hardCap.level : null;
+    const out = [];
+    out.push({ key: 'cap-room', label: '캡 여유', amount: Math.max(0, room), open: room > 0, why: room > 0 ? (holds ? `캡홀드 ${Math.round(holds / 1e5) / 10}M 반영` : '') : (r.cap - pay > 0 ? `캡홀드 때문에 막힘 — 권리 포기로 최대 ${Math.round((r.cap - pay) / 1e5) / 10}M까지 열 수 있음` : '페이롤이 캡을 넘음') });
+    const nt = Math.max(0, r.ntmle - (used.mle || 0));
+    out.push({ key: 'NT-MLE', label: '비납세자 MLE', amount: pay <= r.apron1 ? Math.min(nt, r.apron1 - pay) : 0, open: pay <= r.apron1 && nt > 0, why: pay > r.apron1 ? '1차 에이프런 초과' : nt <= 0 ? '이미 사용' : '사용 시 1차 에이프런 하드캡' });
+    const tp = Math.max(0, r.tpmle - (used.mle || 0));
+    const tpOpen = pay > r.apron1 && pay <= r.apron2 && tp > 0 && hard !== 'apron1';
+    out.push({ key: 'TP-MLE', label: '납세자 MLE', amount: tpOpen ? Math.min(tp, r.apron2 - pay) : 0, open: tpOpen, why: pay > r.apron2 ? '2차 에이프런 초과' : pay <= r.apron1 ? '1차 에이프런 아래면 비납세자 MLE 사용' : hard === 'apron1' ? '1차 에이프런 하드캡 중' : tp <= 0 ? '이미 사용' : '사용 시 2차 에이프런 하드캡' });
+    out.push({ key: 'BAE', label: 'BAE', amount: pay <= r.apron1 && !used.bae ? Math.min(r.bae, r.apron1 - pay) : 0, open: pay <= r.apron1 && !used.bae, why: used.bae ? '이미 사용' : pay > r.apron1 ? '1차 에이프런 초과' : '시즌당 1번(이 게임 규칙 — 실제는 2년에 1번) · 사용 시 1차 에이프런 하드캡' });
+    out.push({ key: 'minimum', label: '최저연봉', amount: CBA.minSalary(world, 0, season), open: true, why: '언제나 가능(로스터 자리만 있으면)' });
+    return { list: out, pay, holds, hard, level: st.level, rules: r };
+  }
   function signingSeason(world) { return world.phase === 'draft' ? world.season + 1 : world.season; }
 
   function makeOffer(world, tid, pid, terms) {
@@ -589,5 +620,5 @@
     return { picks: out, value: v, need, ok: v >= need };
   }
 
-  G.FA = { FREEZE, freezeDays, frozen, moratoriumEnd, MORATORIUM, AGENCIES, PITCH, agencyOf, agencyName, agencyRel, bumpAgency, inMoratorium, priorities, pitchCredible, meetingBonus, expressInterest, holdMeeting, agreedFor, withdrawAgreement, finalizeAgreements, conclude, waiverClaim, signAndTrade, sntCompensation, stretchPlan, asking, desiredYears, makeOffer, utility, decide, sign, aiOffers, faDay, waive, ngShare, GUARANTEE_DAY, offerExtension, applyExtensions, aiExtensions, userMatch, consensusOvr, signingSeason };
+  G.FA = { FREEZE, freezeDays, frozen, moratoriumEnd, MORATORIUM, AGENCIES, PITCH, agencyOf, agencyName, agencyRel, bumpAgency, inMoratorium, priorities, pitchCredible, meetingBonus, expressInterest, holdMeeting, agreedFor, withdrawAgreement, finalizeAgreements, conclude, waiverClaim, signAndTrade, sntCompensation, stretchPlan, asking, desiredYears, makeOffer, utility, decide, sign, aiOffers, faDay, waive, ngShare, GUARANTEE_DAY, offerExtension, applyExtensions, aiExtensions, userMatch, consensusOvr, signingSeason, reach, means };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

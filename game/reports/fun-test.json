@@ -1,5 +1,5 @@
 {
- "version": "0.70.0",
+ "version": "0.71.0",
  "seeds": [
   "fun1",
   "fun2",
@@ -31,6 +31,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 0,
     "renounced": 0
    },
@@ -105,6 +107,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 6,
     "renounced": 5
    },
@@ -179,6 +183,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 0,
     "renounced": 0
    },
@@ -243,9 +249,11 @@
    "seed": "fun1",
    "deals": [
     {
+     "kind": "call",
      "outTop": 72,
      "inTop": 65,
      "outAge": 29,
+     "inAgeMin": 24,
      "inN": 1,
      "outN": 1,
      "picksIn": 0,
@@ -281,6 +289,8 @@
     "signed": 2,
     "own": 1,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 8,
     "renounced": 5
    },
@@ -356,6 +366,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 0,
     "renounced": 0
    },
@@ -418,53 +430,48 @@
   },
   {
    "seed": "fun1",
-   "deals": [
-    {
-     "outTop": 67,
-     "inTop": 68,
-     "outAge": 27,
-     "inN": 1,
-     "outN": 1,
-     "picksIn": 0,
-     "picksOut": 0,
-     "rel": 0.9722327492450491,
-     "rot": 0
-    }
-   ],
+   "deals": [],
    "signings": [
     {
-     "ovr": 77.1161251266353,
-     "own": true,
-     "age": 32,
-     "exception": "bird",
-     "first": 12021820
-    },
-    {
-     "ovr": 76.01065666162427,
+     "ovr": 76.21766485340416,
      "own": false,
-     "age": 34,
+     "age": 29,
      "exception": "NT-MLE",
-     "first": 9086809
+     "first": 14193647
     },
     {
-     "ovr": 71.92045306500552,
+     "ovr": 67.86184953714351,
      "own": false,
-     "age": 37,
-     "exception": "cap-room",
-     "first": 10891282
+     "age": 26,
+     "exception": "BAE",
+     "first": 2673298
+    },
+    {
+     "ovr": 65.9600006061435,
+     "own": false,
+     "age": 26,
+     "exception": "minimum",
+     "first": 2620880
     }
    ],
    "quality": {
-    "n": 12,
-    "favorable": 4,
-    "even": 7,
-    "unfavorable": 1,
-    "mean": 0.12132689894144254,
-    "accepted": 1,
+    "n": 7,
+    "favorable": 2,
+    "even": 5,
+    "unfavorable": 0,
+    "mean": 0.06859375890315884,
+    "accepted": 0,
     "faOffers": 6,
     "signed": 3,
-    "own": 1,
+    "own": 0,
     "waived": 1,
+    "shopTries": 252,
+    "why": {
+     "none": 111,
+     "unfair": 95,
+     "noFuture": 20,
+     "buyerNo": 26
+    },
     "skipped": 11,
     "renounced": 5
    },
@@ -475,53 +482,53 @@
    "seasons": [
     {
      "season": 2027,
-     "w": 18,
-     "l": 64,
-     "rank": 28,
+     "w": 20,
+     "l": 62,
+     "rank": 30,
      "champion": false
     },
     {
      "season": 2028,
-     "w": 36,
-     "l": 46,
-     "rank": 21,
+     "w": 35,
+     "l": 47,
+     "rank": 19,
      "champion": false
     }
    ],
    "league": {
     "games": 2460,
     "close3": 0.15813008130081302,
-    "close5": 0.22967479674796748,
-    "blowout20": 0.2032520325203252,
-    "ot": 0.03373983739837398,
-    "q4Comeback": 0.1801839464882943,
-    "q4Comeback10": 0.05550952775476388
+    "close5": 0.21747967479674796,
+    "blowout20": 0.1967479674796748,
+    "ot": 0.034959349593495934,
+    "q4Comeback": 0.16962025316455695,
+    "q4Comeback10": 0.052152317880794705
    },
    "user": {
     "games": 164,
-    "close5Games": 33,
-    "close5Wins": 12,
-    "comeback10": 18,
-    "comeback15": 11,
-    "blown15": 8,
-    "otGames": 5,
+    "close5Games": 31,
+    "close5Wins": 14,
+    "comeback10": 13,
+    "comeback15": 7,
+    "blown15": 7,
+    "otGames": 6,
     "longestWin": 4,
-    "longestLoss": 15
+    "longestLoss": 18
    },
    "pacing": {
-    "stops": 50,
-    "perSeason": 25,
+    "stops": 42,
+    "perSeason": 21,
     "byKind": {
-     "시즌 단계": 11,
-     "답장 필요한 편지": 14,
-     "트레이드 제안": 12,
-     "기타": 2,
-     "부상": 8,
-     "트레이드 마감": 3
+     "시즌 단계": 13,
+     "트레이드 제안": 6,
+     "답장 필요한 편지": 9,
+     "부상": 9,
+     "기타": 3,
+     "트레이드 마감": 2
     },
-    "medianDaysBetween": 5,
-    "maxDaysBetween": 44,
-    "offers": 12
+    "medianDaysBetween": 9,
+    "maxDaysBetween": 28,
+    "offers": 7
    },
    "fired": 1
   },
@@ -540,6 +547,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 0,
     "renounced": 0
    },
@@ -603,9 +612,11 @@
    "seed": "fun2",
    "deals": [
     {
+     "kind": "call",
      "outTop": 80,
      "inTop": 81,
      "outAge": 26,
+     "inAgeMin": 29,
      "inN": 1,
      "outN": 1,
      "picksIn": 0,
@@ -626,6 +637,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 8,
     "renounced": 5
    },
@@ -700,6 +713,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 0,
     "renounced": 0
    },
@@ -763,9 +778,11 @@
    "seed": "fun2",
    "deals": [
     {
+     "kind": "call",
      "outTop": 70,
      "inTop": 60,
      "outAge": 36,
+     "inAgeMin": 20,
      "inN": 1,
      "outN": 1,
      "picksIn": 0,
@@ -774,9 +791,11 @@
      "rot": -0.25
     },
     {
+     "kind": "call",
      "outTop": 67,
      "inTop": 70,
      "outAge": 23,
+     "inAgeMin": 20,
      "inN": 1,
      "outN": 1,
      "picksIn": 0,
@@ -812,6 +831,8 @@
     "signed": 2,
     "own": 1,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 11,
     "renounced": 5
    },
@@ -887,6 +908,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 0,
     "renounced": 0
    },
@@ -951,81 +974,96 @@
    "seed": "fun2",
    "deals": [
     {
-     "outTop": 67,
-     "inTop": 68,
-     "outAge": 27,
+     "kind": "call",
+     "outTop": 63,
+     "inTop": 64,
+     "outAge": 25,
+     "inAgeMin": 22,
      "inN": 1,
      "outN": 1,
      "picksIn": 0,
      "picksOut": 0,
-     "rel": 0.9757754307379428,
+     "rel": 0.11218408251068533,
      "rot": 0
+    },
+    {
+     "kind": "sell",
+     "outTop": 81,
+     "inTop": 77,
+     "outAge": 31,
+     "inAgeMin": 28,
+     "inN": 1,
+     "outN": 1,
+     "picksIn": 4,
+     "picksOut": 0,
+     "rel": 0.08688428325521673,
+     "rot": 0.08489036811674566
     }
    ],
    "signings": [
     {
-     "ovr": 80.10314946170391,
+     "ovr": 72.11897737891506,
      "own": false,
-     "age": 32,
-     "exception": "bird",
-     "first": 16098000
+     "age": 26,
+     "exception": "NT-MLE",
+     "first": 7789766
     },
     {
-     "ovr": 70.52442048994567,
+     "ovr": 70.6931442892954,
      "own": false,
      "age": 26,
      "exception": "NT-MLE",
      "first": 7029565
     },
     {
-     "ovr": 66.81899133168214,
+     "ovr": 67.75839456929835,
      "own": false,
      "age": 26,
-     "exception": "NT-MLE",
+     "exception": "BAE",
      "first": 2673298
     },
     {
-     "ovr": 66.60387390163112,
+     "ovr": 70.44325395666823,
+     "own": false,
+     "age": 27,
+     "exception": "cap-room",
+     "first": 12759647
+    },
+    {
+     "ovr": 66.52611498497971,
      "own": false,
      "age": 26,
      "exception": "cap-room",
-     "first": 2673298
+     "first": 11096466
     },
     {
-     "ovr": 64.30493967218514,
+     "ovr": 65.43541746761223,
      "own": false,
      "age": 26,
-     "exception": "cap-room",
-     "first": 5603465
-    },
-    {
-     "ovr": 67.54474686445133,
-     "own": false,
-     "age": 26,
-     "exception": "cap-room",
-     "first": 12892085
-    },
-    {
-     "ovr": 63.70288766322583,
-     "own": false,
-     "age": 26,
-     "exception": "early-bird",
-     "first": 6395137
+     "exception": "minimum",
+     "first": 2620880
     }
    ],
    "quality": {
-    "n": 7,
-    "favorable": 3,
-    "even": 4,
-    "unfavorable": 0,
-    "mean": 0.22772741154155884,
-    "accepted": 1,
-    "faOffers": 15,
-    "signed": 7,
-    "own": 0,
-    "waived": 4,
+    "n": 9,
+    "favorable": 1,
+    "even": 7,
+    "unfavorable": 1,
+    "mean": 0.0032602267680226136,
+    "accepted": 2,
+    "faOffers": 12,
+    "signed": 6,
+    "own": 1,
+    "waived": 3,
+    "shopTries": 184,
+    "why": {
+     "none": 72,
+     "unfair": 95,
+     "noFuture": 3,
+     "buyerNo": 13
+    },
     "skipped": 9,
-    "renounced": 7
+    "renounced": 3
    },
    "active": true,
    "key": "rebuild",
@@ -1034,53 +1072,53 @@
    "seasons": [
     {
      "season": 2027,
-     "w": 25,
-     "l": 57,
-     "rank": 27,
+     "w": 21,
+     "l": 61,
+     "rank": 29,
      "champion": false
     },
     {
      "season": 2028,
-     "w": 20,
-     "l": 62,
-     "rank": 29,
+     "w": 24,
+     "l": 58,
+     "rank": 28,
      "champion": false
     }
    ],
    "league": {
     "games": 2460,
-    "close3": 0.16097560975609757,
-    "close5": 0.22398373983739836,
-    "blowout20": 0.2138211382113821,
-    "ot": 0.03333333333333333,
-    "q4Comeback": 0.18948247078464106,
-    "q4Comeback10": 0.053646269907795474
+    "close3": 0.16341463414634147,
+    "close5": 0.22967479674796748,
+    "blowout20": 0.2032520325203252,
+    "ot": 0.027642276422764227,
+    "q4Comeback": 0.17526205450733753,
+    "q4Comeback10": 0.050556983718937444
    },
    "user": {
     "games": 164,
-    "close5Games": 34,
-    "close5Wins": 15,
-    "comeback10": 18,
-    "comeback15": 6,
-    "blown15": 10,
-    "otGames": 1,
+    "close5Games": 30,
+    "close5Wins": 17,
+    "comeback10": 14,
+    "comeback15": 4,
+    "blown15": 3,
+    "otGames": 5,
     "longestWin": 3,
-    "longestLoss": 11
+    "longestLoss": 12
    },
    "pacing": {
-    "stops": 49,
-    "perSeason": 24.5,
+    "stops": 40,
+    "perSeason": 20,
     "byKind": {
      "시즌 단계": 11,
-     "트레이드 제안": 6,
-     "부상": 19,
-     "답장 필요한 편지": 5,
+     "부상": 6,
+     "답장 필요한 편지": 6,
      "기타": 6,
+     "트레이드 제안": 9,
      "트레이드 마감": 2
     },
-    "medianDaysBetween": 5,
-    "maxDaysBetween": 40,
-    "offers": 7
+    "medianDaysBetween": 8,
+    "maxDaysBetween": 27,
+    "offers": 9
    },
    "fired": 0
   },
@@ -1099,6 +1137,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 0,
     "renounced": 0
    },
@@ -1162,9 +1202,11 @@
    "seed": "fun3",
    "deals": [
     {
+     "kind": "call",
      "outTop": 70,
      "inTop": 60,
      "outAge": 32,
+     "inAgeMin": 20,
      "inN": 1,
      "outN": 1,
      "picksIn": 0,
@@ -1173,9 +1215,11 @@
      "rot": 0
     },
     {
+     "kind": "call",
      "outTop": 81,
      "inTop": 81,
      "outAge": 24,
+     "inAgeMin": 28,
      "inN": 1,
      "outN": 1,
      "picksIn": 0,
@@ -1184,9 +1228,11 @@
      "rot": 0.2746767640844041
     },
     {
+     "kind": "call",
      "outTop": 74,
      "inTop": 68,
      "outAge": 23,
+     "inAgeMin": 34,
      "inN": 1,
      "outN": 1,
      "picksIn": 0,
@@ -1207,6 +1253,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 8,
     "renounced": 5
    },
@@ -1282,6 +1330,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 0,
     "renounced": 0
    },
@@ -1346,9 +1396,11 @@
    "seed": "fun3",
    "deals": [
     {
+     "kind": "call",
      "outTop": 72,
      "inTop": 62,
      "outAge": 30,
+     "inAgeMin": 21,
      "inN": 1,
      "outN": 1,
      "picksIn": 0,
@@ -1391,6 +1443,8 @@
     "signed": 3,
     "own": 1,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 12,
     "renounced": 5
    },
@@ -1466,6 +1520,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 0,
     "renounced": 0
    },
@@ -1528,91 +1584,71 @@
   },
   {
    "seed": "fun3",
-   "deals": [
-    {
-     "outTop": 67,
-     "inTop": 68,
-     "outAge": 27,
-     "inN": 1,
-     "outN": 1,
-     "picksIn": 0,
-     "picksOut": 0,
-     "rel": 0.9834505772505658,
-     "rot": 0
-    },
-    {
-     "outTop": 64,
-     "inTop": 72,
-     "outAge": 23,
-     "inN": 1,
-     "outN": 1,
-     "picksIn": 0,
-     "picksOut": 0,
-     "rel": 0.4209435632690801,
-     "rot": 0.8564041858521421
-    },
-    {
-     "outTop": 67,
-     "inTop": 60,
-     "outAge": 24,
-     "inN": 1,
-     "outN": 1,
-     "picksIn": 0,
-     "picksOut": 0,
-     "rel": 0.13099590984867185,
-     "rot": 0
-    }
-   ],
+   "deals": [],
    "signings": [
     {
-     "ovr": 75.92242498020954,
+     "ovr": 73.61450385371917,
      "own": false,
-     "age": 29,
+     "age": 27,
      "exception": "NT-MLE",
-     "first": 15443864
+     "first": 16098000
     },
     {
-     "ovr": 71.19642709245228,
+     "ovr": 66.90686890871484,
      "own": false,
      "age": 26,
      "exception": "BAE",
-     "first": 5860000
+     "first": 2673298
     },
     {
-     "ovr": 66.55550556890378,
+     "ovr": 66.15543601543078,
+     "own": true,
+     "age": 30,
+     "exception": "cap-room",
+     "first": 9145592
+    },
+    {
+     "ovr": 72.85641618788802,
+     "own": false,
+     "age": 28,
+     "exception": "cap-room",
+     "first": 9796954
+    },
+    {
+     "ovr": 77.37765865561602,
+     "own": false,
+     "age": 32,
+     "exception": "bird",
+     "first": 12077663
+    },
+    {
+     "ovr": 66.45597436701172,
      "own": false,
      "age": 26,
      "exception": "minimum",
      "first": 2620880
-    },
-    {
-     "ovr": 66.15737596447917,
-     "own": true,
-     "age": 30,
-     "exception": "cap-room",
-     "first": 8915032
-    },
-    {
-     "ovr": 69.3691223605825,
-     "own": false,
-     "age": 27,
-     "exception": "cap-room",
-     "first": 8934420
     }
    ],
    "quality": {
-    "n": 10,
-    "favorable": 4,
-    "even": 6,
+    "n": 7,
+    "favorable": 2,
+    "even": 5,
     "unfavorable": 0,
-    "mean": 0.18940987216067748,
-    "accepted": 3,
-    "faOffers": 8,
-    "signed": 5,
+    "mean": 0.1153589315782545,
+    "accepted": 0,
+    "faOffers": 12,
+    "signed": 6,
     "own": 1,
-    "waived": 2,
-    "skipped": 10,
-    "renounced": 4
+    "waived": 3,
+    "shopTries": 204,
+    "why": {
+     "none": 128,
+     "unfair": 64,
+     "noFuture": 1,
+     "buyerNo": 11
+    },
+    "skipped": 13,
+    "renounced": 7
    },
    "active": true,
    "key": "rebuild",
@@ -1621,53 +1657,53 @@
    "seasons": [
     {
      "season": 2027,
-     "w": 19,
-     "l": 63,
-     "rank": 30,
+     "w": 25,
+     "l": 57,
+     "rank": 27,
      "champion": false
     },
     {
      "season": 2028,
-     "w": 28,
-     "l": 54,
+     "w": 26,
+     "l": 56,
      "rank": 27,
      "champion": false
     }
    ],
    "league": {
     "games": 2460,
-    "close3": 0.15934959349593497,
-    "close5": 0.21707317073170732,
-    "blowout20": 0.21788617886178863,
-    "ot": 0.04065040650406504,
-    "q4Comeback": 0.16388657214345287,
-    "q4Comeback10": 0.055825242718446605
+    "close3": 0.15569105691056911,
+    "close5": 0.22317073170731708,
+    "blowout20": 0.23333333333333334,
+    "ot": 0.026422764227642278,
+    "q4Comeback": 0.1594628619387327,
+    "q4Comeback10": 0.04707792207792208
    },
    "user": {
     "games": 164,
-    "close5Games": 20,
-    "close5Wins": 9,
-    "comeback10": 16,
-    "comeback15": 6,
+    "close5Games": 29,
+    "close5Wins": 17,
+    "comeback10": 23,
+    "comeback15": 8,
     "blown15": 5,
-    "otGames": 3,
-    "longestWin": 2,
-    "longestLoss": 14
+    "otGames": 6,
+    "longestWin": 5,
+    "longestLoss": 11
    },
    "pacing": {
-    "stops": 48,
-    "perSeason": 24,
+    "stops": 43,
+    "perSeason": 21.5,
     "byKind": {
      "시즌 단계": 11,
      "부상": 14,
-     "트레이드 제안": 10,
-     "답장 필요한 편지": 8,
-     "기타": 3,
+     "트레이드 제안": 7,
+     "답장 필요한 편지": 5,
+     "기타": 4,
      "트레이드 마감": 2
     },
-    "medianDaysBetween": 5,
-    "maxDaysBetween": 28,
-    "offers": 10
+    "medianDaysBetween": 8,
+    "maxDaysBetween": 41,
+    "offers": 7
    },
    "fired": 0
   },
@@ -1686,6 +1722,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 0,
     "renounced": 0
    },
@@ -1749,9 +1787,11 @@
    "seed": "fun4",
    "deals": [
     {
+     "kind": "call",
      "outTop": 76,
      "inTop": 70,
      "outAge": 32,
+     "inAgeMin": 20,
      "inN": 1,
      "outN": 1,
      "picksIn": 0,
@@ -1772,6 +1812,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 11,
     "renounced": 4
    },
@@ -1847,6 +1889,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 0,
     "renounced": 0
    },
@@ -1911,9 +1955,11 @@
    "seed": "fun4",
    "deals": [
     {
+     "kind": "call",
      "outTop": 71,
      "inTop": 77,
      "outAge": 25,
+     "inAgeMin": 23,
      "inN": 2,
      "outN": 1,
      "picksIn": 0,
@@ -1956,6 +2002,8 @@
     "signed": 3,
     "own": 1,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 11,
     "renounced": 5
    },
@@ -2031,6 +2079,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 0,
     "renounced": 0
    },
@@ -2095,65 +2145,67 @@
    "seed": "fun4",
    "deals": [
     {
-     "outTop": 66,
-     "inTop": 63,
-     "outAge": 23,
+     "kind": "call",
+     "outTop": 59,
+     "inTop": 62,
+     "outAge": 24,
+     "inAgeMin": 21,
      "inN": 1,
      "outN": 1,
      "picksIn": 0,
      "picksOut": 0,
-     "rel": 0.10591000278133474,
-     "rot": 0.06639269499763145
+     "rel": 0.10506068524724448,
+     "rot": 0
     }
    ],
    "signings": [
     {
-     "ovr": 76.86125753270225,
+     "ovr": 76.73313855045,
      "own": false,
      "age": 29,
      "exception": "NT-MLE",
      "first": 16098000
     },
     {
-     "ovr": 69.71938317879315,
-     "own": false,
-     "age": 26,
-     "exception": "BAE",
-     "first": 5742496
-    },
-    {
-     "ovr": 72.4209692362899,
+     "ovr": 72.42645562213788,
      "own": false,
      "age": 27,
      "exception": "cap-room",
-     "first": 17348771
+     "first": 17791718
     },
     {
-     "ovr": 66.95118598574126,
+     "ovr": 70.92105697745525,
      "own": false,
      "age": 26,
-     "exception": "minimum",
-     "first": 2620880
+     "exception": "cap-room",
+     "first": 6694823
     },
     {
-     "ovr": 67.86761270481382,
+     "ovr": 67.79831958656581,
      "own": false,
-     "age": 27,
-     "exception": "minimum",
-     "first": 2620880
+     "age": 26,
+     "exception": "BAE",
+     "first": 2673298
     }
    ],
    "quality": {
-    "n": 8,
+    "n": 7,
     "favorable": 1,
-    "even": 5,
+    "even": 4,
     "unfavorable": 2,
-    "mean": -0.012171502435060964,
+    "mean": -0.027441572675709867,
     "accepted": 1,
-    "faOffers": 11,
-    "signed": 5,
+    "faOffers": 7,
+    "signed": 4,
     "own": 0,
-    "waived": 2,
+    "waived": 1,
+    "shopTries": 216,
+    "why": {
+     "none": 117,
+     "unfair": 82,
+     "noFuture": 8,
+     "buyerNo": 9
+    },
     "skipped": 8,
     "renounced": 5
    },
@@ -2164,53 +2216,53 @@
    "seasons": [
     {
      "season": 2027,
-     "w": 19,
-     "l": 63,
+     "w": 21,
+     "l": 61,
      "rank": 30,
      "champion": false
     },
     {
      "season": 2028,
-     "w": 18,
-     "l": 64,
-     "rank": 30,
+     "w": 23,
+     "l": 59,
+     "rank": 28,
      "champion": false
     }
    ],
    "league": {
     "games": 2460,
-    "close3": 0.16626016260162602,
-    "close5": 0.2369918699186992,
-    "blowout20": 0.20040650406504065,
-    "ot": 0.026829268292682926,
-    "q4Comeback": 0.17620041753653445,
-    "q4Comeback10": 0.048599670510708404
+    "close3": 0.15813008130081302,
+    "close5": 0.21951219512195122,
+    "blowout20": 0.20853658536585365,
+    "ot": 0.03536585365853658,
+    "q4Comeback": 0.1821963394342762,
+    "q4Comeback10": 0.04308202154101077
    },
    "user": {
     "games": 164,
     "close5Games": 36,
     "close5Wins": 16,
-    "comeback10": 9,
-    "comeback15": 3,
-    "blown15": 12,
+    "comeback10": 17,
+    "comeback15": 5,
+    "blown15": 9,
     "otGames": 4,
-    "longestWin": 2,
-    "longestLoss": 12
+    "longestWin": 4,
+    "longestLoss": 15
    },
    "pacing": {
-    "stops": 39,
-    "perSeason": 19.5,
+    "stops": 45,
+    "perSeason": 22.5,
     "byKind": {
      "시즌 단계": 11,
      "트레이드 제안": 7,
-     "부상": 5,
-     "답장 필요한 편지": 10,
-     "기타": 4,
+     "답장 필요한 편지": 13,
+     "기타": 3,
+     "부상": 9,
      "트레이드 마감": 2
     },
-    "medianDaysBetween": 7,
+    "medianDaysBetween": 5,
     "maxDaysBetween": 49,
-    "offers": 8
+    "offers": 7
    },
    "fired": 0
   },
@@ -2229,6 +2281,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 0,
     "renounced": 0
    },
@@ -2292,9 +2346,11 @@
    "seed": "fun5",
    "deals": [
     {
+     "kind": "call",
      "outTop": 81,
      "inTop": 81,
      "outAge": 24,
+     "inAgeMin": 28,
      "inN": 1,
      "outN": 1,
      "picksIn": 0,
@@ -2303,9 +2359,11 @@
      "rot": 0.2157295440932785
     },
     {
+     "kind": "call",
      "outTop": 81,
      "inTop": 79,
      "outAge": 26,
+     "inAgeMin": 25,
      "inN": 1,
      "outN": 1,
      "picksIn": 0,
@@ -2326,6 +2384,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 7,
     "renounced": 5
    },
@@ -2400,6 +2460,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 0,
     "renounced": 0
    },
@@ -2496,6 +2558,8 @@
     "signed": 3,
     "own": 1,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 9,
     "renounced": 5
    },
@@ -2570,6 +2634,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 0,
     "renounced": 0
    },
@@ -2634,74 +2700,75 @@
    "seed": "fun5",
    "deals": [
     {
-     "outTop": 67,
-     "inTop": 62,
-     "outAge": 27,
+     "kind": "call",
+     "outTop": 63,
+     "inTop": 61,
+     "outAge": 25,
+     "inAgeMin": 22,
      "inN": 1,
      "outN": 1,
      "picksIn": 0,
      "picksOut": 0,
-     "rel": 0.23273368132094752,
+     "rel": 0.15038206936653356,
      "rot": 0
+    },
+    {
+     "kind": "sell",
+     "outTop": 82,
+     "inTop": 82,
+     "outAge": 30,
+     "inAgeMin": 23,
+     "inN": 1,
+     "outN": 1,
+     "picksIn": 0,
+     "picksOut": 0,
+     "rel": 0.6942720043446055,
+     "rot": 0.21474619820980934
     }
    ],
    "signings": [
     {
-     "ovr": 71.70675262779166,
+     "ovr": 72.74091951480415,
      "own": false,
      "age": 26,
-     "exception": "NT-MLE",
-     "first": 7414571
+     "exception": "cap-room",
+     "first": 9133035
     },
     {
-     "ovr": 70.48707053128192,
+     "ovr": 73.50316257083642,
      "own": false,
-     "age": 26,
+     "age": 27,
      "exception": "NT-MLE",
-     "first": 6482931
+     "first": 16098000
     },
     {
-     "ovr": 67.42323166963624,
+     "ovr": 68.78068934664958,
      "own": false,
      "age": 26,
      "exception": "BAE",
-     "first": 2673298
-    },
-    {
-     "ovr": 66.22993712830136,
-     "own": true,
-     "age": 30,
-     "exception": "cap-room",
-     "first": 8788876
-    },
-    {
-     "ovr": 73.2975942956926,
-     "own": false,
-     "age": 27,
-     "exception": "cap-room",
-     "first": 19046147
-    },
-    {
-     "ovr": 66.08434850295984,
-     "own": false,
-     "age": 26,
-     "exception": "cap-room",
-     "first": 2673298
+     "first": 5828515
     }
    ],
    "quality": {
-    "n": 12,
-    "favorable": 2,
-    "even": 10,
-    "unfavorable": 0,
-    "mean": 0.022431384074742017,
-    "accepted": 1,
-    "faOffers": 10,
-    "signed": 6,
-    "own": 1,
-    "waived": 4,
-    "skipped": 14,
-    "renounced": 7
+    "n": 9,
+    "favorable": 4,
+    "even": 4,
+    "unfavorable": 1,
+    "mean": 0.060834492996286564,
+    "accepted": 2,
+    "faOffers": 4,
+    "signed": 3,
+    "own": 0,
+    "waived": 1,
+    "shopTries": 142,
+    "why": {
+     "none": 62,
+     "unfair": 62,
+     "noFuture": 8,
+     "buyerNo": 9
+    },
+    "skipped": 7,
+    "renounced": 3
    },
    "active": true,
    "key": "rebuild",
@@ -2717,46 +2784,46 @@
     },
     {
      "season": 2028,
-     "w": 28,
-     "l": 54,
-     "rank": 28,
+     "w": 29,
+     "l": 53,
+     "rank": 25,
      "champion": false
     }
    ],
    "league": {
     "games": 2460,
-    "close3": 0.15203252032520326,
-    "close5": 0.21666666666666667,
-    "blowout20": 0.21829268292682927,
+    "close3": 0.1548780487804878,
+    "close5": 0.21951219512195122,
+    "blowout20": 0.20528455284552846,
     "ot": 0.034552845528455285,
-    "q4Comeback": 0.16286919831223629,
-    "q4Comeback10": 0.04136833731105807
+    "q4Comeback": 0.16407889215274862,
+    "q4Comeback10": 0.0500848896434635
    },
    "user": {
     "games": 164,
-    "close5Games": 29,
-    "close5Wins": 13,
-    "comeback10": 15,
-    "comeback15": 5,
-    "blown15": 8,
-    "otGames": 8,
-    "longestWin": 3,
-    "longestLoss": 9
+    "close5Games": 34,
+    "close5Wins": 14,
+    "comeback10": 19,
+    "comeback15": 3,
+    "blown15": 10,
+    "otGames": 4,
+    "longestWin": 5,
+    "longestLoss": 10
    },
    "pacing": {
-    "stops": 44,
-    "perSeason": 22,
+    "stops": 37,
+    "perSeason": 18.5,
     "byKind": {
      "시즌 단계": 13,
-     "트레이드 제안": 10,
-     "답장 필요한 편지": 9,
-     "기타": 2,
-     "부상": 8,
-     "트레이드 마감": 2
+     "답장 필요한 편지": 8,
+     "트레이드 제안": 9,
+     "기타": 1,
+     "트레이드 마감": 2,
+     "부상": 4
     },
     "medianDaysBetween": 7,
-    "maxDaysBetween": 36,
-    "offers": 12
+    "maxDaysBetween": 44,
+    "offers": 9
    },
    "fired": 0
   },
@@ -2775,6 +2842,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 0,
     "renounced": 0
    },
@@ -2838,9 +2907,11 @@
    "seed": "fun6",
    "deals": [
     {
+     "kind": "call",
      "outTop": 84,
      "inTop": 80,
      "outAge": 25,
+     "inAgeMin": 29,
      "inN": 1,
      "outN": 1,
      "picksIn": 0,
@@ -2861,6 +2932,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 8,
     "renounced": 4
    },
@@ -2935,6 +3008,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 0,
     "renounced": 0
    },
@@ -2998,9 +3073,11 @@
    "seed": "fun6",
    "deals": [
     {
+     "kind": "call",
      "outTop": 67,
      "inTop": 64,
      "outAge": 23,
+     "inAgeMin": 21,
      "inN": 1,
      "outN": 1,
      "picksIn": 0,
@@ -3043,6 +3120,8 @@
     "signed": 3,
     "own": 1,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 13,
     "renounced": 7
    },
@@ -3117,6 +3196,8 @@
     "signed": 0,
     "own": 0,
     "waived": 0,
+    "shopTries": 0,
+    "why": null,
     "skipped": 0,
     "renounced": 0
    },
@@ -3182,52 +3263,66 @@
    "deals": [],
    "signings": [
     {
-     "ovr": 68.93740236763308,
+     "ovr": 72.24033319591354,
      "own": false,
-     "age": 26,
+     "age": 27,
      "exception": "NT-MLE",
-     "first": 6210116
+     "first": 16098000
     },
     {
-     "ovr": 77.76937774216363,
-     "own": false,
-     "age": 32,
-     "exception": "bird",
-     "first": 14458724
-    },
-    {
-     "ovr": 67.34694661161383,
+     "ovr": 67.83008537269808,
      "own": false,
      "age": 26,
-     "exception": "NT-MLE",
-     "first": 2901383
+     "exception": "BAE",
+     "first": 5154260
     },
     {
-     "ovr": 66.01014191884421,
-     "own": false,
+     "ovr": 63.740501316649656,
+     "own": true,
      "age": 26,
-     "exception": "NT-MLE",
-     "first": 2673298
+     "exception": "early-bird",
+     "first": 7688241
     },
     {
-     "ovr": 65.69226595339946,
+     "ovr": 66.69226595339946,
      "own": false,
      "age": 26,
-     "exception": "NT-MLE",
-     "first": 2673298
+     "exception": "minimum",
+     "first": 2620880
+    },
+    {
+     "ovr": 68.8490035521289,
+     "own": false,
+     "age": 27,
+     "exception": "cap-room",
+     "first": 11363030
+    },
+    {
+     "ovr": 66.35608329147824,
+     "own": false,
+     "age": 26,
+     "exception": "minimum",
+     "first": 2620880
     }
    ],
    "quality": {
-    "n": 7,
-    "favorable": 1,
-    "even": 6,
+    "n": 8,
+    "favorable": 4,
+    "even": 4,
     "unfavorable": 0,
-    "mean": 0.03733740350784782,
+    "mean": 0.07388298955113745,
     "accepted": 0,
-    "faOffers": 7,
-    "signed": 5,
-    "own": 0,
-    "waived": 2,
+    "faOffers": 11,
+    "signed": 6,
+    "own": 1,
+    "waived": 3,
+    "shopTries": 204,
+    "why": {
+     "none": 112,
+     "unfair": 74,
+     "noFuture": 8,
+     "buyerNo": 10
+    },
     "skipped": 9,
     "renounced": 3
    },
@@ -3240,51 +3335,51 @@
      "season": 2027,
      "w": 21,
      "l": 61,
-     "rank": 30,
+     "rank": 29,
      "champion": false
     },
     {
      "season": 2028,
-     "w": 15,
-     "l": 67,
+     "w": 11,
+     "l": 71,
      "rank": 30,
      "champion": false
     }
    ],
    "league": {
     "games": 2460,
-    "close3": 0.1589430894308943,
-    "close5": 0.23211382113821138,
-    "blowout20": 0.21544715447154472,
-    "ot": 0.03983739837398374,
-    "q4Comeback": 0.18021793797150043,
-    "q4Comeback10": 0.04713804713804714
+    "close3": 0.14512195121951219,
+    "close5": 0.21300813008130082,
+    "blowout20": 0.20121951219512196,
+    "ot": 0.024390243902439025,
+    "q4Comeback": 0.17274633123689728,
+    "q4Comeback10": 0.03872053872053872
    },
    "user": {
     "games": 164,
     "close5Games": 29,
-    "close5Wins": 12,
-    "comeback10": 9,
-    "comeback15": 3,
-    "blown15": 7,
+    "close5Wins": 14,
+    "comeback10": 16,
+    "comeback15": 5,
+    "blown15": 2,
     "otGames": 3,
     "longestWin": 3,
-    "longestLoss": 16
+    "longestLoss": 17
    },
    "pacing": {
-    "stops": 42,
-    "perSeason": 21,
+    "stops": 43,
+    "perSeason": 21.5,
     "byKind": {
-     "시즌 단계": 14,
-     "부상": 12,
-     "답장 필요한 편지": 6,
-     "기타": 1,
-     "트레이드 제안": 7,
+     "시즌 단계": 12,
+     "트레이드 제안": 6,
+     "답장 필요한 편지": 10,
+     "부상": 11,
+     "기타": 2,
      "트레이드 마감": 2
     },
-    "medianDaysBetween": 6,
-    "maxDaysBetween": 45,
-    "offers": 7
+    "medianDaysBetween": 7,
+    "maxDaysBetween": 32,
+    "offers": 8
    },
    "fired": 0
   }

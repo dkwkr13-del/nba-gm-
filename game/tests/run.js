@@ -2026,6 +2026,34 @@ test('Calls to the user (v0.66/v0.67): AI offers to our club are no longer lowba
   return `${made} offers from 80 calls, worst ${(worst * 100).toFixed(0)}% of what we give`;
 });
 
+test('FA reach & means (v0.71): the largest first-year offer the validator allows, its mechanism, and the open exceptions', () => {
+  const w = newWorld('reach', 'MIA'); startSeason(w);
+  let g = 0; while (w.phase !== 'draft' && g++ < 100) G.Game.advance(w, { until: 'playoffs-end' });
+  G.Game.advance(w, { until: 'event' }); assert(w.phase === 'freeagency', 'not FA');
+  const u = w.userTid, season = G.FA.signingSeason(w), C = G.CBA;
+  const test = (p, first) => C.validateSigning(w, u, p.id, { id: 'x', pid: p.id, tid: u, salaries: [Math.round(first)], years: 1, startSeason: season, type: 'vet' });
+  const fas = w.freeAgents.map(id => w.players[id]).filter(p => p && p.status === 'fa').slice(0, 25);
+  let checked = 0;
+  for (const p of fas) {
+    const R = G.FA.reach(w, u, p, season);
+    if (!R.ok) { assert(!test(p, C.minSalary(w, p.yos || 0, season)).ok, 'reach says no but the minimum is valid'); continue; }
+    const v = test(p, R.max); assert(v.ok, `reach max ${R.max} not valid for ${p.name}`);
+    const mx = C.maxSalaryFor(w, p, u, season).max; if (R.max < mx - 100000) assert(!test(p, R.max + 100000).ok, `more than reach is valid for ${p.name}`);
+    checked++;
+  }
+  assert(checked >= 5, 'too few players checked');
+  const M = G.FA.means(w, u, season), r = C.rules(w, season), pay = M.pay;
+  const by = k => M.list.find(m => m.key === k);
+  assert(by('minimum').open, 'minimum closed');
+  assert(by('NT-MLE').open === (pay <= r.apron1 && r.ntmle - (((w.teams[u].exceptionsUsed || {})[season] || {}).mle || 0) > 0), 'NT-MLE state wrong');
+  assert(!(by('NT-MLE').open && by('TP-MLE').open), 'both MLEs open');
+  assert(by('cap-room').open === (r.cap - pay - M.holds > 0), 'cap room state wrong');
+  // renouncing every hold can only add cap room
+  const before = by('cap-room').amount; for (const id of w.freeAgents) { const p = w.players[id]; if (p && p.lastTid === u) p.renounced = true; }
+  assert(G.FA.means(w, u, season).list[0].amount >= before, 'renouncing reduced cap room');
+  return `${checked} players; payroll ${(pay / 1e6).toFixed(1)}M, open: ${M.list.filter(m => m.open).map(m => m.key).join(', ')}`;
+});
+
 test('Mail stop level (v0.65): press letters wait in the mailbox by default, "all" stops for every reply letter, "off" for none; important letters still stop', () => {
   const w = newWorld('mlvl', 'BOS'); startSeason(w);
   const send = kind => { const mb = G.Mail.box(w); mb.flags.replyStop = null; const m = G.Mail.send(w, { cat: 'media', subject: 't ' + kind, replyKind: kind, replies: [{ key: 'A', label: 'a' }, { key: 'B', label: 'b' }] }); return mb.flags.replyStop === m.id; };

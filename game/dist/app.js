@@ -2,7 +2,7 @@
 (function (G) {
   'use strict';
   let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
-  const VERSION = { game: '0.70.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.71.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -3356,6 +3356,37 @@
   }
   function desiredYears(p) { return p.age >= 33 ? 1 : p.age >= 30 ? 2 : p.age >= 27 ? 3 : 4; }
 
+  // v0.71: the most this team can offer a player in the first year right now, and through which mechanism (cap room, Bird,
+  // MLE, BAE, minimum), found by asking the signing validator itself. Valid amounts run from the minimum up to one limit
+  // (cap room, then each exception above it), so a binary search on the first-year salary finds it. null: no way to sign.
+  function reach(world, tid, p, season = signingSeason(world)) {
+    const CBA = G.CBA, mn = CBA.minSalary(world, p.yos || 0, season), mx = CBA.maxSalaryFor(world, p, tid, season).max;
+    const test = first => CBA.validateSigning(world, tid, p.id, { id: '_reach', pid: p.id, tid, salaries: [Math.round(first)], years: 1, startSeason: season, type: 'vet' });
+    const at = test(mn);
+    if (!at.ok) return { ok: false, max: 0, via: null, errors: at.errors };
+    let lo = mn, hi = mx, via = at.exception;
+    const top = test(mx); if (top.ok) return { ok: true, max: mx, via: top.exception, min: mn };
+    for (let i = 0; i < 22 && hi - lo > 25000; i++) { const mid = (lo + hi) / 2, v = test(mid); if (v.ok) { lo = mid; via = v.exception; } else hi = mid; }
+    return { ok: true, max: Math.floor(lo / 10000) * 10000, via, min: mn };
+  }
+  // What the team can still use this signing season (for the FA screen): cap room after holds, and each exception with what
+  // is left of it and why it is closed.
+  function means(world, tid, season = signingSeason(world)) {
+    const CBA = G.CBA, r = CBA.rules(world, season), st = CBA.capStatus(world, tid, season), t = world.teams[tid];
+    const used = ((t.exceptionsUsed || {})[season]) || {}, holds = CBA.faHolds(world, tid), pay = st.payroll;
+    const room = r.cap - pay - holds;
+    const hard = t.hardCap && t.hardCap.season === season ? t.hardCap.level : null;
+    const out = [];
+    out.push({ key: 'cap-room', label: '캡 여유', amount: Math.max(0, room), open: room > 0, why: room > 0 ? (holds ? `캡홀드 ${Math.round(holds / 1e5) / 10}M 반영` : '') : (r.cap - pay > 0 ? `캡홀드 때문에 막힘 — 권리 포기로 최대 ${Math.round((r.cap - pay) / 1e5) / 10}M까지 열 수 있음` : '페이롤이 캡을 넘음') });
+    const nt = Math.max(0, r.ntmle - (used.mle || 0));
+    out.push({ key: 'NT-MLE', label: '비납세자 MLE', amount: pay <= r.apron1 ? Math.min(nt, r.apron1 - pay) : 0, open: pay <= r.apron1 && nt > 0, why: pay > r.apron1 ? '1차 에이프런 초과' : nt <= 0 ? '이미 사용' : '사용 시 1차 에이프런 하드캡' });
+    const tp = Math.max(0, r.tpmle - (used.mle || 0));
+    const tpOpen = pay > r.apron1 && pay <= r.apron2 && tp > 0 && hard !== 'apron1';
+    out.push({ key: 'TP-MLE', label: '납세자 MLE', amount: tpOpen ? Math.min(tp, r.apron2 - pay) : 0, open: tpOpen, why: pay > r.apron2 ? '2차 에이프런 초과' : pay <= r.apron1 ? '1차 에이프런 아래면 비납세자 MLE 사용' : hard === 'apron1' ? '1차 에이프런 하드캡 중' : tp <= 0 ? '이미 사용' : '사용 시 2차 에이프런 하드캡' });
+    out.push({ key: 'BAE', label: 'BAE', amount: pay <= r.apron1 && !used.bae ? Math.min(r.bae, r.apron1 - pay) : 0, open: pay <= r.apron1 && !used.bae, why: used.bae ? '이미 사용' : pay > r.apron1 ? '1차 에이프런 초과' : '시즌당 1번(이 게임 규칙 — 실제는 2년에 1번) · 사용 시 1차 에이프런 하드캡' });
+    out.push({ key: 'minimum', label: '최저연봉', amount: CBA.minSalary(world, 0, season), open: true, why: '언제나 가능(로스터 자리만 있으면)' });
+    return { list: out, pay, holds, hard, level: st.level, rules: r };
+  }
   function signingSeason(world) { return world.phase === 'draft' ? world.season + 1 : world.season; }
 
   function makeOffer(world, tid, pid, terms) {
@@ -3776,7 +3807,7 @@
     return { picks: out, value: v, need, ok: v >= need };
   }
 
-  G.FA = { FREEZE, freezeDays, frozen, moratoriumEnd, MORATORIUM, AGENCIES, PITCH, agencyOf, agencyName, agencyRel, bumpAgency, inMoratorium, priorities, pitchCredible, meetingBonus, expressInterest, holdMeeting, agreedFor, withdrawAgreement, finalizeAgreements, conclude, waiverClaim, signAndTrade, sntCompensation, stretchPlan, asking, desiredYears, makeOffer, utility, decide, sign, aiOffers, faDay, waive, ngShare, GUARANTEE_DAY, offerExtension, applyExtensions, aiExtensions, userMatch, consensusOvr, signingSeason };
+  G.FA = { FREEZE, freezeDays, frozen, moratoriumEnd, MORATORIUM, AGENCIES, PITCH, agencyOf, agencyName, agencyRel, bumpAgency, inMoratorium, priorities, pitchCredible, meetingBonus, expressInterest, holdMeeting, agreedFor, withdrawAgreement, finalizeAgreements, conclude, waiverClaim, signAndTrade, sntCompensation, stretchPlan, asking, desiredYears, makeOffer, utility, decide, sign, aiOffers, faDay, waive, ngShare, GUARANTEE_DAY, offerExtension, applyExtensions, aiExtensions, userMatch, consensusOvr, signingSeason, reach, means };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -11116,14 +11147,23 @@
     const used = (w.teams[w.userTid].exceptionsUsed || {})[season] || {};
     const holds = CBA.faHolds(w, w.userTid);
     const own = fas.filter(x => x.p.lastTid === w.userTid);
+    const M = G.FA.means(w, w.userTid, season), openM = M.list.filter(m => m.open && m.key !== 'minimum');
+    const MKO = { 'cap-room': '캡 여유', bird: 'Bird', 'early-bird': '얼리 Bird', 'non-bird': '논 Bird', 'NT-MLE': '비납세자 MLE', 'TP-MLE': '납세자 MLE', BAE: 'BAE', minimum: '최저', EXP: '확장팀 특례' };
+    // quick estimate for the list (own Bird players and the open composer use the exact G.FA.reach)
+    const best = openM.length ? openM.reduce((a, b) => b.amount > a.amount ? b : a) : null;
+    const canPay = x => { const mn = CBA.minSalary(w, x.p.yos || 0, season), ownBird = x.p.lastTid === w.userTid && x.p.birdTid === w.userTid && !x.p.renounced; if (ownBird && (x.p.birdYears || 0) >= 2) return { max: Infinity, via: (x.p.birdYears || 0) >= 3 ? 'bird' : 'early-bird' }; if (x.p.lastTid === w.userTid) { const nb = Math.max(mn * 1.2, (x.p.prevSalary || 0) * 1.2); if (!best || nb >= best.amount) return { max: nb, via: 'non-bird' }; } return best && best.amount > mn ? { max: best.amount, via: best.key } : { max: mn, via: 'minimum' }; };
     const f = S.fa; const fp = f.pid ? w.players[f.pid] : null;
     const pend = Object.values(w.offers).filter(o => o.status === 'pending' && o.pid === f.pid);
     return `${UI.head('FA 시장', `${seasonLabel(season)} 시즌 계약 · 선수와 에이전트는 연봉·기간·역할·전력·시장·감독·충성도를 독립적으로 평가합니다. 최고액이 항상 이기지 않습니다.`)}
-      <div class="kpis"><div class="kpi"><div class="k">페이롤</div><div class="v">${fmtM(st.payroll)}</div><div class="s">캡 ${fmtM(r.cap)}</div></div><div class="kpi"><div class="k">캡 여유</div><div class="v">${fmtM(st.room - holds)}</div><div class="s">캡홀드 ${fmtM(holds)} 반영</div></div><div class="kpi"><div class="k">NT-MLE</div><div class="v">${fmtM(Math.max(0, r.ntmle - (used.mle || 0)))}</div><div class="s">사용 시 1차 에이프런 하드캡</div></div><div class="kpi"><div class="k">TP-MLE</div><div class="v">${fmtM(r.tpmle)}</div><div class="s">사용 시 2차 에이프런 하드캡</div></div><div class="kpi"><div class="k">BAE</div><div class="v">${used.bae ? '사용함' : fmtM(r.bae)}</div><div class="s">${G.Game.PHASE_KO[w.phase]}${w.phase === 'freeagency' ? ` · D${w.faDay}/${G.Game.FA_DAYS}` : ''}</div></div></div>
+      <div class="kpis"><div class="kpi"><div class="k">페이롤</div><div class="v">${fmtM(st.payroll)}</div><div class="s">캡 ${fmtM(r.cap)}</div></div><div class="kpi"><div class="k">캡 여유</div><div class="v">${fmtM(st.room - holds)}</div><div class="s">캡홀드 ${fmtM(holds)} 반영</div></div><div class="kpi"><div class="k">단계</div><div class="v">${G.Game.PHASE_KO[w.phase]}</div><div class="s">${w.phase === 'freeagency' ? `D${w.faDay}/${G.Game.FA_DAYS}` : ''}</div></div></div></div>
+      <section class="panel"><header><h3>지금 쓸 수 있는 영입 수단</h3><span class="note">페이롤 ${fmtM(M.pay)}${M.holds ? ` + 캡홀드 ${fmtM(M.holds)}` : ''} · ${esc({ 'under-cap': '캡 아래', 'over-cap': '캡 초과', tax: '사치세 구간', apron1: '1차 에이프런 초과', apron2: '2차 에이프런 초과' }[M.level] || M.level)}${M.hard ? ` · 하드캡(${M.hard === 'apron1' ? '1차' : '2차'} 에이프런)` : ''}</span></header>
+        <div class="tw"><table><thead><tr><th>수단</th><th class="n">남은 금액(첫해)</th><th>상태</th></tr></thead><tbody>${M.list.map(m => `<tr><td>${esc(m.label)}</td><td class="n">${m.open ? fmtM(m.amount) : '—'}</td><td>${m.open ? '<span class="chip good">사용 가능</span>' : '<span class="chip">불가</span>'} <span class="note">${esc(m.why)}</span></td></tr>`).join('')}</tbody></table></div>
+        <p class="note">우리 팀 출신 FA는 Bird 권리로 캡과 상관없이 재계약할 수 있습니다(Bird·얼리 Bird는 최대 연봉까지 — 이 게임은 얼리 Bird의 175% 한도를 아직 적용하지 않음, 논 Bird는 이전 연봉 또는 최저연봉의 120%까지). ${openM.length ? `외부 FA에게 최저연봉보다 많이 줄 수 있는 최대는 ${fmtM(best.amount)}(${esc(best.label)})입니다.` : '외부 FA에게는 최저연봉 계약만 가능합니다.'}</p></section>
       ${faProcessPanel(w)}${wirePanel(w)}${summerPanel(w)}${UI.faCards ? UI.faCards(w, fas, season) : ''}
       ${own.length ? `<section class="panel"><header><h3>우리 팀 출신 FA (Bird 권리 · 캡홀드)</h3></header><div class="tw"><table><tbody>${own.map(x => `<tr><td class="name">${UI.pname(x.p)} ${x.p.rfa ? '<span class="chip info">RFA</span>' : ''}</td><td>${UI.ovrCell(x.p)}</td><td>Bird ${x.p.birdYears || 0}년</td><td class="n">이전 연봉 ${fmtM(x.p.prevSalary || 0)}</td><td>${x.p.renounced ? '<span class="chip">권리 포기</span>' : `<button class="btn sm" data-a="renounce" data-id="${x.p.id}">권리 포기(캡홀드 해제)</button>`}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
       ${fp ? `<section class="panel"><header><h3>${esc(fp.name)} 제안 작성</h3><button class="btn sm" data-a="fa-close">닫기</button></header>
         <p>에이전트 요구: 약 <b>${fmtM(G.FA.asking(w, fp, season))}</b>/년 · 선호 기간 ${G.FA.desiredYears(fp)}년 · 최저 ${fmtM(CBA.minSalary(w, fp.yos || 0, season))} · 최대 ${fmtM(CBA.maxSalary(w, fp.yos || 0, season))}${pend.length ? ` · 현재 경쟁 오퍼 ${pend.filter(o => o.tid !== w.userTid).length}건` : ''}</p>
+        ${(() => { const R = G.FA.reach(w, w.userTid, fp, season), ask = G.FA.asking(w, fp, season); return R.ok ? `<p>우리가 지금 낼 수 있는 첫해 최대: <b>${fmtM(R.max)}</b> (${esc(MKO[R.via] || R.via)}) ${R.max >= ask ? '<span class="chip good">요구액 가능</span>' : R.max >= ask * 0.85 ? '<span class="chip warn">요구액의 85% 이상</span>' : '<span class="chip bad">요구액에 크게 못 미침</span>'}</p>` : `<p class="err">지금은 계약할 수 없습니다: ${esc(R.errors.join(' '))}</p>`; })()}
         ${meetBlock(w, fp)}${UI.faPressLine ? UI.faPressLine(w, fp) : ''}
         <div class="row"><label class="f">계약 유형<select id="faType" data-bind="fa.type">${[['vet', '일반'], ['min', '최저연봉'], ['twoway', '투웨이']].concat(w.phase === 'regular' && w.day >= G.Contracts.TEN_DAY_START ? [['ten-day', '10일 계약']] : []).map(([v, l]) => `<option value="${v}" ${f.type === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>${f.type === 'min' && w.phase !== 'regular' ? `<label class="f">비보장(보장일 ${G.Season.dateOf(w, G.Contracts.GUARANTEE_DAY).slice(5)})<input type="checkbox" id="faNG" data-bind="fa.ng" data-lazy="1" ${f.ng ? 'checked' : ''}></label>` : ''}
           ${f.type === 'vet' ? `<label class="f">첫해 연봉($M)<input type="number" id="faFirst" step="0.25" data-bind="fa.first" data-lazy="1" value="${f.first}"></label><label class="f">기간<select id="faYears" data-bind="fa.years" data-lazy="1">${[1, 2, 3, 4, 5].map(n => `<option ${f.years == n ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label class="f">연 인상률<select id="faRaise" data-bind="fa.raise" data-lazy="1">${[0, 0.03, 0.05, 0.08].map(n => `<option value="${n}" ${f.raise == n ? 'selected' : ''}>${n * 100}%</option>`).join('')}</select></label><label class="f">마지막 해 PO<input type="checkbox" id="faPO" data-bind="fa.po" data-lazy="1" ${f.po ? 'checked' : ''}></label><label class="f">트레이드 키커<select id="faKick" data-bind="fa.kicker" data-lazy="1">${[0, 0.05, 0.1, 0.15].map(n => `<option value="${n}" ${Number(f.kicker || 0) === n ? 'selected' : ''}>${n * 100}%</option>`).join('')}</select></label>` : ''}
@@ -11131,7 +11171,7 @@
         ${S.snt && S.snt.pid === fp.id ? `<div class="callout"><b>사인앤트레이드</b> — ${UI.abbr(fp.lastTid)}가 Bird 권리로 재계약한 뒤 즉시 우리에게 트레이드합니다. 3년 이상, 인상률 5% 이하, 우리 팀은 이번 시즌 1차 에이프런 하드캡.<br>${UI.abbr(fp.lastTid)} 요구 보상: ${S.snt.comp.picks.map(id => esc(G.Trade.assetName(w, id))).join(', ') || '없음'} (가치 ${S.snt.comp.value.toFixed(3)} / 필요 ${S.snt.comp.need.toFixed(3)})${S.snt.comp.ok ? '' : ' <span class="err">— 보낼 수 있는 픽으로는 보상이 부족합니다</span>'}<div class="row" style="margin-top:6px"><button class="btn pri" data-a="snt-go" ${S.snt.comp.ok ? '' : 'disabled'}>사인앤트레이드 실행</button></div>${S.snt.result ? `<p class="${S.snt.result.ok ? 'ok' : 'err'}">${S.snt.result.ok ? '사인앤트레이드 완료' : esc(S.snt.result.errors.join(' '))}</p>` : ''}</div>` : ''}
         ${f.result ? `<p class="${f.result.ok ? 'ok' : 'err'}">${f.result.ok ? `제안 전송 (${esc(f.result.offer.exception)}) — 선수는 경쟁 오퍼와 비교 후 결정합니다.` : esc(f.result.errors.join(' '))}</p>` : ''}
       </section>` : ''}
-      <section class="panel"><header><h3>FA 목록</h3><span class="note">상위 120명 · 관측 OVR 기준</span></header><div class="tw" style="max-height:560px"><table><thead><tr><th>선수</th><th>포지션</th><th class="n">나이</th><th>관측</th><th>잠재력</th><th class="n">요구 연봉</th><th class="n">선호 기간</th><th>이전 소속</th><th>오퍼</th><th></th></tr></thead><tbody>${fas.map(x => { const n = Object.values(w.offers).filter(o => o.pid === x.p.id && o.status === 'pending').length; const mine = Object.values(w.offers).some(o => o.pid === x.p.id && o.tid === w.userTid && o.status === 'pending'); return `<tr><td class="name">${UI.pname(x.p)} ${x.p.rfa ? '<span class="chip info">RFA</span>' : ''}${x.p.undrafted ? ' <span class="chip">미지명</span>' : ''}</td><td>${esc(x.p.pos)}</td><td class="n">${x.p.age}</td><td>${UI.ovrCell(x.p)}</td><td>${UI.potCell(x.p)}</td><td class="n">${fmtM(x.ask)}</td><td class="n">${G.FA.desiredYears(x.p)}년</td><td>${UI.abbr(x.p.lastTid)}</td><td>${n ? `<span class="chip ${mine ? 'acc' : ''}">${n}건${mine ? ' (우리 포함)' : ''}</span>` : ''}</td><td><button class="btn sm" data-a="fa-open" data-id="${x.p.id}">제안</button></td></tr>`; }).join('')}</tbody></table></div></section>`;
+      <section class="panel"><header><h3>FA 목록</h3><span class="note">상위 120명 · 관측 OVR 기준</span></header><div class="tw" style="max-height:560px"><table><thead><tr><th>선수</th><th>포지션</th><th class="n">나이</th><th>관측</th><th>잠재력</th><th class="n">요구 연봉</th><th class="n">우리 최대(추정)</th><th class="n">선호 기간</th><th>이전 소속</th><th>오퍼</th><th></th></tr></thead><tbody>${fas.map(x => { const n = Object.values(w.offers).filter(o => o.pid === x.p.id && o.status === 'pending').length; const mine = Object.values(w.offers).some(o => o.pid === x.p.id && o.tid === w.userTid && o.status === 'pending'); return `<tr><td class="name">${UI.pname(x.p)} ${x.p.rfa ? '<span class="chip info">RFA</span>' : ''}${x.p.undrafted ? ' <span class="chip">미지명</span>' : ''}</td><td>${esc(x.p.pos)}</td><td class="n">${x.p.age}</td><td>${UI.ovrCell(x.p)}</td><td>${UI.potCell(x.p)}</td><td class="n">${fmtM(x.ask)}</td><td class="n">${(() => { const c = canPay(x); return c.max === Infinity ? `<span class="chip good">${esc(MKO[c.via])}</span>` : `<span class="${c.max >= x.ask ? 'ok' : c.max >= x.ask * 0.85 ? '' : 'note'}">${fmtM(c.max)}</span> <span class="note">${esc(MKO[c.via] || c.via)}</span>`; })()}</td><td class="n">${G.FA.desiredYears(x.p)}년</td><td>${UI.abbr(x.p.lastTid)}</td><td>${n ? `<span class="chip ${mine ? 'acc' : ''}">${n}건${mine ? ' (우리 포함)' : ''}</span>` : ''}</td><td><button class="btn sm" data-a="fa-open" data-id="${x.p.id}">제안</button></td></tr>`; }).join('')}</tbody></table></div></section>`;
   };
   function faProcessPanel(w) {
     const F = G.FA, u = w.userTid;
