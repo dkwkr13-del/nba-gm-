@@ -1,5 +1,5 @@
 {
- "version": "0.64.0",
+ "version": "0.65.0",
  "seeds": [
   "fun1",
   "fun2",
@@ -21,52 +21,52 @@
    "seasons": [
     {
      "season": 2027,
-     "w": 64,
-     "l": 18,
-     "rank": 1,
+     "w": 60,
+     "l": 22,
+     "rank": 2,
      "champion": false
     },
     {
      "season": 2028,
-     "w": 64,
-     "l": 18,
-     "rank": 1,
+     "w": 68,
+     "l": 14,
+     "rank": 2,
      "champion": false
     }
    ],
    "league": {
     "games": 2460,
-    "close3": 0.14715447154471545,
-    "close5": 0.22195121951219512,
-    "blowout20": 0.21260162601626018,
-    "ot": 0.02926829268292683,
-    "q4Comeback": 0.18227424749163879,
-    "q4Comeback10": 0.04232365145228216
+    "close3": 0.1589430894308943,
+    "close5": 0.22032520325203253,
+    "blowout20": 0.2040650406504065,
+    "ot": 0.032926829268292684,
+    "q4Comeback": 0.1702127659574468,
+    "q4Comeback10": 0.042429284525790346
    },
    "user": {
     "games": 164,
     "close5Games": 27,
     "close5Wins": 19,
-    "comeback10": 25,
-    "comeback15": 3,
+    "comeback10": 21,
+    "comeback15": 6,
     "blown15": 3,
-    "otGames": 5,
-    "longestWin": 17,
-    "longestLoss": 3
+    "otGames": 8,
+    "longestWin": 18,
+    "longestLoss": 2
    },
    "pacing": {
-    "stops": 52,
-    "perSeason": 26,
+    "stops": 45,
+    "perSeason": 22.5,
     "byKind": {
-     "시즌 단계": 12,
-     "답장 필요한 편지": 26,
-     "부상": 8,
+     "시즌 단계": 11,
+     "답장 필요한 편지": 13,
+     "부상": 13,
      "트레이드 마감": 5,
-     "트레이드 제안": 1
+     "트레이드 제안": 3
     },
-    "medianDaysBetween": 9,
-    "maxDaysBetween": 40,
-    "offers": 1
+    "medianDaysBetween": 10,
+    "maxDaysBetween": 47,
+    "offers": 4
    },
    "fired": 0
   },
@@ -78,402 +78,58 @@
    "seasons": [
     {
      "season": 2027,
+     "w": 41,
+     "l": 41,
+     "rank": 16,
+     "champion": false
+    },
+    {
+     "season": 2028,
      "w": 38,
      "l": 44,
      "rank": 16,
      "champion": false
-    },
-    {
-     "season": 2028,
-     "w": 48,
-     "l": 34,
-     "rank": 7,
-     "champion": false
     }
    ],
    "league": {
     "games": 2460,
-    "close3": 0.15772357723577235,
-    "close5": 0.2186991869918699,
-    "blowout20": 0.20528455284552846,
-    "ot": 0.032926829268292684,
-    "q4Comeback": 0.17167919799498746,
-    "q4Comeback10": 0.046644844517184945
+    "close3": 0.16178861788617885,
+    "close5": 0.22235772357723577,
+    "blowout20": 0.20447154471544715,
+    "ot": 0.02723577235772358,
+    "q4Comeback": 0.1796157059314954,
+    "q4Comeback10": 0.047658862876254184
    },
    "user": {
     "games": 164,
-    "close5Games": 35,
-    "close5Wins": 21,
-    "comeback10": 28,
-    "comeback15": 7,
-    "blown15": 4,
+    "close5Games": 46,
+    "close5Wins": 23,
+    "comeback10": 18,
+    "comeback15": 2,
+    "blown15": 6,
     "otGames": 4,
-    "longestWin": 8,
-    "longestLoss": 9
+    "longestWin": 7,
+    "longestLoss": 6
    },
    "pacing": {
-    "stops": 43,
-    "perSeason": 21.5,
+    "stops": 48,
+    "perSeason": 24,
     "byKind": {
      "시즌 단계": 11,
-     "답장 필요한 편지": 19,
-     "부상": 8,
+     "트레이드 제안": 10,
+     "답장 필요한 편지": 11,
+     "부상": 12,
      "기타": 1,
-     "트레이드 마감": 2,
-     "트레이드 제안": 2
+     "트레이드 마감": 3
     },
-    "medianDaysBetween": 7,
-    "maxDaysBetween": 50,
-    "offers": 2
+    "medianDaysBetween": 5,
+    "maxDaysBetween": 39,
+    "offers": 11
    },
    "fired": 0
   },
   {
    "seed": "fun1",
-   "key": "rebuild",
-   "name": "리빌딩",
-   "tid": "SAC",
-   "seasons": [
-    {
-     "season": 2027,
-     "w": 26,
-     "l": 56,
-     "rank": 27,
-     "champion": false
-    },
-    {
-     "season": 2028,
-     "w": 30,
-     "l": 52,
-     "rank": 24,
-     "champion": false
-    }
-   ],
-   "league": {
-    "games": 2460,
-    "close3": 0.16219512195121952,
-    "close5": 0.22479674796747967,
-    "blowout20": 0.20894308943089432,
-    "ot": 0.02926829268292683,
-    "q4Comeback": 0.1719932716568545,
-    "q4Comeback10": 0.05121951219512195
-   },
-   "user": {
-    "games": 164,
-    "close5Games": 39,
-    "close5Wins": 22,
-    "comeback10": 23,
-    "comeback15": 8,
-    "blown15": 5,
-    "otGames": 8,
-    "longestWin": 6,
-    "longestLoss": 12
-   },
-   "pacing": {
-    "stops": 45,
-    "perSeason": 22.5,
-    "byKind": {
-     "시즌 단계": 11,
-     "답장 필요한 편지": 18,
-     "부상": 9,
-     "기타": 3,
-     "트레이드 마감": 4
-    },
-    "medianDaysBetween": 7,
-    "maxDaysBetween": 59,
-    "offers": 1
-   },
-   "fired": 0
-  },
-  {
-   "seed": "fun2",
-   "key": "contender",
-   "name": "우승 후보",
-   "tid": "OKC",
-   "seasons": [
-    {
-     "season": 2027,
-     "w": 53,
-     "l": 29,
-     "rank": 5,
-     "champion": true
-    },
-    {
-     "season": 2028,
-     "w": 59,
-     "l": 23,
-     "rank": 3,
-     "champion": false
-    }
-   ],
-   "league": {
-    "games": 2460,
-    "close3": 0.16951219512195123,
-    "close5": 0.22723577235772358,
-    "blowout20": 0.20650406504065041,
-    "ot": 0.02926829268292683,
-    "q4Comeback": 0.1782718120805369,
-    "q4Comeback10": 0.04318374259102455
-   },
-   "user": {
-    "games": 164,
-    "close5Games": 44,
-    "close5Wins": 21,
-    "comeback10": 18,
-    "comeback15": 3,
-    "blown15": 9,
-    "otGames": 4,
-    "longestWin": 12,
-    "longestLoss": 5
-   },
-   "pacing": {
-    "stops": 45,
-    "perSeason": 22.5,
-    "byKind": {
-     "시즌 단계": 11,
-     "답장 필요한 편지": 20,
-     "부상": 9,
-     "트레이드 마감": 4,
-     "트레이드 제안": 1
-    },
-    "medianDaysBetween": 9,
-    "maxDaysBetween": 51,
-    "offers": 2
-   },
-   "fired": 0
-  },
-  {
-   "seed": "fun2",
-   "key": "middle",
-   "name": "중위권",
-   "tid": "MIA",
-   "seasons": [
-    {
-     "season": 2027,
-     "w": 46,
-     "l": 36,
-     "rank": 11,
-     "champion": false
-    },
-    {
-     "season": 2028,
-     "w": 43,
-     "l": 39,
-     "rank": 16,
-     "champion": false
-    }
-   ],
-   "league": {
-    "games": 2460,
-    "close3": 0.1597560975609756,
-    "close5": 0.22845528455284553,
-    "blowout20": 0.1967479674796748,
-    "ot": 0.031300813008130084,
-    "q4Comeback": 0.1791421362489487,
-    "q4Comeback10": 0.047337278106508875
-   },
-   "user": {
-    "games": 164,
-    "close5Games": 44,
-    "close5Wins": 20,
-    "comeback10": 27,
-    "comeback15": 8,
-    "blown15": 8,
-    "otGames": 7,
-    "longestWin": 9,
-    "longestLoss": 7
-   },
-   "pacing": {
-    "stops": 44,
-    "perSeason": 22,
-    "byKind": {
-     "시즌 단계": 11,
-     "답장 필요한 편지": 20,
-     "부상": 9,
-     "기타": 1,
-     "트레이드 마감": 2,
-     "트레이드 제안": 1
-    },
-    "medianDaysBetween": 8,
-    "maxDaysBetween": 28,
-    "offers": 3
-   },
-   "fired": 0
-  },
-  {
-   "seed": "fun2",
-   "key": "rebuild",
-   "name": "리빌딩",
-   "tid": "SAC",
-   "seasons": [
-    {
-     "season": 2027,
-     "w": 17,
-     "l": 65,
-     "rank": 30,
-     "champion": false
-    },
-    {
-     "season": 2028,
-     "w": 21,
-     "l": 61,
-     "rank": 29,
-     "champion": false
-    }
-   ],
-   "league": {
-    "games": 2460,
-    "close3": 0.1565040650406504,
-    "close5": 0.22195121951219512,
-    "blowout20": 0.2121951219512195,
-    "ot": 0.02886178861788618,
-    "q4Comeback": 0.16268343815513628,
-    "q4Comeback10": 0.03942953020134228
-   },
-   "user": {
-    "games": 164,
-    "close5Games": 31,
-    "close5Wins": 9,
-    "comeback10": 16,
-    "comeback15": 7,
-    "blown15": 6,
-    "otGames": 1,
-    "longestWin": 3,
-    "longestLoss": 17
-   },
-   "pacing": {
-    "stops": 54,
-    "perSeason": 27,
-    "byKind": {
-     "시즌 단계": 11,
-     "답장 필요한 편지": 24,
-     "기타": 6,
-     "트레이드 제안": 3,
-     "부상": 8,
-     "트레이드 마감": 2
-    },
-    "medianDaysBetween": 6,
-    "maxDaysBetween": 31,
-    "offers": 3
-   },
-   "fired": 0
-  },
-  {
-   "seed": "fun3",
-   "key": "contender",
-   "name": "우승 후보",
-   "tid": "OKC",
-   "seasons": [
-    {
-     "season": 2027,
-     "w": 63,
-     "l": 19,
-     "rank": 1,
-     "champion": true
-    },
-    {
-     "season": 2028,
-     "w": 60,
-     "l": 22,
-     "rank": 2,
-     "champion": true
-    }
-   ],
-   "league": {
-    "games": 2460,
-    "close3": 0.16341463414634147,
-    "close5": 0.22926829268292684,
-    "blowout20": 0.1991869918699187,
-    "ot": 0.03048780487804878,
-    "q4Comeback": 0.181438127090301,
-    "q4Comeback10": 0.05555555555555555
-   },
-   "user": {
-    "games": 164,
-    "close5Games": 34,
-    "close5Wins": 22,
-    "comeback10": 18,
-    "comeback15": 3,
-    "blown15": 2,
-    "otGames": 3,
-    "longestWin": 19,
-    "longestLoss": 7
-   },
-   "pacing": {
-    "stops": 51,
-    "perSeason": 25.5,
-    "byKind": {
-     "시즌 단계": 12,
-     "답장 필요한 편지": 25,
-     "트레이드 제안": 1,
-     "부상": 10,
-     "트레이드 마감": 3
-    },
-    "medianDaysBetween": 6,
-    "maxDaysBetween": 33,
-    "offers": 1
-   },
-   "fired": 0
-  },
-  {
-   "seed": "fun3",
-   "key": "middle",
-   "name": "중위권",
-   "tid": "MIA",
-   "seasons": [
-    {
-     "season": 2027,
-     "w": 57,
-     "l": 25,
-     "rank": 4,
-     "champion": false
-    },
-    {
-     "season": 2028,
-     "w": 46,
-     "l": 36,
-     "rank": 12,
-     "champion": false
-    }
-   ],
-   "league": {
-    "games": 2460,
-    "close3": 0.1565040650406504,
-    "close5": 0.22032520325203253,
-    "blowout20": 0.2073170731707317,
-    "ot": 0.03170731707317073,
-    "q4Comeback": 0.16985845129059118,
-    "q4Comeback10": 0.047933884297520664
-   },
-   "user": {
-    "games": 164,
-    "close5Games": 39,
-    "close5Wins": 21,
-    "comeback10": 22,
-    "comeback15": 7,
-    "blown15": 2,
-    "otGames": 3,
-    "longestWin": 14,
-    "longestLoss": 7
-   },
-   "pacing": {
-    "stops": 43,
-    "perSeason": 21.5,
-    "byKind": {
-     "시즌 단계": 11,
-     "답장 필요한 편지": 22,
-     "부상": 7,
-     "트레이드 마감": 2,
-     "기타": 1
-    },
-    "medianDaysBetween": 9,
-    "maxDaysBetween": 33,
-    "offers": 0
-   },
-   "fired": 0
-  },
-  {
-   "seed": "fun3",
    "key": "rebuild",
    "name": "리빌딩",
    "tid": "SAC",
@@ -482,6 +138,352 @@
      "season": 2027,
      "w": 18,
      "l": 64,
+     "rank": 29,
+     "champion": false
+    },
+    {
+     "season": 2028,
+     "w": 36,
+     "l": 46,
+     "rank": 20,
+     "champion": false
+    }
+   ],
+   "league": {
+    "games": 2460,
+    "close3": 0.15528455284552845,
+    "close5": 0.22154471544715448,
+    "blowout20": 0.22113821138211381,
+    "ot": 0.025203252032520326,
+    "q4Comeback": 0.18752616157388027,
+    "q4Comeback10": 0.054484492875104776
+   },
+   "user": {
+    "games": 164,
+    "close5Games": 27,
+    "close5Wins": 10,
+    "comeback10": 17,
+    "comeback15": 11,
+    "blown15": 4,
+    "otGames": 4,
+    "longestWin": 3,
+    "longestLoss": 16
+   },
+   "pacing": {
+    "stops": 41,
+    "perSeason": 20.5,
+    "byKind": {
+     "시즌 단계": 11,
+     "답장 필요한 편지": 13,
+     "기타": 3,
+     "부상": 6,
+     "트레이드 마감": 3,
+     "트레이드 제안": 5
+    },
+    "medianDaysBetween": 5,
+    "maxDaysBetween": 40,
+    "offers": 6
+   },
+   "fired": 1
+  },
+  {
+   "seed": "fun2",
+   "key": "contender",
+   "name": "우승 후보",
+   "tid": "OKC",
+   "seasons": [
+    {
+     "season": 2027,
+     "w": 67,
+     "l": 15,
+     "rank": 1,
+     "champion": true
+    },
+    {
+     "season": 2028,
+     "w": 61,
+     "l": 21,
+     "rank": 2,
+     "champion": false
+    }
+   ],
+   "league": {
+    "games": 2460,
+    "close3": 0.183739837398374,
+    "close5": 0.2434959349593496,
+    "blowout20": 0.20894308943089432,
+    "ot": 0.03048780487804878,
+    "q4Comeback": 0.18429890848026867,
+    "q4Comeback10": 0.05098684210526316
+   },
+   "user": {
+    "games": 164,
+    "close5Games": 39,
+    "close5Wins": 22,
+    "comeback10": 18,
+    "comeback15": 5,
+    "blown15": 1,
+    "otGames": 5,
+    "longestWin": 22,
+    "longestLoss": 4
+   },
+   "pacing": {
+    "stops": 40,
+    "perSeason": 20,
+    "byKind": {
+     "시즌 단계": 11,
+     "부상": 7,
+     "답장 필요한 편지": 13,
+     "트레이드 마감": 5,
+     "트레이드 제안": 4
+    },
+    "medianDaysBetween": 5,
+    "maxDaysBetween": 21,
+    "offers": 4
+   },
+   "fired": 0
+  },
+  {
+   "seed": "fun2",
+   "key": "middle",
+   "name": "중위권",
+   "tid": "MIA",
+   "seasons": [
+    {
+     "season": 2027,
+     "w": 47,
+     "l": 35,
+     "rank": 10,
+     "champion": false
+    },
+    {
+     "season": 2028,
+     "w": 46,
+     "l": 36,
+     "rank": 11,
+     "champion": false
+    }
+   ],
+   "league": {
+    "games": 2460,
+    "close3": 0.16707317073170733,
+    "close5": 0.23211382113821138,
+    "blowout20": 0.18739837398373985,
+    "ot": 0.03211382113821138,
+    "q4Comeback": 0.181438127090301,
+    "q4Comeback10": 0.051694915254237285
+   },
+   "user": {
+    "games": 164,
+    "close5Games": 33,
+    "close5Wins": 14,
+    "comeback10": 23,
+    "comeback15": 5,
+    "blown15": 4,
+    "otGames": 3,
+    "longestWin": 13,
+    "longestLoss": 7
+   },
+   "pacing": {
+    "stops": 37,
+    "perSeason": 18.5,
+    "byKind": {
+     "시즌 단계": 11,
+     "트레이드 마감": 3,
+     "답장 필요한 편지": 10,
+     "기타": 3,
+     "부상": 7,
+     "트레이드 제안": 3
+    },
+    "medianDaysBetween": 7,
+    "maxDaysBetween": 27,
+    "offers": 4
+   },
+   "fired": 0
+  },
+  {
+   "seed": "fun2",
+   "key": "rebuild",
+   "name": "리빌딩",
+   "tid": "SAC",
+   "seasons": [
+    {
+     "season": 2027,
+     "w": 21,
+     "l": 61,
+     "rank": 29,
+     "champion": false
+    },
+    {
+     "season": 2028,
+     "w": 18,
+     "l": 64,
+     "rank": 30,
+     "champion": false
+    }
+   ],
+   "league": {
+    "games": 2460,
+    "close3": 0.15528455284552845,
+    "close5": 0.22357723577235772,
+    "blowout20": 0.19796747967479675,
+    "ot": 0.03536585365853658,
+    "q4Comeback": 0.1721826560536238,
+    "q4Comeback10": 0.0525
+   },
+   "user": {
+    "games": 164,
+    "close5Games": 31,
+    "close5Wins": 14,
+    "comeback10": 17,
+    "comeback15": 5,
+    "blown15": 3,
+    "otGames": 4,
+    "longestWin": 3,
+    "longestLoss": 19
+   },
+   "pacing": {
+    "stops": 46,
+    "perSeason": 23,
+    "byKind": {
+     "시즌 단계": 11,
+     "트레이드 제안": 8,
+     "답장 필요한 편지": 8,
+     "부상": 15,
+     "기타": 2,
+     "트레이드 마감": 2
+    },
+    "medianDaysBetween": 5,
+    "maxDaysBetween": 30,
+    "offers": 9
+   },
+   "fired": 0
+  },
+  {
+   "seed": "fun3",
+   "key": "contender",
+   "name": "우승 후보",
+   "tid": "OKC",
+   "seasons": [
+    {
+     "season": 2027,
+     "w": 61,
+     "l": 21,
+     "rank": 3,
+     "champion": true
+    },
+    {
+     "season": 2028,
+     "w": 71,
+     "l": 11,
+     "rank": 2,
+     "champion": true
+    }
+   ],
+   "league": {
+    "games": 2460,
+    "close3": 0.1638211382113821,
+    "close5": 0.23211382113821138,
+    "blowout20": 0.216260162601626,
+    "ot": 0.03170731707317073,
+    "q4Comeback": 0.17624842635333612,
+    "q4Comeback10": 0.055645161290322584
+   },
+   "user": {
+    "games": 164,
+    "close5Games": 32,
+    "close5Wins": 15,
+    "comeback10": 21,
+    "comeback15": 5,
+    "blown15": 5,
+    "otGames": 5,
+    "longestWin": 23,
+    "longestLoss": 2
+   },
+   "pacing": {
+    "stops": 43,
+    "perSeason": 21.5,
+    "byKind": {
+     "시즌 단계": 12,
+     "트레이드 제안": 7,
+     "답장 필요한 편지": 14,
+     "부상": 6,
+     "트레이드 마감": 4
+    },
+    "medianDaysBetween": 8,
+    "maxDaysBetween": 60,
+    "offers": 9
+   },
+   "fired": 0
+  },
+  {
+   "seed": "fun3",
+   "key": "middle",
+   "name": "중위권",
+   "tid": "MIA",
+   "seasons": [
+    {
+     "season": 2027,
+     "w": 46,
+     "l": 36,
+     "rank": 12,
+     "champion": false
+    },
+    {
+     "season": 2028,
+     "w": 47,
+     "l": 35,
+     "rank": 12,
+     "champion": false
+    }
+   ],
+   "league": {
+    "games": 2460,
+    "close3": 0.15,
+    "close5": 0.2138211382113821,
+    "blowout20": 0.21585365853658536,
+    "ot": 0.03008130081300813,
+    "q4Comeback": 0.16429765886287626,
+    "q4Comeback10": 0.048154093097913325
+   },
+   "user": {
+    "games": 164,
+    "close5Games": 46,
+    "close5Wins": 25,
+    "comeback10": 23,
+    "comeback15": 10,
+    "blown15": 13,
+    "otGames": 6,
+    "longestWin": 5,
+    "longestLoss": 6
+   },
+   "pacing": {
+    "stops": 41,
+    "perSeason": 20.5,
+    "byKind": {
+     "시즌 단계": 11,
+     "부상": 8,
+     "기타": 3,
+     "트레이드 제안": 8,
+     "답장 필요한 편지": 9,
+     "트레이드 마감": 2
+    },
+    "medianDaysBetween": 7,
+    "maxDaysBetween": 43,
+    "offers": 11
+   },
+   "fired": 0
+  },
+  {
+   "seed": "fun3",
+   "key": "rebuild",
+   "name": "리빌딩",
+   "tid": "SAC",
+   "seasons": [
+    {
+     "season": 2027,
+     "w": 16,
+     "l": 66,
      "rank": 30,
      "champion": false
     },
@@ -495,38 +497,38 @@
    ],
    "league": {
     "games": 2460,
-    "close3": 0.16666666666666666,
-    "close5": 0.23170731707317074,
-    "blowout20": 0.1943089430894309,
-    "ot": 0.034552845528455285,
-    "q4Comeback": 0.17307692307692307,
-    "q4Comeback10": 0.04560810810810811
+    "close3": 0.14634146341463414,
+    "close5": 0.2138211382113821,
+    "blowout20": 0.2138211382113821,
+    "ot": 0.023983739837398373,
+    "q4Comeback": 0.17248632730332353,
+    "q4Comeback10": 0.04361873990306947
    },
    "user": {
     "games": 164,
-    "close5Games": 27,
-    "close5Wins": 8,
-    "comeback10": 12,
-    "comeback15": 1,
-    "blown15": 8,
+    "close5Games": 30,
+    "close5Wins": 10,
+    "comeback10": 14,
+    "comeback15": 4,
+    "blown15": 9,
     "otGames": 7,
-    "longestWin": 5,
-    "longestLoss": 13
+    "longestWin": 2,
+    "longestLoss": 14
    },
    "pacing": {
-    "stops": 51,
-    "perSeason": 25.5,
+    "stops": 40,
+    "perSeason": 20,
     "byKind": {
      "시즌 단계": 11,
-     "답장 필요한 편지": 22,
-     "부상": 10,
+     "부상": 7,
+     "트레이드 제안": 6,
+     "답장 필요한 편지": 10,
      "기타": 4,
-     "트레이드 제안": 2,
      "트레이드 마감": 2
     },
-    "medianDaysBetween": 6,
-    "maxDaysBetween": 45,
-    "offers": 2
+    "medianDaysBetween": 8,
+    "maxDaysBetween": 44,
+    "offers": 6
    },
    "fired": 0
   }
