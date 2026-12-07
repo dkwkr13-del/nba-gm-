@@ -75,7 +75,10 @@
   }
   function resaleFloor(world, tid, p, own) {
     if (!p || !RESALE) return own;
-    const old = G.Value.playerValue(world, tid, p, { strategy: 'contend', taxAware: false }); // v0.51 floor, now a ceiling
+    const old = G.Value.playerValue(world, tid, p, { strategy: 'contend', taxAware: false }); // v0.51 floor
+    // only a rebuilding seller prices at the market: applied to every seller, the 32-seed parity showed contenders stacking
+    // cheaper veterans (repeat champions 24.2 → 27.8%, most titles 4.72 → 5.22)
+    if (!world.teams[tid] || world.teams[tid].strategy !== 'rebuild') return Math.max(own, RESALE * old);
     return Math.max(own, RESALE * Math.min(old, marketValue(world, p, tid)));
   }
   // v0.59 young cornerstone: real clubs almost never trade a young star (≤26, top two on the roster, OVR ≥ 84) unless he
