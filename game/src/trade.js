@@ -479,16 +479,21 @@
     return t;
   }
 
+  const USER_LOWBALL = 0.15; // design value: real calls start a little below fair
   // AI occasionally sends the user an offer (inbox, with expiry).
   function aiOfferToUser(world) {
     const rng = G.rngOf(world);
     const u = world.userTid;
     const others = Object.keys(world.teams).filter(t => t !== u);
     const buyer = G.GMNet ? rng.weighted(others, x => G.GMNet.callWeight(world, x)) : rng.pick(others); // aggressive GMs with good relations call more
-    const t = buildPackage(world, buyer, u, rng, { initiator: buyer });
+    const t = buildPackage(world, buyer, u, rng, { initiator: buyer, richer: true });
     if (!t) return null;
     const d = aiDecision(world, t, buyer);
     if (d.ev.delta < -0.02) { delete world.trades[t.id]; return null; }
+    // v0.66: buildPackage hands back its last try even when our side would never take it; the v0.65 fun test found every
+    // call to us was a lowball (our-scouts value −0.37 ~ −0.94). A call now has to be within USER_LOWBALL of fair for us.
+    const us = evaluate(world, t, u);
+    if (us.delta < -USER_LOWBALL * Math.max(0.2, us.outVal)) { delete world.trades[t.id]; return null; }
     t.status = 'awaiting-user'; t.expires = { season: world.season, day: world.day + 3 };
     t.history.push({ day: world.day, actor: buyer, action: 'propose' });
     reserve(world, t, true);

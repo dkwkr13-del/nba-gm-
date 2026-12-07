@@ -28,6 +28,7 @@ const M = [
     ['우승팀이 정규시즌 승률 1위인 비율', mean(PR.flatMap(x => x.champRecordRank).map(r => r === 1 ? 1 : 0)), [0.33, 0.55], `실제 ${RP ? Math.round(RP.champRank_1996_2025.rank1 * 100) : 43}%(1996~2025, BBR)`],
     ['우승팀이 정규시즌 승률 4위 이내인 비율', mean(PR.flatMap(x => x.champRecordRank).map(r => r <= 4 ? 1 : 0)), [0.8, 0.97], `실제 ${RP ? Math.round(RP.champRank_1996_2025.top4 * 100) : 90}%(1996~2025, BBR)`],
   ] : []),
+  ...(PR ? [['전년도 우승팀이 다시 우승한 비율', mean(PR.flatMap(x => x.champs.slice(1).map((c, i) => c === x.champs[i] ? 1 : 0))), [0.12, 0.3], (() => { if (!RP || !RP.seasons) return '실제 24%(1996~2025)'; const ys = Object.keys(RP.seasons).map(Number).filter(y => y >= 1997 && y <= 2025); const r = ys.filter(y => RP.seasons[y] && RP.seasons[y - 1] && RP.seasons[y].champ === RP.seasons[y - 1].champ).length / ys.length; return `실제 ${Math.round(r * 100)}%(1997~2025, BBR)`; })()]] : []), // v0.66
   ['30시즌 최다 우승', title('maxTitles', 'maxTitles'), [3, 7], 'LAL 6회'],
   ['최장 연속 우승', title('longestStreak', 'longestStreak'), [1, 4], '3연패(CHI·LAL)'],
   ['시즌당 트레이드', perRow('trades'), [25, 70], '연간 약 40~60건(드래프트·오프시즌 포함)'],

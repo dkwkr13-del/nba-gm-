@@ -25,7 +25,25 @@ function category(reason) {
   return '기타';
 }
 
-function run(sc) {
+// v0.66 '움직이는 단장': 받은 트레이드 제안은 우리 스카우트 기준 가치 차이 ≥ +0.03이면 수락, FA 기간에는 캡·예외 안에서
+// 관측 OVR이 높은 FA에게 요구액으로 제안(대기 2건까지). 그 밖의 결정은 수동 모드와 같다.
+const ACCEPT = 0.03;
+function activeGM(w, act) {
+  const u = w.userTid;
+  for (const t of Object.values(w.trades)) if (t.status === 'awaiting-user' && t.teams.includes(u) && !act.seen.has(t.id)) {
+    act.seen.add(t.id); const e = G.Trade.evaluate(w, t, u); act.deltas.push({ d: e.delta, rel: e.delta / Math.max(0.2, e.outVal) });
+    if (act.on && e.delta >= ACCEPT) { const r = G.Trade.userAccept(w, t.id); if (r.ok && w.trades[t.id].status === 'agreed') G.Trade.finalize(w, t.id); if (w.trades[t.id].status === 'executed') act.accepted++; }
+  }
+  if (!act.on || w.phase !== 'freeagency') return;
+  const season = G.FA.signingSeason(w), pend = Object.values(w.offers).filter(o => o.tid === u && (o.status === 'pending' || o.status === 'agreed')).length;
+  if (G.CBA.rosterCounts(w, u).standard + pend >= 14 || pend >= 2) return;
+  const fas = w.freeAgents.map(id => w.players[id]).filter(p => p && p.status === 'fa' && !Object.values(w.offers).some(o => o.pid === p.id && o.tid === u)).map(p => ({ p, o: G.Scouting.obsOvr(w, u, p) })).filter(x => x.o >= 62).sort((a, b) => b.o - a.o).slice(0, 12);
+  let made = pend;
+  for (const x of fas) { if (made >= 2) break; const r = G.FA.makeOffer(w, u, x.p.id, { first: G.FA.asking(w, x.p, season) * 1.02, years: G.FA.desiredYears(x.p), startSeason: season }); if (r && r.ok) { made++; act.faOffers++; act.ids.push(r.offer.id); } }
+}
+
+function run(sc, active) {
+  const act = { on: !!active, seen: new Set(), deltas: [], accepted: 0, faOffers: 0, ids: [] };
   const w = G.Game.newGame({ seed: SEED, userTid: sc.tid, mode: 'real' });
   w.settings.autoDraftUser = true;
   const games = [], mine = [];
@@ -50,6 +68,7 @@ function run(sc) {
     while (w.season < startSeason + SEASONS && it++ < 4000) {
       const before = w.season, phase = w.phase, day = w.day;
       if (phase === 'preseason') { G.AI.fillRoster(w, w.userTid, 14); G.AI.trimRoster(w, w.userTid, 15); } // 플레이어가 로스터를 채우는 단계
+      activeGM(w, act);
       const r = G.Game.advance(w, { until: 'event' });
       const reason = r && (r.stopReason || r.reason) || '';
       if (w.phase === 'regular' && phase === 'regular') { stops.push({ cat: category(reason), gap: lastStopDay == null ? null : w.day - lastStopDay }); lastStopDay = w.day; }
@@ -66,7 +85,8 @@ function run(sc) {
     }
   } finally { G.Match.simGame = orig; }
   const offers = w.inbox.filter(i => i.kind === 'trade-offer').length; // 멈춤 사유에 가려진 제안까지 수신함에서 직접 셈
-  return { games, mine, stops, seasons, offers, userTid: w.userTid };
+  const signed = act.ids.filter(id => w.offers[id] && w.offers[id].status === 'accepted').length;
+  return { games, mine, stops, seasons, offers, act: { accepted: act.accepted, faOffers: act.faOffers, signed, deltas: act.deltas }, userTid: w.userTid };
 }
 
 const pct = (n, d) => d ? n / d : 0;
@@ -88,14 +108,15 @@ function summarize(sc, r) {
   const reg = r.stops.filter(x => x.gap != null), gaps = reg.map(x => x.gap).sort((a, b) => a - b);
   const cats = {}; for (const s of r.stops) cats[s.cat] = (cats[s.cat] || 0) + 1;
   const pacing = { stops: r.stops.length, perSeason: r.stops.length / SEASONS, byKind: cats, medianDaysBetween: gaps.length ? gaps[Math.floor(gaps.length / 2)] : null, maxDaysBetween: gaps.length ? gaps[gaps.length - 1] : null, offers: r.offers };
-  return { key: sc.key, name: sc.name, tid: sc.tid, seasons: r.seasons, league, user, pacing, fired: sc.fired || 0 };
+  const d = r.act.deltas.map(x => x.rel); const quality = { n: d.length, favorable: d.filter(x => x >= 0.1).length, even: d.filter(x => x > -0.1 && x < 0.1).length, unfavorable: d.filter(x => x <= -0.1).length, mean: d.length ? d.reduce((a, b) => a + b, 0) / d.length : 0, accepted: r.act.accepted, faOffers: r.act.faOffers, signed: r.act.signed };
+  return { quality, active: !!sc.active, key: sc.key, name: sc.name, tid: sc.tid, seasons: r.seasons, league, user, pacing, fired: sc.fired || 0 };
 }
 
 if (require.main === module) {
   const out = { version: G.VERSION.game, seeds: SEEDS, seasons: SEASONS, real: REAL, runs: [] };
-  for (const sd of SEEDS) { SEED = sd; for (const sc of pickTeams()) { sc.stuck = 0; const t0 = Date.now(); out.runs.push({ seed: sd, ...summarize(sc, run(sc)) }); console.error(sd, sc.name, sc.tid, ((Date.now() - t0) / 1000).toFixed(0) + 's'); } }
+  for (const sd of SEEDS) { SEED = sd; for (const base of pickTeams()) for (const active of [false, true]) { const sc = { ...base, active, stuck: 0 }; const t0 = Date.now(); out.runs.push({ seed: sd, ...summarize(sc, run(sc, active)) }); console.error(sd, sc.name, sc.tid, active ? 'active' : 'passive', ((Date.now() - t0) / 1000).toFixed(0) + 's'); } }
   fs.writeFileSync(OUT, JSON.stringify(out, null, 1));
-  const f = x => (x * 100).toFixed(1) + '%', avg = (a, fn) => a.reduce((t, x) => t + fn(x), 0) / a.length, R = out.runs;
+  const f = x => (x * 100).toFixed(1) + '%', avg = (a, fn) => a.reduce((t, x) => t + fn(x), 0) / a.length, ALL = out.runs, R = ALL.filter(x => !x.active), RA = ALL.filter(x => x.active);
   const L = k => avg(R, x => x.league[k]);
   const md = [`# 재미 테스트 기록 (v${out.version})`, '',
     `\`node tools/fun-test.js\`: 플레이어처럼 "다음 이벤트까지 진행"만 누르고, 멈출 때마다 알림을 읽고 넘어갑니다(트레이드 제안·편지에는 응답하지 않음, 드래프트는 자동). 출발점 3곳(시즌 전 상위 8명 OVR 1위·중간·꼴찌) × 시드 ${SEEDS.length}개 × ${SEASONS}시즌. 플레이어가 직접 거래·계약을 하지 않으므로 '아무것도 안 한 단장'의 체감입니다.`, '',
@@ -108,6 +129,13 @@ if (require.main === module) {
   md.push('', '## 진행 흐름 (멈춤)', '', '| 출발점 | 시즌당 멈춤 | 정규시즌 멈춤 간격 중앙/최대(일) | 받은 트레이드 제안(2시즌) | 멈춤 종류(2시즌 합계, 시드 평균) |', '|---|---|---|---|---|');
   for (const key of ['contender', 'middle', 'rebuild']) { const a = R.filter(x => x.key === key); if (!a.length) continue; const kinds = {}; a.forEach(x => Object.entries(x.pacing.byKind).forEach(([k, v]) => kinds[k] = (kinds[k] || 0) + v / a.length));
     md.push(`| ${a[0].name} | ${avg(a, x => x.pacing.perSeason).toFixed(1)} | ${avg(a, x => x.pacing.medianDaysBetween).toFixed(1)} / ${Math.max(...a.map(x => x.pacing.maxDaysBetween))} | ${avg(a, x => x.pacing.offers).toFixed(1)} | ${Object.entries(kinds).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', ')} |`); }
+  md.push('', '## 받은 트레이드 제안의 질 (우리 스카우트 기준, 수동 모드)', '', '가치 차이 ÷ 주는 가치. ±10% 이내를 비슷으로 셉니다.', '', '| 출발점 | 제안 수(2시즌) | 우리에게 유리(+10% 이상) | 비슷 | 불리(−10% 이하) | 평균 |', '|---|---|---|---|---|---|');
+  for (const key of ['contender', 'middle', 'rebuild']) { const a = R.filter(x => x.key === key); if (!a.length) continue; const q = k => avg(a, x => x.quality[k]);
+    md.push(`| ${a[0].name} | ${q('n').toFixed(1)} | ${q('favorable').toFixed(1)} | ${q('even').toFixed(1)} | ${q('unfavorable').toFixed(1)} | ${q('mean') >= 0 ? '+' : ''}${(q('mean') * 100).toFixed(0)}% |`); }
+  md.push('', '## 움직이는 단장 vs 아무것도 안 한 단장', '', `움직이는 단장: 가치 차이 +${ACCEPT} 이상인 제안 수락, FA 기간에 관측 OVR 62+ FA에게 요구액으로 제안(대기 2건까지). 성적은 시드별 2시즌.`, '', '| 출발점 | 수동 성적 | 움직인 단장 성적 | 수락한 트레이드 | FA 제안 / 계약 | 2시즌 승수 차이(평균) |', '|---|---|---|---|---|---|');
+  const wins = x => x.seasons.reduce((t, s) => t + (s.w || 0), 0);
+  for (const key of ['contender', 'middle', 'rebuild']) { const a = R.filter(x => x.key === key), b = RA.filter(x => x.key === key); if (!a.length || !b.length) continue; const fmt = arr => arr.map(x => x.seasons.map(s => `${s.w}-${s.l}${s.champion ? '🏆' : ''}`).join('→')).join(' / ');
+    md.push(`| ${a[0].name} | ${fmt(a)} | ${fmt(b)} | ${avg(b, x => x.quality.accepted).toFixed(1)} | ${avg(b, x => x.quality.faOffers).toFixed(1)} / ${avg(b, x => x.quality.signed).toFixed(1)} | ${(avg(b, wins) - avg(a, wins)) >= 0 ? '+' : ''}${(avg(b, wins) - avg(a, wins)).toFixed(1)} |`); }
   fs.writeFileSync(OUT.replace(/\.json$/, '.md'), md.join('\n') + '\n');
   console.log(md.join('\n'));
 }

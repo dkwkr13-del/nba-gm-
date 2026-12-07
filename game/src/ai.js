@@ -45,7 +45,7 @@
   }
   function label(s) { return { contend: '윈나우', retool: '리툴링', rebuild: '리빌딩' }[s] || s; }
 
-  const USER_CALL = { base: 0.07, late: 0.2, tries: 2 };
+  const USER_CALL = { base: 0.07, late: 0.2, tries: 4 };
   function dailyAI(world) {
     const rng = G.rngOf(world);
     if (world.phase !== 'regular') return;
