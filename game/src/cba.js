@@ -413,10 +413,17 @@
     if (hardCap && post > (hardCap.level === 'apron1' ? r.apron1 : r.apron2)) errors.push('예외 사용 시 하드캡 초과.');
     return { ok: errors.length === 0, errors, exception, hardCap, post };
   }
+  // v0.72: a pick that can change hands now — not tied to an open swap (future firsts) or to an unsettled multi-team pick
+  // group. AI package builders used to offer such picks and the whole trade then failed validation.
+  function pickTradable(world, k, season = world.season) {
+    if (k.group && world.pickGroups && world.pickGroups[k.group] && world.pickGroups[k.group].status === 'open') return false;
+    if (k.round === 1 && k.year > season && Object.values(world.swaps || {}).some(x => x.status === 'open' && (x.pickA === k.id || x.pickB === k.id || (x.pickBs || []).includes(k.id)))) return false;
+    return true;
+  }
   function holdOf(world, tid, pid, season) {
     if (season <= world.season) return 0;
     const h = capHolds(world, tid, season).find(x => x.pid === pid); return h ? h.amount : 0;
   }
 
-  G.CBA = { taxFatigue, ownerTol, picksChanged, pickIndex, rules, makeRules, salaryIn, yearsLeft, maxSalary, minSalary, rookieScale, buildSalaries, payroll, capHolds, luxuryTax, capStatus, rosterCounts, maxStandard, faHolds, awardCriteria, maxSalaryFor, kickerAmount, applyKicker, tpeList, validateTrade, validateSigning, stepienCheck, pickLabel, teamPlayers, TAX_RATES, REPEATER_RATES };
+  G.CBA = { pickTradable, taxFatigue, ownerTol, picksChanged, pickIndex, rules, makeRules, salaryIn, yearsLeft, maxSalary, minSalary, rookieScale, buildSalaries, payroll, capHolds, luxuryTax, capStatus, rosterCounts, maxStandard, faHolds, awardCriteria, maxSalaryFor, kickerAmount, applyKicker, tpeList, validateTrade, validateSigning, stepienCheck, pickLabel, teamPlayers, TAX_RATES, REPEATER_RATES };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

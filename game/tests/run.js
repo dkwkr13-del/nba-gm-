@@ -2026,6 +2026,28 @@ test('Calls to the user (v0.66/v0.67): AI offers to our club are no longer lowba
   return `${made} offers from 80 calls, worst ${(worst * 100).toFixed(0)}% of what we give`;
 });
 
+test('Trade market floor & tradable picks (v0.72): resale floor is the second-best bid capped at the v0.51 floor; packages skip untradable picks', () => {
+  const w = newWorld('mkt72', 'SAC'); w.teams.SAC.strategy = 'rebuild';
+  const T = G.Trade, V = G.Value;
+  const vets = w.teamRoster.SAC.map(id => w.players[id]).filter(p => p.contract.type !== 'twoway' && p.age >= 27);
+  assert(vets.length >= 3, 'few vets');
+  for (const p of vets) {
+    const bids = Object.keys(w.teams).filter(t => t !== 'SAC' && w.teams[t].strategy !== 'rebuild').map(t => V.playerValue(w, t, p)).sort((a, b) => b - a);
+    const m = T.marketValue(w, p, 'SAC');
+    assert(Math.abs(m - bids[1]) < 1e-9, `${p.name}: market ${m} is not the second-best bid ${bids[1]}`);
+  }
+  // an unsettled multi-team pick group makes its picks untradable, and the AI package builder never offers them
+  const k = Object.values(w.picks).find(x => x.owner === 'BOS' && !x.used && x.round === 2 && x.year > w.season);
+  w.pickGroups = w.pickGroups || {}; w.pickGroups.TESTG = { status: 'open' }; k.group = 'TESTG';
+  assert(!G.CBA.pickTradable(w, k), 'open group pick reported tradable');
+  const rng = G.rngOf(w); let built = 0;
+  for (const v of vets.slice(0, 3)) { const t = T.buildPackage(w, 'BOS', 'SAC', rng, { targetPid: v.id, initiator: 'BOS', forUser: true, allowInvalid: true }); if (!t) continue; built++;
+    assert(!t.assets.BOS.picks.includes(k.id), 'untradable pick offered'); delete w.trades[t.id]; }
+  delete k.group; delete w.pickGroups.TESTG;
+  assert(G.CBA.pickTradable(w, k), 'settled pick reported untradable');
+  return `${vets.length} vets priced at the clearing bid; ${built} packages without the locked pick`;
+});
+
 test('FA reach & means (v0.71): the largest first-year offer the validator allows, its mechanism, and the open exceptions', () => {
   const w = newWorld('reach', 'MIA'); startSeason(w);
   let g = 0; while (w.phase !== 'draft' && g++ < 100) G.Game.advance(w, { until: 'playoffs-end' });

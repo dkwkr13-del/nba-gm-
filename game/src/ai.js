@@ -343,10 +343,10 @@
         G.Trade.addAsset(world, tr, tid, 'player', target.id, b);
         const fillers = world.teamRoster[b].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway' && !p.reservedBy && CBA.salaryIn(p.contract, world.season) <= sal * 0.3).sort((x, y) => G.Value.playerValue(world, b, x) - G.Value.playerValue(world, b, y));
         for (let i = 0; i < 3 && !CBA.validateTrade(world, tr).ok && fillers[i]; i++) G.Trade.addAsset(world, tr, b, 'player', fillers[i].id, tid);
-        const pick = Object.values(world.picks).filter(k => k.owner === b && !k.used && !k.reservedBy && k.year > world.season && k.year <= world.season + 7).sort((x, y) => G.Value.pickValue(world, b, x) - G.Value.pickValue(world, b, y))[0];
+        const pick = Object.values(world.picks).filter(k => k.owner === b && !k.used && G.CBA.pickTradable(world, k) && !k.reservedBy && k.year > world.season && k.year <= world.season + 7).sort((x, y) => G.Value.pickValue(world, b, x) - G.Value.pickValue(world, b, y))[0];
         if (pick) { G.Trade.addAsset(world, tr, b, 'pick', pick.id, tid); if (G.Trade.aiDecision(world, tr, b).ev.delta <= 0) G.Trade.removeAsset(world, tr, b, 'pick', pick.id); }
         // a buyer that does not want the contract is paid to take it: up to two far-future firsts, then up to three seconds
-        const avail = Object.values(world.picks).filter(k => k.owner === tid && !k.used && !k.reservedBy && k.year > world.season && k.year <= world.season + 7 && !tr.dest[k.id]).sort((x, y) => y.year - x.year);
+        const avail = Object.values(world.picks).filter(k => k.owner === tid && !k.used && G.CBA.pickTradable(world, k) && !k.reservedBy && k.year > world.season && k.year <= world.season + 7 && !tr.dest[k.id]).sort((x, y) => y.year - x.year);
         const sweet = avail.filter(k => k.round === 1).slice(0, 2).concat(avail.filter(k => k.round === 2).slice(0, 3));
         for (let i = 0; i < sweet.length && G.Trade.aiDecision(world, tr, b).ev.delta <= 0; i++) G.Trade.addAsset(world, tr, tid, 'pick', sweet[i].id, b);
         const v = CBA.validateTrade(world, tr), rep = v.report[tid];

@@ -58,10 +58,25 @@
   // rebuilder let a starter go for second-round picks, and contenders stacked stars (long-run best record 67.5 wins vs
   // real 63.9). Negative-value contracts are unaffected (the floor only raises a value).
   const RESALE = 0.7;
+  // v0.72: the floor is what the league would actually pay: the second-best tax-aware valuation among clubs that are not
+  // rebuilding (their scouts, their cap sheets) — a clearing price — capped at the v0.51 floor (a tax-free contender in our
+  // own shoes). The fun test found a rebuilding team pricing a 30-year-old on $45M far above any offer, so veterans never
+  // moved. Using the best of ~20 noisy views instead ran above the old floor and dried up the AI market (18 → 1 trade a
+  // season), hence second-best and the cap. Cached per game day.
+  function marketValue(world, p, exceptTid) {
+    if (!world._mkt || world._mkt.key !== world.season + ':' + world.day + ':' + world.phase) Object.defineProperty(world, '_mkt', { value: { key: world.season + ':' + world.day + ':' + world.phase, m: new Map() }, writable: true, configurable: true, enumerable: false });
+    let top = world._mkt.m.get(p.id);
+    if (!top) {
+      top = [];
+      for (const t of Object.keys(world.teams)) { if (t === p.tid || world.teams[t].strategy === 'rebuild' || world.teams[t].contracted) continue; top.push({ t, v: G.Value.playerValue(world, t, p) }); }
+      top.sort((a, b) => b.v - a.v); top = top.slice(0, 3); world._mkt.m.set(p.id, top);
+    }
+    const bids = top.filter(x => x.t !== exceptTid); return bids.length >= 2 ? bids[1].v : bids.length ? bids[0].v : 0; // second-best bid = clearing price
+  }
   function resaleFloor(world, tid, p, own) {
     if (!p || !RESALE) return own;
-    const mkt = G.Value.playerValue(world, tid, p, { strategy: 'contend', taxAware: false });
-    return Math.max(own, RESALE * mkt);
+    const old = G.Value.playerValue(world, tid, p, { strategy: 'contend', taxAware: false }); // v0.51 floor, now a ceiling
+    return Math.max(own, RESALE * Math.min(old, marketValue(world, p, tid)));
   }
   // v0.59 young cornerstone: real clubs almost never trade a young star (≤26, top two on the roster, OVR ≥ 84) unless he
   // asks out; long-run probes showed AI clubs giving one up for two role players (an 87/24 for 74/23 + 67/28), which fed
@@ -173,7 +188,7 @@
     const used = new Set(Object.keys(trade.dest));
     const cands = [];
     for (const pid of world.teamRoster[from]) if (!used.has(pid) && world.players[pid].contract.type !== 'twoway') cands.push({ id: pid, kind: 'player', v: assetValueFor(world, tid, pid) });
-    for (const k of Object.values(world.picks)) if (k.owner === from && !k.used && k.year >= world.season && k.year <= world.season + 7 && !used.has(k.id)) cands.push({ id: k.id, kind: 'pick', v: assetValueFor(world, tid, k.id) });
+    for (const k of Object.values(world.picks)) if (k.owner === from && !k.used && G.CBA.pickTradable(world, k) && k.year >= world.season && k.year <= world.season + 7 && !used.has(k.id)) cands.push({ id: k.id, kind: 'pick', v: assetValueFor(world, tid, k.id) });
     cands.sort((a, b) => a.v - b.v);
     for (const c of cands) {
       if (c.v < d.gap + 0.005) continue;
@@ -450,11 +465,17 @@
       if (t.assets[buyer].players.length >= maxBodies) break;
     }
     // sweeten with picks until the seller accepts (bounded)
-    const picks = Object.values(world.picks).filter(k => k.owner === buyer && !k.used && !k.reservedBy && k.year >= world.season && k.year <= world.season + 7).sort((a, b) => G.Value.pickValue(world, buyer, a) - G.Value.pickValue(world, buyer, b));
+    const picks = Object.values(world.picks).filter(k => k.owner === buyer && !k.used && G.CBA.pickTradable(world, k) && !k.reservedBy && k.year >= world.season && k.year <= world.season + 7).sort((a, b) => G.Value.pickValue(world, buyer, a) - G.Value.pickValue(world, buyer, b));
     const maxPicks = opts.richer ? 6 : 4;
     for (let i = 0; i < maxPicks; i++) {
       const v = CBA.validateTrade(world, t);
-      if (!v.ok) { if (opts.allowInvalid) return t; delete world.trades[t.id]; return null; }
+      if (!v.ok) {
+        if (opts.allowInvalid) return t; delete world.trades[t.id];
+        // v0.72 salary-matching retry: the buyer could not send back enough salary with low-value fillers → once more with
+        // mid-value fillers (up to 0.4) before giving up
+        if (i === 0 && !opts.richer && !opts.noRetry && v.errors.some(e => /받는 연봉|하드캡/.test(e))) return buildPackage(world, buyer, seller, rng, { ...opts, richer: true, noRetry: true, targetPid: target.id });
+        return null;
+      }
       if (opts.forUser) { if (fairness(world, t, seller).rel >= (USER_TARGET[G.util.tuning(world).ai] ?? USER_TARGET.normal)) return t; } // v0.68: stop sweetening once fair for us
       else { const ds = aiDecision(world, t, seller); if (ds.accept) return t; }
       const k = picks.shift();
@@ -519,5 +540,5 @@
     return t;
   }
 
-  G.Trade = { fairness, FAIR_FLOOR, rotationDelta, isCornerstone, CORNER, aiSellers, setPickTerms, swapValue, swapId, swapParts, newTrade, addAsset, removeAsset, evaluate, aiDecision, proposeTrade, counterOffer, userAccept, userReject, finalize, execute, tickNegotiations, aiMarket, buildPackage, aiOfferToUser, assetName, reserve, feedback, MARGIN };
+  G.Trade = { marketValue, fairness, FAIR_FLOOR, rotationDelta, isCornerstone, CORNER, aiSellers, setPickTerms, swapValue, swapId, swapParts, newTrade, addAsset, removeAsset, evaluate, aiDecision, proposeTrade, counterOffer, userAccept, userReject, finalize, execute, tickNegotiations, aiMarket, buildPackage, aiOfferToUser, assetName, reserve, feedback, MARGIN };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

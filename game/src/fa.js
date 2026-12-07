@@ -614,7 +614,7 @@
     const p = world.players[pid]; const years = Number(terms.years);
     const salaries = CBA.buildSalaries(Math.round(terms.first), years, terms.raise || 0.05);
     const need = Math.max(0.02, 0.2 * Math.max(0, G.Value.playerValue(world, fromTid, { ...p, contract: { start: world.season, end: world.season + years - 1, salaries, type: 'vet' } })));
-    const picks = Object.values(world.picks).filter(k => k.owner === toTid && !k.used && !k.reservedBy && k.year > world.season && k.year <= world.season + 7).map(k => ({ id: k.id, v: G.Value.pickValue(world, fromTid, k) })).sort((a, b) => a.v - b.v);
+    const picks = Object.values(world.picks).filter(k => k.owner === toTid && !k.used && G.CBA.pickTradable(world, k) && !k.reservedBy && k.year > world.season && k.year <= world.season + 7).map(k => ({ id: k.id, v: G.Value.pickValue(world, fromTid, k) })).sort((a, b) => a.v - b.v);
     const out = []; let v = 0;
     for (const k of picks) { if (v >= need) break; if (k.v >= need - v || out.length < 2) { out.push(k.id); v += k.v; } }
     return { picks: out, value: v, need, ok: v >= need };

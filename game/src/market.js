@@ -50,7 +50,7 @@
     const buyerAssets = () => {
       const out = [];
       for (const id of world.teamRoster[buyerTid]) { const q = world.players[id]; if (!used.has(id) && q.contract.type !== 'twoway' && !q.reservedBy) out.push({ id, kind: 'player', sv: G.Value.playerValue(world, sellerTid, q), sal: CBA.salaryIn(q.contract, world.season) }); }
-      for (const k of Object.values(world.picks)) if (k.owner === buyerTid && !k.used && !k.reservedBy && k.year >= world.season && k.year <= world.season + 7 && !used.has(k.id)) out.push({ id: k.id, kind: 'pick', sv: G.Value.pickValue(world, sellerTid, k), sal: 0 });
+      for (const k of Object.values(world.picks)) if (k.owner === buyerTid && !k.used && G.CBA.pickTradable(world, k) && !k.reservedBy && k.year >= world.season && k.year <= world.season + 7 && !used.has(k.id)) out.push({ id: k.id, kind: 'pick', sv: G.Value.pickValue(world, sellerTid, k), sal: 0 });
       return out;
     };
     const premium = 0.03; // sellers open a little above their walk-away point
@@ -135,7 +135,7 @@
       }
       if (!ok || problems(t).out.length) { delete world.trades[t.id]; continue; }
       // pay the broker with the payer's second-round picks (max 3)
-      const seconds = Object.values(world.picks).filter(k => k.owner === payer && !k.used && !k.reservedBy && k.round === 2 && k.year >= world.season && k.year <= world.season + 7 && !used.has(k.id)).sort((a, b) => a.year - b.year);
+      const seconds = Object.values(world.picks).filter(k => k.owner === payer && !k.used && G.CBA.pickTradable(world, k) && !k.reservedBy && k.round === 2 && k.year >= world.season && k.year <= world.season + 7 && !used.has(k.id)).sort((a, b) => a.year - b.year);
       for (let i = 0; i < 3 && !T.aiDecision(world, t, C).accept; i++) { const k = seconds.shift(); if (!k) break; T.addAsset(world, t, payer, 'pick', k.id, C); used.add(k.id); }
       if ((C === world.userTid || T.aiDecision(world, t, C).accept) && CBA.validateTrade(world, t).ok) {
         t.brokeredBy = C; t.history.push({ day: world.day, actor: C, action: 'broker', note: `${world.teams[C].abbr}가 연봉·로스터 흡수로 3구단 거래 중개` });
@@ -161,9 +161,9 @@
       for (const from of trade.teams) { for (const id of trade.assets[from].players) T.addAsset(world, t, from, 'player', id, trade.dest[id]); for (const id of trade.assets[from].picks) T.addAsset(world, t, from, 'pick', id, trade.dest[id]); }
       t.dest[fillers[0].id] = C;
       if (CBA.rosterCounts(world, C).standard >= maxStd) { const b = world.teamRoster[C].map(id => world.players[id]).filter(p => p.contract.type !== 'twoway' && !p.reservedBy && CBA.salaryIn(p.contract, world.season) <= 3.5e6).sort((a, c) => G.Value.playerValue(world, C, a) - G.Value.playerValue(world, C, c))[0]; if (!b) { delete world.trades[t.id]; continue; } T.addAsset(world, t, C, 'player', b.id, buyer); }
-      const seconds = Object.values(world.picks).filter(k => k.owner === buyer && !k.used && !k.reservedBy && k.round === 2 && k.year >= world.season && k.year <= world.season + 7 && !t.dest[k.id]).sort((a, b) => a.year - b.year);
+      const seconds = Object.values(world.picks).filter(k => k.owner === buyer && !k.used && G.CBA.pickTradable(world, k) && !k.reservedBy && k.round === 2 && k.year >= world.season && k.year <= world.season + 7 && !t.dest[k.id]).sort((a, b) => a.year - b.year);
       for (let i = 0; i < 3 && !T.aiDecision(world, t, C).accept; i++) { const k = seconds.shift(); if (!k) break; T.addAsset(world, t, buyer, 'pick', k.id, C); }
-      const firsts = () => Object.values(world.picks).filter(k => k.owner === buyer && !k.used && !k.reservedBy && k.round === 1 && k.year > world.season && k.year <= world.season + 7 && !t.dest[k.id]).sort((a, b) => G.Value.pickValue(world, buyer, a) - G.Value.pickValue(world, buyer, b));
+      const firsts = () => Object.values(world.picks).filter(k => k.owner === buyer && !k.used && G.CBA.pickTradable(world, k) && !k.reservedBy && k.round === 1 && k.year > world.season && k.year <= world.season + 7 && !t.dest[k.id]).sort((a, b) => G.Value.pickValue(world, buyer, a) - G.Value.pickValue(world, buyer, b));
       if (!T.aiDecision(world, t, C).accept) { const k = firsts()[0]; if (k) T.addAsset(world, t, buyer, 'pick', k.id, C); }         // pay the facilitator with a far-future first
       for (let i = 0; i < 2 && !T.aiDecision(world, t, seller).accept; i++) { const k = seconds.shift() || firsts()[0]; if (!k) break; T.addAsset(world, t, buyer, 'pick', k.id, seller); }
       if (CBA.validateTrade(world, t).ok && T.aiDecision(world, t, C).accept && T.aiDecision(world, t, seller).accept && T.evaluate(world, t, buyer).delta > 0) {
@@ -206,9 +206,9 @@
         for (const from of trade.teams) { for (const id of trade.assets[from].players) T.addAsset(world, t, from, 'player', id, trade.dest[id]); for (const id of trade.assets[from].picks) T.addAsset(world, t, from, 'pick', id, trade.dest[id]); }
         T.addAsset(world, t, payer, 'player', c.p.id, C);
         if (back) T.addAsset(world, t, C, 'player', back.p.id, payer);
-        const seconds = Object.values(world.picks).filter(k => k.owner === payer && !k.used && !k.reservedBy && k.round === 2 && k.year >= world.season && k.year <= world.season + 7 && !t.dest[k.id]).sort((a, b) => a.year - b.year);
+        const seconds = Object.values(world.picks).filter(k => k.owner === payer && !k.used && G.CBA.pickTradable(world, k) && !k.reservedBy && k.round === 2 && k.year >= world.season && k.year <= world.season + 7 && !t.dest[k.id]).sort((a, b) => a.year - b.year);
         for (let i = 0; i < 3 && !T.aiDecision(world, t, C).accept; i++) { const k = seconds.shift(); if (!k) break; T.addAsset(world, t, payer, 'pick', k.id, C); }
-        if (!T.aiDecision(world, t, C).accept) { const k = Object.values(world.picks).filter(k => k.owner === payer && !k.used && !k.reservedBy && k.round === 1 && k.year >= world.season + 4 && k.year <= world.season + 7 && !t.dest[k.id]).sort((a, b) => b.year - a.year)[0]; if (k) T.addAsset(world, t, payer, 'pick', k.id, C); }
+        if (!T.aiDecision(world, t, C).accept) { const k = Object.values(world.picks).filter(k => k.owner === payer && !k.used && G.CBA.pickTradable(world, k) && !k.reservedBy && k.round === 1 && k.year >= world.season + 4 && k.year <= world.season + 7 && !t.dest[k.id]).sort((a, b) => b.year - a.year)[0]; if (k) T.addAsset(world, t, payer, 'pick', k.id, C); }
         const ok = CBA.validateTrade(world, t).ok && t.teams.every(x => T.aiDecision(world, t, x).accept || (x === payer && T.evaluate(world, t, x).delta > T.evaluate(world, trade, x).delta));
         if (ok) { t.brokeredBy = C; t.dumpBy = payer; t.history.push({ day: world.day, actor: C, action: 'broker', note: `${world.teams[payer].abbr}의 사치세 절감 계약을 ${world.teams[C].abbr}가 흡수(3구단)` }); return t; }
         delete world.trades[t.id];
@@ -331,7 +331,7 @@
     const buyer = up.owner, seller = s.owner;
     if (seller === world.userTid) return null;
     const gapV = slotValue(s.overall) - slotValue(up.overall);
-    const fut = Object.values(world.picks).filter(k => k.owner === buyer && !k.used && !k.reservedBy && k.year > world.season && k.year <= world.season + 7).map(k => ({ k, v: G.Value.pickValue(world, seller, k) })).filter(x => x.v >= gapV + slotValue(s.overall) * 0.03).sort((a, b) => a.v - b.v)[0];
+    const fut = Object.values(world.picks).filter(k => k.owner === buyer && !k.used && G.CBA.pickTradable(world, k) && !k.reservedBy && k.year > world.season && k.year <= world.season + 7).map(k => ({ k, v: G.Value.pickValue(world, seller, k) })).filter(x => x.v >= gapV + slotValue(s.overall) * 0.03).sort((a, b) => a.v - b.v)[0];
     if (!fut) return null;
     const t = T.newTrade(world, [buyer, seller], buyer);
     T.addAsset(world, t, seller, 'pick', s.pickId, buyer);
