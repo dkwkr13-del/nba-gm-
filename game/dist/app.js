@@ -2,7 +2,7 @@
 (function (G) {
   'use strict';
   let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
-  const VERSION = { game: '0.65.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.66.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -1500,7 +1500,7 @@
   // 14+ win gap; injuries, series adjustments and rotations checked and ruled out), so per-game odds fell to 69% and
   // series went to the worse record too often. ×5 was chosen against real titles and series (BBR 1996-2025, 465 series):
   // champion had the best record 34% → 43% (real 43%), better record wins the series 71% → 74% (real 76%); ×8 was no better.
-  const PO_STRENGTH = 5, ADAPT = 1, PO_ADAPT = 1.5;
+  const PO_STRENGTH = 5, ADAPT = 1, PO_ADAPT = 1.25;
   const PACE_BASE = 14.6, PNR_SHARE = 0.22, OPEN_LOOK = 0.03, SPACING = 0.0012, SPACE0 = 57.5, PASS0 = 67.5; // league means of the floor-mates' three rating and of passers' passing
   const FAST_SHARE = 0.7, FAST_RIM = 0.08, FAST_OTHER = 0.03, FT_OREB = 0.13, TEAM_REB = 0.11; // v0.50 back-to-back fatigue (calibrated to real −2.7 points) // v0.49 calibration (see createGame)
 
@@ -1700,7 +1700,7 @@
     const gapOf = S => { const here = S.players.map(x => P.ovrOf(x.p.attrs)), ids = new Set(S.players.map(x => x.p.id)); // tonight vs tonight + the injured
       const out = (world.teamRoster[S.tid] || []).map(id => world.players[id]).filter(p => p && p.attrs && !ids.has(p.id) && p.injury && p.injury.days > 0).map(p => P.ovrOf(p.attrs));
       return out.length ? Math.max(0, top8(here.concat(out)) - top8(here.slice())) : 0; };
-    // v0.63 playoffs adapt more (PO_ADAPT 1.5, design value): between playoff games a team has days to re-plan around a
+    // v0.63 playoffs adapt more (PO_ADAPT, design value; 1.5 in v0.63, 1.25 from v0.66: repeat champions 30.6% → 28.7%, real 24%): between playoff games a team has days to re-plan around a
     // missing star. Regular season stays at ADAPT 1 (matched to the BBR on/off above). 16 seeds × 30 seasons: champion had
     // the best record 40 → 43% (real 43%), top-4 81 → 84% (real 90%), rank 9+ 5.6 → 4.0% (real 2.1%), 4~8-win-gap series
     // 65 → 68% (real 71%); distinct champions 15.7 → 14.9 (real 13), most titles 4.7 → 5.2 (real 6). Tried and dropped:
@@ -4261,16 +4261,21 @@
     return t;
   }
 
+  const USER_LOWBALL = 0.15; // design value: real calls start a little below fair
   // AI occasionally sends the user an offer (inbox, with expiry).
   function aiOfferToUser(world) {
     const rng = G.rngOf(world);
     const u = world.userTid;
     const others = Object.keys(world.teams).filter(t => t !== u);
     const buyer = G.GMNet ? rng.weighted(others, x => G.GMNet.callWeight(world, x)) : rng.pick(others); // aggressive GMs with good relations call more
-    const t = buildPackage(world, buyer, u, rng, { initiator: buyer });
+    const t = buildPackage(world, buyer, u, rng, { initiator: buyer, richer: true });
     if (!t) return null;
     const d = aiDecision(world, t, buyer);
     if (d.ev.delta < -0.02) { delete world.trades[t.id]; return null; }
+    // v0.66: buildPackage hands back its last try even when our side would never take it; the v0.65 fun test found every
+    // call to us was a lowball (our-scouts value −0.37 ~ −0.94). A call now has to be within USER_LOWBALL of fair for us.
+    const us = evaluate(world, t, u);
+    if (us.delta < -USER_LOWBALL * Math.max(0.2, us.outVal)) { delete world.trades[t.id]; return null; }
     t.status = 'awaiting-user'; t.expires = { season: world.season, day: world.day + 3 };
     t.history.push({ day: world.day, actor: buyer, action: 'propose' });
     reserve(world, t, true);
@@ -7912,7 +7917,7 @@
   }
   function label(s) { return { contend: '윈나우', retool: '리툴링', rebuild: '리빌딩' }[s] || s; }
 
-  const USER_CALL = { base: 0.07, late: 0.2, tries: 2 };
+  const USER_CALL = { base: 0.07, late: 0.2, tries: 4 };
   function dailyAI(world) {
     const rng = G.rngOf(world);
     if (world.phase !== 'regular') return;
@@ -11058,13 +11063,20 @@
     const tdesc = t => t.teams.map(tid => `${UI.abbr(tid)} 받음: ${Object.keys(t.dest).filter(id => t.dest[id] === tid).map(id => esc(G.Trade.assetName(w, id))).join(', ') || '없음'}`).join(' · ');
     const stKo = s => ({ bid: '입찰 중', lost: '영입전 탈락', 'awaiting-user': '우리 답변 대기', countered: '역제안', agreed: '구두 합의', executed: '확정', rejected: '거절됨', 'rejected-by-user': '우리가 거절', expired: '만료', withdrawn: '상대 철회', failed: '실패', void: '무효', 'owner-rejected': '구단주 거부', proposed: '제안됨' }[s] || s);
     return `${UI.head('협상함', '제안·역제안·합의·만료 상태와 FA 오퍼, 결정이 필요한 알림을 모아 봅니다.')}
-      <section class="panel"><header><h3>진행 중 트레이드</h3></header>${active.length ? active.map(t => `<div class="callout"><div class="row"><span class="chip warn">${stKo(t.status)}</span><b>${t.initiator === w.userTid ? '우리 제안' : UI.abbr(t.initiator) + ' 제안'}</b><span class="note">만료 ${t.expires ? G.Season.dateOf(w, t.expires.day) : '—'}</span></div><p>${tdesc(t)}</p>${(() => { const v = CBA.validateTrade(w, t); return v.ok ? '<span class="chip good">현재 규정 통과</span>' : `<span class="chip bad">현재 규정 위반: ${esc(v.errors[0])}</span>`; })()}<div class="row" style="margin-top:6px">${t.status === 'agreed' ? `<button class="btn pri" data-a="tr-finalize" data-id="${t.id}">최종 승인</button>` : `<button class="btn pri" data-a="tr-accept" data-id="${t.id}">수락</button>`}<button class="btn" data-a="tr-load" data-id="${t.id}">편집기로 재협상</button><button class="btn" data-a="tr-reject" data-id="${t.id}">거절</button></div></div>`).join('') : '<p class="note">진행 중인 트레이드가 없습니다.</p>'}</section>
+      <section class="panel"><header><h3>진행 중 트레이드</h3></header>${active.length ? active.map(t => `<div class="callout"><div class="row"><span class="chip warn">${stKo(t.status)}</span><b>${t.initiator === w.userTid ? '우리 제안' : UI.abbr(t.initiator) + ' 제안'}</b><span class="note">만료 ${t.expires ? G.Season.dateOf(w, t.expires.day) : '—'}</span></div><p>${tdesc(t)}</p>${t.status === 'awaiting-user' ? offerSummary(w, t) : ''}${(() => { const v = CBA.validateTrade(w, t); return v.ok ? '<span class="chip good">현재 규정 통과</span>' : `<span class="chip bad">현재 규정 위반: ${esc(v.errors[0])}</span>`; })()}<div class="row" style="margin-top:6px">${t.status === 'agreed' ? `<button class="btn pri" data-a="tr-finalize" data-id="${t.id}">최종 승인</button>` : `<button class="btn pri" data-a="tr-accept" data-id="${t.id}">수락</button>`}<button class="btn" data-a="tr-load" data-id="${t.id}">편집기로 재협상</button><button class="btn" data-a="tr-reject" data-id="${t.id}">거절</button></div></div>`).join('') : '<p class="note">진행 중인 트레이드가 없습니다.</p>'}</section>
       <div class="grid two">
         <section class="panel"><header><h3>FA·연장 오퍼</h3></header>${offers.length ? `<div class="tw"><table><thead><tr><th>선수</th><th class="n">기간</th><th class="n">총액</th><th>예외</th><th>상태</th></tr></thead><tbody>${offers.map(o => `<tr><td class="name">${UI.pname(w.players[o.pid])}</td><td class="n">${o.years}년</td><td class="n">${fmtM(o.salaries.reduce((a, b) => a + b, 0))}</td><td>${esc(o.exception || '')}</td><td>${esc(offerKo(o.status))}${o.reason ? ` <span class="note">${esc(o.reason)}${o.hint ? ` (요구 약 ${fmtM(o.hint)}/년)` : ''}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">오퍼 기록 없음</p>'}</section>
         <section class="panel"><header><h3>알림</h3></header>${items.length ? items.map(i => `<div class="row"><span class="chip ${i.read ? '' : 'warn'}">${esc(UI.kindKo(i.kind))}</span><span class="${i.read ? 'muted' : ''}">${esc(i.text)}</span><span class="spacer"></span>${!i.read ? UI.inboxAction(i) : ''}</div>`).join('') : '<p class="note">알림 없음</p>'}</section>
       </div>
       <section class="panel"><header><h3>지난 협상</h3></header><div class="tw"><table><tbody>${past.map(t => `<tr><td>${seasonLabel(t.created.season)} ${t.created.day >= 0 ? G.Season.dateOf(w, t.created.day).slice(5) : ''}</td><td><span class="chip">${stKo(t.status)}</span></td><td>${tdesc(t)}</td><td class="note">${esc((t.history[t.history.length - 1] || {}).note || '')}</td></tr>`).join('') || '<tr><td class="note">없음</td></tr>'}</tbody></table></div></section>`;
   };
+  // v0.66 summary of an offer to us, through our own scouts' eyes (observed ratings, our value model)
+  function offerSummary(w, t) {
+    const u = w.userTid, e = G.Trade.evaluate(w, t, u), rep = e.legal && e.legal.report && e.legal.report[u];
+    const rel = e.delta / Math.max(0.2, e.outVal), tag = rel >= 0.1 ? ['good', '우리에게 유리'] : rel <= -0.1 ? ['bad', '우리에게 불리'] : ['', '대체로 비슷'];
+    const pay = rep ? rep.post - rep.pre : 0;
+    return `<div class="row wrap"><span class="chip ${tag[0]}">${tag[1]}</span><span class="note">우리 스카우트 기준 받는 가치 ${e.inVal.toFixed(2)} · 주는 가치 ${e.outVal.toFixed(2)}${e.taxCost > 0.005 ? ` · 사치세 부담 ${e.taxCost.toFixed(2)}` : ''} · 차이 ${e.delta >= 0 ? '+' : ''}${e.delta.toFixed(2)} (${rel >= 0 ? '+' : ''}${(rel * 100).toFixed(0)}%)</span><span class="note">페이롤 ${pay >= 0 ? '+' : '−'}${fmtM(Math.abs(pay))}${rep ? ` → ${fmtM(rep.post)}` : ''}</span>${e.notes.length ? `<span class="note">${esc(e.notes.join(', '))}</span>` : ''}</div>`;
+  }
   function offerKo(s) { return { pending: '검토 중', accepted: '계약 체결', rejected: '거절', withdrawn: '철회', expired: '만료', invalid: '규정 위반', matched: '원소속 매칭', void: '무효', agreed: '구두 합의', reneged: '선수 번복', 'withdrawn-agreed': '합의 철회', collapsed: '서명 무산' }[s] || s; }
 
   // ---------------- Free agency
