@@ -2012,6 +2012,21 @@ test('Star-absence adaptation (v0.61): a team missing its top players recovers p
   return `${H} without ${base.names.join(', ')}: ${(base.r * 100).toFixed(0)}% → ${(adapted.r * 100).toFixed(0)}%; healthy ${(h0.r * 100).toFixed(0)}% both`;
 });
 
+test('Mail stop level (v0.65): press letters wait in the mailbox by default, "all" stops for every reply letter, "off" for none; important letters still stop', () => {
+  const w = newWorld('mlvl', 'BOS'); startSeason(w);
+  const send = kind => { const mb = G.Mail.box(w); mb.flags.replyStop = null; const m = G.Mail.send(w, { cat: 'media', subject: 't ' + kind, replyKind: kind, replies: [{ key: 'A', label: 'a' }, { key: 'B', label: 'b' }] }); return mb.flags.replyStop === m.id; };
+  assert(G.Mail.mailLevel(w) === 'important', 'default level should be important');
+  assert(!send('media-streak') && !send('interview-req') && !send('media-rumor'), 'press letters stopped by default');
+  assert(send('owner-tax') && send('ext'), 'important letters did not stop');
+  w.settings.notify.mailLevel = 'all'; assert(send('media-streak'), 'all: press letter did not stop');
+  w.settings.notify.mail = false; assert(G.Mail.mailLevel(w) === 'off' && !send('owner-tax'), 'off: letter stopped');
+  w.settings.notify.mail = true; w.settings.notify.mailLevel = 'important';
+  const r = G.Game.advance(w, { until: 'event' }); // a press letter left unanswered expires into its default reply without stopping
+  const pending = G.Mail.box(w).items.filter(m => m.replyKind === 'media-streak');
+  assert(pending.length >= 1, 'letter vanished');
+  return `default=important; press letters wait, owner/agent letters stop; next stop: ${r.stopReason}`;
+});
+
 test('Summer league & overseas (v0.56): summer games give plausible lines and sharpen every club\'s estimate of the rookies; departures fill tiers with import limits; deals that end send NBA-level players back to free agency', () => {
   const w = G.Game.newGame({ seed: 't56e', userTid: 'BOS', mode: 'real' });
   const rook = Object.values(w.players).find(p => p.status === 'active' && (p.yos || 0) === 0 && p.tid && p.tid !== 'DET');

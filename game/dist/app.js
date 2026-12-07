@@ -2,7 +2,7 @@
 (function (G) {
   'use strict';
   let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
-  const VERSION = { game: '0.64.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.65.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -6494,10 +6494,15 @@
     return world.mail;
   }
   const setTimeout0 = fn => fn(); // synchronous on purpose: keeps the simulation deterministic
+  // v0.65 which reply letters stop the sim: 'important' (default) lets press letters (streak questions, rumours,
+  // interview requests) wait in the mailbox without stopping; 'all' stops for every one (the old behaviour).
+  const LIGHT = new Set(['media-streak', 'media-rumor', 'interview-req']);
+  function mailLevel(world) { const n = (world.settings && world.settings.notify) || {}; return n.mail === false ? 'off' : n.mailLevel === 'all' ? 'all' : 'important'; }
+  function stopsFor(world, kind) { const l = mailLevel(world); return l === 'all' || (l === 'important' && !LIGHT.has(kind)); }
   function send(world, m) {
     const mb = box(world);
     const msg = { card: m.card || null, id: nextId(world, 'M'), season: world.season, day: world.day, phase: world.phase, read: false, star: false, archived: false, cat: m.cat || 'league', from: m.from || { name: CATS[m.cat] || '리그' }, subject: m.subject, body: m.body || [], action: m.action || null, important: !!m.important, ref: m.ref || null };
-    if (m.replies) { mb.flags.replyStop = msg.id; msg.replies = m.replies; msg.replyKind = m.replyKind; msg.data = m.data || {}; msg.expires = m.expires || null; msg.defaultKey = m.defaultKey || m.replies[m.replies.length - 1].key; msg.replied = null; msg.important = true; }
+    if (m.replies) { if (stopsFor(world, m.replyKind)) mb.flags.replyStop = msg.id; msg.replies = m.replies; msg.replyKind = m.replyKind; msg.data = m.data || {}; msg.expires = m.expires || null; msg.defaultKey = m.defaultKey || m.replies[m.replies.length - 1].key; msg.replied = null; msg.important = true; }
     mb.items.push(msg);
     if (msg.replies && world.settings && world.settings.delegate && world.settings.delegate[msg.replyKind]) { mb.flags.replyStop = null; setTimeout0(() => reply(world, msg.id, msg.defaultKey, { delegated: true })); } // the secretary answers kinds the GM delegated
     if (mb.items.length > MAX) { // drop oldest read letters first, then oldest unread ones; starred and pending replies stay
@@ -7059,7 +7064,7 @@
     G.util.ledger(world, 'plan-check', { plan: plan.plan, delta: d });
   }
 
-  G.Mail = { CATS, send, sync, unread, needsReply, reply, box, HANDLERS, reportCard };
+  G.Mail = { CATS, LIGHT, mailLevel, stopsFor, send, sync, unread, needsReply, reply, box, HANDLERS, reportCard };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -7907,12 +7912,16 @@
   }
   function label(s) { return { contend: '윈나우', retool: '리툴링', rebuild: '리빌딩' }[s] || s; }
 
+  const USER_CALL = { base: 0.07, late: 0.2, tries: 2 };
   function dailyAI(world) {
     const rng = G.rngOf(world);
     if (world.phase !== 'regular') return;
     if (world.day <= world.calendar.tradeDeadline) {
       if (rng.chance(world.day > world.calendar.tradeDeadline - 10 ? 0.9 : 0.6)) G.Trade.aiMarket(world, world.day > world.calendar.tradeDeadline - 10 ? 20 : 12); // v0.52: ×4 attempts — with the resale floor only fair deals pass; real in-season trades 17/27/24 in 2023-25 (BBR), game ~22
-      if (rng.chance(0.03 * (G.Profile ? G.Profile.callMult(world) : 1)) && !Object.values(world.trades).some(t => t.status === 'awaiting-user')) G.Trade.aiOfferToUser(world);
+      // v0.65 calls to the user (design value): the v0.64 fun test saw 1.3~2.0 offers in two seasons; now about one every
+      // two to three weeks, busier in the last ten days before the deadline, and a failed package tries a second caller.
+      const callP = (world.day > world.calendar.tradeDeadline - 10 ? USER_CALL.late : USER_CALL.base) * (G.Profile ? G.Profile.callMult(world) : 1);
+      if (rng.chance(callP) && !Object.values(world.trades).some(t => t.status === 'awaiting-user')) { for (let k = 0; k < USER_CALL.tries; k++) if (G.Trade.aiOfferToUser(world)) break; }
     }
     if (world.day % 20 === 10) for (const tid of Object.keys(world.teams)) assessStrategy(world, tid);
     if (G.Market) G.Market.daily(world);
@@ -11682,7 +11691,8 @@
           <div><div class="note">비서에게 맡긴 편지 종류</div>${Object.keys(w.settings.delegate || {}).filter(k => w.settings.delegate[k]).map(k => `<span class="chip">${esc(k)} <button class="link" data-a="undelegate" data-k="${esc(k)}" aria-label="위임 해제">✕</button></span>`).join(' ') || '<span class="note">없음</span>'}</div>
         </section>
         <section class="panel"><header><h3>진행·알림 정책</h3></header>
-          ${[['injuries', '주요 부상 시 정지'], ['offers', '트레이드 제안 도착 시 정지'], ['owner', '구단주 평가 시 정지'], ['draft', '드래프트 알림'], ['mail', '답장이 필요한 편지 도착 시 정지']].map(([k, l]) => `<label><input type="checkbox" id="n-${k}" data-a-change="set-notify" data-k="${k}" ${(k === 'mail' ? w.settings.notify[k] !== false : w.settings.notify[k]) ? 'checked' : ''}> ${l}</label>`).join('')}
+          ${[['injuries', '주요 부상 시 정지'], ['offers', '트레이드 제안 도착 시 정지'], ['owner', '구단주 평가 시 정지'], ['draft', '드래프트 알림']].map(([k, l]) => `<label><input type="checkbox" id="n-${k}" data-a-change="set-notify" data-k="${k}" ${w.settings.notify[k] ? 'checked' : ''}> ${l}</label>`).join('')}
+          <label class="f">답장이 필요한 편지<select id="n-mail" data-a-change="set-mail-level">${[['important', '중요한 편지만 정지 (언론 질문·인터뷰 요청은 수신함에서 대기)'], ['all', '모든 편지에서 정지'], ['off', '정지하지 않음']].map(([v, l]) => `<option value="${v}" ${G.Mail.mailLevel(w) === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="note">멈추지 않은 편지도 기한까지 답장할 수 있고, 기한이 지나면 기본안으로 처리됩니다.</span></label>
           <p class="note">"다음 이벤트" 진행은 정지 대상 알림이 생기면 멈춥니다.</p>
           ${(() => { const T = G.util.tuning(w); const sel = (k, label, opts, note) => `<label class="f">${label}<select data-a-change="set-tuning" data-k="${k}">${opts.map(([v, l]) => `<option value="${v}" ${T[k] === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="note">${note}</span></label>`;
             return `<h4>난이도 세부 설정</h4><div class="row wrap">${['easy', 'normal', 'hard'].map(d => `<button class="btn sm" data-a="tuning-preset" data-v="${d}">${{ easy: '쉬움', normal: '보통', hard: '어려움' }[d]} 프리셋</button>`).join('')}</div>
@@ -11721,6 +11731,7 @@
   UI.on('set-flag', (d, el) => { W().settings[d.k] = el.checked; });
   UI.on('undelegate', d => { const w = W(); if (w.settings.delegate) delete w.settings.delegate[d.k]; UI.render(); });
   UI.on('set-notify', (d, el) => { W().settings.notify[d.k] = el.checked; });
+  UI.on('set-mail-level', (d, el) => { const n = W().settings.notify; n.mail = el.value !== 'off'; n.mailLevel = el.value === 'all' ? 'all' : 'important'; });
   UI.on('set-tuning', (d, el) => { const w = W(); w.settings.tuning = Object.assign({}, G.util.tuning(w), { [d.k]: el.value }); w.decisions.push({ season: w.season, day: w.day, kind: 'settings', text: `난이도 세부: ${d.k} → ${el.value}` }); UI.render(); });
   UI.on('tuning-preset', d => { const w = W(); w.settings.difficulty = d.v; w.settings.tuning = Object.assign({}, G.util.TUNING_PRESET[d.v]); UI.render(); UI.toast('난이도 프리셋 적용'); });
   UI.on('set-debug', (d, el) => { W().settings.debugTruth = el.checked; UI.render(); });

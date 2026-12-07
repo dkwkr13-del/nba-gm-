@@ -17,10 +17,15 @@
     return world.mail;
   }
   const setTimeout0 = fn => fn(); // synchronous on purpose: keeps the simulation deterministic
+  // v0.65 which reply letters stop the sim: 'important' (default) lets press letters (streak questions, rumours,
+  // interview requests) wait in the mailbox without stopping; 'all' stops for every one (the old behaviour).
+  const LIGHT = new Set(['media-streak', 'media-rumor', 'interview-req']);
+  function mailLevel(world) { const n = (world.settings && world.settings.notify) || {}; return n.mail === false ? 'off' : n.mailLevel === 'all' ? 'all' : 'important'; }
+  function stopsFor(world, kind) { const l = mailLevel(world); return l === 'all' || (l === 'important' && !LIGHT.has(kind)); }
   function send(world, m) {
     const mb = box(world);
     const msg = { card: m.card || null, id: nextId(world, 'M'), season: world.season, day: world.day, phase: world.phase, read: false, star: false, archived: false, cat: m.cat || 'league', from: m.from || { name: CATS[m.cat] || '리그' }, subject: m.subject, body: m.body || [], action: m.action || null, important: !!m.important, ref: m.ref || null };
-    if (m.replies) { mb.flags.replyStop = msg.id; msg.replies = m.replies; msg.replyKind = m.replyKind; msg.data = m.data || {}; msg.expires = m.expires || null; msg.defaultKey = m.defaultKey || m.replies[m.replies.length - 1].key; msg.replied = null; msg.important = true; }
+    if (m.replies) { if (stopsFor(world, m.replyKind)) mb.flags.replyStop = msg.id; msg.replies = m.replies; msg.replyKind = m.replyKind; msg.data = m.data || {}; msg.expires = m.expires || null; msg.defaultKey = m.defaultKey || m.replies[m.replies.length - 1].key; msg.replied = null; msg.important = true; }
     mb.items.push(msg);
     if (msg.replies && world.settings && world.settings.delegate && world.settings.delegate[msg.replyKind]) { mb.flags.replyStop = null; setTimeout0(() => reply(world, msg.id, msg.defaultKey, { delegated: true })); } // the secretary answers kinds the GM delegated
     if (mb.items.length > MAX) { // drop oldest read letters first, then oldest unread ones; starred and pending replies stay
@@ -582,5 +587,5 @@
     G.util.ledger(world, 'plan-check', { plan: plan.plan, delta: d });
   }
 
-  G.Mail = { CATS, send, sync, unread, needsReply, reply, box, HANDLERS, reportCard };
+  G.Mail = { CATS, LIGHT, mailLevel, stopsFor, send, sync, unread, needsReply, reply, box, HANDLERS, reportCard };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

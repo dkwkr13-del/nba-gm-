@@ -363,7 +363,8 @@
           <div><div class="note">비서에게 맡긴 편지 종류</div>${Object.keys(w.settings.delegate || {}).filter(k => w.settings.delegate[k]).map(k => `<span class="chip">${esc(k)} <button class="link" data-a="undelegate" data-k="${esc(k)}" aria-label="위임 해제">✕</button></span>`).join(' ') || '<span class="note">없음</span>'}</div>
         </section>
         <section class="panel"><header><h3>진행·알림 정책</h3></header>
-          ${[['injuries', '주요 부상 시 정지'], ['offers', '트레이드 제안 도착 시 정지'], ['owner', '구단주 평가 시 정지'], ['draft', '드래프트 알림'], ['mail', '답장이 필요한 편지 도착 시 정지']].map(([k, l]) => `<label><input type="checkbox" id="n-${k}" data-a-change="set-notify" data-k="${k}" ${(k === 'mail' ? w.settings.notify[k] !== false : w.settings.notify[k]) ? 'checked' : ''}> ${l}</label>`).join('')}
+          ${[['injuries', '주요 부상 시 정지'], ['offers', '트레이드 제안 도착 시 정지'], ['owner', '구단주 평가 시 정지'], ['draft', '드래프트 알림']].map(([k, l]) => `<label><input type="checkbox" id="n-${k}" data-a-change="set-notify" data-k="${k}" ${w.settings.notify[k] ? 'checked' : ''}> ${l}</label>`).join('')}
+          <label class="f">답장이 필요한 편지<select id="n-mail" data-a-change="set-mail-level">${[['important', '중요한 편지만 정지 (언론 질문·인터뷰 요청은 수신함에서 대기)'], ['all', '모든 편지에서 정지'], ['off', '정지하지 않음']].map(([v, l]) => `<option value="${v}" ${G.Mail.mailLevel(w) === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="note">멈추지 않은 편지도 기한까지 답장할 수 있고, 기한이 지나면 기본안으로 처리됩니다.</span></label>
           <p class="note">"다음 이벤트" 진행은 정지 대상 알림이 생기면 멈춥니다.</p>
           ${(() => { const T = G.util.tuning(w); const sel = (k, label, opts, note) => `<label class="f">${label}<select data-a-change="set-tuning" data-k="${k}">${opts.map(([v, l]) => `<option value="${v}" ${T[k] === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="note">${note}</span></label>`;
             return `<h4>난이도 세부 설정</h4><div class="row wrap">${['easy', 'normal', 'hard'].map(d => `<button class="btn sm" data-a="tuning-preset" data-v="${d}">${{ easy: '쉬움', normal: '보통', hard: '어려움' }[d]} 프리셋</button>`).join('')}</div>
@@ -402,6 +403,7 @@
   UI.on('set-flag', (d, el) => { W().settings[d.k] = el.checked; });
   UI.on('undelegate', d => { const w = W(); if (w.settings.delegate) delete w.settings.delegate[d.k]; UI.render(); });
   UI.on('set-notify', (d, el) => { W().settings.notify[d.k] = el.checked; });
+  UI.on('set-mail-level', (d, el) => { const n = W().settings.notify; n.mail = el.value !== 'off'; n.mailLevel = el.value === 'all' ? 'all' : 'important'; });
   UI.on('set-tuning', (d, el) => { const w = W(); w.settings.tuning = Object.assign({}, G.util.tuning(w), { [d.k]: el.value }); w.decisions.push({ season: w.season, day: w.day, kind: 'settings', text: `난이도 세부: ${d.k} → ${el.value}` }); UI.render(); });
   UI.on('tuning-preset', d => { const w = W(); w.settings.difficulty = d.v; w.settings.tuning = Object.assign({}, G.util.TUNING_PRESET[d.v]); UI.render(); UI.toast('난이도 프리셋 적용'); });
   UI.on('set-debug', (d, el) => { W().settings.debugTruth = el.checked; UI.render(); });

@@ -45,12 +45,16 @@
   }
   function label(s) { return { contend: '윈나우', retool: '리툴링', rebuild: '리빌딩' }[s] || s; }
 
+  const USER_CALL = { base: 0.07, late: 0.2, tries: 2 };
   function dailyAI(world) {
     const rng = G.rngOf(world);
     if (world.phase !== 'regular') return;
     if (world.day <= world.calendar.tradeDeadline) {
       if (rng.chance(world.day > world.calendar.tradeDeadline - 10 ? 0.9 : 0.6)) G.Trade.aiMarket(world, world.day > world.calendar.tradeDeadline - 10 ? 20 : 12); // v0.52: ×4 attempts — with the resale floor only fair deals pass; real in-season trades 17/27/24 in 2023-25 (BBR), game ~22
-      if (rng.chance(0.03 * (G.Profile ? G.Profile.callMult(world) : 1)) && !Object.values(world.trades).some(t => t.status === 'awaiting-user')) G.Trade.aiOfferToUser(world);
+      // v0.65 calls to the user (design value): the v0.64 fun test saw 1.3~2.0 offers in two seasons; now about one every
+      // two to three weeks, busier in the last ten days before the deadline, and a failed package tries a second caller.
+      const callP = (world.day > world.calendar.tradeDeadline - 10 ? USER_CALL.late : USER_CALL.base) * (G.Profile ? G.Profile.callMult(world) : 1);
+      if (rng.chance(callP) && !Object.values(world.trades).some(t => t.status === 'awaiting-user')) { for (let k = 0; k < USER_CALL.tries; k++) if (G.Trade.aiOfferToUser(world)) break; }
     }
     if (world.day % 20 === 10) for (const tid of Object.keys(world.teams)) assessStrategy(world, tid);
     if (G.Market) G.Market.daily(world);
