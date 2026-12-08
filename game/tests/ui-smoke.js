@@ -79,6 +79,14 @@ const path = require('path');
     }
     return 'no agent button on fa/roster (no eligible player)';
   });
+  await step('coach & owner meetings (v0.82): open from their screens, speak, see it in the talk history', async () => {
+    await nav('coach'); const b = await page.$('main [data-a="talk-coach"]'); if (!b) return 'coach meeting on cooldown';
+    await b.click(); await page.waitForSelector('.modal [data-a="talk-say"]'); await page.fill('#talkIn', '로테이션 구상을 듣고 싶어요'); await page.press('#talkIn', 'Enter'); await page.waitForTimeout(100);
+    const t = await page.$eval('.modal', e => e.innerText); if (!/구상을 들었다|"로테이션 구상/.test(t)) throw new Error('typed line not understood');
+    await page.keyboard.press('Escape'); await nav('owner'); await page.click('main [data-a="talk-owner"]'); await page.waitForSelector('.modal [data-a="talk-say"]'); await page.click('.modal [data-a="talk-say"]'); await page.keyboard.press('Escape');
+    await nav('log'); const h = await mainText(); if (!/대화 기록/.test(h) || !/감독 면담/.test(h) || !/구단주 보고/.test(h)) throw new Error('history missing');
+    return 'coach typed line understood; both meetings in 대화 기록';
+  });
   await step('trade stories tab (v0.76)', async () => {
     await nav('press'); const b = await page.$('[data-a="press-tab"][data-v="trades"]'); if (!b) throw new Error('no 트레이드 스토리 tab');
     await b.click(); const t = await mainText(); if (!/트레이드 스토리/.test(t)) throw new Error('tab did not render');

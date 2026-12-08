@@ -5,6 +5,7 @@
   const { fmtM, seasonLabel, clamp } = G.util;
   const CBA = G.CBA;
   const UI = G.UI = G.UI || {};
+  const C = UI.c;
   let W = null;
   const S = UI.S = {
     view: 'home', modal: null, toast: null, busy: null, start: { step: 0, mode: 'real', tid: 'BOS', seed: '', difficulty: 'normal', gmName: '' },
@@ -64,7 +65,7 @@
   };
   UI.potCell = p => { if (!p.hidden) return '<span class="band">—</span>'; if (W.settings.debugTruth) return `<span class="band">${p.hidden.potential}</span>`; const r = G.Scouting.obsPotential(W, W.userTid, p); return `<span class="band">${r.lo}–${r.hi}</span>`; };
   UI.pname = (p, extra = '') => `<button class="link" data-a="player" data-id="${p.id}">${esc(p.name)}</button>${extra}`;
-  UI.injChip = p => p.injury && p.injury.days > 0 ? `<span class="chip bad" title="${esc(p.injury.desc)}">부상 ${p.injury.estDays != null ? '~' + p.injury.estDays : p.injury.days}일</span>` : (p.rust ? '<span class="chip warn">복귀 직후</span>' : '');
+  UI.injChip = p => p.injury && p.injury.days > 0 ? `<span class="chip bad" title="${esc(p.injury.desc)}">부상 ${p.injury.estDays != null ? '~' + p.injury.estDays : p.injury.days}일</span>` : (p.rust ? C.chip('복귀 직후', 'warn') : '');
   UI.contractShort = p => { const c = p.contract; if (!c || c.expired) return '—'; const yl = c.end - W.season + 1; const opts = (c.options || []).filter(o => o.season >= W.season && !o.decided).map(o => `${o.kind} ${String(o.season).slice(2)}`).join(' '); return `${fmtM(CBA.salaryIn(c, W.season) || c.salaries[0])} · ${Math.max(0, yl)}년${c.type === 'rookie' ? ' RS' : c.type === 'twoway' ? ' TW' : c.type === 'min' ? ' min' : c.type === 'ten-day' ? ` 10일(~${G.Season.dateOf(W, c.tenDay.until).slice(5)})` : ''}${c.guaranteed === false ? ` · 비보장(${G.Season.dateOf(W, c.gDay || 81).slice(5)})` : (c.notGuaranteed || []).includes(W.season) && G.FA.ngShare(W, c, W.season) !== null ? ` · 비보장(${G.Season.dateOf(W, G.Contracts.GUARANTEE_DAY).slice(5)})` : ''}${p.hardship ? ' · 하드십' : ''}${opts ? ' · ' + opts : ''}${c.estimated ? ' *' : ''}${c.kicker && !c.kickerUsed ? ` · 키커 ${Math.round(c.kicker * 100)}%` : ''}`; };
   const korDate = iso => { const [, m, d] = iso.split('-').map(Number); return `${m}월 ${d}일`; };
   const dow = iso => '일월화수목금토'[new Date(iso + 'T00:00:00Z').getUTCDay()];
@@ -176,16 +177,16 @@
     const hits = q.length >= 2 ? Object.values(W.players).filter(p => p.name && p.name.toLowerCase().includes(q) && p.status !== 'retired').slice(0, 8) : [];
     const thits = q.length >= 2 ? Object.values(W.teams).filter(x => x.name.toLowerCase().includes(q) || x.abbr.toLowerCase() === q).slice(0, 3) : [];
     return `<header class="top" style="--team:${p1}">
-      <button class="iconbtn m-only" data-a="drawer" aria-label="메뉴">${A().icon('menu', 20)}</button>
+      ${C.iconBtn(A().icon('menu', 20), 'drawer', {}, { cls: 'm-only', label: '메뉴' })}
       <div class="ident">${A().mark(W.userTid, 34, t.abbr)}<div class="ident-t"><div class="tname">${esc(t.name)}</div><div class="ptitle">${esc(label(S.view) || '')}</div></div></div>
       <div class="gsearch"><span class="gs-ico">${A().icon('search', 16)}</span><input id="gq" type="search" autocomplete="off" placeholder="선수·구단 검색" aria-label="선수·구단 검색" data-bind="q" data-live="1" value="${esc(S.q)}"><kbd>/</kbd>
         ${hits.length || thits.length ? `<div class="gs-res">${thits.map(x => `<button data-a="gs-team" data-v="${x.tid}">${A().mark(x.tid, 20, x.abbr)}<span>${esc(x.name)}</span><span class="note">구단</span></button>`).join('')}${hits.map(p => `<button data-a="gs-player" data-id="${p.id}">${UI.person(p.id, { kind: 'player', tid: p.tid, size: 22 })}<span>${esc(p.name)}</span><span class="note">${esc(p.pos || '')} · ${p.tid ? esc(UI.abbr(p.tid)) : p.status === 'fa' ? 'FA' : p.status === 'prospect' ? '유망주' : ''}</span></button>`).join('')}</div>` : ''}</div>
       <div class="tools">
-        <button class="iconbtn" data-a="nav" data-v="season" title="일정·순위" aria-label="일정·순위">${A().icon('calendar')}</button>
-        <button class="iconbtn" data-a="nav" data-v="mail" title="수신함" aria-label="수신함">${A().icon('mail')}${unread ? `<span class="dot">${unread > 99 ? '99+' : unread}</span>` : ''}</button>
-        <button class="iconbtn" data-a="nav" data-v="roster" title="로스터" aria-label="로스터">${A().icon('users')}</button>
-        <button class="iconbtn" data-a="theme" title="밝게·어둡게" aria-label="테마 전환">${A().icon(isDark() ? 'sun' : 'moon')}</button>
-        <button class="iconbtn" data-a="nav" data-v="settings" title="저장·설정" aria-label="저장·설정">${A().icon('gear')}</button>
+        ${C.iconBtn(A().icon('calendar'), 'nav', { v: 'season' }, { title: '일정·순위', label: '일정·순위' })}
+        ${C.iconBtn(A().icon('mail'), 'nav', { v: 'mail' }, { title: '수신함', label: '수신함', badge: unread })}
+        ${C.iconBtn(A().icon('users'), 'nav', { v: 'roster' }, { title: '로스터', label: '로스터' })}
+        ${C.iconBtn(A().icon(isDark() ? 'sun' : 'moon'), 'theme', {}, { title: '밝게·어둡게', label: '테마 전환' })}
+        ${C.iconBtn(A().icon('gear'), 'nav', { v: 'settings' }, { title: '저장·설정', label: '저장·설정' })}
       </div>
       <div class="when"><div class="w-d">${esc(UI.date())}</div><div class="w-p">${esc(G.Game.PHASE_KO[W.phase] || W.phase)}${W.phase === 'freeagency' ? ` D${W.faDay}` : ''} · ${UI.record(W.userTid)}</div></div>
       <div class="adv">${S.busy ? `<button class="advbtn stop" data-a="stop">${A().icon('x', 16)}<span><b>중지</b><small>${esc(S.busy)}</small></span></button>` : cm ? `<button class="advbtn" data-a="adv" data-k="${cm.k}"><span><b>${cm.nav ? esc(cm.label) : '진행하기'}</b><small>${esc(cm.nav ? '해당 화면으로' : cm.label + (cm.sub ? ' · ' + cm.sub.split(' · ')[0] : ''))}</small></span>${A().icon('forward', 18)}</button><button class="advmore" data-a="adv-menu" aria-label="진행 방식 선택" aria-expanded="${S.advMenu}">${A().icon('chevron', 16)}</button>` : ''}

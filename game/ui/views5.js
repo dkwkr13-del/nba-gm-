@@ -103,7 +103,7 @@
     return `${UI.head('경기 센터', '우리 경기의 점수 흐름과 주요 장면. 정규시즌 경기는 직접 지휘할 수 있습니다(작전 타임·전술 변경).')}
       ${todayCard}
       ${sel ? gameReport(w, sel) : '<section class="panel"><p class="note">이번 시즌 치른 경기가 없습니다.</p></section>'}
-      ${mine.length ? `${C.panel(`이번 시즌 우리 경기`, `<div class="gclist">${mine.slice().reverse().slice(0, 40).map(g => { const us = g.home === w.userTid ? 0 : 1, my = us ? g.as : g.hs, op = us ? g.hs : g.as, opp = us ? g.home : g.away; return `<button class="gci ${sel && sel.gid === g.gid ? 'on' : ''}" data-a="gc-sel" data-gid="${g.gid}">${art().mark(opp, 22, UI.abbr(opp))}<span>${us ? '@' : 'vs'} ${esc(UI.abbr(opp))}</span><b class="${my > op ? 'ok' : 'err'}">${my > op ? 'W' : 'L'} ${my}-${op}</b>${g.flow ? '<span class="chip info">중계</span>' : ''}${g.live ? '<span class="chip warn">지휘</span>' : ''}${g.playoffs ? '<span class="chip">PO</span>' : ''}</button>`; }).join('')}</div>`, { note: `최근 12경기는 중계 기록 보관` })}` : ''}`;
+      ${mine.length ? `${C.panel(`이번 시즌 우리 경기`, `<div class="gclist">${mine.slice().reverse().slice(0, 40).map(g => { const us = g.home === w.userTid ? 0 : 1, my = us ? g.as : g.hs, op = us ? g.hs : g.as, opp = us ? g.home : g.away; return `<button class="gci ${sel && sel.gid === g.gid ? 'on' : ''}" data-a="gc-sel" data-gid="${g.gid}">${art().mark(opp, 22, UI.abbr(opp))}<span>${us ? '@' : 'vs'} ${esc(UI.abbr(opp))}</span><b class="${my > op ? 'ok' : 'err'}">${my > op ? 'W' : 'L'} ${my}-${op}</b>${g.flow ? C.chip('중계', 'info') : ''}${g.live ? C.chip('지휘', 'warn') : ''}${g.playoffs ? C.chip('PO') : ''}</button>`; }).join('')}</div>`, { note: `최근 12경기는 중계 기록 보관` })}` : ''}`;
   };
   function gameReport(w, g) {
     const us = g.home === w.userTid ? 0 : 1;
@@ -118,7 +118,7 @@
   }
   function benchCtl(L, st) {
     const rs = L.game.roster(L.us), tid = L.us ? L.sched.away : L.sched.home;
-    const status = x => x.out === 'inj' ? '<span class="chip bad">부상</span>' : x.out === 'foul' ? '<span class="chip bad">퇴장</span>' : x.on ? '<span class="chip good">코트</span>' : '<span class="chip">벤치</span>';
+    const status = x => x.out === 'inj' ? C.chip('부상', 'bad') : x.out === 'foul' ? C.chip('퇴장', 'bad') : x.on ? C.chip('코트', 'good') : C.chip('벤치');
     return `<div class="tw"><table class="lvr"><thead><tr><th>선수</th><th></th><th class="n">분</th><th class="n">득점</th><th class="n">리·어</th><th class="n">파울</th><th>체력</th><th>지시</th></tr></thead><tbody>${rs.map(x => `<tr class="${x.on ? 'on' : ''}">
       <td class="name"><span class="lvn">${UI.person(x.pid, { kind: 'player', tid, size: 24 })}${esc(x.name)}</span></td><td>${status(x)}</td><td class="n">${x.min}</td><td class="n">${x.pts}</td><td class="n">${x.reb}·${x.ast}</td>
       <td class="n">${x.pf}${x.trouble ? ' <span class="chip warn" title="이 쿼터 기준 파울 트러블 — 자동이면 감독이 벤치로 뺍니다">!</span>' : ''}</td>
@@ -139,7 +139,7 @@
           <label class="f inl">속도<select data-a-change="lv-speed">${[['800', '느림'], ['450', '보통'], ['150', '빠름']].map(([v, l]) => `<option value="${v}" ${String(S.liveSpeed || 450) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
           <span class="spacer"></span>
           <label class="f inl">전술<select id="lvPlan"><option value="">유지 (${esc(plan ? L.game.PLANS[plan] : '기본 전술')})</option>${Object.entries(L.game.PLANS).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select></label>
-          <button class="btn" data-a="lv-to" ${st.timeouts[us] <= 0 ? 'disabled' : ''}>작전 타임 (${st.timeouts[us]})</button></div>
+          ${C.btn(`작전 타임 (${st.timeouts[us]})`, 'lv-to', {}, { disabled: st.timeouts[us] <= 0 })}</div>
         ${benchLine(w, L)}
         ${UI.flowChart(st.flow, h, a, us, { until: Math.max(t, 1) })}
         <div class="lvgrid"><div><h4>우리 선수단 <span class="note">자동 = 감독 판단 · 고정 = 코트 유지 · 휴식 = 벤치 대기</span></h4>${benchCtl(L, st)}</div>
@@ -162,7 +162,7 @@
   UI.coachContract = w => {
     const k = G.Bench.contract(w), yl = G.Bench.yearsLeft(w), b = G.Bench.box(w), tried = b.extTried === w.season;
     return `<div class="kpis"><div class="kpi"><div class="k">연봉</div><div class="v">${G.util.fmtM(k.salary)}</div><div class="note">${k.salary > 4e6 ? `운영비 초과분 ${G.util.fmtM(k.salary - 4e6)}/시즌` : '기본 운영비 안'}</div></div><div class="kpi"><div class="k">계약</div><div class="v">${G.util.seasonLabel(k.exp)}까지</div><div class="note">남은 ${yl}시즌</div></div><div class="kpi"><div class="k">경질 위약금</div><div class="v">${G.util.fmtM(G.Bench.buyout(w))}</div><div class="note">잔여 연봉의 75%</div></div></div>
-      <div class="row">${yl <= 2 ? `<button class="btn" data-a="coach-extend" ${tried ? 'disabled' : ''}>3년 연장 제안${tried ? ' (이번 시즌 완료)' : ` · 수락 가능성 ${Math.round(G.Bench.extendChance(w) * 100)}%`}</button>` : '<span class="note">연장 협상은 계약이 2시즌 이하 남았을 때 가능합니다.</span>'}</div>`;
+      <div class="row">${yl <= 2 ? `${C.btn(`3년 연장 제안${tried ? ' (이번 시즌 완료)' : ` · 수락 가능성 ${Math.round(G.Bench.extendChance(w) * 100)}%`}`, 'coach-extend', {}, { disabled: tried })}` : '<span class="note">연장 협상은 계약이 2시즌 이하 남았을 때 가능합니다.</span>'}</div>`;
   };
 
   // ---------------- Home dashboard blocks
@@ -272,7 +272,7 @@
     const season = seasons.includes(S.awSeason) ? S.awSeason : seasons[seasons.length - 1];
     const A = H.awards.find(a => a.season === season);
     const R = S.awRev && S.awRev.season === season && w.gm.ceremonySeen !== season ? S.awRev : null, ord = R ? revealOrder(A) : [];
-    const stage = R ? (() => { const last = R.n ? ord[R.n - 1] : null, c = last && AW_CARDS.find(x => x[0] === last), win = c && A.list.find(x => x.award === c[1]); return `<section class="panel stage"><div class="stage-h"><div><div class="awc-k">${G.util.seasonLabel(season)} 시상식 · ${R.n}/${ord.length}</div><h2>${win ? `${esc(c[2])} — ${esc(win.name)} (${esc(UI.abbr(win.tid))})` : '곧 첫 번째 상이 발표됩니다'}</h2>${win && win.tid === w.userTid ? '<span class="chip good">우리 구단 수상!</span>' : ''}</div><div class="row">${C.btn(`${R.n < ord.length - 1 ? '다음 상 발표' : R.n === ord.length - 1 ? 'MVP 발표' : '시상식 마치기'}`, 'aw-next', {}, { variant: 'pri' })}${C.btn(`모두 공개`, 'aw-all')}</div></div></section>`; })() : '';
+    const stage = R ? (() => { const last = R.n ? ord[R.n - 1] : null, c = last && AW_CARDS.find(x => x[0] === last), win = c && A.list.find(x => x.award === c[1]); return `<section class="panel stage"><div class="stage-h"><div><div class="awc-k">${G.util.seasonLabel(season)} 시상식 · ${R.n}/${ord.length}</div><h2>${win ? `${esc(c[2])} — ${esc(win.name)} (${esc(UI.abbr(win.tid))})` : '곧 첫 번째 상이 발표됩니다'}</h2>${win && win.tid === w.userTid ? C.chip('우리 구단 수상!', 'good') : ''}</div><div class="row">${C.btn(`${R.n < ord.length - 1 ? '다음 상 발표' : R.n === ord.length - 1 ? 'MVP 발표' : '시상식 마치기'}`, 'aw-next', {}, { variant: 'pri' })}${C.btn(`모두 공개`, 'aw-all')}</div></div></section>`; })() : '';
     const sel = `<label class="f inl">시즌<select data-a-change="aw-season">${seasons.slice().reverse().map(s => `<option value="${s}" ${s === season ? 'selected' : ''}>${G.util.seasonLabel(s)}</option>`).join('')}</select></label>`;
     const cards = AW_CARDS.map(([k, a, sub]) => awardCard(w, A, k, a, sub)).join('');
     const fm = A.list.find(x => x.award === '파이널 MVP'), sc = A.list.find(x => x.award === '득점왕');
@@ -354,7 +354,7 @@
     const RG = po ? R.REAL_GAME_P : R.REAL_GAME;
     const bar = scope === 'game' && real && RG[cur] ? `<p class="note">실제 NBA ${po ? '플레이오프 ' : ''}한 경기 최고 기록: ${esc(RG[cur][0])} ${RG[cur][1]} (${G.util.seasonLabel(RG[cur][2])}) — 이 기록을 넘기면 신기록 뉴스가 나옵니다.</p>` : '';
     const who = r => r.pid && w.players[r.pid] ? UI.pname(w.players[r.pid]) : esc(r.name);
-    const tag = r => r.legend ? '<span class="chip">은퇴 레전드</span>' : r.active ? `${C.chip(`현역${r.tid ? ' · ' + esc(UI.abbr(r.tid)) : ''}`, r.tid === w.userTid ? 'good' : '')}` : '<span class="chip">은퇴</span>';
+    const tag = r => r.legend ? C.chip('은퇴 레전드') : r.active ? `${C.chip(`현역${r.tid ? ' · ' + esc(UI.abbr(r.tid)) : ''}`, r.tid === w.userTid ? 'good' : '')}` : C.chip('은퇴');
     const table = rows.length ? `<div class="tw"><table class="rec"><thead><tr><th class="n">#</th><th>선수</th><th></th>${scope !== 'career' ? '<th>시즌</th>' : ''}${scope === 'game' ? '<th>상대</th>' : ''}<th class="n">${esc(R.STATS[cur].ko)}</th></tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.tid === w.userTid && r.active ? 'mine' : ''}"><td class="n">${i + 1}</td><td class="name">${who(r)}</td><td>${tag(r)}</td>${scope !== 'career' ? `<td>${r.season ? G.util.seasonLabel(r.season) : '—'}</td>` : ''}${scope === 'game' ? `<td>${r.opp ? 'vs ' + esc(UI.abbr(r.opp)) : '—'}</td>` : ''}<td class="n"><b>${r.val.toLocaleString()}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="note">아직 기록이 없습니다. 경기가 진행되면 채워집니다.</p>';
     const recent = w.news.filter(n => n.tag === 'record').slice(0, 8);
     return `${head}<section class="panel"><div class="row wrap">${C.seg(scopes, scope, 'rec-scope')}${toggle}<div class="seg">${stats.map(([k, v]) => `<button class="${cur === k ? 'on' : ''}" data-a="rec-stat" data-v="${k}">${esc(v.ko)}</button>`).join('')}</div></div>${bar}${table}</section>

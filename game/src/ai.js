@@ -60,6 +60,7 @@
     if (G.Market) G.Market.daily(world);
     if (G.People) G.People.daily(world);
     if (G.TradeStory) G.TradeStory.daily(world);
+    if (G.Talk) G.Talk.daily(world); // v0.82: stale talks expire, promises fall due
     if (G.Contracts) G.Contracts.daily(world);
     if (G.Waivers) G.Waivers.daily(world);
     if (G.CBATalks) G.CBATalks.daily(world);

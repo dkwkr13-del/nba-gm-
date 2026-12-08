@@ -26,7 +26,7 @@
   function open(w, s) { s.id = `TK${w.season}-${box(w).length + 1}-${w.day}`; s.season = w.season; s.day = w.day; s.phase = w.phase; s.lines = []; s.used = []; s.status = 'open'; box(w).push(s); if (box(w).length > 40) box(w).splice(0, box(w).length - 40); return s; }
   function get(w, id) { return box(w).find(s => s.id === id); }
   function close(w, s, outcome) { s.status = 'closed'; s.outcome = outcome || s.outcome || 'ended'; ledger(w, 'talk', { id: s.id, kind: s.kind, outcome: s.outcome, used: s.used }); if (w.decisions) w.decisions.push({ season: w.season, day: w.day, kind: 'talk', text: `${s.title} — ${s.used.map(k => (s.labels || {})[k] || k).join(' → ') || '대화 없음'} (${OUT_KO[s.outcome] || s.outcome})` }); }
-  const OUT_KO = { agreed: '합의', ended: '종료', walked: '결렬', counter: '요구안 검토', noted: '반영' };
+  const OUT_KO = { agreed: '합의', ended: '종료', walked: '결렬', counter: '요구안 검토', noted: '반영', expired: '시간 초과' };
 
   // ================= trade call =================
   function rejecter(w, t) { return t.teams.find(x => x !== w.userTid && t.responses[x] === 'reject'); }
@@ -290,8 +290,144 @@
     moodAdd(p, 0); add(s, 'them', '"…네."'); return { obs: '별 반응이 없었다' };
   }
 
-  const SAY = { trade: sayTrade, agent: sayAgent, offer: sayOffer, player: sayPlayer };
-  function options(w, s) { return s.kind === 'trade' ? tradeOptions(w, s) : s.kind === 'agent' ? agentOptions(w, s) : s.kind === 'offer' ? offerOptions(w, s) : playerOptions(w, s); }
+  // ================= coach & owner meetings, promises (v0.82) =================
+  // Sit-downs with our own head coach and owner. One every 30 days each (time is a resource, N07). Effects go through
+  // engine state that already matters: coach relation (chemistry, letters, extension talks), the coach's hands-off pact,
+  // the owner's budget and win target (season review) and owner trust. Promises are stored and checked by the engine —
+  // the coach's at the trade deadline, the owner's at season end — and the next meeting brings the result back up (N08).
+  const CO = { cool: 30, plan: 1, back: 6, pressOk: -4, pressSoft: -2, pressEgo: -8, egoHi: 65, promise: 2, kept: 8, broken: -12,
+    oKept: 4, oBroken: -6, budgetUp: 0.05, budgetTrust: 55, budgetNo: -1, patienceMin: 0.55, patienceWins: 3, patienceNo: -2, expire: 2 }; // design values
+  const COACH_KO = { plan: '로테이션 구상을 듣고 싶습니다', back: '경기 운영은 감독님께 맡기겠습니다', press: '지금 성적으로는 곤란합니다', promise: '마감 전에 전력을 보강해 드리겠습니다', bye: '오늘은 여기까지 하죠' };
+  const COACH_HINT = { plan: '감독이 누구를 믿고 어떻게 운영하려는지 듣는다', back: '직접 지휘를 줄이겠다고 약속한다 — 경기 중 지시가 잦으면 약속을 어긴 셈이 된다', press: '성적에 대한 압박을 전한다', promise: '트레이드 마감까지 로테이션급 선수를 데려오겠다고 약속한다', bye: '면담을 끝낸다' };
+  const OWNER_KO = { goals: '올해 기대치를 다시 확인하고 싶습니다', budget: '예산을 조금 더 늘려 주십시오', patience: '팀을 만드는 데 시간이 더 필요합니다', promise: '올 시즌 플레이오프에 진출하겠습니다', bye: '보고는 여기까지입니다' };
+  const OWNER_HINT = { goals: '구단주가 이번 시즌 무엇을 기대하는지 듣는다', budget: '연봉 예산 한도를 올려 달라고 요청한다', patience: '승리 목표를 낮춰 달라고 요청한다', promise: '플레이오프 진출을 약속한다 — 시즌이 끝나면 지켰는지 평가받는다', bye: '보고를 마친다' };
+  const coachWord = v => v >= 70 ? '굳건함' : v >= 50 ? '원만함' : v >= 35 ? '삐걱거림' : '갈등';
+  const trustWord = v => v >= 70 ? '두터운 신뢰' : v >= 50 ? '지켜보는 중' : v >= 35 ? '의구심' : '불신';
+  function coachOfW(w) { const t = team(w, w.userTid); return t.coachId ? w.coaches[t.coachId] : null; }
+  function promises(w) { return (w.gm.promises = w.gm.promises || []); }
+  function cooldown(w, kind) { const L = (w.gm.talkLast || {})[kind]; return L && L.season === w.season && w.day - L.day < CO.cool ? CO.cool - (w.day - L.day) : 0; }
+  function stamp(w, kind) { (w.gm.talkLast = w.gm.talkLast || {})[kind] = { season: w.season, day: w.day }; }
+  function openPromise(w, to) { return promises(w).find(x => x.to === to && x.status === 'open'); }
+  // the other side remembers: a settled promise not yet talked about opens the next meeting
+  function recall(w, s, to, by) {
+    const x = promises(w).filter(q => q.to === to && q.status !== 'open' && !q.recalled).slice(-1)[0]; if (!x) return;
+    x.recalled = s.id;
+    add(s, 'them', x.status === 'kept' ? (to === 'coach' ? '"보강해 주신 거, 선수들도 다 압니다. 약속 지켜 주셔서 고맙습니다."' : '"플레이오프 약속, 지켰더군. 그런 단장이 좋아."')
+      : (to === 'coach' ? '"지난번에 보강해 주신다고 하셨죠. 결국 없었습니다. 이번 말씀은 얼마나 믿어야 합니까?"' : '"작년에 플레이오프를 약속했지. 기억하나?"'), by ? { by } : undefined);
+  }
+  function rotation8(w, tid) { return (w.teamRoster[tid] || []).map(id => w.players[id]).filter(Boolean).map(p => G.Players.ovrOf(p.attrs)).sort((a, b) => b - a)[7] || 0; }
+  function coachTalk(w) {
+    const c = coachOfW(w); if (!c) return { ok: false, error: '지금은 감독이 없습니다.' };
+    if (box(w).some(s => s.kind === 'coach' && s.status === 'open')) return { ok: false, error: '이미 진행 중인 면담이 있습니다.' };
+    const cd = cooldown(w, 'coach'); if (cd) return { ok: false, error: `감독과는 얼마 전에 면담했습니다. ${cd}일 뒤에 다시 부를 수 있습니다.` };
+    const b = G.Bench.box(w); stamp(w, 'coach');
+    const s = open(w, { kind: 'coach', tid: w.userTid, title: `${c.name} 감독 면담`, who: `${c.name} 감독`, labels: COACH_KO, relStart: b.rel });
+    recall(w, s, 'coach');
+    add(s, 'them', b.rel >= 65 ? '"마침 드릴 말씀이 있었습니다."' : b.rel >= 45 ? '"무슨 일로 부르셨습니까?"' : '"…또 무슨 말씀을 하시려고요."');
+    add(s, 'sys', `감독과의 분위기: ${coachWord(b.rel)}`, { dbg: `관계 ${b.rel}` });
+    return { ok: true, talk: s };
+  }
+  function coachOptions(w, s) {
+    if (s.status !== 'open') return [];
+    const reg = w.phase === 'regular' && w.day < w.calendar.tradeDeadline;
+    return Object.keys(COACH_KO).filter(k => !s.used.includes(k) && (k !== 'promise' || (reg && !openPromise(w, 'coach')))).map(k => ({ key: k, label: COACH_KO[k], hint: COACH_HINT[k], end: k === 'bye' }));
+  }
+  function relAdd(w, d) { const b = G.Bench.box(w); b.rel = clamp(b.rel + d, 0, 100); return b.rel; }
+  function sayCoach(w, s, key) {
+    const c = coachOfW(w), b = G.Bench.box(w), t = team(w, w.userTid);
+    add(s, 'me', `"${COACH_KO[key]}."`);
+    if (key === 'bye') { add(s, 'them', '"알겠습니다."'); close(w, s, 'ended'); return null; }
+    if (key === 'plan') {
+      relAdd(w, CO.plan);
+      const who = c.youthTrust >= 0.6 ? '젊은 선수들에게 기회를 더 줄 생각입니다' : c.vetTrust >= 0.6 ? '경험 많은 선수들 위주로 가겠습니다' : '그날 몸 상태가 좋은 선수를 쓰겠습니다';
+      const how = c.pace >= 0.6 ? '빠르게 치고 나가는 농구' : c.pace <= 0.35 ? '천천히 세트 플레이로 푸는 농구' : '상황에 맞춰 템포를 바꾸는 농구';
+      const sh = c.threeBias >= 0.55 ? ', 3점은 과감하게 던지게 할 겁니다' : c.threeBias <= 0.25 ? ', 3점보다는 안쪽을 공략하겠습니다' : '';
+      add(s, 'them', `"${who}. ${how}${sh}."`);
+      return { obs: '감독의 구상을 들었다', dbg: `관계 +${CO.plan}` };
+    }
+    if (key === 'back') {
+      if (b.handsOff && b.handsOff.season === w.season) { add(s, 'them', '"이미 그렇게 말씀하셨죠. 지켜 주시면 됩니다."'); return { obs: '이미 한 약속이었다' }; }
+      b.handsOff = { season: w.season }; relAdd(w, CO.back);
+      add(s, 'them', '"고맙습니다. 결과로 보답하겠습니다."');
+      return { obs: '감독이 반겼다', dbg: `관계 +${CO.back} · 직접 지휘 자제 약속(이번 시즌)` };
+    }
+    if (key === 'press') {
+      const st = w.standingsCache[w.userTid] || { w: 0, l: 0 }, gp = st.w + st.l, pace = gp ? st.w / gp * 82 : null, goal = t.goals ? t.goals.wins : 41;
+      if (pace != null && pace >= goal) { relAdd(w, CO.pressOk); add(s, 'them', '"목표 페이스는 지키고 있습니다. 무엇이 문제라는 겁니까?"'); return { obs: '납득하지 못했다', dbg: `관계 ${CO.pressOk}` }; }
+      if ((c.ego || 50) >= CO.egoHi) { relAdd(w, CO.pressEgo); add(s, 'them', '"선수 구성은 누가 했습니까? 저한테만 책임을 물으시면 곤란합니다."'); return { obs: '불쾌한 기색이 역력했다', dbg: `관계 ${CO.pressEgo}` }; }
+      relAdd(w, CO.pressSoft); add(s, 'them', '"…알고 있습니다. 더 다그치겠습니다."'); return { obs: '고개를 숙였다', dbg: `관계 ${CO.pressSoft}` };
+    }
+    // promise: a rotation-level player by the deadline
+    const pr = { id: `PR${w.season}-${promises(w).length + 1}`, to: 'coach', kind: 'reinforce', text: '트레이드 마감 전 로테이션급 선수 영입', season: w.season, day: w.day, due: w.calendar.tradeDeadline, bar: rotation8(w, w.userTid), had: (w.teamRoster[w.userTid] || []).slice(), status: 'open', talk: s.id };
+    promises(w).push(pr); relAdd(w, CO.promise);
+    add(s, 'them', b.rel >= 50 ? '"기대하겠습니다. 선수들한테도 그렇게 말해 두죠."' : '"말씀은 고맙습니다. 행동으로 보여 주시죠."');
+    return { obs: '약속을 받아 적었다', dbg: `관계 +${CO.promise} · 마감 ${pr.due}일` };
+  }
+  function ownerTalk(w) {
+    const t = team(w, w.userTid), o = t.owner; if (!o) return { ok: false, error: '구단주 정보가 없습니다.' };
+    if (box(w).some(s => s.kind === 'owner' && s.status === 'open')) return { ok: false, error: '이미 진행 중인 보고가 있습니다.' };
+    const cd = cooldown(w, 'owner'); if (cd) return { ok: false, error: `구단주에게는 얼마 전에 보고했습니다. ${cd}일 뒤에 다시 만날 수 있습니다.` };
+    stamp(w, 'owner');
+    const s = open(w, { kind: 'owner', tid: w.userTid, title: `${o.name} 구단주 보고`, who: `${o.name} 구단주`, labels: OWNER_KO, trustStart: w.gm.ownerTrust });
+    recall(w, s, 'owner');
+    const tr = w.gm.ownerTrust;
+    add(s, 'them', tr >= 65 ? '"좋아, 들어 보지."' : tr >= 45 ? '"시간이 많지 않네. 용건만."' : '"자네 얘기를 들어 줄 이유가 점점 줄고 있어."');
+    add(s, 'sys', `구단주의 신뢰: ${trustWord(tr)}`, { dbg: `신뢰 ${tr}` });
+    return { ok: true, talk: s };
+  }
+  function ownerOptions(w, s) {
+    if (s.status !== 'open') return [];
+    return Object.keys(OWNER_KO).filter(k => !s.used.includes(k) && (k !== 'promise' || (w.phase === 'regular' && !openPromise(w, 'owner')))).map(k => ({ key: k, label: OWNER_KO[k], hint: OWNER_HINT[k], end: k === 'bye' }));
+  }
+  function trustAdd(w, d) { w.gm.ownerTrust = clamp(w.gm.ownerTrust + d, 0, 100); }
+  function sayOwner(w, s, key) {
+    const t = team(w, w.userTid), o = t.owner, g = t.goals || {};
+    add(s, 'me', `"${OWNER_KO[key]}."`);
+    if (key === 'bye') { add(s, 'them', '"수고했네."'); close(w, s, 'ended'); return null; }
+    if (key === 'goals') {
+      add(s, 'them', `"${g.text || '좋은 성적'}. 적어도 ${g.wins}승은 해 줘야지.${g.playoffs ? ' 플레이오프는 기본이고.' : ''}${o.taxTolerance < 0.35 ? ' 그리고 사치세는 안 되네.' : ''}"`);
+      return { obs: '구단주의 기대를 들었다' };
+    }
+    if (key === 'budget') {
+      if (g.budgetUp === w.season) { add(s, 'them', '"이번 시즌엔 이미 올려 줬잖나."'); return { obs: '이미 들어준 부탁이었다' }; }
+      if (w.gm.ownerTrust >= CO.budgetTrust && o.taxTolerance >= 0.5 && o.wealth >= 0.5) { g.budget = Math.round(g.budget * (1 + CO.budgetUp)); g.budgetUp = w.season; add(s, 'them', '"좋아, 이번 한 번만이야. 결과로 보여 주게."'); return { obs: '예산 한도를 올려 주었다', dbg: `예산 +${CO.budgetUp * 100}%` }; }
+      trustAdd(w, CO.budgetNo); add(s, 'them', o.wealth < 0.5 ? '"돈이 땅에서 솟는 줄 아나."' : '"지금 쓰는 돈으로 결과부터 내게."'); return { obs: '단호히 거절했다', dbg: `신뢰 ${CO.budgetNo}` };
+    }
+    if (key === 'patience') {
+      if (g.relaxed === w.season) { add(s, 'them', '"그 얘기는 이미 했네."'); return { obs: '이미 들어준 부탁이었다' }; }
+      if (o.patience >= CO.patienceMin) { g.wins = g.wins - CO.patienceWins; g.relaxed = w.season; add(s, 'them', '"좋아. 대신 방향은 분명해야 하네."'); return { obs: '기대치를 낮춰 주었다', dbg: `목표 승수 −${CO.patienceWins}` }; }
+      trustAdd(w, CO.patienceNo); add(s, 'them', '"시간? 팬들은 기다려 주지 않아."'); return { obs: '인내심이 없어 보였다', dbg: `신뢰 ${CO.patienceNo}` };
+    }
+    const pr = { id: `PR${w.season}-${promises(w).length + 1}`, to: 'owner', kind: 'playoffs', text: '올 시즌 플레이오프 진출', season: w.season, day: w.day, due: 'season-end', status: 'open', talk: s.id };
+    promises(w).push(pr);
+    add(s, 'them', '"말했네. 시즌이 끝나면 기억하겠네."');
+    return { obs: '구단주가 그 말을 기억해 두었다', dbg: `지키면 신뢰 +${CO.oKept} / 못 지키면 ${CO.oBroken}` };
+  }
+  function settlePromise(w, x, ok, note) { x.status = ok ? 'kept' : 'broken'; x.settled = { season: w.season, day: w.day, note }; if (w.decisions) w.decisions.push({ season: w.season, day: w.day, kind: 'promise', text: `약속 ${ok ? '이행' : '불이행'}: ${x.text} (${x.to === 'coach' ? '감독' : '구단주'})` }); }
+  // engine checks (called from the daily loop and at season end)
+  function daily(w) {
+    for (const s of box(w)) if (s.status === 'open' && (s.season !== w.season || w.day - s.day >= CO.expire)) { add(s, 'sys', '답을 미루는 사이 상대가 자리를 떴습니다.'); close(w, s, 'expired'); }
+    for (const x of promises(w)) {
+      if (x.status !== 'open' || x.to !== 'coach' || x.season !== w.season || w.day < x.due) continue;
+      const got = (w.teamRoster[w.userTid] || []).filter(id => !x.had.includes(id)).map(id => w.players[id]).filter(p => p && G.Players.ovrOf(p.attrs) >= x.bar);
+      settlePromise(w, x, got.length > 0, got.length ? got.map(p => p.name).join(', ') : '영입 없음');
+      relAdd(w, got.length ? CO.kept : CO.broken);
+    }
+  }
+  function seasonEnd(w) {
+    for (const x of promises(w)) {
+      if (x.status !== 'open') continue;
+      if (x.to === 'owner' && x.season === w.season) {
+        const po = w.playoffs; let made = false; if (po) for (const r of po.rounds) for (const ser of r) if (ser.hi === w.userTid || ser.lo === w.userTid) made = true;
+        settlePromise(w, x, made, made ? '플레이오프 진출' : '플레이오프 실패'); trustAdd(w, made ? CO.oKept : CO.oBroken);
+      } else if (x.season < w.season || x.to === 'coach') { settlePromise(w, x, false, '기한 경과'); }
+    }
+    if (promises(w).length > 30) w.gm.promises = promises(w).slice(-30);
+  }
+  function talkStatus(w) { return { coach: cooldown(w, 'coach'), owner: cooldown(w, 'owner'), promises: promises(w) }; }
+
+  const SAY = { trade: sayTrade, agent: sayAgent, offer: sayOffer, player: sayPlayer, coach: sayCoach, owner: sayOwner };
+  function options(w, s) { return s.kind === 'trade' ? tradeOptions(w, s) : s.kind === 'agent' ? agentOptions(w, s) : s.kind === 'offer' ? offerOptions(w, s) : s.kind === 'coach' ? coachOptions(w, s) : s.kind === 'owner' ? ownerOptions(w, s) : playerOptions(w, s); }
   function say(w, id, key, raw) {
     const s = get(w, id); if (!s || s.status !== 'open') return { ok: false, error: '끝난 대화입니다.' };
     const opt = options(w, s).find(o => o.key === key);
@@ -313,6 +449,8 @@
     trade: { ask: /뭘|무엇|뭐가|원하|필요|어떤 (자산|조건)|조건이/, final: /마지막|최종|최선|더는 (못|안)|이 이상/, rival: /다른 (구단|팀)|경쟁|관심 (있|보)/, favor: /관계|부탁|사이|봐서|봐 ?주/, counter: /요구안|맞춰|그대로 (하|받)/, bye: /끝|다음에|그만|나중에|끊/ },
     agent: { want: /원하|중요|우선|바라/, role: /역할|주전|출전|기회|비중/, win: /우승|반지|이기|컨텐더/, loyal: /남아|충성|애정|정이|프랜차이즈/, anchor: /비싸|높|과하|시장|낮춰/, bye: /끝|서면|나중에|그만/ },
     offer: { why: /왜|이유|어째서/, more: /더|얹|추가|픽 (하나|도)|보태/, rival: /다른 (구단|팀)|경쟁/, time: /시간|기다|며칠|생각해/, bye: /끝|검토|그만|나중에/ },
+    coach: { plan: /구상|계획|로테이션|어떻게 (운영|쓸)|누구를/, back: /맡기|간섭|믿고|전권/, press: /성적|곤란|다그|분발|이기셔야|결과/, promise: /보강|데려오|영입|약속/, bye: /끝|그만|나중에|여기까지/ },
+    owner: { goals: /기대|목표|원하시|바라시/, budget: /예산|돈|연봉 (한도|총액)|지출/, patience: /시간|기다|인내|리빌딩/, promise: /플레이오프|약속/, bye: /끝|그만|여기까지|마치/ },
     player: { listen: /불만|뭐가|무슨 일|(나한테|다|편하게) 얘기해|듣고|말해 ?봐/, coach: /감독/, honest: /솔직|사정|상황|형편/, leader: /리더|베테랑|선배|주장/, tough: /프로|태도|참아|책임|불평/ },
   };
   const SECRET = /확률|몇 ?%|퍼센트|최저|마지노선|내부 (가치|평가|점수)|잠재력 (몇|수치)|숨은|진짜 (가치|능력)|오버롤|ovr/i;
@@ -341,5 +479,5 @@
     return reply(s.kind === 'player' ? '"…무슨 말씀인지 잘 모르겠어요."' : '"무슨 말씀이신지 잘 모르겠네요."', `알아듣는 말: ${opts.filter(o => !o.end).map(o => o.label).join(' · ') || '결론 선택'}`);
   }
   function talkAdj(w, p, tid) { const a = p && p.talkAdj; return a && a.season === w.season && a.tid === tid ? a.adj : 0; }
-  G.Talk = { tradeCall, agentCall, agentMode, offerCall, playerTalk, say, parse, sig, INTENTS, options, get, box, talkAdj, MAX_MOVES, T, A, O, PM };
+  G.Talk = { tradeCall, agentCall, agentMode, offerCall, playerTalk, coachTalk, ownerTalk, daily, seasonEnd, talkStatus, promises, CO, say, parse, sig, INTENTS, options, get, box, talkAdj, MAX_MOVES, T, A, O, PM };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

@@ -62,6 +62,15 @@ const HTML = 'file://' + path.resolve(process.env.SNAP_HTML || path.join(__dirna
   const modal = async (name, fn, sel = '.modal') => { await page.evaluate(fn); await page.waitForSelector(sel); await grab(name, sel); await page.evaluate(() => { const U = globalThis.NBAGM.UI; U.S.modal = null; U.S.precheck = null; U.S.approve = null; U.render(); }); };
   await modal('modal-talk', () => { const G = globalThis.NBAGM, w = G.UI.world(); let r = null; for (const p of Object.values(w.players)) { if (!p.contract) continue; r = G.Talk.agentCall(w, p.id); if (r.ok) break; }
     if (!r || !r.ok) throw new Error('no agent talk available'); G.Talk.say(w, r.talk.id, 'want'); G.UI.S.modal = () => G.UI.talkView(w, r.talk.id); G.UI.render(); });
+  if (await page.evaluate(() => !!globalThis.NBAGM.Talk.coachTalk)) {
+  await page.click('nav.side [data-a="nav"][data-v="coach"]'); await page.click('main [data-a="talk-coach"]'); await page.waitForSelector('.modal');
+  await page.evaluate(() => { const G = globalThis.NBAGM, w = G.UI.world(), s = G.Talk.box(w).slice(-1)[0]; G.Talk.say(w, s.id, 'plan'); G.Talk.say(w, s.id, 'promise'); G.UI.render(); });
+  await grab('modal-coach-talk', '.modal'); await page.keyboard.press('Escape'); await grab('coach-after-talk', 'main');
+  await page.click('nav.side [data-a="nav"][data-v="owner"]'); await page.click('main [data-a="talk-owner"]'); await page.waitForSelector('.modal');
+  await page.evaluate(() => { const G = globalThis.NBAGM, w = G.UI.world(), s = G.Talk.box(w).slice(-1)[0]; G.Talk.say(w, s.id, 'goals'); G.Talk.say(w, s.id, 'budget'); G.UI.render(); });
+  await grab('modal-owner-talk', '.modal'); await page.keyboard.press('Escape');
+  await page.click('nav.side [data-a="nav"][data-v="log"]'); await grab('log-after-talks', 'main');
+  }
   await modal('modal-share-text', () => { const U = globalThis.NBAGM.UI; U.S.modal = () => `<div class="mh"><div><h2>리그 요약</h2></div></div>`; U.render(); });
   await modal('overlay-precheck', () => { const U = globalThis.NBAGM.UI; U.S.precheck = { run: {}, items: [{ decision: true, kind: '트레이드', text: '도착한 제안에 답해야 합니다', dl: { label: '2일 남음' } }, { text: '구단주 메일이 도착했습니다' }] }; U.render(); }, '.scrim');
   await modal('overlay-approve', () => { const U = globalThis.NBAGM.UI; U.S.approve = { a: 'x', d: {}, info: { dept: '재무팀', title: '계약 결재', lines: ['연봉 <b>$5.00M</b> × 2년'], warn: '사치세선을 넘습니다.' } }; U.render(); }, '.scrim');

@@ -104,6 +104,7 @@
     for (const id in world.players) if (world.players[id].assigned) world.players[id].assigned = null; // everyone back for the off-season
     if (G.People) G.People.seasonEnd(world);
     if (G.TradeStory) G.TradeStory.seasonEnd(world);
+    if (G.Talk) G.Talk.seasonEnd(world); // v0.82: promises to the owner are judged before the owner's review
     G.History.awards(world);
     G.History.finals(world);
     G.History.finances(world);

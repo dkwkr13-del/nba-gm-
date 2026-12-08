@@ -39,15 +39,18 @@ v0.81에서 글자 크기를 23단계에서 9단계로 줄였습니다. 스타�
 | `C.kpis(items, cls?)` | KPI 줄 |
 | `C.panel(title, body, {note, tools, cls})` | 패널. 헤더에 제목, 회색 설명, 버튼 |
 | `C.seg(items, on, act, data?)` | 세그먼트 탭 |
+| `C.iconBtn(icon, act, data, {title, label, badge, cls})` | 상단 바 아이콘 버튼(알림 숫자 포함) (v0.82) |
 | `C.chip(text, tone?)` · `C.btn(label, act, data, {variant, size})` · `C.bar(pct, tone?)` · `C.callout(body, tone?)` · `C.table(head, rows)` | 칩, 버튼, 막대, 안내 상자, 표 |
 
 - tone은 `good bad warn info acc`, 버튼 variant는 `pri danger ghost`, size는 `sm big`입니다.
 - 인자는 이미 escape된 HTML입니다. 사용자 입력은 `UI.esc`를 먼저 거칩니다.
 - 화면 파일에 정적 `style="…"`를 쓰지 않습니다. 데이터로 정해지는 폭과 위치(`style="width:${v}%"`)만 허용합니다.
-- 손으로 쓴 KPI(5개), 패널(21개), 버튼(39개), 칩(72개)은 늘리지 않습니다. 이 숫자들은 상한이고, 줄이는 것만 허용합니다.
+- 손으로 쓴 KPI(5개), 패널(21개), 버튼(20개), 칩(13개)은 늘리지 않습니다. 이 숫자들은 상한이고, 줄이는 것만 허용합니다.
+
+컴포넌트 파일은 상단 바(`app.js`)보다 먼저 불러옵니다(v0.82). 그래서 상단 바도 `C`를 씁니다.
 
 ## 4. 회귀 확인: `tools/ui-snapshot.js`
-같은 시드의 리그로 화면 62개를 그립니다: 모든 메뉴와 탭, 선수 카드, 박스스코어, 장면·대화·요약 모달, 진행 전 확인·결재 오버레이, 다크 테마 4개, 모바일 2개. 화면마다 마크업과 스크린샷을 저장합니다.
+같은 시드의 리그로 화면 66개를 그립니다: 모든 메뉴와 탭, 선수 카드, 박스스코어, 장면·대화·요약 모달, 감독 면담·구단주 보고 모달과 그 뒤 화면(v0.82), 진행 전 확인·결재 오버레이, 다크 테마 4개, 모바일 2개. 화면마다 마크업과 스크린샷을 저장합니다.
 
 ```
 git show HEAD:game/dist/nba-gm.html > /tmp/head.html

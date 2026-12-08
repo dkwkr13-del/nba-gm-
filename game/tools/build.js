@@ -3,7 +3,7 @@
 const fs = require('fs'), path = require('path');
 const R = p => path.join(__dirname, '..', p);
 const engine = require(R('src/manifest.json')).map(f => fs.readFileSync(R('src/' + f), 'utf8'));
-const ui = ['art.js', 'app.js', 'components.js', 'views1.js', 'views2.js', 'views3.js', 'views4.js', 'views5.js', 'start.js'].map(f => fs.readFileSync(R('ui/' + f), 'utf8'));
+const ui = ['art.js', 'components.js', 'app.js', 'views1.js', 'views2.js', 'views3.js', 'views4.js', 'views5.js', 'start.js'].map(f => fs.readFileSync(R('ui/' + f), 'utf8'));
 const js = engine.concat(ui).join('\n;\n') + '\n;NBAGM.UI.boot();\n';
 fs.mkdirSync(R('dist'), { recursive: true });
 fs.writeFileSync(R('dist/app.js'), js);

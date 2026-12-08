@@ -3069,6 +3069,58 @@ test('Dialogue gates (v0.79): typed lines map only to supported moves; secrets/o
   return `${s.lines.length} lines; typed ${s.typed}; final → ${t.status}; restored talk matched`;
 });
 
+test('Coach & owner meetings, promises, time (v0.82, N07/N08): 30-day cooldown; talks left open expire; coach promise judged at the deadline from the real roster; owner playoff promise judged at season end; the next meeting remembers; no numbers in normal text; no RNG', () => {
+  const w = newWorld('co', 'NYK'), u = w.userTid, Tk = G.Talk, B = G.Bench;
+  startSeason(w); G.Game.advance(w, { days: 5 });
+  G.syncRng(w); const r0 = JSON.stringify(w.rngState);
+  // coach: plan + promise, then cooldown
+  const rel0 = B.box(w).rel, c = Tk.coachTalk(w); assert(c.ok, c.error);
+  assert(!Tk.coachTalk(w).ok, 'second meeting while one is open');
+  Tk.say(w, c.talk.id, 'plan'); Tk.say(w, c.talk.id, 'promise');
+  const pr = Tk.promises(w).find(x => x.to === 'coach'); assert(pr && pr.status === 'open' && pr.due === w.calendar.tradeDeadline, 'coach promise not stored');
+  Tk.say(w, c.talk.id, 'bye'); assert(c.talk.status === 'closed', 'talk not closed');
+  const again = Tk.coachTalk(w); assert(!again.ok && /일 뒤/.test(again.error), 'no cooldown');
+  // N07: an owner meeting left open expires after the design window
+  const o = Tk.ownerTalk(w); assert(o.ok, o.error); Tk.say(w, o.talk.id, 'goals');
+  G.syncRng(w); const rA = JSON.stringify(w.rngState); assert(rA === r0, 'talks drew from the RNG');
+  G.Game.advance(w, { days: Tk.CO.expire + 1 }); assert(o.talk.status === 'closed' && o.talk.outcome === 'expired', `open talk did not expire (${o.talk.status}/${o.talk.outcome})`);
+  // N08 coach: nobody brought in by the deadline → broken, relation drops, next meeting brings it up
+  for (const t of Object.values(w.trades)) if (t.status === 'awaiting-user') t.status = 'void';
+  const relBefore = B.box(w).rel;
+  while (w.day <= w.calendar.tradeDeadline && w.phase === 'regular') { G.Game.advance(w, { days: 5 }); for (const id of (w.teamRoster[u] || [])) { /* keep roster: no user moves */ } }
+  const got = (w.teamRoster[u] || []).filter(id => !pr.had.includes(id)).map(id => w.players[id]).filter(p => G.Players.ovrOf(p.attrs) >= pr.bar);
+  assert(pr.status === (got.length ? 'kept' : 'broken'), `coach promise ${pr.status} but roster says ${got.length ? 'kept' : 'broken'}`);
+  const c2 = Tk.coachTalk(w); assert(c2.ok, c2.error); assert(c2.talk.lines[0].who === 'them' && (pr.status === 'broken' ? /결국 없었습니다/ : /고맙습니다/).test(c2.talk.lines[0].text), 'next meeting does not remember the promise');
+  assert(pr.recalled === c2.talk.id, 'recall not recorded'); Tk.say(w, c2.talk.id, 'bye');
+  // N08 owner: promise playoffs, judged at season end against the real bracket
+  const o2 = Tk.ownerTalk(w); assert(o2.ok, o2.error); Tk.say(w, o2.talk.id, 'promise'); Tk.say(w, o2.talk.id, 'bye');
+  const op = Tk.promises(w).find(x => x.to === 'owner'); assert(op && op.status === 'open', 'owner promise not stored');
+  let g = 0; while (w.phase !== 'draft' && g++ < 400) G.Game.advance(w, { until: 'playoffs-end' });
+  let made = false; for (const r of (w.playoffs ? w.playoffs.rounds : [])) for (const ser of r) if (ser.hi === u || ser.lo === u) made = true;
+  assert(op.status === (made ? 'kept' : 'broken'), `owner promise ${op.status}, playoffs ${made}`);
+  // N11: no relation/trust numbers in what the user reads
+  for (const x of Tk.box(w)) for (const l of x.lines) { const txt = l.text + ' ' + (l.eff || ''); assert(!/관계\s?[+−-]?\d|신뢰도?\s?[+−-]?\d|\d+(\.\d+)?%/.test(txt), 'number leaked: ' + txt); }
+  return `coach rel ${rel0} → … ; coach promise ${pr.status} (${pr.settled.note}); owner promise ${op.status}; expired talk ok`;
+});
+
+test('Coach promise kept (v0.82, N08): a real trade that brings a rotation-level player before the deadline keeps the promise and lifts the relation', () => {
+  const w = newWorld('ck', 'NYK'), u = w.userTid, Tk = G.Talk, T = G.Trade, B = G.Bench, ov = p => G.Players.ovrOf(p.attrs);
+  startSeason(w); G.Game.advance(w, { days: 5 });
+  const c = Tk.coachTalk(w); assert(c.ok, c.error); Tk.say(w, c.talk.id, 'promise'); Tk.say(w, c.talk.id, 'bye');
+  const pr = Tk.promises(w).find(x => x.to === 'coach');
+  const ros = tid => Object.values(w.players).filter(p => p.tid === tid && p.contract).sort((a, b) => ov(b) - ov(a));
+  let done = null;
+  for (const O of Object.keys(w.teams).filter(x => x !== u)) { for (const give of ros(u).slice(0, 3)) for (const get of ros(O).filter(p => ov(p) >= pr.bar).slice(2, 7)) {
+    if (done) break; const t = T.newTrade(w, [u, O], u); T.addAsset(w, t, u, 'player', give.id, O); T.addAsset(w, t, O, 'player', get.id, u);
+    if (!G.CBA.validateTrade(w, t).ok || !T.aiDecision(w, t, O).accept) continue;
+    if (T.proposeTrade(w, t).status !== 'agreed') continue; const f = T.finalize(w, t.id); if (f.ok) done = get; } if (done) break; }
+  assert(done, 'no executable trade for a rotation-level player');
+  const rel0 = B.box(w).rel;
+  while (w.day <= w.calendar.tradeDeadline && w.phase === 'regular') G.Game.advance(w, { days: 7 });
+  assert(pr.status === 'kept' && B.box(w).rel > rel0 - 1, `promise ${pr.status}, rel ${rel0} → ${B.box(w).rel}`);
+  return `${done.name} acquired → promise kept (${pr.settled.note})`;
+});
+
 test('Design system lint (v0.80): tokens are the only source of colour; light/dark define the same tokens; every var() used is defined; no static inline styles in views; scale ratchets', () => {
   const fs = require('fs'), path = require('path'), R = p => path.join(__dirname, '..', p);
   const T = require(R('ui/design/tokens.js'));
@@ -3087,7 +3139,7 @@ test('Design system lint (v0.80): tokens are the only source of colour; light/da
   assert(kpi <= 5 && panel <= 21, `hand-written KPI ${kpi} (≤5) / panel ${panel} (≤21) — use UI.c.kpi / UI.c.panel`);
   // v0.81: buttons and chips through UI.c; one 9-step type scale (no other font sizes in the stylesheet)
   const btn = (views.match(/<button class="btn/g) || []).length, chip = (views.match(/<span class="chip/g) || []).length;
-  assert(btn <= 39 && chip <= 72, `hand-written buttons ${btn} (≤39) / chips ${chip} (≤72) — use UI.c.btn / UI.c.chip`);
+  assert(btn <= 20 && chip <= 13, `hand-written buttons ${btn} (≤20) / chips ${chip} (≤13) — use UI.c.btn / UI.c.chip`);
   const badFs = [...css.matchAll(/font-size\s*:\s*([^;}]+)/g)].map(m => m[1].trim()).filter(v => !/^var\(--fs-(xs|sm|base|md|lg|xl|2xl|3xl|4xl)\)$/.test(v) && !/^clamp\(/.test(v) && v !== 'inherit');
   assert(!badFs.length && Object.keys(T.text).length === 9, 'font sizes outside the type scale: ' + badFs.slice(0, 5));
   return `${def.size} tokens · ${cssFiles.length} css layers · raw px ${raw} · type scale ${Object.keys(T.text).length} steps · hand-written KPI ${kpi} / panel ${panel} / button ${btn} / chip ${chip}`;

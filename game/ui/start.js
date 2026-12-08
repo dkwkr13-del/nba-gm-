@@ -101,7 +101,7 @@
         <label class="f">이름<input type="text" id="st-name" data-bind="start.gmName" data-lazy="1" value="${esc(s.gmName)}" placeholder="플레이어 GM" maxlength="16"></label></section>
         <section class="panel">${sel('gmPersonality', 'GM 성향', Pf.PERSONALITY)}${sel('gmCareer', '경력', Pf.CAREER)}${sel('ownerStyle', '구단주 성향', Pf.OWNER)}
           <p class="note">성향·경력의 효과는 처음 취임할 때 정해지고, 경기 결과 자체는 바꾸지 않습니다.</p></section></div>
-      <div class="st-nav sticky">${C.btn(`이전`, 'st-step', { v: '2' })}<button class="btn pri big" data-a="st-go">이 단장으로 시작</button></div>`;
+      <div class="st-nav sticky">${C.btn(`이전`, 'st-step', { v: '2' })}${C.btn(`이 단장으로 시작`, 'st-go', {}, { size: 'big', variant: 'pri' })}</div>`;
   }
   UI.startScreen = function () {
     const s = st(); s.step = s.step || 0;

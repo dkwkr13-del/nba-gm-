@@ -4,7 +4,7 @@
 // through UI.esc first. Class lists use the design-system names: tones good / bad / warn / info / acc.
 (function (G) {
   'use strict';
-  const UI = G.UI;
+  const UI = G.UI = G.UI || {}; // v0.82: loaded before the shell (app.js) so it can use the components too
   const cls = (...xs) => xs.filter(Boolean).join(' ');
   const attrs = o => Object.entries(o || {}).filter(([, v]) => v != null && v !== false).map(([k, v]) => ` ${k}="${v}"`).join('');
   const C = UI.c = {
@@ -23,6 +23,11 @@
     btn(label, act, data = {}, o = {}) {
       const d = Object.entries(data).filter(([, v]) => v != null).map(([k, v]) => ` data-${k}="${v}"`).join('');
       return `<button class="${cls('btn', o.size, o.variant, o.cls)}"${act ? ` data-a="${act}"` : ''}${d}${attrs(o.attrs)}${o.disabled ? ' disabled' : ''}${o.title ? ` title="${o.title}"` : ''}>${label}</button>`;
+    },
+    // Icon button in the top bar: icon HTML, action, data attributes, o.title (tooltip), o.label (aria-label), o.badge (count), o.cls
+    iconBtn(icon, act, data = {}, o = {}) {
+      const d = Object.entries(data).map(([k, v]) => ` data-${k}="${v}"`).join('');
+      return `<button class="${cls('iconbtn', o.cls)}" data-a="${act}"${d}${o.title ? ` title="${o.title}"` : ''}${o.label ? ` aria-label="${o.label}"` : ''}>${icon}${o.badge ? `<span class="dot">${o.badge > 99 ? '99+' : o.badge}</span>` : ''}</button>`;
     },
     // Segmented control: items [[value, label], …], the selected value, the action, and extra data attributes
     seg(items, on, act, data = {}) {
