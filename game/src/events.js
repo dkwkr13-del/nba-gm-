@@ -48,5 +48,32 @@
     return fired;
   }
   function upcoming(world, n = 12) { return list(world).filter(e => !e.done && e.season === world.season).slice(0, n); }
-  G.Events = { schedule, seasonStart, addReminder, cancel, runDue, upcoming, HANDLERS };
+  // v0.91 one deadline ledger (§18): every open, dated item that waits on us — trade offers and talks, our FA offers,
+  // letters awaiting a reply, open sit-downs. Expiry itself stays with each system (same timing as before, so the same seed
+  // plays the same); this is the single place that lists them in date order, and `overdue` checks none was left behind.
+  // `due` is the last day the item can still be answered (regular-season day; FA items use the FA day).
+  function deadlines(world) {
+    const u = world.userTid, out = [], S = world.season;
+    for (const t of Object.values(world.trades || {})) if (['awaiting-user', 'countered', 'agreed'].includes(t.status) && t.teams && t.teams.includes(u) && t.expires) {
+      const other = t.teams.filter(x => x !== u).map(x => (world.teams[x] || {}).abbr || x).join('·');
+      out.push({ kind: 'trade', ref: t.id, nav: 'inbox', season: t.expires.season, due: t.expires.day, label: `트레이드 ${t.status === 'agreed' ? '합의 확정' : t.status === 'countered' ? '역제안' : '제안'} — ${other}` });
+    }
+    if (world.phase === 'freeagency') for (const o of Object.values(world.offers || {})) if (o.tid === u && o.status === 'pending') {
+      const p = world.players[o.pid]; out.push({ kind: 'fa', ref: o.id, nav: 'fa', season: S, faDue: (o.faDay || 0) + 6, label: `FA 제안 응답 대기 — ${p ? p.name : o.pid}` });
+    }
+    if (G.Mail) for (const m of G.Mail.box(world).items) if (m.replies && !m.replied && m.expires) {
+      out.push({ kind: 'mail', ref: m.id, nav: 'mail', season: m.expires.season, due: m.expires.phase ? null : m.expires.day, phase: m.expires.phase || null, label: `답장 — ${m.subject}` });
+    }
+    for (const s of (world.talks || [])) if (s.status === 'open') out.push({ kind: 'talk', ref: s.id, nav: 'mail', season: s.season, due: s.day + 1, label: `면담 — ${s.title || s.who || ''}` });
+    const key = d => d.season * 1000 + (d.due != null ? d.due : d.faDue != null ? d.faDue : 999);
+    return out.sort((a, b) => key(a) - key(b));
+  }
+  // items whose answer window has passed but are still open (should always be empty after a simulated day)
+  function overdue(world) {
+    return deadlines(world).filter(d => d.season < world.season || (d.season === world.season && (
+      (d.kind === 'fa' && world.phase === 'freeagency' && (world.faDay || 0) > d.faDue + 1) ||
+      (d.phase && world.phase !== d.phase && d.kind === 'mail') ||
+      (d.due != null && d.kind !== 'fa' && world.phase === 'regular' && world.day > d.due + 1))));
+  }
+  G.Events = { deadlines, overdue, schedule, seasonStart, addReminder, cancel, runDue, upcoming, HANDLERS };
 })(globalThis.NBAGM);

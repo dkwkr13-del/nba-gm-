@@ -3293,6 +3293,22 @@ test('Role promise check (v0.90): minutes are judged on the games since the prom
   return `${p.name}: ${pr.status} (${msg.text.replace(/^.*\(/, '(')}); old-style promise → ${q.promises[0].status}`;
 });
 
+test('Deadline ledger (v0.91): every open item waiting on us is listed in date order and none is left past due', () => {
+  const w = newWorld('dl91', 'NYK'), u = w.userTid, E = G.Events;
+  startSeason(w); G.Game.advance(w, { days: 5 });
+  let t = null;
+  for (const p of Object.values(w.players).filter(p => p.tid && p.tid !== u && p.contract && p.contract.type !== 'twoway').slice(0, 80)) { const r = G.Market.ask(w, p.tid, p.id, u); if (r.ok) { t = r.trade; break; } }
+  assert(t, 'no counter-ask to test with');
+  const d = E.deadlines(w), row = d.find(x => x.ref === t.id);
+  assert(row && row.kind === 'trade' && row.due === t.expires.day, 'counter-ask missing from the ledger');
+  for (let i = 1; i < d.length; i++) assert(d[i].season * 1000 + (d[i].due != null ? d[i].due : 999) >= d[i - 1].season * 1000 + (d[i - 1].due != null ? d[i - 1].due : 999), 'ledger out of order');
+  let over = 0, mails = 0;
+  for (let i = 0; i < 20; i++) { G.Game.advance(w, { days: 3 }); over += E.overdue(w).length; mails += E.deadlines(w).filter(x => x.kind === 'mail').length; }
+  assert(t.status === 'expired' && !E.deadlines(w).some(x => x.ref === t.id), `unanswered counter-ask still open: ${t.status}`);
+  assert(!over, `${over} items left past their deadline`);
+  return `counter-ask listed (due ${G.Season.dateOf(w, row.due)}) then expired · ${mails} letter-deadline sightings over 60 days · overdue 0`;
+});
+
 test('Design system lint (v0.80): tokens are the only source of colour; light/dark define the same tokens; every var() used is defined; no static inline styles in views; scale ratchets', () => {
   const fs = require('fs'), path = require('path'), R = p => path.join(__dirname, '..', p);
   const T = require(R('ui/design/tokens.js'));

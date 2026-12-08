@@ -123,7 +123,7 @@
       <td class="name"><span class="lvn">${UI.person(x.pid, { kind: 'player', tid, size: 24 })}${esc(x.name)}</span></td><td>${status(x)}</td><td class="n">${x.min}</td><td class="n">${x.pts}</td><td class="n">${x.reb}·${x.ast}</td>
       <td class="n">${x.pf}${x.trouble ? ' <span class="chip warn" title="이 쿼터 기준 파울 트러블 — 자동이면 감독이 벤치로 뺍니다">!</span>' : ''}</td>
       <td><span class="en" title="체력 ${x.energy}"><i style="width:${x.energy}%" class="${x.energy < 70 ? 'lo' : ''}"></i></span></td>
-      <td>${x.out ? '<span class="note">—</span>' : `<div class="seg sm">${[['auto', '자동'], ['lock', '고정'], ['rest', '휴식']].map(([k, l]) => `<button class="${x.role === k ? 'on' : ''}" data-a="lv-role" data-id="${x.pid}" data-v="${k}">${l}</button>`).join('')}</div>`}</td></tr>`).join('')}</tbody></table></div>`;
+      <td>${x.out ? '<span class="note">—</span>' : `<div class="seg sm">${[['auto', '자동'], ['lock', '고정'], ['rest', '휴식']].map(([k, l]) => `<button class="${x.role === k ? 'on' : ''}" aria-pressed="${x.role === k ? 'true' : 'false'}" data-a="lv-role" data-id="${x.pid}" data-v="${k}">${l}</button>`).join('')}</div>`}</td></tr>`).join('')}</tbody></table></div>`;
   }
   function liveView(w, L) {
     const st = L.game.state(), us = L.us, h = L.sched.home, a = L.sched.away;
@@ -346,7 +346,7 @@
     const real = w.mode !== 'fictional';
     const head = UI.head('기록실', real ? '통산·단일 시즌 기록은 실제 NBA 역대 기록(Basketball-Reference, 2025-26 시즌까지, 정규시즌·플레이오프 따로)과 이 게임에서 쌓인 기록을 합친 순위입니다. 한 경기 기록은 이 게임에서 나온 기록입니다.' : '가상 리그의 역대 기록입니다. 전설적인 은퇴 선수들의 기록과 현역 선수들의 지난 커리어(게임 시작 전 생성)에 이 게임에서 쌓인 기록을 더했습니다.');
     const scopes = [['career', '통산'], ['season', po && scope !== 'chase' ? '단일 PO' : '단일 시즌'], ['game', '한 경기'], ['chase', '기록 추격']];
-    const toggle = scope === 'chase' ? '' : `<div class="seg"><button class="${po ? '' : 'on'}" data-a="rec-po" data-v="0">정규시즌</button><button class="${po ? 'on' : ''}" data-a="rec-po" data-v="1">플레이오프</button></div>`;
+    const toggle = scope === 'chase' ? '' : `<div class="seg"><button class="${po ? '' : 'on'}" aria-pressed="${po ? 'false' : 'true'}" data-a="rec-po" data-v="0">정규시즌</button><button class="${po ? 'on' : ''}" aria-pressed="${po ? 'true' : 'false'}" data-a="rec-po" data-v="1">플레이오프</button></div>`;
     if (scope === 'chase') return `${head}<section class="panel"><div class="row wrap">${C.seg(scopes, scope, 'rec-scope')}</div>${UI.chaseBoard(w)}</section>`;
     const stats = Object.entries(R.STATS).filter(([k, v]) => scope !== 'game' || v.game);
     const cur = stats.some(([k]) => k === stat) ? stat : 'pts';
@@ -357,7 +357,7 @@
     const tag = r => r.legend ? C.chip('은퇴 레전드') : r.active ? `${C.chip(`현역${r.tid ? ' · ' + esc(UI.abbr(r.tid)) : ''}`, r.tid === w.userTid ? 'good' : '')}` : C.chip('은퇴');
     const table = rows.length ? `<div class="tw"><table class="rec"><thead><tr><th class="n">#</th><th>선수</th><th></th>${scope !== 'career' ? '<th>시즌</th>' : ''}${scope === 'game' ? '<th>상대</th>' : ''}<th class="n">${esc(R.STATS[cur].ko)}</th></tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.tid === w.userTid && r.active ? 'mine' : ''}"><td class="n">${i + 1}</td><td class="name">${who(r)}</td><td>${tag(r)}</td>${scope !== 'career' ? `<td>${r.season ? G.util.seasonLabel(r.season) : '—'}</td>` : ''}${scope === 'game' ? `<td>${r.opp ? 'vs ' + esc(UI.abbr(r.opp)) : '—'}</td>` : ''}<td class="n"><b>${r.val.toLocaleString()}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="note">아직 기록이 없습니다. 경기가 진행되면 채워집니다.</p>';
     const recent = w.news.filter(n => n.tag === 'record').slice(0, 8);
-    return `${head}<section class="panel"><div class="row wrap">${C.seg(scopes, scope, 'rec-scope')}${toggle}<div class="seg">${stats.map(([k, v]) => `<button class="${cur === k ? 'on' : ''}" data-a="rec-stat" data-v="${k}">${esc(v.ko)}</button>`).join('')}</div></div>${bar}${table}</section>
+    return `${head}<section class="panel"><div class="row wrap">${C.seg(scopes, scope, 'rec-scope')}${toggle}<div class="seg">${stats.map(([k, v]) => `<button class="${cur === k ? 'on' : ''}" aria-pressed="${cur === k ? 'true' : 'false'}" data-a="rec-stat" data-v="${k}">${esc(v.ko)}</button>`).join('')}</div></div>${bar}${table}</section>
       ${recent.length ? `${C.panel(`최근 기록 소식`, `${UI.newsFeed(recent, 8)}`)}` : ''}`;
   };
   UI.on('rec-scope', d => { S.recScope = d.v; UI.render(); });

@@ -22,7 +22,7 @@
     // Button: label, action name, data attributes ({ id, v, … } → data-id …), o.variant pri|danger|ghost, o.size sm|big
     btn(label, act, data = {}, o = {}) {
       const d = Object.entries(data).filter(([, v]) => v != null).map(([k, v]) => ` data-${k}="${v}"`).join('');
-      return `<button class="${cls('btn', o.size, o.variant, o.cls)}"${act ? ` data-a="${act}"` : ''}${d}${attrs(o.attrs)}${o.disabled ? ' disabled' : ''}${o.title ? ` title="${o.title}"` : ''}>${label}</button>`;
+      return `<button class="${cls('btn', o.size, o.variant, o.cls)}"${act ? ` data-a="${act}"` : ''}${d}${attrs(o.attrs)}${o.pressed != null ? ` aria-pressed="${o.pressed ? 'true' : 'false'}"` : ''}${o.disabled ? ' disabled' : ''}${o.title ? ` title="${o.title}"` : ''}>${label}</button>`;
     },
     // Icon button in the top bar: icon HTML, action, data attributes, o.title (tooltip), o.label (aria-label), o.badge (count), o.cls
     iconBtn(icon, act, data = {}, o = {}) {
