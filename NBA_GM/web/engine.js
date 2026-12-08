@@ -212,13 +212,27 @@ function aiPickAt(i) { const p = G.draft.cls.find(x => !x.drafted); draftApply(i
 function d_adv() { G.draft.i++; }
 function draftEnd() { for (const p of G.draft.cls) if (!p.drafted) { p.team = null; G.fa.push(p); } }
 
+function contractOptions(p, Y, t) {   // 실제 계약의 선수/팀 옵션 (opt: [[시즌인덱스, 'PO'|'TO']]) — 다음 시즌(Y+1) 옵션을 결정
+  if (!p.opt || !p.sched || Math.abs(p.sal - p.sched[0]) > 1e-6) return; const o = p.opt.find(x => x[0] === Y + 1); if (!o || p.sched.length < 2) return;
+  const next = p.sched[1]; let out = false;
+  if (o[1] === 'PO') out = marketOffer(p, Y + 1).sal > next * 1.1;                 // 선수: 시장가가 옵션 연봉보다 확실히 높으면 옵트아웃
+  else if (p.rookie && p.age <= 24) out = p.est < 64;                              // 루키 스케일 팀옵션: 거의 항상 행사
+  else out = value(p, Y + 1, p.est) < next * .85;                                  // 팀: 추정 가치가 연봉에 크게 못 미치면 거절
+  p.opt = p.opt.filter(x => x !== o);
+  if (out) { p.years = 1; p.sched = [p.sched[0]]; }
+  const msg = `${p.name}: ${o[1] === 'PO' ? '선수 옵션' : '팀 옵션'} ${out ? (o[1] === 'PO' ? '거부(옵트아웃) → FA' : '거절 → FA') : '행사'} (${(next).toFixed(1)}M)`;
+  if (typeof say === 'function' && (t === G.user || next >= 15)) say(msg, t === G.user ? 'hot' : '');
+}
 function offseasonRest() {
   const Y = G.year;
   for (const t in G.teams) for (const p of G.teams[t]) { p.lastUsg = p.usg; p.lastPpg = p.ppg; p.lastMpg = p.mpg; }
   for (const t in G.teams) { const R = G.teams[t];
     for (const p of R.slice()) {
       grow(p, p.roleBoost || 0);
-      if (p.draftYear !== Y) { p.years--; if (p.ext && p.years <= 0) { p.sal = p.ext.sal; p.years = p.ext.years; p.ext = null; } else if (p.years > 0 && !p.rookie) p.sal *= 1.05; }
+      if (p.draftYear !== Y) { contractOptions(p, Y, +t); const sch = p.sched && Math.abs(p.sal - p.sched[0]) < 1e-6; p.years--;
+        if (p.ext && p.years <= 0) { p.sal = p.ext.sal; p.years = p.ext.years; p.ext = null; p.sched = null; }
+        else if (sch && p.years > 0 && p.sched.length > 1) { p.sched.shift(); p.sal = p.sched[0]; }   // 실제 계약: 확정 연봉표 그대로 (명목 $)
+        else { p.sched = null; if (p.years > 0 && !p.rookie) p.sal *= 1.05; } }
       if (p.age >= 39 || (p.age >= 31 && p.ovr < 69) || (p.age >= 35 && rnd() < .25)) { R.splice(R.indexOf(p), 1); G.retired.push(p.name + '(' + p.age + ')'); if (G.retired.length > 40) G.retired.shift(); }
     } }
   for (const p of G.fa.slice()) { grow(p); if ((p.age >= 30 && p.ovr < 72) || p.ovr < 60) G.fa.splice(G.fa.indexOf(p), 1); }
@@ -324,7 +338,7 @@ function playDay() {
   if (S.day === ALLSTAR_DAY && !S.allstar) pickAllstar();
   return true;
 }
-const findPlayer = id => { for (const t in G.teams) { const p = G.teams[t].find(x => x.id === id); if (p) return p; } return G.fa.find(x => x.id === id) || G.pending.find(x => x.id === id) || null; };
+const findPlayer = id => { for (const t in G.teams) { const p = G.teams[t].find(x => x.id === id); if (p) return p; } if (G.tw) for (const t in G.tw) { const p = G.tw[t].find(x => x.id === id); if (p) return p; } return G.fa.find(x => x.id === id) || G.pending.find(x => x.id === id) || null; };
 function standings(c) { const S = G.S; return [...Array(30).keys()].filter(t => !c || conf(t) === c).sort((a, b) => S.rec[b][0] - S.rec[a][0] || S.rec[a][1] - S.rec[b][1]); }
 function doDeadline() {
   const S = G.S; S.deadlineDone = true; const order = [...Array(30).keys()].sort((a, b) => S.rec[a][0] + rnd() - S.rec[b][0] - rnd());

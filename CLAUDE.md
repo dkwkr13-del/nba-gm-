@@ -1,0 +1,14 @@
+# NBA GM — 작업 원칙 (요약)
+
+- 먼저 읽기: `NBA_GM/docs/통합개발프롬프트.md`(통합 개발 프롬프트, 우선순위·배치 N0~N6·보고 형식 §9), `NBA_GM/설계_정리.txt`, `NBA_GM/룰/`, `NBA_GM/드래프트/`, `NBA_GM/data/README.md`.
+- 숫자놀이 금지: 숨은 값(실제 OVR·잠재·AI 가치·수락 확률)은 일반 화면에 노출하지 않는다. 관측값은 출처·기준일·범위와 함께.
+- 실존 데이터는 출처·기준일을 남기고, 확인 못 한 값은 추정치로 표시한다. 더미·가짜 기능 금지.
+- 세이브·기존 기능 보존. 실행하지 않은 테스트는 NOT RUN. 커밋은 `claude/repository-contents-wnoypv` 브랜치.
+- 개인용(비배포): 실제 구단 로고 사용(`NBA_GM/web/logos/`).
+
+## 구조
+- `NBA_GM/sim/` Python 검증 시뮬, `NBA_GM/web/` 브라우저 게임(engine.js → realdata.js → real.js → game.js → logos.js → app.js, `python3 web/build.py`로 `nba_gm.html` 단일 파일 생성).
+- `NBA_GM/data/` 실제 로스터·기록 원본과 변환 도구.
+
+## 현재 배치
+실제 로스터 리그(2026-27, B-Ref 2026-12-05) 도입 완료. 다음 후보: 스카우트 전문분야·편향, 소식함 답장·대화, 투웨이·지명권 원장.

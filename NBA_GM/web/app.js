@@ -7,7 +7,7 @@ const hue = t => (t * 47 + 8) % 360;
 const logo = (t, c = '') => { const a = ABBR[t]; return `<span class="logo ${c}" style="background:hsl(${hue(t)},55%,36%)"><img src="${LOGOS[a]}" alt="${a}"><b>${a}</b></span>`; };
 const chip = l => l ? `<span class="chip c-${l}">${l}</span>` : '';
 const mon = x => '$' + x.toFixed(1) + 'M';
-const posKo = p => posOf(p.arch);
+const posKo = p => (p.real && p.real.pos) || posOf(p.arch);
 const sigNow = p => Math.round(p.sig * .6 * (p.m || 1)), sigCeil = p => Math.round(p.sig * (p.m || 1));
 
 function toast(t) { UI.toast = t; render(); setTimeout(() => { if (UI.toast === t) { UI.toast = null; render(); } }, 2800); }
@@ -18,14 +18,15 @@ const tab = (p, d) => UI.tab[p] || d;
 function renderStart() {
   if (UI.teamPick) return teamPickHtml();
   return `<div class="start"><img class="nbalogo" src="${LOGOS.NBA}" alt="NBA"><h1>GM <span>단장 시뮬레이터</span></h1><p>로스터를 짜고, 드래프트하고, 계약을 협상하라. 모든 OVR은 <b>추정치</b>다 — 스틸과 버스트는 늘 있다.</p>
-  <button class="btn p" data-a="new">새 게임<small>30개 구단 중 하나를 골라 2026-27 프리시즌부터</small></button>
+  <button class="btn p" data-a="new" data-v="real">새 게임 · 실제 로스터<small>2026-27 실제 30구단 로스터·계약 (B-Ref 2026-12-05 기준) · OVR은 기록 기반 추정</small></button>
+  <button class="btn" data-a="new" data-v="fict">새 게임 · 가상 리그<small>모든 선수·계약을 엔진이 생성 (15시즌 번인)</small></button>
   <button class="btn" data-a="loadmenu">불러오기<small>저장 슬롯 5개 + 자동 저장</small></button>
-  <small class="dim">가상 리그 · 실제 선수·구단과 무관 · 시뮬 엔진은 룰 문서의 공식을 그대로 구현</small></div>`;
+  <small class="dim">개인용 · 실제 데이터는 출처·기준일 표시 · 확인 못 한 값은 추정치로 표시</small></div>`;
 }
 function teamPickHtml() {
   if (!G || G.inbox.length) { return `<div class="start"><p>리그를 만드는 중…</p></div>`; }
   const rk = [...Array(30).keys()].map(t => [t, ratingEst(t)]).sort((a, b) => b[1] - a[1]);
-  return `<div style="height:100%;overflow:auto"><div style="padding:22px 5vw 0"><button class="btn s" data-a="backstart">← 처음 화면</button><h2 style="margin:12px 0 2px">맡을 구단을 고르세요</h2><div class="muted small">전력은 스카우트 추정 기준 · 같은 시드의 리그입니다. 꼴찌팀에서 시작하는 것도 재미있습니다.</div></div>
+  return `<div style="height:100%;overflow:auto"><div style="padding:22px 5vw 0"><button class="btn s" data-a="backstart">← 처음 화면</button><h2 style="margin:12px 0 2px">맡을 구단을 고르세요</h2><div class="muted small">${G.mode === 'real' ? '실제 로스터 · 계약 기준일 2026-12-05(B-Ref) · ' : '가상 리그 · '}전력은 공개 추정 OVR 기준입니다. 꼴찌팀에서 시작하는 것도 재미있습니다.</div></div>
   <div class="teams">${[...Array(30).keys()].map(t => { const r = rk.findIndex(x => x[0] === t) + 1; return `<button class="tcard" data-a="pickteam" data-v="${t}">${logo(t, 'lg')}<span><b>${TEAMS[t][1]}</b><small>전력 ${r}위 · 페이롤 ${mon(payroll(t))}</small><br><small>${conf(t) === 'E' ? '동부' : '서부'} · 최고 ${G.teams[t].slice().sort((a, b) => b.est - a.est)[0].name}</small></span></button>`; }).join('')}</div></div>`;
 }
 
@@ -112,6 +113,7 @@ function pageRoster() {
   const R = G.teams[me()].slice().sort((a, b) => b.est - a.est);
   return `<div class="card"><h3>${teamName(me())} 로스터 <span class="r">${R.length}명 · 페이롤 ${mon(payroll(me()))}</span></h3><div style="overflow:auto"><table>${RHEAD}<th></th></tr>${R.map(p => pRow(p, `<td><button class="btn s d" data-a="waive" data-v="${p.id}">방출</button></td>`)).join('')}</table></div>
   <div class="small muted" style="margin-top:10px">OVR은 스카우트 <b>추정치</b>입니다. 실제 능력은 ±1~3 오차가 있고, 어린 선수일수록 잠재력의 불확실성이 큽니다. 라벨(혜자/악성/독약)은 추정 OVR 기준 시장가치 대비 연봉입니다.</div></div>
+  ${G.tw && G.tw[me()] && G.tw[me()].length ? `<div class="card" style="margin-top:12px"><h3>투웨이 계약 <span class="r">정규 로스터·캡 밖 · 경기 출전·정식 전환은 아직 미구현</span></h3><table>${G.tw[me()].map(p => `<tr class="clk" data-a="player" data-v="${p.id}"><td><b>${p.name}</b></td><td class="muted">${posKo(p)}</td><td class="r">${p.age}</td><td class="r">${ovrShow(p)}</td><td class="r muted">${p.sal > 0 ? mon(p.sal) : '투웨이 계약'}</td></tr>`).join('')}</table></div>` : ''}
   ${G.pending.length ? `<div class="card" style="margin-top:12px"><h3>재계약 대기 <span class="r"><button class="btn s" data-a="go" data-v="market" data-s="resign">재계약 화면</button></span></h3>${G.pending.map(p => p.name + ' (' + ovrShow(p) + ')').join(', ')}</div>` : ''}`;
 }
 
@@ -223,12 +225,23 @@ function pageSystem() {
 async function fillSlots() { const el = $('#slots'); if (!el) return; let h = ''; for (let k = 0; k <= SLOTS; k++) { const m = await slotMeta(k === 0 ? 'auto' : k); h += `<tr><td>${k === 0 ? '자동 저장' : '슬롯 ' + k}</td><td class="muted small">${m ? esc(m.meta) + ' · ' + new Date(m.t).toLocaleString() : '(비어 있음)'}</td><td class="r">${k ? `<button class="btn s" data-a="save" data-v="${k}">저장</button> ` : ''}${m ? `<button class="btn s p" data-a="load" data-v="${k === 0 ? 'auto' : k}">불러오기</button>` : ''}</td></tr>`; } el.innerHTML = h; }
 
 // ── 모달 ──
+const SRC_KO = { stats: '기록 기반 추정', draft: '기록 부족 — 지명 순위 기반 추정', salary: '기록 부족 — 연봉 기반 추정', twoway: '기록 부족 — 투웨이 기본값' };
+function realInfo(p) {
+  const r = p.real; const sch = p.sched ? p.sched.map((s, i) => `<span class="pill">${seasonLabel(G.year + i)} ${mon(s)}${(p.opt || []).some(o => o[0] === G.year + i) ? ' ' + p.opt.find(o => o[0] === G.year + i)[1] : ''}</span>`).join('') : '';
+  if (!r) return `<div class="small muted" style="margin-top:12px">${p.flag.includes('gen') || G.mode === 'real' ? '엔진이 생성한 가상 선수입니다.' : ''}</div>`;
+  const b = r.b || {}; const dr = r.dr && r.dr[0] ? `${r.dr[0]} ${r.dr[1]}라운드 ${r.dr[2] || '-'}순위` : '미지명';
+  return `<div class="grid g2" style="margin-top:12px"><div><b class="small">실측 정보</b><div class="kv small"><span>포지션</span><b>${esc(r.pos2 || r.pos)}</b><span>신체</span><b>${r.ht ? r.ht + 'cm' : '-'} / ${r.wt ? r.wt + 'kg' : '-'}</b><span>국적</span><b>${esc(r.cty || '-')}</b><span>출신</span><b>${esc(r.col || '-')}</b><span>드래프트</span><b>${dr}</b><span>경력</span><b>${r.yos != null ? r.yos + '년' : '-'}${r.num ? ' · #' + esc(r.num) : ''}</b>${r.inj ? `<span>부상 메모</span><b class="bad">${esc(typeof r.inj === 'string' ? r.inj : JSON.stringify(r.inj))}</b>` : ''}</div>
+  ${sch ? `<div style="margin-top:8px"><b class="small">확정 연봉표</b><div>${sch}</div></div>` : ''}</div>
+  <div><b class="small">최근 기록 (B-Ref 2025~27 가중)</b><div class="kv small"><span>경기·출전</span><b>${r.g || '-'}경기 · ${r.mp || 0}분</b><span>득점/리바/어시</span><b>${b.pts ?? '-'} / ${b.trb ?? '-'} / ${b.ast ?? '-'}</b><span>TS% · 3P%</span><b>${b.ts ? (b.ts * 100).toFixed(1) : '-'} · ${b.fg3 ? (b.fg3 * 100).toFixed(1) : '-'}</b><span>USG · PER · BPM</span><b>${b.usg ?? '-'} · ${b.per ?? '-'} · ${b.bpm ?? '-'}</b></div>
+  <div class="small muted" style="margin-top:8px">OVR 출처: <b>${SRC_KO[r.src] || r.src}</b>${r.src === 'stats' ? ` (표본 ${r.mp}분${r.ss ? ', ' + r.ss.join('·') + ' 시즌' : ''})` : ''}. 실제 능력과는 차이가 있을 수 있습니다.</div></div></div>`;
+}
 function playerModal(id) {
   const p = findPlayer(+id); if (!p) return ''; const tv = tvEst(p), l = estLabel(p), hist = p.hist.slice(-5).reverse();
   return `<div class="modal wide"><div class="k">${p.team != null ? teamName(p.team) : p.pick ? 'FA' : 'FA'} · ${posKo(p)} · ${p.age}세</div><h2>${p.name} <span class="muted" style="font-size:16px">${ARCH_KO[p.arch]}${p.arch2 ? ' / ' + ARCH_KO[p.arch2] : ''}</span></h2>
   <div class="grid g2"><div><div class="kv"><span>추정 OVR</span><b>${ovrShow(p)} <span class="dim small">(±${p.age <= 22 ? 4 : 2})</span></b><span>연봉</span><b>${mon(p.sal)} × ${p.years}년 ${chip(l)}</b><span>시장 추정 가치</span><b>${mon(value(p, G.year, p.est))}</b><span>트레이드 가치</span><b class="${tv < 0 ? 'bad' : 'good'}">${tv >= 0 ? '+' : ''}${tv.toFixed(0)} ${tv < -3 ? '→ ' + dumpCost(tv) : ''}</b><span>공개 사용률 상한</span><b>${(p.usgVis * 100).toFixed(0)}%</b><span>TS%</span><b>${(p.ts * 100).toFixed(1)}%</b><span>기분</span><b>${p.mood >= 70 ? '😊 좋음' : p.mood >= 45 ? '😐 보통' : '😠 불만'}</b></div>
   <div style="margin-top:10px">${p.flag.filter(f => ['폭발', '거품', '정체', 'major_inj'].includes(f)).map(f => `<span class="pill">${f === 'major_inj' ? '큰 부상 이력' : f === '폭발' ? '🔥 역할 폭발' : f === '거품' ? '거품 의심' : '정체'}</span>`).join('')}</div></div>
   <div><b class="small">최근 시즌</b><table><tr><th>시즌</th><th class="r">OVR</th><th class="r">PTS</th><th>팀</th></tr>${hist.map(h => `<tr><td>${seasonLabel(h[0])}</td><td class="r">${Math.round(h[1])}</td><td class="r">${h[2]}</td><td>${h[3] != null ? ABBR[h[3]] : ''}</td></tr>`).join('') || '<tr><td class="muted">기록 없음</td></tr>'}</table></div></div>
+  ${realInfo(p)}
   <div class="row"><button class="btn" data-a="close">닫기</button></div></div>`;
 }
 function boxModal(day) {
@@ -294,7 +307,7 @@ document.addEventListener('click', async e => {
   const el = e.target.closest('[data-a]'); if (!el) return; const a = el.dataset.a, v = el.dataset.v, k = el.dataset.k; if (el.tagName === 'SELECT') return;
   if (a === 'bg') { if (e.target === el && !(G && G.over)) { UI.modal = null; render(); } return; }
   switch (a) {
-    case 'new': UI.teamPick = true; render(); setTimeout(() => { previewLeague((Math.random() * 1e9) | 0); render(); }, 30); break;
+    case 'new': UI.teamPick = true; render(); setTimeout(() => { previewLeague((Math.random() * 1e9) | 0, v || 'real'); render(); }, 30); break;
     case 'backstart': UI.teamPick = null; render(); break;
     case 'pickteam': startGame(+v, 1); UI.started = true; UI.teamPick = null; UI.page = 'home'; autosaveDue = true; render(); break;
     case 'loadmenu': { let h = ''; for (const kk of ['auto', 1, 2, 3, 4, 5]) { const m = await slotMeta(kk); if (m) h += `<button class="btn" style="margin:4px 0;width:100%;text-align:left" data-a="load" data-v="${kk}">${kk === 'auto' ? '자동 저장' : '슬롯 ' + kk}: ${esc(m.meta)}</button>`; } UI.modal = null; $('#modal').innerHTML = `<div class="modalbg" data-a="bg"><div class="modal"><h2>불러오기</h2>${h || '<div class="muted">저장된 게임이 없습니다.</div>'}<div class="row"><button class="btn" onclick="document.querySelector('#modal').innerHTML=''">닫기</button></div></div></div>`; break; }
