@@ -511,6 +511,16 @@
     return null;
   }
 
+  // v0.87: what a serious extension offer looks like — the player's ask, capped by what the rules allow (140% of his
+  // current salary, or the rookie / designated max). Used to judge a promise to offer one (Talk) and shown on the form.
+  function extensionTarget(world, tid, p) {
+    const start = world.season + 1, cur = CBA.salaryIn(p.contract, world.season);
+    const mxf = CBA.maxSalaryFor(world, { ...p, yos: (p.yos || 0) + 1 }, tid, start, p.contract.type === 'rookie' ? 'rookie-ext' : 'vet-ext');
+    const designated = /슈퍼맥스|로즈/.test(mxf.tag);
+    const legal = Math.min(mxf.max, Math.max(cur * 1.4, p.contract.type === 'rookie' || designated ? mxf.max : 0));
+    const ask = asking(world, p, start);
+    return { ask, legal, fair: Math.min(ask, legal) };
+  }
   // Extension: signed now, effective from the season after the current contract ends.
   function offerExtension(world, tid, pid, first, years) {
     const p = world.players[pid];
@@ -526,7 +536,11 @@
     if (first > mxf.max + 1) errors.push(`최대 연봉 초과 (${mxf.tag} ${fmtM(mxf.max)}).`);
     if (years < 1 || years > (p.contract.type === 'rookie' ? 5 : 4)) errors.push('연장 기간 범위 오류.');
     if (errors.length) return { ok: false, errors };
-    if (tid === world.userTid) p.extOffered = world.season; // a valid offer keeps a promise to offer one (Talk, v0.83)
+    if (tid === world.userTid) { // a valid offer keeps a promise to offer one (Talk, v0.83) — if it is a serious one (v0.87)
+      p.extOffered = world.season;
+      const fair = extensionTarget(world, tid, p).fair, prev = p.extOfferBest && p.extOfferBest.season === world.season ? p.extOfferBest.ratio : 0;
+      p.extOfferBest = { season: world.season, ratio: Math.max(prev, +(first / Math.max(1, fair)).toFixed(3)) };
+    }
     const salaries = CBA.buildSalaries(first, years, 0.08);
     const o = { tid, pid, salaries, years, startSeason: start, type: 'vet' };
     const u = utility(world, p, o);
@@ -534,6 +548,7 @@
     if (u < need) return { ok: false, errors: [`${p.name} 측 에이전트가 거절했습니다 — 조건이 FA 시장 기대치보다 낮다고 판단.`], rejected: true };
     p.extension = { start, end: start + years - 1, salaries, signedSeason: world.season, signedDay: world.day };
     ledger(world, 'extension', { pid, tid, salaries, start });
+    if (tid === world.userTid && G.Talk && G.Talk.equity) G.Talk.equity(world, p, 'extend'); // v0.87: teammates notice
     news(world, `${world.teams[tid].abbr}, ${p.name}와 ${years}년 ${fmtM(salaries.reduce((a, b) => a + b, 0))} 연장 계약 (${G.util.seasonLabel(start)} 발효)`, { teams: [tid], tag: 'contract', important: tid === world.userTid });
     return { ok: true };
   }
@@ -622,5 +637,5 @@
     return { picks: out, value: v, need, ok: v >= need };
   }
 
-  G.FA = { FREEZE, freezeDays, frozen, moratoriumEnd, MORATORIUM, AGENCIES, PITCH, agencyOf, agencyName, agencyRel, bumpAgency, inMoratorium, priorities, pitchCredible, meetingBonus, expressInterest, holdMeeting, agreedFor, withdrawAgreement, finalizeAgreements, conclude, waiverClaim, signAndTrade, sntCompensation, stretchPlan, asking, desiredYears, makeOffer, utility, decide, sign, aiOffers, faDay, waive, ngShare, GUARANTEE_DAY, offerExtension, applyExtensions, aiExtensions, userMatch, consensusOvr, signingSeason, reach, means };
+  G.FA = { extensionTarget, FREEZE, freezeDays, frozen, moratoriumEnd, MORATORIUM, AGENCIES, PITCH, agencyOf, agencyName, agencyRel, bumpAgency, inMoratorium, priorities, pitchCredible, meetingBonus, expressInterest, holdMeeting, agreedFor, withdrawAgreement, finalizeAgreements, conclude, waiverClaim, signAndTrade, sntCompensation, stretchPlan, asking, desiredYears, makeOffer, utility, decide, sign, aiOffers, faDay, waive, ngShare, GUARANTEE_DAY, offerExtension, applyExtensions, aiExtensions, userMatch, consensusOvr, signingSeason, reach, means };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

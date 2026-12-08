@@ -431,8 +431,10 @@
       } else if (x.to === 'player' && x.kind === 'extend' && x.season === w.season) {
         const p = w.players[x.pid];
         if (!p || p.tid !== w.userTid) { settlePromise(w, x, null, '선수가 팀을 떠남'); continue; }
-        const ok = !!p.extension || p.extOffered === w.season;
-        settlePromise(w, x, ok, p.extension ? '연장 계약 체결' : ok ? '제안했지만 거절됨' : '제안하지 않음');
+        // v0.87: an offer keeps the promise only if it was a serious one — at least PC.serious of what he asks
+        const best = p.extOfferBest && p.extOfferBest.season === w.season ? p.extOfferBest.ratio : 0;
+        const offered = p.extOffered === w.season, ok = !!p.extension || (offered && best >= PC.serious);
+        settlePromise(w, x, ok, p.extension ? '연장 계약 체결' : ok ? '제안했지만 거절됨' : offered ? '헐값 제안 — 성의 없는 제안으로 받아들임' : '제안하지 않음');
         moodAdd(p, ok ? PC.extKept + (p.extension ? PC.extSigned : 0) : PC.extBroken);
         if (!ok) { const t = team(w, w.userTid); t.relations['agent:' + p.id] = (t.relations['agent:' + p.id] || 0) + PC.extAgent; if (G.FA && G.FA.bumpAgency) G.FA.bumpAgency(w, p, w.userTid, PC.agency); }
       } else if (x.season < w.season || x.to === 'coach') { settlePromise(w, x, false, '기한 경과'); }
@@ -448,9 +450,9 @@
   // can leak to the papers (media, fans), the coach's locker-room promise moves the whole roster's mood, and agents
   // count our record with them (Press.credibility → FA offers).
   const PC = { cool: 30, minutes: 10, roleBoost: 3, roleDays: 20, extend: 4, extKept: 6, extSigned: 3, extBroken: -14, extAgent: -3, agency: -1,
-    told: 1, toldBroken: -2, leakEgo: 55, leakRel: 40, leakMedia: -2, leakFan: -1 }; // design values
+    told: 1, toldBroken: -2, serious: 0.85, envy: -3, envyEgo: 60, envyGap: 3, leakEgo: 55, leakRel: 40, leakMedia: -2, leakFan: -1 }; // design values
   const CHAT_ONLY = { minutes: '출전 시간을 늘려 주겠다', extend: '시즌이 끝나기 전에 연장 계약을 제안하겠다', bye: '오늘은 여기까지 하자' };
-  const CHAT_HINT = { minutes: '역할 확대를 약속한다 — 감독에게 비중 확대를 요청하고 20일 뒤 출전 시간으로 확인한다', extend: '계약 마지막 해 선수에게 연장 제안을 약속한다 — 시즌 종료 때 제안했는지 확인한다', bye: '면담을 끝낸다' };
+  const CHAT_HINT = { minutes: '역할 확대를 약속한다 — 감독에게 비중 확대를 요청하고 20일 뒤 출전 시간으로 확인한다. 같은 포지션 동료가 서운해할 수 있다', extend: '계약 마지막 해 선수에게 연장 제안을 약속한다 — 시즌 종료 때 성의 있는 제안(선수 요구에 가까운 금액)을 했는지 확인한다. 같은 처지의 동료가 서운해할 수 있다', bye: '면담을 끝낸다' };
   const openRole = (w, p) => (p.promises || []).some(x => x.status === 'open' && x.season === w.season);
   const openExtend = (w, p) => promises(w).some(x => x.to === 'player' && x.pid === p.id && x.kind === 'extend' && x.status === 'open');
   function chatOptions(w, s) {
@@ -486,18 +488,35 @@
     add(s, 'me', `"${CHAT_ONLY[key]}."`);
     if (key === 'bye') { add(s, 'them', '"네, 들어가 보겠습니다."'); s.moodEnd = +((p.mood && p.mood.promise) || 0).toFixed(1); close(w, s, 'ended'); return null; }
     if (key === 'minutes') {
-      moodAdd(p, PC.minutes);
+      moodAdd(p, PC.minutes); const eq = equity(w, p, 'minutes');
       const t = team(w, p.tid); t.roleOverrides = t.roleOverrides || {}; t.roleOverrides[p.id] = (t.roleOverrides[p.id] || 0) + PC.roleBoost;
       const line = G.People.seasonLine ? G.People.seasonLine(w, p) : null;
       (p.promises = p.promises || []).push({ season: w.season, day: w.day, kind: 'role', baseMpg: line ? line.mpg : 0, checkDay: w.day + PC.roleDays, status: 'open', talk: s.id });
       add(s, 'them', pe.ego >= 65 ? '"말씀만이 아니길 바랍니다. 코트에서 확인하겠습니다."' : '"정말요? 기회 주시면 꼭 보여 드리겠습니다."');
-      add(s, 'sys', `감독에게 비중 확대를 요청했습니다(최종 결정은 감독). ${PC.roleDays}일 뒤 출전 시간으로 확인합니다.`);
+      add(s, 'sys', `감독에게 비중 확대를 요청했습니다(최종 결정은 감독). ${PC.roleDays}일 뒤 출전 시간으로 확인합니다.${eq.length ? ` 같은 포지션의 ${eq.map(q => q.name).join(', ')}이(가) 이 소식을 듣고 불편한 기색입니다.` : ''}`);
       return { obs: '출전 시간 확대를 약속했다', dbg: `약속 +${PC.minutes} · ${PC.roleDays}일 뒤 점검` };
     }
     const pr = { id: `PR${w.season}-${promises(w).length + 1}`, to: 'player', pid: p.id, kind: 'extend', text: `${p.name}에게 시즌 종료 전 연장 계약 제안`, season: w.season, day: w.day, due: 'season-end', status: 'open', talk: s.id };
     promises(w).push(pr); moodAdd(p, PC.extend);
     add(s, 'them', pe.loyalty >= 65 ? '"여기 남고 싶었어요. 그 말씀 기다리고 있겠습니다."' : pe.money >= 70 ? '"좋습니다. 숫자는 에이전트와 이야기하시죠."' : '"알겠습니다. 기대해 보겠습니다."');
     return { obs: '연장 제안을 약속했다', dbg: `약속 +${PC.extend} · 시즌 종료 때 평가` };
+  }
+  // v0.87 fairness: a promise to one player is heard by the others. Teammates who play his position (same guard / wing /
+  // big group), are at least as good in our scouts' eyes (observed OVR ≥ his − PC.envyGap) and have an ego of PC.envyEgo
+  // or more feel passed over (mood −3, design values). An extension also stings players in their own final year who
+  // were not offered one. Deterministic; only ever triggered by the user's own promises and extensions.
+  const GROUP = pos => /C/.test(pos) && !/G/.test(pos) ? 'big' : /F/.test(pos) && !/G/.test(pos) ? (/C|PF/.test(pos) ? 'big' : 'wing') : /SF/.test(pos) ? 'wing' : 'guard';
+  function equity(w, p, kind) {
+    if (!p || p.tid !== w.userTid) return [];
+    const ov = q => G.Scouting.obsOvr(w, w.userTid, q), me = ov(p), out = [];
+    for (const id of w.teamRoster[w.userTid] || []) {
+      const q = w.players[id]; if (!q || q.id === p.id || !q.personality || q.personality.ego < PC.envyEgo || (q.contract && q.contract.type === 'twoway')) continue;
+      const hit = kind === 'extend' ? (q.contract && q.contract.end === w.season && !q.extension && ov(q) >= me - PC.envyGap) : (GROUP(q.pos) === GROUP(p.pos) && ov(q) >= me - PC.envyGap);
+      if (!hit) continue;
+      moodAdd(q, PC.envy); out.push(q);
+    }
+    if (out.length && w.decisions) w.decisions.push({ season: w.season, day: w.day, kind: 'locker', text: `${p.name}에게 한 ${kind === 'extend' ? '연장 계약' : '출전 시간 약속'}에 ${out.map(q => q.name).join(', ')}이(가) 서운해함` });
+    return out;
   }
   // what a settled promise does beyond the person it was made to
   function aftermath(w, x, ok) {
@@ -578,5 +597,5 @@
     return reply(s.kind === 'player' ? '"…무슨 말씀인지 잘 모르겠어요."' : '"무슨 말씀이신지 잘 모르겠네요."', `알아듣는 말: ${opts.filter(o => !o.end).map(o => o.label).join(' · ') || '결론 선택'}`);
   }
   function talkAdj(w, p, tid) { const a = p && p.talkAdj; return a && a.season === w.season && a.tid === tid ? a.adj : 0; }
-  G.Talk = { tradeCall, agentCall, agentMode, offerCall, playerTalk, playerChat, ledgerAll, record, PC, coachTalk, ownerTalk, daily, seasonEnd, talkStatus, promises, CO, say, parse, sig, INTENTS, options, get, box, talkAdj, MAX_MOVES, T, A, O, PM };
+  G.Talk = { equity, GROUP, tradeCall, agentCall, agentMode, offerCall, playerTalk, playerChat, ledgerAll, record, PC, coachTalk, ownerTalk, daily, seasonEnd, talkStatus, promises, CO, say, parse, sig, INTENTS, options, get, box, talkAdj, MAX_MOVES, T, A, O, PM };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

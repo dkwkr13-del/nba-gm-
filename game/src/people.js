@@ -187,6 +187,7 @@
         const t = world.teams[p.tid]; t.roleOverrides = t.roleOverrides || {}; t.roleOverrides[p.id] = (t.roleOverrides[p.id] || 0) + 3;
         const base = seasonLine(world, p);
         (p.promises = p.promises || []).push({ season: world.season, day: world.day, kind: 'role', baseMpg: base ? base.mpg : 0, checkDay: world.day + 20, status: 'open' });
+        if (G.Talk && G.Talk.equity) G.Talk.equity(world, p, 'minutes'); // v0.87: teammates notice
         result = `${p.name}에게 역할 확대를 약속했습니다. 감독에게 비중 확대를 요청했습니다(최종 결정은 감독). 20일 뒤 점검합니다.`;
       } else if (key === 'B') { p.mood.promise -= p.personality.leadership > 65 ? 0 : 4; result = p.personality.leadership > 65 ? `${p.name}: "이해합니다. 팀을 위해 준비하겠습니다."` : `${p.name}은(는) 설명을 받아들이지 않은 듯합니다.`; }
       else if (key === 'C') { G.Market.toggleUserBlock(world, p.id); p.mood.promise += 3; news(world, `[소식통] ${world.teams[p.tid].abbr}, ${p.name} 트레이드 문의를 받기 시작`, { teams: [p.tid], tag: 'locker', status: 'rumor' }); result = '트레이드 블록에 등록했습니다.'; }

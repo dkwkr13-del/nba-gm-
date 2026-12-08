@@ -3159,7 +3159,7 @@ test('Extension promise kept by an offer (v0.83): a valid extension offer — ev
   const last = Object.values(w.players).find(p => p.tid === u && p.contract && p.contract.type !== 'twoway' && p.contract.end === w.season && !p.extension);
   const c = Tk.playerChat(w, last.id); Tk.say(w, c.talk.id, 'extend'); Tk.say(w, c.talk.id, 'bye');
   const pr = Tk.promises(w).find(x => x.pid === last.id);
-  const cur = G.CBA.salaryIn(last.contract, w.season), res = G.FA.offerExtension(w, u, last.id, Math.round(cur * 1.05), 2);
+  const res = G.FA.offerExtension(w, u, last.id, Math.floor(G.FA.extensionTarget(w, u, last).fair), 2); // a serious offer (v0.87: lowballs do not count)
   assert(last.extOffered === w.season, 'offer not recorded: ' + JSON.stringify(res.errors || ''));
   const m0 = last.mood.promise;
   let guard = 0; while (pr.status === 'open' && guard++ < 80) G.Game.advance(w, { days: 7 });
@@ -3213,6 +3213,31 @@ test('Player profile view model (v0.85): every player gets a profile with source
   const differs = other.filter(p => PP.observedStyle(w, u, p) !== G.Players.archetype(p.attrs, p.pos)).length;
   // a trade lands in the timeline
   return `${n} profiles · KAT: ${v.style}, ${v.career.teams.join('→')}, ${v.timeline.length} events · observed style differs from truth for ${differs}/${other.length} other-team players`;
+});
+
+test('Promise fairness (v0.87): a lowball extension offer breaks the promise; a minutes promise stings same-position teammates with an ego', () => {
+  const w = newWorld('pf', 'NYK'), u = w.userTid, Tk = G.Talk;
+  startSeason(w); G.Game.advance(w, { days: 5 });
+  const last = Object.values(w.players).find(p => p.tid === u && p.contract && p.contract.type !== 'twoway' && p.contract.end === w.season && !p.extension);
+  const c = Tk.playerChat(w, last.id); Tk.say(w, c.talk.id, 'extend'); Tk.say(w, c.talk.id, 'bye');
+  const pr = Tk.promises(w).find(x => x.pid === last.id);
+  const res = G.FA.offerExtension(w, u, last.id, Math.round(G.FA.extensionTarget(w, u, last).fair * 0.6), 2);
+  assert(!res.ok && last.extOffered === w.season && last.extOfferBest.ratio < 0.85, 'lowball offer not recorded as such: ' + JSON.stringify(res.errors || last.extOfferBest));
+  // fairness: promise minutes to the weakest same-group player while an ego teammate of his group is at least as good
+  const ros = w.teamRoster[u].map(id => w.players[id]).filter(p => p.contract && p.contract.type !== 'twoway');
+  const ov = p => G.Scouting.obsOvr(w, u, p);
+  let target = null, peer = null;
+  for (const p of ros.slice().sort((a, b) => ov(a) - ov(b))) { const q = ros.find(q => q !== p && q.personality.ego >= Tk.PC.envyEgo && ov(q) >= ov(p) - Tk.PC.envyGap && Tk.GROUP(q.pos) === Tk.GROUP(p.pos)); if (q && p !== last) { target = p; peer = q; break; } }
+  assert(target, 'no promise target with an envious peer in this roster');
+  const m0 = peer.mood ? peer.mood.promise : 0;
+  const d = Tk.playerChat(w, target.id); Tk.say(w, d.talk.id, 'minutes');
+  const line = d.talk.lines.filter(l => l.who === 'sys').map(l => l.text).join(' ');
+  assert(peer.mood.promise < m0, `peer mood unchanged (${m0} → ${peer.mood.promise})`);
+  assert(/불편한 기색/.test(line) && !/\d+(\.\d+)?\s*(점|%)/.test(line), 'the talk does not tell (in words) that a teammate noticed');
+  let guard = 0; while (pr.status === 'open' && guard++ < 80) G.Game.advance(w, { days: 7 });
+  if (last.tid !== u) return 'player left — promise void';
+  assert(pr.status === 'broken' && /헐값/.test(pr.settled.note), `lowball kept the promise: ${pr.status} (${pr.settled && pr.settled.note})`);
+  return `lowball (${last.extOfferBest.ratio} of ask) → ${pr.status} (${pr.settled.note}); minutes promise to ${target.name} → ${peer.name} mood ${m0.toFixed(1)} → ${peer.mood.promise.toFixed(1)}`;
 });
 
 test('Design system lint (v0.80): tokens are the only source of colour; light/dark define the same tokens; every var() used is defined; no static inline styles in views; scale ratchets', () => {
