@@ -1,0 +1,14 @@
+/* ---------- Utilities (v0.80): replace the static inline styles that used to sit in view templates.
+   Loaded last so a utility wins over a component rule of equal specificity, as the inline style did. */
+.mt-2 { margin-top: var(--sp-2); } .mt-3 { margin-top: var(--sp-3); } .mt-4 { margin-top: var(--sp-4); } .mb-4 { margin-bottom: var(--sp-4); }
+.gap-3 { gap: var(--sp-3); } .p-4 { padding: var(--sp-4); }
+.ta-c { text-align: center; } .ta-r { text-align: right; }
+.grow { flex: 1; min-width: 0; } .maxw-240 { max-width: 240px; } .w-110 { width: 110px; } .w-120 { width: 120px; }
+.t-info { color: var(--info); }
+.maxh-300 { max-height: 300px; } .maxh-320 { max-height: 320px; } .maxh-380 { max-height: 380px; } .maxh-420 { max-height: 420px; }
+.maxh-560 { max-height: 560px; } .maxh-620 { max-height: 620px; } .maxh-640 { max-height: 640px; }
+.list-tight { margin: var(--sp-2) 0 0 var(--sp-9); padding: 0; }
+td.td-sep { padding: 0; border-bottom: 2px solid var(--line2); }
+.cell-wrap { text-align: left; white-space: normal; padding: var(--sp-5); }
+.export-box { width: 100%; min-height: 260px; }
+.img-fluid { max-width: 100%; height: auto; border-radius: var(--r); }

@@ -2,6 +2,7 @@
 // same seed so the club cards can show projected strength, payroll and key players that match the real start.
 (function (G) {
   'use strict';
+  const C = G.UI.c;
   const UI = G.UI, S = UI.S, esc = UI.esc;
   const { fmtM } = G.util;
   const A = () => UI.art;
@@ -54,8 +55,8 @@
     const s = st(); s.kind = s.kind || 'real';
     return `${steps(1)}<h1 class="st-h">어떻게 시작할까요</h1>
       <div class="mode-grid">${MODES.map(m => `<button class="mode ${s.kind === m.k ? 'on' : ''}" data-a="st-kind" data-v="${m.k}">${m.tag ? `<span class="chip acc">${m.tag}</span>` : ''}<b>${m.t}</b><small>${m.d}</small></button>`).join('')}</div>
-      <div class="st-opts"><div><div class="lbl">난이도</div><div class="seg">${[['easy', '쉬움'], ['normal', '보통'], ['hard', '어려움']].map(([v, l]) => `<button class="${s.difficulty === v ? 'on' : ''}" data-a="st-diff" data-v="${v}">${l}</button>`).join('')}</div></div>
-        ${s.kind === 'real' || s.kind === 'fictional' ? `<div><div class="lbl">시작 로스터</div><div class="seg">${[['actual', s.kind === 'real' ? '실제 로스터' : '생성 로스터'], ['fantasy', '판타지 드래프트']].map(([v, l]) => `<button class="${(s.startRoster || 'actual') === v ? 'on' : ''}" data-a="st-roster" data-v="${v}">${l}</button>`).join('')}</div></div>` : ''}
+      <div class="st-opts"><div><div class="lbl">난이도</div>${C.seg([['easy', '쉬움'], ['normal', '보통'], ['hard', '어려움']], s.difficulty, 'st-diff')}</div>
+        ${s.kind === 'real' || s.kind === 'fictional' ? `<div><div class="lbl">시작 로스터</div>${C.seg([['actual', s.kind === 'real' ? '실제 로스터' : '생성 로스터'], ['fantasy', '판타지 드래프트']], s.startRoster || 'actual', 'st-roster')}</div>` : ''}
         <label class="f">시뮬레이션 시드<input type="text" id="st-seed" data-bind="start.seed" data-lazy="1" value="${esc(s.seed)}" placeholder="비우면 무작위"></label></div>
       ${s.kind === 'real' || s.kind === 'expansion' ? `<p class="note">로스터·연봉(연도별 실제 금액)·옵션·선수 프로필은 Basketball-Reference 자료(2026-12-05 수집)입니다. 미래 지명권 소유는 이전 자료(2026-02-28) 기준입니다. 능력치는 최근 3시즌 기록으로 산정했습니다.</p>` : ''}
       <div class="st-nav"><button class="btn" data-a="st-step" data-v="0">처음 화면</button><button class="btn pri" data-a="st-step" data-v="2" ${s.kind ? '' : 'disabled'}>다음 · 구단 고르기</button></div>`;

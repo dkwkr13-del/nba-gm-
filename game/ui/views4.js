@@ -2,6 +2,7 @@
 (function (G) {
   'use strict';
   const UI = G.UI, S = UI.S, esc = UI.esc, V = UI.views;
+  const C = UI.c;
   const { fmtM, seasonLabel, clamp } = G.util;
   const CBA = G.CBA, P = G.Players;
   const W = () => UI.world();
@@ -28,7 +29,7 @@
     if (tab === 'interview') {
       const past = Pr.interviews.filter(x => x.status !== 'open').slice().reverse().slice(0, 8);
       body = iv ? interviewPanel(w, iv) : `<section class="panel"><p class="note">진행 중인 인터뷰 요청이 없습니다. 감독 선임·트레이드·대형 FA 계약·개막·트레이드 마감·시즌 종료 뒤에 기자들이 찾아옵니다.</p></section>`;
-      body += past.length ? `<section class="panel"><header><h3>지난 인터뷰</h3></header><div class="tw"><table><tbody>${past.map(x => `<tr><td>${esc(when(w, x))}</td><td>${esc(x.outlet)}</td><td>${esc(G.Press.TOPIC_KO[x.topic] || x.topic)}</td><td>${x.status === 'done' ? x.answers.map(a => `<span class="chip">${esc(a.tag)}</span>`).join(' ') : `<span class="chip ${x.status === 'declined' ? 'bad' : ''}">${x.status === 'declined' ? '거절' : '입장문'}</span>`}</td></tr>`).join('')}</tbody></table></div></section>` : '';
+      body += past.length ? `${C.panel(`지난 인터뷰`, `<div class="tw"><table><tbody>${past.map(x => `<tr><td>${esc(when(w, x))}</td><td>${esc(x.outlet)}</td><td>${esc(G.Press.TOPIC_KO[x.topic] || x.topic)}</td><td>${x.status === 'done' ? x.answers.map(a => `<span class="chip">${esc(a.tag)}</span>`).join(' ') : `<span class="chip ${x.status === 'declined' ? 'bad' : ''}">${x.status === 'declined' ? '거절' : '입장문'}</span>`}</td></tr>`).join('')}</tbody></table></div>`)}` : '';
     } else if (tab === 'articles') {
       const list = Pr.articles.slice().reverse();
       body = list.length ? `<div class="articles">${list.map(a => `<article class="news-card ${a.tone}"><div class="nc-k">${esc(a.outlet)} · ${esc(a.reporter)} 기자 · ${esc(when(w, a))}</div><h3>${esc(a.headline)}</h3>${a.body.map(p => `<p>${esc(p)}</p>`).join('')}</article>`).join('')}</div>` : '<section class="panel"><p class="note">아직 기사가 없습니다.</p></section>';
@@ -41,8 +42,8 @@
       body = Pr.pledges.length ? `<div class="tw"><table><thead><tr><th>공약</th><th>발언</th><th>시점</th><th>상태</th><th>걸린 것 (지키면 / 못 지키면)</th></tr></thead><tbody>${Pr.pledges.slice().reverse().map(p => `<tr><td>${esc(p.text)}</td><td class="note">"${esc(p.quote)}"</td><td>${esc(when(w, p))}</td><td><span class="chip ${p.status === 'kept' ? 'good' : p.status === 'broken' ? 'bad' : 'warn'}">${p.status === 'kept' ? '이행' : p.status === 'broken' ? '불이행' : '진행 중'}</span></td><td>${effChips(p.ok, null, 'stakes')} / ${effChips(p.fail, null, 'stakes')}</td></tr>`).join('')}</tbody></table></div>` : '<section class="panel"><p class="note">공약이 없습니다. 인터뷰에서 "우승 공약"처럼 약속하는 답을 고르면 여기에 기록되고, 때가 되면 지켰는지 평가됩니다.</p></section>';
     }
     return `${UI.head('언론·팬', '기자 인터뷰, 기사, 팬 게시판, 공약. 답변은 팬 여론·언론 관계·구단주 신뢰·선수단 분위기에 바로 반영됩니다.')}
-      <div class="kpis"><div class="kpi"><div class="k">팬 여론</div><div class="v">${G.Press.fanMood(w)}</div><div class="s">관중·수입에 반영</div></div><div class="kpi"><div class="k">언론 관계</div><div class="v">${UI.tone('media', media)}</div><div class="s">기사 논조</div></div><div class="kpi"><div class="k">구단주 신뢰</div><div class="v">${UI.tone('trust', w.gm.ownerTrust)}</div></div><div class="kpi"><div class="k">에이전트들의 시선</div><div class="v">${faRep(w)}</div><div class="s">기사·공약 이력이 FA 협상에 미치는 영향</div></div><div class="kpi"><div class="k">진행 중 공약</div><div class="v">${openPl.length}</div><div class="s">이행 ${Pr.pledges.filter(p => p.status === 'kept').length} · 불이행 ${Pr.pledges.filter(p => p.status === 'broken').length}</div></div></div>
-      <div class="seg">${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-a="press-tab" data-v="${k}">${l}</button>`).join('')}</div>${body}`;
+      <div class="kpis">${C.kpi(`팬 여론`, `${G.Press.fanMood(w)}`, `관중·수입에 반영`)}${C.kpi(`언론 관계`, `${UI.tone('media', media)}`, `기사 논조`)}${C.kpi(`구단주 신뢰`, `${UI.tone('trust', w.gm.ownerTrust)}`)}${C.kpi(`에이전트들의 시선`, `${faRep(w)}`, `기사·공약 이력이 FA 협상에 미치는 영향`)}${C.kpi(`진행 중 공약`, `${openPl.length}`, `이행 ${Pr.pledges.filter(p => p.status === 'kept').length} · 불이행 ${Pr.pledges.filter(p => p.status === 'broken').length}`)}</div>
+      ${C.seg(tabs, tab, 'press-tab')}${body}`;
   };
   function tradeStories(w) {
     const S = (w.tradeStories || []).slice().reverse();
@@ -52,34 +53,34 @@
     return S.map(st => {
       const hist = [`<span class="chip ${gc(st.initGrade)}">당일 ${esc(st.initGrade)}</span>`].concat(st.reviews.map(r => `<span class="chip ${gc(r.grade)}" title="${r.games}경기 · 받은 선수 기여 ${r.gotGs} / 보낸 선수 ${r.sentGs}">${esc(r.label)} ${esc(r.grade)}</span>`)).join(' → ');
       const mt = st.meetings.filter(m => m.first || m.big).slice(-6);
-      return `<section class="panel"><header><h3>${esc(G.util.seasonLabel(st.season))} · ${esc(st.partners.map(t => w.teams[t] ? w.teams[t].abbr : t).join('·'))}와 트레이드</h3><span class="chip ${gc(st.grade)}">현재 ${esc(st.grade)}</span></header>
+      return `${C.panel(`${esc(G.util.seasonLabel(st.season))} · ${esc(st.partners.map(t => w.teams[t] ? w.teams[t].abbr : t).join('·'))}와 트레이드`, `
         <p>받음: <b>${esc(st.got.concat(st.picksGot).map(nm).join(', ') || '없음')}</b> · 보냄: ${esc(st.sent.concat(st.picksSent).map(nm).join(', ') || '없음')}</p>
         <p>${hist}</p>
         ${st.events.length ? `<ul class="note">${st.events.slice(-8).map(e => `<li>${esc(e.text)}</li>`).join('')}</ul>` : ''}
         ${mt.length ? `<div class="tw"><table><thead><tr><th>친정 맞대결</th><th>상대</th><th>기록</th><th>결과</th></tr></thead><tbody>${mt.map(m => `<tr><td>${esc(nm(m.pid))}${m.first ? ' <span class="chip">첫 만남</span>' : ''}${m.big ? ' <span class="chip warn">폭발</span>' : ''}</td><td>${esc(w.teams[m.vs] ? w.teams[m.vs].abbr : m.vs)}</td><td>${m.pts}점 ${m.reb}리바 ${m.ast}어시</td><td>${m.won ? '승' : '패'}</td></tr>`).join('')}</tbody></table></div>` : ''}
-      </section>`;
+      `, { tools: `<span class="chip ${gc(st.grade)}">현재 ${esc(st.grade)}</span>` })}`;
     }).join('') + '<p class="note">당일 성적표는 리그 시장가(다른 구단들이 실제로 낼 가격) 기준, 재평가는 트레이드 뒤 받은 선수와 보낸 선수의 게임 스코어 합계를 경기 수만큼 섞은 값입니다(설계값).</p>';
   }
   function faRep(w) { const f = G.Press.faFactor(w, { personality: { family: 50, winning: 50 } }, w.userTid); const pct = f.v / 0.7 * 100; if (!UI.truth()) return pct >= 2 ? '호의적' : pct > -2 ? '무난함' : '경계'; return `${pct >= 0 ? '+' : '−'}${Math.abs(pct).toFixed(1)}%`; }
   function interviewPanel(w, iv) {
     const qi = iv.answers.length, q = iv.qs[qi];
     const chat = iv.answers.map((a, i) => `<div class="bubble q">${UI.person('rep-' + iv.reporter, { kind: 'media', size: 30 })}<div><div class="note">${esc(iv.reporter)} 기자 · ${i + 1}/${iv.qs.length}</div>${esc(iv.qs[i].q)}</div></div><div class="bubble a"><div><div class="note">단장 · ${esc(a.tag)}</div>"${esc(a.quote)}"<div class="eff">${effChips(a.eff, iv.qs[i].opts.find(o => o.k === a.k))}</div></div></div>`).join('');
-    return `<section class="panel interview"><header><h3>${esc(iv.outlet)} · ${esc(G.Press.TOPIC_KO[iv.topic] || '')} 인터뷰</h3><span class="note">답은 바로 기사·여론에 반영됩니다</span></header>${chat}
+    return `${C.panel(`${esc(iv.outlet)} · ${esc(G.Press.TOPIC_KO[iv.topic] || '')} 인터뷰`, `${chat}
       ${q ? `<div class="bubble q">${UI.person('rep-' + iv.reporter, { kind: 'media', size: 30 })}<div><div class="note">${esc(iv.reporter)} 기자 · ${qi + 1}/${iv.qs.length}${q.follow ? ' · 추가 질문' : ''}</div>${esc(q.q)}</div></div>
-      <div class="answers">${q.opts.map(o => `<button class="answer" data-a="iv-answer" data-id="${iv.id}" data-q="${qi}" data-k="${o.k}"><span class="chip acc">${esc(o.tag)}</span><span class="aq">"${esc(o.quote)}"</span><span class="eff">${effChips(o.eff, o, 'preview')}${o.pledge ? `<span class="chip warn">공약: ${esc(o.pledge.text)}</span>` : ''}</span></button>`).join('')}</div>` : ''}</section>`;
+      <div class="answers">${q.opts.map(o => `<button class="answer" data-a="iv-answer" data-id="${iv.id}" data-q="${qi}" data-k="${o.k}"><span class="chip acc">${esc(o.tag)}</span><span class="aq">"${esc(o.quote)}"</span><span class="eff">${effChips(o.eff, o, 'preview')}${o.pledge ? `<span class="chip warn">공약: ${esc(o.pledge.text)}</span>` : ''}</span></button>`).join('')}</div>` : ''}`, { cls: `interview`, note: `답은 바로 기사·여론에 반영됩니다` })}`;
   }
   // ---------------- Conversations (v0.77): GM phone call, agent sit-down
   function talkView(w, id) {
     const s = G.Talk.get(w, id); if (!s) return '<p>대화를 찾을 수 없습니다.</p>';
     const them = s.kind === 'player' ? UI.person(s.pid, { kind: 'player', tid: w.userTid, size: 30 }) : s.kind === 'trade' || s.kind === 'offer' ? UI.person('gm-' + s.tid, { kind: 'media', size: 30 }) : UI.person('agent-' + s.pid, { kind: 'media', size: 30 });
-    const lines = s.lines.map(l => l.who === 'sys' ? `<p class="note" style="text-align:center">${esc(l.text)}${UI.truth() && l.dbg ? ` <span class="chip">${esc(l.dbg)}</span>` : ''}</p>` : l.who === 'me' ? `<div class="bubble a"><div><div class="note">단장${l.interp ? ` · 직접 입력 → "${esc(l.interp)}"로 이해함` : ''}</div>${esc(l.text)}</div></div>` : `<div class="bubble q">${l.by ? UI.person('by-' + l.by, { kind: 'staff', size: 30 }) : them}<div><div class="note">${esc(l.by || s.who)}</div>${esc(l.text)}</div></div>`);
+    const lines = s.lines.map(l => l.who === 'sys' ? `<p class="note ta-c">${esc(l.text)}${UI.truth() && l.dbg ? ` <span class="chip">${esc(l.dbg)}</span>` : ''}</p>` : l.who === 'me' ? `<div class="bubble a"><div><div class="note">단장${l.interp ? ` · 직접 입력 → "${esc(l.interp)}"로 이해함` : ''}</div>${esc(l.text)}</div></div>` : `<div class="bubble q">${l.by ? UI.person('by-' + l.by, { kind: 'staff', size: 30 }) : them}<div><div class="note">${esc(l.by || s.who)}</div>${esc(l.text)}</div></div>`);
     // effect chips sit under the reply they produced
     let out = '', lastEff = null;
-    s.lines.forEach((l, i) => { out += lines[i]; if (l.who === 'me' && l.eff) lastEff = UI.effText(l.eff) + (UI.truth() && l.effDbg ? ` [${l.effDbg}]` : ''); if (l.who !== 'me' && lastEff && (i === s.lines.length - 1 || s.lines[i + 1].who === 'me' || s.lines[i + 1].who === 'sys')) { out += `<div class="eff" style="text-align:right"><span class="chip ${/결렬|들킴|반발|불쾌|굳었|불을|믿지|식었/.test(lastEff) ? 'bad' : /받아들|물러|좋았|통했|끄덕|수긍|풀렸|추가:|기다려/.test(lastEff) ? 'good' : ''}">${esc(lastEff)}</span></div>`; lastEff = null; } });
+    s.lines.forEach((l, i) => { out += lines[i]; if (l.who === 'me' && l.eff) lastEff = UI.effText(l.eff) + (UI.truth() && l.effDbg ? ` [${l.effDbg}]` : ''); if (l.who !== 'me' && lastEff && (i === s.lines.length - 1 || s.lines[i + 1].who === 'me' || s.lines[i + 1].who === 'sys')) { out += `<div class="eff ta-r"><span class="chip ${/결렬|들킴|반발|불쾌|굳었|불을|믿지|식었/.test(lastEff) ? 'bad' : /받아들|물러|좋았|통했|끄덕|수긍|풀렸|추가:|기다려/.test(lastEff) ? 'good' : ''}">${esc(lastEff)}</span></div>`; lastEff = null; } });
     const opts = G.Talk.options(w, s), left = s.kind === 'player' ? G.Talk.PM.moves - s.used.length : G.Talk.MAX_MOVES - s.used.length;
     return `<h2>${esc(s.title)}</h2><section class="panel interview">${out}
       ${opts.length ? `<div class="note">${left > 0 ? `남은 발언 ${left}번 · ` : ''}상대의 반응은 말투와 태도로만 드러납니다</div><div class="answers">${opts.map(o => `<button class="answer" data-a="talk-say" data-id="${s.id}" data-k="${o.key}">${o.end ? '<span class="chip acc">결론</span>' : ''}<span class="aq">"${esc(o.label)}"</span><span class="eff"><span class="note">${esc(UI.effText(o.hint))}</span></span></button>`).join('')}</div>
-      <div class="row" style="gap:6px;margin-top:8px"><input id="talkIn" maxlength="200" placeholder="직접 말하기 (예: ${s.kind === 'player' ? '무슨 일인지 말해 봐' : s.kind === 'agent' ? '선수가 제일 원하는 게 뭡니까' : '원하는 게 뭡니까'})" style="flex:1;min-width:0"><button class="btn" data-a="talk-type" data-id="${s.id}">말하기</button></div>
+      <div class="row gap-3 mt-4"><input class="grow" id="talkIn" maxlength="200" placeholder="직접 말하기 (예: ${s.kind === 'player' ? '무슨 일인지 말해 봐' : s.kind === 'agent' ? '선수가 제일 원하는 게 뭡니까' : '원하는 게 뭡니까'})"><button class="btn" data-a="talk-type" data-id="${s.id}">말하기</button></div>
       <p class="note">직접 입력은 키워드로 위 선택지 중 하나에 대응시키는 방식입니다. 자유 대화가 아니며, 대화만으로 트레이드 자산·계약 조건이 바뀌지 않습니다.</p>` : `<p class="note">대화가 끝났습니다 (${esc({ agreed: '합의', ended: '종료', walked: '결렬', counter: '요구안 검토', noted: '우리 제안 평가에 반영' }[s.outcome] || s.outcome)}).</p>`}
       </section><div class="row"><span class="spacer"></span><button class="btn" data-a="close-modal">닫기</button></div>`;
   }
@@ -133,14 +134,14 @@
     const segs = ps.slice(0, 6).map((x, i) => ({ l: x.p.name, v: x.s, c: i })).concat(ps.length > 6 ? [{ l: `기타 ${ps.length - 6}명`, v: ps.slice(6).reduce((a, x) => a + x.s, 0), c: 6 }] : []).concat(dead ? [{ l: '데드캡', v: dead, c: 7 }] : []);
     const mark = (v, l, lo) => `<span class="sline${lo ? ' lo' : ''}" style="left:${(v / scale * 100).toFixed(2)}%"><em>${l}</em></span>`;
     return `<div class="grid two">
-      <section class="panel"><header><h3>주전 라인업</h3><span class="note">감독 ${esc((rot.coach && rot.coach.name) || '')}의 현재 기용 · 출전 예상</span></header>
+      ${C.panel(`주전 라인업`, `
         <div class="lineup">${starters.map(x => `<button class="pcard" data-a="player" data-id="${x.p.id}">${UI.person(x.p.id, { kind: 'player', tid, size: 52 })}<b>${esc(x.p.name)}</b><span class="note">${esc(x.p.pos)} · ${x.p.age}세</span><span>${UI.ovrCell(x.p)}</span><span class="note">${Math.round(x.target / 60)}분 · ${line(x.p)}</span></button>`).join('')}</div>
-        <div class="benchrow"><span class="note">벤치</span>${bench.map(x => `<button class="chip" data-a="player" data-id="${x.p.id}">${esc(x.p.name)} · ${Math.round(x.target / 60)}분</button>`).join('')}</div></section>
-      <section class="panel"><header><h3>팀 구성 분석</h3><span class="note">로테이션 8명 평균(우리 관측) · 리그 순위</span></header><div class="cbars">${bars}</div></section>
+        <div class="benchrow"><span class="note">벤치</span>${bench.map(x => `<button class="chip" data-a="player" data-id="${x.p.id}">${esc(x.p.name)} · ${Math.round(x.target / 60)}분</button>`).join('')}</div>`, { note: `감독 ${esc((rot.coach && rot.coach.name) || '')}의 현재 기용 · 출전 예상` })}
+      ${C.panel(`팀 구성 분석`, `<div class="cbars">${bars}</div>`, { note: `로테이션 8명 평균(우리 관측) · 리그 순위` })}
     </div>
-    <section class="panel"><header><h3>연봉 구조</h3><span class="note">${seasonLabel(w.season)} · 총 ${fmtM(total)}</span></header>
+    ${C.panel(`연봉 구조`, `
       <div class="sbar">${segs.map(s => `<span class="seg-${s.c}" style="width:${(s.v / scale * 100).toFixed(2)}%" title="${esc(s.l)} ${fmtM(s.v)}"></span>`).join('')}${mark(r.cap, '캡')}${mark(r.tax, '사치세')}${mark(r.apron1, '1차', 1)}${mark(r.apron2, '2차')}</div>
-      <div class="slegend">${segs.map(s => `<span><i class="seg-${s.c}"></i>${esc(s.l)} ${fmtM(s.v)}</span>`).join('')}</div></section>`;
+      <div class="slegend">${segs.map(s => `<span><i class="seg-${s.c}"></i>${esc(s.l)} ${fmtM(s.v)}</span>`).join('')}</div>`, { note: `${seasonLabel(w.season)} · 총 ${fmtM(total)}` })}`;
   };
 
   // ---------------- Trade: deal board
@@ -154,10 +155,10 @@
       return `<div class="dcol"><div class="dh">${art().mark(tid, 30, UI.abbr(tid))}<b>${esc(UI.tname(tid))}</b></div><div class="note">보냄</div>${out.map(card).join('') || '<p class="note">없음</p>'}<div class="note">받음</div>${inn.map(card).join('') || '<p class="note">없음</p>'}
         ${rep ? `<div class="salm"><div class="sm-row"><span>보내는 연봉</span><span class="sm-t"><i style="width:${(rep.out / max * 100).toFixed(1)}%"></i></span><b>${fmtM(rep.out)}</b></div><div class="sm-row"><span>받는 연봉</span><span class="sm-t in ${allowed != null && rep.inn > allowed ? 'over' : ''}"><i style="width:${(rep.inn / max * 100).toFixed(1)}%"></i>${allowed != null ? `<em style="left:${(allowed / max * 100).toFixed(1)}%"></em>` : ''}</span><b>${fmtM(rep.inn)}</b></div><div class="note">${allowed != null ? `받을 수 있는 한도 ${fmtM(allowed)}` : '한도 제한 없음(캡 여유)'}${rep.rule ? ` · ${esc(rep.rule)}` : ''}</div></div>` : ''}</div>`; };
     const d = ev ? ev.delta : 0, pos = clamp(50 + d * 120, 2, 98);
-    return `<section class="panel deal"><header><h3>거래판</h3>${v ? `<span class="chip ${v.ok ? 'good' : 'bad'}">${v.ok ? '규정 통과' : '규정 위반'}</span>` : ''}</header>
+    return `${C.panel(`거래판`, `
       <div class="dcols">${tmp.teams.map(col).join('')}</div>
       ${ev ? `<div class="vmeter"><span class="note">우리 프런트 의견</span><span class="vm-t"><i style="left:${pos}%"></i></span><b class="${d >= 0 ? 'ok' : 'err'}">${d >= 0.06 ? '확실히 남는 거래' : d >= 0.02 ? '우리에게 유리' : d <= -0.06 ? '크게 손해' : d <= -0.02 ? '우리가 손해' : '비슷한 가치'}</b>${UI.truth() ? ` <span class="chip">${d >= 0 ? '+' : ''}${d.toFixed(3)}</span>` : ''}<span class="note">우리 프런트 의견(관측 기준) · 상대 평가는 알 수 없습니다</span></div>` : ''}
-      ${v && !v.ok ? `<p class="err">${v.errors.map(esc).join(' ')}</p>` : ''}</section>`;
+      ${v && !v.ok ? `<p class="err">${v.errors.map(esc).join(' ')}</p>` : ''}`, { cls: `deal`, tools: `${v ? `<span class="chip ${v.ok ? 'good' : 'bad'}">${v.ok ? '규정 통과' : '규정 위반'}</span>` : ''}` })}`;
   };
 
   // ---------------- FA: top free agent cards
@@ -165,7 +166,7 @@
     const top = fas.slice(0, 12);
     if (!top.length) return '';
     const u = w.userTid;
-    return `<section class="panel"><header><h3>주요 FA</h3><span class="note">관측 OVR 상위 12명 · 경쟁 오퍼와 우리 진행 상황</span></header><div class="facards">${top.map(x => { const p = x.p; const offers = Object.values(w.offers).filter(o => o.pid === p.id && (o.status === 'pending' || o.status === 'agreed')); const mine = offers.find(o => o.tid === u); const verbal = p.verbal ? p.verbal.tid : null; const int = p.faInterest && p.faInterest.season === w.season && p.faInterest.tids.includes(u); return `<button class="facard" data-a="fa-open" data-id="${p.id}"><div class="fh">${UI.person(p.id, { kind: 'player', tid: p.lastTid, size: 44 })}<div><b>${esc(p.name)}</b><span class="note">${esc(p.pos)} · ${p.age}세${p.rfa ? ' · RFA' : ''}</span></div><span class="fo">${UI.ovrCell(p)}</span></div><div class="fk"><span><i>요구</i><b>${fmtM(x.ask)}</b></span><span><i>기간</i><b>${G.FA.desiredYears(p)}년</b></span><span><i>오퍼</i><b>${offers.length}</b></span></div><div class="fs">${verbal ? `<span class="chip ${verbal === u ? 'good' : 'warn'}">${verbal === u ? '우리와 구두 합의' : UI.abbr(verbal) + '와 구두 합의'}</span>` : mine ? '<span class="chip info">우리 제안 검토 중</span>' : int ? '<span class="chip">관심 전달함</span>' : ''}${p.lastTid ? `<span class="note">전 소속 ${esc(UI.abbr(p.lastTid))}</span>` : ''}</div></button>`; }).join('')}</div></section>`;
+    return `${C.panel(`주요 FA`, `<div class="facards">${top.map(x => { const p = x.p; const offers = Object.values(w.offers).filter(o => o.pid === p.id && (o.status === 'pending' || o.status === 'agreed')); const mine = offers.find(o => o.tid === u); const verbal = p.verbal ? p.verbal.tid : null; const int = p.faInterest && p.faInterest.season === w.season && p.faInterest.tids.includes(u); return `<button class="facard" data-a="fa-open" data-id="${p.id}"><div class="fh">${UI.person(p.id, { kind: 'player', tid: p.lastTid, size: 44 })}<div><b>${esc(p.name)}</b><span class="note">${esc(p.pos)} · ${p.age}세${p.rfa ? ' · RFA' : ''}</span></div><span class="fo">${UI.ovrCell(p)}</span></div><div class="fk"><span><i>요구</i><b>${fmtM(x.ask)}</b></span><span><i>기간</i><b>${G.FA.desiredYears(p)}년</b></span><span><i>오퍼</i><b>${offers.length}</b></span></div><div class="fs">${verbal ? `<span class="chip ${verbal === u ? 'good' : 'warn'}">${verbal === u ? '우리와 구두 합의' : UI.abbr(verbal) + '와 구두 합의'}</span>` : mine ? '<span class="chip info">우리 제안 검토 중</span>' : int ? '<span class="chip">관심 전달함</span>' : ''}${p.lastTid ? `<span class="note">전 소속 ${esc(UI.abbr(p.lastTid))}</span>` : ''}</div></button>`; }).join('')}</div>`, { note: `관측 OVR 상위 12명 · 경쟁 오퍼와 우리 진행 상황` })}`;
   };
 
   UI.faPressLine = (w, p) => { const f = G.Press.faFactor(w, p, w.userTid); if (!f.parts.length) return ''; if (!UI.truth()) { const good = f.parts.filter(([, v]) => v > 0).map(([l]) => l), bad = f.parts.filter(([, v]) => v < 0).map(([l]) => l); return `<p class="note">에이전트 쪽에서 들리는 우리 평판: <b class="${f.v >= 0 ? 'ok' : 'err'}">${f.v > 0.004 ? '좋게 보는 편' : f.v < -0.004 ? '불안해하는 편' : '무난한 편'}</b>${good.length ? ` — 긍정 요인: ${good.map(esc).join(', ')}` : ''}${bad.length ? ` — 걸리는 부분: ${bad.map(esc).join(', ')}` : ''}</p>`; } const pc = v => `${v >= 0 ? '+' : '−'}${Math.abs(v / 0.7 * 100).toFixed(1)}%`; return `<p class="note">언론·평판이 이 선수의 평가에 주는 영향(연봉 환산): <b class="${f.v >= 0 ? 'ok' : 'err'}">${pc(f.v)}</b> — ${f.parts.map(([l, v]) => `${esc(l)} ${pc(v)}`).join(' · ')} <button class="btn sm" data-a="nav" data-v="press">언론·팬</button></p>`; };
@@ -198,9 +199,9 @@
         ${myTurn ? `<button class="btn sm pri" data-a="draft-pick" data-id="${p.id}">지명</button>` : ''}</li>`;
     }).join('');
     return `${myTurn ? `<div class="callout good"><b>${onClock.overall}순위 — 우리 차례입니다.</b> ${onClock.note ? esc(onClock.note) : ''} <button class="btn sm" data-a="draft-auto">우리 보드 1순위 지명</button></div>` : ''}
-      <div class="dbgrid"><section class="panel"><header><h3>우리 빅보드</h3><span class="note">${custom ? `상위 ${custom}명은 단장 순서` : '스태프 순서'} · 끌어서 순서 변경</span><span class="row">${custom ? '<button class="btn sm" data-a="db-reset">스태프 순서로</button>' : ''}<button class="btn sm" data-a="db-view" data-v="table">표 보기</button></span></header>
+      <div class="dbgrid">${C.panel(`우리 빅보드`, `
         <p class="note">자동 지명과 '우리 보드 1순위 지명'은 이 순서를 따릅니다. 막대는 잠재력 추정 범위(점은 중심값), '언론'은 공개 모의 드래프트 순위입니다(▲ 우리가 더 낮게, ▼ 더 높게 봄).</p>
-        <ol class="dblist" id="dblist">${rows}</ol>${board.length > showN || S.dbAll ? `<button class="btn sm" data-a="db-all">${S.dbAll ? '상위 30명만' : `전체 ${board.length}명 보기`}</button>` : ''}</section>
+        <ol class="dblist" id="dblist">${rows}</ol>${board.length > showN || S.dbAll ? `<button class="btn sm" data-a="db-all">${S.dbAll ? '상위 30명만' : `전체 ${board.length}명 보기`}</button>` : ''}`, { note: `${custom ? `상위 ${custom}명은 단장 순서` : '스태프 순서'} · 끌어서 순서 변경`, tools: `<span class="row">${custom ? '<button class="btn sm" data-a="db-reset">스태프 순서로</button>' : ''}<button class="btn sm" data-a="db-view" data-v="table">표 보기</button></span>` })}
       ${prospectCard(w, sel, board.findIndex(x => x.id === sel.id) + 1, mr[sel.id], myTurn)}</div>`;
   };
   function prospectCard(w, p, rank, mrank, myTurn) {

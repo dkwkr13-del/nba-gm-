@@ -3069,6 +3069,25 @@ test('Dialogue gates (v0.79): typed lines map only to supported moves; secrets/o
   return `${s.lines.length} lines; typed ${s.typed}; final → ${t.status}; restored talk matched`;
 });
 
+test('Design system lint (v0.80): tokens are the only source of colour; light/dark define the same tokens; every var() used is defined; no static inline styles in views; scale ratchets', () => {
+  const fs = require('fs'), path = require('path'), R = p => path.join(__dirname, '..', p);
+  const T = require(R('ui/design/tokens.js'));
+  assert(JSON.stringify(Object.keys(T.light)) === JSON.stringify(Object.keys(T.dark)), 'light and dark token sets differ');
+  const cssFiles = fs.readdirSync(R('ui/css')).filter(f => f.endsWith('.css')), css = cssFiles.map(f => fs.readFileSync(R('ui/css/' + f), 'utf8')).join('\n');
+  const hex = css.match(/#[0-9a-fA-F]{3,6}\b/g) || []; assert(!hex.length, 'raw colours in ui/css (put them in tokens.js): ' + hex.slice(0, 5));
+  const jsFiles = fs.readdirSync(R('ui')).filter(f => f.endsWith('.js')), js = jsFiles.map(f => fs.readFileSync(R('ui/' + f), 'utf8')).join('\n');
+  const def = new Set([...T.css().matchAll(/--([a-z0-9-]+):/g)].map(m => m[1]));
+  for (const m of (css + js).matchAll(/setProperty\('--([a-z0-9-]+)'|--([a-z0-9-]+):/g)) def.add(m[1] || m[2]);
+  const undef = [...new Set([...(css + js).matchAll(/var\(--([a-z0-9-]+)/g)].map(m => m[1]))].filter(u => !def.has(u)); assert(!undef.length, 'undefined tokens: ' + undef);
+  let raw = 0; for (const m of css.matchAll(/(padding(?:-[a-z]+)?|margin(?:-[a-z]+)?|gap|row-gap|column-gap|border-radius|font-size)\s*:\s*([^;}]+)/g)) raw += (m[2].match(/(?<![\w.-])\d+(?:\.\d+)?px/g) || []).length;
+  assert(raw <= 97, `raw px in spacing/radius/type grew: ${raw} > 97 (use --sp-*/--fs-*/--fd-*/--r-*)`);
+  const views = ['views1.js', 'views2.js', 'views3.js', 'views4.js', 'views5.js', 'start.js'].map(f => fs.readFileSync(R('ui/' + f), 'utf8')).join('\n');
+  const stat = (views.match(/style="[^"$]*"/g) || []); assert(!stat.length, 'static inline styles in views (use a utility class): ' + stat.slice(0, 3));
+  const kpi = (views.match(/<div class="kpi[" ]/g) || []).length, panel = (views.match(/<section class="panel/g) || []).length;
+  assert(kpi <= 5 && panel <= 21, `hand-written KPI ${kpi} (≤5) / panel ${panel} (≤21) — use UI.c.kpi / UI.c.panel`);
+  return `${def.size} tokens · ${cssFiles.length} css layers · raw px ${raw} · hand-written KPI ${kpi} / panel ${panel}`;
+});
+
 let pass = 0;
 for (const r of results) { console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}  (${r.ms}ms)${r.info ? '\n      ' + r.info : ''}`); if (r.ok) pass++; }
 console.log(`\n${pass}/${results.length} passed`);

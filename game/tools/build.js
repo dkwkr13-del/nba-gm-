@@ -3,11 +3,13 @@
 const fs = require('fs'), path = require('path');
 const R = p => path.join(__dirname, '..', p);
 const engine = require(R('src/manifest.json')).map(f => fs.readFileSync(R('src/' + f), 'utf8'));
-const ui = ['art.js', 'app.js', 'views1.js', 'views2.js', 'views3.js', 'views4.js', 'views5.js', 'start.js'].map(f => fs.readFileSync(R('ui/' + f), 'utf8'));
+const ui = ['art.js', 'app.js', 'components.js', 'views1.js', 'views2.js', 'views3.js', 'views4.js', 'views5.js', 'start.js'].map(f => fs.readFileSync(R('ui/' + f), 'utf8'));
 const js = engine.concat(ui).join('\n;\n') + '\n;NBAGM.UI.boot();\n';
 fs.mkdirSync(R('dist'), { recursive: true });
 fs.writeFileSync(R('dist/app.js'), js);
-const css = fs.readFileSync(R('ui/style.css'), 'utf8');
+// v0.80: tokens come from ui/design/tokens.js; the stylesheet is split by layer and concatenated in cascade order
+const CSS_ORDER = ['base', 'shell', 'components', 'start', 'responsive', 'views', 'utilities'];
+const css = require(R('ui/design/tokens.js')).css() + '\n' + CSS_ORDER.map(f => fs.readFileSync(R('ui/css/' + f + '.css'), 'utf8')).join('\n');
 const head = `<title>Franchise Architect</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="description" content="NBA GM 프런트 오피스 시뮬레이션">
