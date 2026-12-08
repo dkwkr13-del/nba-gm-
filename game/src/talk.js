@@ -491,7 +491,7 @@
       moodAdd(p, PC.minutes); const eq = equity(w, p, 'minutes');
       const t = team(w, p.tid); t.roleOverrides = t.roleOverrides || {}; t.roleOverrides[p.id] = (t.roleOverrides[p.id] || 0) + PC.roleBoost;
       const line = G.People.seasonLine ? G.People.seasonLine(w, p) : null;
-      (p.promises = p.promises || []).push({ season: w.season, day: w.day, kind: 'role', baseMpg: line ? line.mpg : 0, checkDay: w.day + PC.roleDays, status: 'open', talk: s.id });
+      (p.promises = p.promises || []).push({ season: w.season, day: w.day, kind: 'role', baseMpg: line ? line.mpg : 0, base: G.People.seasonTotals(w, p), checkDay: w.day + PC.roleDays, status: 'open', talk: s.id });
       add(s, 'them', pe.ego >= 65 ? '"말씀만이 아니길 바랍니다. 코트에서 확인하겠습니다."' : '"정말요? 기회 주시면 꼭 보여 드리겠습니다."');
       add(s, 'sys', `감독에게 비중 확대를 요청했습니다(최종 결정은 감독). ${PC.roleDays}일 뒤 출전 시간으로 확인합니다.${eq.length ? ` 같은 포지션의 ${eq.map(q => q.name).join(', ')}이(가) 이 소식을 듣고 불편한 기색입니다.` : ''}`);
       return { obs: '출전 시간 확대를 약속했다', dbg: `약속 +${PC.minutes} · ${PC.roleDays}일 뒤 점검` };

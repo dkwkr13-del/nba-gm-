@@ -3277,6 +3277,22 @@ test('Interview flow (v0.89): after the combine our interview goes through the r
   return `${inv.length} invited · ${ok}/${L} interviews · e.g. ${texts[0]}`;
 });
 
+test('Role promise check (v0.90): minutes are judged on the games since the promise, not the season average; old promises without a base still settle', () => {
+  const w = newWorld('rp90', 'NYK'), u = w.userTid, Tk = G.Talk;
+  startSeason(w); G.Game.advance(w, { days: 10 });
+  const ros = w.teamRoster[u].map(id => w.players[id]).filter(p => p.contract && p.contract.type !== 'twoway').sort((a, b) => G.Scouting.obsOvr(w, u, b) - G.Scouting.obsOvr(w, u, a));
+  const p = ros[7], q = ros[8];
+  const c = Tk.playerChat(w, p.id); Tk.say(w, c.talk.id, 'minutes');
+  const pr = p.promises.find(x => x.kind === 'role' && x.status === 'open');
+  assert(pr.base && pr.base.gp >= 0, 'role promise has no base totals');
+  q.promises = [{ season: w.season, day: w.day, kind: 'role', baseMpg: 0, checkDay: w.day + 20, status: 'open' }]; // a pre-v0.90 promise
+  G.Game.advance(w, { days: 35 });
+  assert(pr.status !== 'open' && q.promises[0].status !== 'open', `promises not settled: ${pr.status}/${q.promises[0].status}`);
+  const t = G.People.seasonTotals(w, p), msg = w.inbox.find(m => /역할 약속/.test(m.text || '') && m.text.includes(p.name));
+  assert(msg && /약속 후/.test(msg.text), 'inbox does not say minutes since the promise');
+  return `${p.name}: ${pr.status} (${msg.text.replace(/^.*\(/, '(')}); old-style promise → ${q.promises[0].status}`;
+});
+
 test('Design system lint (v0.80): tokens are the only source of colour; light/dark define the same tokens; every var() used is defined; no static inline styles in views; scale ratchets', () => {
   const fs = require('fs'), path = require('path'), R = p => path.join(__dirname, '..', p);
   const T = require(R('ui/design/tokens.js'));

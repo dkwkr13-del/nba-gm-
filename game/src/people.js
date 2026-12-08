@@ -7,6 +7,8 @@
   const CBA = G.CBA;
 
   // ------------------------------------------------------------ morale
+  // v0.90: totals so far, so a role promise can be judged on the games played since it was made (not the season average)
+  function seasonTotals(world, p) { const ls = p.stats.filter(s => s.season === world.season && !s.playoffs && s.tid === p.tid); return { gp: ls.reduce((a, s) => a + s.gp, 0), min: ls.reduce((a, s) => a + s.min, 0) }; }
   function seasonLine(world, p) {
     const ls = p.stats.filter(s => s.season === world.season && !s.playoffs && s.tid === p.tid);
     const gp = ls.reduce((a, s) => a + s.gp, 0);
@@ -186,7 +188,7 @@
         p.mood.promise = (p.mood.promise || 0) + (sc.kind === 'trade-request' ? 10 : 12);
         const t = world.teams[p.tid]; t.roleOverrides = t.roleOverrides || {}; t.roleOverrides[p.id] = (t.roleOverrides[p.id] || 0) + 3;
         const base = seasonLine(world, p);
-        (p.promises = p.promises || []).push({ season: world.season, day: world.day, kind: 'role', baseMpg: base ? base.mpg : 0, checkDay: world.day + 20, status: 'open' });
+        (p.promises = p.promises || []).push({ season: world.season, day: world.day, kind: 'role', baseMpg: base ? base.mpg : 0, base: seasonTotals(world, p), checkDay: world.day + 20, status: 'open' });
         if (G.Talk && G.Talk.equity) G.Talk.equity(world, p, 'minutes'); // v0.87: teammates notice
         result = `${p.name}에게 역할 확대를 약속했습니다. 감독에게 비중 확대를 요청했습니다(최종 결정은 감독). 20일 뒤 점검합니다.`;
       } else if (key === 'B') { p.mood.promise -= p.personality.leadership > 65 ? 0 : 4; result = p.personality.leadership > 65 ? `${p.name}: "이해합니다. 팀을 위해 준비하겠습니다."` : `${p.name}은(는) 설명을 받아들이지 않은 듯합니다.`; }
@@ -223,12 +225,17 @@
       for (const pr of (p.promises || [])) {
         if (pr.status !== 'open' || pr.season !== world.season || world.day < pr.checkDay) continue;
         const now = seasonLine(world, p);
-        const kept = now && now.mpg >= pr.baseMpg + 1.5;
+        // v0.90: minutes per game since the promise (saves from before v0.90 keep the season-average check). Fewer than
+        // 3 games since (injury, rest): look again 10 days later, once (design values)
+        let since = null;
+        if (pr.base && now) { const t = seasonTotals(world, p), gp = t.gp - pr.base.gp; if (gp < 3 && !pr.recheck) { pr.recheck = true; pr.checkDay = world.day + 10; continue; } if (gp > 0) since = (t.min - pr.base.min) / gp; }
+        const kept = now && (since != null ? since : now.mpg) >= pr.baseMpg + 1.5;
+        if (since != null) now.mpg = since;
         pr.status = kept ? 'kept' : 'broken';
         p.mood.promise += kept ? 6 : -14;
         if (!kept) { world.teams[p.tid].chemistry = clamp((world.teams[p.tid].chemistry || 60) - 3, 0, 100); }
         ledger(world, 'promise', { pid, kept });
-        world.inbox.push({ id: nextId(world, 'I'), kind: 'locker', text: `${p.name} 역할 약속 ${kept ? '이행됨' : '불이행 — 선수·에이전트 신뢰 하락'} (평균 출전 ${pr.baseMpg.toFixed(1)} → ${now ? now.mpg.toFixed(1) : '0'}분)`, stop: !kept, day: world.day, season: world.season });
+        world.inbox.push({ id: nextId(world, 'I'), kind: 'locker', text: `${p.name} 역할 약속 ${kept ? '이행됨' : '불이행 — 선수·에이전트 신뢰 하락'} (약속 전 평균 ${pr.baseMpg.toFixed(1)}분 → 약속 후 ${now ? now.mpg.toFixed(1) : '0'}분)`, stop: !kept, day: world.day, season: world.season });
         if (!kept) { const t = world.teams[p.tid]; t.relations['agent:' + p.id] = (t.relations['agent:' + p.id] || 0) - 2; }
       }
     }
@@ -254,5 +261,5 @@
     return 1 + ((p.morale == null ? 60 : p.morale) - 60) / 2000 + (t && t.chemistry != null ? (t.chemistry - 60) / 4000 : 0);
   }
 
-  G.People = { weeklyMorale, chemistry, expectedRole, seasonLine, resolveScene, ownerDirective, checkDirectives, checkPromises, daily, seasonEnd, matchFactor, addScene, youngMinutes };
+  G.People = { seasonTotals, weeklyMorale, chemistry, expectedRole, seasonLine, resolveScene, ownerDirective, checkDirectives, checkPromises, daily, seasonEnd, matchFactor, addScene, youngMinutes };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
