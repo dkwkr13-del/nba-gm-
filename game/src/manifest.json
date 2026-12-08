@@ -26,6 +26,7 @@
   "bench.js",
   "mail.js",
   "tradestory.js",
+  "talk.js",
   "guide.js",
   "scenario.js",
   "contracts.js",

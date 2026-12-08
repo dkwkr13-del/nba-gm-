@@ -250,7 +250,8 @@
     if (p.faInterest && p.faInterest.season === world.season && p.faInterest.tids.includes(o.tid)) u += 0.005;
     u += agencyRel(world, p, o.tid) * 0.008;
     const press = o.tid === world.userTid && G.Press ? G.Press.faFactor(world, p, o.tid).v : 0; // v0.34: what the papers say about the GM
-    return u + trust * 0.02 + repB + press;
+    const talk = o.tid === world.userTid && G.Talk ? G.Talk.talkAdj(world, p, o.tid) : 0; // v0.77: the sit-down with his agent
+    return u + trust * 0.02 + repB + press + talk;
   }
 
   function reservation(world, p) {

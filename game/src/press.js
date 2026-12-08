@@ -62,10 +62,11 @@
       { k: 'po', tag: '플레이오프 공약', quote: '플레이오프는 반드시 갑니다.', eff: { fan: 3, media: 1 }, pledge: { kind: 'playoffs', text: '올 시즌 플레이오프 진출', fail: { fan: -6, owner: -2, media: -2 }, ok: { fan: 3, owner: 1 } } },
       { k: 'step', tag: '신중', quote: '한 경기씩 이기다 보면 결과가 따라올 겁니다.', eff: { media: 1 } },
       { k: 'grow', tag: '현실', quote: '아직 만들어 가는 팀입니다. 성장하는 과정을 봐 주십시오.', eff: { fan: -2, owner: user(w).strategy === 'contend' ? -2 : 0, team: 1 } }] }),
-    trade: w => ({ q: '이번 트레이드의 목적은 무엇입니까?', opts: [
+    trade: w => { const st = (w.tradeStories || []).filter(x => x.season === w.season).slice(-1)[0], low = st && /^(B−|C|D|F)/.test(st.initGrade); return { q: st ? `전문가들은 이번 트레이드에 ${st.initGrade}를 줬습니다. 목적은 무엇입니까?` : '이번 트레이드의 목적은 무엇입니까?', opts: [
       { k: 'now', tag: '승부수', quote: '지금 이기기 위한 승부수입니다.', eff: { fan: 3, owner: user(w).strategy === 'contend' ? 1 : -1 } },
       { k: 'future', tag: '미래', quote: '몇 년 뒤를 보고 내린 선택입니다.', eff: { fan: -1, media: 1, owner: user(w).strategy === 'rebuild' ? 1 : 0 } },
-      { k: 'no', tag: '함구', quote: '거래 배경은 말씀드리기 어렵습니다.', eff: { media: -2 } }] }),
+      { k: 'no', tag: '함구', quote: '거래 배경은 말씀드리기 어렵습니다.', eff: { media: -2 } }].concat(low ? [
+      { k: 'rebut', tag: '평가 반박', quote: '시장 가격표가 전부가 아닙니다. 코트에서 증명하겠습니다.', eff: { fan: 1, media: -1 }, pledge: { kind: 'trade-grade', story: st.id, text: `이 트레이드 시즌 결산 재평가 B 이상 (당일 ${st.initGrade})`, fail: { fan: -4, media: -2 }, ok: { fan: 3, media: 2 } } }] : []) }; },
     coach: w => ({ q: '새 감독을 선임한 이유는 무엇입니까?', opts: [
       { k: 'fit', tag: '방향', quote: '우리가 가려는 농구와 가장 잘 맞는 분입니다.', eff: { fan: 1, media: 1, team: 1 } },
       { k: 'proven', tag: '실적', quote: '검증된 지도자입니다. 결과로 보여 주실 겁니다.', eff: { fan: 2 } },
@@ -134,9 +135,25 @@
     const o = iv.qs[qi].opts.find(x => x.k === optKey); if (!o) return { ok: false, error: '없는 답입니다.' };
     apply(w, o.eff, o);
     if (o.pledge) box(w).pledges.push({ ...o.pledge, season: w.season, day: w.day, iv: iv.id, status: 'open', quote: o.quote });
+    if (o.soften) { const pl = box(w).pledges.filter(x => x.iv === iv.id && x.status === 'open').slice(-1)[0]; if (pl) { pl.soft = true; pl.fail = Object.fromEntries(Object.entries(pl.fail).map(([k, v]) => [k, Math.round(v / 2)])); pl.ok = Object.fromEntries(Object.entries(pl.ok).map(([k, v]) => [k, Math.round(v / 2)])); } }
     iv.answers.push({ k: o.k, tag: o.tag, quote: o.quote, eff: o.eff });
+    const fu = !iv.followed && !iv.qs[qi].follow ? followUp(w, iv, qi, o) : null; // v0.77: a reporter presses on dodges and big promises (once per interview)
+    if (fu) { iv.followed = true; iv.qs.splice(qi + 1, 0, fu); }
     if (iv.answers.length === iv.qs.length) finish(w, iv, 'done');
     return { ok: true, eff: effText(o.eff), done: iv.status === 'done' };
+  }
+  // design values: evasive answers get pressed 60% of the time, promises 70% (stable hash per interview/question)
+  const EVASIVE = ['no', 'skip', 'luck', 'see', 'none'];
+  function followUp(w, iv, qi, o) {
+    if (o.pledge && hh(iv.id, qi, 'fu') < 0.7) return { follow: true, q: `"${o.quote.replace(/[.。]$/, '')}" — 그 말, 근거가 있습니까? 못 지키면 어떻게 하실 겁니까?`, opts: [
+      { k: 'f-back', tag: '정면 돌파', quote: '책임지겠습니다. 결과로 말하겠습니다.', eff: { fan: 2, media: 1 } },
+      { k: 'f-soft', tag: '수위 조절', quote: '목표라는 뜻이었습니다. 과정도 봐 주십시오.', eff: { media: 1, fan: -1 }, soften: true },
+      { k: 'f-dodge', tag: '말 돌리기', quote: '다음 질문 받겠습니다.', eff: { media: -2 } }] };
+    if (EVASIVE.includes(o.k) && hh(iv.id, qi, 'fu') < 0.6) return { follow: true, q: '답을 피하시는 것처럼 들립니다. 한 번만 더 여쭙겠습니다.', opts: [
+      { k: 'f-firm', tag: '선 긋기', quote: '말씀드린 그대로입니다.', eff: { media: -1, team: 1 } },
+      { k: 'f-open', tag: '한발 물러섬', quote: '조금 더 말씀드리면, 팀에 가장 좋은 쪽으로 판단했습니다.', eff: { media: 2 } },
+      { k: 'f-joke', tag: '농담', quote: '오늘 질문이 참 날카롭네요. 그 부분은 다음에 꼭 말씀드리죠.', eff: { media: 1, fan: 1 } }] };
+    return null;
   }
   function finish(w, iv, status) {
     iv.status = status;
@@ -192,6 +209,7 @@
       let res = null;
       if (moment === 'deadline' && pl.kind === 'spend') res = G.CBA.payroll(w, u) >= pl.base * 1.05;
       if (moment === 'trade' && pl.kind === 'keep') { const p = w.players[pl.pid]; if (p && p.tid !== u) res = false; }
+      if (moment === 'trade-review' && pl.kind === 'trade-grade') { const st = (w.tradeStories || []).find(x => x.id === pl.story); const r = st && st.reviews.filter(x => /결산/.test(x.label)).slice(-1)[0]; if (r) res = /^(A|B\+|B$)/.test(r.grade); }
       if (moment === 'season-end') {
         const po = w.playoffs, inPO = po && po.rounds && po.rounds[0] && po.rounds[0].some(s => s.hi === u || s.lo === u);
         if (pl.kind === 'title') res = !!(po && po.champion === u);

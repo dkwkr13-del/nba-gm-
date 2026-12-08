@@ -63,6 +63,21 @@ const path = require('path');
     }
     return 'no package found (' + note + ')';
   });
+  await step('conversation modal (v0.77): agent sit-down from an FA/extension button, pick a line', async () => {
+    for (const v of ['fa', 'roster']) {
+      await nav(v); let b = null;
+      if (v === 'fa') { const o = await page.$('[data-a="fa-open"]'); if (o) { await o.click(); b = await page.$('[data-a="talk-agent"]'); } }
+      else { const names = await page.$$('td.name [data-a="player"]'); for (let i = 0; i < Math.min(15, names.length) && !b; i++) { const ns = await page.$$('td.name [data-a="player"]'); await ns[i].click(); await page.waitForSelector('.modal'); const e = await page.$('.modal [data-a="ext-open"]'); if (e) { await e.click(); b = await page.$('[data-a="talk-agent"]'); } if (!b) await page.keyboard.press('Escape'); } }
+      if (!b) continue;
+      await b.click(); await page.waitForSelector('.modal [data-a="talk-say"]');
+      await page.click('.modal [data-a="talk-say"]');
+      await page.click('.modal [data-a="talk-say"]'); await page.screenshot({ path: path.resolve(__dirname, '../dist/ui-talk.png') });
+      const t = await page.$eval('.modal', e => e.innerText); await page.keyboard.press('Escape');
+      if (!/단장/.test(t)) throw new Error('our line not shown');
+      return `${v}: ${t.split('\n').filter(Boolean).slice(-4, -1).join(' / ').slice(0, 110)}`;
+    }
+    return 'no agent button on fa/roster (no eligible player)';
+  });
   await step('trade stories tab (v0.76)', async () => {
     await nav('press'); const b = await page.$('[data-a="press-tab"][data-v="trades"]'); if (!b) throw new Error('no 트레이드 스토리 tab');
     await b.click(); const t = await mainText(); if (!/트레이드 스토리/.test(t)) throw new Error('tab did not render');

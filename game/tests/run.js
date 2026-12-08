@@ -2949,6 +2949,54 @@ test('Trade stories (v0.76): a user trade gets a same-day grade, arrival/farewel
   return `${a.name}↔${b.name}: day ${st.initGrade} → ${st.reviews.map(x => x.label + ' ' + x.grade).join(', ')}; meetings ${st.meetings.length}; ext scene ${!!sc}`;
 });
 
+test('Conversations (v0.77): GM call after a rejected trade can close a near-miss (and only once per trade); agent sit-down moves only our offer value; interview follow-ups and softened pledges; no RNG drawn', () => {
+  const w = newWorld('tk', 'NYK'), T = G.Trade, u = w.userTid, ov = p => G.Players.ovrOf(p.attrs);
+  startSeason(w); G.Game.advance(w, { days: 3 });
+  const ros = tid => Object.values(w.players).filter(p => p.tid === tid && p.contract).sort((a, b) => ov(b) - ov(a));
+  G.syncRng(w); const r0 = JSON.stringify(w.rngState);
+  let calls = 0, agreed = null, info = null;
+  for (const O of Object.keys(w.teams).filter(x => x !== u)) { for (let i = 3; i < 11 && !agreed; i++) for (let j = i - 2; j <= i + 2 && !agreed; j++) {
+    const a = ros(u)[i], b = ros(O)[j]; if (!a || !b) continue;
+    const t = T.newTrade(w, [u, O], u); T.addAsset(w, t, u, 'player', a.id, O); T.addAsset(w, t, O, 'player', b.id, u);
+    if (!G.CBA.validateTrade(w, t).ok) continue;
+    const d = T.aiDecision(w, t, O); if (d.accept || !isFinite(d.gap) || d.gap > 0.03) continue;
+    if (T.proposeTrade(w, t).status !== 'rejected') continue; w.teams[O].rejectsToday = null;
+    const c = G.Talk.tradeCall(w, t.id); assert(c.ok, c.error); calls++;
+    assert(!G.Talk.tradeCall(w, t.id).ok, 'second call on the same trade allowed');
+    const s = c.talk;
+    if (!info) { G.Talk.say(w, s.id, 'ask'); info = s.lines.filter(l => l.who === 'them').slice(-1)[0].text; }
+    for (const k of ['rival', 'final']) if (s.status === 'open') G.Talk.say(w, s.id, k);
+    assert(s.status === 'closed' || s.used.length < G.Talk.MAX_MOVES, 'talk left open after max moves');
+    assert(!t.talkAdj || t.talkAdj <= G.Talk.T.adjCap + 1e-3, 'concession above cap');
+    if (t.status === 'agreed') agreed = t; else if (t.status === 'rejected') { /* still a no */ }
+  } if (agreed) break; }
+  assert(calls > 0 && agreed, `no near-miss closed on the phone (${calls} calls)`);
+  const fin = T.finalize(w, agreed.id); assert(fin.ok, 'phone deal could not be finalized: ' + (fin.errors || []).join());
+  // agent sit-down on an expiring player
+  const ex = Object.values(w.players).find(p => p.tid === u && p.contract && p.contract.end === w.season && p.contract.type !== 'twoway' && !p.extension);
+  if (ex) {
+    const o = { tid: u, pid: ex.id, salaries: G.CBA.buildSalaries(5e6, 2, 0.08), years: 2, startSeason: w.season + 1, type: 'vet' };
+    const u0 = G.FA.utility(w, ex, o), oth = { ...o, tid: 'DET' }, d0 = G.FA.utility(w, ex, oth), ar0 = G.FA.agencyRel(w, ex, u);
+    const c = G.Talk.agentCall(w, ex.id); assert(c.ok, c.error); assert(!G.Talk.agentCall(w, ex.id).ok, 'second sit-down allowed');
+    G.Talk.say(w, c.talk.id, 'want'); assert(c.talk.revealed === G.FA.priorities(w, ex)[0].k, 'want reveals top priority');
+    G.Talk.say(w, c.talk.id, 'anchor');
+    const adj = G.Talk.talkAdj(w, ex, u); assert(adj !== 0, 'anchor had no effect');
+    assert(Math.abs(G.FA.utility(w, ex, o) - u0 - adj - (G.FA.agencyRel(w, ex, u) - ar0) * 0.008) < 1e-9 && G.FA.utility(w, ex, oth) === d0, 'talk effect not limited to our offer');
+  }
+  // interview follow-up on a promise; softening halves the stakes
+  let fu = null;
+  for (let k = 0; k < 30 && !fu; k++) {
+    const P = G.Press.box(w); P.interviews.forEach(x => { if (x.status === 'open') x.status = 'statement'; });
+    const iv = G.Press.request(w, 'season', { key: 'fu' + k }); if (!iv) { w.day += 9; continue; }
+    G.Press.answer(w, iv.id, 0, 'title'); if (iv.qs[1] && iv.qs[1].follow) fu = iv; else { iv.status = 'statement'; w.day += 9; }
+  }
+  assert(fu, 'no follow-up after a title pledge in 30 interviews');
+  const pl = G.Press.box(w).pledges.filter(x => x.iv === fu.id).slice(-1)[0], f0 = pl.fail.fan;
+  G.Press.answer(w, fu.id, 1, 'f-soft'); assert(pl.soft && pl.fail.fan === Math.round(f0 / 2), 'soft answer did not halve the stakes');
+  G.syncRng(w); assert(JSON.stringify(w.rngState) === r0, 'conversations drew from the RNG');
+  return `${calls} calls → ${agreed.id} agreed & finalized; asked: ${info}; agent ${ex ? ex.name + ' adj ' + G.Talk.talkAdj(w, ex, u) : 'n/a'}; follow-up "${fu.qs[1].q.slice(0, 30)}…"`;
+});
+
 let pass = 0;
 for (const r of results) { console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}  (${r.ms}ms)${r.info ? '\n      ' + r.info : ''}`); if (r.ok) pass++; }
 console.log(`\n${pass}/${results.length} passed`);

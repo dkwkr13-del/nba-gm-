@@ -171,6 +171,7 @@
       const n = st.reviews.filter(r => r.label.endsWith('시즌 결산')).length;
       if (n < MAX_REVIEWS && w.season >= st.season) review(w, st, `${n + 1}시즌 결산`);
     }
+    if (G.Press && G.Press.checkPledges) G.Press.checkPledges(w, 'trade-review'); // v0.77: "I'll prove it on the court"
     w.tradeStories = box(w).filter(st => st.season >= w.season - KEEP_SEASONS);
   }
   G.TradeStory = { onTrade, afterGame, daily, review, sceneChoice, seasonEnd, grade, GRADES, box };
