@@ -3258,6 +3258,25 @@ test('Prospect profile (v0.88): prospects show draft-class facts (no NBA years/c
   return `${pros.length} prospects · ${shown} character words from our interviews of 40`;
 });
 
+test('Interview flow (v0.89): after the combine our interview goes through the real path (limits, no repeats) and is told only in words', () => {
+  const w = newWorld('iv89', 'NYK'), u = w.userTid;
+  startSeason(w);
+  const pre = w.prospects.map(id => w.players[id]).find(p => p.status === 'prospect');
+  assert(!G.Scouts.interview(w, u, pre.id).ok, 'interview allowed before the combine');
+  G.Scouts.combine(w);
+  const inv = w.prospects.map(id => w.players[id]).filter(p => p.status === 'prospect' && p.combine && p.combine.invited);
+  const L = G.Scouts.limits(w, u).interviews; let ok = 0, last = null, texts = [];
+  for (const p of inv) { const r = G.Scouts.interview(w, u, p.id); if (r.ok) { ok++; texts.push(r.text); last = p; } else { last = last || p; break; } }
+  assert(ok === Math.min(L, inv.length), `interviews ${ok} vs limit ${L}`);
+  assert(!G.Scouts.interview(w, u, inv[0].id).ok, 'repeat interview allowed');
+  const leak = texts.filter(t => /\d/.test(t.replace(/^[^:]*:/, '')));
+  assert(!leak.length, 'interview text shows numbers: ' + leak[0]);
+  const ops = G.Scouts.opinions ? G.Scouts.opinions(w, u, inv[0]) : [];
+  assert(!(ops || []).some(o => /성실 \d|코칭 수용 \d/.test(o.note || '')), 'scout opinion shows interview numbers');
+  assert(G.PlayerProfile.view(w, u, inv[0]).traits.every(t => t.src === 'obs'), 'interview traits source');
+  return `${inv.length} invited · ${ok}/${L} interviews · e.g. ${texts[0]}`;
+});
+
 test('Design system lint (v0.80): tokens are the only source of colour; light/dark define the same tokens; every var() used is defined; no static inline styles in views; scale ratchets', () => {
   const fs = require('fs'), path = require('path'), R = p => path.join(__dirname, '..', p);
   const T = require(R('ui/design/tokens.js'));

@@ -316,7 +316,7 @@
   }
   function woCell(w, p) {
     const u = w.userTid, wo = p.workoutNotes && p.workoutNotes[u], iv = p.interviews && p.interviews[u];
-    return `${wo ? `<span class="note">슈팅 ${wo.shooting} · 운동 ${wo.athletic} · 활동량 ${wo.motor}</span>` : `${C.btn(`워크아웃`, 'workout', { id: `${p.id}` }, { size: 'sm' })}`} ${iv ? `<span class="note">성실 ${iv.work} · 코칭 ${iv.coachable}${iv.flag ? ` ${C.chip(`${esc(iv.flag)}`, 'bad')}` : ''}</span>` : `${C.btn(`인터뷰`, 'interview', { id: `${p.id}` }, { size: 'sm' })}`}`;
+    return `${wo ? `<span class="note">슈팅 ${wo.shooting} · 운동 ${wo.athletic} · 활동량 ${wo.motor}</span>` : `${C.btn(`워크아웃`, 'workout', { id: `${p.id}` }, { size: 'sm' })}`} ${iv ? `${(() => { const x = G.Scouts.ivWords(iv); return `<span class="note" title="인터뷰 판단: ${x.conf}">${esc(x.words.join(' · ') || '두드러진 점 없음')}${UI.truth && UI.truth() ? ` (성실 ${iv.work} · 코칭 ${iv.coachable})` : ''}${x.flag ? ` ${C.chip(esc(x.flag), 'bad')}` : ''}</span>`; })()}` : `${C.btn(`인터뷰`, 'interview', { id: `${p.id}` }, { size: 'sm' })}`}`;
   }
   UI.combineCell = combineCell; UI.woCell = (w, p) => woCell(w, p);
   function scoutsPanel(w) {

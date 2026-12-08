@@ -610,7 +610,7 @@ td.td-sep { padding: 0; border-bottom: 2px solid var(--line2); }
 (function (G) {
   'use strict';
   let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
-  const VERSION = { game: '0.88.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.89.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -1761,6 +1761,15 @@ td.td-sep { padding: 0; border-bottom: 2px solid var(--line2); }
     p.interviews = Object.assign({}, p.interviews, { [tid]: r });
     return r;
   }
+  // v0.89: an interview is a noisy reading of character — players see it only as words plus how sure the read is
+  const IV_WORDS = { work: ['성실함', '훈련 태도 의문'], coachable: ['지도를 잘 받아들임', '고집이 셈'], ego: ['자존심이 강함', '겸손함'], leadership: ['리더 기질', ''] };
+  function ivWords(r) {
+    if (!r) return null;
+    const words = [];
+    for (const k of ['work', 'coachable', 'ego', 'leadership']) { const v = r[k], [hi, lo] = IV_WORDS[k]; if (v >= 70 && hi) words.push(hi); else if (v <= 30 && lo) words.push(lo); }
+    const conf = r.sd <= 7 ? '확신' : r.sd <= 11 ? '보통' : '불확실';
+    return { words, flag: r.flag || null, conf, text: `${words.length ? words.join(' · ') : '두드러진 점 없음'}${r.flag ? ` — 우려: ${r.flag}` : ''} (판단 ${conf})` };
+  }
   function interview(world, tid, pid) {
     const p = world.players[pid];
     if (!p || p.status !== 'prospect') return { ok: false, error: '드래프트 유망주가 아닙니다.' };
@@ -1770,7 +1779,7 @@ td.td-sep { padding: 0; border-bottom: 2px solid var(--line2); }
     if (U.interviews >= L.interviews) return { ok: false, error: `인터뷰 한도(${L.interviews}명)를 다 썼습니다.` };
     const r = interviewRaw(world, tid, p);
     if (tid === world.userTid) world.decisions.push({ season: world.season, day: world.day, kind: 'interview', text: `${p.name} 인터뷰${r.flag ? ' — ' + r.flag : ''}` });
-    return { ok: true, r, text: `${p.name} 인터뷰: 성실성 ${r.work} · 코칭 수용 ${r.coachable} · 자존심 ${r.ego} · 리더십 ${r.leadership} (±${Math.round(r.sd)})${r.flag ? ` — ⚠ ${r.flag}` : ''}` };
+    return { ok: true, r, text: `${p.name} 인터뷰: ${ivWords(r).text}` };
   }
   // Character read lowers a club's board score for red flags (only what its own interview saw).
   function characterAdj(world, tid, p) {
@@ -1878,14 +1887,14 @@ td.td-sep { padding: 0; border-bottom: 2px solid var(--line2); }
         note = v >= 62 ? L[0] : v >= 48 ? L[1] : L[2];
       } else {
         const iv = p.interviews && p.interviews[tid];
-        note = iv ? (iv.flag ? `인터뷰에서 우려: ${iv.flag}` : `성실 ${iv.work} · 코칭 수용 ${iv.coachable}`) : '인터뷰 전이라 성격 판단 유보';
+        note = iv ? (iv.flag ? `인터뷰에서 우려: ${iv.flag}` : `인터뷰: ${ivWords(iv).words.join(' · ') || '두드러진 점 없음'}`) : '인터뷰 전이라 성격 판단 유보';
       }
       const conf = spread <= 2.2 ? '확신' : spread <= 3.6 ? '보통' : '불확실';
       return { id: sc.id, name: sc.name, region: sc.assign, here, spec: sc.spec, skill: sc.skill, pot, ovr, grade: gradeOf(pot), conf, note, biasKnown: biasKnown(world, sc), bias: sc.bias };
     });
   }
 
-  G.Scouts = { opinions, gradeOf, scoutBias, proScout, proSigmaMult, proBias, reports, REGIONS, SPECS, SPEC_ATTRS, BIAS, regionOf, ensure, coverage, specFactor, sigmaMult, biasOf, combine, limits, used, workout, interview, interviewRaw, characterAdj, mock, projectedRange, publicScore, pool, offseason, poachReply, hire, assign, salaries, biasKnown, ourFirstPick };
+  G.Scouts = { ivWords, IV_WORDS, opinions, gradeOf, scoutBias, proScout, proSigmaMult, proBias, reports, REGIONS, SPECS, SPEC_ATTRS, BIAS, regionOf, ensure, coverage, specFactor, sigmaMult, biasOf, combine, limits, used, workout, interview, interviewRaw, characterAdj, mock, projectedRange, publicScore, pool, offseason, poachReply, hire, assign, salaries, biasKnown, ourFirstPick };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -12721,7 +12730,7 @@ td.td-sep { padding: 0; border-bottom: 2px solid var(--line2); }
   }
   function woCell(w, p) {
     const u = w.userTid, wo = p.workoutNotes && p.workoutNotes[u], iv = p.interviews && p.interviews[u];
-    return `${wo ? `<span class="note">슈팅 ${wo.shooting} · 운동 ${wo.athletic} · 활동량 ${wo.motor}</span>` : `${C.btn(`워크아웃`, 'workout', { id: `${p.id}` }, { size: 'sm' })}`} ${iv ? `<span class="note">성실 ${iv.work} · 코칭 ${iv.coachable}${iv.flag ? ` ${C.chip(`${esc(iv.flag)}`, 'bad')}` : ''}</span>` : `${C.btn(`인터뷰`, 'interview', { id: `${p.id}` }, { size: 'sm' })}`}`;
+    return `${wo ? `<span class="note">슈팅 ${wo.shooting} · 운동 ${wo.athletic} · 활동량 ${wo.motor}</span>` : `${C.btn(`워크아웃`, 'workout', { id: `${p.id}` }, { size: 'sm' })}`} ${iv ? `${(() => { const x = G.Scouts.ivWords(iv); return `<span class="note" title="인터뷰 판단: ${x.conf}">${esc(x.words.join(' · ') || '두드러진 점 없음')}${UI.truth && UI.truth() ? ` (성실 ${iv.work} · 코칭 ${iv.coachable})` : ''}${x.flag ? ` ${C.chip(esc(x.flag), 'bad')}` : ''}</span>`; })()}` : `${C.btn(`인터뷰`, 'interview', { id: `${p.id}` }, { size: 'sm' })}`}`;
   }
   UI.combineCell = combineCell; UI.woCell = (w, p) => woCell(w, p);
   function scoutsPanel(w) {

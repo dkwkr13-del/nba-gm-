@@ -184,6 +184,15 @@
     p.interviews = Object.assign({}, p.interviews, { [tid]: r });
     return r;
   }
+  // v0.89: an interview is a noisy reading of character — players see it only as words plus how sure the read is
+  const IV_WORDS = { work: ['성실함', '훈련 태도 의문'], coachable: ['지도를 잘 받아들임', '고집이 셈'], ego: ['자존심이 강함', '겸손함'], leadership: ['리더 기질', ''] };
+  function ivWords(r) {
+    if (!r) return null;
+    const words = [];
+    for (const k of ['work', 'coachable', 'ego', 'leadership']) { const v = r[k], [hi, lo] = IV_WORDS[k]; if (v >= 70 && hi) words.push(hi); else if (v <= 30 && lo) words.push(lo); }
+    const conf = r.sd <= 7 ? '확신' : r.sd <= 11 ? '보통' : '불확실';
+    return { words, flag: r.flag || null, conf, text: `${words.length ? words.join(' · ') : '두드러진 점 없음'}${r.flag ? ` — 우려: ${r.flag}` : ''} (판단 ${conf})` };
+  }
   function interview(world, tid, pid) {
     const p = world.players[pid];
     if (!p || p.status !== 'prospect') return { ok: false, error: '드래프트 유망주가 아닙니다.' };
@@ -193,7 +202,7 @@
     if (U.interviews >= L.interviews) return { ok: false, error: `인터뷰 한도(${L.interviews}명)를 다 썼습니다.` };
     const r = interviewRaw(world, tid, p);
     if (tid === world.userTid) world.decisions.push({ season: world.season, day: world.day, kind: 'interview', text: `${p.name} 인터뷰${r.flag ? ' — ' + r.flag : ''}` });
-    return { ok: true, r, text: `${p.name} 인터뷰: 성실성 ${r.work} · 코칭 수용 ${r.coachable} · 자존심 ${r.ego} · 리더십 ${r.leadership} (±${Math.round(r.sd)})${r.flag ? ` — ⚠ ${r.flag}` : ''}` };
+    return { ok: true, r, text: `${p.name} 인터뷰: ${ivWords(r).text}` };
   }
   // Character read lowers a club's board score for red flags (only what its own interview saw).
   function characterAdj(world, tid, p) {
@@ -301,12 +310,12 @@
         note = v >= 62 ? L[0] : v >= 48 ? L[1] : L[2];
       } else {
         const iv = p.interviews && p.interviews[tid];
-        note = iv ? (iv.flag ? `인터뷰에서 우려: ${iv.flag}` : `성실 ${iv.work} · 코칭 수용 ${iv.coachable}`) : '인터뷰 전이라 성격 판단 유보';
+        note = iv ? (iv.flag ? `인터뷰에서 우려: ${iv.flag}` : `인터뷰: ${ivWords(iv).words.join(' · ') || '두드러진 점 없음'}`) : '인터뷰 전이라 성격 판단 유보';
       }
       const conf = spread <= 2.2 ? '확신' : spread <= 3.6 ? '보통' : '불확실';
       return { id: sc.id, name: sc.name, region: sc.assign, here, spec: sc.spec, skill: sc.skill, pot, ovr, grade: gradeOf(pot), conf, note, biasKnown: biasKnown(world, sc), bias: sc.bias };
     });
   }
 
-  G.Scouts = { opinions, gradeOf, scoutBias, proScout, proSigmaMult, proBias, reports, REGIONS, SPECS, SPEC_ATTRS, BIAS, regionOf, ensure, coverage, specFactor, sigmaMult, biasOf, combine, limits, used, workout, interview, interviewRaw, characterAdj, mock, projectedRange, publicScore, pool, offseason, poachReply, hire, assign, salaries, biasKnown, ourFirstPick };
+  G.Scouts = { ivWords, IV_WORDS, opinions, gradeOf, scoutBias, proScout, proSigmaMult, proBias, reports, REGIONS, SPECS, SPEC_ATTRS, BIAS, regionOf, ensure, coverage, specFactor, sigmaMult, biasOf, combine, limits, used, workout, interview, interviewRaw, characterAdj, mock, projectedRange, publicScore, pool, offseason, poachReply, hire, assign, salaries, biasKnown, ourFirstPick };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
