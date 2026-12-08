@@ -8,9 +8,13 @@
 | profiles.py | DP 신체 프로필 46종 + 플레이 아키타입 매핑 | 룰_선수시스템 §86-A, 드래프트_자동생성 |
 | core.py | 1단계 클래스 생성 / 2단계 성장 / 4단계 계약가치·트레이드가치 | v3 모델, §CONTRACT-VALUE |
 | league.py | 3단계 역할·USG 엔진 / 5단계 시즌 루프 (드래프트·FA·은퇴) | §ROLE-OPP, 룰_경기엔진 §57-USG |
+| engine.py | 6단계 경기 엔진(§57-USG 득점 배분)·82경기 시즌·부상·이벤트 트리거·데드라인 트레이드·올스타·플레이오프·어워드 | 룰_경기엔진, 룰_시즌수상 |
+| save.py | 5슬롯 JSON 세이브(시즌 도중 저장 가능) | 룰_AI시스템UI |
+| cli.py | 터미널 UI: 팀 GM으로 FA 영입·방출·재계약, 순위·리더·드래프트 열람 | 룰_AI시스템UI |
 | run.py | 검증 리포트 → REPORT.md | 설계_정리 목표치 |
 
-실행: `python3 run.py [seed]`
+검증 리포트: `python3 run.py [seed]`
+게임 플레이: `python3 cli.py [팀약칭] [seed]` (예: `python3 cli.py NYK 7`, 이어하기 `python3 cli.py load 1`) — 명령어는 `help`
 
 로스터를 아직 수집하지 않았으므로 가상 리그를 15시즌 번인한 뒤 5시즌을 측정합니다.
 실제 로스터가 들어오면 `League.__init__`의 필러 생성 부분만 로스터 로더로 바꾸면 됩니다.

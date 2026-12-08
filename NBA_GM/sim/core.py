@@ -21,7 +21,7 @@ def to_v2(old): return interp(SCALE_V2, old)
 class Player:
     __slots__ = ('id', 'name', 'age', 'ovr', 'peak', 'dp', 'arch', 'arch2', 'est', 'est_ceil', 'board',
                  'usg_vis', 'latent', 'ts', 'pick', 'draft_year', 'team', 'sal', 'years', 'rookie',
-                 'hist', 'usg', 'mpg', 'ppg', 'last_ppg', 'last_usg', 'flag', 'avail', 'overseas', 'max_ovr', 'role_boost', 'ts_eff', 'last_mpg')
+                 'hist', 'usg', 'mpg', 'ppg', 'last_ppg', 'last_usg', 'flag', 'avail', 'overseas', 'max_ovr', 'role_boost', 'ts_eff', 'last_mpg', 'ss')
     def __init__(self, **k):
         for s in self.__slots__: setattr(self, s, k.get(s))
     @property

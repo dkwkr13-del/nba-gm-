@@ -11,6 +11,7 @@ class League:
         self.teams = {t: [] for t in range(30)}; self.fa = []; self.retired = []
         self.drafted = []; self.log = []; self.wins = {t: 41 for t in range(30)}
         self.coach_new = set()
+        self.user = None; self.pending = []; self.news = []; self.champs = []; self.mle_used = False
         rng = self.rng
         for t in self.teams:                         # 초기 필러 (번인으로 씻겨 나감)
             for _ in range(15):
@@ -86,17 +87,23 @@ class League:
         return sum((p.ovr - 70) * p.mpg * p.avail for p in self.teams[t]) / 240
 
     # ── 5단계: 시즌 1회 ──
-    def season(self):
-        rng = self.rng; Y = self.year
+    def begin_season(self):
+        self.normalize_user()
         for R in self.teams.values():
-            for p in R: p.role_boost = 0
-        roles = self.judge_roles()
-        # 승수: 팀 레이팅 z-score → 승률
-        r = {t: self.team_rating(t) for t in self.teams}
-        m = sum(r.values()) / 30; s = (sum((v - m) ** 2 for v in r.values()) / 30) ** .5 or 1
-        for t in self.teams:
-            pw = min(.82, max(.18, .5 + .135 * (r[t] - m) / s))
-            self.wins[t] = sum(rng.random() < pw for _ in range(82))
+            for p in R: p.role_boost = 0; p.ss = None
+        self.mle_used = False
+        return self.judge_roles()
+
+    def season(self, roles=None, wins=None):
+        rng = self.rng; Y = self.year
+        if roles is None: roles = self.begin_season()
+        if wins is None:
+            r = {t: self.team_rating(t) for t in self.teams}
+            m = sum(r.values()) / 30; s = (sum((v - m) ** 2 for v in r.values()) / 30) ** .5 or 1
+            for t in self.teams:
+                pw = min(.82, max(.18, .5 + .135 * (r[t] - m) / s))
+                self.wins[t] = sum(rng.random() < pw for _ in range(82))
+        else: self.wins = dict(wins)
         labels = {}
         for t, R in self.teams.items():
             for p in R:
@@ -147,6 +154,8 @@ class League:
                 if p.years > 0: continue
                 bub = rng.uniform(1.5, 4) if '거품' in p.flag else rng.uniform(.5, 2) if '폭발' in p.flag else 0
                 sal, yrs, est = market_offer(p, rng, Y + 1, bub)
+                if t == self.user:
+                    R.remove(p); p.team = None; p.sal, p.years = sal, yrs; p.rookie = False; self.pending.append(p); continue
                 keep = p.est >= core_line and rng.random() < .7 or rng.random() < .25
                 p.rookie = False; p.flag.discard('거품'); p.flag.discard('폭발')
                 if keep: p.sal, p.years = sal, yrs
@@ -159,7 +168,7 @@ class League:
         for _ in range(3):
             for t in sorted(self.teams, key=lambda t: self.wins[t]):
                 R = self.teams[t]
-                if len(R) >= 15 or not self.fa: continue
+                if len(R) >= 15 or not self.fa or t == self.user: continue
                 payroll = sum(q.sal for q in R)
                 for p in self.fa:
                     if p.sal <= 0 or payroll + p.sal <= APRON1 * CAP_GROWTH ** (Y + 1) or p.sal <= 3 * CAP_GROWTH ** (Y + 1):
@@ -168,6 +177,7 @@ class League:
                         if room > p.sal and p.est >= 76: p.sal *= 1.12   # 캡스페이스 경쟁 프리미엄 (오버페이 원천)
                         self.fa.remove(p); p.team = t; R.append(p); break
         for t, R in self.teams.items():
+            if t == self.user: continue
             while len(R) > 15:
                 cut = min(R, key=lambda p: p.est + (5 if p.rookie and p.pick and p.pick <= 30 else 0))
                 R.remove(cut); cut.team = None; cut.sal = 0; self.fa.append(cut)
@@ -179,6 +189,66 @@ class League:
                 p.peak = p.ovr; p.est = p.ovr; p.max_ovr = p.ovr; p.usg_vis = usg_ciel(p, rng); R.append(p)
         self.fa = [p for p in self.fa if p.age < 34][:400]
         for t in self.teams: self.assign_roles(t)
+
+
+    # ── GM 조작 / 시계 ──
+    def filler(self, t, ovr=None):
+        rng = self.rng; Y = self.year
+        p = Player(id=next(core_id()), name=name(rng), age=rng.randint(23, 29), ovr=ovr or rng.uniform(67, 72), peak=0, dp='-',
+                   arch='RP-13', arch2=None, est=0, est_ceil=0, board=0, usg_vis=0, latent=0, ts=.54, pick=None,
+                   draft_year=-1, team=t, sal=MIN_SAL * CAP_GROWTH ** Y, years=1, rookie=False, hist=[], flag=set(),
+                   avail=1, overseas=False, max_ovr=0)
+        p.peak = p.ovr; p.est = p.ovr; p.max_ovr = p.ovr; p.usg_vis = usg_ciel(p, rng)
+        return p
+    def cap(self): return CAP * CAP_GROWTH ** self.year
+    def payroll(self, t): return sum(p.sal for p in self.teams[t])
+    def normalize_user(self):
+        t = self.user
+        if t is None: return
+        R = self.teams[t]
+        for p in self.pending:                       # 미결정 재계약 → FA 시장
+            self.fa.append(p)
+        self.pending = []
+        while len(R) > 15:
+            c = min(R, key=lambda p: p.est); R.remove(c); c.team = None; self.fa.append(c)
+        while len(R) < 13: R.append(self.filler(t))
+        self.assign_roles(t)
+    def sign(self, t, pid):
+        p = next((q for q in self.fa if q.id == pid), None)
+        if p is None: return '그런 FA가 없습니다.'
+        R = self.teams[t]
+        if len(R) >= 15: return '로스터가 가득 찼습니다(15명). 먼저 방출하세요.'
+        if p.sal <= 0: p.sal, p.years, _ = market_offer(p, self.rng, self.year)
+        pay = self.payroll(t); capn = self.cap(); how = None
+        if pay + p.sal <= capn: how = '캡 공간'
+        elif p.sal <= MIN_SAL * 1.25 * CAP_GROWTH ** self.year: how = '베테랑 미니멈'
+        elif p.sal <= 15.094 * CAP_GROWTH ** self.year and pay < APRON1 * CAP_GROWTH ** self.year and not self.mle_used:
+            how = 'NT-MLE'; self.mle_used = True
+        if how is None: return '연봉 $%.1fM: 캡 공간·미니멈·MLE 어느 것으로도 영입 불가 (페이롤 $%.1fM / 캡 $%.1fM)' % (p.sal, pay, capn)
+        self.fa.remove(p); p.team = t; R.append(p); self.assign_roles(t)
+        return '%s 영입 완료 (%s, $%.1fM × %d년)' % (p.name, how, p.sal, p.years)
+    def resign(self, t, pid):
+        p = next((q for q in self.pending if q.id == pid), None)
+        if p is None: return '재계약 대기 명단에 없습니다.'
+        if len(self.teams[t]) >= 15: return '로스터가 가득 찼습니다.'
+        self.pending.remove(p); p.team = t; self.teams[t].append(p); self.assign_roles(t)
+        return '%s 재계약 (바드 권리: 캡 초과 가능) $%.1fM × %d년' % (p.name, p.sal, p.years)
+    def waive(self, t, pid):
+        R = self.teams[t]; p = next((q for q in R if q.id == pid), None)
+        if p is None: return '우리 팀 선수가 아닙니다.'
+        if len(R) <= 13: return '로스터 최소 13명입니다.'
+        R.remove(p); p.team = None; p.years = 0; p.sal = 0; self.fa.append(p); self.assign_roles(t)
+        return '%s 방출 (잔여 연봉 데드캡은 MVP에서 미반영)' % p.name
+    def reset_clock(self):
+        """번인 종료: 현재 시점을 2026-27(인덱스 0), 물가 1.0으로 정규화."""
+        n = self.year; D = CAP_GROWTH ** n
+        allp = [p for R in self.teams.values() for p in R] + self.fa + self.pending
+        for p in allp:
+            p.sal /= D; p.draft_year -= n; p.hist = []
+        for c in self.drafted:
+            for p in c:
+                if p not in allp: p.draft_year -= n if p.draft_year >= 0 else 0
+        self.year = 0; self.log = []; self.news = []
 
 def core_id():
     import core; return core._id
