@@ -299,7 +299,7 @@ EFFECT: 선수 DPOY 포인트 +2, 팀 디펜스 레이팅 +4 (해당 경기)
   화면 속 각 팀 대표들의 표정이 복잡했습니다.
 
   그리고 1픽 봉투가 열렸습니다.
-  "The {번호}th pick in the 2026 NBA Draft goes to... {팀명}!"
+  "The {번호}th pick in the {연도} NBA Draft goes to... {팀명}!"
 
   {팀명} 대표가 자리에서 일어나 주먹을 불끈 쥐었습니다.
   스튜디오에서는 순간 정적이 흘렀고, 곧 환호와 탄식이 교차했습니다.
@@ -309,7 +309,7 @@ EFFECT: 선수 DPOY 포인트 +2, 팀 디펜스 레이팅 +4 (해당 경기)
 
   ◆ 드래프트 당일 — 1픽 지명 순간
   ────────────────────────────────────────────────────────────────────
-  "With the first pick in the 2026 NBA Draft, the {팀명} select...
+  "With the first pick in the {연도} NBA Draft, the {팀명} select...
   from {출신학교}... {선수명}!"
 
   {선수명}이 무대에 올라왔습니다.
