@@ -15,7 +15,7 @@
   CAT-02. 부상 & 건강 ........... IN
   CAT-03. 트레이드 & 로스터 ..... TR / WAIVER / BUYOUT / TK / DEADLINE
   CAT-04. 팀 다이나믹 & FO ...... CH / CO / FO / 팀위기 / 기자회견
-  CAT-05. 드래프트 & 유망주 ..... DR / CP
+  CAT-05. 드래프트 & 유망주 ..... DR / CP / DR-GEN (자동 생성 클래스 연동)
   CAT-06. 선수 성장 & 발전 ...... GR / BUST / STEAL / CS / SL
   CAT-07. 경기 & 인시즌 ......... CMT / CU / ASW / OVERTIME / CLOSING
   CAT-08. 플레이오프 & 챔피언십 . PO / PARADE
