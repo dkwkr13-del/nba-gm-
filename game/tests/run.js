@@ -2056,10 +2056,10 @@ test('Trade fit packages (v0.74): every package is legal and accepted by the sel
   assert(res, 'no target with two or more packages');
   const nTrades = Object.keys(w.trades).length;
   for (const k of res.packages) {
-    const t = T.newTrade(w, [u, res.seller], u);
+    const t = T.newTrade(w, k.teams, u);
     for (const id of Object.keys(k.assets)) { const from = id.startsWith('P') ? w.players[id].tid : w.picks[id].owner; T.addAsset(w, t, from, id.startsWith('P') ? 'player' : 'pick', id, k.assets[id]); }
     assert(G.CBA.validateTrade(w, t).ok, k.label + ': package is not legal');
-    assert(T.aiDecision(w, t, res.seller).accept, k.label + ': seller would not accept');
+    for (const tid of k.teams.filter(x => x !== u)) assert(T.aiDecision(w, t, tid).accept, k.label + ': ' + tid + ' would not accept');
     assert(k.assets[target.id] === u && k.give.length >= 1, k.label + ': target or give side missing');
     delete w.trades[t.id];
   }
@@ -2072,6 +2072,29 @@ test('Trade fit packages (v0.74): every package is legal and accepted by the sel
   const r4 = M.fitPackages(w, target.id, u);
   assert(!r4.ok && /오늘은 더 이상/.test(r4.errors[0]), 'daily limit not enforced');
   return `${target.name} (${w.teams[s].abbr}): ` + res.packages.map(k => `${k.label}[${k.tags.slice(1).join('/')}] ${k.give.length}건 우리 ${(k.ourRel * 100).toFixed(0)}% 엔진 ${k.engine.toFixed(1)}`).join(' | ');
+});
+test('Trade fit 3-team route (v0.75): when 2-team fails, a cap-room club absorbs our salary; legal, all AI clubs accept, no core player sent', () => {
+  const w = newWorld('fit', 'BOS'), T = G.Trade, M = G.Market, u = w.userTid;
+  let hit = null;
+  for (const tid of Object.keys(w.teams).filter(t => t !== u)) {
+    for (const p of w.teamRoster[tid].map(id => w.players[id]).filter(p => p.contract.type !== 'twoway').slice(0, 8)) {
+      const r = M.fitPackages(w, p.id, u, { free: true }); const k = r.ok && r.packages.find(x => x.via);
+      if (k) { hit = { p, k }; break; }
+    }
+    if (hit) break;
+  }
+  assert(hit, 'no 3-team package found');
+  const { p, k } = hit;
+  assert(k.teams.length === 3 && k.teams.includes(k.via) && k.tags.some(t => t.startsWith('3구단')), 'not tagged as a 3-team deal');
+  const t = T.newTrade(w, k.teams, u);
+  for (const id of Object.keys(k.assets)) { const from = id.startsWith('P') ? w.players[id].tid : w.picks[id].owner; T.addAsset(w, t, from, id.startsWith('P') ? 'player' : 'pick', id, k.assets[id]); }
+  assert(G.CBA.validateTrade(w, t).ok, '3-team package is not legal');
+  for (const tid of k.teams.filter(x => x !== u)) assert(T.aiDecision(w, t, tid).accept, tid + ' would not accept');
+  assert(Object.keys(k.assets).some(id => k.assets[id] === k.via), 'the third club receives nothing');
+  const tv = G.Value.playerValue(w, u, p) * 1.1;
+  assert(k.give.filter(id => id.startsWith('P')).every(id => G.Value.playerValue(w, u, w.players[id]) <= Math.max(0.05 * 1.1, tv) + 1e-9 || k.assets[id] === k.via), 'a player worth more to us than the target was used as payment');
+  delete w.trades[t.id];
+  return `${p.name}: ${k.tags.join('/')} 보냄 ${k.give.map(id => T.assetName(w, id)).join('+')} (우리 ${(k.ourRel * 100).toFixed(0)}%)`;
 });
 test('Trade unblock (v0.73): a salary-blocked deal gets fixes that really clear the error, roster overflow is explained, the trade is untouched', () => {
   const w = newWorld('unb', 'NYK'), T = G.Trade, C = G.CBA, u = w.userTid;

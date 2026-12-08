@@ -108,7 +108,7 @@
     const sg = x => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(1);
     return `<div class="callout"><b>맞춰 보기 — ${esc(p.name)}를 받는 대가로 ${UI.abbr(f.seller)}가 받아들일 만한 조합</b>
       <div class="grid ${f.packages.length > 1 ? 'two' : ''}" style="margin-top:6px">${f.packages.map((k, i) => `<div class="panel" style="padding:8px"><div class="row wrap">${k.tags.map((t, j) => `<span class="chip ${t === '출혈 큼' ? 'warn' : t === '우리에게 유리' ? 'good' : j === 0 ? 'acc' : ''}">${esc(t)}</span>`).join('')}</div>
-        <div style="margin-top:4px">${k.give.map(id => esc(G.Trade.assetName(w, id))).join(' + ')}</div>
+        <div style="margin-top:4px">보냄: ${k.give.map(id => esc(G.Trade.assetName(w, id)) + (k.via && k.assets[id] === k.via ? ` → ${UI.abbr(k.via)}` : '')).join(' + ')}${(k.back || []).length ? ` · 함께 받음: ${k.back.map(id => esc(G.Trade.assetName(w, id))).join(', ')}` : ''}</div>
         <div class="note">우리 스카우트 기준 가치 ${k.ourRel >= 0 ? '+' : '−'}${Math.abs(k.ourRel * 100).toFixed(0)}% · 이번 시즌 전력(엔진) ${sg(k.engine)} · 페이롤 ${k.payroll >= 0 ? '+' : '−'}${fmtM(Math.abs(k.payroll))}</div>
         <button class="btn sm pri" style="margin-top:4px" data-a="tr-fit-load" data-i="${i}">이 조합 불러오기</button></div>`).join('')}</div>
       <p class="note">상대 구단 자체 평가로 맞춘 조합이라 수락 가능성이 높지만 확정은 아닙니다(관계·그날 기분·다른 협상). 맞춰 보기는 상대 요구안 문의와 같은 하루 3회 한도를 씁니다.</p></div>`;
@@ -399,7 +399,7 @@
   });
   UI.on('tr-fit-load', d => {
     const f = S.trade.fit; const k = f && f.packages && f.packages[+d.i]; if (!k) return;
-    S.trade.partners = [f.seller]; S.trade.sel = {}; S.trade.dest = {}; S.trade.prot = {};
+    S.trade.partners = (k.teams || [W().userTid, f.seller]).filter(t => t !== W().userTid); S.trade.sel = {}; S.trade.dest = {}; S.trade.prot = {};
     for (const id of Object.keys(k.assets)) { S.trade.sel[id] = true; S.trade.dest[id] = k.assets[id]; }
     S.trade.result = null; UI.render(); UI.toast('맞춰 본 조합을 불러왔습니다. 확인하고 제안 보내기를 누르세요.');
   });

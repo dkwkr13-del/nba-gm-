@@ -2,7 +2,7 @@
 (function (G) {
   'use strict';
   let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
-  const VERSION = { game: '0.74.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.75.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -4563,7 +4563,25 @@
     const pool = [];
     for (const id of world.teamRoster[buyerTid]) { const q = world.players[id]; if (q.contract.type !== 'twoway' && !q.reservedBy && !(q.signedSeason === world.season && world.day - (q.signedDay || 0) < 60)) pool.push({ id, kind: 'player', age: q.age, sv: G.Value.playerValue(world, sellerTid, q), bv: G.Value.playerValue(world, buyerTid, q), sal: CBA.salaryIn(q.contract, world.season) }); }
     for (const k of Object.values(world.picks)) if (k.owner === buyerTid && !k.used && CBA.pickTradable(world, k) && !k.reservedBy && k.year >= world.season && k.year <= world.season + 7) pool.push({ id: k.id, kind: 'pick', sv: G.Value.pickValue(world, sellerTid, k), bv: G.Value.pickValue(world, buyerTid, k), sal: 0 });
+    // never pay with something we value above the player we are getting (keeps a core player out of a role-player deal)
+    const tv = Math.max(0.05, G.Value.playerValue(world, buyerTid, p)) * 1.1, affordable = a => a.bv <= tv;
     const out = [], seen = new Set();
+    const record = (t, st, via) => {
+      const v = CBA.validateTrade(world, t);
+      const ids = Object.keys(t.dest).filter(id => id !== pid && (id.startsWith('P') ? world.players[id].tid : (world.picks[id] || {}).owner) === buyerTid).sort();
+      const back = Object.keys(t.dest).filter(id => id !== pid && t.dest[id] === buyerTid);
+      const key = ids.join(',') + '|' + (via || '');
+      if (seen.has(key)) return; seen.add(key);
+      const our = T.fairness(world, t, buyerTid), rot = T.rotationDelta(world, t, buyerTid, { engine: true }), rep = v.report[buyerTid];
+      // a package that costs us more than the incoming player is worth (salary forced a core player in) is not shown
+      if (our.rel <= -1) return;
+      const nPick = ids.filter(id => !id.startsWith('P')).length, nPl = ids.length - nPick;
+      const tags = [st.label];
+      if (via) tags.push(`3구단 · ${world.teams[via].abbr} 연봉 흡수`);
+      if (our.rel <= -0.15) tags.push('출혈 큼'); else if (our.rel >= 0.05) tags.push('우리에게 유리');
+      tags.push(nPick && nPl ? '선수+픽' : nPick ? '픽만' : '선수만');
+      out.push({ style: st.key, label: st.label, tags, teams: t.teams.slice(), via: via || null, assets: Object.fromEntries(Object.entries(t.dest)), give: ids, back, ourRel: our.rel, ourDelta: our.delta, engine: rot.engine ? rot.engine.total : rot.delta, payroll: rep ? rep.post - rep.pre : 0 });
+    };
     for (const st of FIT_STYLES) {
       const t = T.newTrade(world, [buyerTid, sellerTid], buyerTid);
       T.addAsset(world, t, sellerTid, 'player', pid, buyerTid);
@@ -4584,27 +4602,32 @@
         }
         if (!v.ok) break;
         // value gap: within the style's pool, the asset that covers the gap at the lowest cost to us (else the biggest one)
-        const c = free.filter(a => a.sv > 0 && st.pool(a)), any = c.length ? c : free.filter(a => a.sv > 0);
+        const c = free.filter(a => a.sv > 0 && st.pool(a) && affordable(a)), any = c.length ? c : free.filter(a => a.sv > 0 && affordable(a));
         const cover = any.filter(a => a.sv >= gap).sort((a, b) => a.bv - b.bv);
         const pick = cover[0] || any.sort((a, b) => b.sv - a.sv)[0];
         if (!pick) break; add(pick);
       }
-      const v = CBA.validateTrade(world, t);
-      if (ok && v.ok) {
-        const ids = Object.keys(t.dest).filter(id => id !== pid).sort();
-        const key = ids.join(',');
-        if (!seen.has(key)) {
-          seen.add(key);
-          const our = T.fairness(world, t, buyerTid), rot = T.rotationDelta(world, t, buyerTid, { engine: true }), rep = v.report[buyerTid];
-          const nPick = ids.filter(id => !id.startsWith('P')).length, nPl = ids.length - nPick;
-          const tags = [st.label];
-          // a package that costs us more than the incoming player is worth (salary forced a core player in) is not shown
-          if (our.rel <= -0.15) tags.push('출혈 큼'); else if (our.rel >= 0.05) tags.push('우리에게 유리');
-          tags.push(nPick && nPl ? '선수+픽' : nPick ? '픽만' : '선수만');
-          if (our.rel > -1) out.push({ style: st.key, label: st.label, tags, assets: Object.fromEntries(Object.entries(t.dest)), give: ids, ourRel: our.rel, ourDelta: our.delta, engine: rot.engine ? rot.engine.total : rot.delta, payroll: rep ? rep.post - rep.pre : 0 });
-        }
-      }
+      const n0 = out.length;
+      if (ok && CBA.validateTrade(world, t).ok) record(t, st);
       delete world.trades[t.id];
+      // v0.75: no usable 2-team package (usually the buyer cannot match a big salary without a core player) → pay the
+      // seller in this style's value assets only and let a club with cap room / a TPE absorb our outgoing salary
+      if (out.length === n0 && !opts.no3) {
+        const t2 = T.newTrade(world, [buyerTid, sellerTid], buyerTid);
+        T.addAsset(world, t2, sellerTid, 'player', pid, buyerTid);
+        const used2 = new Set([pid]);
+        for (let step = 0; step < 6; step++) {
+          const d = T.aiDecision(world, t2, sellerTid), gap = d.margin + premium - d.ev.delta;
+          if (gap <= 0) break;
+          const free = pool.filter(a => !used2.has(a.id) && a.sv > 0 && st.pool(a) && affordable(a)), cover = free.filter(a => a.sv >= gap).sort((a, b) => a.bv - b.bv);
+          const pick = cover[0] || free.sort((a, b) => b.sv - a.sv)[0];
+          if (!pick) break;
+          T.addAsset(world, t2, buyerTid, pick.kind, pick.id, sellerTid); used2.add(pick.id);
+        }
+        const b = T.aiDecision(world, t2, sellerTid).accept ? broker(world, t2, { hardCapByMatch: true }) : null;
+        delete world.trades[t2.id];
+        if (b) { if (CBA.validateTrade(world, b).ok && T.aiDecision(world, b, sellerTid).accept) record(b, st, b.brokeredBy); delete world.trades[b.id]; }
+      }
     }
     if (!out.length) return { ok: false, errors: [`${seller.abbr}가 받아들일 만한 조합을 찾지 못했습니다 (가치 차이가 너무 크거나 연봉을 맞출 자산이 없음).`] };
     return { ok: true, pid, seller: sellerTid, packages: out };
@@ -4621,7 +4644,8 @@
     const p0 = problems(trade);
     if (!p0.out.length) return null;
     // problems a third team cannot solve
-    if (p0.v.errors.some(e => /Stepien|2차 에이프런|하드캡|예약|소유|재영입|2개월/.test(e))) return null;
+    // (v0.75 opts.hardCapByMatch: "receiving more than it sends hard-caps it at the first apron" is fixed by the salary we route out)
+    if (p0.v.errors.some(e => /Stepien|2차 에이프런|하드캡|예약|소유|재영입|2개월/.test(e) && !(opts.hardCapByMatch && /보내는 연봉보다 많이 받으면/.test(e)))) return null;
     // third teams: cap room, or a usable TPE (2023-CBA style salary absorption) while under the first apron
     const tpeRoom = t => CBA.payroll(world, t) <= r.apron1 - 3e6 ? CBA.tpeList(world, t).reduce((m, x) => Math.max(m, x.amount), 0) : 0;
     const absorb = t => Math.max(r.cap - CBA.payroll(world, t), tpeRoom(t));
@@ -11287,7 +11311,7 @@
     const sg = x => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(1);
     return `<div class="callout"><b>맞춰 보기 — ${esc(p.name)}를 받는 대가로 ${UI.abbr(f.seller)}가 받아들일 만한 조합</b>
       <div class="grid ${f.packages.length > 1 ? 'two' : ''}" style="margin-top:6px">${f.packages.map((k, i) => `<div class="panel" style="padding:8px"><div class="row wrap">${k.tags.map((t, j) => `<span class="chip ${t === '출혈 큼' ? 'warn' : t === '우리에게 유리' ? 'good' : j === 0 ? 'acc' : ''}">${esc(t)}</span>`).join('')}</div>
-        <div style="margin-top:4px">${k.give.map(id => esc(G.Trade.assetName(w, id))).join(' + ')}</div>
+        <div style="margin-top:4px">보냄: ${k.give.map(id => esc(G.Trade.assetName(w, id)) + (k.via && k.assets[id] === k.via ? ` → ${UI.abbr(k.via)}` : '')).join(' + ')}${(k.back || []).length ? ` · 함께 받음: ${k.back.map(id => esc(G.Trade.assetName(w, id))).join(', ')}` : ''}</div>
         <div class="note">우리 스카우트 기준 가치 ${k.ourRel >= 0 ? '+' : '−'}${Math.abs(k.ourRel * 100).toFixed(0)}% · 이번 시즌 전력(엔진) ${sg(k.engine)} · 페이롤 ${k.payroll >= 0 ? '+' : '−'}${fmtM(Math.abs(k.payroll))}</div>
         <button class="btn sm pri" style="margin-top:4px" data-a="tr-fit-load" data-i="${i}">이 조합 불러오기</button></div>`).join('')}</div>
       <p class="note">상대 구단 자체 평가로 맞춘 조합이라 수락 가능성이 높지만 확정은 아닙니다(관계·그날 기분·다른 협상). 맞춰 보기는 상대 요구안 문의와 같은 하루 3회 한도를 씁니다.</p></div>`;
@@ -11578,7 +11602,7 @@
   });
   UI.on('tr-fit-load', d => {
     const f = S.trade.fit; const k = f && f.packages && f.packages[+d.i]; if (!k) return;
-    S.trade.partners = [f.seller]; S.trade.sel = {}; S.trade.dest = {}; S.trade.prot = {};
+    S.trade.partners = (k.teams || [W().userTid, f.seller]).filter(t => t !== W().userTid); S.trade.sel = {}; S.trade.dest = {}; S.trade.prot = {};
     for (const id of Object.keys(k.assets)) { S.trade.sel[id] = true; S.trade.dest[id] = k.assets[id]; }
     S.trade.result = null; UI.render(); UI.toast('맞춰 본 조합을 불러왔습니다. 확인하고 제안 보내기를 누르세요.');
   });
