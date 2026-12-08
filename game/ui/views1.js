@@ -77,6 +77,7 @@
     const p = sc.pid ? w.players[sc.pid] : null;
     return `<div class="mh"><div><h2>${esc(sc.title)}</h2><span class="note">${seasonLabel(sc.season)} ${sc.day >= 0 ? G.Season.dateOf(w, sc.day) : ''}${p ? ` · 기분 ${p.morale}` : ''}</span></div><span class="spacer"></span><button class="btn" data-a="close-modal">닫기</button></div>
       <div class="callout">${sc.lines.map(l => `<p>${esc(l)}</p>`).join('')}</div>
+      ${sc.status === 'open' && G.Talk && ['role-talk', 'trade-request'].includes(sc.kind) && !G.Talk.box(w).some(x => x.kind === 'player' && x.scene === sc.id) ? `<div class="row" style="margin-bottom:8px"><button class="btn pri" data-a="talk-player" data-id="${sc.id}">🗣 먼저 직접 면담하기</button><span class="note">두 마디까지 이야기해 기분을 바꾼 뒤 아래 결론 중 하나를 고릅니다. 바로 결론을 골라도 됩니다.</span></div>` : ''}
       ${sc.status === 'open' ? `<div class="grid">${sc.options.map(o => `<button class="btn" style="text-align:left;white-space:normal;padding:10px" data-a="scene-choose" data-id="${sc.id}" data-k="${o.key}"><b>${o.key}. ${esc(o.label)}</b><br><span class="note">${esc(o.effect)}</span></button>`).join('')}</div>` : `<p class="ok">선택: ${esc((sc.options.find(o => o.key === sc.choice) || {}).label || '')} — ${esc(sc.result || '')}</p>`}
       <p class="note">장면 대사는 현재 확정된 기록·상태에서만 생성됩니다(생성형 AI 미사용).</p>`;
   }

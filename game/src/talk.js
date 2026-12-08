@@ -158,18 +158,144 @@
     return eff;
   }
 
+  // ================= incoming offer call (v0.78): the other GM called us =================
+  const OFFER_KO = { why: '왜 이 선수를 원합니까?', more: '조금 더 얹어 주시죠', rival: '다른 구단도 이 선수를 원합니다', time: '시간을 좀 더 주세요', bye: '검토해 보고 답하겠습니다' };
+  const OFFER_HINT = { why: '상대 전략·가장 원하는 선수·얼마나 절실한지 듣는다', more: '상대 기준으로 아직 남는 장사면 가장 싼 자산 하나를 더 받는다(1회)', rival: '다른 구단이 그 선수를 이 구단 이상으로 보면 상대가 더 낼 여지가 생김(+0.01). 근거 없으면 50% 들킴(관계 −0.4, 만료 단축)', time: '느긋한 단장이거나 관계가 괜찮으면 만료 +2일, 아니면 "오늘 안에"', bye: '통화를 끝낸다' };
+  const O = { rivalAdj: 0.01, more: 25, extend: 2 }; // design values
+  function offerCall(w, tradeId) {
+    const t = w.trades[tradeId], u = w.userTid;
+    if (!t || t.initiator === u || t.status !== 'awaiting-user') return { ok: false, error: '답을 기다리는 상대 제안에만 통화할 수 있습니다.' };
+    if (box(w).some(s => s.kind === 'offer' && s.trade === t.id)) return { ok: false, error: '이 제안으로는 이미 통화했습니다.' };
+    const tid = t.initiator, name = gmName(w, tid), rel = G.GMNet ? G.GMNet.rel(w, tid) : 0, st = G.GMNet ? G.GMNet.style(w, tid) : { tone: '' };
+    const s = open(w, { kind: 'offer', trade: t.id, tid, title: `${team(w, tid).abbr} ${name} 단장의 전화`, who: name, labels: OFFER_KO });
+    const want = Object.keys(t.dest).filter(id => t.dest[id] === tid && id.startsWith('P')).map(id => w.players[id]).filter(Boolean);
+    add(s, 'them', rel >= 1.5 ? '"제안서 보셨죠? 우리 사이니까 좋은 조건으로 맞췄습니다."' : rel <= -1.5 ? '"제안 보냈습니다. 길게 얘기할 생각은 없어요."' : pick(['"제안서 보셨죠? 진지하게 준비했습니다."', '"보낸 제안 때문에 전화드렸습니다."'], s.id, 'o'));
+    if (want.length) add(s, 'them', `"${want.map(p => p.name).join(', ')}이(가) 우리 팀에 잘 맞을 것 같아서요."`);
+    add(s, 'sys', `${name} 단장 · ${st.tone || ''} 성향 · 관계 ${rel >= 0 ? '+' : ''}${rel.toFixed(1)} · 만료 ${G.Season.dateOf(w, t.expires.day)}`);
+    return { ok: true, talk: s };
+  }
+  function offerOptions(w, s) { if (s.status !== 'open') return []; return Object.keys(OFFER_KO).filter(k => !s.used.includes(k)).map(k => ({ key: k, label: OFFER_KO[k], hint: OFFER_HINT[k] })); }
+  // the cheapest asset (by the buyer's own valuation) they could add and still take the deal; tried on the live trade, rolled back if not
+  function sweeten(w, t, tid) {
+    const T2 = G.Trade, cands = [];
+    for (const id of w.teamRoster[tid] || []) { const p = w.players[id]; if (p && !t.dest[id] && !p.reservedBy && p.contract && p.contract.type !== 'twoway') cands.push({ id, kind: 'player', v: G.Value.playerValue(w, tid, p) }); }
+    for (const k of Object.values(w.picks)) if (k.owner === tid && !k.used && !t.dest[k.id] && !k.reservedBy && (!G.CBA.pickTradable || G.CBA.pickTradable(w, k))) cands.push({ id: k.id, kind: 'pick', v: G.Value.pickValue(w, tid, k) });
+    cands.sort((a, b) => a.v - b.v);
+    const was = t.status; T2.reserve(w, t, false); t.status = 'draft';
+    let got = null;
+    for (const c of cands.filter(c => c.v > 0.004).slice(0, O.more)) {
+      T2.addAsset(w, t, tid, c.kind, c.id, w.userTid);
+      if (G.CBA.validateTrade(w, t).ok && T2.aiDecision(w, t, tid).accept) { got = c; break; }
+      T2.removeAsset(w, t, tid, c.kind, c.id);
+    }
+    t.status = was; T2.reserve(w, t, true);
+    if (got) t.history.push({ day: w.day, actor: tid, action: 'sweeten', note: `통화로 추가: ${T2.assetName(w, got.id)}` });
+    return got;
+  }
+  function sayOffer(w, s, key) {
+    const t = w.trades[s.trade], tid = s.tid, rel = G.GMNet ? G.GMNet.rel(w, tid) : 0, u = w.userTid;
+    add(s, 'me', `"${OFFER_KO[key]}${key === 'why' ? '' : '.'}"`);
+    const want = Object.keys(t.dest).filter(id => t.dest[id] === tid && id.startsWith('P')).map(id => w.players[id]).filter(Boolean).sort((a, b) => G.Value.playerValue(w, tid, b) - G.Value.playerValue(w, tid, a));
+    if (key === 'why') {
+      const d = G.Trade.aiDecision(w, t, tid), strat = team(w, tid).strategy;
+      add(s, 'them', `"${strat === 'contend' ? '올해 우승을 노립니다. 지금 당장 뛸 선수가 필요해요.' : strat === 'rebuild' ? '우리는 몇 년 뒤를 봅니다.' : '전력을 조금 끌어올리고 싶습니다.'}${want[0] ? ` 특히 ${want[0].name}이(가) 핵심입니다.` : ''}"`);
+      add(s, 'them', d.ev.delta - d.margin > 0.05 ? '"솔직히… 꼭 하고 싶은 거래입니다."' : d.ev.delta - d.margin > 0.015 ? '"좋은 거래라고 봅니다."' : '"우리도 빠듯하게 맞춘 겁니다."');
+      s.keen = +(d.ev.delta - d.margin).toFixed(3);
+      return '정보';
+    }
+    if (key === 'more') {
+      const got = sweeten(w, t, tid);
+      if (got) { add(s, 'them', `"…좋습니다. ${G.Trade.assetName(w, got.id)}까지 넣죠."`); return `추가: ${G.Trade.assetName(w, got.id)}`; }
+      add(s, 'them', '"이게 최선입니다. 더는 어렵습니다."'); return '추가 없음';
+    }
+    if (key === 'rival') {
+      const p = want[0], mine = p ? G.Value.playerValue(w, tid, p) : 0;
+      const others = p ? Object.keys(w.teams).filter(x => x !== tid && x !== u && !t.teams.includes(x) && mine > 0 && G.Value.playerValue(w, x, p) >= mine) : [];
+      if (others.length) { t.talkAdj = clamp((t.talkAdj || 0) + O.rivalAdj, 0, T.adjCap); add(s, 'them', `"${team(w, others[0]).abbr}도 움직인다는 얘기는 들었습니다. …더 생각해 보죠."`); return `상대 여지 +${O.rivalAdj}`; }
+      if (hh(t.id, 'obluff') < 0.5) { if (G.GMNet) G.GMNet.log(w, tid, 'talk', '근거 없는 경쟁 압박', -0.4); t.expires = { season: w.season, day: Math.min(t.expires.day, w.day + 1) }; add(s, 'them', '"그런 얘기는 못 들었는데요. 내일까지 답 주세요."'); return '허세 들킴 · 관계 −0.4 · 만료 단축'; }
+      add(s, 'them', '"그래요? 그럼 서두르셔야겠네요."'); return '효과 없음';
+    }
+    if (key === 'time') {
+      const st = G.GMNet ? G.GMNet.style(w, tid) : { risk: 0.5 };
+      if (rel >= 0 || st.risk <= 0.55) { t.expires = { season: w.season, day: t.expires.day + O.extend }; add(s, 'them', `"그러시죠. ${G.Season.dateOf(w, t.expires.day)}까지 기다리겠습니다."`); return `만료 +${O.extend}일`; }
+      t.expires = { season: w.season, day: Math.min(t.expires.day, w.day + 1) }; add(s, 'them', '"다른 데도 알아보고 있습니다. 내일까지 답 주세요."'); return '만료 단축';
+    }
+    add(s, 'them', '"좋은 답 기다리겠습니다."'); close(w, s, 'ended'); return '';
+  }
+
+  // ================= player meeting (v0.78): a scene becomes a sit-down before the decision =================
+  const PLAYER_KO = { listen: '무엇이 가장 불만인가?', coach: '감독과 함께 이야기하자', honest: '팀 사정을 솔직히 말하겠다', leader: '팀 리더와도 이야기해 보자', tough: '프로답게 행동해 주길 바란다' };
+  const PM = { heard: 1, coachGood: 3, coachBad: -2, honest: 3, honestBad: -2, leader: 4, tough: 2, toughBad: -5, moves: 2 }; // design values (mood.promise points)
+  const MOOD_KO = { role: '출전 시간·역할', win: '팀 성적', contract: '연봉', promise: '지켜지지 않은 약속' };
+  function teamLeader(w, p) { return (w.teamRoster[p.tid] || []).map(id => w.players[id]).filter(x => x && x.id !== p.id && x.age >= 27 && x.personality.leadership >= 70).sort((a, b) => b.personality.leadership - a.personality.leadership)[0] || null; }
+  function playerTalk(w, sceneId) {
+    const sc = (w.scenes || []).find(x => x.id === sceneId);
+    if (!sc || sc.status !== 'open' || !['role-talk', 'trade-request'].includes(sc.kind)) return { ok: false, error: '면담할 수 있는 장면이 아닙니다.' };
+    if (box(w).some(s => s.kind === 'player' && s.scene === sc.id)) return { ok: false, error: '이미 면담했습니다.' };
+    const p = w.players[sc.pid]; if (!p || p.tid !== w.userTid) return { ok: false, error: '선수가 팀에 없습니다.' };
+    const s = open(w, { kind: 'player', scene: sc.id, pid: p.id, title: `${p.name} 면담`, who: p.name, labels: PLAYER_KO, moodStart: p.mood ? +(p.mood.promise || 0).toFixed(1) : 0 });
+    const pe = p.personality;
+    add(s, 'them', sc.kind === 'trade-request' ? (pe.ego >= 70 ? '"에이전트한테 들으셨죠. 마음은 정했습니다."' : '"이런 얘기 하기 쉽지 않았습니다. 그래도 솔직해야 할 것 같아서요."') : (pe.ego >= 70 ? '"제가 왜 벤치에 있는지 납득이 안 됩니다."' : '"시간 내 주셔서 감사합니다. 제 역할에 대해 여쭙고 싶었어요."'));
+    add(s, 'sys', `기분 ${p.morale} · 먼저 ${PM.moves}마디까지 이야기한 뒤 결론을 고릅니다`);
+    return { ok: true, talk: s };
+  }
+  function playerOptions(w, s) {
+    if (s.status !== 'open') return [];
+    const sc = (w.scenes || []).find(x => x.id === s.scene), p = w.players[s.pid];
+    const talk = s.used.filter(k => !k.startsWith('end:')).length < PM.moves ? Object.keys(PLAYER_KO).filter(k => !s.used.includes(k) && (k !== 'coach' || w.coaches[team(w, p.tid).coachId]) && (k !== 'leader' || teamLeader(w, p))).map(k => ({ key: k, label: PLAYER_KO[k], hint: P_HINT[k] })) : [];
+    return talk.concat(sc && sc.status === 'open' ? sc.options.map(o => ({ key: 'end:' + o.key, label: `결론 ${o.key}. ${o.label}`, hint: o.effect, end: true })) : []);
+  }
+  const P_HINT = { listen: '가장 큰 불만을 듣는다 (들어 준 것만으로 약속 +1)', coach: '감독 역량이 좋으면 설명이 먹힌다(+3), 낮으면 역효과(−2)', honest: '지도받는 성향·리더십이 높으면 공감(+3), 자존심이 세면 반발(−2)', leader: '리더십 70 이상 베테랑이 다독인다(+4)', tough: '리더십 높은 선수는 수긍(+2), 자존심 센 선수는 크게 반발(−5)' };
+  function moodAdd(p, d) { const m = p.mood || (p.mood = { role: 0, win: 0, promise: 0, contract: 0, history: [] }); m.promise = clamp((m.promise || 0) + d, -20, 20); }
+  function sayPlayer(w, s, key) {
+    const p = w.players[s.pid], pe = p.personality, sc = (w.scenes || []).find(x => x.id === s.scene);
+    if (key.startsWith('end:')) {
+      const k = key.slice(4), o = sc.options.find(x => x.key === k);
+      add(s, 'me', `"${o.label}."`);
+      const r = G.People.resolveScene(w, sc.id, k);
+      add(s, 'them', r.ok ? r.result : r.error);
+      s.moodEnd = +((p.mood && p.mood.promise) || 0).toFixed(1);
+      close(w, s, 'noted');
+      return `결론 ${k}`;
+    }
+    add(s, 'me', `"${PLAYER_KO[key]}${key === 'listen' ? '' : '.'}"`);
+    if (key === 'listen') {
+      const m = p.mood || {}, worst = ['role', 'win', 'contract', 'promise'].map(k => [k, m[k] || 0]).sort((a, b) => a[1] - b[1])[0];
+      s.heard = worst[0]; moodAdd(p, PM.heard);
+      add(s, 'them', { role: '"뛰는 시간이요. 이 팀에서 제 자리가 어디인지 모르겠습니다."', win: '"지는 데 지쳤습니다. 이기고 싶어요."', contract: '"솔직히 대우가 서운합니다."', promise: '"전에 하신 말씀이 지켜지지 않았잖아요."' }[worst[0]]);
+      return `불만 1순위: ${MOOD_KO[worst[0]]} · 약속 +${PM.heard}`;
+    }
+    if (key === 'coach') {
+      const c = w.coaches[team(w, p.tid).coachId], q = c ? c.quality : 50;
+      if (q >= 60) { moodAdd(p, PM.coachGood); add(s, 'them', '"네 장점이 살아나는 상황을 만들겠다. 대신 수비부터 보여 줘."', { by: `${c.name} 감독` }); add(s, 'them', '"…감독님 말씀은 알겠습니다."'); return `감독 설명 통함 · +${PM.coachGood}`; }
+      moodAdd(p, PM.coachBad); add(s, 'them', '"로테이션은 내 권한이다."', { by: `${c ? c.name : ''} 감독` }); add(s, 'them', '"보셨죠? 이게 문제입니다."'); return `감독 역효과 · ${PM.coachBad}`;
+    }
+    if (key === 'honest') {
+      if (pe.coachable >= 60 || pe.leadership >= 60) { moodAdd(p, PM.honest); add(s, 'them', '"말씀해 주셔서 고맙습니다. 상황은 이해했어요."'); return `공감 · +${PM.honest}`; }
+      if (pe.ego >= 70) { moodAdd(p, PM.honestBad); add(s, 'them', '"팀 사정은 팀 사정이고요. 제 커리어는요?"'); return `반발 · ${PM.honestBad}`; }
+      moodAdd(p, 1); add(s, 'them', '"…알겠습니다."'); return '약간 누그러짐 · +1';
+    }
+    if (key === 'leader') {
+      const L = teamLeader(w, p); moodAdd(p, PM.leader);
+      add(s, 'them', '"나도 그런 시즌 있었어. 같이 버티자."', { by: `${L.name} (팀 리더)` }); add(s, 'them', '"…형 말이면 들어야죠."'); return `${L.name} 개입 · +${PM.leader}`;
+    }
+    if (pe.leadership >= 65) { moodAdd(p, PM.tough); add(s, 'them', '"맞는 말씀입니다. 제 몫부터 하겠습니다."'); return `수긍 · +${PM.tough}`; }
+    if (pe.ego >= 65) { moodAdd(p, PM.toughBad); add(s, 'them', '"프로답게요? 지금 저한테 그 말씀을 하시는 겁니까?"'); return `크게 반발 · ${PM.toughBad}`; }
+    moodAdd(p, 0); add(s, 'them', '"…네."'); return '변화 없음';
+  }
+
+  const SAY = { trade: sayTrade, agent: sayAgent, offer: sayOffer, player: sayPlayer };
+  function options(w, s) { return s.kind === 'trade' ? tradeOptions(w, s) : s.kind === 'agent' ? agentOptions(w, s) : s.kind === 'offer' ? offerOptions(w, s) : playerOptions(w, s); }
   function say(w, id, key) {
     const s = get(w, id); if (!s || s.status !== 'open') return { ok: false, error: '끝난 대화입니다.' };
-    const opts = s.kind === 'trade' ? tradeOptions(w, s) : agentOptions(w, s);
-    if (!opts.some(o => o.key === key)) return { ok: false, error: '지금 할 수 없는 말입니다.' };
+    if (!options(w, s).some(o => o.key === key)) return { ok: false, error: '지금 할 수 없는 말입니다.' };
     s.used.push(key);
     const at = s.lines.length; // our line goes here; its effect is stored on it
-    const eff = s.kind === 'trade' ? sayTrade(w, s, key) : sayAgent(w, s, key);
+    const eff = SAY[s.kind](w, s, key);
     if (eff && s.lines[at]) s.lines[at].eff = eff;
-    if (s.status === 'open' && s.used.length >= MAX_MOVES) { add(s, 'sys', '대화가 마무리됐습니다.'); close(w, s, s.kind === 'agent' && w.players[s.pid].talkAdj && w.players[s.pid].talkAdj.adj ? 'noted' : 'ended'); }
+    if (s.status === 'open' && s.kind !== 'player' && s.used.length >= MAX_MOVES) { add(s, 'sys', '대화가 마무리됐습니다.'); close(w, s, s.kind === 'agent' && w.players[s.pid].talkAdj && w.players[s.pid].talkAdj.adj ? 'noted' : 'ended'); }
     return { ok: true, eff, talk: s };
   }
-  function options(w, s) { return s.kind === 'trade' ? tradeOptions(w, s) : agentOptions(w, s); }
   function talkAdj(w, p, tid) { const a = p && p.talkAdj; return a && a.season === w.season && a.tid === tid ? a.adj : 0; }
-  G.Talk = { tradeCall, agentCall, agentMode, say, options, get, box, talkAdj, MAX_MOVES, T, A };
+  G.Talk = { tradeCall, agentCall, agentMode, offerCall, playerTalk, say, options, get, box, talkAdj, MAX_MOVES, T, A, O, PM };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

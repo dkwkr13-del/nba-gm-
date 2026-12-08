@@ -139,7 +139,7 @@
     const rel = trade.initiator === world.userTid && G.GMNet ? G.GMNet.rel(world, tid) : (team.relations[trade.initiator] || 0);
     let margin = (MARGIN[G.util.tuning(world).ai] || 0.035) - rel * 0.004 + (G.GMNet ? G.GMNet.margin(world, tid, trade.initiator) : 0); // GM style
     if (trade.initiator === world.userTid) margin += 0.01; // counterparties are wary of the human GM's information edge
-    if (trade.initiator === world.userTid && trade.talkAdj) margin -= trade.talkAdj; // v0.77: what the GM conceded on the phone (this trade only)
+    if (trade.talkAdj && (trade.initiator === world.userTid || tid === trade.initiator)) margin -= trade.talkAdj; // v0.77/78: what the GM conceded on the phone (this trade only)
     const daily = (team.rejectsToday && team.rejectsToday.day === world.day) ? team.rejectsToday.n : 0;
     if (daily >= 4) return { accept: false, ev, reason: '오늘은 더 이상 협상하지 않겠다는 입장 (반복 제안)', margin, gap: Infinity };
     return { accept: ev.delta >= margin, ev, margin, gap: margin - ev.delta };
@@ -549,7 +549,7 @@
     const t = buildPackage(world, buyer, u, rng, { initiator: buyer, forUser: true }); // v0.67: wider target list (age 22+, observed 70+, any of the top 5)
     if (!t) return null;
     const d = aiDecision(world, t, buyer);
-    if (d.ev.delta < -0.02) { delete world.trades[t.id]; return null; }
+    if (!d.accept) { delete world.trades[t.id]; return null; } // v0.78: was delta < −0.02, so ~30% of calls were below the caller's own line and got withdrawn the moment we accepted
     // v0.66: buildPackage hands back its last try even when our side would never take it; the v0.65 fun test found every
     // call to us was a lowball (our-scouts value −0.37 ~ −0.94). A call now has to be within USER_LOWBALL of fair for us.
     if (fairness(world, t, u).rel < -USER_LOWBALL) { delete world.trades[t.id]; return null; }

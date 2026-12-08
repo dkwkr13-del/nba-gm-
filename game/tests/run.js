@@ -2997,6 +2997,32 @@ test('Conversations (v0.77): GM call after a rejected trade can close a near-mis
   return `${calls} calls → ${agreed.id} agreed & finalized; asked: ${info}; agent ${ex ? ex.name + ' adj ' + G.Talk.talkAdj(w, ex, u) : 'n/a'}; follow-up "${fu.qs[1].q.slice(0, 30)}…"`;
 });
 
+test('Incoming calls & player meetings (v0.78): every AI call to us holds when accepted; a phone sweetener adds the buyer\'s cheapest asset and the deal still executes; player sit-down moves mood then resolves the scene; no RNG', () => {
+  const w = newWorld('of', 'NYK'), T = G.Trade, u = w.userTid;
+  startSeason(w);
+  let offers = 0, held = 0, sweet = null;
+  for (let i = 0; i < 150 && offers < 12; i++) { const t = T.aiOfferToUser(w); if (!t) continue; offers++; if (T.aiDecision(w, t, t.initiator).accept) held++;
+    if (!sweet) { const c = G.Talk.offerCall(w, t.id); assert(c.ok, c.error); assert(!G.Talk.offerCall(w, t.id).ok, 'second call allowed'); const n0 = Object.keys(t.dest).length;
+      G.Talk.say(w, c.talk.id, 'rival'); G.Talk.say(w, c.talk.id, 'more');
+      if (Object.keys(t.dest).length === n0 + 1) { sweet = t; const add = Object.keys(t.dest).find(id => t.dest[id] === u && (w.players[id] ? w.players[id].tid : w.picks[id].owner) === t.initiator && t.history.some(h => h.action === 'sweeten')); assert(add, 'added asset not from the buyer'); }
+    } else { t.status = 'void'; T.reserve(w, t, false); } }
+  assert(offers >= 3 && held === offers, `calls that would be withdrawn on accept: ${offers - held}/${offers}`);
+  assert(sweet, 'no sweetener in the sampled calls');
+  G.syncRng(w); const r0 = JSON.stringify(w.rngState);
+  const a = T.userAccept(w, sweet.id); assert(a.ok || /구단주/.test((a.errors || [''])[0]), 'sweetened deal failed: ' + (a.errors || []).join());
+  // player meeting: two lines, then the scene's own conclusion
+  const p = w.teamRoster[u].map(id => w.players[id]).find(x => x.contract.type !== 'twoway');
+  const sc = G.People.addScene(w, { kind: 'role-talk', pid: p.id, title: 't', lines: [], options: [{ key: 'A', label: 'a', effect: '' }, { key: 'B', label: 'b', effect: '' }, { key: 'C', label: 'c', effect: '' }] });
+  const m0 = (p.mood && p.mood.promise) || 0, c = G.Talk.playerTalk(w, sc.id); assert(c.ok, c.error);
+  G.Talk.say(w, c.talk.id, 'listen'); assert(c.talk.heard, 'listen revealed nothing');
+  G.Talk.say(w, c.talk.id, 'honest');
+  assert(G.Talk.options(w, c.talk).every(o => o.end), 'more than two talk lines allowed before the decision');
+  const m1 = p.mood.promise; assert(m1 !== m0, 'talk did not move mood');
+  const res = G.Talk.say(w, c.talk.id, 'end:B'); assert(res.ok && sc.status === 'resolved' && sc.choice === 'B' && c.talk.status === 'closed', 'scene not resolved through the talk');
+  G.syncRng(w); assert(JSON.stringify(w.rngState) === r0, 'talks drew from the RNG');
+  return `${offers} calls all held; sweetener ${sweet.history.find(h => h.action === 'sweeten').note}; ${p.name} mood promise ${m0.toFixed(1)} → ${m1.toFixed(1)} → B`;
+});
+
 let pass = 0;
 for (const r of results) { console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}  (${r.ms}ms)${r.info ? '\n      ' + r.info : ''}`); if (r.ok) pass++; }
 console.log(`\n${pass}/${results.length} passed`);
