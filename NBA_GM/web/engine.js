@@ -370,7 +370,7 @@ function dateParts() {
   if (ph === 'reg') return dayDate(y0, Math.min(81, G.S.day));
   if (ph === 'po') return dtAdd(y0 + 1, 4, 14, G.t * 14);
   if (ph === 'draft') return [y0 + 1, 6, 25];
-  if (ph === 'off') return dtAdd(y0 + 1, 7, 1, G.t * 14);
+  if (ph === 'off') return dtAdd(y0, 7, 1, G.t * 14);
   return [y0, 9, 28];
 }
 function dateStr() { if (!G) return ''; const [y, m, d] = dateParts(); return `${y}.${m}.${d}`; }

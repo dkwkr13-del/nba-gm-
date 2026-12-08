@@ -39,7 +39,7 @@ input[type=number],input[type=text],select{background:#0c1218;border:1px solid v
 .gauge{display:flex;align-items:center;gap:8px;margin:6px 0}.gauge .bar{flex:1}.gauge span{width:70px;color:var(--tx2);font-size:12px}.gauge b{width:34px;text-align:right}
 /* ── 디자인 다듬기 ── */
 .start{align-items:center;text-align:center}.start .btn{text-align:center;margin:0 auto}.start h1{font-size:72px}.start p{max-width:480px}
-.start::before{content:"🏀";font-size:46px;margin-bottom:-4px}
+.nbalogo{height:84px;margin-bottom:4px}.start h1 span{font-size:.38em;letter-spacing:0;display:block;margin-top:8px}
 .tcard{transition:transform .12s,border-color .12s,background .12s}.tcard:hover{transform:translateY(-2px);border-color:hsl(var(--hue),0%,45%);background:#1b2631}
 .card{box-shadow:0 1px 0 #ffffff08 inset,0 6px 18px #0003;transition:border-color .15s}.card:hover{border-color:#34465a}
 .card h3{letter-spacing:.2px}

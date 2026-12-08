@@ -17,7 +17,7 @@ const tab = (p, d) => UI.tab[p] || d;
 // ── 시작 화면 ──
 function renderStart() {
   if (UI.teamPick) return teamPickHtml();
-  return `<div class="start"><h1>NBA <span>GM</span></h1><p>로스터를 짜고, 드래프트하고, 계약을 협상하라. 모든 OVR은 <b>추정치</b>다 — 스틸과 버스트는 늘 있다.</p>
+  return `<div class="start"><img class="nbalogo" src="${LOGOS.NBA}" alt="NBA"><h1>GM <span>단장 시뮬레이터</span></h1><p>로스터를 짜고, 드래프트하고, 계약을 협상하라. 모든 OVR은 <b>추정치</b>다 — 스틸과 버스트는 늘 있다.</p>
   <button class="btn p" data-a="new">새 게임<small>30개 구단 중 하나를 골라 2026-27 프리시즌부터</small></button>
   <button class="btn" data-a="loadmenu">불러오기<small>저장 슬롯 5개 + 자동 저장</small></button>
   <small class="dim">가상 리그 · 실제 선수·구단과 무관 · 시뮬 엔진은 룰 문서의 공식을 그대로 구현</small></div>`;
