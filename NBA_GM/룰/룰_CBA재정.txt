@@ -779,11 +779,11 @@ Supermax (슈퍼맥스) 자격:
 ```
 예외조항명          | 금액        | 적용 팀            | 기간    | 비고
 ──────────────────|------------|-------------------|--------|------------------
-Non-Taxpayer MLE  | $15,122,000 | 소프트캡 초과 팀   | 최대 4년 | 주요 FA 영입 도구
-Taxpayer MLE(TLE) | $7,426,000  | 럭셔리 택스 납부팀 | 최대 3년 | 제한적 사용
-Bi-Annual Exc(BAE)| $4,833,000  | 택스 미납부 팀    | 최대 2년 | 격년 사용
-Mini MLE          | $5,571,000  | 1st Apron 초과    | 최대 2년 | Apron 팀 전용
-Room Exception    | $5,571,000  | 캡공간 사용 팀    | 최대 2년 | 다른 예외 사용 불가
+Non-Taxpayer MLE  | $15,094,000 | 1st Apron 미만 팀  | 최대 4년 | 주요 FA 영입 도구
+Taxpayer MLE(TLE) | $6,084,000  | 1st Apron 초과 팀  | 최대 2년 | = Mini MLE (동일 예외)
+Bi-Annual Exc(BAE)| $5,494,000  | 1st Apron 미만 팀  | 최대 2년 | 격년 사용
+Mini MLE          | $6,084,000  | 1st Apron 초과    | 최대 2년 | TLE와 동일, 2nd Apron 초과 시 불가
+Room Exception    | $9,398,000  | 캡공간 사용 팀    | 최대 2년 | 다른 예외 사용 불가
 Veteran Minimum   | 경력별 상이  | 모든 팀            | 최대 2년 | 최저연봉 보장
 10-Day Contract   | 일할 계산   | 모든 팀            | 10일    | 시즌 당 2회 제한
 Hardship Exception| 최저연봉    | 로스터 10명 미만   | 임시    | 부상 비상시
@@ -817,7 +817,7 @@ AI 팀 예외조항 선택 기준:
   컨텐더팀: Non-Tax MLE → 즉전 OVR 78+ 타겟팅
   중위권팀: BAE → 저비용 특화 선수 (3PT, 수비형)
   탱킹팀: 예외조항 미사용 (캡 공간 유지 최우선)
-  Apron팀: Mini-MLE → 저연봉 스페셜리스트
+  Apron팀: Mini-MLE(TLE, $6,084,000) → 저연봉 스페셜리스트 / 2nd Apron 초과 팀은 MLE 전면 불가
 
 예외조항 잔액 관리:
   시즌 중 일부 사용 가능 (남은 금액 다음 계약에 사용)

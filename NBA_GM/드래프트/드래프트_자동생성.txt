@@ -409,11 +409,11 @@ Ice, Ghost, Blade, Showtime, Clutch, Beast, Sniper, Spider, Giraffe
 성장 경로: KBL → 해외 테스트 → NBA → 발전 유형 65% / G리그 체류 25% / 복귀 10%
 
 아키타입 확률 분포:
-  AS-06 European Big      25% (내용: 유럽/아시아 고기술 빅맨)
-  AS-05 European Wing     20%
-  RP-01 Traditional Ctr   20%
-  RP-04 3-and-D Wing      15%
-  RP-07 European Guard    10%
+  DP-AS-06 European Big      25% (내용: 유럽/아시아 고기술 빅맨)
+  DP-AS-05 European Wing     20%
+  DP-RP-01 Traditional Ctr   20%
+  DP-RP-04 3-and-D Wing      15%
+  DP-RP-07 European Guard    10%
   기타                    10%
 
 샘플 이름 조합:
@@ -432,11 +432,11 @@ Ice, Ghost, Blade, Showtime, Clutch, Beast, Sniper, Spider, Giraffe
 성장 경로: CBA → NBA Draft → 정착형 20% / G리그 장기 30% / 복귀형 50%
 
 아키타입 확률 분포:
-  RP-01 Traditional Ctr   35% (야오밍 레거시 영향)
-  AS-06 European Big      25%
-  AS-03 Stretch Big       15%
-  RP-02 Athletic Big      10%
-  AS-05 European Wing     10%
+  DP-RP-01 Traditional Ctr   35% (야오밍 레거시 영향)
+  DP-AS-06 European Big      25%
+  DP-AS-03 Stretch Big       15%
+  DP-RP-02 Athletic Big      10%
+  DP-AS-05 European Wing     10%
   기타                     5%
 
 샘플 이름 조합:
@@ -454,11 +454,11 @@ Ice, Ghost, Blade, Showtime, Clutch, Beast, Sniper, Spider, Giraffe
 성장 경로: B.League → G리그 루트 증가 / 와타나베·호리 레거시
 
 아키타입 확률 분포:
-  RP-04 3-and-D Wing      30%
-  RP-07 European Guard    25%
-  RP-11 Spot-Up Shooter   20%
-  AS-05 European Wing     15%
-  RP-09 Dynamic PG        10%
+  DP-RP-04 3-and-D Wing      30%
+  DP-RP-07 European Guard    25%
+  DP-RP-11 Spot-Up Shooter   20%
+  DP-AS-05 European Wing     15%
+  DP-RP-09 Dynamic PG        10%
 
 샘플 이름 조합:
   Shota Nakamura | SF | 203cm / 95kg / 윙스팬 211cm | B.League MVP
@@ -620,7 +620,7 @@ DRAFT DAY PLAYER CARD SYSTEM — 드래프트 데이 선수 카드
  신장: 203.5cm (신발착용 204.8cm)  |  체중: 95.0kg
  윙스팬: 211.0cm (+7.5cm)  |  스탠딩 리치: 266cm  |  핸드: 23.8/19.5cm
 
- 아키타입: AS-09 (Athletic Forward)
+ 아키타입: DP-AS-09 (Athletic Forward)
  잠재력: Ceiling A+ / Floor B
  비교선수: 해리슨 반스 / 마일스 브리지스
  특성 태그: [올라운더] [IQ몬스터] [시스템플레이어]
@@ -658,58 +658,123 @@ DRAFT DAY PLAYER CARD SYSTEM — 드래프트 데이 선수 카드
 ================================================================================
 
 ================================================================================
-아키타입 빠른 참조표 — §70 Full Archetype Table 기준
+드래프트 신체 프로필(DP) 빠른 참조표 — 플레이 아키타입은 룰_선수시스템 §29 기준
 ================================================================================
 ▶ SS 티어 (슈퍼스타급) — 15종
-SS-01 Franchise Star Forward  | SF/PF | 203~208cm | LeBron/Tatum
-SS-02 Power Wing              | SF/PF | 206~211cm | Giannis/Kawhi
-SS-03 Two-Way Wing Scorer     | SG/SF | 196~203cm | J.Brown/KD
-SS-04 Length-First Forward    | SF/PF | 206~213cm | Wemby/Victor
-SS-05 Versatile Big           | PF/C  | 208~213cm | KAT/Sabonis
-SS-06 Mobile Big              | C/PF  | 211~218cm | Embiid/Bam
-SS-07 Franchise PG            | PG    | 188~196cm | Luka/Curry
-SS-08 Athletic Scoring PG     | PG/SG | 191~198cm | Shai/Kyrie
-SS-09 Gravity Shooter         | PG/SG | 185~196cm | Curry/Allen
-SS-10 Iso Maestro             | SG/PG | 193~200cm | Harden/Luka
-SS-11 Physical Rim Terrorizer | PF/C  | 208~216cm | Shaq/Giannis
-SS-12 Passing Big             | C/PF  | 208~216cm | Jokic/Sabonis
-SS-13 Triple-Double Machine   | 다포지션 | 196~210cm | Westbrook/LeBron
-SS-14 One-Way Scorer          | 다포지션 | — | §71 추가
-SS-15 One-Way Defender        | 다포지션 | — | §71 추가
+DP-SS-01 Franchise Star Forward  | SF/PF | 203~208cm | LeBron/Tatum
+DP-SS-02 Power Wing              | SF/PF | 206~211cm | Giannis/Kawhi
+DP-SS-03 Two-Way Wing Scorer     | SG/SF | 196~203cm | J.Brown/KD
+DP-SS-04 Length-First Forward    | SF/PF | 206~213cm | Wemby/Victor
+DP-SS-05 Versatile Big           | PF/C  | 208~213cm | KAT/Sabonis
+DP-SS-06 Mobile Big              | C/PF  | 211~218cm | Embiid/Bam
+DP-SS-07 Franchise PG            | PG    | 188~196cm | Luka/Curry
+DP-SS-08 Athletic Scoring PG     | PG/SG | 191~198cm | Shai/Kyrie
+DP-SS-09 Gravity Shooter         | PG/SG | 185~196cm | Curry/Allen
+DP-SS-10 Iso Maestro             | SG/PG | 193~200cm | Harden/Luka
+DP-SS-11 Physical Rim Terrorizer | PF/C  | 208~216cm | Shaq/Giannis
+DP-SS-12 Passing Big             | C/PF  | 208~216cm | Jokic/Sabonis
+DP-SS-13 Triple-Double Machine   | 다포지션 | 196~210cm | Westbrook/LeBron
+DP-SS-14 One-Way Scorer          | 다포지션 | — | §71 추가
+DP-SS-15 One-Way Defender        | 다포지션 | — | §71 추가
 
 ▶ AS 티어 (올스타급) — 15종
-AS-01 Athletic Big            | PF/C  | 206~213cm
-AS-02 Power Big               | PF/C  | 206~211cm
-AS-03 Stretch Big/Rim Prot.   | PF/C  | 208~216cm
-AS-04 Two-Way Wing            | SF    | 198~206cm
-AS-05 European Wing           | SF/PF | 200~208cm
-AS-06 European Big            | C/PF  | 208~216cm
-AS-07 Scoring Wing            | SG/SF | 196~203cm
-AS-08 Athletic Wing           | SG/SF | 196~203cm
-AS-09 Athletic Forward        | SF/PF | 201~208cm
-AS-10 Physical Wing           | SF/PF | 201~208cm
-AS-11 Scoring Guard           | SG/PG | 193~200cm
-AS-12 Combo Guard             | SG/PG | 191~198cm
-AS-13 Playmaking Guard        | PG    | 185~193cm
-AS-14 Pass-First PG           | PG    | 183~191cm
-AS-15 Catch-and-Shoot Sniper  | SG/SF | 193~203cm
+DP-AS-01 Athletic Big            | PF/C  | 206~213cm
+DP-AS-02 Power Big               | PF/C  | 206~211cm
+DP-AS-03 Stretch Big/Rim Prot.   | PF/C  | 208~216cm
+DP-AS-04 Two-Way Wing            | SF    | 198~206cm
+DP-AS-05 European Wing           | SF/PF | 200~208cm
+DP-AS-06 European Big            | C/PF  | 208~216cm
+DP-AS-07 Scoring Wing            | SG/SF | 196~203cm
+DP-AS-08 Athletic Wing           | SG/SF | 196~203cm
+DP-AS-09 Athletic Forward        | SF/PF | 201~208cm
+DP-AS-10 Physical Wing           | SF/PF | 201~208cm
+DP-AS-11 Scoring Guard           | SG/PG | 193~200cm
+DP-AS-12 Combo Guard             | SG/PG | 191~198cm
+DP-AS-13 Playmaking Guard        | PG    | 185~193cm
+DP-AS-14 Pass-First PG           | PG    | 183~191cm
+DP-AS-15 Catch-and-Shoot Sniper  | SG/SF | 193~203cm
 
 ▶ RP 티어 (롤플레이어급) — 16종
-RP-01 Traditional Center      | C     | 211~221cm
-RP-02 Athletic Big            | PF/C  | 206~213cm
-RP-03 Versatile Wing          | SF    | 198~206cm
-RP-04 3-and-D Wing            | SF/SG | 196~206cm
-RP-05 Athletic Wing           | SG/SF | 194~203cm
-RP-06 Two-Way Wing            | SF    | 198~206cm
-RP-07 European Guard          | PG/SG | 190~198cm
-RP-08 Scoring Guard           | SG/PG | 191~198cm
-RP-09 Dynamic PG              | PG    | 185~193cm
-RP-10 Pass-First PG           | PG    | 183~191cm
-RP-11 Spot-Up Shooter         | SG    | 193~200cm
-RP-12 Spark Plug PG           | PG    | 182~190cm
-RP-13 Combo Guard             | SG/PG | 190~198cm
-RP-14 Micro Ball Playmaker    | PG    | 180~187cm
-RP-15 Stretch Big             | PF    | 205~211cm
-RP-16 Ball Hog                | 다포지션 | — | §71 추가
+DP-RP-01 Traditional Center      | C     | 211~221cm
+DP-RP-02 Athletic Big            | PF/C  | 206~213cm
+DP-RP-03 Versatile Wing          | SF    | 198~206cm
+DP-RP-04 3-and-D Wing            | SF/SG | 196~206cm
+DP-RP-05 Athletic Wing           | SG/SF | 194~203cm
+DP-RP-06 Two-Way Wing            | SF    | 198~206cm
+DP-RP-07 European Guard          | PG/SG | 190~198cm
+DP-RP-08 Scoring Guard           | SG/PG | 191~198cm
+DP-RP-09 Dynamic PG              | PG    | 185~193cm
+DP-RP-10 Pass-First PG           | PG    | 183~191cm
+DP-RP-11 Spot-Up Shooter         | SG    | 193~200cm
+DP-RP-12 Spark Plug PG           | PG    | 182~190cm
+DP-RP-13 Combo Guard             | SG/PG | 190~198cm
+DP-RP-14 Micro Ball Playmaker    | PG    | 180~187cm
+DP-RP-15 Stretch Big             | PF    | 205~211cm
+DP-RP-16 Ball Hog                | 다포지션 | — | §71 추가
+================================================================================
+
+================================================================================
+[아키타입 코드 통일 규칙] — 2계층 체계
+================================================================================
+1) 플레이 아키타입 (정식 코드 SS-/AS-/RP-/HD-)
+   = 룰_선수시스템 §29 + §71(SS-14·SS-15·RP-16) + 룰_내러티브이벤트 §95(AS-16·AS-17·RP-17·RP-18)
+   선수 카드·능력치·게임 효과는 전부 이 코드를 쓴다.
+2) 드래프트 신체 프로필 (DP-SS-/DP-AS-/DP-RP-)
+   = 위 빠른 참조표 + 룰_선수시스템 §86-A(버스트/스틸율) + 국제 분포표
+   생성 시 키·포지션·버스트/스틸율을 정하는 "몸 틀". 카드에 직접 표기하지 않는다.
+3) 생성 순서: DP 프로필 추첨 → 아래 매핑표로 플레이 아키타입 확정
+   (1순위 55% / 2순위 30% / 3순위 15%, 능력치 조건 미달이면 다음 순위로)
+   → 플레이 아키타입의 TRUE_CEIL 기대구간(능력치정의) 적용
+   → DP 프로필의 버스트/스틸율을 v3 [3단계] 부상꼬리/개화 확률에 반영
+4) Secondary 아키타입: 매핑표의 남은 후보 중 1개 (40%), 없으면 미부여.
+
+DP 프로필 → 플레이 아키타입 매핑 (1순위 / 2순위 / 3순위)
+--------------------------------------------------------------------------------
+DP-SS-01 Franchise Star Forward → SS-08 / SS-07 / AS-08
+DP-SS-02 Power Wing              → SS-08 / SS-11 / AS-04
+DP-SS-03 Two-Way Wing Scorer     → SS-07 / AS-01 / SS-05
+DP-SS-04 Length-First Forward    → SS-04 / AS-09 / SS-15
+DP-SS-05 Versatile Big           → SS-04 / SS-12 / AS-03
+DP-SS-06 Mobile Big              → SS-06 / AS-09 / SS-03
+DP-SS-07 Franchise PG            → SS-02 / SS-07 / SS-10
+DP-SS-08 Athletic Scoring PG     → SS-05 / AS-02 / AS-04
+DP-SS-09 Gravity Shooter         → SS-09 / AS-15 / AS-12
+DP-SS-10 Iso Maestro             → SS-10 / AS-11 / SS-05
+DP-SS-11 Physical Rim Terrorizer → SS-11 / SS-06 / AS-13
+DP-SS-12 Passing Big             → SS-12 / AS-08 / AS-03
+DP-SS-13 Triple-Double Machine   → SS-13 / AS-08 / SS-02
+DP-SS-14 One-Way Scorer          → SS-14 / AS-11 / RP-07
+DP-SS-15 One-Way Defender        → SS-15 / AS-05 / RP-04
+DP-AS-01 Athletic Big            → AS-09 / AS-13 / RP-10
+DP-AS-02 Power Big               → AS-13 / RP-05 / RP-09
+DP-AS-03 Stretch Big/Rim Prot.   → AS-03 / AS-09 / RP-12
+DP-AS-04 Two-Way Wing            → AS-01 / AS-10 / RP-01
+DP-AS-05 European Wing           → AS-08 / AS-14 / AS-12
+DP-AS-06 European Big            → SS-12 / AS-03 / AS-06
+DP-AS-07 Scoring Wing            → AS-11 / AS-06 / SS-14
+DP-AS-08 Athletic Wing           → AS-04 / RP-08 / RP-10
+DP-AS-09 Athletic Forward        → AS-10 / AS-04 / RP-15
+DP-AS-10 Physical Wing           → AS-05 / AS-10 / RP-04
+DP-AS-11 Scoring Guard           → AS-02 / AS-11 / RP-07
+DP-AS-12 Combo Guard             → AS-14 / AS-02 / RP-02
+DP-AS-13 Playmaking Guard        → AS-14 / AS-07 / RP-02
+DP-AS-14 Pass-First PG           → AS-07 / AS-14 / RP-02
+DP-AS-15 Catch-and-Shoot Sniper  → AS-15 / AS-12 / RP-06
+DP-RP-01 Traditional Center      → AS-09 / RP-03 / RP-09
+DP-RP-02 Athletic Big            → RP-10 / RP-05 / RP-15
+DP-RP-03 Versatile Wing          → AS-10 / RP-13 / RP-01
+DP-RP-04 3-and-D Wing            → RP-01 / AS-01 / RP-06
+DP-RP-05 Athletic Wing           → RP-15 / RP-08 / RP-11
+DP-RP-06 Two-Way Wing            → RP-01 / RP-04 / AS-10
+DP-RP-07 European Guard          → AS-14 / RP-02 / RP-14
+DP-RP-08 Scoring Guard           → RP-07 / AS-11 / RP-16
+DP-RP-09 Dynamic PG              → RP-02 / AS-04 / RP-08
+DP-RP-10 Pass-First PG           → RP-02 / AS-14 / RP-14
+DP-RP-11 Spot-Up Shooter         → RP-06 / AS-15 / AS-12
+DP-RP-12 Spark Plug PG           → RP-07 / RP-11 / RP-02
+DP-RP-13 Combo Guard             → RP-02 / RP-07 / RP-01
+DP-RP-14 Micro Ball Playmaker    → RP-02 / RP-11 / RP-07
+DP-RP-15 Stretch Big             → RP-12 / AS-03 / RP-05
+DP-RP-16 Ball Hog                → RP-16 / RP-07 / AS-11
 ================================================================================
 

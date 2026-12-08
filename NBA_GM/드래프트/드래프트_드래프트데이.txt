@@ -264,7 +264,7 @@
  신장: 203.5cm (신발착용 204.8cm)  |  체중: 95.0kg
  윙스팬: 211.0cm (+7.5cm)  |  스탠딩 리치: 266cm  |  핸드: 23.8/19.5cm
 
- 아키타입: AS-09 (Athletic Forward)
+ 아키타입: DP-AS-09 Athletic Forward → AS-10 Versatile Defender
  잠재력: Ceiling A+ / Floor B
  비교선수: 해리슨 반스 / 마일스 브리지스
  특성 태그: [올라운더] [IQ몬스터] [시스템플레이어]

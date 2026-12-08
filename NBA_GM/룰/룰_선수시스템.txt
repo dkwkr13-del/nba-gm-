@@ -112,6 +112,7 @@
 ### 29. 아키타입 완전 확장 (Full Archetype System)
 
 **모든 선수는 하나의 Primary Archetype과 최대 하나의 Secondary Archetype을 가집니다.**
+> 정식 플레이 아키타입 코드 = 본 §29 + §71 + 룰_내러티브이벤트 §95(AS-16·AS-17·RP-17·RP-18). 드래프트 생성용 신체 프로필은 별도 접두어 DP- 사용(§86-A, 드래프트_자동생성).
 Secondary는 Primary 효과의 50%만 적용됩니다.
 
 ---
@@ -1840,58 +1841,61 @@ MVP 후보:      OVR 91+
 
 ---
 
-### §86-A. 아키타입별 버스트율 & 스틸 확률 테이블
+### §86-A. 드래프트 신체 프로필(DP)별 버스트율 & 스틸 확률 테이블
+
+> DP 코드는 드래프트 생성 전용 "몸 틀". 플레이 아키타입(§29)과의 매핑은 드래프트_자동생성 [아키타입 코드 통일 규칙] 참조.
+> v3 생성모델 반영: 부상꼬리 확률 = 버스트율 × 0.85, 개화 확률 = 스틸율 × 0.77 (클래스 평균 ≈14% / ≈10% 유지).
 
 ```
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-아키타입           | 버스트율 | 스틸 가능성 | 버스트 주 원인
+DP 프로필            | 버스트율 | 스틸 가능성 | 버스트 주 원인
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-SS-01 Franchise SF  |  12%   |   10%    | 부상 / 기대치 미달
-SS-02 Power Wing    |  15%   |    8%    | 부상 (무릎/발목) 취약
-SS-03 Two-Way Wing  |  10%   |   12%    | 슈팅 개발 실패
-SS-04 Length Fwd    |  20%   |   18%    | 오펜스 한계 / 느린 발전
-SS-05 Versatile Big |   8%   |    6%    | 부상 + 기동성 저하
-SS-06 Mobile Big    |  14%   |    9%    | 부상 (무릎) / 체중 관리 실패
-SS-07 Franchise PG  |   9%   |   11%    | 신체 NBA 적응 실패
-SS-08 Athletic PG   |  11%   |   10%    | 슈팅 정체 / 부상
-SS-09 Gravity Shoot |   7%   |   14%    | 슈팅폼 붕괴
-SS-10 Iso Maestro   |  13%   |    8%    | 팀 핏 문제 / 시스템 부적응
-SS-11 Rim Terror    |  16%   |    7%    | 부상 (등/무릎) / 슈팅 한계
-SS-12 Passing Big   |   8%   |   12%    | 느린 NBA 적응
-SS-13 Triple-Dbl    |  12%   |   10%    | 슈팅 문제 / 효율 저하
+DP-SS-01 Franchise SF  |  12%   |   10%    | 부상 / 기대치 미달
+DP-SS-02 Power Wing    |  15%   |    8%    | 부상 (무릎/발목) 취약
+DP-SS-03 Two-Way Wing  |  10%   |   12%    | 슈팅 개발 실패
+DP-SS-04 Length Fwd    |  20%   |   18%    | 오펜스 한계 / 느린 발전
+DP-SS-05 Versatile Big |   8%   |    6%    | 부상 + 기동성 저하
+DP-SS-06 Mobile Big    |  14%   |    9%    | 부상 (무릎) / 체중 관리 실패
+DP-SS-07 Franchise PG  |   9%   |   11%    | 신체 NBA 적응 실패
+DP-SS-08 Athletic PG   |  11%   |   10%    | 슈팅 정체 / 부상
+DP-SS-09 Gravity Shoot |   7%   |   14%    | 슈팅폼 붕괴
+DP-SS-10 Iso Maestro   |  13%   |    8%    | 팀 핏 문제 / 시스템 부적응
+DP-SS-11 Rim Terror    |  16%   |    7%    | 부상 (등/무릎) / 슈팅 한계
+DP-SS-12 Passing Big   |   8%   |   12%    | 느린 NBA 적응
+DP-SS-13 Triple-Dbl    |  12%   |   10%    | 슈팅 문제 / 효율 저하
 ──────────────────────────────────────────────────────────────
-AS-01 Athletic Big  |  18%   |   15%    | 부상 / 슈팅 정체
-AS-02 Power Big     |  15%   |   12%    | 기동성 한계 / 부상
-AS-03 Stretch/Rim   |  14%   |   16%    | 슈팅 개발 실패 / 부상
-AS-04 Two-Way Wing  |  16%   |   18%    | 슈팅 정체 + 슬래셔 한계
-AS-05 European Wing |   9%   |   22%    | ★ 스틸 최고 / 느린 적응
-AS-06 European Big  |  10%   |   20%    | ★ 스틸 높음 / 적응 기간 필요
-AS-07 Scoring Wing  |  17%   |   12%    | 수비 불참 / 원웨이 낙인
-AS-08 Athletic Wing |  20%   |   10%    | 슈팅 개발 실패 → Floor 추락
-AS-09 Athletic Fwd  |  18%   |   13%    | 슈팅 정체 / 부상
-AS-10 Physical Wing |  16%   |   12%    | 오펜스 한계
-AS-11 Scoring Guard |  15%   |   14%    | 수비 약점 고착 / 반쪽 선수
-AS-12 Combo Guard   |  13%   |   15%    | 주전 자리 경쟁 패배
-AS-13 Play. Guard   |  11%   |   17%    | 슈팅 한계 / 드라이브 창출 부재
-AS-14 Pass-First PG |  12%   |   18%    | 슈팅 개발 실패 → 치명적 약점
-AS-15 C&S Sniper    |  10%   |   16%    | 오프볼 무브 정체 / 1차원 낙인
+DP-AS-01 Athletic Big  |  18%   |   15%    | 부상 / 슈팅 정체
+DP-AS-02 Power Big     |  15%   |   12%    | 기동성 한계 / 부상
+DP-AS-03 Stretch/Rim   |  14%   |   16%    | 슈팅 개발 실패 / 부상
+DP-AS-04 Two-Way Wing  |  16%   |   18%    | 슈팅 정체 + 슬래셔 한계
+DP-AS-05 European Wing |   9%   |   22%    | ★ 스틸 최고 / 느린 적응
+DP-AS-06 European Big  |  10%   |   20%    | ★ 스틸 높음 / 적응 기간 필요
+DP-AS-07 Scoring Wing  |  17%   |   12%    | 수비 불참 / 원웨이 낙인
+DP-AS-08 Athletic Wing |  20%   |   10%    | 슈팅 개발 실패 → Floor 추락
+DP-AS-09 Athletic Fwd  |  18%   |   13%    | 슈팅 정체 / 부상
+DP-AS-10 Physical Wing |  16%   |   12%    | 오펜스 한계
+DP-AS-11 Scoring Guard |  15%   |   14%    | 수비 약점 고착 / 반쪽 선수
+DP-AS-12 Combo Guard   |  13%   |   15%    | 주전 자리 경쟁 패배
+DP-AS-13 Play. Guard   |  11%   |   17%    | 슈팅 한계 / 드라이브 창출 부재
+DP-AS-14 Pass-First PG |  12%   |   18%    | 슈팅 개발 실패 → 치명적 약점
+DP-AS-15 C&S Sniper    |  10%   |   16%    | 오프볼 무브 정체 / 1차원 낙인
 ──────────────────────────────────────────────────────────────
-RP-01 Trad. Center  |  22%   |    8%    | 기동성 / 스트레치 한계
-RP-02 Athletic Big  |  25%   |   12%    | 부상 / 오펜스 개발 실패
-RP-03 Versatile Wing|  20%   |   14%    | 특기 없는 범용성 → 주전 부적합
-RP-04 3-and-D Wing  |  14%   |   20%    | ★ 스틸 잠재력 높음 (슈팅 개화)
-RP-05 Athletic Wing |  24%   |   10%    | 슈팅 개발 실패 → G리그 행
-RP-06 Two-Way Wing  |  18%   |   16%    | 아웃사이드 슛 정체
-RP-07 European Guard|  12%   |   22%    | ★ 스틸 잠재력 높음
-RP-08 Scoring Guard |  20%   |   12%    | 수비 포기 → 팀 짐 낙인
-RP-09 Dynamic PG    |  22%   |   14%    | 슈팅 한계 / 서브 PG 고착
-RP-10 Pass-First PG |  16%   |   15%    | 득점 창출 불가 → 쉬운 수비
-RP-11 Spot-Up       |  18%   |   13%    | 스팟업 외 무기 없음
-RP-12 Spark Plug PG |  25%   |   12%    | 신체 한계 (키/힘)
-RP-13 Combo Guard   |  22%   |   11%    | PG도 SG도 애매한 포지셔닝
-RP-14 Micro PG      |  30%   |   10%    | 신체 한계 → NBA 생존 어려움
-RP-15 Stretch Big   |  20%   |   15%    | 슈팅 정체 / 수비 취약 고착
-RP-16 Ball Hog      |  35%   |    3%    | 팀 핏 거의 불가능
+DP-RP-01 Trad. Center  |  22%   |    8%    | 기동성 / 스트레치 한계
+DP-RP-02 Athletic Big  |  25%   |   12%    | 부상 / 오펜스 개발 실패
+DP-RP-03 Versatile Wing|  20%   |   14%    | 특기 없는 범용성 → 주전 부적합
+DP-RP-04 3-and-D Wing  |  14%   |   20%    | ★ 스틸 잠재력 높음 (슈팅 개화)
+DP-RP-05 Athletic Wing |  24%   |   10%    | 슈팅 개발 실패 → G리그 행
+DP-RP-06 Two-Way Wing  |  18%   |   16%    | 아웃사이드 슛 정체
+DP-RP-07 European Guard|  12%   |   22%    | ★ 스틸 잠재력 높음
+DP-RP-08 Scoring Guard |  20%   |   12%    | 수비 포기 → 팀 짐 낙인
+DP-RP-09 Dynamic PG    |  22%   |   14%    | 슈팅 한계 / 서브 PG 고착
+DP-RP-10 Pass-First PG |  16%   |   15%    | 득점 창출 불가 → 쉬운 수비
+DP-RP-11 Spot-Up       |  18%   |   13%    | 스팟업 외 무기 없음
+DP-RP-12 Spark Plug PG |  25%   |   12%    | 신체 한계 (키/힘)
+DP-RP-13 Combo Guard   |  22%   |   11%    | PG도 SG도 애매한 포지셔닝
+DP-RP-14 Micro PG      |  30%   |   10%    | 신체 한계 → NBA 생존 어려움
+DP-RP-15 Stretch Big   |  20%   |   15%    | 슈팅 정체 / 수비 취약 고착
+DP-RP-16 Ball Hog      |  35%   |    3%    | 팀 핏 거의 불가능
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 ※ 버스트/스틸 판정은 위 기본 확률 × 아래 §86-B 보정 계수를 곱해 산출
