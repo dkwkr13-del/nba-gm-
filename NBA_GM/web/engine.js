@@ -1,0 +1,378 @@
+'use strict';
+/* NBA GM 엔진 (sim/*.py 의 JS 포팅). 모든 상태는 직렬화 가능한 G 객체 하나. */
+const P = {
+  CAP: 165.5, TAX: 201, AP1: 209.5, AP2: 222, MAXSAL: 57.9, MINSAL: 1.2, GROW: 1.07, NTMLE: 15.094,
+  AGE_P: [18, 19, 20, 21, 22], AGE_W: [.18, .32, .22, .16, .12], GAP: { 18: 13, 19: 10, 20: 8, 21: 5, 22: 3 },
+  FV: [[70, 1.2], [72, 2.2], [74, 4.5], [76, 8], [78, 13], [80, 18], [82, 23], [84, 28], [86, 33], [88, 38], [90, 44], [93, 50], [96, 56], [99, 62]],
+  ROOKIE: [[1, 16.4], [5, 10.3], [10, 7.4], [15, 5.9], [20, 5.1], [30, 3.5]],
+  MPG: [34, 32, 30, 28, 26, 22, 18, 14, 10, 6], GMPG: [34, 32, 30, 28, 26, 24, 22, 18, 14, 12],
+  EST_SIG: { 18: 11, 19: 9, 20: 9, 21: 6.5, 22: 3.8 },
+};
+const TEAMS = [['ATL', '애틀랜타'], ['BOS', '보스턴'], ['BKN', '브루클린'], ['CHA', '샬럿'], ['CHI', '시카고'], ['CLE', '클리블랜드'], ['DET', '디트로이트'], ['IND', '인디애나'], ['MIA', '마이애미'], ['MIL', '밀워키'], ['NYK', '뉴욕'], ['ORL', '올랜도'], ['PHI', '필라델피아'], ['TOR', '토론토'], ['WAS', '워싱턴'],
+  ['DAL', '댈러스'], ['DEN', '덴버'], ['GSW', '골든스테이트'], ['HOU', '휴스턴'], ['LAC', 'LA 클리퍼스'], ['LAL', 'LA 레이커스'], ['MEM', '멤피스'], ['MIN', '미네소타'], ['NOP', '뉴올리언스'], ['OKC', '오클라호마시티'], ['PHX', '피닉스'], ['POR', '포틀랜드'], ['SAC', '새크라멘토'], ['SAS', '샌안토니오'], ['UTA', '유타']];
+const ABBR = TEAMS.map(t => t[0]);
+const conf = t => t < 15 ? 'E' : 'W';
+
+// ── RNG (상태 = RNG.s, 저장 가능) ──
+const RNG = { s: 1 };
+function rnd() { RNG.s = (RNG.s + 0x6D2B79F5) | 0; let t = Math.imul(RNG.s ^ RNG.s >>> 15, 1 | RNG.s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
+const uni = (a, b) => a + (b - a) * rnd();
+function gauss(m = 0, s = 1) { let u = 0; while (!u) u = rnd(); const v = rnd(); return m + s * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+const pick = a => a[Math.floor(rnd() * a.length)];
+function wpick(items, w) { let t = w.reduce((a, b) => a + b, 0) * rnd(); for (let i = 0; i < items.length; i++) { t -= w[i]; if (t <= 0) return items[i]; } return items[items.length - 1]; }
+function gammaS(k) { if (k < 1) return gammaS(k + 1) * Math.pow(rnd(), 1 / k); const d = k - 1 / 3, c = 1 / Math.sqrt(9 * d); for (; ;) { let x, v; do { x = gauss(); v = 1 + c * x; } while (v <= 0); v = v * v * v; const u = rnd(); if (u < 1 - 0.0331 * x ** 4 || Math.log(u) < 0.5 * x * x + d * (1 - v + Math.log(v))) return d * v; } }
+const beta = (a, b) => { const x = gammaS(a), y = gammaS(b); return x / (x + y); };
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+function interp(pts, x) { if (x <= pts[0][0]) return pts[0][1]; for (let i = 0; i < pts.length - 1; i++) { const [a, y1] = pts[i], [b, y2] = pts[i + 1]; if (x >= a && x <= b) return y1 + (y2 - y1) * (x - a) / (b - a); } return pts[pts.length - 1][1]; }
+
+// ── 드래프트 신체 프로필 (코드, 이름, 버스트, 스틸, 1/2/3순위 아키타입) ──
+const DPT = [
+  ['SS', 'Franchise Star Forward', .12, .10, ['SS-08', 'SS-07', 'AS-08']], ['SS', 'Power Wing', .15, .08, ['SS-08', 'SS-11', 'AS-04']], ['SS', 'Two-Way Wing Scorer', .10, .12, ['SS-07', 'AS-01', 'SS-05']],
+  ['SS', 'Length-First Forward', .20, .18, ['SS-04', 'AS-09', 'SS-15']], ['SS', 'Versatile Big', .08, .06, ['SS-04', 'SS-12', 'AS-03']], ['SS', 'Mobile Big', .14, .09, ['SS-06', 'AS-09', 'SS-03']],
+  ['SS', 'Franchise PG', .09, .11, ['SS-02', 'SS-07', 'SS-10']], ['SS', 'Athletic Scoring PG', .11, .10, ['SS-05', 'AS-02', 'AS-04']], ['SS', 'Gravity Shooter', .07, .14, ['SS-09', 'AS-15', 'AS-12']],
+  ['SS', 'Iso Maestro', .13, .08, ['SS-10', 'AS-11', 'SS-05']], ['SS', 'Physical Rim Terrorizer', .16, .07, ['SS-11', 'SS-06', 'AS-13']], ['SS', 'Passing Big', .08, .12, ['SS-12', 'AS-08', 'AS-03']], ['SS', 'Triple-Double Machine', .12, .10, ['SS-13', 'AS-08', 'SS-02']],
+  ['AS', 'Athletic Big', .18, .15, ['AS-09', 'AS-13', 'RP-10']], ['AS', 'Power Big', .15, .12, ['AS-13', 'RP-05', 'RP-09']], ['AS', 'Stretch Big/Rim Prot.', .14, .16, ['AS-03', 'AS-09', 'RP-12']], ['AS', 'Two-Way Wing', .16, .18, ['AS-01', 'AS-10', 'RP-01']],
+  ['AS', 'European Wing', .09, .22, ['AS-08', 'AS-14', 'AS-12']], ['AS', 'European Big', .10, .20, ['SS-12', 'AS-03', 'AS-06']], ['AS', 'Scoring Wing', .17, .12, ['AS-11', 'AS-06', 'SS-14']], ['AS', 'Athletic Wing', .20, .10, ['AS-04', 'RP-08', 'RP-10']],
+  ['AS', 'Athletic Forward', .18, .13, ['AS-10', 'AS-04', 'RP-15']], ['AS', 'Physical Wing', .16, .12, ['AS-05', 'AS-10', 'RP-04']], ['AS', 'Scoring Guard', .15, .14, ['AS-02', 'AS-11', 'RP-07']], ['AS', 'Combo Guard', .13, .15, ['AS-14', 'AS-02', 'RP-02']],
+  ['AS', 'Playmaking Guard', .11, .17, ['AS-14', 'AS-07', 'RP-02']], ['AS', 'Pass-First PG', .12, .18, ['AS-07', 'AS-14', 'RP-02']], ['AS', 'Catch-and-Shoot Sniper', .10, .16, ['AS-15', 'AS-12', 'RP-06']],
+  ['RP', 'Traditional Center', .22, .08, ['AS-09', 'RP-03', 'RP-09']], ['RP', 'Athletic Big', .25, .12, ['RP-10', 'RP-05', 'RP-15']], ['RP', 'Versatile Wing', .20, .14, ['AS-10', 'RP-13', 'RP-01']], ['RP', '3-and-D Wing', .14, .20, ['RP-01', 'AS-01', 'RP-06']],
+  ['RP', 'Athletic Wing', .24, .10, ['RP-15', 'RP-08', 'RP-11']], ['RP', 'Two-Way Wing', .18, .16, ['RP-01', 'RP-04', 'AS-10']], ['RP', 'European Guard', .12, .22, ['AS-14', 'RP-02', 'RP-14']], ['RP', 'Scoring Guard', .20, .12, ['RP-07', 'AS-11', 'RP-16']],
+  ['RP', 'Dynamic PG', .22, .14, ['RP-02', 'AS-04', 'RP-08']], ['RP', 'Pass-First PG', .16, .15, ['RP-02', 'AS-14', 'RP-14']], ['RP', 'Spot-Up Shooter', .18, .13, ['RP-06', 'AS-15', 'AS-12']], ['RP', 'Spark Plug PG', .25, .12, ['RP-07', 'RP-11', 'RP-02']],
+  ['RP', 'Combo Guard', .22, .11, ['RP-02', 'RP-07', 'RP-01']], ['RP', 'Micro Ball Playmaker', .30, .10, ['RP-02', 'RP-11', 'RP-07']], ['RP', 'Stretch Big', .20, .15, ['RP-12', 'AS-03', 'RP-05']], ['RP', 'Ball Hog', .35, .03, ['RP-16', 'RP-07', 'AS-11']]];
+const MEAN_BUST = DPT.reduce((a, d) => a + d[2], 0) / DPT.length, MEAN_STEAL = DPT.reduce((a, d) => a + d[3], 0) / DPT.length;
+const DPTIER = { SS: DPT.filter(d => d[0] === 'SS'), AS: DPT.filter(d => d[0] === 'AS'), RP: DPT.filter(d => d[0] === 'RP') };
+const ARCH_KO = { 'SS-01': '초월적 득점가', 'SS-02': '포인트 갓', 'SS-03': '수비 앵커 플레이메이커', 'SS-04': '볼륨+효율의 신', 'SS-05': '클로저', 'SS-06': '막을 수 없는 파워', 'SS-07': '3레벨 스코어러', 'SS-08': '투웨이 슈퍼스타', 'SS-09': '그래비티 크리에이터', 'SS-10': '아이소 마에스트로', 'SS-11': '림 타이런트', 'SS-12': '플레이메이킹 빅', 'SS-13': '트리플더블 머신', 'SS-14': '원웨이 스코어러', 'SS-15': '원웨이 수비수',
+  'AS-01': '엘리트 3&D 윙', 'AS-02': '스코어링 PG', 'AS-03': '스트레치 빅', 'AS-04': '슬래셔', 'AS-05': '수비 스토퍼', 'AS-06': '미드레인지 마에스트로', 'AS-07': '픽앤롤 스페셜리스트', 'AS-08': '포인트 포워드', 'AS-09': '림 프로텍터', 'AS-10': '멀티 수비수', 'AS-11': '샷 크리에이터', 'AS-12': '플로어 스페이서', 'AS-13': '하이모터 빅', 'AS-14': '세컨더리 플레이메이커', 'AS-15': '캐치&슛 스나이퍼',
+  'RP-01': '3&D 스페셜리스트', 'RP-02': '백업 볼핸들러', 'RP-03': '공격 리바운더', 'RP-04': '수비 스페셜리스트', 'RP-05': '에너지 빅', 'RP-06': '코너 3 스페셜리스트', 'RP-07': '벤치 스코어러', 'RP-08': '트랜지션 러너', 'RP-09': '스크린 세터', 'RP-10': '롭 위협', 'RP-11': '퍼리미터 페스트', 'RP-12': '스트레치 5', 'RP-13': '허슬 커넥터', 'RP-14': '베테랑 글루 가이', 'RP-15': '미완의 운동능력', 'RP-16': '볼호그' };
+const SCORER = new Set(['SS-01', 'SS-05', 'SS-07', 'SS-10', 'SS-14', 'AS-02', 'AS-06', 'AS-11', 'RP-07', 'RP-16', 'SS-09', 'SS-11']);
+const LOWUSG = new Set(['SS-15', 'AS-05', 'AS-09', 'AS-13', 'RP-01', 'RP-03', 'RP-04', 'RP-05', 'RP-06', 'RP-09', 'RP-10', 'RP-11', 'RP-12', 'RP-13', 'RP-14', 'AS-15', 'AS-12', 'AS-01']);
+const BIGS = new Set(['AS-03', 'AS-09', 'AS-13', 'SS-04', 'SS-06', 'SS-11', 'SS-12', 'AS-06', 'RP-03', 'RP-05', 'RP-09', 'RP-10', 'RP-12']);
+const GUARDS = new Set(['SS-02', 'SS-07', 'SS-10', 'SS-13', 'AS-02', 'AS-07', 'AS-14', 'RP-02', 'RP-07', 'RP-14', 'RP-16', 'SS-05']);
+const CENTERS = new Set(['SS-06', 'SS-11', 'SS-12', 'AS-09', 'AS-13', 'RP-03', 'RP-05', 'RP-09', 'RP-10', 'RP-12']);
+const SGS = new Set(['AS-06', 'AS-11', 'AS-12', 'AS-15', 'SS-09', 'RP-06', 'RP-08', 'RP-11', 'RP-15']);
+function posOf(a) { return CENTERS.has(a) ? 'C' : BIGS.has(a) ? 'PF' : GUARDS.has(a) ? 'PG' : SGS.has(a) ? 'SG' : 'SF'; }
+const usgBonus = a => SCORER.has(a) ? .04 : LOWUSG.has(a) ? -.03 : 0;
+
+const FIRST = ['Marcus', 'Jalen', 'Devin', 'Darius', 'Terrance', 'Cameron', 'Isaiah', 'Malik', 'Jordan', 'Tyrese', 'Caleb', 'Elijah', 'Xavier', 'Andre', 'Rashad', 'Trey', 'Jaylen', 'Dominic', 'Nolan', 'Brandon', 'Kyle', 'Zion', 'Cole', 'Miles', 'Damon', 'Josh', 'Reggie', 'Tobias', 'Lamar', 'Austin', 'Gavin', 'Silas', 'Bryce', 'Chase', 'Dante', 'Eli', 'Felix', 'Grant', 'Hunter', 'Ivan', 'Jabari', 'Keon', 'Landon', 'Mason', 'Nico', 'Omar', 'Quincy', 'Rudy', 'Sean', 'Troy'];
+const LAST = ['Walker', 'Johnson', 'Brooks', 'Carter', 'Hayes', 'Mitchell', 'Reed', 'Bennett', 'Coleman', 'Foster', 'Griffin', 'Howard', 'Jenkins', 'Knight', 'Lawson', 'Monroe', 'Nash', 'Owens', 'Porter', 'Quinn', 'Ramsey', 'Sanders', 'Turner', 'Vaughn', 'Webb', 'Young', 'Zimmerman', 'Banks', 'Crawford', 'Dixon', 'Ellis', 'Fleming', 'Garrett', 'Holloway', 'Irving', 'Jefferson', 'Kemp', 'Lowe', 'Maddox', 'Norris', 'Oliver', 'Pierce', 'Rhodes', 'Stokes', 'Thornton', 'Underwood', 'Vance', 'Whitaker', 'Yates', 'Armstrong', 'Beasley', 'Chambers', 'Dawson', 'Emerson', 'Frost', 'Gibson', 'Harmon', 'Ingram', 'Jacobs', 'Keller'];
+const mkName = () => pick(FIRST) + ' ' + pick(LAST);
+
+// ── 상태 ──
+let G = null;
+const nextId = () => ++G.nid;
+const FV = o => { o = clamp(o, 70, 99); return interp(P.FV.map(([a, v]) => [a, Math.log(v)]), o) && Math.exp(interp(P.FV.map(([a, v]) => [a, Math.log(v)]), o)); };
+const ageCoef = a => a <= 24 ? 1.10 : a <= 27 ? 1.05 : a <= 30 ? 1.0 : a <= 33 ? .92 : a <= 36 ? .82 : .7;
+const price = (y) => Math.pow(P.GROW, y);          // 시즌 인덱스 y의 물가 (0 = 2026-27)
+const capNow = () => P.CAP * price(G.year);
+const seasonLabel = (y = G.year) => (2026 + y) + '-' + String((27 + y) % 100).padStart(2, '0');
+const allPlayers = () => Object.values(G.teams).flat();
+const payroll = t => G.teams[t].reduce((a, p) => a + p.sal, 0);
+const fmt = x => '$' + x.toFixed(1) + 'M';
+
+function usgCeil(ovr, arch) { return clamp(.175 + (ovr - 70) * .006 + usgBonus(arch) + gauss(0, .02), .14, .36); }
+function pUsgCeil(p) { return p.usgVis + p.latent; }
+
+function makeClass(year) {
+  const shock = gauss(0, 1.4), pool = [];
+  for (let i = 0; i < 140; i++) {
+    const age = wpick(P.AGE_P, P.AGE_W);
+    let ceil = 61.5 + 29.5 * beta(1.8, 4.1) + (21 - age) * .9 + shock;
+    if (rnd() < .21) ceil += (rnd() < .5 ? -1 : 1) * uni(6, 16);
+    const tier = ceil >= 86 ? 'SS' : ceil >= 77 ? 'AS' : 'RP';
+    const dp = pick(DPTIER[tier]); const [, dname, bust, steal, cands] = dp;
+    const arch = wpick(cands, [.55, .30, .15]); const rest = cands.filter(c => c !== arch);
+    const arch2 = rnd() < .4 ? pick(rest) : null;
+    const injP = .14 * bust / MEAN_BUST, bloomP = .10 * steal / MEAN_STEAL;
+    let loss = Math.max(0, gauss(3.7, 1.9)); const r = rnd();
+    if (r < injP) loss += uni(5, 14); else if (r < injP + bloomP) loss -= uni(3, 9);
+    const peak = ceil - loss, now = ceil - P.GAP[age] + gauss(0, 2), overseas = rnd() < .15;
+    const sig = P.EST_SIG[age] + (overseas ? 2 : 0);
+    const ec = ceil + gauss(0, sig) + gauss(0, 5), en = now + gauss(0, sig * .6);
+    const board = .5 * ec + .35 * en + .15 * (en + (age - 20) * 2.5);
+    const lat = rnd() < .22 ? uni(.04, .09) : 0;
+    pool.push({ id: nextId(), name: mkName(), age, ovr: now, peak, tc: ceil, sig, dp: dname, arch, arch2, est: en, estCeil: ec, board, usgVis: usgCeil(peak, arch) - lat * .3, latent: lat,
+      ts: .555 + (peak - 78) * .002 + gauss(0, .02), draftYear: year, team: null, sal: 0, years: 0, rookie: false, hist: [], flag: [], avail: 1, overseas, maxOvr: now, pick: null,
+      usg: 0, mpg: 0, ppg: 0, lastPpg: null, lastUsg: null, lastMpg: null, roleBoost: 0, ss: null, mood: 70, m: 1 });
+  }
+  pool.sort((a, b) => b.board - a.board);
+  return pool;
+}
+function refineScout(cls, m) {   // 스카우팅이 진행될수록 (m↓) 추정이 정확해진다
+  for (const p of cls) { if (p.drafted) continue; p.m = m; p.est = p.ovr + gauss(0, p.sig * .6 * m); p.estCeil = p.tc + gauss(0, p.sig * m) + gauss(0, 5 * m); }
+}
+function makeFiller(t, ovr) {
+  const o = ovr || uni(67, 72), arch = 'RP-13';
+  const p = { id: nextId(), name: mkName(), age: Math.floor(uni(23, 30)), ovr: o, peak: o, tc: o, sig: 1, dp: '-', arch, arch2: null, est: o, estCeil: o, board: 0, usgVis: 0, latent: 0, ts: .54, pick: null, draftYear: -1, team: t,
+    sal: P.MINSAL * price(G.year), years: 1, rookie: false, hist: [], flag: [], avail: 1, overseas: false, maxOvr: o, usg: 0, mpg: 0, ppg: 0, lastPpg: null, lastUsg: null, lastMpg: null, roleBoost: 0, ss: null, mood: 70, m: 1 };
+  p.usgVis = usgCeil(o, arch); return p;
+}
+
+// ── 성장·계약가치 ──
+const driftExp = a => a <= 22 ? 2.2 : a <= 25 ? 1.0 : a <= 29 ? -.3 : a <= 31 ? -1.4 : a <= 34 ? -2.5 : -4.0;
+function grow(p, rb = 0) {
+  const a = p.age; let step;
+  if (a <= 26) step = (p.peak - p.ovr) / Math.max(1, 27 - a) + gauss(0, 1.0);
+  else if (a <= 29) step = gauss(-.3, .8); else if (a <= 31) step = gauss(-1.4, 1.2); else if (a <= 34) step = gauss(-2.5, 1.5); else step = gauss(-4, 1.8);
+  const r = rnd(); if (r < .02) { step -= 6; if (!p.flag.includes('major_inj')) p.flag.push('major_inj'); } else if (r < .09) step -= 2;
+  step += rb; if (rb > 0 && a <= 28) p.peak += rb * .6;
+  p.ovr = Math.min(99, p.ovr + step); p.age++; p.maxOvr = Math.max(p.maxOvr, p.ovr);
+  p.avail = rnd() < .12 ? uni(.3, .8) : rnd() < .015 ? .1 : 1;
+  p.est = p.ovr + gauss(0, Math.max(1.4, 3.5 - .5 * Math.max(0, p.age - 21)));
+}
+function value(p, t = 0, ovr = null) { const o = ovr == null ? p.ovr : ovr; const v = o >= 70 ? FV(o) : FV(70) * .6; return v * Math.pow(P.GROW, t) * Math.pow(p.avail, .9); }
+function label(p, t = G.year) {
+  if (!(p.sal > 0)) return null; const d = value(p, t) - p.sal, cap = P.CAP * Math.pow(P.GROW, t);
+  if (d >= Math.max(.25 * p.sal, .01 * cap)) return '혜자';
+  if (p.years >= 2 && d <= -Math.max(.40 * p.sal, .03 * cap)) return '독약';
+  if (d <= -Math.max(.15 * p.sal, .01 * cap)) return '악성';
+  return '적정';
+}
+function marketOffer(p, t, bubble = 0) {
+  let est = p.ovr + gauss(0, 1.4) + bubble + (rnd() < .10 ? uni(2, 5) : 0);
+  let yrs = p.age <= 27 ? pick([4, 5]) : p.age <= 31 ? pick([3, 4]) : pick([1, 2]); if (est < 73) yrs = Math.min(yrs, 2);
+  let o = est, num = 0, den = 0;
+  for (let k = 0; k < yrs; k++) { num += FV(o) * Math.pow(P.GROW, k) * Math.pow(.92, k); den += Math.pow(1.05, k) * Math.pow(.92, k); o += driftExp(p.age + k); }
+  let sal = num / den * (1 + gauss(0, .07)) * price(t);
+  sal = clamp(sal, P.MINSAL * price(t), P.MAXSAL * price(t)); return { sal, yrs, est };
+}
+function rookieSal(pk, t) { return (pk <= 30 ? interp(P.ROOKIE, pk) : pk <= 45 ? 1.9 : 1.5) * price(t); }
+function tradeValue(p, t = G.year) {
+  let tv = 0, o = p.ovr;
+  for (let k = 0; k < Math.max(1, p.years); k++) { tv += (value(p, t + k, o) - p.sal * Math.pow(1.05, k)) * Math.pow(.9, k); o += (p.age + k <= 25 ? 1.5 : p.age + k <= 29 ? 0 : -2); }
+  if (p.age <= 23) tv += Math.max(0, p.peak - p.ovr) * 1.5;
+  return tv / price(t);       // 2026-27 달러 환산
+}
+function dumpCost(tv) { return tv >= -3 ? '부담 없음' : tv > -15 ? '2라운드 1장' : tv > -30 ? '1라운드 후순위 1장' : tv > -50 ? '1라운드 1장 + 2라운드' : '1라운드 2장 이상'; }
+
+// ── 역할/USG ──
+function assignRoles(t) {
+  const R = G.teams[t].slice().sort((a, b) => b.est - a.est), coach = G.coachNew.includes(t);
+  R.forEach((p, i) => { p.mpg = i < P.MPG.length ? P.MPG[i] : 0; p.usg = p.usgVis + (coach ? gauss(0, .025) : 0); });
+  const rot = R.filter(p => p.mpg > 0); const raw = rot.map(p => Math.pow(Math.max(.10, p.usg), 2));
+  const k = 48 / rot.reduce((a, p, i) => a + raw[i] * p.mpg, 0); rot.forEach((p, i) => p.usg = raw[i] * k);
+  for (let it = 0; it < 3; it++) {
+    let over = 0; for (const p of rot) { const cap = p.usgVis + .03; if (p.usg > cap) { over += (p.usg - cap) * p.mpg; p.usg = cap; } }
+    if (over <= .01) break; const st = rot.slice(0, 5), bn = rot.slice(5);
+    const w = st.reduce((a, p) => a + Math.max(.005, p.usgVis + .03 - p.usg) * 1.2 * p.mpg, 0);
+    st.forEach(p => p.usg += over * .75 * Math.max(.005, p.usgVis + .03 - p.usg) * 1.2 / w);
+    const bm = bn.reduce((a, p) => a + p.mpg, 0) || 1; bn.forEach(p => p.usg += over * .25 / bm);
+  }
+  R.forEach(p => { if (!p.mpg) p.usg = 0; });
+}
+const ppgF = (mpg, usg, ts) => (mpg / 48) * 100 * usg * (.96 + (ts - .5) * 3.3);
+function judgeRoles() {
+  const out = [];
+  for (const t in G.teams) for (const p of G.teams[t]) {
+    if (!p.mpg) { p.ppg = 0; continue; }
+    const tc = pUsgCeil(p); let ts = Math.max(.45, p.ts - Math.max(0, p.usg - tc) * .6); p.ppg = ppgF(p.mpg, p.usg, ts);
+    if (p.lastUsg == null || p.lastPpg == null || (p.lastMpg || 0) < 8) continue;
+    if (p.usg - p.lastUsg < .025) continue;
+    const margin = (tc - p.usg) * 100, ps = margin >= 2 ? .75 : margin >= 0 ? .5 : margin >= -2 ? .25 : .08;
+    let gain = p.ppg - p.lastPpg, kind, boost;
+    if (rnd() < ps) { kind = gain >= 5 ? '폭발' : '부분성공'; boost = kind === '폭발' ? uni(1, 3) : uni(0, 1); }
+    else if (margin < -2 && rnd() < .8) { ts -= Math.max(.02, (p.usg - tc + .04) * .65); p.ppg = ppgF(p.mpg, p.usg, ts); gain = p.ppg - p.lastPpg; kind = gain >= 3 ? '거품' : '정체'; boost = -uni(0, 1); }
+    else { p.ppg = p.lastPpg + gain * .3; gain *= .3; kind = '정체'; boost = 0; }
+    if (!p.flag.includes(kind)) p.flag.push(kind); out.push({ kind, id: p.id, gain, dts: ts - p.ts, t: +t, a: p.lastPpg, b: p.ppg, age: p.age, m0: p.lastMpg, m1: p.mpg }); p.roleBoost = boost;
+  }
+  return out;
+}
+const teamRating = t => G.teams[t].reduce((a, p) => a + (p.ovr - 70) * p.mpg * p.avail, 0) / 240;
+
+// ── 시즌 공통 ──
+function beginSeason() {
+  normalizeUser(); for (const t in G.teams) for (const p of G.teams[t]) { p.roleBoost = 0; p.ss = null; }
+  G.mleUsed = false; return judgeRoles();
+}
+function normalizeUser() {
+  const t = G.user; if (t == null) return; const R = G.teams[t];
+  for (const p of G.pending) G.fa.push(p); G.pending = [];
+  while (R.length > 15) { const c = R.reduce((a, b) => a.est < b.est ? a : b); R.splice(R.indexOf(c), 1); c.team = null; G.fa.push(c); G.autoCut = (G.autoCut || []).concat(c.name); }
+  while (R.length < 13) R.push(makeFiller(t));
+  assignRoles(t);
+}
+function labelsAndHist(wins) {
+  const labels = {}; G.wins = Object.assign({}, wins);
+  for (const t in G.teams) for (const p of G.teams[t]) { const L = label(p, G.year); if (L) labels[L] = (labels[L] || 0) + 1; p.hist.push([G.year, +p.ovr.toFixed(1), +(p.ppg || 0).toFixed(1), +t, L]); }
+  return labels;
+}
+function lotteryOrder() {
+  const order = Object.keys(G.teams).map(Number).sort((a, b) => (G.wins[a] + rnd()) - (G.wins[b] + rnd()));
+  const lot = order.slice(0, 14), w = [14, 14, 14, 12.5, 10.5, 9, 7.5, 6, 4.5, 3, 2, 1.5, 1, .5]; const top = [];
+  while (top.length < 4) { const c = wpick(lot, w); if (!top.includes(c)) top.push(c); }
+  return top.concat(order.filter(t => !top.includes(t))).concat(order);
+}
+function draftSetup(cls) { G.draft = { cls, seq: lotteryOrder(), i: 0, log: [] }; G.drafted = cls; }
+function draftApply(i, p) {
+  const d = G.draft, t = d.seq[i]; p.team = t; p.rookie = true; p.pick = i + 1; p.drafted = true; p.sal = rookieSal(i + 1, G.year); p.years = i < 30 ? 4 : 2;
+  G.teams[t].push(p); d.log.push({ n: i + 1, t, id: p.id, name: p.name, age: p.age, arch: p.arch, est: p.est, ec: p.estCeil });
+}
+function aiPickAt(i) { const p = G.draft.cls.find(x => !x.drafted); draftApply(i, p); d_adv(); }
+function d_adv() { G.draft.i++; }
+function draftEnd() { for (const p of G.draft.cls) if (!p.drafted) { p.team = null; G.fa.push(p); } }
+
+function offseasonRest() {
+  const Y = G.year;
+  for (const t in G.teams) for (const p of G.teams[t]) { p.lastUsg = p.usg; p.lastPpg = p.ppg; p.lastMpg = p.mpg; }
+  for (const t in G.teams) { const R = G.teams[t];
+    for (const p of R.slice()) {
+      grow(p, p.roleBoost || 0);
+      if (p.draftYear !== Y) { p.years--; if (p.ext && p.years <= 0) { p.sal = p.ext.sal; p.years = p.ext.years; p.ext = null; } else if (p.years > 0 && !p.rookie) p.sal *= 1.05; }
+      if (p.age >= 39 || (p.age >= 31 && p.ovr < 69) || (p.age >= 35 && rnd() < .25)) { R.splice(R.indexOf(p), 1); G.retired.push(p.name + '(' + p.age + ')'); if (G.retired.length > 40) G.retired.shift(); }
+    } }
+  for (const p of G.fa.slice()) { grow(p); if ((p.age >= 30 && p.ovr < 72) || p.ovr < 60) G.fa.splice(G.fa.indexOf(p), 1); }
+  for (const t in G.teams) { const R = G.teams[t]; const sorted = R.map(q => q.est).sort((a, b) => b - a); const coreLine = R.length > 5 ? sorted[4] : 0;
+    for (const p of R.slice()) { if (p.years > 0) continue;
+      const bub = p.flag.includes('거품') ? uni(1.5, 4) : p.flag.includes('폭발') ? uni(.5, 2) : 0;
+      const o = marketOffer(p, Y + 1, bub);
+      if (+t === G.user) { R.splice(R.indexOf(p), 1); p.team = null; p.sal = o.sal; p.years = o.yrs; p.rookie = false; G.pending.push(p); continue; }
+      const keep = (p.est >= coreLine && rnd() < .7) || rnd() < .25; p.rookie = false; p.flag = p.flag.filter(f => f !== '거품' && f !== '폭발');
+      if (keep) { p.sal = o.sal; p.years = o.yrs; } else { R.splice(R.indexOf(p), 1); p.team = null; p.sal = o.sal; p.years = o.yrs; G.fa.push(p); } } }
+  G.coachNew = Object.keys(G.teams).map(Number).filter(t => rnd() < .16 || (G.wins[t] < 25 && rnd() < .3));
+  G.fa.sort((a, b) => b.est - a.est);
+  for (let pass = 0; pass < 3; pass++) for (const t of Object.keys(G.teams).map(Number).sort((a, b) => G.wins[a] - G.wins[b])) {
+    const R = G.teams[t]; if (R.length >= 15 || !G.fa.length || t === G.user) continue; const pay = payroll(t);
+    for (const p of G.fa) {
+      if (p.sal <= 0 || pay + p.sal <= P.AP1 * price(Y + 1) || p.sal <= 3 * price(Y + 1)) {
+        if (p.sal <= 0) { const o = marketOffer(p, Y + 1); p.sal = o.sal; p.years = o.yrs; }
+        if (P.CAP * price(Y + 1) - pay > p.sal && p.est >= 76) p.sal *= 1.12;
+        G.fa.splice(G.fa.indexOf(p), 1); p.team = t; R.push(p); break; } } }
+  for (const t in G.teams) { const R = G.teams[t]; if (+t === G.user) continue;
+    while (R.length > 15) { const c = R.reduce((a, b) => (a.est + (a.rookie && a.pick && a.pick <= 30 ? 5 : 0)) < (b.est + (b.rookie && b.pick && b.pick <= 30 ? 5 : 0)) ? a : b); R.splice(R.indexOf(c), 1); c.team = null; c.sal = 0; G.fa.push(c); }
+    while (R.length < 13) R.push(makeFiller(+t)); }
+  G.fa = G.fa.filter(p => p.age < 34).slice(0, 400);
+  for (const t in G.teams) assignRoles(+t);
+}
+
+// ── 번인(요약 시즌) ──
+function summarySeason() {
+  const roles = beginSeason(); const r = {}; for (const t in G.teams) r[t] = teamRating(+t);
+  const m = Object.values(r).reduce((a, b) => a + b, 0) / 30, s = Math.sqrt(Object.values(r).reduce((a, b) => a + (b - m) ** 2, 0) / 30) || 1; const wins = {};
+  for (const t in G.teams) { const pw = clamp(.5 + .135 * (r[t] - m) / s, .18, .82); let w = 0; for (let i = 0; i < 82; i++) if (rnd() < pw) w++; wins[t] = w; }
+  labelsAndHist(wins); draftSetup(makeClass(G.year));
+  while (G.draft.i < 60) aiPickAt(G.draft.i); draftEnd(); offseasonRest(); G.year++;
+}
+function newLeague(seed, user) {
+  RNG.s = seed >>> 0 || 1;
+  G = { v: 1, nid: 0, year: 0, user: null, teams: {}, fa: [], pending: [], retired: [], news: [], champs: [], wins: {}, coachNew: [], draft: null, drafted: [], scout: null, mleUsed: false,
+    inbox: [], iid: 0, metrics: { owner: 55, fan: 55, media: 50 }, easy: true, hist: [], phase: 'pre', t: 0, S: null, po: null, goal: null, autoCut: [], flags: {}, userLog: [], over: false };
+  for (let t = 0; t < 30; t++) { G.teams[t] = []; for (let i = 0; i < 15; i++) { const p = makeFiller(t, uni(66, 80)); p.age = Math.floor(uni(21, 32)); p.peak = p.ovr; p.sal = marketOffer(p, 0).sal; p.years = 1 + Math.floor(rnd() * 4); G.teams[t].push(p); } assignRoles(t); }
+  for (let i = 0; i < 15; i++) summarySeason();
+  // 시계 리셋: 지금을 2026-27(인덱스 0)로
+  const n = G.year, D = Math.pow(P.GROW, n); const ap = allPlayers().concat(G.fa, G.pending);
+  for (const p of ap) { p.sal /= D; p.draftYear -= n; p.hist = []; if (p.ext) p.ext = null; }
+  G.year = 0; G.news = []; G.drafted = []; G.draft = null; G.retired = [];
+  for (const t in G.teams) assignRoles(+t);
+  G.scout = makeClass(0); refineScout(G.scout, 1);
+  G.coachNew = []; G.user = user;
+  return G;
+}
+
+// ── 경기 엔진 ──
+const INJ_TXT = ['발목 염좌', '무릎 타박상', '햄스트링 긴장', '허리 통증', '손가락 골절', '어깨 부상', '종아리 근육 파열', '안면 타박'];
+function alloc(total, w, noise) {
+  w = w.map(x => Math.max(1e-6, x * Math.max(.3, gauss(1, noise)))); const s = w.reduce((a, b) => a + b, 0); const raw = w.map(x => total * x / s), fl = raw.map(Math.floor);
+  let rem = total - fl.reduce((a, b) => a + b, 0); raw.map((x, i) => [x - fl[i], i]).sort((a, b) => b[0] - a[0]).slice(0, Math.max(0, rem)).forEach(([, i]) => fl[i]++); return fl;
+}
+function newSeason() {
+  const sched = []; for (let r = 0; r < 82; r++) { const ts = [...Array(30).keys()]; for (let i = 29; i > 0; i--) { const j = Math.floor(rnd() * (i + 1));[ts[i], ts[j]] = [ts[j], ts[i]]; } const day = []; for (let i = 0; i < 30; i += 2) day.push([ts[i], ts[i + 1]]); sched.push(day); }
+  const S = { sched, day: 0, inj: {}, rec: {}, streak: {}, allstar: null, deadlineDone: false, checked20: false, roles: null, mu: 0, sd: 1 };
+  for (let t = 0; t < 30; t++) { S.rec[t] = [0, 0]; S.streak[t] = 0; }
+  const st = []; for (let t = 0; t < 30; t++) st.push(strength(S, t)); S.mu = st.reduce((a, b) => a + b, 0) / 30; S.sd = Math.sqrt(st.reduce((a, b) => a + (b - S.mu) ** 2, 0) / 30) || 1; return S;
+}
+const activeOf = (S, t) => G.teams[t].filter(p => !S.inj[p.id]);
+function strength(S, t) { const act = activeOf(S, t).sort((a, b) => b.ovr - a.ovr); return act.slice(0, 10).reduce((a, p, i) => a + (p.ovr - 70) * P.GMPG[i], 0) / 240; }
+function say(txt, kind = 'news', extra = {}) { G.news.push(Object.assign({ d: dateStr(), txt, kind }, extra)); if (G.news.length > 400) G.news.shift(); }
+function boxFor(S, t, pts) {
+  const act = activeOf(S, t).sort((a, b) => b.est - a.est).slice(0, 10);
+  let mins = act.map((p, i) => P.GMPG[i] * Math.max(.6, gauss(1, .1))); const k = 240 / mins.reduce((a, b) => a + b, 0); mins = mins.map(m => Math.min(42, m * k));
+  const w = [], wr = [], wa = [];
+  act.forEach((p, i) => { const m = mins[i], usg = p.usg || Math.max(.12, p.usgVis * .8), ts = p.ts - Math.max(0, usg - pUsgCeil(p)) * .6; w.push(usg * m * (.96 + (ts - .5) * 3.3));
+    const big = BIGS.has(p.arch), gd = GUARDS.has(p.arch); wr.push(m * (big ? 3 : gd ? .7 : 1.2)); wa.push(m * (big ? .8 : gd ? 3 : 1.2) * (.6 + usg * 2)); });
+  const Pp = alloc(pts, w, .18), Rb = alloc(Math.round(gauss(44, 4)), wr, .3), A = alloc(Math.max(5, Math.round(pts * .235 + gauss(0, 2.5))), wa, .3), lines = [];
+  act.forEach((p, i) => { let ss = p.ss; if (!ss) ss = p.ss = { g: 0, min: 0, pts: 0, reb: 0, ast: 0, hi: 0 };
+    ss.g++; ss.min += mins[i]; ss.pts += Pp[i]; ss.reb += Rb[i]; ss.ast += A[i]; ss.hi = Math.max(ss.hi, Pp[i]); lines.push({ id: p.id, n: p.name, min: Math.round(mins[i]), pts: Pp[i], reb: Rb[i], ast: A[i] });
+    if (Pp[i] >= 40) say(`${p.name}(${ABBR[t]}) ${Pp[i]}점 폭발!`, 'hot'); else if (Pp[i] >= 10 && Rb[i] >= 10 && A[i] >= 10) say(`${p.name}(${ABBR[t]}) 트리플더블 ${Pp[i]}-${Rb[i]}-${A[i]}`, 'hot'); });
+  return lines;
+}
+function playGame(S, h, a, box = true) {
+  const zh = (strength(S, h) - S.mu) / S.sd, za = (strength(S, a) - S.mu) / S.sd, margin = 3.5 * (zh - za) + 2.3, base = gauss(99, 3) * 1.14;
+  let ph = Math.round(base + margin / 2 + gauss(0, 6)), pa = Math.round(base - margin / 2 + gauss(0, 6));
+  if (ph === pa) { if (rnd() < .5) ph += 1 + Math.floor(rnd() * 8); else pa += 1 + Math.floor(rnd() * 8); }
+  return box ? { ph, pa, bh: boxFor(S, h, ph), ba: boxFor(S, a, pa) } : { ph, pa };
+}
+const DEADLINE_DAY = 52, ALLSTAR_DAY = 56;
+function playDay() {
+  const S = G.S; if (S.day >= 82) return false;
+  for (const id of Object.keys(S.inj)) { S.inj[id].g--; if (S.inj[id].g <= 0) { const p = findPlayer(+id); if (p && p.ovr >= 78) say(`${p.name} 부상 복귀`); delete S.inj[id]; } }
+  for (const t in G.teams) for (const p of G.teams[t]) { if (S.inj[p.id] || rnd() > .0045) continue; const r = rnd(); const g = r < .6 ? 1 + Math.floor(rnd() * 3) : r < .9 ? 4 + Math.floor(rnd() * 12) : r < .98 ? 16 + Math.floor(rnd() * 30) : 999;
+    const txt = g === 999 ? '전방십자인대 파열' : g > 15 ? '피로골절' : pick(INJ_TXT); S.inj[p.id] = { g, txt };
+    if (+t === G.user) say(`[부상] ${p.name} — ${txt} (${g === 999 ? '시즌 아웃' : '약 ' + g + '경기 결장'})`, 'injury'); else if (p.ovr >= 80 || g > 15) say(`${p.name}(${ABBR[t]}, OVR ${Math.round(p.ovr)}) 부상: ${txt} — ${g === 999 ? '시즌 아웃' : '약 ' + g + '경기'}`); }
+  G.lastDay = [];
+  for (const [h, a] of S.sched[S.day]) {
+    const r = playGame(S, h, a); const w = r.ph > r.pa ? h : a, l = w === h ? a : h; S.rec[w][0]++; S.rec[l][1]++;
+    S.streak[w] = Math.max(0, S.streak[w]) + 1; S.streak[l] = Math.min(0, S.streak[l]) - 1;
+    if (S.streak[w] === 10) say(`${ABBR[w]} 10연승!`, 'hot'); if (S.streak[l] === -10) say(`${ABBR[l]} 10연패...`);
+    G.lastDay.push({ h, a, ph: r.ph, pa: r.pa });
+    if (h === G.user || a === G.user) { G.userLog.push({ day: S.day, h, a, ph: r.ph, pa: r.pa, bh: r.bh, ba: r.ba }); if (G.userLog.length > 30) G.userLog.shift(); }
+  }
+  S.day++;
+  if (S.day === 20 && !S.checked20) { S.checked20 = true; let f = 0; for (const t in G.teams) for (const p of G.teams[t]) { const ss = p.ss; if (!ss || ss.g < 12 || p.lastPpg == null) continue; const pp = ss.pts / ss.g; if (pp - p.lastPpg >= 6 && (p.lastMpg || 0) >= 8 && f < 6) { f++; say(`20경기 점검: ${p.name}(${ABBR[t]}) 평득 ${p.lastPpg.toFixed(1)} → ${pp.toFixed(1)} — 역할 확대로 폭발 중`, 'role'); } }
+    refineScout(G.scout, .85); }
+  if (S.day === DEADLINE_DAY && !S.deadlineDone) doDeadline();
+  if (S.day === ALLSTAR_DAY && !S.allstar) pickAllstar();
+  return true;
+}
+const findPlayer = id => { for (const t in G.teams) { const p = G.teams[t].find(x => x.id === id); if (p) return p; } return G.fa.find(x => x.id === id) || G.pending.find(x => x.id === id) || null; };
+function standings(c) { const S = G.S; return [...Array(30).keys()].filter(t => !c || conf(t) === c).sort((a, b) => S.rec[b][0] - S.rec[a][0] || S.rec[a][1] - S.rec[b][1]); }
+function doDeadline() {
+  const S = G.S; S.deadlineDone = true; const order = [...Array(30).keys()].sort((a, b) => S.rec[a][0] + rnd() - S.rec[b][0] - rnd());
+  const sellers = order.slice(0, 8).filter(t => t !== G.user), buyers = order.slice(-10).filter(t => t !== G.user); let n = 0;
+  const pickS = sellers.slice().sort(() => rnd() - .5).slice(0, 4);
+  for (const s of pickS) { const cand = G.teams[s].filter(p => p.age >= 26 && p.years <= 1 && p.ovr >= 74 && !S.inj[p.id]); if (!cand.length) continue;
+    const p = cand.reduce((a, b) => a.ovr > b.ovr ? a : b), b = pick(buyers), back = G.teams[b].filter(q => !S.inj[q.id]).reduce((a, c) => a.est < c.est ? a : c);
+    G.teams[s].splice(G.teams[s].indexOf(p), 1); G.teams[b].splice(G.teams[b].indexOf(back), 1); p.team = b; back.team = s; G.teams[b].push(p); G.teams[s].push(back); assignRoles(s); assignRoles(b); n++;
+    say(`트레이드 데드라인: ${ABBR[s]} → ${ABBR[b]}  ${p.name}(OVR ${Math.round(p.ovr)}, ${p.age}세) 이적 (대가: ${back.name})`, 'trade'); }
+  say(`트레이드 데드라인 마감 — 성사 ${n}건`, 'trade'); G.flags.deadlinePassed = true;
+}
+function pickAllstar() {
+  const S = G.S, sel = { E: [], W: [] }; const pl = allPlayers().filter(p => p.ss && p.ss.g >= 20).sort((a, b) => (b.ss.pts / b.ss.g + (b.ovr - 70) * .9) - (a.ss.pts / a.ss.g + (a.ovr - 70) * .9));
+  for (const p of pl) { const c = conf(p.team); if (sel[c].length < 12) sel[c].push(p.id); } S.allstar = sel;
+  const nm = id => findPlayer(id).name; say(`올스타 선정: 동부 ${sel.E.slice(0, 3).map(nm).join(', ')} … / 서부 ${sel.W.slice(0, 3).map(nm).join(', ')} …`, 'hot');
+  if (sel[conf(G.user)].some(id => findPlayer(id).team === G.user)) { const mine = sel[conf(G.user)].map(findPlayer).filter(p => p.team === G.user); say(`우리 팀 올스타: ${mine.map(p => p.name).join(', ')}`, 'hot'); G.metrics.fan = Math.min(100, G.metrics.fan + 2); }
+}
+function playoffsAll() {
+  const S = G.S, out = [], seeds = { E: standings('E').slice(0, 8), W: standings('W').slice(0, 8) };
+  const series = (a, b) => { let wa = 0, wb = 0, g = 0, games = []; while (wa < 4 && wb < 4) { const home = [0, 1, 4, 6].includes(g) ? a : b; const r = playGame(S, home, home === a ? b : a, false); const hw = r.ph > r.pa; if (hw === (home === a)) wa++; else wb++; games.push([home, r.ph, r.pa]); g++; } return wa === 4 ? { w: a, l: b, x: wa, y: wb, games } : { w: b, l: a, x: wb, y: wa, games }; };
+  const fin = []; const rounds = ['1라운드', '컨퍼런스 세미', '컨퍼런스 파이널', '파이널'];
+  for (const c of ['E', 'W']) { let rd = [0, 1, 2, 3].map(i => [seeds[c][i], seeds[c][7 - i]]);
+    for (let r = 0; r < 3; r++) { const nxt = []; for (const [a, b] of rd) { const s = series(a, b); nxt.push(s.w); out.push({ round: r, c, ...s }); }
+      rd = []; for (let i = 0; i + 1 < nxt.length; i += 2) rd.push([nxt[i], nxt[i + 1]]); if (nxt.length === 1) fin.push(nxt[0]); } }
+  const [e, w] = fin, hi = S.rec[e][0] >= S.rec[w][0] ? e : w, lo = hi === e ? w : e; const f = series(hi, lo); out.push({ round: 3, c: '-', ...f });
+  return { champ: f.w, series: out, rounds, seeds };
+}
+function awards() {
+  const pl = allPlayers().filter(p => p.ss && p.ss.g >= 40), ppg = p => p.ss.pts / p.ss.g, S = G.S;
+  const best = (arr, f) => arr.length ? arr.reduce((a, b) => f(a) >= f(b) ? a : b) : null;
+  const DEF = new Set(['AS-05', 'AS-09', 'AS-10', 'AS-13', 'SS-15', 'SS-03', 'RP-04', 'RP-11', 'RP-01', 'RP-03', 'RP-05', 'AS-03', 'SS-06']);
+  const mvp = best(pl, p => ppg(p) + (p.ovr - 70) * .9 + S.rec[p.team][0] * .12), scor = best(pl, ppg);
+  const dc = pl.filter(p => DEF.has(p.arch)), dpoy = best(dc.length ? dc : pl, p => p.ovr - ppg(p) * .3 + gauss(0, 1.5));
+  const roy = best(pl.filter(p => p.draftYear === G.year - 1), ppg), mip = best(pl.filter(p => p.lastPpg != null && (p.lastMpg || 0) >= 8), p => ppg(p) - p.lastPpg);
+  return { MVP: mvp && mvp.id, 득점왕: scor && scor.id, 올해의수비수: dpoy && dpoy.id, 신인왕: roy && roy.id, 기량발전상: mip && mip.id };
+}
+
+// ── 날짜 ──
+const MO = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+function dtAdd(y, m, d, n) { let dd = d + n; for (; ;) { const L = MO[m - 1] + (m === 2 && (y % 4 === 0) ? 1 : 0); if (dd > L) { dd -= L; m++; if (m > 12) { m = 1; y++; } } else break; } return [y, m, dd]; }
+function dayDate(y0, d) { return dtAdd(y0, 10, 20, Math.round(d * 173 / 81)); }
+function dateParts() {
+  const y0 = 2026 + G.year, ph = G.phase;
+  if (ph === 'pre') return dtAdd(y0, 9, 28, G.t);
+  if (ph === 'reg') return dayDate(y0, Math.min(81, G.S.day));
+  if (ph === 'po') return dtAdd(y0 + 1, 4, 14, G.t * 14);
+  if (ph === 'draft') return [y0 + 1, 6, 25];
+  if (ph === 'off') return dtAdd(y0 + 1, 7, 1, G.t * 14);
+  return [y0, 9, 28];
+}
+function dateStr() { if (!G) return ''; const [y, m, d] = dateParts(); return `${y}.${m}.${d}`; }
+function dateKo() { const [y, m, d] = dateParts(); return `${y}년 ${m}월 ${d}일`; }
+if (typeof module !== 'undefined') module.exports = { P, TEAMS, ABBR, newLeague, get G() { return G; }, setG: g => { G = g; }, RNG, summarySeason };
