@@ -164,193 +164,194 @@
 
 ※ 기준: 룰_선수시스템.txt §29 및 §31 — 드래프트 당시 미완성 상태 기준값
 ※ 실제 입문 OVR = 초기 드래프트 OVR 범위 (성장 전)
-※ 아래 아키타입별 "초기 OVR" 범위는 참고용(구 눈금)이며, 실제 생성은 위 [OVR 생성 모델]이 우선한다.
+※ 아래 아키타입별 "초기 OVR" 범위는 2K식 눈금으로 변환한 참고 범위이며, 현재 OVR이 아니라 "실제 천장(TRUE_CEIL)의 기대 구간"으로 해석한다.
+  (실제 생성은 [OVR 생성 모델]이 우선 — 현재 OVR은 천장에서 나이갭을 뺀 값)
 
 ──── SS 티어 ────────────────────────────────────────────────
-SS-01 Transcendent Scorer | 초기 OVR 79~88
+SS-01 Transcendent Scorer | 초기 OVR 81~89
   핵심:   FIN(전반), SHT(Mid+3PT), IQ(Clutch)
   약점:   DEF슬롯4(Interior Defense), FIN슬롯4(Standing Dunk)
   비교:   MJ / Kobe — 순수 득점형 스코어러
 
-SS-02 Point God | 초기 OVR 79~88
+SS-02 Point God | 초기 OVR 81~89
   핵심:   PLY(Pass+Ball Handle), IQ슬롯1(Basketball IQ)
   약점:   FIN슬롯3/4(Driving Dunk / Standing Dunk), DEF슬롯4(Interior Defense)
   비교:   CP3 / Magic — 패스와 경기 지배 중심
 
-SS-03 Defensive Anchor + Playmaker | 초기 OVR 78~85
+SS-03 Defensive Anchor + Playmaker | 초기 OVR 80~86
   핵심:   DEF슬롯3(Defensive IQ), DEF슬롯6(Steal), PLY슬롯1(Pass Accuracy)
   약점:   SHT슬롯2(Three-Point Shot), FIN슬롯1(Close Shot)
   비교:   Draymond — 득점 없이 승리 기여
 
-SS-04 Volume Efficiency God | 초기 OVR 80~88
+SS-04 Volume Efficiency God | 초기 OVR 82~89
   핵심:   FIN슬롯3(Driving Dunk), DEF슬롯5(Block), DEF슬롯4(Interior Defense)
   약점:   ATH슬롯1(Speed)
   비교:   Wemby / AD — 볼륨+효율 동시 달성
 
-SS-05 The Closer | 초기 OVR 79~87
+SS-05 The Closer | 초기 OVR 81~88
   핵심:   IQ슬롯3(Clutch), SHT슬롯1(Mid-Range), PLY슬롯2(Ball Handle)
   약점:   DEF슬롯5(Block), FIN슬롯4(Standing Dunk)
   비교:   Kobe / Kyrie — 빅샷 메이커
 
-SS-06 Unstoppable Force | 초기 OVR 80~88
+SS-06 Unstoppable Force | 초기 OVR 82~89
   핵심:   ATH슬롯4(Strength), DEF슬롯4(Interior Defense), FIN슬롯3(Driving Dunk)
   약점:   SHT슬롯2(Three-Point Shot), ATH슬롯1(Speed)
   비교:   Shaq / young Wemby — 막을 수 없는 물리력
 
-SS-07 3-Level Scorer Elite | 초기 OVR 80~88
+SS-07 3-Level Scorer Elite | 초기 OVR 82~89
   핵심:   SHT슬롯2(Three-Point Shot), SHT슬롯1(Mid-Range), FIN슬롯2(Driving Layup)
   약점:   DEF슬롯5(Block)
   비교:   KD / Luka — 3가지 거리 모두 S급
 
-SS-08 Two-Way Superstar | 초기 OVR 80~88
+SS-08 Two-Way Superstar | 초기 OVR 82~89
   핵심:   FIN전반 + DEF전반 균형 / ATH슬롯 전반 높음
   약점:   없음 (단, 개별 카테고리 극값은 단일 특화 SS 대비 낮음)
   비교:   LeBron / Giannis — 공수 양면 최상위
 
-SS-09 Gravity Creator | 초기 OVR 79~87
+SS-09 Gravity Creator | 초기 OVR 81~88
   핵심:   SHT슬롯2(Three-Point Shot), PLY슬롯4(Off-Ball Movement), IQ슬롯3(Clutch)
   약점:   DEF슬롯4(Interior Defense)
   비교:   Curry / Ray Allen — 존재만으로 수비 붕괴
 
-SS-10 Iso Maestro | 초기 OVR 79~87
+SS-10 Iso Maestro | 초기 OVR 81~88
   핵심:   PLY슬롯2(Ball Handle), SHT슬롯1(Mid-Range), SHT슬롯3(Free Throw)
   약점:   DEF슬롯5(Block), DEF슬롯4(Interior Defense)
   비교:   Harden / Luka — 1대1 창조력의 극치
 
-SS-11 Rim Tyrant | 초기 OVR 80~88
+SS-11 Rim Tyrant | 초기 OVR 82~89
   핵심:   FIN슬롯3(Driving Dunk), ATH슬롯4(Strength), DEF슬롯4(Interior Defense)
   약점:   SHT슬롯2(Three-Point Shot)
   비교:   Shaq / young Giannis — 페인트 진입=득점
 
-SS-12 Playmaking Big | 초기 OVR 79~87
+SS-12 Playmaking Big | 초기 OVR 81~88
   핵심:   PLY슬롯1(Pass Accuracy), FIN슬롯5(Post Hook), DEF슬롯4(Interior Defense)
   약점:   ATH슬롯1(Speed)
   비교:   Jokic / Sabonis — 빅맨 브레인
 
-SS-13 Triple-Double Machine | 초기 OVR 79~87
+SS-13 Triple-Double Machine | 초기 OVR 81~88
   핵심:   PLY슬롯1(Pass Accuracy), FIN슬롯2(Driving Layup), DEF슬롯4(Interior Defense)
   약점:   FIN슬롯5(Post Hook)
   비교:   Westbrook / LeBron / Jokic — 전 항목 생산
 
 ──── AS 티어 ────────────────────────────────────────────────
-AS-01 Elite 3&D Wing | 초기 OVR 72~82
+AS-01 Elite 3&D Wing | 초기 OVR 76~84
   핵심:   SHT슬롯2(Three-Point Shot), DEF슬롯1(Perimeter Defense), ATH슬롯6(Hustle)
   약점:   FIN슬롯5(Post Hook), PLY슬롯2(Ball Handle)
 
-AS-02 Scoring Point Guard | 초기 OVR 72~82
+AS-02 Scoring Point Guard | 초기 OVR 76~84
   핵심:   FIN슬롯2(Driving Layup), PLY슬롯2(Ball Handle), IQ슬롯1(Basketball IQ)
   약점:   DEF슬롯5(Block), FIN슬롯4(Standing Dunk)
 
-AS-03 Stretch Big | 초기 OVR 72~82
+AS-03 Stretch Big | 초기 OVR 76~84
   핵심:   SHT슬롯2(Three-Point Shot), DEF슬롯5(Block), DEF슬롯4(Interior Defense)
   약점:   PLY슬롯2(Ball Handle), ATH슬롯1(Speed)
 
-AS-04 Slasher | 초기 OVR 72~82
+AS-04 Slasher | 초기 OVR 76~84
   핵심:   FIN슬롯3(Driving Dunk), FIN슬롯2(Driving Layup), ATH슬롯3(Vertical)
   약점:   SHT슬롯2(Three-Point Shot), FIN슬롯1(Close Shot)
 
-AS-05 Defensive Stopper | 초기 OVR 72~82
+AS-05 Defensive Stopper | 초기 OVR 76~84
   핵심:   DEF슬롯1(Perimeter Defense), DEF슬롯2(Lateral Speed), DEF슬롯3(Defensive IQ)
   약점:   FIN슬롯1(Close Shot), SHT슬롯1(Mid-Range)
 
-AS-06 Mid-Range Maestro | 초기 OVR 72~82
+AS-06 Mid-Range Maestro | 초기 OVR 76~84
   핵심:   SHT슬롯1(Mid-Range), IQ슬롯1(Basketball IQ), SHT슬롯3(Free Throw)
   약점:   DEF슬롯5(Block), DEF슬롯4(Interior Defense)
 
-AS-07 Pick-and-Roll Specialist | 초기 OVR 72~82
+AS-07 Pick-and-Roll Specialist | 초기 OVR 76~84
   핵심:   PLY슬롯2(Ball Handle), FIN슬롯2(Driving Layup), PLY슬롯1(Pass Accuracy)
   약점:   DEF슬롯5(Block), FIN슬롯4(Standing Dunk)
 
-AS-08 Point Forward | 초기 OVR 72~82
+AS-08 Point Forward | 초기 OVR 76~84
   핵심:   PLY슬롯1(Pass Accuracy), PLY슬롯2(Ball Handle), IQ슬롯1(Basketball IQ)
   약점:   FIN슬롯3(Driving Dunk), SHT슬롯2(Three-Point Shot)
 
-AS-09 Rim Protector | 초기 OVR 72~82
+AS-09 Rim Protector | 초기 OVR 76~84
   핵심:   DEF슬롯5(Block), DEF슬롯4(Interior Defense), DEF슬롯4 연동 리바운드
   약점:   ATH슬롯1(Speed), PLY슬롯2(Ball Handle)
 
-AS-10 Versatile Defender | 초기 OVR 72~82
+AS-10 Versatile Defender | 초기 OVR 76~84
   핵심:   DEF슬롯1(Perimeter Defense), DEF슬롯3(Defensive IQ), DEF슬롯2(Lateral Speed)
   약점:   FIN슬롯3(Driving Dunk), SHT슬롯2(Three-Point Shot)
 
-AS-11 Shot Creator | 초기 OVR 72~82
+AS-11 Shot Creator | 초기 OVR 76~84
   핵심:   PLY슬롯2(Ball Handle), SHT슬롯1(Mid-Range), SHT슬롯2(Three-Point Shot)
   약점:   DEF슬롯5(Block), DEF슬롯4(Interior Defense)
 
-AS-12 Floor Spacer | 초기 OVR 72~82
+AS-12 Floor Spacer | 초기 OVR 76~84
   핵심:   SHT슬롯2(Three-Point Shot), PLY슬롯4(Off-Ball Movement), SHT슬롯3(Free Throw)
   약점:   FIN슬롯3(Driving Dunk), PLY슬롯2(Ball Handle)
 
-AS-13 High-Motor Big | 초기 OVR 72~82
+AS-13 High-Motor Big | 초기 OVR 76~84
   핵심:   ATH슬롯6(Hustle), DEF슬롯4(Interior Defense), ATH슬롯4(Strength)
   약점:   PLY슬롯2(Ball Handle), SHT슬롯2(Three-Point Shot)
 
-AS-14 Secondary Playmaker | 초기 OVR 72~82
+AS-14 Secondary Playmaker | 초기 OVR 76~84
   핵심:   PLY슬롯1(Pass Accuracy), PLY슬롯2(Ball Handle), IQ슬롯1(Basketball IQ)
   약점:   DEF슬롯5(Block), FIN슬롯4(Standing Dunk)
 
-AS-15 Catch-and-Shoot Sniper | 초기 OVR 72~82
+AS-15 Catch-and-Shoot Sniper | 초기 OVR 76~84
   핵심:   SHT슬롯2(Three-Point Shot), PLY슬롯4(Off-Ball Movement), SHT슬롯3(Free Throw)
   약점:   FIN슬롯3(Driving Dunk), PLY슬롯2(Ball Handle)
 
 ──── RP 티어 ────────────────────────────────────────────────
-RP-01 3&D Specialist | 초기 OVR 64~75
+RP-01 3&D Specialist | 초기 OVR 72~78
   핵심:   SHT슬롯2(Three-Point Shot), DEF슬롯1(Perimeter Defense), ATH슬롯6(Hustle)
   약점:   FIN슬롯5(Post Hook), PLY슬롯2(Ball Handle)
 
-RP-02 Backup Ball Handler | 초기 OVR 64~75
+RP-02 Backup Ball Handler | 초기 OVR 72~78
   핵심:   PLY슬롯2(Ball Handle), PLY슬롯1(Pass Accuracy), IQ슬롯1(Basketball IQ)
   약점:   DEF슬롯5(Block), FIN슬롯4(Standing Dunk)
 
-RP-03 Offensive Rebounder | 초기 OVR 64~75
+RP-03 Offensive Rebounder | 초기 OVR 72~78
   핵심:   ATH슬롯3(Vertical), ATH슬롯6(Hustle), FIN슬롯2(Driving Layup)
   약점:   SHT슬롯2(Three-Point Shot), PLY슬롯2(Ball Handle)
 
-RP-04 Defensive Specialist | 초기 OVR 64~75
+RP-04 Defensive Specialist | 초기 OVR 72~78
   핵심:   DEF슬롯1(Perimeter Defense), DEF슬롯2(Lateral Speed), DEF슬롯6(Steal)
   약점:   FIN슬롯5(Post Hook), FIN슬롯1(Close Shot)
 
-RP-05 Energy Big | 초기 OVR 64~75
+RP-05 Energy Big | 초기 OVR 72~78
   핵심:   ATH슬롯6(Hustle), DEF슬롯4(Interior Defense), ATH슬롯4(Strength)
   약점:   SHT슬롯2(Three-Point Shot), PLY슬롯2(Ball Handle)
 
-RP-06 Corner 3 Specialist | 초기 OVR 64~75
+RP-06 Corner 3 Specialist | 초기 OVR 72~78
   핵심:   SHT슬롯2(Three-Point Shot), PLY슬롯4(Off-Ball Movement)
   약점:   PLY슬롯2(Ball Handle), DEF슬롯4(Interior Defense)
 
-RP-07 Backup Scorer | 초기 OVR 64~75
+RP-07 Backup Scorer | 초기 OVR 72~78
   핵심:   SHT전반, FIN슬롯2(Driving Layup)
   약점:   DEF슬롯4(Interior Defense), FIN슬롯4(Standing Dunk)
 
-RP-08 Transition Runner | 초기 OVR 64~75
+RP-08 Transition Runner | 초기 OVR 72~78
   핵심:   ATH슬롯1(Speed), FIN슬롯2(Driving Layup), ATH슬롯3(Vertical)
   약점:   DEF슬롯4(Interior Defense), FIN슬롯6(Post Control)
 
-RP-09 Screen Setter | 초기 OVR 64~75
+RP-09 Screen Setter | 초기 OVR 72~78
   핵심:   ATH슬롯4(Strength), ATH슬롯6(Hustle), IQ슬롯1(Basketball IQ)
   약점:   PLY슬롯2(Ball Handle), DEF슬롯5(Block)
 
-RP-10 Lob Threat | 초기 OVR 64~75
+RP-10 Lob Threat | 초기 OVR 72~78
   핵심:   ATH슬롯3(Vertical), FIN슬롯3(Driving Dunk), PLY슬롯4(Off-Ball Movement)
   약점:   SHT슬롯2(Three-Point Shot), PLY슬롯2(Ball Handle)
 
-RP-11 Perimeter Pest | 초기 OVR 64~75
+RP-11 Perimeter Pest | 초기 OVR 72~78
   핵심:   DEF슬롯2(Lateral Speed), DEF슬롯6(Steal), ATH슬롯6(Hustle)
   약점:   FIN슬롯4(Standing Dunk), DEF슬롯4(Interior Defense)
 
-RP-12 Stretch 5 | 초기 OVR 64~75
+RP-12 Stretch 5 | 초기 OVR 72~78
   핵심:   SHT슬롯2(Three-Point Shot), DEF슬롯4(Interior Defense)
   약점:   ATH슬롯1(Speed), FIN슬롯2(Driving Layup)
 
-RP-13 Hustle Connector | 초기 OVR 64~75
+RP-13 Hustle Connector | 초기 OVR 72~78
   핵심:   ATH슬롯6(Hustle), DEF슬롯3(Defensive IQ), IQ슬롯1(Basketball IQ)
   약점:   SHT슬롯2(Three-Point Shot), FIN슬롯3(Driving Dunk)
 
-RP-14 Veteran Glue Guy | 초기 OVR 64~75
+RP-14 Veteran Glue Guy | 초기 OVR 72~78
   핵심:   IQ슬롯1(Basketball IQ), PLY슬롯1(Pass Accuracy) / 전 능력치 B급 균형
   약점:   ATH전반 (신체능력 저하)
 
-RP-15 Raw Athletic Prospect | 초기 OVR 64~75
+RP-15 Raw Athletic Prospect | 초기 OVR 72~78
   핵심:   ATH전반 높음 (특히 Speed + Vertical)
   약점:   SHT전반 낮음 / IQ슬롯2(Shot IQ) 낮음 / 기술 전반 미완성
 
@@ -392,12 +393,12 @@ Ceiling / Floor 등급 (잠재력 기준):
   S   = OVR 95+
   A+  = OVR 90~94
   A   = OVR 85~89
-  A-  = OVR 80~84
-  B+  = OVR 75~79
-  B   = OVR 70~74
-  B-  = OVR 65~69
-  C+  = OVR 60~64
-  C   = OVR 55~59
+  A-  = OVR 82~84
+  B+  = OVR 78~81
+  B   = OVR 75~77
+  B-  = OVR 73~74
+  C+  = OVR 71~72
+  C   = OVR 70 이하 (NBA 로스터 하한 미달)
 
 
 ────────────────────────────────────────────────────────────────────────────────
@@ -424,42 +425,57 @@ OVR = 포지션별 가중치 적용 평균
 §보완. 자동 생성 선수의 능력치 생성 규칙 (Generated Prospect Attribute Rules)
 ────────────────────────────────────────────────────────────────────────────────
 
-■ OVR 생성 모델 — "실제값(숨김)"과 "추정값(카드 표기)"의 분리  (2K식 눈금: 룰_선수시스템 §OVR-SCALE)
-  ※ 핵심: 티어는 입력이 아니라 결과다. 순번(Big Board)은 추정값으로 매겨지므로 실제 재능과 어긋나고,
-          버스트와 스틸이 고정 규칙 없이 자연스럽게 발생한다. (티어별 OVR을 고정해 뽑지 않는다)
+■ OVR 생성 모델 v3 — 숨겨진 실제값 / 카드 추정값 / 성장 판정의 3층 구조  (2K식 눈금: 룰_선수시스템 §OVR-SCALE)
+  ※ 핵심: 티어는 입력이 아니라 결과다. 순번은 "추정값"으로 정해지므로 실제 재능과 어긋나고,
+          그 위에 드래프트 이후 성장 판정이 한 번 더 겹쳐 버스트·스틸·만개가 자연 발생한다.
+  ※ 아래 파라미터는 역대 드래프트 경향(순번별 올스타·주전·로스터 정착률)을 근사한 목표치에 맞춰 시뮬레이션으로
+     보정한 값이다. 목표치는 제작자의 기억에 기반한 근사이며 검증된 통계가 아니다 — 필요 시 조정할 것.
 
-  [1단계] 실제 천장 TRUE_CEIL 생성 (클래스 공통 분포 / 티어와 무관)
-    TRUE_CEIL = 63 + 27 × Beta(1.5, 4.0) + (21 − 나이) × 0.7
-    숨은 변수(22%): TRUE_CEIL에 ±7~15 가산 — 부상·개화·정체·신체 변화 등 (어떤 카드에도 미공개)
-    → 클래스당 기대치: 천장 90+ 약 1명 / 84+ 약 4.6명 / 78+ 약 17명 / 74+ 약 32명
+  [0단계] 클래스 구성: 지명 100명 + 미지명 상위 풀 40명(UDFA 후보)을 함께 생성 (총 140명)
+    나이 분포: 18세 18% / 19세 32% / 20세 22% / 21세 16% / 22세+ 12%
+    클래스 강도 쇼크: 클래스 전체 천장에 N(0, 1.4) 가산 → 강한 해/약한 해가 자연 발생
+    (룰: 자동생성 [특수 생성 이벤트]의 슈퍼/약체 클래스는 이 쇼크에 ±3 추가 가산)
+
+  [1단계] 실제 천장 TRUE_CEIL (티어와 무관, 클래스 공통 분포)
+    TRUE_CEIL = 61.5 + 29.5 × Beta(1.8, 4.1) + (21 − 나이) × 0.9 + 클래스 쇼크
+    숨은 변수(21%): ±6~16 가산 — 부상·폭발적 개화·정체·신체 변화 (어떤 카드에도 미공개)
 
   [2단계] 실제 현재 TRUE_NOW = TRUE_CEIL − 나이갭 (±2 난수)
-    나이갭: 18세 13 / 19세 10 / 20세 8 / 21세 5 / 22세+ 3  (룰_드래프트 §69-B 실링/즉전감 취지와 동일)
+    나이갭: 18세 13 / 19세 10 / 20세 8 / 21세 5 / 22세+ 3
 
-  [3단계] 추정값 = 실제값 + 정규오차 (σ는 나이·경험별)
-    18~19세(고교·NCAA 1년): σ 11~12 / 20세: 8 / 21세: 5 / 22세+: 3  (해외 출신 +2, 룰_드래프트 §69-D 연동)
-    EST_CEIL = TRUE_CEIL + 오차 / EST_NOW = TRUE_NOW + 오차 × 0.6
+  [3단계] 성장 판정 → 실제 피크 PEAK (룰_선수시스템 §86이 있으면 §86 결과가 우선, 없을 때의 기본값)
+    PEAK = TRUE_CEIL − 도달 손실   손실 ~ N(3.7, 1.9), 최소 0
+    부상 커리어 변곡(14%): 손실 +5~14 / 만개(10%): 손실 −3~−9 (천장을 넘어서는 선수)
 
-  [4단계] Big Board 점수 = 0.5×EST_CEIL + 0.35×EST_NOW + 0.15×(EST_NOW + 즉전감)
-    → 점수 순 정렬 = 예상 순번 → 그 순번으로 티어(1~3 / 4~15 / 16~30 / 31~60 / 61~100) 배정
+  [4단계] 카드 추정값 (스카우팅 오차 σ: 나이/경험별)
+    18세 11 / 19세 9 / 20세 9 / 21세 6.5 / 22세+ 3.8  (해외 출신 +2)
+    시즌 중 hype 노이즈 N(0, 5) — 시즌 중 5회 Big Board 갱신 시 선수별로 다르게 흔들림, 컴바인 후 절반으로 축소
+    EST_CEIL = TRUE_CEIL + 오차 + hype / EST_NOW = TRUE_NOW + 오차 × 0.6
+
+  [5단계] Big Board 점수 = 0.5×EST_CEIL + 0.35×EST_NOW + 0.15×(EST_NOW + 즉전감)
+    → 점수 순 정렬 = 순번 (1~100 지명, 101~140 UDFA 풀) → 그 순번으로 티어 배정
 
   카드에는 EST_NOW(OVR)와 EST_CEIL(Ceiling 등급)만 표기. 실제값은 지명 후 단계적으로 드러난다:
     시즌 중 출전·스카우팅으로 EST가 TRUE_NOW에 수렴 → 1년차 종료 시 TRUE_NOW 확정 공개
-    TRUE_CEIL은 룰_선수시스템 §86 성장 판정을 거치며 서서히 확인됨
+    PEAK는 커리어 동안 §86 판정을 거치며 서서히 확인됨
 
-  [시뮬레이션 결과 — 3,000개 클래스 평균 (전부 "결과"이며 개인 값은 표준편차 4.5~5.7로 크게 흩어짐)]
-    티어        카드 OVR(추정)   실제 현재   실제 천장
-    1~3         80.5            77.2        85.6
-    4~15        73.4            71.3        79.4
-    16~30       68.3            67.0        75.0
-    31~60       63.5            63.1        71.1
-    61~100      55.4            57.1        66.5
-  스카우팅 오류만으로 천장이 해당 순번 기대치보다 ±7 이상 벗어난 비율 (버스트 / 스틸):
-    1~3픽 10% / 10%   4~15픽 7% / 7%   16~30픽 5% / 7%   31~60픽 2% / 7%   61~100픽 8% / 8%
-  ※ 위 수치에는 드래프트 이후의 성장 성공·실패(§86 아키타입별 버스트율 7~35%)가 포함되지 않았다.
-    실제 플레이에서는 이 둘이 합쳐져 버스트/스틸이 훨씬 자주 나온다.
-  ※ 클래스당: 1픽이 클래스 실제 최고 천장인 경우 약 40% / 실제 현재 OVR 71(NBA 로스터 하한) 이상 약 14명 /
-              76 이상 약 5명 — 나머지는 G리그·해외 잔류·투웨이 행이 기본
+  [시뮬레이션 결과 — 1,500개 클래스, 순번 구간별 "피크 OVR" 도달 비율]
+    구간        피크 71+(로스터 정착)  73+(로테이션)   78+(주전)   84+(올스타급)
+    1~3픽       93%                   89%            74%         42%
+    4~14픽      80%                   71%            42%         14%
+    15~30픽     61%                   49%            21%         4%
+    31~60픽     39%                   27%            9%          1.3%
+    61~100픽    20%                   12%            3%          0.3%
+    미지명 풀   8%                    4%             1%          0.1%
+  현실성 지표:
+    - 순번과 실제 피크의 순위 상관 0.53 (순번이 전부가 아님)
+    - 1픽의 피크 분포: 10%=74 / 25%=80 / 중앙=85 / 75%=90 / 90%=94 → 1픽도 74(실패)에서 94(슈퍼스타)까지 넓게 흩어짐
+    - 1픽이 클래스 실제 최고 피크일 확률 27% / 클래스 최고가 1~3픽 안에 있을 확률 51%
+    - Top5 픽 중 피크 78 미만(기대 미달) 33% / Top10 중 피크 73 미만(확정 버스트) 클래스당 약 2.1명
+    - 31순위 이후(지명+UDFA)에서 피크 78+가 나오는 스틸: 클래스당 약 4명
+    - 클래스당 피크 90+ 약 0.9명 / 84+ 약 4명 / 78+ 약 14명 / 71+ 약 44명 (지명 100명 중 59명은 피크 71 미만 = NBA 정착 실패)
+    - 현재 OVR(카드 추정) 평균: 1~3픽 82 / 4~14픽 75 / 15~30픽 71 / 31~60픽 66 / 61~100픽 62
+      (실제 현재 평균: 79 / 73 / 69 / 65 / 62 — 추정과 실제의 평균 오차 약 4~5점)
 
 ■ 아키타입별 주력 슬롯 (주력 = 위 최대치를 적용하는 능력치 군)
   SS/AS 스코어러류 → SHT·FIN 중 2개 군 / 플레이메이커류 → PLY·IQ /
@@ -469,7 +485,7 @@ OVR = 포지션별 가중치 적용 평균
 ■ 입문능력치 ↔ 컴바인 ↔ 포텐셜 3자 일관성
   - 컴바인 역변환(SECTION 10)으로 산출한 ATH/DEF 값이 입문능력치와 ±8 넘게 어긋나면
     컴바인 값을 우선하고 입문능력치를 재조정
-  - TRUE_CEIL − TRUE_NOW = 나이갭(위 [2단계]), Floor ≥ TRUE_NOW − 4 (부상·정체 시나리오 포함)
+  - TRUE_CEIL − TRUE_NOW = 나이갭(위 [2단계]) — 피크는 [3단계] 성장 판정으로 확정, Floor ≥ TRUE_NOW − 4 (부상·정체 시나리오 포함)
   - 피크 OVR은 Ceiling과 최대 ±3 이내 분포 (룰_선수시스템 성장 곡선과 연동)
 
 ■ 숨은 요소 (Hidden Trait / Hidden Potential)
@@ -478,7 +494,7 @@ OVR = 포지션별 가중치 적용 평균
   - 부정 Hidden Trait(부상 취약·멘탈 불안)은 전체 보유자의 약 20%
 
 ■ 카드 노출 오차(스카우팅 정확도)
-  - PUBLIC: 위 [3단계] σ 그대로 / SCOUTED: σ × 0.6 / DEEP SCOUTED: σ × 0.3 (최소 ±2)
+  - PUBLIC: 위 [4단계] σ 그대로 / SCOUTED: σ × 0.6 / DEEP SCOUTED: σ × 0.3 (최소 ±2)
   - 오차는 선수·열람 등급별로 1회 고정 (카드를 다시 열 때마다 값이 바뀌지 않음). 스카우팅 액션을 추가하면 한 단계 축소
   - 스카우팅 투자(팀 스카우팅 부서 레벨)가 높을수록 σ −10~30% — 룰_팀운영 연동
   - 해외·미초청 선수는 오차 +2 가산

@@ -346,7 +346,7 @@ FT%  = Free Throw / 100
 |---|---|---|---|---|
 | **OFF-01** | Pace & Space | 3PT 팀 평균 75+, Ball Handle 78+ | 팀 페이스 +8, 3P 시도 +15% | 슈터·Stretch Big 성장 가속 |
 | **OFF-02** | Iso-Ball | Scoring SS 보유, Clutch 80+ | 에이스 USG% +8%, 클러치 효율 +5% | Pure Scorer 아키타입 육성 |
-| **OFF-03** | Post-Up Dominant | Interior Center OVR 82+, Post Control 80+ | 페인트 득점 +20%, 상대 파울 유도 +10% | Post Scorer Big 성장 |
+| **OFF-03** | Post-Up Dominant | Interior Center OVR 84+, Post Control 80+ | 페인트 득점 +20%, 상대 파울 유도 +10% | Post Scorer Big 성장 |
 | **OFF-04** | Motion Offense | Pass Accuracy 팀 평균 75+, IQ 80+ | 팀 어시스트 +20%, 턴오버 -10% | Playmaker·Floor General 성장 |
 | **OFF-05** | Transition Heavy | Speed 팀 평균 78+, Athleticism 팀 평균 76+ | 속공 시도 +25%, 페이스 최대 | Athletic Wing·Slasher 성장 |
 | **OFF-06** | Pick & Roll System | PG Ball Handle 82+, Big Finishing 78+ | 픽앤롤 효율 +15%, 롤맨 FG% +8% | Guard-Big 듀오 시너지 |
@@ -503,7 +503,7 @@ AI 타임아웃 사용 로직:
 ================================================================================
 
 [FUN-A-01] 시그니처 무브 (Signature Move)
-  - 모든 주전급 선수(OVR 65+)는 [성향] 최상위 항목에서 시그니처 1개 자동 부여
+  - 모든 주전급 선수(OVR 73+)는 [성향] 최상위 항목에서 시그니처 1개 자동 부여
     예) 스텝백 3 / 베이스라인 페이드어웨이 / 컬링 플로터 / 앨리웁 피니시 / 풀업 미드
   - 클러치 구간(4Q 5분 이하 & 5점차 이내): 시그니처 사용 빈도 +15%, 성공률 +2%
   - 스카우팅 역풍: 같은 상대와 14일 내 3경기째부터 상대 수비가 "읽음" → 성공률 −2%
