@@ -15,7 +15,7 @@
     const Pr = G.Press.box(w), iv = G.Press.open(w), tab = S.pressTab || (iv ? 'interview' : 'articles');
     const openPl = Pr.pledges.filter(p => p.status === 'open');
     const media = w.gm.media == null ? 50 : Math.round(w.gm.media);
-    const tabs = [['interview', `인터뷰${iv ? ' ●' : ''}`], ['articles', '기사'], ['board', '팬 게시판'], ['pledges', `공약${openPl.length ? ` (${openPl.length})` : ''}`]];
+    const tabs = [['interview', `인터뷰${iv ? ' ●' : ''}`], ['articles', '기사'], ['board', '팬 게시판'], ['pledges', `공약${openPl.length ? ` (${openPl.length})` : ''}`], ['trades', `트레이드 스토리${(w.tradeStories || []).length ? ` (${w.tradeStories.length})` : ''}`]];
     let body = '';
     if (tab === 'interview') {
       const past = Pr.interviews.filter(x => x.status !== 'open').slice().reverse().slice(0, 8);
@@ -27,6 +27,8 @@
     } else if (tab === 'board') {
       const list = Pr.posts.slice().reverse().slice(0, 60);
       body = list.length ? `<section class="panel board">${list.map(p => `<div class="post">${UI.person('fan-' + p.handle, { size: 32 })}<div class="post-b"><div class="post-h"><b>${esc(p.handle)}</b><span class="note">${esc(when(w, p))}</span></div><div>${esc(p.text)}</div></div><span class="likes" aria-label="공감 ${p.likes}">♥ ${p.likes}</span></div>`).join('')}</section>` : '<section class="panel"><p class="note">게시글이 없습니다.</p></section>';
+    } else if (tab === 'trades') {
+      body = tradeStories(w);
     } else {
       body = Pr.pledges.length ? `<div class="tw"><table><thead><tr><th>공약</th><th>발언</th><th>시점</th><th>상태</th><th>지키면 / 못 지키면</th></tr></thead><tbody>${Pr.pledges.slice().reverse().map(p => `<tr><td>${esc(p.text)}</td><td class="note">"${esc(p.quote)}"</td><td>${esc(when(w, p))}</td><td><span class="chip ${p.status === 'kept' ? 'good' : p.status === 'broken' ? 'bad' : 'warn'}">${p.status === 'kept' ? '이행' : p.status === 'broken' ? '불이행' : '진행 중'}</span></td><td>${effChips(p.ok)} / ${effChips(p.fail)}</td></tr>`).join('')}</tbody></table></div>` : '<section class="panel"><p class="note">공약이 없습니다. 인터뷰에서 "우승 공약"처럼 약속하는 답을 고르면 여기에 기록되고, 때가 되면 지켰는지 평가됩니다.</p></section>';
     }
@@ -34,6 +36,22 @@
       <div class="kpis"><div class="kpi"><div class="k">팬 여론</div><div class="v">${G.Press.fanMood(w)}</div><div class="s">관중·수입에 반영</div></div><div class="kpi"><div class="k">언론 관계</div><div class="v">${media}</div><div class="s">기사 논조</div></div><div class="kpi"><div class="k">구단주 신뢰</div><div class="v">${w.gm.ownerTrust}</div></div><div class="kpi"><div class="k">FA 평판 효과</div><div class="v">${faRep(w)}</div><div class="s">연봉 환산 · FA가 우리 제안을 볼 때</div></div><div class="kpi"><div class="k">진행 중 공약</div><div class="v">${openPl.length}</div><div class="s">이행 ${Pr.pledges.filter(p => p.status === 'kept').length} · 불이행 ${Pr.pledges.filter(p => p.status === 'broken').length}</div></div></div>
       <div class="seg">${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-a="press-tab" data-v="${k}">${l}</button>`).join('')}</div>${body}`;
   };
+  function tradeStories(w) {
+    const S = (w.tradeStories || []).slice().reverse();
+    if (!S.length) return '<section class="panel"><p class="note">우리 구단이 트레이드를 하면 여기에 이야기가 쌓입니다: 당일 전문가 성적표, 합류·작별 소감, 친정 맞대결, 30일 뒤와 시즌마다(최대 3번) 실제 기록으로 다시 매기는 성적표.</p></section>';
+    const nm = id => (w.players[id] || {}).name || G.Trade.assetName(w, id);
+    const gc = g => g.startsWith('A') ? 'good' : g.startsWith('B') ? '' : g.startsWith('C') ? 'warn' : 'bad';
+    return S.map(st => {
+      const hist = [`<span class="chip ${gc(st.initGrade)}">당일 ${esc(st.initGrade)}</span>`].concat(st.reviews.map(r => `<span class="chip ${gc(r.grade)}" title="${r.games}경기 · 받은 선수 기여 ${r.gotGs} / 보낸 선수 ${r.sentGs}">${esc(r.label)} ${esc(r.grade)}</span>`)).join(' → ');
+      const mt = st.meetings.filter(m => m.first || m.big).slice(-6);
+      return `<section class="panel"><header><h3>${esc(G.util.seasonLabel(st.season))} · ${esc(st.partners.map(t => w.teams[t] ? w.teams[t].abbr : t).join('·'))}와 트레이드</h3><span class="chip ${gc(st.grade)}">현재 ${esc(st.grade)}</span></header>
+        <p>받음: <b>${esc(st.got.concat(st.picksGot).map(nm).join(', ') || '없음')}</b> · 보냄: ${esc(st.sent.concat(st.picksSent).map(nm).join(', ') || '없음')}</p>
+        <p>${hist}</p>
+        ${st.events.length ? `<ul class="note">${st.events.slice(-8).map(e => `<li>${esc(e.text)}</li>`).join('')}</ul>` : ''}
+        ${mt.length ? `<div class="tw"><table><thead><tr><th>친정 맞대결</th><th>상대</th><th>기록</th><th>결과</th></tr></thead><tbody>${mt.map(m => `<tr><td>${esc(nm(m.pid))}${m.first ? ' <span class="chip">첫 만남</span>' : ''}${m.big ? ' <span class="chip warn">폭발</span>' : ''}</td><td>${esc(w.teams[m.vs] ? w.teams[m.vs].abbr : m.vs)}</td><td>${m.pts}점 ${m.reb}리바 ${m.ast}어시</td><td>${m.won ? '승' : '패'}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      </section>`;
+    }).join('') + '<p class="note">당일 성적표는 리그 시장가(다른 구단들이 실제로 낼 가격) 기준, 재평가는 트레이드 뒤 받은 선수와 보낸 선수의 게임 스코어 합계를 경기 수만큼 섞은 값입니다(설계값).</p>';
+  }
   function faRep(w) { const f = G.Press.faFactor(w, { personality: { family: 50, winning: 50 } }, w.userTid); const pct = f.v / 0.7 * 100; return `${pct >= 0 ? '+' : '−'}${Math.abs(pct).toFixed(1)}%`; }
   function interviewPanel(w, iv) {
     const qi = iv.answers.length, q = iv.qs[qi];

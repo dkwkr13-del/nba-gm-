@@ -63,6 +63,11 @@ const path = require('path');
     }
     return 'no package found (' + note + ')';
   });
+  await step('trade stories tab (v0.76)', async () => {
+    await nav('press'); const b = await page.$('[data-a="press-tab"][data-v="trades"]'); if (!b) throw new Error('no 트레이드 스토리 tab');
+    await b.click(); const t = await mainText(); if (!/트레이드 스토리/.test(t)) throw new Error('tab did not render');
+    return t.includes('트레이드 성적표') || t.includes('당일 ') ? 'story listed' : 'empty state';
+  });
   await step('trade block on roster', async () => { await nav('roster'); const b = await page.$('[data-a="block"]'); if (!b) return 'no block button'; await b.click(); return (await page.$('[data-a="block"].pri')) ? 'registered' : 'toggled'; });
   await step('FA minimum offer', async () => {
     await nav('fa'); await page.click('[data-a="fa-open"]'); await page.selectOption('#faType', 'min'); await page.click('[data-a="fa-send"]');

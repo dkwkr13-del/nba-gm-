@@ -2,7 +2,7 @@
 (function (G) {
   'use strict';
   let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
-  const VERSION = { game: '0.75.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.76.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -2290,6 +2290,7 @@
       }
     }
     if (G.Records) { if (!g.gid) g.gid = sched.gid; G.Records.afterGame(world, g, playoffs); }
+    if (G.TradeStory) G.TradeStory.afterGame(world, g, playoffs);
     // team season extras (v0.29): violations, possessions — feed the advanced stats page
     if (g.viol) {
       const ex = world.teamExtras = world.teamExtras || {};
@@ -4191,6 +4192,7 @@
     news(world, `트레이드 확정 — ${summaryFull}`, { teams: t.teams, tag: 'trade', important: t.teams.includes(world.userTid) });
     for (const a of t.teams) for (const b of t.teams) if (a !== b) world.teams[a].relations[b] = clamp((world.teams[a].relations[b] || 0) + 1, -5, 5);
     if (G.GMNet && t.teams.includes(world.userTid)) for (const a of t.teams) if (a !== world.userTid) G.GMNet.log(world, a, 'trade', `트레이드 성사 (${t.id})`, 0);
+    if (G.TradeStory && t.teams.includes(world.userTid)) { try { G.TradeStory.onTrade(world, t); } catch (e) { ledger(world, 'audit', { what: 'trade-story', error: String(e.message || e) }); } }
     if (t.teams.includes(world.userTid)) { world.gm.trades++; world.decisions.push({ season: world.season, day: world.day, kind: 'trade', text: summary }); }
     // cancel other negotiations that involved the same assets
     for (const o of Object.values(world.trades)) if (o.id !== t.id && ['proposed', 'countered', 'awaiting-user', 'agreed', 'draft', 'bid'].includes(o.status)) {
@@ -5189,6 +5191,8 @@
     } else if (sc.kind === 'trade-request') {
       if (key === 'A') { const t = world.teams[p.tid]; t.tradeBlock = [...new Set([p.id].concat(t.tradeBlock || []))]; p.mood.promise += 8; if (!p.tradeRequest.public) { p.tradeRequest.public = true; news(world, `${world.teams[p.tid].abbr}, ${p.name} 트레이드 요청 공식 인정 — 협상 시작`, { teams: [p.tid], tag: 'locker' }); } result = '요청을 수용하고 블록에 공개했습니다.'; }
       else if (key === 'C') { p.mood.promise -= 10; world.teams[p.tid].chemistry = clamp((world.teams[p.tid].chemistry || 60) - 5, 0, 100); result = `${p.name}의 요청을 거절했습니다. 관계가 악화되었습니다.`; }
+    } else if (sc.kind === 'trade-ext') {
+      result = G.TradeStory.sceneChoice(world, sc, key);
     } else if (sc.kind === 'arena') {
       result = G.Franchise.arenaChoice(world, sc, key);
     } else if (sc.kind === 'relocation-brand') {
@@ -7334,6 +7338,185 @@
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
+// Trade stories (v0.76): what happens after one of our trades. Analysts grade it on the day (league market prices, not
+// our scouts), the players who arrive and leave say something in character, the first meeting with the old club and any
+// big night against it make the news, an arriving player on an expiring deal asks about an extension, and the grade is
+// revisited 30 days later and at each season's end (up to three) from what the players actually produced since.
+// Text is chosen by stable hashes (no RNG draws). The only state changes are the GM's own answers (fan mood, player
+// mood, agent relation) and small fan-mood effects of saying goodbye to a long-time player; the match engine is untouched.
+(function (G) {
+  'use strict';
+  const { clamp, news, ledger } = G.util;
+  const hh = (...k) => G.hash01('tstory', ...k);
+  const pick = (arr, ...k) => arr[Math.floor(hh(...k) * arr.length)];
+  const box = w => (w.tradeStories = w.tradeStories || []);
+  // design values
+  const GRADES = [[0.25, 'A'], [0.12, 'A−'], [0.04, 'B+'], [-0.04, 'B'], [-0.12, 'B−'], [-0.25, 'C'], [-0.45, 'D'], [-Infinity, 'F']];
+  const REVIEW_DAYS = 30, EXT_DAYS = 21, EXT_OVR = 72, BIG_NIGHT = 8, TENURE = 3, MAX_REVIEWS = 3, KEEP_SEASONS = 4;
+  const grade = rel => GRADES.find(([x]) => rel >= x)[1];
+  const nm = (w, id) => (w.players[id] || {}).name || '?';
+  const abbr = (w, t) => (w.teams[t] || {}).abbr || t;
+  const ovr = p => G.Players.ovrOf(p.attrs);
+
+  // league view of an asset: the clearing price among clubs that would buy (players) / our pick model (picks)
+  function analystValue(w, id) {
+    if (id.startsWith('P')) { const p = w.players[id]; return p ? G.Trade.marketValue(w, p) : 0; }
+    const k = w.picks[id]; return k ? G.Value.pickValue(w, w.userTid, k) : 0;
+  }
+  function tenure(w, p, tid) { return new Set((p.stats || []).filter(r => r.tid === tid && !r.playoffs && r.gp > 0).map(r => r.season)).size; }
+  function seasonAvg(p, season) { const r = (p.stats || []).filter(x => x.season === season && !x.playoffs); const gp = r.reduce((a, x) => a + x.gp, 0); return gp ? r.reduce((a, x) => a + x.pts, 0) / gp : 0; }
+  // production since the trade: a box-score game score summed over games for the club that got him (v0.76 design formula)
+  const gscore = s => s.pts + 0.4 * s.fgm - 0.7 * s.fga - 0.4 * (s.fta - s.ftm) + 0.7 * s.orb + 0.3 * s.drb + s.stl + 0.7 * s.ast + 0.7 * s.blk - 0.4 * s.pf - s.tov;
+  function production(w, st, pid, tid) {
+    const p = w.players[pid]; if (!p) return { gp: 0, gs: 0 };
+    const rows = (p.stats || []).filter(r => r.tid === tid && !r.playoffs && r.season >= st.season && r.season < st.season + KEEP_SEASONS);
+    // the trade season row of the club that got him only holds games after the trade
+    return rows.reduce((a, r) => ({ gp: a.gp + r.gp, gs: a.gs + gscore(r) }), { gp: 0, gs: 0 });
+  }
+
+  const ARRIVE = {
+    happy: ['"이 팀에서 뛰고 싶었습니다. 바로 보여 드리겠습니다."', '"우승을 노리는 팀이라 기대가 큽니다."', '"새 출발입니다. 동료들과 빨리 손발을 맞추겠습니다."'],
+    shock: ['"솔직히 놀랐습니다. 하지만 프로니까 받아들입니다."', '"전화를 받고 한동안 아무 말도 못 했습니다."', '"정든 도시를 떠나는 건 쉽지 않네요."'],
+    chip: ['"저를 보낸 팀이 틀렸다는 걸 증명하겠습니다."', '"이번 트레이드는 동기부여가 됩니다."'],
+  };
+  const LEAVE = {
+    long: ['"이 도시와 팬들은 제 인생의 일부였습니다. 고맙습니다."', '"여기서 보낸 시간은 잊지 못할 겁니다."', '"떠나지만 늘 이 팀을 응원하겠습니다."'],
+    bitter: ['"구단의 결정은 존중하지만 아쉬움이 큽니다."', '"미리 얘기라도 해 줬으면 좋았을 텐데요."'],
+    plain: ['"새 팀에서 최선을 다하겠습니다."', '"비즈니스니까요. 이제 앞만 보겠습니다."'],
+  };
+  const FAREWELL_POSTS = ['고마웠다, 우리 레전드', '유니폼 영구결번까진 아니어도… 진짜 고마웠다', '이 선수 떠나는 날이 올 줄은 몰랐다', '친정 방문 때 기립박수 쳐 주자'];
+
+  function onTrade(w, t) {
+    const u = w.userTid; if (!t.teams.includes(u)) return null;
+    const got = Object.keys(t.dest).filter(id => t.dest[id] === u && id.startsWith('P'));
+    const sent = (t.assets[u].players || []).slice();
+    const gotAll = Object.keys(t.dest).filter(id => t.dest[id] === u), sentAll = sent.concat(t.assets[u].picks || [], t.assets[u].swaps || []);
+    const inV = gotAll.filter(id => !id.startsWith('SW')).reduce((a, id) => a + analystValue(w, id), 0), outV = sentAll.filter(id => !id.startsWith('SW')).reduce((a, id) => a + analystValue(w, id), 0);
+    const rel = (inV - outV) / Math.max(0.15, inV, outV);
+    const st = { id: `TS${w.season}-${box(w).length + 1}`, trade: t.id, season: w.season, day: w.day, phase: w.phase, partners: t.teams.filter(x => x !== u),
+      got, sent, picksGot: gotAll.filter(id => !id.startsWith('P')), picksSent: sentAll.filter(id => !id.startsWith('P')),
+      from: Object.fromEntries(got.map(id => [id, (t.assets && Object.keys(t.assets).find(tm => t.assets[tm].players.includes(id))) || null])),
+      to: Object.fromEntries(sent.map(id => [id, t.dest[id]])),
+      initRel: rel, initGrade: grade(rel), grade: grade(rel), reviews: [], meetings: [], events: [], ext: {} };
+    box(w).push(st);
+    const P = G.Press;
+    // analysts
+    const gradeLine = st.initGrade.startsWith('A') ? '시장 가치로 보면 확실히 남는 장사다.' : st.initGrade.startsWith('B') ? '양쪽 모두 납득할 만한 거래다.' : '시장 가치만 보면 내준 것이 더 크다.';
+    if (P) P.article(w, { headline: `[트레이드 성적표] ${abbr(w, u)} ${st.initGrade} — ${got.length ? got.map(id => nm(w, id)).join('·') + ' 영입' : '자산 정리'}`, tone: rel >= 0.04 ? 'pos' : rel <= -0.12 ? 'neg' : 'neu',
+      body: [`리그 전문가 평가(각 구단이 실제로 낼 가격 기준) ${st.initGrade}. ${gradeLine}`, `받은 것: ${gotAll.map(id => G.Trade.assetName(w, id)).join(', ') || '없음'} · 보낸 것: ${sentAll.map(id => G.Trade.assetName(w, id)).join(', ') || '없음'}.`, '전문가 평가는 출발점일 뿐, 성적표는 코트에서 다시 매겨진다. 30일 뒤와 시즌이 끝날 때 다시 평가한다.'] });
+    // arrivals: the two best say something in character
+    for (const id of got.slice().sort((a, b) => ovr(w.players[b]) - ovr(w.players[a])).slice(0, 2)) {
+      const p = w.players[id], pe = p.personality || {}, old = st.from[id], ten = old ? tenure(w, p, old) : 0;
+      const kind = ten >= TENURE || pe.loyalty >= 70 ? 'shock' : pe.ego >= 70 && pe.work >= 50 ? 'chip' : 'happy';
+      const q = pick(ARRIVE[kind], st.id, id);
+      st.events.push({ season: w.season, day: w.day, kind: 'arrive', pid: id, text: `${p.name} 합류 소감: ${q}` });
+      if (P) P.article(w, { headline: `${p.name}, ${abbr(w, u)} 합류 "${q.replace(/^"|"$/g, '').split('.')[0]}"`, tone: kind === 'happy' ? 'pos' : 'neu', body: [`${p.name}이(가) ${abbr(w, old)}을(를) 떠나 ${abbr(w, u)}에 합류했다${ten ? ` (${abbr(w, old)}에서 ${ten}시즌)` : ''}.`, `${p.name}: ${q}`] });
+    }
+    // departures: long-time players say goodbye; the fans feel it
+    let goodbyes = 0;
+    for (const id of sent) {
+      const p = w.players[id]; if (!p) continue;
+      const ten = tenure(w, p, u), pe = p.personality || {};
+      if (ten < TENURE && ovr(p) < 75) continue;
+      const kind = ten >= TENURE ? (pe.loyalty >= 60 && (p.morale == null || p.morale < 55) ? 'bitter' : 'long') : 'plain';
+      const q = pick(LEAVE[kind], st.id, id, 'l');
+      st.events.push({ season: w.season, day: w.day, kind: 'leave', pid: id, text: `${p.name} 작별 인사: ${q}` });
+      if (P) P.article(w, { headline: ten >= TENURE ? `${ten}시즌을 함께한 ${p.name}, ${abbr(w, u)}와 작별` : `${p.name}, ${abbr(w, st.to[id])}로 떠나며`, tone: kind === 'bitter' ? 'neg' : 'neu', body: [`${p.name}: ${q}`, ten >= TENURE ? '팬들은 구단 SNS에 감사 인사를 남기고 있다.' : '새 팀에서의 활약이 관심이다.'] });
+      if (ten >= TENURE) { goodbyes++; if (P) { const B = P.box(w); for (let i = 0; i < 2; i++) B.posts.push({ id: `FP${w.season}-${B.posts.length}-tb${i}`, season: w.season, day: w.day, phase: w.phase, handle: `코트${['지킴이', '일기', '덕후'][Math.floor(hh(st.id, id, i, 'h') * 3)]}${Math.floor(hh(st.id, id, i, 'n') * 99)}`, text: pick(FAREWELL_POSTS, st.id, id, i), likes: 150 + Math.floor(hh(st.id, id, i) * 450), kind: 'trade' }); } }
+    }
+    if (goodbyes && P) P.apply(w, { fan: -2 * Math.min(2, goodbyes) }); // design value: losing a fan favourite stings a little
+    ledger(w, 'trade-story', { id: st.id, trade: t.id, grade: st.initGrade, rel: +rel.toFixed(3) });
+    return st;
+  }
+
+  // ---- after every game: old clubs meeting
+  function afterGame(w, g, playoffs) {
+    const S = box(w); if (!S.length) return;
+    const recent = S.filter(st => st.season >= w.season - 1);
+    if (!recent.length) return;
+    const line = new Map(); g.box.forEach((b, i) => b.forEach(x => line.set(x.pid, { ...x, tid: i === 0 ? g.home : g.away, opp: i === 0 ? g.away : g.home, won: i === 0 ? g.hs > g.as : g.as > g.hs })));
+    for (const st of recent) {
+      for (const pid of st.got.concat(st.sent)) {
+        const x = line.get(pid); if (!x || x.min <= 0) continue;
+        const old = st.got.includes(pid) ? st.from[pid] : w.userTid;
+        if (x.opp !== old) continue;
+        const p = w.players[pid], first = !st.meetings.some(m => m.pid === pid);
+        const avg = seasonAvg(p, w.season), big = x.pts >= Math.max(20, avg + BIG_NIGHT);
+        const m = { season: w.season, day: w.day, pid, vs: old, pts: x.pts, reb: x.orb + x.drb, ast: x.ast, won: x.won, playoffs: !!playoffs, first, big };
+        st.meetings.push(m); if (st.meetings.length > 40) st.meetings.shift();
+        const ours = st.got.includes(pid); // he plays for us against his old club
+        if (first || big) {
+          const head = first ? (ours ? `${p.name}, 친정 ${abbr(w, old)} 첫 상대 — ${x.pts}점` : `${p.name}, 친정 ${abbr(w, old)} 첫 방문 — ${x.pts}점`) : (ours ? `${p.name}, 친정 ${abbr(w, old)}에 비수 ${x.pts}점` : `${p.name}, 친정에 복수 ${x.pts}점 — ${abbr(w, w.userTid)} 울렸다`);
+          const tone = ours ? (x.won ? 'pos' : 'neu') : (x.won ? 'neg' : 'neu');
+          st.events.push({ season: w.season, day: w.day, kind: big ? 'revenge' : 'reunion', pid, text: `${head} (${x.won ? '승' : '패'})` });
+          if (G.Press) G.Press.article(w, { headline: head, tone, body: [`${x.pts}점 ${x.orb + x.drb}리바운드 ${x.ast}어시스트, 팀은 ${x.won ? '이겼다' : '졌다'}.`, first && !ours ? '경기 전 전광판에 헌정 영상이 나왔고 관중은 기립박수를 보냈다.' : big ? `시즌 평균 ${avg.toFixed(1)}점을 크게 넘는 활약이다.` : '트레이드 뒤 첫 맞대결이었다.'] });
+          if (big || (first && ours)) news(w, head, { teams: [w.userTid, old], tag: 'trade-story' });
+        }
+      }
+    }
+  }
+
+  // ---- scheduled: 30-day review, extension ask, season-end reviews
+  function review(w, st, label) {
+    const u = w.userTid;
+    const pg = st.got.map(id => ({ id, ...production(w, st, id, u) })), ps = st.sent.map(id => ({ id, ...production(w, st, id, st.to[id]) }));
+    const sg = pg.reduce((a, x) => a + x.gs, 0), ss = ps.reduce((a, x) => a + x.gs, 0);
+    const games = Math.max(1, ...pg.map(x => x.gp), ...ps.map(x => x.gp));
+    // on-court margin per game since the trade, scaled into the grade's units (design value: 8 game-score a night ≈ one grade step band)
+    const court = (sg - ss) / games / 40;
+    const weight = Math.min(0.75, games / 82); // the more games, the more the court counts
+    const rel = (1 - weight) * st.initRel + weight * clamp(court, -0.6, 0.6);
+    const g0 = st.grade; st.grade = grade(rel);
+    const r = { season: w.season, day: w.day, label, games, gotGs: +sg.toFixed(1), sentGs: +ss.toFixed(1), rel: +rel.toFixed(3), grade: st.grade };
+    st.reviews.push(r);
+    const best = pg.concat(ps).filter(x => x.gp).sort((a, b) => b.gs / b.gp - a.gs / a.gp)[0];
+    const moved = st.grade === g0 ? `${st.grade} 유지` : `${g0} → ${st.grade}`;
+    if (G.Press) G.Press.article(w, { headline: `[트레이드 재평가 · ${label}] ${abbr(w, u)}의 ${st.got.map(id => nm(w, id)).join('·') || '거래'} 영입 — ${moved}`, tone: rel > st.initRel + 0.03 ? 'pos' : rel < st.initRel - 0.03 ? 'neg' : 'neu',
+      body: [`트레이드 뒤 ${games}경기 기준. 받은 선수 경기 기여 합계 ${sg.toFixed(0)}, 보낸 선수 ${ss.toFixed(0)} (득점·리바운드·어시스트·수비·실책을 합친 게임 스코어).`, best ? `가장 돋보인 선수: ${nm(w, best.id)} (경기당 ${(best.gs / best.gp).toFixed(1)})` : '아직 뛴 경기가 거의 없다.', `처음 평가 ${st.initGrade}, 지금 ${st.grade}.`] });
+    if (G.Mail && st.grade !== g0) G.Mail.send(w, { cat: 'media', from: { name: '홍보팀', role: '커뮤니케이션' }, subject: `트레이드 재평가: ${moved}`, body: [`${st.got.map(id => nm(w, id)).join('·') || '거래'} 영입 트레이드가 ${label} 재평가에서 ${moved}.`, `받은 선수 기여 ${sg.toFixed(0)} · 보낸 선수 ${ss.toFixed(0)} (${games}경기).`] });
+    ledger(w, 'trade-review', { id: st.id, label, grade: st.grade });
+    return r;
+  }
+  function daily(w) {
+    if (w.phase !== 'regular') return;
+    for (const st of box(w)) {
+      if (st.season === w.season && !st.reviews.some(r => r.label === '30일') && w.day >= (st.phase === 'regular' ? st.day : 0) + REVIEW_DAYS) review(w, st, '30일');
+      // extension ask: an arriving regular on an expiring deal (once per player)
+      if (st.season === w.season && w.day >= (st.phase === 'regular' ? st.day : 0) + EXT_DAYS) for (const id of st.got) {
+        if (st.ext[id]) continue;
+        const p = w.players[id]; st.ext[id] = 'checked';
+        if (!p || p.tid !== w.userTid || !p.contract || p.contract.end !== w.season || p.contract.type === 'twoway' || ovr(p) < EXT_OVR) continue;
+        st.ext[id] = 'asked';
+        if (G.People) G.People.addScene(w, { kind: 'trade-ext', story: st.id, pid: id, title: `${p.name} 측, 연장 계약 문의`,
+          lines: [`에이전트: "${p.name}은(는) 이 팀에 온 걸 기뻐하고 있습니다. 시즌 뒤 FA가 되기 전에 미래를 이야기하고 싶어 합니다."`, `${p.name}: ${pick(['"여기서 오래 뛰고 싶습니다."', '"팀이 저를 어떻게 보는지 알고 싶어요."', '"조건만 맞으면 남겠습니다."'], st.id, id, 'x')}`, '연장은 계약 화면에서 직접 제시합니다. 지금 답에 따라 선수의 기분과 에이전트 관계가 달라집니다.'],
+          options: [
+            { key: 'A', label: '연장 협상을 시작하겠다', effect: '기분 +6 · 에이전트 관계 +1 · 계약 화면으로 (제시는 직접)' },
+            { key: 'B', label: '시즌 뒤에 이야기하자', effect: '기분 −2 · FA 때 우선 협상 의사 전달' },
+            { key: 'C', label: '지금은 계획이 없다', effect: '기분 −8 · 에이전트 관계 −1 · FA 시장에서 떠날 가능성 큼' }] });
+      }
+    }
+  }
+  function sceneChoice(w, sc, key) {
+    const p = w.players[sc.pid], st = box(w).find(x => x.id === sc.story); if (!p) return '선수가 팀에 없습니다.';
+    const m = p.mood || (p.mood = { role: 0, win: 0, promise: 0, contract: 0, history: [] }), t = w.teams[w.userTid], ak = 'agent:' + p.id;
+    if (key === 'A') { m.contract = clamp((m.contract || 0) + 6, -20, 20); t.relations[ak] = (t.relations[ak] || 0) + 1; }
+    else if (key === 'B') m.contract = clamp((m.contract || 0) - 2, -20, 20);
+    else { m.contract = clamp((m.contract || 0) - 8, -20, 20); t.relations[ak] = (t.relations[ak] || 0) - 1; }
+    if (st) { st.ext[p.id] = key; st.events.push({ season: w.season, day: w.day, kind: 'ext', pid: p.id, text: `${p.name} 연장 문의 → ${{ A: '협상 시작', B: '시즌 뒤로', C: '계획 없음' }[key]}` }); }
+    return key === 'A' ? `${p.name} 측에 연장 협상 의사를 전했습니다. 계약 화면에서 조건을 제시하세요.` : key === 'B' ? '시즌 뒤에 이야기하기로 했습니다.' : `${p.name} 측이 실망했습니다.`;
+  }
+  // season end: yearly review for up to three seasons, then the story closes
+  function seasonEnd(w) {
+    for (const st of box(w)) {
+      const n = st.reviews.filter(r => r.label.endsWith('시즌 결산')).length;
+      if (n < MAX_REVIEWS && w.season >= st.season) review(w, st, `${n + 1}시즌 결산`);
+    }
+    w.tradeStories = box(w).filter(st => st.season >= w.season - KEEP_SEASONS);
+  }
+  G.TradeStory = { onTrade, afterGame, daily, review, sceneChoice, seasonEnd, grade, GRADES, box };
+})(globalThis.NBAGM = globalThis.NBAGM || {});
+
+;
 // First-season guide: a checklist that completes itself from what the player actually does, an assistant-GM
 // letter with the basic loop, and short per-screen help texts (used by the UI's "?" button).
 (function (G) {
@@ -8192,6 +8375,7 @@
     if (world.day % 20 === 10) for (const tid of Object.keys(world.teams)) assessStrategy(world, tid);
     if (G.Market) G.Market.daily(world);
     if (G.People) G.People.daily(world);
+    if (G.TradeStory) G.TradeStory.daily(world);
     if (G.Contracts) G.Contracts.daily(world);
     if (G.Waivers) G.Waivers.daily(world);
     if (G.CBATalks) G.CBATalks.daily(world);
@@ -10199,6 +10383,7 @@
     if (G.Waivers) G.Waivers.flush(world);
     for (const id in world.players) if (world.players[id].assigned) world.players[id].assigned = null; // everyone back for the off-season
     if (G.People) G.People.seasonEnd(world);
+    if (G.TradeStory) G.TradeStory.seasonEnd(world);
     G.History.awards(world);
     G.History.finals(world);
     G.History.finances(world);
@@ -12074,7 +12259,7 @@
     const Pr = G.Press.box(w), iv = G.Press.open(w), tab = S.pressTab || (iv ? 'interview' : 'articles');
     const openPl = Pr.pledges.filter(p => p.status === 'open');
     const media = w.gm.media == null ? 50 : Math.round(w.gm.media);
-    const tabs = [['interview', `인터뷰${iv ? ' ●' : ''}`], ['articles', '기사'], ['board', '팬 게시판'], ['pledges', `공약${openPl.length ? ` (${openPl.length})` : ''}`]];
+    const tabs = [['interview', `인터뷰${iv ? ' ●' : ''}`], ['articles', '기사'], ['board', '팬 게시판'], ['pledges', `공약${openPl.length ? ` (${openPl.length})` : ''}`], ['trades', `트레이드 스토리${(w.tradeStories || []).length ? ` (${w.tradeStories.length})` : ''}`]];
     let body = '';
     if (tab === 'interview') {
       const past = Pr.interviews.filter(x => x.status !== 'open').slice().reverse().slice(0, 8);
@@ -12086,6 +12271,8 @@
     } else if (tab === 'board') {
       const list = Pr.posts.slice().reverse().slice(0, 60);
       body = list.length ? `<section class="panel board">${list.map(p => `<div class="post">${UI.person('fan-' + p.handle, { size: 32 })}<div class="post-b"><div class="post-h"><b>${esc(p.handle)}</b><span class="note">${esc(when(w, p))}</span></div><div>${esc(p.text)}</div></div><span class="likes" aria-label="공감 ${p.likes}">♥ ${p.likes}</span></div>`).join('')}</section>` : '<section class="panel"><p class="note">게시글이 없습니다.</p></section>';
+    } else if (tab === 'trades') {
+      body = tradeStories(w);
     } else {
       body = Pr.pledges.length ? `<div class="tw"><table><thead><tr><th>공약</th><th>발언</th><th>시점</th><th>상태</th><th>지키면 / 못 지키면</th></tr></thead><tbody>${Pr.pledges.slice().reverse().map(p => `<tr><td>${esc(p.text)}</td><td class="note">"${esc(p.quote)}"</td><td>${esc(when(w, p))}</td><td><span class="chip ${p.status === 'kept' ? 'good' : p.status === 'broken' ? 'bad' : 'warn'}">${p.status === 'kept' ? '이행' : p.status === 'broken' ? '불이행' : '진행 중'}</span></td><td>${effChips(p.ok)} / ${effChips(p.fail)}</td></tr>`).join('')}</tbody></table></div>` : '<section class="panel"><p class="note">공약이 없습니다. 인터뷰에서 "우승 공약"처럼 약속하는 답을 고르면 여기에 기록되고, 때가 되면 지켰는지 평가됩니다.</p></section>';
     }
@@ -12093,6 +12280,22 @@
       <div class="kpis"><div class="kpi"><div class="k">팬 여론</div><div class="v">${G.Press.fanMood(w)}</div><div class="s">관중·수입에 반영</div></div><div class="kpi"><div class="k">언론 관계</div><div class="v">${media}</div><div class="s">기사 논조</div></div><div class="kpi"><div class="k">구단주 신뢰</div><div class="v">${w.gm.ownerTrust}</div></div><div class="kpi"><div class="k">FA 평판 효과</div><div class="v">${faRep(w)}</div><div class="s">연봉 환산 · FA가 우리 제안을 볼 때</div></div><div class="kpi"><div class="k">진행 중 공약</div><div class="v">${openPl.length}</div><div class="s">이행 ${Pr.pledges.filter(p => p.status === 'kept').length} · 불이행 ${Pr.pledges.filter(p => p.status === 'broken').length}</div></div></div>
       <div class="seg">${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-a="press-tab" data-v="${k}">${l}</button>`).join('')}</div>${body}`;
   };
+  function tradeStories(w) {
+    const S = (w.tradeStories || []).slice().reverse();
+    if (!S.length) return '<section class="panel"><p class="note">우리 구단이 트레이드를 하면 여기에 이야기가 쌓입니다: 당일 전문가 성적표, 합류·작별 소감, 친정 맞대결, 30일 뒤와 시즌마다(최대 3번) 실제 기록으로 다시 매기는 성적표.</p></section>';
+    const nm = id => (w.players[id] || {}).name || G.Trade.assetName(w, id);
+    const gc = g => g.startsWith('A') ? 'good' : g.startsWith('B') ? '' : g.startsWith('C') ? 'warn' : 'bad';
+    return S.map(st => {
+      const hist = [`<span class="chip ${gc(st.initGrade)}">당일 ${esc(st.initGrade)}</span>`].concat(st.reviews.map(r => `<span class="chip ${gc(r.grade)}" title="${r.games}경기 · 받은 선수 기여 ${r.gotGs} / 보낸 선수 ${r.sentGs}">${esc(r.label)} ${esc(r.grade)}</span>`)).join(' → ');
+      const mt = st.meetings.filter(m => m.first || m.big).slice(-6);
+      return `<section class="panel"><header><h3>${esc(G.util.seasonLabel(st.season))} · ${esc(st.partners.map(t => w.teams[t] ? w.teams[t].abbr : t).join('·'))}와 트레이드</h3><span class="chip ${gc(st.grade)}">현재 ${esc(st.grade)}</span></header>
+        <p>받음: <b>${esc(st.got.concat(st.picksGot).map(nm).join(', ') || '없음')}</b> · 보냄: ${esc(st.sent.concat(st.picksSent).map(nm).join(', ') || '없음')}</p>
+        <p>${hist}</p>
+        ${st.events.length ? `<ul class="note">${st.events.slice(-8).map(e => `<li>${esc(e.text)}</li>`).join('')}</ul>` : ''}
+        ${mt.length ? `<div class="tw"><table><thead><tr><th>친정 맞대결</th><th>상대</th><th>기록</th><th>결과</th></tr></thead><tbody>${mt.map(m => `<tr><td>${esc(nm(m.pid))}${m.first ? ' <span class="chip">첫 만남</span>' : ''}${m.big ? ' <span class="chip warn">폭발</span>' : ''}</td><td>${esc(w.teams[m.vs] ? w.teams[m.vs].abbr : m.vs)}</td><td>${m.pts}점 ${m.reb}리바 ${m.ast}어시</td><td>${m.won ? '승' : '패'}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      </section>`;
+    }).join('') + '<p class="note">당일 성적표는 리그 시장가(다른 구단들이 실제로 낼 가격) 기준, 재평가는 트레이드 뒤 받은 선수와 보낸 선수의 게임 스코어 합계를 경기 수만큼 섞은 값입니다(설계값).</p>';
+  }
   function faRep(w) { const f = G.Press.faFactor(w, { personality: { family: 50, winning: 50 } }, w.userTid); const pct = f.v / 0.7 * 100; return `${pct >= 0 ? '+' : '−'}${Math.abs(pct).toFixed(1)}%`; }
   function interviewPanel(w, iv) {
     const qi = iv.answers.length, q = iv.qs[qi];

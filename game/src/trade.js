@@ -353,6 +353,7 @@
     news(world, `트레이드 확정 — ${summaryFull}`, { teams: t.teams, tag: 'trade', important: t.teams.includes(world.userTid) });
     for (const a of t.teams) for (const b of t.teams) if (a !== b) world.teams[a].relations[b] = clamp((world.teams[a].relations[b] || 0) + 1, -5, 5);
     if (G.GMNet && t.teams.includes(world.userTid)) for (const a of t.teams) if (a !== world.userTid) G.GMNet.log(world, a, 'trade', `트레이드 성사 (${t.id})`, 0);
+    if (G.TradeStory && t.teams.includes(world.userTid)) { try { G.TradeStory.onTrade(world, t); } catch (e) { ledger(world, 'audit', { what: 'trade-story', error: String(e.message || e) }); } }
     if (t.teams.includes(world.userTid)) { world.gm.trades++; world.decisions.push({ season: world.season, day: world.day, kind: 'trade', text: summary }); }
     // cancel other negotiations that involved the same assets
     for (const o of Object.values(world.trades)) if (o.id !== t.id && ['proposed', 'countered', 'awaiting-user', 'agreed', 'draft', 'bid'].includes(o.status)) {

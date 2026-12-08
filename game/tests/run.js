@@ -2921,6 +2921,34 @@ test('Pre-game careers & records (v0.41): real careers match Basketball-Referenc
   return `real ${real} careers; fictional past ${seasons.length} seasons; top single game ${gm[0].name} ${gm[0].val}`;
 });
 
+test('Trade stories (v0.76): a user trade gets a same-day grade, arrival/farewell lines, first meeting with the old club, a 30-day and season-end review; no RNG drawn; extension-ask scene resolves; AI-only trades make no story', () => {
+  const w = newWorld('ts', 'NYK'), T = G.Trade, u = w.userTid, O = 'DET', ov = p => G.Players.ovrOf(p.attrs);
+  startSeason(w); G.Game.advance(w, { days: 5 });
+  const ros = tid => Object.values(w.players).filter(p => p.tid === tid && p.contract).sort((a, b) => ov(b) - ov(a));
+  // AI-only trade: no story
+  const o1 = ros('BOS')[6], o2 = ros('MIA')[6], ta = T.newTrade(w, ['BOS', 'MIA'], 'BOS'); T.addAsset(w, ta, 'BOS', 'player', o1.id, 'MIA'); T.addAsset(w, ta, 'MIA', 'player', o2.id, 'BOS');
+  assert(T.execute(w, ta).ok && !(w.tradeStories || []).length, 'AI trade made a story');
+  const a = ros(u)[1], b = ros(O)[1], t = T.newTrade(w, [u, O], u); T.addAsset(w, t, u, 'player', a.id, O); T.addAsset(w, t, O, 'player', b.id, u);
+  G.syncRng(w); const r0 = JSON.stringify(w.rngState);
+  assert(T.execute(w, t).ok, 'trade failed');
+  G.syncRng(w); assert(JSON.stringify(w.rngState) === r0, 'story drew from the RNG');
+  const st = w.tradeStories[0];
+  assert(st && G.TradeStory.GRADES.some(g => g[1] === st.initGrade) && st.got[0] === b.id && st.sent[0] === a.id && st.from[b.id] === O && st.to[a.id] === O, 'story shape');
+  assert(st.events.some(e => e.kind === 'arrive') && G.Press.box(w).articles.some(x => x.headline.includes('트레이드 성적표')), 'grade article / arrival');
+  // a forced extension ask on an expiring arrival
+  const bb = w.players[b.id], keep = bb.contract.end; bb.contract.end = w.season; st.ext = {};
+  G.Game.advance(w, { days: 40 });
+  assert(st.reviews.some(x => x.label === '30일'), '30-day review');
+  const sc = (w.scenes || []).find(x => x.kind === 'trade-ext');
+  if (ov(bb) >= 72) { assert(sc, 'extension scene'); const m0 = (bb.mood && bb.mood.contract) || 0; const res = G.People.resolveScene(w, sc.id, 'A'); assert(res.ok && bb.mood.contract > m0 && st.ext[b.id] === 'A', 'ext choice'); }
+  bb.contract.end = keep;
+  while (w.phase === 'regular') G.Game.advance(w, { days: 200 });
+  assert(st.meetings.some(m => m.first), 'first meeting with old club');
+  let g = 0; while (w.phase !== 'draft' && g++ < 50) G.Game.advance(w, { until: 'playoffs-end' });
+  assert(st.reviews.some(x => x.label === '1시즌 결산'), 'season-end review');
+  return `${a.name}↔${b.name}: day ${st.initGrade} → ${st.reviews.map(x => x.label + ' ' + x.grade).join(', ')}; meetings ${st.meetings.length}; ext scene ${!!sc}`;
+});
+
 let pass = 0;
 for (const r of results) { console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}  (${r.ms}ms)${r.info ? '\n      ' + r.info : ''}`); if (r.ok) pass++; }
 console.log(`\n${pass}/${results.length} passed`);
