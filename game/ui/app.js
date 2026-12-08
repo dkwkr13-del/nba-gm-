@@ -38,6 +38,8 @@
   // stored message text from older versions (and a few engine lines) can carry internal numbers; strip them in normal play
   UI.scrub = t => UI.truth() ? (t || '') : G.Text.scrub(t);
   UI.effText = t => UI.truth() ? (t || '') : G.Text.effText(t);
+  // v0.85: play-style label from our observed ratings (true ratings only in debug mode)
+  UI.styleOf = p => !p || !p.attrs ? '—' : UI.truth() || !G.PlayerProfile ? G.Players.archetype(p.attrs, p.pos) : G.PlayerProfile.observedStyle(W, W.userTid, p);
   UI.ovrCell = p => {
     if (!p.attrs) return `<span class="band">최고 ${p.peak ? p.peak.ovr : '—'}</span>`;
     if (W.settings.debugTruth) return `<span class="ovr">${G.Scouting.trueOvr(p)}</span> <span class="band">진실</span>`;

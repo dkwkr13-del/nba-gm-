@@ -138,3 +138,18 @@ td.name { font-weight: 500; }
 .hb { display: grid; grid-template-columns: 52px 1fr 28px; align-items: center; gap: var(--sp-4); }
 .hb-l { font-size: var(--fs-sm); color: var(--muted); } .hb-t { height: 12px; display: block; } .hb-f { display: block; height: 100%; background: var(--accent); border-radius: 0 4px 4px 0; min-width: 4px; } .hb-v { font-size: var(--fs-sm); text-align: right; }
 .navsel { display: none; }
+
+/* v0.85 player profile: source marks, tag rows, career timeline */
+.src { display: inline-block; margin-left: var(--sp-2); padding: 0 var(--sp-2); border-radius: var(--r-xs); font-size: var(--fs-xs); font-weight: 500; color: var(--dim); background: var(--sunken); vertical-align: 1px; }
+.src-real { color: var(--info); background: var(--info-soft); }
+.src-staff { color: var(--good); background: var(--good-soft); }
+.src-press { color: var(--warn); background: var(--warn-soft); }
+.tags { gap: var(--sp-2); }
+.tl { list-style: none; margin: 0; padding: 0 0 0 var(--sp-6); border-left: 2px solid var(--line); }
+.tl-i { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2) var(--sp-4); padding: var(--sp-2) 0; }
+.tl-i::before { content: ''; position: absolute; left: calc(-1 * var(--sp-6) - 5px); top: var(--sp-4); width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--line2); }
+.tl-ring::before, .tl-award::before, .tl-allstar::before { background: var(--accent); }
+.tl-injury::before { background: var(--bad); }
+.tl-trade::before, .tl-sign::before { background: var(--info); }
+.tl-w { font-size: var(--fs-sm); color: var(--muted); min-width: 4.5em; font-variant-numeric: tabular-nums; }
+.tl-t { font-size: var(--fs-base); }

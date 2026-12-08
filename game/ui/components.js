@@ -43,6 +43,15 @@
       const th = head.map(h => h.startsWith('n:') ? `<th class="n">${h.slice(2)}</th>` : `<th>${h}</th>`).join('');
       return `<div class="${cls('tw', o.cls)}"><table><thead><tr>${th}</tr></thead><tbody>${rows}</tbody></table></div>`;
     },
+    // v0.85 player-profile building blocks. src is a key of G.PlayerProfile.SRC (real/game/obs/staff/press); it is shown
+    // as a small source mark so the reader knows how we know each fact.
+    srcMark: src => src ? `<small class="src src-${src}" title="출처: ${(G.PlayerProfile && G.PlayerProfile.SRC[src]) || src}">${(G.PlayerProfile && G.PlayerProfile.SRC[src]) || src}</small>` : '',
+    // fact grid: [{ label, v, sub?, src? }] (label/value/sub are escaped HTML)
+    facts: (items, extra) => `<div class="${cls('prof', extra)}">${items.map(f => `<div><span>${f.label}${C.srcMark(f.src)}</span><b>${f.v}</b>${f.sub ? `<i>${f.sub}</i>` : ''}</div>`).join('')}</div>`,
+    // tag row: [{ label, tone?, src? }] → chips with the source as a tooltip
+    tags: items => `<div class="row wrap tags">${items.map(t => `<span class="${cls('chip', t.tone)}"${t.src ? ` title="${(G.PlayerProfile && G.PlayerProfile.SRC[t.src]) || t.src}"` : ''}>${t.label}</span>`).join('')}</div>`,
+    // timeline: [{ when, text, kind?, src? }] oldest first
+    timeline: (items, empty) => items.length ? `<ol class="tl">${items.map(e => `<li class="${cls('tl-i', e.kind && 'tl-' + e.kind)}"><span class="tl-w">${e.when}</span><span class="tl-t">${e.text}</span>${C.srcMark(e.src)}</li>`).join('')}</ol>` : `<p class="note">${empty || '기록 없음'}</p>`,
   };
-  C.version = 1;
+  C.version = 2;
 })(globalThis.NBAGM = globalThis.NBAGM || {});

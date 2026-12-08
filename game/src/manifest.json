@@ -27,6 +27,7 @@
   "mail.js",
   "tradestory.js",
   "talk.js",
+  "playerprofile.js",
   "guide.js",
   "scenario.js",
   "contracts.js",

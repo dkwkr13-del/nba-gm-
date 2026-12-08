@@ -110,6 +110,19 @@
     const cd = G.Talk.talkStatus(w, p.id).player, mine = G.Talk.ledgerAll(w).filter(x => x.pid === p.id && x.season >= w.season - 1);
     return `<div class="row mt-3">${cd ? `<span class="note">면담은 ${cd}일 뒤 다시 할 수 있습니다</span>` : C.btn('🗣 면담', 'talk-chat', { id: p.id }, { size: 'sm' })}${mine.map(x => C.chip(`${esc(x.text.replace(p.name + '에게 ', '').replace(p.name + ' ', ''))} · ${(PST[x.status] || [x.status])[0]}`, (PST[x.status] || [])[1])).join('')}</div>`;
   };
+  // v0.85: player profile section — character words, career summary, dated timeline (G.PlayerProfile view model)
+  UI.profileSection = (w, p, pv) => {
+    const c = pv.career, abbr = t => (w.teams[t] || {}).abbr || t;
+    const sum = [c.seasons ? `${c.seasons}시즌` : '', c.teams.length ? c.teams.map(abbr).join(' → ') : '', c.rings ? `우승 ${c.rings}회` : '', c.allStars ? `올스타 ${c.allStars}회` : ''].filter(Boolean).join(' · ');
+    const aw = c.awards.filter(a => a.award !== '올스타').map(a => ({ label: esc(a.n > 1 ? `${a.award} ×${a.n}` : a.award), tone: 'acc', src: null }));
+    const char = pv.traits.map(t => ({ label: esc(t.label), tone: t.tone, src: t.src }));
+    return `<section class="pprof"><h3>프로필</h3><div class="grid two">
+      <div><h4>커리어</h4><p>${esc(sum || '기록 없음')}</p>${aw.length ? C.tags(aw) : ''}${c.milestones.length ? `<p class="note">${esc(c.milestones.join(' · '))}</p>` : ''}
+        <h4>성향</h4>${char.length ? C.tags(char) : `<p class="note">${p.tid === w.userTid ? '눈에 띄는 성향이 없습니다.' : '우리 팀 선수가 아니라 공개 보도 외에는 알 수 없습니다.'}</p>`}
+        <p class="note">성향은 우리 선수만 구단 평가로 보입니다. 다른 팀 선수는 공개 보도만 보입니다.</p></div>
+      <div><h4>커리어 타임라인</h4>${C.timeline(pv.timeline.slice(-12).map(e => ({ when: e.kind === 'draft' ? `${e.season} 드래프트` : seasonLabel(e.season), text: esc(e.text), kind: e.kind, src: e.src })), '아직 기록된 사건이 없습니다.')}</div>
+    </div></section>`;
+  };
   UI.talkView = talkView;
   const showTalk = id => { S.modal = () => talkView(W(), id); UI.render(); };
   UI.on('talk-trade', d => { const w = W(); const r = G.Talk.tradeCall(w, d.id); if (!r.ok) return UI.toast(`<span class="err">${esc(r.error)}</span>`); showTalk(r.talk.id); });

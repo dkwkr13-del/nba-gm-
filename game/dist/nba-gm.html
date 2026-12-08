@@ -242,6 +242,21 @@ td.name { font-weight: 500; }
 .hb-l { font-size: var(--fs-sm); color: var(--muted); } .hb-t { height: 12px; display: block; } .hb-f { display: block; height: 100%; background: var(--accent); border-radius: 0 4px 4px 0; min-width: 4px; } .hb-v { font-size: var(--fs-sm); text-align: right; }
 .navsel { display: none; }
 
+/* v0.85 player profile: source marks, tag rows, career timeline */
+.src { display: inline-block; margin-left: var(--sp-2); padding: 0 var(--sp-2); border-radius: var(--r-xs); font-size: var(--fs-xs); font-weight: 500; color: var(--dim); background: var(--sunken); vertical-align: 1px; }
+.src-real { color: var(--info); background: var(--info-soft); }
+.src-staff { color: var(--good); background: var(--good-soft); }
+.src-press { color: var(--warn); background: var(--warn-soft); }
+.tags { gap: var(--sp-2); }
+.tl { list-style: none; margin: 0; padding: 0 0 0 var(--sp-6); border-left: 2px solid var(--line); }
+.tl-i { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2) var(--sp-4); padding: var(--sp-2) 0; }
+.tl-i::before { content: ''; position: absolute; left: calc(-1 * var(--sp-6) - 5px); top: var(--sp-4); width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--line2); }
+.tl-ring::before, .tl-award::before, .tl-allstar::before { background: var(--accent); }
+.tl-injury::before { background: var(--bad); }
+.tl-trade::before, .tl-sign::before { background: var(--info); }
+.tl-w { font-size: var(--fs-sm); color: var(--muted); min-width: 4.5em; font-variant-numeric: tabular-nums; }
+.tl-t { font-size: var(--fs-base); }
+
 /* ---------- Start flow */
 .start { max-width: 1180px; margin: 0 auto; padding: calc(28px + env(safe-area-inset-top, 0px)) max(18px, env(safe-area-inset-right, 0px)) 90px max(18px, env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; gap: var(--sp-9); }
 .title-screen { position: relative; min-height: calc(100vh - 80px); display: flex; align-items: center; }
@@ -546,8 +561,8 @@ tr.win td { font-weight: 600; }
 .modal .mh .nm { display: flex; align-items: baseline; gap: var(--sp-5); flex-wrap: wrap; }
 .modal .mh .num { font-family: var(--font-display); font-size: var(--fs-xl); color: var(--dim); font-variant-numeric: tabular-nums; }
 .modal .mh .sub { color: var(--muted); font-size: var(--fs-base); margin: var(--sp-1) 0 var(--sp-3); }
-.prof { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; margin: var(--sp-6) 0; }
-.prof > div { background: var(--surface); padding: var(--sp-4) var(--sp-6); display: flex; flex-direction: column; min-width: 0; }
+.prof { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; margin: var(--sp-6) 0; }
+.prof > div { background: var(--surface); box-shadow: 1px 0 0 var(--line), 0 1px 0 var(--line); padding: var(--sp-4) var(--sp-6); display: flex; flex-direction: column; min-width: 0; }
 .prof span { font-size: var(--fs-xs); color: var(--muted); }
 .prof b { font-weight: 600; font-size: var(--fs-base); overflow-wrap: anywhere; }
 .prof i { font-style: normal; font-size: var(--fs-sm); color: var(--dim); }
@@ -578,7 +593,7 @@ td.td-sep { padding: 0; border-bottom: 2px solid var(--line2); }
 (function (G) {
   'use strict';
   let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
-  const VERSION = { game: '0.84.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.85.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -8727,6 +8742,96 @@ td.td-sep { padding: 0; border-bottom: 2px solid var(--line2); }
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
+// Player profile view model (v0.85). One read-only structure for every screen that shows "who is this player": identity
+// facts with their source, play style, character (as words), career summary and a dated career timeline. It stores
+// nothing in the save — it is derived from fields the engine already keeps — so old saves need no migration.
+//
+// Every fact carries a source so the screen can say how we know it:
+//   real  실제 자료  — from the real-world data the league was seeded with (Basketball-Reference ids, real careers)
+//   game  게임 기록  — what has happened in this save (trades, signings, awards won here)
+//   obs   관측 추정  — our scouts' observed view (play style from observed ratings, never the true ones)
+//   staff 구단 평가  — what our own staff know about our own players (character in words)
+//   press 공개 보도  — what anyone can read in the papers (public trade request, reported discontent)
+// Information boundary: no hidden number is returned. Character is given only as words, only for our own players
+// (others: only what was reported publicly). Play style uses observed attributes for the viewing team.
+(function (G) {
+  'use strict';
+  const SRC = { real: '실제 자료', game: '게임 기록', obs: '관측 추정', staff: '구단 평가', press: '공개 보도' };
+  const AWARD_ORDER = ['MVP', '파이널 MVP', '올해의 수비수', '신인왕', '식스맨', '기량발전상', 'All-NBA 1st', 'All-NBA 2nd', 'All-NBA 3rd', '올스타'];
+  // trait words: [personality key, high word, low word] — shown only when the trait is clearly high (≥ 70) or low (≤ 30)
+  const TRAITS = [['work', '훈련 벌레', '훈련에 소홀'], ['leadership', '라커룸 리더', ''], ['ego', '자존심이 강함', '팀 우선'], ['loyalty', '의리파', '이적에 열려 있음'],
+    ['winning', '승리 지상주의', ''], ['money', '연봉을 중시', '돈보다 역할'], ['coachable', '지도를 잘 받아들임', '고집이 셈'], ['family', '가족·연고 중시', '']];
+  const HI = 70, LO = 30; // design values
+  const MS_KO = { pts: '득점', reb: '리바운드', ast: '어시스트', gp: '출전' };
+  const unit = k => k === 'gp' ? '경기' : '';
+
+  const real = p => !!(p.bbr || p.preCareer === 'real' || p.source === 'real-stats');
+  // career phase from age (a description, not a rating)
+  function phase(p) {
+    const a = p.age;
+    return a <= 22 ? '유망주' : a <= 25 ? '성장기' : a <= 30 ? '전성기' : a <= 33 ? '베테랑' : '황혼기';
+  }
+  function observedStyle(w, viewer, p) {
+    if (!p.attrs) return '—';
+    const o = G.Scouting.obsAttrs(w, viewer, p); if (!o) return '—';
+    const a = {}; for (const k of Object.keys(p.attrs)) a[k] = o[k] ? o[k].v : p.attrs[k];
+    // debug mode never reaches here with truth: the observed view is the only input
+    return G.Players.archetype(a, p.pos);
+  }
+  function traits(w, viewer, p) {
+    const out = [];
+    if (p.tid && p.tid === viewer && p.personality) {
+      for (const [k, hi, lo] of TRAITS) { const v = p.personality[k]; if (v == null) continue; if (v >= HI && hi) out.push({ label: hi, tone: k === 'ego' || k === 'money' ? 'warn' : 'good', src: 'staff' }); else if (v <= LO && lo) out.push({ label: lo, tone: k === 'work' || k === 'coachable' ? 'bad' : '', src: 'staff' }); }
+    }
+    if (p.tradeRequest && p.tradeRequest.public) out.push({ label: '트레이드 요청(공개)', tone: 'bad', src: 'press' });
+    if (p.flags && p.flags.discontent === w.season) out.push({ label: '출전 시간 불만 보도', tone: 'warn', src: 'press' });
+    return out;
+  }
+  function career(w, p) {
+    const reg = (p.stats || []).filter(s => !s.playoffs);
+    const seasons = [...new Set(reg.map(s => s.season))].length;
+    const teams = []; for (const s of (p.stats || []).slice().sort((a, b) => a.season - b.season)) if (s.tid && teams[teams.length - 1] !== s.tid) teams.push(s.tid);
+    const count = {}; for (const a of (p.awards || [])) count[a.award] = (count[a.award] || 0) + 1;
+    const awards = Object.entries(count).sort((a, b) => (AWARD_ORDER.indexOf(a[0]) + 1 || 99) - (AWARD_ORDER.indexOf(b[0]) + 1 || 99)).map(([award, n]) => ({ award, n }));
+    const ms = (p.milestones || []).map(k => { const m = /^([a-z]+)(\d+)$/.exec(k); return m ? `통산 ${MS_KO[m[1]] || m[1]} ${Number(m[2]).toLocaleString()}${unit(m[1])}` : k; });
+    return { seasons, teams, rings: (p.rings || []).length, allStars: (p.allStars || []).length, awards, milestones: ms };
+  }
+  const TX_KO = { trade: '트레이드', sign: 'FA 계약', waive: '방출', claim: '웨이버 영입', 'expansion-draft': '확장 드래프트', 'dispersal-draft': '분산 드래프트', release: '방출' };
+  // dated events, oldest first: draft, moves, awards, titles, long injuries, extensions
+  function timeline(w, p) {
+    const ev = [];
+    if (p.draft && p.draft.year) ev.push({ season: p.draft.year, order: 0, kind: 'draft', text: p.draft.round ? `${p.draft.round}라운드${p.draft.pick ? ' ' + p.draft.pick + '순위' : ''} 지명${p.draft.tid ? ` (${(w.teams[p.draft.tid] || {}).abbr || p.draft.tid})` : ''}` : '드래프트 미지명', src: real(p) && p.draft.year < (w.startSeason || w.season) ? 'real' : 'game' });
+    if (p.acquired) ev.push({ season: w.startSeason || w.season, order: 1, kind: 'trade', text: `${(w.teams[p.acquired.from] || {}).abbr || p.acquired.from}에서 트레이드로 합류`, src: 'real' });
+    for (const t of (p.transactions || [])) ev.push({ season: t.season, day: t.day, order: 2, kind: t.kind, text: `${TX_KO[t.kind] || t.kind}${t.to || t.tid ? ` → ${(w.teams[t.to || t.tid] || {}).abbr || ''}` : ''}${t.from ? ` (${(w.teams[t.from] || {}).abbr || t.from}에서)` : ''}`, src: 'game' });
+    const startS = w.startSeason || 0;
+    for (const a of (p.awards || [])) if (a.award !== '올스타') ev.push({ season: a.season, order: 3, kind: 'award', text: a.award, src: a.season < startS ? 'real' : 'game' });
+    const as = p.allStars || []; if (as.length) ev.push({ season: as[as.length - 1], order: 3, kind: 'allstar', text: `올스타 (통산 ${as.length}회)`, src: as[as.length - 1] < startS ? 'real' : 'game' });
+    for (const r of (p.rings || [])) ev.push({ season: r, order: 4, kind: 'ring', text: '우승', src: r < startS ? 'real' : 'game' });
+    for (const i of (p.injuries || [])) if (i.days >= 30) ev.push({ season: i.season, order: 2, kind: 'injury', text: `${i.desc} (${i.days}일)`, src: 'game' });
+    if (p.extension) ev.push({ season: p.extension.signedSeason, day: p.extension.signedDay, order: 5, kind: 'extension', text: `연장 계약 (${G.util.seasonLabel(p.extension.start)}부터)`, src: 'game' });
+    return ev.sort((a, b) => a.season - b.season || a.order - b.order || (a.day || 0) - (b.day || 0));
+  }
+  function birthKo(s) { const m = /^([A-Z][a-z]+) (\d+), (\d{4})$/.exec(s || ''); const mo = m ? ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'].indexOf(m[1]) + 1 : 0; return mo ? `${m[3]}년 ${mo}월 ${+m[2]}일` : s; }
+  // identity facts with sources
+  function facts(w, viewer, p) {
+    const R = real(p) ? 'real' : 'game', c = p.contract, F = [];
+    F.push({ k: 'body', label: '신체', v: `${p.ht || '—'}cm · ${p.wt || '—'}kg`, sub: p.ws ? `윙스팬 ${p.ws}cm` : '윙스팬 측정 기록 없음', src: R });
+    F.push({ k: 'born', label: '생년월일', v: birthKo(p.birthDate) || (p.born ? p.born + '년' : '—'), sub: `${p.age}세 · ${phase(p)}`, src: R });
+    F.push({ k: 'origin', label: '국적·출신', v: p.country || '—', sub: p.origin && p.origin !== p.country ? p.origin : '', src: R });
+    const d = p.draft; F.push({ k: 'draft', label: '드래프트', v: d && d.year ? `${d.year} ${d.round ? d.round + '라운드' + (d.pick ? ' ' + d.pick + '순위' : '') : '미지명'}` : d && d.round === 0 ? '미지명' : '—', sub: d && d.tid && w.teams[d.tid] ? w.teams[d.tid].abbr : '', src: d && d.year && d.year < (w.startSeason || w.season) && real(p) ? 'real' : 'game' });
+    F.push({ k: 'yos', label: 'NBA 경력', v: p.yos != null ? `${p.yos}년차` : '—', sub: p.birdTid && p.tid === p.birdTid && p.birdYears ? `버드 권리 ${p.birdYears}년` : '', src: 'game' });
+    F.push({ k: 'contract', label: '계약', v: c && !c.expired ? `${G.util.fmtM(G.CBA.salaryIn(c, w.season) || c.salaries[0])} · ${c.type === 'rookie' ? '신인 계약' : c.type === 'twoway' ? '투웨이' : c.type === 'min' ? '최저 연봉' : '일반'}` : '—', sub: c && !c.expired ? `${G.util.seasonLabel(c.end)}까지` : '', src: c && c.raw ? 'real' : 'game' });
+    if (G.FA && G.FA.agencyName && p.status !== 'retired') F.push({ k: 'agency', label: '에이전시', v: G.FA.agencyName(p), sub: '게임 내 배정', src: 'game' });
+    return F;
+  }
+  function view(w, viewer, p) {
+    if (!p) return null;
+    return { id: p.id, name: p.name, number: p.number || null, pos: p.pos, phase: phase(p), style: observedStyle(w, viewer, p), facts: facts(w, viewer, p), traits: traits(w, viewer, p), career: career(w, p), timeline: timeline(w, p), realData: real(p) };
+  }
+  G.PlayerProfile = { SRC, TRAITS, HI, LO, view, facts, traits, career, timeline, phase, observedStyle, birthKo };
+})(globalThis.NBAGM = globalThis.NBAGM || {});
+
+;
 // First-season guide: a checklist that completes itself from what the player actually does, an assistant-GM
 // letter with the basic loop, and short per-screen help texts (used by the UI's "?" button).
 (function (G) {
@@ -11794,8 +11899,17 @@ td.td-sep { padding: 0; border-bottom: 2px solid var(--line2); }
       const th = head.map(h => h.startsWith('n:') ? `<th class="n">${h.slice(2)}</th>` : `<th>${h}</th>`).join('');
       return `<div class="${cls('tw', o.cls)}"><table><thead><tr>${th}</tr></thead><tbody>${rows}</tbody></table></div>`;
     },
+    // v0.85 player-profile building blocks. src is a key of G.PlayerProfile.SRC (real/game/obs/staff/press); it is shown
+    // as a small source mark so the reader knows how we know each fact.
+    srcMark: src => src ? `<small class="src src-${src}" title="출처: ${(G.PlayerProfile && G.PlayerProfile.SRC[src]) || src}">${(G.PlayerProfile && G.PlayerProfile.SRC[src]) || src}</small>` : '',
+    // fact grid: [{ label, v, sub?, src? }] (label/value/sub are escaped HTML)
+    facts: (items, extra) => `<div class="${cls('prof', extra)}">${items.map(f => `<div><span>${f.label}${C.srcMark(f.src)}</span><b>${f.v}</b>${f.sub ? `<i>${f.sub}</i>` : ''}</div>`).join('')}</div>`,
+    // tag row: [{ label, tone?, src? }] → chips with the source as a tooltip
+    tags: items => `<div class="row wrap tags">${items.map(t => `<span class="${cls('chip', t.tone)}"${t.src ? ` title="${(G.PlayerProfile && G.PlayerProfile.SRC[t.src]) || t.src}"` : ''}>${t.label}</span>`).join('')}</div>`,
+    // timeline: [{ when, text, kind?, src? }] oldest first
+    timeline: (items, empty) => items.length ? `<ol class="tl">${items.map(e => `<li class="${cls('tl-i', e.kind && 'tl-' + e.kind)}"><span class="tl-w">${e.when}</span><span class="tl-t">${e.text}</span>${C.srcMark(e.src)}</li>`).join('')}</ol>` : `<p class="note">${empty || '기록 없음'}</p>`,
   };
-  C.version = 1;
+  C.version = 2;
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
 ;
@@ -11839,6 +11953,8 @@ td.td-sep { padding: 0; border-bottom: 2px solid var(--line2); }
   // stored message text from older versions (and a few engine lines) can carry internal numbers; strip them in normal play
   UI.scrub = t => UI.truth() ? (t || '') : G.Text.scrub(t);
   UI.effText = t => UI.truth() ? (t || '') : G.Text.effText(t);
+  // v0.85: play-style label from our observed ratings (true ratings only in debug mode)
+  UI.styleOf = p => !p || !p.attrs ? '—' : UI.truth() || !G.PlayerProfile ? G.Players.archetype(p.attrs, p.pos) : G.PlayerProfile.observedStyle(W, W.userTid, p);
   UI.ovrCell = p => {
     if (!p.attrs) return `<span class="band">최고 ${p.peak ? p.peak.ovr : '—'}</span>`;
     if (W.settings.debugTruth) return `<span class="ovr">${G.Scouting.trueOvr(p)}</span> <span class="band">진실</span>`;
@@ -12385,7 +12501,7 @@ td.td-sep { padding: 0; border-bottom: 2px solid var(--line2); }
       const agg = s.reduce((a, x) => { a.gp += x.gp; a.min += x.min; a.pts += x.pts; a.reb += x.orb + x.drb; a.ast += x.ast; return a; }, { gp: 0, min: 0, pts: 0, reb: 0, ast: 0 });
       const g = Math.max(1, agg.gp);
       const lab = G.Value.contractLabel(w, tid, p);
-      return `<tr><td class="name">${UI.pname(p)}</td><td>${esc(p.pos)}</td><td class="n">${p.age}</td><td>${UI.ovrCell(p)}</td><td>${UI.potCell(p)}</td><td>${esc(G.Players.archetype(p.attrs, p.pos))}</td><td class="n">${agg.gp}</td><td class="n">${(agg.min / g).toFixed(1)}</td><td class="n">${(agg.pts / g).toFixed(1)}</td><td class="n">${(agg.reb / g).toFixed(1)}</td><td class="n">${(agg.ast / g).toFixed(1)}</td><td>${UI.contractShort(p)}</td><td>${UI.moodChip(p)}</td><td>${lab ? `${C.chip(`${lab}`, lab.includes('악성') ? 'bad' : 'good')}` : ''} ${UI.injChip(p)} ${p.extension ? C.chip('연장 체결', 'info') : ''}</td>
+      return `<tr><td class="name">${UI.pname(p)}</td><td>${esc(p.pos)}</td><td class="n">${p.age}</td><td>${UI.ovrCell(p)}</td><td>${UI.potCell(p)}</td><td>${esc(UI.styleOf(p))}</td><td class="n">${agg.gp}</td><td class="n">${(agg.min / g).toFixed(1)}</td><td class="n">${(agg.pts / g).toFixed(1)}</td><td class="n">${(agg.reb / g).toFixed(1)}</td><td class="n">${(agg.ast / g).toFixed(1)}</td><td>${UI.contractShort(p)}</td><td>${UI.moodChip(p)}</td><td>${lab ? `${C.chip(`${lab}`, lab.includes('악성') ? 'bad' : 'good')}` : ''} ${UI.injChip(p)} ${p.extension ? C.chip('연장 체결', 'info') : ''}</td>
         <td>${p.contract.type === 'twoway' ? `${C.btn(`정규 전환`, 'convert-tw', { id: `${p.id}` }, { size: 'sm' })} ` : ''}<button class="btn sm ${(w.teams[tid].tradeBlock || []).includes(p.id) ? 'pri' : ''}" data-a="block" data-id="${p.id}">블록</button> ${C.btn(`트레이드`, 'to-trade', { id: `${p.id}` }, { size: 'sm' })} ${C.btn(`방출`, 'ask-waive', { id: `${p.id}` }, { size: 'sm', variant: 'danger' })}</td></tr>`;
     }).join('');
     const head = `<thead><tr><th>이름</th><th>포지션</th><th class="n">나이</th><th>관측 OVR</th><th>잠재력 추정</th><th>아키타입</th><th class="n">G</th><th class="n">MIN</th><th class="n">PTS</th><th class="n">REB</th><th class="n">AST</th><th>계약</th><th>기분</th><th>상태</th><th></th></tr></thead>`;
@@ -12575,9 +12691,9 @@ td.td-sep { padding: 0; border-bottom: 2px solid var(--line2); }
     const draftTxt = p.draft && p.draft.year ? `${p.draft.year} ${p.draft.round ? p.draft.round + '라운드' + (p.draft.pick ? ' ' + p.draft.pick + '순위' : '') : '미지명'}${p.draft.tid && w.teams[p.draft.tid] ? ` · ${UI.abbr(p.draft.tid)}` : ''}` : (p.draft && p.draft.round === 0 ? '미지명' : '—');
     const ranked = p.attrs ? Object.keys(at).filter(k => G.Players.ATTR_KO[k]).map(k => [k, truth ? p.attrs[k] : at[k].v]).sort((a, b) => b[1] - a[1]) : [];
     const strengths = ranked.slice(0, 3), weaknesses = ranked.slice(-2).reverse();
-    const prof = [['신체', `${p.ht || '—'}cm · ${p.wt || '—'}kg`, p.ws ? `윙스팬 ${p.ws}cm` : '윙스팬 측정 기록 없음'], ['생년월일', esc(birthKo(p.birthDate) || (p.born ? p.born + '년' : '—')), `${p.age}세`], ['국적·출신', esc(p.country || '—'), esc(p.origin && p.origin !== p.country ? p.origin : '')], ['드래프트', draftTxt, ''], ['NBA 경력', `${p.yos != null ? p.yos : '—'}년차`, p.birdTid && p.tid === p.birdTid && p.birdYears ? `버드 권리 ${p.birdYears}년` : ''], ['계약', p.contract && !p.contract.expired ? esc(UI.contractShort(p)) : '—', p.contract && !p.contract.expired ? `${seasonLabel(p.contract.end)}까지` : '']];
-    return `<div class="mh">${UI.person(p.id, { kind: 'player', tid: p.tid, size: 72 })}<div class="pid"><div class="nm"><h2>${esc(p.name)}</h2>${p.number ? `<span class="num">#${esc(String(p.number))}</span>` : ''}</div><div class="sub">${esc(p.pos)} · ${p.tid ? esc(UI.tname(p.tid)) : statusKo(p.status)}${p.status === 'overseas' && p.abroad ? ` (${esc(p.abroad.name)}, ${p.abroad.until}년까지)` : ''}${''}</div><div class="row">${C.chip(`${esc(G.Players.archetype(p.attrs, p.pos))}`)}${p.tid === w.userTid && p.devFocus === w.season ? C.chip('개인 훈련 계획', 'info') : ''}${p.tid === w.userTid && p.mentor === w.season ? C.chip('멘토', 'good') : ''}${(p.devNotes || []).length ? `<span class="chip" title="${esc(p.devNotes.map(n => `${seasonLabel(n.season)}: ${[n.focus ? '훈련 계획' : '', n.mentor ? '멘토 ' + n.mentor : ''].filter(Boolean).join(', ')} +${Math.round(n.envBonus * 100)}%`).join(' / '))}">육성 이력 ${p.devNotes.length}</span>` : ''}${p.source && p.source.startsWith('estimated') ? C.chip('능력치 추정 데이터', 'warn') : p.statBasis ? C.chip('실제 기록 기반 능력치', 'info') : ''}${UI.injChip(p)}</div></div><span class="spacer"></span>${C.btn(`닫기`, 'close-modal')}</div>
-      <div class="prof">${prof.map(([k, v, x]) => `<div><span>${k}</span><b>${v}</b>${x ? `<i>${x}</i>` : ''}</div>`).join('')}</div>
+    const pv = G.PlayerProfile ? G.PlayerProfile.view(w, w.userTid, p) : null; // v0.85: profile view model (facts with sources)
+    return `<div class="mh">${UI.person(p.id, { kind: 'player', tid: p.tid, size: 72 })}<div class="pid"><div class="nm"><h2>${esc(p.name)}</h2>${p.number ? `<span class="num">#${esc(String(p.number))}</span>` : ''}</div><div class="sub">${esc(p.pos)} · ${p.tid ? esc(UI.tname(p.tid)) : statusKo(p.status)}${p.status === 'overseas' && p.abroad ? ` (${esc(p.abroad.name)}, ${p.abroad.until}년까지)` : ''}${''}</div><div class="row">${C.chip(`${esc(truth || !pv ? UI.styleOf(p) : pv.style)}`)}${p.tid === w.userTid && p.devFocus === w.season ? C.chip('개인 훈련 계획', 'info') : ''}${p.tid === w.userTid && p.mentor === w.season ? C.chip('멘토', 'good') : ''}${(p.devNotes || []).length ? `<span class="chip" title="${esc(p.devNotes.map(n => `${seasonLabel(n.season)}: ${[n.focus ? '훈련 계획' : '', n.mentor ? '멘토 ' + n.mentor : ''].filter(Boolean).join(', ')} +${Math.round(n.envBonus * 100)}%`).join(' / '))}">육성 이력 ${p.devNotes.length}</span>` : ''}${p.source && p.source.startsWith('estimated') ? C.chip('능력치 추정 데이터', 'warn') : p.statBasis ? C.chip('실제 기록 기반 능력치', 'info') : ''}${UI.injChip(p)}</div></div><span class="spacer"></span>${C.btn(`닫기`, 'close-modal')}</div>
+      ${pv ? C.facts(pv.facts.map(f => ({ label: f.label, v: esc(f.v), sub: esc(f.sub || ''), src: f.src }))) : ''}
       <div class="kpis">
         ${C.kpi(`관측 OVR`, `${truth ? G.Scouting.trueOvr(p) : r.ovr}`, `범위 ${r.lo}–${r.hi} · 신뢰도 ${r.confidence}`)}
         ${C.kpi(`잠재력 추정`, `${truth ? p.hidden.potential : r.potential.est}`, `${r.potential.lo}–${r.potential.hi}`)}
@@ -12594,6 +12710,7 @@ td.td-sep { padding: 0; border-bottom: 2px solid var(--line2); }
       ${p.statBasis ? `<p class="note">능력치 산정 근거 (Basketball-Reference ${p.statBasis.seasons.map(y => seasonLabel(Number(y))).join(' + ')}, ${p.statBasis.g}경기 ${p.statBasis.mp}분): ${p.statBasis.pts}점 ${p.statBasis.trb}리바 ${p.statBasis.ast}어시 · TS ${(p.statBasis.ts * 100).toFixed(1)}% · USG ${p.statBasis.usg}% · PER ${p.statBasis.per} · BPM ${p.statBasis.bpm} · WS/48 ${p.statBasis.ws48} — 슈팅 위치·어시스트·리바운드·스틸·블록 비율 백분위로 프로필, 영향력(BPM·출전시간)으로 수준 산정. 게임 시작 이후 변화는 게임 내 성장으로 결정됩니다.</p>` : ''}
       ${p.tend ? `<p class="note">플레이 성향: 슛 분포 3점 ${(p.tend.three * 100).toFixed(0)}% · 림(0-3ft) ${(p.tend.rim * 100).toFixed(0)}% · 근거리(3-10ft) ${(p.tend.short * 100).toFixed(0)}% · 미드 ${(p.tend.mid * 100).toFixed(0)}% · 사용률 ${p.tend.usg.toFixed(1)}% · 어시스트율 ${p.tend.ast.toFixed(1)}% · 턴오버율 ${p.tend.tov.toFixed(1)}% · 자유투 유도 ${p.tend.ftr.toFixed(2)} · 덩크 비중 ${(p.tend.dunk * 100).toFixed(0)}% · 공/수 리바운드율 ${p.tend.orb.toFixed(1)}/${p.tend.drb.toFixed(1)}%${p.role ? ` · 최근 역할 ${p.role.mpg}분, 선발 ${(p.role.start * 100).toFixed(0)}%` : ''}${p.tend.derived ? ' · (기록 없음: 능력치에서 환산)' : ''}${p.tendHist && p.tendHist.length ? ` · 변화: ${p.tendHist.map(h => `${seasonLabel(h.season)} 3점 ${(h.three * 100).toFixed(0)}%/USG ${h.usg.toFixed(0)}`).join(' → ')} → 현재 3점 ${(p.tend.three * 100).toFixed(0)}%/USG ${p.tend.usg.toFixed(0)}` : ''}</p>` : ''}
       ${p.statBasis || p.tend ? `</details>` : ''}
+      ${pv ? UI.profileSection(w, p, pv) : ''}
       <div class="attrs">${groups}</div>
       <section><h3>시즌 기록</h3><div class="tw"><table><thead><tr><th>시즌</th><th>팀</th><th class="n">G</th><th class="n">GS</th><th class="n">MIN</th><th class="n">PTS</th><th class="n">REB</th><th class="n">AST</th><th class="n">STL</th><th class="n">BLK</th><th class="n">TOV</th><th class="n">FG%</th><th class="n">3P%</th><th class="n">FT%</th><th class="n">TS%</th><th class="n">+/-</th></tr></thead><tbody>${statRows || '<tr><td colspan="16" class="note">이 게임에서 기록된 경기가 없습니다.</td></tr>'}</tbody></table></div>
       <p class="note">통산(정규): ${tot.gp}경기 ${tot.pts}득점 ${tot.reb}리바운드 ${tot.ast}어시스트</p></section>
@@ -13206,7 +13323,7 @@ td.td-sep { padding: 0; border-bottom: 2px solid var(--line2); }
         <select id="dbt" data-bind="db.team"><option value="">전 구단</option>${Object.values(w.teams).map(t => `<option value="${t.tid}" ${f.team === t.tid ? 'selected' : ''}>${t.abbr}</option>`).join('')}</select>
         <select id="dbp" data-bind="db.pos"><option value="">전 포지션</option>${['PG', 'SG', 'SF', 'PF', 'C'].map(p => `<option ${f.pos === p ? 'selected' : ''}>${p}</option>`).join('')}</select>
         <span class="spacer"></span>${C.btn(`이전`, 'db-page', { d: '-1' }, { size: 'sm', disabled: page <= 0 })}<span class="note">${page + 1}/${pages}</span>${C.btn(`다음`, 'db-page', { d: '1' }, { size: 'sm', disabled: page >= pages - 1 })}</div>
-      <div class="tw"><table><thead><tr>${th('name', '이름')}<th>구단</th><th>포지션</th>${th('age', '나이', 1)}${th('ovr', '관측 OVR')}<th>잠재력</th><th>아키타입</th>${th('pts', 'PTS', 1)}${th('sal', '연봉', 1)}<th>계약</th><th></th></tr></thead><tbody>${list.map(p => { const s = p.stats.filter(x => x.season === w.season && !x.playoffs); const g = s.reduce((a, x) => a + x.gp, 0); return `<tr class="${p.tid === w.userTid ? 'me' : ''}"><td class="name">${UI.pname(p)} ${UI.injChip(p)}</td><td>${p.tid ? UI.abbr(p.tid) : UI.statusKo(p.status)}</td><td>${esc(p.pos)}</td><td class="n">${p.age}</td><td>${UI.ovrCell(p)}</td><td>${UI.potCell(p)}</td><td>${esc(G.Players.archetype(p.attrs, p.pos))}</td><td class="n">${g ? (s.reduce((a, x) => a + x.pts, 0) / g).toFixed(1) : ''}</td><td class="n">${p.contract && !p.contract.expired ? fmtM(CBA.salaryIn(p.contract, w.season)) : ''}</td><td>${p.contract && !p.contract.expired ? UI.contractShort(p) : ''}</td><td>${C.btn(`비교`, 'cmp-add', { id: `${p.id}` }, { size: 'sm' })}</td></tr>`; }).join('')}</tbody></table></div>`;
+      <div class="tw"><table><thead><tr>${th('name', '이름')}<th>구단</th><th>포지션</th>${th('age', '나이', 1)}${th('ovr', '관측 OVR')}<th>잠재력</th><th>아키타입</th>${th('pts', 'PTS', 1)}${th('sal', '연봉', 1)}<th>계약</th><th></th></tr></thead><tbody>${list.map(p => { const s = p.stats.filter(x => x.season === w.season && !x.playoffs); const g = s.reduce((a, x) => a + x.gp, 0); return `<tr class="${p.tid === w.userTid ? 'me' : ''}"><td class="name">${UI.pname(p)} ${UI.injChip(p)}</td><td>${p.tid ? UI.abbr(p.tid) : UI.statusKo(p.status)}</td><td>${esc(p.pos)}</td><td class="n">${p.age}</td><td>${UI.ovrCell(p)}</td><td>${UI.potCell(p)}</td><td>${esc(UI.styleOf(p))}</td><td class="n">${g ? (s.reduce((a, x) => a + x.pts, 0) / g).toFixed(1) : ''}</td><td class="n">${p.contract && !p.contract.expired ? fmtM(CBA.salaryIn(p.contract, w.season)) : ''}</td><td>${p.contract && !p.contract.expired ? UI.contractShort(p) : ''}</td><td>${C.btn(`비교`, 'cmp-add', { id: `${p.id}` }, { size: 'sm' })}</td></tr>`; }).join('')}</tbody></table></div>`;
   };
   UI.on('db-sort', d => { if (S.db.sort === d.k) S.db.dir *= -1; else { S.db.sort = d.k; S.db.dir = d.k === 'name' ? 1 : -1; } UI.render(); });
   UI.on('db-page', d => { S.db.page = Math.max(0, S.db.page + Number(d.d)); UI.render(); window.scrollTo(0, 0); });
@@ -13637,6 +13754,19 @@ td.td-sep { padding: 0; border-bottom: 2px solid var(--line2); }
     if (!G.Talk || !G.Talk.playerChat || p.tid !== w.userTid || (p.contract && p.contract.type === 'twoway')) return '';
     const cd = G.Talk.talkStatus(w, p.id).player, mine = G.Talk.ledgerAll(w).filter(x => x.pid === p.id && x.season >= w.season - 1);
     return `<div class="row mt-3">${cd ? `<span class="note">면담은 ${cd}일 뒤 다시 할 수 있습니다</span>` : C.btn('🗣 면담', 'talk-chat', { id: p.id }, { size: 'sm' })}${mine.map(x => C.chip(`${esc(x.text.replace(p.name + '에게 ', '').replace(p.name + ' ', ''))} · ${(PST[x.status] || [x.status])[0]}`, (PST[x.status] || [])[1])).join('')}</div>`;
+  };
+  // v0.85: player profile section — character words, career summary, dated timeline (G.PlayerProfile view model)
+  UI.profileSection = (w, p, pv) => {
+    const c = pv.career, abbr = t => (w.teams[t] || {}).abbr || t;
+    const sum = [c.seasons ? `${c.seasons}시즌` : '', c.teams.length ? c.teams.map(abbr).join(' → ') : '', c.rings ? `우승 ${c.rings}회` : '', c.allStars ? `올스타 ${c.allStars}회` : ''].filter(Boolean).join(' · ');
+    const aw = c.awards.filter(a => a.award !== '올스타').map(a => ({ label: esc(a.n > 1 ? `${a.award} ×${a.n}` : a.award), tone: 'acc', src: null }));
+    const char = pv.traits.map(t => ({ label: esc(t.label), tone: t.tone, src: t.src }));
+    return `<section class="pprof"><h3>프로필</h3><div class="grid two">
+      <div><h4>커리어</h4><p>${esc(sum || '기록 없음')}</p>${aw.length ? C.tags(aw) : ''}${c.milestones.length ? `<p class="note">${esc(c.milestones.join(' · '))}</p>` : ''}
+        <h4>성향</h4>${char.length ? C.tags(char) : `<p class="note">${p.tid === w.userTid ? '눈에 띄는 성향이 없습니다.' : '우리 팀 선수가 아니라 공개 보도 외에는 알 수 없습니다.'}</p>`}
+        <p class="note">성향은 우리 선수만 구단 평가로 보입니다. 다른 팀 선수는 공개 보도만 보입니다.</p></div>
+      <div><h4>커리어 타임라인</h4>${C.timeline(pv.timeline.slice(-12).map(e => ({ when: e.kind === 'draft' ? `${e.season} 드래프트` : seasonLabel(e.season), text: esc(e.text), kind: e.kind, src: e.src })), '아직 기록된 사건이 없습니다.')}</div>
+    </div></section>`;
   };
   UI.talkView = talkView;
   const showTalk = id => { S.modal = () => talkView(W(), id); UI.render(); };

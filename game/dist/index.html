@@ -242,6 +242,21 @@ td.name { font-weight: 500; }
 .hb-l { font-size: var(--fs-sm); color: var(--muted); } .hb-t { height: 12px; display: block; } .hb-f { display: block; height: 100%; background: var(--accent); border-radius: 0 4px 4px 0; min-width: 4px; } .hb-v { font-size: var(--fs-sm); text-align: right; }
 .navsel { display: none; }
 
+/* v0.85 player profile: source marks, tag rows, career timeline */
+.src { display: inline-block; margin-left: var(--sp-2); padding: 0 var(--sp-2); border-radius: var(--r-xs); font-size: var(--fs-xs); font-weight: 500; color: var(--dim); background: var(--sunken); vertical-align: 1px; }
+.src-real { color: var(--info); background: var(--info-soft); }
+.src-staff { color: var(--good); background: var(--good-soft); }
+.src-press { color: var(--warn); background: var(--warn-soft); }
+.tags { gap: var(--sp-2); }
+.tl { list-style: none; margin: 0; padding: 0 0 0 var(--sp-6); border-left: 2px solid var(--line); }
+.tl-i { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2) var(--sp-4); padding: var(--sp-2) 0; }
+.tl-i::before { content: ''; position: absolute; left: calc(-1 * var(--sp-6) - 5px); top: var(--sp-4); width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--line2); }
+.tl-ring::before, .tl-award::before, .tl-allstar::before { background: var(--accent); }
+.tl-injury::before { background: var(--bad); }
+.tl-trade::before, .tl-sign::before { background: var(--info); }
+.tl-w { font-size: var(--fs-sm); color: var(--muted); min-width: 4.5em; font-variant-numeric: tabular-nums; }
+.tl-t { font-size: var(--fs-base); }
+
 /* ---------- Start flow */
 .start { max-width: 1180px; margin: 0 auto; padding: calc(28px + env(safe-area-inset-top, 0px)) max(18px, env(safe-area-inset-right, 0px)) 90px max(18px, env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; gap: var(--sp-9); }
 .title-screen { position: relative; min-height: calc(100vh - 80px); display: flex; align-items: center; }
@@ -546,8 +561,8 @@ tr.win td { font-weight: 600; }
 .modal .mh .nm { display: flex; align-items: baseline; gap: var(--sp-5); flex-wrap: wrap; }
 .modal .mh .num { font-family: var(--font-display); font-size: var(--fs-xl); color: var(--dim); font-variant-numeric: tabular-nums; }
 .modal .mh .sub { color: var(--muted); font-size: var(--fs-base); margin: var(--sp-1) 0 var(--sp-3); }
-.prof { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; margin: var(--sp-6) 0; }
-.prof > div { background: var(--surface); padding: var(--sp-4) var(--sp-6); display: flex; flex-direction: column; min-width: 0; }
+.prof { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; margin: var(--sp-6) 0; }
+.prof > div { background: var(--surface); box-shadow: 1px 0 0 var(--line), 0 1px 0 var(--line); padding: var(--sp-4) var(--sp-6); display: flex; flex-direction: column; min-width: 0; }
 .prof span { font-size: var(--fs-xs); color: var(--muted); }
 .prof b { font-weight: 600; font-size: var(--fs-base); overflow-wrap: anywhere; }
 .prof i { font-style: normal; font-size: var(--fs-sm); color: var(--dim); }

@@ -40,6 +40,7 @@ v0.81에서 글자 크기를 23단계에서 9단계로 줄였습니다. 스타�
 | `C.panel(title, body, {note, tools, cls})` | 패널. 헤더에 제목, 회색 설명, 버튼 |
 | `C.seg(items, on, act, data?)` | 세그먼트 탭 |
 | `C.iconBtn(icon, act, data, {title, label, badge, cls})` | 상단 바 아이콘 버튼(알림 숫자 포함) (v0.82) |
+| `C.facts(items)` · `C.tags(items)` · `C.timeline(items, empty?)` · `C.srcMark(src)` | 선수 프로필용: 출처 표시가 붙은 정보 칸, 칩 줄, 세로 타임라인 (v0.85). 출처 키는 `G.PlayerProfile.SRC` |
 | `C.chip(text, tone?)` · `C.btn(label, act, data, {variant, size})` · `C.bar(pct, tone?)` · `C.callout(body, tone?)` · `C.table(head, rows)` | 칩, 버튼, 막대, 안내 상자, 표 |
 
 - tone은 `good bad warn info acc`, 버튼 variant는 `pri danger ghost`, size는 `sm big`입니다.

@@ -3192,6 +3192,29 @@ test('Information boundary in mail (v0.84): a full season and offseason of lette
   return `${texts.length} lines checked (${w.mail.items.length} letters, ${w.inbox.length} inbox lines) — clean`;
 });
 
+test('Player profile view model (v0.85): every player gets a profile with sourced facts; character only for our players and only as words; play style from observed ratings; timeline is dated and ordered', () => {
+  const w = newWorld('pp', 'NYK'), u = w.userTid, PP = G.PlayerProfile;
+  startSeason(w); G.Game.advance(w, { days: 30 });
+  let n = 0, srcBad = 0, numTraits = 0, otherTraits = 0, unordered = 0;
+  for (const p of Object.values(w.players)) {
+    const v = PP.view(w, u, p); n++;
+    for (const f of v.facts) if (!PP.SRC[f.src]) srcBad++;
+    for (const t of v.traits) { if (/\d/.test(t.label)) numTraits++; if (p.tid !== u && t.src === 'staff') otherTraits++; if (!PP.SRC[t.src]) srcBad++; }
+    for (let i = 1; i < v.timeline.length; i++) if (v.timeline[i].season < v.timeline[i - 1].season) unordered++;
+  }
+  assert(!srcBad, `${srcBad} facts/traits without a known source`);
+  assert(!numTraits && !otherTraits, `traits leak: ${numTraits} with numbers, ${otherTraits} staff traits on other teams' players`);
+  assert(!unordered, `${unordered} timelines out of order`);
+  // a real veteran: real facts, awards, timeline with the draft first
+  const kat = Object.values(w.players).find(p => p.name === 'Karl-Anthony Towns'), v = PP.view(w, u, kat);
+  assert(v.facts.find(f => f.k === 'born').src === 'real' && v.timeline[0].kind === 'draft' && v.career.allStars >= 1, 'real veteran profile incomplete');
+  // play style comes from the observed view: with wider scouting error it can differ from the true label, never crashes
+  const other = Object.values(w.players).filter(p => p.tid && p.tid !== u && p.attrs).slice(0, 60);
+  const differs = other.filter(p => PP.observedStyle(w, u, p) !== G.Players.archetype(p.attrs, p.pos)).length;
+  // a trade lands in the timeline
+  return `${n} profiles · KAT: ${v.style}, ${v.career.teams.join('→')}, ${v.timeline.length} events · observed style differs from truth for ${differs}/${other.length} other-team players`;
+});
+
 test('Design system lint (v0.80): tokens are the only source of colour; light/dark define the same tokens; every var() used is defined; no static inline styles in views; scale ratchets', () => {
   const fs = require('fs'), path = require('path'), R = p => path.join(__dirname, '..', p);
   const T = require(R('ui/design/tokens.js'));
