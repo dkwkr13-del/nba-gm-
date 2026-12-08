@@ -26,6 +26,36 @@
   UI.abbr = (tid, season) => !tid ? '—' : season && G.League ? G.League.abbrAt(W, tid, season) + (W.teams[tid] ? '' : '†') : W.teams[tid] ? W.teams[tid].abbr : W.defunctTeams && W.defunctTeams[tid] ? W.defunctTeams[tid].abbr + '†' : tid;
   UI.tname = tid => (W.teams[tid] || (W.defunctTeams || {})[tid] || { name: tid || '—' }).name;
   UI.obs = p => G.Scouting.report(W, W.userTid, p);
+  // v0.79 information boundary (master §0.2/F.3): internal scores (relationships, morale, trust, effect sizes, odds) are
+  // shown as observable attitudes in normal play; the numbers appear only in the existing truth/debug mode.
+  UI.truth = () => !!(W && W.settings && W.settings.debugTruth);
+  const TONES = {
+    rel: [[2, '각별함'], [0.8, '우호적'], [-0.8, '무난함'], [-2, '서먹함'], [-Infinity, '냉랭함']],
+    morale: [[72, '밝음'], [50, '보통'], [35, '불만'], [-Infinity, '심각한 불만']],
+    trust: [[70, '두터운 신뢰'], [50, '지켜보는 중'], [35, '의구심'], [-Infinity, '불신']],
+    media: [[65, '우호적'], [45, '중립'], [30, '비판적'], [-Infinity, '적대적']],
+    coach: [[70, '굳건함'], [50, '원만함'], [35, '삐걱거림'], [-Infinity, '갈등']],
+  };
+  UI.toneWord = (kind, v) => (TONES[kind].find(([x]) => v >= x) || [0, '—'])[1];
+  UI.tone = (kind, v) => { const w = UI.toneWord(kind, v); return UI.truth() ? `${w} (${typeof v === 'number' ? (Math.abs(v) < 10 && kind === 'rel' ? (v >= 0 ? '+' : '') + v.toFixed(1) : Math.round(v)) : v})` : w; };
+  // effect/odds text: in normal play drop the parts that state a hidden magnitude ("기분 +12", "관계 −1", "60%"); costs in
+  // dollars, dates and plain consequences ("블록 등록", "20일 뒤 점검") stay.
+  // stored message text from older versions (and a few engine lines) can carry internal numbers; strip them in normal play
+  UI.scrub = t => {
+    if (!t || UI.truth()) return t || '';
+    return String(t)
+      .replace(/\s*\((?:[^()]*?)(?:신뢰|관계|기분)[^()]*?\d[^()]*\)/g, '')
+      .replace(/(구단주 )?신뢰도? \d+ → \d+/g, '구단주 평가가 갱신됐습니다')
+      .replace(/\s*현재 (구단주 )?신뢰도 \d+\.?/g, '')
+      .replace(/\s*현재 기분 지수 \d+\.?/g, '')
+      .replace(/\s*구단주 신뢰 [+−-]?\d+\.?/g, '')
+      .replace(/언론 관계 (\d+)\/100/g, (m, n) => '언론 관계 ' + UI.toneWord('media', +n));
+  };
+  UI.effText = t => {
+    if (!t || UI.truth()) return t || '';
+    const parts = String(t).split(/\s*[·,]\s*/).filter(x => !/(^|[^$\d])[+−-]\s?\d|\d+(\.\d+)?%|확률/.test(x));
+    return parts.join(' · ');
+  };
   UI.ovrCell = p => {
     if (!p.attrs) return `<span class="band">최고 ${p.peak ? p.peak.ovr : '—'}</span>`;
     if (W.settings.debugTruth) return `<span class="ovr">${G.Scouting.trueOvr(p)}</span> <span class="band">진실</span>`;
@@ -182,7 +212,7 @@
       <span class="sc"><i>시즌</i><b>${seasonLabel(W.season)}</b></span>
       <span class="sc"><i>페이롤</i><b>${fmtM(st.payroll)}</b><em class="${st.level === 'apron2' || st.level === 'apron1' ? 'bad' : st.level === 'tax' ? 'warn' : ''}">${esc(lv)}</em></span>
       <span class="sc"><i>사치세선까지</i><b class="${st.toTax < 0 ? 'err' : ''}">${fmtM(st.toTax)}</b></span>
-      <span class="sc"><i>구단주 신뢰</i><b>${W.gm.ownerTrust}</b></span>
+      <span class="sc"><i>구단주 신뢰</i><b>${UI.tone('trust', W.gm.ownerTrust)}</b></span>
       <span class="sc"><i>구단 방향</i><b>${esc(G.AI.label(t.strategy))}</b></span>
       ${dec ? `<button class="sc sc-alert" data-a="nav" data-v="home"><i>결정 대기</i><b>${dec}건</b></button>` : ''}
     </div>`;
@@ -370,6 +400,7 @@
     });
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape') { if (S.approve) { S.approve = null; return render(); } if (S.precheck) { S.precheck = null; return render(); } if (S.advMenu) { S.advMenu = false; return render(); } if (S.modal) { S.modal = null; return render(); } if (S.q) { S.q = ''; return render(); } if (S.drawer) { S.drawer = false; return render(); } }
+      if (e.key === 'Enter' && e.target && e.target.id === 'talkIn') { e.preventDefault(); const b = document.querySelector('[data-a="talk-type"]'); if (b) b.click(); return; }
       if (e.key === '/' && W && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) { const q = document.getElementById('gq'); if (q) { e.preventDefault(); q.focus(); } }
     });
     AC.navsel = (d, el) => { S.view = el.value; S.help = false; if (W && G.Guide) G.Guide.visit(W, el.value); render(); };

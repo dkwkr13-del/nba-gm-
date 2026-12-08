@@ -6,7 +6,15 @@
   const CBA = G.CBA, P = G.Players;
   const W = () => UI.world();
   const art = () => UI.art;
-  const effChips = (eff, o) => Object.entries(eff || {}).filter(([k, v]) => v && G.Press.EFF_KO[k]).map(([k, v]) => { const sp = k === 'star' && o && o.starPid && W().players[o.starPid]; return `<span class="chip ${v > 0 ? 'good' : 'bad'}">${sp ? esc(sp.name) + ' 신뢰' : G.Press.EFF_KO[k]} ${v > 0 ? '+' : '−'}${Math.abs(v)}</span>`; }).join('');
+  // v0.79: numbers only in truth mode; in normal play an answer shows how people reacted (after the fact), never a preview
+  const effNum = (eff, o) => Object.entries(eff || {}).filter(([k, v]) => v && G.Press.EFF_KO[k]).map(([k, v]) => { const sp = k === 'star' && o && o.starPid && W().players[o.starPid]; return `<span class="chip ${v > 0 ? 'good' : 'bad'}">${sp ? esc(sp.name) + ' 신뢰' : G.Press.EFF_KO[k]} ${v > 0 ? '+' : '−'}${Math.abs(v)}</span>`; }).join('');
+  const REACT = { fan: ['팬들이 반겼다', '팬들이 실망했다'], media: ['기자들 반응이 괜찮았다', '기자들이 불편해했다'], owner: ['구단주가 흡족해했다', '구단주 측이 언짢아했다'], team: ['라커룸 반응이 좋았다', '라커룸이 술렁였다'] };
+  const effChips = (eff, o, mode = 'after') => {
+    if (UI.truth()) return effNum(eff, o);
+    if (mode === 'preview') return '';
+    if (mode === 'stakes') { const ks = Object.keys(eff || {}).filter(k => eff[k] && G.Press.EFF_KO[k]); return ks.length ? `<span class="note">${ks.map(k => G.Press.EFF_KO[k]).join('·')}</span>` : '—'; }
+    return Object.entries(eff || {}).filter(([k, v]) => v).map(([k, v]) => { const sp = k === 'star' && o && o.starPid && W().players[o.starPid]; const t = sp ? `${sp.name}이(가) ${v > 0 ? '반겼다' : '서운해했다'}` : REACT[k] ? REACT[k][v > 0 ? 0 : 1] : null; return t ? `<span class="chip ${v > 0 ? 'good' : 'bad'}">${esc(t)}</span>` : ''; }).join('');
+  };
   const when = (w, x) => { try { return x.day >= 0 && ['regular', 'playin', 'playoffs'].includes(x.phase) ? UI.korDate(G.Season.dateOf(w, x.day)) : `${seasonLabel(x.season)} ${G.Game.PHASE_KO[x.phase] || ''}`; } catch (e) { return ''; } };
 
   // ---------------- Press & fans
@@ -30,10 +38,10 @@
     } else if (tab === 'trades') {
       body = tradeStories(w);
     } else {
-      body = Pr.pledges.length ? `<div class="tw"><table><thead><tr><th>공약</th><th>발언</th><th>시점</th><th>상태</th><th>지키면 / 못 지키면</th></tr></thead><tbody>${Pr.pledges.slice().reverse().map(p => `<tr><td>${esc(p.text)}</td><td class="note">"${esc(p.quote)}"</td><td>${esc(when(w, p))}</td><td><span class="chip ${p.status === 'kept' ? 'good' : p.status === 'broken' ? 'bad' : 'warn'}">${p.status === 'kept' ? '이행' : p.status === 'broken' ? '불이행' : '진행 중'}</span></td><td>${effChips(p.ok)} / ${effChips(p.fail)}</td></tr>`).join('')}</tbody></table></div>` : '<section class="panel"><p class="note">공약이 없습니다. 인터뷰에서 "우승 공약"처럼 약속하는 답을 고르면 여기에 기록되고, 때가 되면 지켰는지 평가됩니다.</p></section>';
+      body = Pr.pledges.length ? `<div class="tw"><table><thead><tr><th>공약</th><th>발언</th><th>시점</th><th>상태</th><th>걸린 것 (지키면 / 못 지키면)</th></tr></thead><tbody>${Pr.pledges.slice().reverse().map(p => `<tr><td>${esc(p.text)}</td><td class="note">"${esc(p.quote)}"</td><td>${esc(when(w, p))}</td><td><span class="chip ${p.status === 'kept' ? 'good' : p.status === 'broken' ? 'bad' : 'warn'}">${p.status === 'kept' ? '이행' : p.status === 'broken' ? '불이행' : '진행 중'}</span></td><td>${effChips(p.ok, null, 'stakes')} / ${effChips(p.fail, null, 'stakes')}</td></tr>`).join('')}</tbody></table></div>` : '<section class="panel"><p class="note">공약이 없습니다. 인터뷰에서 "우승 공약"처럼 약속하는 답을 고르면 여기에 기록되고, 때가 되면 지켰는지 평가됩니다.</p></section>';
     }
     return `${UI.head('언론·팬', '기자 인터뷰, 기사, 팬 게시판, 공약. 답변은 팬 여론·언론 관계·구단주 신뢰·선수단 분위기에 바로 반영됩니다.')}
-      <div class="kpis"><div class="kpi"><div class="k">팬 여론</div><div class="v">${G.Press.fanMood(w)}</div><div class="s">관중·수입에 반영</div></div><div class="kpi"><div class="k">언론 관계</div><div class="v">${media}</div><div class="s">기사 논조</div></div><div class="kpi"><div class="k">구단주 신뢰</div><div class="v">${w.gm.ownerTrust}</div></div><div class="kpi"><div class="k">FA 평판 효과</div><div class="v">${faRep(w)}</div><div class="s">연봉 환산 · FA가 우리 제안을 볼 때</div></div><div class="kpi"><div class="k">진행 중 공약</div><div class="v">${openPl.length}</div><div class="s">이행 ${Pr.pledges.filter(p => p.status === 'kept').length} · 불이행 ${Pr.pledges.filter(p => p.status === 'broken').length}</div></div></div>
+      <div class="kpis"><div class="kpi"><div class="k">팬 여론</div><div class="v">${G.Press.fanMood(w)}</div><div class="s">관중·수입에 반영</div></div><div class="kpi"><div class="k">언론 관계</div><div class="v">${UI.tone('media', media)}</div><div class="s">기사 논조</div></div><div class="kpi"><div class="k">구단주 신뢰</div><div class="v">${UI.tone('trust', w.gm.ownerTrust)}</div></div><div class="kpi"><div class="k">에이전트들의 시선</div><div class="v">${faRep(w)}</div><div class="s">기사·공약 이력이 FA 협상에 미치는 영향</div></div><div class="kpi"><div class="k">진행 중 공약</div><div class="v">${openPl.length}</div><div class="s">이행 ${Pr.pledges.filter(p => p.status === 'kept').length} · 불이행 ${Pr.pledges.filter(p => p.status === 'broken').length}</div></div></div>
       <div class="seg">${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-a="press-tab" data-v="${k}">${l}</button>`).join('')}</div>${body}`;
   };
   function tradeStories(w) {
@@ -52,25 +60,27 @@
       </section>`;
     }).join('') + '<p class="note">당일 성적표는 리그 시장가(다른 구단들이 실제로 낼 가격) 기준, 재평가는 트레이드 뒤 받은 선수와 보낸 선수의 게임 스코어 합계를 경기 수만큼 섞은 값입니다(설계값).</p>';
   }
-  function faRep(w) { const f = G.Press.faFactor(w, { personality: { family: 50, winning: 50 } }, w.userTid); const pct = f.v / 0.7 * 100; return `${pct >= 0 ? '+' : '−'}${Math.abs(pct).toFixed(1)}%`; }
+  function faRep(w) { const f = G.Press.faFactor(w, { personality: { family: 50, winning: 50 } }, w.userTid); const pct = f.v / 0.7 * 100; if (!UI.truth()) return pct >= 2 ? '호의적' : pct > -2 ? '무난함' : '경계'; return `${pct >= 0 ? '+' : '−'}${Math.abs(pct).toFixed(1)}%`; }
   function interviewPanel(w, iv) {
     const qi = iv.answers.length, q = iv.qs[qi];
     const chat = iv.answers.map((a, i) => `<div class="bubble q">${UI.person('rep-' + iv.reporter, { kind: 'media', size: 30 })}<div><div class="note">${esc(iv.reporter)} 기자 · ${i + 1}/${iv.qs.length}</div>${esc(iv.qs[i].q)}</div></div><div class="bubble a"><div><div class="note">단장 · ${esc(a.tag)}</div>"${esc(a.quote)}"<div class="eff">${effChips(a.eff, iv.qs[i].opts.find(o => o.k === a.k))}</div></div></div>`).join('');
-    return `<section class="panel interview"><header><h3>${esc(iv.outlet)} · ${esc(G.Press.TOPIC_KO[iv.topic] || '')} 인터뷰</h3><span class="note">답할 때마다 효과가 바로 적용됩니다</span></header>${chat}
+    return `<section class="panel interview"><header><h3>${esc(iv.outlet)} · ${esc(G.Press.TOPIC_KO[iv.topic] || '')} 인터뷰</h3><span class="note">답은 바로 기사·여론에 반영됩니다</span></header>${chat}
       ${q ? `<div class="bubble q">${UI.person('rep-' + iv.reporter, { kind: 'media', size: 30 })}<div><div class="note">${esc(iv.reporter)} 기자 · ${qi + 1}/${iv.qs.length}${q.follow ? ' · 추가 질문' : ''}</div>${esc(q.q)}</div></div>
-      <div class="answers">${q.opts.map(o => `<button class="answer" data-a="iv-answer" data-id="${iv.id}" data-q="${qi}" data-k="${o.k}"><span class="chip acc">${esc(o.tag)}</span><span class="aq">"${esc(o.quote)}"</span><span class="eff">${effChips(o.eff, o)}${o.pledge ? `<span class="chip warn">공약: ${esc(o.pledge.text)}</span>` : ''}</span></button>`).join('')}</div>` : ''}</section>`;
+      <div class="answers">${q.opts.map(o => `<button class="answer" data-a="iv-answer" data-id="${iv.id}" data-q="${qi}" data-k="${o.k}"><span class="chip acc">${esc(o.tag)}</span><span class="aq">"${esc(o.quote)}"</span><span class="eff">${effChips(o.eff, o, 'preview')}${o.pledge ? `<span class="chip warn">공약: ${esc(o.pledge.text)}</span>` : ''}</span></button>`).join('')}</div>` : ''}</section>`;
   }
   // ---------------- Conversations (v0.77): GM phone call, agent sit-down
   function talkView(w, id) {
     const s = G.Talk.get(w, id); if (!s) return '<p>대화를 찾을 수 없습니다.</p>';
     const them = s.kind === 'player' ? UI.person(s.pid, { kind: 'player', tid: w.userTid, size: 30 }) : s.kind === 'trade' || s.kind === 'offer' ? UI.person('gm-' + s.tid, { kind: 'media', size: 30 }) : UI.person('agent-' + s.pid, { kind: 'media', size: 30 });
-    const lines = s.lines.map(l => l.who === 'sys' ? `<p class="note" style="text-align:center">${esc(l.text)}</p>` : l.who === 'me' ? `<div class="bubble a"><div><div class="note">단장</div>${esc(l.text)}</div></div>` : `<div class="bubble q">${l.by ? UI.person('by-' + l.by, { kind: 'staff', size: 30 }) : them}<div><div class="note">${esc(l.by || s.who)}</div>${esc(l.text)}</div></div>`);
+    const lines = s.lines.map(l => l.who === 'sys' ? `<p class="note" style="text-align:center">${esc(l.text)}${UI.truth() && l.dbg ? ` <span class="chip">${esc(l.dbg)}</span>` : ''}</p>` : l.who === 'me' ? `<div class="bubble a"><div><div class="note">단장${l.interp ? ` · 직접 입력 → "${esc(l.interp)}"로 이해함` : ''}</div>${esc(l.text)}</div></div>` : `<div class="bubble q">${l.by ? UI.person('by-' + l.by, { kind: 'staff', size: 30 }) : them}<div><div class="note">${esc(l.by || s.who)}</div>${esc(l.text)}</div></div>`);
     // effect chips sit under the reply they produced
     let out = '', lastEff = null;
-    s.lines.forEach((l, i) => { out += lines[i]; if (l.who === 'me' && l.eff) lastEff = l.eff; if (l.who !== 'me' && lastEff && (i === s.lines.length - 1 || s.lines[i + 1].who === 'me' || s.lines[i + 1].who === 'sys')) { out += `<div class="eff" style="text-align:right"><span class="chip ${/결렬|들킴|반발|부족/.test(lastEff) ? 'bad' : /양보|공감|합의/.test(lastEff) ? 'good' : ''}">${esc(lastEff)}</span></div>`; lastEff = null; } });
+    s.lines.forEach((l, i) => { out += lines[i]; if (l.who === 'me' && l.eff) lastEff = UI.effText(l.eff) + (UI.truth() && l.effDbg ? ` [${l.effDbg}]` : ''); if (l.who !== 'me' && lastEff && (i === s.lines.length - 1 || s.lines[i + 1].who === 'me' || s.lines[i + 1].who === 'sys')) { out += `<div class="eff" style="text-align:right"><span class="chip ${/결렬|들킴|반발|불쾌|굳었|불을|믿지|식었/.test(lastEff) ? 'bad' : /받아들|물러|좋았|통했|끄덕|수긍|풀렸|추가:|기다려/.test(lastEff) ? 'good' : ''}">${esc(lastEff)}</span></div>`; lastEff = null; } });
     const opts = G.Talk.options(w, s), left = s.kind === 'player' ? G.Talk.PM.moves - s.used.length : G.Talk.MAX_MOVES - s.used.length;
     return `<h2>${esc(s.title)}</h2><section class="panel interview">${out}
-      ${opts.length ? `<div class="note">${left > 0 ? `남은 발언 ${left}번 · ` : ''}각 발언의 효과는 규칙대로 바로 적용됩니다</div><div class="answers">${opts.map(o => `<button class="answer" data-a="talk-say" data-id="${s.id}" data-k="${o.key}">${o.end ? '<span class="chip acc">결론</span>' : ''}<span class="aq">"${esc(o.label)}"</span><span class="eff"><span class="note">${esc(o.hint)}</span></span></button>`).join('')}</div>` : `<p class="note">대화가 끝났습니다 (${esc({ agreed: '합의', ended: '종료', walked: '결렬', counter: '요구안 검토', noted: '우리 제안 평가에 반영' }[s.outcome] || s.outcome)}).</p>`}
+      ${opts.length ? `<div class="note">${left > 0 ? `남은 발언 ${left}번 · ` : ''}상대의 반응은 말투와 태도로만 드러납니다</div><div class="answers">${opts.map(o => `<button class="answer" data-a="talk-say" data-id="${s.id}" data-k="${o.key}">${o.end ? '<span class="chip acc">결론</span>' : ''}<span class="aq">"${esc(o.label)}"</span><span class="eff"><span class="note">${esc(UI.effText(o.hint))}</span></span></button>`).join('')}</div>
+      <div class="row" style="gap:6px;margin-top:8px"><input id="talkIn" maxlength="200" placeholder="직접 말하기 (예: ${s.kind === 'player' ? '무슨 일인지 말해 봐' : s.kind === 'agent' ? '선수가 제일 원하는 게 뭡니까' : '원하는 게 뭡니까'})" style="flex:1;min-width:0"><button class="btn" data-a="talk-type" data-id="${s.id}">말하기</button></div>
+      <p class="note">직접 입력은 키워드로 위 선택지 중 하나에 대응시키는 방식입니다. 자유 대화가 아니며, 대화만으로 트레이드 자산·계약 조건이 바뀌지 않습니다.</p>` : `<p class="note">대화가 끝났습니다 (${esc({ agreed: '합의', ended: '종료', walked: '결렬', counter: '요구안 검토', noted: '우리 제안 평가에 반영' }[s.outcome] || s.outcome)}).</p>`}
       </section><div class="row"><span class="spacer"></span><button class="btn" data-a="close-modal">닫기</button></div>`;
   }
   UI.talkView = talkView;
@@ -81,10 +91,17 @@
   UI.on('talk-agent', d => { const w = W(); const r = G.Talk.agentCall(w, d.id); if (!r.ok) return UI.toast(`<span class="err">${esc(r.error)}</span>`); showTalk(r.talk.id); });
   UI.on('talk-say', d => {
     const w = W(); const r = G.Talk.say(w, d.id, d.k); if (!r.ok) return UI.toast(`<span class="err">${esc(r.error)}</span>`);
-    const s = r.talk;
+    afterSay(w, r.talk);
+  });
+  function afterSay(w, s) {
     if (s.kind === 'trade' && s.outcome === 'agreed' && S.trade) S.trade.result = { ok: true, status: 'agreed', id: s.trade };
     if (s.kind === 'trade' && s.loadCounter && w.trades[s.loadCounter]) { const t = w.trades[s.loadCounter]; S.trade.partners = t.teams.filter(x => x !== w.userTid); S.trade.sel = {}; S.trade.dest = {}; for (const id of Object.keys(t.dest)) { S.trade.sel[id] = true; S.trade.dest[id] = t.dest[id]; } S.trade.result = null; S.modal = null; S.view = 'trade'; UI.toast('상대 요구안을 편집기에 불러왔습니다.'); return UI.render(); }
     UI.render();
+  }
+  UI.on('talk-type', d => {
+    const el = document.getElementById('talkIn'); const txt = el ? el.value : ''; const w = W();
+    const r = G.Talk.parse(w, d.id, txt); if (!r.ok) return UI.toast(`<span class="err">${esc(r.error)}</span>`);
+    if (r.understood) return afterSay(w, r.talk); UI.render();
   });
   UI.on('press-tab', d => { S.pressTab = d.v; UI.render(); });
   UI.on('iv-answer', d => { const w = W(); const r = G.Press.answer(w, d.id, Number(d.q), d.k); if (!r.ok) return UI.toast(`<span class="err">${esc(r.error)}</span>`); if (r.done) { UI.toast('인터뷰를 마쳤습니다. 기사와 팬 반응을 확인하세요.'); } UI.render(); });
@@ -139,7 +156,7 @@
     const d = ev ? ev.delta : 0, pos = clamp(50 + d * 120, 2, 98);
     return `<section class="panel deal"><header><h3>거래판</h3>${v ? `<span class="chip ${v.ok ? 'good' : 'bad'}">${v.ok ? '규정 통과' : '규정 위반'}</span>` : ''}</header>
       <div class="dcols">${tmp.teams.map(col).join('')}</div>
-      ${ev ? `<div class="vmeter"><span class="note">우리 평가</span><span class="vm-t"><i style="left:${pos}%"></i></span><b class="${d >= 0 ? 'ok' : 'err'}">${d >= 0 ? '+' : ''}${d.toFixed(3)}</b><span class="note">${d >= 0.02 ? '우리에게 유리' : d <= -0.02 ? '우리가 손해' : '비슷한 가치'} · 상대 평가는 알 수 없습니다</span></div>` : ''}
+      ${ev ? `<div class="vmeter"><span class="note">우리 프런트 의견</span><span class="vm-t"><i style="left:${pos}%"></i></span><b class="${d >= 0 ? 'ok' : 'err'}">${d >= 0.06 ? '확실히 남는 거래' : d >= 0.02 ? '우리에게 유리' : d <= -0.06 ? '크게 손해' : d <= -0.02 ? '우리가 손해' : '비슷한 가치'}</b>${UI.truth() ? ` <span class="chip">${d >= 0 ? '+' : ''}${d.toFixed(3)}</span>` : ''}<span class="note">우리 프런트 의견(관측 기준) · 상대 평가는 알 수 없습니다</span></div>` : ''}
       ${v && !v.ok ? `<p class="err">${v.errors.map(esc).join(' ')}</p>` : ''}</section>`;
   };
 
@@ -151,7 +168,7 @@
     return `<section class="panel"><header><h3>주요 FA</h3><span class="note">관측 OVR 상위 12명 · 경쟁 오퍼와 우리 진행 상황</span></header><div class="facards">${top.map(x => { const p = x.p; const offers = Object.values(w.offers).filter(o => o.pid === p.id && (o.status === 'pending' || o.status === 'agreed')); const mine = offers.find(o => o.tid === u); const verbal = p.verbal ? p.verbal.tid : null; const int = p.faInterest && p.faInterest.season === w.season && p.faInterest.tids.includes(u); return `<button class="facard" data-a="fa-open" data-id="${p.id}"><div class="fh">${UI.person(p.id, { kind: 'player', tid: p.lastTid, size: 44 })}<div><b>${esc(p.name)}</b><span class="note">${esc(p.pos)} · ${p.age}세${p.rfa ? ' · RFA' : ''}</span></div><span class="fo">${UI.ovrCell(p)}</span></div><div class="fk"><span><i>요구</i><b>${fmtM(x.ask)}</b></span><span><i>기간</i><b>${G.FA.desiredYears(p)}년</b></span><span><i>오퍼</i><b>${offers.length}</b></span></div><div class="fs">${verbal ? `<span class="chip ${verbal === u ? 'good' : 'warn'}">${verbal === u ? '우리와 구두 합의' : UI.abbr(verbal) + '와 구두 합의'}</span>` : mine ? '<span class="chip info">우리 제안 검토 중</span>' : int ? '<span class="chip">관심 전달함</span>' : ''}${p.lastTid ? `<span class="note">전 소속 ${esc(UI.abbr(p.lastTid))}</span>` : ''}</div></button>`; }).join('')}</div></section>`;
   };
 
-  UI.faPressLine = (w, p) => { const f = G.Press.faFactor(w, p, w.userTid); if (!f.parts.length) return ''; const pc = v => `${v >= 0 ? '+' : '−'}${Math.abs(v / 0.7 * 100).toFixed(1)}%`; return `<p class="note">언론·평판이 이 선수의 평가에 주는 영향(연봉 환산): <b class="${f.v >= 0 ? 'ok' : 'err'}">${pc(f.v)}</b> — ${f.parts.map(([l, v]) => `${esc(l)} ${pc(v)}`).join(' · ')} <button class="btn sm" data-a="nav" data-v="press">언론·팬</button></p>`; };
+  UI.faPressLine = (w, p) => { const f = G.Press.faFactor(w, p, w.userTid); if (!f.parts.length) return ''; if (!UI.truth()) { const good = f.parts.filter(([, v]) => v > 0).map(([l]) => l), bad = f.parts.filter(([, v]) => v < 0).map(([l]) => l); return `<p class="note">에이전트 쪽에서 들리는 우리 평판: <b class="${f.v >= 0 ? 'ok' : 'err'}">${f.v > 0.004 ? '좋게 보는 편' : f.v < -0.004 ? '불안해하는 편' : '무난한 편'}</b>${good.length ? ` — 긍정 요인: ${good.map(esc).join(', ')}` : ''}${bad.length ? ` — 걸리는 부분: ${bad.map(esc).join(', ')}` : ''}</p>`; } const pc = v => `${v >= 0 ? '+' : '−'}${Math.abs(v / 0.7 * 100).toFixed(1)}%`; return `<p class="note">언론·평판이 이 선수의 평가에 주는 영향(연봉 환산): <b class="${f.v >= 0 ? 'ok' : 'err'}">${pc(f.v)}</b> — ${f.parts.map(([l, v]) => `${esc(l)} ${pc(v)}`).join(' · ')} <button class="btn sm" data-a="nav" data-v="press">언론·팬</button></p>`; };
   // ---------------- Draft: big board (drag to reorder), prospect card, scout opinions (v0.34)
   function mediaRanks(w) {
     const key = `${w.season}|${w.phase}|${w.day}|${(w.prospects || []).length}`;

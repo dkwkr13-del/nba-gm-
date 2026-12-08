@@ -11,10 +11,10 @@
     dealmaker: { label: '딜메이커', desc: 'AI 구단의 트레이드 제안 전화 ×1.6, AI가 요구하는 마진 −0.5%p. 구단주 인내심 −0.05.', calls: 1.6, margin: -0.005, patience: -0.05 },
   };
   const CAREER = {
-    rookie: { label: '신인 GM', desc: '평판 기본값, 구단주 신뢰 55로 시작(기본 설정).', trust: 55 },
-    veteran: { label: '경력직 GM', desc: '다른 두 구단을 거친 경력. 평판 +8, 구단주 신뢰 60, 단장 관계 +0.3.', trust: 60, rep: 8, rel: 0.3, pastJobs: 2 },
-    formerPlayer: { label: '선수 출신', desc: '언론 호감 +10, 선수·에이전시 관계 +0.5, 구단주 신뢰 57.', trust: 57, media: 10, agency: 0.5 },
-    scout: { label: '스카우트 출신', desc: '유망주 관측 오차 −10%, 구단주 신뢰 55.', trust: 55, prospectSigma: 0.9 },
+    rookie: { label: '신인 GM', desc: '평판 보통. 구단주는 일단 지켜보는 입장에서 시작합니다(기본 설정).', trust: 55 },
+    veteran: { label: '경력직 GM', desc: '다른 두 구단을 거친 경력. 업계 평판과 다른 단장들과의 안면이 앞서고, 구단주의 첫인상도 좋은 편입니다.', trust: 60, rep: 8, rel: 0.3, pastJobs: 2 },
+    formerPlayer: { label: '선수 출신', desc: '언론이 호의적이고 선수·에이전시와 가깝습니다. 구단주의 첫인상은 보통 이상.', trust: 57, media: 10, agency: 0.5 },
+    scout: { label: '스카우트 출신', desc: '유망주를 보는 눈이 조금 더 정확합니다. 구단주는 지켜보는 입장에서 시작합니다.', trust: 55, prospectSigma: 0.9 },
   };
   const OWNER = {
     random: { label: '무작위', desc: '시장 규모에 따른 무작위 성향.' },

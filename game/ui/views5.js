@@ -75,7 +75,7 @@
   function endLive() {
     const w = W(), L = S.live; if (!L || L.sched.played) return;
     G.Season.finishLive(w, L); S.gcGid = L.gid; S.liveDone = L.gid; stopAuto();
-    const b = L.benchResult; UI.toast(`경기가 끝났습니다. 결과가 기록되었습니다.${b ? `<br>감독 관계 ${b.d >= 0 ? '+' : ''}${b.d} → ${Math.round(b.rel)} (지시 ${b.orders + b.tos}회 / 감독 허용 ${b.tol}회)` : ''}`);
+    const b = L.benchResult; UI.toast(`경기가 끝났습니다. 결과가 기록되었습니다.${b ? `<br>감독과의 분위기: ${UI.tone('coach', b.rel)}${b.d < 0 ? ' — 지시가 많아 감독이 불편해했습니다' : b.d > 0 ? ' — 감독이 만족스러워합니다' : ''} (지시 ${b.orders + b.tos}회)` : ''}`);
   }
   function stopAuto() { if (S.liveTimer) { clearInterval(S.liveTimer); S.liveTimer = null; } }
   UI.finishLiveIfAny = () => { if (S.live && !S.live.sched.played) { stopAuto(); G.Season.finishLive(W(), S.live); } S.live = null; };
@@ -156,7 +156,7 @@
     if (!G.Bench) return '';
     const b = w.gm.bench, c = w.coaches[w.teams[w.userTid].coachId], tol = G.Bench.tolerance(w);
     const rel = b && c && b.coachId === c.id ? Math.round(b.rel) : G.Bench.START, log = b && b.seasons[w.season];
-    return `<div class="callout ${rel < 35 ? 'bad' : ''}"><b>감독과의 관계: ${esc(G.Bench.label(rel))} (${rel}/100)</b><br><span class="note">직접 지휘 때 작전 타임·전술 변경·교체 지시가 한 경기 ${tol}회를 넘으면 관계가 나빠집니다(감독 고집이 셀수록 허용 폭이 좁음). 이기면 회복되고, 35 아래로 떨어지면 감독이 항의 편지를 보내며 40 아래에선 라커룸 케미가 떨어집니다.</span>${log ? `<br><span class="note">이번 시즌 직접 지휘 ${log.games}경기 ${log.wins}승 · 지시 ${log.orders + log.timeouts}회</span>` : ''}${G.Bench.refuseChance(w) > 0 ? `<br><span class="note">관계가 50 아래라 직접 지휘 중 고정·휴식·전술 지시를 ${Math.round(G.Bench.refuseChance(w) * 100)}% 확률로 거부합니다.</span>` : ''}</div>${c ? UI.coachContract(w) : ''}`;
+    return `<div class="callout ${rel < 35 ? 'bad' : ''}"><b>감독과의 관계: ${esc(G.Bench.label(rel))}${UI.truth() ? ` (${rel}/100)` : ''}</b><br><span class="note">${UI.truth() ? `직접 지휘 때 지시가 한 경기 ${tol}회를 넘으면 관계가 나빠집니다. 35 아래 항의 편지, 40 아래 라커룸 케미 하락.` : '직접 지휘 때 작전 타임·전술 변경·교체 지시가 잦으면 감독이 불편해합니다(감독마다 참을성이 다릅니다). 이기면 누그러지고, 관계가 많이 틀어지면 항의하거나 라커룸에도 영향이 갑니다.'}</span>${log ? `<br><span class="note">이번 시즌 직접 지휘 ${log.games}경기 ${log.wins}승 · 지시 ${log.orders + log.timeouts}회</span>` : ''}${G.Bench.refuseChance(w) > 0 ? `<br><span class="note">${UI.truth() ? `관계 50 미만: 지시 거부 ${Math.round(G.Bench.refuseChance(w) * 100)}%` : '관계가 틀어져 감독이 직접 지휘 중 일부 지시(고정·휴식·전술)를 거부할 수 있습니다.'}</span>` : ''}</div>${c ? UI.coachContract(w) : ''}`;
   };
   UI.coachContract = w => {
     const k = G.Bench.contract(w), yl = G.Bench.yearsLeft(w), b = G.Bench.box(w), tried = b.extTried === w.season;
@@ -285,7 +285,7 @@
       ${card ? `<div class="grades">${card.rows.map(r => `<span class="chip">${esc(r.k)} <b>${esc(r.grade)}</b></span>`).join('')}</div>` : ''}
       <h4>시즌을 이끈 선수</h4><ol class="awc-f">${rv.top.map(p => `<li><span>${w.players[p.pid] ? UI.pname(w.players[p.pid]) : esc(p.name)}</span><span class="note">${statTxt(p)}</span></li>`).join('') || '<li class="note">기록 없음</li>'}</ol>
       ${rv.ours.length ? `<h4>우리 구단 수상</h4><div class="row">${rv.ours.map(x => `<span class="chip good">${esc(x.award)} · ${esc(x.name)}</span>`).join('')}</div>` : ''}
-      ${rv.bench ? `<h4>단장 직접 지휘</h4><p class="note">${rv.bench.games}경기 ${rv.bench.wins}승 (승률 ${(rv.bench.live * 100).toFixed(0)}%, 팀 전체 ${(rv.bench.all * 100).toFixed(0)}%) · 경기당 지시 ${(rv.bench.orders / rv.bench.games).toFixed(1)}회 · 구단주 신뢰 ${rv.bench.trust >= 0 ? '+' : ''}${rv.bench.trust} · 언론 ${rv.bench.media >= 0 ? '+' : ''}${rv.bench.media} · 감독 관계 ${Math.round(rv.bench.rel)}</p>` : ''}
+      ${rv.bench ? `<h4>단장 직접 지휘</h4><p class="note">${rv.bench.games}경기 ${rv.bench.wins}승 (승률 ${(rv.bench.live * 100).toFixed(0)}%, 팀 전체 ${(rv.bench.all * 100).toFixed(0)}%) · 경기당 지시 ${(rv.bench.orders / rv.bench.games).toFixed(1)}회 · 구단주 ${rv.bench.trust > 0 ? '호평' : rv.bench.trust < 0 ? '우려' : '무반응'} · 언론 ${rv.bench.media > 0 ? '호평' : rv.bench.media < 0 ? '비판' : '무반응'} · 감독과의 분위기 ${UI.tone('coach', rv.bench.rel)}</p>` : ''}
     </section>` : '';
     return `${head}<div class="row">${sel}<span class="spacer"></span><button class="btn sm" data-a="nav" data-v="press">시상식 기사 보기</button></div>
       ${stage}${R ? '' : review}

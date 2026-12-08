@@ -117,7 +117,7 @@
     addScene(world, {
       kind: 'trade-request', pid: p.id, title: `${p.name} 트레이드 요청`,
       lines: [
-        `에이전트: "${p.name} 측은 새 환경을 원합니다. 현재 기분 지수 ${p.morale}."`,
+        `에이전트: "${p.name} 측은 새 환경을 원합니다. 지금 분위기로는 쉽게 마음을 돌리기 어렵습니다."`,
         `구단 내부: 요청 사실이 ${p.tradeRequest.public ? '이미 언론에 보도되었습니다' : '아직 외부에 알려지지 않았습니다'}. 요청 선수가 남아 있으면 라커룸 케미스트리가 떨어집니다.`,
       ],
       options: [
@@ -146,7 +146,7 @@
     ledger(world, 'owner-directive', { type: d.type, text: d.text });
     addScene(world, {
       kind: 'owner-directive', directive: d.id, title: `구단주 지시: ${d.text}`,
-      lines: [`${o.name} 구단주: "${d.text}"`, `현재 구단주 신뢰도 ${world.gm.ownerTrust}. 지시 이행 여부는 기한에 평가됩니다.`],
+      lines: [`${o.name} 구단주: "${d.text}"`, '지시 이행 여부는 기한에 평가됩니다.'],
       options: [{ key: 'A', label: '수용', effect: '기한 내 이행 시 신뢰 +6, 불이행 시 −8' }, { key: 'B', label: '반대 의견 제시', effect: '신뢰 −2, 구단주가 지시를 철회할 수 있음(간섭 성향 낮을수록)' }],
     });
     return d;

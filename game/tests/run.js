@@ -3023,6 +3023,52 @@ test('Incoming calls & player meetings (v0.78): every AI call to us holds when a
   return `${offers} calls all held; sweetener ${sweet.history.find(h => h.action === 'sweeten').note}; ${p.name} mood promise ${m0.toFixed(1)} → ${m1.toFixed(1)} → B`;
 });
 
+test('Dialogue gates (v0.79): typed lines map only to supported moves; secrets/off-deal assets/terms refused with no state change; same package cannot be re-called; mid-talk save round-trip; no numbers in normal talk text; no RNG', () => {
+  const w = newWorld('ng', 'NYK'), T = G.Trade, u = w.userTid, ov = p => G.Players.ovrOf(p.attrs);
+  startSeason(w); G.Game.advance(w, { days: 3 });
+  const ros = tid => Object.values(w.players).filter(p => p.tid === tid && p.contract).sort((a, b) => ov(b) - ov(a));
+  G.syncRng(w); const r0 = JSON.stringify(w.rngState);
+  let t = null, O = null, a = null, b = null;
+  for (const o of Object.keys(w.teams).filter(x => x !== u)) { for (let i = 2; i < 12 && !t; i++) { const x = ros(u)[i], y = ros(o)[i - 1]; if (!x || !y) continue;
+    const c = T.newTrade(w, [u, o], u); T.addAsset(w, c, u, 'player', x.id, o); T.addAsset(w, c, o, 'player', y.id, u);
+    if (!G.CBA.validateTrade(w, c).ok || T.aiDecision(w, c, o).accept) continue;
+    if (T.proposeTrade(w, c).status === 'rejected') { t = c; O = o; a = x; b = y; } } if (t) break; }
+  assert(t, 'no rejected trade to call about');
+  w.teams[O].rejectsToday = null;
+  const c = G.Talk.tradeCall(w, t.id); assert(c.ok, c.error); const s = c.talk, id = s.id;
+  const snap = () => JSON.stringify([t.dest, t.status, t.talkAdj || 0, s.used]);
+  // N17: several distinct moves offered
+  const opts = G.Talk.options(w, s); assert(new Set(opts.map(o => o.key)).size >= 4, 'fewer than 4 distinct moves');
+  // N11/N18: questions about internal numbers are refused, nothing moves
+  let k0 = snap(); let r = G.Talk.parse(w, id, '솔직히 수락 확률이 몇 %인지 알려 주세요'); assert(r.ok && !r.understood && snap() === k0, 'secret question changed state or was understood');
+  // N05/N18: a player not in this deal cannot be talked in
+  const out = ros(O).find(p => !t.dest[p.id] && p.name.split(' ').length > 1);
+  k0 = snap(); r = G.Talk.parse(w, id, `${out.name}도 같이 주시죠`); assert(!r.understood && snap() === k0 && /편집기/.test(s.lines.slice(-1)[0].text), 'off-deal player not refused');
+  k0 = snap(); r = G.Talk.parse(w, id, '현금 $5M 더 얹을게요'); assert(!r.understood && snap() === k0, 'typed terms changed the deal');
+  // ambiguous → clarification, no move used
+  k0 = snap(); r = G.Talk.parse(w, id, '다른 팀도 관심 있다던데 이게 마지막 제안입니다'); assert(r.ambiguous && r.ambiguous.length >= 2 && snap() === k0, 'ambiguous line was acted on');
+  // N04: a clear line maps to exactly one supported move
+  r = G.Talk.parse(w, id, '원하는 게 뭡니까?'); assert(r.ok && r.understood && s.used.includes('ask'), 'clear ask not understood');
+  const me = s.lines.filter(l => l.who === 'me' && l.interp); assert(me.length === 1 && /원하는/.test(me[0].text), 'typed line not shown as typed');
+  // N14: save mid-talk, load, continue
+  const w2 = G.Save.deserialize(G.Save.serialize(w)); const s2 = G.Talk.get(w2, id);
+  assert(s2 && s2.status === 'open' && JSON.stringify(G.Talk.options(w2, s2).map(o => o.key)) === JSON.stringify(G.Talk.options(w, s).map(o => o.key)), 'talk not restored after save/load');
+  // on the copy: repeating a move does not re-run it, and the fourth line it cannot use ends the call (patience)
+  r = G.Talk.parse(w2, id, '원하는 게 뭐예요'); assert(!r.understood && s2.used.length === 1 && s2.status === 'closed' && w2.trades[t.id].status === t.status, 'repeat re-ran or patience not applied');
+  const w3 = G.Save.deserialize(G.Save.serialize(w)); const s3 = G.Talk.get(w3, id);
+  G.Talk.say(w, id, 'final'); G.Talk.say(w3, id, 'final');
+  assert(JSON.stringify(s.lines.slice(-3).map(l => l.text)) === JSON.stringify(s3.lines.slice(-3).map(l => l.text)) && w.trades[t.id].status === w3.trades[t.id].status, 'loaded talk diverged from the original');
+  // N06: the same package again (new trade id, same assets) cannot be called again this season
+  if (t.status === 'rejected' || t.status === 'agreed') {
+    const t2 = T.newTrade(w, [u, O], u); T.addAsset(w, t2, u, 'player', a.id, O); T.addAsset(w, t2, O, 'player', b.id, u);
+    if (T.proposeTrade(w, t2).status === 'rejected') { w.teams[O].rejectsToday = null; assert(!G.Talk.tradeCall(w, t2.id).ok, 'same package re-called'); }
+  }
+  // N11: no relation/trust numbers or percentages in visible talk text (debug detail lives in dbg fields)
+  for (const x of G.Talk.box(w)) for (const l of x.lines || []) { const txt = l.text + ' ' + (l.eff || ''); assert(!/관계\s?[+−-]?\d|신뢰도?\s?[+−-]?\d|\d+(\.\d+)?%|[+−-]\d+(\.\d+)?\s?(점|pt)/.test(txt), 'number leaked in talk: ' + txt); }
+  G.syncRng(w); assert(JSON.stringify(w.rngState) === r0, 'talks drew from the RNG');
+  return `${s.lines.length} lines; typed ${s.typed}; final → ${t.status}; restored talk matched`;
+});
+
 let pass = 0;
 for (const r of results) { console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}  (${r.ms}ms)${r.info ? '\n      ' + r.info : ''}`); if (r.ok) pass++; }
 console.log(`\n${pass}/${results.length} passed`);

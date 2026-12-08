@@ -70,7 +70,8 @@ const path = require('path');
       else { const names = await page.$$('td.name [data-a="player"]'); for (let i = 0; i < Math.min(15, names.length) && !b; i++) { const ns = await page.$$('td.name [data-a="player"]'); await ns[i].click(); await page.waitForSelector('.modal'); const e = await page.$('.modal [data-a="ext-open"]'); if (e) { await e.click(); b = await page.$('[data-a="talk-agent"]'); } if (!b) await page.keyboard.press('Escape'); } }
       if (!b) continue;
       await b.click(); await page.waitForSelector('.modal [data-a="talk-say"]');
-      await page.click('.modal [data-a="talk-say"]');
+      await page.fill('#talkIn', '선수가 제일 원하는 게 뭡니까?'); await page.press('#talkIn', 'Enter'); await page.waitForTimeout(100);
+      const typed = await page.$eval('.modal', e => e.innerText); if (!/제일 원하는 게 뭡니까/.test(typed)) throw new Error('typed line not shown');
       await page.click('.modal [data-a="talk-say"]'); await page.screenshot({ path: path.resolve(__dirname, '../dist/ui-talk.png') });
       const t = await page.$eval('.modal', e => e.innerText); await page.keyboard.press('Escape');
       if (!/단장/.test(t)) throw new Error('our line not shown');
@@ -113,6 +114,17 @@ const path = require('path');
     if (!line) throw new Error('composer reach line missing');
     await page.screenshot({ path: path.resolve(__dirname, '../dist/ui-fa.png') });
     return line[0];
+  });
+  await step('information boundary (v0.79): no internal relationship/trust/morale numbers or odds in normal play', async () => {
+    const LEAK = [/관계\s?[+−-]?\d/, /신뢰도?\s?[+−-]?\d/, /기분 지수/, /기분\s?[+−-]?\d/, /\d+(\.\d+)?%\s?(확률|로 거부)/, /수락 확률/, /평가\s?[+−-]0\.\d/];
+    const hits = [], views = [...new Set(await page.$$eval('nav.side [data-a="nav"]', els => els.map(e => e.dataset.v)))];
+    const check = (where, t) => { for (const re of LEAK) { const m = t.match(re); if (m) hits.push(`${where}: "${t.slice(Math.max(0, m.index - 20), m.index + 25).replace(/\n/g, ' ')}"`); } };
+    for (const v of views) { await nav(v); check(v, await mainText()); }
+    await nav('press'); for (const tab of ['articles', 'board', 'pledges', 'trades', 'interview']) { const b = await page.$(`[data-a="press-tab"][data-v="${tab}"]`); if (b) { await b.click(); check('press/' + tab, await mainText()); } }
+    await nav('roster'); await page.click('td.name [data-a="player"]'); await page.waitForSelector('.modal'); check('player card', await page.$eval('.modal', e => e.innerText)); await page.keyboard.press('Escape');
+    check('top bar', await page.$eval('body', e => (e.querySelector('header, .top') || e).innerText));
+    if (hits.length) throw new Error(hits.slice(0, 6).join(' | '));
+    return `${views.length} menus + press tabs + player card clean`;
   });
   await nav('home').catch(() => {}); await page.screenshot({ path: path.resolve(__dirname, '../dist/ui-desktop.png') });
   console.log(results.join('\n'));
