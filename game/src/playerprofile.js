@@ -39,6 +39,12 @@
     if (p.tid && p.tid === viewer && p.personality) {
       for (const [k, hi, lo] of TRAITS) { const v = p.personality[k]; if (v == null) continue; if (v >= HI && hi) out.push({ label: hi, tone: k === 'ego' || k === 'money' ? 'warn' : 'good', src: 'staff' }); else if (v <= LO && lo) out.push({ label: lo, tone: k === 'work' || k === 'coachable' ? 'bad' : '', src: 'staff' }); }
     }
+    // v0.88 draft prospects: our own pre-draft interview is a noisy reading of character — words only, marked as observed
+    const iv = p.status === 'prospect' && p.interviews && p.interviews[viewer];
+    if (iv) {
+      for (const [k, hi, lo] of TRAITS) { const v = iv[k]; if (v == null) continue; if (v >= HI && hi) out.push({ label: hi, tone: k === 'ego' ? 'warn' : 'good', src: 'obs' }); else if (v <= LO && lo) out.push({ label: lo, tone: k === 'work' || k === 'coachable' ? 'bad' : '', src: 'obs' }); }
+      if (iv.flag) out.push({ label: iv.flag, tone: 'bad', src: 'obs' });
+    }
     if (p.tradeRequest && p.tradeRequest.public) out.push({ label: '트레이드 요청(공개)', tone: 'bad', src: 'press' });
     if (p.flags && p.flags.discontent === w.season) out.push({ label: '출전 시간 불만 보도', tone: 'warn', src: 'press' });
     return out;
@@ -74,7 +80,13 @@
     F.push({ k: 'body', label: '신체', v: `${p.ht || '—'}cm · ${p.wt || '—'}kg`, sub: p.ws ? `윙스팬 ${p.ws}cm` : '윙스팬 측정 기록 없음', src: R });
     F.push({ k: 'born', label: '생년월일', v: birthKo(p.birthDate) || (p.born ? p.born + '년' : '—'), sub: `${p.age}세 · ${phase(p)}`, src: R });
     F.push({ k: 'origin', label: '국적·출신', v: p.country || '—', sub: p.origin && p.origin !== p.country ? p.origin : '', src: R });
-    const d = p.draft; F.push({ k: 'draft', label: '드래프트', v: d && d.year ? `${d.year} ${d.round ? d.round + '라운드' + (d.pick ? ' ' + d.pick + '순위' : '') : '미지명'}` : d && d.round === 0 ? '미지명' : '—', sub: d && d.tid && w.teams[d.tid] ? w.teams[d.tid].abbr : '', src: d && d.year && d.year < (w.startSeason || w.season) && real(p) ? 'real' : 'game' });
+    const d = p.draft;
+    if (p.status === 'prospect') { // v0.88: not drafted yet — no NBA years, no contract
+      F.push({ k: 'draft', label: '드래프트', v: `${d && d.year ? d.year : w.season} 드래프트 대상`, sub: p.age <= 19 ? '조기 진출' : '', src: 'game' });
+      if (G.FA && G.FA.agencyName) F.push({ k: 'agency', label: '에이전시', v: G.FA.agencyName(p), sub: '게임 내 배정', src: 'game' });
+      return F;
+    }
+    F.push({ k: 'draft', label: '드래프트', v: d && d.year ? `${d.year} ${d.round ? d.round + '라운드' + (d.pick ? ' ' + d.pick + '순위' : '') : '미지명'}` : d && d.round === 0 ? '미지명' : '—', sub: d && d.tid && w.teams[d.tid] ? w.teams[d.tid].abbr : '', src: d && d.year && d.year < (w.startSeason || w.season) && real(p) ? 'real' : 'game' });
     F.push({ k: 'yos', label: 'NBA 경력', v: p.yos != null ? `${p.yos}년차` : '—', sub: p.birdTid && p.tid === p.birdTid && p.birdYears ? `버드 권리 ${p.birdYears}년` : '', src: 'game' });
     F.push({ k: 'contract', label: '계약', v: c && !c.expired ? `${G.util.fmtM(G.CBA.salaryIn(c, w.season) || c.salaries[0])} · ${c.type === 'rookie' ? '신인 계약' : c.type === 'twoway' ? '투웨이' : c.type === 'min' ? '최저 연봉' : '일반'}` : '—', sub: c && !c.expired ? `${G.util.seasonLabel(c.end)}까지` : '', src: c && c.raw ? 'real' : 'game' });
     if (G.FA && G.FA.agencyName && p.status !== 'retired') F.push({ k: 'agency', label: '에이전시', v: G.FA.agencyName(p), sub: '게임 내 배정', src: 'game' });

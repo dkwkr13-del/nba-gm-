@@ -3240,6 +3240,24 @@ test('Promise fairness (v0.87): a lowball extension offer breaks the promise; a 
   return `lowball (${last.extOfferBest.ratio} of ask) → ${pr.status} (${pr.settled.note}); minutes promise to ${target.name} → ${peer.name} mood ${m0.toFixed(1)} → ${peer.mood.promise.toFixed(1)}`;
 });
 
+test('Prospect profile (v0.88): prospects show draft-class facts (no NBA years/contract); character words only from our own interview, marked as observed', () => {
+  const w = newWorld('pp88', 'NYK'), u = w.userTid, PP = G.PlayerProfile;
+  startSeason(w);
+  const pros = w.prospects.map(id => w.players[id]).filter(x => x.status === 'prospect');
+  assert(pros.length, 'no prospects');
+  for (const p of pros.slice(0, 30)) { const v = PP.view(w, u, p); const ks = v.facts.map(f => f.k);
+    assert(/드래프트 대상/.test(v.facts.find(f => f.k === 'draft').v) && !ks.includes('yos') && !ks.includes('contract'), 'prospect facts: ' + ks.join(','));
+    assert(!v.traits.some(t => t.src === 'staff' || t.src === 'obs'), 'character words before any interview'); }
+  // another club's interview must not show; ours shows words only, as observed
+  const other = Object.keys(w.teams).find(t => t !== u);
+  let shown = 0;
+  // the engine allows interviews only after the combine; here the reading is set directly (the same structure interview() stores)
+  for (const p of pros.slice(0, 40)) { p.interviews = { [other]: G.Scouts.interviewRaw(w, other, p) }; assert(!PP.view(w, u, p).traits.length, 'other club interview leaked');
+    p.interviews[u] = G.Scouts.interviewRaw(w, u, p); const tr = PP.view(w, u, p).traits; shown += tr.length;
+    assert(tr.every(t => t.src === 'obs' && !/\d/.test(t.label)), 'interview traits not words/observed'); }
+  return `${pros.length} prospects · ${shown} character words from our interviews of 40`;
+});
+
 test('Design system lint (v0.80): tokens are the only source of colour; light/dark define the same tokens; every var() used is defined; no static inline styles in views; scale ratchets', () => {
   const fs = require('fs'), path = require('path'), R = p => path.join(__dirname, '..', p);
   const T = require(R('ui/design/tokens.js'));

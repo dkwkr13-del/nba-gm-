@@ -251,7 +251,8 @@
     const u = w.userTid, r = UI.obs(p), pr = G.Scouting.obsPotential(w, u, p), ops = G.Scouts.opinions(w, u, p);
     const hi = Math.max(...ops.map(o => o.pot)), lo = Math.min(...ops.map(o => o.pot));
     const cm = v => v > 100 ? v : Math.round(v * 2.54);
-    return `<section class="panel pcard2"><div class="pc-h">${UI.person(p.id, { kind: 'player', size: 72 })}<div><h3>${esc(p.name)}</h3><div class="note">${esc(p.pos)} · ${p.age}세 · ${esc(p.origin || '')}</div><div class="note">${cm(p.ht)}cm · ${p.wt}kg${p.ws ? ` · 윙스팬 ${cm(p.ws)}cm` : ''}</div></div>
+    const pv = G.PlayerProfile ? G.PlayerProfile.view(w, u, p) : null; // v0.88: play style (observed) and interview character, in words
+    return `<section class="panel pcard2"><div class="pc-h">${UI.person(p.id, { kind: 'player', size: 72 })}<div><h3>${esc(p.name)}</h3><div class="note">${esc(p.pos)} · ${p.age}세 · ${esc(p.origin || '')}</div><div class="note">${cm(p.ht)}cm · ${p.wt}kg${p.ws ? ` · 윙스팬 ${cm(p.ws)}cm` : ''}</div>${pv ? `<div class="row wrap mt-2">${C.chip(esc(pv.style))}${pv.traits.map(t => `<span class="${['chip', t.tone].filter(Boolean).join(' ')}" title="${esc(G.PlayerProfile.SRC[t.src])}">${esc(t.label)}</span>`).join('')}</div>` : ''}</div>
         <div class="pc-k"><span><i>우리 보드</i><b>${rank}위</b></span><span><i>언론</i><b>${mrank}위</b></span><span><i>관측 OVR</i><b>${UI.ovrCell(p)}</b></span></div></div>
       <div class="pc-pot"><span class="note">잠재력 추정 ${pr.lo}–${pr.hi} (중심 ${pr.est}) · 신뢰도 ${esc(r.confidence)}</span>${potBar(pr)}</div>
       <div class="pc-row"><span class="note">컴바인</span>${UI.combineCell ? UI.combineCell(p) : ''}</div>
