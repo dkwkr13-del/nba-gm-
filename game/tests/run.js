@@ -3121,6 +3121,57 @@ test('Coach promise kept (v0.82, N08): a real trade that brings a rotation-level
   return `${done.name} acquired → promise kept (${pr.settled.note})`;
 });
 
+test('Player sit-down & promise ledger (v0.83, N07/N08): minutes and extension promises are checked by the engine, broken ones leak to the press and count against us with agents', () => {
+  const w = newWorld('pc', 'NYK'), u = w.userTid, Tk = G.Talk;
+  startSeason(w); G.Game.advance(w, { days: 5 });
+  const ros = Object.values(w.players).filter(p => p.tid === u && p.contract && p.contract.type !== 'twoway');
+  const last = ros.find(p => p.contract.end === w.season && !p.extension), bench = ros.filter(p => p !== last).sort((a, b) => G.Players.ovrOf(a.attrs) - G.Players.ovrOf(b.attrs))[0];
+  assert(last, 'no expiring player on the roster');
+  // a: extension promise, then nothing → broken at season end; mood falls, agent relation falls, leak article, record counts it
+  const c = Tk.playerChat(w, last.id); assert(c.ok, c.error);
+  const o = Tk.options(w, c.talk).map(x => x.key); assert(o.includes('extend') && o.includes('minutes') && o.includes('bye'), 'chat moves: ' + o);
+  const r = Tk.parse(w, c.talk.id, '시즌 끝나기 전에 연장 계약 제안할게'); assert(r.understood, 'typed extension line not understood');
+  Tk.say(w, c.talk.id, 'bye'); assert(c.talk.status === 'closed', 'chat did not close');
+  assert(!Tk.playerChat(w, last.id).ok, 'cooldown not enforced (N07)');
+  const pr = Tk.promises(w).find(x => x.to === 'player' && x.pid === last.id); assert(pr && pr.status === 'open', 'extension promise not stored');
+  // b: minutes promise to a bench player → People checks it after 20 days
+  const d = Tk.playerChat(w, bench.id); assert(d.ok, d.error); Tk.say(w, d.talk.id, 'minutes'); Tk.say(w, d.talk.id, 'bye');
+  const role = bench.promises.find(x => x.talk === d.talk.id); assert(role && role.status === 'open', 'role promise not stored on the player');
+  const L0 = Tk.ledgerAll(w); assert(L0.some(x => x.src === 'talk' && x.kind === 'extend') && L0.some(x => x.src === 'role' && x.pid === bench.id), 'ledger misses a promise');
+  G.Game.advance(w, { days: 25 }); assert(role.status !== 'open', 'role promise not checked after 20 days');
+  const media0 = w.gm.media == null ? 50 : w.gm.media, arts0 = (w.press && w.press.articles.length) || 0, agent0 = w.teams[u].relations['agent:' + last.id] || 0;
+  let guard = 0; while (w.phase === 'regular' && guard++ < 40) G.Game.advance(w, { days: 7 });
+  while (pr.status === 'open' && guard++ < 80) G.Game.advance(w, { days: 7 });
+  if (last.tid !== u) { assert(pr.status === 'void', 'traded player promise should be void'); return 'player left — promise void'; }
+  assert(pr.status === 'broken' && pr.settled.note === '제안하지 않음', `extension promise ${pr.status} ${pr.settled && pr.settled.note}`);
+  assert((w.teams[u].relations['agent:' + last.id] || 0) < agent0, 'agent relation unchanged');
+  assert(w.press.articles.length > arts0 && w.press.articles.some(a => /연장 제안하겠다던 약속/.test(a.headline)), 'no leak article');
+  assert((w.gm.media == null ? 50 : w.gm.media) <= media0, 'media standing did not fall');
+  assert(G.Press.credibility(w).broken >= 1, 'agents do not see the broken promise');
+  // N08: the next sit-down (new season) opens with it
+  const st = Tk.record(w);
+  return `extension promise → ${pr.status} (${pr.settled.note}); role promise → ${role.status}; record kept ${st.kept} / broken ${st.broken}`;
+});
+
+test('Extension promise kept by an offer (v0.83): a valid extension offer — even a refused one — keeps the promise', () => {
+  const w = newWorld('pk', 'NYK'), u = w.userTid, Tk = G.Talk;
+  startSeason(w); G.Game.advance(w, { days: 5 });
+  const last = Object.values(w.players).find(p => p.tid === u && p.contract && p.contract.type !== 'twoway' && p.contract.end === w.season && !p.extension);
+  const c = Tk.playerChat(w, last.id); Tk.say(w, c.talk.id, 'extend'); Tk.say(w, c.talk.id, 'bye');
+  const pr = Tk.promises(w).find(x => x.pid === last.id);
+  const cur = G.CBA.salaryIn(last.contract, w.season), res = G.FA.offerExtension(w, u, last.id, Math.round(cur * 1.05), 2);
+  assert(last.extOffered === w.season, 'offer not recorded: ' + JSON.stringify(res.errors || ''));
+  const m0 = last.mood.promise;
+  let guard = 0; while (pr.status === 'open' && guard++ < 80) G.Game.advance(w, { days: 7 });
+  if (last.tid !== u) return 'player left — promise void';
+  assert(pr.status === 'kept', `promise ${pr.status} (${pr.settled && pr.settled.note})`);
+  // N08: the next sit-down opens with the kept promise
+  w.gm.talkLast = {};
+  const d = Tk.playerChat(w, last.id); assert(d.ok, d.error);
+  assert(/약속대로/.test(d.talk.lines[0].text), 'the player did not bring the kept promise up: ' + d.talk.lines[0].text);
+  return `offer ${res.ok ? 'accepted' : 'refused'} → promise kept (${pr.settled.note}); mood ${m0.toFixed(1)} → recalled`;
+});
+
 test('Design system lint (v0.80): tokens are the only source of colour; light/dark define the same tokens; every var() used is defined; no static inline styles in views; scale ratchets', () => {
   const fs = require('fs'), path = require('path'), R = p => path.join(__dirname, '..', p);
   const T = require(R('ui/design/tokens.js'));

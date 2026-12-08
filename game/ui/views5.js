@@ -162,7 +162,7 @@
   UI.coachContract = w => {
     const k = G.Bench.contract(w), yl = G.Bench.yearsLeft(w), b = G.Bench.box(w), tried = b.extTried === w.season;
     return `<div class="kpis"><div class="kpi"><div class="k">연봉</div><div class="v">${G.util.fmtM(k.salary)}</div><div class="note">${k.salary > 4e6 ? `운영비 초과분 ${G.util.fmtM(k.salary - 4e6)}/시즌` : '기본 운영비 안'}</div></div><div class="kpi"><div class="k">계약</div><div class="v">${G.util.seasonLabel(k.exp)}까지</div><div class="note">남은 ${yl}시즌</div></div><div class="kpi"><div class="k">경질 위약금</div><div class="v">${G.util.fmtM(G.Bench.buyout(w))}</div><div class="note">잔여 연봉의 75%</div></div></div>
-      <div class="row">${yl <= 2 ? `${C.btn(`3년 연장 제안${tried ? ' (이번 시즌 완료)' : ` · 수락 가능성 ${Math.round(G.Bench.extendChance(w) * 100)}%`}`, 'coach-extend', {}, { disabled: tried })}` : '<span class="note">연장 협상은 계약이 2시즌 이하 남았을 때 가능합니다.</span>'}</div>`;
+      <div class="row">${yl <= 2 ? `${C.btn(`3년 연장 제안${tried ? ' (이번 시즌 완료)' : ` · 수락 전망 ${G.Bench.chanceWord(G.Bench.extendChance(w))}${UI.truth() ? ` [${Math.round(G.Bench.extendChance(w) * 100)}%]` : ''}`}`, 'coach-extend', {}, { disabled: tried })}` : '<span class="note">연장 협상은 계약이 2시즌 이하 남았을 때 가능합니다.</span>'}</div>`;
   };
 
   // ---------------- Home dashboard blocks

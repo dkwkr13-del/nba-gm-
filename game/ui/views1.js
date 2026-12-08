@@ -379,6 +379,7 @@
       </div>
       ${truth ? '<div class="callout warn">디버그 모드: 내부 진실 데이터를 표시 중입니다(일반 게임 화면과 분리).</div>' : ''}
       <div class="row">${mine ? `${C.btn(`트레이드 블록`, 'to-trade', { id: `${p.id}` })}${c && c.end === w.season && !p.extension && w.phase === 'regular' ? `${C.btn(`연장 협상`, 'ext-open', { id: `${p.id}` })}` : ''}${c && (c.options || []).some(o => o.kind === 'TO' && o.season === w.season + 1 && !o.decided) ? `${C.btn(`${p.userDeclineTO === w.season + 1 ? '팀 옵션 행사로 되돌리기' : '다음 시즌 팀 옵션 거부 예약'}`, 'decline-to', { id: `${p.id}` })}` : ''}` : ''}${p.tid && !mine ? `${C.btn(`트레이드 문의`, 'to-trade', { id: `${p.id}` }, { variant: 'pri' })}` : ''}${fa ? `${C.btn(`FA 제안`, 'fa-open', { id: `${p.id}` }, { variant: 'pri' })}` : ''}${!S.compare.includes(p.id) ? `${C.btn(`비교에 추가`, 'cmp-add', { id: `${p.id}` })}` : ''}</div>
+      ${UI.playerTalkRow ? UI.playerTalkRow(w, p) : ''}
       ${S.ext && S.ext.pid === p.id ? extForm(w, p) : ''}
       ${strengths.length ? `<div class="row sw"><span class="note">강점</span>${strengths.map(([k, v]) => `${C.chip(`${G.Players.ATTR_KO[k]} ${v}`, 'good')}`).join('')}<span class="note">약점</span>${weaknesses.map(([k, v]) => `${C.chip(`${G.Players.ATTR_KO[k]} ${v}`, 'bad')}`).join('')}</div>` : ''}
       ${p.statBasis || p.tend ? `<details class="basis"><summary>능력치 산정 근거 · 플레이 성향</summary>` : ''}

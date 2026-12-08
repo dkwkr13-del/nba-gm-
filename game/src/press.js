@@ -36,9 +36,10 @@
   // ---- credibility & FA (v0.34): agents read the papers. Media standing, fan mood and the GM's pledge record shift what
   // free agents think of an offer from us (utility units; a typical offer gap is 0.02–0.08).
   function credibility(w) {
-    const P = w.press; if (!P) return { kept: 0, broken: 0 };
+    const P = w.press || { pledges: [] };
     const recent = P.pledges.filter(p => p.season >= w.season - 1);
-    return { kept: recent.filter(p => p.status === 'kept').length, broken: recent.filter(p => p.status === 'broken').length };
+    const t = G.Talk && G.Talk.record ? G.Talk.record(w) : { kept: 0, broken: 0 }; // v0.83: promises made in meetings count too
+    return { kept: recent.filter(p => p.status === 'kept').length + t.kept, broken: recent.filter(p => p.status === 'broken').length + t.broken };
   }
   function faFactor(w, p, tid) {
     if (tid !== w.userTid) return { v: 0, parts: [] };

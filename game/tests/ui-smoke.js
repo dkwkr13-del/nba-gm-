@@ -87,6 +87,16 @@ const path = require('path');
     await nav('log'); const h = await mainText(); if (!/대화 기록/.test(h) || !/감독 면담/.test(h) || !/구단주 보고/.test(h)) throw new Error('history missing');
     return 'coach typed line understood; both meetings in 대화 기록';
   });
+  await step('player sit-down from the player card (v0.83): promise extra minutes, see it in the promise ledger', async () => {
+    await nav('roster'); await page.click('td.name [data-a="player"]'); await page.waitForSelector('.modal');
+    const b = await page.$('.modal [data-a="talk-chat"]'); if (!b) throw new Error('no 면담 button on our player card');
+    await b.click(); await page.waitForSelector('.modal [data-a="talk-say"]');
+    await page.fill('#talkIn', '출전 기회를 더 줄게'); await page.press('#talkIn', 'Enter'); await page.waitForTimeout(100);
+    const t = await page.$eval('.modal', e => e.innerText); if (!/출전 시간 확대를 약속했다/.test(t)) throw new Error('typed minutes promise not understood');
+    await page.keyboard.press('Escape'); await nav('log'); const h = await mainText();
+    if (!/약속 장부/.test(h) || !/출전 시간 확대/.test(h)) throw new Error('promise not in the ledger');
+    return 'minutes promise typed, ledger shows it';
+  });
   await step('trade stories tab (v0.76)', async () => {
     await nav('press'); const b = await page.$('[data-a="press-tab"][data-v="trades"]'); if (!b) throw new Error('no 트레이드 스토리 tab');
     await b.click(); const t = await mainText(); if (!/트레이드 스토리/.test(t)) throw new Error('tab did not render');
@@ -124,7 +134,7 @@ const path = require('path');
     return line[0];
   });
   await step('information boundary (v0.79): no internal relationship/trust/morale numbers or odds in normal play', async () => {
-    const LEAK = [/관계\s?[+−-]?\d/, /신뢰도?\s?[+−-]?\d/, /기분 지수/, /기분\s?[+−-]?\d/, /\d+(\.\d+)?%\s?(확률|로 거부)/, /수락 확률/, /평가\s?[+−-]0\.\d/];
+    const LEAK = [/관계\s?[+−-]?\d/, /신뢰도?\s?[+−-]?\d/, /기분 지수/, /기분\s?[+−-]?\d/, /\d+(\.\d+)?%\s?(확률|로 거부)/, /수락 확률/, /가능성\s?\d+%/, /평가\s?[+−-]0\.\d/];
     const hits = [], views = [...new Set(await page.$$eval('nav.side [data-a="nav"]', els => els.map(e => e.dataset.v)))];
     const check = (where, t) => { for (const re of LEAK) { const m = t.match(re); if (m) hits.push(`${where}: "${t.slice(Math.max(0, m.index - 20), m.index + 25).replace(/\n/g, ' ')}"`); } };
     for (const v of views) { await nav(v); check(v, await mainText()); }

@@ -76,8 +76,8 @@
     const lines = s.lines.map(l => l.who === 'sys' ? `<p class="note ta-c">${esc(l.text)}${UI.truth() && l.dbg ? ` ${C.chip(`${esc(l.dbg)}`)}` : ''}</p>` : l.who === 'me' ? `<div class="bubble a"><div><div class="note">단장${l.interp ? ` · 직접 입력 → "${esc(l.interp)}"로 이해함` : ''}</div>${esc(l.text)}</div></div>` : `<div class="bubble q">${l.by ? UI.person('by-' + l.by, { kind: 'staff', size: 30 }) : them}<div><div class="note">${esc(l.by || s.who)}</div>${esc(l.text)}</div></div>`);
     // effect chips sit under the reply they produced
     let out = '', lastEff = null;
-    s.lines.forEach((l, i) => { out += lines[i]; if (l.who === 'me' && l.eff) lastEff = UI.effText(l.eff) + (UI.truth() && l.effDbg ? ` [${l.effDbg}]` : ''); if (l.who !== 'me' && lastEff && (i === s.lines.length - 1 || s.lines[i + 1].who === 'me' || s.lines[i + 1].who === 'sys')) { out += `<div class="eff ta-r">${C.chip(`${esc(lastEff)}`, /결렬|들킴|반발|불쾌|굳었|불을|믿지|식었/.test(lastEff) ? 'bad' : /받아들|물러|좋았|통했|끄덕|수긍|풀렸|추가:|기다려/.test(lastEff) ? 'good' : '')}</div>`; lastEff = null; } });
-    const opts = G.Talk.options(w, s), left = s.kind === 'player' ? G.Talk.PM.moves - s.used.length : G.Talk.MAX_MOVES - s.used.length;
+    s.lines.forEach((l, i) => { out += lines[i]; if (l.who === 'me' && l.eff) lastEff = UI.effText(l.eff) + (UI.truth() && l.effDbg ? ` [${l.effDbg}]` : ''); if (l.who !== 'me' && lastEff && (i === s.lines.length - 1 || s.lines[i + 1].who === 'me' || s.lines[i + 1].who === 'sys')) { out += `<div class="eff ta-r">${C.chip(`${esc(lastEff)}`, /결렬|들킴|반발|불쾌|굳었|불을|믿지|식었/.test(lastEff) ? 'bad' : /받아들|물러|좋았|통했|끄덕|수긍|풀렸|추가:|기다려|약속했다/.test(lastEff) ? 'good' : '')}</div>`; lastEff = null; } });
+    const opts = G.Talk.options(w, s), left = s.kind === 'player' && !s.chat ? G.Talk.PM.moves - s.used.length : G.Talk.MAX_MOVES - s.used.length;
     return `<h2>${esc(s.title)}</h2><section class="panel interview">${out}
       ${opts.length ? `<div class="note">${left > 0 ? `남은 발언 ${left}번 · ` : ''}상대의 반응은 말투와 태도로만 드러납니다</div><div class="answers">${opts.map(o => `<button class="answer" data-a="talk-say" data-id="${s.id}" data-k="${o.key}">${o.end ? C.chip('결론', 'acc') : ''}<span class="aq">"${esc(o.label)}"</span><span class="eff"><span class="note">${esc(UI.effText(o.hint))}</span></span></button>`).join('')}</div>
       <div class="row gap-3 mt-4"><input class="grow" id="talkIn" maxlength="200" placeholder="직접 말하기 (예: ${{ player: '무슨 일인지 말해 봐', agent: '선수가 제일 원하는 게 뭡니까', coach: '로테이션 구상을 듣고 싶어요', owner: '올해 기대치가 궁금합니다' }[s.kind] || '원하는 게 뭡니까'})">${C.btn(`말하기`, 'talk-type', { id: `${s.id}` })}</div>
@@ -85,28 +85,37 @@
       </section><div class="row"><span class="spacer"></span>${C.btn(`닫기`, 'close-modal')}</div>`;
   }
   // ---------------- v0.82: coach / owner meetings, promises, talk history
-  const PST = { open: ['지켜보는 중', 'warn'], kept: ['지킴', 'good'], broken: ['어김', 'bad'] };
+  const PST = { open: ['지켜보는 중', 'warn'], kept: ['지킴', 'good'], broken: ['어김', 'bad'], void: ['무효', ''] };
+  const SRC_KO = { talk: '면담', role: '면담·장면', press: '인터뷰' };
   const TALK_KIND = { trade: '단장 통화', offer: '제안 통화', agent: '에이전트', player: '선수 면담', coach: '감독 면담', owner: '구단주 보고' };
   const dateOf = (w, season, day) => `${seasonLabel(season)} ${day >= 0 && season === w.season ? G.Season.dateOf(w, day).slice(5) : day >= 0 ? 'D' + day : '오프'}`;
   function promiseRows(w, list) {
-    return list.length ? `<div class="tw"><table><thead><tr><th>상대</th><th>약속</th><th>한 날</th><th>결과</th><th>내용</th></tr></thead><tbody>${list.slice().reverse().map(x => `<tr><td>${x.to === 'coach' ? '감독' : '구단주'}</td><td>${esc(x.text)}</td><td>${dateOf(w, x.season, x.day)}</td><td>${C.chip(PST[x.status][0], PST[x.status][1])}</td><td class="note">${esc(x.settled ? x.settled.note : x.due === 'season-end' ? '시즌 종료 때 평가' : '트레이드 마감 때 평가')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">아직 한 약속이 없습니다.</p>';
+    // rows from G.Talk.ledgerAll (v0.83): meetings, role promises and press pledges in one list
+    return list.length ? `<div class="tw"><table><thead><tr><th>상대</th><th>약속</th><th>한 날</th><th>결과</th><th>내용</th></tr></thead><tbody>${list.slice().reverse().map(x => `<tr><td>${esc(x.to)}<div class="note">${SRC_KO[x.src] || ''}</div></td><td>${esc(x.text)}</td><td>${dateOf(w, x.season, x.day)}</td><td>${C.chip((PST[x.status] || [x.status])[0], (PST[x.status] || [])[1])}</td><td class="note">${esc(x.note || '')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">아직 한 약속이 없습니다.</p>';
   }
   UI.meetingPanel = (w, kind) => {
-    const st = G.Talk.talkStatus(w), cd = st[kind], mine = st.promises.filter(x => x.to === kind), open = mine.filter(x => x.status === 'open');
-    const who = kind === 'coach' ? '감독' : '구단주';
+    const st = G.Talk.talkStatus(w), cd = st[kind], who = kind === 'coach' ? '감독' : '구단주';
+    const open = G.Talk.ledgerAll(w).filter(x => x.src === 'talk' && x.to === who && x.status === 'open');
     const btn = cd ? `<span class="note">${cd}일 뒤 다시 만날 수 있습니다</span>` : C.btn(kind === 'coach' ? '🗣 감독과 면담' : '🗣 구단주에게 보고', 'talk-' + kind, {}, { size: 'sm', variant: 'pri' });
     return C.panel(`${who}와의 대화`, `<p class="note">한 달에 한 번 만날 수 있습니다. 한 약속은 엔진이 기한에 확인하고, 다음 만남에서 상대가 기억합니다.</p>${open.length ? promiseRows(w, open) : ''}`, { tools: btn });
   };
   UI.talkHistory = w => {
     const talks = G.Talk.box(w).slice().reverse();
     return C.panel(`대화 기록`, `<div class="tw maxh-420"><table><tbody>${talks.map(s => `<tr><td>${dateOf(w, s.season, s.day)}</td><td>${C.chip(TALK_KIND[s.kind] || s.kind)}</td><td>${esc(s.title)}</td><td class="note">${s.status === 'open' ? '진행 중' : esc({ agreed: '합의', ended: '종료', walked: '결렬', counter: '요구안 검토', noted: '반영', expired: '시간 초과' }[s.outcome] || s.outcome || '')}</td><td>${C.btn('보기', 'talk-view', { id: s.id }, { size: 'sm' })}</td></tr>`).join('') || '<tr><td class="note">대화 기록 없음</td></tr>'}</tbody></table></div>`, { note: '최근 40건' })
-      + C.panel(`약속`, promiseRows(w, G.Talk.promises(w)), { note: '감독·구단주에게 한 약속과 결과' });
+      + C.panel(`약속 장부`, promiseRows(w, G.Talk.ledgerAll(w)), { note: '감독·구단주·선수·언론에게 한 약속과 결과 (최근 3시즌)' });
+  };
+  // player card (v0.83): sit-down button + this player's promises
+  UI.playerTalkRow = (w, p) => {
+    if (!G.Talk || !G.Talk.playerChat || p.tid !== w.userTid || (p.contract && p.contract.type === 'twoway')) return '';
+    const cd = G.Talk.talkStatus(w, p.id).player, mine = G.Talk.ledgerAll(w).filter(x => x.pid === p.id && x.season >= w.season - 1);
+    return `<div class="row mt-3">${cd ? `<span class="note">면담은 ${cd}일 뒤 다시 할 수 있습니다</span>` : C.btn('🗣 면담', 'talk-chat', { id: p.id }, { size: 'sm' })}${mine.map(x => C.chip(`${esc(x.text.replace(p.name + '에게 ', '').replace(p.name + ' ', ''))} · ${(PST[x.status] || [x.status])[0]}`, (PST[x.status] || [])[1])).join('')}</div>`;
   };
   UI.talkView = talkView;
   const showTalk = id => { S.modal = () => talkView(W(), id); UI.render(); };
   UI.on('talk-trade', d => { const w = W(); const r = G.Talk.tradeCall(w, d.id); if (!r.ok) return UI.toast(`<span class="err">${esc(r.error)}</span>`); showTalk(r.talk.id); });
   UI.on('talk-offer', d => { const w = W(); const r = G.Talk.offerCall(w, d.id); if (!r.ok) return UI.toast(`<span class="err">${esc(r.error)}</span>`); showTalk(r.talk.id); });
   UI.on('talk-player', d => { const w = W(); const r = G.Talk.playerTalk(w, d.id); if (!r.ok) return UI.toast(`<span class="err">${esc(r.error)}</span>`); showTalk(r.talk.id); });
+  UI.on('talk-chat', d => { const r = G.Talk.playerChat(W(), d.id); if (!r.ok) return UI.toast(`<span class="err">${esc(r.error)}</span>`); showTalk(r.talk.id); });
   UI.on('talk-coach', () => { const r = G.Talk.coachTalk(W()); if (!r.ok) return UI.toast(`<span class="err">${esc(r.error)}</span>`); showTalk(r.talk.id); });
   UI.on('talk-owner', () => { const r = G.Talk.ownerTalk(W()); if (!r.ok) return UI.toast(`<span class="err">${esc(r.error)}</span>`); showTalk(r.talk.id); });
   UI.on('talk-view', d => showTalk(d.id));

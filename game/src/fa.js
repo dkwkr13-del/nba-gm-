@@ -526,6 +526,7 @@
     if (first > mxf.max + 1) errors.push(`최대 연봉 초과 (${mxf.tag} ${fmtM(mxf.max)}).`);
     if (years < 1 || years > (p.contract.type === 'rookie' ? 5 : 4)) errors.push('연장 기간 범위 오류.');
     if (errors.length) return { ok: false, errors };
+    if (tid === world.userTid) p.extOffered = world.season; // a valid offer keeps a promise to offer one (Talk, v0.83)
     const salaries = CBA.buildSalaries(first, years, 0.08);
     const o = { tid, pid, salaries, years, startSeason: start, type: 'vet' };
     const u = utility(world, p, o);

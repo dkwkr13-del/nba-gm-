@@ -159,12 +159,15 @@
     G.util.news(world, `${world.teams[world.userTid].name}, ${c.name} 감독과 3년 연장 (연 ${G.util.fmtM(k.salary)})`, { teams: [world.userTid], tag: 'staff' });
     return { ok: true, p, salary: k.salary, exp: k.exp };
   }
+  // v0.83: the player-facing text says how it looks, not the internal number (debug mode shows the number)
+  const chanceWord = v => v >= 0.7 ? '긍정적' : v >= 0.45 ? '반반' : v >= 0.25 ? '회의적' : '어려움';
+  const relWord = v => v >= 70 ? '굳건함' : v >= 50 ? '원만함' : v >= 35 ? '삐걱거림' : '갈등';
   // Offseason: a contract that ran out this season asks for a decision.
   function offseason(world) {
     const c = coachOf(world); if (!c || world.gm.fired) return;
     const k = contract(world); if (k.exp > world.season || !G.Mail) return;
     G.Mail.send(world, { cat: 'staff', from: { name: c.name, role: '감독', tid: world.userTid }, subject: '제 계약이 이번 시즌으로 끝납니다', replyKind: 'coach-expiring', expires: { season: world.season, phase: 'draft' }, defaultKey: 'A',
-      body: [`단장님, 제 계약이 이번 시즌으로 만료됩니다. 통산 ${c.record.w}승 ${c.record.l}패로 이 팀을 맡아 왔습니다.`, `계속 함께할지 정해 주시죠. (관계 ${Math.round(box(world).rel)} · 수락 가능성 ${Math.round(extendChance(world) * 100)}%)`],
+      body: [`단장님, 제 계약이 이번 시즌으로 만료됩니다. 통산 ${c.record.w}승 ${c.record.l}패로 이 팀을 맡아 왔습니다.`, `계속 함께할지 정해 주시죠. (분위기: ${relWord(box(world).rel)} · 연장 수락 전망: ${chanceWord(extendChance(world))})`],
       replies: [{ key: 'A', label: '3년 연장을 제안한다', effect: `수락 시 연봉 약 ${G.util.fmtM(Math.max(k.salary * 1.04, askSalary(c)))}, 거절하면 감독이 떠남` }, { key: 'B', label: '계약을 끝내고 새 감독을 찾는다', effect: '위약금 없음, 감독 공석' }] });
   }
   function expiringReply(world, m, key, auto) {
@@ -178,5 +181,5 @@
     return `${c.name} 감독과 결별했습니다. 감독·전술 화면에서 새 감독을 선임하세요.`;
   }
 
-  G.Bench = { box, afterLive, reply, chemMod, seasonEnd, repPart, tolerance, label, START, refuseChance, liveOrder, contract, yearsLeft, buyout, staffCost, fire, extend, extendChance, offseason, expiringReply, askSalary, ensureCoach };
+  G.Bench = { chanceWord, relWord, box, afterLive, reply, chemMod, seasonEnd, repPart, tolerance, label, START, refuseChance, liveOrder, contract, yearsLeft, buyout, staffCost, fire, extend, extendChance, offseason, expiringReply, askSalary, ensureCoach };
 })(globalThis.NBAGM = globalThis.NBAGM || {});

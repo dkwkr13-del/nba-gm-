@@ -69,6 +69,11 @@ const HTML = 'file://' + path.resolve(process.env.SNAP_HTML || path.join(__dirna
   await page.click('nav.side [data-a="nav"][data-v="owner"]'); await page.click('main [data-a="talk-owner"]'); await page.waitForSelector('.modal');
   await page.evaluate(() => { const G = globalThis.NBAGM, w = G.UI.world(), s = G.Talk.box(w).slice(-1)[0]; G.Talk.say(w, s.id, 'goals'); G.Talk.say(w, s.id, 'budget'); G.UI.render(); });
   await grab('modal-owner-talk', '.modal'); await page.keyboard.press('Escape');
+  if (await page.evaluate(() => !!globalThis.NBAGM.Talk.playerChat)) { // v0.83: sit-down with one of our players
+    await page.evaluate(() => { const G = globalThis.NBAGM, w = G.UI.world(), p = w.teamRoster[w.userTid].map(id => w.players[id]).filter(x => x.contract && x.contract.type !== 'twoway')[1];
+      const r = G.Talk.playerChat(w, p.id); if (!r.ok) throw new Error(r.error); G.Talk.say(w, r.talk.id, 'listen'); G.Talk.say(w, r.talk.id, 'minutes'); G.UI.S.modal = () => G.UI.talkView(w, r.talk.id); G.UI.render(); });
+    await page.waitForSelector('.modal'); await grab('modal-player-chat', '.modal'); await page.keyboard.press('Escape');
+  }
   await page.click('nav.side [data-a="nav"][data-v="log"]'); await grab('log-after-talks', 'main');
   }
   await modal('modal-share-text', () => { const U = globalThis.NBAGM.UI; U.S.modal = () => `<div class="mh"><div><h2>리그 요약</h2></div></div>`; U.render(); });
