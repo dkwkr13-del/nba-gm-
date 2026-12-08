@@ -3172,6 +3172,26 @@ test('Extension promise kept by an offer (v0.83): a valid extension offer — ev
   return `offer ${res.ok ? 'accepted' : 'refused'} → promise kept (${pr.settled.note}); mood ${m0.toFixed(1)} → recalled`;
 });
 
+test('Information boundary in mail (v0.84): a full season and offseason of letters, inbox lines and reply results show no internal relation/trust/mood numbers or odds once guarded', () => {
+  const w = newWorld('mb', 'NYK'); startSeason(w);
+  // play like a GM: one meeting of each kind, a role promise, then let every letter fall to its default reply
+  const Tk = G.Talk; const c = Tk.coachTalk(w); if (c.ok) { Tk.say(w, c.talk.id, 'promise'); Tk.say(w, c.talk.id, 'bye'); }
+  const o = Tk.ownerTalk(w); if (o.ok) { Tk.say(w, o.talk.id, 'promise'); Tk.say(w, o.talk.id, 'bye'); }
+  const s0 = w.season; let guard = 0;
+  while (w.season === s0 && guard++ < 400) G.Game.advance(w, { days: 7 });
+  const texts = [];
+  for (const m of (w.mail ? w.mail.items : [])) {
+    texts.push(['mail subject', m.subject], ...(m.body || []).map(b => ['mail body · ' + m.subject, b]));
+    if (m.replied) texts.push(['reply result · ' + m.subject, m.replied.result]);
+    for (const r of (m.replies || [])) texts.push(['reply effect · ' + m.subject, G.Text.effText(r.effect)]);
+  }
+  for (const i of w.inbox) texts.push(['inbox', i.text]);
+  const hits = [];
+  for (const [where, raw] of texts) { const t = G.Text.scrub(raw); for (const re of G.Text.LEAK) { const m = t.match(re); if (m) { hits.push(`${where}: "${t.slice(Math.max(0, m.index - 25), m.index + 25)}"`); break; } } }
+  assert(!hits.length, `${hits.length} leaks: ` + [...new Set(hits)].slice(0, 8).join(' | '));
+  return `${texts.length} lines checked (${w.mail.items.length} letters, ${w.inbox.length} inbox lines) — clean`;
+});
+
 test('Design system lint (v0.80): tokens are the only source of colour; light/dark define the same tokens; every var() used is defined; no static inline styles in views; scale ratchets', () => {
   const fs = require('fs'), path = require('path'), R = p => path.join(__dirname, '..', p);
   const T = require(R('ui/design/tokens.js'));

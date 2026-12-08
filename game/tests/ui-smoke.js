@@ -134,7 +134,7 @@ const path = require('path');
     return line[0];
   });
   await step('information boundary (v0.79): no internal relationship/trust/morale numbers or odds in normal play', async () => {
-    const LEAK = [/관계\s?[+−-]?\d/, /신뢰도?\s?[+−-]?\d/, /기분 지수/, /기분\s?[+−-]?\d/, /\d+(\.\d+)?%\s?(확률|로 거부)/, /수락 확률/, /가능성\s?\d+%/, /평가\s?[+−-]0\.\d/];
+    const LEAK = [/관계\s?[+−-]?\d/, /신뢰도?\s?[+−-]?\d/, /신뢰는\s?[+−-]?\d/, /기분 지수/, /기분\s?[+−-]?\d/, /\d+(\.\d+)?%\s?(확률|로 거부)/, /수락 확률/, /가능성\s?\d+%/, /평가\s?[+−-]0\.\d/];
     const hits = [], views = [...new Set(await page.$$eval('nav.side [data-a="nav"]', els => els.map(e => e.dataset.v)))];
     const check = (where, t) => { for (const re of LEAK) { const m = t.match(re); if (m) hits.push(`${where}: "${t.slice(Math.max(0, m.index - 20), m.index + 25).replace(/\n/g, ' ')}"`); } };
     for (const v of views) { await nav(v); check(v, await mainText()); }

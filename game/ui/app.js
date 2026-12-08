@@ -30,33 +30,14 @@
   // v0.79 information boundary (master §0.2/F.3): internal scores (relationships, morale, trust, effect sizes, odds) are
   // shown as observable attitudes in normal play; the numbers appear only in the existing truth/debug mode.
   UI.truth = () => !!(W && W.settings && W.settings.debugTruth);
-  const TONES = {
-    rel: [[2, '각별함'], [0.8, '우호적'], [-0.8, '무난함'], [-2, '서먹함'], [-Infinity, '냉랭함']],
-    morale: [[72, '밝음'], [50, '보통'], [35, '불만'], [-Infinity, '심각한 불만']],
-    trust: [[70, '두터운 신뢰'], [50, '지켜보는 중'], [35, '의구심'], [-Infinity, '불신']],
-    media: [[65, '우호적'], [45, '중립'], [30, '비판적'], [-Infinity, '적대적']],
-    coach: [[70, '굳건함'], [50, '원만함'], [35, '삐걱거림'], [-Infinity, '갈등']],
-  };
-  UI.toneWord = (kind, v) => (TONES[kind].find(([x]) => v >= x) || [0, '—'])[1];
+  const TONES = G.Text.TONES; // v0.84: one source with the engine's text guard
+  UI.toneWord = G.Text.toneWord;
   UI.tone = (kind, v) => { const w = UI.toneWord(kind, v); return UI.truth() ? `${w} (${typeof v === 'number' ? (Math.abs(v) < 10 && kind === 'rel' ? (v >= 0 ? '+' : '') + v.toFixed(1) : Math.round(v)) : v})` : w; };
   // effect/odds text: in normal play drop the parts that state a hidden magnitude ("기분 +12", "관계 −1", "60%"); costs in
   // dollars, dates and plain consequences ("블록 등록", "20일 뒤 점검") stay.
   // stored message text from older versions (and a few engine lines) can carry internal numbers; strip them in normal play
-  UI.scrub = t => {
-    if (!t || UI.truth()) return t || '';
-    return String(t)
-      .replace(/\s*\((?:[^()]*?)(?:신뢰|관계|기분)[^()]*?\d[^()]*\)/g, '')
-      .replace(/(구단주 )?신뢰도? \d+ → \d+/g, '구단주 평가가 갱신됐습니다')
-      .replace(/\s*현재 (구단주 )?신뢰도 \d+\.?/g, '')
-      .replace(/\s*현재 기분 지수 \d+\.?/g, '')
-      .replace(/\s*구단주 신뢰 [+−-]?\d+\.?/g, '')
-      .replace(/언론 관계 (\d+)\/100/g, (m, n) => '언론 관계 ' + UI.toneWord('media', +n));
-  };
-  UI.effText = t => {
-    if (!t || UI.truth()) return t || '';
-    const parts = String(t).split(/\s*[·,]\s*/).filter(x => !/(^|[^$\d])[+−-]\s?\d|\d+(\.\d+)?%|확률/.test(x));
-    return parts.join(' · ');
-  };
+  UI.scrub = t => UI.truth() ? (t || '') : G.Text.scrub(t);
+  UI.effText = t => UI.truth() ? (t || '') : G.Text.effText(t);
   UI.ovrCell = p => {
     if (!p.attrs) return `<span class="band">최고 ${p.peak ? p.peak.ovr : '—'}</span>`;
     if (W.settings.debugTruth) return `<span class="ovr">${G.Scouting.trueOvr(p)}</span> <span class="band">진실</span>`;

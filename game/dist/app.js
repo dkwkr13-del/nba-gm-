@@ -2,7 +2,7 @@
 (function (G) {
   'use strict';
   let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
-  const VERSION = { game: '0.83.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.84.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -96,6 +96,30 @@
   G.rngOf = rngOf; G.syncRng = syncRng;
   G.START_SEASON = 2027; // v0.42: games start before 2026-27 (season label = ending year)
   G.VERSION = VERSION; G.RNG = RNG; G.hash01 = hash01; G.hashNormal = hashNormal;
+  // Player-facing text guard (v0.84; was UI.scrub/UI.effText): in normal play, drop the parts of a stored line that state
+  // a hidden magnitude — relationship, trust, mood numbers and odds. Dollars, dates and plain consequences stay.
+  // Debug mode shows the raw text (the UI decides). Tests use this to check every mail, inbox line and reply result.
+  const TONES = {
+    rel: [[2, '각별함'], [0.8, '우호적'], [-0.8, '무난함'], [-2, '서먹함'], [-Infinity, '냉랭함']],
+    morale: [[72, '밝음'], [50, '보통'], [35, '불만'], [-Infinity, '심각한 불만']],
+    trust: [[70, '두터운 신뢰'], [50, '지켜보는 중'], [35, '의구심'], [-Infinity, '불신']],
+    media: [[65, '우호적'], [45, '중립'], [30, '비판적'], [-Infinity, '적대적']],
+    coach: [[70, '굳건함'], [50, '원만함'], [35, '삐걱거림'], [-Infinity, '갈등']],
+  };
+  const toneWord = (kind, v) => (TONES[kind].find(([x]) => v >= x) || [0, '—'])[1];
+  G.Text = {
+    TONES, toneWord,
+    scrub: t => !t ? '' : String(t)
+      .replace(/\s*\((?:[^()]*?)(?:신뢰|관계|기분)[^()]*?\d[^()]*\)/g, '')
+      .replace(/(구단주 )?신뢰도? \d+ → \d+/g, '구단주 평가가 갱신됐습니다')
+      .replace(/\s*현재 (구단주 )?신뢰도 \d+\.?/g, '')
+      .replace(/\s*현재 기분 지수 \d+\.?/g, '')
+      .replace(/\s*구단주 신뢰 [+−-]?\d+\.?/g, '')
+      .replace(/언론 관계 (\d+)\/100/g, (m, n) => '언론 관계 ' + toneWord('media', +n)),
+    effText: t => !t ? '' : String(t).split(/\s*[·,]\s*/).filter(x => !/(^|[^$\d])[+−-]\s?\d|\d+(\.\d+)?%|확률/.test(x)).join(' · '),
+    // what the information boundary forbids in normal play (the UI smoke test uses the same list)
+    LEAK: [/관계\s?[+−-]?\d/, /신뢰도?\s?[+−-]?\d/, /신뢰는\s?[+−-]?\d/, /기분 지수/, /기분\s?[+−-]?\d/, /\d+(\.\d+)?%\s?(확률|로 거부)/, /수락 확률/, /가능성\s?\d+%/, /평가\s?[+−-]0\.\d/],
+  };
   G.util = { tuning, TUNING_PRESET, clamp, round, sum, avg, deepClone, fmtM, seasonLabel, nextId, ledger, news };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
 
@@ -7279,7 +7303,7 @@
     const good = c.rows[0].grade <= 'B';
     send(world, { cat: 'owner', from: o, subject: `${G.util.seasonLabel(S)} 시즌을 돌아보며`, important: true, body: [
       `${c.st.w}승 ${c.st.l}패, ${c.poText}. 목표는 ${c.goal}승이었소. ${c.champ ? '우승 트로피를 이 도시에 가져다준 것에 감사하오.' : good ? '기대에 걸맞은 시즌이었소.' : '솔직히 실망스러운 결과요.'}`,
-      dTrust != null ? `시즌 시작 때보다 내 신뢰는 ${dTrust >= 0 ? '+' : ''}${dTrust} 변했소(현재 ${Math.round(trust)}).` : `현재 신뢰는 ${Math.round(trust)}이오.`,
+      `${dTrust == null || Math.abs(dTrust) < 3 ? '자네에 대한 내 생각은 시즌 초와 크게 다르지 않소' : dTrust > 0 ? (dTrust >= 10 ? '시즌 초보다 자네를 훨씬 믿게 됐소' : '시즌 초보다 자네를 조금 더 믿게 됐소') : (dTrust <= -10 ? '시즌 초보다 자네에 대한 믿음이 크게 흔들렸소' : '시즌 초보다 자네에 대한 믿음이 조금 줄었소')}. 지금은 ${G.Text.toneWord('trust', trust)} 단계요.`, // v0.84: words, not the trust number
       c.promises ? `올해 나와 한 약속 ${c.promises}건 중 ${c.kept}건을 지켰소.${c.kept < c.promises ? ' 지키지 못한 약속은 기억하고 있소.' : ''}` : '',
       `다음 시즌 목표는 오프시즌이 끝나면 따로 보내겠소.`].filter(Boolean), action: { a: 'nav', v: 'owner', label: '구단주·목표' } });
     const lines = G.History.seasonLines(world, S).filter(x => x.p.tid === u && x.s.gp >= 20).sort((a, b) => b.pg.pts - a.pg.pts);
@@ -11231,33 +11255,14 @@
   // v0.79 information boundary (master §0.2/F.3): internal scores (relationships, morale, trust, effect sizes, odds) are
   // shown as observable attitudes in normal play; the numbers appear only in the existing truth/debug mode.
   UI.truth = () => !!(W && W.settings && W.settings.debugTruth);
-  const TONES = {
-    rel: [[2, '각별함'], [0.8, '우호적'], [-0.8, '무난함'], [-2, '서먹함'], [-Infinity, '냉랭함']],
-    morale: [[72, '밝음'], [50, '보통'], [35, '불만'], [-Infinity, '심각한 불만']],
-    trust: [[70, '두터운 신뢰'], [50, '지켜보는 중'], [35, '의구심'], [-Infinity, '불신']],
-    media: [[65, '우호적'], [45, '중립'], [30, '비판적'], [-Infinity, '적대적']],
-    coach: [[70, '굳건함'], [50, '원만함'], [35, '삐걱거림'], [-Infinity, '갈등']],
-  };
-  UI.toneWord = (kind, v) => (TONES[kind].find(([x]) => v >= x) || [0, '—'])[1];
+  const TONES = G.Text.TONES; // v0.84: one source with the engine's text guard
+  UI.toneWord = G.Text.toneWord;
   UI.tone = (kind, v) => { const w = UI.toneWord(kind, v); return UI.truth() ? `${w} (${typeof v === 'number' ? (Math.abs(v) < 10 && kind === 'rel' ? (v >= 0 ? '+' : '') + v.toFixed(1) : Math.round(v)) : v})` : w; };
   // effect/odds text: in normal play drop the parts that state a hidden magnitude ("기분 +12", "관계 −1", "60%"); costs in
   // dollars, dates and plain consequences ("블록 등록", "20일 뒤 점검") stay.
   // stored message text from older versions (and a few engine lines) can carry internal numbers; strip them in normal play
-  UI.scrub = t => {
-    if (!t || UI.truth()) return t || '';
-    return String(t)
-      .replace(/\s*\((?:[^()]*?)(?:신뢰|관계|기분)[^()]*?\d[^()]*\)/g, '')
-      .replace(/(구단주 )?신뢰도? \d+ → \d+/g, '구단주 평가가 갱신됐습니다')
-      .replace(/\s*현재 (구단주 )?신뢰도 \d+\.?/g, '')
-      .replace(/\s*현재 기분 지수 \d+\.?/g, '')
-      .replace(/\s*구단주 신뢰 [+−-]?\d+\.?/g, '')
-      .replace(/언론 관계 (\d+)\/100/g, (m, n) => '언론 관계 ' + UI.toneWord('media', +n));
-  };
-  UI.effText = t => {
-    if (!t || UI.truth()) return t || '';
-    const parts = String(t).split(/\s*[·,]\s*/).filter(x => !/(^|[^$\d])[+−-]\s?\d|\d+(\.\d+)?%|확률/.test(x));
-    return parts.join(' · ');
-  };
+  UI.scrub = t => UI.truth() ? (t || '') : G.Text.scrub(t);
+  UI.effText = t => UI.truth() ? (t || '') : G.Text.effText(t);
   UI.ovrCell = p => {
     if (!p.attrs) return `<span class="band">최고 ${p.peak ? p.peak.ovr : '—'}</span>`;
     if (W.settings.debugTruth) return `<span class="ovr">${G.Scouting.trueOvr(p)}</span> <span class="band">진실</span>`;
@@ -11709,7 +11714,7 @@
       ${sc.status === 'open' ? `<div class="grid">${sc.options.map(o => `${C.btn(`<b>${o.key}. ${esc(o.label)}</b><br><span class="note">${esc(UI.effText(o.effect))}</span>`, 'scene-choose', { id: `${sc.id}`, k: `${o.key}` }, { cls: 'cell-wrap' })}`).join('')}</div>` : `<p class="ok">선택: ${esc((sc.options.find(o => o.key === sc.choice) || {}).label || '')} — ${esc(sc.result || '')}</p>`}
       <p class="note">장면 대사는 현재 확정된 기록·상태에서만 생성됩니다(생성형 AI 미사용).</p>`;
   }
-  UI.on('scene-choose', d => { const w = W(); const r = G.People.resolveScene(w, d.id, d.k); UI.toast(r.ok ? esc(r.result) : `<span class="err">${esc(r.error)}</span>`); S.modal = () => sceneModal(d.id); UI.render(); });
+  UI.on('scene-choose', d => { const w = W(); const r = G.People.resolveScene(w, d.id, d.k); UI.toast(r.ok ? esc(UI.scrub(r.result)) : `<span class="err">${esc(r.error)}</span>`); S.modal = () => sceneModal(d.id); UI.render(); });
   function levelKo(l) { return { 'under-cap': '캡 이하', 'over-cap': '캡 초과', tax: '사치세 구간', apron1: '1차 에이프런 초과', apron2: '2차 에이프런 초과' }[l] || l; }
   UI.levelKo = levelKo;
   function kindKo(k) { return { injury: '부상', scene: '결정 장면', locker: '라커룸', auction: '영입전', 'trade-offer': '트레이드 제안', 'rfa-match': 'RFA 매칭', 'owner-review': '구단주 평가', draft: '드래프트', 'fa-own': 'FA', fired: '경질', 'fa-verbal': '구두 합의', 'fa-renege': '합의 번복', 'waiver-won': '웨이버', 'waiver-fail': '웨이버', 'buyout-market': '바이아웃', 'buyout-lost': '바이아웃' }[k] || k; }
@@ -12066,7 +12071,7 @@
     const list = vis.slice(0, 150).map(m => `<button class="mrow ${m.read ? '' : 'unread'} ${sel && sel.id === m.id ? 'on' : ''}" data-a="mail-open" data-id="${m.id}"><span class="mdot" aria-hidden="true"></span><span class="mfrom">${esc(m.from.name || '')}${m.star ? ' ★' : ''}</span><span class="msub">${m.replies && !m.replied ? (C.chip('답장', 'warn') + ' ') : ''}${m.important ? '<b>' : ''}${esc(m.subject || '')}${m.important ? '</b>' : ''}</span><span class="mmeta">${C.chip(`${esc(G.Mail.CATS[m.cat] || m.cat)}`)} ${esc(when(m))}</span></button>`).join('');
     const act = sel && sel.action ? (sel.action.a === 'scene' ? ((w.scenes || []).some(s => s.id === sel.action.id && s.status === 'open') ? `${C.btn(`${esc(sel.action.label || '장면 열기')}`, 'scene', { id: `${sel.action.id}` }, { variant: 'pri' })}` : C.chip('처리 완료', 'good')) : sel.action.a === 'player' ? `${C.btn(`${esc(sel.action.label || '선수 카드')}`, 'player', { id: `${sel.action.id}` })}` : `${C.btn(`${esc(sel.action.label || '이동')}`, 'nav', { v: `${sel.action.v}` }, { variant: 'pri' })}`) : '';
     const exp = sel && sel.expires ? (() => { try { return G.Season.dateOf(w, sel.expires.day).slice(5); } catch (e) { return ''; } })() : '';
-    const replyBox = sel && sel.replies ? (sel.replied ? `<div class="callout ${sel.replied.auto ? 'warn' : ''}"><b>${sel.replied.delegated ? `비서 처리(${esc(UI.secretary(w).name)})` : sel.replied.auto ? '무응답 처리' : '보낸 답장'}:</b> ${esc(sel.replied.label)}<br>${esc(sel.replied.result || '')}</div>` : `<div class="replies"><h4>답장${exp ? ` <span class="note">(${esc(exp)}까지, 없으면 "${esc((sel.replies.find(r => r.key === sel.defaultKey) || {}).label || '')}"로 처리)</span>` : ''}</h4>${sel.replies.map(r => `<button class="reply" data-a="mail-reply" data-id="${sel.id}" data-k="${r.key}"><b>${esc(r.label)}</b><span class="note">${esc(UI.effText(r.effect || ''))}</span></button>`).join('')}<div class="delegate">${C.btn(`비서에게 맡기기`, 'mail-delegate', { id: `${sel.id}` }, { size: 'sm' })}${C.btn(`같은 종류는 앞으로도 맡기기`, 'mail-delegate', { id: `${sel.id}`, always: '1' }, { size: 'sm' })}<span class="note">비서는 기본안 "${esc((sel.replies.find(r => r.key === sel.defaultKey) || {}).label || '')}"로 답합니다.</span></div></div>`) : '';
+    const replyBox = sel && sel.replies ? (sel.replied ? `<div class="callout ${sel.replied.auto ? 'warn' : ''}"><b>${sel.replied.delegated ? `비서 처리(${esc(UI.secretary(w).name)})` : sel.replied.auto ? '무응답 처리' : '보낸 답장'}:</b> ${esc(sel.replied.label)}<br>${esc(UI.scrub(sel.replied.result || ''))}</div>` : `<div class="replies"><h4>답장${exp ? ` <span class="note">(${esc(exp)}까지, 없으면 "${esc((sel.replies.find(r => r.key === sel.defaultKey) || {}).label || '')}"로 처리)</span>` : ''}</h4>${sel.replies.map(r => `<button class="reply" data-a="mail-reply" data-id="${sel.id}" data-k="${r.key}"><b>${esc(r.label)}</b><span class="note">${esc(UI.effText(r.effect || ''))}</span></button>`).join('')}<div class="delegate">${C.btn(`비서에게 맡기기`, 'mail-delegate', { id: `${sel.id}` }, { size: 'sm' })}${C.btn(`같은 종류는 앞으로도 맡기기`, 'mail-delegate', { id: `${sel.id}`, always: '1' }, { size: 'sm' })}<span class="note">비서는 기본안 "${esc((sel.replies.find(r => r.key === sel.defaultKey) || {}).label || '')}"로 답합니다.</span></div></div>`) : '';
     const reader = sel ? `<article class="mread"><header class="mread-h">${UI.person((sel.from && (sel.from.pid || sel.from.name)) || sel.id, { kind: sel.cat === 'owner' ? 'owner' : sel.cat === 'media' ? 'media' : sel.cat === 'player' ? 'agent' : 'staff', size: 48 })}<div><h3>${esc(sel.subject || '')}</h3><div class="note">${esc(sel.from.name || '')}${sel.from.role ? ` · ${esc(sel.from.role)}` : ''} · ${esc(G.Mail.CATS[sel.cat] || '')} · ${esc(when(sel))}</div></div></header>${sel.body.map(l => l ? `<p>${esc(UI.scrub(l))}</p>` : '<br>').join('')}${sel.card ? `<div class="tw"><table><thead><tr><th>항목</th><th>등급</th><th>근거</th></tr></thead><tbody>${sel.card.rows.map(r => `<tr><td>${esc(r.k)}</td><td>${C.chip(`${r.grade}`, r.grade === 'A' || r.grade === 'B' ? 'good' : r.grade === 'D' || r.grade === 'F' ? 'bad' : '')}</td><td>${esc(r.detail)}</td></tr>`).join('')}<tr><td><b>종합</b></td><td><b>${sel.card.overall}</b></td><td>평점 ${sel.card.gpa.toFixed(2)}/4.0</td></tr></tbody></table></div>` : ''}${replyBox}<div class="row">${act}${C.btn(`${sel.star ? '별표 해제' : '별표'}`, 'mail-star', { id: `${sel.id}` }, { size: 'sm' })}${C.btn(`${sel.archived ? '보관 해제' : '보관'}`, 'mail-archive', { id: `${sel.id}` }, { size: 'sm' })}${C.btn(`안 읽음으로`, 'mail-unread', { id: `${sel.id}` }, { size: 'sm' })}</div></article>` : '<p class="note">왼쪽 목록에서 편지를 고르세요.</p>';
     return `${UI.head('수신함', '구단주, 선수·에이전트, 리그 사무국, 스태프, 타 구단, 지역 사회가 보낸 편지입니다. 결정이 필요한 편지에는 바로 가는 버튼이 있습니다.')}
       <div class="row wrap">${tabs.map(([k, l]) => { const c = k === 'reply' ? G.Mail.needsReply(w) : ['all', ...Object.keys(G.Mail.CATS)].includes(k) ? count(k) : 0; return `<button class="btn sm ${cat === k ? 'pri' : ''}" data-a="mail-cat" data-v="${k}">${l}${c ? ` <span class="badge">${c}</span>` : ''}</button>`; }).join('')}<span class="spacer"></span>${C.btn(`모두 읽음`, 'mail-readall', {}, { size: 'sm' })}</div>
@@ -12076,8 +12081,8 @@
   const MB = () => G.Mail.box(W());
   UI.on('mail-open', d => { const m = MB().items.find(x => x.id === d.id); if (m) { m.read = true; S.mailSel = m.id; } UI.render(); });
   UI.on('mail-cat', d => { S.mailCat = d.v; UI.render(); });
-  UI.on('mail-delegate', d => { const w = W(), m = MB().items.find(x => x.id === d.id); if (!m) return; if (d.always) { w.settings.delegate = Object.assign({}, w.settings.delegate, { [m.replyKind]: true }); } const r = G.Mail.reply(w, m.id, m.defaultKey, { delegated: true }); UI.toast(r.ok ? `비서 ${esc(UI.secretary(w).name)}: 기본안으로 처리했습니다${d.always ? ' — 같은 종류는 앞으로도 처리합니다(설정에서 해제)' : ''}. ${esc(r.result || '')}` : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
-  UI.on('mail-reply', d => { const r = G.Mail.reply(W(), d.id, d.k); UI.toast(r.ok ? esc(r.result || '답장을 보냈습니다.') : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
+  UI.on('mail-delegate', d => { const w = W(), m = MB().items.find(x => x.id === d.id); if (!m) return; if (d.always) { w.settings.delegate = Object.assign({}, w.settings.delegate, { [m.replyKind]: true }); } const r = G.Mail.reply(w, m.id, m.defaultKey, { delegated: true }); UI.toast(r.ok ? `비서 ${esc(UI.secretary(w).name)}: 기본안으로 처리했습니다${d.always ? ' — 같은 종류는 앞으로도 처리합니다(설정에서 해제)' : ''}. ${esc(UI.scrub(r.result))}` : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
+  UI.on('mail-reply', d => { const r = G.Mail.reply(W(), d.id, d.k); UI.toast(r.ok ? esc(UI.scrub(r.result) || '답장을 보냈습니다.') : `<span class="err">${esc(r.error)}</span>`); UI.render(); });
   UI.on('mail-star', d => { const m = MB().items.find(x => x.id === d.id); if (m) m.star = !m.star; UI.render(); });
   UI.on('mail-archive', d => { const m = MB().items.find(x => x.id === d.id); if (m) { m.archived = !m.archived; m.read = true; } UI.render(); });
   UI.on('mail-unread', d => { const m = MB().items.find(x => x.id === d.id); if (m) m.read = false; S.mailSel = null; UI.render(); });

@@ -507,7 +507,7 @@
     const good = c.rows[0].grade <= 'B';
     send(world, { cat: 'owner', from: o, subject: `${G.util.seasonLabel(S)} 시즌을 돌아보며`, important: true, body: [
       `${c.st.w}승 ${c.st.l}패, ${c.poText}. 목표는 ${c.goal}승이었소. ${c.champ ? '우승 트로피를 이 도시에 가져다준 것에 감사하오.' : good ? '기대에 걸맞은 시즌이었소.' : '솔직히 실망스러운 결과요.'}`,
-      dTrust != null ? `시즌 시작 때보다 내 신뢰는 ${dTrust >= 0 ? '+' : ''}${dTrust} 변했소(현재 ${Math.round(trust)}).` : `현재 신뢰는 ${Math.round(trust)}이오.`,
+      `${dTrust == null || Math.abs(dTrust) < 3 ? '자네에 대한 내 생각은 시즌 초와 크게 다르지 않소' : dTrust > 0 ? (dTrust >= 10 ? '시즌 초보다 자네를 훨씬 믿게 됐소' : '시즌 초보다 자네를 조금 더 믿게 됐소') : (dTrust <= -10 ? '시즌 초보다 자네에 대한 믿음이 크게 흔들렸소' : '시즌 초보다 자네에 대한 믿음이 조금 줄었소')}. 지금은 ${G.Text.toneWord('trust', trust)} 단계요.`, // v0.84: words, not the trust number
       c.promises ? `올해 나와 한 약속 ${c.promises}건 중 ${c.kept}건을 지켰소.${c.kept < c.promises ? ' 지키지 못한 약속은 기억하고 있소.' : ''}` : '',
       `다음 시즌 목표는 오프시즌이 끝나면 따로 보내겠소.`].filter(Boolean), action: { a: 'nav', v: 'owner', label: '구단주·목표' } });
     const lines = G.History.seasonLines(world, S).filter(x => x.p.tid === u && x.s.gp >= 20).sort((a, b) => b.pg.pts - a.pg.pts);

@@ -502,7 +502,7 @@ td.name { font-weight: 500; }
   .mu { grid-template-columns: 1fr 1fr; }
   .mu-mid { grid-column: 1 / -1; order: -1; padding-top: 0; }
   /* v0.82: two narrow columns — drop the face so the name has room (it is on the player card) */
-  .mu-p > :first-child { display: none; } .mu-p { padding: var(--sp-3) var(--sp-3); gap: var(--sp-3); }
+  .mu-p > :first-child { display: none; } .mu-p { padding: var(--sp-3) var(--sp-3); gap: var(--sp-3); } .mu-p > span:nth-child(2) { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
   .plays li { grid-template-columns: 58px 20px 1fr auto; font-size: var(--fs-sm); }
 }
 

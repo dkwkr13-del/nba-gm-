@@ -2,7 +2,7 @@
 (function (G) {
   'use strict';
   let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
-  const VERSION = { game: '0.83.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.84.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -96,5 +96,29 @@
   G.rngOf = rngOf; G.syncRng = syncRng;
   G.START_SEASON = 2027; // v0.42: games start before 2026-27 (season label = ending year)
   G.VERSION = VERSION; G.RNG = RNG; G.hash01 = hash01; G.hashNormal = hashNormal;
+  // Player-facing text guard (v0.84; was UI.scrub/UI.effText): in normal play, drop the parts of a stored line that state
+  // a hidden magnitude — relationship, trust, mood numbers and odds. Dollars, dates and plain consequences stay.
+  // Debug mode shows the raw text (the UI decides). Tests use this to check every mail, inbox line and reply result.
+  const TONES = {
+    rel: [[2, '각별함'], [0.8, '우호적'], [-0.8, '무난함'], [-2, '서먹함'], [-Infinity, '냉랭함']],
+    morale: [[72, '밝음'], [50, '보통'], [35, '불만'], [-Infinity, '심각한 불만']],
+    trust: [[70, '두터운 신뢰'], [50, '지켜보는 중'], [35, '의구심'], [-Infinity, '불신']],
+    media: [[65, '우호적'], [45, '중립'], [30, '비판적'], [-Infinity, '적대적']],
+    coach: [[70, '굳건함'], [50, '원만함'], [35, '삐걱거림'], [-Infinity, '갈등']],
+  };
+  const toneWord = (kind, v) => (TONES[kind].find(([x]) => v >= x) || [0, '—'])[1];
+  G.Text = {
+    TONES, toneWord,
+    scrub: t => !t ? '' : String(t)
+      .replace(/\s*\((?:[^()]*?)(?:신뢰|관계|기분)[^()]*?\d[^()]*\)/g, '')
+      .replace(/(구단주 )?신뢰도? \d+ → \d+/g, '구단주 평가가 갱신됐습니다')
+      .replace(/\s*현재 (구단주 )?신뢰도 \d+\.?/g, '')
+      .replace(/\s*현재 기분 지수 \d+\.?/g, '')
+      .replace(/\s*구단주 신뢰 [+−-]?\d+\.?/g, '')
+      .replace(/언론 관계 (\d+)\/100/g, (m, n) => '언론 관계 ' + toneWord('media', +n)),
+    effText: t => !t ? '' : String(t).split(/\s*[·,]\s*/).filter(x => !/(^|[^$\d])[+−-]\s?\d|\d+(\.\d+)?%|확률/.test(x)).join(' · '),
+    // what the information boundary forbids in normal play (the UI smoke test uses the same list)
+    LEAK: [/관계\s?[+−-]?\d/, /신뢰도?\s?[+−-]?\d/, /신뢰는\s?[+−-]?\d/, /기분 지수/, /기분\s?[+−-]?\d/, /\d+(\.\d+)?%\s?(확률|로 거부)/, /수락 확률/, /가능성\s?\d+%/, /평가\s?[+−-]0\.\d/],
+  };
   G.util = { tuning, TUNING_PRESET, clamp, round, sum, avg, deepClone, fmtM, seasonLabel, nextId, ledger, news };
 })(globalThis.NBAGM = globalThis.NBAGM || {});
