@@ -60,6 +60,8 @@ tr.sel td{background:#2f6fe033!important}tr.sel td:first-child{color:#7fb0ff}
  table{font-size:13px}.card{overflow-x:auto}.modal{width:94vw}
 }
 .start p,.card,.mdet{word-break:keep-all}
+.logo{position:relative;overflow:hidden}.logo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#eef2f6;padding:12%;box-sizing:border-box}
+.logo img{opacity:0}.logo img.ok{opacity:1}
 </style></head>
 <body><div id="app"></div><div id="modal"></div><div id="toast"></div>
 <script>'use strict';
@@ -664,7 +666,8 @@ const UI = { page: 'home', tab: {}, modal: null, menu: false, anim: null, toast:
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const hue = t => (t * 47 + 8) % 360;
-const logo = (t, c = '') => `<span class="logo ${c}" style="background:hsl(${hue(t)},55%,36%)">${ABBR[t]}</span>`;
+const ESPN = { GSW: 'gs', NOP: 'no', NYK: 'ny', SAS: 'sa', UTA: 'utah', WAS: 'wsh' };
+const logo = (t, c = '') => { const a = ABBR[t], k = ESPN[a] || a.toLowerCase(); return `<span class="logo ${c}" style="background:hsl(${hue(t)},55%,36%)"><img src="https://a.espncdn.com/i/teamlogos/nba/500/${k}.png" alt="${a}" loading="lazy" onload="this.classList.add('ok')" onerror="this.remove()"><b>${a}</b></span>`; };
 const chip = l => l ? `<span class="chip c-${l}">${l}</span>` : '';
 const mon = x => '$' + x.toFixed(1) + 'M';
 const posKo = p => posOf(p.arch);

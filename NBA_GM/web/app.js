@@ -4,7 +4,8 @@ const UI = { page: 'home', tab: {}, modal: null, menu: false, anim: null, toast:
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const hue = t => (t * 47 + 8) % 360;
-const logo = (t, c = '') => `<span class="logo ${c}" style="background:hsl(${hue(t)},55%,36%)">${ABBR[t]}</span>`;
+const ESPN = { GSW: 'gs', NOP: 'no', NYK: 'ny', SAS: 'sa', UTA: 'utah', WAS: 'wsh' };
+const logo = (t, c = '') => { const a = ABBR[t], k = ESPN[a] || a.toLowerCase(); return `<span class="logo ${c}" style="background:hsl(${hue(t)},55%,36%)"><img src="https://a.espncdn.com/i/teamlogos/nba/500/${k}.png" alt="${a}" loading="lazy" onload="this.classList.add('ok')" onerror="this.remove()"><b>${a}</b></span>`; };
 const chip = l => l ? `<span class="chip c-${l}">${l}</span>` : '';
 const mon = x => '$' + x.toFixed(1) + 'M';
 const posKo = p => posOf(p.arch);
