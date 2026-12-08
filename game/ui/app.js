@@ -40,6 +40,22 @@
   UI.effText = t => UI.truth() ? (t || '') : G.Text.effText(t);
   // v0.85: play-style label from our observed ratings (true ratings only in debug mode)
   UI.styleOf = p => !p || !p.attrs ? '—' : UI.truth() || !G.PlayerProfile ? G.Players.archetype(p.attrs, p.pos) : G.PlayerProfile.observedStyle(W, W.userTid, p);
+  // v0.86 keyboard shortcuts (never while typing, never with Ctrl/Alt/Meta): N advance (the main button's default),
+  // [ and ] previous/next menu, ? this list. Esc (close) and / (search) were already there.
+  UI.SHORTCUTS = [['N', '진행하기 (지금 버튼에 보이는 기본 진행)'], ['[ / ]', '이전 / 다음 메뉴'], ['/', '선수·구단 검색'], ['Esc', '창·메뉴 닫기'], ['?', '단축키 안내']];
+  UI.shortcut = e => {
+    const tag = ((e.target && e.target.tagName) || '');
+    if (!W || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(tag) || (e.target && e.target.isContentEditable)) return false;
+    if (e.key === '?') { e.preventDefault(); S.modal = () => `<div class="mh"><div><h2>단축키</h2></div><span class="spacer"></span>${UI.c.btn('닫기', 'close-modal')}</div>${UI.c.table(['키', '동작'], UI.SHORTCUTS.map(([k, v]) => `<tr><td><kbd>${k}</kbd></td><td>${v}</td></tr>`).join(''))}<p class="note">글을 입력하는 중에는 단축키가 동작하지 않습니다.</p>`; render(); return true; }
+    if (S.modal || S.precheck || S.approve) return false;
+    if (e.key === 'n' || e.key === 'N') { const b = document.querySelector('.adv [data-a="adv"]'); if (b && !S.busy) { e.preventDefault(); b.click(); } return true; }
+    if (e.key === '[' || e.key === ']') {
+      const vs = [...new Set([...document.querySelectorAll('nav.side [data-a="nav"]')].map(x => x.dataset.v))], i = vs.indexOf(S.view);
+      if (!vs.length) return false; e.preventDefault();
+      const v = vs[(Math.max(0, i) + (e.key === ']' ? 1 : vs.length - 1)) % vs.length]; const b = document.querySelector(`nav.side [data-a="nav"][data-v="${v}"]`); if (b) b.click(); return true;
+    }
+    return false;
+  };
   UI.ovrCell = p => {
     if (!p.attrs) return `<span class="band">최고 ${p.peak ? p.peak.ovr : '—'}</span>`;
     if (W.settings.debugTruth) return `<span class="ovr">${G.Scouting.trueOvr(p)}</span> <span class="band">진실</span>`;
@@ -172,7 +188,7 @@
         ${C.iconBtn(A().icon('gear'), 'nav', { v: 'settings' }, { title: '저장·설정', label: '저장·설정' })}
       </div>
       <div class="when"><div class="w-d">${esc(UI.date())}</div><div class="w-p">${esc(G.Game.PHASE_KO[W.phase] || W.phase)}${W.phase === 'freeagency' ? ` D${W.faDay}` : ''} · ${UI.record(W.userTid)}</div></div>
-      <div class="adv">${S.busy ? `<button class="advbtn stop" data-a="stop">${A().icon('x', 16)}<span><b>중지</b><small>${esc(S.busy)}</small></span></button>` : cm ? `<button class="advbtn" data-a="adv" data-k="${cm.k}"><span><b>${cm.nav ? esc(cm.label) : '진행하기'}</b><small>${esc(cm.nav ? '해당 화면으로' : cm.label + (cm.sub ? ' · ' + cm.sub.split(' · ')[0] : ''))}</small></span>${A().icon('forward', 18)}</button><button class="advmore" data-a="adv-menu" aria-label="진행 방식 선택" aria-expanded="${S.advMenu}">${A().icon('chevron', 16)}</button>` : ''}
+      <div class="adv">${S.busy ? `<button class="advbtn stop" data-a="stop">${A().icon('x', 16)}<span><b>중지</b><small>${esc(S.busy)}</small></span></button>` : cm ? `<button class="advbtn" data-a="adv" data-k="${cm.k}" title="단축키 N · 전체 단축키 ?" aria-keyshortcuts="N"><span><b>${cm.nav ? esc(cm.label) : '진행하기'}</b><small>${esc(cm.nav ? '해당 화면으로' : cm.label + (cm.sub ? ' · ' + cm.sub.split(' · ')[0] : ''))}</small></span>${A().icon('forward', 18)}</button><button class="advmore" data-a="adv-menu" aria-label="진행 방식 선택" aria-expanded="${S.advMenu}">${A().icon('chevron', 16)}</button>` : ''}
         ${S.advMenu && !S.busy ? advMenu() : ''}</div>
     </header>`;
   }
@@ -385,6 +401,7 @@
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape') { if (S.approve) { S.approve = null; return render(); } if (S.precheck) { S.precheck = null; return render(); } if (S.advMenu) { S.advMenu = false; return render(); } if (S.modal) { S.modal = null; return render(); } if (S.q) { S.q = ''; return render(); } if (S.drawer) { S.drawer = false; return render(); } }
       if (e.key === 'Enter' && e.target && e.target.id === 'talkIn') { e.preventDefault(); const b = document.querySelector('[data-a="talk-type"]'); if (b) b.click(); return; }
+      if (UI.shortcut(e)) return; // v0.86: N / [ ] / ?
       if (e.key === '/' && W && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) { const q = document.getElementById('gq'); if (q) { e.preventDefault(); q.focus(); } }
     });
     AC.navsel = (d, el) => { S.view = el.value; S.help = false; if (W && G.Guide) G.Guide.visit(W, el.value); render(); };

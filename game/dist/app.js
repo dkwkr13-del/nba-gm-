@@ -2,7 +2,7 @@
 (function (G) {
   'use strict';
   let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
-  const VERSION = { game: '0.85.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.86.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -11364,6 +11364,22 @@
   UI.effText = t => UI.truth() ? (t || '') : G.Text.effText(t);
   // v0.85: play-style label from our observed ratings (true ratings only in debug mode)
   UI.styleOf = p => !p || !p.attrs ? '—' : UI.truth() || !G.PlayerProfile ? G.Players.archetype(p.attrs, p.pos) : G.PlayerProfile.observedStyle(W, W.userTid, p);
+  // v0.86 keyboard shortcuts (never while typing, never with Ctrl/Alt/Meta): N advance (the main button's default),
+  // [ and ] previous/next menu, ? this list. Esc (close) and / (search) were already there.
+  UI.SHORTCUTS = [['N', '진행하기 (지금 버튼에 보이는 기본 진행)'], ['[ / ]', '이전 / 다음 메뉴'], ['/', '선수·구단 검색'], ['Esc', '창·메뉴 닫기'], ['?', '단축키 안내']];
+  UI.shortcut = e => {
+    const tag = ((e.target && e.target.tagName) || '');
+    if (!W || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(tag) || (e.target && e.target.isContentEditable)) return false;
+    if (e.key === '?') { e.preventDefault(); S.modal = () => `<div class="mh"><div><h2>단축키</h2></div><span class="spacer"></span>${UI.c.btn('닫기', 'close-modal')}</div>${UI.c.table(['키', '동작'], UI.SHORTCUTS.map(([k, v]) => `<tr><td><kbd>${k}</kbd></td><td>${v}</td></tr>`).join(''))}<p class="note">글을 입력하는 중에는 단축키가 동작하지 않습니다.</p>`; render(); return true; }
+    if (S.modal || S.precheck || S.approve) return false;
+    if (e.key === 'n' || e.key === 'N') { const b = document.querySelector('.adv [data-a="adv"]'); if (b && !S.busy) { e.preventDefault(); b.click(); } return true; }
+    if (e.key === '[' || e.key === ']') {
+      const vs = [...new Set([...document.querySelectorAll('nav.side [data-a="nav"]')].map(x => x.dataset.v))], i = vs.indexOf(S.view);
+      if (!vs.length) return false; e.preventDefault();
+      const v = vs[(Math.max(0, i) + (e.key === ']' ? 1 : vs.length - 1)) % vs.length]; const b = document.querySelector(`nav.side [data-a="nav"][data-v="${v}"]`); if (b) b.click(); return true;
+    }
+    return false;
+  };
   UI.ovrCell = p => {
     if (!p.attrs) return `<span class="band">최고 ${p.peak ? p.peak.ovr : '—'}</span>`;
     if (W.settings.debugTruth) return `<span class="ovr">${G.Scouting.trueOvr(p)}</span> <span class="band">진실</span>`;
@@ -11496,7 +11512,7 @@
         ${C.iconBtn(A().icon('gear'), 'nav', { v: 'settings' }, { title: '저장·설정', label: '저장·설정' })}
       </div>
       <div class="when"><div class="w-d">${esc(UI.date())}</div><div class="w-p">${esc(G.Game.PHASE_KO[W.phase] || W.phase)}${W.phase === 'freeagency' ? ` D${W.faDay}` : ''} · ${UI.record(W.userTid)}</div></div>
-      <div class="adv">${S.busy ? `<button class="advbtn stop" data-a="stop">${A().icon('x', 16)}<span><b>중지</b><small>${esc(S.busy)}</small></span></button>` : cm ? `<button class="advbtn" data-a="adv" data-k="${cm.k}"><span><b>${cm.nav ? esc(cm.label) : '진행하기'}</b><small>${esc(cm.nav ? '해당 화면으로' : cm.label + (cm.sub ? ' · ' + cm.sub.split(' · ')[0] : ''))}</small></span>${A().icon('forward', 18)}</button><button class="advmore" data-a="adv-menu" aria-label="진행 방식 선택" aria-expanded="${S.advMenu}">${A().icon('chevron', 16)}</button>` : ''}
+      <div class="adv">${S.busy ? `<button class="advbtn stop" data-a="stop">${A().icon('x', 16)}<span><b>중지</b><small>${esc(S.busy)}</small></span></button>` : cm ? `<button class="advbtn" data-a="adv" data-k="${cm.k}" title="단축키 N · 전체 단축키 ?" aria-keyshortcuts="N"><span><b>${cm.nav ? esc(cm.label) : '진행하기'}</b><small>${esc(cm.nav ? '해당 화면으로' : cm.label + (cm.sub ? ' · ' + cm.sub.split(' · ')[0] : ''))}</small></span>${A().icon('forward', 18)}</button><button class="advmore" data-a="adv-menu" aria-label="진행 방식 선택" aria-expanded="${S.advMenu}">${A().icon('chevron', 16)}</button>` : ''}
         ${S.advMenu && !S.busy ? advMenu() : ''}</div>
     </header>`;
   }
@@ -11709,6 +11725,7 @@
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape') { if (S.approve) { S.approve = null; return render(); } if (S.precheck) { S.precheck = null; return render(); } if (S.advMenu) { S.advMenu = false; return render(); } if (S.modal) { S.modal = null; return render(); } if (S.q) { S.q = ''; return render(); } if (S.drawer) { S.drawer = false; return render(); } }
       if (e.key === 'Enter' && e.target && e.target.id === 'talkIn') { e.preventDefault(); const b = document.querySelector('[data-a="talk-type"]'); if (b) b.click(); return; }
+      if (UI.shortcut(e)) return; // v0.86: N / [ ] / ?
       if (e.key === '/' && W && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) { const q = document.getElementById('gq'); if (q) { e.preventDefault(); q.focus(); } }
     });
     AC.navsel = (d, el) => { S.view = el.value; S.help = false; if (W && G.Guide) G.Guide.visit(W, el.value); render(); };
@@ -12055,7 +12072,7 @@
   function scoutsPanel(w) {
     const S2 = G.Scouts, u = w.userTid, sc = S2.ensure(w, u), pl = S2.pool(w), L = S2.limits(w, u), U = S2.used(w, u);
     return `${C.panel(`스카우트 (${sc.length}명)`, `
-      <div class="tw"><table><thead><tr><th>이름</th><th>주 지역</th><th>담당 배정</th><th>전문</th><th class="n">능력</th><th>보고서 성향</th><th class="n">연봉</th></tr></thead><tbody>${sc.map(s => `<tr><td class="name">${esc(s.name)}</td><td>${esc(S2.REGIONS[s.region])}</td><td><select data-a-change="scout-assign" data-id="${s.id}">${Object.entries(S2.REGIONS).map(([k, l]) => `<option value="${k}" ${s.assign === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></td><td>${esc(S2.SPECS[s.spec])}</td><td class="n">${'★'.repeat(s.skill)}</td><td>${S2.biasKnown(w, s) ? esc(S2.BIAS[s.bias]) : '<span class="note">아직 파악 중(함께 2시즌 후)</span>'}</td><td class="n">${G.util.fmtM(s.salary)}</td></tr>`).join('')}</tbody></table></div>
+      <div class="tw"><table><thead><tr><th>이름</th><th>주 지역</th><th>담당 배정</th><th>전문</th><th class="n">능력</th><th>보고서 성향</th><th class="n">연봉</th></tr></thead><tbody>${sc.map(s => `<tr><td class="name">${esc(s.name)}</td><td>${esc(S2.REGIONS[s.region])}</td><td><select aria-label="${esc(s.name)} 담당 배정" data-a-change="scout-assign" data-id="${s.id}">${Object.entries(S2.REGIONS).map(([k, l]) => `<option value="${k}" ${s.assign === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></td><td>${esc(S2.SPECS[s.spec])}</td><td class="n">${'★'.repeat(s.skill)}</td><td>${S2.biasKnown(w, s) ? esc(S2.BIAS[s.bias]) : '<span class="note">아직 파악 중(함께 2시즌 후)</span>'}</td><td class="n">${G.util.fmtM(s.salary)}</td></tr>`).join('')}</tbody></table></div>
       <p class="note">담당 지역 유망주에 대한 오차가 줄고(능력 5 ≈ −35%), 전문 분야 능력치는 더 정확히 보입니다. 스카우트마다 숨은 성향이 있어 같은 선수를 체계적으로 높게·낮게 볼 수 있습니다. 컴바인 측정은 모든 구단에 공개되고, 워크아웃·인터뷰는 우리만 압니다.</p>
       ${pl.length ? `<details><summary>스카우트 시장 (${pl.length}명)</summary><div class="tw"><table><tbody>${pl.map(c => `<tr><td class="name">${esc(c.name)}</td><td>${esc(S2.REGIONS[c.region])}</td><td>${esc(S2.SPECS[c.spec])}</td><td class="n">${'★'.repeat(c.skill)}</td><td class="n">${G.util.fmtM(c.salary)}</td><td><select data-a-change="scout-hire" data-id="${c.id}"><option value="">교체 대상 선택…</option>${sc.map(s => `<option value="${s.id}">${esc(s.name)} (${s.skill})</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div></details>` : ''}`, { note: `인원 = 스카우팅 수준 + 1 · 연봉 합계 ${G.util.fmtM(S2.salaries(w, u))} · 워크아웃 ${U.workouts}/${L.workouts} · 인터뷰 ${U.interviews}/${L.interviews}` })}`;
   }
@@ -12250,8 +12267,8 @@
     const picks = Object.values(w.picks).filter(k => k.owner === tid && !k.used && k.year >= w.season && k.year <= w.season + 7).sort((a, b) => a.year - b.year || a.round - b.round);
     const destSel = (id, from) => teams.length > 2 && S.trade.sel[id] ? `<select data-a-change="tr-dest" data-id="${id}" id="d-${id}">${teams.filter(t => t !== from).map(t => `<option value="${t}" ${tmp.dest[id] === t ? 'selected' : ''}>→ ${UI.abbr(t)}</option>`).join('')}</select>` : '';
     return `<div class="tw maxh-380"><table><thead><tr><th></th><th>선수</th><th class="n">나이</th><th>관측</th><th class="n">연봉</th><th class="n">잔여</th><th></th></tr></thead><tbody>
-      ${ps.map(p => `<tr><td><input type="checkbox" id="c-${p.id}" data-a-change="tr-toggle" data-id="${p.id}" ${S.trade.sel[p.id] ? 'checked' : ''}></td><td class="name">${UI.pname(p)} ${UI.injChip(p)}${p.reservedBy ? (' ' + C.chip('예약됨', 'warn')) : ''}${p.contract.ntc ? (' ' + C.chip('NTC')) : ''}</td><td class="n">${p.age}</td><td>${UI.ovrCell(p)}</td><td class="n">${fmtM(CBA.salaryIn(p.contract, w.season))}</td><td class="n">${p.contract.end - w.season + 1}년</td><td>${destSel(p.id, tid)}</td></tr>`).join('')}
-      ${picks.map(k => `<tr><td><input type="checkbox" id="c-${k.id}" data-a-change="tr-toggle" data-id="${k.id}" ${S.trade.sel[k.id] ? 'checked' : ''}></td><td>${esc(CBA.pickLabel(w, k))}${S.trade.sel[k.id] && k.round === 1 && k.original === tid && k.owner === tid && !k.protection && k.year > w.season ? ` <select data-a-change="tr-prot" data-id="${k.id}" aria-label="보호 조건">${[['', '무보호'], ['3', 'Top-3 보호'], ['5', 'Top-5 보호'], ['10', 'Top-10 보호'], ['14', '로터리 보호']].map(([v, l]) => `<option value="${v}" ${String((S.trade.prot || {})[k.id] || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>` : ''}${(w.swaps && Object.values(w.swaps).some(x => x.status === 'open' && (x.pickA === k.id || x.pickB === k.id))) ? (' ' + C.chip('스왑 걸림', 'warn')) : ''}${k.uncertain ? (' ' + C.chip('원문 불확실', 'warn')) : ''}${k.reservedBy ? (' ' + C.chip('예약됨', 'warn')) : ''}</td><td></td><td class="note">${esc((k.note || '').slice(0, 40))}</td><td></td><td></td><td>${destSel(k.id, tid)}</td></tr>`).join('')}
+      ${ps.map(p => `<tr><td><input type="checkbox" id="c-${p.id}" aria-label="${esc(p.name)} 트레이드에 포함" data-a-change="tr-toggle" data-id="${p.id}" ${S.trade.sel[p.id] ? 'checked' : ''}></td><td class="name">${UI.pname(p)} ${UI.injChip(p)}${p.reservedBy ? (' ' + C.chip('예약됨', 'warn')) : ''}${p.contract.ntc ? (' ' + C.chip('NTC')) : ''}</td><td class="n">${p.age}</td><td>${UI.ovrCell(p)}</td><td class="n">${fmtM(CBA.salaryIn(p.contract, w.season))}</td><td class="n">${p.contract.end - w.season + 1}년</td><td>${destSel(p.id, tid)}</td></tr>`).join('')}
+      ${picks.map(k => `<tr><td><input type="checkbox" id="c-${k.id}" aria-label="${esc(CBA.pickLabel(w, k))} 트레이드에 포함" data-a-change="tr-toggle" data-id="${k.id}" ${S.trade.sel[k.id] ? 'checked' : ''}></td><td>${esc(CBA.pickLabel(w, k))}${S.trade.sel[k.id] && k.round === 1 && k.original === tid && k.owner === tid && !k.protection && k.year > w.season ? ` <select data-a-change="tr-prot" data-id="${k.id}" aria-label="보호 조건">${[['', '무보호'], ['3', 'Top-3 보호'], ['5', 'Top-5 보호'], ['10', 'Top-10 보호'], ['14', '로터리 보호']].map(([v, l]) => `<option value="${v}" ${String((S.trade.prot || {})[k.id] || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>` : ''}${(w.swaps && Object.values(w.swaps).some(x => x.status === 'open' && (x.pickA === k.id || x.pickB === k.id))) ? (' ' + C.chip('스왑 걸림', 'warn')) : ''}${k.uncertain ? (' ' + C.chip('원문 불확실', 'warn')) : ''}${k.reservedBy ? (' ' + C.chip('예약됨', 'warn')) : ''}</td><td></td><td class="note">${esc((k.note || '').slice(0, 40))}</td><td></td><td></td><td>${destSel(k.id, tid)}</td></tr>`).join('')}
       </tbody></table></div>${swapRow(w, tid, teams)}`;
   }
   function swapRow(w, tid, teams) {
@@ -12728,9 +12745,9 @@
     const th = (k, l, n) => `<th class="sort ${n ? 'n' : ''}" data-a="db-sort" data-k="${k}">${l}${f.sort === k ? (f.dir < 0 ? ' ▼' : ' ▲') : ''}</th>`;
     return `${UI.head('선수 데이터베이스', `${total}명 · 관측 수치는 우리 스카우팅 기준`)}
       <div class="row"><input type="search" id="dbq" placeholder="이름 검색" data-bind="db.q" data-live="1" value="${esc(f.q)}">
-        <select id="dbs" data-bind="db.status">${[['active', '현역'], ['fa', 'FA'], ['prospect', '드래프트 유망주'], ['overseas', '해외/G리그'], ['retired', '은퇴'], ['all', '전체']].map(([v, l]) => `<option value="${v}" ${f.status === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
-        <select id="dbt" data-bind="db.team"><option value="">전 구단</option>${Object.values(w.teams).map(t => `<option value="${t.tid}" ${f.team === t.tid ? 'selected' : ''}>${t.abbr}</option>`).join('')}</select>
-        <select id="dbp" data-bind="db.pos"><option value="">전 포지션</option>${['PG', 'SG', 'SF', 'PF', 'C'].map(p => `<option ${f.pos === p ? 'selected' : ''}>${p}</option>`).join('')}</select>
+        <select id="dbs" aria-label="선수 상태" data-bind="db.status">${[['active', '현역'], ['fa', 'FA'], ['prospect', '드래프트 유망주'], ['overseas', '해외/G리그'], ['retired', '은퇴'], ['all', '전체']].map(([v, l]) => `<option value="${v}" ${f.status === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        <select id="dbt" aria-label="구단" data-bind="db.team"><option value="">전 구단</option>${Object.values(w.teams).map(t => `<option value="${t.tid}" ${f.team === t.tid ? 'selected' : ''}>${t.abbr}</option>`).join('')}</select>
+        <select id="dbp" aria-label="포지션" data-bind="db.pos"><option value="">전 포지션</option>${['PG', 'SG', 'SF', 'PF', 'C'].map(p => `<option ${f.pos === p ? 'selected' : ''}>${p}</option>`).join('')}</select>
         <span class="spacer"></span>${C.btn(`이전`, 'db-page', { d: '-1' }, { size: 'sm', disabled: page <= 0 })}<span class="note">${page + 1}/${pages}</span>${C.btn(`다음`, 'db-page', { d: '1' }, { size: 'sm', disabled: page >= pages - 1 })}</div>
       <div class="tw"><table><thead><tr>${th('name', '이름')}<th>구단</th><th>포지션</th>${th('age', '나이', 1)}${th('ovr', '관측 OVR')}<th>잠재력</th><th>아키타입</th>${th('pts', 'PTS', 1)}${th('sal', '연봉', 1)}<th>계약</th><th></th></tr></thead><tbody>${list.map(p => { const s = p.stats.filter(x => x.season === w.season && !x.playoffs); const g = s.reduce((a, x) => a + x.gp, 0); return `<tr class="${p.tid === w.userTid ? 'me' : ''}"><td class="name">${UI.pname(p)} ${UI.injChip(p)}</td><td>${p.tid ? UI.abbr(p.tid) : UI.statusKo(p.status)}</td><td>${esc(p.pos)}</td><td class="n">${p.age}</td><td>${UI.ovrCell(p)}</td><td>${UI.potCell(p)}</td><td>${esc(UI.styleOf(p))}</td><td class="n">${g ? (s.reduce((a, x) => a + x.pts, 0) / g).toFixed(1) : ''}</td><td class="n">${p.contract && !p.contract.expired ? fmtM(CBA.salaryIn(p.contract, w.season)) : ''}</td><td>${p.contract && !p.contract.expired ? UI.contractShort(p) : ''}</td><td>${C.btn(`비교`, 'cmp-add', { id: `${p.id}` }, { size: 'sm' })}</td></tr>`; }).join('')}</tbody></table></div>`;
   };
@@ -12972,7 +12989,7 @@
     return `${UI.head('결정 로그', 'GM의 결정과 리그 확정 원장(append-only). 오류 정정은 audit 항목으로 기록됩니다.')}
       ${UI.talkHistory(w)}
       <div class="grid two">${C.panel(`GM 결정`, `<div class="tw maxh-560"><table><tbody>${w.decisions.slice().reverse().map(d => `<tr><td>${seasonLabel(d.season)} ${d.day >= 0 ? G.Season.dateOf(w, d.day).slice(5) : '오프'}</td><td>${C.chip(`${esc(d.kind)}`)}</td><td>${esc(d.text)}</td></tr>`).join('') || '<tr><td class="note">결정 기록 없음</td></tr>'}</tbody></table></div>`)}
-      ${C.panel(`확정 원장`, `<div class="tw maxh-560"><table><tbody>${led.map(e => `<tr><td class="n">#${e.seq}</td><td>${seasonLabel(e.season)} ${e.day >= 0 ? 'D' + e.day : ''}</td><td>${C.chip(`${esc(e.kind)}`)}</td><td class="note">${esc(e.summary || e.desc || e.reason || (e.pid && w.players[e.pid] ? w.players[e.pid].name : '') || '')}</td></tr>`).join('')}</tbody></table></div>`, { tools: `<select id="ledk" data-bind="ledgerKind"><option value="">전체 (${w.ledger.length}${w.ledgerArchive && Object.keys(w.ledgerArchive).length ? ' + 요약 보관 ' + Object.values(w.ledgerArchive).reduce((a, x) => a + Object.values(x).reduce((b, c) => b + c, 0), 0) : ''})</option>${kinds.map(k => `<option ${S.ledgerKind === k ? 'selected' : ''}>${k}</option>`).join('')}</select>` })}</div>`;
+      ${C.panel(`확정 원장`, `<div class="tw maxh-560"><table><tbody>${led.map(e => `<tr><td class="n">#${e.seq}</td><td>${seasonLabel(e.season)} ${e.day >= 0 ? 'D' + e.day : ''}</td><td>${C.chip(`${esc(e.kind)}`)}</td><td class="note">${esc(e.summary || e.desc || e.reason || (e.pid && w.players[e.pid] ? w.players[e.pid].name : '') || '')}</td></tr>`).join('')}</tbody></table></div>`, { tools: `<select id="ledk" aria-label="원장 항목 종류" data-bind="ledgerKind"><option value="">전체 (${w.ledger.length}${w.ledgerArchive && Object.keys(w.ledgerArchive).length ? ' + 요약 보관 ' + Object.values(w.ledgerArchive).reduce((a, x) => a + Object.values(x).reduce((b, c) => b + c, 0), 0) : ''})</option>${kinds.map(k => `<option ${S.ledgerKind === k ? 'selected' : ''}>${k}</option>`).join('')}</select>` })}</div>`;
   };
 
   // ---------------- Save & settings

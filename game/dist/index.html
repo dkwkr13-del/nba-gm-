@@ -257,6 +257,9 @@ td.name { font-weight: 500; }
 .tl-w { font-size: var(--fs-sm); color: var(--muted); min-width: 4.5em; font-variant-numeric: tabular-nums; }
 .tl-t { font-size: var(--fs-base); }
 
+/* v0.86 keyboard keys in the shortcut list */
+.modal kbd { display: inline-block; min-width: 1.8em; text-align: center; font-family: var(--font-body); font-size: var(--fs-sm); padding: 0 var(--sp-3); border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: var(--r-xs); background: var(--surface2); }
+
 /* ---------- Start flow */
 .start { max-width: 1180px; margin: 0 auto; padding: calc(28px + env(safe-area-inset-top, 0px)) max(18px, env(safe-area-inset-right, 0px)) 90px max(18px, env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; gap: var(--sp-9); }
 .title-screen { position: relative; min-height: calc(100vh - 80px); display: flex; align-items: center; }
@@ -337,6 +340,18 @@ td.name { font-weight: 500; }
   .tgrid, .tgrid.wide { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* v0.86 touch screens: tap targets. Only on coarse pointers (phones, tablets), so mouse layouts stay as they are.
+   Design values: buttons ≥ 40px, small buttons ≥ 36px, table links ≥ 32px (WCAG 2.5.8 asks for 24px at least). */
+@media (pointer: coarse) {
+  .btn { min-height: 40px; }
+  .btn.sm, .btn.help { min-height: 36px; }
+  .link { display: inline-flex; align-items: center; min-height: 32px; }
+  .iconbtn, .seg button { min-height: 40px; min-width: 40px; }
+  button.chip { min-height: 32px; }
+  input[type="checkbox"], input[type="radio"] { width: 22px; height: 22px; }
+  select, input[type="number"], input[type="text"], input[type="date"], input:not([type]) { min-height: 40px; }
+}
 
 /* ---------- v0.33: press & fans, roster/trade/FA visual blocks ---------- */
 .interview .bubble { display: flex; gap: var(--sp-5); align-items: flex-start; margin: var(--sp-5) 0; max-width: 760px; }

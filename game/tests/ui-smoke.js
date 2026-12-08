@@ -97,6 +97,20 @@ const path = require('path');
     if (!/약속 장부/.test(h) || !/출전 시간 확대/.test(h)) throw new Error('promise not in the ledger');
     return 'minutes promise typed, ledger shows it';
   });
+  await step('keyboard shortcuts (v0.86): ? lists them, ] moves to the next menu, N advances, nothing fires while typing', async () => {
+    await nav('home'); await page.keyboard.press('Escape');
+    await page.evaluate(() => document.activeElement && document.activeElement.blur());
+    await page.keyboard.press('?'); await page.waitForSelector('.modal kbd'); await page.keyboard.press('Escape');
+    const v0 = await page.evaluate(() => NBAGM.UI.S.view); await page.keyboard.press(']'); const v1 = await page.evaluate(() => NBAGM.UI.S.view);
+    if (v0 === v1) throw new Error('] did not change the menu');
+    await page.keyboard.press('['); const v2 = await page.evaluate(() => NBAGM.UI.S.view); if (v2 !== v0) throw new Error('[ did not go back');
+    await page.focus('#gq'); await page.keyboard.type('N]'); const v3 = await page.evaluate(() => NBAGM.UI.S.view); if (v3 !== v0) throw new Error('shortcut fired while typing');
+    await page.fill('#gq', ''); await page.evaluate(() => document.activeElement.blur());
+    const d0 = await page.evaluate(() => NBAGM.UI.world().day + ':' + NBAGM.UI.world().phase); await page.keyboard.press('n');
+    await page.waitForFunction(d0 => !NBAGM.UI.S.busy && (NBAGM.UI.world().day + ':' + NBAGM.UI.world().phase) !== d0 || !!document.querySelector('.scrim'), d0, { timeout: 20000 });
+    if (await page.$('.scrim')) await page.keyboard.press('Escape');
+    return `menus ${v0} → ${v1} → ${v2}; N advanced from ${d0}`;
+  });
   await step('trade stories tab (v0.76)', async () => {
     await nav('press'); const b = await page.$('[data-a="press-tab"][data-v="trades"]'); if (!b) throw new Error('no 트레이드 스토리 tab');
     await b.click(); const t = await mainText(); if (!/트레이드 스토리/.test(t)) throw new Error('tab did not render');

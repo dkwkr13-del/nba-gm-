@@ -153,3 +153,6 @@ td.name { font-weight: 500; }
 .tl-trade::before, .tl-sign::before { background: var(--info); }
 .tl-w { font-size: var(--fs-sm); color: var(--muted); min-width: 4.5em; font-variant-numeric: tabular-nums; }
 .tl-t { font-size: var(--fs-base); }
+
+/* v0.86 keyboard keys in the shortcut list */
+.modal kbd { display: inline-block; min-width: 1.8em; text-align: center; font-family: var(--font-body); font-size: var(--fs-sm); padding: 0 var(--sp-3); border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: var(--r-xs); background: var(--surface2); }
