@@ -3309,6 +3309,31 @@ test('Deadline ledger (v0.91): every open item waiting on us is listed in date o
   return `counter-ask listed (due ${G.Season.dateOf(w, row.due)}) then expired · ${mails} letter-deadline sightings over 60 days · overdue 0`;
 });
 
+test('Semi-pro path (v0.92): young players below NBA level go to a one-year lower league, grow with credited minutes, and come back at two-way level', () => {
+  const w = newWorld('sp92', 'NYK'), A = G.Abroad;
+  const pool = Object.values(w.players).filter(p => p.attrs && p.hidden && p.status === 'active' && p.age <= 22);
+  const p = pool[0], q = pool[1];
+  // a young player below the bar → semi-pro, one season
+  const keep = JSON.parse(JSON.stringify(p.attrs)); for (const k of Object.keys(p.attrs)) p.attrs[k] = Math.max(25, p.attrs[k] - 25);
+  const t = A.depart(w, p, 'test');
+  assert(t.k === 'semi' && p.abroad.until === w.season && p.status === 'overseas', `young low player went to ${t.k}`);
+  // development: the same player grows more with credited minutes abroad than as an unsigned free agent
+  const twin = JSON.parse(JSON.stringify(p)); twin.status = 'fa';
+  const g = x => { const b = G.Players.ovrOf(x.attrs); G.Dev.developPlayer(w, x, new G.RNG('sp92dev')); return G.Players.ovrOf(x.attrs) - b; };
+  const ga = g(p), gf = g(twin);
+  assert(ga >= gf, `abroad growth ${ga} < unsigned ${gf}`);
+  // grown to two-way level at 24 → back on the market next summer (the general bar is higher)
+  p.attrs = keep; let k = 0; while (G.Players.ovrOf(p.attrs) < A.YOUNG_RETURN && k++ < 40) for (const x of Object.keys(p.attrs)) p.attrs[x] = Math.min(99, p.attrs[x] + 1);
+  while (G.Players.ovrOf(p.attrs) >= A.RETURN_OVR) for (const x of Object.keys(p.attrs)) p.attrs[x] = Math.max(25, p.attrs[x] - 1);
+  p.age = 24; w.season += 1; const back = A.offseason(w); w.season -= 1;
+  assert(back.includes(p) && p.status === 'fa', `two-way-level 24-year-old (OVR ${G.Players.ovrOf(p.attrs)}) did not come back`);
+  // an older player at the same level stays abroad
+  for (const k2 of Object.keys(q.attrs)) q.attrs[k2] = p.attrs[k2] != null ? p.attrs[k2] : q.attrs[k2]; q.age = 29; A.depart(w, q, 'test'); q.abroad.until = w.season - 1;
+  w.season += 1; A.offseason(w); w.season -= 1;
+  assert(q.status === 'overseas', '29-year-old at two-way level returned under the young bar');
+  return `semi-pro: ${t.name} · growth abroad ${ga} vs unsigned ${gf} · young return at OVR ${G.Players.ovrOf(p.attrs)} (bar ${A.YOUNG_RETURN}, general ${A.RETURN_OVR})`;
+});
+
 test('Design system lint (v0.80): tokens are the only source of colour; light/dark define the same tokens; every var() used is defined; no static inline styles in views; scale ratchets', () => {
   const fs = require('fs'), path = require('path'), R = p => path.join(__dirname, '..', p);
   const T = require(R('ui/design/tokens.js'));

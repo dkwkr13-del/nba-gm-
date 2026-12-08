@@ -164,9 +164,9 @@
     const sl = w.summerLeague, back = w.freeAgents.map(id => w.players[id]).filter(p => p && p.status === 'fa' && p.returnedFrom && p.returnedFrom.season === w.season);
     if ((!sl || sl.season !== w.season) && !back.length) return '';
     const me = sl && sl.season === w.season ? sl.standings.find(x => x.tid === w.userTid) : null;
-    return `${C.panel(`서머리그 · 해외 복귀`, `
+    return `${C.panel(`서머리그 · 해외·하부리그 복귀`, `
       ${sl && sl.season === w.season ? `<p>1위 ${UI.abbr(sl.champion)} · 우리 ${me ? `${me.w}-${me.l}` : '—'}</p><div class="tw"><table><thead><tr><th>득점 순위</th><th>구단</th><th class="n">득점</th><th class="n">리바</th><th class="n">어시</th></tr></thead><tbody>${sl.leaders.slice(0, 8).map(x => `<tr class="${x.tid === w.userTid ? 'me' : ''}"><td class="name">${w.players[x.pid] ? UI.pname(w.players[x.pid]) : esc(x.name)}${x.invitee ? ' <span class="note">초청</span>' : ''}</td><td>${x.tid ? UI.abbr(x.tid) : '—'}</td><td class="n">${x.ppg.toFixed(1)}</td><td class="n">${x.rpg.toFixed(1)}</td><td class="n">${x.apg.toFixed(1)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">서머리그는 FA 시장 10일째에 열립니다.</p>'}
-      ${back.length ? `<p>해외리그에서 돌아온 FA ${back.length}명: ${back.slice(0, 8).map(p => `${UI.pname(p)} <span class="note">(${esc(p.returnedFrom.league)}${p.returnedFrom.buyout ? ', 바이아웃' : ''})</span>`).join(', ')}</p>` : ''}
+      ${back.length ? `<p>해외·하부리그에서 돌아온 FA ${back.length}명: ${back.slice(0, 8).map(p => `${UI.pname(p)} <span class="note">(${esc(p.returnedFrom.league)}${p.returnedFrom.buyout ? ', 바이아웃' : ''})</span>`).join(', ')}</p>` : ''}
     `, { note: `서머리그는 요약 모델(경기 엔진 아님) — 출전 경기는 모든 구단 스카우트의 관측 표본에 절반 가중으로 더해집니다.` })}`;
   }
   V.fa = w => {

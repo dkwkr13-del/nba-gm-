@@ -2,7 +2,7 @@
 (function (G) {
   'use strict';
   let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
-  const VERSION = { game: '0.91.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.92.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -3033,7 +3033,11 @@
     const poMin = p.stats.filter(s => s.season === world.season && s.playoffs).reduce((x, s) => x + s.min, 0);
     const gl = p.glStats && p.glStats[world.season];
     const nbaMin = line.reduce((s, x) => s + x.min, 0);
-    const min = nbaMin + (gl && nbaMin < 1500 ? Math.min(gl.min * 0.4, 1500 - nbaMin) : 0); // G League minutes stand in (at 40%) only for players short of NBA minutes
+    // G League minutes stand in (at 40%) only for players short of NBA minutes. v0.92: a season abroad or in the semi-pro
+    // league is a season of real minutes too — credited like G League minutes at 600 (design value; 900 lifted league OVR by ~0.7 over 10 seasons in the long run, 600 keeps it within +0.15); before
+    // this, young players abroad grew as if they never played
+    const abroadMin = p.status === 'overseas' && nbaMin < 1500 && !(gl && gl.min) && G.Abroad ? G.Abroad.ABROAD_MIN : 0;
+    const min = nbaMin + (gl && nbaMin < 1500 ? Math.min(gl.min * 0.4, 1500 - nbaMin) : 0) + abroadMin;
     const minF = age <= 24 ? clamp(0.75 + min / 2400, 0.75, 1.25) : 1;
     const work = (p.personality.work - 50) / 100;
     // GM decisions from the mailbox: an individual training plan (scaled by work ethic) and a veteran mentor on the roster
@@ -9038,11 +9042,22 @@
     { k: 'top', name: '유럽 상위 리그', min: 55, imports: 25 },
     { k: 'other', name: '아시아·호주·기타 리그', min: 0, imports: 999 },
   ];
-  const RETURN_OVR = 64, BUYOUT_OVR = 70, RETURN_AGE = 31; // design values
+  // v0.92 semi-pro path (§07): a player 23 or younger below NBA level (OVR < 55) goes to a domestic lower league on one-year
+  // deals, so every summer he is looked at again; players 25 or younger come back once they reach two-way level (58, the
+  // two-way median is ~59) instead of the general bar of 64. Design values.
+  const SEMI = { k: 'semi', name: '하부리그(세미프로)', maxAge: 23, maxOvr: 55 };
+  const RETURN_OVR = 64, BUYOUT_OVR = 70, RETURN_AGE = 31, YOUNG_AGE = 25, YOUNG_RETURN = 58; // design values
+  const tierName = k => k === SEMI.k ? SEMI.name : (TIERS.find(t => t.k === k) || {}).name || k;
 
   // place a departing player (called where the game sends a player abroad)
   function depart(world, p, reason) {
     const o = ovr(p), used = world.overseasCount && world.overseasCount.season === world.season ? world.overseasCount : (world.overseasCount = { season: world.season });
+    if (p.age <= SEMI.maxAge && o < SEMI.maxOvr) {
+      p.status = 'overseas'; p.overseasSince = world.season; p.tid = null;
+      p.abroad = { league: SEMI.k, name: SEMI.name, until: world.season, signed: world.season, reason, buyout: false };
+      ledger(world, 'overseas', { pid: p.id, league: SEMI.k, until: world.season });
+      return SEMI;
+    }
     const tier = TIERS.find(t => o >= t.min && (used[t.k] || 0) < t.imports) || TIERS[TIERS.length - 1];
     used[tier.k] = (used[tier.k] || 0) + 1;
     const yrs = G.hash01('abroad-yrs', world.seed, p.id, world.season) < 0.55 ? 1 : 2;
@@ -9059,15 +9074,17 @@
       if (!p.abroad) p.abroad = { league: ovr(p) >= 62 ? 'euro' : ovr(p) >= 55 ? 'top' : 'other', name: '', until: world.season - 1, signed: p.overseasSince || world.season - 1, reason: 'legacy', buyout: false };
       const o = ovr(p), ended = p.abroad.until < world.season;
       const buyout = !ended && p.abroad.buyout && o >= BUYOUT_OVR && p.abroad.signed < world.season; // at least one season abroad first
-      if ((ended && o >= RETURN_OVR || buyout) && p.age <= RETURN_AGE) {
+      const bar = p.age <= YOUNG_AGE ? YOUNG_RETURN : RETURN_OVR;
+      if ((ended && o >= bar || buyout) && p.age <= RETURN_AGE) {
         p.status = 'fa'; p.tid = null; p.faSeasons = 0; p.returnedFrom = { league: p.abroad.name || p.abroad.league, season: world.season, buyout };
         p.contract = { ...(p.contract || {}), expired: true }; p.abroad = null;
         if (!world.freeAgents.includes(id)) world.freeAgents.push(id);
         back.push(p);
         ledger(world, 'overseas-return', { pid: id, buyout });
       } else if (ended) {
-        const tier = TIERS.find(t => o >= t.min) || TIERS[2];
-        p.abroad.league = tier.k; p.abroad.name = tier.name; p.abroad.until = world.season + (G.hash01('abroad-re', world.seed, id, world.season) < 0.5 ? 0 : 1);
+        const tier = p.age <= SEMI.maxAge && o < SEMI.maxOvr ? SEMI : TIERS.find(t => o >= t.min) || TIERS[2];
+        p.abroad.league = tier.k; p.abroad.name = tier.name;
+        if (tier === SEMI) { p.abroad.until = world.season; continue; } p.abroad.until = world.season + (G.hash01('abroad-re', world.seed, id, world.season) < 0.5 ? 0 : 1);
       }
     }
     back.sort((a, b) => ovr(b) - ovr(a));
@@ -9124,7 +9141,7 @@
   // summer games seen by scouts (half weight; scouting.js samples)
   function scoutGames(world, p) { return (p.summer || []).filter(x => x.season >= world.season - 1).reduce((a, x) => a + x.gp * 0.5, 0); }
 
-  G.Abroad = { TIERS, depart, offseason, runSummer, scoutGames, SL_DAY, RETURN_OVR, BUYOUT_OVR };
+  G.Abroad = { SEMI, YOUNG_AGE, YOUNG_RETURN, ABROAD_MIN: 600, tierName, TIERS, depart, offseason, runSummer, scoutGames, SL_DAY, RETURN_OVR, BUYOUT_OVR };
 })(globalThis.NBAGM);
 
 ;
@@ -12465,9 +12482,9 @@
     const sl = w.summerLeague, back = w.freeAgents.map(id => w.players[id]).filter(p => p && p.status === 'fa' && p.returnedFrom && p.returnedFrom.season === w.season);
     if ((!sl || sl.season !== w.season) && !back.length) return '';
     const me = sl && sl.season === w.season ? sl.standings.find(x => x.tid === w.userTid) : null;
-    return `${C.panel(`서머리그 · 해외 복귀`, `
+    return `${C.panel(`서머리그 · 해외·하부리그 복귀`, `
       ${sl && sl.season === w.season ? `<p>1위 ${UI.abbr(sl.champion)} · 우리 ${me ? `${me.w}-${me.l}` : '—'}</p><div class="tw"><table><thead><tr><th>득점 순위</th><th>구단</th><th class="n">득점</th><th class="n">리바</th><th class="n">어시</th></tr></thead><tbody>${sl.leaders.slice(0, 8).map(x => `<tr class="${x.tid === w.userTid ? 'me' : ''}"><td class="name">${w.players[x.pid] ? UI.pname(w.players[x.pid]) : esc(x.name)}${x.invitee ? ' <span class="note">초청</span>' : ''}</td><td>${x.tid ? UI.abbr(x.tid) : '—'}</td><td class="n">${x.ppg.toFixed(1)}</td><td class="n">${x.rpg.toFixed(1)}</td><td class="n">${x.apg.toFixed(1)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">서머리그는 FA 시장 10일째에 열립니다.</p>'}
-      ${back.length ? `<p>해외리그에서 돌아온 FA ${back.length}명: ${back.slice(0, 8).map(p => `${UI.pname(p)} <span class="note">(${esc(p.returnedFrom.league)}${p.returnedFrom.buyout ? ', 바이아웃' : ''})</span>`).join(', ')}</p>` : ''}
+      ${back.length ? `<p>해외·하부리그에서 돌아온 FA ${back.length}명: ${back.slice(0, 8).map(p => `${UI.pname(p)} <span class="note">(${esc(p.returnedFrom.league)}${p.returnedFrom.buyout ? ', 바이아웃' : ''})</span>`).join(', ')}</p>` : ''}
     `, { note: `서머리그는 요약 모델(경기 엔진 아님) — 출전 경기는 모든 구단 스카우트의 관측 표본에 절반 가중으로 더해집니다.` })}`;
   }
   V.fa = w => {

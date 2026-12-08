@@ -25,7 +25,11 @@
     const poMin = p.stats.filter(s => s.season === world.season && s.playoffs).reduce((x, s) => x + s.min, 0);
     const gl = p.glStats && p.glStats[world.season];
     const nbaMin = line.reduce((s, x) => s + x.min, 0);
-    const min = nbaMin + (gl && nbaMin < 1500 ? Math.min(gl.min * 0.4, 1500 - nbaMin) : 0); // G League minutes stand in (at 40%) only for players short of NBA minutes
+    // G League minutes stand in (at 40%) only for players short of NBA minutes. v0.92: a season abroad or in the semi-pro
+    // league is a season of real minutes too — credited like G League minutes at 600 (design value; 900 lifted league OVR by ~0.7 over 10 seasons in the long run, 600 keeps it within +0.15); before
+    // this, young players abroad grew as if they never played
+    const abroadMin = p.status === 'overseas' && nbaMin < 1500 && !(gl && gl.min) && G.Abroad ? G.Abroad.ABROAD_MIN : 0;
+    const min = nbaMin + (gl && nbaMin < 1500 ? Math.min(gl.min * 0.4, 1500 - nbaMin) : 0) + abroadMin;
     const minF = age <= 24 ? clamp(0.75 + min / 2400, 0.75, 1.25) : 1;
     const work = (p.personality.work - 50) / 100;
     // GM decisions from the mailbox: an individual training plan (scaled by work ethic) and a veteran mentor on the roster
