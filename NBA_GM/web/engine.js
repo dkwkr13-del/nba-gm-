@@ -97,8 +97,10 @@ function makeClass(year) {
   pool.sort((a, b) => b.board - a.board);
   return pool;
 }
-function refineScout(cls, m) {   // 스카우팅이 진행될수록 (m↓) 추정이 정확해진다
-  for (const p of cls) { if (p.drafted) continue; p.m = m; p.est = p.ovr + gauss(0, p.sig * .6 * m); p.estCeil = p.tc + gauss(0, p.sig * m) + gauss(0, 5 * m); }
+function refineScout(cls, m) {   // 시간이 지날수록(m↓)·담당 스카우트가 붙을수록 추정 오차가 줄어든다. 노이즈는 선수별 고정(재배치로 리롤 불가)
+  if (G) G.scoutT = m;
+  for (const p of cls) { if (p.drafted) continue; if (p.z1 === undefined) { p.z1 = gauss(0, 1); p.z2 = gauss(0, 1); p.z3 = gauss(0, 1); }
+    const mm = m * (typeof regMult === 'function' ? regMult(regOf(p)) : 1); p.m = mm; p.est = p.ovr + p.z1 * p.sig * .6 * mm; p.estCeil = p.tc + p.z2 * p.sig * mm + p.z3 * 5 * mm; }
 }
 function makeFiller(t, ovr) {
   const o = ovr || uni(67, 72), arch = 'RP-13';

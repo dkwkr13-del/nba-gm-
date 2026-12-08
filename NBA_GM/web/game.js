@@ -25,7 +25,33 @@ function resolveEffect(m, key, auto) {
   else if (m.type === 'ext' && p) { if (key === 'later') { p.mood -= 4; p.flag.includes('ext_later') || p.flag.push('ext_later'); } else if (key === 'cheap') { /* 협상은 모달에서 */ } }
   else if (m.type === 'trade_prop') { if (key === 'yes') { const r = executeTrade(me(), d.give, d.t, d.get, true); m.res = r.ok ? '수락 — 트레이드 성사' : '수락 시도 실패: ' + r.msg; } }
   else if (m.type === 'interview') { /* 모달에서 이미 반영 */ }
+  else if (m.type === 'scout_ren') { const c = G.scouts.find(x => x.id === d.sid); if (c) { if (key === 'renew') { c.years = 2; } else { G.scouts = G.scouts.filter(x => x !== c); refreshScoutEst(); } } }
 }
+
+
+// ── 스카우트팀 ──
+const REGIONS = ['고교·프렙', '대학', '유럽', '아시아·기타'], SCOUT_MAX = 4, SCOUT_BUDGET = 4.5;
+const regOf = p => p.overseas ? (p.id % 3 === 0 ? '아시아·기타' : '유럽') : (p.age <= 18 ? '고교·프렙' : '대학');
+function regMult(reg) { if (!G || !G.scouts) return 1; let s = 0; for (const c of G.scouts) if (c.reg === reg) s += c.grade; return s > 0 ? 1 / (1 + .16 * s) : 1.25; }
+const scoutSal = g => Math.round((.35 + .3 * g) * 100) / 100;
+function newScout(grade) { const g = grade || (wpick([1, 2, 3, 4, 5], [.25, .3, .25, .15, .05])); return { id: ++G.iid + 100000, name: mkName(), grade: g, sal: scoutSal(g), years: 1 + Math.floor(rnd() * 3), reg: null }; }
+function genScoutPool() { G.scoutPool = [...Array(6)].map(() => newScout()); }
+function ensureScouts() { if (G.scouts) return; G.scouts = [newScout(3), newScout(2), newScout(2)]; G.scouts[0].reg = '대학'; G.scouts[1].reg = '유럽'; G.scouts[2].reg = '대학'; genScoutPool(); }
+const scoutCost = () => G.scouts.reduce((a, c) => a + c.sal, 0);
+function refreshScoutEst() { const cls = G.draft && G.phase === 'draft' ? G.draft.cls : G.scout; if (cls) refineScout(cls, G.scoutT || 1); }
+function hireScout(id) { const c = G.scoutPool.find(x => x.id === id); if (!c) return { ok: false, msg: '후보가 없습니다.' };
+  if (G.scouts.length >= SCOUT_MAX) return { ok: false, msg: `정원(${SCOUT_MAX}명)이 가득 찼습니다.` };
+  if (scoutCost() + c.sal > SCOUT_BUDGET + 1e-9) return { ok: false, msg: `스카우트 예산($${SCOUT_BUDGET}M)을 넘습니다.` };
+  G.scoutPool = G.scoutPool.filter(x => x !== c); G.scouts.push(c); return { ok: true, msg: `${c.name} 영입 — 담당 지역을 배정하세요.` }; }
+function fireScout(id) { const c = G.scouts.find(x => x.id === id); if (!c) return { ok: false, msg: '' }; G.scouts = G.scouts.filter(x => x !== c); refreshScoutEst(); return { ok: true, msg: `${c.name} 계약 해지` }; }
+function assignScout(id, reg) { const c = G.scouts.find(x => x.id === id); if (!c) return; c.reg = reg || null; refreshScoutEst(); }
+const uncoveredRegions = () => REGIONS.filter(r => !G.scouts.some(c => c.reg === r));
+function scoutRegionStats() { const cls = (G.draft && G.phase === 'draft' ? G.draft.cls : G.scout) || []; return REGIONS.map(r => { const L = cls.filter(p => !p.drafted && regOf(p) === r), top = L.filter(p => p.board <= 40 || cls.indexOf(p) < 40); const err = L.length ? L.reduce((a, p) => a + p.sig * .6 * p.m, 0) / L.length : 0; return { r, n: L.length, top: top.length, err, sc: G.scouts.filter(c => c.reg === r) }; }); }
+function scoutOffseason() {   // 계약 만료 처리 + 후보 풀 갱신
+  for (const c of G.scouts) c.years--; const ex = G.scouts.filter(c => c.years <= 0);
+  for (const c of ex) addMsg({ from: '스카우트팀', type: 'scout_ren', title: `스카우트 ${c.name} 계약 만료`, body: `${c.name}(등급 ${c.grade}, ${c.reg || '미배치'})의 계약이 끝났습니다. 연봉 $${c.sal}M으로 2년 재계약하시겠습니까?`, opts: [{ k: 'renew', l: '재계약' }, { k: 'go', l: '놓아준다' }], def: 'renew', data: { sid: c.id } });
+  genScoutPool(); }
+function scoutAlert() { const u = uncoveredRegions(); if (u.length) addMsg({ from: '스카우트팀', title: '스카우트 빈자리: 담당 없는 지역', body: `담당 스카우트가 없는 지역: ${u.join(', ')}.\n미담당 지역 후보는 추정 오차가 25% 커집니다. 스카우트 > 스카우트팀에서 배치·영입하세요. (정원 ${SCOUT_MAX}명 · 예산 $${SCOUT_BUDGET}M)` }); }
 
 // ── 목표/지표 ──
 function setGoal() {
@@ -44,10 +70,11 @@ function evalSeason(res) {
 function previewLeague(seed) { newLeague(seed, null); G.phase = 'pre'; G.t = 0; return G; }
 function startGame(user, seed) {
   if (!G || G.user != null || G.inbox.length) newLeague(seed, user); G.user = user; G.phase = 'pre'; G.t = 0; setGoal();
-  const gs = G.goal;
+  ensureScouts(); refreshScoutEst(); const gs = G.goal;
   addMsg({ from: '구단주실', title: '구단주 서신', body: `GM님, 취임을 축하합니다. 이번 시즌 목표는 [${gs.txt}] 입니다. 구단주 신뢰가 20 아래로 떨어지면 자리를 지키기 어렵습니다.\n\n수익·팬 여론·성적, 어느 하나만 보지 말고 균형을 맞춰 주세요.`, kind: 'letter' });
   addMsg({ from: '비서 한소라', title: '취임을 축하드립니다', body: '홈 화면의 「이번 시즌 할 일」부터 확인해 주세요. 어렵다면 「쉬운 진행」을 켜 두시면 연봉·재계약·일상 결정은 제가 맡겠습니다. 큰 결정(연장 협상, 인터뷰)은 꼭 여쭙겠습니다.' });
   const tm = G.teams[me()].slice().sort((a, b) => b.est - a.est);
+  scoutAlert();
   addMsg({ from: '스카우트팀', title: `${seasonLabel()} 드래프트 클래스 개요`, body: `이번 클래스 후보 ${G.scout.length}명을 1차 평가했습니다. 추정치는 시즌이 진행될수록 정확해집니다. 스카우트 화면에서 확인하세요.` });
   addMsg({ from: '홍보팀', type: 'interview', title: '[인터뷰 요청] 시즌 전망', body: '지역 매체가 시즌 전망 인터뷰를 요청했습니다. 답변에 따라 팬 여론·언론·구단주 신뢰가 달라집니다.', opts: [{ k: 'do', l: '인터뷰 참여' }, { k: 'no', l: '정중히 거절' }], def: 'no', crit: true, data: { kind: 'preview' } });
   say(`${teamName(me())} GM으로 취임`);
@@ -95,7 +122,7 @@ function draftFinish() {
   addMsg({ from: '운영팀', title: '드래프트 종료 · 오프시즌 시작', body: `우리 팀 신인: ${rk.map(p => `${p.name}(${p.pick}순위)`).join(', ') || '없음'}\n재계약 대기 선수: ${G.pending.map(p => p.name).join(', ') || '없음'}\n7월 FA 시장이 열렸습니다. 영입·계약 화면에서 FA를 살펴보세요.` });
 }
 function startPre() {
-  G.phase = 'pre'; G.t = 0; G.scout = makeClass(G.year); refineScout(G.scout, 1); setGoal(); G.flags = {}; G.S = null;
+  G.phase = 'pre'; G.t = 0; G.scout = makeClass(G.year); refineScout(G.scout, 1); scoutOffseason(); scoutAlert(); setGoal(); G.flags = {}; G.S = null;
   addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 목표`, body: `목표: ${G.goal.txt}` });
   addMsg({ from: '스카우트팀', title: '새 드래프트 클래스 1차 평가', body: `후보 ${G.scout.length}명 1차 평가 완료.` });
 }
@@ -212,6 +239,6 @@ function slim() { for (const p of allPlayers().concat(G.fa, G.pending)) if (p.hi
 async function saveSlot(k) { slim(); const meta = `${teamName(me())} · ${G.phase === 'pre' ? seasonLabel() + ' 프리시즌' : G.phase === 'reg' ? seasonLabel() + ' ' + G.S.day + '/82' : G.phase === 'off' ? '오프시즌' : G.phase === 'draft' ? '드래프트' : '플레이오프'}`;
   try { localStorage.setItem('nbagm_' + k, await gz(JSON.stringify({ G, rng: RNG.s, meta, t: Date.now() }))); return true; } catch (e) { return false; } }
 function lsGet(k) { try { return localStorage.getItem('nbagm_' + k); } catch (e) { return null; } }
-async function loadSlot(k) { const s = lsGet(k); if (!s) return false; const o = JSON.parse(await ungz(s)); setG(o.G); RNG.s = o.rng; return true; }
+async function loadSlot(k) { const s = lsGet(k); if (!s) return false; const o = JSON.parse(await ungz(s)); setG(o.G); RNG.s = o.rng; ensureScouts(); return true; }
 function slotInfo(k) { return lsGet(k) ? true : false; }
 async function slotMeta(k) { const s = lsGet(k); if (!s) return null; try { const o = JSON.parse(await ungz(s)); return { meta: o.meta, t: o.t }; } catch (e) { return null; } }

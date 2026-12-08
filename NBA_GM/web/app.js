@@ -85,6 +85,7 @@ function todoList() {
     L.push({ t: '재계약 대기 선수 처리', s: G.pending.length ? G.pending.map(p => p.name).join(', ') : '대기 없음', ok: !G.pending.length, go: 'market', sub: 'resign' });
     L.push({ t: '페이롤 택스 라인 이하', s: `${mon(pay)} / 택스 ${mon(tax)}`, ok: pay <= tax, go: 'finance' });
     L.push({ t: 'FA 시장 점검', s: `상위 FA ${G.fa.filter(p => p.est >= 74).length}명 (74+) 대기 중`, ok: G.flags.fa, go: 'market', sub: 'fa' });
+    L.push({ t: '스카우트 배치 점검', s: uncoveredRegions().length ? '미담당: ' + uncoveredRegions().join(', ') : '모든 지역 담당 배치', ok: !uncoveredRegions().length || G.flags.scoutLook, go: 'scout', sub: 'team' });
     L.push({ t: '결정할 일 처리', s: crit ? `${crit}건` : '없음', ok: !crit, go: 'inbox' }); }
   if (ph === 'reg') { L.push({ t: '결정할 일 처리', s: crit ? `${crit}건 대기` : '없음', ok: !crit, go: 'inbox' }); L.push({ t: '로스터 13명 이상', s: `현재 ${n}명`, ok: n >= 13, go: 'roster' });
     L.push({ t: '트레이드 마감 전 보강', s: G.flags.deadlinePassed ? '마감됨' : `마감까지 ${Math.max(0, DEADLINE_DAY - G.S.day)}경기`, ok: G.flags.deadlinePassed || G.flags.tradeLook, go: 'trade' }); L.push({ t: '부상자 확인', s: `${G.teams[me()].filter(p => G.S.inj[p.id]).length}명 결장 중`, ok: !G.teams[me()].some(p => G.S.inj[p.id] && p.ovr >= 78), go: 'roster' }); }
@@ -163,11 +164,29 @@ const draftLogHtml = L => `<table>${L.map(x => `<tr class="${x.t === me() ? 'me'
 
 // ── 스카우트 ──
 function pageScout() {
+  G.flags.scoutLook = true; const t = tab('scout', 'cls');
+  const tabs = [['cls', '드래프트 후보'], ['team', `스카우트팀 (${G.scouts.length}/${SCOUT_MAX})`]];
+  return `<div class="sub">${tabs.map(([k, l]) => `<button class="${t === k ? 'on' : ''}" data-a="tab" data-v="scout" data-s="${k}">${l}</button>`).join('')}<span class="info">${uncoveredRegions().length ? `<span class="bad">⚠ 미담당 지역 ${uncoveredRegions().length}곳</span>` : '모든 지역 담당 배치 완료'}</span></div>` + (t === 'cls' ? scoutClass() : scoutTeam());
+}
+const stars = g => '★'.repeat(g) + '<span class="dim">' + '★'.repeat(5 - g) + '</span>';
+function scoutTeam() {
+  const cost = scoutCost(), RS = scoutRegionStats();
+  return `<div class="grid g2"><div class="card"><h3>우리 스카우트 <span class="r">인건비 ${mon(cost)} / ${mon(SCOUT_BUDGET)}</span></h3>
+  <div class="bar ${cost > SCOUT_BUDGET * .9 ? 'gold' : ''}" style="margin:2px 0 12px"><i style="width:${Math.min(100, cost / SCOUT_BUDGET * 100)}%"></i></div>
+  ${G.scouts.map(c => `<div class="scrow"><div><b>${c.name}</b> <span class="gold small">${stars(c.grade)}</span><div class="small muted">${mon(c.sal)} · 잔여 ${c.years}년</div></div>
+   <select data-a="sassign" data-v="${c.id}"><option value="">미배치</option>${REGIONS.map(r => `<option ${c.reg === r ? 'selected' : ''}>${r}</option>`).join('')}</select><button class="btn s d" data-a="sfire" data-v="${c.id}">해지</button></div>`).join('') || '<div class="muted">스카우트가 없습니다.</div>'}
+  ${Array(Math.max(0, SCOUT_MAX - G.scouts.length)).fill('<div class="scrow empty">빈자리 — 아래 후보에서 영입</div>').join('')}
+  <div class="small muted" style="margin-top:10px">한 지역에 스카우트를 여러 명 붙이면 오차가 계속 줄지만 효과는 점점 작아집니다(등급 합계 기준). 담당이 없는 지역은 오차가 25% 커집니다. 노이즈는 선수별로 고정이라 재배치로 결과를 다시 뽑을 수 없습니다.</div></div>
+  <div class="card"><h3>지역별 정확도 <span class="r">현재 시점 기준 평균 오차(±OVR)</span></h3><table><tr><th>지역</th><th class="r">후보</th><th>담당</th><th class="r">평균 오차</th></tr>${RS.map(s => `<tr><td>${s.r}</td><td class="r">${s.n}</td><td class="small">${s.sc.length ? s.sc.map(c => c.name + ' ' + '★'.repeat(c.grade)).join('<br>') : '<span class="bad">⚠ 미담당</span>'}</td><td class="r"><b>±${s.err.toFixed(1)}</b></td></tr>`).join('')}</table>
+  <div class="small muted" style="margin-top:8px">시즌이 진행될수록 모든 지역의 오차가 함께 줄어듭니다. 고교·프렙 후보는 어려서 원래 불확실성이 큽니다.</div></div></div>
+  <div class="card" style="margin-top:12px"><h3>영입 후보 <span class="r">오프시즌마다 갱신 · 정원 ${G.scouts.length}/${SCOUT_MAX}</span></h3><table><tr><th>이름</th><th>등급</th><th class="r">연봉</th><th class="r">계약</th><th></th></tr>${G.scoutPool.map(c => `<tr><td>${c.name}</td><td class="gold">${stars(c.grade)}</td><td class="r">${mon(c.sal)}</td><td class="r">${c.years}년</td><td class="r"><button class="btn s p" data-a="shire" data-v="${c.id}">영입</button></td></tr>`).join('') || '<tr><td class="muted">후보가 없습니다.</td></tr>'}</table></div>`;
+}
+function scoutClass() {
   const cls = G.draft && G.phase === 'draft' ? G.draft.cls : G.scout; if (!cls) return `<div class="card">스카우트 대상 클래스가 없습니다.</div>`;
-  const acc = Math.round((1 - (cls[0].m || 1)) * 100 + 0), m = cls[0].m || 1;
-  return `<div class="card"><h3>${seasonLabel()} 드래프트 클래스 <span class="r">상위 40명 · 스카우팅 정확도 ${Math.round((1.0 - m) / .45 * 100)}%</span></h3>
-  <div class="small muted" style="margin-bottom:10px">시즌이 지나고 컴바인이 가까워질수록 추정 오차(±)가 줄어듭니다. 「BB」는 다른 구단이 보는 공개 빅보드 순위 — 우리 평가와 다르면 <b class="gold">스틸 후보</b>(저평가) 또는 <b class="bad">거품 의심</b>입니다.</div>
-  <div style="overflow:auto"><table><tr><th>BB</th><th>이름</th><th>포지션·유형</th><th class="r">나이</th><th class="r">현재 OVR</th><th class="r">잠재 OVR</th><th class="r">우리 순위</th><th>메모</th></tr>${(() => { const by = cls.slice().sort((a, b) => (.5 * b.estCeil + .5 * b.est) - (.5 * a.estCeil + .5 * a.est)); return cls.slice(0, 40).map((p, i) => { const mr = by.indexOf(p) + 1, df = (i + 1) - mr; return `<tr><td class="dim">${i + 1}</td><td><b>${p.name}</b></td><td class="muted small">${posKo(p)} · ${ARCH_KO[p.arch] || p.arch}${p.overseas ? ' · 해외' : ''}</td><td class="r">${p.age}</td><td class="r"><b>${Math.round(p.est)}</b><span class="dim small">±${sigNow(p)}</span></td><td class="r"><b>${Math.round(p.estCeil)}</b><span class="dim small">±${sigCeil(p)}</span></td><td class="r">${mr}</td><td class="small">${df >= 8 ? '<span class="gold">저평가 스틸 후보</span>' : df <= -8 ? '<span class="bad">거품 의심</span>' : ''}</td></tr>`; }).join(''); })()}</table></div></div>`;
+  const unc = uncoveredRegions();
+  return `<div class="card"><h3>${seasonLabel()} 드래프트 클래스 <span class="r">상위 40명 · 오차는 담당 스카우트와 시점에 따라 달라집니다</span></h3>
+  <div class="small muted" style="margin-bottom:10px">「BB」는 다른 구단이 보는 공개 빅보드 순위 — 우리 평가와 다르면 <b class="gold">스틸 후보</b>(저평가) 또는 <b class="bad">거품 의심</b>입니다. ⚠ 표시는 담당 스카우트가 없는 지역입니다.</div>
+  <div style="overflow:auto"><table><tr><th>BB</th><th>이름</th><th>포지션·유형</th><th>지역</th><th class="r">나이</th><th class="r">현재 OVR</th><th class="r">잠재 OVR</th><th class="r">우리 순위</th><th>메모</th></tr>${(() => { const by = cls.slice().sort((a, b) => (.5 * b.estCeil + .5 * b.est) - (.5 * a.estCeil + .5 * a.est)); return cls.slice(0, 40).map((p, i) => { const mr = by.indexOf(p) + 1, df = (i + 1) - mr, rg = regOf(p); return `<tr><td class="dim">${i + 1}</td><td><b>${p.name}</b></td><td class="muted small">${posKo(p)} · ${ARCH_KO[p.arch] || p.arch}</td><td class="small ${unc.includes(rg) ? 'bad' : 'muted'}">${unc.includes(rg) ? '⚠ ' : ''}${rg}</td><td class="r">${p.age}</td><td class="r"><b>${Math.round(p.est)}</b><span class="dim small">±${sigNow(p)}</span></td><td class="r"><b>${Math.round(p.estCeil)}</b><span class="dim small">±${sigCeil(p)}</span></td><td class="r">${mr}</td><td class="small">${df >= 8 ? '<span class="gold">저평가 스틸 후보</span>' : df <= -8 ? '<span class="bad">거품 의심</span>' : ''}</td></tr>`; }).join(''); })()}</table></div></div>`;
 }
 
 // ── 리그 ──
@@ -299,6 +318,8 @@ document.addEventListener('click', async e => {
     case 'close': UI.modal = null; render(); break;
     case 'ans': { const m = UI.modal.m, qs = interviewQs(m.data.kind), a = qs[UI.modal.q][1][+v]; UI.modal.effs.push(a[2]); UI.modal.q++; if (UI.modal.q >= qs.length) { applyInterview(UI.modal.effs); m.st = 'done'; m.res = '인터뷰 참여 완료'; } render(); break; }
     case 'extgo': { const m = G.inbox.find(x => x.id === +v), r = extendOffer(m.data.pid, +UI.modal.ext.sal, +UI.modal.ext.yrs); if (r.ok) { m.st = 'done'; m.res = '연장 합의: ' + r.msg; UI.modal = null; toast(r.msg); } else { UI.modal.msg = `<span class="bad">${r.msg}</span>`; } render(); break; }
+    case 'shire': { const r = hireScout(+v); toast(r.msg); refreshScoutEst(); break; }
+    case 'sfire': { const r = fireScout(+v); toast(r.msg); render(); break; }
     case 'waive': { const r = waive(+v); toast(r.msg); break; }
     case 'sign': { const r = signFA(+v); toast(r.msg); break; }
     case 'resign': { const r = resign(+v); toast(r.msg); break; }
@@ -309,7 +330,7 @@ document.addEventListener('click', async e => {
     case 'dfinish': draftFinish(); UI.tab.market = 'resign'; go('market', G.pending.length ? 'resign' : 'fa'); autosaveDue = true; render(); break;
   }
 });
-document.addEventListener('change', e => { const el = e.target; if (el.dataset.a === 'tteam') { UI.tradeTeam = +el.value; UI.get = []; render(); } if (el.dataset.in && UI.modal && UI.modal.ext) { UI.modal.ext[el.dataset.in] = el.value; } });
+document.addEventListener('change', e => { const el = e.target; if (el.dataset.a === 'sassign') { assignScout(+el.dataset.v, el.value); render(); } if (el.dataset.a === 'tteam') { UI.tradeTeam = +el.value; UI.get = []; render(); } if (el.dataset.in && UI.modal && UI.modal.ext) { UI.modal.ext[el.dataset.in] = el.value; } });
 document.addEventListener('input', e => { const el = e.target; if (el.dataset.in && UI.modal && UI.modal.ext) UI.modal.ext[el.dataset.in] = el.value; });
 function draftStepAIanim(force) {
   if (UI.draftTimer) return; const d = G.draft;
