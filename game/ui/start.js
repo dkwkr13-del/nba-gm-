@@ -54,18 +54,18 @@
   function step1() {
     const s = st(); s.kind = s.kind || 'real';
     return `${steps(1)}<h1 class="st-h">어떻게 시작할까요</h1>
-      <div class="mode-grid">${MODES.map(m => `<button class="mode ${s.kind === m.k ? 'on' : ''}" data-a="st-kind" data-v="${m.k}">${m.tag ? `<span class="chip acc">${m.tag}</span>` : ''}<b>${m.t}</b><small>${m.d}</small></button>`).join('')}</div>
+      <div class="mode-grid">${MODES.map(m => `<button class="mode ${s.kind === m.k ? 'on' : ''}" data-a="st-kind" data-v="${m.k}">${m.tag ? `${C.chip(`${m.tag}`, 'acc')}` : ''}<b>${m.t}</b><small>${m.d}</small></button>`).join('')}</div>
       <div class="st-opts"><div><div class="lbl">난이도</div>${C.seg([['easy', '쉬움'], ['normal', '보통'], ['hard', '어려움']], s.difficulty, 'st-diff')}</div>
         ${s.kind === 'real' || s.kind === 'fictional' ? `<div><div class="lbl">시작 로스터</div>${C.seg([['actual', s.kind === 'real' ? '실제 로스터' : '생성 로스터'], ['fantasy', '판타지 드래프트']], s.startRoster || 'actual', 'st-roster')}</div>` : ''}
         <label class="f">시뮬레이션 시드<input type="text" id="st-seed" data-bind="start.seed" data-lazy="1" value="${esc(s.seed)}" placeholder="비우면 무작위"></label></div>
       ${s.kind === 'real' || s.kind === 'expansion' ? `<p class="note">로스터·연봉(연도별 실제 금액)·옵션·선수 프로필은 Basketball-Reference 자료(2026-12-05 수집)입니다. 미래 지명권 소유는 이전 자료(2026-02-28) 기준입니다. 능력치는 최근 3시즌 기록으로 산정했습니다.</p>` : ''}
-      <div class="st-nav"><button class="btn" data-a="st-step" data-v="0">처음 화면</button><button class="btn pri" data-a="st-step" data-v="2" ${s.kind ? '' : 'disabled'}>다음 · 구단 고르기</button></div>`;
+      <div class="st-nav">${C.btn(`처음 화면`, 'st-step', { v: '0' })}<button class="btn pri" data-a="st-step" data-v="2" ${s.kind ? '' : 'disabled'}>다음 · 구단 고르기</button></div>`;
   }
   function teamCard(t, on) {
     return `<button class="tcard ${on ? 'on' : ''}" data-a="st-team" data-v="${t.tid}">
       <div class="tc-h">${A().mark(t.tid, 40, t.abbr)}<div><b>${esc(t.name)}</b><small>${esc(t.conf === 'East' ? '동부' : '서부')} · ${esc(t.div || '')}</small></div></div>
       <div class="tc-k"><span><i>예상 전력</i><b>${t.rank}위</b></span><span><i>시장</i><b>${'●'.repeat(t.market)}${'○'.repeat(5 - t.market)}</b></span><span><i>페이롤</i><b>${fmtM(t.payroll)}</b></span></div>
-      <div class="tc-s"><span class="chip ${/apron/.test(t.level) ? 'bad' : t.level === 'tax' ? 'warn' : ''}">${esc(levelKo(t.level))}</span><span class="note">핵심: ${t.stars.map(esc).join(', ')}</span></div></button>`;
+      <div class="tc-s">${C.chip(`${esc(levelKo(t.level))}`, /apron/.test(t.level) ? 'bad' : t.level === 'tax' ? 'warn' : '')}<span class="note">핵심: ${t.stars.map(esc).join(', ')}</span></div></button>`;
   }
   function step2() {
     const s = st();
@@ -86,7 +86,7 @@
     }
     const ok = s.kind === 'expansion' ? !!s.expCity : s.kind === 'scenario' ? !!s.scenario : !!s.tid;
     return `${steps(2)}<h1 class="st-h">${s.kind === 'expansion' ? '연고 도시를 고르세요' : s.kind === 'scenario' ? '시나리오를 고르세요' : '맡을 구단을 고르세요'}</h1>${body}
-      <div class="st-nav sticky"><button class="btn" data-a="st-step" data-v="1">이전</button><button class="btn pri" data-a="st-step" data-v="3" ${ok ? '' : 'disabled'}>다음 · 단장 소개</button></div>`;
+      <div class="st-nav sticky">${C.btn(`이전`, 'st-step', { v: '1' })}<button class="btn pri" data-a="st-step" data-v="3" ${ok ? '' : 'disabled'}>다음 · 단장 소개</button></div>`;
   }
   function step3() {
     const s = st(), Pf = G.Profile;
@@ -101,7 +101,7 @@
         <label class="f">이름<input type="text" id="st-name" data-bind="start.gmName" data-lazy="1" value="${esc(s.gmName)}" placeholder="플레이어 GM" maxlength="16"></label></section>
         <section class="panel">${sel('gmPersonality', 'GM 성향', Pf.PERSONALITY)}${sel('gmCareer', '경력', Pf.CAREER)}${sel('ownerStyle', '구단주 성향', Pf.OWNER)}
           <p class="note">성향·경력의 효과는 처음 취임할 때 정해지고, 경기 결과 자체는 바꾸지 않습니다.</p></section></div>
-      <div class="st-nav sticky"><button class="btn" data-a="st-step" data-v="2">이전</button><button class="btn pri big" data-a="st-go">이 단장으로 시작</button></div>`;
+      <div class="st-nav sticky">${C.btn(`이전`, 'st-step', { v: '2' })}<button class="btn pri big" data-a="st-go">이 단장으로 시작</button></div>`;
   }
   UI.startScreen = function () {
     const s = st(); s.step = s.step || 0;

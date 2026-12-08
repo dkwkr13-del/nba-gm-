@@ -5,10 +5,9 @@
 // meaning; scale tokens (--sp-*, --fs-*, --fd-*, --r-*) were added and the stylesheet now uses them instead of raw px.
 'use strict';
 const space = { 1: 2, 2: 4, 3: 6, 4: 8, 5: 10, 6: 12, 7: 14, 8: 16, 9: 18, 10: 20, 12: 24 }; // --sp-N (px)
-// text sizes in use (px). 12 steps is more than a design system should have; folding them is a visible change and is
-// left for a design pass (see DEVLOG v0.80). Display sizes (headings, numbers) are a separate scale.
-const text = { 1: 10, 2: 10.5, 3: 11, 4: 11.5, 5: 12, 6: 12.5, 7: 13, 8: 13.5, 9: 14, 10: 14.5, 11: 15, 12: 16 }; // --fs-N
-const display = { 1: 17, 2: 18, 3: 19, 4: 20, 5: 21, 6: 22, 7: 26, 8: 28, 9: 30, 10: 34, 11: 46 }; // --fd-N
+// type scale (v0.81): 9 steps, folded from the 23 sizes v0.80 inherited (10–16px body, 17–46px display).
+// xs labels/badges · sm notes, tables, KPI captions · base body · md section titles · lg–4xl headings and big numbers
+const text = { xs: 11, sm: 12, base: 13.5, md: 15, lg: 18, xl: 22, '2xl': 26, '3xl': 34, '4xl': 46 }; // --fs-*
 const radius = { xs: 2, sm: 6, '': 8, md: 10, lg: 12, badge: 9, pill: 999 }; // --r-xs … --r (8) … --r-pill
 const base = {
   'font-body': '"IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif',
@@ -83,8 +82,8 @@ const dark = {
 function css() {
   const line = o => Object.entries(o).map(([k, v]) => `--${k}: ${v};`).join(' ');
   const scale = (p, o, u = 'px') => Object.entries(o).map(([k, v]) => `--${p}${k === '' ? '' : '-' + k}: ${v}${u};`).join(' ');
-  const root = [line(base), scale('sp', space), scale('fs', text), scale('fd', display), scale('r', radius)].join('\n  ');
+  const root = [line(base), scale('sp', space), scale('fs', text), scale('r', radius)].join('\n  ');
   return `/* generated from ui/design/tokens.js — edit there */\n:root {\n  ${root}\n  ${line(light)}\n  color-scheme: light;\n}\n` +
     `@media (prefers-color-scheme: dark) {\n  :root:not([data-theme="light"]) { ${line(dark)} color-scheme: dark; }\n}\n:root[data-theme="dark"] { ${line(dark)} color-scheme: dark; }\n`;
 }
-module.exports = { space, text, display, radius, base, light, dark, css };
+module.exports = { space, text, radius, base, light, dark, css };

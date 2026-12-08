@@ -58,9 +58,26 @@ const HTML = 'file://' + path.resolve(process.env.SNAP_HTML || path.join(__dirna
     const sc = G.People.addScene(w, { kind: 'role-talk', pid: p.id, title: '역할 면담', lines: ['출전 시간이 줄었습니다.'], options: [{ key: 'A', label: '기회를 약속한다', effect: '' }, { key: 'B', label: '지금 역할을 설명한다', effect: '' }, { key: 'C', label: '트레이드를 검토한다', effect: '' }] });
     G.UI.actions.scene({ id: sc.id }); G.UI.render(); });
   await page.waitForSelector('.modal'); await grab('modal-scene', '.modal'); await page.keyboard.press('Escape');
+  // v0.81: every remaining modal and overlay
+  const modal = async (name, fn, sel = '.modal') => { await page.evaluate(fn); await page.waitForSelector(sel); await grab(name, sel); await page.evaluate(() => { const U = globalThis.NBAGM.UI; U.S.modal = null; U.S.precheck = null; U.S.approve = null; U.render(); }); };
+  await modal('modal-talk', () => { const G = globalThis.NBAGM, w = G.UI.world(); let r = null; for (const p of Object.values(w.players)) { if (!p.contract) continue; r = G.Talk.agentCall(w, p.id); if (r.ok) break; }
+    if (!r || !r.ok) throw new Error('no agent talk available'); G.Talk.say(w, r.talk.id, 'want'); G.UI.S.modal = () => G.UI.talkView(w, r.talk.id); G.UI.render(); });
+  await modal('modal-share-text', () => { const U = globalThis.NBAGM.UI; U.S.modal = () => `<div class="mh"><div><h2>리그 요약</h2></div></div>`; U.render(); });
+  await modal('overlay-precheck', () => { const U = globalThis.NBAGM.UI; U.S.precheck = { run: {}, items: [{ decision: true, kind: '트레이드', text: '도착한 제안에 답해야 합니다', dl: { label: '2일 남음' } }, { text: '구단주 메일이 도착했습니다' }] }; U.render(); }, '.scrim');
+  await modal('overlay-approve', () => { const U = globalThis.NBAGM.UI; U.S.approve = { a: 'x', d: {}, info: { dept: '재무팀', title: '계약 결재', lines: ['연봉 <b>$5.00M</b> × 2년'], warn: '사치세선을 넘습니다.' } }; U.render(); }, '.scrim');
+  // draft board prospect card and trade negotiation details, when the screens offer them
+  await page.click('nav.side [data-a="nav"][data-v="draft"]');
+  const pc = await page.$('main [data-a="prospect"], main [data-a="player"]'); if (pc) { await pc.click(); await page.waitForSelector('.modal'); await grab('modal-draft-player', '.modal'); await page.keyboard.press('Escape'); }
+  // mobile width: home and roster
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.click('nav.side [data-a="nav"][data-v="home"]').catch(() => {}); await page.evaluate(() => { const U = globalThis.NBAGM.UI; U.S.view = 'home'; U.S.drawer = false; U.render(); }); await grab('mobile-home', 'main');
+  await page.evaluate(() => { const U = globalThis.NBAGM.UI; U.S.view = 'roster'; U.render(); }); await grab('mobile-roster', 'main');
+  await page.setViewportSize({ width: 1280, height: 900 }); await page.evaluate(() => { const U = globalThis.NBAGM.UI; U.S.view = 'home'; U.render(); });
   // dark theme: home and roster
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
   await grab('dark-home', 'main'); await page.click('nav.side [data-a="nav"][data-v="roster"]'); await grab('dark-roster', 'main');
+  const pd = await page.$('main td.name [data-a="player"]'); if (pd) { await pd.click(); await page.waitForSelector('.modal'); await grab('dark-modal-player', '.modal'); await page.keyboard.press('Escape'); }
+  await page.click('nav.side [data-a="nav"][data-v="trade"]'); await grab('dark-trade', 'main');
   const safe = n => n.replace(/[^a-z0-9~_-]/gi, '_');
 
   if (mode === 'save') {

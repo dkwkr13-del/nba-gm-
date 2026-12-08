@@ -9,9 +9,9 @@
   .top { gap: var(--sp-4); flex-wrap: wrap; }
   .gsearch { order: 9; flex-basis: 100%; max-width: none; margin: 0; }
   .tools .iconbtn:not(:nth-child(2)) { display: none; }
-  .ptitle { font-size: var(--fd-2); }
+  .ptitle { font-size: var(--fs-lg); }
   .advbtn small { display: none; }
-  .advbtn b { font-size: var(--fs-9); }
+  .advbtn b { font-size: var(--fs-base); }
   .am { width: min(330px, calc(100vw - 24px)); }
   main { padding: 12px max(12px, env(safe-area-inset-right, 0px)) 64px max(12px, env(safe-area-inset-left, 0px)); }
   .grid.two, .grid.three { grid-template-columns: minmax(0, 1fr); }

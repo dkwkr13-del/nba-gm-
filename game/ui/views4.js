@@ -8,13 +8,13 @@
   const W = () => UI.world();
   const art = () => UI.art;
   // v0.79: numbers only in truth mode; in normal play an answer shows how people reacted (after the fact), never a preview
-  const effNum = (eff, o) => Object.entries(eff || {}).filter(([k, v]) => v && G.Press.EFF_KO[k]).map(([k, v]) => { const sp = k === 'star' && o && o.starPid && W().players[o.starPid]; return `<span class="chip ${v > 0 ? 'good' : 'bad'}">${sp ? esc(sp.name) + ' 신뢰' : G.Press.EFF_KO[k]} ${v > 0 ? '+' : '−'}${Math.abs(v)}</span>`; }).join('');
+  const effNum = (eff, o) => Object.entries(eff || {}).filter(([k, v]) => v && G.Press.EFF_KO[k]).map(([k, v]) => { const sp = k === 'star' && o && o.starPid && W().players[o.starPid]; return `${C.chip(`${sp ? esc(sp.name) + ' 신뢰' : G.Press.EFF_KO[k]} ${v > 0 ? '+' : '−'}${Math.abs(v)}`, v > 0 ? 'good' : 'bad')}`; }).join('');
   const REACT = { fan: ['팬들이 반겼다', '팬들이 실망했다'], media: ['기자들 반응이 괜찮았다', '기자들이 불편해했다'], owner: ['구단주가 흡족해했다', '구단주 측이 언짢아했다'], team: ['라커룸 반응이 좋았다', '라커룸이 술렁였다'] };
   const effChips = (eff, o, mode = 'after') => {
     if (UI.truth()) return effNum(eff, o);
     if (mode === 'preview') return '';
     if (mode === 'stakes') { const ks = Object.keys(eff || {}).filter(k => eff[k] && G.Press.EFF_KO[k]); return ks.length ? `<span class="note">${ks.map(k => G.Press.EFF_KO[k]).join('·')}</span>` : '—'; }
-    return Object.entries(eff || {}).filter(([k, v]) => v).map(([k, v]) => { const sp = k === 'star' && o && o.starPid && W().players[o.starPid]; const t = sp ? `${sp.name}이(가) ${v > 0 ? '반겼다' : '서운해했다'}` : REACT[k] ? REACT[k][v > 0 ? 0 : 1] : null; return t ? `<span class="chip ${v > 0 ? 'good' : 'bad'}">${esc(t)}</span>` : ''; }).join('');
+    return Object.entries(eff || {}).filter(([k, v]) => v).map(([k, v]) => { const sp = k === 'star' && o && o.starPid && W().players[o.starPid]; const t = sp ? `${sp.name}이(가) ${v > 0 ? '반겼다' : '서운해했다'}` : REACT[k] ? REACT[k][v > 0 ? 0 : 1] : null; return t ? `${C.chip(`${esc(t)}`, v > 0 ? 'good' : 'bad')}` : ''; }).join('');
   };
   const when = (w, x) => { try { return x.day >= 0 && ['regular', 'playin', 'playoffs'].includes(x.phase) ? UI.korDate(G.Season.dateOf(w, x.day)) : `${seasonLabel(x.season)} ${G.Game.PHASE_KO[x.phase] || ''}`; } catch (e) { return ''; } };
 
@@ -29,7 +29,7 @@
     if (tab === 'interview') {
       const past = Pr.interviews.filter(x => x.status !== 'open').slice().reverse().slice(0, 8);
       body = iv ? interviewPanel(w, iv) : `<section class="panel"><p class="note">진행 중인 인터뷰 요청이 없습니다. 감독 선임·트레이드·대형 FA 계약·개막·트레이드 마감·시즌 종료 뒤에 기자들이 찾아옵니다.</p></section>`;
-      body += past.length ? `${C.panel(`지난 인터뷰`, `<div class="tw"><table><tbody>${past.map(x => `<tr><td>${esc(when(w, x))}</td><td>${esc(x.outlet)}</td><td>${esc(G.Press.TOPIC_KO[x.topic] || x.topic)}</td><td>${x.status === 'done' ? x.answers.map(a => `<span class="chip">${esc(a.tag)}</span>`).join(' ') : `<span class="chip ${x.status === 'declined' ? 'bad' : ''}">${x.status === 'declined' ? '거절' : '입장문'}</span>`}</td></tr>`).join('')}</tbody></table></div>`)}` : '';
+      body += past.length ? `${C.panel(`지난 인터뷰`, `<div class="tw"><table><tbody>${past.map(x => `<tr><td>${esc(when(w, x))}</td><td>${esc(x.outlet)}</td><td>${esc(G.Press.TOPIC_KO[x.topic] || x.topic)}</td><td>${x.status === 'done' ? x.answers.map(a => `${C.chip(`${esc(a.tag)}`)}`).join(' ') : `${C.chip(`${x.status === 'declined' ? '거절' : '입장문'}`, x.status === 'declined' ? 'bad' : '')}`}</td></tr>`).join('')}</tbody></table></div>`)}` : '';
     } else if (tab === 'articles') {
       const list = Pr.articles.slice().reverse();
       body = list.length ? `<div class="articles">${list.map(a => `<article class="news-card ${a.tone}"><div class="nc-k">${esc(a.outlet)} · ${esc(a.reporter)} 기자 · ${esc(when(w, a))}</div><h3>${esc(a.headline)}</h3>${a.body.map(p => `<p>${esc(p)}</p>`).join('')}</article>`).join('')}</div>` : '<section class="panel"><p class="note">아직 기사가 없습니다.</p></section>';
@@ -39,7 +39,7 @@
     } else if (tab === 'trades') {
       body = tradeStories(w);
     } else {
-      body = Pr.pledges.length ? `<div class="tw"><table><thead><tr><th>공약</th><th>발언</th><th>시점</th><th>상태</th><th>걸린 것 (지키면 / 못 지키면)</th></tr></thead><tbody>${Pr.pledges.slice().reverse().map(p => `<tr><td>${esc(p.text)}</td><td class="note">"${esc(p.quote)}"</td><td>${esc(when(w, p))}</td><td><span class="chip ${p.status === 'kept' ? 'good' : p.status === 'broken' ? 'bad' : 'warn'}">${p.status === 'kept' ? '이행' : p.status === 'broken' ? '불이행' : '진행 중'}</span></td><td>${effChips(p.ok, null, 'stakes')} / ${effChips(p.fail, null, 'stakes')}</td></tr>`).join('')}</tbody></table></div>` : '<section class="panel"><p class="note">공약이 없습니다. 인터뷰에서 "우승 공약"처럼 약속하는 답을 고르면 여기에 기록되고, 때가 되면 지켰는지 평가됩니다.</p></section>';
+      body = Pr.pledges.length ? `<div class="tw"><table><thead><tr><th>공약</th><th>발언</th><th>시점</th><th>상태</th><th>걸린 것 (지키면 / 못 지키면)</th></tr></thead><tbody>${Pr.pledges.slice().reverse().map(p => `<tr><td>${esc(p.text)}</td><td class="note">"${esc(p.quote)}"</td><td>${esc(when(w, p))}</td><td>${C.chip(`${p.status === 'kept' ? '이행' : p.status === 'broken' ? '불이행' : '진행 중'}`, p.status === 'kept' ? 'good' : p.status === 'broken' ? 'bad' : 'warn')}</td><td>${effChips(p.ok, null, 'stakes')} / ${effChips(p.fail, null, 'stakes')}</td></tr>`).join('')}</tbody></table></div>` : '<section class="panel"><p class="note">공약이 없습니다. 인터뷰에서 "우승 공약"처럼 약속하는 답을 고르면 여기에 기록되고, 때가 되면 지켰는지 평가됩니다.</p></section>';
     }
     return `${UI.head('언론·팬', '기자 인터뷰, 기사, 팬 게시판, 공약. 답변은 팬 여론·언론 관계·구단주 신뢰·선수단 분위기에 바로 반영됩니다.')}
       <div class="kpis">${C.kpi(`팬 여론`, `${G.Press.fanMood(w)}`, `관중·수입에 반영`)}${C.kpi(`언론 관계`, `${UI.tone('media', media)}`, `기사 논조`)}${C.kpi(`구단주 신뢰`, `${UI.tone('trust', w.gm.ownerTrust)}`)}${C.kpi(`에이전트들의 시선`, `${faRep(w)}`, `기사·공약 이력이 FA 협상에 미치는 영향`)}${C.kpi(`진행 중 공약`, `${openPl.length}`, `이행 ${Pr.pledges.filter(p => p.status === 'kept').length} · 불이행 ${Pr.pledges.filter(p => p.status === 'broken').length}`)}</div>
@@ -51,14 +51,14 @@
     const nm = id => (w.players[id] || {}).name || G.Trade.assetName(w, id);
     const gc = g => g.startsWith('A') ? 'good' : g.startsWith('B') ? '' : g.startsWith('C') ? 'warn' : 'bad';
     return S.map(st => {
-      const hist = [`<span class="chip ${gc(st.initGrade)}">당일 ${esc(st.initGrade)}</span>`].concat(st.reviews.map(r => `<span class="chip ${gc(r.grade)}" title="${r.games}경기 · 받은 선수 기여 ${r.gotGs} / 보낸 선수 ${r.sentGs}">${esc(r.label)} ${esc(r.grade)}</span>`)).join(' → ');
+      const hist = [`${C.chip(`당일 ${esc(st.initGrade)}`, gc(st.initGrade))}`].concat(st.reviews.map(r => `<span class="chip ${gc(r.grade)}" title="${r.games}경기 · 받은 선수 기여 ${r.gotGs} / 보낸 선수 ${r.sentGs}">${esc(r.label)} ${esc(r.grade)}</span>`)).join(' → ');
       const mt = st.meetings.filter(m => m.first || m.big).slice(-6);
       return `${C.panel(`${esc(G.util.seasonLabel(st.season))} · ${esc(st.partners.map(t => w.teams[t] ? w.teams[t].abbr : t).join('·'))}와 트레이드`, `
         <p>받음: <b>${esc(st.got.concat(st.picksGot).map(nm).join(', ') || '없음')}</b> · 보냄: ${esc(st.sent.concat(st.picksSent).map(nm).join(', ') || '없음')}</p>
         <p>${hist}</p>
         ${st.events.length ? `<ul class="note">${st.events.slice(-8).map(e => `<li>${esc(e.text)}</li>`).join('')}</ul>` : ''}
         ${mt.length ? `<div class="tw"><table><thead><tr><th>친정 맞대결</th><th>상대</th><th>기록</th><th>결과</th></tr></thead><tbody>${mt.map(m => `<tr><td>${esc(nm(m.pid))}${m.first ? ' <span class="chip">첫 만남</span>' : ''}${m.big ? ' <span class="chip warn">폭발</span>' : ''}</td><td>${esc(w.teams[m.vs] ? w.teams[m.vs].abbr : m.vs)}</td><td>${m.pts}점 ${m.reb}리바 ${m.ast}어시</td><td>${m.won ? '승' : '패'}</td></tr>`).join('')}</tbody></table></div>` : ''}
-      `, { tools: `<span class="chip ${gc(st.grade)}">현재 ${esc(st.grade)}</span>` })}`;
+      `, { tools: `${C.chip(`현재 ${esc(st.grade)}`, gc(st.grade))}` })}`;
     }).join('') + '<p class="note">당일 성적표는 리그 시장가(다른 구단들이 실제로 낼 가격) 기준, 재평가는 트레이드 뒤 받은 선수와 보낸 선수의 게임 스코어 합계를 경기 수만큼 섞은 값입니다(설계값).</p>';
   }
   function faRep(w) { const f = G.Press.faFactor(w, { personality: { family: 50, winning: 50 } }, w.userTid); const pct = f.v / 0.7 * 100; if (!UI.truth()) return pct >= 2 ? '호의적' : pct > -2 ? '무난함' : '경계'; return `${pct >= 0 ? '+' : '−'}${Math.abs(pct).toFixed(1)}%`; }
@@ -67,22 +67,22 @@
     const chat = iv.answers.map((a, i) => `<div class="bubble q">${UI.person('rep-' + iv.reporter, { kind: 'media', size: 30 })}<div><div class="note">${esc(iv.reporter)} 기자 · ${i + 1}/${iv.qs.length}</div>${esc(iv.qs[i].q)}</div></div><div class="bubble a"><div><div class="note">단장 · ${esc(a.tag)}</div>"${esc(a.quote)}"<div class="eff">${effChips(a.eff, iv.qs[i].opts.find(o => o.k === a.k))}</div></div></div>`).join('');
     return `${C.panel(`${esc(iv.outlet)} · ${esc(G.Press.TOPIC_KO[iv.topic] || '')} 인터뷰`, `${chat}
       ${q ? `<div class="bubble q">${UI.person('rep-' + iv.reporter, { kind: 'media', size: 30 })}<div><div class="note">${esc(iv.reporter)} 기자 · ${qi + 1}/${iv.qs.length}${q.follow ? ' · 추가 질문' : ''}</div>${esc(q.q)}</div></div>
-      <div class="answers">${q.opts.map(o => `<button class="answer" data-a="iv-answer" data-id="${iv.id}" data-q="${qi}" data-k="${o.k}"><span class="chip acc">${esc(o.tag)}</span><span class="aq">"${esc(o.quote)}"</span><span class="eff">${effChips(o.eff, o, 'preview')}${o.pledge ? `<span class="chip warn">공약: ${esc(o.pledge.text)}</span>` : ''}</span></button>`).join('')}</div>` : ''}`, { cls: `interview`, note: `답은 바로 기사·여론에 반영됩니다` })}`;
+      <div class="answers">${q.opts.map(o => `<button class="answer" data-a="iv-answer" data-id="${iv.id}" data-q="${qi}" data-k="${o.k}">${C.chip(`${esc(o.tag)}`, 'acc')}<span class="aq">"${esc(o.quote)}"</span><span class="eff">${effChips(o.eff, o, 'preview')}${o.pledge ? `${C.chip(`공약: ${esc(o.pledge.text)}`, 'warn')}` : ''}</span></button>`).join('')}</div>` : ''}`, { cls: `interview`, note: `답은 바로 기사·여론에 반영됩니다` })}`;
   }
   // ---------------- Conversations (v0.77): GM phone call, agent sit-down
   function talkView(w, id) {
     const s = G.Talk.get(w, id); if (!s) return '<p>대화를 찾을 수 없습니다.</p>';
     const them = s.kind === 'player' ? UI.person(s.pid, { kind: 'player', tid: w.userTid, size: 30 }) : s.kind === 'trade' || s.kind === 'offer' ? UI.person('gm-' + s.tid, { kind: 'media', size: 30 }) : UI.person('agent-' + s.pid, { kind: 'media', size: 30 });
-    const lines = s.lines.map(l => l.who === 'sys' ? `<p class="note ta-c">${esc(l.text)}${UI.truth() && l.dbg ? ` <span class="chip">${esc(l.dbg)}</span>` : ''}</p>` : l.who === 'me' ? `<div class="bubble a"><div><div class="note">단장${l.interp ? ` · 직접 입력 → "${esc(l.interp)}"로 이해함` : ''}</div>${esc(l.text)}</div></div>` : `<div class="bubble q">${l.by ? UI.person('by-' + l.by, { kind: 'staff', size: 30 }) : them}<div><div class="note">${esc(l.by || s.who)}</div>${esc(l.text)}</div></div>`);
+    const lines = s.lines.map(l => l.who === 'sys' ? `<p class="note ta-c">${esc(l.text)}${UI.truth() && l.dbg ? ` ${C.chip(`${esc(l.dbg)}`)}` : ''}</p>` : l.who === 'me' ? `<div class="bubble a"><div><div class="note">단장${l.interp ? ` · 직접 입력 → "${esc(l.interp)}"로 이해함` : ''}</div>${esc(l.text)}</div></div>` : `<div class="bubble q">${l.by ? UI.person('by-' + l.by, { kind: 'staff', size: 30 }) : them}<div><div class="note">${esc(l.by || s.who)}</div>${esc(l.text)}</div></div>`);
     // effect chips sit under the reply they produced
     let out = '', lastEff = null;
-    s.lines.forEach((l, i) => { out += lines[i]; if (l.who === 'me' && l.eff) lastEff = UI.effText(l.eff) + (UI.truth() && l.effDbg ? ` [${l.effDbg}]` : ''); if (l.who !== 'me' && lastEff && (i === s.lines.length - 1 || s.lines[i + 1].who === 'me' || s.lines[i + 1].who === 'sys')) { out += `<div class="eff ta-r"><span class="chip ${/결렬|들킴|반발|불쾌|굳었|불을|믿지|식었/.test(lastEff) ? 'bad' : /받아들|물러|좋았|통했|끄덕|수긍|풀렸|추가:|기다려/.test(lastEff) ? 'good' : ''}">${esc(lastEff)}</span></div>`; lastEff = null; } });
+    s.lines.forEach((l, i) => { out += lines[i]; if (l.who === 'me' && l.eff) lastEff = UI.effText(l.eff) + (UI.truth() && l.effDbg ? ` [${l.effDbg}]` : ''); if (l.who !== 'me' && lastEff && (i === s.lines.length - 1 || s.lines[i + 1].who === 'me' || s.lines[i + 1].who === 'sys')) { out += `<div class="eff ta-r">${C.chip(`${esc(lastEff)}`, /결렬|들킴|반발|불쾌|굳었|불을|믿지|식었/.test(lastEff) ? 'bad' : /받아들|물러|좋았|통했|끄덕|수긍|풀렸|추가:|기다려/.test(lastEff) ? 'good' : '')}</div>`; lastEff = null; } });
     const opts = G.Talk.options(w, s), left = s.kind === 'player' ? G.Talk.PM.moves - s.used.length : G.Talk.MAX_MOVES - s.used.length;
     return `<h2>${esc(s.title)}</h2><section class="panel interview">${out}
       ${opts.length ? `<div class="note">${left > 0 ? `남은 발언 ${left}번 · ` : ''}상대의 반응은 말투와 태도로만 드러납니다</div><div class="answers">${opts.map(o => `<button class="answer" data-a="talk-say" data-id="${s.id}" data-k="${o.key}">${o.end ? '<span class="chip acc">결론</span>' : ''}<span class="aq">"${esc(o.label)}"</span><span class="eff"><span class="note">${esc(UI.effText(o.hint))}</span></span></button>`).join('')}</div>
-      <div class="row gap-3 mt-4"><input class="grow" id="talkIn" maxlength="200" placeholder="직접 말하기 (예: ${s.kind === 'player' ? '무슨 일인지 말해 봐' : s.kind === 'agent' ? '선수가 제일 원하는 게 뭡니까' : '원하는 게 뭡니까'})"><button class="btn" data-a="talk-type" data-id="${s.id}">말하기</button></div>
+      <div class="row gap-3 mt-4"><input class="grow" id="talkIn" maxlength="200" placeholder="직접 말하기 (예: ${s.kind === 'player' ? '무슨 일인지 말해 봐' : s.kind === 'agent' ? '선수가 제일 원하는 게 뭡니까' : '원하는 게 뭡니까'})">${C.btn(`말하기`, 'talk-type', { id: `${s.id}` })}</div>
       <p class="note">직접 입력은 키워드로 위 선택지 중 하나에 대응시키는 방식입니다. 자유 대화가 아니며, 대화만으로 트레이드 자산·계약 조건이 바뀌지 않습니다.</p>` : `<p class="note">대화가 끝났습니다 (${esc({ agreed: '합의', ended: '종료', walked: '결렬', counter: '요구안 검토', noted: '우리 제안 평가에 반영' }[s.outcome] || s.outcome)}).</p>`}
-      </section><div class="row"><span class="spacer"></span><button class="btn" data-a="close-modal">닫기</button></div>`;
+      </section><div class="row"><span class="spacer"></span>${C.btn(`닫기`, 'close-modal')}</div>`;
   }
   UI.talkView = talkView;
   const showTalk = id => { S.modal = () => talkView(W(), id); UI.render(); };
@@ -157,8 +157,8 @@
     const d = ev ? ev.delta : 0, pos = clamp(50 + d * 120, 2, 98);
     return `${C.panel(`거래판`, `
       <div class="dcols">${tmp.teams.map(col).join('')}</div>
-      ${ev ? `<div class="vmeter"><span class="note">우리 프런트 의견</span><span class="vm-t"><i style="left:${pos}%"></i></span><b class="${d >= 0 ? 'ok' : 'err'}">${d >= 0.06 ? '확실히 남는 거래' : d >= 0.02 ? '우리에게 유리' : d <= -0.06 ? '크게 손해' : d <= -0.02 ? '우리가 손해' : '비슷한 가치'}</b>${UI.truth() ? ` <span class="chip">${d >= 0 ? '+' : ''}${d.toFixed(3)}</span>` : ''}<span class="note">우리 프런트 의견(관측 기준) · 상대 평가는 알 수 없습니다</span></div>` : ''}
-      ${v && !v.ok ? `<p class="err">${v.errors.map(esc).join(' ')}</p>` : ''}`, { cls: `deal`, tools: `${v ? `<span class="chip ${v.ok ? 'good' : 'bad'}">${v.ok ? '규정 통과' : '규정 위반'}</span>` : ''}` })}`;
+      ${ev ? `<div class="vmeter"><span class="note">우리 프런트 의견</span><span class="vm-t"><i style="left:${pos}%"></i></span><b class="${d >= 0 ? 'ok' : 'err'}">${d >= 0.06 ? '확실히 남는 거래' : d >= 0.02 ? '우리에게 유리' : d <= -0.06 ? '크게 손해' : d <= -0.02 ? '우리가 손해' : '비슷한 가치'}</b>${UI.truth() ? ` ${C.chip(`${d >= 0 ? '+' : ''}${d.toFixed(3)}`)}` : ''}<span class="note">우리 프런트 의견(관측 기준) · 상대 평가는 알 수 없습니다</span></div>` : ''}
+      ${v && !v.ok ? `<p class="err">${v.errors.map(esc).join(' ')}</p>` : ''}`, { cls: `deal`, tools: `${v ? `${C.chip(`${v.ok ? '규정 통과' : '규정 위반'}`, v.ok ? 'good' : 'bad')}` : ''}` })}`;
   };
 
   // ---------------- FA: top free agent cards
@@ -166,10 +166,10 @@
     const top = fas.slice(0, 12);
     if (!top.length) return '';
     const u = w.userTid;
-    return `${C.panel(`주요 FA`, `<div class="facards">${top.map(x => { const p = x.p; const offers = Object.values(w.offers).filter(o => o.pid === p.id && (o.status === 'pending' || o.status === 'agreed')); const mine = offers.find(o => o.tid === u); const verbal = p.verbal ? p.verbal.tid : null; const int = p.faInterest && p.faInterest.season === w.season && p.faInterest.tids.includes(u); return `<button class="facard" data-a="fa-open" data-id="${p.id}"><div class="fh">${UI.person(p.id, { kind: 'player', tid: p.lastTid, size: 44 })}<div><b>${esc(p.name)}</b><span class="note">${esc(p.pos)} · ${p.age}세${p.rfa ? ' · RFA' : ''}</span></div><span class="fo">${UI.ovrCell(p)}</span></div><div class="fk"><span><i>요구</i><b>${fmtM(x.ask)}</b></span><span><i>기간</i><b>${G.FA.desiredYears(p)}년</b></span><span><i>오퍼</i><b>${offers.length}</b></span></div><div class="fs">${verbal ? `<span class="chip ${verbal === u ? 'good' : 'warn'}">${verbal === u ? '우리와 구두 합의' : UI.abbr(verbal) + '와 구두 합의'}</span>` : mine ? '<span class="chip info">우리 제안 검토 중</span>' : int ? '<span class="chip">관심 전달함</span>' : ''}${p.lastTid ? `<span class="note">전 소속 ${esc(UI.abbr(p.lastTid))}</span>` : ''}</div></button>`; }).join('')}</div>`, { note: `관측 OVR 상위 12명 · 경쟁 오퍼와 우리 진행 상황` })}`;
+    return `${C.panel(`주요 FA`, `<div class="facards">${top.map(x => { const p = x.p; const offers = Object.values(w.offers).filter(o => o.pid === p.id && (o.status === 'pending' || o.status === 'agreed')); const mine = offers.find(o => o.tid === u); const verbal = p.verbal ? p.verbal.tid : null; const int = p.faInterest && p.faInterest.season === w.season && p.faInterest.tids.includes(u); return `<button class="facard" data-a="fa-open" data-id="${p.id}"><div class="fh">${UI.person(p.id, { kind: 'player', tid: p.lastTid, size: 44 })}<div><b>${esc(p.name)}</b><span class="note">${esc(p.pos)} · ${p.age}세${p.rfa ? ' · RFA' : ''}</span></div><span class="fo">${UI.ovrCell(p)}</span></div><div class="fk"><span><i>요구</i><b>${fmtM(x.ask)}</b></span><span><i>기간</i><b>${G.FA.desiredYears(p)}년</b></span><span><i>오퍼</i><b>${offers.length}</b></span></div><div class="fs">${verbal ? `${C.chip(`${verbal === u ? '우리와 구두 합의' : UI.abbr(verbal) + '와 구두 합의'}`, verbal === u ? 'good' : 'warn')}` : mine ? '<span class="chip info">우리 제안 검토 중</span>' : int ? '<span class="chip">관심 전달함</span>' : ''}${p.lastTid ? `<span class="note">전 소속 ${esc(UI.abbr(p.lastTid))}</span>` : ''}</div></button>`; }).join('')}</div>`, { note: `관측 OVR 상위 12명 · 경쟁 오퍼와 우리 진행 상황` })}`;
   };
 
-  UI.faPressLine = (w, p) => { const f = G.Press.faFactor(w, p, w.userTid); if (!f.parts.length) return ''; if (!UI.truth()) { const good = f.parts.filter(([, v]) => v > 0).map(([l]) => l), bad = f.parts.filter(([, v]) => v < 0).map(([l]) => l); return `<p class="note">에이전트 쪽에서 들리는 우리 평판: <b class="${f.v >= 0 ? 'ok' : 'err'}">${f.v > 0.004 ? '좋게 보는 편' : f.v < -0.004 ? '불안해하는 편' : '무난한 편'}</b>${good.length ? ` — 긍정 요인: ${good.map(esc).join(', ')}` : ''}${bad.length ? ` — 걸리는 부분: ${bad.map(esc).join(', ')}` : ''}</p>`; } const pc = v => `${v >= 0 ? '+' : '−'}${Math.abs(v / 0.7 * 100).toFixed(1)}%`; return `<p class="note">언론·평판이 이 선수의 평가에 주는 영향(연봉 환산): <b class="${f.v >= 0 ? 'ok' : 'err'}">${pc(f.v)}</b> — ${f.parts.map(([l, v]) => `${esc(l)} ${pc(v)}`).join(' · ')} <button class="btn sm" data-a="nav" data-v="press">언론·팬</button></p>`; };
+  UI.faPressLine = (w, p) => { const f = G.Press.faFactor(w, p, w.userTid); if (!f.parts.length) return ''; if (!UI.truth()) { const good = f.parts.filter(([, v]) => v > 0).map(([l]) => l), bad = f.parts.filter(([, v]) => v < 0).map(([l]) => l); return `<p class="note">에이전트 쪽에서 들리는 우리 평판: <b class="${f.v >= 0 ? 'ok' : 'err'}">${f.v > 0.004 ? '좋게 보는 편' : f.v < -0.004 ? '불안해하는 편' : '무난한 편'}</b>${good.length ? ` — 긍정 요인: ${good.map(esc).join(', ')}` : ''}${bad.length ? ` — 걸리는 부분: ${bad.map(esc).join(', ')}` : ''}</p>`; } const pc = v => `${v >= 0 ? '+' : '−'}${Math.abs(v / 0.7 * 100).toFixed(1)}%`; return `<p class="note">언론·평판이 이 선수의 평가에 주는 영향(연봉 환산): <b class="${f.v >= 0 ? 'ok' : 'err'}">${pc(f.v)}</b> — ${f.parts.map(([l, v]) => `${esc(l)} ${pc(v)}`).join(' · ')} ${C.btn(`언론·팬`, 'nav', { v: 'press' }, { size: 'sm' })}</p>`; };
   // ---------------- Draft: big board (drag to reorder), prospect card, scout opinions (v0.34)
   function mediaRanks(w) {
     const key = `${w.season}|${w.phase}|${w.day}|${(w.prospects || []).length}`;
@@ -196,12 +196,12 @@
         <span class="mr ${diff >= 5 ? 'ok' : diff <= -5 ? 'err' : 'note'}" title="언론 컨센서스 순위">언론 ${m}${diff >= 5 ? ' ▼' : diff <= -5 ? ' ▲' : ''}</span>
         <span class="dbb">${wo ? '<span class="chip info" title="워크아웃 완료">W</span>' : ''}${iv ? `<span class="chip ${iv.flag ? 'bad' : 'info'}" title="인터뷰 완료">I</span>` : ''}</span>
         <span class="dbmv"><button class="btn sm ghost" data-a="db-move" data-id="${p.id}" data-to="${i - 1}" aria-label="한 칸 위로" ${i === 0 ? 'disabled' : ''}>▲</button><button class="btn sm ghost" data-a="db-move" data-id="${p.id}" data-to="${i + 1}" aria-label="한 칸 아래로">▼</button></span>
-        ${myTurn ? `<button class="btn sm pri" data-a="draft-pick" data-id="${p.id}">지명</button>` : ''}</li>`;
+        ${myTurn ? `${C.btn(`지명`, 'draft-pick', { id: `${p.id}` }, { size: 'sm', variant: 'pri' })}` : ''}</li>`;
     }).join('');
-    return `${myTurn ? `<div class="callout good"><b>${onClock.overall}순위 — 우리 차례입니다.</b> ${onClock.note ? esc(onClock.note) : ''} <button class="btn sm" data-a="draft-auto">우리 보드 1순위 지명</button></div>` : ''}
+    return `${myTurn ? `<div class="callout good"><b>${onClock.overall}순위 — 우리 차례입니다.</b> ${onClock.note ? esc(onClock.note) : ''} ${C.btn(`우리 보드 1순위 지명`, 'draft-auto', {}, { size: 'sm' })}</div>` : ''}
       <div class="dbgrid">${C.panel(`우리 빅보드`, `
         <p class="note">자동 지명과 '우리 보드 1순위 지명'은 이 순서를 따릅니다. 막대는 잠재력 추정 범위(점은 중심값), '언론'은 공개 모의 드래프트 순위입니다(▲ 우리가 더 낮게, ▼ 더 높게 봄).</p>
-        <ol class="dblist" id="dblist">${rows}</ol>${board.length > showN || S.dbAll ? `<button class="btn sm" data-a="db-all">${S.dbAll ? '상위 30명만' : `전체 ${board.length}명 보기`}</button>` : ''}`, { note: `${custom ? `상위 ${custom}명은 단장 순서` : '스태프 순서'} · 끌어서 순서 변경`, tools: `<span class="row">${custom ? '<button class="btn sm" data-a="db-reset">스태프 순서로</button>' : ''}<button class="btn sm" data-a="db-view" data-v="table">표 보기</button></span>` })}
+        <ol class="dblist" id="dblist">${rows}</ol>${board.length > showN || S.dbAll ? `${C.btn(`${S.dbAll ? '상위 30명만' : `전체 ${board.length}명 보기`}`, 'db-all', {}, { size: 'sm' })}` : ''}`, { note: `${custom ? `상위 ${custom}명은 단장 순서` : '스태프 순서'} · 끌어서 순서 변경`, tools: `<span class="row">${custom ? '<button class="btn sm" data-a="db-reset">스태프 순서로</button>' : ''}${C.btn(`표 보기`, 'db-view', { v: 'table' }, { size: 'sm' })}</span>` })}
       ${prospectCard(w, sel, board.findIndex(x => x.id === sel.id) + 1, mr[sel.id], myTurn)}</div>`;
   };
   function prospectCard(w, p, rank, mrank, myTurn) {
@@ -216,10 +216,10 @@
       <div class="pc-row"><span class="note">의료</span><span>${r.medical && r.medical.known ? esc(String(r.medical.risk)) : '컴바인 의료검사 전'}</span></div>
       <h4>스카우트 의견 <span class="note">${ops.length}명 · 잠재력 의견 차 ${hi - lo}</span></h4>
       <div class="ops">${ops.map(o => `<div class="op"><div class="op-h"><b>${esc(o.name)}</b><span class="note">${'★'.repeat(o.skill)} · ${esc(G.Scouts.REGIONS[o.region])}${o.here ? '' : ' (담당 밖)'} · ${esc(G.Scouts.SPECS[o.spec])}</span></div>
-        <div class="op-v"><span class="chip ${o.pot >= 80 ? 'good' : o.pot >= 73 ? 'info' : ''}">${esc(o.grade)}</span><span>잠재력 <b>${o.pot}</b></span><span class="note">${o.conf}</span></div>
+        <div class="op-v">${C.chip(`${esc(o.grade)}`, o.pot >= 80 ? 'good' : o.pot >= 73 ? 'info' : '')}<span>잠재력 <b>${o.pot}</b></span><span class="note">${o.conf}</span></div>
         <div class="op-n">"${esc(o.note)}"${o.biasKnown && o.bias !== 'none' ? ` <span class="chip warn" title="2년 이상 함께해 드러난 성향">${esc(G.Scouts.BIAS[o.bias])}</span>` : ''}</div></div>`).join('')}</div>
       <p class="note">의견 차가 크면 그만큼 불확실하다는 뜻입니다. 워크아웃과 담당 지역 배정으로 오차를 줄일 수 있습니다. 스카우트의 숨은 성향은 2년 이상 함께하면 드러납니다.</p>
-      <div class="row">${rank > 1 ? `<button class="btn sm" data-a="db-move" data-id="${p.id}" data-to="0">우리 보드 1위로</button>` : ''}${myTurn ? `<button class="btn pri" data-a="draft-pick" data-id="${p.id}">${esc(p.name)} 지명</button>` : ''}</div></section>`;
+      <div class="row">${rank > 1 ? `${C.btn(`우리 보드 1위로`, 'db-move', { id: `${p.id}`, to: '0' }, { size: 'sm' })}` : ''}${myTurn ? `${C.btn(`${esc(p.name)} 지명`, 'draft-pick', { id: `${p.id}` }, { variant: 'pri' })}` : ''}</div></section>`;
   }
   UI.on('db-sel', d => { S.dbSel = d.id; UI.render(); });
   UI.on('db-all', () => { S.dbAll = !S.dbAll; UI.render(); });

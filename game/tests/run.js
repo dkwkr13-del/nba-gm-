@@ -3085,7 +3085,12 @@ test('Design system lint (v0.80): tokens are the only source of colour; light/da
   const stat = (views.match(/style="[^"$]*"/g) || []); assert(!stat.length, 'static inline styles in views (use a utility class): ' + stat.slice(0, 3));
   const kpi = (views.match(/<div class="kpi[" ]/g) || []).length, panel = (views.match(/<section class="panel/g) || []).length;
   assert(kpi <= 5 && panel <= 21, `hand-written KPI ${kpi} (≤5) / panel ${panel} (≤21) — use UI.c.kpi / UI.c.panel`);
-  return `${def.size} tokens · ${cssFiles.length} css layers · raw px ${raw} · hand-written KPI ${kpi} / panel ${panel}`;
+  // v0.81: buttons and chips through UI.c; one 9-step type scale (no other font sizes in the stylesheet)
+  const btn = (views.match(/<button class="btn/g) || []).length, chip = (views.match(/<span class="chip/g) || []).length;
+  assert(btn <= 39 && chip <= 72, `hand-written buttons ${btn} (≤39) / chips ${chip} (≤72) — use UI.c.btn / UI.c.chip`);
+  const badFs = [...css.matchAll(/font-size\s*:\s*([^;}]+)/g)].map(m => m[1].trim()).filter(v => !/^var\(--fs-(xs|sm|base|md|lg|xl|2xl|3xl|4xl)\)$/.test(v) && !/^clamp\(/.test(v) && v !== 'inherit');
+  assert(!badFs.length && Object.keys(T.text).length === 9, 'font sizes outside the type scale: ' + badFs.slice(0, 5));
+  return `${def.size} tokens · ${cssFiles.length} css layers · raw px ${raw} · type scale ${Object.keys(T.text).length} steps · hand-written KPI ${kpi} / panel ${panel} / button ${btn} / chip ${chip}`;
 });
 
 let pass = 0;
