@@ -148,6 +148,7 @@ th, td { padding: var(--sp-3) 9px; border-bottom: 1px solid var(--line); white-s
 tbody tr:last-child td { border-bottom: 0; }
 th { position: sticky; top: 0; background: var(--sunken); color: var(--muted); font-weight: 600; font-size: var(--fs-sm); z-index: 1; }
 th.sort { cursor: pointer; } th.sort:hover { color: var(--fg); }
+.thbtn { display: inline; font: inherit; line-height: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; text-align: inherit; padding: 0; margin: 0; border: 0; background: none; cursor: pointer; } .thbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 tbody tr:hover { background: var(--surface2); }
 tr.me td { background: var(--accent-soft); }
 td.name { font-weight: 500; }
@@ -349,6 +350,7 @@ td.name { font-weight: 500; }
   .link { display: inline-flex; align-items: center; min-height: 32px; }
   .iconbtn, .seg button { min-height: 40px; min-width: 40px; }
   button.chip { min-height: 32px; }
+  .thbtn { display: inline-flex; align-items: center; min-height: 32px; }
   input[type="checkbox"], input[type="radio"] { width: 22px; height: 22px; }
   select, input[type="number"], input[type="text"], input[type="date"], input:not([type]) { min-height: 40px; }
 }
@@ -608,7 +610,7 @@ td.td-sep { padding: 0; border-bottom: 2px solid var(--line2); }
 (function (G) {
   'use strict';
   let WBUF = new Float64Array(64); // shared scratch for RNG.weighted (re-entrancy safe: weights are read before any nested call)
-  const VERSION = { game: '0.86.0', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
+  const VERSION = { game: '0.86.1', save: 3, engine: 'match-poss-1', rules: 'cba2023-v1' };
 
   // sfc32 RNG — state is 4 uint32s so it can be saved and restored exactly.
   class RNG {
@@ -13348,7 +13350,8 @@ td.td-sep { padding: 0; border-bottom: 2px solid var(--line2); }
     const total = list.length; const per = 50; const pages = Math.max(1, Math.ceil(total / per));
     const page = Math.min(f.page, pages - 1);
     list = list.slice(page * per, page * per + per);
-    const th = (k, l, n) => `<th class="sort ${n ? 'n' : ''}" data-a="db-sort" data-k="${k}">${l}${f.sort === k ? (f.dir < 0 ? ' ▼' : ' ▲') : ''}</th>`;
+    // v0.86 H: the header is a real button (keyboard reachable) and the column says how it is sorted
+    const th = (k, l, n) => `<th class="sort ${n ? 'n' : ''}"${f.sort === k ? ` aria-sort="${f.dir < 0 ? 'descending' : 'ascending'}"` : ''}><button class="thbtn" data-a="db-sort" data-k="${k}">${l}${f.sort === k ? (f.dir < 0 ? ' ▼' : ' ▲') : ''}</button></th>`;
     return `${UI.head('선수 데이터베이스', `${total}명 · 관측 수치는 우리 스카우팅 기준`)}
       <div class="row"><input type="search" id="dbq" placeholder="이름 검색" data-bind="db.q" data-live="1" value="${esc(f.q)}">
         <select id="dbs" aria-label="선수 상태" data-bind="db.status">${[['active', '현역'], ['fa', 'FA'], ['prospect', '드래프트 유망주'], ['overseas', '해외/G리그'], ['retired', '은퇴'], ['all', '전체']].map(([v, l]) => `<option value="${v}" ${f.status === v ? 'selected' : ''}>${l}</option>`).join('')}</select>

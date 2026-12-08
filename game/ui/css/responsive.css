@@ -30,6 +30,7 @@
   .link { display: inline-flex; align-items: center; min-height: 32px; }
   .iconbtn, .seg button { min-height: 40px; min-width: 40px; }
   button.chip { min-height: 32px; }
+  .thbtn { display: inline-flex; align-items: center; min-height: 32px; }
   input[type="checkbox"], input[type="radio"] { width: 22px; height: 22px; }
   select, input[type="number"], input[type="text"], input[type="date"], input:not([type]) { min-height: 40px; }
 }

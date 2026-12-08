@@ -128,6 +128,25 @@ const path = require('path');
     if (await page.$('[data-a="run-check"]')) await page.click('[data-a="run-check"]');
     return page.$eval('main', e => { const c = e.querySelector('.callout.good, .callout.bad'); return c ? c.innerText.slice(0, 80) : 'saved'; });
   });
+  await step('accessibility & touch (v0.86): every menu — controls have names, inputs have labels, clickables are buttons; on a phone no control under 28px', async () => {
+    const audit = async pg => pg.evaluate(async () => { const U = globalThis.NBAGM.UI, bad = { name: [], label: [], click: [], small: [] };
+      const views = [...new Set([...document.querySelectorAll('[data-a="nav"]')].map(e => e.dataset.v))];
+      const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+      for (const v of views) { U.S.view = v; U.S.drawer = false; U.S.modal = null; U.render();
+        for (const e of document.querySelectorAll('main button, main a, header button, main [data-a]')) { if (!vis(e)) continue;
+          if (!(e.getAttribute('aria-label') || e.getAttribute('title') || e.innerText || '').trim()) bad.name.push(v);
+          if (!/BUTTON|A|INPUT|SELECT|TEXTAREA|LABEL/.test(e.tagName)) bad.click.push(v + ':' + e.tagName);
+          if (/BUTTON|A/.test(e.tagName) && e.getBoundingClientRect().height < 28) bad.small.push(v + ':' + e.className); }
+        for (const e of document.querySelectorAll('main input, main select, main textarea')) if (vis(e) && !(e.closest('label') || e.getAttribute('aria-label') || e.getAttribute('placeholder') || (e.id && document.querySelector(`label[for="${e.id}"]`)))) bad.label.push(v + ':' + (e.id || e.dataset.aChange || e.dataset.bind)); }
+      U.S.view = 'home'; U.render(); return { views: views.length, ...Object.fromEntries(Object.entries(bad).map(([k, x]) => [k, [...new Set(x)]])) }; });
+    const d = await audit(page);
+    if (d.name.length || d.label.length || d.click.length) throw new Error(`desktop: unnamed ${d.name} · unlabelled ${d.label} · non-button clickables ${d.click}`);
+    const ph = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
+    await ph.goto(page.url()); await ph.evaluate(w => { const G = globalThis.NBAGM; G.UI.setWorld(G.Save.deserialize(w)); G.UI.render(); }, await page.evaluate(() => globalThis.NBAGM.Save.serialize(globalThis.NBAGM.UI.world())));
+    const m = await audit(ph); await ph.close();
+    if (m.small.length) throw new Error('phone: controls under 28px: ' + m.small.slice(0, 6));
+    return `${d.views} menus clean on desktop; phone: 0 controls under 28px`;
+  });
   await step('mobile layout has no sideways scroll', async () => {
     await page.setViewportSize({ width: 390, height: 800 }); await page.selectOption('#navsel', 'home').catch(() => {});
     const [sw, iw] = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);

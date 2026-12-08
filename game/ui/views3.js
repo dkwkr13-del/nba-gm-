@@ -90,7 +90,8 @@
     const total = list.length; const per = 50; const pages = Math.max(1, Math.ceil(total / per));
     const page = Math.min(f.page, pages - 1);
     list = list.slice(page * per, page * per + per);
-    const th = (k, l, n) => `<th class="sort ${n ? 'n' : ''}" data-a="db-sort" data-k="${k}">${l}${f.sort === k ? (f.dir < 0 ? ' ▼' : ' ▲') : ''}</th>`;
+    // v0.86 H: the header is a real button (keyboard reachable) and the column says how it is sorted
+    const th = (k, l, n) => `<th class="sort ${n ? 'n' : ''}"${f.sort === k ? ` aria-sort="${f.dir < 0 ? 'descending' : 'ascending'}"` : ''}><button class="thbtn" data-a="db-sort" data-k="${k}">${l}${f.sort === k ? (f.dir < 0 ? ' ▼' : ' ▲') : ''}</button></th>`;
     return `${UI.head('선수 데이터베이스', `${total}명 · 관측 수치는 우리 스카우팅 기준`)}
       <div class="row"><input type="search" id="dbq" placeholder="이름 검색" data-bind="db.q" data-live="1" value="${esc(f.q)}">
         <select id="dbs" aria-label="선수 상태" data-bind="db.status">${[['active', '현역'], ['fa', 'FA'], ['prospect', '드래프트 유망주'], ['overseas', '해외/G리그'], ['retired', '은퇴'], ['all', '전체']].map(([v, l]) => `<option value="${v}" ${f.status === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
