@@ -132,11 +132,12 @@ function pageOps() {
 function pageTrade() {
   G.flags.tradeLook = true; if (UI.tradeTeam == null || UI.tradeTeam === me()) UI.tradeTeam = (me() + 1) % 30; const aT = UI.tradeTeam;
   const mine = G.teams[me()].slice().sort((a, b) => b.est - a.est), their = G.teams[aT].slice().sort((a, b) => b.est - a.est);
-  const chk = (UI.give.length || UI.get.length) ? tradeCheck(me(), UI.give, aT, UI.get) : null; const gv = UI.give.map(findPlayer), gt = UI.get.map(findPlayer);
+  const chk = (UI.give.length || UI.get.length) ? tradeLegal(me(), UI.give, aT, UI.get) : null; ensureTalk(); const oc = G.convs.filter(c => c.topic === 'trade' && c.st !== 'closed'), cur = oc.find(c => c.team === aT); const gv = UI.give.map(findPlayer), gt = UI.get.map(findPlayer);
   const row = (p, side) => { const on = (side === 'g' ? UI.give : UI.get).includes(p.id); return `<tr class="clk ${on ? 'sel' : ''}" data-a="tsel" data-v="${p.id}" data-k="${side}"><td>${on ? '☑' : '☐'}</td><td>${p.name}</td><td class="muted">${posKo(p)}</td><td class="r">${p.age}</td><td class="r"><b>${ovrShow(p)}</b></td><td class="r">${mon(p.sal)}×${p.years}</td><td>${chip(estLabel(p))}</td></tr>`; };
-  return `<div class="card" style="margin-bottom:12px"><h3>상대 구단 <span class="r">${G.phase === 'reg' && G.flags.deadlinePassed ? '<span class="bad">트레이드 마감</span>' : '트레이드 가능'}</span></h3><select data-a="tteam">${[...Array(30).keys()].filter(t => t !== me()).map(t => `<option value="${t}" ${t === aT ? 'selected' : ''}>${TEAMS[t][1]} (${G.phase === 'reg' ? G.S.rec[t].join('-') : ''} 전력 ${ratingEst(t).toFixed(1)} · 페이롤 ${mon(payroll(t))})</option>`).join('')}</select></div>
+  const ban = oc.length ? `<div class="card talkst" style="margin-bottom:12px"><b class="small">진행 중인 협상</b>${oc.map(c => `<button class="btn" data-a="tview" data-v="${c.id}">${ABBR[c.team]} 단장 · ${c.st === 'tentative' ? '확정 대기' : c.round + '번 발언'} · 만료까지 ${Math.max(0, c.exp - (G.clock || 0))}</button>`).join('')}</div>` : '';
+  return ban + `<div class="card" style="margin-bottom:12px"><h3>상대 구단 <span class="r">${G.phase === 'reg' && G.flags.deadlinePassed ? '<span class="bad">트레이드 마감</span>' : '트레이드 가능'}</span></h3><select data-a="tteam">${[...Array(30).keys()].filter(t => t !== me()).map(t => `<option value="${t}" ${t === aT ? 'selected' : ''}>${TEAMS[t][1]} (${G.phase === 'reg' ? G.S.rec[t].join('-') : ''} 전력 ${ratingEst(t).toFixed(1)} · 페이롤 ${mon(payroll(t))})</option>`).join('')}</select></div>
   <div class="grid g2"><div class="card"><h3>보낼 선수 (우리) <span class="r">${mon(gv.reduce((a, p) => a + p.sal, 0))}</span></h3><table>${mine.map(p => row(p, 'g')).join('')}</table></div><div class="card"><h3>받을 선수 (${ABBR[aT]}) <span class="r">${mon(gt.reduce((a, p) => a + p.sal, 0))}</span></h3><table>${their.map(p => row(p, 't')).join('')}</table></div></div>
-  <div class="card" style="margin-top:12px;display:flex;align-items:center;gap:14px;flex-wrap:wrap"><div style="flex:1;min-width:260px"><b class="${chk && chk.ok ? 'good' : 'muted'}">${chk ? esc(chk.msg) : '양쪽에서 선수를 선택하세요.'}</b><div class="small muted">급여 매칭(캡 초과 시 125%+$0.1M)·로스터 12~15명·2차 에이프런 제한이 적용됩니다. AI는 <b>추정 OVR 기준</b> 계약 가치로 평가합니다 — 악성 계약을 덤프하려면 대가가 필요합니다.</div></div><button class="btn g" data-a="dotrade" ${chk && chk.ok ? '' : 'disabled'}>트레이드 제안</button></div>`;
+  <div class="card" style="margin-top:12px;display:flex;align-items:center;gap:14px;flex-wrap:wrap"><div style="flex:1;min-width:260px"><b class="${chk ? (chk.ok ? 'good' : 'bad') : 'muted'}">${chk ? (chk.ok ? `규정 통과 · 거래 후 페이롤 우리 ${mon(chk.pu)} / ${ABBR[aT]} ${mon(chk.pa)} · 로스터 ${chk.nU}명 / ${chk.nA}명` : esc(chk.msg)) : '양쪽에서 선수를 고르거나, 빈 상태로 협상을 시작해 상대 의중을 물어볼 수 있습니다.'}</b><div class="small muted">급여 매칭(캡 초과 시 125%+$0.1M)·로스터 12~15명·2차 에이프런 제한은 여기서 바로 확인됩니다. 상대가 받아들일지는 협상 테이블에서 상대 단장과 이야기해야 알 수 있습니다.</div></div><button class="btn g" data-a="tneg" ${G.phase === 'reg' && G.flags.deadlinePassed || G.phase === 'po' || G.phase === 'draft' ? 'disabled' : ''}>${cur ? (cur.st === 'tentative' ? '협상 테이블 (확정 대기)' : '협상 테이블로 (조건 반영)') : '협상 테이블로'}</button></div>`;
 }
 
 // ── 영입·계약 ──
@@ -262,6 +263,7 @@ function extModal(m) {
 function talkModal() {
   const c = G.convs.find(x => x.id === UI.modal.cid); if (!c) return ''; const p = findPlayer(c.pid), who = G.people[c.who], f = UI.modal.f || (UI.modal.f = {});
   const lab = { gm: '나 (GM)', them: who.name, sys: '시스템' };
+  if (c.topic === 'trade') return tradeTalkModal(c, who, f, lab);
   const prof = c.topic === 'ext' ? `${esc(who.agency)} · 말투: ${who.tone} · 대리 선수 ${esc(p.name)}` : `${p.age}세 · ${posKo(p)} · 말투: ${who.tone} · 이번 시즌 평균 ${p.mpg}분 배정`;
   const rel = relWords(G.people[c.pl]), pr = (G.promises || []).filter(q => q.pid === c.pid && q.st === 'open');
   const turns = c.turns.map(t => `<div class="bub ${t.who}${t.claim ? ' claim' : ''}"><div class="who">${esc(lab[t.who])}${t.claim ? ' · 주장' : ''}</div>${esc(t.txt)}</div>`).join('');
@@ -279,7 +281,24 @@ function talkModal() {
   <div class="small dim">상대의 말은 주장입니다. 실제 변경은 '확정'을 눌렀을 때만 일어납니다.</div>` : ''}
   <div class="row">${open ? '<button class="btn" data-a="close">보류 (나중에 계속)</button>' : '<button class="btn p" data-a="close">닫기</button>'}</div></div>`;
 }
-function startTalk(m) { const c = openTalk(m); if (!c) { toast('대화를 시작할 수 없습니다 (선수가 팀에 없음).'); return; } UI.modal = { t: 'talk', cid: c.id, f: {} }; render(); }
+function dealCard(c) {
+  const d = c.deal, lg = tradeLegal(me(), d.give, c.team, d.get), side = (ids, ttl) => `<div><b class="small">${ttl}</b><table>${ids.map(id => { const p = findPlayer(id); return p ? `<tr class="clk" data-a="player" data-v="${p.id}"><td>${esc(p.name)}</td><td class="muted">${posKo(p)}</td><td class="r">${p.age}세</td><td class="r">추정 ${ovrShow(p)}</td><td class="r">${mon(p.sal)}×${p.years}</td></tr>` : ''; }).join('') || '<tr><td class="muted">없음</td></tr>'}</table></div>`;
+  const left = Math.max(0, c.exp - (G.clock || 0)), ver = c.offer ? `제안 v${c.offer.rev}${dealSig(c.offer) === dealSig(d) ? '' : ' (수정 중 — 아직 전달 안 됨)'}` : '아직 제안 전';
+  return `<div class="card deal"><div class="small muted">${ver} · ${c.st === 'closed' ? '종료' : `만료까지 ${left}${G.phase === 'reg' ? '경기일' : '단계'}`}</div><div class="grid g2">${side(d.give, '우리가 보냄')}${side(d.get, `${ABBR[c.team]}에서 받음`)}</div>
+  <div class="small" style="margin-top:6px">${lg.ok ? `<span class="good">규정 통과</span> · 거래 후 페이롤 우리 ${mon(payroll(me()))} → <b>${mon(lg.pu)}</b> / ${ABBR[c.team]} ${mon(payroll(c.team))} → <b>${mon(lg.pa)}</b> · 캡 ${mon(capNow())} · 2차 에이프런 ${mon(P.AP2 * price(G.year))} · 로스터 ${lg.nU}명 / ${lg.nA}명` : `<span class="bad">규정 검토: ${esc(lg.msg)}</span>`}</div></div>`;
+}
+function tradeTalkModal(c, who, f, lab) {
+  const S = G.S, rec = G.phase === 'reg' && S ? ` · ${S.rec[c.team].join('-')}` : '', rel = relWords(who);
+  const turns = c.turns.map(t => `<div class="bub ${t.who}${t.claim ? ' claim' : ''}"><div class="who">${esc(lab[t.who])}${t.claim ? ' · 주장' : ''}</div>${esc(t.txt)}</div>`).join(''), open = c.st !== 'closed';
+  return `<div class="modal wide talk"><div class="k">트레이드 협상 · ${c.round}번째 발언 · ${c.st === 'tentative' ? '<b>합의 직전(확정 대기)</b>' : open ? '진행 중' : '종료: ' + esc(c.summary || '')}</div>
+  <h2 style="display:flex;align-items:center;gap:8px">${logo(c.team)} ${esc(who.name)}</h2><div class="small muted">${teamName(c.team)}${rec} · 공개 기조: ${MODE_KO[teamMode(c.team)]} · 말투: ${who.tone}<br>관계: ${esc(rel)}</div>
+  ${dealCard(c)}<div class="chat" id="chat">${turns}</div>
+  ${open ? `<div class="chips">${actionsFor(c).map(x => `<button class="chip2 ${x.k === 'confirm' ? 'p' : ''}" data-a="tact" data-k="${x.k}">${esc(x.l)}</button>`).join('')}</div>
+  <div class="tform"><input type="text" class="tfree" placeholder="직접 말하기 (예: 선수 이름 + 추가/빼고, 누구를 원하나, 최종 제안)" value="${esc(f.text || '')}" data-tin="text"><button class="btn" data-a="tsay" data-k="text">말하기</button></div>
+  <div class="small dim">상대 단장의 말은 주장입니다. 내부 평가는 공개되지 않으며, 실제 이적은 '확정'을 눌렀을 때만 일어납니다.</div>` : ''}
+  <div class="row">${open ? '<button class="btn" data-a="close">보류 (나중에 계속)</button>' : '<button class="btn p" data-a="close">닫기</button>'}</div></div>`;
+}
+function startTalk(m) { const c = openTalk(m); if (!c) { toast('대화를 시작할 수 없습니다 (대상이 팀에 없거나 거래 불가 시기).'); return; } UI.modal = { t: 'talk', cid: c.id, f: {} }; render(); }
 function interviewModal(m) {
   const qs = interviewQs(m.data.kind), st = UI.modal.q || 0; if (st >= qs.length) return `<div class="modal"><h2>인터뷰 종료</h2><div class="small muted">팬 여론·언론·구단주 신뢰가 반영되었습니다.</div><div class="row"><button class="btn p" data-a="close">확인</button></div></div>`;
   const [q, ans] = qs[st]; return `<div class="modal"><div class="k">${esc(m.title)} · ${st + 1}/${qs.length}</div><h2>${q}</h2>${ans.map((a, i) => `<button class="ans" data-a="ans" data-v="${i}"><b>${a[0]}</b>${a[1]}</button>`).join('')}</div>`;
@@ -357,7 +376,7 @@ document.addEventListener('click', async e => {
     case 'box': UI.modal = { t: 'box', v }; render(); break;
     case 'close': UI.modal = null; render(); break;
     case 'tview': UI.modal = { t: 'talk', cid: +v, f: {} }; render(); break;
-    case 'tact': { const c = G.convs.find(x => x.id === UI.modal.cid); if (el.dataset.inp) { UI.modal.inp = UI.modal.inp === el.dataset.inp ? null : el.dataset.inp; render(); break; } UI.modal.inp = null; talkAct(c.id, { k }); autosaveDue = true; render(); break; }
+    case 'tact': { const c = G.convs.find(x => x.id === UI.modal.cid); if (k === 'edit') { UI.give = c.deal.give.slice(); UI.get = c.deal.get.slice(); UI.tradeTeam = c.team; UI.tradeConv = c.id; UI.modal = null; go('trade'); break; } if (el.dataset.inp) { UI.modal.inp = UI.modal.inp === el.dataset.inp ? null : el.dataset.inp; render(); break; } UI.modal.inp = null; talkAct(c.id, { k }); autosaveDue = true; render(); break; }
     case 'tsay': { const c = G.convs.find(x => x.id === UI.modal.cid), f = UI.modal.f; let r;
       if (k === 'text') { if (!String(f.text || '').trim()) break; r = talkAct(c.id, { text: f.text }); f.text = ''; UI.modal.focus = true; }
       else if (k === 'promise') r = talkAct(c.id, { k, mpg: +f.mpg, games: +f.games }); else r = talkAct(c.id, { k, sal: +f.sal, yrs: +f.yrs });
@@ -370,6 +389,7 @@ document.addEventListener('click', async e => {
     case 'sign': { const r = signFA(+v); toast(r.msg); break; }
     case 'resign': { const r = resign(+v); toast(r.msg); break; }
     case 'tsel': { const arr = k === 'g' ? UI.give : UI.get, i = arr.indexOf(+v); if (i >= 0) arr.splice(i, 1); else arr.push(+v); render(); break; }
+    case 'tneg': { const c = openTradeTalk(UI.tradeTeam, UI.give, UI.get); if (!c) { toast('지금은 트레이드 협상을 할 수 없습니다.'); break; } UI.tradeConv = c.id; UI.modal = { t: 'talk', cid: c.id, f: {} }; if (UI.give.length && UI.get.length && (!c.offer || dealSig(c.offer) !== dealSig(c.deal))) talkAct(c.id, { k: 'offer' }); autosaveDue = true; render(); break; }
     case 'dotrade': { const r = executeTrade(me(), UI.give, UI.tradeTeam, UI.get); toast(r.msg); if (r.ok) { UI.give = []; UI.get = []; } render(); break; }
     case 'dpick': { if (draftUserPick(+v)) { draftStepAIanim(); } break; }
     case 'dtomine': draftStepAIanim(true); break;

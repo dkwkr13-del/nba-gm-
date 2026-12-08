@@ -67,6 +67,7 @@ function openMeeting(c, p, pl, broke, kept) {
 function actionsFor(c) {
   if (c.st === 'closed') return [];
   if (c.st === 'tentative') return [{ k: 'confirm', l: '이 조건으로 확정' }, { k: 'cancel', l: '확정 보류 — 다시 이야기' }];
+  if (c.topic === 'trade') return tradeActions(c);
   const A = [];
   if (c.topic === 'meeting') {
     if (!c.flags.why) A.push({ k: 'why', l: '왜 더 뛰어야 한다고 생각하나?' });
@@ -90,6 +91,7 @@ function actionsFor(c) {
 function parseIntent(c, text) {
   const t = String(text || '').trim(); if (!t) return { k: 'unclear' };
   if (c.st === 'tentative') { if (/확정|좋아|그렇게 하|사인|오케이|ok/i.test(t)) return { k: 'confirm' }; if (/취소|보류|잠깐|아니/.test(t)) return { k: 'cancel' }; }
+  if (c.topic === 'trade') return tradeIntent(c, t);
   if (c.topic === 'ext') {
     const sal = t.match(/(\d+(?:\.\d+)?)\s*(?:m|M|밀리언|백만|만 ?달러|\$)?/), yrs = t.match(/(\d)\s*년/);
     if (yrs && sal && +sal[1] !== +yrs[1]) return { k: 'offer', sal: +sal[1], yrs: +yrs[1] };
@@ -105,11 +107,12 @@ function parseIntent(c, text) {
   }
   return { k: 'unclear' };
 }
-const INTENT_HELP = { meeting: '이해할 수 있는 말: 이유 묻기("왜"), 로테이션 설명, "N분 / M경기" 약속, 훈련·성장 제안, "기다려 달라", 트레이드 이야기, 면담 종료', ext: '이해할 수 있는 말: "연봉 N(M달러) M년" 제시, 선수가 중시하는 것, 다른 팀 관심, 주전 역할, "시즌 끝나고"' };
+const INTENT_HELP = { trade: '이해할 수 있는 말: "[선수 이름] 추가/빼고", "누구를 원하나", "왜", "내줄 생각 있나", "이 조건 어때", "역제안대로", "최종 제안", "다른 팀도 관심", "그만"', meeting: '이해할 수 있는 말: 이유 묻기("왜"), 로테이션 설명, "N분 / M경기" 약속, 훈련·성장 제안, "기다려 달라", 트레이드 이야기, 면담 종료', ext: '이해할 수 있는 말: "연봉 N(M달러) M년" 제시, 선수가 중시하는 것, 다른 팀 관심, 주전 역할, "시즌 끝나고"' };
 
 // ── 한 턴 진행: GM 발언 → 상대 반응 (상태 변경은 대화 객체 안에서만) ──
 function talkAct(cid, act) {
   const c = G.convs.find(x => x.id === cid); if (!c || c.st === 'closed') return { ok: false, msg: '끝난 대화입니다.' };
+  if (c.topic === 'trade') { c.round++; if (act.text != null) { say1(c, 'gm', act.text); const it = tradeIntent(c, act.text); if (it.k === 'unclear') { say1(c, 'them', hpick(['무슨 뜻인지 잘 모르겠네요. 구체적인 조건으로 말씀해 주시죠.', '음… 어떤 선수 이야기인지 정확히 말씀해 주시겠습니까?'], c.id, c.round)); say1(c, 'sys', INTENT_HELP.trade); return { ok: true }; } act = Object.assign(it, { said: true }); } return tradeTurn(c, act); }
   const p = findPlayer(c.pid); if (!p || p.team !== me()) { closeConv(c, 'void', '선수가 더 이상 우리 팀 소속이 아닙니다.'); return { ok: false, msg: '선수가 팀을 떠나 대화가 종료됐습니다.' }; }
   const pl = personOfPlayer(p); c.round++;
   if (act.text != null) { say1(c, 'gm', act.text); const it = parseIntent(c, act.text); if (it.k === 'unclear') { say1(c, 'them', hpick(['무슨 말씀이신지 정확히 모르겠네요. 조금 더 구체적으로 말씀해 주시겠어요?', '음… 질문을 다시 한번 해 주시겠습니까?'], c.id, c.round)); say1(c, 'sys', INTENT_HELP[c.topic]); return { ok: true }; } act = Object.assign(it, { said: true }); }
@@ -220,7 +223,9 @@ function closeConv(c, result, summary) {
 }
 function convForMsg(m) { ensureTalk(); return G.convs.find(c => c.msg === m.id); }
 function openTalk(m) {   // 소식함 메시지 → 대화 시작 또는 재개
-  const old = convForMsg(m); if (old) return old; const p = findPlayer(m.data.pid); if (!p || p.team !== me()) return null;
+  const old = convForMsg(m); if (old) return old;
+  if (m.type === 'trade_prop') { const d = m.data; if (G.phase === 'reg' && G.flags.deadlinePassed) return null; if (d.give.concat(d.get).some(id => { const q = findPlayer(id); return !q || (q.team !== me() && q.team !== d.t); })) return null; return newTradeConv(d.t, d.give, d.get, m.id, true); }
+  const p = findPlayer(m.data.pid); if (!p || p.team !== me()) return null;
   return newConv(m.type === 'ext' ? 'ext' : 'meeting', p, m.id);
 }
 

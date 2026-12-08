@@ -5,7 +5,7 @@ const me = () => G.user;
 const teamName = t => TEAMS[t][1];
 const estLabel = (p, t = G.year) => { if (!(p.sal > 0)) return null; const d = value(p, t, p.est) - p.sal, cap = P.CAP * price(t);
   if (d >= Math.max(.25 * p.sal, .01 * cap)) return '혜자'; if (p.years >= 2 && d <= -Math.max(.4 * p.sal, .03 * cap)) return '독약'; if (d <= -Math.max(.15 * p.sal, .01 * cap)) return '악성'; return '적정'; };
-const tvEst = p => tradeValue(Object.assign({}, p, { ovr: p.est }), G.year);
+const tvEst = p => tradeValue(Object.assign({}, p, { ovr: p.est, peak: p.est + Math.max(0, 24 - p.age) * 1.2 }), G.year);   // 관측값만 (실제 잠재 미사용)
 function ovrShow(p) { return Math.round(p.est); }
 
 // ── 소식함 ──
@@ -158,12 +158,13 @@ function tradeProposal() {
   const t = pick([...Array(30).keys()].filter(x => x !== me())), X = G.teams[t].filter(p => p.ovr >= 71), mine = G.teams[me()]; if (!X.length) return;
   const get = pick(X); const want = mine.filter(p => tvEst(p) > tvEst(get) + 4 && p.ovr < 90).sort((a, b) => tvEst(a) - tvEst(b))[0]; if (!want) return;
   const r = tradeCheck(me(), [want.id], t, [get.id]); if (!r.ok) return;
-  addMsg({ from: `${teamName(t)} 단장`, type: 'trade_prop', title: `트레이드 제안: ${want.name} ↔ ${get.name}`, body: `${teamName(t)}이(가) 제안합니다.\n우리가 보낼 선수: ${want.name} (추정 OVR ${ovrShow(want)}, ${fmt(want.sal)}×${want.years}년, ${estLabel(want)})\n우리가 받을 선수: ${get.name} (추정 OVR ${ovrShow(get)}, ${fmt(get.sal)}×${get.years}년, ${estLabel(get)})`, opts: [{ k: 'yes', l: '수락' }, { k: 'no', l: '거절' }], def: 'no', data: { give: [want.id], t, get: [get.id] } });
+  addMsg({ from: `${teamName(t)} 단장`, type: 'trade_prop', title: `트레이드 제안: ${want.name} ↔ ${get.name}`, body: `${teamName(t)}이(가) 제안합니다.\n우리가 보낼 선수: ${want.name} (추정 OVR ${ovrShow(want)}, ${fmt(want.sal)}×${want.years}년, ${estLabel(want)})\n우리가 받을 선수: ${get.name} (추정 OVR ${ovrShow(get)}, ${fmt(get.sal)}×${get.years}년, ${estLabel(get)})`, opts: [{ k: 'talk', l: '협상하기 (대화)' }, { k: 'yes', l: '그대로 수락' }, { k: 'no', l: '거절' }], def: 'no', data: { give: [want.id], t, get: [get.id] } });
 }
 
 // ── 진행 ──
-function stepOne() {
-  if (G.over) return false; const ph = G.phase;
+function stepOne() { const r = stepCore(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); return r; }
+function stepCore() {
+  if (G.over) return false; const ph = G.phase; G.clock = (G.clock || 0) + 1;
   if (ph === 'pre') { G.t++; genEvents(); if (G.t >= 22) startReg(); return true; }
   if (ph === 'reg') { genEvents(); playDay(); if (typeof checkPromises === 'function') checkPromises(); if (G.S.day >= 82) endReg(); expireDecisions(); if (typeof expireConvs === 'function') expireConvs(); return true; }
   if (ph === 'po') { poReveal(); return true; }
@@ -215,7 +216,7 @@ function tradeCheck(uT, give, aT, get) {
   if (pa > cap && outU > 1.25 * inU + .1 * price(G.year)) return { ok: false, msg: `급여 매칭 위반(${ABBR[aT]}): 상대가 받는 연봉이 너무 큽니다.` };
   if (pu > ap2 || pa > ap2) return { ok: false, msg: '2차 에이프런을 넘는 트레이드는 불가합니다.' };
   const tvIn = gt.reduce((a, p) => a + tvEst(p), 0), tvOut = gv.reduce((a, p) => a + tvEst(p), 0), aiGain = tvOut - tvIn, need = 3 + .05 * (Math.abs(tvIn) + Math.abs(tvOut));
-  return { ok: aiGain >= need, aiGain, need, msg: aiGain >= need ? '상대가 수락할 것 같습니다.' : `상대가 거절합니다. (AI 평가 ${aiGain >= 0 ? '+' : ''}${aiGain.toFixed(0)}, 필요 +${need.toFixed(0)})`, gv, gt };
+  return { ok: aiGain >= need, aiGain, need, msg: aiGain >= need ? '상대 수락' : '상대 거절', gv, gt };
 }
 function executeTrade(uT, give, aT, get, quiet) {
   const r = tradeCheck(uT, give, aT, get); if (!r.ok) return r;

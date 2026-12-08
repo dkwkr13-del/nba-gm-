@@ -7,8 +7,8 @@
 - 개인용(비배포): 실제 구단 로고 사용(`NBA_GM/web/logos/`).
 
 ## 구조
-- `NBA_GM/sim/` Python 검증 시뮬, `NBA_GM/web/` 브라우저 게임(engine.js → realdata.js → real.js → game.js → logos.js → app.js, `python3 web/build.py`로 `nba_gm.html` 단일 파일 생성).
+- `NBA_GM/sim/` Python 검증 시뮬, `NBA_GM/web/` 브라우저 게임(engine.js → realdata.js → real.js → game.js → talk.js → trade_talk.js → logos.js → app.js, `python3 web/build.py`로 `nba_gm.html` 단일 파일 생성).
 - `NBA_GM/data/` 실제 로스터·기록 원본과 변환 도구.
 
 ## 현재 배치
-실제 로스터 리그(2026-27, B-Ref 2026-12-05) 도입 완료. N4 1단계(대화 엔진: 선수 면담·연장 협상, `web/talk.js`, 테스트 `web/tests/`) 완료. 다음 후보: N4 2단계(트레이드 협상실), 스카우트 전문분야·편향, 투웨이·지명권 원장.
+실제 로스터 리그(2026-27, B-Ref 2026-12-05) 도입 완료. N4 1단계(대화 엔진: 선수 면담·연장 협상, `web/talk.js`)·2단계(트레이드 협상실, `web/trade_talk.js`) 완료. 테스트 `web/tests/*.js`(Playwright, 빌드 후 실행). 다음 후보: 투웨이·지명권 원장(픽을 트레이드 자산으로), 스카우트 전문분야·편향, 구단주 예산 협상.
