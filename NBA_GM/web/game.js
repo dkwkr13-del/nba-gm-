@@ -70,7 +70,7 @@ function evalSeason(res) {
 function previewLeague(seed, mode = 'real') { if (mode === 'real' && typeof newRealLeague === 'function') newRealLeague(seed, null); else newLeague(seed, null); G.phase = 'pre'; G.t = 0; return G; }
 function startGame(user, seed) {
   if (!G || G.user != null || G.inbox.length) newLeague(seed, user); G.user = user; G.phase = 'pre'; G.t = 0; setGoal();
-  ensureScouts(); refreshScoutEst(); const gs = G.goal;
+  ensureScouts(); refreshScoutEst(); if (typeof ensureTalk === 'function') ensureTalk(); const gs = G.goal;
   addMsg({ from: '구단주실', title: '구단주 서신', body: `GM님, 취임을 축하합니다. 이번 시즌 목표는 [${gs.txt}] 입니다. 구단주 신뢰가 20 아래로 떨어지면 자리를 지키기 어렵습니다.\n\n수익·팬 여론·성적, 어느 하나만 보지 말고 균형을 맞춰 주세요.`, kind: 'letter' });
   addMsg({ from: '비서 한소라', title: '취임을 축하드립니다', body: '홈 화면의 「이번 시즌 할 일」부터 확인해 주세요. 어렵다면 「쉬운 진행」을 켜 두시면 연봉·재계약·일상 결정은 제가 맡겠습니다. 큰 결정(연장 협상, 인터뷰)은 꼭 여쭙겠습니다.' });
   const tm = G.teams[me()].slice().sort((a, b) => b.est - a.est);
@@ -145,10 +145,10 @@ function genEvents() {
   if (d === DEADLINE_DAY - 3) addMsg({ from: '비서 한소라', title: '트레이드 마감 임박', body: '트레이드 마감이 3일 남았습니다. 이후에는 FA 영입만 가능합니다.' });
   // 연장 협상 요청
   if (d > 5 && d < 70 && rnd() < .05) { const c = M.filter(p => p.ovr >= 74 && p.years <= 1 && p.age <= 33 && !p.flag.includes('asked' + G.year)); if (c.length) { const p = pick(c); p.flag.push('asked' + G.year);
-    addMsg({ from: '에이전트', type: 'ext', title: `${p.name} 측, 다년계약 요구`, body: `올 시즌 뒤 FA가 되는 ${p.name}(${p.age}세, ${posOf(p.arch)})의 에이전트가 시즌 중 연장 협상을 원합니다.\n최근 기록: 평균 ${p.ppg ? p.ppg.toFixed(1) : '-'}점 · 추정 OVR ${ovrShow(p)}\n\n1. 연장 협상하기: 조건을 제시합니다. 거절당하면 기분이 내려갑니다.\n2. 시즌 끝나고 이야기하자: 기분이 조금 내려가고 FA 시장에 나갈 가능성이 커집니다.`, opts: [{ k: 'negotiate', l: '연장 협상하기' }, { k: 'later', l: '시즌 끝나고 이야기하자' }], def: 'later', crit: true, data: { pid: p.id }, due: d + 8 }); } }
+    addMsg({ from: '에이전트', type: 'ext', title: `${p.name} 측, 다년계약 요구`, body: `올 시즌 뒤 FA가 되는 ${p.name}(${p.age}세, ${posOf(p.arch)})의 에이전트가 시즌 중 연장 협상을 원합니다.\n최근 기록: 평균 ${p.ppg ? p.ppg.toFixed(1) : '-'}점 · 추정 OVR ${ovrShow(p)}\n\n1. 연장 협상하기: 에이전트와 대화하며 조건을 조율합니다. 확정 전까지는 아무것도 바뀌지 않습니다.\n2. 시즌 끝나고 이야기하자: 기분이 조금 내려가고 FA 시장에 나갈 가능성이 커집니다.`, opts: [{ k: 'talk', l: '연장 협상하기 (대화)' }, { k: 'later', l: '시즌 끝나고 이야기하자' }], def: 'later', crit: true, data: { pid: p.id }, due: d + 8 }); } }
   // 면담 / 기용 요청
   if (rnd() < .018) { const c = M.filter(p => p.mpg <= 14 && p.ovr >= 71 && p.age >= 22 && !S.inj[p.id]); if (c.length) { const p = pick(c);
-    addMsg({ from: p.name, type: 'meeting', title: `${p.name} 면담 요청`, body: `${p.name}(${p.age}세)이(가) 출전 시간이 적다며 단장님과 이야기하고 싶어 합니다.`, opts: [{ k: 'meet', l: '면담하기' }, { k: 'coach', l: '감독에게 기용 건의' }, { k: 'ignore', l: '이번엔 넘기기' }], def: 'coach', data: { pid: p.id } }); } }
+    addMsg({ from: p.name, type: 'meeting', title: `${p.name} 면담 요청`, body: `${p.name}(${p.age}세)이(가) 출전 시간이 적다며 단장님과 이야기하고 싶어 합니다.`, opts: [{ k: 'talk', l: '면담하기 (대화)' }, { k: 'coach', l: '감독에게 기용 건의' }, { k: 'ignore', l: '이번엔 넘기기' }], def: 'coach', data: { pid: p.id } }); } }
   if (rnd() < .014) { const c = M.filter(p => p.mpg <= 12 && p.ovr >= 73 && p.age <= 25); if (c.length) { const p = pick(c);
     addMsg({ from: '감독', type: 'coach_req', title: `감독 요청: ${p.name} 기용 확대`, body: `${p.name}의 훈련 태도가 좋습니다. 로테이션에 더 넣어 보고 싶습니다. (OVR 추정 ${ovrShow(p)}, ${p.age}세)`, opts: [{ k: 'yes', l: '수용' }, { k: 'no', l: '현행 유지' }], def: 'yes', data: { pid: p.id } }); } }
   // 트레이드 제안 (마감 전)
@@ -165,7 +165,7 @@ function tradeProposal() {
 function stepOne() {
   if (G.over) return false; const ph = G.phase;
   if (ph === 'pre') { G.t++; genEvents(); if (G.t >= 22) startReg(); return true; }
-  if (ph === 'reg') { genEvents(); playDay(); if (G.S.day >= 82) endReg(); expireDecisions(); return true; }
+  if (ph === 'reg') { genEvents(); playDay(); if (typeof checkPromises === 'function') checkPromises(); if (G.S.day >= 82) endReg(); expireDecisions(); if (typeof expireConvs === 'function') expireConvs(); return true; }
   if (ph === 'po') { poReveal(); return true; }
   if (ph === 'off') { G.t++; if (G.t === 2 && G.pending.length) addMsg({ from: '비서 한소라', title: '재계약 대기 선수', body: `${G.pending.map(p => p.name).join(', ')} — 시즌 시작 전까지 재계약하지 않으면 FA 시장으로 나갑니다.` }); if (G.t >= 6) startPre(); return true; }
   return false;     // draft 등은 수동
@@ -239,6 +239,6 @@ function slim() { for (const p of allPlayers().concat(G.fa, G.pending)) if (p.hi
 async function saveSlot(k) { slim(); const meta = `${teamName(me())} · ${G.phase === 'pre' ? seasonLabel() + ' 프리시즌' : G.phase === 'reg' ? seasonLabel() + ' ' + G.S.day + '/82' : G.phase === 'off' ? '오프시즌' : G.phase === 'draft' ? '드래프트' : '플레이오프'}`;
   try { localStorage.setItem('nbagm_' + k, await gz(JSON.stringify({ G, rng: RNG.s, meta, t: Date.now() }))); return true; } catch (e) { return false; } }
 function lsGet(k) { try { return localStorage.getItem('nbagm_' + k); } catch (e) { return null; } }
-async function loadSlot(k) { const s = lsGet(k); if (!s) return false; const o = JSON.parse(await ungz(s)); G = o.G; RNG.s = o.rng; ensureScouts(); return true; }
+async function loadSlot(k) { const s = lsGet(k); if (!s) return false; const o = JSON.parse(await ungz(s)); G = o.G; RNG.s = o.rng; ensureScouts(); if (typeof ensureTalk === 'function') ensureTalk(); if (G.v < 3) G.v = 3; return true; }
 function slotInfo(k) { return lsGet(k) ? true : false; }
 async function slotMeta(k) { const s = lsGet(k); if (!s) return null; try { const o = JSON.parse(await ungz(s)); return { meta: o.meta, t: o.t }; } catch (e) { return null; } }

@@ -63,3 +63,11 @@ tr.sel td{background:#2f6fe033!important}tr.sel td:first-child{color:#7fb0ff}
 .logo{position:relative;overflow:hidden}.logo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#eef2f6;padding:12%;box-sizing:border-box}
 
 .scrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #1c2631}.scrow>div:first-child{flex:1}.scrow.empty{color:var(--tx3,#6b7b8a);font-size:13px;justify-content:center;border:1px dashed #2a3744;border-radius:8px;margin:6px 0;padding:12px}
+
+/* 대화(면담·협상) */
+.talk .chat{display:flex;flex-direction:column;gap:8px;margin:12px 0;max-height:46vh;overflow:auto;padding:10px;background:var(--bg);border:1px solid var(--line);border-radius:10px}
+.bub{max-width:80%;padding:8px 11px;border-radius:12px;line-height:1.5;font-size:14px;white-space:pre-wrap}.bub .who{font-size:11px;color:var(--tx2);margin-bottom:2px}
+.bub.them{align-self:flex-start;background:var(--panel);border:1px solid var(--line)}.bub.gm{align-self:flex-end;background:color-mix(in srgb,var(--acc) 22%,var(--panel));border:1px solid color-mix(in srgb,var(--acc) 45%,transparent)}
+.bub.sys{align-self:center;max-width:94%;background:transparent;border:1px dashed var(--line);font-size:12.5px;color:var(--tx2)}.bub.claim{border-style:dashed}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.chip2{background:var(--panel);border:1px solid var(--line);color:var(--tx);border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer}.chip2:hover{border-color:var(--acc)}.chip2.p{background:var(--acc);color:#fff;border-color:var(--acc)}
+.tform{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0;font-size:14px}.tform input[type=number]{width:70px}.tform .tfree{flex:1;min-width:180px}.talkst{margin:12px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}

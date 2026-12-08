@@ -147,8 +147,12 @@ function tradeValue(p, t = G.year) {
 function dumpCost(tv) { return tv >= -3 ? '부담 없음' : tv > -15 ? '2라운드 1장' : tv > -30 ? '1라운드 후순위 1장' : tv > -50 ? '1라운드 1장 + 2라운드' : '1라운드 2장 이상'; }
 
 // ── 역할/USG ──
+function promoteTargets(R, t, M) {   // GM의 출전 약속(mpgTarget) → 해당 출전시간 순번까지 끌어올림 (사용자 팀만)
+  if (t !== G.user) return R; for (const p of R.filter(q => q.mpgTarget)) { let i = 0; M.forEach((m, j) => { if (m >= p.mpgTarget) i = j; }); const cur = R.indexOf(p); if (cur > i) { R.splice(cur, 1); R.splice(i, 0, p); } } return R;
+}
 function assignRoles(t) {
   const R = G.teams[t].slice().sort((a, b) => b.est - a.est), coach = G.coachNew.includes(t);
+  promoteTargets(R, t, P.MPG);
   R.forEach((p, i) => { p.mpg = i < P.MPG.length ? P.MPG[i] : 0; p.usg = p.usgVis + (coach ? gauss(0, .025) : 0); });
   const rot = R.filter(p => p.mpg > 0); const raw = rot.map(p => Math.pow(Math.max(.10, p.usg), 2));
   const k = 48 / rot.reduce((a, p, i) => a + raw[i] * p.mpg, 0); rot.forEach((p, i) => p.usg = raw[i] * k);
@@ -296,10 +300,10 @@ function newSeason() {
   const st = []; for (let t = 0; t < 30; t++) st.push(strength(S, t)); S.mu = st.reduce((a, b) => a + b, 0) / 30; S.sd = Math.sqrt(st.reduce((a, b) => a + (b - S.mu) ** 2, 0) / 30) || 1; return S;
 }
 const activeOf = (S, t) => G.teams[t].filter(p => !S.inj[p.id]);
-function strength(S, t) { const act = activeOf(S, t).sort((a, b) => b.ovr - a.ovr); return act.slice(0, 10).reduce((a, p, i) => a + (p.ovr - 70) * P.GMPG[i], 0) / 240; }
+function strength(S, t) { const act = promoteTargets(activeOf(S, t).sort((a, b) => b.ovr - a.ovr), t, P.GMPG); return act.slice(0, 10).reduce((a, p, i) => a + (p.ovr - 70) * P.GMPG[i], 0) / 240; }
 function say(txt, kind = 'news', extra = {}) { G.news.push(Object.assign({ d: dateStr(), txt, kind }, extra)); if (G.news.length > 400) G.news.shift(); }
 function boxFor(S, t, pts) {
-  const act = activeOf(S, t).sort((a, b) => b.est - a.est).slice(0, 10);
+  const act = promoteTargets(activeOf(S, t).sort((a, b) => b.est - a.est), t, P.GMPG).slice(0, 10);
   let mins = act.map((p, i) => P.GMPG[i] * Math.max(.6, gauss(1, .1))); const k = 240 / mins.reduce((a, b) => a + b, 0); mins = mins.map(m => Math.min(42, m * k));
   const w = [], wr = [], wa = [];
   act.forEach((p, i) => { const m = mins[i], usg = p.usg || Math.max(.12, p.usgVis * .8), ts = p.ts - Math.max(0, usg - pUsgCeil(p)) * .6; w.push(usg * m * (.96 + (ts - .5) * 3.3));
