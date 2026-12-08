@@ -211,6 +211,7 @@ async function ungz(s) { if (s[0] === 'R') return s.slice(1); const bin = atob(s
 function slim() { for (const p of allPlayers().concat(G.fa, G.pending)) if (p.hist.length > 6) p.hist = p.hist.slice(-6); if (G.fa.length > 250) G.fa = G.fa.slice(0, 250); }
 async function saveSlot(k) { slim(); const meta = `${teamName(me())} · ${G.phase === 'pre' ? seasonLabel() + ' 프리시즌' : G.phase === 'reg' ? seasonLabel() + ' ' + G.S.day + '/82' : G.phase === 'off' ? '오프시즌' : G.phase === 'draft' ? '드래프트' : '플레이오프'}`;
   try { localStorage.setItem('nbagm_' + k, await gz(JSON.stringify({ G, rng: RNG.s, meta, t: Date.now() }))); return true; } catch (e) { return false; } }
-async function loadSlot(k) { const s = localStorage.getItem('nbagm_' + k); if (!s) return false; const o = JSON.parse(await ungz(s)); setG(o.G); RNG.s = o.rng; return true; }
-function slotInfo(k) { return localStorage.getItem('nbagm_' + k) ? true : false; }
-async function slotMeta(k) { const s = localStorage.getItem('nbagm_' + k); if (!s) return null; try { const o = JSON.parse(await ungz(s)); return { meta: o.meta, t: o.t }; } catch (e) { return null; } }
+function lsGet(k) { try { return localStorage.getItem('nbagm_' + k); } catch (e) { return null; } }
+async function loadSlot(k) { const s = lsGet(k); if (!s) return false; const o = JSON.parse(await ungz(s)); setG(o.G); RNG.s = o.rng; return true; }
+function slotInfo(k) { return lsGet(k) ? true : false; }
+async function slotMeta(k) { const s = lsGet(k); if (!s) return null; try { const o = JSON.parse(await ungz(s)); return { meta: o.meta, t: o.t }; } catch (e) { return null; } }
