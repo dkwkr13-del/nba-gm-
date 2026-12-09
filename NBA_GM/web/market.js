@@ -11,7 +11,8 @@ function mkCache() { const k = mkKey(); if (MK_CACHE.k !== k) MK_CACHE = { k, mo
 function aiTradeEval(t, inP, outP, inK, outK, o = {}) {
   const mo = o.mode, gm = gmOf(t), vP = inP.map(p => aiVal(t, p, mo)), vIn = vP.concat((inK || []).map(k => aiPickVal(t, k, mo))), vOut = outP.map(p => aiVal(t, p, mo)).concat((outK || []).map(k => aiPickVal(t, k, mo)));
   const fa = typeof aiFinAdj === 'function' ? aiFinAdj(t, inP, outP) : null, gain = vIn.reduce((a, b) => a + b, 0) - vOut.reduce((a, b) => a + b, 0) + (fa ? fa.adj : 0), core = outP.filter(p => isCore(t, p));
-  let need = (3 + .05 * vIn.concat(vOut).reduce((a, b) => a + Math.abs(b), 0)) * (1 + gm.hard * .5) + core.reduce((a, p) => a + 8 + .25 * Math.abs(aiVal(t, p, mo)), 0);
+  const lite = inP.length + outP.length > 0 && inP.concat(outP).every(isRight);   /* 권리↔지명권만 오가는 소규모 거래: 기본 요구치 축소 */
+  let need = ((lite ? .2 : 3) + (lite ? .02 : .05) * vIn.concat(vOut).reduce((a, b) => a + Math.abs(b), 0)) * (1 + gm.hard * .5) + core.reduce((a, p) => a + 8 + .25 * Math.abs(aiVal(t, p, mo)), 0);
   if (o.panic) need *= .6;   // 데드라인 직전 셀러 요구치 하락 (룰_트레이드FA: 데드라인 패닉)
   if (o.fair) need = Math.max(0, need * .35);   // 사용자에게 먼저 내는 제안: 시장가 기준 '약간 손해 없는' 수준 (사용자 내부 사정은 모름)
   return { gain, need, ok: gain >= need && !(fa && fa.block), core, bad: inP.filter((p, i) => vP[i] < -3) };
@@ -55,8 +56,8 @@ function bestBid(s, X, exclude = [], o = {}) {
 // 원자적 체결 (어느 두 팀이든): s가 sendP·sendK를 b에 주고 recvP·recvK를 받는다
 function execTradeAB(s, b, sendP, recvP, sendK, recvK, tag) {
   const lg = tradeLegal(s, sendP, b, recvP, sendK, recvK); if (!lg.ok) return lg;
-  for (const p of lg.gv) { G.teams[s].splice(G.teams[s].indexOf(p), 1); p.team = b; G.teams[b].push(p); p.mpgTarget = null; }
-  for (const p of lg.gt) { G.teams[b].splice(G.teams[b].indexOf(p), 1); p.team = s; G.teams[s].push(p); p.mpgTarget = null; }
+  for (const p of lg.gv) moveAsset(p, s, b);
+  for (const p of lg.gt) moveAsset(p, b, s);
   for (const k of lg.kg) { k.own = b; k.note = (k.note ? k.note + ' · ' : '') + `${dateStr()} 트레이드로 ${ABBR[b]} 이동`; } for (const k of lg.kt) { k.own = s; k.note = (k.note ? k.note + ' · ' : '') + `${dateStr()} 트레이드로 ${ABBR[s]} 이동`; }
   if (typeof curPickPush === 'function') curPickPush();
   assignRoles(s); assignRoles(b);
@@ -87,6 +88,7 @@ function aiMarketTick() {
   if (!G.picks || G.over) return;
   if (G.phase === 'reg' && !G.flags.deadlinePassed && G.S && G.S.day < DEADLINE_DAY && G.S.day > 5) { if (rnd() < .035) aiTryTrade(false); }
   else if (G.phase === 'off') { if (rnd() < .2) aiTryTrade(false); }
+  if (typeof stashMarketTick === 'function') stashMarketTick();
   rivalTick();
 }
 // 사용자가 노리는 선수에 대한 다른 구단의 실제 제안 (숨은 값) — 오래 끌면 먼저 합의할 수 있다

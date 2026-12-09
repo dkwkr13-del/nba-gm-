@@ -5,7 +5,9 @@
      스태시 선수는 로스터·페이롤·캡에서 빠지고(G.stash), 구단이 드래프트 권리를 최대 3시즌(지명 연도+3) 보유한다.
      매 오프시즌(offseasonRest): 해외 성장(난수 소모 없는 해시 롤)·부상 8%(그 해 성장 정지)·관측 기록(득점·역할)·3시즌 연속 지배적 활약이면 NBA 데뷔 선언.
      합류 계약: 루키 스케일(지명 순번 기준, 1라운드 4년/2라운드 2년), 로스터 자리 필요. 권리가 만료되면 다음 드래프트 클래스로 재진입(G.reentry).
-     AI는 데뷔 선언 또는 마지막 해에 자리가 있으면 합류시킨다. 권리 트레이드는 미구현.
+     AI는 데뷔 선언 또는 마지막 해에 자리가 있으면 합류시킨다.
+   ─ 권리 트레이드(드래프트_드래프트데이 2-3: 기간 내 가능, 픽 가치의 20~50%): 트레이드 화면·협상실·AI 시장에서 선수처럼 거래(급여 0·로스터 미포함, trade_talk.js isRight/moveAsset).
+     AI 평가(stashVal, 숨은 값)는 원 지명 순번 가치표×20~50%: 공개 관측(해외 역할·연속 지배적 활약·데뷔 선언·부상·남은 기간)만 본다. AI끼리 지명권 1~2장으로 사고팔고, 우리 권리에도 매입 제안을 보낸다. 급여가 오가지 않는 거래는 에이프런 제한에서 제외(trade_talk.js).
    ─ 지명 포기: 2라운드 차례에 로스터가 이미 15명 이상이면 포기(또는 포기 대신 현금 $1M×물가) 가능. AI도 같은 조건에서 해시 45%로 포기. 포기한 순번은 '미지명'(선수는 UDFA 시장으로).
    저장: G.stash(선수 객체 배열, p.stash 상태), G.reentry, 지명 로그 항목 e.stash/e.pass. 숨은 OVR은 화면에 쓰지 않는다(관측 득점·역할 라벨과 추정 OVR만). */
 const STASH_YEARS = 3, PASS_CASH = 1.0, PASS_ROSTER = 15;
@@ -79,5 +81,43 @@ function draftUserPass(cash) {
   if (!passOk()) return false; const d = G.draft, i = d.i; draftSlotPass(i, cash);
   if (cash) { const f = ensureFin(), amt = PASS_CASH * price(G.year); if (f) { f.cur.cash = (f.cur.cash || 0) + amt; finLog('draft', `${G.year} 드래프트 ${i + 1}번 지명 포기 대신 현금 수령`, amt); } }
   if (typeof ensureDT === 'function') ensureDT().rtOff = null; d.i++; return true;
+}
+/* ── 권리 트레이드 ── */
+/* AI 관점 권리 가치(숨은 값, 화면 노출 금지): 원 지명 순번 가치 × 20~50% × 팀 기조 */
+function stashFactor(p) {
+  const s = p.stash; if (!s) return .2; const last = s.rec[s.rec.length - 1], left = s.exp - G.year;
+  let f = .2 + (s.ready ? .3 : Math.min(.22, .06 * s.dom + (last ? (last.role === '주전' ? .1 : last.role === '로테이션' ? .05 : 0) : .04))) + (left >= 2 ? .04 : 0) - (last && last.inj ? .06 : 0);
+  return Math.max(.2, Math.min(.5, f));
+}
+/* 기조 보정은 지명권(1.3/0.75)보다 가파르다: 몇 년 뒤에야 합류할 권리를 우승 경쟁 팀은 더 낮게, 리빌딩 팀은 더 높게 본다 → 경쟁 팀이 리빌딩 팀에 권리를 지명권과 바꾸는 거래가 생긴다 */
+function stashVal(t, p, mo) { const m = mo || teamMode(t); return slotVal(p.pick || 45) * stashFactor(p) * (m === 'rebuild' ? 1.4 : m === 'contend' ? .55 : 1); }
+const stashTradeOpen = () => (G.phase === 'off' || G.phase === 'pre' || (G.phase === 'reg' && !G.flags.deadlinePassed)) && !!G.picks && G.user != null;
+/* 구매 팀 b가 권리 R의 대가로 낼 지명권 1~2장: 판매 팀이 받아들이고(aiTradeEval) 구매 팀도 이득인 조합 중 구매 팀에 가장 싼 것 */
+function stashBid(b, R, toUser) {
+  const s = R.stashOf, vb = aiVal(b, R); if (b === s || vb < .3) return null; let best = null;
+  const P = picksOf(b).filter(k => !k.cur).map(k => [k, aiPickVal(b, k)]).filter(x => x[1] <= vb - .2).sort((x, y) => x[1] - y[1]).slice(0, 12), combos = P.map(x => [x]);
+  for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) if (P[i][1] + P[j][1] <= vb - .2) combos.push([P[i], P[j]]);
+  for (const cb of combos) { const ks = cb.map(x => x[0]), c = cb.reduce((a, x) => a + x[1], 0); if (best && c >= best.c) continue;
+    if (toUser ? c < .55 * vb : !aiTradeEval(s, [], [R], ks, []).ok) continue;   /* 우리에게: 우리 내부 사정은 모르므로 자기 평가의 55% 이상 '공정가' 제안 */
+    if (!tradeLegal(s, [R.id], b, [], [], ks.map(k => k.id)).ok) continue; best = { b, s, R, ks, k: ks[0], c }; }
+  return best;
+}
+/* 매 진행 단계(market.js aiMarketTick): AI 간 권리 거래, AI → 우리 권리 매입 제안. 메인 난수 미사용(해시) */
+function stashMarketTick() {
+  if (!stashTradeOpen() || !stashList().length) return; const ck = G.clock || 0, pr = G.phase === 'reg' ? .02 : .06;
+  if (hrand('stmk', G.year, ck) < pr) {
+    const L = stashList().filter(p => p.stashOf != null && p.stashOf !== G.user && p.stash).sort((a, b) => a.id - b.id);
+    if (L.length) { const R = L[Math.floor(hrand('stmkr', G.year, ck) * L.length)]; let best = null;
+      for (let b = 0; b < 30; b++) { if (b === G.user || b === R.stashOf) continue; const x = stashBid(b, R); if (x && (!best || aiVal(b, R) - x.c > aiVal(best.b, R) - best.c)) best = x; }
+      if (best) { const from = R.stashOf, r = execTradeAB(from, best.b, [R.id], [], [], best.ks.map(k => k.id), 'ai'); if (r.ok) say(`[권리 트레이드] ${ABBR[from]} → ${ABBR[best.b]} ${R.name} 드래프트 권리 / ${ABBR[best.b]} → ${ABBR[from]} ${best.ks.map(k => pickName(k, true)).join(' + ')}`, 'trade'); } }
+  }
+  const mine = stashOfTeam(G.user); if (!mine.length || ck - (G.stmkU == null ? -99 : G.stmkU) < 20 || hrand('stmku', G.year, ck) >= pr * .6) return;
+  if ((G.inbox || []).some(m => m.type === 'trade_prop' && m.data && m.data.stash && m.st !== 'done')) return;
+  const R = mine.sort((a, b) => a.id - b.id)[Math.floor(hrand('stmkur', G.year, ck) * mine.length)]; let best = null;
+  for (let b = 0; b < 30; b++) { if (b === G.user) continue; const x = stashBid(b, R, true); if (x && (!best || x.c > best.c)) best = x; }
+  if (!best) return; G.stmkU = ck; const s = R.stash, last = s.rec[s.rec.length - 1];
+  addMsg({ from: `${teamName(best.b)} 단장`, type: 'trade_prop', title: `트레이드 제안: ${R.name} 드래프트 권리 문의`,
+    body: `${teamName(best.b)}이(가) 해외에 있는 ${R.name}(${R.draftYear} ${R.pick}순위 지명, 권리 ${s.exp}년까지)의 드래프트 권리를 원합니다.\n우리가 보낼 것: ${R.name} 드래프트 권리 (최근 해외 기록: ${last ? (last.inj ? '부상 결장' : `${last.ppg}점 · ${last.role}`) : '기록 전'})\n우리가 받을 것: ${best.ks.map(k => pickName(k)).join(', ')}\n\n권리 거래는 로스터·급여에 영향이 없습니다. 대화로 조건을 바꿔 볼 수도 있습니다.`,
+    opts: [{ k: 'talk', l: '협상하기 (대화)' }, { k: 'yes', l: '그대로 수락' }, { k: 'no', l: '거절' }], def: 'no', due: G.phase === 'reg' ? G.S.day + 5 : null, data: { give: [R.id], t: best.b, get: [], gp: [], tp: best.ks.map(k => k.id), stash: 1 } });
 }
 if (typeof module !== 'undefined') module.exports = { stashRole };

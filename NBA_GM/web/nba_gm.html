@@ -1311,13 +1311,14 @@ function teamMode0(t) {
 const MODE_KO = { contend: '우승 경쟁', rebuild: '리빌딩', middle: '중위권 정비' };
 // AI 단장의 선수 평가: 추정 OVR·나이·계약만 사용 (실제 OVR·잠재 접근 금지 — N11)
 function aiVal(t, p, mo) {
+  if (isRight(p) && typeof stashVal === 'function') return stashVal(t, p, mo);   /* 해외 스태시 권리: 원 지명 순번 가치의 20~50% */
   const est = freshRight(p) && typeof aiView === 'function' ? aiView(t, p).est : p.est;   /* 드래프트 당일 방금 지명된 선수: 우리 스카우트 추정이 아니라 그 팀 자체 관측 */
   const base = tradeValue(Object.assign({}, p, { ovr: est, peak: est + Math.max(0, 24 - p.age) * 1.2 }), G.year), m = mo || teamMode(t); let v = base;
   if (m === 'rebuild') { if (p.age <= 24) v += Math.max(0, base) * .25 + 2; if (p.age >= 30) v -= Math.max(0, base) * .4; }
   else if (m === 'contend') { if (est >= 74 && p.age >= 26) v += Math.max(0, base) * .2 + 1.5; if (p.age <= 22 && est < 70) v -= 1.5; }
   return v;
 }
-function isCore(t, p) { const top = G.teams[t].slice().sort((a, b) => b.est - a.est).slice(0, 2); return top.includes(p) || (teamMode(t) === 'rebuild' && p.age <= 23 && p.est >= 74); }
+function isCore(t, p) { if (isRight(p)) return false; const top = G.teams[t].slice().sort((a, b) => b.est - a.est).slice(0, 2); return top.includes(p) || (teamMode(t) === 'rebuild' && p.age <= 23 && p.est >= 74); }
 const DC = d => ({ give: (d.give || []).slice(), get: (d.get || []).slice(), gp: (d.gp || []).slice(), tp: (d.tp || []).slice() });
 const dealSig = d => d ? [d.give, d.get, d.gp || [], d.tp || []].map(a => a.map(String).sort().join(',')).join('|') : '';
 const sideStr = (d, s) => [...(s === 'give' ? d.give : d.get).map(id => { const p = findPlayer(id); return p ? p.name : '?'; }), ...((s === 'give' ? d.gp : d.tp) || []).map(id => pickName(id, true))].join(', ') || '없음';
@@ -1330,18 +1331,25 @@ const namesOf = ids => ids.map(id => { const p = findPlayer(id); return p ? p.na
 // 로스터는 오프시즌 한도(21명)까지 허용하고, 이미 넘은 팀도 인원이 늘지 않는 거래는 할 수 있다.
 const DRAFT_ROSTER_MAX = 21;
 const freshRight = p => !!p && G.phase === 'draft' && !!p.drafted && p.draftYear === G.year && !!G.draft && !G.draft.done;
-const tradeSal = p => freshRight(p) ? 0 : p.sal;
+const tradeSal = p => freshRight(p) || isRight(p) ? 0 : p.sal;
+/* 해외 스태시 드래프트 권리(stash.js): 로스터 밖(p.team=null, p.stashOf=보유 팀) 자산. 급여 0·로스터 인원 미포함으로 거래된다(드래프트_드래프트데이 2-3 '권리 트레이드 가능'). */
+const isRight = p => !!p && p.stashOf != null && p.team == null;
+const ownerOf = p => p ? (p.stashOf != null ? p.stashOf : p.team) : null;
+function moveAsset(p, from, to) {
+  if (isRight(p)) { p.stashOf = to; if (p.stash) (p.stash.tr = p.stash.tr || []).push({ d: dateStr(), y: G.year, from, to }); return; }
+  G.teams[from].splice(G.teams[from].indexOf(p), 1); p.team = to; G.teams[to].push(p); p.mpgTarget = null;
+}
 function tradeLegal(uT, give, aT, get, gp = [], tp = []) {
   if (G.phase === 'reg' && G.flags.deadlinePassed) return { ok: false, msg: '트레이드 마감이 지났습니다.' }; if (G.phase === 'po' || (G.phase === 'draft' && (!G.draft || G.draft.done))) return { ok: false, msg: '지금은 트레이드할 수 없습니다.' };
   const gv = give.map(findPlayer), gt = get.map(findPlayer), kg = gp.map(pickById), kt = tp.map(pickById); if (!gv.length && !gt.length && !kg.length && !kt.length) return { ok: false, msg: '거래 대상이 없습니다.' };
   if (!(gv.length + kg.length) || !(gt.length + kt.length)) return { ok: false, msg: '양쪽 모두 선수나 지명권을 하나 이상 내놓아야 합니다(현금 거래는 아직 지원하지 않음).' };
   if (kg.some(k => !k || k.own !== uT)) return { ok: false, msg: '보내는 지명권 중 우리 소유가 아닌 것이 있습니다.' }; if (kt.some(k => !k || k.own !== aT)) return { ok: false, msg: `받는 지명권 중 ${ABBR[aT]} 소유가 아닌 것이 있습니다.` };
-  if (gv.some(p => !p || p.team !== uT)) return { ok: false, msg: '보내는 선수 중 우리 팀 소속이 아닌 선수가 있습니다.' }; if (gt.some(p => !p || p.team !== aT)) return { ok: false, msg: `받는 선수 중 ${ABBR[aT]} 소속이 아닌 선수가 있습니다.` };
-  const nU = G.teams[uT].length - gv.length + gt.length, nA = G.teams[aT].length - gt.length + gv.length, RMAX = G.phase === 'draft' ? DRAFT_ROSTER_MAX : 15; if ((nU > RMAX && (G.phase !== 'draft' || nU > G.teams[uT].length)) || (nA > RMAX && (G.phase !== 'draft' || nA > G.teams[aT].length))) return { ok: false, msg: `로스터 ${RMAX}명 초과 (우리 ${nU}명 / ${ABBR[aT]} ${nA}명)` }; if (nU < 12 || nA < 12) return { ok: false, msg: `로스터 최소 12명 미달 (우리 ${nU}명 / ${ABBR[aT]} ${nA}명)` };
+  if (gv.some(p => !p || ownerOf(p) !== uT)) return { ok: false, msg: '보내는 선수 중 우리 팀 소속(또는 보유 권리)이 아닌 선수가 있습니다.' }; if (gt.some(p => !p || ownerOf(p) !== aT)) return { ok: false, msg: `받는 선수 중 ${ABBR[aT]} 소속이 아닌 선수가 있습니다.` };
+  const rc = a => a.filter(p => !isRight(p)).length, nU = G.teams[uT].length - rc(gv) + rc(gt), nA = G.teams[aT].length - rc(gt) + rc(gv), RMAX = G.phase === 'draft' ? DRAFT_ROSTER_MAX : 15; if ((nU > RMAX && (G.phase !== 'draft' || nU > G.teams[uT].length)) || (nA > RMAX && (G.phase !== 'draft' || nA > G.teams[aT].length))) return { ok: false, msg: `로스터 ${RMAX}명 초과 (우리 ${nU}명 / ${ABBR[aT]} ${nA}명)` }; if (nU < 12 || nA < 12) return { ok: false, msg: `로스터 최소 12명 미달 (우리 ${nU}명 / ${ABBR[aT]} ${nA}명)` };
   const cap = capNow(), ap2 = P.AP2 * price(G.year), pu = payrollAfter(uT, gv, gt), pa = payrollAfter(aT, gt, gv), inU = gt.reduce((a, p) => a + tradeSal(p), 0), outU = gv.reduce((a, p) => a + tradeSal(p), 0);
   if (pu > cap && inU > 1.25 * outU + .1 * price(G.year)) return { ok: false, msg: `급여 매칭 위반(우리 팀): 받는 연봉 ${fmt(inU)} > 보내는 ${fmt(outU)}×125%+$0.1M` };
   if (pa > cap && outU > 1.25 * inU + .1 * price(G.year)) return { ok: false, msg: `급여 매칭 위반(${ABBR[aT]}): 상대가 받는 연봉 ${fmt(outU)} > ${fmt(inU)}×125%+$0.1M` };
-  if (pu > ap2 || pa > ap2) return { ok: false, msg: '거래 후 2차 에이프런을 넘는 팀이 생겨 불가합니다.' };
+  /* 급여가 오가지 않는 거래(스태시 권리·지명권만)는 에이프런 위 팀도 가능 */ if ((pu > ap2 || pa > ap2) && (inU > 0 || outU > 0)) return { ok: false, msg: '거래 후 2차 에이프런을 넘는 팀이 생겨 불가합니다.' };
   if (kg.length || kt.length) { const after = G.picks.map(k => kg.includes(k) ? Object.assign({}, k, { own: aT }) : kt.includes(k) ? Object.assign({}, k, { own: uT }) : k);
     for (const t of [uT, aT]) { const b = stepienGaps(t, G.picks), a = stepienGaps(t, after).filter(y => !b.includes(y)); if (a.length) return { ok: false, msg: `스텝이언 룰 위반(${ABBR[t]}): ${a[0]}·${a[0] + 1} 두 해 연속 1라운드 지명권이 없어집니다.` }; } }
   if (typeof ownerGate === 'function' && (uT === me() || aT === me())) { const og = ownerGate(uT === me() ? pu - payroll(uT) : pa - payroll(aT)); if (!og.ok) return og; }
@@ -1399,9 +1407,9 @@ function tradeIntent(c, t) {
     const fit = k => k.y === y && k.rd === rd, mk = del ? c.deal.gp.map(pickById).filter(k => k && fit(k)) : picksOf(me()).filter(k => fit(k) && !c.deal.gp.includes(k.id)), tk = del ? c.deal.tp.map(pickById).filter(k => k && fit(k)) : picksOf(c.team).filter(k => fit(k) && !c.deal.tp.includes(k.id));
     const side = theirs ? 'tp' : ours ? 'gp' : (mk.length ? 'gp' : 'tp'), k = (side === 'gp' ? mk : tk).sort((a, b) => (a.orig === a.own ? 0 : 1) - (b.orig === b.own ? 0 : 1))[0];
     if (k) return { k: 'modp', op: del ? 'del' : 'add', id: k.id, side }; return { k: 'nopick', y, rd, side }; }
-  const pool = G.teams[me()].concat(G.teams[c.team]), low = t.toLowerCase();
+  const pool = G.teams[me()].concat(G.teams[c.team], typeof stashOfTeam === 'function' ? stashOfTeam(me()).concat(stashOfTeam(c.team)) : []), low = t.toLowerCase();
   const hit = pool.filter(p => { const nm = p.name.toLowerCase(), last = nm.split(' ').slice(-1)[0]; return low.includes(nm) || (last.length >= 3 && new RegExp('(^|[^a-z가-힣])' + last.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^a-z])').test(low)); });
-  if (hit.length) { const p = hit[0], mine = p.team === me();
+  if (hit.length) { const p = hit[0], mine = ownerOf(p) === me();
     if (/빼|제외|말고|없이/.test(t)) return { k: 'mod', op: 'del', pid: p.id, side: mine ? 'give' : 'get' };
     if (/넣|추가|포함|얹|붙|같이|더/.test(t)) return { k: 'mod', op: 'add', pid: p.id, side: mine ? 'give' : 'get' };
     if (!mine && /내줄|팔|보유|가능|비매/.test(t)) return { k: 'avail' }; }
@@ -1417,7 +1425,7 @@ function tradeTurn(c, act) {
   fixC(c); const gm = G.people[c.who], k = act.k, T = c.team; c.lastClock = G.clock || 0;
   for (const id of c.deal.gp.concat(c.deal.tp)) { const pk = pickById(id); if (!pk || (pk.own !== me() && pk.own !== T)) { closeConv(c, 'void', '거래 대상 지명권의 주인이 바뀌어 협상이 무효가 됨'); say1(c, 'sys', '거래 대상 지명권이 이미 사용됐거나 다른 팀으로 넘어갔습니다. 협상이 종료됩니다.'); return { ok: false, msg: '거래 대상이 바뀌어 협상이 종료됐습니다.' }; } }
   // 대상 선수 이적 등 세계 변화 → 대화 무효
-  for (const id of c.deal.give.concat(c.deal.get)) { const p = findPlayer(id); if (!p || (p.team !== me() && p.team !== T)) { closeConv(c, 'void', '거래 대상 선수가 다른 곳으로 이동해 협상이 무효가 됨'); say1(c, 'sys', '거래 대상 선수가 이미 다른 팀으로 옮겼습니다. 협상이 종료됩니다.'); return { ok: false, msg: '거래 대상이 바뀌어 협상이 종료됐습니다.' }; } }
+  for (const id of c.deal.give.concat(c.deal.get)) { const p = findPlayer(id); if (!p || (ownerOf(p) !== me() && ownerOf(p) !== T)) { closeConv(c, 'void', '거래 대상 선수가 다른 곳으로 이동해 협상이 무효가 됨'); say1(c, 'sys', '거래 대상 선수가 이미 다른 팀으로 옮겼습니다. 협상이 종료됩니다.'); return { ok: false, msg: '거래 대상이 바뀌어 협상이 종료됐습니다.' }; } }
   if (G.phase === 'reg' && G.flags.deadlinePassed && k !== 'end') { closeConv(c, 'void', '트레이드 마감'); say1(c, 'sys', '트레이드 마감이 지나 협상이 종료됩니다.'); return { ok: false, msg: '트레이드 마감' }; }
   const gmSay = (L, extra) => say1(c, 'them', Array.isArray(L) ? hpick(L, c.id, c.rev, k, c.round) : L, extra);
   if (!act.said) { const GL = { avail: `${sideStr(c.deal, 'get')}을(를) 내줄 생각은 있습니까?`, want: '우리 쪽에서 어떤 선수나 지명권에 관심이 있으십니까?', whyw: '그걸 원하는 이유가 뭡니까?', market: '솔직히 말씀드리면 다른 팀들도 이 선수들에게 관심을 보이고 있습니다.', final: '이게 저희의 최종 제안입니다.', end: '이번 건은 여기까지 하죠.', take: '말씀하신 조건으로 맞춰 보겠습니다.' };
@@ -1502,8 +1510,8 @@ function cmdTrade(c, gm) {
   fixC(c); const lg = legalD(t, c.team); if (!lg.ok) { c.st = 'open'; c.tent = null; say1(c, 'sys', '확정 실패(규정): ' + lg.msg); return { ok: false, msg: lg.msg }; }
   const v = tradeView(c, t); if (!v.ok && !c.flags.final) { c.st = 'open'; c.tent = null; say1(c, 'them', '죄송합니다. 그사이 내부 사정이 바뀌어서 이 조건으로는 진행할 수 없게 됐습니다.'); remember(gm.id, 'trade_renege', '합의 직전 조건을 번복함'); return { ok: false, msg: '상대가 재검토 후 번복' }; }
   const uT = me(), aT = c.team;
-  for (const p of lg.gv) { G.teams[uT].splice(G.teams[uT].indexOf(p), 1); p.team = aT; G.teams[aT].push(p); p.mpgTarget = null; remember('PL' + p.id, 'traded', `${teamName(aT)}로 트레이드됨`); }
-  for (const p of lg.gt) { G.teams[aT].splice(G.teams[aT].indexOf(p), 1); p.team = uT; G.teams[uT].push(p); }
+  for (const p of lg.gv) { const r = isRight(p); moveAsset(p, uT, aT); if (!r) remember('PL' + p.id, 'traded', `${teamName(aT)}로 트레이드됨`); }
+  for (const p of lg.gt) moveAsset(p, aT, uT);
   const gS = sideStr(t, 'give'), tS = sideStr(t, 'get');
   for (const k of lg.kg) { k.own = aT; k.note = (k.note ? k.note + ' · ' : '') + `${dateStr()} 트레이드로 ${ABBR[aT]} 이동`; } for (const k of lg.kt) { k.own = uT; k.note = (k.note ? k.note + ' · ' : '') + `${dateStr()} 트레이드로 ${ABBR[uT]} 이동`; }
   if (typeof curPickPush === 'function') curPickPush(); if (G.phase === 'draft' && typeof dtNoteTrade === 'function') dtNoteTrade(uT, aT, lg, 'user');
@@ -1516,7 +1524,7 @@ function cmdTrade(c, gm) {
 // 시간 경과: 제안 만료·대상 이동·마감
 function expireTradeConvs() {
   ensureTalk(); for (const c of G.convs) { if (c.topic !== 'trade' || c.st === 'closed') continue;
-    fixC(c); const moved = c.deal.give.concat(c.deal.get).some(id => { const p = findPlayer(id); return !p || (p.team !== me() && p.team !== c.team); }) || c.deal.gp.concat(c.deal.tp).some(id => { const k = pickById(id); return !k || (k.own !== me() && k.own !== c.team); });
+    fixC(c); const moved = c.deal.give.concat(c.deal.get).some(id => { const p = findPlayer(id); return !p || (ownerOf(p) !== me() && ownerOf(p) !== c.team); }) || c.deal.gp.concat(c.deal.tp).some(id => { const k = pickById(id); return !k || (k.own !== me() && k.own !== c.team); });
     if (moved) { say1(c, 'sys', '거래 대상(선수·지명권)이 다른 곳으로 옮겨 협상이 무효가 됐습니다.'); closeConv(c, 'void', '대상 이동으로 무효'); continue; }
     if (G.phase === 'reg' && G.flags.deadlinePassed) { say1(c, 'sys', '트레이드 마감으로 협상이 종료됐습니다.'); closeConv(c, 'void', '트레이드 마감'); continue; }
     if ((G.clock || 0) > c.exp && c.hid && c.hid.rival && typeof rivalClose === 'function' && rivalClose(c)) continue;
@@ -1537,7 +1545,8 @@ function mkCache() { const k = mkKey(); if (MK_CACHE.k !== k) MK_CACHE = { k, mo
 function aiTradeEval(t, inP, outP, inK, outK, o = {}) {
   const mo = o.mode, gm = gmOf(t), vP = inP.map(p => aiVal(t, p, mo)), vIn = vP.concat((inK || []).map(k => aiPickVal(t, k, mo))), vOut = outP.map(p => aiVal(t, p, mo)).concat((outK || []).map(k => aiPickVal(t, k, mo)));
   const fa = typeof aiFinAdj === 'function' ? aiFinAdj(t, inP, outP) : null, gain = vIn.reduce((a, b) => a + b, 0) - vOut.reduce((a, b) => a + b, 0) + (fa ? fa.adj : 0), core = outP.filter(p => isCore(t, p));
-  let need = (3 + .05 * vIn.concat(vOut).reduce((a, b) => a + Math.abs(b), 0)) * (1 + gm.hard * .5) + core.reduce((a, p) => a + 8 + .25 * Math.abs(aiVal(t, p, mo)), 0);
+  const lite = inP.length + outP.length > 0 && inP.concat(outP).every(isRight);   /* 권리↔지명권만 오가는 소규모 거래: 기본 요구치 축소 */
+  let need = ((lite ? .2 : 3) + (lite ? .02 : .05) * vIn.concat(vOut).reduce((a, b) => a + Math.abs(b), 0)) * (1 + gm.hard * .5) + core.reduce((a, p) => a + 8 + .25 * Math.abs(aiVal(t, p, mo)), 0);
   if (o.panic) need *= .6;   // 데드라인 직전 셀러 요구치 하락 (룰_트레이드FA: 데드라인 패닉)
   if (o.fair) need = Math.max(0, need * .35);   // 사용자에게 먼저 내는 제안: 시장가 기준 '약간 손해 없는' 수준 (사용자 내부 사정은 모름)
   return { gain, need, ok: gain >= need && !(fa && fa.block), core, bad: inP.filter((p, i) => vP[i] < -3) };
@@ -1581,8 +1590,8 @@ function bestBid(s, X, exclude = [], o = {}) {
 // 원자적 체결 (어느 두 팀이든): s가 sendP·sendK를 b에 주고 recvP·recvK를 받는다
 function execTradeAB(s, b, sendP, recvP, sendK, recvK, tag) {
   const lg = tradeLegal(s, sendP, b, recvP, sendK, recvK); if (!lg.ok) return lg;
-  for (const p of lg.gv) { G.teams[s].splice(G.teams[s].indexOf(p), 1); p.team = b; G.teams[b].push(p); p.mpgTarget = null; }
-  for (const p of lg.gt) { G.teams[b].splice(G.teams[b].indexOf(p), 1); p.team = s; G.teams[s].push(p); p.mpgTarget = null; }
+  for (const p of lg.gv) moveAsset(p, s, b);
+  for (const p of lg.gt) moveAsset(p, b, s);
   for (const k of lg.kg) { k.own = b; k.note = (k.note ? k.note + ' · ' : '') + `${dateStr()} 트레이드로 ${ABBR[b]} 이동`; } for (const k of lg.kt) { k.own = s; k.note = (k.note ? k.note + ' · ' : '') + `${dateStr()} 트레이드로 ${ABBR[s]} 이동`; }
   if (typeof curPickPush === 'function') curPickPush();
   assignRoles(s); assignRoles(b);
@@ -1613,6 +1622,7 @@ function aiMarketTick() {
   if (!G.picks || G.over) return;
   if (G.phase === 'reg' && !G.flags.deadlinePassed && G.S && G.S.day < DEADLINE_DAY && G.S.day > 5) { if (rnd() < .035) aiTryTrade(false); }
   else if (G.phase === 'off') { if (rnd() < .2) aiTryTrade(false); }
+  if (typeof stashMarketTick === 'function') stashMarketTick();
   rivalTick();
 }
 // 사용자가 노리는 선수에 대한 다른 구단의 실제 제안 (숨은 값) — 오래 끌면 먼저 합의할 수 있다
@@ -3082,7 +3092,9 @@ if (false) module.exports = { pressKind, pressGrade };
      스태시 선수는 로스터·페이롤·캡에서 빠지고(G.stash), 구단이 드래프트 권리를 최대 3시즌(지명 연도+3) 보유한다.
      매 오프시즌(offseasonRest): 해외 성장(난수 소모 없는 해시 롤)·부상 8%(그 해 성장 정지)·관측 기록(득점·역할)·3시즌 연속 지배적 활약이면 NBA 데뷔 선언.
      합류 계약: 루키 스케일(지명 순번 기준, 1라운드 4년/2라운드 2년), 로스터 자리 필요. 권리가 만료되면 다음 드래프트 클래스로 재진입(G.reentry).
-     AI는 데뷔 선언 또는 마지막 해에 자리가 있으면 합류시킨다. 권리 트레이드는 미구현.
+     AI는 데뷔 선언 또는 마지막 해에 자리가 있으면 합류시킨다.
+   ─ 권리 트레이드(드래프트_드래프트데이 2-3: 기간 내 가능, 픽 가치의 20~50%): 트레이드 화면·협상실·AI 시장에서 선수처럼 거래(급여 0·로스터 미포함, trade_talk.js isRight/moveAsset).
+     AI 평가(stashVal, 숨은 값)는 원 지명 순번 가치표×20~50%: 공개 관측(해외 역할·연속 지배적 활약·데뷔 선언·부상·남은 기간)만 본다. AI끼리 지명권 1~2장으로 사고팔고, 우리 권리에도 매입 제안을 보낸다. 급여가 오가지 않는 거래는 에이프런 제한에서 제외(trade_talk.js).
    ─ 지명 포기: 2라운드 차례에 로스터가 이미 15명 이상이면 포기(또는 포기 대신 현금 $1M×물가) 가능. AI도 같은 조건에서 해시 45%로 포기. 포기한 순번은 '미지명'(선수는 UDFA 시장으로).
    저장: G.stash(선수 객체 배열, p.stash 상태), G.reentry, 지명 로그 항목 e.stash/e.pass. 숨은 OVR은 화면에 쓰지 않는다(관측 득점·역할 라벨과 추정 OVR만). */
 const STASH_YEARS = 3, PASS_CASH = 1.0, PASS_ROSTER = 15;
@@ -3156,6 +3168,44 @@ function draftUserPass(cash) {
   if (!passOk()) return false; const d = G.draft, i = d.i; draftSlotPass(i, cash);
   if (cash) { const f = ensureFin(), amt = PASS_CASH * price(G.year); if (f) { f.cur.cash = (f.cur.cash || 0) + amt; finLog('draft', `${G.year} 드래프트 ${i + 1}번 지명 포기 대신 현금 수령`, amt); } }
   if (typeof ensureDT === 'function') ensureDT().rtOff = null; d.i++; return true;
+}
+/* ── 권리 트레이드 ── */
+/* AI 관점 권리 가치(숨은 값, 화면 노출 금지): 원 지명 순번 가치 × 20~50% × 팀 기조 */
+function stashFactor(p) {
+  const s = p.stash; if (!s) return .2; const last = s.rec[s.rec.length - 1], left = s.exp - G.year;
+  let f = .2 + (s.ready ? .3 : Math.min(.22, .06 * s.dom + (last ? (last.role === '주전' ? .1 : last.role === '로테이션' ? .05 : 0) : .04))) + (left >= 2 ? .04 : 0) - (last && last.inj ? .06 : 0);
+  return Math.max(.2, Math.min(.5, f));
+}
+/* 기조 보정은 지명권(1.3/0.75)보다 가파르다: 몇 년 뒤에야 합류할 권리를 우승 경쟁 팀은 더 낮게, 리빌딩 팀은 더 높게 본다 → 경쟁 팀이 리빌딩 팀에 권리를 지명권과 바꾸는 거래가 생긴다 */
+function stashVal(t, p, mo) { const m = mo || teamMode(t); return slotVal(p.pick || 45) * stashFactor(p) * (m === 'rebuild' ? 1.4 : m === 'contend' ? .55 : 1); }
+const stashTradeOpen = () => (G.phase === 'off' || G.phase === 'pre' || (G.phase === 'reg' && !G.flags.deadlinePassed)) && !!G.picks && G.user != null;
+/* 구매 팀 b가 권리 R의 대가로 낼 지명권 1~2장: 판매 팀이 받아들이고(aiTradeEval) 구매 팀도 이득인 조합 중 구매 팀에 가장 싼 것 */
+function stashBid(b, R, toUser) {
+  const s = R.stashOf, vb = aiVal(b, R); if (b === s || vb < .3) return null; let best = null;
+  const P = picksOf(b).filter(k => !k.cur).map(k => [k, aiPickVal(b, k)]).filter(x => x[1] <= vb - .2).sort((x, y) => x[1] - y[1]).slice(0, 12), combos = P.map(x => [x]);
+  for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) if (P[i][1] + P[j][1] <= vb - .2) combos.push([P[i], P[j]]);
+  for (const cb of combos) { const ks = cb.map(x => x[0]), c = cb.reduce((a, x) => a + x[1], 0); if (best && c >= best.c) continue;
+    if (toUser ? c < .55 * vb : !aiTradeEval(s, [], [R], ks, []).ok) continue;   /* 우리에게: 우리 내부 사정은 모르므로 자기 평가의 55% 이상 '공정가' 제안 */
+    if (!tradeLegal(s, [R.id], b, [], [], ks.map(k => k.id)).ok) continue; best = { b, s, R, ks, k: ks[0], c }; }
+  return best;
+}
+/* 매 진행 단계(market.js aiMarketTick): AI 간 권리 거래, AI → 우리 권리 매입 제안. 메인 난수 미사용(해시) */
+function stashMarketTick() {
+  if (!stashTradeOpen() || !stashList().length) return; const ck = G.clock || 0, pr = G.phase === 'reg' ? .02 : .06;
+  if (hrand('stmk', G.year, ck) < pr) {
+    const L = stashList().filter(p => p.stashOf != null && p.stashOf !== G.user && p.stash).sort((a, b) => a.id - b.id);
+    if (L.length) { const R = L[Math.floor(hrand('stmkr', G.year, ck) * L.length)]; let best = null;
+      for (let b = 0; b < 30; b++) { if (b === G.user || b === R.stashOf) continue; const x = stashBid(b, R); if (x && (!best || aiVal(b, R) - x.c > aiVal(best.b, R) - best.c)) best = x; }
+      if (best) { const from = R.stashOf, r = execTradeAB(from, best.b, [R.id], [], [], best.ks.map(k => k.id), 'ai'); if (r.ok) say(`[권리 트레이드] ${ABBR[from]} → ${ABBR[best.b]} ${R.name} 드래프트 권리 / ${ABBR[best.b]} → ${ABBR[from]} ${best.ks.map(k => pickName(k, true)).join(' + ')}`, 'trade'); } }
+  }
+  const mine = stashOfTeam(G.user); if (!mine.length || ck - (G.stmkU == null ? -99 : G.stmkU) < 20 || hrand('stmku', G.year, ck) >= pr * .6) return;
+  if ((G.inbox || []).some(m => m.type === 'trade_prop' && m.data && m.data.stash && m.st !== 'done')) return;
+  const R = mine.sort((a, b) => a.id - b.id)[Math.floor(hrand('stmkur', G.year, ck) * mine.length)]; let best = null;
+  for (let b = 0; b < 30; b++) { if (b === G.user) continue; const x = stashBid(b, R, true); if (x && (!best || x.c > best.c)) best = x; }
+  if (!best) return; G.stmkU = ck; const s = R.stash, last = s.rec[s.rec.length - 1];
+  addMsg({ from: `${teamName(best.b)} 단장`, type: 'trade_prop', title: `트레이드 제안: ${R.name} 드래프트 권리 문의`,
+    body: `${teamName(best.b)}이(가) 해외에 있는 ${R.name}(${R.draftYear} ${R.pick}순위 지명, 권리 ${s.exp}년까지)의 드래프트 권리를 원합니다.\n우리가 보낼 것: ${R.name} 드래프트 권리 (최근 해외 기록: ${last ? (last.inj ? '부상 결장' : `${last.ppg}점 · ${last.role}`) : '기록 전'})\n우리가 받을 것: ${best.ks.map(k => pickName(k)).join(', ')}\n\n권리 거래는 로스터·급여에 영향이 없습니다. 대화로 조건을 바꿔 볼 수도 있습니다.`,
+    opts: [{ k: 'talk', l: '협상하기 (대화)' }, { k: 'yes', l: '그대로 수락' }, { k: 'no', l: '거절' }], def: 'no', due: G.phase === 'reg' ? G.S.day + 5 : null, data: { give: [R.id], t: best.b, get: [], gp: [], tp: best.ks.map(k => k.id), stash: 1 } });
 }
 if (false) module.exports = { stashRole };
 
@@ -3538,8 +3588,8 @@ function twInfo(p) {
 function stashCard() {
   const L = stashOfTeam(me()); if (!L.length) return '';
   return `<div class="card mt-12"><h3>해외 스태시 권리 <span class="r">${L.length}명 · 로스터·페이롤 미포함</span></h3><table class="mrows">${L.map(p => { const s = p.stash, r = s.rec[s.rec.length - 1];
-    return `<tr class="clk" data-a="player" data-v="${p.id}"><td class="nm"><b>${p.name}</b> <span class="small dim">${posKo(p)} · ${regOf(p)}</span>${s.ready ? ' <span class="small hot">NBA 데뷔 선언</span>' : ''}</td><td class="r" data-l="나이">${p.age}</td><td class="r" data-l="OVR"><b>${ovrShow(p)}</b></td><td class="muted small" data-l="${p.draftYear} ${p.pick}순위">권리 ${s.exp}년까지(${stashLeft(p)}년 남음)</td><td class="small">${r ? (r.inj ? '<span class="bad">부상 결장</span>' : `${r.ppg}점 · ${r.role}${r.dom ? ' · 지배적' : ''}`) : '<span class="dim">첫 시즌 기록 전</span>'}${s.dom ? ` <span class="dim">(지배적 ${s.dom}연속)</span>` : ''}</td><td>${btn('NBA 합류', 'stsign', { s: 1, p: 1, v: p.id })}</td></tr>`; }).join('')}</table>
-  <div class="small muted mt-8">해외 리그 기록은 게임 내 시뮬 관측값입니다. 권리 기간(지명 후 ${STASH_YEARS}년)이 끝나면 권리가 소멸하고 선수는 다음 드래프트에 재진입합니다. 합류하면 지명 순번 기준 루키 계약(1라운드 4년·2라운드 2년)을 맺고 로스터 자리를 씁니다.</div></div>`;
+    return `<tr class="clk" data-a="player" data-v="${p.id}"><td class="nm"><b>${p.name}</b> <span class="small dim">${posKo(p)} · ${regOf(p)}</span>${s.ready ? ' <span class="small hot">NBA 데뷔 선언</span>' : ''}</td><td class="r" data-l="나이">${p.age}</td><td class="r" data-l="OVR"><b>${ovrShow(p)}</b></td><td class="muted small" data-l="${p.draftYear} ${p.pick}순위">권리 ${s.exp}년까지(${stashLeft(p)}년 남음)</td><td class="small">${r ? (r.inj ? '<span class="bad">부상 결장</span>' : `${r.ppg}점 · ${r.role}${r.dom ? ' · 지배적' : ''}`) : '<span class="dim">첫 시즌 기록 전</span>'}${s.dom ? ` <span class="dim">(지배적 ${s.dom}연속)</span>` : ''}${(s.tr || []).length ? ` <span class="dim">· ${ABBR[s.tr[s.tr.length - 1].from]}에서 트레이드로 획득</span>` : ''}</td><td>${btn('NBA 합류', 'stsign', { s: 1, p: 1, v: p.id })}</td></tr>`; }).join('')}</table>
+  <div class="small muted mt-8">해외 리그 기록은 게임 내 시뮬 관측값입니다. 권리 기간(지명 후 ${STASH_YEARS}년)이 끝나면 권리가 소멸하고 선수는 다음 드래프트에 재진입합니다. 합류하면 지명 순번 기준 루키 계약(1라운드 4년·2라운드 2년)을 맺고 로스터 자리를 씁니다. 권리는 트레이드 화면에서 다른 구단과 거래할 수 있습니다(급여 0·로스터 미포함).</div></div>`;
 }
 function pageRoster() {
   const R = G.teams[me()].slice().sort((a, b) => b.est - a.est);
@@ -3561,6 +3611,10 @@ function pageOps() {
 
 // ── 트레이드 ──
 function pkTable(t, side) { const arr = UI[side], L = picksOf(t); return `<details ${arr.length ? 'open' : ''} class="mt-10"><summary class="small"><b>지명권 ${L.length}장</b> ${arr.length ? `· 선택 ${arr.length}` : ''}</summary><table>${L.map(k => { const on = arr.includes(k.id); return `<tr class="clk ${on ? 'sel' : ''}" data-a="tsel" data-v="${k.id}" data-k="${side}"><td>${on ? '☑' : '☐'}</td><td>${pickName(k, true)}</td><td class="small dim">${k.own !== k.orig ? '' : '자체'}</td></tr>`; }).join('')}</table></details>`; }
+/* 해외 스태시 드래프트 권리(거래 가능, 급여 0·로스터 미포함): 공개 정보(원 지명·만료·최근 해외 관측 기록)만 */
+function rtTable(t, side) { if (typeof stashOfTeam !== 'function') return ''; const L = stashOfTeam(t), arr = side === 'g' ? UI.give : UI.get; if (!L.length) return ''; const n = L.filter(p => arr.includes(p.id)).length;
+  return `<details ${n ? 'open' : ''} class="mt-10"><summary class="small"><b>해외 스태시 권리 ${L.length}명</b> ${n ? `· 선택 ${n}` : ''} <span class="dim">급여 0 · 로스터 미포함</span></summary><table class="mrows">${L.map(p => { const on = arr.includes(p.id), s = p.stash, r = s && s.rec[s.rec.length - 1];
+    return `<tr class="clk ${on ? 'sel' : ''}" data-a="tsel" data-v="${p.id}" data-k="${side}"><td>${on ? '☑' : '☐'}</td><td class="nm">${p.name} <span class="small dim">${posKo(p)} · ${p.age}세</span>${s && s.ready ? ' <span class="small hot">데뷔 선언</span>' : ''}</td><td class="small muted" data-l="지명">${p.draftYear} ${p.pick}순위 · 권리 ${s ? s.exp : '-'}년까지</td><td class="small" data-l="해외">${r ? (r.inj ? '<span class="bad">부상 결장</span>' : `${r.ppg}점 · ${r.role}`) : '<span class="dim">기록 전</span>'}</td></tr>`; }).join('')}</table></details>`; }
 function pageTrade() {
   G.flags.tradeLook = true; if (UI.tradeTeam == null || UI.tradeTeam === me()) UI.tradeTeam = (me() + 1) % 30; const aT = UI.tradeTeam;
   const mine = G.teams[me()].slice().sort((a, b) => b.est - a.est), their = G.teams[aT].slice().sort((a, b) => b.est - a.est);
@@ -3568,7 +3622,7 @@ function pageTrade() {
   const row = (p, side) => { const on = (side === 'g' ? UI.give : UI.get).includes(p.id); return `<tr class="clk ${on ? 'sel' : ''}" data-a="tsel" data-v="${p.id}" data-k="${side}"><td>${on ? '☑' : '☐'}</td><td class="nm">${p.name}${freshRight(p) ? ' <span class="small hot">지명 권리</span>' : ''}</td><td class="muted">${posKo(p)}</td><td class="r" data-l="나이">${p.age}</td><td class="r" data-l="OVR"><b>${ovrShow(p)}</b></td><td class="r" data-l="계약">${mon(p.sal)}×${p.years}</td><td>${chip(estLabel(p))}</td></tr>`; };
   const ban = oc.length ? `<div class="card talkst mb-12"><b class="small">진행 중인 협상</b>${oc.map(c => `<button class="btn" data-a="tview" data-v="${c.id}">${ABBR[c.team]} 단장 · ${c.st === 'tentative' ? '확정 대기' : c.round + '번 발언'} · 만료까지 ${Math.max(0, c.exp - (G.clock || 0))}</button>`).join('')}</div>` : '';
   return ban + `<div class="card mb-12"><h3>상대 구단 <span class="r">${G.phase === 'reg' && G.flags.deadlinePassed ? '<span class="bad">트레이드 마감</span>' : G.phase === 'draft' ? '드래프트 당일 · 올해 순번·지명 권리 거래 가능' : '트레이드 가능'}</span></h3><select data-a="tteam">${[...Array(30).keys()].filter(t => t !== me()).map(t => `<option value="${t}" ${t === aT ? 'selected' : ''}>${TEAMS[t][1]} (${G.phase === 'reg' ? G.S.rec[t].join('-') : ''} 전력 ${ratingEst(t).toFixed(1)} · 페이롤 ${mon(payroll(t))})</option>`).join('')}</select> ${btn('구단 카드', 'team', { s: 1, v: aT })}</div>
-  <div class="grid g2"><div class="card"><h3>보낼 선수 (우리) <span class="r">${mon(gv.reduce((a, p) => a + tradeSal(p), 0))}</span></h3>${filterBar('tm', { sort: 1 })}<table class="mrows">${fApply('tm', mine, UI.give).map(p => row(p, 'g')).join('')}</table>${pkTable(me(), 'gp')}</div><div class="card"><h3>받을 선수 (${ABBR[aT]}) <span class="r">${mon(gt.reduce((a, p) => a + tradeSal(p), 0))}</span></h3>${filterBar('tt', { sort: 1 })}<table class="mrows">${fApply('tt', their, UI.get).map(p => row(p, 't')).join('')}</table>${pkTable(aT, 'tp')}</div></div>
+  <div class="grid g2"><div class="card"><h3>보낼 선수 (우리) <span class="r">${mon(gv.reduce((a, p) => a + tradeSal(p), 0))}</span></h3>${filterBar('tm', { sort: 1 })}<table class="mrows">${fApply('tm', mine, UI.give).map(p => row(p, 'g')).join('')}</table>${pkTable(me(), 'gp')}${rtTable(me(), 'g')}</div><div class="card"><h3>받을 선수 (${ABBR[aT]}) <span class="r">${mon(gt.reduce((a, p) => a + tradeSal(p), 0))}</span></h3>${filterBar('tt', { sort: 1 })}<table class="mrows">${fApply('tt', their, UI.get).map(p => row(p, 't')).join('')}</table>${pkTable(aT, 'tp')}${rtTable(aT, 't')}</div></div>
   <div class="card mt-12 fx fx-c g14 fx-wrap"><div class="fl1 minw260"><b class="${chk ? (chk.ok ? 'good' : 'bad') : 'muted'}">${chk ? (chk.ok ? `규정 통과 · 거래 후 페이롤 우리 ${mon(chk.pu)} / ${ABBR[aT]} ${mon(chk.pa)} · 로스터 ${chk.nU}명 / ${chk.nA}명` : esc(chk.msg)) : '양쪽에서 선수를 고르거나, 빈 상태로 협상을 시작해 상대 의중을 물어볼 수 있습니다.'}</b><div class="small muted">급여 매칭(캡 초과 시 125%+$0.1M)·로스터 12~15명·2차 에이프런 제한은 여기서 바로 확인됩니다. 상대가 받아들일지는 협상 테이블에서 상대 단장과 이야기해야 알 수 있습니다.</div></div><button class="btn g" data-a="tneg" ${G.phase === 'reg' && G.flags.deadlinePassed || G.phase === 'po' || G.phase === 'draft' ? 'disabled' : ''}>${cur ? (cur.st === 'tentative' ? '협상 테이블 (확정 대기)' : '협상 테이블로 (조건 반영)') : '협상 테이블로'}</button></div>`;
 }
 
@@ -3816,7 +3870,7 @@ function playerModal(id) {
   const mood = p.mood >= 70 ? '😊 좋음' : p.mood >= 45 ? '😐 보통' : '😠 불만';
   const head = `<div class="pcard-h">${p.team != null ? logo(p.team, 'sm') : ''}<div><div class="k">${p.team != null ? teamName(p.team) : p.stashOf != null ? teamName(p.stashOf) + ' 드래프트 권리 (해외 스태시)' : 'FA'} · ${posKo(p)} · ${p.age}세</div><h2>${p.name} <span class="muted fs-16">${ARCH_KO[p.arch]}${p.arch2 ? ' / ' + ARCH_KO[p.arch2] : ''}</span></h2>${flags ? `<div class="mt-6">${flags}</div>` : ''}</div></div>`;
   const eval_ = card('평가', kv([['추정 OVR', `${ovrShow(p)} <span class="dim small">(±${p.age <= 22 ? 4 : 2})</span>`], ['시장 추정 가치', mon(value(p, G.year, p.est))], ['트레이드 가치', `<span class="${tv < 0 ? 'bad' : 'good'}">${tv >= 0 ? '+' : ''}${tv.toFixed(0)} ${tv < -3 ? '→ ' + dumpCost(tv) : ''}</span>`], ['기분', mood]]), { cls: 'flat' });
-  const cont = card('계약·공개 지표', kv([['연봉', p.stashOf != null ? '해외 스태시 (드래프트 권리만 보유)' : p.tw ? '투웨이 계약 (캡 미산입)' : `${mon(p.sal)} × ${p.years}년 ${chip(l)}`], ['공개 사용률 상한', `${(p.usgVis * 100).toFixed(0)}%`], ['TS%', `${(p.ts * 100).toFixed(1)}%`]]), { cls: 'flat' });
+  const cont = card('계약·공개 지표', kv([['연봉', p.stashOf != null ? `해외 스태시 (드래프트 권리만 보유${p.stash && (p.stash.tr || []).length ? ' · 권리 이동: ' + p.stash.tr.map(x => `${x.d} ${ABBR[x.from]}→${ABBR[x.to]}`).join(', ') : ''})` : p.tw ? '투웨이 계약 (캡 미산입)' : `${mon(p.sal)} × ${p.years}년 ${chip(l)}`], ['공개 사용률 상한', `${(p.usgVis * 100).toFixed(0)}%`], ['TS%', `${(p.ts * 100).toFixed(1)}%`]]), { cls: 'flat' });
   const rec = card('최근 시즌', `<table><tr><th>시즌</th><th class="r">OVR</th><th class="r">PTS</th><th>팀</th></tr>${hist.map(h => `<tr><td>${seasonLabel(h[0])}</td><td class="r">${Math.round(h[1])}</td><td class="r">${h[2]}</td><td>${h[3] != null ? ABBR[h[3]] : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">기록 없음</td></tr>'}</table>`, { cls: 'flat' });
   return `<div class="modal wide">${head}<div class="grid g2 gtop">${eval_}${cont}</div><div class="mt-8">${rec}</div>
   ${talkCard(p)}${typeof twInfo === 'function' ? twInfo(p) : ''}${p.draftRep ? `<div class="card mt-10"><h3>지명 당시 우리 평가 <span class="r">${p.draftRep.d} 기준</span></h3><div class="small">현재 기량 ${rng1(p.draftRep.est, p.draftRep.sdN)} · 상한 ${rng1(p.draftRep.ceil, p.draftRep.sdC)} · 보고서 ${p.draftRep.n}건 (${esc(p.draftRep.who.join(', ') || '공개 정보')})</div><div class="small dim">과거 관측입니다. 이후 성장·부상으로 지금과 다를 수 있습니다.</div></div>` : ''}${p.draftPress ? `<div class="small dim mt-10">지명 당시 언론 평가: ${p.draftPress.n}순위 · 공개 빅보드 ${p.draftPress.bb}위${p.draftPress.k ? ' · ' + PRESS_K[p.draftPress.k] : ''} (${p.draftPress.d} 기준 외부 여론)</div>` : ''}${realInfo(p)}
