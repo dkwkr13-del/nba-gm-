@@ -23,7 +23,7 @@ function resolveEffect(m, key, auto) {
   else if (m.type === 'coach_req' && p) { if (key === 'yes') { p.roleBoost = (p.roleBoost || 0) + uni(.3, 1); p.mood = Math.min(100, p.mood + 12); M.owner += 1; } else { p.mood -= 5; } }
   else if (m.type === 'meeting' && p) { if (key === 'meet') p.mood = Math.min(100, p.mood + 12); else if (key === 'coach') { p.mood = Math.min(100, p.mood + 6); p.roleBoost = (p.roleBoost || 0) + .4; } else p.mood -= 14; }
   else if (m.type === 'ext' && p) { if (key === 'later') { p.mood -= 4; p.flag.includes('ext_later') || p.flag.push('ext_later'); } else if (key === 'cheap') { /* 협상은 모달에서 */ } }
-  else if (m.type === 'trade_prop') { if (key === 'yes') { const r = executeTrade(me(), d.give, d.t, d.get, true); m.res = r.ok ? '수락 — 트레이드 성사' : '수락 시도 실패: ' + r.msg; } }
+  else if (m.type === 'trade_prop') { if (key === 'yes') { const r = typeof execTradeAB === 'function' && G.picks ? execTradeAB(me(), d.t, d.give, d.get, d.gp || [], d.tp || [], 'user') : executeTrade(me(), d.give, d.t, d.get, true); m.res = r.ok ? '수락 — 트레이드 성사' : '수락 시도 실패: ' + r.msg; } }
   else if (m.type === 'interview') { /* 모달에서 이미 반영 */ }
   else if (m.type === 'scout_ren') { const c = G.scouts.find(x => x.id === d.sid); if (c) { if (key === 'renew') { c.years = 2; } else { G.scouts = G.scouts.filter(x => x !== c); refreshScoutEst(); } } }
 }
@@ -155,6 +155,10 @@ function genEvents() {
   if (!G.flags.deadlinePassed && rnd() < .03) tradeProposal();
 }
 function tradeProposal() {
+  if (typeof aiProposalToUser === 'function' && G.picks) { const bid = aiProposalToUser(); if (!bid) return; const t = bid.b, X = bid.X, gets = bid.outs, ks = bid.ks;
+    const desc = p => `${p.name} (${p.age}세, 추정 OVR ${ovrShow(p)}, ${fmt(p.sal)}×${p.years}년)`;
+    addMsg({ from: `${teamName(t)} 단장`, type: 'trade_prop', title: `트레이드 제안: ${X.name} 영입 문의`, body: `${teamName(t)}이(가) ${X.name} 영입을 제안합니다.\n우리가 보낼 선수: ${desc(X)}\n우리가 받을 것: ${gets.map(desc).concat(ks.map(k => pickName(k))).join(', ')}\n\n제안은 ${G.phase === 'reg' ? '5경기' : '당분간'} 유효합니다. 대화로 조건을 바꿔 볼 수도 있습니다.`,
+      opts: [{ k: 'talk', l: '협상하기 (대화)' }, { k: 'yes', l: '그대로 수락' }, { k: 'no', l: '거절' }], def: 'no', due: G.phase === 'reg' ? G.S.day + 5 : null, data: { give: [X.id], t, get: gets.map(p => p.id), gp: [], tp: ks.map(k => k.id) } }); return; }
   const t = pick([...Array(30).keys()].filter(x => x !== me())), X = G.teams[t].filter(p => p.ovr >= 71), mine = G.teams[me()]; if (!X.length) return;
   const get = pick(X); const want = mine.filter(p => tvEst(p) > tvEst(get) + 4 && p.ovr < 90).sort((a, b) => tvEst(a) - tvEst(b))[0]; if (!want) return;
   const r = tradeCheck(me(), [want.id], t, [get.id]); if (!r.ok) return;
@@ -162,7 +166,7 @@ function tradeProposal() {
 }
 
 // ── 진행 ──
-function stepOne() { const r = stepCore(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); return r; }
+function stepOne() { const r = stepCore(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); return r; }
 function stepCore() {
   if (G.over) return false; const ph = G.phase; G.clock = (G.clock || 0) + 1;
   if (ph === 'pre') { G.t++; genEvents(); if (G.t >= 22) startReg(); return true; }

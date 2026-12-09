@@ -11,13 +11,16 @@ function gmOf(t) {
 }
 // 팀 기조: 공개 성적·전력 추정으로 정함 (관측 가능한 정보만)
 function teamMode(t) {
+  const C = typeof mkCache === 'function' ? mkCache() : null; if (C && C.mode[t]) return C.mode[t]; const r = teamMode0(t); if (C) C.mode[t] = r; return r;
+}
+function teamMode0(t) {
   const S = G.S; if (G.phase === 'reg' && S && S.day >= 12) { const [w, l] = S.rec[t], pct = w / Math.max(1, w + l); if (pct >= .56) return 'contend'; if (pct <= .42) return 'rebuild'; }
   const rk = [...Array(30).keys()].sort((a, b) => ratingEst(b) - ratingEst(a)).indexOf(t); return rk < 10 ? 'contend' : rk >= 20 ? 'rebuild' : 'middle';
 }
 const MODE_KO = { contend: '우승 경쟁', rebuild: '리빌딩', middle: '중위권 정비' };
 // AI 단장의 선수 평가: 추정 OVR·나이·계약만 사용 (실제 OVR·잠재 접근 금지 — N11)
-function aiVal(t, p) {
-  const base = tradeValue(Object.assign({}, p, { ovr: p.est, peak: p.est + Math.max(0, 24 - p.age) * 1.2 }), G.year), m = teamMode(t); let v = base;
+function aiVal(t, p, mo) {
+  const base = tradeValue(Object.assign({}, p, { ovr: p.est, peak: p.est + Math.max(0, 24 - p.age) * 1.2 }), G.year), m = mo || teamMode(t); let v = base;
   if (m === 'rebuild') { if (p.age <= 24) v += Math.max(0, base) * .25 + 2; if (p.age >= 30) v -= Math.max(0, base) * .4; }
   else if (m === 'contend') { if (p.est >= 74 && p.age >= 26) v += Math.max(0, base) * .2 + 1.5; if (p.age <= 22 && p.est < 70) v -= 1.5; }
   return v;
@@ -48,19 +51,17 @@ function tradeLegal(uT, give, aT, get, gp = [], tp = []) {
 }
 // 상대 단장의 내부 평가 (숨은 값 — 화면 노출 금지)
 function tradeView(c, deal) {
-  const t = c.team, gm = G.people[c.who], gv = deal.give.map(findPlayer), gt = deal.get.map(findPlayer), vP = gv.map(p => aiVal(t, p));
-  const vIn = vP.concat((deal.gp || []).map(id => aiPickVal(t, id))), vOut = gt.map(p => aiVal(t, p)).concat((deal.tp || []).map(id => aiPickVal(t, id))), gain = vIn.reduce((a, b) => a + b, 0) - vOut.reduce((a, b) => a + b, 0);
-  const core = gt.filter(p => isCore(t, p)), low = memOf(gm.id, 'trade_lowball').length;
-  const need = (3 + .05 * (vIn.concat(vOut).reduce((a, b) => a + Math.abs(b), 0))) * (1 + gm.hard * .5) + low * 1.5 + core.reduce((a, p) => a + 8 + .25 * Math.abs(aiVal(t, p)), 0) - (c.hid.bonus || 0);
-  const own = c.hid.own && c.hid.own === dealSig(deal);
-  return { gain, need, ok: own || gain >= need, core, bad: gv.filter((p, i) => vP[i] < -3), gv, gt, vIn, vOut };
+  const gm = G.people[c.who], e = aiTradeEval(c.team, deal.give.map(findPlayer), deal.get.map(findPlayer), deal.gp || [], deal.tp || []), rv = c.hid.rival;
+  let need = e.need + memOf(gm.id, 'trade_lowball').length * 1.5 - (c.hid.bonus || 0); if (rv) need = Math.max(need, rv.gain + .5);   // 다른 구단의 실제 제안보다 나아야 함
+  const own = c.hid.own && c.hid.own === dealSig(deal); return Object.assign(e, { need, ok: own || e.gain >= need });
 }
 
 // ── 대화 생성 ──
 function newTradeConv(t, give, get, msgId, theirs, gp = [], tp = []) {
   ensureTalk(); const gm = gmOf(t), deal = DC({ give, get, gp, tp });
   const done = memOf(gm.id, 'trade_done').length, low = memOf(gm.id, 'trade_lowball').length, walked = memOf(gm.id, 'trade_walked').length;
-  const c = { id: ++G.cid, topic: 'trade', team: t, pid: null, who: gm.id, pl: gm.id, msg: msgId || null, st: 'open', round: 0, pat: Math.max(1, 2 + Math.round(gm.patience * 3) + done - low - walked), turns: [], deal, offer: null, rev: 0, last: null, tent: null, flags: {}, d0: dateStr(), dm: 0, exp: (G.clock || 0) + 10, hid: { own: theirs ? dealSig(deal) : null, bonus: 0 }, seen: {} };
+  const c = { id: ++G.cid, topic: 'trade', team: t, pid: null, who: gm.id, pl: gm.id, msg: msgId || null, st: 'open', round: 0, pat: Math.max(1, 2 + Math.round(gm.patience * 3) + done - low - walked), turns: [], deal, offer: null, rev: 0, last: null, tent: null, flags: {}, d0: dateStr(), dm: 0, exp: (G.clock || 0) + 10, clock0: G.clock || 0, hid: { own: theirs ? dealSig(deal) : null, bonus: 0 }, seen: {} };
+  if (!theirs && typeof rivalFor === 'function') c.hid.rival = rivalFor(c);
   const mode = teamMode(t), L = [];
   L.push({ '직설적': '바로 본론으로 가죠.', '차분한': '연락 주셔서 반갑습니다.', '감정적': '마침 이야기하고 싶던 참이었습니다.', '유머러스': '단장끼리 전화하면 꼭 무슨 일이 생기더군요.' }[gm.tone]);
   if (done) L.push('지난번 거래는 서로 괜찮았죠.'); if (low) L.push('다만 지난번처럼 무리한 제안이면 곤란합니다.'); if (walked) L.push('지난번 대화가 그렇게 끝나서 조금 조심스럽네요.');
@@ -114,7 +115,7 @@ function tradeIntent(c, t) {
 
 // ── 한 턴 ──
 function tradeTurn(c, act) {
-  fixC(c); const gm = G.people[c.who], k = act.k, T = c.team;
+  fixC(c); const gm = G.people[c.who], k = act.k, T = c.team; c.lastClock = G.clock || 0;
   for (const id of c.deal.gp.concat(c.deal.tp)) { const pk = pickById(id); if (!pk || (pk.own !== me() && pk.own !== T)) { closeConv(c, 'void', '거래 대상 지명권의 주인이 바뀌어 협상이 무효가 됨'); say1(c, 'sys', '거래 대상 지명권이 이미 사용됐거나 다른 팀으로 넘어갔습니다. 협상이 종료됩니다.'); return { ok: false, msg: '거래 대상이 바뀌어 협상이 종료됐습니다.' }; } }
   // 대상 선수 이적 등 세계 변화 → 대화 무효
   for (const id of c.deal.give.concat(c.deal.get)) { const p = findPlayer(id); if (!p || (p.team !== me() && p.team !== T)) { closeConv(c, 'void', '거래 대상 선수가 다른 곳으로 이동해 협상이 무효가 됨'); say1(c, 'sys', '거래 대상 선수가 이미 다른 팀으로 옮겼습니다. 협상이 종료됩니다.'); return { ok: false, msg: '거래 대상이 바뀌어 협상이 종료됐습니다.' }; } }
@@ -181,7 +182,8 @@ function tradeOffer(c, gm) {
     : v.bad.length ? `${v.bad[0].name}의 계약(${fmt(v.bad[0].sal)}, ${v.bad[0].years}년 남음)은 우리에게 부담입니다.`
     : gap > 12 ? hpick(['솔직히 거리가 꽤 있습니다.', '이건 우리 쪽에서 받아들이기 어려운 안입니다.'], c.id, dealSig(d))
     : hpick(['간격은 좁혀지고 있습니다. 하지만 아직 조금 모자랍니다.', '나쁘지 않습니다. 그래도 한 걸음 더 필요합니다.'], c.id, dealSig(d));
-  say1(c, 'them', reason + (ctr ? ' ' + why : gap > 12 ? ' 지금 구조로는 어렵겠습니다.' : ''), { claim: !!ctr });
+  const rvTxt = c.hid.rival && gm.honest > .35 ? ' 솔직히 말씀드리면 다른 구단에서도 구체적인 제안이 들어와 있습니다.' : !c.hid.rival && gm.honest < .3 && gap > 0 ? ' 다른 팀들도 문의는 하고 있습니다.' : '';
+  say1(c, 'them', reason + (ctr ? ' ' + why : gap > 12 ? ' 지금 구조로는 어렵겠습니다.' : '') + rvTxt, { claim: !!ctr || !!rvTxt });
   if (ctr) say1(c, 'sys', `상대가 말한 조건: 보냄 ${sideStr(ctr, 'give')} / 받음 ${sideStr(ctr, 'get')} — 상대의 주장이며, 그대로 제안해도 내부 논의 결과는 달라질 수 있습니다.`);
   return patienceCheck2(c, gm);
 }
@@ -217,6 +219,7 @@ function expireTradeConvs() {
     fixC(c); const moved = c.deal.give.concat(c.deal.get).some(id => { const p = findPlayer(id); return !p || (p.team !== me() && p.team !== c.team); }) || c.deal.gp.concat(c.deal.tp).some(id => { const k = pickById(id); return !k || (k.own !== me() && k.own !== c.team); });
     if (moved) { say1(c, 'sys', '거래 대상(선수·지명권)이 다른 곳으로 옮겨 협상이 무효가 됐습니다.'); closeConv(c, 'void', '대상 이동으로 무효'); continue; }
     if (G.phase === 'reg' && G.flags.deadlinePassed) { say1(c, 'sys', '트레이드 마감으로 협상이 종료됐습니다.'); closeConv(c, 'void', '트레이드 마감'); continue; }
+    if ((G.clock || 0) > c.exp && c.hid && c.hid.rival && typeof rivalClose === 'function' && rivalClose(c)) continue;
     if ((G.clock || 0) > c.exp) { say1(c, 'them', '답이 없으셔서 이번 건은 접겠습니다.'); closeConv(c, 'expired', '제안 기한 만료'); remember(c.who, 'trade_expired', '협상이 응답 없이 만료됨'); } }
 }
 if (typeof module !== 'undefined') module.exports = { tradeIntent, dealSig };

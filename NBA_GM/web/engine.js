@@ -345,6 +345,7 @@ function playDay() {
 const findPlayer = id => { for (const t in G.teams) { const p = G.teams[t].find(x => x.id === id); if (p) return p; } if (G.tw) for (const t in G.tw) { const p = G.tw[t].find(x => x.id === id); if (p) return p; } return G.fa.find(x => x.id === id) || G.pending.find(x => x.id === id) || null; };
 function standings(c) { const S = G.S; return [...Array(30).keys()].filter(t => !c || conf(t) === c).sort((a, b) => S.rec[b][0] - S.rec[a][0] || S.rec[a][1] - S.rec[b][1]); }
 function doDeadline() {
+  if (typeof aiDeadline === 'function' && G.picks) { G.S.deadlineDone = true; const n = aiDeadline(); say(`트레이드 데드라인 마감 — 성사 ${n}건`, 'trade'); G.flags.deadlinePassed = true; return; }
   const S = G.S; S.deadlineDone = true; const order = [...Array(30).keys()].sort((a, b) => S.rec[a][0] + rnd() - S.rec[b][0] - rnd());
   const sellers = order.slice(0, 8).filter(t => t !== G.user), buyers = order.slice(-10).filter(t => t !== G.user); let n = 0;
   const pickS = sellers.slice().sort(() => rnd() - .5).slice(0, 4);

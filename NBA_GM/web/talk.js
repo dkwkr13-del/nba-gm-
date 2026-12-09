@@ -224,7 +224,7 @@ function closeConv(c, result, summary) {
 function convForMsg(m) { ensureTalk(); return G.convs.find(c => c.msg === m.id); }
 function openTalk(m) {   // 소식함 메시지 → 대화 시작 또는 재개
   const old = convForMsg(m); if (old) return old;
-  if (m.type === 'trade_prop') { const d = m.data; if (G.phase === 'reg' && G.flags.deadlinePassed) return null; if (d.give.concat(d.get).some(id => { const q = findPlayer(id); return !q || (q.team !== me() && q.team !== d.t); })) return null; return newTradeConv(d.t, d.give, d.get, m.id, true); }
+  if (m.type === 'trade_prop') { const d = m.data; if (G.phase === 'reg' && G.flags.deadlinePassed) return null; if (d.give.concat(d.get).some(id => { const q = findPlayer(id); return !q || (q.team !== me() && q.team !== d.t); })) return null; return newTradeConv(d.t, d.give, d.get, m.id, true, d.gp || [], d.tp || []); }
   const p = findPlayer(m.data.pid); if (!p || p.team !== me()) return null;
   return newConv(m.type === 'ext' ? 'ext' : 'meeting', p, m.id);
 }

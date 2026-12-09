@@ -67,14 +67,20 @@ function resolveDraftPicks(d) {
 
 // ── AI 단장의 지명권 평가 (숨은 값, 관측 전력만 사용) ──
 function projSlot(orig) {
+  const C = typeof mkCache === 'function' ? mkCache() : null; if (C && C.slot[orig] != null) return C.slot[orig]; const r = projSlot0(orig); if (C) C.slot[orig] = r; return r;
+}
+function projSlot0(orig) {
   const S = G.S; let sc = ratingEst(orig); if (G.phase === 'reg' && S && S.day > 0) { const [w, l] = S.rec[orig]; sc = sc * (1 - Math.min(.8, S.day / 82)) + (60 + 30 * w / Math.max(1, w + l)) * Math.min(.8, S.day / 82); }
   const all = [...Array(30).keys()].map(t => { let s = ratingEst(t); if (G.phase === 'reg' && S && S.day > 0) { const [w, l] = S.rec[t]; s = s * (1 - Math.min(.8, S.day / 82)) + (60 + 30 * w / Math.max(1, w + l)) * Math.min(.8, S.day / 82); } return s; }).sort((a, b) => a - b);
   return 1 + all.findIndex(s => s >= sc - 1e-9);
 }
-function aiPickVal(t, k) {
-  if (typeof k === 'string') k = pickById(k); if (!k) return 0; const yo = k.y - draftYearNow(), w = Math.min(.85, .15 + .2 * yo), proj = projSlot(k.orig) * (1 - w) + 15.5 * w;
-  let v = k.rd === 1 ? 3 + 20 * Math.exp(-(proj - 1) / 6) : (proj <= 8 ? 1.5 : 1);
-  if (k.prot) { const trig = clamp((k.prot - proj + 4) / 8, 0, 1); v *= 1 - .75 * trig; }
-  const m = teamMode(t); v *= m === 'rebuild' ? 1.3 : m === 'contend' ? .75 : 1; return v * Math.pow(.92, yo);
+// 순번별 가치표: data/tools/pick_value_calib.js(엔진 드래프트에서 순번별 지명 선수의 관측 기반 가치 평균) − 대체 선수 수준 6.0
+const PICK_VAL = [50.6, 47.8, 46.3, 38.9, 32.1, 32.1, 28.6, 23.2, 21.6, 21.3, 17.3, 15.6, 14.3, 11.2, 9.4, 8.4, 8.3, 8.3, 8.3, 8.3, 8.3, 8.3, 7.5, 7.5, 4.7, 4.4, 3.8, 3.8, 2.6, 2.6, 2.6, 2.6, 2.6, 2.6, 2.5, 1.8, 0.8, 0.8, 0.7, 0.6, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5];
+const slotVal = s => PICK_VAL[clamp(Math.round(s), 1, 60) - 1];
+function aiPickVal(t, k, mo) {
+  if (typeof k === 'string') k = pickById(k); if (!k) return 0; const yo = Math.max(0, k.y - draftYearNow()), w = Math.min(.85, .15 + .2 * yo), proj = projSlot(k.orig) * (1 - w) + 15.5 * w, sd = 2.5 + 2.5 * yo;
+  let v = 0, W = 0; for (let s = 1; s <= 30; s++) { const ww = Math.exp(-((s - proj) ** 2) / (2 * sd * sd)); W += ww;
+    if (k.rd === 2) v += ww * slotVal(30 + s); else if (k.prot && s <= k.prot) v += ww * (k.fb === '2R' || k.fb === '2x2R' ? slotVal(45) * (k.fb === '2x2R' ? 2 : 1) : .35 * slotVal(15)); else v += ww * slotVal(s); }
+  v /= W; const m = mo || teamMode(t); v *= m === 'rebuild' ? 1.3 : m === 'contend' ? .75 : 1; return v * Math.pow(.92, yo);
 }
 if (typeof module !== 'undefined') module.exports = { stepienGaps };
