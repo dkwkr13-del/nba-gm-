@@ -232,6 +232,10 @@ function contractOptions(p, Y, t) {   // 실제 계약의 선수/팀 옵션 (opt
   const msg = `${p.name}: ${o[1] === 'PO' ? '선수 옵션' : '팀 옵션'} ${out ? (o[1] === 'PO' ? '거부(옵트아웃) → FA' : '거절 → FA') : '행사'} (${(next).toFixed(1)}M)`;
   if (typeof say === 'function' && (t === G.user || next >= 15)) say(msg, t === G.user ? 'hot' : '');
 }
+/* AI 구단 t가 페이롤 pay에서 FA p를 영입할 수 있는가: 미정 연봉·미니멈급(3×물가 이하)은 항상, 그 외는 1차 에이프런과 구단주 한도(재정 등급·성향, finance.js aiPayCap) 이내일 때만 */
+function aiFaFits(t, p, pay, yi) {
+  return p.sal <= 0 || pay + p.sal <= Math.min(P.AP1 * price(yi), typeof aiPayCap === 'function' && G.user != null ? aiPayCap(t, yi) : 1e9) || p.sal <= 3 * price(yi);
+}
 function offseasonRest() {
   const Y = G.year; if (typeof stashSeason === 'function') stashSeason(Y); if (typeof deadRoll === 'function') deadRoll();
   for (const t in G.teams) for (const p of G.teams[t]) { p.lastUsg = p.usg; p.lastPpg = p.ppg; p.lastMpg = p.mpg; }
@@ -260,7 +264,7 @@ function offseasonRest() {
     for (const p of G.fa) {
       if (typeof buyoutBlock === 'function' && p.buyout && buyoutBlock(t, p)) continue;
       if (p.slHold) continue;
-      if (p.sal <= 0 || pay + p.sal <= Math.min(P.AP1 * price(Y + 1), typeof aiPayCap === 'function' && G.user != null ? aiPayCap(t, Y + 1) : 1e9) || p.sal <= 3 * price(Y + 1)) {
+      if (aiFaFits(t, p, pay, Y + 1)) {
         if (p.sal <= 0) { const o = marketOffer(p, Y + 1); p.sal = o.sal; p.years = o.yrs; }
         if (P.CAP * price(Y + 1) - pay > p.sal && p.est >= 76) p.sal *= 1.12;
         G.fa.splice(G.fa.indexOf(p), 1); p.team = t; R.push(p); break; } } }

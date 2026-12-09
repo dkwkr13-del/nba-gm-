@@ -26,10 +26,18 @@ const { chromium } = require('playwright'); const path = require('path');
       const pay0 = payroll(q), capNow = aiPayCap(q, G.year); const over = { sal: capNow - pay0 + 5, id: -1, est: 70 }, rr = ev('AA', [Object.assign({}, outsiders[0], { sal: Math.max(outsiders[0].sal, capNow - pay0 + 5) })], [small]);
       const fu = aiFinAdj(t, [outsiders[0]], [small]);
       ok('A3', dA < dB && dB < dC && uA > uB && uB > uC && rr.ok === false && fu === null, `급여 덤프 평가 AA ${dA.toFixed(1)} < B ${dB.toFixed(1)} < C ${dC.toFixed(1)}, 증액 평가 AA ${uA.toFixed(1)} > B ${uB.toFixed(1)} > C ${uC.toFixed(1)}, 한도 초과 증액 거부, 우리 팀 미적용`); }
-    // A4 FA 시장: 같은 상태·같은 난수열에서 AI 전원이 재정 위기(C)일 때가 최상(AAA)일 때보다 오프시즌 페이롤 증가가 작다
-    { const snap = JSON.stringify(G), s0 = RNG.s, run = g => { G = JSON.parse(snap); RNG.s = s0; ids.forEach(q => { G.fin.ai[q].grade = g; }); const fa0 = new Set(G.fa.map(p => p.id)); while (G.draft && G.draft.i < 60) aiPickAt(G.draft.i); draftFinish(); return ids.reduce((a, q) => a + G.teams[q].filter(p => fa0.has(p.id)).reduce((x, p) => x + p.sal, 0), 0); };   // 기존 FA 풀에서 영입한 연봉 합 (2차 효과인 로스터 정리·데드캡과 분리)
-      let pC = 0, pA = 0; const seeds = [0, 1, 2, 3].map(k => (s0 + k * 7919) >>> 0); for (const sd of seeds) { const keep = s0; RNG.s = sd; const r0 = RNG.s; const runS = g => { G = JSON.parse(snap); RNG.s = r0; ids.forEach(q => { G.fin.ai[q].grade = g; }); const fa0 = new Set(G.fa.map(p => p.id)); while (G.draft && G.draft.i < 60) aiPickAt(G.draft.i); draftFinish(); return ids.reduce((a, q) => a + payroll(q), 0); }; pC += runS('C'); pA += runS('AAA'); } G = JSON.parse(snap); RNG.s = s0; while (G.draft && G.draft.i < 60) aiPickAt(G.draft.i); draftFinish(); ai = G.fin.ai;
-      ok('A4', pC < pA, `오프시즌 후 AI 29팀 페이롤 합(난수열 4개 합산, 마진 작음): 전원 C ${fmt(pC)} < 전원 AAA ${fmt(pA)} (FA 영입 한도 반영, 드래프트 지명 포기로 마진 축소)`); }
+    // A4 FA 시장: AI의 FA 영입 판단(aiFaFits)이 재정 등급 한도를 따른다 — 같은 (구단·선수·페이롤)을 전원 C일 때와 전원 AAA일 때 비교(난수·경로 의존 없음)
+    { const k = price(G.year), keep = ids.map(q => [q, ai[q].grade]), cases = [], base = G.fa.find(p => p.est > 60) || G.fa[0];
+      for (const q of ids) { const caps = ['C', 'AAA'].map(g => { ai[q].grade = g; return aiPayCap(q, G.year + 1); }); cases.push({ q, c: caps[0], a: caps[1] }); }
+      const gap = cases.filter(x => x.a - x.c > 3 * k && Math.min(x.a, P.AP1 * k) - x.c > 3 * k);   // 두 한도 사이에 들어갈 만큼 격차가 있는 구단
+      const run = (g, q, sal, pay) => { ai[q].grade = g; return aiFaFits(q, { sal }, pay, G.year + 1); }; let allMono = true, strict = 0, cheapOk = true, undecOk = true, tight = true;
+      for (const x of gap) { const lim = Math.min(P.AP1 * k, x.c), mid = lim + 1.5 * k, pay = Math.max(0, x.c - 10 * k), sal = x.c - pay + 1.5 * k;   // C 한도는 넘고 AAA 한도는 안 넘는 연봉
+        const rc = run('C', x.q, sal, pay), ra = run('AAA', x.q, sal, pay); if (rc && !ra) allMono = false; if (!rc && ra) strict++;
+        if (!run('C', x.q, 2.5 * k, 9999) || !run('AAA', x.q, 2.5 * k, 9999)) cheapOk = false;   // 미니멈급(3×물가 이하)은 한도와 무관
+        if (!run('C', x.q, 0, 9999)) undecOk = false;   // 연봉 미정 FA
+        if (run('C', x.q, 20 * k, Math.min(P.AP1 * k, x.c) - 10 * k)) tight = false; }   // 한도를 20×물가 초과하는 영입은 거절
+      keep.forEach(([q, g]) => { ai[q].grade = g; });
+      ok('A4', gap.length >= 5 && allMono && strict >= gap.length * .8 && cheapOk && undecOk && tight, `FA 영입 판단: 한도 격차 구단 ${gap.length}곳 중 C만 거절·AAA는 수락 ${strict}곳, 반대 방향 0, 미니멈급·미정 연봉은 등급 무관 ${cheapOk && undecOk}, 한도 초과 거절 ${tight}`); }
     // 프리시즌: 시설 결정
     const lv0 = {}; ids.forEach(q => FAC_KEYS.forEach(k => { lv0[q + k] = facLvl(q, k); })); const rcnt = G.fa.length; const news0 = G.news ? G.news.length : 0;
     // A5 시설 승격: 비위기 팀만, 팀당 최대 1개, 공사비 ≤ 예산, 다음 시즌 시작에 완공(+1)
