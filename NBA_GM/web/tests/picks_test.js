@@ -54,8 +54,8 @@ const { chromium } = require('playwright'); const path = require('path');
     const owners = {}; for (const k of G.picks.filter(k => k.y === draftYearNow())) owners[k.rd + '-' + k.orig] = k.own;
     let n = 0; while (G.phase !== 'draft' && n++ < 500) stepOne(); const d = G.draft;
     const mism = d.orig.map((t, i) => { const k = owners[(i < 30 ? 1 : 2) + '-' + t]; return d.via[i] == null ? (d.seq[i] === t ? null : i) : (d.seq[i] === d.orig[i] ? i : null); }).filter(x => x != null);
-    const yrsAfter = [...new Set(G.picks.map(k => k.y))].sort();
-    ok('P2', d.seq.length === 60 && !mism.length && yrsAfter[0] === 2028 && yrsAfter[6] === 2034 && G.picks.length === 420 && G.pickHist.length === 60, `양도 지명 ${d.via.filter(x => x != null).length}건, 정산 이벤트 ${d.pickEv.length}건, 원장 ${yrsAfter[0]}~${yrsAfter[6]} ${G.picks.length}장`);
+    const PK = G.picks.filter(k => !k.cur), yrsAfter = [...new Set(PK.map(k => k.y))].sort();   /* 드래프트 중 '올해 N번' 항목(cur)은 제외 */
+    ok('P2', d.seq.length === 60 && !mism.length && yrsAfter[0] === 2028 && yrsAfter[6] === 2034 && PK.length === 420 && G.picks.filter(k => k.cur).length === 60 && G.pickHist.length === 60, `양도 지명 ${d.via.filter(x => x != null).length}건, 정산 이벤트 ${d.pickEv.length}건, 원장 ${yrsAfter[0]}~${yrsAfter[6]} ${PK.length}장 + 올해 순번 ${G.picks.length - PK.length}개`);
     // P8 저장 왕복 + 옛 세이브(원장 없음) 마이그레이션
     const js1 = JSON.stringify({ G, rng: RNG.s }); o = JSON.parse(js1); G = o.G; const same = JSON.stringify(G.picks) === JSON.stringify(JSON.parse(js1).G.picks);
     delete G.picks; delete G.pickSwaps; delete G.pickGroups; ensurePicks(); ok('P8', same && G.picks.length === 420 && G.picks.every(k => k.own === k.orig), `왕복 동일 ${same}, 옛 세이브는 자체 지명권 ${G.picks.length}장으로 초기화`);

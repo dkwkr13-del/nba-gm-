@@ -112,18 +112,18 @@ function finishSeason() {
   const r1 = champ ? '우승' : round < 0 ? '플레이오프 탈락(진출 실패)' : ['1라운드 탈락', '2라운드 탈락', '컨퍼런스 파이널 탈락', '파이널 준우승'][Math.min(3, round)];
   addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 평가`, body: `성적 ${W}승 ${L}패 · ${r1}\n목표: ${G.goal.txt}\n구단주 신뢰 ${res.dOwner >= 0 ? '+' : ''}${res.dOwner.toFixed(1)} → ${G.metrics.owner.toFixed(0)}` });
   if (G.over) { say('구단주가 GM 교체를 결정했습니다.', 'hot'); }
-  refineScout(G.scout, .6); draftSetup(G.scout); G.scout = null; G.phase = 'draft'; G.t = 0;
+  refineScout(G.scout, .6); draftSetup(G.scout); G.scout = null; G.phase = 'draft'; G.t = 0; if (typeof curPickSync === 'function') curPickSync();
   addMsg({ from: '스카우트팀', title: '신인 드래프트가 열립니다', body: `우리 팀 지명 순번: ${G.draft.seq.map((t, i) => t === me() ? (i + 1) + '번' + (G.draft.via && G.draft.via[i] != null ? `(${ABBR[G.draft.via[i]]}에서 받은 픽)` : '') : null).filter(Boolean).join(', ') || '없음'}.${G.draft.pickEv && G.draft.pickEv.length ? '\n\n지명권 정산:\n' + G.draft.pickEv.join('\n') : ''}\n영입·계약 > 신인 드래프트에서 드래프트룸을 여세요.` });
 }
 function draftStepAI() {   // 우리 차례 전까지 AI 지명. 우리 차례면 false
   const d = G.draft; while (d.i < 60) { if (d.seq[d.i] === me()) return false; aiPickAt(d.i); } return true;
 }
 function draftUserPick(id) {
-  const d = G.draft; if (d.i >= 60 || d.seq[d.i] !== me()) return false; const p = d.cls.find(x => x.id === id && !x.drafted); if (!p) return false; draftApply(d.i, p); d.i++; return true;
+  const d = G.draft; if (d.i >= 60 || d.seq[d.i] !== me()) return false; const p = d.cls.find(x => x.id === id && !x.drafted); if (!p) return false; draftApply(d.i, p); if (typeof dtRightsUser === 'function') dtRightsUser(d.i, p); d.i++; return true;
 }
 function draftRecommend() { const rem = G.draft.cls.filter(x => !x.drafted); return rem.slice().sort((a, b) => (.5 * b.estCeil + .5 * b.est) - (.5 * a.estCeil + .5 * a.est))[0]; }
 function draftFinish() {
-  if (typeof scoutPurge === 'function') scoutPurge(); if (typeof draftSummary === 'function') draftSummary(); draftEnd(); offseasonRest(); G.year++; G.phase = 'off'; G.t = 0; G.draft.done = true; if (typeof slSetup === 'function') slSetup();
+  if (typeof scoutPurge === 'function') scoutPurge(); if (typeof draftSummary === 'function') draftSummary(); draftEnd(); offseasonRest(); G.year++; G.phase = 'off'; G.t = 0; G.draft.done = true; if (typeof dtCloseDraft === 'function') dtCloseDraft(); if (typeof slSetup === 'function') slSetup();
   const rk = G.teams[me()].filter(p => p.draftYear === G.year - 1 && p.pick);
   addMsg({ from: '운영팀', title: '드래프트 종료 · 오프시즌 시작', body: `우리 팀 신인: ${rk.map(p => `${p.name}(${p.pick}순위)`).join(', ') || '없음'}\n재계약 대기 선수: ${G.pending.map(p => p.name).join(', ') || '없음'}\n7월 FA 시장이 열렸습니다. 영입·계약 화면에서 FA를 살펴보세요.` });
 }

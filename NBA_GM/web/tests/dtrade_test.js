@@ -13,7 +13,7 @@ const { chromium } = require('playwright'); const path = require('path');
       while (G.draft.i < 60) aiPickAt(G.draft.i); const d = G.draft, L = d.dt ? d.dt.log : [];
       const okLog = L.every(e => { const top = e.at - 1; const row = d.log.find(x => x.n === e.at); return row && (row.t === e.a || row.t === e.b) && top < 30; });
       const moved = L.some(e => /R/.test(e.ga + e.gb)) ? JSON.stringify(G.picks.map(k => [k.id, k.own])) !== p0 : true;
-      runs.push({ n: L.length, okLog, moved, rng: RNG.s === r0, gap: gaps().every((x, i) => x <= g0[i]), log: L.map(e => `${e.at}:${ABBR[e.a]} ${e.ga}↔${ABBR[e.b]} ${e.gb}`) }); }
+      runs.push({ n: L.filter(e => ['up', 'down', 'race'].includes(e.kind)).length, okLog, moved, rng: RNG.s === r0, gap: gaps().every((x, i) => x <= g0[i]), log: L.map(e => `${e.at}:${ABBR[e.a]} ${e.ga}↔${ABBR[e.b]} ${e.gb}`) }); }
     ok('T1', runs.every(r => r.n <= 4 && r.okLog && r.moved && r.rng && r.gap) && runs.reduce((a, r) => a + r.n, 0) >= 5, runs.map(r => r.n).join('/') + '건 · ' + runs[0].log.slice(0, 2).join(' · '));
     // T2 결정성: 같은 시드 → 같은 거래
     { toDraft(7, 4); while (G.draft.i < 60) aiPickAt(G.draft.i); const a = JSON.stringify(G.draft.dt.log); toDraft(7, 4); while (G.draft.i < 60) aiPickAt(G.draft.i); ok('T2', a === JSON.stringify(G.draft.dt.log), '같은 리그·시드 → 같은 드래프트 트레이드'); }

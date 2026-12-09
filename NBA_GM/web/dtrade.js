@@ -24,7 +24,7 @@ function dtNeed(H, i, j) { const tg = dtTarget(H, i), lose = tg && tg.r < j - i;
 // 올라가는 팀(U)이 i를 위해 낼 수 있는 최대(자기 평가 기준)
 function dtMax(U, i, j) { const tg = dtTarget(U, i); return dtV(i) * (1.1 + (tg && tg.r === 0 ? .25 : 0) + (dtMode(U) === 'contend' ? .1 : 0)); }
 // 자산: 이번 드래프트 남은 순번 + 미래 지명권
-function dtAssets(t, excl) { const d = G.draft, out = []; for (let k = d.i; k < 60; k++) if (d.seq[k] === t && !excl.includes(k)) out.push({ s: k }); for (const k of picksOf(t)) out.push({ k: k.id }); return out; }
+function dtAssets(t, excl) { const d = G.draft, out = []; for (let k = d.i; k < 60; k++) if (d.seq[k] === t && !excl.includes(k)) out.push({ s: k }); for (const k of picksOf(t)) if (!k.cur) out.push({ k: k.id }); return out; }
 const dtVal = (who, a) => a.s != null ? dtV(a.s) : aiPickVal(who, a.k);
 const dtName = a => a.s != null ? `올해 ${a.s + 1}번` : pickName(pickById(a.k), true);
 function dtStepOk(t, ids) { if (!ids.length) return true; const sim = G.picks.map(k => ids.includes(k.id) ? Object.assign({}, k, { own: -1 }) : k); return stepienGaps(t, sim).length <= stepienGaps(t, G.picks).length; }
@@ -37,14 +37,19 @@ function dtPackage(U, H, i, j, need, max) {
   let best = null; for (let p = 0; p < c.length; p++) for (let q = p + 1; q < c.length; q++) { const L = [c[p], c[q]]; if (ok(L)) { const v = c[p].vH + c[q].vH; if (!best || v < best.v) best = { L, v }; } }
   return best ? { extra: best.L.map(x => x.a), valH: base + best.v } : null;
 }
-// 실행: A가 aS 순번·aK 미래 지명권을 B에, B가 bS·bK를 A에
-function dtExec(A, B, aS, aK, bS, bK, kind) {
-  const d = G.draft, dt = ensureDT();
-  for (const s of aS) d.seq[s] = B; for (const s of bS) d.seq[s] = A;
+// 자산 이동: A가 aS 순번·aK 미래 지명권을 B에, B가 bS·bK를 A에 (원장의 올해 순번 항목도 맞춘다)
+function dtMove(A, B, aS, aK, bS, bK) {
+  const d = G.draft; for (const s of aS) d.seq[s] = B; for (const s of bS) d.seq[s] = A;
   d.via = d.seq.map((t, i) => t !== d.orig[i] ? d.orig[i] : null);
   const note = to => `${draftYearNow()} 드래프트 당일 트레이드로 ${ABBR[to]} 이동`;
   for (const id of aK) { const k = pickById(id); k.own = B; k.note = (k.note ? k.note + ' · ' : '') + note(B); }
   for (const id of bK) { const k = pickById(id); k.own = A; k.note = (k.note ? k.note + ' · ' : '') + note(A); }
+  if (typeof curPickSync === 'function') curPickSync();
+}
+// 실행: A가 aS 순번·aK 미래 지명권을 B에, B가 bS·bK를 A에
+function dtExec(A, B, aS, aK, bS, bK, kind) {
+  const d = G.draft, dt = ensureDT();
+  dtMove(A, B, aS, aK, bS, bK);
   const nm = (S, K) => S.map(s => `${s + 1}번`).concat(K.map(id => pickName(pickById(id), true))).join(' + ');
   const e = { at: d.i + 1, a: A, b: B, ga: nm(aS, aK), gb: nm(bS, bK), kind }; dt.log.push(e);
   const top = Math.min(...aS.concat(bS)); const up = bS.includes(top) ? A : B;
@@ -56,17 +61,17 @@ function dtExec(A, B, aS, aK, bS, bK, kind) {
 // ── AI↔AI: aiPickAt 직전 ──
 function dtAIBefore(i) {
   const d = G.draft; if (G.user == null || G.phase !== 'draft' || !d || i >= 30 || !d.salt) return; const dt = ensureDT(), H = d.seq[i];
-  if (H === me() || dt.n >= DT_MAX_AI || dt.done === i) return; dt.done = i;
+  if (H === me() || dt.done === i) return; dt.done = i; if (dt.n >= DT_MAX_AI) { dtVetAI(i); return; }
   const tH = dtTarget(H, i), down = dtMode(H) === 'rebuild' && tH && tH.r >= 2 && hrand('dtdown', d.salt, H, i) < .10;
   const want = [];
   for (let j = i + 3; j <= Math.min(29, i + DT_SPAN); j++) { const U = d.seq[j]; if (U === me() || U === H || want.some(w => w.U === U)) continue;
     if (d.seq.slice(i + 1, j).includes(U)) continue;   // 더 가까운 순번을 이미 가진 팀은 그 순번으로 판단
     const tg = dtTarget(U, i); if (!tg || tg.r >= j - i - 1) continue;   // 내 1순위가 내 차례 전에 사라질 것으로 보임
     const p = dtMode(U) === 'contend' ? .20 : .07; if (down || hrand('dtup', d.salt, U, i) < p) want.push({ U, j }); }
-  if (!want.length) return;
+  if (!want.length) { dtVetAI(i); return; }
   const race = want.length >= 2 && hrand('dtrace', d.salt, i) < .05;
   let best = null; for (const w of want) { const need = dtNeed(H, i, w.j) * (race ? 1.25 : 1), max = dtMax(w.U, i, w.j) * (race ? 1.3 : 1), pk = dtPackage(w.U, H, i, w.j, need, max); if (pk && (!best || pk.valH > best.pk.valH)) best = { w, pk }; }
-  if (!best) return; const { w, pk } = best;
+  if (!best) { dtVetAI(i); return; } const { w, pk } = best;
   dtExec(w.U, H, [w.j, ...pk.extra.filter(a => a.s != null).map(a => a.s)], pk.extra.filter(a => a.k).map(a => a.k), [i], [], race ? 'race' : down ? 'down' : 'up'); dt.n++;
 }
 // ── AI→우리: 우리 차례에 온 제안 (inq=트레이드다운 문의) ──
@@ -103,4 +108,103 @@ function dtPropose(iT, give) {
   dt.msg = `${ABBR[H]}: ${val >= need * .85 ? '"조금만 더 얹어 주시면 생각해 보죠."' : '"그 조건으로는 순번을 내줄 수 없습니다."'} (${iT + 1}번 제안 ${dt.tries[iT]}/${DT_TRY})`;
   return { ok: false, msg: dt.msg };
 }
+
+// ═══ 드래프트 당일 선수 포함 트레이드 · 지명 직후 권리 트레이드 ═══
+/* 근거: 드래프트_드래프트데이 2-2(당일 거래 자산 = 올해 순번·미래 지명권·기존 선수, 연봉 매칭 당일 예외) · 2-3(권리 트레이드),
+         룰_트레이드FA(드래프트 당일 협상 최대 2라운드).
+   - 올해 남은 순번은 원장에 '올해 N번' 항목으로 올라가 트레이드 화면·협상실에서 선수와 섞어 거래한다(picks.js curPickSync).
+   - 방금 지명한 선수는 계약 전 '지명 권리': 급여 매칭에서 0(trade_talk.js tradeSal), 드래프트 중 로스터 한도 21명.
+   - AI↔AI 베테랑 거래: 지명 차례인 우승 경쟁 팀이 순번(+연봉 맞춤 선수)을 리빌딩 팀의 베테랑과 바꾼다. 두 팀 모두 aiTradeEval로 이득일 때만.
+   - AI↔AI 권리 트레이드: 지명 직후, 그 선수가 자기 보드 1순위였던 뒤 순번 팀이 순번(+지명권)으로 권리를 사 간다.
+   - AI→우리 권리 제안: 우리가 지명한 직후 같은 조건의 팀이 전화한다. 다음 지명이 나오기 전까지만 유효.
+   판단은 각 팀 자체 보드(aiBoardScore)·aiView 관측·순번 가치표만, 확률은 드래프트 해시(주 난수열 불변). */
+const DT_MAX_VET = 2, DT_MAX_RT = 3;
+const dtPl = (t, id) => G.teams[t].find(x => x.id === id);
+function dtVetAI(i) {
+  const d = G.draft, dt = ensureDT(), H = d.seq[i];
+  if (H === me() || (dt.vet || 0) >= DT_MAX_VET || i >= 30 || dtMode(H) !== 'contend') return false;
+  const kid = curPickId(draftYearNow(), i), K = pickById(kid); if (!K || K.own !== H) return false;
+  const cands = [];
+  for (let B = 0; B < 30; B++) { if (B === H || B === me() || dtMode(B) !== 'rebuild') continue;
+    for (const X of G.teams[B]) if (X.age >= 26 && X.est >= 70 && !freshRight(X) && !isCore(B, X)) cands.push({ B, X, v: aiVal(H, X) }); }
+  cands.sort((a, b) => b.v - a.v);
+  for (const { B, X } of cands.slice(0, 10)) {
+    const pool = G.teams[H].filter(p => !freshRight(p) && !isCore(H, p) && p.sal > .5).sort((a, b) => aiVal(H, a) - aiVal(H, b)), outP = [];
+    let lg = tradeLegal(H, [], B, [X.id], [kid], []);
+    for (const f of pool) { if (lg.ok || outP.length >= 3) break; outP.push(f); lg = tradeLegal(H, outP.map(p => p.id), B, [X.id], [kid], []); }
+    if (!lg.ok) continue;
+    if (!aiTradeEval(H, [X], outP, [], [kid], { panic: true }).ok || !aiTradeEval(B, outP, [X], [kid], [], { panic: true }).ok) continue;   /* 지명 시계가 도는 동안: 데드라인과 같은 시간 압박 */
+    if (hrand('dtvet', d.salt, H, i, X.id) >= .45) return false;   /* 성사 가능한 거래가 있어도 실제로 전화가 오가는 건 일부 */
+    const ga = [`올해 ${i + 1}번`].concat(outP.map(p => p.name)).join(' + ');
+    const r = execTradeAB(H, B, outP.map(p => p.id), [X.id], [kid], [], 'draft'); if (!r.ok) continue;
+    dt.vet = (dt.vet || 0) + 1; dt.log.push({ at: i + 1, a: H, b: B, ga, gb: X.name, kind: 'vet' });
+    say(`🔁 [드래프트 트레이드] ${ABBR[H]}가 ${i + 1}번을 내주고 즉시 전력 ${X.name} 영입 — ${ABBR[H]} ${ga} ↔ ${ABBR[B]} ${X.name}`, 'trade');
+    return true;
+  }
+  return false;
+}
+// p를 자기 보드 1순위로 보던(남은 후보보다 확실히 위) 뒤 순번 보유 팀들
+function dtRightsBuyers(A, i, p) {
+  const d = G.draft, rem = d.cls.filter(x => !x.drafted && x.id !== p.id), out = [];
+  for (let B = 0; B < 30; B++) { if (B === A || B === me() || G.teams[B].length >= DRAFT_ROSTER_MAX) continue;
+    const j = d.seq.findIndex((t, k) => k > i && t === B); if (j < 0) continue;
+    const sp = aiBoardScore(B, p, d.salt).sc, alt = rem.slice(0, j < 30 ? 12 : 18).reduce((m, q) => Math.max(m, aiBoardScore(B, q, d.salt).sc), -1e9);
+    if (sp >= alt + .8) out.push({ B, j, edge: sp - alt }); }
+  return out.sort((a, b) => b.edge - a.edge);
+}
+const dtRtMax = (B, i, edge) => dtV(i) * (1.1 + Math.min(.3, edge * .06) + (dtMode(B) === 'contend' ? .1 : 0));
+// A가 i번으로 지명한 pid의 권리를 B에 넘기고, B의 순번 S·지명권 K를 받는다
+function dtRightsExec(A, B, pid, i, S, K) {
+  const d = G.draft, dt = ensureDT(), p = dtPl(A, pid); if (!p) return null;
+  G.teams[A].splice(G.teams[A].indexOf(p), 1); p.team = B; G.teams[B].push(p); p.mpgTarget = null;
+  const c = d.cls.find(x => x.id === pid); if (c && c !== p) c.team = B;   // 불러온 세이브에서는 클래스 사본이 따로 있음
+  const e0 = d.log.find(x => x.id === pid); if (e0) e0.rt = B;
+  dtMove(B, A, S, K, [], []); assignRoles(A); assignRoles(B);
+  const gb = S.map(s => `${s + 1}번`).concat(K.map(id => pickName(pickById(id), true))).join(' + ');
+  const e = { at: i + 1, a: A, b: B, ga: `${p.name} 권리`, gb, kind: 'rights' }; dt.log.push(e);
+  G.tradeLog = G.tradeLog || []; G.tradeLog.push({ d: dateStr(), y: G.year, a: A, b: B, give: [p.name + ' (지명 권리)'], get: gb.split(' + '), ai: A !== me() && B !== me(), tag: 'rights' });
+  say(`📝 [권리 트레이드] ${ABBR[A]}가 ${i + 1}번으로 지명한 ${p.name}의 권리를 ${ABBR[B]}에 넘김 — 대가 ${gb}`, A === me() || B === me() ? 'hot' : 'trade');
+  if (A === me() && typeof remember === 'function') remember('PL' + pid, 'traded', `지명 직후 ${teamName(B)}로 권리 트레이드됨`);
+  return e;
+}
+// AI↔AI: AI 지명 직후 (aiPickAt, d.i는 아직 i)
+function dtRightsAI(i, p) {
+  const d = G.draft; if (G.user == null || G.phase !== 'draft' || !d || !d.salt || i < 8) return; const dt = ensureDT(), A = d.seq[i];
+  if (A === me() || (dt.rt || 0) >= DT_MAX_RT || hrand('dtrt', d.salt, A, i) >= .07) return;
+  for (const b of dtRightsBuyers(A, i, p).slice(0, 2)) {
+    const pk = dtPackage(b.B, A, i, b.j, dtV(i) * (dtMode(A) === 'contend' ? 1 : 1.05), dtRtMax(b.B, i, b.edge)); if (!pk) continue;
+    dtRightsExec(A, b.B, p.id, i, [b.j, ...pk.extra.filter(a => a.s != null).map(a => a.s)], pk.extra.filter(a => a.k).map(a => a.k)); dt.rt = (dt.rt || 0) + 1; return;
+  }
+}
+// AI→우리: 우리가 i번으로 p를 지명한 직후 (draftUserPick, d.i는 아직 i). 다음 지명 전까지 유효
+function dtRightsUser(i, p) {
+  const d = G.draft; if (!d || !d.salt || G.user == null) return; const dt = ensureDT(), offs = [];
+  for (const b of dtRightsBuyers(me(), i, p)) {
+    if (hrand('dtrtcall', d.salt, b.B, i) >= (dtMode(b.B) === 'contend' ? .6 : .4)) continue;
+    const pk = dtPackage(b.B, me(), i, b.j, dtV(i) * 1.02, dtRtMax(b.B, i, b.edge)); if (!pk) continue;
+    offs.push({ B: b.B, S: [b.j, ...pk.extra.filter(a => a.s != null).map(a => a.s)], K: pk.extra.filter(a => a.k).map(a => a.k), txt: [`올해 ${b.j + 1}번`].concat(pk.extra.map(dtName)).join(' + ') });
+    if (offs.length >= 3) break; }
+  dt.rtOff = offs.length ? { i, pid: p.id, name: p.name, at: i + 1, offs } : null;
+}
+function dtRightsOpen() { const d = G.draft; if (!d || G.phase !== 'draft' || d.done) return null; const o = ensureDT().rtOff; return o && d.i === o.at ? o : null; }
+function dtRightsAccept(n) {
+  const o = dtRightsOpen(), x = o && o.offs[n]; if (!x) return { ok: false, msg: '제안이 만료됐습니다(다음 지명이 이미 나왔습니다).' };
+  const d = G.draft; if (x.S.some(s => s < d.i || d.seq[s] !== x.B) || x.K.some(id => !pickById(id) || pickById(id).own !== x.B) || !dtPl(me(), o.pid)) { ensureDT().rtOff = null; return { ok: false, msg: '그사이 자산이 바뀌어 제안이 무효가 됐습니다.' }; }
+  const e = dtRightsExec(me(), x.B, o.pid, o.i, x.S, x.K); ensureDT().rtOff = null;
+  return e ? { ok: true, msg: `${o.name}의 권리를 ${ABBR[x.B]}에 넘기고 ${x.txt}을(를) 받았습니다.` } : { ok: false, msg: '거래 실패' };
+}
+function dtRightsDecline() { ensureDT().rtOff = null; return { ok: true, msg: '권리 제안을 모두 거절했습니다.' }; }
+// 트레이드 화면·협상실에서 드래프트 중 체결된 거래를 드래프트룸 기록에 남김
+function dtNoteTrade(a, b, lg) {
+  const d = G.draft; if (!d || G.phase !== 'draft' || d.done) return; const dt = ensureDT();
+  for (const [P, to] of [[lg.gv, b], [lg.gt, a]]) for (const p of P) if (freshRight(p)) { const e = d.log.find(x => x.id === p.id); if (e) e.rt = to; }
+  const nm = (P, K) => P.map(p => p.name + (freshRight(p) ? ' 권리' : '')).concat(K.map(k => pickName(k, true))).join(' + ') || '-';
+  dt.log.push({ at: d.i + 1, a, b, ga: nm(lg.gv, lg.kg), gb: nm(lg.gt, lg.kt), kind: 'player' });
+}
+// 드래프트 종료: 올해 순번 항목 삭제, 그 순번이 걸린 협상 종료
+function dtCloseDraft() {
+  if (typeof curPickSync === 'function') curPickSync(); if (G.draft && G.draft.dt) G.draft.dt.rtOff = null;
+  if (typeof curPickVoid === 'function') curPickVoid(id => /^D\d/.test(id));
+}
+
 if (typeof module !== 'undefined') module.exports = { dtV };

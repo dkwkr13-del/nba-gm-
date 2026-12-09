@@ -58,9 +58,10 @@ function execTradeAB(s, b, sendP, recvP, sendK, recvK, tag) {
   for (const p of lg.gv) { G.teams[s].splice(G.teams[s].indexOf(p), 1); p.team = b; G.teams[b].push(p); p.mpgTarget = null; }
   for (const p of lg.gt) { G.teams[b].splice(G.teams[b].indexOf(p), 1); p.team = s; G.teams[s].push(p); p.mpgTarget = null; }
   for (const k of lg.kg) { k.own = b; k.note = (k.note ? k.note + ' · ' : '') + `${dateStr()} 트레이드로 ${ABBR[b]} 이동`; } for (const k of lg.kt) { k.own = s; k.note = (k.note ? k.note + ' · ' : '') + `${dateStr()} 트레이드로 ${ABBR[s]} 이동`; }
+  if (typeof curPickPush === 'function') curPickPush();
   assignRoles(s); assignRoles(b);
   const a1 = lg.gv.map(p => p.name).concat(lg.kg.map(k => pickName(k, true))).join(', ') || '-', a2 = lg.gt.map(p => p.name).concat(lg.kt.map(k => pickName(k, true))).join(', ') || '-';
-  say(`트레이드: ${ABBR[s]} → ${ABBR[b]} ${a1} / ${ABBR[b]} → ${ABBR[s]} ${a2}`, 'trade');
+  if (tag !== 'draft') say(`트레이드: ${ABBR[s]} → ${ABBR[b]} ${a1} / ${ABBR[b]} → ${ABBR[s]} ${a2}`, 'trade');
   G.tradeLog = G.tradeLog || []; G.tradeLog.push({ d: dateStr(), y: G.year, a: s, b, give: a1.split(', '), get: a2.split(', '), ai: tag !== 'user', tag: tag || 'ai' });
   return Object.assign(lg, { ok: true, msg: '트레이드 성사' });
 }

@@ -7,7 +7,7 @@ const draftYearNow = () => 2027 + G.year;          // G.year 시즌이 끝난 �
 const abbrIdx = a => ABBR.indexOf(a);
 function newPick(y, rd, orig, own, extra) { G.pkid = (G.pkid || 0) + 1; return Object.assign({ id: 'K' + G.pkid, y, rd, orig, own, prot: null, chain: null, fb: null, note: '', src: 'gen', certain: true }, extra || {}); }
 function ensurePicks() {
-  if (G.picks) return; G.picks = []; G.pickSwaps = []; G.pickGroups = []; G.pickHist = [];
+  if (G.picks) { curPickSync(); return; } G.picks = []; G.pickSwaps = []; G.pickGroups = []; G.pickHist = [];
   const D = draftYearNow(), real = G.mode === 'real' && typeof REALDATA !== 'undefined' && G.year === 0 && ['pre', 'reg', 'po'].includes(G.phase) && REALDATA.teams[ABBR[0]].picks;   // 첫 드래프트 전까지만 실제 원장 사용
   if (real) {
     const pd = REALDATA.meta.pickDeals || {}, chains = pd.chains || [];
@@ -26,6 +26,7 @@ const pickById = id => (G.picks || []).find(k => k.id === id);
 const picksOf = t => (G.picks || []).filter(k => k.own === t).sort((a, b) => a.y - b.y || a.rd - b.rd || a.orig - b.orig);
 function pickName(k, short) {
   if (typeof k === 'string') k = pickById(k); if (!k) return '(소멸된 지명권)';
+  if (k.cur) return short ? `올해 ${k.slot + 1}번(${k.rd}R${k.orig !== k.own ? ' ' + ABBR[k.orig] : ''})` : `${k.y} 드래프트 ${k.rd}R ${k.slot % 30 + 1}순위 · 전체 ${k.slot + 1}번 (${ABBR[k.orig]}${k.orig === k.own ? ' 자체' : ' 픽'}) · 진행 중`;
   const pr = k.prot ? ` Top-${k.prot} 보호` : '', sw = (G.pickSwaps || []).some(s => s.y === k.y && k.rd === 1 && (s.holder === k.orig || s.granters.includes(k.orig))) ? ' · 스왑 걸림' : '';
   return `${k.y} ${k.rd}R${k.orig !== k.own || !short ? ` (${ABBR[k.orig]}${k.orig === k.own ? ' 자체' : ''})` : ''}${pr}${short ? '' : sw}${k.certain ? '' : ' (추정)'}`;
 }
@@ -78,9 +79,34 @@ function projSlot0(orig) {
 const PICK_VAL = [50.6, 47.8, 46.3, 38.9, 32.1, 32.1, 28.6, 23.2, 21.6, 21.3, 17.3, 15.6, 14.3, 11.2, 9.4, 8.4, 8.3, 8.3, 8.3, 8.3, 8.3, 8.3, 7.5, 7.5, 4.7, 4.4, 3.8, 3.8, 2.6, 2.6, 2.6, 2.6, 2.6, 2.6, 2.5, 1.8, 0.8, 0.8, 0.7, 0.6, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5];
 const slotVal = s => PICK_VAL[clamp(Math.round(s), 1, 60) - 1];
 function aiPickVal(t, k, mo) {
-  if (typeof k === 'string') k = pickById(k); if (!k) return 0; const yo = Math.max(0, k.y - draftYearNow()), w = Math.min(.85, .15 + .2 * yo), proj = projSlot(k.orig) * (1 - w) + 15.5 * w, sd = 2.5 + 2.5 * yo;
+  if (typeof k === 'string') k = pickById(k); if (!k) return 0;
+  if (k.cur) { const m = mo || teamMode(t); return slotVal(k.slot + 1) * (m === 'rebuild' ? 1.3 : m === 'contend' ? .75 : 1); }   /* 진행 중인 드래프트 순번: 순번이 확정돼 있으므로 가치표 그대로 */
+  const yo = Math.max(0, k.y - draftYearNow()), w = Math.min(.85, .15 + .2 * yo), proj = projSlot(k.orig) * (1 - w) + 15.5 * w, sd = 2.5 + 2.5 * yo;
   let v = 0, W = 0; for (let s = 1; s <= 30; s++) { const ww = Math.exp(-((s - proj) ** 2) / (2 * sd * sd)); W += ww;
     if (k.rd === 2) v += ww * slotVal(30 + s); else if (k.prot && s <= k.prot) v += ww * (k.fb === '2R' || k.fb === '2x2R' ? slotVal(45) * (k.fb === '2x2R' ? 2 : 1) : .35 * slotVal(15)); else v += ww * slotVal(s); }
   v /= W; const m = mo || teamMode(t); v *= m === 'rebuild' ? 1.3 : m === 'contend' ? .75 : 1; return v * Math.pow(.92, yo);
+}
+// ── 진행 중인 드래프트 순번을 원장에 올림 (드래프트 당일 선수 포함 트레이드용) ──
+// G.draft.seq가 원본. 원장 항목 {cur:true, slot}은 남은 순번마다 하나씩, 지명하면 사라지고 드래프트가 끝나면 모두 지운다.
+// 트레이드가 항목 소유자(own)를 바꾸면 curPickPush()로 seq에 되돌려 쓴다. 사용자 없는 AI 전용 시뮬에서는 만들지 않는다.
+const curPickId = (Y, s) => `D${Y}-${s + 1}`;
+function curPickSync() {
+  if (!G.picks) return; const d = G.draft, on = G.phase === 'draft' && d && !d.done && G.user != null && d.i < 60; if (on && !d.orig) d.orig = d.seq.slice();
+  if (!on) { if (G.picks.some(k => k.cur)) G.picks = G.picks.filter(k => !k.cur); return; }
+  const Y = draftYearNow(), from = Math.max(d.i, d.log ? d.log.length : 0); G.picks = G.picks.filter(k => !k.cur || (k.slot >= from && k.y === Y));
+  for (let s = from; s < 60; s++) { const id = curPickId(Y, s); let k = G.picks.find(x => x.id === id);
+    if (!k) { k = { id, y: Y, rd: s < 30 ? 1 : 2, orig: d.orig[s], own: d.seq[s], prot: null, chain: null, fb: null, note: '', src: 'draft', certain: true, cur: true, slot: s }; G.picks.push(k); }
+    k.own = d.seq[s]; }
+  curPickVoid(id => /^D\d/.test(id) && !pickById(id));
+}
+// 이미 지명이 끝난(또는 드래프트가 끝난) 올해 순번이 걸린 트레이드 협상은 무효 → 종료
+function curPickVoid(dead) {
+  if (!G.convs || typeof closeConv !== 'function') return;
+  for (const c of G.convs) if (c.topic === 'trade' && c.st !== 'closed' && c.deal && (c.deal.gp || []).concat(c.deal.tp || []).some(dead)) closeConv(c, 'expired', '걸려 있던 올해 순번의 지명이 끝나 협상이 종료됐습니다.');
+}
+function curPickPush() {
+  const d = G.draft; if (G.phase !== 'draft' || !d || !G.picks) return; let ch = false;
+  for (const k of G.picks) if (k.cur && d.seq[k.slot] !== k.own) { d.seq[k.slot] = k.own; ch = true; }
+  if (ch) { if (!d.orig) d.orig = d.seq.slice(); d.via = d.seq.map((t, i) => t !== d.orig[i] ? d.orig[i] : null); }
 }
 if (typeof module !== 'undefined') module.exports = { stepienGaps };
