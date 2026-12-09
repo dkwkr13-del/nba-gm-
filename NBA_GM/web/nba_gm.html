@@ -371,7 +371,7 @@ function promoteTargets(R, t, M) {   // GM의 출전 약속(mpgTarget) → 해�
 function assignRoles(t) {
   const R = G.teams[t].slice().sort((a, b) => b.est - a.est), coach = G.coachNew.includes(t);
   promoteTargets(R, t, P.MPG);
-  R.forEach((p, i) => { p.mpg = i < P.MPG.length ? P.MPG[i] : 0; p.usg = p.usgVis + (coach ? gauss(0, .025) : 0); });
+  R.forEach((p, i) => { p.mpg = i < P.MPG.length ? P.MPG[i] : 0; p.usg = p.usgVis + (coach ? (hrand('cusg', t, p.id, G.year) - .5) * .0866 : 0); });   /* 신임 감독의 역할 재평가: 시즌별 고정(해시, 주 난수 미사용 — 재호출해도 같은 값) */
   const rot = R.filter(p => p.mpg > 0); const raw = rot.map(p => Math.pow(Math.max(.10, p.usg), 2));
   const k = 48 / rot.reduce((a, p, i) => a + raw[i] * p.mpg, 0); rot.forEach((p, i) => p.usg = raw[i] * k);
   for (let it = 0; it < 3; it++) {
@@ -559,7 +559,7 @@ function playDay() {
     if (g !== 999 && typeof stfInjLen === 'function') g = Math.max(1, Math.round(g * stfInjLen(+t)));
     let txt = g === 999 ? '전방십자인대 파열' : g > 15 ? '피로골절' : pick(INJ_TXT); const re = typeof stfReinj === 'function' ? stfReinj(S, p, g) : null; if (re) { g = re.g; txt = '재발 — ' + txt; }
     S.inj[p.id] = { g, txt, g0: g }; if (typeof stfInjRec === 'function') stfInjRec(S, p, +t, g, txt);
-    if (+t === G.user) say(`[부상] ${p.name} — ${txt} (${g === 999 ? '시즌 아웃' : '약 ' + g + '경기 결장'})`, 'injury'); else if (p.ovr >= 80 || g > 15) say(`${p.name}(${ABBR[t]}, 추정 OVR ${ovrShow(p)}) 부상: ${txt} — ${g === 999 ? '시즌 아웃' : '약 ' + g + '경기'}`); }
+    if (+t === G.user) say(`[부상] ${p.name} — ${txt} (${g === 999 ? '시즌 아웃' : '약 ' + g + '경기 결장'})`, 'injury'); else if (p.ovr >= 80 || g > 15) say(`${p.name}(${ABBR[t]}) 부상: ${txt} — ${g === 999 ? '시즌 아웃' : '약 ' + g + '경기'}`); }
   G.lastDay = [];
   for (const [h, a] of S.sched[S.day]) {
     const r = playGame(S, h, a); const w = r.ph > r.pa ? h : a, l = w === h ? a : h; S.rec[w][0]++; S.rec[l][1]++;
@@ -3266,7 +3266,7 @@ function pressKind(df) { return df >= 10 ? 'over' : df >= 5 ? 'surp' : df <= -5 
 function pressHead(k, e, p) {
   const T = TEAMS[e.t][1], N = p.name, v = Math.floor(hrand('press', G.year, e.n, k) * 3);
   if (k === 'over') return [`"왜 이 픽에 이 선수?" ${T}의 ${e.n}순위 ${N} 지명에 의문`, `${T}, ${N}를 ${e.n}순위에 — 외부 평가보다 크게 앞선 선택`, `${N} ${e.n}순위 지명, ${T} 결정에 갑론을박`][v];
-  if (k === 'surp') return [`${T}의 대담한 픽 — ${N}의 잠재력은?`, `${T}가 ${e.n}순위로 ${N} 선택, 예상 밖 카드`, `깜짝 지명: ${T}, ${N}에게 ${e.n}순위를 걸었다`][v];
+  if (k === 'surp') return [`${T}의 대담한 픽 — ${N}에게 무엇을 봤나`, `${T}가 ${e.n}순위로 ${N} 선택, 예상 밖 카드`, `깜짝 지명: ${T}, ${N}에게 ${e.n}순위를 걸었다`][v];
   return [`${N}의 믿기 힘든 추락, ${e.n}순위에서 ${T} 품으로`, `${N}, ${e.n}순위까지 밀렸다 — ${T}는 웃는다`, `기다림 끝에 ${e.n}순위 ${N}, ${T} 유니폼`][v];
 }
 /* 지명 직후 호출(scouting.js draftNote, e.bb 설정 뒤). 우리 지명이면 즉시 반응도 처리 */

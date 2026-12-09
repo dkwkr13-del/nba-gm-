@@ -42,8 +42,9 @@ const { chromium } = require('playwright'); const path = require('path');
       ok('W3', stay.length && aged === stay.length && dEst.some(d => d !== 0), `남은 투웨이 ${stay.length}명 모두 나이 +1 (${aged}), 추정 OVR 변화 평균 ${(dEst.reduce((a, b) => a + b, 0) / dEst.length).toFixed(2)}`);
       // W7 AI 슬롯 관리·중복 없음
       const ids = Object.values(G.teams).flat().concat(allTW(), G.fa).map(p => p.id), aiN = [...Array(30).keys()].filter(t => t !== me()).map(t => twOf(t).length);
-      ok('W7', new Set(ids).size === ids.length && aiN.every(k => k <= TW_MAX) && aiN.reduce((a, b) => a + b, 0) >= 75 && allTW().every(p => p.tw && p.team != null),
-        `AI 구단 투웨이 ${aiN.reduce((a, b) => a + b, 0)}명 (팀당 최대 ${Math.max(...aiN)}), 선수 ID 중복 없음`); }
+      const left = G.fa.filter(p => twEligible(p) && p.age <= 25 && p.est < 75 && !p.slHold).length, fillOk = aiN.every(k => k === TW_MAX) || left === 0;   /* 1차 채우기(서머리그 전, 채우기 시점 기준 나이+1 ≤ 26): 슬롯이 다 찼거나 자격 후보 소진 — 고정 인원 기준은 세계 상태에 따라 흔들려 의도(최대한 채움)로 바꿈 */
+      ok('W7', new Set(ids).size === ids.length && aiN.every(k => k <= TW_MAX) && fillOk && aiN.reduce((a, b) => a + b, 0) >= 60 && allTW().every(p => p.tw && p.team != null),
+        `AI 구단 투웨이 ${aiN.reduce((a, b) => a + b, 0)}명 (팀당 최대 ${Math.max(...aiN)}), 남은 자격 후보 ${left}명, 선수 ID 중복 없음`); }
     { let w = n = 0; while (G.phase === 'off' && n++ < 10) stepOne(); for (const m of pendingDecisions()) resolve(m.id, m.def);
       if (!twOf(me()).length) { const p = G.fa.find(q => twEligible(q)); twSign(me(), p.id); }
       const Y = twOf(me())[0], R = G.teams[me()]; while (R.length < 15) { const f = G.fa.find(q => !twEligible(q) && q.sal > 0) || G.fa[0]; if (!signFA(f.id).ok) R.push(makeFiller(me())); }

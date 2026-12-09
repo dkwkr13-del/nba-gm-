@@ -18,7 +18,7 @@ function pressKind(df) { return df >= 10 ? 'over' : df >= 5 ? 'surp' : df <= -5 
 function pressHead(k, e, p) {
   const T = TEAMS[e.t][1], N = p.name, v = Math.floor(hrand('press', G.year, e.n, k) * 3);
   if (k === 'over') return [`"왜 이 픽에 이 선수?" ${T}의 ${e.n}순위 ${N} 지명에 의문`, `${T}, ${N}를 ${e.n}순위에 — 외부 평가보다 크게 앞선 선택`, `${N} ${e.n}순위 지명, ${T} 결정에 갑론을박`][v];
-  if (k === 'surp') return [`${T}의 대담한 픽 — ${N}의 잠재력은?`, `${T}가 ${e.n}순위로 ${N} 선택, 예상 밖 카드`, `깜짝 지명: ${T}, ${N}에게 ${e.n}순위를 걸었다`][v];
+  if (k === 'surp') return [`${T}의 대담한 픽 — ${N}에게 무엇을 봤나`, `${T}가 ${e.n}순위로 ${N} 선택, 예상 밖 카드`, `깜짝 지명: ${T}, ${N}에게 ${e.n}순위를 걸었다`][v];
   return [`${N}의 믿기 힘든 추락, ${e.n}순위에서 ${T} 품으로`, `${N}, ${e.n}순위까지 밀렸다 — ${T}는 웃는다`, `기다림 끝에 ${e.n}순위 ${N}, ${T} 유니폼`][v];
 }
 /* 지명 직후 호출(scouting.js draftNote, e.bb 설정 뒤). 우리 지명이면 즉시 반응도 처리 */
