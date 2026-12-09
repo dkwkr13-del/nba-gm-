@@ -201,11 +201,10 @@ function signFA(pid) {
   if (pay + p.sal <= cap) how = '캡 공간'; else if (p.sal <= P.MINSAL * 1.25 * price(G.year)) how = '베테랑 미니멈';
   else if (p.sal <= P.NTMLE * price(G.year) && pay < P.AP1 * price(G.year) && !G.mleUsed) { how = 'NT-MLE'; G.mleUsed = true; }
   if (!how) return { ok: false, msg: `연봉 ${fmt(p.sal)}: 캡 공간·미니멈·MLE 어느 것으로도 영입 불가 (페이롤 ${fmt(pay)} / 캡 ${fmt(cap)})` };
+  if (typeof buyoutBlock === 'function') { const bb = buyoutBlock(t, p); if (bb) { if (how === 'NT-MLE') G.mleUsed = false; return { ok: false, msg: bb }; } }
   if (typeof ownerGate === 'function') { const og = ownerGate(p.sal); if (!og.ok) { if (how === 'NT-MLE') G.mleUsed = false; return og; } }
   G.fa.splice(G.fa.indexOf(p), 1); p.team = t; R.push(p); assignRoles(t); say(`FA 영입: ${p.name} (${how}, ${fmt(p.sal)}×${p.years}년)`, 'trade'); return { ok: true, msg: `${p.name} 영입 완료 (${how}, ${fmt(p.sal)} × ${p.years}년)` };
 }
-function waive(pid) { const t = me(), R = G.teams[t], p = R.find(q => q.id === pid); if (!p) return { ok: false, msg: '우리 팀 선수가 아닙니다.' }; if (R.length <= 13 && G.phase === 'reg') return { ok: false, msg: '시즌 중 로스터는 최소 13명입니다.' };
-  R.splice(R.indexOf(p), 1); p.team = null; p.sal = 0; p.years = 0; G.fa.push(p); assignRoles(t); say(`방출: ${p.name}`); return { ok: true, msg: `${p.name} 방출` }; }
 function resign(pid) { const p = G.pending.find(q => q.id === pid), R = G.teams[me()]; if (!p) return { ok: false, msg: '대기 명단에 없습니다.' }; if (R.length >= 15) return { ok: false, msg: '로스터가 가득 찼습니다.' };
   const bump = 1 + Math.max(0, (60 - (p.mood || 60))) * .004; if (typeof ownerGate === 'function') { const og = ownerGate(p.sal * bump); if (!og.ok) return og; } p.sal *= bump; G.pending.splice(G.pending.indexOf(p), 1); p.team = me(); R.push(p); assignRoles(me()); return { ok: true, msg: `${p.name} 재계약 (${fmt(p.sal)} × ${p.years}년)` }; }
 function extendOffer(pid, sal, yrs) {      // 연장 협상: 선수 요구(ask)와 비교

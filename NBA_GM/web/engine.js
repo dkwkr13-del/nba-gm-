@@ -66,7 +66,7 @@ const price = (y) => Math.pow(P.GROW, y);          // 시즌 인덱스 y의 물�
 const capNow = () => P.CAP * price(G.year);
 const seasonLabel = (y = G.year) => (2026 + y) + '-' + String((27 + y) % 100).padStart(2, '0');
 const allPlayers = () => Object.values(G.teams).flat();
-const payroll = t => G.teams[t].reduce((a, p) => a + p.sal, 0);
+const payroll = t => G.teams[t].reduce((a, p) => a + p.sal, 0) + (typeof deadOf === 'function' ? deadOf(t) : 0);   // 데드캡 포함
 const fmt = x => '$' + x.toFixed(1) + 'M';
 
 function usgCeil(ovr, arch) { return clamp(.175 + (ovr - 70) * .006 + usgBonus(arch) + gauss(0, .02), .14, .36); }
@@ -193,7 +193,7 @@ function beginSeason() {
 function normalizeUser() {
   const t = G.user; if (t == null) return; const R = G.teams[t];
   for (const p of G.pending) G.fa.push(p); G.pending = [];
-  while (R.length > 15) { const c = R.reduce((a, b) => a.est < b.est ? a : b); R.splice(R.indexOf(c), 1); c.team = null; G.fa.push(c); G.autoCut = (G.autoCut || []).concat(c.name); }
+  while (R.length > 15) { const c = R.reduce((a, b) => a.est < b.est ? a : b); if (typeof cutPlayer === 'function') cutPlayer(t, c, { kind: 'cut' }); else { R.splice(R.indexOf(c), 1); c.team = null; G.fa.push(c); } G.autoCut = (G.autoCut || []).concat(c.name); }
   while (R.length < 13) R.push(makeFiller(t));
   assignRoles(t);
 }
@@ -229,7 +229,7 @@ function contractOptions(p, Y, t) {   // 실제 계약의 선수/팀 옵션 (opt
   if (typeof say === 'function' && (t === G.user || next >= 15)) say(msg, t === G.user ? 'hot' : '');
 }
 function offseasonRest() {
-  const Y = G.year;
+  const Y = G.year; if (typeof deadRoll === 'function') deadRoll();
   for (const t in G.teams) for (const p of G.teams[t]) { p.lastUsg = p.usg; p.lastPpg = p.ppg; p.lastMpg = p.mpg; }
   for (const t in G.teams) { const R = G.teams[t];
     for (const p of R.slice()) {
@@ -254,12 +254,13 @@ function offseasonRest() {
   for (let pass = 0; pass < 3; pass++) for (const t of Object.keys(G.teams).map(Number).sort((a, b) => G.wins[a] - G.wins[b])) {
     const R = G.teams[t]; if (R.length >= 15 || !G.fa.length || t === G.user) continue; const pay = payroll(t);
     for (const p of G.fa) {
+      if (typeof buyoutBlock === 'function' && p.buyout && buyoutBlock(t, p)) continue;
       if (p.sal <= 0 || pay + p.sal <= Math.min(P.AP1 * price(Y + 1), typeof aiPayCap === 'function' && G.user != null ? aiPayCap(t, Y + 1) : 1e9) || p.sal <= 3 * price(Y + 1)) {
         if (p.sal <= 0) { const o = marketOffer(p, Y + 1); p.sal = o.sal; p.years = o.yrs; }
         if (P.CAP * price(Y + 1) - pay > p.sal && p.est >= 76) p.sal *= 1.12;
         G.fa.splice(G.fa.indexOf(p), 1); p.team = t; R.push(p); break; } } }
   for (const t in G.teams) { const R = G.teams[t]; if (+t === G.user) continue;
-    while (R.length > 15) { const c = R.reduce((a, b) => (a.est + (a.rookie && a.pick && a.pick <= 30 ? 5 : 0)) < (b.est + (b.rookie && b.pick && b.pick <= 30 ? 5 : 0)) ? a : b); R.splice(R.indexOf(c), 1); c.team = null; c.sal = 0; G.fa.push(c); }
+    while (R.length > 15) { const c = R.reduce((a, b) => (a.est + (a.rookie && a.pick && a.pick <= 30 ? 5 : 0)) < (b.est + (b.rookie && b.pick && b.pick <= 30 ? 5 : 0)) ? a : b); if (typeof cutPlayer === 'function') cutPlayer(+t, c, { kind: 'cut' }); else { R.splice(R.indexOf(c), 1); c.team = null; c.sal = 0; G.fa.push(c); } }
     while (R.length < 13) R.push(makeFiller(+t)); }
   if (typeof twOffseasonFill === 'function') twOffseasonFill();
   G.fa = G.fa.filter(p => p.age < 34).slice(0, 400);

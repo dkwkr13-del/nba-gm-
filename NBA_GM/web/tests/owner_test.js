@@ -66,7 +66,7 @@ const { chromium } = require('playwright'); const path = require('path');
     { G.convs.forEach(c => { if (c.topic === 'budget' && c.st !== 'closed') closeConv(c, 'ended', 'x'); }); o.n = 0; let n = 0;
       for (let i = 0; i < OWN_MEET; i++) { const r = startBudgetTalk(null); if (r.ok) { n++; closeConv(r.c, 'ended', 'x'); } } const blocked = startBudgetTalk(null);
       ok('O6a', n === OWN_MEET && !blocked.ok && /3회/.test(blocked.msg), `시즌 ${OWN_MEET}회 사용 후 거절: "${blocked.msg.slice(0, 40)}…"`);
-      o.n = 0; const c = startBudgetTalk(null).c, own0 = G.metrics.owner; c.flags.asked = true; let i = 0; while (c.st === 'open' && i++ < 12) talk(c, { k: 'ask', item: 'pay', amt: o.pay + 60 });
+      o.n = 0; const c = startBudgetTalk(null).c, own0 = G.metrics.owner; c.flags.asked = true; let i = 0; while (c.st === 'open' && i++ < 12) talk(c, { k: 'ask', item: 'pay', amt: P.AP2 * price(G.year) - .5 });
       ok('O6b', c.st === 'closed' && c.result === 'walked' && G.metrics.owner < own0 && i <= 12, `무리한 요구 반복 → 구단주가 자리를 뜸(${i}번째), 신뢰 ${own0.toFixed(1)}→${G.metrics.owner.toFixed(1)}`); }
     // O7 택스 초과 정산: 성향별 민감도 차이, 승인 예산 안이면 부담 절반
     { const pen = arch => { G.ob.arch = arch; const tax = P.TAX * k, add = tax * 1.07 - payroll(me()); G.teams[me()][0].sal += add; G.ob.pay = payroll(me()) + 5; const m0 = G.metrics.owner; ownerEval({ W: 41, dOwner: 0 }); const d = m0 - G.metrics.owner; G.teams[me()][0].sal -= add; G.metrics.owner = m0; return d; };

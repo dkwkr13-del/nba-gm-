@@ -134,7 +134,7 @@ function twInfo(p) {
 }
 function pageRoster() {
   const R = G.teams[me()].slice().sort((a, b) => b.est - a.est);
-  return `<div class="card"><h3>${teamName(me())} 로스터 <span class="r">${R.length}명 · 페이롤 ${mon(payroll(me()))}</span></h3><div style="overflow:auto"><table>${RHEAD}<th></th></tr>${R.map(p => pRow(p, `<td><button class="btn s d" data-a="waive" data-v="${p.id}">방출</button></td>`)).join('')}</table></div>
+  return `<div class="card"><h3>${teamName(me())} 로스터 <span class="r">${R.length}명 · 페이롤 ${mon(payroll(me()))}</span></h3><div style="overflow:auto"><table>${RHEAD}<th></th></tr>${R.map(p => pRow(p, `<td><button class="btn s d" data-a="waivem" data-v="${p.id}">방출</button></td>`)).join('')}</table></div>
   <div class="small muted" style="margin-top:10px">OVR은 스카우트 <b>추정치</b>입니다. 실제 능력은 ±1~3 오차가 있고, 어린 선수일수록 잠재력의 불확실성이 큽니다. 라벨(혜자/악성/독약)은 추정 OVR 기준 시장가치 대비 연봉입니다.</div></div>
   ${twCard()}
   ${G.pending.length ? `<div class="card" style="margin-top:12px"><h3>재계약 대기 <span class="r"><button class="btn s" data-a="go" data-v="market" data-s="resign">재계약 화면</button></span></h3>${G.pending.map(p => p.name + ' (' + ovrShow(p) + ')').join(', ')}</div>` : ''}`;
@@ -266,7 +266,7 @@ function statsHtml() {
 function financeCap() {
   const pay = payroll(me()), k = price(G.year), L = [['샐러리캡', P.CAP], ['럭셔리 택스', P.TAX], ['1차 에이프런', P.AP1], ['2차 에이프런', P.AP2]];
   return `<div class="grid g2"><div class="card"><h3>페이롤 vs 기준선</h3>${payBar(pay)}<table>${L.map(([n, v]) => `<tr><td>${n}</td><td class="r">${mon(v * k)}</td><td class="r ${pay > v * k ? 'bad' : 'good'}">${pay > v * k ? '+' : ''}${mon(pay - v * k)}</td></tr>`).join('')}<tr><td><b>우리 페이롤</b></td><td class="r"><b>${mon(pay)}</b></td><td></td></tr>${typeof ensureOwner === 'function' && ensureOwner() ? `<tr><td>구단주 승인 상한</td><td class="r">${mon(G.ob.pay)}</td><td class="r ${pay > G.ob.pay + 1e-9 ? 'bad' : 'good'}">${pay > G.ob.pay + 1e-9 ? '+' : ''}${mon(pay - G.ob.pay)}</td></tr>` : ''}</table></div>
-  <div class="card"><h3>예외조항 (2026-27 기준 × 물가)</h3><table><tr><td>NT-MLE</td><td class="r">${mon(P.NTMLE * k)}</td><td class="muted small">${G.mleUsed ? '사용함' : '사용 가능(1st 에이프런 미만)'}</td></tr><tr><td>Taxpayer MLE</td><td class="r">${mon(6.084 * k)}</td><td class="muted small">에이프런 초과 팀</td></tr><tr><td>BAE</td><td class="r">${mon(5.494 * k)}</td><td class="muted small">미구현</td></tr><tr><td>Room</td><td class="r">${mon(9.398 * k)}</td><td class="muted small">캡 공간 팀 미구현</td></tr><tr><td>베테랑 미니멈</td><td class="r">${mon(P.MINSAL * k)}</td><td></td></tr></table></div></div><div style="margin-top:12px">${contractsHtml()}</div>`;
+  <div class="card"><h3>예외조항 (2026-27 기준 × 물가)</h3><table><tr><td>NT-MLE</td><td class="r">${mon(P.NTMLE * k)}</td><td class="muted small">${G.mleUsed ? '사용함' : '사용 가능(1st 에이프런 미만)'}</td></tr><tr><td>Taxpayer MLE</td><td class="r">${mon(6.084 * k)}</td><td class="muted small">에이프런 초과 팀</td></tr><tr><td>BAE</td><td class="r">${mon(5.494 * k)}</td><td class="muted small">미구현</td></tr><tr><td>Room</td><td class="r">${mon(9.398 * k)}</td><td class="muted small">캡 공간 팀 미구현</td></tr><tr><td>베테랑 미니멈</td><td class="r">${mon(P.MINSAL * k)}</td><td></td></tr></table></div></div><div style="margin-top:12px">${deadCard()}</div><div style="margin-top:12px">${contractsHtml()}</div>`;
 }
 function ownerBudgetCard() {
   const o = ensureOwner(); if (!o) return ''; const pay = payroll(me()), k = price(G.year), tax = P.TAX * k, st = ownerStanceText(), open = G.convs && G.convs.find(c => c.topic === 'budget' && c.st !== 'closed');
@@ -283,7 +283,7 @@ const sgn = x => (x >= 0 ? '+' : '−') + mon(Math.abs(x));
 function financeBooks() {
   const f = ensureFin(), live = G.phase === 'reg' || G.phase === 'pre' || G.phase === 'off' ? finEstimate() : null, H = f.hist.slice().reverse(), inj = finInjStat();
   const rows = (st, lab) => `<table><tr><th>${lab}</th><th class="r">금액</th></tr><tr><td colspan="2" class="muted small">수입</td></tr>${[['gate', '입장권'], ['tv', '중계권'], ['spon', '스폰서'], ['oth', '굿즈·기타'], ['po', '플레이오프'], ['dist', '택스 분배금']].map(([k, n]) => `<tr><td>${n}</td><td class="r">${mon(st.rev[k])}</td></tr>`).join('')}<tr><td><b>수입 합계</b></td><td class="r"><b>${mon(st.R)}</b></td></tr>
-    <tr><td colspan="2" class="muted small">지출</td></tr>${[['pay', '선수 페이롤(시즌 평균)'], ['tax', '럭셔리 택스'], ['ops', '운영비(경기장·이동·직원)'], ['fac', '시설 유지비'], ['scout', '스카우트(인건비+파견)'], ['capex', '시설 투자(공사비)']].map(([k, n]) => `<tr><td>${n}</td><td class="r">${mon(st.exp[k])}</td></tr>`).join('')}<tr><td><b>지출 합계</b></td><td class="r"><b>${mon(st.X)}</b></td></tr>
+    <tr><td colspan="2" class="muted small">지출</td></tr>${[['pay', '선수 페이롤(시즌 평균)'], ['dead', '데드캡(방출·바이아웃 잔여)'], ['tax', '럭셔리 택스'], ['ops', '운영비(경기장·이동·직원)'], ['fac', '시설 유지비'], ['scout', '스카우트(인건비+파견)'], ['capex', '시설 투자(공사비)']].map(([k, n]) => `<tr><td>${n}</td><td class="r">${mon(st.exp[k])}</td></tr>`).join('')}<tr><td><b>지출 합계</b></td><td class="r"><b>${mon(st.X)}</b></td></tr>
     <tr><td><b>손익</b></td><td class="r ${st.net >= 0 ? 'good' : 'bad'}"><b>${sgn(st.net)}</b> <span class="small">(${(st.m * 100).toFixed(1)}%)</span></td></tr></table>`;
   const last = H[0];
   return `<div class="grid g2"><div class="card"><h3>${seasonLabel()} 시즌 예상 <span class="r small muted">현재 성적·페이롤 기준 전체 시즌 추정 · 플레이오프·택스 분배금은 시즌 말 확정</span></h3>${live ? rows(live, '항목') : ''}
@@ -375,11 +375,44 @@ function budgetTalkModal(c, who, f, lab) {
   <div class="small dim">구단주의 말은 의견이며 실제 변경은 '확정'을 눌렀을 때만 일어납니다. 허위 근거는 신뢰를 깎고, 약속은 시즌 말에 판정됩니다.</div>` : ''}
   <div class="row">${open ? '<button class="btn" data-a="close">보류 (나중에 계속)</button>' : '<button class="btn p" data-a="close">닫기</button>'}</div></div>`;
 }
+function waiveModal(pid) {
+  const p = findPlayer(pid); if (!p || p.team !== me()) return ''; const I = waiveInfo(p), A = guarAmts(p), k = price(G.year), pay = I.pay, dc = deadOf(me());
+  const line = (lab, v) => `<tr><td>${lab}</td><td class="r ${v > P.AP2 * k ? 'bad' : v > P.TAX * k ? 'gold' : ''}">${mon(v)}</td></tr>`, lock = G.phase === 'reg' && G.teams[me()].length <= 13;
+  const sched = A.map((a, i) => `<span class="pill">${seasonLabel(G.year + i)} ${mon(a)}</span>`).join(' ');
+  const body = I.ng ? `<div class="card" style="margin:10px 0"><b class="good">비보장 캠프 계약</b><div class="small muted">프리시즌·오프시즌의 최저 연봉급 1년 계약은 데드캡 없이 방출할 수 있습니다. 시즌이 시작되면 보장됩니다.</div></div>`
+    : `<div class="small" style="margin:8px 0">잔여 보장 연봉: ${sched} <b>합계 ${mon(I.plain.total)}</b></div>
+    <table><tr><th></th><th class="r">올해 페이롤</th><th class="r">부담 기간</th></tr>
+    <tr><td>현재</td><td class="r">${mon(pay)}</td><td class="r">—</td></tr>
+    <tr><td>일반 방출</td><td class="r ${I.after > P.TAX * k ? 'gold' : ''}">${mon(I.after)}</td><td class="r">${I.plain.amts.length}시즌 (매년 연봉표대로)</td></tr>
+    <tr><td>스트레치 방출</td><td class="r ${I.afterSt > P.TAX * k ? 'gold' : ''}">${mon(I.afterSt)}</td><td class="r">${I.st.amts.length}시즌 (매년 ${mon(I.st.amts[0])}, 잔여×2+1년)</td></tr></table>
+    <div class="small muted" style="margin-top:8px">방출해도 보장 연봉은 사라지지 않고 데드캡으로 페이롤(캡·택스·에이프런·구단주 상한)에 남습니다. 스트레치는 올해 부담을 줄이지만 부담이 길게 이어집니다. 바이아웃은 선수와 협상해 보장액 일부를 포기시키는 방법입니다. 현재 우리 데드캡 ${mon(dc)}(페이롤의 ${(dc / Math.max(1, pay) * 100).toFixed(0)}%) — 20%를 넘으면 프런트 무능 논란이 됩니다.</div>`;
+  return `<div class="modal"><div class="k">방출 · ${esc(p.name)}</div><h2>${esc(p.name)} <span class="small muted">${p.age}세 · ${mon(p.sal)} × ${p.years}년</span></h2>${body}${lock ? '<div class="bad small">시즌 중 로스터는 최소 13명이라 지금은 방출할 수 없습니다.</div>' : ''}
+  <div class="row" style="margin-top:12px"><button class="btn d" data-a="wdo" data-k="plain" data-v="${p.id}" ${lock ? 'disabled' : ''}>${I.ng ? '방출 (비용 없음)' : '일반 방출'}</button>${I.ng ? '' : `<button class="btn" data-a="wdo" data-k="stretch" data-v="${p.id}" ${lock ? 'disabled' : ''}>스트레치 방출</button><button class="btn p" data-a="bostart" data-v="${p.id}" ${I.boOk && !lock ? '' : 'disabled'}>바이아웃 협상…</button>`}<button class="btn" data-a="close">취소</button></div></div>`;
+}
+function deadCard() {
+  const L = deadList(me()), dc = deadOf(me()), pay = payroll(me()), lg = [...Array(30).keys()].filter(t => t !== me() && deadOf(t) > 0).sort((a, b) => deadOf(b) - deadOf(a)).slice(0, 6), nxt = [0, 1, 2, 3, 4];
+  return `<div class="card"><h3>데드캡 <span class="r">올해 <b>${mon(dc)}</b>${dc ? ` · 페이롤의 ${(dc / Math.max(1, pay) * 100).toFixed(0)}%` : ''}</span></h3>${L.length ? `<table><tr><th>선수</th><th>방식</th>${nxt.map(i => `<th class="r">${seasonLabel(G.year + i)}</th>`).join('')}<th class="r">잔여</th></tr>${L.map(e => `<tr><td>${esc(e.name)}</td><td class="small muted">${DEAD_KIND[e.kind] || e.kind}</td>${nxt.map(i => `<td class="r">${e.amts[i] ? mon(e.amts[i]) : '—'}</td>`).join('')}<td class="r">${mon(e.amts.reduce((a, b) => a + b, 0))}</td></tr>`).join('')}<tr><td><b>합계</b></td><td></td>${nxt.map(i => `<td class="r"><b>${deadAfter(me(), i) ? mon(deadAfter(me(), i)) : '—'}</b></td>`).join('')}<td class="r"><b>${mon(L.reduce((a, e) => a + e.amts.reduce((x, y) => x + y, 0), 0))}</b></td></tr></table>` : '<div class="muted">남아 있는 데드캡이 없습니다.</div>'}
+  <div class="small muted" style="margin-top:8px">방출·바이아웃한 선수의 보장 연봉은 매 시즌 페이롤에 포함됩니다. 데드캡이 페이롤의 20%를 넘으면 프런트 무능 논란(구단주 신뢰·팬·언론 하락)이 일어납니다. 공개 정보: 데드캡이 큰 구단 ${lg.length ? lg.map(t => `${TEAMS[t][0]} ${mon(deadOf(t))}`).join(' · ') : '없음'}</div></div>`;
+}
+function buyoutTalkModal(c, who, f, lab) {
+  const p = findPlayer(c.pid), open = c.st !== 'closed', acts = open ? actionsFor(c) : [], A = p && p.team === me() ? guarAmts(p) : [], T = c.hid.T;
+  const turns = c.turns.map(t => `<div class="bub ${t.who}${t.claim ? ' claim' : ''}"><div class="who">${esc(lab[t.who])}${t.claim ? ' · 주장' : ''}</div>${esc(t.txt)}</div>`).join(''); let form = '';
+  if (UI.modal.inp === 'buyout') { f.pct = f.pct || (c.last ? Math.round(c.last.pct * 100) : 70);
+    form = `<div class="tform">잔여 보장의 <input type="number" min="1" max="100" value="${f.pct}" data-tin="pct">% 지급 (${fmt(T * (f.pct || 0) / 100)}) <button class="btn p" data-a="tsay" data-k="bo">이 조건으로 제시</button></div>`; }
+  return `<div class="modal wide talk"><div class="k">바이아웃 협상 · ${c.round}번째 발언 · ${c.st === 'tentative' ? '<b>합의 직전(확정 대기)</b>' : open ? '진행 중' : '종료: ' + esc(c.summary || '')}</div>
+  <h2>${esc(who.name)}</h2><div class="small muted">${p ? `${esc(p.name)} · ${p.age}세 · ${mon(p.sal)}×${p.years}년` : ''} · 말투: ${who.tone}<br>잔여 보장 ${A.map((a, i) => `${seasonLabel(G.year + i)} ${mon(a)}`).join(' / ')} (합계 ${mon(T)})${c.offer ? `<br>내 제안: ${Math.round(c.offer.pct * 100)}% (${fmt(T * c.offer.pct)})` : ''}</div>
+  <div class="chat" id="chat">${turns}</div>
+  ${open ? `<div class="chips">${acts.map(x => `<button class="chip2 ${x.k === 'confirm' ? 'p' : ''}" data-a="tact" data-k="${x.k}"${x.input ? ` data-inp="${x.input}"` : ''}>${esc(x.l)}</button>`).join('')}</div>${form}
+  <div class="tform"><input type="text" class="tfree" placeholder="직접 말하기 (예: 70%를 지급하겠습니다 / 총 25M 드리죠)" value="${esc(f.text || '')}" data-tin="text"><button class="btn" data-a="tsay" data-k="text">말하기</button></div>
+  <div class="small dim">에이전트의 말은 주장입니다. 실제 변경은 '확정'을 눌렀을 때만 일어나며, 지급액은 남은 계약 기간 동안 데드캡으로 남습니다. 합의가 깨지면 이번 시즌에는 같은 선수와 다시 협상할 수 없습니다.</div>` : ''}
+  <div class="row">${open ? '<button class="btn" data-a="close">보류 (나중에 계속)</button>' : '<button class="btn p" data-a="close">닫기</button>'}</div></div>`;
+}
 function talkModal() {
   const c = G.convs.find(x => x.id === UI.modal.cid); if (!c) return ''; const p = findPlayer(c.pid), who = G.people[c.who], f = UI.modal.f || (UI.modal.f = {});
   const lab = { gm: '나 (GM)', them: who.name, sys: '시스템' };
   if (c.topic === 'trade') return tradeTalkModal(c, who, f, lab);
   if (c.topic === 'budget') return budgetTalkModal(c, who, f, lab);
+  if (c.topic === 'buyout') return buyoutTalkModal(c, who, f, lab);
   const prof = c.topic === 'ext' ? `${esc(who.agency)} · 말투: ${who.tone} · 대리 선수 ${esc(p.name)}` : `${p.age}세 · ${posKo(p)} · 말투: ${who.tone} · 이번 시즌 평균 ${p.mpg}분 배정`;
   const rel = relWords(G.people[c.pl]), pr = (G.promises || []).filter(q => q.pid === c.pid && q.st === 'open');
   const turns = c.turns.map(t => `<div class="bub ${t.who}${t.claim ? ' claim' : ''}"><div class="who">${esc(lab[t.who])}${t.claim ? ' · 주장' : ''}</div>${esc(t.txt)}</div>`).join('');
@@ -437,7 +470,7 @@ function render() {
   app.innerHTML = shell(pages[UI.page]()) + progHtml();
   const mm = $('.main'); if (mm) mm.scrollTop = sc;
   let md = ''; const M = UI.modal;
-  if (G.over && !UI.anim) md = overModal(); else if (M) md = M.t === 'player' ? playerModal(M.v) : M.t === 'prospect' ? prospectModal(M.v) : M.t === 'box' ? boxModal(M.v) : M.t === 'ext' ? extModal(M.m) : M.t === 'talk' ? talkModal() : M.t === 'int' ? interviewModal(M.m) : M.t === 'confirm' ? confirmModal() : '';
+  if (G.over && !UI.anim) md = overModal(); else if (M) md = M.t === 'player' ? playerModal(M.v) : M.t === 'prospect' ? prospectModal(M.v) : M.t === 'box' ? boxModal(M.v) : M.t === 'ext' ? extModal(M.m) : M.t === 'talk' ? talkModal() : M.t === 'int' ? interviewModal(M.m) : M.t === 'confirm' ? confirmModal() : M.t === 'waive' ? waiveModal(M.v) : '';
   $('#modal').innerHTML = md ? `<div class="modalbg" data-a="bg">${md}</div>` : ''; $('#toast').innerHTML = UI.toast ? `<div class="toast">${esc(UI.toast)}</div>` : '';
   if (UI.page === 'system') fillSlots();
   { const ch = document.getElementById("chat"); if (ch) ch.scrollTop = ch.scrollHeight; const ti = document.querySelector(".tfree"); if (ti && UI.modal && UI.modal.t === "talk" && UI.modal.focus) { ti.focus(); UI.modal.focus = false; } }
@@ -500,6 +533,7 @@ document.addEventListener('click', async e => {
     case 'tact': { const c = G.convs.find(x => x.id === UI.modal.cid); if (k === 'edit') { fixC(c); UI.give = c.deal.give.slice(); UI.get = c.deal.get.slice(); UI.gp = c.deal.gp.slice(); UI.tp = c.deal.tp.slice(); UI.tradeTeam = c.team; UI.tradeConv = c.id; UI.modal = null; go('trade'); break; } if (el.dataset.inp) { UI.modal.inp = UI.modal.inp === el.dataset.inp ? null : el.dataset.inp; render(); break; } UI.modal.inp = null; talkAct(c.id, { k }); if (c.result === 'traded') { UI.give = []; UI.get = []; UI.gp = []; UI.tp = []; } autosaveDue = true; render(); break; }
     case 'tsay': { const c = G.convs.find(x => x.id === UI.modal.cid), f = UI.modal.f; let r;
       if (k === 'text') { if (!String(f.text || '').trim()) break; r = talkAct(c.id, { text: f.text }); f.text = ''; UI.modal.focus = true; }
+      else if (k === 'bo') r = talkAct(c.id, { k, pct: +f.pct / 100 });
       else if (k === 'ask') r = talkAct(c.id, { k, item: f.item || 'pay', amt: +f.amt }); else if (k === 'prom') r = talkAct(c.id, { k, wins: +f.wins });
       else if (k === 'promise') r = talkAct(c.id, { k, mpg: +f.mpg, games: +f.games }); else r = talkAct(c.id, { k, sal: +f.sal, yrs: +f.yrs });
       if (r && r.ok && k !== 'text') UI.modal.inp = null; autosaveDue = true; render(); break; }
@@ -508,6 +542,9 @@ document.addEventListener('click', async e => {
     case 'shire': { const r = hireScout(+v); toast(r.msg); refreshScoutEst(); break; }
     case 'sfire': { const r = fireScout(+v); toast(r.msg); render(); break; }
     case 'waive': { const r = waive(+v); toast(r.msg); break; }
+    case 'waivem': UI.modal = { t: 'waive', v: +v }; render(); break;
+    case 'wdo': { const r = waive(+v, k); toast(r.msg); if (r.ok) UI.modal = null; autosaveDue = true; render(); break; }
+    case 'bostart': { const r = startBuyoutTalk(+v); if (!r.ok) { toast(r.msg); break; } UI.modal = { t: 'talk', cid: r.c.id, f: {} }; render(); break; }
     case 'sign': { const r = signFA(+v); toast(r.msg); break; }
     case 'twsign': { const r = twSign(me(), +v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'twconv': { const r = twConvert(me(), +v); toast(r.msg); autosaveDue = true; render(); break; }
