@@ -113,6 +113,7 @@ function makeFiller(t, ovr) {
 // ── 성장·계약가치 ──
 const driftExp = a => a <= 22 ? 2.2 : a <= 25 ? 1.0 : a <= 29 ? -.3 : a <= 31 ? -1.4 : a <= 34 ? -2.5 : -4.0;
 function grow(p, rb = 0) {
+  if (p.motiv && p.motiv.n > 0) { rb += p.motiv.v * .035; p.motiv.n--; }   /* 슬라이드 반발 심리(press.js): 첫 두 오프시즌 성장에 소폭 가산 */
   if (p.slRb) { rb += p.slRb; p.slRb = 0; }   // 서머리그 성장 보너스 (summer.js, 1회)
   const a = p.age; let step;
   if (a <= 26) step = (p.peak - p.ovr) / Math.max(1, 27 - a) + gauss(0, 1.0);

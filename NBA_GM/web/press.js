@@ -24,6 +24,7 @@ function pressHead(k, e, p) {
 /* 지명 직후 호출(scouting.js draftNote, e.bb 설정 뒤). 우리 지명이면 즉시 반응도 처리 */
 function pressPick(e, p) {
   if (!e || !e.bb || (e.n > 30 && e.t !== G.user)) return; const df = e.bb - e.n, gr = pressGreenOf(p), dh = gr === 'none' && e.n <= 10; let k = pressKind(df); e.press = { k: k, df: df, gr: gr, dh: dh };
+  const mv = k === 'slide' && gr === 'in' ? 10 : 0, mv2 = df <= -8 ? 15 : 0; if (Math.max(mv, mv2)) p.motiv = { v: Math.max(mv, mv2), n: 2 };
   if (e.t !== G.user) return;
   const M = G.metrics, r = hrand('pressfx', G.year, e.n, p.id); let mood = 0, fan = 0, media = 0, line;
   if (k === 'slide') { mood = df <= -8 ? -(15 + Math.round(r * 10)) : -(5 + Math.round(r * 5)); fan = 2; line = `${p.name}: "예상보다 늦게 불렸지만, 입증해 보이겠다."`; }
@@ -38,7 +39,7 @@ function pressPick(e, p) {
   if (ready) { M.fan = Math.max(0, Math.min(100, M.fan + 1)); p.draftPress.ready = 1; }
   const head = k ? pressHead(k, e, p) : `${ABBR[e.t]}의 ${e.n}순위 지명 ${p.name} — 무난하다는 평가`;
   const fanTxt = k === 'slide' ? '팬들은 "순번 대비 횡재"라는 반응입니다.' : k === 'surp' ? '팬 반응은 기대 반, 우려 반입니다.' : k === 'over' ? '일부 팬과 매체는 의문을 제기합니다. 증명은 코트에서 해야 합니다.' : '팬 반응은 차분합니다.';
-  addMsg({ from: '홍보팀', title: `지명 언론 반응: ${p.name} (${e.n}순위)`, data: { pid: p.id }, body: `${head}\n공개 빅보드는 ${e.bb}위였습니다(지명 직전 기준). ${fanTxt}\n${grLine ? grLine + '\n' : ''}${ready ? `즉시 전력감: 컨텐더인 우리 팀에서 곧바로 로테이션 경쟁이 가능하다는 평가입니다(우리 스카우트 추정 기준, 오차 있음).\n` : ''}${line}\n언론 평가는 외부 여론일 뿐이며, 실제 성장은 몇 시즌 뒤에 드러납니다.` });
+  addMsg({ from: '홍보팀', title: `지명 언론 반응: ${p.name} (${e.n}순위)`, data: { pid: p.id }, body: `${head}\n공개 빅보드는 ${e.bb}위였습니다(지명 직전 기준). ${fanTxt}\n${grLine ? grLine + '\n' : ''}${ready ? `즉시 전력감: 컨텐더인 우리 팀에서 곧바로 로테이션 경쟁이 가능하다는 평가입니다(우리 스카우트 추정 기준, 오차 있음).\n` : ''}${p.motiv ? `${p.name}는 늦은 순번에 자극받아 "반발 심리"를 보이고 있습니다.\n` : ''}${line}\n언론 평가는 외부 여론일 뿐이며, 실제 성장은 몇 시즌 뒤에 드러납니다.` });
 }
 /* 우리 지명 해명 기자회견 질문(game.js interviewQs가 위임). 근거 답변은 실제로 모은 스카우트 보고서가 있을 때만 통한다 */
 function pressQs(m) {
