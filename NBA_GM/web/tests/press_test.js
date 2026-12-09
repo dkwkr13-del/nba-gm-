@@ -39,6 +39,16 @@ const { chromium } = require('playwright'); const path = require('path');
       const real = curReports; curReports = () => [1, 2, 3]; const hi = interviewQs('draft', im)[0][1][0][2]; curReports = () => []; const lo = interviewQs('draft', im)[0][1][0][2]; curReports = real;
       UI.modal = { t: 'int', m: im, q: 0, effs: [] }; const html = interviewModal(im); const med0 = G.metrics.media; resolve(im.id, 'skip'); const dm = G.metrics.media - med0;
       ok('P9', nOther === 0 && !!im && im.crit && qs.length === 2 && qs[0][1].length === 4 && hi.m > lo.m && hi.o > lo.o && lo.m < 0 && /지명한 이유/.test(html) && /빅보드는 \d+위/.test(html) && dm === -1, `기자회견 요청 ${!!im}(핵심 ${im && im.crit}), 슬라이드·서프라이즈 요청 ${nOther}건, 근거 답변 보고서 있음 m${hi.m}/없음 m${lo.m}, 불참 논조 ${dm}`); }
+    // P10 그린룸·즉시 전력: 상위 20명 초청(일부 자택), 옛 저장에도 지연 생성, 지명 메시지 연출 문구, 초청 밖 상위 지명은 깜짝 지명, 컨텐더의 즉시 전력감
+    { const d = G.draft; delete d.green; const g = pressGreen(), g2 = JSON.stringify(g); delete d.green; const same = JSON.stringify(pressGreen()) === g2;
+      const inn = d.cls.slice(0, 20).filter(p => pressGreenOf(p) === 'in'), out = d.cls.slice(0, 20).filter(p => pressGreenOf(p) === 'out'), none = d.cls.slice(20).every(p => pressGreenOf(p) === 'none');
+      const mkP = (cls, n) => { const q = G.teams[me()][2]; const e = { n, t: me(), bb: cls, id: q.id, name: q.name }; const before = G.inbox.length; return { q, e, get m() { return G.inbox.slice(0, G.inbox.length - before + 0)[0]; }, run() { const b = G.inbox.length; pressPick(e, q); return G.inbox.find(m => /^지명 언론 반응/.test(m.title)); } }; };
+      const pIn = d.cls[0], pOut = out[0] || d.cls[19], pNo = d.cls[30];
+      const call = (pl, n) => { const bb = d.cls.indexOf(pl) + 1; const e = { n, t: me(), bb, id: pl.id, name: pl.name }; G.inbox = G.inbox.filter(m => !/^지명 언론 반응/.test(m.title)); const keep = G.teams[me()].slice(); G.teams[me()].push(pl); pressPick(e, pl); G.teams[me()] = keep; return { e, msg: G.inbox.find(m => /^지명 언론 반응/.test(m.title)) }; };
+      const a = call(pIn, 3), b = call(pOut, 15), c = call(pNo, 6);
+      ok('P10', g.in.length + g.out.length === 20 && same && none && inn.length >= 10 && /그린룸/.test(a.msg.body) && /자택에서 전화로/.test(b.msg.body) && c.e.press.dh && /깜짝 지명/.test(c.msg.body) && a.e.press.gr === 'in' && b.e.press.gr === 'out', `그린룸 ${inn.length}명 초청·${out.length}명 자택, 지연 생성 재현 ${same}, 깜짝 지명 ${c.e.press.dh}`); }
+    { const rE = ratingEst; ratingEst = t => t === me() ? 999 : rE(t); const top = true; const d = G.draft, pl = d.cls[5]; const keep = G.teams[me()].slice(), est0 = pl.est; pl.est = 99; G.teams[me()].push(pl); G.inbox = []; pressPick({ n: 6, t: me(), bb: 6, id: pl.id, name: pl.name }, pl); const msg = G.inbox.find(m => /^지명 언론 반응/.test(m.title)); G.teams[me()] = keep; pl.est = est0; ratingEst = rE;
+      ok('P11', !top || (/즉시 전력감/.test(msg.body) && pl.draftPress.ready === 1), top ? '컨텐더(전력 순위 8위 안)이고 로테이션 8번째보다 강한 신인 → 즉시 전력감 문구·표지' : '이 시드의 우리 팀은 컨텐더가 아님(문구 없음이 정상)'); }
     return out;
   });
   for (const [id, c, n] of R) console.log(c ? 'PASS' : 'FAIL', id, n); console.log('page errors:', errs.length ? errs.join(' | ') : 'none'); console.log(R.filter(x => x[1]).length + '/' + R.length); await b.close();

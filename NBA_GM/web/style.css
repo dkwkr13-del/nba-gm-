@@ -189,3 +189,18 @@ select,input[type=text],input[type=number]{max-width:100%}select[data-a=tteam]{w
   select,input[type=text],input[type=number]{min-height:38px}.ibtn{min-width:38px;min-height:38px}
   .sub button{min-height:38px}tr.clk td{padding-top:calc(var(--row-y) + 2px);padding-bottom:calc(var(--row-y) + 2px)}
 }
+
+/* 선수 표 카드형(좁은 화면): 이름 한 줄 + 수치 한 줄, 정렬은 선택 칸으로 */
+.ptsort{display:none;margin:0 0 var(--s2)}
+@media (max-width:600px){
+  .ptsort{display:block}.ptsort select{width:100%}
+  table.mrows,table.mrows tbody{display:block;width:100%}
+  table.mrows tr{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;padding:8px 4px;border-bottom:1px solid var(--line2)}
+  table.mrows tr:first-child:has(th){display:none}
+  table.mrows td{padding:0!important;border:0!important;min-width:0}
+  table.mrows td.nm{flex:1 0 calc(100% - 44px);font-size:var(--fs-md)}
+  table[data-table].mrows td.nm{flex-basis:100%}
+  table.mrows td[data-l]::before{content:attr(data-l);color:var(--tx3);font-size:var(--fs-xs);margin-right:4px}
+  table.mrows td:last-child{margin-left:auto}
+  table.mrows td.hm{display:none}
+}

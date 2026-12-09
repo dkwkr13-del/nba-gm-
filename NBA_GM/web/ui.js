@@ -35,7 +35,8 @@ function ptable(id, list, extra = () => '', o = {}) {
   let L = list.slice(); if (col) L.sort((a, b) => { const x = col[3](a), y = col[3](b); return (typeof x === 'string' ? x.localeCompare(y, 'ko') : x - y) * (st.dir === 'desc' ? -1 : 1); });
   const th = PT_COLS.map(([k, l, c]) => { if (!k) return `<th class="${c}">${l}</th>`; const on = st && st.k === k;
     return `<th class="${[c, on && st.dir].filter(Boolean).join(' ')}" data-sort data-a="sort" data-v="${id}" data-k="${k}" tabindex="0" aria-sort="${on ? (st.dir === 'asc' ? 'ascending' : 'descending') : 'none'}">${l}</th>`; }).join('');
-  return `<div class="scroll"><table data-table="${id}"><tr>${th}${o.head != null ? o.head : '<th></th>'}</tr>${L.map(p => pRow(p, extra(p))).join('')}</table></div>`;
+  const msort = `<div class="ptsort"><select data-a="ptsort" data-v="${id}" aria-label="정렬">${[['', '기본 순서']].concat(PT_COLS.filter(c => c[0] && c[3]).map(c => [c[0], c[1] + (c[0] === 'name' || c[0] === 'pos' || c[0] === 'arch' ? ' 순' : ' 높은 순')])).map(([k, l]) => `<option value="${k}" ${(st ? st.k : '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`;
+  return `${msort}<div class="scroll"><table class="mrows" data-table="${id}"><tr>${th}${o.head != null ? o.head : '<th></th>'}</tr>${L.map(p => pRow(p, extra(p))).join('')}</table></div>`;
 }
 function sortClick(id, k) {
   UI.sort = UI.sort || {}; const s = UI.sort[id];
