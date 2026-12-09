@@ -37,7 +37,7 @@ function regMult(reg) { if (!G || !G.scouts) return 1; let s = 0; for (const c o
 const scoutSal = g => Math.round((.35 + .3 * g) * 100) / 100;
 function newScout(grade) { const g = grade || (wpick([1, 2, 3, 4, 5], [.25, .3, .25, .15, .05])); return { id: ++G.iid + 100000, name: mkName(), grade: g, sal: scoutSal(g), years: 1 + Math.floor(rnd() * 3), reg: null }; }
 function genScoutPool() { G.scoutPool = [...Array(6)].map(() => newScout()); }
-function ensureScouts() { if (G.scouts) return; G.scouts = [newScout(3), newScout(2), newScout(2)]; G.scouts[0].reg = '대학'; G.scouts[1].reg = '유럽'; G.scouts[2].reg = '대학'; genScoutPool(); }
+function ensureScouts() { if (G.scouts) { if (typeof ensureScoutTraits === 'function') ensureScoutTraits(); return; } G.scouts = [newScout(3), newScout(2), newScout(2)]; G.scouts[0].reg = '대학'; G.scouts[1].reg = '유럽'; G.scouts[2].reg = '대학'; genScoutPool(); if (typeof ensureScoutTraits === 'function') ensureScoutTraits(); }
 const scoutCost = () => G.scouts.reduce((a, c) => a + c.sal, 0);
 function refreshScoutEst() { const cls = G.draft && G.phase === 'draft' ? G.draft.cls : G.scout; if (cls) refineScout(cls, G.scoutT || 1); }
 function hireScout(id) { const c = G.scoutPool.find(x => x.id === id); if (!c) return { ok: false, msg: '후보가 없습니다.' };
@@ -49,9 +49,9 @@ function assignScout(id, reg) { const c = G.scouts.find(x => x.id === id); if (!
 const uncoveredRegions = () => REGIONS.filter(r => !G.scouts.some(c => c.reg === r));
 function scoutRegionStats() { const cls = (G.draft && G.phase === 'draft' ? G.draft.cls : G.scout) || []; return REGIONS.map(r => { const L = cls.filter(p => !p.drafted && regOf(p) === r), top = L.filter(p => p.board <= 40 || cls.indexOf(p) < 40); const err = L.length ? L.reduce((a, p) => a + p.sig * .6 * p.m, 0) / L.length : 0; return { r, n: L.length, top: top.length, err, sc: G.scouts.filter(c => c.reg === r) }; }); }
 function scoutOffseason() {   // 계약 만료 처리 + 후보 풀 갱신
-  for (const c of G.scouts) c.years--; const ex = G.scouts.filter(c => c.years <= 0);
+  if (typeof scoutSeason === 'function') scoutSeason(); for (const c of G.scouts) c.years--; const ex = G.scouts.filter(c => c.years <= 0);
   for (const c of ex) addMsg({ from: '스카우트팀', type: 'scout_ren', title: `스카우트 ${c.name} 계약 만료`, body: `${c.name}(등급 ${c.grade}, ${c.reg || '미배치'})의 계약이 끝났습니다. 연봉 $${c.sal}M으로 2년 재계약하시겠습니까?`, opts: [{ k: 'renew', l: '재계약' }, { k: 'go', l: '놓아준다' }], def: 'renew', data: { sid: c.id } });
-  genScoutPool(); }
+  genScoutPool(); if (typeof ensureScoutTraits === 'function') ensureScoutTraits(); }
 function scoutAlert() { const u = uncoveredRegions(); if (u.length) addMsg({ from: '스카우트팀', title: '스카우트 빈자리: 담당 없는 지역', body: `담당 스카우트가 없는 지역: ${u.join(', ')}.\n미담당 지역 후보는 추정 오차가 25% 커집니다. 스카우트 > 스카우트팀에서 배치·영입하세요. (정원 ${SCOUT_MAX}명 · 예산 $${SCOUT_BUDGET}M)` }); }
 
 // ── 목표/지표 ──
@@ -118,7 +118,7 @@ function draftUserPick(id) {
 }
 function draftRecommend() { const rem = G.draft.cls.filter(x => !x.drafted); return rem.slice().sort((a, b) => (.5 * b.estCeil + .5 * b.est) - (.5 * a.estCeil + .5 * a.est))[0]; }
 function draftFinish() {
-  draftEnd(); offseasonRest(); G.year++; G.phase = 'off'; G.t = 0; G.draft.done = true;
+  if (typeof scoutPurge === 'function') scoutPurge(); draftEnd(); offseasonRest(); G.year++; G.phase = 'off'; G.t = 0; G.draft.done = true;
   const rk = G.teams[me()].filter(p => p.draftYear === G.year - 1 && p.pick);
   addMsg({ from: '운영팀', title: '드래프트 종료 · 오프시즌 시작', body: `우리 팀 신인: ${rk.map(p => `${p.name}(${p.pick}순위)`).join(', ') || '없음'}\n재계약 대기 선수: ${G.pending.map(p => p.name).join(', ') || '없음'}\n7월 FA 시장이 열렸습니다. 영입·계약 화면에서 FA를 살펴보세요.` });
 }
@@ -167,7 +167,7 @@ function tradeProposal() {
 }
 
 // ── 진행 ──
-function stepOne() { const r = stepCore(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); return r; }
+function stepOne() { const r = stepCore(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); return r; }
 function stepCore() {
   if (G.over) return false; const ph = G.phase; G.clock = (G.clock || 0) + 1;
   if (ph === 'pre') { G.t++; genEvents(); if (G.t >= 22) startReg(); return true; }
