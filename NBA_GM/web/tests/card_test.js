@@ -23,6 +23,10 @@ const { chromium } = require('playwright'); const path = require('path'); const 
     ok('C3', r.p === 'trade' && r.t === T && !r.m, `이동 ${r.p}, 상대 ${r.t}, 모달 ${JSON.stringify(r.m)}`); }
   // C4 인라인 margin-top 제거(유틸 클래스)
   { const src = fs.readFileSync(path.resolve(__dirname, '../app.js'), 'utf8'); const n = (src.match(/style="margin-top:\d+px"/g) || []).length; ok('C4', n <= 3, `app.js 남은 인라인 margin-top ${n}건`); }
+  // C6 3단계: 빈 상태는 .scrow.empty, 게이지는 meter 컴포넌트 하나, 복합 인라인 스타일 정리
+  { const src = fs.readFileSync(path.resolve(__dirname, '../app.js'), 'utf8'); const st = (src.match(/style="[^"$]*"/g) || []).length; const gauge = /function gauge\(/.test(src);
+    await R(() => { go('league'); }); const emp = await pg.$$eval('.scrow.empty', e => e.length); const gl = await R(() => { go('owner'); return document.querySelectorAll('.gauge').length; });
+    ok('C6', st <= 4 && !gauge && emp >= 1 && gl >= 3, `app.js 고정값 인라인 style ${st}건, 중복 gauge 함수 ${gauge}, 리그 빈 상태 ${emp}개, 구단주 화면 meter ${gl}개`); }
   ok('C5', errs.length === 0, `페이지 오류 ${errs.length}건 ${errs.slice(0, 2).join(' | ')}`);
   for (const [id, c, n] of out) console.log(c ? 'PASS' : 'FAIL', id, n); console.log(out.filter(x => x[1]).length + '/' + out.length); await b.close();
 })();
