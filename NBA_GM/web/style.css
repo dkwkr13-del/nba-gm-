@@ -177,3 +177,4 @@ tr.clk:focus-visible{outline-offset:-2px}
 .pcard-h{display:flex;gap:var(--s3);align-items:center;margin-bottom:var(--s3)}.pcard-h h2{margin:0}.fs-16{font-size:16px}
 .card.flat{background:var(--panel2,transparent);box-shadow:none;margin:0}.ovf{max-height:320px;overflow:auto}
 tr.cut td{border-bottom:2px dashed var(--line)}
+.oa{overflow:auto}.mb-12{margin-bottom:12px!important}.tc{text-align:center}.span-all{grid-column:1/-1}.my-8{margin:8px 0!important}.my-10{margin:10px 0!important}.gold{color:var(--gold)}

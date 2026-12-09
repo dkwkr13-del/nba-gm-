@@ -1,0 +1,38 @@
+// 드래프트 언론 반응 테스트 (press.js): 분류 기준·우리 지명 반응(기분·팬·언론)·종료 총평 등급·숨은 값 비노출·재현성·저장 왕복·선수 카드 표시
+// 실행: node NBA_GM/web/tests/press_test.js   (먼저 python3 NBA_GM/web/build.py)
+const { chromium } = require('playwright'); const path = require('path');
+(async () => {
+  const b = await chromium.launch(), pg = await b.newPage(); const errs = []; pg.on('pageerror', e => errs.push(e.message));
+  await pg.goto('file://' + path.resolve(__dirname, '../nba_gm.html'));
+  const R = await pg.evaluate(() => {
+    const out = [], ok = (id, c, n) => out.push([id, !!c, n || '']);
+    ok('P1', pressKind(12) === 'over' && pressKind(10) === 'over' && pressKind(9) === 'surp' && pressKind(5) === 'surp' && pressKind(4) === null && pressKind(-4) === null && pressKind(-5) === 'slide' && pressKind(-20) === 'slide', '기준: ≥10 오버드래프트, 5~9 서프라이즈, ≤-5 슬라이드, 그 사이 없음');
+    previewLeague(7, 'real'); startGame(4, 7); G.easy = true; let n = 0; while (G.phase !== 'draft' && n++ < 400) stepOne();
+    const me0 = me(); if (!G.draft.seq.slice(0, 30).includes(me0)) G.draft.seq[11] = me0;
+    const snap = JSON.stringify(G), rs = RNG.s;
+    const run = () => { const d = G.draft; while (d.i < 60) { if (d.seq[d.i] === me()) { draftUserPick(d.cls.find(x => !x.drafted).id); } else aiPickAt(d.i); } const msgs = G.inbox.filter(m => /언론/.test(m.title)).map(m => m.title + '|' + m.body); const prs = d.log.filter(e => e.t !== me()).map(e => e.press ? e.press.k + ':' + e.press.df : '-'); draftFinish(); return { msgs: G.inbox.filter(m => /언론/.test(m.title)).map(m => m.title + '|' + m.body), prs, d0: msgs }; };
+    const mood0 = G.teams[me0].map(p => p.mood).join(); const fan0 = G.metrics.fan, med0 = G.metrics.media;
+    const A = run(); const mine = G.inbox.filter(m => /^지명 언론 반응/.test(m.title)), roundup = G.inbox.find(m => /드래프트 언론 총평/.test(m.title));
+    const rk = G.teams[me()].filter(p => p.draftPress);
+    // P2 우리 지명 반응
+    ok('P2', mine.length >= 1 && rk.length >= 1 && rk.every(p => p.mood >= 0 && p.mood <= 100) && Math.abs(G.metrics.fan - fan0) <= 12 && G.metrics.media >= 0 && /공개 빅보드는 \d+위/.test(mine[0].body) && mine[0].data && mine[0].data.pid, `우리 지명 반응 ${mine.length}건, 지명 기록 ${rk.map(p => p.draftPress.n + '순위 BB' + p.draftPress.bb + ' ' + (p.draftPress.k || '무난')).join(', ')}, 팬 ${fan0}→${G.metrics.fan}`);
+    // P3 총평
+    const d = G.draft, gk = Object.keys(d.pressG || {});
+    ok('P3', !!roundup && gk.length >= 20 && gk.every(t => ['A', 'B+', 'B', 'C', 'D'].includes(d.pressG[t])) && /우리 구단: (A|B\+|B|C|D) /.test(roundup.body) && /높은 평가/.test(roundup.body) && /외부 여론|겉보기/.test(roundup.body), `등급 ${gk.length}개 구단, 분포 ${['A', 'B+', 'B', 'C', 'D'].map(g => g + ':' + gk.filter(t => d.pressG[t] === g).length).join(' ')}`);
+    // P4 숨은 값 비노출 + 사용자 스카우트 평가가 바뀌어도 언론 결과 동일(공개 빅보드만 사용)
+    const all = A.msgs.join('\n'); const hidden = !/잠재|estCeil|realOvr|hidden|추정 OVR/.test(all);
+    G = JSON.parse(snap); RNG.s = rs; for (const p of G.draft.cls) { p.est = 40 + (p.id % 50); p.estCeil = 99 - (p.id % 40); } const B = run();
+    ok('P4', hidden && JSON.stringify(A.prs) === JSON.stringify(B.prs), `언론 문구에 숨은 값 없음 ${hidden}, 스카우트 평가를 바꿔도 AI 구단 지명의 언론 분류 동일 ${JSON.stringify(A.prs) === JSON.stringify(B.prs)}`);
+    // P5 재현성 + P6 저장 왕복
+    G = JSON.parse(snap); RNG.s = rs; const C = run(); ok('P5', JSON.stringify(A.msgs) === JSON.stringify(C.msgs), '같은 시점 재실행 → 언론 메시지 동일');
+    const rt = JSON.parse(JSON.stringify(G)); ok('P6', G.teams[me()].filter(p => p.draftPress).every(p => { const q = rt.teams[me()].find(x => x.id === p.id); return q && q.draftPress && q.draftPress.n === p.draftPress.n; }) && !!rt.draft.pressG, '저장·불러오기 왕복 후 지명 당시 언론 평가·등급 보존');
+    // P7 선수 카드 표시
+    const p = G.teams[me()].find(x => x.draftPress); UI.modal = { t: 'player', v: p.id }; const html = playerModal(p.id); ok('P7', /지명 당시 언론 평가: \d+순위 · 공개 빅보드 \d+위/.test(html), '선수 카드에 지명 당시 언론 평가 한 줄');
+    // P8 우리 지명 효과(분류별): 서프라이즈·오버는 기분↑, 슬라이드는 기분↓(심각하면 더 크게), 팬·언론은 소폭만
+    { const mk = df => { const q = G.teams[me()][0], e = { n: 12, t: me(), bb: 12 + df, id: q.id, name: q.name }; q.mood = 60; const f0 = G.metrics.fan, m0 = G.metrics.media, n0 = G.inbox.length; pressPick(e, q); return { k: e.press.k, dm: q.mood - 60, df: G.metrics.fan - f0, dmed: G.metrics.media - m0, msg: G.inbox.length - n0 }; };
+      const s = mk(7), o = mk(14), l = mk(-6), L = mk(-10), z = mk(2);
+      ok('P8', s.k === 'surp' && s.dm >= 10 && s.dm <= 20 && o.k === 'over' && o.dm >= 10 && o.df < 0 && l.k === 'slide' && l.dm <= -5 && l.dm >= -10 && L.dm <= -15 && L.dm >= -25 && l.df > 0 && z.k === null && z.dm === 0 && [s, o, l, L, z].every(x => x.msg === 1 && Math.abs(x.df) <= 3 && Math.abs(x.dmed) <= 1), `서프라이즈 기분 ${s.dm}, 오버 ${o.dm}(팬 ${o.df}), 슬라이드 ${l.dm}/심각 ${L.dm}(팬 +${l.df}), 무난 ${z.dm}`); }
+    return out;
+  });
+  for (const [id, c, n] of R) console.log(c ? 'PASS' : 'FAIL', id, n); console.log('page errors:', errs.length ? errs.join(' | ') : 'none'); console.log(R.filter(x => x[1]).length + '/' + R.length); await b.close();
+})();

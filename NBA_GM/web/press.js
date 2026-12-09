@@ -1,0 +1,45 @@
+'use strict';
+/* 드래프트 언론 반응 (룰: 드래프트_드래프트데이 1-2 슬라이드/서프라이즈, 5-3 팀 반응 이벤트, 6-1 지명 순위 반응)
+   - 기대치는 '공개 빅보드 순위'(외부 여론, 지명 직전 기준)만 쓴다. 숨은 실제 OVR·잠재·AI 평가값은 사용하지 않는다.
+   - 개별 지명: df = 공개 빅보드 순위 - 지명 순번. df ≥ 10 오버드래프트 논란, 5 ≤ df < 10 서프라이즈(대담한 픽), df ≤ -5 슬라이드(추락, 구단엔 횡재).
+   - 우리 지명: 홍보팀 언론 반응 메시지 + 선수 기분 보정(6-1, 표의 범위를 기분 0~100 척도로 축소 적용) + 팬 여론·언론 논조 소폭 변동.
+   - 드래프트 종료: 1라운드 구단별 언론 평가 등급(공개 빅보드 대비 지명 순번 평균) 총평 메시지. 실제 성과와 다를 수 있음을 명시.
+   게임 저장: e.press(지명 로그 항목), p.draftPress(우리 지명 선수), G.draft.pressG. 새 난수는 hash(hrand)만 사용. */
+const PRESS_K = { over: '오버드래프트 논란', surp: '서프라이즈 픽', slide: '슬라이드' };
+function pressKind(df) { return df >= 10 ? 'over' : df >= 5 ? 'surp' : df <= -5 ? 'slide' : null; }
+function pressHead(k, e, p) {
+  const T = TEAMS[e.t][1], N = p.name, v = Math.floor(hrand('press', G.year, e.n, k) * 3);
+  if (k === 'over') return [`"왜 이 픽에 이 선수?" ${T}의 ${e.n}순위 ${N} 지명에 의문`, `${T}, ${N}를 ${e.n}순위에 — 외부 평가보다 크게 앞선 선택`, `${N} ${e.n}순위 지명, ${T} 결정에 갑론을박`][v];
+  if (k === 'surp') return [`${T}의 대담한 픽 — ${N}의 잠재력은?`, `${T}가 ${e.n}순위로 ${N} 선택, 예상 밖 카드`, `깜짝 지명: ${T}, ${N}에게 ${e.n}순위를 걸었다`][v];
+  return [`${N}의 믿기 힘든 추락, ${e.n}순위에서 ${T} 품으로`, `${N}, ${e.n}순위까지 밀렸다 — ${T}는 웃는다`, `기다림 끝에 ${e.n}순위 ${N}, ${T} 유니폼`][v];
+}
+/* 지명 직후 호출(scouting.js draftNote, e.bb 설정 뒤). 우리 지명이면 즉시 반응도 처리 */
+function pressPick(e, p) {
+  if (!e || !e.bb || (e.n > 30 && e.t !== G.user)) return; const df = e.bb - e.n, k = pressKind(df); e.press = { k: k, df: df };
+  if (e.t !== G.user) return;
+  const M = G.metrics, r = hrand('pressfx', G.year, e.n, p.id); let mood = 0, fan = 0, media = 0, line;
+  if (k === 'slide') { mood = df <= -8 ? -(15 + Math.round(r * 10)) : -(5 + Math.round(r * 5)); fan = 2; line = `${p.name}: "예상보다 늦게 불렸지만, 입증해 보이겠다."`; }
+  else if (k === 'surp') { mood = 10 + Math.round(r * 10); fan = 1; line = `${p.name}: "기대보다 높은 순번이라 영광입니다. 기대에 보답하겠습니다."`; }
+  else if (k === 'over') { mood = 10 + Math.round(r * 10); fan = -2; media = -1; line = `${p.name}: "순번은 신경 쓰지 않습니다. 코트에서 보여 드리겠습니다."`; }
+  else line = `${p.name}: "구단의 선택에 감사합니다."`;
+  p.mood = Math.max(0, Math.min(100, (p.mood || 60) + mood)); M.fan = Math.max(0, Math.min(100, M.fan + fan)); M.media = Math.max(0, Math.min(100, M.media + media));
+  p.draftPress = { n: e.n, bb: e.bb, k: k, d: dateStr() };
+  const head = k ? pressHead(k, e, p) : `${ABBR[e.t]}의 ${e.n}순위 지명 ${p.name} — 무난하다는 평가`;
+  const fanTxt = k === 'slide' ? '팬들은 "순번 대비 횡재"라는 반응입니다.' : k === 'surp' ? '팬 반응은 기대 반, 우려 반입니다.' : k === 'over' ? '일부 팬과 매체는 의문을 제기합니다. 증명은 코트에서 해야 합니다.' : '팬 반응은 차분합니다.';
+  addMsg({ from: '홍보팀', title: `지명 언론 반응: ${p.name} (${e.n}순위)`, data: { pid: p.id }, body: `${head}\n공개 빅보드는 ${e.bb}위였습니다(지명 직전 기준). ${fanTxt}\n${line}\n언론 평가는 외부 여론일 뿐이며, 실제 성장은 몇 시즌 뒤에 드러납니다.` });
+}
+const pressGrade = s => s >= 4 ? 'A' : s >= 1.5 ? 'B+' : s >= -1.5 ? 'B' : s >= -4 ? 'C' : 'D';
+/* 드래프트 종료 직전 호출: 1라운드 구단별 언론 평가 총평 */
+function pressRoundup() {
+  const d = G.draft; if (!d || !d.log || G.user == null) return; const L = d.log.filter(e => e.n <= 30 && e.bb), by = {};
+  L.forEach(e => (by[e.t] = by[e.t] || []).push(e));
+  const gr = Object.keys(by).map(t => { const a = by[t], s = -a.reduce((x, e) => x + (e.bb - e.n), 0) / a.length; return { t: +t, s: s, g: pressGrade(s), n: a.length }; }).sort((a, b) => b.s - a.s || a.t - b.t);
+  if (!gr.length) return; d.pressG = {}; gr.forEach(x => d.pressG[x.t] = x.g);
+  const my = gr.find(x => x.t === me()), top = gr.slice(0, 3), low = gr.slice(-3).reverse(), fmt = x => `${ABBR[x.t]} ${x.g}`;
+  const pick = (k, f) => L.filter(e => e.press && e.press.k === k).sort(f)[0];
+  const sl = pick('slide', (a, b) => a.press.df - b.press.df), su = pick('surp', (a, b) => b.press.df - a.press.df), ov = pick('over', (a, b) => b.press.df - a.press.df);
+  const st = [];
+  [['slide', sl], ['surp', su], ['over', ov]].forEach(([k, e]) => { if (e) { const p = { name: e.name }; const h = pressHead(k, e, p); st.push(`· ${h} (빅보드 ${e.bb}위)`); say(`📰 ${h}`, 'news'); } });
+  addMsg({ from: '홍보팀', title: `${seasonLabel()} 드래프트 언론 총평`, body: `1라운드 지명 구단 ${gr.length}곳을 공개 빅보드 대비 지명 순번으로 평가한 외부 여론입니다.\n우리 구단: ${my ? my.g + ' (' + my.n + '명)' : '1라운드 지명 없음'}\n높은 평가: ${top.map(fmt).join(', ')}\n낮은 평가: ${low.map(fmt).join(', ')}\n${st.length ? '화제 스토리\n' + st.join('\n') + '\n' : ''}니즈·자체 스카우팅·재정 사정은 반영되지 않은 겉보기 평가입니다. 몇 년 뒤 결과와 다를 수 있습니다.` });
+}
+if (typeof module !== 'undefined') module.exports = { pressKind, pressGrade };
