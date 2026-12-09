@@ -88,7 +88,8 @@ const { chromium } = require('playwright'); const path = require('path');
   // R11 화면: 드래프트룸 안내·권리 제안 카드, 트레이드 화면에 '올해 N번'·'지명 권리'·드래프트 당일 표시, 숨은 값 없음 → 권리 제안 수락 버튼
   { const p2 = await b.newPage(); p2.on('pageerror', e => errs.push(e.message)); await p2.goto('file://' + path.resolve(__dirname, '../nba_gm.html'));
     await p2.click('[data-a=new][data-v=real]'); await p2.click('.tcard >> nth=12'); await p2.waitForSelector('.top');
-    const info = await p2.evaluate(() => { let n = 0; while (G.phase !== 'draft' && n++ < 800) stepOne(); const d = G.draft; draftStepAI(); draftUserPick(draftRecommend().id);
+    const info = await p2.evaluate(() => { let n = 0; while (G.phase !== 'draft' && n++ < 800) stepOne(); const d = G.draft; if (!d.seq.slice(d.i).includes(me())) { d.seq[d.i + 2] = me(); curPickSync(); }   /* 우리 지명권이 없는 리그면 한 장 배정(화면 확인용 fixture) */
+      draftStepAI(); draftUserPick(draftRecommend().id);
       if (!dtRightsOpen()) { const p = G.teams[me()].find(q => q.id === d.log[d.i - 1].id), B = (me() + 5) % 30, j = d.seq.findIndex((t, k) => k > d.i && t !== me());
         d.seq[j] = B; curPickSync(); d.dt.rtOff = { i: d.i - 1, pid: p.id, name: p.name, at: d.i, offs: [{ B, S: [j], K: [], txt: `올해 ${j + 1}번` }] }; }   /* 이 리그에서 전화가 안 오면 화면 확인용 제안을 직접 심는다 */
       go('market', 'draft'); return { B: dtRightsOpen().offs[0].B, pid: dtRightsOpen().pid, tradeT: (me() + 1) % 30 }; });
