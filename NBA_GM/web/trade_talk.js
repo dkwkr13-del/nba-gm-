@@ -47,6 +47,7 @@ function tradeLegal(uT, give, aT, get, gp = [], tp = []) {
   if (pu > ap2 || pa > ap2) return { ok: false, msg: '거래 후 2차 에이프런을 넘는 팀이 생겨 불가합니다.' };
   if (kg.length || kt.length) { const after = G.picks.map(k => kg.includes(k) ? Object.assign({}, k, { own: aT }) : kt.includes(k) ? Object.assign({}, k, { own: uT }) : k);
     for (const t of [uT, aT]) { const b = stepienGaps(t, G.picks), a = stepienGaps(t, after).filter(y => !b.includes(y)); if (a.length) return { ok: false, msg: `스텝이언 룰 위반(${ABBR[t]}): ${a[0]}·${a[0] + 1} 두 해 연속 1라운드 지명권이 없어집니다.` }; } }
+  if (typeof ownerGate === 'function' && (uT === me() || aT === me())) { const og = ownerGate(uT === me() ? pu - payroll(uT) : pa - payroll(aT)); if (!og.ok) return og; }
   return { ok: true, gv, gt, kg, kt, pu, pa, nU, nA, inU, outU };
 }
 // 상대 단장의 내부 평가 (숨은 값 — 화면 노출 금지)

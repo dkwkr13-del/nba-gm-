@@ -90,6 +90,7 @@ function requestObs(sid, pid) {
   if (!c) return { ok: false, msg: '그 스카우트가 없습니다.' }; if (!p) return { ok: false, msg: '지금은 파견할 수 없습니다(드래프트 기간이거나 대상이 없음).' };
   if (G.sreq.some(q => q.sid === sid)) return { ok: false, msg: `${c.name}은(는) 이미 다른 파견 중입니다.` };
   if ((c.trips || 0) >= TRIP_MAX) return { ok: false, msg: `${c.name}의 이번 시즌 파견 횟수(${TRIP_MAX}회)를 다 썼습니다.` };
+  if (typeof ownerTripCharge === 'function') { const tg = ownerTripCharge(); if (tg) return tg; }
   c.trips = (c.trips || 0) + 1; G.sreq.push({ sid, pid, due: (G.clock || 0) + TRIP_DAYS, d: dateStr() });
   return { ok: true, msg: `${c.name}을(를) ${p.name} 관찰에 파견 — 약 ${TRIP_DAYS}일 뒤 보고 (이번 시즌 ${c.trips}/${TRIP_MAX}회)` };
 }

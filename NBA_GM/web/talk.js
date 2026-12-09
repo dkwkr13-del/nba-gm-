@@ -68,6 +68,7 @@ function actionsFor(c) {
   if (c.st === 'closed') return [];
   if (c.st === 'tentative') return [{ k: 'confirm', l: '이 조건으로 확정' }, { k: 'cancel', l: '확정 보류 — 다시 이야기' }];
   if (c.topic === 'trade') return tradeActions(c);
+  if (c.topic === 'budget') return budgetActions(c);
   const A = [];
   if (c.topic === 'meeting') {
     if (!c.flags.why) A.push({ k: 'why', l: '왜 더 뛰어야 한다고 생각하나?' });
@@ -112,6 +113,7 @@ const INTENT_HELP = { trade: '이해할 수 있는 말: "[선수 이름] 추가/
 // ── 한 턴 진행: GM 발언 → 상대 반응 (상태 변경은 대화 객체 안에서만) ──
 function talkAct(cid, act) {
   const c = G.convs.find(x => x.id === cid); if (!c || c.st === 'closed') return { ok: false, msg: '끝난 대화입니다.' };
+  if (c.topic === 'budget') return budgetTurn(c, act);
   if (c.topic === 'trade') { c.round++; if (act.text != null) { say1(c, 'gm', act.text); const it = tradeIntent(c, act.text); if (it.k === 'unclear') { say1(c, 'them', hpick(['무슨 뜻인지 잘 모르겠네요. 구체적인 조건으로 말씀해 주시죠.', '음… 어떤 선수 이야기인지 정확히 말씀해 주시겠습니까?'], c.id, c.round)); say1(c, 'sys', INTENT_HELP.trade); return { ok: true }; } act = Object.assign(it, { said: true }); } return tradeTurn(c, act); }
   const p = findPlayer(c.pid); if (!p || p.team !== me()) { closeConv(c, 'void', '선수가 더 이상 우리 팀 소속이 아닙니다.'); return { ok: false, msg: '선수가 팀을 떠나 대화가 종료됐습니다.' }; }
   const pl = personOfPlayer(p); c.round++;
@@ -225,6 +227,7 @@ function convForMsg(m) { ensureTalk(); return G.convs.find(c => c.msg === m.id);
 function openTalk(m) {   // 소식함 메시지 → 대화 시작 또는 재개
   const old = convForMsg(m); if (old) return old;
   if (m.type === 'trade_prop') { const d = m.data; if (G.phase === 'reg' && G.flags.deadlinePassed) return null; if (d.give.concat(d.get).some(id => { const q = findPlayer(id); return !q || (q.team !== me() && q.team !== d.t); })) return null; return newTradeConv(d.t, d.give, d.get, m.id, true, d.gp || [], d.tp || []); }
+  if (m.type === 'budget') { const r = typeof startBudgetTalk === 'function' ? startBudgetTalk(m) : null; return r && r.ok ? r.c : null; }
   const p = findPlayer(m.data.pid); if (!p || p.team !== me()) return null;
   return newConv(m.type === 'ext' ? 'ext' : 'meeting', p, m.id);
 }

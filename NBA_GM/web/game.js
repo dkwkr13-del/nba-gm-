@@ -34,6 +34,7 @@ function resolveEffect(m, key, auto) {
 const REGIONS = ['고교·프렙', '대학', '유럽', '아시아·기타'], SCOUT_MAX = 4, SCOUT_BUDGET = 4.5;
 const regOf = p => p.overseas ? (p.id % 3 === 0 ? '아시아·기타' : '유럽') : (p.age <= 18 ? '고교·프렙' : '대학');
 function regMult(reg) { if (!G || !G.scouts) return 1; let s = 0; for (const c of G.scouts) if (c.reg === reg) s += c.grade; return s > 0 ? 1 / (1 + .16 * s) : 1.25; }
+const scoutBudget = () => (typeof ownerScout === 'function' && ownerScout()) || SCOUT_BUDGET;
 const scoutSal = g => Math.round((.35 + .3 * g) * 100) / 100;
 function newScout(grade) { const g = grade || (wpick([1, 2, 3, 4, 5], [.25, .3, .25, .15, .05])); return { id: ++G.iid + 100000, name: mkName(), grade: g, sal: scoutSal(g), years: 1 + Math.floor(rnd() * 3), reg: null }; }
 function genScoutPool() { G.scoutPool = [...Array(6)].map(() => newScout()); }
@@ -42,7 +43,8 @@ const scoutCost = () => G.scouts.reduce((a, c) => a + c.sal, 0);
 function refreshScoutEst() { const cls = G.draft && G.phase === 'draft' ? G.draft.cls : G.scout; if (cls) refineScout(cls, G.scoutT || 1); }
 function hireScout(id) { const c = G.scoutPool.find(x => x.id === id); if (!c) return { ok: false, msg: '후보가 없습니다.' };
   if (G.scouts.length >= SCOUT_MAX) return { ok: false, msg: `정원(${SCOUT_MAX}명)이 가득 찼습니다.` };
-  if (scoutCost() + c.sal > SCOUT_BUDGET + 1e-9) return { ok: false, msg: `스카우트 예산($${SCOUT_BUDGET}M)을 넘습니다.` };
+  const sb = scoutBudget(), tsp = typeof ownerTripSp === 'function' ? ownerTripSp() : 0;
+  if (scoutCost() + c.sal + tsp > sb + 1e-9) return { ok: false, msg: `스카우트 운영 예산(${fmt(sb)}, 인건비+파견비)을 넘습니다. 구단주 면담에서 증액을 요청할 수 있습니다.` };
   G.scoutPool = G.scoutPool.filter(x => x !== c); G.scouts.push(c); return { ok: true, msg: `${c.name} 영입 — 담당 지역을 배정하세요.` }; }
 function fireScout(id) { const c = G.scouts.find(x => x.id === id); if (!c) return { ok: false, msg: '' }; G.scouts = G.scouts.filter(x => x !== c); refreshScoutEst(); return { ok: true, msg: `${c.name} 계약 해지` }; }
 function assignScout(id, reg) { const c = G.scouts.find(x => x.id === id); if (!c) return; c.reg = reg || null; refreshScoutEst(); }
@@ -71,7 +73,7 @@ function evalSeason(res) {
 function previewLeague(seed, mode = 'real') { if (mode === 'real' && typeof newRealLeague === 'function') newRealLeague(seed, null); else newLeague(seed, null); G.phase = 'pre'; G.t = 0; return G; }
 function startGame(user, seed) {
   if (!G || G.user != null || G.inbox.length) newLeague(seed, user); G.user = user; G.phase = 'pre'; G.t = 0; setGoal();
-  ensureScouts(); refreshScoutEst(); if (typeof ensureTalk === 'function') ensureTalk(); if (typeof ensurePicks === 'function') ensurePicks(); if (typeof ensureTW === 'function') ensureTW(); const gs = G.goal;
+  ensureScouts(); refreshScoutEst(); if (typeof ensureTalk === 'function') ensureTalk(); if (typeof ensureOwner === 'function') ensureOwner(); if (typeof ensurePicks === 'function') ensurePicks(); if (typeof ensureTW === 'function') ensureTW(); const gs = G.goal;
   addMsg({ from: '구단주실', title: '구단주 서신', body: `GM님, 취임을 축하합니다. 이번 시즌 목표는 [${gs.txt}] 입니다. 구단주 신뢰가 20 아래로 떨어지면 자리를 지키기 어렵습니다.\n\n수익·팬 여론·성적, 어느 하나만 보지 말고 균형을 맞춰 주세요.`, kind: 'letter' });
   addMsg({ from: '비서 한소라', title: '취임을 축하드립니다', body: '홈 화면의 「이번 시즌 할 일」부터 확인해 주세요. 어렵다면 「쉬운 진행」을 켜 두시면 연봉·재계약·일상 결정은 제가 맡겠습니다. 큰 결정(연장 협상, 인터뷰)은 꼭 여쭙겠습니다.' });
   const tm = G.teams[me()].slice().sort((a, b) => b.est - a.est);
@@ -100,7 +102,7 @@ function finishSeason() {
   let round = -1, made = po.seeds.E.includes(me()) || po.seeds.W.includes(me()); if (made) { round = 0; for (const s of po.series) if (s.w === me()) round = Math.max(round, s.round + 1); }
   const champ = po.champ === me(); const aw = awards(); G.awardsLast = aw;
   const res = { year: G.year, label: seasonLabel(), W, L, po: made, round, champ, champTeam: po.champ, goal: G.goal.txt, goalWins: G.goal.wins, aw };
-  evalSeason(res); G.hist.push(res); G.champs.push({ y: seasonLabel(), t: po.champ });
+  evalSeason(res); if (typeof ownerEval === 'function') ownerEval(res); G.hist.push(res); G.champs.push({ y: seasonLabel(), t: po.champ });
   const wins = {}; for (let t = 0; t < 30; t++) wins[t] = S.rec[t][0];
   G.labelsLast = labelsAndHist(wins); G.rosterAtEnd = G.teams[me()].map(p => p.id);
   say(`🏆 ${seasonLabel()} 우승: ${teamName(po.champ)}`, 'hot');
@@ -123,7 +125,7 @@ function draftFinish() {
   addMsg({ from: '운영팀', title: '드래프트 종료 · 오프시즌 시작', body: `우리 팀 신인: ${rk.map(p => `${p.name}(${p.pick}순위)`).join(', ') || '없음'}\n재계약 대기 선수: ${G.pending.map(p => p.name).join(', ') || '없음'}\n7월 FA 시장이 열렸습니다. 영입·계약 화면에서 FA를 살펴보세요.` });
 }
 function startPre() {
-  G.phase = 'pre'; G.t = 0; G.scout = makeClass(G.year); refineScout(G.scout, 1); scoutOffseason(); scoutAlert(); setGoal(); G.flags = {}; G.S = null;
+  G.phase = 'pre'; G.t = 0; G.scout = makeClass(G.year); refineScout(G.scout, 1); scoutOffseason(); scoutAlert(); setGoal(); if (typeof ownerSeason === 'function') ownerSeason(); G.flags = {}; G.S = null;
   addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 목표`, body: `목표: ${G.goal.txt}` });
   addMsg({ from: '스카우트팀', title: '새 드래프트 클래스 1차 평가', body: `후보 ${G.scout.length}명 1차 평가 완료.` });
 }
@@ -199,12 +201,13 @@ function signFA(pid) {
   if (pay + p.sal <= cap) how = '캡 공간'; else if (p.sal <= P.MINSAL * 1.25 * price(G.year)) how = '베테랑 미니멈';
   else if (p.sal <= P.NTMLE * price(G.year) && pay < P.AP1 * price(G.year) && !G.mleUsed) { how = 'NT-MLE'; G.mleUsed = true; }
   if (!how) return { ok: false, msg: `연봉 ${fmt(p.sal)}: 캡 공간·미니멈·MLE 어느 것으로도 영입 불가 (페이롤 ${fmt(pay)} / 캡 ${fmt(cap)})` };
+  if (typeof ownerGate === 'function') { const og = ownerGate(p.sal); if (!og.ok) { if (how === 'NT-MLE') G.mleUsed = false; return og; } }
   G.fa.splice(G.fa.indexOf(p), 1); p.team = t; R.push(p); assignRoles(t); say(`FA 영입: ${p.name} (${how}, ${fmt(p.sal)}×${p.years}년)`, 'trade'); return { ok: true, msg: `${p.name} 영입 완료 (${how}, ${fmt(p.sal)} × ${p.years}년)` };
 }
 function waive(pid) { const t = me(), R = G.teams[t], p = R.find(q => q.id === pid); if (!p) return { ok: false, msg: '우리 팀 선수가 아닙니다.' }; if (R.length <= 13 && G.phase === 'reg') return { ok: false, msg: '시즌 중 로스터는 최소 13명입니다.' };
   R.splice(R.indexOf(p), 1); p.team = null; p.sal = 0; p.years = 0; G.fa.push(p); assignRoles(t); say(`방출: ${p.name}`); return { ok: true, msg: `${p.name} 방출` }; }
 function resign(pid) { const p = G.pending.find(q => q.id === pid), R = G.teams[me()]; if (!p) return { ok: false, msg: '대기 명단에 없습니다.' }; if (R.length >= 15) return { ok: false, msg: '로스터가 가득 찼습니다.' };
-  const bump = 1 + Math.max(0, (60 - (p.mood || 60))) * .004; p.sal *= bump; G.pending.splice(G.pending.indexOf(p), 1); p.team = me(); R.push(p); assignRoles(me()); return { ok: true, msg: `${p.name} 재계약 (${fmt(p.sal)} × ${p.years}년)` }; }
+  const bump = 1 + Math.max(0, (60 - (p.mood || 60))) * .004; if (typeof ownerGate === 'function') { const og = ownerGate(p.sal * bump); if (!og.ok) return og; } p.sal *= bump; G.pending.splice(G.pending.indexOf(p), 1); p.team = me(); R.push(p); assignRoles(me()); return { ok: true, msg: `${p.name} 재계약 (${fmt(p.sal)} × ${p.years}년)` }; }
 function extendOffer(pid, sal, yrs) {      // 연장 협상: 선수 요구(ask)와 비교
   const p = findPlayer(pid), o = G.extAsk && G.extAsk[pid] || (G.extAsk = G.extAsk || {}, G.extAsk[pid] = marketOffer(p, G.year + 1, 0)); const ask = o.sal * (1 + Math.max(0, 60 - p.mood) * .004);
   const need = ask * (yrs >= o.yrs ? .97 : yrs < 2 ? 1.04 : 1.0);
@@ -220,6 +223,7 @@ function tradeCheck(uT, give, aT, get) {
   if (pu > cap && inU > 1.25 * outU + .1 * price(G.year)) return { ok: false, msg: `급여 매칭 위반(우리 팀): 받는 연봉 ${fmt(inU)} > 보내는 ${fmt(outU)}×125%+$0.1M` };
   if (pa > cap && outU > 1.25 * inU + .1 * price(G.year)) return { ok: false, msg: `급여 매칭 위반(${ABBR[aT]}): 상대가 받는 연봉이 너무 큽니다.` };
   if (pu > ap2 || pa > ap2) return { ok: false, msg: '2차 에이프런을 넘는 트레이드는 불가합니다.' };
+  if (typeof ownerGate === 'function') { const og = ownerGate(pu - payroll(uT)); if (!og.ok) return og; }
   const tvIn = gt.reduce((a, p) => a + tvEst(p), 0), tvOut = gv.reduce((a, p) => a + tvEst(p), 0), aiGain = tvOut - tvIn, need = 3 + .05 * (Math.abs(tvIn) + Math.abs(tvOut));
   return { ok: aiGain >= need, aiGain, need, msg: aiGain >= need ? '상대 수락' : '상대 거절', gv, gt };
 }

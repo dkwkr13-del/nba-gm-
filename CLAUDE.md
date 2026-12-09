@@ -7,8 +7,8 @@
 - 개인용(비배포): 실제 구단 로고 사용(`NBA_GM/web/logos/`).
 
 ## 구조
-- `NBA_GM/sim/` Python 검증 시뮬, `NBA_GM/web/` 브라우저 게임(engine.js → realdata.js → real.js → game.js → picks.js → talk.js → trade_talk.js → market.js → twoway.js → scouting.js → logos.js → app.js, `python3 web/build.py`로 `nba_gm.html` 단일 파일 생성).
+- `NBA_GM/sim/` Python 검증 시뮬, `NBA_GM/web/` 브라우저 게임(engine.js → realdata.js → real.js → game.js → picks.js → talk.js → trade_talk.js → market.js → twoway.js → scouting.js → owner.js → logos.js → app.js, `python3 web/build.py`로 `nba_gm.html` 단일 파일 생성).
 - `NBA_GM/data/` 실제 로스터·기록 원본과 변환 도구.
 
 ## 현재 배치
-실제 로스터 리그(2026-27, B-Ref 2026-12-05) 도입 완료. N4 1단계(대화 엔진: 선수 면담·연장 협상, `web/talk.js`)·2단계(트레이드 협상실, `web/trade_talk.js`)·지명권 원장(`web/picks.js`, 보호·스왑·묶음·스텝이언, 트레이드 자산)·AI 트레이드 시장(`web/market.js`, AI 간 거래·데드라인 입찰·경쟁 제안·AI→사용자 제안, 지명권 가치표 보정)·투웨이(`web/twoway.js`, 50경기 한도·G리그 기록·성장·정식 전환·영입/방출·AI 슬롯 관리)·스카우트 전문분야·성향(`web/scouting.js`, 스카우트별 보고서·평가 엇갈림·추가 관찰 파견·지역 경력)·AI 구단 자체 드래프트 보드(스카우팅 투자 등급·팀 상황별 BPA/니즈·빅보드 괴리 REACH/STEAL) 완료. 테스트 `web/tests/*.js`(Playwright, 빌드 후 실행). 다음 후보: 구단주 예산 협상, 서머리그·미지명 신인 시장, 드래프트 픽 트레이드업/다운.
+실제 로스터 리그(2026-27, B-Ref 2026-12-05) 도입 완료. N4 1단계(대화 엔진: 선수 면담·연장 협상, `web/talk.js`)·2단계(트레이드 협상실, `web/trade_talk.js`)·지명권 원장(`web/picks.js`, 보호·스왑·묶음·스텝이언, 트레이드 자산)·AI 트레이드 시장(`web/market.js`, AI 간 거래·데드라인 입찰·경쟁 제안·AI→사용자 제안, 지명권 가치표 보정)·투웨이(`web/twoway.js`, 50경기 한도·G리그 기록·성장·정식 전환·영입/방출·AI 슬롯 관리)·스카우트 전문분야·성향(`web/scouting.js`, 스카우트별 보고서·평가 엇갈림·추가 관찰 파견·지역 경력)·AI 구단 자체 드래프트 보드(스카우팅 투자 등급·팀 상황별 BPA/니즈·빅보드 괴리 REACH/STEAL) 완료. 구단주 예산 협상(`web/owner.js`, 성향·페이롤 상한 게이트·면담 협상·근거 검증·성과 약속·택스 정산·스카우트 운영 예산) 완료. 테스트 `web/tests/*.js`(Playwright, 빌드 후 실행). 다음 후보: 서머리그·미지명 신인 시장, 드래프트 픽 트레이드업/다운.
