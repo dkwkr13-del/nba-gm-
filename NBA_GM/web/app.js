@@ -512,7 +512,7 @@ function tradeTalkModal(c, who, f, lab) {
 }
 function startTalk(m) { if (m && m.type === 'budget') { const r = startBudgetTalk(m); if (!r.ok) { toast(r.msg); return; } UI.modal = { t: 'talk', cid: r.c.id, f: {} }; render(); return; } const c = openTalk(m); if (!c) { toast('대화를 시작할 수 없습니다 (대상이 팀에 없거나 거래 불가 시기).'); return; } UI.modal = { t: 'talk', cid: c.id, f: {} }; render(); }
 function interviewModal(m) {
-  const qs = interviewQs(m.data.kind), st = UI.modal.q || 0; if (st >= qs.length) return `<div class="modal"><h2>인터뷰 종료</h2><div class="small muted">팬 여론·언론·구단주 신뢰가 반영되었습니다.</div><div class="row"><button class="btn p" data-a="close">확인</button></div></div>`;
+  const qs = interviewQs(m.data.kind, m), st = UI.modal.q || 0; if (st >= qs.length) return `<div class="modal"><h2>인터뷰 종료</h2><div class="small muted">팬 여론·언론·구단주 신뢰가 반영되었습니다.</div><div class="row"><button class="btn p" data-a="close">확인</button></div></div>`;
   const [q, ans] = qs[st]; return `<div class="modal"><div class="k">${esc(m.title)} · ${st + 1}/${qs.length}</div><h2>${q}</h2>${ans.map((a, i) => `<button class="ans" data-a="ans" data-v="${i}"><b>${a[0]}</b>${a[1]}</button>`).join('')}</div>`;
 }
 function confirmModal() { const c = critPending(); return `<div class="modal"><div class="k">진행 전 확인</div><h2>확인하지 않은 일이 있습니다</h2><ul>${c.map(m => `<li>${esc(m.title)}</li>`).join('')}</ul><div class="small muted">그대로 진행하면 기한이 지난 결정은 기본안으로 처리됩니다.</div><div class="row"><button class="btn" data-a="gotoinbox">확인하러 가기</button><button class="btn p" data-a="forceadv">그대로 진행</button></div></div>`; }
@@ -617,7 +617,7 @@ document.addEventListener('click', async e => {
       else if (k === 'ask') r = talkAct(c.id, { k, item: f.item || 'pay', amt: +f.amt }); else if (k === 'prom') r = talkAct(c.id, { k, wins: +f.wins });
       else if (k === 'promise') r = talkAct(c.id, { k, mpg: +f.mpg, games: +f.games }); else r = talkAct(c.id, { k, sal: +f.sal, yrs: +f.yrs });
       if (r && r.ok && k !== 'text') UI.modal.inp = null; autosaveDue = true; render(); break; }
-    case 'ans': { const m = UI.modal.m, qs = interviewQs(m.data.kind), a = qs[UI.modal.q][1][+v]; UI.modal.effs.push(a[2]); UI.modal.q++; if (UI.modal.q >= qs.length) { applyInterview(UI.modal.effs); m.st = 'done'; m.res = '인터뷰 참여 완료'; } render(); break; }
+    case 'ans': { const m = UI.modal.m, qs = interviewQs(m.data.kind, m), a = qs[UI.modal.q][1][+v]; UI.modal.effs.push(a[2]); UI.modal.q++; if (UI.modal.q >= qs.length) { applyInterview(UI.modal.effs); m.st = 'done'; m.res = '인터뷰 참여 완료'; } render(); break; }
     case 'extgo': { const m = G.inbox.find(x => x.id === +v), r = extendOffer(m.data.pid, +UI.modal.ext.sal, +UI.modal.ext.yrs); if (r.ok) { m.st = 'done'; m.res = '연장 합의: ' + r.msg; UI.modal = null; toast(r.msg); } else { UI.modal.msg = `<span class="bad">${r.msg}</span>`; } render(); break; }
     case 'shire': { const r = hireScout(+v); toast(r.msg); refreshScoutEst(); break; }
     case 'sfire': { const r = fireScout(+v); toast(r.msg); render(); break; }

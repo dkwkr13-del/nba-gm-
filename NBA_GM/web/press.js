@@ -24,9 +24,17 @@ function pressPick(e, p) {
   else line = `${p.name}: "구단의 선택에 감사합니다."`;
   p.mood = Math.max(0, Math.min(100, (p.mood || 60) + mood)); M.fan = Math.max(0, Math.min(100, M.fan + fan)); M.media = Math.max(0, Math.min(100, M.media + media));
   p.draftPress = { n: e.n, bb: e.bb, k: k, d: dateStr() };
+  if (k === 'over') addMsg({ from: '홍보팀', type: 'interview', crit: true, title: `[기자회견 요청] ${p.name} 지명 해명`, body: `${p.name}(${e.n}순위, 공개 빅보드 ${e.bb}위) 지명을 두고 매체들이 해명을 요구합니다. 응하지 않으면 논란이 길어질 수 있습니다.`, opts: [{ k: 'do', l: '기자회견 응하기' }, { k: 'skip', l: '응하지 않음 (언론 논조 소폭 하락)' }], def: 'skip', data: { kind: 'draft', pid: p.id, n: e.n, bb: e.bb } });
   const head = k ? pressHead(k, e, p) : `${ABBR[e.t]}의 ${e.n}순위 지명 ${p.name} — 무난하다는 평가`;
   const fanTxt = k === 'slide' ? '팬들은 "순번 대비 횡재"라는 반응입니다.' : k === 'surp' ? '팬 반응은 기대 반, 우려 반입니다.' : k === 'over' ? '일부 팬과 매체는 의문을 제기합니다. 증명은 코트에서 해야 합니다.' : '팬 반응은 차분합니다.';
   addMsg({ from: '홍보팀', title: `지명 언론 반응: ${p.name} (${e.n}순위)`, data: { pid: p.id }, body: `${head}\n공개 빅보드는 ${e.bb}위였습니다(지명 직전 기준). ${fanTxt}\n${line}\n언론 평가는 외부 여론일 뿐이며, 실제 성장은 몇 시즌 뒤에 드러납니다.` });
+}
+/* 우리 지명 해명 기자회견 질문(game.js interviewQs가 위임). 근거 답변은 실제로 모은 스카우트 보고서가 있을 때만 통한다 */
+function pressQs(m) {
+  const d = m.data, p = findPlayer(d.pid), N = p ? p.name : '선수', rep = p && typeof curReports === 'function' ? curReports(p).length : 0;
+  const evid = rep >= 2 ? { f: 1, m: 3, o: 2 } : rep === 1 ? { f: 0, m: 1, o: 1 } : { f: -1, m: -3, o: -1 };
+  return [[`${N}를 ${d.n}순위에 지명한 이유는? 외부 빅보드는 ${d.bb}위였습니다.`, [['스카우트 근거', '"우리 스카우트 보고서와 평가를 근거로 한 선택입니다."', evid], ['잠재력·적합성', '"잠재력과 우리 시스템과의 궁합을 봤습니다."', { f: 1, m: 2, o: 0 }], ['결과로 증명', '"순번 논쟁은 몇 시즌 뒤 결과가 답하게 하겠습니다."', { f: 0, m: 1, o: 2 }], ['답변 거부', '"구단 내부 판단이라 설명하지 않겠습니다."', { f: -2, m: -3, o: -1 }]]],
+    [`${N}에게 신인 시즌 기대는?`, [['즉시 경쟁', '"로테이션 경쟁에 바로 뛰어들 것입니다."', { f: 2, m: 1, o: 0 }], ['육성', '"시간을 주고 키우겠습니다."', { f: 0, m: 2, o: 1 }], ['말 아끼기', '"개인 기대치는 시즌 중에 말씀드리겠습니다."', { f: 0, m: -1, o: 1 }]]]];
 }
 const pressGrade = s => s >= 4 ? 'A' : s >= 1.5 ? 'B+' : s >= -1.5 ? 'B' : s >= -4 ? 'C' : 'D';
 /* 드래프트 종료 직전 호출: 1라운드 구단별 언론 평가 총평 */

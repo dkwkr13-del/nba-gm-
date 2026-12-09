@@ -31,7 +31,14 @@ const { chromium } = require('playwright'); const path = require('path');
     // P8 우리 지명 효과(분류별): 서프라이즈·오버는 기분↑, 슬라이드는 기분↓(심각하면 더 크게), 팬·언론은 소폭만
     { const mk = df => { const q = G.teams[me()][0], e = { n: 12, t: me(), bb: 12 + df, id: q.id, name: q.name }; q.mood = 60; const f0 = G.metrics.fan, m0 = G.metrics.media, n0 = G.inbox.length; pressPick(e, q); return { k: e.press.k, dm: q.mood - 60, df: G.metrics.fan - f0, dmed: G.metrics.media - m0, msg: G.inbox.length - n0 }; };
       const s = mk(7), o = mk(14), l = mk(-6), L = mk(-10), z = mk(2);
-      ok('P8', s.k === 'surp' && s.dm >= 10 && s.dm <= 20 && o.k === 'over' && o.dm >= 10 && o.df < 0 && l.k === 'slide' && l.dm <= -5 && l.dm >= -10 && L.dm <= -15 && L.dm >= -25 && l.df > 0 && z.k === null && z.dm === 0 && [s, o, l, L, z].every(x => x.msg === 1 && Math.abs(x.df) <= 3 && Math.abs(x.dmed) <= 1), `서프라이즈 기분 ${s.dm}, 오버 ${o.dm}(팬 ${o.df}), 슬라이드 ${l.dm}/심각 ${L.dm}(팬 +${l.df}), 무난 ${z.dm}`); }
+      ok('P8', s.k === 'surp' && s.dm >= 10 && s.dm <= 20 && o.k === 'over' && o.dm >= 10 && o.df < 0 && l.k === 'slide' && l.dm <= -5 && l.dm >= -10 && L.dm <= -15 && L.dm >= -25 && l.df > 0 && z.k === null && z.dm === 0 && [s, o, l, L, z].every(x => x.msg === (x.k === 'over' ? 2 : 1) && Math.abs(x.df) <= 3 && Math.abs(x.dmed) <= 1), `서프라이즈 기분 ${s.dm}, 오버 ${o.dm}(팬 ${o.df}), 슬라이드 ${l.dm}/심각 ${L.dm}(팬 +${l.df}), 무난 ${z.dm}`); }
+    // P9 해명 기자회견: 오버드래프트 우리 지명 → 인터뷰 요청(핵심), 질문 2개, 근거 답변은 보고서 수에 따라 효과가 다름, 거부/불참은 논조 하락, 슬라이드·서프라이즈엔 요청 없음
+    { const q = G.teams[me()][1], mkE = df => ({ n: 14, t: me(), bb: 14 + df, id: q.id, name: q.name }); G.easy = false;
+      const n0 = G.inbox.filter(m => m.type === 'interview').length; pressPick(mkE(4), q); pressPick(mkE(-8), q); const nOther = G.inbox.filter(m => m.type === 'interview').length - n0;
+      pressPick(mkE(14), q); const im = G.inbox.find(m => m.type === 'interview' && m.data.kind === 'draft'); const qs = interviewQs('draft', im);
+      const real = curReports; curReports = () => [1, 2, 3]; const hi = interviewQs('draft', im)[0][1][0][2]; curReports = () => []; const lo = interviewQs('draft', im)[0][1][0][2]; curReports = real;
+      UI.modal = { t: 'int', m: im, q: 0, effs: [] }; const html = interviewModal(im); const med0 = G.metrics.media; resolve(im.id, 'skip'); const dm = G.metrics.media - med0;
+      ok('P9', nOther === 0 && !!im && im.crit && qs.length === 2 && qs[0][1].length === 4 && hi.m > lo.m && hi.o > lo.o && lo.m < 0 && /지명한 이유/.test(html) && /빅보드는 \d+위/.test(html) && dm === -1, `기자회견 요청 ${!!im}(핵심 ${im && im.crit}), 슬라이드·서프라이즈 요청 ${nOther}건, 근거 답변 보고서 있음 m${hi.m}/없음 m${lo.m}, 불참 논조 ${dm}`); }
     return out;
   });
   for (const [id, c, n] of R) console.log(c ? 'PASS' : 'FAIL', id, n); console.log('page errors:', errs.length ? errs.join(' | ') : 'none'); console.log(R.filter(x => x[1]).length + '/' + R.length); await b.close();

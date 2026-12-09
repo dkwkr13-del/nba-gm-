@@ -181,6 +181,14 @@ tr.cut td{border-bottom:2px dashed var(--line)}
 .fx{display:flex}.fx-c{align-items:center}.fx-wrap{flex-wrap:wrap}.fx-around{justify-content:space-around}.g6{gap:6px}.g8{gap:8px}.g12{gap:12px}.g14{gap:14px}.g16{gap:16px}.fl1{flex:1}.minw260{min-width:260px}
 .fs-18{font-size:18px}.bignum{font-size:34px;font-weight:800}.btnfull{margin:4px 0!important;width:100%;text-align:left}.m0{margin:0!important}.ml-6{margin-left:6px}.mb-10{margin-bottom:10px!important}.my-6{margin:6px 0!important}.my-14{margin:14px 0!important}
 .m-2-8{margin:2px 0 8px!important}.m-2-12{margin:2px 0 12px!important}.m-12-4{margin:12px 0 4px!important}.m-12-2{margin:12px 0 2px!important}.hfull{height:100%}.mh620{max-height:620px}
+
+/* 좁은 화면·터치: 눌러야 하는 요소 최소 크기, 선택 칸이 카드를 넘지 않게 */
+select,input[type=text],input[type=number]{max-width:100%}select[data-a=tteam]{width:100%}
+@media (pointer:coarse),(max-width:900px){
+  .btn{min-height:36px}.btn.s{min-height:32px;padding-left:12px;padding-right:12px}.fchip{min-height:34px}
+  select,input[type=text],input[type=number]{min-height:38px}.ibtn{min-width:38px;min-height:38px}
+  .sub button{min-height:38px}tr.clk td{padding-top:calc(var(--row-y) + 2px);padding-bottom:calc(var(--row-y) + 2px)}
+}
 </style></head>
 <body><div id="app"></div><div id="modal"></div><div id="toast" role="status" aria-live="polite"></div>
 <script>'use strict';
@@ -663,7 +671,7 @@ function resolveEffect(m, key, auto) {
   else if (m.type === 'meeting' && p) { if (key === 'meet') p.mood = Math.min(100, p.mood + 12); else if (key === 'coach') { p.mood = Math.min(100, p.mood + 6); p.roleBoost = (p.roleBoost || 0) + .4; } else p.mood -= 14; }
   else if (m.type === 'ext' && p) { if (key === 'later') { p.mood -= 4; p.flag.includes('ext_later') || p.flag.push('ext_later'); } else if (key === 'cheap') { /* 협상은 모달에서 */ } }
   else if (m.type === 'trade_prop') { if (key === 'yes') { const r = typeof execTradeAB === 'function' && G.picks ? execTradeAB(me(), d.t, d.give, d.get, d.gp || [], d.tp || [], 'user') : executeTrade(me(), d.give, d.t, d.get, true); m.res = r.ok ? '수락 — 트레이드 성사' : '수락 시도 실패: ' + r.msg; } }
-  else if (m.type === 'interview') { /* 모달에서 이미 반영 */ }
+  else if (m.type === 'interview') { if (d.kind === 'draft' && key !== 'do') M.media = clampN(M.media - 1, 0, 100); /* 참여한 인터뷰는 모달에서 이미 반영 */ }
   else if (m.type === 'tw_exp' && typeof twExpDecide === 'function') twExpDecide(m, key);
   else if (m.type === 'camp_inj' && typeof campInjDecide === 'function') campInjDecide(m, key);
   else if (m.type === 'scout_ren') { const c = G.scouts.find(x => x.id === d.sid); if (c) { if (key === 'renew') { c.years = 2; } else { G.scouts = G.scouts.filter(x => x !== c); refreshScoutEst(); } } }
@@ -875,7 +883,8 @@ function executeTrade(uT, give, aT, get, quiet) {
   for (const p of r.gv) { G.teams[uT].splice(G.teams[uT].indexOf(p), 1); p.team = aT; G.teams[aT].push(p); } for (const p of r.gt) { G.teams[aT].splice(G.teams[aT].indexOf(p), 1); p.team = uT; G.teams[uT].push(p); }
   assignRoles(uT); assignRoles(aT); say(`트레이드: ${r.gv.map(p => p.name).join(', ') || '-'} ↔ ${r.gt.map(p => p.name).join(', ') || '-'} (${ABBR[aT]})`, 'trade'); return Object.assign(r, { msg: '트레이드 성사!' });
 }
-function interviewQs(kind) {
+function interviewQs(kind, m) {
+  if (kind === 'draft' && typeof pressQs === 'function') return pressQs(m);
   const Q = { preview: [['올 시즌 목표는 무엇입니까?', [['방향', '"우승권으로 끌어올리겠습니다."', { f: 4, m: 2, o: -1 }], ['현실', '"한 경기씩 차근차근 가겠습니다."', { f: 1, m: 3, o: 2 }], ['겸손', '"리빌딩의 첫걸음입니다."', { f: -2, m: 2, o: 1 }]]]],
     camp: [['캠프에서 가장 눈에 띄는 선수는?', [['신인', '"젊은 선수들의 성장이 반갑습니다."', { f: 3, m: 1, o: 0 }], ['베테랑', '"베테랑들이 중심을 잡고 있습니다."', { f: 1, m: 2, o: 2 }], ['비공개', '"개인 평가는 시즌 중에 말씀드리겠습니다."', { f: 0, m: -2, o: 1 }]]]],
     early: [['초반 성적을 어떻게 보십니까?', [['낙관', '"잘 되고 있습니다. 더 높이 가겠습니다."', { f: 3, m: 2, o: 1 }], ['냉정', '"아직 부족한 점이 많습니다."', { f: 0, m: 3, o: 2 }], ['불만', '"기대에 못 미칩니다. 변화가 필요합니다."', { f: -3, m: 4, o: -2 }]]]],
@@ -3006,9 +3015,17 @@ function pressPick(e, p) {
   else line = `${p.name}: "구단의 선택에 감사합니다."`;
   p.mood = Math.max(0, Math.min(100, (p.mood || 60) + mood)); M.fan = Math.max(0, Math.min(100, M.fan + fan)); M.media = Math.max(0, Math.min(100, M.media + media));
   p.draftPress = { n: e.n, bb: e.bb, k: k, d: dateStr() };
+  if (k === 'over') addMsg({ from: '홍보팀', type: 'interview', crit: true, title: `[기자회견 요청] ${p.name} 지명 해명`, body: `${p.name}(${e.n}순위, 공개 빅보드 ${e.bb}위) 지명을 두고 매체들이 해명을 요구합니다. 응하지 않으면 논란이 길어질 수 있습니다.`, opts: [{ k: 'do', l: '기자회견 응하기' }, { k: 'skip', l: '응하지 않음 (언론 논조 소폭 하락)' }], def: 'skip', data: { kind: 'draft', pid: p.id, n: e.n, bb: e.bb } });
   const head = k ? pressHead(k, e, p) : `${ABBR[e.t]}의 ${e.n}순위 지명 ${p.name} — 무난하다는 평가`;
   const fanTxt = k === 'slide' ? '팬들은 "순번 대비 횡재"라는 반응입니다.' : k === 'surp' ? '팬 반응은 기대 반, 우려 반입니다.' : k === 'over' ? '일부 팬과 매체는 의문을 제기합니다. 증명은 코트에서 해야 합니다.' : '팬 반응은 차분합니다.';
   addMsg({ from: '홍보팀', title: `지명 언론 반응: ${p.name} (${e.n}순위)`, data: { pid: p.id }, body: `${head}\n공개 빅보드는 ${e.bb}위였습니다(지명 직전 기준). ${fanTxt}\n${line}\n언론 평가는 외부 여론일 뿐이며, 실제 성장은 몇 시즌 뒤에 드러납니다.` });
+}
+/* 우리 지명 해명 기자회견 질문(game.js interviewQs가 위임). 근거 답변은 실제로 모은 스카우트 보고서가 있을 때만 통한다 */
+function pressQs(m) {
+  const d = m.data, p = findPlayer(d.pid), N = p ? p.name : '선수', rep = p && typeof curReports === 'function' ? curReports(p).length : 0;
+  const evid = rep >= 2 ? { f: 1, m: 3, o: 2 } : rep === 1 ? { f: 0, m: 1, o: 1 } : { f: -1, m: -3, o: -1 };
+  return [[`${N}를 ${d.n}순위에 지명한 이유는? 외부 빅보드는 ${d.bb}위였습니다.`, [['스카우트 근거', '"우리 스카우트 보고서와 평가를 근거로 한 선택입니다."', evid], ['잠재력·적합성', '"잠재력과 우리 시스템과의 궁합을 봤습니다."', { f: 1, m: 2, o: 0 }], ['결과로 증명', '"순번 논쟁은 몇 시즌 뒤 결과가 답하게 하겠습니다."', { f: 0, m: 1, o: 2 }], ['답변 거부', '"구단 내부 판단이라 설명하지 않겠습니다."', { f: -2, m: -3, o: -1 }]]],
+    [`${N}에게 신인 시즌 기대는?`, [['즉시 경쟁', '"로테이션 경쟁에 바로 뛰어들 것입니다."', { f: 2, m: 1, o: 0 }], ['육성', '"시간을 주고 키우겠습니다."', { f: 0, m: 2, o: 1 }], ['말 아끼기', '"개인 기대치는 시즌 중에 말씀드리겠습니다."', { f: 0, m: -1, o: 1 }]]]];
 }
 const pressGrade = s => s >= 4 ? 'A' : s >= 1.5 ? 'B+' : s >= -1.5 ? 'B' : s >= -4 ? 'C' : 'D';
 /* 드래프트 종료 직전 호출: 1라운드 구단별 언론 평가 총평 */
@@ -3788,7 +3805,7 @@ function tradeTalkModal(c, who, f, lab) {
 }
 function startTalk(m) { if (m && m.type === 'budget') { const r = startBudgetTalk(m); if (!r.ok) { toast(r.msg); return; } UI.modal = { t: 'talk', cid: r.c.id, f: {} }; render(); return; } const c = openTalk(m); if (!c) { toast('대화를 시작할 수 없습니다 (대상이 팀에 없거나 거래 불가 시기).'); return; } UI.modal = { t: 'talk', cid: c.id, f: {} }; render(); }
 function interviewModal(m) {
-  const qs = interviewQs(m.data.kind), st = UI.modal.q || 0; if (st >= qs.length) return `<div class="modal"><h2>인터뷰 종료</h2><div class="small muted">팬 여론·언론·구단주 신뢰가 반영되었습니다.</div><div class="row"><button class="btn p" data-a="close">확인</button></div></div>`;
+  const qs = interviewQs(m.data.kind, m), st = UI.modal.q || 0; if (st >= qs.length) return `<div class="modal"><h2>인터뷰 종료</h2><div class="small muted">팬 여론·언론·구단주 신뢰가 반영되었습니다.</div><div class="row"><button class="btn p" data-a="close">확인</button></div></div>`;
   const [q, ans] = qs[st]; return `<div class="modal"><div class="k">${esc(m.title)} · ${st + 1}/${qs.length}</div><h2>${q}</h2>${ans.map((a, i) => `<button class="ans" data-a="ans" data-v="${i}"><b>${a[0]}</b>${a[1]}</button>`).join('')}</div>`;
 }
 function confirmModal() { const c = critPending(); return `<div class="modal"><div class="k">진행 전 확인</div><h2>확인하지 않은 일이 있습니다</h2><ul>${c.map(m => `<li>${esc(m.title)}</li>`).join('')}</ul><div class="small muted">그대로 진행하면 기한이 지난 결정은 기본안으로 처리됩니다.</div><div class="row"><button class="btn" data-a="gotoinbox">확인하러 가기</button><button class="btn p" data-a="forceadv">그대로 진행</button></div></div>`; }
@@ -3893,7 +3910,7 @@ document.addEventListener('click', async e => {
       else if (k === 'ask') r = talkAct(c.id, { k, item: f.item || 'pay', amt: +f.amt }); else if (k === 'prom') r = talkAct(c.id, { k, wins: +f.wins });
       else if (k === 'promise') r = talkAct(c.id, { k, mpg: +f.mpg, games: +f.games }); else r = talkAct(c.id, { k, sal: +f.sal, yrs: +f.yrs });
       if (r && r.ok && k !== 'text') UI.modal.inp = null; autosaveDue = true; render(); break; }
-    case 'ans': { const m = UI.modal.m, qs = interviewQs(m.data.kind), a = qs[UI.modal.q][1][+v]; UI.modal.effs.push(a[2]); UI.modal.q++; if (UI.modal.q >= qs.length) { applyInterview(UI.modal.effs); m.st = 'done'; m.res = '인터뷰 참여 완료'; } render(); break; }
+    case 'ans': { const m = UI.modal.m, qs = interviewQs(m.data.kind, m), a = qs[UI.modal.q][1][+v]; UI.modal.effs.push(a[2]); UI.modal.q++; if (UI.modal.q >= qs.length) { applyInterview(UI.modal.effs); m.st = 'done'; m.res = '인터뷰 참여 완료'; } render(); break; }
     case 'extgo': { const m = G.inbox.find(x => x.id === +v), r = extendOffer(m.data.pid, +UI.modal.ext.sal, +UI.modal.ext.yrs); if (r.ok) { m.st = 'done'; m.res = '연장 합의: ' + r.msg; UI.modal = null; toast(r.msg); } else { UI.modal.msg = `<span class="bad">${r.msg}</span>`; } render(); break; }
     case 'shire': { const r = hireScout(+v); toast(r.msg); refreshScoutEst(); break; }
     case 'sfire': { const r = fireScout(+v); toast(r.msg); render(); break; }
