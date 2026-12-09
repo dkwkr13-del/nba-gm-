@@ -136,6 +136,13 @@ th[data-sort]{cursor:pointer;user-select:none}th[data-sort]:hover{color:var(--tx
 .mi .f{font-size:var(--fs-sm);color:var(--tx2);display:flex;gap:6px;align-items:center}.mi .t{font-weight:600;margin-top:2px}.mi.new .t:before{content:'● ';color:var(--blue)}
 .mdet{overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:var(--r3);padding:18px;word-break:keep-all}.mdet h2{margin:0 0 var(--s1)}.mdet .body{white-space:pre-wrap;line-height:1.6;margin:14px 0;display:block}.opts{display:flex;gap:var(--s2);flex-wrap:wrap;margin-top:var(--s3)}
 .ans{display:block;width:100%;text-align:left;padding:10px var(--s3);margin:6px 0;border-radius:var(--r2);background:var(--panel2);border:1px solid var(--line)}.ans:hover{border-color:var(--blue)}.ans b{margin-right:var(--s2);color:var(--gold)}
+.mcol{display:flex;flex-direction:column;gap:var(--s2);min-height:0}.mcol .mlist{flex:1;min-height:0}
+.ibar{display:flex;flex-direction:column;gap:6px}.ibar .row{flex-wrap:nowrap}.ibar select{max-width:120px}
+.fchip{background:var(--panel);border:1px solid var(--line);color:var(--tx2);border-radius:var(--rpill);padding:4px 11px;font-size:var(--fs-sm)}.fchip.on{background:var(--acc);border-color:var(--acc);color:#fff}.fchip.on .dim{color:#ffffffb0}
+.fbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:0 0 var(--s2)}.fbar input{flex:1;min-width:110px}
+.qbar{display:flex;gap:var(--s2);align-items:center;flex-wrap:wrap;padding:var(--s2) var(--s3);margin:-6px -6px var(--s3);background:var(--panel2);border:1px solid var(--line);border-radius:var(--r2)}
+.links{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:var(--s3) 0}
+.digest{display:flex;gap:var(--s3);align-items:center;flex-wrap:wrap;padding:6px var(--s4);background:#162330;border-bottom:1px solid var(--blue);font-size:var(--fs-md);flex:none}.digest .sp{flex:1}
 /* 대화(면담·협상) */
 .talk .chat{display:flex;flex-direction:column;gap:var(--s2);margin:var(--s3) 0;max-height:46vh;overflow:auto;padding:10px;background:var(--bg);border:1px solid var(--line);border-radius:var(--r3)}
 .bub{max-width:80%;padding:var(--s2) 11px;border-radius:var(--r4);line-height:1.5;font-size:var(--fs-base);white-space:pre-wrap}.bub .who{font-size:var(--fs-xs);color:var(--tx2);margin-bottom:2px}

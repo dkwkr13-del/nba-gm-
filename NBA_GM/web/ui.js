@@ -43,6 +43,33 @@ function sortClick(id, k) {
   else if (s.dir === 'desc' && !(k === 'name' || k === 'pos' || k === 'arch')) UI.sort[id] = { k, dir: 'asc' }; else if (s.dir === 'asc' && (k === 'name' || k === 'pos' || k === 'arch')) UI.sort[id] = { k, dir: 'desc' }; else delete UI.sort[id];
 }
 
+
+// ── 선수 목록 필터·검색(상태는 UI.flt[키]에 남아 화면을 오가도 유지, 게임 저장 아님) ──
+// 포지션·이름·나이대·정렬은 화면에 보이는 값만 쓴다. 키: 'fa'(FA 시장), 'tm'(트레이드 우리), 'tt'(트레이드 상대)
+const FPOS = [['', '전체'], ['G', '가드'], ['F', '포워드'], ['C', '센터']];
+const FAGE = [['', '나이 전체'], ['y', '24세 이하'], ['m', '25–29세'], ['o', '30세 이상']];
+const FSORT = [['', 'OVR 순'], ['age', '어린 순'], ['sal', '연봉 높은 순'], ['name', '이름 순']];
+const fget = k => (UI.flt[k] = UI.flt[k] || { pos: '', q: '', age: '', sort: '' });
+const fActive = f => !!(f.pos || f.q.trim() || f.age);
+function fMatch(p, f) {
+  const pos = String(posKo(p)); if (f.pos === 'G' && !/G/.test(pos)) return false; if (f.pos === 'F' && !/F/.test(pos)) return false; if (f.pos === 'C' && !/C/.test(pos)) return false;
+  if (f.age === 'y' && p.age > 24) return false; if (f.age === 'm' && (p.age < 25 || p.age > 29)) return false; if (f.age === 'o' && p.age < 30) return false;
+  const q = f.q.trim().toLowerCase(); return !q || p.name.toLowerCase().includes(q);
+}
+/* 필터를 적용한 목록. keep: 항상 보여 줄 선수 id(이미 고른 선수가 필터 때문에 사라지지 않게) */
+function fApply(k, list, keep = []) {
+  const f = fget(k); let L = list.filter(p => fMatch(p, f) || keep.includes(p.id));
+  if (f.sort === 'age') L = L.slice().sort((a, b) => a.age - b.age || b.est - a.est); else if (f.sort === 'sal') L = L.slice().sort((a, b) => b.sal - a.sal); else if (f.sort === 'name') L = L.slice().sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  return L;
+}
+function filterBar(k, o = {}) {
+  const f = fget(k);
+  return `<div class="fbar">${FPOS.map(([v, l]) => `<button class="fchip ${f.pos === v ? 'on' : ''}" data-a="fpos" data-v="${k}" data-k="${v}" aria-pressed="${f.pos === v}">${l}</button>`).join('')}
+  <select data-a="fsel" data-v="${k}" data-k="age" aria-label="나이대">${FAGE.map(([v, l]) => `<option value="${v}" ${f.age === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+  ${o.sort ? `<select data-a="fsel" data-v="${k}" data-k="sort" aria-label="정렬">${FSORT.map(([v, l]) => `<option value="${v}" ${f.sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select>` : ''}
+  <input type="text" data-a="fq" data-v="${k}" placeholder="이름 검색" value="${esc(f.q)}" aria-label="이름 검색">${fActive(f) || f.sort ? btn('지우기', 'fclear', { s: 1, v: k }) : ''}</div>`;
+}
+
 // ── 단축키 도움말 ──
 const SHORTCUTS = [['N', '다음 진행(상단 진행 버튼과 같음)'], ['1 … 9, 0', '홈·소식함·선수단·경기 운영·트레이드·영입·스카우트·리그·재정·구단주'], [',', '저장·설정'], ['Alt + ←', '이전 화면으로 (탭·스크롤 위치 복원)'],
   ['↑ ↓', '표에서 행 이동 · Enter 또는 Space로 열기'], ['Esc', '창 닫기'], ['D', '표시 밀도 전환(편안 ↔ 촘촘)'], ['?', '이 도움말']];
@@ -76,9 +103,9 @@ function focusKey(el) {
   if (d.a) return `[data-a="${CSS.escape(d.a)}"]${d.v != null ? `[data-v="${CSS.escape(d.v)}"]` : ''}${d.k != null ? `[data-k="${CSS.escape(d.k)}"]` : ''}`; return null;
 }
 function uiBeforeRender() {
-  const ae = document.activeElement, key = ['INPUT', 'TEXTAREA'].includes(ae && ae.tagName) ? null : focusKey(ae);
+  const ae = document.activeElement, txt = ae && ae.tagName === 'INPUT' && ae.type === 'text' && ae.dataset.a, key = txt || !['INPUT', 'TEXTAREA'].includes(ae && ae.tagName) ? focusKey(ae) : null;   /* data-a 있는 검색칸은 글자 치는 중에도 포커스·커서 유지 */
   const det = [...document.querySelectorAll('#app details')].map(d => d.open), had = !!document.querySelector('#modal .modal');
-  UI._r = { key, det, page: UI.page, had, opener: had ? UI._openerKey : focusKey(ae) };
+  UI._r = { key, sel: txt ? [ae.selectionStart, ae.selectionEnd] : null, det, page: UI.page, had, opener: had ? UI._openerKey : focusKey(ae) };
 }
 function uiAfterRender() {
   const r = UI._r || {}; UI._r = null; if (!UI.started || !G) return;
@@ -94,7 +121,7 @@ function uiAfterRender() {
     if (!r.had) { UI._openerKey = r.opener; const f = mdl.querySelector('input:not([type=hidden]),button,select,textarea'); if (f && !mdl.contains(document.activeElement)) f.focus(); }
   } else if (r.had) { const k = UI._openerKey; UI._openerKey = null; const t = k && document.querySelector('#app ' + k); if (t) t.focus({ preventScroll: true }); return; }
   // 방금 누른 버튼/행으로 포커스 복귀(전체 다시 그리기로 사라지므로)
-  if (r.key && !mdl && !document.activeElement.closest('#app [data-a]')) { const t = document.querySelector('#app ' + r.key); if (t) t.focus({ preventScroll: true }); }
+  if (r.key && !mdl && !document.activeElement.closest('#app [data-a]')) { const t = document.querySelector('#app ' + r.key); if (t) { t.focus({ preventScroll: true }); if (r.sel && t.setSelectionRange) t.setSelectionRange(r.sel[0], r.sel[1]); } }
 }
 
 // ── 키보드 ──
