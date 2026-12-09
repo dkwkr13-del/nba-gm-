@@ -9,6 +9,9 @@
    ─ 권리 트레이드(드래프트_드래프트데이 2-3: 기간 내 가능, 픽 가치의 20~50%): 트레이드 화면·협상실·AI 시장에서 선수처럼 거래(급여 0·로스터 미포함, trade_talk.js isRight/moveAsset).
      AI 평가(stashVal, 숨은 값)는 원 지명 순번 가치표×20~50%: 공개 관측(해외 역할·연속 지배적 활약·데뷔 선언·부상·남은 기간)만 본다. AI끼리 지명권 1~2장으로 사고팔고, 우리 권리에도 매입 제안을 보낸다. 급여가 오가지 않는 거래는 에이프런 제한에서 제외(trade_talk.js).
    ─ 지명 포기: 2라운드 차례에 로스터가 이미 15명 이상이면 포기(또는 포기 대신 현금 $1M×물가) 가능. AI도 같은 조건에서 해시 45%로 포기. 포기한 순번은 '미지명'(선수는 UDFA 시장으로).
+   ─ 2라운드 계약(드래프트_드래프트데이 4-1·4-2, 룰_드래프트 프로세스 4): 2라운드 지명자는 2년 비보장 계약(p.ng2) — 정규시즌 개막 전 방출하면 데드캡 없음.
+     '보장 조건 분쟁'(해시 20%, 우리 지명자): 수용 → 완전 보장 2년(p.ng2 해제·기분 상승) / 거부 → 비보장 유지, 캠프 경쟁 구도(기분 하락·캠프 버블 대상).
+     서머리그 기록 등급(summer.js)을 보고 개막 전 '보장 전환' 또는 방출을 선수단 화면에서 결정. AI는 분쟁 없이 비보장으로 두고 로스터 정리 때 데드캡 없이 방출.
    저장: G.stash(선수 객체 배열, p.stash 상태), G.reentry, 지명 로그 항목 e.stash/e.pass. 숨은 OVR은 화면에 쓰지 않는다(관측 득점·역할 라벨과 추정 OVR만). */
 const STASH_YEARS = 3, PASS_CASH = 1.0, PASS_ROSTER = 15;
 const stashList = () => G.stash || (G.stash = []);
@@ -17,11 +20,30 @@ const stashLeft = p => p.stash ? Math.max(0, p.stash.exp - G.year) : 0;
 
 function stashPlayer(p, t, why) {
   const R = G.teams[t], i = R.indexOf(p); if (i >= 0) R.splice(i, 1);
-  p.stashOf = t; p.team = null; p.sal = 0; p.years = 0; p.rookie = false;
+  p.stashOf = t; p.team = null; p.sal = 0; p.years = 0; p.rookie = false; p.ng2 = false;
   p.stash = { y: p.draftYear, exp: p.draftYear + STASH_YEARS, why, dom: 0, inj: 0, rec: [], ready: false }; if (!stashList().includes(p)) stashList().push(p);
+}
+/* ── 2라운드 비보장 계약·보장 조건 분쟁 ── */
+const ng2Of = t => G.teams[t].filter(p => p.ng2 && p.rookie);
+function ng2AtPick(e, p) {   /* 지명 직후(draftNote): 2라운드 지명자는 비보장 */
+  if (e.n <= 30 || e.t == null || p.stashOf != null) return; p.ng2 = true; if (e.t !== G.user) return;
+  if (hrand('guardisp', G.year, p.id) >= .2) return;
+  addMsg({ from: '에이전트', type: 'guar_disp', title: `보장 조건 분쟁: ${p.name} (${e.n}순위)`, data: { pid: p.id }, body: `${p.name}의 에이전트가 2년 비보장 대신 완전 보장 2년 계약을 요구합니다. 수용하면 선수 만족도가 오르지만 개막 전에 방출해도 연봉(${mon(p.sal)} × 2년)이 데드캡으로 남습니다. 거부하면 비보장으로 트레이닝캠프에서 로스터 경쟁을 하게 되고, 선수는 섭섭해합니다.`, opts: [{ k: 'yes', l: '보장 2년 수용' }, { k: 'no', l: '거부 (캠프 경쟁)' }], def: 'no' });
+}
+function ng2Guarantee(p, why) { if (!p || !p.ng2) return false; p.ng2 = false; p.guar2 = true; p.mood = Math.min(100, p.mood + (why === 'disp' ? 10 : 6)); return true; }
+function ng2ByMsg(m, key) {
+  const p = findPlayer(m.data.pid); if (!p || p.team !== me() || !p.ng2) return;
+  if (key === 'yes') ng2Guarantee(p, 'disp'); else { p.mood = Math.max(0, p.mood - 8); p.campFight = true; }
+}
+/* 서머리그 등급(우리 출전 선수) — 관측 득점 기반 */
+const ng2Grade = p => { const S = typeof slNow === 'function' ? slNow() : null, a = S && S.box && S.box[p.id]; return a && a.g ? slGrade(a) : null; };
+function ng2Cut(p) {   /* 개막 전 방출: 비보장이므로 데드캡 없음 */
+  if (!p || !p.ng2 || p.team !== me() || !['off', 'pre'].includes(G.phase)) return { ok: false, msg: '지금은 방출할 수 없습니다.' };
+  if (G.teams[me()].length <= 12) return { ok: false, msg: '로스터 12명 미만이 됩니다.' }; const nm = p.name; cutPlayer(me(), p, { kind: 'waive' }); say(`[2라운드] ${nm} 비보장 계약 방출 (데드캡 없음)`, 'info'); return { ok: true, msg: `${nm} 방출 — 데드캡 없음` };
 }
 /* 지명 직후(scouting.js draftNote에서 호출) */
 function stashAtPick(e, p) {
+  ng2AtPick(e, p);
   if (!p.overseas || e.t == null) return; const t = e.t, decl = hrand('stashdecl', G.year, p.id) < .15;
   if (decl) { stashPlayer(p, t, 'decl'); e.stash = 'decl';
     if (t === G.user) addMsg({ from: '운영팀', title: `해외 잔류 선언: ${p.name}`, data: { pid: p.id }, body: `${p.name}(${e.n}순위)가 해외 리그에 남겠다고 선언했습니다. 이번 시즌 로스터에는 합류하지 않으며, 우리 구단이 드래프트 권리를 ${p.stash.exp}년까지 보유합니다. 선수단 화면의 '해외 스태시 권리'에서 관리하세요.` });
@@ -120,4 +142,4 @@ function stashMarketTick() {
     body: `${teamName(best.b)}이(가) 해외에 있는 ${R.name}(${R.draftYear} ${R.pick}순위 지명, 권리 ${s.exp}년까지)의 드래프트 권리를 원합니다.\n우리가 보낼 것: ${R.name} 드래프트 권리 (최근 해외 기록: ${last ? (last.inj ? '부상 결장' : `${last.ppg}점 · ${last.role}`) : '기록 전'})\n우리가 받을 것: ${best.ks.map(k => pickName(k)).join(', ')}\n\n권리 거래는 로스터·급여에 영향이 없습니다. 대화로 조건을 바꿔 볼 수도 있습니다.`,
     opts: [{ k: 'talk', l: '협상하기 (대화)' }, { k: 'yes', l: '그대로 수락' }, { k: 'no', l: '거절' }], def: 'no', due: G.phase === 'reg' ? G.S.day + 5 : null, data: { give: [R.id], t: best.b, get: [], gp: [], tp: best.ks.map(k => k.id), stash: 1 } });
 }
-if (typeof module !== 'undefined') module.exports = { stashRole };
+if (typeof module !== 'undefined') module.exports = { stashRole, ng2Of };

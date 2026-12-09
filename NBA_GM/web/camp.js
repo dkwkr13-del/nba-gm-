@@ -35,7 +35,7 @@ const shapeD = p => p.shape && p.shape.y === G.year ? (p.shape.k === 'good' ? 1 
 // ── 8일차: 로스터 경쟁·캠프 이벤트 ──
 function campBubble(t) {   // 버블 후보: 정규 로스터 하위 3명 + 비보장 + Exhibit 10 + 투웨이
   const R = G.teams[t].slice().sort((a, b) => b.est - a.est), low = R.slice(12);
-  const ng = R.filter(p => typeof guarNG === 'function' && guarNG(p));
+  const ng = R.filter(p => typeof guarNG === 'function' && (guarNG(p) || p.campFight));
   return [...new Set([...low, ...ng, ...(typeof e10Of === 'function' ? e10Of(t) : []), ...(typeof twOf === 'function' ? twOf(t) : [])])];
 }
 function campEvents() {
