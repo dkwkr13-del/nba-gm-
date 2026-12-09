@@ -27,9 +27,9 @@ const { chromium } = require('playwright'); const path = require('path');
       const fu = aiFinAdj(t, [outsiders[0]], [small]);
       ok('A3', dA < dB && dB < dC && uA > uB && uB > uC && rr.ok === false && fu === null, `급여 덤프 평가 AA ${dA.toFixed(1)} < B ${dB.toFixed(1)} < C ${dC.toFixed(1)}, 증액 평가 AA ${uA.toFixed(1)} > B ${uB.toFixed(1)} > C ${uC.toFixed(1)}, 한도 초과 증액 거부, 우리 팀 미적용`); }
     // A4 FA 시장: 같은 상태·같은 난수열에서 AI 전원이 재정 위기(C)일 때가 최상(AAA)일 때보다 오프시즌 페이롤 증가가 작다
-    { const snap = JSON.stringify(G), s0 = RNG.s, run = g => { G = JSON.parse(snap); RNG.s = s0; ids.forEach(q => { G.fin.ai[q].grade = g; }); while (G.draft && G.draft.i < 60) aiPickAt(G.draft.i); draftFinish(); return ids.reduce((a, q) => a + payroll(q), 0); };
+    { const snap = JSON.stringify(G), s0 = RNG.s, run = g => { G = JSON.parse(snap); RNG.s = s0; ids.forEach(q => { G.fin.ai[q].grade = g; }); const fa0 = new Set(G.fa.map(p => p.id)); while (G.draft && G.draft.i < 60) aiPickAt(G.draft.i); draftFinish(); return ids.reduce((a, q) => a + G.teams[q].filter(p => fa0.has(p.id)).reduce((x, p) => x + p.sal, 0), 0); };   // 기존 FA 풀에서 영입한 연봉 합 (2차 효과인 로스터 정리·데드캡과 분리)
       const pC = run('C'), pA = run('AAA'); G = JSON.parse(snap); RNG.s = s0; while (G.draft && G.draft.i < 60) aiPickAt(G.draft.i); draftFinish(); ai = G.fin.ai;
-      ok('A4', pC < pA, `오프시즌 AI 페이롤 합: 전원 C ${fmt(pC)} < 전원 AAA ${fmt(pA)} (FA 영입 한도가 반영됨)`); }
+      ok('A4', pC < pA, `오프시즌 AI FA 영입 연봉 합: 전원 C ${fmt(pC)} < 전원 AAA ${fmt(pA)} (FA 영입 한도가 반영됨)`); }
     // 프리시즌: 시설 결정
     const lv0 = {}; ids.forEach(q => FAC_KEYS.forEach(k => { lv0[q + k] = facLvl(q, k); })); const rcnt = G.fa.length; const news0 = G.news ? G.news.length : 0;
     // A5 시설 승격: 비위기 팀만, 팀당 최대 1개, 공사비 ≤ 예산, 다음 시즌 시작에 완공(+1)

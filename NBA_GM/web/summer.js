@@ -178,8 +178,9 @@ function slFinishAll() { const S = slNow(); if (!S) { if (G.fa) for (const p of 
 // ── ④ Exhibit 10: 캠프 평가(프리시즌 10일차) · 전환 · 개막 정리 ──
 function e10Camp() {
   ensureE10(); const lines = [];
-  for (let t = 0; t < 30; t++) { const R = G.teams[t], line = R.length ? R.map(p => p.est).sort((a, b) => b - a)[Math.min(12, R.length - 1)] : 60;
-    for (const p of e10Of(t)) { const s = p.ovr + 2 * slN(p.id, 'camp') - line; p.e10.gr = s >= -2 ? 'A' : s >= -6 ? 'B' : 'C'; if (t === me()) lines.push(`${p.name}: ${E10_GRADE_KO[p.e10.gr]}`); } }
+  const cs = typeof campScore === 'function';   // camp.js: 캠프 점수(훈련·프리시즌) 기준
+  for (let t = 0; t < 30; t++) { const R = G.teams[t], line = cs ? campLine(t) : R.length ? R.map(p => p.est).sort((a, b) => b - a)[Math.min(12, R.length - 1)] : 60;
+    for (const p of e10Of(t)) { const s = (cs ? campScore(p) : p.ovr + 2 * slN(p.id, 'camp')) - line; p.e10.gr = s >= -2 ? 'A' : s >= -6 ? 'B' : 'C'; if (t === me()) lines.push(`${p.name}: ${E10_GRADE_KO[p.e10.gr]}`); } }
   if (lines.length) addMsg({ from: '코치진', title: '캠프 평가: Exhibit 10 선수', body: `${lines.join('\n')}\n\n개막 전까지 투웨이 전환·정식 계약 전환·방출을 정하세요. 정하지 않은 선수는 개막 때 방출되며 G리그 합류 장려금 ${fmt(E10_BONUS * price(G.year))}을 지급합니다.\n(코치 평가는 캠프 관찰 의견입니다. 우리 정규 로스터 13번째 선수와의 비교 기준.)` });
 }
 function e10Move(t, pid, to) {

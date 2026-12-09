@@ -26,6 +26,7 @@ function resolveEffect(m, key, auto) {
   else if (m.type === 'trade_prop') { if (key === 'yes') { const r = typeof execTradeAB === 'function' && G.picks ? execTradeAB(me(), d.t, d.give, d.get, d.gp || [], d.tp || [], 'user') : executeTrade(me(), d.give, d.t, d.get, true); m.res = r.ok ? '수락 — 트레이드 성사' : '수락 시도 실패: ' + r.msg; } }
   else if (m.type === 'interview') { /* 모달에서 이미 반영 */ }
   else if (m.type === 'tw_exp' && typeof twExpDecide === 'function') twExpDecide(m, key);
+  else if (m.type === 'camp_inj' && typeof campInjDecide === 'function') campInjDecide(m, key);
   else if (m.type === 'scout_ren') { const c = G.scouts.find(x => x.id === d.sid); if (c) { if (key === 'renew') { c.years = 2; } else { G.scouts = G.scouts.filter(x => x !== c); refreshScoutEst(); } } }
 }
 
@@ -84,8 +85,9 @@ function startGame(user, seed) {
 }
 function ratingEst(t) { return 70 + G.teams[t].reduce((a, p) => a + (p.est - 70) * p.mpg, 0) / 240; }
 function startReg() {
+  if (typeof campFinal === 'function') campFinal();
   if (typeof e10Finalize === 'function') e10Finalize();
-  G.S = newSeason(); G.S.roles = beginSeason(); G.phase = 'reg'; G.userLog = []; G.flags.deadlinePassed = false;
+  G.S = newSeason(); G.S.roles = beginSeason(); G.phase = 'reg'; G.userLog = []; G.flags.deadlinePassed = false; if (typeof campReg === 'function') campReg();
   addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 개막`, body: '개막했습니다. 목표 달성을 기대합니다.' }); say(`${seasonLabel()} 시즌 개막!`, 'hot');
 }
 function endReg() {
@@ -174,8 +176,8 @@ function tradeProposal() {
 function stepOne() { const r = stepCore(); if (r && typeof finDay === 'function') finDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); return r; }
 function stepCore() {
   if (G.over) return false; const ph = G.phase; G.clock = (G.clock || 0) + 1;
-  if (ph === 'pre') { G.t++; genEvents(); if (G.t === 10 && typeof e10Camp === 'function') e10Camp(); if (G.t >= 22) startReg(); return true; }
-  if (ph === 'reg') { genEvents(); playDay(); if (typeof checkPromises === 'function') checkPromises(); if (G.S.day >= 82) endReg(); expireDecisions(); if (typeof expireConvs === 'function') expireConvs(); return true; }
+  if (ph === 'pre') { G.t++; genEvents(); if (typeof campTick === 'function') campTick(); else if (G.t === 10 && typeof e10Camp === 'function') e10Camp(); if (G.t >= 22) startReg(); return true; }
+  if (ph === 'reg') { genEvents(); playDay(); if (typeof campRegDay === 'function') campRegDay(); if (typeof checkPromises === 'function') checkPromises(); if (G.S.day >= 82) endReg(); expireDecisions(); if (typeof expireConvs === 'function') expireConvs(); return true; }
   if (ph === 'po') { poReveal(); return true; }
   if (ph === 'off') { G.t++; if (typeof slTick === 'function') slTick(); if (G.t === 2 && G.pending.length) addMsg({ from: '비서 한소라', title: '재계약 대기 선수', body: `${G.pending.map(p => p.name).join(', ')} — 시즌 시작 전까지 재계약하지 않으면 FA 시장으로 나갑니다.` }); if (G.t >= 6) startPre(); return true; }
   return false;     // draft 등은 수동

@@ -31,9 +31,11 @@ const { chromium } = require('playwright'); const path = require('path');
       const prot = Object.assign({}, worst, { prot: 10, fb: 'convey' });
       ok('M3', mono && v(worst) > v(best) && v(best) > v(r2) && v(prot) < v(worst) && v(far) < v(worst), `가치표 단조 ${mono}; 같은 팀 시각에서 하위팀 1R > 상위팀 1R > 2R, Top-10 보호 < 무보호, 5년 뒤 < 올해 (#1 ${PICK_VAL[0]}, #14 ${PICK_VAL[13]}, #30 ${PICK_VAL[29]}, 2R ${PICK_VAL[44]})`); }
     // M4·M5 경쟁 입찰(N07): 사용자가 노리는 선수에 실제 경쟁 제안이 있고, 오래 끌면 다른 팀이 먼저 합의
-    { let c = null, X = null; for (let s = 0; s < 30 && !c; s++) { if (s === me()) continue; for (const p of sellCands(s)) { if (bestBid(s, p, [me()])) { X = p; c = openTradeTalk(s, [], [p.id]); break; } } }
+    { const snapM = JSON.stringify(G), rsM = RNG.s, cands = []; for (let s = 0; s < 30; s++) { if (s === me()) continue; for (const p of sellCands(s)) if (bestBid(s, p, [me()])) { cands.push([s, p.id]); break; } }
+      let c = null, X = null, rv = null, T = null, need = 0, k = 0;   // 경쟁 관심은 시간이 지나며 사라질 수도 있다(정상) — 경쟁안이 끝까지 유효한 대상을 앞에서부터 시도
+      for (const [s, pid] of cands.slice(0, 4)) { G = JSON.parse(snapM); RNG.s = rsM; X = findPlayer(pid); c = openTradeTalk(s, [], [pid]); rv = c.hid.rival; T = c.team; need = tradeView(c, { give: [], get: [X.id], gp: [], tp: [] }).need; k = 0; while (c.st !== 'closed' && k++ < 40 && G.phase === 'reg') stepOne(); if (c.result === 'lost') break; }
       if (!c) ok('M4', false, '경쟁 입찰이 있는 대상 못 찾음');
-      else { const rv = c.hid.rival, T = c.team; const need = tradeView(c, { give: [], get: [X.id], gp: [], tp: [] }).need; let k = 0; while (c.st !== 'closed' && k++ < 40 && G.phase === 'reg') stepOne();
+      else {
         const msg = G.inbox.find(m => /협상 무산/.test(m.title));
         ok('M4', rv && need >= rv.gain + .5 - 1e-9 && c.result === 'lost' && X.team !== T && X.team !== me() && msg, `대상 ${X.name}(${ABBR[T]}): 경쟁 제안 ${rv ? ABBR[rv.b] : '-'} → 요구 기준이 경쟁안 이상, ${k}단계 뒤 ${c.result} → ${X.team != null ? ABBR[X.team] : '?'} 이적, 소식함 "${msg ? msg.title : ''}"`); } }
     // M6 AI → 사용자 제안: 실제 패키지, 수락 시 규정 통과 후 체결

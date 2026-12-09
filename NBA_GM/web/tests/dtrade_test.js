@@ -33,7 +33,7 @@ const { chromium } = require('playwright'); const path = require('path');
       const small = late >= 0 ? ['s:' + late] : ['k:' + picksOf(me()).find(k => k.rd === 2).id];
       const r1 = dtPropose(iT, small), r2 = dtPropose(iT, small), r3 = dtPropose(iT, small), r4 = dtPropose(iT, small);
       const words = [r1, r2, r3].every(r => !r.ok && /생각해 보죠|내줄 수 없습니다/.test(r.msg) && !/\d+\.\d/.test(r.msg)) && !r4.ok && /그만/.test(r4.msg);
-      const iT2 = d.seq.findIndex((t, k) => k > iT && k < my && t !== me()); const big = ['s:' + my].concat(picksOf(me()).filter(k => k.rd === 1).slice(0, 1).map(k => 'k:' + k.id));
+      let iT2 = -1; for (let k = my - 1; k > iT; k--) if (d.seq[k] !== me()) { iT2 = k; break; } /* 우리 순번 바로 앞 팀 */ const big = ['s:' + my].concat(picksOf(me()).filter(k => k.rd === 1 && !k.cur).slice(0, 1).map(k => 'k:' + k.id), picksOf(me()).filter(k => k.rd === 2 && !k.cur).slice(0, 3).map(k => 'k:' + k.id));
       const H = d.seq[iT2], r5 = dtPropose(iT2, big);
       ok('T5', words && r5.ok && d.seq[iT2] === me() && d.seq[my] === H && pickById(big[1].slice(2)).own === H, `${iT + 1}번에 약한 제안 3회 거절·4회째 차단, ${iT2 + 1}번은 우리 ${my + 1}번+미래 1R로 수락 (${r5.msg})`); }
     // T6 스텝이언: 미래 1라운드 연속 2장을 내주는 제안은 규칙으로 거부

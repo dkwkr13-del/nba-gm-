@@ -52,7 +52,7 @@ const { chromium } = require('playwright'); const path = require('path');
     { while (G.phase === 'off' && G.t < SL_WIN_DAY) stepOne(); const held = G.fa.filter(p => p.slHold).length; const keep = G; G = JSON.parse(JSON.stringify(keep)); const h = summerHtml(); G = keep;
       ok('S11', !S.win && held === 0 && /계약 현황/.test(h) && S.log.some(l => /미지명 신인 계약/.test(l)), `보류 ${held}명, 저장 복원 후 화면 OK`); }
     // S12 캠프 평가(프리시즌 10일차) → 투웨이 전환 / 미결정은 개막 때 방출 + 장려금 재정 기록
-    { while (G.phase !== 'pre') stepOne(); while (G.t < 10) stepOne(); const L = G.e10[u], nL = L.length; const gr = nL > 0 && L.every(p => p.e10.gr);
+    { while (G.phase !== 'pre') stepOne(); while (G.t < 19) stepOne(); const L = G.e10[u], nL = L.length; const gr = nL > 0 && L.every(p => p.e10.gr);
       let tw = { ok: true }; if (L.length >= 2) { while (twOf(u).length >= TW_MAX) twRelease(u, twOf(u)[0].id, true); tw = e10Move(u, L[0].id, 'tw'); }
       const left = G.e10[u].length, f0 = (G.fin.cur.e10 || 0); while (G.phase === 'pre') stepOne(); const f1 = G.fin.cur.e10 || 0;
       ok('S12', gr && tw.ok && G.e10[u].length === 0 && near(f1 - f0, left * E10_BONUS * price(G.year), 1e-6) && Object.values(G.e10).flat().length === 0 && G.inbox.some(m => /캠프 평가/.test(m.title)),

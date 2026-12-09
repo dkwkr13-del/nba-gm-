@@ -110,7 +110,7 @@ function aiFinAdj(t, inP, outP) {   // 트레이드 평가 보정: 증액 거부
 }
 function finAISeason() {   // 프리시즌: AI 시설 승격/축소 결정, 재정 위기 팀 연봉 정리
   const k = price(G.year), c = G.fin.cur;
-  for (let q = 0; q < 30; q++) { if (q === me()) continue; const a = finAIg(q), arch = ownerArchOf(q), A = OWN_ARCH[arch], mul = gradeInvMul(a.grade), budget = A.inv * mul * k, ok = a.grade === 'AAA' || a.grade === 'AA' || (a.grade === 'A' && arch !== 'penny');
+  for (let q = 0; q < 30; q++) { if (q === me()) continue; const a = finAIg(q); if (a.fsY === G.year) continue; a.fsY = G.year; const arch = ownerArchOf(q), A = OWN_ARCH[arch], mul = gradeInvMul(a.grade), budget = A.inv * mul * k, ok = a.grade === 'AAA' || a.grade === 'AA' || (a.grade === 'A' && arch !== 'penny');
     if (ok && hrand('aiup', q, G.year) < .6) { for (const kk of AI_FAC_PRI[arch]) { const x = aiD(q, kk), lvl = facLvl(q, kk); if (x.up || lvl >= 5) continue; const cost = facCost(kk, lvl);
         if (cost <= budget + 1e-9) { x.up = { y: G.year, dd: 1 }; c.capexAI[q] = (c.capexAI[q] || 0) + cost; if (kk === 'arena') say(`[리그] ${teamName(q)} 경기장 리노베이션 착공`); break; } } }
     else if (a.grade === 'C' && a.bad >= 2 && hrand('aidown', q, G.year) < .7) { const kk = FAC_KEYS.filter(z => facLvl(q, z) > 1 && !aiD(q, z).up).sort((x, y) => FAC_OPS[y][facLvl(q, y) - 1] - FAC_OPS[x][facLvl(q, x) - 1])[0]; if (kk) aiD(q, kk).d--; }

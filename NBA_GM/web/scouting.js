@@ -126,7 +126,8 @@ function aiView(t, p) {
 }
 // 로스터 니즈: 포지션군(가드/윙/빅맨) 인원·최고 추정 OVR, 아키타입 보유 여부 (관측값만)
 function teamNeed(t, p) {
-  const R = G.teams[t], g = posGrp(p), same = R.filter(q => posGrp(q) === g), best = same.reduce((a, q) => Math.max(a, q.est), 0);
+  const R = G.teams[t], g = posGrp(p), same = R.filter(q => posGrp(q) === g), seen = q => q.drafted && G.phase === 'draft' && q.draftYear === G.year ? aiView(t, q).est : q.est;   // 방금 지명한 신인은 AI 자기 관측(우리 스카우트 추정 아님)
+  const best = same.reduce((a, q) => Math.max(a, seen(q)), 0);
   const crit = same.length <= 2 || best < 76, archGap = !R.some(q => q.arch === p.arch);
   if (crit && archGap) return [3, 'Perfect Fit']; if (crit || archGap) return [2, 'Good Fit']; if (same.length <= 3) return [1, '대체 가능'];
   if (same.length >= 7) return [-1.5, '포지션 과잉']; return [0, '니즈 무관'];

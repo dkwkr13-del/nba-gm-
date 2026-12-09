@@ -134,7 +134,7 @@ function twInfo(p) {
 }
 function pageRoster() {
   const R = G.teams[me()].slice().sort((a, b) => b.est - a.est);
-  return `<div class="card"><h3>${teamName(me())} 로스터 <span class="r">${R.length}명 · 페이롤 ${mon(payroll(me()))}</span></h3><div style="overflow:auto"><table>${RHEAD}<th></th></tr>${R.map(p => pRow(p, `<td><button class="btn s d" data-a="waivem" data-v="${p.id}">방출</button></td>`)).join('')}</table></div>
+  return `${typeof campCard === 'function' ? campCard() : ''}<div class="card"><h3>${teamName(me())} 로스터 <span class="r">${R.length}명 · 페이롤 ${mon(payroll(me()))}</span></h3><div style="overflow:auto"><table>${RHEAD}<th></th></tr>${R.map(p => pRow(p, `<td><button class="btn s d" data-a="waivem" data-v="${p.id}">방출</button></td>`)).join('')}</table></div>
   <div class="small muted" style="margin-top:10px">OVR은 스카우트 <b>추정치</b>입니다. 실제 능력은 ±1~3 오차가 있고, 어린 선수일수록 잠재력의 불확실성이 큽니다. 라벨(혜자/악성/독약)은 추정 OVR 기준 시장가치 대비 연봉입니다.</div></div>
   ${twCard()}
   ${e10Card()}
@@ -608,6 +608,7 @@ document.addEventListener('click', async e => {
     case 'slsim': { const r = slSim(); toast(r.msg); autosaveDue = true; render(); break; }
     case 'slclose': { slCloseWindow(); toast('독점 협상 종료 — 남은 선수는 리그 경쟁으로'); autosaveDue = true; render(); break; }
     case 'e10mv': { const r = e10Move(me(), +v, k); toast(r.msg); autosaveDue = true; render(); break; }
+    case 'camptw': { const r = campToTW(+v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'twsign': { const r = twSign(me(), +v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'twconv': { const r = twConvert(me(), +v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'twrel': { const r = twRelease(me(), +v); toast(r.msg); autosaveDue = true; render(); break; }
