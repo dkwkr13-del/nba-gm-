@@ -108,4 +108,55 @@ function scoutPurge() {
   for (const pid of Object.keys(G.sreps)) { const p = findPlayer(+pid); if (p && p.team === me() && p.draftYear === G.year) { const R = G.sreps[pid]; p.draftRep = { d: dateStr(), est: +p.est.toFixed(1), ceil: +p.estCeil.toFixed(1), sdN: +(p.sdN || 0).toFixed(2), sdC: +(p.sdC || 0).toFixed(2), n: R.length, who: [...new Set(R.map(r => r.nm))] }; } }
   G.sreps = {}; G.sobs = {}; G.sreq = [];
 }
+
+// ═══ AI 구단 자체 드래프트 보드 (룰_드래프트 §42, 드래프트데이 8-2·8-4) ═══
+// - 각 AI 구단은 자기 스카우팅(예산 등급에 따른 오차)으로 후보를 보고, 공개 빅보드(외부 여론)와 섞어 BPA를 만든다.
+// - 팀 상황(승수)별 BPA/니즈 가중치, 포지션·아키타입 니즈 매칭. 1~3순위는 빅보드 존중, 클래스당 최대 1회 서프라이즈.
+// - 드래프트 당일 변동은 드래프트 시작 시점의 별도 시드(G.draft.salt) — 같은 시점 저장/불러오기면 같은 결과.
+// - AI는 사용자 스카우트 평가(p.est/estCeil)를 보지 않는다. 화면에는 지명 이유(BPA/니즈)와 빅보드 대비 괴리만 표시.
+const SCB_KO = { H: '스카우팅 투자 큼', M: '스카우팅 투자 보통', L: '스카우팅 투자 작음' };
+const teamScoutTier = t => { const h = hrand('scb', t); return h < .3 ? 'H' : h < .75 ? 'M' : 'L'; };
+const SIT = [[25, .75, .2], [38, .6, .3], [45, .4, .45], [55, .25, .6], [99, .15, .7]];   // [승수 이하, BPA 가중치, 현재 기량 비중]
+function teamSit(t) { const w = (G.wins && G.wins[t] != null) ? G.wins[t] : 41; return SIT.find(x => w <= x[0]); }
+// 팀 t가 보는 후보 p (숨은 계산: 실제 능력 + 팀·선수별 고정 관측 오차)
+function aiView(t, p) {
+  const f = { H: .55, M: .75, L: 1 }[teamScoutTier(t)] * (p.overseas ? 1.3 : 1) * .6;   // 드래프트 시점(시즌 말) 관측
+  return { est: p.ovr + nrmH('ai', t, p.id, 'n') * p.sig * .6 * f, ceil: p.tc + (nrmH('ai', t, p.id, 'c') * p.sig + nrmH('ai', t, p.id, 'c2') * 5) * f };
+}
+// 로스터 니즈: 포지션군(가드/윙/빅맨) 인원·최고 추정 OVR, 아키타입 보유 여부 (관측값만)
+function teamNeed(t, p) {
+  const R = G.teams[t], g = posGrp(p), same = R.filter(q => posGrp(q) === g), best = same.reduce((a, q) => Math.max(a, q.est), 0);
+  const crit = same.length <= 2 || best < 76, archGap = !R.some(q => q.arch === p.arch);
+  if (crit && archGap) return [3, 'Perfect Fit']; if (crit || archGap) return [2, 'Good Fit']; if (same.length <= 3) return [1, '대체 가능'];
+  if (same.length >= 7) return [-1.5, '포지션 과잉']; return [0, '니즈 무관'];
+}
+function aiBoardScore(t, p, salt) {
+  const [, bpaW, a] = teamSit(t), v = aiView(t, p), own = a * v.est + (1 - a) * v.ceil, wOwn = { H: .5, M: .4, L: .3 }[teamScoutTier(t)];   // 투자가 작은 팀일수록 외부 여론(빅보드)에 기댐
+  const bpa = wOwn * own + (1 - wOwn) * p.board, [np, fit] = teamNeed(t, p), needW = 1 - bpaW;
+  return { sc: bpa + np * needW * 1.1 + nrmH('dday', salt, t, p.id) * .5, bpa, np, fit, needW };
+}
+function aiDraftChoice(i) {
+  const d = G.draft, t = d.seq[i], rem = d.cls.filter(x => !x.drafted); if (!rem.length) return null;
+  if (d.salt == null) d.salt = RNG.s >>> 0;
+  if (d.surp == null) d.surp = hrand('surp', d.salt) < .12 ? Math.floor(hrand('surpi', d.salt) * 3) : -1;
+  if (i < 3 && i !== d.surp) { d.why = d.why || {}; d.why[rem[0].id] = ['빅보드 존중', null]; return rem[0]; }
+  const win = rem.slice(0, i < 30 ? 12 : 18);   // 현실적 후보 범위: 빅보드 기준 남은 상위 12명(2라운드 18명) 안에서 자체 보드로 고른다
+  let best = null; for (const p of win) { const r = aiBoardScore(t, p, d.salt); if (!best || r.sc > best.r.sc) best = { p, r }; }
+  const byBpa = win.map(p => [p, aiBoardScore(t, p, d.salt).bpa]).sort((a, b) => b[1] - a[1])[0][0];
+  d.why = d.why || {}; d.why[best.p.id] = [i < 3 ? (best.p === rem[0] ? '빅보드 존중' : '서프라이즈 픽') : best.p === byBpa ? (best.r.np > 0 ? '복합(BPA+니즈)' : 'BPA') : '니즈 우선', best.r.fit];
+  return best.p;
+}
+// 지명 직후: 빅보드 대비 괴리 표시·소식 (1라운드 REACH/STEAL)
+function draftNote(e, p) {
+  const d = G.draft, bb = d.cls.indexOf(p) + 1, w = d.why && d.why[p.id]; e.bb = bb; if (w) { e.why = w[0]; e.fit = w[1]; }
+  if (e.t === G.user || e.n > 30) return; const df = bb - e.n;
+  if (df >= 6) say(`🔥 REACH? ${ABBR[e.t]} ${e.n}순위 ${p.name} (빅보드 ${bb}위)${e.why === '니즈 우선' ? ' — 니즈 픽' : ''}`, 'news');
+  else if (df <= -6) say(`🚨 STEAL! ${ABBR[e.t]} ${e.n}순위 ${p.name} (빅보드 ${bb}위)`, 'hot');
+}
+function draftSummary() {
+  const L = (G.draft && G.draft.log || []).filter(e => e.n <= 30 && e.bb); if (!L.length || G.user == null) return;
+  const reach = L.slice().sort((a, b) => (b.bb - b.n) - (a.bb - a.n))[0], steal = L.slice().sort((a, b) => (a.bb - a.n) - (b.bb - b.n))[0];
+  const off = L.filter(e => Math.abs(e.bb - e.n) >= 3).length;
+  addMsg({ from: '스카우트팀', title: `${seasonLabel()} 드래프트 결과 분석 — 빅보드 vs 실제 지명`, body: `1라운드 30명 중 빅보드와 3순위 이상 차이 난 지명: ${off}명.\n최대 REACH: ${ABBR[reach.t]} ${reach.n}순위 ${reach.name} (빅보드 ${reach.bb}위${reach.why ? ', ' + reach.why : ''})\n최대 STEAL: ${ABBR[steal.t]} ${steal.n}순위 ${steal.name} (빅보드 ${steal.bb}위)\n각 구단은 자체 스카우팅과 팀 니즈로 보드를 짭니다. 빅보드는 외부 여론일 뿐이며, 누가 옳았는지는 몇 년 뒤에 드러납니다.` });
+}
 if (typeof module !== 'undefined') module.exports = { posGrp };

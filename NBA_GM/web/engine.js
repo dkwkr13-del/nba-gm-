@@ -208,12 +208,12 @@ function lotteryOrder() {
   while (top.length < 4) { const c = wpick(lot, w); if (!top.includes(c)) top.push(c); }
   return top.concat(order.filter(t => !top.includes(t))).concat(order);
 }
-function draftSetup(cls) { G.draft = { cls, seq: lotteryOrder(), i: 0, log: [] }; if (typeof resolveDraftPicks === 'function') resolveDraftPicks(G.draft); G.drafted = cls; }
+function draftSetup(cls) { G.draft = { cls, seq: lotteryOrder(), i: 0, log: [], salt: RNG.s >>> 0 }; if (typeof resolveDraftPicks === 'function') resolveDraftPicks(G.draft); G.drafted = cls; }
 function draftApply(i, p) {
   const d = G.draft, t = d.seq[i]; p.team = t; p.rookie = true; p.pick = i + 1; p.drafted = true; p.sal = rookieSal(i + 1, G.year); p.years = i < 30 ? 4 : 2;
-  G.teams[t].push(p); d.log.push({ n: i + 1, t, via: d.via ? d.via[i] : null, id: p.id, name: p.name, age: p.age, arch: p.arch, est: p.est, ec: p.estCeil });
+  G.teams[t].push(p); d.log.push({ n: i + 1, t, via: d.via ? d.via[i] : null, id: p.id, name: p.name, age: p.age, arch: p.arch, est: p.est, ec: p.estCeil }); if (typeof draftNote === 'function') draftNote(d.log[d.log.length - 1], p);
 }
-function aiPickAt(i) { const p = G.draft.cls.find(x => !x.drafted); draftApply(i, p); d_adv(); }
+function aiPickAt(i) { const p = (typeof aiDraftChoice === 'function' && G.draft.seq[i] !== G.user ? aiDraftChoice(i) : null) || G.draft.cls.find(x => !x.drafted); draftApply(i, p); d_adv(); }   // AI 구단 자체 보드 (scouting.js)
 function d_adv() { G.draft.i++; }
 function draftEnd() { for (const p of G.draft.cls) if (!p.drafted) { p.team = null; G.fa.push(p); } }
 
