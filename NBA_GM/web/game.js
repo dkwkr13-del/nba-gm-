@@ -25,6 +25,7 @@ function resolveEffect(m, key, auto) {
   else if (m.type === 'ext' && p) { if (key === 'later') { p.mood -= 4; p.flag.includes('ext_later') || p.flag.push('ext_later'); } else if (key === 'cheap') { /* 협상은 모달에서 */ } }
   else if (m.type === 'trade_prop') { if (key === 'yes') { const r = typeof execTradeAB === 'function' && G.picks ? execTradeAB(me(), d.t, d.give, d.get, d.gp || [], d.tp || [], 'user') : executeTrade(me(), d.give, d.t, d.get, true); m.res = r.ok ? '수락 — 트레이드 성사' : '수락 시도 실패: ' + r.msg; } }
   else if (m.type === 'interview') { /* 모달에서 이미 반영 */ }
+  else if (m.type === 'tw_exp' && typeof twExpDecide === 'function') twExpDecide(m, key);
   else if (m.type === 'scout_ren') { const c = G.scouts.find(x => x.id === d.sid); if (c) { if (key === 'renew') { c.years = 2; } else { G.scouts = G.scouts.filter(x => x !== c); refreshScoutEst(); } } }
 }
 
@@ -70,7 +71,7 @@ function evalSeason(res) {
 function previewLeague(seed, mode = 'real') { if (mode === 'real' && typeof newRealLeague === 'function') newRealLeague(seed, null); else newLeague(seed, null); G.phase = 'pre'; G.t = 0; return G; }
 function startGame(user, seed) {
   if (!G || G.user != null || G.inbox.length) newLeague(seed, user); G.user = user; G.phase = 'pre'; G.t = 0; setGoal();
-  ensureScouts(); refreshScoutEst(); if (typeof ensureTalk === 'function') ensureTalk(); if (typeof ensurePicks === 'function') ensurePicks(); const gs = G.goal;
+  ensureScouts(); refreshScoutEst(); if (typeof ensureTalk === 'function') ensureTalk(); if (typeof ensurePicks === 'function') ensurePicks(); if (typeof ensureTW === 'function') ensureTW(); const gs = G.goal;
   addMsg({ from: '구단주실', title: '구단주 서신', body: `GM님, 취임을 축하합니다. 이번 시즌 목표는 [${gs.txt}] 입니다. 구단주 신뢰가 20 아래로 떨어지면 자리를 지키기 어렵습니다.\n\n수익·팬 여론·성적, 어느 하나만 보지 말고 균형을 맞춰 주세요.`, kind: 'letter' });
   addMsg({ from: '비서 한소라', title: '취임을 축하드립니다', body: '홈 화면의 「이번 시즌 할 일」부터 확인해 주세요. 어렵다면 「쉬운 진행」을 켜 두시면 연봉·재계약·일상 결정은 제가 맡겠습니다. 큰 결정(연장 협상, 인터뷰)은 꼭 여쭙겠습니다.' });
   const tm = G.teams[me()].slice().sort((a, b) => b.est - a.est);
@@ -244,6 +245,6 @@ function slim() { for (const p of allPlayers().concat(G.fa, G.pending)) if (p.hi
 async function saveSlot(k) { slim(); const meta = `${teamName(me())} · ${G.phase === 'pre' ? seasonLabel() + ' 프리시즌' : G.phase === 'reg' ? seasonLabel() + ' ' + G.S.day + '/82' : G.phase === 'off' ? '오프시즌' : G.phase === 'draft' ? '드래프트' : '플레이오프'}`;
   try { localStorage.setItem('nbagm_' + k, await gz(JSON.stringify({ G, rng: RNG.s, meta, t: Date.now() }))); return true; } catch (e) { return false; } }
 function lsGet(k) { try { return localStorage.getItem('nbagm_' + k); } catch (e) { return null; } }
-async function loadSlot(k) { const s = lsGet(k); if (!s) return false; const o = JSON.parse(await ungz(s)); G = o.G; RNG.s = o.rng; ensureScouts(); if (typeof ensureTalk === 'function') ensureTalk(); if (typeof ensurePicks === 'function') ensurePicks(); if (G.v < 4) G.v = 4; return true; }
+async function loadSlot(k) { const s = lsGet(k); if (!s) return false; const o = JSON.parse(await ungz(s)); G = o.G; RNG.s = o.rng; ensureScouts(); if (typeof ensureTW === 'function') ensureTW(); if (typeof ensureTalk === 'function') ensureTalk(); if (typeof ensurePicks === 'function') ensurePicks(); if (G.v < 4) G.v = 4; return true; }
 function slotInfo(k) { return lsGet(k) ? true : false; }
 async function slotMeta(k) { const s = lsGet(k); if (!s) return null; try { const o = JSON.parse(await ungz(s)); return { meta: o.meta, t: o.t }; } catch (e) { return null; } }

@@ -1,7 +1,7 @@
 'use strict';
 /* 실제 로스터 리그 생성. realdata.js(REALDATA) → 엔진 G.
    - 공개 추정 OVR(est)은 데이터 파일 값(기록 기반 추정) 그대로. 숨은 실제 OVR(ovr)·잠재(peak)는 게임마다 시드로 만든다.
-   - 투웨이는 정규 로스터·캡 밖(G.tw)에 보관. 경기 출전·전환은 아직 미구현.
+   - 투웨이는 정규 로스터·캡 밖(G.tw)에 보관. 경기 출전·G리그·성장·전환은 twoway.js.
    engine.js 다음, game.js 앞에 로드. */
 const GAP_AGE = { 19: 9, 20: 7.5, 21: 6, 22: 4.5, 23: 3, 24: 2, 25: 1, 26: .5 };
 function fromReal(d, t) {

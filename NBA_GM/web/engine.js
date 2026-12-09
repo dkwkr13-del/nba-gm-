@@ -186,7 +186,7 @@ const teamRating = t => G.teams[t].reduce((a, p) => a + (p.ovr - 70) * p.mpg * p
 
 // ── 시즌 공통 ──
 function beginSeason() {
-  normalizeUser(); for (const t in G.teams) for (const p of G.teams[t]) { p.roleBoost = 0; p.ss = null; }
+  normalizeUser(); for (const t in G.teams) for (const p of G.teams[t]) { p.roleBoost = 0; p.ss = null; } if (typeof twSeasonReset === 'function') twSeasonReset();
   G.mleUsed = false; return judgeRoles();
 }
 function normalizeUser() {
@@ -240,6 +240,7 @@ function offseasonRest() {
       if (p.age >= 39 || (p.age >= 31 && p.ovr < 69) || (p.age >= 35 && rnd() < .25)) { R.splice(R.indexOf(p), 1); G.retired.push(p.name + '(' + p.age + ')'); if (G.retired.length > 40) G.retired.shift(); }
     } }
   for (const p of G.fa.slice()) { grow(p); if ((p.age >= 30 && p.ovr < 72) || p.ovr < 60) G.fa.splice(G.fa.indexOf(p), 1); }
+  if (typeof twOffseasonGrow === 'function') twOffseasonGrow();   // 정규·FA 성장 뒤에 (방출·전환된 투웨이가 두 번 성장하지 않도록)
   for (const t in G.teams) { const R = G.teams[t]; const sorted = R.map(q => q.est).sort((a, b) => b - a); const coreLine = R.length > 5 ? sorted[4] : 0;
     for (const p of R.slice()) { if (p.years > 0) continue;
       const bub = p.flag.includes('거품') ? uni(1.5, 4) : p.flag.includes('폭발') ? uni(.5, 2) : 0;
@@ -259,6 +260,7 @@ function offseasonRest() {
   for (const t in G.teams) { const R = G.teams[t]; if (+t === G.user) continue;
     while (R.length > 15) { const c = R.reduce((a, b) => (a.est + (a.rookie && a.pick && a.pick <= 30 ? 5 : 0)) < (b.est + (b.rookie && b.pick && b.pick <= 30 ? 5 : 0)) ? a : b); R.splice(R.indexOf(c), 1); c.team = null; c.sal = 0; G.fa.push(c); }
     while (R.length < 13) R.push(makeFiller(+t)); }
+  if (typeof twOffseasonFill === 'function') twOffseasonFill();
   G.fa = G.fa.filter(p => p.age < 34).slice(0, 400);
   for (const t in G.teams) assignRoles(+t);
 }
@@ -278,7 +280,7 @@ function newLeague(seed, user) {
   for (let t = 0; t < 30; t++) { G.teams[t] = []; for (let i = 0; i < 15; i++) { const p = makeFiller(t, uni(66, 80)); p.age = Math.floor(uni(21, 32)); p.peak = p.ovr; p.sal = marketOffer(p, 0).sal; p.years = 1 + Math.floor(rnd() * 4); G.teams[t].push(p); } assignRoles(t); }
   for (let i = 0; i < 15; i++) summarySeason();
   // 시계 리셋: 지금을 2026-27(인덱스 0)로
-  const n = G.year, D = Math.pow(P.GROW, n); const ap = allPlayers().concat(G.fa, G.pending);
+  const n = G.year, D = Math.pow(P.GROW, n); const ap = allPlayers().concat(G.fa, G.pending, G.tw ? Object.values(G.tw).flat() : []);
   for (const p of ap) { p.sal /= D; p.draftYear -= n; p.hist = []; if (p.ext) p.ext = null; }
   G.year = 0; G.news = []; G.drafted = []; G.draft = null; G.retired = [];
   for (const t in G.teams) assignRoles(+t);
@@ -299,7 +301,7 @@ function newSeason() {
   for (let t = 0; t < 30; t++) { S.rec[t] = [0, 0]; S.streak[t] = 0; }
   const st = []; for (let t = 0; t < 30; t++) st.push(strength(S, t)); S.mu = st.reduce((a, b) => a + b, 0) / 30; S.sd = Math.sqrt(st.reduce((a, b) => a + (b - S.mu) ** 2, 0) / 30) || 1; return S;
 }
-const activeOf = (S, t) => G.teams[t].filter(p => !S.inj[p.id]);
+const activeOf = (S, t) => { const A = G.teams[t].filter(p => !S.inj[p.id]); return typeof twActive === 'function' ? A.concat(twActive(S, t, A.length)) : A; };   // 투웨이: 정규시즌 콜업분 포함
 function strength(S, t) { const act = promoteTargets(activeOf(S, t).sort((a, b) => b.ovr - a.ovr), t, P.GMPG); return act.slice(0, 10).reduce((a, p, i) => a + (p.ovr - 70) * P.GMPG[i], 0) / 240; }
 function say(txt, kind = 'news', extra = {}) { G.news.push(Object.assign({ d: dateStr(), txt, kind }, extra)); if (G.news.length > 400) G.news.shift(); }
 function boxFor(S, t, pts) {
@@ -310,7 +312,7 @@ function boxFor(S, t, pts) {
     const big = BIGS.has(p.arch), gd = GUARDS.has(p.arch); wr.push(m * (big ? 3 : gd ? .7 : 1.2)); wa.push(m * (big ? .8 : gd ? 3 : 1.2) * (.6 + usg * 2)); });
   const Pp = alloc(pts, w, .18), Rb = alloc(Math.round(gauss(44, 4)), wr, .3), A = alloc(Math.max(5, Math.round(pts * .235 + gauss(0, 2.5))), wa, .3), lines = [];
   act.forEach((p, i) => { let ss = p.ss; if (!ss) ss = p.ss = { g: 0, min: 0, pts: 0, reb: 0, ast: 0, hi: 0 };
-    ss.g++; ss.min += mins[i]; ss.pts += Pp[i]; ss.reb += Rb[i]; ss.ast += A[i]; ss.hi = Math.max(ss.hi, Pp[i]); lines.push({ id: p.id, n: p.name, min: Math.round(mins[i]), pts: Pp[i], reb: Rb[i], ast: A[i] });
+    ss.g++; ss.min += mins[i]; ss.pts += Pp[i]; ss.reb += Rb[i]; ss.ast += A[i]; ss.hi = Math.max(ss.hi, Pp[i]); if (p.tw && typeof twPlayed === 'function') twPlayed(p, S); lines.push({ id: p.id, n: p.name, min: Math.round(mins[i]), pts: Pp[i], reb: Rb[i], ast: A[i] });
     if (Pp[i] >= 40) say(`${p.name}(${ABBR[t]}) ${Pp[i]}점 폭발!`, 'hot'); else if (Pp[i] >= 10 && Rb[i] >= 10 && A[i] >= 10) say(`${p.name}(${ABBR[t]}) 트리플더블 ${Pp[i]}-${Rb[i]}-${A[i]}`, 'hot'); });
   return lines;
 }
@@ -335,6 +337,7 @@ function playDay() {
     G.lastDay.push({ h, a, ph: r.ph, pa: r.pa });
     if (h === G.user || a === G.user) { G.userLog.push({ day: S.day, h, a, ph: r.ph, pa: r.pa, bh: r.bh, ba: r.ba }); if (G.userLog.length > 30) G.userLog.shift(); }
   }
+  if (typeof twDay === 'function') twDay(S);
   S.day++;
   if (S.day === 20 && !S.checked20) { S.checked20 = true; let f = 0; for (const t in G.teams) for (const p of G.teams[t]) { const ss = p.ss; if (!ss || ss.g < 12 || p.lastPpg == null) continue; const pp = ss.pts / ss.g; if (pp - p.lastPpg >= 6 && (p.lastMpg || 0) >= 8 && f < 6) { f++; say(`20경기 점검: ${p.name}(${ABBR[t]}) 평득 ${p.lastPpg.toFixed(1)} → ${pp.toFixed(1)} — 역할 확대로 폭발 중`, 'role'); } }
     refineScout(G.scout, .85); }
