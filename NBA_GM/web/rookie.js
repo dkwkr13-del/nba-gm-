@@ -47,4 +47,60 @@ function drpeOffer(pid, sal, yrs) {
   p.mood -= 3; return { ok: false, msg: sal >= need * .93 ? '근접했지만 부족합니다. 조금 더 올려 주세요.' : '요구 조건과 차이가 큽니다.' };
 }
 const drpeList = () => G.user == null ? [] : G.teams[me()].filter(p => drpeInfo(p));
+
+/* ── 제한 FA(RFA) · QO · 오퍼시트 ──
+   룰: 룰_CBA재정 QO(1라운드 4년차 옵션 연봉 130% / 2라운드·언드래프트 이전 연봉 125%, QO 수락 시 1년 계약→다음 해 UFA, 미제출 시 UFA)·RFA(타 팀 오퍼시트에 원 소속 매칭권), 룰_트레이드FA RFA(매칭 시 오퍼시트 조건 그대로 잔류, 미매칭 시 이적)
+   ─ 루키 스케일 계약이 끝나는 선수는 오프시즌 정산에서 p.rkExp(마지막 연봉·순번·QO 금액)를 달고 나온다.
+   ─ 우리: 재계약 대기 명단의 루키 출신에게 QO를 제출하면 RFA. AI 구단이 오프시즌 3~4일차에 오퍼시트를 낼 수 있고(해시 확률), 우리가 매칭(오퍼시트 조건 그대로 재계약, 페이롤 한도 확인)하거나 보내 준다. 개막까지 오퍼시트가 없거나 남으면 QO 1년 계약을 맺고 다음 해 UFA. QO를 내지 않은 선수는 UFA(기존 재계약·FA 흐름).
+   ─ AI: 루키 출신을 붙잡는 AI 구단의 선수는 오프시즌(off·pre) 동안 RFA(p.rfaY). 우리가 오퍼시트(연봉·기간)를 내면 원 소속이 숨은 기준(페이롤 한도·시장가 대비 금액·기여도)으로 매칭 여부를 정한다. 미매칭이면 우리 선수가 된다.
+   단순화: 48시간 매칭 기간은 즉시 결정, 독소 조항(poison pill)·QO 거부 후 이탈·QO 철회 없음. */
+const QO_1R = 1.3, QO_2R = 1.25;
+function rkExpTag(p) {   /* offseasonRest: 루키 스케일 계약 종료 선수에 QO 정보를 붙임 */
+  const r1 = p.pick && p.pick <= 30, prev = p.sal; p.rkExp = { pick: p.pick || null, prev, qo: Math.max(prev * (r1 ? QO_1R : QO_2R), P.MINSAL * price(G.year + 1)), r1: !!r1, y: G.year };
+}
+function rfaOpen(p, yr) { p.rfaY = yr; p.rfaT = p.team; }
+const rfaOn = () => ['off', 'pre'].includes(G.phase);
+function rfaPoolAI() { if (!rfaOn() || G.user == null) return []; const out = []; for (let t = 0; t < 30; t++) if (t !== me()) for (const p of G.teams[t]) if (p.rfaY === G.year && p.rfaT === t && p.rkExp) out.push(p); return out.sort((a, b) => b.est - a.est); }
+function qoSubmit(pid) {
+  const p = G.pending.find(q => q.id === pid); if (!p || !p.rkExp) return { ok: false, msg: 'QO 대상이 아닙니다(루키 스케일 계약이 끝난 선수만).' };
+  if (!rfaOn()) return { ok: false, msg: '오프시즌·프리시즌에만 제출할 수 있습니다.' }; if (p.rfa) return { ok: false, msg: '이미 QO를 제출했습니다.' };
+  p.rfa = { qo: p.rkExp.qo, y: G.year, yrs: p.years }; say(`QO 제출: ${p.name} (${fmt(p.rkExp.qo)}, RFA)`, 'info'); return { ok: true, msg: `${p.name} QO ${fmt(p.rkExp.qo)} 제출 — 제한 FA(오퍼시트 시 매칭권 보유)` };
+}
+function qoWithdraw(pid) { const p = G.pending.find(q => q.id === pid); if (!p || !p.rfa) return { ok: false, msg: '제출한 QO가 없습니다.' }; p.rfa = null; return { ok: true, msg: `${p.name} QO 철회 — UFA 흐름으로 돌아갑니다.` }; }
+/* 오프시즌 3~4일차: AI가 우리 RFA에게 오퍼시트 (game.js stepCore off) */
+function rfaTick() {
+  if (G.phase !== 'off' || (G.t !== 3 && G.t !== 4) || G.user == null) return;
+  for (const p of G.pending) { if (!p.rfa || p.rfa.sheet || hrand('rfaosh', G.year, p.id, G.t) >= (p.est >= 62 ? .35 : .08)) continue;
+    const base = p.sal, cand = [...Array(30).keys()].filter(t => t !== me() && G.teams[t].length < 15).map(t => [t, payroll(t)]).filter(([t, pay]) => pay + base <= Math.min(P.AP1 * price(G.year), aiPayCap(t, G.year))).sort((a, b) => hrand('rfat', G.year, p.id, a[0]) - hrand('rfat', G.year, p.id, b[0]));
+    if (!cand.length) continue; const t = cand[0][0], sal = Math.round(base * (1 + hrand('rfas', G.year, p.id) * .18) * 100) / 100, yrs = Math.max(2, Math.min(5, p.years)); p.rfa.sheet = { t, sal, yrs };
+    addMsg({ from: `${teamName(t)} 단장`, type: 'rfa_match', crit: true, title: `오퍼시트 도착: ${p.name} (${ABBR[t]})`, data: { pid: p.id }, body: `${teamName(t)}이(가) 제한 FA ${p.name}에게 ${fmt(sal)} × ${yrs}년 오퍼시트를 냈습니다. 우리가 매칭하면 이 조건 그대로 재계약하고, 포기하면 선수는 ${ABBR[t]}로 이적합니다(QO ${fmt(p.rfa.qo)}).\\n추정 OVR ${ovrShow(p)} · ${p.age}세 · ${estLabel(p)}\\n시즌이 시작되기 전까지 정해야 하며, 정하지 않으면 포기로 처리됩니다.`, opts: [{ k: 'yes', l: `매칭 (${fmt(sal)} × ${yrs}년)` }, { k: 'no', l: '포기 → 이적' }], def: 'no' }); }
+}
+function rfaMatchByMsg(m, key) {
+  const p = G.pending.find(q => q.id === m.data.pid); if (!p || !p.rfa || !p.rfa.sheet) return; const sh = p.rfa.sheet, R = G.teams[me()];
+  if (key === 'yes') { const g = typeof ownerGate === 'function' ? ownerGate(sh.sal) : { ok: true }; if (R.length < 15 && g.ok) { p.sal = sh.sal; p.years = sh.yrs; p.rfa = null; p.rkExp = null; G.pending.splice(G.pending.indexOf(p), 1); p.team = me(); R.push(p); assignRoles(me()); say(`RFA 매칭: ${p.name} (${fmt(sh.sal)}×${sh.yrs}년)`, 'trade'); return; }
+    m.res = (m.res || '') + ` — 매칭 불가(${R.length >= 15 ? '로스터 15명' : g.msg}) → 이적`; }
+  const T = G.teams[sh.t]; G.pending.splice(G.pending.indexOf(p), 1); p.sal = sh.sal; p.years = sh.yrs; p.team = sh.t; p.rfa = null; p.rkExp = null; p.rookie = false; T.push(p);
+  while (T.length > 15) { const c = T.reduce((a, b) => a.est < b.est ? a : b); if (c === p) break; cutPlayer(sh.t, c, { kind: 'cut' }); } assignRoles(sh.t); say(`RFA 이적: ${p.name} → ${ABBR[sh.t]} (${fmt(sh.sal)}×${sh.yrs}년, 우리는 매칭하지 않음)`, 'trade');
+}
+/* 개막(normalizeUser): 남은 오퍼시트는 포기, 남은 우리 RFA는 QO 1년 계약 수락 */
+function rfaQoAccept() {
+  if (G.user == null) return; for (const m of G.inbox) if (m.type === 'rfa_match' && m.st !== 'done') { m.st = 'done'; m.res = '기한 지남 — 기본안: 포기 → 이적'; rfaMatchByMsg(m, 'no'); }
+  const R = G.teams[me()]; for (const p of G.pending.slice()) { if (!p.rfa) continue; G.pending.splice(G.pending.indexOf(p), 1);
+    if (R.length < 15) { p.sal = p.rfa.qo; p.years = 1; p.team = me(); p.rookie = false; p.qo = G.year; p.rfa = null; p.rkExp = null; R.push(p); say(`QO 수락: ${p.name} 1년 ${fmt(p.sal)} (다음 해 UFA)`, 'info'); } else { p.rfa = null; G.fa.push(p); } }
+}
+/* 우리 → AI 구단 RFA 오퍼시트 */
+function rfaOffer(pid, sal, yrs) {
+  const p = findPlayer(pid); if (!p || !rfaPoolAI().includes(p)) return { ok: false, msg: '제한 FA 오퍼시트를 낼 수 없는 선수입니다.' }; if (p.rfaTry === G.year) return { ok: false, msg: '이번 오프시즌에는 이미 오퍼시트를 냈습니다.' };
+  const u = me(), t = p.team, R = G.teams[u], k = price(G.year); if (yrs < 1 || yrs > 5) return { ok: false, msg: '기간은 1~5년입니다.' };
+  if (sal > P.MAXSAL * k) return { ok: false, msg: `맥스(${fmt(P.MAXSAL * k)})를 넘을 수 없습니다.` }; if (sal < p.sal * .97) return { ok: false, msg: `선수가 응하지 않습니다(요구 ≈ ${fmt(p.sal)} 이상).` };
+  if (R.length >= 15) return { ok: false, msg: '로스터가 가득 찼습니다(15명).' };
+  const pay = payroll(u), cap = capNow(); let how = null; if (pay + sal <= cap) how = '캡 공간'; else if (sal <= P.NTMLE * k && pay < P.AP1 * k && !G.mleUsed) how = 'NT-MLE';
+  if (!how) return { ok: false, msg: `캡 공간·MLE로 낼 수 없는 금액입니다 (페이롤 ${fmt(pay)} / 캡 ${fmt(cap)}).` };
+  if (typeof ownerGate === 'function') { const g = ownerGate(sal); if (!g.ok) return g; }
+  p.rfaTry = G.year; const after = payroll(t) + (sal - p.sal), can = after <= aiPayCap(t, G.year) && G.teams[t].length >= 12;
+  const match = can && sal <= p.sal * 1.4 && (sal <= p.sal * 1.06 || hrand('rfamatch', G.year, p.id, t) < .75);
+  if (match) { p.sal = sal; p.years = yrs; p.rfaY = null; say(`RFA 매칭: ${ABBR[t]}가 ${p.name}의 오퍼시트(${fmt(sal)}×${yrs}년)를 매칭`, 'news'); return { ok: false, matched: true, msg: `${teamName(t)}이(가) 오퍼시트를 매칭했습니다. ${p.name}은(는) ${fmt(sal)} × ${yrs}년으로 잔류합니다.` }; }
+  if (how === 'NT-MLE') G.mleUsed = true; G.teams[t].splice(G.teams[t].indexOf(p), 1); p.team = u; p.sal = sal; p.years = yrs; p.rfaY = null; p.rkExp = null; p.rookie = false; R.push(p); if (G.teams[t].length < 13) G.teams[t].push(makeFiller(t)); assignRoles(u); assignRoles(t);
+  say(`RFA 영입: ${p.name} (${how}, ${fmt(sal)}×${yrs}년, ${ABBR[t]}는 매칭하지 않음)`, 'trade'); return { ok: true, msg: `${teamName(t)}이(가) 매칭하지 않았습니다. ${p.name} 영입 완료 (${how}, ${fmt(sal)} × ${yrs}년)` };
+}
 if (typeof module !== 'undefined') module.exports = { honText };

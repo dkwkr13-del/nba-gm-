@@ -26,6 +26,7 @@ function resolveEffect(m, key, auto) {
   else if (m.type === 'trade_prop') { if (key === 'yes') { const r = typeof execTradeAB === 'function' && G.picks ? execTradeAB(me(), d.t, d.give, d.get, d.gp || [], d.tp || [], 'user') : executeTrade(me(), d.give, d.t, d.get, true); m.res = r.ok ? '수락 — 트레이드 성사' : '수락 시도 실패: ' + r.msg; } }
   else if (m.type === 'stash_opt') { if (key === 'stash') stashByMsg(m); }
   else if ((m.type === 'slot_cap' || m.type === 'holdout') && typeof slotByMsg === 'function') slotByMsg(m, key);
+  else if (m.type === 'rfa_match' && typeof rfaMatchByMsg === 'function') rfaMatchByMsg(m, key);
   else if (m.type === 'rk_opt' && typeof rkOptByMsg === 'function') rkOptByMsg(m, key);
   else if (m.type === 'guar_disp' && typeof ng2ByMsg === 'function') ng2ByMsg(m, key);
   else if (m.type === 'interview') { if (d.kind === 'draft' && key !== 'do') M.media = clampN(M.media - 1, 0, 100); /* 참여한 인터뷰는 모달에서 이미 반영 */ }
@@ -184,7 +185,7 @@ function stepCore() {
   if (ph === 'pre') { G.t++; genEvents(); if (typeof campTick === 'function') campTick(); else if (G.t === 10 && typeof e10Camp === 'function') e10Camp(); if (G.t >= 22) startReg(); return true; }
   if (ph === 'reg') { genEvents(); playDay(); if (typeof campRegDay === 'function') campRegDay(); if (typeof checkPromises === 'function') checkPromises(); if (G.S.day >= 82) endReg(); expireDecisions(); if (typeof expireConvs === 'function') expireConvs(); return true; }
   if (ph === 'po') { poReveal(); return true; }
-  if (ph === 'off') { G.t++; if (typeof slTick === 'function') slTick(); if (G.t === 2 && G.pending.length) addMsg({ from: '비서 한소라', title: '재계약 대기 선수', body: `${G.pending.map(p => p.name).join(', ')} — 시즌 시작 전까지 재계약하지 않으면 FA 시장으로 나갑니다.` }); if (G.t >= 6) startPre(); return true; }
+  if (ph === 'off') { G.t++; if (typeof slTick === 'function') slTick(); if (typeof rfaTick === 'function') rfaTick(); if (G.t === 2 && G.pending.length) addMsg({ from: '비서 한소라', title: '재계약 대기 선수', body: `${G.pending.map(p => p.name).join(', ')} — 시즌 시작 전까지 재계약하지 않으면 FA 시장으로 나갑니다.` }); if (G.t >= 6) startPre(); return true; }
   return false;     // draft 등은 수동
 }
 function expireDecisions() { if (G.phase !== 'reg') return; for (const m of G.inbox) if (m.opts && m.st !== 'done' && m.due != null && G.S.day >= m.due) { m.st = 'done'; m.res = '기한 지남 — 기본안: ' + m.opts.find(o => o.k === m.def).l; resolveEffect(m, m.def, true); } }
@@ -216,7 +217,7 @@ function signFA(pid) {
   G.fa.splice(G.fa.indexOf(p), 1); p.team = t; R.push(p); assignRoles(t); say(`FA 영입: ${p.name} (${how}, ${fmt(p.sal)}×${p.years}년)`, 'trade'); return { ok: true, msg: `${p.name} 영입 완료 (${how}, ${fmt(p.sal)} × ${p.years}년)` };
 }
 function resign(pid) { const p = G.pending.find(q => q.id === pid), R = G.teams[me()]; if (!p) return { ok: false, msg: '대기 명단에 없습니다.' }; if (R.length >= 15) return { ok: false, msg: '로스터가 가득 찼습니다.' };
-  const bump = 1 + Math.max(0, (60 - (p.mood || 60))) * .004; if (typeof ownerGate === 'function') { const og = ownerGate(p.sal * bump); if (!og.ok) return og; } p.sal *= bump; G.pending.splice(G.pending.indexOf(p), 1); p.team = me(); R.push(p); assignRoles(me()); return { ok: true, msg: `${p.name} 재계약 (${fmt(p.sal)} × ${p.years}년)` }; }
+  const bump = 1 + Math.max(0, (60 - (p.mood || 60))) * .004; if (typeof ownerGate === 'function') { const og = ownerGate(p.sal * bump); if (!og.ok) return og; } p.sal *= bump; p.rfa = null; p.rkExp = null; G.pending.splice(G.pending.indexOf(p), 1); p.team = me(); R.push(p); assignRoles(me()); return { ok: true, msg: `${p.name} 재계약 (${fmt(p.sal)} × ${p.years}년)` }; }
 function extendOffer(pid, sal, yrs) {      // 연장 협상: 선수 요구(ask)와 비교
   const p = findPlayer(pid), o = G.extAsk && G.extAsk[pid] || (G.extAsk = G.extAsk || {}, G.extAsk[pid] = marketOffer(p, G.year + 1, 0)); const ask = o.sal * (1 + Math.max(0, 60 - p.mood) * .004);
   const need = ask * (yrs >= o.yrs ? .97 : yrs < 2 ? 1.04 : 1.0);

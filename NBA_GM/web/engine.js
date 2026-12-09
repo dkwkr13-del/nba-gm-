@@ -194,6 +194,7 @@ function beginSeason() {
 }
 function normalizeUser() {
   const t = G.user; if (t == null) return; const R = G.teams[t];
+  if (typeof rfaQoAccept === 'function') rfaQoAccept();   /* 남은 오퍼시트 포기·우리 RFA는 QO 1년 계약 */
   for (const p of G.pending) G.fa.push(p); G.pending = [];
   while (R.length > 15) { const c = R.reduce((a, b) => a.est < b.est ? a : b); if (typeof cutPlayer === 'function') cutPlayer(t, c, { kind: 'cut' }); else { R.splice(R.indexOf(c), 1); c.team = null; G.fa.push(c); } G.autoCut = (G.autoCut || []).concat(c.name); }
   while (R.length < 13) R.push(makeFiller(t));
@@ -246,12 +247,12 @@ function offseasonRest() {
   for (const p of G.fa.slice()) { grow(p); if ((p.age >= 30 && p.ovr < 72) || p.ovr < 60) G.fa.splice(G.fa.indexOf(p), 1); }
   if (typeof twOffseasonGrow === 'function') twOffseasonGrow();   // 정규·FA 성장 뒤에 (방출·전환된 투웨이가 두 번 성장하지 않도록)
   for (const t in G.teams) { const R = G.teams[t]; const sorted = R.map(q => q.est).sort((a, b) => b - a); const coreLine = R.length > 5 ? sorted[4] : 0;
-    for (const p of R.slice()) { if (p.years > 0) continue;
+    for (const p of R.slice()) { if (p.years > 0) continue; if (p.rookie && typeof rkExpTag === 'function') rkExpTag(p);
       const bub = p.flag.includes('거품') ? uni(1.5, 4) : p.flag.includes('폭발') ? uni(.5, 2) : 0;
       const o = marketOffer(p, Y + 1, bub);
       if (+t === G.user) { R.splice(R.indexOf(p), 1); p.team = null; p.sal = o.sal; p.years = o.yrs; p.rookie = false; G.pending.push(p); continue; }
       const keep = (p.est >= coreLine && rnd() < .7) || rnd() < .25; p.rookie = false; p.flag = p.flag.filter(f => f !== '거품' && f !== '폭발');
-      if (keep) { p.sal = o.sal; p.years = o.yrs; } else { R.splice(R.indexOf(p), 1); p.team = null; p.sal = o.sal; p.years = o.yrs; G.fa.push(p); } } }
+      if (keep) { p.sal = o.sal; p.years = o.yrs; if (p.rkExp && typeof rfaOpen === 'function') rfaOpen(p, Y + 1); } else { R.splice(R.indexOf(p), 1); p.team = null; p.sal = o.sal; p.years = o.yrs; G.fa.push(p); } } }
   G.coachNew = Object.keys(G.teams).map(Number).filter(t => rnd() < .16 || (G.wins[t] < 25 && rnd() < .3));
   G.fa.sort((a, b) => b.est - a.est);
   for (let pass = 0; pass < 3; pass++) for (const t of Object.keys(G.teams).map(Number).sort((a, b) => G.wins[a] - G.wins[b])) {

@@ -125,6 +125,19 @@ function twInfo(p) {
   return `<div class="card mt-10"><h3>${p.tw ? '투웨이 계약' : '투웨이 이력'}</h3><div class="kv">${p.tw ? `<span>계약</span><b>투웨이 ${mon(twSal())} (캡 미산입) · 잔여 ${Math.max(0, p.twYears || 0)}년</b><span>NBA 출전</span><b>${p.twG || 0}/${TW_GAMES}경기${ss && ss.g ? ` · 평균 ${(ss.pts / ss.g).toFixed(1)}점 ${(ss.min / ss.g).toFixed(1)}분` : ''}</b><span>이번 시즌 G리그</span><b>${glLine(g)}</b>` : ''}${p.glLast ? `<span>${seasonLabel(p.glLast.y)} G리그</span><b>${glLine(p.glLast)}</b>` : ''}</div><div class="small dim mt-6">G리그 기록은 게임 내 시뮬 결과입니다.</div></div>`;
 }
 /* 해외 스태시 권리 카드: 보유 권리(공개 정보: 지명 순번·연도·만료)와 관측 기록(득점·역할 라벨), 합류 계약 */
+/* 제한 FA(RFA, rookie.js): AI 구단이 붙잡은 루키 출신 선수에게 오퍼시트 */
+function rfaHtml() {
+  const L = typeof rfaPoolAI === 'function' ? rfaPoolAI() : [];
+  return `<div class="card"><h3>제한 FA <span class="r">${L.length}명 · 오프시즌·프리시즌 · 로스터 ${G.teams[me()].length}/15 · 캡 여유 ${mon(capNow() - payroll(me()))}</span></h3>${L.length ? `<table class="mrows">${L.map(p => `<tr><td class="nm clk" data-a="player" data-v="${p.id}"><b>${p.name}</b> <span class="small dim">${posKo(p)} · ${ABBR[p.team]}${p.rkExp && p.rkExp.pick ? ' · ' + p.rkExp.pick + '순위 출신' : ''}</span></td><td class="r" data-l="나이">${p.age}</td><td class="r" data-l="OVR"><b>${ovrShow(p)}</b></td><td class="r" data-l="요구">${mon(p.sal)}×${p.years}</td><td>${chip(estLabel(p))}</td><td>${p.rfaTry === G.year ? '<span class="small dim">오퍼시트 제출함</span>' : btn('오퍼시트', 'rfa', { s: 1, p: 1, v: p.id })}</td></tr>`).join('')}</table>` : '<div class="scrow empty">지금 오퍼시트를 낼 수 있는 제한 FA가 없습니다(오프시즌에 루키 계약이 끝나 원 소속이 붙잡은 선수).</div>'}
+  <div class="small muted mt-8">오퍼시트는 캡 공간 또는 NT-MLE 범위에서 낼 수 있고, 선수 요구 연봉 이상이어야 합니다. 원 소속이 오퍼시트 조건 그대로 매칭하면 선수는 잔류하고, 매칭하지 않으면 우리 선수가 됩니다. 매칭 여부는 구단 사정(페이롤 한도·금액)에 따라 정해지며 알 수 없습니다. 48시간 매칭 기간은 즉시 결정으로 단순화했고, 독소 조항은 없습니다.</div></div>`;
+}
+function rfaModal(pid) {
+  const p = findPlayer(+pid); if (!p || !rfaPoolAI().includes(p)) return `<div class="modal"><h2>오퍼시트</h2><div class="small muted">지금은 낼 수 없습니다.</div><div class="row"><button class="btn" data-a="close">닫기</button></div></div>`;
+  const d = UI.modal.ext || (UI.modal.ext = { sal: Math.round(p.sal * 10) / 10, yrs: Math.max(2, Math.min(5, p.years)) });
+  return `<div class="modal"><div class="k">제한 FA 오퍼시트 (${ABBR[p.team]} 매칭권)</div><h2>${p.name}</h2><div class="small muted">${p.age}세 · 추정 OVR ${ovrShow(p)} · 요구 ≈ ${mon(p.sal)} × ${p.years}년 · 원 소속 ${teamName(p.team)}</div>
+  <div class="fx fx-c g16 my-14"><label>연봉 ($M) <input type="number" step="0.1" min="1" max="${Math.round(P.MAXSAL * price(G.year) * 10) / 10}" value="${d.sal}" data-in="sal"></label><label>기간 <select data-in="yrs">${[1, 2, 3, 4, 5].map(y => `<option ${y === d.yrs ? 'selected' : ''}>${y}</option>`).join('')}</select>년</label></div>
+  <div class="small">${UI.modal.msg || ''}</div><div class="row"><button class="btn" data-a="close">나중에</button><button class="btn p" data-a="rfago" data-v="${p.id}">오퍼시트 제출</button></div></div>`;
+}
 /* 루키 맥스 연장(DRPE, rookie.js): 3시즌을 마친 1라운드 지명자 — 이력은 게임 내 시즌 기록 기준 */
 function drpeCard() {
   if (typeof drpeList !== 'function') return ''; const L = drpeList(); if (!L.length) return '';
@@ -224,11 +237,12 @@ function summerHtml() {
   return body + e10Card();
 }
 function pageMarket() {
-  const t = tab('market', G.phase === 'draft' ? 'draft' : 'fa'), tabs = [['fa', 'FA 시장'], ['resign', `재계약${G.pending.length ? ' (' + G.pending.length + ')' : ''}`], ['draft', '신인 드래프트'], ['contracts', '우리 계약'], ['picks', '지명권'], ['summer', '서머리그']];
+  const t = tab('market', G.phase === 'draft' ? 'draft' : 'fa'), tabs = [['fa', 'FA 시장'], ['resign', `재계약${G.pending.length ? ' (' + G.pending.length + ')' : ''}`], ['rfa', `제한 FA${typeof rfaPoolAI === 'function' && rfaPoolAI().length ? ' (' + rfaPoolAI().length + ')' : ''}`], ['draft', '신인 드래프트'], ['contracts', '우리 계약'], ['picks', '지명권'], ['summer', '서머리그']];
   let body = '';
   if (t === 'fa') { G.flags.fa = true; const pool = fApply('fa', G.fa.slice().sort((a, b) => b.est - a.est)), L = pool.slice(0, 40); L.forEach(p => { if (!(p.sal > 0)) { const o = marketOffer(p, G.year); p.sal = o.sal; p.years = o.yrs; } });
     body = `<div class="card"><h3>FA 시장 <span class="r">${fActive(fget('fa')) ? `조건 ${pool.length}명 중 ` : ''}상위 ${L.length}명 · 로스터 ${G.teams[me()].length}/15 · 캡 여유 ${mon(capNow() - payroll(me()))}</span></h3>${filterBar('fa')}${L.length ? '' : empty('조건에 맞는 FA가 없습니다.')}${ptable('fa', L, p => `<td>${btn('영입', 'sign', { s: 1, p: 1, v: p.id })}</td>`)}<div class="small muted mt-8">영입 조건: 캡 공간 / 베테랑 미니멈 / NT-MLE(${mon(P.NTMLE * price(G.year))}, 시즌 1회).</div></div>${twFaCard()}`; }
-  else if (t === 'resign') body = `<div class="card"><h3>재계약 대기 <span class="r">시즌 시작 전까지 정하지 않으면 FA로 풀립니다</span></h3>${G.pending.length ? `${ptable('resign', G.pending, p => `<td>${btn('재계약', 'resign', { s: 1, p: 1, v: p.id })}</td>`)}<div class="small muted mt-8">요구 연봉은 시장가이며 기분(mood)이 낮은 선수는 더 요구합니다.</div>` : '<div class="scrow empty">재계약 대기 선수가 없습니다.</div>'}</div>`;
+  else if (t === 'resign') body = `<div class="card"><h3>재계약 대기 <span class="r">시즌 시작 전까지 정하지 않으면 FA로 풀립니다</span></h3>${G.pending.length ? `${ptable('resign', G.pending, p => `<td>${btn('재계약', 'resign', { s: 1, p: 1, v: p.id })}${p.rkExp ? (p.rfa ? ` ${btn('QO 철회', 'qow', { s: 1, v: p.id })} <span class="small hot">RFA · QO ${mon(p.rfa.qo)}${p.rfa.sheet ? ' · 오퍼시트 도착' : ''}</span>` : ` ${btn('QO 제출', 'qo', { s: 1, v: p.id })} <span class="small dim">${mon(p.rkExp.qo)}</span>`) : ''}</td>`)}<div class="small muted mt-8">요구 연봉은 시장가이며 기분(mood)이 낮은 선수는 더 요구합니다. 루키 스케일이 끝난 선수는 QO(1라운드 4년차 연봉의 130%, 2라운드·언드래프트 125%)를 제출하면 제한 FA가 되어 타 팀 오퍼시트를 매칭할 수 있습니다. 매칭하지 않으면 이적하고, 개막까지 오퍼시트가 없으면 QO 1년 계약을 맺고 다음 해 UFA가 됩니다(QO를 내지 않으면 지금처럼 재계약하거나 FA로 나갑니다).</div>` : '<div class="scrow empty">재계약 대기 선수가 없습니다.</div>'}</div>`;
+  else if (t === 'rfa') body = rfaHtml();
   else if (t === 'draft') body = draftRoom();
   else if (t === 'picks') body = picksHtml();
   else if (t === 'summer') body = summerHtml();
@@ -566,7 +580,7 @@ function render() {
   app.innerHTML = shell(pages[UI.page]()) + progHtml();
   const mm = $('.main'); if (mm) mm.scrollTop = sc;
   let md = ''; const M = UI.modal;
-  if (G.over && !UI.anim) md = overModal(); else if (M) md = M.t === 'keys' ? keysModal() : M.t === 'bulk' ? bulkModal() : M.t === 'player' ? playerModal(M.v) : M.t === 'team' ? teamModal(M.v) : M.t === 'prospect' ? prospectModal(M.v) : M.t === 'box' ? boxModal(M.v) : M.t === 'ext' ? extModal(M.m) : M.t === 'drpe' ? drpeModal(M.v) : M.t === 'talk' ? talkModal() : M.t === 'int' ? interviewModal(M.m) : M.t === 'confirm' ? confirmModal() : M.t === 'waive' ? waiveModal(M.v) : '';
+  if (G.over && !UI.anim) md = overModal(); else if (M) md = M.t === 'keys' ? keysModal() : M.t === 'bulk' ? bulkModal() : M.t === 'player' ? playerModal(M.v) : M.t === 'team' ? teamModal(M.v) : M.t === 'prospect' ? prospectModal(M.v) : M.t === 'box' ? boxModal(M.v) : M.t === 'ext' ? extModal(M.m) : M.t === 'drpe' ? drpeModal(M.v) : M.t === 'rfa' ? rfaModal(M.v) : M.t === 'talk' ? talkModal() : M.t === 'int' ? interviewModal(M.m) : M.t === 'confirm' ? confirmModal() : M.t === 'waive' ? waiveModal(M.v) : '';
   $('#modal').innerHTML = md ? `<div class="modalbg" data-a="bg">${md}</div>` : ''; $('#toast').innerHTML = UI.toast ? `<div class="toast">${esc(UI.toast)}</div>` : '';
   if (UI.page === 'system') fillSlots();
   { const ch = document.getElementById("chat"); if (ch) ch.scrollTop = ch.scrollHeight; const ti = document.querySelector(".tfree"); if (ti && UI.modal && UI.modal.t === "talk" && UI.modal.focus) { ti.focus(); UI.modal.focus = false; } }
@@ -671,6 +685,10 @@ document.addEventListener('click', async e => {
     case 'tsel': { const arr = k === 'g' ? UI.give : k === 't' ? UI.get : UI[k], val = k === 'gp' || k === 'tp' ? v : +v, i = arr.indexOf(val); if (i >= 0) arr.splice(i, 1); else arr.push(val); render(); break; }
     case 'tneg': { const c = openTradeTalk(UI.tradeTeam, UI.give, UI.get, UI.gp, UI.tp); if (!c) { toast('지금은 트레이드 협상을 할 수 없습니다.'); break; } UI.tradeConv = c.id; UI.modal = { t: 'talk', cid: c.id, f: {} }; if ((UI.give.length || UI.gp.length) && (UI.get.length || UI.tp.length) && (!c.offer || dealSig(c.offer) !== dealSig(c.deal))) talkAct(c.id, { k: 'offer' }); autosaveDue = true; render(); break; }
     case 'dotrade': { const r = executeTrade(me(), UI.give, UI.tradeTeam, UI.get); toast(r.msg); if (r.ok) { UI.give = []; UI.get = []; } render(); break; }
+    case 'qo': { const r = qoSubmit(+v); toast(r.msg); if (r.ok) autosaveDue = true; render(); break; }
+    case 'qow': { const r = qoWithdraw(+v); toast(r.msg); render(); break; }
+    case 'rfa': { UI.modal = { t: 'rfa', v: +v }; render(); break; }
+    case 'rfago': { const r = rfaOffer(+v, +UI.modal.ext.sal, +UI.modal.ext.yrs); if (r.ok || r.matched) { UI.modal = null; toast(r.msg); autosaveDue = true; } else UI.modal.msg = `<span class="bad">${r.msg}</span>`; render(); break; }
     case 'drpe': { UI.modal = { t: 'drpe', v: +v }; render(); break; }
     case 'drpego': { const r = drpeOffer(+v, +UI.modal.ext.sal, +UI.modal.ext.yrs); if (r.ok) { UI.modal = null; toast(r.msg); autosaveDue = true; } else UI.modal.msg = `<span class="bad">${r.msg}</span>`; render(); break; }
     case 'ng2g': { const p = findPlayer(+v); if (p && p.ng2 && ng2Guarantee(p)) { toast(`${p.name} 2년 보장 계약으로 전환했습니다.`); autosaveDue = true; } render(); break; }
