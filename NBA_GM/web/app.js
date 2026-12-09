@@ -576,13 +576,16 @@ function careerCard() {
 function carResignModal() { const C = ensureCareer(); return `<div class="modal"><h2>자진 사임</h2><div class="small">${teamName(me())} 단장직에서 물러납니다. 되돌릴 수 없습니다.</div><div class="small mt-8">현재 단장 공석 ${C.vac.length}곳(${C.vac.map(t => ABBR[t]).join(', ') || '없음'}). 제안이 오지 않으면 은퇴(게임 종료)만 남습니다.</div><div class="row"><button class="btn d" data-a="carresigngo">사임 확정</button><button class="btn" data-a="close">취소</button></div></div>`; }
 function careerModal() {
   const C = ensureCareer(); if (C.st !== 'market') { C.stints[C.stints.length - 1].end = C.stints[C.stints.length - 1].end || 'fired'; careerOpenMarket('fired'); }
-  const why = { fired: '구단주가 단장 교체를 결정했습니다.', resigned: '단장직에서 물러났습니다.', expired: '계약이 끝났고 구단주가 재계약을 제안하지 않았습니다.', declined: '재계약 제안을 거절했습니다.' }[C.why] || '', T = careerTotals(), win = careerWindow();
+  const why = { rest: '한 시즌을 쉬었습니다.', fired: '구단주가 단장 교체를 결정했습니다.', resigned: '단장직에서 물러났습니다.', expired: '계약이 끝났고 구단주가 재계약을 제안하지 않았습니다.', declined: '재계약 제안을 거절했습니다.' }[C.why] || '', T = careerTotals(), win = careerWindow();
   const offs = C.offers.filter(o => o.st === 'open'), sel = offs.find(o => o.t === UI.carSel);
   return `<div class="modal"><h2>구직 시장</h2><div class="small">${why} 통산 ${T.W}승 ${T.L}패 · 우승 ${T.ch}회. 업계에서는 ${repWords(C.rep)}.</div>
-  ${!win ? '<div class="small bad mt-8">지금은 단장 공석이 없는 시기입니다(공석은 시즌 종료 직후에 나옵니다). 이 세계에서 무직으로 시즌을 보내는 기능은 아직 없습니다.</div>' : ''}
+  ${!win ? '<div class="small bad mt-8">지금은 단장 공석이 없는 시기입니다(공석은 시즌 종료 직후에 나옵니다). 쉬면서 시즌 종료를 기다릴 수 있습니다.</div>' : ''}
   ${offs.length && win ? `<h3 class="mt-14">면접 제안 ${offs.length}곳</h3>${offs.map(o => `<div class="scrow"><div class="fx fx-c g8">${logo(o.t)}<div class="fl1 small">${esc(offerBody(o)).replace(/\n/g, '<br>')}</div><button class="btn s ${sel === o ? '' : 'p'}" data-a="carsel" data-v="${o.t}">검토</button></div></div>`).join('')}` : win ? `<div class="small muted mt-8">공석 ${C.vac.length}곳 중 제안을 보낸 구단이 없습니다.</div>` : ''}
   ${sel ? `<div class="card mt-8"><b>확정 요약</b><div class="small">${teamName(sel.t)} 단장 · 계약 ${sel.yrs}시즌 · 다음 시즌 목표는 취임 후 구단주가 정합니다. 스카우트 팀은 함께 옮기고, 이전 구단의 약속·면담은 종료됩니다.</div><div class="row"><button class="btn p" data-a="caracc" data-v="${sel.t}">${ABBR[sel.t]} 단장 취임 확정</button></div></div>` : ''}
-  <div class="row"><button class="btn d" data-a="quit">은퇴하고 처음 화면으로</button></div></div>`;
+  <div class="row"><button class="btn" data-a="carrest">${win ? '제안을 모두 거절하고 한 시즌 쉬기' : '쉬면서 시즌 종료까지 기다리기'}</button><button class="btn d" data-a="quit">은퇴하고 처음 화면으로</button></div><div class="small dim mt-8">쉬는 동안 세계는 계속 움직입니다(경기·거래·드래프트·단장 교체). 오래 쉬면 업계의 관심이 줄어듭니다.</div></div>`;
+}
+function careerIdleHtml() {
+  const C = G.career; return `<div class="hfull oa"><div style="padding:22px 5vw"><h2>무직 · ${seasonLabel()}</h2>${C.st === 'market' ? careerModal().replace(/^<div class="modal">/, '<div class="card">') : `<div class="card"><div class="small">휴식 중입니다. 시즌을 진행하는 중…</div></div>`}<div class="card mt-8"><h3>최근 리그 소식</h3>${G.news.slice(-12).reverse().map(n => `<div class="small">${esc(n.d || '')} ${esc(n.txt)}</div>`).join('')}</div></div></div>`;
 }
 function overModal() { return `<div class="modal"><h2>해고되었습니다</h2><div class="small muted">구단주 신뢰가 바닥났습니다. ${G.hist.length}시즌 동안 GM을 맡았습니다.</div><div class="row"><button class="btn p" data-a="quit">처음 화면으로</button></div></div>`; }
 
@@ -595,7 +598,8 @@ function progHtml() {
 // ── 렌더 ──
 function render() {
   uiBeforeRender();
-  const app = $('#app'); if (!G || !G.user && G.user !== 0 || !UI.started) { app.innerHTML = renderStart(); document.documentElement.style.setProperty('--hue', 350); return; }
+  const app = $('#app'); if (G && G.user == null && UI.started && G.career && G.career.mode === 'career') { app.innerHTML = careerIdleHtml(); $('#modal').innerHTML = ''; $('#toast').innerHTML = UI.toast ? `<div class="toast">${esc(UI.toast)}</div>` : ''; return; }
+  if (!G || !G.user && G.user !== 0 || !UI.started) { app.innerHTML = renderStart(); document.documentElement.style.setProperty('--hue', 350); return; }
   document.documentElement.style.setProperty('--hue', hue(me()));
   const pages = { home: pageHome, inbox: pageInbox, roster: pageRoster, ops: pageOps, trade: pageTrade, market: pageMarket, scout: pageScout, league: pageLeague, finance: pageFinance, owner: pageOwner, system: pageSystem };
   const sc = $('.main') ? $('.main').scrollTop : 0;
@@ -646,6 +650,7 @@ document.addEventListener('click', async e => {
     case 'carset': { const r = careerSetMode(v); toast(r.msg); render(); break; }
     case 'carresign': UI.modal = { t: 'carresign' }; render(); break;
     case 'carresigngo': { UI.modal = null; const r = careerResign(); toast(r.msg); render(); break; }
+    case 'carrest': { const r = careerRest(); if (!r.ok) { toast(r.msg); break; } UI.carSel = null; render(); await new Promise(res => setTimeout(res, 30)); careerRestRun(); autosaveDue = true; toast(G.career.st === 'market' ? `휴식을 마쳤습니다 — ${seasonLabel()} 시즌 종료, 구직 시장` : '휴식 진행이 멈췄습니다.'); render(); break; }
     case 'carsel': UI.carSel = +v; render(); break;
     case 'caracc': { const r = careerAccept(+v); UI.carSel = null; if (r.ok) { UI.hist = []; UI.flt = {}; UI.page = 'home'; } toast(r.msg); render(); break; }
     case 'export': { const r = await exportSave(); toast(r.ok ? `내보냈습니다: ${r.name}` : r.msg); break; }

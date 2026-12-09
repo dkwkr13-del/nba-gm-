@@ -101,7 +101,14 @@ function startReg() {
 function endReg() {
   const S = G.S; for (const t in G.teams) for (const p of G.teams[t]) { if (p.ss && p.ss.g >= 10) { p.ppg = p.ss.pts / p.ss.g; p.mpg = p.ss.min / p.ss.g; } if ((S.inj[p.id] || { g: 0 }).g >= 60) { p.ovr = Math.max(60, p.ovr - uni(1, 4)); if (!p.flag.includes('major_inj')) p.flag.push('major_inj'); } }
   G.po = playoffsAll(); G.phase = 'po'; G.t = 0; G.poShown = 0;
+  if (G.user == null) return;
   const st = standings(conf(me())), rk = st.indexOf(me()) + 1; say(`정규시즌 종료 — 우리 팀 ${S.rec[me()][0]}승 ${S.rec[me()][1]}패 (컨퍼런스 ${rk}위)`, 'hot');
+}
+function finishSeasonIdle() {   // 무직(휴식) 시즌 말: 리그 기록·AI 정산·드래프트 준비만(우리 구단 평가 없음)
+  const S = G.S, po = G.po, aw = awards(); G.awardsLast = aw; if (typeof honorsSeason === 'function') honorsSeason(aw); G.champs.push({ y: seasonLabel(), t: po.champ });
+  const wins = {}; for (let t = 0; t < 30; t++) wins[t] = S.rec[t][0]; G.labelsLast = labelsAndHist(wins); if (typeof finAIRest === 'function') finAIRest();
+  say(`🏆 ${seasonLabel()} 우승: ${teamName(po.champ)}`, 'hot'); refineScout(G.scout, .6); draftSetup(G.scout); G.scout = null; G.phase = 'draft'; G.t = 0; if (typeof curPickSync === 'function') curPickSync();
+  if (typeof careerSeasonEnd === 'function') careerSeasonEnd(null);
 }
 function poReveal() {
   const po = G.po, r = G.poShown; const names = po.rounds[r];
@@ -109,6 +116,7 @@ function poReveal() {
   G.poShown++; G.t = G.poShown; if (G.poShown >= 4) finishSeason();
 }
 function finishSeason() {
+  if (G.user == null) { finishSeasonIdle(); return; }
   const S = G.S, po = G.po, W = S.rec[me()][0], L = S.rec[me()][1];
   let round = -1, made = po.seeds.E.includes(me()) || po.seeds.W.includes(me()); if (made) { round = 0; for (const s of po.series) if (s.w === me()) round = Math.max(round, s.round + 1); }
   const champ = po.champ === me(); const aw = awards(); G.awardsLast = aw; if (typeof honorsSeason === 'function') honorsSeason(aw);
@@ -135,19 +143,21 @@ function draftUserPick(id) {
 function draftRecommend() { const rem = G.draft.cls.filter(x => !x.drafted); return rem.slice().sort((a, b) => (.5 * b.estCeil + .5 * b.est) - (.5 * a.estCeil + .5 * a.est))[0]; }
 function draftFinish() {
   if (typeof scoutPurge === 'function') scoutPurge(); if (typeof draftSummary === 'function') draftSummary(); if (typeof pressRoundup === 'function') pressRoundup(); draftEnd(); offseasonRest(); G.year++; G.phase = 'off'; G.t = 0; G.draft.done = true; if (typeof dtCloseDraft === 'function') dtCloseDraft(); if (typeof slSetup === 'function') slSetup();
+  if (G.user == null) return;   /* 무직(휴식) 시즌: 우리 구단 안내 없음 */
   const rk = G.teams[me()].filter(p => p.draftYear === G.year - 1 && p.pick);
   addMsg({ from: '운영팀', title: '드래프트 종료 · 오프시즌 시작', body: `우리 팀 신인: ${rk.map(p => `${p.name}(${p.pick}순위)`).join(', ') || '없음'}\n재계약 대기 선수: ${G.pending.map(p => p.name).join(', ') || '없음'}\n7월 FA 시장이 열렸습니다. 영입·계약 화면에서 FA를 살펴보세요.` });
 }
 function startPre() {
   if (typeof slFinishAll === 'function') slFinishAll();
-  G.phase = 'pre'; G.t = 0; G.scout = makeClass(G.year); if (typeof stashReentry === 'function') stashReentry(G.scout); refineScout(G.scout, 1); scoutOffseason(); scoutAlert(); setGoal(); if (typeof finSeason === 'function') finSeason(); if (typeof ownerSeason === 'function') ownerSeason(); G.flags = {}; G.S = null;
-  addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 목표`, body: `목표: ${G.goal.txt}` });
+  G.phase = 'pre'; G.t = 0; G.scout = makeClass(G.year); if (typeof stashReentry === 'function') stashReentry(G.scout); refineScout(G.scout, 1); scoutOffseason(); scoutAlert(); if (G.user != null) setGoal(); if (typeof finSeason === 'function') finSeason(); if (typeof ownerSeason === 'function') ownerSeason(); G.flags = {}; G.S = null;
+  if (G.goal && G.user != null) addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 목표`, body: `목표: ${G.goal.txt}` });
   addMsg({ from: '스카우트팀', title: '새 드래프트 클래스 1차 평가', body: `후보 ${G.scout.length}명 1차 평가 완료.` });
 }
 
 // ── 이벤트 생성 (하루 단위) ──
 function rosterMe() { return G.teams[me()]; }
 function genEvents() {
+  if (G.user == null) return;   /* 무직 시즌: 우리 구단 사건 없음 */
   const ph = G.phase, S = G.S;
   if (ph === 'pre') {
     if (G.t === 7) addMsg({ from: '홍보팀', type: 'interview', title: '[인터뷰 요청] 캠프 근황', body: '캠프 기간 근황 인터뷰 요청입니다.', opts: [{ k: 'do', l: '인터뷰 참여' }, { k: 'no', l: '정중히 거절' }], def: 'no', crit: true, data: { kind: 'camp' } });

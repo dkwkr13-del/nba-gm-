@@ -4,12 +4,13 @@
 // 숨은 값: 평판(rep 0~100)·구단주 신뢰(G.metrics.owner)·제안 확률은 화면에 숫자로 나오지 않는다. 말(평가 문구)·실제 제안·공개 성적으로만 전달.
 // 시점: 커리어 이동은 시즌 종료 직후(드래프트 단계, 첫 지명 전) 창에서만 일어난다. 첫 지명이 나오면 제안은 만료되고 공석은 AI가 채운다.
 // AI 단장 교체: 30구단 공통 — 최근 성적·임기·구단주 인내(성향)로 시즌 말 경질 판정(hrand, 게임 난수 미사용). 새 단장은 다른 성향(협상 인물 세대 교체).
-// 한계(미구현): 경질 뒤 '휴식 후 복귀'(무직 상태로 시즌 진행), 시즌 중 공석, 단장 연봉·인물 이름, 은퇴 후 세계 계속 진행.
+// 휴식: 구직 시장에서 '한 시즌 쉬기' → 사용자 구단 없이(G.user = null) 세계가 한 시즌 진행 → 시즌 종료 직후 다시 시장(평판 소폭 하락). 시즌 중 경질도 휴식으로 이어진다.
+// 한계(미구현): 시즌 중 공석, 단장 연봉·인물 이름, 휴식 중 AI 운영의 일부 사용자 전용 보정(엔진의 무사용자 모드: 시설 부상 보정 등).
 
 const CAR_YEARS0 = 4;
 const careerOn = () => !!(G && G.career && G.career.mode === 'career');
 function ensureCareer() {
-  if (!G || G.user == null) return null; if (G.career) return G.career;
+  if (!G) return null; if (G.career) return G.career; if (G.user == null) return null;
   const H = G.hist || [], from = H.length ? H[0].year : G.year;   // 기존 세이브: 실제 시즌 기록으로만 임기를 복원(없으면 현재 연도)
   const W = H.reduce((a, h) => a + (h.W || 0), 0), L = H.reduce((a, h) => a + (h.L || 0), 0), po = H.filter(h => h.po).length, ch = H.filter(h => h.champ).length;
   G.career = { mode: 'fixed', team: G.user, since: from, until: from + CAR_YEARS0 - 1, rep: 50, st: 'active', why: null, offers: [], ai: {}, vac: [], log: [], dstart: null,
@@ -33,9 +34,9 @@ function careerTotals() { const C = ensureCareer(); return C.stints.reduce((a, s
 
 // ── 시즌 종료(finishSeason 끝, 드래프트 단계 진입 직후) ──
 function careerSeasonEnd(res) {
-  const C = ensureCareer(); if (!C) return; const Y = G.year, S = G.S, ut = me();
-  const cur = C.stints[C.stints.length - 1]; cur.W += res.W; cur.L += res.L; if (res.po) cur.po++; if (res.champ) cur.ch++;
-  C.rep = clamp(C.rep + clamp((res.W - (res.goalWins || 41)) * .35, -7, 7) + (res.po ? 2 : -1) + Math.max(0, res.round) * 1.5 + (res.champ ? 10 : 0) - (G.over ? 6 : 0), 0, 100);
+  const C = G && G.career; if (!C) return; const Y = G.year, S = G.S, ut = me();
+  const cur = C.stints[C.stints.length - 1]; if (res) { cur.W += res.W; cur.L += res.L; if (res.po) cur.po++; if (res.champ) cur.ch++; }
+  if (res) C.rep = clamp(C.rep + clamp((res.W - (res.goalWins || 41)) * .35, -7, 7) + (res.po ? 2 : -1) + Math.max(0, res.round) * 1.5 + (res.champ ? 10 : 0) - (G.over ? 6 : 0), 0, 100);
   C.dstart = null; C.offers = [];
   // AI 단장 교체(공통)
   C.vac = []; const po = G.po;
@@ -46,6 +47,7 @@ function careerSeasonEnd(res) {
     if (hrand('aigm', t, Y) < p) { aiGmFire(t, W); C.vac.push(t); } }
   if (C.vac.length) say(`[프런트] 단장 교체 ${C.vac.length}곳: ${C.vac.map(t => ABBR[t]).join(', ')} — 새 단장 선임 절차`, 'news');
   // 우리 단장
+  if (!res) { C.rep = clamp(C.rep - 2, 0, 100); C.restDone = Y; if (C.st === 'rest') { carLog(`휴식 ${C.restN || 1}시즌째 종료 — 구직 시장`); careerOpenMarket('rest'); } return; }
   if (!careerOn()) { if (C.vac.length) careerFillVac(); return; }
   if (G.over) { cur.end = 'fired'; carLog(`${seasonLabel()} 종료 후 경질 (${res.W}승 ${res.L}패)`); careerOpenMarket('fired'); return; }
   if (Y >= C.until) {
@@ -74,7 +76,7 @@ function offerBody(o) { return `${teamName(o.t)}: 지난 시즌 ${o.W}승 ${o.L}
 function careerOpenMarket(why) {
   const C = ensureCareer(); C.st = 'market'; C.why = why; G.over = true; for (const o of C.offers) if (o.st === 'open') o.kind = 'mkt';
   for (const t of C.vac) { if (C.offers.length >= 3) break; if (C.offers.some(o => o.t === t)) continue; const ch = clamp(.22 + (C.rep - 50) * .016 - (why === 'fired' ? .12 : 0), .04, .9); if (hrand('gmoff', t, G.year, why) < ch) C.offers.push(mkOffer(t, 'mkt')); }
-  carLog(`구직 시장: ${why === 'fired' ? '경질' : why === 'resigned' ? '자진 사임' : '계약 만료'} — 공석 ${C.vac.length}곳, 면접 제안 ${C.offers.length}곳`);
+  carLog(`구직 시장: ${why === 'fired' ? '경질' : why === 'resigned' ? '자진 사임' : why === 'rest' ? '휴식 후 복귀 도전' : '계약 만료'} — 공석 ${C.vac.length}곳, 면접 제안 ${C.offers.length}곳`);
 }
 
 // ── 사용자 결정 ──
@@ -83,7 +85,7 @@ function careerResign() {
   if (!careerWindow()) return { ok: false, msg: '사임은 시즌 종료 직후(드래프트 첫 지명 전)에만 할 수 있습니다.' }; if (C.st !== 'active' || G.over) return { ok: false, msg: '이미 단장직에 있지 않습니다.' };
   C.stints[C.stints.length - 1].end = 'resigned'; carLog(`${teamName(me())} 단장 자진 사임`); say(`${teamName(me())} 단장이 자진 사임했습니다.`, 'hot'); careerOpenMarket('resigned'); return { ok: true, msg: '사임했습니다. 구직 시장에서 제안을 확인하세요.' };
 }
-const careerWindow = () => G.phase === 'draft' && G.draft && G.draft.i === 0 && !(G.draft.log && G.draft.log.length);
+const careerWindow = () => G.phase === 'draft' && G.draft && !G.draft.done && G.draft.i === 0 && !(G.draft.log && G.draft.log.length);
 function careerAccept(t) {   // 시장 제안 수락(G.over 상태) 또는 재직 중 접근 제안 수락
   const C = ensureCareer(), o = C.offers.find(x => x.t === t && x.st === 'open'); if (!o) return { ok: false, msg: '유효한 제안이 아닙니다.' };
   if (!careerWindow()) { o.st = 'expired'; return { ok: false, msg: '제안이 만료됐습니다(드래프트가 시작됨).' }; }
@@ -105,34 +107,56 @@ function careerDraftStart() {
   for (const o of C.offers) if (o.st === 'open') o.st = 'expired'; if (C.vac.length) careerFillVac();
 }
 
-// ── 이직: 사용자 구단 교체(영구 ID·원장 보존) ──
-function careerMove(nt, yrs) {
-  const C = ensureCareer(), ot = me(), Y = G.year; if (nt === ot || nt == null || !G.teams[nt]) return false;
-  const cur = C.stints[C.stints.length - 1]; cur.to = Y; cur.end = cur.end || 'moved';
-  // 구단주: 옛 구단주 인물·기억은 영구 ID로 보관
+// ── 이직: 사용자 구단 교체(영구 ID·원장 보존) = 떠나기 + 취임 ──
+function careerLeave() {   // 현 구단을 떠난다: 구단주 인물·기억 보관, 약속·면담 종료, 시설·재정은 AI 원장으로, 새 AI 단장
+  const C = ensureCareer(), ot = me(), Y = G.year; if (ot == null) return;
+  const cur = C.stints[C.stints.length - 1]; if (cur.to == null) cur.to = Y; cur.end = cur.end || 'moved';
   if (G.people && G.people.OWN) { const oid = 'OWN' + ot + '#' + Y; G.people[oid] = Object.assign({}, G.people.OWN, { id: oid, exGM: true }); delete G.people.OWN; for (const m of G.mem || []) if (m.who === 'OWN') m.who = oid; }
   for (const c of G.convs || []) if (c.st === 'open' || c.st === 'tentative') { c.st = 'closed'; c.result = 'gm_moved'; }
   for (const q of G.promises || []) if (q.st === 'open') { q.st = 'void'; q.why = '단장 이직'; }
   cur.ob = G.ob ? { arch: G.ob.arch, log: G.ob.log.slice(-12), prom: G.ob.prom } : null;
-  // 재정: 옛 구단 시설·등급은 AI 원장으로, 새 구단 AI 원장은 우리 시설로
-  const f = typeof ensureFin === 'function' ? ensureFin() : null;
+  const f = G.fin && G.fin.fac ? G.fin : null;
   if (f) {
     const last = f.hist[f.hist.length - 1]; cur.fin = f.hist.slice(); f.aiFac[ot] = {};
     for (const k of FAC_KEYS) { const x = f.fac[k]; f.aiFac[ot][k] = { d: x.lvl - facAI(ot, k), age: x.age, up: x.up ? { y: x.up.y, dd: x.up.to - x.lvl } : null }; }
-    f.ai[ot] = { grade: last ? last.grade : 'A', m: last ? last.m : 0, y: Y, net: last ? last.net : 0, tx: f.hist.slice(-6).map(h => !!(h.exp && h.exp.tax > 0)), bad: last && (last.grade === 'B' || last.grade === 'C') ? 1 : 0 };
-    const fac = {}; for (const k of FAC_KEYS) { const a = aiD(nt, k), lv = clamp(facAI(nt, k) + a.d, 1, 5); fac[k] = { lvl: lv, age: a.age, up: a.up ? { to: clamp(lv + a.up.dd, 1, 5), y: a.up.y, ph: 'off' } : null, down: -1 }; }
-    const na = f.ai[nt]; f.txPrior = na ? na.tx.slice() : []; f.fac = fac; delete f.aiFac[nt]; delete f.ai[nt]; f.hist = []; f.led = [];
+    f.ai[ot] = { grade: last ? last.grade : 'A', m: last ? last.m : 0, y: Y, net: last ? last.net : 0, tx: (f.txPrior || []).concat(f.hist.map(h => !!(h.exp && h.exp.tax > 0))).slice(-6), bad: last && (last.grade === 'B' || last.grade === 'C') ? 1 : 0 };
+    f.fac = null; f.hist = []; f.led = []; f.txPrior = [];
   }
-  // 사용자 구단 전환
-  G.user = nt; C.team = nt; C.since = Y + 1; C.until = Y + yrs; C.st = 'active'; C.why = null; G.over = false; C.renew = null;
-  C.stints.push({ t: nt, from: Y + 1, to: null, W: 0, L: 0, po: 0, ch: 0, end: null });
+  for (const p of G.pending || []) { p.team = null; G.fa.push(p); } G.pending = [];   /* 재계약 대기(드물게 남은 경우): 결정권이 사라지므로 FA로 */
   const a = carAI(ot); if (G.people && G.people['GM' + ot]) { const nid = 'GM' + ot + '#' + a.gen; G.people[nid] = Object.assign({}, G.people['GM' + ot], { id: nid, team: null, exTeam: ot, left: Y }); delete G.people['GM' + ot]; }
-  a.gen++; a.since = Y + 1; a.recs = []; C.vac = C.vac.filter(t => t !== nt); delete C.ai[nt];
-  G.ob = null; G.mleUsed = false; G.autoCut = []; G.rosterAtEnd = G.teams[nt].map(p => p.id); if (G.draft) G.draft.dt = null;
+  a.gen++; a.since = Y + 1; a.recs = [];
+  G.ob = null; G.mleUsed = false; G.autoCut = []; if (G.draft) G.draft.dt = null; G.user = null; C.team = null; MK_CACHE = { k: null, mode: {}, slot: {} };
+}
+function careerJoin(nt, yrs) {   // 새 구단 취임: 새 구단의 AI 원장을 우리 시설로
+  const C = ensureCareer(), Y = G.year, ot = C.stints[C.stints.length - 1].t, f = G.fin;
+  if (f) { const fac = {}; for (const k of FAC_KEYS) { const a = aiD(nt, k), lv = clamp(facAI(nt, k) + a.d, 1, 5); fac[k] = { lvl: lv, age: a.age, up: a.up ? { to: clamp(lv + a.up.dd, 1, 5), y: a.up.y, ph: 'off' } : null, down: -1 }; }
+    const na = f.ai[nt]; f.txPrior = na ? na.tx.slice() : []; f.fac = fac; delete f.aiFac[nt]; delete f.ai[nt]; f.hist = []; f.led = []; if (!f.cur) f.cur = newCur(); }
+  G.user = nt; C.team = nt; C.since = Y + 1; C.until = Y + yrs; C.st = 'active'; C.why = null; G.over = false; C.renew = null;
+  C.stints.push({ t: nt, from: Y + 1, to: null, W: 0, L: 0, po: 0, ch: 0, end: null }); C.vac = C.vac.filter(t => t !== nt); delete C.ai[nt];
+  G.mleUsed = false; G.autoCut = []; G.rosterAtEnd = G.teams[nt].map(p => p.id); if (G.draft) G.draft.dt = null;
   G.metrics.owner = clamp(55 + (C.rep - 50) * .15, 35, 70); G.metrics.fan = 55;
-  setGoal(); if (typeof ensureOwner === 'function') ensureOwner(); if (typeof refreshScoutEst === 'function') refreshScoutEst();
+  setGoal(); if (typeof ensureFin === 'function') ensureFin(); if (typeof ensureOwner === 'function') ensureOwner(); if (typeof refreshScoutEst === 'function') refreshScoutEst();
   if (C.vac.length) careerFillVac(); MK_CACHE = { k: null, mode: {}, slot: {} };
-  carLog(`${teamName(nt)} 단장 취임 (계약 ${yrs}시즌, ${seasonLabel()} 드래프트부터)`); say(`${teamName(nt)}, 새 단장 선임 — ${teamName(ot)}에서 옮겨 온 단장`, 'hot');
-  addMsg({ from: `${teamName(nt)} 구단주실`, title: '취임을 환영합니다', body: `계약 ${yrs}시즌. 다음 시즌 목표는 [${G.goal.txt}] 입니다.\n스카우트 팀은 함께 옮겨 왔고, ${teamName(ot)}에서의 약속·면담은 모두 종료됐습니다. 지명권·계약은 새 구단 원장을 따릅니다.` });
-  return true;
+  carLog(`${teamName(nt)} 단장 취임 (계약 ${yrs}시즌, ${seasonLabel()} 드래프트부터)`); say(`${teamName(nt)}, 새 단장 선임${ot != null && ot !== nt ? ` — ${teamName(ot)} 단장 출신` : ''}`, 'hot');
+  addMsg({ from: `${teamName(nt)} 구단주실`, title: '취임을 환영합니다', body: `계약 ${yrs}시즌. 다음 시즌 목표는 [${G.goal.txt}] 입니다.\n스카우트 팀은 함께 옮겨 왔고, 이전 구단에서의 약속·면담은 모두 종료됐습니다. 지명권·계약은 새 구단 원장을 따릅니다.` });
+}
+function careerMove(nt, yrs) {
+  const C = ensureCareer(), ot = me(); if (nt === ot || nt == null || !G.teams[nt]) return false;
+  if (ot != null) careerLeave(); careerJoin(nt, yrs); return true;
+}
+
+// ── 휴식: 무직으로 한 시즌을 보내고 다음 시즌 종료 직후 다시 구직 시장 ──
+function careerRest() {
+  const C = ensureCareer(); if (!careerOn() || C.st !== 'market') return { ok: false, msg: '구직 시장에 있을 때만 쉴 수 있습니다.' };
+  if (me() != null) { C.stints[C.stints.length - 1].end = C.stints[C.stints.length - 1].end || C.why || 'fired'; careerLeave(); }
+  for (const o of C.offers) if (o.st === 'open') o.st = 'declined'; C.st = 'rest'; C.restN = (C.restN || 0) + 1; G.over = false; carLog(`무직 휴식 시작 (${seasonLabel()})`);
+  return { ok: true, msg: '한 시즌을 쉬며 다음 시즌 종료 직후 구직 시장에 다시 나갑니다.' };
+}
+function careerRestRun(maxSteps = 8000) {   // 휴식 중 세계 진행: 시즌 종료 직후(드래프트 단계)에 시장이 다시 열릴 때까지
+  const C = ensureCareer(); if (!C || C.st !== 'rest') return false; let k = 0;
+  while (k++ < maxSteps && C.st === 'rest') {
+    if (G.phase === 'draft') { careerDraftStart(); const d = G.draft; while (d.i < 60) aiPickAt(d.i); draftFinish(); continue; }
+    if (!stepOne()) break;
+  }
+  return C.st === 'market';
 }

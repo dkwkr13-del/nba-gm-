@@ -234,7 +234,7 @@ function contractOptions(p, Y, t) {   // 실제 계약의 선수/팀 옵션 (opt
 }
 /* AI 구단 t가 페이롤 pay에서 FA p를 영입할 수 있는가: 미정 연봉·미니멈급(3×물가 이하)은 항상, 그 외는 1차 에이프런과 구단주 한도(재정 등급·성향, finance.js aiPayCap) 이내일 때만 */
 function aiFaFits(t, p, pay, yi) {
-  return p.sal <= 0 || pay + p.sal <= Math.min(P.AP1 * price(yi), typeof aiPayCap === 'function' && G.user != null ? aiPayCap(t, yi) : 1e9) || p.sal <= 3 * price(yi);
+  return p.sal <= 0 || pay + p.sal <= Math.min(P.AP1 * price(yi), typeof aiPayCap === 'function' && (G.user != null || G.fin) ? aiPayCap(t, yi) : 1e9) || p.sal <= 3 * price(yi);
 }
 function offseasonRest() {
   const Y = G.year; if (typeof stashSeason === 'function') stashSeason(Y); if (typeof deadRoll === 'function') deadRoll();

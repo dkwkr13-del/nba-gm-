@@ -35,11 +35,30 @@ function sha256Hex(str) {
 
 // ── 게임 식별·저장 차수 ──
 function ensureGid() { if (!G.gid) G.gid = 'g' + Date.now().toString(36) + sha256Hex(String(Math.random()) + (G.year || 0)).slice(0, 6); if (G.rev == null) G.rev = 0; return G.gid; }
-function saveMetaText() { return `${teamName(me())} · ${G.phase === 'pre' ? seasonLabel() + ' 프리시즌' : G.phase === 'reg' ? seasonLabel() + ' ' + G.S.day + '/82' : G.phase === 'off' ? '오프시즌' : G.phase === 'draft' ? '드래프트' : '플레이오프'}`; }
+function saveMetaText() { if (me() == null) return `무직(휴식) · ${seasonLabel()} ${G.phase === 'draft' ? '드래프트' : G.phase === 'reg' ? G.S.day + '/82' : ''}`; return `${teamName(me())} · ${G.phase === 'pre' ? seasonLabel() + ' 프리시즌' : G.phase === 'reg' ? seasonLabel() + ' ' + G.S.day + '/82' : G.phase === 'off' ? '오프시즌' : G.phase === 'draft' ? '드래프트' : '플레이오프'}`; }
+
+// ── 본문: 같은 선수 객체를 한 번만 쓴다(드래프트 클래스 ↔ 로스터·FA·스태시) ──
+// G.drafted는 G.draft.cls와 같은 배열이고, 지명된 선수는 로스터에도 있다. JSON은 이를 2~3벌로 복제하고, 불러온 뒤엔
+// 서로 다른 객체가 돼 정체성 비교(summer.js slBoard 등)가 깨졌다. 살아 있는 명단에 있는 선수는 {'@p': id}로 쓰고 불러올 때 같은 객체로 잇는다.
+function liveLists(g) { const L = [g.fa, g.pending, g.stash, g.reentry]; for (const t in g.teams || {}) L.push(g.teams[t]); for (const t in g.tw || {}) L.push(g.tw[t]); return L.filter(Array.isArray); }
+function packBody() {
+  const live = new Set(); for (const a of liveLists(G)) for (const p of a) if (p && typeof p.id === 'number') live.add(p);
+  const refOf = arr => arr.map(p => live.has(p) ? { '@p': p.id } : p), g2 = Object.assign({}, G);
+  if (G.draft && Array.isArray(G.draft.cls)) g2.draft = Object.assign({}, G.draft, { cls: refOf(G.draft.cls) });
+  if (Array.isArray(G.drafted)) g2.drafted = G.draft && G.drafted === G.draft.cls ? '@draft.cls' : refOf(G.drafted);
+  return JSON.stringify({ G: g2, rng: RNG.s, refs: 1 });
+}
+function unref(o) {   // → 오류 문자열 또는 null
+  const g = o.G; if (!o.refs || !g) return null; const M = new Map(); for (const a of liveLists(g)) for (const p of a) if (p && typeof p.id === 'number' && !M.has(p.id)) M.set(p.id, p);
+  let miss = 0; const res = arr => arr.map(x => x && x['@p'] != null ? (M.get(x['@p']) || (miss++, null)) : x);
+  if (g.draft && Array.isArray(g.draft.cls)) g.draft.cls = res(g.draft.cls);
+  if (g.drafted === '@draft.cls') g.drafted = g.draft ? g.draft.cls : []; else if (Array.isArray(g.drafted)) g.drafted = res(g.drafted);
+  return miss ? `드래프트 기록이 가리키는 선수 ${miss}명을 찾을 수 없습니다.` : null;
+}
 
 // ── 봉투 ──
 async function packSave(meta, gzip = true) {
-  ensureGid(); const body = JSON.stringify({ G, rng: RNG.s });
+  ensureGid(); const body = packBody();
   const head = { f: 'nbagm', fv: SAVE_FV, gv: G.v || 0, gid: G.gid, rev: G.rev, t: Date.now(), meta, sha: sha256Hex(body), n: body.length };
   return { head, str: 'E' + JSON.stringify(head) + '\n' + (gzip ? await gz(body) : 'R' + body) };
 }
@@ -71,6 +90,7 @@ function openBody(head, body) {
   if (typeof body !== 'string' || body.length !== head.n || sha256Hex(body) !== head.sha) return { ok: false, msg: '무결성 검사 실패: 세이브 내용이 저장 당시와 다릅니다(손상 또는 수정됨).' };
   let o; try { o = JSON.parse(body); } catch (e) { return { ok: false, msg: '세이브 본문 JSON이 손상됐습니다.' }; }
   if (!o || !o.G) return { ok: false, msg: '세이브에 게임 상태가 없습니다.' };
+  const ue = unref(o); if (ue) return { ok: false, msg: '세이브 참조 손상: ' + ue };
   return { ok: true, G: o.G, rng: o.rng, head, legacy: false };
 }
 
@@ -134,14 +154,23 @@ async function slotMeta(k) {
 }
 
 // ── 내보내기/가져오기(파일) ──
-async function exportSaveText() { ensureGid(); const body = JSON.stringify({ G, rng: RNG.s }); const head = { f: 'nbagm', fv: SAVE_FV, gv: G.v || 0, gid: G.gid, rev: G.rev, t: Date.now(), meta: saveMetaText(), sha: sha256Hex(body), n: body.length }; return JSON.stringify(Object.assign(head, { body })); }
+async function exportSaveText() { ensureGid(); const body = packBody(); const head = { f: 'nbagm', fv: SAVE_FV, gv: G.v || 0, gid: G.gid, rev: G.rev, t: Date.now(), meta: saveMetaText(), sha: sha256Hex(body), n: body.length }; return JSON.stringify(Object.assign(head, { body })); }
 async function exportSave() {
   const txt = await exportSaveText(), name = `nbagm_${ABBR[me()]}_${seasonLabel().replace(/[^0-9A-Za-z-]/g, '')}_${G.phase}.json`;
+  const dl = await saveDL(); if (dl) {   /* claude.ai 아티팩트 뷰어: 직접 다운로드가 막혀 있어 downloads 기능으로 저장(뷰어가 확인) */
+    try { const r = await dl.save({ filename: name, data: new Blob([txt], { type: 'application/json' }) }); return { ok: true, name, n: txt.length, st: r && r.status }; }
+    catch (e) { const c = e && e.code; return { ok: false, msg: c === 'declined' ? '내려받기를 취소했습니다.' : c === 'rate_limited' ? '다른 저장 확인 창이 열려 있습니다. 잠시 뒤 다시 시도하세요.' : c === 'host_unavailable' ? '이 앱에서는 파일을 저장할 수 없습니다. 브라우저나 컴퓨터에서 여세요.' : '이 화면에서는 파일 저장을 쓸 수 없습니다(' + (c || '알 수 없음') + ').' }; } }
   try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'application/json' })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); return { ok: true, name, n: txt.length }; }
   catch (e) { return { ok: false, msg: '파일 내려받기를 시작하지 못했습니다(브라우저 제한).' }; }
 }
+let SAVE_DLP = null;
+function saveDL() {   // 뷰어 downloads 기능(없으면 null). 로컬 file://에는 window.claude가 없어 일반 링크로 내려받는다
+  if (typeof window === 'undefined' || !window.claude || typeof window.claude.use !== 'function') return Promise.resolve(null);
+  if (!SAVE_DLP) SAVE_DLP = window.claude.use('downloads').catch(() => null); return Promise.race([SAVE_DLP, new Promise(r => setTimeout(() => r(null), 8000))]);
+}
 async function importSaveText(txt) { const r = await loadFromString((txt || '').trim()); SAVE_RES = r; if (r.ok) SAVE_LAST = { k: null, rev: G.rev }; return r; }
 
+if (typeof window !== 'undefined') setTimeout(() => { if (window.claude) saveDL(); }, 0);   /* 뷰어 기능 미리 요청 */
 // ── 다른 탭 감지 ──
 if (typeof window !== 'undefined') window.addEventListener('storage', e => {
   if (!e.key || !e.key.startsWith('nbagm_') || !G || !G.gid) return; const h = saveHead(e.newValue);

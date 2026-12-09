@@ -50,16 +50,23 @@ const { chromium } = require('playwright'); const path = require('path'); const 
     // S11 슬롯 목록: 머리말만으로 메타 표시, 읽을 수 없는 값은 표시만(오류 없음)
     { localStorage.setItem('nbagm_4', 'Zgarbage'); const m1 = await slotMeta(1), m4 = await slotMeta(4); localStorage.removeItem('nbagm_4');
       ok('S11', m1 && m1.ok && /·/.test(m1.meta) && m4 && m4.bad, `슬롯1 "${m1.meta}" · 손상 슬롯 "${m4.meta}"`); }
+    // S14 드래프트 뒤 왕복: 드래프트 클래스↔로스터·FA 선수가 같은 객체로 복원(G.drafted === G.draft.cls, slBoard), 본문 크기 감소
+    { let k = 0; while (G.phase !== 'draft' && k++ < 900) { for (const m of G.inbox) if (m.opts && m.st !== 'done') resolve(m.id, m.def); if (!stepOne()) break; }
+      const d = G.draft; while (d.i < 60) { if (d.seq[d.i] === me()) draftUserPick(d.cls.find(x => !x.drafted).id); else aiPickAt(d.i); } draftFinish();
+      const naive = JSON.stringify({ G, rng: RNG.s }).length, packed = packBody().length; await saveSlot(3); const s0 = JSON.stringify(G); await loadSlot(3);
+      const pk = G.teams[me()].find(p => p.draftYear === G.year - 1 && p.pick) || allPlayers().find(p => p.draftYear === G.year - 1 && p.pick), udfa = G.fa.find(p => p.udfa === G.year - 1);
+      const same = JSON.stringify(G) === s0, idA = G.drafted === G.draft.cls, idB = pk && G.draft.cls.includes(pk), idC = !udfa || slBoard(udfa) != null;
+      ok('S14', same && idA && idB && idC && packed < naive * .9, `상태 동일 ${same} · drafted=cls ${idA} · 지명 선수 동일 객체 ${idB} · 미지명 보드 순위 ${udfa ? slBoard(udfa) : '-'} · 본문 ${Math.round(naive / 1024)}KB → ${Math.round(packed / 1024)}KB`); }
     return out;
   }, { vec, want });
   // S12 UI: 저장·설정 화면에 내보내기/가져오기, 저장 버튼 → 슬롯 표시, 가져오기 파일 입력으로 실제 불러오기
   { await pg.evaluate(() => { UI.started = true; go('system'); }); await pg.waitForSelector('#slots button'); const has = await pg.$('[data-a=export]') && await pg.$('#impf') && await pg.$('[data-a=importfile]');
     await pg.click('[data-a=save][data-v="1"]'); await pg.waitForTimeout(400); const toast1 = await pg.textContent('#toast');
     const txt = await pg.evaluate(async () => { const t = await exportSaveText(); G.year += 0; return t; }); const fs = require('fs'), tmp = path.join(require('os').tmpdir(), 'nbagm_import_test.json'); fs.writeFileSync(tmp, txt);
-    const before = await pg.evaluate(() => { stepOne(); stepOne(); return G.S ? G.S.day : -1; }); await pg.setInputFiles('#impf', tmp); await pg.click('[data-a=importfile]'); await pg.waitForTimeout(600);
-    const after = await pg.evaluate(() => [G.S ? G.S.day : -1, UI.page]); const toast2 = await pg.textContent('#toast');
+    const before = await pg.evaluate(() => { stepOne(); stepOne(); return G.clock; }); await pg.setInputFiles('#impf', tmp); await pg.click('[data-a=importfile]'); await pg.waitForTimeout(600);
+    const after = await pg.evaluate(() => [G.clock, UI.page]); const toast2 = await pg.textContent('#toast');
     const hid = await pg.evaluate(() => { go('owner'); return /구단주 신뢰|신뢰 [+−-]?\d|신뢰Δ|20 아래/.test(document.querySelector('.main').textContent); });
-    R.push(['S12', !!has && /저장 완료/.test(toast1) && after[0] === before - 2 && after[1] === 'home' && /무결성 확인/.test(toast2) && !hid, `버튼 ${!!has} · 저장 토스트 "${toast1.trim()}" · 가져오기 day ${before}→${after[0]} · 토스트 "${toast2.trim()}" · 구단주 수치 노출 ${hid}`]); }
+    R.push(['S12', !!has && /저장 완료/.test(toast1) && after[0] === before - 2 && after[1] === 'home' && /무결성 확인/.test(toast2) && !hid, `버튼 ${!!has} · 저장 토스트 "${toast1.trim()}" · 가져오기 진행 시각 ${before}→${after[0]} · 토스트 "${toast2.trim()}" · 구단주 수치 노출 ${hid}`]); }
   // S13 다른 탭: 같은 컨텍스트의 두 번째 탭이 같은 게임을 더 최근에 저장하면 첫 탭에 경고, 첫 탭 저장은 멈춤
   { const p2 = await ctx.newPage(); p2.on('pageerror', e => errs.push(e.message)); await p2.goto(url);
     await p2.evaluate(async () => { await loadSlot(1); stepOne(); await saveSlot(1); }); await pg.waitForTimeout(500); const t1 = await pg.textContent('#toast');

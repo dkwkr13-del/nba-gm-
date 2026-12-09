@@ -64,8 +64,27 @@ const { chromium } = require('playwright'); const path = require('path');
     // K9 숨은 값: 구단주·커리어 카드·시장 모달에 평판/신뢰 숫자 없음, 말로만
     { fresh(); G.metrics.owner = -100; endSeason(); const md = careerModal(); UI.started = true; G.over = false; go('owner'); const txt = document.querySelector('.main').textContent; G.over = true;
       const bad = /평판\s*\d|신뢰\s*[+−-]?\d|rep|확률|\d+\s*%의 확률/.test(md + txt); ok('K9', !bad && /업계 평판/.test(txt) && /구단주 기류/.test(txt) && /업계에서는/.test(md), `숫자 노출 ${bad} · 카드 "${(txt.match(/업계 평판: [^(]+/) || [''])[0]}"`); }
+    // K11 휴식: 경질 → 한 시즌 쉬기(사용자 구단 없음) → 세계 진행(드래프트·시즌·우승·AI 정산) → 시즌 종료 직후 다시 시장 → 취임 후 정상 진행
+    { fresh(); G.metrics.owner = -100; endSeason(); const ch0 = G.champs.length, y0 = G.year; const r = careerRest(), nul = G.user === null; const ran = careerRestRun();
+      const ai = G.fin.ai[u0], rost = [...Array(30).keys()].every(t => G.teams[t].length >= 13 && G.teams[t].length <= 15);
+      const sv = await saveSlot(6), ld = await loadSlot(6); if (!G.career.offers.some(o => o.st === 'open')) { if (!G.career.vac.length) G.career.vac.push((u0 + 3) % 30); G.career.rep = 95; careerOpenMarket('rest'); }
+      const o = G.career.offers.find(x => x.st === 'open'), acc = careerAccept(o.t); const d = G.draft; while (d.i < 60) { if (d.seq[d.i] === me()) draftUserPick(d.cls.find(x => !x.drafted).id); else aiPickAt(d.i); } draftFinish();
+      let k = 0; while (!(G.phase === 'reg' && G.S.day >= 10) && k++ < 900) { for (const m of G.inbox) if (m.opts && m.st !== 'done') resolve(m.id, m.def); if (!stepOne()) break; }
+      ok('K11', r.ok && nul && ran && G.champs.length === ch0 + 1 && ai && ai.y === y0 + 1 && rost && sv && ld && acc.ok && me() === o.t && G.phase === 'reg' && G.career.stints.length === 2 && G.career.stints[0].end === 'fired' && G.career.restN === 1,
+        `휴식 ${r.ok} · 사용자 구단 없음 ${nul} · 한 시즌 진행 후 시장 ${ran}(우승 기록 +${G.champs.length - ch0}) · 옛 구단 AI 정산 ${ai && ai.grade} · 로스터 13~15 ${rost} · 무직 저장/불러오기 ${sv}/${ld} · ${ABBR[o.t]} 취임 후 정규시즌 ${G.S && G.S.day}일`); }
+    // K12 시즌 중 경질(데드캡 논란 등): 공석 없음 → 쉬면서 시즌 종료까지 → 시장
+    { fresh(); G = JSON.parse(snap); RNG.s = rs; G.phase = 'po'; G.over = true; const md = careerModal(); const win = careerWindow(); const r = careerRest(); const ran = careerRestRun();
+      ok('K12', /쉬면서 시즌 종료까지/.test(md) && !win && r.ok && ran && G.phase === 'draft' && G.career.st === 'market' && G.user === null, `시즌 중 시장 창 ${win} · 휴식 → 시즌 종료 직후 시장 ${ran} · ${G.phase}`); }
     return out;
   });
+  // K13 휴식 UI: 시장 모달의 '한 시즌 쉬기' 버튼 → 무직 화면(구직 시장 카드) → 제안 검토·취임 버튼으로 복귀
+  { const p3 = await b.newPage(); p3.on('pageerror', e => errs.push(e.message)); await p3.goto('file://' + path.resolve(__dirname, '../nba_gm.html'));
+    await p3.click('[data-a=new][data-v=real]'); await p3.click('[data-a=carmode][data-v=career]'); await p3.click('.tcard >> nth=4'); await p3.waitForSelector('.top');
+    await p3.evaluate(() => { let n = 0; while (G.phase !== 'po' && n++ < 400) stepOne(); while (G.poShown < 3) poReveal(); G.metrics.owner = -100; poReveal(); render(); });
+    await p3.waitForSelector('[data-a=carrest]'); await p3.click('[data-a=carrest]'); await p3.waitForFunction(() => G.career.st === 'market' && G.user === null, null, { timeout: 120000 }); await p3.waitForTimeout(300);
+    const idle = await p3.textContent('#app'); await p3.evaluate(() => { if (!G.career.offers.some(o => o.st === 'open')) { if (!G.career.vac.length) G.career.vac.push(7); G.career.rep = 95; careerOpenMarket('rest'); } render(); });
+    await p3.click('[data-a=carsel]'); await p3.click('[data-a=caracc]'); await p3.waitForSelector('.top'); const back = await p3.evaluate(() => [me(), G.career.st, !!document.querySelector('.top')]);
+    R.push(['K13', /무직/.test(idle) && /구직 시장/.test(idle) && /한 시즌을 쉬었습니다/.test(idle) && back[0] != null && back[1] === 'active' && back[2], `무직 화면 ${/무직/.test(idle)} · 시장 카드 ${/구직 시장/.test(idle)} · 취임 후 구단 ${back[0]} 화면 복귀 ${back[2]}`]); await p3.close(); }
   // K10 UI: 구단 선택 화면의 운영 방식 버튼 → 커리어 모드로 시작, 저장·설정이 아닌 구단주 화면에 커리어 카드
   { const p2 = await b.newPage(); p2.on('pageerror', e => errs.push(e.message)); await p2.goto('file://' + path.resolve(__dirname, '../nba_gm.html'));
     await p2.click('[data-a=new][data-v=real]'); await p2.click('[data-a=carmode][data-v=career]'); const lbl = await p2.textContent('.hfull'); await p2.click('.tcard >> nth=8'); await p2.waitForSelector('.top');

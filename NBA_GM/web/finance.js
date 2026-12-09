@@ -21,7 +21,9 @@ const _facAI = {};
 function facAI(t, k) { const key = t + k; if (_facAI[key] == null) _facAI[key] = clamp(Math.round(2.2 + (mktOf(t) - 1) * 2 + (hrand('fac', t, k) - .5) * 1.6), 1, 5); return _facAI[key]; }
 const newCur = () => ({ y: G.year, pSum: 0, dSum: 0, n: 0, last: -1, inj: {}, capex: 0, pAI: {}, capexAI: {} });
 function ensureFin() {
-  if (!G || G.user == null) return null; if (G.fin && G.fin.fac) { if (!G.fin.ai) { G.fin.ai = {}; G.fin.aiFac = {}; } if (!G.fin.cur.pAI) { G.fin.cur.pAI = {}; G.fin.cur.capexAI = {}; } return G.fin; } const t = me(), fac = {};
+  if (!G) return null; if (G.fin && (G.fin.fac || G.user == null)) {   /* 무직(휴식) 시즌: 우리 시설 없이 AI 원장만 */
+    if (G.user == null) { if (!G.fin.ai) { G.fin.ai = {}; G.fin.aiFac = {}; } return G.fin; }
+    if (!G.fin.ai) { G.fin.ai = {}; G.fin.aiFac = {}; } if (!G.fin.cur.pAI) { G.fin.cur.pAI = {}; G.fin.cur.capexAI = {}; } return G.fin; } if (G.user == null) return null; const t = me(), fac = {};
   for (const k of FAC_KEYS) fac[k] = { lvl: facAI(t, k), age: 3, up: null, down: -1 };
   G.fin = { fac, cur: newCur(), hist: [], led: [], ai: {}, aiFac: {} }; return G.fin;
 }
@@ -31,11 +33,11 @@ const aiD = (t, k) => { const F = ensureFin().aiFac; return (F[t] || (F[t] = {})
 function facLvl(t, k) { if (G && G.user != null && t === me()) return ensureFin().fac[k].lvl; return clamp(facAI(t, k) + aiD(t, k).d, 1, 5); }
 function facAge(t, k) { return t === me() ? ensureFin().fac[k].age : aiD(t, k).age; }
 function facEff(t, k) {   // 유효 레벨 = 레벨 − 노후화(7년 넘게 개보수하지 않으면 최대 −1)
-  if (G && G.user != null) return facLvl(t, k) - clamp((facAge(t, k) - 7) * .2, 0, 1); return facAI(t, k);
+  if (G && (G.user != null || G.fin)) return facLvl(t, k) - clamp((facAge(t, k) - 7) * .2, 0, 1); return facAI(t, k);
 }
 const facE = (t, k) => facEff(t, k) - 3;
 function facGrow(p) {   // grow() 보정: 훈련 시설 (난수 미사용)
-  if (!G || G.user == null || typeof p.team !== 'number') return 0; const E = facE(p.team, 'train'); return p.age <= 25 ? E * .15 : p.age <= 28 ? E * .05 : 0;
+  if (!G || (G.user == null && !G.fin) || typeof p.team !== 'number') return 0; const E = facE(p.team, 'train'); return p.age <= 25 ? E * .15 : p.age <= 28 ? E * .05 : 0;
 }
 const facInjRate = t => 1 - .04 * facE(t, 'med');
 const facInjLen = t => 1 - .05 * facE(t, 'med');
@@ -62,7 +64,7 @@ function finStatement(o) {   // 우리(기본) 또는 AI(o.t) 구단의 시즌 �
   const R = Object.values(rev).reduce((a2, b2) => a2 + b2, 0), X = Object.values(exp).reduce((a2, b2) => a2 + b2, 0); return { rev, exp, R, X, net: R - X, m: (R - X) / X };
 }
 function finDay() {   // 정규시즌 하루 한 번: 페이롤 평균·부상 결장 표본
-  const f = ensureFin(); if (!f || G.phase !== 'reg' || !G.S) return; const c = f.cur; if (c.last === G.S.day) return; c.last = G.S.day; c.pSum += payroll(me()); c.dSum = (c.dSum || 0) + (typeof deadOf === 'function' ? deadOf(me()) : 0); c.n++; for (let q = 0; q < 30; q++) c.pAI[q] = (c.pAI[q] || 0) + payroll(q);
+  const f = ensureFin(); if (!f || G.phase !== 'reg' || !G.S) return; const c = f.cur; if (c.last === G.S.day) return; c.last = G.S.day; if (G.user != null) { c.pSum += payroll(me()); c.dSum = (c.dSum || 0) + (typeof deadOf === 'function' ? deadOf(me()) : 0); } c.n++; for (let q = 0; q < 30; q++) c.pAI[q] = (c.pAI[q] || 0) + payroll(q);
   for (const id of Object.keys(G.S.inj)) { const p = findPlayer(+id); if (p && typeof p.team === 'number') c.inj[p.team] = (c.inj[p.team] || 0) + 1; }
 }
 const finInjStat = () => { const f = ensureFin(), c = f.cur, v = [...Array(30).keys()].map(t => c.inj[t] || 0); return { me: c.inj[me()] || 0, lg: v.reduce((a, b) => a + b, 0) / 30, days: c.n }; };
@@ -84,7 +86,7 @@ function finClose(res) {   // 시즌 말 정산: 확정 원장·등급·구단�
 function finSeason() {   // 새 시즌(프리시즌): 노후화·공사 완료·표본 초기화
   const f = ensureFin(); if (!f) return;
   for (let q = 0; q < 30; q++) { if (q === me()) continue; for (const k of FAC_KEYS) { const x = aiD(q, k); x.age++; if (x.up && x.up.y < G.year) { x.d += x.up.dd; x.age = 0; x.up = null; } } }
-  for (const k of FAC_KEYS) { const x = f.fac[k]; x.age++; x.down = -1;
+  if (f.fac) for (const k of FAC_KEYS) { const x = f.fac[k]; x.age++; x.down = -1;
     if (x.up && (x.up.y < G.year || x.up.ph === 'off')) { x.lvl = x.up.to; x.age = 0; finLog('done', `${FAC_KO[k]} 공사 완료: 레벨 ${x.lvl}`); addMsg({ from: '운영팀', title: `${FAC_KO[k]} 공사 완료`, body: `${FAC_KO[k]}이(가) 레벨 ${x.lvl}로 개선됐습니다. ${FAC_TXT[k]}.` }); x.up = null; } }
   f.cur = newCur(); finAISeason();
 }
@@ -107,6 +109,10 @@ function aiFinAdj(t, inP, outP) {   // 트레이드 평가 보정: 증액 거부
   let adj = 0; const w = a.grade === 'C' ? [.6, .4] : a.grade === 'B' ? [.35, .2] : [0, 0]; adj += dPay > 0 ? -w[0] * dPay : w[1] * -dPay;
   if (OWN_ARCH[ownerArchOf(t)].sens >= 1.5 && after > tax && pay <= tax) adj -= .25 * (after - tax);
   return { block: dPay > 1e-9 && after > aiPayCap(t) + 1e-9, adj, dPay };
+}
+function finAIRest() {   // 무직(휴식) 시즌 말: 30구단 AI 원장만 정산
+  const f = ensureFin(); if (!f) return; const line = P.TAX * price(G.year); let pool = 0; const non = [];
+  for (let q = 0; q < 30; q++) { const p = payroll(q); pool += taxOf(p, finRepeaterAI(q)); if (p <= line) non.push(q); } finAIClose(pool, non); f.cur = newCur();
 }
 function finAISeason() {   // 프리시즌: AI 시설 승격/축소 결정, 재정 위기 팀 연봉 정리
   const k = price(G.year), c = G.fin.cur;
