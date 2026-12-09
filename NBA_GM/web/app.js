@@ -1,6 +1,6 @@
 'use strict';
 /* UI — 단일 페이지. 상태 변경 후 render() 호출. */
-const UI = { page: 'home', tab: {}, modal: null, menu: false, anim: null, toast: null, sel: {}, msgSel: null, tradeTeam: null, give: [], get: [], gp: [], tp: [], draftTimer: null, started: false, teamPick: null };
+const UI = { page: 'home', tab: {}, modal: null, menu: false, anim: null, toast: null, sel: {}, msgSel: null, tradeTeam: null, give: [], get: [], gp: [], tp: [], draftTimer: null, started: false, teamPick: null, hist: [], sort: {} };
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const hue = t => (t * 47 + 8) % 360;
@@ -11,7 +11,7 @@ const posKo = p => (p.real && p.real.pos) || posOf(p.arch);
 const sigNow = p => Math.round(p.sdN != null ? p.sdN : p.sig * .6 * (p.m || 1)), sigCeil = p => Math.round(p.sdC != null ? p.sdC : p.sig * (p.m || 1));
 
 function toast(t) { UI.toast = t; render(); setTimeout(() => { if (UI.toast === t) { UI.toast = null; render(); } }, 2800); }
-function go(p, sub) { UI.page = p; if (sub) UI.tab[p] = sub; UI.menu = false; render(); const m = $('.main'); if (m) m.scrollTop = 0; }
+function go(p, sub) { histPush(p); UI.page = p; if (sub) UI.tab[p] = sub; UI.menu = false; render(); const m = $('.main'); if (m) m.scrollTop = 0; }
 const tab = (p, d) => UI.tab[p] || d;
 
 // ── 시작 화면 ──
@@ -35,13 +35,13 @@ const NAV = [['home', '🏠', '홈'], ['inbox', '✉️', '소식함'], ['roster
 function shell(inner) {
   const dd = dests(), main = mainDest(), pend = pendingDecisions().length, newc = G.inbox.filter(m => m.st === 'new').length;
   const warn = critPending().length > 0;
-  return `<div class="top" style="--hue:${hue(me())}">${logo(me(), '')}<div class="ttl"><small>${teamName(me())} · ${seasonLabel()}</small><b>${NAV.find(n => n[0] === UI.page)[2]}</b></div><span class="sp"></span>
+  return `<a class="skip" href="#main" data-skip>본문으로 건너뛰기</a><div class="top" style="--hue:${hue(me())}">${logo(me(), '')}${UI.hist.length ? '<button class="ibtn" data-a="back" title="이전 화면 (Alt+←)">◀</button>' : ''}<div class="ttl"><small>${teamName(me())} · ${seasonLabel()}</small><b>${NAV.find(n => n[0] === UI.page)[2]}</b></div><span class="sp"></span>
   <button class="ibtn" data-a="go" data-v="inbox" title="소식함">✉️${newc ? `<span class="badge">${newc}</span>` : ''}</button>
-  <button class="ibtn" data-a="go" data-v="league" title="리그">🏆</button><button class="ibtn" data-a="go" data-v="system" title="저장·설정">⚙️</button>
+  <button class="ibtn" data-a="go" data-v="league" title="리그">🏆</button><button class="ibtn" data-a="keys" title="단축키 (?)">⌨️</button><button class="ibtn" data-a="go" data-v="system" title="저장·설정 (,)">⚙️</button>
   <span class="small muted">${standLine()}</span><span class="date">${dateKo()}</span>
   <div class="adv ${warn ? 'warn' : ''} ${G.over ? 'dis' : ''}"><button data-a="advance" data-v="${main ? main.k : ''}"><b>${main ? main.l : '진행 불가'} ▸▸</b><small>${warn ? '확인할 결정 ' + critPending().length + '건' : advSub()}</small></button><button class="dd" data-a="menu">▾</button></div></div>
-  <div class="body"><div class="side">${NAV.map(n => n[0] === '--' ? '<div class="sep"></div>' : `<button class="nav ${UI.page === n[0] ? 'on' : ''}" data-a="go" data-v="${n[0]}">${n[1]} <span>${n[2]}</span>${n[0] === 'inbox' && pend ? `<span class="badge">${pend}</span>` : ''}${n[0] === 'market' && G.pending.length ? '<i class="dot"></i>' : ''}</button>`).join('')}</div>
-  <div class="main">${inner}</div></div>${UI.menu ? `<div class="menu">${dd.map(d => `<button data-a="advance" data-v="${d.k}">${d.l}${d.s ? `<small>${d.s}</small>` : ''}</button>`).join('')}${G.phase === 'draft' ? '<button data-a="go" data-v="market" data-s="draft">드래프트룸 열기</button>' : ''}<button data-a="toggleeasy">쉬운 진행: <b>${G.easy ? '켜짐' : '꺼짐'}</b><small>켜면 일상 결정은 비서가 기본안으로 처리합니다</small></button></div>` : ''}`;
+  <div class="body"><div class="side">${NAV.map(n => n[0] === '--' ? '<div class="sep"></div>' : `<button class="nav ${UI.page === n[0] ? 'on' : ''}" data-a="go" data-v="${n[0]}" title="${n[2]}${NAV_KEYS.includes(n[0]) ? ' (' + ((NAV_KEYS.indexOf(n[0]) + 1) % 10) + ')' : n[0] === 'system' ? ' (,)' : ''}">${n[1]} <span>${n[2]}</span>${n[0] === 'inbox' && pend ? `<span class="badge">${pend}</span>` : ''}${n[0] === 'market' && G.pending.length ? '<i class="dot"></i>' : ''}</button>`).join('')}</div>
+  <div class="main" id="main" tabindex="-1">${inner}</div></div>${UI.menu ? `<div class="menu">${dd.map(d => `<button data-a="advance" data-v="${d.k}">${d.l}${d.s ? `<small>${d.s}</small>` : ''}</button>`).join('')}${G.phase === 'draft' ? '<button data-a="go" data-v="market" data-s="draft">드래프트룸 열기</button>' : ''}<button data-a="toggleeasy">쉬운 진행: <b>${G.easy ? '켜짐' : '꺼짐'}</b><small>켜면 일상 결정은 비서가 기본안으로 처리합니다</small></button></div>` : ''}`;
 }
 function standLine() { if (G.phase !== 'reg') return ''; const r = G.S.rec[me()]; return `${r[0]}-${r[1]} · ${standings(conf(me())).indexOf(me()) + 1}위`; }
 function mainDest() { const d = dests(); if (G.phase === 'draft') return { k: 'draft', l: '드래프트룸 열기' }; return d.find(x => x.k === 'n7') || d[d.length - 1] || null; }
@@ -108,9 +108,8 @@ function pageInbox() {
 // ── 선수단 ──
 function pRow(p, extra = '') {
   const ss = p.ss, S = G.S, ij = S && S.inj[p.id];
-  return `<tr class="clk" data-a="player" data-v="${p.id}"><td><b>${p.name}</b>${ij ? ` <span class="bad small">🩹${ij.txt}</span>` : ''}${p.flag.includes('폭발') ? ' <span class="good small">🔥폭발</span>' : ''}${p.flag.includes('거품') ? ' <span class="small" style="color:#f0a640">거품?</span>' : ''}</td><td class="muted">${posKo(p)}</td><td class="r">${p.age}</td><td class="r"><b>${ovrShow(p)}</b></td><td class="r muted">${p.age <= 24 ? '↗' : p.age >= 32 ? '↘' : '→'}</td><td class="muted small">${ARCH_KO[p.arch] || p.arch}</td><td class="r">${ss && ss.g ? (ss.pts / ss.g).toFixed(1) : '-'}</td><td class="r muted">${ss && ss.g ? (ss.reb / ss.g).toFixed(1) : '-'}/${ss && ss.g ? (ss.ast / ss.g).toFixed(1) : '-'}</td><td class="r">${mon(p.sal)}×${p.years}</td><td>${chip(estLabel(p))}</td>${extra}</tr>`;
+  return `<tr class="clk" data-a="player" data-v="${p.id}"><td><b>${p.name}</b>${ij ? ` <span class="bad small">🩹${ij.txt}</span>` : ''}${p.flag.includes('폭발') ? ' <span class="good small">🔥폭발</span>' : ''}${p.flag.includes('거품') ? ' <span class="small" style="color:#f0a640">거품?</span>' : ''}</td><td class="muted">${posKo(p)}</td><td class="r">${p.age}</td><td class="r"><b>${ovrShow(p)}</b></td><td class="r muted hm">${p.age <= 24 ? '↗' : p.age >= 32 ? '↘' : '→'}</td><td class="muted small hm">${ARCH_KO[p.arch] || p.arch}</td><td class="r hm">${ss && ss.g ? (ss.pts / ss.g).toFixed(1) : '-'}</td><td class="r muted hm">${ss && ss.g ? (ss.reb / ss.g).toFixed(1) : '-'}/${ss && ss.g ? (ss.ast / ss.g).toFixed(1) : '-'}</td><td class="r">${mon(p.sal)}×${p.years}</td><td>${chip(estLabel(p))}</td>${extra}</tr>`;
 }
-const RHEAD = '<tr><th>이름</th><th>포지션</th><th class="r">나이</th><th class="r">OVR</th><th></th><th>아키타입</th><th class="r">PTS</th><th class="r">REB/AST</th><th class="r">계약</th><th>라벨</th>';
 function twCard() {
   if (typeof twOf !== 'function' || !G.tw) return ''; const L = twOf(me()).slice().sort((a, b) => b.est - a.est), S = G.S, k = G.phase === 'po' || G.phase === 'draft';
   const MODE = [['auto', '자동(공백 시 콜업)'], ['up', '콜업 고정'], ['down', 'G리그 고정']];
@@ -134,7 +133,7 @@ function twInfo(p) {
 }
 function pageRoster() {
   const R = G.teams[me()].slice().sort((a, b) => b.est - a.est);
-  return `${typeof campCard === 'function' ? campCard() : ''}<div class="card"><h3>${teamName(me())} 로스터 <span class="r">${R.length}명 · 페이롤 ${mon(payroll(me()))}</span></h3><div style="overflow:auto"><table>${RHEAD}<th></th></tr>${R.map(p => pRow(p, `<td><button class="btn s d" data-a="waivem" data-v="${p.id}">방출</button></td>`)).join('')}</table></div>
+  return `${typeof campCard === 'function' ? campCard() : ''}<div class="card"><h3>${teamName(me())} 로스터 <span class="r">${R.length}명 · 페이롤 ${mon(payroll(me()))}</span></h3>${ptable('roster', R, p => `<td>${btn('방출', 'waivem', { s: 1, d: 1, v: p.id })}</td>`)}
   <div class="small muted" style="margin-top:10px">OVR은 스카우트 <b>추정치</b>입니다. 실제 능력은 ±1~3 오차가 있고, 어린 선수일수록 잠재력의 불확실성이 큽니다. 라벨(혜자/악성/독약)은 추정 OVR 기준 시장가치 대비 연봉입니다.</div></div>
   ${twCard()}
   ${e10Card()}
@@ -203,8 +202,8 @@ function pageMarket() {
   const t = tab('market', G.phase === 'draft' ? 'draft' : 'fa'), tabs = [['fa', 'FA 시장'], ['resign', `재계약${G.pending.length ? ' (' + G.pending.length + ')' : ''}`], ['draft', '신인 드래프트'], ['contracts', '우리 계약'], ['picks', '지명권'], ['summer', '서머리그']];
   let body = '';
   if (t === 'fa') { G.flags.fa = true; const L = G.fa.filter(p => !(p.sal > 0) || true).slice().sort((a, b) => b.est - a.est).slice(0, 40); L.forEach(p => { if (!(p.sal > 0)) { const o = marketOffer(p, G.year); p.sal = o.sal; p.years = o.yrs; } });
-    body = `<div class="card"><h3>FA 시장 <span class="r">상위 40명 · 로스터 ${G.teams[me()].length}/15 · 캡 여유 ${mon(capNow() - payroll(me()))}</span></h3><div style="overflow:auto"><table>${RHEAD}<th></th></tr>${L.map(p => pRow(p, `<td><button class="btn s p" data-a="sign" data-v="${p.id}">영입</button></td>`)).join('')}</table></div><div class="small muted" style="margin-top:8px">영입 조건: 캡 공간 / 베테랑 미니멈 / NT-MLE(${mon(P.NTMLE * price(G.year))}, 시즌 1회).</div></div>${twFaCard()}`; }
-  else if (t === 'resign') body = `<div class="card"><h3>재계약 대기 <span class="r">시즌 시작 전까지 정하지 않으면 FA로 풀립니다</span></h3>${G.pending.length ? `<table>${RHEAD}<th></th></tr>${G.pending.map(p => pRow(p, `<td><button class="btn s p" data-a="resign" data-v="${p.id}">재계약</button></td>`)).join('')}</table><div class="small muted" style="margin-top:8px">요구 연봉은 시장가이며 기분(mood)이 낮은 선수는 더 요구합니다.</div>` : '<div class="muted">재계약 대기 선수가 없습니다.</div>'}</div>`;
+    body = `<div class="card"><h3>FA 시장 <span class="r">상위 40명 · 로스터 ${G.teams[me()].length}/15 · 캡 여유 ${mon(capNow() - payroll(me()))}</span></h3>${ptable('fa', L, p => `<td>${btn('영입', 'sign', { s: 1, p: 1, v: p.id })}</td>`)}<div class="small muted" style="margin-top:8px">영입 조건: 캡 공간 / 베테랑 미니멈 / NT-MLE(${mon(P.NTMLE * price(G.year))}, 시즌 1회).</div></div>${twFaCard()}`; }
+  else if (t === 'resign') body = `<div class="card"><h3>재계약 대기 <span class="r">시즌 시작 전까지 정하지 않으면 FA로 풀립니다</span></h3>${G.pending.length ? `${ptable('resign', G.pending, p => `<td>${btn('재계약', 'resign', { s: 1, p: 1, v: p.id })}</td>`)}<div class="small muted" style="margin-top:8px">요구 연봉은 시장가이며 기분(mood)이 낮은 선수는 더 요구합니다.</div>` : '<div class="muted">재계약 대기 선수가 없습니다.</div>'}</div>`;
   else if (t === 'draft') body = draftRoom();
   else if (t === 'picks') body = picksHtml();
   else if (t === 'summer') body = summerHtml();
@@ -522,6 +521,7 @@ function progHtml() {
 
 // ── 렌더 ──
 function render() {
+  uiBeforeRender();
   const app = $('#app'); if (!G || !G.user && G.user !== 0 || !UI.started) { app.innerHTML = renderStart(); document.documentElement.style.setProperty('--hue', 350); return; }
   document.documentElement.style.setProperty('--hue', hue(me()));
   const pages = { home: pageHome, inbox: pageInbox, roster: pageRoster, ops: pageOps, trade: pageTrade, market: pageMarket, scout: pageScout, league: pageLeague, finance: pageFinance, owner: pageOwner, system: pageSystem };
@@ -529,10 +529,11 @@ function render() {
   app.innerHTML = shell(pages[UI.page]()) + progHtml();
   const mm = $('.main'); if (mm) mm.scrollTop = sc;
   let md = ''; const M = UI.modal;
-  if (G.over && !UI.anim) md = overModal(); else if (M) md = M.t === 'player' ? playerModal(M.v) : M.t === 'prospect' ? prospectModal(M.v) : M.t === 'box' ? boxModal(M.v) : M.t === 'ext' ? extModal(M.m) : M.t === 'talk' ? talkModal() : M.t === 'int' ? interviewModal(M.m) : M.t === 'confirm' ? confirmModal() : M.t === 'waive' ? waiveModal(M.v) : '';
+  if (G.over && !UI.anim) md = overModal(); else if (M) md = M.t === 'keys' ? keysModal() : M.t === 'player' ? playerModal(M.v) : M.t === 'prospect' ? prospectModal(M.v) : M.t === 'box' ? boxModal(M.v) : M.t === 'ext' ? extModal(M.m) : M.t === 'talk' ? talkModal() : M.t === 'int' ? interviewModal(M.m) : M.t === 'confirm' ? confirmModal() : M.t === 'waive' ? waiveModal(M.v) : '';
   $('#modal').innerHTML = md ? `<div class="modalbg" data-a="bg">${md}</div>` : ''; $('#toast').innerHTML = UI.toast ? `<div class="toast">${esc(UI.toast)}</div>` : '';
   if (UI.page === 'system') fillSlots();
   { const ch = document.getElementById("chat"); if (ch) ch.scrollTop = ch.scrollHeight; const ti = document.querySelector(".tfree"); if (ti && UI.modal && UI.modal.t === "talk" && UI.modal.focus) { ti.focus(); UI.modal.focus = false; } }
+  uiAfterRender();
   if (autosaveDue) { autosaveDue = false; saveSlot('auto'); }
 }
 let autosaveDue = false;
@@ -563,12 +564,16 @@ document.addEventListener('click', async e => {
   switch (a) {
     case 'new': UI.teamPick = true; render(); setTimeout(() => { previewLeague((Math.random() * 1e9) | 0, v || 'real'); render(); }, 30); break;
     case 'backstart': UI.teamPick = null; render(); break;
-    case 'pickteam': startGame(+v, 1); UI.started = true; UI.teamPick = null; UI.page = 'home'; autosaveDue = true; render(); break;
+    case 'pickteam': startGame(+v, 1); UI.hist = []; UI.sort = {}; UI.started = true; UI.teamPick = null; UI.page = 'home'; autosaveDue = true; render(); break;
     case 'loadmenu': { let h = ''; for (const kk of ['auto', 1, 2, 3, 4, 5]) { const m = await slotMeta(kk); if (m) h += `<button class="btn" style="margin:4px 0;width:100%;text-align:left" data-a="load" data-v="${kk}">${kk === 'auto' ? '자동 저장' : '슬롯 ' + kk}: ${esc(m.meta)}</button>`; } UI.modal = null; $('#modal').innerHTML = `<div class="modalbg" data-a="bg"><div class="modal"><h2>불러오기</h2>${h || '<div class="muted">저장된 게임이 없습니다.</div>'}<div class="row"><button class="btn" onclick="document.querySelector('#modal').innerHTML=''">닫기</button></div></div></div>`; break; }
-    case 'load': if (await loadSlot(v)) { UI.started = true; UI.modal = null; UI.page = 'home'; $('#modal').innerHTML = ''; render(); toast('불러왔습니다.'); } else toast('불러오기 실패'); break;
+    case 'load': if (await loadSlot(v)) { UI.hist = []; UI.started = true; UI.modal = null; UI.page = 'home'; $('#modal').innerHTML = ''; render(); toast('불러왔습니다.'); } else toast('불러오기 실패'); break;
     case 'save': toast((await saveSlot(+v)) ? `슬롯 ${v} 저장 완료` : '저장 실패(용량)'); fillSlots(); break;
-    case 'quit': UI.started = false; UI.teamPick = null; G = null; UI.modal = null; $('#modal').innerHTML = ''; render(); break;
+    case 'quit': UI.hist = []; UI.started = false; UI.teamPick = null; G = null; UI.modal = null; $('#modal').innerHTML = ''; render(); break;
     case 'go': go(v, el.dataset.s); break;
+    case 'back': uiBack(); break;
+    case 'keys': UI.modal = { t: 'keys' }; render(); break;
+    case 'density': setDense(!uiDense()); render(); break;
+    case 'sort': sortClick(v, k); render(); break;
     case 'tab': UI.tab[v] = el.dataset.s; render(); break;
     case 'menu': UI.menu = !UI.menu; render(); break;
     case 'toggleeasy': G.easy = !G.easy; UI.menu = false; toast('쉬운 진행 ' + (G.easy ? '켜짐' : '꺼짐')); break;

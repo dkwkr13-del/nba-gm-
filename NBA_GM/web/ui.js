@@ -1,0 +1,118 @@
+'use strict';
+/* UI 컴포넌트 계층 + 상호작용 보조 (style.css의 디자인 토큰과 짝)
+   ─ 컴포넌트: 문자열을 돌려주는 순수 헬퍼. 클래스·data-a 규약은 기존 화면·테스트와 동일하다.
+       btn · card · kv · meter · empty · ptable(정렬되는 선수 표) · keysModal
+   ─ 상호작용(render 직후 app.js가 uiAfterRender 호출): 되돌아가기 기록(화면·탭·스크롤), 키보드 단축키, 행 키보드 조작,
+       포커스 복원, 모달 접근성(초점 가두기·원래 자리 복귀), 접힌 <details> 상태 유지, 표시 밀도(편안/촘촘, localStorage)
+   ─ 정렬은 화면에 보이는 값(이름·포지션·나이·추정 OVR·성적·계약)만 쓴다. 숨은 값으로는 정렬하지 않는다.
+   game.js 다음, app.js 앞에 로드. 게임 저장(G)에는 아무것도 쓰지 않는다. */
+
+// ── 컴포넌트 ──
+const attr = o => Object.entries(o || {}).filter(([, v]) => v != null && v !== false).map(([k, v]) => v === true ? k : `${k}="${esc(v)}"`).join(' ');
+/* 버튼: btn('영입', 'sign', { v: p.id, k, s: 1, p: 1, g: 1, d: 1, dis: 1, title }) */
+function btn(label, a, o = {}) {
+  const cls = ['btn', o.s && 's', o.p && 'p', o.g && 'g', o.d && 'd', o.cls].filter(Boolean).join(' ');
+  return `<button class="${cls}" ${attr({ 'data-a': a, 'data-v': o.v, 'data-k': o.k, 'data-s': o.sub, title: o.title, disabled: !!o.dis })}>${label}</button>`;
+}
+/* 카드: card('제목', 본문HTML, { right: '우측 보조', hl: 1, cls: '', mt: 3 }) */
+function card(title, body, o = {}) {
+  return `<div class="${['card', o.hl && 'hl', o.mt && 'mt-' + o.mt, o.cls].filter(Boolean).join(' ')}">${title != null ? `<h3>${title}${o.right != null ? `<span class="r">${o.right}</span>` : ''}</h3>` : ''}${body}</div>`;
+}
+/* 키-값 목록: kv([['로스터', '14명'], ['평균 나이', '27세']]) — 값은 이미 안전한 HTML */
+const kv = pairs => `<div class="kv">${pairs.map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('')}</div>`;
+/* 게이지: meter('구단주 신뢰', 55) — 30 미만 빨강, 50 미만 금색 */
+const meter = (label, v, o = {}) => `<div class="gauge"><span>${label}</span><div class="bar ${v < (o.red != null ? o.red : 30) ? 'red' : v < (o.gold != null ? o.gold : 50) ? 'gold' : ''}"><i style="width:${Math.max(0, Math.min(100, v))}%"></i></div><b>${Math.round(v)}</b></div>`;
+const empty = t => `<div class="scrow empty">${t}</div>`;
+
+/* 정렬되는 선수 표: ptable('roster', 선수목록, p => `<td>…행 끝 칸…</td>`, { head: '<th></th>', def: null })
+   열 키는 화면에 보이는 값만. 같은 표(id)의 정렬 상태는 UI.sort에 남아 다시 그려도 유지된다. 한 번 더 누르면 반대, 세 번째는 기본 순서. */
+const PT_COLS = [
+  ['name', '이름', '', p => p.name], ['pos', '포지션', '', p => posKo(p)], ['age', '나이', 'r', p => p.age], ['ovr', 'OVR', 'r', p => ovrShow(p)],
+  [null, '', 'hm'], ['arch', '아키타입', 'hm', p => ARCH_KO[p.arch] || p.arch], ['pts', 'PTS', 'r hm', p => p.ss && p.ss.g ? p.ss.pts / p.ss.g : -1],   /* hm: 좁은 화면에서 숨김 */
+  ['rb', 'REB/AST', 'r hm', p => p.ss && p.ss.g ? (p.ss.reb + p.ss.ast) / p.ss.g : -1], ['sal', '계약', 'r', p => p.sal], [null, '라벨', '']];
+function ptable(id, list, extra = () => '', o = {}) {
+  UI.sort = UI.sort || {}; const st = UI.sort[id], col = st && PT_COLS.find(c => c[0] === st.k);
+  let L = list.slice(); if (col) L.sort((a, b) => { const x = col[3](a), y = col[3](b); return (typeof x === 'string' ? x.localeCompare(y, 'ko') : x - y) * (st.dir === 'desc' ? -1 : 1); });
+  const th = PT_COLS.map(([k, l, c]) => { if (!k) return `<th class="${c}">${l}</th>`; const on = st && st.k === k;
+    return `<th class="${[c, on && st.dir].filter(Boolean).join(' ')}" data-sort data-a="sort" data-v="${id}" data-k="${k}" tabindex="0" aria-sort="${on ? (st.dir === 'asc' ? 'ascending' : 'descending') : 'none'}">${l}</th>`; }).join('');
+  return `<div class="scroll"><table data-table="${id}"><tr>${th}${o.head != null ? o.head : '<th></th>'}</tr>${L.map(p => pRow(p, extra(p))).join('')}</table></div>`;
+}
+function sortClick(id, k) {
+  UI.sort = UI.sort || {}; const s = UI.sort[id];
+  if (!s || s.k !== k) UI.sort[id] = { k, dir: k === 'name' || k === 'pos' || k === 'arch' ? 'asc' : 'desc' };   // 숫자는 큰 것부터, 글자는 가나다 순
+  else if (s.dir === 'desc' && !(k === 'name' || k === 'pos' || k === 'arch')) UI.sort[id] = { k, dir: 'asc' }; else if (s.dir === 'asc' && (k === 'name' || k === 'pos' || k === 'arch')) UI.sort[id] = { k, dir: 'desc' }; else delete UI.sort[id];
+}
+
+// ── 단축키 도움말 ──
+const SHORTCUTS = [['N', '다음 진행(상단 진행 버튼과 같음)'], ['1 … 9, 0', '홈·소식함·선수단·경기 운영·트레이드·영입·스카우트·리그·재정·구단주'], [',', '저장·설정'], ['Alt + ←', '이전 화면으로 (탭·스크롤 위치 복원)'],
+  ['↑ ↓', '표에서 행 이동 · Enter 또는 Space로 열기'], ['Esc', '창 닫기'], ['D', '표시 밀도 전환(편안 ↔ 촘촘)'], ['?', '이 도움말']];
+function keysModal() {
+  return `<div class="modal" role="dialog" aria-modal="true" aria-label="단축키"><h2>단축키</h2><div class="k">입력칸에 글자를 치는 중에는 작동하지 않습니다.</div>
+  <div class="keys mt-3">${SHORTCUTS.map(([k, d]) => `<kbd>${k}</kbd><span>${d}</span>`).join('')}</div>
+  <div class="mt-3 small muted">표시 밀도: <b>${uiDense() ? '촘촘' : '편안'}</b> ${btn('전환', 'density', { s: 1 })}</div>
+  <div class="row">${btn('닫기', 'close', { p: 1 })}</div></div>`;
+}
+
+// ── 표시 밀도 ──
+const uiDense = () => document.body.classList.contains('dense');
+function setDense(on) { document.body.classList.toggle('dense', !!on); try { localStorage.setItem('nbagm_density', on ? 'dense' : 'comfort'); } catch (e) { /* 저장소 없음: 이번 접속에만 적용 */ } }
+try { if (localStorage.getItem('nbagm_density') === 'dense') document.body.classList.add('dense'); } catch (e) { /* noop */ }
+
+// ── 되돌아가기 ──
+/* UI.hist·UI.sort는 app.js의 UI 객체에서 초기화 */
+function histPush(next) {
+  if (!UI.started || !G || UI.page === next) return; const m = document.querySelector('.main');
+  UI.hist.push({ page: UI.page, sub: UI.tab[UI.page], y: m ? m.scrollTop : 0 }); if (UI.hist.length > 30) UI.hist.shift();
+}
+function uiBack() {
+  const h = UI.hist.pop(); if (!h) return false; UI.page = h.page; if (h.sub) UI.tab[h.page] = h.sub; UI.menu = false; render();
+  const m = document.querySelector('.main'); if (m) m.scrollTop = h.y; return true;
+}
+
+// ── 포커스·접근성: render 직전/직후 ──
+const NAV_KEYS = ['home', 'inbox', 'roster', 'ops', 'trade', 'market', 'scout', 'league', 'finance', 'owner'];
+function focusKey(el) {
+  if (!el || el === document.body || !el.closest || !el.closest('#app')) return null; const d = el.dataset || {};
+  if (d.a) return `[data-a="${CSS.escape(d.a)}"]${d.v != null ? `[data-v="${CSS.escape(d.v)}"]` : ''}${d.k != null ? `[data-k="${CSS.escape(d.k)}"]` : ''}`; return null;
+}
+function uiBeforeRender() {
+  const ae = document.activeElement, key = ['INPUT', 'TEXTAREA'].includes(ae && ae.tagName) ? null : focusKey(ae);
+  const det = [...document.querySelectorAll('#app details')].map(d => d.open), had = !!document.querySelector('#modal .modal');
+  UI._r = { key, det, page: UI.page, had, opener: had ? UI._openerKey : focusKey(ae) };
+}
+function uiAfterRender() {
+  const r = UI._r || {}; UI._r = null; if (!UI.started || !G) return;
+  // 접힌 <details> 상태 유지(같은 화면 안에서만, 순서 기준)
+  if (r.det && r.page === UI.page) document.querySelectorAll('#app details').forEach((d, i) => { if (r.det[i]) d.open = true; });
+  // 표 행·헤더를 키보드로 쓸 수 있게
+  document.querySelectorAll('#app tr.clk[data-a], #app th[data-a]').forEach(el => { if (!el.hasAttribute('tabindex')) el.tabIndex = 0; });
+  document.querySelectorAll('#app .nav').forEach(el => { el.setAttribute('aria-current', el.classList.contains('on') ? 'page' : 'false'); });
+  document.querySelectorAll('#app .ibtn[title]').forEach(el => el.setAttribute('aria-label', el.title));
+  const mdl = document.querySelector('#modal .modal');
+  if (mdl) {
+    mdl.setAttribute('role', 'dialog'); mdl.setAttribute('aria-modal', 'true'); const h = mdl.querySelector('h2'); if (h && !mdl.hasAttribute('aria-label')) mdl.setAttribute('aria-label', h.textContent);
+    if (!r.had) { UI._openerKey = r.opener; const f = mdl.querySelector('input:not([type=hidden]),button,select,textarea'); if (f && !mdl.contains(document.activeElement)) f.focus(); }
+  } else if (r.had) { const k = UI._openerKey; UI._openerKey = null; const t = k && document.querySelector('#app ' + k); if (t) t.focus({ preventScroll: true }); return; }
+  // 방금 누른 버튼/행으로 포커스 복귀(전체 다시 그리기로 사라지므로)
+  if (r.key && !mdl && !document.activeElement.closest('#app [data-a]')) { const t = document.querySelector('#app ' + r.key); if (t) t.focus({ preventScroll: true }); }
+}
+
+// ── 키보드 ──
+const typing = el => el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable);
+document.addEventListener('keydown', e => {
+  if (!UI.started || !G || e.defaultPrevented) return; const el = e.target;
+  // 모달 안에서 Tab이 밖으로 나가지 않게
+  if (e.key === 'Tab') { const m = document.querySelector('#modal .modal'); if (m) { const f = [...m.querySelectorAll('button,input,select,textarea,[tabindex="0"],a[href]')].filter(x => !x.disabled && x.offsetParent); if (f.length) { const i = f.indexOf(document.activeElement); if (e.shiftKey && i <= 0) { f[f.length - 1].focus(); e.preventDefault(); } else if (!e.shiftKey && (i === f.length - 1 || i < 0)) { f[0].focus(); e.preventDefault(); } } } return; }
+  // 행·헤더·카드: Enter/Space로 누르기, 위아래로 이동
+  if ((e.key === 'Enter' || e.key === ' ') && el.dataset && el.dataset.a && !['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'A'].includes(el.tagName)) { e.preventDefault(); el.click(); return; }
+  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && el.tagName === 'TR' && el.classList.contains('clk')) { const rows = [...el.parentElement.querySelectorAll('tr.clk')], i = rows.indexOf(el), n = rows[i + (e.key === 'ArrowDown' ? 1 : -1)]; if (n) { n.focus(); e.preventDefault(); } return; }
+  if (typing(el) || e.ctrlKey || e.metaKey) return;
+  if (e.altKey) { if (e.key === 'ArrowLeft' && !UI.modal && uiBack()) e.preventDefault(); return; }
+  if (UI.modal || UI.anim) { if (e.key === '?' && !UI.modal) { UI.modal = { t: 'keys' }; render(); } return; }
+  const k = e.key;
+  if (k === '?') { UI.modal = { t: 'keys' }; render(); e.preventDefault(); }
+  else if (/^[0-9]$/.test(k)) { const p = NAV_KEYS[k === '0' ? 9 : +k - 1]; if (p) { go(p); e.preventDefault(); } }
+  else if (k === ',') { go('system'); e.preventDefault(); }
+  else if (k === 'n' || k === 'N') { const b = document.querySelector('.adv button[data-a=advance]'); if (b && !G.over) { b.click(); e.preventDefault(); } }
+  else if (k === 'd' || k === 'D') { setDense(!uiDense()); toast('표시 밀도: ' + (uiDense() ? '촘촘' : '편안')); e.preventDefault(); }
+});
