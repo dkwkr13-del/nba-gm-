@@ -34,6 +34,8 @@ function resolveEffect(m, key, auto) {
   else if (m.type === 'interview') { if (d.kind === 'draft' && key !== 'do') M.media = clampN(M.media - 1, 0, 100); /* 참여한 인터뷰는 모달에서 이미 반영 */ }
   else if (m.type === 'tw_exp' && typeof twExpDecide === 'function') twExpDecide(m, key);
   else if (m.type === 'camp_inj' && typeof campInjDecide === 'function') campInjDecide(m, key);
+  else if (m.type === 'stf_ret' && typeof stfRetDecide === 'function') stfRetDecide(m, key);
+  else if (m.type === 'stf_exp' && typeof stfExpDecide === 'function') stfExpDecide(m, key);
   else if (m.type === 'scout_ren') { const c = G.scouts.find(x => x.id === d.sid); if (c) { if (key === 'renew') { c.years = 2; } else { G.scouts = G.scouts.filter(x => x !== c); refreshScoutEst(); } } }
 }
 
@@ -103,7 +105,7 @@ function startReg() {
   if (typeof campFinal === 'function') campFinal();
   if (typeof e10Finalize === 'function') e10Finalize();
   aiRosterFloor();
-  G.S = newSeason(); G.S.roles = beginSeason(); G.phase = 'reg'; G.userLog = []; G.flags.deadlinePassed = false; if (typeof campReg === 'function') campReg(); if (typeof slotHoldoutEnd === 'function') slotHoldoutEnd();
+  G.S = newSeason(); G.S.roles = beginSeason(); G.phase = 'reg'; G.userLog = []; G.flags.deadlinePassed = false; if (typeof campReg === 'function') campReg(); if (typeof stfSeasonStart === 'function') stfSeasonStart(G.S); if (typeof slotHoldoutEnd === 'function') slotHoldoutEnd();
   addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 개막`, body: '개막했습니다. 목표 달성을 기대합니다.' }); say(`${seasonLabel()} 시즌 개막!`, 'hot');
 }
 function endReg() {

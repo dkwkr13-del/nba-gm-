@@ -31,7 +31,7 @@ function teamPickHtml() {
 }
 
 // ── 공통 틀 ──
-const NAV = [['home', '🏠', '홈'], ['inbox', '✉️', '소식함'], ['roster', '👕', '선수단'], ['ops', '📋', '경기 운영'], ['--'], ['trade', '🔁', '트레이드'], ['market', '📝', '영입·계약'], ['scout', '🔍', '스카우트'], ['--'], ['league', '🏆', '리그'], ['finance', '💰', '재정'], ['owner', '👔', '구단주·목표'], ['system', '⚙️', '저장·설정']];
+const NAV = [['home', '🏠', '홈'], ['inbox', '✉️', '소식함'], ['roster', '👕', '선수단'], ['ops', '📋', '경기 운영'], ['staff', '🧑‍🏫', '직원·훈련'], ['--'], ['trade', '🔁', '트레이드'], ['market', '📝', '영입·계약'], ['scout', '🔍', '스카우트'], ['--'], ['league', '🏆', '리그'], ['finance', '💰', '재정'], ['owner', '👔', '구단주·목표'], ['system', '⚙️', '저장·설정']];
 function shell(inner) {
   const dd = dests(), main = mainDest(), pend = pendingDecisions().length, newc = G.inbox.filter(m => m.st === 'new').length;
   const warn = critPending().length > 0;
@@ -380,7 +380,7 @@ const sgn = x => (x >= 0 ? '+' : '−') + mon(Math.abs(x));
 function financeBooks() {
   const f = ensureFin(), live = G.phase === 'reg' || G.phase === 'pre' || G.phase === 'off' ? finEstimate() : null, H = f.hist.slice().reverse(), inj = finInjStat();
   const rows = (st, lab) => `<table><tr><th>${lab}</th><th class="r">금액</th></tr><tr><td colspan="2" class="muted small">수입</td></tr>${[['gate', '입장권'], ['tv', '중계권'], ['spon', '스폰서'], ['oth', '굿즈·기타'], ['po', '플레이오프'], ['dist', '택스 분배금']].map(([k, n]) => `<tr><td>${n}</td><td class="r">${mon(st.rev[k])}</td></tr>`).join('')}<tr><td><b>수입 합계</b></td><td class="r"><b>${mon(st.R)}</b></td></tr>
-    <tr><td colspan="2" class="muted small">지출</td></tr>${[['pay', '선수 페이롤(시즌 평균)'], ['dead', '데드캡(방출·바이아웃 잔여)'], ['tax', '럭셔리 택스'], ['ops', '운영비(경기장·이동·직원)'], ['fac', '시설 유지비'], ['scout', '스카우트(인건비+파견)'], ['capex', '시설 투자(공사비)'], ['e10', 'Exhibit 10 방출 장려금']].map(([k, n]) => `<tr><td>${n}</td><td class="r">${mon(st.exp[k] || 0)}</td></tr>`).join('')}<tr><td><b>지출 합계</b></td><td class="r"><b>${mon(st.X)}</b></td></tr>
+    <tr><td colspan="2" class="muted small">지출</td></tr>${[['pay', '선수 페이롤(시즌 평균)'], ['dead', '데드캡(방출·바이아웃 잔여)'], ['tax', '럭셔리 택스'], ['ops', '운영비(경기장·이동·일반 직원)'], ['staff', '코칭·의료 스태프(급여·개인 트레이너·해임 잔여)'], ['fac', '시설 유지비'], ['scout', '스카우트(인건비+파견)'], ['capex', '시설 투자(공사비)'], ['e10', 'Exhibit 10 방출 장려금']].map(([k, n]) => `<tr><td>${n}</td><td class="r">${mon(st.exp[k] || 0)}</td></tr>`).join('')}<tr><td><b>지출 합계</b></td><td class="r"><b>${mon(st.X)}</b></td></tr>
     <tr><td><b>손익</b></td><td class="r ${st.net >= 0 ? 'good' : 'bad'}"><b>${sgn(st.net)}</b> <span class="small">(${(st.m * 100).toFixed(1)}%)</span></td></tr></table>`;
   const last = H[0];
   return `<div class="grid g2"><div class="card"><h3>${seasonLabel()} 시즌 예상 <span class="r small muted">현재 성적·페이롤 기준 전체 시즌 추정 · 플레이오프·택스 분배금은 시즌 말 확정</span></h3>${live ? rows(live, '항목') : ''}
@@ -396,6 +396,56 @@ function leagueTaxCard() {   // 공개 정보만: 각 구단 페이롤과 택스
   const pool = over.reduce((a, [t, p]) => a + taxOf(p, t === me() ? finRepeater() : finRepeaterAI(t)), 0);
   return `<div class="card span-all"><h3>리그 택스 현황 <span class="r small muted">공개 페이롤 기준 · 지금 정산한다면</span></h3>${over.length ? `<table><tr><th>구단</th><th class="r">페이롤</th><th class="r">초과</th><th class="r">예상 택스</th></tr>${over.slice(0, 10).map(([t, p]) => `<tr class="${t === me() ? 'sel' : ''}"><td>${TEAMS[t][1]}</td><td class="r">${mon(p)}</td><td class="r">${mon(p - line)}</td><td class="r">${mon(taxOf(p, t === me() ? finRepeater() : finRepeaterAI(t)))}</td></tr>`).join('')}</table>` : '<div class="scrow empty">택스 라인을 넘긴 구단이 없습니다.</div>'}
   <div class="small muted mt-6">납부 ${over.length}개 구단 · 택스 풀 ${mon(pool)}의 50%를 비납세 ${non}개 구단이 균등 분배(약 ${mon(non ? pool * .5 / non : 0)}). 다른 구단의 재정 등급·예산 한도·시설 수준은 공개되지 않습니다. 재정이 어려운 구단은 급여 덤프에 적극적이고 증액에는 소극적인 경향이 있다고 알려져 있습니다.</div></div>`;
+}
+// ── 직원·훈련 (staff.js) — 역량 수치는 공개하지 않는다: 유형·경력·리그 평판(말)·관측 기록만 ──
+function pageStaff() {
+  ensureStaff(); const t = tab('staff', 'crew'), tabs = [['crew', '코칭·의료 스태프'], ['train', '훈련 계획'], ['inj', '부상·복귀 관리']];
+  return `<div class="sub">${tabs.map(([k, l]) => `<button class="${t === k ? 'on' : ''}" data-a="tab" data-v="staff" data-s="${k}">${l}</button>`).join('')}</div>${t === 'train' ? staffTrain() : t === 'inj' ? staffInj() : staffCrew()}`;
+}
+function stfCareer(x) {
+  if (!x.car.length) return '<span class="dim">기록 없음(새 얼굴)</span>'; const last = x.car[x.car.length - 1], teams = [...new Set(x.car.map(c => ABBR[c.t]))];
+  return `${teams.slice(-3).join('·')} ${x.car.length}시즌${x.role === 'hc' ? ` · 최근 ${seasonLabel(last.y)} ${last.W}승` : ''}`;
+}
+function staffCrew() {
+  const S = ensureStaff(), u = me(), k = price(G.year), can = stfCanHire(), role = UI.stfRole || 'hc', W = G.wins && G.wins[u] != null ? G.wins[u] : null, injL = S.injLast;
+  const lg = injL ? Object.values(injL.v).reduce((a, b) => a + b, 0) / 30 : null;
+  const obs = (r, x) => r === 'hc' ? `재임 중 성적: ${x.car.filter(c => c.t === u).map(c => `${seasonLabel(c.y)} ${c.W}승`).slice(-3).join(' · ') || '아직 없음'}`
+    : r === 'med' ? (injL ? `${seasonLabel(injL.y)} 부상 결장(선수-경기): 우리 ${injL.v[u] || 0} · 리그 평균 ${lg.toFixed(0)}` : '시즌을 마치면 부상 결장 기록이 쌓입니다')
+    : `지난 훈련 결과: ${(() => { const R = G.teams[u].map(p => S.res[p.id]).filter(z => z && z.tier != null && z.y === G.year - (G.phase === 'draft' ? 0 : 1)); if (!R.length) return '아직 없음'; return `기대 이상·뚜렷 ${R.filter(z => z.tier >= 2).length}명 · 소폭 ${R.filter(z => z.tier === 1).length}명 · 미미·역효과 ${R.filter(z => z.tier <= 0).length}명`; })()}`;
+  const crew = STF_ROLES.map(r => { const x = S.t[u][r];
+    return card(`${STF_KO[r]}`, x ? `<div><b>${x.name}</b> <span class="small dim">${x.arch} · ${x.age}세</span></div>${kv([['계약', `${x.yrs > 0 ? x.yrs + '년 남음' : '만료(재계약 결정 대기)'} · 연 ${mon(x.sal * k)}`], ['재임', x.since != null ? `${seasonLabel(x.since)}부터` : '—'], ['리그 평판', stfPubWords(x)], ['경력', stfCareer(x)]])}<div class="small mt-6">${obs(r, x)}</div>`
+      : `<div class="bad">공석 — 대행 체제</div><div class="small muted">후보를 영입할 때까지 이 분야는 낮은 수준으로 운영됩니다.</div>`, { right: btn('후보 보기', 'stfrole', { s: 1, v: r, p: role === r }) }) + '';
+  }).join('');
+  const cur = S.t[u][role], buy = cur ? cur.sal * Math.max(0, cur.yrs) * k : 0, L = S.fa.filter(x => x.role === role).sort((a, b) => b.pub - a.pub);
+  const rows = L.map(x => `<tr><td><b>${x.name}</b> <span class="small dim">${x.arch}</span></td><td class="r" data-l="나이">${x.age}</td><td data-l="경력">${stfCareer(x)}</td><td data-l="평판">${stfPubWords(x)}</td><td class="r" data-l="요구">${mon(stfAsk(x) * k)} × ${x.yrs || 2}년</td><td>${btn(x.decl === G.year ? '거절함' : '영입', 'stfhire', { s: 1, p: 1, v: x.id, k: role, dis: !can || x.decl === G.year })}</td></tr>`).join('');
+  return `<div class="small muted mb-12">스태프의 실제 역량은 공개되지 않습니다. 리그 평판은 바깥의 인식이라 실제와 어긋날 수 있고, 재임 중 관측 기록(성적·부상 결장·훈련 결과)으로 판단해야 합니다. 급여는 재정의 '코칭·의료 스태프' 지출로 잡힙니다. 효과 크기는 설계 추정값입니다.</div>
+  <div class="grid g3">${crew}</div>
+  ${card(`${STF_KO[role]} 후보 (${L.length}명)`, `<div class="small muted">${STF_DESC[role]}. ${can ? (cur ? `교체하면 현 ${STF_KO[role]} ${cur.name}의 잔여 계약 ${mon(buy)}을 한 번에 지급합니다.` : '현재 공석입니다.') : '<span class="gold">스태프 교체는 오프시즌(드래프트~프리시즌)에만 할 수 있습니다.</span>'}${role === 'hc' ? ' 새 감독은 부임 첫 시즌 로테이션을 다시 평가합니다.' : ''}</div>
+  ${L.length ? `<table class="mt-8"><tr><th>이름</th><th class="r">나이</th><th>경력</th><th>리그 평판</th><th class="r">요구 조건</th><th></th></tr>${rows}</table>` : empty('후보가 없습니다')}`, { mt: 12 })}`;
+}
+function staffTrain() {
+  const S = ensureStaff(), u = me(), k = price(G.year), R = G.teams[u].slice().sort((a, b) => b.est - a.est), dev = S.t[u].dev;
+  const ptTot = R.reduce((a, p) => a + PT_COST[ptOf(p)], 0) * k;
+  const rows = R.map(p => { const forced = trForced(p), f = trFocus(p), x = S.pt[p.id], decided = x && x.y === G.year, H = (p.injH || []).slice(-2);
+    const sel = forced ? '<span class="gold">재활(장기 부상 — 강제)</span>' : `<select data-a="trsel" data-v="${p.id}" aria-label="${p.name} 훈련 포커스">${Object.keys(TR_KO).filter(z => z !== 'rehab').map(z => `<option value="${z}" ${z === f ? 'selected' : ''}>${TR_KO[z]}</option>`).join('')}</select>`;
+    const pt = decided ? (x.ref ? '<span class="bad">거부함</span>' : `${PT_KO[x.tier]} 고용`) : `<select data-a="ptsel" data-v="${p.id}" aria-label="${p.name} 개인 트레이너"><option value="0">없음</option>${[1, 2, 3].map(i => `<option value="${i}">${PT_KO[i]} ${mon(PT_COST[i] * k)}</option>`).join('')}</select>`;
+    return `<tr><td class="nm"><b>${p.name}</b> <span class="small dim">${posKo(p)}</span></td><td class="r" data-l="나이">${p.age}</td><td class="r" data-l="OVR">${ovrShow(p)}</td><td data-l="훈련 태도">${weWords(p)}</td><td data-l="포커스">${sel}</td><td data-l="개인 트레이너">${pt}</td><td class="small" data-l="지난 결과">${trResWords(p)}${H.length ? `<br><span class="dim">부상: ${H.map(h => `${seasonLabel(h.y)} ${h.k}${h.re ? '(재발)' : ''}`).join(', ')}</span>` : ''}</td></tr>`; }).join('');
+  return `<div class="card"><h3>오프시즌 훈련 계획 <span class="r">개인 트레이너 이번 시즌 ${mon(ptTot)}</span></h3>
+  <div class="small muted">포커스는 이번 시즌이 끝난 뒤 오프시즌 성장에 반영됩니다. 성과는 선수의 근면·성격(공개 안 됨)과 나이, 선수개발 코치, 개인 트레이너에 따라 달라지고, 결과는 다음 오프시즌에 말로 보고됩니다. 무리한 훈련은 다음 캠프 전 부상으로 이어질 수 있습니다. 훈련 태도는 선수개발 코치${dev ? ` ${dev.name}` : ''}의 평가라 틀릴 수 있습니다.</div>
+  <div class="small mt-6">${Object.keys(TR_KO).map(z => `<b>${TR_KO[z]}</b>: ${TR_TXT[z]}`).join(' · ')}</div>
+  <div class="small mt-6">개인 트레이너(시즌 단위, 비용은 즉시 스태프 지출): 스탠다드는 훈련 성과를 조금, 굿은 더 크게 돕고 베테랑 쇠퇴를 늦추며, 엘리트는 부상 위험도 줄입니다. 자기관리가 아주 나쁜 선수는 거부할 수 있습니다. 한 시즌에 한 번만 정할 수 있습니다.</div>
+  <table class="mt-8"><tr><th>이름</th><th class="r">나이</th><th class="r">OVR</th><th>훈련 태도(코치 평가)</th><th>포커스</th><th>개인 트레이너</th><th>지난 결과·부상</th></tr>${rows}</table></div>`;
+}
+function staffInj() {
+  const S = ensureStaff(), u = me(), Sx = G.S, md = S.t[u].med, R = G.teams[u];
+  const cur = Sx && G.phase === 'reg' ? R.filter(p => Sx.inj[p.id] || (Sx.ret && Sx.ret[p.id])) : [];
+  const rows = cur.map(p => { const ij = Sx.inj[p.id], r = Sx.ret && Sx.ret[p.id];
+    return `<tr><td><b>${p.name}</b></td><td data-l="상태">${ij ? `<span class="bad">결장</span> ${ij.txt} · ${ij.g >= 900 ? '시즌 아웃' : `약 ${ij.g}경기 남음`}` : '복귀'}</td><td data-l="재발 위험">${r && r.g > 0 ? `${r.g}경기 남음` : '—'}</td><td data-l="출전 제한">${r && r.lim > 0 ? `${r.lim}경기` : r ? '없음' : '—'}${r && r.rust > 0 ? ` · 감각 회복 ${r.rust}경기` : ''}</td><td>${r && r.g > 0 && !ij ? btn(r.lim > 0 ? '제한 해제' : '제한 걸기', 'stflim', { s: 1, v: p.id }) : ''}</td></tr>`; }).join('');
+  const hist = R.filter(p => (p.injH || []).length).map(p => `<tr><td>${p.name}</td><td class="small">${p.injH.slice(-4).map(h => `${seasonLabel(h.y)} ${h.k}${h.re ? ' <span class="bad">재발</span>' : ''} (${h.g >= 900 ? '시즌 아웃' : h.g + '경기'})`).join(' · ')}</td></tr>`).join('');
+  return `<div class="card"><h3>부상·복귀 관리 <span class="r">${md ? `수석 트레이너 ${md.name}` : '수석 트레이너 공석'}</span></h3>
+  <div class="small muted">10경기 이상 결장한 선수는 복귀 뒤 20경기 동안 재발 위험 구간입니다. 이 구간에 다시 다치면 결장이 길어집니다. 출전 제한을 걸면 재발 위험이 크게 줄지만 그동안 경기력 기여가 줄고, 복귀 직후 몇 경기는 감각이 떨어집니다. 같은 부상을 세 번 이상 당하면 취약해집니다. 시즌 아웃 부상은 다음 시즌 초반에 관리 구간이 이어집니다.</div>
+  ${cur.length ? `<table class="mt-8"><tr><th>선수</th><th>상태</th><th>재발 위험 구간</th><th>출전 제한</th><th></th></tr>${rows}</table>` : empty(G.phase === 'reg' ? '결장·복귀 관리 중인 선수가 없습니다' : '정규시즌 중에 표시됩니다')}</div>
+  ${card('부상 이력 (우리 선수)', hist ? `<table>${hist}</table>` : empty('기록된 부상이 없습니다'), { mt: 12 })}`;
 }
 function financeFac() {
   const f = ensureFin(), o = ensureOwner(), inj = finInjStat(), prev = f.hist.slice(-3).reverse();
@@ -601,7 +651,7 @@ function render() {
   const app = $('#app'); if (G && G.user == null && UI.started && G.career && G.career.mode === 'career') { app.innerHTML = careerIdleHtml(); $('#modal').innerHTML = ''; $('#toast').innerHTML = UI.toast ? `<div class="toast">${esc(UI.toast)}</div>` : ''; return; }
   if (!G || !G.user && G.user !== 0 || !UI.started) { app.innerHTML = renderStart(); document.documentElement.style.setProperty('--hue', 350); return; }
   document.documentElement.style.setProperty('--hue', hue(me()));
-  const pages = { home: pageHome, inbox: pageInbox, roster: pageRoster, ops: pageOps, trade: pageTrade, market: pageMarket, scout: pageScout, league: pageLeague, finance: pageFinance, owner: pageOwner, system: pageSystem };
+  const pages = { home: pageHome, inbox: pageInbox, roster: pageRoster, ops: pageOps, staff: pageStaff, trade: pageTrade, market: pageMarket, scout: pageScout, league: pageLeague, finance: pageFinance, owner: pageOwner, system: pageSystem };
   const sc = $('.main') ? $('.main').scrollTop : 0;
   app.innerHTML = shell(pages[UI.page]()) + progHtml();
   const mm = $('.main'); if (mm) mm.scrollTop = sc;
@@ -689,6 +739,9 @@ document.addEventListener('click', async e => {
     case 'box': UI.modal = { t: 'box', v }; render(); break;
     case 'close': UI.modal = null; render(); break;
     case 'obtalk': { const r = startBudgetTalk(null); if (!r.ok) { toast(r.msg); break; } UI.modal = { t: 'talk', cid: r.c.id, f: {} }; render(); break; }
+    case 'stfrole': UI.stfRole = v; render(); break;
+    case 'stfhire': { const r = stfHire(k, v); toast(r.msg); autosaveDue = true; render(); break; }
+    case 'stflim': { const r = stfToggleLim(v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'facup': { const r = facUpgrade(v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'facdown': { const r = facDowngrade(v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'tview': UI.modal = { t: 'talk', cid: +v, f: {} }; render(); break;
@@ -743,7 +796,7 @@ document.addEventListener('click', async e => {
     case 'dfinish': draftFinish(); UI.tab.market = 'resign'; go('market', G.pending.length ? 'resign' : 'fa'); autosaveDue = true; render(); break;
   }
 });
-document.addEventListener('change', e => { const el = e.target; if (el.dataset.a === 'ptsort') { UI.sort = UI.sort || {}; const k = el.value; if (!k) delete UI.sort[el.dataset.v]; else UI.sort[el.dataset.v] = { k, dir: k === 'name' || k === 'pos' || k === 'arch' ? 'asc' : 'desc' }; render(); return; } if (el.dataset.a === 'fsel') { fget(el.dataset.v)[el.dataset.k] = el.value; render(); return; } if (el.dataset.a === 'ibcat') { UI.ibx.cat = el.value; render(); return; } if (el.dataset.a === 'bitem' && UI.modal && UI.modal.f) { UI.modal.f.item = el.value; render(); return; } if (el.dataset.a === 'sassign') { assignScout(+el.dataset.v, el.value); render(); } if (el.dataset.a === 'tteam') { UI.tradeTeam = +el.value; UI.get = []; UI.tp = []; render(); } if (el.dataset.a === 'pteam') { UI.pickTeam = +el.value; render(); } if (el.dataset.a === 'dtslot') { UI.dt.slot = +el.value; render(); } if (el.dataset.a === 'twmode') { twSetMode(+el.dataset.v, el.value); autosaveDue = true; render(); } if (el.dataset.in && UI.modal && UI.modal.ext) { UI.modal.ext[el.dataset.in] = el.value; } if (el.dataset.tin && UI.modal && UI.modal.f) UI.modal.f[el.dataset.tin] = el.value; });
+document.addEventListener('change', e => { const el = e.target; if (el.dataset.a === 'ptsort') { UI.sort = UI.sort || {}; const k = el.value; if (!k) delete UI.sort[el.dataset.v]; else UI.sort[el.dataset.v] = { k, dir: k === 'name' || k === 'pos' || k === 'arch' ? 'asc' : 'desc' }; render(); return; } if (el.dataset.a === 'fsel') { fget(el.dataset.v)[el.dataset.k] = el.value; render(); return; } if (el.dataset.a === 'ibcat') { UI.ibx.cat = el.value; render(); return; } if (el.dataset.a === 'bitem' && UI.modal && UI.modal.f) { UI.modal.f.item = el.value; render(); return; } if (el.dataset.a === 'sassign') { assignScout(+el.dataset.v, el.value); render(); } if (el.dataset.a === 'tteam') { UI.tradeTeam = +el.value; UI.get = []; UI.tp = []; render(); } if (el.dataset.a === 'pteam') { UI.pickTeam = +el.value; render(); } if (el.dataset.a === 'dtslot') { UI.dt.slot = +el.value; render(); } if (el.dataset.a === 'trsel') { stfSetFocus(+el.dataset.v, el.value); autosaveDue = true; render(); return; } if (el.dataset.a === 'ptsel') { if (+el.value) { const r = ptHire(+el.dataset.v, +el.value); toast(r.msg); autosaveDue = true; } render(); return; } if (el.dataset.a === 'twmode') { twSetMode(+el.dataset.v, el.value); autosaveDue = true; render(); } if (el.dataset.in && UI.modal && UI.modal.ext) { UI.modal.ext[el.dataset.in] = el.value; } if (el.dataset.tin && UI.modal && UI.modal.f) UI.modal.f[el.dataset.tin] = el.value; });
 document.addEventListener('input', e => { const el = e.target; if (el.dataset.a === 'fq') { fget(el.dataset.v).q = el.value; render(); return; } if (el.dataset.a === 'ibq') { UI.ibx.q = el.value; render(); return; } if (el.dataset.in && UI.modal && UI.modal.ext) UI.modal.ext[el.dataset.in] = el.value; if (el.dataset.tin && UI.modal && UI.modal.f) UI.modal.f[el.dataset.tin] = el.value; });
 document.addEventListener('keydown', e => { const el = e.target; if (e.key === 'Enter' && el.dataset && el.dataset.tin === 'text') { e.preventDefault(); const b = document.querySelector('[data-a=tsay][data-k=text]'); if (b) b.click(); } });
 function draftStepAIanim(force) {
