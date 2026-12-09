@@ -113,6 +113,7 @@ function makeFiller(t, ovr) {
 // ── 성장·계약가치 ──
 const driftExp = a => a <= 22 ? 2.2 : a <= 25 ? 1.0 : a <= 29 ? -.3 : a <= 31 ? -1.4 : a <= 34 ? -2.5 : -4.0;
 function grow(p, rb = 0) {
+  if (p.slRb) { rb += p.slRb; p.slRb = 0; }   // 서머리그 성장 보너스 (summer.js, 1회)
   const a = p.age; let step;
   if (a <= 26) step = (p.peak - p.ovr) / Math.max(1, 27 - a) + gauss(0, 1.0);
   else if (a <= 29) step = gauss(-.3, .8); else if (a <= 31) step = gauss(-1.4, 1.2); else if (a <= 34) step = gauss(-2.5, 1.5); else step = gauss(-4, 1.8);
@@ -215,7 +216,7 @@ function draftApply(i, p) {
 }
 function aiPickAt(i) { const p = (typeof aiDraftChoice === 'function' && G.draft.seq[i] !== G.user ? aiDraftChoice(i) : null) || G.draft.cls.find(x => !x.drafted); draftApply(i, p); d_adv(); }   // AI 구단 자체 보드 (scouting.js)
 function d_adv() { G.draft.i++; }
-function draftEnd() { for (const p of G.draft.cls) if (!p.drafted) { p.team = null; G.fa.push(p); } }
+function draftEnd() { for (const p of G.draft.cls) if (!p.drafted) { p.team = null; p.udfa = G.year; if (G.user != null) p.slHold = true; G.fa.push(p); } }   // 미지명: 서머리그 전까지 AI 오프시즌 계약 보류 (summer.js)
 
 function contractOptions(p, Y, t) {   // 실제 계약의 선수/팀 옵션 (opt: [[시즌인덱스, 'PO'|'TO']]) — 다음 시즌(Y+1) 옵션을 결정
   if (!p.opt || !p.sched || Math.abs(p.sal - p.sched[0]) > 1e-6) return; const o = p.opt.find(x => x[0] === Y + 1); if (!o || p.sched.length < 2) return;
@@ -255,6 +256,7 @@ function offseasonRest() {
     const R = G.teams[t]; if (R.length >= 15 || !G.fa.length || t === G.user) continue; const pay = payroll(t);
     for (const p of G.fa) {
       if (typeof buyoutBlock === 'function' && p.buyout && buyoutBlock(t, p)) continue;
+      if (p.slHold) continue;
       if (p.sal <= 0 || pay + p.sal <= Math.min(P.AP1 * price(Y + 1), typeof aiPayCap === 'function' && G.user != null ? aiPayCap(t, Y + 1) : 1e9) || p.sal <= 3 * price(Y + 1)) {
         if (p.sal <= 0) { const o = marketOffer(p, Y + 1); p.sal = o.sal; p.years = o.yrs; }
         if (P.CAP * price(Y + 1) - pay > p.sal && p.est >= 76) p.sal *= 1.12;
@@ -348,7 +350,7 @@ function playDay() {
   if (S.day === ALLSTAR_DAY && !S.allstar) pickAllstar();
   return true;
 }
-const findPlayer = id => { for (const t in G.teams) { const p = G.teams[t].find(x => x.id === id); if (p) return p; } if (G.tw) for (const t in G.tw) { const p = G.tw[t].find(x => x.id === id); if (p) return p; } return G.fa.find(x => x.id === id) || G.pending.find(x => x.id === id) || null; };
+const findPlayer = id => { for (const t in G.teams) { const p = G.teams[t].find(x => x.id === id); if (p) return p; } if (G.tw) for (const t in G.tw) { const p = G.tw[t].find(x => x.id === id); if (p) return p; } if (G.e10) for (const t in G.e10) { const p = G.e10[t].find(x => x.id === id); if (p) return p; } return G.fa.find(x => x.id === id) || G.pending.find(x => x.id === id) || null; };
 function standings(c) { const S = G.S; return [...Array(30).keys()].filter(t => !c || conf(t) === c).sort((a, b) => S.rec[b][0] - S.rec[a][0] || S.rec[a][1] - S.rec[b][1]); }
 function doDeadline() {
   if (typeof aiDeadline === 'function' && G.picks) { G.S.deadlineDone = true; const n = aiDeadline(); say(`트레이드 데드라인 마감 — 성사 ${n}건`, 'trade'); G.flags.deadlinePassed = true; return; }

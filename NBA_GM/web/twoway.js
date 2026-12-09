@@ -142,7 +142,7 @@ function twOffseasonGrow() {
 // offseasonRest 끝: AI 구단 빈 슬롯 채우기 (미지명 신인·저연차 FA 중 추정 OVR 순)
 function twOffseasonFill() {
   ensureTW(); const order = Object.keys(G.teams).map(Number).filter(t => t !== G.user).sort((a, b) => (G.wins[a] || 0) - (G.wins[b] || 0));
-  const pool = G.fa.filter(p => twEligible(p, 1) && p.est < 75).sort((a, b) => b.est - a.est);
+  const pool = G.fa.filter(p => twEligible(p, 1) && p.est < 75 && !p.slHold).sort((a, b) => b.est - a.est);
   for (let pass = 0; pass < TW_MAX; pass++) for (const t of order) { if (twOf(t).length >= TW_MAX || !pool.length) continue;
     const p = pool.shift(); G.fa.splice(G.fa.indexOf(p), 1); Object.assign(p, { tw: true, team: t, sal: 0, years: 0, sched: null, opt: null, twYears: 1, twMode: 'auto', twG: 0, gl: null, ss: null }); G.tw[t].push(p); }
 }

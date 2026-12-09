@@ -123,7 +123,7 @@ function twCard() {
   <div class="small muted" style="margin-top:8px">NBA 정규시즌 출전은 50경기까지, 플레이오프 출전 불가. '자동'은 부상 등으로 정규 로스터 가용 인원이 13명 미만일 때만 콜업합니다. 콜업돼도 출전시간은 추정 OVR 상위 10명 안에 들 때만 받습니다. 정식 전환은 최저 연봉 2년이며 정규 로스터 자리가 필요합니다. G리그 기록은 게임 내 시뮬 결과(관측값)입니다.</div></div>`;
 }
 function twFaCard() {
-  if (typeof twEligible !== 'function' || !G.tw) return ''; const L = G.fa.filter(p => twEligible(p)).sort((a, b) => b.est - a.est).slice(0, 15), n = twOf(me()).length;
+  if (typeof twEligible !== 'function' || !G.tw) return ''; const L = G.fa.filter(p => twEligible(p) && !(G.phase === 'off' && typeof slNow === 'function' && slNow() && isUdfa(p))).sort((a, b) => b.est - a.est).slice(0, 15), n = twOf(me()).length;
   const late = G.phase === 'reg' && G.S && G.S.day >= TW_SIGN_LAST;
   return `<div class="card" style="margin-top:12px"><h3>투웨이 후보 <span class="r">NBA 경력 3년 이하·26세 이하 · 슬롯 ${n}/${TW_MAX}</span></h3>${L.length ? `<div style="overflow:auto"><table><tr><th>이름</th><th>포지션</th><th class="r">나이</th><th class="r">OVR</th><th class="r">경력</th><th>아키타입</th><th></th></tr>${L.map(p => `<tr><td class="clk" data-a="player" data-v="${p.id}"><b>${p.name}</b></td><td class="muted">${posKo(p)}</td><td class="r">${p.age}</td><td class="r"><b>${ovrShow(p)}</b></td><td class="r muted">${yosOf(p)}년</td><td class="muted small">${ARCH_KO[p.arch] || p.arch}</td><td><button class="btn s" data-a="twsign" data-v="${p.id}" ${n >= TW_MAX || late ? 'disabled' : ''}>투웨이 계약</button></td></tr>`).join('')}</table></div>` : '<div class="muted">자격을 갖춘 FA가 없습니다.</div>'}
   <div class="small muted" style="margin-top:8px">투웨이 연봉 ${mon(twSal())}(캡 미산입), 1년. ${late ? '3월 초가 지나 이번 시즌 투웨이 계약은 마감됐습니다.' : '3월 초까지 계약할 수 있습니다.'}</div></div>`;
@@ -137,6 +137,7 @@ function pageRoster() {
   return `<div class="card"><h3>${teamName(me())} 로스터 <span class="r">${R.length}명 · 페이롤 ${mon(payroll(me()))}</span></h3><div style="overflow:auto"><table>${RHEAD}<th></th></tr>${R.map(p => pRow(p, `<td><button class="btn s d" data-a="waivem" data-v="${p.id}">방출</button></td>`)).join('')}</table></div>
   <div class="small muted" style="margin-top:10px">OVR은 스카우트 <b>추정치</b>입니다. 실제 능력은 ±1~3 오차가 있고, 어린 선수일수록 잠재력의 불확실성이 큽니다. 라벨(혜자/악성/독약)은 추정 OVR 기준 시장가치 대비 연봉입니다.</div></div>
   ${twCard()}
+  ${e10Card()}
   ${G.pending.length ? `<div class="card" style="margin-top:12px"><h3>재계약 대기 <span class="r"><button class="btn s" data-a="go" data-v="market" data-s="resign">재계약 화면</button></span></h3>${G.pending.map(p => p.name + ' (' + ovrShow(p) + ')').join(', ')}</div>` : ''}`;
 }
 
@@ -163,14 +164,50 @@ function pageTrade() {
 }
 
 // ── 영입·계약 ──
+// ── 서머리그 · 미지명 신인 · Exhibit 10 (summer.js) ──
+function e10Card() {
+  if (typeof e10Of !== 'function') return ''; const L = e10Of(me()), on = G.phase === 'off' || G.phase === 'pre', R = G.teams[me()];
+  if (!L.length) return '';
+  return `<div class="card" style="margin-top:12px"><h3>Exhibit 10 (캠프 계약) <span class="r">${L.length}명 · 비보장 · 정규+Exhibit 10 ${R.length + L.length}/${E10_ROSTER}</span></h3><div style="overflow:auto"><table><tr><th>이름</th><th>포지션</th><th class="r">나이</th><th class="r">OVR</th><th>서머리그</th><th>캠프 평가</th><th></th></tr>${L.map(p => `<tr><td class="clk" data-a="player" data-v="${p.id}"><b>${p.name}</b></td><td class="muted">${posKo(p)}</td><td class="r">${p.age}</td><td class="r"><b>${ovrShow(p)}</b></td><td class="small">${p.sl && p.sl.y === G.year ? slLine(p.sl) : '-'}</td><td class="small">${p.e10 && p.e10.gr ? E10_GRADE_KO[p.e10.gr] : '캠프 전(프리시즌 10일차)'}</td>
+    <td><button class="btn s p" data-a="e10mv" data-k="tw" data-v="${p.id}" ${on && twOf(me()).length < TW_MAX ? '' : 'disabled'}>투웨이 전환</button> <button class="btn s" data-a="e10mv" data-k="std" data-v="${p.id}" ${on && R.length < 15 ? '' : 'disabled'}>정식 계약</button> <button class="btn s d" data-a="e10mv" data-k="cut" data-v="${p.id}">방출</button></td></tr>`).join('')}</table></div>
+  <div class="small muted" style="margin-top:8px">Exhibit 10: 최저 연봉 비보장 캠프 계약(이 게임에서는 캡 미산입으로 단순화). 개막까지 전환하지 않으면 방출되며 G리그 합류 장려금 ${mon(E10_BONUS * price(G.year))}을 지급합니다(룰_시즌수상 Phase 4.5 $75K × 물가). 오프시즌 로스터 한도는 정규+Exhibit 10 ${E10_ROSTER}명(투웨이 제외).</div></div>`;
+}
+function summerHtml() {
+  if (typeof slNow !== 'function') return ''; const S = slNow(), u = me();
+  if (!S) return `<div class="card"><h3>서머리그</h3><div class="muted">서머리그는 드래프트가 끝난 뒤 오프시즌에 열립니다(7월, 팀당 ${SL_GAMES}경기). 미지명 신인 시장도 그때 열립니다.</div></div>${e10Card()}`;
+  const tag = p => p.e10 ? 'Exhibit 10' : p.tw ? '투웨이' : p.team == null ? '초청' : p.draftYear === G.year - 1 && p.pick ? `${p.pick}순위 루키` : '저연차';
+  const off = (pid, k) => (S.offers || []).some(o => o.pid === pid && o.kind === k && !o.ok);
+  const btns = p => { const R = G.teams[u], twn = twOf(u).length; return ['std', 'tw', 'e10'].map(k => `<button class="btn s ${k === 'std' ? 'p' : ''}" data-a="slsign" data-k="${k}" data-v="${p.id}" ${off(p.id, k) || (k === 'std' && R.length >= 15) || (k === 'tw' && twn >= TW_MAX) || (k === 'e10' && R.length + e10Of(u).length >= E10_ROSTER) ? 'disabled' : ''}>${off(p.id, k) ? '거절됨' : { std: '2년', tw: '투웨이', e10: 'E10' }[k]}</button>`).join(' '); };
+  const src = '<div class="small dim" style="margin-top:6px">서머리그 기록은 게임 내 시뮬 결과(관측값)입니다. 등급 기준: 룰_시즌수상 Phase 4.5 (Elite 평균 18점+ 또는 MVP · Strong 12~17 · Average 8~11 · Poor 8 미만). 빅보드는 드래프트 당시 공개 순위.</div>';
+  let body = '';
+  if (S.st === 'inv') {
+    const mine = S.inv[u] || [], ros = slRoster(u), pool = G.fa.filter(isUdfa).sort((a, b) => b.est - a.est).slice(0, 30);
+    body = `<div class="card"><h3>서머리그 준비 <span class="r">초청 ${mine.length}/${SL_INV} · 오프시즌 2일차 개막 <button class="btn s p" data-a="slsim">서머리그 시뮬</button></span></h3>
+    <table><tr><th>우리 출전 명단</th><th>구분</th><th class="r">나이</th><th class="r">OVR</th></tr>${ros.map(p => `<tr><td class="clk" data-a="player" data-v="${p.id}">${p.name} <span class="dim small">${posKo(p)}</span></td><td class="small">${tag(p)}</td><td class="r">${p.age}</td><td class="r">${ovrShow(p)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">출전 대상 없음</td></tr>'}</table>
+    <div class="small muted" style="margin-top:6px">출전: 루키·2년차(추정 76 미만)·투웨이·Exhibit 10·초청 미지명 신인, 최대 12명. AI 구단은 우리가 고른 뒤 남은 선수를 초청합니다(하위 팀일수록 많이).</div></div>
+    <div class="card" style="margin-top:12px"><h3>미지명 신인 <span class="r">${G.fa.filter(isUdfa).length}명 · 초청 또는 즉시 계약</span></h3><div style="overflow:auto"><table><tr><th class="r">BB</th><th>이름</th><th>포지션</th><th class="r">나이</th><th class="r">OVR</th><th>초청</th><th>즉시 계약</th></tr>${pool.map(p => { const on = mine.includes(p.id); return `<tr><td class="r dim">${slBoard(p) || '-'}</td><td class="clk" data-a="player" data-v="${p.id}"><b>${p.name}</b></td><td class="muted">${posKo(p)}</td><td class="r">${p.age}</td><td class="r"><b>${ovrShow(p)}</b></td><td><button class="btn s ${on ? 'g' : ''}" data-a="slinv" data-k="${on ? 'off' : 'on'}" data-v="${p.id}" ${!on && mine.length >= SL_INV ? 'disabled' : ''}>${on ? '초청됨 ✓' : '초청'}</button></td><td>${btns(p)}</td></tr>`; }).join('')}</table></div>
+    <div class="small muted" style="margin-top:6px">초청은 계약이 아닙니다. 서머리그 뒤 오프시즌 ${SL_WIN_DAY}일차까지 독점 협상권을 얻습니다. 즉시 계약은 지금 바로 묶어 두지만, 빅보드 상위(70위 안) 선수는 캠프 계약(E10)을 거절할 수 있습니다. 2년 = 최저 연봉 2년 보장(정규 로스터 자리 필요).</div></div>`;
+  } else {
+    const rec = S.rec[u] || [0, 0, 0], mv = S.mvp != null ? findPlayer(S.mvp) : null, ours = Object.entries(S.box).filter(([, a]) => a.t === u).map(([id, a]) => [findPlayer(+id), a]).filter(([p]) => p).sort((x, y) => y[1].pts / y[1].g - x[1].pts / x[1].g);
+    const rows = Object.entries(S.res).map(([id, r]) => [findPlayer(+id), r, S.box[id]]).filter(([p]) => p).sort((x, y) => (y[2] ? y[2].pts / y[2].g : 0) - (x[2] ? x[2].pts / x[2].g : 0));
+    const can = (p, r) => isUdfa(p) && G.fa.includes(p) && !(p.slHold && r.t !== u) && !(r.t !== u && S.win && !r.out && p.slHold);
+    const outTxt = (p, r) => r.out ? `${ABBR[r.out.t]} ${SL_KIND_KO[r.out.kind]}` : !isUdfa(p) ? (p.team != null ? `${ABBR[p.team]} 계약` : '-') : r.t === u && S.win ? '<span class="gold">우리 독점 협상 중</span>' : r.g === 'poor' ? '계약 제안 없음(G리그)' : '미계약';
+    body = `<div class="card"><h3>서머리그 결과 <span class="r">${teamName(u)} ${rec[0]}승 ${rec[1]}패 ${S.win ? '<button class="btn s" data-a="slclose">독점 협상 종료</button>' : ''}</span></h3><div class="small">${S.log.map(esc).join('<br>')}</div>
+    <table style="margin-top:8px"><tr><th>우리 선수</th><th>구분</th><th>기록 (평균)</th><th>등급</th></tr>${ours.map(([p, a]) => `<tr><td class="clk" data-a="player" data-v="${p.id}">${p.name}</td><td class="small">${tag(p)}</td><td class="small">${slLine(a)}${a.mvp ? ' ⭐MVP' : ''}</td><td>${SL_GRADE_KO[slGrade(a)]}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">출전 없음</td></tr>'}</table>${src}</div>
+    <div class="card" style="margin-top:12px"><h3>미지명 신인 계약 현황 <span class="r">${S.win ? `독점 협상 기간 (오프시즌 ${SL_WIN_DAY}일차까지)` : '리그 경쟁 종료 · 남은 선수는 일반 FA'}</span></h3><div style="overflow:auto"><table><tr><th>이름</th><th>초청</th><th>서머리그</th><th>등급</th><th>결과</th><th></th></tr>${rows.map(([p, r, a]) => `<tr ${r.t === u ? 'class="me"' : ''}><td class="clk" data-a="player" data-v="${p.id}"><b>${p.name}</b> <span class="dim small">${posKo(p)} · ${p.age}세 · OVR ${ovrShow(p)}</span></td><td>${ABBR[r.t]}</td><td class="small">${slLine(a)}</td><td>${SL_GRADE_KO[r.g]}</td><td class="small">${outTxt(p, r)}</td><td>${can(p, r) ? btns(p) : ''}</td></tr>`).join('')}</table></div>
+    <div class="small muted" style="margin-top:6px">각 팀이 자기 초청 선수와 먼저 계약합니다(48시간 독점 협상권, 룰_시즌수상 Phase 4.5). Elite는 보장 계약 경쟁, Strong은 투웨이 이상을 원합니다. 같은 선수에게 같은 조건을 다시 내도 답은 같습니다.</div></div>`;
+  }
+  return body + e10Card();
+}
 function pageMarket() {
-  const t = tab('market', G.phase === 'draft' ? 'draft' : 'fa'), tabs = [['fa', 'FA 시장'], ['resign', `재계약${G.pending.length ? ' (' + G.pending.length + ')' : ''}`], ['draft', '신인 드래프트'], ['contracts', '우리 계약'], ['picks', '지명권']];
+  const t = tab('market', G.phase === 'draft' ? 'draft' : 'fa'), tabs = [['fa', 'FA 시장'], ['resign', `재계약${G.pending.length ? ' (' + G.pending.length + ')' : ''}`], ['draft', '신인 드래프트'], ['contracts', '우리 계약'], ['picks', '지명권'], ['summer', '서머리그']];
   let body = '';
   if (t === 'fa') { G.flags.fa = true; const L = G.fa.filter(p => !(p.sal > 0) || true).slice().sort((a, b) => b.est - a.est).slice(0, 40); L.forEach(p => { if (!(p.sal > 0)) { const o = marketOffer(p, G.year); p.sal = o.sal; p.years = o.yrs; } });
     body = `<div class="card"><h3>FA 시장 <span class="r">상위 40명 · 로스터 ${G.teams[me()].length}/15 · 캡 여유 ${mon(capNow() - payroll(me()))}</span></h3><div style="overflow:auto"><table>${RHEAD}<th></th></tr>${L.map(p => pRow(p, `<td><button class="btn s p" data-a="sign" data-v="${p.id}">영입</button></td>`)).join('')}</table></div><div class="small muted" style="margin-top:8px">영입 조건: 캡 공간 / 베테랑 미니멈 / NT-MLE(${mon(P.NTMLE * price(G.year))}, 시즌 1회).</div></div>${twFaCard()}`; }
   else if (t === 'resign') body = `<div class="card"><h3>재계약 대기 <span class="r">시즌 시작 전까지 정하지 않으면 FA로 풀립니다</span></h3>${G.pending.length ? `<table>${RHEAD}<th></th></tr>${G.pending.map(p => pRow(p, `<td><button class="btn s p" data-a="resign" data-v="${p.id}">재계약</button></td>`)).join('')}</table><div class="small muted" style="margin-top:8px">요구 연봉은 시장가이며 기분(mood)이 낮은 선수는 더 요구합니다.</div>` : '<div class="muted">재계약 대기 선수가 없습니다.</div>'}</div>`;
   else if (t === 'draft') body = draftRoom();
   else if (t === 'picks') body = picksHtml();
+  else if (t === 'summer') body = summerHtml();
   else body = contractsHtml();
   return `<div class="sub">${tabs.map(([k, l]) => `<button class="${t === k ? 'on' : ''}" data-a="tab" data-v="market" data-s="${k}">${l}</button>`).join('')}<span class="info">${payBarMini()}</span></div>${body}`;
 }
@@ -283,7 +320,7 @@ const sgn = x => (x >= 0 ? '+' : '−') + mon(Math.abs(x));
 function financeBooks() {
   const f = ensureFin(), live = G.phase === 'reg' || G.phase === 'pre' || G.phase === 'off' ? finEstimate() : null, H = f.hist.slice().reverse(), inj = finInjStat();
   const rows = (st, lab) => `<table><tr><th>${lab}</th><th class="r">금액</th></tr><tr><td colspan="2" class="muted small">수입</td></tr>${[['gate', '입장권'], ['tv', '중계권'], ['spon', '스폰서'], ['oth', '굿즈·기타'], ['po', '플레이오프'], ['dist', '택스 분배금']].map(([k, n]) => `<tr><td>${n}</td><td class="r">${mon(st.rev[k])}</td></tr>`).join('')}<tr><td><b>수입 합계</b></td><td class="r"><b>${mon(st.R)}</b></td></tr>
-    <tr><td colspan="2" class="muted small">지출</td></tr>${[['pay', '선수 페이롤(시즌 평균)'], ['dead', '데드캡(방출·바이아웃 잔여)'], ['tax', '럭셔리 택스'], ['ops', '운영비(경기장·이동·직원)'], ['fac', '시설 유지비'], ['scout', '스카우트(인건비+파견)'], ['capex', '시설 투자(공사비)']].map(([k, n]) => `<tr><td>${n}</td><td class="r">${mon(st.exp[k])}</td></tr>`).join('')}<tr><td><b>지출 합계</b></td><td class="r"><b>${mon(st.X)}</b></td></tr>
+    <tr><td colspan="2" class="muted small">지출</td></tr>${[['pay', '선수 페이롤(시즌 평균)'], ['dead', '데드캡(방출·바이아웃 잔여)'], ['tax', '럭셔리 택스'], ['ops', '운영비(경기장·이동·직원)'], ['fac', '시설 유지비'], ['scout', '스카우트(인건비+파견)'], ['capex', '시설 투자(공사비)'], ['e10', 'Exhibit 10 방출 장려금']].map(([k, n]) => `<tr><td>${n}</td><td class="r">${mon(st.exp[k] || 0)}</td></tr>`).join('')}<tr><td><b>지출 합계</b></td><td class="r"><b>${mon(st.X)}</b></td></tr>
     <tr><td><b>손익</b></td><td class="r ${st.net >= 0 ? 'good' : 'bad'}"><b>${sgn(st.net)}</b> <span class="small">(${(st.m * 100).toFixed(1)}%)</span></td></tr></table>`;
   const last = H[0];
   return `<div class="grid g2"><div class="card"><h3>${seasonLabel()} 시즌 예상 <span class="r small muted">현재 성적·페이롤 기준 전체 시즌 추정 · 플레이오프·택스 분배금은 시즌 말 확정</span></h3>${live ? rows(live, '항목') : ''}
@@ -546,6 +583,11 @@ document.addEventListener('click', async e => {
     case 'wdo': { const r = waive(+v, k); toast(r.msg); if (r.ok) UI.modal = null; autosaveDue = true; render(); break; }
     case 'bostart': { const r = startBuyoutTalk(+v); if (!r.ok) { toast(r.msg); break; } UI.modal = { t: 'talk', cid: r.c.id, f: {} }; render(); break; }
     case 'sign': { const r = signFA(+v); toast(r.msg); break; }
+    case 'slinv': { const r = slInvite(+v, k === 'on'); toast(r.msg); autosaveDue = true; render(); break; }
+    case 'slsign': { const r = udfaSign(+v, k); toast(r.msg); autosaveDue = true; render(); break; }
+    case 'slsim': { const r = slSim(); toast(r.msg); autosaveDue = true; render(); break; }
+    case 'slclose': { slCloseWindow(); toast('독점 협상 종료 — 남은 선수는 리그 경쟁으로'); autosaveDue = true; render(); break; }
+    case 'e10mv': { const r = e10Move(me(), +v, k); toast(r.msg); autosaveDue = true; render(); break; }
     case 'twsign': { const r = twSign(me(), +v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'twconv': { const r = twConvert(me(), +v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'twrel': { const r = twRelease(me(), +v); toast(r.msg); autosaveDue = true; render(); break; }
