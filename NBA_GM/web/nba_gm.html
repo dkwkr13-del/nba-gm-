@@ -204,6 +204,7 @@ select,input[type=text],input[type=number]{max-width:100%}select[data-a=tteam]{w
   table.mrows td:last-child{margin-left:auto}
   table.mrows td.hm{display:none}
 }
+.fileinp{min-height:36px;max-width:100%;font-size:var(--fs-sm)}
 </style></head>
 <body><div id="app"></div><div id="modal"></div><div id="toast" role="status" aria-live="polite"></div>
 <script>'use strict';
@@ -4340,7 +4341,7 @@ function pageOwner() {
 }
 function pageSystem() {
   return `<div class="grid g2"><div class="card"><h3>저장 / 불러오기</h3><table id="slots"><tr><td colspan="3" class="muted">불러오는 중…</td></tr></table><div class="small muted mt-8">브라우저 저장소(localStorage)를 씁니다. 시즌 도중에도 저장됩니다. 저장할 때마다 SHA-256 무결성 값을 함께 기록하고, 불러올 때 내용·버전·구조를 검사해 통과한 세이브만 엽니다(실패하면 진행 중인 게임은 그대로).</div>
-  <h3 class="mt-14">파일로 보관</h3><div class="opts m0"><button class="btn" data-a="export">세이브 파일 내보내기(JSON)</button></div><div class="fx fx-c g8 mt-8"><input type="file" id="impf" accept=".json,application/json"><button class="btn" data-a="importfile">가져오기</button></div><div class="small muted mt-8">가져온 세이브는 현재 게임을 대신합니다. 슬롯에 남기려면 가져온 뒤 저장하세요.${G.migr && G.migr.length ? ` · 이 게임의 형식 보강 기록 ${G.migr.length}건(${esc(G.migr.map(x => `v${x.from}→v${x.to}`).join(', '))})` : ''}</div></div>
+  <h3 class="mt-14">파일로 보관</h3><div class="opts m0"><button class="btn" data-a="export">세이브 파일 내보내기(JSON)</button></div><div class="fx fx-c g8 mt-8"><input type="file" id="impf" class="fileinp" accept=".json,application/json"><button class="btn" data-a="importfile">가져오기</button></div><div class="small muted mt-8">가져온 세이브는 현재 게임을 대신합니다. 슬롯에 남기려면 가져온 뒤 저장하세요.${G.migr && G.migr.length ? ` · 이 게임의 형식 보강 기록 ${G.migr.length}건(${esc(G.migr.map(x => `v${x.from}→v${x.to}`).join(', '))})` : ''}</div></div>
   <div class="card"><h3>설정</h3><div class="opts m0"><button class="btn" data-a="toggleeasy">쉬운 진행: ${G.easy ? '켜짐' : '꺼짐'}</button><button class="btn d" data-a="quit">처음 화면으로</button></div><div class="small muted mt-10">쉬운 진행이 켜져 있으면 일상 결정(구단주 초대·감독 요청·면담·트레이드 제안)은 비서가 기본안으로 처리하고, 연장 협상·인터뷰만 직접 묻습니다.</div></div></div>`;
 }
 async function fillSlots() { const el = $('#slots'); if (!el) return; let h = ''; for (let k = 0; k <= SLOTS; k++) { const m = await slotMeta(k === 0 ? 'auto' : k); h += `<tr><td>${k === 0 ? '자동 저장' : '슬롯 ' + k}</td><td class="muted small">${m ? esc(m.meta) + ' · ' + new Date(m.t).toLocaleString() : '(비어 있음)'}</td><td class="r">${k ? `<button class="btn s" data-a="save" data-v="${k}">저장</button> ` : ''}${m ? `<button class="btn s p" data-a="load" data-v="${k === 0 ? 'auto' : k}">불러오기</button>` : ''}</td></tr>`; } el.innerHTML = h; }
