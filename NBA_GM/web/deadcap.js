@@ -26,7 +26,7 @@ function deadRoll() {   // 오프시즌: 올해 몫이 끝난 항목 정리 (off
 function deadWatch(t) {   // 데드캡 > 페이롤의 20%: 프런트 무능 낙인 (우리 팀만, 시즌당 1회)
   if (t !== me() || !G || G.user == null) return; const dc = deadOf(t), pay = payroll(t); if (!(pay > 0) || dc / pay <= DEAD_LIM || G.deadFlag === G.year) return;
   G.deadFlag = G.year; const M = G.metrics; M.owner = clampN(M.owner - 3, 0, 100); M.fan = clampN(M.fan - 2, 0, 100); M.media = clampN(M.media - 3, 0, 100);
-  addMsg({ from: '구단주실', title: '데드캡 경고: 프런트 무능 논란', body: `데드캡 ${fmt(dc)}이 페이롤의 ${(dc / pay * 100).toFixed(0)}%입니다(기준 20%). 방출·바이아웃에 쓴 돈이 로스터 유연성을 갉아먹고 있다는 비판이 나옵니다.\n구단주 신뢰 −3 · 팬 −2 · 언론 −3`, crit: false });
+  addMsg({ from: '구단주실', title: '데드캡 경고: 프런트 무능 논란', body: `데드캡 ${fmt(dc)}이 페이롤의 ${(dc / pay * 100).toFixed(0)}%입니다(기준 20%). 방출·바이아웃에 쓴 돈이 로스터 유연성을 갉아먹고 있다는 비판이 나옵니다.\n구단주가 불쾌감을 드러냈고, 팬·언론 반응도 나빠졌습니다.`, crit: false });
   say('프런트의 방출 비용이 논란입니다 — 데드캡이 페이롤의 20%를 넘었습니다.', 'hot'); if (M.owner < 20) G.over = true;
 }
 

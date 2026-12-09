@@ -46,7 +46,7 @@ function taxOf(pay, repeater) {
   for (let i = 0; over > 1e-9; i++) { const seg = Math.min(over, w), r = i < 4 ? R[i] : 3.75 + .5 * (i - 4); t += seg * (r + (repeater ? 1 : 0)); over -= seg; } return t;
 }
 const finRepeaterAI = t => finAIg(t).tx.slice(-4).filter(Boolean).length >= 3;
-const finRepeater = () => { const h = G.fin ? G.fin.hist.slice(-4) : []; return h.filter(x => x.exp.tax > 0).length >= 3; };
+const finRepeater = () => { const h = G.fin ? (G.fin.txPrior || []).concat(G.fin.hist.map(x => x.exp.tax > 0)).slice(-4) : []; return h.filter(Boolean).length >= 3; };   /* txPrior: 이직 전 새 구단의 AI 원장 택스 이력 */
 function finGrade(m) { return m >= .20 ? 'AAA' : m > .05 ? 'AA' : m >= -.10 ? 'A' : m > -.25 ? 'B' : 'C'; }
 const gradeAdj = g => ({ AAA: .03, AA: 0, A: 0, B: -.05, C: -.12 }[g] || 0), gradeInvMul = g => ({ AAA: 1.3, AA: 1.1, A: 1, B: .6, C: .3 }[g] || 1);
 const finGradeAdj = () => gradeAdj(G.fin && G.fin.hist.length ? G.fin.hist[G.fin.hist.length - 1].grade : null);
@@ -78,7 +78,7 @@ function finClose(res) {   // 시즌 말 정산: 확정 원장·등급·구단�
   const row = Object.assign({ y: G.year, label: seasonLabel(), grade, inj, pool, W: res.W, L: res.L }, st); f.hist.push(row); if (f.hist.length > 20) f.hist.shift(); res.fin = { grade, net: st.net, m: st.m }; finAIClose(pool, non);
   finLog('season', `${seasonLabel()} 정산: 수입 ${fmt(st.R)} − 지출 ${fmt(st.X)} = ${st.net >= 0 ? '+' : ''}${fmt(st.net)} (${grade})`, st.net);
   const extra = grade === 'C' ? '\n구단 재정이 파산 위기입니다. 구단주가 강제 페이롤 삭감을 요구하며 다음 시즌 페이롤 상한과 시설 투자 예산이 크게 줄어듭니다.' : grade === 'B' ? '\n재정 위기 등급입니다. 구단주가 지출 억제를 요구하며 다음 시즌 예산이 줄어듭니다.' : grade === 'AAA' ? '\n재정이 매우 건전합니다. 구단주가 다음 시즌 예산을 넉넉히 편성할 여지가 생겼습니다.' : '';
-  addMsg({ from: '구단주실', title: `${seasonLabel()} 재정 정산 — ${grade}(${FIN_GRADE_KO[grade]})`, body: `수입 ${fmt(st.R)} / 지출 ${fmt(st.X)} → ${st.net >= 0 ? '흑자' : '적자'} ${fmt(Math.abs(st.net))} (지출 대비 ${(st.m * 100).toFixed(1)}%)\n택스 ${fmt(st.exp.tax)}${dist ? ` · 택스 분배금 +${fmt(dist)}` : ''} · 시설 투자 ${fmt(st.exp.capex)}\n구단주 신뢰 ${d >= 0 ? '+' : ''}${d.toFixed(1)}${extra}` });
+  addMsg({ from: '구단주실', title: `${seasonLabel()} 재정 정산 — ${grade}(${FIN_GRADE_KO[grade]})`, body: `수입 ${fmt(st.R)} / 지출 ${fmt(st.X)} → ${st.net >= 0 ? '흑자' : '적자'} ${fmt(Math.abs(st.net))} (지출 대비 ${(st.m * 100).toFixed(1)}%)\n택스 ${fmt(st.exp.tax)}${dist ? ` · 택스 분배금 +${fmt(dist)}` : ''} · 시설 투자 ${fmt(st.exp.capex)}\n구단주 반응: 재정 면에서 신임이 ${dWords(d * 2)}.${extra}` });
   if (M.owner < 20) G.over = true;
 }
 function finSeason() {   // 새 시즌(프리시즌): 노후화·공사 완료·표본 초기화

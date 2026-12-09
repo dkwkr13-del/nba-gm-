@@ -6,7 +6,7 @@
 // ── 상대 단장(영구 인물: 'GM'+팀) ──
 function gmOf(t) {
   ensureTalk(); const id = 'GM' + t; let q = G.people[id];
-  if (!q) { const r = k => hrand('gm', t, k); q = G.people[id] = { id, kind: 'gm', team: t, name: `${teamName(t)} 단장`, tone: TONES[Math.floor(r('tone') * 4)], hard: .2 + r('hard') * .6, patience: r('pat'), honest: r('hon'), trust: 0, tension: 0 }; }
+  if (!q) { const g = typeof carGen === 'function' ? carGen(t) : 0, r = k => hrand('gm', t, g ? k + '#' + g : k); q = G.people[id] = { id, kind: 'gm', team: t, name: `${teamName(t)} 단장`, tone: TONES[Math.floor(r('tone') * 4)], hard: .2 + r('hard') * .6, patience: r('pat'), honest: r('hon'), trust: 0, tension: 0 }; }
   return q;
 }
 // 팀 기조: 공개 성적·전력 추정으로 정함 (관측 가능한 정보만)

@@ -19,6 +19,8 @@ const critPending = () => pendingDecisions().filter(m => m.crit);
 function resolve(id, key) { const m = G.inbox.find(x => x.id === id); if (!m || m.st === 'done') return; m.st = 'done'; m.res = m.opts.find(o => o.k === key).l; resolveEffect(m, key, false); }
 function resolveEffect(m, key, auto) {
   const M = G.metrics, d = m.data, p = d.pid ? findPlayer(d.pid) : null;
+  if (m.type === 'gm_renew') { careerRenew(key, m); return; }
+  if (m.type === 'gm_offer') { if (key === 'yes') { const r = careerAccept(d.t); m.res = r.ok ? m.res : '처리 실패: ' + r.msg; } else { const o = G.career.offers.find(x => x.t === d.t && x.st === 'open'); if (o) o.st = 'declined'; } return; }
   if (m.type === 'owner_invite') { if (key === 'yes') { M.owner += 3; M.fan += 1; } else { M.owner -= 1; } }
   else if (m.type === 'coach_req' && p) { if (key === 'yes') { p.roleBoost = (p.roleBoost || 0) + uni(.3, 1); p.mood = Math.min(100, p.mood + 12); M.owner += 1; } else { p.mood -= 5; } }
   else if (m.type === 'meeting' && p) { if (key === 'meet') p.mood = Math.min(100, p.mood + 12); else if (key === 'coach') { p.mood = Math.min(100, p.mood + 6); p.roleBoost = (p.roleBoost || 0) + .4; } else p.mood -= 14; }
@@ -78,9 +80,9 @@ function evalSeason(res) {
 // ── 단계 전환 ──
 function previewLeague(seed, mode = 'real') { if (mode === 'real' && typeof newRealLeague === 'function') newRealLeague(seed, null); else newLeague(seed, null); G.phase = 'pre'; G.t = 0; return G; }
 function startGame(user, seed) {
-  if (!G || G.user != null || G.inbox.length) newLeague(seed, user); G.user = user; G.phase = 'pre'; G.t = 0; setGoal();
+  if (!G || G.user != null || G.inbox.length) newLeague(seed, user); G.user = user; G.v = G_VER; ensureGid(); G.phase = 'pre'; G.t = 0; setGoal();
   ensureScouts(); refreshScoutEst(); if (typeof ensureTalk === 'function') ensureTalk(); if (typeof ensureOwner === 'function') ensureOwner(); if (typeof ensureFin === 'function') ensureFin(); if (typeof ensurePicks === 'function') ensurePicks(); if (typeof ensureTW === 'function') ensureTW(); const gs = G.goal;
-  addMsg({ from: '구단주실', title: '구단주 서신', body: `GM님, 취임을 축하합니다. 이번 시즌 목표는 [${gs.txt}] 입니다. 구단주 신뢰가 20 아래로 떨어지면 자리를 지키기 어렵습니다.\n\n수익·팬 여론·성적, 어느 하나만 보지 말고 균형을 맞춰 주세요.`, kind: 'letter' });
+  addMsg({ from: '구단주실', title: '구단주 서신', body: `GM님, 취임을 축하합니다. 이번 시즌 목표는 [${gs.txt}] 입니다. 결과와 약속, 지출을 모두 지켜보겠습니다. 믿음이 무너지면 자리를 지키기 어렵습니다.\n\n수익·팬 여론·성적, 어느 하나만 보지 말고 균형을 맞춰 주세요.`, kind: 'letter' });
   addMsg({ from: '비서 한소라', title: '취임을 축하드립니다', body: '홈 화면의 「이번 시즌 할 일」부터 확인해 주세요. 어렵다면 「쉬운 진행」을 켜 두시면 연봉·재계약·일상 결정은 제가 맡겠습니다. 큰 결정(연장 협상, 인터뷰)은 꼭 여쭙겠습니다.' });
   const tm = G.teams[me()].slice().sort((a, b) => b.est - a.est);
   scoutAlert();
@@ -110,21 +112,24 @@ function finishSeason() {
   const S = G.S, po = G.po, W = S.rec[me()][0], L = S.rec[me()][1];
   let round = -1, made = po.seeds.E.includes(me()) || po.seeds.W.includes(me()); if (made) { round = 0; for (const s of po.series) if (s.w === me()) round = Math.max(round, s.round + 1); }
   const champ = po.champ === me(); const aw = awards(); G.awardsLast = aw; if (typeof honorsSeason === 'function') honorsSeason(aw);
-  const res = { year: G.year, label: seasonLabel(), W, L, po: made, round, champ, champTeam: po.champ, goal: G.goal.txt, goalWins: G.goal.wins, aw };
+  const res = { year: G.year, t: me(), label: seasonLabel(), W, L, po: made, round, champ, champTeam: po.champ, goal: G.goal.txt, goalWins: G.goal.wins, aw };
   evalSeason(res); if (typeof ownerEval === 'function') ownerEval(res); if (typeof finClose === 'function') finClose(res); G.hist.push(res); G.champs.push({ y: seasonLabel(), t: po.champ });
   const wins = {}; for (let t = 0; t < 30; t++) wins[t] = S.rec[t][0];
   G.labelsLast = labelsAndHist(wins); G.rosterAtEnd = G.teams[me()].map(p => p.id);
   say(`🏆 ${seasonLabel()} 우승: ${teamName(po.champ)}`, 'hot');
   const r1 = champ ? '우승' : round < 0 ? '플레이오프 탈락(진출 실패)' : ['1라운드 탈락', '2라운드 탈락', '컨퍼런스 파이널 탈락', '파이널 준우승'][Math.min(3, round)];
-  addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 평가`, body: `성적 ${W}승 ${L}패 · ${r1}\n목표: ${G.goal.txt}\n구단주 신뢰 ${res.dOwner >= 0 ? '+' : ''}${res.dOwner.toFixed(1)} → ${G.metrics.owner.toFixed(0)}` });
+  addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 평가`, body: `성적 ${W}승 ${L}패 · ${r1}\n목표: ${G.goal.txt}\n구단주 반응: 신임이 ${dWords(res.dOwner)} — ${ownerWords(G.metrics.owner)}.` });
   if (G.over) { say('구단주가 GM 교체를 결정했습니다.', 'hot'); }
   refineScout(G.scout, .6); draftSetup(G.scout); G.scout = null; G.phase = 'draft'; G.t = 0; if (typeof curPickSync === 'function') curPickSync();
+  if (typeof careerSeasonEnd === 'function') careerSeasonEnd(res);
   addMsg({ from: '스카우트팀', title: '신인 드래프트가 열립니다', body: `우리 팀 지명 순번: ${G.draft.seq.map((t, i) => t === me() ? (i + 1) + '번' + (G.draft.via && G.draft.via[i] != null ? `(${ABBR[G.draft.via[i]]}에서 받은 픽)` : '') : null).filter(Boolean).join(', ') || '없음'}.${G.draft.pickEv && G.draft.pickEv.length ? '\n\n지명권 정산:\n' + G.draft.pickEv.join('\n') : ''}\n영입·계약 > 신인 드래프트에서 드래프트룸을 여세요.` });
 }
 function draftStepAI() {   // 우리 차례 전까지 AI 지명. 우리 차례면 false
+  if (typeof careerDraftStart === 'function') careerDraftStart();
   const d = G.draft; while (d.i < 60) { if (d.seq[d.i] === me()) return false; aiPickAt(d.i); } return true;
 }
 function draftUserPick(id) {
+  if (typeof careerDraftStart === 'function') careerDraftStart();
   const d = G.draft; if (d.i >= 60 || d.seq[d.i] !== me()) return false; const p = d.cls.find(x => x.id === id && !x.drafted); if (!p) return false; draftApply(d.i, p); if (typeof dtRightsUser === 'function') dtRightsUser(d.i, p); d.i++; return true;
 }
 function draftRecommend() { const rem = G.draft.cls.filter(x => !x.drafted); return rem.slice().sort((a, b) => (.5 * b.estCeil + .5 * b.est) - (.5 * a.estCeil + .5 * a.est))[0]; }
@@ -256,10 +261,5 @@ function applyInterview(effs) { for (const e of effs) { G.metrics.fan = clampN(G
 const SLOTS = 5;
 async function gz(str) { if (typeof CompressionStream === 'undefined') return 'R' + str; const cs = new Blob([str]).stream().pipeThrough(new CompressionStream('gzip')); const buf = new Uint8Array(await new Response(cs).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode.apply(null, buf.subarray(i, i + 8192)); return 'Z' + btoa(s); }
 async function ungz(s) { if (s[0] === 'R') return s.slice(1); const bin = atob(s.slice(1)), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text(); }
-function slim() { for (const p of allPlayers().concat(G.fa, G.pending)) if (p.hist.length > 6) p.hist = p.hist.slice(-6); if (G.fa.length > 250) G.fa = G.fa.slice(0, 250); }
-async function saveSlot(k) { slim(); const meta = `${teamName(me())} · ${G.phase === 'pre' ? seasonLabel() + ' 프리시즌' : G.phase === 'reg' ? seasonLabel() + ' ' + G.S.day + '/82' : G.phase === 'off' ? '오프시즌' : G.phase === 'draft' ? '드래프트' : '플레이오프'}`;
-  try { localStorage.setItem('nbagm_' + k, await gz(JSON.stringify({ G, rng: RNG.s, meta, t: Date.now() }))); return true; } catch (e) { return false; } }
-function lsGet(k) { try { return localStorage.getItem('nbagm_' + k); } catch (e) { return null; } }
-async function loadSlot(k) { const s = lsGet(k); if (!s) return false; const o = JSON.parse(await ungz(s)); G = o.G; RNG.s = o.rng; ensureScouts(); if (typeof ensureTW === 'function') ensureTW(); if (typeof ensureTalk === 'function') ensureTalk(); if (typeof ensurePicks === 'function') ensurePicks(); if (G.v < 4) G.v = 4; return true; }
-function slotInfo(k) { return lsGet(k) ? true : false; }
-async function slotMeta(k) { const s = lsGet(k); if (!s) return null; try { const o = JSON.parse(await ungz(s)); return { meta: o.meta, t: o.t }; } catch (e) { return null; } }
+/* slim() 제거: 저장이 선수 연도별 기록(p.hist)·FA 명단을 잘라 상태를 바꾸지 않게 한다(H.2 기록 보존). FA 상한은 오프시즌 엔진(400명)이 관리. */
+/* saveSlot·loadSlot·lsGet·slotInfo·slotMeta는 save.js(무결성 봉투)로 옮김 */

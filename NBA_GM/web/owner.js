@@ -71,14 +71,14 @@ function ownerTripCharge() {
 function ownerEval(res) {
   const o = ensureOwner(); if (!o) return; const M = G.metrics, A = OWN_ARCH[o.arch], notes = []; let d = 0;
   for (const q of o.prom) { if (q.st !== 'open' || q.y !== G.year) continue; q.W = res.W;
-    if (res.W >= q.wins) { q.st = 'kept'; d += 4; remember('OWN', 'promise_kept', `${q.wins}승 약속 이행(${res.W}승)`); notes.push(`약속 이행: ${q.wins}승 → ${res.W}승 (+4.0)`); }
-    else { q.st = 'broken'; const pen = Math.round((4 + Math.min(6, (q.wins - res.W) * .5)) * 10) / 10; d -= pen; remember('OWN', 'promise_broken', `${q.wins}승 약속 불이행(${res.W}승)`); notes.push(`약속 불이행: ${q.wins}승 → ${res.W}승 (−${pen.toFixed(1)})`); } }
+    if (res.W >= q.wins) { q.st = 'kept'; d += 4; remember('OWN', 'promise_kept', `${q.wins}승 약속 이행(${res.W}승)`); notes.push(`약속 이행: ${q.wins}승 → ${res.W}승`); }
+    else { q.st = 'broken'; const pen = Math.round((4 + Math.min(6, (q.wins - res.W) * .5)) * 10) / 10; d -= pen; remember('OWN', 'promise_broken', `${q.wins}승 약속 불이행(${res.W}승)`); notes.push(`약속 불이행: ${q.wins}승 → ${res.W}승${q.wins - res.W >= 6 ? ' (크게 못 미침)' : ''}`); } }
   const pay = payroll(me()), tax = P.TAX * price(G.year);
   if (pay > tax) { let pen = Math.min(8, (pay - tax) / tax * 45 * A.sens); if (pay <= o.pay + 1e-9) pen *= .5; pen = Math.round(pen * 10) / 10;
-    if (pen >= .1) { d -= pen; notes.push(`사치세 라인 초과 지출 ${fmt(pay - tax)}${pay <= o.pay + 1e-9 ? ' (승인된 예산 안 — 부담 절반)' : ''} (−${pen.toFixed(1)})`); } }
+    if (pen >= .1) { d -= pen; notes.push(`사치세 라인 초과 지출 ${fmt(pay - tax)}${pay <= o.pay + 1e-9 ? ' (승인된 예산 안 — 구단주 불만 완화)' : ' (승인 예산 밖)'}`); } }
   if (!notes.length) return; M.owner = clampN(M.owner + d, 0, 100); res.dOwner += d; res.ownerNote = notes; ownerLog('eval', `${seasonLabel()} 정산: ${notes.join(' / ')}`);
   if (M.owner < 20) G.over = true;
-  addMsg({ from: '구단주실', title: `${seasonLabel()} 예산 정산`, body: notes.join('\n') + `\n구단주 신뢰 ${d >= 0 ? '+' : ''}${d.toFixed(1)} 반영` });
+  addMsg({ from: '구단주실', title: `${seasonLabel()} 예산 정산`, body: notes.join('\n') + `\n구단주 반응: 신임이 ${dWords(d)}.` });
 }
 
 // ── 면담 ──
@@ -170,7 +170,7 @@ function budgetTurn(c, act) {
 }
 function patienceB(c) {
   if (c.pat > 0) return { ok: true }; const M = G.metrics; M.owner = clampN(M.owner - 1.5, 0, 100); remember('OWN', 'meeting_walked', '예산 면담 도중 구단주가 자리를 뜸');
-  say1(c, 'them', hpick(['오늘은 여기까지 하겠습니다. 시간 낭비였군요.', '더 들을 이야기가 없습니다. 나가 보세요.'], c.id, 'walk')); closeConv(c, 'walked', '구단주가 면담을 끝냄 (신뢰 −1.5)'); return { ok: true, ended: true };
+  say1(c, 'them', hpick(['오늘은 여기까지 하겠습니다. 시간 낭비였군요.', '더 들을 이야기가 없습니다. 나가 보세요.'], c.id, 'walk')); closeConv(c, 'walked', '구단주가 면담을 끝냄 (불쾌한 기색)'); return { ok: true, ended: true };
 }
 function cmdBudget(c) {   // 확정: 검증 통과 시에만 원장 변경
   const t = c.tent, o = ensureOwner(); if (!t || c.st !== 'tentative') return { ok: false, msg: '확정할 합의가 없습니다.' }; if (G.over) return { ok: false, msg: '더 이상 단장이 아닙니다.' };
