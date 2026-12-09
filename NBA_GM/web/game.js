@@ -26,6 +26,7 @@ function resolveEffect(m, key, auto) {
   else if (m.type === 'trade_prop') { if (key === 'yes') { const r = typeof execTradeAB === 'function' && G.picks ? execTradeAB(me(), d.t, d.give, d.get, d.gp || [], d.tp || [], 'user') : executeTrade(me(), d.give, d.t, d.get, true); m.res = r.ok ? '수락 — 트레이드 성사' : '수락 시도 실패: ' + r.msg; } }
   else if (m.type === 'stash_opt') { if (key === 'stash') stashByMsg(m); }
   else if ((m.type === 'slot_cap' || m.type === 'holdout') && typeof slotByMsg === 'function') slotByMsg(m, key);
+  else if (m.type === 'rk_opt' && typeof rkOptByMsg === 'function') rkOptByMsg(m, key);
   else if (m.type === 'guar_disp' && typeof ng2ByMsg === 'function') ng2ByMsg(m, key);
   else if (m.type === 'interview') { if (d.kind === 'draft' && key !== 'do') M.media = clampN(M.media - 1, 0, 100); /* 참여한 인터뷰는 모달에서 이미 반영 */ }
   else if (m.type === 'tw_exp' && typeof twExpDecide === 'function') twExpDecide(m, key);
@@ -107,7 +108,7 @@ function poReveal() {
 function finishSeason() {
   const S = G.S, po = G.po, W = S.rec[me()][0], L = S.rec[me()][1];
   let round = -1, made = po.seeds.E.includes(me()) || po.seeds.W.includes(me()); if (made) { round = 0; for (const s of po.series) if (s.w === me()) round = Math.max(round, s.round + 1); }
-  const champ = po.champ === me(); const aw = awards(); G.awardsLast = aw;
+  const champ = po.champ === me(); const aw = awards(); G.awardsLast = aw; if (typeof honorsSeason === 'function') honorsSeason(aw);
   const res = { year: G.year, label: seasonLabel(), W, L, po: made, round, champ, champTeam: po.champ, goal: G.goal.txt, goalWins: G.goal.wins, aw };
   evalSeason(res); if (typeof ownerEval === 'function') ownerEval(res); if (typeof finClose === 'function') finClose(res); G.hist.push(res); G.champs.push({ y: seasonLabel(), t: po.champ });
   const wins = {}; for (let t = 0; t < 30; t++) wins[t] = S.rec[t][0];

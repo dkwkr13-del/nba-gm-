@@ -35,18 +35,18 @@ function slotAtPick(e, p) {
   if (e.n <= 10 && hrand('slotcap', G.year, p.id) < .05) {
     addMsg({ from: '에이전트', type: 'slot_cap', title: `슬롯 상한 협상: ${p.name} (${e.n}순위)`, data: { pid: p.id }, body: `${p.name}의 에이전트가 슬롯 연봉(${mon(slot)})의 120%인 ${mon(slot * SLOT_HI)}를 요구합니다. 수용하면 선수 만족도가 오르지만 연봉이 늘어납니다. 슬롯대로 가자고 하면 협상이 틀어져 홀드아웃(캠프 불참)으로 이어질 수 있습니다.`, opts: [{ k: 'yes', l: `120% 수용 (${mon(slot * SLOT_HI)})` }, { k: 'no', l: '슬롯 고수' }], def: 'no' }); return; }
   if (slide >= 5 && hrand('slotlow', G.year, p.id) < .1) {
-    p.sal = slot * SLOT_LO; p.slotK = 'low'; p.motiv = p.motiv && p.motiv.v >= 15 ? p.motiv : { v: 15, n: 2 };
+    rkSetSal(p, slot * SLOT_LO); p.slotK = 'low'; p.motiv = p.motiv && p.motiv.v >= 15 ? p.motiv : { v: 15, n: 2 };
     addMsg({ from: '에이전트', title: `하한 계약 수용: ${p.name} (${e.n}순위)`, data: { pid: p.id }, body: `${p.name}은(는) 공개 빅보드(${e.bb}위)보다 낮은 순위에 지명된 데 자극받아, 슬롯 연봉(${mon(slot)})의 80%인 ${mon(p.sal)}에 사인하기로 했습니다. 증명하겠다는 의지가 강합니다.` });
   }
 }
 function slotByMsg(m, key) {
   const p = findPlayer(m.data.pid); if (!p || p.team !== me() || p.slotK) return; const slot = p.slot || rookieSal(p.pick, G.year);
   if (m.type === 'slot_cap') {
-    if (key === 'yes') { p.sal = slot * SLOT_HI; p.slotK = 'cap'; p.mood = Math.min(100, p.mood + 10); return; }
+    if (key === 'yes') { rkSetSal(p, slot * SLOT_HI); p.slotK = 'cap'; p.mood = Math.min(100, p.mood + 10); return; }
     if (hrand('slotneg', G.year, p.id) < .5) { p.slotK = 'agree'; p.mood = Math.max(0, p.mood - 3); addMsg({ from: '에이전트', title: `협상 타결: ${p.name}`, body: `${p.name} 측이 한발 물러나 슬롯 연봉 ${mon(slot)}에 합의했습니다. 다소 섭섭해하지만 큰 문제는 없습니다.` }); return; }
     p.holdout = true; p.mood = Math.max(0, p.mood - 10);
     addMsg({ from: '에이전트', type: 'holdout', title: `홀드아웃: ${p.name}`, data: { pid: p.id }, body: `협상이 결렬됐습니다. ${p.name}은(는) 계약에 사인하지 않고 훈련캠프 참가를 거부할 수 있습니다. 지금이라도 120%(${mon(slot * SLOT_HI)})로 사인시키거나, 버틸 수 있습니다. 개막까지 해결되지 않으면 슬롯대로 강제 합의되지만 선수의 불만이 남고 개막 초반 결장합니다.`, opts: [{ k: 'yes', l: `120% 수용 (${mon(slot * SLOT_HI)})` }, { k: 'no', l: '버틴다' }], def: 'no' });
-  } else if (m.type === 'holdout' && p.holdout) { if (key === 'yes') { p.holdout = false; p.sal = slot * SLOT_HI; p.slotK = 'cap'; p.mood = Math.min(100, p.mood + 14); } }
+  } else if (m.type === 'holdout' && p.holdout) { if (key === 'yes') { p.holdout = false; rkSetSal(p, slot * SLOT_HI); p.slotK = 'cap'; p.mood = Math.min(100, p.mood + 14); } }
 }
 function slotHoldoutEnd() {   /* startReg (G.S 생성 뒤): 남은 홀드아웃 강제 합의 */
   for (const p of G.teams[G.user == null ? 0 : me()] || []) if (p.holdout) { p.holdout = false; p.slotK = 'forced'; p.mood = Math.max(0, p.mood - 6); if (G.S) G.S.inj[p.id] = { g: 10, txt: '홀드아웃 합의 후 컨디션 조절' };

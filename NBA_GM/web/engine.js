@@ -212,7 +212,7 @@ function lotteryOrder() {
 }
 function draftSetup(cls) { G.draft = { cls, seq: lotteryOrder(), i: 0, log: [], salt: RNG.s >>> 0 }; if (typeof resolveDraftPicks === 'function') resolveDraftPicks(G.draft); G.drafted = cls; }
 function draftApply(i, p) {
-  const d = G.draft, t = d.seq[i]; p.team = t; p.rookie = true; p.pick = i + 1; p.drafted = true; p.sal = rookieSal(i + 1, G.year); p.years = i < 30 ? 4 : 2;
+  const d = G.draft, t = d.seq[i]; p.team = t; p.rookie = true; p.pick = i + 1; p.drafted = true; p.sal = rookieSal(i + 1, G.year); p.years = i < 30 ? 4 : 2; if (i < 30 && typeof rookieContract === 'function') rookieContract(p, p.sal);
   G.teams[t].push(p); if (G.picks && G.picks.some(k => k.cur)) { G.picks = G.picks.filter(k => !(k.cur && k.slot === i)); curPickVoid(id => id === curPickId(draftYearNow(), i)); } d.log.push({ n: i + 1, t, via: d.via ? d.via[i] : null, id: p.id, name: p.name, age: p.age, arch: p.arch, est: p.est, ec: p.estCeil }); if (typeof draftNote === 'function') draftNote(d.log[d.log.length - 1], p);
 }
 function aiPickAt(i) { if (typeof dtAIBefore === 'function') dtAIBefore(i); if (typeof aiPass === 'function' && aiPass(i)) { draftSlotPass(i, false); d_adv(); return; } const p = (typeof aiDraftChoice === 'function' && G.draft.seq[i] !== G.user ? aiDraftChoice(i) : null) || G.draft.cls.find(x => !x.drafted); draftApply(i, p); if (typeof dtRightsAI === 'function') dtRightsAI(i, p); d_adv(); }   // AI 구단 자체 보드 (scouting.js)
@@ -222,6 +222,7 @@ function draftEnd() { for (const p of G.draft.cls) if (!p.drafted) { p.team = nu
 function contractOptions(p, Y, t) {   // 실제 계약의 선수/팀 옵션 (opt: [[시즌인덱스, 'PO'|'TO']]) — 다음 시즌(Y+1) 옵션을 결정
   if (!p.opt || !p.sched || Math.abs(p.sal - p.sched[0]) > 1e-6) return; const o = p.opt.find(x => x[0] === Y + 1); if (!o || p.sched.length < 2) return;
   const next = p.sched[1]; let out = false;
+  if (t === G.user && o[1] === 'TO' && p.rookie && typeof rkOptAsk === 'function') { p.opt = p.opt.filter(x => x !== o); rkOptAsk(p, o, next); return; }   /* 우리 루키 스케일 팀 옵션: 직접 결정(rookie.js) */
   if (o[1] === 'PO') out = marketOffer(p, Y + 1).sal > next * 1.1;                 // 선수: 시장가가 옵션 연봉보다 확실히 높으면 옵트아웃
   else if (p.rookie && p.age <= 24) out = p.est < 64;                              // 루키 스케일 팀옵션: 거의 항상 행사
   else out = value(p, Y + 1, p.est) < next * .85;                                  // 팀: 추정 가치가 연봉에 크게 못 미치면 거절
@@ -366,7 +367,7 @@ function doDeadline() {
 }
 function pickAllstar() {
   const S = G.S, sel = { E: [], W: [] }; const pl = allPlayers().filter(p => p.ss && p.ss.g >= 20).sort((a, b) => (b.ss.pts / b.ss.g + (b.ovr - 70) * .9) - (a.ss.pts / a.ss.g + (a.ovr - 70) * .9));
-  for (const p of pl) { const c = conf(p.team); if (sel[c].length < 12) sel[c].push(p.id); } S.allstar = sel;
+  for (const p of pl) { const c = conf(p.team); if (sel[c].length < 12) sel[c].push(p.id); } S.allstar = sel; if (typeof honorsAS === 'function') honorsAS(sel);
   const nm = id => findPlayer(id).name; say(`올스타 선정: 동부 ${sel.E.slice(0, 3).map(nm).join(', ')} … / 서부 ${sel.W.slice(0, 3).map(nm).join(', ')} …`, 'hot');
   if (sel[conf(G.user)].some(id => findPlayer(id).team === G.user)) { const mine = sel[conf(G.user)].map(findPlayer).filter(p => p.team === G.user); say(`우리 팀 올스타: ${mine.map(p => p.name).join(', ')}`, 'hot'); G.metrics.fan = Math.min(100, G.metrics.fan + 2); }
 }
