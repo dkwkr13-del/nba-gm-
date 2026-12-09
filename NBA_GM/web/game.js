@@ -73,7 +73,7 @@ function evalSeason(res) {
 function previewLeague(seed, mode = 'real') { if (mode === 'real' && typeof newRealLeague === 'function') newRealLeague(seed, null); else newLeague(seed, null); G.phase = 'pre'; G.t = 0; return G; }
 function startGame(user, seed) {
   if (!G || G.user != null || G.inbox.length) newLeague(seed, user); G.user = user; G.phase = 'pre'; G.t = 0; setGoal();
-  ensureScouts(); refreshScoutEst(); if (typeof ensureTalk === 'function') ensureTalk(); if (typeof ensureOwner === 'function') ensureOwner(); if (typeof ensurePicks === 'function') ensurePicks(); if (typeof ensureTW === 'function') ensureTW(); const gs = G.goal;
+  ensureScouts(); refreshScoutEst(); if (typeof ensureTalk === 'function') ensureTalk(); if (typeof ensureOwner === 'function') ensureOwner(); if (typeof ensureFin === 'function') ensureFin(); if (typeof ensurePicks === 'function') ensurePicks(); if (typeof ensureTW === 'function') ensureTW(); const gs = G.goal;
   addMsg({ from: '구단주실', title: '구단주 서신', body: `GM님, 취임을 축하합니다. 이번 시즌 목표는 [${gs.txt}] 입니다. 구단주 신뢰가 20 아래로 떨어지면 자리를 지키기 어렵습니다.\n\n수익·팬 여론·성적, 어느 하나만 보지 말고 균형을 맞춰 주세요.`, kind: 'letter' });
   addMsg({ from: '비서 한소라', title: '취임을 축하드립니다', body: '홈 화면의 「이번 시즌 할 일」부터 확인해 주세요. 어렵다면 「쉬운 진행」을 켜 두시면 연봉·재계약·일상 결정은 제가 맡겠습니다. 큰 결정(연장 협상, 인터뷰)은 꼭 여쭙겠습니다.' });
   const tm = G.teams[me()].slice().sort((a, b) => b.est - a.est);
@@ -102,7 +102,7 @@ function finishSeason() {
   let round = -1, made = po.seeds.E.includes(me()) || po.seeds.W.includes(me()); if (made) { round = 0; for (const s of po.series) if (s.w === me()) round = Math.max(round, s.round + 1); }
   const champ = po.champ === me(); const aw = awards(); G.awardsLast = aw;
   const res = { year: G.year, label: seasonLabel(), W, L, po: made, round, champ, champTeam: po.champ, goal: G.goal.txt, goalWins: G.goal.wins, aw };
-  evalSeason(res); if (typeof ownerEval === 'function') ownerEval(res); G.hist.push(res); G.champs.push({ y: seasonLabel(), t: po.champ });
+  evalSeason(res); if (typeof ownerEval === 'function') ownerEval(res); if (typeof finClose === 'function') finClose(res); G.hist.push(res); G.champs.push({ y: seasonLabel(), t: po.champ });
   const wins = {}; for (let t = 0; t < 30; t++) wins[t] = S.rec[t][0];
   G.labelsLast = labelsAndHist(wins); G.rosterAtEnd = G.teams[me()].map(p => p.id);
   say(`🏆 ${seasonLabel()} 우승: ${teamName(po.champ)}`, 'hot');
@@ -125,7 +125,7 @@ function draftFinish() {
   addMsg({ from: '운영팀', title: '드래프트 종료 · 오프시즌 시작', body: `우리 팀 신인: ${rk.map(p => `${p.name}(${p.pick}순위)`).join(', ') || '없음'}\n재계약 대기 선수: ${G.pending.map(p => p.name).join(', ') || '없음'}\n7월 FA 시장이 열렸습니다. 영입·계약 화면에서 FA를 살펴보세요.` });
 }
 function startPre() {
-  G.phase = 'pre'; G.t = 0; G.scout = makeClass(G.year); refineScout(G.scout, 1); scoutOffseason(); scoutAlert(); setGoal(); if (typeof ownerSeason === 'function') ownerSeason(); G.flags = {}; G.S = null;
+  G.phase = 'pre'; G.t = 0; G.scout = makeClass(G.year); refineScout(G.scout, 1); scoutOffseason(); scoutAlert(); setGoal(); if (typeof finSeason === 'function') finSeason(); if (typeof ownerSeason === 'function') ownerSeason(); G.flags = {}; G.S = null;
   addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 목표`, body: `목표: ${G.goal.txt}` });
   addMsg({ from: '스카우트팀', title: '새 드래프트 클래스 1차 평가', body: `후보 ${G.scout.length}명 1차 평가 완료.` });
 }
@@ -169,7 +169,7 @@ function tradeProposal() {
 }
 
 // ── 진행 ──
-function stepOne() { const r = stepCore(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); return r; }
+function stepOne() { const r = stepCore(); if (r && typeof finDay === 'function') finDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); return r; }
 function stepCore() {
   if (G.over) return false; const ph = G.phase; G.clock = (G.clock || 0) + 1;
   if (ph === 'pre') { G.t++; genEvents(); if (G.t >= 22) startReg(); return true; }

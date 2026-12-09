@@ -263,7 +263,7 @@ function statsHtml() {
 }
 
 // ── 재정 / 구단주 / 시스템 ──
-function pageFinance() {
+function financeCap() {
   const pay = payroll(me()), k = price(G.year), L = [['샐러리캡', P.CAP], ['럭셔리 택스', P.TAX], ['1차 에이프런', P.AP1], ['2차 에이프런', P.AP2]];
   return `<div class="grid g2"><div class="card"><h3>페이롤 vs 기준선</h3>${payBar(pay)}<table>${L.map(([n, v]) => `<tr><td>${n}</td><td class="r">${mon(v * k)}</td><td class="r ${pay > v * k ? 'bad' : 'good'}">${pay > v * k ? '+' : ''}${mon(pay - v * k)}</td></tr>`).join('')}<tr><td><b>우리 페이롤</b></td><td class="r"><b>${mon(pay)}</b></td><td></td></tr>${typeof ensureOwner === 'function' && ensureOwner() ? `<tr><td>구단주 승인 상한</td><td class="r">${mon(G.ob.pay)}</td><td class="r ${pay > G.ob.pay + 1e-9 ? 'bad' : 'good'}">${pay > G.ob.pay + 1e-9 ? '+' : ''}${mon(pay - G.ob.pay)}</td></tr>` : ''}</table></div>
   <div class="card"><h3>예외조항 (2026-27 기준 × 물가)</h3><table><tr><td>NT-MLE</td><td class="r">${mon(P.NTMLE * k)}</td><td class="muted small">${G.mleUsed ? '사용함' : '사용 가능(1st 에이프런 미만)'}</td></tr><tr><td>Taxpayer MLE</td><td class="r">${mon(6.084 * k)}</td><td class="muted small">에이프런 초과 팀</td></tr><tr><td>BAE</td><td class="r">${mon(5.494 * k)}</td><td class="muted small">미구현</td></tr><tr><td>Room</td><td class="r">${mon(9.398 * k)}</td><td class="muted small">캡 공간 팀 미구현</td></tr><tr><td>베테랑 미니멈</td><td class="r">${mon(P.MINSAL * k)}</td><td></td></tr></table></div></div><div style="margin-top:12px">${contractsHtml()}</div>`;
@@ -274,9 +274,43 @@ function ownerBudgetCard() {
   return `<div class="card" style="grid-column:1/-1"><h3>구단주 예산 <span class="r"><button class="btn s p" data-a="obtalk">${open ? '진행 중인 면담 계속' : `예산 면담 요청 (${o.n}/${OWN_MEET})`}</button></span></h3>
   <div class="grid g2"><div><table><tr><td>페이롤 상한</td><td class="r"><b>${mon(o.pay)}</b></td><td class="r ${pay > o.pay + 1e-9 ? 'bad' : 'good'}">현재 ${mon(pay)} · 여유 ${mon(o.pay - pay)}</td></tr>
   <tr><td>사치세 라인</td><td class="r">${mon(tax)}</td><td class="r muted small">${o.pay > tax ? '상한이 라인 위 — 초과분은 시즌 말 신뢰에 반영' : '상한이 라인 아래'}</td></tr>
-  <tr><td>스카우트 운영 예산</td><td class="r"><b>${mon(o.scout)}</b></td><td class="r muted small">인건비 ${mon(scoutCost())} + 파견비 ${mon(o.tripSp)}</td></tr></table>
+  <tr><td>스카우트 운영 예산</td><td class="r"><b>${mon(o.scout)}</b></td><td class="r muted small">인건비 ${mon(scoutCost())} + 파견비 ${mon(o.tripSp)}</td></tr>
+  <tr><td>시설·의료 투자 예산</td><td class="r"><b>${mon(o.inv)}</b></td><td class="r muted small">집행 ${mon(o.invSp)}</td></tr></table>
   <div class="small muted" style="margin-top:8px">예산 승인은 CBA 합법 여부와 별개입니다. 상한을 넘기는 영입·재계약·트레이드는 막히며, 증액은 면담으로 요청합니다(시즌당 ${OWN_MEET}회). ${st ? '<br><b>관측된 입장</b>: ' + esc(st) : '<br>구단주의 성향은 면담에서 들은 말로만 알 수 있습니다.'}</div></div>
   <div>${prom ? `<table>${prom}</table>` : '<div class="muted small">성과 약속 기록 없음</div>'}<table style="margin-top:8px">${o.log.slice(-6).reverse().map(l => `<tr><td class="muted small">${l.d}</td><td class="small">${esc(l.text)}</td></tr>`).join('')}</table></div></div></div>`;
+}
+const sgn = x => (x >= 0 ? '+' : '−') + mon(Math.abs(x));
+function financeBooks() {
+  const f = ensureFin(), live = G.phase === 'reg' || G.phase === 'pre' || G.phase === 'off' ? finEstimate() : null, H = f.hist.slice().reverse(), inj = finInjStat();
+  const rows = (st, lab) => `<table><tr><th>${lab}</th><th class="r">금액</th></tr><tr><td colspan="2" class="muted small">수입</td></tr>${[['gate', '입장권'], ['tv', '중계권'], ['spon', '스폰서'], ['oth', '굿즈·기타'], ['po', '플레이오프'], ['dist', '택스 분배금']].map(([k, n]) => `<tr><td>${n}</td><td class="r">${mon(st.rev[k])}</td></tr>`).join('')}<tr><td><b>수입 합계</b></td><td class="r"><b>${mon(st.R)}</b></td></tr>
+    <tr><td colspan="2" class="muted small">지출</td></tr>${[['pay', '선수 페이롤(시즌 평균)'], ['tax', '럭셔리 택스'], ['ops', '운영비(경기장·이동·직원)'], ['fac', '시설 유지비'], ['scout', '스카우트(인건비+파견)'], ['capex', '시설 투자(공사비)']].map(([k, n]) => `<tr><td>${n}</td><td class="r">${mon(st.exp[k])}</td></tr>`).join('')}<tr><td><b>지출 합계</b></td><td class="r"><b>${mon(st.X)}</b></td></tr>
+    <tr><td><b>손익</b></td><td class="r ${st.net >= 0 ? 'good' : 'bad'}"><b>${sgn(st.net)}</b> <span class="small">(${(st.m * 100).toFixed(1)}%)</span></td></tr></table>`;
+  const last = H[0];
+  return `<div class="grid g2"><div class="card"><h3>${seasonLabel()} 시즌 예상 <span class="r small muted">현재 성적·페이롤 기준 전체 시즌 추정 · 플레이오프·택스 분배금은 시즌 말 확정</span></h3>${live ? rows(live, '항목') : ''}
+  <div class="small muted" style="margin-top:8px">수입 규모·시장 규모 지수는 설계 추정값이며 실측이 아닙니다. 택스 요율·분배는 룰 문서(CBA 요율표) 기준입니다. 투자 공사비는 착공 시즌의 지출로 잡습니다.</div></div>
+  <div class="card"><h3>재정 등급 ${last ? `<span class="r"><b class="${['AAA', 'AA'].includes(last.grade) ? 'good' : last.grade === 'A' ? '' : 'bad'}">${last.grade} · ${FIN_GRADE_KO[last.grade]}</b></span>` : ''}</h3>
+  ${H.length ? `<table><tr><th>시즌</th><th class="r">수입</th><th class="r">지출</th><th class="r">손익</th><th class="r">등급</th></tr>${H.map(h => `<tr><td>${h.label}</td><td class="r">${mon(h.R)}</td><td class="r">${mon(h.X)}</td><td class="r ${h.net >= 0 ? 'good' : 'bad'}">${sgn(h.net)}</td><td class="r">${h.grade}</td></tr>`).join('')}</table>` : '<div class="muted">아직 정산된 시즌이 없습니다. 시즌이 끝나면 확정 원장과 등급이 기록됩니다.</div>'}
+  <div class="small muted" style="margin-top:8px">등급: AAA(지출 대비 +20% 이상) · AA(+5%~) · A(−10%~+5%) · B(−25%~−10%) · C(−25% 이하). B·C는 구단주의 페이롤 상한·시설 투자 예산을 줄이고, AAA는 여유를 줍니다. 구단주 신뢰에도 매 시즌 반영됩니다.</div>
+  <h3 style="margin-top:14px">최근 원장</h3><table>${f.led.slice(-8).reverse().map(l => `<tr><td class="muted small">${l.d}</td><td class="small">${esc(l.text)}</td></tr>`).join('') || '<tr><td class="muted">기록 없음</td></tr>'}</table>
+  <div class="small muted" style="margin-top:8px">관측: 이번 시즌 ${inj.days}경기일 동안 우리 팀 부상 결장 ${inj.me}선수-경기 · 리그 평균 ${inj.lg.toFixed(0)} (30개 팀, ${seasonLabel()} 현재까지 집계)</div></div></div>`;
+}
+function financeFac() {
+  const f = ensureFin(), o = ensureOwner(), inj = finInjStat(), prev = f.hist.slice(-3).reverse();
+  const card = k => { const x = f.fac[k], eff = facEff(me(), k), cost = x.lvl < 5 ? facCost(k, x.lvl) : 0, old = x.age > 7;
+    return `<div class="card"><h3>${FAC_KO[k]} <span class="r">레벨 ${x.lvl}/5 ${stars(x.lvl)}</span></h3><div class="small muted">${FAC_TXT[k]}.</div>
+    <table><tr><td>유지비</td><td class="r">${mon(FAC_OPS[k][x.lvl - 1] * price(G.year))}/시즌</td></tr><tr><td>마지막 개보수</td><td class="r ${old ? 'bad' : ''}">${x.age}시즌 전${old ? ' — 노후화로 효과 감소' : ''}</td></tr>
+    <tr><td>다음 승격 공사비</td><td class="r">${x.lvl < 5 ? mon(cost) : '—'}</td></tr>${x.up ? `<tr><td>공사 중</td><td class="r gold">레벨 ${x.up.to} (다음 시즌 시작 완료)</td></tr>` : ''}</table>
+    <div class="row" style="margin-top:8px"><button class="btn s p" data-a="facup" data-v="${k}" ${x.up || x.lvl >= 5 ? 'disabled' : ''}>승격 착공</button><button class="btn s d" data-a="facdown" data-v="${k}" ${x.up || x.lvl <= 1 ? 'disabled' : ''}>운영 축소</button></div></div>`; };
+  return `<div class="card" style="margin-bottom:12px"><h3>시설·의료 투자 예산 <span class="r"><b>${mon(o.invSp)}</b> / ${mon(o.inv)} 집행</span></h3>
+  <div class="bar ${o.invSp > o.inv * .9 ? 'gold' : ''}" style="margin:2px 0 8px"><i style="width:${Math.min(100, o.invSp / Math.max(.1, o.inv) * 100)}%"></i></div>
+  <div class="small muted">공사비는 구단주가 승인한 투자 예산 안에서만 쓸 수 있고, 증액은 구단주 화면의 예산 면담에서 요청합니다. 공사는 다음 시즌 시작에 끝나며, 개보수 없이 7시즌이 지나면 노후화로 효과가 줄어듭니다. 효과의 크기는 공개되지 않으며 아래 관측 통계로 확인하세요. 승격에 든 공사비는 그 시즌 지출로 잡혀 재정 등급과 구단주 신뢰에 영향을 줍니다.</div></div>
+  <div class="grid g3">${FAC_KEYS.map(card).join('')}</div>
+  <div class="card" style="margin-top:12px"><h3>관측 통계</h3><div class="small">부상 결장(선수-경기): 이번 시즌 우리 팀 <b>${inj.me}</b> · 리그 평균 <b>${inj.lg.toFixed(0)}</b> (${inj.days}경기일 기준)${prev.map(h => `<br>${h.label}: 우리 ${h.inj.me} · 리그 평균 ${h.inj.lg.toFixed(0)}`).join('')}</div>
+  <div class="small muted" style="margin-top:6px">부상은 무작위라 한 시즌 수치만으로 시설 효과를 단정할 수 없습니다. 3시즌 이상 비교하세요. 훈련 시설의 효과는 젊은 선수의 오프시즌 성장에 섞여 있어 직접 관측되지 않습니다.</div></div>`;
+}
+function pageFinance() {
+  const t = tab('finance', 'cap'), tabs = [['cap', '샐러리캡·계약'], ['books', '수입·지출'], ['fac', '시설·의료']];
+  return `<div class="sub">${tabs.map(([k, l]) => `<button class="${t === k ? 'on' : ''}" data-a="tab" data-v="finance" data-s="${k}">${l}</button>`).join('')}</div>${t === 'books' ? financeBooks() : t === 'fac' ? financeFac() : financeCap()}`;
 }
 function pageOwner() {
   const M = G.metrics; return `<div class="grid g2"><div class="card"><h3>구단주 목표</h3><div style="font-size:18px;margin:8px 0"><b>${G.goal ? G.goal.txt : ''}</b></div><div class="small muted">달성 시 신뢰↑(우승 +15), 미달 시 신뢰↓. 신뢰가 20 아래로 떨어지면 해고됩니다.</div><div style="margin-top:14px">${gauge('구단주 신뢰', M.owner)}${gauge('팬 여론', M.fan)}${gauge('언론 논조', M.media)}</div></div>
@@ -324,11 +358,11 @@ function extModal(m) {
 function budgetTalkModal(c, who, f, lab) {
   const o = ensureOwner(), open = c.st !== 'closed', acts = open ? actionsFor(c) : [], turns = c.turns.map(t => `<div class="bub ${t.who}"><div class="who">${esc(lab[t.who])}</div>${esc(t.txt)}</div>`).join(''), pay = payroll(me());
   let form = '';
-  if (UI.modal.inp === 'budget') { f.item = f.item || 'pay'; const dflt = f.item === 'pay' ? Math.ceil(o.pay + 3) : Math.round((o.scout + 1) * 10) / 10; if (f.amt == null || f.amtItem !== f.item) { f.amt = dflt; f.amtItem = f.item; }
-    form = `<div class="tform"><select data-tin="item" data-a="bitem"><option value="pay" ${f.item === 'pay' ? 'selected' : ''}>페이롤 상한</option><option value="scout" ${f.item === 'scout' ? 'selected' : ''}>스카우트 운영 예산</option></select> → $<input type="number" step="0.5" value="${f.amt}" data-tin="amt">M <button class="btn p" data-a="tsay" data-k="ask">이 금액으로 요청</button></div>`; }
+  if (UI.modal.inp === 'budget') { f.item = f.item || 'pay'; const dflt = f.item === 'pay' ? Math.ceil(o.pay + 3) : Math.round(((f.item === 'invest' ? o.inv + 4 : o.scout + 1)) * 10) / 10; if (f.amt == null || f.amtItem !== f.item) { f.amt = dflt; f.amtItem = f.item; }
+    form = `<div class="tform"><select data-tin="item" data-a="bitem"><option value="pay" ${f.item === 'pay' ? 'selected' : ''}>페이롤 상한</option><option value="scout" ${f.item === 'scout' ? 'selected' : ''}>스카우트 운영 예산</option><option value="invest" ${f.item === 'invest' ? 'selected' : ''}>시설·의료 투자 예산</option></select> → $<input type="number" step="0.5" value="${f.amt}" data-tin="amt">M <button class="btn p" data-a="tsay" data-k="ask">이 금액으로 요청</button></div>`; }
   if (UI.modal.inp === 'wins') { f.wins = f.wins || G.goal.wins; form = `<div class="tform">시즌 <input type="number" min="15" max="70" value="${f.wins}" data-tin="wins">승 이상 <button class="btn p" data-a="tsay" data-k="prom">약속한다</button></div>`; }
   return `<div class="modal wide talk"><div class="k">구단주 예산 면담 · ${c.round}번째 발언 · ${c.st === 'tentative' ? '<b>합의 직전(확정 대기)</b>' : open ? '진행 중' : '종료: ' + esc(c.summary || '')}</div>
-  <h2>${esc(who.name)}</h2><div class="small muted">현재 승인: 페이롤 상한 ${mon(o.pay)} (우리 ${mon(pay)}) · 스카우트 운영 ${mon(o.scout)} · 이번 시즌 면담 ${o.n}/${OWN_MEET}회${o.prom.some(q => q.st === 'open') ? ' · 진행 중인 성과 약속 ' + o.prom.filter(q => q.st === 'open').map(q => q.wins + '승').join(', ') : ''}<br>관계: ${esc(relWords(G.people.OWN))}</div>
+  <h2>${esc(who.name)}</h2><div class="small muted">현재 승인: 페이롤 상한 ${mon(o.pay)} (우리 ${mon(pay)}) · 스카우트 운영 ${mon(o.scout)} · 시설 투자 ${mon(o.inv)} · 이번 시즌 면담 ${o.n}/${OWN_MEET}회${o.prom.some(q => q.st === 'open') ? ' · 진행 중인 성과 약속 ' + o.prom.filter(q => q.st === 'open').map(q => q.wins + '승').join(', ') : ''}<br>관계: ${esc(relWords(G.people.OWN))}</div>
   <div class="chat" id="chat">${turns}</div>
   ${open ? `<div class="chips">${acts.map(x => `<button class="chip2 ${x.k === 'confirm' ? 'p' : ''}" data-a="tact" data-k="${x.k}"${x.input ? ` data-inp="${x.input}"` : ''}>${esc(x.l)}</button>`).join('')}</div>${form}
   <div class="tform"><input type="text" class="tfree" placeholder="직접 말하기 (예: 페이롤 215로 올려 주세요 / 40승 약속하겠습니다)" value="${esc(f.text || '')}" data-tin="text"><button class="btn" data-a="tsay" data-k="text">말하기</button></div>
@@ -454,6 +488,8 @@ document.addEventListener('click', async e => {
     case 'box': UI.modal = { t: 'box', v }; render(); break;
     case 'close': UI.modal = null; render(); break;
     case 'obtalk': { const r = startBudgetTalk(null); if (!r.ok) { toast(r.msg); break; } UI.modal = { t: 'talk', cid: r.c.id, f: {} }; render(); break; }
+    case 'facup': { const r = facUpgrade(v); toast(r.msg); autosaveDue = true; render(); break; }
+    case 'facdown': { const r = facDowngrade(v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'tview': UI.modal = { t: 'talk', cid: +v, f: {} }; render(); break;
     case 'tact': { const c = G.convs.find(x => x.id === UI.modal.cid); if (k === 'edit') { fixC(c); UI.give = c.deal.give.slice(); UI.get = c.deal.get.slice(); UI.gp = c.deal.gp.slice(); UI.tp = c.deal.tp.slice(); UI.tradeTeam = c.team; UI.tradeConv = c.id; UI.modal = null; go('trade'); break; } if (el.dataset.inp) { UI.modal.inp = UI.modal.inp === el.dataset.inp ? null : el.dataset.inp; render(); break; } UI.modal.inp = null; talkAct(c.id, { k }); if (c.result === 'traded') { UI.give = []; UI.get = []; UI.gp = []; UI.tp = []; } autosaveDue = true; render(); break; }
     case 'tsay': { const c = G.convs.find(x => x.id === UI.modal.cid), f = UI.modal.f; let r;
