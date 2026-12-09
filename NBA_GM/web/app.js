@@ -292,7 +292,13 @@ function financeBooks() {
   ${H.length ? `<table><tr><th>시즌</th><th class="r">수입</th><th class="r">지출</th><th class="r">손익</th><th class="r">등급</th></tr>${H.map(h => `<tr><td>${h.label}</td><td class="r">${mon(h.R)}</td><td class="r">${mon(h.X)}</td><td class="r ${h.net >= 0 ? 'good' : 'bad'}">${sgn(h.net)}</td><td class="r">${h.grade}</td></tr>`).join('')}</table>` : '<div class="muted">아직 정산된 시즌이 없습니다. 시즌이 끝나면 확정 원장과 등급이 기록됩니다.</div>'}
   <div class="small muted" style="margin-top:8px">등급: AAA(지출 대비 +20% 이상) · AA(+5%~) · A(−10%~+5%) · B(−25%~−10%) · C(−25% 이하). B·C는 구단주의 페이롤 상한·시설 투자 예산을 줄이고, AAA는 여유를 줍니다. 구단주 신뢰에도 매 시즌 반영됩니다.</div>
   <h3 style="margin-top:14px">최근 원장</h3><table>${f.led.slice(-8).reverse().map(l => `<tr><td class="muted small">${l.d}</td><td class="small">${esc(l.text)}</td></tr>`).join('') || '<tr><td class="muted">기록 없음</td></tr>'}</table>
-  <div class="small muted" style="margin-top:8px">관측: 이번 시즌 ${inj.days}경기일 동안 우리 팀 부상 결장 ${inj.me}선수-경기 · 리그 평균 ${inj.lg.toFixed(0)} (30개 팀, ${seasonLabel()} 현재까지 집계)</div></div></div>`;
+  <div class="small muted" style="margin-top:8px">관측: 이번 시즌 ${inj.days}경기일 동안 우리 팀 부상 결장 ${inj.me}선수-경기 · 리그 평균 ${inj.lg.toFixed(0)} (30개 팀, ${seasonLabel()} 현재까지 집계)</div></div>${leagueTaxCard()}</div>`;
+}
+function leagueTaxCard() {   // 공개 정보만: 각 구단 페이롤과 택스 라인 (등급·예산·시설은 비공개)
+  const line = P.TAX * price(G.year), L = [...Array(30).keys()].map(t => [t, payroll(t)]), over = L.filter(x => x[1] > line).sort((a, b) => b[1] - a[1]), non = L.length - over.length;
+  const pool = over.reduce((a, [t, p]) => a + taxOf(p, t === me() ? finRepeater() : finRepeaterAI(t)), 0);
+  return `<div class="card" style="grid-column:1/-1"><h3>리그 택스 현황 <span class="r small muted">공개 페이롤 기준 · 지금 정산한다면</span></h3>${over.length ? `<table><tr><th>구단</th><th class="r">페이롤</th><th class="r">초과</th><th class="r">예상 택스</th></tr>${over.slice(0, 10).map(([t, p]) => `<tr class="${t === me() ? 'sel' : ''}"><td>${TEAMS[t][1]}</td><td class="r">${mon(p)}</td><td class="r">${mon(p - line)}</td><td class="r">${mon(taxOf(p, t === me() ? finRepeater() : finRepeaterAI(t)))}</td></tr>`).join('')}</table>` : '<div class="muted">택스 라인을 넘긴 구단이 없습니다.</div>'}
+  <div class="small muted" style="margin-top:6px">납부 ${over.length}개 구단 · 택스 풀 ${mon(pool)}의 50%를 비납세 ${non}개 구단이 균등 분배(약 ${mon(non ? pool * .5 / non : 0)}). 다른 구단의 재정 등급·예산 한도·시설 수준은 공개되지 않습니다. 재정이 어려운 구단은 급여 덤프에 적극적이고 증액에는 소극적인 경향이 있다고 알려져 있습니다.</div></div>`;
 }
 function financeFac() {
   const f = ensureFin(), o = ensureOwner(), inj = finInjStat(), prev = f.hist.slice(-3).reverse();

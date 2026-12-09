@@ -254,7 +254,7 @@ function offseasonRest() {
   for (let pass = 0; pass < 3; pass++) for (const t of Object.keys(G.teams).map(Number).sort((a, b) => G.wins[a] - G.wins[b])) {
     const R = G.teams[t]; if (R.length >= 15 || !G.fa.length || t === G.user) continue; const pay = payroll(t);
     for (const p of G.fa) {
-      if (p.sal <= 0 || pay + p.sal <= P.AP1 * price(Y + 1) || p.sal <= 3 * price(Y + 1)) {
+      if (p.sal <= 0 || pay + p.sal <= Math.min(P.AP1 * price(Y + 1), typeof aiPayCap === 'function' && G.user != null ? aiPayCap(t, Y + 1) : 1e9) || p.sal <= 3 * price(Y + 1)) {
         if (p.sal <= 0) { const o = marketOffer(p, Y + 1); p.sal = o.sal; p.years = o.yrs; }
         if (P.CAP * price(Y + 1) - pay > p.sal && p.est >= 76) p.sal *= 1.12;
         G.fa.splice(G.fa.indexOf(p), 1); p.team = t; R.push(p); break; } } }
