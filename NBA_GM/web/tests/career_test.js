@@ -22,7 +22,8 @@ const { chromium } = require('playwright'); const path = require('path');
     { fresh(); const q0s = {}; for (let t = 0; t < 30; t++) if (t !== u0) { q0s[t] = Object.assign({}, gmOf(t)); remember('GM' + t, 'test', '옛 단장 기억 ' + t); G.S.rec[t] = [15, 67]; G.career.ai[t] = { since: null, gen: 0, recs: [18, 20] }; }
       G.metrics.owner = 60; endSeason(); const V = G.career.vac, tgt = V[0], q0 = q0s[tgt];
       const arch = tgt != null && G.people['GM' + tgt + '#0'], q1 = tgt != null ? gmOf(tgt) : null, memMoved = tgt != null && G.mem.some(m => m.who === 'GM' + tgt + '#0' && /옛 단장/.test(m.text));
-      ok('K2b', V.length >= 10 && arch && arch.exTeam === tgt && memMoved && q1 && (q1.tone !== q0.tone || q1.hard !== q0.hard || q1.patience !== q0.patience) && G.inbox.some(m => /단장 경질/.test(m.title)) && G.career.ai[tgt].gen === 1, `전 AI 15승(3년 부진) → 교체 ${V.length}곳 · ${tgt != null ? ABBR[tgt] : '-'} 옛 단장 보관 ${!!arch} · 기억 이동 ${memMoved} · 성향 ${q0 && q0.tone}/${q0 && q0.hard.toFixed(2)} → ${q1 && q1.tone}/${q1 && q1.hard.toFixed(2)}`); }
+      const elig = [...Array(30).keys()].filter(t => t !== u0 && !G.po.seeds.E.includes(t) && !G.po.seeds.W.includes(t) && G.po.champ !== t).length;   /* 시뮬의 플레이오프 진출 팀은 성적과 별개로 보호(.02) */
+      ok('K2b', elig >= 8 && V.length >= elig * .6 && arch && arch.exTeam === tgt && memMoved && q1 && (q1.tone !== q0.tone || q1.hard !== q0.hard || q1.patience !== q0.patience) && G.inbox.some(m => /단장 경질/.test(m.title)) && G.career.ai[tgt].gen === 1, `전 AI 15승(3년 부진) → 교체 ${V.length}/${elig}곳(PO 비진출) · ${tgt != null ? ABBR[tgt] : '-'} 옛 단장 보관 ${!!arch} · 기억 이동 ${memMoved} · 성향 ${q0 && q0.tone}/${q0 && q0.hard.toFixed(2)} → ${q1 && q1.tone}/${q1 && q1.hard.toFixed(2)}`); }
     // K3 고정 프랜차이즈: 경질 = 게임 끝(구직 시장 없음)
     { fresh(); G.career.mode = 'fixed'; G.metrics.owner = -100; endSeason(); ok('K3', G.over && G.career.st === 'active' && !G.career.offers.length && /해고/.test(careerOn() ? '' : overModal()), `G.over ${G.over} · 시장 ${G.career.st}`); }
     // K4 커리어 경질 → 구직 시장 → 이직: 사용자 구단 교체, 원장 이전, 기존 세계 보존
@@ -38,9 +39,9 @@ const { chromium } = require('playwright'); const path = require('path');
       K4snap = { nt, old: u0 }; }
     // K4b 이직 뒤 드래프트·다음 시즌: 옛 구단은 AI가 지명·운영, 오류 없이 한 시즌 진행
     { const nt = K4snap.nt, old = K4snap.old, d = G.draft, oldPicks = d.seq.map((t, i) => [t, i]).filter(x => x[0] === old).map(x => x[1]);
-      while (d.i < 60) { if (d.seq[d.i] === me()) draftUserPick(d.cls.find(x => !x.drafted).id); else aiPickAt(d.i); } const oldDrafted = d.log.filter(e => e.t === old).length; draftFinish();
+      while (d.i < 60) { if (d.seq[d.i] === me()) draftUserPick(d.cls.find(x => !x.drafted).id); else aiPickAt(d.i); } const oldDrafted = d.log.filter(e => e.t === old).length, oldHeld = d.seq.filter(t => t === old).length; draftFinish();   /* 드래프트 당일 거래로 순번이 오갈 수 있다: 끝날 때 가진 순번 기준 */
       let k = 0; while (!(G.phase === 'reg' && G.S.day >= 30) && k++ < 900) { for (const m of G.inbox) if (m.opts && m.st !== 'done') resolve(m.id, m.def); if (!stepOne()) break; }
-      ok('K4b', oldDrafted === oldPicks.length && G.phase === 'reg' && G.S.day >= 30 && G.teams[old].length >= 13 && G.teams[old].length <= 15 && me() === nt && G.ob.y === G.year, `옛 구단 ${ABBR[old]} 지명 ${oldDrafted}/${oldPicks.length} · 정규시즌 ${G.S.day}일 진행 · 옛 구단 로스터 ${G.teams[old].length}명 · 새 구단 예산 시즌 ${G.ob.y === G.year}`); }
+      ok('K4b', oldDrafted === oldHeld && G.phase === 'reg' && G.S.day >= 30 && G.teams[old].length >= 13 && G.teams[old].length <= 15 && me() === nt && G.ob.y === G.year, `옛 구단 ${ABBR[old]} 지명 ${oldDrafted}/${oldHeld}(드래프트 전 ${oldPicks.length}) · 정규시즌 ${G.S.day}일 진행 · 옛 구단 로스터 ${G.teams[old].length}명 · 새 구단 예산 시즌 ${G.ob.y === G.year}`); }
     // K4c 이직 뒤 저장·불러오기: 커리어 상태·구조 검증 통과
     { const s = await saveSlot(1), j = JSON.stringify(G.career); const l = await loadSlot(1); ok('K4c', s && l && JSON.stringify(G.career) === j && validateSave(G, RNG.s).length === 0, `저장 ${s} · 불러오기 ${l} · 커리어 동일 ${JSON.stringify(G.career) === j}`); }
     // K5 재계약: 계약 마지막 시즌 → 구단주 제안(믿음 높으면 다년), 수락 시 연장 · 믿음 낮으면 재계약 없이 시장

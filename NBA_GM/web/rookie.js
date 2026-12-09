@@ -95,7 +95,7 @@ function rfaOffer(pid, sal, yrs) {
   if (sal > P.MAXSAL * k) return { ok: false, msg: `맥스(${fmt(P.MAXSAL * k)})를 넘을 수 없습니다.` }; if (sal < p.sal * .97) return { ok: false, msg: `선수가 응하지 않습니다(요구 ≈ ${fmt(p.sal)} 이상).` };
   if (R.length >= 15) return { ok: false, msg: '로스터가 가득 찼습니다(15명).' };
   const pay = payroll(u), cap = capNow(), hold = typeof capHolds === 'function' ? capHolds() : 0; let how = null; if (pay + hold + sal <= cap) how = '캡 공간'; else if (sal <= P.NTMLE * k && pay < P.AP1 * k && !G.mleUsed) how = 'NT-MLE';
-  if (!how) return { ok: false, msg: `캡 공간·MLE로 낼 수 없는 금액입니다 (페이롤 ${fmt(pay)} / 캡 ${fmt(cap)}).` };
+  if (!how) return { ok: false, msg: `캡 공간·MLE로 낼 수 없는 금액입니다 (페이롤 ${fmt(pay)}${hold > 0 ? ` + 캡 홀드 ${fmt(hold)}` : ''} / 캡 ${fmt(cap)}).` };
   if (typeof ownerGate === 'function') { const g = ownerGate(sal); if (!g.ok) return g; }
   p.rfaTry = G.year; const after = payroll(t) + (sal - p.sal), can = after <= aiPayCap(t, G.year) && G.teams[t].length >= 12;
   const match = can && sal <= p.sal * 1.4 && (sal <= p.sal * 1.06 || hrand('rfamatch', G.year, p.id, t) < .75);

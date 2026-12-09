@@ -3025,9 +3025,14 @@ function dtVetAI(i) {
     for (const X of G.teams[B]) if (X.age >= 26 && X.est >= 70 && !freshRight(X) && !isCore(B, X)) cands.push({ B, X, v: aiVal(H, X) }); }
   cands.sort((a, b) => b.v - a.v);
   for (const { B, X } of cands.slice(0, 10)) {
-    const pool = G.teams[H].filter(p => !freshRight(p) && !isCore(H, p) && p.sal > .5).sort((a, b) => aiVal(H, a) - aiVal(H, b)), outP = [];
-    let lg = tradeLegal(H, [], B, [X.id], [kid], []);
-    for (const f of pool) { if (lg.ok || outP.length >= 3) break; outP.push(f); lg = tradeLegal(H, outP.map(p => p.id), B, [X.id], [kid], []); }
+    /* 급여 매칭: 덜 아끼는 선수 8명 중 1~3명 조합에서 연봉 합이 양쪽 125% 규칙 창에 드는 것을 가치가 낮은 순으로 시도
+       (싼 벤치만 붙이면 대형 계약을 못 맞추고, 비싼 선수만 붙이면 상대가 못 받는다) */
+    const pool = G.teams[H].filter(p => !freshRight(p) && !isCore(H, p) && p.sal > .5).sort((a, b) => aiVal(H, a) - aiVal(H, b)).slice(0, 8), combos = [[]];
+    for (let a = 0; a < pool.length; a++) { combos.push([pool[a]]); for (let b = a + 1; b < pool.length; b++) { combos.push([pool[a], pool[b]]); for (let c = b + 1; c < pool.length; c++) combos.push([pool[a], pool[b], pool[c]]); } }
+    const sum = L => L.reduce((s, p) => s + p.sal, 0), val = L => L.reduce((s, p) => s + aiVal(H, p), 0), lo = X.sal / 1.25 - .2, hi = X.sal * 1.25 + .2;
+    const tries = combos.filter(L => !L.length || (sum(L) >= lo && sum(L) <= hi)).sort((a, b) => val(a) - val(b)).slice(0, 6);
+    let outP = [], lg = { ok: false };
+    for (const L of tries) { lg = tradeLegal(H, L.map(p => p.id), B, [X.id], [kid], []); if (lg.ok) { outP = L; break; } }
     if (!lg.ok) continue;
     if (!aiTradeEval(H, [X], outP, [], [kid], { panic: true }).ok || !aiTradeEval(B, outP, [X], [kid], [], { panic: true }).ok) continue;   /* 지명 시계가 도는 동안: 데드라인과 같은 시간 압박 */
     if (hrand('dtvet', d.salt, H, i, X.id) >= .45) return false;   /* 성사 가능한 거래가 있어도 실제로 전화가 오가는 건 일부 */
@@ -3588,7 +3593,7 @@ function rfaOffer(pid, sal, yrs) {
   if (sal > P.MAXSAL * k) return { ok: false, msg: `맥스(${fmt(P.MAXSAL * k)})를 넘을 수 없습니다.` }; if (sal < p.sal * .97) return { ok: false, msg: `선수가 응하지 않습니다(요구 ≈ ${fmt(p.sal)} 이상).` };
   if (R.length >= 15) return { ok: false, msg: '로스터가 가득 찼습니다(15명).' };
   const pay = payroll(u), cap = capNow(), hold = typeof capHolds === 'function' ? capHolds() : 0; let how = null; if (pay + hold + sal <= cap) how = '캡 공간'; else if (sal <= P.NTMLE * k && pay < P.AP1 * k && !G.mleUsed) how = 'NT-MLE';
-  if (!how) return { ok: false, msg: `캡 공간·MLE로 낼 수 없는 금액입니다 (페이롤 ${fmt(pay)} / 캡 ${fmt(cap)}).` };
+  if (!how) return { ok: false, msg: `캡 공간·MLE로 낼 수 없는 금액입니다 (페이롤 ${fmt(pay)}${hold > 0 ? ` + 캡 홀드 ${fmt(hold)}` : ''} / 캡 ${fmt(cap)}).` };
   if (typeof ownerGate === 'function') { const g = ownerGate(sal); if (!g.ok) return g; }
   p.rfaTry = G.year; const after = payroll(t) + (sal - p.sal), can = after <= aiPayCap(t, G.year) && G.teams[t].length >= 12;
   const match = can && sal <= p.sal * 1.4 && (sal <= p.sal * 1.06 || hrand('rfamatch', G.year, p.id, t) < .75);
@@ -3955,7 +3960,7 @@ function stfOffseason() {   // offseasonRest(코치 교체 판정 뒤): 경력 �
    - 수치는 설계 추정값. 주 난수 미사용(hrand). staff.js 다음에 로드. */
 
 function hsOf(t) { const S = ensureStaff(); if (!S) return 0; S.hs = S.hs || {}; if (S.hs[t] == null) S.hs[t] = 12 + Math.floor(hrand('hs0', S.salt, t) * 20); return S.hs[t]; }
-function hsAdd(t, d) { const S = ensureStaff(); if (!S) return; S.hs[t] = clamp(hsOf(t) + d, 0, 100); }
+function hsAdd(t, d) { const S = ensureStaff(); if (!S) return; const v = hsOf(t); S.hs[t] = clamp(v + d, 0, 100); }
 const hsWords = v => v < 30 ? '안정' : v < 55 ? '압박을 받는 중' : v < 80 ? '흔들리는 중' : '위태(경질 여론)';
 const ownArchT = t => t === G.user && typeof ensureOwner === 'function' && ensureOwner() ? ensureOwner().arch : typeof ownerArchOf === 'function' ? ownerArchOf(t) : 'legacy';
 

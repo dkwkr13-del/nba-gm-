@@ -129,9 +129,14 @@ function dtVetAI(i) {
     for (const X of G.teams[B]) if (X.age >= 26 && X.est >= 70 && !freshRight(X) && !isCore(B, X)) cands.push({ B, X, v: aiVal(H, X) }); }
   cands.sort((a, b) => b.v - a.v);
   for (const { B, X } of cands.slice(0, 10)) {
-    const pool = G.teams[H].filter(p => !freshRight(p) && !isCore(H, p) && p.sal > .5).sort((a, b) => aiVal(H, a) - aiVal(H, b)), outP = [];
-    let lg = tradeLegal(H, [], B, [X.id], [kid], []);
-    for (const f of pool) { if (lg.ok || outP.length >= 3) break; outP.push(f); lg = tradeLegal(H, outP.map(p => p.id), B, [X.id], [kid], []); }
+    /* 급여 매칭: 덜 아끼는 선수 8명 중 1~3명 조합에서 연봉 합이 양쪽 125% 규칙 창에 드는 것을 가치가 낮은 순으로 시도
+       (싼 벤치만 붙이면 대형 계약을 못 맞추고, 비싼 선수만 붙이면 상대가 못 받는다) */
+    const pool = G.teams[H].filter(p => !freshRight(p) && !isCore(H, p) && p.sal > .5).sort((a, b) => aiVal(H, a) - aiVal(H, b)).slice(0, 8), combos = [[]];
+    for (let a = 0; a < pool.length; a++) { combos.push([pool[a]]); for (let b = a + 1; b < pool.length; b++) { combos.push([pool[a], pool[b]]); for (let c = b + 1; c < pool.length; c++) combos.push([pool[a], pool[b], pool[c]]); } }
+    const sum = L => L.reduce((s, p) => s + p.sal, 0), val = L => L.reduce((s, p) => s + aiVal(H, p), 0), lo = X.sal / 1.25 - .2, hi = X.sal * 1.25 + .2;
+    const tries = combos.filter(L => !L.length || (sum(L) >= lo && sum(L) <= hi)).sort((a, b) => val(a) - val(b)).slice(0, 6);
+    let outP = [], lg = { ok: false };
+    for (const L of tries) { lg = tradeLegal(H, L.map(p => p.id), B, [X.id], [kid], []); if (lg.ok) { outP = L; break; } }
     if (!lg.ok) continue;
     if (!aiTradeEval(H, [X], outP, [], [kid], { panic: true }).ok || !aiTradeEval(B, outP, [X], [kid], [], { panic: true }).ok) continue;   /* 지명 시계가 도는 동안: 데드라인과 같은 시간 압박 */
     if (hrand('dtvet', d.salt, H, i, X.id) >= .45) return false;   /* 성사 가능한 거래가 있어도 실제로 전화가 오가는 건 일부 */

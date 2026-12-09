@@ -11,7 +11,7 @@
    - 수치는 설계 추정값. 주 난수 미사용(hrand). staff.js 다음에 로드. */
 
 function hsOf(t) { const S = ensureStaff(); if (!S) return 0; S.hs = S.hs || {}; if (S.hs[t] == null) S.hs[t] = 12 + Math.floor(hrand('hs0', S.salt, t) * 20); return S.hs[t]; }
-function hsAdd(t, d) { const S = ensureStaff(); if (!S) return; S.hs[t] = clamp(hsOf(t) + d, 0, 100); }
+function hsAdd(t, d) { const S = ensureStaff(); if (!S) return; const v = hsOf(t); S.hs[t] = clamp(v + d, 0, 100); }
 const hsWords = v => v < 30 ? '안정' : v < 55 ? '압박을 받는 중' : v < 80 ? '흔들리는 중' : '위태(경질 여론)';
 const ownArchT = t => t === G.user && typeof ensureOwner === 'function' && ensureOwner() ? ensureOwner().arch : typeof ownerArchOf === 'function' ? ownerArchOf(t) : 'legacy';
 

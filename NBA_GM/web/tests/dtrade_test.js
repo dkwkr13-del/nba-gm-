@@ -11,7 +11,7 @@ const { chromium } = require('playwright'); const path = require('path');
     // T1 AI↔AI: 드래프트당 4건 이하, 1라운드만, 올라간 팀이 그 순번에서 실제 지명, 미래 지명권 이동, 스텝이언 공백 증가 없음, 주 난수열 불변
     const runs = []; for (const [s, t] of [[7, 4], [11, 9], [3, 20], [5, 1], [13, 15]]) { toDraft(s, t); const g0 = gaps(), r0 = RNG.s, p0 = JSON.stringify(G.picks.map(k => [k.id, k.own]));
       while (G.draft.i < 60) aiPickAt(G.draft.i); const d = G.draft, L = d.dt ? d.dt.log : [];
-      const okLog = L.every(e => { const top = e.at - 1; const row = d.log.find(x => x.n === e.at); return row && (row.t === e.a || row.t === e.b) && top < 30; });
+      const okLog = L.filter(e => ['up', 'down', 'race'].includes(e.kind)).every(e => { const top = e.at - 1; const row = d.log.find(x => x.n === e.at); return row && (row.t === e.a || row.t === e.b) && top < 30; });
       const moved = L.some(e => /R/.test(e.ga + e.gb)) ? JSON.stringify(G.picks.map(k => [k.id, k.own])) !== p0 : true;
       runs.push({ n: L.filter(e => ['up', 'down', 'race'].includes(e.kind)).length, okLog, moved, rng: RNG.s === r0, gap: gaps().every((x, i) => x <= g0[i]), log: L.map(e => `${e.at}:${ABBR[e.a]} ${e.ga}↔${ABBR[e.b]} ${e.gb}`) }); }
     ok('T1', runs.every(r => r.n <= 4 && r.okLog && r.moved && r.rng && r.gap) && runs.reduce((a, r) => a + r.n, 0) >= 5, runs.map(r => r.n).join('/') + '건 · ' + runs[0].log.slice(0, 2).join(' · '));
@@ -28,7 +28,8 @@ const { chromium } = require('playwright'); const path = require('path');
       const same = hit && JSON.stringify(dtUserOffers(hit.i, false)) === JSON.stringify(hit.L); dtDecline(); const gone = hit && dtUserOffers(hit.i, false).length === 0;
       ok('T4', hit && same && gone, hit ? `시드 ${hit.s}: ${hit.i + 1}번에 ${hit.L.length}팀 전화 (${hit.L.map(o => ABBR[o.U] + ' ' + o.txt).join(' / ')}), 거절 후 사라짐` : '전화 없음'); }
     // T5 트레이드업 제안: 부족하면 말로만 거절(수치 없음)·3회 제한, 충분하면 수락 → 순번·지명권 이동
-    { toDraft(7, 4); const d = G.draft; const my = d.seq.findIndex(t => t === me()); while (d.i < my - 6) aiPickAt(d.i);
+    { for (const [s, t] of [[7, 4], [11, 9], [3, 20], [13, 15], [5, 1]]) { toDraft(s, t); { const k = G.draft.seq.findIndex(x => x === me()); if (k >= 7 && k < 30) break; } }   /* 우리 1라운드 순번이 8번 이후인 리그(앞 팀과 거래할 여지) */
+      const d = G.draft; const my = d.seq.findIndex(t => t === me()); while (d.i < my - 6) aiPickAt(d.i);
       const iT = d.seq.findIndex((t, k) => k >= d.i && k < my && t !== me()); const late = d.seq.findIndex((t, k) => k >= 30 && t === me());
       const small = late >= 0 ? ['s:' + late] : ['k:' + picksOf(me()).find(k => k.rd === 2).id];
       const r1 = dtPropose(iT, small), r2 = dtPropose(iT, small), r3 = dtPropose(iT, small), r4 = dtPropose(iT, small);
@@ -40,9 +41,9 @@ const { chromium } = require('playwright'); const path = require('path');
     { toDraft(5, 1); const d = G.draft, ones = picksOf(me()).filter(k => k.rd === 1 && k.orig === me()).sort((a, c) => a.y - c.y), iT = d.seq.findIndex((t, k) => k >= d.i && t !== me());
       const pair = ones.find((k, n) => ones[n + 1] && ones[n + 1].y === k.y + 1 && k.y > draftYearNow()); const r = pair ? dtPropose(iT, ['k:' + pair.id, 'k:' + ones[ones.indexOf(pair) + 1].id]) : { ok: false, msg: '스텝이언' };
       ok('T6', !r.ok && /스텝이언/.test(r.msg), r.msg); }
-    // T7 저장 복원(드래프트 중) 뒤에도 동작, 2라운드는 AI끼리 거래 없음
+    // T7 저장 복원(드래프트 중) 뒤에도 동작, 2라운드는 AI끼리 순번 거래 없음(지명 직후 권리 거래는 rights_test)
     { toDraft(11, 9); while (G.draft.i < 20) aiPickAt(G.draft.i); G = JSON.parse(JSON.stringify(G)); while (G.draft.i < 60) aiPickAt(G.draft.i); const L = G.draft.dt.log;
-      ok('T7', L.every(e => e.at <= 30) && G.draft.log.length === 60, `복원 후 ${L.length}건, 모두 1라운드`); }
+      ok('T7', L.filter(e => ['up', 'down', 'race', 'vet'].includes(e.kind)).every(e => e.at <= 30) && G.draft.log.length === 60, `복원 후 ${L.length}건, 모두 1라운드`); }
     return out;
   });
   // UI: 드래프트룸 카드 · 문의 · 제안
