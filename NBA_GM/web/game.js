@@ -36,6 +36,8 @@ function resolveEffect(m, key, auto) {
   else if (m.type === 'camp_inj' && typeof campInjDecide === 'function') campInjDecide(m, key);
   else if (m.type === 'stf_ret' && typeof stfRetDecide === 'function') stfRetDecide(m, key);
   else if (m.type === 'stf_exp' && typeof stfExpDecide === 'function') stfExpDecide(m, key);
+  else if (m.type === 'coach_hot' && typeof coachHotDecide === 'function') coachHotDecide(m, key);
+  else if (m.type === 'smax' && typeof smaxByMsg === 'function') smaxByMsg(m, key);
   else if (m.type === 'scout_ren') { const c = G.scouts.find(x => x.id === d.sid); if (c) { if (key === 'renew') { c.years = 2; } else { G.scouts = G.scouts.filter(x => x !== c); refreshScoutEst(); } } }
 }
 
@@ -97,7 +99,7 @@ function aiRosterFloor() {   // 개막: AI 구단 로스터가 13명 미만이�
   const k = price(G.year);
   for (let t = 0; t < 30; t++) { if (t === G.user) continue; const R = G.teams[t]; let n = 0;
     while (R.length < 13) { const c = G.fa.filter(p => p.age < 35 && !p.slHold).sort((a, b) => b.est - a.est)[0]; if (!c) break;
-      G.fa.splice(G.fa.indexOf(c), 1); Object.assign(c, { team: t, sal: P.MINSAL * k, years: 1, sched: null, opt: null, ext: null }); R.push(c); n++; }
+      G.fa.splice(G.fa.indexOf(c), 1); Object.assign(c, { team: t, sal: P.MINSAL * k, years: 1, sched: null, opt: null, ext: null }); R.push(c); if (typeof markFA === 'function') markFA(c, t); n++; }
     if (n) { assignRoles(t); say(`[로스터] ${teamName(t)}, 개막 전 최저 연봉 계약 ${n}명으로 로스터 13명 충족`); } }
 }
 function startReg() {
@@ -105,7 +107,7 @@ function startReg() {
   if (typeof campFinal === 'function') campFinal();
   if (typeof e10Finalize === 'function') e10Finalize();
   aiRosterFloor();
-  G.S = newSeason(); G.S.roles = beginSeason(); G.phase = 'reg'; G.userLog = []; G.flags.deadlinePassed = false; if (typeof campReg === 'function') campReg(); if (typeof stfSeasonStart === 'function') stfSeasonStart(G.S); if (typeof slotHoldoutEnd === 'function') slotHoldoutEnd();
+  G.S = newSeason(); G.S.roles = beginSeason(); G.phase = 'reg'; G.userLog = []; G.flags.deadlinePassed = false; if (typeof campReg === 'function') campReg(); if (typeof stfSeasonStart === 'function') stfSeasonStart(G.S); if (typeof cbaSeasonStart === 'function') cbaSeasonStart(); if (typeof slotHoldoutEnd === 'function') slotHoldoutEnd();
   addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 개막`, body: '개막했습니다. 목표 달성을 기대합니다.' }); say(`${seasonLabel()} 시즌 개막!`, 'hot');
 }
 function endReg() {
@@ -152,7 +154,7 @@ function draftUserPick(id) {
 }
 function draftRecommend() { const rem = G.draft.cls.filter(x => !x.drafted); return rem.slice().sort((a, b) => (.5 * b.estCeil + .5 * b.est) - (.5 * a.estCeil + .5 * a.est))[0]; }
 function draftFinish() {
-  if (typeof scoutPurge === 'function') scoutPurge(); if (typeof draftSummary === 'function') draftSummary(); if (typeof pressRoundup === 'function') pressRoundup(); draftEnd(); offseasonRest(); G.year++; G.phase = 'off'; G.t = 0; G.draft.done = true; if (typeof dtCloseDraft === 'function') dtCloseDraft(); if (typeof slSetup === 'function') slSetup();
+  if (typeof scoutPurge === 'function') scoutPurge(); if (typeof draftSummary === 'function') draftSummary(); if (typeof pressRoundup === 'function') pressRoundup(); draftEnd(); offseasonRest(); G.year++; G.phase = 'off'; G.t = 0; G.draft.done = true; if (typeof dtCloseDraft === 'function') dtCloseDraft(); if (typeof slSetup === 'function') slSetup(); if (typeof cbaOffseason === 'function') cbaOffseason();
   if (G.user == null) return;   /* 무직(휴식) 시즌: 우리 구단 안내 없음 */
   const rk = G.teams[me()].filter(p => p.draftYear === G.year - 1 && p.pick);
   addMsg({ from: '운영팀', title: '드래프트 종료 · 오프시즌 시작', body: `우리 팀 신인: ${rk.map(p => `${p.name}(${p.pick}순위)`).join(', ') || '없음'}\n재계약 대기 선수: ${G.pending.map(p => p.name).join(', ') || '없음'}\n7월 FA 시장이 열렸습니다. 영입·계약 화면에서 FA를 살펴보세요.` });
@@ -233,16 +235,16 @@ function signFA(pid) {
   if (R.length >= 15) return { ok: false, msg: '로스터가 가득 찼습니다(15명). 먼저 방출하세요.' };
   if (G.phase === 'off' && typeof slNow === 'function' && slNow() && isUdfa(p)) return { ok: false, msg: '미지명 신인은 영입·계약 > 서머리그에서 계약하세요.' };
   if (!(p.sal > 0)) { const o = marketOffer(p, G.year); p.sal = o.sal; p.years = o.yrs; }
-  const ask = p.sal * (1 + (60 - (p.mood || 60)) * .0), pay = payroll(t), cap = capNow(); let how = null;
-  if (pay + p.sal <= cap) how = '캡 공간'; else if (p.sal <= P.MINSAL * 1.25 * price(G.year)) how = '베테랑 미니멈';
+  const ask = p.sal * (1 + (60 - (p.mood || 60)) * .0), pay = payroll(t), cap = capNow(), hold = typeof capHolds === 'function' ? capHolds() : 0; let how = null;
+  if (pay + hold + p.sal <= cap) how = '캡 공간'; else if (p.sal <= P.MINSAL * 1.25 * price(G.year)) how = '베테랑 미니멈';
   else if (p.sal <= P.NTMLE * price(G.year) && pay < P.AP1 * price(G.year) && !G.mleUsed) { how = 'NT-MLE'; G.mleUsed = true; }
   if (!how) return { ok: false, msg: `연봉 ${fmt(p.sal)}: 캡 공간·미니멈·MLE 어느 것으로도 영입 불가 (페이롤 ${fmt(pay)} / 캡 ${fmt(cap)})` };
   if (typeof buyoutBlock === 'function') { const bb = buyoutBlock(t, p); if (bb) { if (how === 'NT-MLE') G.mleUsed = false; return { ok: false, msg: bb }; } }
   if (typeof ownerGate === 'function') { const og = ownerGate(p.sal); if (!og.ok) { if (how === 'NT-MLE') G.mleUsed = false; return og; } }
-  G.fa.splice(G.fa.indexOf(p), 1); p.team = t; R.push(p); assignRoles(t); say(`FA 영입: ${p.name} (${how}, ${fmt(p.sal)}×${p.years}년)`, 'trade'); return { ok: true, msg: `${p.name} 영입 완료 (${how}, ${fmt(p.sal)} × ${p.years}년)` };
+  G.fa.splice(G.fa.indexOf(p), 1); p.team = t; R.push(p); if (typeof markFA === 'function') markFA(p, t); assignRoles(t); say(`FA 영입: ${p.name} (${how}, ${fmt(p.sal)}×${p.years}년)`, 'trade'); return { ok: true, msg: `${p.name} 영입 완료 (${how}, ${fmt(p.sal)} × ${p.years}년)` };
 }
 function resign(pid) { const p = G.pending.find(q => q.id === pid), R = G.teams[me()]; if (!p) return { ok: false, msg: '대기 명단에 없습니다.' }; if (R.length >= 15) return { ok: false, msg: '로스터가 가득 찼습니다.' };
-  const bump = 1 + Math.max(0, (60 - (p.mood || 60))) * .004; if (typeof ownerGate === 'function') { const og = ownerGate(p.sal * bump); if (!og.ok) return og; } p.sal *= bump; p.rfa = null; p.rkExp = null; G.pending.splice(G.pending.indexOf(p), 1); p.team = me(); R.push(p); assignRoles(me()); return { ok: true, msg: `${p.name} 재계약 (${fmt(p.sal)} × ${p.years}년)` }; }
+  const bump = 1 + Math.max(0, (60 - (p.mood || 60))) * .004; if (typeof birdCheck === 'function') { const bc = birdCheck(p, p.sal * bump); if (!bc.ok) return bc; } if (typeof ownerGate === 'function') { const og = ownerGate(p.sal * bump); if (!og.ok) return og; } p.sal *= bump; p.rfa = null; p.rkExp = null; G.pending.splice(G.pending.indexOf(p), 1); p.team = me(); R.push(p); assignRoles(me()); return { ok: true, msg: `${p.name} 재계약 (${fmt(p.sal)} × ${p.years}년)` }; }
 function extendOffer(pid, sal, yrs) {      // 연장 협상: 선수 요구(ask)와 비교
   const p = findPlayer(pid), o = G.extAsk && G.extAsk[pid] || (G.extAsk = G.extAsk || {}, G.extAsk[pid] = marketOffer(p, G.year + 1, 0)); const ask = o.sal * (1 + Math.max(0, 60 - p.mood) * .004);
   const need = ask * (yrs >= o.yrs ? .97 : yrs < 2 ? 1.04 : 1.0);

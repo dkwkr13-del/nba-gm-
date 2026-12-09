@@ -117,7 +117,7 @@ function slAIDecide(t, p, r) {
 function slContract(t, p, kind) {
   ensureE10(); const i = G.fa.indexOf(p); if (i < 0) return false; const k = price(G.year); p.slHold = false;
   if (kind === 'tw') { if (typeof twSign === 'function') return twSign(t, p.id).ok; return false; }
-  G.fa.splice(i, 1); Object.assign(p, { team: t, sal: P.MINSAL * k, sched: null, opt: null, rookie: false });
+  G.fa.splice(i, 1); Object.assign(p, { team: t, sal: P.MINSAL * k, sched: null, opt: null, rookie: false }); if (typeof markFA === 'function') markFA(p, t);
   if (kind === 'std') { p.years = 2; G.teams[t].push(p); assignRoles(t); say(`${ABBR[t]} 미지명 신인 ${p.name} 최저 연봉 2년 계약`, t === me() ? 'trade' : 'news'); }
   else { p.years = 1; p.e10 = { y: G.year, gr: null }; G.e10[t].push(p); say(`${ABBR[t]} ${p.name} Exhibit 10(캠프) 계약`, t === me() ? 'trade' : 'news'); }
   return true;

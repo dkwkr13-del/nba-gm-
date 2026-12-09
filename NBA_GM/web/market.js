@@ -70,7 +70,7 @@ const doBid = (bid, tag) => execTradeAB(bid.s, bid.b, [bid.X.id], bid.outs.map(p
 
 // 판매 후보: 리빌딩(또는 중위권) 팀의 26세 이상 주전급, 핵심 제외
 function sellCands(s) { const m = teamMode(s); if (m === 'contend') return [];
-  return G.teams[s].filter(p => p.age >= (m === 'rebuild' ? 26 : 29) && p.est >= 72 && !isCore(s, p) && !(G.S && G.S.inj && G.S.inj[p.id] && G.S.inj[p.id].g > 10)).sort((a, b) => b.est - a.est).slice(0, 2); }
+  return G.teams[s].filter(p => p.age >= (m === 'rebuild' ? 26 : 29) && p.est >= 72 && !isCore(s, p) && p.smax == null && !(G.S && G.S.inj && G.S.inj[p.id] && G.S.inj[p.id].g > 10)).sort((a, b) => b.est - a.est).slice(0, 2); }
 function aiTryTrade(panic, tag) {
   const sellers = [...Array(30).keys()].filter(t => t !== G.user && teamMode(t) !== 'contend'); if (!sellers.length) return 0;
   const s = sellers[Math.floor(rnd() * sellers.length)];

@@ -138,6 +138,13 @@ function rfaModal(pid) {
   <div class="fx fx-c g16 my-14"><label>연봉 ($M) <input type="number" step="0.1" min="1" max="${Math.round(P.MAXSAL * price(G.year) * 10) / 10}" value="${d.sal}" data-in="sal"></label><label>기간 <select data-in="yrs">${[1, 2, 3, 4, 5].map(y => `<option ${y === d.yrs ? 'selected' : ''}>${y}</option>`).join('')}</select>년</label></div>
   <div class="small">${UI.modal.msg || ''}</div><div class="row"><button class="btn" data-a="close">나중에</button><button class="btn p" data-a="rfago" data-v="${p.id}">오퍼시트 제출</button></div></div>`;
 }
+/* 슈퍼맥스(지명선수 연장, cba.js): 자격은 게임 내 수상·선정 기록 기준 */
+function smaxCard() {
+  if (typeof smaxElig !== 'function' || G.user == null) return ''; const L = G.teams[me()].filter(p => smaxElig(p) || p.smax != null); if (!L.length) return ''; const open = ['off', 'pre'].includes(G.phase);
+  return `<div class="card mt-12"><h3>슈퍼맥스 <span class="r">캡의 35% × 최대 5년 · 오프시즌~프리시즌</span></h3><table class="mrows">${L.map(p => { const e = smaxElig(p);
+    return `<tr><td class="nm clk" data-a="player" data-v="${p.id}"><b>${p.name}</b></td><td class="r" data-l="나이">${p.age}</td><td class="small" data-l="근거">${e ? smaxWhy(e) : honText(p)}</td><td class="small" data-l="상태">${p.smax != null ? `<span class="gold">슈퍼맥스 계약(${seasonLabel(p.smax)} 합의)</span> — 트레이드에 본인 동의 필요` : p.smaxTry === G.year ? '<span class="dim">이번 오프시즌 결정 끝</span>' : `${fmt(e.sal)} × ${btn('5년', 'smaxo', { s: 1, p: 1, v: p.id, k: 5, dis: !open })} ${btn('4년', 'smaxo', { s: 1, v: p.id, k: 4, dis: !open })}`}</td></tr>`; }).join('')}</table>
+  <div class="small muted mt-8">자격: 7~9시즌 경력, 최근 3시즌 MVP·올해의 수비수·올-NBA 1회 이상, 이 팀과 FA 계약으로 온 선수가 아님(룰_CBA재정 지명선수 연장). 수락 여부는 선수 의사에 달려 있고, 거절하거나 제시하지 않으면 관계가 나빠집니다. 연봉은 평탄화(8% 인상 미반영).</div></div>`;
+}
 /* 루키 맥스 연장(DRPE, rookie.js): 3시즌을 마친 1라운드 지명자 — 이력은 게임 내 시즌 기록 기준 */
 function drpeCard() {
   if (typeof drpeList !== 'function') return ''; const L = drpeList(); if (!L.length) return '';
@@ -169,7 +176,7 @@ function pageRoster() {
   const R = G.teams[me()].slice().sort((a, b) => b.est - a.est);
   return `${typeof campCard === 'function' ? campCard() : ''}<div class="card"><h3>${teamName(me())} 로스터 <span class="r">${R.length}명 · 페이롤 ${mon(payroll(me()))}</span></h3>${ptable('roster', R, p => `<td>${btn('방출', 'waivem', { s: 1, d: 1, v: p.id })}</td>`)}
   <div class="small muted mt-10">OVR은 스카우트 <b>추정치</b>입니다. 실제 능력은 ±1~3 오차가 있고, 어린 선수일수록 잠재력의 불확실성이 큽니다. 라벨(혜자/악성/독약)은 추정 OVR 기준 시장가치 대비 연봉입니다.</div></div>
-  ${drpeCard()}${ng2Card()}${stashCard()}${twCard()}
+  ${drpeCard()}${smaxCard()}${ng2Card()}${stashCard()}${twCard()}
   ${e10Card()}
   ${G.pending.length ? `<div class="card mt-12"><h3>재계약 대기 <span class="r"><button class="btn s" data-a="go" data-v="market" data-s="resign">재계약 화면</button></span></h3>${G.pending.map(p => p.name + ' (' + ovrShow(p) + ')').join(', ')}</div>` : ''}`;
 }
@@ -240,8 +247,8 @@ function pageMarket() {
   const t = tab('market', G.phase === 'draft' ? 'draft' : 'fa'), tabs = [['fa', 'FA 시장'], ['resign', `재계약${G.pending.length ? ' (' + G.pending.length + ')' : ''}`], ['rfa', `제한 FA${typeof rfaPoolAI === 'function' && rfaPoolAI().length ? ' (' + rfaPoolAI().length + ')' : ''}`], ['draft', '신인 드래프트'], ['contracts', '우리 계약'], ['picks', '지명권'], ['summer', '서머리그']];
   let body = '';
   if (t === 'fa') { G.flags.fa = true; const pool = fApply('fa', G.fa.slice().sort((a, b) => b.est - a.est)), L = pool.slice(0, 40); L.forEach(p => { if (!(p.sal > 0)) { const o = marketOffer(p, G.year); p.sal = o.sal; p.years = o.yrs; } });
-    body = `<div class="card"><h3>FA 시장 <span class="r">${fActive(fget('fa')) ? `조건 ${pool.length}명 중 ` : ''}상위 ${L.length}명 · 로스터 ${G.teams[me()].length}/15 · 캡 여유 ${mon(capNow() - payroll(me()))}</span></h3>${filterBar('fa')}${L.length ? '' : empty('조건에 맞는 FA가 없습니다.')}${ptable('fa', L, p => `<td>${btn('영입', 'sign', { s: 1, p: 1, v: p.id })}</td>`)}<div class="small muted mt-8">영입 조건: 캡 공간 / 베테랑 미니멈 / NT-MLE(${mon(P.NTMLE * price(G.year))}, 시즌 1회).</div></div>${twFaCard()}`; }
-  else if (t === 'resign') body = `<div class="card"><h3>재계약 대기 <span class="r">시즌 시작 전까지 정하지 않으면 FA로 풀립니다</span></h3>${G.pending.length ? `${ptable('resign', G.pending, p => `<td>${btn('재계약', 'resign', { s: 1, p: 1, v: p.id })}${p.rkExp ? (p.rfa ? ` ${btn('QO 철회', 'qow', { s: 1, v: p.id })} <span class="small hot">RFA · QO ${mon(p.rfa.qo)}${p.rfa.sheet ? ' · 오퍼시트 도착' : ''}</span>` : ` ${btn('QO 제출', 'qo', { s: 1, v: p.id })} <span class="small dim">${mon(p.rkExp.qo)}</span>`) : ''}</td>`)}<div class="small muted mt-8">요구 연봉은 시장가이며 기분(mood)이 낮은 선수는 더 요구합니다. 루키 스케일이 끝난 선수는 QO(1라운드 4년차 연봉의 130%, 2라운드·언드래프트 125%)를 제출하면 제한 FA가 되어 타 팀 오퍼시트를 매칭할 수 있습니다. 매칭하지 않으면 이적하고, 개막까지 오퍼시트가 없으면 QO 1년 계약을 맺고 다음 해 UFA가 됩니다(QO를 내지 않으면 지금처럼 재계약하거나 FA로 나갑니다).</div>` : '<div class="scrow empty">재계약 대기 선수가 없습니다.</div>'}</div>`;
+    body = `<div class="card"><h3>FA 시장 <span class="r">${fActive(fget('fa')) ? `조건 ${pool.length}명 중 ` : ''}상위 ${L.length}명 · 로스터 ${G.teams[me()].length}/15 · 캡 여유 ${mon(capNow() - payroll(me()) - capHolds())}${capHolds() > 0 ? ' (캡 홀드 반영)' : ''}</span></h3>${filterBar('fa')}${L.length ? '' : empty('조건에 맞는 FA가 없습니다.')}${ptable('fa', L, p => `<td>${btn('영입', 'sign', { s: 1, p: 1, v: p.id })}</td>`)}<div class="small muted mt-8">영입 조건: 캡 공간 / 베테랑 미니멈 / NT-MLE(${mon(P.NTMLE * price(G.year))}, 시즌 1회).</div></div>${twFaCard()}`; }
+  else if (t === 'resign') body = `<div class="card"><h3>재계약 대기 <span class="r">시즌 시작 전까지 정하지 않으면 FA로 풀립니다</span></h3>${G.pending.length ? `${ptable('resign', G.pending, p => `<td><span class="small">${BIRD_KO[birdType(p)]}${birdN(p).est ? '(추정)' : ''} · 홀드 ${mon(holdOf(p))}</span> ${btn('재계약', 'resign', { s: 1, p: 1, v: p.id })} ${btn('권리 포기', 'renounce', { s: 1, d: 1, v: p.id, dis: !!p.rfa })}${p.rkExp ? (p.rfa ? ` ${btn('QO 철회', 'qow', { s: 1, v: p.id })} <span class="small hot">RFA · QO ${mon(p.rfa.qo)}${p.rfa.sheet ? ' · 오퍼시트 도착' : ''}</span>` : ` ${btn('QO 제출', 'qo', { s: 1, v: p.id })} <span class="small dim">${mon(p.rkExp.qo)}</span>`) : ''}</td>`)}<div class="small mt-8">캡 홀드 합계 <b>${mon(capHolds())}</b> · 캡 여유(홀드 반영) <b>${mon(capNow() - payroll(me()) - capHolds())}</b> — 재계약 대기 선수의 권리를 쥐고 있는 동안 홀드(이전 연봉의 130%, $10M 초과는 150%)가 캡 공간 계산에 잡힙니다. 권리를 포기하면 홀드가 사라지지만 버드 권리 없이 FA가 됩니다. 캡을 넘겨 재계약할 수 있는 한도: Full Bird 제한 없음, Early Bird 이전 연봉 175%(또는 리그 평균 105%), Non-Bird 120% — 넘는 금액은 캡 공간이 있어야 합니다.</div><div class="small muted mt-8">요구 연봉은 시장가이며 기분(mood)이 낮은 선수는 더 요구합니다. 루키 스케일이 끝난 선수는 QO(1라운드 4년차 연봉의 130%, 2라운드·언드래프트 125%)를 제출하면 제한 FA가 되어 타 팀 오퍼시트를 매칭할 수 있습니다. 매칭하지 않으면 이적하고, 개막까지 오퍼시트가 없으면 QO 1년 계약을 맺고 다음 해 UFA가 됩니다(QO를 내지 않으면 지금처럼 재계약하거나 FA로 나갑니다).</div>` : '<div class="scrow empty">재계약 대기 선수가 없습니다.</div>'}</div>`;
   else if (t === 'rfa') body = rfaHtml();
   else if (t === 'draft') body = draftRoom();
   else if (t === 'picks') body = picksHtml();
@@ -399,21 +406,37 @@ function leagueTaxCard() {   // 공개 정보만: 각 구단 페이롤과 택스
 }
 // ── 직원·훈련 (staff.js) — 역량 수치는 공개하지 않는다: 유형·경력·리그 평판(말)·관측 기록만 ──
 function pageStaff() {
-  ensureStaff(); const t = tab('staff', 'crew'), tabs = [['crew', '코칭·의료 스태프'], ['train', '훈련 계획'], ['inj', '부상·복귀 관리']];
-  return `<div class="sub">${tabs.map(([k, l]) => `<button class="${t === k ? 'on' : ''}" data-a="tab" data-v="staff" data-s="${k}">${l}</button>`).join('')}</div>${t === 'train' ? staffTrain() : t === 'inj' ? staffInj() : staffCrew()}`;
+  ensureStaff(); const t = tab('staff', 'crew'), tabs = [['crew', '코칭·의료 스태프'], ['coach', '감독 대화'], ['train', '훈련 계획'], ['inj', '부상·복귀 관리']];
+  return `<div class="sub">${tabs.map(([k, l]) => `<button class="${t === k ? 'on' : ''}" data-a="tab" data-v="staff" data-s="${k}">${l}</button>`).join('')}</div>${t === 'train' ? staffTrain() : t === 'inj' ? staffInj() : t === 'coach' ? staffCoach() : staffCrew()}`;
 }
+function staffCoach() {
+  const u = me(), S = ensureStaff(), x = S.t[u].hc, R = G.teams[u].slice().sort((a, b) => b.est - a.est), cv = UI.cconv != null ? coachRead(UI.cconv) : null;
+  if (!x) return empty('감독이 공석입니다. 코칭·의료 스태프 탭에서 선임하세요.');
+  const act = R.filter(p => p.cDir);
+  const conv = cv && cv.ok ? `<div class="card hl mb-12"><h3>${x.name} 감독과의 대화 — ${cv.p.name} 출전 확대 <span class="r">${btn('닫기', 'cclose', { s: 1 })}</span></h3>
+    <div><b>${C_STANCE[cv.stance]}</b></div><ul class="small mt-6">${cv.why.map(w => `<li>"${w}"</li>`).join('')}</ul>
+    <div class="opts mt-8">${cv.stance === 'yes' ? btn('합의(역할 확대)', 'cact', { s: 1, p: 1, k: 'accept' }) : ''}${cv.stance !== 'health' ? btn('관찰 기간 10경기', 'cact', { s: 1, k: 'trial' }) + btn('훈련 과제로 돌리기', 'cact', { s: 1, k: 'train' }) + btn('직권 지시', 'cact', { s: 1, d: 1, k: 'force' }) : ''}${btn('철회', 'cact', { s: 1, k: 'drop' })}</div>
+    <div class="small muted mt-6">관찰 기간 결과는 그 10경기의 실제 기록으로 판정합니다. 직권 지시는 감독과의 관계를 해칠 수 있고, 관계가 나쁘면 감독이 공개적으로 불편함을 드러낼 수 있습니다. 의료 제한 중인 선수는 지시할 수 없습니다.</div></div>`
+    : cv && !cv.ok ? `<div class="card mb-12 small">${cv.msg} ${btn('닫기', 'cclose', { s: 1 })}</div>` : '';
+  const rows = R.map((p, i) => `<tr><td><b>${p.name}</b> <span class="small dim">${posKo(p)}</span></td><td class="r" data-l="나이">${p.age}</td><td class="r" data-l="OVR">${ovrShow(p)}</td><td class="r" data-l="분">${p.mpg || 0}</td><td data-l="상태">${p.cDir ? `<span class="gold">${cDirWords(p.cDir)}</span>` : i <= 6 ? '<span class="dim">주요 로테이션</span>' : ''}</td><td>${i > 6 && !p.cDir ? btn('출전 확대 요청', 'creq', { s: 1, v: p.id, dis: !['reg', 'pre'].includes(G.phase) }) : ''}</td></tr>`).join('');
+  return `${conv}<div class="card"><h3>감독 대화 · 기용 협의 <span class="r">${x.name} (${x.arch})${x.interim ? ' · 대행' : ''}</span></h3>
+  <div class="small muted">감독은 로테이션을 정할 때 GM의 요청에 무조건 따르지 않습니다. 실제 경기력·훈련 태도·순위 경쟁·의료 판단을 근거로 반론하거나 대안을 냅니다. 감독과의 관계: ${relWords(cPerson(x))}.</div>
+  <table class="mt-8"><tr><th>선수</th><th class="r">나이</th><th class="r">OVR</th><th class="r">분</th><th>상태</th><th></th></tr>${rows}</table></div>`;
+}
+
 function stfCareer(x) {
   if (!x.car.length) return '<span class="dim">기록 없음(새 얼굴)</span>'; const last = x.car[x.car.length - 1], teams = [...new Set(x.car.map(c => ABBR[c.t]))];
   return `${teams.slice(-3).join('·')} ${x.car.length}시즌${x.role === 'hc' ? ` · 최근 ${seasonLabel(last.y)} ${last.W}승` : ''}`;
 }
 function staffCrew() {
-  const S = ensureStaff(), u = me(), k = price(G.year), can = stfCanHire(), role = UI.stfRole || 'hc', W = G.wins && G.wins[u] != null ? G.wins[u] : null, injL = S.injLast;
+  const S = ensureStaff(), u = me(), k = price(G.year), role = UI.stfRole || 'hc', can = stfCanHireRole(role), W = G.wins && G.wins[u] != null ? G.wins[u] : null, injL = S.injLast;
   const lg = injL ? Object.values(injL.v).reduce((a, b) => a + b, 0) / 30 : null;
   const obs = (r, x) => r === 'hc' ? `재임 중 성적: ${x.car.filter(c => c.t === u).map(c => `${seasonLabel(c.y)} ${c.W}승`).slice(-3).join(' · ') || '아직 없음'}`
     : r === 'med' ? (injL ? `${seasonLabel(injL.y)} 부상 결장(선수-경기): 우리 ${injL.v[u] || 0} · 리그 평균 ${lg.toFixed(0)}` : '시즌을 마치면 부상 결장 기록이 쌓입니다')
     : `지난 훈련 결과: ${(() => { const R = G.teams[u].map(p => S.res[p.id]).filter(z => z && z.tier != null && z.y === G.year - (G.phase === 'draft' ? 0 : 1)); if (!R.length) return '아직 없음'; return `기대 이상·뚜렷 ${R.filter(z => z.tier >= 2).length}명 · 소폭 ${R.filter(z => z.tier === 1).length}명 · 미미·역효과 ${R.filter(z => z.tier <= 0).length}명`; })()}`;
   const crew = STF_ROLES.map(r => { const x = S.t[u][r];
-    return card(`${STF_KO[r]}`, x ? `<div><b>${x.name}</b> <span class="small dim">${x.arch} · ${x.age}세</span></div>${kv([['계약', `${x.yrs > 0 ? x.yrs + '년 남음' : '만료(재계약 결정 대기)'} · 연 ${mon(x.sal * k)}`], ['재임', x.since != null ? `${seasonLabel(x.since)}부터` : '—'], ['리그 평판', stfPubWords(x)], ['경력', stfCareer(x)]])}<div class="small mt-6">${obs(r, x)}</div>`
+    const hcx = r === 'hc' && x ? kv([['입지', `${hsWords(hsOf(u))} <span class="dim small">(구단·언론 기류)</span>`]]) + `<div class="mt-6">${UI.cfireArm ? btn('정말 경질 — 잔여 계약 50% 지급', 'cfire', { s: 1, d: 1, k: 'go' }) + ' ' + btn('취소', 'cfire', { s: 1, k: 'no' }) : btn(x.interim ? '대행 체제 — 아래에서 선임' : '감독 경질', 'cfire', { s: 1, d: 1, dis: !!x.interim })}</div>` : '';
+    return card(`${STF_KO[r]}`, x ? `<div><b>${x.name}</b> <span class="small dim">${x.interim ? '임시 감독(대행)' : x.arch} · ${x.age}세</span></div>${kv([['계약', `${x.yrs > 0 ? x.yrs + '년 남음' : '만료(재계약 결정 대기)'} · 연 ${mon(x.sal * k)}`], ['재임', x.since != null ? `${seasonLabel(x.since)}부터` : '—'], ['리그 평판', stfPubWords(x)], ['경력', stfCareer(x)]])}<div class="small mt-6">${obs(r, x)}</div>${hcx}`
       : `<div class="bad">공석 — 대행 체제</div><div class="small muted">후보를 영입할 때까지 이 분야는 낮은 수준으로 운영됩니다.</div>`, { right: btn('후보 보기', 'stfrole', { s: 1, v: r, p: role === r }) }) + '';
   }).join('');
   const cur = S.t[u][role], buy = cur ? cur.sal * Math.max(0, cur.yrs) * k : 0, L = S.fa.filter(x => x.role === role).sort((a, b) => b.pub - a.pub);
@@ -740,6 +763,12 @@ document.addEventListener('click', async e => {
     case 'close': UI.modal = null; render(); break;
     case 'obtalk': { const r = startBudgetTalk(null); if (!r.ok) { toast(r.msg); break; } UI.modal = { t: 'talk', cid: r.c.id, f: {} }; render(); break; }
     case 'stfrole': UI.stfRole = v; render(); break;
+    case 'cfire': { if (k === 'go') { const it = coachFire(me(), G.phase === 'reg'); UI.cfireArm = false; UI.stfRole = 'hc'; toast(it ? `감독 경질 — ${it.name} 대행 체제. 후보에서 새 감독을 선임하세요` : '경질할 감독이 없습니다'); autosaveDue = true; } else UI.cfireArm = k !== 'no'; render(); break; }
+    case 'creq': UI.cconv = +v; render(); break;
+    case 'cclose': UI.cconv = null; render(); break;
+    case 'cact': { const r = coachAct(UI.cconv, k); toast(r.msg); if (r.ok) UI.cconv = null; autosaveDue = true; render(); break; }
+    case 'renounce': { const r = cbaRenounce(v); toast(r.msg); autosaveDue = true; render(); break; }
+    case 'smaxo': { const r = smaxOffer(v, k); toast(r.msg); autosaveDue = true; render(); break; }
     case 'stfhire': { const r = stfHire(k, v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'stflim': { const r = stfToggleLim(v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'facup': { const r = facUpgrade(v); toast(r.msg); autosaveDue = true; render(); break; }

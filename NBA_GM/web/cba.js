@@ -1,0 +1,70 @@
+'use strict';
+/* 캡 홀드·버드 권리·슈퍼맥스 (룰_트레이드FA §버드 권리·캡 홀드·권리 포기, 룰_CBA재정 지명선수 연장(슈퍼맥스)·§79-B 수락 로직·계약 유형표, 룰_트레이드FA 슈퍼맥스 보유 선수 트레이드 동의).
+   - 버드 권리: FA 계약 없이(트레이드 이동 포함) 이어진 시즌 수 = 시즌 말 기록(p.hist) 중 마지막 FA 계약(p.fasY) 이후 항목 수. 3+ Full, 2 Early, 1 이하 Non-Bird.
+     실제 로스터로 시작한 선수는 재직 기간 자료가 없어 Full Bird로 간주한다(추정 — 화면에 표시).
+     캡을 넘겨 재계약할 때 한도: Full 제한 없음(맥스까지), Early 이전 연봉 175% 또는 리그 평균 연봉 105% 중 큰 값, Non-Bird 이전 연봉 120%. 넘으면 캡 공간으로만.
+   - 캡 홀드: 재계약 대기 명단(우리 권리 보유 중)의 선수마다 이전 연봉 130%(이전 연봉 $10M 초과는 150%, 물가 반영), 최저~맥스 범위. 캡 공간(FA·오퍼시트)을 계산할 때만 페이롤에 더한다.
+     권리 포기(Renounce)하면 홀드가 사라지고 선수는 즉시 FA(버드 권리 상실 — 다시 데려오려면 캡 공간·예외로).
+   - 슈퍼맥스(지명선수 연장): 7~9년차, 최근 3시즌 MVP·DPOY·올-NBA 1회 이상, 이 팀과 FA 계약으로 온 선수가 아님(드래프트 팀 재직 또는 트레이드 후 1시즌+), 잔여 1~2년,
+     오프시즌~프리시즌(7/1~10/15 창구의 단순화). 캡의 35% × 최대 5년(연봉은 평탄화 — 8% 인상 미반영). 수락은 선수 만족도(숨김)에 따른다(룰 §79-B: 90+ 85%, 70~89 60%, 60 이하 거절).
+     AI 구단도 같은 자격·수락식(재정 위기 B·C 등급은 제시 안 함). 슈퍼맥스 선수는 트레이드에 본인 동의가 필요하다(행선지 전력 기준, 숨김).
+   - 주 난수 미사용(hrand). coach.js 다음에 로드. */
+
+const SMAX_PCT = .35, HOLD_HI = 1.5, HOLD_LO = 1.3;
+function markFA(p, t) { p.fasY = G.year; p.fasT = t; }
+function birdN(p) { const since = p.fasY != null ? p.fasY : -99, n = (p.hist || []).filter(h => h[0] >= since).length; if (p.fasY == null && p.real && n < 3) return { n: 3, est: true }; return { n, est: false }; }
+const birdType = p => { const n = birdN(p).n; return n >= 3 ? 'full' : n === 2 ? 'early' : 'non'; };
+const BIRD_KO = { full: 'Full Bird', early: 'Early Bird', non: 'Non-Bird' };
+const prevSalOf = p => p.prevSal || (p.rkExp && p.rkExp.prev) || p.sal;
+function leagueAvgSal() { const L = allPlayers().filter(p => p.sal > 0); return L.reduce((a, p) => a + p.sal, 0) / Math.max(1, L.length); }
+function birdLimit(p) { const ty = birdType(p), prev = prevSalOf(p); return ty === 'full' ? null : ty === 'early' ? Math.max(prev * 1.75, leagueAvgSal() * 1.05) : prev * 1.2; }
+function holdOf(p) { const k = price(G.year), prev = prevSalOf(p); return clamp(prev * (prev > 10 * price(G.year - 1) ? HOLD_HI : HOLD_LO), P.MINSAL * k, P.MAXSAL * k); }
+function capHolds(excl) { if (G.user == null || !['draft', 'off', 'pre'].includes(G.phase)) return 0; return (G.pending || []).filter(p => p.id !== excl).reduce((a, p) => a + holdOf(p), 0); }
+function birdCheck(p, sal) {   /* game.js resign: 버드 한도 초과분은 캡 공간이 있어야 */
+  const lim = birdLimit(p); if (lim == null || sal <= lim + 1e-9) return { ok: true };
+  const room = capNow() - payroll(G.user) - capHolds(p.id); if (sal <= room + 1e-9) return { ok: true, room: true };
+  return { ok: false, msg: `${BIRD_KO[birdType(p)]} 권리: 캡을 넘겨 재계약할 수 있는 한도는 ${fmt(lim)}인데 요구 연봉은 ${fmt(sal)}입니다. 캡 공간(${fmt(Math.max(0, room))}, 다른 캡 홀드 반영)도 부족합니다.` };
+}
+function cbaRenounce(pid) {
+  const p = (G.pending || []).find(q => q.id === +pid); if (!p) return { ok: false, msg: '재계약 대기 명단에 없습니다' }; if (p.rfa) return { ok: false, msg: 'QO를 제출한 선수는 먼저 QO를 철회하세요' };
+  G.pending.splice(G.pending.indexOf(p), 1); p.team = null; p.renY = G.year; p.renT = G.user; p.rkExp = null; G.fa.push(p);
+  say(`[계약] ${teamName(G.user)}, ${p.name}에 대한 권리 포기 — FA 시장으로`, 'trade'); return { ok: true, msg: `${p.name} 권리 포기: 캡 홀드 ${fmt(holdOf(p))} 해제` };
+}
+
+// ── 슈퍼맥스 ──
+const SMAX_K = { mvp: 'MVP', dpoy: '올해의 수비수', a1: '올-NBA 1팀', a2: '올-NBA 2팀', a3: '올-NBA 3팀' };
+function smaxElig(p, t = p && p.team) {
+  if (!p || typeof t !== 'number' || p.ext || p.smax != null || p.rookie) return null; const yos = typeof yosOf === 'function' ? yosOf(p) : 0; if (yos < 7 || yos > 9) return null;
+  if (!(p.years >= 1 && p.years <= 2) || (p.fasY != null && p.fasT === t) || birdN(p).n < 1) return null;
+  const rec = ((p.hon && p.hon.y) || []).filter(e => e.y >= G.year - 3 && e.y < G.year && SMAX_K[e.k]); if (!rec.length) return null;
+  return { rec, sal: capNow() * SMAX_PCT, yos, est: birdN(p).est };
+}
+const smaxWhy = e => e.rec.map(r => `${seasonLabel(r.y)} ${SMAX_K[r.k]}`).join(', ');
+const smaxProb = p => { const m = p.mood == null ? 60 : p.mood; return m >= 90 ? .85 : m >= 70 ? .6 : m > 60 ? .35 : 0; };
+function smaxSign(p, t, yrs, e) { p.ext = { sal: e.sal, years: yrs }; p.smax = G.year; p.mood = Math.min(100, (p.mood || 60) + 6); say(`[계약] ${ABBR[t]}: ${p.name} 슈퍼맥스 연장 (${yrs}년/$${(e.sal * yrs).toFixed(0)}M, 현 계약 종료 후)`, 'trade'); }
+function smaxOffer(pid, yrs) {
+  const p = findPlayer(+pid), u = G.user; if (!p || p.team !== u) return { ok: false, msg: '우리 선수가 아닙니다' }; if (!['off', 'pre'].includes(G.phase)) return { ok: false, msg: '슈퍼맥스 연장은 오프시즌~프리시즌에만 제시할 수 있습니다' };
+  const e = smaxElig(p, u); if (!e) return { ok: false, msg: '슈퍼맥스 자격이 없습니다' }; if (p.smaxTry === G.year) return { ok: false, msg: '이번 오프시즌 제시는 이미 끝났습니다' }; yrs = +yrs; if (!(yrs >= 1 && yrs <= 5)) return { ok: false, msg: '기간은 1~5년' };
+  p.smaxTry = G.year; const acc = hrand('smaxacc', p.id, G.year) < smaxProb(p) * (yrs >= 4 ? 1 : .85);
+  if (acc) { smaxSign(p, u, yrs, e); if (typeof remember === 'function') remember('PL' + p.id, 'contract', `슈퍼맥스 연장 ${yrs}년 합의`); return { ok: true, msg: `${p.name} 슈퍼맥스 연장 합의: ${fmt(e.sal)} × ${yrs}년 (현 계약 종료 후)` }; }
+  p.mood = Math.max(0, (p.mood || 60) - 4); (p.flag = p.flag || []).push('smax_rej'); if (typeof remember === 'function') remember('PL' + p.id, 'contract', '슈퍼맥스 연장 제안을 거절했다');
+  say(`[계약] ${p.name}, ${ABBR[u]}의 슈퍼맥스 연장 제안 거절 — 에이전트 "시장 상황을 보겠다"`, 'hot'); return { ok: false, msg: `${p.name}이(가) 거절했습니다. 에이전트: "지금은 서명하지 않겠습니다. 시장 상황을 보겠습니다."` };
+}
+function smaxByMsg(m, key) {
+  const p = findPlayer(m.data.pid); if (!p) { m.res = '해당 없음'; return; }
+  if (key === 'offer5' || key === 'offer4') { const r = smaxOffer(p.id, key === 'offer5' ? 5 : 4); m.res = r.msg; return; }
+  p.mood = Math.max(0, (p.mood || 60) - 8); p.smaxTry = G.year; if (typeof remember === 'function') remember('PL' + p.id, 'contract', '구단이 슈퍼맥스를 제시하지 않았다'); m.res = `${p.name}에게 슈퍼맥스 미제시 — 선수가 서운해합니다`;
+}
+function cbaOffseason() {   /* draftFinish 뒤(G.year 증가 후, 'off'): 슈퍼맥스 자격 알림·AI 슈퍼맥스 */
+  const u = G.user;
+  for (let t = 0; t < 30; t++) for (const p of G.teams[t]) { const e = smaxElig(p, t); if (!e || p.smaxQ === G.year) continue; p.smaxQ = G.year;
+    if (t === u) { addMsg({ from: '샐러리캡 담당', type: 'smax', crit: true, title: `슈퍼맥스 자격: ${p.name}`, data: { pid: p.id },
+        body: `${p.name}(${p.age}세, ${e.yos}시즌 경력)이 지명선수 연장(슈퍼맥스) 자격을 얻었습니다. 근거: ${smaxWhy(e)}.\n조건: 캡의 35%(${fmt(e.sal)}) × 최대 5년, 현 계약(${p.years}년 남음) 종료 후 적용. 프리시즌까지 제시할 수 있고, 수락 여부는 선수 의사에 달려 있습니다.${e.est ? '\n(재직 기간은 실제 자료가 없어 추정으로 판정했습니다.)' : ''}`,
+        opts: [{ k: 'offer5', l: '5년 제시' }, { k: 'offer4', l: '4년 제시' }, { k: 'pass', l: '제시하지 않음' }], def: 'pass' }); continue; }
+    const g = typeof finAIg === 'function' && G.fin ? finAIg(t).grade : 'A'; if (p.est < 84 || g === 'B' || g === 'C') continue; p.smaxTry = G.year;
+    if (hrand('smaxai', p.id, G.year) < smaxProb(p)) smaxSign(p, t, 5, e); else { p.mood = Math.max(0, (p.mood || 60) - 4); say(`[계약] ${p.name}(${ABBR[t]}), 슈퍼맥스 연장 거절 — 이적 가능성 거론`, 'news'); } }
+}
+function cbaSeasonStart() { for (const m of G.inbox || []) if (m.type === 'smax' && m.opts && m.st !== 'done') { m.st = 'done'; smaxByMsg(m, m.def); m.res = '개막 — 기본안: ' + m.res; } }
+function smaxConsent(p, dest) {   /* 슈퍼맥스 보유 선수의 트레이드 동의(숨김): 행선지 지난 시즌 승률 */
+  const w = G.wins && G.wins[dest] != null ? G.wins[dest] / 82 : .5; return hrand('smaxtr', p.id, G.year, dest) < .15 + .6 * w;
+}

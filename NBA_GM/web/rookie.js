@@ -79,7 +79,7 @@ function rfaMatchByMsg(m, key) {
   const p = G.pending.find(q => q.id === m.data.pid); if (!p || !p.rfa || !p.rfa.sheet) return; const sh = p.rfa.sheet, R = G.teams[me()];
   if (key === 'yes') { const g = typeof ownerGate === 'function' ? ownerGate(sh.sal) : { ok: true }; if (R.length < 15 && g.ok) { p.sal = sh.sal; p.years = sh.yrs; p.rfa = null; p.rkExp = null; G.pending.splice(G.pending.indexOf(p), 1); p.team = me(); R.push(p); assignRoles(me()); say(`RFA 매칭: ${p.name} (${fmt(sh.sal)}×${sh.yrs}년)`, 'trade'); return; }
     m.res = (m.res || '') + ` — 매칭 불가(${R.length >= 15 ? '로스터 15명' : g.msg}) → 이적`; }
-  const T = G.teams[sh.t]; G.pending.splice(G.pending.indexOf(p), 1); p.sal = sh.sal; p.years = sh.yrs; p.team = sh.t; p.rfa = null; p.rkExp = null; p.rookie = false; T.push(p);
+  const T = G.teams[sh.t]; G.pending.splice(G.pending.indexOf(p), 1); p.sal = sh.sal; p.years = sh.yrs; p.team = sh.t; p.rfa = null; p.rkExp = null; p.rookie = false; T.push(p); if (typeof markFA === 'function') markFA(p, sh.t);
   while (T.length > 15) { const c = T.reduce((a, b) => a.est < b.est ? a : b); if (c === p) break; cutPlayer(sh.t, c, { kind: 'cut' }); } assignRoles(sh.t); say(`RFA 이적: ${p.name} → ${ABBR[sh.t]} (${fmt(sh.sal)}×${sh.yrs}년, 우리는 매칭하지 않음)`, 'trade');
 }
 /* 개막(normalizeUser): 남은 오퍼시트는 포기, 남은 우리 RFA는 QO 1년 계약 수락 */
@@ -94,13 +94,13 @@ function rfaOffer(pid, sal, yrs) {
   const u = me(), t = p.team, R = G.teams[u], k = price(G.year); if (yrs < 1 || yrs > 5) return { ok: false, msg: '기간은 1~5년입니다.' };
   if (sal > P.MAXSAL * k) return { ok: false, msg: `맥스(${fmt(P.MAXSAL * k)})를 넘을 수 없습니다.` }; if (sal < p.sal * .97) return { ok: false, msg: `선수가 응하지 않습니다(요구 ≈ ${fmt(p.sal)} 이상).` };
   if (R.length >= 15) return { ok: false, msg: '로스터가 가득 찼습니다(15명).' };
-  const pay = payroll(u), cap = capNow(); let how = null; if (pay + sal <= cap) how = '캡 공간'; else if (sal <= P.NTMLE * k && pay < P.AP1 * k && !G.mleUsed) how = 'NT-MLE';
+  const pay = payroll(u), cap = capNow(), hold = typeof capHolds === 'function' ? capHolds() : 0; let how = null; if (pay + hold + sal <= cap) how = '캡 공간'; else if (sal <= P.NTMLE * k && pay < P.AP1 * k && !G.mleUsed) how = 'NT-MLE';
   if (!how) return { ok: false, msg: `캡 공간·MLE로 낼 수 없는 금액입니다 (페이롤 ${fmt(pay)} / 캡 ${fmt(cap)}).` };
   if (typeof ownerGate === 'function') { const g = ownerGate(sal); if (!g.ok) return g; }
   p.rfaTry = G.year; const after = payroll(t) + (sal - p.sal), can = after <= aiPayCap(t, G.year) && G.teams[t].length >= 12;
   const match = can && sal <= p.sal * 1.4 && (sal <= p.sal * 1.06 || hrand('rfamatch', G.year, p.id, t) < .75);
   if (match) { p.sal = sal; p.years = yrs; p.rfaY = null; say(`RFA 매칭: ${ABBR[t]}가 ${p.name}의 오퍼시트(${fmt(sal)}×${yrs}년)를 매칭`, 'news'); return { ok: false, matched: true, msg: `${teamName(t)}이(가) 오퍼시트를 매칭했습니다. ${p.name}은(는) ${fmt(sal)} × ${yrs}년으로 잔류합니다.` }; }
-  if (how === 'NT-MLE') G.mleUsed = true; G.teams[t].splice(G.teams[t].indexOf(p), 1); p.team = u; p.sal = sal; p.years = yrs; p.rfaY = null; p.rkExp = null; p.rookie = false; R.push(p); if (G.teams[t].length < 13) G.teams[t].push(makeFiller(t)); assignRoles(u); assignRoles(t);
+  if (how === 'NT-MLE') G.mleUsed = true; G.teams[t].splice(G.teams[t].indexOf(p), 1); p.team = u; p.sal = sal; p.years = yrs; p.rfaY = null; p.rkExp = null; p.rookie = false; R.push(p); if (typeof markFA === 'function') markFA(p, u); if (G.teams[t].length < 13) G.teams[t].push(makeFiller(t)); assignRoles(u); assignRoles(t);
   say(`RFA 영입: ${p.name} (${how}, ${fmt(sal)}×${yrs}년, ${ABBR[t]}는 매칭하지 않음)`, 'trade'); return { ok: true, msg: `${teamName(t)}이(가) 매칭하지 않았습니다. ${p.name} 영입 완료 (${how}, ${fmt(sal)} × ${yrs}년)` };
 }
 if (typeof module !== 'undefined') module.exports = { honText };
