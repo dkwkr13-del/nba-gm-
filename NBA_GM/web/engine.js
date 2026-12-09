@@ -72,8 +72,13 @@ const fmt = x => '$' + x.toFixed(1) + 'M';
 function usgCeil(ovr, arch) { return clamp(.175 + (ovr - 70) * .006 + usgBonus(arch) + gauss(0, .02), .14, .36); }
 function pUsgCeil(p) { return p.usgVis + p.latent; }
 
+function talentAdj() {   // 장기 밸런스: 리그 상위 재능 수가 문서 목표(sim/REPORT.md 84+ 25~40·91+ 3~8)에서 멀어지면 다음 클래스 강도를 소폭 보정(±3). 난수 미사용, 세계 생성 규칙(AI·화면 비공개)
+  if (!G || !G.teams || !G.teams[0]) return 0; let n84 = 0, n91 = 0, pipe = 0;
+  for (const t in G.teams) for (const p of G.teams[t]) { if (p.ovr >= 84) n84++; if (p.ovr >= 91) n91++; else if (p.age <= 24 && p.peak >= 86) pipe++; }   /* 성장 중인 고잠재 유망주도 곧 올라올 재능으로 센다(보정 지연에 따른 과보정 방지) */
+  return clamp((33 - n84 - pipe * .5) * .08 + (5.5 - n91 - pipe * .15) * .2, -2.5, 2.5);
+}
 function makeClass(year) {
-  const shock = gauss(0, 1.4), pool = [];
+  const shock = gauss(0, 1.4) + talentAdj(), pool = [];
   for (let i = 0; i < 140; i++) {
     const age = wpick(P.AGE_P, P.AGE_W);
     let ceil = 61.5 + 29.5 * beta(1.8, 4.1) + (21 - age) * .9 + shock;
