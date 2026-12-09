@@ -39,7 +39,7 @@ input[type=number],input[type=text],select{background:#0c1218;border:1px solid v
 .muted{color:var(--tx2)}.dim{color:var(--tx3)}.small{font-size:var(--fs-sm)}.gold{color:var(--gold)}.good{color:var(--green2)}.bad{color:var(--red)}.blue{color:var(--blue)}.warn{color:var(--warn)}
 .num{font-variant-numeric:tabular-nums}
 /* 간격 유틸리티 */
-.mt-1{margin-top:var(--s1)}.mt-2{margin-top:var(--s2)}.mt-3{margin-top:var(--s3)}.mt-4{margin-top:var(--s4)}.mb-3{margin-bottom:var(--s3)}
+.mt-1{margin-top:var(--s1)}.mt-2{margin-top:var(--s2)}.mt-3{margin-top:var(--s3)}.mt-4{margin-top:var(--s4)}.mt-6{margin-top:6px!important}.mt-8{margin-top:8px!important}.mt-10{margin-top:10px!important}.mt-12{margin-top:12px!important}.mt-14{margin-top:14px!important}.mt-16{margin-top:16px!important}.mb-3{margin-bottom:var(--s3)}
 .row{display:flex;gap:var(--s2);align-items:center;flex-wrap:wrap}
 
 /* ── 3. 레이아웃 ── */
@@ -62,7 +62,7 @@ input[type=number],input[type=text],select{background:#0c1218;border:1px solid v
 .main{flex:1;overflow:auto;padding:var(--s3) var(--s4) var(--s6);scroll-behavior:smooth}.main>*{animation:fade .2s}
 .sub{display:flex;gap:var(--s1);border-bottom:1px solid var(--line);margin:-14px -16px 14px;padding:0 var(--s4);background:var(--bg2);position:sticky;top:-14px;z-index:var(--z-sub);align-items:center}
 .sub button{background:none;border:0;padding:12px 14px;color:var(--tx2);border-bottom:2px solid transparent}.sub button.on{color:#fff;border-color:var(--acc2);font-weight:700}.sub .info{margin-left:auto;font-size:var(--fs-sm);color:var(--tx2)}
-.grid{display:grid;gap:var(--gap)}.grid.top{align-items:start}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.grid{display:grid;gap:var(--gap)}.grid.gtop{align-items:start}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
 .prog{position:fixed;top:var(--top-h);left:0;right:0;z-index:var(--z-prog);background:#0b1117f2;border-bottom:2px solid var(--green);padding:var(--s3) 20px 14px;box-shadow:var(--sh3)}
 .prog .days{display:flex;gap:6px;margin-top:var(--s2);overflow:hidden}.prog .days div{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:6px var(--s2);font-size:var(--fs-sm);color:var(--tx2);white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.prog .days div.now{border-color:var(--acc2);color:#fff}
 .menu{position:absolute;right:14px;top:54px;width:300px;background:var(--bg2);border:1px solid var(--line);border-radius:var(--r3);box-shadow:var(--sh2);z-index:var(--z-menu);padding:6px}
@@ -172,3 +172,8 @@ th[data-sort]{cursor:pointer;user-select:none}th[data-sort]:hover{color:var(--tx
 tr.clk:focus-visible{outline-offset:-2px}
 .skip{position:absolute;left:-999px;top:0;background:var(--blue);color:#fff;padding:var(--s2) var(--s3);z-index:var(--z-toast)}.skip:focus{left:var(--s2);top:var(--s2)}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* 선수·구단 카드 머리말, 평평한 카드(모달 안), 접힌 경계선 */
+.pcard-h{display:flex;gap:var(--s3);align-items:center;margin-bottom:var(--s3)}.pcard-h h2{margin:0}.fs-16{font-size:16px}
+.card.flat{background:var(--panel2,transparent);box-shadow:none;margin:0}.ovf{max-height:320px;overflow:auto}
+tr.cut td{border-bottom:2px dashed var(--line)}
