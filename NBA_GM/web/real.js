@@ -15,7 +15,7 @@ function fromReal(d, t) {
     usgVis: d.usg ? clamp(d.usg + .015, .14, .36) : usgCeil(peak, d.a), latent: d.age <= 24 && rnd() < .15 ? uni(.03, .07) : 0,
     sal: d.sal ? d.sal[0] : 0, years: d.sal && d.sal[0] > 0 ? d.sal.length : 0, sched: d.sal && d.sal.length ? d.sal.slice() : null, opt: d.opt && d.opt.length ? d.opt.map(x => x.slice()) : null,
     rookie: d.ty === 'rookie', draftYear: d.dr && d.dr[0] ? d.dr[0] - 2027 : -9, pick: d.dr && d.dr[2] ? (d.dr[1] === 2 ? 30 + d.dr[2] : d.dr[2]) : null,
-    real: { pos: d.pos, pos2: d.pos2, born: d.born, ht: d.ht, wt: d.wt, cty: d.cty, cc: d.cc, col: d.col, yos: d.yos, num: d.num, dr: d.dr, src: d.src, mp, g: d.g, ss: d.ss, b: d.b, inj: d.inj, ty: d.ty, ng: d.ng } });
+    real: { pos: d.pos, pos2: d.pos2, born: d.born, ht: d.ht, wt: d.wt, cty: d.cty, cc: d.cc, col: d.col, yos: d.yos, num: d.num, dr: d.dr, src: d.src, mp, g: d.g, ss: d.ss, b: d.b, inj: d.inj, ty: d.ty, ng: d.ng, salEst: d.salEst || null } });
   if (d.inj) p.flag.push('inj_note');
   return p;
 }
@@ -29,6 +29,7 @@ function newRealLeague(seed, user) {
     for (const d of T.players) { const p = fromReal(d, t); if (d.ty === 'twoway') { p.tw = true; G.tw[t].push(p); } else G.teams[t].push(p); }
     assignRoles(t);
   }
+  if (typeof ensurePicks === 'function') ensurePicks();
   for (const d of REALDATA.fa) { const p = fromReal(d, null); p.sal = 0; p.years = 0; p.sched = null; G.fa.push(p); }
   for (let i = 0; i < 60; i++) { const p = makeFiller(null, uni(62, 71)); p.age = Math.floor(uni(22, 31)); p.sal = 0; p.years = 0; p.flag.push('gen'); G.fa.push(p); }
   G.fa.sort((a, b) => b.est - a.est);

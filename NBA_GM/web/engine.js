@@ -207,10 +207,10 @@ function lotteryOrder() {
   while (top.length < 4) { const c = wpick(lot, w); if (!top.includes(c)) top.push(c); }
   return top.concat(order.filter(t => !top.includes(t))).concat(order);
 }
-function draftSetup(cls) { G.draft = { cls, seq: lotteryOrder(), i: 0, log: [] }; G.drafted = cls; }
+function draftSetup(cls) { G.draft = { cls, seq: lotteryOrder(), i: 0, log: [] }; if (typeof resolveDraftPicks === 'function') resolveDraftPicks(G.draft); G.drafted = cls; }
 function draftApply(i, p) {
   const d = G.draft, t = d.seq[i]; p.team = t; p.rookie = true; p.pick = i + 1; p.drafted = true; p.sal = rookieSal(i + 1, G.year); p.years = i < 30 ? 4 : 2;
-  G.teams[t].push(p); d.log.push({ n: i + 1, t, id: p.id, name: p.name, age: p.age, arch: p.arch, est: p.est, ec: p.estCeil });
+  G.teams[t].push(p); d.log.push({ n: i + 1, t, via: d.via ? d.via[i] : null, id: p.id, name: p.name, age: p.age, arch: p.arch, est: p.est, ec: p.estCeil });
 }
 function aiPickAt(i) { const p = G.draft.cls.find(x => !x.drafted); draftApply(i, p); d_adv(); }
 function d_adv() { G.draft.i++; }

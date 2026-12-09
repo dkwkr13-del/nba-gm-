@@ -13,7 +13,7 @@
   3) 그 외 기록 부족(src='salary'): 엔진 시장가치 FV(ovr)의 역함수로 2026-27 연봉 → ovr, 64~82
   4) 투웨이·기록 부족(src='twoway'): 63 − 0.5×max(0, 나이−22)
 """
-import json, re, unicodedata, os, math
+import collections, json, re, unicodedata, os, math
 D = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.path.dirname(D))
 S = json.load(open(os.path.join(D, '../source/seed_bbr_2026-12-05.json'), encoding='utf-8'))
 R = json.load(open(os.path.join(D, '../source/real_ratings_bbr_2026-11-27.json'), encoding='utf-8'))['players']
@@ -105,6 +105,17 @@ teams = {}
 for t in S['teams']:
     teams[t['abbr']] = {'name': t['name'], 'conf': t['conf'], 'div': t['division'], 'market': t.get('market'), 'payroll': t.get('payroll'),
                         'players': [conv(p, t['abbr']) for p in t['players']], 'picks': t.get('picks', [])}
+# 계약액이 비어 있는 최저 연봉 계약(ty=min, sal=[0]): 같은 데이터의 최저 연봉 계약 중 경력(yos)이 같은(없으면 가장 가까운) 선수들의 1년차 연봉 중앙값으로 채우고 추정 표시
+mins = collections.defaultdict(list)
+for t in teams.values():
+    for p in t['players']:
+        if p['ty'] == 'min' and p['sal'][0] > 0: mins[min(p['yos'] or 0, 10)].append(p['sal'][0])
+for t in teams.values():
+    for p in t['players']:
+        if p['ty'] != 'twoway' and not p['sal'][0] > 0:
+            y = min(p['yos'] or 0, 10); k = min(mins, key=lambda x: (abs(x - y), -x)); v = sorted(mins[k])[len(mins[k]) // 2]
+            p['sal'] = [v]; p['salEst'] = f'계약액 원자료 없음 — 같은 데이터의 경력 {k}년 최저 연봉 계약 중앙값 ${v}M로 추정(1년)'
+            print('salEst', p['n'], v, 'yos', p['yos'])
 ros = {nn(p['name']) for _, p in allp}
 fa = []
 for k, rr in R.items():
@@ -119,7 +130,6 @@ meta = {'roster_source': S['source'], 'ratings_source': 'Basketball-Reference NB
 js = '// 자동 생성: data/tools/build_real_league.py — 직접 수정하지 말 것\nconst REALDATA = ' + json.dumps({'meta': meta, 'teams': teams, 'fa': fa}, ensure_ascii=False, separators=(',', ':')) + ';\nif (typeof module !== \'undefined\') module.exports = REALDATA;\n'
 open(os.path.join(ROOT, 'web/realdata.js'), 'w', encoding='utf-8').write(js)
 # 요약
-import collections
 est_all = sorted([p['est'] for t in teams.values() for p in t['players'] if p['ty'] != 'twoway'], reverse=True)
 print('COVER', round(COVER, 3), 'players', len(allp), 'fa', len(fa), 'bytes', len(js))
 print('src', collections.Counter(p['src'] for t in teams.values() for p in t['players']))
