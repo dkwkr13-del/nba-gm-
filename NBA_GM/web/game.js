@@ -25,6 +25,7 @@ function resolveEffect(m, key, auto) {
   else if (m.type === 'ext' && p) { if (key === 'later') { p.mood -= 4; p.flag.includes('ext_later') || p.flag.push('ext_later'); } else if (key === 'cheap') { /* 협상은 모달에서 */ } }
   else if (m.type === 'trade_prop') { if (key === 'yes') { const r = typeof execTradeAB === 'function' && G.picks ? execTradeAB(me(), d.t, d.give, d.get, d.gp || [], d.tp || [], 'user') : executeTrade(me(), d.give, d.t, d.get, true); m.res = r.ok ? '수락 — 트레이드 성사' : '수락 시도 실패: ' + r.msg; } }
   else if (m.type === 'stash_opt') { if (key === 'stash') stashByMsg(m); }
+  else if ((m.type === 'slot_cap' || m.type === 'holdout') && typeof slotByMsg === 'function') slotByMsg(m, key);
   else if (m.type === 'guar_disp' && typeof ng2ByMsg === 'function') ng2ByMsg(m, key);
   else if (m.type === 'interview') { if (d.kind === 'draft' && key !== 'do') M.media = clampN(M.media - 1, 0, 100); /* 참여한 인터뷰는 모달에서 이미 반영 */ }
   else if (m.type === 'tw_exp' && typeof twExpDecide === 'function') twExpDecide(m, key);
@@ -90,7 +91,7 @@ function startReg() {
   for (let t = 0; t < 30; t++) for (const p of G.teams[t]) { if (p.ng2) p.ng2 = false; p.campFight = false; }   /* 개막과 함께 2라운드 비보장 계약은 보장으로 전환 */
   if (typeof campFinal === 'function') campFinal();
   if (typeof e10Finalize === 'function') e10Finalize();
-  G.S = newSeason(); G.S.roles = beginSeason(); G.phase = 'reg'; G.userLog = []; G.flags.deadlinePassed = false; if (typeof campReg === 'function') campReg();
+  G.S = newSeason(); G.S.roles = beginSeason(); G.phase = 'reg'; G.userLog = []; G.flags.deadlinePassed = false; if (typeof campReg === 'function') campReg(); if (typeof slotHoldoutEnd === 'function') slotHoldoutEnd();
   addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 개막`, body: '개막했습니다. 목표 달성을 기대합니다.' }); say(`${seasonLabel()} 시즌 개막!`, 'hot');
 }
 function endReg() {

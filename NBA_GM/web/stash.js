@@ -12,6 +12,10 @@
    ─ 2라운드 계약(드래프트_드래프트데이 4-1·4-2, 룰_드래프트 프로세스 4): 2라운드 지명자는 2년 비보장 계약(p.ng2) — 정규시즌 개막 전 방출하면 데드캡 없음.
      '보장 조건 분쟁'(해시 20%, 우리 지명자): 수용 → 완전 보장 2년(p.ng2 해제·기분 상승) / 거부 → 비보장 유지, 캠프 경쟁 구도(기분 하락·캠프 버블 대상).
      서머리그 기록 등급(summer.js)을 보고 개막 전 '보장 전환' 또는 방출을 선수단 화면에서 결정. AI는 분쟁 없이 비보장으로 두고 로스터 정리 때 데드캡 없이 방출.
+   ─ 1라운드 슬롯 협상(드래프트_드래프트데이 4-1·4-2): 슬롯 연봉의 80~120% 범위. 우리 1라운드 지명자(해외 합류 대기 제외)에 한해
+     [슬롯 상한 협상] 상위 10픽 5%: 에이전트가 120% 요구 → 수용(연봉 ×1.2·기분 +10) / 거부(해시 50% 합의 기분 -3, 아니면 홀드아웃: 기분 -10·캠프 불참 수준 감점, 해결 전까지 메시지로 재협상 가능)
+     [하한 계약 수용] 빅보드보다 5순위 이상 밀린 지명자 10%: 80% 계약 수용(연봉 ×0.8·반발 심리 성장 가산 v15) — 알림만.
+     홀드아웃은 개막(startReg)까지 남으면 슬롯 100%로 강제 합의(기분 -6, 개막 10경기 결장).
    저장: G.stash(선수 객체 배열, p.stash 상태), G.reentry, 지명 로그 항목 e.stash/e.pass. 숨은 OVR은 화면에 쓰지 않는다(관측 득점·역할 라벨과 추정 OVR만). */
 const STASH_YEARS = 3, PASS_CASH = 1.0, PASS_ROSTER = 15;
 const stashList = () => G.stash || (G.stash = []);
@@ -22,6 +26,31 @@ function stashPlayer(p, t, why) {
   const R = G.teams[t], i = R.indexOf(p); if (i >= 0) R.splice(i, 1);
   p.stashOf = t; p.team = null; p.sal = 0; p.years = 0; p.rookie = false; p.ng2 = false;
   p.stash = { y: p.draftYear, exp: p.draftYear + STASH_YEARS, why, dom: 0, inj: 0, rec: [], ready: false }; if (!stashList().includes(p)) stashList().push(p);
+}
+/* ── 1라운드 슬롯 협상: 상한 120% 요구·홀드아웃 / 하한 80% 수용 ── */
+const SLOT_HI = 1.2, SLOT_LO = .8;
+function slotAtPick(e, p) {
+  if (e.t !== G.user || e.n > 30 || p.overseas || p.stashOf != null || !p.rookie) return; const slot = rookieSal(e.n, G.year), slide = e.bb ? e.n - e.bb : 0;
+  p.slot = slot;
+  if (e.n <= 10 && hrand('slotcap', G.year, p.id) < .05) {
+    addMsg({ from: '에이전트', type: 'slot_cap', title: `슬롯 상한 협상: ${p.name} (${e.n}순위)`, data: { pid: p.id }, body: `${p.name}의 에이전트가 슬롯 연봉(${mon(slot)})의 120%인 ${mon(slot * SLOT_HI)}를 요구합니다. 수용하면 선수 만족도가 오르지만 연봉이 늘어납니다. 슬롯대로 가자고 하면 협상이 틀어져 홀드아웃(캠프 불참)으로 이어질 수 있습니다.`, opts: [{ k: 'yes', l: `120% 수용 (${mon(slot * SLOT_HI)})` }, { k: 'no', l: '슬롯 고수' }], def: 'no' }); return; }
+  if (slide >= 5 && hrand('slotlow', G.year, p.id) < .1) {
+    p.sal = slot * SLOT_LO; p.slotK = 'low'; p.motiv = p.motiv && p.motiv.v >= 15 ? p.motiv : { v: 15, n: 2 };
+    addMsg({ from: '에이전트', title: `하한 계약 수용: ${p.name} (${e.n}순위)`, data: { pid: p.id }, body: `${p.name}은(는) 공개 빅보드(${e.bb}위)보다 낮은 순위에 지명된 데 자극받아, 슬롯 연봉(${mon(slot)})의 80%인 ${mon(p.sal)}에 사인하기로 했습니다. 증명하겠다는 의지가 강합니다.` });
+  }
+}
+function slotByMsg(m, key) {
+  const p = findPlayer(m.data.pid); if (!p || p.team !== me() || p.slotK) return; const slot = p.slot || rookieSal(p.pick, G.year);
+  if (m.type === 'slot_cap') {
+    if (key === 'yes') { p.sal = slot * SLOT_HI; p.slotK = 'cap'; p.mood = Math.min(100, p.mood + 10); return; }
+    if (hrand('slotneg', G.year, p.id) < .5) { p.slotK = 'agree'; p.mood = Math.max(0, p.mood - 3); addMsg({ from: '에이전트', title: `협상 타결: ${p.name}`, body: `${p.name} 측이 한발 물러나 슬롯 연봉 ${mon(slot)}에 합의했습니다. 다소 섭섭해하지만 큰 문제는 없습니다.` }); return; }
+    p.holdout = true; p.mood = Math.max(0, p.mood - 10);
+    addMsg({ from: '에이전트', type: 'holdout', title: `홀드아웃: ${p.name}`, data: { pid: p.id }, body: `협상이 결렬됐습니다. ${p.name}은(는) 계약에 사인하지 않고 훈련캠프 참가를 거부할 수 있습니다. 지금이라도 120%(${mon(slot * SLOT_HI)})로 사인시키거나, 버틸 수 있습니다. 개막까지 해결되지 않으면 슬롯대로 강제 합의되지만 선수의 불만이 남고 개막 초반 결장합니다.`, opts: [{ k: 'yes', l: `120% 수용 (${mon(slot * SLOT_HI)})` }, { k: 'no', l: '버틴다' }], def: 'no' });
+  } else if (m.type === 'holdout' && p.holdout) { if (key === 'yes') { p.holdout = false; p.sal = slot * SLOT_HI; p.slotK = 'cap'; p.mood = Math.min(100, p.mood + 14); } }
+}
+function slotHoldoutEnd() {   /* startReg (G.S 생성 뒤): 남은 홀드아웃 강제 합의 */
+  for (const p of G.teams[G.user == null ? 0 : me()] || []) if (p.holdout) { p.holdout = false; p.slotK = 'forced'; p.mood = Math.max(0, p.mood - 6); if (G.S) G.S.inj[p.id] = { g: 10, txt: '홀드아웃 합의 후 컨디션 조절' };
+    addMsg({ from: '에이전트', title: `홀드아웃 종료: ${p.name}`, body: `${p.name}이(가) 개막에 맞춰 슬롯 연봉에 사인했습니다. 컨디션 조절로 초반 10경기를 결장하고, 구단에 대한 섭섭함이 남아 있습니다.` }); }
 }
 /* ── 2라운드 비보장 계약·보장 조건 분쟁 ── */
 const ng2Of = t => G.teams[t].filter(p => p.ng2 && p.rookie);
@@ -43,7 +72,7 @@ function ng2Cut(p) {   /* 개막 전 방출: 비보장이므로 데드캡 없음
 }
 /* 지명 직후(scouting.js draftNote에서 호출) */
 function stashAtPick(e, p) {
-  ng2AtPick(e, p);
+  ng2AtPick(e, p); slotAtPick(e, p);
   if (!p.overseas || e.t == null) return; const t = e.t, decl = hrand('stashdecl', G.year, p.id) < .15;
   if (decl) { stashPlayer(p, t, 'decl'); e.stash = 'decl';
     if (t === G.user) addMsg({ from: '운영팀', title: `해외 잔류 선언: ${p.name}`, data: { pid: p.id }, body: `${p.name}(${e.n}순위)가 해외 리그에 남겠다고 선언했습니다. 이번 시즌 로스터에는 합류하지 않으며, 우리 구단이 드래프트 권리를 ${p.stash.exp}년까지 보유합니다. 선수단 화면의 '해외 스태시 권리'에서 관리하세요.` });

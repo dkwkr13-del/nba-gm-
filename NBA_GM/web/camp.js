@@ -86,7 +86,7 @@ function campTeamGame(t, gi) {
 }
 const preLine = s => s && s.g ? `${s.g}경기 ${(s.pts / s.g).toFixed(1)}점 ${(s.reb / s.g).toFixed(1)}리바 ${(s.ast / s.g).toFixed(1)}어시 · ${(s.min / s.g).toFixed(0)}분` : '출전 없음';
 // 캠프 점수 (숨은 값): 실제 기량·캠프 해시·프리시즌 경기력
-function campScore(p) { const base = p.ovr + shapeD(p) + 1.5 * campN(p.id, 'cs'), s = p.pre && p.pre.y === G.year && p.pre.g ? p.pre.perf / p.pre.g : null; return s == null ? base : .5 * base + .5 * s; }
+function campScore(p) { const base = p.ovr + shapeD(p) - (p.holdout ? 6 : 0) + 1.5 * campN(p.id, 'cs'), s = p.pre && p.pre.y === G.year && p.pre.g ? p.pre.perf / p.pre.g : null; return s == null ? base : .5 * base + .5 * s; }
 function campLine(t) { const R = G.teams[t].map(campScore).sort((a, b) => b - a); return R.length ? R[Math.min(12, R.length - 1)] : 60; }
 function bubbleOf(p, t) { const d = campScore(p) - campLine(t); return d >= 0 ? 'safe' : d >= -3 ? 'mid' : 'risk'; }
 // ── 19일차: 캠프 평가 ──
