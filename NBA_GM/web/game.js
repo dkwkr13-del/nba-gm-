@@ -24,6 +24,7 @@ function resolveEffect(m, key, auto) {
   else if (m.type === 'meeting' && p) { if (key === 'meet') p.mood = Math.min(100, p.mood + 12); else if (key === 'coach') { p.mood = Math.min(100, p.mood + 6); p.roleBoost = (p.roleBoost || 0) + .4; } else p.mood -= 14; }
   else if (m.type === 'ext' && p) { if (key === 'later') { p.mood -= 4; p.flag.includes('ext_later') || p.flag.push('ext_later'); } else if (key === 'cheap') { /* 협상은 모달에서 */ } }
   else if (m.type === 'trade_prop') { if (key === 'yes') { const r = typeof execTradeAB === 'function' && G.picks ? execTradeAB(me(), d.t, d.give, d.get, d.gp || [], d.tp || [], 'user') : executeTrade(me(), d.give, d.t, d.get, true); m.res = r.ok ? '수락 — 트레이드 성사' : '수락 시도 실패: ' + r.msg; } }
+  else if (m.type === 'stash_opt') { if (key === 'stash') stashByMsg(m); }
   else if (m.type === 'interview') { if (d.kind === 'draft' && key !== 'do') M.media = clampN(M.media - 1, 0, 100); /* 참여한 인터뷰는 모달에서 이미 반영 */ }
   else if (m.type === 'tw_exp' && typeof twExpDecide === 'function') twExpDecide(m, key);
   else if (m.type === 'camp_inj' && typeof campInjDecide === 'function') campInjDecide(m, key);
@@ -129,7 +130,7 @@ function draftFinish() {
 }
 function startPre() {
   if (typeof slFinishAll === 'function') slFinishAll();
-  G.phase = 'pre'; G.t = 0; G.scout = makeClass(G.year); refineScout(G.scout, 1); scoutOffseason(); scoutAlert(); setGoal(); if (typeof finSeason === 'function') finSeason(); if (typeof ownerSeason === 'function') ownerSeason(); G.flags = {}; G.S = null;
+  G.phase = 'pre'; G.t = 0; G.scout = makeClass(G.year); if (typeof stashReentry === 'function') stashReentry(G.scout); refineScout(G.scout, 1); scoutOffseason(); scoutAlert(); setGoal(); if (typeof finSeason === 'function') finSeason(); if (typeof ownerSeason === 'function') ownerSeason(); G.flags = {}; G.S = null;
   addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 목표`, body: `목표: ${G.goal.txt}` });
   addMsg({ from: '스카우트팀', title: '새 드래프트 클래스 1차 평가', body: `후보 ${G.scout.length}명 1차 평가 완료.` });
 }

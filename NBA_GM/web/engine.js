@@ -215,7 +215,7 @@ function draftApply(i, p) {
   const d = G.draft, t = d.seq[i]; p.team = t; p.rookie = true; p.pick = i + 1; p.drafted = true; p.sal = rookieSal(i + 1, G.year); p.years = i < 30 ? 4 : 2;
   G.teams[t].push(p); if (G.picks && G.picks.some(k => k.cur)) { G.picks = G.picks.filter(k => !(k.cur && k.slot === i)); curPickVoid(id => id === curPickId(draftYearNow(), i)); } d.log.push({ n: i + 1, t, via: d.via ? d.via[i] : null, id: p.id, name: p.name, age: p.age, arch: p.arch, est: p.est, ec: p.estCeil }); if (typeof draftNote === 'function') draftNote(d.log[d.log.length - 1], p);
 }
-function aiPickAt(i) { if (typeof dtAIBefore === 'function') dtAIBefore(i); const p = (typeof aiDraftChoice === 'function' && G.draft.seq[i] !== G.user ? aiDraftChoice(i) : null) || G.draft.cls.find(x => !x.drafted); draftApply(i, p); if (typeof dtRightsAI === 'function') dtRightsAI(i, p); d_adv(); }   // AI 구단 자체 보드 (scouting.js)
+function aiPickAt(i) { if (typeof dtAIBefore === 'function') dtAIBefore(i); if (typeof aiPass === 'function' && aiPass(i)) { draftSlotPass(i, false); d_adv(); return; } const p = (typeof aiDraftChoice === 'function' && G.draft.seq[i] !== G.user ? aiDraftChoice(i) : null) || G.draft.cls.find(x => !x.drafted); draftApply(i, p); if (typeof dtRightsAI === 'function') dtRightsAI(i, p); d_adv(); }   // AI 구단 자체 보드 (scouting.js)
 function d_adv() { G.draft.i++; }
 function draftEnd() { for (const p of G.draft.cls) if (!p.drafted) { p.team = null; p.udfa = G.year; if (G.user != null) p.slHold = true; G.fa.push(p); } }   // 미지명: 서머리그 전까지 AI 오프시즌 계약 보류 (summer.js)
 
@@ -231,11 +231,11 @@ function contractOptions(p, Y, t) {   // 실제 계약의 선수/팀 옵션 (opt
   if (typeof say === 'function' && (t === G.user || next >= 15)) say(msg, t === G.user ? 'hot' : '');
 }
 function offseasonRest() {
-  const Y = G.year; if (typeof deadRoll === 'function') deadRoll();
+  const Y = G.year; if (typeof stashSeason === 'function') stashSeason(Y); if (typeof deadRoll === 'function') deadRoll();
   for (const t in G.teams) for (const p of G.teams[t]) { p.lastUsg = p.usg; p.lastPpg = p.ppg; p.lastMpg = p.mpg; }
   for (const t in G.teams) { const R = G.teams[t];
     for (const p of R.slice()) {
-      grow(p, p.roleBoost || 0);
+      if (p.stashedY === Y) p.stashedY = null; else grow(p, p.roleBoost || 0);   /* 올해 스태시에서 합류한 선수는 해외 성장으로 이미 반영 */
       if (p.draftYear !== Y) { contractOptions(p, Y, +t); const sch = p.sched && Math.abs(p.sal - p.sched[0]) < 1e-6; p.years--;
         if (p.ext && p.years <= 0) { p.sal = p.ext.sal; p.years = p.ext.years; p.ext = null; p.sched = null; }
         else if (sch && p.years > 0 && p.sched.length > 1) { p.sched.shift(); p.sal = p.sched[0]; }   // 실제 계약: 확정 연봉표 그대로 (명목 $)
@@ -351,7 +351,7 @@ function playDay() {
   if (S.day === ALLSTAR_DAY && !S.allstar) pickAllstar();
   return true;
 }
-const findPlayer = id => { for (const t in G.teams) { const p = G.teams[t].find(x => x.id === id); if (p) return p; } if (G.tw) for (const t in G.tw) { const p = G.tw[t].find(x => x.id === id); if (p) return p; } if (G.e10) for (const t in G.e10) { const p = G.e10[t].find(x => x.id === id); if (p) return p; } return G.fa.find(x => x.id === id) || G.pending.find(x => x.id === id) || null; };
+const findPlayer = id => { for (const t in G.teams) { const p = G.teams[t].find(x => x.id === id); if (p) return p; } if (G.tw) for (const t in G.tw) { const p = G.tw[t].find(x => x.id === id); if (p) return p; } if (G.e10) for (const t in G.e10) { const p = G.e10[t].find(x => x.id === id); if (p) return p; } return G.fa.find(x => x.id === id) || G.pending.find(x => x.id === id) || (G.stash || []).find(x => x.id === id) || null; };
 function standings(c) { const S = G.S; return [...Array(30).keys()].filter(t => !c || conf(t) === c).sort((a, b) => S.rec[b][0] - S.rec[a][0] || S.rec[a][1] - S.rec[b][1]); }
 function doDeadline() {
   if (typeof aiDeadline === 'function' && G.picks) { G.S.deadlineDone = true; const n = aiDeadline(); say(`트레이드 데드라인 마감 — 성사 ${n}건`, 'trade'); G.flags.deadlinePassed = true; return; }

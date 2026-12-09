@@ -169,6 +169,7 @@ function dtRightsExec(A, B, pid, i, S, K) {
 }
 // AI↔AI: AI 지명 직후 (aiPickAt, d.i는 아직 i)
 function dtRightsAI(i, p) {
+  if (p.stashOf != null) return;
   const d = G.draft; if (G.user == null || G.phase !== 'draft' || !d || !d.salt || i < 8) return; const dt = ensureDT(), A = d.seq[i];
   if (A === me() || (dt.rt || 0) >= DT_MAX_RT || hrand('dtrt', d.salt, A, i) >= .07) return;
   for (const b of dtRightsBuyers(A, i, p).slice(0, 2)) {
@@ -178,7 +179,7 @@ function dtRightsAI(i, p) {
 }
 // AI→우리: 우리가 i번으로 p를 지명한 직후 (draftUserPick, d.i는 아직 i). 다음 지명 전까지 유효
 function dtRightsUser(i, p) {
-  const d = G.draft; if (!d || !d.salt || G.user == null) return; const dt = ensureDT(), offs = [];
+  if (p.stashOf != null) return; const d = G.draft; if (!d || !d.salt || G.user == null) return; const dt = ensureDT(), offs = [];
   for (const b of dtRightsBuyers(me(), i, p)) {
     if (hrand('dtrtcall', d.salt, b.B, i) >= (dtMode(b.B) === 'contend' ? .6 : .4)) continue;
     const pk = dtPackage(b.B, me(), i, b.j, dtV(i) * 1.02, dtRtMax(b.B, i, b.edge)); if (!pk) continue;

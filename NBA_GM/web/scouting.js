@@ -152,6 +152,7 @@ function aiDraftChoice(i) {
 function draftNote(e, p) {
   const d = G.draft, bb = d.cls.indexOf(p) + 1, w = d.why && d.why[p.id]; e.bb = bb; if (w) { e.why = w[0]; e.fit = w[1]; }
   if (typeof pressPick === 'function') pressPick(e, p);
+  if (typeof stashAtPick === 'function') stashAtPick(e, p);
   if (e.t === G.user || e.n > 30) return; const df = bb - e.n;
   if (df >= 6) say(`🔥 REACH? ${ABBR[e.t]} ${e.n}순위 ${p.name} (빅보드 ${bb}위)${e.why === '니즈 우선' ? ' — 니즈 픽' : ''}`, 'news');
   else if (df <= -6) say(`🚨 STEAL! ${ABBR[e.t]} ${e.n}순위 ${p.name} (빅보드 ${bb}위)`, 'hot');
