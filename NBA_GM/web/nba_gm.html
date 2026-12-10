@@ -767,6 +767,9 @@ function poRound(r) {   /* 이전 세이브(라운드 일괄 방식, mode 없음
   else { const [e, w] = P.fin, hi = S.rec[e][0] >= S.rec[w][0] ? e : w, lo = hi === e ? w : e; const f = series(hi, lo, 3); if (typeof poFinalsMVP === 'function') poFinalsMVP(P, f); delete f.agg; P.series.push({ round: 3, c: '-', ...f }); P.champ = f.w; }
   S.poOn = false; S.poAdj = null; RNG.s = s0; P.ran = r + 1;
 }
+function awardsLine(aw) {   /* 어워드 화면용 시즌 기록 한 줄(공개 박스 기록, 수상 시점 저장 — 새 시즌에 기록이 초기화돼도 남는다) */
+  const o = {}; for (const [k, id] of Object.entries(aw)) { const p = id && findPlayer(id), s = p && p.ss; if (s && s.g) o[k] = `${(s.pts / s.g).toFixed(1)}점 ${(s.reb / s.g).toFixed(1)}리바 ${(s.ast / s.g).toFixed(1)}어시 · ${s.g}경기`; } return o;
+}
 function awards() {
   const pl = allPlayers().filter(p => p.ss && p.ss.g >= 40), ppg = p => p.ss.pts / p.ss.g, S = G.S;
   const best = (arr, f) => arr.length ? arr.reduce((a, b) => f(a) >= f(b) ? a : b) : null;
@@ -962,7 +965,7 @@ function endReg() {
   const st = standings(conf(me())), rk = st.indexOf(me()) + 1; say(`정규시즌 종료 — 우리 팀 ${S.rec[me()][0]}승 ${S.rec[me()][1]}패 (컨퍼런스 ${rk}위)`, 'hot');
 }
 function finishSeasonIdle() {   // 무직(휴식) 시즌 말: 리그 기록·AI 정산·드래프트 준비만(우리 구단 평가 없음)
-  const S = G.S, po = G.po, aw = awards(); G.awardsLast = aw; if (typeof honorsSeason === 'function') honorsSeason(aw); G.champs.push({ y: seasonLabel(), t: po.champ });
+  const S = G.S, po = G.po, aw = awards(); G.awardsLast = aw; G.awardsLine = awardsLine(aw); if (typeof honorsSeason === 'function') honorsSeason(aw); G.champs.push({ y: seasonLabel(), t: po.champ });
   const wins = {}; for (let t = 0; t < 30; t++) wins[t] = S.rec[t][0]; G.labelsLast = labelsAndHist(wins); if (typeof finAIRest === 'function') finAIRest();
   say(`🏆 ${seasonLabel()} 우승: ${teamName(po.champ)}`, 'hot'); refineScout(G.scout, .6); draftSetup(G.scout); G.scout = null; G.phase = 'draft'; G.t = 0; if (typeof curPickSync === 'function') curPickSync(); if (typeof cmbEnsure === 'function') cmbEnsure(); if (typeof wkFlush === 'function') wkFlush();
   if (typeof careerSeasonEnd === 'function') careerSeasonEnd(null);
@@ -982,7 +985,7 @@ function finishSeason() {
   if (G.user == null) { finishSeasonIdle(); return; }
   const S = G.S, po = G.po, W = S.rec[me()][0], L = S.rec[me()][1];
   let round = -1, made = po.seeds.E.includes(me()) || po.seeds.W.includes(me()); if (made) { round = 0; for (const s of po.series) if (s.w === me()) round = Math.max(round, s.round + 1); }
-  const champ = po.champ === me(); const aw = awards(); G.awardsLast = aw; if (typeof honorsSeason === 'function') honorsSeason(aw);
+  const champ = po.champ === me(); const aw = awards(); G.awardsLast = aw; G.awardsLine = awardsLine(aw); if (typeof honorsSeason === 'function') honorsSeason(aw);
   const res = { year: G.year, t: me(), label: seasonLabel(), W, L, po: made, round, champ, champTeam: po.champ, goal: G.goal.txt, goalWins: G.goal.wins, aw };
   evalSeason(res); if (typeof ownerEval === 'function') ownerEval(res); if (typeof finClose === 'function') finClose(res); G.hist.push(res); G.champs.push({ y: seasonLabel(), t: po.champ });
   const wins = {}; for (let t = 0; t < 30; t++) wins[t] = S.rec[t][0];
@@ -7726,7 +7729,7 @@ function pageLeague() {
   else if (t === 'stats') b = G.S ? statsHtml() : '<div class="card muted">시즌 기록이 없습니다.</div>';
   else if (t === 'po') b = G.po ? `<div class="card"><h3>${seasonLabel()} 플레이오프</h3>${G.po.series.map((s, i) => [s, i]).filter(([s]) => poShownOK(s.round)).map(([s, i]) => `<div class="clk" data-a="series" data-v="${i}" style="padding:5px 0;${[s.w, s.l, s.a, s.b].includes(me()) ? 'color:var(--gold)' : ''}">${G.po.rounds[s.round]} · ${s.c !== '-' ? (s.c === 'E' ? '동부' : '서부') + ' · ' : ''}${s.live ? `<b>${TEAMS[s.a][1]}</b> ${s.wa}-${s.wb} <b>${TEAMS[s.b][1]}</b> <span class="small gold">진행 중</span>` : `<b>${TEAMS[s.w][1]}</b> def. ${TEAMS[s.l][1]} ${s.x}-${s.y}`}${typeof poTags === 'function' ? poTags(s).map(z => ` <span class="tag">${z}</span>`).join('') : ''} <span class="muted small">시리즈 ›</span></div>`).join('') || '<div class="scrow empty">진행하면 공개됩니다.</div>'}</div>` : '<div class="card muted">플레이오프 전입니다.</div>';
   else if (t === 'hist') b = `<div class="grid g2"><div class="card"><h3>우리 시즌 기록</h3><table><tr><th>시즌</th><th class="r">성적</th><th>결과</th><th>구단주 반응</th></tr>${G.hist.map(h => `<tr><td>${h.label}${h.t != null && h.t !== me() ? ` <span class="muted small">(${ABBR[h.t]})</span>` : ''}</td><td class="r">${h.W}-${h.L}</td><td>${h.champ ? '🏆 우승' : h.po ? ['1라운드', '2라운드', '컨퍼런스 파이널', '파이널'][Math.min(3, h.round)] + ' 탈락' : '플레이오프 실패'}</td><td class="${h.dOwner >= 2 ? 'good' : h.dOwner <= -2 ? 'bad' : 'muted'}">${dWords(h.dOwner)}</td></tr>`).join('') || '<tr><td class="muted">기록이 없습니다.</td></tr>'}</table></div>
-  <div class="card"><h3>역대 우승 · 어워드</h3>${G.champs.map(c => `<div>${c.y} <b>${TEAMS[c.t][1]}</b></div>`).join('') || '<div class="scrow empty">아직 없습니다.</div>'}${G.awardsLast ? '<h3 class="mt-14">직전 시즌 어워드</h3>' + Object.entries(G.awardsLast).map(([k, id]) => { const p = id && findPlayer(id); return p ? `<div>${k}: <b>${p.name}</b> <span class="dim">(${p.team != null ? ABBR[p.team] : 'FA'})</span></div>` : ''; }).join('') : ''}</div></div>`;
+  <div class="card"><h3>역대 우승 · 어워드</h3>${G.champs.map(c => `<div>${c.y} <b>${TEAMS[c.t][1]}</b></div>`).join('') || '<div class="scrow empty">아직 없습니다.</div>'}${G.awardsLast ? '<h3 class="mt-14">직전 시즌 어워드</h3>' + Object.entries(G.awardsLast).map(([k, id]) => { const p = id && findPlayer(id); return p ? `<div>${k}: <b>${p.name}</b> <span class="dim">(${p.team != null ? ABBR[p.team] : 'FA'})</span>${G.awardsLine && G.awardsLine[k] ? ` <span class="small muted">${G.awardsLine[k]}</span>` : ''}</div>` : ''; }).join('') : ''}</div></div>`;
   else if (t === 'draft') b = typeof dhPage === 'function' ? dhPage() : '';
   else if (t === 'rumor') b = typeof rumorPage === 'function' ? rumorPage() : '';
   else b = `<div class="card"><h3>뉴스 허브</h3><ul class="news">${G.news.slice(-80).reverse().map(n => `<li><span class="d">${n.d.slice(2)}</span><span class="${n.kind}">${esc(n.txt)}</span></li>`).join('')}</ul></div>`;

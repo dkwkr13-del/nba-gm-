@@ -487,6 +487,9 @@ function poRound(r) {   /* 이전 세이브(라운드 일괄 방식, mode 없음
   else { const [e, w] = P.fin, hi = S.rec[e][0] >= S.rec[w][0] ? e : w, lo = hi === e ? w : e; const f = series(hi, lo, 3); if (typeof poFinalsMVP === 'function') poFinalsMVP(P, f); delete f.agg; P.series.push({ round: 3, c: '-', ...f }); P.champ = f.w; }
   S.poOn = false; S.poAdj = null; RNG.s = s0; P.ran = r + 1;
 }
+function awardsLine(aw) {   /* 어워드 화면용 시즌 기록 한 줄(공개 박스 기록, 수상 시점 저장 — 새 시즌에 기록이 초기화돼도 남는다) */
+  const o = {}; for (const [k, id] of Object.entries(aw)) { const p = id && findPlayer(id), s = p && p.ss; if (s && s.g) o[k] = `${(s.pts / s.g).toFixed(1)}점 ${(s.reb / s.g).toFixed(1)}리바 ${(s.ast / s.g).toFixed(1)}어시 · ${s.g}경기`; } return o;
+}
 function awards() {
   const pl = allPlayers().filter(p => p.ss && p.ss.g >= 40), ppg = p => p.ss.pts / p.ss.g, S = G.S;
   const best = (arr, f) => arr.length ? arr.reduce((a, b) => f(a) >= f(b) ? a : b) : null;
