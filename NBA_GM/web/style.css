@@ -207,3 +207,14 @@ select,input[type=text],input[type=number]{max-width:100%}select[data-a=tteam]{w
 .fileinp{min-height:36px;max-width:100%;font-size:var(--fs-sm)}
 .fw-n{font-weight:400}
 .rlstrip{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}.rlg{min-width:104px;flex:1;border:1px solid var(--line,#2a3140);border-radius:8px;padding:6px 8px;background:rgba(255,255,255,.02)}.rlg.b2b{border-color:#7a3d22}.rlbtn{gap:4px}
+/* 홈 오늘의 브리핑 (brief.js) */
+.brief .bgrid{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:var(--gap,12px);align-items:start}
+.brief .bcol{min-width:0}.brief .bh{font-size:var(--fs-sm);color:var(--tx2);font-weight:600;margin:2px 0 6px;display:flex;align-items:center;gap:6px;justify-content:space-between}
+.brief .bc{background:var(--acc);color:#fff;border-radius:999px;padding:0 7px;font-size:11px;font-weight:700;margin-left:4px}
+.brief .bi{display:flex;gap:8px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-left:3px solid var(--line);border-radius:8px;padding:7px 9px;margin-bottom:6px;background:var(--ov1)}
+.brief .bi.bad{border-left-color:var(--red)}.brief .bi.gold{border-left-color:var(--gold)}.brief .bi.ok{border-left-color:var(--green2)}
+.brief .bt{display:flex;flex-direction:column;gap:1px;min-width:0}.brief .bt b{font-weight:600;overflow-wrap:anywhere}.brief .bt .small{overflow-wrap:anywhere}
+.brief .bn{padding:4px 2px;border-bottom:1px solid var(--line2);cursor:pointer;overflow-wrap:anywhere}.brief .bn:hover{background:var(--ov1)}
+.brief .kv .nb{font-weight:500;text-align:right;overflow-wrap:anywhere}
+@media(max-width:1000px){.brief .bgrid{grid-template-columns:1fr 1fr}.brief .bcol:first-child{grid-column:1/-1}}
+@media(max-width:700px){.brief .bgrid{grid-template-columns:1fr}.brief .bi .btn{flex:none}.brief .bt{flex:1}}

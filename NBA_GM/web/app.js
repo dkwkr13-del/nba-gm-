@@ -54,7 +54,7 @@ function pageHome() {
   const confStand = G.phase === 'reg' || G.phase === 'po' ? standings(conf(me())) : null;
   const myTop = G.teams[me()].slice().sort((a, b) => (b.ss ? b.ss.pts / b.ss.g : 0) - (a.ss ? a.ss.pts / a.ss.g : 0) || b.est - a.est).slice(0, 4);
   const inj = G.S ? G.teams[me()].filter(p => S.inj[p.id]).length : 0;
-  return `<div class="grid g3">
+  return `<div class="grid g3">${typeof briefCard === 'function' ? briefCard() : ''}
   <div class="card hl"><h3>이번 시즌 할 일 <span class="r">${phaseName()}</span></h3><ul class="todo">${todo.map(t => `<li class="${t.ok ? 'ok' : ''}"><span class="ck">${t.ok ? '✓' : ''}</span><div><b>${t.t}</b><span class="small muted">${t.s}</span></div>${t.go && !t.ok ? `<button class="btn s" data-a="go" data-v="${t.go}" data-s="${t.sub || ''}">하기</button>` : ''}</li>`).join('')}</ul>
    <div class="small muted mt-10">쉬운 진행 <b>${G.easy ? '켜짐' : '꺼짐'}</b> · 일상 결정은 ${G.easy ? '비서가 맡습니다' : '직접 처리합니다'} <button class="btn s ml-6" data-a="toggleeasy">${G.easy ? '끄기' : '켜기'}</button></div></div>
   ${nx}
@@ -878,6 +878,8 @@ document.addEventListener('click', async e => {
     case 'ibbulk': UI.modal = { t: 'bulk' }; render(); break;
     case 'bulkgo': { const n = bulkDefault(); UI.modal = null; autosaveDue = true; toast(`일상 결정 ${n}건을 기본안으로 처리했습니다.`); break; }
     case 'digestx': UI.digest = null; render(); break;
+    case 'bmsg': { const m = G.inbox.find(x => x.id === +v); UI.ibx = { f: 'all', cat: '', q: '' }; if (m) UI.msgSel = m.id; go('inbox'); break; }
+    case 'bnews': UI.ibx = { f: 'all', cat: 'league', q: '' }; go('inbox'); break;
     case 'digestgo': { const f = UI.digest && UI.digest.first; if (f) UI.msgSel = f; go('inbox'); break; }
     case 'decide': { const m = G.inbox.find(x => x.id === +v); const key = k === '__sec' ? m.def : k;
       if (key === 'negotiate' || key === 'talk') { startTalk(m); break; } if (key === 'do' && m.type === 'interview') { UI.modal = { t: 'int', m, q: 0, effs: [] }; render(); break; }
