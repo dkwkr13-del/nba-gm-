@@ -290,6 +290,7 @@ export interface InboxMessage {
   quickLinkTab?: string;
   quickLinkLabel?: string;
   applyRecommendedTactics?: TeamTactics;
+  tradeOffer?: IncomingTradeOffer;
 }
 
 export interface TradePlayerTransfer {
@@ -310,6 +311,19 @@ export interface MultiTeamTradeProposal {
   teamIds: string[]; // 2 or 3 distinct team IDs
   playerTransfers: TradePlayerTransfer[];
   pickTransfers: TradePickTransfer[];
+}
+
+export interface IncomingTradeOffer {
+  id: string;
+  inboxMessageId: string;
+  proposingTeamId: string;
+  proposingTeamAbbr: string;
+  proposingGmName: string;
+  date: string;
+  expiresDate: string;
+  reason: string;
+  proposal: MultiTeamTradeProposal;
+  status: 'pending' | 'accepted' | 'rejected' | 'countered' | 'expired';
 }
 
 export interface LeagueTradeTeamSummary {
@@ -460,6 +474,7 @@ export interface PersistedGameSnapshot {
     inbox?: InboxMessage[];
     prepReviewed?: boolean;
     leagueTrades?: LeagueTradeRecord[];
+    userTradeBlockIds?: string[];
     currentAwards?: SeasonAwards | null;
     seasonHistory?: SeasonHistoryRecord[];
     careerStats?: Record<string, PlayerCareerStats>;

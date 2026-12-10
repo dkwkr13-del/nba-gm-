@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import rawLeagueData from '../data/leagueData.json';
-import { simulateAiTradesForWindow } from '../engine/aiTradeEngine';
+import {
+  generateIncomingOffersForUser,
+  maybeGeneratePeriodicIncomingOffer,
+  simulateAiTradesForWindow,
+} from '../engine/aiTradeEngine';
 import {
   buildAwardsInboxMessage,
   computeLeagueStatLeaders,
@@ -25,7 +29,7 @@ import {
 } from '../engine/offseasonEngine';
 import { advancePlayoffRound, initializePlayoffs, sortConferenceStandings } from '../engine/playoffs';
 import { generateSeasonSchedule } from '../engine/schedule';
-import { applyMultiTeamTrade } from '../engine/tradeEngine';
+import { applyMultiTeamTrade, validateMultiTeamTradeCBA } from '../engine/tradeEngine';
 import type {
   ActivityLog,
   CBAConfig,
@@ -34,6 +38,7 @@ import type {
   GameResult,
   HallOfFameInductee,
   InboxMessage,
+  IncomingTradeOffer,
   LeagueDataFile,
   LeagueTradeRecord,
   MultiTeamTradeProposal,
@@ -114,6 +119,8 @@ interface GameStore {
   selectedMessageId: string | null;
   prepReviewed: boolean;
   leagueTrades: LeagueTradeRecord[];
+  userTradeBlockIds: string[];
+  counterOfferDraft: IncomingTradeOffer | null;
   currentAwards: SeasonAwards | null;
   seasonHistory: SeasonHistoryRecord[];
   careerStats: Record<string, PlayerCareerStats>;
@@ -142,6 +149,14 @@ interface GameStore {
   resolveInboxAction: (messageId: string, choice: NarrativeChoice) => Promise<void>;
   applyInboxTactics: (messageId: string, tactics: TeamTactics) => Promise<void>;
   runAutoSeasonPrep: () => Promise<void>;
+
+  // Incoming Trade Offers & User Trade Block
+  toggleUserTradeBlock: (playerId: string) => Promise<void>;
+  shopPlayerForOffers: (playerId: string) => Promise<void>;
+  acceptIncomingTradeOffer: (messageId: string) => Promise<void>;
+  rejectIncomingTradeOffer: (messageId: string) => Promise<void>;
+  openCounterOfferInMachine: (messageId: string) => void;
+  clearCounterOfferDraft: () => void;
 
   signFreeAgent: (faId: string, salary: number, contractLabel: string, isTwoWay: boolean) => Promise<void>;
   waivePlayer: (playerId: string) => Promise<void>;
@@ -183,7 +198,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
     userTeamName: team.name,
     teamRecord: `${team.wins}승 ${team.losses}패`,
     payroll: team.payroll,
-    version: '1.5.0',
+    version: '1.6.0',
   };
   return {
     meta,
@@ -202,6 +217,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       inbox: state.inbox.slice(0, 80),
       prepReviewed: state.prepReviewed,
       leagueTrades: state.leagueTrades.slice(0, 120),
+      userTradeBlockIds: state.userTradeBlockIds,
       currentAwards: state.currentAwards,
       seasonHistory: state.seasonHistory,
       careerStats: state.careerStats,
@@ -449,6 +465,47 @@ function runSimulationUntil(state: GameStore, targetDate: string) {
     }
   }
 
+  // Expire stale incoming trade offers from prior inbox
+  const updatedPrevInbox = state.inbox.map((m) => {
+    if (m.tradeOffer && m.tradeOffer.status === 'pending' && targetDate > m.tradeOffer.expiresDate) {
+      return {
+        ...m,
+        requiresAction: false,
+        resolvedChoiceLabel: '기한 만료',
+        tradeOffer: { ...m.tradeOffer, status: 'expired' as const },
+      };
+    }
+    return m;
+  });
+
+  // Periodic AI incoming trade offer to user team
+  const existingPendingOffers = updatedPrevInbox
+    .map((m) => m.tradeOffer)
+    .filter((o): o is IncomingTradeOffer => Boolean(o && o.status === 'pending'));
+
+  const incomingOfferRes = maybeGeneratePeriodicIncomingOffer({
+    teams: finalTeams,
+    userTeamId: state.userTeamId,
+    userTradeBlockIds: state.userTradeBlockIds,
+    cba: state.cba,
+    prevDate: state.currentDate,
+    nextDate: targetDate,
+    seasonStartYear: state.seasonStartYear,
+    existingPendingOffers,
+  });
+
+  if (incomingOfferRes.messages.length > 0) {
+    newInbox.unshift(...incomingOfferRes.messages);
+    for (const off of incomingOfferRes.offers) {
+      newLogs.unshift({
+        id: `log-offer-${off.id}`,
+        date: off.date,
+        type: 'trade',
+        message: `[트레이드 오퍼 도착] ${off.proposingTeamAbbr} GM ${off.proposingGmName} — ${off.reason}`,
+      });
+    }
+  }
+
   let nextAwards = state.currentAwards;
   if (allRegPlayed && !nextAwards) {
     nextAwards = computeSeasonAwards(finalTeams, nextStats, state.season, state.seasonStartYear);
@@ -468,7 +525,7 @@ function runSimulationUntil(state: GameStore, targetDate: string) {
     schedule: nextSchedule,
     playerStats: nextStats,
     recentResults: [...newResults, ...state.recentResults].slice(0, 140),
-    inbox: [...newInbox, ...state.inbox].slice(0, 80),
+    inbox: [...newInbox, ...updatedPrevInbox].slice(0, 80),
     leagueTrades: [...aiTradeRes.trades, ...state.leagueTrades].slice(0, 120),
     currentAwards: nextAwards,
     logs: [...newLogs, ...state.logs].slice(0, 200),
@@ -478,6 +535,7 @@ function runSimulationUntil(state: GameStore, targetDate: string) {
     gamesSimulated: newResults.length,
     newInboxCount: newInbox.length,
     aiTradeCount: aiTradeRes.trades.length,
+    incomingOfferCount: incomingOfferRes.offers.length,
   };
 }
 
@@ -549,6 +607,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   selectedMessageId: null,
   prepReviewed: false,
   leagueTrades: [],
+  userTradeBlockIds: [],
+  counterOfferDraft: null,
   currentAwards: null,
   seasonHistory: [],
   careerStats: {},
@@ -604,6 +664,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       selectedMessageId: initInbox[0]?.id ?? null,
       prepReviewed: false,
       leagueTrades: [],
+      userTradeBlockIds: [],
+      counterOfferDraft: null,
       currentAwards: null,
       seasonHistory: [],
       careerStats: {},
@@ -619,7 +681,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   returnToTeamSelect: () => {
-    set({ userTeamId: null, selectedPlayerId: null, profilePlayerId: null, activeBoxScore: null, activeEvent: null });
+    set({
+      userTeamId: null,
+      selectedPlayerId: null,
+      profilePlayerId: null,
+      counterOfferDraft: null,
+      activeBoxScore: null,
+      activeEvent: null,
+    });
   },
 
   setActiveTab: (tab) => set({ activeTab: tab }),
@@ -880,12 +949,224 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({
       teams: nextTeams,
       freeAgents: [returnedFA, ...state.freeAgents],
+      userTradeBlockIds: state.userTradeBlockIds.filter((id) => id !== playerId),
       logs: [log, ...state.logs],
       selectedPlayerId: state.selectedPlayerId === playerId ? null : state.selectedPlayerId,
       toast: { message: `${player.name} 웨이브 완료`, tone: 'info' },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
+
+  toggleUserTradeBlock: async (playerId) => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const team = state.teams.find((t) => t.id === state.userTeamId);
+    const player = team?.players.find((p) => p.id === playerId);
+    if (!player) return;
+    if (player.isTwoWay) {
+      set({ toast: { message: '투웨이(TW) 선수는 트레이드 블록에 등록할 수 없습니다.', tone: 'error' } });
+      return;
+    }
+
+    const exists = state.userTradeBlockIds.includes(playerId);
+    const nextIds = exists
+      ? state.userTradeBlockIds.filter((id) => id !== playerId)
+      : [...state.userTradeBlockIds, playerId];
+
+    set({
+      userTradeBlockIds: nextIds,
+      toast: {
+        message: exists
+          ? `${player.name} 선수를 트레이드 블록에서 내렸습니다.`
+          : `${player.name} 선수를 트레이드 블록에 등록했습니다! AI 단장들이 오퍼를 보낼 수 있습니다.`,
+        tone: exists ? 'info' : 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  shopPlayerForOffers: async (playerId) => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const team = state.teams.find((t) => t.id === state.userTeamId);
+    const player = team?.players.find((p) => p.id === playerId);
+    if (!player) return;
+
+    const nextBlock = state.userTradeBlockIds.includes(playerId)
+      ? state.userTradeBlockIds
+      : [...state.userTradeBlockIds, playerId];
+
+    const pendingTeams = new Set(
+      state.inbox
+        .map((m) => m.tradeOffer)
+        .filter((o): o is IncomingTradeOffer => Boolean(o && o.status === 'pending'))
+        .map((o) => o.proposingTeamId)
+    );
+
+    const res = generateIncomingOffersForUser({
+      teams: state.teams,
+      userTeamId: state.userTeamId,
+      userTradeBlockIds: nextBlock,
+      cba: state.cba,
+      currentDate: state.currentDate,
+      seasonStartYear: state.seasonStartYear,
+      focusPlayerId: playerId,
+      excludeTeamIds: pendingTeams,
+      maxOffers: 2,
+    });
+
+    if (res.messages.length === 0) {
+      set({
+        userTradeBlockIds: nextBlock,
+        toast: {
+          message: `현재 CBA·연봉 조건에 맞는 ${player.name} 즉시 영입 오퍼를 제시할 AI 구단이 없습니다. (트레이드 블록 등록 완료)`,
+          tone: 'info',
+        },
+      });
+      await get().saveToSlot(0, '자동 저장 (AUTO)');
+      return;
+    }
+
+    const newLogs: ActivityLog[] = res.offers.map((off) => ({
+      id: `log-shop-${off.id}`,
+      date: state.currentDate,
+      type: 'trade',
+      message: `[트레이드 오퍼 도착] ${off.proposingTeamAbbr} GM ${off.proposingGmName} — ${player.name} 영입 공식 제안`,
+    }));
+
+    set({
+      userTradeBlockIds: nextBlock,
+      inbox: [...res.messages, ...state.inbox].slice(0, 80),
+      selectedMessageId: res.messages[0].id,
+      activeTab: 'inbox',
+      logs: [...newLogs, ...state.logs].slice(0, 200),
+      toast: {
+        message: `📩 ${player.name} 영입 오퍼 ${res.messages.length}건이 소식함에 도착했습니다!`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  acceptIncomingTradeOffer: async (messageId) => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const msg = state.inbox.find((m) => m.id === messageId);
+    const offer = msg?.tradeOffer;
+    if (!msg || !offer || offer.status !== 'pending') return;
+
+    // Re-validate against live teams & CBA
+    const teamsMap = new Map(state.teams.map((t) => [t.id, t]));
+    const check = validateMultiTeamTradeCBA(teamsMap, offer.proposal, state.cba, state.currentDate, state.seasonStartYear);
+    if (!check.valid || state.currentDate > offer.expiresDate) {
+      const nextInbox = state.inbox.map((m) =>
+        m.id === messageId && m.tradeOffer
+          ? {
+              ...m,
+              read: true,
+              requiresAction: false,
+              resolvedChoiceLabel: '기한 만료 / 로스터 변동으로 무효',
+              tradeOffer: { ...m.tradeOffer, status: 'expired' as const },
+            }
+          : m
+      );
+      set({
+        inbox: nextInbox,
+        toast: {
+          message: `이 제안은 유효 기간이 지났거나 로스터·CBA 변동으로 실행할 수 없습니다: ${check.reasons[0] ?? '만료됨'}`,
+          tone: 'error',
+        },
+      });
+      await get().saveToSlot(0, '자동 저장 (AUTO)');
+      return;
+    }
+
+    const { teams: nextTeams, record } = applyMultiTeamTrade(
+      state.teams,
+      offer.proposal,
+      state.currentDate,
+      state.season,
+      false
+    );
+
+    const movedUserIds = new Set(
+      offer.proposal.playerTransfers.filter((tr) => tr.fromTeamId === state.userTeamId).map((tr) => tr.playerId)
+    );
+
+    const nextInbox = state.inbox.map((m) =>
+      m.id === messageId && m.tradeOffer
+        ? {
+            ...m,
+            read: true,
+            requiresAction: false,
+            resolvedChoiceLabel: `오퍼 수락 완료 (${offer.proposingTeamAbbr} ↔ ${state.userTeamId})`,
+            tradeOffer: { ...m.tradeOffer, status: 'accepted' as const },
+          }
+        : m
+    );
+
+    const log: ActivityLog = {
+      id: `log-accept-offer-${Date.now()}`,
+      date: state.currentDate,
+      type: 'trade',
+      message: `[오퍼 수락 성사] ${record.headline}`,
+    };
+
+    set({
+      teams: nextTeams,
+      leagueTrades: [record, ...state.leagueTrades].slice(0, 120),
+      userTradeBlockIds: state.userTradeBlockIds.filter((id) => !movedUserIds.has(id)),
+      counterOfferDraft: state.counterOfferDraft?.inboxMessageId === messageId ? null : state.counterOfferDraft,
+      inbox: nextInbox,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: { message: `${offer.proposingTeamAbbr} 트레이드 오퍼 수락 완료!`, tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  rejectIncomingTradeOffer: async (messageId) => {
+    const state = get();
+    const msg = state.inbox.find((m) => m.id === messageId);
+    const offer = msg?.tradeOffer;
+    if (!msg || !offer || offer.status !== 'pending') return;
+
+    const nextInbox = state.inbox.map((m) =>
+      m.id === messageId && m.tradeOffer
+        ? {
+            ...m,
+            read: true,
+            requiresAction: false,
+            resolvedChoiceLabel: '제안 거절',
+            tradeOffer: { ...m.tradeOffer, status: 'rejected' as const },
+          }
+        : m
+    );
+
+    set({
+      inbox: nextInbox,
+      counterOfferDraft: state.counterOfferDraft?.inboxMessageId === messageId ? null : state.counterOfferDraft,
+      toast: { message: `${offer.proposingTeamAbbr}의 트레이드 제안을 정중히 거절했습니다.`, tone: 'info' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  openCounterOfferInMachine: (messageId) => {
+    const state = get();
+    const msg = state.inbox.find((m) => m.id === messageId);
+    const offer = msg?.tradeOffer;
+    if (!msg || !offer) return;
+    set({
+      inbox: state.inbox.map((m) => (m.id === messageId ? { ...m, read: true } : m)),
+      counterOfferDraft: offer,
+      activeTab: 'trade',
+      toast: {
+        message: `${offer.proposingTeamAbbr} 오퍼를 트레이드 머신에 불러왔습니다. 선수·픽을 수정해 역제안하세요!`,
+        tone: 'info',
+      },
+    });
+  },
+
+  clearCounterOfferDraft: () => set({ counterOfferDraft: null }),
 
   executeMultiTeamTrade: async (proposal) => {
     const state = get();
@@ -897,6 +1178,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       state.currentDate,
       state.season,
       false
+    );
+
+    const movedUserIds = new Set(
+      proposal.playerTransfers.filter((tr) => tr.fromTeamId === state.userTeamId).map((tr) => tr.playerId)
     );
 
     const bodyLines = record.summary.map((s) => {
@@ -930,13 +1215,35 @@ export const useGameStore = create<GameStore>((set, get) => ({
       quickLinkLabel: '라인업 조정하기',
     };
 
+    // If executed as a Counter Offer to an existing Inbox offer, resolve that Inbox item
+    const draftMsgId = state.counterOfferDraft?.inboxMessageId;
+    const baseInbox = draftMsgId
+      ? state.inbox.map((m) =>
+          m.id === draftMsgId && m.tradeOffer
+            ? {
+                ...m,
+                read: true,
+                requiresAction: false,
+                resolvedChoiceLabel: '역제안 수정 후 최종 성사!',
+                tradeOffer: { ...m.tradeOffer, status: 'countered' as const },
+              }
+            : m
+        )
+      : state.inbox;
+
     set({
       teams: nextTeams,
       leagueTrades: [record, ...state.leagueTrades].slice(0, 120),
-      inbox: [tradeMail, ...state.inbox].slice(0, 80),
+      userTradeBlockIds: state.userTradeBlockIds.filter((id) => !movedUserIds.has(id)),
+      counterOfferDraft: null,
+      inbox: [tradeMail, ...baseInbox].slice(0, 80),
       logs: [log, ...state.logs].slice(0, 200),
       toast: {
-        message: record.isMultiTeam ? `3팀 다자간 트레이드 성사!` : `${record.teams.join(' ↔ ')} 트레이드 성사!`,
+        message: draftMsgId
+          ? `역제안 수정 협상 성사! (${record.teams.join(' ↔ ')})`
+          : record.isMultiTeam
+            ? `3팀 다자간 트레이드 성사!`
+            : `${record.teams.join(' ↔ ')} 트레이드 성사!`,
         tone: 'success',
       },
     });
@@ -1033,12 +1340,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
       logs: sim.logs,
       toast: {
         message:
-          sim.aiTradeCount > 0
-            ? `${targetDate} (+${days}일 · 🔥 리그 AI 트레이드 ${sim.aiTradeCount}건 발생! 소식함 확인)`
-            : sim.newInboxCount > 0
-              ? `${targetDate} (+${days}일 · 새 소식 ${sim.newInboxCount}통 도착!)`
-              : `${targetDate} (+${days}일 · 내 팀 ${sim.gamesSimulated}경기 진행)`,
-        tone: sim.aiTradeCount > 0 ? 'success' : 'info',
+          sim.incomingOfferCount > 0
+            ? `${targetDate} (+${days}일 · 📩 AI 단장 트레이드 오퍼 ${sim.incomingOfferCount}건 도착! 소식함 확인)`
+            : sim.aiTradeCount > 0
+              ? `${targetDate} (+${days}일 · 🔥 리그 AI 트레이드 ${sim.aiTradeCount}건 발생! 소식함 확인)`
+              : sim.newInboxCount > 0
+                ? `${targetDate} (+${days}일 · 새 소식 ${sim.newInboxCount}통 도착!)`
+                : `${targetDate} (+${days}일 · 내 팀 ${sim.gamesSimulated}경기 진행)`,
+        tone: sim.incomingOfferCount > 0 || sim.aiTradeCount > 0 ? 'success' : 'info',
       },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
@@ -1377,6 +1686,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       offseason: null,
       upcomingDraftClass: nextDraftClass,
       activeEvent: null,
+      userTradeBlockIds: [],
+      counterOfferDraft: null,
       currentAwards: null,
       careerStats: hofRes.careerStats,
       hallOfFame: nextHallOfFame,
@@ -1453,12 +1764,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
         selectedMessageId: restoredInbox[0]?.id ?? null,
         prepReviewed: snap.state.prepReviewed ?? false,
         leagueTrades: snap.state.leagueTrades ?? [],
+        userTradeBlockIds: snap.state.userTradeBlockIds ?? [],
+        counterOfferDraft: null,
         currentAwards: snap.state.currentAwards ?? null,
         seasonHistory: snap.state.seasonHistory ?? [],
         careerStats: snap.state.careerStats ?? {},
         hallOfFame: snap.state.hallOfFame ?? [],
         activeTab: 'home',
         selectedPlayerId: null,
+        profilePlayerId: null,
         activeBoxScore: null,
         toast: { message: `슬롯 ${slotId} 불러오기 완료 (${snap.meta.userTeamName})`, tone: 'success' },
       });

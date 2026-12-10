@@ -7,6 +7,7 @@ import {
   Flame,
   History,
   RotateCcw,
+  Send,
   Store,
   Users,
   X,
@@ -25,7 +26,7 @@ import {
   validateMultiTeamTradeCBA,
 } from '../engine/tradeEngine';
 import { useGameStore } from '../store/gameStore';
-import type { MultiTeamTradeProposal, Team } from '../types/game';
+import type { IncomingTradeOffer, MultiTeamTradeProposal, Team } from '../types/game';
 import { formatMillions, formatMoney, getCapTier, getOvrTier } from '../utils/format';
 
 type TradeSubTab = 'machine' | 'block' | 'history';
@@ -37,22 +38,69 @@ function stanceMeta(stance: LiveTradeStance): { label: string; badgeClass: strin
   return { label: 'Watcher (관망)', badgeClass: 'badge-amber' };
 }
 
+function buildRoutesFromDraft(draft: IncomingTradeOffer | null): {
+  playerDest: Record<string, string>;
+  pickDest: Record<string, string>;
+} {
+  if (!draft) return { playerDest: {}, pickDest: {} };
+  const playerDest: Record<string, string> = {};
+  for (const tr of draft.proposal.playerTransfers) {
+    playerDest[tr.playerId] = tr.toTeamId;
+  }
+  const pickDest: Record<string, string> = {};
+  for (const pk of draft.proposal.pickTransfers) {
+    pickDest[`${pk.fromTeamId}-${pk.year}-${pk.round}`] = pk.toTeamId;
+  }
+  return { playerDest, pickDest };
+}
+
 export function TradeTab() {
-  const { teams, userTeamId, cba, currentDate, seasonStartYear, leagueTrades, executeMultiTeamTrade, openPlayerProfile } = useGameStore();
+  const {
+    teams,
+    userTeamId,
+    cba,
+    currentDate,
+    seasonStartYear,
+    leagueTrades,
+    userTradeBlockIds,
+    counterOfferDraft,
+    executeMultiTeamTrade,
+    toggleUserTradeBlock,
+    shopPlayerForOffers,
+    clearCounterOfferDraft,
+    openPlayerProfile,
+  } = useGameStore();
   const userTeam = teams.find((t) => t.id === userTeamId);
   const otherTeams = useMemo(() => teams.filter((t) => t.id !== userTeamId), [teams, userTeamId]);
 
+  const initialRoutes = buildRoutesFromDraft(counterOfferDraft);
   const [subTab, setSubTab] = useState<TradeSubTab>('machine');
-  const [tradeMode, setTradeMode] = useState<TradeMode>('2team');
-  const [partnerBId, setPartnerBId] = useState<string>(otherTeams[0]?.id ?? '');
+  const [tradeMode, setTradeMode] = useState<TradeMode>(
+    counterOfferDraft?.proposal.teamIds.length === 3 ? '3team' : '2team'
+  );
+  const [partnerBId, setPartnerBId] = useState<string>(
+    counterOfferDraft?.proposingTeamId ?? otherTeams[0]?.id ?? ''
+  );
   const [partnerCId, setPartnerCId] = useState<string>(otherTeams[1]?.id ?? '');
 
   // Routing maps:
   // playerDest[playerId] = destination teamId
   // pickDest["${fromTeamId}-${year}-${round}"] = destination teamId
-  const [playerDest, setPlayerDest] = useState<Record<string, string>>({});
-  const [pickDest, setPickDest] = useState<Record<string, string>>({});
+  const [playerDest, setPlayerDest] = useState<Record<string, string>>(initialRoutes.playerDest);
+  const [pickDest, setPickDest] = useState<Record<string, string>>(initialRoutes.pickDest);
   const [lastResponses, setLastResponses] = useState<TeamTradeAIEval[] | null>(null);
+  const [appliedDraftId, setAppliedDraftId] = useState<string | null>(counterOfferDraft?.id ?? null);
+
+  if (counterOfferDraft && counterOfferDraft.id !== appliedDraftId) {
+    const routes = buildRoutesFromDraft(counterOfferDraft);
+    setAppliedDraftId(counterOfferDraft.id);
+    setSubTab('machine');
+    setTradeMode(counterOfferDraft.proposal.teamIds.length === 3 ? '3team' : '2team');
+    setPartnerBId(counterOfferDraft.proposingTeamId);
+    setPlayerDest(routes.playerDest);
+    setPickDest(routes.pickDest);
+    setLastResponses(null);
+  }
 
   // Filters for Trade Block & History
   const [blockFilter, setBlockFilter] = useState<'all' | 'Seller' | 'Watcher' | 'expiring'>('all');
@@ -359,6 +407,30 @@ export function TradeTab() {
       {/* ======================== SUB-TAB 1: 2-TEAM / 3-TEAM MACHINE ======================== */}
       {subTab === 'machine' && (
         <>
+          {counterOfferDraft && (
+            <div className="urgent-bar" role="status">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, flexWrap: 'wrap' }}>
+                <span className="badge badge-amber">역제안 협상 중 (COUNTER OFFER)</span>
+                <span style={{ fontSize: 12.5 }}>
+                  <strong>
+                    {counterOfferDraft.proposingTeamAbbr} GM {counterOfferDraft.proposingGmName}
+                  </strong>
+                  의 제안을 불러왔습니다. 선수나 드래프트 픽을 추가·변경한 뒤 제안하면 역제안 협상이 완료됩니다.
+                </span>
+              </div>
+              <button
+                className="btn btn-sm"
+                onClick={() => {
+                  clearCounterOfferDraft();
+                  clearSelections();
+                }}
+              >
+                <X size={12} />
+                역제안 취소
+              </button>
+            </div>
+          )}
+
           <div className="panel">
             <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -824,6 +896,64 @@ export function TradeTab() {
       {/* ======================== SUB-TAB 2: BUYERS / SELLERS & TRADE BLOCK ======================== */}
       {subTab === 'block' && (
         <>
+          {/* User's Own Trade Block Management & Instant Offer Shopping */}
+          <div className="panel">
+            <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <h3 className="panel-title">
+                <Send size={16} color="#38bdf8" />
+                내 팀 트레이드 블록 관리 ({userTeam.abbr} · {userTradeBlockIds.length}명 등록 중)
+              </h3>
+              <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                등록한 선수는 시즌 진행 중 AI 단장들이 소식함으로 영입 오퍼를 보내며, [오퍼 탐색]으로 즉시 제안을 받을 수 있습니다.
+              </span>
+            </div>
+            <div className="panel-body" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {[...userTeam.players]
+                .filter((p) => !p.isTwoWay)
+                .sort((a, b) => Number(userTradeBlockIds.includes(b.id)) - Number(userTradeBlockIds.includes(a.id)) || b.ovr - a.ovr)
+                .map((p) => {
+                  const onBlock = userTradeBlockIds.includes(p.id);
+                  return (
+                    <div
+                      key={p.id}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '6px 9px',
+                        borderRadius: 'var(--radius-sm)',
+                        background: onBlock ? 'rgba(56, 189, 248, 0.12)' : 'var(--bg-elevated)',
+                        border: `1px solid ${onBlock ? 'rgba(56, 189, 248, 0.45)' : 'var(--border-subtle)'}`,
+                        fontSize: 12,
+                      }}
+                    >
+                      <button className="player-link" style={{ fontSize: 12 }} onClick={() => openPlayerProfile(p.id)}>
+                        {p.name}
+                      </button>
+                      <span className={`ovr-pill ovr-${getOvrTier(p.ovr)}`} style={{ height: 20, fontSize: 11 }}>
+                        {p.ovr}
+                      </span>
+                      <button
+                        className={`dest-pill ${onBlock ? 'active' : ''}`}
+                        onClick={() => toggleUserTradeBlock(p.id)}
+                        title={onBlock ? '트레이드 블록 해제' : '트레이드 블록 등록'}
+                      >
+                        {onBlock ? '등록됨' : '+블록'}
+                      </button>
+                      <button
+                        className="dest-pill"
+                        style={{ borderColor: 'rgba(56, 189, 248, 0.5)', color: '#38bdf8' }}
+                        onClick={() => shopPlayerForOffers(p.id)}
+                        title={`${p.name} 영입 오퍼를 AI 구단들에게 즉시 요청`}
+                      >
+                        오퍼 탐색
+                      </button>
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+
           <div className="market-stance-grid">
             {[
               { title: 'Buyers · 우승 도전 매수세', teams: buyers, tone: '#4ade80', badge: 'badge-green' },

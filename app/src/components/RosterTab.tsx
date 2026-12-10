@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Activity, AlertTriangle, ArrowUpDown, Award, UserMinus } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowUpDown, Award, Send, Store, UserMinus } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import type { Player } from '../types/game';
 import { formatMoney, getOvrTier } from '../utils/format';
@@ -16,7 +16,17 @@ const RATING_LABELS: { key: keyof Player['ratings']; label: string; color: strin
 ];
 
 export function RosterTab() {
-  const { teams, userTeamId, selectedPlayerId, setSelectedPlayerId, openPlayerProfile, waivePlayer } = useGameStore();
+  const {
+    teams,
+    userTeamId,
+    selectedPlayerId,
+    setSelectedPlayerId,
+    openPlayerProfile,
+    userTradeBlockIds,
+    toggleUserTradeBlock,
+    shopPlayerForOffers,
+    waivePlayer,
+  } = useGameStore();
   const [sortBy, setSortBy] = useState<SortKey>('salary');
   const team = teams.find((t) => t.id === userTeamId);
 
@@ -135,6 +145,12 @@ export function RosterTab() {
                       <td style={{ color: 'var(--text-secondary)', fontSize: 12 }}>{p.contract}</td>
                       <td>
                         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                          {userTradeBlockIds.includes(p.id) && (
+                            <span className="badge badge-sky">
+                              <Store size={10} />
+                              BLOCK
+                            </span>
+                          )}
                           {p.injury && (
                             <span className="badge badge-red">
                               <Activity size={11} />
@@ -147,7 +163,9 @@ export function RosterTab() {
                               exp
                             </span>
                           )}
-                          {!p.injury && !p.isExpiring && <span className="badge badge-green">정상</span>}
+                          {!p.injury && !p.isExpiring && !userTradeBlockIds.includes(p.id) && (
+                            <span className="badge badge-green">정상</span>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -307,6 +325,27 @@ export function RosterTab() {
                   <Award size={14} />
                   스카우팅 카드 · 커리어 상세 보기
                 </button>
+                {!selectedPlayer.isTwoWay && (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                    <button
+                      id="btn-toggle-trade-block"
+                      className={`btn btn-sm ${userTradeBlockIds.includes(selectedPlayer.id) ? 'btn-primary' : ''}`}
+                      onClick={() => toggleUserTradeBlock(selectedPlayer.id)}
+                    >
+                      <Store size={13} />
+                      {userTradeBlockIds.includes(selectedPlayer.id) ? '블록 해제' : '블록 등록'}
+                    </button>
+                    <button
+                      id="btn-shop-player"
+                      className="btn btn-sm btn-primary"
+                      onClick={() => shopPlayerForOffers(selectedPlayer.id)}
+                      title="29개 AI 구단에 즉시 영입 오퍼를 요청합니다"
+                    >
+                      <Send size={13} />
+                      AI 오퍼 탐색
+                    </button>
+                  </div>
+                )}
                 <button
                   id="btn-waive-selected-player"
                   className="btn btn-danger"
@@ -319,7 +358,7 @@ export function RosterTab() {
                 <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                   {selectedPlayer.isTwoWay
                     ? '투웨이 방출 시 데드캡 없이 투웨이 슬롯 1자리가 확보됩니다.'
-                    : '표준 계약 웨이브 시 2026-27 보장 연봉은 데드캡으로 유지되며 로스터 1자리가 확보됩니다.'}
+                    : '트레이드 블록에 등록하거나 [AI 오퍼 탐색]을 누르면 AI 단장들이 소식함으로 공식 영입 오퍼를 보냅니다.'}
                 </div>
               </div>
             </div>

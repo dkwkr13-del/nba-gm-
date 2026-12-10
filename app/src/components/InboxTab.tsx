@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, CheckCheck, CheckCircle2, Mail, Sliders } from 'lucide-react';
+import { ArrowLeftRight, ArrowRight, CheckCheck, CheckCircle2, Mail, Sliders, XCircle } from 'lucide-react';
+import { validateMultiTeamTradeCBA } from '../engine/tradeEngine';
 import { type ActiveTab, useGameStore } from '../store/gameStore';
-import type { InboxCategory } from '../types/game';
+import type { InboxCategory, Player } from '../types/game';
+import { formatMillions, getOvrTier } from '../utils/format';
 
 type FilterId = 'all' | 'unread' | 'front' | 'basketball' | 'market' | 'media';
 
@@ -20,10 +22,17 @@ export function InboxTab() {
     selectedMessageId,
     teams,
     userTeamId,
+    cba,
+    currentDate,
+    seasonStartYear,
     markMessageRead,
     markAllMessagesRead,
     resolveInboxAction,
     applyInboxTactics,
+    acceptIncomingTradeOffer,
+    rejectIncomingTradeOffer,
+    openCounterOfferInMachine,
+    openPlayerProfile,
     setActiveTab,
   } = useGameStore();
 
@@ -241,6 +250,187 @@ export function InboxTab() {
                     )}
                   </div>
                 )}
+
+                {/* Incoming AI Trade Offer Card */}
+                {activeMsg.tradeOffer &&
+                  (() => {
+                    const offer = activeMsg.tradeOffer;
+                    const teamsMap = new Map(teams.map((t) => [t.id, t]));
+                    const aiTeam = teamsMap.get(offer.proposingTeamId);
+                    const userTeamObj = userTeamId ? teamsMap.get(userTeamId) : undefined;
+                    const liveCheck =
+                      offer.status === 'pending'
+                        ? validateMultiTeamTradeCBA(teamsMap, offer.proposal, cba, currentDate, seasonStartYear)
+                        : null;
+                    const isExpiredNow = offer.status === 'pending' && currentDate > offer.expiresDate;
+                    const canAccept = offer.status === 'pending' && Boolean(liveCheck?.valid) && !isExpiredNow;
+
+                    const userOutPlayers = offer.proposal.playerTransfers
+                      .filter((tr) => tr.fromTeamId === userTeamId)
+                      .map((tr) => userTeamObj?.players.find((p) => p.id === tr.playerId))
+                      .filter((p): p is Player => Boolean(p));
+
+                    const aiOutPlayers = offer.proposal.playerTransfers
+                      .filter((tr) => tr.fromTeamId === offer.proposingTeamId)
+                      .map((tr) => aiTeam?.players.find((p) => p.id === tr.playerId))
+                      .filter((p): p is Player => Boolean(p));
+
+                    const userOutPicks = offer.proposal.pickTransfers.filter((pk) => pk.fromTeamId === userTeamId);
+                    const aiOutPicks = offer.proposal.pickTransfers.filter(
+                      (pk) => pk.fromTeamId === offer.proposingTeamId
+                    );
+
+                    return (
+                      <div
+                        style={{
+                          padding: 14,
+                          borderRadius: 'var(--radius-md)',
+                          background: 'var(--bg-elevated)',
+                          border: `1px solid ${
+                            offer.status === 'pending'
+                              ? 'rgba(253, 185, 39, 0.45)'
+                              : offer.status === 'accepted' || offer.status === 'countered'
+                                ? 'rgba(34, 197, 94, 0.4)'
+                                : 'var(--border-subtle)'
+                          }`,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 12,
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <ArrowLeftRight size={15} color="#fdb927" />
+                            <strong style={{ fontSize: 13.5 }}>
+                              공식 트레이드 오퍼 ({offer.proposingTeamAbbr} ↔ {userTeamId})
+                            </strong>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                              유효기한: {offer.expiresDate}
+                            </span>
+                            {offer.status === 'pending' && canAccept && (
+                              <span className="badge badge-green">CBA 통과</span>
+                            )}
+                            {offer.status === 'pending' && !canAccept && (
+                              <span className="badge badge-red">변동/만료</span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+                          {/* User Gives */}
+                          <div style={{ background: 'var(--bg-surface)', padding: 10, borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)' }}>
+                            <div style={{ fontSize: 11, fontWeight: 700, color: '#fb7185', marginBottom: 6 }}>
+                              내 팀 송출 ({userTeamId})
+                            </div>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                              {userOutPlayers.map((p) => (
+                                <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
+                                  <button className="player-link" onClick={() => openPlayerProfile(p.id)}>
+                                    {p.name}
+                                  </button>
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                                    <span className={`ovr-pill ovr-${getOvrTier(p.ovr)}`}>{p.ovr}</span>
+                                    <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                                      {formatMillions(p.salary)}
+                                    </span>
+                                  </span>
+                                </div>
+                              ))}
+                              {userOutPicks.map((pk, idx) => (
+                                <div key={idx} style={{ fontSize: 12, color: '#fde68a' }}>
+                                  🎟 {pk.year} {pk.round} 드래프트 픽
+                                </div>
+                              ))}
+                              {userOutPlayers.length === 0 && userOutPicks.length === 0 && (
+                                <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>(로스터 변동됨)</div>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* User Receives */}
+                          <div style={{ background: 'var(--bg-surface)', padding: 10, borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)' }}>
+                            <div style={{ fontSize: 11, fontWeight: 700, color: '#4ade80', marginBottom: 6 }}>
+                              영입 패키지 (from {offer.proposingTeamAbbr})
+                            </div>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                              {aiOutPlayers.map((p) => (
+                                <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
+                                  <button className="player-link" onClick={() => openPlayerProfile(p.id)}>
+                                    {p.name}
+                                  </button>
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                                    <span className={`ovr-pill ovr-${getOvrTier(p.ovr)}`}>{p.ovr}</span>
+                                    <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                                      {formatMillions(p.salary)}
+                                    </span>
+                                  </span>
+                                </div>
+                              ))}
+                              {aiOutPicks.map((pk, idx) => (
+                                <div key={idx} style={{ fontSize: 12, color: '#fde68a' }}>
+                                  🎟 {pk.year} {pk.round} 드래프트 픽
+                                </div>
+                              ))}
+                              {aiOutPlayers.length === 0 && aiOutPicks.length === 0 && (
+                                <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>(로스터 변동됨)</div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        {offer.status === 'pending' ? (
+                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                            <button
+                              id="btn-accept-incoming-offer"
+                              className="btn btn-primary"
+                              disabled={!canAccept}
+                              onClick={() => acceptIncomingTradeOffer(activeMsg.id)}
+                            >
+                              <CheckCircle2 size={14} />
+                              오퍼 수락하기
+                            </button>
+                            <button
+                              id="btn-counter-incoming-offer"
+                              className="btn btn-sky"
+                              onClick={() => openCounterOfferInMachine(activeMsg.id)}
+                            >
+                              <ArrowLeftRight size={14} />
+                              역제안 수정 (트레이드 머신)
+                            </button>
+                            <button
+                              id="btn-reject-incoming-offer"
+                              className="btn btn-danger"
+                              onClick={() => rejectIncomingTradeOffer(activeMsg.id)}
+                            >
+                              <XCircle size={14} />
+                              거절하기
+                            </button>
+                          </div>
+                        ) : (
+                          <div
+                            style={{
+                              padding: '8px 12px',
+                              borderRadius: 'var(--radius-sm)',
+                              background:
+                                offer.status === 'accepted' || offer.status === 'countered'
+                                  ? 'rgba(34, 197, 94, 0.12)'
+                                  : 'rgba(148, 163, 184, 0.1)',
+                              color:
+                                offer.status === 'accepted' || offer.status === 'countered'
+                                  ? '#4ade80'
+                                  : 'var(--text-secondary)',
+                              fontSize: 12.5,
+                              fontWeight: 600,
+                            }}
+                          >
+                            처리 상태: {activeMsg.resolvedChoiceLabel ?? offer.status}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                 {/* Recommended Coach Tactics One-Click Action */}
                 {activeMsg.applyRecommendedTactics && (

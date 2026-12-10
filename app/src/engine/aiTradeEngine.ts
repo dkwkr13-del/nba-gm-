@@ -2,11 +2,13 @@ import type {
   ActivityLog,
   CBAConfig,
   InboxMessage,
+  IncomingTradeOffer,
   LeagueTradeRecord,
   MultiTeamTradeProposal,
   Player,
   Team,
 } from '../types/game';
+import { addDaysIso, formatMillions } from '../utils/format';
 import {
   applyMultiTeamTrade,
   evaluateMultiTeamTradeAI,
@@ -15,6 +17,8 @@ import {
   getTradablePicks,
   getTradeDeadlineDate,
   type LiveTradeStance,
+  pickTradeValue,
+  playerTradeValue,
   validateMultiTeamTradeCBA,
 } from './tradeEngine';
 
@@ -386,3 +390,353 @@ export function simulateAiTradesForWindow(
 
   return { teams: workingTeams, trades, logs, inboxMessages };
 }
+
+/**
+ * Formats an IncomingTradeOffer into an interactive InboxMessage requiring user decision.
+ */
+export function buildIncomingOfferInboxMessage(
+  offer: IncomingTradeOffer,
+  teams: Team[],
+  userTeamId: string
+): InboxMessage {
+  const teamsMap = new Map(teams.map((t) => [t.id, t]));
+  const userTeam = teamsMap.get(userTeamId);
+  const aiTeam = teamsMap.get(offer.proposingTeamId);
+
+  const userOutPlayers = offer.proposal.playerTransfers
+    .filter((tr) => tr.fromTeamId === userTeamId)
+    .map((tr) => userTeam?.players.find((p) => p.id === tr.playerId))
+    .filter((p): p is Player => Boolean(p));
+
+  const aiOutPlayers = offer.proposal.playerTransfers
+    .filter((tr) => tr.fromTeamId === offer.proposingTeamId)
+    .map((tr) => aiTeam?.players.find((p) => p.id === tr.playerId))
+    .filter((p): p is Player => Boolean(p));
+
+  const userOutPicks = offer.proposal.pickTransfers.filter((pk) => pk.fromTeamId === userTeamId);
+  const aiOutPicks = offer.proposal.pickTransfers.filter((pk) => pk.fromTeamId === offer.proposingTeamId);
+
+  const userGiveLines = [
+    ...userOutPlayers.map((p) => `${p.name} (${p.pos}, OVR ${p.ovr}, ${formatMillions(p.salary)})`),
+    ...userOutPicks.map((pk) => `${pk.year} ${pk.round} 드래프트 픽`),
+  ];
+  const userGetLines = [
+    ...aiOutPlayers.map((p) => `${p.name} (${p.pos}, OVR ${p.ovr}, ${formatMillions(p.salary)})`),
+    ...aiOutPicks.map((pk) => `${pk.year} ${pk.round} 드래프트 픽`),
+  ];
+
+  const headTarget = userOutPlayers[0]?.name ?? '트레이드 패키지';
+
+  return {
+    id: offer.inboxMessageId,
+    date: offer.date,
+    category: 'scouting',
+    senderName: `GM ${offer.proposingGmName} (${offer.proposingTeamAbbr})`,
+    senderRole: `${aiTeam?.name ?? offer.proposingTeamAbbr} General Manager`,
+    subject: `[트레이드 오퍼] ${offer.proposingTeamAbbr}, ${headTarget} 영입 공식 제안`,
+    body:
+      `안녕하세요, ${aiTeam?.name ?? offer.proposingTeamAbbr} 단장 ${offer.proposingGmName}입니다.\n` +
+      `(${offer.reason})\n\n` +
+      `▶ 귀 구단 송출 요청:\n  • ${userGiveLines.join('\n  • ')}\n\n` +
+      `▶ 당 구단 제시 패키지:\n  • ${userGetLines.join('\n  • ')}\n\n` +
+      `※ 본 제안은 2026-27 NBA CBA 규정을 모두 충족하며, ${offer.expiresDate}까지 유효합니다. 아래에서 바로 수락·거절하거나 [역제안 수정] 버튼으로 트레이드 머신에서 조건을 조율해 보세요.`,
+    read: false,
+    requiresAction: true,
+    targetPlayerId: userOutPlayers[0]?.id,
+    tradeOffer: offer,
+  };
+}
+
+/**
+ * Generates up to `maxOffers` realistic, strictly CBA-legal, mutually competitive incoming trade offers
+ * from AI GMs targeting the user's team (either a specific shopped player, the user's Trade Block, or deadline targets).
+ */
+export function generateIncomingOffersForUser(params: {
+  teams: Team[];
+  userTeamId: string;
+  userTradeBlockIds: string[];
+  cba: CBAConfig;
+  currentDate: string;
+  seasonStartYear: number;
+  focusPlayerId?: string;
+  excludeTeamIds?: Set<string>;
+  maxOffers?: number;
+}): { offers: IncomingTradeOffer[]; messages: InboxMessage[] } {
+  const {
+    teams,
+    userTeamId,
+    userTradeBlockIds,
+    cba,
+    currentDate,
+    seasonStartYear,
+    focusPlayerId,
+    excludeTeamIds = new Set<string>(),
+    maxOffers = 1,
+  } = params;
+
+  const deadline = getTradeDeadlineDate(seasonStartYear);
+  const offseasonOpen = `${seasonStartYear + 1}-06-25`;
+  if (currentDate > deadline && currentDate < offseasonOpen) {
+    return { offers: [], messages: [] };
+  }
+
+  const teamsMap = new Map(teams.map((t) => [t.id, t]));
+  const userTeam = teamsMap.get(userTeamId);
+  if (!userTeam) return { offers: [], messages: [] };
+
+  const userStance = getTeamLiveStance(userTeam, teams);
+  const daysLeft = getDaysUntilDeadline(currentDate, seasonStartYear);
+
+  // Pick candidate user players AI teams want to inquire about
+  let targetPlayers: Player[] = [];
+  let isFromBlock = false;
+  if (focusPlayerId) {
+    const focused = userTeam.players.find((p) => p.id === focusPlayerId && !p.isTwoWay);
+    if (focused) {
+      targetPlayers = [focused];
+      isFromBlock = true;
+    }
+  } else {
+    const blockPlayers = userTeam.players.filter(
+      (p) => !p.isTwoWay && userTradeBlockIds.includes(p.id)
+    );
+    if (blockPlayers.length > 0) {
+      targetPlayers = shuffled(blockPlayers).slice(0, 3);
+      isFromBlock = true;
+    } else {
+      // Unprompted AI inquiry targets: rotation veterans, expiring contracts, or solid starters (protect untouchables & NTC)
+      const organic = userTeam.players
+        .filter(
+          (p) =>
+            !p.isTwoWay &&
+            !p.contract.toUpperCase().includes('NTC') &&
+            !(p.ovr >= 91 && p.age <= 29) &&
+            p.ovr >= 75
+        )
+        .sort((a, b) => Number(b.isExpiring) - Number(a.isExpiring) || b.ovr - a.ovr);
+      targetPlayers = shuffled(organic.slice(0, 6)).slice(0, 3);
+    }
+  }
+
+  if (targetPlayers.length === 0) return { offers: [], messages: [] };
+
+  const usedAiTeamIds = new Set<string>(excludeTeamIds);
+  const offers: IncomingTradeOffer[] = [];
+  const messages: InboxMessage[] = [];
+
+  // Prioritize Buyers first, then Watchers, then Sellers
+  const aiCandidates = shuffled(teams.filter((t) => t.id !== userTeamId && !usedAiTeamIds.has(t.id))).sort(
+    (a, b) => {
+      const rank = (t: Team) => {
+        const st = getTeamLiveStance(t, teams);
+        return st === 'Buyer' ? 0 : st === 'Watcher' ? 1 : 2;
+      };
+      return rank(a) - rank(b);
+    }
+  );
+
+  for (const target of targetPlayers) {
+    if (offers.length >= maxOffers) break;
+    const targetValForUser = playerTradeValue(target, userTeam.gm.direction, userStance);
+
+    for (const aiTeam of aiCandidates) {
+      if (offers.length >= maxOffers) break;
+      if (usedAiTeamIds.has(aiTeam.id)) continue;
+
+      const aiPicks = getTradablePicks(aiTeam, seasonStartYear);
+      const ai1R = aiPicks.filter((pk) => pk.round === '1R');
+      const ai2R = aiPicks.filter((pk) => pk.round === '2R');
+
+      const aiPool = aiTeam.players
+        .filter((p) => !isProtectedCore(p) && p.id !== target.id)
+        .sort((a, b) => Math.abs(a.salary - target.salary) - Math.abs(b.salary - target.salary));
+
+      const candidatePackages: {
+        aiPlayers: Player[];
+        aiPicks: typeof aiPicks;
+      }[] = [];
+
+      // 1) Cap-space absorption package (pick-only offer if AI team has room)
+      const capRoom = Math.max(0, cba.salaryCap - aiTeam.payroll);
+      if (capRoom >= target.salary) {
+        if (ai1R[0]) candidatePackages.push({ aiPlayers: [], aiPicks: [ai1R[0]] });
+        if (ai2R[0]) candidatePackages.push({ aiPlayers: [], aiPicks: [ai2R[0]] });
+      }
+
+      // 2) Single matching player + 0 / 2R / 1R / 1R+2R pick combos
+      const singleMatches = aiPool
+        .filter((p) => p.salary >= target.salary * 0.52 && p.salary <= target.salary * 1.45)
+        .slice(0, 5);
+
+      for (const mp of singleMatches) {
+        candidatePackages.push({ aiPlayers: [mp], aiPicks: [] });
+        if (ai2R[0]) candidatePackages.push({ aiPlayers: [mp], aiPicks: [ai2R[0]] });
+        if (ai1R[0]) candidatePackages.push({ aiPlayers: [mp], aiPicks: [ai1R[0]] });
+        if (ai1R[0] && ai2R[0]) candidatePackages.push({ aiPlayers: [mp], aiPicks: [ai1R[0], ai2R[0]] });
+      }
+
+      // 3) 2-for-1 salary aggregation package (only if AI team is below 2nd Apron and target salary >= $15M)
+      if (aiTeam.payroll < cba.secondApron && target.salary >= 15_000_000) {
+        const midContracts = aiPool
+          .filter((p) => p.salary >= target.salary * 0.22 && p.salary <= target.salary * 0.72)
+          .slice(0, 5);
+        for (let i = 0; i < midContracts.length; i++) {
+          for (let j = i + 1; j < midContracts.length; j++) {
+            const sum = midContracts[i].salary + midContracts[j].salary;
+            if (sum >= target.salary * 0.78 && sum <= target.salary * 1.25) {
+              candidatePackages.push({ aiPlayers: [midContracts[i], midContracts[j]], aiPicks: [] });
+              if (ai1R[0]) {
+                candidatePackages.push({ aiPlayers: [midContracts[i], midContracts[j]], aiPicks: [ai1R[0]] });
+              }
+            }
+          }
+        }
+      }
+
+      let bestProposal: MultiTeamTradeProposal | null = null;
+      let bestUserRatio = 0;
+
+      for (const pkg of candidatePackages) {
+        const proposal: MultiTeamTradeProposal = {
+          teamIds: [userTeamId, aiTeam.id],
+          playerTransfers: [
+            { playerId: target.id, fromTeamId: userTeamId, toTeamId: aiTeam.id },
+            ...pkg.aiPlayers.map((p) => ({ playerId: p.id, fromTeamId: aiTeam.id, toTeamId: userTeamId })),
+          ],
+          pickTransfers: pkg.aiPicks.map((pk) => ({
+            ...pk,
+            fromTeamId: aiTeam.id,
+            toTeamId: userTeamId,
+          })),
+        };
+
+        const cbaRes = validateMultiTeamTradeCBA(teamsMap, proposal, cba, currentDate, seasonStartYear);
+        if (!cbaRes.valid) continue;
+
+        const aiEval = evaluateMultiTeamTradeAI(teamsMap, proposal, userTeamId, teams, currentDate, seasonStartYear);
+        if (!aiEval.allAccepted) continue;
+
+        const userValReceived =
+          pkg.aiPlayers.reduce((sum, p) => sum + playerTradeValue(p, userTeam.gm.direction, userStance), 0) +
+          pkg.aiPicks.reduce(
+            (sum, pk) => sum + pickTradeValue(pk, userTeam.gm.direction, userStance, seasonStartYear),
+            0
+          );
+        const userRatio = targetValForUser > 0 ? userValReceived / targetValForUser : 1;
+
+        // Filter out insulting lowball offers; pick the most competitive offer AI is still willing to make
+        if (userRatio >= 0.8 && userRatio > bestUserRatio) {
+          bestUserRatio = userRatio;
+          bestProposal = proposal;
+        }
+      }
+
+      if (bestProposal) {
+        const idSuffix = `${currentDate}-${aiTeam.id}-${Date.now()}-${offers.length}`;
+        const rawExp = addDaysIso(currentDate, 7);
+        const expiresDate = currentDate <= deadline && rawExp > deadline ? deadline : rawExp;
+
+        const reason = isFromBlock
+          ? `트레이드 블록에 등록된 ${target.name} 선수 영입 공식 오퍼`
+          : daysLeft >= 0 && daysLeft <= 10
+            ? `트레이드 데드라인(D-${daysLeft}) 전력 보강 긴급 제안`
+            : `${aiTeam.gm.direction} 기조에 따른 로스터 보강 제안`;
+
+        const offer: IncomingTradeOffer = {
+          id: `offer-${idSuffix}`,
+          inboxMessageId: `msg-offer-${idSuffix}`,
+          proposingTeamId: aiTeam.id,
+          proposingTeamAbbr: aiTeam.abbr,
+          proposingGmName: aiTeam.gm.name,
+          date: currentDate,
+          expiresDate,
+          reason,
+          proposal: bestProposal,
+          status: 'pending',
+        };
+
+        offers.push(offer);
+        messages.push(buildIncomingOfferInboxMessage(offer, teams, userTeamId));
+        usedAiTeamIds.add(aiTeam.id);
+      }
+    }
+  }
+
+  return { offers, messages };
+}
+
+/**
+ * Periodically triggers organic AI incoming trade offers to the user during calendar simulation.
+ */
+export function maybeGeneratePeriodicIncomingOffer(params: {
+  teams: Team[];
+  userTeamId: string | null;
+  userTradeBlockIds: string[];
+  cba: CBAConfig;
+  prevDate: string;
+  nextDate: string;
+  seasonStartYear: number;
+  existingPendingOffers: IncomingTradeOffer[];
+}): { offers: IncomingTradeOffer[]; messages: InboxMessage[] } {
+  const {
+    teams,
+    userTeamId,
+    userTradeBlockIds,
+    cba,
+    prevDate,
+    nextDate,
+    seasonStartYear,
+    existingPendingOffers,
+  } = params;
+
+  if (!userTeamId) return { offers: [], messages: [] };
+  if (existingPendingOffers.length >= 3) return { offers: [], messages: [] };
+
+  const deadline = getTradeDeadlineDate(seasonStartYear);
+  const seasonOpen = `${seasonStartYear}-10-20`;
+  if (nextDate < seasonOpen || prevDate >= deadline) {
+    return { offers: [], messages: [] };
+  }
+
+  const effectiveEnd = nextDate > deadline ? deadline : nextDate;
+  const effectiveStart = prevDate < seasonOpen ? seasonOpen : prevDate;
+  const daysElapsed = Math.max(
+    1,
+    Math.round(
+      (new Date(effectiveEnd + 'T12:00:00Z').getTime() - new Date(effectiveStart + 'T12:00:00Z').getTime()) /
+        86_400_000
+    )
+  );
+
+  const daysLeft = getDaysUntilDeadline(effectiveEnd, seasonStartYear);
+  const hasBlock = userTradeBlockIds.length > 0;
+
+  let dailyProb = hasBlock ? 0.14 : 0.03;
+  if (daysLeft >= 0 && daysLeft <= 7) {
+    dailyProb = hasBlock ? 0.36 : 0.18;
+  } else if (daysLeft > 7 && daysLeft <= 21) {
+    dailyProb = hasBlock ? 0.22 : 0.08;
+  }
+
+  let triggered = false;
+  for (let d = 0; d < Math.min(daysElapsed, 20); d++) {
+    if (Math.random() < dailyProb) {
+      triggered = true;
+      break;
+    }
+  }
+  if (!triggered) return { offers: [], messages: [] };
+
+  const excludeTeamIds = new Set(existingPendingOffers.map((o) => o.proposingTeamId));
+  return generateIncomingOffersForUser({
+    teams,
+    userTeamId,
+    userTradeBlockIds,
+    cba,
+    currentDate: effectiveEnd,
+    seasonStartYear,
+    excludeTeamIds,
+    maxOffers: 1,
+  });
+}
+
