@@ -35,6 +35,7 @@ function msgLinks(m, names) {
   if (m.type === 'trade_prop' && d.t != null) add({ a: 'mlink', k: 'trade', v: m.id, t: `🔁 제안 내용을 트레이드 화면에서 보기 (${ABBR[d.t]})` });
   if (m.type === 'scout_ren') add({ a: 'go', v: 'scout', t: '🔍 스카우트 화면' });
   if (m.type === 'deal_reply' && d.cid && (G.convs || []).some(c => c.id === d.cid)) add({ a: 'tview', v: d.cid, t: '💬 협상 대화 열기' });
+  if (/드래프트 종료|드래프트 결과 분석|드래프트 언론 총평|드래프트 \d+년 뒤 재평가/.test(m.title || '')) add({ a: 'mlink', k: 'page', v: 'league:draft', t: '📋 리그 → 드래프트 결과' });
   if (m.type === 'rest') add({ a: 'mlink', k: 'page', v: 'roster', t: '🔋 선수단 → 체력·휴식 관리' });
   if (m.type === 'fa_reply' || (m.type === 'league' && /\[소문\]/.test(m.title || ''))) add({ a: 'mlink', k: 'page', v: 'league:rumor', t: '📰 리그 → 소문·보도' });
   // 2) 본문에 나온 선수(이름이 긴 것부터 겹치지 않게) — 최대 4명
