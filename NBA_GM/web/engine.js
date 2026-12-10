@@ -85,7 +85,7 @@ function rkUsgMul(p, t) {
 }
 /* 신인왕 득점 보정: 1년차(·2년차 약하게) 슈팅 비중이 무릎값을 넘으면 넘는 몫을 줄인다(상위 신인만 영향). 목표: 신인왕 평균 득점 17~19점
    (참고 Basketball-Reference NBA Rookie of the Year 수상자 최근 10명 평균 17.3점·20명 18.0점, 2026-12-10 열람). 무릎·기울기는 설계 추정. */
-const RK_UKNEE = [.22, .25], RK_USLOPE = [.5, .75];
+const RK_UKNEE = [.22, .25], RK_USLOPE = [.5, .75], RK_UROOM = .04;
 function rkUsgCap(p, u) { const e = rkExp(p); if (e < 0 || e >= 2) return u; const k = RK_UKNEE[e]; return u > k ? k + (u - k) * RK_USLOPE[e] : u; }
 const rkTs = p => { const e = rkExp(p); return e === 0 ? .03 : e === 1 ? .006 : 0; };
 
@@ -192,6 +192,10 @@ function assignRoles(t) {
     st.forEach(p => p.usg += over * .75 * Math.max(.005, uv(p) + .03 - p.usg) * 1.2 / w);
     const bm = bn.reduce((a, p) => a + p.mpg, 0) || 1; bn.forEach(p => p.usg += over * .25 / bm);
   }
+  { /* 1·2년차 최종 상한: 위 재분배(팀 합 고정)가 신인에게 다시 몰리는 것을 막는다 — 넘친 몫은 3년차 이상 동료에게 출전·비중 비례로 */
+    let ex = 0; const vet = rot.filter(p => { const e = rkExp(p); return e < 0 || e >= 2; });
+    if (vet.length) { for (const p of rot) { const e = rkExp(p); if (e < 0 || e >= 2) continue; const lim = rkUsgCap(p, p.usgVis * rkUsgMul(p, +t)) + RK_UROOM; if (p.usg > lim) { ex += (p.usg - lim) * p.mpg; p.usg = lim; } }
+      if (ex > 0) { const W = vet.reduce((a, p) => a + p.usg * p.mpg, 0) || 1; vet.forEach(p => p.usg += ex * p.usg / W); } } }
   R.forEach(p => { if (!p.mpg) p.usg = 0; });
 }
 const ppgF = (mpg, usg, ts) => (mpg / 48) * 100 * usg * (.96 + (ts - .5) * 3.3);
@@ -216,6 +220,7 @@ const teamRating = t => G.teams[t].reduce((a, p) => a + (p.ovr - 70) * p.mpg * p
 // ── 시즌 공통 ──
 function beginSeason() {
   normalizeUser(); for (const t in G.teams) for (const p of G.teams[t]) { p.roleBoost = 0; p.ss = null; p.ps = null; } if (typeof twSeasonReset === 'function') twSeasonReset();
+  for (const t in G.teams) if (+t !== G.user) assignRoles(+t);   /* 시즌 시작 역할 재배정: 오프시즌 배정(offseasonRest)은 G.year 증가 전이라 신인 경력(rkExp)이 한 해 밀려 1년차 배율이 새 신인 대신 2년차에 걸렸다(우리 팀은 normalizeUser에서 배정) */
   G.mleUsed = false; return judgeRoles();
 }
 function normalizeUser() {
