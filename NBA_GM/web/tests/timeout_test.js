@@ -61,6 +61,15 @@ const { chromium } = require('playwright'); const path = require('path');
     // T9 플레이오프 경기센터
     { start(4242, 10); n = 0; while (G.phase !== 'po' && n++ < 400) stepOne(); let kk = 0; while (!(G.poLog && G.poLog.length) && kk++ < 40) stepOne(); G.po.shown = G.po.shown; const gi = 0; UI.modal = { t: 'box', v: 'p' + gi }; let e = null; try { render(); } catch (x) { e = x.message; } const t = document.querySelector('#modal') ? document.querySelector('#modal').textContent : '';
       ok('T9', !e && G.poLog.length && G.poLog[0].tm, `플레이오프 경기센터 ${e || '오류 없음'} · 기록 tm ${!!(G.poLog[0] && G.poLog[0].tm)}`); }
+    // T10 일상 운용 추정: 눈에 띈 작전타임 + 추정이 팀당 7개 이하, 개별 이벤트는 만들지 않음 / 타임 직후 해설은 다음 쿼터 실제 점수
+    { let bad = 0, a2 = 0, rtSum = 0;
+      for (const g of all) { const f = tmEvents(g); for (const t of [g.h, g.a]) { const nt = f.ev.filter(e => e.t === t && (e.k === 'to' || e.k === 'late')).length; if (nt + f.rt[t] > TM_MAX || f.rt[t] < 0) bad++; rtSum += f.rt[t]; }
+        for (const e of f.ev.filter(e => e.k === 'to')) { if (e.q < 3) { a2++; const me = e.t === g.h ? 'h' : 'a', op = me === 'h' ? 'a' : 'h'; if (e.ms !== g.q[me][e.q + 1] || e.os !== g.q[op][e.q + 1]) bad++; if (!tmText(e, g).includes(e.ms + '-' + e.os)) bad++; if (tmText(e, g, e.q + 1).includes('다음 쿼터')) bad++; } else if (e.ms != null) bad++; } }
+      ok('T10', !bad && a2 >= 20 && rtSum / (all.length * 2) >= 2 && rtSum / (all.length * 2) <= 5, `해설 ${a2}건 · 일상 운용 추정 평균 ${(rtSum / (all.length * 2)).toFixed(1)}개/팀 · 위반 ${bad}`); }
+    // T11 화면 요약 줄에 추정 표시, 다시 보기 중에는 타임 직후 해설이 다음 쿼터 공개 전까지 숨음
+    { const g = reg.find(x => tmEvents(x).ev.some(e => e.k === 'to' && e.q === 0)); G = JSON.parse(snap); G.easy = true; G.userLog = [JSON.parse(JSON.stringify(g))]; UI.modal = { t: 'box', v: g.day }; render(); const t = document.querySelector('#modal .modal').textContent;
+      UI.modal = { t: 'box', v: g.day, qs: 1 }; render(); const t1 = document.querySelector('#modal .modal').textContent; UI.modal = { t: 'box', v: g.day, qs: 2 }; render(); const t2 = document.querySelector('#modal .modal').textContent;
+      ok('T11', /일상 운용 추정/.test(t) && /다음 쿼터 [A-Z]{3} \d/.test(t) && !/다음 쿼터 [A-Z]{3} \d/.test(t1) && /다음 쿼터 [A-Z]{3} \d/.test(t2), `요약 추정 표기 ${/일상 운용 추정/.test(t)} · 해설 1쿼터 뒤 숨김 ${!/다음 쿼터 [A-Z]{3} \d/.test(t1)} · 2쿼터 뒤 공개 ${/다음 쿼터 [A-Z]{3} \d/.test(t2)}`); }
     return out;
   });
   let fail = 0; for (const [id, c, n] of R) { console.log((c ? 'PASS ' : 'FAIL ') + id + ' ' + n); if (!c) fail++; }

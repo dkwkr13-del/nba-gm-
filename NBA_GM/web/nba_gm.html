@@ -6262,13 +6262,17 @@ function tmEvents(g) {   /* → { ev:[{q,pos,t,k,...}], to:{[t]:사용 개수} }
   }
   const O = { to: 0, late: 1, dsub: 3, osub: 4, out: 5, foul: 5, five: 5, keep: 5, hurt: 5 };
   ev.sort((a, b) => a.q - b.q || a.pos - b.pos || (O[a.k] || 0) - (O[b.k] || 0) || a.t - b.t);
-  return { ev, to: used };
+  /* 점수 흐름과 무관한 일상 운용 작전타임(설계 추정 2~5개, 눈에 띈 것과 합쳐 팀당 7개 이하) — 개수만 추정하고 개별 이벤트는 만들지 않는다 */
+  const rt = {}; for (const t of [g.h, g.a]) rt[t] = Math.max(0, Math.min(TM_MAX - ev.filter(e => e.t === t && (e.k === 'to' || e.k === 'late')).length, 2 + Math.floor(r('rt', t) * 4)));
+  /* 타임 직후 해설: 작전타임 다음 쿼터의 실제 쿼터 점수(1~3쿼터 요청분만) */
+  for (const e of ev) if (e.k === 'to' && e.q < 3) { e.ms = QS(e.t, e.q + 1); e.os = QS(e.t === g.h ? g.a : g.h, e.q + 1); }
+  return { ev, to: used, rt };
 }
 
-function tmText(e, g) {   /* 한 줄 문장 — 기록(점수·파울·출전)에 있는 숫자만 쓴다 */
+function tmText(e, g, shown) {   /* 한 줄 문장 — 기록(점수·파울·출전)에 있는 숫자만 쓴다 */
   const T = ABBR[e.t], O = ABBR[e.t === g.h ? g.a : g.h], c = e.arch ? `${T} ${e.arch}` : `${T} 감독`, pos = TM_POS[e.pos];
   switch (e.k) {
-    case 'to': return `${O}의 연속 득점이 이어지자(이 쿼터 ${O} ${e.Wq} · ${T} ${e.Lq}, 연속 득점은 약 ${e.run}점으로 추정) ${gcJo(c, '이', '가')} 작전타임 — ${TM_WHY[e.arch] || '흐름을 끊습니다'}.`;
+    case 'to': return `${O}의 연속 득점이 이어지자(이 쿼터 ${O} ${e.Wq} · ${T} ${e.Lq}, 연속 득점은 약 ${e.run}점으로 추정) ${gcJo(c, '이', '가')} 작전타임 — ${TM_WHY[e.arch] || '흐름을 끊습니다'}.${e.ms != null && (shown == null || e.q + 1 < shown) ? ` 다음 쿼터 ${T} ${e.ms}-${e.os} ${O} — ${e.ms - e.os >= 3 ? '흐름을 되돌렸습니다' : e.ms - e.os <= -4 ? '밀림이 이어졌습니다' : '팽팽했습니다'}.` : ''}`;
     case 'late': return e.trail ? `${c}: 4쿼터 막판 ${e.two ? '두 번째 ' : ''}작전타임 — 마지막 공격 세트를 그립니다(최종 ${e.ml}점 차 패배).` : `${c}: 4쿼터 막판 작전타임으로 수비 세트를 점검합니다(최종 ${e.ml}점 차 승리).`;
     case 'foul': return `${e.n} ${e.nF}번째 파울 — ${e.nF === 3 ? '전반에 3반칙, ' : ''}${e.starter ? '주전을 ' : ''}벤치로 뺍니다(최종 파울 ${e.pf}개, 출전 ${e.min}분)${e.rp ? ` · ${e.rp} 투입` : ''}.`;
     case 'five': return `${e.n} 5번째 파울 — 4쿼터는 퇴장 위험을 안고 뜁니다(최종 파울 ${e.pf}개).`;
@@ -6286,9 +6290,9 @@ function tmCard(g, shown) {   /* 경기센터 카드: shown = 공개한 쿼터 �
   const f = tmEvents(g); if (!f) return '';
   const ev = f.ev.filter(e => e.q < shown), by = {};
   ev.forEach(e => (by[e.q] = by[e.q] || []).push(e));
-  const body = ev.length ? Object.keys(by).map(i => `<div class="small mt-6"><b>${TM_QN[i]}</b></div>${by[i].map(e => `<div class="small mt-6"><span class="tag">${tmTag(e.k)}</span> ${esc(tmText(e, g))}</div>`).join('')}`).join('') : empty('여기까지 눈에 띄는 작전타임·교체는 없었습니다');
-  const sum = shown >= (g.ot ? 5 : 4) && (f.to[g.a] || f.to[g.h]) ? `<div class="small mt-8 muted">눈에 띈 작전타임 ${ABBR[g.a]} ${f.to[g.a]}회 · ${ABBR[g.h]} ${f.to[g.h]}회 (룰 상한 팀당 ${TM_MAX}개)</div>` : '';
-  return card('작전타임·교체', body + sum + `<div class="small dim mt-8">경기 엔진의 점수·쿼터·박스(출전·파울)와 맞게 감독 유형별로 배치한 흐름입니다. 연속 득점의 크기와 시점은 쿼터 점수 안에서 정한 추정이며 포제션 기록이 아닙니다. 타임아웃 상한 7개는 룰(§82-B), 요청 기준은 설계 추정입니다. 점수 흐름과 무관한 일상적 작전타임은 적지 않았습니다.</div>`, { cls: 'flat', mt: 8 });
+  const body = ev.length ? Object.keys(by).map(i => `<div class="small mt-6"><b>${TM_QN[i]}</b></div>${by[i].map(e => `<div class="small mt-6"><span class="tag">${tmTag(e.k)}</span> ${esc(tmText(e, g, shown))}</div>`).join('')}`).join('') : empty('여기까지 눈에 띄는 작전타임·교체는 없었습니다');
+  const sum = shown >= (g.ot ? 5 : 4) ? `<div class="small mt-8 muted">눈에 띈 작전타임 ${ABBR[g.a]} ${f.to[g.a]}회 · ${ABBR[g.h]} ${f.to[g.h]}회 + 점수 흐름과 무관한 일상 운용 추정 ${ABBR[g.a]} ${f.rt[g.a]}개 · ${ABBR[g.h]} ${f.rt[g.h]}개 (팀당 상한 ${TM_MAX}개)</div>` : '';
+  return card('작전타임·교체', body + sum + `<div class="small dim mt-8">경기 엔진의 점수·쿼터·박스(출전·파울)와 맞게 감독 유형별로 배치한 흐름입니다. 연속 득점의 크기와 시점은 쿼터 점수 안에서 정한 추정이며 포제션 기록이 아닙니다. 타임아웃 상한 7개는 룰(§82-B), 요청 기준은 설계 추정입니다. 일상 운용 작전타임은 개수만 추정했고 개별 장면은 적지 않았습니다(실제 사용량은 일반 관찰 팀당 5~6개, 통계 미확인).</div>`, { cls: 'flat', mt: 8 });
 }
 
 function tmPostLine(g) {   /* 감독 경기 후 한 줄: 우리 작전타임 다음 쿼터 점수로 확인되는 것만 */
