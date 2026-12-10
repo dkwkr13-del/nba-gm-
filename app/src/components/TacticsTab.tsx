@@ -136,7 +136,7 @@ export function TacticsTab() {
           <span className="badge badge-sky">스타팅 평균 OVR {startersAvgOvr}</span>
         </div>
         <div className="table-wrap">
-          <table className="data-table">
+          <table className="data-table tactics-rot-table">
             <thead>
               <tr>
                 <th>역할</th>
@@ -158,19 +158,19 @@ export function TacticsTab() {
                   <tr key={p.id} className={isStarter ? 'row-selected' : ''}>
                     <td>
                       <span className={`badge ${isStarter ? 'badge-amber' : 'badge-muted'}`}>
-                        {isStarter ? 'STARTER' : 'BENCH'}
+                        {isStarter ? '주전' : '벤치'}
                       </span>
                     </td>
                     <td>
-                      <strong>{p.name}</strong>
+                      <strong style={{ whiteSpace: 'nowrap' }}>{p.name}</strong>
                     </td>
-                    <td>{p.pos}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{p.pos}</td>
                     <td>
                       <span className={`ovr-pill ovr-${getOvrTier(p.ovr)}`}>{p.ovr}</span>
                     </td>
-                    <td style={{ minWidth: 78 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                        <div className="rating-bar-bg" style={{ width: 38, height: 6 }}>
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <div className="rating-bar-bg" style={{ width: 30, height: 6 }}>
                           <div className="rating-bar-fill" style={{ width: `${Math.max(4, fat)}%`, background: fatColor }} />
                         </div>
                         <span className="font-mono" style={{ fontSize: 11, color: fatColor, fontWeight: 700 }}>
@@ -194,9 +194,10 @@ export function TacticsTab() {
                     <td>
                       <button
                         className={`btn btn-sm ${isStarter ? '' : 'btn-sky'}`}
+                        style={{ padding: '4px 8px', whiteSpace: 'nowrap' }}
                         onClick={() => toggleStarter(p.id)}
                       >
-                        {isStarter ? '벤치로' : '주전 기용'}
+                        {isStarter ? '벤치로' : '주전'}
                       </button>
                     </td>
                   </tr>

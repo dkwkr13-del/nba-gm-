@@ -1753,3 +1753,9 @@ button {
 .contract-history-item.draft {
   border-left-color: #e8174b;
 }
+.tactics-rot-table th,
+.tactics-rot-table td {
+  padding: 8px 6px;
+  font-size: 12px;
+}
+
