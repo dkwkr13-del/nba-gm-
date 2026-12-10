@@ -44,7 +44,7 @@ export function TacticsTab() {
     starters.length > 0 ? (starters.reduce((a, p) => a + p.ovr, 0) / starters.length).toFixed(1) : '-';
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: 18 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(340px, 0.82fr) minmax(0, 1.48fr)', gap: 18, alignItems: 'start' }}>
       {/* Tactical Schemes */}
       <div className="panel">
         <div className="panel-header">
