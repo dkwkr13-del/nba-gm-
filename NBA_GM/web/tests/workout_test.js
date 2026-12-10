@@ -41,9 +41,9 @@ const { chromium } = require('playwright'); const path = require('path');
       ok('W6', /개인 워크아웃/.test(h) && /코치진 추정 범위/.test(h) && /인터뷰/.test(h) && !/실제|ovr|확률/i.test(h.replace(/class="[^"]*"/g, '')) && /초청 \d\/8명/.test(s) && /워크아웃 완료/.test(s), `카드·요약 표시 (${p.name})`); }
     // W7 저장 왕복: G.wk 보존
     { const pk = await packSave('t'), up = await unpackSave(pk.str); ok('W7', up.ok && up.G.wk && up.G.wk.L.length === W.L.length && Object.keys(up.G.wk.done).length === Object.keys(W.done).length, `저장 왕복 ${up.ok}`); }
-    // W8 AI 워크아웃 효과: 워크아웃한 구단의 자체 관측 오차가 ×.75
+    // W8 AI 워크아웃 효과: 워크아웃한 구단의 자체 관측 오차가 ×.85
     { let a = 0, bsum = 0; const ai = W.ai; for (const [pid, Ts] of Object.entries(ai)) { const p = G.scout.find(x => x.id === +pid); if (!p) continue; for (const t of Ts) { a += Math.abs(aiView(t, p).est - p.ovr); W.ai = {}; bsum += Math.abs(aiView(t, p).est - p.ovr); W.ai = ai; } }
-      ok('W8', bsum > 0 && Math.abs(a / bsum - .75) < .01, `관측 오차 비율 ${(a / bsum).toFixed(3)}`); }
+      ok('W8', bsum > 0 && Math.abs(a / bsum - .85) < .01, `관측 오차 비율 ${(a / bsum).toFixed(3)}`); }
     // W9 드래프트 직전 정리: 플레이오프가 끝날 때 남은 답·일정이 처리된다(대기 0)
     { const e = W.L.find(x => x.st === 'done'); const extra = G.scout.slice(40, 60).find(p => !wkEntry(p.id)); W.L.push({ pid: extra.id, nm: extra.name, st: 'ask', d: dateStr(), due: G.clock + 999 });
       let n = 0; while (G.phase === 'po' && n++ < 400) stepOne(); const left = G.wk.L.filter(x => x.st === 'ask' || x.st === 'set').length, ex = G.wk.L.find(x => x.pid === extra.id);

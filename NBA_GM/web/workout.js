@@ -8,7 +8,7 @@
      임팩트 워크아웃(해시 5%)은 관찰을 부풀린다(+1.5/+2) — 1대1 드릴은 실전과 다르다(룰_드래프트 40 '워크아웃 전사'). 운동능력형 아키타입도 드릴에서 조금 좋아 보인다(+.8).
      인터뷰는 성격 4축 중 가장 뚜렷한 축의 관찰 단서 1건을 G.psObs에 남긴다(persona.js psObs). 계약 태도는 금전 축을 말로만.
    - 비공개 내용 유출(해시 2%): 뉴스가 나고 다른 29개 구단도 그 선수를 워크아웃한 것처럼 본다(우리 정보 우위 상실).
-   - AI 구단도 예상 순번 주변 후보 최대 8명을 워크아웃한다(G.wk.ai). 워크아웃한 후보는 그 구단 자체 관측 오차가 줄어든다(aiView ×.75).
+   - AI 구단도 예상 순번 주변 후보 최대 8명을 워크아웃한다(G.wk.ai). 워크아웃한 후보는 그 구단 자체 관측 오차가 줄어든다(aiView ×.85).
    - 숨은 값은 내지 않는다: 보고서는 우리 코치진이 본 추정 범위와 말. 확률·실제 OVR·AI 평가 비공개. 난수 미사용(hrand) — 주 난수열 불변.
    - 수치(8명·6구단·8%·5%·2%·오차 배율)는 설계 문서 값 또는 설계 추정. */
 const WK_MAX = 8, WK_PLAYER_MAX = 6;
@@ -47,10 +47,10 @@ function wkAIPlan() {
   W.ai = ai; return W;
 }
 const wkAICount = pid => { const W = wkAIPlan(); return W && W.ai ? (W.ai[pid] || []).length : 0; };
-/* aiView 보정: 그 구단이 워크아웃했거나 유출된 선수는 관측 오차 ×.75 */
+/* aiView 보정: 그 구단이 워크아웃했거나 유출된 선수는 관측 오차 ×.85 */
 function wkAIMul(t, p) {
   const W = G && G.wk; if (!W || W.y !== p.draftYear || !W.ai) return 1;
-  return (W.ai[p.id] || []).includes(t) || W.leak.includes(p.id) ? .75 : 1;
+  return (W.ai[p.id] || []).includes(t) || W.leak.includes(p.id) ? .85 : 1;
 }
 
 // ── 초청 ──
