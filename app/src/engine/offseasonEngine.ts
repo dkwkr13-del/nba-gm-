@@ -9,6 +9,7 @@ import type {
   Team,
 } from '../types/game';
 import { computeTeamOvr } from '../utils/format';
+import { buildExpiringFreeAgentMeta, buildFaPriorityProfile } from './freeAgencyEngine';
 import { advanceRookieCeilingForNewSeason, buildInitialRookieCeiling } from './scoutingEngine';
 
 // 2026-27 rookie scale 1st round salaries (120% scale, picks 1..30)
@@ -539,7 +540,22 @@ export function rolloverToNextSeason(
   const retiredNames: string[] = [];
   const retiredPlayers: { id: string; name: string; teamId: string; ovr: number }[] = [];
   const nextFAs: FreeAgent[] = freeAgents
-    .map((f) => ({ ...f, age: f.age + 1 }))
+    .map((f) => {
+      const nextAge = f.age + 1;
+      return {
+        ...f,
+        age: nextAge,
+        prevTeamId: undefined,
+        prevSalary: undefined,
+        isRfa: false,
+        qoExtended: false,
+        qoSalary: undefined,
+        birdRights: 'none' as const,
+        capHold: 0,
+        renounced: false,
+        priorities: buildFaPriorityProfile(f.id, f.ovr, nextAge, false),
+      };
+    })
     .filter((f) => f.age < 40);
 
   const nextTeams = teams.map((t) => {
@@ -570,15 +586,18 @@ export function rolloverToNextSeason(
       const nextRookieMeta = advanceRookieCeilingForNewSeason(p, nextOvr, delta);
 
       if (p.isExpiring && !p.isTwoWay) {
+        const faMeta = buildExpiringFreeAgentMeta({ ...p, ovr: nextOvr }, t.id, newCba);
         nextFAs.push({
           id: `fa-${nextYearStart}-${p.id}`,
           name: p.name,
           pos: p.pos,
           age: nextAge,
-          expectedDeal: nextOvr >= 82 ? 'MLE / Max' : nextOvr >= 76 ? 'BAE / MLE' : 'Vet Min',
-          askingSalary: nextOvr >= 82 ? newCba.nonTaxMle : nextOvr >= 76 ? newCba.bae : newCba.vetMinCapHit,
+          expectedDeal: faMeta.expectedDeal,
+          askingSalary: faMeta.askingSalary,
           draft: p.draft,
-          note: `${t.abbr} 계약 만료 FA`,
+          note: faMeta.isRfa
+            ? `${t.abbr} 루키 스케일 만료 RFA (QO 부여)`
+            : `${t.abbr} 계약 만료 UFA (${faMeta.birdRights === 'full_bird' ? '풀 버드권' : faMeta.birdRights === 'early_bird' ? '얼리 버드권' : '논-버드'})`,
           ovr: nextOvr,
           ratings: {
             off: bump(p.ratings.off),
@@ -588,6 +607,16 @@ export function rolloverToNextSeason(
             ath: bump(p.ratings.ath),
             iq: bump(p.ratings.iq),
           },
+          prevTeamId: t.id,
+          prevSalary: p.salary,
+          isRfa: faMeta.isRfa,
+          qoExtended: faMeta.qoExtended,
+          qoSalary: faMeta.qoSalary,
+          birdRights: faMeta.birdRights,
+          capHold: faMeta.capHold,
+          renounced: false,
+          priorities: faMeta.priorities,
+          rookieMeta: nextRookieMeta,
         });
         continue;
       }
@@ -615,6 +644,7 @@ export function rolloverToNextSeason(
       ...t,
       players: keptPlayers,
       payroll: newPayroll,
+      hardCap: null,
       deadCap: 0,
       deadCapNote: '없음',
       teamOvr: computeTeamOvr(keptPlayers),
@@ -632,4 +662,47 @@ export function rolloverToNextSeason(
   });
 
   return { teams: nextTeams, freeAgents: nextFAs, cba: newCba, retiredNames, retiredPlayers };
+}
+
+/**
+ * Ensures every AI team enters Training Camp with at least 12 standard players
+ * by signing remaining free agents on Vet Min contracts.
+ */
+export function fillUnderstaffedAiRosters(
+  teams: Team[],
+  freeAgents: FreeAgent[],
+  cba: CBAConfig,
+  userTeamId: string | null,
+  seasonStartYear: number
+): { teams: Team[]; freeAgents: FreeAgent[] } {
+  const nextTeams = structuredClone(teams);
+  const pool = [...freeAgents].sort((a, b) => b.ovr - a.ovr);
+
+  for (const team of nextTeams) {
+    if (team.id === userTeamId) continue;
+    let stdCount = team.players.filter((p) => !p.isTwoWay).length;
+    while (stdCount < 12 && pool.length > 0) {
+      const fa = pool.shift()!;
+      team.players.push({
+        id: `${team.abbr.toLowerCase()}-camp-${seasonStartYear}-${fa.id.slice(-8)}`,
+        name: fa.name,
+        pos: fa.pos,
+        age: fa.age,
+        salary: cba.vetMinCapHit,
+        contract: `1yr (${seasonStartYear}-${String(seasonStartYear + 1).slice(2)}) Min`,
+        draft: fa.draft,
+        isTwoWay: false,
+        isExpiring: true,
+        ovr: fa.ovr,
+        ratings: fa.ratings,
+        injury: null,
+        rookieMeta: fa.rookieMeta,
+      });
+      stdCount += 1;
+    }
+    team.payroll = team.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
+    team.teamOvr = computeTeamOvr(team.players);
+  }
+
+  return { teams: nextTeams, freeAgents: pool };
 }

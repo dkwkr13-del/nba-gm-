@@ -19,6 +19,22 @@ import {
   validateDraftNightTrade,
 } from '../engine/draftTradeEngine';
 import {
+  advanceFreeAgencyDay,
+  applySignAndTrade,
+  computeContractTotalValue,
+  createEmptyExceptionUsage,
+  createInitialFreeAgencyState,
+  evaluateFaOfferInterest,
+  evaluateSignAndTradeAI,
+  finalizeFaSigningOnState,
+  getExceptionCeilingForFa,
+  getExceptionLabel,
+  renouncePlayerBirdRights,
+  toggleRfaQualifyingOffer,
+  validateFaContractOffer,
+  validateSignAndTrade,
+} from '../engine/freeAgencyEngine';
+import {
   createInitialOnboardingInbox,
   createMilestoneMessages,
   getRecommendedTacticsForCoach,
@@ -28,6 +44,7 @@ import { simulateMatch } from '../engine/matchEngine';
 import { maybeTriggerNarrativeEvent } from '../engine/narrativeEngine';
 import {
   chooseAiDraftProspect,
+  fillUnderstaffedAiRosters,
   generateFutureDraftClass,
   getRookieScaleSalary,
   getSecondRoundSalary,
@@ -48,9 +65,13 @@ import { applyMultiTeamTrade, validateMultiTeamTradeCBA } from '../engine/tradeE
 import type {
   ActivityLog,
   CBAConfig,
+  ContractOptionType,
   DraftContractType,
   DraftNightTradeProposal,
   DraftProspect,
+  FaContractOffer,
+  FaExceptionType,
+  FreeAgencyState,
   FreeAgent,
   GameResult,
   HallOfFameInductee,
@@ -73,10 +94,11 @@ import type {
   ScoutingState,
   SeasonAwards,
   SeasonHistoryRecord,
+  SignAndTradeProposal,
   Team,
   TeamTactics,
 } from '../types/game';
-import { addDaysIso, computeTeamOvr, formatMoney } from '../utils/format';
+import { addDaysIso, computeTeamOvr, formatMillions, formatMoney } from '../utils/format';
 import { deleteSnapshot, listSaveMetas, loadSnapshot, saveSnapshot } from './saveLoad';
 
 const initialData = rawLeagueData as unknown as LeagueDataFile;
@@ -131,6 +153,7 @@ interface GameStore {
   playerStats: Record<string, PlayerSeasonStats>;
   playoffs: PlayoffState | null;
   offseason: OffseasonState | null;
+  freeAgency: FreeAgencyState | null;
   upcomingDraftClass: DraftProspect[];
   activeEvent: NarrativeEvent | null;
   inbox: InboxMessage[];
@@ -209,6 +232,24 @@ interface GameStore {
   acceptDraftTradeDownOffer: (offerId: string) => Promise<void>;
   signUndraftedTwoWay: (prospectId: string, waiveTwoWayPlayerId?: string) => Promise<void>;
   finishUdfaAndReadyNextSeason: () => Promise<void>;
+
+  // Phase 6A: July Offseason Free Agency, RFA 48h Matching, S&T & Cap Holds
+  enterFreeAgencyPhase: () => Promise<void>;
+  advanceFaDays: (days: number) => Promise<void>;
+  advanceFaToMoratoriumLift: () => Promise<void>;
+  submitFaOffer: (input: {
+    faId: string;
+    years: number;
+    firstYearSalary: number;
+    option: ContractOptionType;
+    hasNtc: boolean;
+    exceptionUsed: FaExceptionType;
+  }) => Promise<boolean>;
+  submitSignAndTrade: (proposal: SignAndTradeProposal) => Promise<boolean>;
+  renounceCapHold: (faId: string) => Promise<void>;
+  toggleOwnRfaQo: (faId: string) => Promise<void>;
+  decideRfaMatch: (offerId: string, match: boolean) => Promise<void>;
+  finishFreeAgencyAndStartSeason: () => Promise<void>;
   startNextSeason: () => Promise<void>;
 
   saveToSlot: (slotId: number, saveName?: string) => Promise<void>;
@@ -233,7 +274,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
     userTeamName: team.name,
     teamRecord: `${team.wins}승 ${team.losses}패`,
     payroll: team.payroll,
-    version: '1.8.0',
+    version: '1.9.0',
   };
   return {
     meta,
@@ -250,6 +291,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       playerStats: state.playerStats,
       playoffs: state.playoffs,
       offseason: state.offseason,
+      freeAgency: state.freeAgency,
       inbox: state.inbox.slice(0, 80),
       prepReviewed: state.prepReviewed,
       leagueTrades: state.leagueTrades.slice(0, 120),
@@ -733,6 +775,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   playerStats: {},
   playoffs: null,
   offseason: null,
+  freeAgency: null,
   upcomingDraftClass: structuredClone(initialData.draft2027),
   activeEvent: null,
   inbox: [],
@@ -792,6 +835,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       playerStats: {},
       playoffs: null,
       offseason: null,
+      freeAgency: null,
       upcomingDraftClass: freshDraftClass,
       activeEvent: null,
       inbox: initInbox,
@@ -2197,13 +2241,18 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!state.offseason) return;
     set({
       offseason: { ...state.offseason, stage: 'ready_next_season' },
-      toast: { message: '언드래프트 신인 영입을 마감했습니다. 이제 다음 시즌 개막을 진행하세요!', tone: 'info' },
+      toast: { message: '언드래프트 신인 영입을 마감했습니다. 이제 7월 1일 FA 시장을 개막하세요!', tone: 'info' },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
-  startNextSeason: async () => {
+  enterFreeAgencyPhase: async () => {
     const state = get();
+    if (state.freeAgency) {
+      set({ activeTab: 'fa' });
+      return;
+    }
+
     const nextStartYear = state.seasonStartYear + 1;
     const nextSeasonLabel = `${nextStartYear}-${String(nextStartYear + 1).slice(2)}`;
     const rolled = rolloverToNextSeason(state.teams, state.freeAgents, state.cba, nextStartYear);
@@ -2217,7 +2266,573 @@ export const useGameStore = create<GameStore>((set, get) => ({
     );
     const nextHallOfFame = [...hofRes.newInductees, ...state.hallOfFame];
 
-    const rawSched = generateSeasonSchedule(rolled.teams, nextStartYear * 100 + 7);
+    const faInit = createInitialFreeAgencyState({
+      teams: rolled.teams,
+      freeAgents: rolled.freeAgents,
+      userTeamId: state.userTeamId,
+      offseasonYear: nextStartYear,
+      cba: rolled.cba,
+    });
+
+    const extraInbox: InboxMessage[] = [...faInit.inboxMessages];
+    if (hofRes.newInductees.length > 0) {
+      extraInbox.unshift({
+        id: `msg-hof-${nextStartYear}`,
+        date: `${nextStartYear}-07-01`,
+        category: 'media',
+        senderName: '네이스미스 농구 명예의 전당',
+        senderRole: 'Hall of Fame Committee',
+        subject: `[명예의 전당 헌액] ${hofRes.newInductees.map((h) => h.name).join(', ')} 공식 입성!`,
+        body:
+          `은퇴를 선언한 레전드 선수들이 네이스미스 농구 명예의 전당(Hall of Fame)에 공식 헌액되었습니다.\n\n` +
+          hofRes.newInductees
+            .map((h) => `🏛️ ${h.name} (${h.primaryTeamId}) — ${h.summary} (HoF 지수 ${h.hofScore})`)
+            .join('\n'),
+        read: false,
+        requiresAction: false,
+        quickLinkTab: 'archive',
+        quickLinkLabel: '명예의 전당 보기',
+      });
+    }
+
+    const openLog: ActivityLog = {
+      id: `log-fa-open-${Date.now()}`,
+      date: `${nextStartYear}-07-01`,
+      type: 'system',
+      message: `🔥 ${nextStartYear} 7월 1일 NBA FA 시장(모라토리엄) 개막! (신규 만료 FA 합류 · 총 ${faInit.freeAgents.length}명 · 캡 +7%)`,
+    };
+
+    set({
+      season: nextSeasonLabel,
+      seasonStartYear: nextStartYear,
+      currentDate: `${nextStartYear}-07-01`,
+      gamePhase: '오프시즌 FA',
+      cba: rolled.cba,
+      teams: faInit.teams,
+      freeAgents: faInit.freeAgents,
+      freeAgency: faInit.freeAgency,
+      offseason: state.offseason ? { ...state.offseason, stage: 'free_agency' } : null,
+      careerStats: hofRes.careerStats,
+      hallOfFame: nextHallOfFame,
+      inbox: [...extraInbox, ...state.inbox].slice(0, 80),
+      logs: [openLog, ...faInit.logs, ...state.logs].slice(0, 200),
+      activeTab: 'fa',
+      toast: {
+        message: `${nextStartYear} 7월 1일 FA 시장 개막! 모라토리엄(7/1~7/5) 구두 합의 및 캡 홀드/RFA 관리를 시작하세요.`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  advanceFaDays: async (days) => {
+    const state = get();
+    if (!state.freeAgency) return;
+
+    let teams = state.teams;
+    let freeAgents = state.freeAgents;
+    let faState = state.freeAgency;
+    const allInbox: InboxMessage[] = [];
+    const allLogs: ActivityLog[] = [];
+    let lifted = false;
+    let urgentRfaHit = false;
+
+    const prevUserRfaIds = new Set(
+      faState.offers
+        .filter((o) => {
+          const fa = freeAgents.find((f) => f.id === o.faId);
+          return o.status === 'offer_sheet_rfa' && fa?.prevTeamId === state.userTeamId;
+        })
+        .map((o) => o.id)
+    );
+
+    for (let i = 0; i < days; i++) {
+      if (faState.currentDate >= faState.closingDate) break;
+      const step = advanceFreeAgencyDay({
+        teams,
+        freeAgents,
+        freeAgency: faState,
+        userTeamId: state.userTeamId,
+        cba: state.cba,
+      });
+      teams = step.teams;
+      freeAgents = step.freeAgents;
+      faState = step.freeAgency;
+      allInbox.unshift(...step.inboxMessages);
+      allLogs.unshift(...step.logs);
+      if (step.moratoriumJustLifted) lifted = true;
+
+      // Pause immediately if a new rival Offer Sheet arrived on a user-owned RFA!
+      const newUserRfa = faState.offers.find((o) => {
+        if (o.status !== 'offer_sheet_rfa' || prevUserRfaIds.has(o.id)) return false;
+        const fa = freeAgents.find((f) => f.id === o.faId);
+        return fa?.prevTeamId === state.userTeamId;
+      });
+      if (newUserRfa) {
+        urgentRfaHit = true;
+        break;
+      }
+    }
+
+    set({
+      currentDate: faState.currentDate,
+      teams,
+      freeAgents,
+      freeAgency: faState,
+      inbox: [...allInbox, ...state.inbox].slice(0, 80),
+      logs: [...allLogs, ...state.logs].slice(0, 200),
+      toast: {
+        message: urgentRfaHit
+          ? `🚨 자팀 RFA에 타 구단 오퍼시트가 도착했습니다! 48시간 내에 매칭 여부를 결정하세요.`
+          : lifted
+            ? `🎉 7월 6일 모라토리엄 해제! 구두 합의 계약이 공식 발효되었습니다.`
+            : faState.currentDate >= faState.closingDate
+              ? `7월 30일 FA 시장이 마감되었습니다. 상단 버튼으로 새 시즌을 개막하세요!`
+              : `FA 시장 ${faState.currentDate} 진행 완료`,
+        tone: urgentRfaHit ? 'error' : lifted ? 'success' : 'info',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  advanceFaToMoratoriumLift: async () => {
+    const state = get();
+    if (!state.freeAgency || !state.freeAgency.isMoratorium) return;
+    await get().advanceFaDays(6);
+  },
+
+  submitFaOffer: async (input) => {
+    const state = get();
+    if (!state.userTeamId) return false;
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    const fa = state.freeAgents.find((f) => f.id === input.faId);
+    if (!userTeam || !fa) return false;
+
+    const usage = state.freeAgency?.teamExceptions[userTeam.id] ?? createEmptyExceptionUsage();
+    const valCheck = validateFaContractOffer({
+      team: userTeam,
+      fa,
+      years: input.years,
+      firstYearSalary: input.firstYearSalary,
+      option: input.option,
+      hasNtc: input.hasNtc,
+      exceptionUsed: input.exceptionUsed,
+      freeAgents: state.freeAgents,
+      cba: state.cba,
+      usage,
+    });
+    if (!valCheck.valid) {
+      set({ toast: { message: valCheck.reasons[0] ?? 'CBA 규정 위반으로 제안할 수 없습니다.', tone: 'error' } });
+      return false;
+    }
+
+    const sheet = {
+      committedPayroll: userTeam.payroll,
+      capHoldsTotal: 0,
+      capChargeTotal: userTeam.payroll,
+      capSpace: Math.max(0, state.cba.salaryCap - userTeam.payroll),
+      roomUnderTax: Math.max(0, state.cba.luxuryTax - userTeam.payroll),
+      roomUnderFirstApron: Math.max(0, state.cba.firstApron - userTeam.payroll),
+      roomUnderSecondApron: Math.max(0, state.cba.secondApron - userTeam.payroll),
+      apronStatus: 'over_cap' as const,
+      stdCount: userTeam.players.filter((p) => !p.isTwoWay).length,
+      twCount: userTeam.players.filter((p) => p.isTwoWay).length,
+      nonTaxMleRemaining: Math.max(0, state.cba.nonTaxMle - usage.nonTaxMleUsed),
+      taxMleRemaining: Math.max(0, state.cba.taxMle - usage.taxMleUsed),
+      roomMleRemaining: Math.max(0, state.cba.roomMle - usage.roomMleUsed),
+      baeAvailable: !usage.baeUsed,
+      canUseNonTaxMle: true,
+      canUseTaxMle: true,
+      canUseRoomMle: true,
+      canUseBae: true,
+      canAcquireSnt: true,
+    };
+    const excCeil = getExceptionCeilingForFa(input.exceptionUsed, fa, sheet, state.cba);
+    const raisePct = excCeil.raisePct;
+    const totalValue = computeContractTotalValue(input.firstYearSalary, input.years, raisePct);
+
+    const interest = evaluateFaOfferInterest({
+      fa,
+      team: userTeam,
+      years: input.years,
+      firstYearSalary: input.firstYearSalary,
+      annualRaisePct: raisePct,
+      option: input.option,
+      hasNtc: input.hasNtc,
+      competingOffers: state.freeAgency?.offers ?? [],
+      cba: state.cba,
+    });
+
+    const offerObj: FaContractOffer = {
+      id: `offer-usr-${fa.id}-${Date.now()}`,
+      faId: fa.id,
+      teamId: userTeam.id,
+      teamAbbr: userTeam.abbr,
+      years: input.years,
+      firstYearSalary: input.firstYearSalary,
+      annualRaisePct: raisePct,
+      totalValue,
+      option: input.option,
+      hasNtc: input.hasNtc,
+      exceptionUsed: input.exceptionUsed,
+      submittedDate: state.freeAgency?.currentDate ?? state.currentDate,
+      status: 'pending',
+      interestScore: interest.interestScore,
+    };
+
+    // Regular Season (non-July FA) immediate signing when player accepts
+    if (!state.freeAgency) {
+      if (interest.verdict !== 'accept_ready' && input.exceptionUsed !== 'two_way') {
+        set({ toast: { message: interest.agentComment, tone: 'error' } });
+        return false;
+      }
+      const tempFaState: FreeAgencyState = {
+        offseasonYear: state.seasonStartYear,
+        currentDate: state.currentDate,
+        moratoriumEndDate: state.currentDate,
+        closingDate: state.currentDate,
+        isMoratorium: false,
+        offers: [],
+        teamExceptions: { [userTeam.id]: usage },
+        completedSignings: [],
+      };
+      const fin = finalizeFaSigningOnState({
+        teams: state.teams,
+        freeAgents: state.freeAgents,
+        freeAgency: tempFaState,
+        offer: { ...offerObj, status: 'signed' },
+        cba: state.cba,
+        date: state.currentDate,
+      });
+      const log: ActivityLog = {
+        id: `log-fa-${Date.now()}`,
+        date: state.currentDate,
+        type: 'signing',
+        message: `[FA 영입] ${userTeam.abbr} — ${fa.name} (${input.years}년 ${formatMillions(totalValue)}, ${getExceptionLabel(input.exceptionUsed)})`,
+      };
+      set({
+        teams: fin.teams,
+        freeAgents: fin.freeAgents,
+        logs: [log, ...state.logs].slice(0, 200),
+        toast: { message: `${fa.name} 영입 완료! (${input.years}년 ${formatMillions(totalValue)})`, tone: 'success' },
+      });
+      await get().saveToSlot(0, '자동 저장 (AUTO)');
+      return true;
+    }
+
+    // July Offseason Free Agency
+    const nextFaState = structuredClone(state.freeAgency);
+    // Replace any previous pending offer by user for same FA
+    nextFaState.offers = nextFaState.offers.filter(
+      (o) => !(o.faId === fa.id && o.teamId === userTeam.id && o.status === 'pending')
+    );
+
+    if (interest.verdict !== 'accept_ready') {
+      nextFaState.offers.push(offerObj);
+      set({
+        freeAgency: nextFaState,
+        toast: { message: interest.agentComment, tone: 'info' },
+      });
+      return false;
+    }
+
+    // Player accepted! Check opposing RFA vs Moratorium vs Immediate Official Signing
+    const isOpposingRfa = Boolean(fa.isRfa && fa.prevTeamId && fa.prevTeamId !== userTeam.id && !fa.renounced);
+
+    if (isOpposingRfa) {
+      const deadline = nextFaState.isMoratorium
+        ? addDaysIso(nextFaState.moratoriumEndDate, 2)
+        : addDaysIso(nextFaState.currentDate, 2);
+      nextFaState.offers = nextFaState.offers.filter((o) => o.faId !== fa.id);
+      nextFaState.offers.push({
+        ...offerObj,
+        status: 'offer_sheet_rfa',
+        rfaMatchDeadline: deadline,
+      });
+      const log: ActivityLog = {
+        id: `log-os-${Date.now()}`,
+        date: nextFaState.currentDate,
+        type: 'system',
+        message: `[RFA 오퍼시트 서명] ${fa.name} → ${userTeam.abbr} (${input.years}년 ${formatMillions(totalValue)}) · ${fa.prevTeamId} 48시간 매칭 마감 ${deadline}`,
+      };
+      set({
+        freeAgency: nextFaState,
+        logs: [log, ...state.logs].slice(0, 200),
+        toast: {
+          message: `📝 ${fa.name} RFA 오퍼시트 서명 완료! ${fa.prevTeamId} 구단의 48시간 매칭 마감(${deadline})을 기다립니다.`,
+          tone: 'success',
+        },
+      });
+      await get().saveToSlot(0, '자동 저장 (AUTO)');
+      return true;
+    }
+
+    if (nextFaState.isMoratorium) {
+      nextFaState.offers = nextFaState.offers.filter((o) => o.faId !== fa.id);
+      nextFaState.offers.push({ ...offerObj, status: 'verbal_agreed' });
+      const log: ActivityLog = {
+        id: `log-va-${Date.now()}`,
+        date: nextFaState.currentDate,
+        type: 'signing',
+        message: `[모라토리엄 구두 합의] ${userTeam.abbr} — ${fa.name} (${input.years}년 ${formatMillions(totalValue)}, 7월 6일 공식 발효)`,
+      };
+      set({
+        freeAgency: nextFaState,
+        logs: [log, ...state.logs].slice(0, 200),
+        toast: {
+          message: `🤝 ${fa.name} 구두 합의 완료! (${input.years}년 ${formatMillions(totalValue)}) · 7월 6일 모라토리엄 해제 시 공식 발효됩니다.`,
+          tone: 'success',
+        },
+      });
+      await get().saveToSlot(0, '자동 저장 (AUTO)');
+      return true;
+    }
+
+    // Post-Moratorium UFA or Own RFA -> Official Signing immediately!
+    const fin = finalizeFaSigningOnState({
+      teams: state.teams,
+      freeAgents: state.freeAgents,
+      freeAgency: nextFaState,
+      offer: { ...offerObj, status: 'signed' },
+      cba: state.cba,
+      date: nextFaState.currentDate,
+    });
+    const log: ActivityLog = {
+      id: `log-sign-${Date.now()}`,
+      date: nextFaState.currentDate,
+      type: 'signing',
+      message: `[FA 공식 계약] ${userTeam.abbr} — ${fa.name} (${input.years}년 ${formatMillions(totalValue)}, ${getExceptionLabel(input.exceptionUsed)})`,
+    };
+    const hcNote = valCheck.triggersHardCap
+      ? ` (⚠️ ${valCheck.triggersHardCap === '1st' ? '1st' : '2nd'} Apron 하드캡 발동)`
+      : '';
+    set({
+      teams: fin.teams,
+      freeAgents: fin.freeAgents,
+      freeAgency: fin.freeAgency,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: `✅ ${fa.name} 공식 계약 완료! (${input.years}년 ${formatMillions(totalValue)})${hcNote}`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+    return true;
+  },
+
+  submitSignAndTrade: async (proposal) => {
+    const state = get();
+    if (!state.freeAgency || !state.userTeamId) return false;
+
+    const val = validateSignAndTrade({
+      teams: state.teams,
+      freeAgents: state.freeAgents,
+      freeAgency: state.freeAgency,
+      proposal,
+      cba: state.cba,
+      seasonStartYear: state.seasonStartYear,
+    });
+    if (!val.valid) {
+      set({ toast: { message: val.reasons[0] ?? '사인앤트레이드 CBA 규정 위반입니다.', tone: 'error' } });
+      return false;
+    }
+
+    const ai = evaluateSignAndTradeAI({
+      teams: state.teams,
+      freeAgents: state.freeAgents,
+      freeAgency: state.freeAgency,
+      proposal,
+      cba: state.cba,
+      seasonStartYear: state.seasonStartYear,
+    });
+    if (!ai.playerAccepted) {
+      set({ toast: { message: ai.playerComment, tone: 'error' } });
+      return false;
+    }
+    if (!ai.originAccepted) {
+      set({ toast: { message: ai.originComment, tone: 'error' } });
+      return false;
+    }
+
+    const applied = applySignAndTrade({
+      teams: state.teams,
+      freeAgents: state.freeAgents,
+      freeAgency: state.freeAgency,
+      proposal,
+      cba: state.cba,
+      season: state.season,
+    });
+
+    const movedIds = new Set(proposal.sendPlayerIds);
+    const log: ActivityLog = {
+      id: `log-snt-${Date.now()}`,
+      date: state.freeAgency.currentDate,
+      type: 'trade',
+      message: applied.record.headline,
+    };
+
+    set({
+      teams: applied.teams,
+      freeAgents: applied.freeAgents,
+      freeAgency: applied.freeAgency,
+      leagueTrades: [applied.record, ...state.leagueTrades].slice(0, 120),
+      userTradeBlockIds: state.userTradeBlockIds.filter((id) => !movedIds.has(id)),
+      inbox: [applied.inboxMessage, ...state.inbox].slice(0, 80),
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: `🔥 사인앤트레이드 성사! ${applied.signing.faName} 합류 (1st Apron 하드캡 자동 발동)`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+    return true;
+  },
+
+  renounceCapHold: async (faId) => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const target = state.freeAgents.find((f) => f.id === faId && f.prevTeamId === state.userTeamId);
+    if (!target || target.renounced) return;
+    const freed = target.capHold ?? 0;
+    const nextFAs = renouncePlayerBirdRights(state.freeAgents, state.userTeamId, faId);
+    const log: ActivityLog = {
+      id: `log-renounce-${Date.now()}`,
+      date: state.freeAgency?.currentDate ?? state.currentDate,
+      type: 'system',
+      message: `[버드권 포기] ${target.name} 캡 홀드(${formatMillions(freed)}) 해제 → 샐러리캡 공간 확보`,
+    };
+    set({
+      freeAgents: nextFAs,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: `${target.name} 버드권을 포기했습니다. 캡 홀드 ${formatMillions(freed)}이 즉시 해제되었습니다!`,
+        tone: 'info',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  toggleOwnRfaQo: async (faId) => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const target = state.freeAgents.find((f) => f.id === faId && f.prevTeamId === state.userTeamId);
+    if (!target) return;
+    const nextFAs = toggleRfaQualifyingOffer(state.freeAgents, state.userTeamId, faId);
+    const updated = nextFAs.find((f) => f.id === faId);
+    set({
+      freeAgents: nextFAs,
+      toast: {
+        message: updated?.qoExtended
+          ? `${target.name}에게 퀄리파잉 오퍼(QO)를 부여해 RFA 48시간 매칭 권한을 확보했습니다.`
+          : `${target.name}의 퀄리파잉 오퍼를 철회했습니다. (완전 자유계약 UFA 전환)`,
+        tone: 'info',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  decideRfaMatch: async (offerId, match) => {
+    const state = get();
+    if (!state.freeAgency || !state.userTeamId) return;
+    const offer = state.freeAgency.offers.find((o) => o.id === offerId && o.status === 'offer_sheet_rfa');
+    if (!offer) return;
+    const fa = state.freeAgents.find((f) => f.id === offer.faId);
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    if (!fa || !userTeam || fa.prevTeamId !== userTeam.id) return;
+
+    if (match) {
+      if (userTeam.hardCap === '1st' && userTeam.payroll + offer.firstYearSalary > state.cba.firstApron) {
+        set({ toast: { message: '1st Apron 하드캡 초과로 오퍼시트를 매칭할 수 없습니다.', tone: 'error' } });
+        return;
+      }
+      if (userTeam.hardCap === '2nd' && userTeam.payroll + offer.firstYearSalary > state.cba.secondApron) {
+        set({ toast: { message: '2nd Apron 하드캡 초과로 오퍼시트를 매칭할 수 없습니다.', tone: 'error' } });
+        return;
+      }
+    }
+
+    const finalOffer: FaContractOffer = match
+      ? {
+          ...offer,
+          teamId: userTeam.id,
+          teamAbbr: userTeam.abbr,
+          exceptionUsed: 'full_bird',
+          status: 'matched',
+        }
+      : { ...offer, status: 'signed' };
+
+    const fin = finalizeFaSigningOnState({
+      teams: state.teams,
+      freeAgents: state.freeAgents,
+      freeAgency: state.freeAgency,
+      offer: finalOffer,
+      cba: state.cba,
+      date: state.freeAgency.currentDate,
+      wasRfaMatch: match,
+    });
+
+    const log: ActivityLog = {
+      id: `log-rfa-dec-${Date.now()}`,
+      date: state.freeAgency.currentDate,
+      type: 'signing',
+      message: match
+        ? `[RFA 오퍼시트 매칭!] ${userTeam.abbr}, ${fa.name} (${offer.years}년 ${formatMillions(offer.totalValue)}) 매칭 잔류 확정`
+        : `[RFA 매칭 포기] ${fa.name}, ${offer.teamAbbr} (${offer.years}년 ${formatMillions(offer.totalValue)}) 이적`,
+    };
+
+    set({
+      teams: fin.teams,
+      freeAgents: fin.freeAgents,
+      freeAgency: fin.freeAgency,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: match
+          ? `✅ ${fa.name} 오퍼시트를 공식 매칭해 팀에 잔류시켰습니다!`
+          : `${fa.name} 매칭을 포기했습니다. (${offer.teamAbbr} 이적)`,
+        tone: match ? 'success' : 'info',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  finishFreeAgencyAndStartSeason: async () => {
+    const state = get();
+    let teams = state.teams;
+    let freeAgents = state.freeAgents;
+    let faState = state.freeAgency;
+
+    // Auto-settle any remaining verbal agreements or open RFA offer sheets
+    if (faState) {
+      const pendingSettles = faState.offers.filter(
+        (o) => o.status === 'verbal_agreed' || o.status === 'offer_sheet_rfa'
+      );
+      for (const off of pendingSettles) {
+        if (!freeAgents.some((f) => f.id === off.faId)) continue;
+        const fin = finalizeFaSigningOnState({
+          teams,
+          freeAgents,
+          freeAgency: faState,
+          offer: off,
+          cba: state.cba,
+          date: faState.currentDate,
+        });
+        teams = fin.teams;
+        freeAgents = fin.freeAgents;
+        faState = fin.freeAgency;
+      }
+    }
+
+    const filled = fillUnderstaffedAiRosters(
+      teams,
+      freeAgents,
+      state.cba,
+      state.userTeamId,
+      state.seasonStartYear
+    );
+    const nextStartYear = state.seasonStartYear;
+    const nextSeasonLabel = `${nextStartYear}-${String(nextStartYear + 1).slice(2)}`;
+
+    const rawSched = generateSeasonSchedule(filled.teams, nextStartYear * 100 + 7);
     const yearDelta = nextStartYear - 2026;
     const shiftedSched = rawSched.map((g) => {
       const y = Number(g.date.slice(0, 4)) + yearDelta;
@@ -2225,7 +2840,76 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
     const nextDraftClass = generateFutureDraftClass(nextStartYear + 1);
     const startDate = `${nextStartYear}-10-01`;
-    const nextUserTeam = rolled.teams.find((t) => t.id === state.userTeamId);
+    const nextUserTeam = filled.teams.find((t) => t.id === state.userTeamId);
+    const newSeasonInbox = nextUserTeam
+      ? createInitialOnboardingInbox(nextUserTeam, state.cba, startDate, nextSeasonLabel)
+      : [];
+
+    const log: ActivityLog = {
+      id: `log-camp-${Date.now()}`,
+      date: startDate,
+      type: 'system',
+      message: `🎉 ${nextSeasonLabel} 트레이닝 캠프 개막! (7월 FA 총 ${faState?.completedSignings.length ?? 0}건 계약 완료)`,
+    };
+
+    set({
+      season: nextSeasonLabel,
+      seasonStartYear: nextStartYear,
+      currentDate: startDate,
+      gamePhase: '트레이닝 캠프',
+      teams: filled.teams,
+      freeAgents: filled.freeAgents,
+      schedule: shiftedSched,
+      recentResults: [],
+      playerStats: {},
+      playoffs: null,
+      offseason: null,
+      freeAgency: null,
+      upcomingDraftClass: nextDraftClass,
+      activeEvent: null,
+      userTradeBlockIds: [],
+      counterOfferDraft: null,
+      scouting: createInitialScoutingState(nextDraftClass, nextStartYear + 1),
+      currentAwards: null,
+      inbox: [...newSeasonInbox, ...state.inbox].slice(0, 80),
+      selectedMessageId: newSeasonInbox[0]?.id ?? null,
+      prepReviewed: false,
+      activeTab: 'home',
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: { message: `${nextSeasonLabel} 트레이닝 캠프가 시작되었습니다!`, tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  startNextSeason: async () => {
+    const state = get();
+    if (state.freeAgency) {
+      await get().finishFreeAgencyAndStartSeason();
+      return;
+    }
+    const nextStartYear = state.seasonStartYear + 1;
+    const nextSeasonLabel = `${nextStartYear}-${String(nextStartYear + 1).slice(2)}`;
+    const rolled = rolloverToNextSeason(state.teams, state.freeAgents, state.cba, nextStartYear);
+    const filled = fillUnderstaffedAiRosters(rolled.teams, rolled.freeAgents, rolled.cba, state.userTeamId, nextStartYear);
+
+    const existingHofIds = new Set(state.hallOfFame.map((h) => h.playerId));
+    const hofRes = inductRetiredToHallOfFame(
+      state.careerStats,
+      rolled.retiredPlayers,
+      state.season,
+      existingHofIds
+    );
+    const nextHallOfFame = [...hofRes.newInductees, ...state.hallOfFame];
+
+    const rawSched = generateSeasonSchedule(filled.teams, nextStartYear * 100 + 7);
+    const yearDelta = nextStartYear - 2026;
+    const shiftedSched = rawSched.map((g) => {
+      const y = Number(g.date.slice(0, 4)) + yearDelta;
+      return { ...g, date: `${y}${g.date.slice(4)}` };
+    });
+    const nextDraftClass = generateFutureDraftClass(nextStartYear + 1);
+    const startDate = `${nextStartYear}-10-01`;
+    const nextUserTeam = filled.teams.find((t) => t.id === state.userTeamId);
     const newSeasonInbox = nextUserTeam
       ? createInitialOnboardingInbox(nextUserTeam, rolled.cba, startDate, nextSeasonLabel)
       : [];
@@ -2264,13 +2948,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
       currentDate: startDate,
       gamePhase: '트레이닝 캠프',
       cba: rolled.cba,
-      teams: rolled.teams,
-      freeAgents: rolled.freeAgents,
+      teams: filled.teams,
+      freeAgents: filled.freeAgents,
       schedule: shiftedSched,
       recentResults: [],
       playerStats: {},
       playoffs: null,
       offseason: null,
+      freeAgency: null,
       upcomingDraftClass: nextDraftClass,
       activeEvent: null,
       userTradeBlockIds: [],
@@ -2362,6 +3047,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
               draftTradesCount: snap.state.offseason.draftTradesCount ?? 0,
             }
           : null,
+        freeAgency: snap.state.freeAgency ?? null,
         activeEvent: null,
         inbox: restoredInbox,
         selectedMessageId: restoredInbox[0]?.id ?? null,

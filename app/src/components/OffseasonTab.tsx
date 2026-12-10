@@ -114,6 +114,7 @@ export function OffseasonTab() {
     currentDate,
     playoffs,
     offseason,
+    freeAgency,
     upcomingDraftClass,
     scouting,
     seasonStartYear,
@@ -124,7 +125,7 @@ export function OffseasonTab() {
     simRestOfDraft,
     acceptDraftTradeDownOffer,
     signUndraftedTwoWay,
-    finishUdfaAndReadyNextSeason,
+    enterFreeAgencyPhase,
     startNextSeason,
     assignScout,
     cancelScout,
@@ -435,20 +436,26 @@ export function OffseasonTab() {
                 </button>
               </>
             )}
-            {offseason?.stage === 'udfa_tw' && (
-              <button
-                id="btn-finish-udfa"
-                className="btn btn-primary"
-                onClick={finishUdfaAndReadyNextSeason}
-              >
-                <CheckCircle2 size={14} />
-                UDFA 마감 & 다음 시즌 개막 준비
-              </button>
+            {(offseason?.stage === 'udfa_tw' || offseason?.stage === 'ready_next_season') && !freeAgency && (
+              <>
+                <button
+                  id="btn-enter-july-fa"
+                  className="btn btn-primary"
+                  onClick={enterFreeAgencyPhase}
+                >
+                  <Sparkles size={14} />
+                  {draftYear} 7월 1일 FA 시장 개막 (RFA · MLE · S&T)
+                </button>
+                <button id="btn-start-next-season" className="btn" onClick={startNextSeason}>
+                  <RefreshCw size={14} />
+                  FA 건너뛰고 시즌 개막
+                </button>
+              </>
             )}
-            {offseason?.stage === 'ready_next_season' && (
-              <button id="btn-start-next-season" className="btn btn-primary" onClick={startNextSeason}>
-                <RefreshCw size={14} />
-                성장/쇠퇴 정산 & {seasonStartYear + 1}-{String(seasonStartYear + 2).slice(2)} 시즌 개막!
+            {freeAgency && (
+              <button id="btn-go-active-fa" className="btn btn-primary" onClick={enterFreeAgencyPhase}>
+                <CheckCircle2 size={14} />
+                진행 중인 7월 FA 협상 센터 이동 ({freeAgency.currentDate})
               </button>
             )}
           </div>

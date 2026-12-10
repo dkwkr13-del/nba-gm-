@@ -31,6 +31,29 @@ export interface Player {
   rookieMeta?: RookieCeilingProfile;
 }
 
+export type BirdRightsType = 'full_bird' | 'early_bird' | 'non_bird' | 'none';
+export type FaExceptionType =
+  | 'cap_space'
+  | 'full_bird'
+  | 'early_bird'
+  | 'non_bird'
+  | 'non_tax_mle'
+  | 'tax_mle'
+  | 'room_mle'
+  | 'bae'
+  | 'vet_min'
+  | 'two_way'
+  | 'sign_and_trade';
+export type ContractOptionType = 'none' | 'PO' | 'TO';
+
+export interface FaPriorityProfile {
+  money: number; // 0.2..0.6
+  contender: number; // 0.1..0.45
+  role: number; // 0.1..0.35
+  loyalty: number; // 0.05..0.35
+  label: string;
+}
+
 export interface FreeAgent {
   id: string;
   name: string;
@@ -42,6 +65,16 @@ export interface FreeAgent {
   note: string;
   ovr: number;
   ratings: PlayerRatings;
+  prevTeamId?: string;
+  prevSalary?: number;
+  isRfa?: boolean;
+  qoExtended?: boolean;
+  qoSalary?: number;
+  birdRights?: BirdRightsType;
+  capHold?: number;
+  renounced?: boolean;
+  priorities?: FaPriorityProfile;
+  rookieMeta?: RookieCeilingProfile;
 }
 
 export interface TeamGM {
@@ -199,9 +232,76 @@ export interface DraftNightTradeProposal {
   partnerGivePlayerIds: string[];
 }
 
+export interface FaContractOffer {
+  id: string;
+  faId: string;
+  teamId: string;
+  teamAbbr: string;
+  years: number; // 1..5
+  firstYearSalary: number;
+  annualRaisePct: number; // 0.05 or 0.08
+  totalValue: number;
+  option: ContractOptionType;
+  hasNtc: boolean;
+  exceptionUsed: FaExceptionType;
+  submittedDate: string;
+  status: 'pending' | 'verbal_agreed' | 'offer_sheet_rfa' | 'signed' | 'matched' | 'declined';
+  rfaMatchDeadline?: string;
+  interestScore: number;
+}
+
+export interface TeamExceptionUsage {
+  nonTaxMleUsed: number;
+  taxMleUsed: number;
+  roomMleUsed: number;
+  baeUsed: boolean;
+  usedCapSpace: boolean;
+  sntAcquired: boolean;
+}
+
+export interface SignAndTradeProposal {
+  faId: string;
+  receivingTeamId: string;
+  originTeamId: string;
+  years: number; // 3 or 4
+  firstYearSalary: number;
+  option: ContractOptionType;
+  sendPlayerIds: string[];
+  sendPicks: { year: string; round: '1R' | '2R'; desc: string }[];
+}
+
+export interface CompletedFaSigning {
+  id: string;
+  date: string;
+  faName: string;
+  pos: string;
+  ovr: number;
+  teamId: string;
+  teamAbbr: string;
+  years: number;
+  firstYearSalary: number;
+  totalValue: number;
+  exceptionUsed: FaExceptionType;
+  contractLabel: string;
+  wasRfaMatch?: boolean;
+  wasSignAndTrade?: boolean;
+  fromTeamId?: string;
+}
+
+export interface FreeAgencyState {
+  offseasonYear: number;
+  currentDate: string; // YYYY-07-01 .. YYYY-07-30
+  moratoriumEndDate: string; // YYYY-07-06
+  closingDate: string; // YYYY-07-30
+  isMoratorium: boolean;
+  offers: FaContractOffer[];
+  teamExceptions: Record<string, TeamExceptionUsage>;
+  completedSignings: CompletedFaSigning[];
+}
+
 export interface OffseasonState {
   draftYear: number;
-  stage: 'lottery' | 'draft' | 'udfa_tw' | 'ready_next_season';
+  stage: 'lottery' | 'draft' | 'udfa_tw' | 'free_agency' | 'ready_next_season';
   draftOrder: string[]; // 60 ownerTeamIds (1R #1..30 + 2R #31..60)
   pickSlots: DraftPickSlot[]; // 60 detailed pick slots
   currentPickIdx: number; // 0..59
@@ -589,6 +689,7 @@ export interface PersistedGameSnapshot {
     playerStats?: Record<string, PlayerSeasonStats>;
     playoffs?: PlayoffState | null;
     offseason?: OffseasonState | null;
+    freeAgency?: FreeAgencyState | null;
     inbox?: InboxMessage[];
     prepReviewed?: boolean;
     leagueTrades?: LeagueTradeRecord[];
