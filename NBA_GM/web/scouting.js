@@ -142,7 +142,7 @@ function aiBoardScore(t, p, salt) {
    신인의 추정 OVR은 우리 스카우트 값이 아니라 그 팀 자체 관측(aiView)을 쓴다(N11). 반환은 지명 점수에 더할 값(−1.5~+1.3). 난수 미사용. */
 function draftChemTerm(t, p) {
   if (typeof achFit !== 'function' || p.team != null && !p.stashOf) return 0;
-  const v = aiView(t, p), f = achFit(t, Object.assign({}, p, { est: v.est })); return f.v * { H: .6, M: .5, L: .35 }[teamScoutTier(t)];
+  const v = aiView(t, p), f = achFit(t, Object.assign({}, p, { est: v.est })); return f.v * { H: .5, M: .4, L: .28 }[teamScoutTier(t)];
 }
 function aiDraftChoice(i) {
   const d = G.draft, t = d.seq[i], rem = d.cls.filter(x => !x.drafted); if (!rem.length) return null;

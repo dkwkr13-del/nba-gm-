@@ -282,7 +282,7 @@ select,input[type=text],input[type=number]{max-width:100%}select[data-a=tteam]{w
 /* NBA GM 엔진 (sim/*.py 의 JS 포팅). 모든 상태는 직렬화 가능한 G 객체 하나. */
 const P = {
   CAP: 165.5, TAX: 201, AP1: 209.5, AP2: 222, MAXSAL: 57.9, MINSAL: 1.2, GROW: 1.07, NTMLE: 15.094,
-  AGE_P: [18, 19, 20, 21, 22], AGE_W: [.18, .32, .22, .16, .12], GAP: { 18: 13, 19: 10, 20: 8, 21: 5, 22: 3 },
+  AGE_P: [18, 19, 20, 21, 22], AGE_W: [.18, .32, .22, .16, .12], GAP: { 18: 13, 19: 10, 20: 8, 21: 5, 22: 3 }, RK_KNEE: 79, RK_SLOPE: .4, AS_ROOKIE: 4,
   FV: [[70, 1.2], [72, 2.2], [74, 4.5], [76, 8], [78, 13], [80, 18], [82, 23], [84, 28], [86, 33], [88, 38], [90, 44], [93, 50], [96, 56], [99, 62]],
   ROOKIE: [[1, 16.4], [5, 10.3], [10, 7.4], [15, 5.9], [20, 5.1], [30, 3.5]],
   MPG: [34, 32, 30, 28, 26, 22, 18, 14, 10, 6], GMPG: [34, 32, 30, 28, 26, 24, 22, 18, 14, 12],
@@ -354,8 +354,8 @@ function pUsgCeil(p) { return p.usgVis + p.latent; }
 
 function talentAdj() {   // 장기 밸런스: 리그 상위 재능 수가 문서 목표(sim/REPORT.md 84+ 25~40·91+ 3~8)에서 멀어지면 다음 클래스 강도를 소폭 보정(±3). 난수 미사용, 세계 생성 규칙(AI·화면 비공개)
   if (!G || !G.teams || !G.teams[0]) return 0; let n84 = 0, n91 = 0, pipe = 0;
-  for (const t in G.teams) for (const p of G.teams[t]) { if (p.ovr >= 84) n84++; if (p.ovr >= 91) n91++; else if (p.age <= 24 && p.peak >= 86) pipe++; }   /* 성장 중인 고잠재 유망주도 곧 올라올 재능으로 센다(보정 지연에 따른 과보정 방지) */
-  return clamp((33 - n84 - pipe * .5) * .08 + (5.5 - n91 - pipe * .15) * .2, -2.5, 2.5);
+  for (const t in G.teams) for (const p of G.teams[t]) { if (p.ovr >= 84) n84++; if (p.ovr >= 91) n91++; else if (p.age <= 24 && p.peak >= 86) pipe++; }   /* 성장 중인 고잠재 유망주도 곧 올라올 재능으로 센다(입단 OVR 압축 뒤 84+ 도달이 늦어져 가중 .5→.8, 목표 33→35: 시드 11·22·33 20시즌 비교로 문서 목표 25~40 이탈 시즌 13→10/48)(보정 지연에 따른 과보정 방지) */
+  return clamp((35 - n84 - pipe * .8) * .08 + (5.5 - n91 - pipe * .15) * .2, -2.5, 2.5);
 }
 function makeClass(year) {
   const shock = gauss(0, 1.4) + talentAdj(), pool = [];
@@ -370,7 +370,9 @@ function makeClass(year) {
     const injP = .14 * bust / MEAN_BUST, bloomP = .10 * steal / MEAN_STEAL;
     let loss = Math.max(0, gauss(3.7, 1.9)); const r = rnd();
     if (r < injP) loss += uni(5, 14); else if (r < injP + bloomP) loss -= uni(3, 9);
-    const peak = ceil - loss, now = ceil - P.GAP[age] + gauss(0, 2), overseas = rnd() < .15;
+    const peak = ceil - loss, raw = ceil - P.GAP[age] + gauss(0, 2), overseas = rnd() < .15;
+    /* 입단 즉시 리그 상위권이 되는 것을 막는 압축(설계 추정): 79 초과분은 40%만 반영. 정점(peak)은 그대로라 27세까지의 성장으로 따라잡는다. 난수 호출 수 불변 */
+    const now = raw > P.RK_KNEE ? P.RK_KNEE + (raw - P.RK_KNEE) * P.RK_SLOPE : raw;
     const sig = P.EST_SIG[age] + (overseas ? 2 : 0);
     const ec = ceil + gauss(0, sig) + gauss(0, 5), en = now + gauss(0, sig * .6);
     const board = .5 * ec + .35 * en + .15 * (en + (age - 20) * 2.5);
@@ -687,7 +689,8 @@ function doDeadline() {
   say(`트레이드 데드라인 마감 — 성사 ${n}건`, 'trade'); G.flags.deadlinePassed = true;
 }
 function pickAllstar() {
-  const S = G.S, sel = { E: [], W: [] }; const pl = allPlayers().filter(p => p.ss && p.ss.g >= 20).sort((a, b) => (b.ss.pts / b.ss.g + (b.ovr - 70) * .9) - (a.ss.pts / a.ss.g + (a.ovr - 70) * .9));
+  const S = G.S, sel = { E: [], W: [] }; const asSc = p => p.ss.pts / p.ss.g + (p.ovr - 70) * .9 - (p.pick && p.draftYear === G.year - 1 ? P.AS_ROOKIE : 0);   /* 신인은 투표·감독 선정에서 실적 있는 선수보다 불리(설계 추정, 실제 신인 올스타는 극히 드묾) */
+  const pl = allPlayers().filter(p => p.ss && p.ss.g >= 20).sort((a, b) => asSc(b) - asSc(a));
   for (const p of pl) { const c = conf(p.team); if (sel[c].length < 12) sel[c].push(p.id); } S.allstar = sel; if (typeof honorsAS === 'function') honorsAS(sel);
   const nm = id => findPlayer(id).name; say(`올스타 선정: 동부 ${sel.E.slice(0, 3).map(nm).join(', ')} … / 서부 ${sel.W.slice(0, 3).map(nm).join(', ')} …`, 'hot');
   if (sel[conf(G.user)].some(id => findPlayer(id).team === G.user)) { const mine = sel[conf(G.user)].map(findPlayer).filter(p => p.team === G.user); say(`우리 팀 올스타: ${mine.map(p => p.name).join(', ')}`, 'hot'); G.metrics.fan = Math.min(100, G.metrics.fan + 2); }
@@ -3207,7 +3210,7 @@ function aiBoardScore(t, p, salt) {
    신인의 추정 OVR은 우리 스카우트 값이 아니라 그 팀 자체 관측(aiView)을 쓴다(N11). 반환은 지명 점수에 더할 값(−1.5~+1.3). 난수 미사용. */
 function draftChemTerm(t, p) {
   if (typeof achFit !== 'function' || p.team != null && !p.stashOf) return 0;
-  const v = aiView(t, p), f = achFit(t, Object.assign({}, p, { est: v.est })); return f.v * { H: .6, M: .5, L: .35 }[teamScoutTier(t)];
+  const v = aiView(t, p), f = achFit(t, Object.assign({}, p, { est: v.est })); return f.v * { H: .5, M: .4, L: .28 }[teamScoutTier(t)];
 }
 function aiDraftChoice(i) {
   const d = G.draft, t = d.seq[i], rem = d.cls.filter(x => !x.drafted); if (!rem.length) return null;
