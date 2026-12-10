@@ -127,6 +127,41 @@
 
 ---
 
+#### [2026-27 시즌 30개 팀 단장(GM) & 초기 팀 기조 매핑 (프리시즌 시작 기준)]
+| 컨퍼런스 | 팀 | 단장 (GM) | 2026-27 초기 기조 | 재정 성향 (§70-B) | 트레이드 스탠스 |
+|---|---|---|---|---|---|
+| East | BOS | Brad Stevens | Contender | Win-Now Spender | 바이어 (테이텀 중심 우승 재도전) |
+| East | BKN | Sean Marks | Rebuilder | Cap Maximizer | 셀러 (픽 수집·유망주 육성) |
+| East | NYK | William Wesley | Contender | Win-Now Spender | 바이어 (우승권 올인·에이프런 관리) |
+| East | PHI | Jameer Nelson | Contender | Win-Now Spender | 바이어 (엠비드·브라운 윈나우) |
+| East | TOR | Bobby Webster | Play-In / Young Core | Balanced | 유동적 (반즈·잉그램 중심 도약) |
+| East | CHI | Stephen Mervis | Rebuilder | Cap Maximizer | 셀러 (케일럽 윌슨·유망주 육성) |
+| East | CLE | Brandon Weems | Contender | Win-Now Spender | 바이어 (동부 우승 경쟁·2nd Apron 압박) |
+| East | DET | Michael Blackstone | Contender | Balanced | 바이어 (커닝햄·듀렌 동부 상위권) |
+| East | IND | Chad Buchanan | Contender | Balanced | 바이어 (할리버튼 복귀·재도약) |
+| East | MIL | Jon Horst | Rebuilder / Retool | Asset Collector | 유동적 (야니스 이적 후 리툴링) |
+| East | ATL | Onsi Saleh | Play-In / Young Core | Balanced | 유동적 (제일런 존슨·영코어) |
+| East | CHA | Jeff Peterson | Young Core | Asset Collector | 육성/바이어 (픽 자산 최상위) |
+| East | MIA | Andy Elisburg | Contender | Win-Now Spender | 바이어 (야니스·아데바요 윈나우) |
+| East | ORL | Anthony Parker | Contender | Balanced | 바이어 (반케로·바그너 동부 강호) |
+| East | WAS | Will Dawkins | Play-In / Retool | Asset Collector | 유동적 (AD·트레이 영·디반사 조합) |
+| West | DEN | Ben Tenzer | Contender | Win-Now Spender | 바이어 (요키치 전성기 윈나우) |
+| West | MIN | Matt Lloyd | Contender | Win-Now Spender | 바이어 (앤트·라멜로 윈나우) |
+| West | OKC | Sam Presti | Contender (Dynasty) | Asset Collector | 바이어 (SGA·홈그렌·최강 픽 자산) |
+| West | POR | Joe Cronin | Play-In / Retool | Balanced | 유동적 (릴라드·모란트·아브디야) |
+| West | UTA | Justin Zanik | Rebuilder | Cap Maximizer | 셀러 (피터슨·마카넨 픽 수집) |
+| West | GSW | Mike Dunleavy Jr. | Play-In / Win-Now | Win-Now Spender | 바이어 (커리 라스트 댄스·버틀러 복귀 대기) |
+| West | LAC | Trent Redden | Play-In / Retool | Balanced | 유동적 (픽 부족·경쟁력 유지 필요) |
+| West | LAL | Rob Pelinka | Contender | Win-Now Spender | 바이어 (돈치치·리브스·케슬러 윈나우) |
+| West | PHX | Brian Gregory | Play-In / Retool | Tax Conscious | 유동적 (부커 중심·픽 자산 제약) |
+| West | SAC | Scott Perry | Rebuilder | Cap Maximizer | 셀러 (사보니스/베테랑 매각 가능성) |
+| West | DAL | Mike Schmitz | Contender / Young Core | Balanced | 바이어 (플래그·어빙 복귀) |
+| West | HOU | Rafael Stone | Contender | Win-Now Spender | 바이어 (듀란트·솅귄·톰슨 우승 도전) |
+| West | MEM | Zach Kleiman | Contender / Young Core | Balanced | 바이어 (부저·이디·픽 자산 풍부) |
+| West | NOP | Troy Weaver | Play-In / Retool | Balanced | 셀러/유동적 (자이언·머피·존스 재편) |
+| West | SAS | Brian Wright | Contender | Balanced | 바이어 (웸반야마·폭스·캐슬 왕조 구축) |
+
+---
 
 ### 22. 감독 능력치 & 코칭 시스템 (Coaching Attributes)
 

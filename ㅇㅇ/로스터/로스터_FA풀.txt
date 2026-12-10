@@ -1,0 +1,79 @@
+##############################################################################
+#  NBA GM SIMULATOR - 2026-27 프리시즌 미계약 FA 풀 (Unsigned Free Agents)
+#  기준 시점: 2026년 10월 1일 (2026-27 프리시즌 개막 직전)
+#  용도: 프리시즌 로스터 보강, 시즌 중 10-Day 계약, 부상 하드십, 미니멈 영입
+#  Format: Name | Pos | Age | Expected Deal | Draft | Scouting Note
+##############################################################################
+
+======================================================================
+[PG — Available Free Agents]
+======================================================================
+Name                     | Pos   | Age | Expected Deal | Draft            | Note
+-------------------------|-------|-----|---------------|------------------|--------------------------------
+Lonzo Ball               | PG    | 29  | Min / Room    | 2017 R1 #2       | 수비·패스 특화 가드 (부상 이력 관리 필요)
+Spencer Dinwiddie        | PG/SG | 33  | Vet Min       | 2014 R2 #38      | 베테랑 볼핸들러·벤치 득점원
+Terry Rozier             | PG/SG | 32  | Vet Min / MLE | 2015 R1 #16      | 득점형 콤보 가드
+Rob Dillingham           | PG    | 21  | Min / 2yr     | 2024 R1 #8       | 젊은 폭발형 스코어링 가드 (업사이드)
+JD Davison               | PG    | 24  | Min / TW      | 2022 R2 #53      | 운동능력 좋은 G리그 MVP급 가드
+KJ Simpson               | PG    | 24  | Min / TW      | 2024 R2 #42      | 에너지·온볼 수비형 백업 PG
+Kennedy Chandler         | PG    | 24  | Min / 10-Day  | 2022 R2 #38      | 스피드형 백업 가드
+Yuki Kawamura            | PG    | 25  | Min / TW      | Undrafted (2024) | 패스 센스·허슬 가드 (팬 인기)
+Isaiah Stevens           | PG    | 26  | Min / 10-Day  | Undrafted (2024) | 안정적 경기 운영형 PG
+Chucky Hepburn           | PG    | 23  | Min / TW      | Undrafted (2025) | 수비형 가드
+
+======================================================================
+[SG — Available Free Agents]
+======================================================================
+Name                     | Pos   | Age | Expected Deal | Draft            | Note
+-------------------------|-------|-----|---------------|------------------|--------------------------------
+Jaden Ivey               | SG/PG | 24  | Room / MLE    | 2022 R1 #5       | 폭발적 스피드·돌파형 젊은 콤보 가드
+Malik Beasley            | SG    | 29  | Vet Min / BAE | 2016 R1 #19      | 하이볼륨 3점 슈터
+Bruce Brown              | SG/SF | 30  | Vet Min / BAE | 2018 R2 #42      | 우승 경험 다재다능 3&D·커터
+Ochai Agbaji             | SG/SF | 26  | Vet Min       | 2022 R1 #14      | 3&D 윙·수비 로테이션
+Gary Harris              | SG    | 32  | Vet Min       | 2014 R1 #19      | 베테랑 3&D 수비 가드
+Pat Connaughton          | SG/SF | 33  | Vet Min       | 2015 R2 #41      | 우승 경험 슈팅·라커룸 베테랑
+Seth Curry               | SG    | 36  | Vet Min       | Undrafted (2013) | 엘리트 캐치앤슛 3점 스페셜리스트
+John Konchar             | SG/SF | 30  | Vet Min       | Undrafted (2019) | 리바운드·허슬 롤플레이어
+Malaki Branham           | SG    | 23  | Min / 2yr     | 2022 R1 #20      | 미드레인지 스코어러 유망주
+Blake Wesley             | SG/PG | 23  | Min / TW      | 2022 R1 #25      | 온볼 압박 수비형 가드
+Andre Jackson Jr.        | SG/SF | 25  | Min / TW      | 2023 R2 #36      | 수비·운동능력 에너지 윙
+Trey Alexander           | SG    | 23  | Min / TW      | Undrafted (2024) | 슈팅 가드 유망주
+
+======================================================================
+[SF — Available Free Agents]
+======================================================================
+Name                     | Pos   | Age | Expected Deal | Draft            | Note
+-------------------------|-------|-----|---------------|------------------|--------------------------------
+Haywood Highsmith        | SF/PF | 30  | Vet Min / BAE | Undrafted (2018) | 하드워킹 3&D 포워드
+Doug McDermott           | SF/PF | 34  | Vet Min       | 2014 R1 #11      | 오프볼 무빙 3점 슈터
+Dalen Terry              | SF/SG | 24  | Min / 2yr     | 2022 R1 #18      | 장신 수비형 포인트 윙
+Dariq Whitehead          | SF/SG | 22  | Min / TW      | 2023 R1 #22      | 부상 회복 후 업사이드 윙
+Caleb Houstan            | SF    | 23  | Min / TW      | 2022 R2 #32      | 캐치앤슛 3점 포워드
+Dillon Jones             | SF/PF | 25  | Min / TW      | 2024 R1 #26      | 플레이메이킹 피지컬 윙
+Blake Hinson             | SF/PF | 27  | Min / 10-Day  | Undrafted (2024) | 파워형 3점 슈터
+Emanuel Miller           | SF/PF | 26  | Min / TW      | Undrafted (2024) | 허슬·수비형 포워드
+Payton Sandfort          | SF    | 24  | Min / TW      | Undrafted (2025) | 스트레치 슈팅 윙
+
+======================================================================
+[PF — Available Free Agents]
+======================================================================
+Name                     | Pos   | Age | Expected Deal | Draft            | Note
+-------------------------|-------|-----|---------------|------------------|--------------------------------
+Jeremy Sochan            | PF/SF | 23  | Room / BAE    | 2022 R1 #9       | 멀티포지션 수비·에너지 포워드
+Maxi Kleber              | PF/C  | 34  | Vet Min       | Undrafted (2014) | 스트레치 빅·스위치 수비 베테랑
+Kevin Love               | PF/C  | 38  | Vet Min       | 2008 R1 #5       | 올스타 출신 스트레치·아웃렛 패스·멘토
+Jeff Green               | PF/SF | 40  | Vet Min       | 2007 R1 #5       | 우승 경험 베테랑 라커룸 리더
+Tyler Smith              | PF    | 22  | Min / TW      | 2024 R2 #33      | 좌완 스트레치 포워드 유망주
+Enrique Freeman          | PF/C  | 26  | Min / TW      | 2024 R2 #50      | 리바운드·허슬 빅맨
+
+======================================================================
+[C — Available Free Agents]
+======================================================================
+Name                     | Pos   | Age | Expected Deal | Draft            | Note
+-------------------------|-------|-----|---------------|------------------|--------------------------------
+Drew Eubanks             | C     | 29  | Vet Min       | Undrafted (2018) | 에너지·림 프로텍팅 백업 센터
+Bismack Biyombo          | C     | 34  | Vet Min       | 2011 R1 #7       | 베테랑 림 프로텍터·멘토
+Tony Bradley             | C     | 28  | Vet Min       | 2017 R1 #28      | 리바운드 특화 백업 빅맨
+Orlando Robinson         | C     | 26  | Min / TW      | Undrafted (2022) | 스크린·포스트 백업 센터
+Trey Jemison             | C     | 27  | Min / TW      | Undrafted (2023) | 피지컬 수비형 백업 센터
+Hunter Dickinson         | C     | 26  | Min / TW      | Undrafted (2025) | 사이즈·포스트 득점형 센터

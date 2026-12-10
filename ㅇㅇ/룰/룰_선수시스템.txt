@@ -706,6 +706,25 @@ Interior Defense×18 + Defensive Rebound×15 + Box Out×12 + Block×10 + Post Ho
 
 ---
 
+#### [2026-27 프리시즌 시작(2026.10.01) 기준 초기 부상·재활 명단]
+※ 게임 시작 시점(2026년 10월 1일) 이전에 실제 발생한 장기 부상 및 복귀 직후 관리 대상만 반영합니다. (10월 1일 이후 부상은 시뮬레이션 자체 확률로 발생)
+
+| 팀 | 선수명 | 포지션 | 부상 부위 (발생 시점) | 시작 상태 & 예상 복귀 |
+|---|---|---|---|---|
+| ATL | Henri Veesaar | C | 우측 ACL 파열 (2026.09.15) | **시즌 아웃 (Out for 2026-27)** |
+| WAS | Jamir Watkins (TW) | SG/SF | ACL 파열 (2026.07.09) | **시즌 아웃 (Out for 2026-27)** |
+| MIN | Donte DiVincenzo | SG | 우측 아킬레스건 파열 (2026.04.25) | 장기 재활 (2027년 2~3월 복귀 목표) |
+| UTA | Vince Williams Jr. | SG/SF | ACL 파열 (2026.02.23) | 장기 재활 (2027년 1~2월 복귀 목표) |
+| IND | Johnny Furphy | SG/SF | ACL 파열 (2026.02.08) | 장기 재활 (2026년 12월~2027년 1월 복귀 목표) |
+| GSW | Jimmy Butler | SF/SG | ACL 파열 (2026.01.19) | 재활 중 (2026년 12월~2027년 1월 복귀 목표) |
+| DAL | Dereck Lively II | C | 발 부상 재활 (2025-26 시즌) | 개막 결장 (복귀 일정 미정, 신중 관리) |
+| OKC | Thomas Sorber | C | ACL 파열 (2025.09.04) | 재활 막바지 (10월 말~11월 초 복귀, 초반 출전 제한) |
+| MEM | Zach Edey | C | 발목 부상 재활 (2025-26 시즌) | 개막전 전후 복귀 예정 (초반 컨디션 관리) |
+| HOU | Fred VanVleet | PG | ACL 복귀 직후 (2025-26 전결) | 개막 출전 가능 (초반 출전 시간 제한) |
+| HOU | Steven Adams | C | 무릎 복귀 관리 | 개막 출전 가능 (초반 백투백 결장 관리) |
+* **완치 복귀 완료 (Full Go)**: Kyrie Irving(DAL), Tyrese Haliburton(IND), Damian Lillard(POR), Jayson Tatum(BOS), Dejounte Murray(PHX/NOP), Giannis Antetokounmpo(MIA), Walker Kessler(LAL), Domantas Sabonis(SAC) — 프리시즌 시작 시점 정상 출전 가능.
+
+---
 
 ### 55. 성장·쇠퇴 심화 시스템 (Growth & Decline System)
 
