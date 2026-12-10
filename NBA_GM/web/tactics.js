@@ -158,7 +158,17 @@ function tacBox(S, t) {   /* boxFor 분배 보정(난수 호출 수 불변) */
   return { lockId: lk, g7: !!g7, g7all: !!(S && S.poOn && S.poGi === 7), iso: o.off === 'iso' ? 1.3 : 1, flat: o.off === 'motion' || o.off === 'prince' ? .85 : 1, ast: o.off === 'motion' || o.off === 'prince' ? 1.08 : o.off === 'iso' ? .92 : 1, big: o.off === 'post' ? 1.25 : 1, sh: o.off === 'space' ? 1.1 : 1 };
 }
 const tacInjMul = t => { if (!G.S || G.phase !== 'reg') return 1; const o = tacOf(t); return (o.pace === 'fast' ? 1.05 : 1) * (o.def === 'blitz' ? 1.03 : 1); };
-const PO_GMPG = [38, 36, 34, 32, 30, 26, 22, 16, 6, 0];   /* 플레이오프 로테이션: 8명 안팎(합 240) */
+const PO_GMPG = [38, 36, 34, 32, 30, 26, 24, 20, 0, 0];   /* 플레이오프 기본 로테이션 8명(합 240) */
+/* 플레이오프 단축 로테이션: 정규시즌 10명(P.GMPG) → 감독마다 7~9명. 유형 경향 + 감독별 고정 해시(같은 감독은 매년 비슷하게 돌린다).
+   선수 조련가·데이터 분석가는 길게(9), 베테랑 멘토·공격 전술가는 짧게(7) 돌리는 편 — 설계 추정. 출전 시간 틀(합 240)도 설계 추정. */
+const PO_ROT = { 7: [40, 38, 37, 35, 33, 30, 27, 0, 0, 0], 8: PO_GMPG, 9: [37, 35, 33, 31, 29, 25, 22, 16, 12, 0] };
+function poDepth(t) { const x = stfOf(t, 'hc'), b = { '선수 조련가': 8.8, '데이터 분석가': 8.5, '시스템 코치': 8, '수비 설계자': 8, '베테랑 멘토': 7.5, '공격 전술가': 7.5 }[x && x.arch]; return clamp(Math.round((b == null ? 8 : b) + (hrand('podep', x ? x.id : 't' + t) - .5) * 1.4), 7, 9); }
+const poGMPG = t => PO_ROT[poDepth(t)];
+const poDepthWord = n => n <= 7 ? '7명 — 주전 위주로 짧게' : n === 8 ? '8명' : '9명 — 벤치까지 길게';
+function tacPlanRefresh(S, a, b) {   /* 경기마다: GM 직접 지정인 우리 팀은 현재 플랜을 다시 읽고, 잠금 대상(상대 득점 1위)을 다시 정한다 */
+  const u = G.user; S.poPlan = S.poPlan || {}; for (const [t, o] of [[a, b], [b, a]]) if (t === u && ensureTac().mode === 'gm') S.poPlan[t] = poPlanOf(S, t, o);
+  S.poLock = {}; for (const [t, o] of [[a, b], [b, a]]) if (S.poPlan[t] && S.poPlan[t].lock) { const A = poAce(S, o); if (A) S.poLock[o] = A.p.id; }
+}
 function tacSeriesStart(S, a, b) { S.poAdj = {}; S.poTac = {}; S.poSw = {}; S.poPlan = {}; S.poLock = {};
   if (a == null) return; for (const [t, o] of [[a, b], [b, a]]) { const p = S.poPlan[t] = poPlanOf(S, t, o); if (p.lock) { const A = poAce(S, o); if (A) S.poLock[o] = A.p.id; } } }
 function tacSeriesGame(S, w, l, a, b, wa, wb, gi) { S.poAdj = S.poAdj || {}; S.poAdj[w] = 0; S.poAdj[l] = .3 * coachSk(stfOf(l, 'hc')).adj;   // 진 팀 감독의 다음 경기 조정
@@ -185,13 +195,15 @@ function poPlanOf(S, t, o) {   /* GM 직접 지정이면 우리 계획, 아니�
 }
 function poNextOpp(u) {   /* 아직 치르지 않은 다음 플레이오프 라운드의 우리 상대(대진이 정해졌을 때만) */
   const P = G.po; if (G.phase !== 'po' || !P || P.ran == null || P.ran > 3) return null; const r = P.ran;
+  if (P.mode === 'day') { const L = P.series.find(z => z.live && (z.a === u || z.b === u)); if (L) return { opp: L.a === u ? L.b : L.a, r: L.round, gi: L.games.length + 1, live: L };
+    if (P.series.some(z => z.round === r)) return null; }
   if (r === 3) return P.fin.length === 2 && P.fin.includes(u) ? { opp: P.fin[0] === u ? P.fin[1] : P.fin[0], r } : null;
   for (const c of ['E', 'W']) for (const [a, b] of P.br[c] || []) if (a === u || b === u) return { opp: a === u ? b : a, r }; return null;
 }
 const poShareWord = sh => sh >= .27 ? '한 선수 의존이 큰 팀' : sh >= .22 ? '1옵션 비중이 보통인 팀' : '득점이 고른 팀';
 function poPlanSet(k, v) {   /* GM 직접 지정일 때만. 이미 치른 라운드는 바뀌지 않는다 */
   if (ensureTac().mode !== 'gm') return { ok: false, msg: '전술 권한이 감독에게 있습니다 — 플레이오프 게임 플랜도 감독이 정합니다.' }; if (!['lock', 'g7', 'sw2'].includes(k)) return { ok: false, msg: '알 수 없는 항목' };
-  G.poPlan = G.poPlan || { lock: false, g7: false, sw2: true }; G.poPlan[k] = !!v; return { ok: true, msg: '저장 — 아직 치르지 않은 플레이오프 라운드부터 적용됩니다.' };
+  G.poPlan = G.poPlan || { lock: false, g7: false, sw2: true }; G.poPlan[k] = !!v; return { ok: true, msg: '저장 — 다음 플레이오프 경기부터 적용됩니다.' };
 }
 
 // ── GM 권한·감독 의견 ──

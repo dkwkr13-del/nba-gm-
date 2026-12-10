@@ -73,12 +73,14 @@ const { chromium } = require('playwright'); const path = require('path');
       const rs = [0, 1, 2, 3].map(r => G.po.series.filter(z => z.round === r).reduce((a, z) => a + z.games.reduce((b, g) => b + g[1] + g[2], 0), 0)), ps = [0, 1, 2, 3].map(r => allPlayers().reduce((a, p) => a + (p.ps && p.ps[r] ? p.ps[r].pts : 0), 0));
       const mine = G.po.series.filter(z => z.w === u || z.l === u).reduce((a, z) => a + z.x + z.y, 0);
       ok('G12', !bad && G.poLog.length === mine && rs.join() === ps.join() && G.po.series.every(z => z.lead), `우리 플레이오프 경기 ${G.poLog.length}/${mine} · 위반 ${bad} · 라운드 점수 합 ${rs.join('/')} = 선수 기록 ${ps.join('/')}`); }
-    // G13 공개 전 비공개: 라운드 공개 전엔 시리즈·경기센터·선수 카드 플레이오프 기록이 안 보이고, 공개 뒤에 보인다
-    { const sid = G.poLog.length ? G.poLog[0].sid : 0, star = G.teams[u].slice().sort((a, c) => (c.ps && c.ps[0] ? c.ps[0].pts : 0) - (a.ps && a.ps[0] ? a.ps[0].pts : 0))[0];
-      UI.modal = { t: 'series', v: sid }; render(); const s0 = document.querySelector('#modal').textContent.length; UI.modal = { t: 'box', v: 'p0' }; render(); const b0 = document.querySelector('#modal').textContent.length; UI.modal = { t: 'player', v: star.id }; render(); const c0 = /플레이오프 \(게임 내 기록\)/.test(document.querySelector('#modal').textContent);
-      const hot = G.news.filter(z => /폭발|트리플더블/.test(z.txt) && z.d === dateStr()).length;
-      poReveal(); UI.modal = { t: 'series', v: sid }; render(); const s1 = document.querySelector('#modal').textContent.length; UI.modal = { t: 'player', v: star.id }; render(); const c1 = /플레이오프 \(게임 내 기록\)/.test(document.querySelector('#modal').textContent);
-      ok('G13', s0 === 0 && b0 === 0 && !c0 && s1 > 100 && (G.poLog.length === 0 || c1) && hot === 0, `공개 전 시리즈 ${s0}자·경기 ${b0}자·선수 기록 ${c0} → 공개 후 시리즈 ${s1}자·선수 기록 ${c1} · 미리 나간 플레이오프 기록 소식 ${hot}`); }
+    // G13 경기별 공개: 치르기 전엔 시리즈·경기센터·선수 플레이오프 기록이 없고, 한 경기일 진행 뒤 바로 보인다. 플레이오프 박스는 개인 기록 소식을 내지 않는다
+    { G = JSON.parse(snapEnd); RNG.s = rsEnd; G.easy = true; UI.started = true; let j = 0; while (G.phase !== 'po' && j++ < 400) stepOne(); const inPO = G.po.seeds.E.concat(G.po.seeds.W).includes(u);
+      UI.modal = { t: 'series', v: 0 }; render(); const s0 = document.querySelector('#modal').textContent.length; UI.modal = { t: 'box', v: 'p0' }; render(); const b0 = document.querySelector('#modal').textContent.length;
+      const n0 = G.news.length; stepOne(); const sid = G.poLog.length ? G.poLog[0].sid : 0, star = G.teams[u].slice().sort((a, c) => (c.ps && c.ps[0] ? c.ps[0].pts : 0) - (a.ps && a.ps[0] ? a.ps[0].pts : 0))[0];
+      UI.modal = { t: 'series', v: sid }; render(); const s1 = document.querySelector('#modal').textContent.length; UI.modal = { t: 'box', v: 'p0' }; render(); const b1 = document.querySelector('#modal').textContent.length; UI.modal = { t: 'player', v: star.id }; render(); const c1 = /플레이오프 \(게임 내 기록\)/.test(document.querySelector('#modal').textContent);
+      const hot = G.news.slice(n0).filter(z => /폭발|트리플더블/.test(z.txt)).length; UI.modal = null;
+      ok('G13', s0 === 0 && b0 === 0 && s1 > 100 && (!inPO || (b1 > 100 && c1 && G.poLog.length === 1)) && hot === 0, `치르기 전 시리즈 ${s0}자·경기 ${b0}자 → 1경기일 뒤 시리즈 ${s1}자·경기센터 ${b1}자·선수 기록 ${c1} · 개인 기록 소식 ${hot}`); }
+    G = JSON.parse(snapPO);
     // G14 시리즈 화면: 경기 수만큼 행·우리 경기는 경기센터로 연결·주요 선수·로테이션, 서사 태그는 기록과 일치
     { G = JSON.parse(snapPO); G.easy = true; UI.started = true; G.poShown = 4; G.phase = 'po'; let bad = 0;
       for (const z of G.po.series) { const T = poTags(z); if (T.includes('스윕') !== (z.y === 0) || T.includes('7차전') !== (z.x + z.y === 7)) bad++; }

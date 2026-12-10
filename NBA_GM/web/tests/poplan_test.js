@@ -10,17 +10,24 @@ const { chromium } = require('playwright'); const path = require('path');
     while (G.phase !== 'po' && n++ < 1400) stepOne();
     const snap = JSON.stringify(G), rs = RNG.s; const fresh = () => { G = JSON.parse(snap); RNG.s = rs; G.easy = true; UI.modal = null; };
     const sig = () => JSON.stringify(G.po.series.map(z => [z.round, z.w, z.l, z.x, z.y, z.games.map(g => g.slice(0, 3))]));
-    // P1 라운드별 진행: 시작 땐 대진만, 공개 직전에 그 라운드를 치름. 결과는 진행 시점의 난수 상태와 무관하고, 주 난수 위치를 바꾸지 않는다
-    { fresh(); const s0 = G.po.series.length, r0 = G.po.ran; const a = []; for (let r = 0; r < 4; r++) { RNG.s = 12345 + r * 999; const before = RNG.s; poRound(r); a.push(RNG.s === before); }
-      const A = sig(); fresh(); for (let r = 0; r < 4; r++) { RNG.s = 777 * (r + 1); poRound(r); } const B = sig(); fresh(); poRound(3); const C = sig();
-      fresh(); const L = []; for (let r = 0; r < 4; r++) { stepOne(); L.push(G.po.ran + '/' + G.poShown); }
-      ok('P1', s0 === 0 && r0 === 0 && a.every(Boolean) && A === B && B === C && L.join() === '1/1,2/2,3/3,4/4' && G.phase === 'draft', `시작 시리즈 ${s0}·진행 ${r0} · 라운드 치름이 주 난수 위치 보존 ${a.every(Boolean)} · 난수 상태 달라도 같은 결과 ${A === B} · 한꺼번에 치러도 같음 ${B === C} · 공개 흐름 ${L.join(' ')}`); }
-    // P2 GM 지정 플랜: 우리 시리즈에 그대로 적용, 위임 중엔 지정 거부, 이미 치른 라운드는 그대로
-    { fresh(); const r0 = poPlanSet('lock', true); tacSetMode('gm'); const r1 = poPlanSet('lock', true), r2 = poPlanSet('g7', true), r3 = poPlanSet('sw2', false); poRound(0);
-      const mine0 = G.po.series.find(z => z.round === 0 && (z.w === u || z.l === u)), p0 = mine0.plan[u];
-      poPlanSet('lock', false); const alive = mine0.w === u; if (alive) poRound(1); const mine1 = alive ? G.po.series.find(z => z.round === 1 && (z.w === u || z.l === u)) : null;
-      ok('P2', !r0.ok && r1.ok && r2.ok && r3.ok && p0.by === 'gm' && p0.lock && p0.g7 && p0.sw2 === false && (!mine0.sw || !mine0.sw[u]) && mine0.lock && (!alive || (mine1.plan[u].lock === false && mine0.plan[u].lock === true)),
-        `위임 중 거부 "${r0.msg}" · 1라운드 계획 잠금 ${p0.lock}·7차전 ${p0.g7}·전환 허용 ${p0.sw2} · 우리 전환 없음 · ${alive ? '2라운드는 바뀐 계획(잠금 해제) 적용, 1라운드 기록 유지' : '1라운드 탈락'}`); }
+    // P1 경기별 진행: 시작 땐 대진만, 진행할 때마다 시리즈마다 1경기. 결과는 진행 시점의 주 난수 상태와 무관하고 주 난수 위치를 바꾸지 않는다
+    { fresh(); const s0 = G.po.series.length, md = G.po.mode; const keep = []; let k = 0; while (G.po.ran < 4 && k++ < 40) { RNG.s = 999 + k * 7; const before = RNG.s; poPlayDay(); keep.push(RNG.s === before); }
+      const A = sig(), days = G.po.day; fresh(); poRound(3); const B = sig(); fresh(); stepOne(); const one = G.po.series.filter(z => z.round === 0).map(z => z.games.length);
+      ok('P1', s0 === 0 && md === 'day' && keep.every(Boolean) && A === B && one.length === 8 && one.every(x => x === 1) && days >= 16 && days <= 28, `시작 시리즈 ${s0}(${md}) · 첫 진행 뒤 1라운드 시리즈 8개 각 ${one.join('')}경기 · 진행 ${days}일 · 주 난수 위치 보존 ${keep.every(Boolean)} · 진행 시점 무관 ${A === B}`); }
+    // P2 GM 지정 플랜은 경기마다 다시 읽는다: 시리즈 중간에 에이스 잠금을 끄면 다음 경기부터 풀린다. 위임 중엔 지정 거부
+    { fresh(); const r0 = poPlanSet('lock', true); tacSetMode('gm'); const r1 = poPlanSet('lock', true); stepOne(); stepOne(); const L1 = G.poLog.slice(), on = L1.every(g => g.lock && Object.keys(g.lock).some(t => +t !== u));
+      poPlanSet('lock', false); poPlanSet('sw2', false); stepOne(); const g3 = G.poLog[2], off = g3 && !(g3.lock && Object.keys(g3.lock).some(t => +t !== u)); const s = G.po.series.find(z => z.round === 0 && (z.a === u || z.b === u));
+      ok('P2', !r0.ok && r1.ok && L1.length === 2 && on && (!g3 || off), `위임 중 거부 · 1·2차전 잠금 ${on} → 해제 뒤 3차전 잠금 없음 ${!g3 || off} · 시리즈 ${s.wa}-${s.wb}`); }
+    // P2b 감독별 단축 로테이션: 정규시즌 10명 → 플레이오프 7~9명(감독마다 다름), 박스 출전 인원 = 그 팀 로테이션 길이, 합 240
+    { fresh(); poRound(3); const D = [...Array(30).keys()].map(poDepth), kinds = new Set(D); let bad = 0, n = 0;
+      for (const s of G.po.series) for (const t of [s.w, s.l]) { const k = poDepth(t); if (PO_ROT[k].reduce((x, y) => x + y, 0) !== 240) bad++; }
+      for (const g of G.poLog) for (const [t, L] of [[g.h, g.bh], [g.a, g.ba]]) { n++; if (L.length > poDepth(t) || L.length < 7) bad++; }
+      ok('P2b', kinds.size >= 2 && D.every(k => k >= 7 && k <= 9) && !bad && n > 0, `로테이션 분포 7명 ${D.filter(k => k === 7).length}·8명 ${D.filter(k => k === 8).length}·9명 ${D.filter(k => k === 9).length} · 우리 경기 박스 ${n}개 위반 ${bad}`); }
+    // P2c 플레이오프는 득점이 낮고 접전이 많다(같은 팀들의 정규시즌 대비), 리그 평균 득점 B-Ref 2026 플레이오프 107.9 근처
+    { fresh(); poRound(3); let pp = 0, pg = 0, pc = 0; for (const s of G.po.series) for (const g of s.games) { pp += g[1] + g[2]; pg += 2; if (Math.abs(g[1] - g[2]) <= 3) pc++; }
+      const S = G.S; let rp = 0, rg = 0, rc = 0, qp = 0, qc = 0; const N = 600; for (let k = 0; k < N; k++) { const h = G.po.seeds.E[k % 8], a = G.po.seeds.W[(k * 3) % 8]; RNG.s = 5000 + k; S.gn = k; const r = playGame(S, h, a, false); RNG.s = 5000 + k; S.gn = k; S.poOn = true; const q = playGame(S, h, a, false); S.poOn = false; rp += r.ph + r.pa; qp += q.ph + q.pa; rg += 2; if (Math.abs(r.ph - r.pa) <= 3) rc++; if (Math.abs(q.ph - q.pa) <= 3) qc++; }
+      const po = pp / pg, rs = rp / rg, cp = qc / N, cr = rc / N;
+      ok('P2c', po < rs - 4 && Math.abs(po - 107.9) < 3 && cp > cr, `실제 플레이오프 평균 ${po.toFixed(1)}점(목표 107.9) · 같은 대진·같은 난수 ${N}경기: 정규 조건 ${rs.toFixed(1)}점·3점 차 이내 ${(cr * 100).toFixed(1)}% → 플레이오프 조건 ${(qp / rg).toFixed(1)}점·${(cp * 100).toFixed(1)}%`); }
     // P3 에이스 잠금: 한 선수 의존 팀 상대로는 이득, 고른 팀 상대로는 손해. 같은 난수에서 잠긴 에이스 득점 비중 ↓(−15% 가중)
     { fresh(); const S = G.S, sh = [...Array(30).keys()].filter(t => t !== u).map(t => [t, poAce(S, t).sh]).sort((x, y) => y[1] - x[1]), hi = sh[0], lo = sh[sh.length - 1];
       S.poOn = true; S.poPlan = { [u]: { lock: true } }; const X = tacTeam(S, u), gHi = poLockGain(S, X, u, hi[0]), gLo = poLockGain(S, X, u, lo[0]);
@@ -42,19 +49,22 @@ const { chromium } = require('playwright'); const path = require('path');
       const mh = r1.H.x && r1.H.x.arch === '베테랑 멘토' ? .08 : 0, ma = r1.A.x && r1.A.x.arch === '베테랑 멘토' ? .08 : 0, eh = .03 * Math.abs(r1.H.vo) + mh, ea = .03 * Math.abs(r1.A.vd) + ma;
       ok('P6', Math.abs((r1.dh - r0.dh) - eh) < 1e-9 && Math.abs((r1.da - r0.da) - ea) < 1e-9, `홈 보정 ${(r1.dh - r0.dh).toFixed(4)} = ${eh.toFixed(4)} · 원정 보정 ${(r1.da - r0.da).toFixed(4)} = ${ea.toFixed(4)}`); }
     // P7 파이널 MVP: 우승팀 선수·이력(파이널 MVP)·파이널 공개 때 소식
-    { fresh(); let k = 0; while (G.phase === 'po' && k++ < 10) stepOne(); const P = G.po, f = P.fmvp, p = f && findPlayer(f.id), news = G.news.some(z => z.txt.includes('파이널 MVP') && z.txt.includes(f.n));
+    { fresh(); let k = 0; while (G.phase === 'po' && k++ < 40) stepOne(); const P = G.po, f = P.fmvp, p = f && findPlayer(f.id), news = G.news.some(z => z.txt.includes('파이널 MVP') && z.txt.includes(f.n));
       ok('P7', f && f.t === P.champ && p && p.hon && p.hon.fmvp === 1 && /파이널 MVP 1/.test(honText(p)) && news, `${f && f.n} (${f && ABBR[f.t]}, 우승 ${ABBR[P.champ]}) · 이력 ${p && honText(p)} · 소식 ${news}${f && f.alt ? ' · 논란 후보 ' + f.alt.n : ''}`); }
     // P8 화면: 전술 탭 게임 플랜(위임=감독 계획 설명, GM=체크박스 저장), 시리즈 화면 게임 플랜·파이널 MVP, 숨은 소수 없음
     { fresh(); UI.started = true; go('staff', 'tac'); const t0 = document.querySelector('.main').textContent, coachV = /플레이오프 게임 플랜/.test(t0) && /시리즈마다 정합니다/.test(t0) && /계획:/.test(t0);
       tacSetMode('gm'); render(); const cb = document.querySelector('input[data-a=poplan][data-v=lock]'); cb.checked = true; cb.dispatchEvent(new Event('change', { bubbles: true })); const saved = G.poPlan && G.poPlan.lock === true;
-      let k = 0; while (G.phase === 'po' && k++ < 10) stepOne(); const fi = G.po.series.findIndex(z => z.round === 3); UI.modal = { t: 'series', v: fi }; render(); const t1 = document.querySelector('#modal').textContent;
+      let k = 0; while (G.phase === 'po' && k++ < 40) stepOne(); const fi = G.po.series.findIndex(z => z.round === 3); UI.modal = { t: 'series', v: fi }; render(); const t1 = document.querySelector('#modal').textContent;
       ok('P8', coachV && saved && /양 팀 게임 플랜/.test(t1) && /파이널 MVP/.test(t1) && !/\b0\.\d{2,}\b/.test(t0 + t1), `위임 화면 감독 계획 ${coachV} · 체크박스 저장 ${saved} · 시리즈 화면 플랜/파이널 MVP ${/양 팀 게임 플랜/.test(t1) && /파이널 MVP/.test(t1)}`); UI.modal = null; }
-    // P9 이전 세이브: 이미 다 치른 플레이오프(ran 없음)는 다시 치르지 않고 공개만
-    { fresh(); poRound(3); const S1 = sig(), n1 = G.po.series.length; delete G.po.ran; let k = 0; while (G.phase === 'po' && k++ < 10) stepOne();
-      ok('P9', sig() === S1 && G.po.series.length === n1 && G.phase === 'draft', `시리즈 ${n1}개 그대로 · 진행 완료 ${G.phase}`); }
-    // P10 저장 왕복
-    { fresh(); tacSetMode('gm'); poPlanSet('g7', true); stepOne(); const g2 = JSON.parse(JSON.stringify(G)), v = validateSave(g2);
-      ok('P10', !v.length && g2.poPlan.g7 === true && g2.po.ran === 1 && g2.po.br && g2.po.series.length === 8, `검증 오류 ${v.length} · 플랜·대진·진행 보존`); }
+    // P9 이전 세이브: 라운드 일괄 방식(mode 없음)으로 이미 다 치른 플레이오프는 다시 치르지 않고 라운드별 공개만
+    { fresh(); poRound(3); const S1 = sig(), n1 = G.po.series.length; delete G.po.mode; delete G.po.ran; G.poShown = 0; let k = 0; while (G.phase === 'po' && k++ < 10) stepOne();
+      ok('P9', sig() === S1 && G.po.series.length === n1 && G.phase === 'draft' && k === 4, `시리즈 ${n1}개 그대로 · ${k}번 진행으로 완료`); }
+    // P10 저장 왕복(시리즈 도중): 진행 중 시리즈 상태(플랜·조정·전환) 보존, 불러온 뒤 이어서 같은 결과
+    { fresh(); tacSetMode('gm'); poPlanSet('g7', true); stepOne(); stepOne(); stepOne(); const g2 = JSON.parse(JSON.stringify(G)), v = validateSave(g2), keepPlan = g2.poPlan.g7 === true, liveSt = g2.po.series.some(z => z.live && z.st);
+      let k = 0; while (G.phase === 'po' && k++ < 40) stepOne(); const A = sig(); G = g2; k = 0; while (G.phase === 'po' && k++ < 40) stepOne(); const B = sig();
+      ok('P10', !v.length && keepPlan && liveSt && A === B, `검증 오류 ${v.length} · 진행 중 시리즈 상태 보존 · 불러와 이어 진행해도 같은 결과 ${A === B}`); }
+    // P11 진행 목적지: 다음 경기일·우리 시리즈 끝까지·이 라운드 끝까지·포스트시즌 끝까지
+    { fresh(); stepOne(); const ks = dests().map(d => d.k); ok('P11', ['n1', 'ser', 'rnd', 'po'].every(k => ks.includes(k)) || (['n1', 'rnd', 'po'].every(k => ks.includes(k)) && !G.po.seeds.E.concat(G.po.seeds.W).includes(u)), `목적지 ${ks.join(',')}`); }
     return out;
   });
   let pass = 0; for (const [id, c, n] of R) { console.log(`${c ? 'PASS' : 'FAIL'} ${id} — ${n}`); if (c) pass++; }

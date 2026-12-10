@@ -123,7 +123,12 @@ function finishSeasonIdle() {   // 무직(휴식) 시즌 말: 리그 기록·AI 
   if (typeof careerSeasonEnd === 'function') careerSeasonEnd(null);
 }
 function poReveal() {
-  const po = G.po, r = G.poShown; if (typeof poRound === 'function') poRound(r); const names = po.rounds[r];
+  const po = G.po;
+  if (po.mode === 'day') {   // 경기별 진행: 하루에 진행 중인 시리즈마다 1경기
+    const r = po.ran, done = poPlayDay(); G.t = po.day; for (const s of done) say(`[${po.rounds[s.round]}] ${ABBR[s.w]} def. ${ABBR[s.l]} ${s.x}-${s.y}`, s.w === me() || s.l === me() ? 'hot' : 'news');
+    if (po.ran > r) { G.poShown = po.ran; if (r === 3 && po.fmvp) say(`🏅 파이널 MVP: ${po.fmvp.n} (${ABBR[po.fmvp.t]}) — 파이널 평균 ${(po.fmvp.pts / po.fmvp.g).toFixed(1)}점 ${(po.fmvp.reb / po.fmvp.g).toFixed(1)}리바 ${(po.fmvp.ast / po.fmvp.g).toFixed(1)}어시`, 'hot'); if (po.ran >= 4) finishSeason(); }
+    return; }
+  const r = G.poShown; if (typeof poRound === 'function') poRound(r); const names = po.rounds[r];
   for (const s of po.series.filter(x => x.round === r)) say(`[${names}] ${ABBR[s.w]} def. ${ABBR[s.l]} ${s.x}-${s.y}`, s.w === me() || s.l === me() ? 'hot' : 'news');
   if (r === 3 && po.fmvp) say(`🏅 파이널 MVP: ${po.fmvp.n} (${ABBR[po.fmvp.t]}) — 파이널 평균 ${(po.fmvp.pts / po.fmvp.g).toFixed(1)}점 ${(po.fmvp.reb / po.fmvp.g).toFixed(1)}리바 ${(po.fmvp.ast / po.fmvp.g).toFixed(1)}어시`, 'hot');
   G.poShown++; G.t = G.poShown; if (G.poShown >= 4) finishSeason();
@@ -224,7 +229,9 @@ function dests() {          // 현재 단계에서 고를 수 있는 진행 목�
     if (S.day < DEADLINE_DAY - 1) out.push({ k: 'dl', l: '트레이드 마감 전날까지', s: '', until: () => G.phase !== 'reg' || G.S.day >= DEADLINE_DAY - 1 });
     if (S.day < ALLSTAR_DAY) out.push({ k: 'as', l: '올스타 선정까지', s: '', until: () => G.phase !== 'reg' || G.S.day >= ALLSTAR_DAY });
     out.push({ k: 'end', l: '정규시즌 종료까지', s: '', until: () => G.phase !== 'reg' }); }
-  if (ph === 'po') out.push({ k: 'po', l: '포스트시즌 끝까지', s: '', until: () => G.phase !== 'po' });
+  if (ph === 'po') { if (G.po && G.po.mode === 'day') { const r0 = G.po.ran, mine = () => G.po.series.some(z => z.live && (z.a === me() || z.b === me()));
+      out.push({ k: 'n1', l: '다음 경기일', s: '', n: 1 }); if (mine()) out.push({ k: 'ser', l: '우리 시리즈 끝까지', s: '', until: () => G.phase !== 'po' || !mine() }); out.push({ k: 'rnd', l: '이 라운드 끝까지', s: '', until: () => G.phase !== 'po' || G.po.ran > r0 }); }
+    out.push({ k: 'po', l: '포스트시즌 끝까지', s: '', until: () => G.phase !== 'po' }); }
   if (ph === 'off') out.push({ k: 'camp', l: '다음 시즌 캠프까지', s: '', until: () => G.phase !== 'off' });
   return out;
 }

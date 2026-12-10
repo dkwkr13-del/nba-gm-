@@ -12,6 +12,8 @@
    - 주 난수 미사용(hrand) — 경기 한 판의 주 난수 호출 수 불변. tactics.js 다음에 로드. */
 
 const GC_LG = { fga: 89.1, tpa: 37.0, fta: 23.5, fg: .471, tp: .360, ft: .783, stl: 8.4, blk: 4.8, tov: 14.5, src: 'Basketball-Reference NBA League Averages – Per Game, 2025-26 정규시즌 (2026-12-10 열람)' };
+/* 플레이오프 목표: Basketball-Reference 2026 NBA Playoffs 팀 경기당 리그 평균(2026-12-10 열람) — 득점 수준은 engine.js PO_PTS_K */
+const GC_PO = { pts: 107.9, fga: 85.1, tpa: 34.4, fta: 24.8, fg: .452, tp: .348, ft: .768, stl: 8.0, blk: 5.1, tov: 14.4, ast: 23.3, reb: 42.5, src: 'Basketball-Reference 2026 NBA Playoffs Summary 팀 경기당 리그 평균 (2026-12-10 열람)' };
 function gcMins(m, T, cap) {   /* 정수 분, 합 = T(240 + 25×연장), 1인 상한 cap */
   const fl = m.map(x => Math.min(cap, Math.floor(x))); let rem = T - fl.reduce((a, b) => a + b, 0);
   const ord = m.map((x, i) => [x - Math.floor(x), i]).sort((a, b) => b[0] - a[0]).map(z => z[1]);
@@ -25,11 +27,11 @@ function gcAlloc(total, w, key) {   /* 결정적 분배(해시 가중, 최대 �
 }
 const gcK = S => S.poOn ? 'p' + (S.pgn || 0) : S.day;   // 경기 해시 키: 정규시즌은 경기일, 플레이오프는 플레이오프 경기 번호
 const GC_TS = .575;   // 실제 로스터 TS 분포 중심(설계 추정)
-function gcShoot(p, pts, min, key) {   /* 득점을 2점·3점·자유투로 정확히 분해 + 시도 수 */
+function gcShoot(p, pts, min, key, po) {   /* 득점을 2점·3점·자유투로 정확히 분해 + 시도 수 */
   const r = k => hrand(key, p.id, k), a = p.arch, ts = p.ts || GC_TS, sh = TS.sh.has(a), big = BIGS.has(a), gd = GUARDS.has(a);
-  const p2 = clamp(.515 + (ts - GC_TS) * 1.1 + (big ? .06 : gd ? -.03 : 0), .4, .72), p3 = clamp(.36 + (ts - GC_TS) * .5 + (sh ? .015 : 0), .25, .46), pf = clamp(.815 + (big ? -.07 : gd ? .04 : 0) + (ts - GC_TS) * .5 + (r('fp') - .5) * .08, .5, .93);
+  const p2 = clamp((po ? .487 : .515) + (ts - GC_TS) * 1.1 + (big ? .06 : gd ? -.03 : 0), .4, .72), p3 = clamp((po ? .34 : .36) + (ts - GC_TS) * .5 + (sh ? .015 : 0), .25, .46), pf = clamp((po ? .79 : .815) + (big ? -.07 : gd ? .04 : 0) + (ts - GC_TS) * .5 + (r('fp') - .5) * .08, .5, .93);
   const s3 = sh ? .68 : big ? .16 : gd ? .56 : .48, sF = big || TS.post.has(a) || TS.ath.has(a) ? .22 : sh ? .12 : .175;
-  let ftm = Math.min(pts, Math.round(pts * sF * (.55 + .9 * r('f')))), R = pts - ftm, tpm = Math.min(Math.floor(R / 3), Math.round(R * s3 * (.55 + .9 * r('t')) / 3));
+  let ftm = Math.min(pts, Math.round(pts * sF * (po ? 1.13 : 1) * (.55 + .9 * r('f')))), R = pts - ftm, tpm = Math.min(Math.floor(R / 3), Math.round(R * s3 * (.55 + .9 * r('t')) / 3));
   let r2 = R - 3 * tpm; if (r2 % 2) { if (ftm > 0) { ftm--; r2++; } else if (tpm > 0) { tpm--; r2 += 3; } else { ftm++; r2--; } }
   const fgm2 = r2 / 2, miss = (m, pc, k) => Math.max(0, Math.round(m * (1 - pc) / pc + (r(k) - .5) * 1.6));
   let tpa = tpm + miss(tpm, p3, 'm3'), fga2 = fgm2 + miss(fgm2, p2, 'm2'); const fta = ftm + miss(ftm, pf, 'mf');
@@ -37,11 +39,11 @@ function gcShoot(p, pts, min, key) {   /* 득점을 2점·3점·자유투로 정
   return { fgm: fgm2 + tpm, fga: fga2 + tpa, tpm, tpa, ftm, fta };
 }
 function gcLines(S, t, act, mins, Pp) {   /* boxFor에서: 슈팅·스틸·블록·턴오버 */
-  const key = ['gcb', G.year, gcK(S), t].join('|'), sh = act.map((p, i) => gcShoot(p, Pp[i], mins[i], key)), r = k => hrand(key, k);
+  const key = ['gcb', G.year, gcK(S), t].join('|'), sh = act.map((p, i) => gcShoot(p, Pp[i], mins[i], key, S.poOn)), LG = S.poOn ? GC_PO : GC_LG, r = k => hrand(key, k);
   const n = (m, sp) => Math.max(0, Math.round(m + (r(sp) - .5) * 2 * Math.sqrt(m) * 1.2));
-  const stl = gcAlloc(n(GC_LG.stl, 's'), act.map((p, i) => mins[i] * (GUARDS.has(p.arch) ? 1.3 : 1) * (TS.dw.has(p.arch) ? 1.4 : 1)), key + '|st');
-  const blk = gcAlloc(n(GC_LG.blk, 'b'), act.map((p, i) => mins[i] * (BIGS.has(p.arch) ? 3 : TS.rim.has(p.arch) ? 2.5 : GUARDS.has(p.arch) ? .3 : 1)), key + '|bk');
-  const tov = gcAlloc(n(GC_LG.tov, 'v'), act.map((p, i) => mins[i] * (p.usg || .18) * (GUARDS.has(p.arch) ? 1.3 : 1)), key + '|tv');
+  const stl = gcAlloc(n(LG.stl, 's'), act.map((p, i) => mins[i] * (GUARDS.has(p.arch) ? 1.3 : 1) * (TS.dw.has(p.arch) ? 1.4 : 1)), key + '|st');
+  const blk = gcAlloc(n(LG.blk, 'b'), act.map((p, i) => mins[i] * (BIGS.has(p.arch) ? 3 : TS.rim.has(p.arch) ? 2.5 : GUARDS.has(p.arch) ? .3 : 1)), key + '|bk');
+  const tov = gcAlloc(n(LG.tov, 'v'), act.map((p, i) => mins[i] * (p.usg || .18) * (GUARDS.has(p.arch) ? 1.3 : 1)), key + '|tv');
   return act.map((p, i) => Object.assign(sh[i], { stl: stl[i], blk: blk[i], tov: tov[i] }));
 }
 function gcFlow(S, h, a, ph, pa, x) {   /* 쿼터 점수(정규 4쿼터 + 연장) — 최종 점수·연장·클러치 판정과 일치하도록 분해 */
@@ -78,11 +80,12 @@ function poFinalsMVP(P, f) {   /* 파이널 MVP: 우승팀 선수 중 파이널 
   P.fmvp = Object.assign(cut(m), { alt: ru && sc(ru) >= sc(m) * .95 ? cut(ru) : null });
   const p = findPlayer(m.id); if (p && typeof honOf === 'function') { const h = honOf(p); h.fmvp = (h.fmvp || 0) + 1; h.y.push({ y: G.year, k: 'fmvp' }); }
 }
-const poShownOK = rd => !G.po || G.phase !== 'po' || rd < G.poShown;   // 공개된 라운드만(플레이오프는 미리 계산되고 라운드별로 공개)
+const poShownOK = rd => !G.po || G.po.mode === 'day' || G.phase !== 'po' || rd < G.poShown;   // 경기별 진행은 치른 것이 곧 공개. 이전 세이브(라운드 일괄)는 공개된 라운드만
 function poSeries(i) { const s = G.po && G.po.series[i]; return s && poShownOK(s.round) ? s : null; }
 function poSeed(t) { const P = G.po; if (!P) return null; const c = P.seeds.E.includes(t) ? 'E' : P.seeds.W.includes(t) ? 'W' : null; return c ? P.seeds[c].indexOf(t) + 1 : null; }
 function poMy(g, u) { const me = g.sa === u ? 0 : 1; return [g.st[me], g.st[1 - me]]; }   // 이 경기 후 우리 기준 시리즈 승패
 function poTags(s) {   /* 시리즈 서사(기록만): 스윕·7차전·열세 뒤집기·하위 시드 이변·접전/연장 */
+  if (s.live) { const T = [], ot = s.games.filter(z => z[3]).length; if (s.wa === 3 && s.wb === 3) T.push('7차전 예정'); else if (s.wa === 3 || s.wb === 3) T.push('탈락 위기 시리즈'); if (ot) T.push(`연장 ${ot}경기`); return T; }
   const T = []; let ww = 0, lw = 0, worst = 0, at = null;
   for (const [h, ph, pa] of s.games) { if ((ph > pa) === (h === s.w)) ww++; else lw++; if (ww - lw < worst) { worst = ww - lw; at = `${ww}-${lw}`; } }
   if (s.y === 0) T.push('스윕'); if (s.x + s.y === 7) T.push('7차전'); if (worst <= -2) T.push(`${at} 열세 뒤집기`);
