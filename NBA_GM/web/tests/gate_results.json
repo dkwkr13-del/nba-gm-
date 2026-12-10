@@ -1,6 +1,6 @@
 {
  "summary": {
-  "run": "2026-12-10T14:53:44.854Z",
+  "run": "2026-12-10T15:05:31.064Z",
   "PASS": 20,
   "FAIL": 0,
   "PARTIAL": 0,
@@ -88,7 +88,7 @@
    "know": "상대는 응답 시한·자기 로스터 변화만 안다",
    "input": "협상을 연 채 12일 진행(만료가 나올 때까지 상대 팀 교체: BKN:lost, CHA:expired) / CHA 협상 중 대상 선수가 CLE로 이동",
    "expect": "무응답 → 만료(expired)·기억 기록, 그사이 다른 구단이 먼저 합의하면 lost, 대상 이동 → 협상 무효(void). 경쟁 입찰 패배는 market_test M4로 검증",
-   "actual": "expired (제안 기한 만료) · 시도 BKN:lost, CHA:expired · void · 만료 기억 1건 · 경쟁 입찰: PASS M4 — 대상 Nickeil Alexander-Walker(ATL): 경쟁 제안 SAS → 요구 기준이 경쟁안 이상, 11단계 뒤 lost → SAS 이적, 소식함 \"협상 무산: Nickeil Alexand",
+   "actual": "expired (제안 기한 만료) · 시도 BKN:lost, CHA:expired · void · 만료 기억 1건 · 경쟁 입찰: PASS M4 — 대상 Caris LeVert(MIL): 경쟁 제안 POR → 요구 기준이 경쟁안 이상, 11단계 뒤 lost → POR 이적, 소식함 \"협상 무산: Caris LeVert, POR로\"",
    "status": "PASS",
    "hash": "914bab1ecbbf9d51"
   },
@@ -232,7 +232,7 @@
    "know": "AI 구단: 자기 스카우팅(aiView: 현재 능력·천장의 잡음 섞인 관측)·공개 빅보드·자기 니즈. 실제 미래 정점(peak)·사용자 평가는 모름",
    "input": "① 기준 60픽 ② 실제 미래 정점 ±15·숨은 USG 변경 ③ 사용자 스카우트 평가 임의 변경 ④ 공개 빅보드 순서 뒤집기 ⑤ AI 트레이드 평가: 실제 OVR·정점 +10 / 관측 평가 +6",
    "expect": "②③은 60픽 전부 동일(미래 결과·남의 정보 미사용), ④는 지명이 달라짐(관측 정보에 반응), ⑤ 실제 값 변경은 평가 불변·관측 변경은 평가 변화",
-   "actual": "실제 정점 변경 0픽 달라짐, 사용자 평가 변경 0픽, 빅보드 뒤집기 38픽, 트레이드 평가 38.55→실제 변경 38.55→관측 변경 99.80",
+   "actual": "실제 정점 변경 0픽 달라짐, 사용자 평가 변경 0픽, 빅보드 뒤집기 49픽, 트레이드 평가 38.55→실제 변경 38.55→관측 변경 99.80",
    "status": "PASS",
    "hash": "c0ff07b80d345af8"
   },

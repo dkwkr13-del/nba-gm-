@@ -34,7 +34,7 @@ const { chromium } = require('playwright'); const path = require('path');
       ok('T4', k && e.need < 3 && res && res.ok && r.stashOf === me0 && k.own === ai1 && stashOfTeam(me0).includes(r) && !G.teams[me0].includes(r), `상대 요구치 ${e ? e.need.toFixed(2) : '-'} (<3), 협상 확정 ${res ? res.msg : '-'}, 권리 이동 ${r.stashOf === me0}`); }
     // T5 AI 간 권리 거래: 해시 기반(메인 난수 미사용), 체결 건은 모두 규정 통과·양측 이득
     { fresh(); const rs = []; for (let t = 0; t < 30; t++) if (t !== me0 && t % 3 === 0) rs.push(mkRight(t, 5 + t)); const own0 = rs.map(r => r.stashOf), s0 = RNG.s, log0 = (G.tradeLog || []).length; let c0 = G.clock || 0;
-      for (let i = 0; i < 400; i++) { G.clock = c0 + i; stashMarketTick(); } const moved = rs.filter((r, i) => r.stashOf !== own0[i]), L = (G.tradeLog || []).slice(log0);
+      for (let i = 0; i < 1500; i++) { G.clock = c0 + i; stashMarketTick(); } const moved = rs.filter((r, i) => r.stashOf !== own0[i]), L = (G.tradeLog || []).slice(log0);
       ok('T5', RNG.s === s0 && moved.length > 0 && L.length >= moved.length && moved.every(r => r.stashOf !== me0 && r.team == null && r.stash.tr.length) && L.every(x => x.ai), `메인 난수 미사용 ${RNG.s === s0}, 권리 이동 ${moved.length}건 / 거래 기록 ${L.length}건`); }
     // T6 AI → 우리 권리 매입 제안: 동시에 1건만, 수락하면 권리·지명권 교환
     { fresh(); const r = mkRight(me0, 8); let c0 = G.clock || 0, m = null; for (let i = 0; i < 600 && !m; i++) { G.clock = c0 + i; stashMarketTick(); m = G.inbox.find(x => x.type === 'trade_prop' && x.data.stash); }

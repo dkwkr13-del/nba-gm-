@@ -13,10 +13,11 @@ const { chromium } = require('playwright'); const path = require('path');
     // S1 AI 지명 포기: 2라운드(31번~)에서만, 로스터 15명 이상 AI만, 같은 상태에서 재현, 포기 순번은 미지명 처리
     { let d = fresh(); const full = [...Array(30).keys()].filter(t => t !== me0); full.forEach(t => { while (G.teams[t].length < 16) G.teams[t].push(Object.assign(makeFiller(t), { id: 900000 + G.teams[t].length * 31 + t })); });
       while (d.i < 60) { if (d.seq[d.i] === me0) { draftUserPick(d.cls.find(x => !x.drafted).id); } else aiPickAt(d.i); }
-      const P = d.log.filter(e => e.pass), early = P.some(e => e.n <= 30), ok1 = d.log.length === 60 && P.length > 0 && !early && P.every(e => e.t !== me0 && G.teams[e.t].length >= 15), picked = d.log.filter(e => !e.pass).length;
+      const P = d.log.filter(e => e.pass), early = P.some(e => e.n <= 30), ok1 = d.log.length === 60 && !early && P.every(e => e.t !== me0 && G.teams[e.t].length >= 15), picked = d.log.filter(e => !e.pass).length;
       const l1 = JSON.stringify(d.log.map(e => e.pass ? 'P' : e.id)); d = fresh(); full.forEach(t => { while (G.teams[t].length < 16) G.teams[t].push(Object.assign(makeFiller(t), { id: 900000 + G.teams[t].length * 31 + t })); }); while (d.i < 60) { if (d.seq[d.i] === me0) { draftUserPick(d.cls.find(x => !x.drafted).id); } else aiPickAt(d.i); }
       const same = l1 === JSON.stringify(d.log.map(e => e.pass ? 'P' : e.id)); const lastRem = d.cls.filter(x => !x.drafted).length; draftEnd(); const inFA = d.cls.filter(x => !x.drafted).every(x => G.fa.includes(x));
-      ok('S1', ok1 && same && inFA && picked + P.length === 60 && lastRem === 140 - picked, `포기 ${P.length}건(2라운드만), 지명 ${picked}명, 재현 ${same}, 포기 순번 선수는 미지명→FA ${inFA}`); }
+      const salt0 = d.salt; let cnt = 0; for (let k = 1; k <= 60; k++) { d.salt = k * 7919; for (let i = 30; i < 60; i++) if (d.seq[i] !== me0 && aiPass(i)) cnt++; } d.salt = salt0; const rate = cnt / (60 * 29);   /* 실제 NBA는 2라운드도 거의 전부 지명: AI 포기율은 1~6% */
+      ok('S1', ok1 && rate > .01 && rate < .06 && same && inFA && picked + P.length === 60 && lastRem === 140 - picked, `포기 ${P.length}건(2라운드만), 지명 ${picked}명, 재현 ${same}, 포기 순번 선수는 미지명→FA ${inFA}`); }
     // S2 우리 지명 포기: 조건(2라운드·로스터 15명 이상·우리 차례), 현금 수령은 재정 원장·수입에 반영
     { const d = fresh(); d.seq[35] = me0; while (d.i < 35) { if (d.seq[d.i] === me0) draftUserPick(d.cls.find(x => !x.drafted).id); else aiPickAt(d.i); } d.seq[35] = me0;   /* AI 드래프트 당일 거래가 이 순번을 가져갈 수 있다: 시험 조건으로 다시 지정 */
       while (G.teams[me0].length > 14) G.teams[me0].pop(); const no1 = !passOk(); while (G.teams[me0].length < 15) G.teams[me0].push(Object.assign(makeFiller(me0), { id: 800000 + G.teams[me0].length })); const yes = passOk(), n0 = d.log.length; const r1 = draftUserPass(false), no2 = !passOk() || d.seq[d.i] !== me0;

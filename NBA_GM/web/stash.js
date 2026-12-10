@@ -8,7 +8,7 @@
      AI는 데뷔 선언 또는 마지막 해에 자리가 있으면 합류시킨다.
    ─ 권리 트레이드(드래프트_드래프트데이 2-3: 기간 내 가능, 픽 가치의 20~50%): 트레이드 화면·협상실·AI 시장에서 선수처럼 거래(급여 0·로스터 미포함, trade_talk.js isRight/moveAsset).
      AI 평가(stashVal, 숨은 값)는 원 지명 순번 가치표×20~50%: 공개 관측(해외 역할·연속 지배적 활약·데뷔 선언·부상·남은 기간)만 본다. AI끼리 지명권 1~2장으로 사고팔고, 우리 권리에도 매입 제안을 보낸다. 급여가 오가지 않는 거래는 에이프런 제한에서 제외(trade_talk.js).
-   ─ 지명 포기: 2라운드 차례에 로스터가 이미 15명 이상이면 포기(또는 포기 대신 현금 $1M×물가) 가능. AI도 같은 조건에서 해시 45%로 포기. 포기한 순번은 '미지명'(선수는 UDFA 시장으로).
+   ─ 지명 포기: 2라운드 차례에 로스터가 이미 15명 이상이면 포기(또는 포기 대신 현금 $1M×물가) 가능. AI도 같은 조건에서 해시 3%로만 포기(실제로 거의 없음 — 대부분 지명 후 해외 잔류·투웨이). 포기한 순번은 '미지명'(선수는 UDFA 시장으로).
    ─ 2라운드 계약(드래프트_드래프트데이 4-1·4-2, 룰_드래프트 프로세스 4): 2라운드 지명자는 2년 비보장 계약(p.ng2) — 정규시즌 개막 전 방출하면 데드캡 없음.
      '보장 조건 분쟁'(해시 20%, 우리 지명자): 수용 → 완전 보장 2년(p.ng2 해제·기분 상승) / 거부 → 비보장 유지, 캠프 경쟁 구도(기분 하락·캠프 버블 대상).
      서머리그 기록 등급(summer.js)을 보고 개막 전 '보장 전환' 또는 방출을 선수단 화면에서 결정. AI는 분쟁 없이 비보장으로 두고 로스터 정리 때 데드캡 없이 방출.
@@ -127,7 +127,7 @@ function draftSlotPass(i, cash) {
   const d = G.draft, t = d.seq[i]; d.log.push({ n: i + 1, t, via: d.via ? d.via[i] : null, pass: true, cash: !!cash });
   if (G.picks && G.picks.some(k => k.cur)) { G.picks = G.picks.filter(k => !(k.cur && k.slot === i)); curPickVoid(id => id === curPickId(draftYearNow(), i)); }
 }
-function aiPass(i) { const d = G.draft, t = d.seq[i]; if (i < 30 || t === G.user || G.teams[t].length < PASS_ROSTER) return false; return hrand('aipass', d.salt, i) < .45; }
+function aiPass(i) { const d = G.draft, t = d.seq[i]; if (i < 30 || t === G.user || G.teams[t].length < PASS_ROSTER) return false; return hrand('aipass', d.salt, i) < .03; }   /* 실제 NBA는 2라운드도 거의 전부 지명(포기는 극히 드묾) — 로스터가 꽉 찬 팀도 보통 해외 잔류·투웨이로 지명한다 */
 function draftUserPass(cash) {
   if (!passOk()) return false; const d = G.draft, i = d.i; draftSlotPass(i, cash);
   if (cash) { const f = ensureFin(), amt = PASS_CASH * price(G.year); if (f) { f.cur.cash = (f.cur.cash || 0) + amt; finLog('draft', `${G.year} 드래프트 ${i + 1}번 지명 포기 대신 현금 수령`, amt); } }
