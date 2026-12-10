@@ -1,0 +1,556 @@
+import { Activity, Award, Calendar, Crown, DollarSign, Shield, Trophy, X } from 'lucide-react';
+import { computeHofScore } from '../engine/awardsEngine';
+import { useGameStore } from '../store/gameStore';
+import type { Player, PlayerCareerStats, PlayerRatings, Team } from '../types/game';
+import { formatMillions, formatMoney, getOvrTier } from '../utils/format';
+
+interface PlayerProfileModalProps {
+  playerId: string;
+  onClose: () => void;
+}
+
+const AXES: { key: keyof PlayerRatings; label: string; color: string }[] = [
+  { key: 'off', label: 'OFF', color: '#38bdf8' },
+  { key: 'sht', label: 'SHT', color: '#fdb927' },
+  { key: 'ply', label: 'PLY', color: '#60a5fa' },
+  { key: 'iq', label: 'IQ', color: '#cbd5e1' },
+  { key: 'def', label: 'DEF', color: '#4ade80' },
+  { key: 'ath', label: 'ATH', color: '#fb923c' },
+];
+
+function RatingRadarSvg({ ratings, accentColor }: { ratings: PlayerRatings; accentColor: string }) {
+  const cx = 110;
+  const cy = 105;
+  const maxR = 76;
+
+  const pointAt = (axisIdx: number, ratio: number) => {
+    const angle = (-90 + axisIdx * 60) * (Math.PI / 180);
+    return {
+      x: cx + Math.cos(angle) * maxR * ratio,
+      y: cy + Math.sin(angle) * maxR * ratio,
+    };
+  };
+
+  const rings = [0.25, 0.5, 0.75, 1.0];
+  const polyPoints = AXES.map((a, idx) => {
+    const val = Math.max(40, Math.min(99, ratings[a.key]));
+    const ratio = (val - 35) / 64;
+    const pt = pointAt(idx, Math.max(0.12, Math.min(1, ratio)));
+    return `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`;
+  }).join(' ');
+
+  return (
+    <svg viewBox="0 0 220 210" width="210" height="200" aria-label="능력치 6각형 레이더">
+      {/* Concentric Hexagons */}
+      {rings.map((r) => {
+        const pts = AXES.map((_, idx) => {
+          const p = pointAt(idx, r);
+          return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+        }).join(' ');
+        return (
+          <polygon
+            key={r}
+            points={pts}
+            fill="none"
+            stroke="rgba(148, 163, 184, 0.22)"
+            strokeWidth={r === 1 ? 1.2 : 0.8}
+          />
+        );
+      })}
+
+      {/* Spokes */}
+      {AXES.map((a, idx) => {
+        const outer = pointAt(idx, 1);
+        const lbl = pointAt(idx, 1.22);
+        return (
+          <g key={a.key}>
+            <line
+              x1={cx}
+              y1={cy}
+              x2={outer.x}
+              y2={outer.y}
+              stroke="rgba(148, 163, 184, 0.2)"
+              strokeWidth={0.9}
+            />
+            <text
+              x={lbl.x}
+              y={lbl.y + 3}
+              textAnchor="middle"
+              fontSize="10.5"
+              fontWeight="700"
+              fill={a.color}
+            >
+              {a.label}
+            </text>
+          </g>
+        );
+      })}
+
+      {/* Player Polygon */}
+      <polygon
+        points={polyPoints}
+        fill={`${accentColor}38`}
+        stroke={accentColor}
+        strokeWidth={2}
+      />
+
+      {/* Vertex Dots */}
+      {AXES.map((a, idx) => {
+        const val = Math.max(40, Math.min(99, ratings[a.key]));
+        const ratio = Math.max(0.12, Math.min(1, (val - 35) / 64));
+        const pt = pointAt(idx, ratio);
+        return <circle key={a.key} cx={pt.x} cy={pt.y} r={3.2} fill={a.color} />;
+      })}
+    </svg>
+  );
+}
+
+interface ContractYearRow {
+  seasonLabel: string;
+  salary: number;
+  tag: string | null;
+}
+
+function buildContractTimeline(player: Player, seasonStartYear: number): ContractYearRow[] {
+  if (player.isTwoWay) {
+    return [
+      {
+        seasonLabel: `${seasonStartYear}-${String(seasonStartYear + 1).slice(2)}`,
+        salary: player.salary,
+        tag: 'TW',
+      },
+    ];
+  }
+
+  const cStr = player.contract ?? '';
+  const upper = cStr.toUpperCase();
+  const yrMatch = cStr.match(/(\d+)\s*yr/i);
+  let years = yrMatch ? Math.max(1, Math.min(5, Number(yrMatch[1]))) : player.isExpiring ? 1 : 2;
+  if (player.isExpiring) years = 1;
+
+  const hasPO = /\bPO\b/.test(upper);
+  const hasTO = /\bTO\b/.test(upper);
+  const hasNTC = upper.includes('NTC');
+
+  const rows: ContractYearRow[] = [];
+  for (let i = 0; i < years; i++) {
+    const sy = seasonStartYear + i;
+    const label = `${sy}-${String(sy + 1).slice(2)}`;
+    const estSalary = Math.round(player.salary * Math.pow(1.05, i));
+    let tag: string | null = null;
+    if (i === 0 && hasNTC) tag = 'NTC';
+    if (i === years - 1) {
+      if (hasPO) tag = 'PO';
+      else if (hasTO) tag = 'TO';
+      else if (years === 1) tag = 'EXP';
+    }
+    rows.push({ seasonLabel: label, salary: estSalary, tag });
+  }
+  return rows;
+}
+
+export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProps) {
+  const {
+    season,
+    seasonStartYear,
+    cba,
+    teams,
+    playerStats,
+    seasonHistory,
+    careerStats,
+    hallOfFame,
+  } = useGameStore();
+
+  let activePlayer: Player | null = null;
+  let activeTeam: Team | null = null;
+  for (const t of teams) {
+    const found = t.players.find((p) => p.id === playerId);
+    if (found) {
+      activePlayer = found;
+      activeTeam = t;
+      break;
+    }
+  }
+
+  const archivedCareer = careerStats[playerId] ?? null;
+  const hofRecord = hallOfFame.find((h) => h.playerId === playerId) ?? null;
+  const liveStat = playerStats[playerId] ?? null;
+
+  if (!activePlayer && !archivedCareer && !hofRecord && !liveStat) return null;
+
+  const displayName = activePlayer?.name ?? archivedCareer?.name ?? hofRecord?.name ?? liveStat?.name ?? playerId;
+  const displayPos = activePlayer?.pos ?? archivedCareer?.pos ?? hofRecord?.pos ?? liveStat?.pos ?? '-';
+  const displayTeamId = activeTeam?.id ?? archivedCareer?.lastTeamId ?? hofRecord?.primaryTeamId ?? liveStat?.teamId ?? 'FA';
+  const displayTeamObj = teams.find((t) => t.id === displayTeamId) ?? null;
+  const primaryColor = displayTeamObj?.colors.primary ?? '#38bdf8';
+
+  // Combine archived career with current live season if current season not yet archived
+  const currentSeasonArchived = seasonHistory.some((h) => h.season === season);
+  const combinedCareer: PlayerCareerStats | null = (() => {
+    if (!archivedCareer && (!liveStat || liveStat.gp === 0)) return null;
+    const base: PlayerCareerStats = archivedCareer
+      ? structuredClone(archivedCareer)
+      : {
+          playerId,
+          name: displayName,
+          pos: displayPos,
+          lastTeamId: displayTeamId,
+          seasons: 0,
+          gp: 0,
+          pts: 0,
+          reb: 0,
+          ast: 0,
+          stl: 0,
+          blk: 0,
+          fgm: 0,
+          fga: 0,
+          tpm: 0,
+          tpa: 0,
+          mvps: 0,
+          finalsMvps: 0,
+          dpoys: 0,
+          roys: 0,
+          sixthManAwards: 0,
+          allNbaFirst: 0,
+          allNbaSecond: 0,
+          allNbaThird: 0,
+          championships: 0,
+          hofScore: 0,
+        };
+    if (!currentSeasonArchived && liveStat && liveStat.gp > 0) {
+      base.seasons += 1;
+      base.gp += liveStat.gp;
+      base.pts += liveStat.pts;
+      base.reb += liveStat.reb;
+      base.ast += liveStat.ast;
+      base.stl += liveStat.stl;
+      base.blk += liveStat.blk;
+      base.fgm += liveStat.fgm;
+      base.fga += liveStat.fga;
+      base.tpm += liveStat.tpm;
+      base.tpa += liveStat.tpa;
+    }
+    base.hofScore = computeHofScore(base);
+    return base;
+  })();
+
+  const contractRows = activePlayer ? buildContractTimeline(activePlayer, seasonStartYear) : [];
+  const capPct = activePlayer && !activePlayer.isTwoWay ? (activePlayer.salary / cba.salaryCap) * 100 : 0;
+
+  // Build trophy badges list
+  const trophyBadges: { label: string; tone: string }[] = [];
+  if (hofRecord) trophyBadges.push({ label: `🏛️ 명예의 전당 (${hofRecord.inductedSeason})`, tone: 'badge-amber' });
+  if (combinedCareer?.championships) trophyBadges.push({ label: `🏆 NBA 우승 ×${combinedCareer.championships}`, tone: 'badge-amber' });
+  if (combinedCareer?.finalsMvps) trophyBadges.push({ label: `⭐ 파이널 MVP ×${combinedCareer.finalsMvps}`, tone: 'badge-amber' });
+  if (combinedCareer?.mvps) trophyBadges.push({ label: `👑 정규시즌 MVP ×${combinedCareer.mvps}`, tone: 'badge-amber' });
+  if (combinedCareer?.dpoys) trophyBadges.push({ label: `🛡️ DPOY ×${combinedCareer.dpoys}`, tone: 'badge-sky' });
+  if (combinedCareer?.roys) trophyBadges.push({ label: `🌟 신인왕 (ROY)`, tone: 'badge-green' });
+  if (combinedCareer?.sixthManAwards) trophyBadges.push({ label: `🔥 식스맨 ×${combinedCareer.sixthManAwards}`, tone: 'badge-sky' });
+  if (combinedCareer?.allNbaFirst) trophyBadges.push({ label: `All-NBA 1st ×${combinedCareer.allNbaFirst}`, tone: 'badge-sky' });
+  if (combinedCareer?.allNbaSecond) trophyBadges.push({ label: `All-NBA 2nd ×${combinedCareer.allNbaSecond}`, tone: 'badge-muted' });
+  if (combinedCareer?.allNbaThird) trophyBadges.push({ label: `All-NBA 3rd ×${combinedCareer.allNbaThird}`, tone: 'badge-muted' });
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-card modal-card-wide" onClick={(e) => e.stopPropagation()}>
+        {/* Header */}
+        <div
+          className="panel-header"
+          style={{
+            borderBottom: `2px solid ${primaryColor}`,
+            background: `linear-gradient(90deg, ${primaryColor}22, transparent 65%)`,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div className="team-monogram" style={{ width: 44, height: 44, fontSize: 16, background: primaryColor }}>
+              {displayTeamId}
+            </div>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <h2 className="panel-title" style={{ fontSize: 22 }}>
+                  {displayName}
+                </h2>
+                {activePlayer && (
+                  <span className={`ovr-pill ovr-${getOvrTier(activePlayer.ovr)}`} style={{ fontSize: 15, height: 26 }}>
+                    OVR {activePlayer.ovr}
+                  </span>
+                )}
+                {archivedCareer?.retiredSeason && (
+                  <span className="badge badge-amber">은퇴 ({archivedCareer.retiredSeason})</span>
+                )}
+                {activePlayer?.contract.toUpperCase().includes('NTC') && (
+                  <span className="badge badge-red">NTC</span>
+                )}
+                {activePlayer?.isTwoWay && <span className="badge badge-sky">TWO-WAY</span>}
+                {activePlayer?.isExpiring && <span className="badge badge-amber">EXP</span>}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                {displayTeamObj ? displayTeamObj.name : displayTeamId} · {displayPos}
+                {activePlayer ? ` · ${activePlayer.age}세 · 드래프트: ${activePlayer.draft}` : ''}
+              </div>
+            </div>
+          </div>
+
+          <button id="btn-close-player-profile" className="btn btn-sm" onClick={onClose}>
+            <X size={14} />
+            닫기
+          </button>
+        </div>
+
+        <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {/* Award Badges Strip */}
+          {trophyBadges.length > 0 && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 6,
+                padding: '10px 12px',
+                borderRadius: 'var(--radius-sm)',
+                background: 'rgba(253, 185, 39, 0.08)',
+                border: '1px solid rgba(253, 185, 39, 0.25)',
+              }}
+            >
+              <Trophy size={14} color="#fdb927" />
+              {trophyBadges.map((b, idx) => (
+                <span key={idx} className={`badge ${b.tone}`}>
+                  {b.label}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {/* Core 2-Column Scouting Grid */}
+          {activePlayer && (
+            <div className="profile-scouting-grid">
+              {/* Left: Radar + 6-axis Ratings */}
+              <div
+                style={{
+                  background: 'var(--bg-elevated)',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border-subtle)',
+                  padding: 14,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, marginBottom: 10 }}>
+                  <Shield size={14} color="#38bdf8" />
+                  능력치 스카우팅 프로파일
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', justifyContent: 'center' }}>
+                  <RatingRadarSvg ratings={activePlayer.ratings} accentColor="#38bdf8" />
+                  <div style={{ flex: 1, minWidth: 150, display: 'flex', flexDirection: 'column', gap: 7 }}>
+                    {AXES.map((a) => {
+                      const val = activePlayer!.ratings[a.key];
+                      return (
+                        <div key={a.key} className="rating-row" style={{ margin: 0 }}>
+                          <span style={{ color: a.color, fontWeight: 700, fontSize: 11 }}>{a.label}</span>
+                          <div className="rating-bar-bg">
+                            <div className="rating-bar-fill" style={{ width: `${val}%`, background: a.color }} />
+                          </div>
+                          <span className="font-mono" style={{ textAlign: 'right', fontSize: 12, fontWeight: 700 }}>
+                            {val}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {activePlayer.injury && (
+                  <div
+                    style={{
+                      marginTop: 12,
+                      padding: '8px 10px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'rgba(232, 23, 75, 0.12)',
+                      border: '1px solid rgba(232, 23, 75, 0.35)',
+                      fontSize: 12,
+                      color: '#fb7185',
+                    }}
+                  >
+                    <Activity size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />
+                    <strong>부상 리포트:</strong> {activePlayer.injury.injury} ({activePlayer.injury.status})
+                  </div>
+                )}
+              </div>
+
+              {/* Right: Contract & Salary Timeline */}
+              <div
+                style={{
+                  background: 'var(--bg-elevated)',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border-subtle)',
+                  padding: 14,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700 }}>
+                    <DollarSign size={14} color="#4ade80" />
+                    계약 & 연봉 타임라인
+                  </span>
+                  <span className="badge badge-muted">
+                    캡 비중 {activePlayer.isTwoWay ? '0.0% (TW)' : `${capPct.toFixed(1)}%`}
+                  </span>
+                </div>
+
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                  공식 계약: <strong style={{ color: 'var(--text-primary)' }}>{activePlayer.contract}</strong>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                  {contractRows.map((row, idx) => {
+                    const barPct = Math.min(100, Math.round((row.salary / 65_000_000) * 100));
+                    return (
+                      <div
+                        key={row.seasonLabel}
+                        style={{
+                          padding: '7px 10px',
+                          borderRadius: 6,
+                          background: idx === 0 ? 'rgba(56, 189, 248, 0.08)' : 'var(--bg-surface)',
+                          border: `1px solid ${idx === 0 ? 'rgba(56, 189, 248, 0.3)' : 'var(--border-subtle)'}`,
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
+                          <span className="font-mono" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                            <Calendar size={11} color="#94a3b8" />
+                            {row.seasonLabel}
+                            {row.tag && (
+                              <span
+                                className={`badge ${
+                                  row.tag === 'PO' || row.tag === 'EXP'
+                                    ? 'badge-amber'
+                                    : row.tag === 'NTC'
+                                      ? 'badge-red'
+                                      : 'badge-sky'
+                                }`}
+                                style={{ fontSize: 9.5, padding: '1px 5px' }}
+                              >
+                                {row.tag}
+                              </span>
+                            )}
+                          </span>
+                          <strong className="font-mono">{formatMoney(row.salary)}</strong>
+                        </div>
+                        <div className="rating-bar-bg" style={{ height: 5, marginTop: 5 }}>
+                          <div
+                            className="rating-bar-fill"
+                            style={{ width: `${barPct}%`, background: idx === 0 ? '#38bdf8' : '#64748b' }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 'auto' }}>
+                  2026-27 샐러리캡 기준 {formatMillions(cba.salaryCap)} · 연 5% 추정 인상 기준 표시
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Season & Career Stats Comparison */}
+          <div
+            style={{
+              background: 'var(--bg-elevated)',
+              borderRadius: 'var(--radius-sm)',
+              border: '1px solid var(--border-subtle)',
+              padding: 14,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700 }}>
+                <Award size={15} color="#fdb927" />
+                시즌 & 통산 커리어 스탯
+              </span>
+              {combinedCareer && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+                  <Crown size={13} color="#fdb927" />
+                  HoF 지수: <strong className="font-mono" style={{ color: '#fdb927' }}>{combinedCareer.hofScore}</strong>
+                </span>
+              )}
+            </div>
+
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>구분</th>
+                    <th>GP</th>
+                    <th>PPG</th>
+                    <th>RPG</th>
+                    <th>APG</th>
+                    <th>SPG</th>
+                    <th>BPG</th>
+                    <th>FG%</th>
+                    <th>3P%</th>
+                    <th>누적 PTS</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {liveStat && liveStat.gp > 0 && (
+                    <tr>
+                      <td>
+                        <strong>{season} 시즌</strong>
+                      </td>
+                      <td className="font-mono">{liveStat.gp}</td>
+                      <td className="font-mono" style={{ fontWeight: 700, color: '#fdb927' }}>
+                        {(liveStat.pts / liveStat.gp).toFixed(1)}
+                      </td>
+                      <td className="font-mono">{(liveStat.reb / liveStat.gp).toFixed(1)}</td>
+                      <td className="font-mono">{(liveStat.ast / liveStat.gp).toFixed(1)}</td>
+                      <td className="font-mono">{(liveStat.stl / liveStat.gp).toFixed(1)}</td>
+                      <td className="font-mono">{(liveStat.blk / liveStat.gp).toFixed(1)}</td>
+                      <td className="font-mono">
+                        {liveStat.fga > 0 ? `${((liveStat.fgm / liveStat.fga) * 100).toFixed(1)}%` : '-'}
+                      </td>
+                      <td className="font-mono">
+                        {liveStat.tpa > 0 ? `${((liveStat.tpm / liveStat.tpa) * 100).toFixed(1)}%` : '-'}
+                      </td>
+                      <td className="font-mono">{liveStat.pts.toLocaleString()}</td>
+                    </tr>
+                  )}
+                  {combinedCareer && combinedCareer.gp > 0 && (
+                    <tr className="row-selected">
+                      <td>
+                        <strong>통산 커리어 ({combinedCareer.seasons}시즌)</strong>
+                      </td>
+                      <td className="font-mono">{combinedCareer.gp}</td>
+                      <td className="font-mono" style={{ fontWeight: 700, color: '#38bdf8' }}>
+                        {(combinedCareer.pts / combinedCareer.gp).toFixed(1)}
+                      </td>
+                      <td className="font-mono">{(combinedCareer.reb / combinedCareer.gp).toFixed(1)}</td>
+                      <td className="font-mono">{(combinedCareer.ast / combinedCareer.gp).toFixed(1)}</td>
+                      <td className="font-mono">{(combinedCareer.stl / combinedCareer.gp).toFixed(1)}</td>
+                      <td className="font-mono">{(combinedCareer.blk / combinedCareer.gp).toFixed(1)}</td>
+                      <td className="font-mono">
+                        {combinedCareer.fga > 0 ? `${((combinedCareer.fgm / combinedCareer.fga) * 100).toFixed(1)}%` : '-'}
+                      </td>
+                      <td className="font-mono">
+                        {combinedCareer.tpa > 0 ? `${((combinedCareer.tpm / combinedCareer.tpa) * 100).toFixed(1)}%` : '-'}
+                      </td>
+                      <td className="font-mono" style={{ fontWeight: 700 }}>
+                        {combinedCareer.pts.toLocaleString()}
+                      </td>
+                    </tr>
+                  )}
+                  {(!liveStat || liveStat.gp === 0) && (!combinedCareer || combinedCareer.gp === 0) && (
+                    <tr>
+                      <td colSpan={10} style={{ textAlign: 'center', padding: 18, color: 'var(--text-muted)' }}>
+                        아직 정규시즌 경기 출전 기록이 없습니다. 시즌을 진행하면 스탯이 자동 누적됩니다.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

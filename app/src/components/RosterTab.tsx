@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Activity, AlertTriangle, ArrowUpDown, UserMinus } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowUpDown, Award, UserMinus } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import type { Player } from '../types/game';
 import { formatMoney, getOvrTier } from '../utils/format';
@@ -16,7 +16,7 @@ const RATING_LABELS: { key: keyof Player['ratings']; label: string; color: strin
 ];
 
 export function RosterTab() {
-  const { teams, userTeamId, selectedPlayerId, setSelectedPlayerId, waivePlayer } = useGameStore();
+  const { teams, userTeamId, selectedPlayerId, setSelectedPlayerId, openPlayerProfile, waivePlayer } = useGameStore();
   const [sortBy, setSortBy] = useState<SortKey>('salary');
   const team = teams.find((t) => t.id === userTeamId);
 
@@ -283,7 +283,16 @@ export function RosterTab() {
                 })}
               </div>
 
-              <div style={{ paddingTop: 10, borderTop: '1px solid var(--border-subtle)' }}>
+              <div style={{ paddingTop: 10, borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <button
+                  id="btn-open-player-profile"
+                  className="btn btn-sky"
+                  style={{ width: '100%' }}
+                  onClick={() => openPlayerProfile(selectedPlayer.id)}
+                >
+                  <Award size={14} />
+                  스카우팅 카드 · 커리어 상세 보기
+                </button>
                 <button
                   id="btn-waive-selected-player"
                   className="btn btn-danger"
@@ -293,7 +302,7 @@ export function RosterTab() {
                   <UserMinus size={14} />
                   {selectedPlayer.name} 웨이브 (방출)
                 </button>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 6 }}>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                   {selectedPlayer.isTwoWay
                     ? '투웨이 방출 시 데드캡 없이 투웨이 슬롯 1자리가 확보됩니다.'
                     : '표준 계약 웨이브 시 2026-27 보장 연봉은 데드캡으로 유지되며 로스터 1자리가 확보됩니다.'}

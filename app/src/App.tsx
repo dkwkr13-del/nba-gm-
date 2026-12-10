@@ -26,6 +26,7 @@ import { LeagueTab } from './components/LeagueTab';
 import { NarrativeModal } from './components/NarrativeModal';
 import { OffseasonTab } from './components/OffseasonTab';
 import { PicksTab } from './components/PicksTab';
+import { PlayerProfileModal } from './components/PlayerProfileModal';
 import { RosterTab } from './components/RosterTab';
 import { SaveLoadModal } from './components/SaveLoadModal';
 import { ScheduleTab } from './components/ScheduleTab';
@@ -87,6 +88,8 @@ export default function App() {
     setActiveTab,
     inbox,
     refreshSaveMetas,
+    profilePlayerId,
+    openPlayerProfile,
     activeBoxScore,
     setActiveBoxScore,
     activeEvent,
@@ -190,6 +193,9 @@ export default function App() {
 
       {showSaveModal && <SaveLoadModal onClose={() => setShowSaveModal(false)} />}
       {activeBoxScore && <BoxScoreModal result={activeBoxScore} onClose={() => setActiveBoxScore(null)} />}
+      {profilePlayerId && (
+        <PlayerProfileModal playerId={profilePlayerId} onClose={() => openPlayerProfile(null)} />
+      )}
       {activeEvent && <NarrativeModal event={activeEvent} />}
 
       {toast && (

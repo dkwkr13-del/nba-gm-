@@ -121,6 +121,7 @@ interface GameStore {
   logs: ActivityLog[];
   activeTab: ActiveTab;
   selectedPlayerId: string | null;
+  profilePlayerId: string | null;
   activeBoxScore: GameResult | null;
   saveMetas: SaveSlotMeta[];
   toast: { message: string; tone: 'info' | 'success' | 'error' } | null;
@@ -130,6 +131,7 @@ interface GameStore {
   returnToTeamSelect: () => void;
   setActiveTab: (tab: ActiveTab) => void;
   setSelectedPlayerId: (id: string | null) => void;
+  openPlayerProfile: (id: string | null) => void;
   setActiveBoxScore: (res: GameResult | null) => void;
   clearToast: () => void;
 
@@ -554,6 +556,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   logs: [],
   activeTab: 'home',
   selectedPlayerId: null,
+  profilePlayerId: null,
   activeBoxScore: null,
   saveMetas: [],
   toast: null,
@@ -608,6 +611,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       logs: [initLog],
       activeTab: 'home',
       selectedPlayerId: null,
+      profilePlayerId: null,
       activeBoxScore: null,
       toast: { message: `${team.name} 2026-27 프리시즌 시작! 소식함을 확인하세요.`, tone: 'success' },
     });
@@ -615,11 +619,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   returnToTeamSelect: () => {
-    set({ userTeamId: null, selectedPlayerId: null, activeBoxScore: null, activeEvent: null });
+    set({ userTeamId: null, selectedPlayerId: null, profilePlayerId: null, activeBoxScore: null, activeEvent: null });
   },
 
   setActiveTab: (tab) => set({ activeTab: tab }),
   setSelectedPlayerId: (id) => set({ selectedPlayerId: id }),
+  openPlayerProfile: (id) => set({ profilePlayerId: id }),
   setActiveBoxScore: (res) => set({ activeBoxScore: res }),
   clearToast: () => set({ toast: null }),
 

@@ -20,6 +20,7 @@ function WinnerCard({
   winner,
   subtitle,
   teamColor,
+  onSelectPlayer,
 }: {
   title: string;
   accent: string;
@@ -27,6 +28,7 @@ function WinnerCard({
   winner: AwardWinner | null;
   subtitle: string;
   teamColor?: string;
+  onSelectPlayer: (id: string) => void;
 }) {
   return (
     <div className="award-trophy-card" style={{ borderColor: accent }}>
@@ -47,7 +49,13 @@ function WinnerCard({
       {winner ? (
         <>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-            <strong style={{ fontSize: 16 }}>{winner.name}</strong>
+            <button
+              className="player-link"
+              style={{ fontSize: 16, fontWeight: 700 }}
+              onClick={() => onSelectPlayer(winner.playerId)}
+            >
+              {winner.name}
+            </button>
             <span className={`ovr-pill ovr-${getOvrTier(winner.ovr)}`}>{winner.ovr}</span>
           </div>
           <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 8 }}>
@@ -80,6 +88,7 @@ export function ArchiveTab() {
     seasonHistory,
     careerStats,
     hallOfFame,
+    openPlayerProfile,
   } = useGameStore();
 
   const [subTab, setSubTab] = useState<ArchiveSubTab>('awards');
@@ -252,6 +261,7 @@ export function ArchiveTab() {
               winner={activeAwards?.mvp ?? null}
               subtitle="득점·효율·팀 승률 종합 1위"
               teamColor={activeAwards?.mvp ? teamMap.get(activeAwards.mvp.teamId)?.colors.primary : undefined}
+              onSelectPlayer={openPlayerProfile}
             />
             <WinnerCard
               title={isFinalized ? '올해의 수비수 · DPOY' : '실시간 DPOY 선두'}
@@ -260,6 +270,7 @@ export function ArchiveTab() {
               winner={activeAwards?.dpoy ?? null}
               subtitle="수비력·스틸·블록·팀 실점 종합"
               teamColor={activeAwards?.dpoy ? teamMap.get(activeAwards.dpoy.teamId)?.colors.primary : undefined}
+              onSelectPlayer={openPlayerProfile}
             />
             <WinnerCard
               title={isFinalized ? '올해의 신인왕 · ROY' : '실시간 신인왕 선두'}
@@ -268,6 +279,7 @@ export function ArchiveTab() {
               winner={activeAwards?.roy ?? null}
               subtitle="루키 클래스 최고 활약"
               teamColor={activeAwards?.roy ? teamMap.get(activeAwards.roy.teamId)?.colors.primary : undefined}
+              onSelectPlayer={openPlayerProfile}
             />
             <WinnerCard
               title={isFinalized ? '올해의 식스맨 · 6MOY' : '실시간 식스맨 선두'}
@@ -276,6 +288,7 @@ export function ArchiveTab() {
               winner={activeAwards?.sixthMan ?? null}
               subtitle="벤치 에이스 최우수 생산력"
               teamColor={activeAwards?.sixthMan ? teamMap.get(activeAwards.sixthMan.teamId)?.colors.primary : undefined}
+              onSelectPlayer={openPlayerProfile}
             />
           </div>
 
@@ -313,7 +326,9 @@ export function ArchiveTab() {
                           #{idx + 1}
                         </td>
                         <td>
-                          <strong>{w.name}</strong>{' '}
+                          <button className="player-link" onClick={() => openPlayerProfile(w.playerId)}>
+                            {w.name}
+                          </button>{' '}
                           <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{w.pos}</span>
                         </td>
                         <td>
@@ -373,9 +388,13 @@ export function ArchiveTab() {
                             {idx + 1}.
                           </span>
                           <div style={{ minWidth: 0 }}>
-                            <div className="truncate-line" style={{ fontWeight: 700, fontSize: 12.5 }}>
+                            <button
+                              className="player-link truncate-line"
+                              style={{ fontSize: 12.5, display: 'block', maxWidth: 160 }}
+                              onClick={() => openPlayerProfile(p.playerId)}
+                            >
                               {p.name}
-                            </div>
+                            </button>
                             <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
                               {p.teamId} · {p.pos}
                             </div>
@@ -434,13 +453,17 @@ export function ArchiveTab() {
                               fontSize: 12,
                             }}
                           >
-                            <span className="truncate-line" style={{ maxWidth: '72%' }}>
+                            <span className="truncate-line" style={{ maxWidth: '74%' }}>
                               <span className="font-mono" style={{ color: 'var(--text-muted)', marginRight: 5 }}>
                                 {i + 1}.
                               </span>
-                              <strong style={{ color: w.teamId === userTeamId ? '#38bdf8' : 'var(--text-primary)' }}>
+                              <button
+                                className="player-link"
+                                style={{ fontSize: 12, color: w.teamId === userTeamId ? '#38bdf8' : 'var(--text-primary)' }}
+                                onClick={() => openPlayerProfile(w.playerId)}
+                              >
                                 {w.name}
-                              </strong>{' '}
+                              </button>{' '}
                               <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>({w.teamId})</span>
                             </span>
                             <strong className="font-mono" style={{ color: i === 0 ? '#fdb927' : 'var(--text-primary)' }}>
@@ -672,7 +695,9 @@ export function ArchiveTab() {
                         {idx + 1}
                       </td>
                       <td>
-                        <strong>{c.name}</strong>{' '}
+                        <button className="player-link" onClick={() => openPlayerProfile(c.playerId)}>
+                          {c.name}
+                        </button>{' '}
                         <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{c.pos}</span>
                         {c.retiredSeason && (
                           <span className="badge badge-amber" style={{ marginLeft: 5, fontSize: 9.5 }}>
@@ -753,7 +778,13 @@ export function ArchiveTab() {
                           HoF {h.hofScore}
                         </span>
                       </div>
-                      <div style={{ fontSize: 17, fontWeight: 800, marginBottom: 2 }}>{h.name}</div>
+                      <button
+                        className="player-link"
+                        style={{ fontSize: 17, fontWeight: 800, marginBottom: 2 }}
+                        onClick={() => openPlayerProfile(h.playerId)}
+                      >
+                        {h.name}
+                      </button>
                       <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 8 }}>
                         {h.primaryTeamId} · {h.pos} · {h.seasons}시즌 ({h.totalPts.toLocaleString()} PTS)
                       </div>
@@ -804,7 +835,10 @@ export function ArchiveTab() {
                       </span>
                       <div style={{ minWidth: 0 }}>
                         <div className="truncate-line" style={{ fontWeight: 700, fontSize: 13 }}>
-                          {c.name} <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>({c.lastTeamId})</span>
+                          <button className="player-link" onClick={() => openPlayerProfile(c.playerId)}>
+                            {c.name}
+                          </button>{' '}
+                          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>({c.lastTeamId})</span>
                         </div>
                         <div style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
                           {c.pts.toLocaleString()} PTS · 우승 {c.championships} · MVP {c.mvps} · All-NBA {allNba}

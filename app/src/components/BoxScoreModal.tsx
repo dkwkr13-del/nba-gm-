@@ -7,7 +7,17 @@ interface BoxScoreModalProps {
   onClose: () => void;
 }
 
-function BoxTable({ title, color, lines }: { title: string; color: string; lines: PlayerBoxLine[] }) {
+function BoxTable({
+  title,
+  color,
+  lines,
+  onSelectPlayer,
+}: {
+  title: string;
+  color: string;
+  lines: PlayerBoxLine[];
+  onSelectPlayer: (id: string) => void;
+}) {
   return (
     <div style={{ marginTop: 16 }}>
       <div
@@ -46,7 +56,9 @@ function BoxTable({ title, color, lines }: { title: string; color: string; lines
             {lines.map((l) => (
               <tr key={l.playerId}>
                 <td>
-                  <strong>{l.name}</strong>
+                  <button className="player-link" onClick={() => onSelectPlayer(l.playerId)}>
+                    {l.name}
+                  </button>
                 </td>
                 <td>{l.pos}</td>
                 <td className="font-mono">{l.min}</td>
@@ -76,7 +88,7 @@ function BoxTable({ title, color, lines }: { title: string; color: string; lines
 }
 
 export function BoxScoreModal({ result, onClose }: BoxScoreModalProps) {
-  const { teams } = useGameStore();
+  const { teams, openPlayerProfile } = useGameStore();
   const home = teams.find((t) => t.id === result.homeTeamId);
   const away = teams.find((t) => t.id === result.awayTeamId);
   if (!home || !away) return null;
@@ -193,8 +205,8 @@ export function BoxScoreModal({ result, onClose }: BoxScoreModalProps) {
             </table>
           </div>
 
-          <BoxTable title={`${away.name} (AWAY)`} color={away.colors.primary} lines={result.awayBox} />
-          <BoxTable title={`${home.name} (HOME)`} color={home.colors.primary} lines={result.homeBox} />
+          <BoxTable title={`${away.name} (AWAY)`} color={away.colors.primary} lines={result.awayBox} onSelectPlayer={openPlayerProfile} />
+          <BoxTable title={`${home.name} (HOME)`} color={home.colors.primary} lines={result.homeBox} onSelectPlayer={openPlayerProfile} />
         </div>
       </div>
     </div>

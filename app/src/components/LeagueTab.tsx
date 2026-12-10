@@ -5,7 +5,7 @@ import type { Team } from '../types/game';
 import { formatMillionsShort, formatMoney, getCapTier, getOvrTier } from '../utils/format';
 
 export function LeagueTab() {
-  const { teams, cba, userTeamId } = useGameStore();
+  const { teams, cba, userTeamId, openPlayerProfile } = useGameStore();
   const [conf, setConf] = useState<'ALL' | 'East' | 'West'>('ALL');
   const [sortBy, setSortBy] = useState<'ovr' | 'payroll'>('ovr');
   const [inspectTeam, setInspectTeam] = useState<Team | null>(null);
@@ -155,7 +155,10 @@ export function LeagueTab() {
                     .map((p) => (
                       <tr key={p.id}>
                         <td>
-                          <strong>{p.name}</strong> {p.isTwoWay && <span className="badge badge-sky">TW</span>}
+                          <button className="player-link" onClick={() => openPlayerProfile(p.id)}>
+                            {p.name}
+                          </button>{' '}
+                          {p.isTwoWay && <span className="badge badge-sky">TW</span>}
                         </td>
                         <td>{p.pos}</td>
                         <td className="font-mono">{p.age}</td>
