@@ -1,0 +1,194 @@
+import type { GameResult, Player, PlayerBoxLine, Team } from '../types/game';
+
+function randNormal(): number {
+  let u = 0;
+  let v = 0;
+  while (u === 0) u = Math.random();
+  while (v === 0) v = Math.random();
+  return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+}
+
+function getAvailableRotation(team: Team): Player[] {
+  const healthy = team.players.filter((p) => {
+    if (!p.injury) return true;
+    return p.injury.gamesOut <= 0;
+  });
+  const pool = healthy.length >= 8 ? healthy : team.players;
+  return [...pool]
+    .sort((a, b) => Number(a.isTwoWay) - Number(b.isTwoWay) || b.ovr - a.ovr)
+    .slice(0, 10);
+}
+
+function computeTeamStrength(team: Team, rotation: Player[], isHome: boolean): { off: number; def: number } {
+  const top8 = rotation.slice(0, 8);
+  const weights = [0.22, 0.18, 0.15, 0.13, 0.11, 0.08, 0.07, 0.06];
+  let off = 0;
+  let def = 0;
+  top8.forEach((p, idx) => {
+    const w = weights[idx] ?? 0.05;
+    off += (p.ratings.off * 0.55 + p.ratings.sht * 0.25 + p.ratings.ply * 0.2) * w;
+    def += (p.ratings.def * 0.65 + p.ratings.ath * 0.2 + p.ratings.iq * 0.15) * w;
+  });
+
+  // Coach archetype micro-modifiers
+  if (team.coach.archetype === 'Offensive Guru') off += 1.4;
+  if (team.coach.archetype === 'Defensive Mastermind') def += 1.5;
+  if (team.coach.archetype === 'Analytics Disciple') {
+    off += 0.8;
+    def += 0.6;
+  }
+  if (team.coach.archetype === 'System Coach') {
+    off += 0.7;
+    def += 0.7;
+  }
+
+  if (isHome) {
+    off += 1.4;
+    def += 1.0;
+  }
+  return { off, def };
+}
+
+function splitIntoQuarters(total: number, hasOt: boolean): number[] {
+  const regTotal = hasOt ? total - Math.max(8, Math.round(10 + randNormal() * 2.5)) : total;
+  const q1 = Math.max(15, Math.round(regTotal * (0.24 + (Math.random() - 0.5) * 0.05)));
+  const q2 = Math.max(15, Math.round(regTotal * (0.25 + (Math.random() - 0.5) * 0.05)));
+  const q3 = Math.max(15, Math.round(regTotal * (0.25 + (Math.random() - 0.5) * 0.05)));
+  const q4 = Math.max(14, regTotal - q1 - q2 - q3);
+  if (hasOt) {
+    const ot = Math.max(4, total - (q1 + q2 + q3 + q4));
+    return [q1, q2, q3, q4, ot];
+  }
+  return [q1, q2, q3, q4];
+}
+
+function generateBoxScore(rotation: Player[], teamScore: number, isOt: boolean): PlayerBoxLine[] {
+  const totalMin = isOt ? 265 : 240;
+  const baseMinWeights = [36, 34, 32, 30, 28, 22, 19, 16, 13, 10];
+  const mins = rotation.map((_, i) => baseMinWeights[i] ?? 8);
+  const minSum = mins.reduce((a, b) => a + b, 0);
+  const normMins = mins.map((m) => Math.max(6, Math.round((m / minSum) * totalMin)));
+
+  // Distribute team points proportional to player offensive rating & minutes
+  const scoreWeights = rotation.map((p, i) => {
+    const offPower = Math.pow(Math.max(55, p.ratings.off) / 70, 3.1);
+    return offPower * (normMins[i] / 30) * (0.82 + Math.random() * 0.36);
+  });
+  const swSum = scoreWeights.reduce((a, b) => a + b, 0);
+  const rawPts = scoreWeights.map((w) => Math.max(0, Math.round((w / swSum) * teamScore)));
+
+  // Adjust rounding difference to match exact teamScore
+  let diff = teamScore - rawPts.reduce((a, b) => a + b, 0);
+  if (rawPts.length > 0) {
+    rawPts[0] = Math.max(0, rawPts[0] + diff);
+  }
+
+  return rotation.map((p, i) => {
+    const pts = rawPts[i];
+    const min = normMins[i];
+    const pos = p.pos.toUpperCase();
+    const isBig = pos.includes('C') || pos.includes('PF');
+    const isGuard = pos.includes('PG') || pos.includes('SG');
+
+    // Shooting breakdown consistent with pts
+    const ftm = Math.min(pts, Math.max(0, Math.round((pts * (0.14 + Math.random() * 0.14)))));
+    const fta = ftm + (Math.random() < 0.35 ? 1 : 0);
+    const remPts = Math.max(0, pts - ftm);
+    const threeShare = isGuard ? 0.36 : pos.includes('SF') ? 0.3 : 0.16;
+    const tpm = Math.min(Math.floor(remPts / 3), Math.max(0, Math.round((remPts * threeShare) / 3)));
+    const twoPts = Math.max(0, remPts - tpm * 3);
+    const twoM = Math.floor(twoPts / 2);
+    const fgm = tpm + twoM;
+    const adjustedPts = fgm * 2 + tpm + ftm;
+    const finalFtm = ftm + (pts - adjustedPts);
+    const finalFta = Math.max(finalFtm, fta);
+
+    const fgPct = Math.min(0.66, Math.max(0.36, 0.43 + (p.ratings.sht - 75) * 0.004 + (Math.random() - 0.5) * 0.1));
+    const fga = Math.max(fgm, Math.round(fgm / fgPct));
+    const tpa = Math.max(tpm, Math.round(tpm / Math.max(0.28, 0.35 + (p.ratings.sht - 75) * 0.004)));
+
+    const rebBase = isBig ? 9.2 : pos.includes('SF') ? 5.2 : 3.4;
+    const reb = Math.max(0, Math.round((rebBase * (min / 32) * (0.65 + Math.random() * 0.7))));
+
+    const astBase = pos.includes('PG') ? 7.4 : isGuard ? 4.0 : 2.5;
+    const ast = Math.max(
+      0,
+      Math.round(astBase * (p.ratings.ply / 80) * (min / 32) * (0.6 + Math.random() * 0.8))
+    );
+
+    const stl = Math.max(0, Math.round((p.ratings.def / 82) * (min / 34) * (Math.random() * 2.1)));
+    const blkBase = isBig ? 1.5 : 0.4;
+    const blk = Math.max(0, Math.round(blkBase * (p.ratings.def / 82) * (min / 34) * (Math.random() * 1.8)));
+
+    return {
+      playerId: p.id,
+      name: p.name,
+      pos: p.pos,
+      min,
+      pts,
+      reb,
+      ast,
+      stl,
+      blk,
+      fgm,
+      fga,
+      tpm,
+      tpa,
+      ftm: Math.max(0, finalFtm),
+      fta: Math.max(0, finalFta),
+    };
+  });
+}
+
+export function simulateMatch(
+  gameId: string,
+  date: string,
+  homeTeam: Team,
+  awayTeam: Team,
+  isPreseason: boolean,
+  isPlayoff = false,
+  roundLabel?: string
+): GameResult {
+  const homeRot = getAvailableRotation(homeTeam);
+  const awayRot = getAvailableRotation(awayTeam);
+
+  const homeStr = computeTeamStrength(homeTeam, homeRot, true);
+  const awayStr = computeTeamStrength(awayTeam, awayRot, false);
+
+  const leagueAvg = isPlayoff ? 109.5 : 114.2;
+  const homeExp = leagueAvg + (homeStr.off - awayStr.def) * 0.68;
+  const awayExp = leagueAvg + (awayStr.off - homeStr.def) * 0.68;
+
+  let homeScore = Math.max(82, Math.round(homeExp + randNormal() * 10.2));
+  let awayScore = Math.max(82, Math.round(awayExp + randNormal() * 10.2));
+
+  let overtime = false;
+  if (homeScore === awayScore) {
+    overtime = true;
+    const homeOt = Math.max(6, Math.round(11 + randNormal() * 3));
+    let awayOt = Math.max(6, Math.round(11 + randNormal() * 3));
+    if (homeOt === awayOt) awayOt += Math.random() < 0.5 ? 2 : -2;
+    homeScore += homeOt;
+    awayScore += Math.max(4, awayOt);
+  }
+
+  const homeQuarters = splitIntoQuarters(homeScore, overtime);
+  const awayQuarters = splitIntoQuarters(awayScore, overtime);
+
+  return {
+    gameId,
+    date,
+    isPreseason,
+    isPlayoff,
+    roundLabel,
+    homeTeamId: homeTeam.id,
+    awayTeamId: awayTeam.id,
+    homeScore,
+    awayScore,
+    homeQuarters,
+    awayQuarters,
+    overtime,
+    homeBox: generateBoxScore(homeRot, homeScore, overtime),
+    awayBox: generateBoxScore(awayRot, awayScore, overtime),
+  };
+}

@@ -1,4 +1,4 @@
-import { Calendar, FastForward, LogOut, Save } from 'lucide-react';
+import { Calendar, FastForward, LogOut, Play, Save } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import { formatKoreanDate, formatMillionsShort, getCapTier } from '../utils/format';
 
@@ -7,8 +7,17 @@ interface TopBarProps {
 }
 
 export function TopBar({ onOpenSaveModal }: TopBarProps) {
-  const { season, currentDate, gamePhase, cba, userTeamId, teams, advanceDays, returnToTeamSelect } =
-    useGameStore();
+  const {
+    season,
+    currentDate,
+    gamePhase,
+    cba,
+    userTeamId,
+    teams,
+    simNextUserGame,
+    advanceDays,
+    returnToTeamSelect,
+  } = useGameStore();
   const team = teams.find((t) => t.id === userTeamId);
   if (!team) return null;
 
@@ -53,7 +62,7 @@ export function TopBar({ onOpenSaveModal }: TopBarProps) {
             </strong>
             <span style={{ color: 'var(--text-muted)' }}>|</span>
             <span className="font-mono">
-              {team.wins ?? 0}승 {team.losses ?? 0}패
+              {team.wins}승 {team.losses}패
             </span>
           </div>
           <div className="stat-chip">
@@ -65,21 +74,22 @@ export function TopBar({ onOpenSaveModal }: TopBarProps) {
 
         <div className="topbar-actions">
           <button
-            id="btn-advance-1d"
+            id="btn-top-next-game"
             className="btn btn-sm btn-primary"
-            onClick={() => advanceDays(1)}
-            title="1일 진행"
+            onClick={simNextUserGame}
+            title="내 팀 다음 경기까지 시뮬레이션"
           >
-            <FastForward size={13} />
-            +1일
+            <Play size={13} />
+            다음 경기
           </button>
           <button
-            id="btn-advance-5d"
+            id="btn-top-advance-7d"
             className="btn btn-sm"
-            onClick={() => advanceDays(5)}
-            title="5일 진행"
+            onClick={() => advanceDays(7)}
+            title="7일 일괄 시뮬레이션"
           >
-            +5일
+            <FastForward size={13} />
+            +7일
           </button>
           <button id="btn-open-save" className="btn btn-sm btn-sky" onClick={onOpenSaveModal}>
             <Save size={13} />

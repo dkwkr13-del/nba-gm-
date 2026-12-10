@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Briefcase, DollarSign, Globe, Layers, UserPlus, Users } from 'lucide-react';
+import { Briefcase, Calendar, DollarSign, Globe, Layers, Trophy, UserPlus, Users } from 'lucide-react';
+import { BoxScoreModal } from './components/BoxScoreModal';
 import { FinanceTab } from './components/FinanceTab';
 import { FreeAgentsTab } from './components/FreeAgentsTab';
 import { FrontOfficeTab } from './components/FrontOfficeTab';
@@ -7,11 +8,15 @@ import { LeagueTab } from './components/LeagueTab';
 import { PicksTab } from './components/PicksTab';
 import { RosterTab } from './components/RosterTab';
 import { SaveLoadModal } from './components/SaveLoadModal';
+import { ScheduleTab } from './components/ScheduleTab';
+import { StandingsTab } from './components/StandingsTab';
 import { TeamSelect } from './components/TeamSelect';
 import { TopBar } from './components/TopBar';
 import { type ActiveTab, useGameStore } from './store/gameStore';
 
 const TABS: { id: ActiveTab; label: string; icon: typeof Users }[] = [
+  { id: 'schedule', label: '일정 & 경기', icon: Calendar },
+  { id: 'standings', label: '순위 & 플레이오프', icon: Trophy },
   { id: 'roster', label: '로스터', icon: Users },
   { id: 'finance', label: '재정 & CBA', icon: DollarSign },
   { id: 'picks', label: '드래프트 픽', icon: Layers },
@@ -21,7 +26,16 @@ const TABS: { id: ActiveTab; label: string; icon: typeof Users }[] = [
 ];
 
 export default function App() {
-  const { userTeamId, activeTab, setActiveTab, refreshSaveMetas, toast, clearToast } = useGameStore();
+  const {
+    userTeamId,
+    activeTab,
+    setActiveTab,
+    refreshSaveMetas,
+    activeBoxScore,
+    setActiveBoxScore,
+    toast,
+    clearToast,
+  } = useGameStore();
   const [showSaveModal, setShowSaveModal] = useState(false);
 
   useEffect(() => {
@@ -57,6 +71,8 @@ export default function App() {
             </div>
           </nav>
           <main className="main-content">
+            {activeTab === 'schedule' && <ScheduleTab />}
+            {activeTab === 'standings' && <StandingsTab />}
             {activeTab === 'roster' && <RosterTab />}
             {activeTab === 'finance' && <FinanceTab />}
             {activeTab === 'picks' && <PicksTab />}
@@ -68,6 +84,7 @@ export default function App() {
       )}
 
       {showSaveModal && <SaveLoadModal onClose={() => setShowSaveModal(false)} />}
+      {activeBoxScore && <BoxScoreModal result={activeBoxScore} onClose={() => setActiveBoxScore(null)} />}
 
       {toast && (
         <div className={`toast toast-${toast.tone}`} role="status">

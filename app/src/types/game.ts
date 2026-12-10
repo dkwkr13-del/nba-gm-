@@ -83,8 +83,16 @@ export interface Team {
   coach: TeamCoach;
   players: Player[];
   picks: TeamPicks;
-  wins?: number;
-  losses?: number;
+  wins: number;
+  losses: number;
+  homeWins: number;
+  homeLosses: number;
+  awayWins: number;
+  awayLosses: number;
+  pointsFor: number;
+  pointsAgainst: number;
+  streak: number; // +N win streak, -N loss streak
+  last10: ('W' | 'L')[];
 }
 
 export interface CBAConfig {
@@ -114,10 +122,99 @@ export interface LeagueDataFile {
   freeAgents: FreeAgent[];
 }
 
+export interface ScheduledGame {
+  id: string;
+  date: string;
+  homeTeamId: string;
+  awayTeamId: string;
+  isPreseason: boolean;
+  played: boolean;
+  homeScore?: number;
+  awayScore?: number;
+}
+
+export interface PlayerBoxLine {
+  playerId: string;
+  name: string;
+  pos: string;
+  min: number;
+  pts: number;
+  reb: number;
+  ast: number;
+  stl: number;
+  blk: number;
+  fgm: number;
+  fga: number;
+  tpm: number;
+  tpa: number;
+  ftm: number;
+  fta: number;
+}
+
+export interface GameResult {
+  gameId: string;
+  date: string;
+  isPreseason: boolean;
+  isPlayoff?: boolean;
+  roundLabel?: string;
+  homeTeamId: string;
+  awayTeamId: string;
+  homeScore: number;
+  awayScore: number;
+  homeQuarters: number[];
+  awayQuarters: number[];
+  overtime: boolean;
+  homeBox: PlayerBoxLine[];
+  awayBox: PlayerBoxLine[];
+}
+
+export interface PlayerSeasonStats {
+  playerId: string;
+  name: string;
+  teamId: string;
+  pos: string;
+  gp: number;
+  min: number;
+  pts: number;
+  reb: number;
+  ast: number;
+  stl: number;
+  blk: number;
+  fgm: number;
+  fga: number;
+  tpm: number;
+  tpa: number;
+}
+
+export interface PlayoffSeries {
+  id: string;
+  round: 0 | 1 | 2 | 3 | 4; // 0 = Play-In, 1 = R1, 2 = Semis, 3 = Conf Finals, 4 = NBA Finals
+  conference: 'East' | 'West' | 'Finals';
+  label: string;
+  highSeedId: string;
+  lowSeedId: string;
+  highSeedNum: number;
+  lowSeedNum: number;
+  highWins: number;
+  lowWins: number;
+  bestOf: 1 | 7;
+  winnerId: string | null;
+  lastGame?: GameResult;
+}
+
+export interface PlayoffState {
+  stage: 'playin_1' | 'playin_2' | 'r1' | 'r2' | 'cf' | 'finals' | 'complete';
+  eastSeeds: string[]; // 1..10
+  westSeeds: string[]; // 1..10
+  series: PlayoffSeries[];
+  championId: string | null;
+  finalsMvp: { name: string; teamId: string; ppg: number; rpg: number; apg: number } | null;
+}
+
 export interface ActivityLog {
   id: string;
   date: string;
-  type: 'signing' | 'waive' | 'system' | 'injury';
+  type: 'signing' | 'waive' | 'system' | 'injury' | 'game';
   message: string;
 }
 
@@ -145,5 +242,9 @@ export interface PersistedGameSnapshot {
     teams: Team[];
     freeAgents: FreeAgent[];
     logs: ActivityLog[];
+    schedule?: ScheduledGame[];
+    recentResults?: GameResult[];
+    playerStats?: Record<string, PlayerSeasonStats>;
+    playoffs?: PlayoffState | null;
   };
 }

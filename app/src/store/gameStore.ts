@@ -1,13 +1,21 @@
 import { create } from 'zustand';
 import rawLeagueData from '../data/leagueData.json';
+import { simulateMatch } from '../engine/matchEngine';
+import { advancePlayoffRound, initializePlayoffs } from '../engine/playoffs';
+import { generateSeasonSchedule } from '../engine/schedule';
 import type {
   ActivityLog,
   CBAConfig,
   FreeAgent,
+  GameResult,
   LeagueDataFile,
   PersistedGameSnapshot,
   Player,
+  PlayerBoxLine,
+  PlayerSeasonStats,
+  PlayoffState,
   SaveSlotMeta,
+  ScheduledGame,
   Team,
 } from '../types/game';
 import { addDaysIso, computeTeamOvr, formatMoney } from '../utils/format';
@@ -20,6 +28,14 @@ function cloneInitialTeams(): Team[] {
     ...t,
     wins: 0,
     losses: 0,
+    homeWins: 0,
+    homeLosses: 0,
+    awayWins: 0,
+    awayLosses: 0,
+    pointsFor: 0,
+    pointsAgainst: 0,
+    streak: 0,
+    last10: [],
   }));
 }
 
@@ -27,7 +43,7 @@ function cloneInitialFAs(): FreeAgent[] {
   return structuredClone(initialData.freeAgents);
 }
 
-export type ActiveTab = 'roster' | 'finance' | 'picks' | 'fa' | 'league' | 'office';
+export type ActiveTab = 'schedule' | 'standings' | 'roster' | 'finance' | 'picks' | 'fa' | 'league' | 'office';
 
 interface GameStore {
   season: string;
@@ -37,9 +53,14 @@ interface GameStore {
   userTeamId: string | null;
   teams: Team[];
   freeAgents: FreeAgent[];
+  schedule: ScheduledGame[];
+  recentResults: GameResult[];
+  playerStats: Record<string, PlayerSeasonStats>;
+  playoffs: PlayoffState | null;
   logs: ActivityLog[];
   activeTab: ActiveTab;
   selectedPlayerId: string | null;
+  activeBoxScore: GameResult | null;
   saveMetas: SaveSlotMeta[];
   toast: { message: string; tone: 'info' | 'success' | 'error' } | null;
 
@@ -48,11 +69,15 @@ interface GameStore {
   returnToTeamSelect: () => void;
   setActiveTab: (tab: ActiveTab) => void;
   setSelectedPlayerId: (id: string | null) => void;
+  setActiveBoxScore: (res: GameResult | null) => void;
   clearToast: () => void;
 
   signFreeAgent: (faId: string, salary: number, contractLabel: string, isTwoWay: boolean) => Promise<void>;
   waivePlayer: (playerId: string) => Promise<void>;
   advanceDays: (days: number) => Promise<void>;
+  simNextUserGame: () => Promise<void>;
+  simToRegularSeasonEnd: () => Promise<void>;
+  simPlayoffRound: () => Promise<void>;
 
   saveToSlot: (slotId: number, saveName?: string) => Promise<void>;
   loadFromSlot: (slotId: number) => Promise<void>;
@@ -74,9 +99,9 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
     gamePhase: state.gamePhase,
     userTeamId: team.id,
     userTeamName: team.name,
-    teamRecord: `${team.wins ?? 0}승 ${team.losses ?? 0}패`,
+    teamRecord: `${team.wins}승 ${team.losses}패`,
     payroll: team.payroll,
-    version: '1.0.0',
+    version: '1.1.0',
   };
   return {
     meta,
@@ -88,7 +113,178 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       teams: state.teams,
       freeAgents: state.freeAgents,
       logs: state.logs,
+      schedule: state.schedule,
+      recentResults: state.recentResults.slice(0, 120),
+      playerStats: state.playerStats,
+      playoffs: state.playoffs,
     },
+  };
+}
+
+function accumulateBox(
+  statsMap: Record<string, PlayerSeasonStats>,
+  box: PlayerBoxLine[],
+  teamId: string
+) {
+  for (const line of box) {
+    const existing = statsMap[line.playerId];
+    if (!existing) {
+      statsMap[line.playerId] = {
+        playerId: line.playerId,
+        name: line.name,
+        teamId,
+        pos: line.pos,
+        gp: 1,
+        min: line.min,
+        pts: line.pts,
+        reb: line.reb,
+        ast: line.ast,
+        stl: line.stl,
+        blk: line.blk,
+        fgm: line.fgm,
+        fga: line.fga,
+        tpm: line.tpm,
+        tpa: line.tpa,
+      };
+    } else {
+      existing.gp += 1;
+      existing.min += line.min;
+      existing.pts += line.pts;
+      existing.reb += line.reb;
+      existing.ast += line.ast;
+      existing.stl += line.stl;
+      existing.blk += line.blk;
+      existing.fgm += line.fgm;
+      existing.fga += line.fga;
+      existing.tpm += line.tpm;
+      existing.tpa += line.tpa;
+    }
+  }
+}
+
+function decrementInjuries(team: Team, date: string, newLogs: ActivityLog[], isUserTeam: boolean) {
+  for (const p of team.players) {
+    if (p.injury && p.injury.gamesOut > 0 && p.injury.severity !== 'season') {
+      p.injury = { ...p.injury, gamesOut: p.injury.gamesOut - 1 };
+      if (p.injury.gamesOut === 0) {
+        p.injury = null;
+        if (isUserTeam) {
+          newLogs.unshift({
+            id: `log-heal-${p.id}-${Date.now()}`,
+            date,
+            type: 'injury',
+            message: `[메디컬] ${p.name} 선수가 부상에서 완전히 회복하여 복귀했습니다!`,
+          });
+        }
+      }
+    }
+  }
+}
+
+function runSimulationUntil(state: GameStore, targetDate: string) {
+  const nextTeams = structuredClone(state.teams);
+  const teamMap = new Map(nextTeams.map((t) => [t.id, t]));
+  const nextSchedule = state.schedule.map((g) => ({ ...g }));
+  const nextStats: Record<string, PlayerSeasonStats> = structuredClone(state.playerStats);
+  const newResults: GameResult[] = [];
+  const newLogs: ActivityLog[] = [];
+
+  for (const g of nextSchedule) {
+    if (g.played || g.date > targetDate) continue;
+    const home = teamMap.get(g.homeTeamId);
+    const away = teamMap.get(g.awayTeamId);
+    if (!home || !away) continue;
+
+    const res = simulateMatch(g.id, g.date, home, away, g.isPreseason);
+    g.played = true;
+    g.homeScore = res.homeScore;
+    g.awayScore = res.awayScore;
+
+    const homeWon = res.homeScore > res.awayScore;
+
+    if (!g.isPreseason) {
+      home.pointsFor += res.homeScore;
+      home.pointsAgainst += res.awayScore;
+      away.pointsFor += res.awayScore;
+      away.pointsAgainst += res.homeScore;
+
+      if (homeWon) {
+        home.wins += 1;
+        home.homeWins += 1;
+        home.streak = home.streak > 0 ? home.streak + 1 : 1;
+        home.last10 = [...home.last10.slice(-9), 'W'];
+
+        away.losses += 1;
+        away.awayLosses += 1;
+        away.streak = away.streak < 0 ? away.streak - 1 : -1;
+        away.last10 = [...away.last10.slice(-9), 'L'];
+      } else {
+        away.wins += 1;
+        away.awayWins += 1;
+        away.streak = away.streak > 0 ? away.streak + 1 : 1;
+        away.last10 = [...away.last10.slice(-9), 'W'];
+
+        home.losses += 1;
+        home.homeLosses += 1;
+        home.streak = home.streak < 0 ? home.streak - 1 : -1;
+        home.last10 = [...home.last10.slice(-9), 'L'];
+      }
+
+      accumulateBox(nextStats, res.homeBox, home.id);
+      accumulateBox(nextStats, res.awayBox, away.id);
+      decrementInjuries(home, g.date, newLogs, home.id === state.userTeamId);
+      decrementInjuries(away, g.date, newLogs, away.id === state.userTeamId);
+    }
+
+    const involvesUser = g.homeTeamId === state.userTeamId || g.awayTeamId === state.userTeamId;
+    if (involvesUser) {
+      newResults.unshift(res);
+      const userIsHome = g.homeTeamId === state.userTeamId;
+      const userWon = (userIsHome && homeWon) || (!userIsHome && !homeWon);
+      const opp = userIsHome ? away : home;
+      const prefix = g.isPreseason ? '[프리시즌]' : '[정규시즌]';
+      newLogs.unshift({
+        id: `log-game-${g.id}`,
+        date: g.date,
+        type: 'game',
+        message: `${prefix} ${userWon ? '승리' : '패배'} vs ${opp.abbr} (${res.awayTeamId} ${res.awayScore} - ${res.homeScore} ${res.homeTeamId}${res.overtime ? ' OT' : ''})`,
+      });
+    }
+  }
+
+  const allRegPlayed = nextSchedule.filter((g) => !g.isPreseason).every((g) => g.played);
+  let nextPhase = state.gamePhase;
+  let nextPlayoffs = state.playoffs;
+
+  if (allRegPlayed) {
+    nextPhase = '플레이오프';
+    if (!nextPlayoffs) {
+      nextPlayoffs = initializePlayoffs(nextTeams);
+      newLogs.unshift({
+        id: `log-po-start-${Date.now()}`,
+        date: targetDate,
+        type: 'system',
+        message: '2026-27 정규시즌 82경기가 모두 종료되었습니다! 플레이인 토너먼트 대진이 확정되었습니다.',
+      });
+    }
+  } else if (targetDate >= '2026-10-20') {
+    nextPhase = '정규시즌';
+  } else if (targetDate >= '2026-10-06') {
+    nextPhase = '프리시즌';
+  } else {
+    nextPhase = '트레이닝 캠프';
+  }
+
+  return {
+    teams: nextTeams,
+    schedule: nextSchedule,
+    playerStats: nextStats,
+    recentResults: [...newResults, ...state.recentResults].slice(0, 140),
+    logs: [...newLogs, ...state.logs].slice(0, 200),
+    gamePhase: nextPhase,
+    playoffs: nextPlayoffs,
+    latestUserGame: newResults[0] ?? null,
+    gamesSimulated: newResults.length,
   };
 }
 
@@ -100,9 +296,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
   userTeamId: null,
   teams: cloneInitialTeams(),
   freeAgents: cloneInitialFAs(),
+  schedule: [],
+  recentResults: [],
+  playerStats: {},
+  playoffs: null,
   logs: [],
-  activeTab: 'roster',
+  activeTab: 'schedule',
   selectedPlayerId: null,
+  activeBoxScore: null,
   saveMetas: [],
   toast: null,
 
@@ -118,35 +319,42 @@ export const useGameStore = create<GameStore>((set, get) => ({
   selectTeam: async (teamId: string) => {
     const freshTeams = cloneInitialTeams();
     const freshFAs = cloneInitialFAs();
+    const freshSchedule = generateSeasonSchedule(freshTeams, Date.now() % 100000);
     const team = freshTeams.find((t) => t.id === teamId);
     if (!team) return;
     const initLog: ActivityLog = {
       id: `log-init-${Date.now()}`,
       date: initialData.meta.startDate,
       type: 'system',
-      message: `[${team.name}] 단장으로 부임했습니다. 2026-27 프리시즌 트레이닝 캠프가 시작됩니다.`,
+      message: `[${team.name}] 단장으로 부임했습니다. 2026-27 프리시즌(4경기) 및 정규시즌(82경기) 일정이 생성되었습니다.`,
     };
     set({
       season: initialData.meta.season,
       currentDate: initialData.meta.startDate,
-      gamePhase: initialData.meta.startPhase,
+      gamePhase: '트레이닝 캠프',
       userTeamId: teamId,
       teams: freshTeams,
       freeAgents: freshFAs,
+      schedule: freshSchedule,
+      recentResults: [],
+      playerStats: {},
+      playoffs: null,
       logs: [initLog],
-      activeTab: 'roster',
+      activeTab: 'schedule',
       selectedPlayerId: null,
+      activeBoxScore: null,
       toast: { message: `${team.name} 2026-27 프리시즌 시작!`, tone: 'success' },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
   returnToTeamSelect: () => {
-    set({ userTeamId: null, selectedPlayerId: null });
+    set({ userTeamId: null, selectedPlayerId: null, activeBoxScore: null });
   },
 
   setActiveTab: (tab) => set({ activeTab: tab }),
   setSelectedPlayerId: (id) => set({ selectedPlayerId: id }),
+  setActiveBoxScore: (res) => set({ activeBoxScore: res }),
   clearToast: () => set({ toast: null }),
 
   signFreeAgent: async (faId, salary, contractLabel, isTwoWay) => {
@@ -234,7 +442,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!player) return;
 
     const nextPlayers = team.players.filter((p) => p.id !== playerId);
-    // Waiving a standard player retains guaranteed salary as dead cap (payroll stays same), TW frees slot with 0 cap hit
     const addedDeadCap = player.isTwoWay ? 0 : player.salary;
     const nextDeadNote =
       addedDeadCap > 0
@@ -286,31 +493,108 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   advanceDays: async (days) => {
     const state = get();
-    const nextDate = addDaysIso(state.currentDate, days);
-    let nextPhase = state.gamePhase;
-    if (nextDate >= '2026-10-20') {
-      nextPhase = '정규시즌';
-    } else if (nextDate >= '2026-10-06') {
-      nextPhase = '프리시즌';
-    } else {
-      nextPhase = '트레이닝 캠프';
-    }
+    const targetDate = addDaysIso(state.currentDate, days);
+    const sim = runSimulationUntil(state, targetDate);
 
-    const log: ActivityLog = {
-      id: `log-day-${Date.now()}`,
-      date: nextDate,
-      type: 'system',
-      message:
-        nextPhase !== state.gamePhase
-          ? `일정 진행 (+${days}일) — [${nextPhase}] 단계에 진입했습니다.`
-          : `일정 진행 (+${days}일) — ${nextDate}`,
+    set({
+      currentDate: targetDate,
+      gamePhase: sim.gamePhase,
+      teams: sim.teams,
+      schedule: sim.schedule,
+      playerStats: sim.playerStats,
+      recentResults: sim.recentResults,
+      playoffs: sim.playoffs,
+      logs: sim.logs,
+      toast: {
+        message: `${targetDate} (+${days}일 · 내 팀 ${sim.gamesSimulated}경기 진행)`,
+        tone: 'info',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  simNextUserGame: async () => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const nextGame = state.schedule.find(
+      (g) => !g.played && (g.homeTeamId === state.userTeamId || g.awayTeamId === state.userTeamId)
+    );
+    if (!nextGame) {
+      set({ toast: { message: '정규시즌 일정이 모두 완료되었습니다. 순위표 탭에서 플레이오프를 진행하세요!', tone: 'info' } });
+      return;
+    }
+    const sim = runSimulationUntil(state, nextGame.date);
+    set({
+      currentDate: nextGame.date,
+      gamePhase: sim.gamePhase,
+      teams: sim.teams,
+      schedule: sim.schedule,
+      playerStats: sim.playerStats,
+      recentResults: sim.recentResults,
+      playoffs: sim.playoffs,
+      logs: sim.logs,
+      activeBoxScore: sim.latestUserGame,
+      toast: {
+        message: sim.latestUserGame
+          ? `경기 종료: ${sim.latestUserGame.awayTeamId} ${sim.latestUserGame.awayScore} - ${sim.latestUserGame.homeScore} ${sim.latestUserGame.homeTeamId}`
+          : `${nextGame.date} 시뮬레이션 완료`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  simToRegularSeasonEnd: async () => {
+    const state = get();
+    const lastReg = [...state.schedule].reverse().find((g) => !g.isPreseason);
+    const endDate = lastReg?.date ?? '2027-04-11';
+    const sim = runSimulationUntil(state, endDate);
+    set({
+      currentDate: endDate,
+      gamePhase: sim.gamePhase,
+      teams: sim.teams,
+      schedule: sim.schedule,
+      playerStats: sim.playerStats,
+      recentResults: sim.recentResults,
+      playoffs: sim.playoffs,
+      logs: sim.logs,
+      activeTab: 'standings',
+      toast: { message: '2026-27 정규시즌 82경기 완료! 플레이오프가 시작됩니다.', tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  simPlayoffRound: async () => {
+    const state = get();
+    if (!state.playoffs) return;
+    const nextDate = addDaysIso(state.currentDate, 10);
+    const nextPo = advancePlayoffRound(state.playoffs, state.teams, nextDate);
+
+    const stageLabels: Record<PlayoffState['stage'], string> = {
+      playin_1: '플레이인 1차전',
+      playin_2: '플레이인 8번 시드 결정전',
+      r1: '플레이오프 1라운드',
+      r2: '컨퍼런스 세미파이널',
+      cf: '컨퍼런스 파이널',
+      finals: '2027 NBA 파이널',
+      complete: '2026-27 NBA 챔피언 확정!',
     };
+
+    const champTeam = nextPo.championId ? state.teams.find((t) => t.id === nextPo.championId) : null;
+    const logMsg =
+      nextPo.stage === 'complete' && champTeam
+        ? `🏆 ${champTeam.name} 2026-27 NBA 파이널 우승! (Finals MVP: ${nextPo.finalsMvp?.name ?? '-'})`
+        : `[플레이오프] ${stageLabels[nextPo.stage]} 대진이 확정되었습니다.`;
 
     set({
       currentDate: nextDate,
-      gamePhase: nextPhase,
-      logs: [log, ...state.logs],
-      toast: { message: `${nextDate} (${nextPhase})`, tone: 'info' },
+      gamePhase: nextPo.stage === 'complete' ? '시즌 종료' : '플레이오프',
+      playoffs: nextPo,
+      logs: [
+        { id: `log-po-${Date.now()}`, date: nextDate, type: 'system', message: logMsg },
+        ...state.logs,
+      ],
+      toast: { message: logMsg, tone: 'success' },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
@@ -337,16 +621,34 @@ export const useGameStore = create<GameStore>((set, get) => ({
         set({ toast: { message: '해당 슬롯에 저장된 데이터가 없습니다.', tone: 'error' } });
         return;
       }
+      const teams = snap.state.teams.map((t) => ({
+        ...t,
+        wins: t.wins ?? 0,
+        losses: t.losses ?? 0,
+        homeWins: t.homeWins ?? 0,
+        homeLosses: t.homeLosses ?? 0,
+        awayWins: t.awayWins ?? 0,
+        awayLosses: t.awayLosses ?? 0,
+        pointsFor: t.pointsFor ?? 0,
+        pointsAgainst: t.pointsAgainst ?? 0,
+        streak: t.streak ?? 0,
+        last10: t.last10 ?? [],
+      }));
       set({
         season: snap.state.season,
         currentDate: snap.state.currentDate,
         gamePhase: snap.state.gamePhase,
         userTeamId: snap.state.userTeamId,
-        teams: snap.state.teams,
+        teams,
         freeAgents: snap.state.freeAgents,
         logs: snap.state.logs,
-        activeTab: 'roster',
+        schedule: snap.state.schedule?.length ? snap.state.schedule : generateSeasonSchedule(teams),
+        recentResults: snap.state.recentResults ?? [],
+        playerStats: snap.state.playerStats ?? {},
+        playoffs: snap.state.playoffs ?? null,
+        activeTab: 'schedule',
         selectedPlayerId: null,
+        activeBoxScore: null,
         toast: { message: `슬롯 ${slotId} 불러오기 완료 (${snap.meta.userTeamName})`, tone: 'success' },
       });
     } catch {
