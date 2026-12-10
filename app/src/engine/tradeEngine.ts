@@ -1,5 +1,12 @@
-import type { CBAConfig, Player, Team } from '../types/game';
-import { formatMillions } from '../utils/format';
+import type {
+  CBAConfig,
+  LeagueTradeRecord,
+  LeagueTradeTeamSummary,
+  MultiTeamTradeProposal,
+  Player,
+  Team,
+} from '../types/game';
+import { computeTeamOvr, formatMillions } from '../utils/format';
 
 export interface TradePickItem {
   year: string;
@@ -7,210 +14,671 @@ export interface TradePickItem {
   desc: string;
 }
 
-export interface TradeValidationResult {
+export type LiveTradeStance = 'Buyer' | 'Seller' | 'Watcher';
+
+export interface TeamTradeCBAStatus {
+  teamId: string;
+  teamAbbr: string;
+  outSalary: number;
+  inSalary: number;
+  maxIn: number;
+  prePayroll: number;
+  postPayroll: number;
+  stdCountAfter: number;
+  outAssetCount: number;
+  inAssetCount: number;
+  passed: boolean;
+  reasons: string[];
+}
+
+export interface MultiTeamTradeValidationResult {
   valid: boolean;
   reasons: string[];
-  userOutSalary: number;
-  userInSalary: number;
-  partnerOutSalary: number;
-  partnerInSalary: number;
-  userMaxIn: number;
-  partnerMaxIn: number;
+  perTeam: Record<string, TeamTradeCBAStatus>;
 }
 
-export interface TradeEvaluationResult {
+export interface TeamTradeAIEval {
+  teamId: string;
+  teamAbbr: string;
+  gmName: string;
+  direction: string;
+  liveStance: LiveTradeStance;
   accepted: boolean;
-  partnerValueGiven: number;
-  partnerValueReceived: number;
+  valueGiven: number;
+  valueReceived: number;
   ratio: number;
-  gmComment: string;
+  threshold: number;
+  comment: string;
 }
 
-function maxIncomingSalary(team: Team, outgoing: number, outgoingCount: number, cba: CBAConfig): { maxIn: number; err?: string } {
-  const capSpace = Math.max(0, cba.salaryCap - team.payroll);
-  if (capSpace > 0) {
-    return { maxIn: outgoing + capSpace };
-  }
-  if (team.payroll >= cba.secondApron) {
-    if (outgoingCount >= 2) {
-      return { maxIn: outgoing, err: `${team.abbr}은(는) 2nd Apron 초과로 2인 이상 계약 합산(Aggregation)이 불가합니다.` };
+export interface MultiTeamTradeEvaluationResult {
+  allAccepted: boolean;
+  evaluations: TeamTradeAIEval[];
+}
+
+/**
+ * First Thursday of February in (seasonStartYear + 1) — official NBA Trade Deadline.
+ * For 2026-27 (seasonStartYear=2026) -> 2027-02-04.
+ */
+export function getTradeDeadlineDate(seasonStartYear: number): string {
+  const yr = seasonStartYear + 1;
+  const feb1 = new Date(Date.UTC(yr, 1, 1));
+  const dow = feb1.getUTCDay(); // 0=Sun..4=Thu
+  const delta = (4 - dow + 7) % 7;
+  return `${yr}-02-${String(1 + delta).padStart(2, '0')}`;
+}
+
+export function getDaysUntilDeadline(currentDate: string, seasonStartYear: number): number {
+  const dl = getTradeDeadlineDate(seasonStartYear);
+  const diffMs =
+    new Date(dl + 'T12:00:00Z').getTime() - new Date(currentDate + 'T12:00:00Z').getTime();
+  return Math.round(diffMs / 86_400_000);
+}
+
+export function isDeadlinePanicWindow(currentDate: string, seasonStartYear: number): boolean {
+  const days = getDaysUntilDeadline(currentDate, seasonStartYear);
+  return days >= 0 && days <= 7;
+}
+
+function splitPickSegments(desc: string): string[] {
+  return desc
+    .split(/\s*\|\s*\+\s*|\s+\+\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function isOwnedPickSegment(seg: string): boolean {
+  const low = seg.toLowerCase();
+  if (!low) return false;
+  if (low.startsWith('to ') || low.startsWith('own to ')) return false;
+  if (low.includes('forfeited')) return false;
+  if (/^\d+\s+most fav .*to\s+/i.test(low)) return false;
+  return true;
+}
+
+export function countOwnedPicksInSlot(desc: string | undefined): number {
+  if (!desc) return 0;
+  return splitPickSegments(desc).filter(isOwnedPickSegment).length;
+}
+
+function removeOnePickFromSlot(desc: string | undefined, dstAbbr: string): string {
+  if (!desc) return `To ${dstAbbr} (traded)`;
+  const segs = splitPickSegments(desc);
+  // Find the last owned segment that is not frozen
+  let removeIdx = -1;
+  for (let i = segs.length - 1; i >= 0; i--) {
+    if (isOwnedPickSegment(segs[i]) && !segs[i].toLowerCase().includes('frozen')) {
+      removeIdx = i;
+      break;
     }
-    return { maxIn: outgoing }; // 100% matching
   }
-  if (team.payroll >= cba.firstApron) {
-    return { maxIn: Math.floor(outgoing * 1.1) }; // 110%
+  if (removeIdx < 0) return `To ${dstAbbr} (traded)`;
+  const remaining = segs.filter((_, idx) => idx !== removeIdx);
+  const ownedRemaining = remaining.filter(isOwnedPickSegment);
+  if (ownedRemaining.length === 0) {
+    return `To ${dstAbbr} (traded)`;
   }
-  if (team.payroll >= cba.luxuryTax) {
-    return { maxIn: Math.floor(outgoing * 1.1) + 250_000 }; // 110% + 250K
-  }
-  // Non-taxpayer 3-band matching
-  if (outgoing <= 7_500_000) {
-    return { maxIn: Math.floor(outgoing * 2.0) + 250_000 };
-  }
-  if (outgoing <= 29_000_000) {
-    return { maxIn: outgoing + 7_500_000 };
-  }
-  return { maxIn: Math.floor(outgoing * 1.25) + 250_000 };
+  return remaining.join(' + ');
 }
 
-export function validateTradeCBA(
-  userTeam: Team,
-  partnerTeam: Team,
-  userPlayersOut: Player[],
-  partnerPlayersOut: Player[],
-  userPicksOut: TradePickItem[],
-  partnerPicksOut: TradePickItem[],
+export function getTradablePicks(team: Team, seasonStartYear = 2026): TradePickItem[] {
+  const out: TradePickItem[] = [];
+  for (let y = seasonStartYear + 1; y <= seasonStartYear + 7; y++) {
+    const yr = String(y);
+    const p1 = team.picks.firstRound[yr] ?? '';
+    const p2 = team.picks.secondRound[yr] ?? '';
+    const owned1 = splitPickSegments(p1).filter(
+      (s) => isOwnedPickSegment(s) && !s.toLowerCase().includes('frozen')
+    );
+    const owned2 = splitPickSegments(p2).filter((s) => isOwnedPickSegment(s));
+    if (owned1.length > 0) {
+      out.push({ year: yr, round: '1R', desc: p1 });
+    }
+    if (owned2.length > 0) {
+      out.push({ year: yr, round: '2R', desc: p2 });
+    }
+  }
+  return out;
+}
+
+export function getTeamLiveStance(team: Team, allTeams: Team[]): LiveTradeStance {
+  const wins = team.wins ?? 0;
+  const losses = team.losses ?? 0;
+  const gp = wins + losses;
+  const dir = team.gm.direction;
+
+  if (gp < 14) {
+    if (dir.includes('Contender')) return 'Buyer';
+    if (dir.includes('Rebuilder')) return 'Seller';
+    return 'Watcher';
+  }
+
+  const confTeams = allTeams
+    .filter((t) => t.conference === team.conference)
+    .sort((a, b) => {
+      const wA = a.wins ?? 0;
+      const lA = a.losses ?? 0;
+      const wB = b.wins ?? 0;
+      const lB = b.losses ?? 0;
+      const pctA = wA / Math.max(1, wA + lA);
+      const pctB = wB / Math.max(1, wB + lB);
+      if (pctB !== pctA) return pctB - pctA;
+      return (b.pointsFor ?? 0) - (b.pointsAgainst ?? 0) - ((a.pointsFor ?? 0) - (a.pointsAgainst ?? 0));
+    });
+
+  const rank = confTeams.findIndex((t) => t.id === team.id) + 1;
+  const winPct = wins / Math.max(1, gp);
+
+  // §84-B Buyer & Seller Market
+  if ((confTeams.length >= 10 && rank <= 5 && winPct >= 0.5) || winPct >= 0.56) return 'Buyer';
+  if (((confTeams.length >= 10 && rank >= 11) || winPct <= 0.41) && !dir.includes('Dynasty')) return 'Seller';
+  if (dir.includes('Rebuilder') && winPct < 0.48) return 'Seller';
+  if (dir.includes('Contender') && winPct >= 0.48) return 'Buyer';
+  return 'Watcher';
+}
+
+function calculateTeamMaxIncoming(
+  team: Team,
+  outStd: Player[],
+  inStd: Player[],
+  cba: CBAConfig
+): { maxIn: number; err?: string } {
+  const outSalary = outStd.reduce((a, p) => a + p.salary, 0);
+  const inSalary = inStd.reduce((a, p) => a + p.salary, 0);
+
+  if (team.payroll >= cba.secondApron) {
+    if (outStd.length >= 2) {
+      const maxSingleOut = Math.max(...outStd.map((p) => p.salary));
+      if (inStd.some((p) => p.salary > maxSingleOut) || (inStd.length === 1 && inSalary > maxSingleOut)) {
+        return {
+          maxIn: outSalary,
+          err: `${team.abbr}: 2nd Apron 초과 팀은 2인 이상 연봉 합산(Aggregation)이 불가합니다.`,
+        };
+      }
+    }
+    return { maxIn: outSalary }; // 100% matching ($0 excess)
+  }
+
+  if (team.payroll >= cba.firstApron) {
+    return { maxIn: Math.floor(outSalary * 1.1) }; // 110%
+  }
+
+  if (team.payroll >= cba.luxuryTax) {
+    return { maxIn: Math.floor(outSalary * 1.1) + 250_000 }; // 110% + $250K
+  }
+
+  // Non-Taxpayer 3-band matching (§5)
+  let nonTaxMax = 0;
+  if (outSalary > 0) {
+    if (outSalary <= 7_500_000) {
+      nonTaxMax = Math.floor(outSalary * 2.0) + 250_000;
+    } else if (outSalary <= 29_000_000) {
+      nonTaxMax = outSalary + 7_500_000;
+    } else {
+      nonTaxMax = Math.floor(outSalary * 1.25) + 250_000;
+    }
+  }
+
+  if (team.payroll < cba.salaryCap) {
+    const roomMax = outSalary + (cba.salaryCap - team.payroll);
+    return { maxIn: Math.max(roomMax, nonTaxMax) };
+  }
+
+  return { maxIn: nonTaxMax };
+}
+
+/**
+ * Full 2026-27 NBA CBA validator for 2-team and 3-team trades.
+ */
+export function validateMultiTeamTradeCBA(
+  teamsMap: Map<string, Team>,
+  proposal: MultiTeamTradeProposal,
   cba: CBAConfig,
-  currentDate: string
-): TradeValidationResult {
+  currentDate: string,
+  seasonStartYear = 2026
+): MultiTeamTradeValidationResult {
   const reasons: string[] = [];
+  const perTeam: Record<string, TeamTradeCBAStatus> = {};
 
-  if (currentDate > '2027-02-04') {
-    reasons.push('2026-27 트레이드 데드라인(2027.02.04)이 지나 트레이드가 불가합니다.');
+  const uniqueTeamIds = [...new Set(proposal.teamIds)];
+  if (uniqueTeamIds.length < 2 || uniqueTeamIds.length > 3) {
+    reasons.push('트레이드는 2개 또는 3개의 서로 다른 팀으로 구성되어야 합니다.');
   }
 
-  if (userPlayersOut.length + userPicksOut.length === 0 || partnerPlayersOut.length + partnerPicksOut.length === 0) {
-    reasons.push('양 팀 모두 최소 1개 이상의 자산(선수 또는 픽)을 포함해야 합니다.');
-  }
-
-  const userOutSalary = userPlayersOut.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
-  const partnerOutSalary = partnerPlayersOut.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
-  const userInSalary = partnerOutSalary;
-  const partnerInSalary = userOutSalary;
-
-  const userMatch = maxIncomingSalary(userTeam, userOutSalary, userPlayersOut.length, cba);
-  const partnerMatch = maxIncomingSalary(partnerTeam, partnerOutSalary, partnerPlayersOut.length, cba);
-
-  if (userMatch.err) reasons.push(userMatch.err);
-  if (partnerMatch.err) reasons.push(partnerMatch.err);
-
-  if (userInSalary > userMatch.maxIn && userInSalary > 0) {
+  // Trade deadline check (Feb 4 ~ before offseason rollover / July 1)
+  const deadline = getTradeDeadlineDate(seasonStartYear);
+  const offseasonOpen = `${seasonStartYear + 1}-06-25`;
+  if (currentDate > deadline && currentDate < offseasonOpen) {
     reasons.push(
-      `${userTeam.abbr} 연봉 매칭 초과: 수령 ${formatMillions(userInSalary)} > 허용 ${formatMillions(userMatch.maxIn)}`
-    );
-  }
-  if (partnerInSalary > partnerMatch.maxIn && partnerInSalary > 0) {
-    reasons.push(
-      `${partnerTeam.abbr} 연봉 매칭 초과: 수령 ${formatMillions(partnerInSalary)} > 허용 ${formatMillions(partnerMatch.maxIn)}`
+      `${seasonStartYear}-${String(seasonStartYear + 1).slice(2)} 트레이드 데드라인(${deadline})이 지나 시즌 종료 전까지 트레이드가 불가합니다.`
     );
   }
 
-  // Hard cap checks
-  const userNewPayroll = userTeam.payroll - userOutSalary + userInSalary;
-  const partnerNewPayroll = partnerTeam.payroll - partnerOutSalary + partnerInSalary;
-
-  if (userTeam.hardCap === '1st' && userNewPayroll > cba.firstApron) {
-    reasons.push(`${userTeam.abbr} 1st Apron 하드캡(${formatMillions(cba.firstApron)}) 초과`);
-  }
-  if (userTeam.hardCap === '2nd' && userNewPayroll > cba.secondApron) {
-    reasons.push(`${userTeam.abbr} 2nd Apron 하드캡(${formatMillions(cba.secondApron)}) 초과`);
-  }
-  if (partnerTeam.hardCap === '1st' && partnerNewPayroll > cba.firstApron) {
-    reasons.push(`${partnerTeam.abbr} 1st Apron 하드캡(${formatMillions(cba.firstApron)}) 초과`);
-  }
-  if (partnerTeam.hardCap === '2nd' && partnerNewPayroll > cba.secondApron) {
-    reasons.push(`${partnerTeam.abbr} 2nd Apron 하드캡(${formatMillions(cba.secondApron)}) 초과`);
+  // Duplicate transfer & self-transfer checks
+  const seenPlayers = new Set<string>();
+  for (const pt of proposal.playerTransfers) {
+    if (pt.fromTeamId === pt.toTeamId) {
+      reasons.push('같은 팀으로 선수를 송출할 수 없습니다.');
+    }
+    if (seenPlayers.has(pt.playerId)) {
+      reasons.push('동일 선수가 중복 선택되었습니다.');
+    }
+    seenPlayers.add(pt.playerId);
   }
 
-  // Roster limit (max 15 standard)
-  const userStdAfter =
-    userTeam.players.filter((p) => !p.isTwoWay).length -
-    userPlayersOut.filter((p) => !p.isTwoWay).length +
-    partnerPlayersOut.filter((p) => !p.isTwoWay).length;
-  const partnerStdAfter =
-    partnerTeam.players.filter((p) => !p.isTwoWay).length -
-    partnerPlayersOut.filter((p) => !p.isTwoWay).length +
-    userPlayersOut.filter((p) => !p.isTwoWay).length;
+  const seenPicks = new Set<string>();
+  for (const pk of proposal.pickTransfers) {
+    if (pk.fromTeamId === pk.toTeamId) {
+      reasons.push('같은 팀으로 드래프트 픽을 송출할 수 없습니다.');
+    }
+    const key = `${pk.fromTeamId}-${pk.year}-${pk.round}`;
+    if (seenPicks.has(key)) {
+      reasons.push('동일 드래프트 픽이 중복 선택되었습니다.');
+    }
+    seenPicks.add(key);
+  }
 
-  if (userStdAfter > 15) reasons.push(`${userTeam.abbr} 표준 로스터 15명 초과 (${userStdAfter}명)`);
-  if (partnerStdAfter > 15) reasons.push(`${partnerTeam.abbr} 표준 로스터 15명 초과 (${partnerStdAfter}명)`);
+  // Validate each participating team
+  for (const tid of uniqueTeamIds) {
+    const team = teamsMap.get(tid);
+    if (!team) {
+      reasons.push(`유효하지 않은 팀 ID: ${tid}`);
+      continue;
+    }
+
+    const teamReasons: string[] = [];
+    const outTransfers = proposal.playerTransfers.filter((t) => t.fromTeamId === tid);
+    const inTransfers = proposal.playerTransfers.filter((t) => t.toTeamId === tid);
+    const outPicks = proposal.pickTransfers.filter((t) => t.fromTeamId === tid);
+    const inPicks = proposal.pickTransfers.filter((t) => t.toTeamId === tid);
+
+    const outPlayers = outTransfers
+      .map((t) => team.players.find((p) => p.id === t.playerId))
+      .filter((p): p is Player => Boolean(p));
+
+    const inPlayers = inTransfers
+      .map((t) => {
+        const src = teamsMap.get(t.fromTeamId);
+        return src?.players.find((p) => p.id === t.playerId);
+      })
+      .filter((p): p is Player => Boolean(p));
+
+    const outAssetCount = outPlayers.length + outPicks.length;
+    const inAssetCount = inPlayers.length + inPicks.length;
+
+    if (outAssetCount === 0 || inAssetCount === 0) {
+      teamReasons.push(`${team.abbr}: 모든 참가 팀은 최소 1개 자산을 송출하고 1개 이상 수령해야 합니다.`);
+    }
+
+    const outStd = outPlayers.filter((p) => !p.isTwoWay);
+    const inStd = inPlayers.filter((p) => !p.isTwoWay);
+    const outSalary = outStd.reduce((a, p) => a + p.salary, 0);
+    const inSalary = inStd.reduce((a, p) => a + p.salary, 0);
+
+    const match = calculateTeamMaxIncoming(team, outStd, inStd, cba);
+    if (match.err) teamReasons.push(match.err);
+
+    if (inSalary > match.maxIn && inSalary > 0) {
+      teamReasons.push(
+        `${team.abbr} 연봉 매칭 초과: 수령 ${formatMillions(inSalary)} > 허용 ${formatMillions(match.maxIn)}`
+      );
+    }
+
+    const postPayroll = team.payroll - outSalary + inSalary;
+
+    // 2023 CBA: Non-taxpayer expanded matching cannot push a team above 1st Apron
+    if (
+      team.payroll < cba.firstApron &&
+      postPayroll > cba.firstApron &&
+      inSalary > Math.floor(outSalary * 1.1)
+    ) {
+      teamReasons.push(
+        `${team.abbr}: 비납세 확장 매칭으로 1st Apron(${formatMillions(cba.firstApron)})을 초과할 수 없습니다.`
+      );
+    }
+
+    // Hard Cap enforcement (allows salary dumps if raw sheet started slightly above)
+    if (team.hardCap === '1st' && postPayroll > cba.firstApron && postPayroll > team.payroll) {
+      teamReasons.push(`${team.abbr}: 1st Apron 하드캡(${formatMillions(cba.firstApron)}) 초과 불가`);
+    }
+    if (team.hardCap === '2nd' && postPayroll > cba.secondApron && postPayroll > team.payroll) {
+      teamReasons.push(`${team.abbr}: 2nd Apron 하드캡(${formatMillions(cba.secondApron)}) 초과 불가`);
+    }
+
+    // Roster limits (10..15 standard players)
+    const curStdCount = team.players.filter((p) => !p.isTwoWay).length;
+    const stdCountAfter = curStdCount - outStd.length + inStd.length;
+    if (stdCountAfter > 15) {
+      teamReasons.push(`${team.abbr}: 표준 로스터 15명 초과 (${stdCountAfter}명)`);
+    }
+    if (stdCountAfter < 10) {
+      teamReasons.push(`${team.abbr}: 최소 표준 로스터 10명 미달 (${stdCountAfter}명)`);
+    }
+
+    // No-Trade Clause (NTC) check
+    for (const tr of outTransfers) {
+      const pl = team.players.find((p) => p.id === tr.playerId);
+      const dest = teamsMap.get(tr.toTeamId);
+      if (pl && dest && pl.contract.toUpperCase().includes('NTC')) {
+        const destWins = dest.wins ?? 0;
+        const destLosses = dest.losses ?? 0;
+        const destGp = destWins + destLosses;
+        const destStrong =
+          dest.gm.direction.includes('Contender') && (destGp < 12 || destWins / Math.max(1, destGp) >= 0.54);
+        if (!destStrong) {
+          teamReasons.push(
+            `${pl.name} 선수가 노트레이드 조항(NTC)을 행사해 ${dest.abbr} 이적을 거부했습니다.`
+          );
+        }
+      }
+    }
+
+    // Verify outgoing picks are actually owned and not frozen
+    for (const pk of outPicks) {
+      const bucket = pk.round === '1R' ? team.picks.firstRound : team.picks.secondRound;
+      const desc = bucket[pk.year] ?? '';
+      const tradableSegs = splitPickSegments(desc).filter(
+        (s) => isOwnedPickSegment(s) && (pk.round === '2R' || !s.toLowerCase().includes('frozen'))
+      );
+      if (tradableSegs.length === 0) {
+        teamReasons.push(
+          `${team.abbr}: ${pk.year}년 ${pk.round} 픽은 보유 중이 아니거나 동결(Frozen)되어 트레이드할 수 없습니다.`
+        );
+      }
+    }
+
+    // 2nd Apron 7-year pick trade restriction & Stepien Rule for outgoing 1R picks
+    const out1R = outPicks.filter((pk) => pk.round === '1R');
+    if (out1R.length > 0) {
+      if (team.payroll >= cba.secondApron) {
+        const forbidden7th = out1R.find((pk) => Number(pk.year) >= seasonStartYear + 7);
+        if (forbidden7th) {
+          teamReasons.push(
+            `${team.abbr}: 2nd Apron 초과 팀은 7년 뒤(${forbidden7th.year}) 1라운드 픽을 트레이드할 수 없습니다.`
+          );
+        }
+      }
+
+      // Stepien Rule: check consecutive years touched by outgoing 1R picks
+      const postHas1R: Record<number, boolean> = {};
+      for (let y = seasonStartYear + 1; y <= seasonStartYear + 7; y++) {
+        const yr = String(y);
+        const orig = team.picks.firstRound[yr];
+        const outCount = out1R.filter((pk) => pk.year === yr).length;
+        const inCount = inPicks.filter((pk) => pk.round === '1R' && pk.year === yr).length;
+        const ownedBefore = countOwnedPicksInSlot(orig);
+        postHas1R[y] = Math.max(0, ownedBefore - outCount) + inCount > 0;
+      }
+
+      for (const pk of out1R) {
+        const y = Number(pk.year);
+        if (!postHas1R[y]) {
+          const prevEmpty = y - 1 >= seasonStartYear + 1 && !postHas1R[y - 1];
+          const nextEmpty = y + 1 <= seasonStartYear + 7 && !postHas1R[y + 1];
+          if (prevEmpty || nextEmpty) {
+            teamReasons.push(
+              `${team.abbr}: 스텝이언 룰 위반 — ${y}년 1라운드 픽 송출 시 연속 2년 1라운드 픽 공백이 발생합니다.`
+            );
+            break;
+          }
+        }
+      }
+    }
+
+    perTeam[tid] = {
+      teamId: tid,
+      teamAbbr: team.abbr,
+      outSalary,
+      inSalary,
+      maxIn: match.maxIn,
+      prePayroll: team.payroll,
+      postPayroll,
+      stdCountAfter,
+      outAssetCount,
+      inAssetCount,
+      passed: teamReasons.length === 0,
+      reasons: teamReasons,
+    };
+
+    reasons.push(...teamReasons);
+  }
 
   return {
     valid: reasons.length === 0,
     reasons,
-    userOutSalary,
-    userInSalary,
-    partnerOutSalary,
-    partnerInSalary,
-    userMaxIn: userMatch.maxIn,
-    partnerMaxIn: partnerMatch.maxIn,
+    perTeam,
   };
 }
 
-function playerTradeValue(p: Player, direction: string): number {
-  const isRebuilder = direction.includes('Rebuilder') || direction.includes('Young');
-  const isContender = direction.includes('Contender');
+export function playerTradeValue(p: Player, direction: string, liveStance: LiveTradeStance): number {
+  const isRebuilder = liveStance === 'Seller' || direction.includes('Rebuilder') || direction.includes('Young');
+  const isContender = liveStance === 'Buyer' || direction.includes('Contender');
 
-  // Exponential curve so superstars (90+) are dramatically more valuable than role players
   let base = Math.pow(Math.max(1, p.ovr - 64), 2.15) * 1.4;
 
-  // Age modifier
-  if (p.age <= 23) base *= isRebuilder ? 1.42 : 1.18;
+  if (p.age <= 23) base *= isRebuilder ? 1.45 : 1.15;
   else if (p.age <= 27) base *= 1.12;
-  else if (p.age >= 34) base *= isRebuilder ? 0.55 : 0.78;
-  else if (p.age >= 31) base *= isRebuilder ? 0.75 : 0.92;
+  else if (p.age >= 34) base *= isRebuilder ? 0.52 : 0.8;
+  else if (p.age >= 30) base *= isRebuilder ? 0.72 : 0.95;
 
-  // Contenders value proven stars (OVR 82+) higher
-  if (isContender && p.ovr >= 82) base *= 1.2;
+  if (isContender && p.ovr >= 80) base *= 1.22;
+  if (isRebuilder && p.age >= 29 && p.ovr < 88) base *= 0.85;
 
   // Contract efficiency
   const salaryM = p.salary / 1_000_000;
-  if (salaryM > 38 && p.ovr < 84) base *= 0.7;
-  if (salaryM < 12 && p.ovr >= 78) base *= 1.25;
+  if (salaryM > 38 && p.ovr < 84) base *= 0.68;
+  else if (salaryM > 28 && p.ovr < 80) base *= 0.78;
+  if (salaryM < 12 && p.ovr >= 77) base *= 1.24;
 
-  // Season-ending injury discount
-  if (p.injury?.severity === 'season') base *= 0.72;
+  // Expiring contract slight boost for rebuilders seeking cap space, slight discount for contenders
+  if (p.isExpiring && salaryM >= 15) {
+    base *= isRebuilder ? 1.08 : 0.94;
+  }
+
+  if (p.injury?.severity === 'season') base *= 0.7;
 
   return Math.round(base);
 }
 
-function pickTradeValue(pick: TradePickItem, direction: string): number {
-  const isRebuilder = direction.includes('Rebuilder') || direction.includes('Young');
-  const base = pick.round === '1R' ? 280 : 55;
-  const nearBonus = Number(pick.year) <= 2028 ? 1.12 : 1.0;
-  return Math.round(base * nearBonus * (isRebuilder ? 1.3 : 0.92));
+export function pickTradeValue(
+  pick: { year: string; round: '1R' | '2R' },
+  direction: string,
+  liveStance: LiveTradeStance,
+  seasonStartYear = 2026
+): number {
+  const isRebuilder = liveStance === 'Seller' || direction.includes('Rebuilder') || direction.includes('Young');
+  const base = pick.round === '1R' ? 290 : 58;
+  const nearBonus = Number(pick.year) <= seasonStartYear + 2 ? 1.12 : 1.0;
+  return Math.round(base * nearBonus * (isRebuilder ? 1.32 : 0.9));
 }
 
-export function evaluateTradeAI(
-  partnerTeam: Team,
-  userPlayersOut: Player[],
-  partnerPlayersOut: Player[],
-  userPicksOut: TradePickItem[],
-  partnerPicksOut: TradePickItem[]
-): TradeEvaluationResult {
-  const dir = partnerTeam.gm.direction;
+/**
+ * Evaluates a 2-team or 3-team trade for every AI team involved.
+ */
+export function evaluateMultiTeamTradeAI(
+  teamsMap: Map<string, Team>,
+  proposal: MultiTeamTradeProposal,
+  userTeamId: string | null,
+  allTeams: Team[],
+  currentDate: string,
+  seasonStartYear = 2026
+): MultiTeamTradeEvaluationResult {
+  const panic = isDeadlinePanicWindow(currentDate, seasonStartYear);
+  const evaluations: TeamTradeAIEval[] = [];
 
-  const partnerValueReceived =
-    userPlayersOut.reduce((sum, p) => sum + playerTradeValue(p, dir), 0) +
-    userPicksOut.reduce((sum, pk) => sum + pickTradeValue(pk, dir), 0);
+  for (const tid of [...new Set(proposal.teamIds)]) {
+    if (tid === userTeamId) continue;
+    const team = teamsMap.get(tid);
+    if (!team) continue;
 
-  const partnerValueGiven =
-    partnerPlayersOut.reduce((sum, p) => sum + playerTradeValue(p, dir), 0) +
-    partnerPicksOut.reduce((sum, pk) => sum + pickTradeValue(pk, dir), 0);
+    const dir = team.gm.direction;
+    const liveStance = getTeamLiveStance(team, allTeams);
 
-  const ratio = partnerValueGiven > 0 ? partnerValueReceived / partnerValueGiven : 1.5;
+    const outPlayers = proposal.playerTransfers
+      .filter((t) => t.fromTeamId === tid)
+      .map((t) => team.players.find((p) => p.id === t.playerId))
+      .filter((p): p is Player => Boolean(p));
 
-  // Franchise cornerstone protection: AI rarely trades OVR 92+ unless massive overpay (>=1.28)
-  const givingSuperstar = partnerPlayersOut.some((p) => p.ovr >= 92);
-  const threshold = givingSuperstar ? 1.26 : 0.96;
-  const accepted = ratio >= threshold;
+    const inPlayers = proposal.playerTransfers
+      .filter((t) => t.toTeamId === tid)
+      .map((t) => teamsMap.get(t.fromTeamId)?.players.find((p) => p.id === t.playerId))
+      .filter((p): p is Player => Boolean(p));
 
-  let gmComment = '';
-  if (accepted) {
-    gmComment = `GM ${partnerTeam.gm.name}: "우리 팀의 [${dir}] 방향성과 잘 맞는 제안입니다. 트레이드에 합의합니다!"`;
-  } else if (givingSuperstar) {
-    gmComment = `GM ${partnerTeam.gm.name}: "프랜차이즈 핵심 슈퍼스타를 내주려면 압도적인 1라운드 픽과 젊은 코어 패키지가 필요합니다."`;
-  } else if (ratio >= 0.8) {
-    gmComment = `GM ${partnerTeam.gm.name}: "근접한 제안이지만 가치가 조금 부족합니다. 1라운드 픽이나 유망주를 추가해 주세요."`;
-  } else {
-    gmComment = `GM ${partnerTeam.gm.name}: "우리 팀에 불리한 조건입니다. 현재 패키지로는 협상이 어렵습니다."`;
+    const outPicks = proposal.pickTransfers.filter((t) => t.fromTeamId === tid);
+    const inPicks = proposal.pickTransfers.filter((t) => t.toTeamId === tid);
+
+    let valueReceived =
+      inPlayers.reduce((sum, p) => sum + playerTradeValue(p, dir, liveStance), 0) +
+      inPicks.reduce((sum, pk) => sum + pickTradeValue(pk, dir, liveStance, seasonStartYear), 0);
+
+    const valueGiven =
+      outPlayers.reduce((sum, p) => sum + playerTradeValue(p, dir, liveStance), 0) +
+      outPicks.reduce((sum, pk) => sum + pickTradeValue(pk, dir, liveStance, seasonStartYear), 0);
+
+    // Salary relief bonus if team dumps significant money while over luxury tax
+    const outSal = outPlayers.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
+    const inSal = inPlayers.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
+    if (team.payroll >= 200_428_000 && outSal - inSal >= 6_000_000) {
+      valueReceived += Math.round(((outSal - inSal) / 1_000_000) * 8);
+    }
+
+    const ratio = valueGiven > 0 ? valueReceived / valueGiven : 1.5;
+
+    // Franchise cornerstone protection
+    const givingSuperstar = outPlayers.some((p) => p.ovr >= 91 && p.age <= 31);
+    let threshold = givingSuperstar ? 1.28 : 0.96;
+
+    // §84-B Deadline Panic: sellers become more willing to deal veterans near deadline
+    if (panic && liveStance === 'Seller' && !givingSuperstar) {
+      threshold = 0.9;
+    }
+
+    const accepted = ratio >= threshold;
+
+    let comment = '';
+    if (accepted) {
+      comment = `GM ${team.gm.name} (${team.abbr} · ${liveStance}): "우리 팀의 [${dir}] 기조와 맞는 합리적인 딜입니다. 승인합니다!"`;
+    } else if (givingSuperstar) {
+      comment = `GM ${team.gm.name} (${team.abbr}): "프랜차이즈 코어 슈퍼스타를 내주려면 압도적인 1라운드 픽과 젊은 핵심 패키지가 필요합니다."`;
+    } else if (ratio >= threshold - 0.14) {
+      comment = `GM ${team.gm.name} (${team.abbr}): "거의 근접했지만 가치가 살짝 부족합니다. 드래프트 픽이나 로테이션 자원을 보태 주세요."`;
+    } else {
+      comment = `GM ${team.gm.name} (${team.abbr}): "현재 제안은 우리 구단에 불리합니다. 협상이 어렵습니다."`;
+    }
+
+    evaluations.push({
+      teamId: team.id,
+      teamAbbr: team.abbr,
+      gmName: team.gm.name,
+      direction: dir,
+      liveStance,
+      accepted,
+      valueGiven,
+      valueReceived,
+      ratio,
+      threshold,
+      comment,
+    });
   }
 
   return {
-    accepted,
-    partnerValueGiven,
-    partnerValueReceived,
-    ratio,
-    gmComment,
+    allAccepted: evaluations.length > 0 && evaluations.every((e) => e.accepted),
+    evaluations,
   };
+}
+
+/**
+ * Pure function that executes a validated 2-team or 3-team trade on a cloned teams array
+ * and returns the updated teams plus a formatted LeagueTradeRecord.
+ */
+export function applyMultiTeamTrade(
+  teams: Team[],
+  proposal: MultiTeamTradeProposal,
+  date: string,
+  season: string,
+  isAiGenerated: boolean
+): { teams: Team[]; record: LeagueTradeRecord } {
+  const nextTeams = structuredClone(teams);
+  const teamMap = new Map(nextTeams.map((t) => [t.id, t]));
+
+  // Snapshot players being moved before mutating rosters
+  const movedPlayers: { player: Player; fromId: string; toId: string }[] = [];
+  for (const tr of proposal.playerTransfers) {
+    const src = teamMap.get(tr.fromTeamId);
+    const pl = src?.players.find((p) => p.id === tr.playerId);
+    if (src && pl) {
+      movedPlayers.push({ player: structuredClone(pl), fromId: tr.fromTeamId, toId: tr.toTeamId });
+    }
+  }
+
+  // Remove outgoing players from source teams & clean starterIds
+  for (const mv of movedPlayers) {
+    const src = teamMap.get(mv.fromId)!;
+    src.players = src.players.filter((p) => p.id !== mv.player.id);
+    if (src.starterIds) {
+      src.starterIds = src.starterIds.filter((id) => id !== mv.player.id);
+    }
+    if (!mv.player.isTwoWay) {
+      src.payroll -= mv.player.salary;
+    }
+  }
+
+  // Add incoming players to destination teams
+  for (const mv of movedPlayers) {
+    const dst = teamMap.get(mv.toId)!;
+    dst.players.push(mv.player);
+    if (!mv.player.isTwoWay) {
+      dst.payroll += mv.player.salary;
+    }
+  }
+
+  // Transfer draft picks
+  for (const pk of proposal.pickTransfers) {
+    const src = teamMap.get(pk.fromTeamId);
+    const dst = teamMap.get(pk.toTeamId);
+    if (!src || !dst) continue;
+    const srcBucket = pk.round === '1R' ? src.picks.firstRound : src.picks.secondRound;
+    const dstBucket = pk.round === '1R' ? dst.picks.firstRound : dst.picks.secondRound;
+    srcBucket[pk.year] = removeOnePickFromSlot(srcBucket[pk.year], dst.abbr);
+    const prevDst = dstBucket[pk.year];
+    dstBucket[pk.year] = prevDst ? `${prevDst} + ${src.abbr} ${pk.round}` : `${src.abbr} ${pk.round}`;
+  }
+
+  // Recompute teamOvr for involved teams
+  const uniqueIds = [...new Set(proposal.teamIds)];
+  for (const tid of uniqueIds) {
+    const t = teamMap.get(tid);
+    if (t) t.teamOvr = computeTeamOvr(t.players);
+  }
+
+  const summary: LeagueTradeTeamSummary[] = uniqueIds.map((tid) => {
+    const recPlayers = movedPlayers
+      .filter((m) => m.toId === tid)
+      .map((m) => `${m.player.name} (${m.player.pos}, OVR ${m.player.ovr})`);
+    const recPicks = proposal.pickTransfers
+      .filter((pk) => pk.toTeamId === tid)
+      .map((pk) => `${pk.year} ${pk.round} (from ${pk.fromTeamId})`);
+    return { teamId: tid, receivedPlayers: recPlayers, receivedPicks: recPicks };
+  });
+
+  // Build crisp headline highlighting top OVR player moved
+  const topMoved = [...movedPlayers].sort((a, b) => b.player.ovr - a.player.ovr)[0];
+  const isMulti = uniqueIds.length === 3;
+  const teamJoin = uniqueIds.join(' · ');
+  const headline = isMulti
+    ? `[3팀 트레이드] ${teamJoin} — ${topMoved ? `${topMoved.player.name} ${topMoved.toId} 이적 포함` : '3각 딜 성사'}`
+    : `${uniqueIds[0]} ↔ ${uniqueIds[1]} — ${topMoved ? `${topMoved.player.name} → ${topMoved.toId}` : '트레이드 성사'}`;
+
+  const record: LeagueTradeRecord = {
+    id: `tr-${date}-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    date,
+    season,
+    isMultiTeam: isMulti,
+    isAiGenerated,
+    teams: uniqueIds,
+    headline,
+    summary,
+  };
+
+  return { teams: nextTeams, record };
 }

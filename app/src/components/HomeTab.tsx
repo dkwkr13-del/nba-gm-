@@ -14,12 +14,14 @@ import {
   Wand2,
 } from 'lucide-react';
 import { sortConferenceStandings } from '../engine/playoffs';
+import { getDaysUntilDeadline, getTradeDeadlineDate } from '../engine/tradeEngine';
 import { type ActiveTab, useGameStore } from '../store/gameStore';
 import { formatKoreanDate, formatMillions, getCapTier, getOvrTier } from '../utils/format';
 
 export function HomeTab() {
   const {
     season,
+    seasonStartYear,
     currentDate,
     gamePhase,
     cba,
@@ -31,6 +33,7 @@ export function HomeTab() {
     playoffs,
     inbox,
     prepReviewed,
+    leagueTrades,
     logs,
     setActiveTab,
     openInboxMessage,
@@ -170,6 +173,16 @@ export function HomeTab() {
       tone: 'red',
       action: () => setActiveTab('tactics'),
       btnText: '라인업 교체',
+    });
+  }
+  const deadlineDays = getDaysUntilDeadline(currentDate, seasonStartYear);
+  const deadlineDate = getTradeDeadlineDate(seasonStartYear);
+  if (gamePhase === '정규시즌' && deadlineDays >= 0 && deadlineDays <= 7) {
+    urgentItems.push({
+      label: `🔥 트레이드 데드라인 D-${deadlineDays} (${deadlineDate}) — 셀러 패닉 윈도우 활성화!`,
+      tone: 'amber',
+      action: () => setActiveTab('trade'),
+      btnText: '트레이드 센터',
     });
   }
   if (playoffs && playoffs.stage !== 'complete') {
@@ -545,6 +558,32 @@ export function HomeTab() {
             {recentResults.length === 0 && (
               <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '6px 0' }}>
                 아직 경기 기록이 없습니다. 상단 [다음 경기] 버튼으로 프리시즌을 시작하세요.
+              </div>
+            )}
+
+            {leagueTrades.length > 0 && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  padding: '8px 10px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'rgba(253, 185, 39, 0.08)',
+                  border: '1px solid rgba(253, 185, 39, 0.28)',
+                  fontSize: 12,
+                }}
+              >
+                <div className="truncate-line" style={{ minWidth: 0 }}>
+                  <span className="badge badge-amber" style={{ marginRight: 6 }}>
+                    {leagueTrades[0].isMultiTeam ? '3팀 빅딜' : '리그 트레이드'}
+                  </span>
+                  <strong>{leagueTrades[0].headline}</strong>
+                </div>
+                <button className="btn btn-sm" style={{ flexShrink: 0 }} onClick={() => setActiveTab('trade')}>
+                  히스토리
+                </button>
               </div>
             )}
 

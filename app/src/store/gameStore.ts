@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import rawLeagueData from '../data/leagueData.json';
+import { simulateAiTradesForWindow } from '../engine/aiTradeEngine';
 import {
   createInitialOnboardingInbox,
   createMilestoneMessages,
@@ -17,6 +18,7 @@ import {
 } from '../engine/offseasonEngine';
 import { advancePlayoffRound, initializePlayoffs } from '../engine/playoffs';
 import { generateSeasonSchedule } from '../engine/schedule';
+import { applyMultiTeamTrade } from '../engine/tradeEngine';
 import type {
   ActivityLog,
   CBAConfig,
@@ -25,6 +27,8 @@ import type {
   GameResult,
   InboxMessage,
   LeagueDataFile,
+  LeagueTradeRecord,
+  MultiTeamTradeProposal,
   NarrativeChoice,
   NarrativeEvent,
   OffseasonState,
@@ -97,6 +101,7 @@ interface GameStore {
   inbox: InboxMessage[];
   selectedMessageId: string | null;
   prepReviewed: boolean;
+  leagueTrades: LeagueTradeRecord[];
   logs: ActivityLog[];
   activeTab: ActiveTab;
   selectedPlayerId: string | null;
@@ -122,13 +127,7 @@ interface GameStore {
 
   signFreeAgent: (faId: string, salary: number, contractLabel: string, isTwoWay: boolean) => Promise<void>;
   waivePlayer: (playerId: string) => Promise<void>;
-  executeTrade: (
-    partnerTeamId: string,
-    userPlayerIds: string[],
-    partnerPlayerIds: string[],
-    userPicks: { year: string; round: '1R' | '2R' }[],
-    partnerPicks: { year: string; round: '1R' | '2R' }[]
-  ) => Promise<void>;
+  executeMultiTeamTrade: (proposal: MultiTeamTradeProposal) => Promise<void>;
   updateTactics: (tactics: TeamTactics) => Promise<void>;
   toggleStarter: (playerId: string) => Promise<void>;
   resolveNarrativeChoice: (choice: NarrativeChoice) => Promise<void>;
@@ -166,7 +165,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
     userTeamName: team.name,
     teamRecord: `${team.wins}승 ${team.losses}패`,
     payroll: team.payroll,
-    version: '1.3.0',
+    version: '1.4.0',
   };
   return {
     meta,
@@ -184,6 +183,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       playoffs: state.playoffs,
       inbox: state.inbox.slice(0, 80),
       prepReviewed: state.prepReviewed,
+      leagueTrades: state.leagueTrades.slice(0, 120),
     },
   };
 }
@@ -384,7 +384,28 @@ function runSimulationUntil(state: GameStore, targetDate: string) {
     nextPhase = '트레이닝 캠프';
   }
 
-  const userTeam = teamMap.get(state.userTeamId ?? '');
+  // Autonomous AI-to-AI League Trades (Oct 20 ~ Trade Deadline)
+  const existingSeasonAiCount = state.leagueTrades.filter(
+    (t) => t.season === state.season && t.isAiGenerated
+  ).length;
+  const aiTradeRes = simulateAiTradesForWindow(
+    nextTeams,
+    state.userTeamId,
+    state.cba,
+    state.currentDate,
+    targetDate,
+    state.season,
+    state.seasonStartYear,
+    existingSeasonAiCount
+  );
+  const finalTeams = aiTradeRes.teams;
+  const finalTeamMap = new Map(finalTeams.map((t) => [t.id, t]));
+  if (aiTradeRes.trades.length > 0) {
+    newLogs.unshift(...aiTradeRes.logs);
+    newInbox.unshift(...aiTradeRes.inboxMessages);
+  }
+
+  const userTeam = finalTeamMap.get(state.userTeamId ?? '');
   if (userTeam) {
     const milestones = createMilestoneMessages(
       state.currentDate,
@@ -407,17 +428,19 @@ function runSimulationUntil(state: GameStore, targetDate: string) {
   }
 
   return {
-    teams: nextTeams,
+    teams: finalTeams,
     schedule: nextSchedule,
     playerStats: nextStats,
     recentResults: [...newResults, ...state.recentResults].slice(0, 140),
     inbox: [...newInbox, ...state.inbox].slice(0, 80),
+    leagueTrades: [...aiTradeRes.trades, ...state.leagueTrades].slice(0, 120),
     logs: [...newLogs, ...state.logs].slice(0, 200),
     gamePhase: nextPhase,
     playoffs: nextPlayoffs,
     latestUserGame: newResults[0] ?? null,
     gamesSimulated: newResults.length,
     newInboxCount: newInbox.length,
+    aiTradeCount: aiTradeRes.trades.length,
   };
 }
 
@@ -488,6 +511,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   inbox: [],
   selectedMessageId: null,
   prepReviewed: false,
+  leagueTrades: [],
   logs: [],
   activeTab: 'home',
   selectedPlayerId: null,
@@ -537,6 +561,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       inbox: initInbox,
       selectedMessageId: initInbox[0]?.id ?? null,
       prepReviewed: false,
+      leagueTrades: [],
       logs: [initLog],
       activeTab: 'home',
       selectedPlayerId: null,
@@ -814,72 +839,42 @@ export const useGameStore = create<GameStore>((set, get) => ({
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
-  executeTrade: async (partnerTeamId, userPlayerIds, partnerPlayerIds, userPicks, partnerPicks) => {
+  executeMultiTeamTrade: async (proposal) => {
     const state = get();
     if (!state.userTeamId) return;
-    const uIdx = state.teams.findIndex((t) => t.id === state.userTeamId);
-    const pIdx = state.teams.findIndex((t) => t.id === partnerTeamId);
-    if (uIdx < 0 || pIdx < 0) return;
 
-    const uTeam = structuredClone(state.teams[uIdx]);
-    const pTeam = structuredClone(state.teams[pIdx]);
+    const { teams: nextTeams, record } = applyMultiTeamTrade(
+      state.teams,
+      proposal,
+      state.currentDate,
+      state.season,
+      false
+    );
 
-    const uSet = new Set(userPlayerIds);
-    const pSet = new Set(partnerPlayerIds);
-    const uOut = uTeam.players.filter((p) => uSet.has(p.id));
-    const pOut = pTeam.players.filter((p) => pSet.has(p.id));
-
-    uTeam.players = [...uTeam.players.filter((p) => !uSet.has(p.id)), ...pOut];
-    pTeam.players = [...pTeam.players.filter((p) => !pSet.has(p.id)), ...uOut];
-
-    if (uTeam.starterIds) uTeam.starterIds = uTeam.starterIds.filter((id) => !uSet.has(id));
-    if (pTeam.starterIds) pTeam.starterIds = pTeam.starterIds.filter((id) => !pSet.has(id));
-
-    for (const pk of userPicks) {
-      const bucketU = pk.round === '1R' ? uTeam.picks.firstRound : uTeam.picks.secondRound;
-      const bucketP = pk.round === '1R' ? pTeam.picks.firstRound : pTeam.picks.secondRound;
-      bucketU[pk.year] = `To ${pTeam.abbr} (traded)`;
-      bucketP[pk.year] = `${bucketP[pk.year] ?? 'Own'} + ${uTeam.abbr} ${pk.round}`;
-    }
-    for (const pk of partnerPicks) {
-      const bucketP = pk.round === '1R' ? pTeam.picks.firstRound : pTeam.picks.secondRound;
-      const bucketU = pk.round === '1R' ? uTeam.picks.firstRound : uTeam.picks.secondRound;
-      bucketP[pk.year] = `To ${uTeam.abbr} (traded)`;
-      bucketU[pk.year] = `${bucketU[pk.year] ?? 'Own'} + ${pTeam.abbr} ${pk.round}`;
-    }
-
-    const uOutSal = uOut.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
-    const pOutSal = pOut.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
-    uTeam.payroll = uTeam.payroll - uOutSal + pOutSal;
-    pTeam.payroll = pTeam.payroll - pOutSal + uOutSal;
-    uTeam.teamOvr = computeTeamOvr(uTeam.players);
-    pTeam.teamOvr = computeTeamOvr(pTeam.players);
-
-    const nextTeams = [...state.teams];
-    nextTeams[uIdx] = uTeam;
-    nextTeams[pIdx] = pTeam;
-
-    const uSummary = [...uOut.map((p) => p.name), ...userPicks.map((k) => `${k.year} ${k.round}`)].join(', ');
-    const pSummary = [...pOut.map((p) => p.name), ...partnerPicks.map((k) => `${k.year} ${k.round}`)].join(', ');
+    const bodyLines = record.summary.map((s) => {
+      const items = [...s.receivedPlayers, ...s.receivedPicks];
+      return `▶ ${s.teamId} 영입:\n  • ${items.length > 0 ? items.join('\n  • ') : '없음'}`;
+    });
 
     const log: ActivityLog = {
       id: `log-trade-${Date.now()}`,
       date: state.currentDate,
-      type: 'signing',
-      message: `[트레이드 성사] ${uTeam.abbr} ↔ ${pTeam.abbr} | 송출: ${uSummary} / 영입: ${pSummary}`,
+      type: 'trade',
+      message: `[트레이드 성사] ${record.headline}`,
     };
 
     const tradeMail: InboxMessage = {
-      id: `msg-trade-${Date.now()}`,
+      id: `msg-trade-${record.id}`,
       date: state.currentDate,
       category: 'scouting',
       senderName: 'NBA 리그 사무국 (트레이드 승인)',
       senderRole: 'Trade Call Official',
-      subject: `[공식 발표] ${uTeam.abbr} ↔ ${pTeam.abbr} 트레이드 최종 승인`,
+      subject: record.isMultiTeam
+        ? `[공식 발표 · 3팀 빅딜] ${record.headline}`
+        : `[공식 발표] ${record.headline}`,
       body:
-        `NBA 사무국이 ${uTeam.name}와 ${pTeam.name} 간의 트레이드를 공식 승인했습니다.\n\n` +
-        `• 송출 자산: ${uSummary}\n` +
-        `• 영입 자산: ${pSummary}\n\n` +
+        `NBA 사무국이 ${record.teams.join(', ')} 간 ${record.isMultiTeam ? '3팀 다자간 ' : ''}트레이드를 공식 승인했습니다.\n\n` +
+        `${bodyLines.join('\n\n')}\n\n` +
         `새로 합류한 선수들은 즉시 출전이 가능합니다. [전술 & 로테이션] 탭에서 스타팅 5를 재점검해 주세요.`,
       read: false,
       requiresAction: false,
@@ -889,9 +884,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     set({
       teams: nextTeams,
+      leagueTrades: [record, ...state.leagueTrades].slice(0, 120),
       inbox: [tradeMail, ...state.inbox].slice(0, 80),
-      logs: [log, ...state.logs],
-      toast: { message: `${pTeam.abbr}와 트레이드 성사!`, tone: 'success' },
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: record.isMultiTeam ? `3팀 다자간 트레이드 성사!` : `${record.teams.join(' ↔ ')} 트레이드 성사!`,
+        tone: 'success',
+      },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
@@ -981,13 +980,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
       recentResults: sim.recentResults,
       playoffs: sim.playoffs,
       inbox: sim.inbox,
+      leagueTrades: sim.leagueTrades,
       logs: sim.logs,
       toast: {
         message:
-          sim.newInboxCount > 0
-            ? `${targetDate} (+${days}일 · 새 소식 ${sim.newInboxCount}통 도착!)`
-            : `${targetDate} (+${days}일 · 내 팀 ${sim.gamesSimulated}경기 진행)`,
-        tone: 'info',
+          sim.aiTradeCount > 0
+            ? `${targetDate} (+${days}일 · 🔥 리그 AI 트레이드 ${sim.aiTradeCount}건 발생! 소식함 확인)`
+            : sim.newInboxCount > 0
+              ? `${targetDate} (+${days}일 · 새 소식 ${sim.newInboxCount}통 도착!)`
+              : `${targetDate} (+${days}일 · 내 팀 ${sim.gamesSimulated}경기 진행)`,
+        tone: sim.aiTradeCount > 0 ? 'success' : 'info',
       },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
@@ -1013,11 +1015,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       recentResults: sim.recentResults,
       playoffs: sim.playoffs,
       inbox: sim.inbox,
+      leagueTrades: sim.leagueTrades,
       logs: sim.logs,
       activeBoxScore: sim.latestUserGame,
       toast: {
         message: sim.latestUserGame
-          ? `경기 종료: ${sim.latestUserGame.awayTeamId} ${sim.latestUserGame.awayScore} - ${sim.latestUserGame.homeScore} ${sim.latestUserGame.homeTeamId}`
+          ? `경기 종료: ${sim.latestUserGame.awayTeamId} ${sim.latestUserGame.awayScore} - ${sim.latestUserGame.homeScore} ${sim.latestUserGame.homeTeamId}${sim.aiTradeCount > 0 ? ` · 리그 트레이드 ${sim.aiTradeCount}건` : ''}`
           : `${nextGame.date} 시뮬레이션 완료`,
         tone: 'success',
       },
@@ -1039,9 +1042,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
       recentResults: sim.recentResults,
       playoffs: sim.playoffs,
       inbox: sim.inbox,
+      leagueTrades: sim.leagueTrades,
       logs: sim.logs,
       activeTab: 'standings',
-      toast: { message: `${state.season} 정규시즌 82경기 완료! 플레이오프가 시작됩니다.`, tone: 'success' },
+      toast: {
+        message:
+          sim.aiTradeCount > 0
+            ? `${state.season} 정규시즌 82경기 완료! (AI 트레이드 ${sim.aiTradeCount}건 포함)`
+            : `${state.season} 정규시즌 82경기 완료! 플레이오프가 시작됩니다.`,
+        tone: 'success',
+      },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
@@ -1297,6 +1307,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         inbox: restoredInbox,
         selectedMessageId: restoredInbox[0]?.id ?? null,
         prepReviewed: snap.state.prepReviewed ?? false,
+        leagueTrades: snap.state.leagueTrades ?? [],
         activeTab: 'home',
         selectedPlayerId: null,
         activeBoxScore: null,

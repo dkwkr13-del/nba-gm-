@@ -292,10 +292,47 @@ export interface InboxMessage {
   applyRecommendedTactics?: TeamTactics;
 }
 
+export interface TradePlayerTransfer {
+  playerId: string;
+  fromTeamId: string;
+  toTeamId: string;
+}
+
+export interface TradePickTransfer {
+  year: string;
+  round: '1R' | '2R';
+  desc: string;
+  fromTeamId: string;
+  toTeamId: string;
+}
+
+export interface MultiTeamTradeProposal {
+  teamIds: string[]; // 2 or 3 distinct team IDs
+  playerTransfers: TradePlayerTransfer[];
+  pickTransfers: TradePickTransfer[];
+}
+
+export interface LeagueTradeTeamSummary {
+  teamId: string;
+  receivedPlayers: string[];
+  receivedPicks: string[];
+}
+
+export interface LeagueTradeRecord {
+  id: string;
+  date: string;
+  season: string;
+  isMultiTeam: boolean;
+  isAiGenerated: boolean;
+  teams: string[];
+  headline: string;
+  summary: LeagueTradeTeamSummary[];
+}
+
 export interface ActivityLog {
   id: string;
   date: string;
-  type: 'signing' | 'waive' | 'system' | 'injury' | 'game';
+  type: 'signing' | 'waive' | 'system' | 'injury' | 'game' | 'trade';
   message: string;
 }
 
@@ -329,5 +366,6 @@ export interface PersistedGameSnapshot {
     playoffs?: PlayoffState | null;
     inbox?: InboxMessage[];
     prepReviewed?: boolean;
+    leagueTrades?: LeagueTradeRecord[];
   };
 }
