@@ -351,6 +351,17 @@ const fmt = x => '$' + x.toFixed(1) + 'M';
 
 function usgCeil(ovr, arch) { return clamp(.175 + (ovr - 70) * .006 + usgBonus(arch) + gauss(0, .02), .14, .36); }
 function pUsgCeil(p) { return p.usgVis + p.latent; }
+/* 신인·2년차 슈팅 비중과 효율(설계 추정). 생성 유망주의 usgVis·ts는 정점 기준이라 입단 첫해부터 전성기 비중을 가졌다.
+   경력: 1년차 ×.84, 2년차 ×.93, 3년차부터 1. 팀 상황(직전 시즌 승수): 25승 이하 +.05·38승 이하 +.025(약팀은 기회·그린라이트), 52승 이상 −.03(강팀은 역할 제한).
+   나이: 19세 이하 −.02(덜 다듬어짐), 22세 이상 +.02(완성형), 2년차는 절반. 효율(TS): 1년차 −.03, 2년차 −.012.
+   실존 선수(p.real)는 실제 기록에 이미 반영돼 제외. 난수 미사용. */
+const rkExp = p => p.real || p.draftYear == null ? 9 : G.year - 1 - p.draftYear;
+function rkUsgMul(p, t) {
+  const e = rkExp(p); if (e < 0 || e >= 2) return 1; const w = G.wins && G.wins[t] != null ? G.wins[t] : 41;
+  const sit = w <= 25 ? .05 : w <= 38 ? .025 : w >= 52 ? -.03 : 0, age = p.age <= 19 ? -.02 : p.age >= 22 ? .02 : 0;
+  return (e === 0 ? .84 : .93) + (e === 0 ? sit + age : (sit + age) * .5);
+}
+const rkTs = p => { const e = rkExp(p); return e === 0 ? .03 : e === 1 ? .012 : 0; };
 
 function talentAdj() {   // 장기 밸런스: 리그 상위 재능 수가 문서 목표(sim/REPORT.md 84+ 25~40·91+ 3~8)에서 멀어지면 다음 클래스 강도를 소폭 보정(±3). 난수 미사용, 세계 생성 규칙(AI·화면 비공개)
   if (!G || !G.teams || !G.teams[0]) return 0; let n84 = 0, n91 = 0, pipe = 0;
@@ -444,14 +455,15 @@ function promoteTargets(R, t, M) {   // GM의 출전 약속(mpgTarget) → 해�
 function assignRoles(t) {
   const R = G.teams[t].slice().sort((a, b) => b.est - a.est), coach = G.coachNew.includes(t);
   promoteTargets(R, t, P.MPG);
-  R.forEach((p, i) => { p.mpg = i < P.MPG.length ? P.MPG[i] : 0; p.usg = p.usgVis + (coach ? (hrand('cusg', t, p.id, G.year) - .5) * .0866 : 0); });   /* 신임 감독의 역할 재평가: 시즌별 고정(해시, 주 난수 미사용 — 재호출해도 같은 값) */
+  const uv = p => p.usgVis * rkUsgMul(p, +t);
+  R.forEach((p, i) => { p.mpg = i < P.MPG.length ? P.MPG[i] : 0; p.usg = uv(p) + (coach ? (hrand('cusg', t, p.id, G.year) - .5) * .0866 : 0); });   /* 신임 감독의 역할 재평가: 시즌별 고정(해시, 주 난수 미사용 — 재호출해도 같은 값) */
   const rot = R.filter(p => p.mpg > 0); const raw = rot.map(p => Math.pow(Math.max(.10, p.usg), 2));
   const k = 48 / rot.reduce((a, p, i) => a + raw[i] * p.mpg, 0); rot.forEach((p, i) => p.usg = raw[i] * k);
   for (let it = 0; it < 3; it++) {
-    let over = 0; for (const p of rot) { const cap = p.usgVis + .03; if (p.usg > cap) { over += (p.usg - cap) * p.mpg; p.usg = cap; } }
+    let over = 0; for (const p of rot) { const cap = uv(p) + .03; if (p.usg > cap) { over += (p.usg - cap) * p.mpg; p.usg = cap; } }
     if (over <= .01) break; const st = rot.slice(0, 5), bn = rot.slice(5);
-    const w = st.reduce((a, p) => a + Math.max(.005, p.usgVis + .03 - p.usg) * 1.2 * p.mpg, 0);
-    st.forEach(p => p.usg += over * .75 * Math.max(.005, p.usgVis + .03 - p.usg) * 1.2 / w);
+    const w = st.reduce((a, p) => a + Math.max(.005, uv(p) + .03 - p.usg) * 1.2 * p.mpg, 0);
+    st.forEach(p => p.usg += over * .75 * Math.max(.005, uv(p) + .03 - p.usg) * 1.2 / w);
     const bm = bn.reduce((a, p) => a + p.mpg, 0) || 1; bn.forEach(p => p.usg += over * .25 / bm);
   }
   R.forEach(p => { if (!p.mpg) p.usg = 0; });
@@ -461,7 +473,7 @@ function judgeRoles() {
   const out = [];
   for (const t in G.teams) for (const p of G.teams[t]) {
     if (!p.mpg) { p.ppg = 0; continue; }
-    const tc = pUsgCeil(p); let ts = Math.max(.45, p.ts - Math.max(0, p.usg - tc) * .6); p.ppg = ppgF(p.mpg, p.usg, ts);
+    const tc = pUsgCeil(p); let ts = Math.max(.45, p.ts - rkTs(p) - Math.max(0, p.usg - tc) * .6); p.ppg = ppgF(p.mpg, p.usg, ts);
     if (p.lastUsg == null || p.lastPpg == null || (p.lastMpg || 0) < 8) continue;
     if (p.usg - p.lastUsg < .025) continue;
     const margin = (tc - p.usg) * 100, ps = margin >= 2 ? .75 : margin >= 0 ? .5 : margin >= -2 ? .25 : .08;
@@ -615,7 +627,7 @@ function boxFor(S, t, pts, ot = 0) {
     if (d > 0) { mins[fi] = keep; const os = mins.reduce((a, m, i) => i === fi ? a : a + m, 0); mins = mins.map((m, i) => i === fi ? m : Math.min(CAP, m + d * m / os)); } }
   if (typeof gcMins === 'function') mins = gcMins(mins, TM, CAP);   // 정수 분·팀 합 240(+연장 25)
   const w = [], wr = [], wa = [];
-  act.forEach((p, i) => { const m = mins[i], usg = p.usg || Math.max(.12, p.usgVis * .8), ts = p.ts - Math.max(0, usg - pUsgCeil(p)) * .6; w.push(usg * m * (.96 + (ts - .5) * 3.3));
+  act.forEach((p, i) => { const m = mins[i], usg = p.usg || Math.max(.12, p.usgVis * .8), ts = p.ts - rkTs(p) - Math.max(0, usg - pUsgCeil(p)) * .6; w.push(usg * m * (.96 + (ts - .5) * 3.3));
     const big = BIGS.has(p.arch), gd = GUARDS.has(p.arch); wr.push(m * (big ? 3 : gd ? .7 : 1.2)); wa.push(m * (big ? .8 : gd ? 3 : 1.2) * (.6 + usg * 2)); });
   const tb = typeof tacBox === 'function' ? tacBox(S, t) : null;   // 전술별 분배(아이솔레이션 집중·모션 분산·포스트 빅맨·스페이스 슈터)
   if (tb) { const top = w.indexOf(Math.max(...w)); w.forEach((x, i) => { let y = tb.flat !== 1 ? Math.pow(x, tb.flat) : x; if (i === top) y *= tb.iso; if (BIGS.has(act[i].arch)) y *= tb.big; if (TS.sh.has(act[i].arch)) y *= tb.sh; if (tb.lockId === act[i].id) y *= .85; if (tb.g7 && i === top) y *= 1.25; if (tb.g7all && TS.clo.has(act[i].arch) && act[i].ovr >= 80) y *= 1.15; w[i] = y; }); }   // 플레이오프: 에이스 잠금 −15%·7차전 몰아주기·7차전 클로저
@@ -5732,7 +5744,7 @@ function gcAlloc(total, w, key) {   /* 결정적 분배(해시 가중, 최대 �
 const gcK = S => S.poOn ? 'p' + (S.pgn || 0) : S.day;   // 경기 해시 키: 정규시즌은 경기일, 플레이오프는 플레이오프 경기 번호
 const GC_TS = .575;   // 실제 로스터 TS 분포 중심(설계 추정)
 function gcShoot(p, pts, min, key, po) {   /* 득점을 2점·3점·자유투로 정확히 분해 + 시도 수 */
-  const r = k => hrand(key, p.id, k), a = p.arch, ts = p.ts || GC_TS, sh = TS.sh.has(a), big = BIGS.has(a), gd = GUARDS.has(a);
+  const r = k => hrand(key, p.id, k), a = p.arch, ts = (p.ts || GC_TS) - (typeof rkTs === 'function' ? rkTs(p) : 0), sh = TS.sh.has(a), big = BIGS.has(a), gd = GUARDS.has(a);
   const p2 = clamp((po ? .482 : .508) + (ts - GC_TS) * 1.1 + (big ? .06 : gd ? -.03 : 0), .4, .72), p3 = clamp((po ? .34 : .36) + (ts - GC_TS) * .5 + (sh ? .015 : 0), .25, .46), pf = clamp((po ? .79 : .815) + (big ? -.07 : gd ? .04 : 0) + (ts - GC_TS) * .5 + (r('fp') - .5) * .08, .5, .93);
   const s3 = (sh ? .68 : big ? .16 : gd ? .56 : .48) * (po ? .92 : 1), sF = big || TS.post.has(a) || TS.ath.has(a) ? .22 : sh ? .12 : .175;
   let ftm = Math.min(pts, Math.round(pts * sF * (po ? 1.13 : 1.05) * (.55 + .9 * r('f')))), R = pts - ftm, tpm = Math.min(Math.floor(R / 3), Math.round(R * s3 * (.55 + .9 * r('t')) / 3));
