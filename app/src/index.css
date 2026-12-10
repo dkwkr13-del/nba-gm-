@@ -1822,14 +1822,19 @@ button {
 }
 .xmas-showcase-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 1120px) {
+  .xmas-showcase-grid {
+    grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+  }
 }
 .xmas-game-card {
   background: var(--bg-elevated);
   border: 1px solid rgba(232, 23, 75, 0.3);
   border-radius: 9px;
-  padding: 12px;
+  padding: 11px 10px;
 }
 
 
