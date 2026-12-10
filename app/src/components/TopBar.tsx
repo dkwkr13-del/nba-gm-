@@ -1,0 +1,109 @@
+import { Calendar, FastForward, LogOut, Save } from 'lucide-react';
+import { useGameStore } from '../store/gameStore';
+import { formatKoreanDate, formatMillionsShort, getCapTier } from '../utils/format';
+
+interface TopBarProps {
+  onOpenSaveModal: () => void;
+}
+
+export function TopBar({ onOpenSaveModal }: TopBarProps) {
+  const { season, currentDate, gamePhase, cba, userTeamId, teams, advanceDays, returnToTeamSelect } =
+    useGameStore();
+  const team = teams.find((t) => t.id === userTeamId);
+  if (!team) return null;
+
+  const cap = getCapTier(team.payroll, cba);
+  const daysFromStart = Math.max(
+    0,
+    Math.round(
+      (new Date(currentDate + 'T12:00:00Z').getTime() - new Date('2026-10-01T12:00:00Z').getTime()) /
+        86_400_000
+    )
+  );
+  const progressPct = Math.min(100, Math.max(3, (daysFromStart / 260) * 100));
+
+  return (
+    <header className="topbar">
+      <div className="topbar-row">
+        <div className="topbar-brand">
+          <div
+            className="team-monogram"
+            style={{ width: 38, height: 38, fontSize: 16, background: team.colors.primary }}
+          >
+            {team.abbr}
+          </div>
+          <div>
+            <div className="topbar-team-name">{team.name}</div>
+            <div className="topbar-season">
+              {season} NBA · {team.conference} · {team.gm.direction}
+            </div>
+          </div>
+        </div>
+
+        <div className="topbar-stats">
+          <div className="stat-chip">
+            <Calendar size={13} color="#38bdf8" />
+            <span className="font-mono">{formatKoreanDate(currentDate)}</span>
+            <span className="badge badge-sky">{gamePhase}</span>
+          </div>
+          <div className="stat-chip">
+            <span style={{ color: 'var(--text-muted)' }}>팀 OVR</span>
+            <strong className="font-mono" style={{ color: 'var(--accent-gold)' }}>
+              {team.teamOvr}
+            </strong>
+            <span style={{ color: 'var(--text-muted)' }}>|</span>
+            <span className="font-mono">
+              {team.wins ?? 0}승 {team.losses ?? 0}패
+            </span>
+          </div>
+          <div className="stat-chip">
+            <span style={{ color: 'var(--text-muted)' }}>페이롤</span>
+            <strong className="font-mono">{formatMillionsShort(team.payroll)}</strong>
+            <span className={`badge badge-${cap.tone}`}>{cap.label}</span>
+          </div>
+        </div>
+
+        <div className="topbar-actions">
+          <button
+            id="btn-advance-1d"
+            className="btn btn-sm btn-primary"
+            onClick={() => advanceDays(1)}
+            title="1일 진행"
+          >
+            <FastForward size={13} />
+            +1일
+          </button>
+          <button
+            id="btn-advance-5d"
+            className="btn btn-sm"
+            onClick={() => advanceDays(5)}
+            title="5일 진행"
+          >
+            +5일
+          </button>
+          <button id="btn-open-save" className="btn btn-sm btn-sky" onClick={onOpenSaveModal}>
+            <Save size={13} />
+            세이브
+          </button>
+          <button
+            id="btn-change-team"
+            className="btn btn-sm"
+            onClick={returnToTeamSelect}
+            title="팀 선택 화면으로"
+          >
+            <LogOut size={13} />
+            팀 변경
+          </button>
+        </div>
+      </div>
+
+      <div className="season-progress-bar">
+        <span>[캠프 10.1]</span>
+        <div className="progress-track">
+          <div className="progress-fill" style={{ width: `${progressPct}%` }} />
+        </div>
+        <span>[프리시즌 10.6] · [개막 10.20] · [데드라인 2.4] · [플레이오프 4.19]</span>
+      </div>
+    </header>
+  );
+}

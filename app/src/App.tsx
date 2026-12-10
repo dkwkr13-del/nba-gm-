@@ -1,0 +1,79 @@
+import { useEffect, useState } from 'react';
+import { Briefcase, DollarSign, Globe, Layers, UserPlus, Users } from 'lucide-react';
+import { FinanceTab } from './components/FinanceTab';
+import { FreeAgentsTab } from './components/FreeAgentsTab';
+import { FrontOfficeTab } from './components/FrontOfficeTab';
+import { LeagueTab } from './components/LeagueTab';
+import { PicksTab } from './components/PicksTab';
+import { RosterTab } from './components/RosterTab';
+import { SaveLoadModal } from './components/SaveLoadModal';
+import { TeamSelect } from './components/TeamSelect';
+import { TopBar } from './components/TopBar';
+import { type ActiveTab, useGameStore } from './store/gameStore';
+
+const TABS: { id: ActiveTab; label: string; icon: typeof Users }[] = [
+  { id: 'roster', label: '로스터', icon: Users },
+  { id: 'finance', label: '재정 & CBA', icon: DollarSign },
+  { id: 'picks', label: '드래프트 픽', icon: Layers },
+  { id: 'fa', label: 'FA 시장', icon: UserPlus },
+  { id: 'league', label: '리그 현황', icon: Globe },
+  { id: 'office', label: '프런트 오피스', icon: Briefcase },
+];
+
+export default function App() {
+  const { userTeamId, activeTab, setActiveTab, refreshSaveMetas, toast, clearToast } = useGameStore();
+  const [showSaveModal, setShowSaveModal] = useState(false);
+
+  useEffect(() => {
+    refreshSaveMetas();
+  }, [refreshSaveMetas]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => clearToast(), 3200);
+    return () => clearTimeout(t);
+  }, [toast, clearToast]);
+
+  return (
+    <>
+      {!userTeamId ? (
+        <TeamSelect onOpenLoadModal={() => setShowSaveModal(true)} />
+      ) : (
+        <div className="app-shell">
+          <TopBar onOpenSaveModal={() => setShowSaveModal(true)} />
+          <nav className="tabbar-wrap" aria-label="Main Navigation">
+            <div className="tabbar">
+              {TABS.map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  id={`tab-${id}`}
+                  className={`tab-item ${activeTab === id ? 'active' : ''}`}
+                  onClick={() => setActiveTab(id)}
+                >
+                  <Icon size={15} />
+                  {label}
+                </button>
+              ))}
+            </div>
+          </nav>
+          <main className="main-content">
+            {activeTab === 'roster' && <RosterTab />}
+            {activeTab === 'finance' && <FinanceTab />}
+            {activeTab === 'picks' && <PicksTab />}
+            {activeTab === 'fa' && <FreeAgentsTab />}
+            {activeTab === 'league' && <LeagueTab />}
+            {activeTab === 'office' && <FrontOfficeTab />}
+          </main>
+        </div>
+      )}
+
+      {showSaveModal && <SaveLoadModal onClose={() => setShowSaveModal(false)} />}
+
+      {toast && (
+        <div className={`toast toast-${toast.tone}`} role="status">
+          <span>{toast.message}</span>
+        </div>
+      )}
+    </>
+  );
+}
