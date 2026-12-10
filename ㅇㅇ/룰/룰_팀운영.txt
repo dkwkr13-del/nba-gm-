@@ -152,6 +152,40 @@
 | **Veteran Mentor** | 베테랑 관리 탁월, Player Relations A+ | 젊은 선수 개발 미흡 |
 | **Analytics Disciple** | 데이터 기반 최적 라인업 | 멘탈·감성 관리 부족 |
 
+#### [2026-27 시즌 30개 팀 감독 & 성향 매핑 (프리시즌 시작 기준)]
+| 컨퍼런스 | 팀 | 감독 (Head Coach) | 유형 (Archetype) | 비고 |
+|---|---|---|---|---|
+| East | BOS | Joe Mazzulla | Analytics Disciple | 3PT·스페이싱 극대화 |
+| East | BKN | Jordi Fernández | Player Whisperer | 젊은 코어 육성·에너지 |
+| East | NYK | Mike Brown | Defensive Mastermind | 수비 조직력·베테랑 운영 |
+| East | PHI | Nick Nurse | System Coach | 변칙 수비·스타 의존 |
+| East | TOR | Darko Rajaković | Player Whisperer | 볼 무브먼트·리빌딩 |
+| East | CHI | Tiago Splitter | Player Whisperer | 신임 감독·유망주 개발 |
+| East | CLE | Kenny Atkinson | Offensive Guru | 현대적 오펜스·스페이싱 |
+| East | DET | J.B. Bickerstaff | Defensive Mastermind | 수비 정체성·라커룸 장악 |
+| East | IND | Rick Carlisle | Offensive Guru | 하이 템포·베테랑 명장 |
+| East | MIL | Taylor Jenkins | System Coach | 신임 감독·전환 공격 |
+| East | ATL | Quin Snyder | System Coach | 픽앤롤·전술 디테일 |
+| East | CHA | Charles Lee | Player Whisperer | 젊은 선수 육성·수비 개선 |
+| East | MIA | Erik Spoelstra | Defensive Mastermind | 리그 최상위 전술·조정력 |
+| East | ORL | Sean Sweeney | Defensive Mastermind | 신임 감독·엘리트 수비 |
+| East | WAS | Brian Keefe | Player Whisperer | 핫시트 압박(개막 부진 시 대행 전환 리스크) |
+| West | DEN | David Adelman | Offensive Guru | 요키치 중심 오펜스 계승 |
+| West | MIN | Chris Finch | Offensive Guru | 프리플로우·클러치 대응 |
+| West | OKC | Mark Daigneault | Analytics Disciple | 최정상 육성·전술 유연성 |
+| West | POR | Micah Nori | Player Whisperer | 신임 감독·리빌딩 지휘 |
+| West | UTA | Will Hardy | Analytics Disciple | 창의적 전술·리빌딩 |
+| West | GSW | Steve Kerr | System Coach | 모션 오펜스·베테랑 관리 |
+| West | LAC | Tyronn Lue | Veteran Mentor | 플레이오프 조정력·스타 관리 |
+| West | LAL | JJ Redick | Analytics Disciple | 데이터 기반 세트 오펜스 |
+| West | PHX | Jordan Ott | Offensive Guru | 신임 감독·스페이싱 전술 |
+| West | SAC | Doug Christie | Player Whisperer | 핫시트 압박(초반 성적 중요) |
+| West | DAL | Dusty May | Offensive Guru | 신임 감독·대학 출신 공격 전술 |
+| West | HOU | Ime Udoka | Defensive Mastermind | 강인한 수비·피지컬 농구 |
+| West | MEM | Tuomas Iisalo | System Coach | 유럽식 고속 템포·픽앤롤 |
+| West | NOP | Jamahl Mosley | Defensive Mastermind | 신임 감독·수비 조직력 |
+| West | SAS | Mitch Johnson | Player Whisperer | 웸반야마 중심 육성·시스템 |
+
 #### [감독 핫시트 (Hot Seat) 게이지]
 * 게이지 범위: 0~100
 * **100 도달:** 자동 경질 이벤트 발동

@@ -87,7 +87,7 @@ Joan Beringer            | C/PF  | 20  | $4,410,000  | RS (2025-29) TO 27-29    
 Jaylen Clark             | SG    | 25  | $3,090,000  | 2026-29                          | UDFA, debut 2024
 Terrence Shannon Jr.     | SG/SF | 26  | $2,800,000  | RS (2024-28) TO 27-28            | 2024 R2 #27? UDFA debut 2024
 Bones Hyland             | PG/SG | 26  | $2,449,421  | 1yr min (2026-27) exp            | 2021 R1 #26
-Trey Lyles               | F     | 31  | $2,449,421  | 1yr min (2026-27) exp            | -
+Trey Lyles               | PF/C  | 31  | $2,449,421  | 1yr min (2026-27) exp            | 2015 R1 #12
 Isaiah Evans             | SG    | 21  | $1,357,763  | 2026-30                          | 2026 R2
 Two-Way: Rocco Zikarsky (C, 20, TW), Zyon Pullin (PG, 25, TW), Johni Broome (PF, 24, TW)
 
@@ -146,7 +146,7 @@ Aday Mara                | C     | 21  | $5,791,680  | 4yr/RS (2026-30) TO 28-30
 Nikola Topic             | PG    | 21  | $5,429,760  | RS (2024-28) TO 27-28            | 2024 R1 #12
 Kenrich Williams         | PF/SF | 32  | $5,000,000  | 2026-27 exp                      | UDFA, debut 2018
 Thomas Sorber            | C     | 20  | $4,887,720  | RS (2025-29) TO 27-29            | 2025 R1 #15
-Bennett Stirtz           | PG    | 23  | $4,717,320  | 4yr/RS (2026-30) TO 28-30        | 2026 R1 #17
+Bennett Stirtz           | PG    | 23  | $4,717,320  | 4yr/RS (2026-30) TO 28-30        | 2026 R1 #16
 Jared McCain             | SG/PG | 22  | $4,422,600  | RS (2024-28) TO 27-28            | 2024 R1 #16
 Nique Clifford           | SG/SF | 24  | $3,263,400  | RS (2025-29) TO 27-29            | 2025 R1 #24
 Ajay Mitchell            | PG    | 24  | $2,850,000  | 2026-28 (TO 27-28)               | UDFA, debut 2024
@@ -212,7 +212,7 @@ Yang Hansen              | C     | 21  | $4,640,000  | RS (2025-29) TO 27-29    
 Micah Potter             | C     | 28  | $2,800,000  | 1yr (2026-27) exp                | UDFA, debut 2024
 Vit Krejci               | SG/SF | 26  | $2,670,000  | 2026-28                          | 2020 R1 #37? R2
 Sidy Cissoko             | SG/SF | 22  | $2,500,000  | 1yr (2026-27) exp                | 2023 R2 #44
-Branden Carlson          | F     | 27  | $2,449,421  | 1yr min (2026-27) exp            | -
+Branden Carlson          | C     | 27  | $2,449,421  | 1yr min (2026-27) exp            | Undrafted (2024)
 Two-Way: Jayson Kent (SF, 24, TW), Chris Youngblood (SG, 24, TW), John Tonje (PG/SG, 25, TW)
 
 Draft Pick Assets (2027-2033):
@@ -322,7 +322,7 @@ Note: Kristaps Porzingis·Al Horford·De'Anthony Melton·Georges Niang 영입 / 
 Name                     | Pos   | Age | Salary      | Contract                         | Draft
 -------------------------|-------|-----|-------------|----------------------------------|------------------
 Stephen Curry            | PG/SG | 38  | $62,587,158 | 2026-29                          | 2009 R1 #7
-Jimmy Butler             | F     | 37  | $56,830,000 | 2026-27 exp                      | -
+Jimmy Butler             | SF/SG | 37  | $56,830,000 | 2026-27 exp                      | 2011 R1 #30
 Draymond Green           | PF/C  | 36  | $27,680,000 | 2026-27 exp (TK 15%)             | 2012 R2 #35
 Kristaps Porzingis       | PF/C  | 31  | $20,000,000 | 2yr/$40M (2026-28)               | 2015 R1 #4
 Moses Moody              | SG/SF | 24  | $12,500,000 | 2026-28                          | 2021 R1 #14
@@ -332,8 +332,8 @@ De'Anthony Melton        | SG    | 28  | $6,064,000  | 2yr Taxpayer MLE (2026-28
 Brandin Podziemski       | SG/PG | 23  | $5,680,000  | 2026-31 (4yr ext)                | 2023 R1 #19
 Gui Santos               | SF    | 24  | $4,630,000  | 2026-29                          | 2022 R2 #55
 Gary Payton II           | PG/SG | 34  | $2,449,421  | 1yr min (2026-27) exp            | UDFA, debut 2016
-Georges Niang            | F     | 26  | $2,449,421  | 1yr min (2026-27) exp            | -
-Charles Bassey           | F     | 26  | $2,449,421  | 1yr min (2026-27) exp            | -
+Georges Niang            | PF    | 26  | $2,449,421  | 1yr min (2026-27) exp            | 2016 R2 #50
+Charles Bassey           | C     | 26  | $2,449,421  | 1yr min (2026-27) exp            | 2021 R2 #53
 Brandon Williams         | PG    | 26  | $2,449,421  | 1yr min (2026-27) exp            | 2023 R2 #34
 Will Richard             | SG/SF | 25  | $2,150,000  | 2026-29                          | 2025 R2 #56
 Two-Way: LJ Cryer (PG, 25, TW), Malevy Leons (PF, 27, TW), Graham Ike (PF, 24, TW)
@@ -386,8 +386,8 @@ Darius Garland           | PG    | 26  | $42,166,510 | 2026-28                  
 Brandon Ingram           | SF/PF | 29  | $40,000,000 | 2026-28 (PO 27-28)               | 2016 R1 #2
 Max Strus                | SG/SF | 30  | $16,660,836 | 2026-27 exp                      | UDFA, debut 2019
 Rui Hachimura            | PF/SF | 28  | $14,000,000 | 2yr/$28M (2026-28)               | 2019 R1 #9
-Derrick Jones Jr.        | F     | 29  | $10,476,190 | 2026-27 exp                      | -
-Keaton Wagler            | PG/SG | 19  | $9,674,760  | 4yr/RS (2026-30) TO 28-30        | 2026 R1 #8
+Derrick Jones Jr.        | SF/PF | 29  | $10,476,190 | 2026-27 exp                      | Undrafted (2016)
+Keaton Wagler            | PG/SG | 19  | $9,674,760  | 4yr/RS (2026-30) TO 28-30        | 2026 R1 #5
 Brook Lopez              | C     | 38  | $9,187,500  | 2026-27 exp                      | 2008 R1 #10
 Gradey Dick              | SG    | 23  | $7,131,511  | RS (2023-27) exp                 | 2023 R1 #13
 Isaiah Jackson           | PF/C  | 24  | $7,000,000  | 2yr/$13.4M (2026-28)             | 2021 R1 #22
@@ -570,13 +570,13 @@ Domantas Sabonis         | C/PF  | 30  | $45,472,000 | 2026-28                  
 De'Andre Hunter          | SF/PF | 29  | $24,910,714 | 2026-27 exp                      | 2019 R1 #4
 Keegan Murray            | PF/SF | 26  | $24,137,936 | 5yr/$140M ext (2026-31)          | 2022 R1 #4
 Malik Monk               | SG/PG | 28  | $20,190,035 | 2026-28 (PO 27-28)               | 2017 R1 #11
-Darius Acuff Jr.         | PG    | 20  | $8,021,640  | 4yr/RS (2026-30) TO 28-30        | 2026 R1 #5
+Darius Acuff Jr.         | PG    | 20  | $8,021,640  | 4yr/RS (2026-30) TO 28-30        | 2026 R1 #7
 Precious Achiuwa         | PF/C  | 27  | $5,477,000  | 2yr BAE (2026-28)                | 2020 R1 #20
 Alex Karaban             | PF    | 24  | $2,948,280  | 4yr/RS (2026-30) TO 28-30        | 2026 R1 #29
-Daeqwon Plowden          | F     | 28  | $2,449,421  | 2yr (2026-28)                    | -
+Daeqwon Plowden          | SG/SF | 28  | $2,449,421  | 2yr (2026-28)                    | Undrafted (2022)
 Ben Simmons              | PF/PG | 30  | $2,449,421  | 1yr min (2026-27) exp            | 2yr
 Maxime Raynaud           | C     | 23  | $2,150,917  | 2026-28                          | 2025 R2 #42
-Gabe Vincent             | F     | 30  | $1,970,799  | 1yr (2026-27) exp                | -
+Gabe Vincent             | PG/SG | 30  | $1,970,799  | 1yr (2026-27) exp                | Undrafted (2018)
 Emanuel Sharp            | SG    | 22  | $1,357,763  | 2026-29                          | 2026 R2
 Two-Way: Jonathan Mogbo (PF, 25, TW), Leaky Black (SF, 27, TW), Sean Pedulla (PG, 24, TW)
 
@@ -626,7 +626,7 @@ Note: Cooper Flagg 2년차 / Zaccharie Risacher·Santi Aldama·Marcus Sasser 영
 Name                     | Pos   | Age | Salary      | Contract                         | Draft
 -------------------------|-------|-----|-------------|----------------------------------|------------------
 Kyrie Irving             | PG/SG | 34  | $39,491,282 | 2026-28 (PO 27-28)               | 2011 R1 #1
-PJ Washington            | F     | 28  | $19,813,044 | 2026-30                          | -
+PJ Washington            | PF    | 28  | $19,813,044 | 2026-30                          | 2019 R1 #12
 Daniel Gafford           | C     | 28  | $17,263,584 | 2026-29                          | 2019 R2 #38
 Santi Aldama             | PF/C  | 25  | $17,007,043 | 2026-28 (TO 27-28)               | 2021 R1 #30
 Cooper Flagg             | SF/PF | 19  | $14,517,480 | RS (2025-29) TO 27-29            | 2025 R1 #1
@@ -639,7 +639,7 @@ Morez Johnson Jr.        | PF/C  | 20  | $6,754,800  | 4yr/RS (2026-30) TO 28-30
 Marcus Sasser            | PG/SG | 26  | $5,198,983  | 1yr BAE (2026-27) exp            | UDFA, debut 2023
 Sergio De Larrea         | PG    | 20  | $3,182,280  | 4yr/RS (2026-30) TO 28-30        | 2026 R1 #25
 Tarik Biberovic          | SF/SG | 25  | $3,000,000  | 2yr MLE (2026-28) TO 27-28       | 2023 R2 #56
-Moussa Cisse             | PF/C  | 24  | $2,185,116  | 2026-28                          | -
+Moussa Cisse             | C/PF  | 24  | $2,185,116  | 2026-28                          | Undrafted (2025)
 Two-Way: Walter Clayton Jr. (PG/SG, 23, TW), Jett Howard (SF, 23, TW), Tobi Lawal (PF, 23, TW)
 
 Draft Pick Assets (2027-2033):
@@ -699,8 +699,8 @@ Clint Capela             | C     | 32  | $7,040,000  | 2026-28 (TK 5%)          
 Marcus Smart             | PG/SG | 32  | $6,064,000  | 2yr Taxpayer MLE (2026-28)       | 2014 R1 #6
 Jae'Sean Tate            | SF/PF | 31  | $2,449,421  | 1yr min (2026-27) exp            | UDFA, debut 2020
 Bogdan Bogdanovic        | SG/SF | 34  | $2,449,421  | 1yr min (2026-27) exp            | 2014 R1 #27
-Isaiah Crawford          | SG/SF | 25  | $2,449,421  | 2026-28                          | -
-Bruce Thornton           | PG    | 23  | $1,357,763  | 2026-30                          | -
+Isaiah Crawford          | SF/SG | 25  | $2,449,421  | 2026-28                          | Undrafted (2024)
+Bruce Thornton           | PG    | 23  | $1,357,763  | 2026-30                          | 2026 R2 #31
 Two-Way: Quadir Copeland (PG, 23, TW), Julian Phillips (SF, 23, TW), Oscar Tshiebwe (PF, 27, TW)
 
 Draft Pick Assets (2027-2033):
@@ -750,13 +750,13 @@ Name                     | Pos   | Age | Salary      | Contract                 
 Jerami Grant             | PF/SF | 32  | $34,206,898 | 2026-28 (PO 27-28)               | 2014 R2 #39
 Isaiah Stewart           | PF/C  | 25  | $15,000,000 | 2026-28                          | 2020 R1 #16
 Cameron Boozer           | PF/C  | 19  | $11,849,760 | 4yr/RS (2026-30) TO 28-30        | 2026 R1 #3
-Ty Jerome                | F     | 29  | $9,220,050  | 2026-28                          | -
+Ty Jerome                | PG/SG | 29  | $9,220,050  | 2026-28                          | 2019 R1 #24
 Quinten Post             | C     | 26  | $8,285,714  | 3yr/$26.1M (2026-29)             | UDFA, debut 2024
 Taylor Hendricks         | PF    | 23  | $7,805,900  | RS (2023-27) exp                 | 2023 R1 #9
 Zach Edey                | C     | 24  | $6,332,760  | RS (2024-28) TO 27-28            | 2024 R1 #9
 Cedric Coward            | SF    | 23  | $6,001,080  | RS (2025-29) TO 27-29            | 2025 R1 #11
 Kris Murray              | PF    | 26  | $5,315,004  | RS (2023-27) exp                 | 2023 R2 #23? R1 #23
-Karim Lopez              | SF/PF | 19  | $3,746,760  | 4yr/RS (2026-30) TO 28-30        | -
+Karim Lopez              | SF/PF | 19  | $3,746,760  | 4yr/RS (2026-30) TO 28-30        | 2026 R1 #21
 Olivier-Maxence Prosper  | SF/PF | 24  | $2,497,812  | 1yr (2026-27) exp                | 2023 R1 #24
 Scotty Pippen Jr.        | PG    | 26  | $2,461,462  | 2026-28                          | UDFA, debut 2022
 Cam Spencer              | PG/SG | 26  | $2,411,090  | 2026-29                          | UDFA, debut 2024
@@ -813,7 +813,7 @@ Zion Williamson          | PF/C  | 26  | $42,166,510 | 2026-28                  
 Jalen Green              | SG    | 24  | $36,251,166 | 2026-28 (PO 27-28)               | 2021 R1 #2
 Jordan Poole             | SG/PG | 27  | $34,040,000 | 2026-27 exp                      | 2019 R1 #28
 Trey Murphy III          | SF    | 26  | $27,000,000 | 2026-29                          | 2021 R1 #17
-Herb Jones               | F     | 28  | $14,900,000 | 2026-30 (ext)                    | -
+Herb Jones               | SF/PF | 28  | $14,900,000 | 2026-30 (ext)                    | 2021 R2 #35
 Jeremiah Fears           | PG    | 20  | $7,900,000  | RS (2025-29) TO 27-29            | 2025 R1 #7
 Bennedict Mathurin       | SG/SF | 24  | $7,500,000  | 2yr/$15.4M (2026-28)             | 2022 R1 #6
 Saddiq Bey               | SF/PF | 27  | $6,560,000  | 2026-30 (ext)                    | 2020 R1 #19
@@ -881,8 +881,8 @@ Luke Kornet              | C     | 31  | $10,450,000 | 2026-29                  
 Stephon Castle           | PG/SG | 22  | $10,020,000 | RS (2024-28) TO 27-28            | 2024 R1 #4
 Harrison Barnes          | SF/PF | 34  | $8,000,000  | 1yr (2026-27) exp                | 2012 R1 #7
 Carter Bryant            | SF/PF | 21  | $5,150,000  | RS (2025-29) TO 27-29            | 2025 R1 #14
-Jayden Quaintance        | C/PF  | 19  | $3,900,000  | 4yr/RS (2026-30) TO 28-30        | 2026 R1 #18
-Tarris Reed Jr.          | C     | 23  | $3,080,000  | 4yr/RS (2026-30) TO 28-30        | -
+Jayden Quaintance        | C/PF  | 19  | $3,900,000  | 4yr/RS (2026-30) TO 28-30        | 2026 R1 #20
+Tarris Reed Jr.          | C     | 23  | $3,080,000  | 4yr/RS (2026-30) TO 28-30        | 2026 R1 #26
 Jordan McLaughlin        | PG    | 30  | $2,449,421  | 1yr min (2026-27) exp            | UDFA, debut 2018
 Two-Way: Ja'Kobi Gillespie (PG/SG, 22, TW), Maliq Brown (PF, 23, TW), David Jones-Garcia (SG/SF, 25, TW)
 
