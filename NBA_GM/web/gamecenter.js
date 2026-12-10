@@ -23,6 +23,7 @@ function gcAlloc(total, w, key) {   /* 결정적 분배(해시 가중, 최대 �
   const v = w.map((x, i) => Math.max(1e-6, x * (.6 + .8 * hrand(key, i)))), s = v.reduce((a, b) => a + b, 0), raw = v.map(x => total * x / s), fl = raw.map(Math.floor);
   let rem = total - fl.reduce((a, b) => a + b, 0); raw.map((x, i) => [x - fl[i], i]).sort((a, b) => b[0] - a[0]).slice(0, Math.max(0, rem)).forEach(([, i]) => fl[i]++); return fl;
 }
+const gcK = S => S.poOn ? 'p' + (S.pgn || 0) : S.day;   // 경기 해시 키: 정규시즌은 경기일, 플레이오프는 플레이오프 경기 번호
 const GC_TS = .575;   // 실제 로스터 TS 분포 중심(설계 추정)
 function gcShoot(p, pts, min, key) {   /* 득점을 2점·3점·자유투로 정확히 분해 + 시도 수 */
   const r = k => hrand(key, p.id, k), a = p.arch, ts = p.ts || GC_TS, sh = TS.sh.has(a), big = BIGS.has(a), gd = GUARDS.has(a);
@@ -36,7 +37,7 @@ function gcShoot(p, pts, min, key) {   /* 득점을 2점·3점·자유투로 정
   return { fgm: fgm2 + tpm, fga: fga2 + tpa, tpm, tpa, ftm, fta };
 }
 function gcLines(S, t, act, mins, Pp) {   /* boxFor에서: 슈팅·스틸·블록·턴오버 */
-  const key = ['gcb', G.year, S.day, t].join('|'), sh = act.map((p, i) => gcShoot(p, Pp[i], mins[i], key)), r = k => hrand(key, k);
+  const key = ['gcb', G.year, gcK(S), t].join('|'), sh = act.map((p, i) => gcShoot(p, Pp[i], mins[i], key)), r = k => hrand(key, k);
   const n = (m, sp) => Math.max(0, Math.round(m + (r(sp) - .5) * 2 * Math.sqrt(m) * 1.2));
   const stl = gcAlloc(n(GC_LG.stl, 's'), act.map((p, i) => mins[i] * (GUARDS.has(p.arch) ? 1.3 : 1) * (TS.dw.has(p.arch) ? 1.4 : 1)), key + '|st');
   const blk = gcAlloc(n(GC_LG.blk, 'b'), act.map((p, i) => mins[i] * (BIGS.has(p.arch) ? 3 : TS.rim.has(p.arch) ? 2.5 : GUARDS.has(p.arch) ? .3 : 1)), key + '|bk');
@@ -44,7 +45,7 @@ function gcLines(S, t, act, mins, Pp) {   /* boxFor에서: 슈팅·스틸·블�
   return act.map((p, i) => Object.assign(sh[i], { stl: stl[i], blk: blk[i], tov: tov[i] }));
 }
 function gcFlow(S, h, a, ph, pa, x) {   /* 쿼터 점수(정규 4쿼터 + 연장) — 최종 점수·연장·클러치 판정과 일치하도록 분해 */
-  const key = ['gcq', G.year, S.day, h, a].join('|'), out = { h: [], a: [], ot: x.ot || 0 };
+  const key = ['gcq', G.year, gcK(S), h, a].join('|'), out = { h: [], a: [], ot: x.ot || 0 };
   let rh = ph, ra = pa; if (x.ot) { const y = 6 + Math.floor(hrand(key, 'oty') * 8); const lo = Math.min(ph, pa) - y; rh = ra = lo; out.oth = ph - lo; out.ota = pa - lo; }
   const split = (tot, t, s) => { const adj = coachSk(stfOf(t, 'hc')).adj - .5, w = [0, 1, 2, 3].map(q => .25 + (hrand(key, s, q) - .5) * .07 + (q === 2 ? adj * .03 : 0)), sw = w.reduce((p, c) => p + c, 0); const v = w.map(z => Math.round(tot * z / sw)); v[3] += tot - v.reduce((p, c) => p + c, 0); return v; };
   out.h = split(rh, h, 'h'); out.a = split(ra, a, 'a');
@@ -55,7 +56,33 @@ function gcFlow(S, h, a, ph, pa, x) {   /* 쿼터 점수(정규 4쿼터 + 연장
   return out;
 }
 const gcSum = L => L.reduce((a, z) => ({ min: a.min + z.min, pts: a.pts + z.pts, reb: a.reb + z.reb, ast: a.ast + z.ast, stl: a.stl + (z.stl || 0), blk: a.blk + (z.blk || 0), tov: a.tov + (z.tov || 0), fgm: a.fgm + (z.fgm || 0), fga: a.fga + (z.fga || 0), tpm: a.tpm + (z.tpm || 0), tpa: a.tpa + (z.tpa || 0), ftm: a.ftm + (z.ftm || 0), fta: a.fta + (z.fta || 0) }), { min: 0, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, tov: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0 });
+const gcRo = n => [0, 3, 6].includes(n % 10) ? '으로' : '로';   // 숫자 뒤 조사(영·삼·육 받침 → 으로)
 const gcPct = (m, a) => a ? (m / a * 100).toFixed(1) + '%' : '—';
+
+// ── 플레이오프 (playoffsAll에서 호출) ──
+function poGameBox(S, o, agg) {   /* 플레이오프 한 경기 박스: 주 난수 상태를 경기별 해시 시드로 잠시 바꿨다가 되돌린다 → 시리즈 결과·이후 난수열 불변 */
+  const s0 = RNG.s; let bh, ba; RNG.s = (hrand('pobox', G.year, S.pgn, o.h, o.a) * 4294967296) | 0;
+  try { bh = boxFor(S, o.h, o.ph, o.x.ot || 0); ba = boxFor(S, o.a, o.pa, o.x.ot || 0); } finally { RNG.s = s0; }
+  for (const [t, L] of [[o.h, bh], [o.a, ba]]) for (const z of L) { const e = agg[z.id] = agg[z.id] || { id: z.id, n: z.n, t, g: 0, min: 0, pts: 0, reb: 0, ast: 0 }; e.g++; e.min += z.min; e.pts += z.pts; e.reb += z.reb; e.ast += z.ast; }
+  const u = G.user; if (u == null || (o.h !== u && o.a !== u)) return;
+  G.poLog.push({ po: 1, sid: o.sid, rd: o.rd, gi: o.gi, day: -1, h: o.h, a: o.a, ph: o.ph, pa: o.pa, bh, ba, ot: o.x.ot || 0, cl: o.x.close ? { close: true, flip: o.x.flip, clo: o.x.clo } : null, th: o.x.th, ta: o.x.ta, q: gcFlow(S, o.h, o.a, o.ph, o.pa, o.x), adj: o.adj, sa: o.A, st: o.st });
+}
+function poLeaders(agg, a, b) {   /* 시리즈 주요 선수(팀별 평균 득점 상위 3) */
+  const L = Object.values(agg), top = t => L.filter(e => e.t === t).sort((p, q) => q.pts / q.g - p.pts / p.g).slice(0, 3);
+  return { [a]: top(a), [b]: top(b) };
+}
+const poShownOK = rd => !G.po || G.phase !== 'po' || rd < G.poShown;   // 공개된 라운드만(플레이오프는 미리 계산되고 라운드별로 공개)
+function poSeries(i) { const s = G.po && G.po.series[i]; return s && poShownOK(s.round) ? s : null; }
+function poSeed(t) { const P = G.po; if (!P) return null; const c = P.seeds.E.includes(t) ? 'E' : P.seeds.W.includes(t) ? 'W' : null; return c ? P.seeds[c].indexOf(t) + 1 : null; }
+function poMy(g, u) { const me = g.sa === u ? 0 : 1; return [g.st[me], g.st[1 - me]]; }   // 이 경기 후 우리 기준 시리즈 승패
+function poTags(s) {   /* 시리즈 서사(기록만): 스윕·7차전·열세 뒤집기·하위 시드 이변·접전/연장 */
+  const T = []; let ww = 0, lw = 0, worst = 0, at = null;
+  for (const [h, ph, pa] of s.games) { if ((ph > pa) === (h === s.w)) ww++; else lw++; if (ww - lw < worst) { worst = ww - lw; at = `${ww}-${lw}`; } }
+  if (s.y === 0) T.push('스윕'); if (s.x + s.y === 7) T.push('7차전'); if (worst <= -2) T.push(`${at} 열세 뒤집기`);
+  const sw = poSeed(s.w), sl = poSeed(s.l); if (s.round < 3 && sw && sl && sw >= 5 && sl <= 2) T.push('하위 시드 이변');
+  const ot = s.games.filter(z => z[3]).length, cl = s.games.filter(z => z[4]).length; if (ot) T.push(`연장 ${ot}경기`); if (cl >= 3) T.push(`3점 차 이내 접전 ${cl}경기`);
+  return T;
+}
 
 // ── 경기 후: 기록에서만 문장 만들기 ──
 function gcFacts(g, u) {
@@ -67,11 +94,12 @@ function gcFacts(g, u) {
 }
 function gcPost(g) {   /* 감독 경기 후 코멘트 */
   const u = G.user, F = gcFacts(g, u), x = stfOf(u, 'hc'), L = [], QN = ['1쿼터', '2쿼터', '3쿼터', '4쿼터'];
+  if (g.po && g.st) { const [m, o] = poMy(g, u); L.push(m === 4 ? '시리즈를 끝냈습니다. 다음 라운드 준비에 들어갑니다.' : o === 4 ? '시즌이 여기서 끝났습니다. 선수들은 할 만큼 했습니다.' : o === 3 ? `시리즈 ${m}-${o}, 이제 한 경기도 질 수 없습니다.` : m === 3 ? `시리즈 ${m}-${o}, 한 경기 남았습니다.` : `시리즈 ${m}-${o}${m > o ? ' 리드' : m < o ? ' 열세' : ' 동률'}입니다.`); if (g.adj && g.adj[g.h === u ? 0 : 1]) L.push('지난 경기 뒤 준비한 조정이 이번 경기에 들어갔습니다.'); }
   if (g.ot) L.push(F.win ? '연장까지 가서 버텨 냈습니다. 선수들 체력이 걱정되지만 이긴 경기입니다.' : '연장까지 끌고 갔는데 마무리를 못 했습니다.');
   else if (g.cl && g.cl.close) L.push(F.win ? (g.cl.flip ? '3쿼터까지 끌려가다 막판에 뒤집었습니다.' : '끝까지 접전이었는데 마지막 몇 분을 잘 넘겼습니다.') : (g.cl.flip ? '앞서다가 막판에 내줬습니다. 마지막 몇 분 운영은 제 책임입니다.' : '막판 승부에서 한 끗이 모자랐습니다.'));
   else if (F.margin >= 20) L.push(F.win ? '처음부터 끝까지 우리 경기였습니다.' : '변명의 여지가 없는 경기였습니다. 영상 다시 보겠습니다.');
   else L.push(F.win ? '준비한 대로 풀린 경기였습니다.' : '이길 수 있는 경기를 놓쳤습니다.');
-  if (F.q && Math.abs(F.diffs[F.swing]) >= 6) L.push(`${QN[F.swing]}가 승부처였습니다 — 그 쿼터 ${F.q.me[F.swing]}-${F.q.op[F.swing]}${F.diffs[F.swing] > 0 ? '로 벌렸습니다' : '로 밀렸습니다'}.`);
+  if (F.q && Math.abs(F.diffs[F.swing]) >= 6) L.push(`${QN[F.swing]}가 승부처였습니다 — 그 쿼터 ${F.q.me[F.swing]}-${F.q.op[F.swing]}${gcRo(F.q.op[F.swing])} ${F.diffs[F.swing] > 0 ? '벌렸습니다' : '밀렸습니다'}.`);
   if (F.top) L.push(`${F.top.n} — ${[`${F.top.pts}점`, F.top.reb >= 8 && `${F.top.reb}리바운드`, F.top.ast >= 7 && `${F.top.ast}어시스트`, F.top.tpm >= 4 && `3점 ${F.top.tpm}개`].filter(Boolean).join(', ')}. ${F.win ? '팀을 이끌었습니다' : '혼자서는 역부족이었습니다'}.`);
   const m3 = F.ms.tpa ? F.ms.tpm / F.ms.tpa : 0, o3 = F.os.tpa ? F.os.tpm / F.os.tpa : 0;
   if (x && x.arch === '데이터 분석가') L.push(`3점 ${F.ms.tpm}/${F.ms.tpa}, 상대는 ${F.os.tpm}/${F.os.tpa}. 숫자가 결과를 말해 줍니다.`);
@@ -82,7 +110,8 @@ function gcPost(g) {   /* 감독 경기 후 코멘트 */
   return L;
 }
 function gcFan(g) {   /* 팬 반응(문장만, 지표 변화 없음) */
-  const F = gcFacts(g, G.user), sk = G.S ? G.S.streak[G.user] : 0;
+  const F = gcFacts(g, G.user), sk = G.S && !g.po ? G.S.streak[G.user] : 0;
+  if (g.po && g.st) { const [m, o] = poMy(g, G.user); if (m === 4) return '시리즈 승리 — 도시 전체가 들썩입니다.'; if (o === 4) return '탈락 — 팬들은 박수로 시즌을 마무리했습니다.'; }
   if (sk >= 5) return `${sk}연승 — 홈 팬 분위기가 뜨겁습니다.`; if (sk <= -5) return `${-sk}연패 — 팬 게시판에 불만이 쌓이고 있습니다.`;
   if (g.ot || (g.cl && g.cl.close)) return F.win ? '접전 승리에 팬들이 열광했습니다.' : '아쉬운 패배에 탄식이 나왔습니다.';
   return F.margin >= 20 ? (F.win ? '대승에 팬들이 일찌감치 축제 분위기였습니다.' : '대패에 관중석이 일찍 비었습니다.') : F.win ? '무난한 승리.' : '평범한 패배 — 큰 반응은 없었습니다.';

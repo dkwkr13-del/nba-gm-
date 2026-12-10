@@ -12,7 +12,7 @@ const { chromium } = require('playwright'); const path = require('path');
     // 한 시즌을 돌리며 우리 경기 기록을 모두 모은다(userLog는 최근 30경기만 보관)
     freshReg(); const games = []; let seen = 0, k = 0;
     while (G.phase === 'reg' && G.S.day < 82 && k++ < 900) { stepOne(); const L = G.userLog, last = L.length ? L[L.length - 1].day : -1; for (const g of L) if (g.day >= seen) games.push(g); seen = last + 1; }
-    const snapEnd = JSON.stringify(G);
+    const snapEnd = JSON.stringify(G), rsEnd = RNG.s; const toPO = () => { G = JSON.parse(snapEnd); RNG.s = rsEnd; G.easy = true; UI.modal = null; let j = 0; while (G.phase !== 'po' && j++ < 400) stepOne(); };
     // G1 리그 평균 슈팅·수비 기록이 B-Ref 2025-26 평균 근처
     { const T = { fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, stl: 0, blk: 0, tov: 0, pts: 0 }; for (const p of allPlayers()) if (p.ss) for (const f in T) T[f] += p.ss[f] || 0;
       const N = 30 * 82, a = f => T[f] / N, fg = T.fgm / T.fga, tp = T.tpm / T.tpa, ft = T.ftm / T.fta;
@@ -62,6 +62,35 @@ const { chromium } = require('playwright'); const path = require('path');
     // G10 저장 왕복: 경기 기록 확장 필드 보존, 구조 검증 통과
     { const g2 = JSON.parse(JSON.stringify(G)), v = validateSave(g2), L = g2.userLog[g2.userLog.length - 1];
       ok('G10', !v.length && L.q && L.q.h.length === 4 && L.bh[0].fga != null && L.th && L.th.off, `검증 오류 ${v.length} · 쿼터·슈팅·전술 보존`); }
+    // ── 플레이오프 경기센터 ──
+    // G11 플레이오프 박스를 끄고 돌려도 시리즈 결과·경기 점수·난수 위치가 같다
+    { const keep = [poGameBox]; toPO(); const A = JSON.stringify(G.po.series.map(z => [z.w, z.x, z.y, z.games.map(g => g.slice(0, 3))])) + '|' + RNG.s;
+      poGameBox = undefined; toPO(); const B = JSON.stringify(G.po.series.map(z => [z.w, z.x, z.y, z.games.map(g => g.slice(0, 3))])) + '|' + RNG.s; [poGameBox] = keep;
+      ok('G11', A === B, `시리즈 ${G.po.series.length}개 결과·점수·난수 위치 동일 ${A === B}`); }
+    toPO(); const snapPO = JSON.stringify(G);
+    // G12 플레이오프 박스 불변식: 출전 합 240/265·9명 이하·득점 분해, 라운드별 선수 플레이오프 기록 합 = 그 라운드 실제 점수 합
+    { let bad = 0; for (const g of G.poLog) for (const [L, pts] of [[g.bh, g.ph], [g.ba, g.pa]]) { const t = gcSum(L); if (t.min !== 240 + 25 * g.ot || t.pts !== pts || L.length > 9) bad++; for (const z of L) if (2 * z.fgm + z.tpm + z.ftm !== z.pts) bad++; }
+      const rs = [0, 1, 2, 3].map(r => G.po.series.filter(z => z.round === r).reduce((a, z) => a + z.games.reduce((b, g) => b + g[1] + g[2], 0), 0)), ps = [0, 1, 2, 3].map(r => allPlayers().reduce((a, p) => a + (p.ps && p.ps[r] ? p.ps[r].pts : 0), 0));
+      const mine = G.po.series.filter(z => z.w === u || z.l === u).reduce((a, z) => a + z.x + z.y, 0);
+      ok('G12', !bad && G.poLog.length === mine && rs.join() === ps.join() && G.po.series.every(z => z.lead), `우리 플레이오프 경기 ${G.poLog.length}/${mine} · 위반 ${bad} · 라운드 점수 합 ${rs.join('/')} = 선수 기록 ${ps.join('/')}`); }
+    // G13 공개 전 비공개: 라운드 공개 전엔 시리즈·경기센터·선수 카드 플레이오프 기록이 안 보이고, 공개 뒤에 보인다
+    { const sid = G.poLog.length ? G.poLog[0].sid : 0, star = G.teams[u].slice().sort((a, c) => (c.ps && c.ps[0] ? c.ps[0].pts : 0) - (a.ps && a.ps[0] ? a.ps[0].pts : 0))[0];
+      UI.modal = { t: 'series', v: sid }; render(); const s0 = document.querySelector('#modal').textContent.length; UI.modal = { t: 'box', v: 'p0' }; render(); const b0 = document.querySelector('#modal').textContent.length; UI.modal = { t: 'player', v: star.id }; render(); const c0 = /플레이오프 \(게임 내 기록\)/.test(document.querySelector('#modal').textContent);
+      const hot = G.news.filter(z => /폭발|트리플더블/.test(z.txt) && z.d === dateStr()).length;
+      poReveal(); UI.modal = { t: 'series', v: sid }; render(); const s1 = document.querySelector('#modal').textContent.length; UI.modal = { t: 'player', v: star.id }; render(); const c1 = /플레이오프 \(게임 내 기록\)/.test(document.querySelector('#modal').textContent);
+      ok('G13', s0 === 0 && b0 === 0 && !c0 && s1 > 100 && (G.poLog.length === 0 || c1) && hot === 0, `공개 전 시리즈 ${s0}자·경기 ${b0}자·선수 기록 ${c0} → 공개 후 시리즈 ${s1}자·선수 기록 ${c1} · 미리 나간 플레이오프 기록 소식 ${hot}`); }
+    // G14 시리즈 화면: 경기 수만큼 행·우리 경기는 경기센터로 연결·주요 선수·로테이션, 서사 태그는 기록과 일치
+    { G = JSON.parse(snapPO); G.easy = true; UI.started = true; G.poShown = 4; G.phase = 'po'; let bad = 0;
+      for (const z of G.po.series) { const T = poTags(z); if (T.includes('스윕') !== (z.y === 0) || T.includes('7차전') !== (z.x + z.y === 7)) bad++; }
+      const sid = G.poLog.length ? G.poLog[0].sid : G.po.series.findIndex(z => z.round === 0), sz = G.po.series[sid]; UI.modal = { t: 'series', v: sid }; render(); const m = document.querySelector('#modal .modal'), t = m.textContent;
+      const rows = m.querySelectorAll('tr[data-a=box]').length, mineN = G.poLog.filter(z => z.sid === sid).length; m.querySelector('tr[data-a=box]') && m.querySelector('tr[data-a=box]').click(); const toBox = !mineN || (UI.modal.t === 'box' && /플레이오프/.test(document.querySelector('#modal').textContent));
+      ok('G14', !bad && rows === mineN && /주요 선수/.test(t) && (!mineN || /우리 시리즈 운영/.test(t)) && toBox && !/\b0\.\d{2,}\b/.test(t), `태그 불일치 ${bad} · 경기 행 ${sz.x + sz.y}·연결 ${rows}/${mineN} · 경기센터 이동 ${toBox}`); }
+    // G15 플레이오프 감독 코멘트·팬 반응은 시리즈 상황과 일치(탈락·시리즈 승리·탈락 위기)
+    { let bad = 0, n = 0; for (const g of G.poLog) { const [m, o] = poMy(g, u), c = gcPost(g)[0], f = gcFan(g); n++;
+        if (m === 4 && !/시리즈를 끝냈/.test(c)) bad++; if (o === 4 && !/시즌이 여기서 끝/.test(c)) bad++; if (o === 3 && m < 4 && !/질 수 없습니다/.test(c)) bad++; if (o === 4 && !/탈락/.test(f)) bad++; }
+      ok('G15', !bad, `플레이오프 우리 경기 ${n} · 불일치 ${bad}`); }
+    // G16 저장 왕복: 플레이오프 기록(poLog·시리즈 주요 선수·선수 라운드 기록) 보존, 구조 검증 통과
+    { const g2 = JSON.parse(JSON.stringify(G)), v = validateSave(g2); ok('G16', !v.length && Array.isArray(g2.poLog) && g2.po.series[0].lead, `검증 오류 ${v.length} · poLog ${g2.poLog.length} · 주요 선수 보존`); }
     return out;
   });
   let pass = 0; for (const [id, c, n] of R) { console.log(`${c ? 'PASS' : 'FAIL'} ${id} — ${n}`); if (c) pass++; }

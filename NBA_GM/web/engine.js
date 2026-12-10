@@ -195,7 +195,7 @@ const teamRating = t => G.teams[t].reduce((a, p) => a + (p.ovr - 70) * p.mpg * p
 
 // ── 시즌 공통 ──
 function beginSeason() {
-  normalizeUser(); for (const t in G.teams) for (const p of G.teams[t]) { p.roleBoost = 0; p.ss = null; } if (typeof twSeasonReset === 'function') twSeasonReset();
+  normalizeUser(); for (const t in G.teams) for (const p of G.teams[t]) { p.roleBoost = 0; p.ss = null; p.ps = null; } if (typeof twSeasonReset === 'function') twSeasonReset();
   G.mleUsed = false; return judgeRoles();
 }
 function normalizeUser() {
@@ -323,8 +323,9 @@ const activeOf = (S, t) => { const A = G.teams[t].filter(p => !S.inj[p.id]); ret
 function strength(S, t) { const M = S.poOn && typeof PO_GMPG !== 'undefined' ? PO_GMPG : P.GMPG, act = promoteTargets(activeOf(S, t).sort((a, b) => b.ovr - a.ovr), t, M); const pen = typeof stfPen === 'function' ? stfPen : () => 0; return act.slice(0, 10).reduce((a, p, i) => a + (p.ovr - 70 - pen(S, p)) * M[i], 0) / 240 + (typeof stfTeamAdj === 'function' ? stfTeamAdj(t) : 0); }
 function say(txt, kind = 'news', extra = {}) { G.news.push(Object.assign({ d: dateStr(), txt, kind }, extra)); if (G.news.length > 400) G.news.shift(); }
 function boxFor(S, t, pts, ot = 0) {
-  const act = promoteTargets(activeOf(S, t).sort((a, b) => b.est - a.est), t, P.GMPG).slice(0, 10);
-  const TM = 240 + 25 * ot, CAP = 42 + 5 * ot; let mins = act.map((p, i) => P.GMPG[i] * Math.max(.6, gauss(1, .1))); const k = TM / mins.reduce((a, b) => a + b, 0); mins = mins.map(m => Math.min(CAP, m * k));
+  const po = !!S.poOn && typeof PO_GMPG !== 'undefined', M = po ? PO_GMPG : P.GMPG;   // 플레이오프 박스(경기센터): 8~9인 로테이션, 기록은 p.ps[라운드]
+  const act = promoteTargets(activeOf(S, t).sort((a, b) => b.est - a.est), t, M).slice(0, po ? M.filter(m => m > 0).length : 10);
+  const TM = 240 + 25 * ot, CAP = 42 + 5 * ot; let mins = act.map((p, i) => M[i] * Math.max(.6, gauss(1, .1))); const k = TM / mins.reduce((a, b) => a + b, 0); mins = mins.map(m => Math.min(CAP, m * k));
   if (typeof gcMins === 'function') mins = gcMins(mins, TM, CAP);   // 정수 분·팀 합 240(+연장 25)
   const w = [], wr = [], wa = [];
   act.forEach((p, i) => { const m = mins[i], usg = p.usg || Math.max(.12, p.usgVis * .8), ts = p.ts - Math.max(0, usg - pUsgCeil(p)) * .6; w.push(usg * m * (.96 + (ts - .5) * 3.3));
@@ -333,11 +334,11 @@ function boxFor(S, t, pts, ot = 0) {
   if (tb) { const top = w.indexOf(Math.max(...w)); w.forEach((x, i) => { let y = tb.flat !== 1 ? Math.pow(x, tb.flat) : x; if (i === top) y *= tb.iso; if (BIGS.has(act[i].arch)) y *= tb.big; if (TS.sh.has(act[i].arch)) y *= tb.sh; w[i] = y; }); }
   const Pp = alloc(pts, w, .18), Rb = alloc(Math.round(gauss(44, 4)), wr, .3), A = alloc(Math.max(5, Math.round(pts * .235 * (tb ? tb.ast : 1) + gauss(0, 2.5))), wa, .3), lines = [];
   const X = typeof gcLines === 'function' ? gcLines(S, t, act, mins, Pp) : null;   // 슈팅·스틸·블록·턴오버(경기센터, 해시)
-  act.forEach((p, i) => { let ss = p.ss; if (!ss) ss = p.ss = { g: 0, min: 0, pts: 0, reb: 0, ast: 0, hi: 0 };
-    ss.g++; ss.min += mins[i]; ss.pts += Pp[i]; ss.reb += Rb[i]; ss.ast += A[i]; ss.hi = Math.max(ss.hi, Pp[i]); if (p.tw && typeof twPlayed === 'function') twPlayed(p, S);
+  act.forEach((p, i) => { let ss; if (po) { const R = p.ps = p.ps || []; ss = R[S.poRound || 0] = R[S.poRound || 0] || { g: 0, min: 0, pts: 0, reb: 0, ast: 0, hi: 0 }; } else { ss = p.ss; if (!ss) ss = p.ss = { g: 0, min: 0, pts: 0, reb: 0, ast: 0, hi: 0 }; }
+    ss.g++; ss.min += mins[i]; ss.pts += Pp[i]; ss.reb += Rb[i]; ss.ast += A[i]; ss.hi = Math.max(ss.hi, Pp[i]); if (!po && p.tw && typeof twPlayed === 'function') twPlayed(p, S);
     const ln = { id: p.id, n: p.name, min: Math.round(mins[i]), pts: Pp[i], reb: Rb[i], ast: A[i] };
     if (X) { const e = X[i]; ss.gx = (ss.gx || 0) + 1; for (const f of ['fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta', 'stl', 'blk', 'tov']) { ss[f] = (ss[f] || 0) + e[f]; ln[f] = e[f]; } }
-    lines.push(ln);
+    lines.push(ln); if (po) return;   // 플레이오프는 라운드 공개 전에 소식을 내지 않는다
     if (Pp[i] >= 40) say(`${p.name}(${ABBR[t]}) ${Pp[i]}점 폭발!`, 'hot'); else if (Pp[i] >= 10 && Rb[i] >= 10 && A[i] >= 10) say(`${p.name}(${ABBR[t]}) 트리플더블 ${Pp[i]}-${Rb[i]}-${A[i]}`, 'hot'); });
   return lines;
 }
@@ -398,12 +399,18 @@ function pickAllstar() {
 }
 function playoffsAll() {
   const S = G.S, out = [], seeds = { E: standings('E').slice(0, 8), W: standings('W').slice(0, 8) }; S.poOn = true;   // 플레이오프 로테이션(tactics.js PO_GMPG)·시리즈 조정
-  const series = (a, b) => { let wa = 0, wb = 0, g = 0, games = []; if (typeof tacSeriesStart === 'function') tacSeriesStart(S); while (wa < 4 && wb < 4) { const home = [0, 1, 4, 6].includes(g) ? a : b; const r = playGame(S, home, home === a ? b : a, false); const hw = r.ph > r.pa; if (hw === (home === a)) wa++; else wb++; if (typeof tacSeriesGame === 'function') { const aw = hw === (home === a); tacSeriesGame(S, aw ? a : b, aw ? b : a); } games.push([home, r.ph, r.pa]); g++; } return wa === 4 ? { w: a, l: b, x: wa, y: wb, games } : { w: b, l: a, x: wb, y: wa, games }; };
+  G.poLog = []; S.pgn = 0; const gc = typeof poGameBox === 'function';   // 경기센터: 플레이오프 전 경기 박스(별도 해시 시드 — 주 난수열·결과 불변), 우리 시리즈는 경기별 전체 기록
+  const series = (a, b, rd) => { let wa = 0, wb = 0, g = 0, games = []; const sid = out.length, agg = {}; S.poRound = rd; if (typeof tacSeriesStart === 'function') tacSeriesStart(S);
+    while (wa < 4 && wb < 4) { const home = [0, 1, 4, 6].includes(g) ? a : b, away = home === a ? b : a, adj = S.poAdj ? [!!S.poAdj[home], !!S.poAdj[away]] : [false, false]; S.pgn++;
+      const r = playGame(S, home, away, false); const hw = r.ph > r.pa; if (hw === (home === a)) wa++; else wb++; if (typeof tacSeriesGame === 'function') { const aw = hw === (home === a); tacSeriesGame(S, aw ? a : b, aw ? b : a); }
+      const x = r.x || {}; games.push([home, r.ph, r.pa, x.ot ? 1 : 0, x.close ? 1 : 0]);
+      if (gc) poGameBox(S, { sid, rd, gi: g + 1, h: home, a: away, ph: r.ph, pa: r.pa, x, adj, st: [wa, wb], A: a }, agg); g++; }
+    const res = wa === 4 ? { w: a, l: b, x: wa, y: wb, games } : { w: b, l: a, x: wb, y: wa, games }; if (gc) res.lead = poLeaders(agg, a, b); return res; };
   const fin = []; const rounds = ['1라운드', '컨퍼런스 세미', '컨퍼런스 파이널', '파이널'];
   for (const c of ['E', 'W']) { let rd = [0, 1, 2, 3].map(i => [seeds[c][i], seeds[c][7 - i]]);
-    for (let r = 0; r < 3; r++) { const nxt = []; for (const [a, b] of rd) { const s = series(a, b); nxt.push(s.w); out.push({ round: r, c, ...s }); }
+    for (let r = 0; r < 3; r++) { const nxt = []; for (const [a, b] of rd) { const s = series(a, b, r); nxt.push(s.w); out.push({ round: r, c, ...s }); }
       rd = []; for (let i = 0; i + 1 < nxt.length; i += 2) rd.push([nxt[i], nxt[i + 1]]); if (nxt.length === 1) fin.push(nxt[0]); } }
-  const [e, w] = fin, hi = S.rec[e][0] >= S.rec[w][0] ? e : w, lo = hi === e ? w : e; const f = series(hi, lo); out.push({ round: 3, c: '-', ...f }); S.poOn = false; S.poAdj = null;
+  const [e, w] = fin, hi = S.rec[e][0] >= S.rec[w][0] ? e : w, lo = hi === e ? w : e; const f = series(hi, lo, 3); out.push({ round: 3, c: '-', ...f }); S.poOn = false; S.poAdj = null;
   return { champ: f.w, series: out, rounds, seeds };
 }
 function awards() {

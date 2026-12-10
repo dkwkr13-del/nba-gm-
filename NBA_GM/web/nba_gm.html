@@ -404,7 +404,7 @@ const teamRating = t => G.teams[t].reduce((a, p) => a + (p.ovr - 70) * p.mpg * p
 
 // ── 시즌 공통 ──
 function beginSeason() {
-  normalizeUser(); for (const t in G.teams) for (const p of G.teams[t]) { p.roleBoost = 0; p.ss = null; } if (typeof twSeasonReset === 'function') twSeasonReset();
+  normalizeUser(); for (const t in G.teams) for (const p of G.teams[t]) { p.roleBoost = 0; p.ss = null; p.ps = null; } if (typeof twSeasonReset === 'function') twSeasonReset();
   G.mleUsed = false; return judgeRoles();
 }
 function normalizeUser() {
@@ -532,8 +532,9 @@ const activeOf = (S, t) => { const A = G.teams[t].filter(p => !S.inj[p.id]); ret
 function strength(S, t) { const M = S.poOn && typeof PO_GMPG !== 'undefined' ? PO_GMPG : P.GMPG, act = promoteTargets(activeOf(S, t).sort((a, b) => b.ovr - a.ovr), t, M); const pen = typeof stfPen === 'function' ? stfPen : () => 0; return act.slice(0, 10).reduce((a, p, i) => a + (p.ovr - 70 - pen(S, p)) * M[i], 0) / 240 + (typeof stfTeamAdj === 'function' ? stfTeamAdj(t) : 0); }
 function say(txt, kind = 'news', extra = {}) { G.news.push(Object.assign({ d: dateStr(), txt, kind }, extra)); if (G.news.length > 400) G.news.shift(); }
 function boxFor(S, t, pts, ot = 0) {
-  const act = promoteTargets(activeOf(S, t).sort((a, b) => b.est - a.est), t, P.GMPG).slice(0, 10);
-  const TM = 240 + 25 * ot, CAP = 42 + 5 * ot; let mins = act.map((p, i) => P.GMPG[i] * Math.max(.6, gauss(1, .1))); const k = TM / mins.reduce((a, b) => a + b, 0); mins = mins.map(m => Math.min(CAP, m * k));
+  const po = !!S.poOn && typeof PO_GMPG !== 'undefined', M = po ? PO_GMPG : P.GMPG;   // 플레이오프 박스(경기센터): 8~9인 로테이션, 기록은 p.ps[라운드]
+  const act = promoteTargets(activeOf(S, t).sort((a, b) => b.est - a.est), t, M).slice(0, po ? M.filter(m => m > 0).length : 10);
+  const TM = 240 + 25 * ot, CAP = 42 + 5 * ot; let mins = act.map((p, i) => M[i] * Math.max(.6, gauss(1, .1))); const k = TM / mins.reduce((a, b) => a + b, 0); mins = mins.map(m => Math.min(CAP, m * k));
   if (typeof gcMins === 'function') mins = gcMins(mins, TM, CAP);   // 정수 분·팀 합 240(+연장 25)
   const w = [], wr = [], wa = [];
   act.forEach((p, i) => { const m = mins[i], usg = p.usg || Math.max(.12, p.usgVis * .8), ts = p.ts - Math.max(0, usg - pUsgCeil(p)) * .6; w.push(usg * m * (.96 + (ts - .5) * 3.3));
@@ -542,11 +543,11 @@ function boxFor(S, t, pts, ot = 0) {
   if (tb) { const top = w.indexOf(Math.max(...w)); w.forEach((x, i) => { let y = tb.flat !== 1 ? Math.pow(x, tb.flat) : x; if (i === top) y *= tb.iso; if (BIGS.has(act[i].arch)) y *= tb.big; if (TS.sh.has(act[i].arch)) y *= tb.sh; w[i] = y; }); }
   const Pp = alloc(pts, w, .18), Rb = alloc(Math.round(gauss(44, 4)), wr, .3), A = alloc(Math.max(5, Math.round(pts * .235 * (tb ? tb.ast : 1) + gauss(0, 2.5))), wa, .3), lines = [];
   const X = typeof gcLines === 'function' ? gcLines(S, t, act, mins, Pp) : null;   // 슈팅·스틸·블록·턴오버(경기센터, 해시)
-  act.forEach((p, i) => { let ss = p.ss; if (!ss) ss = p.ss = { g: 0, min: 0, pts: 0, reb: 0, ast: 0, hi: 0 };
-    ss.g++; ss.min += mins[i]; ss.pts += Pp[i]; ss.reb += Rb[i]; ss.ast += A[i]; ss.hi = Math.max(ss.hi, Pp[i]); if (p.tw && typeof twPlayed === 'function') twPlayed(p, S);
+  act.forEach((p, i) => { let ss; if (po) { const R = p.ps = p.ps || []; ss = R[S.poRound || 0] = R[S.poRound || 0] || { g: 0, min: 0, pts: 0, reb: 0, ast: 0, hi: 0 }; } else { ss = p.ss; if (!ss) ss = p.ss = { g: 0, min: 0, pts: 0, reb: 0, ast: 0, hi: 0 }; }
+    ss.g++; ss.min += mins[i]; ss.pts += Pp[i]; ss.reb += Rb[i]; ss.ast += A[i]; ss.hi = Math.max(ss.hi, Pp[i]); if (!po && p.tw && typeof twPlayed === 'function') twPlayed(p, S);
     const ln = { id: p.id, n: p.name, min: Math.round(mins[i]), pts: Pp[i], reb: Rb[i], ast: A[i] };
     if (X) { const e = X[i]; ss.gx = (ss.gx || 0) + 1; for (const f of ['fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta', 'stl', 'blk', 'tov']) { ss[f] = (ss[f] || 0) + e[f]; ln[f] = e[f]; } }
-    lines.push(ln);
+    lines.push(ln); if (po) return;   // 플레이오프는 라운드 공개 전에 소식을 내지 않는다
     if (Pp[i] >= 40) say(`${p.name}(${ABBR[t]}) ${Pp[i]}점 폭발!`, 'hot'); else if (Pp[i] >= 10 && Rb[i] >= 10 && A[i] >= 10) say(`${p.name}(${ABBR[t]}) 트리플더블 ${Pp[i]}-${Rb[i]}-${A[i]}`, 'hot'); });
   return lines;
 }
@@ -607,12 +608,18 @@ function pickAllstar() {
 }
 function playoffsAll() {
   const S = G.S, out = [], seeds = { E: standings('E').slice(0, 8), W: standings('W').slice(0, 8) }; S.poOn = true;   // 플레이오프 로테이션(tactics.js PO_GMPG)·시리즈 조정
-  const series = (a, b) => { let wa = 0, wb = 0, g = 0, games = []; if (typeof tacSeriesStart === 'function') tacSeriesStart(S); while (wa < 4 && wb < 4) { const home = [0, 1, 4, 6].includes(g) ? a : b; const r = playGame(S, home, home === a ? b : a, false); const hw = r.ph > r.pa; if (hw === (home === a)) wa++; else wb++; if (typeof tacSeriesGame === 'function') { const aw = hw === (home === a); tacSeriesGame(S, aw ? a : b, aw ? b : a); } games.push([home, r.ph, r.pa]); g++; } return wa === 4 ? { w: a, l: b, x: wa, y: wb, games } : { w: b, l: a, x: wb, y: wa, games }; };
+  G.poLog = []; S.pgn = 0; const gc = typeof poGameBox === 'function';   // 경기센터: 플레이오프 전 경기 박스(별도 해시 시드 — 주 난수열·결과 불변), 우리 시리즈는 경기별 전체 기록
+  const series = (a, b, rd) => { let wa = 0, wb = 0, g = 0, games = []; const sid = out.length, agg = {}; S.poRound = rd; if (typeof tacSeriesStart === 'function') tacSeriesStart(S);
+    while (wa < 4 && wb < 4) { const home = [0, 1, 4, 6].includes(g) ? a : b, away = home === a ? b : a, adj = S.poAdj ? [!!S.poAdj[home], !!S.poAdj[away]] : [false, false]; S.pgn++;
+      const r = playGame(S, home, away, false); const hw = r.ph > r.pa; if (hw === (home === a)) wa++; else wb++; if (typeof tacSeriesGame === 'function') { const aw = hw === (home === a); tacSeriesGame(S, aw ? a : b, aw ? b : a); }
+      const x = r.x || {}; games.push([home, r.ph, r.pa, x.ot ? 1 : 0, x.close ? 1 : 0]);
+      if (gc) poGameBox(S, { sid, rd, gi: g + 1, h: home, a: away, ph: r.ph, pa: r.pa, x, adj, st: [wa, wb], A: a }, agg); g++; }
+    const res = wa === 4 ? { w: a, l: b, x: wa, y: wb, games } : { w: b, l: a, x: wb, y: wa, games }; if (gc) res.lead = poLeaders(agg, a, b); return res; };
   const fin = []; const rounds = ['1라운드', '컨퍼런스 세미', '컨퍼런스 파이널', '파이널'];
   for (const c of ['E', 'W']) { let rd = [0, 1, 2, 3].map(i => [seeds[c][i], seeds[c][7 - i]]);
-    for (let r = 0; r < 3; r++) { const nxt = []; for (const [a, b] of rd) { const s = series(a, b); nxt.push(s.w); out.push({ round: r, c, ...s }); }
+    for (let r = 0; r < 3; r++) { const nxt = []; for (const [a, b] of rd) { const s = series(a, b, r); nxt.push(s.w); out.push({ round: r, c, ...s }); }
       rd = []; for (let i = 0; i + 1 < nxt.length; i += 2) rd.push([nxt[i], nxt[i + 1]]); if (nxt.length === 1) fin.push(nxt[0]); } }
-  const [e, w] = fin, hi = S.rec[e][0] >= S.rec[w][0] ? e : w, lo = hi === e ? w : e; const f = series(hi, lo); out.push({ round: 3, c: '-', ...f }); S.poOn = false; S.poAdj = null;
+  const [e, w] = fin, hi = S.rec[e][0] >= S.rec[w][0] ? e : w, lo = hi === e ? w : e; const f = series(hi, lo, 3); out.push({ round: 3, c: '-', ...f }); S.poOn = false; S.poAdj = null;
   return { champ: f.w, series: out, rounds, seeds };
 }
 function awards() {
@@ -4321,6 +4328,7 @@ function gcAlloc(total, w, key) {   /* 결정적 분배(해시 가중, 최대 �
   const v = w.map((x, i) => Math.max(1e-6, x * (.6 + .8 * hrand(key, i)))), s = v.reduce((a, b) => a + b, 0), raw = v.map(x => total * x / s), fl = raw.map(Math.floor);
   let rem = total - fl.reduce((a, b) => a + b, 0); raw.map((x, i) => [x - fl[i], i]).sort((a, b) => b[0] - a[0]).slice(0, Math.max(0, rem)).forEach(([, i]) => fl[i]++); return fl;
 }
+const gcK = S => S.poOn ? 'p' + (S.pgn || 0) : S.day;   // 경기 해시 키: 정규시즌은 경기일, 플레이오프는 플레이오프 경기 번호
 const GC_TS = .575;   // 실제 로스터 TS 분포 중심(설계 추정)
 function gcShoot(p, pts, min, key) {   /* 득점을 2점·3점·자유투로 정확히 분해 + 시도 수 */
   const r = k => hrand(key, p.id, k), a = p.arch, ts = p.ts || GC_TS, sh = TS.sh.has(a), big = BIGS.has(a), gd = GUARDS.has(a);
@@ -4334,7 +4342,7 @@ function gcShoot(p, pts, min, key) {   /* 득점을 2점·3점·자유투로 정
   return { fgm: fgm2 + tpm, fga: fga2 + tpa, tpm, tpa, ftm, fta };
 }
 function gcLines(S, t, act, mins, Pp) {   /* boxFor에서: 슈팅·스틸·블록·턴오버 */
-  const key = ['gcb', G.year, S.day, t].join('|'), sh = act.map((p, i) => gcShoot(p, Pp[i], mins[i], key)), r = k => hrand(key, k);
+  const key = ['gcb', G.year, gcK(S), t].join('|'), sh = act.map((p, i) => gcShoot(p, Pp[i], mins[i], key)), r = k => hrand(key, k);
   const n = (m, sp) => Math.max(0, Math.round(m + (r(sp) - .5) * 2 * Math.sqrt(m) * 1.2));
   const stl = gcAlloc(n(GC_LG.stl, 's'), act.map((p, i) => mins[i] * (GUARDS.has(p.arch) ? 1.3 : 1) * (TS.dw.has(p.arch) ? 1.4 : 1)), key + '|st');
   const blk = gcAlloc(n(GC_LG.blk, 'b'), act.map((p, i) => mins[i] * (BIGS.has(p.arch) ? 3 : TS.rim.has(p.arch) ? 2.5 : GUARDS.has(p.arch) ? .3 : 1)), key + '|bk');
@@ -4342,7 +4350,7 @@ function gcLines(S, t, act, mins, Pp) {   /* boxFor에서: 슈팅·스틸·블�
   return act.map((p, i) => Object.assign(sh[i], { stl: stl[i], blk: blk[i], tov: tov[i] }));
 }
 function gcFlow(S, h, a, ph, pa, x) {   /* 쿼터 점수(정규 4쿼터 + 연장) — 최종 점수·연장·클러치 판정과 일치하도록 분해 */
-  const key = ['gcq', G.year, S.day, h, a].join('|'), out = { h: [], a: [], ot: x.ot || 0 };
+  const key = ['gcq', G.year, gcK(S), h, a].join('|'), out = { h: [], a: [], ot: x.ot || 0 };
   let rh = ph, ra = pa; if (x.ot) { const y = 6 + Math.floor(hrand(key, 'oty') * 8); const lo = Math.min(ph, pa) - y; rh = ra = lo; out.oth = ph - lo; out.ota = pa - lo; }
   const split = (tot, t, s) => { const adj = coachSk(stfOf(t, 'hc')).adj - .5, w = [0, 1, 2, 3].map(q => .25 + (hrand(key, s, q) - .5) * .07 + (q === 2 ? adj * .03 : 0)), sw = w.reduce((p, c) => p + c, 0); const v = w.map(z => Math.round(tot * z / sw)); v[3] += tot - v.reduce((p, c) => p + c, 0); return v; };
   out.h = split(rh, h, 'h'); out.a = split(ra, a, 'a');
@@ -4353,7 +4361,33 @@ function gcFlow(S, h, a, ph, pa, x) {   /* 쿼터 점수(정규 4쿼터 + 연장
   return out;
 }
 const gcSum = L => L.reduce((a, z) => ({ min: a.min + z.min, pts: a.pts + z.pts, reb: a.reb + z.reb, ast: a.ast + z.ast, stl: a.stl + (z.stl || 0), blk: a.blk + (z.blk || 0), tov: a.tov + (z.tov || 0), fgm: a.fgm + (z.fgm || 0), fga: a.fga + (z.fga || 0), tpm: a.tpm + (z.tpm || 0), tpa: a.tpa + (z.tpa || 0), ftm: a.ftm + (z.ftm || 0), fta: a.fta + (z.fta || 0) }), { min: 0, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, tov: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0 });
+const gcRo = n => [0, 3, 6].includes(n % 10) ? '으로' : '로';   // 숫자 뒤 조사(영·삼·육 받침 → 으로)
 const gcPct = (m, a) => a ? (m / a * 100).toFixed(1) + '%' : '—';
+
+// ── 플레이오프 (playoffsAll에서 호출) ──
+function poGameBox(S, o, agg) {   /* 플레이오프 한 경기 박스: 주 난수 상태를 경기별 해시 시드로 잠시 바꿨다가 되돌린다 → 시리즈 결과·이후 난수열 불변 */
+  const s0 = RNG.s; let bh, ba; RNG.s = (hrand('pobox', G.year, S.pgn, o.h, o.a) * 4294967296) | 0;
+  try { bh = boxFor(S, o.h, o.ph, o.x.ot || 0); ba = boxFor(S, o.a, o.pa, o.x.ot || 0); } finally { RNG.s = s0; }
+  for (const [t, L] of [[o.h, bh], [o.a, ba]]) for (const z of L) { const e = agg[z.id] = agg[z.id] || { id: z.id, n: z.n, t, g: 0, min: 0, pts: 0, reb: 0, ast: 0 }; e.g++; e.min += z.min; e.pts += z.pts; e.reb += z.reb; e.ast += z.ast; }
+  const u = G.user; if (u == null || (o.h !== u && o.a !== u)) return;
+  G.poLog.push({ po: 1, sid: o.sid, rd: o.rd, gi: o.gi, day: -1, h: o.h, a: o.a, ph: o.ph, pa: o.pa, bh, ba, ot: o.x.ot || 0, cl: o.x.close ? { close: true, flip: o.x.flip, clo: o.x.clo } : null, th: o.x.th, ta: o.x.ta, q: gcFlow(S, o.h, o.a, o.ph, o.pa, o.x), adj: o.adj, sa: o.A, st: o.st });
+}
+function poLeaders(agg, a, b) {   /* 시리즈 주요 선수(팀별 평균 득점 상위 3) */
+  const L = Object.values(agg), top = t => L.filter(e => e.t === t).sort((p, q) => q.pts / q.g - p.pts / p.g).slice(0, 3);
+  return { [a]: top(a), [b]: top(b) };
+}
+const poShownOK = rd => !G.po || G.phase !== 'po' || rd < G.poShown;   // 공개된 라운드만(플레이오프는 미리 계산되고 라운드별로 공개)
+function poSeries(i) { const s = G.po && G.po.series[i]; return s && poShownOK(s.round) ? s : null; }
+function poSeed(t) { const P = G.po; if (!P) return null; const c = P.seeds.E.includes(t) ? 'E' : P.seeds.W.includes(t) ? 'W' : null; return c ? P.seeds[c].indexOf(t) + 1 : null; }
+function poMy(g, u) { const me = g.sa === u ? 0 : 1; return [g.st[me], g.st[1 - me]]; }   // 이 경기 후 우리 기준 시리즈 승패
+function poTags(s) {   /* 시리즈 서사(기록만): 스윕·7차전·열세 뒤집기·하위 시드 이변·접전/연장 */
+  const T = []; let ww = 0, lw = 0, worst = 0, at = null;
+  for (const [h, ph, pa] of s.games) { if ((ph > pa) === (h === s.w)) ww++; else lw++; if (ww - lw < worst) { worst = ww - lw; at = `${ww}-${lw}`; } }
+  if (s.y === 0) T.push('스윕'); if (s.x + s.y === 7) T.push('7차전'); if (worst <= -2) T.push(`${at} 열세 뒤집기`);
+  const sw = poSeed(s.w), sl = poSeed(s.l); if (s.round < 3 && sw && sl && sw >= 5 && sl <= 2) T.push('하위 시드 이변');
+  const ot = s.games.filter(z => z[3]).length, cl = s.games.filter(z => z[4]).length; if (ot) T.push(`연장 ${ot}경기`); if (cl >= 3) T.push(`3점 차 이내 접전 ${cl}경기`);
+  return T;
+}
 
 // ── 경기 후: 기록에서만 문장 만들기 ──
 function gcFacts(g, u) {
@@ -4365,11 +4399,12 @@ function gcFacts(g, u) {
 }
 function gcPost(g) {   /* 감독 경기 후 코멘트 */
   const u = G.user, F = gcFacts(g, u), x = stfOf(u, 'hc'), L = [], QN = ['1쿼터', '2쿼터', '3쿼터', '4쿼터'];
+  if (g.po && g.st) { const [m, o] = poMy(g, u); L.push(m === 4 ? '시리즈를 끝냈습니다. 다음 라운드 준비에 들어갑니다.' : o === 4 ? '시즌이 여기서 끝났습니다. 선수들은 할 만큼 했습니다.' : o === 3 ? `시리즈 ${m}-${o}, 이제 한 경기도 질 수 없습니다.` : m === 3 ? `시리즈 ${m}-${o}, 한 경기 남았습니다.` : `시리즈 ${m}-${o}${m > o ? ' 리드' : m < o ? ' 열세' : ' 동률'}입니다.`); if (g.adj && g.adj[g.h === u ? 0 : 1]) L.push('지난 경기 뒤 준비한 조정이 이번 경기에 들어갔습니다.'); }
   if (g.ot) L.push(F.win ? '연장까지 가서 버텨 냈습니다. 선수들 체력이 걱정되지만 이긴 경기입니다.' : '연장까지 끌고 갔는데 마무리를 못 했습니다.');
   else if (g.cl && g.cl.close) L.push(F.win ? (g.cl.flip ? '3쿼터까지 끌려가다 막판에 뒤집었습니다.' : '끝까지 접전이었는데 마지막 몇 분을 잘 넘겼습니다.') : (g.cl.flip ? '앞서다가 막판에 내줬습니다. 마지막 몇 분 운영은 제 책임입니다.' : '막판 승부에서 한 끗이 모자랐습니다.'));
   else if (F.margin >= 20) L.push(F.win ? '처음부터 끝까지 우리 경기였습니다.' : '변명의 여지가 없는 경기였습니다. 영상 다시 보겠습니다.');
   else L.push(F.win ? '준비한 대로 풀린 경기였습니다.' : '이길 수 있는 경기를 놓쳤습니다.');
-  if (F.q && Math.abs(F.diffs[F.swing]) >= 6) L.push(`${QN[F.swing]}가 승부처였습니다 — 그 쿼터 ${F.q.me[F.swing]}-${F.q.op[F.swing]}${F.diffs[F.swing] > 0 ? '로 벌렸습니다' : '로 밀렸습니다'}.`);
+  if (F.q && Math.abs(F.diffs[F.swing]) >= 6) L.push(`${QN[F.swing]}가 승부처였습니다 — 그 쿼터 ${F.q.me[F.swing]}-${F.q.op[F.swing]}${gcRo(F.q.op[F.swing])} ${F.diffs[F.swing] > 0 ? '벌렸습니다' : '밀렸습니다'}.`);
   if (F.top) L.push(`${F.top.n} — ${[`${F.top.pts}점`, F.top.reb >= 8 && `${F.top.reb}리바운드`, F.top.ast >= 7 && `${F.top.ast}어시스트`, F.top.tpm >= 4 && `3점 ${F.top.tpm}개`].filter(Boolean).join(', ')}. ${F.win ? '팀을 이끌었습니다' : '혼자서는 역부족이었습니다'}.`);
   const m3 = F.ms.tpa ? F.ms.tpm / F.ms.tpa : 0, o3 = F.os.tpa ? F.os.tpm / F.os.tpa : 0;
   if (x && x.arch === '데이터 분석가') L.push(`3점 ${F.ms.tpm}/${F.ms.tpa}, 상대는 ${F.os.tpm}/${F.os.tpa}. 숫자가 결과를 말해 줍니다.`);
@@ -4380,7 +4415,8 @@ function gcPost(g) {   /* 감독 경기 후 코멘트 */
   return L;
 }
 function gcFan(g) {   /* 팬 반응(문장만, 지표 변화 없음) */
-  const F = gcFacts(g, G.user), sk = G.S ? G.S.streak[G.user] : 0;
+  const F = gcFacts(g, G.user), sk = G.S && !g.po ? G.S.streak[G.user] : 0;
+  if (g.po && g.st) { const [m, o] = poMy(g, G.user); if (m === 4) return '시리즈 승리 — 도시 전체가 들썩입니다.'; if (o === 4) return '탈락 — 팬들은 박수로 시즌을 마무리했습니다.'; }
   if (sk >= 5) return `${sk}연승 — 홈 팬 분위기가 뜨겁습니다.`; if (sk <= -5) return `${-sk}연패 — 팬 게시판에 불만이 쌓이고 있습니다.`;
   if (g.ot || (g.cl && g.cl.close)) return F.win ? '접전 승리에 팬들이 열광했습니다.' : '아쉬운 패배에 탄식이 나왔습니다.';
   return F.margin >= 20 ? (F.win ? '대승에 팬들이 일찌감치 축제 분위기였습니다.' : '대패에 관중석이 일찍 비었습니다.') : F.win ? '무난한 승리.' : '평범한 패배 — 큰 반응은 없었습니다.';
@@ -4795,7 +4831,7 @@ function nextGameCard() {
   if (G.phase === 'reg') { const S = G.S, g = S.sched[Math.min(81, S.day)].find(x => x.includes(me())), opp = g[0] === me() ? g[1] : g[0], home = g[0] === me();
     return `<div class="card"><h3>다음 경기 <span class="r">${home ? '홈' : '원정'}</span></h3><div class="fx fx-c fx-around my-8">${tcol(me())}<b class="muted">VS</b>${tcol(opp)}</div><div class="small muted tc">${S.day + 1}/82경기 · ${home ? '홈 경기' : '원정 경기'}</div></div>`; }
   if (G.phase === 'pre') return `<div class="card"><h3>개막까지</h3><div class="bignum my-6">${22 - G.t}일</div><div class="small muted">10월 20일 개막 · 82경기 · 플레이오프 4월 14일~</div><div class="small mt-8">${G.goal ? G.goal.txt : ''}</div></div>`;
-  if (G.phase === 'po') { const mine = G.po.series.filter(s => s.w === me() || s.l === me()); const last = mine[mine.length - 1]; return `<div class="card"><h3>플레이오프</h3><div class="small muted">${G.poShown}/4 라운드 진행</div>${mine.filter(s => s.round < G.poShown).map(s => `<div>${G.po.rounds[s.round]}: ${ABBR[s.w]} def. ${ABBR[s.l]} ${s.x}-${s.y}</div>`).join('') || '<div class="scrow empty">진행하면 결과가 공개됩니다.</div>'}</div>`; }
+  if (G.phase === 'po') { const mine = G.po.series.filter(s => s.w === me() || s.l === me()); const last = mine[mine.length - 1]; return `<div class="card"><h3>플레이오프</h3><div class="small muted">${G.poShown}/4 라운드 진행</div>${mine.filter(s => s.round < G.poShown).map(s => `<div class="clk" data-a="series" data-v="${G.po.series.indexOf(s)}">${G.po.rounds[s.round]}: ${ABBR[s.w]} def. ${ABBR[s.l]} ${s.x}-${s.y} <span class="muted small">시리즈 ›</span></div>`).join('') || '<div class="scrow empty">진행하면 결과가 공개됩니다.</div>'}</div>`; }
   if (G.phase === 'draft') return `<div class="card hl"><h3>신인 드래프트</h3><div class="small muted">우리 지명 순번: ${G.draft.seq.map((t, i) => t === me() ? i + 1 : 0).filter(Boolean).join(', ')}번</div><button class="btn g mt-10" data-a="go" data-v="market" data-s="draft">드래프트룸 열기</button></div>`;
   return `<div class="card"><h3>오프시즌</h3><div class="small muted">FA 시장과 재계약을 정리하세요. 9월 말 캠프로 넘어갑니다.</div></div>`;
 }
@@ -5076,7 +5112,7 @@ function pageLeague() {
   if (t === 'stand') b = G.S ? `<div class="grid g2">${['E', 'W'].map(c => `<div class="card"><h3>${c === 'E' ? '동부' : '서부'}</h3><table><tr><th></th><th>팀</th><th class="r">승-패</th><th class="r">승률</th><th class="r">전력</th></tr>${standings(c).map((tt, i) => `<tr class="clk ${tt === me() ? 'me' : ''} ${i === 7 ? 'cut' : ''}" data-a="team" data-v="${tt}"><td class="dim">${i + 1}</td><td>${logo(tt, 'sm')} ${TEAMS[tt][1]}</td><td class="r">${G.S.rec[tt][0]}-${G.S.rec[tt][1]}</td><td class="r muted">${(G.S.rec[tt][0] / Math.max(1, G.S.rec[tt][0] + G.S.rec[tt][1])).toFixed(3).slice(1)}</td><td class="r muted">${ratingEst(tt).toFixed(1)}</td></tr>`).join('')}</table></div>`).join('')}</div>` : '<div class="card muted">시즌이 시작되면 표시됩니다.</div>';
   else if (t === 'sched') b = `<div class="card"><h3>우리 경기 결과</h3>${G.userLog.length ? `<table>${G.userLog.slice().reverse().map(g => { const home = g.h === me(), opp = home ? g.a : g.h, mf = home ? g.ph : g.pa, of = home ? g.pa : g.ph; return `<tr class="clk" data-a="box" data-v="${g.day}"><td class="dim">${g.day + 1}</td><td class="${mf > of ? 'good' : 'bad'}"><b>${mf > of ? '승' : '패'}</b></td><td>${home ? 'vs' : '@'} ${teamName(opp)}</td><td class="r">${mf} : ${of}</td><td class="muted small">경기센터 ›</td></tr>`; }).join('')}</table>` : '<div class="scrow empty">경기가 없습니다.</div>'}</div>`;
   else if (t === 'stats') b = G.S ? statsHtml() : '<div class="card muted">시즌 기록이 없습니다.</div>';
-  else if (t === 'po') b = G.po ? `<div class="card"><h3>${seasonLabel()} 플레이오프</h3>${G.po.series.filter(s => s.round < G.poShown || G.phase !== 'po').map(s => `<div style="padding:5px 0;${s.w === me() || s.l === me() ? 'color:var(--gold)' : ''}">${G.po.rounds[s.round]} · ${s.c !== '-' ? (s.c === 'E' ? '동부' : '서부') + ' · ' : ''}<b>${TEAMS[s.w][1]}</b> def. ${TEAMS[s.l][1]} ${s.x}-${s.y}</div>`).join('') || '<div class="scrow empty">진행하면 공개됩니다.</div>'}</div>` : '<div class="card muted">플레이오프 전입니다.</div>';
+  else if (t === 'po') b = G.po ? `<div class="card"><h3>${seasonLabel()} 플레이오프</h3>${G.po.series.map((s, i) => [s, i]).filter(([s]) => s.round < G.poShown || G.phase !== 'po').map(([s, i]) => `<div class="clk" data-a="series" data-v="${i}" style="padding:5px 0;${s.w === me() || s.l === me() ? 'color:var(--gold)' : ''}">${G.po.rounds[s.round]} · ${s.c !== '-' ? (s.c === 'E' ? '동부' : '서부') + ' · ' : ''}<b>${TEAMS[s.w][1]}</b> def. ${TEAMS[s.l][1]} ${s.x}-${s.y}${typeof poTags === 'function' ? poTags(s).map(z => ` <span class="tag">${z}</span>`).join('') : ''} <span class="muted small">시리즈 ›</span></div>`).join('') || '<div class="scrow empty">진행하면 공개됩니다.</div>'}</div>` : '<div class="card muted">플레이오프 전입니다.</div>';
   else if (t === 'hist') b = `<div class="grid g2"><div class="card"><h3>우리 시즌 기록</h3><table><tr><th>시즌</th><th class="r">성적</th><th>결과</th><th>구단주 반응</th></tr>${G.hist.map(h => `<tr><td>${h.label}${h.t != null && h.t !== me() ? ` <span class="muted small">(${ABBR[h.t]})</span>` : ''}</td><td class="r">${h.W}-${h.L}</td><td>${h.champ ? '🏆 우승' : h.po ? ['1라운드', '2라운드', '컨퍼런스 파이널', '파이널'][Math.min(3, h.round)] + ' 탈락' : '플레이오프 실패'}</td><td class="${h.dOwner >= 2 ? 'good' : h.dOwner <= -2 ? 'bad' : 'muted'}">${dWords(h.dOwner)}</td></tr>`).join('') || '<tr><td class="muted">기록이 없습니다.</td></tr>'}</table></div>
   <div class="card"><h3>역대 우승 · 어워드</h3>${G.champs.map(c => `<div>${c.y} <b>${TEAMS[c.t][1]}</b></div>`).join('') || '<div class="scrow empty">아직 없습니다.</div>'}${G.awardsLast ? '<h3 class="mt-14">직전 시즌 어워드</h3>' + Object.entries(G.awardsLast).map(([k, id]) => { const p = id && findPlayer(id); return p ? `<div>${k}: <b>${p.name}</b> <span class="dim">(${p.team != null ? ABBR[p.team] : 'FA'})</span></div>` : ''; }).join('') : ''}</div></div>`;
   else b = `<div class="card"><h3>뉴스 허브</h3><ul class="news">${G.news.slice(-80).reverse().map(n => `<li><span class="d">${n.d.slice(2)}</span><span class="${n.kind}">${esc(n.txt)}</span></li>`).join('')}</ul></div>`;
@@ -5271,7 +5307,9 @@ function playerModal(id) {
   const cont = card('계약·공개 지표', kv([['연봉', p.slotK && p.team != null && p.rookie ? `${mon(p.sal)} × ${p.years}년 <span class="small ${p.slotK === 'low' ? 'good' : 'warn'}">${{ low: '슬롯 80% 하한 수용', cap: '슬롯 120% 상한 계약', agree: '슬롯 100% (협상 타결)', forced: '홀드아웃 후 슬롯 100% 합의' }[p.slotK]}</span>` : p.holdout ? `미계약 <span class="small bad">홀드아웃 중 (슬롯 ${mon(p.slot || p.sal)})</span>` : p.ng2 && p.team != null ? `${mon(p.sal)} × ${p.years}년 <span class="small warn">비보장 (개막 전 방출 시 데드캡 없음)</span>` : p.stashOf != null ? `해외 스태시 (드래프트 권리만 보유${p.stash && (p.stash.tr || []).length ? ' · 권리 이동: ' + p.stash.tr.map(x => `${x.d} ${ABBR[x.from]}→${ABBR[x.to]}`).join(', ') : ''})` : p.tw ? '투웨이 계약 (캡 미산입)' : `${mon(p.sal)} × ${p.years}년 ${chip(l)}`], ['공개 사용률 상한', `${(p.usgVis * 100).toFixed(0)}%`], ['TS%', `${(p.ts * 100).toFixed(1)}%`]]), { cls: 'flat' });
   const rec = card('최근 시즌', `<table><tr><th>시즌</th><th class="r">OVR</th><th class="r">PTS</th><th>팀</th></tr>${hist.map(h => `<tr><td>${seasonLabel(h[0])}</td><td class="r">${Math.round(h[1])}</td><td class="r">${h[2]}</td><td>${h[3] != null ? ABBR[h[3]] : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">기록 없음</td></tr>'}</table>`, { cls: 'flat' });
   const ssn = p.ss && p.ss.g && G.phase === 'reg' ? (() => { const z = p.ss, f = v => (v / z.g).toFixed(1); return `<div class="small mt-8"><b>이번 시즌 (게임 내 기록)</b> ${z.g}경기 · ${f(z.min)}분 · ${f(z.pts)}점 ${f(z.reb)}리바 ${f(z.ast)}어시${z.fga != null ? ` · 야투 ${gcPct(z.fgm, z.fga)} · 3점 ${gcPct(z.tpm, z.tpa)} · 자유투 ${gcPct(z.ftm, z.fta)} · 스틸 ${(z.stl / (z.gx || z.g)).toFixed(1)} 블록 ${(z.blk / (z.gx || z.g)).toFixed(1)} 턴오버 ${(z.tov / (z.gx || z.g)).toFixed(1)}` : ''}</div>`; })() : '';
-  return `<div class="modal wide">${head}<div class="grid g2 gtop">${eval_}${cont}</div>${ssn}<div class="mt-8">${rec}</div>
+  const psn = p.ps && G.po && typeof poShownOK === 'function' ? (() => { const z = { g: 0, min: 0, pts: 0, reb: 0, ast: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0 }; p.ps.forEach((r, k) => { if (r && poShownOK(k)) for (const f in z) z[f] += r[f] || 0; }); if (!z.g) return ''; const f = v => (v / z.g).toFixed(1);
+    return `<div class="small mt-6"><b>${G.phase === 'po' ? '이번' : '최근'} 플레이오프 (게임 내 기록)</b> ${z.g}경기 · ${f(z.min)}분 · ${f(z.pts)}점 ${f(z.reb)}리바 ${f(z.ast)}어시 · 야투 ${gcPct(z.fgm, z.fga)} · 3점 ${gcPct(z.tpm, z.tpa)} · 자유투 ${gcPct(z.ftm, z.fta)}</div>`; })() : '';
+  return `<div class="modal wide">${head}<div class="grid g2 gtop">${eval_}${cont}</div>${ssn}${psn}<div class="mt-8">${rec}</div>
   ${talkCard(p)}${typeof twInfo === 'function' ? twInfo(p) : ''}${p.draftRep ? `<div class="card mt-10"><h3>지명 당시 우리 평가 <span class="r">${p.draftRep.d} 기준</span></h3><div class="small">현재 기량 ${rng1(p.draftRep.est, p.draftRep.sdN)} · 상한 ${rng1(p.draftRep.ceil, p.draftRep.sdC)} · 보고서 ${p.draftRep.n}건 (${esc(p.draftRep.who.join(', ') || '공개 정보')})</div><div class="small dim">과거 관측입니다. 이후 성장·부상으로 지금과 다를 수 있습니다.</div></div>` : ''}${p.draftPress ? `<div class="small dim mt-10">지명 당시 언론 평가: ${p.draftPress.n}순위 · 공개 빅보드 ${p.draftPress.bb}위${p.draftPress.k ? ' · ' + PRESS_K[p.draftPress.k] : ''} (${p.draftPress.d} 기준 외부 여론)</div>` : ''}${realInfo(p)}
   <div class="row"><button class="btn" data-a="close">닫기</button></div></div>`;
 }
@@ -5285,7 +5323,7 @@ function teamModal(t) {
   <div class="row">${t !== me() ? btn('이 구단과 트레이드', 'mlink', { k: 'tteam', v: t, p: 1 }) : ''}<button class="btn" data-a="close">닫기</button></div></div>`;
 }
 function boxModal(day) {   /* 경기센터 (gamecenter.js): 스코어보드·쿼터·전술·박스·하이라이트·감독/팬·다음 경기 */
-  const g = G.userLog.find(x => x.day === +day); if (!g) return ''; const u = me(), nx = typeof gcPost === 'function' && g.bh.length && g.bh[0].fga != null;
+  const pk = String(day)[0] === 'p', g = pk ? (G.poLog || [])[+String(day).slice(1)] : G.userLog.find(x => x.day === +day); if (!g || (g.po && !poShownOK(g.rd))) return ''; const u = me(), nx = typeof gcPost === 'function' && g.bh.length && g.bh[0].fga != null;
   const QN = ['1Q', '2Q', '3Q', '4Q'], q = g.q, rp = UI.modal.qs, nq = q ? 4 + (g.ot ? 1 : 0) : 0, shown = q && rp != null ? rp : nq;   // 쿼터별로 다시 보기: rp = 공개한 쿼터 수
   const qv = (side, i) => i < 4 ? q[side][i] : q[side === 'h' ? 'oth' : 'ota'], cum = side => { let v = 0; for (let i = 0; i < shown; i++) v += qv(side, i); return v; };
   const sh = q && shown < nq ? cum('h') : g.ph, sa = q && shown < nq ? cum('a') : g.pa, done = !q || shown >= nq;
@@ -5295,7 +5333,8 @@ function boxModal(day) {   /* 경기센터 (gamecenter.js): 스코어보드·쿼
   const qt = q ? `<table class="mt-8 gc-q"><tr><th></th>${QN.map((z, i) => `<th class="r">${z}</th>`).join('')}${g.ot ? '<th class="r">OT</th>' : ''}<th class="r">합계</th></tr>${[['a', g.a], ['h', g.h]].map(([sd, t]) => `<tr><td><b>${ABBR[t]}</b></td>${Array.from({ length: nq }, (_, i) => `<td class="r">${i < shown ? qv(sd, i) : '·'}</td>`).join('')}<td class="r"><b>${sd === 'h' ? sh : sa}</b></td></tr>`).join('')}</table>
     <div class="row">${shown < nq ? btn(shown === 0 ? '1쿼터 보기' : '다음 쿼터 ›', 'gcq', { s: 1, v: shown + 1 }) + btn('결과 바로 보기', 'gcq', { s: 1, v: nq }) : btn('쿼터별로 다시 보기', 'gcq', { s: 1, v: 0 })}</div>` : '<div class="small dim">이 경기는 쿼터 기록 이전 세이브에서 치러졌습니다.</div>';
   const tac = o => o ? `${TAC_OFF[o.off]} · ${TAC_DEF[o.def]} · 템포 ${TAC_PACE[o.pace]}` : '—';
-  const tacC = g.th || g.ta ? card('양 팀 전술 (경기에서 드러난 것)', kv([[ABBR[g.a], tac(g.ta)], [ABBR[g.h], tac(g.th)]]) + (g.cl && g.cl.clo ? `<div class="small mt-6">막판 승부를 이긴 쪽 클로저형: <b>${esc(g.cl.clo)}</b></div>` : ''), { cls: 'flat' }) : '';
+  const adjN = g.adj ? [[g.h, g.adj[0]], [g.a, g.adj[1]]].filter(z => z[1]).map(([t]) => `<div class="small mt-6">${ABBR[t]}: 직전 경기 패배 뒤 감독이 조정한 경기</div>`).join('') : '';
+  const tacC = g.th || g.ta ? card('양 팀 전술 (경기에서 드러난 것)', kv([[ABBR[g.a], tac(g.ta)], [ABBR[g.h], tac(g.th)]]) + adjN + (g.cl && g.cl.clo ? `<div class="small mt-6">막판 승부를 이긴 쪽 클로저형: <b>${esc(g.cl.clo)}</b></div>` : ''), { cls: 'flat' }) : '';
   const tbl = (t, L) => { const T = gcSum(L), R = z => nx ? `<td class="r" data-l="STL">${z.stl}</td><td class="r" data-l="BLK">${z.blk}</td><td class="r" data-l="TOV">${z.tov}</td><td class="r" data-l="FG">${z.fgm}-${z.fga}</td><td class="r" data-l="3P">${z.tpm}-${z.tpa}</td><td class="r" data-l="FT">${z.ftm}-${z.fta}</td>` : '';
     return `<h3 class="m-12-4">${logo(t, 'sm')} ${TEAMS[t][1]}</h3><div class="oa"><table class="gc-box"><tr><th>선수</th><th class="r">MIN</th><th class="r">PTS</th><th class="r">REB</th><th class="r">AST</th>${nx ? '<th class="r">STL</th><th class="r">BLK</th><th class="r">TOV</th><th class="r">FG</th><th class="r">3P</th><th class="r">FT</th>' : ''}</tr>
     ${L.map(z => `<tr class="clk" data-a="player" data-v="${z.id}"><td>${esc(z.n)}</td><td class="r" data-l="MIN">${z.min}</td><td class="r" data-l="PTS"><b>${z.pts}</b></td><td class="r" data-l="REB">${z.reb}</td><td class="r" data-l="AST">${z.ast}</td>${R(z)}</tr>`).join('')}
@@ -5306,9 +5345,29 @@ function boxModal(day) {   /* 경기센터 (gamecenter.js): 스코어보드·쿼
     post = `<div class="grid g2 gtop mt-8">${card('기록 하이라이트', hl.length ? `<ul>${hl.map(z => `<li>${esc(z)}</li>`).join('')}</ul>` : empty('눈에 띄는 개인 기록은 없었습니다'), { cls: 'flat' })}${card(`${x ? esc(x.name) + ' 감독' : '코치진'} 경기 후`, `<ul>${cm.map(z => `<li>"${esc(z)}"</li>`).join('')}</ul><div class="small muted mt-6">팬 반응: ${esc(gcFan(g))}</div>`, { cls: 'flat' })}</div>`; }
   let nxt = ''; const S = G.S;
   if (done && G.phase === 'reg' && S && S.day < 82 && g === G.userLog[G.userLog.length - 1]) { for (let d = S.day; d < Math.min(82, S.day + 6) && !nxt; d++) { const z = (S.sched[d] || []).find(([h, a]) => h === u || a === u); if (z) { const op = z[0] === u ? z[1] : z[0]; nxt = `<div class="small mt-8"><b>다음 경기</b> · ${z[0] === u ? 'vs' : '@'} ${teamName(op)} (${d === S.day ? '다음 경기일' : d - S.day + 1 + '번째 경기일'}) · 상대 경향(경기 관찰): ${tacPub(op)} ${btn('전술 준비', 'gcprep', { s: 1 })}</div>`; } } }
-  return `<div class="modal wide"><div class="k">경기센터 · ${g.day + 1}번째 경기일</div>${board}${qt}${done ? tacC + tbl(g.a, g.ba) + tbl(g.h, g.bh) : '<div class="small muted mt-8">다시 보기 중 — 박스스코어·하이라이트는 경기가 끝나면 나옵니다.</div>'}${post}${nxt}
+  const head = g.po ? (() => { const [m, o] = poMy(g, u); return `플레이오프 ${G.po.rounds[g.rd]} ${g.gi}차전${done ? ` · 이 경기 후 시리즈 ${ABBR[u]} ${m}-${o}` : ''} ${btn('시리즈 보기', 'series', { s: 1, v: g.sid })}`; })() : `${g.day + 1}번째 경기일`;
+  return `<div class="modal wide"><div class="k">경기센터 · ${head}</div>${board}${qt}${done ? tacC + tbl(g.a, g.ba) + tbl(g.h, g.bh) : '<div class="small muted mt-8">다시 보기 중 — 박스스코어·하이라이트는 경기가 끝나면 나옵니다.</div>'}${post}${nxt}
   <div class="small dim mt-8">점수·연장·접전 판정은 경기 엔진 결과입니다. 쿼터 점수와 슈팅 기록은 그 결과를 쿼터·기록 단위로 나눈 것(포제션 단위 재현 아님)이고, 슈팅 비중은 2025-26 리그 평균(Basketball-Reference, 2026-12-10 열람)에 맞춘 설계 추정입니다.</div>
   <div class="row"><button class="btn" data-a="close">닫기</button></div></div>`;
+}
+function seriesModal(i) {   /* 플레이오프 시리즈(gamecenter.js): 경기별 결과·서사·주요 선수·우리 시리즈 로테이션 */
+  const s = poSeries(+i); if (!s) return ''; const u = me(), P = G.po, a = s.games.length ? s.games[0][0] : s.w, b = a === s.w ? s.l : s.w, mine = a === u || b === u;
+  const wins = t => s.games.filter(([h, ph, pa]) => (ph > pa) === (h === t)).length, sd = t => poSeed(t);
+  const side = t => `<div class="tc">${logo(t, 'lg')}<div><b>${ABBR[t]}</b> ${s.round < 3 && sd(t) ? `<span class="small muted">${sd(t)}번 시드</span>` : ''}</div><div class="bignum ${t === s.w ? 'good' : 'dim'}">${wins(t)}</div></div>`;
+  const tags = poTags(s).map(z => `<span class="tag">${z}</span>`).join(' ');
+  let wa = 0, wb = 0; const rows = s.games.map(([h, ph, pa, ot, cl], k) => { const aw = (ph > pa) === (h === a); if (aw) wa++; else wb++; const aw2 = h === a ? b : a, li = mine ? (G.poLog || []).findIndex(z => z.sid === +i && z.gi === k + 1) : -1;
+    return `<tr${li >= 0 ? ` class="clk" data-a="box" data-v="p${li}"` : ''}><td>${k + 1}차전</td><td class="muted small" data-l="장소">${ABBR[h]} 홈</td><td data-l="점수">${ABBR[aw2]} <b>${pa}</b> @ ${ABBR[h]} <b>${ph}</b></td><td data-l="승">${ABBR[ph > pa ? h : aw2]}</td><td class="r" data-l="시리즈">${ABBR[a]} ${wa}-${wb}</td><td class="small" data-l="비고">${[ot ? '연장' : '', cl ? '접전' : ''].filter(Boolean).join(' · ')}${li >= 0 ? ' <span class="muted">경기센터 ›</span>' : ''}</td></tr>`; }).join('');
+  const lead = s.lead ? `<div class="grid g2 gtop mt-8">${[a, b].map(t => card(`${TEAMS[t][1]} 주요 선수 (시리즈 평균)`, `<table><tr><th>선수</th><th class="r">MIN</th><th class="r">PTS</th><th class="r">REB</th><th class="r">AST</th></tr>${(s.lead[t] || []).map(e => `<tr class="clk" data-a="player" data-v="${e.id}"><td>${esc(e.n)}</td><td class="r">${(e.min / e.g).toFixed(1)}</td><td class="r"><b>${(e.pts / e.g).toFixed(1)}</b></td><td class="r">${(e.reb / e.g).toFixed(1)}</td><td class="r">${(e.ast / e.g).toFixed(1)}</td></tr>`).join('')}</table>`, { cls: 'flat' })).join('')}</div>` : '';
+  let rot = '';
+  if (mine) { const L = (G.poLog || []).filter(z => z.sid === +i), M = {}; let adj = 0, adjO = 0;
+    for (const g of L) { const my = g.h === u ? g.bh : g.ba; for (const z of my) { const e = M[z.id] = M[z.id] || { n: z.n, g: 0, min: 0 }; e.g++; e.min += z.min; } if (g.adj) { if (g.adj[g.h === u ? 0 : 1]) adj++; if (g.adj[g.h === u ? 1 : 0]) adjO++; } }
+    const R = Object.values(M).sort((p, q) => q.min - p.min), g0 = L[0], tac = o => o ? `${TAC_OFF[o.off]} · ${TAC_DEF[o.def]} · 템포 ${TAC_PACE[o.pace]}` : '—', op = a === u ? b : a;
+    rot = card('우리 시리즈 운영', `<div class="small">${R.length}명 출전 — ${R.map(e => `${esc(e.n)} ${(e.min / L.length).toFixed(0)}분`).join(' · ')}</div>
+    ${g0 ? `<div class="small mt-6">전술(1차전에서 드러난 것): 우리 ${tac(g0.h === u ? g0.th : g0.ta)} / ${ABBR[op]} ${tac(g0.h === u ? g0.ta : g0.th)}</div>` : ''}
+    <div class="small mt-6">직전 경기 패배 뒤 감독 조정: 우리 ${adj}경기 · ${ABBR[op]} ${adjO}경기</div><div class="small dim mt-6">플레이오프에는 감독이 로테이션을 8명 안팎으로 줄입니다. 경기별 박스는 표에서 경기를 누르면 경기센터로 열립니다.</div>`, { cls: 'flat', mt: 8 }); }
+  return `<div class="modal wide"><div class="k">${seasonLabel()} 플레이오프 · ${P.rounds[s.round]}${s.c !== '-' ? ' · ' + (s.c === 'E' ? '동부' : '서부') : ''}</div><div class="fx fx-c fx-around my-8">${side(a)}<b class="muted">vs</b>${side(b)}</div><div class="tc small">${tags}</div>
+  <div class="oa"><table class="mt-8"><tr><th>경기</th><th>장소</th><th>점수</th><th>승</th><th class="r">시리즈</th><th>비고</th></tr>${rows}</table></div>${lead}${rot}
+  <div class="small dim mt-8">시리즈 결과·점수는 경기 엔진 결과입니다. 선수 기록은 그 결과를 나눈 게임 내 기록이고, 1·2·5·7차전은 상위 팀 홈입니다.</div><div class="row"><button class="btn" data-a="close">닫기</button></div></div>`;
 }
 function extModal(m) {
   const p = findPlayer(m.data.pid); G.extAsk = G.extAsk || {}; const o = G.extAsk[p.id] || (G.extAsk[p.id] = marketOffer(p, G.year + 1, 0)); const d = UI.modal.ext || (UI.modal.ext = { sal: Math.round(o.sal * 10) / 10, yrs: o.yrs });
@@ -5451,7 +5510,7 @@ function render() {
   app.innerHTML = shell(pages[UI.page]()) + progHtml();
   const mm = $('.main'); if (mm) mm.scrollTop = sc;
   let md = ''; const M = UI.modal;
-  if (G.over && !UI.anim) md = careerOn() ? careerModal() : overModal(); else if (M) md = M.t === 'carresign' ? carResignModal() : M.t === 'stale' ? staleModal(M.v) : M.t === 'keys' ? keysModal() : M.t === 'bulk' ? bulkModal() : M.t === 'player' ? playerModal(M.v) : M.t === 'team' ? teamModal(M.v) : M.t === 'prospect' ? prospectModal(M.v) : M.t === 'box' ? boxModal(M.v) : M.t === 'ext' ? extModal(M.m) : M.t === 'drpe' ? drpeModal(M.v) : M.t === 'rfa' ? rfaModal(M.v) : M.t === 'talk' ? talkModal() : M.t === 'hciv' ? hcIvModal(M.v) : M.t === 'int' ? interviewModal(M.m) : M.t === 'confirm' ? confirmModal() : M.t === 'waive' ? waiveModal(M.v) : '';
+  if (G.over && !UI.anim) md = careerOn() ? careerModal() : overModal(); else if (M) md = M.t === 'carresign' ? carResignModal() : M.t === 'stale' ? staleModal(M.v) : M.t === 'keys' ? keysModal() : M.t === 'bulk' ? bulkModal() : M.t === 'player' ? playerModal(M.v) : M.t === 'team' ? teamModal(M.v) : M.t === 'prospect' ? prospectModal(M.v) : M.t === 'box' ? boxModal(M.v) : M.t === 'series' ? seriesModal(M.v) : M.t === 'ext' ? extModal(M.m) : M.t === 'drpe' ? drpeModal(M.v) : M.t === 'rfa' ? rfaModal(M.v) : M.t === 'talk' ? talkModal() : M.t === 'hciv' ? hcIvModal(M.v) : M.t === 'int' ? interviewModal(M.m) : M.t === 'confirm' ? confirmModal() : M.t === 'waive' ? waiveModal(M.v) : '';
   $('#modal').innerHTML = md ? `<div class="modalbg" data-a="bg">${md}</div>` : ''; $('#toast').innerHTML = UI.toast ? `<div class="toast">${esc(UI.toast)}</div>` : '';
   if (UI.page === 'system') fillSlots();
   { const ch = document.getElementById("chat"); if (ch) ch.scrollTop = ch.scrollHeight; const ti = document.querySelector(".tfree"); if (ti && UI.modal && UI.modal.t === "talk" && UI.modal.focus) { ti.focus(); UI.modal.focus = false; } }
@@ -5532,6 +5591,7 @@ document.addEventListener('click', async e => {
     case 'prospect': UI.modal = { t: 'prospect', v }; render(); break;
     case 'sobs': { const r = requestObs(+k, +v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'box': UI.modal = { t: 'box', v }; render(); break;
+    case 'series': UI.modal = { t: 'series', v }; render(); break;
     case 'gcprep': UI.modal = null; go('staff', 'tac'); break;
     case 'gcq': if (UI.modal && UI.modal.t === 'box') { UI.modal.qs = +v; render(); } break;
     case 'close': UI.modal = null; render(); break;
