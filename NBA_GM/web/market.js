@@ -30,7 +30,7 @@ function buildBid(b, s, X, o = {}) {
   let lg = legal(), i = 0; while (!lg.ok && outs.length < 3 && i < pool.length) { if (!/급여 매칭|로스터|양쪽 모두/.test(lg.msg)) return null; const p = pool[i++][0]; if (outs.includes(p)) continue; outs.push(p); lg = legal(); }
   if (!lg.ok) return null;
   // 2) 판매 팀이 만족할 때까지 지명권 → 추가 선수
-  const bNeed = (teamMode(b) === 'contend' ? .5 : 2) - (o.panic ? 3 : 0);   // 데드라인 바이어 오버페이 허용
+  const bNeed = (typeof plWinNow === 'function' ? plWinNow(b) : teamMode(b) === 'contend') ? .5 - (o.panic ? 3 : 0) : 2 - (o.panic ? 3 : 0);   // 데드라인 바이어 오버페이 허용
   const bG = () => aiVal(b, X) - outs.reduce((a, p) => a + aiVal(b, p), 0) - ks.reduce((a, k) => a + aiPickVal(b, k), 0);
   // 부족분 채우기: 판매 팀이 만족하는 후보 중 구매 팀에 가장 싼 것, 없으면 판매 팀 평가를 가장 끌어올리는 것 (구매 한도 안에서)
   const xv = aiVal(b, X), r1Max = xv >= 30 ? 3 : xv >= 18 ? 2 : 1;   // 1라운드 지명권 수 상한: 대상 선수 가치에 비례 (조연급에 1R 여러 장 금지)
@@ -49,7 +49,7 @@ function buildBid(b, s, X, o = {}) {
 }
 // 판매 팀 s의 선수 X에 대한 최고 제안 (exclude 팀 제외)
 function bestBid(s, X, exclude = [], o = {}) {
-  let best = null; for (let b = 0; b < 30; b++) { if (b === s || exclude.includes(b) || b === G.user) continue; if (teamMode(b) === 'rebuild' && X.age >= 27) continue;
+  let best = null; for (let b = 0; b < 30; b++) { if (b === s || exclude.includes(b) || b === G.user) continue; if ((typeof plRebuilding === 'function' ? plRebuilding(b) : teamMode(b) === 'rebuild') && X.age >= 27) continue;
     const bid = buildBid(b, s, X, o); if (bid && (!best || bid.sSurplus > best.sSurplus)) best = bid; }
   return best;
 }
@@ -69,17 +69,17 @@ function execTradeAB(s, b, sendP, recvP, sendK, recvK, tag) {
 const doBid = (bid, tag) => execTradeAB(bid.s, bid.b, [bid.X.id], bid.outs.map(p => p.id), [], bid.ks.map(k => k.id), tag);
 
 // 판매 후보: 리빌딩(또는 중위권) 팀의 26세 이상 주전급, 핵심 제외
-function sellCands(s) { const m = teamMode(s); if (m === 'contend') return [];
-  return G.teams[s].filter(p => p.age >= (m === 'rebuild' ? 26 : 29) && p.est >= 72 && !isCore(s, p) && p.smax == null && !(G.S && G.S.inj && G.S.inj[p.id] && G.S.inj[p.id].g > 10)).sort((a, b) => b.est - a.est).slice(0, 2); }
+function sellCands(s) { const m = teamMode(s); if (typeof plSells === 'function' ? !plSells(s) : m === 'contend') return [];
+  return G.teams[s].filter(p => p.age >= ((typeof plRebuilding === 'function' ? plRebuilding(s) : m === 'rebuild') ? 26 : 29) && p.est >= 72 && !isCore(s, p) && p.smax == null && !(G.S && G.S.inj && G.S.inj[p.id] && G.S.inj[p.id].g > 10)).sort((a, b) => b.est - a.est).slice(0, 2); }
 function aiTryTrade(panic, tag) {
-  const sellers = [...Array(30).keys()].filter(t => t !== G.user && teamMode(t) !== 'contend'); if (!sellers.length) return 0;
+  const sellers = [...Array(30).keys()].filter(t => t !== G.user && (typeof plSells === 'function' ? plSells(t) : teamMode(t) !== 'contend')); if (!sellers.length) return 0;
   const s = sellers[Math.floor(rnd() * sellers.length)];
   for (const X of sellCands(s)) { const bid = bestBid(s, X, [], { panic }); if (bid) { const r = doBid(bid, tag || 'ai'); if (r.ok) return 1; } }
   return 0;
 }
 // 트레이드 데드라인: 리빌딩 팀들이 차례로 시장에 내놓고, 경쟁 팀들이 실제 패키지로 입찰 (최고 제안 채택)
 function aiDeadline() {
-  let n = 0; const sellers = [...Array(30).keys()].filter(t => t !== G.user && teamMode(t) === 'rebuild').sort(() => rnd() - .5).slice(0, 8);
+  let n = 0; const sellers = [...Array(30).keys()].filter(t => t !== G.user && (typeof plRebuilding === 'function' ? plRebuilding(t) : teamMode(t) === 'rebuild')).sort(() => rnd() - .5).slice(0, 8);
   for (const s of sellers) for (const X of sellCands(s).slice(0, 1)) { const bid = bestBid(s, X, [], { panic: true }); if (bid && doBid(bid, 'deadline').ok) n++; }
   return n;
 }
@@ -114,7 +114,7 @@ function rivalClose(c, expired) {
 }
 // AI가 사용자에게 보내는 제안: 사용자 선수를 사려는 경쟁 팀이 실제 패키지를 만든다 (사용자 쪽 평가는 AI의 관측 기반 추측)
 function aiProposalToUser() {
-  const buyers = [...Array(30).keys()].filter(t => t !== me() && teamMode(t) !== 'rebuild'); if (!buyers.length) return null;
+  const buyers = [...Array(30).keys()].filter(t => t !== me() && !(typeof plRebuilding === 'function' ? plRebuilding(t) : teamMode(t) === 'rebuild')); if (!buyers.length) return null;
   const st = Math.floor(rnd() * buyers.length);   // 무작위 구단부터 차례로: 관심 선수(구매 팀 가치 상위 3) 중 실제 패키지가 나오는 첫 제안
   for (let i = 0; i < buyers.length; i++) { const b = buyers[(st + i) % buyers.length], cands = G.teams[me()].filter(p => p.est >= 72 && !isCore(me(), p)).sort((a, c) => aiVal(b, c) - aiVal(b, a)).slice(0, 3);
     for (const X of cands) { const bid = buildBid(b, me(), X, { toUser: true }); if (bid) return bid; } }

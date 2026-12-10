@@ -22,12 +22,13 @@ const MODE_KO = { contend: '우승 경쟁', rebuild: '리빌딩', middle: '중�
 function aiVal(t, p, mo) {
   if (isRight(p) && typeof stashVal === 'function') return stashVal(t, p, mo);   /* 해외 스태시 권리: 원 지명 순번 가치의 20~50% */
   const est = freshRight(p) && typeof aiView === 'function' ? aiView(t, p).est : p.est;   /* 드래프트 당일 방금 지명된 선수: 우리 스카우트 추정이 아니라 그 팀 자체 관측 */
+  if (typeof AIPL_ON !== 'undefined' && AIPL_ON && typeof aiValPl === 'function') return aiValPl(t, p, est, mo);   /* 구단 계획·성장·부상 이력 반영(aiplan.js) */
   const base = tradeValue(Object.assign({}, p, { ovr: est, peak: est + Math.max(0, 24 - p.age) * 1.2 }), G.year), m = mo || teamMode(t); let v = base;
   if (m === 'rebuild') { if (p.age <= 24) v += Math.max(0, base) * .25 + 2; if (p.age >= 30) v -= Math.max(0, base) * .4; }
   else if (m === 'contend') { if (est >= 74 && p.age >= 26) v += Math.max(0, base) * .2 + 1.5; if (p.age <= 22 && est < 70) v -= 1.5; }
   return v;
 }
-function isCore(t, p) { if (isRight(p)) return false; const top = G.teams[t].slice().sort((a, b) => b.est - a.est).slice(0, 2); return top.includes(p) || (teamMode(t) === 'rebuild' && p.age <= 23 && p.est >= 74); }
+function isCore(t, p) { if (isRight(p)) return false; const top = G.teams[t].slice().sort((a, b) => b.est - a.est).slice(0, 2); return top.includes(p) || (teamMode(t) === 'rebuild' && p.age <= 23 && p.est >= 74) || (typeof AIPL_ON !== 'undefined' && AIPL_ON && typeof plRebuilding === 'function' && plRebuilding(t) && p.age <= 23 && p.est >= 66 && aiView(t, p).ceil >= 82); }   /* 리빌딩·탱킹 팀은 자체 스카우팅이 천장 높게 보는 젊은 선수도 핵심으로 본다 */
 const DC = d => ({ give: (d.give || []).slice(), get: (d.get || []).slice(), gp: (d.gp || []).slice(), tp: (d.tp || []).slice() });
 const dealSig = d => d ? [d.give, d.get, d.gp || [], d.tp || []].map(a => a.map(String).sort().join(',')).join('|') : '';
 const sideStr = (d, s) => [...(s === 'give' ? d.give : d.get).map(id => { const p = findPlayer(id); return p ? p.name : '?'; }), ...((s === 'give' ? d.gp : d.tp) || []).map(id => pickName(id, true))].join(', ') || '없음';
@@ -87,6 +88,7 @@ function newTradeConv(t, give, get, msgId, theirs, gp = [], tp = []) {
   else if (deal.tp.length) L.push(`${pickName(deal.tp[0], true)} 이야기군요. 지명권은 우리 미래라 쉽게 내주진 않습니다.`);
   else L.push('어떤 그림을 생각하고 계신가요?');
   L.push(`우리는 지금 ${MODE_KO[mode]} 쪽으로 가고 있습니다.`);
+  if (typeof AIPL_ON !== 'undefined' && AIPL_ON && typeof aiPlan === 'function' && PL_SAY[aiPlan(t)]) L.push(PL_SAY[aiPlan(t)]);
   say1(c, 'them', L.join(' ')); G.convs.push(c); return c;
 }
 function openTradeTalk(t, give, get, gp = [], tp = []) {   // 트레이드 화면에서 협상 시작/재개

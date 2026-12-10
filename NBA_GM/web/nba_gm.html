@@ -1030,7 +1030,7 @@ function tradeProposal() {
 }
 
 // ── 진행 ──
-function stepOne() { const r = stepCore(); if (r && typeof finDay === 'function') finDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof chemDay === 'function') chemDay(); if (r && typeof rumorTick === 'function') rumorTick(); if (r && typeof waitTick === 'function') waitTick(); if (r && typeof wtScan === 'function') wtScan(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); return r; }
+function stepOne() { const r = stepCore(); if (r && typeof aiPlanTick === 'function') aiPlanTick(); if (r && typeof finDay === 'function') finDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof chemDay === 'function') chemDay(); if (r && typeof rumorTick === 'function') rumorTick(); if (r && typeof waitTick === 'function') waitTick(); if (r && typeof wtScan === 'function') wtScan(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); return r; }
 function stepCore() {
   if (G.over) return false; const ph = G.phase; G.clock = (G.clock || 0) + 1;
   if (ph === 'pre') { G.t++; genEvents(); if (typeof campTick === 'function') campTick(); else if (G.t === 10 && typeof e10Camp === 'function') e10Camp(); if (G.t >= 22) startReg(); return true; }
@@ -1375,11 +1375,11 @@ const PICK_VAL = [50.6, 47.8, 46.3, 38.9, 32.1, 32.1, 28.6, 23.2, 21.6, 21.3, 17
 const slotVal = s => PICK_VAL[clamp(Math.round(s), 1, 60) - 1];
 function aiPickVal(t, k, mo) {
   if (typeof k === 'string') k = pickById(k); if (!k) return 0;
-  if (k.cur) { const m = mo || teamMode(t); return slotVal(k.slot + 1) * (m === 'rebuild' ? 1.3 : m === 'contend' ? .75 : 1); }   /* 진행 중인 드래프트 순번: 순번이 확정돼 있으므로 가치표 그대로 */
+  if (k.cur) { return slotVal(k.slot + 1) * (typeof plPickMul === 'function' ? plPickMul(t, mo) : (() => { const m = mo || teamMode(t); return m === 'rebuild' ? 1.3 : m === 'contend' ? .75 : 1; })()); }   /* 진행 중인 드래프트 순번: 순번이 확정돼 있으므로 가치표 그대로 */
   const yo = Math.max(0, k.y - draftYearNow()), w = Math.min(.85, .15 + .2 * yo), proj = projSlot(k.orig) * (1 - w) + 15.5 * w, sd = 2.5 + 2.5 * yo;
   let v = 0, W = 0; for (let s = 1; s <= 30; s++) { const ww = Math.exp(-((s - proj) ** 2) / (2 * sd * sd)); W += ww;
     if (k.rd === 2) v += ww * slotVal(30 + s); else if (k.prot && s <= k.prot) v += ww * (k.fb === '2R' || k.fb === '2x2R' ? slotVal(45) * (k.fb === '2x2R' ? 2 : 1) : .35 * slotVal(15)); else v += ww * slotVal(s); }
-  v /= W; const m = mo || teamMode(t); v *= m === 'rebuild' ? 1.3 : m === 'contend' ? .75 : 1; return v * Math.pow(.92, yo);
+  v /= W; v *= typeof plPickMul === 'function' ? plPickMul(t, mo) : (() => { const m = mo || teamMode(t); return m === 'rebuild' ? 1.3 : m === 'contend' ? .75 : 1; })(); return v * Math.pow(.92, yo);
 }
 // ── 진행 중인 드래프트 순번을 원장에 올림 (드래프트 당일 선수 포함 트레이드용) ──
 // G.draft.seq가 원본. 원장 항목 {cur:true, slot}은 남은 순번마다 하나씩, 지명하면 사라지고 드래프트가 끝나면 모두 지운다.
@@ -1699,12 +1699,13 @@ const MODE_KO = { contend: '우승 경쟁', rebuild: '리빌딩', middle: '중�
 function aiVal(t, p, mo) {
   if (isRight(p) && typeof stashVal === 'function') return stashVal(t, p, mo);   /* 해외 스태시 권리: 원 지명 순번 가치의 20~50% */
   const est = freshRight(p) && typeof aiView === 'function' ? aiView(t, p).est : p.est;   /* 드래프트 당일 방금 지명된 선수: 우리 스카우트 추정이 아니라 그 팀 자체 관측 */
+  if (typeof AIPL_ON !== 'undefined' && AIPL_ON && typeof aiValPl === 'function') return aiValPl(t, p, est, mo);   /* 구단 계획·성장·부상 이력 반영(aiplan.js) */
   const base = tradeValue(Object.assign({}, p, { ovr: est, peak: est + Math.max(0, 24 - p.age) * 1.2 }), G.year), m = mo || teamMode(t); let v = base;
   if (m === 'rebuild') { if (p.age <= 24) v += Math.max(0, base) * .25 + 2; if (p.age >= 30) v -= Math.max(0, base) * .4; }
   else if (m === 'contend') { if (est >= 74 && p.age >= 26) v += Math.max(0, base) * .2 + 1.5; if (p.age <= 22 && est < 70) v -= 1.5; }
   return v;
 }
-function isCore(t, p) { if (isRight(p)) return false; const top = G.teams[t].slice().sort((a, b) => b.est - a.est).slice(0, 2); return top.includes(p) || (teamMode(t) === 'rebuild' && p.age <= 23 && p.est >= 74); }
+function isCore(t, p) { if (isRight(p)) return false; const top = G.teams[t].slice().sort((a, b) => b.est - a.est).slice(0, 2); return top.includes(p) || (teamMode(t) === 'rebuild' && p.age <= 23 && p.est >= 74) || (typeof AIPL_ON !== 'undefined' && AIPL_ON && typeof plRebuilding === 'function' && plRebuilding(t) && p.age <= 23 && p.est >= 66 && aiView(t, p).ceil >= 82); }   /* 리빌딩·탱킹 팀은 자체 스카우팅이 천장 높게 보는 젊은 선수도 핵심으로 본다 */
 const DC = d => ({ give: (d.give || []).slice(), get: (d.get || []).slice(), gp: (d.gp || []).slice(), tp: (d.tp || []).slice() });
 const dealSig = d => d ? [d.give, d.get, d.gp || [], d.tp || []].map(a => a.map(String).sort().join(',')).join('|') : '';
 const sideStr = (d, s) => [...(s === 'give' ? d.give : d.get).map(id => { const p = findPlayer(id); return p ? p.name : '?'; }), ...((s === 'give' ? d.gp : d.tp) || []).map(id => pickName(id, true))].join(', ') || '없음';
@@ -1764,6 +1765,7 @@ function newTradeConv(t, give, get, msgId, theirs, gp = [], tp = []) {
   else if (deal.tp.length) L.push(`${pickName(deal.tp[0], true)} 이야기군요. 지명권은 우리 미래라 쉽게 내주진 않습니다.`);
   else L.push('어떤 그림을 생각하고 계신가요?');
   L.push(`우리는 지금 ${MODE_KO[mode]} 쪽으로 가고 있습니다.`);
+  if (typeof AIPL_ON !== 'undefined' && AIPL_ON && typeof aiPlan === 'function' && PL_SAY[aiPlan(t)]) L.push(PL_SAY[aiPlan(t)]);
   say1(c, 'them', L.join(' ')); G.convs.push(c); return c;
 }
 function openTradeTalk(t, give, get, gp = [], tp = []) {   // 트레이드 화면에서 협상 시작/재개
@@ -1953,7 +1955,7 @@ function buildBid(b, s, X, o = {}) {
   let lg = legal(), i = 0; while (!lg.ok && outs.length < 3 && i < pool.length) { if (!/급여 매칭|로스터|양쪽 모두/.test(lg.msg)) return null; const p = pool[i++][0]; if (outs.includes(p)) continue; outs.push(p); lg = legal(); }
   if (!lg.ok) return null;
   // 2) 판매 팀이 만족할 때까지 지명권 → 추가 선수
-  const bNeed = (teamMode(b) === 'contend' ? .5 : 2) - (o.panic ? 3 : 0);   // 데드라인 바이어 오버페이 허용
+  const bNeed = (typeof plWinNow === 'function' ? plWinNow(b) : teamMode(b) === 'contend') ? .5 - (o.panic ? 3 : 0) : 2 - (o.panic ? 3 : 0);   // 데드라인 바이어 오버페이 허용
   const bG = () => aiVal(b, X) - outs.reduce((a, p) => a + aiVal(b, p), 0) - ks.reduce((a, k) => a + aiPickVal(b, k), 0);
   // 부족분 채우기: 판매 팀이 만족하는 후보 중 구매 팀에 가장 싼 것, 없으면 판매 팀 평가를 가장 끌어올리는 것 (구매 한도 안에서)
   const xv = aiVal(b, X), r1Max = xv >= 30 ? 3 : xv >= 18 ? 2 : 1;   // 1라운드 지명권 수 상한: 대상 선수 가치에 비례 (조연급에 1R 여러 장 금지)
@@ -1972,7 +1974,7 @@ function buildBid(b, s, X, o = {}) {
 }
 // 판매 팀 s의 선수 X에 대한 최고 제안 (exclude 팀 제외)
 function bestBid(s, X, exclude = [], o = {}) {
-  let best = null; for (let b = 0; b < 30; b++) { if (b === s || exclude.includes(b) || b === G.user) continue; if (teamMode(b) === 'rebuild' && X.age >= 27) continue;
+  let best = null; for (let b = 0; b < 30; b++) { if (b === s || exclude.includes(b) || b === G.user) continue; if ((typeof plRebuilding === 'function' ? plRebuilding(b) : teamMode(b) === 'rebuild') && X.age >= 27) continue;
     const bid = buildBid(b, s, X, o); if (bid && (!best || bid.sSurplus > best.sSurplus)) best = bid; }
   return best;
 }
@@ -1992,17 +1994,17 @@ function execTradeAB(s, b, sendP, recvP, sendK, recvK, tag) {
 const doBid = (bid, tag) => execTradeAB(bid.s, bid.b, [bid.X.id], bid.outs.map(p => p.id), [], bid.ks.map(k => k.id), tag);
 
 // 판매 후보: 리빌딩(또는 중위권) 팀의 26세 이상 주전급, 핵심 제외
-function sellCands(s) { const m = teamMode(s); if (m === 'contend') return [];
-  return G.teams[s].filter(p => p.age >= (m === 'rebuild' ? 26 : 29) && p.est >= 72 && !isCore(s, p) && p.smax == null && !(G.S && G.S.inj && G.S.inj[p.id] && G.S.inj[p.id].g > 10)).sort((a, b) => b.est - a.est).slice(0, 2); }
+function sellCands(s) { const m = teamMode(s); if (typeof plSells === 'function' ? !plSells(s) : m === 'contend') return [];
+  return G.teams[s].filter(p => p.age >= ((typeof plRebuilding === 'function' ? plRebuilding(s) : m === 'rebuild') ? 26 : 29) && p.est >= 72 && !isCore(s, p) && p.smax == null && !(G.S && G.S.inj && G.S.inj[p.id] && G.S.inj[p.id].g > 10)).sort((a, b) => b.est - a.est).slice(0, 2); }
 function aiTryTrade(panic, tag) {
-  const sellers = [...Array(30).keys()].filter(t => t !== G.user && teamMode(t) !== 'contend'); if (!sellers.length) return 0;
+  const sellers = [...Array(30).keys()].filter(t => t !== G.user && (typeof plSells === 'function' ? plSells(t) : teamMode(t) !== 'contend')); if (!sellers.length) return 0;
   const s = sellers[Math.floor(rnd() * sellers.length)];
   for (const X of sellCands(s)) { const bid = bestBid(s, X, [], { panic }); if (bid) { const r = doBid(bid, tag || 'ai'); if (r.ok) return 1; } }
   return 0;
 }
 // 트레이드 데드라인: 리빌딩 팀들이 차례로 시장에 내놓고, 경쟁 팀들이 실제 패키지로 입찰 (최고 제안 채택)
 function aiDeadline() {
-  let n = 0; const sellers = [...Array(30).keys()].filter(t => t !== G.user && teamMode(t) === 'rebuild').sort(() => rnd() - .5).slice(0, 8);
+  let n = 0; const sellers = [...Array(30).keys()].filter(t => t !== G.user && (typeof plRebuilding === 'function' ? plRebuilding(t) : teamMode(t) === 'rebuild')).sort(() => rnd() - .5).slice(0, 8);
   for (const s of sellers) for (const X of sellCands(s).slice(0, 1)) { const bid = bestBid(s, X, [], { panic: true }); if (bid && doBid(bid, 'deadline').ok) n++; }
   return n;
 }
@@ -2037,7 +2039,7 @@ function rivalClose(c, expired) {
 }
 // AI가 사용자에게 보내는 제안: 사용자 선수를 사려는 경쟁 팀이 실제 패키지를 만든다 (사용자 쪽 평가는 AI의 관측 기반 추측)
 function aiProposalToUser() {
-  const buyers = [...Array(30).keys()].filter(t => t !== me() && teamMode(t) !== 'rebuild'); if (!buyers.length) return null;
+  const buyers = [...Array(30).keys()].filter(t => t !== me() && !(typeof plRebuilding === 'function' ? plRebuilding(t) : teamMode(t) === 'rebuild')); if (!buyers.length) return null;
   const st = Math.floor(rnd() * buyers.length);   // 무작위 구단부터 차례로: 관심 선수(구매 팀 가치 상위 3) 중 실제 패키지가 나오는 첫 제안
   for (let i = 0; i < buyers.length; i++) { const b = buyers[(st + i) % buyers.length], cands = G.teams[me()].filter(p => p.est >= 72 && !isCore(me(), p)).sort((a, c) => aiVal(b, c) - aiVal(b, a)).slice(0, 3);
     for (const X of cands) { const bid = buildBid(b, me(), X, { toUser: true }); if (bid) return bid; } }
@@ -2298,6 +2300,91 @@ function aiChemAdj(t, inP, outP) {
   adj = clamp(adj, -5, 4); if (np && adj <= -1.5) note = { k: np.k, p: np.p }; return { adj, note };
 }
 function achReset() { ACH = { ctx: new Map(), fit: new Map() }; }
+
+'use strict';
+/* AI 구단 계획(기조 세분화)·선수 평가 고도화 (룰_AI시스템UI §12-A 구단 기조 5종+트위너, 룰_트레이드FA §58 트레이드 가치, 통합개발프롬프트 N11·N19).
+   - 공개 기조 teamMode(우승 경쟁/중위권 정비/리빌딩, 화면·소문·드래프트 트레이드가 사용)는 그대로 두고, 그 아래에 숨은 '구단 계획' 6종을 둔다:
+       contend(우승 도전) · winnow(윈나우: 우승 창구는 열렸지만 지명권이 거의 없거나 코어가 늙음) · retool(재정비) · tween(갈림길: 버블권 중위권) · rebuild(리빌딩) · tank(탱킹: 리빌딩+승률 .300 이하/최하위권).
+     판정 입력은 관측 가능한 것만: 승률·전력 추정 순위·상위 5명 평균 나이·보유 1라운드 지명권 수. 주 1회 재평가하고 같은 판정이 2회 연속이어야 바뀐다(관성), 새 국면(드래프트·오프시즌·개막)은 즉시. 저장 `G.aiPl[t] = {st, nx, y, ph, wk, d}`(없으면 상태에서 계산).
+   - 선수 평가(aiVal)가 보는 것: ① 추정 OVR(공개 관측) ② 나이 곡선·계약(tradeValue) ③ 성장 — 구단별 스카우팅 관측 천장(aiView, 구단 스카우팅 등급 따라 잡음)에서 추정 OVR을 뺀 값, 나이별 평균을 기존 공식과 맞춰 평균은 유지하고 선수 간 차이만 만든다
+        ④ 출전 가능성 — 숨은 avail 대신 공개된 부상 이력(injH) ⑤ 현재 부상 할인(우승 쪽일수록 크게) ⑥ 올 시즌 득점 추세(작게) ⑦ 구단 계획별 가중치(젊은 선수·베테랑·노장·렌탈·지명권 선호). 실제 OVR·정점은 읽지 않는다(N19).
+   - 난수 미사용. 말로 드러나는 곳은 협상 첫 발언 한 줄(윈나우·탱킹·갈림길)뿐, 계획 이름·가중치·점수는 어디에도 내지 않는다.
+   - AIPL_ON=false 이면 이전 평가(3종 기조·실제 avail·일률 성장 공식)로 돌아간다(전후 통계 비교용). */
+let AIPL_ON = true;
+const PL_GW = 1.25;   /* 성장 항 가중(기존 공식 평균=1.0). 관측 천장이 실제 성장 여지에 가까워 기존 일률 공식이 청년 성장을 낮게 쳤다 */
+const PL_GR = { 19: 10, 20: 10, 21: 7.3, 22: 6.8, 23: 3.3, 24: 2.6, 25: 1.8 };   /* 나이별 (관측 천장−추정 OVR) 평균(2026-27 실제 로스터 측정) — 평균 유지용 기준 */
+const PL_W = {
+  contend: { gr: .8, yb: 0, ya: 0, vb: .2, va: 1.5, om: 0, yp: 1.5, rent: .08, pk: .75, rk: 1.3 },
+  winnow:  { gr: .5, yb: 0, ya: 0, vb: .3, va: 2, om: 0, yp: 2.5, rent: .15, pk: .6, rk: 1.5 },
+  retool:  { gr: 1, yb: 0, ya: 0, vb: 0, va: 0, om: 0, yp: 0, rent: 0, pk: 1, rk: 1 },
+  tweenV:  { gr: .9, yb: 0, ya: 0, vb: .1, va: .5, om: 0, yp: .5, rent: .05, pk: .9, rk: 1.1 },
+  tweenY:  { gr: 1.15, yb: .1, ya: .5, vb: 0, va: 0, om: .1, yp: 0, rent: 0, pk: 1.1, rk: .9 },
+  rebuild: { gr: 1.25, yb: .25, ya: 2, vb: 0, va: 0, om: .4, yp: 0, rent: -.05, pk: 1.3, rk: .8 },
+  tank:    { gr: 1.5, yb: .35, ya: 3, vb: 0, va: 0, om: .55, yp: 0, rent: -.1, pk: 1.45, rk: .6 },
+};
+const PL_LEG = { contend: 'contend', rebuild: 'rebuild', middle: 'retool' };   /* aiVal(t,p,mo)에 명시된 옛 기조 이름 */
+const PL_SAY = { winnow: '우승 창구가 열려 있는 동안 지명권은 이미 꽤 썼습니다.', tank: '올해는 성적보다 육성과 지명권이 우선입니다.', tween: '올해 방향은 아직 정하지 못했습니다.' };
+const plCoreAge = t => { const R = G.teams[t].slice().sort((a, b) => b.est - a.est).slice(0, 5); return R.reduce((a, p) => a + p.age, 0) / Math.max(1, R.length); };
+const plPicks = t => { const y = draftYearNow(); return picksOf(t).filter(k => k.rd === 1 && k.y <= y + 2).length; };
+function plCache() { const C = mkCache(); C.plan = C.plan || {}; C.pw = C.pw || {}; return C; }
+function planCalc(t) {
+  const tier = teamMode(t), S = G.S, inS = G.phase === 'reg' && S && S.day >= 12, pct = inS ? S.rec[t][0] / Math.max(1, S.rec[t][0] + S.rec[t][1]) : null, late = inS && S.day >= 20;
+  const rk = [...Array(30).keys()].sort((a, b) => ratingEst(b) - ratingEst(a)).indexOf(t), ca = plCoreAge(t), pk = plPicks(t);
+  if (tier === 'contend') return ca >= 29.3 || (pk <= 1 && ca >= 27.5) ? 'winnow' : 'contend';
+  if (tier === 'rebuild') return (late ? pct <= .30 : rk >= 27) ? 'tank' : 'rebuild';
+  return (inS ? pct >= .44 && pct <= .55 : rk >= 12 && rk <= 17) ? 'tween' : 'retool';
+}
+function aiPlan(t) {
+  const pl = G.aiPl && G.aiPl[t]; if (pl && pl.y === G.year && pl.ph === G.phase) return pl.st;   /* 국면이 바뀐 직후엔 틱 전이라도 새로 계산한 값 */
+  const C = plCache(); return C.plan[t] || (C.plan[t] = planCalc(t));
+}
+/* 주간(정규시즌)·국면 전환마다 호출(game.js stepOne 사슬). 다른 판정이 두 번 연속 나와야 바뀐다. */
+function aiPlanTick() {
+  if (!G.teams || typeof teamMode !== 'function') return; G.aiPl = G.aiPl || {}; const day = G.S ? G.S.day : 0, wk = G.phase === 'reg' ? Math.floor(day / 7) : -1;
+  for (let t = 0; t < 30; t++) { if (!G.teams[t]) continue; let pl = G.aiPl[t]; const chg = !pl || pl.y !== G.year || pl.ph !== G.phase; if (!chg && pl.wk === wk) continue;
+    const c = planCalc(t);
+    if (!pl) G.aiPl[t] = { st: c, nx: null, y: G.year, ph: G.phase, wk, d: day };
+    else if (chg) { pl.st = c; pl.nx = null; pl.y = G.year; pl.ph = G.phase; pl.wk = wk; pl.d = day; }
+    else { pl.wk = wk; if (c === pl.st) pl.nx = null; else if (pl.nx === c) { pl.st = c; pl.nx = null; pl.d = day; } else pl.nx = c; } }
+}
+/* 계획별 가중치(구단마다 .85~1.15배 '성향 강도'가 다르다) */
+function plW(t, mo) {
+  const st = mo ? (PL_LEG[mo] || mo) : aiPlan(t), C = plCache(), key = t + '|' + st; if (C.pw[key]) return C.pw[key];
+  const b = .85 + .3 * hrand('plbold', t), base = PL_W[st === 'tween' ? (plCoreAge(t) >= 27.5 ? 'tweenV' : 'tweenY') : st] || PL_W.retool, W = {};
+  for (const k in base) W[k] = ['gr', 'pk', 'rk'].includes(k) ? 1 + (base[k] - 1) * b : base[k] * b; W.st = st; return C.pw[key] = W;
+}
+/* 구단 t가 관측한 성장 여지(점): 나이별 기준 × (구단별 관측 천장−추정 OVR ÷ 나이별 평균). 실제 정점은 읽지 않는다. */
+function plGrowth(t, p, est) {
+  const A = p.age, base = A <= 23 ? (24 - A) * 1.2 : A === 24 ? .6 : A === 25 ? .3 : 0; if (!base) return 0;
+  const obs = Math.max(0, aiView(t, p).ceil - est), mean = PL_GR[Math.max(19, A)] || 10; return base * Math.min(2.2, obs / mean);
+}
+/* 공개된 부상 이력으로 본 출전 가능성(0.5~1): 최근 2시즌 결장 경기 수 */
+function plAvail(p) {
+  const H = p.injH; if (!H || !H.length) return 1; let m = 0; for (const x of H) if (x.y >= G.year - 1) m += x.g === 999 ? 70 : Math.min(x.g, 82);
+  return clamp(1 - Math.min(.5, m / 164 * .8), .5, 1);
+}
+/* 올 시즌 득점 추세(공개 성적): 28세 이상의 하락은 감점, 25세 이하의 상승은 가점(작게). 출전 시간이 크게 바뀐 선수는 제외 */
+function plTrend(p, base) {
+  if (G.phase !== 'reg' || !G.S || G.S.day < 20 || !(p.lastPpg > 6) || !(p.ppg > 0) || Math.abs((p.mpg || 0) - (p.lastMpg || 0)) > 6) return 0;
+  const d = clamp((p.ppg - p.lastPpg) / p.lastPpg, -.3, .3), pb = Math.max(0, base);
+  return p.age >= 28 ? (d < 0 ? pb * d * .3 : 0) : p.age <= 25 && d > 0 ? pb * d * .25 : 0;
+}
+function aiValPl(t, p, est, mo) {
+  const W = plW(t, mo), g = plGrowth(t, p, est), base = tradeValue(Object.assign({}, p, { ovr: est, peak: est, avail: plAvail(p) }), G.year) + g * 1.5 * PL_GW * W.gr, pb = Math.max(0, base); let v = base;
+  if (p.age <= 24) v += pb * W.yb + W.ya;
+  if (p.age >= 30) v -= pb * W.om;
+  if (est >= 74 && p.age >= 26) v += pb * W.vb + W.va;
+  if (p.age <= 22 && est < 70) v -= W.yp;
+  if (p.years <= 1 && est >= 72 && p.age >= 26) v += pb * W.rent;
+  v += plTrend(p, base);
+  const ij = G.S && G.S.inj && G.S.inj[p.id]; if (ij && ij.g > 10) v -= pb * Math.min(.4, Math.min(ij.g === 999 ? 82 : ij.g, 82) / 82 * .45) * W.rk;
+  return v;
+}
+const plPickMul = (t, mo) => AIPL_ON ? plW(t, mo).pk : ((mo || teamMode(t)) === 'rebuild' ? 1.3 : (mo || teamMode(t)) === 'contend' ? .75 : 1);
+const plStage = t => AIPL_ON ? aiPlan(t) : ({ contend: 'contend', rebuild: 'rebuild', middle: 'retool' })[teamMode(t)];
+const plSells = t => { const s = plStage(t); return s !== 'contend' && s !== 'winnow'; };       /* 판매자 후보(우승 쪽이 아닌 팀) */
+const plRebuilding = t => { const s = plStage(t); return s === 'rebuild' || s === 'tank'; };
+const plWinNow = t => { const s = plStage(t); return s === 'contend' || s === 'winnow'; };
 
 'use strict';
 /* 소문·보도 원장 (통합개발프롬프트 E.4 · G.5 N13, 룰_트레이드FA FUN-D-03 기자 등급, 내러티브 RUMOR-01/02·TR-01 오보)

@@ -80,11 +80,11 @@ const PICK_VAL = [50.6, 47.8, 46.3, 38.9, 32.1, 32.1, 28.6, 23.2, 21.6, 21.3, 17
 const slotVal = s => PICK_VAL[clamp(Math.round(s), 1, 60) - 1];
 function aiPickVal(t, k, mo) {
   if (typeof k === 'string') k = pickById(k); if (!k) return 0;
-  if (k.cur) { const m = mo || teamMode(t); return slotVal(k.slot + 1) * (m === 'rebuild' ? 1.3 : m === 'contend' ? .75 : 1); }   /* 진행 중인 드래프트 순번: 순번이 확정돼 있으므로 가치표 그대로 */
+  if (k.cur) { return slotVal(k.slot + 1) * (typeof plPickMul === 'function' ? plPickMul(t, mo) : (() => { const m = mo || teamMode(t); return m === 'rebuild' ? 1.3 : m === 'contend' ? .75 : 1; })()); }   /* 진행 중인 드래프트 순번: 순번이 확정돼 있으므로 가치표 그대로 */
   const yo = Math.max(0, k.y - draftYearNow()), w = Math.min(.85, .15 + .2 * yo), proj = projSlot(k.orig) * (1 - w) + 15.5 * w, sd = 2.5 + 2.5 * yo;
   let v = 0, W = 0; for (let s = 1; s <= 30; s++) { const ww = Math.exp(-((s - proj) ** 2) / (2 * sd * sd)); W += ww;
     if (k.rd === 2) v += ww * slotVal(30 + s); else if (k.prot && s <= k.prot) v += ww * (k.fb === '2R' || k.fb === '2x2R' ? slotVal(45) * (k.fb === '2x2R' ? 2 : 1) : .35 * slotVal(15)); else v += ww * slotVal(s); }
-  v /= W; const m = mo || teamMode(t); v *= m === 'rebuild' ? 1.3 : m === 'contend' ? .75 : 1; return v * Math.pow(.92, yo);
+  v /= W; v *= typeof plPickMul === 'function' ? plPickMul(t, mo) : (() => { const m = mo || teamMode(t); return m === 'rebuild' ? 1.3 : m === 'contend' ? .75 : 1; })(); return v * Math.pow(.92, yo);
 }
 // ── 진행 중인 드래프트 순번을 원장에 올림 (드래프트 당일 선수 포함 트레이드용) ──
 // G.draft.seq가 원본. 원장 항목 {cur:true, slot}은 남은 순번마다 하나씩, 지명하면 사라지고 드래프트가 끝나면 모두 지운다.
