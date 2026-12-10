@@ -1662,9 +1662,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const recIds = new Set(getRecommendedLoadManagementIds(team));
 
     let appliedCount = 0;
-    for (const p of team.players) {
+    let restNextAssigned = 0;
+    const sortedPlayers = [...team.players].sort((a, b) => (b.fatigue ?? 0) - (a.fatigue ?? 0));
+    for (const p of sortedPlayers) {
       if (recIds.has(p.id)) {
-        p.loadManagement = (p.fatigue ?? 0) >= 82 ? 'rest_next' : 'rest_b2b';
+        if ((p.fatigue ?? 0) >= 84 && restNextAssigned < 2) {
+          p.loadManagement = 'rest_next';
+          restNextAssigned += 1;
+        } else {
+          p.loadManagement = 'rest_b2b';
+        }
         appliedCount += 1;
       }
     }

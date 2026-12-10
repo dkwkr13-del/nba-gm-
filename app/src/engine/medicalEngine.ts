@@ -229,8 +229,8 @@ export function applyPostGameFatigueAndMedical(params: {
   for (const p of team.players) {
     const prevFatigue = p.fatigue ?? 0;
 
-    // 1. Recover fatigue from off-days between team games
-    let nextFatigue = Math.max(0, prevFatigue - offDays * 11);
+    // 1. Recover fatigue from off-days between team games (plus overnight recovery)
+    let nextFatigue = Math.max(0, prevFatigue - offDays * 14 - (isB2B ? 0 : 2));
 
     // 2. Active injury countdown & recovery protocol
     if (p.injury && p.injury.gamesOut > 0 && p.injury.severity !== 'season') {
@@ -302,9 +302,9 @@ export function applyPostGameFatigueAndMedical(params: {
     }
 
     // 3. Player played -> accumulate fatigue based on minutes, B2B, age, and tactical pace
-    const minLoad = line.min * 0.42;
-    const b2bLoad = isB2B ? 9 : 0;
-    const ageLoad = p.age >= 34 ? 5 : p.age >= 31 ? 3 : 0;
+    const minLoad = line.min * 0.28;
+    const b2bLoad = isB2B ? 7 : 0;
+    const ageLoad = p.age >= 34 ? 4 : p.age >= 31 ? 2 : 0;
     const capReduction = hasMinuteRestriction(p) ? 0.65 : 1.0;
 
     nextFatigue = Math.min(100, Math.round(nextFatigue + (minLoad + b2bLoad + ageLoad + pacePenalty) * capReduction));
