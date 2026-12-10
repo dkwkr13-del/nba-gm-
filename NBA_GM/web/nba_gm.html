@@ -2358,10 +2358,10 @@ function plGrowth(t, p, est) {
   const A = p.age, base = A <= 23 ? (24 - A) * 1.2 : A === 24 ? .6 : A === 25 ? .3 : 0; if (!base) return 0;
   const obs = Math.max(0, aiView(t, p).ceil - est), mean = PL_GR[Math.max(19, A)] || 10; return base * Math.min(2.2, obs / mean);
 }
-/* 공개된 부상 이력으로 본 출전 가능성(0.5~1): 최근 2시즌 결장 경기 수 */
+/* 공개된 부상 이력으로 본 출전 가능성(0.65~1): 최근 2시즌 결장 경기 수. 가치 = 연봉 가치×avail^0.9 − 연봉이라 잉여가 크게 줄어드는 점을 감안해 완만하게 */
 function plAvail(p) {
   const H = p.injH; if (!H || !H.length) return 1; let m = 0; for (const x of H) if (x.y >= G.year - 1) m += x.g === 999 ? 70 : Math.min(x.g, 82);
-  return clamp(1 - Math.min(.5, m / 164 * .8), .5, 1);
+  return clamp(1 - Math.min(.35, m / 164 * .5), .65, 1);
 }
 /* 올 시즌 득점 추세(공개 성적): 28세 이상의 하락은 감점, 25세 이하의 상승은 가점(작게). 출전 시간이 크게 바뀐 선수는 제외 */
 function plTrend(p, base) {
