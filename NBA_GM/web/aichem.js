@@ -12,7 +12,8 @@
 let ACH = { ctx: new Map(), fit: new Map() };
 const achSig = (t, R) => t + '|' + R.map(p => p.id).join(',');
 function achCtx(t) {
-  const R = chRot(t), k = achSig(t, R) + '|' + (G.chem && G.chem.v[t] != null ? Math.round(chemOf(t)) : '-'); let c = ACH.ctx.get(k);
+  if (ACH.g !== G) ACH = { ctx: new Map(), fit: new Map(), g: G };   /* 캐시는 리그(G) 단위: 같은 시드로 새 리그를 만들면 선수 id가 겹쳐 이전 리그의 로테이션·출전 시간을 재사용하던 문제(재실행 결정성) */
+  const R = chRot(t), k = G.year + '|' + achSig(t, R) + '|' + (G.chem && G.chem.v[t] != null ? Math.round(chemOf(t)) : '-'); let c = ACH.ctx.get(k);
   if (!c) { if (ACH.ctx.size > 400) { ACH.ctx.clear(); ACH.fit.clear(); } const T = R.map(chTraits), mp = R.map(p => p.mpg).sort((a, b) => b - a);
     c = { R, T, mp, leaders: R.filter((q, i) => T[i].lead > .75 && q.age >= 27 && (q.mood || 60) >= 45).length, chem: chemOf(t), k }; ACH.ctx.set(k, c); }
   return c;
@@ -48,4 +49,4 @@ function aiChemAdj(t, inP, outP) {
   for (const p of outP) { if (!p || p.team !== t) continue; const f = achFit(t, p); adj -= f.v; if (f.v >= 1.5 && f.note === 'leader' && (!np || -f.v < np.v)) np = { v: -f.v, p, k: 'leaderOut' }; }
   adj = clamp(adj, -5, 4); if (np && adj <= -1.5) note = { k: np.k, p: np.p }; return { adj, note };
 }
-function achReset() { ACH = { ctx: new Map(), fit: new Map() }; }
+function achReset() { ACH = { ctx: new Map(), fit: new Map(), g: null }; }

@@ -33,7 +33,7 @@ const { chromium } = require('playwright'); const path = require('path');
       ok('S6', ps.every(p => p.sl && p.sl.y === G.year) && mv.slRb === 1 && ps.some(p => p.slRb === .5), `참가 ${ps.length}명 기록 저장, MVP 성장 보너스 1, 돌풍 .5 표식`); }
     // S7 Phase 4.5: 등급 부여, AI는 자기 초청 선수와 먼저 계약(Poor는 제안 없음), 우리 초청 선수는 독점 기간 동안 보류
     { const rs = Object.entries(S.res), mine = rs.filter(([, r]) => r.t === u), ai = rs.filter(([, r]) => r.t !== u);
-      ok('S7', rs.every(([, r]) => ['elite', 'strong', 'avg', 'poor'].includes(r.g)) && ai.filter(([, r]) => r.g === 'poor').every(([, r]) => !r.out) && ai.some(([, r]) => r.out) && mine.every(([id]) => { const p = G.fa.find(q => q.id === +id); return !p || p.slHold; }) && S.win,
+      ok('S7', rs.every(([, r]) => ['elite', 'strong', 'avg', 'poor'].includes(r.g)) && ai.filter(([, r]) => r.g === 'poor').every(([, r]) => !r.out) && ai.filter(([, r]) => r.g === 'elite' || r.g === 'strong').every(([, r]) => r.out || (G.teams[r.t].length + e10Of(r.t).length >= E10_ROSTER && twOf(r.t).length >= TW_MAX)) &&   /* 규칙 자체를 본다: 엘리트·스트롱 자기 초청은 자리가 있으면 계약(평균 등급은 60% 해시라 0건인 해도 있다) */ mine.every(([id]) => { const p = G.fa.find(q => q.id === +id); return !p || p.slHold; }) && S.win,
         `등급 ${rs.length}명, AI 계약 ${ai.filter(([, r]) => r.out).length}건(Poor 0), 우리 초청 ${mine.length}명 독점 보류`); }
     // S8 계약 규칙: Elite는 E10 거절·같은 제안 같은 답, 최저 2년은 수락 / Strong은 E10 거절(독점이면 일부 수락) / 타 팀 독점 중엔 불가
     { const [id] = Object.entries(S.res).find(([, r]) => r.t === u); const p = G.fa.find(q => q.id === +id); S.res[id].g = 'elite'; S.res[id].out = null; p.slHold = true;
