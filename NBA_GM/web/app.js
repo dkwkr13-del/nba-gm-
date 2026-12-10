@@ -635,7 +635,7 @@ function boxModal(day) {   /* 경기센터 (gamecenter.js): 스코어보드·쿼
   let nxt = ''; const S = G.S;
   if (done && G.phase === 'reg' && S && S.day < 82 && g === G.userLog[G.userLog.length - 1]) { for (let d = S.day; d < Math.min(82, S.day + 6) && !nxt; d++) { const z = (S.sched[d] || []).find(([h, a]) => h === u || a === u); if (z) { const op = z[0] === u ? z[1] : z[0]; nxt = `<div class="small mt-8"><b>다음 경기</b> · ${z[0] === u ? 'vs' : '@'} ${teamName(op)} (${d === S.day ? '다음 경기일' : d - S.day + 1 + '번째 경기일'}) · 상대 경향(경기 관찰): ${tacPub(op)} ${btn('전술 준비', 'gcprep', { s: 1 })}</div>`; } } }
   const head = g.po ? (() => { const [m, o] = poMy(g, u); return `플레이오프 ${G.po.rounds[g.rd]} ${g.gi}차전${done ? ` · 이 경기 후 시리즈 ${ABBR[u]} ${m}-${o}` : ''} ${btn('시리즈 보기', 'series', { s: 1, v: g.sid })}`; })() : `${g.day + 1}번째 경기일`;
-  return `<div class="modal wide"><div class="k">경기센터 · ${head}</div>${board}${qt}${done ? tacC + tbl(g.a, g.ba) + tbl(g.h, g.bh) : '<div class="small muted mt-8">다시 보기 중 — 박스스코어·하이라이트는 경기가 끝나면 나옵니다.</div>'}${post}${nxt}
+  return `<div class="modal wide"><div class="k">경기센터 · ${head}</div>${board}${qt}${typeof tmCard === 'function' ? tmCard(g, shown) : ''}${done ? tacC + tbl(g.a, g.ba) + tbl(g.h, g.bh) : '<div class="small muted mt-8">다시 보기 중 — 박스스코어·하이라이트는 경기가 끝나면 나옵니다.</div>'}${post}${nxt}
   <div class="small dim mt-8">점수·연장·접전 판정은 경기 엔진 결과입니다. 쿼터 점수와 슈팅 기록은 그 결과를 쿼터·기록 단위로 나눈 것(포제션 단위 재현 아님)이고, 슈팅 비중은 2025-26 리그 평균(Basketball-Reference, 2026-12-10 열람)에 맞춘 설계 추정입니다.</div>
   <div class="row"><button class="btn" data-a="close">닫기</button></div></div>`;
 }

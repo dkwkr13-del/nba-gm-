@@ -85,7 +85,7 @@ function poGameBox(S, o, agg) {   /* 플레이오프 한 경기 박스: 주 난�
   S._fo = o.x.fo; try { bh = boxFor(S, o.h, o.ph, o.x.ot || 0); ba = boxFor(S, o.a, o.pa, o.x.ot || 0); } finally { RNG.s = s0; delete S._fo; }
   for (const [t, L] of [[o.h, bh], [o.a, ba]]) for (const z of L) { const e = agg[z.id] = agg[z.id] || { id: z.id, n: z.n, t, g: 0, min: 0, pts: 0, reb: 0, ast: 0 }; e.g++; e.min += z.min; e.pts += z.pts; e.reb += z.reb; e.ast += z.ast; }
   const u = G.user; if (u == null || (o.h !== u && o.a !== u)) return { bh, ba };
-  G.poLog.push({ po: 1, sid: o.sid, rd: o.rd, gi: o.gi, day: -1, h: o.h, a: o.a, ph: o.ph, pa: o.pa, bh, ba, ot: o.x.ot || 0, cl: o.x.close ? { close: true, flip: o.x.flip, clo: o.x.clo } : null, th: o.x.th, ta: o.x.ta, q: gcFlow(S, o.h, o.a, o.ph, o.pa, o.x), adj: o.adj, sa: o.A, st: o.st, lock: S.poLock && Object.keys(S.poLock).length ? Object.assign({}, S.poLock) : null, sw: Object.entries(S.poSw || {}).filter(([, v]) => v.gi <= o.gi).map(([t, v]) => [+t, v.from, v.to]), g7: o.gi === 7, fo: o.x.fo || null, hurt: S.poHurt ? Object.keys(S.poHurt).map(Number) : null });
+  G.poLog.push({ po: 1, sid: o.sid, rd: o.rd, gi: o.gi, day: -1, h: o.h, a: o.a, ph: o.ph, pa: o.pa, bh, ba, ot: o.x.ot || 0, cl: o.x.close ? { close: true, flip: o.x.flip, clo: o.x.clo } : null, th: o.x.th, ta: o.x.ta, q: gcFlow(S, o.h, o.a, o.ph, o.pa, o.x), tm: typeof tmRec === 'function' ? tmRec(o.h, o.a) : null, adj: o.adj, sa: o.A, st: o.st, lock: S.poLock && Object.keys(S.poLock).length ? Object.assign({}, S.poLock) : null, sw: Object.entries(S.poSw || {}).filter(([, v]) => v.gi <= o.gi).map(([t, v]) => [+t, v.from, v.to]), g7: o.gi === 7, fo: o.x.fo || null, hurt: S.poHurt ? Object.keys(S.poHurt).map(Number) : null });
   return { bh, ba };
 }
 function poLeaders(agg, a, b) {   /* 시리즈 주요 선수(팀별 평균 득점 상위 3) */
@@ -142,6 +142,7 @@ function gcPost(g) {   /* 감독 경기 후 코멘트 */
     if (mf) L.push(won ? `${gcJo(mf.n, '이', '가')} 파울 트러블로 빠졌는데도 버텼습니다. 벤치가 잘해 줬습니다.` : `${mf.n}의 6반칙 퇴장이 컸습니다. 파울 관리는 제 책임입니다.`); else if (of && won) L.push(`상대 ${gcJo(of.n, '을', '를')} 파울로 몰아낸 게 흐름을 바꿨습니다.`);
     if (g.ot >= 2) L.push(`${g.ot}차 연장까지 갔습니다. 주전들 다리가 무거울 겁니다 — 다음 경기 전 회복이 관건입니다.`);
     const mh = (g.h === u ? g.bh : g.ba).find(z => z.hurt); if (mh) L.push(`${gcJo(mh.n, '이', '가')} 경기 중 다쳤습니다. 트레이너 보고를 기다리고 있습니다.`); }
+  { const tl = typeof tmPostLine === 'function' ? tmPostLine(g) : null; if (tl) L.push(tl); }   // 작전타임 뒤 다음 쿼터 점수로 확인되는 것만(timeout.js)
   return L;
 }
 function gcFan(g) {   /* 팬 반응(문장만, 지표 변화 없음) */
