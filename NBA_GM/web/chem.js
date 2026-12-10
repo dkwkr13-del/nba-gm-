@@ -10,7 +10,7 @@
 
 const CH_BANDS = [[85, '단단함'], [65, '좋음'], [45, '보통'], [25, '균열'], [0, '독성']];
 const chWord = v => CH_BANDS.find(b => v >= b[0])[1];
-const CH_WHY = { ego: '주인공 경쟁', minutes: '같은 자리 출전시간 경쟁', temper: '불같은 성격끼리 부딪힘', tone: '말투가 맞지 않음', mentor: '베테랑이 어린 선수를 챙김', winning: '이기려는 마음이 통함' };
+const CH_WHY = { ego: '주인공 경쟁', minutes: '같은 자리 출전시간 경쟁', temper: '불같은 성격끼리 부딪힘', tone: '말투가 맞지 않음', mentor: '베테랑이 어린 선수를 챙김', winning: '이기려는 마음이 통함', spotlight: '둘 다 관심의 중심에 서고 싶어 함', pro: '자기 관리에 철저한 선수끼리 서로 자극을 줌' };
 
 function ensureChem() {
   if (!G || !G.teams) return null;
@@ -24,7 +24,11 @@ function chTraits(p) {
   const b = q || { ego: r('ego'), patience: r('pat'), loyalty: r('loy'), security: r('sec'), winning: r('win'), tone: TONES[Math.floor(r('tone') * 4)] };
   const lead = clamp(r('lead') * .75 + (p.age >= 29 ? .25 : p.age >= 26 ? .1 : 0), 0, 1), temper = r('tmp');
   if (q && q.lead == null) { q.lead = lead; q.temper = temper; }
-  return Object.assign({ lead, temper }, b, q ? { lead: q.lead, temper: q.temper } : {});
+  /* 세분화한 4축(룰: 성격 세분화) — 성실·자기관리(work), 금전 지향(money), 관심 욕구(media), 지시 순응(coach). 기존 축과 약하게 이어지게 해시로 계산하고, 저장된 인물 기록이 있으면 같은 값을 남긴다 */
+  const x = { work: clamp(r('work') * .7 + b.winning * .3 + (p.age >= 30 ? .08 : 0), 0, 1), money: clamp(r('money') * .7 + (1 - b.loyalty) * .3 + (p.age >= 30 ? .06 : 0), 0, 1),
+    media: clamp(r('media') * .7 + b.ego * .3 + (p.est >= 80 ? .12 : 0), 0, 1), coach: clamp(r('coach') * .55 + (1 - b.ego) * .3 + b.patience * .15, 0, 1) };
+  if (q && q.work == null) Object.assign(q, x);
+  return Object.assign({ lead, temper }, x, b, q ? { lead: q.lead, temper: q.temper } : {});
 }
 function chRot(t) { return (G.teams[t] || []).filter(p => p.mpg > 0).sort((a, b) => b.mpg - a.mpg).slice(0, 10); }
 /* 쌍 궁합: 실제 역할(배정 출전시간·추정 능력·포지션·나이) × 성격. 반환 { v, why } (why: 가장 큰 요인) */
@@ -38,6 +42,8 @@ function chPair(a, b, A, B) {
   if (A.tone === '유머러스' || B.tone === '유머러스') v += .15;
   const vet = a.age >= 30 ? [a, A, b] : b.age >= 30 ? [b, B, a] : null; if (vet && vet[1].lead > .6 && vet[2].age <= 23) f(1.5, 'mentor');
   if (A.winning > .7 && B.winning > .7) f(.5, 'winning');
+  if (A.media > .78 && B.media > .78 && a.est >= 74 && b.est >= 74) f(-1.2, 'spotlight');          // 성격 세분화: 스포트라이트를 나눠야 하는 두 스타
+  if (A.work > .78 && B.work > .78) f(.8, 'pro');                                                      // 성실한 선수끼리 훈련 분위기를 만든다
   return { v, why };
 }
 function chPairs(t) { const R = chRot(t), T = R.map(chTraits), out = []; for (let i = 0; i < R.length; i++) for (let j = i + 1; j < R.length; j++) { const x = chPair(R[i], R[j], T[i], T[j]); if (x.v) out.push({ a: R[i], b: R[j], v: x.v, why: x.why }); } return out; }
@@ -99,9 +105,9 @@ function chemSeason() { const C = ensureChem(); if (!C) return; for (const t in 
 /* 소문을 들은 우리 선수: 기분 하락, 성격에 따라 동료와 충돌(룰_팀운영 #60 오보 → 케미 −5, LE-CNF-01 갈등 유출 선택지) */
 function chemRumorHit(X, r) {
   if (!X || X.team !== G.user || G.phase !== 'reg') return; const C = ensureChem(), tr = chTraits(X), day = G.S.day;
-  X.mood = clamp((X.mood || 60) - 2, 0, 100);
+  X.mood = clamp((X.mood || 60) - (1 + tr.media * 2), 0, 100);   // 관심 욕구가 큰 선수일수록 보도에 크게 흔들린다(평균 2 유지)
   const k = 'clash' + G.year + '_' + X.id; if (C.ev[k]) return;
-  if (!(tr.patience < .4 || tr.temper > .7) || hrand('chclash', r.id, X.id) >= .6) return; C.ev[k] = 1;
+  if (!(tr.patience < .4 || tr.temper > .7 || tr.media > .85) || hrand('chclash', r.id, X.id) >= .6) return; C.ev[k] = 1;
   const mates = chRot(G.user).filter(p => p !== X), pr = mates.map(p => [p, chPair(X, p, tr, chTraits(p))]).sort((a, b) => a[1].v - b[1].v), same = mates.filter(p => posKo(p) === posKo(X)).sort((a, b) => b.est - a.est)[0];
   const Y = pr.length && pr[0][1].v < 0 ? pr[0][0] : same || mates[0]; if (!Y) return; const why = pr.length && pr[0][0] === Y && pr[0][1].why ? pr[0][1].why : 'minutes';
   chemShock(G.user, -5, `${X.name}, 트레이드설 보도 뒤 훈련 중 ${Y.name}와 언쟁`); Y.mood = clamp((Y.mood || 60) - 2, 0, 100); chKnow(X, Y, why, '훈련 중 언쟁');
@@ -125,6 +131,8 @@ function chemMeetLine(p, pl) {
   let s = { 단단함: '분위기는 정말 좋습니다. 서로 믿고 뜁니다.', 좋음: '대체로 괜찮습니다.', 보통: '나쁘진 않은데, 아주 끈끈하다고 하긴 어렵네요.', 균열: '솔직히 말씀드리면 조금 갈라져 있습니다.', 독성: '지금 라커룸은 최악입니다. 다들 각자 놀아요.' }[w];
   if (worst && (pl.ego > .5 || pl.tone === '직설적' || hrand('chm', p.id, G.year) < .5)) { s += ` ${worst[0].name}와는 ${{ ego: '누가 공을 쥐느냐로 자주 부딪힙니다', minutes: '같은 자리라 아무래도 신경이 쓰입니다', temper: '둘 다 성격이 불같아서요', tone: '말하는 방식이 잘 안 맞습니다' }[worst[1].why] || '잘 안 맞습니다'}.`; chKnow(p, worst[0], worst[1].why, `${p.name} 면담`); }
   else if (best) { s += ` ${best[0].name}와는 ${{ mentor: '많이 배우고 있습니다', winning: '이기는 이야기만 합니다', ego: '잘 맞습니다' }[best[1].why] || '잘 맞습니다'}.`; }
+  if (tr.media > .75 && hrand('chmm', p.id, G.year) < .7) { s += ' 요즘 취재진이 많이 찾아오는데, 저는 그게 나쁘지 않습니다.'; if (typeof psObs === 'function') psObs(p, 'media', '+', '면담(라커룸 분위기)', '취재진 관심이 늘어난 걸 반겼다'); }
+  else if (tr.work > .75 && hrand('chmw', p.id, G.year) < .7) { s += ' 훈련 분위기만큼은 제가 앞장서서 챙기고 있습니다.'; if (typeof psObs === 'function') psObs(p, 'work', '+', '면담(라커룸 분위기)', '훈련 분위기를 스스로 챙긴다고 말했다'); }
   if (ld && !(best && best[0] === ld && !worst)) s += worst ? ` 그래도 ${ld.name}이(가) 중심을 잡아 줍니다.` : ` ${ld.name}이(가) 중심을 잘 잡아 주고요.`;
   return s;
 }

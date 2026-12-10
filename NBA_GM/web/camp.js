@@ -26,8 +26,8 @@ function campTick() {
 // ── 1일차: 몸 상태 ──
 function campShape() {
   const C = campNow(), mine = [];
-  for (let t = 0; t < 30; t++) for (const p of campPool(t)) { const h = hrand('shape', G.year, p.id), bad = .15 + (p.age >= 33 ? .10 : 0);
-    const k = h < .15 ? 'good' : h > 1 - bad ? 'poor' : 'norm'; p.shape = { y: G.year, k, on: false }; if (t === me() && k !== 'norm') mine.push(p); }
+  for (let t = 0; t < 30; t++) for (const p of campPool(t)) { const h = hrand('shape', G.year, p.id), wk = typeof chTraits === 'function' ? chTraits(p).work : .5, bad = .15 + (p.age >= 33 ? .10 : 0) + (.5 - wk) * .10, good = .15 + (wk - .5) * .12;   // 성실한 선수는 몸을 잘 만들어 오는 편(평균은 그대로)
+    const k = h < good ? 'good' : h > 1 - bad ? 'poor' : 'norm'; p.shape = { y: G.year, k, on: false }; if (t === me() && k !== 'norm') { mine.push(p); if (typeof psObs === 'function') psObs(p, 'work', k === 'good' ? '+' : '-', '프리시즌 캠프', k === 'good' ? '오프시즌에 몸을 잘 만들어 왔다' : '캠프에 몸 상태가 좋지 않은 채 왔다'); } }
   C.log.push('몸 상태 보고 완료');
   addMsg({ from: '의료·트레이닝팀', title: '캠프 개막: 몸 상태 보고', body: `${mine.length ? mine.map(p => `${p.name}: ${SHAPE_KO[p.shape.k]}`).join('\n') : '모든 선수가 평소 컨디션입니다.'}\n\n몸을 잘 만들어 온 선수는 시즌 초반(약 한 달) 조금 더 좋은 경기력을, 난조인 선수는 첫 10경기 정도 고전할 수 있습니다. (트레이닝팀 관찰 의견)` });
 }

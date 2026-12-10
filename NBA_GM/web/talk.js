@@ -48,15 +48,15 @@ function newConv(topic, p, msgId) {
   const c = { id: ++G.cid, topic, pid: p.id, who: ag ? ag.id : pl.id, pl: pl.id, msg: msgId, st: 'open', round: 0, pat: 0, turns: [], offer: null, rev: 0, last: null, tent: null, flags: {}, d0: dateStr(), dm: 0, hid: {} };
   const broke = memOf(pl.id, 'promise_broken').length, kept = memOf(pl.id, 'promise_kept').length;
   if (topic === 'meeting') {
-    const want = clamp(Math.round(p.mpg + 6 + pl.ego * 8 + broke * 3), 14, P.MPG[0]);
-    c.hid = { want, flex: (1 - pl.ego) * .25 * (broke ? .5 : 1) }; c.pat = 2 + Math.round(pl.patience * 3) + kept - broke;
+    const T = chTraits(p), want = clamp(Math.round(p.mpg + 6 + pl.ego * 8 + broke * 3 - (T.coach - .5) * 4), 14, P.MPG[0]);   // 지시를 잘 따르는 선수는 요구가 조금 낮고 타협이 쉽다
+    c.hid = { want, flex: clamp((1 - pl.ego) * .25 * (broke ? .5 : 1) + (T.coach - .5) * .12, 0, .4) }; c.pat = 2 + Math.round(pl.patience * 3) + kept - broke;
     say1(c, 'them', openMeeting(c, p, pl, broke, kept));
   } else {
     const o = marketOffer(p, G.year + 1, 0); const walked = memOf(pl.id, 'ext_walked').length;
-    const res = o.sal * (1 + Math.max(0, 60 - p.mood) * .004) * (1 + walked * .05);
+    const T = chTraits(p), res = o.sal * (1 + Math.max(0, 60 - p.mood) * .004) * (1 + walked * .05) * (1 + (T.money - .5) * .10);   // 금전 지향이 강하면 같은 가치에도 더 높게 부른다(±5%)
     c.hid = { res, yrs: clamp(o.yrs + (pl.security > .6 ? 1 : 0), 1, 5), anchor: res * (1.08 + ag.hard * .14) };
     c.pat = 2 + Math.round((1 - ag.hard) * 3);
-    say1(c, 'them', `${p.name} 측 ${ag.name}입니다. ${hpick(['시간 내 주셔서 감사합니다.', '바로 본론으로 가죠.', '좋은 이야기가 오가길 바랍니다.'], c.id, 'g')} 우리는 ${fmt(c.hid.anchor)} × ${c.hid.yrs}년 수준을 생각하고 있습니다.${walked ? ' 지난번 협상이 결렬됐던 걸 선수도 기억하고 있습니다.' : ''}`);
+    say1(c, 'them', `${p.name} 측 ${ag.name}입니다. ${hpick(['시간 내 주셔서 감사합니다.', '바로 본론으로 가죠.', '좋은 이야기가 오가길 바랍니다.'], c.id, 'g')} 우리는 ${fmt(c.hid.anchor)} × ${c.hid.yrs}년 수준을 생각하고 있습니다.${psExtLine(p, T)}${walked ? ' 지난번 협상이 결렬됐던 걸 선수도 기억하고 있습니다.' : ''}`);
   }
   G.convs.push(c); return c;
 }
@@ -65,7 +65,7 @@ function openMeeting(c, p, pl, broke, kept) {
   const ahead = G.teams[me()].filter(q => q !== p && q.mpg > p.mpg && Math.abs(q.est - p.est) <= 4).sort((a, b) => a.mpg - b.mpg)[0];
   const base = { '직설적': `단장님, 돌려 말하지 않겠습니다. 지금 ${p.mpg}분으로는 제 농구를 보여 줄 수가 없습니다.`, '차분한': `바쁘실 텐데 감사합니다. 요즘 제 출전 시간(${p.mpg}분)에 대해 한번 여쭤보고 싶었습니다.`,
     '감정적': `솔직히 많이 답답합니다. 매 경기 준비하는데 ${p.mpg}분이면… 제가 뭘 잘못하고 있는 건가요?`, '유머러스': `벤치 의자가 제 몸에 맞춰질 것 같아서요. 농담이고요, ${p.mpg}분은 좀 적다고 생각합니다.` }[pl.tone];
-  let s = base; if (ahead) s += ` ${ahead.name}보다 제가 못하다고 보시는 건지 궁금합니다.`;
+  let s = base; if (ahead) s += ` ${ahead.name}보다 제가 못하다고 보시는 건지 궁금합니다.`; s += psMeetLine(p);
   if (broke) s += ' 그리고 지난번에 하신 약속, 지켜지지 않았다는 것도 말씀드려야겠네요.'; else if (kept) s += ' 지난번 약속은 지켜 주셔서 감사했습니다. 그래서 이번에도 직접 말씀드리는 겁니다.';
   return s;
 }
@@ -195,8 +195,8 @@ function extTurn(c, p, pl, act) {
     say1(c, 'them', sal < res * .8 ? `${fmt(sal)}은 시장 평가와 거리가 멉니다. ${yrs}년이라면 ${fmt(c.last.sal)}은 돼야 합니다.` : `간격이 좁혀지고 있네요. ${yrs}년 기준 ${fmt(c.last.sal)}이면 선수를 설득해 보겠습니다.`, { claim: true });
     return patienceCheck(c, p, pl);
   }
-  if (k === 'priority') { c.flags.priority = true; const top = [['security', pl.security, `선수는 장기 보장을 중요하게 생각합니다. 기간이 짧으면 연봉을 더 원할 겁니다.`], ['winning', pl.winning, '선수는 이기는 팀에서 뛰고 싶어 합니다. 팀 방향을 궁금해합니다.'], ['ego', pl.ego, '선수는 자기 역할에 민감합니다. 확실한 역할이 보장되면 대화가 쉬워질 겁니다.']].sort((a, b) => b[1] - a[1])[0];
-    say1(c, 'them', ag.honest > .5 || hrand(c.id, 'pr') < .5 ? top[2] : '선수는 당연히 시장 가치를 인정받길 원하죠.'); return { ok: true }; }
+  if (k === 'priority') { c.flags.priority = true; const top = [['security', pl.security, `선수는 장기 보장을 중요하게 생각합니다. 기간이 짧으면 연봉을 더 원할 겁니다.`], ['winning', pl.winning, '선수는 이기는 팀에서 뛰고 싶어 합니다. 팀 방향을 궁금해합니다.'], ['ego', pl.ego, '선수는 자기 역할에 민감합니다. 확실한 역할이 보장되면 대화가 쉬워질 겁니다.'], ['money', chTraits(p).money, '선수는 금액 자체를 중시합니다. 다른 팀 제안과 꼼꼼히 비교할 겁니다.']].sort((a, b) => b[1] - a[1])[0];
+    const told = ag.honest > .5 || hrand(c.id, 'pr') < .5; say1(c, 'them', told ? top[2] : '선수는 당연히 시장 가치를 인정받길 원하죠.'); if (told && top[0] === 'money' && typeof psObs === 'function') psObs(p, 'money', '+', '연장 협상(에이전트 설명)', '에이전트가 선수는 금액을 가장 중시한다고 말했다'); return { ok: true }; }
   if (k === 'market') { c.flags.market = true; const real = p.est >= 77;
     say1(c, 'them', real ? '몇몇 팀이 시즌 뒤를 염두에 두고 문의해 왔습니다. 어느 팀인지는 말씀드릴 수 없고요.' : ag.honest > .6 ? '지금 단계에서 구체적인 관심을 밝힌 팀은 없습니다. 시즌이 끝나면 달라지겠죠.' : '관심 있는 팀은 늘 있습니다. 서두르지 않으면 기회를 놓치실 수도 있어요.', { claim: true });
     if (typeof rumorAgent === 'function') rumorAgent(c, p, c.turns[c.turns.length - 1].txt);   /* 소문 원장에 '에이전트 주장'으로 기록(rumor.js) */

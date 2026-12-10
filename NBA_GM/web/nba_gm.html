@@ -1457,15 +1457,15 @@ function newConv(topic, p, msgId) {
   const c = { id: ++G.cid, topic, pid: p.id, who: ag ? ag.id : pl.id, pl: pl.id, msg: msgId, st: 'open', round: 0, pat: 0, turns: [], offer: null, rev: 0, last: null, tent: null, flags: {}, d0: dateStr(), dm: 0, hid: {} };
   const broke = memOf(pl.id, 'promise_broken').length, kept = memOf(pl.id, 'promise_kept').length;
   if (topic === 'meeting') {
-    const want = clamp(Math.round(p.mpg + 6 + pl.ego * 8 + broke * 3), 14, P.MPG[0]);
-    c.hid = { want, flex: (1 - pl.ego) * .25 * (broke ? .5 : 1) }; c.pat = 2 + Math.round(pl.patience * 3) + kept - broke;
+    const T = chTraits(p), want = clamp(Math.round(p.mpg + 6 + pl.ego * 8 + broke * 3 - (T.coach - .5) * 4), 14, P.MPG[0]);   // 지시를 잘 따르는 선수는 요구가 조금 낮고 타협이 쉽다
+    c.hid = { want, flex: clamp((1 - pl.ego) * .25 * (broke ? .5 : 1) + (T.coach - .5) * .12, 0, .4) }; c.pat = 2 + Math.round(pl.patience * 3) + kept - broke;
     say1(c, 'them', openMeeting(c, p, pl, broke, kept));
   } else {
     const o = marketOffer(p, G.year + 1, 0); const walked = memOf(pl.id, 'ext_walked').length;
-    const res = o.sal * (1 + Math.max(0, 60 - p.mood) * .004) * (1 + walked * .05);
+    const T = chTraits(p), res = o.sal * (1 + Math.max(0, 60 - p.mood) * .004) * (1 + walked * .05) * (1 + (T.money - .5) * .10);   // 금전 지향이 강하면 같은 가치에도 더 높게 부른다(±5%)
     c.hid = { res, yrs: clamp(o.yrs + (pl.security > .6 ? 1 : 0), 1, 5), anchor: res * (1.08 + ag.hard * .14) };
     c.pat = 2 + Math.round((1 - ag.hard) * 3);
-    say1(c, 'them', `${p.name} 측 ${ag.name}입니다. ${hpick(['시간 내 주셔서 감사합니다.', '바로 본론으로 가죠.', '좋은 이야기가 오가길 바랍니다.'], c.id, 'g')} 우리는 ${fmt(c.hid.anchor)} × ${c.hid.yrs}년 수준을 생각하고 있습니다.${walked ? ' 지난번 협상이 결렬됐던 걸 선수도 기억하고 있습니다.' : ''}`);
+    say1(c, 'them', `${p.name} 측 ${ag.name}입니다. ${hpick(['시간 내 주셔서 감사합니다.', '바로 본론으로 가죠.', '좋은 이야기가 오가길 바랍니다.'], c.id, 'g')} 우리는 ${fmt(c.hid.anchor)} × ${c.hid.yrs}년 수준을 생각하고 있습니다.${psExtLine(p, T)}${walked ? ' 지난번 협상이 결렬됐던 걸 선수도 기억하고 있습니다.' : ''}`);
   }
   G.convs.push(c); return c;
 }
@@ -1474,7 +1474,7 @@ function openMeeting(c, p, pl, broke, kept) {
   const ahead = G.teams[me()].filter(q => q !== p && q.mpg > p.mpg && Math.abs(q.est - p.est) <= 4).sort((a, b) => a.mpg - b.mpg)[0];
   const base = { '직설적': `단장님, 돌려 말하지 않겠습니다. 지금 ${p.mpg}분으로는 제 농구를 보여 줄 수가 없습니다.`, '차분한': `바쁘실 텐데 감사합니다. 요즘 제 출전 시간(${p.mpg}분)에 대해 한번 여쭤보고 싶었습니다.`,
     '감정적': `솔직히 많이 답답합니다. 매 경기 준비하는데 ${p.mpg}분이면… 제가 뭘 잘못하고 있는 건가요?`, '유머러스': `벤치 의자가 제 몸에 맞춰질 것 같아서요. 농담이고요, ${p.mpg}분은 좀 적다고 생각합니다.` }[pl.tone];
-  let s = base; if (ahead) s += ` ${ahead.name}보다 제가 못하다고 보시는 건지 궁금합니다.`;
+  let s = base; if (ahead) s += ` ${ahead.name}보다 제가 못하다고 보시는 건지 궁금합니다.`; s += psMeetLine(p);
   if (broke) s += ' 그리고 지난번에 하신 약속, 지켜지지 않았다는 것도 말씀드려야겠네요.'; else if (kept) s += ' 지난번 약속은 지켜 주셔서 감사했습니다. 그래서 이번에도 직접 말씀드리는 겁니다.';
   return s;
 }
@@ -1604,8 +1604,8 @@ function extTurn(c, p, pl, act) {
     say1(c, 'them', sal < res * .8 ? `${fmt(sal)}은 시장 평가와 거리가 멉니다. ${yrs}년이라면 ${fmt(c.last.sal)}은 돼야 합니다.` : `간격이 좁혀지고 있네요. ${yrs}년 기준 ${fmt(c.last.sal)}이면 선수를 설득해 보겠습니다.`, { claim: true });
     return patienceCheck(c, p, pl);
   }
-  if (k === 'priority') { c.flags.priority = true; const top = [['security', pl.security, `선수는 장기 보장을 중요하게 생각합니다. 기간이 짧으면 연봉을 더 원할 겁니다.`], ['winning', pl.winning, '선수는 이기는 팀에서 뛰고 싶어 합니다. 팀 방향을 궁금해합니다.'], ['ego', pl.ego, '선수는 자기 역할에 민감합니다. 확실한 역할이 보장되면 대화가 쉬워질 겁니다.']].sort((a, b) => b[1] - a[1])[0];
-    say1(c, 'them', ag.honest > .5 || hrand(c.id, 'pr') < .5 ? top[2] : '선수는 당연히 시장 가치를 인정받길 원하죠.'); return { ok: true }; }
+  if (k === 'priority') { c.flags.priority = true; const top = [['security', pl.security, `선수는 장기 보장을 중요하게 생각합니다. 기간이 짧으면 연봉을 더 원할 겁니다.`], ['winning', pl.winning, '선수는 이기는 팀에서 뛰고 싶어 합니다. 팀 방향을 궁금해합니다.'], ['ego', pl.ego, '선수는 자기 역할에 민감합니다. 확실한 역할이 보장되면 대화가 쉬워질 겁니다.'], ['money', chTraits(p).money, '선수는 금액 자체를 중시합니다. 다른 팀 제안과 꼼꼼히 비교할 겁니다.']].sort((a, b) => b[1] - a[1])[0];
+    const told = ag.honest > .5 || hrand(c.id, 'pr') < .5; say1(c, 'them', told ? top[2] : '선수는 당연히 시장 가치를 인정받길 원하죠.'); if (told && top[0] === 'money' && typeof psObs === 'function') psObs(p, 'money', '+', '연장 협상(에이전트 설명)', '에이전트가 선수는 금액을 가장 중시한다고 말했다'); return { ok: true }; }
   if (k === 'market') { c.flags.market = true; const real = p.est >= 77;
     say1(c, 'them', real ? '몇몇 팀이 시즌 뒤를 염두에 두고 문의해 왔습니다. 어느 팀인지는 말씀드릴 수 없고요.' : ag.honest > .6 ? '지금 단계에서 구체적인 관심을 밝힌 팀은 없습니다. 시즌이 끝나면 달라지겠죠.' : '관심 있는 팀은 늘 있습니다. 서두르지 않으면 기회를 놓치실 수도 있어요.', { claim: true });
     if (typeof rumorAgent === 'function') rumorAgent(c, p, c.turns[c.turns.length - 1].txt);   /* 소문 원장에 '에이전트 주장'으로 기록(rumor.js) */
@@ -2056,7 +2056,7 @@ if (false) module.exports = { aiTradeEval };
 
 const CH_BANDS = [[85, '단단함'], [65, '좋음'], [45, '보통'], [25, '균열'], [0, '독성']];
 const chWord = v => CH_BANDS.find(b => v >= b[0])[1];
-const CH_WHY = { ego: '주인공 경쟁', minutes: '같은 자리 출전시간 경쟁', temper: '불같은 성격끼리 부딪힘', tone: '말투가 맞지 않음', mentor: '베테랑이 어린 선수를 챙김', winning: '이기려는 마음이 통함' };
+const CH_WHY = { ego: '주인공 경쟁', minutes: '같은 자리 출전시간 경쟁', temper: '불같은 성격끼리 부딪힘', tone: '말투가 맞지 않음', mentor: '베테랑이 어린 선수를 챙김', winning: '이기려는 마음이 통함', spotlight: '둘 다 관심의 중심에 서고 싶어 함', pro: '자기 관리에 철저한 선수끼리 서로 자극을 줌' };
 
 function ensureChem() {
   if (!G || !G.teams) return null;
@@ -2070,7 +2070,11 @@ function chTraits(p) {
   const b = q || { ego: r('ego'), patience: r('pat'), loyalty: r('loy'), security: r('sec'), winning: r('win'), tone: TONES[Math.floor(r('tone') * 4)] };
   const lead = clamp(r('lead') * .75 + (p.age >= 29 ? .25 : p.age >= 26 ? .1 : 0), 0, 1), temper = r('tmp');
   if (q && q.lead == null) { q.lead = lead; q.temper = temper; }
-  return Object.assign({ lead, temper }, b, q ? { lead: q.lead, temper: q.temper } : {});
+  /* 세분화한 4축(룰: 성격 세분화) — 성실·자기관리(work), 금전 지향(money), 관심 욕구(media), 지시 순응(coach). 기존 축과 약하게 이어지게 해시로 계산하고, 저장된 인물 기록이 있으면 같은 값을 남긴다 */
+  const x = { work: clamp(r('work') * .7 + b.winning * .3 + (p.age >= 30 ? .08 : 0), 0, 1), money: clamp(r('money') * .7 + (1 - b.loyalty) * .3 + (p.age >= 30 ? .06 : 0), 0, 1),
+    media: clamp(r('media') * .7 + b.ego * .3 + (p.est >= 80 ? .12 : 0), 0, 1), coach: clamp(r('coach') * .55 + (1 - b.ego) * .3 + b.patience * .15, 0, 1) };
+  if (q && q.work == null) Object.assign(q, x);
+  return Object.assign({ lead, temper }, x, b, q ? { lead: q.lead, temper: q.temper } : {});
 }
 function chRot(t) { return (G.teams[t] || []).filter(p => p.mpg > 0).sort((a, b) => b.mpg - a.mpg).slice(0, 10); }
 /* 쌍 궁합: 실제 역할(배정 출전시간·추정 능력·포지션·나이) × 성격. 반환 { v, why } (why: 가장 큰 요인) */
@@ -2084,6 +2088,8 @@ function chPair(a, b, A, B) {
   if (A.tone === '유머러스' || B.tone === '유머러스') v += .15;
   const vet = a.age >= 30 ? [a, A, b] : b.age >= 30 ? [b, B, a] : null; if (vet && vet[1].lead > .6 && vet[2].age <= 23) f(1.5, 'mentor');
   if (A.winning > .7 && B.winning > .7) f(.5, 'winning');
+  if (A.media > .78 && B.media > .78 && a.est >= 74 && b.est >= 74) f(-1.2, 'spotlight');          // 성격 세분화: 스포트라이트를 나눠야 하는 두 스타
+  if (A.work > .78 && B.work > .78) f(.8, 'pro');                                                      // 성실한 선수끼리 훈련 분위기를 만든다
   return { v, why };
 }
 function chPairs(t) { const R = chRot(t), T = R.map(chTraits), out = []; for (let i = 0; i < R.length; i++) for (let j = i + 1; j < R.length; j++) { const x = chPair(R[i], R[j], T[i], T[j]); if (x.v) out.push({ a: R[i], b: R[j], v: x.v, why: x.why }); } return out; }
@@ -2145,9 +2151,9 @@ function chemSeason() { const C = ensureChem(); if (!C) return; for (const t in 
 /* 소문을 들은 우리 선수: 기분 하락, 성격에 따라 동료와 충돌(룰_팀운영 #60 오보 → 케미 −5, LE-CNF-01 갈등 유출 선택지) */
 function chemRumorHit(X, r) {
   if (!X || X.team !== G.user || G.phase !== 'reg') return; const C = ensureChem(), tr = chTraits(X), day = G.S.day;
-  X.mood = clamp((X.mood || 60) - 2, 0, 100);
+  X.mood = clamp((X.mood || 60) - (1 + tr.media * 2), 0, 100);   // 관심 욕구가 큰 선수일수록 보도에 크게 흔들린다(평균 2 유지)
   const k = 'clash' + G.year + '_' + X.id; if (C.ev[k]) return;
-  if (!(tr.patience < .4 || tr.temper > .7) || hrand('chclash', r.id, X.id) >= .6) return; C.ev[k] = 1;
+  if (!(tr.patience < .4 || tr.temper > .7 || tr.media > .85) || hrand('chclash', r.id, X.id) >= .6) return; C.ev[k] = 1;
   const mates = chRot(G.user).filter(p => p !== X), pr = mates.map(p => [p, chPair(X, p, tr, chTraits(p))]).sort((a, b) => a[1].v - b[1].v), same = mates.filter(p => posKo(p) === posKo(X)).sort((a, b) => b.est - a.est)[0];
   const Y = pr.length && pr[0][1].v < 0 ? pr[0][0] : same || mates[0]; if (!Y) return; const why = pr.length && pr[0][0] === Y && pr[0][1].why ? pr[0][1].why : 'minutes';
   chemShock(G.user, -5, `${X.name}, 트레이드설 보도 뒤 훈련 중 ${Y.name}와 언쟁`); Y.mood = clamp((Y.mood || 60) - 2, 0, 100); chKnow(X, Y, why, '훈련 중 언쟁');
@@ -2171,6 +2177,8 @@ function chemMeetLine(p, pl) {
   let s = { 단단함: '분위기는 정말 좋습니다. 서로 믿고 뜁니다.', 좋음: '대체로 괜찮습니다.', 보통: '나쁘진 않은데, 아주 끈끈하다고 하긴 어렵네요.', 균열: '솔직히 말씀드리면 조금 갈라져 있습니다.', 독성: '지금 라커룸은 최악입니다. 다들 각자 놀아요.' }[w];
   if (worst && (pl.ego > .5 || pl.tone === '직설적' || hrand('chm', p.id, G.year) < .5)) { s += ` ${worst[0].name}와는 ${{ ego: '누가 공을 쥐느냐로 자주 부딪힙니다', minutes: '같은 자리라 아무래도 신경이 쓰입니다', temper: '둘 다 성격이 불같아서요', tone: '말하는 방식이 잘 안 맞습니다' }[worst[1].why] || '잘 안 맞습니다'}.`; chKnow(p, worst[0], worst[1].why, `${p.name} 면담`); }
   else if (best) { s += ` ${best[0].name}와는 ${{ mentor: '많이 배우고 있습니다', winning: '이기는 이야기만 합니다', ego: '잘 맞습니다' }[best[1].why] || '잘 맞습니다'}.`; }
+  if (tr.media > .75 && hrand('chmm', p.id, G.year) < .7) { s += ' 요즘 취재진이 많이 찾아오는데, 저는 그게 나쁘지 않습니다.'; if (typeof psObs === 'function') psObs(p, 'media', '+', '면담(라커룸 분위기)', '취재진 관심이 늘어난 걸 반겼다'); }
+  else if (tr.work > .75 && hrand('chmw', p.id, G.year) < .7) { s += ' 훈련 분위기만큼은 제가 앞장서서 챙기고 있습니다.'; if (typeof psObs === 'function') psObs(p, 'work', '+', '면담(라커룸 분위기)', '훈련 분위기를 스스로 챙긴다고 말했다'); }
   if (ld && !(best && best[0] === ld && !worst)) s += worst ? ` 그래도 ${ld.name}이(가) 중심을 잡아 줍니다.` : ` ${ld.name}이(가) 중심을 잘 잡아 주고요.`;
   return s;
 }
@@ -2190,6 +2198,52 @@ function chemCard() {
     ${K.length ? `<div class="small mt-6">드러난 마찰: ${K.map(k => `${esc(findPlayer(k.a).name)} ↔ ${esc(findPlayer(k.b).name)} (${CH_WHY[k.why] || '불화'} · ${esc(k.how)})`).join(', ')}</div>` : ''}
     ${C.log.length ? `<div class="small muted mt-6">최근: ${C.log.slice(-3).reverse().map(l => `${l.d.slice(5)} ${esc(l.txt)}`).join(' / ')}</div>` : ''}
     <div class="small dim mt-6">분위기는 경기력에 작게 반영됩니다. 선수 성향·궁합 점수는 공개되지 않으며, 마찰은 사건이나 면담으로 드러난 것만 표시합니다.</div></div>`;
+}
+
+'use strict';
+/* 성격 세분화 (통합개발프롬프트 N01 '성격 차이'·F '숨겨진 성격과 심리의 정확한 값은 일반 UI에 노출하지 않는다', 룰_선수시스템 성격).
+   - 기존 성격 축(ego·patience·loyalty·security·winning + 사회성 lead·temper)에 4축을 더했다(`chem.js` chTraits, 해시 계산·저장된 인물 기록이 있으면 같은 값 유지):
+       work  성실·자기관리 — 프리시즌 캠프 몸 상태(성실할수록 잘 만들어 옴), 성실한 선수끼리 궁합(+)
+       money 금전 지향   — 연장 협상 요구액(±5%), 에이전트의 '가장 중시하는 것' 설명, FA 경쟁 구단 선택(센 조건을 따라감)
+       media 관심 욕구   — 소문·보도에 흔들리는 정도(기분 하락 1~3), 스포트라이트를 나눠야 하는 두 스타의 궁합(−), 면담 발언
+       coach 지시 순응   — 출전 시간 면담의 요구 분과 타협 여지, 면담 첫 발언
+   - 숨은 값은 점수·유형 이름으로 보여주지 않는다. 사건에서 드러난 '관찰 단서'만 원장 G.psObs[선수id] = [{k:'money+', d, y, src, txt}]에 남기고(선수당 최대 8건, 같은 해·같은 출처·같은 방향은 1건),
+     선수 카드 '성향 관찰'에 날짜·출처와 함께 보여 준다. 같은 방향 단서가 2건 이상 쌓이면 '추정 경향'으로 말하고, 방향이 엇갈리면 엇갈린다고 말한다(단서는 우연일 수 있다).
+   - 관찰은 우리 팀 선수(또는 우리가 직접 협상 중인 FA·재계약 대기 선수)에게만 쌓인다(우리가 직접 겪은 일). 난수를 쓰지 않는다(hrand/결정적 계산). */
+const PS_WORD = { 'money+': '금액을 중시하는 편', 'money-': '금액보다 역할·팀을 먼저 보는 편', 'work+': '자기 관리가 철저한 편', 'work-': '몸·훈련 관리가 들쭉날쭉한 편', 'media+': '관심받는 것을 즐기는 편', 'media-': '조용히 지내는 편',
+  'coach+': '코칭스태프 지시를 잘 따르는 편', 'coach-': '자기 방식을 고집하는 편' };
+const PS_AX = [['money', '금전'], ['work', '자기 관리'], ['media', '관심'], ['coach', '지시 순응']], PS_MAX = 8;
+function psObs(p, ax, dir, src, txt, force) {   // force: 우리가 직접 협상 중인 FA·재계약 대기 선수(소속은 아직 우리 팀이 아님)
+  if (!G || G.user == null || !p || (p.team !== G.user && !force)) return false;
+  G.psObs = G.psObs || {}; const L = G.psObs[p.id] = G.psObs[p.id] || [], k = ax + dir;
+  if (L.some(o => o.k === k && o.y === G.year && o.src === src)) return false;
+  L.push({ k, d: dateStr(), y: G.year, src, txt }); while (L.length > PS_MAX) L.shift(); return true;
+}
+function psExtLine(p, T) {
+  if (T.money > .72) { psObs(p, 'money', '+', '연장 협상', '금액을 가장 큰 변수로 꼽았다'); return ' 선수는 금액이 가장 큰 변수라고 분명히 말했습니다.'; }
+  if (T.money < .28) { psObs(p, 'money', '-', '연장 협상', '금액보다 역할과 팀 방향을 먼저 보겠다고 했다'); return ' 선수는 금액보다 역할과 팀 방향을 먼저 보겠다고 합니다.'; }
+  return '';
+}
+function psMeetLine(p) {
+  const T = chTraits(p);
+  if (T.coach < .3) { psObs(p, 'coach', '-', '출전 시간 면담', '감독 구상과 자기 생각이 다르다고 말했다'); return ' 솔직히 감독님 구상과 제 생각이 다를 때가 많습니다.'; }
+  if (T.coach > .8) { psObs(p, 'coach', '+', '출전 시간 면담', '감독 지시는 따르고 있다고 말했다'); return ' 감독님 지시는 따르고 있습니다. 다만 제 역할이 궁금합니다.'; }
+  return '';
+}
+function psSummary(L) {   // 관찰 단서 → 축별 말(숫자 없음)
+  const out = [];
+  for (const [ax, name] of PS_AX) {
+    const up = L.filter(o => o.k === ax + '+').length, dn = L.filter(o => o.k === ax + '-').length; if (!up && !dn) continue;
+    if (up && dn) out.push(`${name}: 단서가 엇갈림(+${up}/−${dn}) — 아직 판단하기 이르다`);
+    else { const k = ax + (up ? '+' : '-'), n = up || dn; out.push(n >= 2 ? `${name}: ${PS_WORD[k]} (추정 · 관찰 ${n}건)` : `${name}: ${PS_WORD[k]}일 수도 있다 (단서 1건)`); }
+  }
+  return out;
+}
+function psCard(p) {
+  if (G.user == null || !p) return ''; const L = (G.psObs && G.psObs[p.id]) || [], mine = p.team === G.user; if (!L.length && !mine) return '';
+  const sum = psSummary(L);
+  return `<div class="card mt-10"><h3>성향 관찰 <span class="r small muted">사건에서 드러난 단서만 · 추정</span></h3>${L.length ? `${sum.map(s => `<div class="small">· ${esc(s)}</div>`).join('')}<table class="mt-6">${L.slice().reverse().map(o => `<tr><td class="dim small">${esc(o.d.slice(2))}</td><td class="small muted">${esc(o.src)}</td><td class="small">${esc(o.txt)}</td></tr>`).join('')}</table>` : '<div class="small muted">아직 관찰된 단서가 없습니다. 면담·연장 협상·프리시즌 캠프·라커룸 이야기에서 드러납니다.</div>'}
+    <div class="small dim mt-6">성격 점수나 유형은 공개되지 않습니다. 단서는 우연일 수 있어 같은 방향이 쌓일수록 믿을 만해집니다.</div></div>`;
 }
 
 'use strict';
@@ -2538,10 +2592,11 @@ function waitResolve(o) {
   const fa = o.kind === 'fa', p = (fa ? G.fa : G.pending).find(q => q.id === o.pid), ag = p ? agentOf(p) : null, from = `${ag ? ag.name : '대리인'} (에이전트)`;
   const done = (st, title, body, x) => { o.st = st; o.d1 = dateStr(); if (fa && typeof rmFaResolve === 'function') rmFaResolve(o, st); addMsg(Object.assign({ from, type: 'fa_reply', title, body, data: { pid: o.pid, oid: o.id } }, x || {})); };
   if (!p) return done('gone', `[답신] ${o.name}: 이미 시장에 없음`, `${o.name}은(는) 답을 주기 전에 다른 길(다른 구단 계약 등)을 택했습니다.`);
-  const rv = o.hid.rv, pr = Math.min(.7, .25 + (p.est - 72) * .04);
+  const tr0 = typeof chTraits === 'function' ? chTraits(p) : null, rv = o.hid.rv, pr = Math.min(.7, (.25 + (p.est - 72) * .04) * (1 + ((tr0 ? tr0.money : .5) - .5) * .6));   // 금전 지향이 강한 선수는 더 센 조건을 내미는 구단으로 간다(평균 그대로)
   if (fa && rv != null && G.teams[rv].length < 15 && aiFaFits(rv, p, payroll(rv), G.year) && hrand('farvgo', o.id, p.id) < pr) {
+    if (tr0 && tr0.money > .7 && typeof psObs === 'function') psObs(p, 'money', '+', 'FA 제안 답신', '더 센 조건을 낸 구단을 택했다(금액이 가장 큰 기준이라고 전해 들음)', true);
     G.fa.splice(G.fa.indexOf(p), 1); p.team = rv; G.teams[rv].push(p); if (typeof markFA === 'function') markFA(p, rv); assignRoles(rv); say(`FA 계약: ${p.name} → ${teamName(rv)} (${fmt(p.sal)}×${p.years}년)`, 'trade');
-    return done('lost', `[답신] ${p.name}: ${ABBR[rv]}와 계약`, `${ag.name}: "죄송합니다. ${teamName(rv)}이(가) 먼저 확실한 조건을 내밀었고, 선수가 그쪽을 택했습니다."`); }
+    return done('lost', `[답신] ${p.name}: ${ABBR[rv]}와 계약`, `${ag.name}: "죄송합니다. ${teamName(rv)}이(가) 먼저 확실한 조건을 내밀었고, 선수가 그쪽을 택했습니다."${tr0 && tr0.money > .7 ? ' 이번에는 금액이 가장 큰 기준이었다고 합니다.' : ''}`); }
   const tr = typeof chTraits === 'function' ? chTraits(p) : null, worry = typeof chemFaWorry === 'function' ? chemFaWorry(p) : null;
   if (worry && hrand('faworry', o.id) < (fa ? .5 : tr && tr.loyalty < .35 ? .5 : 0)) { if (!fa) p.rsNo = (G.clock || 0) + 3;
     return done('declined', `[답신] ${p.name}: 제안 거절`, `${ag.name}: "선수가 지금 라커룸 분위기(${worry})를 마음에 걸려 합니다. 이번 제안은 정중히 사양하겠습니다."${fa ? '' : ' (며칠 뒤 다시 제안할 수 있습니다)'}`); }
@@ -3819,8 +3874,8 @@ function campTick() {
 // ── 1일차: 몸 상태 ──
 function campShape() {
   const C = campNow(), mine = [];
-  for (let t = 0; t < 30; t++) for (const p of campPool(t)) { const h = hrand('shape', G.year, p.id), bad = .15 + (p.age >= 33 ? .10 : 0);
-    const k = h < .15 ? 'good' : h > 1 - bad ? 'poor' : 'norm'; p.shape = { y: G.year, k, on: false }; if (t === me() && k !== 'norm') mine.push(p); }
+  for (let t = 0; t < 30; t++) for (const p of campPool(t)) { const h = hrand('shape', G.year, p.id), wk = typeof chTraits === 'function' ? chTraits(p).work : .5, bad = .15 + (p.age >= 33 ? .10 : 0) + (.5 - wk) * .10, good = .15 + (wk - .5) * .12;   // 성실한 선수는 몸을 잘 만들어 오는 편(평균은 그대로)
+    const k = h < good ? 'good' : h > 1 - bad ? 'poor' : 'norm'; p.shape = { y: G.year, k, on: false }; if (t === me() && k !== 'norm') { mine.push(p); if (typeof psObs === 'function') psObs(p, 'work', k === 'good' ? '+' : '-', '프리시즌 캠프', k === 'good' ? '오프시즌에 몸을 잘 만들어 왔다' : '캠프에 몸 상태가 좋지 않은 채 왔다'); } }
   C.log.push('몸 상태 보고 완료');
   addMsg({ from: '의료·트레이닝팀', title: '캠프 개막: 몸 상태 보고', body: `${mine.length ? mine.map(p => `${p.name}: ${SHAPE_KO[p.shape.k]}`).join('\n') : '모든 선수가 평소 컨디션입니다.'}\n\n몸을 잘 만들어 온 선수는 시즌 초반(약 한 달) 조금 더 좋은 경기력을, 난조인 선수는 첫 10경기 정도 고전할 수 있습니다. (트레이닝팀 관찰 의견)` });
 }
@@ -6948,7 +7003,7 @@ function playerModal(id) {
   const psn = p.ps && G.po && typeof poShownOK === 'function' ? (() => { const z = { g: 0, min: 0, pts: 0, reb: 0, ast: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0 }; p.ps.forEach((r, k) => { if (r && poShownOK(k)) for (const f in z) z[f] += r[f] || 0; }); if (!z.g) return ''; const f = v => (v / z.g).toFixed(1);
     return `<div class="small mt-6"><b>${G.phase === 'po' ? '이번' : '최근'} 플레이오프 (게임 내 기록)</b> ${z.g}경기 · ${f(z.min)}분 · ${f(z.pts)}점 ${f(z.reb)}리바 ${f(z.ast)}어시 · 야투 ${gcPct(z.fgm, z.fga)} · 3점 ${gcPct(z.tpm, z.tpa)} · 자유투 ${gcPct(z.ftm, z.fta)}</div>`; })() : '';
   return `<div class="modal wide">${head}<div class="grid g2 gtop">${eval_}${cont}</div>${ssn}${psn}<div class="mt-8">${rec}</div>
-  ${talkCard(p)}${typeof rumorCard === 'function' ? rumorCard(p) : ''}${typeof twInfo === 'function' ? twInfo(p) : ''}${p.draftRep ? `<div class="card mt-10"><h3>지명 당시 우리 평가 <span class="r">${p.draftRep.d} 기준</span></h3><div class="small">현재 기량 ${rng1(p.draftRep.est, p.draftRep.sdN)} · 상한 ${rng1(p.draftRep.ceil, p.draftRep.sdC)} · 보고서 ${p.draftRep.n}건 (${esc(p.draftRep.who.join(', ') || '공개 정보')})</div><div class="small dim">과거 관측입니다. 이후 성장·부상으로 지금과 다를 수 있습니다.</div></div>` : ''}${p.draftPress ? `<div class="small dim mt-10">지명 당시 언론 평가: ${p.draftPress.n}순위 · 공개 빅보드 ${p.draftPress.bb}위${p.draftPress.k ? ' · ' + PRESS_K[p.draftPress.k] : ''} (${p.draftPress.d} 기준 외부 여론)</div>` : ''}${realInfo(p)}
+  ${talkCard(p)}${typeof psCard === 'function' ? psCard(p) : ''}${typeof rumorCard === 'function' ? rumorCard(p) : ''}${typeof twInfo === 'function' ? twInfo(p) : ''}${p.draftRep ? `<div class="card mt-10"><h3>지명 당시 우리 평가 <span class="r">${p.draftRep.d} 기준</span></h3><div class="small">현재 기량 ${rng1(p.draftRep.est, p.draftRep.sdN)} · 상한 ${rng1(p.draftRep.ceil, p.draftRep.sdC)} · 보고서 ${p.draftRep.n}건 (${esc(p.draftRep.who.join(', ') || '공개 정보')})</div><div class="small dim">과거 관측입니다. 이후 성장·부상으로 지금과 다를 수 있습니다.</div></div>` : ''}${p.draftPress ? `<div class="small dim mt-10">지명 당시 언론 평가: ${p.draftPress.n}순위 · 공개 빅보드 ${p.draftPress.bb}위${p.draftPress.k ? ' · ' + PRESS_K[p.draftPress.k] : ''} (${p.draftPress.d} 기준 외부 여론)</div>` : ''}${realInfo(p)}
   <div class="row">${typeof wtHas === 'function' ? `<button class="btn" data-a="watch" data-v="${p.id}" aria-pressed="${wtHas(p.id)}">${wtHas(p.id) ? '★ 관심 선수 해제' : '☆ 관심 선수 등록'}</button>` : ''}<button class="btn" data-a="close">닫기</button></div></div>`;
 }
 /* 구단 카드: 공개 정보만(성적·페이롤·로스터 추정 OVR·보유 지명권 수). 재정 등급·예산·시설·AI 평가값은 비공개 */
