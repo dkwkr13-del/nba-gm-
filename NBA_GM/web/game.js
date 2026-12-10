@@ -123,8 +123,9 @@ function finishSeasonIdle() {   // 무직(휴식) 시즌 말: 리그 기록·AI 
   if (typeof careerSeasonEnd === 'function') careerSeasonEnd(null);
 }
 function poReveal() {
-  const po = G.po, r = G.poShown; const names = po.rounds[r];
+  const po = G.po, r = G.poShown; if (typeof poRound === 'function') poRound(r); const names = po.rounds[r];
   for (const s of po.series.filter(x => x.round === r)) say(`[${names}] ${ABBR[s.w]} def. ${ABBR[s.l]} ${s.x}-${s.y}`, s.w === me() || s.l === me() ? 'hot' : 'news');
+  if (r === 3 && po.fmvp) say(`🏅 파이널 MVP: ${po.fmvp.n} (${ABBR[po.fmvp.t]}) — 파이널 평균 ${(po.fmvp.pts / po.fmvp.g).toFixed(1)}점 ${(po.fmvp.reb / po.fmvp.g).toFixed(1)}리바 ${(po.fmvp.ast / po.fmvp.g).toFixed(1)}어시`, 'hot');
   G.poShown++; G.t = G.poShown; if (G.poShown >= 4) finishSeason();
 }
 function finishSeason() {

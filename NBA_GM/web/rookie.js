@@ -15,7 +15,7 @@ function honorsSeason(aw) {
   if (aw.MVP) { const p = findPlayer(aw.MVP); if (p) { const h = honOf(p); h.mvp++; h.y.push({ y: G.year, k: 'mvp' }); } }
   if (aw.올해의수비수) { const p = findPlayer(aw.올해의수비수); if (p) { const h = honOf(p); h.dpoy++; h.y.push({ y: G.year, k: 'dpoy' }); } }
 }
-const honText = p => { const h = p.hon; if (!h) return ''; const a = []; if (h.mvp) a.push(`MVP ${h.mvp}`); if (h.dpoy) a.push(`DPOY ${h.dpoy}`); const n = h.a1 + h.a2 + h.a3; if (n) a.push(`올-NBA ${n}회${h.a1 ? `(1팀 ${h.a1})` : ''}`); if (h.as) a.push(`올스타 ${h.as}회`); return a.join(' · '); };
+const honText = p => { const h = p.hon; if (!h) return ''; const a = []; if (h.mvp) a.push(`MVP ${h.mvp}`); if (h.fmvp) a.push(`파이널 MVP ${h.fmvp}`); if (h.dpoy) a.push(`DPOY ${h.dpoy}`); const n = h.a1 + h.a2 + h.a3; if (n) a.push(`올-NBA ${n}회${h.a1 ? `(1팀 ${h.a1})` : ''}`); if (h.as) a.push(`올스타 ${h.as}회`); return a.join(' · '); };
 
 /* ── 팀 옵션 ── */
 function rookieContract(p, slot) {   /* draftApply (1라운드): 4년, 3·4년차 팀 옵션 */

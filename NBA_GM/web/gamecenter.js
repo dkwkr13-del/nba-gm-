@@ -56,6 +56,7 @@ function gcFlow(S, h, a, ph, pa, x) {   /* 쿼터 점수(정규 4쿼터 + 연장
   return out;
 }
 const gcSum = L => L.reduce((a, z) => ({ min: a.min + z.min, pts: a.pts + z.pts, reb: a.reb + z.reb, ast: a.ast + z.ast, stl: a.stl + (z.stl || 0), blk: a.blk + (z.blk || 0), tov: a.tov + (z.tov || 0), fgm: a.fgm + (z.fgm || 0), fga: a.fga + (z.fga || 0), tpm: a.tpm + (z.tpm || 0), tpa: a.tpa + (z.tpa || 0), ftm: a.ftm + (z.ftm || 0), fta: a.fta + (z.fta || 0) }), { min: 0, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, tov: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0 });
+const gcJo = (w, a, b) => { const c = String(w).charCodeAt(String(w).length - 1) - 0xAC00; if (c < 0 || c > 11171) return `${w}${a}(${b})`; const f = c % 28; return w + (b === '로' ? (f && f !== 8 ? a : b) : f ? a : b); };   // 한글 받침 조사(을/를·이/가·으로/로)
 const gcRo = n => [0, 3, 6].includes(n % 10) ? '으로' : '로';   // 숫자 뒤 조사(영·삼·육 받침 → 으로)
 const gcPct = (m, a) => a ? (m / a * 100).toFixed(1) + '%' : '—';
 
@@ -65,11 +66,17 @@ function poGameBox(S, o, agg) {   /* 플레이오프 한 경기 박스: 주 난�
   try { bh = boxFor(S, o.h, o.ph, o.x.ot || 0); ba = boxFor(S, o.a, o.pa, o.x.ot || 0); } finally { RNG.s = s0; }
   for (const [t, L] of [[o.h, bh], [o.a, ba]]) for (const z of L) { const e = agg[z.id] = agg[z.id] || { id: z.id, n: z.n, t, g: 0, min: 0, pts: 0, reb: 0, ast: 0 }; e.g++; e.min += z.min; e.pts += z.pts; e.reb += z.reb; e.ast += z.ast; }
   const u = G.user; if (u == null || (o.h !== u && o.a !== u)) return;
-  G.poLog.push({ po: 1, sid: o.sid, rd: o.rd, gi: o.gi, day: -1, h: o.h, a: o.a, ph: o.ph, pa: o.pa, bh, ba, ot: o.x.ot || 0, cl: o.x.close ? { close: true, flip: o.x.flip, clo: o.x.clo } : null, th: o.x.th, ta: o.x.ta, q: gcFlow(S, o.h, o.a, o.ph, o.pa, o.x), adj: o.adj, sa: o.A, st: o.st });
+  G.poLog.push({ po: 1, sid: o.sid, rd: o.rd, gi: o.gi, day: -1, h: o.h, a: o.a, ph: o.ph, pa: o.pa, bh, ba, ot: o.x.ot || 0, cl: o.x.close ? { close: true, flip: o.x.flip, clo: o.x.clo } : null, th: o.x.th, ta: o.x.ta, q: gcFlow(S, o.h, o.a, o.ph, o.pa, o.x), adj: o.adj, sa: o.A, st: o.st, lock: S.poLock && Object.keys(S.poLock).length ? Object.assign({}, S.poLock) : null, sw: Object.entries(S.poSw || {}).filter(([, v]) => v.gi <= o.gi).map(([t, v]) => [+t, v.from, v.to]), g7: o.gi === 7 });
 }
 function poLeaders(agg, a, b) {   /* 시리즈 주요 선수(팀별 평균 득점 상위 3) */
   const L = Object.values(agg), top = t => L.filter(e => e.t === t).sort((p, q) => q.pts / q.g - p.pts / p.g).slice(0, 3);
   return { [a]: top(a), [b]: top(b) };
+}
+function poFinalsMVP(P, f) {   /* 파이널 MVP: 우승팀 선수 중 파이널 평균(득점 + 0.45×리바 + 0.6×어시, 공개 박스 기록) 1위. 상대 팀 포함 2위가 5% 안이면 '논란'(내러티브 PO-04, 문장만) */
+  const agg = f.agg; if (!agg) return; const sc = e => (e.pts + .45 * e.reb + .6 * e.ast) / e.g, n = f.x + f.y, L = Object.values(agg).filter(e => e.g >= Math.min(3, n));
+  const W = L.filter(e => e.t === f.w).sort((a, b) => sc(b) - sc(a)); if (!W.length) return; const m = W[0], ru = L.filter(e => e.id !== m.id).sort((a, b) => sc(b) - sc(a))[0], cut = e => ({ id: e.id, n: e.n, t: e.t, g: e.g, pts: e.pts, reb: e.reb, ast: e.ast });
+  P.fmvp = Object.assign(cut(m), { alt: ru && sc(ru) >= sc(m) * .95 ? cut(ru) : null });
+  const p = findPlayer(m.id); if (p && typeof honOf === 'function') { const h = honOf(p); h.fmvp = (h.fmvp || 0) + 1; h.y.push({ y: G.year, k: 'fmvp' }); }
 }
 const poShownOK = rd => !G.po || G.phase !== 'po' || rd < G.poShown;   // 공개된 라운드만(플레이오프는 미리 계산되고 라운드별로 공개)
 function poSeries(i) { const s = G.po && G.po.series[i]; return s && poShownOK(s.round) ? s : null; }
@@ -95,6 +102,9 @@ function gcFacts(g, u) {
 function gcPost(g) {   /* 감독 경기 후 코멘트 */
   const u = G.user, F = gcFacts(g, u), x = stfOf(u, 'hc'), L = [], QN = ['1쿼터', '2쿼터', '3쿼터', '4쿼터'];
   if (g.po && g.st) { const [m, o] = poMy(g, u); L.push(m === 4 ? '시리즈를 끝냈습니다. 다음 라운드 준비에 들어갑니다.' : o === 4 ? '시즌이 여기서 끝났습니다. 선수들은 할 만큼 했습니다.' : o === 3 ? `시리즈 ${m}-${o}, 이제 한 경기도 질 수 없습니다.` : m === 3 ? `시리즈 ${m}-${o}, 한 경기 남았습니다.` : `시리즈 ${m}-${o}${m > o ? ' 리드' : m < o ? ' 열세' : ' 동률'}입니다.`); if (g.adj && g.adj[g.h === u ? 0 : 1]) L.push('지난 경기 뒤 준비한 조정이 이번 경기에 들어갔습니다.'); }
+  if (g.po && g.lock) { const ol = g.lock[F.opp], ml = g.lock[u]; const z = ol != null ? F.th.find(e => e.id === ol) : null; if (z) { const p = findPlayer(z.id), avg = p && p.ss && p.ss.g ? p.ss.pts / p.ss.g : null; if (avg != null) L.push(z.pts <= avg * .85 ? `${z.n}을(를) ${z.pts}점에 묶었습니다 — 집중 수비가 먹혔습니다.` : z.pts >= avg * 1.15 ? `${z.n}에게 ${z.pts}점을 내줬습니다. 집중 수비로도 막지 못했습니다.` : `${z.n} 집중 수비 — ${z.pts}점, 평소 수준이었습니다.`); }
+    const y = ml != null ? F.my.find(e => e.id === ml) : null; if (y) L.push(`상대가 ${y.n}에게 수비를 몰았습니다${F.win ? ' — 다른 선수들이 빈자리를 메웠습니다' : ''}.`); }
+  if (g.po && g.sw) { const mine = g.sw.find(z => z[0] === u), prev = (G.poLog || []).find(z => z.sid === g.sid && z.gi === g.gi - 1), first = mine && !(prev && prev.sw && prev.sw.some(z => z[0] === u)); if (first) L.push(`2패 뒤라 공격을 ${TAC_OFF[mine[1]]}에서 ${gcJo(TAC_OFF[mine[2]], '으로', '로')} 바꿨습니다.`); }
   if (g.ot) L.push(F.win ? '연장까지 가서 버텨 냈습니다. 선수들 체력이 걱정되지만 이긴 경기입니다.' : '연장까지 끌고 갔는데 마무리를 못 했습니다.');
   else if (g.cl && g.cl.close) L.push(F.win ? (g.cl.flip ? '3쿼터까지 끌려가다 막판에 뒤집었습니다.' : '끝까지 접전이었는데 마지막 몇 분을 잘 넘겼습니다.') : (g.cl.flip ? '앞서다가 막판에 내줬습니다. 마지막 몇 분 운영은 제 책임입니다.' : '막판 승부에서 한 끗이 모자랐습니다.'));
   else if (F.margin >= 20) L.push(F.win ? '처음부터 끝까지 우리 경기였습니다.' : '변명의 여지가 없는 경기였습니다. 영상 다시 보겠습니다.');
@@ -106,7 +116,7 @@ function gcPost(g) {   /* 감독 경기 후 코멘트 */
   else if (x && x.arch === '수비 설계자') L.push(`상대 야투 ${gcPct(F.os.fgm, F.os.fga)}${F.os.fgm / Math.max(1, F.os.fga) < .45 ? ' — 수비는 계획대로 됐습니다' : ' — 수비에서 너무 쉽게 내줬습니다'}.`);
   else if (Math.abs(m3 - o3) >= .1) L.push(m3 > o3 ? '외곽이 잘 들어간 날이었습니다.' : '외곽 수비와 슛 감각 둘 다 아쉬웠습니다.');
   if (F.ms.tov - F.os.tov >= 5) L.push(`턴오버 ${F.ms.tov}개 — 공을 너무 쉽게 줬습니다.`);
-  if (F.myTac && F.opTac) { const m1 = TAC_MU[F.myTac.off][F.opTac.def]; if (m1 > .05) L.push(`상대 ${TAC_DEF[F.opTac.def]}를 우리 ${TAC_OFF[F.myTac.off]}로 공략한 게 통했습니다.`); else if (m1 < -.05 && !F.win) L.push(`상대 ${TAC_DEF[F.opTac.def]}에 우리 ${TAC_OFF[F.myTac.off]}가 막혔습니다. 다음엔 다른 답을 준비하겠습니다.`); }
+  if (F.myTac && F.opTac) { const m1 = TAC_MU[F.myTac.off][F.opTac.def]; if (m1 > .05) L.push(`상대 ${gcJo(TAC_DEF[F.opTac.def], '을', '를')} 우리 ${gcJo(TAC_OFF[F.myTac.off], '으로', '로')} 공략한 게 통했습니다.`); else if (m1 < -.05 && !F.win) L.push(`상대 ${TAC_DEF[F.opTac.def]}에 우리 ${gcJo(TAC_OFF[F.myTac.off], '이', '가')} 막혔습니다. 다음엔 다른 답을 준비하겠습니다.`); }
   return L;
 }
 function gcFan(g) {   /* 팬 반응(문장만, 지표 변화 없음) */

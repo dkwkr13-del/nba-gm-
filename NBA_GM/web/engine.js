@@ -331,7 +331,7 @@ function boxFor(S, t, pts, ot = 0) {
   act.forEach((p, i) => { const m = mins[i], usg = p.usg || Math.max(.12, p.usgVis * .8), ts = p.ts - Math.max(0, usg - pUsgCeil(p)) * .6; w.push(usg * m * (.96 + (ts - .5) * 3.3));
     const big = BIGS.has(p.arch), gd = GUARDS.has(p.arch); wr.push(m * (big ? 3 : gd ? .7 : 1.2)); wa.push(m * (big ? .8 : gd ? 3 : 1.2) * (.6 + usg * 2)); });
   const tb = typeof tacBox === 'function' ? tacBox(S, t) : null;   // 전술별 분배(아이솔레이션 집중·모션 분산·포스트 빅맨·스페이스 슈터)
-  if (tb) { const top = w.indexOf(Math.max(...w)); w.forEach((x, i) => { let y = tb.flat !== 1 ? Math.pow(x, tb.flat) : x; if (i === top) y *= tb.iso; if (BIGS.has(act[i].arch)) y *= tb.big; if (TS.sh.has(act[i].arch)) y *= tb.sh; w[i] = y; }); }
+  if (tb) { const top = w.indexOf(Math.max(...w)); w.forEach((x, i) => { let y = tb.flat !== 1 ? Math.pow(x, tb.flat) : x; if (i === top) y *= tb.iso; if (BIGS.has(act[i].arch)) y *= tb.big; if (TS.sh.has(act[i].arch)) y *= tb.sh; if (tb.lockId === act[i].id) y *= .85; if (tb.g7 && i === top) y *= 1.25; if (tb.g7all && TS.clo.has(act[i].arch) && act[i].ovr >= 80) y *= 1.15; w[i] = y; }); }   // 플레이오프: 에이스 잠금 −15%·7차전 몰아주기·7차전 클로저
   const Pp = alloc(pts, w, .18), Rb = alloc(Math.round(gauss(44, 4)), wr, .3), A = alloc(Math.max(5, Math.round(pts * .235 * (tb ? tb.ast : 1) + gauss(0, 2.5))), wa, .3), lines = [];
   const X = typeof gcLines === 'function' ? gcLines(S, t, act, mins, Pp) : null;   // 슈팅·스틸·블록·턴오버(경기센터, 해시)
   act.forEach((p, i) => { let ss; if (po) { const R = p.ps = p.ps || []; ss = R[S.poRound || 0] = R[S.poRound || 0] || { g: 0, min: 0, pts: 0, reb: 0, ast: 0, hi: 0 }; } else { ss = p.ss; if (!ss) ss = p.ss = { g: 0, min: 0, pts: 0, reb: 0, ast: 0, hi: 0 }; }
@@ -397,21 +397,25 @@ function pickAllstar() {
   const nm = id => findPlayer(id).name; say(`올스타 선정: 동부 ${sel.E.slice(0, 3).map(nm).join(', ')} … / 서부 ${sel.W.slice(0, 3).map(nm).join(', ')} …`, 'hot');
   if (sel[conf(G.user)].some(id => findPlayer(id).team === G.user)) { const mine = sel[conf(G.user)].map(findPlayer).filter(p => p.team === G.user); say(`우리 팀 올스타: ${mine.map(p => p.name).join(', ')}`, 'hot'); G.metrics.fan = Math.min(100, G.metrics.fan + 2); }
 }
-function playoffsAll() {
-  const S = G.S, out = [], seeds = { E: standings('E').slice(0, 8), W: standings('W').slice(0, 8) }; S.poOn = true;   // 플레이오프 로테이션(tactics.js PO_GMPG)·시리즈 조정
-  G.poLog = []; S.pgn = 0; const gc = typeof poGameBox === 'function';   // 경기센터: 플레이오프 전 경기 박스(별도 해시 시드 — 주 난수열·결과 불변), 우리 시리즈는 경기별 전체 기록
-  const series = (a, b, rd) => { let wa = 0, wb = 0, g = 0, games = []; const sid = out.length, agg = {}; S.poRound = rd; if (typeof tacSeriesStart === 'function') tacSeriesStart(S);
-    while (wa < 4 && wb < 4) { const home = [0, 1, 4, 6].includes(g) ? a : b, away = home === a ? b : a, adj = S.poAdj ? [!!S.poAdj[home], !!S.poAdj[away]] : [false, false]; S.pgn++;
-      const r = playGame(S, home, away, false); const hw = r.ph > r.pa; if (hw === (home === a)) wa++; else wb++; if (typeof tacSeriesGame === 'function') { const aw = hw === (home === a); tacSeriesGame(S, aw ? a : b, aw ? b : a); }
-      const x = r.x || {}; games.push([home, r.ph, r.pa, x.ot ? 1 : 0, x.close ? 1 : 0]);
-      if (gc) poGameBox(S, { sid, rd, gi: g + 1, h: home, a: away, ph: r.ph, pa: r.pa, x, adj, st: [wa, wb], A: a }, agg); g++; }
-    const res = wa === 4 ? { w: a, l: b, x: wa, y: wb, games } : { w: b, l: a, x: wb, y: wa, games }; if (gc) res.lead = poLeaders(agg, a, b); return res; };
-  const fin = []; const rounds = ['1라운드', '컨퍼런스 세미', '컨퍼런스 파이널', '파이널'];
-  for (const c of ['E', 'W']) { let rd = [0, 1, 2, 3].map(i => [seeds[c][i], seeds[c][7 - i]]);
-    for (let r = 0; r < 3; r++) { const nxt = []; for (const [a, b] of rd) { const s = series(a, b, r); nxt.push(s.w); out.push({ round: r, c, ...s }); }
-      rd = []; for (let i = 0; i + 1 < nxt.length; i += 2) rd.push([nxt[i], nxt[i + 1]]); if (nxt.length === 1) fin.push(nxt[0]); } }
-  const [e, w] = fin, hi = S.rec[e][0] >= S.rec[w][0] ? e : w, lo = hi === e ? w : e; const f = series(hi, lo, 3); out.push({ round: 3, c: '-', ...f }); S.poOn = false; S.poAdj = null;
-  return { champ: f.w, series: out, rounds, seeds };
+function playoffsAll() {   /* 플레이오프 대진만 만든다. 라운드는 공개 직전에 poRound로 치른다(라운드 사이 게임 플랜 변경 가능) */
+  const S = G.S, seeds = { E: standings('E').slice(0, 8), W: standings('W').slice(0, 8) };
+  return { series: [], rounds: ['1라운드', '컨퍼런스 세미', '컨퍼런스 파이널', '파이널'], seeds, champ: null, ran: 0, br: { E: [0, 1, 2, 3].map(i => [seeds.E[i], seeds.E[7 - i]]), W: [0, 1, 2, 3].map(i => [seeds.W[i], seeds.W[7 - i]]) }, fin: [] };
+}
+function poRound(r) {   /* r 라운드를 치른다(이미 치렀으면 그대로). 주 난수 상태를 라운드별 해시 시드로 바꿨다 되돌린다 — 진행 시점과 무관하게 같은 결과 */
+  const P = G.po, S = G.S; if (!P || P.ran == null || P.ran > r) return; if (P.ran < r) poRound(r - 1);
+  const s0 = RNG.s; RNG.s = (hrand('poround', G.year, r) * 4294967296) | 0; S.poOn = true; if (r === 0) { G.poLog = []; S.pgn = 0; }
+  const gc = typeof poGameBox === 'function';   // 경기센터: 플레이오프 전 경기 박스, 우리 시리즈는 경기별 전체 기록
+  const series = (a, b, rd) => { let wa = 0, wb = 0, g = 0, games = []; const sid = P.series.length, agg = {}; S.poRound = rd; if (typeof tacSeriesStart === 'function') tacSeriesStart(S, a, b);
+    while (wa < 4 && wb < 4) { const home = [0, 1, 4, 6].includes(g) ? a : b, away = home === a ? b : a, adj = S.poAdj ? [!!S.poAdj[home], !!S.poAdj[away]] : [false, false]; S.pgn++; S.poGi = g + 1;
+      const r0 = playGame(S, home, away, false); const hw = r0.ph > r0.pa; if (hw === (home === a)) wa++; else wb++; if (typeof tacSeriesGame === 'function') { const aw = hw === (home === a); tacSeriesGame(S, aw ? a : b, aw ? b : a, a, b, wa, wb, g + 1); }
+      const x = r0.x || {}; games.push([home, r0.ph, r0.pa, x.ot ? 1 : 0, x.close ? 1 : 0]);
+      if (gc) poGameBox(S, { sid, rd, gi: g + 1, h: home, a: away, ph: r0.ph, pa: r0.pa, x, adj, st: [wa, wb], A: a }, agg); g++; }
+    const res = wa === 4 ? { w: a, l: b, x: wa, y: wb, games } : { w: b, l: a, x: wb, y: wa, games }; if (gc) { res.lead = poLeaders(agg, a, b); res.agg = rd === 3 ? agg : undefined; }
+    if (typeof tacSeriesEnd === 'function') tacSeriesEnd(S, res); return res; };
+  if (r < 3) for (const c of ['E', 'W']) { const nxt = []; for (const [a, b] of P.br[c]) { const z = series(a, b, r); nxt.push(z.w); P.series.push({ round: r, c, ...z }); }
+    P.br[c] = []; for (let i = 0; i + 1 < nxt.length; i += 2) P.br[c].push([nxt[i], nxt[i + 1]]); if (nxt.length === 1) P.fin.push(nxt[0]); }
+  else { const [e, w] = P.fin, hi = S.rec[e][0] >= S.rec[w][0] ? e : w, lo = hi === e ? w : e; const f = series(hi, lo, 3); if (typeof poFinalsMVP === 'function') poFinalsMVP(P, f); delete f.agg; P.series.push({ round: 3, c: '-', ...f }); P.champ = f.w; }
+  S.poOn = false; S.poAdj = null; RNG.s = s0; P.ran = r + 1;
 }
 function awards() {
   const pl = allPlayers().filter(p => p.ss && p.ss.g >= 40), ppg = p => p.ss.pts / p.ss.g, S = G.S;

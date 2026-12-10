@@ -12,7 +12,7 @@ const { chromium } = require('playwright'); const path = require('path');
     // 한 시즌을 돌리며 우리 경기 기록을 모두 모은다(userLog는 최근 30경기만 보관)
     freshReg(); const games = []; let seen = 0, k = 0;
     while (G.phase === 'reg' && G.S.day < 82 && k++ < 900) { stepOne(); const L = G.userLog, last = L.length ? L[L.length - 1].day : -1; for (const g of L) if (g.day >= seen) games.push(g); seen = last + 1; }
-    const snapEnd = JSON.stringify(G), rsEnd = RNG.s; const toPO = () => { G = JSON.parse(snapEnd); RNG.s = rsEnd; G.easy = true; UI.modal = null; let j = 0; while (G.phase !== 'po' && j++ < 400) stepOne(); };
+    const snapEnd = JSON.stringify(G), rsEnd = RNG.s; const toPO = () => { G = JSON.parse(snapEnd); RNG.s = rsEnd; G.easy = true; UI.modal = null; let j = 0; while (G.phase !== 'po' && j++ < 400) stepOne(); poRound(3); };   // 플레이오프는 라운드 공개 직전에 치르므로 여기서 4라운드를 미리 치른다(공개는 안 함)
     // G1 리그 평균 슈팅·수비 기록이 B-Ref 2025-26 평균 근처
     { const T = { fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, stl: 0, blk: 0, tov: 0, pts: 0 }; for (const p of allPlayers()) if (p.ss) for (const f in T) T[f] += p.ss[f] || 0;
       const N = 30 * 82, a = f => T[f] / N, fg = T.fgm / T.fga, tp = T.tpm / T.tpa, ft = T.ftm / T.fta;
