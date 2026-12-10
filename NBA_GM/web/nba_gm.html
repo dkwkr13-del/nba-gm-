@@ -86,7 +86,7 @@ th[data-sort]{cursor:pointer;user-select:none}th[data-sort]:hover{color:var(--tx
 /* 칩·태그·알약 */
 .chip{display:inline-block;padding:1px 7px;border-radius:9px;font-size:var(--fs-xs);font-weight:700;border:1px solid}
 .c-혜자{color:#46d68a;border-color:#2d7d52;background:#10301f}.c-적정{color:var(--tx2);border-color:var(--line)}.c-악성{color:var(--warn);border-color:#8a5d17;background:#34260d}.c-독약{color:#ff6b62;border-color:#8c2f2a;background:#3a1412}
-.tag{font-size:10px;padding:1px 6px;border-radius:5px;background:#3a2c0c;color:var(--gold);border:1px solid #6a5116}.tag.done{background:#10301f;color:#46d68a;border-color:#2d7d52}
+.tag{font-size:10px;padding:1px 6px;border-radius:5px;background:#3a2c0c;color:var(--gold);border:1px solid #6a5116}.tag.done{background:#10301f;color:#46d68a;border-color:#2d7d52}.tag.good{background:#10301f;color:#46d68a;border-color:#2d7d52}.tag.warn{background:#3a1d12;color:#ff9b6b;border-color:#7a3d22}.tag.muted{background:#1d222c;color:#9aa4b5;border-color:#363e4d}
 .pill{display:inline-block;background:#223;padding:2px var(--s2);border-radius:var(--s3);font-size:var(--fs-sm);margin:2px}
 /* 버튼 */
 .btn{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px var(--s3);transition:filter var(--t-fast),transform .06s}
@@ -106,7 +106,7 @@ th[data-sort]{cursor:pointer;user-select:none}th[data-sort]:hover{color:var(--tx
 .todo{list-style:none;margin:0;padding:0}.todo li{display:flex;gap:10px;padding:var(--s2) 0;border-bottom:1px solid var(--line2);align-items:flex-start}
 .todo .ck{width:18px;height:18px;border-radius:50%;border:2px solid var(--tx3);flex:none;margin-top:1px;text-align:center;font-size:var(--fs-xs);line-height:14px}.todo li.ok .ck{background:var(--green);border-color:var(--green);color:#fff}.todo b{display:block}.todo .btn{margin-left:auto}
 .news{list-style:none;margin:0;padding:0}.news li{padding:7px 0;border-bottom:1px solid var(--line2);font-size:var(--fs-md);display:flex;gap:var(--s2)}.news .d{color:var(--tx3);font-size:var(--fs-xs);min-width:58px}
-.news .hot{color:var(--gold)}.news .injury{color:#ff9b93}.news .trade{color:#7db1ff}.news .role{color:#7fe0b0}
+.news .hot{color:var(--gold)}.news .injury{color:#ff9b93}.news .trade{color:#7db1ff}.news .role{color:#7fe0b0}.news .rumor{color:#c9b6ff;font-style:italic}
 .scrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line2)}.scrow>div:first-child{flex:1}
 .scrow.empty{color:var(--tx3);font-size:var(--fs-md);justify-content:center;border:1px dashed #2a3744;border-radius:var(--r2);margin:6px 0;padding:var(--s3)}
 /* 모달·토스트 */
@@ -955,7 +955,7 @@ function tradeProposal() {
 }
 
 // ── 진행 ──
-function stepOne() { const r = stepCore(); if (r && typeof finDay === 'function') finDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); return r; }
+function stepOne() { const r = stepCore(); if (r && typeof finDay === 'function') finDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof rumorTick === 'function') rumorTick(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); return r; }
 function stepCore() {
   if (G.over) return false; const ph = G.phase; G.clock = (G.clock || 0) + 1;
   if (ph === 'pre') { G.t++; genEvents(); if (typeof campTick === 'function') campTick(); else if (G.t === 10 && typeof e10Camp === 'function') e10Camp(); if (G.t >= 22) startReg(); return true; }
@@ -1527,6 +1527,7 @@ function extTurn(c, p, pl, act) {
     say1(c, 'them', ag.honest > .5 || hrand(c.id, 'pr') < .5 ? top[2] : '선수는 당연히 시장 가치를 인정받길 원하죠.'); return { ok: true }; }
   if (k === 'market') { c.flags.market = true; const real = p.est >= 77;
     say1(c, 'them', real ? '몇몇 팀이 시즌 뒤를 염두에 두고 문의해 왔습니다. 어느 팀인지는 말씀드릴 수 없고요.' : ag.honest > .6 ? '지금 단계에서 구체적인 관심을 밝힌 팀은 없습니다. 시즌이 끝나면 달라지겠죠.' : '관심 있는 팀은 늘 있습니다. 서두르지 않으면 기회를 놓치실 수도 있어요.', { claim: true });
+    if (typeof rumorAgent === 'function') rumorAgent(c, p, c.turns[c.turns.length - 1].txt);   /* 소문 원장에 '에이전트 주장'으로 기록(rumor.js) */
     say1(c, 'sys', '에이전트 주장입니다. 확인된 사실이 아닙니다.'); return { ok: true }; }
   if (k === 'role') { c.flags.role = true;
     if (pl.ego > .5 || p.mpg < 24) { c.flags.roleOk = true; say1(c, 'them', '주전 역할이라면 이야기가 달라지죠. 그 부분은 선수에게 큰 의미가 있습니다. 다만 약속으로 남겨 두겠습니다.'); }
@@ -1958,6 +1959,141 @@ function aiProposalToUser() {
   return null;
 }
 if (false) module.exports = { aiTradeEval };
+
+'use strict';
+/* 소문·보도 원장 (통합개발프롬프트 E.4 · G.5 N13, 룰_트레이드FA FUN-D-03 기자 등급, 내러티브 RUMOR-01/02·TR-01 오보)
+   ─ 정보 구분: 공식 발표(G.tradeLog — 이 파일은 읽기만 한다) / 기자 취재 / 업계 소문 / 에이전트 주장.
+   ─ 근거: 소문은 실제 상태에서만 생긴다. ① AI 판매 후보(market.js sellCands) ② 그 선수에 대한 실제 최고 입찰(bestBid)과 차점 입찰
+           ③ 우리가 연 트레이드 협상을 상대 단장이 흘린 것 ④ 에이전트가 협상 중 한 말. 무작위로 사실을 지어내지 않는다.
+   ─ 오류도 근거가 있다: 정확도 낮은 기자는 실제 차점 입찰 구단을 행선지로 잘못 짚거나 진행 단계를 한 단계 부풀린다.
+   ─ 확인·정정·소멸·부인은 hist에 덧붙이기만 한다(이전 기록·시간축 보존). 소문은 거래·계약·기록을 만들지 않는다.
+   ─ 강한 소문(양측이 받아들일 입찰이 실제로 있음)은 AI 시장이 같은 평가로 다시 계산해 합법일 때만 체결될 수 있다(실제 거래는 market.js doBid·tradeLegal).
+   ─ 숨김: 기자의 실제 정확도 등급, 실제 행선지·입찰 내용(r.hid). 화면에는 보도 문장·출처 구분·공개된 적중 기록만.
+   ─ AI 구단은 소문을 읽지 않는다. 주 난수열(RNG.s) 미사용(hrand). market.js·trade_talk.js 다음에 로드. */
+
+const RM_REP = [   // 가상 기자·매체 (실존 인물·매체 아님). acc = 숨은 정확도(행선지·진행 단계를 맞힐 확률), w = 보도 빈도 가중
+  { id: 'R1', name: '에이든 로크', outlet: '코트사이드 인사이더', acc: .9, w: 1, tier: 'S' },
+  { id: 'R2', name: '마리솔 벤트', outlet: '하드우드 리포트', acc: .75, w: 1.3, tier: 'A' },
+  { id: 'R3', name: '제나 오카포', outlet: '베이스라인 데일리', acc: .7, w: 1.3, tier: 'A' },
+  { id: 'R4', name: '토미 리바스', outlet: '풀코트 프레스', acc: .5, w: 1.6, tier: 'B' },
+  { id: 'R5', name: '라일리 첸', outlet: '버저비터 블로그', acc: .3, w: 1.8, tier: 'C' },
+  { id: 'R6', name: '익명 계정 hoopsleak', outlet: 'SNS', acc: .15, w: 1.5, tier: 'D' }];
+const RM_SRC = { press: '기자 취재', street: '업계 소문', agent: '에이전트 주장' };
+const RM_ST = { open: '진행 중', confirmed: '확인', corrected: '정정', faded: '소멸', denied: '부인', unverified: '확인 불가' };
+const RM_STR = ['약', '중', '강'], RM_STR_TXT = { 약: '관심을 보이는 정도', 중: '구체적인 패키지를 논의 중', 강: '합의가 가까워졌다' };
+const RM_MAX = 300;
+
+function ensureRumor() { if (!G.rumors) G.rumors = []; if (G.rumorId == null) G.rumorId = G.rumors.reduce((a, r) => Math.max(a, r.id), 0); return G.rumors; }
+const rmRep = id => RM_REP.find(r => r.id === id);
+const rmDay = () => (G.S ? G.S.day : 0);
+function rmPickRep(...k) { const tot = RM_REP.reduce((a, r) => a + r.w, 0); let x = hrand('rmrep', ...k) * tot; for (const r of RM_REP) { x -= r.w; if (x <= 0) return r; } return RM_REP[RM_REP.length - 1]; }
+function rmAdd(o) {
+  const L = ensureRumor(); const r = Object.assign({ id: ++G.rumorId, y: G.year, day: rmDay(), d: dateStr(), st: 'open', hist: [], asked: null, hid: {} }, o);
+  r.hist.push({ d: r.d, st: r.st, txt: r.txt }); L.push(r);
+  while (L.length > RM_MAX) { const i = L.findIndex(z => z.st !== 'open'); L.splice(i >= 0 ? i : 0, 1); }
+  say(`[${RM_SRC[r.src]}] ${r.rep ? rmRep(r.rep).outlet + ' · ' : ''}${r.txt}`, 'rumor'); return r;
+}
+function rmSet(r, st, txt) { r.st = st; r.hist.push({ d: dateStr(), st, txt }); say(`[${RM_ST[st]}] ${txt}`, 'rumor'); }
+const rmOpenFor = pid => ensureRumor().find(r => r.pid === pid && r.st === 'open' && r.kind !== 'agent');
+
+// ── 생성: 정규시즌 6일차~트레이드 마감. 마감 10일 전부터 빈도 증가(룰_트레이드FA '데드라인 직전 루머 폭발') ──
+function rumorTick() {
+  if (!G || G.over || G.phase !== 'reg' || !G.S || typeof bestBid !== 'function') return; ensureRumor(); const day = G.S.day;
+  rmResolve();
+  if (G.flags.deadlinePassed || day < 6 || day >= DEADLINE_DAY) return;
+  rmLeakTick(day);
+  const pr = day >= DEADLINE_DAY - 10 ? .55 : .22; if (hrand('rm', G.year, day) >= pr) return;
+  const sellers = [...Array(30).keys()].filter(t => t !== G.user && teamMode(t) !== 'contend'); if (!sellers.length) return;
+  // 취재는 실제 논의가 있는 곳에 몰린다: 판매 후보 2~3명을 살펴 실제 입찰이 있는 선수를 먼저, 없으면 절반만 '시장에 내놓았다' 보도
+  const st0 = Math.floor(hrand('rms', G.year, day) * sellers.length); let s = null, X = null, bid = null;
+  for (let i = 0; i < Math.min(3, sellers.length) && !bid; i++) { const ss = sellers[(st0 + i * 7) % sellers.length], XX = sellCands(ss).find(p => !rmOpenFor(p.id)); if (!XX) continue; const bb = bestBid(ss, XX, [G.user]); if (!X || bb) { s = ss; X = XX; bid = bb; } }
+  if (!X || (!bid && (hrand('rmshop', G.year, day) < .5 || ensureRumor().some(r => r.pid === X.id && r.y === G.year)))) return;   // 입찰 없는 '시장에 내놓았다'는 한 시즌 한 번만
+  const bid2 = bid ? bestBid(s, X, [G.user, bid.b]) : null, rep = rmPickRep(G.year, day, X.id), right = hrand('rmacc', G.year, day, X.id) < rep.acc;
+  const real = !bid ? 0 : bid.sSurplus >= 0 ? 2 : 1;   // 실제 진행 단계: 0 판매 검토만, 1 입찰 있음(판매 팀 기준 미달), 2 양측이 받아들일 입찰
+  const said = right ? real : Math.min(2, real + 1);   // 부정확한 기자는 한 단계 부풀린다(오보 TR-01의 근거)
+  const b = !bid ? null : right ? bid.b : bid2 ? bid2.b : null;   // 행선지 오류는 실제 차점 입찰 구단에서만(없으면 '복수 구단'으로 흐림)
+  const until = day + 7 + Math.floor(hrand('rmu', G.year, X.id) * 8);   // 내러티브 RUMOR-02: 7~14일 뒤 현실화/소멸
+  const src = ['S', 'A', 'B'].includes(rep.tier) ? 'press' : 'street', str = RM_STR[said];
+  const txt = b != null ? `${rep.name}: ${teamName(b)}이(가) ${teamName(s)}의 ${X.name}에게 관심 — ${RM_STR_TXT[str]}.`
+    : said ? `${rep.name}: ${teamName(s)}의 ${X.name}을(를) 두고 복수 구단이 문의 중 — ${RM_STR_TXT[str]}.` : `${rep.name}: ${teamName(s)}, ${X.name}을(를) 트레이드 시장에 내놓은 것으로 알려짐.`;
+  const r = rmAdd({ kind: 'trade', src, rep: rep.id, pid: X.id, s, b, str, until, txt, hid: { b: bid ? bid.b : null, b2: bid2 ? bid2.b : null, real, right, srcN: right ? 2 : 1 } });
+  rmNotify(r, X);
+}
+// 우리가 연 협상을 상대 단장이 흘림: 정직성 낮은 단장, 우리가 내주려는 선수(실제 협상 내용)
+function rmLeakTick(day) {
+  for (const c of G.convs || []) { if (c.topic !== 'trade' || c.st === 'closed' || c.leaked || !c.deal || !c.deal.give.length) continue; const gm = G.people[c.who]; if (!gm || gm.honest >= .45) continue;
+    if (hrand('rmleak', c.id, day) >= .12) continue; c.leaked = true; const X = findPlayer(c.deal.give[0]); if (!X || X.team !== me() || rmOpenFor(X.id)) continue;
+    const rep = rmPickRep('leak', c.id, day), u = me();
+    const r = rmAdd({ kind: 'leak', src: ['S', 'A', 'B'].includes(rep.tier) ? 'press' : 'street', rep: rep.id, pid: X.id, s: u, b: c.team, str: '중', until: day + 10, conv: c.id,
+      txt: `${rep.name}: ${teamName(u)}이(가) ${X.name}을(를) 두고 ${teamName(c.team)}와 트레이드 논의 중이라는 이야기.`, hid: { b: c.team, real: 1, right: true, srcN: 2, leakBy: c.who } });
+    X.mood = clamp((X.mood || 60) - 3, 0, 100); remember('PL' + X.id, 'rumor', `트레이드 소문을 들음(${ABBR[c.team]})`);
+    addMsg({ from: '홍보팀', title: `[소문] ${X.name} 트레이드설 보도`, body: `${r.txt} 출처는 ${rmRep(rep.id).outlet}(${RM_SRC[r.src]})입니다. 협상 상대 쪽에서 흘러나온 것으로 보입니다. 선수도 기사를 봤습니다. (리그 → 소문·보도에서 확인 요청 가능)`, data: { pid: X.id } }); }
+}
+// 우리와 관련 있는 소문만 소식함에(나머지는 뉴스 허브·소문 원장): 우리가 협상 중인 선수
+function rmNotify(r, X) {
+  const mine = (G.convs || []).some(c => c.topic === 'trade' && c.st !== 'closed' && c.deal && c.deal.get.includes(X.id)); if (!mine) return;
+  addMsg({ from: '프런트 비서', title: `[소문] 협상 중인 ${X.name}에 다른 구단 관심 보도`, body: `${r.txt} 출처: ${rmRep(r.rep).outlet}(${RM_SRC[r.src]}). 확인되지 않은 보도입니다. (리그 → 소문·보도)`, data: { pid: X.id } });
+}
+
+// ── 판정: 공식 거래 원장과 대조해 확인/정정, 기한 경과 시 소멸, 마감 경과 시 정리 ──
+function rmResolve() {
+  const day = rmDay(), log = G.tradeLog || [];
+  for (const r of ensureRumor()) { if (r.st !== 'open' || r.kind === 'agent') continue; const X = findPlayer(r.pid); if (!X) { rmSet(r, 'faded', `${r.txt.split(':')[0]}발 소문 — 대상 선수 소식 없음.`); continue; }
+    const name = X.name;
+    if (X.team !== r.s) {   // 이적 → 공식 원장에서 해당 거래를 찾는다
+      const i = log.map((e, k) => [e, k]).reverse().find(([e]) => e.y === G.year && (e.a === r.s || e.b === r.s) && (e.give.includes(name) || e.get.includes(name)));
+      r.tl = i ? i[1] : null; const dst = X.team;
+      if (r.b == null) rmSet(r, 'confirmed', `${name} 이적 공식 발표(${teamName(dst)}) — 시장에 나왔다는 보도가 맞았다.`);
+      else if (dst === r.b) rmSet(r, 'confirmed', `${name} → ${teamName(dst)} 공식 발표. ${rmRep(r.rep).name}의 보도가 확인됐다.`);
+      else rmSet(r, 'corrected', `[정정] ${name}의 실제 행선지는 ${dst != null ? teamName(dst) : 'FA'}. ${rmRep(r.rep).name} 보도의 ${teamName(r.b)}이(가) 아니었다. (원 보도 ${r.d} 기록은 유지)`);
+      continue; }
+    if (G.flags.deadlinePassed || day >= DEADLINE_DAY) { rmSet(r, 'faded', `${name} 트레이드설 — 마감까지 성사되지 않음.`); continue; }
+    if (r.kind === 'leak') { const c = (G.convs || []).find(z => z.id === r.conv); if (c && c.st === 'closed' && day >= r.until) { rmSet(r, 'denied', `${teamName(r.s)} 측: "${name}에 대한 논의는 끝났다. 남는다."`); continue; } }
+    if (day >= r.until) { rmSet(r, r.kind === 'leak' ? 'denied' : 'faded', hpick([`${name} 트레이드설 사실무근 — 에이전트: "선수는 현 소속팀에 집중하고 있다."`, `${name} 관련 논의, 진전 없이 잦아듦.`, `${teamName(r.s)} 관계자: "${name} 건은 구체적인 대화가 없었다."`], r.id, 'fade')); continue; }
+    // 양측이 받아들일 입찰이 실제로 있었던 소문: AI 시장이 다시 계산해 여전히 성립하면 체결(하루 12%). 체결 구단은 그때의 최고 입찰
+    // 먼저 보도 시점에 실제로 논의하던 구단(hid.b)과의 거래를 다시 계산, 안 되면 그날의 최고 입찰
+    if (r.hid.real === 2 && r.kind === 'trade' && hrand('rmdo', r.id, day) < .12) { let bid = r.hid.b != null ? buildBid(r.hid.b, r.s, X) : null; if (!bid || bid.sSurplus < 0) bid = bestBid(r.s, X, [G.user]); if (bid && bid.sSurplus >= 0) doBid(bid, 'ai'); } }
+}
+
+// ── 에이전트 주장 기록(talk.js 연장 협상 '다른 팀 관심' 답변) — 확인 수단이 없으면 '확인 불가'로 남긴다 ──
+function rumorAgent(c, p, txt) {
+  ensureRumor(); const ag = G.people[c.who]; if (ensureRumor().some(r => r.kind === 'agent' && r.pid === p.id && r.y === G.year)) return;
+  const r = { id: ++G.rumorId, y: G.year, day: rmDay(), d: dateStr(), kind: 'agent', src: 'agent', rep: null, pid: p.id, s: p.team, b: null, str: null, st: 'unverified', txt: `${ag ? ag.name : '에이전트'}: "${txt}" (${p.name} 연장 협상 중)`, hist: [], asked: null, hid: {} };
+  r.hist.push({ d: r.d, st: r.st, txt: r.txt }); G.rumors.push(r);
+}
+
+// ── 사용자: 기자에게 확인 요청(소문 1건당 1회). 답은 기자가 실제로 가진 취재원 수와 우리 구단과의 관계(언론 지표)에 따른다 ──
+function rumorAsk(id) {
+  const r = ensureRumor().find(z => z.id === +id); if (!r || !r.rep) return { ok: false, msg: '확인할 기자가 없는 정보입니다.' }; if (r.asked) return { ok: false, msg: '이미 확인을 요청했습니다.' };
+  const rep = rmRep(r.rep), media = (G.metrics && G.metrics.media) || 50; let a;
+  if (rep.tier === 'D') a = '익명 계정이라 연락이 닿지 않습니다.';
+  else if (media < 35) a = `${rep.name}: "요즘 구단과 사이가 좋지 않아서요. 취재원 이야기는 못 드립니다."`;
+  else if (r.hid.srcN >= 2) a = `${rep.name}: "두 군데서 따로 확인했습니다. 구체적인 대화가 있었던 건 맞습니다."`;
+  else a = `${rep.name}: "한 군데서 들은 이야기입니다. 솔직히 장담은 못 합니다."`;
+  r.asked = { d: dateStr(), txt: a }; r.hist.push({ d: dateStr(), st: r.st, txt: '기자 답변: ' + a }); return { ok: true, msg: a };
+}
+// 기자별 공개 적중 기록(해결된 보도만 — 관측값)
+/* 판정 대상: 진행 중인 거래(관심·논의·합의 임박)를 보도한 건만. '시장에 내놓았다'는 보도가 거래 없이 잦아든 것은 틀린 보도로 세지 않는다 */
+function rmRecord(repId) { const L = ensureRumor().filter(r => r.rep === repId && ['confirmed', 'corrected', 'faded', 'denied'].includes(r.st) && (r.st === 'confirmed' || r.b != null || r.str !== '약'));
+  return { n: L.length, hit: L.filter(r => r.st === 'confirmed').length, open: ensureRumor().filter(r => r.rep === repId && r.st === 'open').length }; }
+
+// ── 화면: 리그 → 소문·보도 ──
+function rumorPage() {
+  const L = ensureRumor().slice().reverse(), chip = st => `<span class="tag ${st === 'confirmed' ? 'good' : st === 'corrected' ? 'warn' : st === 'open' ? 'gold' : 'muted'}">${RM_ST[st]}</span>`;
+  const row = r => { const X = findPlayer(r.pid), rep = r.rep && rmRep(r.rep), mine = X && X.team === me();
+    return `<tr><td class="dim small">${r.d.slice(2)}</td><td>${chip(r.st)}</td><td class="small">${RM_SRC[r.src]}${rep ? `<br><span class="dim">${rep.outlet}</span>` : ''}</td>
+      <td style="white-space:normal">${esc(r.hist[0].txt)}${r.hist.length > 1 ? `<div class="small mt-6">${r.hist.slice(1).map(h => `<div class="${h.st === 'corrected' ? 'warn' : h.st === 'confirmed' ? 'good' : 'muted'}">↳ ${h.d.slice(2)} ${esc(h.txt)}</div>`).join('')}</div>` : ''}</td>
+      <td class="small"><div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">${r.st === 'open' && rep && !r.asked ? `<button class="btn s" data-a="rmask" data-v="${r.id}">기자에게 확인</button>` : ''}${r.st === 'open' && X && !mine && X.team === r.s && r.s !== me() && G.phase === 'reg' && !G.flags.deadlinePassed ? `<button class="btn s" data-a="rmtalk" data-v="${r.id}">${ABBR[r.s]}에 직접 문의</button>` : ''}${X ? `<button class="btn s ghost" data-a="player" data-v="${X.id}">선수</button>` : ''}</div></td></tr>`; };
+  const reps = RM_REP.map(rep => { const k = rmRecord(rep.id); return `<tr><td>${rep.name}</td><td class="dim">${rep.outlet}</td><td class="r">${k.n ? `${k.hit}/${k.n}` : '기록 없음'}</td><td class="r dim">${k.open}</td></tr>`; }).join('');
+  return `<div class="grid g2 gtop"><div class="card" style="grid-column:1/-1"><h3>소문·보도 원장 <span class="r small muted">공식 거래 기록과 별개 · 확인·정정 이력은 지우지 않음</span></h3>
+    <div class="small muted mb-8">구분: <b>공식 발표</b>(거래 기록) · <b>기자 취재</b> · <b>업계 소문</b> · <b>에이전트 주장</b>. 보도는 기자가 실제로 들은 만큼만 맞습니다. 행선지가 틀리거나 진행 단계가 부풀려질 수 있습니다.</div>
+    ${L.length ? `<table><tr><th>날짜</th><th>상태</th><th>출처</th><th>내용 · 이후 경과</th><th></th></tr>${L.slice(0, 60).map(row).join('')}</table>` : '<div class="scrow empty">아직 소문이 없습니다. 시즌이 진행되면 트레이드 시장 소식이 들려옵니다.</div>'}</div>
+    <div class="card"><h3>기자 적중 기록 <span class="r small muted">거래 진행을 보도한 건 중 공식 확인</span></h3><table><tr><th>기자</th><th>매체</th><th class="r">적중/판정</th><th class="r">진행 중</th></tr>${reps}</table>
+    <div class="small muted mt-8">적중 기록은 지금까지 공개된 결과만으로 셉니다. 기자의 실제 정보력은 알 수 없습니다.</div></div></div>`;
+}
+// 선수 카드용: 이 선수에 대한 소문
+function rumorCard(p) { const L = ensureRumor().filter(r => r.pid === p.id).slice(-4).reverse(); if (!L.length) return '';
+  return `<div class="card mt-10"><h3>보도·소문 <span class="r small muted">확인되지 않은 정보 포함</span></h3>${L.map(r => `<div class="small"><span class="tag ${r.st === 'confirmed' ? 'good' : r.st === 'corrected' ? 'warn' : r.st === 'open' ? '' : 'muted'}">${RM_ST[r.st]}</span> ${r.d.slice(2)} · ${RM_SRC[r.src]} — ${esc(r.hist[r.hist.length - 1].txt)}</div>`).join('')}</div>`; }
 
 'use strict';
 /* 투웨이 계약 (룰_CBA재정 §66, 룰_시즌수상 플레이오프 자격)
@@ -5611,13 +5747,14 @@ function scoutClass() {
 
 // ── 리그 ──
 function pageLeague() {
-  const t = tab('league', G.phase === 'reg' ? 'stand' : 'hist'), tabs = [['stand', '순위'], ['sched', '일정·결과'], ['stats', '기록'], ['po', '플레이오프'], ['hist', '역대·어워드'], ['news', '뉴스 허브']]; let b = '';
+  const t = tab('league', G.phase === 'reg' ? 'stand' : 'hist'), tabs = [['stand', '순위'], ['sched', '일정·결과'], ['stats', '기록'], ['po', '플레이오프'], ['hist', '역대·어워드'], ['news', '뉴스 허브'], ['rumor', '소문·보도']]; let b = '';
   if (t === 'stand') b = G.S ? `<div class="grid g2">${['E', 'W'].map(c => `<div class="card"><h3>${c === 'E' ? '동부' : '서부'}</h3><table><tr><th></th><th>팀</th><th class="r">승-패</th><th class="r">승률</th><th class="r">전력</th></tr>${standings(c).map((tt, i) => `<tr class="clk ${tt === me() ? 'me' : ''} ${i === 7 ? 'cut' : ''}" data-a="team" data-v="${tt}"><td class="dim">${i + 1}</td><td>${logo(tt, 'sm')} ${TEAMS[tt][1]}</td><td class="r">${G.S.rec[tt][0]}-${G.S.rec[tt][1]}</td><td class="r muted">${(G.S.rec[tt][0] / Math.max(1, G.S.rec[tt][0] + G.S.rec[tt][1])).toFixed(3).slice(1)}</td><td class="r muted">${ratingEst(tt).toFixed(1)}</td></tr>`).join('')}</table></div>`).join('')}</div>` : '<div class="card muted">시즌이 시작되면 표시됩니다.</div>';
   else if (t === 'sched') b = `<div class="card"><h3>우리 경기 결과</h3>${G.userLog.length ? `<table>${G.userLog.slice().reverse().map(g => { const home = g.h === me(), opp = home ? g.a : g.h, mf = home ? g.ph : g.pa, of = home ? g.pa : g.ph; return `<tr class="clk" data-a="box" data-v="${g.day}"><td class="dim">${g.day + 1}</td><td class="${mf > of ? 'good' : 'bad'}"><b>${mf > of ? '승' : '패'}</b></td><td>${home ? 'vs' : '@'} ${teamName(opp)}</td><td class="r">${mf} : ${of}</td><td class="muted small">경기센터 ›</td></tr>`; }).join('')}</table>` : '<div class="scrow empty">경기가 없습니다.</div>'}</div>`;
   else if (t === 'stats') b = G.S ? statsHtml() : '<div class="card muted">시즌 기록이 없습니다.</div>';
   else if (t === 'po') b = G.po ? `<div class="card"><h3>${seasonLabel()} 플레이오프</h3>${G.po.series.map((s, i) => [s, i]).filter(([s]) => poShownOK(s.round)).map(([s, i]) => `<div class="clk" data-a="series" data-v="${i}" style="padding:5px 0;${[s.w, s.l, s.a, s.b].includes(me()) ? 'color:var(--gold)' : ''}">${G.po.rounds[s.round]} · ${s.c !== '-' ? (s.c === 'E' ? '동부' : '서부') + ' · ' : ''}${s.live ? `<b>${TEAMS[s.a][1]}</b> ${s.wa}-${s.wb} <b>${TEAMS[s.b][1]}</b> <span class="small gold">진행 중</span>` : `<b>${TEAMS[s.w][1]}</b> def. ${TEAMS[s.l][1]} ${s.x}-${s.y}`}${typeof poTags === 'function' ? poTags(s).map(z => ` <span class="tag">${z}</span>`).join('') : ''} <span class="muted small">시리즈 ›</span></div>`).join('') || '<div class="scrow empty">진행하면 공개됩니다.</div>'}</div>` : '<div class="card muted">플레이오프 전입니다.</div>';
   else if (t === 'hist') b = `<div class="grid g2"><div class="card"><h3>우리 시즌 기록</h3><table><tr><th>시즌</th><th class="r">성적</th><th>결과</th><th>구단주 반응</th></tr>${G.hist.map(h => `<tr><td>${h.label}${h.t != null && h.t !== me() ? ` <span class="muted small">(${ABBR[h.t]})</span>` : ''}</td><td class="r">${h.W}-${h.L}</td><td>${h.champ ? '🏆 우승' : h.po ? ['1라운드', '2라운드', '컨퍼런스 파이널', '파이널'][Math.min(3, h.round)] + ' 탈락' : '플레이오프 실패'}</td><td class="${h.dOwner >= 2 ? 'good' : h.dOwner <= -2 ? 'bad' : 'muted'}">${dWords(h.dOwner)}</td></tr>`).join('') || '<tr><td class="muted">기록이 없습니다.</td></tr>'}</table></div>
   <div class="card"><h3>역대 우승 · 어워드</h3>${G.champs.map(c => `<div>${c.y} <b>${TEAMS[c.t][1]}</b></div>`).join('') || '<div class="scrow empty">아직 없습니다.</div>'}${G.awardsLast ? '<h3 class="mt-14">직전 시즌 어워드</h3>' + Object.entries(G.awardsLast).map(([k, id]) => { const p = id && findPlayer(id); return p ? `<div>${k}: <b>${p.name}</b> <span class="dim">(${p.team != null ? ABBR[p.team] : 'FA'})</span></div>` : ''; }).join('') : ''}</div></div>`;
+  else if (t === 'rumor') b = typeof rumorPage === 'function' ? rumorPage() : '';
   else b = `<div class="card"><h3>뉴스 허브</h3><ul class="news">${G.news.slice(-80).reverse().map(n => `<li><span class="d">${n.d.slice(2)}</span><span class="${n.kind}">${esc(n.txt)}</span></li>`).join('')}</ul></div>`;
   return `<div class="sub">${tabs.map(([k, l]) => `<button class="${t === k ? 'on' : ''}" data-a="tab" data-v="league" data-s="${k}">${l}</button>`).join('')}</div>${b}`;
 }
@@ -5834,7 +5971,7 @@ function realInfo(p) {
   const r = p.real; const sch = p.sched ? p.sched.map((s, i) => `<span class="pill">${seasonLabel(G.year + i)} ${mon(s)}${(p.opt || []).some(o => o[0] === G.year + i) ? ' ' + p.opt.find(o => o[0] === G.year + i)[1] : ''}</span>`).join('') : '';
   if (!r) return `<div class="small muted mt-12">${p.flag.includes('gen') || G.mode === 'real' ? '엔진이 생성한 가상 선수입니다.' : ''}</div>`;
   const b = r.b || {}; const dr = r.dr && r.dr[0] ? `${r.dr[0]} ${r.dr[1]}라운드 ${r.dr[2] || '-'}순위` : '미지명';
-  return `<div class="grid g2 mt-12"><div><b class="small">실측 정보</b><div class="kv small"><span>포지션</span><b>${esc(r.pos2 || r.pos)}</b><span>신체</span><b>${r.ht ? r.ht + 'cm' : '-'} / ${r.wt ? r.wt + 'kg' : '-'}</b><span>국적</span><b>${esc(r.cty || '-')}</b><span>출신</span><b>${esc(r.col || '-')}</b><span>드래프트</span><b>${dr}</b><span>경력</span><b>${r.yos != null ? r.yos + '년' : '-'}${r.num ? ' · #' + esc(r.num) : ''}</b>${r.inj ? `<span>부상 메모</span><b class="bad">${esc(typeof r.inj === 'string' ? r.inj : JSON.stringify(r.inj))}</b>` : ''}</div>
+  return `<div class="grid g2 mt-12"><div><b class="small">실측 정보</b><div class="kv small"><span>포지션</span><b>${esc(r.pos2 || r.pos)}</b><span>신체</span><b>${r.ht ? r.ht + 'cm' : '-'} / ${r.wt ? r.wt + 'kg' : '-'}</b><span>국적</span><b>${esc(r.cty || '-')}</b><span>출신</span><b>${esc(r.col || '-')}</b><span>드래프트</span><b>${dr}</b><span>경력</span><b>${r.yos != null ? r.yos + '년' : '-'}${r.num ? ' · #' + esc(r.num) : ''}</b>${r.inj ? `<span>부상 메모</span><b class="bad">${typeof r.inj === 'string' ? esc(r.inj) : `${esc(r.inj.label || r.inj.part || '부상')}${r.inj.basis ? ' · ' + esc(r.inj.basis) : ''}${r.inj.updated ? ` <span class="dim small">(보고 ${esc(r.inj.updated)})</span>` : ''}${r.inj.note ? `<div class="small muted" style="font-weight:400">${esc(r.inj.note)}</div>` : ''}`}</b>` : ''}</div>
   ${sch && !p.tw ? `<div class="mt-8"><b class="small">${r.salEst ? '연봉표 (추정)' : '확정 연봉표'}</b><div>${sch}</div>${r.salEst ? `<div class="small dim">${esc(r.salEst)}</div>` : ''}</div>` : ''}</div>
   <div><b class="small">최근 기록 (B-Ref 2025~27 가중)</b><div class="kv small"><span>경기·출전</span><b>${r.g || '-'}경기 · ${r.mp || 0}분</b><span>득점/리바/어시</span><b>${b.pts ?? '-'} / ${b.trb ?? '-'} / ${b.ast ?? '-'}</b><span>TS% · 3P%</span><b>${b.ts ? (b.ts * 100).toFixed(1) : '-'} · ${b.fg3 ? (b.fg3 * 100).toFixed(1) : '-'}</b><span>USG · PER · BPM</span><b>${b.usg ?? '-'} · ${b.per ?? '-'} · ${b.bpm ?? '-'}</b></div>
   <div class="small muted mt-8">OVR 출처: <b>${SRC_KO[r.src] || r.src}</b>${r.src === 'stats' ? ` (표본 ${r.mp}분${r.ss ? ', ' + r.ss.join('·') + ' 시즌' : ''})` : ''}. 실제 능력과는 차이가 있을 수 있습니다.</div></div></div>`;
@@ -5854,7 +5991,7 @@ function playerModal(id) {
   const psn = p.ps && G.po && typeof poShownOK === 'function' ? (() => { const z = { g: 0, min: 0, pts: 0, reb: 0, ast: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0 }; p.ps.forEach((r, k) => { if (r && poShownOK(k)) for (const f in z) z[f] += r[f] || 0; }); if (!z.g) return ''; const f = v => (v / z.g).toFixed(1);
     return `<div class="small mt-6"><b>${G.phase === 'po' ? '이번' : '최근'} 플레이오프 (게임 내 기록)</b> ${z.g}경기 · ${f(z.min)}분 · ${f(z.pts)}점 ${f(z.reb)}리바 ${f(z.ast)}어시 · 야투 ${gcPct(z.fgm, z.fga)} · 3점 ${gcPct(z.tpm, z.tpa)} · 자유투 ${gcPct(z.ftm, z.fta)}</div>`; })() : '';
   return `<div class="modal wide">${head}<div class="grid g2 gtop">${eval_}${cont}</div>${ssn}${psn}<div class="mt-8">${rec}</div>
-  ${talkCard(p)}${typeof twInfo === 'function' ? twInfo(p) : ''}${p.draftRep ? `<div class="card mt-10"><h3>지명 당시 우리 평가 <span class="r">${p.draftRep.d} 기준</span></h3><div class="small">현재 기량 ${rng1(p.draftRep.est, p.draftRep.sdN)} · 상한 ${rng1(p.draftRep.ceil, p.draftRep.sdC)} · 보고서 ${p.draftRep.n}건 (${esc(p.draftRep.who.join(', ') || '공개 정보')})</div><div class="small dim">과거 관측입니다. 이후 성장·부상으로 지금과 다를 수 있습니다.</div></div>` : ''}${p.draftPress ? `<div class="small dim mt-10">지명 당시 언론 평가: ${p.draftPress.n}순위 · 공개 빅보드 ${p.draftPress.bb}위${p.draftPress.k ? ' · ' + PRESS_K[p.draftPress.k] : ''} (${p.draftPress.d} 기준 외부 여론)</div>` : ''}${realInfo(p)}
+  ${talkCard(p)}${typeof rumorCard === 'function' ? rumorCard(p) : ''}${typeof twInfo === 'function' ? twInfo(p) : ''}${p.draftRep ? `<div class="card mt-10"><h3>지명 당시 우리 평가 <span class="r">${p.draftRep.d} 기준</span></h3><div class="small">현재 기량 ${rng1(p.draftRep.est, p.draftRep.sdN)} · 상한 ${rng1(p.draftRep.ceil, p.draftRep.sdC)} · 보고서 ${p.draftRep.n}건 (${esc(p.draftRep.who.join(', ') || '공개 정보')})</div><div class="small dim">과거 관측입니다. 이후 성장·부상으로 지금과 다를 수 있습니다.</div></div>` : ''}${p.draftPress ? `<div class="small dim mt-10">지명 당시 언론 평가: ${p.draftPress.n}순위 · 공개 빅보드 ${p.draftPress.bb}위${p.draftPress.k ? ' · ' + PRESS_K[p.draftPress.k] : ''} (${p.draftPress.d} 기준 외부 여론)</div>` : ''}${realInfo(p)}
   <div class="row"><button class="btn" data-a="close">닫기</button></div></div>`;
 }
 /* 구단 카드: 공개 정보만(성적·페이롤·로스터 추정 OVR·보유 지명권 수). 재정 등급·예산·시설·AI 평가값은 비공개 */
@@ -6158,6 +6295,10 @@ document.addEventListener('click', async e => {
     case 'osopen': { const r = osOpen(+v); if (!r.ok) { toast(r.msg); break; } UI.modal = { t: 'os' }; autosaveDue = true; render(); break; }
     case 'osact': { const r = osAct(k); if (!r.ok) toast(r.msg); else if (r.msg) toast(r.msg); autosaveDue = true; render(); break; }
     case 'ostxt': { const el = document.querySelector('[data-tin=os]'); const r = osText(el ? el.value : ''); if (!r.ok) toast(r.msg); else if (r.msg) toast(r.msg); autosaveDue = true; render(); break; }
+    case 'rmask': { const r = rumorAsk(+v); toast(r.msg); autosaveDue = true; render(); break; }
+    case 'rmtalk': { const r = G.rumors.find(z => z.id === +v), X = r && findPlayer(r.pid); if (!X || X.team !== r.s) { toast('이미 상황이 바뀌었습니다.'); break; }
+      UI.page = 'trade'; UI.tradeTeam = r.s; UI.give = []; UI.gp = []; UI.tp = []; UI.get = [X.id]; const c = openTradeTalk(r.s, [], [X.id]); if (!c) { toast('지금은 트레이드 협상을 할 수 없습니다.'); render(); break; }
+      UI.tradeConv = c.id; UI.modal = { t: 'talk', cid: c.id, f: {} }; autosaveDue = true; render(); break; }
     case 'osclose': { if (G.osx && G.osx.done) G.osx = null; UI.modal = null; render(); break; }
     case 'stkclose': { if (G.stk && G.stk.done) G.stk = null; UI.modal = null; render(); break; }
     case 'cact': { const r = coachAct(UI.cconv, k); toast(r.msg); if (r.ok) UI.cconv = null; autosaveDue = true; render(); break; }

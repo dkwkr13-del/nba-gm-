@@ -86,7 +86,7 @@ th[data-sort]{cursor:pointer;user-select:none}th[data-sort]:hover{color:var(--tx
 /* 칩·태그·알약 */
 .chip{display:inline-block;padding:1px 7px;border-radius:9px;font-size:var(--fs-xs);font-weight:700;border:1px solid}
 .c-혜자{color:#46d68a;border-color:#2d7d52;background:#10301f}.c-적정{color:var(--tx2);border-color:var(--line)}.c-악성{color:var(--warn);border-color:#8a5d17;background:#34260d}.c-독약{color:#ff6b62;border-color:#8c2f2a;background:#3a1412}
-.tag{font-size:10px;padding:1px 6px;border-radius:5px;background:#3a2c0c;color:var(--gold);border:1px solid #6a5116}.tag.done{background:#10301f;color:#46d68a;border-color:#2d7d52}
+.tag{font-size:10px;padding:1px 6px;border-radius:5px;background:#3a2c0c;color:var(--gold);border:1px solid #6a5116}.tag.done{background:#10301f;color:#46d68a;border-color:#2d7d52}.tag.good{background:#10301f;color:#46d68a;border-color:#2d7d52}.tag.warn{background:#3a1d12;color:#ff9b6b;border-color:#7a3d22}.tag.muted{background:#1d222c;color:#9aa4b5;border-color:#363e4d}
 .pill{display:inline-block;background:#223;padding:2px var(--s2);border-radius:var(--s3);font-size:var(--fs-sm);margin:2px}
 /* 버튼 */
 .btn{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px var(--s3);transition:filter var(--t-fast),transform .06s}
@@ -106,7 +106,7 @@ th[data-sort]{cursor:pointer;user-select:none}th[data-sort]:hover{color:var(--tx
 .todo{list-style:none;margin:0;padding:0}.todo li{display:flex;gap:10px;padding:var(--s2) 0;border-bottom:1px solid var(--line2);align-items:flex-start}
 .todo .ck{width:18px;height:18px;border-radius:50%;border:2px solid var(--tx3);flex:none;margin-top:1px;text-align:center;font-size:var(--fs-xs);line-height:14px}.todo li.ok .ck{background:var(--green);border-color:var(--green);color:#fff}.todo b{display:block}.todo .btn{margin-left:auto}
 .news{list-style:none;margin:0;padding:0}.news li{padding:7px 0;border-bottom:1px solid var(--line2);font-size:var(--fs-md);display:flex;gap:var(--s2)}.news .d{color:var(--tx3);font-size:var(--fs-xs);min-width:58px}
-.news .hot{color:var(--gold)}.news .injury{color:#ff9b93}.news .trade{color:#7db1ff}.news .role{color:#7fe0b0}
+.news .hot{color:var(--gold)}.news .injury{color:#ff9b93}.news .trade{color:#7db1ff}.news .role{color:#7fe0b0}.news .rumor{color:#c9b6ff;font-style:italic}
 .scrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line2)}.scrow>div:first-child{flex:1}
 .scrow.empty{color:var(--tx3);font-size:var(--fs-md);justify-content:center;border:1px dashed #2a3744;border-radius:var(--r2);margin:6px 0;padding:var(--s3)}
 /* 모달·토스트 */

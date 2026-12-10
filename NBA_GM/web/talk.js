@@ -196,6 +196,7 @@ function extTurn(c, p, pl, act) {
     say1(c, 'them', ag.honest > .5 || hrand(c.id, 'pr') < .5 ? top[2] : '선수는 당연히 시장 가치를 인정받길 원하죠.'); return { ok: true }; }
   if (k === 'market') { c.flags.market = true; const real = p.est >= 77;
     say1(c, 'them', real ? '몇몇 팀이 시즌 뒤를 염두에 두고 문의해 왔습니다. 어느 팀인지는 말씀드릴 수 없고요.' : ag.honest > .6 ? '지금 단계에서 구체적인 관심을 밝힌 팀은 없습니다. 시즌이 끝나면 달라지겠죠.' : '관심 있는 팀은 늘 있습니다. 서두르지 않으면 기회를 놓치실 수도 있어요.', { claim: true });
+    if (typeof rumorAgent === 'function') rumorAgent(c, p, c.turns[c.turns.length - 1].txt);   /* 소문 원장에 '에이전트 주장'으로 기록(rumor.js) */
     say1(c, 'sys', '에이전트 주장입니다. 확인된 사실이 아닙니다.'); return { ok: true }; }
   if (k === 'role') { c.flags.role = true;
     if (pl.ego > .5 || p.mpg < 24) { c.flags.roleOk = true; say1(c, 'them', '주전 역할이라면 이야기가 달라지죠. 그 부분은 선수에게 큰 의미가 있습니다. 다만 약속으로 남겨 두겠습니다.'); }

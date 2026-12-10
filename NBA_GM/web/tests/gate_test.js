@@ -129,17 +129,21 @@ const A = async () => {
       input: `협상을 연 채 12일 진행(만료가 나올 때까지 상대 팀 교체: ${seen.join(', ')}) / ${ABBR[t8]} 협상 중 대상 선수가 ${ABBR[dst]}로 이동`, expect: '무응답 → 만료(expired)·기억 기록, 그사이 다른 구단이 먼저 합의하면 lost, 대상 이동 → 협상 무효(void). 경쟁 입찰 패배는 market_test M4로 검증',
       actual: `${c7.result} (${c7.summary}) · 시도 ${seen.join(', ')} · ${c8.result} · 만료 기억 ${memOf(c7.who, 'trade_expired').length}건`, pass: c7.result === 'expired' && c8.result === 'void' && memOf(c7.who, 'trade_expired').length >= 1 }); });
 
-  // N13 보도와 사실
-  tr('N13', '보도와 사실', {}, () => { reset(); const ex = extCand(); const log0 = JSON.stringify(G.tradeLog || []), news0 = G.news.length;
-    const c = openTalk(mkExt(ex)); talkAct(c.id, { k: 'market' });
-    const cl = c.turns.find(t => t.claim), sys = c.turns.some(t => t.who === 'sys' && /에이전트 주장/.test(t.txt));
-    let gmClaim = null; for (const t of others()) { const pp = pair(t, false); if (!pp) continue; const g = openTradeTalk(t, [pp[0]], [pp[1]]); talkAct(g.id, { k: 'avail' }); const x = g.turns.find(z => z.claim); talkAct(g.id, { k: 'end' }); if (x) { gmClaim = x.txt; break; } }
-    UI.modal = { t: 'talk', cid: c.id, f: {} }; const md = talkModal(); UI.modal = null;
-    rec('N13', '보도와 사실', { init: INIT, know: '에이전트·상대 단장의 시장 주장은 검증되지 않은 정보. 공식 원장(tradeLog)은 체결만 기록',
-      input: `${ex.name} 연장 협상에서 '다른 팀 관심' 질문 / 상대 단장에게 '그 선수를 내줄 생각이 있나?'`,
-      expect: "주장은 '주장' 표시·확인 안 됨 안내, 공식 거래 기록 불변. 소문 원장·정정·확인 흐름은 요구 범위",
-      actual: `에이전트 주장 표시 ${!!cl}·안내 ${sys}·화면 '· 주장' ${/· 주장/.test(md)}, 단장 주장 ${gmClaim ? '표시됨' : '이번 표본 없음'}, 거래 기록 불변 ${JSON.stringify(G.tradeLog || []) === log0}. 소문·정정·확인 원장(E.4)은 미구현`,
-      status: cl && sys && /· 주장/.test(md) && JSON.stringify(G.tradeLog || []) === log0 ? 'PARTIAL' : 'FAIL' }); });
+  // N13 보도와 사실 (rumor.js 소문·보도 원장)
+  tr('N13', '보도와 사실', {}, () => { reset(); const ex = extCand(); const log0 = JSON.stringify(G.tradeLog || []);
+    const c = openTalk(mkExt(ex)); talkAct(c.id, { k: 'market' }); const cl = c.turns.find(t => t.claim), sys = c.turns.some(t => t.who === 'sys' && /에이전트 주장/.test(t.txt));
+    const ag = (G.rumors || []).find(r => r.kind === 'agent' && r.pid === ex.id); UI.modal = { t: 'talk', cid: c.id, f: {} }; const md = talkModal(); UI.modal = null; closeConv(c, 'ended', 'gate');
+    const agOk = cl && sys && /· 주장/.test(md) && ag && ag.st === 'unverified' && JSON.stringify(G.tradeLog || []) === log0;
+    G.easy = true; while (G.phase === 'reg' && G.S.day < 60) stepOne(); G.easy = false; const L = G.rumors.filter(r => r.kind === 'trade'), log = G.tradeLog || [];
+    const grounded = L.every(r => (r.b == null || r.b === r.hid.b || r.b === r.hid.b2) && RM_STR.indexOf(r.str) <= r.hid.real + 1);
+    const conf = L.filter(r => r.st === 'confirmed'), corr = L.filter(r => r.st === 'corrected'), linked = conf.every(r => r.tl == null || log[r.tl].give.concat(log[r.tl].get).includes(findPlayer(r.pid).name));
+    const hist = G.rumors.every(r => r.hist[0].txt === r.txt) && L.filter(r => r.st !== 'open').every(r => r.hist.length >= 2), notOfficial = !log.some(e => e.tag === 'rumor');
+    const tl0 = JSON.stringify(log), open = L.find(r => r.st === 'open'); if (open) { open.st = 'confirmed'; } const unchanged = JSON.stringify(G.tradeLog || []) === tl0; if (open) open.st = 'open';
+    rec('N13', '보도와 사실', { init: INIT, know: '공식 발표 = 거래 기록(tradeLog). 기자는 자기 취재원만큼 안다(숨은 정확도). 에이전트는 수요를 과장할 수 있다. AI 구단은 소문을 읽지 않는다',
+      input: `${ex.name} 연장 협상에서 '다른 팀 관심' 질문 / 정규시즌 60일차까지 진행해 생긴 소문 전수 검사 / 소문 상태를 바꿔 봄`,
+      expect: "에이전트 말은 '에이전트 주장·확인 불가'로 기록, 기자 보도의 행선지 오류는 실제 차점 입찰에서만·과장은 한 단계까지, 확인은 실제 거래 기록에 연결, 정정·소멸 시 최초 보도와 시간축 보존, 소문은 거래 기록을 만들거나 바꾸지 않음",
+      actual: `에이전트 주장 기록 ${agOk}, 소문 ${L.length}건(확인 ${conf.length}·정정 ${corr.length}·소멸/부인 ${L.filter(r => ['faded', 'denied'].includes(r.st)).length}), 근거 ${grounded}, 거래 기록 연결 ${linked}, 이력 보존 ${hist}, 공식 기록 분리 ${notOfficial && unchanged}`,
+      pass: agOk && L.length >= 5 && grounded && linked && hist && notOfficial && unchanged && conf.length + corr.length >= 1 }); });
 
   // N14 저장·재개 (실제 세이브 경로 packSave/unpackSave)
   let p14 = null; try { reset(); p14 = (async () => {
@@ -284,24 +288,25 @@ const B = async () => {
 // ── 블록 C: 정보 접근권한 (seed 4242) — N11: 숨은 값을 바꿔도 화면이 같아야 한다 ──
 const C = async () => {
   const SEED = 4242; window.__seed = SEED; const rec = window.__rec, tr = window.__try;
-  previewLeague(SEED, 'real'); startGame(4, SEED); UI.started = true; G.easy = false; let n = 0; while (G.phase !== 'reg' && n++ < 60) stepOne(); for (let i = 0; i < 6; i++) stepOne();
+  previewLeague(SEED, 'real'); startGame(4, SEED); UI.started = true; G.easy = true; let n = 0; while (G.phase !== 'reg' && n++ < 60) stepOne(); while (G.S.day < 30) stepOne(); G.easy = false;
   tr('N11', '정보 접근권한', {}, () => {
     const pages = ['home', 'inbox', 'roster', 'ops', 'trade', 'market', 'scout', 'league', 'finance', 'owner', 'system', 'staff'];
     const ids = G.teams[me()].slice(0, 5).map(p => p.id).concat(G.teams[(me() + 1) % 30].slice(0, 4).map(p => p.id)), pr = G.scout.slice(0, 4).map(p => p.id);
     const t = (me() + 1) % 30, pp = G.teams[t].filter(p => !isCore(t, p))[0], q = G.teams[me()].find(x => Math.abs(x.sal - pp.sal) < pp.sal * .4 + 1) || G.teams[me()][0]; const c = openTradeTalk(t, [q.id], [pp.id]); talkAct(c.id, { k: 'offer' });
     const render = () => { const o = {}; for (const k of pages) { UI.page = k; try { o[k] = window['page' + k[0].toUpperCase() + k.slice(1)](); } catch (e) { o[k] = 'ERR ' + e.message; } }
-      for (const id of ids) o['p' + id] = playerModal(id); for (const id of pr) o['s' + id] = prospectModal(id); o.tm = teamModal(t); o.tm2 = teamModal(me()); UI.modal = { t: 'talk', cid: c.id, f: {} }; o.talk = talkModal(); UI.modal = null; return o; };
+      for (const id of ids) o['p' + id] = playerModal(id); for (const id of pr) o['s' + id] = prospectModal(id); o.tm = teamModal(t); o.tm2 = teamModal(me()); o.rumor = rumorPage(); UI.modal = { t: 'talk', cid: c.id, f: {} }; o.talk = talkModal(); UI.modal = null; return o; };
     render(); const A0 = render();
     for (const k in G.teams) for (const p of G.teams[k]) { p.ovr += 7; p.peak += 9; p.latent = (p.latent || 0) + .05; } for (const p of G.scout) { p.ovr += 7; p.peak += 9; p.tc += 9; p.latent = .09; }
     const walk = o => { if (!o || typeof o !== 'object') return; if (Array.isArray(o)) return o.forEach(walk); if (typeof o.q === 'number') o.q = Math.min(1, o.q + .3); for (const k in o) if (o[k] && typeof o[k] === 'object') walk(o[k]); }; walk(G.staff);
     for (const id in G.people) { const x = G.people[id]; for (const k of ['ego', 'patience', 'loyalty', 'security', 'winning', 'hard', 'honest']) if (typeof x[k] === 'number') x[k] = 1 - x[k]; x.trust = (x.trust || 0) + 3; x.tension = (x.tension || 0) + 2; }
     for (const cv of G.convs) if (cv.hid) for (const k in cv.hid) if (typeof cv.hid[k] === 'number') cv.hid[k] *= 1.3;
-    const B1 = render(), diff = Object.keys(A0).filter(k => A0[k] !== B1[k]);
+    for (const r of G.rumors || []) r.hid = { b: 0, b2: 1, real: 2, right: !r.hid.right, srcN: 1 }; RM_REP.forEach(z => { z.acc0 = z.acc; z.acc = 1 - z.acc; });
+    const B1 = render(), diff = Object.keys(A0).filter(k => A0[k] !== B1[k]); RM_REP.forEach(z => { z.acc = z.acc0; });
     const re = /acceptance|수락 확률|aiVal|내부 가치|숨은 값|trueOvr|잠재력 곡선|실제 OVR|실제 잠재|\bpeak\b|latent|\bhid\b|trust|tension/;
     const words = Object.keys(B1).filter(k => re.test(B1[k].replace(/<[^>]+>/g, ' ')));
     rec('N11', '정보 접근권한', { init: `seed ${SEED}·${teamName(4)}·정규시즌 ${G.S.day}일차, 트레이드 협상 1건 진행 중`,
-      know: '사용자: 추정 OVR·스카우트 보고·말/태도. 숨김: 실제 OVR·미래 정점·천장·숨은 USG·직원 역량·인물 성격·신뢰·대화 숨은 조건',
-      input: `화면 ${pages.length}개+선수 카드 ${ids.length}+유망주 카드 ${pr.length}+구단 카드 2+협상창 렌더 → 숨은 값 전부 변경(실제 OVR +7·정점 +9·천장 +9·숨은 USG·직원 역량 +0.3·성격 반전·신뢰 +3·대화 숨은 조건 ×1.3) → 다시 렌더`,
+      know: '사용자: 추정 OVR·스카우트 보고·말/태도. 숨김: 실제 OVR·미래 정점·천장·숨은 USG·직원 역량·인물 성격·신뢰·대화 숨은 조건·기자 정확도·소문의 실제 입찰',
+      input: `화면 ${pages.length}개+선수 카드 ${ids.length}+유망주 카드 ${pr.length}+구단 카드 2+협상창+소문 원장 렌더 → 숨은 값 전부 변경(실제 OVR +7·정점 +9·천장 +9·숨은 USG·직원 역량 +0.3·성격 반전·신뢰 +3·대화 숨은 조건 ×1.3·기자 정확도 반전·소문의 실제 입찰 변경) → 다시 렌더`,
       expect: '렌더 결과가 한 글자도 달라지지 않음(숨은 값이 일반 화면에 나오지 않음), 금지 용어 없음. 감독 입지는 말로만(블록 밖에서 staff_test)',
       actual: diff.length ? '달라진 화면: ' + diff.join(', ') : `${Object.keys(A0).length}개 렌더 모두 동일, 금지 용어 ${words.length ? words.join(',') : '없음'}`, pass: !diff.length && !words.length }); });
   return window.__out;
