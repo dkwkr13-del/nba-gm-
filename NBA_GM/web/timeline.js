@@ -83,3 +83,33 @@ function tlAfterRender() {   /* 좁은 화면: 가로로 스크롤되는 타임�
   const now = sc.querySelector('.tl-c.now'); if (!now) return;
   sc.scrollLeft = Math.max(0, now.offsetLeft - sc.clientWidth * .6);
 }
+/* 월 단위 일정 달력 — 리그 '일정·결과' 탭. 우리 경기가 있는 날짜만 칸에 표시한다(게임 내 경기일은 2~3일 간격이라 달력 날짜는 dayDate 환산 값).
+   읽기 전용. 필터(UI.cal, 세이브 아님): 상대 구단 / 전국 중계 / 백투백 / 홈 / 원정 — 맞지 않는 경기는 흐리게. */
+const CAL_WD = ['일', '월', '화', '수', '목', '금', '토'], CAL_F = [['tv', '전국 중계'], ['b2b', '백투백'], ['home', '홈'], ['away', '원정']];
+function calendarCard() {
+  const S = G.S, u = G.user; if (u == null || !S || !S.sched || (G.phase !== 'reg' && G.phase !== 'po')) return '';
+  const cal = UI.cal = UI.cal || { opp: '', f: '' }, Y0 = 2026 + G.year, day = Math.min(TL_N, S.day), R = S.tlR || '', log = {};
+  for (const g of G.userLog) log[g.day] = g;
+  const months = new Map(), info = [];
+  for (let d = 0; d < TL_N; d++) {
+    const [y, m, dd] = dayDate(Y0, d), g = rlGame(S, u, d); if (!g) continue; const isH = g[0] === u, opp = isH ? g[1] : g[0], b = rlB2B(S, u, d), tv = rlTVof(S, u, d);
+    const hit = (!cal.opp || +cal.opp === opp) && (!cal.f || (cal.f === 'tv' && tv) || (cal.f === 'b2b' && b) || (cal.f === 'home' && isH) || (cal.f === 'away' && !isH));
+    const o = { d, y, m, dd, isH, opp, b, tv, hit, past: d < day, ch: d < day ? R[d] : '' }; info.push(o); const k = y * 100 + m; if (!months.has(k)) months.set(k, { y, m, by: {} }); months.get(k).by[dd] = o;
+  }
+  const matched = info.filter(o => o.hit), left = matched.filter(o => !o.past).length, filt = !!(cal.opp || cal.f);
+  const grid = [...months.values()].map(M => {
+    const first = new Date(Date.UTC(M.y, M.m - 1, 1)).getUTCDay(), n = new Date(Date.UTC(M.y, M.m, 0)).getUTCDate();
+    let cells = CAL_WD.map(w => `<i class="cl-h">${w}</i>`).join('') + '<i class="cl-e"></i>'.repeat(first);
+    for (let dd = 1; dd <= n; dd++) {
+      const o = M.by[dd]; if (!o) { cells += `<i class="cl-d"><s>${dd}</s></i>`; continue; }
+      const res = o.past ? (o.ch === 'W' ? 'w' : o.ch === 'L' ? 'l' : 'n') : o.isH ? 'fh' : 'fa', lg = log[o.d], sc = lg ? `${o.isH ? lg.ph : lg.pa}:${o.isH ? lg.pa : lg.ph}` : '';
+      const tip = `${o.d + 1}경기 · ${M.m}월 ${dd}일 · ${o.isH ? 'vs' : '@'} ${teamName(o.opp)}${o.b ? ' · 백투백' : ''}${o.tv ? ' · 전국 중계' : ''}${o.past ? (o.ch === 'W' ? ` · 승 ${sc}` : o.ch === 'L' ? ` · 패 ${sc}` : ' · 기록 없음') : ''}${o.d === DEADLINE_DAY ? ' · 트레이드 마감 무렵' : ''}${o.d === ALLSTAR_DAY ? ' · 올스타 휴식 무렵' : ''}`;
+      cells += `<i class="cl-d cl-g ${res}${o.hit ? '' : ' off'}${o.d === day && G.phase === 'reg' ? ' now' : ''}${lg ? ' clk' : ''}" title="${esc(tip)}"${lg ? ` data-a="box" data-v="${o.d}" role="button" aria-label="${esc(tip)} — 경기센터 열기"` : ''}><s>${dd}</s><b>${o.isH ? '' : '@'}${ABBR[o.opp]}</b>${o.past && sc ? `<em>${sc}</em>` : ''}<u>${o.b ? '<span class="cl-b2b"></span>' : ''}${o.tv ? '<span class="cl-tv"></span>' : ''}${o.d === DEADLINE_DAY ? '<span class="cl-dl"></span>' : ''}${o.d === ALLSTAR_DAY ? '<span class="cl-as"></span>' : ''}</u></i>`;
+    }
+    return `<div class="cl-m"><div class="cl-t">${M.y}년 ${M.m}월</div><div class="cl-grid">${cells}</div></div>`;
+  }).join('');
+  const opts = `<option value="">상대 구단 전체</option>` + Array.from({ length: 30 }, (_, t) => t).filter(t => t !== u).sort((a, b) => teamName(a).localeCompare(teamName(b), 'ko')).map(t => `<option value="${t}" ${String(cal.opp) === String(t) ? 'selected' : ''}>${teamName(t)}</option>`).join('');
+  const bar = `<div class="cl-bar"><select data-a="calopp" aria-label="상대 구단 필터">${opts}</select>${CAL_F.map(([k, l]) => btn(l, 'calf', { s: 1, v: k, p: cal.f === k })).join(' ')}${filt ? btn('필터 해제', 'calf', { s: 1, g: 1, v: '' }) : ''}<span class="small muted">${filt ? `조건에 맞는 경기 ${matched.length}경기 · 남은 ${left}경기` : `82경기 · 남은 ${info.filter(o => !o.past).length}경기`}</span></div>`;
+  return `<div class="card span-all cal"><h3>일정 달력 <span class="r small muted">우리 경기가 있는 날만 표시 · 지난 경기 칸을 누르면 경기센터</span></h3>${bar}<div class="cl-wrap">${grid}</div>
+    <div class="small dim mt-8"><i class="tl-k w"></i>승 <i class="tl-k l"></i>패 <i class="tl-k fh"></i>홈 <i class="tl-k fa"></i>원정 <span class="cl-b2b lg"></span>백투백 <span class="cl-tv lg"></span>전국 중계 <span class="cl-dl lg"></span>트레이드 마감 <span class="cl-as lg"></span>올스타 · 달력 날짜는 게임 내 경기일을 환산한 값이며 실제 NBA 일정이 아닙니다.</div></div>`;
+}

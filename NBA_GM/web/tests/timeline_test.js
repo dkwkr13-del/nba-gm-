@@ -58,6 +58,27 @@ const { chromium } = require('playwright'); const path = require('path');
     // T12 시즌 끝까지: 82칸 모두 기록, 남은 경기 칩 없음
     { reset(); while (G.S.day < 82 && G.phase === 'reg') stepOne(); const S = G.S; card(); const t = document.querySelector('.tl') ? document.querySelector('.tl').innerText : '';
       ok('T12', S.tlR.length === 82 && !/남은 \d+경기/.test(t) && /정규시즌 종료/.test(t), `종료 시 ${S.tlR.length}칸`); }
+    // T14 달력: 우리 경기 82개가 날짜 칸에 하나씩, 달 수는 경기 날짜 범위와 일치, 날짜는 dayDate와 같다
+    const cal = () => { UI.page = 'league'; UI.tab = UI.tab || {}; UI.tab.league = 'sched'; render(); return document.querySelector('.cal'); };
+    { reset(); UI.cal = null; const c = cal(), S = G.S, g = [...c.querySelectorAll('.cl-g')], ms = new Set(); for (let d = 0; d < 82; d++) { const [y, m] = dayDate(2026 + G.year, d); ms.add(y * 100 + m); }
+      const t0 = g[0].title, [, m0, d0] = dayDate(2026 + G.year, 0);
+      ok('T14', g.length === 82 && c.querySelectorAll('.cl-m').length === ms.size && t0.includes(`${m0}월 ${d0}일`), `경기 칸 ${g.length}, 달 ${c.querySelectorAll('.cl-m').length}`); }
+    // T15 달력 표지 개수 = 일정 계산 (백투백·중계·마감·올스타 각각)
+    { reset(); const c = cal(), S = G.S; let b2b = 0, tv = 0; for (let d = 0; d < 82; d++) { if (rlB2B(S, u, d)) b2b++; if (rlTVof(S, u, d)) tv++; }
+      ok('T15', c.querySelectorAll('.cl-g .cl-b2b').length === b2b && c.querySelectorAll('.cl-g .cl-tv').length === tv && c.querySelectorAll('.cl-g .cl-dl').length === 1 && c.querySelectorAll('.cl-g .cl-as').length === 1, `백투백 ${b2b} 중계 ${tv}`); }
+    // T16 지난 칸 승패 수 = 순위표 기록, 오늘 칸 1개
+    { reset(); const c = cal(), S = G.S; ok('T16', c.querySelectorAll('.cl-g.w').length === S.rec[u][0] && c.querySelectorAll('.cl-g.l').length === S.rec[u][1] && c.querySelectorAll('.cl-g.now').length === 1, `승 ${c.querySelectorAll('.cl-g.w').length} 패 ${c.querySelectorAll('.cl-g.l').length}`); }
+    // T17 필터: 전국 중계 / 백투백 / 홈 / 원정 / 상대 구단 — 맞는 칸만 선명, 개수 일치, 해제하면 복귀
+    { reset(); UI.cal = null; const S = G.S, cnt = f => { UI.cal = { opp: '', f }; const c = cal(); return c.querySelectorAll('.cl-g:not(.off)').length; };
+      let tv = 0, b2b = 0, hm = 0; for (let d = 0; d < 82; d++) { if (rlTVof(S, u, d)) tv++; if (rlB2B(S, u, d)) b2b++; if (rlGame(S, u, d)[0] === u) hm++; }
+      const opp = rlGame(S, u, 0)[0] === u ? rlGame(S, u, 0)[1] : rlGame(S, u, 0)[0]; let oc = 0; for (let d = 0; d < 82; d++) { const g = rlGame(S, u, d); if (g[0] === opp || g[1] === opp) oc++; }
+      UI.cal = { opp: String(opp), f: '' }; const c2 = cal(), on = c2.querySelectorAll('.cl-g:not(.off)').length;
+      ok('T17', cnt('tv') === tv && cnt('b2b') === b2b && cnt('home') === hm && cnt('away') === 82 - hm && on === oc && cnt('') === 82, `중계 ${tv} 백투백 ${b2b} 홈 ${hm} / 상대 ${teamName(opp)} ${oc}경기`); }
+    // T18 필터 버튼·셀렉트 클릭 동작
+    { reset(); UI.cal = null; cal(); document.querySelector('.cal [data-a="calf"][data-v="tv"]').click(); await new Promise(r => setTimeout(r, 20)); const a1 = UI.cal.f === 'tv'; document.querySelector('.cal [data-a="calf"][data-v="tv"]').click(); await new Promise(r => setTimeout(r, 20)); const a2 = UI.cal.f === '';
+      const sel = document.querySelector('.cal select[data-a="calopp"]'); sel.value = sel.options[2].value; sel.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 20)); ok('T18', a1 && a2 && UI.cal.opp === sel.options[2].value, '버튼 토글·상대 선택'); UI.cal = null; }
+    // T19 달력 지난 칸 클릭 → 경기센터, 읽기 전용
+    { reset(); UI.cal = null; const c = cal(), a = JSON.stringify(G), r = RNG.s; for (let i = 0; i < 3; i++) cal(); const same = JSON.stringify(G) === a && RNG.s === r; document.querySelector('.cal .cl-g.clk').click(); await new Promise(r2 => setTimeout(r2, 40)); ok('T19', same && UI.modal && UI.modal.t === 'box', `읽기 전용 ${same}, 칸 클릭 → 경기센터`); UI.modal = null; }
     return out;
   });
   // T13 360px 폭: 페이지 가로 넘침 없음(타임라인은 카드 안에서만 가로 스크롤)
@@ -66,6 +87,8 @@ const { chromium } = require('playwright'); const path = require('path');
   const M = await m.evaluate(async () => { previewLeague(4242, 'real'); startGame(4, 4242); UI.started = true; G.easy = true; let n = 0; while (G.phase !== 'reg' && n++ < 60) stepOne(); G.easy = false; while (G.S.day < 20) stepOne(); UI.page = 'home'; render();
     const el = document.querySelector('.tl'); return { has: !!el, over: document.documentElement.scrollWidth - document.documentElement.clientWidth, cardOver: el ? el.scrollWidth - el.clientWidth : -1 }; });
   R.push(['T13', M.has && M.over <= 1, `360px 페이지 가로 넘침 ${M.over}px`]);
+  const M2 = await m.evaluate(() => { UI.page = 'league'; UI.tab = UI.tab || {}; UI.tab.league = 'sched'; render(); return { has: !!document.querySelector('.cal'), over: document.documentElement.scrollWidth - document.documentElement.clientWidth }; });
+  R.push(['T20', M2.has && M2.over <= 1, `360px 일정 탭 가로 넘침 ${M2.over}px`]);
   let pass = 0; for (const [id, c, n] of R) { console.log(`${c ? 'PASS' : 'FAIL'} ${id} ${n}`); if (c) pass++; }
   console.log(`${pass}/${R.length} PASS, 페이지 오류 ${errs.length}`); if (errs.length) console.log(errs.slice(0, 5).join('\n'));
   await b.close(); process.exit(pass === R.length && !errs.length ? 0 : 1);
