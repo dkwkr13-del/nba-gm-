@@ -6,8 +6,10 @@ const { chromium } = require('playwright'); const path = require('path');
   await pg.goto('file://' + path.resolve(__dirname, '../nba_gm.html'));
   const R = await pg.evaluate(async () => {
     const out = [], ok = (id, c, n) => out.push([id, !!c, n || '']); localStorage.clear();
-    previewLeague(7, 'real'); startGame(4, 7); G.easy = true; const u = me(); let n = 0;
-    while (G.phase !== 'po' && n++ < 1400) stepOne();
+    for (const t0 of [4, 9, 13, 20, 23, 1, 2]) {   // 우리 팀이 플레이오프에 나가는 출발 상태(엔진이 바뀌면 진출 팀도 바뀐다)
+      localStorage.clear(); previewLeague(7, 'real'); startGame(t0, 7); G.easy = true; let n = 0; while (G.phase !== 'po' && n++ < 1400) stepOne();
+      if (G.po.seeds.E.includes(me()) || G.po.seeds.W.includes(me())) break; }
+    const u = me();
     const snap = JSON.stringify(G), rs = RNG.s; const fresh = () => { G = JSON.parse(snap); RNG.s = rs; G.easy = true; UI.modal = null; };
     const sig = () => JSON.stringify(G.po.series.map(z => [z.round, z.w, z.l, z.x, z.y, z.games.map(g => g.slice(0, 3))]));
     // P1 경기별 진행: 시작 땐 대진만, 진행할 때마다 시리즈마다 1경기. 결과는 진행 시점의 주 난수 상태와 무관하고 주 난수 위치를 바꾸지 않는다

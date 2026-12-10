@@ -63,10 +63,12 @@ const { chromium } = require('playwright'); const path = require('path');
     { const g2 = JSON.parse(JSON.stringify(G)), v = validateSave(g2), L = g2.userLog[g2.userLog.length - 1];
       ok('G10', !v.length && L.q && L.q.h.length === 4 && L.bh[0].fga != null && L.th && L.th.off, `검증 오류 ${v.length} · 쿼터·슈팅·전술 보존`); }
     // ── 플레이오프 경기센터 ──
-    // G11 플레이오프 박스를 끄고 돌려도 시리즈 결과·경기 점수·난수 위치가 같다
-    { const keep = [poGameBox]; toPO(); const A = JSON.stringify(G.po.series.map(z => [z.w, z.x, z.y, z.games.map(g => g.slice(0, 3))])) + '|' + RNG.s;
-      poGameBox = undefined; toPO(); const B = JSON.stringify(G.po.series.map(z => [z.w, z.x, z.y, z.games.map(g => g.slice(0, 3))])) + '|' + RNG.s; [poGameBox] = keep;
-      ok('G11', A === B, `시리즈 ${G.po.series.length}개 결과·점수·난수 위치 동일 ${A === B}`); }
+    // G11 플레이오프는 같은 상태에서 다시 돌려도 결과·경기 점수가 같고, 주 난수 위치를 바꾸지 않는다
+    //     (박스 출전 분이 피로(fatigue.js)로 다음 경기에 이어지므로 박스는 이제 시뮬레이션의 일부 — 끄고 비교하지 않는다)
+    { toPO(); const A = JSON.stringify(G.po.series.map(z => [z.w, z.x, z.y, z.games.map(g => g.slice(0, 3))])) + '|' + RNG.s;
+      G = JSON.parse(snapEnd); RNG.s = rsEnd; let j = 0; while (G.phase !== 'po' && j++ < 400) stepOne(); const r0 = RNG.s; poRound(3); const r1 = RNG.s;
+      const B = JSON.stringify(G.po.series.map(z => [z.w, z.x, z.y, z.games.map(g => g.slice(0, 3))])) + '|' + RNG.s;
+      ok('G11', A === B && r0 === r1, `시리즈 ${G.po.series.length}개 결과·점수 재현 ${A === B} · 주 난수 위치 보존 ${r0 === r1}`); }
     toPO(); const snapPO = JSON.stringify(G);
     // G12 플레이오프 박스 불변식: 출전 합 240/265·9명 이하·득점 분해, 라운드별 선수 플레이오프 기록 합 = 그 라운드 실제 점수 합
     { let bad = 0; for (const g of G.poLog) for (const [L, pts] of [[g.bh, g.ph], [g.ba, g.pa]]) { const t = gcSum(L); if (t.min !== 240 + 25 * g.ot || t.pts !== pts || L.length > 9) bad++; for (const z of L) if (2 * z.fgm + z.tpm + z.ftm !== z.pts) bad++; }

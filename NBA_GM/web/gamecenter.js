@@ -11,9 +11,9 @@
    - 경기 후: 감독 코멘트·팬 반응·다음 경기 준비는 이 경기 기록(점수·쿼터·박스·전술·접전)에서만 문장을 만든다. 지표(팬/구단주 수치)는 바꾸지 않는다.
    - 주 난수 미사용(hrand) — 경기 한 판의 주 난수 호출 수 불변. tactics.js 다음에 로드. */
 
-const GC_LG = { fga: 89.1, tpa: 37.0, fta: 23.5, fg: .471, tp: .360, ft: .783, stl: 8.4, blk: 4.8, tov: 14.5, src: 'Basketball-Reference NBA League Averages – Per Game, 2025-26 정규시즌 (2026-12-10 열람)' };
+const GC_LG = { pf: 19.9, fga: 89.1, tpa: 37.0, fta: 23.5, fg: .471, tp: .360, ft: .783, stl: 8.4, blk: 4.8, tov: 14.5, src: 'Basketball-Reference NBA League Averages – Per Game, 2025-26 정규시즌 (2026-12-10 열람)' };
 /* 플레이오프 목표: Basketball-Reference 2026 NBA Playoffs 팀 경기당 리그 평균(2026-12-10 열람) — 득점 수준은 engine.js PO_PTS_K */
-const GC_PO = { pts: 107.9, fga: 85.1, tpa: 34.4, fta: 24.8, fg: .452, tp: .348, ft: .768, stl: 8.0, blk: 5.1, tov: 14.4, ast: 23.3, reb: 42.5, src: 'Basketball-Reference 2026 NBA Playoffs Summary 팀 경기당 리그 평균 (2026-12-10 열람)' };
+const GC_PO = { pf: 22.0, pts: 107.9, fga: 85.1, tpa: 34.4, fta: 24.8, fg: .452, tp: .348, ft: .768, stl: 8.0, blk: 5.1, tov: 14.4, ast: 23.3, reb: 42.5, src: 'Basketball-Reference 2026 NBA Playoffs Summary 팀 경기당 리그 평균 (2026-12-10 열람)' };
 function gcMins(m, T, cap) {   /* 정수 분, 합 = T(240 + 25×연장), 1인 상한 cap */
   const fl = m.map(x => Math.min(cap, Math.floor(x))); let rem = T - fl.reduce((a, b) => a + b, 0);
   const ord = m.map((x, i) => [x - Math.floor(x), i]).sort((a, b) => b[0] - a[0]).map(z => z[1]);
@@ -44,11 +44,27 @@ function gcLines(S, t, act, mins, Pp) {   /* boxFor에서: 슈팅·스틸·블�
   const stl = gcAlloc(n(LG.stl, 's'), act.map((p, i) => mins[i] * (GUARDS.has(p.arch) ? 1.3 : 1) * (TS.dw.has(p.arch) ? 1.4 : 1)), key + '|st');
   const blk = gcAlloc(n(LG.blk, 'b'), act.map((p, i) => mins[i] * (BIGS.has(p.arch) ? 3 : TS.rim.has(p.arch) ? 2.5 : GUARDS.has(p.arch) ? .3 : 1)), key + '|bk');
   const tov = gcAlloc(n(LG.tov, 'v'), act.map((p, i) => mins[i] * (p.usg || .18) * (GUARDS.has(p.arch) ? 1.3 : 1)), key + '|tv');
-  return act.map((p, i) => Object.assign(sh[i], { stl: stl[i], blk: blk[i], tov: tov[i] }));
+  const FO = (S._fo || {})[t], HU = S.poOn && S.poHurt || {}, base = n(LG.pf || 19.9, 'pf'), fi = act.findIndex(p => p.id === FO);   /* 개인 파울: 팀 합 = 리그 평균 근처, 6개면 퇴장(룰) — 퇴장 선수 외에는 5개까지 */
+  const pw = act.map((p, i) => i === fi ? 0 : mins[i] * (BIGS.has(p.arch) ? 1.35 : GUARDS.has(p.arch) ? .85 : 1)), pf = gcAlloc(Math.max(0, base - (fi >= 0 ? 6 : 0)), pw, key + '|pf').map(v => Math.min(5, v)); if (fi >= 0) pf[fi] = 6;
+  act.forEach((p, i) => { if (mins[i] === 0) pf[i] = 0; });
+  return act.map((p, i) => Object.assign(sh[i], { stl: stl[i], blk: blk[i], tov: tov[i], pf: pf[i], fo: i === fi && mins[i] > 0, hurt: !!HU[p.id] }));
+}
+/* 6반칙 퇴장(룰_경기엔진 '파울 아웃 6개'): 경기 전 해시로 판정해 결과(전력)와 박스가 같은 사건을 쓴다. 팀당 경기 1명까지.
+   선수별 확률(설계 추정 — 팀 경기당 약 0.1명 목표, 실제 리그 퇴장 빈도 미확인): 빅맨 2.1%·가드 0.6%·그 외 1.1% × 출전 비중(정규 분 ÷ 32), 플레이오프 ×1.1(파울 22.0 vs 19.9, B-Ref). 핵심 선수(팀 OVR 상위 3) 퇴장 −6점(룰 '승률 −20%' 근사), 그 외 −1.5점. */
+function gcFoulOut(S, h, a) {
+  const key = ['gfo', G.year, gcK(S), h, a].join('|'); let m = 0; const ids = {};
+  for (const [t, sg] of [[h, 1], [a, -1]]) {
+    const M = S.poOn && typeof poGMPG === 'function' ? poGMPG(t) : P.GMPG, R = promoteTargets(activeOf(S, t).sort((x, y) => y.est - x.est), t, M).slice(0, 10), top = R.slice().sort((x, y) => y.ovr - x.ovr).slice(0, 3);   // 박스와 같은 출전 순서
+    for (let i = 0; i < R.length; i++) { const p = R[i], mm = M[i] || 0; if (!mm) continue; const pr = (BIGS.has(p.arch) ? .021 : GUARDS.has(p.arch) ? .006 : .011) * mm / 32 * (S.poOn ? 1.1 : 1);
+      if (hrand(key, t, p.id) < pr) { ids[t] = p.id; m -= sg * (top.includes(p) ? 6 : 1.5); break; } }
+  }
+  return Object.keys(ids).length ? { m, ids } : null;
 }
 function gcFlow(S, h, a, ph, pa, x) {   /* 쿼터 점수(정규 4쿼터 + 연장) — 최종 점수·연장·클러치 판정과 일치하도록 분해 */
   const key = ['gcq', G.year, gcK(S), h, a].join('|'), out = { h: [], a: [], ot: x.ot || 0 };
-  let rh = ph, ra = pa; if (x.ot) { const y = 6 + Math.floor(hrand(key, 'oty') * 8); const lo = Math.min(ph, pa) - y; rh = ra = lo; out.oth = ph - lo; out.ota = pa - lo; }
+  let rh = ph, ra = pa; if (x.ot) {   /* 연장 n회: 마지막 연장 전까지는 매번 동점(같은 점수), 마지막 연장에서 승부 */
+    const n = x.ot, Lp = Array.from({ length: n }, (_, i) => (i < n - 1 ? 5 : 6) + Math.floor(hrand(key, 'oty', i) * (i < n - 1 ? 6 : 8))), y = Lp.reduce((s, v) => s + v, 0), lo = Math.min(ph, pa) - y, d = Math.abs(ph - pa);
+    rh = ra = lo; out.oth = ph - lo; out.ota = pa - lo; const W = Lp.map((v, i) => i < n - 1 ? v : v + d); out.oh = ph > pa ? W : Lp; out.oa = ph > pa ? Lp : W; }
   const split = (tot, t, s) => { const adj = coachSk(stfOf(t, 'hc')).adj - .5, w = [0, 1, 2, 3].map(q => .25 + (hrand(key, s, q) - .5) * .07 + (q === 2 ? adj * .03 : 0)), sw = w.reduce((p, c) => p + c, 0); const v = w.map(z => Math.round(tot * z / sw)); v[3] += tot - v.reduce((p, c) => p + c, 0); return v; };
   out.h = split(rh, h, 'h'); out.a = split(ra, a, 'a');
   if (!x.ot && x.flip) {   /* 클러치 판정으로 뒤집힌 경기: 3쿼터까지는 진 쪽이 앞서 있었다 */
@@ -57,7 +73,7 @@ function gcFlow(S, h, a, ph, pa, x) {   /* 쿼터 점수(정규 4쿼터 + 연장
   }
   return out;
 }
-const gcSum = L => L.reduce((a, z) => ({ min: a.min + z.min, pts: a.pts + z.pts, reb: a.reb + z.reb, ast: a.ast + z.ast, stl: a.stl + (z.stl || 0), blk: a.blk + (z.blk || 0), tov: a.tov + (z.tov || 0), fgm: a.fgm + (z.fgm || 0), fga: a.fga + (z.fga || 0), tpm: a.tpm + (z.tpm || 0), tpa: a.tpa + (z.tpa || 0), ftm: a.ftm + (z.ftm || 0), fta: a.fta + (z.fta || 0) }), { min: 0, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, tov: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0 });
+const gcSum = L => L.reduce((a, z) => ({ min: a.min + z.min, pts: a.pts + z.pts, reb: a.reb + z.reb, ast: a.ast + z.ast, stl: a.stl + (z.stl || 0), blk: a.blk + (z.blk || 0), tov: a.tov + (z.tov || 0), fgm: a.fgm + (z.fgm || 0), fga: a.fga + (z.fga || 0), tpm: a.tpm + (z.tpm || 0), tpa: a.tpa + (z.tpa || 0), ftm: a.ftm + (z.ftm || 0), fta: a.fta + (z.fta || 0), pf: a.pf + (z.pf || 0) }), { pf: 0, min: 0, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, tov: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0 });
 const gcJo = (w, a, b) => { const c = String(w).charCodeAt(String(w).length - 1) - 0xAC00; if (c < 0 || c > 11171) return `${w}${a}(${b})`; const f = c % 28; return w + (b === '로' ? (f && f !== 8 ? a : b) : f ? a : b); };   // 한글 받침 조사(을/를·이/가·으로/로)
 const gcRo = n => [0, 3, 6].includes(n % 10) ? '으로' : '로';   // 숫자 뒤 조사(영·삼·육 받침 → 으로)
 const gcPct = (m, a) => a ? (m / a * 100).toFixed(1) + '%' : '—';
@@ -65,10 +81,11 @@ const gcPct = (m, a) => a ? (m / a * 100).toFixed(1) + '%' : '—';
 // ── 플레이오프 (playoffsAll에서 호출) ──
 function poGameBox(S, o, agg) {   /* 플레이오프 한 경기 박스: 주 난수 상태를 경기별 해시 시드로 잠시 바꿨다가 되돌린다 → 시리즈 결과·이후 난수열 불변 */
   const s0 = RNG.s; let bh, ba; RNG.s = (hrand('pobox', G.year, S.pgn, o.h, o.a) * 4294967296) | 0;
-  try { bh = boxFor(S, o.h, o.ph, o.x.ot || 0); ba = boxFor(S, o.a, o.pa, o.x.ot || 0); } finally { RNG.s = s0; }
+  S._fo = o.x.fo; try { bh = boxFor(S, o.h, o.ph, o.x.ot || 0); ba = boxFor(S, o.a, o.pa, o.x.ot || 0); } finally { RNG.s = s0; delete S._fo; }
   for (const [t, L] of [[o.h, bh], [o.a, ba]]) for (const z of L) { const e = agg[z.id] = agg[z.id] || { id: z.id, n: z.n, t, g: 0, min: 0, pts: 0, reb: 0, ast: 0 }; e.g++; e.min += z.min; e.pts += z.pts; e.reb += z.reb; e.ast += z.ast; }
-  const u = G.user; if (u == null || (o.h !== u && o.a !== u)) return;
-  G.poLog.push({ po: 1, sid: o.sid, rd: o.rd, gi: o.gi, day: -1, h: o.h, a: o.a, ph: o.ph, pa: o.pa, bh, ba, ot: o.x.ot || 0, cl: o.x.close ? { close: true, flip: o.x.flip, clo: o.x.clo } : null, th: o.x.th, ta: o.x.ta, q: gcFlow(S, o.h, o.a, o.ph, o.pa, o.x), adj: o.adj, sa: o.A, st: o.st, lock: S.poLock && Object.keys(S.poLock).length ? Object.assign({}, S.poLock) : null, sw: Object.entries(S.poSw || {}).filter(([, v]) => v.gi <= o.gi).map(([t, v]) => [+t, v.from, v.to]), g7: o.gi === 7 });
+  const u = G.user; if (u == null || (o.h !== u && o.a !== u)) return { bh, ba };
+  G.poLog.push({ po: 1, sid: o.sid, rd: o.rd, gi: o.gi, day: -1, h: o.h, a: o.a, ph: o.ph, pa: o.pa, bh, ba, ot: o.x.ot || 0, cl: o.x.close ? { close: true, flip: o.x.flip, clo: o.x.clo } : null, th: o.x.th, ta: o.x.ta, q: gcFlow(S, o.h, o.a, o.ph, o.pa, o.x), adj: o.adj, sa: o.A, st: o.st, lock: S.poLock && Object.keys(S.poLock).length ? Object.assign({}, S.poLock) : null, sw: Object.entries(S.poSw || {}).filter(([, v]) => v.gi <= o.gi).map(([t, v]) => [+t, v.from, v.to]), g7: o.gi === 7, fo: o.x.fo || null, hurt: S.poHurt ? Object.keys(S.poHurt).map(Number) : null });
+  return { bh, ba };
 }
 function poLeaders(agg, a, b) {   /* 시리즈 주요 선수(팀별 평균 득점 상위 3) */
   const L = Object.values(agg), top = t => L.filter(e => e.t === t).sort((p, q) => q.pts / q.g - p.pts / p.g).slice(0, 3);
@@ -120,6 +137,10 @@ function gcPost(g) {   /* 감독 경기 후 코멘트 */
   else if (Math.abs(m3 - o3) >= .1) L.push(m3 > o3 ? '외곽이 잘 들어간 날이었습니다.' : '외곽 수비와 슛 감각 둘 다 아쉬웠습니다.');
   if (F.ms.tov - F.os.tov >= 5) L.push(`턴오버 ${F.ms.tov}개 — 공을 너무 쉽게 줬습니다.`);
   if (F.myTac && F.opTac) { const m1 = TAC_MU[F.myTac.off][F.opTac.def]; if (m1 > .05) L.push(`상대 ${gcJo(TAC_DEF[F.opTac.def], '을', '를')} 우리 ${gcJo(TAC_OFF[F.myTac.off], '으로', '로')} 공략한 게 통했습니다.`); else if (m1 < -.05 && !F.win) L.push(`상대 ${TAC_DEF[F.opTac.def]}에 우리 ${gcJo(TAC_OFF[F.myTac.off], '이', '가')} 막혔습니다. 다음엔 다른 답을 준비하겠습니다.`); }
+  { const mf = (g.h === u ? g.bh : g.ba).find(z => z.fo), of = (g.h === u ? g.ba : g.bh).find(z => z.fo), won = (g.h === u ? g.ph > g.pa : g.pa > g.ph);
+    if (mf) L.push(won ? `${gcJo(mf.n, '이', '가')} 파울 트러블로 빠졌는데도 버텼습니다. 벤치가 잘해 줬습니다.` : `${mf.n}의 6반칙 퇴장이 컸습니다. 파울 관리는 제 책임입니다.`); else if (of && won) L.push(`상대 ${gcJo(of.n, '을', '를')} 파울로 몰아낸 게 흐름을 바꿨습니다.`);
+    if (g.ot >= 2) L.push(`${g.ot}차 연장까지 갔습니다. 주전들 다리가 무거울 겁니다 — 다음 경기 전 회복이 관건입니다.`);
+    const mh = (g.h === u ? g.bh : g.ba).find(z => z.hurt); if (mh) L.push(`${gcJo(mh.n, '이', '가')} 경기 중 다쳤습니다. 트레이너 보고를 기다리고 있습니다.`); }
   return L;
 }
 function gcFan(g) {   /* 팬 반응(문장만, 지표 변화 없음) */
@@ -132,6 +153,8 @@ function gcFan(g) {   /* 팬 반응(문장만, 지표 변화 없음) */
 function gcHighlights(g) {   /* 박스에서 뽑은 기록 하이라이트(실제 기록만) */
   const out = [], all = [[g.h, g.bh], [g.a, g.ba]];
   for (const [t, L] of all) for (const z of L) {
+    if (z.fo) out.push(`${z.n}(${ABBR[t]}) 6반칙 퇴장 — ${z.min}분 출전`);
+    if (z.hurt) out.push(`${z.n}(${ABBR[t]}) 경기 중 부상으로 ${z.min}분 만에 빠짐`);
     if (z.pts >= 30) out.push(`${z.n}(${ABBR[t]}) ${z.pts}점 — 야투 ${z.fgm}/${z.fga}${z.tpm ? `, 3점 ${z.tpm}/${z.tpa}` : ''}`);
     else if ([z.pts, z.reb, z.ast].filter(v => v >= 10).length >= 3) out.push(`${z.n}(${ABBR[t]}) 트리플더블 ${z.pts}-${z.reb}-${z.ast}`);
     else if (z.tpm >= 6) out.push(`${z.n}(${ABBR[t]}) 3점 ${z.tpm}개`);
