@@ -135,7 +135,14 @@ function teamNeed(t, p) {
 function aiBoardScore(t, p, salt) {
   const [, bpaW, a] = teamSit(t), v = aiView(t, p), own = a * v.est + (1 - a) * v.ceil, wOwn = { H: .5, M: .4, L: .3 }[teamScoutTier(t)];   // 투자가 작은 팀일수록 외부 여론(빅보드)에 기댐
   const bpa = wOwn * own + (1 - wOwn) * p.board, [np, fit] = teamNeed(t, p), needW = 1 - bpaW;
-  return { sc: bpa + np * needW * 1.1 + nrmH('dday', salt, t, p.id) * .5, bpa, np, fit, needW };
+  const ch = draftChemTerm(t, p);
+  return { sc: bpa + np * needW * 1.1 + nrmH('dday', salt, t, p.id) * .5 + ch, bpa, np, fit, needW, ch };
+}
+/* 케미·성격 고려(aichem.js 재사용): 그 팀의 로테이션과 맞는지(−3~+2.5점)를 지명 점수에 더한다. 신인은 성격을 덜 알기에 반영을 줄인다(스카우팅 투자가 큰 팀일수록 더 본다).
+   신인의 추정 OVR은 우리 스카우트 값이 아니라 그 팀 자체 관측(aiView)을 쓴다(N11). 반환은 지명 점수에 더할 값(−1.5~+1.3). 난수 미사용. */
+function draftChemTerm(t, p) {
+  if (typeof achFit !== 'function' || p.team != null && !p.stashOf) return 0;
+  const v = aiView(t, p), f = achFit(t, Object.assign({}, p, { est: v.est })); return f.v * { H: .6, M: .5, L: .35 }[teamScoutTier(t)];
 }
 function aiDraftChoice(i) {
   const d = G.draft, t = d.seq[i], rem = d.cls.filter(x => !x.drafted); if (!rem.length) return null;
@@ -145,7 +152,8 @@ function aiDraftChoice(i) {
   const win = rem.slice(0, i < 30 ? 12 : 18);   // 현실적 후보 범위: 빅보드 기준 남은 상위 12명(2라운드 18명) 안에서 자체 보드로 고른다
   let best = null; for (const p of win) { const r = aiBoardScore(t, p, d.salt); if (!best || r.sc > best.r.sc) best = { p, r }; }
   const byBpa = win.map(p => [p, aiBoardScore(t, p, d.salt).bpa]).sort((a, b) => b[1] - a[1])[0][0];
-  d.why = d.why || {}; d.why[best.p.id] = [i < 3 ? (best.p === rem[0] ? '빅보드 존중' : '서프라이즈 픽') : best.p === byBpa ? (best.r.np > 0 ? '복합(BPA+니즈)' : 'BPA') : '니즈 우선', best.r.fit];
+  const noCh = win.map(p => [p, aiBoardScore(t, p, d.salt)]).sort((a, b) => (b[1].sc - b[1].ch) - (a[1].sc - a[1].ch))[0][0], chemPick = i >= 3 && best.p !== noCh && best.r.ch >= .4;   // 케미 점수가 아니었다면 다른 선수를 골랐을 때만 '케미 고려'
+  d.why = d.why || {}; d.why[best.p.id] = [chemPick ? '케미 고려' : i < 3 ? (best.p === rem[0] ? '빅보드 존중' : '서프라이즈 픽') : best.p === byBpa ? (best.r.np > 0 ? '복합(BPA+니즈)' : 'BPA') : '니즈 우선', best.r.fit];
   return best.p;
 }
 // 지명 직후: 빅보드 대비 괴리 표시·소식 (1라운드 REACH/STEAL)

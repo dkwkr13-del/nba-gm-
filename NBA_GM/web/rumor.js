@@ -46,7 +46,7 @@ function rumorTick() {
   const sellers = [...Array(30).keys()].filter(t => t !== G.user && teamMode(t) !== 'contend'); if (!sellers.length) return;
   // 취재는 실제 논의가 있는 곳에 몰린다: 판매 후보 2~3명을 살펴 실제 입찰이 있는 선수를 먼저, 없으면 절반만 '시장에 내놓았다' 보도
   const st0 = Math.floor(hrand('rms', G.year, day) * sellers.length); let s = null, X = null, bid = null, nego = null;
-  { const nn = (G.aiNeg || []).find(z => z.st === 'open' && !z.rm && !rmOpenFor(z.pid) && findPlayer(z.pid) && findPlayer(z.pid).team === z.s && z.s !== G.user && z.b !== G.user); if (nn && hrand('rmneg', G.year, day, nn.id) < .6) { nn.rm = true; nego = nn; s = nn.s; X = findPlayer(nn.pid); bid = { b: nn.b, sSurplus: nn.i >= 1 ? 0 : -1 }; } }
+  { const nn = (G.aiNeg || []).find(z => z.st === 'open' && !z.rm && !rmOpenFor(z.pid) && findPlayer(z.pid) && findPlayer(z.pid).team === z.s && z.s !== G.user && z.b !== G.user); if (nn && hrand('rmneg', G.year, day, nn.id) < negLeakP(nn)) { nn.rm = true; nego = nn; s = nn.s; X = findPlayer(nn.pid); bid = { b: nn.b, sSurplus: nn.i >= 1 ? 0 : -1 }; } }
   for (let i = 0; i < Math.min(3, sellers.length) && !bid && !nego; i++) { const ss = sellers[(st0 + i * 7) % sellers.length], XX = sellCands(ss).find(p => !rmOpenFor(p.id)); if (!XX) continue; const bb = bestBid(ss, XX, [G.user]); if (!X || bb) { s = ss; X = XX; bid = bb; } }
   if (!X || (!bid && (hrand('rmshop', G.year, day) < .5 || ensureRumor().some(r => r.pid === X.id && r.y === G.year)))) return;   // 입찰 없는 '시장에 내놓았다'는 한 시즌 한 번만
   const bid2 = bid ? bestBid(s, X, [G.user, bid.b]) : null, rep = rmPickRep(G.year, day, X.id), right = hrand('rmacc', G.year, day, X.id) < rep.acc;

@@ -8,14 +8,18 @@
    ─ 마감 패닉·데드라인 입찰·경쟁 제안(rival)·드래프트 거래는 종전대로(즉시). AINEG_ON=false면 종전 즉시 체결(비교용). */
 let AINEG_ON = true;
 const NEG_MAX = 6, NEG_KEEP = 80;
+/* 단장 성격(숨은 값, trade_talk.js gmOf): 인내심은 라운드 사이 간격과 철수 문턱·참는 라운드 수에, 정직성은 협상이 새어 나갈 가능성(소문)에 쓴다. 난수 미사용 */
+const negPat = t => gmOf(t).patience;
+function negGap(n, k) { const p = negPat(n.s), base = 1 + Math.floor(hrand('negnx', n.id, k) * 2); return Math.max(1, base + (p > .7 ? 1 : 0) - (p < .25 && base > 1 ? 1 : 0)); }
+const negLeakP = n => .3 + .5 * (1 - Math.min(gmOf(n.s).honest, gmOf(n.b).honest));
 const negList = () => G.aiNeg || (G.aiNeg = []);
 const negBusy = t => negList().some(n => n.st === 'open' && (n.s === t || n.b === t));
 function negOpen(bid) {
   if (!bid || !bid.trail || negBusy(bid.s) || negBusy(bid.b) || negList().filter(n => n.st === 'open').length >= NEG_MAX) return 0;
   if (negList().some(n => n.st === 'open' && n.pid === bid.X.id)) return 0;
-  const clk = G.clock || 0, n = { id: (G.aiNegId = (G.aiNegId || 0) + 1), s: bid.s, b: bid.b, pid: bid.X.id, trail: bid.trail, i: 0, st: 'open', c0: clk, nx: clk + 1 + Math.floor(hrand('negnx', G.aiNegId, 0) * 2), d0: dateStr(), y: G.year, hist: [] };
+  const clk = G.clock || 0, n = { id: (G.aiNegId = (G.aiNegId || 0) + 1), s: bid.s, b: bid.b, pid: bid.X.id, trail: bid.trail, i: 0, st: 'open', c0: clk, nx: 0, d0: dateStr(), y: G.year, hist: [] };
   n.hist.push({ d: dateStr(), who: 'b', txt: `${ABBR[n.b]}이(가) ${ABBR[n.s]}에 ${bid.X.name} 문의 — 첫 제안` });
-  negList().push(n); while (negList().length > NEG_KEEP) { const k = negList().findIndex(z => z.st !== 'open'); if (k < 0) break; negList().splice(k, 1); } return 1;
+  n.nx = clk + negGap(n, 0); negList().push(n); while (negList().length > NEG_KEEP) { const k = negList().findIndex(z => z.st !== 'open'); if (k < 0) break; negList().splice(k, 1); } return 1;
 }
 function negClose(n, st, txt) {
   n.st = st; n.hist.push({ d: dateStr(), who: 's', txt }); n.dEnd = dateStr();
@@ -39,8 +43,8 @@ function negTick() {
     }
     if (last) { negClose(n, 'dead', '끝내 이견을 좁히지 못함'); continue; }
     { const np = n.trail[n.i + 1], no = np.o.map(findPlayer), nk = np.k.map(pickById); if (no.some(p => !p || p.team !== n.b) || nk.some(k => !k || k.own !== n.b)) { negClose(n, 'dead', '제시 자산이 바뀌어 협상 무산'); continue; }
-      const be = aiTradeEval(n.b, [X], no, [], nk, {}); if (be.gain < -3) { negClose(n, 'dead', `${ABBR[n.b]}이(가) 값이 맞지 않는다며 철수`); continue; } }   /* 구매 팀도 같은 평가로 더 얹을지 다시 본다 */
+      const pb = negPat(n.b), be = aiTradeEval(n.b, [X], no, [], nk, {}); if (pb < .3 && n.i >= 2) { negClose(n, 'dead', `${ABBR[n.b]} 단장이 시간을 끌지 말자며 철수`); continue; } if (be.gain < -1.5 - 3 * pb) { negClose(n, 'dead', `${ABBR[n.b]}이(가) 값이 맞지 않는다며 철수`); continue; } }   /* 구매 팀도 같은 평가로 더 얹을지 다시 본다 */
     n.i++; n.hist.push({ d: dateStr(), who: 's', txt: '부족하다며 더 요구' }); n.hist.push({ d: dateStr(), who: 'b', txt: '추가 제시' });
-    n.nx = clk + 1 + Math.floor(hrand('negnx', n.id, n.i) * 2);
+    n.nx = clk + negGap(n, n.i);
   }
 }

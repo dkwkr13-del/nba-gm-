@@ -50,6 +50,16 @@ const { chromium } = require('playwright'); const path = require('path');
     { const res = []; for (const on of [true, false]) { reset(); AINEG_ON = on; G.easy = true; const t0 = G.tradeLog.length; let g = 0; while (!(G.year >= 2028 && G.phase === 'reg' && G.S.day > DEADLINE_DAY - 2) && g++ < 900) { if (G.phase === 'draft') { careerDraftStart(); const d = G.draft; while (d.i < 60) aiPickAt(d.i); draftFinish(); continue; } stepOne(); } G.easy = false;
         const N = G.aiNeg || []; res.push({ ai: G.tradeLog.slice(t0).filter(e => e.tag === 'ai').length, negs: N.length, multi: N.filter(x => x.st === 'done' && x.i >= 1).length, span: N.filter(x => x.st === 'done').map(x => x.nx - x.c0).reduce((a, c) => Math.max(a, c), 0) }); } AINEG_ON = true;
       ok('G10', res[0].ai >= Math.floor(res[1].ai * .5) && res[1].negs === 0 && res[0].negs >= 3 && res[0].span >= 3, `켬 AI 거래 ${res[0].ai}건(협상 ${res[0].negs}, 다라운드 ${res[0].multi}, 최장 ${res[0].span}일) / 끔 ${res[1].ai}건`); }
+    // H0~H3 단장 성격: 인내심 → 라운드 간격·철수, 정직성 → 협상이 소문으로 새는 정도(숨은 값, 화면에는 결과만)
+    { reset(); const sT = G.teams[0] && 3, bT = 7; const set = (t, o) => Object.assign(gmOf(t), o); const mk = id => ({ id, s: 3, b: 7 });
+      set(3, { patience: .9 }); const pat = [...Array(60).keys()].map(i => negGap(mk(100 + i), 0)); set(3, { patience: .1 }); const imp = [...Array(60).keys()].map(i => negGap(mk(100 + i), 0));
+      const m = a => a.reduce((x, y) => x + y, 0) / a.length; ok('H0', m(pat) > m(imp) + .6 && Math.min(...pat) >= 1 && Math.min(...imp) >= 1, `라운드 간격 평균 인내심 높은 판매 팀 ${m(pat).toFixed(2)}일 / 낮은 팀 ${m(imp).toFixed(2)}일`); }
+    { reset(); const fake = (pb) => { gmOf(7).patience = pb; const X = G.teams[3][0]; const outs = G.teams[7].slice(0, 4); const n = { id: 9001, s: 3, b: 7, pid: X.id, trail: [0, 1, 2, 3].map(i => ({ o: outs.slice(0, i + 1).map(p => p.id), k: [] })), i: 0, st: 'open', c0: G.clock, nx: G.clock, d0: 'x', y: G.year, hist: [] };
+        G.aiNeg = [n]; const o2 = aiTradeEval; aiTradeEval = (...a) => Object.assign(o2(...a), a[0] === 3 ? { ok: false } : { gain: 0 }); try { for (let d = 0; d < 12 && n.st === 'open'; d++) { G.clock += 1; negTick(); } } finally { aiTradeEval = o2; } return n; };
+      const a = fake(.9), c = fake(.1); ok('H1', a.st === 'dead' && c.st === 'dead' && c.i < a.i && /시간을 끌지/.test(c.hist.slice(-1)[0].txt), `인내심 높은 구매 팀 ${a.i}번 추가 제시 후 "${a.hist.slice(-1)[0].txt.slice(0, 16)}…" / 낮은 팀 ${c.i}번 후 "${c.hist.slice(-1)[0].txt.slice(0, 16)}…"`); }
+    { reset(); gmOf(3).honest = .1; gmOf(7).honest = .9; const lo = negLeakP({ s: 3, b: 7 }); gmOf(3).honest = .9; const hi = negLeakP({ s: 3, b: 7 }); gmOf(3).honest = .1; gmOf(7).honest = .1; const lo2 = negLeakP({ s: 3, b: 7 });
+      ok('H2', lo > hi && lo2 >= lo && hi >= .3 && lo2 <= .8, `새어 나갈 가능성(숨은 값) 양쪽 정직 ${hi.toFixed(2)} < 한쪽 부정직 ${lo.toFixed(2)} ≤ 양쪽 ${lo2.toFixed(2)}`); }
+    { reset(); const r0 = RNG.s, a = negGap({ id: 5, s: 3, b: 7 }, 1), c = negGap({ id: 5, s: 3, b: 7 }, 1); ok('H3', a === c && RNG.s === r0, '같은 상태 같은 결과, 난수열 불변'); }
     return out;
   });
   let fail = 0; for (const [id, pass, note] of R) { console.log(`${pass ? 'PASS' : 'FAIL'} ${id} — ${note}`); if (!pass) fail++; }
