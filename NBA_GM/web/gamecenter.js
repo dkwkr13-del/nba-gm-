@@ -29,9 +29,9 @@ const gcK = S => S.poOn ? 'p' + (S.pgn || 0) : S.day;   // 경기 해시 키: �
 const GC_TS = .575;   // 실제 로스터 TS 분포 중심(설계 추정)
 function gcShoot(p, pts, min, key, po) {   /* 득점을 2점·3점·자유투로 정확히 분해 + 시도 수 */
   const r = k => hrand(key, p.id, k), a = p.arch, ts = p.ts || GC_TS, sh = TS.sh.has(a), big = BIGS.has(a), gd = GUARDS.has(a);
-  const p2 = clamp((po ? .487 : .515) + (ts - GC_TS) * 1.1 + (big ? .06 : gd ? -.03 : 0), .4, .72), p3 = clamp((po ? .34 : .36) + (ts - GC_TS) * .5 + (sh ? .015 : 0), .25, .46), pf = clamp((po ? .79 : .815) + (big ? -.07 : gd ? .04 : 0) + (ts - GC_TS) * .5 + (r('fp') - .5) * .08, .5, .93);
-  const s3 = sh ? .68 : big ? .16 : gd ? .56 : .48, sF = big || TS.post.has(a) || TS.ath.has(a) ? .22 : sh ? .12 : .175;
-  let ftm = Math.min(pts, Math.round(pts * sF * (po ? 1.13 : 1) * (.55 + .9 * r('f')))), R = pts - ftm, tpm = Math.min(Math.floor(R / 3), Math.round(R * s3 * (.55 + .9 * r('t')) / 3));
+  const p2 = clamp((po ? .482 : .508) + (ts - GC_TS) * 1.1 + (big ? .06 : gd ? -.03 : 0), .4, .72), p3 = clamp((po ? .34 : .36) + (ts - GC_TS) * .5 + (sh ? .015 : 0), .25, .46), pf = clamp((po ? .79 : .815) + (big ? -.07 : gd ? .04 : 0) + (ts - GC_TS) * .5 + (r('fp') - .5) * .08, .5, .93);
+  const s3 = (sh ? .68 : big ? .16 : gd ? .56 : .48) * (po ? .92 : 1), sF = big || TS.post.has(a) || TS.ath.has(a) ? .22 : sh ? .12 : .175;
+  let ftm = Math.min(pts, Math.round(pts * sF * (po ? 1.13 : 1.05) * (.55 + .9 * r('f')))), R = pts - ftm, tpm = Math.min(Math.floor(R / 3), Math.round(R * s3 * (.55 + .9 * r('t')) / 3));
   let r2 = R - 3 * tpm; if (r2 % 2) { if (ftm > 0) { ftm--; r2++; } else if (tpm > 0) { tpm--; r2 += 3; } else { ftm++; r2--; } }
   const fgm2 = r2 / 2, miss = (m, pc, k) => Math.max(0, Math.round(m * (1 - pc) / pc + (r(k) - .5) * 1.6));
   let tpa = tpm + miss(tpm, p3, 'm3'), fga2 = fgm2 + miss(fgm2, p2, 'm2'); const fta = ftm + miss(ftm, pf, 'mf');
