@@ -83,6 +83,10 @@ function rkUsgMul(p, t) {
   const sit = w <= 25 ? .05 : w <= 38 ? .025 : w >= 52 ? -.03 : 0, age = p.age <= 19 ? -.02 : p.age >= 22 ? .02 : 0;
   return (e === 0 ? .84 : .96) + (e === 0 ? sit + age : (sit + age) * .5);   // 2년차 .93→.96: 2년차 도약을 키우고 3년차 계단을 줄임(2년차 성장 곡선 점검)
 }
+/* 신인왕 득점 보정: 1년차(·2년차 약하게) 슈팅 비중이 무릎값을 넘으면 넘는 몫을 줄인다(상위 신인만 영향). 목표: 신인왕 평균 득점 17~19점
+   (참고 Basketball-Reference NBA Rookie of the Year 수상자 최근 10명 평균 17.3점·20명 18.0점, 2026-12-10 열람). 무릎·기울기는 설계 추정. */
+const RK_UKNEE = [.22, .25], RK_USLOPE = [.5, .75];
+function rkUsgCap(p, u) { const e = rkExp(p); if (e < 0 || e >= 2) return u; const k = RK_UKNEE[e]; return u > k ? k + (u - k) * RK_USLOPE[e] : u; }
 const rkTs = p => { const e = rkExp(p); return e === 0 ? .03 : e === 1 ? .006 : 0; };
 
 function talentAdj() {   // 장기 밸런스: 리그 상위 재능 수가 문서 목표(sim/REPORT.md 84+ 25~40·91+ 3~8)에서 멀어지면 다음 클래스 강도를 소폭 보정(±3). 난수 미사용, 세계 생성 규칙(AI·화면 비공개)
@@ -177,7 +181,7 @@ function promoteTargets(R, t, M) {   // GM의 출전 약속(mpgTarget) → 해�
 function assignRoles(t) {
   const R = G.teams[t].slice().sort((a, b) => b.est - a.est), coach = G.coachNew.includes(t);
   promoteTargets(R, t, P.MPG);
-  const uv = p => p.usgVis * rkUsgMul(p, +t);
+  const uv = p => rkUsgCap(p, p.usgVis * rkUsgMul(p, +t));
   R.forEach((p, i) => { p.mpg = i < P.MPG.length ? P.MPG[i] : 0; p.usg = uv(p) + (coach ? (hrand('cusg', t, p.id, G.year) - .5) * .0866 : 0); });   /* 신임 감독의 역할 재평가: 시즌별 고정(해시, 주 난수 미사용 — 재호출해도 같은 값) */
   const rot = R.filter(p => p.mpg > 0); const raw = rot.map(p => Math.pow(Math.max(.10, p.usg), 2));
   const k = 48 / rot.reduce((a, p, i) => a + raw[i] * p.mpg, 0); rot.forEach((p, i) => p.usg = raw[i] * k);
@@ -484,7 +488,7 @@ function awards() {
   const DEF = new Set(['AS-05', 'AS-09', 'AS-10', 'AS-13', 'SS-15', 'SS-03', 'RP-04', 'RP-11', 'RP-01', 'RP-03', 'RP-05', 'AS-03', 'SS-06']);
   const mvp = best(pl, p => ppg(p) + (p.ovr - 70) * .9 + S.rec[p.team][0] * .12), scor = best(pl, ppg);
   const dc = pl.filter(p => DEF.has(p.arch)), dpoy = best(dc.length ? dc : pl, p => p.ovr - ppg(p) * .3 + gauss(0, 1.5));
-  const roy = best(pl.filter(p => p.draftYear === G.year - 1), ppg), mip = best(pl.filter(p => p.lastPpg != null && (p.lastMpg || 0) >= 8), p => ppg(p) - p.lastPpg);
+  const roy = best(pl.filter(p => p.draftYear === G.year - 1), p => ppg(p) + .4 * p.ss.reb / p.ss.g + .6 * p.ss.ast / p.ss.g + (S.rec[p.team][0] - 41) * .08 + Math.min(82, p.ss.g) / 82 * 2),   /* 신인왕: 득점만이 아니라 리바·어시·출전 경기·팀 성적을 함께 보는 투표 근사(설계 추정 — 실제 수상자는 득점 1위가 아닌 해가 있다: 2021-22 Barnes·2024-25 Castle, B-Ref) */ mip = best(pl.filter(p => p.lastPpg != null && (p.lastMpg || 0) >= 8), p => ppg(p) - p.lastPpg);
   return { MVP: mvp && mvp.id, 득점왕: scor && scor.id, 올해의수비수: dpoy && dpoy.id, 신인왕: roy && roy.id, 기량발전상: mip && mip.id };
 }
 
