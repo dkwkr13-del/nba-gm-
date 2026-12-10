@@ -122,7 +122,7 @@ function endReg() {
 function finishSeasonIdle() {   // 무직(휴식) 시즌 말: 리그 기록·AI 정산·드래프트 준비만(우리 구단 평가 없음)
   const S = G.S, po = G.po, aw = awards(); G.awardsLast = aw; if (typeof honorsSeason === 'function') honorsSeason(aw); G.champs.push({ y: seasonLabel(), t: po.champ });
   const wins = {}; for (let t = 0; t < 30; t++) wins[t] = S.rec[t][0]; G.labelsLast = labelsAndHist(wins); if (typeof finAIRest === 'function') finAIRest();
-  say(`🏆 ${seasonLabel()} 우승: ${teamName(po.champ)}`, 'hot'); refineScout(G.scout, .6); draftSetup(G.scout); G.scout = null; G.phase = 'draft'; G.t = 0; if (typeof curPickSync === 'function') curPickSync(); if (typeof wkFlush === 'function') wkFlush();
+  say(`🏆 ${seasonLabel()} 우승: ${teamName(po.champ)}`, 'hot'); refineScout(G.scout, .6); draftSetup(G.scout); G.scout = null; G.phase = 'draft'; G.t = 0; if (typeof curPickSync === 'function') curPickSync(); if (typeof cmbEnsure === 'function') cmbEnsure(); if (typeof wkFlush === 'function') wkFlush();
   if (typeof careerSeasonEnd === 'function') careerSeasonEnd(null);
 }
 function poReveal() {
@@ -149,7 +149,7 @@ function finishSeason() {
   const r1 = champ ? '우승' : round < 0 ? '플레이오프 탈락(진출 실패)' : ['1라운드 탈락', '2라운드 탈락', '컨퍼런스 파이널 탈락', '파이널 준우승'][Math.min(3, round)];
   addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 평가`, body: `성적 ${W}승 ${L}패 · ${r1}\n목표: ${G.goal.txt}\n구단주 반응: 신임이 ${dWords(res.dOwner)} — ${ownerWords(G.metrics.owner)}.` });
   if (G.over) { say('구단주가 GM 교체를 결정했습니다.', 'hot'); }
-  refineScout(G.scout, .6); draftSetup(G.scout); G.scout = null; G.phase = 'draft'; G.t = 0; if (typeof curPickSync === 'function') curPickSync(); if (typeof wkFlush === 'function') wkFlush();
+  refineScout(G.scout, .6); draftSetup(G.scout); G.scout = null; G.phase = 'draft'; G.t = 0; if (typeof curPickSync === 'function') curPickSync(); if (typeof cmbEnsure === 'function') cmbEnsure(); if (typeof wkFlush === 'function') wkFlush();
   if (typeof careerSeasonEnd === 'function') careerSeasonEnd(res);
   addMsg({ from: '스카우트팀', title: '신인 드래프트가 열립니다', body: `우리 팀 지명 순번: ${G.draft.seq.map((t, i) => t === me() ? (i + 1) + '번' + (G.draft.via && G.draft.via[i] != null ? `(${ABBR[G.draft.via[i]]}에서 받은 픽)` : '') : null).filter(Boolean).join(', ') || '없음'}.${G.draft.pickEv && G.draft.pickEv.length ? '\n\n지명권 정산:\n' + G.draft.pickEv.join('\n') : ''}\n영입·계약 > 신인 드래프트에서 드래프트룸을 여세요.` });
 }
@@ -215,7 +215,7 @@ function tradeProposal() {
 }
 
 // ── 진행 ──
-function stepOne() { const r = stepCore(); if (r && typeof aiPlanTick === 'function') aiPlanTick(); if (r && typeof finDay === 'function') finDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof wkTick === 'function') wkTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof chemDay === 'function') chemDay(); if (r && typeof rumorTick === 'function') rumorTick(); if (r && typeof waitTick === 'function') waitTick(); if (r && typeof dr2Tick === 'function') dr2Tick(); if (r && typeof wtScan === 'function') wtScan(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); return r; }
+function stepOne() { const r = stepCore(); if (r && typeof aiPlanTick === 'function') aiPlanTick(); if (r && typeof finDay === 'function') finDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof wkTick === 'function') wkTick(); if (r && typeof cmbTick === 'function') cmbTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof chemDay === 'function') chemDay(); if (r && typeof rumorTick === 'function') rumorTick(); if (r && typeof waitTick === 'function') waitTick(); if (r && typeof dr2Tick === 'function') dr2Tick(); if (r && typeof wtScan === 'function') wtScan(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); return r; }
 function stepCore() {
   if (G.over) return false; const ph = G.phase; G.clock = (G.clock || 0) + 1;
   if (ph === 'pre') { G.t++; genEvents(); if (typeof campTick === 'function') campTick(); else if (G.t === 10 && typeof e10Camp === 'function') e10Camp(); if (G.t >= 22) startReg(); return true; }

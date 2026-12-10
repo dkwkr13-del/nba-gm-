@@ -100,7 +100,7 @@ function makeClass(year) {
     const arch2 = rnd() < .4 ? pick(rest) : null;
     const injP = .14 * bust / MEAN_BUST, bloomP = .10 * steal / MEAN_STEAL;
     let loss = Math.max(0, gauss(3.7, 1.9)); const r = rnd();
-    if (r < injP) loss += uni(5, 14); else if (r < injP + bloomP) loss -= uni(3, 9);
+    let medH = 0; if (r < injP) { const li = uni(5, 14); loss += li; medH = li >= 9.5 ? 2 : 1; } else if (r < injP + bloomP) loss -= uni(3, 9);   // medH: 숨은 부상 이력(정점 손실 원인) — 메디컬 검사로 일부만 드러난다(combine.js). 난수 호출 수 불변
     const peak = ceil - loss, raw = ceil - P.GAP[age] + gauss(0, 2), overseas = rnd() < .15;
     /* 입단 즉시 리그 상위권이 되는 것을 막는 압축(설계 추정): 79 초과분은 40%만 반영. 정점(peak)은 그대로라 27세까지의 성장으로 따라잡는다. 난수 호출 수 불변 */
     const now = raw > P.RK_KNEE ? P.RK_KNEE + (raw - P.RK_KNEE) * P.RK_SLOPE : raw;
@@ -109,7 +109,7 @@ function makeClass(year) {
     const board = .5 * ec + .35 * en + .15 * (en + (age - 20) * 2.5);
     const lat = rnd() < .22 ? uni(.04, .09) : 0;
     pool.push({ id: nextId(), name: mkName(), age, ovr: now, peak, tc: ceil, sig, dp: dname, arch, arch2, est: en, estCeil: ec, board, usgVis: usgCeil(peak, arch) - lat * .3, latent: lat,
-      ts: .555 + (peak - 78) * .002 + gauss(0, .02), draftYear: year, team: null, sal: 0, years: 0, rookie: false, hist: [], flag: [], avail: 1, overseas, maxOvr: now, pick: null,
+      ts: .555 + (peak - 78) * .002 + gauss(0, .02), medH, draftYear: year, team: null, sal: 0, years: 0, rookie: false, hist: [], flag: [], avail: 1, overseas, maxOvr: now, pick: null,
       usg: 0, mpg: 0, ppg: 0, lastPpg: null, lastUsg: null, lastMpg: null, roleBoost: 0, ss: null, mood: 70, m: 1 });
   }
   pool.sort((a, b) => b.board - a.board);
@@ -384,7 +384,7 @@ function playDay() {
   if (typeof stfDay === 'function') stfDay(S);
   for (const id of Object.keys(S.inj)) { S.inj[id].g--; if (S.inj[id].g <= 0) { const p = findPlayer(+id), o = S.inj[id]; if (p && p.est >= 78) say(`${p.name} 부상 복귀`); delete S.inj[id]; if (p && typeof stfReturn === 'function') stfReturn(S, p, o); } }
   if (typeof rlPre === 'function') rlPre(S);   // 정규시즌 피로 회복·그날 휴식(load.js)
-  for (const t in G.teams) for (const p of G.teams[t]) { if (S.inj[p.id] || rnd() > .0045 * (typeof facInjRate === 'function' && G.user != null ? facInjRate(+t) : 1) * (typeof stfInjMul === 'function' ? stfInjMul(S, p, +t) : 1) * (typeof tacInjMul === 'function' ? tacInjMul(+t) : 1) * (typeof rlInjMul === 'function' ? rlInjMul(S, p, +t) : 1)) continue; const r = rnd(); let g = r < .6 ? 1 + Math.floor(rnd() * 3) : r < .9 ? 4 + Math.floor(rnd() * 12) : r < .98 ? 16 + Math.floor(rnd() * 30) : 999;
+  for (const t in G.teams) for (const p of G.teams[t]) { if (S.inj[p.id] || rnd() > .0045 * (typeof facInjRate === 'function' && G.user != null ? facInjRate(+t) : 1) * (typeof stfInjMul === 'function' ? stfInjMul(S, p, +t) : 1) * (typeof tacInjMul === 'function' ? tacInjMul(+t) : 1) * (typeof rlInjMul === 'function' ? rlInjMul(S, p, +t) : 1) * (typeof medInjMul === 'function' ? medInjMul(p) : 1)) continue; const r = rnd(); let g = r < .6 ? 1 + Math.floor(rnd() * 3) : r < .9 ? 4 + Math.floor(rnd() * 12) : r < .98 ? 16 + Math.floor(rnd() * 30) : 999;
     if (g !== 999 && typeof facInjLen === 'function' && G.user != null) g = Math.max(1, Math.round(g * facInjLen(+t)));
     if (g !== 999 && typeof stfInjLen === 'function') g = Math.max(1, Math.round(g * stfInjLen(+t)));
     let txt = g === 999 ? '전방십자인대 파열' : g > 15 ? '피로골절' : pick(INJ_TXT); const re = typeof stfReinj === 'function' ? stfReinj(S, p, g) : null; if (re) { g = re.g; txt = '재발 — ' + txt; }

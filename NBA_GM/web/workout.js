@@ -108,14 +108,14 @@ function wkRun(p, e, flush) {
     if (typeof psObs === 'function') psObs(p, c[0], c[1] > 0 ? '+' : '-', '개인 워크아웃 면담', clue, true); } }
   const imprW = T ? (T.work + T.coach >= 1.25 ? '좋음 — 코치진이 다시 보고 싶다고 합니다' : T.work + T.coach <= .75 ? '아쉬움 — 집중력이 드릴 후반에 떨어졌습니다' : '보통') : '보통';
   const deal = T ? (T.money > .72 ? '낮음 — 계약 조건을 먼저 물었습니다' : T.money < .28 ? '높음 — 어디든 지명되면 바로 사인하겠다고 했습니다' : '보통') : '보통';
-  const leak = hrand('wkleak', G.year, p.id) < .02;
+  const leak = hrand('wkleak', G.year, p.id) < .02, med = typeof cmbOurMed === 'function' ? cmbOurMed(p) : null;   // 컴바인 메디컬이 없는 선수만 우리 의료진 검사(combine.js)
   e.st = 'done'; e.wd = dateStr();
-  W.done[p.id] = { d: dateStr(), est: +est.toFixed(1), ceil: +ceil.toFixed(1), sdN: +sdN.toFixed(2), sdC: +sdC.toFixed(2), imp, ath, fit: wkFit(p), clue, ax, impr: imprW, deal, leak };
+  W.done[p.id] = { d: dateStr(), est: +est.toFixed(1), ceil: +ceil.toFixed(1), sdN: +sdN.toFixed(2), sdC: +sdC.toFixed(2), imp, ath, fit: wkFit(p), clue, ax, impr: imprW, deal, leak, med };
   if (leak && !W.leak.includes(p.id)) { W.leak.push(p.id); say(`📰 비공개 워크아웃 유출 — ${p.name}의 ${TEAMS[G.user][1]} 워크아웃 영상이 SNS에 퍼졌습니다`, 'news'); }
   if (imp) say(`📰 ${p.name}, ${TEAMS[G.user][1]} 개인 워크아웃에서 강한 인상 — 구단 관계자 "오늘 본 것 중 최고"`, 'news');
   if (!flush) refineScout(G.scout, G.scoutT || 1);
   const D = W.done[p.id];
-  addMsg({ from: '스카우트팀', title: `워크아웃 보고: ${p.name}`, body: `${D.d} 우리 시설 · 코치진·스카우트 참관\n① 1:1 드릴: ${imp ? '압도적인 워크아웃이었습니다. 다만 1대1 드릴은 실전과 다릅니다 — 수비 상대·경기 흐름이 없습니다.' : ath ? '운동능력이 드릴에서 돋보였습니다. 드릴은 운동능력형 선수를 좋아 보이게 하는 편입니다.' : '드릴 내용은 기존 보고서와 크게 다르지 않았습니다.'}\n   코치진 추정 범위: 현재 기량 ${rng1(D.est, D.sdN)} · 상한 ${rng1(D.ceil, D.sdC)}\n② 시스템 적합도: ${D.fit}\n③ 심층 인터뷰: 코치진 인상 ${D.impr}. 루키 계약 의지 ${D.deal}.${clue ? `\n   관찰 단서: ${clue}.` : '\n   뚜렷한 성향 단서는 얻지 못했습니다.'}${leak ? '\n\n⚠ 워크아웃 영상이 외부로 유출됐습니다. 다른 구단도 같은 장면을 봤습니다.' : ''}\n\n워크아웃은 현재 기량 오차를 줄이지만 상한(미래)은 여전히 불확실합니다.` });
+  addMsg({ from: '스카우트팀', title: `워크아웃 보고: ${p.name}`, body: `${D.d} 우리 시설 · 코치진·스카우트 참관\n① 1:1 드릴: ${imp ? '압도적인 워크아웃이었습니다. 다만 1대1 드릴은 실전과 다릅니다 — 수비 상대·경기 흐름이 없습니다.' : ath ? '운동능력이 드릴에서 돋보였습니다. 드릴은 운동능력형 선수를 좋아 보이게 하는 편입니다.' : '드릴 내용은 기존 보고서와 크게 다르지 않았습니다.'}\n   코치진 추정 범위: 현재 기량 ${rng1(D.est, D.sdN)} · 상한 ${rng1(D.ceil, D.sdC)}\n② 시스템 적합도: ${D.fit}\n③ 심층 인터뷰: 코치진 인상 ${D.impr}. 루키 계약 의지 ${D.deal}.${clue ? `\n   관찰 단서: ${clue}.` : '\n   뚜렷한 성향 단서는 얻지 못했습니다.'}${med ? `\n④ 메디컬(우리 의료진): ${CMB_MED_KO[med]}${med === 'major' ? ' — 과거 부상 후유증 소견. 입단 뒤 부상 위험이 클 수 있습니다.' : med === 'minor' ? ' — 관리가 필요한 소견이 있습니다.' : ''}` : ''}${leak ? '\n\n⚠ 워크아웃 영상이 외부로 유출됐습니다. 다른 구단도 같은 장면을 봤습니다.' : ''}\n\n워크아웃은 현재 기량 오차를 줄이지만 상한(미래)은 여전히 불확실합니다.` });
 }
 /* scoutApply 보조: 워크아웃 관찰 1건(역분산 가중에 더할 값). 없으면 null */
 function wkTerm(p) {
@@ -143,7 +143,7 @@ function wkSummary() {
 function wkCard(p) {
   const e = wkEntry(p.id), W = G.wk, D = e && e.st === 'done' && W.done[p.id], ai = G.phase === 'po' || G.phase === 'draft' ? wkAICount(p.id) : 0;
   let b = '';
-  if (D) b = `<div class="small"><b>${D.d}</b> 우리 시설 · 코치진 추정 범위: 현재 기량 ${rng1(D.est, D.sdN)} · 상한 ${rng1(D.ceil, D.sdC)}${D.imp ? ' <span class="gold">임팩트 워크아웃</span>' : ''}</div><div class="small">시스템 적합도: ${esc(D.fit)}</div><div class="small">인터뷰: 코치진 인상 ${esc(D.impr)} · 루키 계약 의지 ${esc(D.deal)}${D.clue ? ` · 관찰 단서: ${esc(D.clue)}` : ''}</div>${D.leak ? '<div class="small bad">워크아웃 영상 유출 — 다른 구단도 같은 장면을 봤습니다.</div>' : ''}`;
+  if (D) b = `<div class="small"><b>${D.d}</b> 우리 시설 · 코치진 추정 범위: 현재 기량 ${rng1(D.est, D.sdN)} · 상한 ${rng1(D.ceil, D.sdC)}${D.imp ? ' <span class="gold">임팩트 워크아웃</span>' : ''}</div><div class="small">시스템 적합도: ${esc(D.fit)}</div><div class="small">인터뷰: 코치진 인상 ${esc(D.impr)} · 루키 계약 의지 ${esc(D.deal)}${D.clue ? ` · 관찰 단서: ${esc(D.clue)}` : ''}</div>${D.med ? `<div class="small ${D.med === 'major' ? 'bad' : ''}">메디컬(우리 의료진): ${CMB_MED_KO[D.med]}</div>` : ''}${D.leak ? '<div class="small bad">워크아웃 영상 유출 — 다른 구단도 같은 장면을 봤습니다.</div>' : ''}`;
   else if (e && e.st === 'no') b = `<div class="small bad">거절 (${e.ad}): ${esc(e.why)}</div>`;
   else if (e && e.st === 'ask') b = `<div class="small gold">초청장 발송 (${e.d}) — 에이전트 답 대기 중</div>`;
   else if (e && e.st === 'set') b = `<div class="small gold">수락 — 워크아웃 예정 (약 ${wkDays(Math.max(0, e.due - (G.clock || 0)))}일 뒤)</div>`;
