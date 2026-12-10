@@ -5362,7 +5362,8 @@ const GC_PO = { pf: 22.0, pts: 107.9, fga: 85.1, tpa: 34.4, fta: 24.8, fg: .452,
 function gcMins(m, T, cap) {   /* 정수 분, 합 = T(240 + 25×연장), 1인 상한 cap */
   const fl = m.map(x => Math.min(cap, Math.floor(x))); let rem = T - fl.reduce((a, b) => a + b, 0);
   const ord = m.map((x, i) => [x - Math.floor(x), i]).sort((a, b) => b[0] - a[0]).map(z => z[1]);
-  for (let pass = 0; rem > 0 && pass < 8; pass++) for (const i of ord) { if (rem <= 0) break; if (fl[i] < cap + pass) { fl[i]++; rem--; } }
+  const fill = ok => { for (let ex = 0; rem > 0 && ex < 8;) { let moved = false; for (const i of ord) { if (rem <= 0) break; if (ok(i) && fl[i] < cap + ex) { fl[i]++; rem--; moved = true; } } if (!moved) ex++; } };
+  fill(i => m[i] > 0); fill(() => true);   /* 계획된 로테이션 선수가 상한 아래에서 먼저 받고, 상한을 풀기 전에도 계획에 없던 벤치는 그다음(이전엔 전원에게 한 분씩 퍼져 감독 로테이션 인원을 넘겼다) */
   for (const i of ord) { if (rem >= 0) break; if (fl[i] > 0) { fl[i]--; rem++; } }
   return fl;
 }

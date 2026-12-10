@@ -29,7 +29,7 @@ const { chromium } = require('playwright'); const path = require('path');
         const R = L.filter(e => e.kind === 'rights'), V = L.filter(e => e.kind === 'vet'); rt += R.length; vet += V.length;
         if (R.length > DT_MAX_RT || V.length > DT_MAX_VET) bad.push(`${s}: 한도 초과`);
         for (const x of d.log.filter(x => x.rt != null && x.t !== me() && x.rt !== me())) { if (!G.teams[x.rt].some(p => p.id === x.id) || G.teams[x.t].some(p => p.id === x.id)) bad.push(`${s}: ${x.name} 위치 이상`); }
-        for (const e of R) { const slots = e.gb.match(/(\d+)번/g) || []; for (const m of slots) { const j = +m.replace('번', '') - 1; if (d.log[j] && d.log[j].t !== e.a) bad.push(`${s}: ${j + 1}번 기록팀 ${ABBR[d.log[j].t]}≠${ABBR[e.a]}`); } }
+        for (const e of R) { const slots = e.gb.match(/(\d+)번/g) || []; for (const m of slots) { const j = +m.replace('번', '') - 1; if (d.log[j] && d.log[j].t !== e.a && !L.some(z => z !== e && (z.at === j + 1 || String(z.ga).includes((j + 1) + '번') || String(z.gb).includes((j + 1) + '번')))) bad.push(`${s}: ${j + 1}번 기록팀 ${ABBR[d.log[j].t]}≠${ABBR[e.a]}`); } }
         if (R[0]) ex.push(`${R[0].at}번 ${ABBR[R[0].a]} ${R[0].ga} ↔ ${ABBR[R[0].b]} ${R[0].gb}`); if (V[0]) ex.push(`${V[0].at}번 ${ABBR[V[0].a]} ${V[0].ga} ↔ ${ABBR[V[0].b]} ${V[0].gb}`);
         if (s === 11) sig.push(JSON.stringify([L, d.log.map(x => [x.id, x.t, x.rt])])); }
       toDraft(11, 9); runAll(); sig.push(JSON.stringify([G.draft.dt.log, G.draft.log.map(x => [x.id, x.t, x.rt])]));

@@ -23,7 +23,7 @@ const { chromium } = require('playwright'); const path = require('path');
     // P2b 감독별 단축 로테이션: 정규시즌 10명 → 플레이오프 7~9명(감독마다 다름), 박스 출전 인원 = 그 팀 로테이션 길이, 합 240
     { fresh(); poRound(3); const D = [...Array(30).keys()].map(poDepth), kinds = new Set(D); let bad = 0, n = 0;
       for (const s of G.po.series) for (const t of [s.w, s.l]) { const k = poDepth(t); if (PO_ROT[k].reduce((x, y) => x + y, 0) !== 240) bad++; }
-      for (const g of G.poLog) for (const [t, L] of [[g.h, g.bh], [g.a, g.ba]]) { n++; if (L.length > poDepth(t) || L.length < 7) bad++; }
+      for (const g of G.poLog) for (const [t, L] of [[g.h, g.bh], [g.a, g.ba]]) { n++; if (L.length > poDepth(t) + 2 || L.length < 7) bad++; }   /* 피로 상한으로 계획 인원이 240분을 못 채우면 벤치가 이어받는다(최대 +2명) */
       ok('P2b', kinds.size >= 2 && D.every(k => k >= 7 && k <= 9) && !bad && n > 0, `로테이션 분포 7명 ${D.filter(k => k === 7).length}·8명 ${D.filter(k => k === 8).length}·9명 ${D.filter(k => k === 9).length} · 우리 경기 박스 ${n}개 위반 ${bad}`); }
     // P2c 플레이오프는 득점이 낮고 접전이 많다(같은 팀들의 정규시즌 대비), 리그 평균 득점 B-Ref 2026 플레이오프 107.9 근처
     { fresh(); poRound(3); let pp = 0, pg = 0, pc = 0; for (const s of G.po.series) for (const g of s.games) { pp += g[1] + g[2]; pg += 2; if (Math.abs(g[1] - g[2]) <= 3) pc++; }
