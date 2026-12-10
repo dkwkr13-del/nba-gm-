@@ -9,7 +9,7 @@ const { chromium } = require('playwright'); const path = require('path');
     previewLeague(5, 'real'); startGame(12, 5); careerInit('career'); G.easy = false; const u0 = me(); let n = 0;
     while (G.phase !== 'po' && n++ < 400) stepOne(); while (G.poShown < 3) poReveal();   // 플레이오프 마지막 라운드 직전
     const snap = JSON.stringify(G), rs = RNG.s; const fresh = () => { G = JSON.parse(snap); RNG.s = rs; G.easy = false; MK_CACHE = { k: null, mode: {}, slot: {} }; };
-    const endSeason = () => poReveal();
+    const endSeason = () => { let k = 0; while (G.phase === 'po' && !G.over && k++ < 60) poReveal(); };   /* 플레이오프는 경기일 진행: 파이널 끝까지 */
     // K1 모드 기본값: 기존 세이브(G.career 없음)는 고정 프랜차이즈, 임기는 실제 시즌 기록으로만 복원
     { fresh(); const h = G.hist.slice(); delete G.career; G.hist = [{ year: G.year - 1, W: 40, L: 42, po: false, champ: false }]; const C = ensureCareer();
       ok('K1', C.mode === 'fixed' && C.stints[0].from === G.year - 1 && C.stints[0].W === 40 && C.stints[0].L === 42 && !careerOn(), `기본 ${C.mode} · 임기 시작 ${seasonLabel(C.stints[0].from)} · 기록 ${C.stints[0].W}-${C.stints[0].L}`); G.hist = h; }
@@ -81,7 +81,7 @@ const { chromium } = require('playwright'); const path = require('path');
   // K13 휴식 UI: 시장 모달의 '한 시즌 쉬기' 버튼 → 무직 화면(구직 시장 카드) → 제안 검토·취임 버튼으로 복귀
   { const p3 = await b.newPage(); p3.on('pageerror', e => errs.push(e.message)); await p3.goto('file://' + path.resolve(__dirname, '../nba_gm.html'));
     await p3.click('[data-a=new][data-v=real]'); await p3.click('[data-a=carmode][data-v=career]'); await p3.click('.tcard >> nth=4'); await p3.waitForSelector('.top');
-    await p3.evaluate(() => { let n = 0; while (G.phase !== 'po' && n++ < 400) stepOne(); while (G.poShown < 3) poReveal(); G.metrics.owner = -100; poReveal(); render(); });
+    await p3.evaluate(() => { let n = 0; while (G.phase !== 'po' && n++ < 400) stepOne(); while (G.poShown < 3) poReveal(); G.metrics.owner = -100; let k = 0; while (G.phase === 'po' && k++ < 60) poReveal(); render(); });
     await p3.waitForSelector('[data-a=carrest]'); await p3.click('[data-a=carrest]'); await p3.waitForFunction(() => G.career.st === 'market' && G.user === null, null, { timeout: 120000 }); await p3.waitForTimeout(300);
     const idle = await p3.textContent('#app'); await p3.evaluate(() => { if (!G.career.offers.some(o => o.st === 'open')) { if (!G.career.vac.length) G.career.vac.push(7); G.career.rep = 95; careerOpenMarket('rest'); } render(); });
     await p3.click('[data-a=carsel]'); await p3.click('[data-a=caracc]'); await p3.waitForSelector('.top'); const back = await p3.evaluate(() => [me(), G.career.st, !!document.querySelector('.top')]);
