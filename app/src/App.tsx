@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowLeftRight,
+  Award,
   Briefcase,
   Calendar,
   DollarSign,
@@ -14,6 +15,7 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
+import { ArchiveTab } from './components/ArchiveTab';
 import { BoxScoreModal } from './components/BoxScoreModal';
 import { FinanceTab } from './components/FinanceTab';
 import { FreeAgentsTab } from './components/FreeAgentsTab';
@@ -69,6 +71,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: '리그 & 구단',
     items: [
       { id: 'standings', label: '순위 & 플레이오프', icon: Trophy },
+      { id: 'archive', label: '어워드 & 명예의 전당', icon: Award },
       { id: 'league', label: '리그 현황', icon: Globe },
       { id: 'office', label: '프런트 오피스', icon: Briefcase },
     ],
@@ -178,6 +181,7 @@ export default function App() {
               {activeTab === 'draft' && <OffseasonTab />}
               {activeTab === 'fa' && <FreeAgentsTab />}
               {activeTab === 'league' && <LeagueTab />}
+              {activeTab === 'archive' && <ArchiveTab />}
               {activeTab === 'office' && <FrontOfficeTab />}
             </main>
           </div>

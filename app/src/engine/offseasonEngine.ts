@@ -137,7 +137,13 @@ export function rolloverToNextSeason(
   freeAgents: FreeAgent[],
   cba: CBAConfig,
   nextYearStart: number
-): { teams: Team[]; freeAgents: FreeAgent[]; cba: CBAConfig; retiredNames: string[] } {
+): {
+  teams: Team[];
+  freeAgents: FreeAgent[];
+  cba: CBAConfig;
+  retiredNames: string[];
+  retiredPlayers: { id: string; name: string; teamId: string; ovr: number }[];
+} {
   const newCba: CBAConfig = {
     salaryFloor: Math.round(cba.salaryFloor * 1.07),
     salaryCap: Math.round(cba.salaryCap * 1.07),
@@ -154,6 +160,7 @@ export function rolloverToNextSeason(
   };
 
   const retiredNames: string[] = [];
+  const retiredPlayers: { id: string; name: string; teamId: string; ovr: number }[] = [];
   const nextFAs: FreeAgent[] = freeAgents
     .map((f) => ({ ...f, age: f.age + 1 }))
     .filter((f) => f.age < 40);
@@ -164,6 +171,7 @@ export function rolloverToNextSeason(
       const nextAge = p.age + 1;
       if (nextAge >= 39 && (p.ovr < 82 || nextAge >= 42)) {
         retiredNames.push(`${p.name} (${t.abbr})`);
+        retiredPlayers.push({ id: p.id, name: p.name, teamId: t.id, ovr: p.ovr });
         continue;
       }
 
@@ -240,5 +248,5 @@ export function rolloverToNextSeason(
     };
   });
 
-  return { teams: nextTeams, freeAgents: nextFAs, cba: newCba, retiredNames };
+  return { teams: nextTeams, freeAgents: nextFAs, cba: newCba, retiredNames, retiredPlayers };
 }

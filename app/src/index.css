@@ -1153,3 +1153,65 @@ button {
   border-color: rgba(253, 185, 39, 0.35);
 }
 
+/* Awards & Hall of Fame Archive (Phase 5C) */
+.awards-trophy-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+@media (max-width: 1120px) {
+  .awards-trophy-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .awards-trophy-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.award-trophy-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-top-width: 3px;
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+}
+.all-nba-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+@media (max-width: 980px) {
+  .all-nba-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.leaders-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 980px) {
+  .leaders-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .leaders-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.hof-plaque-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+.hof-plaque-card {
+  background: linear-gradient(155deg, rgba(253, 185, 39, 0.12), rgba(15, 23, 42, 0.92));
+  border: 1px solid rgba(253, 185, 39, 0.42);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+
+

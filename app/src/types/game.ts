@@ -336,6 +336,99 @@ export interface ActivityLog {
   message: string;
 }
 
+export interface AwardWinner {
+  playerId: string;
+  name: string;
+  teamId: string;
+  pos: string;
+  ovr: number;
+  gp: number;
+  ppg: number;
+  rpg: number;
+  apg: number;
+  spg: number;
+  bpg: number;
+  fgPct: number;
+  score: number;
+}
+
+export interface SeasonAwards {
+  season: string;
+  mvp: AwardWinner | null;
+  dpoy: AwardWinner | null;
+  roy: AwardWinner | null;
+  sixthMan: AwardWinner | null;
+  allNbaFirst: AwardWinner[];
+  allNbaSecond: AwardWinner[];
+  allNbaThird: AwardWinner[];
+}
+
+export interface SeasonHistoryRecord {
+  season: string;
+  seasonStartYear: number;
+  championId: string | null;
+  championName: string;
+  runnerUpId: string | null;
+  runnerUpName: string;
+  finalsMvp: { name: string; teamId: string; ppg: number; rpg: number; apg: number } | null;
+  userTeamId: string;
+  userRecord: string;
+  userConfRank: number;
+  awards: SeasonAwards;
+  scoringLeader: AwardWinner | null;
+  reboundLeader: AwardWinner | null;
+  assistLeader: AwardWinner | null;
+  tradeCount: number;
+}
+
+export interface PlayerCareerStats {
+  playerId: string;
+  name: string;
+  pos: string;
+  lastTeamId: string;
+  seasons: number;
+  gp: number;
+  pts: number;
+  reb: number;
+  ast: number;
+  stl: number;
+  blk: number;
+  fgm: number;
+  fga: number;
+  tpm: number;
+  tpa: number;
+  mvps: number;
+  finalsMvps: number;
+  dpoys: number;
+  roys: number;
+  sixthManAwards: number;
+  allNbaFirst: number;
+  allNbaSecond: number;
+  allNbaThird: number;
+  championships: number;
+  retiredSeason?: string;
+  hofScore: number;
+}
+
+export interface HallOfFameInductee {
+  playerId: string;
+  name: string;
+  pos: string;
+  primaryTeamId: string;
+  inductedSeason: string;
+  hofScore: number;
+  seasons: number;
+  totalPts: number;
+  careerPpg: number;
+  careerRpg: number;
+  careerApg: number;
+  mvps: number;
+  finalsMvps: number;
+  championships: number;
+  allNbaTotal: number;
+  summary: string;
+}
+
 export interface SaveSlotMeta {
   slotId: number;
   saveName: string;
@@ -367,5 +460,10 @@ export interface PersistedGameSnapshot {
     inbox?: InboxMessage[];
     prepReviewed?: boolean;
     leagueTrades?: LeagueTradeRecord[];
+    currentAwards?: SeasonAwards | null;
+    seasonHistory?: SeasonHistoryRecord[];
+    careerStats?: Record<string, PlayerCareerStats>;
+    hallOfFame?: HallOfFameInductee[];
   };
 }
+

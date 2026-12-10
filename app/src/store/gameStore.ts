@@ -2,6 +2,13 @@ import { create } from 'zustand';
 import rawLeagueData from '../data/leagueData.json';
 import { simulateAiTradesForWindow } from '../engine/aiTradeEngine';
 import {
+  buildAwardsInboxMessage,
+  computeLeagueStatLeaders,
+  computeSeasonAwards,
+  inductRetiredToHallOfFame,
+  mergeSeasonIntoCareerStats,
+} from '../engine/awardsEngine';
+import {
   createInitialOnboardingInbox,
   createMilestoneMessages,
   getRecommendedTacticsForCoach,
@@ -16,7 +23,7 @@ import {
   rolloverToNextSeason,
   runDraftLottery,
 } from '../engine/offseasonEngine';
-import { advancePlayoffRound, initializePlayoffs } from '../engine/playoffs';
+import { advancePlayoffRound, initializePlayoffs, sortConferenceStandings } from '../engine/playoffs';
 import { generateSeasonSchedule } from '../engine/schedule';
 import { applyMultiTeamTrade } from '../engine/tradeEngine';
 import type {
@@ -25,6 +32,7 @@ import type {
   DraftProspect,
   FreeAgent,
   GameResult,
+  HallOfFameInductee,
   InboxMessage,
   LeagueDataFile,
   LeagueTradeRecord,
@@ -35,10 +43,13 @@ import type {
   PersistedGameSnapshot,
   Player,
   PlayerBoxLine,
+  PlayerCareerStats,
   PlayerSeasonStats,
   PlayoffState,
   SaveSlotMeta,
   ScheduledGame,
+  SeasonAwards,
+  SeasonHistoryRecord,
   Team,
   TeamTactics,
 } from '../types/game';
@@ -80,6 +91,7 @@ export type ActiveTab =
   | 'draft'
   | 'fa'
   | 'league'
+  | 'archive'
   | 'office';
 
 interface GameStore {
@@ -102,6 +114,10 @@ interface GameStore {
   selectedMessageId: string | null;
   prepReviewed: boolean;
   leagueTrades: LeagueTradeRecord[];
+  currentAwards: SeasonAwards | null;
+  seasonHistory: SeasonHistoryRecord[];
+  careerStats: Record<string, PlayerCareerStats>;
+  hallOfFame: HallOfFameInductee[];
   logs: ActivityLog[];
   activeTab: ActiveTab;
   selectedPlayerId: string | null;
@@ -165,7 +181,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
     userTeamName: team.name,
     teamRecord: `${team.wins}승 ${team.losses}패`,
     payroll: team.payroll,
-    version: '1.4.0',
+    version: '1.5.0',
   };
   return {
     meta,
@@ -184,6 +200,10 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       inbox: state.inbox.slice(0, 80),
       prepReviewed: state.prepReviewed,
       leagueTrades: state.leagueTrades.slice(0, 120),
+      currentAwards: state.currentAwards,
+      seasonHistory: state.seasonHistory,
+      careerStats: state.careerStats,
+      hallOfFame: state.hallOfFame,
     },
   };
 }
@@ -427,6 +447,20 @@ function runSimulationUntil(state: GameStore, targetDate: string) {
     }
   }
 
+  let nextAwards = state.currentAwards;
+  if (allRegPlayed && !nextAwards) {
+    nextAwards = computeSeasonAwards(finalTeams, nextStats, state.season, state.seasonStartYear);
+    newInbox.unshift(buildAwardsInboxMessage(nextAwards, state.season, targetDate));
+    if (nextAwards.mvp) {
+      newLogs.unshift({
+        id: `log-awards-${Date.now()}`,
+        date: targetDate,
+        type: 'system',
+        message: `🏅 ${state.season} 정규시즌 어워드 발표! MVP: ${nextAwards.mvp.name} (${nextAwards.mvp.teamId})${nextAwards.roy ? ` · 신인왕: ${nextAwards.roy.name}` : ''}`,
+      });
+    }
+  }
+
   return {
     teams: finalTeams,
     schedule: nextSchedule,
@@ -434,6 +468,7 @@ function runSimulationUntil(state: GameStore, targetDate: string) {
     recentResults: [...newResults, ...state.recentResults].slice(0, 140),
     inbox: [...newInbox, ...state.inbox].slice(0, 80),
     leagueTrades: [...aiTradeRes.trades, ...state.leagueTrades].slice(0, 120),
+    currentAwards: nextAwards,
     logs: [...newLogs, ...state.logs].slice(0, 200),
     gamePhase: nextPhase,
     playoffs: nextPlayoffs,
@@ -512,6 +547,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
   selectedMessageId: null,
   prepReviewed: false,
   leagueTrades: [],
+  currentAwards: null,
+  seasonHistory: [],
+  careerStats: {},
+  hallOfFame: [],
   logs: [],
   activeTab: 'home',
   selectedPlayerId: null,
@@ -562,6 +601,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       selectedMessageId: initInbox[0]?.id ?? null,
       prepReviewed: false,
       leagueTrades: [],
+      currentAwards: null,
+      seasonHistory: [],
+      careerStats: {},
+      hallOfFame: [],
       logs: [initLog],
       activeTab: 'home',
       selectedPlayerId: null,
@@ -981,6 +1024,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       playoffs: sim.playoffs,
       inbox: sim.inbox,
       leagueTrades: sim.leagueTrades,
+      currentAwards: sim.currentAwards,
       logs: sim.logs,
       toast: {
         message:
@@ -1016,6 +1060,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       playoffs: sim.playoffs,
       inbox: sim.inbox,
       leagueTrades: sim.leagueTrades,
+      currentAwards: sim.currentAwards,
       logs: sim.logs,
       activeBoxScore: sim.latestUserGame,
       toast: {
@@ -1043,13 +1088,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
       playoffs: sim.playoffs,
       inbox: sim.inbox,
       leagueTrades: sim.leagueTrades,
+      currentAwards: sim.currentAwards,
       logs: sim.logs,
       activeTab: 'standings',
       toast: {
         message:
           sim.aiTradeCount > 0
-            ? `${state.season} 정규시즌 82경기 완료! (AI 트레이드 ${sim.aiTradeCount}건 포함)`
-            : `${state.season} 정규시즌 82경기 완료! 플레이오프가 시작됩니다.`,
+            ? `${state.season} 정규시즌 82경기 완료! (어워드 발표 & AI 트레이드 ${sim.aiTradeCount}건)`
+            : `${state.season} 정규시즌 82경기 완료! 어워드 발표 및 플레이오프가 시작됩니다.`,
         tone: 'success',
       },
     });
@@ -1078,6 +1124,62 @@ export const useGameStore = create<GameStore>((set, get) => ({
         ? `🏆 ${champTeam.name} ${state.season} NBA 파이널 우승! (Finals MVP: ${nextPo.finalsMvp?.name ?? '-'}) — 드래프트/오프시즌 탭이 열렸습니다!`
         : `[플레이오프] ${stageLabels[nextPo.stage]} 대진이 확정되었습니다.`;
 
+    let nextHistory = state.seasonHistory;
+    let nextCareer = state.careerStats;
+    let finalAwards = state.currentAwards;
+
+    if (nextPo.stage === 'complete' && !state.seasonHistory.some((h) => h.season === state.season)) {
+      if (!finalAwards) {
+        finalAwards = computeSeasonAwards(state.teams, state.playerStats, state.season, state.seasonStartYear);
+      }
+      const finalsSeries = nextPo.series.find((s) => s.round === 4);
+      const runnerUpId =
+        finalsSeries && nextPo.championId
+          ? finalsSeries.highSeedId === nextPo.championId
+            ? finalsSeries.lowSeedId
+            : finalsSeries.highSeedId
+          : null;
+      const runnerUpTeam = runnerUpId ? state.teams.find((t) => t.id === runnerUpId) : null;
+
+      const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+      let userConfRank = 0;
+      if (userTeam) {
+        const conf = sortConferenceStandings(state.teams, userTeam.conference);
+        userConfRank = conf.findIndex((t) => t.id === userTeam.id) + 1;
+      }
+
+      const leaders = computeLeagueStatLeaders(state.teams, state.playerStats, state.seasonStartYear);
+      const seasonTrades = state.leagueTrades.filter((tr) => tr.season === state.season).length;
+
+      const histRecord: SeasonHistoryRecord = {
+        season: state.season,
+        seasonStartYear: state.seasonStartYear,
+        championId: nextPo.championId,
+        championName: champTeam?.name ?? '-',
+        runnerUpId,
+        runnerUpName: runnerUpTeam?.name ?? '-',
+        finalsMvp: nextPo.finalsMvp,
+        userTeamId: state.userTeamId ?? '',
+        userRecord: userTeam ? `${userTeam.wins}승 ${userTeam.losses}패` : '-',
+        userConfRank,
+        awards: finalAwards,
+        scoringLeader: leaders.ppg[0] ?? null,
+        reboundLeader: leaders.rpg[0] ?? null,
+        assistLeader: leaders.apg[0] ?? null,
+        tradeCount: seasonTrades,
+      };
+
+      nextHistory = [histRecord, ...state.seasonHistory];
+      nextCareer = mergeSeasonIntoCareerStats(
+        state.careerStats,
+        state.playerStats,
+        state.teams,
+        finalAwards,
+        nextPo.championId,
+        nextPo.finalsMvp
+      );
+    }
+
     const extraInbox: InboxMessage[] =
       nextPo.stage === 'complete' && champTeam
         ? [
@@ -1090,12 +1192,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
               subject: `[파이널 결산] ${champTeam.name}, ${state.season} NBA 챔피언 등극!`,
               body:
                 `${champTeam.name}가 ${state.season} NBA 파이널 정상에 올랐습니다!\n` +
-                `• Finals MVP: ${nextPo.finalsMvp?.name ?? '-'}\n\n` +
-                `이제 오프시즌이 개막합니다. [드래프트 & 오프시즌] 탭에서 로터리 추첨과 신인 드래프트를 진행하세요.`,
+                `• Finals MVP: ${nextPo.finalsMvp?.name ?? '-'}\n` +
+                `• 정규시즌 MVP: ${finalAwards?.mvp ? `${finalAwards.mvp.name} (${finalAwards.mvp.teamId})` : '-'}\n\n` +
+                `시즌 기록이 [어워드 & 명예의 전당] 아카이브에 영구 등재되었습니다. 이제 [드래프트 & 오프시즌] 탭에서 로터리 추첨과 신인 드래프트를 진행하세요.`,
               read: false,
               requiresAction: false,
-              quickLinkTab: 'draft',
-              quickLinkLabel: '드래프트 로터리 이동',
+              quickLinkTab: 'archive',
+              quickLinkLabel: '시즌 아카이브 보기',
             },
           ]
         : [];
@@ -1104,6 +1207,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       currentDate: nextDate,
       gamePhase: nextPo.stage === 'complete' ? '오프시즌' : '플레이오프',
       playoffs: nextPo,
+      currentAwards: finalAwards,
+      seasonHistory: nextHistory,
+      careerStats: nextCareer,
       inbox: [...extraInbox, ...state.inbox].slice(0, 80),
       logs: [
         { id: `log-po-${Date.now()}`, date: nextDate, type: 'system', message: logMsg },
@@ -1200,6 +1306,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const nextStartYear = state.seasonStartYear + 1;
     const nextSeasonLabel = `${nextStartYear}-${String(nextStartYear + 1).slice(2)}`;
     const rolled = rolloverToNextSeason(state.teams, state.freeAgents, state.cba, nextStartYear);
+
+    const existingHofIds = new Set(state.hallOfFame.map((h) => h.playerId));
+    const hofRes = inductRetiredToHallOfFame(
+      state.careerStats,
+      rolled.retiredPlayers,
+      state.season,
+      existingHofIds
+    );
+    const nextHallOfFame = [...hofRes.newInductees, ...state.hallOfFame];
+
     const rawSched = generateSeasonSchedule(rolled.teams, nextStartYear * 100 + 7);
     const yearDelta = nextStartYear - 2026;
     const shiftedSched = rawSched.map((g) => {
@@ -1213,11 +1329,32 @@ export const useGameStore = create<GameStore>((set, get) => ({
       ? createInitialOnboardingInbox(nextUserTeam, rolled.cba, startDate, nextSeasonLabel)
       : [];
 
+    if (hofRes.newInductees.length > 0) {
+      newSeasonInbox.unshift({
+        id: `msg-hof-${nextStartYear}`,
+        date: startDate,
+        category: 'media',
+        senderName: '네이스미스 농구 명예의 전당',
+        senderRole: 'Hall of Fame Committee',
+        subject: `[명예의 전당 헌액] ${hofRes.newInductees.map((h) => h.name).join(', ')} 공식 입성!`,
+        body:
+          `은퇴를 선언한 레전드 선수들이 네이스미스 농구 명예의 전당(Hall of Fame)에 공식 헌액되었습니다.\n\n` +
+          hofRes.newInductees
+            .map((h) => `🏛️ ${h.name} (${h.primaryTeamId}) — ${h.summary} (HoF 지수 ${h.hofScore})`)
+            .join('\n') +
+          `\n\n[어워드 & 명예의 전당] 탭에서 역대 헌액자 명단을 확인하세요.`,
+        read: false,
+        requiresAction: false,
+        quickLinkTab: 'archive',
+        quickLinkLabel: '명예의 전당 보기',
+      });
+    }
+
     const log: ActivityLog = {
       id: `log-newseason-${Date.now()}`,
       date: startDate,
       type: 'system',
-      message: `🎉 ${nextSeasonLabel} 시즌 개막! (샐러리캡 +7% 상승, 선수 성장/쇠퇴 및 은퇴 ${rolled.retiredNames.length}명 반영)`,
+      message: `🎉 ${nextSeasonLabel} 시즌 개막! (샐러리캡 +7% 상승, 은퇴 ${rolled.retiredNames.length}명${hofRes.newInductees.length > 0 ? ` · 명예의 전당 헌액 ${hofRes.newInductees.length}명` : ''})`,
     };
 
     set({
@@ -1235,6 +1372,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       offseason: null,
       upcomingDraftClass: nextDraftClass,
       activeEvent: null,
+      currentAwards: null,
+      careerStats: hofRes.careerStats,
+      hallOfFame: nextHallOfFame,
       inbox: [...newSeasonInbox, ...state.inbox].slice(0, 80),
       selectedMessageId: newSeasonInbox[0]?.id ?? null,
       prepReviewed: false,
@@ -1308,6 +1448,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
         selectedMessageId: restoredInbox[0]?.id ?? null,
         prepReviewed: snap.state.prepReviewed ?? false,
         leagueTrades: snap.state.leagueTrades ?? [],
+        currentAwards: snap.state.currentAwards ?? null,
+        seasonHistory: snap.state.seasonHistory ?? [],
+        careerStats: snap.state.careerStats ?? {},
+        hallOfFame: snap.state.hallOfFame ?? [],
         activeTab: 'home',
         selectedPlayerId: null,
         activeBoxScore: null,
