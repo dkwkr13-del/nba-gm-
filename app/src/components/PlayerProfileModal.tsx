@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Activity, Award, Calendar, Crown, DollarSign, Shield, Trophy, X } from 'lucide-react';
 import { computeHofScore } from '../engine/awardsEngine';
 import { useGameStore } from '../store/gameStore';
@@ -150,6 +151,14 @@ function buildContractTimeline(player: Player, seasonStartYear: number): Contrac
 }
 
 export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProps) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   const {
     season,
     seasonStartYear,
@@ -251,7 +260,7 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
   if (combinedCareer?.allNbaThird) trophyBadges.push({ label: `All-NBA 3rd ×${combinedCareer.allNbaThird}`, tone: 'badge-muted' });
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop modal-backdrop-top" onClick={onClose}>
       <div className="modal-card modal-card-wide" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div

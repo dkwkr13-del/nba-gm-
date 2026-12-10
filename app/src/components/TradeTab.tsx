@@ -38,7 +38,7 @@ function stanceMeta(stance: LiveTradeStance): { label: string; badgeClass: strin
 }
 
 export function TradeTab() {
-  const { teams, userTeamId, cba, currentDate, seasonStartYear, leagueTrades, executeMultiTeamTrade } = useGameStore();
+  const { teams, userTeamId, cba, currentDate, seasonStartYear, leagueTrades, executeMultiTeamTrade, openPlayerProfile } = useGameStore();
   const userTeam = teams.find((t) => t.id === userTeamId);
   const otherTeams = useMemo(() => teams.filter((t) => t.id !== userTeamId), [teams, userTeamId]);
 
@@ -925,7 +925,9 @@ export function TradeTab() {
                         </div>
                       </td>
                       <td>
-                        <strong>{entry.player.name}</strong>{' '}
+                        <button className="player-link" onClick={() => openPlayerProfile(entry.player.id)}>
+                          {entry.player.name}
+                        </button>{' '}
                         {entry.player.isExpiring && <span className="badge badge-amber">EXP</span>}
                       </td>
                       <td>{entry.player.pos}</td>

@@ -744,6 +744,9 @@ button {
   justify-content: center;
   padding: 20px;
 }
+.modal-backdrop-top {
+  z-index: 110;
+}
 .modal-card {
   width: 100%;
   max-width: 680px;

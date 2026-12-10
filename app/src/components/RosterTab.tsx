@@ -108,11 +108,18 @@ export function RosterTab() {
                     <tr
                       key={p.id}
                       className={`${p.injury ? 'row-injured' : ''} ${isSel ? 'row-selected' : ''}`}
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => setSelectedPlayerId(p.id)}
                     >
                       <td>
                         <button
                           className="player-link"
-                          onClick={() => setSelectedPlayerId(p.id)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedPlayerId(p.id);
+                            openPlayerProfile(p.id);
+                          }}
+                          title="선수 스카우팅 카드 열기"
                         >
                           {p.name}
                         </button>
@@ -171,11 +178,18 @@ export function RosterTab() {
                     <tr
                       key={p.id}
                       className={`${p.injury ? 'row-injured' : ''} ${isSel ? 'row-selected' : ''}`}
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => setSelectedPlayerId(p.id)}
                     >
                       <td>
                         <button
                           className="player-link"
-                          onClick={() => setSelectedPlayerId(p.id)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedPlayerId(p.id);
+                            openPlayerProfile(p.id);
+                          }}
+                          title="선수 스카우팅 카드 열기"
                         >
                           {p.name}
                         </button>
