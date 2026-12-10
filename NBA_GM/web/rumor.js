@@ -45,8 +45,9 @@ function rumorTick() {
   const pr = day >= DEADLINE_DAY - 10 ? .55 : .22; if (hrand('rm', G.year, day) >= pr) return;
   const sellers = [...Array(30).keys()].filter(t => t !== G.user && teamMode(t) !== 'contend'); if (!sellers.length) return;
   // 취재는 실제 논의가 있는 곳에 몰린다: 판매 후보 2~3명을 살펴 실제 입찰이 있는 선수를 먼저, 없으면 절반만 '시장에 내놓았다' 보도
-  const st0 = Math.floor(hrand('rms', G.year, day) * sellers.length); let s = null, X = null, bid = null;
-  for (let i = 0; i < Math.min(3, sellers.length) && !bid; i++) { const ss = sellers[(st0 + i * 7) % sellers.length], XX = sellCands(ss).find(p => !rmOpenFor(p.id)); if (!XX) continue; const bb = bestBid(ss, XX, [G.user]); if (!X || bb) { s = ss; X = XX; bid = bb; } }
+  const st0 = Math.floor(hrand('rms', G.year, day) * sellers.length); let s = null, X = null, bid = null, nego = null;
+  { const nn = (G.aiNeg || []).find(z => z.st === 'open' && !z.rm && !rmOpenFor(z.pid) && findPlayer(z.pid) && findPlayer(z.pid).team === z.s && z.s !== G.user && z.b !== G.user); if (nn && hrand('rmneg', G.year, day, nn.id) < .6) { nn.rm = true; nego = nn; s = nn.s; X = findPlayer(nn.pid); bid = { b: nn.b, sSurplus: nn.i >= 1 ? 0 : -1 }; } }
+  for (let i = 0; i < Math.min(3, sellers.length) && !bid && !nego; i++) { const ss = sellers[(st0 + i * 7) % sellers.length], XX = sellCands(ss).find(p => !rmOpenFor(p.id)); if (!XX) continue; const bb = bestBid(ss, XX, [G.user]); if (!X || bb) { s = ss; X = XX; bid = bb; } }
   if (!X || (!bid && (hrand('rmshop', G.year, day) < .5 || ensureRumor().some(r => r.pid === X.id && r.y === G.year)))) return;   // 입찰 없는 '시장에 내놓았다'는 한 시즌 한 번만
   const bid2 = bid ? bestBid(s, X, [G.user, bid.b]) : null, rep = rmPickRep(G.year, day, X.id), right = hrand('rmacc', G.year, day, X.id) < rep.acc;
   const real = !bid ? 0 : bid.sSurplus >= 0 ? 2 : 1;   // 실제 진행 단계: 0 판매 검토만, 1 입찰 있음(판매 팀 기준 미달), 2 양측이 받아들일 입찰
@@ -56,7 +57,7 @@ function rumorTick() {
   const src = ['S', 'A', 'B'].includes(rep.tier) ? 'press' : 'street', str = RM_STR[said];
   const txt = b != null ? `${rep.name}: ${teamName(b)}이(가) ${teamName(s)}의 ${X.name}에게 관심 — ${RM_STR_TXT[str]}.`
     : said ? `${rep.name}: ${teamName(s)}의 ${X.name}을(를) 두고 복수 구단이 문의 중 — ${RM_STR_TXT[str]}.` : `${rep.name}: ${teamName(s)}, ${X.name}을(를) 트레이드 시장에 내놓은 것으로 알려짐.`;
-  rmEmit('trade', { kind: 'trade', src, rep: rep.id, pid: X.id, s, b, str, until, txt, hid: { b: bid ? bid.b : null, b2: bid2 ? bid2.b : null, real, right, srcN: right ? 2 : 1 } }, rmMine(X) || rmStar(X));
+  rmEmit('trade', { kind: 'trade', src, rep: rep.id, pid: X.id, s, b, str, until, txt, hid: { b: bid ? bid.b : null, b2: bid2 ? bid2.b : null, real, right, srcN: right ? 2 : 1, neg: nego ? nego.id : null } }, rmMine(X) || rmStar(X));
 }
 function rmPubTrade(o) {
   const X = findPlayer(o.pid); if (!X || X.team !== o.s) return null; const r = rmAdd(o);
@@ -99,7 +100,7 @@ function rmResolve() {
     if (day >= r.until) { rmSet(r, r.kind === 'leak' ? 'denied' : 'faded', hpick([`${name} 트레이드설 사실무근 — 에이전트: "선수는 현 소속팀에 집중하고 있다."`, `${name} 관련 논의, 진전 없이 잦아듦.`, `${teamName(r.s)} 관계자: "${name} 건은 구체적인 대화가 없었다."`], r.id, 'fade')); continue; }
     // 양측이 받아들일 입찰이 실제로 있었던 소문: AI 시장이 다시 계산해 여전히 성립하면 체결(하루 12%). 체결 구단은 그때의 최고 입찰
     // 먼저 보도 시점에 실제로 논의하던 구단(hid.b)과의 거래를 다시 계산, 안 되면 그날의 최고 입찰
-    if (r.hid.real === 2 && r.kind === 'trade' && hrand('rmdo', r.id, day) < .12) { let bid = r.hid.b != null ? buildBid(r.hid.b, r.s, X) : null; if (!bid || bid.sSurplus < 0) bid = bestBid(r.s, X, [G.user]); if (bid && bid.sSurplus >= 0) doBid(bid, 'ai'); } }
+    if (r.hid.real === 2 && r.kind === 'trade' && !r.hid.neg && hrand('rmdo', r.id, day) < .12) { let bid = r.hid.b != null ? buildBid(r.hid.b, r.s, X) : null; if (!bid || bid.sSurplus < 0) bid = bestBid(r.s, X, [G.user]); if (bid && bid.sSurplus >= 0) doBid(bid, 'ai'); } }
 }
 
 // ── 에이전트 주장 기록(talk.js 연장 협상 '다른 팀 관심' 답변) — 확인 수단이 없으면 '확인 불가'로 남긴다 ──

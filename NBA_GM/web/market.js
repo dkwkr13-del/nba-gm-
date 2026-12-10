@@ -29,6 +29,7 @@ function buildBid(b, s, X, o = {}) {
   const needSal = (X.sal - .1 * price(G.year)) / 1.25, one = pool.find(([p]) => p.sal >= needSal && p.sal <= X.sal * 1.25 + 1); if (one) outs.push(one[0]);
   let lg = legal(), i = 0; while (!lg.ok && outs.length < 3 && i < pool.length) { if (!/급여 매칭|로스터|양쪽 모두/.test(lg.msg)) return null; const p = pool[i++][0]; if (outs.includes(p)) continue; outs.push(p); lg = legal(); }
   if (!lg.ok) return null;
+  const trail = [{ o: outs.map(p => p.id), k: ks.map(k => k.id) }];   /* 협상 경과(aineg.js): 처음 안 → 추가 제시들 */
   // 2) 판매 팀이 만족할 때까지 지명권 → 추가 선수
   const bNeed = (typeof plWinNow === 'function' ? plWinNow(b) : teamMode(b) === 'contend') ? .5 - (o.panic ? 3 : 0) : 2 - (o.panic ? 3 : 0);   // 데드라인 바이어 오버페이 허용
   const bG = () => aiVal(b, X) - outs.reduce((a, p) => a + aiVal(b, p), 0) - ks.reduce((a, k) => a + aiPickVal(b, k), 0);
@@ -41,11 +42,11 @@ function buildBid(b, s, X, o = {}) {
       if (!lg2.ok || g < bNeed) return; const sc = e.ok ? 1e3 - v : e.gain; if (!best || sc > best.sc) best = { arr, x, sc, e }; };
     if (ks.length < 3) for (const [k, v] of kpool) if (!ks.includes(k) && (k.rd === 2 || ks.filter(q => q.rd === 1).length < r1Max)) tryAdd(ks, k, v);
     if (outs.length < 3) for (const [p, v] of pool) if (!outs.includes(p)) tryAdd(outs, p, v);
-    if (!best || best.e.gain <= se.gain) break; best.arr.push(best.x); se = best.e;
+    if (!best || best.e.gain <= se.gain) break; best.arr.push(best.x); se = best.e; trail.push({ o: outs.map(p => p.id), k: ks.map(k => k.id) });
   }
   if (!se.ok) return null;
   const bGain = bG(); if (bGain < bNeed) return null;
-  return { b, s, X, outs, ks, sGain: se.gain, sSurplus: se.gain - se.need, bGain };
+  return { b, s, X, outs, ks, trail, sGain: se.gain, sSurplus: se.gain - se.need, bGain };
 }
 // 판매 팀 s의 선수 X에 대한 최고 제안 (exclude 팀 제외)
 function bestBid(s, X, exclude = [], o = {}) {
@@ -74,7 +75,7 @@ function sellCands(s) { const m = teamMode(s); if (typeof plSells === 'function'
 function aiTryTrade(panic, tag) {
   const sellers = [...Array(30).keys()].filter(t => t !== G.user && (typeof plSells === 'function' ? plSells(t) : teamMode(t) !== 'contend')); if (!sellers.length) return 0;
   const s = sellers[Math.floor(rnd() * sellers.length)];
-  for (const X of sellCands(s)) { const bid = bestBid(s, X, [], { panic }); if (bid) { const r = doBid(bid, tag || 'ai'); if (r.ok) return 1; } }
+  for (const X of sellCands(s)) { const bid = bestBid(s, X, [], { panic }); if (bid) { if (!panic && !tag && typeof negOpen === 'function' && AINEG_ON) { if (negOpen(bid)) return 1; continue; } const r = doBid(bid, tag || 'ai'); if (r.ok) return 1; } }
   return 0;
 }
 // 트레이드 데드라인: 리빌딩 팀들이 차례로 시장에 내놓고, 경쟁 팀들이 실제 패키지로 입찰 (최고 제안 채택)
@@ -88,6 +89,7 @@ function aiMarketTick() {
   if (!G.picks || G.over) return;
   if (G.phase === 'reg' && !G.flags.deadlinePassed && G.S && G.S.day < DEADLINE_DAY && G.S.day > 5) { if (rnd() < .035) aiTryTrade(false); }
   else if (G.phase === 'off') { if (rnd() < .2) aiTryTrade(false); }
+  if (typeof negTick === 'function') negTick();
   if (typeof stashMarketTick === 'function') stashMarketTick();
   rivalTick();
 }

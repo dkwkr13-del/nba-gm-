@@ -21,7 +21,8 @@ const PL_W = {
 };
 const PL_LEG = { contend: 'contend', rebuild: 'rebuild', middle: 'retool' };   /* aiVal(t,p,mo)에 명시된 옛 기조 이름 */
 const PL_SAY = { winnow: '우승 창구가 열려 있는 동안 지명권은 이미 꽤 썼습니다.', tank: '올해는 성적보다 육성과 지명권이 우선입니다.', tween: '올해 방향은 아직 정하지 못했습니다.' };
-const plCoreAge = t => { const R = G.teams[t].slice().sort((a, b) => b.est - a.est).slice(0, 5); return R.reduce((a, p) => a + p.age, 0) / Math.max(1, R.length); };
+const plEst = (t, p) => freshRight(p) && typeof aiView === 'function' ? aiView(t, p).est : p.est;   /* 드래프트 당일 방금 지명한 신인은 그 팀 자체 관측(우리 스카우트 추정 아님, N11) */
+const plCoreAge = t => { const R = G.teams[t].slice().sort((a, b) => plEst(t, b) - plEst(t, a)).slice(0, 5); return R.reduce((a, p) => a + p.age, 0) / Math.max(1, R.length); };
 const plPicks = t => { const y = draftYearNow(); return picksOf(t).filter(k => k.rd === 1 && k.y <= y + 2).length; };
 function plCache() { const C = mkCache(); C.plan = C.plan || {}; C.pw = C.pw || {}; return C; }
 function planCalc(t) {
@@ -85,11 +86,11 @@ const plWinNow = t => { const s = plStage(t); return s === 'contend' || s === 'w
 
 /* 로스터 니즈·포지션 균형(트레이드 평가 보정): 로테이션(추정 OVR 상위 8명)에서 포지션군(가드 G·윙 W·빅 B)이 2명 미만이면 공백, 4명을 넘으면 과잉.
    거래 전후 비용 차이를 gain 에 더한다(−4~+4, 우승 쪽 ×1.3·탱킹 ×0.4). 공개 정보(추정 OVR·포지션)만 쓰고 난수 미사용. AIPL_ON=false 이면 0. */
-function plNeedCost(R) {
-  const top = R.slice().sort((a, b) => b.est - a.est).slice(0, 8), c = { G: 0, W: 0, B: 0 }; top.forEach(p => { c[posGrp(p)]++; });
+function plNeedCost(R, t) {
+  const top = R.slice().sort((a, b) => plEst(t, b) - plEst(t, a)).slice(0, 8), c = { G: 0, W: 0, B: 0 }; top.forEach(p => { c[posGrp(p)]++; });
   let deficit = 0, surplus = 0; for (const g in c) { deficit += Math.max(0, 2 - c[g]); surplus += Math.max(0, c[g] - 4); } return deficit * 2.5 + surplus;
 }
 function aiNeedAdj(t, inP, outP) {
   if (!AIPL_ON || !G.teams[t]) return 0; const ids = new Set(outP.filter(p => p && p.team === t).map(p => p.id)), before = G.teams[t], after = before.filter(p => !ids.has(p.id)).concat(inP.filter(p => p && !isRight(p) && p.team !== t));
-  const d = plNeedCost(before) - plNeedCost(after), w = { contend: 1.3, winnow: 1.3, tank: .4 }[plStage(t)] || 1; return clamp(d * w, -4, 4);
+  const d = plNeedCost(before, t) - plNeedCost(after, t), w = { contend: 1.3, winnow: 1.3, tank: .4 }[plStage(t)] || 1; return clamp(d * w, -4, 4);
 }
