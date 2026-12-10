@@ -22,7 +22,8 @@ const { chromium } = require('playwright'); const path = require('path');
     const p2 = mk(); ng2ByMsg({ data: { pid: p2.id } }, 'no'); const rej = p2.ng2 && p2.campFight && p2.mood === 42;
     ok('N2', Math.abs(rate - .2) < .03 && disp.every(m => m.opts.length === 2 && m.def === 'no' && mine.some(p => p.id === m.data.pid)) && acc && rej, `해시 비율 ${(rate * 100).toFixed(1)}%, 분쟁 메시지 ${disp.length}건, 수용→보장+기분 +10 ${acc}, 거부→비보장 유지·캠프 경쟁·기분 -8 ${rej}`);
     // N3 방출: 비보장은 데드캡 0, 보장 전환 뒤엔 잔여 연봉이 데드캡
-    { G.phase = 'off'; const t = me0, q = G.teams[t].filter(p => p.rookie && p.pick > 30 && p.team === t)[0] || mk(); q.ng2 = true; const dead0 = deadOf(t), pay0 = payroll(t); const x = ng2Cut(q);
+    { G.phase = 'off'; const t = me0, q = G.teams[t].filter(p => p.rookie && p.pick > 30 && p.team === t)[0] || mk(); q.ng2 = true; while (G.teams[t].length < 14 && G.fa.length) { const f = G.fa.shift(); f.team = t; G.teams[t].push(f); }   /* 로스터 12명 미만 방지(시나리오 보충) */
+      const dead0 = deadOf(t), pay0 = payroll(t); const x = ng2Cut(q);
       const q2 = G.teams[t].find(p => p.ng2 && p !== q) || (() => { const z = G.teams[t].find(p => p !== q && p.rookie) || G.teams[t][1]; z.ng2 = true; z.rookie = true; return z; })(); ng2Guarantee(q2); const c = cutPlayer(t, q2, {});
       ok('N3', x.ok && deadOf(t) >= dead0 && c.entry && c.plan.total > 0 && !c.plan.ng, `비보장 방출 ${x.msg}, 보장 전환 후 방출은 데드캡 ${c.plan.total.toFixed(2)}M`);
       const dd = deadOf(t); const q3 = G.teams[t].find(p => p.ng2); if (q3) { const dB = deadOf(t); cutPlayer(t, q3, {}); ok('N3b', deadOf(t) === dB, '비보장 방출 데드캡 증가 없음'); } else ok('N3b', true, '남은 비보장 없음(건너뜀)'); }

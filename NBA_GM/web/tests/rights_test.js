@@ -46,7 +46,7 @@ const { chromium } = require('playwright'); const path = require('path');
 
     // R6 협상실: 드래프트 중에도 열리고(최대 2라운드), 우리 순번으로 AI가 방금 지명한 선수의 권리를 산다 → seq·원장·로스터·기록 반영
     { let done = null, tried = 0;
-      for (const [s, t] of [[13, 15], [21, 2], [8, 27], [3, 20], [17, 11]]) { toDraft(s, t); const d = G.draft; if (draftStepAI()) continue; const my = curs().filter(k => k.own === me());
+      for (const [s, t] of [[13, 15], [21, 2], [8, 27], [3, 20], [17, 11], [5, 9], [11, 24], [29, 6], [2, 18], [14, 7]]) { toDraft(s, t); const d = G.draft; if (draftStepAI()) continue; const my = curs().filter(k => k.own === me());
         for (const x of d.log.slice(-10).reverse()) { if (x.t === me() || x.rt != null) continue; const p = G.teams[x.t].find(q => q.id === x.id); if (!p) continue;
           for (const give of [[my[0]], [my[0], my[1]]].filter(g => g.every(Boolean))) { tried++; const c = openTradeTalk(x.t, [], [p.id], give.map(k => k.id), []); if (!c) continue;
             const pat0 = c.pat; talkAct(c.id, { k: 'offer' }); if (c.st === 'tentative') { talkAct(c.id, { k: 'confirm' }); if (c.st === 'closed' && p.team === me()) { done = { s, p, give, from: x.t, pat0, slot: give[0].slot }; break; } } else talkAct(c.id, { k: 'end' }); }
