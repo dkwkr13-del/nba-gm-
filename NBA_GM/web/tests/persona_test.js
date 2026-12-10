@@ -36,7 +36,7 @@ const { chromium } = require('playwright'); const path = require('path');
       ok('P4', s.v < 0 && s.why === 'spotlight' && p.v > 0 && p.why === 'pro' && n0.v === 0 && !!CH_WHY.spotlight && !!CH_WHY.pro, `관심 둘 ${s.v}, 성실 둘 ${p.v}, 무난 ${n0.v}`); }
     // P5 소문: 관심 욕구가 큰 선수의 기분 하락이 더 크다
     { reset(); const drop = m => { reset(); const X = G.teams[u].slice().sort((a, b) => b.est - a.est)[1]; X.mood = 60; mk(X, { media: m, patience: .9, temper: .1 }); chemRumorHit(X, { id: 1, rep: null }); return 60 - X.mood; };
-      const hi = drop(.95), lo = drop(.05); ok('P5', Math.abs(hi - 2.9) < .01 && Math.abs(lo - 1.1) < .01 && hi > lo, `기분 하락 ${hi.toFixed(2)} vs ${lo.toFixed(2)}`); }
+      const hi = drop(.95), lo = drop(.05); ok('P5', hi === 3 && lo === 1 && hi > lo, `기분 하락 ${hi.toFixed(2)} vs ${lo.toFixed(2)}`); }
     // P6 단서 원장: 같은 해·출처·방향은 1건, 선수당 8건 상한, 우리 팀 밖 선수는 쌓지 않는다, 저장 왕복·옛 세이브
     { reset(); const p = G.teams[u][0], q = G.teams[(u + 1) % 30][0]; const a1 = psObs(p, 'work', '+', '캠프', 'x'), a2 = psObs(p, 'work', '+', '캠프', 'x'); for (let i = 0; i < 12; i++) psObs(p, 'media', '+', '출처' + i, 'y'); const outsider = psObs(q, 'work', '+', '캠프', 'x'), len = G.psObs[p.id].length, qHas = !!G.psObs[q.id];
       const pk = await packSave({ slot: 0 }), U = await unpackSave(pk.str); const same = JSON.stringify(U.G.psObs) === JSON.stringify(G.psObs); reset(); delete G.psObs; let err = ''; try { UI.modal = { t: 'player', v: p.id }; render(); } catch (e) { err = e.message; }

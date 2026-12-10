@@ -105,7 +105,7 @@ function chemSeason() { const C = ensureChem(); if (!C) return; for (const t in 
 /* 소문을 들은 우리 선수: 기분 하락, 성격에 따라 동료와 충돌(룰_팀운영 #60 오보 → 케미 −5, LE-CNF-01 갈등 유출 선택지) */
 function chemRumorHit(X, r) {
   if (!X || X.team !== G.user || G.phase !== 'reg') return; const C = ensureChem(), tr = chTraits(X), day = G.S.day;
-  X.mood = clamp((X.mood || 60) - (1 + tr.media * 2), 0, 100);   // 관심 욕구가 큰 선수일수록 보도에 크게 흔들린다(평균 2 유지)
+  X.mood = clamp((X.mood || 60) - Math.round(1 + tr.media * 2), 0, 100);   // 관심 욕구가 큰 선수일수록 보도에 크게 흔들린다(1~3, 평균 2 유지·정수)
   const k = 'clash' + G.year + '_' + X.id; if (C.ev[k]) return;
   if (!(tr.patience < .4 || tr.temper > .7 || tr.media > .85) || hrand('chclash', r.id, X.id) >= .6) return; C.ev[k] = 1;
   const mates = chRot(G.user).filter(p => p !== X), pr = mates.map(p => [p, chPair(X, p, tr, chTraits(p))]).sort((a, b) => a[1].v - b[1].v), same = mates.filter(p => posKo(p) === posKo(X)).sort((a, b) => b.est - a.est)[0];
