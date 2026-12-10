@@ -16,7 +16,7 @@ const { chromium } = require('playwright'); const path = require('path');
         if (r.f === 'tw' && !p.tw) bad++; if (r.f === 'stash' && p.stashOf == null) bad++; if (r.f === 'r1' && (r.n > 30 || p.tw)) bad++; if (r.n > 30 && r.f === 'r1') bad++; if (r.f === 'camp' && p.dr2 !== 'camp') bad++; if (r.f === 'std' && (p.tw || p.stashOf != null)) bad++; }
       ok('H1', bad === 0 && (F.tw || 0) > 0 && (F.r1 || 0) + (F.stash || 0) >= 20, `불일치 ${bad} · ${Object.entries(F).map(([k, v]) => DH_FATE_KO[k] + ' ' + v).join(' · ')}`); }
     // H2 숨은 값 비저장: 보관 데이터 문자열에 OVR·잠재·추정치 키 없음
-    { const js = JSON.stringify(G.dhist); ok('H2', !/"(ovr|peak|est|ec|estCeil|tc|board|avail|m)"/.test(js), '보관 행에 OVR·잠재·추정치·숨은 값 없음(' + js.length + '자)'); }
+    { const js = JSON.stringify(G.dhist); ok('H2', !/"(ovr|peak|est|ec|estCeil|tc|board|avail|m)"/.test(js), '보관 행에 OVR·잠재·숨은 값 키 없음(스카우트 보고서 값 sr만, ' + js.length + '자)'); }
     // H3 난수·세이브: 보관 호출이 주 난수열을 쓰지 않음, 저장 왕복 유지
     { const rs = RNG.s; dhRefresh(); const same = RNG.s === rs; G.dhist[0].k = 0; const pk = await packSave('t'), up = await unpackSave(pk.str); ok('H3', same && up.ok && up.G.dhist && up.G.dhist[0].rows.length === 60 && up.G.dhist.length === 1, `난수 불변 ${same} · 저장 왕복 ${up.ok}`); }
     // H4 재평가 판정 단위: 1·3·5년 뒤 기대 대비
