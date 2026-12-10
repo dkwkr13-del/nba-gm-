@@ -626,7 +626,19 @@ export function applyMultiTeamTrade(
 
   // Add incoming players to destination teams
   for (const mv of movedPlayers) {
+    const src = teamMap.get(mv.fromId)!;
     const dst = teamMap.get(mv.toId)!;
+    mv.player.contractHistory = [
+      {
+        season,
+        date,
+        teamAbbr: dst.abbr,
+        type: 'trade',
+        summary: `트레이드 이적 (${src.abbr} → ${dst.abbr} · ${mv.player.contract})`,
+        annualSalary: mv.player.salary,
+      },
+      ...(mv.player.contractHistory ?? []),
+    ];
     dst.players.push(mv.player);
     if (!mv.player.isTwoWay) {
       dst.payroll += mv.player.salary;

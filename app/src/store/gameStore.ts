@@ -41,6 +41,13 @@ import {
   narrativeEventToInboxMessage,
 } from '../engine/inboxEngine';
 import { simulateMatch } from '../engine/matchEngine';
+import {
+  applyPostGameFatigueAndMedical,
+  applyRehabProtocolToPlayer,
+  getLoadManagementLabel,
+  getRecommendedLoadManagementIds,
+  isBackToBackDate,
+} from '../engine/medicalEngine';
 import { maybeTriggerNarrativeEvent } from '../engine/narrativeEngine';
 import {
   chooseAiDraftProspect,
@@ -77,8 +84,10 @@ import type {
   HallOfFameInductee,
   InboxMessage,
   IncomingTradeOffer,
+  InjuryRehabProtocol,
   LeagueDataFile,
   LeagueTradeRecord,
+  LoadManagementPlan,
   MultiTeamTradeProposal,
   NarrativeChoice,
   NarrativeEvent,
@@ -212,6 +221,9 @@ interface GameStore {
   executeMultiTeamTrade: (proposal: MultiTeamTradeProposal) => Promise<void>;
   updateTactics: (tactics: TeamTactics) => Promise<void>;
   toggleStarter: (playerId: string) => Promise<void>;
+  setPlayerLoadManagement: (playerId: string, plan: LoadManagementPlan) => Promise<void>;
+  setPlayerRehabProtocol: (playerId: string, protocol: InjuryRehabProtocol) => Promise<void>;
+  applyRecommendedLoadManagement: () => Promise<void>;
   resolveNarrativeChoice: (choice: NarrativeChoice) => Promise<void>;
 
   advanceDays: (days: number) => Promise<void>;
@@ -342,44 +354,6 @@ function accumulateBox(statsMap: Record<string, PlayerSeasonStats>, box: PlayerB
   }
 }
 
-function decrementInjuries(
-  team: Team,
-  date: string,
-  newLogs: ActivityLog[],
-  newInbox: InboxMessage[],
-  isUserTeam: boolean
-) {
-  for (const p of team.players) {
-    if (p.injury && p.injury.gamesOut > 0 && p.injury.severity !== 'season') {
-      p.injury = { ...p.injury, gamesOut: p.injury.gamesOut - 1 };
-      if (p.injury.gamesOut === 0) {
-        p.injury = null;
-        if (isUserTeam) {
-          newLogs.unshift({
-            id: `log-heal-${p.id}-${Date.now()}`,
-            date,
-            type: 'injury',
-            message: `[메디컬] ${p.name} 선수가 부상에서 완전히 회복하여 복귀했습니다!`,
-          });
-          newInbox.unshift({
-            id: `msg-heal-${p.id}-${date}-${Date.now()}`,
-            date,
-            category: 'medical',
-            senderName: '메디컬 디렉터',
-            senderRole: 'Head Athletic Trainer',
-            subject: `[복귀 승인] ${p.name} 부상 완치 및 출전 가능`,
-            body: `${p.name} 선수가 재활 프로그램을 모두 통과하여 다음 경기부터 정상 출전이 가능합니다.\n\n[전술 & 로테이션] 탭에서 스타팅 라인업 복귀 여부를 확인해 주세요.`,
-            read: false,
-            requiresAction: false,
-            quickLinkTab: 'tactics',
-            quickLinkLabel: '로테이션 확인하기',
-          });
-        }
-      }
-    }
-  }
-}
-
 function applyChoiceEffectToTeam(team: Team, targetPlayerId: string | undefined, choice: NarrativeChoice) {
   if (choice.hotSeatDelta) {
     team.coach.hotSeat = Math.max(0, Math.min(100, team.coach.hotSeat + choice.hotSeatDelta));
@@ -399,6 +373,8 @@ function applyChoiceEffectToTeam(team: Team, targetPlayerId: string | undefined,
           status: `${choice.injuryGamesDelta}경기 휴식 예정`,
           severity: 'managed',
           gamesOut: choice.injuryGamesDelta,
+          baseGamesOut: choice.injuryGamesDelta,
+          rehabProtocol: 'standard',
         };
       }
     }
@@ -415,13 +391,32 @@ function runSimulationUntil(state: GameStore, targetDate: string) {
   const newLogs: ActivityLog[] = [];
   const newInbox: InboxMessage[] = [];
 
+  // Track each team's most recent regular-season game date for exact Back-to-Back detection
+  const lastGameDateByTeam = new Map<string, string>();
+  for (const prev of nextSchedule) {
+    if (prev.played && !prev.isPreseason) {
+      const prevH = lastGameDateByTeam.get(prev.homeTeamId);
+      if (!prevH || prev.date > prevH) lastGameDateByTeam.set(prev.homeTeamId, prev.date);
+      const prevA = lastGameDateByTeam.get(prev.awayTeamId);
+      if (!prevA || prev.date > prevA) lastGameDateByTeam.set(prev.awayTeamId, prev.date);
+    }
+  }
+
   for (const g of nextSchedule) {
     if (g.played || g.date > targetDate) continue;
     const home = teamMap.get(g.homeTeamId);
     const away = teamMap.get(g.awayTeamId);
     if (!home || !away) continue;
 
-    const res = simulateMatch(g.id, g.date, home, away, g.isPreseason);
+    const lastHomeDate = lastGameDateByTeam.get(home.id);
+    const lastAwayDate = lastGameDateByTeam.get(away.id);
+    const homeB2B = !g.isPreseason && isBackToBackDate(lastHomeDate, g.date);
+    const awayB2B = !g.isPreseason && isBackToBackDate(lastAwayDate, g.date);
+
+    const res = simulateMatch(g.id, g.date, home, away, g.isPreseason, false, undefined, {
+      homeB2B,
+      awayB2B,
+    });
     g.played = true;
     g.homeScore = res.homeScore;
     g.awayScore = res.awayScore;
@@ -456,8 +451,26 @@ function runSimulationUntil(state: GameStore, targetDate: string) {
 
       accumulateBox(nextStats, res.homeBox, home.id);
       accumulateBox(nextStats, res.awayBox, away.id);
-      decrementInjuries(home, g.date, newLogs, newInbox, home.id === state.userTeamId);
-      decrementInjuries(away, g.date, newLogs, newInbox, away.id === state.userTeamId);
+      applyPostGameFatigueAndMedical({
+        team: home,
+        boxScore: res.homeBox,
+        gameDate: g.date,
+        lastTeamGameDate: lastHomeDate,
+        isUserTeam: home.id === state.userTeamId,
+        newLogs,
+        newInbox,
+      });
+      applyPostGameFatigueAndMedical({
+        team: away,
+        boxScore: res.awayBox,
+        gameDate: g.date,
+        lastTeamGameDate: lastAwayDate,
+        isUserTeam: away.id === state.userTeamId,
+        newLogs,
+        newInbox,
+      });
+      lastGameDateByTeam.set(home.id, g.date);
+      lastGameDateByTeam.set(away.id, g.date);
     }
 
     const involvesUser = g.homeTeamId === state.userTeamId || g.awayTeamId === state.userTeamId;
@@ -1587,6 +1600,92 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const nextTeams = [...state.teams];
     nextTeams[idx] = { ...team, starterIds: nextStarters };
     set({ teams: nextTeams });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  setPlayerLoadManagement: async (playerId, plan) => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const idx = state.teams.findIndex((t) => t.id === state.userTeamId);
+    if (idx < 0) return;
+    const nextTeams = structuredClone(state.teams);
+    const pl = nextTeams[idx].players.find((p) => p.id === playerId);
+    if (!pl) return;
+
+    pl.loadManagement = plan;
+    const log: ActivityLog = {
+      id: `log-lm-${playerId}-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: `[로드 매니지먼트] ${pl.name} — [${getLoadManagementLabel(plan)}] 지시 설정`,
+    };
+    set({
+      teams: nextTeams,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: { message: `${pl.name}: ${getLoadManagementLabel(plan)} 적용 완료`, tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  setPlayerRehabProtocol: async (playerId, protocol) => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const idx = state.teams.findIndex((t) => t.id === state.userTeamId);
+    if (idx < 0) return;
+    const nextTeams = structuredClone(state.teams);
+    const pIdx = nextTeams[idx].players.findIndex((p) => p.id === playerId);
+    if (pIdx < 0) return;
+
+    const res = applyRehabProtocolToPlayer(nextTeams[idx].players[pIdx], protocol);
+    nextTeams[idx].players[pIdx] = res.player;
+    const log: ActivityLog = {
+      id: `log-rehab-${playerId}-${Date.now()}`,
+      date: state.currentDate,
+      type: 'injury',
+      message: `[재활 프로토콜] ${res.note}`,
+    };
+    set({
+      teams: nextTeams,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: { message: res.note, tone: 'info' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  applyRecommendedLoadManagement: async () => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const idx = state.teams.findIndex((t) => t.id === state.userTeamId);
+    if (idx < 0) return;
+    const nextTeams = structuredClone(state.teams);
+    const team = nextTeams[idx];
+    const recIds = new Set(getRecommendedLoadManagementIds(team));
+
+    let appliedCount = 0;
+    for (const p of team.players) {
+      if (recIds.has(p.id)) {
+        p.loadManagement = (p.fatigue ?? 0) >= 82 ? 'rest_next' : 'rest_b2b';
+        appliedCount += 1;
+      }
+    }
+
+    const log: ActivityLog = {
+      id: `log-lm-auto-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: `[메디컬 일괄 설정] 베테랑·고피로 선수 ${appliedCount}명에게 B2B 휴식/로드 매니지먼트 자동 적용`,
+    };
+    set({
+      teams: nextTeams,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message:
+          appliedCount > 0
+            ? `메디컬 권장 로드 매니지먼트를 ${appliedCount}명에게 적용했습니다!`
+            : '현재 추가 로드 매니지먼트가 필요한 고피로/베테랑 선수가 없습니다.',
+        tone: appliedCount > 0 ? 'success' : 'info',
+      },
+    });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 

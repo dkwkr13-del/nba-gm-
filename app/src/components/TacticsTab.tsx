@@ -1,4 +1,5 @@
 import { Sliders, Star } from 'lucide-react';
+import { getLoadManagementLabel } from '../engine/medicalEngine';
 import { useGameStore } from '../store/gameStore';
 import type { TeamTactics } from '../types/game';
 import { getOvrTier } from '../utils/format';
@@ -142,13 +143,17 @@ export function TacticsTab() {
                 <th>선수명</th>
                 <th>POS</th>
                 <th>OVR</th>
-                <th>상태</th>
+                <th>피로도</th>
+                <th>상태 / 관리</th>
                 <th>전환</th>
               </tr>
             </thead>
             <tbody>
               {standardPlayers.map((p) => {
                 const isStarter = starterIds.includes(p.id);
+                const fat = Math.round(p.fatigue ?? 0);
+                const fatColor = fat >= 75 ? '#e8174b' : fat >= 48 ? '#fdb927' : '#4ade80';
+                const plan = p.loadManagement ?? 'normal';
                 return (
                   <tr key={p.id} className={isStarter ? 'row-selected' : ''}>
                     <td>
@@ -163,12 +168,28 @@ export function TacticsTab() {
                     <td>
                       <span className={`ovr-pill ovr-${getOvrTier(p.ovr)}`}>{p.ovr}</span>
                     </td>
+                    <td style={{ minWidth: 78 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <div className="rating-bar-bg" style={{ width: 38, height: 6 }}>
+                          <div className="rating-bar-fill" style={{ width: `${Math.max(4, fat)}%`, background: fatColor }} />
+                        </div>
+                        <span className="font-mono" style={{ fontSize: 11, color: fatColor, fontWeight: 700 }}>
+                          {fat}%
+                        </span>
+                      </div>
+                    </td>
                     <td>
-                      {p.injury ? (
-                        <span className="badge badge-red">결장/관리</span>
-                      ) : (
-                        <span className="badge badge-green">가용</span>
-                      )}
+                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                        {p.injury ? (
+                          <span className="badge badge-red">결장 {p.injury.gamesOut}G</span>
+                        ) : plan !== 'normal' ? (
+                          <span className="badge badge-sky">{getLoadManagementLabel(plan)}</span>
+                        ) : (p.minuteCapGames ?? 0) > 0 ? (
+                          <span className="badge badge-amber">복귀 24분 ({p.minuteCapGames}G)</span>
+                        ) : (
+                          <span className="badge badge-green">가용</span>
+                        )}
+                      </div>
                     </td>
                     <td>
                       <button

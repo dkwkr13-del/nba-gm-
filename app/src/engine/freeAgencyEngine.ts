@@ -705,6 +705,14 @@ export function finalizeFaSigningOnState(params: {
     offer.exceptionUsed
   );
 
+  const seasonLabel = `${nextFaState.offseasonYear}-${String(nextFaState.offseasonYear + 1).slice(2)}`;
+  const histType = wasSignAndTrade ? 'sign_and_trade' : wasRfaMatch ? 'rfa_match' : 'fa_signing';
+  const histSummary = wasSignAndTrade
+    ? `사인앤트레이드 영입 (from ${fromTeamId ?? fa.prevTeamId ?? 'FA'} · ${offer.years}년 ${formatMillions(offer.totalValue)})`
+    : wasRfaMatch
+      ? `RFA 오퍼시트 매칭 잔류 (${offer.years}년 ${formatMillions(offer.totalValue)})`
+      : `FA 계약 체결 (${offer.years}년 ${formatMillions(offer.totalValue)} · ${getExceptionLabel(offer.exceptionUsed)})`;
+
   const newPlayer: Player = {
     id: `${team.abbr.toLowerCase()}-fa-${nextFaState.offseasonYear}-${fa.id.replace(/[^a-z0-9]/gi, '').slice(-10)}`,
     name: fa.name,
@@ -719,6 +727,18 @@ export function finalizeFaSigningOnState(params: {
     ratings: fa.ratings,
     injury: null,
     rookieMeta: fa.rookieMeta,
+    fatigue: 0,
+    loadManagement: 'normal',
+    contractHistory: [
+      {
+        season: seasonLabel,
+        date,
+        teamAbbr: team.abbr,
+        type: histType,
+        summary: histSummary,
+        annualSalary: isTwoWay ? cba.twoWaySalary : offer.firstYearSalary,
+      },
+    ],
   };
 
   team.players.push(newPlayer);

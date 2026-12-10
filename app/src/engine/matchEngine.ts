@@ -1,4 +1,5 @@
 import type { GameResult, Player, PlayerBoxLine, Team } from '../types/game';
+import { hasMinuteRestriction, shouldRestPlayerForGame } from './medicalEngine';
 
 function randNormal(): number {
   let u = 0;
@@ -8,12 +9,10 @@ function randNormal(): number {
   return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
 }
 
-function getAvailableRotation(team: Team): Player[] {
-  const healthy = team.players.filter((p) => {
-    if (!p.injury) return true;
-    return p.injury.gamesOut <= 0;
-  });
-  const pool = healthy.length >= 8 ? healthy : team.players;
+function getAvailableRotation(team: Team, isB2B: boolean, isPlayoff: boolean): Player[] {
+  const available = team.players.filter((p) => !shouldRestPlayerForGame(p, isB2B, isPlayoff).resting);
+  const healthyFallback = team.players.filter((p) => !p.injury || p.injury.gamesOut <= 0);
+  const pool = available.length >= 8 ? available : healthyFallback.length >= 8 ? healthyFallback : team.players;
   const starterSet = new Set(team.starterIds ?? []);
   return [...pool]
     .sort((a, b) => {
@@ -33,8 +32,10 @@ function computeTeamStrength(team: Team, rotation: Player[], isHome: boolean): {
   let paceDelta = 0;
   top8.forEach((p, idx) => {
     const w = weights[idx] ?? 0.05;
-    off += (p.ratings.off * 0.55 + p.ratings.sht * 0.25 + p.ratings.ply * 0.2) * w;
-    def += (p.ratings.def * 0.65 + p.ratings.ath * 0.2 + p.ratings.iq * 0.15) * w;
+    const fat = p.fatigue ?? 0;
+    const fatPenalty = fat >= 85 ? 3.2 : fat >= 72 ? 1.5 : 0;
+    off += Math.max(45, (p.ratings.off * 0.55 + p.ratings.sht * 0.25 + p.ratings.ply * 0.2) - fatPenalty) * w;
+    def += Math.max(45, (p.ratings.def * 0.65 + p.ratings.ath * 0.2 + p.ratings.iq * 0.15) - fatPenalty) * w;
   });
 
   // Coach archetype micro-modifiers
@@ -99,12 +100,20 @@ function splitIntoQuarters(total: number, hasOt: boolean): number[] {
   return [q1, q2, q3, q4];
 }
 
-function generateBoxScore(rotation: Player[], teamScore: number, isOt: boolean): PlayerBoxLine[] {
+function generateBoxScore(rotation: Player[], teamScore: number, isOt: boolean, isPlayoff: boolean): PlayerBoxLine[] {
   const totalMin = isOt ? 265 : 240;
   const baseMinWeights = [36, 34, 32, 30, 28, 22, 19, 16, 13, 10];
-  const mins = rotation.map((_, i) => baseMinWeights[i] ?? 8);
-  const minSum = mins.reduce((a, b) => a + b, 0);
-  const normMins = mins.map((m) => Math.max(6, Math.round((m / minSum) * totalMin)));
+  const rawWeights = rotation.map((p, i) => {
+    const base = baseMinWeights[i] ?? 8;
+    if (!isPlayoff && hasMinuteRestriction(p)) return Math.min(base, 22);
+    return base;
+  });
+  const minSum = rawWeights.reduce((a, b) => a + b, 0);
+  const normMins = rawWeights.map((m, i) => {
+    const scaled = Math.max(6, Math.round((m / minSum) * totalMin));
+    if (!isPlayoff && hasMinuteRestriction(rotation[i])) return Math.min(24, scaled);
+    return scaled;
+  });
 
   // Distribute team points proportional to player offensive rating & minutes
   const scoreWeights = rotation.map((p, i) => {
@@ -115,7 +124,7 @@ function generateBoxScore(rotation: Player[], teamScore: number, isOt: boolean):
   const rawPts = scoreWeights.map((w) => Math.max(0, Math.round((w / swSum) * teamScore)));
 
   // Adjust rounding difference to match exact teamScore
-  let diff = teamScore - rawPts.reduce((a, b) => a + b, 0);
+  const diff = teamScore - rawPts.reduce((a, b) => a + b, 0);
   if (rawPts.length > 0) {
     rawPts[0] = Math.max(0, rawPts[0] + diff);
   }
@@ -184,10 +193,11 @@ export function simulateMatch(
   awayTeam: Team,
   isPreseason: boolean,
   isPlayoff = false,
-  roundLabel?: string
+  roundLabel?: string,
+  matchOpts?: { homeB2B?: boolean; awayB2B?: boolean }
 ): GameResult {
-  const homeRot = getAvailableRotation(homeTeam);
-  const awayRot = getAvailableRotation(awayTeam);
+  const homeRot = getAvailableRotation(homeTeam, Boolean(matchOpts?.homeB2B), isPlayoff);
+  const awayRot = getAvailableRotation(awayTeam, Boolean(matchOpts?.awayB2B), isPlayoff);
 
   const homeStr = computeTeamStrength(homeTeam, homeRot, true);
   const awayStr = computeTeamStrength(awayTeam, awayRot, false);
@@ -225,7 +235,7 @@ export function simulateMatch(
     homeQuarters,
     awayQuarters,
     overtime,
-    homeBox: generateBoxScore(homeRot, homeScore, overtime),
-    awayBox: generateBoxScore(awayRot, awayScore, overtime),
+    homeBox: generateBoxScore(homeRot, homeScore, overtime, isPlayoff),
+    awayBox: generateBoxScore(awayRot, awayScore, overtime, isPlayoff),
   };
 }

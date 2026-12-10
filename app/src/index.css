@@ -1710,4 +1710,46 @@ button {
   border: 1px solid rgba(253, 185, 39, 0.35);
 }
 
-
+/* Phase 6B: Load Management, Rehab Protocols & Contract History Timeline */
+.load-plan-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.rehab-protocol-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+@media (max-width: 540px) {
+  .rehab-protocol-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.contract-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.contract-history-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--accent-sky);
+  font-size: 12px;
+}
+.contract-history-item.trade {
+  border-left-color: #fdb927;
+}
+.contract-history-item.fa {
+  border-left-color: #4ade80;
+}
+.contract-history-item.draft {
+  border-left-color: #e8174b;
+}

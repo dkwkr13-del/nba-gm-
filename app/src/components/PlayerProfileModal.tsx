@@ -1,6 +1,12 @@
 import { useEffect } from 'react';
-import { Activity, Award, Calendar, Crown, DollarSign, Shield, TrendingUp, Trophy, X } from 'lucide-react';
+import { Activity, Award, Calendar, Crown, DollarSign, HeartPulse, History, Shield, TrendingUp, Trophy, X } from 'lucide-react';
 import { computeHofScore } from '../engine/awardsEngine';
+import {
+  buildPlayerContractHistory,
+  computeInjuryRiskProfile,
+  getLoadManagementLabel,
+  getRehabProtocolLabel,
+} from '../engine/medicalEngine';
 import { getYoungPlayerCeilingView } from '../engine/scoutingEngine';
 import { useGameStore } from '../store/gameStore';
 import type { Player, PlayerCareerStats, PlayerRatings, Team } from '../types/game';
@@ -247,6 +253,8 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
   const contractRows = activePlayer ? buildContractTimeline(activePlayer, seasonStartYear) : [];
   const capPct = activePlayer && !activePlayer.isTwoWay ? (activePlayer.salary / cba.salaryCap) * 100 : 0;
   const ceilingView = activePlayer ? getYoungPlayerCeilingView(activePlayer, seasonStartYear) : null;
+  const contractHistory = activePlayer ? buildPlayerContractHistory(activePlayer, displayTeamId, seasonStartYear) : [];
+  const medicalRisk = activePlayer ? computeInjuryRiskProfile(activePlayer, false) : null;
 
   // Build trophy badges list
   const trophyBadges: { label: string; tone: string }[] = [];
@@ -547,6 +555,152 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
 
               <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
                 {ceilingView.trajectoryNote}
+              </div>
+            </div>
+          )}
+
+          {/* Phase 6B: Medical / Load Management + Chronological Contract & Transaction History */}
+          {activePlayer && medicalRisk && (
+            <div className="profile-scouting-grid">
+              {/* Left: Medical, Fatigue & Injury History */}
+              <div
+                style={{
+                  background: 'var(--bg-elevated)',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border-subtle)',
+                  padding: 14,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700 }}>
+                    <HeartPulse size={14} color="#fb7185" />
+                    메디컬 · 피로도 &amp; 부상 이력
+                  </span>
+                  <span
+                    className={`badge ${
+                      medicalRisk.riskTier === 'critical'
+                        ? 'badge-red'
+                        : medicalRisk.riskTier === 'high'
+                          ? 'badge-amber'
+                          : 'badge-green'
+                    }`}
+                  >
+                    위험 {medicalRisk.riskPct}% · {medicalRisk.tierLabel}
+                  </span>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 11.5 }}>
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                      <span style={{ color: 'var(--text-muted)' }}>누적 피로도</span>
+                      <strong className="font-mono">{medicalRisk.fatigue}%</strong>
+                    </div>
+                    <div className="rating-bar-bg" style={{ height: 6 }}>
+                      <div
+                        className="rating-bar-fill"
+                        style={{
+                          width: `${Math.max(4, medicalRisk.fatigue)}%`,
+                          background: medicalRisk.fatigue >= 75 ? '#e8174b' : medicalRisk.fatigue >= 48 ? '#fdb927' : '#4ade80',
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                      <span style={{ color: 'var(--text-muted)' }}>로드 매니지먼트</span>
+                      <strong style={{ color: '#38bdf8' }}>{getLoadManagementLabel(activePlayer.loadManagement)}</strong>
+                    </div>
+                    <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                      {(activePlayer.minuteCapGames ?? 0) > 0
+                        ? `복귀 24분 제한 잔여 ${activePlayer.minuteCapGames}경기`
+                        : activePlayer.injury
+                          ? getRehabProtocolLabel(activePlayer.injury.rehabProtocol)
+                          : '로스터 탭에서 조정 가능'}
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                  💡 {medicalRisk.recommendation}
+                </div>
+
+                {activePlayer.injuryHistory && activePlayer.injuryHistory.length > 0 ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>최근 부상 복귀 이력</div>
+                    {activePlayer.injuryHistory.slice(0, 4).map((ih, idx) => (
+                      <div
+                        key={idx}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          fontSize: 11,
+                          padding: '5px 8px',
+                          borderRadius: 5,
+                          background: 'var(--bg-surface)',
+                          border: '1px solid var(--border-subtle)',
+                        }}
+                      >
+                        <span>{ih.injury}</span>
+                        <span className="font-mono" style={{ color: 'var(--text-muted)' }}>
+                          {ih.date} · {ih.gamesMissed}G 결장
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    최근 시즌 중 기록된 부상 복귀 이력이 없습니다.
+                  </div>
+                )}
+              </div>
+
+              {/* Right: Chronological Contract & Transaction History */}
+              <div
+                style={{
+                  background: 'var(--bg-elevated)',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border-subtle)',
+                  padding: 14,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700 }}>
+                    <History size={14} color="#fdb927" />
+                    계약 &amp; 이적 히스토리 ({contractHistory.length}건)
+                  </span>
+                </div>
+
+                <div className="contract-history-list">
+                  {contractHistory.slice(0, 6).map((entry, idx) => {
+                    const cls =
+                      entry.type === 'trade' || entry.type === 'sign_and_trade'
+                        ? 'trade'
+                        : entry.type === 'fa_signing' || entry.type === 'rfa_match'
+                          ? 'fa'
+                          : entry.type === 'draft'
+                            ? 'draft'
+                            : '';
+                    return (
+                      <div key={`${entry.date}-${idx}`} className={`contract-history-item ${cls}`}>
+                        <div>
+                          <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{entry.summary}</div>
+                          <div className="font-mono" style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                            {entry.season} · {entry.date} · {entry.teamAbbr}
+                          </div>
+                        </div>
+                        <strong className="font-mono" style={{ color: '#fdb927' }}>
+                          {formatMillions(entry.annualSalary)}
+                        </strong>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           )}

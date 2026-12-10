@@ -445,6 +445,18 @@ export function prospectToPlayer(
     ratings: prospect.ratings,
     injury: null,
     rookieMeta: buildInitialRookieCeiling(prospect, draftYear, isUdfa ? 61 : pickNumber),
+    fatigue: 0,
+    loadManagement: 'normal',
+    contractHistory: [
+      {
+        season: `${draftYear}-${String(draftYear + 1).slice(2)}`,
+        date: `${draftYear}-06-25`,
+        teamAbbr,
+        type: 'draft',
+        summary: isUdfa ? `언드래프트(UDFA) 투웨이 입단 (${contract})` : `${draftLabel} 지명 계약 (${contract})`,
+        annualSalary: salary,
+      },
+    ],
   };
 }
 
@@ -627,6 +639,10 @@ export function rolloverToNextSeason(
         ovr: nextOvr,
         salary: p.isTwoWay ? newCba.twoWaySalary : Math.round(p.salary * 1.05),
         injury: null, // Fresh health for new season
+        fatigue: 0,
+        minuteCapGames: 0,
+        lastPlayedDate: undefined,
+        loadManagement: p.loadManagement === 'rest_next' ? 'normal' : p.loadManagement,
         rookieMeta: nextRookieMeta,
         ratings: {
           off: bump(p.ratings.off),

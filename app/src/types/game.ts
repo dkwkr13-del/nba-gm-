@@ -7,12 +7,34 @@ export interface PlayerRatings {
   iq: number;
 }
 
+export type LoadManagementPlan = 'normal' | 'rest_b2b' | 'minutes_cap' | 'rest_next';
+export type InjuryRehabProtocol = 'conservative' | 'standard' | 'accelerated';
+
 export interface PlayerInjury {
   team: string;
   injury: string;
   status: string;
   severity: 'season' | 'long' | 'managed';
   gamesOut: number;
+  baseGamesOut?: number;
+  rehabProtocol?: InjuryRehabProtocol;
+  reinjuryRiskBonus?: number;
+}
+
+export interface PlayerInjuryHistoryEntry {
+  date: string;
+  injury: string;
+  gamesMissed: number;
+  rehabProtocol: InjuryRehabProtocol;
+}
+
+export interface ContractHistoryEntry {
+  season: string;
+  date: string;
+  teamAbbr: string;
+  type: 'draft' | 'fa_signing' | 'rfa_match' | 'sign_and_trade' | 'trade' | 'initial';
+  summary: string;
+  annualSalary: number;
 }
 
 export interface Player {
@@ -29,6 +51,12 @@ export interface Player {
   ratings: PlayerRatings;
   injury: PlayerInjury | null;
   rookieMeta?: RookieCeilingProfile;
+  fatigue?: number; // 0..100
+  loadManagement?: LoadManagementPlan;
+  minuteCapGames?: number; // post-injury ramp-up games (<= 24 min)
+  lastPlayedDate?: string;
+  injuryHistory?: PlayerInjuryHistoryEntry[];
+  contractHistory?: ContractHistoryEntry[];
 }
 
 export type BirdRightsType = 'full_bird' | 'early_bird' | 'non_bird' | 'none';
