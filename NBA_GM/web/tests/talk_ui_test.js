@@ -5,7 +5,7 @@ const { chromium } = require('playwright'); const path = require('path');
   const b = await chromium.launch(), pg = await b.newPage({ viewport: { width: 1280, height: 860 } }); const errs = []; pg.on('pageerror', e => errs.push(e.message));
   await pg.goto('file://' + path.resolve(__dirname, '../nba_gm.html'));
   await pg.click('[data-a=new][data-v=real]'); await pg.waitForSelector('.tcard'); await pg.click('.tcard >> nth=12'); await pg.waitForSelector('.top');
-  await pg.evaluate(() => { let n = 0; while (G.phase !== 'reg' && n++ < 60) stepOne(); for (let i = 0; i < 3; i++) stepOne(); render(); });
+  await pg.evaluate(() => { G.dealDelay = false; /* 즉시 응답 모드의 UI 흐름 — 대기 흐름은 chem_wait_test */ let n = 0; while (G.phase !== 'reg' && n++ < 60) stepOne(); for (let i = 0; i < 3; i++) stepOne(); render(); });
   const ids = await pg.evaluate(() => { G.easy = false; const T = G.teams[me()], ex = T.filter(p => p.years <= 1 && !p.ext).sort((a, b) => b.est - a.est)[0], bn = T.filter(p => p.mpg > 0 && p.mpg < 20 && p !== ex)[0];
     const m1 = addMsg({ from: '에이전트', type: 'ext', title: `${ex.name} 측, 다년계약 요구`, body: '테스트', opts: [{ k: 'talk', l: '연장 협상하기 (대화)' }, { k: 'later', l: '시즌 끝나고 이야기하자' }], def: 'later', crit: true, data: { pid: ex.id }, due: G.S.day + 8 });
     const m2 = addMsg({ from: bn.name, type: 'meeting', title: `${bn.name} 면담 요청`, body: '테스트', opts: [{ k: 'talk', l: '면담하기 (대화)' }, { k: 'coach', l: '감독에게 기용 건의' }], def: 'coach', data: { pid: bn.id }, due: G.S.day + 5 }); render();

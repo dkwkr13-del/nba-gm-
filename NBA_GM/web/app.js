@@ -174,7 +174,7 @@ function stashCard() {
 }
 function pageRoster() {
   const R = G.teams[me()].slice().sort((a, b) => b.est - a.est);
-  return `${typeof campCard === 'function' ? campCard() : ''}<div class="card"><h3>${teamName(me())} 로스터 <span class="r">${R.length}명 · 페이롤 ${mon(payroll(me()))}</span></h3>${ptable('roster', R, p => `<td>${btn('방출', 'waivem', { s: 1, d: 1, v: p.id })}</td>`)}
+  return `${typeof campCard === 'function' ? campCard() : ''}${typeof chemCard === 'function' && G.phase !== 'off' ? chemCard() : ''}<div class="card"><h3>${teamName(me())} 로스터 <span class="r">${R.length}명 · 페이롤 ${mon(payroll(me()))}</span></h3>${ptable('roster', R, p => `<td>${btn('방출', 'waivem', { s: 1, d: 1, v: p.id })}</td>`)}
   <div class="small muted mt-10">OVR은 스카우트 <b>추정치</b>입니다. 실제 능력은 ±1~3 오차가 있고, 어린 선수일수록 잠재력의 불확실성이 큽니다. 라벨(혜자/악성/독약)은 추정 OVR 기준 시장가치 대비 연봉입니다.</div></div>
   ${drpeCard()}${smaxCard()}${ng2Card()}${stashCard()}${twCard()}
   ${e10Card()}
@@ -247,8 +247,8 @@ function pageMarket() {
   const t = tab('market', G.phase === 'draft' ? 'draft' : 'fa'), tabs = [['fa', 'FA 시장'], ['resign', `재계약${G.pending.length ? ' (' + G.pending.length + ')' : ''}`], ['rfa', `제한 FA${typeof rfaPoolAI === 'function' && rfaPoolAI().length ? ' (' + rfaPoolAI().length + ')' : ''}`], ['draft', '신인 드래프트'], ['contracts', '우리 계약'], ['picks', '지명권'], ['summer', '서머리그']];
   let body = '';
   if (t === 'fa') { G.flags.fa = true; const pool = fApply('fa', G.fa.slice().sort((a, b) => b.est - a.est)), L = pool.slice(0, 40); L.forEach(p => { if (!(p.sal > 0)) { const o = marketOffer(p, G.year); p.sal = o.sal; p.years = o.yrs; } });
-    body = `<div class="card"><h3>FA 시장 <span class="r">${fActive(fget('fa')) ? `조건 ${pool.length}명 중 ` : ''}상위 ${L.length}명 · 로스터 ${G.teams[me()].length}/15 · 캡 여유 ${mon(capNow() - payroll(me()) - capHolds())}${capHolds() > 0 ? ' (캡 홀드 반영)' : ''}</span></h3>${filterBar('fa')}${L.length ? '' : empty('조건에 맞는 FA가 없습니다.')}${ptable('fa', L, p => `<td>${btn('영입', 'sign', { s: 1, p: 1, v: p.id })}</td>`)}<div class="small muted mt-8">영입 조건: 캡 공간 / 베테랑 미니멈 / NT-MLE(${mon(P.NTMLE * price(G.year))}, 시즌 1회).</div></div>${twFaCard()}`; }
-  else if (t === 'resign') body = `<div class="card"><h3>재계약 대기 <span class="r">시즌 시작 전까지 정하지 않으면 FA로 풀립니다</span></h3>${G.pending.length ? `${ptable('resign', G.pending, p => `<td><span class="small">${BIRD_KO[birdType(p)]}${birdN(p).est ? '(추정)' : ''} · 홀드 ${mon(holdOf(p))}</span> ${btn('재계약', 'resign', { s: 1, p: 1, v: p.id })} ${btn('권리 포기', 'renounce', { s: 1, d: 1, v: p.id, dis: !!p.rfa })}${p.rkExp ? (p.rfa ? ` ${btn('QO 철회', 'qow', { s: 1, v: p.id })} <span class="small hot">RFA · QO ${mon(p.rfa.qo)}${p.rfa.sheet ? ' · 오퍼시트 도착' : ''}</span>` : ` ${btn('QO 제출', 'qo', { s: 1, v: p.id })} <span class="small dim">${mon(p.rkExp.qo)}</span>`) : ''}</td>`)}<div class="small mt-8">캡 홀드 합계 <b>${mon(capHolds())}</b> · 캡 여유(홀드 반영) <b>${mon(capNow() - payroll(me()) - capHolds())}</b> — 재계약 대기 선수의 권리를 쥐고 있는 동안 홀드(이전 연봉의 130%, $10M 초과는 150%)가 캡 공간 계산에 잡힙니다. 권리를 포기하면 홀드가 사라지지만 버드 권리 없이 FA가 됩니다. 캡을 넘겨 재계약할 수 있는 한도: Full Bird 제한 없음, Early Bird 이전 연봉 175%(또는 리그 평균 105%), Non-Bird 120% — 넘는 금액은 캡 공간이 있어야 합니다.</div><div class="small muted mt-8">요구 연봉은 시장가이며 기분(mood)이 낮은 선수는 더 요구합니다. 루키 스케일이 끝난 선수는 QO(1라운드 4년차 연봉의 130%, 2라운드·언드래프트 125%)를 제출하면 제한 FA가 되어 타 팀 오퍼시트를 매칭할 수 있습니다. 매칭하지 않으면 이적하고, 개막까지 오퍼시트가 없으면 QO 1년 계약을 맺고 다음 해 UFA가 됩니다(QO를 내지 않으면 지금처럼 재계약하거나 FA로 나갑니다).</div>` : '<div class="scrow empty">재계약 대기 선수가 없습니다.</div>'}</div>`;
+    body = `${typeof waitCard === 'function' ? waitCard() : ''}<div class="card"><h3>FA 시장 <span class="r">${fActive(fget('fa')) ? `조건 ${pool.length}명 중 ` : ''}상위 ${L.length}명 · 로스터 ${G.teams[me()].length}/15 · 캡 여유 ${mon(capNow() - payroll(me()) - capHolds())}${capHolds() > 0 ? ' (캡 홀드 반영)' : ''}</span></h3>${filterBar('fa')}${L.length ? '' : empty('조건에 맞는 FA가 없습니다.')}${ptable('fa', L, p => { const w = typeof waitFor === 'function' && waitFor(p.id); return `<td>${w ? `<span class="tag ${w.st === 'agreed' ? 'good' : 'gold'}">${w.st === 'agreed' ? '서명 대기' : '답 대기'}</span>` : btn(typeof waitOn === 'function' && waitOn() ? '영입 제안' : '영입', 'sign', { s: 1, p: 1, v: p.id })}</td>`; })}<div class="small muted mt-8">영입 조건: 캡 공간 / 베테랑 미니멈 / NT-MLE(${mon(P.NTMLE * price(G.year))}, 시즌 1회).</div></div>${twFaCard()}`; }
+  else if (t === 'resign') body = `${typeof waitCard === 'function' ? waitCard() : ''}<div class="card"><h3>재계약 대기 <span class="r">시즌 시작 전까지 정하지 않으면 FA로 풀립니다</span></h3>${G.pending.length ? `${ptable('resign', G.pending, p => `<td><span class="small">${BIRD_KO[birdType(p)]}${birdN(p).est ? '(추정)' : ''} · 홀드 ${mon(holdOf(p))}</span> ${typeof waitFor === 'function' && waitFor(p.id) ? `<span class="tag gold">${waitFor(p.id).st === 'agreed' ? '서명 대기' : '답 대기'}</span>` : btn(typeof waitOn === 'function' && waitOn() ? '재계약 제안' : '재계약', 'resign', { s: 1, p: 1, v: p.id })} ${btn('권리 포기', 'renounce', { s: 1, d: 1, v: p.id, dis: !!p.rfa })}${p.rkExp ? (p.rfa ? ` ${btn('QO 철회', 'qow', { s: 1, v: p.id })} <span class="small hot">RFA · QO ${mon(p.rfa.qo)}${p.rfa.sheet ? ' · 오퍼시트 도착' : ''}</span>` : ` ${btn('QO 제출', 'qo', { s: 1, v: p.id })} <span class="small dim">${mon(p.rkExp.qo)}</span>`) : ''}</td>`)}<div class="small mt-8">캡 홀드 합계 <b>${mon(capHolds())}</b> · 캡 여유(홀드 반영) <b>${mon(capNow() - payroll(me()) - capHolds())}</b> — 재계약 대기 선수의 권리를 쥐고 있는 동안 홀드(이전 연봉의 130%, $10M 초과는 150%)가 캡 공간 계산에 잡힙니다. 권리를 포기하면 홀드가 사라지지만 버드 권리 없이 FA가 됩니다. 캡을 넘겨 재계약할 수 있는 한도: Full Bird 제한 없음, Early Bird 이전 연봉 175%(또는 리그 평균 105%), Non-Bird 120% — 넘는 금액은 캡 공간이 있어야 합니다.</div><div class="small muted mt-8">요구 연봉은 시장가이며 기분(mood)이 낮은 선수는 더 요구합니다. 루키 스케일이 끝난 선수는 QO(1라운드 4년차 연봉의 130%, 2라운드·언드래프트 125%)를 제출하면 제한 FA가 되어 타 팀 오퍼시트를 매칭할 수 있습니다. 매칭하지 않으면 이적하고, 개막까지 오퍼시트가 없으면 QO 1년 계약을 맺고 다음 해 UFA가 됩니다(QO를 내지 않으면 지금처럼 재계약하거나 FA로 나갑니다).</div>` : '<div class="scrow empty">재계약 대기 선수가 없습니다.</div>'}</div>`;
   else if (t === 'rfa') body = rfaHtml();
   else if (t === 'draft') body = draftRoom();
   else if (t === 'picks') body = picksHtml();
@@ -565,7 +565,7 @@ function pageOwner() {
 function pageSystem() {
   return `<div class="grid g2"><div class="card"><h3>저장 / 불러오기</h3><table id="slots"><tr><td colspan="3" class="muted">불러오는 중…</td></tr></table><div class="small muted mt-8">브라우저 저장소(localStorage)를 씁니다. 시즌 도중에도 저장됩니다. 저장할 때마다 SHA-256 무결성 값을 함께 기록하고, 불러올 때 내용·버전·구조를 검사해 통과한 세이브만 엽니다(실패하면 진행 중인 게임은 그대로).</div>
   <h3 class="mt-14">파일로 보관</h3><div class="opts m0"><button class="btn" data-a="export">세이브 파일 내보내기(JSON)</button></div><div class="fx fx-c g8 mt-8"><input type="file" id="impf" class="fileinp" accept=".json,application/json"><button class="btn" data-a="importfile">가져오기</button></div><div class="small muted mt-8">가져온 세이브는 현재 게임을 대신합니다. 슬롯에 남기려면 가져온 뒤 저장하세요.${G.migr && G.migr.length ? ` · 이 게임의 형식 보강 기록 ${G.migr.length}건(${esc(G.migr.map(x => `v${x.from}→v${x.to}`).join(', '))})` : ''}</div></div>
-  <div class="card"><h3>설정</h3><div class="opts m0"><button class="btn" data-a="toggleeasy">쉬운 진행: ${G.easy ? '켜짐' : '꺼짐'}</button><button class="btn d" data-a="quit">처음 화면으로</button></div><div class="small muted mt-10">쉬운 진행이 켜져 있으면 일상 결정(구단주 초대·감독 요청·면담·트레이드 제안)은 비서가 기본안으로 처리하고, 연장 협상·인터뷰만 직접 묻습니다.</div></div></div>`;
+  <div class="card"><h3>설정</h3><div class="opts m0"><button class="btn" data-a="toggleeasy">쉬운 진행: ${G.easy ? '켜짐' : '꺼짐'}</button><button class="btn" data-a="toggledelay">협상 응답: ${G.dealDelay === false ? '즉시' : '며칠 뒤(기본)'}</button><button class="btn d" data-a="quit">처음 화면으로</button></div><div class="small muted mt-10">쉬운 진행이 켜져 있으면 일상 결정(구단주 초대·감독 요청·면담·트레이드 제안)은 비서가 기본안으로 처리하고, 연장 협상·인터뷰만 직접 묻습니다.</div></div></div>`;
 }
 async function fillSlots() { const el = $('#slots'); if (!el) return; let h = ''; for (let k = 0; k <= SLOTS; k++) { const m = await slotMeta(k === 0 ? 'auto' : k); h += `<tr><td>${k === 0 ? '자동 저장' : '슬롯 ' + k}</td><td class="muted small">${m ? esc(m.meta) + ' · ' + new Date(m.t).toLocaleString() : '(비어 있음)'}</td><td class="r">${k ? `<button class="btn s" data-a="save" data-v="${k}">저장</button> ` : ''}${m ? `<button class="btn s p" data-a="load" data-v="${k === 0 ? 'auto' : k}">불러오기</button>` : ''}</td></tr>`; } el.innerHTML = h; }
 
@@ -580,9 +580,9 @@ function realInfo(p) {
   <div><b class="small">최근 기록 (B-Ref 2025~27 가중)</b><div class="kv small"><span>경기·출전</span><b>${r.g || '-'}경기 · ${r.mp || 0}분</b><span>득점/리바/어시</span><b>${b.pts ?? '-'} / ${b.trb ?? '-'} / ${b.ast ?? '-'}</b><span>TS% · 3P%</span><b>${b.ts ? (b.ts * 100).toFixed(1) : '-'} · ${b.fg3 ? (b.fg3 * 100).toFixed(1) : '-'}</b><span>USG · PER · BPM</span><b>${b.usg ?? '-'} · ${b.per ?? '-'} · ${b.bpm ?? '-'}</b></div>
   <div class="small muted mt-8">OVR 출처: <b>${SRC_KO[r.src] || r.src}</b>${r.src === 'stats' ? ` (표본 ${r.mp}분${r.ss ? ', ' + r.ss.join('·') + ' 시즌' : ''})` : ''}. 실제 능력과는 차이가 있을 수 있습니다.</div></div></div>`;
 }
-function talkCard(p) { if (!G.promises || p.team !== me()) return ''; const L = G.promises.filter(q => q.pid === p.id).slice(-3).reverse(), tr = p.flag.includes('trade_req');
-  if (!L.length && !tr) return ''; const ST = { open: '진행 중', kept: '지킴', broken: '어김', void: '판정 보류' };
-  return `<div class="card mt-10"><b class="small">GM과의 약속·관계</b>${tr ? '<div class="small bad">트레이드를 원한다는 뜻을 밝혔습니다.</div>' : ''}${L.map(q => `<div class="small">${q.d} · ${q.games}경기 평균 ${q.mpg}분 — <b class="${q.st === 'kept' ? 'good' : q.st === 'broken' ? 'bad' : ''}">${ST[q.st]}</b>${q.avg != null ? ` (실제 ${q.played}경기 ${q.avg}분)` : q.st === 'open' ? (q.from == null ? ' (개막 후 시작 — 해외 합류 때 약속)' : ` (${Math.max(0, q.until - G.S.day)}경기 남음)`) : ''}</div>`).join('')}</div>`; }
+function talkCard(p) { if (!G.promises || p.team !== me()) return ''; const L = G.promises.filter(q => q.pid === p.id).slice(-3).reverse(), tr = p.flag.includes('trade_req'), soc = typeof chemSocial === 'function' ? chemSocial(p) : [];
+  if (!L.length && !tr) return soc.length ? `<div class="card mt-10"><b class="small">라커룸 성향(코치진 관찰)</b><div class="small">${soc.join(' · ')}</div></div>` : ''; const ST = { open: '진행 중', kept: '지킴', broken: '어김', void: '판정 보류' };
+  return `<div class="card mt-10"><b class="small">GM과의 약속·관계</b>${soc.length ? `<div class="small muted">라커룸 성향(코치진 관찰): ${soc.join(' · ')}</div>` : ''}${tr ? '<div class="small bad">트레이드를 원한다는 뜻을 밝혔습니다.</div>' : ''}${L.map(q => `<div class="small">${q.d} · ${q.games}경기 평균 ${q.mpg}분 — <b class="${q.st === 'kept' ? 'good' : q.st === 'broken' ? 'bad' : ''}">${ST[q.st]}</b>${q.avg != null ? ` (실제 ${q.played}경기 ${q.avg}분)` : q.st === 'open' ? (q.from == null ? ' (개막 후 시작 — 해외 합류 때 약속)' : ` (${Math.max(0, q.until - G.S.day)}경기 남음)`) : ''}</div>`).join('')}</div>`; }
 function playerModal(id) {
   const p = findPlayer(+id); if (!p) return ''; const tv = tvEst(p), l = estLabel(p), hist = p.hist.slice(-5).reverse();
   const flags = p.flag.filter(f => ['폭발', '거품', '정체', 'major_inj'].includes(f)).map(f => `<span class="pill">${f === 'major_inj' ? '큰 부상 이력' : f === '폭발' ? '🔥 역할 폭발' : f === '거품' ? '거품 의심' : '정체'}</span>`).join('');
@@ -731,7 +731,7 @@ function talkModal() {
   const open = c.st !== 'closed';
   return `<div class="modal wide talk"><div class="k">${c.topic === 'ext' ? '연장 협상' : '선수 면담 · 출전시간'} · ${c.round}번째 발언 · ${c.st === 'tentative' ? '<b>합의 직전(확정 대기)</b>' : open ? '진행 중' : '종료: ' + esc(c.summary || '')}</div>
   <h2>${esc(who.name)}</h2><div class="small muted">${prof}<br>관계: ${esc(rel)}${pr.length ? `<br>진행 중인 약속: ${pr.map(q => `${q.games}경기 평균 ${q.mpg}분 (${Math.max(0, q.until - G.S.day)}경기 남음)`).join(', ')}` : ''}</div>
-  <div class="chat" id="chat">${turns}</div>
+  ${typeof waitBanner === 'function' ? waitBanner(c) : ''}<div class="chat" id="chat">${turns}</div>
   ${open ? `<div class="chips">${acts.map(x => `<button class="chip2 ${x.k === 'confirm' ? 'p' : ''}" data-a="tact" data-k="${x.k}"${x.input ? ` data-inp="${x.input}"` : ''}>${esc(x.l)}</button>`).join('')}</div>${form}
   <div class="tform"><input type="text" class="tfree" placeholder="직접 말하기 (예: ${c.topic === 'ext' ? '연봉 18 3년' : '25분 20경기 약속하지'})" value="${esc(f.text || '')}" data-tin="text"><button class="btn" data-a="tsay" data-k="text">말하기</button></div>
   <div class="small dim">상대의 말은 주장입니다. 실제 변경은 '확정'을 눌렀을 때만 일어납니다.</div>` : ''}
@@ -739,7 +739,7 @@ function talkModal() {
 }
 function dealCard(c) {
   fixC(c); const d = c.deal, lg = legalD(d, c.team), side = (ids, ttl, pks) => `<div><b class="small">${ttl}</b><table>${ids.map(id => { const p = findPlayer(id); return p ? `<tr class="clk" data-a="player" data-v="${p.id}"><td>${esc(p.name)}</td><td class="muted">${posKo(p)}</td><td class="r">${p.age}세</td><td class="r">추정 ${ovrShow(p)}</td><td class="r">${mon(p.sal)}×${p.years}</td></tr>` : ''; }).join('')}${(pks || []).map(id => `<tr><td colspan="5">${pickName(id)}</td></tr>`).join('')}${!ids.length && !(pks || []).length ? '<tr><td class="muted">없음</td></tr>' : ''}</table></div>`;
-  const left = Math.max(0, c.exp - (G.clock || 0)), ver = c.offer ? `제안 v${c.offer.rev}${dealSig(c.offer) === dealSig(d) ? '' : ' (수정 중 — 아직 전달 안 됨)'}` : '아직 제안 전';
+  const left = Math.max(0, c.exp - (G.clock || 0)), ver = c.wait ? `제안 전달됨 — 답 대기(${typeof waitLeft === 'function' ? waitLeft(c.wait) : ''}일 안)` : c.offer ? `제안 v${c.offer.rev}${dealSig(c.offer) === dealSig(d) ? '' : ' (수정 중 — 아직 전달 안 됨)'}` : '아직 제안 전';
   return `<div class="card deal"><div class="small muted">${ver} · ${c.st === 'closed' ? '종료' : `만료까지 ${left}${G.phase === 'reg' ? '경기일' : '단계'}`}</div><div class="grid g2">${side(d.give, '우리가 보냄', d.gp)}${side(d.get, `${ABBR[c.team]}에서 받음`, d.tp)}</div>
   <div class="small mt-6">${lg.ok ? `<span class="good">규정 통과</span> · 거래 후 페이롤 우리 ${mon(payroll(me()))} → <b>${mon(lg.pu)}</b> / ${ABBR[c.team]} ${mon(payroll(c.team))} → <b>${mon(lg.pa)}</b> · 캡 ${mon(capNow())} · 2차 에이프런 ${mon(P.AP2 * price(G.year))} · 로스터 ${lg.nU}명 / ${lg.nA}명` : `<span class="bad">규정 검토: ${esc(lg.msg)}</span>`}</div></div>`;
 }
@@ -748,7 +748,7 @@ function tradeTalkModal(c, who, f, lab) {
   const turns = c.turns.map(t => `<div class="bub ${t.who}${t.claim ? ' claim' : ''}"><div class="who">${esc(lab[t.who])}${t.claim ? ' · 주장' : ''}</div>${esc(t.txt)}</div>`).join(''), open = c.st !== 'closed';
   return `<div class="modal wide talk"><div class="k">트레이드 협상 · ${c.round}번째 발언 · ${c.st === 'tentative' ? '<b>합의 직전(확정 대기)</b>' : open ? '진행 중' : '종료: ' + esc(c.summary || '')}</div>
   <h2 class="fx fx-c g8">${logo(c.team)} ${esc(who.name)}</h2><div class="small muted">${teamName(c.team)}${rec} · 공개 기조: ${MODE_KO[teamMode(c.team)]} · 말투: ${who.tone}<br>관계: ${esc(rel)}</div>
-  ${dealCard(c)}<div class="chat" id="chat">${turns}</div>
+  ${dealCard(c)}${typeof waitBanner === 'function' ? waitBanner(c) : ''}<div class="chat" id="chat">${turns}</div>
   ${open ? `<div class="chips">${actionsFor(c).map(x => `<button class="chip2 ${x.k === 'confirm' ? 'p' : ''}" data-a="tact" data-k="${x.k}">${esc(x.l)}</button>`).join('')}</div>
   <div class="tform"><input type="text" class="tfree" placeholder="직접 말하기 (예: 선수 이름 + 추가/빼고, 누구를 원하나, 최종 제안)" value="${esc(f.text || '')}" data-tin="text"><button class="btn" data-a="tsay" data-k="text">말하기</button></div>
   <div class="small dim">상대 단장의 말은 주장입니다. 내부 평가는 공개되지 않으며, 실제 이적은 '확정'을 눌렀을 때만 일어납니다.</div>` : ''}
@@ -860,6 +860,7 @@ document.addEventListener('click', async e => {
     case 'sort': sortClick(v, k); render(); break;
     case 'tab': UI.tab[v] = el.dataset.s; render(); break;
     case 'menu': UI.menu = !UI.menu; render(); break;
+    case 'toggledelay': G.dealDelay = G.dealDelay === false ? true : false; autosaveDue = true; toast('협상 응답: ' + (G.dealDelay === false ? '즉시(조건을 내면 바로 답)' : '며칠 뒤(1~3일 뒤 소식함으로 답)')); render(); break;
     case 'toggleeasy': G.easy = !G.easy; UI.menu = false; toast('쉬운 진행 ' + (G.easy ? '켜짐' : '꺼짐')); break;
     case 'advance': advance(v); break;
     case 'stop': if (UI.anim) UI.anim.stop = true; break;
@@ -916,12 +917,13 @@ document.addEventListener('click', async e => {
     case 'facup': { const r = facUpgrade(v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'facdown': { const r = facDowngrade(v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'tview': UI.modal = { t: 'talk', cid: +v, f: {} }; render(); break;
-    case 'tact': { const c = G.convs.find(x => x.id === UI.modal.cid); if (k === 'edit') { fixC(c); UI.give = c.deal.give.slice(); UI.get = c.deal.get.slice(); UI.gp = c.deal.gp.slice(); UI.tp = c.deal.tp.slice(); UI.tradeTeam = c.team; UI.tradeConv = c.id; UI.modal = null; go('trade'); break; } if (el.dataset.inp) { UI.modal.inp = UI.modal.inp === el.dataset.inp ? null : el.dataset.inp; render(); break; } UI.modal.inp = null; talkAct(c.id, { k }); if (c.result === 'traded') { UI.give = []; UI.get = []; UI.gp = []; UI.tp = []; } autosaveDue = true; render(); break; }
+    case 'tact': { const c = G.convs.find(x => x.id === UI.modal.cid); if (k === 'edit') { fixC(c); UI.give = c.deal.give.slice(); UI.get = c.deal.get.slice(); UI.gp = c.deal.gp.slice(); UI.tp = c.deal.tp.slice(); UI.tradeTeam = c.team; UI.tradeConv = c.id; UI.modal = null; go('trade'); break; } if (el.dataset.inp) { UI.modal.inp = UI.modal.inp === el.dataset.inp ? null : el.dataset.inp; render(); break; } UI.modal.inp = null; { const r = (typeof dealAct === 'function' ? dealAct : talkAct)(c.id, { k }); if (r && !r.ok && r.msg) toast(r.msg); } if (c.result === 'traded') { UI.give = []; UI.get = []; UI.gp = []; UI.tp = []; } autosaveDue = true; render(); break; }
     case 'tsay': { const c = G.convs.find(x => x.id === UI.modal.cid), f = UI.modal.f; let r;
-      if (k === 'text') { if (!String(f.text || '').trim()) break; r = talkAct(c.id, { text: f.text }); f.text = ''; UI.modal.focus = true; }
+      const TA = typeof dealAct === 'function' ? dealAct : talkAct;
+      if (k === 'text') { if (!String(f.text || '').trim()) break; r = TA(c.id, { text: f.text }); f.text = ''; UI.modal.focus = true; }
       else if (k === 'bo') r = talkAct(c.id, { k, pct: +f.pct / 100 });
       else if (k === 'ask') r = talkAct(c.id, { k, item: f.item || 'pay', amt: +f.amt }); else if (k === 'prom') r = talkAct(c.id, { k, wins: +f.wins });
-      else if (k === 'promise') r = talkAct(c.id, { k, mpg: +f.mpg, games: +f.games }); else r = talkAct(c.id, { k, sal: +f.sal, yrs: +f.yrs });
+      else if (k === 'promise') r = talkAct(c.id, { k, mpg: +f.mpg, games: +f.games }); else r = TA(c.id, { k, sal: +f.sal, yrs: +f.yrs });
       if (r && r.ok && k !== 'text') UI.modal.inp = null; autosaveDue = true; render(); break; }
     case 'ans': { const m = UI.modal.m, qs = interviewQs(m.data.kind, m), a = qs[UI.modal.q][1][+v]; UI.modal.effs.push(a[2]); UI.modal.q++; if (UI.modal.q >= qs.length) { applyInterview(UI.modal.effs); m.st = 'done'; m.res = '인터뷰 참여 완료'; } render(); break; }
     case 'extgo': { const m = G.inbox.find(x => x.id === +v), r = extendOffer(m.data.pid, +UI.modal.ext.sal, +UI.modal.ext.yrs); if (r.ok) { m.st = 'done'; m.res = '연장 합의: ' + r.msg; UI.modal = null; toast(r.msg); } else { UI.modal.msg = `<span class="bad">${r.msg}</span>`; } render(); break; }
@@ -931,7 +933,8 @@ document.addEventListener('click', async e => {
     case 'waivem': UI.modal = { t: 'waive', v: +v }; render(); break;
     case 'wdo': { const r = waive(+v, k); toast(r.msg); if (r.ok) UI.modal = null; autosaveDue = true; render(); break; }
     case 'bostart': { const r = startBuyoutTalk(+v); if (!r.ok) { toast(r.msg); break; } UI.modal = { t: 'talk', cid: r.c.id, f: {} }; render(); break; }
-    case 'sign': { const r = signFA(+v); toast(r.msg); break; }
+    case 'sign': { const r = typeof faOffer === 'function' && waitOn() ? faOffer(+v) : signFA(+v); toast(r.msg); autosaveDue = true; render(); break; }
+    case 'dwx': { const r = waitCancel(+v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'slinv': { const r = slInvite(+v, k === 'on'); toast(r.msg); autosaveDue = true; render(); break; }
     case 'slsign': { const r = udfaSign(+v, k); toast(r.msg); autosaveDue = true; render(); break; }
     case 'slsim': { const r = slSim(); toast(r.msg); autosaveDue = true; render(); break; }
@@ -941,9 +944,9 @@ document.addEventListener('click', async e => {
     case 'twsign': { const r = twSign(me(), +v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'twconv': { const r = twConvert(me(), +v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'twrel': { const r = twRelease(me(), +v); toast(r.msg); autosaveDue = true; render(); break; }
-    case 'resign': { const r = resign(+v); toast(r.msg); break; }
+    case 'resign': { const r = typeof faOffer === 'function' && waitOn() ? faOffer(+v, 'resign') : resign(+v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'tsel': { const arr = k === 'g' ? UI.give : k === 't' ? UI.get : UI[k], val = k === 'gp' || k === 'tp' ? v : +v, i = arr.indexOf(val); if (i >= 0) arr.splice(i, 1); else arr.push(val); render(); break; }
-    case 'tneg': { const c = openTradeTalk(UI.tradeTeam, UI.give, UI.get, UI.gp, UI.tp); if (!c) { toast('지금은 트레이드 협상을 할 수 없습니다.'); break; } UI.tradeConv = c.id; UI.modal = { t: 'talk', cid: c.id, f: {} }; if ((UI.give.length || UI.gp.length) && (UI.get.length || UI.tp.length) && (!c.offer || dealSig(c.offer) !== dealSig(c.deal))) talkAct(c.id, { k: 'offer' }); autosaveDue = true; render(); break; }
+    case 'tneg': { const c = openTradeTalk(UI.tradeTeam, UI.give, UI.get, UI.gp, UI.tp); if (!c) { toast('지금은 트레이드 협상을 할 수 없습니다.'); break; } UI.tradeConv = c.id; UI.modal = { t: 'talk', cid: c.id, f: {} }; if ((UI.give.length || UI.gp.length) && (UI.get.length || UI.tp.length) && !c.wait && (!c.offer || dealSig(c.offer) !== dealSig(c.deal))) (typeof dealAct === 'function' ? dealAct : talkAct)(c.id, { k: 'offer' }); autosaveDue = true; render(); break; }
     case 'dotrade': { const r = executeTrade(me(), UI.give, UI.tradeTeam, UI.get); toast(r.msg); if (r.ok) { UI.give = []; UI.get = []; } render(); break; }
     case 'qo': { const r = qoSubmit(+v); toast(r.msg); if (r.ok) autosaveDue = true; render(); break; }
     case 'qow': { const r = qoWithdraw(+v); toast(r.msg); render(); break; }

@@ -36,7 +36,7 @@ const { chromium } = require('playwright'); const path = require('path');
     { reset(); while (G.S.day < 8) stepOne(); const t = [...Array(30).keys()].find(x => x !== me()); const X = G.teams[me()].slice().sort((a, c) => c.est - a.est)[4], Y = G.teams[t][3];
       const c = openTradeTalk(t, [X.id], [Y.id]); G.people[c.who].honest = .1; const m0 = X.mood; let d = 0; while (!c.leaked && d++ < 40) { rmLeakTick(G.S.day + d); }
       const r = G.rumors.find(z => z.kind === 'leak' && z.pid === X.id), msg = G.inbox.find(m => /트레이드설 보도/.test(m.title) && m.title.includes(X.name));
-      ok('R6', r && r.b === t && X.mood === Math.max(0, m0 - 3) && memOf('PL' + X.id, 'rumor').length === 1 && msg && !/honest|정직/.test(msg.body), `${d}일 안에 누설 → "${r ? r.txt.slice(0, 50) : '-'}…", 기분 ${m0}→${X.mood}, 기억·소식함`);
+      ok('R6', r && r.b === t && X.mood === Math.max(0, m0 - 5) /* 누설 −3 + 소문을 들은 선수 −2(chem.js chemRumorHit) */ && memOf('PL' + X.id, 'rumor').length === 1 && msg && !/honest|정직/.test(msg.body), `${d}일 안에 누설 → "${r ? r.txt.slice(0, 50) : '-'}…", 기분 ${m0}→${X.mood}, 기억·소식함`);
       const t2 = [...Array(30).keys()].find(x => x !== me() && x !== t); const c2 = openTradeTalk(t2, [G.teams[me()][6].id], [G.teams[t2][3].id]); G.people[c2.who].honest = .9; for (let i = 0; i < 40; i++) rmLeakTick(G.S.day + i);
       ok('R6b', !c2.leaked, '정직한 단장은 협상을 흘리지 않음'); }
     // R7 기자 확인 요청: 실제 취재원 수에 따라 답이 다르고, 관계가 나쁘면 거절, 익명 계정은 연락 불가, 1회만

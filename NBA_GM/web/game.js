@@ -31,12 +31,14 @@ function resolveEffect(m, key, auto) {
   else if (m.type === 'rfa_match' && typeof rfaMatchByMsg === 'function') rfaMatchByMsg(m, key);
   else if (m.type === 'rk_opt' && typeof rkOptByMsg === 'function') rkOptByMsg(m, key);
   else if (m.type === 'guar_disp' && typeof ng2ByMsg === 'function') ng2ByMsg(m, key);
-  else if (m.type === 'interview') { if (d.kind === 'draft' && key !== 'do') M.media = clampN(M.media - 1, 0, 100); /* 참여한 인터뷰는 모달에서 이미 반영 */ }
+  else if (m.type === 'interview') { if (d.kind === 'draft' && key !== 'do') M.media = clampN(M.media - 1, 0, 100); if (d.kind === 'contra' && key !== 'do') { M.media = clampN(M.media - 3, 0, 100); const s = (G.pubSay || []).find(x => x.id === d.sid); if (s) s.ans = '답변 회피'; say('[언론] 단장, 발언 번복 질문에 답변 회피', 'news'); } /* 참여한 인터뷰는 모달에서 이미 반영 */ }
   else if (m.type === 'tw_exp' && typeof twExpDecide === 'function') twExpDecide(m, key);
   else if (m.type === 'camp_inj' && typeof campInjDecide === 'function') campInjDecide(m, key);
   else if (m.type === 'stf_ret' && typeof stfRetDecide === 'function') stfRetDecide(m, key);
   else if (m.type === 'stf_exp' && typeof stfExpDecide === 'function') stfExpDecide(m, key);
   else if (m.type === 'coach_hot' && typeof coachHotDecide === 'function') coachHotDecide(m, key);
+  else if (m.type === 'chem_clash' && typeof chemClashDecide === 'function') chemClashDecide(m, key);
+  else if ((m.type === 'deal_reply' || m.type === 'fa_reply') && typeof waitDecide === 'function') waitDecide(m, key);
   else if (m.type === 'smax' && typeof smaxByMsg === 'function') smaxByMsg(m, key);
   else if (m.type === 'scout_ren') { const c = G.scouts.find(x => x.id === d.sid); if (c) { if (key === 'renew') { c.years = 2; } else { G.scouts = G.scouts.filter(x => x !== c); refreshScoutEst(); } } }
 }
@@ -167,7 +169,7 @@ function draftFinish() {
 }
 function startPre() {
   if (typeof slFinishAll === 'function') slFinishAll();
-  G.phase = 'pre'; G.t = 0; G.scout = makeClass(G.year); if (typeof stashReentry === 'function') stashReentry(G.scout); refineScout(G.scout, 1); scoutOffseason(); scoutAlert(); if (G.user != null) setGoal(); if (typeof finSeason === 'function') finSeason(); if (typeof ownerSeason === 'function') ownerSeason(); G.flags = {}; G.S = null;
+  G.phase = 'pre'; G.t = 0; if (typeof chemSeason === 'function') chemSeason(); G.scout = makeClass(G.year); if (typeof stashReentry === 'function') stashReentry(G.scout); refineScout(G.scout, 1); scoutOffseason(); scoutAlert(); if (G.user != null) setGoal(); if (typeof finSeason === 'function') finSeason(); if (typeof ownerSeason === 'function') ownerSeason(); G.flags = {}; G.S = null;
   if (G.goal && G.user != null) addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 목표`, body: `목표: ${G.goal.txt}` });
   addMsg({ from: '스카우트팀', title: '새 드래프트 클래스 1차 평가', body: `후보 ${G.scout.length}명 1차 평가 완료.` });
 }
@@ -212,7 +214,7 @@ function tradeProposal() {
 }
 
 // ── 진행 ──
-function stepOne() { const r = stepCore(); if (r && typeof finDay === 'function') finDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof rumorTick === 'function') rumorTick(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); return r; }
+function stepOne() { const r = stepCore(); if (r && typeof finDay === 'function') finDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof chemDay === 'function') chemDay(); if (r && typeof rumorTick === 'function') rumorTick(); if (r && typeof waitTick === 'function') waitTick(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); return r; }
 function stepCore() {
   if (G.over) return false; const ph = G.phase; G.clock = (G.clock || 0) + 1;
   if (ph === 'pre') { G.t++; genEvents(); if (typeof campTick === 'function') campTick(); else if (G.t === 10 && typeof e10Camp === 'function') e10Camp(); if (G.t >= 22) startReg(); return true; }
@@ -238,7 +240,7 @@ function dests() {          // 현재 단계에서 고를 수 있는 진행 목�
 function dateAt() { return ''; }
 
 // ── GM 조작 ──
-function signFA(pid) {
+function signFA(pid, dry) {
   const t = me(), p = G.fa.find(q => q.id === pid); if (!p) return { ok: false, msg: '그런 FA가 없습니다.' }; const R = G.teams[t];
   if (R.length >= 15) return { ok: false, msg: '로스터가 가득 찼습니다(15명). 먼저 방출하세요.' };
   if (G.phase === 'off' && typeof slNow === 'function' && slNow() && isUdfa(p)) return { ok: false, msg: '미지명 신인은 영입·계약 > 서머리그에서 계약하세요.' };
@@ -249,10 +251,11 @@ function signFA(pid) {
   if (!how) return { ok: false, msg: `연봉 ${fmt(p.sal)}: 캡 공간·미니멈·MLE 어느 것으로도 영입 불가 (페이롤 ${fmt(pay)}${hold > 0 ? ` + 캡 홀드 ${fmt(hold)}` : ''} / 캡 ${fmt(cap)})` };
   if (typeof buyoutBlock === 'function') { const bb = buyoutBlock(t, p); if (bb) { if (how === 'NT-MLE') G.mleUsed = false; return { ok: false, msg: bb }; } }
   if (typeof ownerGate === 'function') { const og = ownerGate(p.sal); if (!og.ok) { if (how === 'NT-MLE') G.mleUsed = false; return og; } }
+  if (dry) { if (how === 'NT-MLE') G.mleUsed = false; return { ok: true, how, msg: '' }; }
   G.fa.splice(G.fa.indexOf(p), 1); p.team = t; R.push(p); if (typeof markFA === 'function') markFA(p, t); assignRoles(t); say(`FA 영입: ${p.name} (${how}, ${fmt(p.sal)}×${p.years}년)`, 'trade'); return { ok: true, msg: `${p.name} 영입 완료 (${how}, ${fmt(p.sal)} × ${p.years}년)` };
 }
-function resign(pid) { const p = G.pending.find(q => q.id === pid), R = G.teams[me()]; if (!p) return { ok: false, msg: '대기 명단에 없습니다.' }; if (R.length >= 15) return { ok: false, msg: '로스터가 가득 찼습니다.' };
-  const bump = 1 + Math.max(0, (60 - (p.mood || 60))) * .004; if (typeof birdCheck === 'function') { const bc = birdCheck(p, p.sal * bump); if (!bc.ok) return bc; } if (typeof ownerGate === 'function') { const og = ownerGate(p.sal * bump); if (!og.ok) return og; } p.sal *= bump; p.rfa = null; p.rkExp = null; G.pending.splice(G.pending.indexOf(p), 1); p.team = me(); R.push(p); assignRoles(me()); return { ok: true, msg: `${p.name} 재계약 (${fmt(p.sal)} × ${p.years}년)` }; }
+function resign(pid, dry) { const p = G.pending.find(q => q.id === pid), R = G.teams[me()]; if (!p) return { ok: false, msg: '대기 명단에 없습니다.' }; if (R.length >= 15) return { ok: false, msg: '로스터가 가득 찼습니다.' };
+  const bump = 1 + Math.max(0, (60 - (p.mood || 60))) * .004; if (typeof birdCheck === 'function') { const bc = birdCheck(p, p.sal * bump); if (!bc.ok) return bc; } if (typeof ownerGate === 'function') { const og = ownerGate(p.sal * bump); if (!og.ok) return og; } if (dry) return { ok: true, msg: '' }; p.sal *= bump; p.rfa = null; p.rkExp = null; G.pending.splice(G.pending.indexOf(p), 1); p.team = me(); R.push(p); assignRoles(me()); return { ok: true, msg: `${p.name} 재계약 (${fmt(p.sal)} × ${p.years}년)` }; }
 function extendOffer(pid, sal, yrs) {      // 연장 협상: 선수 요구(ask)와 비교
   const p = findPlayer(pid), o = G.extAsk && G.extAsk[pid] || (G.extAsk = G.extAsk || {}, G.extAsk[pid] = marketOffer(p, G.year + 1, 0)); const ask = o.sal * (1 + Math.max(0, 60 - p.mood) * .004);
   const need = ask * (yrs >= o.yrs ? .97 : yrs < 2 ? 1.04 : 1.0);
@@ -279,13 +282,14 @@ function executeTrade(uT, give, aT, get, quiet) {
 }
 function interviewQs(kind, m) {
   if (kind === 'draft' && typeof pressQs === 'function') return pressQs(m);
-  const Q = { preview: [['올 시즌 목표는 무엇입니까?', [['방향', '"우승권으로 끌어올리겠습니다."', { f: 4, m: 2, o: -1 }], ['현실', '"한 경기씩 차근차근 가겠습니다."', { f: 1, m: 3, o: 2 }], ['겸손', '"리빌딩의 첫걸음입니다."', { f: -2, m: 2, o: 1 }]]]],
+  if (kind === 'contra' && typeof contraQs === 'function') return contraQs(m);
+  const Q = { preview: [['올 시즌 목표는 무엇입니까?', [['방향', '"우승권으로 끌어올리겠습니다."', { f: 4, m: 2, o: -1, say: 'contend', sayTxt: '"우승권으로 끌어올리겠습니다."' }], ['현실', '"한 경기씩 차근차근 가겠습니다."', { f: 1, m: 3, o: 2 }], ['겸손', '"리빌딩의 첫걸음입니다."', { f: -2, m: 2, o: 1, say: 'rebuild', sayTxt: '"리빌딩의 첫걸음입니다."' }]]]],
     camp: [['캠프에서 가장 눈에 띄는 선수는?', [['신인', '"젊은 선수들의 성장이 반갑습니다."', { f: 3, m: 1, o: 0 }], ['베테랑', '"베테랑들이 중심을 잡고 있습니다."', { f: 1, m: 2, o: 2 }], ['비공개', '"개인 평가는 시즌 중에 말씀드리겠습니다."', { f: 0, m: -2, o: 1 }]]]],
     early: [['초반 성적을 어떻게 보십니까?', [['낙관', '"잘 되고 있습니다. 더 높이 가겠습니다."', { f: 3, m: 2, o: 1 }], ['냉정', '"아직 부족한 점이 많습니다."', { f: 0, m: 3, o: 2 }], ['불만', '"기대에 못 미칩니다. 변화가 필요합니다."', { f: -3, m: 4, o: -2 }]]]],
     late: [['후반기 트레이드·FA 계획은?', [['적극', '"필요하면 과감히 움직이겠습니다."', { f: 3, m: 2, o: -1 }], ['유지', '"지금 전력으로 간다."', { f: 0, m: 1, o: 2 }], ['매각', '"유망주 확보를 우선하겠습니다."', { f: -2, m: 2, o: 1 }]]]] };
   return Q[kind] || Q.early;
 }
-function applyInterview(effs) { for (const e of effs) { G.metrics.fan = clampN(G.metrics.fan + (e.f || 0), 0, 100); G.metrics.media = clampN(G.metrics.media + (e.m || 0), 0, 100); G.metrics.owner = clampN(G.metrics.owner + (e.o || 0), 0, 100); } }
+function applyInterview(effs) { for (const e of effs) { G.metrics.fan = clampN(G.metrics.fan + (e.f || 0), 0, 100); G.metrics.media = clampN(G.metrics.media + (e.m || 0), 0, 100); G.metrics.owner = clampN(G.metrics.owner + (e.o || 0), 0, 100); if (typeof interviewExtra === 'function') interviewExtra(e); } }
 
 // ── 저장 ──
 const SLOTS = 5;

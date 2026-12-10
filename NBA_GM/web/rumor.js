@@ -36,8 +36,10 @@ const rmOpenFor = pid => ensureRumor().find(r => r.pid === pid && r.st === 'open
 
 // ── 생성: 정규시즌 6일차~트레이드 마감. 마감 10일 전부터 빈도 증가(룰_트레이드FA '데드라인 직전 루머 폭발') ──
 function rumorTick() {
-  if (!G || G.over || G.phase !== 'reg' || !G.S || typeof bestBid !== 'function') return; ensureRumor(); const day = G.S.day;
-  rmResolve();
+  if (!G || G.over || !G.teams) return; ensureRumor(); rmTradeWatch(); if (G.pubSay) pubSayCheck();
+  if (G.phase !== 'reg') { if (G.rmOffY !== G.year && G.phase !== 'pre') { G.rmOffY = G.year; rmOffSeason(); } return; }
+  if (!G.S || typeof bestBid !== 'function') return; const day = G.S.day;
+  rmResolve(); rmCoachTick(day);
   if (G.flags.deadlinePassed || day < 6 || day >= DEADLINE_DAY) return;
   rmLeakTick(day);
   const pr = day >= DEADLINE_DAY - 10 ? .55 : .22; if (hrand('rm', G.year, day) >= pr) return;
@@ -55,7 +57,7 @@ function rumorTick() {
   const txt = b != null ? `${rep.name}: ${teamName(b)}이(가) ${teamName(s)}의 ${X.name}에게 관심 — ${RM_STR_TXT[str]}.`
     : said ? `${rep.name}: ${teamName(s)}의 ${X.name}을(를) 두고 복수 구단이 문의 중 — ${RM_STR_TXT[str]}.` : `${rep.name}: ${teamName(s)}, ${X.name}을(를) 트레이드 시장에 내놓은 것으로 알려짐.`;
   const r = rmAdd({ kind: 'trade', src, rep: rep.id, pid: X.id, s, b, str, until, txt, hid: { b: bid ? bid.b : null, b2: bid2 ? bid2.b : null, real, right, srcN: right ? 2 : 1 } });
-  rmNotify(r, X);
+  if (!rmNotify(r, X) && rmStar(X)) rmLeague(`[소문] ${X.name}(${ABBR[s]}) 트레이드설`, `${r.txt}\n출처: ${rmRep(rep.id).outlet}(${RM_SRC[src]}) — 확인되지 않은 보도입니다. (리그 → 소문·보도에서 경과 확인)`, X.id);
 }
 // 우리가 연 협상을 상대 단장이 흘림: 정직성 낮은 단장, 우리가 내주려는 선수(실제 협상 내용)
 function rmLeakTick(day) {
@@ -65,18 +67,18 @@ function rmLeakTick(day) {
     const r = rmAdd({ kind: 'leak', src: ['S', 'A', 'B'].includes(rep.tier) ? 'press' : 'street', rep: rep.id, pid: X.id, s: u, b: c.team, str: '중', until: day + 10, conv: c.id,
       txt: `${rep.name}: ${teamName(u)}이(가) ${X.name}을(를) 두고 ${teamName(c.team)}와 트레이드 논의 중이라는 이야기.`, hid: { b: c.team, real: 1, right: true, srcN: 2, leakBy: c.who } });
     X.mood = clamp((X.mood || 60) - 3, 0, 100); remember('PL' + X.id, 'rumor', `트레이드 소문을 들음(${ABBR[c.team]})`);
-    addMsg({ from: '홍보팀', title: `[소문] ${X.name} 트레이드설 보도`, body: `${r.txt} 출처는 ${rmRep(rep.id).outlet}(${RM_SRC[r.src]})입니다. 협상 상대 쪽에서 흘러나온 것으로 보입니다. 선수도 기사를 봤습니다. (리그 → 소문·보도에서 확인 요청 가능)`, data: { pid: X.id } }); }
+    addMsg({ from: '홍보팀', title: `[소문] ${X.name} 트레이드설 보도`, body: `${r.txt} 출처는 ${rmRep(rep.id).outlet}(${RM_SRC[r.src]})입니다. 협상 상대 쪽에서 흘러나온 것으로 보입니다. 선수도 기사를 봤습니다. (리그 → 소문·보도에서 확인 요청 가능)`, data: { pid: X.id } }); if (typeof chemRumorHit === 'function') chemRumorHit(X, r); }
 }
 // 우리와 관련 있는 소문만 소식함에(나머지는 뉴스 허브·소문 원장): 우리가 협상 중인 선수
 function rmNotify(r, X) {
-  const mine = (G.convs || []).some(c => c.topic === 'trade' && c.st !== 'closed' && c.deal && c.deal.get.includes(X.id)); if (!mine) return;
-  addMsg({ from: '프런트 비서', title: `[소문] 협상 중인 ${X.name}에 다른 구단 관심 보도`, body: `${r.txt} 출처: ${rmRep(r.rep).outlet}(${RM_SRC[r.src]}). 확인되지 않은 보도입니다. (리그 → 소문·보도)`, data: { pid: X.id } });
+  const mine = (G.convs || []).some(c => c.topic === 'trade' && c.st !== 'closed' && c.deal && c.deal.get.includes(X.id)); if (!mine) return false;
+  addMsg({ from: '프런트 비서', title: `[소문] 협상 중인 ${X.name}에 다른 구단 관심 보도`, body: `${r.txt} 출처: ${rmRep(r.rep).outlet}(${RM_SRC[r.src]}). 확인되지 않은 보도입니다. (리그 → 소문·보도)`, data: { pid: X.id } }); return true;
 }
 
 // ── 판정: 공식 거래 원장과 대조해 확인/정정, 기한 경과 시 소멸, 마감 경과 시 정리 ──
 function rmResolve() {
   const day = rmDay(), log = G.tradeLog || [];
-  for (const r of ensureRumor()) { if (r.st !== 'open' || r.kind === 'agent') continue; const X = findPlayer(r.pid); if (!X) { rmSet(r, 'faded', `${r.txt.split(':')[0]}발 소문 — 대상 선수 소식 없음.`); continue; }
+  for (const r of ensureRumor()) { if (r.st !== 'open' || r.kind === 'agent' || r.kind === 'fa') continue; if (r.kind === 'inj') { rmInjResolve(r); continue; } if (r.kind === 'coach') { rmCoachResolve(r); continue; } const X = findPlayer(r.pid); if (!X) { rmSet(r, 'faded', `${r.txt.split(':')[0]}발 소문 — 대상 선수 소식 없음.`); continue; }
     const name = X.name;
     if (X.team !== r.s) {   // 이적 → 공식 원장에서 해당 거래를 찾는다
       const i = log.map((e, k) => [e, k]).reverse().find(([e]) => e.y === G.year && (e.a === r.s || e.b === r.s) && (e.give.includes(name) || e.get.includes(name)));
@@ -126,9 +128,123 @@ function rumorPage() {
   return `<div class="grid g2 gtop"><div class="card" style="grid-column:1/-1"><h3>소문·보도 원장 <span class="r small muted">공식 거래 기록과 별개 · 확인·정정 이력은 지우지 않음</span></h3>
     <div class="small muted mb-8">구분: <b>공식 발표</b>(거래 기록) · <b>기자 취재</b> · <b>업계 소문</b> · <b>에이전트 주장</b>. 보도는 기자가 실제로 들은 만큼만 맞습니다. 행선지가 틀리거나 진행 단계가 부풀려질 수 있습니다.</div>
     ${L.length ? `<table><tr><th>날짜</th><th>상태</th><th>출처</th><th>내용 · 이후 경과</th><th></th></tr>${L.slice(0, 60).map(row).join('')}</table>` : '<div class="scrow empty">아직 소문이 없습니다. 시즌이 진행되면 트레이드 시장 소식이 들려옵니다.</div>'}</div>
-    <div class="card"><h3>기자 적중 기록 <span class="r small muted">거래 진행을 보도한 건 중 공식 확인</span></h3><table><tr><th>기자</th><th>매체</th><th class="r">적중/판정</th><th class="r">진행 중</th></tr>${reps}</table>
+    ${pubSayCard()}<div class="card"><h3>기자 적중 기록 <span class="r small muted">거래 진행을 보도한 건 중 공식 확인</span></h3><table><tr><th>기자</th><th>매체</th><th class="r">적중/판정</th><th class="r">진행 중</th></tr>${reps}</table>
     <div class="small muted mt-8">적중 기록은 지금까지 공개된 결과만으로 셉니다. 기자의 실제 정보력은 알 수 없습니다.</div></div></div>`;
 }
 // 선수 카드용: 이 선수에 대한 소문
 function rumorCard(p) { const L = ensureRumor().filter(r => r.pid === p.id).slice(-4).reverse(); if (!L.length) return '';
   return `<div class="card mt-10"><h3>보도·소문 <span class="r small muted">확인되지 않은 정보 포함</span></h3>${L.map(r => `<div class="small"><span class="tag ${r.st === 'confirmed' ? 'good' : r.st === 'corrected' ? 'warn' : r.st === 'open' ? '' : 'muted'}">${RM_ST[r.st]}</span> ${r.d.slice(2)} · ${RM_SRC[r.src]} — ${esc(r.hist[r.hist.length - 1].txt)}</div>`).join('')}</div>`; }
+
+/* ── 확장(배치: 케미·소문 확장·기자 모순 지적) ──────────────────────────────────────────────
+   ① 리그 스타(공개 추정 79+ 또는 올스타)의 트레이드 소문·공식 트레이드·부상은 소식함 '리그 소식'으로 보낸다(나머지는 뉴스·원장).
+   ② 부상 소문: 구단 공식 발표는 '결장 기간 미정(재검진)'까지만, 기자가 실제 결장 기간을 근거로 범위를 보도(정확도 낮으면 절반/1.8배로 빗나감) → 복귀일에 확인/정정.
+   ③ 감독 경질설: 실제 숨은 핫시트(coach.js)에서만. 정확한 기자는 강하게 흔들릴 때만, 부정확한 기자는 한 단계 부풀림 → 실제 경질 시 확인, 시즌 끝까지 버티면 소멸.
+   ④ FA 소문: 우리가 보낸 FA 제안(wait.js)을 에이전트가 흘린 것. 실제 경쟁 구단이 있을 때만 그 구단을 거론(부정확한 기자는 '복수 구단'으로 흐림) → 계약 결과로 판정.
+   ⑤ 단장 공개 발언 원장(G.pubSay)과 기자 모순 지적(D.6): 공개 발언(시즌 전망·공개 성명)과 실제 거래가 어긋나면 기자가 날짜·발언·거래를 근거로 질문.
+      답변 효과는 맥락(선수 인지도·구단주 성향·상대 구단)에 따라 다르고 고정 보상이 아니다. */
+/* 스타 = 리그 공개 추정 상위 30명 또는 올스타(추정치 분포가 시즌마다 달라 고정 문턱 대신 순위) */
+let RM_SL = null;
+function rmStarLine() { const k = G.gid + '|' + G.year + '|' + G.phase + '|' + rmDay(); if (RM_SL && RM_SL.k === k) return RM_SL.v; const e = Object.values(G.teams).flat().map(p => p.est).sort((a, b) => b - a); RM_SL = { k, v: e[Math.min(29, e.length - 1)] || 99 }; return RM_SL.v; }
+const rmStar = p => !!p && (p.est >= rmStarLine() || !!(G.S && G.S.allstar && ['E', 'W'].some(c => (G.S.allstar[c] || []).includes(p.id))));
+const rmByName = nm => { for (const t in G.teams) { const p = G.teams[t].find(q => q.name === nm); if (p) return p; } return null; };
+function rmLeague(title, body, pid) { addMsg({ from: '리그 소식', type: 'league', title, body, data: { pid: pid || null } }); }
+// 공식 트레이드(AI 간) 중 스타 포함 → 소식함
+function rmTradeWatch() {
+  const L = G.tradeLog || []; if (G.rmTl == null || G.rmTl > L.length) G.rmTl = L.length;
+  for (; G.rmTl < L.length; G.rmTl++) { const e = L[G.rmTl]; if (e.with != null || e.a === G.user || e.b === G.user || e.a == null) continue;
+    const st = e.give.concat(e.get).map(rmByName).filter(rmStar); if (!st.length) continue;
+    rmLeague(`[공식] 트레이드: ${st.map(p => p.name).join(', ')} 이적`, `${ABBR[e.a]} → ${ABBR[e.b]}: ${e.give.join(', ')}\n${ABBR[e.b]} → ${ABBR[e.a]}: ${e.get.join(', ')}\n리그 사무국 승인 완료(공식 발표).`, st[0].id); }
+}
+// 부상: engine.js playDay 부상 발생 직후(AI 구단만). 구단 발표는 공식 범위만, 기간은 기자 보도로
+function rmInjury(p, t, g, txt) {
+  if (!G || G.phase !== 'reg' || t === G.user || !rmStar(p) || g <= 3) return; ensureRumor(); const day = rmDay();   /* 일일 점검(1~3경기)은 뉴스만 */
+  const off = g === 999 ? '시즌 아웃' : g <= 3 ? '단기 결장(일일 점검)' : '결장 기간 미정(재검진 예정)';
+  let rtxt = '';
+  if (g >= 8 && g !== 999) { const rep = rmPickRep('inj', G.year, day, p.id), right = hrand('rminj', G.year, p.id, day) < rep.acc, f = right ? 1 : hrand('rminjf', p.id, day) < .5 ? .5 : 1.8, gg = g * f;
+    const lo = Math.max(1, Math.round(gg * .8)), hi = Math.max(lo + 2, Math.round(gg * 1.25)), wk = x => Math.max(1, Math.round(x / 3.5)), out = hi > 82 - day;
+    const said = out ? '시즌 아웃 우려' : `약 ${wk(lo)}~${Math.max(wk(lo) + 1, wk(hi))}주(${lo}~${hi}경기) 결장 예상`;
+    const r = rmAdd({ kind: 'inj', src: ['S', 'A', 'B'].includes(rep.tier) ? 'press' : 'street', rep: rep.id, pid: p.id, s: t, b: null, str: null, until: day + g, txt: `${rep.name}: ${teamName(t)} ${p.name}(${txt}) — 소식통에 따르면 ${said}.`, hid: { g, lo, hi, out, d0: day, right, srcN: right ? 2 : 1 } });
+    rtxt = `\n보도: ${r.txt} (${rmRep(rep.id).outlet}, ${RM_SRC[r.src]} — 확인되지 않음)`; }
+  rmLeague(`[부상] ${p.name}(${ABBR[t]}) — ${txt}`, `구단 발표: ${p.name} ${txt}, ${off}.${rtxt}`, p.id);
+}
+function rmInjResolve(r) {
+  const S = G.S, X = findPlayer(r.pid); if (!X) return rmSet(r, 'faded', `${r.txt.split(':')[0]}발 부상 보도 — 대상 선수 소식 없음.`);
+  if (S.inj[r.pid]) return; const n = rmDay() - r.hid.d0, ok = !r.hid.out && n >= r.hid.lo - 1 && n <= r.hid.hi + 1;
+  if (ok) rmSet(r, 'confirmed', `${X.name} 복귀 — ${n}경기 만. ${rmRep(r.rep).name}의 결장 기간 보도가 맞았다.`);
+  else rmSet(r, 'corrected', `[정정] ${X.name} ${n}경기 만에 복귀. ${rmRep(r.rep).name} 보도(${r.hid.out ? '시즌 아웃 우려' : `${r.hid.lo}~${r.hid.hi}경기`})와 달랐다. (원 보도 ${r.d} 기록은 유지)`);
+}
+// 감독 경질설: 5일마다 한 건까지
+function rmCoachTick(day) {
+  if (typeof hsOf !== 'function' || day < 12 || day > 75 || day % 5 !== 3) return; const St = ensureStaff(); if (!St) return;
+  const T = [...Array(30).keys()].filter(t => t !== G.user && St.t[t] && St.t[t].hc && !St.t[t].hc.interim && hsOf(t) >= 50 && !ensureRumor().some(r => r.kind === 'coach' && r.s === t && r.y === G.year && r.st === 'open'));
+  if (!T.length || hrand('rmco', G.year, day) >= .5) return; const t = T[Math.floor(hrand('rmcot', G.year, day) * T.length)], hs = hsOf(t), hc = St.t[t].hc;
+  const rep = rmPickRep('coach', G.year, day, t), right = hrand('rmcoa', G.year, day, t) < rep.acc; if (right && hs < 70) return;
+  const lv = (hs >= 85 ? 2 : hs >= 70 ? 1 : 0) + (right ? 0 : 1), said = lv >= 2 ? '교체 쪽으로 기울었다' : lv === 1 ? '거취를 두고 내부 논의가 시작됐다' : '압박을 받고 있다';
+  rmAdd({ kind: 'coach', src: ['S', 'A', 'B'].includes(rep.tier) ? 'press' : 'street', rep: rep.id, pid: null, s: t, b: null, str: RM_STR[Math.min(2, lv)], until: day + 20, cid: hc.id, txt: `${rep.name}: ${teamName(t)} ${hc.name} 감독 — ${said}(${G.S.rec[t][0]}승 ${G.S.rec[t][1]}패).`, hid: { hs, right, srcN: right ? 2 : 1 } });
+}
+function rmCoachResolve(r) {
+  const St = ensureStaff(), hc = St && St.t[r.s] && St.t[r.s].hc, day = rmDay();
+  if (!hc || hc.id !== r.cid) return rmSet(r, 'confirmed', `${teamName(r.s)} 감독 교체 공식 발표 — ${rmRep(r.rep).name}의 경질설 보도가 확인됐다.`);
+  if (day >= 80) return rmSet(r, 'faded', `${teamName(r.s)} 감독, 정규시즌 끝까지 자리를 지켰다 — 경질설 잦아듦.`);
+  if (day >= r.until && hsOf(r.s) < 40) return rmSet(r, 'denied', `${teamName(r.s)} 구단: "감독에 대한 신임은 변함없다."`);
+}
+// FA 제안 누설(wait.js faOffer 직후): 정직성 낮은 에이전트일수록 시장에 흘린다
+function rmFaOffer(o, p, ag) {
+  ensureRumor(); if (!(p.est >= 70) || hrand('rmfa', o.id, p.id) >= .25 + (1 - ag.honest) * .5) return;
+  const rep = rmPickRep('fa', o.id, p.id), right = hrand('rmfaa', o.id) < rep.acc, rv = o.hid.rv, nm = rv != null && right ? teamName(rv) : rv != null ? '복수 구단' : null;
+  const r = rmAdd({ kind: 'fa', src: ['S', 'A', 'B'].includes(rep.tier) ? 'press' : 'street', rep: rep.id, pid: p.id, s: null, b: rv != null && right ? rv : null, str: '중', until: rmDay() + 7, oid: o.id,
+    txt: `${rep.name}: FA ${p.name}, ${teamName(G.user)}의 제안을 받고 검토 중${nm ? ` — ${nm}도 관심` : ''}.`, hid: { rv, right, srcN: right ? 2 : 1, us: true } }); o.rid = r.id;
+}
+function rmFaResolve(o, st) {
+  const r = ensureRumor().find(z => z.id === o.rid && z.st === 'open'); if (!r) return; const p = findPlayer(o.pid), nm = o.name;
+  if (st === 'agreed' || st === 'signed') rmSet(r, 'confirmed', `${nm}, ${teamName(G.user)}와 합의 — 협상 보도가 확인됐다.`);
+  else if (st === 'lost' && p) rmSet(r, r.b === p.team ? 'confirmed' : 'corrected', r.b === p.team ? `${nm} → ${teamName(p.team)} 계약. ${rmRep(r.rep).name}이(가) 짚은 경쟁 구단이 맞았다.` : `[정정] ${nm}의 행선지는 ${teamName(p.team)}. (원 보도 ${r.d} 기록은 유지)`);
+  else rmSet(r, 'faded', `${nm} 협상, ${st === 'withdrawn' ? '제안 철회로' : '합의 없이'} 마무리.`);
+}
+function rmOffSeason() { for (const r of ensureRumor()) if (r.st === 'open' && (r.kind === 'inj' || r.kind === 'coach')) rmSet(r, 'faded', `${r.kind === 'inj' ? '부상 보도' : '경질설'} — 시즌 종료로 정리(${r.txt.split(':')[0]}).`); }
+
+// ── 단장 공개 발언 · 기자 모순 지적 ──
+function pubSayAdd(o) { G.pubSay = G.pubSay || []; G.psId = (G.psId || 0) + 1; G.pubSay.push(Object.assign({ id: G.psId, y: G.year, ph: G.phase, day: rmDay(), d: dateStr(), st: 'open', tl0: (G.tradeLog || []).length }, o)); if (G.pubSay.length > 60) G.pubSay.shift(); }
+const PS_TXT = { keep: '선수 잔류 공개 성명', contend: '시즌 전망: 우승권 도전', rebuild: '시즌 전망: 리빌딩' }, PS_ST = { open: '유효', kept: '지킴', broken: '번복', lapsed: '기한 지남' };
+function psOurSide(e) { const u = G.user; if (e.with != null) return { out: e.give, inn: e.get, t: e.with }; if (e.a === u) return { out: e.give, inn: e.get, t: e.b }; if (e.b === u) return { out: e.get, inn: e.give, t: e.a }; return null; }
+function pubSayCheck() {
+  const L = G.tradeLog || []; for (const s of G.pubSay || []) { if (s.st !== 'open') continue;
+    if (s.y !== G.year) { s.st = s.kind === 'keep' ? 'kept' : 'lapsed'; continue; }
+    if (s.kind === 'keep' && G.flags.deadlinePassed) { const X = findPlayer(s.pid); if (X && X.team === G.user) { s.st = 'kept'; say(`[언론] 단장, "${X.name} 트레이드 없다" 발언 지켰다 — 마감까지 잔류`, 'news'); } continue; }
+    for (let i = s.tl0; i < L.length; i++) { const o = psOurSide(L[i]); if (!o) continue; const outP = o.out.map(rmByName).filter(Boolean), inP = o.inn.map(rmByName).filter(Boolean); let hit = null;
+      if (s.kind === 'keep') { const X = findPlayer(s.pid); if (X && o.out.includes(X.name)) hit = { X, dst: o.t }; }
+      else if (s.kind === 'contend') { const X = outP.find(p => p.est >= 76); if (X && !inP.some(p => p.est >= 74)) hit = { X, dst: o.t, inn: o.inn.join(', ') }; }
+      else if (s.kind === 'rebuild') { const X = inP.find(p => p.age >= 30 && p.est >= 76); if (X) hit = { X, dst: o.t }; }
+      if (hit) { s.st = 'broken'; s.br = { d: dateStr(), day: rmDay(), pid: hit.X.id, name: hit.X.name, t: hit.dst, inn: hit.inn || '', tl: i }; psAsk(s); break; } } }
+}
+function psAsk(s) {
+  const rep = RM_REP[Math.floor(hrand('psrep', s.id) * 4)], n = s.ph === 'reg' && G.phase === 'reg' ? Math.max(0, rmDay() - s.day) : null; s.rep = rep.id;
+  say(`[언론] ${rep.outlet}: 단장 공개 발언(${s.d}, ${PS_TXT[s.kind]}) ${n != null ? n + '일 만에 ' : ''}뒤집혔다 — ${s.br.name} ${s.kind === 'rebuild' ? '영입' : '이적'}`, 'news');
+  addMsg({ from: '홍보팀', type: 'interview', crit: true, title: `[기자회견 요청] ${rep.outlet} — 발언 번복 질문`, body: `${rep.name}(${rep.outlet})이(가) ${s.d}의 공개 발언과 이번 ${s.kind === 'rebuild' ? '영입' : '트레이드'}(${s.br.name})가 어긋난다며 해명을 요구합니다. 응하지 않으면 '답변 회피'로 기사가 나갑니다.`,
+    opts: [{ k: 'do', l: '기자회견에 응한다' }, { k: 'no', l: '응하지 않는다' }], def: 'no', data: { kind: 'contra', sid: s.id } });
+}
+function contraQs(m) {
+  const s = (G.pubSay || []).find(x => x.id === m.data.sid), rep = rmRep(s && s.rep || 'R2'); if (!s || !s.br) return [['지난 발언에 대해 한마디 해 주시죠.', [['노코멘트', '"드릴 말씀이 없습니다."', { m: -2 }]]]];
+  const X = findPlayer(s.br.pid), pop = rmStar(X) || (X && X.est >= 76), arch = typeof ownArchT === 'function' ? ownArchT(G.user) : null, dst = s.br.t, n = s.ph === 'reg' && s.br.day != null ? s.br.day - s.day : null, q = `${rep.name}(${rep.outlet}): `;
+  const nc = ['노코멘트', '"지난 이야기는 하지 않겠습니다."', { m: -3, f: -1, ps: s.id, lab: '노코멘트' }];
+  if (s.kind === 'keep') return [[`${q}"${s.d}에 '${s.txt.replace(/"/g, '')}'라고 하셨습니다. ${n != null ? n + '일 만에 ' : ''}${teamName(dst)}(으)로 보냈는데, 말을 바꾼 이유가 뭡니까?"`, [
+    ['상황 변화', '"그 뒤에 받은 제안이 구단에 더 나은 길이었습니다. 그때 말도 진심이었습니다."', { m: 1, f: pop ? -3 : -1, o: 1, pm: -2, ps: s.id, lab: '상황 변화' }],
+    ['사과', '"그때 한 말을 지키지 못했습니다. 선수와 팬께 죄송합니다."', { m: 2, f: 1, o: arch === 'win' ? 0 : -1, pm: 1, ps: s.id, lab: '사과' }],
+    ['상대 탓', `"${ABBR[dst]}이(가) 워낙 강하게 원했습니다."`, { m: -1, f: 0, pm: -1, gmT: { t: dst, d: -.5 }, ps: s.id, lab: '상대 탓' }], nc]]];
+  if (s.kind === 'contend') return [[`${q}"시즌 전 '우승권으로 끌어올리겠다'고 하셨는데, ${s.br.name}을(를) 내보내고 ${s.br.inn || '미래 자산'}을(를) 받았습니다. 방향을 바꾼 겁니까?"`, [
+    ['인정', '"현실을 냉정하게 봤습니다. 미래를 택했습니다."', { f: -2, m: 2, o: arch === 'win' ? -2 : 1, pm: -1, ps: s.id, lab: '방향 전환 인정' }],
+    ['부인', '"여전히 이기려고 합니다. 이 거래도 그 일부입니다."', { m: -2, f: pop ? -1 : 1, pm: -1, ps: s.id, lab: '부인' }],
+    ['팬에게', '"실망을 드렸다면 죄송합니다. 길게 보고 내린 결정입니다."', { f: 0, m: 1, ps: s.id, lab: '팬에게 사과' }], nc]]];
+  return [[`${q}"리빌딩의 첫걸음이라고 하셨는데 ${X ? X.age + '세 ' : ''}${s.br.name}을(를) 데려왔습니다. 계획이 바뀐 겁니까?"`, [
+    ['멘토', '"젊은 선수들 곁에 기준을 세워 줄 베테랑이 필요했습니다."', { m: 2, f: 1, pm: 1, ps: s.id, lab: '멘토 영입 설명' }],
+    ['전환', '"생각보다 빨리 경쟁할 수 있다고 봤습니다."', { f: 3, m: 1, o: arch === 'profit' ? -2 : 0, ps: s.id, lab: '경쟁 전환' }], nc]]];
+}
+// applyInterview(game.js) 보조: 기본 3지표 외 효과
+function interviewExtra(e) {
+  if (e.pm) for (const p of G.teams[G.user] || []) p.mood = clamp((p.mood || 60) + e.pm, 0, 100);
+  if (e.gmT && G.people) { const k = Object.keys(G.people).find(id => id === 'GM' + e.gmT.t); if (k) { G.people[k].trust += e.gmT.d; remember(k, 'press_blame', '기자회견에서 우리 구단 탓을 들음'); } }
+  if (e.say) pubSayAdd({ kind: e.say, txt: e.sayTxt || '' });
+  if (e.ps) { const s = (G.pubSay || []).find(x => x.id === e.ps); if (s) s.ans = e.lab; }
+}
+function pubSayCard() { const L = (G.pubSay || []).slice(-8).reverse(); if (!L.length) return '';
+  return `<div class="card"><h3>단장 공개 발언 <span class="r small muted">기자들이 기억합니다</span></h3><table>${L.map(s => `<tr><td class="dim small">${s.d.slice(2)}</td><td class="small" style="white-space:normal">${PS_TXT[s.kind]}${s.txt ? ` — ${esc(s.txt)}` : ''}${s.br ? `<div class="warn">↳ ${s.br.d.slice(2)} ${esc(s.br.name)} ${s.kind === 'rebuild' ? '영입' : '이적'}${s.ans ? ` · 해명: ${esc(s.ans)}` : ''}</div>` : ''}</td><td><span class="tag ${s.st === 'kept' ? 'good' : s.st === 'broken' ? 'warn' : s.st === 'open' ? 'gold' : 'muted'}">${PS_ST[s.st]}</span></td></tr>`).join('')}</table></div>`; }

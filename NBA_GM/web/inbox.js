@@ -6,7 +6,7 @@
    ─ 결정 대기열: 결정하면 다음 결정 메시지로 자동 이동, '다음 결정', 일상 결정(핵심 아님) 일괄 기본안 처리
    ─ 진행 요약: 일정 진행이 멈추면 새 소식·결정·부상 수를 띄우고 소식함으로 연결
    숨은 값은 쓰지 않는다(링크·분류는 메시지에 이미 보이는 정보만 사용). 저장(G)에는 아무것도 쓰지 않는다. ui.js 다음, app.js 앞에 로드. */
-const IBX_CATS = [['', '모든 분류'], ['owner', '구단주·재정'], ['scout', '스카우트'], ['ops', '코치·운영'], ['deal', '거래·협상'], ['player', '선수']];
+const IBX_CATS = [['', '모든 분류'], ['league', '리그 소식'], ['owner', '구단주·재정'], ['scout', '스카우트'], ['ops', '코치·운영'], ['deal', '거래·협상'], ['player', '선수']];
 const IBX_F = [['all', '전체'], ['decide', '결정'], ['new', '안 읽음']];
 /* UI.ibx(상태·분류·검색)는 app.js의 UI 객체에서 초기화 */
 
@@ -17,6 +17,7 @@ function allNamed() {   // 이름으로 찾을 수 있는 선수들(우리·FA·
 }
 function msgCat(m, names) {
   const f = m.from || '';
+  if (m.type === 'league') return 'league';
   if (m.type === 'trade_prop' || m.type === 'ext' || /단장$|에이전트/.test(f)) return 'deal';
   if (m.type === 'meeting' || (m.data && m.data.pid && !/팀$|진$|비서|감독/.test(f))) return 'player';
   if (/구단주/.test(f)) return 'owner'; if (/스카우트/.test(f)) return 'scout'; if (/코치|감독|의료|운영|홍보|비서/.test(f)) return 'ops';
@@ -33,6 +34,8 @@ function msgLinks(m, names) {
   if (d.pid && findPlayer(d.pid)) add({ a: 'player', v: d.pid, t: '👤 ' + findPlayer(d.pid).name });
   if (m.type === 'trade_prop' && d.t != null) add({ a: 'mlink', k: 'trade', v: m.id, t: `🔁 제안 내용을 트레이드 화면에서 보기 (${ABBR[d.t]})` });
   if (m.type === 'scout_ren') add({ a: 'go', v: 'scout', t: '🔍 스카우트 화면' });
+  if (m.type === 'deal_reply' && d.cid && (G.convs || []).some(c => c.id === d.cid)) add({ a: 'tview', v: d.cid, t: '💬 협상 대화 열기' });
+  if (m.type === 'fa_reply' || (m.type === 'league' && /\[소문\]/.test(m.title || ''))) add({ a: 'mlink', k: 'page', v: 'league:rumor', t: '📰 리그 → 소문·보도' });
   // 2) 본문에 나온 선수(이름이 긴 것부터 겹치지 않게) — 최대 4명
   if (names) { let n = 0; for (const [nm, p] of names) { if (n >= 4) break; if (nm.length >= 4 && txt.includes(nm) && !(d.pid && p.id === d.pid)) { add({ a: 'player', v: p.id, t: '👤 ' + nm }); n++; } } }
   // 3) 본문에 나온 구단 → 그 팀과 트레이드(최대 2팀)

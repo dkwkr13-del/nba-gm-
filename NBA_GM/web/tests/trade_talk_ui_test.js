@@ -5,7 +5,7 @@ const { chromium } = require('playwright'); const path = require('path');
   const b = await chromium.launch(), pg = await b.newPage({ viewport: { width: 1360, height: 900 } }); const errs = []; pg.on('pageerror', e => errs.push(e.message));
   await pg.goto('file://' + path.resolve(__dirname, '../nba_gm.html'));
   await pg.click('[data-a=new][data-v=real]'); await pg.waitForSelector('.tcard'); await pg.click('.tcard >> nth=7'); await pg.waitForSelector('.top');
-  await pg.evaluate(() => { G.easy = false; let n = 0; while (G.phase !== 'reg' && n++ < 60) stepOne(); for (let i = 0; i < 3; i++) stepOne(); render(); });
+  await pg.evaluate(() => { G.easy = false; G.dealDelay = false; /* 즉시 응답 모드 — 대기 흐름은 chem_wait_test */ let n = 0; while (G.phase !== 'reg' && n++ < 60) stepOne(); for (let i = 0; i < 3; i++) stepOne(); render(); });
   // 역제안이 나오는 상대·선수 조합 찾기 (테스트 전용: 숨은 평가 사용)
   const pick = await pg.evaluate(() => { for (const t of [...Array(30).keys()].filter(t => t !== me())) { for (const p of G.teams[t].filter(p => !isCore(t, p) && p.est >= 70 && p.sal > 3)) {
       const q = G.teams[me()].filter(q => Math.abs(q.sal - p.sal) < p.sal * .3 + 1).sort((a, b) => a.est - b.est).find(q => tradeLegal(me(), [q.id], t, [p.id]).ok); if (!q) continue;

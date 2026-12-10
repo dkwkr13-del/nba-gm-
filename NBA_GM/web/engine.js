@@ -355,7 +355,7 @@ const OT_AGAIN = .13, OT_MAX = 3;
 function playGame(S, h, a, box = true) {
   const tg = typeof tacGame === 'function' ? tacGame(S, h, a) : null, vk = tg ? tg.vk : 1;   // 전술(tactics.js): 적합도·숙련·상성·템포 — 난수 호출 수 불변
   const fo = typeof gcFoulOut === 'function' ? gcFoulOut(S, h, a) : null;   // 6반칙 퇴장(해시, 난수 미사용): 핵심 선수면 전력 손실(룰 '핵심 선수 파울 아웃 −20%')
-  const zh = (strength(S, h) - S.mu) / S.sd, za = (strength(S, a) - S.mu) / S.sd, margin = (fo ? fo.m : 0) + 3.5 * (zh - za + (tg ? (tg.dh - tg.da) / S.sd : 0)) + 2.3, base = (gauss(99, 3) * 1.14 + (tg ? tg.pts / 2 : 0)) * (S.poOn ? PO_PTS_K : 1), nk = vk * (S.poOn ? PO_NOISE_K : 1);   // 플레이오프: 득점 ↓·변동 ↓(접전 ↑) — 난수 호출 수 불변
+  const zh = (strength(S, h) - S.mu) / S.sd, za = (strength(S, a) - S.mu) / S.sd, margin = (fo ? fo.m : 0) + 3.5 * (zh - za + (tg ? (tg.dh - tg.da) / S.sd : 0)) + 2.3 + (typeof chemEdge === 'function' ? chemEdge(h) - chemEdge(a) : 0), base = (gauss(99, 3) * 1.14 + (tg ? tg.pts / 2 : 0)) * (S.poOn ? PO_PTS_K : 1), nk = vk * (S.poOn ? PO_NOISE_K : 1);   // 플레이오프: 득점 ↓·변동 ↓(접전 ↑) — 난수 호출 수 불변
   let ph = Math.round(base + margin / 2 + gauss(0, 6) * nk), pa = Math.round(base - margin / 2 + gauss(0, 6) * nk);
   let ot = 0; if (ph === pa) { ot = 1; const kk = typeof gcK === 'function' ? gcK(S) : S.day;   // 정규 시간 동점 → 연장. 연장도 동점이면 다시(룰 '최대 3OT', 해시 — 난수 호출 수 불변)
     while (ot < OT_MAX && hrand('otn', G.year, kk, h, a, ot) < OT_AGAIN) { const e = 7 + Math.floor(hrand('otp', G.year, kk, h, a, ot) * 6); ph += e; pa += e; ot++; }
@@ -368,13 +368,13 @@ const DEADLINE_DAY = 52, ALLSTAR_DAY = 56;
 function playDay() {
   const S = G.S; if (S.day >= 82) return false;
   if (typeof stfDay === 'function') stfDay(S);
-  for (const id of Object.keys(S.inj)) { S.inj[id].g--; if (S.inj[id].g <= 0) { const p = findPlayer(+id), o = S.inj[id]; if (p && p.ovr >= 78) say(`${p.name} 부상 복귀`); delete S.inj[id]; if (p && typeof stfReturn === 'function') stfReturn(S, p, o); } }
+  for (const id of Object.keys(S.inj)) { S.inj[id].g--; if (S.inj[id].g <= 0) { const p = findPlayer(+id), o = S.inj[id]; if (p && p.est >= 78) say(`${p.name} 부상 복귀`); delete S.inj[id]; if (p && typeof stfReturn === 'function') stfReturn(S, p, o); } }
   for (const t in G.teams) for (const p of G.teams[t]) { if (S.inj[p.id] || rnd() > .0045 * (typeof facInjRate === 'function' && G.user != null ? facInjRate(+t) : 1) * (typeof stfInjMul === 'function' ? stfInjMul(S, p, +t) : 1) * (typeof tacInjMul === 'function' ? tacInjMul(+t) : 1)) continue; const r = rnd(); let g = r < .6 ? 1 + Math.floor(rnd() * 3) : r < .9 ? 4 + Math.floor(rnd() * 12) : r < .98 ? 16 + Math.floor(rnd() * 30) : 999;
     if (g !== 999 && typeof facInjLen === 'function' && G.user != null) g = Math.max(1, Math.round(g * facInjLen(+t)));
     if (g !== 999 && typeof stfInjLen === 'function') g = Math.max(1, Math.round(g * stfInjLen(+t)));
     let txt = g === 999 ? '전방십자인대 파열' : g > 15 ? '피로골절' : pick(INJ_TXT); const re = typeof stfReinj === 'function' ? stfReinj(S, p, g) : null; if (re) { g = re.g; txt = '재발 — ' + txt; }
     S.inj[p.id] = { g, txt, g0: g }; if (typeof stfInjRec === 'function') stfInjRec(S, p, +t, g, txt);
-    if (+t === G.user) say(`[부상] ${p.name} — ${txt} (${g === 999 ? '시즌 아웃' : '약 ' + g + '경기 결장'})`, 'injury'); else if (p.ovr >= 80 || g > 15) say(`${p.name}(${ABBR[t]}) 부상: ${txt} — ${g === 999 ? '시즌 아웃' : '약 ' + g + '경기'}`); }
+    if (+t === G.user) say(`[부상] ${p.name} — ${txt} (${g === 999 ? '시즌 아웃' : '약 ' + g + '경기 결장'})`, 'injury'); else { if (p.est >= 79 || g > 15) say(`${p.name}(${ABBR[t]}) 부상: ${txt} — ${g === 999 ? '시즌 아웃' : g <= 3 ? '단기 결장' : '결장 기간 미정(재검진 예정)'}`); if (typeof rmInjury === 'function') rmInjury(p, +t, g, txt); } }
   G.lastDay = [];
   for (const [h, a] of S.sched[S.day]) {
     const r = playGame(S, h, a); const w = r.ph > r.pa ? h : a, l = w === h ? a : h; S.rec[w][0]++; S.rec[l][1]++;

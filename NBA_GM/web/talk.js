@@ -71,7 +71,8 @@ function openMeeting(c, p, pl, broke, kept) {
 }
 
 // ── 가능한 행동(상태·주제·이미 한 질문에 따라 달라짐) ──
-function actionsFor(c) {
+function actionsFor(c) { const A = actionsFor0(c); return typeof waitActs === 'function' ? waitActs(c, A) : A; }
+function actionsFor0(c) {
   if (c.st === 'closed') return [];
   if (c.st === 'tentative') return [{ k: 'confirm', l: '이 조건으로 확정' }, { k: 'cancel', l: '확정 보류 — 다시 이야기' }];
   if (c.topic === 'trade') return tradeActions(c);
@@ -85,6 +86,7 @@ function actionsFor(c) {
     if (!c.flags.dev && personOfPlayer(findPlayer(c.pid)).ego < .85) A.push({ k: 'dev', l: '개인 훈련·성장 계획을 제안한다' });
     if (!c.flags.wait) A.push({ k: 'wait', l: '조금만 더 기다려 달라' });
     if (!c.flags.trade) A.push({ k: 'trade', l: '다른 팀에서 기회를 찾는 게 낫겠나?' });
+    if (!c.flags.locker && typeof chemMeetLine === 'function' && G.phase === 'reg') A.push({ k: 'locker', l: '라커룸 분위기는 어떤가?' });
     A.push({ k: 'end', l: '면담을 마친다' });
   } else {
     A.push({ k: 'offer', l: '조건을 제시한다…', input: 'contract' });
@@ -129,7 +131,7 @@ function talkAct(cid, act) {
   if (act.text != null) { say1(c, 'gm', act.text); const it = parseIntent(c, act.text); if (it.k === 'unclear') { say1(c, 'them', hpick(['무슨 말씀이신지 정확히 모르겠네요. 조금 더 구체적으로 말씀해 주시겠어요?', '음… 질문을 다시 한번 해 주시겠습니까?'], c.id, c.round)); say1(c, 'sys', INTENT_HELP[c.topic]); return { ok: true }; } act = Object.assign(it, { said: true }); }
   return c.topic === 'meeting' ? meetingTurn(c, p, pl, act) : extTurn(c, p, pl, act);
 }
-function gmLine(c, act) { if (act.said) return; const L = { why: '왜 더 뛰어야 한다고 생각하나?', explain: '지금 로테이션 사정을 설명하겠네.', dev: '개인 훈련과 성장 계획을 함께 짜 보면 어떻겠나.', wait: '조금만 더 기다려 주게.', trade: '솔직히 묻겠네. 다른 팀에서 기회를 찾는 게 낫겠나?', end: '오늘은 여기까지 하지.', priority: '선수가 가장 중시하는 게 뭡니까?', market: '다른 팀 관심은 실제로 어느 정도입니까?', role: '주전급 역할도 함께 이야기해 봅시다.', later: '시즌 끝나고 다시 이야기합시다.', confirm: '좋습니다. 이 조건으로 확정하죠.', cancel: '잠깐, 확정은 조금 보류하겠습니다.' };
+function gmLine(c, act) { if (act.said) return; const L = { why: '왜 더 뛰어야 한다고 생각하나?', explain: '지금 로테이션 사정을 설명하겠네.', dev: '개인 훈련과 성장 계획을 함께 짜 보면 어떻겠나.', wait: '조금만 더 기다려 주게.', trade: '솔직히 묻겠네. 다른 팀에서 기회를 찾는 게 낫겠나?', locker: '요즘 라커룸 분위기는 어떤가?', end: '오늘은 여기까지 하지.', priority: '선수가 가장 중시하는 게 뭡니까?', market: '다른 팀 관심은 실제로 어느 정도입니까?', role: '주전급 역할도 함께 이야기해 봅시다.', later: '시즌 끝나고 다시 이야기합시다.', confirm: '좋습니다. 이 조건으로 확정하죠.', cancel: '잠깐, 확정은 조금 보류하겠습니다.' };
   if (act.k === 'promise') say1(c, 'gm', `앞으로 ${act.games}경기 동안 평균 ${act.mpg}분 이상 뛰게 하겠네.`); else if (act.k === 'offer') say1(c, 'gm', `${fmt(act.sal)} × ${act.yrs}년을 제시합니다.`); else if (L[act.k]) say1(c, 'gm', L[act.k]); }
 
 function meetingTurn(c, p, pl, act) {
@@ -161,6 +163,7 @@ function meetingTurn(c, p, pl, act) {
   if (k === 'trade') { c.flags.trade = true;
     if (pl.loyalty < .45) { say1(c, 'them', '…솔직히 말씀드리면, 그게 서로에게 나을 수도 있습니다. 기회를 주는 팀이라면요.'); if (!p.flag.includes('trade_req')) p.flag.push('trade_req'); c.dm -= 2; closeConv(c, 'trade_req', '트레이드를 원한다는 뜻을 밝힘'); remember(pl.id, 'trade_req', '트레이드 희망을 밝힘'); say(`[비공개] ${p.name}, 면담에서 트레이드 희망 의사`, 'hot'); return { ok: true }; }
     c.pat -= 2; pl.tension += 1; c.dm -= 6; say1(c, 'them', '…지금 저를 내보내겠다는 말씀인가요? 저는 이 팀에서 뛰고 싶어서 온 겁니다.'); return patienceCheck(c, p, pl); }
+  if (k === 'locker' && typeof chemMeetLine === 'function') { c.flags.locker = true; say1(c, 'them', chemMeetLine(p, pl), { claim: true }); return { ok: true }; }
   if (k === 'confirm' && c.st === 'tentative') { const r2 = cmdPromise(c, p, pl); if (!r2.ok) { say1(c, 'sys', '확정 실패: ' + r2.msg); c.st = 'open'; return r2; } say1(c, 'them', '감사합니다. 코트에서 보여 드리겠습니다.'); c.dm += 10; closeConv(c, 'promise', `${c.tent.games}경기 평균 ${c.tent.mpg}분 약속`); return r2; }
   if (k === 'cancel' && c.st === 'tentative') { c.st = 'open'; c.tent = null; c.pat--; say1(c, 'them', '…방금 하신 말씀은 뭐였던 거죠?'); return patienceCheck(c, p, pl); }
   if (k === 'end') { c.dm -= 6; say1(c, 'them', hpick(['…알겠습니다.', '네. 이야기 나눠 주셔서 감사합니다. 답답한 건 여전하지만요.', '결국 달라지는 건 없네요.'], c.id, 'end')); closeConv(c, 'ended', '결론 없이 끝남'); remember(pl.id, 'meeting_unresolved', '면담이 결론 없이 끝남'); return { ok: true }; }
@@ -232,12 +235,15 @@ function closeConv(c, result, summary) {
   const p = findPlayer(c.pid); if (p) p.mood = clamp((p.mood || 60) + c.dm, 0, 100);
   const pl = G.people[c.pl]; if (pl) { pl.trust += c.dm > 0 ? .3 : c.dm < -5 ? -.3 : 0; }
   const m = G.inbox.find(x => x.id === c.msg); if (m && m.st !== 'done') { m.st = 'done'; m.res = summary; }
+  for (const r of G.inbox) if (r.type === 'deal_reply' && r.data && r.data.cid === c.id && r.st !== 'done') { r.st = 'done'; r.res = summary; }
+  c.wait = null;
 }
 function convForMsg(m) { ensureTalk(); return G.convs.find(c => c.msg === m.id); }
 function openTalk(m) {   // 소식함 메시지 → 대화 시작 또는 재개
   const old = convForMsg(m); if (old) return old;
   if (m.type === 'trade_prop') { const d = m.data; if (G.phase === 'reg' && G.flags.deadlinePassed) return null; if (d.give.concat(d.get).some(id => { const q = findPlayer(id); return !q || (q.team !== me() && q.team !== d.t); })) return null; return newTradeConv(d.t, d.give, d.get, m.id, true, d.gp || [], d.tp || []); }
   if (m.type === 'budget') { const r = typeof startBudgetTalk === 'function' ? startBudgetTalk(m) : null; return r && r.ok ? r.c : null; }
+  if (m.type === 'deal_reply') { const c = G.convs.find(x => x.id === (m.data || {}).cid); if (c && m.st !== 'done') { m.st = 'done'; m.res = '협상 재개'; } return c || null; }
   const p = findPlayer(m.data.pid); if (!p || p.team !== me()) return null;
   return newConv(m.type === 'ext' ? 'ext' : 'meeting', p, m.id);
 }
