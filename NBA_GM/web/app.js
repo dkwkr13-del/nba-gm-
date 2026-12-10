@@ -908,6 +908,8 @@ document.addEventListener('click', async e => {
     case 'osopen': { const r = osOpen(+v); if (!r.ok) { toast(r.msg); break; } UI.modal = { t: 'os' }; autosaveDue = true; render(); break; }
     case 'osact': { const r = osAct(k); if (!r.ok) toast(r.msg); else if (r.msg) toast(r.msg); autosaveDue = true; render(); break; }
     case 'ostxt': { const el = document.querySelector('[data-tin=os]'); const r = osText(el ? el.value : ''); if (!r.ok) toast(r.msg); else if (r.msg) toast(r.msg); autosaveDue = true; render(); break; }
+    case 'rmbrief': { const r = rumorBrief(v); toast(r.msg); autosaveDue = true; render(); break; }
+    case 'rmhold': { const r = rumorHold(+v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'rmask': { const r = rumorAsk(+v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'rmtalk': { const r = G.rumors.find(z => z.id === +v), X = r && findPlayer(r.pid); if (!X || X.team !== r.s) { toast('이미 상황이 바뀌었습니다.'); break; }
       UI.page = 'trade'; UI.tradeTeam = r.s; UI.give = []; UI.gp = []; UI.tp = []; UI.get = [X.id]; const c = openTradeTalk(r.s, [], [X.id]); if (!c) { toast('지금은 트레이드 협상을 할 수 없습니다.'); render(); break; }

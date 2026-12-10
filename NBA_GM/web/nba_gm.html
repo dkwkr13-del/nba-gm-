@@ -2432,11 +2432,11 @@ function rmAdd(o) {
   say(`[${RM_SRC[r.src]}] ${r.rep ? rmRep(r.rep).outlet + ' · ' : ''}${r.txt}`, 'rumor'); return r;
 }
 function rmSet(r, st, txt) { r.st = st; r.hist.push({ d: dateStr(), st, txt }); say(`[${RM_ST[st]}] ${txt}`, 'rumor'); }
-const rmOpenFor = pid => ensureRumor().find(r => r.pid === pid && r.st === 'open' && r.kind !== 'agent');
+const rmOpenFor = pid => ensureRumor().find(r => r.pid === pid && r.st === 'open' && r.kind !== 'agent') || ((G.rmQ || []).some(q => q.o.pid === pid) ? true : null);
 
 // ── 생성: 정규시즌 6일차~트레이드 마감. 마감 10일 전부터 빈도 증가(룰_트레이드FA '데드라인 직전 루머 폭발') ──
 function rumorTick() {
-  if (!G || G.over || !G.teams) return; ensureRumor(); rmTradeWatch(); if (G.pubSay) pubSayCheck();
+  if (!G || G.over || !G.teams) return; ensureRumor(); rmQTick(); rmTradeWatch(); if (G.pubSay) pubSayCheck();
   if (G.phase !== 'reg') { if (G.rmOffY !== G.year && G.phase !== 'pre') { G.rmOffY = G.year; rmOffSeason(); } return; }
   if (!G.S || typeof bestBid !== 'function') return; const day = G.S.day;
   rmResolve(); rmCoachTick(day);
@@ -2456,22 +2456,29 @@ function rumorTick() {
   const src = ['S', 'A', 'B'].includes(rep.tier) ? 'press' : 'street', str = RM_STR[said];
   const txt = b != null ? `${rep.name}: ${teamName(b)}이(가) ${teamName(s)}의 ${X.name}에게 관심 — ${RM_STR_TXT[str]}.`
     : said ? `${rep.name}: ${teamName(s)}의 ${X.name}을(를) 두고 복수 구단이 문의 중 — ${RM_STR_TXT[str]}.` : `${rep.name}: ${teamName(s)}, ${X.name}을(를) 트레이드 시장에 내놓은 것으로 알려짐.`;
-  const r = rmAdd({ kind: 'trade', src, rep: rep.id, pid: X.id, s, b, str, until, txt, hid: { b: bid ? bid.b : null, b2: bid2 ? bid2.b : null, real, right, srcN: right ? 2 : 1 } });
-  if (!rmNotify(r, X) && rmStar(X)) rmLeague(`[소문] ${X.name}(${ABBR[s]}) 트레이드설`, `${r.txt}\n출처: ${rmRep(rep.id).outlet}(${RM_SRC[src]}) — 확인되지 않은 보도입니다. (리그 → 소문·보도에서 경과 확인)`, X.id);
+  rmEmit('trade', { kind: 'trade', src, rep: rep.id, pid: X.id, s, b, str, until, txt, hid: { b: bid ? bid.b : null, b2: bid2 ? bid2.b : null, real, right, srcN: right ? 2 : 1 } }, rmMine(X) || rmStar(X));
+}
+function rmPubTrade(o) {
+  const X = findPlayer(o.pid); if (!X || X.team !== o.s) return null; const r = rmAdd(o);
+  if (!rmNotify(r, X) && rmStar(X)) rmLeague(`[소문] ${X.name}(${ABBR[o.s]}) 트레이드설`, `${r.txt}\n출처: ${rmRep(o.rep).outlet}(${RM_SRC[o.src]}) — 확인되지 않은 보도입니다. (리그 → 소문·보도에서 경과 확인)`, X.id); return r;
 }
 // 우리가 연 협상을 상대 단장이 흘림: 정직성 낮은 단장, 우리가 내주려는 선수(실제 협상 내용)
 function rmLeakTick(day) {
   for (const c of G.convs || []) { if (c.topic !== 'trade' || c.st === 'closed' || c.leaked || !c.deal || !c.deal.give.length) continue; const gm = G.people[c.who]; if (!gm || gm.honest >= .45) continue;
     if (hrand('rmleak', c.id, day) >= .12) continue; c.leaked = true; const X = findPlayer(c.deal.give[0]); if (!X || X.team !== me() || rmOpenFor(X.id)) continue;
     const rep = rmPickRep('leak', c.id, day), u = me();
-    const r = rmAdd({ kind: 'leak', src: ['S', 'A', 'B'].includes(rep.tier) ? 'press' : 'street', rep: rep.id, pid: X.id, s: u, b: c.team, str: '중', until: day + 10, conv: c.id,
-      txt: `${rep.name}: ${teamName(u)}이(가) ${X.name}을(를) 두고 ${teamName(c.team)}와 트레이드 논의 중이라는 이야기.`, hid: { b: c.team, real: 1, right: true, srcN: 2, leakBy: c.who } });
-    X.mood = clamp((X.mood || 60) - 3, 0, 100); remember('PL' + X.id, 'rumor', `트레이드 소문을 들음(${ABBR[c.team]})`);
-    addMsg({ from: '홍보팀', title: `[소문] ${X.name} 트레이드설 보도`, body: `${r.txt} 출처는 ${rmRep(rep.id).outlet}(${RM_SRC[r.src]})입니다. 협상 상대 쪽에서 흘러나온 것으로 보입니다. 선수도 기사를 봤습니다. (리그 → 소문·보도에서 확인 요청 가능)`, data: { pid: X.id } }); if (typeof chemRumorHit === 'function') chemRumorHit(X, r); }
+    rmEmit('leak', { kind: 'leak', src: ['S', 'A', 'B'].includes(rep.tier) ? 'press' : 'street', rep: rep.id, pid: X.id, s: u, b: c.team, str: '중', until: day + 10, conv: c.id,
+      txt: `${rep.name}: ${teamName(u)}이(가) ${X.name}을(를) 두고 ${teamName(c.team)}와 트레이드 논의 중이라는 이야기.`, hid: { b: c.team, real: 1, right: true, srcN: 2, leakBy: c.who } }, true); }
+}
+function rmPubLeak(o, tipped) {
+  const X = findPlayer(o.pid); if (!X || X.team !== me()) return null; const r = rmAdd(o);
+  X.mood = clamp((X.mood || 60) - 3, 0, 100); remember('PL' + X.id, 'rumor', `트레이드 소문을 들음(${ABBR[o.b]})`);
+  addMsg({ from: '홍보팀', title: `[소문] ${X.name} 트레이드설 보도`, body: `${r.txt} 출처는 ${rmRep(o.rep).outlet}(${RM_SRC[r.src]})입니다. 협상 상대 쪽에서 흘러나온 것으로 보입니다. ${tipped ? '미리 귀띔을 받았던 그 보도입니다. ' : ''}선수도 기사를 봤습니다. (리그 → 소문·보도에서 확인 요청 가능)`, data: { pid: X.id } }); if (typeof chemRumorHit === 'function') chemRumorHit(X, r); return r;
 }
 // 우리와 관련 있는 소문만 소식함에(나머지는 뉴스 허브·소문 원장): 우리가 협상 중인 선수
+const rmMine = X => (G.convs || []).some(c => c.topic === 'trade' && c.st !== 'closed' && c.deal && c.deal.get.includes(X.id));
 function rmNotify(r, X) {
-  const mine = (G.convs || []).some(c => c.topic === 'trade' && c.st !== 'closed' && c.deal && c.deal.get.includes(X.id)); if (!mine) return false;
+  if (!rmMine(X)) return false;
   addMsg({ from: '프런트 비서', title: `[소문] 협상 중인 ${X.name}에 다른 구단 관심 보도`, body: `${r.txt} 출처: ${rmRep(r.rep).outlet}(${RM_SRC[r.src]}). 확인되지 않은 보도입니다. (리그 → 소문·보도)`, data: { pid: X.id } }); return true;
 }
 
@@ -2505,11 +2512,12 @@ function rumorAgent(c, p, txt) {
 // ── 사용자: 기자에게 확인 요청(소문 1건당 1회). 답은 기자가 실제로 가진 취재원 수와 우리 구단과의 관계(언론 지표)에 따른다 ──
 function rumorAsk(id) {
   const r = ensureRumor().find(z => z.id === +id); if (!r || !r.rep) return { ok: false, msg: '확인할 기자가 없는 정보입니다.' }; if (r.asked) return { ok: false, msg: '이미 확인을 요청했습니다.' };
-  const rep = rmRep(r.rep), media = (G.metrics && G.metrics.media) || 50; let a;
+  const rep = rmRep(r.rep), rel = rmRel(r.rep); let a;
   if (rep.tier === 'D') a = '익명 계정이라 연락이 닿지 않습니다.';
-  else if (media < 35) a = `${rep.name}: "요즘 구단과 사이가 좋지 않아서요. 취재원 이야기는 못 드립니다."`;
-  else if (r.hid.srcN >= 2) a = `${rep.name}: "두 군데서 따로 확인했습니다. 구체적인 대화가 있었던 건 맞습니다."`;
+  else if (rel < 40) a = `${rep.name}: "요즘 구단과 사이가 좋지 않아서요. 취재원 이야기는 못 드립니다."`;
+  else if (r.hid.srcN >= 2) a = `${rep.name}: "두 군데서 따로 확인했습니다. 구체적인 대화가 있었던 건 맞습니다."${rel >= 62 && r.kind === 'trade' && r.hid.b2 != null ? ' 다른 구단 한 곳도 움직이고 있다는 이야기는 들었습니다.' : ''}`;
   else a = `${rep.name}: "한 군데서 들은 이야기입니다. 솔직히 장담은 못 합니다."`;
+  if (rep.tier !== 'D' && rel >= 40) { G.mrel = G.mrel || {}; G.mrel[rep.id] = clamp((G.mrel[rep.id] || 0) + 1, -30, 12); }
   r.asked = { d: dateStr(), txt: a }; r.hist.push({ d: dateStr(), st: r.st, txt: '기자 답변: ' + a }); return { ok: true, msg: a };
 }
 // 기자별 공개 적중 기록(해결된 보도만 — 관측값)
@@ -2524,12 +2532,12 @@ function rumorPage() {
     return `<tr><td class="dim small">${r.d.slice(2)}</td><td>${chip(r.st)}</td><td class="small">${RM_SRC[r.src]}${rep ? `<br><span class="dim">${rep.outlet}</span>` : ''}</td>
       <td style="white-space:normal">${esc(r.hist[0].txt)}${r.hist.length > 1 ? `<div class="small mt-6">${r.hist.slice(1).map(h => `<div class="${h.st === 'corrected' ? 'warn' : h.st === 'confirmed' ? 'good' : 'muted'}">↳ ${h.d.slice(2)} ${esc(h.txt)}</div>`).join('')}</div>` : ''}</td>
       <td class="small"><div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">${r.st === 'open' && rep && !r.asked ? `<button class="btn s" data-a="rmask" data-v="${r.id}">기자에게 확인</button>` : ''}${r.st === 'open' && X && !mine && X.team === r.s && r.s !== me() && G.phase === 'reg' && !G.flags.deadlinePassed ? `<button class="btn s" data-a="rmtalk" data-v="${r.id}">${ABBR[r.s]}에 직접 문의</button>` : ''}${X ? `<button class="btn s ghost" data-a="player" data-v="${X.id}">선수</button>` : ''}</div></td></tr>`; };
-  const reps = RM_REP.map(rep => { const k = rmRecord(rep.id); return `<tr><td>${rep.name}</td><td class="dim">${rep.outlet}</td><td class="r">${k.n ? `${k.hit}/${k.n}` : '기록 없음'}</td><td class="r dim">${k.open}</td></tr>`; }).join('');
+  const reps = RM_REP.map(rep => { const k = rmRecord(rep.id), rl = rmRel(rep.id), last = (G.mbrief || {})[rep.id], cd = last != null && (G.clock || 0) - last < 30; return `<tr><td>${rep.name}</td><td class="dim">${rep.outlet}</td><td class="r">${k.n ? `${k.hit}/${k.n}` : '기록 없음'}</td><td class="r dim">${k.open}</td><td class="r small">${rmRelLabel(rl)}</td><td class="r">${rl == null ? '' : `<button class="btn s ghost" data-a="rmbrief" data-v="${rep.id}" ${cd ? 'disabled' : ''}>비공개 면담</button>`}</td></tr>`; }).join('');
   return `<div class="grid g2 gtop"><div class="card" style="grid-column:1/-1"><h3>소문·보도 원장 <span class="r small muted">공식 거래 기록과 별개 · 확인·정정 이력은 지우지 않음</span></h3>
     <div class="small muted mb-8">구분: <b>공식 발표</b>(거래 기록) · <b>기자 취재</b> · <b>업계 소문</b> · <b>에이전트 주장</b>. 보도는 기자가 실제로 들은 만큼만 맞습니다. 행선지가 틀리거나 진행 단계가 부풀려질 수 있습니다.</div>
     ${L.length ? `<table><tr><th>날짜</th><th>상태</th><th>출처</th><th>내용 · 이후 경과</th><th></th></tr>${L.slice(0, 60).map(row).join('')}</table>` : '<div class="scrow empty">아직 소문이 없습니다. 시즌이 진행되면 트레이드 시장 소식이 들려옵니다.</div>'}</div>
-    ${pubSayCard()}<div class="card"><h3>기자 적중 기록 <span class="r small muted">거래 진행을 보도한 건 중 공식 확인</span></h3><table><tr><th>기자</th><th>매체</th><th class="r">적중/판정</th><th class="r">진행 중</th></tr>${reps}</table>
-    <div class="small muted mt-8">적중 기록은 지금까지 공개된 결과만으로 셉니다. 기자의 실제 정보력은 알 수 없습니다.</div></div></div>`;
+    ${rmQueueCard()}${pubSayCard()}<div class="card"><h3>기자 적중 기록 <span class="r small muted">거래 진행을 보도한 건 중 공식 확인</span></h3><table><tr><th>기자</th><th>매체</th><th class="r">적중/판정</th><th class="r">진행 중</th><th class="r">관계</th><th></th></tr>${reps}</table>
+    <div class="small muted mt-8">적중 기록은 지금까지 공개된 결과만으로 셉니다. 기자의 실제 정보력은 알 수 없습니다. 관계가 좋은 기자는 보도 전에 귀띔을 주기도 하지만, 귀띔도 틀릴 수 있습니다. 관계는 구단 미디어 평판과 개별 면담으로 쌓이고, 관리하지 않으면 식습니다.</div></div></div>`;
 }
 // 선수 카드용: 이 선수에 대한 소문
 function rumorCard(p) { const L = ensureRumor().filter(r => r.pid === p.id).slice(-4).reverse(); if (!L.length) return '';
@@ -2648,6 +2656,71 @@ function interviewExtra(e) {
 }
 function pubSayCard() { const L = (G.pubSay || []).slice(-8).reverse(); if (!L.length) return '';
   return `<div class="card"><h3>단장 공개 발언 <span class="r small muted">기자들이 기억합니다</span></h3><table>${L.map(s => `<tr><td class="dim small">${s.d.slice(2)}</td><td class="small" style="white-space:normal">${PS_TXT[s.kind]}${s.txt ? ` — ${esc(s.txt)}` : ''}${s.br ? `<div class="warn">↳ ${s.br.d.slice(2)} ${esc(s.br.name)} ${s.kind === 'rebuild' ? '영입' : '이적'}${s.ans ? ` · 해명: ${esc(s.ans)}` : ''}</div>` : ''}</td><td><span class="tag ${s.st === 'kept' ? 'good' : s.st === 'broken' ? 'warn' : s.st === 'open' ? 'gold' : 'muted'}">${PS_ST[s.st]}</span></td></tr>`).join('')}</table></div>`; }
+
+
+/* ── 확장(배치: 언론 관계와 정보 속도) ─────────────────────────────────────────────────────
+   설계 근거: 통합개발프롬프트 E.4 '스카우팅 네트워크·에이전트·단장 관계·기자의 신뢰성에 따라 정보의 속도와 질이 달라질 수 있지만 완벽한 정보망은 없다',
+              D.6 기자 관계, 내러티브 미디어소셜.
+   ─ 기자별 관계(G.mrel = 기자별 가감치) + 구단 미디어 지표(G.metrics.media)가 바탕. 화면에는 '우호적/보통/냉담' 말만, 수치 비공개.
+   ─ 우리와 관련 있는 보도(우리 선수를 둔 협상 누설·우리가 협상 중인 선수·리그 스타)는 곧바로 나가지 않고 1~3일 뒤 확정 보도된다(보도 대기열 G.rmQ).
+     그 사이 관계가 우호적인 기자는 소식함으로 비공식 귀띔을 준다(기자의 정확도 한계는 그대로 — 틀린 정보를 귀띔할 수도 있다). 냉담하면 보도 당일에야 안다.
+   ─ 우리 선수를 둔 협상 누설 보도에 한해 '보도 보류 요청'(1회): 관계가 좋을수록 받아들여질 확률↑, 독립적인 최상위 기자는 덜 받아들인다. 받아주면 빚이 생기고(관계↓), 보류는 3일.
+   ─ 비공개 면담(기자별 30일 1회): 관계 가감치 +5(상한 +12). 가감치는 매주 10% 식어 간다(관리를 멈추면 원래대로).
+   ─ 기자 확인 요청: 우호적일수록 구체적으로 답한다(실제 상태에 있는 정보만: 실제로 두 번째 입찰이 있을 때만 '다른 구단도 움직인다'). 익명 계정은 관계 없음.
+   ─ 난수 미사용(hrand). 거래·계약을 만들지 않는다. 대기열은 합법성·소속을 보도 시점에 다시 확인하고 어긋나면 조용히 폐기한다. */
+const RM_TIER_SH = { S: -3, A: 0, B: 2, C: 4, D: 0 };
+function rmRel(repId) {
+  const rep = rmRep(repId); if (!rep || rep.tier === 'D') return null;
+  const base = G.metrics && G.metrics.media != null ? G.metrics.media : 50, off = (G.mrel && G.mrel[repId]) || 0;
+  return clamp(base + off + (RM_TIER_SH[rep.tier] || 0), 0, 100);
+}
+const rmRelLabel = v => v == null ? '해당 없음' : v >= 62 ? '우호적' : v >= 40 ? '보통' : '냉담';
+function rmQTick() {
+  if (!G.rmQ) G.rmQ = []; const clk = G.clock || 0;
+  if (clk % 7 === 0 && G.mrel) { for (const k of Object.keys(G.mrel)) { G.mrel[k] = +(G.mrel[k] * .9).toFixed(2); if (Math.abs(G.mrel[k]) < .5) delete G.mrel[k]; } }
+  if (!G.rmQ.length) return;
+  const due = G.rmQ.filter(q => q.pub <= clk); if (!due.length) return;
+  G.rmQ = G.rmQ.filter(q => q.pub > clk);
+  for (const q of due) { const o = q.o; o.until += q.pub - q.c0; if (q.k === 'leak') rmPubLeak(o, q.tip); else if (!G.flags.deadlinePassed && G.phase === 'reg') { const r = rmPubTrade(o); if (r && q.tip) r.hid.tipped = true; } if (q.k === 'leak' && q.tip) { const r = G.rumors[G.rumors.length - 1]; if (r && r.pid === o.pid) r.hid.tipped = true; } }
+}
+/* 보도 확정을 대기열에 넣는다. 우리와 무관한 소문(relevant=false)은 종전처럼 즉시 보도 */
+function rmEmit(k, o, relevant) {
+  if (!relevant) { if (k === 'leak') rmPubLeak(o, false); else rmPubTrade(o); return; }
+  const rep = rmRep(o.rep), lead = 1 + Math.floor(hrand('rmlead', o.pid, G.clock || 0, k) * 3), rel = rmRel(o.rep);
+  const q = { id: (G.rmQId = (G.rmQId || 0) + 1), k, o, c0: G.clock || 0, pub: (G.clock || 0) + lead, tip: false, held: 0 }; if (!G.rmQ) G.rmQ = [];
+  const X = findPlayer(o.pid);
+  if (rel != null && rel >= 62 && X) {
+    q.tip = true; const mine = k === 'leak';
+    addMsg({ from: `${rep.name} (비공식)`, title: mine ? `[귀띔] ${X.name} 트레이드 논의가 곧 보도됩니다` : `[귀띔] ${X.name} 관련 보도 예정`,
+      body: `${o.txt.replace(/^[^:]+: /, '')}\n${rep.outlet}에서 ${lead}일 안에 기사가 나갑니다. 아직 보도 전이라 기자가 들은 만큼의 정보이고, 틀릴 수 있습니다.${mine ? ' 보도 보류를 요청해 볼 수 있습니다. (리그 → 소문·보도)' : ''}`, data: { pid: X.id } });
+  }
+  G.rmQ.push(q);
+}
+/* 보도 보류 요청: 우리 선수를 둔 협상 누설 보도, 귀띔을 받은 건만, 1회 */
+function rumorHold(qid) {
+  const q = (G.rmQ || []).find(z => z.id === +qid); if (!q || q.k !== 'leak' || !q.tip) return { ok: false, msg: '보류를 요청할 수 있는 보도가 아닙니다.' };
+  if (q.held) return { ok: false, msg: '이미 한 번 요청했습니다.' };
+  const rep = rmRep(q.o.rep), rel = rmRel(q.o.rep) || 0, p = clamp((rel - 50) / 50, .1, .8) * (rep.tier === 'S' ? .7 : 1);
+  G.mrel = G.mrel || {}; const add = d => { G.mrel[rep.id] = clamp((G.mrel[rep.id] || 0) + d, -30, 12); };
+  if (hrand('rmhold', q.id, q.o.rep) < p) { q.held = 1; q.pub += 3; add(-3); return { ok: true, msg: `${rep.name}: "알겠습니다. 사흘은 기다리죠. 다음엔 제가 부탁할 차례입니다."` }; }
+  q.held = 2; add(-1); return { ok: false, msg: `${rep.name}: "이건 못 미룹니다. 편집국에서 이미 잡은 기사예요."` };
+}
+/* 비공개 면담: 기자별 30일 1회 */
+function rumorBrief(repId) {
+  const rep = rmRep(repId); if (!rep || rep.tier === 'D') return { ok: false, msg: '면담할 수 없는 계정입니다.' };
+  G.mbrief = G.mbrief || {}; const clk = G.clock || 0, last = G.mbrief[repId];
+  if (last != null && clk - last < 30) return { ok: false, msg: `${rep.name}과(와)는 최근에 만났습니다. ${30 - (clk - last)}일 뒤에 다시 만날 수 있습니다.` };
+  G.mbrief[repId] = clk; G.mrel = G.mrel || {}; const before = rmRelLabel(rmRel(repId));
+  G.mrel[repId] = clamp((G.mrel[repId] || 0) + 5, -30, 12); const after = rmRelLabel(rmRel(repId));
+  return { ok: true, msg: `${rep.name}과(와) 비공개로 만났습니다. ${after !== before ? `관계가 '${after}'(으)로 바뀌었습니다.` : '서로 얼굴을 익혔습니다.'}` };
+}
+/* 화면: 보도 예정 귀띔 카드(보류 요청) · 기자 관계 열 */
+function rmQueueCard() {
+  const L = (G.rmQ || []).filter(q => q.tip && q.k === 'leak'); if (!L.length) return '';
+  return `<div class="card" style="grid-column:1/-1"><h3>보도 예정 <span class="r small muted">귀띔으로 먼저 알게 된 보도</span></h3>${L.map(q => { const X = findPlayer(q.o.pid), rep = rmRep(q.o.rep), left = Math.max(0, q.pub - (G.clock || 0));
+    return `<div class="scrow"><div class="small"><b>${X ? esc(X.name) : '선수'}</b> 트레이드 논의 — ${rep.outlet}, ${left}일 안에 보도${q.held === 1 ? ' (보류 받아들여짐)' : q.held === 2 ? ' (보류 거절됨)' : ''}</div>
+      ${q.held ? '' : `<button class="btn s" data-a="rmhold" data-v="${q.id}">보도 보류 요청</button>`}</div>`; }).join('')}</div>`;
+}
 
 'use strict';
 /* 협상 응답 대기 (통합개발프롬프트 D.7 실행형 소식함·시간 관리, D.6 실질적 대화) — 사용자 요청: "딸깍 누르면 바로 진행되지 않게, 며칠 두고 간을 보고 결정"
@@ -7468,6 +7541,8 @@ document.addEventListener('click', async e => {
     case 'osopen': { const r = osOpen(+v); if (!r.ok) { toast(r.msg); break; } UI.modal = { t: 'os' }; autosaveDue = true; render(); break; }
     case 'osact': { const r = osAct(k); if (!r.ok) toast(r.msg); else if (r.msg) toast(r.msg); autosaveDue = true; render(); break; }
     case 'ostxt': { const el = document.querySelector('[data-tin=os]'); const r = osText(el ? el.value : ''); if (!r.ok) toast(r.msg); else if (r.msg) toast(r.msg); autosaveDue = true; render(); break; }
+    case 'rmbrief': { const r = rumorBrief(v); toast(r.msg); autosaveDue = true; render(); break; }
+    case 'rmhold': { const r = rumorHold(+v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'rmask': { const r = rumorAsk(+v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'rmtalk': { const r = G.rumors.find(z => z.id === +v), X = r && findPlayer(r.pid); if (!X || X.team !== r.s) { toast('이미 상황이 바뀌었습니다.'); break; }
       UI.page = 'trade'; UI.tradeTeam = r.s; UI.give = []; UI.gp = []; UI.tp = []; UI.get = [X.id]; const c = openTradeTalk(r.s, [], [X.id]); if (!c) { toast('지금은 트레이드 협상을 할 수 없습니다.'); render(); break; }
