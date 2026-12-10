@@ -1935,12 +1935,12 @@ function mkCache() { const k = mkKey(); if (MK_CACHE.k !== k) MK_CACHE = { k, mo
 // 한 팀 관점의 거래 평가 (숨은 값): in = 받는 것, out = 내주는 것
 function aiTradeEval(t, inP, outP, inK, outK, o = {}) {
   const mo = o.mode, gm = gmOf(t), vP = inP.map(p => aiVal(t, p, mo)), vIn = vP.concat((inK || []).map(k => aiPickVal(t, k, mo))), vOut = outP.map(p => aiVal(t, p, mo)).concat((outK || []).map(k => aiPickVal(t, k, mo)));
-  const fa = typeof aiFinAdj === 'function' ? aiFinAdj(t, inP, outP) : null, ch = typeof aiChemAdj === 'function' ? aiChemAdj(t, inP, outP) : null, gain = vIn.reduce((a, b) => a + b, 0) - vOut.reduce((a, b) => a + b, 0) + (fa ? fa.adj : 0) + (ch ? ch.adj : 0), core = outP.filter(p => isCore(t, p));
+  const fa = typeof aiFinAdj === 'function' ? aiFinAdj(t, inP, outP) : null, ch = typeof aiChemAdj === 'function' ? aiChemAdj(t, inP, outP) : null, nd = typeof aiNeedAdj === 'function' ? aiNeedAdj(t, inP, outP) : 0, gain = vIn.reduce((a, b) => a + b, 0) - vOut.reduce((a, b) => a + b, 0) + (fa ? fa.adj : 0) + (ch ? ch.adj : 0) + nd, core = outP.filter(p => isCore(t, p));
   const lite = inP.length + outP.length > 0 && inP.concat(outP).every(isRight);   /* 권리↔지명권만 오가는 소규모 거래: 기본 요구치 축소 */
   let need = ((lite ? .2 : 3) + (lite ? .02 : .05) * vIn.concat(vOut).reduce((a, b) => a + Math.abs(b), 0)) * (1 + gm.hard * .5) + core.reduce((a, p) => a + 8 + .25 * Math.abs(aiVal(t, p, mo)), 0);
   if (o.panic) need *= .6;   // 데드라인 직전 셀러 요구치 하락 (룰_트레이드FA: 데드라인 패닉)
   if (o.fair) need = Math.max(0, need * .35);   // 사용자에게 먼저 내는 제안: 시장가 기준 '약간 손해 없는' 수준 (사용자 내부 사정은 모름)
-  return { gain, need, ok: gain >= need && !(fa && fa.block), core, bad: inP.filter((p, i) => vP[i] < -3), chem: ch && ch.note, chemAdj: ch ? ch.adj : 0 };
+  return { gain, need, ok: gain >= need && !(fa && fa.block), core, bad: inP.filter((p, i) => vP[i] < -3), chem: ch && ch.note, chemAdj: ch ? ch.adj : 0, needAdj: nd };
 }
 
 // 구매 팀 b가 판매 팀 s의 선수 X를 사기 위한 제안 패키지 (선수 최대 3 + 지명권 최대 3)
@@ -2385,6 +2385,17 @@ const plStage = t => AIPL_ON ? aiPlan(t) : ({ contend: 'contend', rebuild: 'rebu
 const plSells = t => { const s = plStage(t); return s !== 'contend' && s !== 'winnow'; };       /* 판매자 후보(우승 쪽이 아닌 팀) */
 const plRebuilding = t => { const s = plStage(t); return s === 'rebuild' || s === 'tank'; };
 const plWinNow = t => { const s = plStage(t); return s === 'contend' || s === 'winnow'; };
+
+/* 로스터 니즈·포지션 균형(트레이드 평가 보정): 로테이션(추정 OVR 상위 8명)에서 포지션군(가드 G·윙 W·빅 B)이 2명 미만이면 공백, 4명을 넘으면 과잉.
+   거래 전후 비용 차이를 gain 에 더한다(−4~+4, 우승 쪽 ×1.3·탱킹 ×0.4). 공개 정보(추정 OVR·포지션)만 쓰고 난수 미사용. AIPL_ON=false 이면 0. */
+function plNeedCost(R) {
+  const top = R.slice().sort((a, b) => b.est - a.est).slice(0, 8), c = { G: 0, W: 0, B: 0 }; top.forEach(p => { c[posGrp(p)]++; });
+  let deficit = 0, surplus = 0; for (const g in c) { deficit += Math.max(0, 2 - c[g]); surplus += Math.max(0, c[g] - 4); } return deficit * 2.5 + surplus;
+}
+function aiNeedAdj(t, inP, outP) {
+  if (!AIPL_ON || !G.teams[t]) return 0; const ids = new Set(outP.filter(p => p && p.team === t).map(p => p.id)), before = G.teams[t], after = before.filter(p => !ids.has(p.id)).concat(inP.filter(p => p && !isRight(p) && p.team !== t));
+  const d = plNeedCost(before) - plNeedCost(after), w = { contend: 1.3, winnow: 1.3, tank: .4 }[plStage(t)] || 1; return clamp(d * w, -4, 4);
+}
 
 'use strict';
 /* 소문·보도 원장 (통합개발프롬프트 E.4 · G.5 N13, 룰_트레이드FA FUN-D-03 기자 등급, 내러티브 RUMOR-01/02·TR-01 오보)

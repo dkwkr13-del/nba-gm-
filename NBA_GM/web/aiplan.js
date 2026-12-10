@@ -82,3 +82,14 @@ const plStage = t => AIPL_ON ? aiPlan(t) : ({ contend: 'contend', rebuild: 'rebu
 const plSells = t => { const s = plStage(t); return s !== 'contend' && s !== 'winnow'; };       /* 판매자 후보(우승 쪽이 아닌 팀) */
 const plRebuilding = t => { const s = plStage(t); return s === 'rebuild' || s === 'tank'; };
 const plWinNow = t => { const s = plStage(t); return s === 'contend' || s === 'winnow'; };
+
+/* 로스터 니즈·포지션 균형(트레이드 평가 보정): 로테이션(추정 OVR 상위 8명)에서 포지션군(가드 G·윙 W·빅 B)이 2명 미만이면 공백, 4명을 넘으면 과잉.
+   거래 전후 비용 차이를 gain 에 더한다(−4~+4, 우승 쪽 ×1.3·탱킹 ×0.4). 공개 정보(추정 OVR·포지션)만 쓰고 난수 미사용. AIPL_ON=false 이면 0. */
+function plNeedCost(R) {
+  const top = R.slice().sort((a, b) => b.est - a.est).slice(0, 8), c = { G: 0, W: 0, B: 0 }; top.forEach(p => { c[posGrp(p)]++; });
+  let deficit = 0, surplus = 0; for (const g in c) { deficit += Math.max(0, 2 - c[g]); surplus += Math.max(0, c[g] - 4); } return deficit * 2.5 + surplus;
+}
+function aiNeedAdj(t, inP, outP) {
+  if (!AIPL_ON || !G.teams[t]) return 0; const ids = new Set(outP.filter(p => p && p.team === t).map(p => p.id)), before = G.teams[t], after = before.filter(p => !ids.has(p.id)).concat(inP.filter(p => p && !isRight(p) && p.team !== t));
+  const d = plNeedCost(before) - plNeedCost(after), w = { contend: 1.3, winnow: 1.3, tank: .4 }[plStage(t)] || 1; return clamp(d * w, -4, 4);
+}
