@@ -47,6 +47,24 @@ Draft Pick Assets (2027-2033):
   - 2031: Own 2R
   - 2032: Own 2R
 
+Draft Pick Assets:
+  [1st Round]
+  - 2027: Own 1R
+  - 2028: Own 1R (Top-1 prot; SAS has swap 2-30) + LAC 17-30 or swap w/ PHI/LAC (complex)
+  - 2029: To POR (most/least fav of BOS/POR/MIL to POR, 2nd to WAS)
+  - 2030: Own 1R
+  - 2031: Own 1R + PHI 1R
+  - 2032: Own 1R (Frozen through 2027-28)
+  - 2033: Own 1R
+  [2nd Round]
+  - 2027: To UTA or PHX (more fav of BOS/ORL to UTA, other to PHX)
+  - 2028: 31-45 to SAS (if BOS 1R #1), 46-60 to NYK | + Most fav of GSW/MIL/OKC
+  - 2029: To OKC
+  - 2030: To BKN | + CHA 56-60 + Most fav of PHX/POR/WAS
+  - 2031: Less fav of BOS/CLE (other to UTA) + HOU 56-60
+  - 2032: Own 2R
+  - 2033: Own 2R
+
 
 ======================================================================
 [BROOKLYN NETS] | Atlantic Division | East
@@ -90,6 +108,24 @@ Draft Pick Assets (2027-2033):
   - 2031: Own 2R + LAL 2R
   - 2032: Own 2R
 
+Draft Pick Assets:
+  [1st Round]
+  - 2027: Own 1R or HOU (HOU swap) + NYK 1R
+  - 2028: Own 1R + NYK/PHX/PHI(9-30) complex swaps (BKN gets most/two most fav; WAS/PHX/NYK involved)
+  - 2029: Own 1R + Least fav of DAL/PHX/HOU + NYK 1R
+  - 2030: Own 1R
+  - 2031: Own 1R + NYK 1R
+  - 2032: Own 1R + DEN 1R
+  - 2033: Own 1R
+  [2nd Round]
+  - 2027: More fav of BKN/DAL to WAS, other to MIL | + LAL (if LAL conveys 1R to MEM)
+  - 2028: Own 2R + ATL + MEM + PHI (if PHI 1R 1-8)
+  - 2029: Own 2R + DAL + GSW + MEM
+  - 2030: Own 2R + BOS + DAL + LAL
+  - 2031: Own 2R + LAL
+  - 2032: Own 2R + DEN + MIA + TOR
+  - 2033: Own 2R
+
 
 ======================================================================
 [NEW YORK KNICKS] | Atlantic Division | East
@@ -131,6 +167,24 @@ Draft Pick Assets (2027-2033):
   - 2030: Own 2R
   - 2031: Own 2R
   - 2032: Own 2R
+
+Draft Pick Assets:
+  [1st Round]
+  - 2027: To BKN
+  - 2028: Least/2nd most fav of NYK/BKN/PHX (complex swap w/ BKN/PHX/PHI 9-30)
+  - 2029: To BKN
+  - 2030: Own 1R
+  - 2031: To BKN
+  - 2032: Own 1R
+  - 2033: Own 1R
+  [2nd Round]
+  - 2027: Own 2R + 3rd most fav of OKC/HOU/IND/MIA + WAS
+  - 2028: To DET (may go to UTA) | + BOS 46-60 + Less fav of IND/PHX
+  - 2029: 2 most fav of NYK/DET/MIL to DET, other to CHI | + PHX + SAC
+  - 2030: To ATL (via POR) & PHI (via DAL)
+  - 2031: To CHI (via CHA)
+  - 2032: Own 2R + DAL
+  - 2033: Own 2R + PHX
 
 
 ======================================================================
@@ -174,6 +228,24 @@ Draft Pick Assets (2027-2033):
   - 2031: Own 2R
   - 2032: Own 2R
 
+Draft Pick Assets:
+  [1st Round]
+  - 2027: Own 1R
+  - 2028: 1-8 Own (complex swap w/ LAC/BOS/SAS), 9-30 to BKN (BKN/PHX/WAS/NYK swap)
+  - 2029: Own 1R or swap for LAC 4-30
+  - 2030: Own 1R
+  - 2031: To BOS
+  - 2032: Own 1R
+  - 2033: Own 1R
+  [2nd Round]
+  - 2027: Own 2R + More fav of GSW/PHX + Most fav of OKC/HOU/IND/MIA (2nd most fav to WAS)
+  - 2028: To BKN (if PHI 1R 1-8) | + DET 56-60 + Two least fav of GSW/MIL/OKC
+  - 2029: Own 2R
+  - 2030: To NYK (via DAL) | + Less fav of (more fav PHX/POR) and WAS
+  - 2031: Own 2R
+  - 2032: Less fav of PHI/MEM (+ UTH/MEM/WAS swap)
+  - 2033: Own 2R
+
 
 ======================================================================
 [TORONTO RAPTORS] | Atlantic Division | East
@@ -215,6 +287,24 @@ Draft Pick Assets (2027-2033):
   - 2030: Own 2R
   - 2031: 없음 (NOP행)
   - 2032: Own 2R
+
+Draft Pick Assets:
+  [1st Round]
+  - 2027: Least/less fav of TOR, LAC, DEN(6-30), OKC (LAC swap for TOR)
+  - 2028: Own 1R
+  - 2029: Own 1R
+  - 2030: Own 1R
+  - 2031: To LAC
+  - 2032: Own 1R
+  - 2033: Own 1R
+  [2nd Round]
+  - 2027: Own 2R
+  - 2028: Own 2R
+  - 2029: Own 2R
+  - 2030: To LAC
+  - 2031: To NOP
+  - 2032: To BKN
+  - 2033: To LAC
 
 
 ======================================================================
@@ -258,6 +348,24 @@ Draft Pick Assets (2027-2033):
   - 2031: Own 2R
   - 2032: Own 2R
 
+Draft Pick Assets:
+  [1st Round]
+  - 2027: Own 1R
+  - 2028: Own 1R
+  - 2029: Own 1R
+  - 2030: Own 1R
+  - 2031: Own 1R
+  - 2032: Own 1R
+  - 2033: Own 1R
+  [2nd Round]
+  - 2027: To OKC | + CLE (via ATL to MIN)
+  - 2028: Most fav of CHI/IND/PHX (CHI swap)
+  - 2029: Own 2R + Least fav of DET/MIL/NYK
+  - 2030: Own 2R or swap for IND
+  - 2031: Own 2R + DEN + More fav of MIN/GSW + NYK
+  - 2032: Own 2R + More fav of PHX/HOU
+  - 2033: Own 2R
+
 
 ======================================================================
 [CLEVELAND CAVALIERS] | Central Division | East
@@ -299,6 +407,24 @@ Draft Pick Assets (2027-2033):
   - 2030: Own 2R
   - 2031: 없음 (UTA행)
   - 2032: 없음 (UTA행)
+
+Draft Pick Assets:
+  [1st Round]
+  - 2027: To MEM/UTA/PHX (most fav of CLE/MIN/UTA(6-30) to MEM, 2nd to UTA, least to PHX)
+  - 2028: Least fav of CLE/UTA/ATL (UTA/LAL/ATL swaps)
+  - 2029: To UTA or CHA (most/two most fav of CLE/UTA/MIN(6-30) to UTA, least to CHA)
+  - 2030: Own 1R
+  - 2031: To DEN
+  - 2032: Own 1R
+  - 2033: Own 1R (Frozen through 2028-29)
+  [2nd Round]
+  - 2027: To CHI
+  - 2028: To UTA
+  - 2029: To ATL
+  - 2030: To SAS
+  - 2031: To UTA or BOS (more fav to UTA, less to BOS)
+  - 2032: To UTA
+  - 2033: Own 2R
 
 
 ======================================================================
@@ -343,6 +469,24 @@ Draft Pick Assets (2027-2033):
   - 2031: Own 2R
   - 2032: Own 2R
 
+Draft Pick Assets:
+  [1st Round]
+  - 2027: Own 1R
+  - 2028: Own 1R
+  - 2029: Own 1R
+  - 2030: Own 1R
+  - 2031: Own 1R
+  - 2032: Own 1R
+  - 2033: Own 1R
+  [2nd Round]
+  - 2027: Own 2R
+  - 2028: 31-55 Own*, 56-60 to PHI + Less fav CHA/LAC* + MIA*(if DAL conveys) + NYK* (*least/less fav to UTA)
+  - 2029: Two most fav of DET/MIL/NYK (least to CHI)
+  - 2030: Own 2R
+  - 2031: To OKC | + DAL + Less fav of GSW/MIN
+  - 2032: Own 2R
+  - 2033: Own 2R (heavily protected/unspecified 2R to LAC)
+
 
 ======================================================================
 [INDIANA PACERS] | Central Division | East
@@ -383,6 +527,24 @@ Draft Pick Assets (2027-2033):
   - 2030: Own 2R
   - 2031: Own 2R
   - 2032: Own 2R
+
+Draft Pick Assets:
+  [1st Round]
+  - 2027: Own 1R
+  - 2028: Own 1R
+  - 2029: To LAC (Forfeited by LAC -> To LAC)
+  - 2030: Own 1R
+  - 2031: Own 1R
+  - 2032: Own 1R
+  - 2033: Own 1R
+  [2nd Round]
+  - 2027: Most fav IND/OKC/HOU/MIA to PHI, 2nd NOP, 3rd NYK, other to SAS/MIA | + UTA
+  - 2028: 2nd most fav of IND/PHX/CHI (CHI swap; least of IND/PHX to NYK)
+  - 2029: More fav of IND/WAS (other to POR)
+  - 2030: Own 2R or CHI (CHI swap)
+  - 2031: Least fav of IND/MIA/MEM
+  - 2032: Own 2R
+  - 2033: Own 2R
 
 
 ======================================================================
@@ -427,6 +589,24 @@ Draft Pick Assets (2027-2033):
   - 2031: 없음 (traded)
   - 2032: 없음 (traded)
 
+Draft Pick Assets:
+  [1st Round]
+  - 2027: To NOP/ATL (more fav MIL/NOP to NOP, other to ATL 5-30; both to NOP if 1-4)
+  - 2028: Least/less fav of MIL/POR vs WAS/BKN/PHI/PHX (POR & WAS swaps)
+  - 2029: To POR/WAS (most/least fav of MIL/BOS/POR to POR, 2nd to WAS)
+  - 2030: 2nd/least fav of MIL/POR/MIA (POR & MIL swaps)
+  - 2031: Own 1R + MIA 1R
+  - 2032: Own 1R
+  - 2033: Own 1R + MIA 1R
+  [2nd Round]
+  - 2027: Own 2R + Less fav of BKN/DAL
+  - 2028: Most fav of MIL/GSW/OKC to BOS, others to PHI
+  - 2029: 2 most fav of MIL/DET/NYK to DET, other to CHI
+  - 2030: To ORL
+  - 2031: To CHA
+  - 2032: To CHA
+  - 2033: Own 2R + MIA
+
 
 ======================================================================
 [ATLANTA HAWKS] | Southeast Division | East
@@ -469,6 +649,24 @@ Draft Pick Assets (2027-2033):
   - 2030: Own 2R
   - 2031: Own 2R
   - 2032: Own 2R
+
+Draft Pick Assets:
+  [1st Round]
+  - 2027: Own to SAS | + Less fav of MIL/NOP (Top-4 prot)
+  - 2028: More fav of ATL and less fav of UTA/CLE (swap w/ UTA/CLE)
+  - 2029: Own 1R
+  - 2030: Own 1R
+  - 2031: Own 1R
+  - 2032: Own 1R
+  - 2033: Own 1R
+  [2nd Round]
+  - 2027: 31-55 Own, 56-60 to DAL
+  - 2028: To BKN (via GSW)
+  - 2029: More fav ATL/MIA to CHA, other to OKC | + CLE
+  - 2030: To OKC | + NYK (via POR)
+  - 2031: More fav ATL/HOU(31-55) to OKC, other to HOU
+  - 2032: To OKC (via LAL)
+  - 2033: Own 2R + SAC
 
 
 ======================================================================
@@ -513,6 +711,24 @@ Draft Pick Assets (2027-2033):
   - 2031: Own 2R
   - 2032: Own 2R
 
+Draft Pick Assets:
+  [1st Round]
+  - 2027: Own 1R + DAL (3-30) + MIA (15-30)
+  - 2028: Own 1R or swap for MIN + MIA (if not settled in 2027)
+  - 2029: Own 1R + Least/less fav of UTA/CLE/MIN(6-30) (complex swap w/ MIN/PHX)
+  - 2030: Own 1R (complex swap w/ MIN receiving MIN/SAS/DAL)
+  - 2031: Own 1R
+  - 2032: Own 1R
+  - 2033: Own 1R + MIN 1R + PHX 1R
+  [2nd Round]
+  - 2027: Own to OKC(if SAS 1-16)/SAC(17-30) | + MEM + More fav POR/NOP
+  - 2028: More fav CHA/LAC + HOU + MIA(if DAL 1R not conveyed in 27) + ORL
+  - 2029: Own 2R + More fav ATL/MIA + DEN(if DEN 1R conveyed) + MIN(if MIN 1R conveyed)
+  - 2030: 31-55 Own, 56-60 to BOS + More fav UTA/LAC
+  - 2031: Own 2R + MIL + PHX
+  - 2032: Own 2R + MIL + MIN
+  - 2033: Own 2R + HOU + MIN
+
 
 ======================================================================
 [MIAMI HEAT] | Southeast Division | East
@@ -554,6 +770,24 @@ Draft Pick Assets (2027-2033):
   - 2030: 없음 (OKC행)
   - 2031: Own 2R
   - 2032: Own 2R
+
+Draft Pick Assets:
+  [1st Round]
+  - 2027: 1-14 Own, 15-30 to CHA
+  - 2028: To CHA (if not settled in 2027)
+  - 2029: Own 1R
+  - 2030: Least fav of MIA/MIL/POR (MIL & POR swaps)
+  - 2031: To MIL
+  - 2032: Own 1R
+  - 2033: To MIL
+  [2nd Round]
+  - 2027: Least fav of MIA/OKC/HOU/IND/SAS
+  - 2028: To DET (if DAL conveys 1R to CHA in 27) or CHA (if not)
+  - 2029: More fav MIA/ATL to CHA, other to OKC
+  - 2030: Most fav MIA/DEN/HOU to MEM, others to OKC
+  - 2031: More fav MIA/IND to WAS, others to MEM/IND
+  - 2032: To BKN
+  - 2033: To MIL
 
 
 ======================================================================
@@ -598,6 +832,24 @@ Draft Pick Assets (2027-2033):
   - 2031: Own 2R
   - 2032: Own 2R
 
+Draft Pick Assets:
+  [1st Round]
+  - 2027: Own 1R
+  - 2028: To POR (via MEM)
+  - 2029: 1-2 Own, 3-30 Own or MEM (MEM swap)
+  - 2030: To MEM
+  - 2031: Own 1R
+  - 2032: Own 1R
+  - 2033: Own 1R
+  [2nd Round]
+  - 2027: More fav ORL/BOS to UTA, other to PHX
+  - 2028: To CHA | + More fav LAL/WAS
+  - 2029: Own 2R (to MEM if ORL 1R 1-2)
+  - 2030: Own 2R or swap for NOP + MIL
+  - 2031: More fav ORL/NOP (other to OKC)
+  - 2032: Own 2R
+  - 2033: Own 2R
+
 
 ======================================================================
 [WASHINGTON WIZARDS] | Southeast Division | East
@@ -640,3 +892,20 @@ Draft Pick Assets (2027-2033):
   - 2031: Own 2R
   - 2032: Own 2R
 
+Draft Pick Assets:
+  [1st Round]
+  - 2027: Own 1R (cannot be #1 overall)
+  - 2028: More fav of (WAS/BKN/PHI 9-30/PHX) & less fav MIL/POR (complex swap)
+  - 2029: Own 1R + 2nd most fav of POR/BOS/MIL
+  - 2030: More fav WAS/PHX (MEM swap for WAS/PHX)
+  - 2031: Own 1R
+  - 2032: Own 1R
+  - 2033: Own 1R
+  [2nd Round]
+  - 2027: Own to NYK | + More fav BKN/DAL + Less fav GSW/PHX + 2nd most fav (PHI/GSW-PHX/OKC-pool)
+  - 2028: Less fav WAS/LAL (more fav to ORL) + DEN 34-60
+  - 2029: More fav WAS/IND to IND, other to POR
+  - 2030: Less fav of WAS/(PHX-POR) to PHI (most to BOS) + Less fav PHX/POR
+  - 2031: To LAL | + More fav MIA/IND
+  - 2032: To LAL | + Less fav of UTA/(more fav MEM/PHI)
+  - 2033: To MEM & DAL
