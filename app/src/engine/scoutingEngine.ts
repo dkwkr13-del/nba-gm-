@@ -542,7 +542,12 @@ export function estimateUserProjectedPickSlot(
   allTeams: Team[],
   offseason: OffseasonState | null
 ): number {
-  if (offseason && offseason.draftOrder.length > 0) {
+  if (offseason && offseason.pickSlots && offseason.pickSlots.length > 0) {
+    const owned1R = offseason.pickSlots.find((s) => s.round === 1 && s.ownerTeamId === userTeamId);
+    if (owned1R) return owned1R.pickNumber;
+    const anyOwned = offseason.pickSlots.find((s) => s.ownerTeamId === userTeamId);
+    if (anyOwned) return anyOwned.pickNumber;
+  } else if (offseason && offseason.draftOrder.length > 0) {
     const idx = offseason.draftOrder.indexOf(userTeamId);
     if (idx >= 0) return idx + 1;
   }

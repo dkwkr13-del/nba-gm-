@@ -13,6 +13,12 @@ import {
   mergeSeasonIntoCareerStats,
 } from '../engine/awardsEngine';
 import {
+  applyDraftNightTrade,
+  evaluateDraftNightTradeAI,
+  generateAiTradeDownOffers,
+  validateDraftNightTrade,
+} from '../engine/draftTradeEngine';
+import {
   createInitialOnboardingInbox,
   createMilestoneMessages,
   getRecommendedTacticsForCoach,
@@ -21,8 +27,10 @@ import {
 import { simulateMatch } from '../engine/matchEngine';
 import { maybeTriggerNarrativeEvent } from '../engine/narrativeEngine';
 import {
+  chooseAiDraftProspect,
   generateFutureDraftClass,
   getRookieScaleSalary,
+  getSecondRoundSalary,
   prospectToPlayer,
   rolloverToNextSeason,
   runDraftLottery,
@@ -40,6 +48,8 @@ import { applyMultiTeamTrade, validateMultiTeamTradeCBA } from '../engine/tradeE
 import type {
   ActivityLog,
   CBAConfig,
+  DraftContractType,
+  DraftNightTradeProposal,
   DraftProspect,
   FreeAgent,
   GameResult,
@@ -187,9 +197,18 @@ interface GameStore {
   simPlayoffRound: () => Promise<void>;
 
   startDraftLottery: () => Promise<void>;
-  draftProspectForUser: (prospectId: string) => Promise<void>;
+  draftProspectForUser: (
+    prospectId: string,
+    contractType?: DraftContractType,
+    waiveTwoWayPlayerId?: string
+  ) => Promise<void>;
   simToNextUserDraftPick: () => Promise<void>;
+  simCurrentRound: () => Promise<void>;
   simRestOfDraft: () => Promise<void>;
+  executeDraftNightTrade: (proposal: DraftNightTradeProposal) => Promise<boolean>;
+  acceptDraftTradeDownOffer: (offerId: string) => Promise<void>;
+  signUndraftedTwoWay: (prospectId: string, waiveTwoWayPlayerId?: string) => Promise<void>;
+  finishUdfaAndReadyNextSeason: () => Promise<void>;
   startNextSeason: () => Promise<void>;
 
   saveToSlot: (slotId: number, saveName?: string) => Promise<void>;
@@ -214,7 +233,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
     userTeamName: team.name,
     teamRecord: `${team.wins}승 ${team.losses}패`,
     payroll: team.payroll,
-    version: '1.7.0',
+    version: '1.8.0',
   };
   return {
     meta,
@@ -230,6 +249,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       recentResults: state.recentResults.slice(0, 120),
       playerStats: state.playerStats,
       playoffs: state.playoffs,
+      offseason: state.offseason,
       inbox: state.inbox.slice(0, 80),
       prepReviewed: state.prepReviewed,
       leagueTrades: state.leagueTrades.slice(0, 120),
@@ -576,47 +596,126 @@ function executeSingleDraftPick(
   teams: Team[],
   offseason: OffseasonState,
   prospectId: string | null,
-  cba: CBAConfig
+  cba: CBAConfig,
+  options?: {
+    userTeamId?: string | null;
+    contractType?: DraftContractType;
+    waiveTwoWayPlayerId?: string;
+    seasonStartYear?: number;
+    refreshTradeOffers?: boolean;
+  }
 ): { teams: Team[]; offseason: OffseasonState; log: string } {
   const nextTeams = structuredClone(teams);
   const pickIdx = offseason.currentPickIdx;
-  const pickNumber = pickIdx + 1;
-  const teamId = offseason.draftOrder[pickIdx];
+  const slot = offseason.pickSlots[pickIdx];
+  const pickNumber = slot?.pickNumber ?? pickIdx + 1;
+  const round: 1 | 2 = slot?.round ?? (pickNumber <= 30 ? 1 : 2);
+  const teamId = slot?.ownerTeamId ?? offseason.draftOrder[pickIdx];
+  const originalTeamId = slot?.originalTeamId ?? teamId;
   const teamIdx = nextTeams.findIndex((t) => t.id === teamId);
   const team = nextTeams[teamIdx];
 
   const chosen =
     (prospectId ? offseason.availableProspects.find((p) => p.id === prospectId) : null) ??
-    offseason.availableProspects[0];
-
-  const growthMult = cba.salaryCap / 164_961_000;
-  const sal = getRookieScaleSalary(pickNumber, growthMult);
-  const newPlayer = prospectToPlayer(chosen, team.abbr, pickNumber, offseason.draftYear, sal);
+    chooseAiDraftProspect(team, offseason.availableProspects, pickNumber);
 
   const std = team.players.filter((p) => !p.isTwoWay);
-  if (std.length >= 15) {
+  const tw = team.players.filter((p) => p.isTwoWay);
+
+  let effectiveContract: DraftContractType = 'rookie_scale_1r';
+  if (round === 2) {
+    if (options?.contractType) {
+      effectiveContract = options.contractType;
+    } else {
+      // AI teams pick Two-Way in late Round 2 (#43..#60) if standard roster is full or has TW room
+      effectiveContract = pickNumber >= 43 && (std.length >= 15 || tw.length < 3) ? 'two_way' : 'second_round_std';
+    }
+  }
+
+  const growthMult = cba.salaryCap / 164_961_000;
+  const sal =
+    effectiveContract === 'two_way'
+      ? cba.twoWaySalary
+      : round === 1
+        ? getRookieScaleSalary(pickNumber, growthMult)
+        : getSecondRoundSalary(pickNumber, cba);
+
+  const newPlayer = prospectToPlayer(chosen, team.abbr, pickNumber, offseason.draftYear, sal, effectiveContract);
+
+  if (effectiveContract === 'two_way') {
+    if (tw.length >= 3) {
+      const targetWaive =
+        (options?.waiveTwoWayPlayerId
+          ? tw.find((p) => p.id === options.waiveTwoWayPlayerId)
+          : null) ?? [...tw].sort((a, b) => a.ovr - b.ovr)[0];
+      if (targetWaive) {
+        team.players = team.players.filter((p) => p.id !== targetWaive.id);
+      }
+    }
+  } else if (std.length >= 15) {
     const lowest = [...std].sort((a, b) => a.ovr - b.ovr)[0];
     team.players = team.players.filter((p) => p.id !== lowest.id);
+    if (team.starterIds) {
+      team.starterIds = team.starterIds.filter((id) => id !== lowest.id);
+    }
   }
+
   team.players.push(newPlayer);
-  team.payroll += sal;
+  team.payroll = team.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
   team.teamOvr = computeTeamOvr(team.players);
 
   const nextAvail = offseason.availableProspects.filter((p) => p.id !== chosen.id);
-  const nextSel = [...offseason.selections, { pickNumber, teamId, prospect: chosen, salary: sal }];
+  const nextSel = [
+    ...offseason.selections,
+    {
+      pickNumber,
+      round,
+      teamId,
+      originalTeamId,
+      prospect: chosen,
+      salary: sal,
+      contractType: effectiveContract,
+    },
+  ];
+  const totalSlots = offseason.pickSlots.length || 60;
   const nextIdx = pickIdx + 1;
-  const nextStage: OffseasonState['stage'] = nextIdx >= 30 ? 'ready_next_season' : 'draft';
+  const nextStage: OffseasonState['stage'] = nextIdx >= totalSlots ? 'udfa_tw' : 'draft';
+
+  const nextOff: OffseasonState = {
+    ...offseason,
+    currentPickIdx: nextIdx,
+    stage: nextStage,
+    availableProspects: nextAvail,
+    selections: nextSel,
+    activeTradeOffers: [],
+  };
+
+  if (
+    options?.refreshTradeOffers &&
+    nextStage === 'draft' &&
+    options.userTeamId &&
+    nextOff.pickSlots[nextIdx]?.ownerTeamId === options.userTeamId
+  ) {
+    nextOff.activeTradeOffers = generateAiTradeDownOffers({
+      teams: nextTeams,
+      userTeamId: options.userTeamId,
+      offseason: nextOff,
+      cba,
+      seasonStartYear: options.seasonStartYear ?? offseason.draftYear - 1,
+    });
+  }
+
+  const contractTag =
+    effectiveContract === 'two_way'
+      ? '투웨이 계약'
+      : round === 1
+        ? '1R 루키 스케일'
+        : '2R 표준 계약';
 
   return {
     teams: nextTeams,
-    offseason: {
-      ...offseason,
-      currentPickIdx: nextIdx,
-      stage: nextStage,
-      availableProspects: nextAvail,
-      selections: nextSel,
-    },
-    log: `[${offseason.draftYear} 드래프트 1R #${pickNumber}] ${team.abbr} — ${chosen.name} (${chosen.pos}, OVR ${chosen.ovr}) 지명`,
+    offseason: nextOff,
+    log: `[${offseason.draftYear} 드래프트 ${round}R #${pickNumber}] ${team.abbr} — ${chosen.name} (${chosen.pos}, ${contractTag}) 지명`,
   };
 }
 
@@ -1714,29 +1813,53 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const state = get();
     const draftYear = state.seasonStartYear + 1;
     const off = runDraftLottery(state.teams, draftYear, state.upcomingDraftClass);
-    const top1 = state.teams.find((t) => t.id === off.draftOrder[0])?.name ?? off.draftOrder[0];
+
+    if (state.userTeamId && off.pickSlots[0]?.ownerTeamId === state.userTeamId) {
+      off.activeTradeOffers = generateAiTradeDownOffers({
+        teams: state.teams,
+        userTeamId: state.userTeamId,
+        offseason: off,
+        cba: state.cba,
+        seasonStartYear: state.seasonStartYear,
+      });
+    }
+
+    const slot1 = off.pickSlots[0];
+    const top1 = state.teams.find((t) => t.id === slot1.ownerTeamId)?.name ?? slot1.ownerTeamId;
+    const userPicks = off.pickSlots
+      .filter((s) => s.ownerTeamId === state.userTeamId)
+      .map((s) => `${s.round}R #${s.pickNumber}`);
     const log: ActivityLog = {
       id: `log-lotto-${Date.now()}`,
       date: state.currentDate,
       type: 'system',
-      message: `[${draftYear} 로터리 결과] 전체 1순위 지명권: ${top1}! 드래프트가 시작됩니다.`,
+      message: `[${draftYear} 로터리 결과] 전체 1순위: ${top1}${slot1.viaNote ? ` (${slot1.viaNote})` : ''}! 내 보유 픽: ${userPicks.join(', ') || '없음 (트레이드 업 가능)'}`,
     };
     set({
       offseason: off,
-      logs: [log, ...state.logs],
-      toast: { message: `${draftYear} 로터리 1순위: ${top1}!`, tone: 'success' },
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: `${draftYear} 로터리 1순위: ${top1}! (총 60픽 · 내 보유 픽 ${userPicks.length}장)`,
+        tone: 'success',
+      },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
-  draftProspectForUser: async (prospectId) => {
+  draftProspectForUser: async (prospectId, contractType, waiveTwoWayPlayerId) => {
     const state = get();
     if (!state.offseason || state.offseason.stage !== 'draft') return;
-    const res = executeSingleDraftPick(state.teams, state.offseason, prospectId, state.cba);
+    const res = executeSingleDraftPick(state.teams, state.offseason, prospectId, state.cba, {
+      userTeamId: state.userTeamId,
+      contractType,
+      waiveTwoWayPlayerId,
+      seasonStartYear: state.seasonStartYear,
+      refreshTradeOffers: true,
+    });
     set({
       teams: res.teams,
       offseason: res.offseason,
-      logs: [{ id: `log-dp-${Date.now()}`, date: state.currentDate, type: 'signing', message: res.log }, ...state.logs],
+      logs: [{ id: `log-dp-${Date.now()}`, date: state.currentDate, type: 'signing' as const, message: res.log }, ...state.logs].slice(0, 200),
       toast: { message: res.log, tone: 'success' },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
@@ -1749,11 +1872,93 @@ export const useGameStore = create<GameStore>((set, get) => ({
     let off = state.offseason;
     const newLogs: ActivityLog[] = [];
 
-    while (off.stage === 'draft' && off.draftOrder[off.currentPickIdx] !== state.userTeamId) {
-      const res = executeSingleDraftPick(teams, off, null, state.cba);
+    while (
+      off.stage === 'draft' &&
+      (off.pickSlots[off.currentPickIdx]?.ownerTeamId ?? off.draftOrder[off.currentPickIdx]) !== state.userTeamId
+    ) {
+      const res = executeSingleDraftPick(teams, off, null, state.cba, {
+        userTeamId: state.userTeamId,
+        seasonStartYear: state.seasonStartYear,
+        refreshTradeOffers: false,
+      });
       teams = res.teams;
       off = res.offseason;
-      newLogs.unshift({ id: `log-dp-${off.currentPickIdx}-${Date.now()}`, date: state.currentDate, type: 'system', message: res.log });
+      newLogs.unshift({
+        id: `log-dp-${off.currentPickIdx}-${Date.now()}`,
+        date: state.currentDate,
+        type: 'system',
+        message: res.log,
+      });
+    }
+
+    if (off.stage === 'draft' && state.userTeamId && off.pickSlots[off.currentPickIdx]?.ownerTeamId === state.userTeamId) {
+      off = {
+        ...off,
+        activeTradeOffers: generateAiTradeDownOffers({
+          teams,
+          userTeamId: state.userTeamId,
+          offseason: off,
+          cba: state.cba,
+          seasonStartYear: state.seasonStartYear,
+        }),
+      };
+    }
+
+    const curSlot = off.pickSlots[off.currentPickIdx];
+    const offerNote =
+      off.activeTradeOffers.length > 0 ? ` · 📩 AI 트레이드 다운 오퍼 ${off.activeTradeOffers.length}건 도착!` : '';
+
+    set({
+      teams,
+      offseason: off,
+      logs: [...newLogs, ...state.logs].slice(0, 200),
+      toast: {
+        message:
+          off.stage === 'draft' && curSlot
+            ? `내 팀 지명 차례입니다! (${curSlot.round}R #${curSlot.pickNumber})${offerNote}`
+            : `${off.draftYear} NBA 1·2라운드 60픽 완료! 언드래프트 투웨이 영입 단계가 열렸습니다.`,
+        tone: 'info',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  simCurrentRound: async () => {
+    const state = get();
+    if (!state.offseason || state.offseason.stage !== 'draft') return;
+    let teams = state.teams;
+    let off = state.offseason;
+    const startRound = off.pickSlots[off.currentPickIdx]?.round ?? 1;
+    const targetEndIdx = startRound === 1 ? 30 : off.pickSlots.length || 60;
+    const newLogs: ActivityLog[] = [];
+
+    while (off.stage === 'draft' && off.currentPickIdx < targetEndIdx) {
+      const res = executeSingleDraftPick(teams, off, null, state.cba, {
+        userTeamId: state.userTeamId,
+        seasonStartYear: state.seasonStartYear,
+        refreshTradeOffers: false,
+      });
+      teams = res.teams;
+      off = res.offseason;
+      newLogs.unshift({
+        id: `log-dp-r${startRound}-${off.currentPickIdx}-${Date.now()}`,
+        date: state.currentDate,
+        type: 'system',
+        message: res.log,
+      });
+    }
+
+    if (off.stage === 'draft' && state.userTeamId && off.pickSlots[off.currentPickIdx]?.ownerTeamId === state.userTeamId) {
+      off = {
+        ...off,
+        activeTradeOffers: generateAiTradeDownOffers({
+          teams,
+          userTeamId: state.userTeamId,
+          offseason: off,
+          cba: state.cba,
+          seasonStartYear: state.seasonStartYear,
+        }),
+      };
     }
 
     set({
@@ -1761,8 +1966,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       offseason: off,
       logs: [...newLogs, ...state.logs].slice(0, 200),
       toast: {
-        message: off.stage === 'draft' ? `내 팀 지명 차례입니다! (1R #${off.currentPickIdx + 1})` : '1라운드 드래프트가 완료되었습니다!',
-        tone: 'info',
+        message:
+          startRound === 1
+            ? `${off.draftYear} 1라운드(30픽) 완료! 이제 2라운드(31~60픽)가 시작됩니다.`
+            : `${off.draftYear} 2라운드(60픽) 완료! 언드래프트 투웨이 영입 단계가 열렸습니다.`,
+        tone: 'success',
       },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
@@ -1776,17 +1984,220 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const newLogs: ActivityLog[] = [];
 
     while (off.stage === 'draft') {
-      const res = executeSingleDraftPick(teams, off, null, state.cba);
+      const res = executeSingleDraftPick(teams, off, null, state.cba, {
+        userTeamId: state.userTeamId,
+        seasonStartYear: state.seasonStartYear,
+        refreshTradeOffers: false,
+      });
       teams = res.teams;
       off = res.offseason;
-      newLogs.unshift({ id: `log-dp-${off.currentPickIdx}-${Date.now()}`, date: state.currentDate, type: 'system', message: res.log });
+      newLogs.unshift({
+        id: `log-dp-${off.currentPickIdx}-${Date.now()}`,
+        date: state.currentDate,
+        type: 'system',
+        message: res.log,
+      });
     }
 
     set({
       teams,
       offseason: off,
       logs: [...newLogs, ...state.logs].slice(0, 200),
-      toast: { message: `${off.draftYear} NBA 1라운드 드래프트(30픽) 완료!`, tone: 'success' },
+      toast: {
+        message: `${off.draftYear} NBA 1·2라운드 드래프트(60픽) 완료! 언드래프트(UDFA) 투웨이 영입 후 다음 시즌으로 넘어가세요.`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  executeDraftNightTrade: async (proposal) => {
+    const state = get();
+    if (!state.userTeamId || !state.offseason || state.offseason.stage !== 'draft') return false;
+
+    const cbaCheck = validateDraftNightTrade({
+      teams: state.teams,
+      userTeamId: state.userTeamId,
+      offseason: state.offseason,
+      proposal,
+      cba: state.cba,
+      seasonStartYear: state.seasonStartYear,
+    });
+    if (!cbaCheck.valid) {
+      set({ toast: { message: cbaCheck.reasons[0] ?? '드래프트 당일 트레이드 CBA 규정에 위배됩니다.', tone: 'error' } });
+      return false;
+    }
+
+    const aiEval = evaluateDraftNightTradeAI({
+      teams: state.teams,
+      userTeamId: state.userTeamId,
+      offseason: state.offseason,
+      proposal,
+      seasonStartYear: state.seasonStartYear,
+    });
+    if (!aiEval.accepted) {
+      set({ toast: { message: aiEval.comment, tone: 'error' } });
+      return false;
+    }
+
+    const applied = applyDraftNightTrade({
+      teams: state.teams,
+      userTeamId: state.userTeamId,
+      offseason: state.offseason,
+      proposal,
+      cba: state.cba,
+      date: state.currentDate,
+      season: state.season,
+      seasonStartYear: state.seasonStartYear,
+    });
+
+    const movedUserIds = new Set(proposal.userGivePlayerIds);
+    const log: ActivityLog = {
+      id: `log-dtr-${Date.now()}`,
+      date: state.currentDate,
+      type: 'trade',
+      message: applied.record.headline,
+    };
+
+    set({
+      teams: applied.teams,
+      offseason: applied.offseason,
+      leagueTrades: [applied.record, ...state.leagueTrades].slice(0, 120),
+      userTradeBlockIds: state.userTradeBlockIds.filter((id) => !movedUserIds.has(id)),
+      inbox: [applied.inboxMessage, ...state.inbox].slice(0, 80),
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: { message: `${applied.record.headline}!`, tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+    return true;
+  },
+
+  acceptDraftTradeDownOffer: async (offerId) => {
+    const state = get();
+    if (!state.userTeamId || !state.offseason || state.offseason.stage !== 'draft') return;
+    const offer = state.offseason.activeTradeOffers.find((o) => o.id === offerId);
+    if (!offer) return;
+
+    const proposal: DraftNightTradeProposal = {
+      partnerTeamId: offer.proposingTeamId,
+      userGivePickNumbers: [offer.pickNumber],
+      partnerGivePickNumbers: [offer.targetPickOffered, ...offer.extraPickNumbers],
+      userGiveFuturePicks: [],
+      partnerGiveFuturePicks: offer.extraFuturePicks,
+      userGivePlayerIds: [],
+      partnerGivePlayerIds: offer.extraPlayerIds,
+    };
+
+    const cbaCheck = validateDraftNightTrade({
+      teams: state.teams,
+      userTeamId: state.userTeamId,
+      offseason: state.offseason,
+      proposal,
+      cba: state.cba,
+      seasonStartYear: state.seasonStartYear,
+    });
+    if (!cbaCheck.valid) {
+      set({ toast: { message: cbaCheck.reasons[0] ?? '오퍼 실행 조건이 변경되었습니다.', tone: 'error' } });
+      return;
+    }
+
+    const applied = applyDraftNightTrade({
+      teams: state.teams,
+      userTeamId: state.userTeamId,
+      offseason: state.offseason,
+      proposal,
+      cba: state.cba,
+      date: state.currentDate,
+      season: state.season,
+      seasonStartYear: state.seasonStartYear,
+    });
+
+    const log: ActivityLog = {
+      id: `log-dtr-down-${Date.now()}`,
+      date: state.currentDate,
+      type: 'trade',
+      message: `${applied.record.headline} (${offer.proposingTeamAbbr} 오퍼 수락)`,
+    };
+
+    set({
+      teams: applied.teams,
+      offseason: applied.offseason,
+      leagueTrades: [applied.record, ...state.leagueTrades].slice(0, 120),
+      inbox: [applied.inboxMessage, ...state.inbox].slice(0, 80),
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: `트레이드 다운 성사! #${offer.pickNumber} → #${offer.targetPickOffered} (+추가 픽 확보)`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  signUndraftedTwoWay: async (prospectId, waiveTwoWayPlayerId) => {
+    const state = get();
+    if (!state.userTeamId || !state.offseason) return;
+    if (state.offseason.stage !== 'udfa_tw' && state.offseason.stage !== 'ready_next_season') return;
+
+    const prospect = state.offseason.availableProspects.find((p) => p.id === prospectId);
+    if (!prospect) return;
+
+    const nextTeams = structuredClone(state.teams);
+    const team = nextTeams.find((t) => t.id === state.userTeamId);
+    if (!team) return;
+
+    const tw = team.players.filter((p) => p.isTwoWay);
+    if (tw.length >= 3) {
+      if (!waiveTwoWayPlayerId || !tw.some((p) => p.id === waiveTwoWayPlayerId)) {
+        set({
+          toast: {
+            message: '투웨이 슬롯(3/3)이 가득 찼습니다. 교체 방출할 기존 투웨이 선수를 선택해 주세요.',
+            tone: 'error',
+          },
+        });
+        return;
+      }
+      team.players = team.players.filter((p) => p.id !== waiveTwoWayPlayerId);
+    }
+
+    const rookie = prospectToPlayer(
+      prospect,
+      team.abbr,
+      0,
+      state.offseason.draftYear,
+      state.cba.twoWaySalary,
+      'two_way'
+    );
+    team.players.push(rookie);
+    team.teamOvr = computeTeamOvr(team.players);
+
+    const nextOff: OffseasonState = {
+      ...state.offseason,
+      availableProspects: state.offseason.availableProspects.filter((p) => p.id !== prospectId),
+      udfaSignedIds: [...state.offseason.udfaSignedIds, prospectId],
+    };
+
+    const log: ActivityLog = {
+      id: `log-udfa-${Date.now()}`,
+      date: state.currentDate,
+      type: 'signing',
+      message: `[UDFA 투웨이 영입] ${team.abbr} — 언드래프트 신인 ${prospect.name} (${prospect.pos}) 투웨이 계약 체결`,
+    };
+
+    set({
+      teams: nextTeams,
+      offseason: nextOff,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: { message: `${prospect.name} 선수를 투웨이 계약으로 영입했습니다!`, tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  finishUdfaAndReadyNextSeason: async () => {
+    const state = get();
+    if (!state.offseason) return;
+    set({
+      offseason: { ...state.offseason, stage: 'ready_next_season' },
+      toast: { message: '언드래프트 신인 영입을 마감했습니다. 이제 다음 시즌 개막을 진행하세요!', tone: 'info' },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
@@ -1935,7 +2346,22 @@ export const useGameStore = create<GameStore>((set, get) => ({
         recentResults: snap.state.recentResults ?? [],
         playerStats: snap.state.playerStats ?? {},
         playoffs: snap.state.playoffs ?? null,
-        offseason: null,
+        offseason: snap.state.offseason
+          ? {
+              ...snap.state.offseason,
+              pickSlots:
+                snap.state.offseason.pickSlots ??
+                snap.state.offseason.draftOrder.map((tid, idx) => ({
+                  pickNumber: idx + 1,
+                  round: idx < 30 ? (1 as const) : (2 as const),
+                  originalTeamId: tid,
+                  ownerTeamId: tid,
+                })),
+              activeTradeOffers: snap.state.offseason.activeTradeOffers ?? [],
+              udfaSignedIds: snap.state.offseason.udfaSignedIds ?? [],
+              draftTradesCount: snap.state.offseason.draftTradesCount ?? 0,
+            }
+          : null,
         activeEvent: null,
         inbox: restoredInbox,
         selectedMessageId: restoredInbox[0]?.id ?? null,

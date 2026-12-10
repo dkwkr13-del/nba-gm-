@@ -155,20 +155,61 @@ export interface NarrativeEvent {
   choices: NarrativeChoice[];
 }
 
+export type DraftContractType = 'rookie_scale_1r' | 'second_round_std' | 'two_way';
+
+export interface DraftPickSlot {
+  pickNumber: number; // 1..60
+  round: 1 | 2;
+  originalTeamId: string;
+  ownerTeamId: string;
+  viaNote?: string;
+}
+
 export interface DraftSelection {
   pickNumber: number;
+  round: 1 | 2;
   teamId: string;
+  originalTeamId: string;
   prospect: DraftProspect;
   salary: number;
+  contractType: DraftContractType;
+}
+
+export interface DraftTradeOffer {
+  id: string;
+  pickNumber: number; // user's on-the-clock pick number
+  proposingTeamId: string;
+  proposingTeamAbbr: string;
+  proposingGmName: string;
+  targetPickOffered: number; // AI's later current-year pick offered in return
+  extraPickNumbers: number[]; // additional current-year picks offered by AI
+  extraFuturePicks: { year: string; round: '1R' | '2R'; desc: string }[];
+  extraPlayerIds: string[];
+  pitch: string;
+  valueRatio: number;
+}
+
+export interface DraftNightTradeProposal {
+  partnerTeamId: string;
+  userGivePickNumbers: number[];
+  partnerGivePickNumbers: number[];
+  userGiveFuturePicks: { year: string; round: '1R' | '2R'; desc: string }[];
+  partnerGiveFuturePicks: { year: string; round: '1R' | '2R'; desc: string }[];
+  userGivePlayerIds: string[];
+  partnerGivePlayerIds: string[];
 }
 
 export interface OffseasonState {
   draftYear: number;
-  stage: 'lottery' | 'draft' | 'ready_next_season';
-  draftOrder: string[]; // 30 teams for 1st round
-  currentPickIdx: number; // 0..29
+  stage: 'lottery' | 'draft' | 'udfa_tw' | 'ready_next_season';
+  draftOrder: string[]; // 60 ownerTeamIds (1R #1..30 + 2R #31..60)
+  pickSlots: DraftPickSlot[]; // 60 detailed pick slots
+  currentPickIdx: number; // 0..59
   availableProspects: DraftProspect[];
   selections: DraftSelection[];
+  activeTradeOffers: DraftTradeOffer[];
+  udfaSignedIds: string[];
+  draftTradesCount: number;
 }
 
 export interface LeagueDataFile {
@@ -547,6 +588,7 @@ export interface PersistedGameSnapshot {
     recentResults?: GameResult[];
     playerStats?: Record<string, PlayerSeasonStats>;
     playoffs?: PlayoffState | null;
+    offseason?: OffseasonState | null;
     inbox?: InboxMessage[];
     prepReviewed?: boolean;
     leagueTrades?: LeagueTradeRecord[];

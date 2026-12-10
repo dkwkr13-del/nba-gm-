@@ -235,7 +235,8 @@ export function validateMultiTeamTradeCBA(
   proposal: MultiTeamTradeProposal,
   cba: CBAConfig,
   currentDate: string,
-  seasonStartYear = 2026
+  seasonStartYear = 2026,
+  options?: { allowOffseasonDraftNight?: boolean }
 ): MultiTeamTradeValidationResult {
   const reasons: string[] = [];
   const perTeam: Record<string, TeamTradeCBAStatus> = {};
@@ -245,10 +246,10 @@ export function validateMultiTeamTradeCBA(
     reasons.push('트레이드는 2개 또는 3개의 서로 다른 팀으로 구성되어야 합니다.');
   }
 
-  // Trade deadline check (Feb 4 ~ before offseason rollover / July 1)
+  // Trade deadline check (Feb 4 ~ before offseason rollover / July 1), bypassed during live Draft Night
   const deadline = getTradeDeadlineDate(seasonStartYear);
   const offseasonOpen = `${seasonStartYear + 1}-06-25`;
-  if (currentDate > deadline && currentDate < offseasonOpen) {
+  if (!options?.allowOffseasonDraftNight && currentDate > deadline && currentDate < offseasonOpen) {
     reasons.push(
       `${seasonStartYear}-${String(seasonStartYear + 1).slice(2)} 트레이드 데드라인(${deadline})이 지나 시즌 종료 전까지 트레이드가 불가합니다.`
     );

@@ -1,4 +1,13 @@
-import type { CBAConfig, DraftProspect, FreeAgent, OffseasonState, Player, Team } from '../types/game';
+import type {
+  CBAConfig,
+  DraftContractType,
+  DraftPickSlot,
+  DraftProspect,
+  FreeAgent,
+  OffseasonState,
+  Player,
+  Team,
+} from '../types/game';
 import { computeTeamOvr } from '../utils/format';
 import { advanceRookieCeilingForNewSeason, buildInitialRookieCeiling } from './scoutingEngine';
 
@@ -18,7 +27,267 @@ export function getRookieScaleSalary(pickNumber: number, capGrowthMult = 1): num
 }
 
 /**
- * Runs NBA-style weighted draft lottery for bottom 14 teams, followed by 15..30 by reverse record.
+ * 2023 CBA Second Round Pick Exception standard rookie salary (#31..#60).
+ * Scales cleanly from ~92% of vetMinCapHit at #31 down to ~55% at #60.
+ */
+export function getSecondRoundSalary(pickNumber: number, cba: CBAConfig): number {
+  const offset = Math.min(29, Math.max(0, pickNumber - 31));
+  const mult = 0.92 - (offset / 29) * 0.37;
+  return Math.round(cba.vetMinCapHit * mult);
+}
+
+/**
+ * Resolves authentic 2027 NBA Draft 1st & 2nd Round pick protections and swaps
+ * based on the final lottery (1R) and reverse regular-season record (2R) order.
+ */
+export function resolve2027DraftPickOwnership(
+  order1R: string[],
+  order2R: string[]
+): DraftPickSlot[] {
+  const slots1R: DraftPickSlot[] = order1R.map((tid, idx) => ({
+    pickNumber: idx + 1,
+    round: 1,
+    originalTeamId: tid,
+    ownerTeamId: tid,
+  }));
+
+  const slots2R: DraftPickSlot[] = order2R.map((tid, idx) => ({
+    pickNumber: 31 + idx,
+    round: 2,
+    originalTeamId: tid,
+    ownerTeamId: tid,
+  }));
+
+  const byOrig1 = new Map(slots1R.map((s) => [s.originalTeamId, s]));
+  const byOrig2 = new Map(slots2R.map((s) => [s.originalTeamId, s]));
+
+  const assignSlot = (slot: DraftPickSlot | undefined, newOwner: string, note: string) => {
+    if (!slot) return;
+    slot.ownerTeamId = newOwner;
+    slot.viaNote = note;
+  };
+
+  // --- 2027 1st Round Protections & Swaps ---
+  assignSlot(byOrig1.get('NYK'), 'BKN', 'from NYK (비보호)');
+  assignSlot(byOrig1.get('ATL'), 'SAS', 'from ATL (비보호)');
+  assignSlot(byOrig1.get('PHX'), 'HOU', 'from PHX (비보호)');
+
+  // LAL 1R: 1-4 Own, 5-30 to MEM
+  const lal1 = byOrig1.get('LAL');
+  const lalConveyed1R = Boolean(lal1 && lal1.pickNumber >= 5);
+  if (lal1) {
+    if (lalConveyed1R) assignSlot(lal1, 'MEM', 'from LAL (5-30 보호 해제)');
+    else lal1.viaNote = 'Top-4 보호 성공 (LAL 유지)';
+  }
+
+  // DAL 1R: 1-2 Own, 3-30 to CHA
+  const dal1 = byOrig1.get('DAL');
+  if (dal1) {
+    if (dal1.pickNumber >= 3) assignSlot(dal1, 'CHA', 'from DAL (3-30 보호 해제)');
+    else dal1.viaNote = 'Top-2 보호 성공 (DAL 유지)';
+  }
+
+  // MIA 1R: 1-14 Own, 15-30 to CHA
+  const mia1 = byOrig1.get('MIA');
+  if (mia1) {
+    if (mia1.pickNumber >= 15) assignSlot(mia1, 'CHA', 'from MIA (15-30 보호 해제)');
+    else mia1.viaNote = '로터리 보호 성공 (MIA 유지)';
+  }
+
+  // SAS 1R: 1-16 to SAC, 17-30 to OKC
+  const sas1 = byOrig1.get('SAS');
+  const sasTop16 = Boolean(sas1 && sas1.pickNumber <= 16);
+  if (sas1) {
+    if (sasTop16) assignSlot(sas1, 'SAC', 'from SAS (1-16 조건 충족)');
+    else assignSlot(sas1, 'OKC', 'from SAS (17-30 → OKC)');
+  }
+
+  // HOU <-> BKN swap (HOU gets more favorable)
+  const hou1 = byOrig1.get('HOU');
+  const bkn1 = byOrig1.get('BKN');
+  if (hou1 && bkn1 && bkn1.pickNumber < hou1.pickNumber) {
+    assignSlot(bkn1, 'HOU', 'HOU 스왑 행사 (from BKN)');
+    assignSlot(hou1, 'BKN', '스왑 교환 (from HOU)');
+  }
+
+  // MIL / NOP / ATL swap (more fav MIL/NOP to NOP, other to ATL 5-30; both to NOP if both 1-4)
+  const mil1 = byOrig1.get('MIL');
+  const nop1 = byOrig1.get('NOP');
+  if (mil1 && nop1) {
+    const [better, worse] = mil1.pickNumber < nop1.pickNumber ? [mil1, nop1] : [nop1, mil1];
+    if (better.originalTeamId !== 'NOP') {
+      assignSlot(better, 'NOP', `NOP 스왑 수령 (from ${better.originalTeamId})`);
+    }
+    if (worse.pickNumber <= 4) {
+      if (worse.originalTeamId !== 'NOP') assignSlot(worse, 'NOP', `MIL/NOP Top-4 동반 → NOP`);
+    } else {
+      assignSlot(worse, 'ATL', `MIL/NOP 하위픽 (5-30 → ATL)`);
+    }
+  }
+
+  // CLE / MIN / UTA(6-30) -> most fav to MEM, 2nd to UTA, least to PHX
+  const cle1 = byOrig1.get('CLE');
+  const min1 = byOrig1.get('MIN');
+  const uta1 = byOrig1.get('UTA');
+  if (cle1 && min1 && uta1) {
+    if (uta1.pickNumber <= 5) {
+      uta1.viaNote = 'Top-5 보호 성공 (UTA 유지)';
+      const pair = [cle1, min1].sort((a, b) => a.pickNumber - b.pickNumber);
+      assignSlot(pair[0], 'MEM', `CLE/MIN 상위픽 (from ${pair[0].originalTeamId})`);
+      assignSlot(pair[1], 'PHX', `CLE/MIN 하위픽 (from ${pair[1].originalTeamId})`);
+    } else {
+      const trio = [cle1, min1, uta1].sort((a, b) => a.pickNumber - b.pickNumber);
+      assignSlot(trio[0], 'MEM', `CLE/MIN/UTA 최상위 (from ${trio[0].originalTeamId})`);
+      if (trio[1].originalTeamId !== 'UTA') {
+        assignSlot(trio[1], 'UTA', `CLE/MIN/UTA 2순위 (from ${trio[1].originalTeamId})`);
+      }
+      assignSlot(trio[2], 'PHX', `CLE/MIN/UTA 하위픽 (from ${trio[2].originalTeamId})`);
+    }
+  }
+
+  // OKC / LAC / DEN(6-30) / TOR multi-way swap
+  const okc1 = byOrig1.get('OKC');
+  const lac1 = byOrig1.get('LAC');
+  const den1 = byOrig1.get('DEN');
+  const tor1 = byOrig1.get('TOR');
+  if (okc1 && lac1 && den1 && tor1) {
+    if (den1.pickNumber <= 5) {
+      den1.viaNote = 'Top-5 보호 성공 (DEN 유지)';
+      const pair = [okc1, lac1].sort((a, b) => a.pickNumber - b.pickNumber);
+      if (pair[0].originalTeamId !== 'OKC') {
+        assignSlot(pair[0], 'OKC', `OKC 스왑 수령 (from ${pair[0].originalTeamId})`);
+      }
+      const lacTor = [pair[1], tor1].sort((a, b) => a.pickNumber - b.pickNumber);
+      if (lacTor[0].originalTeamId !== 'LAC') {
+        assignSlot(lacTor[0], 'LAC', `LAC 스왑 수령 (from ${lacTor[0].originalTeamId})`);
+      }
+      if (lacTor[1].originalTeamId !== 'TOR') {
+        assignSlot(lacTor[1], 'TOR', `스왑 잔여픽 (from ${lacTor[1].originalTeamId})`);
+      }
+    } else {
+      const pool3 = [okc1, lac1, den1].sort((a, b) => a.pickNumber - b.pickNumber);
+      for (const topPick of pool3.slice(0, 2)) {
+        if (topPick.originalTeamId !== 'OKC') {
+          assignSlot(topPick, 'OKC', `OKC 상위 2장 (from ${topPick.originalTeamId})`);
+        }
+      }
+      const lacTor = [pool3[2], tor1].sort((a, b) => a.pickNumber - b.pickNumber);
+      if (lacTor[0].originalTeamId !== 'LAC') {
+        assignSlot(lacTor[0], 'LAC', `LAC/TOR 상위픽 (from ${lacTor[0].originalTeamId})`);
+      }
+      if (lacTor[1].originalTeamId !== 'TOR') {
+        assignSlot(lacTor[1], 'TOR', `스왑 잔여픽 (from ${lacTor[1].originalTeamId})`);
+      }
+    }
+  }
+
+  // --- 2027 2nd Round Key Conveyances & Swaps ---
+  const assignPair2R = (idA: string, idB: string, betterOwner: string, worseOwner: string, label: string) => {
+    const a = byOrig2.get(idA);
+    const b = byOrig2.get(idB);
+    if (!a || !b) return;
+    const [better, worse] = a.pickNumber < b.pickNumber ? [a, b] : [b, a];
+    if (better.originalTeamId !== betterOwner) assignSlot(better, betterOwner, `${label} 상위 (from ${better.originalTeamId})`);
+    if (worse.originalTeamId !== worseOwner) assignSlot(worse, worseOwner, `${label} 하위 (from ${worse.originalTeamId})`);
+  };
+
+  assignPair2R('BOS', 'ORL', 'UTA', 'PHX', 'BOS/ORL');
+  assignPair2R('BKN', 'DAL', 'WAS', 'MIL', 'BKN/DAL');
+  assignPair2R('GSW', 'PHX', 'PHI', 'WAS', 'GSW/PHX');
+
+  // POR / NOP 2R (more fav to CHA, less fav to POR or HOU if 56-60)
+  const por2 = byOrig2.get('POR');
+  const nop2 = byOrig2.get('NOP');
+  if (por2 && nop2) {
+    const [better, worse] = por2.pickNumber < nop2.pickNumber ? [por2, nop2] : [nop2, por2];
+    assignSlot(better, 'CHA', `POR/NOP 상위 (from ${better.originalTeamId})`);
+    if (worse.pickNumber >= 56) assignSlot(worse, 'HOU', `POR/NOP 56-60 → HOU`);
+    else if (worse.originalTeamId !== 'POR') assignSlot(worse, 'POR', `POR/NOP 하위 (from ${worse.originalTeamId})`);
+  }
+
+  // OKC / HOU / IND / MIA 4-team 2R pool (+ SAS swap with 4th)
+  const pool4 = ['OKC', 'HOU', 'IND', 'MIA']
+    .map((id) => byOrig2.get(id))
+    .filter((s): s is DraftPickSlot => Boolean(s))
+    .sort((a, b) => a.pickNumber - b.pickNumber);
+  if (pool4.length === 4) {
+    assignSlot(pool4[0], 'PHI', `4팀 풀 1순위 (from ${pool4[0].originalTeamId})`);
+    assignSlot(pool4[1], 'NOP', `4팀 풀 2순위 (from ${pool4[1].originalTeamId})`);
+    assignSlot(pool4[2], 'NYK', `4팀 풀 3순위 (from ${pool4[2].originalTeamId})`);
+    const sas2 = byOrig2.get('SAS');
+    if (sas2) {
+      const [b4, w4] = pool4[3].pickNumber < sas2.pickNumber ? [pool4[3], sas2] : [sas2, pool4[3]];
+      if (b4.originalTeamId !== 'SAS') assignSlot(b4, 'SAS', `SAS 스왑 상위 (from ${b4.originalTeamId})`);
+      if (w4.originalTeamId !== 'MIA') assignSlot(w4, 'MIA', `4팀 풀 잔여 (from ${w4.originalTeamId})`);
+    }
+  }
+
+  // Direct 2R transfers
+  assignSlot(byOrig2.get('CHI'), 'OKC', 'from CHI');
+  assignSlot(byOrig2.get('CLE'), 'CHI', 'from CLE');
+  assignSlot(byOrig2.get('WAS'), 'NYK', 'from WAS');
+  assignSlot(byOrig2.get('DEN'), 'UTA', 'from DEN');
+  assignSlot(byOrig2.get('MIN'), 'POR', 'from MIN');
+  assignSlot(byOrig2.get('UTA'), 'IND', 'from UTA');
+  assignSlot(byOrig2.get('LAC'), 'UTA', 'from LAC');
+  assignSlot(byOrig2.get('MEM'), 'CHA', 'from MEM');
+
+  const atl2 = byOrig2.get('ATL');
+  if (atl2 && atl2.pickNumber >= 56) assignSlot(atl2, 'DAL', 'from ATL (56-60)');
+
+  const lal2 = byOrig2.get('LAL');
+  if (lal2) {
+    if (lalConveyed1R) assignSlot(lal2, 'BKN', 'from LAL (1R 이관 연동)');
+    else assignSlot(lal2, 'MEM', 'from LAL (1R 보호 대체)');
+  }
+
+  const cha2 = byOrig2.get('CHA');
+  const sac2 = byOrig2.get('SAC');
+  if (sasTop16) {
+    assignSlot(cha2, 'OKC', 'from CHA (SAS 1-16 연동)');
+    assignSlot(sac2, 'OKC', 'from SAC (SAS 1-16 연동)');
+  } else {
+    assignSlot(cha2, 'SAC', 'from CHA (SAS 17-30 연동)');
+    assignSlot(sac2, 'CHA', 'from SAC (SAS 17-30 연동)');
+  }
+
+  return [...slots1R, ...slots2R];
+}
+
+/**
+ * Applies any in-season trades recorded on team.picks[year] ("To XXX (traded)")
+ * onto the generated 60 pick slots cleanly.
+ */
+function applyInSeasonTradedPicks(
+  slots: DraftPickSlot[],
+  teams: Team[],
+  draftYear: number
+): DraftPickSlot[] {
+  const yr = String(draftYear);
+  const validTeamIds = new Set(teams.map((t) => t.id));
+
+  for (const round of [1, 2] as const) {
+    for (const team of teams) {
+      const desc = round === 1 ? team.picks.firstRound[yr] : team.picks.secondRound[yr];
+      if (!desc) continue;
+      const match = desc.match(/^To ([A-Z]{3}) \(traded\)$/);
+      if (match && validTeamIds.has(match[1])) {
+        const destId = match[1];
+        const slot = slots.find((s) => s.round === round && s.ownerTeamId === team.id);
+        if (slot) {
+          slot.ownerTeamId = destId;
+          slot.viaNote = `시즌 중 트레이드 (from ${team.abbr})`;
+        }
+      }
+    }
+  }
+  return slots;
+}
+
+/**
+ * Runs NBA-style weighted draft lottery for bottom 14 teams (1R #1..#30)
+ * plus reverse regular-season record for 2nd Round (#31..#60),
+ * resolving 2027 actual pick protections/swaps and in-season traded picks.
  */
 export function runDraftLottery(teams: Team[], draftYear: number, prospects: DraftProspect[]): OffseasonState {
   const byWorst = [...teams].sort((a, b) => {
@@ -50,33 +319,131 @@ export function runDraftLottery(teams: Team[], draftYear: number, prospects: Dra
     remaining.splice(chosenIdx, 1);
   }
 
-  const order = [...top4, ...remaining.map((r) => r.id), ...playoffTeams.map((t) => t.id)];
+  const order1R = [...top4, ...remaining.map((r) => r.id), ...playoffTeams.map((t) => t.id)];
+  const order2R = byWorst.map((t) => t.id);
+
+  let pickSlots: DraftPickSlot[];
+  if (draftYear === 2027) {
+    pickSlots = resolve2027DraftPickOwnership(order1R, order2R);
+  } else {
+    pickSlots = [
+      ...order1R.map((tid, idx) => ({
+        pickNumber: idx + 1,
+        round: 1 as const,
+        originalTeamId: tid,
+        ownerTeamId: tid,
+      })),
+      ...order2R.map((tid, idx) => ({
+        pickNumber: 31 + idx,
+        round: 2 as const,
+        originalTeamId: tid,
+        ownerTeamId: tid,
+      })),
+    ];
+  }
+
+  pickSlots = applyInSeasonTradedPicks(pickSlots, teams, draftYear);
 
   return {
     draftYear,
     stage: 'draft',
-    draftOrder: order,
+    draftOrder: pickSlots.map((s) => s.ownerTeamId),
+    pickSlots,
     currentPickIdx: 0,
     availableProspects: [...prospects],
     selections: [],
+    activeTradeOffers: [],
+    udfaSignedIds: [],
+    draftTradesCount: 0,
   };
 }
 
-export function prospectToPlayer(prospect: DraftProspect, teamAbbr: string, pickNumber: number, draftYear: number, salary: number): Player {
+/**
+ * Selects a prospect for an AI team considering talent, positional need, and slight
+ * draft-day board variance (producing realistic sliding prospects for Trade Up opportunities).
+ */
+export function chooseAiDraftProspect(
+  team: Team,
+  availableProspects: DraftProspect[],
+  pickNumber: number
+): DraftProspect {
+  if (availableProspects.length <= 1) return availableProspects[0];
+  const poolSize = pickNumber <= 3 ? 3 : pickNumber <= 14 ? 6 : 8;
+  const candidates = availableProspects.slice(0, Math.min(poolSize, availableProspects.length));
+
+  const posCounts: Record<string, number> = { PG: 0, SG: 0, SF: 0, PF: 0, C: 0 };
+  for (const p of team.players) {
+    if (p.isTwoWay) continue;
+    for (const k of ['PG', 'SG', 'SF', 'PF', 'C']) {
+      if (p.pos.includes(k)) posCounts[k] += 1;
+    }
+  }
+
+  let best = candidates[0];
+  let bestScore = -Infinity;
+
+  for (let idx = 0; idx < candidates.length; idx++) {
+    const pr = candidates[idx];
+    const talent = pr.ovr * 0.42 + pr.potential * 0.58;
+    const primaryPos = (['PG', 'SG', 'SF', 'PF', 'C'].find((k) => pr.pos.includes(k)) ?? 'SF');
+    const needBonus = posCounts[primaryPos] <= 2 ? 2.2 : posCounts[primaryPos] >= 5 ? -1.4 : 0;
+    const rankAnchor = -idx * 0.45;
+    // Deterministic slight team-specific board flavor so AI teams diverge slightly
+    let h = pickNumber * 31 + idx * 17;
+    for (let i = 0; i < team.id.length; i++) h = (h * 33 + team.id.charCodeAt(i)) >>> 0;
+    const boardNoise = ((h % 7) - 3) * (pickNumber <= 3 ? 0.35 : 0.7);
+    const total = talent + needBonus + rankAnchor + boardNoise;
+    if (total > bestScore) {
+      bestScore = total;
+      best = pr;
+    }
+  }
+
+  return best;
+}
+
+export function prospectToPlayer(
+  prospect: DraftProspect,
+  teamAbbr: string,
+  pickNumber: number,
+  draftYear: number,
+  salary: number,
+  contractType: DraftContractType = 'rookie_scale_1r'
+): Player {
+  const isTwoWay = contractType === 'two_way';
+  const isRound1 = pickNumber >= 1 && pickNumber <= 30 && contractType === 'rookie_scale_1r';
+  const isUdfa = pickNumber <= 0;
+
+  const contract = isTwoWay
+    ? `2yr/TW (${draftYear}-${String(draftYear + 2).slice(2)})`
+    : isRound1
+      ? `4yr/RS (${draftYear}-${String(draftYear + 4).slice(2)}) TO`
+      : `3yr/2R-Exc (${draftYear}-${String(draftYear + 3).slice(2)}) TO`;
+
+  const draftLabel = isUdfa
+    ? `${draftYear} UDFA`
+    : pickNumber <= 30
+      ? `${draftYear} R1 #${pickNumber}`
+      : `${draftYear} R2 #${pickNumber}`;
+
+  const idPrefix = isUdfa
+    ? `${teamAbbr.toLowerCase()}-udfa-${draftYear}-${prospect.id.slice(-8)}`
+    : `${teamAbbr.toLowerCase()}-rookie-${draftYear}-${pickNumber}`;
+
   return {
-    id: `${teamAbbr.toLowerCase()}-rookie-${draftYear}-${pickNumber}`,
+    id: idPrefix,
     name: prospect.name,
     pos: prospect.pos,
     age: prospect.age,
     salary,
-    contract: `4yr/RS (${draftYear}-${String(draftYear + 4).slice(2)}) TO`,
-    draft: `${draftYear} R1 #${pickNumber}`,
-    isTwoWay: false,
+    contract,
+    draft: draftLabel,
+    isTwoWay,
     isExpiring: false,
     ovr: prospect.ovr,
     ratings: prospect.ratings,
     injury: null,
-    rookieMeta: buildInitialRookieCeiling(prospect, draftYear, pickNumber),
+    rookieMeta: buildInitialRookieCeiling(prospect, draftYear, isUdfa ? 61 : pickNumber),
   };
 }
 
@@ -94,14 +461,15 @@ const POSITIONS = ['PG', 'SG', 'SF', 'PF', 'C', 'PG/SG', 'SG/SF', 'SF/PF', 'PF/C
 
 export function generateFutureDraftClass(draftYear: number): DraftProspect[] {
   const list: DraftProspect[] = [];
-  for (let i = 1; i <= 40; i++) {
+  for (let i = 1; i <= 75; i++) {
     const fn = FIRST_NAMES[(i * 7 + draftYear) % FIRST_NAMES.length];
-    const ln = LAST_NAMES[(i * 11 + draftYear * 3) % LAST_NAMES.length];
-    const name = `${fn} ${ln}`;
+    const ln = LAST_NAMES[(i * 11 + draftYear * 3 + Math.floor(i / 30)) % LAST_NAMES.length];
+    const suffix = i > 60 ? ' Jr.' : '';
+    const name = `${fn} ${ln}${suffix}`;
     const pos = POSITIONS[(i + draftYear) % POSITIONS.length];
     const age = 18 + (i % 4);
-    const ovr = Math.max(70, Math.min(82, Math.round(82 - (i - 1) * 0.36 + (Math.random() - 0.5) * 3)));
-    const pot = Math.max(ovr + 3, Math.min(95, Math.round(94 - (i - 1) * 0.4 + (Math.random() - 0.5) * 4)));
+    const ovr = Math.max(66, Math.min(82, Math.round(82 - (i - 1) * 0.22 + (Math.random() - 0.5) * 3)));
+    const pot = Math.max(ovr + 3, Math.min(95, Math.round(94 - (i - 1) * 0.25 + (Math.random() - 0.5) * 4)));
     list.push({
       id: `d${draftYear}-${i}`,
       rank: i,
@@ -110,23 +478,25 @@ export function generateFutureDraftClass(draftYear: number): DraftProspect[] {
       age,
       measurements: pos.includes('C') ? '211cm / 106kg' : pos.includes('F') ? '203cm / 98kg' : '193cm / 88kg',
       origin: i % 4 === 0 ? 'Europe / Overseas' : 'NCAA Division I',
-      archetype: i <= 5 ? 'Franchise Upside' : i <= 14 ? 'Lottery Starter' : 'Two-Way Role Prospect',
+      archetype: i <= 5 ? 'Franchise Upside' : i <= 14 ? 'Lottery Starter' : i <= 30 ? '1R Two-Way Role' : '2R Developmental Prospect',
       potentialLabel: pot >= 90 ? 'Ceiling A+ / Floor B-' : pot >= 84 ? 'Ceiling A / Floor C+' : 'Ceiling B+ / Floor C',
       summary:
         i <= 5
           ? '폭발적 재능으로 최상위 지명이 점쳐지는 특급 유망주'
           : i <= 14
             ? '즉시 전력감과 성장성을 겸비한 로터리 유력 후보'
-            : '팀 전술에 활력을 불어넣을 1·2라운드 잠재력 유망주',
+            : i <= 30
+              ? '팀 전술에 활력을 불어넣을 1라운드 잠재력 유망주'
+              : '수비 에너지와 성장 업사이드를 노려볼 2라운드·투웨이 유망주',
       ovr,
       potential: pot,
       ratings: {
-        off: Math.min(95, Math.max(60, ovr + Math.round((Math.random() - 0.4) * 6))),
-        def: Math.min(95, Math.max(60, ovr + Math.round((Math.random() - 0.4) * 6))),
-        sht: Math.min(95, Math.max(58, ovr + Math.round((Math.random() - 0.4) * 8))),
-        ply: Math.min(95, Math.max(55, ovr + Math.round((Math.random() - 0.4) * 8))),
-        ath: Math.min(96, Math.max(62, ovr + 3 + Math.round((Math.random() - 0.5) * 6))),
-        iq: Math.min(92, Math.max(58, ovr - 2 + Math.round((Math.random() - 0.5) * 6))),
+        off: Math.min(95, Math.max(58, ovr + Math.round((Math.random() - 0.4) * 6))),
+        def: Math.min(95, Math.max(58, ovr + Math.round((Math.random() - 0.4) * 6))),
+        sht: Math.min(95, Math.max(56, ovr + Math.round((Math.random() - 0.4) * 8))),
+        ply: Math.min(95, Math.max(54, ovr + Math.round((Math.random() - 0.4) * 8))),
+        ath: Math.min(96, Math.max(60, ovr + 3 + Math.round((Math.random() - 0.5) * 6))),
+        iq: Math.min(92, Math.max(56, ovr - 2 + Math.round((Math.random() - 0.5) * 6))),
       },
     });
   }

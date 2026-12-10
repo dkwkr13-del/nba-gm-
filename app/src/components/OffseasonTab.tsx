@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
+  ArrowLeftRight,
   ArrowUp,
   Binoculars,
   CheckCircle2,
@@ -12,14 +13,19 @@ import {
   Globe,
   GraduationCap,
   Lock,
+  Mail,
   RefreshCw,
   Ruler,
   Search,
   Sparkles,
   Star,
   UserCheck,
+  UserPlus,
+  X,
   XCircle,
 } from 'lucide-react';
+import { getDraftSlotTradeValue } from '../engine/draftTradeEngine';
+import { getSecondRoundSalary } from '../engine/offseasonEngine';
 import {
   createInitialScoutingState,
   estimateUserProjectedPickSlot,
@@ -27,11 +33,36 @@ import {
   getScoutTripDays,
 } from '../engine/scoutingEngine';
 import { useGameStore } from '../store/gameStore';
-import type { DraftProspect, PlayerRatings, ProspectScoutReport, ScoutRegion, SkillGrade } from '../types/game';
+import type {
+  DraftContractType,
+  DraftProspect,
+  DraftTradeOffer,
+  PlayerRatings,
+  ProspectScoutReport,
+  ScoutRegion,
+  SkillGrade,
+} from '../types/game';
 import { formatMoney } from '../utils/format';
+import { DraftTradeModal } from './DraftTradeModal';
 
 type BoardViewMode = 'consensus' | 'bigboard' | 'results';
 type StatusFilter = 'all' | 'media' | 'tracking' | 'scouted' | 'workout';
+type ResultsRoundFilter = 'all' | '1' | '2';
+
+interface DraftTradeModalConfig {
+  key: string;
+  partnerTeamId: string;
+  userGivePickNumbers: number[];
+  partnerGivePickNumbers: number[];
+  partnerFuturePicks: { year: string; round: '1R' | '2R'; desc: string }[];
+  counterOfferContext: DraftTradeOffer | null;
+}
+
+interface PendingContractDialog {
+  mode: 'round2_draft' | 'udfa_tw';
+  prospect: DraftProspect;
+  pickNumber: number;
+}
 
 const SKILL_GRADE_LABELS: { key: keyof PlayerRatings; code: string; label: string }[] = [
   { key: 'off', code: 'OFF', label: '득점' },
@@ -69,10 +100,17 @@ function getConfidenceBadge(
   return { label: '매체 추정 · 낮음', className: 'badge-muted' };
 }
 
+function contractBadgeInfo(type: DraftContractType): { label: string; className: string } {
+  if (type === 'two_way') return { label: 'TWO-WAY', className: 'badge-green' };
+  if (type === 'second_round_std') return { label: '2R 표준', className: 'badge-sky' };
+  return { label: '1R RS', className: 'badge-amber' };
+}
+
 export function OffseasonTab() {
   const {
     teams,
     userTeamId,
+    cba,
     currentDate,
     playoffs,
     offseason,
@@ -82,7 +120,11 @@ export function OffseasonTab() {
     startDraftLottery,
     draftProspectForUser,
     simToNextUserDraftPick,
+    simCurrentRound,
     simRestOfDraft,
+    acceptDraftTradeDownOffer,
+    signUndraftedTwoWay,
+    finishUdfaAndReadyNextSeason,
     startNextSeason,
     assignScout,
     cancelScout,
@@ -93,11 +135,17 @@ export function OffseasonTab() {
   } = useGameStore();
 
   const [boardMode, setBoardMode] = useState<BoardViewMode>('consensus');
+  const [stripRound, setStripRound] = useState<1 | 2>(1);
+  const [resultsRoundFilter, setResultsRoundFilter] = useState<ResultsRoundFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [posFilter, setPosFilter] = useState<string>('ALL');
   const [regionFilter, setRegionFilter] = useState<'ALL' | ScoutRegion>('ALL');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [selectedProspectId, setSelectedProspectId] = useState<string | null>(null);
+  const [tradeModalCfg, setTradeModalCfg] = useState<DraftTradeModalConfig | null>(null);
+  const [pendingDialog, setPendingDialog] = useState<PendingContractDialog | null>(null);
+  const [chosenContract, setChosenContract] = useState<DraftContractType>('second_round_std');
+  const [chosenWaiveTwId, setChosenWaiveTwId] = useState<string>('');
 
   const draftYear = offseason?.draftYear ?? seasonStartYear + 1;
   const activeScouting = useMemo(
@@ -106,16 +154,24 @@ export function OffseasonTab() {
   );
 
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
+  const userTeam = userTeamId ? teamMap.get(userTeamId) ?? null : null;
+  const userStdPlayers = useMemo(() => userTeam?.players.filter((p) => !p.isTwoWay) ?? [], [userTeam]);
+  const userTwoWayPlayers = useMemo(() => userTeam?.players.filter((p) => p.isTwoWay) ?? [], [userTeam]);
+
   const seasonFinished = playoffs?.stage === 'complete';
-  const currentTeamId = offseason ? offseason.draftOrder[offseason.currentPickIdx] : null;
+  const activeSlot =
+    offseason && offseason.stage === 'draft'
+      ? offseason.pickSlots[offseason.currentPickIdx] ?? null
+      : null;
+  const currentTeamId = activeSlot?.ownerTeamId ?? null;
   const isUserOnClock = offseason?.stage === 'draft' && currentTeamId === userTeamId;
+  const isUdfaStage = offseason?.stage === 'udfa_tw';
 
   const userProjectedPick = useMemo(
     () => (userTeamId ? estimateUserProjectedPickSlot(userTeamId, teams, offseason) : 15),
     [userTeamId, teams, offseason]
   );
 
-  // Map prospectId -> tracking scout member
   const trackingScoutByProspect = useMemo(() => {
     const map = new Map<string, { scoutId: string; name: string; completeDate: string | null }>();
     for (const s of activeScouting.staff) {
@@ -126,16 +182,22 @@ export function OffseasonTab() {
     return map;
   }, [activeScouting.staff]);
 
-  // Map drafted prospectId -> selection info (if draft is live/complete)
   const draftedSelectionMap = useMemo(() => {
-    const map = new Map<string, { pickNumber: number; teamId: string }>();
+    const map = new Map<string, { pickNumber: number; round: 1 | 2; teamId: string; contractType: DraftContractType }>();
     if (offseason) {
       for (const sel of offseason.selections) {
-        map.set(sel.prospect.id, { pickNumber: sel.pickNumber, teamId: sel.teamId });
+        map.set(sel.prospect.id, {
+          pickNumber: sel.pickNumber,
+          round: sel.round,
+          teamId: sel.teamId,
+          contractType: sel.contractType,
+        });
       }
     }
     return map;
   }, [offseason]);
+
+  const udfaSignedSet = useMemo(() => new Set(offseason?.udfaSignedIds ?? []), [offseason]);
 
   const prospectMap = useMemo(() => {
     const map = new Map<string, DraftProspect>();
@@ -185,6 +247,7 @@ export function OffseasonTab() {
   const selectedReport = selectedProspect ? activeScouting.reports[selectedProspect.id] : undefined;
   const selectedTracking = selectedProspect ? trackingScoutByProspect.get(selectedProspect.id) ?? null : null;
   const selectedDrafted = selectedProspect ? draftedSelectionMap.get(selectedProspect.id) ?? null : null;
+  const selectedIsUdfaSigned = selectedProspect ? udfaSignedSet.has(selectedProspect.id) : false;
   const selectedIsStarred = selectedProspect ? activeScouting.bigBoardIds.includes(selectedProspect.id) : false;
 
   const combineVisibleForSelected = Boolean(
@@ -207,12 +270,121 @@ export function OffseasonTab() {
 
   const effectiveBoardMode: BoardViewMode = boardMode === 'results' && !offseason ? 'consensus' : boardMode;
 
+  const filteredSelections = useMemo(() => {
+    if (!offseason) return [];
+    if (resultsRoundFilter === '1') return offseason.selections.filter((s) => s.round === 1);
+    if (resultsRoundFilter === '2') return offseason.selections.filter((s) => s.round === 2);
+    return offseason.selections;
+  }, [offseason, resultsRoundFilter]);
+
   const handleOpenDraftedRookieProfile = (teamId: string, pickNumber: number, draftYr: number) => {
     const t = teamMap.get(teamId);
     if (!t) return;
     const expectedId = `${t.abbr.toLowerCase()}-rookie-${draftYr}-${pickNumber}`;
     openPlayerProfile(expectedId);
   };
+
+  const openTradeUpForSlot = (targetPickNumber: number, ownerTeamId: string) => {
+    if (!offseason || !userTeamId) return;
+    const curPick = offseason.currentPickIdx + 1;
+    const myNextPick = offseason.pickSlots.find(
+      (s) => s.ownerTeamId === userTeamId && s.pickNumber >= curPick
+    );
+    setTradeModalCfg({
+      key: `up-${targetPickNumber}-${ownerTeamId}-${Date.now()}`,
+      partnerTeamId: ownerTeamId,
+      userGivePickNumbers: myNextPick ? [myNextPick.pickNumber] : [],
+      partnerGivePickNumbers: [targetPickNumber],
+      partnerFuturePicks: [],
+      counterOfferContext: null,
+    });
+  };
+
+  const openTradeDownModal = (myPickNumber: number, offer?: DraftTradeOffer) => {
+    if (!offseason || !userTeamId) return;
+    if (offer) {
+      setTradeModalCfg({
+        key: `counter-${offer.id}-${Date.now()}`,
+        partnerTeamId: offer.proposingTeamId,
+        userGivePickNumbers: [offer.pickNumber],
+        partnerGivePickNumbers: [offer.targetPickOffered, ...offer.extraPickNumbers],
+        partnerFuturePicks: offer.extraFuturePicks,
+        counterOfferContext: offer,
+      });
+      return;
+    }
+    const laterSlot = offseason.pickSlots.find(
+      (s) => s.pickNumber > myPickNumber && s.ownerTeamId !== userTeamId
+    );
+    const fallbackPartner =
+      laterSlot?.ownerTeamId ?? teams.find((t) => t.id !== userTeamId)?.id ?? '';
+    if (!fallbackPartner) return;
+    setTradeModalCfg({
+      key: `down-${myPickNumber}-${fallbackPartner}-${Date.now()}`,
+      partnerTeamId: fallbackPartner,
+      userGivePickNumbers: [myPickNumber],
+      partnerGivePickNumbers: laterSlot ? [laterSlot.pickNumber] : [],
+      partnerFuturePicks: [],
+      counterOfferContext: null,
+    });
+  };
+
+  const handleRequestDraftProspect = (prospect: DraftProspect) => {
+    if (!offseason || !activeSlot || !isUserOnClock) return;
+    if (activeSlot.round === 1) {
+      void draftProspectForUser(prospect.id, 'rookie_scale_1r');
+      return;
+    }
+    // Round 2: open Standard 2R vs Two-Way Contract choice modal
+    const defaultWaive =
+      userTwoWayPlayers.length >= 3
+        ? [...userTwoWayPlayers].sort((a, b) => a.ovr - b.ovr)[0]?.id ?? ''
+        : '';
+    setChosenContract('second_round_std');
+    setChosenWaiveTwId(defaultWaive);
+    setPendingDialog({ mode: 'round2_draft', prospect, pickNumber: activeSlot.pickNumber });
+  };
+
+  const handleRequestUdfaTwoWay = (prospect: DraftProspect) => {
+    if (!offseason || !isUdfaStage) return;
+    if (userTwoWayPlayers.length < 3) {
+      void signUndraftedTwoWay(prospect.id);
+      return;
+    }
+    const defaultWaive = [...userTwoWayPlayers].sort((a, b) => a.ovr - b.ovr)[0]?.id ?? '';
+    setChosenContract('two_way');
+    setChosenWaiveTwId(defaultWaive);
+    setPendingDialog({ mode: 'udfa_tw', prospect, pickNumber: 0 });
+  };
+
+  const handleConfirmContractDialog = async () => {
+    if (!pendingDialog) return;
+    if (pendingDialog.mode === 'round2_draft') {
+      await draftProspectForUser(
+        pendingDialog.prospect.id,
+        chosenContract,
+        chosenContract === 'two_way' && userTwoWayPlayers.length >= 3 ? chosenWaiveTwId : undefined
+      );
+    } else {
+      await signUndraftedTwoWay(
+        pendingDialog.prospect.id,
+        userTwoWayPlayers.length >= 3 ? chosenWaiveTwId : undefined
+      );
+    }
+    setPendingDialog(null);
+  };
+
+  const stripSlots = useMemo(() => {
+    if (!offseason) return [];
+    return offseason.pickSlots.filter((s) => s.round === stripRound);
+  }, [offseason, stripRound]);
+
+  const userUpcomingCount = useMemo(() => {
+    if (!offseason || !userTeamId) return 0;
+    return offseason.pickSlots.filter(
+      (s) => s.ownerTeamId === userTeamId && s.pickNumber > offseason.currentPickIdx
+    ).length;
+  }, [offseason, userTeamId]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -232,21 +404,46 @@ export function OffseasonTab() {
             {seasonFinished && !offseason && (
               <button id="btn-start-lottery" className="btn btn-primary" onClick={startDraftLottery}>
                 <Dices size={14} />
-                {draftYear} 드래프트 로터리 추첨 시작
+                {draftYear} 드래프트 로터리 추첨 시작 (1R·2R 60픽)
               </button>
             )}
             {offseason?.stage === 'draft' && (
               <>
-                {!isUserOnClock && (
-                  <button id="btn-sim-to-user-pick" className="btn btn-primary" onClick={simToNextUserDraftPick}>
-                    <FastForward size={14} />
-                    내 픽까지 진행
-                  </button>
+                {!isUserOnClock && activeSlot && (
+                  <>
+                    <button
+                      id="btn-trade-up-clock"
+                      type="button"
+                      className="btn"
+                      style={{ borderColor: 'rgba(253, 185, 39, 0.55)', color: '#fde68a' }}
+                      onClick={() => openTradeUpForSlot(activeSlot.pickNumber, activeSlot.ownerTeamId)}
+                    >
+                      <ArrowLeftRight size={14} />
+                      #{activeSlot.pickNumber} 픽 트레이드 업 협상
+                    </button>
+                    <button id="btn-sim-to-user-pick" className="btn btn-primary" onClick={simToNextUserDraftPick}>
+                      <FastForward size={14} />
+                      내 픽까지 진행 ({userUpcomingCount}장)
+                    </button>
+                  </>
                 )}
+                <button id="btn-sim-current-round" className="btn" onClick={simCurrentRound}>
+                  {activeSlot?.round === 1 ? '1라운드 일괄 진행' : '2라운드 일괄 진행'}
+                </button>
                 <button id="btn-sim-rest-draft" className="btn" onClick={simRestOfDraft}>
-                  남은 1라운드 일괄 지명
+                  남은 60픽 일괄 완료
                 </button>
               </>
+            )}
+            {offseason?.stage === 'udfa_tw' && (
+              <button
+                id="btn-finish-udfa"
+                className="btn btn-primary"
+                onClick={finishUdfaAndReadyNextSeason}
+              >
+                <CheckCircle2 size={14} />
+                UDFA 마감 & 다음 시즌 개막 준비
+              </button>
             )}
             {offseason?.stage === 'ready_next_season' && (
               <button id="btn-start-next-season" className="btn btn-primary" onClick={startNextSeason}>
@@ -257,31 +454,161 @@ export function OffseasonTab() {
           </div>
         </div>
 
-        <div className="panel-body">
+        <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {!offseason ? (
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-              <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-                {seasonFinished ? (
-                  <>
-                    <strong style={{ color: '#4ade80' }}>시즌이 종료되었습니다!</strong> 마지막 비공개 워크아웃과 빅보드 순번을 점검한 뒤 상단{' '}
-                    <strong>[{draftYear} 드래프트 로터리 추첨 시작]</strong>을 눌러 드래프트에 돌입하세요.
-                  </>
-                ) : (
-                  <>
-                    유망주의 <strong style={{ color: 'var(--text-primary)' }}>OVR·POT 숫자는 드래프트 전까지 비공개</strong>입니다. 구단 전담 스카우트 3명을 현장에 파견해 숨은 스틸·버스트를 판별하고,{' '}
-                    <strong style={{ color: '#fdb927' }}>5월 시카고 컴바인</strong>과{' '}
-                    <strong style={{ color: '#38bdf8' }}>비공개 워크아웃(최대 {activeScouting.workoutsMax}명)</strong>으로 최종 빅보드를 완성하세요.
-                  </>
-                )}
-              </div>
+            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+              {seasonFinished ? (
+                <>
+                  <strong style={{ color: '#4ade80' }}>시즌이 종료되었습니다!</strong> 마지막 비공개 워크아웃과 빅보드 순번을 점검한 뒤 상단{' '}
+                  <strong>[{draftYear} 드래프트 로터리 추첨 시작]</strong>을 눌러 1·2라운드(60픽) 드래프트에 돌입하세요.
+                </>
+              ) : (
+                <>
+                  유망주의 <strong style={{ color: 'var(--text-primary)' }}>OVR·POT 숫자는 드래프트 전까지 비공개</strong>입니다. 구단 전담 스카우트 3명을 현장에 파견해 숨은 스틸·버스트를 판별하고,{' '}
+                  <strong style={{ color: '#fdb927' }}>5월 시카고 컴바인</strong>과{' '}
+                  <strong style={{ color: '#38bdf8' }}>비공개 워크아웃(최대 {activeScouting.workoutsMax}명)</strong>으로 최종 빅보드를 완성하세요.
+                </>
+              )}
             </div>
-          ) : offseason.stage === 'draft' ? (
+          ) : offseason.stage === 'draft' && activeSlot ? (
             <div
               style={{
                 padding: 14,
                 borderRadius: 'var(--radius-md)',
                 background: isUserOnClock ? 'rgba(232, 23, 75, 0.14)' : 'var(--bg-elevated)',
                 border: `1px solid ${isUserOnClock ? 'rgba(232, 23, 75, 0.48)' : 'var(--border-subtle)'}`,
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 10,
+                }}
+              >
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                    <span className={`badge ${isUserOnClock ? 'badge-red' : 'badge-sky'}`}>
+                      ON THE CLOCK · {activeSlot.round}R #{activeSlot.pickNumber}
+                    </span>
+                    <span className="badge badge-muted font-mono">
+                      픽 가치 {getDraftSlotTradeValue(activeSlot.pickNumber)}
+                    </span>
+                    {activeSlot.viaNote && (
+                      <span className="badge badge-amber">{activeSlot.viaNote}</span>
+                    )}
+                    {offseason.draftTradesCount > 0 && (
+                      <span className="badge badge-green">당일 트레이드 {offseason.draftTradesCount}건</span>
+                    )}
+                  </div>
+                  <div className="font-display" style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>
+                    {teamMap.get(activeSlot.ownerTeamId)?.name} 지명 차례
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
+                  <div style={{ fontSize: 12.5, color: isUserOnClock ? '#fdb927' : 'var(--text-secondary)' }}>
+                    {isUserOnClock
+                      ? activeSlot.round === 1
+                        ? '아래 빅보드에서 유망주를 바로 지명하거나 트레이드 다운을 협상하세요!'
+                        : '2라운드 지명 시 [표준 2R 계약] 또는 [투웨이 계약]을 직접 선택할 수 있습니다!'
+                      : '아래 60픽 순번 스트립에서 원하는 타 구단 픽을 클릭해 트레이드 업을 제안할 수 있습니다.'}
+                  </div>
+                  {isUserOnClock && (
+                    <button
+                      id="btn-trade-down-manual"
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ borderColor: 'rgba(56, 189, 248, 0.5)', color: '#bae6fd' }}
+                      onClick={() => openTradeDownModal(activeSlot.pickNumber)}
+                    >
+                      <ArrowLeftRight size={13} />
+                      다른 구단에 #{activeSlot.pickNumber} 트레이드 다운 제안
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Incoming AI Trade-Down Offers when User is On The Clock */}
+              {isUserOnClock && offseason.activeTradeOffers.length > 0 && (
+                <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, color: '#38bdf8' }}>
+                    <Mail size={14} />
+                    AI 구단 트레이드 다운 오퍼 도착! ({offseason.activeTradeOffers.length}건 · 내 #{activeSlot.pickNumber} 픽 매수 제안)
+                  </div>
+                  <div className="trade-down-offer-grid">
+                    {offseason.activeTradeOffers.map((off) => {
+                      const propTeam = teamMap.get(off.proposingTeamId);
+                      const offeredChips = [
+                        `${off.targetPickOffered <= 30 ? '1R' : '2R'} #${off.targetPickOffered}`,
+                        ...off.extraPickNumbers.map((n) => `${n <= 30 ? '1R' : '2R'} #${n}`),
+                        ...off.extraFuturePicks.map((fp) => `${fp.year} ${fp.round}`),
+                      ];
+                      return (
+                        <div key={off.id} className="trade-down-offer-card">
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <span
+                                className="team-monogram"
+                                style={{
+                                  width: 26,
+                                  height: 22,
+                                  fontSize: 10,
+                                  background: propTeam?.colors.primary ?? '#334155',
+                                }}
+                              >
+                                {off.proposingTeamAbbr}
+                              </span>
+                              <strong style={{ fontSize: 12.5 }}>{off.proposingGmName} GM</strong>
+                            </div>
+                            <span className="badge badge-green font-mono">
+                              가치 {Math.round(off.valueRatio * 100)}%
+                            </span>
+                          </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                            {offeredChips.map((chip, idx) => (
+                              <span key={idx} className="badge badge-amber font-mono" style={{ fontSize: 10.5 }}>
+                                + {chip}
+                              </span>
+                            ))}
+                          </div>
+                          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                            {off.pitch}
+                          </div>
+                          <div style={{ display: 'flex', gap: 6, marginTop: 'auto' }}>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-primary"
+                              style={{ flex: 1, justifyContent: 'center' }}
+                              onClick={() => acceptDraftTradeDownOffer(off.id)}
+                            >
+                              즉시 수락
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              style={{ flex: 1, justifyContent: 'center' }}
+                              onClick={() => openTradeDownModal(activeSlot.pickNumber, off)}
+                            >
+                              역제안 수정
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : offseason.stage === 'udfa_tw' ? (
+            <div
+              style={{
+                padding: 13,
+                borderRadius: 'var(--radius-md)',
+                background: 'rgba(74, 222, 128, 0.1)',
+                border: '1px solid rgba(74, 222, 128, 0.38)',
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
@@ -289,24 +616,102 @@ export function OffseasonTab() {
                 gap: 10,
               }}
             >
-              <div>
-                <span className={`badge ${isUserOnClock ? 'badge-red' : 'badge-sky'}`}>
-                  ON THE CLOCK · 1R #{offseason.currentPickIdx + 1}
-                </span>
-                <div className="font-display" style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>
-                  {teamMap.get(currentTeamId ?? '')?.name} 지명 차례
+              <div style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 13 }}>
+                <UserPlus size={18} color="#4ade80" />
+                <div>
+                  <strong style={{ color: '#86efac' }}>
+                    {offseason.draftYear} NBA 1·2라운드 드래프트(60픽) 완료 — 언드래프트(UDFA) 투웨이 신인 영입 단계
+                  </strong>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                    미지명 유망주 {offseason.availableProspects.length}명 중 원하는 선수를 투웨이 계약({formatMoney(cba.twoWaySalary)}, 캡 미산입 · 현재 구단 투웨이 {userTwoWayPlayers.length}/3)으로 영입할 수 있습니다.
+                  </div>
                 </div>
               </div>
-              <div style={{ fontSize: 13, color: isUserOnClock ? '#fdb927' : 'var(--text-secondary)' }}>
-                {isUserOnClock
-                  ? '내 구단 빅보드와 스카우팅 리포트를 확인하고 지명할 유망주의 [지명] 버튼을 클릭하세요!'
-                  : 'AI 구단 차례입니다. [내 픽까지 진행]으로 내 지명 순번까지 이동할 수 있습니다.'}
-              </div>
+              <span className="badge badge-green font-mono">
+                UDFA 영입 완료 {offseason.udfaSignedIds.length}명
+              </span>
             </div>
           ) : (
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#4ade80', fontWeight: 600, fontSize: 13 }}>
               <Sparkles size={16} />
-              {offseason.draftYear} NBA 1라운드 드래프트(30픽) 완료! 지명된 신인의 실링은 NBA 데뷔 후 1~3년차에 걸쳐 점진적으로 윤곽이 드러납니다.
+              {offseason.draftYear} NBA 드래프트(60픽) 및 언드래프트 신인 영입이 완료되었습니다! 상단 버튼으로 다음 시즌을 개막하세요.
+            </div>
+          )}
+
+          {/* 60-Pick Interactive Draft Order Ticker Strip */}
+          {offseason && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${stripRound === 1 ? 'btn-primary' : ''}`}
+                    onClick={() => setStripRound(1)}
+                  >
+                    1라운드 (#1~#30)
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${stripRound === 2 ? 'btn-primary' : ''}`}
+                    onClick={() => setStripRound(2)}
+                  >
+                    2라운드 (#31~#60)
+                  </button>
+                </div>
+                <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  {offseason.stage === 'draft'
+                    ? '다가오는 타 구단 픽 클릭 → 즉시 트레이드 업 협상 · 내 픽 클릭 → 트레이드 다운 협상'
+                    : '전체 60픽 지명 순번 및 실제 보호·스왑 반영 내역'}
+                </span>
+              </div>
+
+              <div className="draft-order-strip">
+                {stripSlots.map((sl) => {
+                  const isDone = sl.pickNumber <= offseason.currentPickIdx;
+                  const isCurrent = offseason.stage === 'draft' && sl.pickNumber === offseason.currentPickIdx + 1;
+                  const isMine = sl.ownerTeamId === userTeamId;
+                  const canTrade = offseason.stage === 'draft' && !isDone;
+                  const ownerTeam = teamMap.get(sl.ownerTeamId);
+                  const sel = offseason.selections.find((x) => x.pickNumber === sl.pickNumber);
+
+                  return (
+                    <button
+                      key={sl.pickNumber}
+                      type="button"
+                      disabled={!canTrade}
+                      className={`draft-pick-chip ${isDone ? 'done' : ''} ${isCurrent ? 'on-clock' : ''} ${isMine ? 'user-owned' : ''} ${canTrade ? 'clickable' : ''}`}
+                      onClick={() => {
+                        if (!canTrade) return;
+                        if (isMine) openTradeDownModal(sl.pickNumber);
+                        else openTradeUpForSlot(sl.pickNumber, sl.ownerTeamId);
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                        <span className="font-mono" style={{ fontSize: 11, fontWeight: 800, color: isCurrent ? '#fb7185' : isMine ? '#fdb927' : 'var(--text-secondary)' }}>
+                          #{sl.pickNumber}
+                        </span>
+                        <span
+                          className="team-monogram"
+                          style={{
+                            width: 26,
+                            height: 18,
+                            fontSize: 9.5,
+                            background: ownerTeam?.colors.primary ?? '#334155',
+                          }}
+                        >
+                          {sl.ownerTeamId}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 115 }}>
+                        {sel ? sel.prospect.name : isCurrent ? 'ON CLOCK' : isMine ? '내 보유 픽' : `가치 ${getDraftSlotTradeValue(sl.pickNumber)}`}
+                      </div>
+                      <div style={{ fontSize: 9.5, color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 115 }}>
+                        {sl.viaNote ?? (sl.originalTeamId !== sl.ownerTeamId ? `from ${sl.originalTeamId}` : '자체 픽')}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>
@@ -350,7 +755,6 @@ export function OffseasonTab() {
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                     <button
                       type="button"
-                      className="btn-link"
                       style={{
                         background: 'none',
                         border: 'none',
@@ -453,7 +857,8 @@ export function OffseasonTab() {
                 className={`trade-subtab-btn ${effectiveBoardMode === 'consensus' ? 'active' : ''}`}
                 onClick={() => setBoardMode('consensus')}
               >
-                컨센서스 모의 드래프트 ({(offseason ? offseason.availableProspects : upcomingDraftClass).length})
+                {isUdfaStage ? '언드래프트 유망주 풀 (UDFA)' : '컨센서스 모의 드래프트'} (
+                {(offseason ? offseason.availableProspects : upcomingDraftClass).length})
               </button>
               <button
                 id="btn-board-bigboard"
@@ -471,7 +876,7 @@ export function OffseasonTab() {
                   className={`trade-subtab-btn ${effectiveBoardMode === 'results' ? 'active' : ''}`}
                   onClick={() => setBoardMode('results')}
                 >
-                  1R 지명 결과 ({offseason.selections.length}/30)
+                  지명 결과 ({offseason.selections.length}/60)
                 </button>
               )}
             </div>
@@ -481,74 +886,111 @@ export function OffseasonTab() {
           </div>
 
           {effectiveBoardMode === 'results' && offseason ? (
-            <div className="table-wrap" style={{ maxHeight: 620, overflowY: 'auto' }}>
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>픽</th>
-                    <th>지명 구단</th>
-                    <th>지명 선수 (클릭 시 프로필)</th>
-                    <th>포지션</th>
-                    <th>루키 스케일 연봉</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {offseason.selections.length === 0 ? (
+            <>
+              <div className="scouting-filter-bar">
+                <button
+                  type="button"
+                  className={`btn btn-sm ${resultsRoundFilter === 'all' ? 'btn-primary' : ''}`}
+                  onClick={() => setResultsRoundFilter('all')}
+                >
+                  전체 ({offseason.selections.length}/60)
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${resultsRoundFilter === '1' ? 'btn-primary' : ''}`}
+                  onClick={() => setResultsRoundFilter('1')}
+                >
+                  1라운드 ({offseason.selections.filter((s) => s.round === 1).length}/30)
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${resultsRoundFilter === '2' ? 'btn-primary' : ''}`}
+                  onClick={() => setResultsRoundFilter('2')}
+                >
+                  2라운드 ({offseason.selections.filter((s) => s.round === 2).length}/30)
+                </button>
+              </div>
+              <div className="table-wrap" style={{ maxHeight: 590, overflowY: 'auto' }}>
+                <table className="data-table">
+                  <thead>
                     <tr>
-                      <td colSpan={5} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>
-                        아직 지명이 시작되지 않았습니다.
-                      </td>
+                      <th>픽</th>
+                      <th>지명 구단</th>
+                      <th>지명 선수 (클릭 시 프로필)</th>
+                      <th>계약</th>
+                      <th>연봉</th>
                     </tr>
-                  ) : (
-                    offseason.selections.map((sel) => {
-                      const t = teamMap.get(sel.teamId);
-                      return (
-                        <tr key={sel.pickNumber} className={sel.teamId === userTeamId ? 'row-selected' : ''}>
-                          <td className="font-mono" style={{ fontWeight: 700 }}>
-                            1R #{sel.pickNumber}
-                          </td>
-                          <td>
-                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                              <span
-                                className="team-monogram"
-                                style={{ width: 26, height: 22, fontSize: 10, background: t?.colors.primary ?? '#334155' }}
+                  </thead>
+                  <tbody>
+                    {filteredSelections.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>
+                          아직 지명 내역이 없습니다.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredSelections.map((sel) => {
+                        const t = teamMap.get(sel.teamId);
+                        const cBadge = contractBadgeInfo(sel.contractType);
+                        return (
+                          <tr key={sel.pickNumber} className={sel.teamId === userTeamId ? 'row-selected' : ''}>
+                            <td className="font-mono" style={{ fontWeight: 700 }}>
+                              {sel.round}R #{sel.pickNumber}
+                            </td>
+                            <td>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                <span
+                                  className="team-monogram"
+                                  style={{ width: 26, height: 22, fontSize: 10, background: t?.colors.primary ?? '#334155' }}
+                                >
+                                  {sel.teamId}
+                                </span>
+                                <span style={{ fontSize: 12 }}>
+                                  {t?.abbr ?? sel.teamId}
+                                  {sel.originalTeamId !== sel.teamId && (
+                                    <span style={{ fontSize: 10, color: 'var(--text-muted)', marginLeft: 4 }}>
+                                      (via {sel.originalTeamId})
+                                    </span>
+                                  )}
+                                </span>
+                              </div>
+                            </td>
+                            <td>
+                              <button
+                                type="button"
+                                style={{
+                                  background: 'none',
+                                  border: 'none',
+                                  padding: 0,
+                                  color: '#38bdf8',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                  textAlign: 'left',
+                                }}
+                                onClick={() => handleOpenDraftedRookieProfile(sel.teamId, sel.pickNumber, offseason.draftYear)}
                               >
-                                {sel.teamId}
+                                {sel.prospect.name}
+                              </button>
+                              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                                {sel.prospect.pos} · {sel.prospect.origin}
+                              </div>
+                            </td>
+                            <td>
+                              <span className={`badge ${cBadge.className}`} style={{ fontSize: 10 }}>
+                                {cBadge.label}
                               </span>
-                              <span style={{ fontSize: 12 }}>{t?.name ?? sel.teamId}</span>
-                            </div>
-                          </td>
-                          <td>
-                            <button
-                              type="button"
-                              style={{
-                                background: 'none',
-                                border: 'none',
-                                padding: 0,
-                                color: '#38bdf8',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                                textAlign: 'left',
-                              }}
-                              onClick={() => handleOpenDraftedRookieProfile(sel.teamId, sel.pickNumber, offseason.draftYear)}
-                            >
-                              {sel.prospect.name}
-                            </button>
-                            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{sel.prospect.origin}</div>
-                          </td>
-                          <td>
-                            <span className="badge badge-muted">{sel.prospect.pos}</span>
-                          </td>
-                          <td className="font-mono" style={{ fontSize: 12 }}>
-                            {formatMoney(sel.salary)}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+                            </td>
+                            <td className="font-mono" style={{ fontSize: 12 }}>
+                              {formatMoney(sel.salary)}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </>
           ) : (
             <>
               {/* Filters */}
@@ -615,13 +1057,16 @@ export function OffseasonTab() {
                       <th>AGE</th>
                       <th>신뢰도</th>
                       <th>스카우팅 추정 평가</th>
-                      {isUserOnClock && <th>지명</th>}
+                      {(isUserOnClock || isUdfaStage) && <th>{isUdfaStage ? '투웨이' : '지명'}</th>}
                     </tr>
                   </thead>
                   <tbody>
                     {filteredProspects.length === 0 ? (
                       <tr>
-                        <td colSpan={isUserOnClock ? 8 : 7} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 32 }}>
+                        <td
+                          colSpan={isUserOnClock || isUdfaStage ? 8 : 7}
+                          style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 32 }}
+                        >
                           {effectiveBoardMode === 'bigboard'
                             ? '내 구단 빅보드에 등록된 유망주가 없습니다. 좌측 ★ 아이콘을 눌러 타깃 유망주를 추가하세요!'
                             : '조건에 맞는 유망주가 없습니다.'}
@@ -635,6 +1080,7 @@ export function OffseasonTab() {
                         const isStarred = activeScouting.bigBoardIds.includes(pr.id);
                         const isSelected = selectedProspect?.id === pr.id;
                         const draftedInfo = draftedSelectionMap.get(pr.id) ?? null;
+                        const isUdfaSigned = udfaSignedSet.has(pr.id);
                         const bigBoardIdx = activeScouting.bigBoardIds.indexOf(pr.id);
                         const hasDetailed = rep?.stage === 'scouted' || rep?.stage === 'workout';
 
@@ -701,7 +1147,12 @@ export function OffseasonTab() {
                                 </span>
                                 {draftedInfo && (
                                   <span className="badge badge-red" style={{ fontSize: 9.5 }}>
-                                    1R #{draftedInfo.pickNumber} {draftedInfo.teamId} 지명
+                                    {draftedInfo.round}R #{draftedInfo.pickNumber} {draftedInfo.teamId} 지명
+                                  </span>
+                                )}
+                                {isUdfaSigned && (
+                                  <span className="badge badge-green" style={{ fontSize: 9.5 }}>
+                                    UDFA 영입 완료
                                   </span>
                                 )}
                               </div>
@@ -740,17 +1191,26 @@ export function OffseasonTab() {
                                 </div>
                               )}
                             </td>
-                            {isUserOnClock && (
+                            {(isUserOnClock || isUdfaStage) && (
                               <td onClick={(e) => e.stopPropagation()}>
-                                {draftedInfo ? (
-                                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>지명됨</span>
-                                ) : (
+                                {draftedInfo || isUdfaSigned ? (
+                                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>완료</span>
+                                ) : isUserOnClock ? (
                                   <button
                                     id={`btn-draft-${pr.id}`}
                                     className="btn btn-sm btn-primary"
-                                    onClick={() => draftProspectForUser(pr.id)}
+                                    onClick={() => handleRequestDraftProspect(pr)}
                                   >
                                     지명
+                                  </button>
+                                ) : (
+                                  <button
+                                    id={`btn-udfa-${pr.id}`}
+                                    className="btn btn-sm"
+                                    style={{ borderColor: 'rgba(74, 222, 128, 0.45)', color: '#86efac' }}
+                                    onClick={() => handleRequestUdfaTwoWay(pr)}
+                                  >
+                                    투웨이 영입
                                   </button>
                                 )}
                               </td>
@@ -812,17 +1272,16 @@ export function OffseasonTab() {
                 <span className="badge badge-muted">아키타입: {selectedProspect.archetype}</span>
                 {selectedDrafted && (
                   <span className="badge badge-red">
-                    1R #{selectedDrafted.pickNumber} {selectedDrafted.teamId} 지명 완료
+                    {selectedDrafted.round}R #{selectedDrafted.pickNumber} {selectedDrafted.teamId} 지명 완료
                   </span>
                 )}
               </div>
             </div>
 
             <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {/* Section A: Scouting Report (Fog of War -> Field Report -> Workout Refined) */}
+              {/* Section A: Scouting Report (NO raw OVR/POT numbers) */}
               {selectedReport?.stage === 'scouted' || selectedReport?.stage === 'workout' ? (
                 <>
-                  {/* Steal / Bust / Consensus Callout */}
                   {selectedReport.riskNote && (
                     <div
                       style={{
@@ -855,7 +1314,6 @@ export function OffseasonTab() {
                     </div>
                   )}
 
-                  {/* Qualitative Estimates (NO numeric OVR/POT) */}
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
                     <div className="combine-metric-item">
                       <div className="combine-metric-label">예상 NBA 역할</div>
@@ -885,7 +1343,6 @@ export function OffseasonTab() {
                     </div>
                   </div>
 
-                  {/* 6-Area Qualitative Skill Grades (S/A/B/C/D) */}
                   {selectedReport.grades && (
                     <div>
                       <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 7 }}>
@@ -906,7 +1363,6 @@ export function OffseasonTab() {
                     </div>
                   )}
 
-                  {/* Strengths & Weaknesses */}
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                     <div
                       style={{
@@ -992,7 +1448,7 @@ export function OffseasonTab() {
                 </div>
               )}
 
-              {/* Section B: Chicago Draft Combine Official Measurables */}
+              {/* Section B: Chicago Combine Measurables */}
               <div
                 style={{
                   background: 'var(--bg-elevated)',
@@ -1144,9 +1600,9 @@ export function OffseasonTab() {
                 )}
               </div>
 
-              {/* Section D: Action Buttons (Dispatch Scout / Invite Workout / Draft) */}
+              {/* Section D: Action Buttons */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {selectedReport?.stage === 'media' && !selectedDrafted && (
+                {selectedReport?.stage === 'media' && !selectedDrafted && !selectedIsUdfaSigned && (
                   selectedTracking ? (
                     <div
                       style={{
@@ -1204,10 +1660,10 @@ export function OffseasonTab() {
                   )
                 )}
 
-                {/* Private Workout Button */}
                 {selectedReport?.workoutStatus !== 'completed' &&
                   selectedReport?.workoutStatus !== 'declined' &&
-                  !selectedDrafted && (
+                  !selectedDrafted &&
+                  !selectedIsUdfaSigned && (
                     <button
                       id="btn-invite-workout"
                       type="button"
@@ -1229,17 +1685,29 @@ export function OffseasonTab() {
                     </button>
                   )}
 
-                {/* On-The-Clock Draft Button */}
-                {isUserOnClock && !selectedDrafted && offseason && (
+                {isUserOnClock && !selectedDrafted && activeSlot && (
                   <button
                     id="btn-dossier-draft"
                     type="button"
                     className="btn btn-primary"
                     style={{ justifyContent: 'center', padding: '10px 14px', fontSize: 13.5 }}
-                    onClick={() => draftProspectForUser(selectedProspect.id)}
+                    onClick={() => handleRequestDraftProspect(selectedProspect)}
                   >
                     <GraduationCap size={16} />
-                    1R #{offseason.currentPickIdx + 1} 픽으로 {selectedProspect.name} 공식 지명!
+                    {activeSlot.round}R #{activeSlot.pickNumber} 픽으로 {selectedProspect.name} 공식 지명!
+                  </button>
+                )}
+
+                {isUdfaStage && !selectedDrafted && !selectedIsUdfaSigned && (
+                  <button
+                    id="btn-dossier-udfa"
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ justifyContent: 'center', padding: '10px 14px', fontSize: 13.5 }}
+                    onClick={() => handleRequestUdfaTwoWay(selectedProspect)}
+                  >
+                    <UserPlus size={16} />
+                    {selectedProspect.name} 투웨이 계약(UDFA) 영입 ({userTwoWayPlayers.length}/3)
                   </button>
                 )}
               </div>
@@ -1248,11 +1716,11 @@ export function OffseasonTab() {
         )}
       </div>
 
-      {/* Live 1st Round Selections Strip when Draft is Active & User is Browsing Board */}
+      {/* Live Selections Strip when Draft is Active & User is Browsing Board */}
       {offseason && offseason.selections.length > 0 && effectiveBoardMode !== 'results' && (
         <div className="panel">
           <div className="panel-header">
-            <h3 className="panel-title">실시간 1라운드 지명 결과 ({offseason.selections.length} / 30)</h3>
+            <h3 className="panel-title">실시간 드래프트 지명 현황 ({offseason.selections.length} / 60)</h3>
             <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
               지명된 신인 클릭 시 다년차 실링 프로파일 확인
             </span>
@@ -1264,16 +1732,19 @@ export function OffseasonTab() {
                   <th>픽</th>
                   <th>팀</th>
                   <th>지명 선수</th>
-                  <th>포지션</th>
+                  <th>계약 형태</th>
                   <th>연봉</th>
                 </tr>
               </thead>
               <tbody>
                 {[...offseason.selections].reverse().map((sel) => {
                   const t = teamMap.get(sel.teamId);
+                  const cBadge = contractBadgeInfo(sel.contractType);
                   return (
                     <tr key={sel.pickNumber} className={sel.teamId === userTeamId ? 'row-selected' : ''}>
-                      <td className="font-mono">#{sel.pickNumber}</td>
+                      <td className="font-mono">
+                        {sel.round}R #{sel.pickNumber}
+                      </td>
                       <td>
                         <span
                           className="team-monogram"
@@ -1296,10 +1767,13 @@ export function OffseasonTab() {
                           onClick={() => handleOpenDraftedRookieProfile(sel.teamId, sel.pickNumber, offseason.draftYear)}
                         >
                           {sel.prospect.name}
-                        </button>
+                        </button>{' '}
+                        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>({sel.prospect.pos})</span>
                       </td>
                       <td>
-                        <span className="badge badge-muted">{sel.prospect.pos}</span>
+                        <span className={`badge ${cBadge.className}`} style={{ fontSize: 10 }}>
+                          {cBadge.label}
+                        </span>
                       </td>
                       <td className="font-mono" style={{ fontSize: 12 }}>
                         {formatMoney(sel.salary)}
@@ -1309,6 +1783,139 @@ export function OffseasonTab() {
                 })}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Draft-Day Pick Trade Up / Trade Down Modal */}
+      {tradeModalCfg && (
+        <DraftTradeModal
+          key={tradeModalCfg.key}
+          initialPartnerTeamId={tradeModalCfg.partnerTeamId}
+          initialUserGivePickNumbers={tradeModalCfg.userGivePickNumbers}
+          initialPartnerGivePickNumbers={tradeModalCfg.partnerGivePickNumbers}
+          initialPartnerFuturePicks={tradeModalCfg.partnerFuturePicks}
+          counterOfferContext={tradeModalCfg.counterOfferContext}
+          onClose={() => setTradeModalCfg(null)}
+        />
+      )}
+
+      {/* Round 2 Contract Selection / Two-Way Slot Replacement Modal */}
+      {pendingDialog && (
+        <div className="modal-backdrop modal-backdrop-mid" onClick={() => setPendingDialog(null)}>
+          <div className="modal-card" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
+            <div className="panel-header">
+              <h3 className="panel-title">
+                {pendingDialog.mode === 'round2_draft'
+                  ? `2라운드 #${pendingDialog.pickNumber} 지명 계약 선택 — ${pendingDialog.prospect.name}`
+                  : `UDFA 투웨이 교체 방출 선택 — ${pendingDialog.prospect.name}`}
+              </h3>
+              <button type="button" className="btn btn-sm" onClick={() => setPendingDialog(null)}>
+                <X size={14} />
+              </button>
+            </div>
+            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {pendingDialog.mode === 'round2_draft' && (
+                <div className="contract-choice-grid">
+                  <button
+                    type="button"
+                    className={`contract-choice-card ${chosenContract === 'second_round_std' ? 'active' : ''}`}
+                    onClick={() => setChosenContract('second_round_std')}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong style={{ fontSize: 13 }}>표준 2R 신인 계약</strong>
+                      <span className="badge badge-sky">2R Exception</span>
+                    </div>
+                    <div className="font-mono" style={{ fontSize: 12.5, color: '#38bdf8', fontWeight: 700 }}>
+                      3년 · {formatMoney(getSecondRoundSalary(pendingDialog.pickNumber, cba))}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                      표준 로스터 편입 (현재 {userStdPlayers.length}/15명). 15명 만석 시 최저 OVR 표준 선수 1명 자동 정리.
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`contract-choice-card ${chosenContract === 'two_way' ? 'active' : ''}`}
+                    onClick={() => setChosenContract('two_way')}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong style={{ fontSize: 13 }}>투웨이(Two-Way) 계약</strong>
+                      <span className="badge badge-green">캡 미산입</span>
+                    </div>
+                    <div className="font-mono" style={{ fontSize: 12.5, color: '#4ade80', fontWeight: 700 }}>
+                      2년 · {formatMoney(cba.twoWaySalary)}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                      샐러리캡·사치세 불산입, G리그 병행 육성 (현재 투웨이 {userTwoWayPlayers.length}/3명).
+                    </div>
+                  </button>
+                </div>
+              )}
+
+              {(chosenContract === 'two_way' || pendingDialog.mode === 'udfa_tw') && userTwoWayPlayers.length >= 3 && (
+                <div
+                  style={{
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid rgba(253, 185, 39, 0.4)',
+                    borderRadius: 'var(--radius-sm)',
+                    padding: 12,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ fontSize: 12, fontWeight: 700, color: '#fde68a' }}>
+                    구단 투웨이 슬롯(3/3)이 만석입니다. 방출 교체할 기존 투웨이 선수 1명을 선택하세요:
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {userTwoWayPlayers.map((twp) => (
+                      <label
+                        key={twp.id}
+                        className={`draft-asset-row ${chosenWaiveTwId === twp.id ? 'selected' : ''}`}
+                      >
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <input
+                            type="radio"
+                            name="waive-tw"
+                            checked={chosenWaiveTwId === twp.id}
+                            onChange={() => setChosenWaiveTwId(twp.id)}
+                          />
+                          <strong>{twp.name}</strong>
+                          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            {twp.pos} · {twp.age}세
+                          </span>
+                        </span>
+                        <span className="badge badge-muted font-mono">OVR {twp.ovr}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button type="button" className="btn" onClick={() => setPendingDialog(null)}>
+                  취소
+                </button>
+                <button
+                  id="btn-confirm-contract-choice"
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={
+                    (chosenContract === 'two_way' || pendingDialog.mode === 'udfa_tw') &&
+                    userTwoWayPlayers.length >= 3 &&
+                    !chosenWaiveTwId
+                  }
+                  onClick={handleConfirmContractDialog}
+                >
+                  {pendingDialog.mode === 'round2_draft'
+                    ? chosenContract === 'two_way'
+                      ? `투웨이 계약으로 2R #${pendingDialog.pickNumber} 지명 확정`
+                      : `표준 2R 계약으로 #${pendingDialog.pickNumber} 지명 확정`
+                    : `${pendingDialog.prospect.name} 투웨이 영입 확정`}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
