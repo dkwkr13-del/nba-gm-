@@ -35,11 +35,12 @@ function msgLinks(m, names) {
   if (m.type === 'trade_prop' && d.t != null) add({ a: 'mlink', k: 'trade', v: m.id, t: `🔁 제안 내용을 트레이드 화면에서 보기 (${ABBR[d.t]})` });
   if (m.type === 'scout_ren') add({ a: 'go', v: 'scout', t: '🔍 스카우트 화면' });
   if (m.type === 'deal_reply' && d.cid && (G.convs || []).some(c => c.id === d.cid)) add({ a: 'tview', v: d.cid, t: '💬 협상 대화 열기' });
+  if (m.type === 'rest') add({ a: 'mlink', k: 'page', v: 'roster', t: '🔋 선수단 → 체력·휴식 관리' });
   if (m.type === 'fa_reply' || (m.type === 'league' && /\[소문\]/.test(m.title || ''))) add({ a: 'mlink', k: 'page', v: 'league:rumor', t: '📰 리그 → 소문·보도' });
   // 2) 본문에 나온 선수(이름이 긴 것부터 겹치지 않게) — 최대 4명
   if (names) { let n = 0; for (const [nm, p] of names) { if (n >= 4) break; if (nm.length >= 4 && txt.includes(nm) && !(d.pid && p.id === d.pid)) { add({ a: 'player', v: p.id, t: '👤 ' + nm }); n++; } } }
   // 3) 본문에 나온 구단 → 그 팀과 트레이드(최대 2팀)
-  let tn = 0; for (let t = 0; t < 30 && tn < 2; t++) if (t !== me() && txt.includes(teamName(t)) && !(m.type === 'trade_prop' && d.t === t)) { add({ a: 'mlink', k: 'tteam', v: t, t: `🔁 ${ABBR[t]}와 트레이드` }); tn++; }
+  let tn = 0; for (let t = 0; t < 30 && tn < 2; t++) if (t !== me() && m.type !== 'rest' && txt.includes(teamName(t)) && !(m.type === 'trade_prop' && d.t === t)) { add({ a: 'mlink', k: 'tteam', v: t, t: `🔁 ${ABBR[t]}와 트레이드` }); tn++; }
   // 4) 주제 → 화면
   for (const [re, p, s, nm] of MSG_PAGES) if (re.test(m.title || '')) { if (!(p === 'trade' && L.some(x => x.k === 'trade' || x.k === 'tteam'))) add({ a: 'mlink', k: 'page', v: p + (s ? ':' + s : ''), t: '→ ' + nm }); break; }
   if (!L.some(x => x.k === 'page' || x.a === 'go')) { const c = msgCat(m, names), pg = { owner: ['owner', '구단주·목표 화면'], scout: ['scout', '스카우트 화면'], ops: ['ops', '경기 운영 화면'], deal: ['trade', '트레이드 화면'] }[c]; if (pg) add({ a: 'mlink', k: 'page', v: pg[0], t: '→ ' + pg[1] }); }

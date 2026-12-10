@@ -14,7 +14,7 @@ const { chromium } = require('playwright'); const path = require('path');
     { fresh(); const hs = [...Array(30).keys()].map(hsOf); UI.started = true; go('staff', 'crew'); const txt = document.querySelector('.main').textContent;
       ok('C1', hs.every(v => v >= 0 && v <= 100) && /입지/.test(txt) && txt.includes(hsWords(hsOf(u))) && !txt.includes('핫시트') && !new RegExp('입지[^\\d]{0,12}' + hsOf(u) + '\\b').test(txt), `핫시트 ${hs.slice(0, 5).join(',')}… · 화면 "${hsWords(hsOf(u))}"`); }
     // C2 10경기 부진 +12(우승 집착형 구단주 +10), 5연패 +10은 한 번만(경기 없는 날 중복 없음), 주 난수 미사용
-    { fresh(); const S = G.S, t = (u + 3) % 30; S.hsW = S.hsW || {}; const h0 = hsOf(t); S.hsW[t] = [S.rec[t][0], S.rec[t][1]]; S.rec[t][0] += 2; S.rec[t][1] += 8; S.day = 30; const s0 = RNG.s; coachDay(S); const h1 = hsOf(t);
+    { fresh(); const S = G.S, t = (u + 3) % 30; S.streak[t] = 0; if (S.hsSk) delete S.hsSk[t]; S.hsW = S.hsW || {};   /* 시작 시점의 실제 연패 상태와 무관하게 */ const h0 = hsOf(t); S.hsW[t] = [S.rec[t][0], S.rec[t][1]]; S.rec[t][0] += 2; S.rec[t][1] += 8; S.day = 30; const s0 = RNG.s; coachDay(S); const h1 = hsOf(t);
       S.streak[t] = -5; S.day = 31; coachDay(S); const h2 = hsOf(t); S.day = 32; coachDay(S); const h3 = hsOf(t);
       ok('C2', h1 - h0 === (ownArchT(t) === 'win' ? 22 : 12) && h2 - h1 === 10 && h3 === h2 && RNG.s === s0, `${ABBR[t]} ${h0}→부진 ${h1}→5연패 ${h2}→다음 날 ${h3} · 주 난수 그대로 ${RNG.s === s0}`); }
     // C3 AI 시즌 중 경질: 100 → 즉시, 대행 체제 → 7일 뒤 후보 시장에서 선임, 경질 감독은 평판 하락·후보 시장으로

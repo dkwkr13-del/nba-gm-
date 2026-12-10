@@ -319,8 +319,8 @@ function newSeason() {
   for (let t = 0; t < 30; t++) { S.rec[t] = [0, 0]; S.streak[t] = 0; }
   const st = []; for (let t = 0; t < 30; t++) st.push(strength(S, t)); S.mu = st.reduce((a, b) => a + b, 0) / 30; S.sd = Math.sqrt(st.reduce((a, b) => a + (b - S.mu) ** 2, 0) / 30) || 1; return S;
 }
-const activeOf = (S, t) => { const A = G.teams[t].filter(p => !S.inj[p.id]); return typeof twActive === 'function' ? A.concat(twActive(S, t, A.length)) : A; };   // 투웨이: 정규시즌 콜업분 포함
-function strength(S, t) { const M = S.poOn && typeof poGMPG === 'function' ? poGMPG(t) : P.GMPG, act = promoteTargets(activeOf(S, t).sort((a, b) => b.ovr - a.ovr), t, M); const pen = typeof stfPen === 'function' ? stfPen : () => 0; return (A10 => { const Mm = S.poOn && typeof poMins === 'function' ? poMins(S, t, A10) : M, fp = S.poOn && typeof fatPen === 'function' ? fatPen : () => 0; return A10.reduce((a, p, i) => a + (p.ovr - 70 - pen(S, p) - fp(S, p)) * (Mm[i] || 0), 0); })(act.slice(0, 10)) / 240 + (typeof stfTeamAdj === 'function' ? stfTeamAdj(t) : 0); }
+const activeOf = (S, t) => { const A = G.teams[t].filter(p => !S.inj[p.id] && !(S.dnp && !S.poOn && S.dnp[p.id]));   /* 정규시즌 그날 휴식(load.js) 제외 */ return typeof twActive === 'function' ? A.concat(twActive(S, t, A.length)) : A; };   // 투웨이: 정규시즌 콜업분 포함
+function strength(S, t) { const M = S.poOn && typeof poGMPG === 'function' ? poGMPG(t) : P.GMPG, act = promoteTargets(activeOf(S, t).sort((a, b) => b.ovr - a.ovr), t, M); const pen = typeof stfPen === 'function' ? stfPen : () => 0; return (A10 => { const Mm = S.poOn && typeof poMins === 'function' ? poMins(S, t, A10) : M, fp = S.poOn && typeof fatPen === 'function' ? fatPen : S._rl && typeof rlPen === 'function' ? rlPen : () => 0; return A10.reduce((a, p, i) => a + (p.ovr - 70 - pen(S, p) - fp(S, p)) * (Mm[i] || 0), 0); })(act.slice(0, 10)) / 240 + (typeof stfTeamAdj === 'function' ? stfTeamAdj(t) : 0); }
 function say(txt, kind = 'news', extra = {}) { G.news.push(Object.assign({ d: dateStr(), txt, kind }, extra)); if (G.news.length > 400) G.news.shift(); }
 function boxFor(S, t, pts, ot = 0) {
   const po = !!S.poOn && typeof poGMPG === 'function', M0 = po ? poGMPG(t) : P.GMPG;   // 플레이오프 박스(경기센터): 감독별 7~9인 로테이션·피로에 따른 출전 상한(fatigue.js), 기록은 p.ps[라운드]
@@ -369,22 +369,24 @@ function playDay() {
   const S = G.S; if (S.day >= 82) return false;
   if (typeof stfDay === 'function') stfDay(S);
   for (const id of Object.keys(S.inj)) { S.inj[id].g--; if (S.inj[id].g <= 0) { const p = findPlayer(+id), o = S.inj[id]; if (p && p.est >= 78) say(`${p.name} 부상 복귀`); delete S.inj[id]; if (p && typeof stfReturn === 'function') stfReturn(S, p, o); } }
-  for (const t in G.teams) for (const p of G.teams[t]) { if (S.inj[p.id] || rnd() > .0045 * (typeof facInjRate === 'function' && G.user != null ? facInjRate(+t) : 1) * (typeof stfInjMul === 'function' ? stfInjMul(S, p, +t) : 1) * (typeof tacInjMul === 'function' ? tacInjMul(+t) : 1)) continue; const r = rnd(); let g = r < .6 ? 1 + Math.floor(rnd() * 3) : r < .9 ? 4 + Math.floor(rnd() * 12) : r < .98 ? 16 + Math.floor(rnd() * 30) : 999;
+  if (typeof rlPre === 'function') rlPre(S);   // 정규시즌 피로 회복·그날 휴식(load.js)
+  for (const t in G.teams) for (const p of G.teams[t]) { if (S.inj[p.id] || rnd() > .0045 * (typeof facInjRate === 'function' && G.user != null ? facInjRate(+t) : 1) * (typeof stfInjMul === 'function' ? stfInjMul(S, p, +t) : 1) * (typeof tacInjMul === 'function' ? tacInjMul(+t) : 1) * (typeof rlInjMul === 'function' ? rlInjMul(S, p, +t) : 1)) continue; const r = rnd(); let g = r < .6 ? 1 + Math.floor(rnd() * 3) : r < .9 ? 4 + Math.floor(rnd() * 12) : r < .98 ? 16 + Math.floor(rnd() * 30) : 999;
     if (g !== 999 && typeof facInjLen === 'function' && G.user != null) g = Math.max(1, Math.round(g * facInjLen(+t)));
     if (g !== 999 && typeof stfInjLen === 'function') g = Math.max(1, Math.round(g * stfInjLen(+t)));
     let txt = g === 999 ? '전방십자인대 파열' : g > 15 ? '피로골절' : pick(INJ_TXT); const re = typeof stfReinj === 'function' ? stfReinj(S, p, g) : null; if (re) { g = re.g; txt = '재발 — ' + txt; }
     S.inj[p.id] = { g, txt, g0: g }; if (typeof stfInjRec === 'function') stfInjRec(S, p, +t, g, txt);
     if (+t === G.user) say(`[부상] ${p.name} — ${txt} (${g === 999 ? '시즌 아웃' : '약 ' + g + '경기 결장'})`, 'injury'); else { if (p.est >= 79 || g > 15) say(`${p.name}(${ABBR[t]}) 부상: ${txt} — ${g === 999 ? '시즌 아웃' : g <= 3 ? '단기 결장' : '결장 기간 미정(재검진 예정)'}`); if (typeof rmInjury === 'function') rmInjury(p, +t, g, txt); } }
-  G.lastDay = [];
+  G.lastDay = []; S._rl = 1;
   for (const [h, a] of S.sched[S.day]) {
-    const r = playGame(S, h, a); const w = r.ph > r.pa ? h : a, l = w === h ? a : h; S.rec[w][0]++; S.rec[l][1]++;
+    const r = playGame(S, h, a); if (typeof rlPost === 'function') rlPost(S, h, a, r); const w = r.ph > r.pa ? h : a, l = w === h ? a : h; S.rec[w][0]++; S.rec[l][1]++;
     S.streak[w] = Math.max(0, S.streak[w]) + 1; S.streak[l] = Math.min(0, S.streak[l]) - 1;
     if (S.streak[w] === 10) say(`${ABBR[w]} 10연승!`, 'hot'); if (S.streak[l] === -10) say(`${ABBR[l]} 10연패...`);
     G.lastDay.push({ h, a, ph: r.ph, pa: r.pa });
-    if (h === G.user || a === G.user) { const x = r.x || {}; G.userLog.push({ day: S.day, h, a, ph: r.ph, pa: r.pa, bh: r.bh, ba: r.ba, ot: x.ot || 0, fo: x.fo || null, cl: x.close ? { close: true, flip: x.flip, clo: x.clo } : null, th: x.th, ta: x.ta, q: typeof gcFlow === 'function' ? gcFlow(S, h, a, r.ph, r.pa, x) : null }); if (G.userLog.length > 30) G.userLog.shift(); }
+    if (h === G.user || a === G.user) { const x = r.x || {}; G.userLog.push({ day: S.day, h, a, ph: r.ph, pa: r.pa, bh: r.bh, ba: r.ba, ot: x.ot || 0, fo: x.fo || null, cl: x.close ? { close: true, flip: x.flip, clo: x.clo } : null, th: x.th, ta: x.ta, q: typeof gcFlow === 'function' ? gcFlow(S, h, a, r.ph, r.pa, x) : null, dnp: S.dnp ? { [h]: G.teams[h].filter(p => S.dnp[p.id]).map(p => [p.id, p.name, S.dnp[p.id]]), [a]: G.teams[a].filter(p => S.dnp[p.id]).map(p => [p.id, p.name, S.dnp[p.id]]) } : null, b2b: typeof rlB2B === 'function' ? [rlB2B(S, h, S.day), rlB2B(S, a, S.day)] : null }); if (G.userLog.length > 30) G.userLog.shift(); }
   }
+  delete S._rl;
   if (typeof twDay === 'function') twDay(S);
-  S.day++; if (typeof coachDay === 'function') coachDay(S);
+  S.day++; if (typeof coachDay === 'function') coachDay(S); if (typeof rlAfterDay === 'function') rlAfterDay(S);
   if (S.day === 20 && !S.checked20) { S.checked20 = true; let f = 0; for (const t in G.teams) for (const p of G.teams[t]) { const ss = p.ss; if (!ss || ss.g < 12 || p.lastPpg == null) continue; const pp = ss.pts / ss.g; if (pp - p.lastPpg >= 6 && (p.lastMpg || 0) >= 8 && f < 6) { f++; say(`20경기 점검: ${p.name}(${ABBR[t]}) 평득 ${p.lastPpg.toFixed(1)} → ${pp.toFixed(1)} — 역할 확대로 폭발 중`, 'role'); } }
     refineScout(G.scout, .85); }
   if (S.day === DEADLINE_DAY && !S.deadlineDone) doDeadline();

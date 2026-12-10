@@ -62,7 +62,7 @@ const { chromium } = require('playwright'); const path = require('path');
       ok('R12', a === bb, 'AI 입찰·평가는 소문 원장을 읽지 않음'); }
     // R13 화면: 리그 → 소문·보도 탭, 확인 요청 버튼, 직접 문의 버튼 → 협상실
     { UI.page = 'league'; UI.tab.league = 'rumor'; render(); const tab = !!document.querySelector('[data-a=tab][data-s=rumor]'), rows = document.querySelectorAll('.main table tr').length;
-      const open = G.rumors.find(r => r.st === 'open' && r.rep && r.rep !== 'R6' && findPlayer(r.pid).team === r.s && r.s !== me()); let asked = false, talked = false;
+      const open = G.rumors.find(r => r.kind === 'trade' && r.st === 'open' && r.rep && r.rep !== 'R6' && findPlayer(r.pid) && findPlayer(r.pid).team === r.s && r.s !== me());   /* 경질·부상 소문에는 선수 거래가 없다 */ let asked = false, talked = false;
       if (open) { G.metrics.media = 60; document.querySelector(`[data-a=rmask][data-v="${open.id}"]`).click(); asked = !!open.asked; const bt = document.querySelector(`[data-a=rmtalk][data-v="${open.id}"]`); if (bt) { bt.click(); talked = UI.modal && UI.modal.t === 'talk' && G.convs.some(c => c.topic === 'trade' && c.team === open.s && c.deal.get.includes(open.pid)); } }
       UI.modal = null; ok('R13', tab && rows >= 3 && (!open || (asked && talked)), `탭 ${tab}, 행 ${rows}, 확인 요청 ${asked}, 직접 문의 → 협상실 ${talked}`); }
     return out;

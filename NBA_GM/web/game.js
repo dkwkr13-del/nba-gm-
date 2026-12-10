@@ -38,6 +38,7 @@ function resolveEffect(m, key, auto) {
   else if (m.type === 'stf_exp' && typeof stfExpDecide === 'function') stfExpDecide(m, key);
   else if (m.type === 'coach_hot' && typeof coachHotDecide === 'function') coachHotDecide(m, key);
   else if (m.type === 'chem_clash' && typeof chemClashDecide === 'function') chemClashDecide(m, key);
+  else if (m.type === 'rest' && typeof rlDecide === 'function') rlDecide(m, key);
   else if ((m.type === 'deal_reply' || m.type === 'fa_reply') && typeof waitDecide === 'function') waitDecide(m, key);
   else if (m.type === 'smax' && typeof smaxByMsg === 'function') smaxByMsg(m, key);
   else if (m.type === 'scout_ren') { const c = G.scouts.find(x => x.id === d.sid); if (c) { if (key === 'renew') { c.years = 2; } else { G.scouts = G.scouts.filter(x => x !== c); refreshScoutEst(); } } }

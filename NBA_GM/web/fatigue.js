@@ -1,8 +1,8 @@
 'use strict';
 /* 플레이오프 피로·부상·출전 시간 관리 (룰_시즌수상 §16 피로도 누적·구간별 페널티, 룰_선수시스템 §54 부상 확률 공식, 룰_경기엔진 연장 피로 +10·연장 많을수록 부상 ↑,
    통합개발프롬프트 A.2 '정규시즌과 플레이오프의 로테이션·경기 준비 차이', '목표 분·파울·부상·연장으로 합리적 조정').
-   - 범위: 플레이오프만(정규시즌 피로는 미구현 — 백투백 일정 데이터가 없다). 피로(0~130, 숨김)는 실제 출전 분에서 쌓인다.
-     시작값: 정규시즌 평균 30분 초과분 × 2.5(최대 20). 경기마다 +5×(분/36) + (분−28)×0.8(28분 초과분) + 연장 1회당 +10(30분 이상 뛴 선수, 룰).
+   - 범위: 플레이오프(정규시즌 피로·백투백은 load.js). 피로(0~130, 숨김)는 실제 출전 분에서 쌓인다.
+     시작값: 정규시즌 평균 30분 초과분 × 2.5(최대 20)와 정규시즌 막판 피로 × 0.4(최대 30, load.js) 중 큰 값. 경기마다 +5×(분/36) + (분−28)×0.8(28분 초과분) + 연장 1회당 +10(30분 이상 뛴 선수, 룰).
      경기 다음 날(1일 휴식) −10(룰 §16), 경기가 없는 날(시리즈를 일찍 끝내고 기다림, 2일 휴식) −25(룰).
    - 구간(룰 §16): 31~60 '피로 누적' OVR −2, 61~80 '무거움' −4, 81~100 '한계 근접' −7, 100 초과 '한계 — 휴식 권고' −10.
      룰의 능력치 −5/−10/−20%를 경기력(OVR 점수)으로 옮긴 설계 추정값. 부상 확률은 §54 공식대로 60 초과 ×1.5, 80 초과 ×2.0.
@@ -17,7 +17,7 @@ const fatBand = f => f > 100 ? 4 : f > 80 ? 3 : f > 60 ? 2 : f > 30 ? 1 : 0;
 const fatOf = (S, id) => (S && S.fat && S.fat[id]) || 0;
 const fatInjMul = f => f > 80 ? 2 : f > 60 ? 1.5 : 1;   // 룰 §54
 function fatInit(S) {   // playoffsAll: 정규시즌 부하를 시작값으로
-  S.fat = {}; S.poCap = {}; for (const t in G.teams) for (const p of G.teams[t]) { const ss = p.ss, mpg = ss && ss.g ? ss.min / ss.g : 0; if (mpg > 30) S.fat[p.id] = Math.min(20, Math.round((mpg - 30) * 2.5)); }
+  S.fat = {}; S.poCap = {}; for (const t in G.teams) for (const p of G.teams[t]) { const ss = p.ss, mpg = ss && ss.g ? ss.min / ss.g : 0; const v = Math.max(mpg > 30 ? Math.min(20, Math.round((mpg - 30) * 2.5)) : 0, typeof rlPoSeed === 'function' ? rlPoSeed(p.id) : 0); if (v > 0) S.fat[p.id] = v; }
 }
 function fatPen(S, p) {   // strength 단위(OVR 점수). 플레이오프에서만
   let v = FAT_PEN[fatBand(fatOf(S, p.id))]; const h = S.poHurt && S.poHurt[p.id]; if (h != null) v += (1 - h) * Math.max(0, p.ovr - 72); return v;

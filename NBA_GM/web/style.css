@@ -206,3 +206,4 @@ select,input[type=text],input[type=number]{max-width:100%}select[data-a=tteam]{w
 }
 .fileinp{min-height:36px;max-width:100%;font-size:var(--fs-sm)}
 .fw-n{font-weight:400}
+.rlstrip{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}.rlg{min-width:104px;flex:1;border:1px solid var(--line,#2a3140);border-radius:8px;padding:6px 8px;background:rgba(255,255,255,.02)}.rlg.b2b{border-color:#7a3d22}.rlbtn{gap:4px}

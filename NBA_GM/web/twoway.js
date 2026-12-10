@@ -60,7 +60,7 @@ function twAfterNba(p, t) {
 // 하루 진행 (playDay 마지막, S.day 증가 전)
 function twDay(S) {
   if (!G.tw) return; const d = S.day;
-  for (let t = 0; t < 30; t++) { for (const p of twActive(S, t, G.teams[t].filter(q => !S.inj[q.id]).length)) { p.twG = (p.twG || 0) + 1; p.twDay = d; }
+  for (let t = 0; t < 30; t++) { for (const p of twActive(S, t, G.teams[t].filter(q => !S.inj[q.id] && !(S.dnp && S.dnp[q.id])).length))   /* 그날 휴식(load.js)도 빼야 엔진 activeOf와 같은 콜업 */ { p.twG = (p.twG || 0) + 1; p.twDay = d; }
    for (const p of twOf(t)) {
     if (p.twDay === d) { twAfterNba(p, t); continue; }
     if (S.inj[p.id]) continue;
