@@ -205,3 +205,4 @@ select,input[type=text],input[type=number]{max-width:100%}select[data-a=tteam]{w
   table.mrows td.hm{display:none}
 }
 .fileinp{min-height:36px;max-width:100%;font-size:var(--fs-sm)}
+.fw-n{font-weight:400}

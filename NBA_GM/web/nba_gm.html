@@ -205,6 +205,7 @@ select,input[type=text],input[type=number]{max-width:100%}select[data-a=tteam]{w
   table.mrows td.hm{display:none}
 }
 .fileinp{min-height:36px;max-width:100%;font-size:var(--fs-sm)}
+.fw-n{font-weight:400}
 </style></head>
 <body><div id="app"></div><div id="modal"></div><div id="toast" role="status" aria-live="polite"></div>
 <script>'use strict';
@@ -5971,7 +5972,7 @@ function realInfo(p) {
   const r = p.real; const sch = p.sched ? p.sched.map((s, i) => `<span class="pill">${seasonLabel(G.year + i)} ${mon(s)}${(p.opt || []).some(o => o[0] === G.year + i) ? ' ' + p.opt.find(o => o[0] === G.year + i)[1] : ''}</span>`).join('') : '';
   if (!r) return `<div class="small muted mt-12">${p.flag.includes('gen') || G.mode === 'real' ? '엔진이 생성한 가상 선수입니다.' : ''}</div>`;
   const b = r.b || {}; const dr = r.dr && r.dr[0] ? `${r.dr[0]} ${r.dr[1]}라운드 ${r.dr[2] || '-'}순위` : '미지명';
-  return `<div class="grid g2 mt-12"><div><b class="small">실측 정보</b><div class="kv small"><span>포지션</span><b>${esc(r.pos2 || r.pos)}</b><span>신체</span><b>${r.ht ? r.ht + 'cm' : '-'} / ${r.wt ? r.wt + 'kg' : '-'}</b><span>국적</span><b>${esc(r.cty || '-')}</b><span>출신</span><b>${esc(r.col || '-')}</b><span>드래프트</span><b>${dr}</b><span>경력</span><b>${r.yos != null ? r.yos + '년' : '-'}${r.num ? ' · #' + esc(r.num) : ''}</b>${r.inj ? `<span>부상 메모</span><b class="bad">${typeof r.inj === 'string' ? esc(r.inj) : `${esc(r.inj.label || r.inj.part || '부상')}${r.inj.basis ? ' · ' + esc(r.inj.basis) : ''}${r.inj.updated ? ` <span class="dim small">(보고 ${esc(r.inj.updated)})</span>` : ''}${r.inj.note ? `<div class="small muted" style="font-weight:400">${esc(r.inj.note)}</div>` : ''}`}</b>` : ''}</div>
+  return `<div class="grid g2 mt-12"><div><b class="small">실측 정보</b><div class="kv small"><span>포지션</span><b>${esc(r.pos2 || r.pos)}</b><span>신체</span><b>${r.ht ? r.ht + 'cm' : '-'} / ${r.wt ? r.wt + 'kg' : '-'}</b><span>국적</span><b>${esc(r.cty || '-')}</b><span>출신</span><b>${esc(r.col || '-')}</b><span>드래프트</span><b>${dr}</b><span>경력</span><b>${r.yos != null ? r.yos + '년' : '-'}${r.num ? ' · #' + esc(r.num) : ''}</b>${r.inj ? `<span>부상 메모</span><b class="bad">${typeof r.inj === 'string' ? esc(r.inj) : `${esc(r.inj.label || r.inj.part || '부상')}${r.inj.basis ? ' · ' + esc(r.inj.basis) : ''}${r.inj.updated ? ` <span class="dim small">(보고 ${esc(r.inj.updated)})</span>` : ''}${r.inj.note ? `<div class="small muted fw-n">${esc(r.inj.note)}</div>` : ''}`}</b>` : ''}</div>
   ${sch && !p.tw ? `<div class="mt-8"><b class="small">${r.salEst ? '연봉표 (추정)' : '확정 연봉표'}</b><div>${sch}</div>${r.salEst ? `<div class="small dim">${esc(r.salEst)}</div>` : ''}</div>` : ''}</div>
   <div><b class="small">최근 기록 (B-Ref 2025~27 가중)</b><div class="kv small"><span>경기·출전</span><b>${r.g || '-'}경기 · ${r.mp || 0}분</b><span>득점/리바/어시</span><b>${b.pts ?? '-'} / ${b.trb ?? '-'} / ${b.ast ?? '-'}</b><span>TS% · 3P%</span><b>${b.ts ? (b.ts * 100).toFixed(1) : '-'} · ${b.fg3 ? (b.fg3 * 100).toFixed(1) : '-'}</b><span>USG · PER · BPM</span><b>${b.usg ?? '-'} · ${b.per ?? '-'} · ${b.bpm ?? '-'}</b></div>
   <div class="small muted mt-8">OVR 출처: <b>${SRC_KO[r.src] || r.src}</b>${r.src === 'stats' ? ` (표본 ${r.mp}분${r.ss ? ', ' + r.ss.join('·') + ' 시즌' : ''})` : ''}. 실제 능력과는 차이가 있을 수 있습니다.</div></div></div>`;
