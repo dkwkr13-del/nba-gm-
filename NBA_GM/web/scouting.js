@@ -50,9 +50,10 @@ function scoutApply(cls, m) {
     let wN = 1 / pN ** 2, wC = 1 / pC ** 2, sN = (p.ovr + p.z1 * pN) * wN, sC = (p.tc + (p.z2 * p.sig + p.z3 * 5) * m * 1.25) * wC;
     const V = []; for (const c of G.scouts) { const v = scoutView(c, p, m); if (!v) continue; V.push(v);
       sN += v.est / v.sdN ** 2; wN += 1 / v.sdN ** 2; sC += v.ceil / v.sdC ** 2; wC += 1 / v.sdC ** 2; fileReport(p, c, v, date); }
+    const wk = typeof wkTerm === 'function' ? wkTerm(p) : null; if (wk) { V.push(Object.assign({ wk: 1 }, wk)); sN += wk.est / wk.sdN ** 2; wN += 1 / wk.sdN ** 2; sC += wk.ceil / wk.sdC ** 2; wC += 1 / wk.sdC ** 2; }   // 우리 개인 워크아웃 관찰(workout.js)
     p.est = sN / wN; p.estCeil = sC / wC; p.sdN = 1 / Math.sqrt(wN); p.sdC = 1 / Math.sqrt(wC);
     if (V.length >= 2) {   // 보고서끼리 엇갈리면 종합 범위도 넓힌다 (가중 분산)
-      const dN = Math.sqrt(V.reduce((a, v) => a + (v.est - p.est) ** 2 / v.sdN ** 2, 0) / V.reduce((a, v) => a + 1 / v.sdN ** 2, 0)), dC = Math.sqrt(V.reduce((a, v) => a + (v.ceil - p.estCeil) ** 2 / v.sdC ** 2, 0) / V.reduce((a, v) => a + 1 / v.sdC ** 2, 0));
+      const dN = Math.sqrt(V.reduce((a, v) => a + (v.est - p.est) ** 2 / v.sdN ** 2, 0) / V.reduce((a, v) => a + 1 / v.sdN ** 2, 0)), VC = V.filter(v => !v.wk), dC = VC.length >= 2 ? Math.sqrt(VC.reduce((a, v) => a + (v.ceil - p.estCeil) ** 2 / v.sdC ** 2, 0) / VC.reduce((a, v) => a + 1 / v.sdC ** 2, 0)) : 0;   // 워크아웃은 상한 엇갈림 계산에서 뺀다(드릴은 상한을 거의 말하지 않음)
       p.sdN = Math.max(p.sdN, dN); p.sdC = Math.max(p.sdC, dC); }
     p.m = p.sdN / (p.sig * .6); }
 }
@@ -121,7 +122,7 @@ const SIT = [[25, .75, .2], [38, .6, .3], [45, .4, .45], [55, .25, .6], [99, .15
 function teamSit(t) { const w = (G.wins && G.wins[t] != null) ? G.wins[t] : 41; return SIT.find(x => w <= x[0]); }
 // 팀 t가 보는 후보 p (숨은 계산: 실제 능력 + 팀·선수별 고정 관측 오차)
 function aiView(t, p) {
-  const f = { H: .55, M: .75, L: 1 }[teamScoutTier(t)] * (p.overseas ? 1.3 : 1) * .6;   // 드래프트 시점(시즌 말) 관측
+  const f = { H: .55, M: .75, L: 1 }[teamScoutTier(t)] * (p.overseas ? 1.3 : 1) * .6 * (typeof wkAIMul === 'function' ? wkAIMul(t, p) : 1);   // 그 구단이 워크아웃한 후보는 오차 감소(workout.js)   // 드래프트 시점(시즌 말) 관측
   return { est: p.ovr + nrmH('ai', t, p.id, 'n') * p.sig * .6 * f, ceil: p.tc + (nrmH('ai', t, p.id, 'c') * p.sig + nrmH('ai', t, p.id, 'c2') * 5) * f };
 }
 // 로스터 니즈: 포지션군(가드/윙/빅맨) 인원·최고 추정 OVR, 아키타입 보유 여부 (관측값만)
@@ -161,6 +162,7 @@ function draftNote(e, p) {
   const d = G.draft, bb = d.cls.indexOf(p) + 1, w = d.why && d.why[p.id]; e.bb = bb; if (w) { e.why = w[0]; e.fit = w[1]; }
   if (typeof pressPick === 'function') pressPick(e, p);
   if (typeof stashAtPick === 'function') stashAtPick(e, p);
+  if (typeof wkAtPick === 'function') wkAtPick(e, p);
   if (e.t === G.user || e.n > 30) return; const df = bb - e.n;
   if (df >= 6) say(`🔥 REACH? ${ABBR[e.t]} ${e.n}순위 ${p.name} (빅보드 ${bb}위)${e.why === '니즈 우선' ? ' — 니즈 픽' : ''}`, 'news');
   else if (df <= -6) say(`🚨 STEAL! ${ABBR[e.t]} ${e.n}순위 ${p.name} (빅보드 ${bb}위)`, 'hot');

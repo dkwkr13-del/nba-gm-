@@ -35,14 +35,14 @@ function dhSnap() {
   const B = d.cls.slice().sort((a, b) => (.5 * b.est + .5 * b.estCeil) - (.5 * a.est + .5 * a.estCeil));
   B.forEach((p, i) => { const R = {}; for (const r of (G.sreps && G.sreps[p.id]) || []) R[r.sid] = r;   /* 스카우트별 마지막 보고서 */
     const sr = Object.values(R).map(r => { if (!sc[r.sid]) sc[r.sid] = { nm: r.nm, spec: r.spec || null }; return [r.sid, +r.est.toFixed(1), +r.ceil.toFixed(1)]; });
-    m[p.id] = { bd: i + 1, sr }; });
+    m[p.id] = { bd: i + 1, sr }; if (G.wk && G.wk.y === G.year && G.wk.done && G.wk.done[p.id]) m[p.id].wk = 1; });
   G.dhSnap = { y: G.year, m };
 }
 function dhArchive() {
   const d = G.draft; if (!d || !d.log || !d.log.length) return; const Y = G.year, L = dhList(); if (L.some(c => c.y === Y)) return;
   const sn = G.dhSnap && G.dhSnap.y === Y ? G.dhSnap.m : {};
   const rows = d.log.slice().sort((a, b) => a.n - b.n).map(e => { const p = e.pass ? null : findPlayer(e.id), q = !e.pass && sn[e.id];
-    return Object.assign(q ? { bd: q.bd, sr: q.sr } : {}, { n: e.n, t: e.t, via: e.via != null ? e.via : null, rt: e.rt != null ? e.rt : null, id: e.pass ? null : e.id, name: e.pass ? '' : e.name, pos: e.pass ? '' : (p ? posKo(p) : posOf(e.arch)), age: e.age || 0, bb: e.bb || 0, pass: !!e.pass, cash: !!e.cash, f: dhFate(e, p) }); });
+    return Object.assign(q ? Object.assign({ bd: q.bd, sr: q.sr }, q.wk ? { wk: 1 } : {}) : {}, { n: e.n, t: e.t, via: e.via != null ? e.via : null, rt: e.rt != null ? e.rt : null, id: e.pass ? null : e.id, name: e.pass ? '' : e.name, pos: e.pass ? '' : (p ? posKo(p) : posOf(e.arch)), age: e.age || 0, bb: e.bb || 0, pass: !!e.pass, cash: !!e.cash, f: dhFate(e, p) }); });
   G.dhSnap = null;
   L.push({ y: Y, lb: seasonLabel(), rows, k: 0 }); while (L.length > DH_KEEP) L.shift();
 }
@@ -122,7 +122,7 @@ function dhRow(c, r) {
   const df = r.bb ? r.bb - r.n : 0, honor = s && (s.as || s.a || s.mvp) ? [s.as ? `올스타 ${s.as}` : '', s.a ? `올-NBA ${s.a}` : '', s.mvp ? `MVP·DPOY·파이널MVP ${s.mvp}` : ''].filter(Boolean).join(' · ') : '';
   return `<tr class="${me_ ? 'me' : ''}"><td class="nm ${live ? 'clk' : ''}" ${live ? `data-a="player" data-v="${r.id}"` : ''}><span class="dim">${r.n}</span> <b>${esc(r.name)}</b> <span class="small dim">${r.pos} · ${r.age}세</span></td>
   <td data-l="지명">${logo(r.t, 'sm')} ${ABBR[r.t]}${r.via != null ? ` <span class="dim small">(${ABBR[r.via]} 픽)</span>` : ''}${r.rt != null ? ` <span class="small dim">→ ${ABBR[r.rt]} 권리</span>` : ''}</td>
-  <td data-l="빅보드" class="small">${r.bb ? `${r.bb}위${dvTag(df)}` : '<span class="dim">—</span>'}${r.bd ? `<div class="dim">우리 ${r.bd}위</div>` : ''}</td>
+  <td data-l="빅보드" class="small">${r.bb ? `${r.bb}위${dvTag(df)}` : '<span class="dim">—</span>'}${r.bd ? `<div class="dim">우리 ${r.bd}위${r.wk ? ' · 워크아웃' : ''}</div>` : ''}</td>
   <td data-l="진로" class="small">${DH_FATE_KO[r.f]}</td><td data-l="현재" class="small">${dhCur(r)}</td>
   <td data-l="최근 시즌" class="small">${c.k && s && s.k !== 'out' && s.mpg ? `${s.ppg}점 · ${s.mpg}분${honor ? ` <span class="gold">${honor}</span>` : ''}` : c.k && s && s.k === 'out' ? '<span class="dim">기록 종료</span>' : '<span class="dim">—</span>'}</td>
   <td data-l="${c.k}년 뒤" class="small">${tier ? DH_TIER[tier][1] : '<span class="dim">첫 시즌 전</span>'}${vd ? ` <span class="${vd === 'bust' || vd === 'down' ? 'bad' : 'good'}">${DH_V_KO[vd]}</span>` : ''}</td></tr>`;

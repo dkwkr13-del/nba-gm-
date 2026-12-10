@@ -27,7 +27,7 @@ function msgCat(m, names) {
 const MSG_PAGES = [
   [/재계약/, 'market', 'resign', '재계약 화면'], [/서머리그|Exhibit|미지명/, 'market', 'summer', '서머리그·미지명 시장'], [/투웨이|G리그/, 'roster', null, '선수단(투웨이)'],
   [/캠프|프리시즌|로스터 경쟁|몸 상태/, 'roster', null, '선수단'], [/트레이드/, 'trade', null, '트레이드 화면'], [/재정|예산|사치세|데드캡|정산/, 'finance', null, '재정 화면'],
-  [/스카우트|빅보드|관찰|드래프트 클래스|드래프트 결과/, 'scout', null, '스카우트 화면'], [/시즌 목표|시즌 평가|구단주|목표/, 'owner', null, '구단주·목표 화면'], [/부상|면담|기용|로테이션|출전/, 'ops', null, '경기 운영 화면']];
+  [/스카우트|빅보드|관찰|워크아웃|드래프트 클래스|드래프트 결과/, 'scout', null, '스카우트 화면'], [/시즌 목표|시즌 평가|구단주|목표/, 'owner', null, '구단주·목표 화면'], [/부상|면담|기용|로테이션|출전/, 'ops', null, '경기 운영 화면']];
 function msgLinks(m, names) {
   const L = [], seen = new Set(), add = l => { const k = l.a + ':' + l.v + ':' + (l.k || ''); if (!seen.has(k) && L.length < 7) { seen.add(k); L.push(l); } }, d = m.data || {}, txt = (m.title || '') + ' ' + (m.body || '');
   // 1) 메시지가 직접 가리키는 대상

@@ -24,6 +24,7 @@ function brActs() {   /* ① 지금 처리할 일 */
   else if (ph === 'reg' && n < 13) L.push({ tone: 'bad', t: `로스터 ${n}명 — 13명 이상 필요`, s: '인원이 모자라면 경기에 나설 수 없습니다', a: { act: 'go', v: 'market', sub: 'fa', label: 'FA 시장' } });
   if ((ph === 'off' || ph === 'draft') && G.pending.length) L.push({ tone: 'gold', t: `재계약 대기 ${G.pending.length}명`, s: G.pending.slice(0, 3).map(p => esc(p.name)).join(', ') + (G.pending.length > 3 ? ' 외' : ''), a: { act: 'go', v: 'market', sub: 'resign', label: '재계약' } });
   if (ph === 'draft' && G.draft) { const mine = G.draft.seq.map((t, i) => t === u ? i + 1 : 0).filter(Boolean); if (mine.length) L.push({ tone: 'gold', t: `우리 지명 순번 ${mine.join(', ')}번`, s: '드래프트룸에서 지명합니다', a: { act: 'go', v: 'market', sub: 'draft', label: '드래프트룸' } }); }
+  if (ph === 'po' && typeof wkBriefItem === 'function') { const x = wkBriefItem(); if (x) L.push(x); }   // 개인 워크아웃(workout.js)
   if (S && (ph === 'reg' || ph === 'po')) {   // 부상·몸 상태(로테이션 10명)
     const top = R.slice().sort((a, b) => b.est - a.est).slice(0, 10), hurt = top.filter(p => S.inj[p.id]);
     if (hurt.length) L.push({ tone: hurt.some(p => top.indexOf(p) < 3) ? 'bad' : 'gold', t: `부상 결장 ${hurt.length}명`, s: hurt.slice(0, 3).map(p => `${esc(p.name)} ${S.inj[p.id].g >= 900 ? '시즌 아웃' : `약 ${S.inj[p.id].g}경기`}`).join(' · '), a: { act: 'go', v: 'roster', label: '선수단' } });
