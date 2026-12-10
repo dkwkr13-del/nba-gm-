@@ -60,7 +60,7 @@ function finStatement(o) {   // 우리(기본) 또는 AI(o.t) 구단의 시즌 �
   const rev = { gate: GATE0 * k * m * (.65 + .7 * fan / 100) * (.8 + .4 * g) * (1 + .04 * Ea), tv: TV0 * k * (.95 + .1 * g), spon: SPON0 * k * Math.pow(m, 1.2) * (.85 + .3 * g) * (1 + .05 * Math.min(3, stars)) * (1 + .03 * Ea),
     oth: OTH0 * k * m * (1 + .08 * Math.min(3, stars)) + (user ? (f.cur.cash || 0) : 0), po: o.made ? ((o.champ ? 4 : o.round + 1) * 9 + (o.champ ? 15 : 0)) * k * m : 0, dist: o.dist || 0 };
   const exp = { pay: o.payAvg - (o.deadAvg || 0), dead: o.deadAvg || 0, tax: taxOf(o.payEnd, user ? finRepeater() : finRepeaterAI(t)), ops: OPS0 * k * (.5 + .5 * m) - (typeof stfPay === 'function' ? STF_BASE * k : 0), staff: typeof stfPay === 'function' ? stfPay(t, user) : 0, fac: FAC_KEYS.reduce((a2, q) => a2 + FAC_OPS[q][facLvl(t, q) - 1] * k, 0),
-    scout: user ? scoutCost() + (ob ? ob.tripSp : 0) : OWN_ARCH[ownerArchOf(t)].sc * k, capex: user ? f.cur.capex : (f.cur.capexAI[t] || 0), e10: user ? (f.cur.e10 || 0) : 0 };
+    scout: user ? scoutCost() + (ob ? ob.tripSp : 0) : OWN_ARCH[ownerArchOf(t)].sc * k, capex: user ? f.cur.capex : (f.cur.capexAI[t] || 0), e10: user ? (f.cur.e10 || 0) : 0, osb: user ? (f.cur.osb || 0) : 0 };
   const R = Object.values(rev).reduce((a2, b2) => a2 + b2, 0), X = Object.values(exp).reduce((a2, b2) => a2 + b2, 0); return { rev, exp, R, X, net: R - X, m: (R - X) / X };
 }
 function finDay() {   // 정규시즌 하루 한 번: 페이롤 평균·부상 결장 표본
@@ -88,7 +88,8 @@ function finSeason() {   // 새 시즌(프리시즌): 노후화·공사 완료·
   for (let q = 0; q < 30; q++) { if (q === me()) continue; for (const k of FAC_KEYS) { const x = aiD(q, k); x.age++; if (x.up && x.up.y < G.year) { x.d += x.up.dd; x.age = 0; x.up = null; } } }
   if (f.fac) for (const k of FAC_KEYS) { const x = f.fac[k]; x.age++; x.down = -1;
     if (x.up && (x.up.y < G.year || x.up.ph === 'off')) { x.lvl = x.up.to; x.age = 0; finLog('done', `${FAC_KO[k]} 공사 완료: 레벨 ${x.lvl}`); addMsg({ from: '운영팀', title: `${FAC_KO[k]} 공사 완료`, body: `${FAC_KO[k]}이(가) 레벨 ${x.lvl}로 개선됐습니다. ${FAC_TXT[k]}.` }); x.up = null; } }
-  f.cur = newCur(); finAISeason();
+  const osOff = f.cur.osbOff || 0; f.cur = newCur(); if (osOff) f.cur.osb = osOff;   /* 오프시즌 해외 바이아웃은 합류 시즌 지출로 */
+  finAISeason();
 }
 
 // ── AI 구단 재정·시설 ──

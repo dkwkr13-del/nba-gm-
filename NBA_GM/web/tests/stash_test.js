@@ -51,8 +51,8 @@ const { chromium } = require('playwright'); const path = require('path');
       ok('S9', signed && held, `AI 구단 합류 ${signed}, 자리 없으면 보유 ${held}`); }
     // S10 저장 왕복·UI
     { const p = mk({}); p.stash.exp = 9999; const rt = JSON.parse(JSON.stringify(G)); const q = rt.stash.find(x => x.id === p.id); G.phase = 'off'; const html = pageRoster(); UI.modal = { t: 'player', v: p.id }; const ph = playerModal(p.id); UI.modal = { t: 'team', v: me0 }; const th = teamModal(me0);
-      const dbg = [!!q, q && !!q.stash, q && q.stashOf === me0, /해외 스태시 권리/.test(html), /data-a="stsign"/.test(html), /드래프트 권리 \(해외 스태시\)/.test(ph), /드래프트 권리만 보유/.test(ph), /해외 스태시 권리/.test(th), !/잠재|realOvr/.test(stashCard())].map(Number).join('');
-      ok('S10', q && q.stash && q.stashOf === me0 && /해외 스태시 권리/.test(html) && /data-a="stsign"/.test(html) && /드래프트 권리 \(해외 스태시\)/.test(ph) && /드래프트 권리만 보유/.test(ph) && /해외 스태시 권리/.test(th) && !/잠재|realOvr/.test(stashCard()), '저장 왕복 보존, 선수단 카드·선수 카드·구단 카드 표시, 숨은 값 없음 ' + dbg); }
+      const dbg = [!!q, q && !!q.stash, q && q.stashOf === me0, /해외 스태시 권리/.test(html), /data-a="(stsign|osopen)"/.test(html), /드래프트 권리 \(해외 스태시\)/.test(ph), /드래프트 권리만 보유/.test(ph), /해외 스태시 권리/.test(th), !/잠재|realOvr/.test(stashCard())].map(Number).join('');
+      ok('S10', q && q.stash && q.stashOf === me0 && /해외 스태시 권리/.test(html) && /data-a="(stsign|osopen)"/.test(html) && /드래프트 권리 \(해외 스태시\)/.test(ph) && /드래프트 권리만 보유/.test(ph) && /해외 스태시 권리/.test(th) && !/잠재|realOvr/.test(stashCard()), '저장 왕복 보존, 선수단 카드·선수 카드·구단 카드 표시, 숨은 값 없음 ' + dbg); }
     return out;
   });
   for (const [id, c, n] of R) console.log(c ? 'PASS' : 'FAIL', id, n); console.log('page errors:', errs.length ? errs.join(' | ') : 'none'); console.log(R.filter(x => x[1]).length + '/' + R.length); await b.close();

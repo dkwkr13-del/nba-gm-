@@ -1570,6 +1570,7 @@ function checkPromises() {
   ensureTalk(); if (G.phase !== 'reg') return;
   for (const q of G.promises) { if (q.st !== 'open') continue; const p = findPlayer(q.pid);
     if (!p || p.team !== me()) { q.st = 'void'; q.why = '선수 이적·방출'; if (p) p.mpgTarget = null; continue; }
+    if (q.from == null) { if (typeof osPromStart === 'function') osPromStart(q, p); continue; }
     if (G.S.day < q.until) continue;
     const ss = p.ss || { g: 0, min: 0 }, g = ss.g - q.g0, avg = g ? (ss.min - q.min0) / g : 0; p.mpgTarget = null; assignRoles(me());
     const pl = G.people[q.who]; q.played = g; q.avg = +avg.toFixed(1);
@@ -2517,7 +2518,7 @@ function finStatement(o) {   // 우리(기본) 또는 AI(o.t) 구단의 시즌 �
   const rev = { gate: GATE0 * k * m * (.65 + .7 * fan / 100) * (.8 + .4 * g) * (1 + .04 * Ea), tv: TV0 * k * (.95 + .1 * g), spon: SPON0 * k * Math.pow(m, 1.2) * (.85 + .3 * g) * (1 + .05 * Math.min(3, stars)) * (1 + .03 * Ea),
     oth: OTH0 * k * m * (1 + .08 * Math.min(3, stars)) + (user ? (f.cur.cash || 0) : 0), po: o.made ? ((o.champ ? 4 : o.round + 1) * 9 + (o.champ ? 15 : 0)) * k * m : 0, dist: o.dist || 0 };
   const exp = { pay: o.payAvg - (o.deadAvg || 0), dead: o.deadAvg || 0, tax: taxOf(o.payEnd, user ? finRepeater() : finRepeaterAI(t)), ops: OPS0 * k * (.5 + .5 * m) - (typeof stfPay === 'function' ? STF_BASE * k : 0), staff: typeof stfPay === 'function' ? stfPay(t, user) : 0, fac: FAC_KEYS.reduce((a2, q) => a2 + FAC_OPS[q][facLvl(t, q) - 1] * k, 0),
-    scout: user ? scoutCost() + (ob ? ob.tripSp : 0) : OWN_ARCH[ownerArchOf(t)].sc * k, capex: user ? f.cur.capex : (f.cur.capexAI[t] || 0), e10: user ? (f.cur.e10 || 0) : 0 };
+    scout: user ? scoutCost() + (ob ? ob.tripSp : 0) : OWN_ARCH[ownerArchOf(t)].sc * k, capex: user ? f.cur.capex : (f.cur.capexAI[t] || 0), e10: user ? (f.cur.e10 || 0) : 0, osb: user ? (f.cur.osb || 0) : 0 };
   const R = Object.values(rev).reduce((a2, b2) => a2 + b2, 0), X = Object.values(exp).reduce((a2, b2) => a2 + b2, 0); return { rev, exp, R, X, net: R - X, m: (R - X) / X };
 }
 function finDay() {   // 정규시즌 하루 한 번: 페이롤 평균·부상 결장 표본
@@ -2545,7 +2546,8 @@ function finSeason() {   // 새 시즌(프리시즌): 노후화·공사 완료·
   for (let q = 0; q < 30; q++) { if (q === me()) continue; for (const k of FAC_KEYS) { const x = aiD(q, k); x.age++; if (x.up && x.up.y < G.year) { x.d += x.up.dd; x.age = 0; x.up = null; } } }
   if (f.fac) for (const k of FAC_KEYS) { const x = f.fac[k]; x.age++; x.down = -1;
     if (x.up && (x.up.y < G.year || x.up.ph === 'off')) { x.lvl = x.up.to; x.age = 0; finLog('done', `${FAC_KO[k]} 공사 완료: 레벨 ${x.lvl}`); addMsg({ from: '운영팀', title: `${FAC_KO[k]} 공사 완료`, body: `${FAC_KO[k]}이(가) 레벨 ${x.lvl}로 개선됐습니다. ${FAC_TXT[k]}.` }); x.up = null; } }
-  f.cur = newCur(); finAISeason();
+  const osOff = f.cur.osbOff || 0; f.cur = newCur(); if (osOff) f.cur.osb = osOff;   /* 오프시즌 해외 바이아웃은 합류 시즌 지출로 */
+  finAISeason();
 }
 
 // ── AI 구단 재정·시설 ──
@@ -3491,7 +3493,7 @@ function stashSeason(Y) {
     if (s.dom >= 3 && !s.ready) { s.ready = true; if (p.stashOf === G.user) addMsg({ from: '스카우트팀', title: `${p.name} NBA 데뷔 선언`, data: { pid: p.id }, body: `${p.name}이(가) 3시즌 연속 해외 리그에서 지배적인 활약을 보였고 NBA 도전을 선언했습니다. 선수단 화면에서 루키 계약으로 합류시킬 수 있습니다(권리 ${s.exp}년까지).` }); }
     if (p.stashOf === G.user) rep.push(`${p.name} (${p.age}세): ${inj ? '부상으로 시즌 대부분 결장 — 성장 정체' : `${ppg}점, ${role}${dom ? ' · 지배적 활약' : ''}`} · 권리 ${s.exp}년까지`);
   }
-  for (const p of stashList().slice()) { const t = p.stashOf; if (t === G.user || t == null) continue; const s = p.stash; if ((s.ready || Y + 1 >= s.exp) && G.teams[t].length < PASS_ROSTER && (s.ready || p.ovr >= 60)) stashSign(p, t); }
+  for (const p of stashList().slice()) { const t = p.stashOf; if (t === G.user || t == null) continue; const s = p.stash; if ((s.ready || Y + 1 >= s.exp) && G.teams[t].length < PASS_ROSTER && (s.ready || p.ovr >= 60) && (typeof osAIOk !== 'function' || osAIOk(p, t, Y))) stashSign(p, t); }
   if (rep.length) addMsg({ from: '스카우트팀', title: `${Y + 1}시즌 해외 스태시 보고`, body: rep.join('\n') + '\n해외 리그 관측 기록(게임 내 시뮬)입니다. 실제 능력은 추정이며 오차가 있습니다.' });
 }
 function stashLapse(p) {
@@ -3566,6 +3568,127 @@ function stashMarketTick() {
     opts: [{ k: 'talk', l: '협상하기 (대화)' }, { k: 'yes', l: '그대로 수락' }, { k: 'no', l: '거절' }], def: 'no', due: G.phase === 'reg' ? G.S.day + 5 : null, data: { give: [R.id], t: best.b, get: [], gp: [], tp: best.ks.map(k => k.id), stash: 1 } });
 }
 if (false) module.exports = { stashRole, ng2Of };
+
+'use strict';
+/* 해외 권리 협상 (stash.js 확장): 스태시 선수를 데려오려면 ① 해외 소속 구단과 바이아웃 ② 선수 본인의 합류 의사, 두 협상을 모두 통과해야 한다.
+   제도 근거 — Excluded International Player Payment Amount(EIPPA): NBA 구단은 해외 구단 바이아웃 중 이 한도까지 부담할 수 있고 샐러리캡에 잡히지 않는다.
+     한도를 넘는 금액은 선수가 낸다. 2024-25 $850,000, 매년 $25,000씩 오름 → 2025-26 $875,000.
+     (NBA CBA 101·CBA Guide·Hoops Rumors 등 검색 결과 기준, 원문 미열람. 2026-27 $900,000부터는 같은 증가 폭으로 이어 붙인 추정치)
+   해외 계약·바이아웃 금액은 실존 데이터가 아니라 게임 내 추정 모델이다:
+     - 해외 계약 만료 연도(공개 정보): 지명 시점에 해시로 0~2년 남음. 만료되면 바이아웃 없음.
+     - 구단 요구액: 최근 해외 역할(주전/로테이션/벤치)·데뷔 선언·남은 계약 연수·물가로 정한다. 인하 여지(구단 성향)는 숨김.
+     - 인하 요구는 구단 성향만큼만 통하고, 그 뒤로도 밀어붙이면 구단이 올해 협상을 닫는다. '계약 만료까지 기다리겠다'는 실제로 우리가 기다릴 수 있을 때(권리 기간이 해외 계약보다 길 때)만 통한다.
+     - 선수 의사(숨김, 말로만): 데뷔 선언·해외 역할·우리 팀 같은 포지션 경쟁·우승 욕심과 팀 기조·자기 부담금(안정 성향일수록 민감)·잔류 선언 이력.
+       역할 약속(정규시즌 첫 20경기 평균 20분, talk.js 약속 이행 판정에 실제로 걸린다)·1라운드 루키 스케일 120% 계약으로 마음을 돌릴 수 있다.
+     - 합의하면 우리 부담분은 구단 지출(재정 원장 '해외 바이아웃')로, 선수 부담분은 선수 기분에 반영되고 루키 계약으로 합류한다(stashSignUser).
+   AI: 데뷔 선언·마지막 해 합류 때 EIPPA 한도까지 부담하고, 선수 의사가 크게 낮으면 1년 미룬다(데뷔 선언·마지막 해는 더 관대, 해시, 주 난수 미사용).
+   저장: p.stash.oc(해외 계약), p.stash.osNo/osPl(올해 협상 종료), G.osx(진행 중 협상). */
+const EIPPA0 = .900, EIPPA_STEP = .025, OS_PROM = { mpg: 20, games: 20 };
+const eippa = (y = G.year) => EIPPA0 + EIPPA_STEP * y;   // 시즌 인덱스 0 = 2026-27 (2025-26 $875K + $25K)
+const osM = x => x < .0005 ? '$0' : x < .995 ? '$' + Math.round(x * 1000) + 'K' : '$' + x.toFixed(2) + 'M';
+const osTs = () => G.phase === 'draft' ? G.year + 1 : G.year;   // 합류할 시즌
+function osOC(p) { const s = p.stash; if (!s) return null; if (!s.oc) s.oc = { end: p.draftYear + 1 + Math.floor(hrand('osoc', p.id) * 3) }; return s.oc; }
+const osLeft = (p, ts = osTs()) => { const oc = osOC(p); return oc ? Math.max(0, oc.end - ts) : 0; };
+const osLast = p => { const r = p.stash && p.stash.rec; return r && r.length ? r[r.length - 1] : null; };
+function osAsk0(p, ts = osTs()) {   /* 구단 첫 요구액($M) */
+  const n = osLeft(p, ts); if (!n) return 0; const r = osLast(p), role = r ? r.role : stashRole(p.ovr);
+  const b = (role === '주전' ? 2.0 : role === '로테이션' ? 1.2 : .6) * (p.stash.ready ? 1.25 : 1) * (n >= 3 ? 2.0 : n === 2 ? 1.5 : 1) * (.85 + .3 * hrand('osba', p.id));
+  return Math.round(b * price(ts) * 100) / 100;
+}
+const osFlex = p => hrand('osflex', p.id);   /* 숨김: 구단 인하 여지 */
+const osCuts = p => 1 + Math.floor(osFlex(p) * 2.2);
+const osClub = p => `${regOf(p) === '유럽' ? '유럽' : '해외'} 소속 구단`;
+/* 선수 의사(숨김 점수)와 근거 문장 */
+function osWill(p, t, o = {}) {
+  const pl = personOfPlayer(p), s = p.stash, r = osLast(p), why = [], ts = o.ts != null ? o.ts : osTs(); let w = (hrand('oswill', p.id) - .5) * 20;
+  if (s.ready) { w += 20; why.push(['+', 'NBA에 도전하겠다고 이미 선언했습니다.']); }
+  else if (r && r.role === '주전') { w -= 8; why.push(['-', '지금 팀에서 주전이라 자리를 내려놓기가 쉽지 않습니다.']); }
+  else if (r && r.role === '벤치') { w += 6; why.push(['+', '해외에서도 출전 시간이 적어 새 기회를 원합니다.']); }
+  if (s.why === 'decl' && ts <= p.draftYear + 1) { w -= 10; why.push(['-', '지명 때 해외에 남겠다고 선언한 지 얼마 안 됐습니다.']); }
+  const ps = posOf(p.arch), dep = G.teams[t].filter(q => q !== p && posOf(q.arch) === ps && q.est >= p.est - 2).length;
+  if (dep >= 2) { w -= Math.min(20, 5 * dep); why.push(['-', `같은 포지션에 앞선 선수가 ${dep}명이라 뛸 자리가 보이지 않습니다.`]); } else { w += 4; why.push(['+', '포지션 경쟁이 심하지 않아 출전 기회가 있어 보입니다.']); }
+  const md = typeof teamMode === 'function' ? teamMode(t) : 'mid';
+  if (pl.winning > .6 && md === 'contend') { w += 6; why.push(['+', '우승을 노리는 팀이라는 점이 끌립니다.']); } else if (pl.winning > .6 && md === 'rebuild') { w -= 4; why.push(['-', '리빌딩 팀이라는 점이 망설여집니다.']); }
+  const sh = Math.max(0, (o.share || 0) - (o.comp || 0)), k = price(ts);
+  if (sh > .01) { w -= sh / k * (4 + 6 * pl.security); why.push(['-', `바이아웃 중 ${osM(sh)}를 제 돈으로 내야 합니다.`]); }
+  if (o.comp > 0) { w += 3; why.push(['+', '루키 계약을 상한(120%)으로 맞춰 주면 부담이 줄어듭니다.']); }
+  if (o.prom) { w += 6 + 10 * pl.ego; why.push(['+', '첫 시즌 역할을 약속받으면 결정이 쉬워집니다.']); }
+  if (o.push) w -= 3 * o.push;
+  return { w, why };
+}
+const osWillWord = w => w >= 15 ? '적극적으로 오고 싶어 합니다' : w >= 0 ? '합류할 뜻이 있습니다' : w >= -12 ? '망설이고 있습니다' : '해외에 남는 쪽으로 기울어 있습니다';
+const osWillSelf = w => w >= 15 ? '꼭 NBA에서 뛰고 싶습니다.' : w >= 0 ? '합류할 생각이 있습니다.' : w >= -12 ? '아직 마음을 정하지 못했습니다.' : '솔직히 올해는 남고 싶습니다.';
+const osOpen_ = () => ['draft', 'off', 'pre'].includes(G.phase);
+
+// ── 협상 진행 (G.osx) ──
+function osOpen(pid) {
+  const p = stashList().find(x => x.id === pid && x.stashOf === me()); if (!p) return { ok: false, msg: '해당 권리를 찾을 수 없습니다.' };
+  if (!osOpen_()) return { ok: false, msg: '해외 구단·선수 협상은 드래프트 이후 오프시즌·프리시즌에만 할 수 있습니다.' };
+  const s = p.stash; if (G.osx && G.osx.pid === pid && !G.osx.done) return { ok: true };
+  if (s.osNo === G.year) return { ok: false, msg: `${osClub(p)}이(가) 올해는 더 이상 협상하지 않겠다고 했습니다. 다음 오프시즌에 다시 시도하세요.` };
+  if (s.osPl === G.year) return { ok: false, msg: `${p.name}이(가) 올해는 해외에 남겠다고 했습니다. 다음 오프시즌에 다시 이야기하세요.` };
+  const n = osLeft(p), ask = osAsk0(p), x = G.osx = { pid, ask, ask0: ask, n, cut: 0, waited: 0, club: n ? 'open' : 'free', pay: 'full', scale: 0, prom: 0, push: 0, heard: 0, said: {}, log: [], done: 0 };
+  osSay(x, 'club', n ? `${osClub(p)}입니다. ${p.name}은(는) 우리와 ${seasonOf(osOC(p).end - 1)}시즌까지 계약돼 있습니다(${n}년 남음). 바이아웃 금액은 ${osM(ask)}입니다.`
+    : `${osClub(p)}입니다. ${p.name}의 계약은 끝났습니다. 바이아웃 없이 보내 드릴 수 있습니다. 남은 건 선수 본인의 결정입니다.`);
+  osSay(x, 'sys', `NBA 구단은 바이아웃 중 EIPPA 한도(${seasonOf(osTs())} ${osM(eippa(osTs()))}, 추정 포함)까지 부담할 수 있고 샐러리캡에 잡히지 않습니다. 넘는 금액은 선수가 냅니다.`);
+  return { ok: true };
+}
+const seasonOf = y => `${2026 + y}-${String(2027 + y).slice(2)}`;
+function osSay(x, who, t) { x.log.push([who, t]); if (x.log.length > 40) x.log.shift(); }
+function osPay(x) { const e = eippa(osTs()), c = Math.min(x.ask, e); return x.pay === 'half' ? Math.round(c * 50) / 100 : c; }
+function osTerms(x, p) { const pay = osPay(x), share = Math.max(0, x.ask - pay), comp = x.scale ? .2 * rookieSal(p.pick || 45, G.year) : 0; return { pay, share, comp }; }
+function osOpts(x) {
+  const p = findPlayer(x.pid), O = [], r1 = (p.pick || 45) <= 30;
+  if (x.club === 'open') { O.push(['cut', '바이아웃 인하 요구']); if (x.n === 1 && !x.waited) O.push(['wait', '계약 만료까지 기다리겠다고 말하기']); O.push(['agree', `구단 요구액 ${osM(x.ask)} 수용`]); }
+  O.push([x.pay === 'full' ? 'half' : 'full', x.pay === 'full' ? '우리 부담을 한도의 절반으로' : `우리 부담을 한도까지 (${osM(Math.min(x.ask, eippa(osTs())))})`]);
+  O.push(['player', '선수에게 의사 묻기']); if (!x.prom) O.push(['prom', `첫 시즌 역할 약속 (첫 ${OS_PROM.games}경기 평균 ${OS_PROM.mpg}분)`]);
+  if (r1 && !x.scale) O.push(['scale', '루키 스케일 120%로 계약 제안']);
+  if (x.club === 'ok' || x.club === 'free') O.push(['deal', '합류 계약 체결']);
+  return O;
+}
+const OS_KEY = [['cut', /인하|깎|낮춰|비싸|줄여/], ['wait', /기다|만료|내년/], ['prom', /역할|출전|약속|분/], ['scale', /120|스케일|상한/], ['agree', /수용|받아들|그 금액|좋습니다/], ['deal', /계약|서명|체결|합류/], ['player', /의사|생각|어때|오고 싶/], ['half', /절반|덜 내/], ['full', /한도|전액/]];
+function osText(t) { const x = G.osx; if (!x || x.done) return { ok: false, msg: '진행 중인 협상이 없습니다.' }; t = String(t || '').trim(); if (!t) return { ok: false, msg: '할 말을 입력하세요.' };
+  osSay(x, 'gm', t); const k = (OS_KEY.find(([kk, re]) => re.test(t) && osOpts(x).some(o => o[0] === kk)) || [])[0];
+  if (!k) { osSay(x, 'club', '무슨 말씀인지 정확히 모르겠습니다. 금액 이야기입니까, 선수 이야기입니까?'); return { ok: true }; } return osAct(k, true); }
+function osAct(k, quiet) {
+  const x = G.osx; if (!x || x.done) return { ok: false, msg: '진행 중인 협상이 없습니다.' }; const p = findPlayer(x.pid); if (!p || p.stashOf !== me() || !p.stash) { x.done = 1; x.res = '권리가 더 이상 우리에게 없습니다'; return { ok: false, msg: x.res }; }
+  if (!osOpts(x).some(o => o[0] === k)) return { ok: false, msg: '지금은 할 수 없는 말입니다.' };
+  const L = Object.fromEntries(osOpts(x)); if (!quiet) osSay(x, 'gm', L[k]); const s = p.stash, rep = x.said[k] = (x.said[k] || 0) + 1;
+  if (k === 'cut') {
+    if (x.cut < osCuts(p)) { x.cut++; const f = .06 + .1 * osFlex(p), a = Math.round(x.ask * (1 - f) * 100) / 100; x.ask = a; osSay(x, 'club', x.cut === osCuts(p) ? `좋습니다, ${osM(a)}. 이게 우리가 할 수 있는 마지막 숫자입니다.` : `${osM(a)}까지는 생각해 보겠습니다. 그 아래는 어렵습니다.`); }
+    else if (x.push < 1) { x.push++; osSay(x, 'club', `이미 말씀드렸습니다. ${osM(x.ask)}입니다. 계속 깎자고 하시면 대화를 이어 가기 어렵습니다.`); }
+    else { x.club = 'closed'; s.osNo = G.year; osEnd(x, p, `${osClub(p)}이(가) 올해 협상을 닫음`); osSay(x, 'club', '우리 선수를 그렇게 싸게 보신다면 올해는 이야기할 게 없습니다.'); remember('PL' + p.id, 'os_club_closed', '해외 구단 바이아웃 협상 결렬'); }
+    return { ok: true };
+  }
+  if (k === 'wait') { x.waited = 1;
+    if (osTs() + 1 <= s.exp) { const a = Math.round(x.ask * .75 * 100) / 100; x.ask = a; osSay(x, 'club', `…내년이면 계약이 끝나고 우리는 한 푼도 못 받죠. 알겠습니다. ${osM(a)}로 하죠.`); }
+    else { x.push++; osSay(x, 'club', `기다리시면 그 전에 권리가 끝나지 않습니까(${s.exp}년). 그건 협상 카드가 안 됩니다.`); }
+    return { ok: true }; }
+  if (k === 'agree') { x.club = 'ok'; osSay(x, 'club', `${osM(x.ask)}에 합의합니다. 선수만 동의하면 서류를 보내겠습니다.`); return { ok: true }; }
+  if (k === 'half' || k === 'full') { x.pay = k; const t = osTerms(x, p); osSay(x, 'sys', `우리 부담 ${osM(t.pay)} · 선수 부담 ${osM(t.share)}`); return { ok: true }; }
+  if (k === 'prom') { x.prom = 1; osSay(x, 'them', hpick(['첫 시즌부터 뛸 수 있다면 이야기가 달라집니다.', '역할을 약속해 주신다면 진지하게 생각해 보겠습니다.'], p.id, 'osprom')); return { ok: true }; }
+  if (k === 'scale') { x.scale = 1; osSay(x, 'them', '루키 계약을 상한으로 맞춰 주시면 바이아웃 부담을 어느 정도 메울 수 있겠네요.'); return { ok: true }; }
+  const t = osTerms(x, p), v = osWill(p, me(), { share: x.club === 'free' ? 0 : t.share, comp: t.comp, prom: x.prom, push: Math.max(0, (x.said.player || 0) - 2) });
+  if (k === 'player') { x.heard = 1; const neg = v.why.filter(z => z[0] === '-'), pos = v.why.filter(z => z[0] === '+');
+    osSay(x, 'them', `${osWillSelf(v.w)} ${[...pos.slice(0, 2), ...neg.slice(0, 2)].map(z => z[1]).join(' ')}`); if (rep >= 3) osSay(x, 'them', '같은 질문을 계속 하시네요. 제 생각은 그대로입니다.'); return { ok: true }; }
+  if (k === 'deal') {
+    if (v.w < 0) { s.osPl = G.year; osEnd(x, p, `${p.name}이(가) 올해는 해외 잔류를 택함`); osSay(x, 'them', `죄송합니다. 올해는 남겠습니다. ${(v.why.find(z => z[0] === '-') || [0, ''])[1]}`); remember('PL' + p.id, 'os_declined', '해외 잔류를 택함'); return { ok: true }; }
+    const r = stashSignUser(p.id); if (!r.ok) { osSay(x, 'sys', r.msg); return { ok: false, msg: r.msg }; }
+    if (x.scale && (p.pick || 45) <= 30) { p.sal = Math.round(p.sal * 1.2 * 1000) / 1000; p.slotK = 'cap'; }
+    if (t.pay > 0 && x.club !== 'free') { const f = ensureFin(); if (f) { const kk = G.phase === 'pre' ? 'osb' : 'osbOff'; f.cur[kk] = (f.cur[kk] || 0) + t.pay; finLog('osbuy', `${p.name} 해외 바이아웃 ${osM(x.ask)} 중 구단 부담(EIPPA 한도, 캡 제외)`, -t.pay); } }
+    const sh = x.club === 'free' ? 0 : Math.max(0, t.share - t.comp); if (sh > 0) p.mood = clamp(p.mood - Math.min(10, sh / price(G.year) * 4), 0, 100); else p.mood = clamp(p.mood + 4, 0, 100);
+    if (x.prom) { ensureTalk(); G.promises.push({ id: G.promises.length + 1, pid: p.id, who: 'PL' + p.id, kind: 'minutes', mpg: OS_PROM.mpg, games: OS_PROM.games, from: null, until: null, g0: 0, min0: 0, st: 'open', os: 1, d: dateStr() }); }
+    remember('PL' + p.id, 'os_signed', x.club === 'free' ? '해외 계약 만료 후 합류' : `해외 바이아웃 합의(선수 부담 ${osM(t.share)})`);
+    osEnd(x, p, `${r.msg}${x.club === 'free' ? '' : ` · 바이아웃 ${osM(x.ask)}(구단 ${osM(t.pay)} / 선수 ${osM(t.share)})`}`); osSay(x, 'them', '감사합니다. 빨리 합류해서 보여 드리겠습니다.'); return { ok: true, msg: x.res };
+  }
+  return { ok: false, msg: '알 수 없는 행동' };
+}
+function osEnd(x, p, res) { x.done = 1; x.res = res; say(`[해외 권리] ${res}`, 'trade'); }
+/* 오프시즌에 걸린 역할 약속은 개막 첫 경기에 기간을 시작한다 (talk.js checkPromises에서 호출) */
+function osPromStart(q, p) { if (q.from != null) return; const ss = p.ss || { g: 0, min: 0 }; q.from = G.S.day; q.until = G.S.day + q.games; q.g0 = ss.g; q.min0 = ss.min; p.mpgTarget = q.mpg; if (typeof assignRoles === 'function') assignRoles(me()); }
+/* AI 합류 판단 (stash.js stashSeason): EIPPA 한도까지 부담, 선수 의사가 크게 낮으면 미룬다(마지막 해 제외) */
+function osAIOk(p, t, Y) { const ts = Y + 1, ask = osAsk0(p, ts), share = Math.max(0, ask - Math.min(ask, eippa(ts))), v = osWill(p, t, { share, ts }); return v.w >= (p.stash.ready || Y + 2 > p.stash.exp ? -25 : -8); }
+if (false) module.exports = { eippa, osM };
 
 'use strict';
 /* 루키 계약 후속: 수상·선정 이력, 3·4년차 팀 옵션(우리 결정), 루키 맥스 연장(DRPE)
@@ -5299,8 +5422,8 @@ function ng2Card() {
 function stashCard() {
   const L = stashOfTeam(me()); if (!L.length) return '';
   return `<div class="card mt-12"><h3>해외 스태시 권리 <span class="r">${L.length}명 · 로스터·페이롤 미포함</span></h3><table class="mrows">${L.map(p => { const s = p.stash, r = s.rec[s.rec.length - 1];
-    return `<tr class="clk" data-a="player" data-v="${p.id}"><td class="nm"><b>${p.name}</b> <span class="small dim">${posKo(p)} · ${regOf(p)}</span>${s.ready ? ' <span class="small hot">NBA 데뷔 선언</span>' : ''}</td><td class="r" data-l="나이">${p.age}</td><td class="r" data-l="OVR"><b>${ovrShow(p)}</b></td><td class="muted small" data-l="${p.draftYear} ${p.pick}순위">권리 ${s.exp}년까지(${stashLeft(p)}년 남음)</td><td class="small">${r ? (r.inj ? '<span class="bad">부상 결장</span>' : `${r.ppg}점 · ${r.role}${r.dom ? ' · 지배적' : ''}`) : '<span class="dim">첫 시즌 기록 전</span>'}${s.dom ? ` <span class="dim">(지배적 ${s.dom}연속)</span>` : ''}${(s.tr || []).length ? ` <span class="dim">· ${ABBR[s.tr[s.tr.length - 1].from]}에서 트레이드로 획득</span>` : ''}</td><td>${btn('NBA 합류', 'stsign', { s: 1, p: 1, v: p.id })}</td></tr>`; }).join('')}</table>
-  <div class="small muted mt-8">해외 리그 기록은 게임 내 시뮬 관측값입니다. 권리 기간(지명 후 ${STASH_YEARS}년)이 끝나면 권리가 소멸하고 선수는 다음 드래프트에 재진입합니다. 합류하면 지명 순번 기준 루키 계약(1라운드 4년·2라운드 2년)을 맺고 로스터 자리를 씁니다. 권리는 트레이드 화면에서 다른 구단과 거래할 수 있습니다(급여 0·로스터 미포함).</div></div>`;
+    return `<tr class="clk" data-a="player" data-v="${p.id}"><td class="nm"><b>${p.name}</b> <span class="small dim">${posKo(p)} · ${regOf(p)}</span>${s.ready ? ' <span class="small hot">NBA 데뷔 선언</span>' : ''}</td><td class="r" data-l="나이">${p.age}</td><td class="r" data-l="OVR"><b>${ovrShow(p)}</b></td><td class="muted small" data-l="${p.draftYear} ${p.pick}순위">권리 ${s.exp}년까지(${stashLeft(p)}년 남음)</td><td class="small">${r ? (r.inj ? '<span class="bad">부상 결장</span>' : `${r.ppg}점 · ${r.role}${r.dom ? ' · 지배적' : ''}`) : '<span class="dim">첫 시즌 기록 전</span>'}${s.dom ? ` <span class="dim">(지배적 ${s.dom}연속)</span>` : ''}${(s.tr || []).length ? ` <span class="dim">· ${ABBR[s.tr[s.tr.length - 1].from]}에서 트레이드로 획득</span>` : ''}</td><td class="small" data-l="해외 계약">${typeof osLeft === 'function' ? (osLeft(p) ? `${seasonOf(osOC(p).end - 1)}까지 <span class="dim">(바이아웃 필요)</span>` : '<span class="good">만료 — 바이아웃 없음</span>') : ''}${s.osNo === G.year ? ' <span class="bad">구단 협상 종료(올해)</span>' : s.osPl === G.year ? ' <span class="bad">선수 잔류 결정(올해)</span>' : ''}</td><td>${typeof osOpen === 'function' ? btn('합류 협상', 'osopen', { s: 1, p: 1, v: p.id }) : btn('NBA 합류', 'stsign', { s: 1, p: 1, v: p.id })}</td></tr>`; }).join('')}</table>
+  <div class="small muted mt-8">해외 리그 기록은 게임 내 시뮬 관측값입니다. 권리 기간(지명 후 ${STASH_YEARS}년)이 끝나면 권리가 소멸하고 선수는 다음 드래프트에 재진입합니다. 합류하면 지명 순번 기준 루키 계약(1라운드 4년·2라운드 2년)을 맺고 로스터 자리를 씁니다. 권리는 트레이드 화면에서 다른 구단과 거래할 수 있습니다(급여 0·로스터 미포함). 데려오려면 해외 소속 구단과 바이아웃을, 선수 본인과 합류 의사를 협상해야 합니다. 구단은 바이아웃 중 EIPPA 한도(2025-26 $875K, 매년 $25K 상승 — 검색 결과 기준·원문 미열람, 이후 시즌은 추정)까지 캡 밖에서 부담하고 넘는 금액은 선수가 냅니다. 해외 계약 기간·바이아웃 금액은 게임 내 추정 모델입니다.</div></div>`;
 }
 function pageRoster() {
   const R = G.teams[me()].slice().sort((a, b) => b.est - a.est);
@@ -5517,7 +5640,7 @@ const sgn = x => (x >= 0 ? '+' : '−') + mon(Math.abs(x));
 function financeBooks() {
   const f = ensureFin(), live = G.phase === 'reg' || G.phase === 'pre' || G.phase === 'off' ? finEstimate() : null, H = f.hist.slice().reverse(), inj = finInjStat();
   const rows = (st, lab) => `<table><tr><th>${lab}</th><th class="r">금액</th></tr><tr><td colspan="2" class="muted small">수입</td></tr>${[['gate', '입장권'], ['tv', '중계권'], ['spon', '스폰서'], ['oth', '굿즈·기타'], ['po', '플레이오프'], ['dist', '택스 분배금']].map(([k, n]) => `<tr><td>${n}</td><td class="r">${mon(st.rev[k])}</td></tr>`).join('')}<tr><td><b>수입 합계</b></td><td class="r"><b>${mon(st.R)}</b></td></tr>
-    <tr><td colspan="2" class="muted small">지출</td></tr>${[['pay', '선수 페이롤(시즌 평균)'], ['dead', '데드캡(방출·바이아웃 잔여)'], ['tax', '럭셔리 택스'], ['ops', '운영비(경기장·이동·일반 직원)'], ['staff', '코칭·의료 스태프(급여·개인 트레이너·해임 잔여)'], ['fac', '시설 유지비'], ['scout', '스카우트(인건비+파견)'], ['capex', '시설 투자(공사비)'], ['e10', 'Exhibit 10 방출 장려금']].map(([k, n]) => `<tr><td>${n}</td><td class="r">${mon(st.exp[k] || 0)}</td></tr>`).join('')}<tr><td><b>지출 합계</b></td><td class="r"><b>${mon(st.X)}</b></td></tr>
+    <tr><td colspan="2" class="muted small">지출</td></tr>${[['pay', '선수 페이롤(시즌 평균)'], ['dead', '데드캡(방출·바이아웃 잔여)'], ['tax', '럭셔리 택스'], ['ops', '운영비(경기장·이동·일반 직원)'], ['staff', '코칭·의료 스태프(급여·개인 트레이너·해임 잔여)'], ['fac', '시설 유지비'], ['scout', '스카우트(인건비+파견)'], ['capex', '시설 투자(공사비)'], ['e10', 'Exhibit 10 방출 장려금'], ['osb', '해외 바이아웃(EIPPA 한도 구단 부담)']].map(([k, n]) => `<tr><td>${n}</td><td class="r">${mon(st.exp[k] || 0)}</td></tr>`).join('')}<tr><td><b>지출 합계</b></td><td class="r"><b>${mon(st.X)}</b></td></tr>
     <tr><td><b>손익</b></td><td class="r ${st.net >= 0 ? 'good' : 'bad'}"><b>${sgn(st.net)}</b> <span class="small">(${(st.m * 100).toFixed(1)}%)</span></td></tr></table>`;
   const last = H[0];
   return `<div class="grid g2"><div class="card"><h3>${seasonLabel()} 시즌 예상 <span class="r small muted">현재 성적·페이롤 기준 전체 시즌 추정 · 플레이오프·택스 분배금은 시즌 말 확정</span></h3>${live ? rows(live, '항목') : ''}
@@ -5589,6 +5712,17 @@ function stkModal() {   /* 직원 반문 대화 (stafftalk.js) */
     : `<div class="chips">${stkOpts(c).map(([kk, l]) => `<button class="chip2 ${kk === 'accept' ? 'p' : ''}" data-a="stkact" data-k="${kk}">${esc(l)}</button>`).join('')}</div>
   <div class="tform"><input type="text" class="tfree" placeholder="직접 말하기 (예: 왜 아직 안 되죠? / 다음 경기만 더 뛰게 해 주세요)" data-tin="stk"><button class="btn" data-a="stktxt">말하기</button></div>
   <div class="row"><button class="btn" data-a="stkclose">나중에 (대화 보류)</button></div>`}</div>`;
+}
+function osModal() {   /* 해외 권리 협상 (overseas.js) */
+  const x = G.osx; if (!x) return ''; const p = findPlayer(x.pid); if (!p) return ''; const t = p.stash ? osTerms(x, p) : null, nm = osClub(p);
+  const st = x.club === 'free' ? '해외 계약 만료 — 바이아웃 없음' : x.club === 'ok' ? `구단 합의 ${osM(x.ask)}` : x.club === 'closed' ? '구단 협상 종료' : `구단 요구 ${osM(x.ask)}${x.cut ? ` (처음 ${osM(x.ask0)})` : ''}`;
+  return `<div class="modal wide talk"><div class="k">해외 권리 협상${x.done ? ' · 종료' : ''}</div><h2>${esc(p.name)} <span class="small dim">${posKo(p)} · ${regOf(p)} · ${p.draftYear} ${p.pick}순위</span></h2>
+  <div class="small muted">${st}${t && x.club !== 'free' ? ` · 우리 부담 ${osM(t.pay)}(EIPPA 한도, 캡 제외) · 선수 부담 ${osM(t.share)}` : ''}${x.prom ? ' · 역할 약속' : ''}${x.scale ? ' · 루키 스케일 120%' : ''}<br>바이아웃 금액·해외 계약은 게임 내 추정 모델입니다. 선수의 마음은 숫자로 보이지 않습니다 — 직접 물어보세요.</div>
+  <div class="chat" id="chat">${x.log.map(([w, tx]) => `<div class="bub ${w === 'gm' ? 'gm' : 'them'}"><div class="who">${w === 'gm' ? '단장' : w === 'club' ? esc(nm) : w === 'sys' ? '운영팀' : esc(p.name)}</div>${esc(tx)}</div>`).join('')}</div>
+  ${x.done ? `<div class="small gold mt-8">결과: ${esc(x.res || '')}</div><div class="row"><button class="btn p" data-a="osclose">닫기</button></div>`
+    : `<div class="chips">${osOpts(x).map(([kk, l]) => `<button class="chip2 ${kk === 'deal' ? 'p' : ''}" data-a="osact" data-k="${kk}">${esc(l)}</button>`).join('')}</div>
+  <div class="tform"><input type="text" class="tfree" placeholder="직접 말하기 (예: 너무 비쌉니다 / 첫 시즌 출전 시간을 약속하죠)" data-tin="os"><button class="btn" data-a="ostxt">말하기</button></div>
+  <div class="row"><button class="btn" data-a="osclose">나중에 (협상 보류)</button></div>`}</div>`;
 }
 function poLoadCard() {   /* 플레이오프 출전 시간·피로 (fatigue.js) — 숫자 대신 말 */
   if (G.phase !== 'po' || typeof poLoadRows !== 'function') return ''; const u = me(), N = poNextOpp(u); if (!N || !N.live) return '';
@@ -5700,7 +5834,7 @@ function realInfo(p) {
 }
 function talkCard(p) { if (!G.promises || p.team !== me()) return ''; const L = G.promises.filter(q => q.pid === p.id).slice(-3).reverse(), tr = p.flag.includes('trade_req');
   if (!L.length && !tr) return ''; const ST = { open: '진행 중', kept: '지킴', broken: '어김', void: '판정 보류' };
-  return `<div class="card mt-10"><b class="small">GM과의 약속·관계</b>${tr ? '<div class="small bad">트레이드를 원한다는 뜻을 밝혔습니다.</div>' : ''}${L.map(q => `<div class="small">${q.d} · ${q.games}경기 평균 ${q.mpg}분 — <b class="${q.st === 'kept' ? 'good' : q.st === 'broken' ? 'bad' : ''}">${ST[q.st]}</b>${q.avg != null ? ` (실제 ${q.played}경기 ${q.avg}분)` : q.st === 'open' ? ` (${Math.max(0, q.until - G.S.day)}경기 남음)` : ''}</div>`).join('')}</div>`; }
+  return `<div class="card mt-10"><b class="small">GM과의 약속·관계</b>${tr ? '<div class="small bad">트레이드를 원한다는 뜻을 밝혔습니다.</div>' : ''}${L.map(q => `<div class="small">${q.d} · ${q.games}경기 평균 ${q.mpg}분 — <b class="${q.st === 'kept' ? 'good' : q.st === 'broken' ? 'bad' : ''}">${ST[q.st]}</b>${q.avg != null ? ` (실제 ${q.played}경기 ${q.avg}분)` : q.st === 'open' ? (q.from == null ? ' (개막 후 시작 — 해외 합류 때 약속)' : ` (${Math.max(0, q.until - G.S.day)}경기 남음)`) : ''}</div>`).join('')}</div>`; }
 function playerModal(id) {
   const p = findPlayer(+id); if (!p) return ''; const tv = tvEst(p), l = estLabel(p), hist = p.hist.slice(-5).reverse();
   const flags = p.flag.filter(f => ['폭발', '거품', '정체', 'major_inj'].includes(f)).map(f => `<span class="pill">${f === 'major_inj' ? '큰 부상 이력' : f === '폭발' ? '🔥 역할 폭발' : f === '거품' ? '거품 의심' : '정체'}</span>`).join('');
@@ -5921,7 +6055,7 @@ function render() {
   app.innerHTML = shell(pages[UI.page]()) + progHtml();
   const mm = $('.main'); if (mm) mm.scrollTop = sc;
   let md = ''; const M = UI.modal;
-  if (G.over && !UI.anim) md = careerOn() ? careerModal() : overModal(); else if (M) md = M.t === 'carresign' ? carResignModal() : M.t === 'stale' ? staleModal(M.v) : M.t === 'keys' ? keysModal() : M.t === 'bulk' ? bulkModal() : M.t === 'player' ? playerModal(M.v) : M.t === 'team' ? teamModal(M.v) : M.t === 'prospect' ? prospectModal(M.v) : M.t === 'box' ? boxModal(M.v) : M.t === 'series' ? seriesModal(M.v) : M.t === 'ext' ? extModal(M.m) : M.t === 'drpe' ? drpeModal(M.v) : M.t === 'rfa' ? rfaModal(M.v) : M.t === 'talk' ? talkModal() : M.t === 'hciv' ? hcIvModal(M.v) : M.t === 'stk' ? stkModal() : M.t === 'int' ? interviewModal(M.m) : M.t === 'confirm' ? confirmModal() : M.t === 'waive' ? waiveModal(M.v) : '';
+  if (G.over && !UI.anim) md = careerOn() ? careerModal() : overModal(); else if (M) md = M.t === 'carresign' ? carResignModal() : M.t === 'stale' ? staleModal(M.v) : M.t === 'keys' ? keysModal() : M.t === 'bulk' ? bulkModal() : M.t === 'player' ? playerModal(M.v) : M.t === 'team' ? teamModal(M.v) : M.t === 'prospect' ? prospectModal(M.v) : M.t === 'box' ? boxModal(M.v) : M.t === 'series' ? seriesModal(M.v) : M.t === 'ext' ? extModal(M.m) : M.t === 'drpe' ? drpeModal(M.v) : M.t === 'rfa' ? rfaModal(M.v) : M.t === 'talk' ? talkModal() : M.t === 'hciv' ? hcIvModal(M.v) : M.t === 'stk' ? stkModal() : M.t === 'os' ? osModal() : M.t === 'int' ? interviewModal(M.m) : M.t === 'confirm' ? confirmModal() : M.t === 'waive' ? waiveModal(M.v) : '';
   $('#modal').innerHTML = md ? `<div class="modalbg" data-a="bg">${md}</div>` : ''; $('#toast').innerHTML = UI.toast ? `<div class="toast">${esc(UI.toast)}</div>` : '';
   if (UI.page === 'system') fillSlots();
   { const ch = document.getElementById("chat"); if (ch) ch.scrollTop = ch.scrollHeight; const ti = document.querySelector(".tfree"); if (ti && UI.modal && UI.modal.t === "talk" && UI.modal.focus) { ti.focus(); UI.modal.focus = false; } }
@@ -6014,6 +6148,10 @@ document.addEventListener('click', async e => {
     case 'stkopen': { const [tp, pid] = String(v).split('|'); const r = stkOpen(tp, +pid); if (!r.ok) { toast(r.msg); break; } UI.modal = { t: 'stk' }; autosaveDue = true; render(); break; }
     case 'stkact': { const r = stkSay(k); if (!r.ok) toast(r.msg); else if (r.msg) toast(r.msg); autosaveDue = true; render(); break; }
     case 'stktxt': { const el = document.querySelector('[data-tin=stk]'); const r = stkText(el ? el.value : ''); if (!r.ok) toast(r.msg); else if (r.msg) toast(r.msg); autosaveDue = true; render(); break; }
+    case 'osopen': { const r = osOpen(+v); if (!r.ok) { toast(r.msg); break; } UI.modal = { t: 'os' }; autosaveDue = true; render(); break; }
+    case 'osact': { const r = osAct(k); if (!r.ok) toast(r.msg); else if (r.msg) toast(r.msg); autosaveDue = true; render(); break; }
+    case 'ostxt': { const el = document.querySelector('[data-tin=os]'); const r = osText(el ? el.value : ''); if (!r.ok) toast(r.msg); else if (r.msg) toast(r.msg); autosaveDue = true; render(); break; }
+    case 'osclose': { if (G.osx && G.osx.done) G.osx = null; UI.modal = null; render(); break; }
     case 'stkclose': { if (G.stk && G.stk.done) G.stk = null; UI.modal = null; render(); break; }
     case 'cact': { const r = coachAct(UI.cconv, k); toast(r.msg); if (r.ok) UI.cconv = null; autosaveDue = true; render(); break; }
     case 'renounce': { const r = cbaRenounce(v); toast(r.msg); autosaveDue = true; render(); break; }
@@ -6079,7 +6217,7 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('change', e => { const el = e.target; if (el.dataset.a === 'ptsort') { UI.sort = UI.sort || {}; const k = el.value; if (!k) delete UI.sort[el.dataset.v]; else UI.sort[el.dataset.v] = { k, dir: k === 'name' || k === 'pos' || k === 'arch' ? 'asc' : 'desc' }; render(); return; } if (el.dataset.a === 'fsel') { fget(el.dataset.v)[el.dataset.k] = el.value; render(); return; } if (el.dataset.a === 'ibcat') { UI.ibx.cat = el.value; render(); return; } if (el.dataset.a === 'bitem' && UI.modal && UI.modal.f) { UI.modal.f.item = el.value; render(); return; } if (el.dataset.a === 'sassign') { assignScout(+el.dataset.v, el.value); render(); } if (el.dataset.a === 'tteam') { UI.tradeTeam = +el.value; UI.get = []; UI.tp = []; render(); } if (el.dataset.a === 'pteam') { UI.pickTeam = +el.value; render(); } if (el.dataset.a === 'dtslot') { UI.dt.slot = +el.value; render(); } if (el.dataset.a === 'trsel') { stfSetFocus(+el.dataset.v, el.value); autosaveDue = true; render(); return; } if (el.dataset.a === 'poplan') { const r = poPlanSet(el.dataset.v, el.checked); toast(r.msg); autosaveDue = true; render(); return; } if (el.dataset.a === 'tacsel') { const r = tacSet(el.dataset.v, el.value); toast(r.msg); autosaveDue = true; render(); return; } if (el.dataset.a === 'ptsel') { if (+el.value) { const r = ptHire(+el.dataset.v, +el.value); toast(r.msg); autosaveDue = true; } render(); return; } if (el.dataset.a === 'twmode') { twSetMode(+el.dataset.v, el.value); autosaveDue = true; render(); } if (el.dataset.in && UI.modal && UI.modal.ext) { UI.modal.ext[el.dataset.in] = el.type === 'checkbox' ? el.checked : el.value; } if (el.dataset.tin && UI.modal && UI.modal.f) UI.modal.f[el.dataset.tin] = el.value; });
 document.addEventListener('input', e => { const el = e.target; if (el.dataset.a === 'fq') { fget(el.dataset.v).q = el.value; render(); return; } if (el.dataset.a === 'ibq') { UI.ibx.q = el.value; render(); return; } if (el.dataset.in && UI.modal && UI.modal.ext && el.type !== 'checkbox') UI.modal.ext[el.dataset.in] = el.value; if (el.dataset.tin && UI.modal && UI.modal.f) UI.modal.f[el.dataset.tin] = el.value; });
-document.addEventListener('keydown', e => { const el = e.target; if (e.key === 'Enter' && el.dataset && el.dataset.tin === 'text') { e.preventDefault(); const b = document.querySelector('[data-a=tsay][data-k=text]'); if (b) b.click(); } if (e.key === 'Enter' && el.dataset && el.dataset.tin === 'stk') { e.preventDefault(); const b = document.querySelector('[data-a=stktxt]'); if (b) b.click(); } });
+document.addEventListener('keydown', e => { const el = e.target; if (e.key === 'Enter' && el.dataset && el.dataset.tin === 'text') { e.preventDefault(); const b = document.querySelector('[data-a=tsay][data-k=text]'); if (b) b.click(); } if (e.key === 'Enter' && el.dataset && el.dataset.tin === 'os') { e.preventDefault(); const b = document.querySelector('[data-a=ostxt]'); if (b) b.click(); } if (e.key === 'Enter' && el.dataset && el.dataset.tin === 'stk') { e.preventDefault(); const b = document.querySelector('[data-a=stktxt]'); if (b) b.click(); } });
 function draftStepAIanim(force) {
   if (UI.draftTimer) return; const d = G.draft;
   const t = () => { if (d.i >= 60) { UI.draftTimer = null; render(); return; } if (d.seq[d.i] === me()) { UI.draftTimer = null; render(); return; } aiPickAt(d.i); render(); UI.draftTimer = setTimeout(t, 90); };

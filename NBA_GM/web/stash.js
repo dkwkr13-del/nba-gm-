@@ -97,7 +97,7 @@ function stashSeason(Y) {
     if (s.dom >= 3 && !s.ready) { s.ready = true; if (p.stashOf === G.user) addMsg({ from: '스카우트팀', title: `${p.name} NBA 데뷔 선언`, data: { pid: p.id }, body: `${p.name}이(가) 3시즌 연속 해외 리그에서 지배적인 활약을 보였고 NBA 도전을 선언했습니다. 선수단 화면에서 루키 계약으로 합류시킬 수 있습니다(권리 ${s.exp}년까지).` }); }
     if (p.stashOf === G.user) rep.push(`${p.name} (${p.age}세): ${inj ? '부상으로 시즌 대부분 결장 — 성장 정체' : `${ppg}점, ${role}${dom ? ' · 지배적 활약' : ''}`} · 권리 ${s.exp}년까지`);
   }
-  for (const p of stashList().slice()) { const t = p.stashOf; if (t === G.user || t == null) continue; const s = p.stash; if ((s.ready || Y + 1 >= s.exp) && G.teams[t].length < PASS_ROSTER && (s.ready || p.ovr >= 60)) stashSign(p, t); }
+  for (const p of stashList().slice()) { const t = p.stashOf; if (t === G.user || t == null) continue; const s = p.stash; if ((s.ready || Y + 1 >= s.exp) && G.teams[t].length < PASS_ROSTER && (s.ready || p.ovr >= 60) && (typeof osAIOk !== 'function' || osAIOk(p, t, Y))) stashSign(p, t); }
   if (rep.length) addMsg({ from: '스카우트팀', title: `${Y + 1}시즌 해외 스태시 보고`, body: rep.join('\n') + '\n해외 리그 관측 기록(게임 내 시뮬)입니다. 실제 능력은 추정이며 오차가 있습니다.' });
 }
 function stashLapse(p) {

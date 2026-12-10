@@ -239,6 +239,7 @@ function checkPromises() {
   ensureTalk(); if (G.phase !== 'reg') return;
   for (const q of G.promises) { if (q.st !== 'open') continue; const p = findPlayer(q.pid);
     if (!p || p.team !== me()) { q.st = 'void'; q.why = '선수 이적·방출'; if (p) p.mpgTarget = null; continue; }
+    if (q.from == null) { if (typeof osPromStart === 'function') osPromStart(q, p); continue; }
     if (G.S.day < q.until) continue;
     const ss = p.ss || { g: 0, min: 0 }, g = ss.g - q.g0, avg = g ? (ss.min - q.min0) / g : 0; p.mpgTarget = null; assignRoles(me());
     const pl = G.people[q.who]; q.played = g; q.avg = +avg.toFixed(1);
