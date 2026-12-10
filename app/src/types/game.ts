@@ -62,6 +62,12 @@ export interface TeamPicks {
   secondRound: Record<string, string>;
 }
 
+export interface TeamTactics {
+  offense: 'balanced' | 'pace_space' | 'motion' | 'paint_attack';
+  defense: 'man' | 'switch_all' | 'drop' | 'press';
+  pace: 'slow' | 'normal' | 'fast';
+}
+
 export interface Team {
   id: string;
   name: string;
@@ -83,6 +89,8 @@ export interface Team {
   coach: TeamCoach;
   players: Player[];
   picks: TeamPicks;
+  tactics?: TeamTactics;
+  starterIds?: string[];
   wins: number;
   losses: number;
   homeWins: number;

@@ -43,7 +43,17 @@ function cloneInitialFAs(): FreeAgent[] {
   return structuredClone(initialData.freeAgents);
 }
 
-export type ActiveTab = 'schedule' | 'standings' | 'roster' | 'finance' | 'picks' | 'fa' | 'league' | 'office';
+export type ActiveTab =
+  | 'schedule'
+  | 'standings'
+  | 'roster'
+  | 'trade'
+  | 'tactics'
+  | 'finance'
+  | 'picks'
+  | 'fa'
+  | 'league'
+  | 'office';
 
 interface GameStore {
   season: string;
@@ -74,6 +84,15 @@ interface GameStore {
 
   signFreeAgent: (faId: string, salary: number, contractLabel: string, isTwoWay: boolean) => Promise<void>;
   waivePlayer: (playerId: string) => Promise<void>;
+  executeTrade: (
+    partnerTeamId: string,
+    userPlayerIds: string[],
+    partnerPlayerIds: string[],
+    userPicks: { year: string; round: '1R' | '2R' }[],
+    partnerPicks: { year: string; round: '1R' | '2R' }[]
+  ) => Promise<void>;
+  updateTactics: (tactics: NonNullable<Team['tactics']>) => Promise<void>;
+  toggleStarter: (playerId: string) => Promise<void>;
   advanceDays: (days: number) => Promise<void>;
   simNextUserGame: () => Promise<void>;
   simToRegularSeasonEnd: () => Promise<void>;
@@ -488,6 +507,117 @@ export const useGameStore = create<GameStore>((set, get) => ({
       selectedPlayerId: state.selectedPlayerId === playerId ? null : state.selectedPlayerId,
       toast: { message: `${player.name} 웨이브 완료`, tone: 'info' },
     });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  executeTrade: async (partnerTeamId, userPlayerIds, partnerPlayerIds, userPicks, partnerPicks) => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const uIdx = state.teams.findIndex((t) => t.id === state.userTeamId);
+    const pIdx = state.teams.findIndex((t) => t.id === partnerTeamId);
+    if (uIdx < 0 || pIdx < 0) return;
+
+    const uTeam = structuredClone(state.teams[uIdx]);
+    const pTeam = structuredClone(state.teams[pIdx]);
+
+    const uSet = new Set(userPlayerIds);
+    const pSet = new Set(partnerPlayerIds);
+    const uOut = uTeam.players.filter((p) => uSet.has(p.id));
+    const pOut = pTeam.players.filter((p) => pSet.has(p.id));
+
+    uTeam.players = [...uTeam.players.filter((p) => !uSet.has(p.id)), ...pOut];
+    pTeam.players = [...pTeam.players.filter((p) => !pSet.has(p.id)), ...uOut];
+
+    // Remove traded players from starterIds
+    if (uTeam.starterIds) uTeam.starterIds = uTeam.starterIds.filter((id) => !uSet.has(id));
+    if (pTeam.starterIds) pTeam.starterIds = pTeam.starterIds.filter((id) => !pSet.has(id));
+
+    // Update pick assets text
+    for (const pk of userPicks) {
+      const bucketU = pk.round === '1R' ? uTeam.picks.firstRound : uTeam.picks.secondRound;
+      const bucketP = pk.round === '1R' ? pTeam.picks.firstRound : pTeam.picks.secondRound;
+      bucketU[pk.year] = `To ${pTeam.abbr} (traded)`;
+      bucketP[pk.year] = `${bucketP[pk.year] ?? 'Own'} + ${uTeam.abbr} ${pk.round}`;
+    }
+    for (const pk of partnerPicks) {
+      const bucketP = pk.round === '1R' ? pTeam.picks.firstRound : pTeam.picks.secondRound;
+      const bucketU = pk.round === '1R' ? uTeam.picks.firstRound : uTeam.picks.secondRound;
+      bucketP[pk.year] = `To ${uTeam.abbr} (traded)`;
+      bucketU[pk.year] = `${bucketU[pk.year] ?? 'Own'} + ${pTeam.abbr} ${pk.round}`;
+    }
+
+    const uOutSal = uOut.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
+    const pOutSal = pOut.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
+    uTeam.payroll = uTeam.payroll - uOutSal + pOutSal;
+    pTeam.payroll = pTeam.payroll - pOutSal + uOutSal;
+    uTeam.teamOvr = computeTeamOvr(uTeam.players);
+    pTeam.teamOvr = computeTeamOvr(pTeam.players);
+
+    const nextTeams = [...state.teams];
+    nextTeams[uIdx] = uTeam;
+    nextTeams[pIdx] = pTeam;
+
+    const uSummary = [...uOut.map((p) => p.name), ...userPicks.map((k) => `${k.year} ${k.round}`)].join(', ');
+    const pSummary = [...pOut.map((p) => p.name), ...partnerPicks.map((k) => `${k.year} ${k.round}`)].join(', ');
+
+    const log: ActivityLog = {
+      id: `log-trade-${Date.now()}`,
+      date: state.currentDate,
+      type: 'signing',
+      message: `[트레이드 성사] ${uTeam.abbr} ↔ ${pTeam.abbr} | 송출: ${uSummary} / 영입: ${pSummary}`,
+    };
+
+    set({
+      teams: nextTeams,
+      logs: [log, ...state.logs],
+      toast: { message: `${pTeam.abbr}와 트레이드 성사!`, tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  updateTactics: async (tactics) => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const idx = state.teams.findIndex((t) => t.id === state.userTeamId);
+    if (idx < 0) return;
+    const nextTeams = [...state.teams];
+    nextTeams[idx] = { ...nextTeams[idx], tactics };
+    set({
+      teams: nextTeams,
+      toast: { message: '팀 전술 설정이 저장되었습니다.', tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  toggleStarter: async (playerId) => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const idx = state.teams.findIndex((t) => t.id === state.userTeamId);
+    if (idx < 0) return;
+    const team = state.teams[idx];
+    const current =
+      team.starterIds && team.starterIds.length > 0
+        ? [...team.starterIds]
+        : [...team.players]
+            .filter((p) => !p.isTwoWay)
+            .sort((a, b) => b.ovr - a.ovr)
+            .slice(0, 5)
+            .map((p) => p.id);
+
+    let nextStarters: string[];
+    if (current.includes(playerId)) {
+      nextStarters = current.filter((id) => id !== playerId);
+    } else {
+      if (current.length >= 5) {
+        set({ toast: { message: '스타팅 5명이 이미 선택되어 있습니다. 먼저 1명을 벤치로 내려주세요.', tone: 'error' } });
+        return;
+      }
+      nextStarters = [...current, playerId];
+    }
+
+    const nextTeams = [...state.teams];
+    nextTeams[idx] = { ...team, starterIds: nextStarters };
+    set({ teams: nextTeams });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 

@@ -14,16 +14,23 @@ function getAvailableRotation(team: Team): Player[] {
     return p.injury.gamesOut <= 0;
   });
   const pool = healthy.length >= 8 ? healthy : team.players;
+  const starterSet = new Set(team.starterIds ?? []);
   return [...pool]
-    .sort((a, b) => Number(a.isTwoWay) - Number(b.isTwoWay) || b.ovr - a.ovr)
+    .sort((a, b) => {
+      const aStart = starterSet.has(a.id) ? 0 : 1;
+      const bStart = starterSet.has(b.id) ? 0 : 1;
+      if (aStart !== bStart) return aStart - bStart;
+      return Number(a.isTwoWay) - Number(b.isTwoWay) || b.ovr - a.ovr;
+    })
     .slice(0, 10);
 }
 
-function computeTeamStrength(team: Team, rotation: Player[], isHome: boolean): { off: number; def: number } {
+function computeTeamStrength(team: Team, rotation: Player[], isHome: boolean): { off: number; def: number; paceDelta: number } {
   const top8 = rotation.slice(0, 8);
   const weights = [0.22, 0.18, 0.15, 0.13, 0.11, 0.08, 0.07, 0.06];
   let off = 0;
   let def = 0;
+  let paceDelta = 0;
   top8.forEach((p, idx) => {
     const w = weights[idx] ?? 0.05;
     off += (p.ratings.off * 0.55 + p.ratings.sht * 0.25 + p.ratings.ply * 0.2) * w;
@@ -42,11 +49,41 @@ function computeTeamStrength(team: Team, rotation: Player[], isHome: boolean): {
     def += 0.7;
   }
 
+  // User tactics modifiers
+  const tac = team.tactics;
+  if (tac) {
+    if (tac.offense === 'pace_space') {
+      off += 1.4;
+      def -= 0.7;
+      paceDelta += 2.2;
+    } else if (tac.offense === 'motion') {
+      off += 0.9;
+      def += 0.2;
+    } else if (tac.offense === 'paint_attack') {
+      off += 1.0;
+      paceDelta -= 1.2;
+    }
+
+    if (tac.defense === 'switch_all') {
+      def += 1.2;
+    } else if (tac.defense === 'drop') {
+      def += 0.8;
+      paceDelta -= 1.0;
+    } else if (tac.defense === 'press') {
+      def += 1.5;
+      off -= 0.5;
+      paceDelta += 2.5;
+    }
+
+    if (tac.pace === 'fast') paceDelta += 3.0;
+    if (tac.pace === 'slow') paceDelta -= 3.0;
+  }
+
   if (isHome) {
     off += 1.4;
     def += 1.0;
   }
-  return { off, def };
+  return { off, def, paceDelta };
 }
 
 function splitIntoQuarters(total: number, hasOt: boolean): number[] {
@@ -155,7 +192,7 @@ export function simulateMatch(
   const homeStr = computeTeamStrength(homeTeam, homeRot, true);
   const awayStr = computeTeamStrength(awayTeam, awayRot, false);
 
-  const leagueAvg = isPlayoff ? 109.5 : 114.2;
+  const leagueAvg = (isPlayoff ? 109.5 : 114.2) + (homeStr.paceDelta + awayStr.paceDelta) * 0.5;
   const homeExp = leagueAvg + (homeStr.off - awayStr.def) * 0.68;
   const awayExp = leagueAvg + (awayStr.off - homeStr.def) * 0.68;
 

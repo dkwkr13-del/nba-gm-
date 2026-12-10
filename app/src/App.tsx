@@ -1,5 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Briefcase, Calendar, DollarSign, Globe, Layers, Trophy, UserPlus, Users } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Briefcase,
+  Calendar,
+  DollarSign,
+  Globe,
+  Layers,
+  Sliders,
+  Trophy,
+  UserPlus,
+  Users,
+} from 'lucide-react';
 import { BoxScoreModal } from './components/BoxScoreModal';
 import { FinanceTab } from './components/FinanceTab';
 import { FreeAgentsTab } from './components/FreeAgentsTab';
@@ -10,14 +21,18 @@ import { RosterTab } from './components/RosterTab';
 import { SaveLoadModal } from './components/SaveLoadModal';
 import { ScheduleTab } from './components/ScheduleTab';
 import { StandingsTab } from './components/StandingsTab';
+import { TacticsTab } from './components/TacticsTab';
 import { TeamSelect } from './components/TeamSelect';
 import { TopBar } from './components/TopBar';
+import { TradeTab } from './components/TradeTab';
 import { type ActiveTab, useGameStore } from './store/gameStore';
 
 const TABS: { id: ActiveTab; label: string; icon: typeof Users }[] = [
   { id: 'schedule', label: '일정 & 경기', icon: Calendar },
   { id: 'standings', label: '순위 & 플레이오프', icon: Trophy },
   { id: 'roster', label: '로스터', icon: Users },
+  { id: 'trade', label: '트레이드', icon: ArrowLeftRight },
+  { id: 'tactics', label: '전술 & 로테이션', icon: Sliders },
   { id: 'finance', label: '재정 & CBA', icon: DollarSign },
   { id: 'picks', label: '드래프트 픽', icon: Layers },
   { id: 'fa', label: 'FA 시장', icon: UserPlus },
@@ -74,6 +89,8 @@ export default function App() {
             {activeTab === 'schedule' && <ScheduleTab />}
             {activeTab === 'standings' && <StandingsTab />}
             {activeTab === 'roster' && <RosterTab />}
+            {activeTab === 'trade' && <TradeTab />}
+            {activeTab === 'tactics' && <TacticsTab />}
             {activeTab === 'finance' && <FinanceTab />}
             {activeTab === 'picks' && <PicksTab />}
             {activeTab === 'fa' && <FreeAgentsTab />}
