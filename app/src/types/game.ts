@@ -778,6 +778,7 @@ export interface PersistedGameSnapshot {
     logs: ActivityLog[];
     schedule?: ScheduledGame[];
     nbaCup?: NbaCupState | null;
+    showcaseResults?: Record<string, GameResult>;
     recentResults?: GameResult[];
     playerStats?: Record<string, PlayerSeasonStats>;
     playoffs?: PlayoffState | null;

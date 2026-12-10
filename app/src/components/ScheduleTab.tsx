@@ -826,27 +826,35 @@ export function ScheduleTab() {
                         </span>
                       </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                          <span className="team-monogram" style={{ width: 28, height: 28, fontSize: 11, background: away?.colors.primary ?? '#334155' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                          <span className="team-monogram" style={{ width: 24, height: 24, fontSize: 9.5, flexShrink: 0, background: away?.colors.primary ?? '#334155' }}>
                             {away?.abbr}
                           </span>
                           <div>
-                            <div style={{ fontWeight: 700, fontSize: 13 }}>{away?.abbr}</div>
-                            <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>OVR {away?.teamOvr}</div>
+                            <div style={{ fontWeight: 700, fontSize: 12, lineHeight: 1.2 }}>{away?.abbr}</div>
+                            <div style={{ fontSize: 10, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>OVR {away?.teamOvr}</div>
                           </div>
                         </div>
 
-                        <div className="font-mono" style={{ fontSize: 15, fontWeight: 800, color: g.played ? '#fdb927' : 'var(--text-secondary)' }}>
-                          {g.played ? `${g.awayScore} - ${g.homeScore}` : '@'}
+                        <div
+                          className="font-mono"
+                          style={{
+                            fontSize: 13,
+                            fontWeight: 800,
+                            whiteSpace: 'nowrap',
+                            color: g.played ? '#fdb927' : 'var(--text-secondary)',
+                          }}
+                        >
+                          {g.played ? `${g.awayScore}-${g.homeScore}` : '@'}
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
                           <div style={{ textAlign: 'right' }}>
-                            <div style={{ fontWeight: 700, fontSize: 13 }}>{home?.abbr}</div>
-                            <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>OVR {home?.teamOvr}</div>
+                            <div style={{ fontWeight: 700, fontSize: 12, lineHeight: 1.2 }}>{home?.abbr}</div>
+                            <div style={{ fontSize: 10, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>OVR {home?.teamOvr}</div>
                           </div>
-                          <span className="team-monogram" style={{ width: 28, height: 28, fontSize: 11, background: home?.colors.primary ?? '#334155' }}>
+                          <span className="team-monogram" style={{ width: 24, height: 24, fontSize: 9.5, flexShrink: 0, background: home?.colors.primary ?? '#334155' }}>
                             {home?.abbr}
                           </span>
                         </div>
