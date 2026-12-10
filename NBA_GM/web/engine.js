@@ -322,17 +322,22 @@ function newSeason() {
 const activeOf = (S, t) => { const A = G.teams[t].filter(p => !S.inj[p.id]); return typeof twActive === 'function' ? A.concat(twActive(S, t, A.length)) : A; };   // 투웨이: 정규시즌 콜업분 포함
 function strength(S, t) { const M = S.poOn && typeof PO_GMPG !== 'undefined' ? PO_GMPG : P.GMPG, act = promoteTargets(activeOf(S, t).sort((a, b) => b.ovr - a.ovr), t, M); const pen = typeof stfPen === 'function' ? stfPen : () => 0; return act.slice(0, 10).reduce((a, p, i) => a + (p.ovr - 70 - pen(S, p)) * M[i], 0) / 240 + (typeof stfTeamAdj === 'function' ? stfTeamAdj(t) : 0); }
 function say(txt, kind = 'news', extra = {}) { G.news.push(Object.assign({ d: dateStr(), txt, kind }, extra)); if (G.news.length > 400) G.news.shift(); }
-function boxFor(S, t, pts) {
+function boxFor(S, t, pts, ot = 0) {
   const act = promoteTargets(activeOf(S, t).sort((a, b) => b.est - a.est), t, P.GMPG).slice(0, 10);
-  let mins = act.map((p, i) => P.GMPG[i] * Math.max(.6, gauss(1, .1))); const k = 240 / mins.reduce((a, b) => a + b, 0); mins = mins.map(m => Math.min(42, m * k));
+  const TM = 240 + 25 * ot, CAP = 42 + 5 * ot; let mins = act.map((p, i) => P.GMPG[i] * Math.max(.6, gauss(1, .1))); const k = TM / mins.reduce((a, b) => a + b, 0); mins = mins.map(m => Math.min(CAP, m * k));
+  if (typeof gcMins === 'function') mins = gcMins(mins, TM, CAP);   // 정수 분·팀 합 240(+연장 25)
   const w = [], wr = [], wa = [];
   act.forEach((p, i) => { const m = mins[i], usg = p.usg || Math.max(.12, p.usgVis * .8), ts = p.ts - Math.max(0, usg - pUsgCeil(p)) * .6; w.push(usg * m * (.96 + (ts - .5) * 3.3));
     const big = BIGS.has(p.arch), gd = GUARDS.has(p.arch); wr.push(m * (big ? 3 : gd ? .7 : 1.2)); wa.push(m * (big ? .8 : gd ? 3 : 1.2) * (.6 + usg * 2)); });
   const tb = typeof tacBox === 'function' ? tacBox(S, t) : null;   // 전술별 분배(아이솔레이션 집중·모션 분산·포스트 빅맨·스페이스 슈터)
   if (tb) { const top = w.indexOf(Math.max(...w)); w.forEach((x, i) => { let y = tb.flat !== 1 ? Math.pow(x, tb.flat) : x; if (i === top) y *= tb.iso; if (BIGS.has(act[i].arch)) y *= tb.big; if (TS.sh.has(act[i].arch)) y *= tb.sh; w[i] = y; }); }
   const Pp = alloc(pts, w, .18), Rb = alloc(Math.round(gauss(44, 4)), wr, .3), A = alloc(Math.max(5, Math.round(pts * .235 * (tb ? tb.ast : 1) + gauss(0, 2.5))), wa, .3), lines = [];
+  const X = typeof gcLines === 'function' ? gcLines(S, t, act, mins, Pp) : null;   // 슈팅·스틸·블록·턴오버(경기센터, 해시)
   act.forEach((p, i) => { let ss = p.ss; if (!ss) ss = p.ss = { g: 0, min: 0, pts: 0, reb: 0, ast: 0, hi: 0 };
-    ss.g++; ss.min += mins[i]; ss.pts += Pp[i]; ss.reb += Rb[i]; ss.ast += A[i]; ss.hi = Math.max(ss.hi, Pp[i]); if (p.tw && typeof twPlayed === 'function') twPlayed(p, S); lines.push({ id: p.id, n: p.name, min: Math.round(mins[i]), pts: Pp[i], reb: Rb[i], ast: A[i] });
+    ss.g++; ss.min += mins[i]; ss.pts += Pp[i]; ss.reb += Rb[i]; ss.ast += A[i]; ss.hi = Math.max(ss.hi, Pp[i]); if (p.tw && typeof twPlayed === 'function') twPlayed(p, S);
+    const ln = { id: p.id, n: p.name, min: Math.round(mins[i]), pts: Pp[i], reb: Rb[i], ast: A[i] };
+    if (X) { const e = X[i]; ss.gx = (ss.gx || 0) + 1; for (const f of ['fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta', 'stl', 'blk', 'tov']) { ss[f] = (ss[f] || 0) + e[f]; ln[f] = e[f]; } }
+    lines.push(ln);
     if (Pp[i] >= 40) say(`${p.name}(${ABBR[t]}) ${Pp[i]}점 폭발!`, 'hot'); else if (Pp[i] >= 10 && Rb[i] >= 10 && A[i] >= 10) say(`${p.name}(${ABBR[t]}) 트리플더블 ${Pp[i]}-${Rb[i]}-${A[i]}`, 'hot'); });
   return lines;
 }
@@ -340,9 +345,10 @@ function playGame(S, h, a, box = true) {
   const tg = typeof tacGame === 'function' ? tacGame(S, h, a) : null, vk = tg ? tg.vk : 1;   // 전술(tactics.js): 적합도·숙련·상성·템포 — 난수 호출 수 불변
   const zh = (strength(S, h) - S.mu) / S.sd, za = (strength(S, a) - S.mu) / S.sd, margin = 3.5 * (zh - za + (tg ? (tg.dh - tg.da) / S.sd : 0)) + 2.3, base = gauss(99, 3) * 1.14 + (tg ? tg.pts / 2 : 0);
   let ph = Math.round(base + margin / 2 + gauss(0, 6) * vk), pa = Math.round(base - margin / 2 + gauss(0, 6) * vk);
-  if (ph === pa) { if (rnd() < .5) ph += 1 + Math.floor(rnd() * 8); else pa += 1 + Math.floor(rnd() * 8); }
-  if (tg) { let close; [ph, pa, close] = tacClutch(S, h, a, ph, pa, tg); tacAfter(S, h, a, ph, pa, close, tg); }
-  return box ? { ph, pa, bh: boxFor(S, h, ph), ba: boxFor(S, a, pa) } : { ph, pa };
+  let ot = 0; if (ph === pa) { ot = 1; if (rnd() < .5) ph += 1 + Math.floor(rnd() * 8); else pa += 1 + Math.floor(rnd() * 8); }   // 정규 시간 동점 → 연장 1회(경기센터)
+  let close = false, flip = false; if (tg) { [ph, pa, close, flip] = tacClutch(S, h, a, ph, pa, tg); tacAfter(S, h, a, ph, pa, close, tg); }
+  const x = { ot, close, flip, th: tg ? { off: tg.H.o.off, def: tg.H.o.def, pace: tg.H.o.pace } : null, ta: tg ? { off: tg.A.o.off, def: tg.A.o.def, pace: tg.A.o.pace } : null, clo: close && tg ? ((ph > pa ? tg.H : tg.A).C.clo || {}).name || null : null };
+  return box ? { ph, pa, x, bh: boxFor(S, h, ph, ot), ba: boxFor(S, a, pa, ot) } : { ph, pa, x };
 }
 const DEADLINE_DAY = 52, ALLSTAR_DAY = 56;
 function playDay() {
@@ -361,7 +367,7 @@ function playDay() {
     S.streak[w] = Math.max(0, S.streak[w]) + 1; S.streak[l] = Math.min(0, S.streak[l]) - 1;
     if (S.streak[w] === 10) say(`${ABBR[w]} 10연승!`, 'hot'); if (S.streak[l] === -10) say(`${ABBR[l]} 10연패...`);
     G.lastDay.push({ h, a, ph: r.ph, pa: r.pa });
-    if (h === G.user || a === G.user) { G.userLog.push({ day: S.day, h, a, ph: r.ph, pa: r.pa, bh: r.bh, ba: r.ba }); if (G.userLog.length > 30) G.userLog.shift(); }
+    if (h === G.user || a === G.user) { const x = r.x || {}; G.userLog.push({ day: S.day, h, a, ph: r.ph, pa: r.pa, bh: r.bh, ba: r.ba, ot: x.ot || 0, cl: x.close ? { close: true, flip: x.flip, clo: x.clo } : null, th: x.th, ta: x.ta, q: typeof gcFlow === 'function' ? gcFlow(S, h, a, r.ph, r.pa, x) : null }); if (G.userLog.length > 30) G.userLog.shift(); }
   }
   if (typeof twDay === 'function') twDay(S);
   S.day++; if (typeof coachDay === 'function') coachDay(S);

@@ -138,10 +138,10 @@ function tacGame(S, h, a) {   /* playGame 시작: 양 팀 전술 보정(마진 �
   return { dh, da, pts: pk[H.o.pace] + pk[A.o.pace] + (H.o.off === 'space' ? 1.5 : 0) + (A.o.off === 'space' ? 1.5 : 0), vk: (vk[H.o.pace] + vk[A.o.pace]) / 2, H, A };
 }
 function tacClutch(S, h, a, ph, pa, ctx) {   /* 3점 차 이내 접전: 감독 클러치 운영 + 클로저 → 승부 */
-  if (Math.abs(ph - pa) > 3) return [ph, pa, false]; S.gn = (S.gn || 0) + 1;
+  if (Math.abs(ph - pa) > 3) return [ph, pa, false, false]; S.gn = (S.gn || 0) + 1;
   const cl = X => .5 * X.sk.clu + (X.C.clo ? .2 + (X.C.clo.ovr - 80) / 40 : 0), d = cl(ctx.H) - cl(ctx.A) + .06;
   const pH = clamp(.5 + d * .6, .3, .7), hw = hrand('clutch', G.year, S.day, h, a, S.gn) < pH;
-  if (hw !== ph > pa) [ph, pa] = [pa, ph]; return [ph, pa, true];
+  const flip = hw !== ph > pa; if (flip) [ph, pa] = [pa, ph]; return [ph, pa, true, flip];
 }
 function tacAfter(S, h, a, ph, pa, close, ctx) {   /* 관측 기록: 접전 성적·우리 전술별 성적 */
   const w = ph > pa ? h : a, l = w === h ? a : h; if (close && !S.poOn) { S.close = S.close || {}; (S.close[w] = S.close[w] || [0, 0])[0]++; (S.close[l] = S.close[l] || [0, 0])[1]++; }

@@ -531,17 +531,22 @@ function newSeason() {
 const activeOf = (S, t) => { const A = G.teams[t].filter(p => !S.inj[p.id]); return typeof twActive === 'function' ? A.concat(twActive(S, t, A.length)) : A; };   // 투웨이: 정규시즌 콜업분 포함
 function strength(S, t) { const M = S.poOn && typeof PO_GMPG !== 'undefined' ? PO_GMPG : P.GMPG, act = promoteTargets(activeOf(S, t).sort((a, b) => b.ovr - a.ovr), t, M); const pen = typeof stfPen === 'function' ? stfPen : () => 0; return act.slice(0, 10).reduce((a, p, i) => a + (p.ovr - 70 - pen(S, p)) * M[i], 0) / 240 + (typeof stfTeamAdj === 'function' ? stfTeamAdj(t) : 0); }
 function say(txt, kind = 'news', extra = {}) { G.news.push(Object.assign({ d: dateStr(), txt, kind }, extra)); if (G.news.length > 400) G.news.shift(); }
-function boxFor(S, t, pts) {
+function boxFor(S, t, pts, ot = 0) {
   const act = promoteTargets(activeOf(S, t).sort((a, b) => b.est - a.est), t, P.GMPG).slice(0, 10);
-  let mins = act.map((p, i) => P.GMPG[i] * Math.max(.6, gauss(1, .1))); const k = 240 / mins.reduce((a, b) => a + b, 0); mins = mins.map(m => Math.min(42, m * k));
+  const TM = 240 + 25 * ot, CAP = 42 + 5 * ot; let mins = act.map((p, i) => P.GMPG[i] * Math.max(.6, gauss(1, .1))); const k = TM / mins.reduce((a, b) => a + b, 0); mins = mins.map(m => Math.min(CAP, m * k));
+  if (typeof gcMins === 'function') mins = gcMins(mins, TM, CAP);   // 정수 분·팀 합 240(+연장 25)
   const w = [], wr = [], wa = [];
   act.forEach((p, i) => { const m = mins[i], usg = p.usg || Math.max(.12, p.usgVis * .8), ts = p.ts - Math.max(0, usg - pUsgCeil(p)) * .6; w.push(usg * m * (.96 + (ts - .5) * 3.3));
     const big = BIGS.has(p.arch), gd = GUARDS.has(p.arch); wr.push(m * (big ? 3 : gd ? .7 : 1.2)); wa.push(m * (big ? .8 : gd ? 3 : 1.2) * (.6 + usg * 2)); });
   const tb = typeof tacBox === 'function' ? tacBox(S, t) : null;   // 전술별 분배(아이솔레이션 집중·모션 분산·포스트 빅맨·스페이스 슈터)
   if (tb) { const top = w.indexOf(Math.max(...w)); w.forEach((x, i) => { let y = tb.flat !== 1 ? Math.pow(x, tb.flat) : x; if (i === top) y *= tb.iso; if (BIGS.has(act[i].arch)) y *= tb.big; if (TS.sh.has(act[i].arch)) y *= tb.sh; w[i] = y; }); }
   const Pp = alloc(pts, w, .18), Rb = alloc(Math.round(gauss(44, 4)), wr, .3), A = alloc(Math.max(5, Math.round(pts * .235 * (tb ? tb.ast : 1) + gauss(0, 2.5))), wa, .3), lines = [];
+  const X = typeof gcLines === 'function' ? gcLines(S, t, act, mins, Pp) : null;   // 슈팅·스틸·블록·턴오버(경기센터, 해시)
   act.forEach((p, i) => { let ss = p.ss; if (!ss) ss = p.ss = { g: 0, min: 0, pts: 0, reb: 0, ast: 0, hi: 0 };
-    ss.g++; ss.min += mins[i]; ss.pts += Pp[i]; ss.reb += Rb[i]; ss.ast += A[i]; ss.hi = Math.max(ss.hi, Pp[i]); if (p.tw && typeof twPlayed === 'function') twPlayed(p, S); lines.push({ id: p.id, n: p.name, min: Math.round(mins[i]), pts: Pp[i], reb: Rb[i], ast: A[i] });
+    ss.g++; ss.min += mins[i]; ss.pts += Pp[i]; ss.reb += Rb[i]; ss.ast += A[i]; ss.hi = Math.max(ss.hi, Pp[i]); if (p.tw && typeof twPlayed === 'function') twPlayed(p, S);
+    const ln = { id: p.id, n: p.name, min: Math.round(mins[i]), pts: Pp[i], reb: Rb[i], ast: A[i] };
+    if (X) { const e = X[i]; ss.gx = (ss.gx || 0) + 1; for (const f of ['fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta', 'stl', 'blk', 'tov']) { ss[f] = (ss[f] || 0) + e[f]; ln[f] = e[f]; } }
+    lines.push(ln);
     if (Pp[i] >= 40) say(`${p.name}(${ABBR[t]}) ${Pp[i]}점 폭발!`, 'hot'); else if (Pp[i] >= 10 && Rb[i] >= 10 && A[i] >= 10) say(`${p.name}(${ABBR[t]}) 트리플더블 ${Pp[i]}-${Rb[i]}-${A[i]}`, 'hot'); });
   return lines;
 }
@@ -549,9 +554,10 @@ function playGame(S, h, a, box = true) {
   const tg = typeof tacGame === 'function' ? tacGame(S, h, a) : null, vk = tg ? tg.vk : 1;   // 전술(tactics.js): 적합도·숙련·상성·템포 — 난수 호출 수 불변
   const zh = (strength(S, h) - S.mu) / S.sd, za = (strength(S, a) - S.mu) / S.sd, margin = 3.5 * (zh - za + (tg ? (tg.dh - tg.da) / S.sd : 0)) + 2.3, base = gauss(99, 3) * 1.14 + (tg ? tg.pts / 2 : 0);
   let ph = Math.round(base + margin / 2 + gauss(0, 6) * vk), pa = Math.round(base - margin / 2 + gauss(0, 6) * vk);
-  if (ph === pa) { if (rnd() < .5) ph += 1 + Math.floor(rnd() * 8); else pa += 1 + Math.floor(rnd() * 8); }
-  if (tg) { let close; [ph, pa, close] = tacClutch(S, h, a, ph, pa, tg); tacAfter(S, h, a, ph, pa, close, tg); }
-  return box ? { ph, pa, bh: boxFor(S, h, ph), ba: boxFor(S, a, pa) } : { ph, pa };
+  let ot = 0; if (ph === pa) { ot = 1; if (rnd() < .5) ph += 1 + Math.floor(rnd() * 8); else pa += 1 + Math.floor(rnd() * 8); }   // 정규 시간 동점 → 연장 1회(경기센터)
+  let close = false, flip = false; if (tg) { [ph, pa, close, flip] = tacClutch(S, h, a, ph, pa, tg); tacAfter(S, h, a, ph, pa, close, tg); }
+  const x = { ot, close, flip, th: tg ? { off: tg.H.o.off, def: tg.H.o.def, pace: tg.H.o.pace } : null, ta: tg ? { off: tg.A.o.off, def: tg.A.o.def, pace: tg.A.o.pace } : null, clo: close && tg ? ((ph > pa ? tg.H : tg.A).C.clo || {}).name || null : null };
+  return box ? { ph, pa, x, bh: boxFor(S, h, ph, ot), ba: boxFor(S, a, pa, ot) } : { ph, pa, x };
 }
 const DEADLINE_DAY = 52, ALLSTAR_DAY = 56;
 function playDay() {
@@ -570,7 +576,7 @@ function playDay() {
     S.streak[w] = Math.max(0, S.streak[w]) + 1; S.streak[l] = Math.min(0, S.streak[l]) - 1;
     if (S.streak[w] === 10) say(`${ABBR[w]} 10연승!`, 'hot'); if (S.streak[l] === -10) say(`${ABBR[l]} 10연패...`);
     G.lastDay.push({ h, a, ph: r.ph, pa: r.pa });
-    if (h === G.user || a === G.user) { G.userLog.push({ day: S.day, h, a, ph: r.ph, pa: r.pa, bh: r.bh, ba: r.ba }); if (G.userLog.length > 30) G.userLog.shift(); }
+    if (h === G.user || a === G.user) { const x = r.x || {}; G.userLog.push({ day: S.day, h, a, ph: r.ph, pa: r.pa, bh: r.bh, ba: r.ba, ot: x.ot || 0, cl: x.close ? { close: true, flip: x.flip, clo: x.clo } : null, th: x.th, ta: x.ta, q: typeof gcFlow === 'function' ? gcFlow(S, h, a, r.ph, r.pa, x) : null }); if (G.userLog.length > 30) G.userLog.shift(); }
   }
   if (typeof twDay === 'function') twDay(S);
   S.day++; if (typeof coachDay === 'function') coachDay(S);
@@ -4187,10 +4193,10 @@ function tacGame(S, h, a) {   /* playGame 시작: 양 팀 전술 보정(마진 �
   return { dh, da, pts: pk[H.o.pace] + pk[A.o.pace] + (H.o.off === 'space' ? 1.5 : 0) + (A.o.off === 'space' ? 1.5 : 0), vk: (vk[H.o.pace] + vk[A.o.pace]) / 2, H, A };
 }
 function tacClutch(S, h, a, ph, pa, ctx) {   /* 3점 차 이내 접전: 감독 클러치 운영 + 클로저 → 승부 */
-  if (Math.abs(ph - pa) > 3) return [ph, pa, false]; S.gn = (S.gn || 0) + 1;
+  if (Math.abs(ph - pa) > 3) return [ph, pa, false, false]; S.gn = (S.gn || 0) + 1;
   const cl = X => .5 * X.sk.clu + (X.C.clo ? .2 + (X.C.clo.ovr - 80) / 40 : 0), d = cl(ctx.H) - cl(ctx.A) + .06;
   const pH = clamp(.5 + d * .6, .3, .7), hw = hrand('clutch', G.year, S.day, h, a, S.gn) < pH;
-  if (hw !== ph > pa) [ph, pa] = [pa, ph]; return [ph, pa, true];
+  const flip = hw !== ph > pa; if (flip) [ph, pa] = [pa, ph]; return [ph, pa, true, flip];
 }
 function tacAfter(S, h, a, ph, pa, close, ctx) {   /* 관측 기록: 접전 성적·우리 전술별 성적 */
   const w = ph > pa ? h : a, l = w === h ? a : h; if (close && !S.poOn) { S.close = S.close || {}; (S.close[w] = S.close[w] || [0, 0])[0]++; (S.close[l] = S.close[l] || [0, 0])[1]++; }
@@ -4288,6 +4294,109 @@ function hcOffer(id, sal, yrs, auto) {   /* sal: 현재 달러 M$ */
   if (n >= 3) { x.decl = G.year; cTrust(x, -1, `${teamName(u)}과의 감독 협상이 결렬됐다`); return { ok: false, end: true, msg: `${x.name}: "조건이 맞지 않는 것 같습니다. 다른 길을 찾겠습니다." — 협상 결렬` }; }
   const gap = (floor - s0) / floor, why = dm.auto && !auto ? ' 무엇보다 전술을 제가 책임질 수 없다면 이 자리를 맡기 어렵습니다.' : yrs < dm.yrs - 1 ? ' 기간이 너무 짧습니다 — 제 방식이 자리 잡을 시간이 필요합니다.' : '';
   return { ok: false, msg: `${x.name}: "${gap > .15 ? '기대와 거리가 꽤 있습니다.' : '조금만 더 맞춰 주시면 좋겠습니다.'}${why}" (남은 협상 ${3 - n}번)` };
+}
+
+'use strict';
+/* 경기센터 (통합개발프롬프트 A.3 게임형 경기센터, A.1 기록 정합, 룰_경기엔진 §41 쿼터 흐름·박스스코어 형식, 룰_AI시스템UI 박스스코어·경기 시뮬 출력, 내러티브_경기플레이오프 CMT-CLUTCH-01).
+   - 원칙: 별도의 가짜 결과·하이라이트를 만들지 않는다. 경기 엔진(득실 마진 모델 + 전술 + 클러치 판정)이 낸 최종 점수·연장·접전 판정을
+     같은 경기 경로(playGame/boxFor) 안에서 기록 단위로 분해한다. 포제션 단위 시뮬이 아니므로 '누가 언제 무슨 슛을'은 만들지 않는다.
+   - 박스스코어: 출전 시간은 정수로 팀 합 240분(연장 1회 +25분)에 맞춘다. 득점 = 2×2점 성공 + 3×3점 성공 + 자유투 성공을 선수마다 정확히 맞춘다.
+     2점·3점·자유투 비중과 성공률은 선수 유형(공개 아키타입)과 슛 효율(TS)로, 스틸·블록·턴오버는 팀 합(리그 평균 근처)을 출전 시간·유형 가중으로 나눈다.
+     리그 평균 목표: Basketball-Reference NBA League Averages – Per Game, 2025-26 정규시즌(2026-12-10 열람) 팀당 FGA 89.1·3PA 37.0·FTA 23.5·FG% .471·3P% .360·FT% .783·STL 8.4·BLK 4.8·TOV 14.5.
+   - 연장: 엔진에서 정규 시간 동점이 나온 경기(기존 동점 처리)를 연장 1회로 기록한다. 연장 점수는 최종 점수 차를 유지하도록 나눈다.
+   - 쿼터 점수: 최종(정규) 점수를 쿼터로 나눈 것(해시). 클러치 판정으로 승패가 뒤집힌 접전은 3쿼터까지 진 쪽이 앞서 있던 흐름으로 맞춘다(엔진 판정과 일치).
+     3쿼터 비중은 감독의 경기 중 조정 능력(숨김)을 소폭 따른다(§41 하프타임 조정). 화면에는 '쿼터 단위 분해'라고 밝힌다.
+   - 경기 후: 감독 코멘트·팬 반응·다음 경기 준비는 이 경기 기록(점수·쿼터·박스·전술·접전)에서만 문장을 만든다. 지표(팬/구단주 수치)는 바꾸지 않는다.
+   - 주 난수 미사용(hrand) — 경기 한 판의 주 난수 호출 수 불변. tactics.js 다음에 로드. */
+
+const GC_LG = { fga: 89.1, tpa: 37.0, fta: 23.5, fg: .471, tp: .360, ft: .783, stl: 8.4, blk: 4.8, tov: 14.5, src: 'Basketball-Reference NBA League Averages – Per Game, 2025-26 정규시즌 (2026-12-10 열람)' };
+function gcMins(m, T, cap) {   /* 정수 분, 합 = T(240 + 25×연장), 1인 상한 cap */
+  const fl = m.map(x => Math.min(cap, Math.floor(x))); let rem = T - fl.reduce((a, b) => a + b, 0);
+  const ord = m.map((x, i) => [x - Math.floor(x), i]).sort((a, b) => b[0] - a[0]).map(z => z[1]);
+  for (let pass = 0; rem > 0 && pass < 8; pass++) for (const i of ord) { if (rem <= 0) break; if (fl[i] < cap + pass) { fl[i]++; rem--; } }
+  for (const i of ord) { if (rem >= 0) break; if (fl[i] > 0) { fl[i]--; rem++; } }
+  return fl;
+}
+function gcAlloc(total, w, key) {   /* 결정적 분배(해시 가중, 최대 나머지) */
+  const v = w.map((x, i) => Math.max(1e-6, x * (.6 + .8 * hrand(key, i)))), s = v.reduce((a, b) => a + b, 0), raw = v.map(x => total * x / s), fl = raw.map(Math.floor);
+  let rem = total - fl.reduce((a, b) => a + b, 0); raw.map((x, i) => [x - fl[i], i]).sort((a, b) => b[0] - a[0]).slice(0, Math.max(0, rem)).forEach(([, i]) => fl[i]++); return fl;
+}
+const GC_TS = .575;   // 실제 로스터 TS 분포 중심(설계 추정)
+function gcShoot(p, pts, min, key) {   /* 득점을 2점·3점·자유투로 정확히 분해 + 시도 수 */
+  const r = k => hrand(key, p.id, k), a = p.arch, ts = p.ts || GC_TS, sh = TS.sh.has(a), big = BIGS.has(a), gd = GUARDS.has(a);
+  const p2 = clamp(.515 + (ts - GC_TS) * 1.1 + (big ? .06 : gd ? -.03 : 0), .4, .72), p3 = clamp(.36 + (ts - GC_TS) * .5 + (sh ? .015 : 0), .25, .46), pf = clamp(.815 + (big ? -.07 : gd ? .04 : 0) + (ts - GC_TS) * .5 + (r('fp') - .5) * .08, .5, .93);
+  const s3 = sh ? .68 : big ? .16 : gd ? .56 : .48, sF = big || TS.post.has(a) || TS.ath.has(a) ? .22 : sh ? .12 : .175;
+  let ftm = Math.min(pts, Math.round(pts * sF * (.55 + .9 * r('f')))), R = pts - ftm, tpm = Math.min(Math.floor(R / 3), Math.round(R * s3 * (.55 + .9 * r('t')) / 3));
+  let r2 = R - 3 * tpm; if (r2 % 2) { if (ftm > 0) { ftm--; r2++; } else if (tpm > 0) { tpm--; r2 += 3; } else { ftm++; r2--; } }
+  const fgm2 = r2 / 2, miss = (m, pc, k) => Math.max(0, Math.round(m * (1 - pc) / pc + (r(k) - .5) * 1.6));
+  let tpa = tpm + miss(tpm, p3, 'm3'), fga2 = fgm2 + miss(fgm2, p2, 'm2'); const fta = ftm + miss(ftm, pf, 'mf');
+  if (min >= 6) { const extra3 = Math.floor(r('x3') * (sh ? 4 : gd ? 3 : big ? 1 : 2) * min / 30), extra2 = pts === 0 ? 1 + Math.floor(r('x2') * 2) : 0; tpa += tpm === 0 ? extra3 : 0; fga2 += extra2; }
+  return { fgm: fgm2 + tpm, fga: fga2 + tpa, tpm, tpa, ftm, fta };
+}
+function gcLines(S, t, act, mins, Pp) {   /* boxFor에서: 슈팅·스틸·블록·턴오버 */
+  const key = ['gcb', G.year, S.day, t].join('|'), sh = act.map((p, i) => gcShoot(p, Pp[i], mins[i], key)), r = k => hrand(key, k);
+  const n = (m, sp) => Math.max(0, Math.round(m + (r(sp) - .5) * 2 * Math.sqrt(m) * 1.2));
+  const stl = gcAlloc(n(GC_LG.stl, 's'), act.map((p, i) => mins[i] * (GUARDS.has(p.arch) ? 1.3 : 1) * (TS.dw.has(p.arch) ? 1.4 : 1)), key + '|st');
+  const blk = gcAlloc(n(GC_LG.blk, 'b'), act.map((p, i) => mins[i] * (BIGS.has(p.arch) ? 3 : TS.rim.has(p.arch) ? 2.5 : GUARDS.has(p.arch) ? .3 : 1)), key + '|bk');
+  const tov = gcAlloc(n(GC_LG.tov, 'v'), act.map((p, i) => mins[i] * (p.usg || .18) * (GUARDS.has(p.arch) ? 1.3 : 1)), key + '|tv');
+  return act.map((p, i) => Object.assign(sh[i], { stl: stl[i], blk: blk[i], tov: tov[i] }));
+}
+function gcFlow(S, h, a, ph, pa, x) {   /* 쿼터 점수(정규 4쿼터 + 연장) — 최종 점수·연장·클러치 판정과 일치하도록 분해 */
+  const key = ['gcq', G.year, S.day, h, a].join('|'), out = { h: [], a: [], ot: x.ot || 0 };
+  let rh = ph, ra = pa; if (x.ot) { const y = 6 + Math.floor(hrand(key, 'oty') * 8); const lo = Math.min(ph, pa) - y; rh = ra = lo; out.oth = ph - lo; out.ota = pa - lo; }
+  const split = (tot, t, s) => { const adj = coachSk(stfOf(t, 'hc')).adj - .5, w = [0, 1, 2, 3].map(q => .25 + (hrand(key, s, q) - .5) * .07 + (q === 2 ? adj * .03 : 0)), sw = w.reduce((p, c) => p + c, 0); const v = w.map(z => Math.round(tot * z / sw)); v[3] += tot - v.reduce((p, c) => p + c, 0); return v; };
+  out.h = split(rh, h, 'h'); out.a = split(ra, a, 'a');
+  if (!x.ot && x.flip) {   /* 클러치 판정으로 뒤집힌 경기: 3쿼터까지는 진 쪽이 앞서 있었다 */
+    const W = ph > pa ? out.h : out.a, L = W === out.h ? out.a : out.h, lead3 = W[0] + W[1] + W[2] - (L[0] + L[1] + L[2]);
+    if (lead3 >= 0) { let mv = lead3 + 1 + Math.floor(hrand(key, 'fl') * 4); for (let q = 0; q < 3 && mv > 0; q++) { const c = Math.min(mv, Math.max(0, W[q] - 14)); W[q] -= c; W[3] += c; mv -= c; } }
+  }
+  return out;
+}
+const gcSum = L => L.reduce((a, z) => ({ min: a.min + z.min, pts: a.pts + z.pts, reb: a.reb + z.reb, ast: a.ast + z.ast, stl: a.stl + (z.stl || 0), blk: a.blk + (z.blk || 0), tov: a.tov + (z.tov || 0), fgm: a.fgm + (z.fgm || 0), fga: a.fga + (z.fga || 0), tpm: a.tpm + (z.tpm || 0), tpa: a.tpa + (z.tpa || 0), ftm: a.ftm + (z.ftm || 0), fta: a.fta + (z.fta || 0) }), { min: 0, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, tov: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0 });
+const gcPct = (m, a) => a ? (m / a * 100).toFixed(1) + '%' : '—';
+
+// ── 경기 후: 기록에서만 문장 만들기 ──
+function gcFacts(g, u) {
+  const home = g.h === u, opp = home ? g.a : g.h, my = home ? g.bh : g.ba, th = home ? g.ba : g.bh, mf = home ? g.ph : g.pa, of = home ? g.pa : g.ph, win = mf > of;
+  const q = g.q ? { me: home ? g.q.h : g.q.a, op: home ? g.q.a : g.q.h } : null, diffs = q ? q.me.map((v, i) => v - q.op[i]) : [], swing = q ? diffs.reduce((b, d, i) => Math.abs(d) > Math.abs(diffs[b]) ? i : b, 0) : null;
+  const top = L => L.slice().sort((a, b) => b.pts - a.pts)[0], ms = gcSum(my), os = gcSum(th);
+  const dd = my.filter(z => [z.pts, z.reb, z.ast].filter(v => v >= 10).length >= 2);
+  return { home, opp, my, th, mf, of, win, q, diffs, swing, ms, os, top: top(my), otop: top(th), dd, margin: Math.abs(mf - of), myTac: home ? g.th : g.ta, opTac: home ? g.ta : g.th };
+}
+function gcPost(g) {   /* 감독 경기 후 코멘트 */
+  const u = G.user, F = gcFacts(g, u), x = stfOf(u, 'hc'), L = [], QN = ['1쿼터', '2쿼터', '3쿼터', '4쿼터'];
+  if (g.ot) L.push(F.win ? '연장까지 가서 버텨 냈습니다. 선수들 체력이 걱정되지만 이긴 경기입니다.' : '연장까지 끌고 갔는데 마무리를 못 했습니다.');
+  else if (g.cl && g.cl.close) L.push(F.win ? (g.cl.flip ? '3쿼터까지 끌려가다 막판에 뒤집었습니다.' : '끝까지 접전이었는데 마지막 몇 분을 잘 넘겼습니다.') : (g.cl.flip ? '앞서다가 막판에 내줬습니다. 마지막 몇 분 운영은 제 책임입니다.' : '막판 승부에서 한 끗이 모자랐습니다.'));
+  else if (F.margin >= 20) L.push(F.win ? '처음부터 끝까지 우리 경기였습니다.' : '변명의 여지가 없는 경기였습니다. 영상 다시 보겠습니다.');
+  else L.push(F.win ? '준비한 대로 풀린 경기였습니다.' : '이길 수 있는 경기를 놓쳤습니다.');
+  if (F.q && Math.abs(F.diffs[F.swing]) >= 6) L.push(`${QN[F.swing]}가 승부처였습니다 — 그 쿼터 ${F.q.me[F.swing]}-${F.q.op[F.swing]}${F.diffs[F.swing] > 0 ? '로 벌렸습니다' : '로 밀렸습니다'}.`);
+  if (F.top) L.push(`${F.top.n} — ${[`${F.top.pts}점`, F.top.reb >= 8 && `${F.top.reb}리바운드`, F.top.ast >= 7 && `${F.top.ast}어시스트`, F.top.tpm >= 4 && `3점 ${F.top.tpm}개`].filter(Boolean).join(', ')}. ${F.win ? '팀을 이끌었습니다' : '혼자서는 역부족이었습니다'}.`);
+  const m3 = F.ms.tpa ? F.ms.tpm / F.ms.tpa : 0, o3 = F.os.tpa ? F.os.tpm / F.os.tpa : 0;
+  if (x && x.arch === '데이터 분석가') L.push(`3점 ${F.ms.tpm}/${F.ms.tpa}, 상대는 ${F.os.tpm}/${F.os.tpa}. 숫자가 결과를 말해 줍니다.`);
+  else if (x && x.arch === '수비 설계자') L.push(`상대 야투 ${gcPct(F.os.fgm, F.os.fga)}${F.os.fgm / Math.max(1, F.os.fga) < .45 ? ' — 수비는 계획대로 됐습니다' : ' — 수비에서 너무 쉽게 내줬습니다'}.`);
+  else if (Math.abs(m3 - o3) >= .1) L.push(m3 > o3 ? '외곽이 잘 들어간 날이었습니다.' : '외곽 수비와 슛 감각 둘 다 아쉬웠습니다.');
+  if (F.ms.tov - F.os.tov >= 5) L.push(`턴오버 ${F.ms.tov}개 — 공을 너무 쉽게 줬습니다.`);
+  if (F.myTac && F.opTac) { const m1 = TAC_MU[F.myTac.off][F.opTac.def]; if (m1 > .05) L.push(`상대 ${TAC_DEF[F.opTac.def]}를 우리 ${TAC_OFF[F.myTac.off]}로 공략한 게 통했습니다.`); else if (m1 < -.05 && !F.win) L.push(`상대 ${TAC_DEF[F.opTac.def]}에 우리 ${TAC_OFF[F.myTac.off]}가 막혔습니다. 다음엔 다른 답을 준비하겠습니다.`); }
+  return L;
+}
+function gcFan(g) {   /* 팬 반응(문장만, 지표 변화 없음) */
+  const F = gcFacts(g, G.user), sk = G.S ? G.S.streak[G.user] : 0;
+  if (sk >= 5) return `${sk}연승 — 홈 팬 분위기가 뜨겁습니다.`; if (sk <= -5) return `${-sk}연패 — 팬 게시판에 불만이 쌓이고 있습니다.`;
+  if (g.ot || (g.cl && g.cl.close)) return F.win ? '접전 승리에 팬들이 열광했습니다.' : '아쉬운 패배에 탄식이 나왔습니다.';
+  return F.margin >= 20 ? (F.win ? '대승에 팬들이 일찌감치 축제 분위기였습니다.' : '대패에 관중석이 일찍 비었습니다.') : F.win ? '무난한 승리.' : '평범한 패배 — 큰 반응은 없었습니다.';
+}
+function gcHighlights(g) {   /* 박스에서 뽑은 기록 하이라이트(실제 기록만) */
+  const out = [], all = [[g.h, g.bh], [g.a, g.ba]];
+  for (const [t, L] of all) for (const z of L) {
+    if (z.pts >= 30) out.push(`${z.n}(${ABBR[t]}) ${z.pts}점 — 야투 ${z.fgm}/${z.fga}${z.tpm ? `, 3점 ${z.tpm}/${z.tpa}` : ''}`);
+    else if ([z.pts, z.reb, z.ast].filter(v => v >= 10).length >= 3) out.push(`${z.n}(${ABBR[t]}) 트리플더블 ${z.pts}-${z.reb}-${z.ast}`);
+    else if (z.tpm >= 6) out.push(`${z.n}(${ABBR[t]}) 3점 ${z.tpm}개`);
+    else if (z.reb >= 15) out.push(`${z.n}(${ABBR[t]}) ${z.reb}리바운드`);
+    else if ((z.blk || 0) >= 5) out.push(`${z.n}(${ABBR[t]}) 블록 ${z.blk}개`);
+    else if (t === G.user && [z.pts, z.reb, z.ast].filter(v => v >= 10).length >= 2) out.push(`${z.n}(${ABBR[t]}) 더블더블 ${z.pts}점 ${z.reb}리바운드 ${z.ast}어시스트`);
+  }
+  if (g.ot) out.push('정규 시간 동점 → 연장전'); if (g.cl && g.cl.close && g.cl.clo) out.push(`3점 차 이내 접전 — 이긴 쪽 클로저형 ${g.cl.clo}`);
+  return out.slice(0, 6);
 }
 
 'use strict';
@@ -4965,7 +5074,7 @@ function scoutClass() {
 function pageLeague() {
   const t = tab('league', G.phase === 'reg' ? 'stand' : 'hist'), tabs = [['stand', '순위'], ['sched', '일정·결과'], ['stats', '기록'], ['po', '플레이오프'], ['hist', '역대·어워드'], ['news', '뉴스 허브']]; let b = '';
   if (t === 'stand') b = G.S ? `<div class="grid g2">${['E', 'W'].map(c => `<div class="card"><h3>${c === 'E' ? '동부' : '서부'}</h3><table><tr><th></th><th>팀</th><th class="r">승-패</th><th class="r">승률</th><th class="r">전력</th></tr>${standings(c).map((tt, i) => `<tr class="clk ${tt === me() ? 'me' : ''} ${i === 7 ? 'cut' : ''}" data-a="team" data-v="${tt}"><td class="dim">${i + 1}</td><td>${logo(tt, 'sm')} ${TEAMS[tt][1]}</td><td class="r">${G.S.rec[tt][0]}-${G.S.rec[tt][1]}</td><td class="r muted">${(G.S.rec[tt][0] / Math.max(1, G.S.rec[tt][0] + G.S.rec[tt][1])).toFixed(3).slice(1)}</td><td class="r muted">${ratingEst(tt).toFixed(1)}</td></tr>`).join('')}</table></div>`).join('')}</div>` : '<div class="card muted">시즌이 시작되면 표시됩니다.</div>';
-  else if (t === 'sched') b = `<div class="card"><h3>우리 경기 결과</h3>${G.userLog.length ? `<table>${G.userLog.slice().reverse().map(g => { const home = g.h === me(), opp = home ? g.a : g.h, mf = home ? g.ph : g.pa, of = home ? g.pa : g.ph; return `<tr class="clk" data-a="box" data-v="${g.day}"><td class="dim">${g.day + 1}</td><td class="${mf > of ? 'good' : 'bad'}"><b>${mf > of ? '승' : '패'}</b></td><td>${home ? 'vs' : '@'} ${teamName(opp)}</td><td class="r">${mf} : ${of}</td><td class="muted small">박스스코어 ›</td></tr>`; }).join('')}</table>` : '<div class="scrow empty">경기가 없습니다.</div>'}</div>`;
+  else if (t === 'sched') b = `<div class="card"><h3>우리 경기 결과</h3>${G.userLog.length ? `<table>${G.userLog.slice().reverse().map(g => { const home = g.h === me(), opp = home ? g.a : g.h, mf = home ? g.ph : g.pa, of = home ? g.pa : g.ph; return `<tr class="clk" data-a="box" data-v="${g.day}"><td class="dim">${g.day + 1}</td><td class="${mf > of ? 'good' : 'bad'}"><b>${mf > of ? '승' : '패'}</b></td><td>${home ? 'vs' : '@'} ${teamName(opp)}</td><td class="r">${mf} : ${of}</td><td class="muted small">경기센터 ›</td></tr>`; }).join('')}</table>` : '<div class="scrow empty">경기가 없습니다.</div>'}</div>`;
   else if (t === 'stats') b = G.S ? statsHtml() : '<div class="card muted">시즌 기록이 없습니다.</div>';
   else if (t === 'po') b = G.po ? `<div class="card"><h3>${seasonLabel()} 플레이오프</h3>${G.po.series.filter(s => s.round < G.poShown || G.phase !== 'po').map(s => `<div style="padding:5px 0;${s.w === me() || s.l === me() ? 'color:var(--gold)' : ''}">${G.po.rounds[s.round]} · ${s.c !== '-' ? (s.c === 'E' ? '동부' : '서부') + ' · ' : ''}<b>${TEAMS[s.w][1]}</b> def. ${TEAMS[s.l][1]} ${s.x}-${s.y}</div>`).join('') || '<div class="scrow empty">진행하면 공개됩니다.</div>'}</div>` : '<div class="card muted">플레이오프 전입니다.</div>';
   else if (t === 'hist') b = `<div class="grid g2"><div class="card"><h3>우리 시즌 기록</h3><table><tr><th>시즌</th><th class="r">성적</th><th>결과</th><th>구단주 반응</th></tr>${G.hist.map(h => `<tr><td>${h.label}${h.t != null && h.t !== me() ? ` <span class="muted small">(${ABBR[h.t]})</span>` : ''}</td><td class="r">${h.W}-${h.L}</td><td>${h.champ ? '🏆 우승' : h.po ? ['1라운드', '2라운드', '컨퍼런스 파이널', '파이널'][Math.min(3, h.round)] + ' 탈락' : '플레이오프 실패'}</td><td class="${h.dOwner >= 2 ? 'good' : h.dOwner <= -2 ? 'bad' : 'muted'}">${dWords(h.dOwner)}</td></tr>`).join('') || '<tr><td class="muted">기록이 없습니다.</td></tr>'}</table></div>
@@ -5161,7 +5270,8 @@ function playerModal(id) {
   const eval_ = card('평가', kv([['추정 OVR', `${ovrShow(p)} <span class="dim small">(±${p.age <= 22 ? 4 : 2})</span>`], ['시장 추정 가치', mon(value(p, G.year, p.est))], ['트레이드 가치', `<span class="${tv < 0 ? 'bad' : 'good'}">${tv >= 0 ? '+' : ''}${tv.toFixed(0)} ${tv < -3 ? '→ ' + dumpCost(tv) : ''}</span>`], ['기분', mood], ...(p.hon && honText(p) ? [['수상·선정(게임 내 기록)', honText(p)]] : [])]), { cls: 'flat' });
   const cont = card('계약·공개 지표', kv([['연봉', p.slotK && p.team != null && p.rookie ? `${mon(p.sal)} × ${p.years}년 <span class="small ${p.slotK === 'low' ? 'good' : 'warn'}">${{ low: '슬롯 80% 하한 수용', cap: '슬롯 120% 상한 계약', agree: '슬롯 100% (협상 타결)', forced: '홀드아웃 후 슬롯 100% 합의' }[p.slotK]}</span>` : p.holdout ? `미계약 <span class="small bad">홀드아웃 중 (슬롯 ${mon(p.slot || p.sal)})</span>` : p.ng2 && p.team != null ? `${mon(p.sal)} × ${p.years}년 <span class="small warn">비보장 (개막 전 방출 시 데드캡 없음)</span>` : p.stashOf != null ? `해외 스태시 (드래프트 권리만 보유${p.stash && (p.stash.tr || []).length ? ' · 권리 이동: ' + p.stash.tr.map(x => `${x.d} ${ABBR[x.from]}→${ABBR[x.to]}`).join(', ') : ''})` : p.tw ? '투웨이 계약 (캡 미산입)' : `${mon(p.sal)} × ${p.years}년 ${chip(l)}`], ['공개 사용률 상한', `${(p.usgVis * 100).toFixed(0)}%`], ['TS%', `${(p.ts * 100).toFixed(1)}%`]]), { cls: 'flat' });
   const rec = card('최근 시즌', `<table><tr><th>시즌</th><th class="r">OVR</th><th class="r">PTS</th><th>팀</th></tr>${hist.map(h => `<tr><td>${seasonLabel(h[0])}</td><td class="r">${Math.round(h[1])}</td><td class="r">${h[2]}</td><td>${h[3] != null ? ABBR[h[3]] : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">기록 없음</td></tr>'}</table>`, { cls: 'flat' });
-  return `<div class="modal wide">${head}<div class="grid g2 gtop">${eval_}${cont}</div><div class="mt-8">${rec}</div>
+  const ssn = p.ss && p.ss.g && G.phase === 'reg' ? (() => { const z = p.ss, f = v => (v / z.g).toFixed(1); return `<div class="small mt-8"><b>이번 시즌 (게임 내 기록)</b> ${z.g}경기 · ${f(z.min)}분 · ${f(z.pts)}점 ${f(z.reb)}리바 ${f(z.ast)}어시${z.fga != null ? ` · 야투 ${gcPct(z.fgm, z.fga)} · 3점 ${gcPct(z.tpm, z.tpa)} · 자유투 ${gcPct(z.ftm, z.fta)} · 스틸 ${(z.stl / (z.gx || z.g)).toFixed(1)} 블록 ${(z.blk / (z.gx || z.g)).toFixed(1)} 턴오버 ${(z.tov / (z.gx || z.g)).toFixed(1)}` : ''}</div>`; })() : '';
+  return `<div class="modal wide">${head}<div class="grid g2 gtop">${eval_}${cont}</div>${ssn}<div class="mt-8">${rec}</div>
   ${talkCard(p)}${typeof twInfo === 'function' ? twInfo(p) : ''}${p.draftRep ? `<div class="card mt-10"><h3>지명 당시 우리 평가 <span class="r">${p.draftRep.d} 기준</span></h3><div class="small">현재 기량 ${rng1(p.draftRep.est, p.draftRep.sdN)} · 상한 ${rng1(p.draftRep.ceil, p.draftRep.sdC)} · 보고서 ${p.draftRep.n}건 (${esc(p.draftRep.who.join(', ') || '공개 정보')})</div><div class="small dim">과거 관측입니다. 이후 성장·부상으로 지금과 다를 수 있습니다.</div></div>` : ''}${p.draftPress ? `<div class="small dim mt-10">지명 당시 언론 평가: ${p.draftPress.n}순위 · 공개 빅보드 ${p.draftPress.bb}위${p.draftPress.k ? ' · ' + PRESS_K[p.draftPress.k] : ''} (${p.draftPress.d} 기준 외부 여론)</div>` : ''}${realInfo(p)}
   <div class="row"><button class="btn" data-a="close">닫기</button></div></div>`;
 }
@@ -5174,9 +5284,31 @@ function teamModal(t) {
   return `<div class="modal wide"><div class="pcard-h">${logo(t, 'sm')}<div><div class="k">구단</div><h2>${TEAMS[t][1]}</h2></div></div><div class="grid g2 gtop">${card('개요', info, { cls: 'flat' })}${card('로스터 (추정 OVR)', `<div class="ovf">${roster}</div>`, { cls: 'flat' })}</div>
   <div class="row">${t !== me() ? btn('이 구단과 트레이드', 'mlink', { k: 'tteam', v: t, p: 1 }) : ''}<button class="btn" data-a="close">닫기</button></div></div>`;
 }
-function boxModal(day) {
-  const g = G.userLog.find(x => x.day === +day); if (!g) return ''; const tbl = (t, L) => `<h3 class="m-12-4">${TEAMS[t][1]}</h3><table><tr><th>선수</th><th class="r">MIN</th><th class="r">PTS</th><th class="r">REB</th><th class="r">AST</th></tr>${L.map(x => `<tr><td>${x.n}</td><td class="r">${x.min}</td><td class="r"><b>${x.pts}</b></td><td class="r">${x.reb}</td><td class="r">${x.ast}</td></tr>`).join('')}</table>`;
-  return `<div class="modal wide"><h2>${ABBR[g.a]} @ ${ABBR[g.h]} <span class="muted">${g.pa} : ${g.ph}</span></h2><div class="k">${g.day + 1}번째 라운드</div>${tbl(g.h, g.bh)}${tbl(g.a, g.ba)}<div class="row"><button class="btn" data-a="close">닫기</button></div></div>`;
+function boxModal(day) {   /* 경기센터 (gamecenter.js): 스코어보드·쿼터·전술·박스·하이라이트·감독/팬·다음 경기 */
+  const g = G.userLog.find(x => x.day === +day); if (!g) return ''; const u = me(), nx = typeof gcPost === 'function' && g.bh.length && g.bh[0].fga != null;
+  const QN = ['1Q', '2Q', '3Q', '4Q'], q = g.q, rp = UI.modal.qs, nq = q ? 4 + (g.ot ? 1 : 0) : 0, shown = q && rp != null ? rp : nq;   // 쿼터별로 다시 보기: rp = 공개한 쿼터 수
+  const qv = (side, i) => i < 4 ? q[side][i] : q[side === 'h' ? 'oth' : 'ota'], cum = side => { let v = 0; for (let i = 0; i < shown; i++) v += qv(side, i); return v; };
+  const sh = q && shown < nq ? cum('h') : g.ph, sa = q && shown < nq ? cum('a') : g.pa, done = !q || shown >= nq;
+  const tags = done ? [g.ot ? '<span class="tag">연장</span>' : '', g.cl && g.cl.close ? '<span class="tag">3점 차 이내 접전</span>' : '', g.cl && g.cl.flip ? '<span class="tag">막판 역전</span>' : ''].join(' ') : `<span class="tag">${shown === 0 ? '경기 전' : shown <= 4 ? QN[shown - 1] + ' 종료' : ''}</span>`;
+  const side = (t, v, w) => `<div class="tc">${logo(t, 'lg')}<div><b>${ABBR[t]}</b> <span class="small muted">${t === g.h ? '홈' : '원정'}</span></div><div class="bignum ${done ? (w ? 'good' : 'dim') : ''}">${v}</div></div>`;
+  const board = `<div class="fx fx-c fx-around my-8">${side(g.a, sa, g.pa > g.ph)}<b class="muted">@</b>${side(g.h, sh, g.ph > g.pa)}</div><div class="tc small">${tags}</div>`;
+  const qt = q ? `<table class="mt-8 gc-q"><tr><th></th>${QN.map((z, i) => `<th class="r">${z}</th>`).join('')}${g.ot ? '<th class="r">OT</th>' : ''}<th class="r">합계</th></tr>${[['a', g.a], ['h', g.h]].map(([sd, t]) => `<tr><td><b>${ABBR[t]}</b></td>${Array.from({ length: nq }, (_, i) => `<td class="r">${i < shown ? qv(sd, i) : '·'}</td>`).join('')}<td class="r"><b>${sd === 'h' ? sh : sa}</b></td></tr>`).join('')}</table>
+    <div class="row">${shown < nq ? btn(shown === 0 ? '1쿼터 보기' : '다음 쿼터 ›', 'gcq', { s: 1, v: shown + 1 }) + btn('결과 바로 보기', 'gcq', { s: 1, v: nq }) : btn('쿼터별로 다시 보기', 'gcq', { s: 1, v: 0 })}</div>` : '<div class="small dim">이 경기는 쿼터 기록 이전 세이브에서 치러졌습니다.</div>';
+  const tac = o => o ? `${TAC_OFF[o.off]} · ${TAC_DEF[o.def]} · 템포 ${TAC_PACE[o.pace]}` : '—';
+  const tacC = g.th || g.ta ? card('양 팀 전술 (경기에서 드러난 것)', kv([[ABBR[g.a], tac(g.ta)], [ABBR[g.h], tac(g.th)]]) + (g.cl && g.cl.clo ? `<div class="small mt-6">막판 승부를 이긴 쪽 클로저형: <b>${esc(g.cl.clo)}</b></div>` : ''), { cls: 'flat' }) : '';
+  const tbl = (t, L) => { const T = gcSum(L), R = z => nx ? `<td class="r" data-l="STL">${z.stl}</td><td class="r" data-l="BLK">${z.blk}</td><td class="r" data-l="TOV">${z.tov}</td><td class="r" data-l="FG">${z.fgm}-${z.fga}</td><td class="r" data-l="3P">${z.tpm}-${z.tpa}</td><td class="r" data-l="FT">${z.ftm}-${z.fta}</td>` : '';
+    return `<h3 class="m-12-4">${logo(t, 'sm')} ${TEAMS[t][1]}</h3><div class="oa"><table class="gc-box"><tr><th>선수</th><th class="r">MIN</th><th class="r">PTS</th><th class="r">REB</th><th class="r">AST</th>${nx ? '<th class="r">STL</th><th class="r">BLK</th><th class="r">TOV</th><th class="r">FG</th><th class="r">3P</th><th class="r">FT</th>' : ''}</tr>
+    ${L.map(z => `<tr class="clk" data-a="player" data-v="${z.id}"><td>${esc(z.n)}</td><td class="r" data-l="MIN">${z.min}</td><td class="r" data-l="PTS"><b>${z.pts}</b></td><td class="r" data-l="REB">${z.reb}</td><td class="r" data-l="AST">${z.ast}</td>${R(z)}</tr>`).join('')}
+    <tr class="hl"><td><b>팀 합계</b></td><td class="r">${T.min}</td><td class="r"><b>${T.pts}</b></td><td class="r">${T.reb}</td><td class="r">${T.ast}</td>${R(T)}</tr>
+    ${nx ? `<tr><td class="small muted">성공률</td><td colspan="7"></td><td class="r small">${gcPct(T.fgm, T.fga)}</td><td class="r small">${gcPct(T.tpm, T.tpa)}</td><td class="r small">${gcPct(T.ftm, T.fta)}</td></tr>` : ''}</table></div>`; };
+  let post = '';
+  if (done && nx) { const hl = gcHighlights(g), cm = gcPost(g), x = stfOf(u, 'hc');
+    post = `<div class="grid g2 gtop mt-8">${card('기록 하이라이트', hl.length ? `<ul>${hl.map(z => `<li>${esc(z)}</li>`).join('')}</ul>` : empty('눈에 띄는 개인 기록은 없었습니다'), { cls: 'flat' })}${card(`${x ? esc(x.name) + ' 감독' : '코치진'} 경기 후`, `<ul>${cm.map(z => `<li>"${esc(z)}"</li>`).join('')}</ul><div class="small muted mt-6">팬 반응: ${esc(gcFan(g))}</div>`, { cls: 'flat' })}</div>`; }
+  let nxt = ''; const S = G.S;
+  if (done && G.phase === 'reg' && S && S.day < 82 && g === G.userLog[G.userLog.length - 1]) { for (let d = S.day; d < Math.min(82, S.day + 6) && !nxt; d++) { const z = (S.sched[d] || []).find(([h, a]) => h === u || a === u); if (z) { const op = z[0] === u ? z[1] : z[0]; nxt = `<div class="small mt-8"><b>다음 경기</b> · ${z[0] === u ? 'vs' : '@'} ${teamName(op)} (${d === S.day ? '다음 경기일' : d - S.day + 1 + '번째 경기일'}) · 상대 경향(경기 관찰): ${tacPub(op)} ${btn('전술 준비', 'gcprep', { s: 1 })}</div>`; } } }
+  return `<div class="modal wide"><div class="k">경기센터 · ${g.day + 1}번째 경기일</div>${board}${qt}${done ? tacC + tbl(g.a, g.ba) + tbl(g.h, g.bh) : '<div class="small muted mt-8">다시 보기 중 — 박스스코어·하이라이트는 경기가 끝나면 나옵니다.</div>'}${post}${nxt}
+  <div class="small dim mt-8">점수·연장·접전 판정은 경기 엔진 결과입니다. 쿼터 점수와 슈팅 기록은 그 결과를 쿼터·기록 단위로 나눈 것(포제션 단위 재현 아님)이고, 슈팅 비중은 2025-26 리그 평균(Basketball-Reference, 2026-12-10 열람)에 맞춘 설계 추정입니다.</div>
+  <div class="row"><button class="btn" data-a="close">닫기</button></div></div>`;
 }
 function extModal(m) {
   const p = findPlayer(m.data.pid); G.extAsk = G.extAsk || {}; const o = G.extAsk[p.id] || (G.extAsk[p.id] = marketOffer(p, G.year + 1, 0)); const d = UI.modal.ext || (UI.modal.ext = { sal: Math.round(o.sal * 10) / 10, yrs: o.yrs });
@@ -5400,6 +5532,8 @@ document.addEventListener('click', async e => {
     case 'prospect': UI.modal = { t: 'prospect', v }; render(); break;
     case 'sobs': { const r = requestObs(+k, +v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'box': UI.modal = { t: 'box', v }; render(); break;
+    case 'gcprep': UI.modal = null; go('staff', 'tac'); break;
+    case 'gcq': if (UI.modal && UI.modal.t === 'box') { UI.modal.qs = +v; render(); } break;
     case 'close': UI.modal = null; render(); break;
     case 'obtalk': { const r = startBudgetTalk(null); if (!r.ok) { toast(r.msg); break; } UI.modal = { t: 'talk', cid: r.c.id, f: {} }; render(); break; }
     case 'stfrole': UI.stfRole = v; render(); break;

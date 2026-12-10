@@ -1,0 +1,102 @@
+'use strict';
+/* 경기센터 (통합개발프롬프트 A.3 게임형 경기센터, A.1 기록 정합, 룰_경기엔진 §41 쿼터 흐름·박스스코어 형식, 룰_AI시스템UI 박스스코어·경기 시뮬 출력, 내러티브_경기플레이오프 CMT-CLUTCH-01).
+   - 원칙: 별도의 가짜 결과·하이라이트를 만들지 않는다. 경기 엔진(득실 마진 모델 + 전술 + 클러치 판정)이 낸 최종 점수·연장·접전 판정을
+     같은 경기 경로(playGame/boxFor) 안에서 기록 단위로 분해한다. 포제션 단위 시뮬이 아니므로 '누가 언제 무슨 슛을'은 만들지 않는다.
+   - 박스스코어: 출전 시간은 정수로 팀 합 240분(연장 1회 +25분)에 맞춘다. 득점 = 2×2점 성공 + 3×3점 성공 + 자유투 성공을 선수마다 정확히 맞춘다.
+     2점·3점·자유투 비중과 성공률은 선수 유형(공개 아키타입)과 슛 효율(TS)로, 스틸·블록·턴오버는 팀 합(리그 평균 근처)을 출전 시간·유형 가중으로 나눈다.
+     리그 평균 목표: Basketball-Reference NBA League Averages – Per Game, 2025-26 정규시즌(2026-12-10 열람) 팀당 FGA 89.1·3PA 37.0·FTA 23.5·FG% .471·3P% .360·FT% .783·STL 8.4·BLK 4.8·TOV 14.5.
+   - 연장: 엔진에서 정규 시간 동점이 나온 경기(기존 동점 처리)를 연장 1회로 기록한다. 연장 점수는 최종 점수 차를 유지하도록 나눈다.
+   - 쿼터 점수: 최종(정규) 점수를 쿼터로 나눈 것(해시). 클러치 판정으로 승패가 뒤집힌 접전은 3쿼터까지 진 쪽이 앞서 있던 흐름으로 맞춘다(엔진 판정과 일치).
+     3쿼터 비중은 감독의 경기 중 조정 능력(숨김)을 소폭 따른다(§41 하프타임 조정). 화면에는 '쿼터 단위 분해'라고 밝힌다.
+   - 경기 후: 감독 코멘트·팬 반응·다음 경기 준비는 이 경기 기록(점수·쿼터·박스·전술·접전)에서만 문장을 만든다. 지표(팬/구단주 수치)는 바꾸지 않는다.
+   - 주 난수 미사용(hrand) — 경기 한 판의 주 난수 호출 수 불변. tactics.js 다음에 로드. */
+
+const GC_LG = { fga: 89.1, tpa: 37.0, fta: 23.5, fg: .471, tp: .360, ft: .783, stl: 8.4, blk: 4.8, tov: 14.5, src: 'Basketball-Reference NBA League Averages – Per Game, 2025-26 정규시즌 (2026-12-10 열람)' };
+function gcMins(m, T, cap) {   /* 정수 분, 합 = T(240 + 25×연장), 1인 상한 cap */
+  const fl = m.map(x => Math.min(cap, Math.floor(x))); let rem = T - fl.reduce((a, b) => a + b, 0);
+  const ord = m.map((x, i) => [x - Math.floor(x), i]).sort((a, b) => b[0] - a[0]).map(z => z[1]);
+  for (let pass = 0; rem > 0 && pass < 8; pass++) for (const i of ord) { if (rem <= 0) break; if (fl[i] < cap + pass) { fl[i]++; rem--; } }
+  for (const i of ord) { if (rem >= 0) break; if (fl[i] > 0) { fl[i]--; rem++; } }
+  return fl;
+}
+function gcAlloc(total, w, key) {   /* 결정적 분배(해시 가중, 최대 나머지) */
+  const v = w.map((x, i) => Math.max(1e-6, x * (.6 + .8 * hrand(key, i)))), s = v.reduce((a, b) => a + b, 0), raw = v.map(x => total * x / s), fl = raw.map(Math.floor);
+  let rem = total - fl.reduce((a, b) => a + b, 0); raw.map((x, i) => [x - fl[i], i]).sort((a, b) => b[0] - a[0]).slice(0, Math.max(0, rem)).forEach(([, i]) => fl[i]++); return fl;
+}
+const GC_TS = .575;   // 실제 로스터 TS 분포 중심(설계 추정)
+function gcShoot(p, pts, min, key) {   /* 득점을 2점·3점·자유투로 정확히 분해 + 시도 수 */
+  const r = k => hrand(key, p.id, k), a = p.arch, ts = p.ts || GC_TS, sh = TS.sh.has(a), big = BIGS.has(a), gd = GUARDS.has(a);
+  const p2 = clamp(.515 + (ts - GC_TS) * 1.1 + (big ? .06 : gd ? -.03 : 0), .4, .72), p3 = clamp(.36 + (ts - GC_TS) * .5 + (sh ? .015 : 0), .25, .46), pf = clamp(.815 + (big ? -.07 : gd ? .04 : 0) + (ts - GC_TS) * .5 + (r('fp') - .5) * .08, .5, .93);
+  const s3 = sh ? .68 : big ? .16 : gd ? .56 : .48, sF = big || TS.post.has(a) || TS.ath.has(a) ? .22 : sh ? .12 : .175;
+  let ftm = Math.min(pts, Math.round(pts * sF * (.55 + .9 * r('f')))), R = pts - ftm, tpm = Math.min(Math.floor(R / 3), Math.round(R * s3 * (.55 + .9 * r('t')) / 3));
+  let r2 = R - 3 * tpm; if (r2 % 2) { if (ftm > 0) { ftm--; r2++; } else if (tpm > 0) { tpm--; r2 += 3; } else { ftm++; r2--; } }
+  const fgm2 = r2 / 2, miss = (m, pc, k) => Math.max(0, Math.round(m * (1 - pc) / pc + (r(k) - .5) * 1.6));
+  let tpa = tpm + miss(tpm, p3, 'm3'), fga2 = fgm2 + miss(fgm2, p2, 'm2'); const fta = ftm + miss(ftm, pf, 'mf');
+  if (min >= 6) { const extra3 = Math.floor(r('x3') * (sh ? 4 : gd ? 3 : big ? 1 : 2) * min / 30), extra2 = pts === 0 ? 1 + Math.floor(r('x2') * 2) : 0; tpa += tpm === 0 ? extra3 : 0; fga2 += extra2; }
+  return { fgm: fgm2 + tpm, fga: fga2 + tpa, tpm, tpa, ftm, fta };
+}
+function gcLines(S, t, act, mins, Pp) {   /* boxFor에서: 슈팅·스틸·블록·턴오버 */
+  const key = ['gcb', G.year, S.day, t].join('|'), sh = act.map((p, i) => gcShoot(p, Pp[i], mins[i], key)), r = k => hrand(key, k);
+  const n = (m, sp) => Math.max(0, Math.round(m + (r(sp) - .5) * 2 * Math.sqrt(m) * 1.2));
+  const stl = gcAlloc(n(GC_LG.stl, 's'), act.map((p, i) => mins[i] * (GUARDS.has(p.arch) ? 1.3 : 1) * (TS.dw.has(p.arch) ? 1.4 : 1)), key + '|st');
+  const blk = gcAlloc(n(GC_LG.blk, 'b'), act.map((p, i) => mins[i] * (BIGS.has(p.arch) ? 3 : TS.rim.has(p.arch) ? 2.5 : GUARDS.has(p.arch) ? .3 : 1)), key + '|bk');
+  const tov = gcAlloc(n(GC_LG.tov, 'v'), act.map((p, i) => mins[i] * (p.usg || .18) * (GUARDS.has(p.arch) ? 1.3 : 1)), key + '|tv');
+  return act.map((p, i) => Object.assign(sh[i], { stl: stl[i], blk: blk[i], tov: tov[i] }));
+}
+function gcFlow(S, h, a, ph, pa, x) {   /* 쿼터 점수(정규 4쿼터 + 연장) — 최종 점수·연장·클러치 판정과 일치하도록 분해 */
+  const key = ['gcq', G.year, S.day, h, a].join('|'), out = { h: [], a: [], ot: x.ot || 0 };
+  let rh = ph, ra = pa; if (x.ot) { const y = 6 + Math.floor(hrand(key, 'oty') * 8); const lo = Math.min(ph, pa) - y; rh = ra = lo; out.oth = ph - lo; out.ota = pa - lo; }
+  const split = (tot, t, s) => { const adj = coachSk(stfOf(t, 'hc')).adj - .5, w = [0, 1, 2, 3].map(q => .25 + (hrand(key, s, q) - .5) * .07 + (q === 2 ? adj * .03 : 0)), sw = w.reduce((p, c) => p + c, 0); const v = w.map(z => Math.round(tot * z / sw)); v[3] += tot - v.reduce((p, c) => p + c, 0); return v; };
+  out.h = split(rh, h, 'h'); out.a = split(ra, a, 'a');
+  if (!x.ot && x.flip) {   /* 클러치 판정으로 뒤집힌 경기: 3쿼터까지는 진 쪽이 앞서 있었다 */
+    const W = ph > pa ? out.h : out.a, L = W === out.h ? out.a : out.h, lead3 = W[0] + W[1] + W[2] - (L[0] + L[1] + L[2]);
+    if (lead3 >= 0) { let mv = lead3 + 1 + Math.floor(hrand(key, 'fl') * 4); for (let q = 0; q < 3 && mv > 0; q++) { const c = Math.min(mv, Math.max(0, W[q] - 14)); W[q] -= c; W[3] += c; mv -= c; } }
+  }
+  return out;
+}
+const gcSum = L => L.reduce((a, z) => ({ min: a.min + z.min, pts: a.pts + z.pts, reb: a.reb + z.reb, ast: a.ast + z.ast, stl: a.stl + (z.stl || 0), blk: a.blk + (z.blk || 0), tov: a.tov + (z.tov || 0), fgm: a.fgm + (z.fgm || 0), fga: a.fga + (z.fga || 0), tpm: a.tpm + (z.tpm || 0), tpa: a.tpa + (z.tpa || 0), ftm: a.ftm + (z.ftm || 0), fta: a.fta + (z.fta || 0) }), { min: 0, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, tov: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0 });
+const gcPct = (m, a) => a ? (m / a * 100).toFixed(1) + '%' : '—';
+
+// ── 경기 후: 기록에서만 문장 만들기 ──
+function gcFacts(g, u) {
+  const home = g.h === u, opp = home ? g.a : g.h, my = home ? g.bh : g.ba, th = home ? g.ba : g.bh, mf = home ? g.ph : g.pa, of = home ? g.pa : g.ph, win = mf > of;
+  const q = g.q ? { me: home ? g.q.h : g.q.a, op: home ? g.q.a : g.q.h } : null, diffs = q ? q.me.map((v, i) => v - q.op[i]) : [], swing = q ? diffs.reduce((b, d, i) => Math.abs(d) > Math.abs(diffs[b]) ? i : b, 0) : null;
+  const top = L => L.slice().sort((a, b) => b.pts - a.pts)[0], ms = gcSum(my), os = gcSum(th);
+  const dd = my.filter(z => [z.pts, z.reb, z.ast].filter(v => v >= 10).length >= 2);
+  return { home, opp, my, th, mf, of, win, q, diffs, swing, ms, os, top: top(my), otop: top(th), dd, margin: Math.abs(mf - of), myTac: home ? g.th : g.ta, opTac: home ? g.ta : g.th };
+}
+function gcPost(g) {   /* 감독 경기 후 코멘트 */
+  const u = G.user, F = gcFacts(g, u), x = stfOf(u, 'hc'), L = [], QN = ['1쿼터', '2쿼터', '3쿼터', '4쿼터'];
+  if (g.ot) L.push(F.win ? '연장까지 가서 버텨 냈습니다. 선수들 체력이 걱정되지만 이긴 경기입니다.' : '연장까지 끌고 갔는데 마무리를 못 했습니다.');
+  else if (g.cl && g.cl.close) L.push(F.win ? (g.cl.flip ? '3쿼터까지 끌려가다 막판에 뒤집었습니다.' : '끝까지 접전이었는데 마지막 몇 분을 잘 넘겼습니다.') : (g.cl.flip ? '앞서다가 막판에 내줬습니다. 마지막 몇 분 운영은 제 책임입니다.' : '막판 승부에서 한 끗이 모자랐습니다.'));
+  else if (F.margin >= 20) L.push(F.win ? '처음부터 끝까지 우리 경기였습니다.' : '변명의 여지가 없는 경기였습니다. 영상 다시 보겠습니다.');
+  else L.push(F.win ? '준비한 대로 풀린 경기였습니다.' : '이길 수 있는 경기를 놓쳤습니다.');
+  if (F.q && Math.abs(F.diffs[F.swing]) >= 6) L.push(`${QN[F.swing]}가 승부처였습니다 — 그 쿼터 ${F.q.me[F.swing]}-${F.q.op[F.swing]}${F.diffs[F.swing] > 0 ? '로 벌렸습니다' : '로 밀렸습니다'}.`);
+  if (F.top) L.push(`${F.top.n} — ${[`${F.top.pts}점`, F.top.reb >= 8 && `${F.top.reb}리바운드`, F.top.ast >= 7 && `${F.top.ast}어시스트`, F.top.tpm >= 4 && `3점 ${F.top.tpm}개`].filter(Boolean).join(', ')}. ${F.win ? '팀을 이끌었습니다' : '혼자서는 역부족이었습니다'}.`);
+  const m3 = F.ms.tpa ? F.ms.tpm / F.ms.tpa : 0, o3 = F.os.tpa ? F.os.tpm / F.os.tpa : 0;
+  if (x && x.arch === '데이터 분석가') L.push(`3점 ${F.ms.tpm}/${F.ms.tpa}, 상대는 ${F.os.tpm}/${F.os.tpa}. 숫자가 결과를 말해 줍니다.`);
+  else if (x && x.arch === '수비 설계자') L.push(`상대 야투 ${gcPct(F.os.fgm, F.os.fga)}${F.os.fgm / Math.max(1, F.os.fga) < .45 ? ' — 수비는 계획대로 됐습니다' : ' — 수비에서 너무 쉽게 내줬습니다'}.`);
+  else if (Math.abs(m3 - o3) >= .1) L.push(m3 > o3 ? '외곽이 잘 들어간 날이었습니다.' : '외곽 수비와 슛 감각 둘 다 아쉬웠습니다.');
+  if (F.ms.tov - F.os.tov >= 5) L.push(`턴오버 ${F.ms.tov}개 — 공을 너무 쉽게 줬습니다.`);
+  if (F.myTac && F.opTac) { const m1 = TAC_MU[F.myTac.off][F.opTac.def]; if (m1 > .05) L.push(`상대 ${TAC_DEF[F.opTac.def]}를 우리 ${TAC_OFF[F.myTac.off]}로 공략한 게 통했습니다.`); else if (m1 < -.05 && !F.win) L.push(`상대 ${TAC_DEF[F.opTac.def]}에 우리 ${TAC_OFF[F.myTac.off]}가 막혔습니다. 다음엔 다른 답을 준비하겠습니다.`); }
+  return L;
+}
+function gcFan(g) {   /* 팬 반응(문장만, 지표 변화 없음) */
+  const F = gcFacts(g, G.user), sk = G.S ? G.S.streak[G.user] : 0;
+  if (sk >= 5) return `${sk}연승 — 홈 팬 분위기가 뜨겁습니다.`; if (sk <= -5) return `${-sk}연패 — 팬 게시판에 불만이 쌓이고 있습니다.`;
+  if (g.ot || (g.cl && g.cl.close)) return F.win ? '접전 승리에 팬들이 열광했습니다.' : '아쉬운 패배에 탄식이 나왔습니다.';
+  return F.margin >= 20 ? (F.win ? '대승에 팬들이 일찌감치 축제 분위기였습니다.' : '대패에 관중석이 일찍 비었습니다.') : F.win ? '무난한 승리.' : '평범한 패배 — 큰 반응은 없었습니다.';
+}
+function gcHighlights(g) {   /* 박스에서 뽑은 기록 하이라이트(실제 기록만) */
+  const out = [], all = [[g.h, g.bh], [g.a, g.ba]];
+  for (const [t, L] of all) for (const z of L) {
+    if (z.pts >= 30) out.push(`${z.n}(${ABBR[t]}) ${z.pts}점 — 야투 ${z.fgm}/${z.fga}${z.tpm ? `, 3점 ${z.tpm}/${z.tpa}` : ''}`);
+    else if ([z.pts, z.reb, z.ast].filter(v => v >= 10).length >= 3) out.push(`${z.n}(${ABBR[t]}) 트리플더블 ${z.pts}-${z.reb}-${z.ast}`);
+    else if (z.tpm >= 6) out.push(`${z.n}(${ABBR[t]}) 3점 ${z.tpm}개`);
+    else if (z.reb >= 15) out.push(`${z.n}(${ABBR[t]}) ${z.reb}리바운드`);
+    else if ((z.blk || 0) >= 5) out.push(`${z.n}(${ABBR[t]}) 블록 ${z.blk}개`);
+    else if (t === G.user && [z.pts, z.reb, z.ast].filter(v => v >= 10).length >= 2) out.push(`${z.n}(${ABBR[t]}) 더블더블 ${z.pts}점 ${z.reb}리바운드 ${z.ast}어시스트`);
+  }
+  if (g.ot) out.push('정규 시간 동점 → 연장전'); if (g.cl && g.cl.close && g.cl.clo) out.push(`3점 차 이내 접전 — 이긴 쪽 클로저형 ${g.cl.clo}`);
+  return out.slice(0, 6);
+}
