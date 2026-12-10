@@ -1,14 +1,26 @@
 import { create } from 'zustand';
 import rawLeagueData from '../data/leagueData.json';
 import { simulateMatch } from '../engine/matchEngine';
+import { maybeTriggerNarrativeEvent } from '../engine/narrativeEngine';
+import {
+  generateFutureDraftClass,
+  getRookieScaleSalary,
+  prospectToPlayer,
+  rolloverToNextSeason,
+  runDraftLottery,
+} from '../engine/offseasonEngine';
 import { advancePlayoffRound, initializePlayoffs } from '../engine/playoffs';
 import { generateSeasonSchedule } from '../engine/schedule';
 import type {
   ActivityLog,
   CBAConfig,
+  DraftProspect,
   FreeAgent,
   GameResult,
   LeagueDataFile,
+  NarrativeChoice,
+  NarrativeEvent,
+  OffseasonState,
   PersistedGameSnapshot,
   Player,
   PlayerBoxLine,
@@ -51,12 +63,14 @@ export type ActiveTab =
   | 'tactics'
   | 'finance'
   | 'picks'
+  | 'draft'
   | 'fa'
   | 'league'
   | 'office';
 
 interface GameStore {
   season: string;
+  seasonStartYear: number;
   currentDate: string;
   gamePhase: string;
   cba: CBAConfig;
@@ -67,6 +81,9 @@ interface GameStore {
   recentResults: GameResult[];
   playerStats: Record<string, PlayerSeasonStats>;
   playoffs: PlayoffState | null;
+  offseason: OffseasonState | null;
+  upcomingDraftClass: DraftProspect[];
+  activeEvent: NarrativeEvent | null;
   logs: ActivityLog[];
   activeTab: ActiveTab;
   selectedPlayerId: string | null;
@@ -93,10 +110,18 @@ interface GameStore {
   ) => Promise<void>;
   updateTactics: (tactics: NonNullable<Team['tactics']>) => Promise<void>;
   toggleStarter: (playerId: string) => Promise<void>;
+  resolveNarrativeChoice: (choice: NarrativeChoice) => Promise<void>;
+
   advanceDays: (days: number) => Promise<void>;
   simNextUserGame: () => Promise<void>;
   simToRegularSeasonEnd: () => Promise<void>;
   simPlayoffRound: () => Promise<void>;
+
+  startDraftLottery: () => Promise<void>;
+  draftProspectForUser: (prospectId: string) => Promise<void>;
+  simToNextUserDraftPick: () => Promise<void>;
+  simRestOfDraft: () => Promise<void>;
+  startNextSeason: () => Promise<void>;
 
   saveToSlot: (slotId: number, saveName?: string) => Promise<void>;
   loadFromSlot: (slotId: number) => Promise<void>;
@@ -120,7 +145,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
     userTeamName: team.name,
     teamRecord: `${team.wins}승 ${team.losses}패`,
     payroll: team.payroll,
-    version: '1.1.0',
+    version: '1.2.0',
   };
   return {
     meta,
@@ -140,11 +165,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
   };
 }
 
-function accumulateBox(
-  statsMap: Record<string, PlayerSeasonStats>,
-  box: PlayerBoxLine[],
-  teamId: string
-) {
+function accumulateBox(statsMap: Record<string, PlayerSeasonStats>, box: PlayerBoxLine[], teamId: string) {
   for (const line of box) {
     const existing = statsMap[line.playerId];
     if (!existing) {
@@ -232,7 +253,6 @@ function runSimulationUntil(state: GameStore, targetDate: string) {
         home.homeWins += 1;
         home.streak = home.streak > 0 ? home.streak + 1 : 1;
         home.last10 = [...home.last10.slice(-9), 'W'];
-
         away.losses += 1;
         away.awayLosses += 1;
         away.streak = away.streak < 0 ? away.streak - 1 : -1;
@@ -242,7 +262,6 @@ function runSimulationUntil(state: GameStore, targetDate: string) {
         away.awayWins += 1;
         away.streak = away.streak > 0 ? away.streak + 1 : 1;
         away.last10 = [...away.last10.slice(-9), 'W'];
-
         home.losses += 1;
         home.homeLosses += 1;
         home.streak = home.streak < 0 ? home.streak - 1 : -1;
@@ -283,12 +302,12 @@ function runSimulationUntil(state: GameStore, targetDate: string) {
         id: `log-po-start-${Date.now()}`,
         date: targetDate,
         type: 'system',
-        message: '2026-27 정규시즌 82경기가 모두 종료되었습니다! 플레이인 토너먼트 대진이 확정되었습니다.',
+        message: `${state.season} 정규시즌 82경기가 모두 종료되었습니다! 플레이인 토너먼트 대진이 확정되었습니다.`,
       });
     }
-  } else if (targetDate >= '2026-10-20') {
+  } else if (targetDate >= `${state.seasonStartYear}-10-20`) {
     nextPhase = '정규시즌';
-  } else if (targetDate >= '2026-10-06') {
+  } else if (targetDate >= `${state.seasonStartYear}-10-06`) {
     nextPhase = '프리시즌';
   } else {
     nextPhase = '트레이닝 캠프';
@@ -307,8 +326,58 @@ function runSimulationUntil(state: GameStore, targetDate: string) {
   };
 }
 
+function executeSingleDraftPick(
+  teams: Team[],
+  offseason: OffseasonState,
+  prospectId: string | null,
+  cba: CBAConfig
+): { teams: Team[]; offseason: OffseasonState; log: string } {
+  const nextTeams = structuredClone(teams);
+  const pickIdx = offseason.currentPickIdx;
+  const pickNumber = pickIdx + 1;
+  const teamId = offseason.draftOrder[pickIdx];
+  const teamIdx = nextTeams.findIndex((t) => t.id === teamId);
+  const team = nextTeams[teamIdx];
+
+  const chosen =
+    (prospectId ? offseason.availableProspects.find((p) => p.id === prospectId) : null) ??
+    offseason.availableProspects[0];
+
+  const growthMult = cba.salaryCap / 164_961_000;
+  const sal = getRookieScaleSalary(pickNumber, growthMult);
+  const newPlayer = prospectToPlayer(chosen, team.abbr, pickNumber, offseason.draftYear, sal);
+
+  // If team already has 15 standard players, auto-trim lowest OVR player to make room
+  const std = team.players.filter((p) => !p.isTwoWay);
+  if (std.length >= 15) {
+    const lowest = [...std].sort((a, b) => a.ovr - b.ovr)[0];
+    team.players = team.players.filter((p) => p.id !== lowest.id);
+  }
+  team.players.push(newPlayer);
+  team.payroll += sal;
+  team.teamOvr = computeTeamOvr(team.players);
+
+  const nextAvail = offseason.availableProspects.filter((p) => p.id !== chosen.id);
+  const nextSel = [...offseason.selections, { pickNumber, teamId, prospect: chosen, salary: sal }];
+  const nextIdx = pickIdx + 1;
+  const nextStage: OffseasonState['stage'] = nextIdx >= 30 ? 'ready_next_season' : 'draft';
+
+  return {
+    teams: nextTeams,
+    offseason: {
+      ...offseason,
+      currentPickIdx: nextIdx,
+      stage: nextStage,
+      availableProspects: nextAvail,
+      selections: nextSel,
+    },
+    log: `[${offseason.draftYear} 드래프트 1R #${pickNumber}] ${team.abbr} — ${chosen.name} (${chosen.pos}, OVR ${chosen.ovr}) 지명`,
+  };
+}
+
 export const useGameStore = create<GameStore>((set, get) => ({
   season: initialData.meta.season,
+  seasonStartYear: 2026,
   currentDate: initialData.meta.startDate,
   gamePhase: initialData.meta.startPhase,
   cba: initialData.cba,
@@ -319,6 +388,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
   recentResults: [],
   playerStats: {},
   playoffs: null,
+  offseason: null,
+  upcomingDraftClass: structuredClone(initialData.draft2027),
+  activeEvent: null,
   logs: [],
   activeTab: 'schedule',
   selectedPlayerId: null,
@@ -331,7 +403,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const metas = await listSaveMetas();
       set({ saveMetas: metas });
     } catch {
-      // IndexedDB unavailable
+      // ignore
     }
   },
 
@@ -349,8 +421,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
     };
     set({
       season: initialData.meta.season,
+      seasonStartYear: 2026,
       currentDate: initialData.meta.startDate,
       gamePhase: '트레이닝 캠프',
+      cba: structuredClone(initialData.cba),
       userTeamId: teamId,
       teams: freshTeams,
       freeAgents: freshFAs,
@@ -358,6 +432,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       recentResults: [],
       playerStats: {},
       playoffs: null,
+      offseason: null,
+      upcomingDraftClass: structuredClone(initialData.draft2027),
+      activeEvent: null,
       logs: [initLog],
       activeTab: 'schedule',
       selectedPlayerId: null,
@@ -368,7 +445,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   returnToTeamSelect: () => {
-    set({ userTeamId: null, selectedPlayerId: null, activeBoxScore: null });
+    set({ userTeamId: null, selectedPlayerId: null, activeBoxScore: null, activeEvent: null });
   },
 
   setActiveTab: (tab) => set({ activeTab: tab }),
@@ -528,11 +605,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
     uTeam.players = [...uTeam.players.filter((p) => !uSet.has(p.id)), ...pOut];
     pTeam.players = [...pTeam.players.filter((p) => !pSet.has(p.id)), ...uOut];
 
-    // Remove traded players from starterIds
     if (uTeam.starterIds) uTeam.starterIds = uTeam.starterIds.filter((id) => !uSet.has(id));
     if (pTeam.starterIds) pTeam.starterIds = pTeam.starterIds.filter((id) => !pSet.has(id));
 
-    // Update pick assets text
     for (const pk of userPicks) {
       const bucketU = pk.round === '1R' ? uTeam.picks.firstRound : uTeam.picks.secondRound;
       const bucketP = pk.round === '1R' ? pTeam.picks.firstRound : pTeam.picks.secondRound;
@@ -621,10 +696,66 @@ export const useGameStore = create<GameStore>((set, get) => ({
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
+  resolveNarrativeChoice: async (choice) => {
+    const state = get();
+    if (!state.userTeamId || !state.activeEvent) return;
+    const idx = state.teams.findIndex((t) => t.id === state.userTeamId);
+    if (idx < 0) return;
+
+    const nextTeams = structuredClone(state.teams);
+    const team = nextTeams[idx];
+
+    if (choice.hotSeatDelta) {
+      team.coach.hotSeat = Math.max(0, Math.min(100, team.coach.hotSeat + choice.hotSeatDelta));
+    }
+
+    const targetId = state.activeEvent.targetPlayerId;
+    if (targetId) {
+      const pl = team.players.find((p) => p.id === targetId);
+      if (pl) {
+        if (choice.ovrDelta) {
+          pl.ovr = Math.max(65, Math.min(99, pl.ovr + choice.ovrDelta));
+          pl.ratings.off = Math.max(50, Math.min(99, pl.ratings.off + choice.ovrDelta));
+          pl.ratings.sht = Math.max(50, Math.min(99, pl.ratings.sht + choice.ovrDelta));
+        }
+        if (choice.injuryGamesDelta && choice.injuryGamesDelta > 0) {
+          pl.injury = {
+            team: team.abbr,
+            injury: '예방적 휴식 (Load Management)',
+            status: `${choice.injuryGamesDelta}경기 휴식 예정`,
+            severity: 'managed',
+            gamesOut: choice.injuryGamesDelta,
+          };
+        }
+      }
+    }
+    team.teamOvr = computeTeamOvr(team.players);
+
+    const log: ActivityLog = {
+      id: `log-evt-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: choice.logText,
+    };
+
+    set({
+      teams: nextTeams,
+      activeEvent: null,
+      logs: [log, ...state.logs],
+      toast: { message: choice.logText, tone: 'info' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
   advanceDays: async (days) => {
     const state = get();
     const targetDate = addDaysIso(state.currentDate, days);
     const sim = runSimulationUntil(state, targetDate);
+    const userTeam = sim.teams.find((t) => t.id === state.userTeamId);
+    const evt =
+      userTeam && sim.gamePhase === '정규시즌' && !state.activeEvent
+        ? maybeTriggerNarrativeEvent(userTeam, targetDate)
+        : null;
 
     set({
       currentDate: targetDate,
@@ -634,6 +765,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       playerStats: sim.playerStats,
       recentResults: sim.recentResults,
       playoffs: sim.playoffs,
+      activeEvent: evt,
       logs: sim.logs,
       toast: {
         message: `${targetDate} (+${days}일 · 내 팀 ${sim.gamesSimulated}경기 진행)`,
@@ -677,7 +809,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   simToRegularSeasonEnd: async () => {
     const state = get();
     const lastReg = [...state.schedule].reverse().find((g) => !g.isPreseason);
-    const endDate = lastReg?.date ?? '2027-04-11';
+    const endDate = lastReg?.date ?? `${state.seasonStartYear + 1}-04-11`;
     const sim = runSimulationUntil(state, endDate);
     set({
       currentDate: endDate,
@@ -689,7 +821,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       playoffs: sim.playoffs,
       logs: sim.logs,
       activeTab: 'standings',
-      toast: { message: '2026-27 정규시즌 82경기 완료! 플레이오프가 시작됩니다.', tone: 'success' },
+      toast: { message: `${state.season} 정규시즌 82경기 완료! 플레이오프가 시작됩니다.`, tone: 'success' },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
@@ -706,25 +838,150 @@ export const useGameStore = create<GameStore>((set, get) => ({
       r1: '플레이오프 1라운드',
       r2: '컨퍼런스 세미파이널',
       cf: '컨퍼런스 파이널',
-      finals: '2027 NBA 파이널',
-      complete: '2026-27 NBA 챔피언 확정!',
+      finals: `${state.seasonStartYear + 1} NBA 파이널`,
+      complete: `${state.season} NBA 챔피언 확정!`,
     };
 
     const champTeam = nextPo.championId ? state.teams.find((t) => t.id === nextPo.championId) : null;
     const logMsg =
       nextPo.stage === 'complete' && champTeam
-        ? `🏆 ${champTeam.name} 2026-27 NBA 파이널 우승! (Finals MVP: ${nextPo.finalsMvp?.name ?? '-'})`
+        ? `🏆 ${champTeam.name} ${state.season} NBA 파이널 우승! (Finals MVP: ${nextPo.finalsMvp?.name ?? '-'}) — 드래프트/오프시즌 탭이 열렸습니다!`
         : `[플레이오프] ${stageLabels[nextPo.stage]} 대진이 확정되었습니다.`;
 
     set({
       currentDate: nextDate,
-      gamePhase: nextPo.stage === 'complete' ? '시즌 종료' : '플레이오프',
+      gamePhase: nextPo.stage === 'complete' ? '오프시즌' : '플레이오프',
       playoffs: nextPo,
       logs: [
         { id: `log-po-${Date.now()}`, date: nextDate, type: 'system', message: logMsg },
         ...state.logs,
       ],
       toast: { message: logMsg, tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  startDraftLottery: async () => {
+    const state = get();
+    const draftYear = state.seasonStartYear + 1;
+    const off = runDraftLottery(state.teams, draftYear, state.upcomingDraftClass);
+    const top1 = state.teams.find((t) => t.id === off.draftOrder[0])?.name ?? off.draftOrder[0];
+    const log: ActivityLog = {
+      id: `log-lotto-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: `[${draftYear} 로터리 결과] 전체 1순위 지명권: ${top1}! 드래프트가 시작됩니다.`,
+    };
+    set({
+      offseason: off,
+      logs: [log, ...state.logs],
+      toast: { message: `${draftYear} 로터리 1순위: ${top1}!`, tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  draftProspectForUser: async (prospectId) => {
+    const state = get();
+    if (!state.offseason || state.offseason.stage !== 'draft') return;
+    const res = executeSingleDraftPick(state.teams, state.offseason, prospectId, state.cba);
+    set({
+      teams: res.teams,
+      offseason: res.offseason,
+      logs: [{ id: `log-dp-${Date.now()}`, date: state.currentDate, type: 'signing', message: res.log }, ...state.logs],
+      toast: { message: res.log, tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  simToNextUserDraftPick: async () => {
+    const state = get();
+    if (!state.offseason || state.offseason.stage !== 'draft') return;
+    let teams = state.teams;
+    let off = state.offseason;
+    const newLogs: ActivityLog[] = [];
+
+    while (off.stage === 'draft' && off.draftOrder[off.currentPickIdx] !== state.userTeamId) {
+      const res = executeSingleDraftPick(teams, off, null, state.cba);
+      teams = res.teams;
+      off = res.offseason;
+      newLogs.unshift({ id: `log-dp-${off.currentPickIdx}-${Date.now()}`, date: state.currentDate, type: 'system', message: res.log });
+    }
+
+    set({
+      teams,
+      offseason: off,
+      logs: [...newLogs, ...state.logs].slice(0, 200),
+      toast: {
+        message: off.stage === 'draft' ? `내 팀 지명 차례입니다! (1R #${off.currentPickIdx + 1})` : '1라운드 드래프트가 완료되었습니다!',
+        tone: 'info',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  simRestOfDraft: async () => {
+    const state = get();
+    if (!state.offseason || state.offseason.stage !== 'draft') return;
+    let teams = state.teams;
+    let off = state.offseason;
+    const newLogs: ActivityLog[] = [];
+
+    while (off.stage === 'draft') {
+      const res = executeSingleDraftPick(teams, off, null, state.cba);
+      teams = res.teams;
+      off = res.offseason;
+      newLogs.unshift({ id: `log-dp-${off.currentPickIdx}-${Date.now()}`, date: state.currentDate, type: 'system', message: res.log });
+    }
+
+    set({
+      teams,
+      offseason: off,
+      logs: [...newLogs, ...state.logs].slice(0, 200),
+      toast: { message: `${off.draftYear} NBA 1라운드 드래프트(30픽) 완료!`, tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  startNextSeason: async () => {
+    const state = get();
+    const nextStartYear = state.seasonStartYear + 1;
+    const nextSeasonLabel = `${nextStartYear}-${String(nextStartYear + 1).slice(2)}`;
+    const rolled = rolloverToNextSeason(state.teams, state.freeAgents, state.cba, nextStartYear);
+    const rawSched = generateSeasonSchedule(rolled.teams, nextStartYear * 100 + 7);
+    // Shift generated schedule dates from 2026-27 to nextStartYear
+    const yearDelta = nextStartYear - 2026;
+    const shiftedSched = rawSched.map((g) => {
+      const y = Number(g.date.slice(0, 4)) + yearDelta;
+      return { ...g, date: `${y}${g.date.slice(4)}` };
+    });
+    const nextDraftClass = generateFutureDraftClass(nextStartYear + 1);
+    const startDate = `${nextStartYear}-10-01`;
+
+    const log: ActivityLog = {
+      id: `log-newseason-${Date.now()}`,
+      date: startDate,
+      type: 'system',
+      message: `🎉 ${nextSeasonLabel} 시즌 개막! (샐러리캡 +7% 상승, 선수 성장/쇠퇴 및 은퇴 ${rolled.retiredNames.length}명 반영)`,
+    };
+
+    set({
+      season: nextSeasonLabel,
+      seasonStartYear: nextStartYear,
+      currentDate: startDate,
+      gamePhase: '트레이닝 캠프',
+      cba: rolled.cba,
+      teams: rolled.teams,
+      freeAgents: rolled.freeAgents,
+      schedule: shiftedSched,
+      recentResults: [],
+      playerStats: {},
+      playoffs: null,
+      offseason: null,
+      upcomingDraftClass: nextDraftClass,
+      activeEvent: null,
+      activeTab: 'schedule',
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: { message: `${nextSeasonLabel} 프리시즌이 시작되었습니다!`, tone: 'success' },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
@@ -764,8 +1021,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
         streak: t.streak ?? 0,
         last10: t.last10 ?? [],
       }));
+      const yr = Number(snap.state.season.slice(0, 4)) || 2026;
       set({
         season: snap.state.season,
+        seasonStartYear: yr,
         currentDate: snap.state.currentDate,
         gamePhase: snap.state.gamePhase,
         userTeamId: snap.state.userTeamId,
@@ -776,6 +1035,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
         recentResults: snap.state.recentResults ?? [],
         playerStats: snap.state.playerStats ?? {},
         playoffs: snap.state.playoffs ?? null,
+        offseason: null,
+        activeEvent: null,
         activeTab: 'schedule',
         selectedPlayerId: null,
         activeBoxScore: null,

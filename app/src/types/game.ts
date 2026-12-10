@@ -118,6 +118,58 @@ export interface CBAConfig {
   tradeCashLimit: number;
 }
 
+export interface DraftProspect {
+  id: string;
+  rank: number;
+  name: string;
+  pos: string;
+  age: number;
+  measurements: string;
+  origin: string;
+  archetype: string;
+  potentialLabel: string;
+  summary: string;
+  ovr: number;
+  potential: number;
+  ratings: PlayerRatings;
+}
+
+export interface NarrativeChoice {
+  id: string;
+  label: string;
+  effectHint: string;
+  ovrDelta?: number;
+  hotSeatDelta?: number;
+  injuryGamesDelta?: number;
+  logText: string;
+}
+
+export interface NarrativeEvent {
+  id: string;
+  category: string;
+  title: string;
+  description: string;
+  targetPlayerId?: string;
+  targetPlayerName?: string;
+  choices: NarrativeChoice[];
+}
+
+export interface DraftSelection {
+  pickNumber: number;
+  teamId: string;
+  prospect: DraftProspect;
+  salary: number;
+}
+
+export interface OffseasonState {
+  draftYear: number;
+  stage: 'lottery' | 'draft' | 'ready_next_season';
+  draftOrder: string[]; // 30 teams for 1st round
+  currentPickIdx: number; // 0..29
+  availableProspects: DraftProspect[];
+  selections: DraftSelection[];
+}
+
 export interface LeagueDataFile {
   meta: {
     season: string;
@@ -128,6 +180,7 @@ export interface LeagueDataFile {
   cba: CBAConfig;
   teams: Team[];
   freeAgents: FreeAgent[];
+  draft2027: DraftProspect[];
 }
 
 export interface ScheduledGame {

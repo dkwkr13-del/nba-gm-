@@ -362,6 +362,52 @@ def parse_free_agents():
             })
     return fas
 
+def parse_draft_2027():
+    text = (REPO / "ㅇㅇ/드래프트/드래프트_2027.txt").read_text(encoding="utf-8").replace("\r\n", "\n")
+    prospects = []
+    # Pattern: #P1 TYRAN STOKES | SF/PF | 201cm / 111kg / ...
+    blocks = re.split(r"(?=^#P\d+\s+)", text, flags=re.MULTILINE)
+    for b in blocks:
+        m = re.match(r"^#P(\d+)\s+([^|\n]+)\|([^|\n]+)\|([^\n]*)", b.strip())
+        if not m:
+            continue
+        rank = int(m.group(1))
+        name = m.group(2).strip().title()
+        # Preserve Roman numerals / Jr.
+        name = re.sub(r"\bIii\b", "III", name)
+        name = re.sub(r"\bIi\b", "II", name)
+        name = re.sub(r"\bJr\b", "Jr.", name)
+        pos = m.group(3).strip()
+        meas = m.group(4).strip()
+
+        origin_m = re.search(r"출신:\s*([^|\n]+)", b)
+        age_m = re.search(r"나이:\s*(\d+)", b)
+        arch_m = re.search(r"아키타입:\s*([^\n]+)", b)
+        pot_m = re.search(r"잠재력:\s*([^\n]+)", b)
+        summary_m = re.search(r"(?:총평|특성):\s*([^\n]+)", b)
+
+        age = int(age_m.group(1)) if age_m else 19
+        # Realistic rookie OVR based on projected rank
+        ovr = max(71, min(83, round(83 - (rank - 1) * 0.42 + det_jitter(name, "d27", 1))))
+        pot = max(ovr + 3, min(96, round(95 - (rank - 1) * 0.45 + det_jitter(name, "p27", 2))))
+        prospects.append({
+            "id": f"d27-{rank}-{re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')}",
+            "rank": rank,
+            "name": name,
+            "pos": pos,
+            "age": age,
+            "measurements": meas,
+            "origin": origin_m.group(1).strip() if origin_m else "NCAA / Overseas",
+            "archetype": arch_m.group(1).strip() if arch_m else "All-Around Prospect",
+            "potentialLabel": pot_m.group(1).strip() if pot_m else "Ceiling A / Floor C+",
+            "summary": summary_m.group(1).strip() if summary_m else "2027 NBA 드래프트 유망주",
+            "ovr": ovr,
+            "potential": pot,
+            "ratings": make_ratings(name, pos, ovr, age),
+        })
+    prospects.sort(key=lambda x: x["rank"])
+    return prospects
+
 def main():
     gms, coaches = parse_coaches_and_gms()
     injuries = parse_injuries()
@@ -369,6 +415,7 @@ def main():
     west = parse_roster_file("ㅇㅇ/로스터/로스터_서부.txt", gms, coaches, injuries)
     all_teams = east + west
     fas = parse_free_agents()
+    draft2027 = parse_draft_2027()
 
     data = {
         "meta": {
@@ -393,13 +440,14 @@ def main():
         },
         "teams": all_teams,
         "freeAgents": fas,
+        "draft2027": draft2027,
     }
 
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     OUT_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     total_players = sum(len(t["players"]) for t in all_teams)
     injured_cnt = sum(1 for t in all_teams for p in t["players"] if p["injury"])
-    print(f"Generated {OUT_PATH}: {len(all_teams)} teams, {total_players} players ({injured_cnt} injured), {len(fas)} FAs")
+    print(f"Generated {OUT_PATH}: {len(all_teams)} teams, {total_players} players ({injured_cnt} injured), {len(fas)} FAs, {len(draft2027)} 2027 prospects")
 
 if __name__ == "__main__":
     main()

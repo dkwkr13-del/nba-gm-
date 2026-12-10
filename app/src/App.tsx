@@ -5,6 +5,7 @@ import {
   Calendar,
   DollarSign,
   Globe,
+  GraduationCap,
   Layers,
   Sliders,
   Trophy,
@@ -16,6 +17,8 @@ import { FinanceTab } from './components/FinanceTab';
 import { FreeAgentsTab } from './components/FreeAgentsTab';
 import { FrontOfficeTab } from './components/FrontOfficeTab';
 import { LeagueTab } from './components/LeagueTab';
+import { NarrativeModal } from './components/NarrativeModal';
+import { OffseasonTab } from './components/OffseasonTab';
 import { PicksTab } from './components/PicksTab';
 import { RosterTab } from './components/RosterTab';
 import { SaveLoadModal } from './components/SaveLoadModal';
@@ -35,6 +38,7 @@ const TABS: { id: ActiveTab; label: string; icon: typeof Users }[] = [
   { id: 'tactics', label: '전술 & 로테이션', icon: Sliders },
   { id: 'finance', label: '재정 & CBA', icon: DollarSign },
   { id: 'picks', label: '드래프트 픽', icon: Layers },
+  { id: 'draft', label: '드래프트 & 오프시즌', icon: GraduationCap },
   { id: 'fa', label: 'FA 시장', icon: UserPlus },
   { id: 'league', label: '리그 현황', icon: Globe },
   { id: 'office', label: '프런트 오피스', icon: Briefcase },
@@ -48,6 +52,7 @@ export default function App() {
     refreshSaveMetas,
     activeBoxScore,
     setActiveBoxScore,
+    activeEvent,
     toast,
     clearToast,
   } = useGameStore();
@@ -93,6 +98,7 @@ export default function App() {
             {activeTab === 'tactics' && <TacticsTab />}
             {activeTab === 'finance' && <FinanceTab />}
             {activeTab === 'picks' && <PicksTab />}
+            {activeTab === 'draft' && <OffseasonTab />}
             {activeTab === 'fa' && <FreeAgentsTab />}
             {activeTab === 'league' && <LeagueTab />}
             {activeTab === 'office' && <FrontOfficeTab />}
@@ -102,6 +108,7 @@ export default function App() {
 
       {showSaveModal && <SaveLoadModal onClose={() => setShowSaveModal(false)} />}
       {activeBoxScore && <BoxScoreModal result={activeBoxScore} onClose={() => setActiveBoxScore(null)} />}
+      {activeEvent && <NarrativeModal event={activeEvent} />}
 
       {toast && (
         <div className={`toast toast-${toast.tone}`} role="status">
