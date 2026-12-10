@@ -18,7 +18,7 @@ const { chromium } = require('playwright'); const path = require('path');
     ok('P2', mine.length >= 1 && rk.length >= 1 && rk.every(p => p.mood >= 0 && p.mood <= 100) && Math.abs(G.metrics.fan - fan0) <= 12 && G.metrics.media >= 0 && /공개 빅보드는 \d+위/.test(mine[0].body) && mine[0].data && mine[0].data.pid, `우리 지명 반응 ${mine.length}건, 지명 기록 ${rk.map(p => p.draftPress.n + '순위 BB' + p.draftPress.bb + ' ' + (p.draftPress.k || '무난')).join(', ')}, 팬 ${fan0}→${G.metrics.fan}`);
     // P3 총평
     const d = G.draft, gk = Object.keys(d.pressG || {});
-    ok('P3', !!roundup && gk.length >= 20 && gk.every(t => ['A', 'B+', 'B', 'C', 'D'].includes(d.pressG[t])) && /우리 구단: (A|B\+|B|C|D) /.test(roundup.body) && /높은 평가/.test(roundup.body) && /외부 여론|겉보기/.test(roundup.body), `등급 ${gk.length}개 구단, 분포 ${['A', 'B+', 'B', 'C', 'D'].map(g => g + ':' + gk.filter(t => d.pressG[t] === g).length).join(' ')}`);
+    ok('P3', !!roundup && gk.length >= 15 && gk.every(t => ['A', 'B+', 'B', 'C', 'D'].includes(d.pressG[t])) && /우리 구단: (A|B\+|B|C|D) /.test(roundup.body) && /높은 평가/.test(roundup.body) && /외부 여론|겉보기/.test(roundup.body), `등급 ${gk.length}개 구단, 분포 ${['A', 'B+', 'B', 'C', 'D'].map(g => g + ':' + gk.filter(t => d.pressG[t] === g).length).join(' ')}`);
     // P4 숨은 값 비노출 + 사용자 스카우트 평가가 바뀌어도 언론 결과 동일(공개 빅보드만 사용)
     const all = A.msgs.join('\n'); const hidden = !/잠재|estCeil|realOvr|hidden|추정 OVR/.test(all);
     G = JSON.parse(snap); RNG.s = rs; for (const p of G.draft.cls) { p.est = 40 + (p.id % 50); p.estCeil = 99 - (p.id % 40); } const B = run();

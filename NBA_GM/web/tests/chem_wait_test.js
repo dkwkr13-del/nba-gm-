@@ -86,9 +86,9 @@ const { chromium } = require('playwright'); const path = require('path');
     { reset(); const t = [...Array(30).keys()].find(t => t !== u()); ensureStaff().hs[t] = 92; let r = null; for (let d = 13; d <= 73 && !r; d += 5) { for (let k = 0; k < 30; k++) if (k !== t && k !== u()) ensureStaff().hs[k] = Math.min(ensureStaff().hs[k], 40); rmCoachTick(d); r = G.rumors.find(z => z.kind === 'coach' && z.s === t); }
       const bad = G.rumors.filter(z => z.kind === 'coach' && z.hid.hs < 50).length; coachFire(t, true); rmResolve();
       ok('X2', r && bad === 0 && r.st === 'confirmed' && r.hist.length === 2, `"${r && r.txt.slice(0, 50)}…" → ${r && RM_ST[r.st]}, 근거 없는(핫시트 50 미만) 경질설 ${bad}건`); }
-    // X3 시즌 진행: 리그 소식은 스타만, 스타 트레이드설·공식 트레이드·부상이 소식함에
-    { reset(); G.easy = true; steps(55); G.easy = false; const L = G.inbox.filter(m => m.type === 'league'), nonStar = L.filter(m => m.data.pid != null && findPlayer(m.data.pid) && !rmStar(findPlayer(m.data.pid)) && !/\[공식\]|\[소문\]/.test(m.title)).length;
-      ok('X3', L.length >= 2 && nonStar === 0, `55일 리그 소식 ${L.length}건 — 부상 ${L.filter(m => /^\[부상\]/.test(m.title)).length} · 소문 ${L.filter(m => /^\[소문\]/.test(m.title)).length} · 공식 ${L.filter(m => /^\[공식\]/.test(m.title)).length}, 비스타 부상 알림 ${nonStar}`); }
+    // X3 시즌 진행: 리그 소식은 스타만, 스타 트레이드설·공식 트레이드·부상이 소식함에 (55일 안에 소식이 없는 난수 궤적이 있어, 시작 난수를 바꿔 최대 4번 본다)
+    { let L = [], nonStar = 0, tries = 0; for (; tries < 4 && L.length < 2; tries++) { reset(); RNG.s = RS + tries; G.easy = true; steps(55); G.easy = false; L = G.inbox.filter(m => m.type === 'league'); nonStar = L.filter(m => m.data.pid != null && findPlayer(m.data.pid) && !rmStar(findPlayer(m.data.pid)) && !/\[공식\]|\[소문\]/.test(m.title)).length; }
+      ok('X3', L.length >= 2 && nonStar === 0, `55일 리그 소식 ${L.length}건(시도 ${tries}회) — 부상 ${L.filter(m => /^\[부상\]/.test(m.title)).length} · 소문 ${L.filter(m => /^\[소문\]/.test(m.title)).length} · 공식 ${L.filter(m => /^\[공식\]/.test(m.title)).length}, 비스타 부상 알림 ${nonStar}`); }
     // X4 FA 소문: 우리가 보낸 FA 제안에서만 생기고, 결과로 판정
     { reset(); const L = G.fa.filter(p => p.est >= 70 && signFA(p.id, true).ok); let r = null, o = null; while (G.teams[u()].length >= 15) { const c0 = G.teams[u()].reduce((a, b) => a.est < b.est ? a : b); G.teams[u()].splice(G.teams[u()].indexOf(c0), 1); c0.team = null; G.fa.push(c0); }
       for (const p of L) { const x = faOffer(p.id); if (!x.ok) continue; o = G.dealWait[G.dealWait.length - 1]; r = G.rumors.find(z => z.kind === 'fa' && z.oid === o.id); if (r) break; waitCancel(o.id); }
