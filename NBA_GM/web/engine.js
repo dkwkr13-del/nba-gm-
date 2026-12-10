@@ -320,7 +320,7 @@ function newSeason() {
   const st = []; for (let t = 0; t < 30; t++) st.push(strength(S, t)); S.mu = st.reduce((a, b) => a + b, 0) / 30; S.sd = Math.sqrt(st.reduce((a, b) => a + (b - S.mu) ** 2, 0) / 30) || 1; return S;
 }
 const activeOf = (S, t) => { const A = G.teams[t].filter(p => !S.inj[p.id]); return typeof twActive === 'function' ? A.concat(twActive(S, t, A.length)) : A; };   // 투웨이: 정규시즌 콜업분 포함
-function strength(S, t) { const act = promoteTargets(activeOf(S, t).sort((a, b) => b.ovr - a.ovr), t, P.GMPG); const pen = typeof stfPen === 'function' ? stfPen : () => 0; return act.slice(0, 10).reduce((a, p, i) => a + (p.ovr - 70 - pen(S, p)) * P.GMPG[i], 0) / 240 + (typeof stfTeamAdj === 'function' ? stfTeamAdj(t) : 0); }
+function strength(S, t) { const M = S.poOn && typeof PO_GMPG !== 'undefined' ? PO_GMPG : P.GMPG, act = promoteTargets(activeOf(S, t).sort((a, b) => b.ovr - a.ovr), t, M); const pen = typeof stfPen === 'function' ? stfPen : () => 0; return act.slice(0, 10).reduce((a, p, i) => a + (p.ovr - 70 - pen(S, p)) * M[i], 0) / 240 + (typeof stfTeamAdj === 'function' ? stfTeamAdj(t) : 0); }
 function say(txt, kind = 'news', extra = {}) { G.news.push(Object.assign({ d: dateStr(), txt, kind }, extra)); if (G.news.length > 400) G.news.shift(); }
 function boxFor(S, t, pts) {
   const act = promoteTargets(activeOf(S, t).sort((a, b) => b.est - a.est), t, P.GMPG).slice(0, 10);
@@ -328,16 +328,20 @@ function boxFor(S, t, pts) {
   const w = [], wr = [], wa = [];
   act.forEach((p, i) => { const m = mins[i], usg = p.usg || Math.max(.12, p.usgVis * .8), ts = p.ts - Math.max(0, usg - pUsgCeil(p)) * .6; w.push(usg * m * (.96 + (ts - .5) * 3.3));
     const big = BIGS.has(p.arch), gd = GUARDS.has(p.arch); wr.push(m * (big ? 3 : gd ? .7 : 1.2)); wa.push(m * (big ? .8 : gd ? 3 : 1.2) * (.6 + usg * 2)); });
-  const Pp = alloc(pts, w, .18), Rb = alloc(Math.round(gauss(44, 4)), wr, .3), A = alloc(Math.max(5, Math.round(pts * .235 + gauss(0, 2.5))), wa, .3), lines = [];
+  const tb = typeof tacBox === 'function' ? tacBox(S, t) : null;   // 전술별 분배(아이솔레이션 집중·모션 분산·포스트 빅맨·스페이스 슈터)
+  if (tb) { const top = w.indexOf(Math.max(...w)); w.forEach((x, i) => { let y = tb.flat !== 1 ? Math.pow(x, tb.flat) : x; if (i === top) y *= tb.iso; if (BIGS.has(act[i].arch)) y *= tb.big; if (TS.sh.has(act[i].arch)) y *= tb.sh; w[i] = y; }); }
+  const Pp = alloc(pts, w, .18), Rb = alloc(Math.round(gauss(44, 4)), wr, .3), A = alloc(Math.max(5, Math.round(pts * .235 * (tb ? tb.ast : 1) + gauss(0, 2.5))), wa, .3), lines = [];
   act.forEach((p, i) => { let ss = p.ss; if (!ss) ss = p.ss = { g: 0, min: 0, pts: 0, reb: 0, ast: 0, hi: 0 };
     ss.g++; ss.min += mins[i]; ss.pts += Pp[i]; ss.reb += Rb[i]; ss.ast += A[i]; ss.hi = Math.max(ss.hi, Pp[i]); if (p.tw && typeof twPlayed === 'function') twPlayed(p, S); lines.push({ id: p.id, n: p.name, min: Math.round(mins[i]), pts: Pp[i], reb: Rb[i], ast: A[i] });
     if (Pp[i] >= 40) say(`${p.name}(${ABBR[t]}) ${Pp[i]}점 폭발!`, 'hot'); else if (Pp[i] >= 10 && Rb[i] >= 10 && A[i] >= 10) say(`${p.name}(${ABBR[t]}) 트리플더블 ${Pp[i]}-${Rb[i]}-${A[i]}`, 'hot'); });
   return lines;
 }
 function playGame(S, h, a, box = true) {
-  const zh = (strength(S, h) - S.mu) / S.sd, za = (strength(S, a) - S.mu) / S.sd, margin = 3.5 * (zh - za) + 2.3, base = gauss(99, 3) * 1.14;
-  let ph = Math.round(base + margin / 2 + gauss(0, 6)), pa = Math.round(base - margin / 2 + gauss(0, 6));
+  const tg = typeof tacGame === 'function' ? tacGame(S, h, a) : null, vk = tg ? tg.vk : 1;   // 전술(tactics.js): 적합도·숙련·상성·템포 — 난수 호출 수 불변
+  const zh = (strength(S, h) - S.mu) / S.sd, za = (strength(S, a) - S.mu) / S.sd, margin = 3.5 * (zh - za + (tg ? (tg.dh - tg.da) / S.sd : 0)) + 2.3, base = gauss(99, 3) * 1.14 + (tg ? tg.pts / 2 : 0);
+  let ph = Math.round(base + margin / 2 + gauss(0, 6) * vk), pa = Math.round(base - margin / 2 + gauss(0, 6) * vk);
   if (ph === pa) { if (rnd() < .5) ph += 1 + Math.floor(rnd() * 8); else pa += 1 + Math.floor(rnd() * 8); }
+  if (tg) { let close; [ph, pa, close] = tacClutch(S, h, a, ph, pa, tg); tacAfter(S, h, a, ph, pa, close, tg); }
   return box ? { ph, pa, bh: boxFor(S, h, ph), ba: boxFor(S, a, pa) } : { ph, pa };
 }
 const DEADLINE_DAY = 52, ALLSTAR_DAY = 56;
@@ -345,7 +349,7 @@ function playDay() {
   const S = G.S; if (S.day >= 82) return false;
   if (typeof stfDay === 'function') stfDay(S);
   for (const id of Object.keys(S.inj)) { S.inj[id].g--; if (S.inj[id].g <= 0) { const p = findPlayer(+id), o = S.inj[id]; if (p && p.ovr >= 78) say(`${p.name} 부상 복귀`); delete S.inj[id]; if (p && typeof stfReturn === 'function') stfReturn(S, p, o); } }
-  for (const t in G.teams) for (const p of G.teams[t]) { if (S.inj[p.id] || rnd() > .0045 * (typeof facInjRate === 'function' && G.user != null ? facInjRate(+t) : 1) * (typeof stfInjMul === 'function' ? stfInjMul(S, p, +t) : 1)) continue; const r = rnd(); let g = r < .6 ? 1 + Math.floor(rnd() * 3) : r < .9 ? 4 + Math.floor(rnd() * 12) : r < .98 ? 16 + Math.floor(rnd() * 30) : 999;
+  for (const t in G.teams) for (const p of G.teams[t]) { if (S.inj[p.id] || rnd() > .0045 * (typeof facInjRate === 'function' && G.user != null ? facInjRate(+t) : 1) * (typeof stfInjMul === 'function' ? stfInjMul(S, p, +t) : 1) * (typeof tacInjMul === 'function' ? tacInjMul(+t) : 1)) continue; const r = rnd(); let g = r < .6 ? 1 + Math.floor(rnd() * 3) : r < .9 ? 4 + Math.floor(rnd() * 12) : r < .98 ? 16 + Math.floor(rnd() * 30) : 999;
     if (g !== 999 && typeof facInjLen === 'function' && G.user != null) g = Math.max(1, Math.round(g * facInjLen(+t)));
     if (g !== 999 && typeof stfInjLen === 'function') g = Math.max(1, Math.round(g * stfInjLen(+t)));
     let txt = g === 999 ? '전방십자인대 파열' : g > 15 ? '피로골절' : pick(INJ_TXT); const re = typeof stfReinj === 'function' ? stfReinj(S, p, g) : null; if (re) { g = re.g; txt = '재발 — ' + txt; }
@@ -387,13 +391,13 @@ function pickAllstar() {
   if (sel[conf(G.user)].some(id => findPlayer(id).team === G.user)) { const mine = sel[conf(G.user)].map(findPlayer).filter(p => p.team === G.user); say(`우리 팀 올스타: ${mine.map(p => p.name).join(', ')}`, 'hot'); G.metrics.fan = Math.min(100, G.metrics.fan + 2); }
 }
 function playoffsAll() {
-  const S = G.S, out = [], seeds = { E: standings('E').slice(0, 8), W: standings('W').slice(0, 8) };
-  const series = (a, b) => { let wa = 0, wb = 0, g = 0, games = []; while (wa < 4 && wb < 4) { const home = [0, 1, 4, 6].includes(g) ? a : b; const r = playGame(S, home, home === a ? b : a, false); const hw = r.ph > r.pa; if (hw === (home === a)) wa++; else wb++; games.push([home, r.ph, r.pa]); g++; } return wa === 4 ? { w: a, l: b, x: wa, y: wb, games } : { w: b, l: a, x: wb, y: wa, games }; };
+  const S = G.S, out = [], seeds = { E: standings('E').slice(0, 8), W: standings('W').slice(0, 8) }; S.poOn = true;   // 플레이오프 로테이션(tactics.js PO_GMPG)·시리즈 조정
+  const series = (a, b) => { let wa = 0, wb = 0, g = 0, games = []; if (typeof tacSeriesStart === 'function') tacSeriesStart(S); while (wa < 4 && wb < 4) { const home = [0, 1, 4, 6].includes(g) ? a : b; const r = playGame(S, home, home === a ? b : a, false); const hw = r.ph > r.pa; if (hw === (home === a)) wa++; else wb++; if (typeof tacSeriesGame === 'function') { const aw = hw === (home === a); tacSeriesGame(S, aw ? a : b, aw ? b : a); } games.push([home, r.ph, r.pa]); g++; } return wa === 4 ? { w: a, l: b, x: wa, y: wb, games } : { w: b, l: a, x: wb, y: wa, games }; };
   const fin = []; const rounds = ['1라운드', '컨퍼런스 세미', '컨퍼런스 파이널', '파이널'];
   for (const c of ['E', 'W']) { let rd = [0, 1, 2, 3].map(i => [seeds[c][i], seeds[c][7 - i]]);
     for (let r = 0; r < 3; r++) { const nxt = []; for (const [a, b] of rd) { const s = series(a, b); nxt.push(s.w); out.push({ round: r, c, ...s }); }
       rd = []; for (let i = 0; i + 1 < nxt.length; i += 2) rd.push([nxt[i], nxt[i + 1]]); if (nxt.length === 1) fin.push(nxt[0]); } }
-  const [e, w] = fin, hi = S.rec[e][0] >= S.rec[w][0] ? e : w, lo = hi === e ? w : e; const f = series(hi, lo); out.push({ round: 3, c: '-', ...f });
+  const [e, w] = fin, hi = S.rec[e][0] >= S.rec[w][0] ? e : w, lo = hi === e ? w : e; const f = series(hi, lo); out.push({ round: 3, c: '-', ...f }); S.poOn = false; S.poAdj = null;
   return { champ: f.w, series: out, rounds, seeds };
 }
 function awards() {

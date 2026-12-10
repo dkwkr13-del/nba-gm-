@@ -135,14 +135,16 @@ function ptHire(pid, tier) {
 function stfPay(t, user) { const k = price(G.year); let s = 0; for (const r of STF_ROLES) { const x = stfOf(t, r); s += (x ? x.sal : STF_SAL[r][0] * .6) * k; } return s + (user && G.fin ? (G.fin.cur.stf || 0) : 0); }
 
 // ── 고용·해임 ──
-function stfHire(role, id) {
+function stfHire(role, id, terms) {   /* terms: 감독 면접 협상 결과 {sal, yrs, auto} (tactics.js hcOffer) — 없으면 후보의 요구 조건 그대로 */
   const S = ensureStaff(), c = S.fa.find(x => x.id === id && x.role === role); if (!stfCanHireRole(role)) return { ok: false, msg: '스태프 교체는 오프시즌(드래프트~프리시즌)에만 할 수 있습니다(감독 공석·대행 체제면 시즌 중에도 선임 가능)' }; if (!c) return { ok: false, msg: '후보를 찾을 수 없습니다' };
   const u = G.user, W = G.wins && G.wins[u] != null ? G.wins[u] : 41;
-  if (c.decl === G.year || (c.pub >= .7 && W < 30 && hrand('stfdecl', c.id, G.year) < .5)) { c.decl = G.year; return { ok: false, msg: `${c.name}이(가) 제안을 거절했습니다 — 팀 상황을 이유로 들었습니다` }; }
+  if (c.decl === G.year || (!terms && c.pub >= .7 && W < 30 && hrand('stfdecl', c.id, G.year) < .5)) { c.decl = G.year; return { ok: false, msg: `${c.name}이(가) 제안을 거절했습니다 — 팀 상황을 이유로 들었습니다` }; }
   const k = price(G.year), f = typeof ensureFin === 'function' ? ensureFin() : null, old = S.t[u][role];
   if (old) { const buy = old.sal * Math.max(0, old.yrs) * k; if (f && buy > 0) { f.cur.stf = (f.cur.stf || 0) + buy; finLog('staff', `${STF_KO[role]} ${old.name} 해임 — 잔여 계약 지급`, -buy); }
     old.team = null; old.yrs = 0; old.exT = u; old.exY = G.year; old.sal = +(old.sal * .9).toFixed(2); if (!old.interim) S.fa.push(old); }
-  S.fa.splice(S.fa.indexOf(c), 1); c.sal = stfAsk(c); c.yrs = c.yrs || 2; c.team = u; c.since = G.year; S.t[u][role] = c;
+  const dm = role === 'hc' && !terms && typeof hcDemand === 'function' ? hcDemand(c) : null, tm = terms || (dm ? { sal: dm.sal, yrs: dm.yrs, auto: dm.auto } : null);
+  S.fa.splice(S.fa.indexOf(c), 1); c.sal = tm ? tm.sal : stfAsk(c); c.yrs = tm ? tm.yrs : c.yrs || 2; c.auto = !!(tm && tm.auto); c.team = u; c.since = G.year; S.t[u][role] = c;
+  if (role === 'hc' && c.auto && typeof ensureTac === 'function' && ensureTac().mode === 'gm') { G.tac.mode = 'coach'; say(`[전술] 전술 권한 보장 — 전술은 ${c.name} 감독에게 위임됩니다`); }
   if (role === 'hc') { if (G.phase === 'draft') S.hcHired = G.year; else if (!G.coachNew.includes(u)) G.coachNew.push(u); S.hs = S.hs || {}; S.hs[u] = 10; if (G.phase === 'reg') assignRoles(u); }
   say(`[스태프] ${teamName(u)}, ${STF_KO[role]} ${c.name}(${c.arch}) 선임 — ${c.yrs}년`); return { ok: true, msg: `${STF_KO[role]} ${c.name} 선임${old ? ` (전임 ${old.name} 해임)` : ''}` };
 }
@@ -153,7 +155,7 @@ function stfExpDecide(m, key) {
 }
 function aiStfHire(t, r) {   // AI: 공개 평판·예산으로 고른다(숨은 역량 모름)
   const S = G.staff, L = S.fa.filter(x => x.role === r && !(x.exT === t && x.exY >= G.year - 1)).sort((a, b) => (b.pub + hrand('aisf', t, b.id, G.year) * .2) - (a.pub + hrand('aisf', t, a.id, G.year) * .2)); const c = L[0]; if (!c) return;
-  S.fa.splice(S.fa.indexOf(c), 1); c.team = t; c.since = G.year + 1; c.yrs = 2 + Math.floor(hrand('aisy', t, c.id) * 3); c.sal = stfAsk(c); S.t[t][r] = c;
+  S.fa.splice(S.fa.indexOf(c), 1); c.team = t; c.auto = false; c.since = G.year + 1; c.yrs = 2 + Math.floor(hrand('aisy', t, c.id) * 3); c.sal = stfAsk(c); S.t[t][r] = c;
 }
 function stfOffseason() {   // offseasonRest(코치 교체 판정 뒤): 경력 기록·평판·계약 만료·AI 교체
   const S = ensureStaff(); if (!S) return; const Y = G.year;
