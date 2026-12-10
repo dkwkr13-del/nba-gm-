@@ -41,7 +41,12 @@ export function getUpcomingBackToBackDates(
   currentDate: string
 ): string[] {
   const teamDates = schedule
-    .filter((g) => !g.isPreseason && (g.homeTeamId === teamId || g.awayTeamId === teamId))
+    .filter(
+      (g) =>
+        !g.isPreseason &&
+        g.countsForStandings !== false &&
+        (g.homeTeamId === teamId || g.awayTeamId === teamId)
+    )
     .map((g) => g.date)
     .sort();
 

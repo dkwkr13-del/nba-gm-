@@ -102,7 +102,13 @@ export function BoxScoreModal({ result, onClose }: BoxScoreModalProps) {
           <div>
             <h2 className="panel-title">
               BOX SCORE · {result.date}{' '}
-              {result.isPreseason ? '(프리시즌)' : result.roundLabel ? `(${result.roundLabel})` : '(정규시즌)'}
+              {result.isPreseason
+                ? '(프리시즌)'
+                : result.eventLabel
+                  ? `(${result.eventLabel})`
+                  : result.roundLabel
+                    ? `(${result.roundLabel})`
+                    : '(정규시즌)'}
             </h2>
           </div>
           <button id="btn-close-boxscore" className="btn btn-sm" onClick={onClose}>

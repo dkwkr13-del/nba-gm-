@@ -59,8 +59,13 @@ import {
   rolloverToNextSeason,
   runDraftLottery,
 } from '../engine/offseasonEngine';
+import {
+  advanceNbaCupProgress,
+  createInitialNbaCupState,
+  reconstructNbaCupFromSchedule,
+} from '../engine/nbaCupEngine';
 import { advancePlayoffRound, initializePlayoffs, sortConferenceStandings } from '../engine/playoffs';
-import { generateSeasonSchedule } from '../engine/schedule';
+import { generateSeasonSchedule, generateSeasonScheduleBundle } from '../engine/schedule';
 import {
   advanceScoutingByDate,
   assignScoutToProspect,
@@ -91,6 +96,7 @@ import type {
   MultiTeamTradeProposal,
   NarrativeChoice,
   NarrativeEvent,
+  NbaCupState,
   OffseasonState,
   PersistedGameSnapshot,
   Player,
@@ -158,6 +164,8 @@ interface GameStore {
   teams: Team[];
   freeAgents: FreeAgent[];
   schedule: ScheduledGame[];
+  nbaCup: NbaCupState | null;
+  showcaseResults: Record<string, GameResult>;
   recentResults: GameResult[];
   playerStats: Record<string, PlayerSeasonStats>;
   playoffs: PlayoffState | null;
@@ -299,6 +307,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       freeAgents: state.freeAgents,
       logs: state.logs,
       schedule: state.schedule,
+      nbaCup: state.nbaCup,
       recentResults: state.recentResults.slice(0, 120),
       playerStats: state.playerStats,
       playoffs: state.playoffs,
@@ -386,15 +395,20 @@ function runSimulationUntil(state: GameStore, targetDate: string) {
   const nextTeams = structuredClone(state.teams);
   const teamMap = new Map(nextTeams.map((t) => [t.id, t]));
   const nextSchedule = state.schedule.map((g) => ({ ...g }));
+  const nextCup = state.nbaCup
+    ? structuredClone(state.nbaCup)
+    : reconstructNbaCupFromSchedule(state.season, nextTeams, nextSchedule, state.seasonStartYear);
+  const nextShowcaseResults: Record<string, GameResult> = { ...state.showcaseResults };
   const nextStats: Record<string, PlayerSeasonStats> = structuredClone(state.playerStats);
   const newResults: GameResult[] = [];
   const newLogs: ActivityLog[] = [];
   const newInbox: InboxMessage[] = [];
+  const resultsByGameId = new Map<string, GameResult>();
 
   // Track each team's most recent regular-season game date for exact Back-to-Back detection
   const lastGameDateByTeam = new Map<string, string>();
   for (const prev of nextSchedule) {
-    if (prev.played && !prev.isPreseason) {
+    if (prev.played && !prev.isPreseason && prev.countsForStandings !== false) {
       const prevH = lastGameDateByTeam.get(prev.homeTeamId);
       if (!prevH || prev.date > prevH) lastGameDateByTeam.set(prev.homeTeamId, prev.date);
       const prevA = lastGameDateByTeam.get(prev.awayTeamId);
@@ -402,94 +416,156 @@ function runSimulationUntil(state: GameStore, targetDate: string) {
     }
   }
 
-  for (const g of nextSchedule) {
-    if (g.played || g.date > targetDate) continue;
-    const home = teamMap.get(g.homeTeamId);
-    const away = teamMap.get(g.awayTeamId);
-    if (!home || !away) continue;
+  // Process games day-by-day so dynamically scheduled NBA Cup knockouts run seamlessly in chronological order
+  while (true) {
+    let nextDay: string | null = null;
+    for (const g of nextSchedule) {
+      if (!g.played && g.date <= targetDate) {
+        if (!nextDay || g.date < nextDay) nextDay = g.date;
+      }
+    }
+    if (!nextDay) break;
 
-    const lastHomeDate = lastGameDateByTeam.get(home.id);
-    const lastAwayDate = lastGameDateByTeam.get(away.id);
-    const homeB2B = !g.isPreseason && isBackToBackDate(lastHomeDate, g.date);
-    const awayB2B = !g.isPreseason && isBackToBackDate(lastAwayDate, g.date);
+    const dayGames = nextSchedule.filter((g) => !g.played && g.date === nextDay);
+    for (const g of dayGames) {
+      const home = teamMap.get(g.homeTeamId);
+      const away = teamMap.get(g.awayTeamId);
+      if (!home || !away) continue;
 
-    const res = simulateMatch(g.id, g.date, home, away, g.isPreseason, false, undefined, {
-      homeB2B,
-      awayB2B,
-    });
-    g.played = true;
-    g.homeScore = res.homeScore;
-    g.awayScore = res.awayScore;
+      const isCupKnockout =
+        g.eventType === 'nba_cup_qf' || g.eventType === 'nba_cup_sf' || g.eventType === 'nba_cup_final';
+      const countsForRegular = !g.isPreseason && g.countsForStandings !== false;
 
-    const homeWon = res.homeScore > res.awayScore;
+      const lastHomeDate = lastGameDateByTeam.get(home.id);
+      const lastAwayDate = lastGameDateByTeam.get(away.id);
+      const homeB2B = countsForRegular && isBackToBackDate(lastHomeDate, g.date);
+      const awayB2B = countsForRegular && isBackToBackDate(lastAwayDate, g.date);
 
-    if (!g.isPreseason) {
-      home.pointsFor += res.homeScore;
-      home.pointsAgainst += res.awayScore;
-      away.pointsFor += res.awayScore;
-      away.pointsAgainst += res.homeScore;
+      const res = simulateMatch(
+        g.id,
+        g.date,
+        home,
+        away,
+        g.isPreseason,
+        isCupKnockout, // Single-elimination intensity: stars always suit up for Cup knockouts
+        g.eventLabel,
+        {
+          homeB2B,
+          awayB2B,
+          eventType: g.eventType,
+          eventLabel: g.eventLabel,
+        }
+      );
+      g.played = true;
+      g.homeScore = res.homeScore;
+      g.awayScore = res.awayScore;
+      resultsByGameId.set(g.id, res);
 
-      if (homeWon) {
-        home.wins += 1;
-        home.homeWins += 1;
-        home.streak = home.streak > 0 ? home.streak + 1 : 1;
-        home.last10 = [...home.last10.slice(-9), 'W'];
-        away.losses += 1;
-        away.awayLosses += 1;
-        away.streak = away.streak < 0 ? away.streak - 1 : -1;
-        away.last10 = [...away.last10.slice(-9), 'L'];
-      } else {
-        away.wins += 1;
-        away.awayWins += 1;
-        away.streak = away.streak > 0 ? away.streak + 1 : 1;
-        away.last10 = [...away.last10.slice(-9), 'W'];
-        home.losses += 1;
-        home.homeLosses += 1;
-        home.streak = home.streak < 0 ? home.streak - 1 : -1;
-        home.last10 = [...home.last10.slice(-9), 'L'];
+      if (
+        isCupKnockout ||
+        g.eventType === 'christmas' ||
+        g.eventType === 'opening_night'
+      ) {
+        nextShowcaseResults[g.id] = res;
       }
 
-      accumulateBox(nextStats, res.homeBox, home.id);
-      accumulateBox(nextStats, res.awayBox, away.id);
-      applyPostGameFatigueAndMedical({
-        team: home,
-        boxScore: res.homeBox,
-        gameDate: g.date,
-        lastTeamGameDate: lastHomeDate,
-        isUserTeam: home.id === state.userTeamId,
-        newLogs,
-        newInbox,
-      });
-      applyPostGameFatigueAndMedical({
-        team: away,
-        boxScore: res.awayBox,
-        gameDate: g.date,
-        lastTeamGameDate: lastAwayDate,
-        isUserTeam: away.id === state.userTeamId,
-        newLogs,
-        newInbox,
-      });
-      lastGameDateByTeam.set(home.id, g.date);
-      lastGameDateByTeam.set(away.id, g.date);
+      const homeWon = res.homeScore > res.awayScore;
+
+      if (countsForRegular) {
+        home.pointsFor += res.homeScore;
+        home.pointsAgainst += res.awayScore;
+        away.pointsFor += res.awayScore;
+        away.pointsAgainst += res.homeScore;
+
+        if (homeWon) {
+          home.wins += 1;
+          home.homeWins += 1;
+          home.streak = home.streak > 0 ? home.streak + 1 : 1;
+          home.last10 = [...home.last10.slice(-9), 'W'];
+          away.losses += 1;
+          away.awayLosses += 1;
+          away.streak = away.streak < 0 ? away.streak - 1 : -1;
+          away.last10 = [...away.last10.slice(-9), 'L'];
+        } else {
+          away.wins += 1;
+          away.awayWins += 1;
+          away.streak = away.streak > 0 ? away.streak + 1 : 1;
+          away.last10 = [...away.last10.slice(-9), 'W'];
+          home.losses += 1;
+          home.homeLosses += 1;
+          home.streak = home.streak < 0 ? home.streak - 1 : -1;
+          home.last10 = [...home.last10.slice(-9), 'L'];
+        }
+
+        accumulateBox(nextStats, res.homeBox, home.id);
+        accumulateBox(nextStats, res.awayBox, away.id);
+        applyPostGameFatigueAndMedical({
+          team: home,
+          boxScore: res.homeBox,
+          gameDate: g.date,
+          lastTeamGameDate: lastHomeDate,
+          isUserTeam: home.id === state.userTeamId,
+          newLogs,
+          newInbox,
+        });
+        applyPostGameFatigueAndMedical({
+          team: away,
+          boxScore: res.awayBox,
+          gameDate: g.date,
+          lastTeamGameDate: lastAwayDate,
+          isUserTeam: away.id === state.userTeamId,
+          newLogs,
+          newInbox,
+        });
+        lastGameDateByTeam.set(home.id, g.date);
+        lastGameDateByTeam.set(away.id, g.date);
+      }
+
+      const involvesUser = g.homeTeamId === state.userTeamId || g.awayTeamId === state.userTeamId;
+      if (involvesUser) {
+        newResults.unshift(res);
+        const userIsHome = g.homeTeamId === state.userTeamId;
+        const userWon = (userIsHome && homeWon) || (!userIsHome && !homeWon);
+        const opp = userIsHome ? away : home;
+        const prefix = g.isPreseason
+          ? '[프리시즌]'
+          : g.eventType === 'christmas'
+            ? '[크리스마스]'
+            : g.eventType === 'opening_night'
+              ? '[개막전]'
+              : g.eventType === 'nba_cup_group'
+                ? '[NBA 컵 조별]'
+                : isCupKnockout
+                  ? '[NBA 컵 토너먼트]'
+                  : '[정규시즌]';
+        newLogs.unshift({
+          id: `log-game-${g.id}`,
+          date: g.date,
+          type: 'game',
+          message: `${prefix} ${userWon ? '승리' : '패배'} vs ${opp.abbr} (${res.awayTeamId} ${res.awayScore} - ${res.homeScore} ${res.homeTeamId}${res.overtime ? ' OT' : ''})`,
+        });
+      }
     }
 
-    const involvesUser = g.homeTeamId === state.userTeamId || g.awayTeamId === state.userTeamId;
-    if (involvesUser) {
-      newResults.unshift(res);
-      const userIsHome = g.homeTeamId === state.userTeamId;
-      const userWon = (userIsHome && homeWon) || (!userIsHome && !homeWon);
-      const opp = userIsHome ? away : home;
-      const prefix = g.isPreseason ? '[프리시즌]' : '[정규시즌]';
-      newLogs.unshift({
-        id: `log-game-${g.id}`,
-        date: g.date,
-        type: 'game',
-        message: `${prefix} ${userWon ? '승리' : '패배'} vs ${opp.abbr} (${res.awayTeamId} ${res.awayScore} - ${res.homeScore} ${res.homeTeamId}${res.overtime ? ' OT' : ''})`,
-      });
+    // Advance Emirates NBA Cup stage if Group Stage / QF / SF / Final completed today
+    const cupScheduleChanged = advanceNbaCupProgress({
+      cup: nextCup,
+      schedule: nextSchedule,
+      teams: nextTeams,
+      userTeamId: state.userTeamId,
+      currentDate: nextDay,
+      resultsByGameId,
+      newLogs,
+      newInbox,
+    });
+    if (cupScheduleChanged) {
+      nextSchedule.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
     }
   }
 
-  const allRegPlayed = nextSchedule.filter((g) => !g.isPreseason).every((g) => g.played);
+  const allRegPlayed = nextSchedule
+    .filter((g) => !g.isPreseason && g.countsForStandings !== false)
+    .every((g) => g.played);
   let nextPhase = state.gamePhase;
   let nextPlayoffs = state.playoffs;
   let playoffsJustStarted = false;
@@ -628,6 +704,8 @@ function runSimulationUntil(state: GameStore, targetDate: string) {
   return {
     teams: finalTeams,
     schedule: nextSchedule,
+    nbaCup: nextCup,
+    showcaseResults: nextShowcaseResults,
     playerStats: nextStats,
     recentResults: [...newResults, ...state.recentResults].slice(0, 140),
     inbox: [...newInbox, ...updatedPrevInbox].slice(0, 80),
@@ -784,6 +862,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   teams: cloneInitialTeams(),
   freeAgents: cloneInitialFAs(),
   schedule: [],
+  nbaCup: null,
+  showcaseResults: {},
   recentResults: [],
   playerStats: {},
   playoffs: null,
@@ -822,7 +902,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   selectTeam: async (teamId: string) => {
     const freshTeams = cloneInitialTeams();
     const freshFAs = cloneInitialFAs();
-    const freshSchedule = generateSeasonSchedule(freshTeams, Date.now() % 100000);
+    const schedBundle = generateSeasonScheduleBundle(freshTeams, Date.now() % 100000, 2026);
+    const freshCup = createInitialNbaCupState(initialData.meta.season, schedBundle.cupGroups, 2026);
     const team = freshTeams.find((t) => t.id === teamId);
     if (!team) return;
 
@@ -832,7 +913,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       id: `log-init-${Date.now()}`,
       date: initialData.meta.startDate,
       type: 'system',
-      message: `[${team.name}] 단장으로 부임했습니다. 소식함에 구단주·보좌관·감독·메디컬 초기 브리핑 4통이 도착했습니다.`,
+      message: `[${team.name}] 단장으로 부임했습니다. 2026-27 NBA 일정(Emirates NBA 컵 · 크리스마스 빅매치 포함)과 초기 브리핑 4통이 준비되었습니다.`,
     };
     set({
       season: initialData.meta.season,
@@ -843,7 +924,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       userTeamId: teamId,
       teams: freshTeams,
       freeAgents: freshFAs,
-      schedule: freshSchedule,
+      schedule: schedBundle.schedule,
+      nbaCup: freshCup,
+      showcaseResults: {},
       recentResults: [],
       playerStats: {},
       playoffs: null,
@@ -1731,6 +1814,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       gamePhase: sim.gamePhase,
       teams: sim.teams,
       schedule: sim.schedule,
+      nbaCup: sim.nbaCup,
+      showcaseResults: sim.showcaseResults,
       playerStats: sim.playerStats,
       recentResults: sim.recentResults,
       playoffs: sim.playoffs,
@@ -1775,6 +1860,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       gamePhase: sim.gamePhase,
       teams: sim.teams,
       schedule: sim.schedule,
+      nbaCup: sim.nbaCup,
+      showcaseResults: sim.showcaseResults,
       playerStats: sim.playerStats,
       recentResults: sim.recentResults,
       playoffs: sim.playoffs,
@@ -1796,7 +1883,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   simToRegularSeasonEnd: async () => {
     const state = get();
-    const lastReg = [...state.schedule].reverse().find((g) => !g.isPreseason);
+    const lastReg = [...state.schedule].reverse().find((g) => !g.isPreseason && g.countsForStandings !== false);
     const endDate = lastReg?.date ?? `${state.seasonStartYear + 1}-04-11`;
     const sim = runSimulationUntil(state, endDate);
     set({
@@ -1804,6 +1891,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       gamePhase: sim.gamePhase,
       teams: sim.teams,
       schedule: sim.schedule,
+      nbaCup: sim.nbaCup,
+      showcaseResults: sim.showcaseResults,
       playerStats: sim.playerStats,
       recentResults: sim.recentResults,
       playoffs: sim.playoffs,
@@ -1881,6 +1970,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const leaders = computeLeagueStatLeaders(state.teams, state.playerStats, state.seasonStartYear);
       const seasonTrades = state.leagueTrades.filter((tr) => tr.season === state.season).length;
 
+      const cupChampTeam = state.nbaCup?.championId
+        ? state.teams.find((t) => t.id === state.nbaCup?.championId)
+        : null;
+
       const histRecord: SeasonHistoryRecord = {
         season: state.season,
         seasonStartYear: state.seasonStartYear,
@@ -1897,6 +1990,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
         reboundLeader: leaders.rpg[0] ?? null,
         assistLeader: leaders.apg[0] ?? null,
         tradeCount: seasonTrades,
+        cupChampionId: state.nbaCup?.championId ?? null,
+        cupChampionName: cupChampTeam?.name,
+        cupMvpName: state.nbaCup?.cupMvp?.name,
       };
 
       nextHistory = [histRecord, ...state.seasonHistory];
@@ -2938,12 +3034,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const nextStartYear = state.seasonStartYear;
     const nextSeasonLabel = `${nextStartYear}-${String(nextStartYear + 1).slice(2)}`;
 
-    const rawSched = generateSeasonSchedule(filled.teams, nextStartYear * 100 + 7);
-    const yearDelta = nextStartYear - 2026;
-    const shiftedSched = rawSched.map((g) => {
-      const y = Number(g.date.slice(0, 4)) + yearDelta;
-      return { ...g, date: `${y}${g.date.slice(4)}` };
-    });
+    const schedBundle = generateSeasonScheduleBundle(filled.teams, nextStartYear * 100 + 7, nextStartYear);
+    const nextCup = createInitialNbaCupState(nextSeasonLabel, schedBundle.cupGroups, nextStartYear);
     const nextDraftClass = generateFutureDraftClass(nextStartYear + 1);
     const startDate = `${nextStartYear}-10-01`;
     const nextUserTeam = filled.teams.find((t) => t.id === state.userTeamId);
@@ -2965,7 +3057,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       gamePhase: '트레이닝 캠프',
       teams: filled.teams,
       freeAgents: filled.freeAgents,
-      schedule: shiftedSched,
+      schedule: schedBundle.schedule,
+      nbaCup: nextCup,
+      showcaseResults: {},
       recentResults: [],
       playerStats: {},
       playoffs: null,
@@ -3007,12 +3101,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     );
     const nextHallOfFame = [...hofRes.newInductees, ...state.hallOfFame];
 
-    const rawSched = generateSeasonSchedule(filled.teams, nextStartYear * 100 + 7);
-    const yearDelta = nextStartYear - 2026;
-    const shiftedSched = rawSched.map((g) => {
-      const y = Number(g.date.slice(0, 4)) + yearDelta;
-      return { ...g, date: `${y}${g.date.slice(4)}` };
-    });
+    const schedBundle = generateSeasonScheduleBundle(filled.teams, nextStartYear * 100 + 7, nextStartYear);
+    const nextCup = createInitialNbaCupState(nextSeasonLabel, schedBundle.cupGroups, nextStartYear);
     const nextDraftClass = generateFutureDraftClass(nextStartYear + 1);
     const startDate = `${nextStartYear}-10-01`;
     const nextUserTeam = filled.teams.find((t) => t.id === state.userTeamId);
@@ -3056,7 +3146,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       cba: rolled.cba,
       teams: filled.teams,
       freeAgents: filled.freeAgents,
-      schedule: shiftedSched,
+      schedule: schedBundle.schedule,
+      nbaCup: nextCup,
+      showcaseResults: {},
       recentResults: [],
       playerStats: {},
       playoffs: null,
@@ -3124,6 +3216,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
             ? createInitialOnboardingInbox(userTeam, get().cba, snap.state.currentDate, snap.state.season)
             : [];
 
+      const restoredSchedule = snap.state.schedule?.length
+        ? snap.state.schedule
+        : generateSeasonSchedule(teams, yr * 100 + 7, yr);
+      const restoredCup =
+        snap.state.nbaCup ?? reconstructNbaCupFromSchedule(snap.state.season, teams, restoredSchedule, yr);
+
       set({
         season: snap.state.season,
         seasonStartYear: yr,
@@ -3133,7 +3231,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
         teams,
         freeAgents: snap.state.freeAgents,
         logs: snap.state.logs,
-        schedule: snap.state.schedule?.length ? snap.state.schedule : generateSeasonSchedule(teams),
+        schedule: restoredSchedule,
+        nbaCup: restoredCup,
+        showcaseResults: {},
         recentResults: snap.state.recentResults ?? [],
         playerStats: snap.state.playerStats ?? {},
         playoffs: snap.state.playoffs ?? null,

@@ -526,6 +526,11 @@ export function ArchiveTab() {
                           </td>
                           <td>
                             <strong style={{ color: '#fdb927' }}>🏆 {h.championName}</strong>
+                            {h.cupChampionName && (
+                              <div style={{ fontSize: 10.5, color: 'var(--accent-sky)', marginTop: 2 }}>
+                                NBA 컵: {h.cupChampionId} {h.cupMvpName ? `(MVP ${h.cupMvpName})` : ''}
+                              </div>
+                            )}
                           </td>
                           <td style={{ color: 'var(--text-secondary)' }}>{h.runnerUpName}</td>
                           <td>

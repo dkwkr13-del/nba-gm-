@@ -353,6 +353,17 @@ export interface LeagueDataFile {
   draft2027: DraftProspect[];
 }
 
+export type ScheduleEventType =
+  | 'preseason'
+  | 'regular'
+  | 'opening_night'
+  | 'nba_cup_group'
+  | 'nba_cup_qf'
+  | 'nba_cup_sf'
+  | 'nba_cup_final'
+  | 'christmas'
+  | 'mlk_day';
+
 export interface ScheduledGame {
   id: string;
   date: string;
@@ -362,6 +373,54 @@ export interface ScheduledGame {
   played: boolean;
   homeScore?: number;
   awayScore?: number;
+  eventType?: ScheduleEventType;
+  eventLabel?: string;
+  cupGroup?: string;
+  /** False for preseason and NBA Cup knockout tournament games (keeps exact 82-game standings integrity) */
+  countsForStandings?: boolean;
+}
+
+export interface NbaCupGroupStanding {
+  teamId: string;
+  wins: number;
+  losses: number;
+  pointDiff: number;
+  pointsFor: number;
+  gamesPlayed: number;
+}
+
+export interface NbaCupMatchup {
+  id: string;
+  round: 'qf' | 'sf' | 'final';
+  conference: 'East' | 'West' | 'Final';
+  label: string;
+  date: string;
+  homeTeamId: string | null;
+  awayTeamId: string | null;
+  homeSeed?: number;
+  awaySeed?: number;
+  gameId?: string;
+  homeScore?: number;
+  awayScore?: number;
+  winnerId: string | null;
+}
+
+export interface NbaCupState {
+  season: string;
+  stage: 'group' | 'qf' | 'sf' | 'final' | 'complete';
+  /** 6 groups: 'East Group A'..'West Group C' -> 5 teamIds each */
+  groups: Record<string, string[]>;
+  knockout: NbaCupMatchup[];
+  championId: string | null;
+  runnerUpId: string | null;
+  cupMvp: {
+    playerId: string;
+    name: string;
+    teamId: string;
+    pts: number;
+    reb: number;
+    ast: number;
+  } | null;
 }
 
 export interface PlayerBoxLine {
@@ -388,6 +447,8 @@ export interface GameResult {
   isPreseason: boolean;
   isPlayoff?: boolean;
   roundLabel?: string;
+  eventType?: ScheduleEventType;
+  eventLabel?: string;
   homeTeamId: string;
   awayTeamId: string;
   homeScore: number;
@@ -563,6 +624,9 @@ export interface SeasonHistoryRecord {
   reboundLeader: AwardWinner | null;
   assistLeader: AwardWinner | null;
   tradeCount: number;
+  cupChampionId?: string | null;
+  cupChampionName?: string;
+  cupMvpName?: string;
 }
 
 export interface PlayerCareerStats {
@@ -713,6 +777,7 @@ export interface PersistedGameSnapshot {
     freeAgents: FreeAgent[];
     logs: ActivityLog[];
     schedule?: ScheduledGame[];
+    nbaCup?: NbaCupState | null;
     recentResults?: GameResult[];
     playerStats?: Record<string, PlayerSeasonStats>;
     playoffs?: PlayoffState | null;

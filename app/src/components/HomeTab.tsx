@@ -278,8 +278,29 @@ export function HomeTab() {
           <div className="panel-header">
             <h3 className="panel-title">다음 경기 프리뷰</h3>
             {nextGame && (
-              <span className={`badge ${nextGame.isPreseason ? 'badge-amber' : 'badge-sky'}`}>
-                {nextGame.isPreseason ? '프리시즌' : '정규시즌'} · {formatKoreanDate(nextGame.date)}
+              <span
+                className={`badge ${
+                  nextGame.isPreseason
+                    ? 'badge-amber'
+                    : nextGame.eventType === 'christmas'
+                      ? 'event-badge-xmas'
+                      : nextGame.eventType?.startsWith('nba_cup')
+                        ? 'event-badge-cup'
+                        : 'badge-sky'
+                }`}
+              >
+                {nextGame.isPreseason
+                  ? '프리시즌'
+                  : nextGame.eventType === 'christmas'
+                    ? '🎄 크리스마스'
+                    : nextGame.eventType === 'opening_night'
+                      ? '🌟 개막전'
+                      : nextGame.eventType?.startsWith('nba_cup')
+                        ? '🏆 NBA 컵'
+                        : nextGame.eventType === 'mlk_day'
+                          ? '🎖️ MLK 데이'
+                          : '정규시즌'}{' '}
+                · {formatKoreanDate(nextGame.date)}
               </span>
             )}
           </div>

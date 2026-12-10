@@ -194,7 +194,12 @@ export function simulateMatch(
   isPreseason: boolean,
   isPlayoff = false,
   roundLabel?: string,
-  matchOpts?: { homeB2B?: boolean; awayB2B?: boolean }
+  matchOpts?: {
+    homeB2B?: boolean;
+    awayB2B?: boolean;
+    eventType?: GameResult['eventType'];
+    eventLabel?: string;
+  }
 ): GameResult {
   const homeRot = getAvailableRotation(homeTeam, Boolean(matchOpts?.homeB2B), isPlayoff);
   const awayRot = getAvailableRotation(awayTeam, Boolean(matchOpts?.awayB2B), isPlayoff);
@@ -228,6 +233,8 @@ export function simulateMatch(
     isPreseason,
     isPlayoff,
     roundLabel,
+    eventType: matchOpts?.eventType,
+    eventLabel: matchOpts?.eventLabel,
     homeTeamId: homeTeam.id,
     awayTeamId: awayTeam.id,
     homeScore,

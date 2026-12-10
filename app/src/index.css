@@ -1759,3 +1759,77 @@ button {
   font-size: 12px;
 }
 
+/* Phase 6C: Emirates NBA Cup, Christmas Day & Event Badges */
+.event-badge-cup {
+  background: rgba(253, 185, 39, 0.18);
+  color: #fdb927;
+  border: 1px solid rgba(253, 185, 39, 0.45);
+}
+.event-badge-xmas {
+  background: rgba(232, 23, 75, 0.18);
+  color: #fb7185;
+  border: 1px solid rgba(232, 23, 75, 0.45);
+}
+.event-badge-b2b {
+  background: rgba(56, 189, 248, 0.15);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.cup-bracket-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(175px, 1fr));
+  gap: 12px;
+  align-items: stretch;
+  overflow-x: auto;
+}
+.cup-match-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 10px;
+}
+.cup-match-final {
+  border-color: rgba(253, 185, 39, 0.55);
+  background: linear-gradient(180deg, rgba(253, 185, 39, 0.12), var(--bg-elevated));
+}
+.cup-match-user {
+  border-color: rgba(56, 189, 248, 0.65);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.2);
+}
+.cup-group-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+@media (max-width: 1080px) {
+  .cup-group-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.cup-group-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 12px;
+}
+.cup-mini-table th,
+.cup-mini-table td {
+  padding: 6px 6px;
+  font-size: 12px;
+}
+.xmas-showcase-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+.xmas-game-card {
+  background: var(--bg-elevated);
+  border: 1px solid rgba(232, 23, 75, 0.3);
+  border-radius: 9px;
+  padding: 12px;
+}
+
+
