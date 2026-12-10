@@ -31,6 +31,10 @@ const { chromium } = require('playwright'); const path = require('path');
     { const run = on => { reset(); AIPL_ON = on; G.easy = true; let k = 0; while (G.phase !== 'off' && k++ < 6000) { if (G.phase === 'draft') { careerDraftStart(); const d = G.draft; while (d.i < 60) aiPickAt(d.i); draftFinish(); continue; } stepOne(); } G.easy = false;
         const m = {}; let holes = 0; for (const t in G.teams) { for (const p of G.teams[t]) m[p.id] = +t; for (const g of ['G', 'W', 'B']) if (topGrp(+t, g).length < 2) holes++; } AIPL_ON = true; return { m, holes }; };
       const a = run(true), b2 = run(true), c = run(false); ok('D5', JSON.stringify(a.m) === JSON.stringify(b2.m) && a.holes <= c.holes + 2, `재실행 동일, 포지션 공백 군 ${a.holes}개(끔 ${c.holes}개)`); }
+    // D6 협상 발언: 포지션 균형이 결정적일 때만 말하고, 점수·군 이름은 말하지 않는다
+    { reset(); const { worst } = search(); let line = null, line2 = null; const o2 = aiTradeEval; const run = gapAdd => { aiTradeEval = (...a) => { const e = o2(...a); return Object.assign(e, { gain: e.need - gapAdd, core: [], bad: [], chem: null, chemAdj: 0, needAdj: -3 }); };
+        try { ensureTalk(); let give = null, get = null; for (const o of G.teams[worst.t]) { const g = G.teams[u].find(p => legalD({ give: [p.id], get: [o.id], gp: [], tp: [] }, worst.t).ok); if (g) { give = g; get = o; break; } } if (!give) return 'NOLEGAL'; const c = newTradeConv(worst.t, [give.id], [get.id], null, false); c.hid.rival = null; tradeOffer(c, G.people[c.who]); const l = c.turns.filter(x => x.who === 'them').slice(-1)[0]; return l && l.txt; } finally { aiTradeEval = o2; } };
+      line = run(2); line2 = run(14); ok('D6', /포지션 균형/.test(line || '') && !/포지션 균형/.test(line2 || '') && !/\d|가드|윙|빅|점수/.test((line || '').replace(/[A-Za-z' .-]+/g, '')), `결정적 “${(line || '').slice(0, 40)}…” · 큰 격차: 말 없음`); }
     return out; });
   for (const [id, c, n] of R) console.log((c ? 'PASS ' : 'FAIL ') + id + ' — ' + n);
   console.log('page errors:', errs.length ? errs.join(' | ') : 'none'); await b.close(); process.exit(R.some(r => !r[1]) || errs.length ? 1 : 0);

@@ -1877,6 +1877,7 @@ function tradeOffer(c, gm) {
   const cn = v.chem && gap > 0 && gap + (v.chemAdj || 0) <= 3 ? v.chem : null;   /* 궁합 요인을 빼면 간격이 작을 때만 — 결정적일 때만 말한다 */ if (cn && cn.k === 'spotlight' && cn.p.team === me() && typeof psObs === 'function') psObs(cn.p, 'media', '+', '트레이드 협상(상대 단장 발언)', '상대 구단이 이미 주목받는 스타가 있어 스포트라이트가 겹친다고 했다');
   const reason = v.core.length && gap > 6 ? `${v.core[0].name}은(는) 우리 팀 중심이라 이 정도로는 내줄 수 없습니다.`
     : cn ? (cn.k === 'spotlight' ? `우리 팀에는 이미 주목받는 스타가 있어서, ${cn.p.name}까지 오면 서로 부담이 될 수 있습니다.` : cn.k === 'leaderOut' ? `${cn.p.name}은(는) 라커룸에서 중심을 잡아 주는 선수라 내주기 어렵습니다.` : `${cn.p.name}의 성향이 우리 라커룸과 맞을지 확신이 없습니다.`)
+    : (v.needAdj || 0) <= -2 && gap > 0 && gap + v.needAdj <= 3 ? '이 거래로는 우리 로스터의 포지션 균형이 무너집니다. 그 자리를 메울 방법이 먼저 필요합니다.'   /* 포지션 균형이 결정적일 때만 */
     : v.bad.length ? `${v.bad[0].name}의 계약(${fmt(v.bad[0].sal)}, ${v.bad[0].years}년 남음)은 우리에게 부담입니다.`
     : gap > 12 ? hpick(['솔직히 거리가 꽤 있습니다.', '이건 우리 쪽에서 받아들이기 어려운 안입니다.'], c.id, dealSig(d))
     : hpick(['간격은 좁혀지고 있습니다. 하지만 아직 조금 모자랍니다.', '나쁘지 않습니다. 그래도 한 걸음 더 필요합니다.'], c.id, dealSig(d));
