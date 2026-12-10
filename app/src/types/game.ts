@@ -460,6 +460,117 @@ export interface GameResult {
   awayBox: PlayerBoxLine[];
 }
 
+export type LiveFoulStrategy = 'normal' | 'protect_lead' | 'clutch_hero' | 'intentional_foul';
+
+export interface LiveShotPoint {
+  id: string;
+  quarter: number;
+  clock: string;
+  teamId: string;
+  playerId: string;
+  playerName: string;
+  /** 0..100 horizontal half-court coordinate (50 = hoop center) */
+  x: number;
+  /** 0..100 vertical half-court coordinate (8 = hoop, 92 = half-court line) */
+  y: number;
+  made: boolean;
+  points: 2 | 3;
+  shotType: string;
+}
+
+export interface LivePlayEvent {
+  id: string;
+  seq: number;
+  quarter: number;
+  clock: string;
+  teamId: string;
+  text: string;
+  type:
+    | 'score_2'
+    | 'score_3'
+    | 'ft'
+    | 'miss'
+    | 'turnover'
+    | 'steal'
+    | 'block'
+    | 'timeout'
+    | 'sub'
+    | 'quarter'
+    | 'clutch';
+  homeScore: number;
+  awayScore: number;
+  winProbHome: number;
+  highlight?: boolean;
+}
+
+export interface LivePlayerState {
+  playerId: string;
+  name: string;
+  pos: string;
+  ovr: number;
+  ratings: PlayerRatings;
+  onCourt: boolean;
+  stamina: number; // 0..100
+  fouls: number; // 0..6
+  secondsPlayed: number;
+  pts: number;
+  reb: number;
+  ast: number;
+  stl: number;
+  blk: number;
+  tov: number;
+  fgm: number;
+  fga: number;
+  tpm: number;
+  tpa: number;
+  ftm: number;
+  fta: number;
+}
+
+export interface LiveMatchState {
+  mode: 'schedule' | 'playoff';
+  gameId: string;
+  playoffSeriesId?: string;
+  roundLabel?: string;
+  date: string;
+  isPreseason: boolean;
+  isPlayoff: boolean;
+  eventType?: ScheduleEventType;
+  eventLabel?: string;
+  countsForStandings: boolean;
+  homeTeamId: string;
+  awayTeamId: string;
+  userTeamId: string;
+  homeB2B: boolean;
+  awayB2B: boolean;
+  quarter: number; // 1..4, 5+ OT
+  clockSec: number; // 720..0 (300..0 OT)
+  possessionTeamId: string;
+  homeScore: number;
+  awayScore: number;
+  homeQuarters: number[];
+  awayQuarters: number[];
+  homeTimeoutsLeft: number;
+  awayTimeoutsLeft: number;
+  homeTeamFouls: number;
+  awayTeamFouls: number;
+  homeTactics: TeamTactics;
+  awayTactics: TeamTactics;
+  userCoaching: {
+    foulStrategy: LiveFoulStrategy;
+    focusPlayerId: string | null;
+    momentumBoost: number; // decays over next possessions after timeout
+  };
+  homePlayers: LivePlayerState[];
+  awayPlayers: LivePlayerState[];
+  plays: LivePlayEvent[];
+  shots: LiveShotPoint[];
+  winProbTimeline: { step: number; quarter: number; clock: string; homePct: number }[];
+  status: 'pregame' | 'playing' | 'timeout' | 'quarter_break' | 'finished';
+  overtime: boolean;
+  committed: boolean;
+}
+
 export interface PlayerSeasonStats {
   playerId: string;
   name: string;

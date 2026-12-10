@@ -42,6 +42,17 @@ import {
 } from '../engine/inboxEngine';
 import { simulateMatch } from '../engine/matchEngine';
 import {
+  autoSubstituteLineup,
+  callLiveTimeout,
+  createLiveMatchSession,
+  liveMatchToGameResult,
+  simLiveToEnd,
+  simLiveToQuarterEnd,
+  stepLivePossession,
+  substituteLivePlayer,
+  updateLiveUserCoaching,
+} from '../engine/liveMatchEngine';
+import {
   applyPostGameFatigueAndMedical,
   applyRehabProtocolToPlayer,
   getLoadManagementLabel,
@@ -92,6 +103,8 @@ import type {
   InjuryRehabProtocol,
   LeagueDataFile,
   LeagueTradeRecord,
+  LiveFoulStrategy,
+  LiveMatchState,
   LoadManagementPlan,
   MultiTeamTradeProposal,
   NarrativeChoice,
@@ -189,6 +202,7 @@ interface GameStore {
   selectedPlayerId: string | null;
   profilePlayerId: string | null;
   activeBoxScore: GameResult | null;
+  liveMatch: LiveMatchState | null;
   saveMetas: SaveSlotMeta[];
   toast: { message: string; tone: 'info' | 'success' | 'error' } | null;
 
@@ -238,6 +252,24 @@ interface GameStore {
   simNextUserGame: () => Promise<void>;
   simToRegularSeasonEnd: () => Promise<void>;
   simPlayoffRound: () => Promise<void>;
+
+  // Phase 7A: Live Play-by-Play & Timeout Coaching
+  startLiveNextGame: () => Promise<void>;
+  startLivePlayoffGame: (seriesId: string) => void;
+  stepLiveMatch: (possessions?: number) => void;
+  simLiveQuarter: () => void;
+  finishLiveMatchFast: () => void;
+  callUserLiveTimeout: () => void;
+  subUserLivePlayer: (outPlayerId: string, inPlayerId: string) => void;
+  autoSubUserLive: (mode: 'best' | 'rested') => void;
+  updateLiveCoaching: (patch: {
+    tactics?: TeamTactics;
+    foulStrategy?: LiveFoulStrategy;
+    focusPlayerId?: string | null;
+  }) => void;
+  resumeLiveMatch: () => void;
+  commitLiveMatchResult: () => Promise<void>;
+  abortLiveMatch: () => void;
 
   startDraftLottery: () => Promise<void>;
   draftProspectForUser: (
@@ -392,7 +424,11 @@ function applyChoiceEffectToTeam(team: Team, targetPlayerId: string | undefined,
   team.teamOvr = computeTeamOvr(team.players);
 }
 
-function runSimulationUntil(state: GameStore, targetDate: string) {
+function runSimulationUntil(
+  state: GameStore,
+  targetDate: string,
+  overrideResults?: Map<string, GameResult>
+) {
   const nextTeams = structuredClone(state.teams);
   const teamMap = new Map(nextTeams.map((t) => [t.id, t]));
   const nextSchedule = state.schedule.map((g) => ({ ...g }));
@@ -442,21 +478,24 @@ function runSimulationUntil(state: GameStore, targetDate: string) {
       const homeB2B = countsForRegular && isBackToBackDate(lastHomeDate, g.date);
       const awayB2B = countsForRegular && isBackToBackDate(lastAwayDate, g.date);
 
-      const res = simulateMatch(
-        g.id,
-        g.date,
-        home,
-        away,
-        g.isPreseason,
-        isCupKnockout, // Single-elimination intensity: stars always suit up for Cup knockouts
-        g.eventLabel,
-        {
-          homeB2B,
-          awayB2B,
-          eventType: g.eventType,
-          eventLabel: g.eventLabel,
-        }
-      );
+      const override = overrideResults?.get(g.id);
+      const res =
+        override ??
+        simulateMatch(
+          g.id,
+          g.date,
+          home,
+          away,
+          g.isPreseason,
+          isCupKnockout, // Single-elimination intensity: stars always suit up for Cup knockouts
+          g.eventLabel,
+          {
+            homeB2B,
+            awayB2B,
+            eventType: g.eventType,
+            eventLabel: g.eventLabel,
+          }
+        );
       g.played = true;
       g.homeScore = res.homeScore;
       g.awayScore = res.awayScore;
@@ -888,6 +927,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   selectedPlayerId: null,
   profilePlayerId: null,
   activeBoxScore: null,
+  liveMatch: null,
   saveMetas: [],
   toast: null,
 
@@ -1880,6 +1920,285 @@ export const useGameStore = create<GameStore>((set, get) => ({
       },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  startLiveNextGame: async () => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const nextGame = state.schedule.find(
+      (g) => !g.played && (g.homeTeamId === state.userTeamId || g.awayTeamId === state.userTeamId)
+    );
+    if (!nextGame) {
+      set({ toast: { message: '진행할 정규시즌/컵 경기가 없습니다. 플레이오프 브래킷을 확인하세요!', tone: 'info' } });
+      return;
+    }
+
+    // Advance league up to the day BEFORE nextGame so standings, fatigue & NBA Cup state are 100% up-to-date
+    let workingState = state;
+    const dayBefore = addDaysIso(nextGame.date, -1);
+    if (dayBefore >= state.currentDate) {
+      const preSim = runSimulationUntil(state, dayBefore);
+      set({
+        currentDate: dayBefore,
+        gamePhase: preSim.gamePhase,
+        teams: preSim.teams,
+        schedule: preSim.schedule,
+        nbaCup: preSim.nbaCup,
+        showcaseResults: preSim.showcaseResults,
+        playerStats: preSim.playerStats,
+        recentResults: preSim.recentResults,
+        playoffs: preSim.playoffs,
+        inbox: preSim.inbox,
+        leagueTrades: preSim.leagueTrades,
+        scouting: preSim.scouting,
+        currentAwards: preSim.currentAwards,
+        logs: preSim.logs,
+      });
+      workingState = get();
+    }
+
+    const refreshedGame =
+      workingState.schedule.find((g) => g.id === nextGame.id) ??
+      workingState.schedule.find(
+        (g) => !g.played && (g.homeTeamId === workingState.userTeamId || g.awayTeamId === workingState.userTeamId)
+      );
+    if (!refreshedGame) return;
+
+    const homeTeam = workingState.teams.find((t) => t.id === refreshedGame.homeTeamId);
+    const awayTeam = workingState.teams.find((t) => t.id === refreshedGame.awayTeamId);
+    if (!homeTeam || !awayTeam) return;
+
+    const isCupKnockout =
+      refreshedGame.eventType === 'nba_cup_qf' ||
+      refreshedGame.eventType === 'nba_cup_sf' ||
+      refreshedGame.eventType === 'nba_cup_final';
+    const countsForStandings = !refreshedGame.isPreseason && refreshedGame.countsForStandings !== false;
+
+    const lastDateOf = (tid: string) => {
+      let last: string | undefined;
+      for (const prev of workingState.schedule) {
+        if (
+          prev.played &&
+          !prev.isPreseason &&
+          prev.countsForStandings !== false &&
+          (prev.homeTeamId === tid || prev.awayTeamId === tid)
+        ) {
+          if (!last || prev.date > last) last = prev.date;
+        }
+      }
+      return last;
+    };
+
+    const liveSession = createLiveMatchSession({
+      mode: 'schedule',
+      gameId: refreshedGame.id,
+      date: refreshedGame.date,
+      isPreseason: refreshedGame.isPreseason,
+      isPlayoff: isCupKnockout,
+      eventType: refreshedGame.eventType,
+      eventLabel: refreshedGame.eventLabel,
+      countsForStandings,
+      homeTeam,
+      awayTeam,
+      userTeamId: workingState.userTeamId!,
+      homeB2B: countsForStandings && isBackToBackDate(lastDateOf(homeTeam.id), refreshedGame.date),
+      awayB2B: countsForStandings && isBackToBackDate(lastDateOf(awayTeam.id), refreshedGame.date),
+    });
+
+    set({
+      liveMatch: liveSession,
+      activeBoxScore: null,
+    });
+  },
+
+  startLivePlayoffGame: (seriesId) => {
+    const state = get();
+    if (!state.userTeamId || !state.playoffs) return;
+    const s = state.playoffs.series.find((x) => x.id === seriesId);
+    if (!s || s.winnerId) return;
+    if (s.highSeedId !== state.userTeamId && s.lowSeedId !== state.userTeamId) return;
+
+    const gameNum = s.highWins + s.lowWins + 1;
+    const highIsHome = s.bestOf === 1 || [1, 2, 5, 7].includes(gameNum);
+    const homeTeam = state.teams.find((t) => t.id === (highIsHome ? s.highSeedId : s.lowSeedId));
+    const awayTeam = state.teams.find((t) => t.id === (highIsHome ? s.lowSeedId : s.highSeedId));
+    if (!homeTeam || !awayTeam) return;
+
+    const liveSession = createLiveMatchSession({
+      mode: 'playoff',
+      gameId: `${s.id}-g${gameNum}`,
+      playoffSeriesId: s.id,
+      roundLabel: `${s.label} G${gameNum}`,
+      eventLabel: `${s.label} · ${gameNum}차전`,
+      date: addDaysIso(state.currentDate, 2),
+      isPreseason: false,
+      isPlayoff: true,
+      countsForStandings: false,
+      homeTeam,
+      awayTeam,
+      userTeamId: state.userTeamId,
+    });
+
+    set({
+      liveMatch: liveSession,
+      activeBoxScore: null,
+    });
+  },
+
+  stepLiveMatch: (possessions = 1) => {
+    set((state) => {
+      if (!state.liveMatch || state.liveMatch.status === 'finished') return state;
+      let next = state.liveMatch;
+      for (let i = 0; i < possessions; i++) {
+        if (next.status === 'finished') break;
+        next = stepLivePossession(next);
+        if (next.status === 'quarter_break' || next.status === 'finished') break;
+      }
+      return { liveMatch: next };
+    });
+  },
+
+  simLiveQuarter: () => {
+    set((state) => {
+      if (!state.liveMatch || state.liveMatch.status === 'finished') return state;
+      return { liveMatch: simLiveToQuarterEnd(state.liveMatch) };
+    });
+  },
+
+  finishLiveMatchFast: () => {
+    set((state) => {
+      if (!state.liveMatch || state.liveMatch.status === 'finished') return state;
+      return { liveMatch: simLiveToEnd(state.liveMatch) };
+    });
+  },
+
+  callUserLiveTimeout: () => {
+    const state = get();
+    if (!state.liveMatch) return;
+    const res = callLiveTimeout(state.liveMatch, state.liveMatch.userTeamId);
+    set({
+      liveMatch: res.state,
+      toast: { message: res.note, tone: res.state.status === 'timeout' ? 'success' : 'error' },
+    });
+  },
+
+  subUserLivePlayer: (outPlayerId, inPlayerId) => {
+    const state = get();
+    if (!state.liveMatch) return;
+    const res = substituteLivePlayer(state.liveMatch, state.liveMatch.userTeamId, outPlayerId, inPlayerId);
+    set({
+      liveMatch: res.state,
+      toast: { message: res.note, tone: res.ok ? 'info' : 'error' },
+    });
+  },
+
+  autoSubUserLive: (mode) => {
+    set((state) => {
+      if (!state.liveMatch) return state;
+      return {
+        liveMatch: autoSubstituteLineup(state.liveMatch, state.liveMatch.userTeamId, mode),
+        toast: {
+          message: mode === 'best' ? '베스트 5 클러치 라인업을 투입했습니다!' : '체력 우선 로테이션을 투입했습니다!',
+          tone: 'info',
+        },
+      };
+    });
+  },
+
+  updateLiveCoaching: (patch) => {
+    set((state) => {
+      if (!state.liveMatch) return state;
+      return { liveMatch: updateLiveUserCoaching(state.liveMatch, patch) };
+    });
+  },
+
+  resumeLiveMatch: () => {
+    set((state) => {
+      if (!state.liveMatch || state.liveMatch.status === 'finished') return state;
+      return { liveMatch: { ...state.liveMatch, status: 'playing' } };
+    });
+  },
+
+  commitLiveMatchResult: async () => {
+    const state = get();
+    const live = state.liveMatch;
+    if (!live || live.status !== 'finished' || live.committed) return;
+
+    const result = liveMatchToGameResult(live);
+
+    if (live.mode === 'schedule') {
+      const overrides = new Map<string, GameResult>([[live.gameId, result]]);
+      const sim = runSimulationUntil(state, live.date, overrides);
+      set({
+        currentDate: live.date,
+        gamePhase: sim.gamePhase,
+        teams: sim.teams,
+        schedule: sim.schedule,
+        nbaCup: sim.nbaCup,
+        showcaseResults: sim.showcaseResults,
+        playerStats: sim.playerStats,
+        recentResults: sim.recentResults,
+        playoffs: sim.playoffs,
+        inbox: sim.inbox,
+        leagueTrades: sim.leagueTrades,
+        scouting: sim.scouting,
+        currentAwards: sim.currentAwards,
+        logs: sim.logs,
+        liveMatch: null,
+        activeBoxScore: result,
+        toast: {
+          message: `📺 실시간 지휘 경기 확정: ${result.awayTeamId} ${result.awayScore} - ${result.homeScore} ${result.homeTeamId}`,
+          tone: 'success',
+        },
+      });
+      await get().saveToSlot(0, '자동 저장 (AUTO)');
+      return;
+    }
+
+    // Playoff single-game commit
+    if (live.mode === 'playoff' && state.playoffs && live.playoffSeriesId) {
+      const nextPo = structuredClone(state.playoffs);
+      const s = nextPo.series.find((x) => x.id === live.playoffSeriesId);
+      if (s && !s.winnerId) {
+        const needed = s.bestOf === 1 ? 1 : 4;
+        const winnerId = result.homeScore > result.awayScore ? result.homeTeamId : result.awayTeamId;
+        if (winnerId === s.highSeedId) s.highWins += 1;
+        else s.lowWins += 1;
+        s.lastGame = result;
+        if (s.highWins >= needed) s.winnerId = s.highSeedId;
+        else if (s.lowWins >= needed) s.winnerId = s.lowSeedId;
+
+        const poLog: ActivityLog = {
+          id: `log-po-live-${Date.now()}`,
+          date: live.date,
+          type: 'game',
+          message: `[플레이오프 실시간 지휘] ${live.roundLabel ?? s.label}: ${result.awayTeamId} ${result.awayScore} - ${result.homeScore} ${result.homeTeamId} (시리즈 ${s.highSeedId} ${s.highWins}-${s.lowWins} ${s.lowSeedId})`,
+        };
+
+        set({
+          currentDate: live.date,
+          playoffs: nextPo,
+          recentResults: [result, ...state.recentResults].slice(0, 140),
+          logs: [poLog, ...state.logs].slice(0, 200),
+          liveMatch: null,
+          activeBoxScore: result,
+          toast: {
+            message: s.winnerId
+              ? `🏆 ${s.label} 시리즈 종료! (${s.winnerId} 진출)`
+              : `📺 ${live.roundLabel} 종료 — 시리즈 ${s.highSeedId} ${s.highWins}-${s.lowWins} ${s.lowSeedId}`,
+            tone: 'success',
+          },
+        });
+        await get().saveToSlot(0, '자동 저장 (AUTO)');
+      }
+    }
+  },
+
+  abortLiveMatch: () => {
+    set({
+      liveMatch: null,
+      toast: { message: '실시간 중계를 종료했습니다. (경기 결과는 반영되지 않았습니다)', tone: 'info' },
+    });
   },
 
   simToRegularSeasonEnd: async () => {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Award, Play, Trophy } from 'lucide-react';
+import { Award, Play, Trophy, Tv } from 'lucide-react';
 import { sortConferenceStandings } from '../engine/playoffs';
 import { useGameStore } from '../store/gameStore';
 import type { PlayoffSeries, Team } from '../types/game';
@@ -98,7 +98,15 @@ function StandingsTable({
 }
 
 export function StandingsTab() {
-  const { teams, userTeamId, playerStats, playoffs, simPlayoffRound, setActiveBoxScore } = useGameStore();
+  const {
+    teams,
+    userTeamId,
+    playerStats,
+    playoffs,
+    simPlayoffRound,
+    startLivePlayoffGame,
+    setActiveBoxScore,
+  } = useGameStore();
   const [leaderCat, setLeaderCat] = useState<'pts' | 'reb' | 'ast' | 'stl' | 'blk'>('pts');
 
   const east = sortConferenceStandings(teams, 'East');
@@ -150,11 +158,28 @@ export function StandingsTab() {
             </strong>
           </div>
         ))}
-        {s.lastGame && (
-          <button className="btn btn-sm" onClick={() => setActiveBoxScore(s.lastGame!)}>
-            마지막 경기 박스스코어
-          </button>
-        )}
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {!s.winnerId && (s.highSeedId === userTeamId || s.lowSeedId === userTeamId) && (
+            <button
+              className="btn btn-sm"
+              style={{
+                borderColor: 'rgba(253, 185, 39, 0.6)',
+                background: 'rgba(253, 185, 39, 0.16)',
+                color: '#fdb927',
+                fontWeight: 700,
+              }}
+              onClick={() => startLivePlayoffGame(s.id)}
+            >
+              <Tv size={12} />
+              G{s.highWins + s.lowWins + 1} 실시간 지휘
+            </button>
+          )}
+          {s.lastGame && (
+            <button className="btn btn-sm" onClick={() => setActiveBoxScore(s.lastGame!)}>
+              마지막 경기 박스스코어
+            </button>
+          )}
+        </div>
       </div>
     );
   };

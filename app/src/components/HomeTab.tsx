@@ -11,6 +11,7 @@ import {
   Sliders,
   Sparkles,
   Trophy,
+  Tv,
   Wand2,
 } from 'lucide-react';
 import { sortConferenceStandings } from '../engine/playoffs';
@@ -39,6 +40,7 @@ export function HomeTab() {
     openInboxMessage,
     runAutoSeasonPrep,
     simNextUserGame,
+    startLiveNextGame,
     advanceDays,
     setActiveBoxScore,
   } = useGameStore();
@@ -345,6 +347,20 @@ export function HomeTab() {
                 </div>
 
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    id="btn-home-live-match"
+                    className="btn btn-sm"
+                    style={{
+                      borderColor: 'rgba(253, 185, 39, 0.6)',
+                      background: 'rgba(253, 185, 39, 0.16)',
+                      color: '#fdb927',
+                      fontWeight: 700,
+                    }}
+                    onClick={startLiveNextGame}
+                  >
+                    <Tv size={13} />
+                    실시간 중계 지휘
+                  </button>
                   <button id="btn-home-sim-next" className="btn btn-primary btn-sm" onClick={simNextUserGame}>
                     <Play size={13} />
                     다음 경기 시뮬

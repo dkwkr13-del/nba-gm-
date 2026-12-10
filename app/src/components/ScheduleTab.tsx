@@ -7,6 +7,7 @@ import {
   Play,
   Sparkles,
   Trophy,
+  Tv,
   Zap,
 } from 'lucide-react';
 import {
@@ -58,6 +59,7 @@ export function ScheduleTab() {
     recentResults,
     playoffs,
     simNextUserGame,
+    startLiveNextGame,
     advanceDays,
     simToRegularSeasonEnd,
     setActiveBoxScore,
@@ -326,6 +328,20 @@ export function ScheduleTab() {
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {nextGame ? (
               <>
+                <button
+                  id="btn-live-match"
+                  className="btn btn-sm"
+                  style={{
+                    borderColor: 'rgba(253, 185, 39, 0.6)',
+                    background: 'rgba(253, 185, 39, 0.16)',
+                    color: '#fdb927',
+                    fontWeight: 700,
+                  }}
+                  onClick={startLiveNextGame}
+                >
+                  <Tv size={13} />
+                  실시간 경기 지휘
+                </button>
                 <button id="btn-sim-next-game" className="btn btn-primary btn-sm" onClick={simNextUserGame}>
                   <Play size={13} />
                   다음 경기 시뮬

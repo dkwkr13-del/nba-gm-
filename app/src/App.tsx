@@ -23,6 +23,7 @@ import { FrontOfficeTab } from './components/FrontOfficeTab';
 import { HomeTab } from './components/HomeTab';
 import { InboxTab } from './components/InboxTab';
 import { LeagueTab } from './components/LeagueTab';
+import { LiveMatchModal } from './components/LiveMatchModal';
 import { NarrativeModal } from './components/NarrativeModal';
 import { OffseasonTab } from './components/OffseasonTab';
 import { PicksTab } from './components/PicksTab';
@@ -92,6 +93,7 @@ export default function App() {
     openPlayerProfile,
     activeBoxScore,
     setActiveBoxScore,
+    liveMatch,
     activeEvent,
     toast,
     clearToast,
@@ -192,6 +194,7 @@ export default function App() {
       )}
 
       {showSaveModal && <SaveLoadModal onClose={() => setShowSaveModal(false)} />}
+      {liveMatch && <LiveMatchModal />}
       {activeBoxScore && <BoxScoreModal result={activeBoxScore} onClose={() => setActiveBoxScore(null)} />}
       {profilePlayerId && (
         <PlayerProfileModal playerId={profilePlayerId} onClose={() => openPlayerProfile(null)} />
