@@ -85,18 +85,22 @@ function tmEvents(g) {   /* → { ev:[{q,pos,t,k,...}], to:{[t]:사용 개수} }
   return { ev, to: used, rt };
 }
 
-function tmText(e, g, shown) {   /* 한 줄 문장 — 기록(점수·파울·출전)에 있는 숫자만 쓴다 */
+function tmText(e, g, shown) {
+  const t = tmText0(e, g, shown), part = shown != null && shown < (g.ot ? 5 : 4);
+  return part ? t.replace(/\((?:[^()]*?)(?:최종|출전)[^()]*\)/g, '').replace(/\s+([.·])/g, '$1').replace(/\s{2,}/g, ' ') : t;   // 다시 보기 중에는 최종 파울·출전·점수 차를 가린다
+}
+function tmText0(e, g, shown) {   /* 한 줄 문장 — 기록(점수·파울·출전)에 있는 숫자만 쓴다 */
   const T = ABBR[e.t], O = ABBR[e.t === g.h ? g.a : g.h], c = e.arch ? `${T} ${e.arch}` : `${T} 감독`, pos = TM_POS[e.pos];
   switch (e.k) {
     case 'to': return `${O}의 연속 득점이 이어지자(이 쿼터 ${O} ${e.Wq} · ${T} ${e.Lq}, 연속 득점은 약 ${e.run}점으로 추정) ${gcJo(c, '이', '가')} 작전타임 — ${TM_WHY[e.arch] || '흐름을 끊습니다'}.${e.ms != null && (shown == null || e.q + 1 < shown) ? ` 다음 쿼터 ${T} ${e.ms}-${e.os} ${O} — ${e.ms - e.os >= 3 ? '흐름을 되돌렸습니다' : e.ms - e.os <= -4 ? '밀림이 이어졌습니다' : '팽팽했습니다'}.` : ''}`;
     case 'late': return e.trail ? `${c}: 4쿼터 막판 ${e.two ? '두 번째 ' : ''}작전타임 — 마지막 공격 세트를 그립니다(최종 ${e.ml}점 차 패배).` : `${c}: 4쿼터 막판 작전타임으로 수비 세트를 점검합니다(최종 ${e.ml}점 차 승리).`;
     case 'foul': return `${e.n} ${e.nF}번째 파울 — ${e.nF === 3 ? '전반에 3반칙, ' : ''}${e.starter ? '주전을 ' : ''}벤치로 뺍니다(최종 파울 ${e.pf}개, 출전 ${e.min}분)${e.rp ? ` · ${e.rp} 투입` : ''}.`;
     case 'five': return `${e.n} 5번째 파울 — 4쿼터는 퇴장 위험을 안고 뜁니다(최종 파울 ${e.pf}개).`;
-    case 'keep': return `${gcJo(e.n, '이', '가')} 파울 ${e.pf}개로 몰렸지만 ${gcJo(c, '은', '는')} 그를 코트에 둡니다(출전 ${e.min}분).`;
+    case 'keep': return `${e.n} — 파울 ${e.pf}개로 몰렸지만 ${gcJo(c, '은', '는')} 그를 코트에 둡니다(출전 ${e.min}분).`;
     case 'out': return `${e.n} 6번째 파울 퇴장(출전 ${e.min}분)${e.rp ? ` — ${e.rp} 투입으로 라인업 재편` : ''}.`;
     case 'hurt': return `${e.n} 부상으로 일찍 이탈(출전 ${e.min}분).`;
-    case 'dsub': return `${c}: 리드를 지키려 막판에 수비형 ${gcJo(e.n, '을', '를')} 세웁니다(출전 ${e.min}분, 최종 ${e.ml}점 차 승리).`;
-    case 'osub': return `${c}: 막판 추격을 위해 슈터 ${gcJo(e.n, '을', '를')} 투입합니다(출전 ${e.min}분, 최종 ${e.ml}점 차 패배).`;
+    case 'dsub': return `${c}: 리드를 지키려 막판에 수비형 ${e.n} 투입(출전 ${e.min}분, 최종 ${e.ml}점 차 승리).`;
+    case 'osub': return `${c}: 막판 추격을 위해 슈터 ${e.n} 투입(출전 ${e.min}분, 최종 ${e.ml}점 차 패배).`;
   }
   return '';
 }

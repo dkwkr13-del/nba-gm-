@@ -70,6 +70,9 @@ const { chromium } = require('playwright'); const path = require('path');
     { const g = reg.find(x => tmEvents(x).ev.some(e => e.k === 'to' && e.q === 0)); G = JSON.parse(snap); G.easy = true; G.userLog = [JSON.parse(JSON.stringify(g))]; UI.modal = { t: 'box', v: g.day }; render(); const t = document.querySelector('#modal .modal').textContent;
       UI.modal = { t: 'box', v: g.day, qs: 1 }; render(); const t1 = document.querySelector('#modal .modal').textContent; UI.modal = { t: 'box', v: g.day, qs: 2 }; render(); const t2 = document.querySelector('#modal .modal').textContent;
       ok('T11', /일상 운용 추정/.test(t) && /다음 쿼터 [A-Z]{3} \d/.test(t) && !/다음 쿼터 [A-Z]{3} \d/.test(t1) && /다음 쿼터 [A-Z]{3} \d/.test(t2), `요약 추정 표기 ${/일상 운용 추정/.test(t)} · 해설 1쿼터 뒤 숨김 ${!/다음 쿼터 [A-Z]{3} \d/.test(t1)} · 2쿼터 뒤 공개 ${/다음 쿼터 [A-Z]{3} \d/.test(t2)}`); }
+    // T12 다시 보기 스포일러: 경기 도중(shown<완료)에는 문장에 '최종'·출전 분이 없고, 영문 이름 뒤 '이(가)·을(를)' 없음
+    { let bad = 0, n = 0; for (const g of all) { const f = tmEvents(g); for (const e of f.ev) { n++; const tx = tmText(e, g, 1); if (/최종|출전 \d/.test(tx)) bad++; if (/[A-Za-z]\s?(이\(가\)|을\(를\)|은\(는\))/.test(tmText(e, g))) bad++; } }
+      ok('T12', !bad && n > 200, `이벤트 ${n}건 · 스포일러/조사 위반 ${bad}`); }
     return out;
   });
   let fail = 0; for (const [id, c, n] of R) { console.log((c ? 'PASS ' : 'FAIL ') + id + ' ' + n); if (!c) fail++; }
