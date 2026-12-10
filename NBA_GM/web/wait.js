@@ -76,7 +76,8 @@ function waitTick() {
 // ── FA 영입 · 재계약 제안 ──
 function waitFor(pid) { return (G.dealWait || []).find(o => o.pid === pid && (o.st === 'open' || o.st === 'agreed')); }
 function faRival(p) { const fits = [...Array(30).keys()].filter(t => t !== G.user && G.teams[t] && G.teams[t].length < 15 && aiFaFits(t, p, payroll(t), G.year));
-  return fits.length ? fits.sort((a, b) => hrand('farv', p.id, G.year, a) - hrand('farv', p.id, G.year, b))[0] : null; }
+  const sc = t => hrand('farv', p.id, G.year, t) - (typeof achFit === 'function' ? .06 * (achFit(t, p).v + achPref(t, p)) : 0);   /* 궁합·선수 선호가 좋은 구단이 경쟁자로 나설 가능성이 높다(aichem.js) */
+  return fits.length ? fits.sort((a, b) => sc(a) - sc(b))[0] : null; }
 function faOffer(pid, kind = 'fa') {
   const p = (kind === 'fa' ? G.fa : G.pending).find(q => q.id === pid); if (!p) return { ok: false, msg: kind === 'fa' ? '그런 FA가 없습니다.' : '대기 명단에 없습니다.' };
   G.dealWait = G.dealWait || []; if (waitFor(pid)) return { ok: false, msg: '이미 제안을 보내 답을 기다리는 중입니다.' };

@@ -548,13 +548,12 @@ function offseasonRest() {
   G.fa.sort((a, b) => b.est - a.est);
   for (let pass = 0; pass < 3; pass++) for (const t of Object.keys(G.teams).map(Number).sort((a, b) => G.wins[a] - G.wins[b])) {
     const R = G.teams[t]; if (R.length >= 15 || !G.fa.length || t === G.user) continue; const pay = payroll(t);
-    for (const p of G.fa) {
-      if (typeof buyoutBlock === 'function' && p.buyout && buyoutBlock(t, p)) continue;
-      if (p.slHold) continue;
-      if (aiFaFits(t, p, pay, Y + 1)) {
-        if (p.sal <= 0) { const o = marketOffer(p, Y + 1); p.sal = o.sal; p.years = o.yrs; }
-        if (P.CAP * price(Y + 1) - pay > p.sal && p.est >= 76) p.sal *= 1.12;
-        G.fa.splice(G.fa.indexOf(p), 1); p.team = t; R.push(p); if (typeof markFA === 'function') markFA(p, t); break; } } }
+    const elig = G.fa.filter(p => !(typeof buyoutBlock === 'function' && p.buyout && buyoutBlock(t, p)) && !p.slHold && aiFaFits(t, p, pay, Y + 1));
+    const p = typeof aiFaPick === 'function' ? aiFaPick(t, elig, pass) : elig[0];   /* 궁합·선수 선호 반영(aichem.js) — 없으면 추정 OVR 순 첫 후보 */
+    if (p) {
+      if (p.sal <= 0) { const o = marketOffer(p, Y + 1); p.sal = o.sal; p.years = o.yrs; }
+      if (P.CAP * price(Y + 1) - pay > p.sal && p.est >= 76) p.sal *= 1.12;
+      G.fa.splice(G.fa.indexOf(p), 1); p.team = t; R.push(p); if (typeof markFA === 'function') markFA(p, t); } }
   for (const t in G.teams) { const R = G.teams[t]; if (+t === G.user) continue;
     while (R.length > 15) { const c = R.reduce((a, b) => (a.est + (a.rookie && a.pick && a.pick <= 30 ? 5 : 0)) < (b.est + (b.rookie && b.pick && b.pick <= 30 ? 5 : 0)) ? a : b); if (typeof cutPlayer === 'function') cutPlayer(+t, c, { kind: 'cut' }); else { R.splice(R.indexOf(c), 1); c.team = null; c.sal = 0; G.fa.push(c); } }
     while (R.length < 13) R.push(makeFiller(+t)); }
@@ -1873,7 +1872,9 @@ function tradeOffer(c, gm) {
   if (!ctr && v.bad.length) { const b = v.bad[0], nd = DC(d); nd.give = nd.give.filter(x => x !== b.id);
     if (nd.give.length + nd.gp.length && legalD(nd, T).ok && tradeView(c, nd).ok) { ctr = nd; why = `${b.name}의 계약은 빼 주시면 됩니다.`; } }
   c.last = ctr ? Object.assign(ctr, { by: 'them' }) : null;
+  const cn = v.chem && gap > 0 && gap + (v.chemAdj || 0) <= 3 ? v.chem : null;   /* 궁합 요인을 빼면 간격이 작을 때만 — 결정적일 때만 말한다 */ if (cn && cn.k === 'spotlight' && cn.p.team === me() && typeof psObs === 'function') psObs(cn.p, 'media', '+', '트레이드 협상(상대 단장 발언)', '상대 구단이 이미 주목받는 스타가 있어 스포트라이트가 겹친다고 했다');
   const reason = v.core.length && gap > 6 ? `${v.core[0].name}은(는) 우리 팀 중심이라 이 정도로는 내줄 수 없습니다.`
+    : cn ? (cn.k === 'spotlight' ? `우리 팀에는 이미 주목받는 스타가 있어서, ${cn.p.name}까지 오면 서로 부담이 될 수 있습니다.` : cn.k === 'leaderOut' ? `${cn.p.name}은(는) 라커룸에서 중심을 잡아 주는 선수라 내주기 어렵습니다.` : `${cn.p.name}의 성향이 우리 라커룸과 맞을지 확신이 없습니다.`)
     : v.bad.length ? `${v.bad[0].name}의 계약(${fmt(v.bad[0].sal)}, ${v.bad[0].years}년 남음)은 우리에게 부담입니다.`
     : gap > 12 ? hpick(['솔직히 거리가 꽤 있습니다.', '이건 우리 쪽에서 받아들이기 어려운 안입니다.'], c.id, dealSig(d))
     : hpick(['간격은 좁혀지고 있습니다. 하지만 아직 조금 모자랍니다.', '나쁘지 않습니다. 그래도 한 걸음 더 필요합니다.'], c.id, dealSig(d));
@@ -1932,12 +1933,12 @@ function mkCache() { const k = mkKey(); if (MK_CACHE.k !== k) MK_CACHE = { k, mo
 // 한 팀 관점의 거래 평가 (숨은 값): in = 받는 것, out = 내주는 것
 function aiTradeEval(t, inP, outP, inK, outK, o = {}) {
   const mo = o.mode, gm = gmOf(t), vP = inP.map(p => aiVal(t, p, mo)), vIn = vP.concat((inK || []).map(k => aiPickVal(t, k, mo))), vOut = outP.map(p => aiVal(t, p, mo)).concat((outK || []).map(k => aiPickVal(t, k, mo)));
-  const fa = typeof aiFinAdj === 'function' ? aiFinAdj(t, inP, outP) : null, gain = vIn.reduce((a, b) => a + b, 0) - vOut.reduce((a, b) => a + b, 0) + (fa ? fa.adj : 0), core = outP.filter(p => isCore(t, p));
+  const fa = typeof aiFinAdj === 'function' ? aiFinAdj(t, inP, outP) : null, ch = typeof aiChemAdj === 'function' ? aiChemAdj(t, inP, outP) : null, gain = vIn.reduce((a, b) => a + b, 0) - vOut.reduce((a, b) => a + b, 0) + (fa ? fa.adj : 0) + (ch ? ch.adj : 0), core = outP.filter(p => isCore(t, p));
   const lite = inP.length + outP.length > 0 && inP.concat(outP).every(isRight);   /* 권리↔지명권만 오가는 소규모 거래: 기본 요구치 축소 */
   let need = ((lite ? .2 : 3) + (lite ? .02 : .05) * vIn.concat(vOut).reduce((a, b) => a + Math.abs(b), 0)) * (1 + gm.hard * .5) + core.reduce((a, p) => a + 8 + .25 * Math.abs(aiVal(t, p, mo)), 0);
   if (o.panic) need *= .6;   // 데드라인 직전 셀러 요구치 하락 (룰_트레이드FA: 데드라인 패닉)
   if (o.fair) need = Math.max(0, need * .35);   // 사용자에게 먼저 내는 제안: 시장가 기준 '약간 손해 없는' 수준 (사용자 내부 사정은 모름)
-  return { gain, need, ok: gain >= need && !(fa && fa.block), core, bad: inP.filter((p, i) => vP[i] < -3) };
+  return { gain, need, ok: gain >= need && !(fa && fa.block), core, bad: inP.filter((p, i) => vP[i] < -3), chem: ch && ch.note, chemAdj: ch ? ch.adj : 0 };
 }
 
 // 구매 팀 b가 판매 팀 s의 선수 X를 사기 위한 제안 패키지 (선수 최대 3 + 지명권 최대 3)
@@ -2245,6 +2246,58 @@ function psCard(p) {
   return `<div class="card mt-10"><h3>성향 관찰 <span class="r small muted">사건에서 드러난 단서만 · 추정</span></h3>${L.length ? `${sum.map(s => `<div class="small">· ${esc(s)}</div>`).join('')}<table class="mt-6">${L.slice().reverse().map(o => `<tr><td class="dim small">${esc(o.d.slice(2))}</td><td class="small muted">${esc(o.src)}</td><td class="small">${esc(o.txt)}</td></tr>`).join('')}</table>` : '<div class="small muted">아직 관찰된 단서가 없습니다. 면담·연장 협상·프리시즌 캠프·라커룸 이야기에서 드러납니다.</div>'}
     <div class="small dim mt-6">성격 점수나 유형은 공개되지 않습니다. 단서는 우연일 수 있어 같은 방향이 쌓일수록 믿을 만해집니다.</div></div>`;
 }
+
+'use strict';
+/* AI 구단의 케미·성격 고려 영입 (통합개발프롬프트 N19 'AI 공정성'·숨은 값 비노출, 룰_AI시스템 케미 자동 갱신, 룰_트레이드FA).
+   - AI 구단은 같은 숨은 성격 축(chem.js chTraits)과 로테이션 궁합(chPair)·리더/분위기 파괴자 계산으로 '이 선수가 우리 로스터에 맞는가'를 본다.
+     사용자 구단에 쓰는 것과 같은 규칙이며 AI만 특혜를 받지 않는다(사용자는 이 값을 직접 보지 못하고, AI 단장의 말·결과로만 짐작한다).
+   - ① FA 영입(engine.js offseasonRest): 팀이 고를 수 있는 상위 6명 중 '추정 OVR + 궁합 점수 + 선수 쪽 선호' 최고를 고른다. 선수 선호 = 이기고 싶은 선수는 성적 좋은 팀, 금전 지향 선수는 연봉 여유가 있는 팀.
+        선호가 아주 나쁜 팀(−2.5 이하)은 처음 두 차례에서 거절당한다(셋째 차례엔 남은 선수를 받는다).
+     ② 트레이드 평가(market.js aiTradeEval): 받는 선수의 궁합 점수를 더하고, 내주는 선수의 궁합 점수를 뺀다(잘 안 맞는 선수는 정리, 라커룸 중심은 지킨다). 점수는 −3~+2.5점 규모로 가치 평가에 비해 작다.
+     ③ FA 경쟁 구단(wait.js faRival): 궁합·선호가 좋은 구단이 경쟁자로 나설 가능성이 높다.
+   - 말로 드러나는 곳: 트레이드 협상에서 AI 단장이 '이 선수가 우리 라커룸과 맞을지 확신이 없다'/'이미 주목받는 스타가 있다'/'라커룸 중심이라 내줄 수 없다'고 말한다(실제 평가에서 그 요인이 결정적일 때만).
+     우리 선수에 대한 그 말은 선수 카드 '성향 관찰'의 단서로 남는다(관심 욕구 단서). 점수·성격 값은 어디에도 내지 않는다.
+   - 난수 미사용: 모두 상태에서 계산하는 값(캐시는 로스터 구성이 바뀌면 자동 무효). */
+let ACH = { ctx: new Map(), fit: new Map() };
+const achSig = (t, R) => t + '|' + R.map(p => p.id).join(',');
+function achCtx(t) {
+  const R = chRot(t), k = achSig(t, R) + '|' + (G.chem && G.chem.v[t] != null ? Math.round(chemOf(t)) : '-'); let c = ACH.ctx.get(k);
+  if (!c) { if (ACH.ctx.size > 400) { ACH.ctx.clear(); ACH.fit.clear(); } const T = R.map(chTraits), mp = R.map(p => p.mpg).sort((a, b) => b - a);
+    c = { R, T, mp, leaders: R.filter((q, i) => T[i].lead > .75 && q.age >= 27 && (q.mood || 60) >= 45).length, chem: chemOf(t), k }; ACH.ctx.set(k, c); }
+  return c;
+}
+/* 선수 p가 구단 t 로스터에 들어갔을 때의 궁합 점수(가치 평가에 더하는 점수, −3~+2.5)와 결정적 요인 */
+function achFit(t, p) {
+  const c = achCtx(t), key = c.k + '#' + p.id; let f = ACH.fit.get(key); if (f) return f;
+  const Tp = chTraits(p), slot = c.R.filter(q => q.id !== p.id && q.est > p.est).length, ex = Object.assign({}, p, { mpg: c.mp[Math.min(slot, c.mp.length - 1)] || 8 });
+  let pair = 0, worst = 0, why = null;
+  c.R.forEach((q, i) => { if (q.id === p.id) return; const x = chPair(ex, q, Tp, c.T[i]); pair += x.v; if (x.v < worst) { worst = x.v; why = x.why; } });
+  let v = clamp(pair * .7, -3, 2.5), note = null;
+  if (Tp.lead > .75 && p.age >= 27 && c.leaders === 0 && c.chem < 70) { v += 1.5; note = 'leader'; }
+  if (Tp.ego > .8 && Tp.temper > .7) { v -= 1.5 + (c.chem < 50 ? 1 : 0); note = 'misfit'; }
+  v = clamp(v, -3, 2.5); if (v <= -1 && !note) note = why === 'spotlight' ? 'spotlight' : v <= -2 ? 'misfit' : null; if (note === 'misfit' && why === 'spotlight') note = 'spotlight';
+  f = { v, note }; ACH.fit.set(key, f); return f;
+}
+/* 선수 쪽 선호(−2.7~+2.7): 이기고 싶은 선수는 성적 좋은 팀, 금전 지향 선수는 연봉 여유가 있는 팀 */
+function achPref(t, p, yi) {
+  const T = chTraits(p), y = yi != null ? yi : G.year, order = Object.keys(G.teams).map(Number).sort((a, b) => (G.wins[b] || 0) - (G.wins[a] || 0)), rank = order.indexOf(t), wr = G.wins && order.length ? (14.5 - rank) / 14.5 : 0;
+  const cap = P.CAP * price(y), space = clamp((cap - payroll(t)) / (cap * .25), -1, 1);
+  return (T.winning - .5) * 2 * wr * 1.5 + (T.money - .5) * 2 * space * 1.2;
+}
+/* FA 영입: 후보(이미 규정을 통과한 목록, 추정 OVR 순) 중 구단 t가 고르는 선수. pass 0~2(셋째 차례엔 거절당해도 받는다) */
+function aiFaPick(t, elig, pass) {
+  const cand = elig.slice(0, 6); let best = null, bs = -1e9;
+  cand.forEach((p, i) => { const pr = achPref(t, p, G.year + 1); if (pr <= -2.5 && pass < 2) return; const s = p.est - i * .01 + achFit(t, p).v * .8 + pr * .8; if (s > bs) { bs = s; best = p; } });
+  return best || (pass >= 2 ? cand[0] || null : null);
+}
+/* 트레이드 평가 보정: 받는 선수 궁합 +, 내주는 선수 궁합 − (잘 안 맞는 선수는 정리). note: 결정적일 때 협상 발언에 쓰는 요인 */
+function aiChemAdj(t, inP, outP) {
+  if (!G || !G.teams || !G.teams[t]) return null; let adj = 0, note = null, np = null;
+  for (const p of inP) { if (!p) continue; const f = achFit(t, p); adj += f.v; if (f.v <= -2 && (!np || f.v < np.v)) { np = { v: f.v, p, k: f.note || 'misfit' }; } }
+  for (const p of outP) { if (!p || p.team !== t) continue; const f = achFit(t, p); adj -= f.v; if (f.v >= 1.5 && f.note === 'leader' && (!np || -f.v < np.v)) np = { v: -f.v, p, k: 'leaderOut' }; }
+  adj = clamp(adj, -5, 4); if (np && adj <= -1.5) note = { k: np.k, p: np.p }; return { adj, note };
+}
+function achReset() { ACH = { ctx: new Map(), fit: new Map() }; }
 
 'use strict';
 /* 소문·보도 원장 (통합개발프롬프트 E.4 · G.5 N13, 룰_트레이드FA FUN-D-03 기자 등급, 내러티브 RUMOR-01/02·TR-01 오보)
@@ -2575,7 +2628,8 @@ function waitTick() {
 // ── FA 영입 · 재계약 제안 ──
 function waitFor(pid) { return (G.dealWait || []).find(o => o.pid === pid && (o.st === 'open' || o.st === 'agreed')); }
 function faRival(p) { const fits = [...Array(30).keys()].filter(t => t !== G.user && G.teams[t] && G.teams[t].length < 15 && aiFaFits(t, p, payroll(t), G.year));
-  return fits.length ? fits.sort((a, b) => hrand('farv', p.id, G.year, a) - hrand('farv', p.id, G.year, b))[0] : null; }
+  const sc = t => hrand('farv', p.id, G.year, t) - (typeof achFit === 'function' ? .06 * (achFit(t, p).v + achPref(t, p)) : 0);   /* 궁합·선수 선호가 좋은 구단이 경쟁자로 나설 가능성이 높다(aichem.js) */
+  return fits.length ? fits.sort((a, b) => sc(a) - sc(b))[0] : null; }
 function faOffer(pid, kind = 'fa') {
   const p = (kind === 'fa' ? G.fa : G.pending).find(q => q.id === pid); if (!p) return { ok: false, msg: kind === 'fa' ? '그런 FA가 없습니다.' : '대기 명단에 없습니다.' };
   G.dealWait = G.dealWait || []; if (waitFor(pid)) return { ok: false, msg: '이미 제안을 보내 답을 기다리는 중입니다.' };
