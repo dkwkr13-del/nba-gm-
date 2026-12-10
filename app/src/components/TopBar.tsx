@@ -1,4 +1,4 @@
-import { Calendar, FastForward, LogOut, Play, Save } from 'lucide-react';
+import { Calendar, FastForward, LogOut, Mail, Play, Save } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import { formatKoreanDate, formatMillionsShort, getCapTier } from '../utils/format';
 
@@ -14,18 +14,23 @@ export function TopBar({ onOpenSaveModal }: TopBarProps) {
     cba,
     userTeamId,
     teams,
+    inbox,
     simNextUserGame,
     advanceDays,
+    setActiveTab,
     returnToTeamSelect,
   } = useGameStore();
   const team = teams.find((t) => t.id === userTeamId);
   if (!team) return null;
 
   const cap = getCapTier(team.payroll, cba);
+  const unreadCount = inbox.filter((m) => !m.read).length;
+  const pendingCount = inbox.filter((m) => m.requiresAction).length;
+  const startYear = Number(season.slice(0, 4)) || 2026;
   const daysFromStart = Math.max(
     0,
     Math.round(
-      (new Date(currentDate + 'T12:00:00Z').getTime() - new Date('2026-10-01T12:00:00Z').getTime()) /
+      (new Date(currentDate + 'T12:00:00Z').getTime() - new Date(`${startYear}-10-01T12:00:00Z`).getTime()) /
         86_400_000
     )
   );
@@ -74,6 +79,20 @@ export function TopBar({ onOpenSaveModal }: TopBarProps) {
 
         <div className="topbar-actions">
           <button
+            id="btn-top-inbox"
+            className={`btn btn-sm ${pendingCount > 0 ? 'btn-sky' : ''}`}
+            onClick={() => setActiveTab('inbox')}
+            title="구단 소식함 열기"
+          >
+            <Mail size={13} />
+            소식함
+            {(unreadCount > 0 || pendingCount > 0) && (
+              <span className={`badge ${pendingCount > 0 ? 'badge-amber' : 'badge-sky'}`} style={{ padding: '0 6px', fontSize: 10 }}>
+                {unreadCount}
+              </span>
+            )}
+          </button>
+          <button
             id="btn-top-next-game"
             className="btn btn-sm btn-primary"
             onClick={simNextUserGame}
@@ -91,7 +110,7 @@ export function TopBar({ onOpenSaveModal }: TopBarProps) {
             <FastForward size={13} />
             +7일
           </button>
-          <button id="btn-open-save" className="btn btn-sm btn-sky" onClick={onOpenSaveModal}>
+          <button id="btn-open-save" className="btn btn-sm" onClick={onOpenSaveModal}>
             <Save size={13} />
             세이브
           </button>

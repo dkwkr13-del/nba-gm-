@@ -272,6 +272,26 @@ export interface PlayoffState {
   finalsMvp: { name: string; teamId: string; ppg: number; rpg: number; apg: number } | null;
 }
 
+export type InboxCategory = 'owner' | 'assistant' | 'coach' | 'medical' | 'scouting' | 'media';
+
+export interface InboxMessage {
+  id: string;
+  date: string;
+  category: InboxCategory;
+  senderName: string;
+  senderRole: string;
+  subject: string;
+  body: string;
+  read: boolean;
+  requiresAction: boolean;
+  resolvedChoiceLabel?: string;
+  choices?: NarrativeChoice[];
+  targetPlayerId?: string;
+  quickLinkTab?: string;
+  quickLinkLabel?: string;
+  applyRecommendedTactics?: TeamTactics;
+}
+
 export interface ActivityLog {
   id: string;
   date: string;
@@ -307,5 +327,7 @@ export interface PersistedGameSnapshot {
     recentResults?: GameResult[];
     playerStats?: Record<string, PlayerSeasonStats>;
     playoffs?: PlayoffState | null;
+    inbox?: InboxMessage[];
+    prepReviewed?: boolean;
   };
 }
