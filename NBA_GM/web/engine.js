@@ -382,7 +382,7 @@ function playDay() {
     S.streak[w] = Math.max(0, S.streak[w]) + 1; S.streak[l] = Math.min(0, S.streak[l]) - 1;
     if (S.streak[w] === 10) say(`${ABBR[w]} 10연승!`, 'hot'); if (S.streak[l] === -10) say(`${ABBR[l]} 10연패...`);
     G.lastDay.push({ h, a, ph: r.ph, pa: r.pa });
-    if (h === G.user || a === G.user) { const x = r.x || {}; G.userLog.push({ day: S.day, h, a, ph: r.ph, pa: r.pa, bh: r.bh, ba: r.ba, ot: x.ot || 0, fo: x.fo || null, cl: x.close ? { close: true, flip: x.flip, clo: x.clo } : null, th: x.th, ta: x.ta, q: typeof gcFlow === 'function' ? gcFlow(S, h, a, r.ph, r.pa, x) : null, dnp: S.dnp ? { [h]: G.teams[h].filter(p => S.dnp[p.id]).map(p => [p.id, p.name, S.dnp[p.id]]), [a]: G.teams[a].filter(p => S.dnp[p.id]).map(p => [p.id, p.name, S.dnp[p.id]]) } : null, b2b: typeof rlB2B === 'function' ? [rlB2B(S, h, S.day), rlB2B(S, a, S.day)] : null }); if (G.userLog.length > 30) G.userLog.shift(); }
+    if (h === G.user || a === G.user) { const x = r.x || {}; if (typeof tlLog === 'function') tlLog(S, h, a, r); G.userLog.push({ day: S.day, h, a, ph: r.ph, pa: r.pa, bh: r.bh, ba: r.ba, ot: x.ot || 0, fo: x.fo || null, cl: x.close ? { close: true, flip: x.flip, clo: x.clo } : null, th: x.th, ta: x.ta, q: typeof gcFlow === 'function' ? gcFlow(S, h, a, r.ph, r.pa, x) : null, dnp: S.dnp ? { [h]: G.teams[h].filter(p => S.dnp[p.id]).map(p => [p.id, p.name, S.dnp[p.id]]), [a]: G.teams[a].filter(p => S.dnp[p.id]).map(p => [p.id, p.name, S.dnp[p.id]]) } : null, b2b: typeof rlB2B === 'function' ? [rlB2B(S, h, S.day), rlB2B(S, a, S.day)] : null }); if (G.userLog.length > 30) G.userLog.shift(); }
   }
   delete S._rl;
   if (typeof twDay === 'function') twDay(S);
