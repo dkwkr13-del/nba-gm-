@@ -50,9 +50,9 @@ const { chromium } = require('playwright'); const path = require('path');
     // 번복: 확정 대기 중 상황 변화(우리 선수 평가 급락) → 확정 시 재검토로 번복, 이동 없음
     const t6 = others.find(t => t !== t3 && t !== t2 && pair(t, false)); let reneged = 'skip';
     if (t6 == null) ok('RENEGE', false, '후보 팀 없음 ' + others.filter(t => t !== t3 && t !== t2).map(t => !!pair(t, false)).join(''));
-    let c6 = null; for (const t of others.filter(t => ![t3, t2].includes(t))) { const p6 = pair(t, false); if (!p6) continue; const c = openTradeTalk(t, [p6[0]], [p6[1]]); talkAct(c.id, { k: 'offer' }); if (c.st === 'open' && c.last) talkAct(c.id, { k: 'take' }); if (c.st === 'tentative') { c6 = c; break; } if (c.st !== 'closed') talkAct(c.id, { k: 'end' }); }
+    let c6 = null; for (const t of others.filter(t => ![t3, t2].includes(t))) { const p6 = pair(t, false); if (!p6) continue; const c = openTradeTalk(t, [p6[0]], [p6[1]]); talkAct(c.id, { k: 'offer' }); if (c.st === 'tentative' && !c.hid.own) { c6 = c; break; }   /* 우리 제안으로 합의된 건만(상대가 먼저 낸 조건은 번복하지 않는 게 규칙) */ if (c.st !== 'closed') talkAct(c.id, { k: 'end' }); }
     if (t6 != null) {
-      if (c6.st === 'tentative') { const gp = c6.tent.give.map(findPlayer); gp.forEach(p => { p.est -= 15; }); const s = snap(); const r = talkAct(c6.id, { k: 'confirm' }); gp.forEach(p => { p.est += 15; });
+      if (c6.st === 'tentative') { const gp = c6.tent.give.map(findPlayer), e0 = gp.map(p => p.est); gp.forEach(p => { p.est = Math.min(p.est - 15, 45); }); const s = snap(); const r = talkAct(c6.id, { k: 'confirm' }); gp.forEach((p, i) => { p.est = e0[i]; });   /* 평가 급락(하한 45 — 처음 거래가 AI에 크게 유리하면 −15로는 안 뒤집힌다) */
         reneged = !r.ok && snap() === s && c6.st === 'open' && /번복|바뀌어/.test(them(c6)); ok('RENEGE', reneged, `확정 시 재평가 번복: "${them(c6).slice(0, 40)}…", 소유권 불변`); talkAct(c6.id, { k: 'end' }); }
       else ok('RENEGE', false, '확정 대기까지 못 감'); }
     // N07 시간: 만료 / 대상 이동

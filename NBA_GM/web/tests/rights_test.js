@@ -25,7 +25,7 @@ const { chromium } = require('playwright'); const path = require('path');
 
     // R3 AI↔AI 권리·베테랑 거래: 여러 드래프트에서 발생, 한도 이하, 선수는 산 팀 로스터에, 넘긴 순번은 판 팀 지명으로 기록 · 같은 시드 → 같은 결과
     { let rt = 0, vet = 0, bad = [], ex = []; const sig = [];
-      for (const [s, t] of [[11, 9], [3, 20], [13, 15], [21, 2], [8, 27], [17, 11], [7, 4]]) { toDraft(s, t); runAll(); const d = G.draft, L = d.dt.log;
+      for (const [s, t] of [[11, 9], [3, 20], [13, 15], [21, 2], [8, 27], [17, 11], [7, 4], [5, 1], [9, 6], [29, 3]]) { toDraft(s, t); runAll();   /* 10개 드래프트: 권리 거래는 드래프트당 0~3건이라 표본을 넉넉히 */ const d = G.draft, L = d.dt.log;
         const R = L.filter(e => e.kind === 'rights'), V = L.filter(e => e.kind === 'vet'); rt += R.length; vet += V.length;
         if (R.length > DT_MAX_RT || V.length > DT_MAX_VET) bad.push(`${s}: 한도 초과`);
         for (const x of d.log.filter(x => x.rt != null && x.t !== me() && x.rt !== me())) { if (!G.teams[x.rt].some(p => p.id === x.id) || G.teams[x.t].some(p => p.id === x.id)) bad.push(`${s}: ${x.name} 위치 이상`); }
@@ -33,7 +33,7 @@ const { chromium } = require('playwright'); const path = require('path');
         if (R[0]) ex.push(`${R[0].at}번 ${ABBR[R[0].a]} ${R[0].ga} ↔ ${ABBR[R[0].b]} ${R[0].gb}`); if (V[0]) ex.push(`${V[0].at}번 ${ABBR[V[0].a]} ${V[0].ga} ↔ ${ABBR[V[0].b]} ${V[0].gb}`);
         if (s === 11) sig.push(JSON.stringify([L, d.log.map(x => [x.id, x.t, x.rt])])); }
       toDraft(11, 9); runAll(); sig.push(JSON.stringify([G.draft.dt.log, G.draft.log.map(x => [x.id, x.t, x.rt])]));
-      ok('R3', rt >= 3 && vet >= 1 && !bad.length && sig[0] === sig[1], `7개 드래프트: 권리 ${rt}건·베테랑 ${vet}건, 이상 ${bad.slice(0, 3).join('; ') || '없음'}, 재실행 동일 ${sig[0] === sig[1]} · 예) ${ex.slice(0, 3).join(' / ')}`); }
+      ok('R3', rt >= 3 && vet >= 1 && !bad.length && sig[0] === sig[1], `10개 드래프트: 권리 ${rt}건·베테랑 ${vet}건, 이상 ${bad.slice(0, 3).join('; ') || '없음'}, 재실행 동일 ${sig[0] === sig[1]} · 예) ${ex.slice(0, 3).join(' / ')}`); }
 
     // R4·R5 방금 지명한 선수는 급여 매칭 0 · 드래프트 중 로스터 21명까지 (정규시즌 규칙이면 15명 초과로 막힘)
     { toDraft(5, 1); const d = G.draft; if (!draftStepAI()) draftUserPick(draftRecommend().id);

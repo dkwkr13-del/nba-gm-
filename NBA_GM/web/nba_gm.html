@@ -3973,7 +3973,7 @@ const ownArchT = t => t === G.user && typeof ensureOwner === 'function' && ensur
 function coachDay(S) {   // playDay 끝(S.day 증가 뒤)
   const St = ensureStaff(); if (!St) return; S.hsW = S.hsW || {}; S.hsN = S.hsN || {}; const d = S.day;
   for (let t = 0; t < 30; t++) {
-    S.hsSk = S.hsSk || {}; const sk = S.streak[t]; if (sk <= -5 && sk % 5 === 0 && S.hsSk[t] !== sk) { S.hsSk[t] = sk; hsAdd(t, 10); }
+    S.hsSk = S.hsSk || {}; const sk = S.streak[t]; if (sk > -5) delete S.hsSk[t]; else if (sk % 5 === 0 && S.hsSk[t] !== sk) { S.hsSk[t] = sk; hsAdd(t, 10); }   /* 연패가 끊기면 다시 셈 */
     if (d % 10 === 0) { const p = S.hsW[t] || [0, 0], W = S.rec[t][0] - p[0], L = S.rec[t][1] - p[1], g = W + L; S.hsW[t] = S.rec[t].slice();
       if (g >= 6) { const pct = W / g; if (pct <= .4) hsAdd(t, 12 + (ownArchT(t) === 'win' ? 10 : 0)); else if (pct >= .6) hsAdd(t, -12); }
       if (t !== G.user && hsOf(t) >= 70 && !S.hsN[t] && St.t[t].hc && !St.t[t].hc.interim) { S.hsN[t] = 1; say(`[언론] ${teamName(t)} ${St.t[t].hc.name} 감독 입지 흔들 — ${S.rec[t][0]}승 ${S.rec[t][1]}패, 구단 안팎에서 교체론`, 'news'); } }
