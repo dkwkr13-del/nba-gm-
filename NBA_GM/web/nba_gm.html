@@ -335,7 +335,9 @@ const usgBonus = a => SCORER.has(a) ? .04 : LOWUSG.has(a) ? -.03 : 0;
 
 const FIRST = ['Marcus', 'Jalen', 'Devin', 'Darius', 'Terrance', 'Cameron', 'Isaiah', 'Malik', 'Jordan', 'Tyrese', 'Caleb', 'Elijah', 'Xavier', 'Andre', 'Rashad', 'Trey', 'Jaylen', 'Dominic', 'Nolan', 'Brandon', 'Kyle', 'Zion', 'Cole', 'Miles', 'Damon', 'Josh', 'Reggie', 'Tobias', 'Lamar', 'Austin', 'Gavin', 'Silas', 'Bryce', 'Chase', 'Dante', 'Eli', 'Felix', 'Grant', 'Hunter', 'Ivan', 'Jabari', 'Keon', 'Landon', 'Mason', 'Nico', 'Omar', 'Quincy', 'Rudy', 'Sean', 'Troy'];
 const LAST = ['Walker', 'Johnson', 'Brooks', 'Carter', 'Hayes', 'Mitchell', 'Reed', 'Bennett', 'Coleman', 'Foster', 'Griffin', 'Howard', 'Jenkins', 'Knight', 'Lawson', 'Monroe', 'Nash', 'Owens', 'Porter', 'Quinn', 'Ramsey', 'Sanders', 'Turner', 'Vaughn', 'Webb', 'Young', 'Zimmerman', 'Banks', 'Crawford', 'Dixon', 'Ellis', 'Fleming', 'Garrett', 'Holloway', 'Irving', 'Jefferson', 'Kemp', 'Lowe', 'Maddox', 'Norris', 'Oliver', 'Pierce', 'Rhodes', 'Stokes', 'Thornton', 'Underwood', 'Vance', 'Whitaker', 'Yates', 'Armstrong', 'Beasley', 'Chambers', 'Dawson', 'Emerson', 'Frost', 'Gibson', 'Harmon', 'Ingram', 'Jacobs', 'Keller'];
-const mkName = () => pick(FIRST) + ' ' + pick(LAST);
+let REAL_NM = null;   // 생성 인물 이름이 실존 선수(실제 로스터 데이터)와 같으면 ' II'를 붙여 구분한다(난수 호출 수 불변)
+const realNameSet = () => REAL_NM || (REAL_NM = typeof REALDATA === 'undefined' ? new Set() : new Set([...Object.values(REALDATA.teams).flatMap(T => (T.players || []).map(d => d.n)), ...(REALDATA.fa || []).map(d => d.n)]));
+const mkName = () => { const n = pick(FIRST) + ' ' + pick(LAST); return realNameSet().has(n) ? n + ' II' : n; };
 
 // ── 상태 ──
 let G = null;
@@ -359,9 +361,9 @@ const rkExp = p => p.real || p.draftYear == null ? 9 : G.year - 1 - p.draftYear;
 function rkUsgMul(p, t) {
   const e = rkExp(p); if (e < 0 || e >= 2) return 1; const w = G.wins && G.wins[t] != null ? G.wins[t] : 41;
   const sit = w <= 25 ? .05 : w <= 38 ? .025 : w >= 52 ? -.03 : 0, age = p.age <= 19 ? -.02 : p.age >= 22 ? .02 : 0;
-  return (e === 0 ? .84 : .93) + (e === 0 ? sit + age : (sit + age) * .5);
+  return (e === 0 ? .84 : .96) + (e === 0 ? sit + age : (sit + age) * .5);   // 2년차 .93→.96: 2년차 도약을 키우고 3년차 계단을 줄임(2년차 성장 곡선 점검)
 }
-const rkTs = p => { const e = rkExp(p); return e === 0 ? .03 : e === 1 ? .012 : 0; };
+const rkTs = p => { const e = rkExp(p); return e === 0 ? .03 : e === 1 ? .006 : 0; };
 
 function talentAdj() {   // 장기 밸런스: 리그 상위 재능 수가 문서 목표(sim/REPORT.md 84+ 25~40·91+ 3~8)에서 멀어지면 다음 클래스 강도를 소폭 보정(±3). 난수 미사용, 세계 생성 규칙(AI·화면 비공개)
   if (!G || !G.teams || !G.teams[0]) return 0; let n84 = 0, n91 = 0, pipe = 0;
@@ -3541,8 +3543,8 @@ function cmbCard(p) {
   return `<div class="card mt-10"><h3>드래프트 컴바인 리포트 <span class="r small"><span class="gold">${cmbStars(gr[0])}</span> ${gr[1]} · 빅보드 ${c.rk0}위 → ${c.rk1}위${c.sur ? ' · <b class="gold">컴바인 스타</b>' : ''}</span></h3>
   <div class="grid g2"><table>${r('신장(신발)', `${(B.ht + 3.2).toFixed(1)}cm <span class="dim small">(등록 ${B.list}cm)</span>`)}${r('신장(맨발)', B.ht.toFixed(1) + 'cm')}${r('윙스팬', `${B.ws.toFixed(1)}cm <span class="dim small">(${B.ws - B.ht >= 0 ? '+' : ''}${(B.ws - B.ht).toFixed(1)})</span>${B.ws / B.ht >= 1.07 ? ' <span class="gold small">장완</span>' : ''}`)}${r('스탠딩 리치', B.reach.toFixed(1) + 'cm' + (B.reach >= 275 ? ' <span class="gold small">림 프로텍터 잠재력</span>' : ''))}${r('체중 · 핸드', `${B.wt.toFixed(1)}kg · ${B.hand.toFixed(1)}cm`)}</table>
   <table>${a ? r('맥스 버티컬', `${a.vert}cm (${c.athG[0]})${c.vrec ? ' <span class="gold small">컴바인 신기록</span>' : ''}`) + r('레인 어질리티', `${a.lane.toFixed(2)}초 (${c.athG[1]})`) + r('3/4 코트 스프린트', `${a.spr.toFixed(2)}초 (${c.athG[2]})`) + r('벤치프레스', `${a.bench}회 (${c.athG[3]})`) : r('운동능력·스킬', '<span class="dim">해외 일정 — 신체 측정·메디컬만 참가</span>')}
-  ${s ? r('스킬 드릴', `슈팅 ${s.shot}/15${s.shot >= 11 ? ' ✓' : ''} · 핸들링 ${s.hand} · P&R IQ ${s.iq}/10 · 패스 ${s.pass}/10`) : ''}${r('5대5', g ? `${g.pts}점 ${g.reb}리바 ${g.ast}어시 ${g.stl}스틸 ${g.blk}블록 ${g.to}TO · 코치 점수 ${g.coach}/10` : '<span class="dim">참가하지 않음</span>')}
   ${r('메디컬', `<b class="${c.med === 'major' ? 'bad' : c.med === 'minor' ? 'warn' : 'good'}">${CMB_MED_KO[c.med]}</b>`)}${r('우리 면담', `${c.iv}등급`)}</table></div>
+  ${s ? `<div class="small mt-6"><b>스킬 드릴</b> 슈팅 ${s.shot}/15${s.shot >= 11 ? ' ✓' : ''} · 핸들링 ${s.hand} · P&R IQ ${s.iq}/10 · 패스 ${s.pass}/10</div>` : ''}<div class="small mt-4"><b>5대5</b> ${g ? `${g.pts}점 ${g.reb}리바 ${g.ast}어시 ${g.stl}스틸 ${g.blk}블록 ${g.to}TO · 코치 점수 ${g.coach}/10` : '<span class="dim">참가하지 않음(빅보드 상위권은 보통 뛰지 않습니다)</span>'}</div>
   <div class="small dim mt-6">종합 ${c.sc}점(신체·운동능력·스킬·5대5·메디컬·면담). 운동능력 테스트는 경기력과 따로 놀 수 있고, 메디컬 소견은 실제 위험을 모두 잡지 못할 수 있습니다.</div></div>`;
 }
 function cmbPlayerCard(p) {   /* 선수 카드: 지명 뒤에도 남는 공개 컴바인 기록 */

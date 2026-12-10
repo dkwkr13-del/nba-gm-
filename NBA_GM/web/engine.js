@@ -55,7 +55,9 @@ const usgBonus = a => SCORER.has(a) ? .04 : LOWUSG.has(a) ? -.03 : 0;
 
 const FIRST = ['Marcus', 'Jalen', 'Devin', 'Darius', 'Terrance', 'Cameron', 'Isaiah', 'Malik', 'Jordan', 'Tyrese', 'Caleb', 'Elijah', 'Xavier', 'Andre', 'Rashad', 'Trey', 'Jaylen', 'Dominic', 'Nolan', 'Brandon', 'Kyle', 'Zion', 'Cole', 'Miles', 'Damon', 'Josh', 'Reggie', 'Tobias', 'Lamar', 'Austin', 'Gavin', 'Silas', 'Bryce', 'Chase', 'Dante', 'Eli', 'Felix', 'Grant', 'Hunter', 'Ivan', 'Jabari', 'Keon', 'Landon', 'Mason', 'Nico', 'Omar', 'Quincy', 'Rudy', 'Sean', 'Troy'];
 const LAST = ['Walker', 'Johnson', 'Brooks', 'Carter', 'Hayes', 'Mitchell', 'Reed', 'Bennett', 'Coleman', 'Foster', 'Griffin', 'Howard', 'Jenkins', 'Knight', 'Lawson', 'Monroe', 'Nash', 'Owens', 'Porter', 'Quinn', 'Ramsey', 'Sanders', 'Turner', 'Vaughn', 'Webb', 'Young', 'Zimmerman', 'Banks', 'Crawford', 'Dixon', 'Ellis', 'Fleming', 'Garrett', 'Holloway', 'Irving', 'Jefferson', 'Kemp', 'Lowe', 'Maddox', 'Norris', 'Oliver', 'Pierce', 'Rhodes', 'Stokes', 'Thornton', 'Underwood', 'Vance', 'Whitaker', 'Yates', 'Armstrong', 'Beasley', 'Chambers', 'Dawson', 'Emerson', 'Frost', 'Gibson', 'Harmon', 'Ingram', 'Jacobs', 'Keller'];
-const mkName = () => pick(FIRST) + ' ' + pick(LAST);
+let REAL_NM = null;   // 생성 인물 이름이 실존 선수(실제 로스터 데이터)와 같으면 ' II'를 붙여 구분한다(난수 호출 수 불변)
+const realNameSet = () => REAL_NM || (REAL_NM = typeof REALDATA === 'undefined' ? new Set() : new Set([...Object.values(REALDATA.teams).flatMap(T => (T.players || []).map(d => d.n)), ...(REALDATA.fa || []).map(d => d.n)]));
+const mkName = () => { const n = pick(FIRST) + ' ' + pick(LAST); return realNameSet().has(n) ? n + ' II' : n; };
 
 // ── 상태 ──
 let G = null;
@@ -79,9 +81,9 @@ const rkExp = p => p.real || p.draftYear == null ? 9 : G.year - 1 - p.draftYear;
 function rkUsgMul(p, t) {
   const e = rkExp(p); if (e < 0 || e >= 2) return 1; const w = G.wins && G.wins[t] != null ? G.wins[t] : 41;
   const sit = w <= 25 ? .05 : w <= 38 ? .025 : w >= 52 ? -.03 : 0, age = p.age <= 19 ? -.02 : p.age >= 22 ? .02 : 0;
-  return (e === 0 ? .84 : .93) + (e === 0 ? sit + age : (sit + age) * .5);
+  return (e === 0 ? .84 : .96) + (e === 0 ? sit + age : (sit + age) * .5);   // 2년차 .93→.96: 2년차 도약을 키우고 3년차 계단을 줄임(2년차 성장 곡선 점검)
 }
-const rkTs = p => { const e = rkExp(p); return e === 0 ? .03 : e === 1 ? .012 : 0; };
+const rkTs = p => { const e = rkExp(p); return e === 0 ? .03 : e === 1 ? .006 : 0; };
 
 function talentAdj() {   // 장기 밸런스: 리그 상위 재능 수가 문서 목표(sim/REPORT.md 84+ 25~40·91+ 3~8)에서 멀어지면 다음 클래스 강도를 소폭 보정(±3). 난수 미사용, 세계 생성 규칙(AI·화면 비공개)
   if (!G || !G.teams || !G.teams[0]) return 0; let n84 = 0, n91 = 0, pipe = 0;
