@@ -1,44 +1,238 @@
-import { Dices, FastForward, GraduationCap, RefreshCw, Sparkles } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  Binoculars,
+  CheckCircle2,
+  ClipboardCheck,
+  Dices,
+  FastForward,
+  Flame,
+  Globe,
+  GraduationCap,
+  Lock,
+  RefreshCw,
+  Ruler,
+  Search,
+  Sparkles,
+  Star,
+  UserCheck,
+  XCircle,
+} from 'lucide-react';
+import {
+  createInitialScoutingState,
+  estimateUserProjectedPickSlot,
+  getCombineMeasurables,
+  getScoutTripDays,
+} from '../engine/scoutingEngine';
 import { useGameStore } from '../store/gameStore';
-import { formatMoney, getOvrTier } from '../utils/format';
+import type { DraftProspect, PlayerRatings, ProspectScoutReport, ScoutRegion, SkillGrade } from '../types/game';
+import { formatMoney } from '../utils/format';
+
+type BoardViewMode = 'consensus' | 'bigboard' | 'results';
+type StatusFilter = 'all' | 'media' | 'tracking' | 'scouted' | 'workout';
+
+const SKILL_GRADE_LABELS: { key: keyof PlayerRatings; code: string; label: string }[] = [
+  { key: 'off', code: 'OFF', label: '득점' },
+  { key: 'def', code: 'DEF', label: '수비' },
+  { key: 'sht', code: 'SHT', label: '슈팅' },
+  { key: 'ply', code: 'PLY', label: '패스' },
+  { key: 'ath', code: 'ATH', label: '운동' },
+  { key: 'iq', code: 'IQ', label: 'BQ' },
+];
+
+function daysUntilIso(fromIso: string, toIso: string): number {
+  const from = Date.parse(`${fromIso}T00:00:00Z`);
+  const to = Date.parse(`${toIso}T00:00:00Z`);
+  if (Number.isNaN(from) || Number.isNaN(to)) return 0;
+  return Math.max(0, Math.round((to - from) / 86_400_000));
+}
+
+function formatRegionLabel(region: ScoutRegion): string {
+  return region === 'domestic' ? '국내·대학' : '해외·유럽';
+}
+
+function getConfidenceBadge(
+  report: ProspectScoutReport | undefined,
+  trackingScoutName: string | null
+): { label: string; className: string } {
+  if (report?.stage === 'workout') {
+    return { label: '워크아웃 완료 · 확실', className: 'badge-amber' };
+  }
+  if (report?.stage === 'scouted') {
+    return { label: '스카우팅 완료 · 높음', className: 'badge-sky' };
+  }
+  if (trackingScoutName) {
+    return { label: `현장 관찰 중 (${trackingScoutName})`, className: 'badge-green' };
+  }
+  return { label: '매체 추정 · 낮음', className: 'badge-muted' };
+}
 
 export function OffseasonTab() {
   const {
     teams,
     userTeamId,
+    currentDate,
     playoffs,
     offseason,
     upcomingDraftClass,
+    scouting,
     seasonStartYear,
     startDraftLottery,
     draftProspectForUser,
     simToNextUserDraftPick,
     simRestOfDraft,
     startNextSeason,
+    assignScout,
+    cancelScout,
+    inviteToPrivateWorkout,
+    toggleBigBoardProspect,
+    moveBigBoardProspect,
+    openPlayerProfile,
   } = useGameStore();
 
-  const teamMap = new Map(teams.map((t) => [t.id, t]));
+  const [boardMode, setBoardMode] = useState<BoardViewMode>('consensus');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [posFilter, setPosFilter] = useState<string>('ALL');
+  const [regionFilter, setRegionFilter] = useState<'ALL' | ScoutRegion>('ALL');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [selectedProspectId, setSelectedProspectId] = useState<string | null>(null);
+
+  const draftYear = offseason?.draftYear ?? seasonStartYear + 1;
+  const activeScouting = useMemo(
+    () => scouting ?? createInitialScoutingState(upcomingDraftClass, draftYear),
+    [scouting, upcomingDraftClass, draftYear]
+  );
+
+  const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
   const seasonFinished = playoffs?.stage === 'complete';
   const currentTeamId = offseason ? offseason.draftOrder[offseason.currentPickIdx] : null;
   const isUserOnClock = offseason?.stage === 'draft' && currentTeamId === userTeamId;
 
+  const userProjectedPick = useMemo(
+    () => (userTeamId ? estimateUserProjectedPickSlot(userTeamId, teams, offseason) : 15),
+    [userTeamId, teams, offseason]
+  );
+
+  // Map prospectId -> tracking scout member
+  const trackingScoutByProspect = useMemo(() => {
+    const map = new Map<string, { scoutId: string; name: string; completeDate: string | null }>();
+    for (const s of activeScouting.staff) {
+      if (s.assignedProspectId) {
+        map.set(s.assignedProspectId, { scoutId: s.id, name: s.name, completeDate: s.completeDate });
+      }
+    }
+    return map;
+  }, [activeScouting.staff]);
+
+  // Map drafted prospectId -> selection info (if draft is live/complete)
+  const draftedSelectionMap = useMemo(() => {
+    const map = new Map<string, { pickNumber: number; teamId: string }>();
+    if (offseason) {
+      for (const sel of offseason.selections) {
+        map.set(sel.prospect.id, { pickNumber: sel.pickNumber, teamId: sel.teamId });
+      }
+    }
+    return map;
+  }, [offseason]);
+
+  const prospectMap = useMemo(() => {
+    const map = new Map<string, DraftProspect>();
+    for (const p of upcomingDraftClass) map.set(p.id, p);
+    if (offseason) {
+      for (const p of offseason.availableProspects) map.set(p.id, p);
+      for (const sel of offseason.selections) map.set(sel.prospect.id, sel.prospect);
+    }
+    return map;
+  }, [upcomingDraftClass, offseason]);
+
+  const baseProspectList: DraftProspect[] = useMemo(() => {
+    if (boardMode === 'bigboard') {
+      return activeScouting.bigBoardIds
+        .map((id) => prospectMap.get(id))
+        .filter((p): p is DraftProspect => Boolean(p));
+    }
+    return offseason ? offseason.availableProspects : upcomingDraftClass;
+  }, [boardMode, activeScouting.bigBoardIds, prospectMap, offseason, upcomingDraftClass]);
+
+  const filteredProspects = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return baseProspectList.filter((p) => {
+      if (q && !`${p.name} ${p.origin} ${p.archetype}`.toLowerCase().includes(q)) return false;
+      if (posFilter !== 'ALL' && !p.pos.includes(posFilter)) return false;
+      const rep = activeScouting.reports[p.id];
+      const pRegion = rep?.region ?? 'domestic';
+      if (regionFilter !== 'ALL' && pRegion !== regionFilter) return false;
+      if (statusFilter !== 'all') {
+        const isTracking = trackingScoutByProspect.has(p.id);
+        if (statusFilter === 'tracking' && !isTracking) return false;
+        if (statusFilter === 'media' && (rep?.stage !== 'media' || isTracking)) return false;
+        if (statusFilter === 'scouted' && rep?.stage !== 'scouted') return false;
+        if (statusFilter === 'workout' && rep?.stage !== 'workout') return false;
+      }
+      return true;
+    });
+  }, [baseProspectList, searchQuery, posFilter, regionFilter, statusFilter, activeScouting.reports, trackingScoutByProspect]);
+
+  const selectedProspect: DraftProspect | null = useMemo(() => {
+    if (selectedProspectId && prospectMap.has(selectedProspectId)) {
+      return prospectMap.get(selectedProspectId) ?? null;
+    }
+    return filteredProspects[0] ?? baseProspectList[0] ?? upcomingDraftClass[0] ?? null;
+  }, [selectedProspectId, prospectMap, filteredProspects, baseProspectList, upcomingDraftClass]);
+
+  const selectedReport = selectedProspect ? activeScouting.reports[selectedProspect.id] : undefined;
+  const selectedTracking = selectedProspect ? trackingScoutByProspect.get(selectedProspect.id) ?? null : null;
+  const selectedDrafted = selectedProspect ? draftedSelectionMap.get(selectedProspect.id) ?? null : null;
+  const selectedIsStarred = selectedProspect ? activeScouting.bigBoardIds.includes(selectedProspect.id) : false;
+
+  const combineVisibleForSelected = Boolean(
+    selectedProspect && (activeScouting.combineCompleted || selectedReport?.combineEarly)
+  );
+  const selectedCombine = useMemo(() => {
+    if (!selectedProspect || !combineVisibleForSelected) return null;
+    return selectedReport?.combineEarly ?? getCombineMeasurables(selectedProspect);
+  }, [selectedProspect, combineVisibleForSelected, selectedReport]);
+
+  const scoutedTotalCount = useMemo(
+    () =>
+      Object.values(activeScouting.reports).filter((r) => r.stage === 'scouted' || r.stage === 'workout').length,
+    [activeScouting.reports]
+  );
+  const workoutsRemaining = Math.max(0, activeScouting.workoutsMax - activeScouting.workoutsUsed);
+  const workoutWindowOpen =
+    activeScouting.combineCompleted || Boolean(offseason) || currentDate >= `${activeScouting.draftYear}-04-12`;
+  const idleScouts = activeScouting.staff.filter((s) => !s.assignedProspectId);
+
+  const effectiveBoardMode: BoardViewMode = boardMode === 'results' && !offseason ? 'consensus' : boardMode;
+
+  const handleOpenDraftedRookieProfile = (teamId: string, pickNumber: number, draftYr: number) => {
+    const t = teamMap.get(teamId);
+    if (!t) return;
+    const expectedId = `${t.abbr.toLowerCase()}-rookie-${draftYr}-${pickNumber}`;
+    openPlayerProfile(expectedId);
+  };
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      {/* Offseason Control Banner */}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* Offseason & Draft Control Banner */}
       <div className="panel">
         <div className="panel-header">
           <h2 className="panel-title">
             <GraduationCap size={18} color="#fdb927" />
-            {seasonStartYear + 1} NBA 드래프트 & 오프시즌 센터
+            {draftYear} NBA 드래프트 스카우팅 · 컴바인 & 오프시즌 센터
           </h2>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             {!seasonFinished && (
-              <span className="badge badge-muted">플레이오프 종료 후 오프시즌(로터리·드래프트) 활성화</span>
+              <span className="badge badge-sky">
+                예상 1R 순번 #{userProjectedPick} · 프리드래프트 스카우팅 가동 중
+              </span>
             )}
             {seasonFinished && !offseason && (
               <button id="btn-start-lottery" className="btn btn-primary" onClick={startDraftLottery}>
                 <Dices size={14} />
-                {seasonStartYear + 1} 드래프트 로터리 추첨 시작
+                {draftYear} 드래프트 로터리 추첨 시작
               </button>
             )}
             {offseason?.stage === 'draft' && (
@@ -65,10 +259,21 @@ export function OffseasonTab() {
 
         <div className="panel-body">
           {!offseason ? (
-            <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-              {seasonFinished
-                ? `2026-27 시즌이 완료되었습니다! 상단의 [드래프트 로터리 추첨 시작]을 눌러 ${seasonStartYear + 1} NBA 드래프트를 진행하세요.`
-                : `현재 ${seasonStartYear + 1} 드래프트 클래스 빅보드(${upcomingDraftClass.length}명)를 미리 스카우팅할 수 있습니다. 정규시즌과 플레이오프가 끝나면 로터리 추첨과 드래프트가 열립니다.`}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+              <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                {seasonFinished ? (
+                  <>
+                    <strong style={{ color: '#4ade80' }}>시즌이 종료되었습니다!</strong> 마지막 비공개 워크아웃과 빅보드 순번을 점검한 뒤 상단{' '}
+                    <strong>[{draftYear} 드래프트 로터리 추첨 시작]</strong>을 눌러 드래프트에 돌입하세요.
+                  </>
+                ) : (
+                  <>
+                    유망주의 <strong style={{ color: 'var(--text-primary)' }}>OVR·POT 숫자는 드래프트 전까지 비공개</strong>입니다. 구단 전담 스카우트 3명을 현장에 파견해 숨은 스틸·버스트를 판별하고,{' '}
+                    <strong style={{ color: '#fdb927' }}>5월 시카고 컴바인</strong>과{' '}
+                    <strong style={{ color: '#38bdf8' }}>비공개 워크아웃(최대 {activeScouting.workoutsMax}명)</strong>으로 최종 빅보드를 완성하세요.
+                  </>
+                )}
+              </div>
             </div>
           ) : offseason.stage === 'draft' ? (
             <div
@@ -76,7 +281,7 @@ export function OffseasonTab() {
                 padding: 14,
                 borderRadius: 'var(--radius-md)',
                 background: isUserOnClock ? 'rgba(232, 23, 75, 0.14)' : 'var(--bg-elevated)',
-                border: `1px solid ${isUserOnClock ? 'rgba(232, 23, 75, 0.45)' : 'var(--border-subtle)'}`,
+                border: `1px solid ${isUserOnClock ? 'rgba(232, 23, 75, 0.48)' : 'var(--border-subtle)'}`,
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
@@ -94,108 +299,203 @@ export function OffseasonTab() {
               </div>
               <div style={{ fontSize: 13, color: isUserOnClock ? '#fdb927' : 'var(--text-secondary)' }}>
                 {isUserOnClock
-                  ? '아래 빅보드에서 원하는 유망주의 [지명하기] 버튼을 클릭하세요!'
-                  : 'AI 팀 차례입니다. [내 픽까지 진행]을 눌러 빠르게 진행할 수 있습니다.'}
+                  ? '내 구단 빅보드와 스카우팅 리포트를 확인하고 지명할 유망주의 [지명] 버튼을 클릭하세요!'
+                  : 'AI 구단 차례입니다. [내 픽까지 진행]으로 내 지명 순번까지 이동할 수 있습니다.'}
               </div>
             </div>
           ) : (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#4ade80', fontWeight: 600 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#4ade80', fontWeight: 600, fontSize: 13 }}>
               <Sparkles size={16} />
-              {offseason.draftYear} NBA 1라운드 드래프트(30픽) 완료! 상단 버튼으로 선수 성장/쇠퇴 정산 및 다음 시즌으로 넘어가세요.
+              {offseason.draftYear} NBA 1라운드 드래프트(30픽) 완료! 지명된 신인의 실링은 NBA 데뷔 후 1~3년차에 걸쳐 점진적으로 윤곽이 드러납니다.
             </div>
           )}
         </div>
       </div>
 
-      {/* Draft Board + Draft Results Split */}
-      <div style={{ display: 'grid', gridTemplateColumns: offseason ? '1.35fr 1fr' : '1fr', gap: 18 }}>
-        <div className="panel">
-          <div className="panel-header">
-            <h3 className="panel-title">
-              {offseason ? `${offseason.draftYear} 드래프트 가용 유망주` : `${seasonStartYear + 1} 드래프트 스카우팅 빅보드`}
-            </h3>
-            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              {(offseason ? offseason.availableProspects : upcomingDraftClass).length}명
+      {/* Club Scouting Staff & Pre-Draft Calendar Bar */}
+      <div className="scout-staff-grid">
+        {activeScouting.staff.map((scout) => {
+          const isBusy = Boolean(scout.assignedProspectId);
+          const daysLeft = scout.completeDate ? daysUntilIso(currentDate, scout.completeDate) : 0;
+          return (
+            <div key={scout.id} className={`scout-card ${isBusy ? 'active-trip' : ''}`}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  {scout.region === 'domestic' ? (
+                    <Binoculars size={14} color="#38bdf8" />
+                  ) : (
+                    <Globe size={14} color="#fdb927" />
+                  )}
+                  <strong style={{ fontSize: 13 }}>{scout.name}</strong>
+                </div>
+                <span className={`badge ${scout.region === 'domestic' ? 'badge-sky' : 'badge-amber'}`}>
+                  {formatRegionLabel(scout.region)}
+                </span>
+              </div>
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{scout.specialty}</div>
+
+              {isBusy ? (
+                <div
+                  style={{
+                    marginTop: 'auto',
+                    padding: '7px 9px',
+                    borderRadius: 6,
+                    background: 'rgba(15, 23, 42, 0.72)',
+                    border: '1px solid rgba(56, 189, 248, 0.28)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 5,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn-link"
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        padding: 0,
+                        color: '#38bdf8',
+                        fontWeight: 700,
+                        fontSize: 12,
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                      }}
+                      onClick={() => scout.assignedProspectId && setSelectedProspectId(scout.assignedProspectId)}
+                    >
+                      {scout.assignedProspectName ?? scout.assignedProspectId} 관찰 중
+                    </button>
+                    <span className="badge badge-green font-mono">D-{daysLeft}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, color: 'var(--text-muted)' }}>
+                    <span>완료 예정: {scout.completeDate}</span>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ padding: '2px 7px', fontSize: 10.5 }}
+                      onClick={() => cancelScout(scout.id)}
+                    >
+                      복귀
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  style={{
+                    marginTop: 'auto',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    fontSize: 11.5,
+                  }}
+                >
+                  <span className="badge badge-green">파견 대기 중</span>
+                  <span style={{ color: 'var(--text-muted)' }}>
+                    {scout.region === 'domestic' ? '국내 8일 · 해외 13일' : '해외 8일 · 국내 13일'}
+                  </span>
+                </div>
+              )}
+            </div>
+          );
+        })}
+
+        {/* Combine & Private Workout Status Card */}
+        <div className="scout-card combine-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13 }}>
+              <Ruler size={14} color="#fdb927" />
+              컴바인 & 워크아웃
+            </span>
+            <span className={`badge ${activeScouting.combineCompleted ? 'badge-green' : 'badge-amber'}`}>
+              {activeScouting.combineCompleted ? '컴바인 공개' : activeScouting.combineDate}
             </span>
           </div>
-          <div className="table-wrap" style={{ maxHeight: 540, overflowY: 'auto' }}>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>유망주</th>
-                  <th>POS</th>
-                  <th>AGE</th>
-                  <th>OVR / POT</th>
-                  <th>아키타입 / 스카우팅</th>
-                  {isUserOnClock && <th>지명</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {(offseason ? offseason.availableProspects : upcomingDraftClass).slice(0, 45).map((pr) => (
-                  <tr key={pr.id}>
-                    <td className="font-mono" style={{ color: 'var(--text-muted)' }}>
-                      #{pr.rank}
-                    </td>
-                    <td>
-                      <strong>{pr.name}</strong>
-                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                        {pr.origin} · {pr.measurements}
-                      </div>
-                    </td>
-                    <td>
-                      <span className="badge badge-muted">{pr.pos}</span>
-                    </td>
-                    <td className="font-mono">{pr.age}</td>
-                    <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span className={`ovr-pill ovr-${getOvrTier(pr.ovr)}`}>{pr.ovr}</span>
-                        <span className="font-mono" style={{ fontSize: 11, color: '#fdb927' }}>
-                          POT {pr.potential}
-                        </span>
-                      </div>
-                    </td>
-                    <td style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                      <div>{pr.archetype}</div>
-                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{pr.summary}</div>
-                    </td>
-                    {isUserOnClock && (
-                      <td>
-                        <button
-                          id={`btn-draft-${pr.id}`}
-                          className="btn btn-sm btn-primary"
-                          onClick={() => draftProspectForUser(pr.id)}
-                        >
-                          지명하기
-                        </button>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+            {activeScouting.combineCompleted
+              ? '시카고 컴바인 공식 윙스팬·수직점프·민첩성 측정치가 전체 해금되었습니다.'
+              : `5월 시카고 컴바인(${activeScouting.combineDate}) 종료 시 전 유망주 공식 측정치가 공개됩니다.`}
+          </div>
+          <div
+            style={{
+              marginTop: 'auto',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              fontSize: 11.5,
+              paddingTop: 6,
+              borderTop: '1px solid rgba(253, 185, 39, 0.2)',
+            }}
+          >
+            <span>
+              워크아웃:{' '}
+              <strong className="font-mono" style={{ color: workoutsRemaining > 0 ? '#fdb927' : '#fb7185' }}>
+                {workoutsRemaining}/{activeScouting.workoutsMax}
+              </strong>{' '}
+              <span style={{ color: 'var(--text-muted)' }}>({workoutWindowOpen ? '초청 가능' : '4/12 개방'})</span>
+            </span>
+            <span style={{ color: 'var(--text-muted)' }}>
+              관찰 <strong className="font-mono">{scoutedTotalCount}</strong> · ★{' '}
+              <strong className="font-mono">{activeScouting.bigBoardIds.length}</strong>
+            </span>
           </div>
         </div>
+      </div>
 
-        {offseason && (
-          <div className="panel">
-            <div className="panel-header">
-              <h3 className="panel-title">1라운드 지명 결과 ({offseason.selections.length} / 30)</h3>
+      {/* Main Unified Scouting Board (Left) + Detailed Prospect Dossier (Right) */}
+      <div className="scouting-workspace">
+        {/* LEFT PANEL: Unified Board */}
+        <div className="panel">
+          <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+            <div className="trade-subtab-group">
+              <button
+                id="btn-board-consensus"
+                type="button"
+                className={`trade-subtab-btn ${effectiveBoardMode === 'consensus' ? 'active' : ''}`}
+                onClick={() => setBoardMode('consensus')}
+              >
+                컨센서스 모의 드래프트 ({(offseason ? offseason.availableProspects : upcomingDraftClass).length})
+              </button>
+              <button
+                id="btn-board-bigboard"
+                type="button"
+                className={`trade-subtab-btn ${effectiveBoardMode === 'bigboard' ? 'active' : ''}`}
+                onClick={() => setBoardMode('bigboard')}
+              >
+                <Star size={13} color="#fdb927" fill={effectiveBoardMode === 'bigboard' ? '#fdb927' : 'none'} />
+                내 구단 빅보드 ({activeScouting.bigBoardIds.length})
+              </button>
+              {offseason && (
+                <button
+                  id="btn-board-results"
+                  type="button"
+                  className={`trade-subtab-btn ${effectiveBoardMode === 'results' ? 'active' : ''}`}
+                  onClick={() => setBoardMode('results')}
+                >
+                  1R 지명 결과 ({offseason.selections.length}/30)
+                </button>
+              )}
             </div>
-            <div className="table-wrap" style={{ maxHeight: 540, overflowY: 'auto' }}>
+            <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+              행 클릭 시 우측 정밀 리포트 표시
+            </span>
+          </div>
+
+          {effectiveBoardMode === 'results' && offseason ? (
+            <div className="table-wrap" style={{ maxHeight: 620, overflowY: 'auto' }}>
               <table className="data-table">
                 <thead>
                   <tr>
                     <th>픽</th>
-                    <th>팀</th>
-                    <th>지명 선수</th>
-                    <th>연봉</th>
+                    <th>지명 구단</th>
+                    <th>지명 선수 (클릭 시 프로필)</th>
+                    <th>포지션</th>
+                    <th>루키 스케일 연봉</th>
                   </tr>
                 </thead>
                 <tbody>
                   {offseason.selections.length === 0 ? (
                     <tr>
-                      <td colSpan={4} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 24 }}>
+                      <td colSpan={5} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>
                         아직 지명이 시작되지 않았습니다.
                       </td>
                     </tr>
@@ -204,20 +504,40 @@ export function OffseasonTab() {
                       const t = teamMap.get(sel.teamId);
                       return (
                         <tr key={sel.pickNumber} className={sel.teamId === userTeamId ? 'row-selected' : ''}>
-                          <td className="font-mono">#{sel.pickNumber}</td>
-                          <td>
-                            <span
-                              className="team-monogram"
-                              style={{ width: 26, height: 22, fontSize: 10, background: t?.colors.primary ?? '#334155' }}
-                            >
-                              {sel.teamId}
-                            </span>
+                          <td className="font-mono" style={{ fontWeight: 700 }}>
+                            1R #{sel.pickNumber}
                           </td>
                           <td>
-                            <strong>{sel.prospect.name}</strong>{' '}
-                            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                              ({sel.prospect.pos}, OVR {sel.prospect.ovr})
-                            </span>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                              <span
+                                className="team-monogram"
+                                style={{ width: 26, height: 22, fontSize: 10, background: t?.colors.primary ?? '#334155' }}
+                              >
+                                {sel.teamId}
+                              </span>
+                              <span style={{ fontSize: 12 }}>{t?.name ?? sel.teamId}</span>
+                            </div>
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              style={{
+                                background: 'none',
+                                border: 'none',
+                                padding: 0,
+                                color: '#38bdf8',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                textAlign: 'left',
+                              }}
+                              onClick={() => handleOpenDraftedRookieProfile(sel.teamId, sel.pickNumber, offseason.draftYear)}
+                            >
+                              {sel.prospect.name}
+                            </button>
+                            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{sel.prospect.origin}</div>
+                          </td>
+                          <td>
+                            <span className="badge badge-muted">{sel.prospect.pos}</span>
                           </td>
                           <td className="font-mono" style={{ fontSize: 12 }}>
                             {formatMoney(sel.salary)}
@@ -229,9 +549,769 @@ export function OffseasonTab() {
                 </tbody>
               </table>
             </div>
+          ) : (
+            <>
+              {/* Filters */}
+              <div className="scouting-filter-bar">
+                <div style={{ position: 'relative', flex: 1, minWidth: 160, display: 'flex', alignItems: 'center' }}>
+                  <Search size={13} color="#64748b" style={{ position: 'absolute', left: 9, pointerEvents: 'none' }} />
+                  <input
+                    id="input-scout-search"
+                    className="scouting-search-input"
+                    style={{ paddingLeft: 28, width: '100%' }}
+                    type="text"
+                    placeholder="유망주 이름·대학·해외리그 검색..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                  />
+                </div>
+                <select
+                  aria-label="포지션 필터"
+                  className="scouting-select"
+                  value={posFilter}
+                  onChange={(e) => setPosFilter(e.target.value)}
+                >
+                  <option value="ALL">전체 포지션</option>
+                  <option value="PG">PG</option>
+                  <option value="SG">SG</option>
+                  <option value="SF">SF</option>
+                  <option value="PF">PF</option>
+                  <option value="C">C</option>
+                </select>
+                <select
+                  aria-label="지역 필터"
+                  className="scouting-select"
+                  value={regionFilter}
+                  onChange={(e) => setRegionFilter(e.target.value as 'ALL' | ScoutRegion)}
+                >
+                  <option value="ALL">전체 지역</option>
+                  <option value="domestic">국내·대학</option>
+                  <option value="international">해외·유럽</option>
+                </select>
+                <select
+                  aria-label="관찰 상태 필터"
+                  className="scouting-select"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+                >
+                  <option value="all">전체 상태</option>
+                  <option value="media">매체 추정 (미관찰)</option>
+                  <option value="tracking">현장 관찰 중</option>
+                  <option value="scouted">스카우팅 완료</option>
+                  <option value="workout">워크아웃 완료</option>
+                </select>
+              </div>
+
+              <div className="table-wrap" style={{ maxHeight: 590, overflowY: 'auto' }}>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: effectiveBoardMode === 'bigboard' ? 76 : 44 }}>
+                        {effectiveBoardMode === 'bigboard' ? '순번' : '#'}
+                      </th>
+                      <th style={{ width: 32, textAlign: 'center' }}>★</th>
+                      <th>유망주 / 출신</th>
+                      <th>POS</th>
+                      <th>AGE</th>
+                      <th>신뢰도</th>
+                      <th>스카우팅 추정 평가</th>
+                      {isUserOnClock && <th>지명</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredProspects.length === 0 ? (
+                      <tr>
+                        <td colSpan={isUserOnClock ? 8 : 7} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 32 }}>
+                          {effectiveBoardMode === 'bigboard'
+                            ? '내 구단 빅보드에 등록된 유망주가 없습니다. 좌측 ★ 아이콘을 눌러 타깃 유망주를 추가하세요!'
+                            : '조건에 맞는 유망주가 없습니다.'}
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredProspects.map((pr, idx) => {
+                        const rep = activeScouting.reports[pr.id];
+                        const tracking = trackingScoutByProspect.get(pr.id) ?? null;
+                        const badge = getConfidenceBadge(rep, tracking?.name ?? null);
+                        const isStarred = activeScouting.bigBoardIds.includes(pr.id);
+                        const isSelected = selectedProspect?.id === pr.id;
+                        const draftedInfo = draftedSelectionMap.get(pr.id) ?? null;
+                        const bigBoardIdx = activeScouting.bigBoardIds.indexOf(pr.id);
+                        const hasDetailed = rep?.stage === 'scouted' || rep?.stage === 'workout';
+
+                        return (
+                          <tr
+                            key={pr.id}
+                            className={isSelected ? 'row-selected' : ''}
+                            style={{ cursor: 'pointer' }}
+                            onClick={() => setSelectedProspectId(pr.id)}
+                          >
+                            <td className="font-mono" style={{ color: 'var(--text-muted)' }}>
+                              {effectiveBoardMode === 'bigboard' ? (
+                                <div className="bigboard-order-btns" onClick={(e) => e.stopPropagation()}>
+                                  <span style={{ minWidth: 20, fontWeight: 700, color: '#fdb927' }}>#{idx + 1}</span>
+                                  <button
+                                    type="button"
+                                    className="bigboard-move-btn"
+                                    title="순위 올리기"
+                                    disabled={bigBoardIdx <= 0}
+                                    onClick={() => moveBigBoardProspect(pr.id, 'up')}
+                                  >
+                                    <ArrowUp size={10} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="bigboard-move-btn"
+                                    title="순위 내리기"
+                                    disabled={bigBoardIdx < 0 || bigBoardIdx >= activeScouting.bigBoardIds.length - 1}
+                                    onClick={() => moveBigBoardProspect(pr.id, 'down')}
+                                  >
+                                    <ArrowDown size={10} />
+                                  </button>
+                                </div>
+                              ) : (
+                                `#${pr.rank}`
+                              )}
+                            </td>
+                            <td style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                              <button
+                                type="button"
+                                aria-label={`${pr.name} 빅보드 토글`}
+                                className={`star-icon-btn ${isStarred ? 'starred' : ''}`}
+                                onClick={() => toggleBigBoardProspect(pr.id)}
+                              >
+                                <Star size={14} fill={isStarred ? '#fdb927' : 'none'} />
+                              </button>
+                            </td>
+                            <td>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                <strong>{pr.name}</strong>
+                                <span
+                                  style={{
+                                    fontSize: 10,
+                                    padding: '1px 5px',
+                                    borderRadius: 4,
+                                    background:
+                                      (rep?.region ?? 'domestic') === 'international'
+                                        ? 'rgba(253, 185, 39, 0.14)'
+                                        : 'rgba(56, 189, 248, 0.12)',
+                                    color: (rep?.region ?? 'domestic') === 'international' ? '#fdb927' : '#38bdf8',
+                                  }}
+                                >
+                                  {(rep?.region ?? 'domestic') === 'international' ? '해외' : '국내'}
+                                </span>
+                                {draftedInfo && (
+                                  <span className="badge badge-red" style={{ fontSize: 9.5 }}>
+                                    1R #{draftedInfo.pickNumber} {draftedInfo.teamId} 지명
+                                  </span>
+                                )}
+                              </div>
+                              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                                {pr.origin} · {pr.measurements}
+                              </div>
+                            </td>
+                            <td>
+                              <span className="badge badge-muted">{pr.pos}</span>
+                            </td>
+                            <td className="font-mono">{pr.age}</td>
+                            <td>
+                              <span className={`badge ${badge.className}`} style={{ fontSize: 10.5 }}>
+                                {badge.label}
+                              </span>
+                            </td>
+                            <td style={{ fontSize: 12 }}>
+                              {hasDetailed ? (
+                                <div>
+                                  <div style={{ fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                                    {rep.riskTone === 'steal' && <Flame size={12} color="#4ade80" />}
+                                    {rep.riskTone === 'bust' && <AlertTriangle size={12} color="#fb7185" />}
+                                    {rep.trueRoleProjection}
+                                  </div>
+                                  <div style={{ fontSize: 11, color: rep.stage === 'workout' ? '#fdb927' : '#38bdf8' }}>
+                                    실링: {rep.ceilingEstimate}
+                                    {rep.tacticalFitPct !== undefined ? ` · 궁합 ${rep.tacticalFitPct}%` : ''}
+                                  </div>
+                                </div>
+                              ) : (
+                                <div>
+                                  <div style={{ color: 'var(--text-secondary)' }}>{rep?.mediaTier ?? '매체 평가 대기'}</div>
+                                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                                    {pr.archetype} · 현장 관찰 미완료
+                                  </div>
+                                </div>
+                              )}
+                            </td>
+                            {isUserOnClock && (
+                              <td onClick={(e) => e.stopPropagation()}>
+                                {draftedInfo ? (
+                                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>지명됨</span>
+                                ) : (
+                                  <button
+                                    id={`btn-draft-${pr.id}`}
+                                    className="btn btn-sm btn-primary"
+                                    onClick={() => draftProspectForUser(pr.id)}
+                                  >
+                                    지명
+                                  </button>
+                                )}
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* RIGHT PANEL: Detailed Prospect Scouting Dossier */}
+        {selectedProspect && (
+          <div className="panel" style={{ position: 'sticky', top: 96 }}>
+            <div className="panel-header" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                    <h3 className="panel-title" style={{ fontSize: 19 }}>
+                      {selectedProspect.name}
+                    </h3>
+                    <span className="badge badge-muted">{selectedProspect.pos}</span>
+                    <span className="font-mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                      {selectedProspect.age}세
+                    </span>
+                    <span
+                      className={`badge ${
+                        (selectedReport?.region ?? 'domestic') === 'international' ? 'badge-amber' : 'badge-sky'
+                      }`}
+                    >
+                      {formatRegionLabel(selectedReport?.region ?? 'domestic')}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>
+                    {selectedProspect.origin} · 모의 드래프트 #{selectedProspect.rank} · {selectedProspect.measurements}
+                  </div>
+                </div>
+
+                <button
+                  id="btn-dossier-star"
+                  type="button"
+                  className={`btn btn-sm ${selectedIsStarred ? 'btn-primary' : ''}`}
+                  onClick={() => toggleBigBoardProspect(selectedProspect.id)}
+                >
+                  <Star size={13} fill={selectedIsStarred ? '#fff' : 'none'} />
+                  {selectedIsStarred ? '빅보드 등록됨' : '빅보드 추가'}
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                {(() => {
+                  const b = getConfidenceBadge(selectedReport, selectedTracking?.name ?? null);
+                  return <span className={`badge ${b.className}`}>{b.label}</span>;
+                })()}
+                <span className="badge badge-muted">아키타입: {selectedProspect.archetype}</span>
+                {selectedDrafted && (
+                  <span className="badge badge-red">
+                    1R #{selectedDrafted.pickNumber} {selectedDrafted.teamId} 지명 완료
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {/* Section A: Scouting Report (Fog of War -> Field Report -> Workout Refined) */}
+              {selectedReport?.stage === 'scouted' || selectedReport?.stage === 'workout' ? (
+                <>
+                  {/* Steal / Bust / Consensus Callout */}
+                  {selectedReport.riskNote && (
+                    <div
+                      style={{
+                        padding: '9px 11px',
+                        borderRadius: 'var(--radius-sm)',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        background:
+                          selectedReport.riskTone === 'steal'
+                            ? 'rgba(74, 222, 128, 0.12)'
+                            : selectedReport.riskTone === 'bust'
+                              ? 'rgba(232, 23, 75, 0.13)'
+                              : 'rgba(148, 163, 184, 0.1)',
+                        border: `1px solid ${
+                          selectedReport.riskTone === 'steal'
+                            ? 'rgba(74, 222, 128, 0.4)'
+                            : selectedReport.riskTone === 'bust'
+                              ? 'rgba(232, 23, 75, 0.4)'
+                              : 'var(--border-subtle)'
+                        }`,
+                        color:
+                          selectedReport.riskTone === 'steal'
+                            ? '#86efac'
+                            : selectedReport.riskTone === 'bust'
+                              ? '#fda4af'
+                              : 'var(--text-secondary)',
+                      }}
+                    >
+                      {selectedReport.riskNote}
+                    </div>
+                  )}
+
+                  {/* Qualitative Estimates (NO numeric OVR/POT) */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+                    <div className="combine-metric-item">
+                      <div className="combine-metric-label">예상 NBA 역할</div>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+                        {selectedReport.trueRoleProjection}
+                      </div>
+                    </div>
+                    <div className="combine-metric-item">
+                      <div className="combine-metric-label">현재 준비도</div>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: '#38bdf8' }}>
+                        {selectedReport.currentReadiness}
+                      </div>
+                    </div>
+                    <div className="combine-metric-item">
+                      <div className="combine-metric-label">
+                        실링 추정 ({selectedReport.stage === 'workout' ? '워크아웃 정교화' : '초기 추정 범위'})
+                      </div>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: '#fdb927' }}>
+                        {selectedReport.ceilingEstimate}
+                      </div>
+                    </div>
+                    <div className="combine-metric-item">
+                      <div className="combine-metric-label">플로어 추정 (최소 기대치)</div>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-secondary)' }}>
+                        {selectedReport.floorEstimate}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 6-Area Qualitative Skill Grades (S/A/B/C/D) */}
+                  {selectedReport.grades && (
+                    <div>
+                      <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 7 }}>
+                        6개 영역 스카우트 등급 (S · A · B · C · D)
+                      </div>
+                      <div className="skill-grades-grid">
+                        {SKILL_GRADE_LABELS.map((item) => {
+                          const grade: SkillGrade = selectedReport.grades![item.key];
+                          return (
+                            <div key={item.key} className="skill-grade-box">
+                              <span style={{ fontSize: 10, color: 'var(--text-muted)', fontWeight: 700 }}>{item.code}</span>
+                              <span className={`skill-grade-pill skill-grade-${grade}`}>{grade}</span>
+                              <span style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>{item.label}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Strengths & Weaknesses */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <div
+                      style={{
+                        background: 'rgba(74, 222, 128, 0.06)',
+                        border: '1px solid rgba(74, 222, 128, 0.22)',
+                        borderRadius: 'var(--radius-sm)',
+                        padding: 10,
+                      }}
+                    >
+                      <div style={{ fontSize: 11.5, fontWeight: 700, color: '#4ade80', marginBottom: 6 }}>
+                        핵심 강점 (+)
+                      </div>
+                      <ul style={{ margin: 0, paddingLeft: 15, fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                        {(selectedReport.strengths ?? []).map((st, i) => (
+                          <li key={i}>{st}</li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div
+                      style={{
+                        background: 'rgba(232, 23, 75, 0.06)',
+                        border: '1px solid rgba(232, 23, 75, 0.22)',
+                        borderRadius: 'var(--radius-sm)',
+                        padding: 10,
+                      }}
+                    >
+                      <div style={{ fontSize: 11.5, fontWeight: 700, color: '#fb7185', marginBottom: 6 }}>
+                        보완 과제 (-)
+                      </div>
+                      <ul style={{ margin: 0, paddingLeft: 15, fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                        {(selectedReport.weaknesses ?? []).map((wk, i) => (
+                          <li key={i}>{wk}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+
+                  {selectedReport.scoutName && (
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      보고 담당: {selectedReport.scoutName} ({selectedReport.scoutedDate}) · 최종 실링은 NBA 데뷔 후 1~3년차 성장에 따라 구체화됩니다.
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div
+                  style={{
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 'var(--radius-sm)',
+                    padding: 12,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>
+                      대중 매체 모의 드래프트 추정 (신뢰도 낮음)
+                    </span>
+                    <span className="badge badge-muted">{selectedReport?.mediaTier}</span>
+                  </div>
+                  <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                    {selectedReport?.mediaBlurb}
+                  </p>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 7,
+                      padding: '8px 10px',
+                      borderRadius: 6,
+                      background: 'rgba(56, 189, 248, 0.08)',
+                      border: '1px dashed rgba(56, 189, 248, 0.35)',
+                      fontSize: 11.5,
+                      color: '#bae6fd',
+                    }}
+                  >
+                    <Lock size={14} style={{ flexShrink: 0, marginTop: 1 }} />
+                    <span>
+                      아직 구단 스카우트가 직접 관찰하지 않았습니다. 아래에서 스카우트를 파견해야 6개 영역 등급(S~D), 실제 실링/플로어 범위, 숨은 스틸·버스트 리스크가 해금됩니다.
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Section B: Chicago Draft Combine Official Measurables */}
+              <div
+                style={{
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: 'var(--radius-sm)',
+                  padding: 12,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700 }}>
+                    <Ruler size={14} color="#fdb927" />
+                    시카고 드래프트 컴바인 측정치
+                  </span>
+                  <span className={`badge ${selectedCombine ? 'badge-green' : 'badge-muted'}`}>
+                    {selectedCombine
+                      ? activeScouting.combineCompleted
+                        ? '공식 측정 완료'
+                        : '워크아웃 조기 측정'
+                      : `${activeScouting.combineDate} 공개`}
+                  </span>
+                </div>
+
+                {selectedCombine ? (
+                  <>
+                    <div className="combine-metrics-grid">
+                      <div className="combine-metric-item">
+                        <div className="combine-metric-label">맨발 신장</div>
+                        <div className="combine-metric-val">{selectedCombine.barefootHeight}</div>
+                      </div>
+                      <div className="combine-metric-item">
+                        <div className="combine-metric-label">윙스팬</div>
+                        <div className="combine-metric-val" style={{ color: '#fdb927' }}>
+                          {selectedCombine.wingspan}
+                        </div>
+                      </div>
+                      <div className="combine-metric-item">
+                        <div className="combine-metric-label">스탠딩 리치</div>
+                        <div className="combine-metric-val">{selectedCombine.standingReach}</div>
+                      </div>
+                      <div className="combine-metric-item">
+                        <div className="combine-metric-label">최대 수직점프</div>
+                        <div className="combine-metric-val" style={{ color: '#38bdf8' }}>
+                          {selectedCombine.maxVertical}
+                        </div>
+                      </div>
+                      <div className="combine-metric-item">
+                        <div className="combine-metric-label">레인 민첩성</div>
+                        <div className="combine-metric-val">{selectedCombine.laneAgility}</div>
+                      </div>
+                      <div className="combine-metric-item">
+                        <div className="combine-metric-label">3/4 스프린트</div>
+                        <div className="combine-metric-val">{selectedCombine.threeQuarterSprint}</div>
+                      </div>
+                    </div>
+                    <div style={{ marginTop: 8, fontSize: 11.5, color: '#fde68a', fontWeight: 600 }}>
+                      ⚡ 피지컬 총평: {selectedCombine.athleticVerdict}
+                    </div>
+                  </>
+                ) : (
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Lock size={13} />
+                    5월 시카고 드래프트 컴바인 종료 또는 비공개 워크아웃 진행 시 정확한 윙스팬·수직점프·민첩성 수치가 공개됩니다.
+                  </div>
+                )}
+              </div>
+
+              {/* Section C: Private Club Workout & Tactical Fit */}
+              <div
+                style={{
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: 'var(--radius-sm)',
+                  padding: 12,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700 }}>
+                    <ClipboardCheck size={14} color="#38bdf8" />
+                    구단 비공개 워크아웃 & 전술 궁합
+                  </span>
+                  {selectedReport?.workoutStatus === 'completed' ? (
+                    <span className="badge badge-amber">완료 ({selectedReport.workoutDate})</span>
+                  ) : selectedReport?.workoutStatus === 'declined' ? (
+                    <span className="badge badge-red">에이전트 거절</span>
+                  ) : (
+                    <span className="badge badge-muted">남은 초청 {workoutsRemaining}/{activeScouting.workoutsMax}</span>
+                  )}
+                </div>
+
+                {selectedReport?.workoutStatus === 'completed' ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
+                        <span style={{ color: 'var(--text-secondary)' }}>팀 전술 시스템 궁합도</span>
+                        <strong className="font-mono" style={{ color: '#4ade80' }}>
+                          {selectedReport.tacticalFitPct}%
+                        </strong>
+                      </div>
+                      <div className="rating-bar-bg" style={{ height: 7 }}>
+                        <div
+                          className="rating-bar-fill"
+                          style={{
+                            width: `${selectedReport.tacticalFitPct ?? 75}%`,
+                            background: (selectedReport.tacticalFitPct ?? 75) >= 85 ? '#4ade80' : '#38bdf8',
+                          }}
+                        />
+                      </div>
+                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>
+                        {selectedReport.tacticalFitNote}
+                      </div>
+                    </div>
+                    <div className="combine-metric-item">
+                      <div className="combine-metric-label">워크에식 & 1:1 인터뷰 평가</div>
+                      <div style={{ fontSize: 12, fontWeight: 700, color: '#fde68a' }}>
+                        {selectedReport.workEthicGrade}
+                      </div>
+                    </div>
+                    <div className="combine-metric-item">
+                      <div className="combine-metric-label">NBA 비교 선수 (Player Comp)</div>
+                      <div style={{ fontSize: 12, fontWeight: 700, color: '#38bdf8' }}>{selectedReport.nbaComp}</div>
+                    </div>
+                  </div>
+                ) : selectedReport?.workoutStatus === 'declined' ? (
+                  <div
+                    style={{
+                      padding: '9px 10px',
+                      borderRadius: 6,
+                      background: 'rgba(232, 23, 75, 0.12)',
+                      border: '1px solid rgba(232, 23, 75, 0.35)',
+                      fontSize: 12,
+                      color: '#fda4af',
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 7,
+                    }}
+                  >
+                    <XCircle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+                    <span>{selectedReport.workoutDeclineReason}</span>
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                    구단 훈련장 비공개 워크아웃 초청 시 <strong>워크에식 · 감독 전술 궁합(%) · NBA 비교 선수 · 정교화된 실링</strong>이 즉시 공개됩니다.
+                    {selectedProspect.rank <= 6 && userProjectedPick >= 16 && (
+                      <div style={{ marginTop: 6, color: '#fbbf24' }}>
+                        ⚠️ 현재 예상 지명 순번(#{userProjectedPick}) 기준 Top 6 최상위 유망주는 에이전트가 워크아웃 초청을 거절할 수 있습니다. (거절 시 횟수 미차감)
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Section D: Action Buttons (Dispatch Scout / Invite Workout / Draft) */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {selectedReport?.stage === 'media' && !selectedDrafted && (
+                  selectedTracking ? (
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '9px 11px',
+                        borderRadius: 'var(--radius-sm)',
+                        background: 'rgba(56, 189, 248, 0.1)',
+                        border: '1px solid rgba(56, 189, 248, 0.32)',
+                        fontSize: 12,
+                      }}
+                    >
+                      <span>
+                        <CheckCircle2 size={14} color="#38bdf8" style={{ verticalAlign: 'middle', marginRight: 5 }} />
+                        <strong>{selectedTracking.name}</strong> 현장 관찰 중 (완료 예정 {selectedTracking.completeDate})
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => cancelScout(selectedTracking.scoutId)}
+                      >
+                        파견 취소
+                      </button>
+                    </div>
+                  ) : idleScouts.length > 0 ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>
+                        현장 스카우트 파견 (완료 시 소식함 자동 보고)
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        {idleScouts.map((sc) => {
+                          const pRegion = selectedReport?.region ?? 'domestic';
+                          const days = getScoutTripDays(sc.region, pRegion);
+                          const isMatch = sc.region === pRegion;
+                          return (
+                            <button
+                              key={sc.id}
+                              id={`btn-dispatch-${sc.id}`}
+                              type="button"
+                              className={`btn btn-sm ${isMatch ? 'btn-primary' : ''}`}
+                              onClick={() => assignScout(sc.id, selectedProspect.id)}
+                            >
+                              <Binoculars size={13} />
+                              {sc.name} 파견 ({days}일{isMatch ? ' · 전문' : ' · 원정'})
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: 12, color: '#fbbf24' }}>
+                      현재 스카우트 3명이 모두 현장 출장 중입니다. 시뮬레이션을 진행하거나 상단에서 기존 파견을 복귀시키세요.
+                    </div>
+                  )
+                )}
+
+                {/* Private Workout Button */}
+                {selectedReport?.workoutStatus !== 'completed' &&
+                  selectedReport?.workoutStatus !== 'declined' &&
+                  !selectedDrafted && (
+                    <button
+                      id="btn-invite-workout"
+                      type="button"
+                      className="btn"
+                      style={{
+                        justifyContent: 'center',
+                        borderColor: workoutWindowOpen && workoutsRemaining > 0 ? 'rgba(253, 185, 39, 0.5)' : undefined,
+                        color: workoutWindowOpen && workoutsRemaining > 0 ? '#fde68a' : undefined,
+                      }}
+                      disabled={!workoutWindowOpen || workoutsRemaining <= 0}
+                      onClick={() => inviteToPrivateWorkout(selectedProspect.id)}
+                    >
+                      <UserCheck size={14} />
+                      {!workoutWindowOpen
+                        ? `비공개 워크아웃 초청 (${activeScouting.draftYear}-04-12 이후 개방)`
+                        : workoutsRemaining <= 0
+                          ? `비공개 워크아웃 한도 소진 (0/${activeScouting.workoutsMax})`
+                          : `비공개 워크아웃 초청하기 (남은 ${workoutsRemaining}/${activeScouting.workoutsMax}회)`}
+                    </button>
+                  )}
+
+                {/* On-The-Clock Draft Button */}
+                {isUserOnClock && !selectedDrafted && offseason && (
+                  <button
+                    id="btn-dossier-draft"
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ justifyContent: 'center', padding: '10px 14px', fontSize: 13.5 }}
+                    onClick={() => draftProspectForUser(selectedProspect.id)}
+                  >
+                    <GraduationCap size={16} />
+                    1R #{offseason.currentPickIdx + 1} 픽으로 {selectedProspect.name} 공식 지명!
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         )}
       </div>
+
+      {/* Live 1st Round Selections Strip when Draft is Active & User is Browsing Board */}
+      {offseason && offseason.selections.length > 0 && effectiveBoardMode !== 'results' && (
+        <div className="panel">
+          <div className="panel-header">
+            <h3 className="panel-title">실시간 1라운드 지명 결과 ({offseason.selections.length} / 30)</h3>
+            <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+              지명된 신인 클릭 시 다년차 실링 프로파일 확인
+            </span>
+          </div>
+          <div className="table-wrap" style={{ maxHeight: 280, overflowY: 'auto' }}>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>픽</th>
+                  <th>팀</th>
+                  <th>지명 선수</th>
+                  <th>포지션</th>
+                  <th>연봉</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...offseason.selections].reverse().map((sel) => {
+                  const t = teamMap.get(sel.teamId);
+                  return (
+                    <tr key={sel.pickNumber} className={sel.teamId === userTeamId ? 'row-selected' : ''}>
+                      <td className="font-mono">#{sel.pickNumber}</td>
+                      <td>
+                        <span
+                          className="team-monogram"
+                          style={{ width: 26, height: 22, fontSize: 10, background: t?.colors.primary ?? '#334155' }}
+                        >
+                          {sel.teamId}
+                        </span>
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            padding: 0,
+                            color: '#38bdf8',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                          onClick={() => handleOpenDraftedRookieProfile(sel.teamId, sel.pickNumber, offseason.draftYear)}
+                        >
+                          {sel.prospect.name}
+                        </button>
+                      </td>
+                      <td>
+                        <span className="badge badge-muted">{sel.prospect.pos}</span>
+                      </td>
+                      <td className="font-mono" style={{ fontSize: 12 }}>
+                        {formatMoney(sel.salary)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

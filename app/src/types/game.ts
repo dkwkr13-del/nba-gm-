@@ -28,6 +28,7 @@ export interface Player {
   ovr: number;
   ratings: PlayerRatings;
   injury: PlayerInjury | null;
+  rookieMeta?: RookieCeilingProfile;
 }
 
 export interface FreeAgent {
@@ -443,6 +444,81 @@ export interface HallOfFameInductee {
   summary: string;
 }
 
+export type ScoutRegion = 'domestic' | 'international';
+export type ScoutingConfidence = 'media' | 'scouted' | 'workout';
+export type SkillGrade = 'S' | 'A' | 'B' | 'C' | 'D';
+
+export interface RookieCeilingProfile {
+  draftYear: number;
+  draftPick: number;
+  yearsPro: number; // 0 = rookie, 1 = 2nd year, 2+ = 3rd year+
+  trueCeiling: number; // hidden true ceiling used for multi-year growth
+  initialEstimate: string;
+  currentEstimate: string;
+  trajectoryNote: string;
+  confidenceStage: '초기 윤곽 (1년차)' | '성장 곡선 확인 (2년차)' | '실링 윤곽 확정 (3년차+)';
+}
+
+export interface ScoutStaffMember {
+  id: string;
+  name: string;
+  roleTitle: string;
+  region: ScoutRegion;
+  specialty: string;
+  assignedProspectId: string | null;
+  assignedProspectName?: string;
+  startedDate: string | null;
+  completeDate: string | null;
+}
+
+export interface CombineMeasurables {
+  barefootHeight: string;
+  wingspan: string;
+  standingReach: string;
+  maxVertical: string;
+  laneAgility: string;
+  threeQuarterSprint: string;
+  athleticVerdict: string;
+}
+
+export interface ProspectScoutReport {
+  prospectId: string;
+  stage: ScoutingConfidence;
+  region: ScoutRegion;
+  mediaTier: string;
+  mediaBlurb: string;
+  scoutedDate?: string;
+  scoutName?: string;
+  trueRoleProjection?: string;
+  currentReadiness?: string;
+  ceilingEstimate?: string;
+  floorEstimate?: string;
+  grades?: Record<keyof PlayerRatings, SkillGrade>;
+  strengths?: string[];
+  weaknesses?: string[];
+  riskNote?: string;
+  riskTone?: 'steal' | 'bust' | 'accurate';
+  workoutDate?: string;
+  workoutStatus?: 'none' | 'completed' | 'declined';
+  workoutDeclineReason?: string;
+  workEthicGrade?: string;
+  tacticalFitPct?: number;
+  tacticalFitNote?: string;
+  nbaComp?: string;
+  combineEarly?: CombineMeasurables;
+}
+
+export interface ScoutingState {
+  draftYear: number;
+  staff: ScoutStaffMember[];
+  combineCompleted: boolean;
+  combineDate: string;
+  workoutsUsed: number;
+  workoutsMax: number;
+  reports: Record<string, ProspectScoutReport>;
+  bigBoardIds: string[];
+}
+
 export interface SaveSlotMeta {
   slotId: number;
   saveName: string;
@@ -475,10 +551,12 @@ export interface PersistedGameSnapshot {
     prepReviewed?: boolean;
     leagueTrades?: LeagueTradeRecord[];
     userTradeBlockIds?: string[];
+    scouting?: ScoutingState | null;
     currentAwards?: SeasonAwards | null;
     seasonHistory?: SeasonHistoryRecord[];
     careerStats?: Record<string, PlayerCareerStats>;
     hallOfFame?: HallOfFameInductee[];
   };
 }
+
 

@@ -29,6 +29,13 @@ import {
 } from '../engine/offseasonEngine';
 import { advancePlayoffRound, initializePlayoffs, sortConferenceStandings } from '../engine/playoffs';
 import { generateSeasonSchedule } from '../engine/schedule';
+import {
+  advanceScoutingByDate,
+  assignScoutToProspect,
+  cancelScoutAssignment,
+  createInitialScoutingState,
+  inviteProspectToPrivateWorkout,
+} from '../engine/scoutingEngine';
 import { applyMultiTeamTrade, validateMultiTeamTradeCBA } from '../engine/tradeEngine';
 import type {
   ActivityLog,
@@ -53,6 +60,7 @@ import type {
   PlayoffState,
   SaveSlotMeta,
   ScheduledGame,
+  ScoutingState,
   SeasonAwards,
   SeasonHistoryRecord,
   Team,
@@ -121,6 +129,7 @@ interface GameStore {
   leagueTrades: LeagueTradeRecord[];
   userTradeBlockIds: string[];
   counterOfferDraft: IncomingTradeOffer | null;
+  scouting: ScoutingState | null;
   currentAwards: SeasonAwards | null;
   seasonHistory: SeasonHistoryRecord[];
   careerStats: Record<string, PlayerCareerStats>;
@@ -157,6 +166,13 @@ interface GameStore {
   rejectIncomingTradeOffer: (messageId: string) => Promise<void>;
   openCounterOfferInMachine: (messageId: string) => void;
   clearCounterOfferDraft: () => void;
+
+  // Draft Scouting, Combine, Private Workouts & My Big Board
+  assignScout: (scoutId: string, prospectId: string) => Promise<void>;
+  cancelScout: (scoutId: string) => Promise<void>;
+  inviteToPrivateWorkout: (prospectId: string) => Promise<void>;
+  toggleBigBoardProspect: (prospectId: string) => Promise<void>;
+  moveBigBoardProspect: (prospectId: string, direction: 'up' | 'down') => Promise<void>;
 
   signFreeAgent: (faId: string, salary: number, contractLabel: string, isTwoWay: boolean) => Promise<void>;
   waivePlayer: (playerId: string) => Promise<void>;
@@ -198,7 +214,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
     userTeamName: team.name,
     teamRecord: `${team.wins}승 ${team.losses}패`,
     payroll: team.payroll,
-    version: '1.6.0',
+    version: '1.7.0',
   };
   return {
     meta,
@@ -218,6 +234,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       prepReviewed: state.prepReviewed,
       leagueTrades: state.leagueTrades.slice(0, 120),
       userTradeBlockIds: state.userTradeBlockIds,
+      scouting: state.scouting,
       currentAwards: state.currentAwards,
       seasonHistory: state.seasonHistory,
       careerStats: state.careerStats,
@@ -506,6 +523,19 @@ function runSimulationUntil(state: GameStore, targetDate: string) {
     }
   }
 
+  const scoutAdvance = advanceScoutingByDate(
+    state.scouting,
+    state.upcomingDraftClass,
+    targetDate,
+    nextPlayoffs?.stage ?? null
+  );
+  if (scoutAdvance.inboxMessages.length > 0) {
+    newInbox.unshift(...scoutAdvance.inboxMessages);
+  }
+  if (scoutAdvance.logs.length > 0) {
+    newLogs.unshift(...scoutAdvance.logs);
+  }
+
   let nextAwards = state.currentAwards;
   if (allRegPlayed && !nextAwards) {
     nextAwards = computeSeasonAwards(finalTeams, nextStats, state.season, state.seasonStartYear);
@@ -527,6 +557,7 @@ function runSimulationUntil(state: GameStore, targetDate: string) {
     recentResults: [...newResults, ...state.recentResults].slice(0, 140),
     inbox: [...newInbox, ...updatedPrevInbox].slice(0, 80),
     leagueTrades: [...aiTradeRes.trades, ...state.leagueTrades].slice(0, 120),
+    scouting: scoutAdvance.scouting,
     currentAwards: nextAwards,
     logs: [...newLogs, ...state.logs].slice(0, 200),
     gamePhase: nextPhase,
@@ -536,6 +567,8 @@ function runSimulationUntil(state: GameStore, targetDate: string) {
     newInboxCount: newInbox.length,
     aiTradeCount: aiTradeRes.trades.length,
     incomingOfferCount: incomingOfferRes.offers.length,
+    scoutingCompletedCount: scoutAdvance.completedCount,
+    combineJustUnlocked: scoutAdvance.combineJustUnlocked,
   };
 }
 
@@ -609,6 +642,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   leagueTrades: [],
   userTradeBlockIds: [],
   counterOfferDraft: null,
+  scouting: createInitialScoutingState(initialData.draft2027, 2027),
   currentAwards: null,
   seasonHistory: [],
   careerStats: {},
@@ -637,6 +671,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const team = freshTeams.find((t) => t.id === teamId);
     if (!team) return;
 
+    const freshDraftClass = structuredClone(initialData.draft2027);
     const initInbox = createInitialOnboardingInbox(team, initialData.cba, initialData.meta.startDate, initialData.meta.season);
     const initLog: ActivityLog = {
       id: `log-init-${Date.now()}`,
@@ -658,7 +693,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       playerStats: {},
       playoffs: null,
       offseason: null,
-      upcomingDraftClass: structuredClone(initialData.draft2027),
+      upcomingDraftClass: freshDraftClass,
       activeEvent: null,
       inbox: initInbox,
       selectedMessageId: initInbox[0]?.id ?? null,
@@ -666,6 +701,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       leagueTrades: [],
       userTradeBlockIds: [],
       counterOfferDraft: null,
+      scouting: createInitialScoutingState(freshDraftClass, 2027),
       currentAwards: null,
       seasonHistory: [],
       careerStats: {},
@@ -676,6 +712,121 @@ export const useGameStore = create<GameStore>((set, get) => ({
       profilePlayerId: null,
       activeBoxScore: null,
       toast: { message: `${team.name} 2026-27 프리시즌 시작! 소식함을 확인하세요.`, tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  assignScout: async (scoutId, prospectId) => {
+    const state = get();
+    if (!state.scouting) return;
+    const prospect = state.upcomingDraftClass.find((p) => p.id === prospectId);
+    if (!prospect) return;
+
+    const res = assignScoutToProspect(state.scouting, scoutId, prospect, state.currentDate);
+    if (res.error) {
+      set({ toast: { message: res.error, tone: 'error' } });
+      return;
+    }
+
+    const scoutName = res.scouting.staff.find((s) => s.id === scoutId)?.name ?? '스카우트';
+    const log: ActivityLog = {
+      id: `log-assign-scout-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: `[스카우트 파견] ${scoutName} → ${prospect.name} 현장 관찰 착수 (${res.days}일 소요 예정)`,
+    };
+
+    set({
+      scouting: res.scouting,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: `${scoutName} 스카우트를 ${prospect.name} 현장 관찰에 파견했습니다! (${res.days}일 후 소식함 보고)`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  cancelScout: async (scoutId) => {
+    const state = get();
+    if (!state.scouting) return;
+    const scout = state.scouting.staff.find((s) => s.id === scoutId);
+    if (!scout || !scout.assignedProspectId) return;
+    const nextScouting = cancelScoutAssignment(state.scouting, scoutId);
+    set({
+      scouting: nextScouting,
+      toast: { message: `${scout.name} 스카우트의 파견을 취소하고 복귀시켰습니다.`, tone: 'info' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  inviteToPrivateWorkout: async (prospectId) => {
+    const state = get();
+    if (!state.scouting || !state.userTeamId) return;
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    const prospect = state.upcomingDraftClass.find((p) => p.id === prospectId);
+    if (!userTeam || !prospect) return;
+
+    const res = inviteProspectToPrivateWorkout({
+      scouting: state.scouting,
+      prospect,
+      userTeam,
+      allTeams: state.teams,
+      currentDate: state.currentDate,
+      offseason: state.offseason,
+    });
+
+    if (res.status === 'error') {
+      set({ toast: { message: res.message, tone: 'error' } });
+      return;
+    }
+
+    const log: ActivityLog = {
+      id: `log-workout-${prospectId}-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message:
+        res.status === 'declined'
+          ? `[워크아웃 거절] ${prospect.name} 측이 비공개 워크아웃 초청을 사양했습니다.`
+          : `[비공개 워크아웃] ${prospect.name} 구단 훈련장 평가 완료`,
+    };
+
+    set({
+      scouting: res.scouting,
+      inbox: res.inboxMessage ? [res.inboxMessage, ...state.inbox].slice(0, 80) : state.inbox,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: res.message,
+        tone: res.status === 'completed' ? 'success' : 'info',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  toggleBigBoardProspect: async (prospectId) => {
+    const state = get();
+    if (!state.scouting) return;
+    const exists = state.scouting.bigBoardIds.includes(prospectId);
+    const nextIds = exists
+      ? state.scouting.bigBoardIds.filter((id) => id !== prospectId)
+      : [...state.scouting.bigBoardIds, prospectId];
+    set({
+      scouting: { ...state.scouting, bigBoardIds: nextIds },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  moveBigBoardProspect: async (prospectId, direction) => {
+    const state = get();
+    if (!state.scouting) return;
+    const ids = [...state.scouting.bigBoardIds];
+    const idx = ids.indexOf(prospectId);
+    if (idx < 0) return;
+    const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (targetIdx < 0 || targetIdx >= ids.length) return;
+    [ids[idx], ids[targetIdx]] = [ids[targetIdx], ids[idx]];
+    set({
+      scouting: { ...state.scouting, bigBoardIds: ids },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
@@ -1336,18 +1487,24 @@ export const useGameStore = create<GameStore>((set, get) => ({
       playoffs: sim.playoffs,
       inbox: sim.inbox,
       leagueTrades: sim.leagueTrades,
+      scouting: sim.scouting,
       currentAwards: sim.currentAwards,
       logs: sim.logs,
       toast: {
         message:
           sim.incomingOfferCount > 0
             ? `${targetDate} (+${days}일 · 📩 AI 단장 트레이드 오퍼 ${sim.incomingOfferCount}건 도착! 소식함 확인)`
-            : sim.aiTradeCount > 0
-              ? `${targetDate} (+${days}일 · 🔥 리그 AI 트레이드 ${sim.aiTradeCount}건 발생! 소식함 확인)`
-              : sim.newInboxCount > 0
-                ? `${targetDate} (+${days}일 · 새 소식 ${sim.newInboxCount}통 도착!)`
-                : `${targetDate} (+${days}일 · 내 팀 ${sim.gamesSimulated}경기 진행)`,
-        tone: sim.incomingOfferCount > 0 || sim.aiTradeCount > 0 ? 'success' : 'info',
+            : sim.scoutingCompletedCount > 0
+              ? `${targetDate} (+${days}일 · 📋 스카우팅 리포트 ${sim.scoutingCompletedCount}건 도착! 소식함 확인)`
+              : sim.aiTradeCount > 0
+                ? `${targetDate} (+${days}일 · 🔥 리그 AI 트레이드 ${sim.aiTradeCount}건 발생! 소식함 확인)`
+                : sim.newInboxCount > 0
+                  ? `${targetDate} (+${days}일 · 새 소식 ${sim.newInboxCount}통 도착!)`
+                  : `${targetDate} (+${days}일 · 내 팀 ${sim.gamesSimulated}경기 진행)`,
+        tone:
+          sim.incomingOfferCount > 0 || sim.scoutingCompletedCount > 0 || sim.aiTradeCount > 0
+            ? 'success'
+            : 'info',
       },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
@@ -1374,12 +1531,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
       playoffs: sim.playoffs,
       inbox: sim.inbox,
       leagueTrades: sim.leagueTrades,
+      scouting: sim.scouting,
       currentAwards: sim.currentAwards,
       logs: sim.logs,
       activeBoxScore: sim.latestUserGame,
       toast: {
         message: sim.latestUserGame
-          ? `경기 종료: ${sim.latestUserGame.awayTeamId} ${sim.latestUserGame.awayScore} - ${sim.latestUserGame.homeScore} ${sim.latestUserGame.homeTeamId}${sim.aiTradeCount > 0 ? ` · 리그 트레이드 ${sim.aiTradeCount}건` : ''}`
+          ? `경기 종료: ${sim.latestUserGame.awayTeamId} ${sim.latestUserGame.awayScore} - ${sim.latestUserGame.homeScore} ${sim.latestUserGame.homeTeamId}${sim.scoutingCompletedCount > 0 ? ` · 스카우팅 ${sim.scoutingCompletedCount}건 완료` : ''}${sim.aiTradeCount > 0 ? ` · 리그 트레이드 ${sim.aiTradeCount}건` : ''}`
           : `${nextGame.date} 시뮬레이션 완료`,
         tone: 'success',
       },
@@ -1402,6 +1560,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       playoffs: sim.playoffs,
       inbox: sim.inbox,
       leagueTrades: sim.leagueTrades,
+      scouting: sim.scouting,
       currentAwards: sim.currentAwards,
       logs: sim.logs,
       activeTab: 'standings',
@@ -1421,6 +1580,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!state.playoffs) return;
     const nextDate = addDaysIso(state.currentDate, 10);
     const nextPo = advancePlayoffRound(state.playoffs, state.teams, nextDate);
+
+    // Advance scouting & trigger May Chicago Draft Combine during playoffs
+    const scoutAdv = advanceScoutingByDate(
+      state.scouting,
+      state.upcomingDraftClass,
+      nextDate,
+      nextPo.stage
+    );
 
     const stageLabels: Record<PlayoffState['stage'], string> = {
       playin_1: '플레이인 1차전',
@@ -1494,13 +1661,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
       );
     }
 
-    const extraInbox: InboxMessage[] =
-      nextPo.stage === 'complete' && champTeam
+    const extraInbox: InboxMessage[] = [
+      ...scoutAdv.inboxMessages,
+      ...(nextPo.stage === 'complete' && champTeam
         ? [
             {
               id: `msg-champ-${nextDate}`,
               date: nextDate,
-              category: 'media',
+              category: 'media' as const,
               senderName: 'NBA 리그 사무국',
               senderRole: 'Commissioner Office',
               subject: `[파이널 결산] ${champTeam.name}, ${state.season} NBA 챔피언 등극!`,
@@ -1508,28 +1676,36 @@ export const useGameStore = create<GameStore>((set, get) => ({
                 `${champTeam.name}가 ${state.season} NBA 파이널 정상에 올랐습니다!\n` +
                 `• Finals MVP: ${nextPo.finalsMvp?.name ?? '-'}\n` +
                 `• 정규시즌 MVP: ${finalAwards?.mvp ? `${finalAwards.mvp.name} (${finalAwards.mvp.teamId})` : '-'}\n\n` +
-                `시즌 기록이 [어워드 & 명예의 전당] 아카이브에 영구 등재되었습니다. 이제 [드래프트 & 오프시즌] 탭에서 로터리 추첨과 신인 드래프트를 진행하세요.`,
+                `시즌 기록이 [어워드 & 명예의 전당] 아카이브에 영구 등재되었습니다. 이제 [드래프트 & 오프시즌] 탭에서 로터리 추첨, 비공개 워크아웃, 신인 드래프트를 진행하세요.`,
               read: false,
               requiresAction: false,
-              quickLinkTab: 'archive',
-              quickLinkLabel: '시즌 아카이브 보기',
+              quickLinkTab: 'draft',
+              quickLinkLabel: '드래프트 & 스카우팅 이동',
             },
           ]
-        : [];
+        : []),
+    ];
 
     set({
       currentDate: nextDate,
       gamePhase: nextPo.stage === 'complete' ? '오프시즌' : '플레이오프',
       playoffs: nextPo,
+      scouting: scoutAdv.scouting,
       currentAwards: finalAwards,
       seasonHistory: nextHistory,
       careerStats: nextCareer,
       inbox: [...extraInbox, ...state.inbox].slice(0, 80),
       logs: [
-        { id: `log-po-${Date.now()}`, date: nextDate, type: 'system', message: logMsg },
+        ...scoutAdv.logs,
+        { id: `log-po-${Date.now()}`, date: nextDate, type: 'system' as const, message: logMsg },
         ...state.logs,
-      ],
-      toast: { message: logMsg, tone: 'success' },
+      ].slice(0, 200),
+      toast: {
+        message: scoutAdv.combineJustUnlocked
+          ? `${logMsg} · 📏 시카고 드래프트 컴바인 측정치 공개!`
+          : logMsg,
+        tone: 'success',
+      },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
@@ -1688,6 +1864,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       activeEvent: null,
       userTradeBlockIds: [],
       counterOfferDraft: null,
+      scouting: createInitialScoutingState(nextDraftClass, nextStartYear + 1),
       currentAwards: null,
       careerStats: hofRes.careerStats,
       hallOfFame: nextHallOfFame,
@@ -1766,6 +1943,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
         leagueTrades: snap.state.leagueTrades ?? [],
         userTradeBlockIds: snap.state.userTradeBlockIds ?? [],
         counterOfferDraft: null,
+        scouting:
+          snap.state.scouting ?? createInitialScoutingState(get().upcomingDraftClass, yr + 1),
         currentAwards: snap.state.currentAwards ?? null,
         seasonHistory: snap.state.seasonHistory ?? [],
         careerStats: snap.state.careerStats ?? {},

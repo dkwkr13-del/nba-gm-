@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
-import { Activity, Award, Calendar, Crown, DollarSign, Shield, Trophy, X } from 'lucide-react';
+import { Activity, Award, Calendar, Crown, DollarSign, Shield, TrendingUp, Trophy, X } from 'lucide-react';
 import { computeHofScore } from '../engine/awardsEngine';
+import { getYoungPlayerCeilingView } from '../engine/scoutingEngine';
 import { useGameStore } from '../store/gameStore';
 import type { Player, PlayerCareerStats, PlayerRatings, Team } from '../types/game';
 import { formatMillions, formatMoney, getOvrTier } from '../utils/format';
@@ -245,6 +246,7 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
 
   const contractRows = activePlayer ? buildContractTimeline(activePlayer, seasonStartYear) : [];
   const capPct = activePlayer && !activePlayer.isTwoWay ? (activePlayer.salary / cba.salaryCap) * 100 : 0;
+  const ceilingView = activePlayer ? getYoungPlayerCeilingView(activePlayer, seasonStartYear) : null;
 
   // Build trophy badges list
   const trophyBadges: { label: string; tone: string }[] = [];
@@ -458,6 +460,93 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
                 <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 'auto' }}>
                   2026-27 샐러리캡 기준 {formatMillions(cba.salaryCap)} · 연 5% 추정 인상 기준 표시
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* Multi-Year Rookie & Young Player Ceiling Progression (Qualitative Only — No Raw POT) */}
+          {ceilingView && (
+            <div
+              style={{
+                background: 'linear-gradient(155deg, rgba(253, 185, 39, 0.08), rgba(15, 23, 42, 0.85))',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid rgba(253, 185, 39, 0.3)',
+                padding: 14,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700, color: '#fde68a' }}>
+                  <TrendingUp size={15} color="#fdb927" />
+                  유망주 다년차 실링(천장) 성장 리포트
+                </span>
+                <span className="badge badge-amber">{ceilingView.confidenceStage}</span>
+              </div>
+
+              <div className="ceiling-stepper">
+                {[
+                  { step: 1, title: '1단계 · 1년차 초기 윤곽', desc: '데뷔 시즌 실전 적응기' },
+                  { step: 2, title: '2단계 · 2년차 성장 곡선', desc: '강점·성장 폭 확인 단계' },
+                  { step: 3, title: '3단계 · 3년차+ 실링 확정', desc: '최종 NBA 천장 윤곽 확립' },
+                ].map((s) => {
+                  const statusClass =
+                    ceilingView.stageStep > s.step
+                      ? 'done'
+                      : ceilingView.stageStep === s.step
+                        ? 'current'
+                        : '';
+                  return (
+                    <div key={s.step} className={`ceiling-step ${statusClass}`}>
+                      <span
+                        className="font-mono"
+                        style={{
+                          width: 20,
+                          height: 20,
+                          borderRadius: '50%',
+                          background:
+                            ceilingView.stageStep >= s.step
+                              ? 'rgba(253, 185, 39, 0.25)'
+                              : 'rgba(148, 163, 184, 0.14)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: 11,
+                          fontWeight: 800,
+                          flexShrink: 0,
+                        }}
+                      >
+                        {s.step}
+                      </span>
+                      <div>
+                        <div style={{ fontSize: 11.5 }}>{s.title}</div>
+                        <div style={{ fontSize: 10.5, opacity: 0.78 }}>{s.desc}</div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                <div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>현재 스카우팅 실링 추정치 (숫자 비공개)</div>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: '#fdb927', marginTop: 2 }}>
+                    {ceilingView.currentEstimate}
+                  </div>
+                </div>
+                {ceilingView.initialEstimate && ceilingView.initialEstimate !== ceilingView.currentEstimate && (
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>드래프트 당일 초기 추정</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                      {ceilingView.initialEstimate}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                {ceilingView.trajectoryNote}
               </div>
             </div>
           )}

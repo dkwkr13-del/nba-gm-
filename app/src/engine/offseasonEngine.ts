@@ -1,5 +1,6 @@
 import type { CBAConfig, DraftProspect, FreeAgent, OffseasonState, Player, Team } from '../types/game';
 import { computeTeamOvr } from '../utils/format';
+import { advanceRookieCeilingForNewSeason, buildInitialRookieCeiling } from './scoutingEngine';
 
 // 2026-27 rookie scale 1st round salaries (120% scale, picks 1..30)
 const ROOKIE_SCALE_1R = [
@@ -75,6 +76,7 @@ export function prospectToPlayer(prospect: DraftProspect, teamAbbr: string, pick
     ovr: prospect.ovr,
     ratings: prospect.ratings,
     injury: null,
+    rookieMeta: buildInitialRookieCeiling(prospect, draftYear, pickNumber),
   };
 }
 
@@ -110,7 +112,12 @@ export function generateFutureDraftClass(draftYear: number): DraftProspect[] {
       origin: i % 4 === 0 ? 'Europe / Overseas' : 'NCAA Division I',
       archetype: i <= 5 ? 'Franchise Upside' : i <= 14 ? 'Lottery Starter' : 'Two-Way Role Prospect',
       potentialLabel: pot >= 90 ? 'Ceiling A+ / Floor B-' : pot >= 84 ? 'Ceiling A / Floor C+' : 'Ceiling B+ / Floor C',
-      summary: `${draftYear} 드래프트 클래스 자동 생성 유망주 (잠재력 ${pot})`,
+      summary:
+        i <= 5
+          ? '폭발적 재능으로 최상위 지명이 점쳐지는 특급 유망주'
+          : i <= 14
+            ? '즉시 전력감과 성장성을 겸비한 로터리 유력 후보'
+            : '팀 전술에 활력을 불어넣을 1·2라운드 잠재력 유망주',
       ovr,
       potential: pot,
       ratings: {
@@ -175,9 +182,13 @@ export function rolloverToNextSeason(
         continue;
       }
 
-      // §55-A Growth / Decline
+      // §55-A Growth / Decline (drafted rookies naturally gravitate toward their hidden trueCeiling over 1~3 seasons)
       let delta = 0;
-      if (nextAge <= 22) delta = Math.floor(Math.random() * 4) + 1; // +1..+4
+      if (p.rookieMeta && p.rookieMeta.yearsPro < 4 && p.ovr < p.rookieMeta.trueCeiling) {
+        const gap = p.rookieMeta.trueCeiling - p.ovr;
+        const baseStep = Math.max(1, Math.min(5, Math.round(gap * 0.34)));
+        delta = Math.max(0, baseStep + Math.floor(Math.random() * 3) - 1);
+      } else if (nextAge <= 22) delta = Math.floor(Math.random() * 4) + 1; // +1..+4
       else if (nextAge <= 25) delta = Math.floor(Math.random() * 3) + 1; // +1..+3
       else if (nextAge <= 29) delta = Math.floor(Math.random() * 3) - 1; // -1..+1
       else if (nextAge <= 31) delta = -Math.floor(Math.random() * 2) - 1; // -1..-2
@@ -186,6 +197,7 @@ export function rolloverToNextSeason(
 
       const nextOvr = Math.max(65, Math.min(98, p.ovr + delta));
       const bump = (v: number) => Math.max(50, Math.min(99, v + delta));
+      const nextRookieMeta = advanceRookieCeilingForNewSeason(p, nextOvr, delta);
 
       if (p.isExpiring && !p.isTwoWay) {
         nextFAs.push({
@@ -216,6 +228,7 @@ export function rolloverToNextSeason(
         ovr: nextOvr,
         salary: p.isTwoWay ? newCba.twoWaySalary : Math.round(p.salary * 1.05),
         injury: null, // Fresh health for new season
+        rookieMeta: nextRookieMeta,
         ratings: {
           off: bump(p.ratings.off),
           def: bump(p.ratings.def),
