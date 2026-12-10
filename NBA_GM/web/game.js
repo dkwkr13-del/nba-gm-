@@ -31,7 +31,7 @@ function resolveEffect(m, key, auto) {
   else if (m.type === 'rfa_match' && typeof rfaMatchByMsg === 'function') rfaMatchByMsg(m, key);
   else if (m.type === 'rk_opt' && typeof rkOptByMsg === 'function') rkOptByMsg(m, key);
   else if (m.type === 'guar_disp' && typeof ng2ByMsg === 'function') ng2ByMsg(m, key);
-  else if (m.type === 'interview') { if (d.kind === 'draft' && key !== 'do') M.media = clampN(M.media - 1, 0, 100); if (d.kind === 'contra' && key !== 'do') { M.media = clampN(M.media - 3, 0, 100); const s = (G.pubSay || []).find(x => x.id === d.sid); if (s) s.ans = '답변 회피'; say('[언론] 단장, 발언 번복 질문에 답변 회피', 'news'); } /* 참여한 인터뷰는 모달에서 이미 반영 */ }
+  else if (m.type === 'interview') { if (d.kind === 'draft' && key !== 'do') M.media = clampN(M.media - 1, 0, 100); if (d.kind === 'contra' && key !== 'do') { M.media = clampN(M.media - 3, 0, 100); const s = (G.pubSay || []).find(x => x.id === d.sid); if (s) { s.ans = '답변 회피'; if (s.rep && typeof rmRelAdd === 'function') rmRelAdd(s.rep, -4, '기자회견 불응'); } say('[언론] 단장, 발언 번복 질문에 답변 회피', 'news'); } /* 참여한 인터뷰는 모달에서 이미 반영 */ }
   else if (m.type === 'tw_exp' && typeof twExpDecide === 'function') twExpDecide(m, key);
   else if (m.type === 'camp_inj' && typeof campInjDecide === 'function') campInjDecide(m, key);
   else if (m.type === 'stf_ret' && typeof stfRetDecide === 'function') stfRetDecide(m, key);

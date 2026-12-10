@@ -114,7 +114,7 @@ function rumorAsk(id) {
   const r = ensureRumor().find(z => z.id === +id); if (!r || !r.rep) return { ok: false, msg: '확인할 기자가 없는 정보입니다.' }; if (r.asked) return { ok: false, msg: '이미 확인을 요청했습니다.' };
   const rep = rmRep(r.rep), rel = rmRel(r.rep); let a;
   if (rep.tier === 'D') a = '익명 계정이라 연락이 닿지 않습니다.';
-  else if (rel < 40) a = `${rep.name}: "요즘 구단과 사이가 좋지 않아서요. 취재원 이야기는 못 드립니다."`;
+  else if (rel < 40) { const lg = (G.mrelLog || []).filter(z => z.rep === rep.id && !z.up).pop(); a = lg && /번복|불응/.test(lg.why) ? `${rep.name}: "지난번 일(${lg.why})이 아직 풀리지 않았습니다. 취재원 이야기는 못 드립니다."` : `${rep.name}: "요즘 구단과 사이가 좋지 않아서요. 취재원 이야기는 못 드립니다."`; }
   else if (r.hid.srcN >= 2) a = `${rep.name}: "두 군데서 따로 확인했습니다. 구체적인 대화가 있었던 건 맞습니다."${rel >= 62 && r.kind === 'trade' && r.hid.b2 != null ? ' 다른 구단 한 곳도 움직이고 있다는 이야기는 들었습니다.' : ''}`;
   else a = `${rep.name}: "한 군데서 들은 이야기입니다. 솔직히 장담은 못 합니다."`;
   if (rep.tier !== 'D' && rel >= 40) { G.mrel = G.mrel || {}; G.mrel[rep.id] = clamp((G.mrel[rep.id] || 0) + 1, -30, 12); }
@@ -136,7 +136,7 @@ function rumorPage() {
   return `<div class="grid g2 gtop"><div class="card" style="grid-column:1/-1"><h3>소문·보도 원장 <span class="r small muted">공식 거래 기록과 별개 · 확인·정정 이력은 지우지 않음</span></h3>
     <div class="small muted mb-8">구분: <b>공식 발표</b>(거래 기록) · <b>기자 취재</b> · <b>업계 소문</b> · <b>에이전트 주장</b>. 보도는 기자가 실제로 들은 만큼만 맞습니다. 행선지가 틀리거나 진행 단계가 부풀려질 수 있습니다.</div>
     ${L.length ? `<table><tr><th>날짜</th><th>상태</th><th>출처</th><th>내용 · 이후 경과</th><th></th></tr>${L.slice(0, 60).map(row).join('')}</table>` : '<div class="scrow empty">아직 소문이 없습니다. 시즌이 진행되면 트레이드 시장 소식이 들려옵니다.</div>'}</div>
-    ${rmQueueCard()}${pubSayCard()}<div class="card"><h3>기자 적중 기록 <span class="r small muted">거래 진행을 보도한 건 중 공식 확인</span></h3><table><tr><th>기자</th><th>매체</th><th class="r">적중/판정</th><th class="r">진행 중</th><th class="r">관계</th><th></th></tr>${reps}</table>
+    ${rmQueueCard()}${pubSayCard()}${rmLogCard()}<div class="card"><h3>기자 적중 기록 <span class="r small muted">거래 진행을 보도한 건 중 공식 확인</span></h3><table><tr><th>기자</th><th>매체</th><th class="r">적중/판정</th><th class="r">진행 중</th><th class="r">관계</th><th></th></tr>${reps}</table>
     <div class="small muted mt-8">적중 기록은 지금까지 공개된 결과만으로 셉니다. 기자의 실제 정보력은 알 수 없습니다. 관계가 좋은 기자는 보도 전에 귀띔을 주기도 하지만, 귀띔도 틀릴 수 있습니다. 관계는 구단 미디어 평판과 개별 면담으로 쌓이고, 관리하지 않으면 식습니다.</div></div></div>`;
 }
 // 선수 카드용: 이 선수에 대한 소문
@@ -218,7 +218,7 @@ function psOurSide(e) { const u = G.user; if (e.with != null) return { out: e.gi
 function pubSayCheck() {
   const L = G.tradeLog || []; for (const s of G.pubSay || []) { if (s.st !== 'open') continue;
     if (s.y !== G.year) { s.st = s.kind === 'keep' ? 'kept' : 'lapsed'; continue; }
-    if (s.kind === 'keep' && G.flags.deadlinePassed) { const X = findPlayer(s.pid); if (X && X.team === G.user) { s.st = 'kept'; say(`[언론] 단장, "${X.name} 트레이드 없다" 발언 지켰다 — 마감까지 잔류`, 'news'); } continue; }
+    if (s.kind === 'keep' && G.flags.deadlinePassed) { const X = findPlayer(s.pid); if (X && X.team === G.user) { s.st = 'kept'; rmRelAll(1, '공개 발언을 지킴'); say(`[언론] 단장, "${X.name} 트레이드 없다" 발언 지켰다 — 마감까지 잔류`, 'news'); } continue; }
     for (let i = s.tl0; i < L.length; i++) { const o = psOurSide(L[i]); if (!o) continue; const outP = o.out.map(rmByName).filter(Boolean), inP = o.inn.map(rmByName).filter(Boolean); let hit = null;
       if (s.kind === 'keep') { const X = findPlayer(s.pid); if (X && o.out.includes(X.name)) hit = { X, dst: o.t }; }
       else if (s.kind === 'contend') { const X = outP.find(p => p.est >= 76); if (X && !inP.some(p => p.est >= 74)) hit = { X, dst: o.t, inn: o.inn.join(', ') }; }
@@ -226,7 +226,7 @@ function pubSayCheck() {
       if (hit) { s.st = 'broken'; s.br = { d: dateStr(), day: rmDay(), pid: hit.X.id, name: hit.X.name, t: hit.dst, inn: hit.inn || '', tl: i }; psAsk(s); break; } } }
 }
 function psAsk(s) {
-  const rep = RM_REP[Math.floor(hrand('psrep', s.id) * 4)], n = s.ph === 'reg' && G.phase === 'reg' ? Math.max(0, rmDay() - s.day) : null; s.rep = rep.id;
+  const rep = RM_REP[Math.floor(hrand('psrep', s.id) * 4)], n = s.ph === 'reg' && G.phase === 'reg' ? Math.max(0, rmDay() - s.day) : null; s.rep = rep.id; rmRelAdd(rep.id, -3, '공개 발언 번복');
   say(`[언론] ${rep.outlet}: 단장 공개 발언(${s.d}, ${PS_TXT[s.kind]}) ${n != null ? n + '일 만에 ' : ''}뒤집혔다 — ${s.br.name} ${s.kind === 'rebuild' ? '영입' : '이적'}`, 'news');
   addMsg({ from: '홍보팀', type: 'interview', crit: true, title: `[기자회견 요청] ${rep.outlet} — 발언 번복 질문`, body: `${rep.name}(${rep.outlet})이(가) ${s.d}의 공개 발언과 이번 ${s.kind === 'rebuild' ? '영입' : '트레이드'}(${s.br.name})가 어긋난다며 해명을 요구합니다. 응하지 않으면 '답변 회피'로 기사가 나갑니다.`,
     opts: [{ k: 'do', l: '기자회견에 응한다' }, { k: 'no', l: '응하지 않는다' }], def: 'no', data: { kind: 'contra', sid: s.id } });
@@ -252,7 +252,7 @@ function interviewExtra(e) {
   if (e.pm) for (const p of G.teams[G.user] || []) p.mood = clamp((p.mood || 60) + e.pm, 0, 100);
   if (e.gmT && G.people) { const k = Object.keys(G.people).find(id => id === 'GM' + e.gmT.t); if (k) { G.people[k].trust += e.gmT.d; remember(k, 'press_blame', '기자회견에서 우리 구단 탓을 들음'); } }
   if (e.say) pubSayAdd({ kind: e.say, txt: e.sayTxt || '' });
-  if (e.ps) { const s = (G.pubSay || []).find(x => x.id === e.ps); if (s) s.ans = e.lab; }
+  if (e.ps) { const s = (G.pubSay || []).find(x => x.id === e.ps); if (s) { s.ans = e.lab; if (s.rep && RM_ANS_REL[e.lab]) rmRelAdd(s.rep, RM_ANS_REL[e.lab], '기자회견 답변: ' + e.lab); } }
 }
 function pubSayCard() { const L = (G.pubSay || []).slice(-8).reverse(); if (!L.length) return '';
   return `<div class="card"><h3>단장 공개 발언 <span class="r small muted">기자들이 기억합니다</span></h3><table>${L.map(s => `<tr><td class="dim small">${s.d.slice(2)}</td><td class="small" style="white-space:normal">${PS_TXT[s.kind]}${s.txt ? ` — ${esc(s.txt)}` : ''}${s.br ? `<div class="warn">↳ ${s.br.d.slice(2)} ${esc(s.br.name)} ${s.kind === 'rebuild' ? '영입' : '이적'}${s.ans ? ` · 해명: ${esc(s.ans)}` : ''}</div>` : ''}</td><td><span class="tag ${s.st === 'kept' ? 'good' : s.st === 'broken' ? 'warn' : s.st === 'open' ? 'gold' : 'muted'}">${PS_ST[s.st]}</span></td></tr>`).join('')}</table></div>`; }
@@ -274,6 +274,16 @@ function rmRel(repId) {
   const base = G.metrics && G.metrics.media != null ? G.metrics.media : 50, off = (G.mrel && G.mrel[repId]) || 0;
   return clamp(base + off + (RM_TIER_SH[rep.tier] || 0), 0, 100);
 }
+function rmRelAdd(repId, d, why) {   /* 관계 가감 + 공개 이력(말로만) */
+  const rp = rmRep(repId); if (!rp || rp.tier === 'D') return; G.mrel = G.mrel || {}; const b = rmRelLabel(rmRel(repId));
+  G.mrel[repId] = clamp((G.mrel[repId] || 0) + d, -30, 12); const a = rmRelLabel(rmRel(repId));
+  G.mrelLog = G.mrelLog || []; G.mrelLog.push({ d: dateStr(), rep: repId, up: d > 0, why, from: b, to: a }); if (G.mrelLog.length > 30) G.mrelLog.shift();
+}
+function rmRelAll(d, why) {   /* 모든 기자에게 같은 평판 변화(이력은 한 줄) */
+  G.mrel = G.mrel || {}; for (const rp of RM_REP) if (rp.tier !== 'D') G.mrel[rp.id] = clamp((G.mrel[rp.id] || 0) + d, -30, 12);
+  G.mrelLog = G.mrelLog || []; G.mrelLog.push({ d: dateStr(), rep: null, up: d > 0, why, from: '', to: '' }); if (G.mrelLog.length > 30) G.mrelLog.shift();
+}
+const RM_ANS_REL = { '사과': 2, '방향 전환 인정': 2, '팬에게 사과': 1, '멘토 영입 설명': 1, '상황 변화': 0, '경쟁 전환': 0, '부인': -2, '상대 탓': -2, '노코멘트': -3 };
 const rmRelLabel = v => v == null ? '해당 없음' : v >= 62 ? '우호적' : v >= 40 ? '보통' : '냉담';
 function rmQTick() {
   if (!G.rmQ) G.rmQ = []; const clk = G.clock || 0;
@@ -301,7 +311,7 @@ function rumorHold(qid) {
   const q = (G.rmQ || []).find(z => z.id === +qid); if (!q || q.k !== 'leak' || !q.tip) return { ok: false, msg: '보류를 요청할 수 있는 보도가 아닙니다.' };
   if (q.held) return { ok: false, msg: '이미 한 번 요청했습니다.' };
   const rep = rmRep(q.o.rep), rel = rmRel(q.o.rep) || 0, p = clamp((rel - 50) / 50, .1, .8) * (rep.tier === 'S' ? .7 : 1);
-  G.mrel = G.mrel || {}; const add = d => { G.mrel[rep.id] = clamp((G.mrel[rep.id] || 0) + d, -30, 12); };
+  G.mrel = G.mrel || {}; const add = d => rmRelAdd(rep.id, d, d < -1 ? '보도 보류를 받아줌(빚)' : '보도 보류 거절당함');
   if (hrand('rmhold', q.id, q.o.rep) < p) { q.held = 1; q.pub += 3; add(-3); return { ok: true, msg: `${rep.name}: "알겠습니다. 사흘은 기다리죠. 다음엔 제가 부탁할 차례입니다."` }; }
   q.held = 2; add(-1); return { ok: false, msg: `${rep.name}: "이건 못 미룹니다. 편집국에서 이미 잡은 기사예요."` };
 }
@@ -310,11 +320,15 @@ function rumorBrief(repId) {
   const rep = rmRep(repId); if (!rep || rep.tier === 'D') return { ok: false, msg: '면담할 수 없는 계정입니다.' };
   G.mbrief = G.mbrief || {}; const clk = G.clock || 0, last = G.mbrief[repId];
   if (last != null && clk - last < 30) return { ok: false, msg: `${rep.name}과(와)는 최근에 만났습니다. ${30 - (clk - last)}일 뒤에 다시 만날 수 있습니다.` };
-  G.mbrief[repId] = clk; G.mrel = G.mrel || {}; const before = rmRelLabel(rmRel(repId));
-  G.mrel[repId] = clamp((G.mrel[repId] || 0) + 5, -30, 12); const after = rmRelLabel(rmRel(repId));
+  G.mbrief[repId] = clk; const before = rmRelLabel(rmRel(repId));
+  rmRelAdd(repId, 5, '비공개 면담'); const after = rmRelLabel(rmRel(repId));
   return { ok: true, msg: `${rep.name}과(와) 비공개로 만났습니다. ${after !== before ? `관계가 '${after}'(으)로 바뀌었습니다.` : '서로 얼굴을 익혔습니다.'}` };
 }
 /* 화면: 보도 예정 귀띔 카드(보류 요청) · 기자 관계 열 */
+function rmLogCard() {
+  const L = (G.mrelLog || []).slice(-8).reverse(); if (!L.length) return '';
+  return `<div class="card"><h3>관계 변화 이력 <span class="r small muted">말과 행동이 쌓은 평판</span></h3>${L.map(z => `<div class="small"><span class="tag ${z.up ? 'good' : 'warn'}">${z.up ? '좋아짐' : '나빠짐'}</span> ${z.d.slice(2)} · ${z.rep ? rmRep(z.rep).name : '기자 전체'} — ${esc(z.why)}${z.from && z.from !== z.to ? ` <span class="dim">(${z.from} → ${z.to})</span>` : ''}</div>`).join('')}</div>`;
+}
 function rmQueueCard() {
   const L = (G.rmQ || []).filter(q => q.tip && q.k === 'leak'); if (!L.length) return '';
   return `<div class="card" style="grid-column:1/-1"><h3>보도 예정 <span class="r small muted">귀띔으로 먼저 알게 된 보도</span></h3>${L.map(q => { const X = findPlayer(q.o.pid), rep = rmRep(q.o.rep), left = Math.max(0, q.pub - (G.clock || 0));

@@ -62,6 +62,28 @@ const { chromium } = require('playwright'); const path = require('path');
     { reset(); G.easy = true; let mx = 0; for (let i = 0; i < 60 && G.phase === 'reg'; i++) { stepOne(); mx = Math.max(mx, (G.rmQ || []).length); } G.easy = false;
       const open = {}; let dup = 0; for (const r of G.rumors) if (r.st === 'open' && r.kind === 'trade') { open[r.pid] = (open[r.pid] || 0) + 1; if (open[r.pid] > 1) dup++; }
       ok('M10', mx <= 6 && dup === 0 && (G.rmQ || []).every(q => q.pub > G.clock), `60일 진행, 대기열 최대 ${mx}건, 진행 중 중복 보도 ${dup}건, 소문 ${G.rumors.length}건`); }
+    // N0~N5 공개 발언·기자회견 연동
+    const brk = () => { reset(); G.metrics.media = 50; const X = G.teams[u].slice().sort((a, c) => c.est - a.est)[2]; pubSayAdd({ kind: 'keep', pid: X.id, txt: `${X.name} 트레이드 없다` });
+      let tt = null; for (const t of [...Array(30).keys()].filter(t => t !== u)) { const q = G.teams[t].find(q => tradeLegal(u, [X.id], t, [q.id]).ok); if (q) { tt = [t, q]; break; } } if (!tt) return null;
+      stepOne(); execTradeAB(u, tt[0], [X.id], [tt[1].id], [], [], 'user'); rumorTick(); const im = G.inbox.find(m => m.type === 'interview' && m.data.kind === 'contra'); const s = G.pubSay[G.pubSay.length - 1];
+      return im && s && s.rep ? { im, s, rep: s.rep, X } : null; };
+    // N0 발언 번복 → 질문한 기자와의 관계가 나빠지고 이력에 남는다(다른 기자는 그대로)
+    { const w = brk(); if (!w) ok('N0', false, '시나리오 실패'); else { const oth = ['R1', 'R2', 'R3', 'R4'].find(x => x !== w.rep), off = (G.mrel || {})[w.rep] || 0, lg = (G.mrelLog || []).slice(-1)[0];
+      ok('N0', off === -3 && !((G.mrel || {})[oth]) && lg && !lg.up && lg.rep === w.rep && /번복/.test(lg.why), `${w.rep} 가감 ${off}, 이력 "${lg && lg.why}"`); } }
+    // N1 기자회견 불응 → 추가 악화, 응하되 사과 → 완화, 상대 탓 → 악화(답변마다 다름 — 고정 보상 아님)
+    { const res = {}; for (const k of ['no', 'do']) { const w = brk(); if (!w) continue; if (k === 'no') { resolve(w.im.id, 'no'); res.no = (G.mrel || {})[w.rep]; } else { const qs = interviewQs('contra', w.im); const base = (G.mrel || {})[w.rep]; const A = qs[0][1]; const ap = A.find(a => a[0] === '사과'), bl = A.find(a => a[0] === '상대 탓'); applyInterview([ap[2]]); res.ap = (G.mrel[w.rep] || 0) - base; applyInterview([bl[2]]); res.bl = (G.mrel[w.rep] || 0) - base - res.ap; } }
+      ok('N1', res.no === -7 && res.ap === 2 && res.bl === -2, `불응 → ${res.no}(−3−4), 사과 +${res.ap}, 상대 탓 ${res.bl}`); }
+    // N2 번복 뒤 관계가 냉담해지면 확인 요청 거절에 이유가 붙는다
+    { const w = brk(); G.metrics.media = 40; resolve(w.im.id, 'no'); const r = rmAdd({ kind: 'trade', src: 'press', rep: w.rep, pid: G.teams[0][0].id, s: 0, b: 1, str: '중', until: 99, txt: 'x', hid: { srcN: 2 } }), a = rumorAsk(r.id).msg;
+      ok('N2', rmRelLabel(rmRel(w.rep)) === '냉담' && /지난번 일\(.*(번복|불응)/.test(a), `"${a.slice(0, 50)}…"`); }
+    // N3 약속을 끝까지 지키면 모든 기자 평판이 조금 오른다
+    { reset(); const X = G.teams[u][3]; pubSayAdd({ kind: 'keep', pid: X.id, txt: 't' }); G.flags.deadlinePassed = true; pubSayCheck(); const lg = G.mrelLog.slice(-1)[0], all = ['R1', 'R2', 'R3', 'R4', 'R5'].every(x => G.mrel[x] === 1); G.flags.deadlinePassed = false;
+      ok('N3', all && !G.mrel.R6 && lg && lg.up && lg.rep === null && /지킴/.test(lg.why), `지킴 → 기자 5명 +1, 익명 제외, 이력 1줄`); }
+    // N4 화면: 관계 변화 이력 카드(말·방향만, 수치 없음), 저장 왕복, 난수열 불변
+    { const w = brk(); resolve(w.im.id, 'no'); UI.page = 'league'; UI.tab.league = 'rumor'; render(); const txt = document.querySelector('.main').innerText, r0 = RNG.s; rumorBrief('R2'); const pk = await packSave('t'), up = await unpackSave(pk.str);
+      ok('N4', /관계 변화 이력/.test(txt) && /나빠짐/.test(txt) && /기자회견 불응/.test(txt) && !/[−-]\d/.test(txt.split('관계 변화 이력')[1] || '') && JSON.stringify(up.G.mrelLog) === JSON.stringify(G.mrelLog) && RNG.s === r0, '이력 카드·저장 왕복·난수열 불변'); }
+    // N5 이력 상한 30, 면담·보류도 이력에 남는다
+    { reset(); for (let i = 0; i < 40; i++) rmRelAdd('R3', i % 2 ? 1 : -1, 'x' + i); rumorBrief('R2'); ok('N5', G.mrelLog.length === 30 && G.mrelLog.some(z => z.why === '비공개 면담'), `이력 ${G.mrelLog.length}건 상한`); }
     return out;
   });
   let fail = 0; for (const [id, pass, note] of R) { console.log(`${pass ? 'PASS' : 'FAIL'} ${id} — ${note}`); if (!pass) fail++; }
