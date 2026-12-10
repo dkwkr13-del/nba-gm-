@@ -57,7 +57,7 @@ const { chromium } = require('playwright'); const path = require('path');
         ok('R6', d.seq[done.slot] === done.from && !curs().some(k => k.own === me() && done.give.some(g => g.id === k.id)) && G.teams[me()].includes(done.p) && lgE.rt === me() && e && done.pat0 <= 2 && seqOk(),
           `${ABBR[done.from]}의 ${done.p.name}(${lgE.n}번) 권리 ← 우리 ${done.give.map(k => pickName(k, true)).join(' + ')} · 협상 인내 ${done.pat0}라운드, 기록 "${e && e.ga} ↔ ${e && e.gb}"`);
         // 이어서 AI 지명이 정상 진행되는지 (내준 순번은 상대가 지명)
-        runAll(); ok('R6b', d.log[done.slot].t === done.from && d.log.every((x, i) => x.t === d.seq[i]), `${done.slot + 1}번은 ${ABBR[d.log[done.slot].t]}가 지명`); } }
+        runAll(); ok('R6b', d.log[done.slot].t !== me() && d.log.every((x, i) => x.t === d.seq[i]),   /* 넘긴 순번은 상대가 다시 AI끼리 거래할 수 있다 → 우리 손을 떠났고 지명 기록이 원장(seq)과 일치하면 통과 */ `${done.slot + 1}번은 ${ABBR[d.log[done.slot].t]}가 지명 (넘긴 상대 ${ABBR[done.from]}, seq ${ABBR[d.seq[done.slot]]}, 불일치 ${d.log.map((x, i) => x.t === d.seq[i] ? "" : i + 1 + ":" + ABBR[x.t] + "/" + ABBR[d.seq[i]]).filter(Boolean).join(",")}, 넘긴 순번 ${done.give.map(k => k.slot + 1).join("+")})`); } }
 
     // R7 AI→우리 권리 제안: 우리 지명 직후 전화 → 저장/불러오기 뒤 수락 → 선수는 산 팀, 순번은 우리
     // R8 다음 지명이 나오면 제안 만료 · 거절하면 사라짐
