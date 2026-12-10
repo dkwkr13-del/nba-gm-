@@ -29,7 +29,14 @@ function agentOf(p) {
   return q;
 }
 const memOf = (pid, kind) => (G.mem || []).filter(m => m.who === pid && (!kind || m.kind === kind));
-function remember(who, kind, text, weight = 1) { ensureTalk(); G.mem.push({ id: G.mem.length + 1, who, kind, text, weight, d: dateStr(), y: G.year }); if (G.mem.length > 600) G.mem.shift(); }
+/* 기억 상한(N15): 무제한으로 기억하지 않는다. 넘치면 '중요도 − 경과 연수×0.25'가 가장 낮은 기억부터 잊는다(같으면 오래된 것).
+   약속 이행/불이행·체결·연장 같은 중요한 일은 사소한 만료·무산보다 오래 남지만, 여러 해가 지나면 결국 흐려진다. */
+const MEM_MAX = 600, MEM_W = { promise_broken: 3, promise_kept: 3, trade_done: 3, extended: 3, traded: 3, bluff: 3, contract: 2.5, os_signed: 2.5, buyout: 2.5, trade_renege: 2.5, budget_ok: 2,
+  ext_walked: 2, meeting_walked: 2, trade_walked: 2, trade_lowball: 2, trade_final_no: 2, buyout_walked: 2, os_declined: 2, trade_req: 2, coach: 1.5, staff: 1.5 };
+const memW = m => (m.weight || 1) * (MEM_W[m.kind] || 1) - Math.max(0, (G.year || 0) - (m.y || 0)) * .25;
+function remember(who, kind, text, weight = 1) { ensureTalk(); if (G.memId == null) G.memId = G.mem.reduce((a, m) => Math.max(a, m.id || 0), 0);
+  G.mem.push({ id: ++G.memId, who, kind, text, weight, d: dateStr(), y: G.year });
+  while (G.mem.length > MEM_MAX) { let k = 0, lo = Infinity; for (let i = 0; i < G.mem.length - 1; i++) { const w = memW(G.mem[i]); if (w < lo) { lo = w; k = i; } } G.mem.splice(k, 1); } }
 function relWords(q) {   // 숨은 관계를 수치 대신 말로 — 실제로 겪은 일만 근거로
   const ms = memOf(q.id); if (!ms.length) return '아직 깊이 이야기해 본 적이 없다';
   const last = ms[ms.length - 1]; return `최근: ${last.text} (${last.d})`;

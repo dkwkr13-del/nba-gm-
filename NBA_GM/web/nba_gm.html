@@ -1360,7 +1360,14 @@ function agentOf(p) {
   return q;
 }
 const memOf = (pid, kind) => (G.mem || []).filter(m => m.who === pid && (!kind || m.kind === kind));
-function remember(who, kind, text, weight = 1) { ensureTalk(); G.mem.push({ id: G.mem.length + 1, who, kind, text, weight, d: dateStr(), y: G.year }); if (G.mem.length > 600) G.mem.shift(); }
+/* 기억 상한(N15): 무제한으로 기억하지 않는다. 넘치면 '중요도 − 경과 연수×0.25'가 가장 낮은 기억부터 잊는다(같으면 오래된 것).
+   약속 이행/불이행·체결·연장 같은 중요한 일은 사소한 만료·무산보다 오래 남지만, 여러 해가 지나면 결국 흐려진다. */
+const MEM_MAX = 600, MEM_W = { promise_broken: 3, promise_kept: 3, trade_done: 3, extended: 3, traded: 3, bluff: 3, contract: 2.5, os_signed: 2.5, buyout: 2.5, trade_renege: 2.5, budget_ok: 2,
+  ext_walked: 2, meeting_walked: 2, trade_walked: 2, trade_lowball: 2, trade_final_no: 2, buyout_walked: 2, os_declined: 2, trade_req: 2, coach: 1.5, staff: 1.5 };
+const memW = m => (m.weight || 1) * (MEM_W[m.kind] || 1) - Math.max(0, (G.year || 0) - (m.y || 0)) * .25;
+function remember(who, kind, text, weight = 1) { ensureTalk(); if (G.memId == null) G.memId = G.mem.reduce((a, m) => Math.max(a, m.id || 0), 0);
+  G.mem.push({ id: ++G.memId, who, kind, text, weight, d: dateStr(), y: G.year });
+  while (G.mem.length > MEM_MAX) { let k = 0, lo = Infinity; for (let i = 0; i < G.mem.length - 1; i++) { const w = memW(G.mem[i]); if (w < lo) { lo = w; k = i; } } G.mem.splice(k, 1); } }
 function relWords(q) {   // 숨은 관계를 수치 대신 말로 — 실제로 겪은 일만 근거로
   const ms = memOf(q.id); if (!ms.length) return '아직 깊이 이야기해 본 적이 없다';
   const last = ms[ms.length - 1]; return `최근: ${last.text} (${last.d})`;
@@ -5341,7 +5348,7 @@ function todoList() {
     L.push({ t: '스카우트 배치 점검', s: uncoveredRegions().length ? '미담당: ' + uncoveredRegions().join(', ') : '모든 지역 담당 배치', ok: !uncoveredRegions().length || G.flags.scoutLook, go: 'scout', sub: 'team' });
     L.push({ t: '결정할 일 처리', s: crit ? `${crit}건` : '없음', ok: !crit, go: 'inbox' }); }
   if (ph === 'reg') { L.push({ t: '결정할 일 처리', s: crit ? `${crit}건 대기` : '없음', ok: !crit, go: 'inbox' }); L.push({ t: '로스터 13명 이상', s: `현재 ${n}명`, ok: n >= 13, go: 'roster' });
-    L.push({ t: '트레이드 마감 전 보강', s: G.flags.deadlinePassed ? '마감됨' : `마감까지 ${Math.max(0, DEADLINE_DAY - G.S.day)}경기`, ok: G.flags.deadlinePassed || G.flags.tradeLook, go: 'trade' }); L.push({ t: '부상자 확인', s: `${G.teams[me()].filter(p => G.S.inj[p.id]).length}명 결장 중`, ok: !G.teams[me()].some(p => G.S.inj[p.id] && p.ovr >= 78), go: 'roster' }); }
+    L.push({ t: '트레이드 마감 전 보강', s: G.flags.deadlinePassed ? '마감됨' : `마감까지 ${Math.max(0, DEADLINE_DAY - G.S.day)}경기`, ok: G.flags.deadlinePassed || G.flags.tradeLook, go: 'trade' }); L.push({ t: '부상자 확인', s: `${G.teams[me()].filter(p => G.S.inj[p.id]).length}명 결장 중`, ok: !G.teams[me()].some(p => G.S.inj[p.id] && p.est >= 78), go: 'roster' }); }
   if (ph === 'po') L.push({ t: '플레이오프 진행', s: G.po && G.po.mode === 'day' ? '경기일마다 진행 — 경기 사이에 게임 플랜을 바꿀 수 있습니다.' : '진행 버튼으로 라운드를 넘기세요.', ok: false });
   if (ph === 'draft') L.push({ t: '신인 드래프트 지명', s: '드래프트룸에서 우리 차례에 선수를 지명합니다.', ok: false, go: 'market', sub: 'draft' });
   return L;
@@ -5438,7 +5445,7 @@ function pageRoster() {
 function pageOps() {
   const R = G.teams[me()].slice().sort((a, b) => b.est - a.est), S = G.S;
   const up = S ? S.sched.slice(S.day, S.day + 7).map((d, i) => { const g = d.find(x => x.includes(me())); return `<tr><td class="dim">${S.day + i + 1}</td><td>${g[0] === me() ? '홈' : '원정'}</td><td>${logo(g[0] === me() ? g[1] : g[0], 'sm')} ${teamName(g[0] === me() ? g[1] : g[0])}</td><td class="r muted">${S.rec[g[0] === me() ? g[1] : g[0]].join('-')} · ${ratingEst(g[0] === me() ? g[1] : g[0]).toFixed(1)}</td></tr>`; }).join('') : '';
-  return `<div class="grid g2"><div class="card"><h3>로테이션 · 역할 <span class="r">감독이 추정 OVR 순으로 분 배분</span></h3><table><tr><th>#</th><th>이름</th><th class="r">분</th><th class="r">USG</th><th class="r">예상 득점</th><th>역할</th></tr>${R.slice(0, 10).map((p, i) => { const tc = pUsgCeil(p); return `<tr class="clk" data-a="player" data-v="${p.id}"><td class="dim">${i < 5 ? '주전' : '벤치'}</td><td>${p.name}</td><td class="r">${p.mpg}</td><td class="r">${(p.usg * 100).toFixed(0)}%</td><td class="r">${p.ppg ? p.ppg.toFixed(1) : '-'}</td><td class="small muted">${p.usg > tc + .015 ? '<span class="bad">상한 초과(효율↓)</span>' : p.usg > tc - .01 ? '상한 근접' : p.mpg <= 10 ? '후보' : '여유'}</td></tr>`; }).join('')}</table>
+  return `<div class="grid g2"><div class="card"><h3>로테이션 · 역할 <span class="r">감독이 추정 OVR 순으로 분 배분</span></h3><table><tr><th>#</th><th>이름</th><th class="r">분</th><th class="r">USG</th><th class="r">예상 득점</th><th>역할</th></tr>${R.slice(0, 10).map((p, i) => { const tc = p.usgVis; return `<tr class="clk" data-a="player" data-v="${p.id}"><td class="dim">${i < 5 ? '주전' : '벤치'}</td><td>${p.name}</td><td class="r">${p.mpg}</td><td class="r">${(p.usg * 100).toFixed(0)}%</td><td class="r">${p.ppg ? p.ppg.toFixed(1) : '-'}</td><td class="small muted">${p.usg > tc + .015 ? '<span class="bad">공개 상한 초과(효율↓ 우려)</span>' : p.usg > tc - .01 ? '공개 상한 근접' : p.mpg <= 10 ? '후보' : '여유'}</td></tr>`; }).join('')}</table>
   <div class="small muted mt-8">스타가 떠나거나 사용률이 비면 남은 선수들에게 재분배됩니다. 새 역할이 상한 안이면 <b class="good">폭발</b>, 넘으면 <b class="warn">거품</b>(볼륨↑ 효율↓)이 됩니다.</div></div>
   <div class="card"><h3>이번 주 일정</h3>${S && G.phase === 'reg' ? `<table>${up}</table>` : '<div class="scrow empty">정규시즌에 표시됩니다.</div>'}<h3 class="mt-16">팀 정보</h3><div class="kv"><span>팀 전력(추정)</span><b>${ratingEst(me()).toFixed(1)}</b><span>리그 전력 순위</span><b>${[...Array(30).keys()].sort((a, b) => ratingEst(b) - ratingEst(a)).indexOf(me()) + 1}위</b><span>감독 교체 여부</span><b>${G.coachNew.includes(me()) ? '신임 감독(역할 재평가)' : '유임'}</b></div></div></div>`;
 }
