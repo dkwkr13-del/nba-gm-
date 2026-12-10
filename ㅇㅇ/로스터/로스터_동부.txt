@@ -1,11 +1,5 @@
 ##############################################################################
-#  NBA GM SIMULATOR - 동부 컨퍼런스 로스터 (2026년 2월 28일 기준)
-#  Format: Name | Primary Pos | Age | 25-26 Salary | Contract | Draft Info
-#  PO=Player Option, TO=Team Option, exp=Expiring, NTC=No-Trade Clause
-#  RS=Rookie Scale, min=Veteran Minimum, TW=Two-Way
-##############################################################################
-##############################################################################
-#  NBA GM SIMULATOR - 30팀 확정 로스터 (2026년 2월 28일 기준, 트레이드 데드라인 이후)
+#  NBA GM SIMULATOR - 동부 컨퍼런스 로스터 (2026년 2월 28일 기준, 트레이드 데드라인 이후)
 #  Format: Name | Primary Pos | Age | 25-26 Salary | Contract | Draft Info
 #  PO=Player Option, TO=Team Option, exp=Expiring, NTC=No-Trade Clause
 #  RS=Rookie Scale, min=Veteran Minimum, TW=Two-Way
