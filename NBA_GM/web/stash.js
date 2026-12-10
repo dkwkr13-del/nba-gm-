@@ -171,4 +171,52 @@ function stashMarketTick() {
     body: `${teamName(best.b)}이(가) 해외에 있는 ${R.name}(${R.draftYear} ${R.pick}순위 지명, 권리 ${s.exp}년까지)의 드래프트 권리를 원합니다.\n우리가 보낼 것: ${R.name} 드래프트 권리 (최근 해외 기록: ${last ? (last.inj ? '부상 결장' : `${last.ppg}점 · ${last.role}`) : '기록 전'})\n우리가 받을 것: ${best.ks.map(k => pickName(k)).join(', ')}\n\n권리 거래는 로스터·급여에 영향이 없습니다. 대화로 조건을 바꿔 볼 수도 있습니다.`,
     opts: [{ k: 'talk', l: '협상하기 (대화)' }, { k: 'yes', l: '그대로 수락' }, { k: 'no', l: '거절' }], def: 'no', due: G.phase === 'reg' ? G.S.day + 5 : null, data: { give: [R.id], t: best.b, get: [], gp: [], tp: best.ks.map(k => k.id), stash: 1 } });
 }
+
+/* ── 2라운드 지명자 진로 (배치: 2라운드 현실화) ─────────────────────────────────────────────
+   실제 NBA: 2라운드 지명자는 순수 포기가 거의 없고, 대부분 투웨이 계약(구단당 3자리)으로 시작하며 일부만 정식(비보장) 계약, 일부는 해외 잔류.
+   ─ AI 구단(오프시즌 시작, twOffseasonGrow 뒤·FA 영입 전): 이번 2라운드 지명자를 자체 관측 가치(aiView, 팀 상황별 현재/잠재 비중)로 줄 세워
+     ① 정식: 자체 관측 추정이 로스터 최하위권과 맞먹거나(−1 이내) 상위 지명(≤36)에 잠재가 높을 때, 팀당 1명(로스터 13명 미만이면 2명)
+     ② 투웨이: 빈 자리, 없으면 기존 투웨이 중 가장 약한 선수보다 2 이상 낫다고 볼 때 교체
+     ③ 나머지: 비보장 계약으로 캠프 경쟁(로스터 정리 때 밀리면 방출). 해외 잔류 권리 선수는 건드리지 않는다.
+     우리 스카우트 추정(p.est)을 쓰지 않는다(N11). 난수 미사용.
+   ─ 우리 구단: 2라운드 비보장 카드에서 '투웨이 제안' → 1~3일 뒤 에이전트 답(소식함). 금전 지향·자존심이 강하거나 상위 지명이면 정식 계약을 고집할 수 있다.
+     수락 → 투웨이 2년(로스터 자리 비움), 거절 → 비보장 유지·기분 하락(이번 오프시즌 재제안 불가). */
+function dr2Val(t, p) { const v = aiView(t, p), a = teamSit(t)[2]; return { v: a * v.est + (1 - a) * v.ceil, est: v.est, ceil: v.ceil }; }
+function twFromDraft(t, p, yrs = 2) {
+  const R = G.teams[t], i = R.indexOf(p); if (i < 0 || typeof ensureTW !== 'function') return false; ensureTW(); if (twOf(t).length >= TW_MAX) return false;
+  R.splice(i, 1); Object.assign(p, { tw: true, team: t, sal: 0, years: 0, sched: null, opt: null, ng2: false, rookie: false, twYears: yrs, twMode: 'auto', twG: 0, gl: null, ss: null, twExp: false, dr2: 'tw' }); G.tw[t].push(p); assignRoles(t);
+  if (t !== G.user) say(`${ABBR[t]} 2라운드 ${p.pick}순위 ${p.name}과(와) 투웨이 계약`, 'news'); return true;
+}
+function dr2AI() {
+  if (!G || !G.teams || typeof twOf !== 'function') return; const Y = G.year;
+  for (let t = 0; t < 30; t++) { if (t === G.user) continue; const R = G.teams[t];
+    const L = R.filter(p => p.ng2 && p.draftYear === Y && p.pick > 30).map(p => Object.assign({ p }, dr2Val(t, p))).sort((a, b) => b.v - a.v); if (!L.length) continue;
+    const floor = R.filter(q => !(q.ng2 && q.draftYear === Y)).map(q => q.est).sort((a, b) => a - b), low = floor.length ? floor[Math.min(2, floor.length - 1)] : 0;   // 기존 로스터 하위 3번째
+    let std = 0; const stdMax = R.length - L.length < 13 ? 2 : 1;
+    for (const x of L) { const p = x.p;
+      if (std < stdMax && (x.est >= low - 1 || (p.pick <= 36 && x.ceil >= 80))) { std++; p.dr2 = 'std'; continue; }
+      if (twOf(t).length < TW_MAX) { twFromDraft(t, p); continue; }
+      const weak = twOf(t).filter(q => !q.dr2 || q.draftYear !== Y).sort((a, b) => a.est - b.est)[0];
+      if (weak && x.v >= weak.est + 2) { twRelease(t, weak.id, true); twFromDraft(t, p); continue; }
+      p.dr2 = 'camp'; } }
+}
+/* 우리 2라운드 지명자에게 투웨이 제안 → 1~3일 뒤 답 */
+function dr2Offer(pid) {
+  const p = findPlayer(+pid), u = me(); if (!p || p.team !== u || !p.ng2 || !(p.pick > 30)) return { ok: false, msg: '투웨이를 제안할 수 있는 2라운드 지명자가 아닙니다.' };
+  if (!['off', 'pre'].includes(G.phase)) return { ok: false, msg: '오프시즌·프리시즌에만 제안할 수 있습니다.' };
+  if (p.dr2Ask) return { ok: false, msg: p.dr2Ask.st === 'open' ? '이미 제안했습니다. 답을 기다리는 중입니다.' : '이번 오프시즌에는 다시 제안할 수 없습니다.' };
+  if (twOf(u).length >= TW_MAX) return { ok: false, msg: `투웨이 ${TW_MAX}자리가 모두 찼습니다. 먼저 자리를 비우세요.` };
+  const days = 1 + Math.floor(hrand('dr2d', p.id, G.year) * 3); p.dr2Ask = { st: 'open', due: (G.clock || 0) + days, d: dateStr() };
+  return { ok: true, msg: `${p.name} 측에 투웨이 계약을 제안했습니다. ${days}일 안에 에이전트 답이 옵니다.` };
+}
+function dr2Accept(p) { const T = typeof chTraits === 'function' ? chTraits(p) : { money: .5, ego: .5 }; return .9 - (T.money > .7 ? .35 : 0) - (T.ego > .75 ? .2 : 0) - (p.pick <= 35 ? .2 : 0); }
+function dr2Tick() {
+  const u = G.user; if (u == null) return; const clk = G.clock || 0;
+  for (const p of G.teams[u] || []) { const a = p.dr2Ask; if (!a || a.st !== 'open' || a.due > clk) continue;
+    if (twOf(u).length >= TW_MAX) { a.st = 'void'; addMsg({ from: '운영팀', title: `투웨이 제안 무산: ${p.name}`, body: '그사이 투웨이 자리가 모두 찼습니다. 제안은 없던 일이 됐습니다.', data: { pid: p.id } }); continue; }
+    if (hrand('dr2a', p.id, G.year) < dr2Accept(p)) { a.st = 'yes'; twFromDraft(u, p); p.mood = Math.max(0, (p.mood || 60) - 2); remember('PL' + p.id, 'contract', '드래프트 뒤 투웨이 계약에 동의');
+      addMsg({ from: `${p.name} 에이전트`, title: `[계약] ${p.name} 투웨이 수락`, body: `${p.name} 측이 투웨이 계약(2년, 캡 미산입)에 동의했습니다. 정규 로스터 자리 하나가 비었습니다. G리그와 NBA를 오가며 50경기 한도 안에서 뛸 수 있습니다.`, data: { pid: p.id } }); }
+    else { a.st = 'no'; p.mood = Math.max(0, (p.mood || 60) - 5); remember('PL' + p.id, 'contract', '투웨이 제안을 거절하고 정식 계약을 원함');
+      addMsg({ from: `${p.name} 에이전트`, title: `[계약] ${p.name} 투웨이 거절`, body: `${p.name} 측은 정식 계약으로 캠프 경쟁을 하겠다며 투웨이를 거절했습니다. 비보장 계약은 그대로이며, 선수가 조금 서운해합니다.`, data: { pid: p.id } }); } }
+}
 if (typeof module !== 'undefined') module.exports = { stashRole, ng2Of };

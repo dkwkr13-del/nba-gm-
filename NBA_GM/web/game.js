@@ -215,7 +215,7 @@ function tradeProposal() {
 }
 
 // ── 진행 ──
-function stepOne() { const r = stepCore(); if (r && typeof aiPlanTick === 'function') aiPlanTick(); if (r && typeof finDay === 'function') finDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof chemDay === 'function') chemDay(); if (r && typeof rumorTick === 'function') rumorTick(); if (r && typeof waitTick === 'function') waitTick(); if (r && typeof wtScan === 'function') wtScan(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); return r; }
+function stepOne() { const r = stepCore(); if (r && typeof aiPlanTick === 'function') aiPlanTick(); if (r && typeof finDay === 'function') finDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof chemDay === 'function') chemDay(); if (r && typeof rumorTick === 'function') rumorTick(); if (r && typeof waitTick === 'function') waitTick(); if (r && typeof dr2Tick === 'function') dr2Tick(); if (r && typeof wtScan === 'function') wtScan(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); return r; }
 function stepCore() {
   if (G.over) return false; const ph = G.phase; G.clock = (G.clock || 0) + 1;
   if (ph === 'pre') { G.t++; genEvents(); if (typeof campTick === 'function') campTick(); else if (G.t === 10 && typeof e10Camp === 'function') e10Camp(); if (G.t >= 22) startReg(); return true; }

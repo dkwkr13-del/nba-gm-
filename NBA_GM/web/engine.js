@@ -255,7 +255,8 @@ function offseasonRest() {
       if (p.age >= 39 || (p.age >= 31 && p.ovr < 69) || (p.age >= 35 && rnd() < .25)) { R.splice(R.indexOf(p), 1); G.retired.push(p.name + '(' + p.age + ')'); if (G.retired.length > 40) G.retired.shift(); }
     } }
   for (const p of G.fa.slice()) { grow(p); if ((p.age >= 30 && p.ovr < 72) || p.ovr < 60) G.fa.splice(G.fa.indexOf(p), 1); }
-  if (typeof twOffseasonGrow === 'function') twOffseasonGrow();   // 정규·FA 성장 뒤에 (방출·전환된 투웨이가 두 번 성장하지 않도록)
+  if (typeof twOffseasonGrow === 'function') twOffseasonGrow();
+  if (typeof dr2AI === 'function') dr2AI();   // 2라운드 지명자 진로(정식·투웨이) — 투웨이 만료 정리 뒤, AI FA 영입 전   // 정규·FA 성장 뒤에 (방출·전환된 투웨이가 두 번 성장하지 않도록)
   for (const t in G.teams) { const R = G.teams[t]; const sorted = R.map(q => q.est).sort((a, b) => b - a); const coreLine = R.length > 5 ? sorted[4] : 0;
     for (const p of R.slice()) { if (p.years > 0) continue; if (p.rookie && typeof rkExpTag === 'function') rkExpTag(p);
       const bub = p.flag.includes('거품') ? uni(1.5, 4) : p.flag.includes('폭발') ? uni(.5, 2) : 0;

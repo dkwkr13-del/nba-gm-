@@ -1,6 +1,6 @@
 {
  "summary": {
-  "run": "2026-12-10T15:05:31.064Z",
+  "run": "2026-12-10T15:23:05.493Z",
   "PASS": 20,
   "FAIL": 0,
   "PARTIAL": 0,
@@ -88,9 +88,9 @@
    "know": "상대는 응답 시한·자기 로스터 변화만 안다",
    "input": "협상을 연 채 12일 진행(만료가 나올 때까지 상대 팀 교체: BKN:lost, CHA:expired) / CHA 협상 중 대상 선수가 CLE로 이동",
    "expect": "무응답 → 만료(expired)·기억 기록, 그사이 다른 구단이 먼저 합의하면 lost, 대상 이동 → 협상 무효(void). 경쟁 입찰 패배는 market_test M4로 검증",
-   "actual": "expired (제안 기한 만료) · 시도 BKN:lost, CHA:expired · void · 만료 기억 1건 · 경쟁 입찰: PASS M4 — 대상 Caris LeVert(MIL): 경쟁 제안 POR → 요구 기준이 경쟁안 이상, 11단계 뒤 lost → POR 이적, 소식함 \"협상 무산: Caris LeVert, POR로\"",
+   "actual": "expired (제안 기한 만료) · 시도 BKN:lost, CHA:expired · void · 만료 기억 1건 · 경쟁 입찰: PASS M4 — 대상 Nickeil Alexander-Walker(ATL): 경쟁 제안 SAS → 요구 기준이 경쟁안 이상, 11단계 뒤 lost → SAS 이적, 소식함 \"협상 무산: Nickeil Alexand",
    "status": "PASS",
-   "hash": "914bab1ecbbf9d51"
+   "hash": "436fe4228af47876"
   },
   {
    "id": "N08",
@@ -102,7 +102,7 @@
    "expect": "약속이 실제 배정에 반영되고, 기간 뒤 실제 출전으로 이행/불이행 판정·기억 기록, 불이행은 다음 면담 첫마디에서 언급",
    "actual": "배정 목표 26분, 판정 kept(10경기 26.9분), 유도 건 broken, 기억 promise_kept, 다음 면담 언급 true",
    "status": "PASS",
-   "hash": "802adfb63e1bb170"
+   "hash": "43ce8340c962dd35"
   },
   {
    "id": "N09",
@@ -138,7 +138,7 @@
    "expect": "렌더 결과가 한 글자도 달라지지 않음(숨은 값이 일반 화면에 나오지 않음), 금지 용어 없음. 감독 입지는 말로만(블록 밖에서 staff_test)",
    "actual": "29개 렌더 모두 동일, 금지 용어 없음",
    "status": "PASS",
-   "hash": "1c8ef0f67b7a171b"
+   "hash": "eee53f8ab3a12cec"
   },
   {
    "id": "N12",
@@ -160,9 +160,9 @@
    "know": "공식 발표 = 거래 기록(tradeLog). 기자는 자기 취재원만큼 안다(숨은 정확도). 에이전트는 수요를 과장할 수 있다. AI 구단은 소문을 읽지 않는다",
    "input": "Jalen Smith 연장 협상에서 '다른 팀 관심' 질문 / 정규시즌 60일차까지 진행해 생긴 소문 전수 검사 / 소문 상태를 바꿔 봄",
    "expect": "에이전트 말은 '에이전트 주장·확인 불가'로 기록, 기자 보도의 행선지 오류는 실제 차점 입찰에서만·과장은 한 단계까지, 확인은 실제 거래 기록에 연결, 정정·소멸 시 최초 보도와 시간축 보존, 소문은 거래 기록을 만들거나 바꾸지 않음",
-   "actual": "에이전트 주장 기록 true, 소문 14건(확인 6·정정 2·소멸/부인 6), 근거 true, 거래 기록 연결 true, 이력 보존 true, 공식 기록 분리 true",
+   "actual": "에이전트 주장 기록 true, 소문 13건(확인 6·정정 3·소멸/부인 4), 근거 true, 거래 기록 연결 true, 이력 보존 true, 공식 기록 분리 true",
    "status": "PASS",
-   "hash": "5d653a4117313f7f"
+   "hash": "79f6797366f4141e"
   },
   {
    "id": "N14",
@@ -174,7 +174,7 @@
    "expect": "복원 후 같은 다음 답, 확정 대기 조건 유지, 확정은 1회만 체결(중복 없음), 체결·만료 상태가 세이브 왕복 후 유지",
    "actual": "복원 true, 같은 다음 답 true, 확정 대기 유지 true, 확정 true/재확정 거절, 거래 기록 0→1→복원 1, 이동 유지 true, 만료 expired→복원 expired",
    "status": "PASS",
-   "hash": "aefe2dfeae8d29d9"
+   "hash": "73a1069c8ca38013"
   },
   {
    "id": "N15",

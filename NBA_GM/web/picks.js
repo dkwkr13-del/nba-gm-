@@ -77,7 +77,10 @@ function projSlot0(orig) {
 }
 // 순번별 가치표: data/tools/pick_value_calib.js(엔진 드래프트에서 순번별 지명 선수의 관측 기반 가치 평균) − 대체 선수 수준 6.0
 const PICK_VAL = [50.6, 47.8, 46.3, 38.9, 32.1, 32.1, 28.6, 23.2, 21.6, 21.3, 17.3, 15.6, 14.3, 11.2, 9.4, 8.4, 8.3, 8.3, 8.3, 8.3, 8.3, 8.3, 7.5, 7.5, 4.7, 4.4, 3.8, 3.8, 2.6, 2.6, 2.6, 2.6, 2.6, 2.6, 2.5, 1.8, 0.8, 0.8, 0.7, 0.6, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5];
-const slotVal = s => PICK_VAL[clamp(Math.round(s), 1, 60) - 1];
+/* 2라운드 시장 프리미엄(설계 추정): 엔진 관측 가치만으로는 2라운드가 0.5에 수렴하지만, 실제 시장에서 2라운드 지명권은 투웨이·저렴한 비보장 계약·트레이드 조정 화폐로 값이 있다
+   (2~3장 ≈ 늦은 1라운드 1장). 31~35번은 이미 2.5 이상, 36번 +0.6, 37~45번 +0.8, 46~60번 +0.5 */
+const PICK2_PREM = s => s <= 35 ? 0 : s === 36 ? .6 : s <= 45 ? .8 : .5;   // 순번 가치가 단조 감소하도록
+const slotVal = s => { const i = clamp(Math.round(s), 1, 60); return PICK_VAL[i - 1] + PICK2_PREM(i); };
 function aiPickVal(t, k, mo) {
   if (typeof k === 'string') k = pickById(k); if (!k) return 0;
   if (k.cur) { return slotVal(k.slot + 1) * (typeof plPickMul === 'function' ? plPickMul(t, mo) : (() => { const m = mo || teamMode(t); return m === 'rebuild' ? 1.3 : m === 'contend' ? .75 : 1; })()); }   /* 진행 중인 드래프트 순번: 순번이 확정돼 있으므로 가치표 그대로 */

@@ -535,7 +535,8 @@ function offseasonRest() {
       if (p.age >= 39 || (p.age >= 31 && p.ovr < 69) || (p.age >= 35 && rnd() < .25)) { R.splice(R.indexOf(p), 1); G.retired.push(p.name + '(' + p.age + ')'); if (G.retired.length > 40) G.retired.shift(); }
     } }
   for (const p of G.fa.slice()) { grow(p); if ((p.age >= 30 && p.ovr < 72) || p.ovr < 60) G.fa.splice(G.fa.indexOf(p), 1); }
-  if (typeof twOffseasonGrow === 'function') twOffseasonGrow();   // 정규·FA 성장 뒤에 (방출·전환된 투웨이가 두 번 성장하지 않도록)
+  if (typeof twOffseasonGrow === 'function') twOffseasonGrow();
+  if (typeof dr2AI === 'function') dr2AI();   // 2라운드 지명자 진로(정식·투웨이) — 투웨이 만료 정리 뒤, AI FA 영입 전   // 정규·FA 성장 뒤에 (방출·전환된 투웨이가 두 번 성장하지 않도록)
   for (const t in G.teams) { const R = G.teams[t]; const sorted = R.map(q => q.est).sort((a, b) => b - a); const coreLine = R.length > 5 ? sorted[4] : 0;
     for (const p of R.slice()) { if (p.years > 0) continue; if (p.rookie && typeof rkExpTag === 'function') rkExpTag(p);
       const bub = p.flag.includes('거품') ? uni(1.5, 4) : p.flag.includes('폭발') ? uni(.5, 2) : 0;
@@ -1030,7 +1031,7 @@ function tradeProposal() {
 }
 
 // ── 진행 ──
-function stepOne() { const r = stepCore(); if (r && typeof aiPlanTick === 'function') aiPlanTick(); if (r && typeof finDay === 'function') finDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof chemDay === 'function') chemDay(); if (r && typeof rumorTick === 'function') rumorTick(); if (r && typeof waitTick === 'function') waitTick(); if (r && typeof wtScan === 'function') wtScan(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); return r; }
+function stepOne() { const r = stepCore(); if (r && typeof aiPlanTick === 'function') aiPlanTick(); if (r && typeof finDay === 'function') finDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof chemDay === 'function') chemDay(); if (r && typeof rumorTick === 'function') rumorTick(); if (r && typeof waitTick === 'function') waitTick(); if (r && typeof dr2Tick === 'function') dr2Tick(); if (r && typeof wtScan === 'function') wtScan(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); return r; }
 function stepCore() {
   if (G.over) return false; const ph = G.phase; G.clock = (G.clock || 0) + 1;
   if (ph === 'pre') { G.t++; genEvents(); if (typeof campTick === 'function') campTick(); else if (G.t === 10 && typeof e10Camp === 'function') e10Camp(); if (G.t >= 22) startReg(); return true; }
@@ -1372,7 +1373,10 @@ function projSlot0(orig) {
 }
 // 순번별 가치표: data/tools/pick_value_calib.js(엔진 드래프트에서 순번별 지명 선수의 관측 기반 가치 평균) − 대체 선수 수준 6.0
 const PICK_VAL = [50.6, 47.8, 46.3, 38.9, 32.1, 32.1, 28.6, 23.2, 21.6, 21.3, 17.3, 15.6, 14.3, 11.2, 9.4, 8.4, 8.3, 8.3, 8.3, 8.3, 8.3, 8.3, 7.5, 7.5, 4.7, 4.4, 3.8, 3.8, 2.6, 2.6, 2.6, 2.6, 2.6, 2.6, 2.5, 1.8, 0.8, 0.8, 0.7, 0.6, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5];
-const slotVal = s => PICK_VAL[clamp(Math.round(s), 1, 60) - 1];
+/* 2라운드 시장 프리미엄(설계 추정): 엔진 관측 가치만으로는 2라운드가 0.5에 수렴하지만, 실제 시장에서 2라운드 지명권은 투웨이·저렴한 비보장 계약·트레이드 조정 화폐로 값이 있다
+   (2~3장 ≈ 늦은 1라운드 1장). 31~35번은 이미 2.5 이상, 36번 +0.6, 37~45번 +0.8, 46~60번 +0.5 */
+const PICK2_PREM = s => s <= 35 ? 0 : s === 36 ? .6 : s <= 45 ? .8 : .5;   // 순번 가치가 단조 감소하도록
+const slotVal = s => { const i = clamp(Math.round(s), 1, 60); return PICK_VAL[i - 1] + PICK2_PREM(i); };
 function aiPickVal(t, k, mo) {
   if (typeof k === 'string') k = pickById(k); if (!k) return 0;
   if (k.cur) { return slotVal(k.slot + 1) * (typeof plPickMul === 'function' ? plPickMul(t, mo) : (() => { const m = mo || teamMode(t); return m === 'rebuild' ? 1.3 : m === 'contend' ? .75 : 1; })()); }   /* 진행 중인 드래프트 순번: 순번이 확정돼 있으므로 가치표 그대로 */
@@ -4532,6 +4536,54 @@ function stashMarketTick() {
     body: `${teamName(best.b)}이(가) 해외에 있는 ${R.name}(${R.draftYear} ${R.pick}순위 지명, 권리 ${s.exp}년까지)의 드래프트 권리를 원합니다.\n우리가 보낼 것: ${R.name} 드래프트 권리 (최근 해외 기록: ${last ? (last.inj ? '부상 결장' : `${last.ppg}점 · ${last.role}`) : '기록 전'})\n우리가 받을 것: ${best.ks.map(k => pickName(k)).join(', ')}\n\n권리 거래는 로스터·급여에 영향이 없습니다. 대화로 조건을 바꿔 볼 수도 있습니다.`,
     opts: [{ k: 'talk', l: '협상하기 (대화)' }, { k: 'yes', l: '그대로 수락' }, { k: 'no', l: '거절' }], def: 'no', due: G.phase === 'reg' ? G.S.day + 5 : null, data: { give: [R.id], t: best.b, get: [], gp: [], tp: best.ks.map(k => k.id), stash: 1 } });
 }
+
+/* ── 2라운드 지명자 진로 (배치: 2라운드 현실화) ─────────────────────────────────────────────
+   실제 NBA: 2라운드 지명자는 순수 포기가 거의 없고, 대부분 투웨이 계약(구단당 3자리)으로 시작하며 일부만 정식(비보장) 계약, 일부는 해외 잔류.
+   ─ AI 구단(오프시즌 시작, twOffseasonGrow 뒤·FA 영입 전): 이번 2라운드 지명자를 자체 관측 가치(aiView, 팀 상황별 현재/잠재 비중)로 줄 세워
+     ① 정식: 자체 관측 추정이 로스터 최하위권과 맞먹거나(−1 이내) 상위 지명(≤36)에 잠재가 높을 때, 팀당 1명(로스터 13명 미만이면 2명)
+     ② 투웨이: 빈 자리, 없으면 기존 투웨이 중 가장 약한 선수보다 2 이상 낫다고 볼 때 교체
+     ③ 나머지: 비보장 계약으로 캠프 경쟁(로스터 정리 때 밀리면 방출). 해외 잔류 권리 선수는 건드리지 않는다.
+     우리 스카우트 추정(p.est)을 쓰지 않는다(N11). 난수 미사용.
+   ─ 우리 구단: 2라운드 비보장 카드에서 '투웨이 제안' → 1~3일 뒤 에이전트 답(소식함). 금전 지향·자존심이 강하거나 상위 지명이면 정식 계약을 고집할 수 있다.
+     수락 → 투웨이 2년(로스터 자리 비움), 거절 → 비보장 유지·기분 하락(이번 오프시즌 재제안 불가). */
+function dr2Val(t, p) { const v = aiView(t, p), a = teamSit(t)[2]; return { v: a * v.est + (1 - a) * v.ceil, est: v.est, ceil: v.ceil }; }
+function twFromDraft(t, p, yrs = 2) {
+  const R = G.teams[t], i = R.indexOf(p); if (i < 0 || typeof ensureTW !== 'function') return false; ensureTW(); if (twOf(t).length >= TW_MAX) return false;
+  R.splice(i, 1); Object.assign(p, { tw: true, team: t, sal: 0, years: 0, sched: null, opt: null, ng2: false, rookie: false, twYears: yrs, twMode: 'auto', twG: 0, gl: null, ss: null, twExp: false, dr2: 'tw' }); G.tw[t].push(p); assignRoles(t);
+  if (t !== G.user) say(`${ABBR[t]} 2라운드 ${p.pick}순위 ${p.name}과(와) 투웨이 계약`, 'news'); return true;
+}
+function dr2AI() {
+  if (!G || !G.teams || typeof twOf !== 'function') return; const Y = G.year;
+  for (let t = 0; t < 30; t++) { if (t === G.user) continue; const R = G.teams[t];
+    const L = R.filter(p => p.ng2 && p.draftYear === Y && p.pick > 30).map(p => Object.assign({ p }, dr2Val(t, p))).sort((a, b) => b.v - a.v); if (!L.length) continue;
+    const floor = R.filter(q => !(q.ng2 && q.draftYear === Y)).map(q => q.est).sort((a, b) => a - b), low = floor.length ? floor[Math.min(2, floor.length - 1)] : 0;   // 기존 로스터 하위 3번째
+    let std = 0; const stdMax = R.length - L.length < 13 ? 2 : 1;
+    for (const x of L) { const p = x.p;
+      if (std < stdMax && (x.est >= low - 1 || (p.pick <= 36 && x.ceil >= 80))) { std++; p.dr2 = 'std'; continue; }
+      if (twOf(t).length < TW_MAX) { twFromDraft(t, p); continue; }
+      const weak = twOf(t).filter(q => !q.dr2 || q.draftYear !== Y).sort((a, b) => a.est - b.est)[0];
+      if (weak && x.v >= weak.est + 2) { twRelease(t, weak.id, true); twFromDraft(t, p); continue; }
+      p.dr2 = 'camp'; } }
+}
+/* 우리 2라운드 지명자에게 투웨이 제안 → 1~3일 뒤 답 */
+function dr2Offer(pid) {
+  const p = findPlayer(+pid), u = me(); if (!p || p.team !== u || !p.ng2 || !(p.pick > 30)) return { ok: false, msg: '투웨이를 제안할 수 있는 2라운드 지명자가 아닙니다.' };
+  if (!['off', 'pre'].includes(G.phase)) return { ok: false, msg: '오프시즌·프리시즌에만 제안할 수 있습니다.' };
+  if (p.dr2Ask) return { ok: false, msg: p.dr2Ask.st === 'open' ? '이미 제안했습니다. 답을 기다리는 중입니다.' : '이번 오프시즌에는 다시 제안할 수 없습니다.' };
+  if (twOf(u).length >= TW_MAX) return { ok: false, msg: `투웨이 ${TW_MAX}자리가 모두 찼습니다. 먼저 자리를 비우세요.` };
+  const days = 1 + Math.floor(hrand('dr2d', p.id, G.year) * 3); p.dr2Ask = { st: 'open', due: (G.clock || 0) + days, d: dateStr() };
+  return { ok: true, msg: `${p.name} 측에 투웨이 계약을 제안했습니다. ${days}일 안에 에이전트 답이 옵니다.` };
+}
+function dr2Accept(p) { const T = typeof chTraits === 'function' ? chTraits(p) : { money: .5, ego: .5 }; return .9 - (T.money > .7 ? .35 : 0) - (T.ego > .75 ? .2 : 0) - (p.pick <= 35 ? .2 : 0); }
+function dr2Tick() {
+  const u = G.user; if (u == null) return; const clk = G.clock || 0;
+  for (const p of G.teams[u] || []) { const a = p.dr2Ask; if (!a || a.st !== 'open' || a.due > clk) continue;
+    if (twOf(u).length >= TW_MAX) { a.st = 'void'; addMsg({ from: '운영팀', title: `투웨이 제안 무산: ${p.name}`, body: '그사이 투웨이 자리가 모두 찼습니다. 제안은 없던 일이 됐습니다.', data: { pid: p.id } }); continue; }
+    if (hrand('dr2a', p.id, G.year) < dr2Accept(p)) { a.st = 'yes'; twFromDraft(u, p); p.mood = Math.max(0, (p.mood || 60) - 2); remember('PL' + p.id, 'contract', '드래프트 뒤 투웨이 계약에 동의');
+      addMsg({ from: `${p.name} 에이전트`, title: `[계약] ${p.name} 투웨이 수락`, body: `${p.name} 측이 투웨이 계약(2년, 캡 미산입)에 동의했습니다. 정규 로스터 자리 하나가 비었습니다. G리그와 NBA를 오가며 50경기 한도 안에서 뛸 수 있습니다.`, data: { pid: p.id } }); }
+    else { a.st = 'no'; p.mood = Math.max(0, (p.mood || 60) - 5); remember('PL' + p.id, 'contract', '투웨이 제안을 거절하고 정식 계약을 원함');
+      addMsg({ from: `${p.name} 에이전트`, title: `[계약] ${p.name} 투웨이 거절`, body: `${p.name} 측은 정식 계약으로 캠프 경쟁을 하겠다며 투웨이를 거절했습니다. 비보장 계약은 그대로이며, 선수가 조금 서운해합니다.`, data: { pid: p.id } }); } }
+}
 if (false) module.exports = { stashRole, ng2Of };
 
 'use strict';
@@ -6875,7 +6927,7 @@ function drpeModal(pid) {
 function ng2Card() {
   if (typeof ng2Of !== 'function') return ''; const L = ng2Of(me()); if (!L.length) return ''; const on = ['off', 'pre'].includes(G.phase), GK = typeof SL_GRADE_KO !== 'undefined' ? SL_GRADE_KO : {};
   return `<div class="card mt-12"><h3>2라운드 비보장 계약 <span class="r">${L.length}명 · 개막 전 방출 시 데드캡 없음</span></h3><table class="mrows">${L.map(p => { const g = ng2Grade(p), a = typeof slNow === 'function' && slNow() && slNow().box && slNow().box[p.id];
-    return `<tr><td class="nm clk" data-a="player" data-v="${p.id}"><b>${p.name}</b> <span class="small dim">${posKo(p)} · ${p.pick}순위</span>${p.campFight ? ' <span class="small warn">보장 요구 거부 · 캠프 경쟁</span>' : ''}</td><td class="r" data-l="나이">${p.age}</td><td class="r" data-l="OVR"><b>${ovrShow(p)}</b></td><td class="r" data-l="계약">${mon(p.sal)}×${p.years}</td><td class="small" data-l="서머리그">${g ? `${GK[g]} (${slLine(a)})` : '<span class="dim">기록 없음</span>'}</td><td>${btn('보장 전환', 'ng2g', { s: 1, p: 1, v: p.id })} ${btn('방출', 'ng2c', { s: 1, v: p.id })}</td></tr>`; }).join('')}</table>
+    return `<tr><td class="nm clk" data-a="player" data-v="${p.id}"><b>${p.name}</b> <span class="small dim">${posKo(p)} · ${p.pick}순위</span>${p.campFight ? ' <span class="small warn">보장 요구 거부 · 캠프 경쟁</span>' : ''}</td><td class="r" data-l="나이">${p.age}</td><td class="r" data-l="OVR"><b>${ovrShow(p)}</b></td><td class="r" data-l="계약">${mon(p.sal)}×${p.years}</td><td class="small" data-l="서머리그">${g ? `${GK[g]} (${slLine(a)})` : '<span class="dim">기록 없음</span>'}</td><td>${btn('보장 전환', 'ng2g', { s: 1, p: 1, v: p.id })} ${p.pick > 30 && !p.dr2Ask ? btn('투웨이 제안', 'dr2o', { s: 1, v: p.id }) : p.dr2Ask && p.dr2Ask.st === 'open' ? '<span class="small dim">투웨이 답 대기</span>' : ''} ${btn('방출', 'ng2c', { s: 1, v: p.id })}</td></tr>`; }).join('')}</table>
   <div class="small muted mt-8">2라운드 지명자는 2년 비보장 계약입니다(룰_드래프트 프로세스 4). 정규시즌 개막과 함께 보장으로 전환되므로, 서머리그 기록(관측값)과 캠프 평가를 보고 그 전에 정리하세요. 보장 전환은 기분이 오르지만 이후 방출 시 잔여 연봉이 데드캡이 됩니다.${on ? '' : ' (오프시즌·프리시즌에만 가능)'}</div></div>`;
 }
 function stashCard() {
@@ -7675,6 +7727,7 @@ document.addEventListener('click', async e => {
     case 'drpe': { UI.modal = { t: 'drpe', v: +v }; render(); break; }
     case 'drpego': { const r = drpeOffer(+v, +UI.modal.ext.sal, +UI.modal.ext.yrs); if (r.ok) { UI.modal = null; toast(r.msg); autosaveDue = true; } else UI.modal.msg = `<span class="bad">${r.msg}</span>`; render(); break; }
     case 'ng2g': { const p = findPlayer(+v); if (p && p.ng2 && ng2Guarantee(p)) { toast(`${p.name} 2년 보장 계약으로 전환했습니다.`); autosaveDue = true; } render(); break; }
+    case 'dr2o': { const r = dr2Offer(+v); toast(r.msg); if (r.ok) autosaveDue = true; render(); break; }
     case 'ng2c': { const r = ng2Cut(findPlayer(+v)); toast(r.msg); if (r.ok) autosaveDue = true; render(); break; }
     case 'dpass': { if (draftUserPass(k === 'cash')) { toast(k === 'cash' ? `지명을 포기하고 현금 ${mon(PASS_CASH * price(G.year))}를 받았습니다.` : '지명을 포기했습니다.'); draftStepAIanim(); } else toast('지금은 지명을 포기할 수 없습니다.'); break; }
     case 'stsign': { const r = stashSignUser(+v); toast(r.msg); render(); break; }

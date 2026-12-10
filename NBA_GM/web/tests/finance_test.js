@@ -64,9 +64,11 @@ const { chromium } = require('playwright'); const path = require('path');
       const q1 = Object.assign({}, yp, { flag: yp.flag.slice() }), q2 = Object.assign({}, yp, { flag: yp.flag.slice() }); const s0 = RNG.s; x.train.lvl = 5; grow(q1); RNG.s = s0; x.train.lvl = 1; grow(q2); RNG.s = s0; x.train.lvl = 3;
       ok('F10b', near(q1.ovr - q2.ovr, .6, 1e-9), `같은 난수열에서 훈련 5레벨 − 1레벨 성장 차이 ${(q1.ovr - q2.ovr).toFixed(2)}`); }
     // F11 의료 효과 관측: 리그 29개 구단 의료 레벨 1 vs 5로 같은 시즌을 돌려 부상 결장을 비교(AI 구단에 같은 식 적용)
-    { const run = lvl => { previewLeague(7, 'real'); startGame(4, 7); G.easy = true; for (let q = 0; q < 30; q++) _facAI[q + 'med'] = lvl; runTo('po'); const c = G.fin.cur; return [...Array(30).keys()].filter(q => q !== me()).reduce((a, q) => a + (c.inj[q] || 0), 0); };
+    // 한 시즌·한 시드는 거래 흐름에 따라 ±5%p 흔들리므로 시드 7·8 합산으로 관측
+    { const run1 = (sd, lvl) => { previewLeague(sd, 'real'); startGame(4, sd); G.easy = true; for (let q = 0; q < 30; q++) _facAI[q + 'med'] = lvl; runTo('po'); const c = G.fin.cur; return [...Array(30).keys()].filter(q => q !== me()).reduce((a, q) => a + (c.inj[q] || 0), 0); };
+      const run = lvl => run1(7, lvl) + run1(8, lvl);
       const lo = run(1), hi = run(5); for (let q = 0; q < 30; q++) delete _facAI[q + 'med'];
-      ok('F11', hi < lo * .85, `AI 29개 구단 의료 1레벨 부상 결장 ${lo} vs 5레벨 ${hi} (−${((1 - hi / lo) * 100).toFixed(0)}%)`); }
+      ok('F11', hi < lo * .85, `AI 29개 구단(2시드 합산) 의료 1레벨 부상 결장 ${lo} vs 5레벨 ${hi} (−${((1 - hi / lo) * 100).toFixed(0)}%)`); }
     // F12 구단주 연동: 시설·의료 투자 예산도 면담 항목, 상한·역제안·확정 규칙 동일
     { previewLeague(7, 'real'); startGame(4, 7); G.easy = false; const o3 = G.ob; ensureTalk(); const c = startBudgetTalk(null).c, inv0 = o3.inv, lim = ownerLim(c, 'invest'), cap = OWN_ARCH[o3.arch].invCap * price(G.year);
       talkAct(c.id, { k: 'ask', item: 'invest', amt: inv0 + 2 }); talkAct(c.id, { k: 'why' }); talkAct(c.id, { k: 'ask', item: 'invest', amt: 80 * price(G.year) });

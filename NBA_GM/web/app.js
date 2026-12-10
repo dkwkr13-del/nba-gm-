@@ -165,7 +165,7 @@ function drpeModal(pid) {
 function ng2Card() {
   if (typeof ng2Of !== 'function') return ''; const L = ng2Of(me()); if (!L.length) return ''; const on = ['off', 'pre'].includes(G.phase), GK = typeof SL_GRADE_KO !== 'undefined' ? SL_GRADE_KO : {};
   return `<div class="card mt-12"><h3>2라운드 비보장 계약 <span class="r">${L.length}명 · 개막 전 방출 시 데드캡 없음</span></h3><table class="mrows">${L.map(p => { const g = ng2Grade(p), a = typeof slNow === 'function' && slNow() && slNow().box && slNow().box[p.id];
-    return `<tr><td class="nm clk" data-a="player" data-v="${p.id}"><b>${p.name}</b> <span class="small dim">${posKo(p)} · ${p.pick}순위</span>${p.campFight ? ' <span class="small warn">보장 요구 거부 · 캠프 경쟁</span>' : ''}</td><td class="r" data-l="나이">${p.age}</td><td class="r" data-l="OVR"><b>${ovrShow(p)}</b></td><td class="r" data-l="계약">${mon(p.sal)}×${p.years}</td><td class="small" data-l="서머리그">${g ? `${GK[g]} (${slLine(a)})` : '<span class="dim">기록 없음</span>'}</td><td>${btn('보장 전환', 'ng2g', { s: 1, p: 1, v: p.id })} ${btn('방출', 'ng2c', { s: 1, v: p.id })}</td></tr>`; }).join('')}</table>
+    return `<tr><td class="nm clk" data-a="player" data-v="${p.id}"><b>${p.name}</b> <span class="small dim">${posKo(p)} · ${p.pick}순위</span>${p.campFight ? ' <span class="small warn">보장 요구 거부 · 캠프 경쟁</span>' : ''}</td><td class="r" data-l="나이">${p.age}</td><td class="r" data-l="OVR"><b>${ovrShow(p)}</b></td><td class="r" data-l="계약">${mon(p.sal)}×${p.years}</td><td class="small" data-l="서머리그">${g ? `${GK[g]} (${slLine(a)})` : '<span class="dim">기록 없음</span>'}</td><td>${btn('보장 전환', 'ng2g', { s: 1, p: 1, v: p.id })} ${p.pick > 30 && !p.dr2Ask ? btn('투웨이 제안', 'dr2o', { s: 1, v: p.id }) : p.dr2Ask && p.dr2Ask.st === 'open' ? '<span class="small dim">투웨이 답 대기</span>' : ''} ${btn('방출', 'ng2c', { s: 1, v: p.id })}</td></tr>`; }).join('')}</table>
   <div class="small muted mt-8">2라운드 지명자는 2년 비보장 계약입니다(룰_드래프트 프로세스 4). 정규시즌 개막과 함께 보장으로 전환되므로, 서머리그 기록(관측값)과 캠프 평가를 보고 그 전에 정리하세요. 보장 전환은 기분이 오르지만 이후 방출 시 잔여 연봉이 데드캡이 됩니다.${on ? '' : ' (오프시즌·프리시즌에만 가능)'}</div></div>`;
 }
 function stashCard() {
@@ -965,6 +965,7 @@ document.addEventListener('click', async e => {
     case 'drpe': { UI.modal = { t: 'drpe', v: +v }; render(); break; }
     case 'drpego': { const r = drpeOffer(+v, +UI.modal.ext.sal, +UI.modal.ext.yrs); if (r.ok) { UI.modal = null; toast(r.msg); autosaveDue = true; } else UI.modal.msg = `<span class="bad">${r.msg}</span>`; render(); break; }
     case 'ng2g': { const p = findPlayer(+v); if (p && p.ng2 && ng2Guarantee(p)) { toast(`${p.name} 2년 보장 계약으로 전환했습니다.`); autosaveDue = true; } render(); break; }
+    case 'dr2o': { const r = dr2Offer(+v); toast(r.msg); if (r.ok) autosaveDue = true; render(); break; }
     case 'ng2c': { const r = ng2Cut(findPlayer(+v)); toast(r.msg); if (r.ok) autosaveDue = true; render(); break; }
     case 'dpass': { if (draftUserPass(k === 'cash')) { toast(k === 'cash' ? `지명을 포기하고 현금 ${mon(PASS_CASH * price(G.year))}를 받았습니다.` : '지명을 포기했습니다.'); draftStepAIanim(); } else toast('지금은 지명을 포기할 수 없습니다.'); break; }
     case 'stsign': { const r = stashSignUser(+v); toast(r.msg); render(); break; }
