@@ -1,10 +1,84 @@
-import { Activity, Briefcase, Flame, ScrollText } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  Activity,
+  Award,
+  Briefcase,
+  CheckCircle2,
+  Flame,
+  HeartPulse,
+  ScrollText,
+  Shield,
+  Sparkles,
+  Target,
+  TrendingUp,
+  UserCheck,
+  Users,
+} from 'lucide-react';
+import {
+  computeTeamStaffSynergy,
+  createInitialFrontOfficeState,
+  ensureTeamStaff,
+  getOwnerArchetypeMeta,
+  getStaffRoleLabel,
+} from '../engine/frontOfficeEngine';
 import { useGameStore } from '../store/gameStore';
+import type { StaffMember, StaffRole } from '../types/game';
+import { formatMillions } from '../utils/format';
+
+type FrontOfficeSubTab = 'owner' | 'market' | 'logs';
+type MarketRoleFilter = 'all' | StaffRole;
+
+function getRatingTierBadge(rating: number): { label: string; cls: string } {
+  if (rating >= 92) return { label: `S (${rating})`, cls: 'badge-amber' };
+  if (rating >= 86) return { label: `A (${rating})`, cls: 'badge-green' };
+  if (rating >= 80) return { label: `B+ (${rating})`, cls: 'badge-sky' };
+  return { label: `B (${rating})`, cls: 'badge-muted' };
+}
+
+function getTrustStatus(trust: number): { label: string; color: string; badgeCls: string } {
+  if (trust >= 80) return { label: '전폭적 신임', color: '#4ade80', badgeCls: 'badge-green' };
+  if (trust >= 60) return { label: '안정적 신뢰', color: '#38bdf8', badgeCls: 'badge-sky' };
+  if (trust >= 40) return { label: '주의 요망', color: '#fdb927', badgeCls: 'badge-amber' };
+  return { label: '경질 위기', color: '#e8174b', badgeCls: 'badge-red' };
+}
 
 export function FrontOfficeTab() {
-  const { teams, userTeamId, logs } = useGameStore();
-  const team = teams.find((t) => t.id === userTeamId);
-  if (!team) return null;
+  const {
+    season,
+    currentDate,
+    cba,
+    teams,
+    userTeamId,
+    frontOffice,
+    logs,
+    hireHeadCoach,
+    hireStaffMember,
+    openPlayerProfile,
+  } = useGameStore();
+
+  const [subTab, setSubTab] = useState<FrontOfficeSubTab>('owner');
+  const [marketFilter, setMarketFilter] = useState<MarketRoleFilter>('all');
+
+  const rawTeam = teams.find((t) => t.id === userTeamId);
+  const team = useMemo(() => (rawTeam ? ensureTeamStaff(rawTeam) : null), [rawTeam]);
+
+  const activeFo = useMemo(() => {
+    if (!team) return null;
+    return frontOffice ?? createInitialFrontOfficeState(team, teams, cba, currentDate);
+  }, [frontOffice, team, teams, cba, currentDate]);
+
+  if (!team || !activeFo) return null;
+
+  const archMeta = getOwnerArchetypeMeta(activeFo.ownerArchetype);
+  const trustInfo = getTrustStatus(activeFo.gmTrust);
+  const synergy = computeTeamStaffSynergy(team);
+  const budgetPct = Math.min(100, Math.round((synergy.totalStaffPayroll / Math.max(1, activeFo.staffBudget)) * 100));
+  const remainingBudget = activeFo.staffBudget - synergy.totalStaffPayroll;
+
+  const achievedGoals = activeFo.goals.filter((g) => g.status === 'achieved').length;
+  const avgProgress = Math.round(
+    activeFo.goals.reduce((s, g) => s + g.progressPct, 0) / Math.max(1, activeFo.goals.length)
+  );
 
   const leagueInjuries = teams.flatMap((t) =>
     t.players
@@ -12,150 +86,591 @@ export function FrontOfficeTab() {
       .map((p) => ({ teamAbbr: t.abbr, teamColor: t.colors.primary, player: p }))
   );
 
+  const currentStaffSlots: { role: StaffRole; member: StaffMember }[] = [
+    {
+      role: 'head_coach',
+      member: {
+        id: 'current-hc',
+        name: team.coach.name,
+        role: 'head_coach',
+        archetype: team.coach.archetype,
+        rating: team.coach.rating ?? 82,
+        salary: team.coach.salary ?? 7_000_000,
+        yearsLeft: team.coach.yearsLeft ?? 3,
+        specialty: team.coach.note,
+        offBonus: Number(Math.max(0, ((team.coach.rating ?? 82) - 78) * 0.09).toFixed(2)),
+        defBonus: Number(Math.max(0, ((team.coach.rating ?? 82) - 78) * 0.09).toFixed(2)),
+        devBonus: team.coach.archetype === 'Player Whisperer' ? 0.5 : 0.1,
+        medBonus: 0,
+      },
+    },
+    ...(
+      ['offense_coord', 'defense_coord', 'medical_director', 'player_dev'] as const
+    ).map((r) => ({ role: r, member: team.staff![r]! })),
+  ];
+
+  const allMarketCandidates: StaffMember[] = [
+    ...activeFo.coachMarket,
+    ...activeFo.staffMarket,
+  ].filter((c) => marketFilter === 'all' || c.role === marketFilter);
+
+  const renderSynergyBadges = (m: StaffMember) => (
+    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+      {m.offBonus > 0 && <span className="badge badge-sky" style={{ fontSize: 10 }}>공격 +{m.offBonus}</span>}
+      {m.defBonus > 0 && <span className="badge badge-green" style={{ fontSize: 10 }}>수비 +{m.defBonus}</span>}
+      {m.medBonus > 0 && <span className="badge badge-amber" style={{ fontSize: 10 }}>피로·부상 -{m.medBonus}%</span>}
+      {m.devBonus > 0 && <span className="badge badge-muted" style={{ fontSize: 10 }}>유망주 성장 +{m.devBonus}</span>}
+    </div>
+  );
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      {/* Top 4-KPI Front Office Strip */}
       <div className="kpi-grid">
-        <div className="panel">
-          <div className="panel-header">
-            <h2 className="panel-title">
-              <Briefcase size={16} color="#38bdf8" />
-              프런트 오피스 & GM
-            </h2>
+        <div className="kpi-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="kpi-label">구단주 신뢰도 (GM TRUST)</span>
+            <span className={`badge ${trustInfo.badgeCls}`}>{trustInfo.label}</span>
           </div>
-          <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--text-muted)' }}>단장 (GM)</span>
-              <strong>{team.gm.name}</strong>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--text-muted)' }}>2026-27 초기 기조</span>
-              <span className="badge badge-sky">{team.gm.direction}</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--text-muted)' }}>재정 성향 (§70-B)</span>
-              <span>{team.gm.financeStyle}</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--text-muted)' }}>트레이드 스탠스</span>
-              <span style={{ color: 'var(--text-secondary)' }}>{team.gm.tradeStance}</span>
-            </div>
+          <div className="kpi-value font-mono" style={{ color: trustInfo.color }}>
+            {activeFo.gmTrust} <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>/ 100</span>
+          </div>
+          <div className="rating-bar-bg" style={{ marginTop: 6, marginBottom: 6 }}>
+            <div className="rating-bar-fill" style={{ width: `${activeFo.gmTrust}%`, background: trustInfo.color }} />
+          </div>
+          <div className="kpi-sub">
+            GM {team.gm.name} · 계약 잔여 {activeFo.gmContractYears}년 (재임 {activeFo.gmCareerSeasons}시즌차)
           </div>
         </div>
 
-        <div className="panel">
-          <div className="panel-header">
-            <h2 className="panel-title">
-              <Flame size={16} color="#f97316" />
-              코칭 스태프 & 핫시트 (§22)
-            </h2>
+        <div className="kpi-card">
+          <div className="kpi-label">구단주 성향 & 핵심 기조</div>
+          <div style={{ marginTop: 4, marginBottom: 6 }}>
+            <span className={`badge ${archMeta.badgeClass}`}>{activeFo.ownerTitle}</span>
           </div>
-          <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--text-muted)' }}>감독 (Head Coach)</span>
-              <strong>{team.coach.name}</strong>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--text-muted)' }}>코칭 유형</span>
-              <span className="badge badge-amber">{team.coach.archetype}</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--text-muted)' }}>특징</span>
-              <span style={{ color: 'var(--text-secondary)' }}>{team.coach.note}</span>
-            </div>
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
-                <span style={{ color: 'var(--text-muted)' }}>핫시트 게이지 (100 도달 시 경질)</span>
-                <span className="font-mono">{team.coach.hotSeat} / 100</span>
-              </div>
-              <div className="rating-bar-bg">
-                <div
-                  className="rating-bar-fill"
-                  style={{
-                    width: `${team.coach.hotSeat}%`,
-                    background: team.coach.hotSeat >= 50 ? '#e8174b' : '#22c55e',
-                  }}
-                />
-              </div>
-            </div>
+          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>{activeFo.ownerName}</div>
+          <div className="kpi-sub" style={{ marginTop: 4 }}>
+            {team.gm.direction} · {team.gm.financeStyle}
+          </div>
+        </div>
+
+        <div
+          className="kpi-card"
+          style={{ cursor: 'pointer', borderColor: subTab === 'owner' ? '#38bdf8' : undefined }}
+          onClick={() => setSubTab('owner')}
+        >
+          <div className="kpi-label">{season} 시즌 미션 달성률</div>
+          <div className="kpi-value font-mono" style={{ color: achievedGoals >= 3 ? '#4ade80' : '#fdb927' }}>
+            {achievedGoals} / {activeFo.goals.length}
+            <span style={{ fontSize: 13, color: 'var(--text-secondary)', marginLeft: 6 }}>({avgProgress}%)</span>
+          </div>
+          <div className="kpi-sub">
+            감독 핫시트 {team.coach.hotSeat}/100 ({team.coach.name})
+          </div>
+        </div>
+
+        <div
+          className="kpi-card"
+          style={{ cursor: 'pointer', borderColor: subTab === 'market' ? '#fdb927' : undefined }}
+          onClick={() => setSubTab('market')}
+        >
+          <div className="kpi-label">스태프 예산 & 통합 시너지</div>
+          <div className="kpi-value font-mono" style={{ fontSize: 18 }}>
+            {formatMillions(synergy.totalStaffPayroll)}{' '}
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>/ {formatMillions(activeFo.staffBudget)}</span>
+          </div>
+          <div className="kpi-sub" style={{ color: '#38bdf8' }}>
+            공격 +{synergy.offBonus} · 수비 +{synergy.defBonus} · 메디컬 -{synergy.medBonus}% · 육성 +{synergy.devBonus}
           </div>
         </div>
       </div>
 
+      {/* Sub-Navigation Bar */}
       <div className="panel">
-        <div className="panel-header">
-          <h2 className="panel-title">
-            <ScrollText size={16} color="#fdb927" />
-            구단 프런트 활동 로그
-          </h2>
+        <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button
+              id="tab-fo-owner"
+              className={`btn btn-sm ${subTab === 'owner' ? 'btn-primary' : ''}`}
+              onClick={() => setSubTab('owner')}
+            >
+              <Target size={13} />
+              구단주 목표 & GM 핫시트
+            </button>
+            <button
+              id="tab-fo-market"
+              className={`btn btn-sm ${subTab === 'market' ? 'btn-primary' : ''}`}
+              onClick={() => setSubTab('market')}
+            >
+              <Users size={13} />
+              감독 · 코칭스태프 고용 시장 ({activeFo.coachMarket.length + activeFo.staffMarket.length})
+            </button>
+            <button
+              id="tab-fo-logs"
+              className={`btn btn-sm ${subTab === 'logs' ? 'btn-primary' : ''}`}
+              onClick={() => setSubTab('logs')}
+            >
+              <ScrollText size={13} />
+              프런트 로그 & 리그 부상 ({leagueInjuries.length})
+            </button>
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+            잔여 스태프 예산:{' '}
+            <strong className="font-mono" style={{ color: remainingBudget >= 0 ? '#4ade80' : '#fb7185' }}>
+              {formatMillions(remainingBudget)}
+            </strong>
+          </div>
         </div>
-        <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {logs.length === 0 ? (
-            <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>기록된 활동이 없습니다.</div>
-          ) : (
-            logs.slice(0, 15).map((log) => (
+      </div>
+
+      {/* ================= SUB-TAB 1: OWNER GOALS & HOT SEAT ================= */}
+      {subTab === 'owner' && (
+        <div className="fo-two-col">
+          {/* Left: Owner Season Mandates */}
+          <div className="panel">
+            <div className="panel-header">
+              <h2 className="panel-title">
+                <Target size={16} color="#fdb927" />
+                {season} 구단주 시즌 미션 ({achievedGoals}/{activeFo.goals.length} 달성)
+              </h2>
+              <span className={`badge ${archMeta.badgeClass}`}>{activeFo.ownerTitle}</span>
+            </div>
+            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div
-                key={log.id}
                 style={{
-                  display: 'flex',
-                  gap: 10,
-                  alignItems: 'center',
-                  padding: '8px 10px',
-                  borderRadius: 'var(--radius-sm)',
+                  padding: '10px 12px',
+                  borderRadius: 8,
                   background: 'var(--bg-elevated)',
-                  fontSize: 13,
+                  borderLeft: '3px solid #fdb927',
+                  fontSize: 12.5,
+                  color: 'var(--text-secondary)',
+                  lineHeight: 1.5,
                 }}
               >
-                <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  {log.date}
-                </span>
-                <span>{log.message}</span>
+                <strong style={{ color: 'var(--text-primary)' }}>{activeFo.ownerName} 구단주 방침:</strong>{' '}
+                {activeFo.ownerPhilosophy}
               </div>
-            ))
-          )}
-        </div>
-      </div>
 
-      <div className="panel">
-        <div className="panel-header">
-          <h2 className="panel-title">
-            <Activity size={16} color="#fb7185" />
-            리그 전체 2026-27 프리시즌 초기 부상·재활 리포트 ({leagueInjuries.length}명)
-          </h2>
-        </div>
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>팀</th>
-                <th>선수명</th>
-                <th>부상 부위</th>
-                <th>복귀 전망 / 관리 상태</th>
-              </tr>
-            </thead>
-            <tbody>
-              {leagueInjuries.map(({ teamAbbr, teamColor, player }) => (
-                <tr key={player.id}>
-                  <td>
-                    <span
-                      className="team-monogram"
-                      style={{ width: 28, height: 24, fontSize: 11, background: teamColor }}
-                    >
-                      {teamAbbr}
+              {activeFo.goals.map((goal) => {
+                const statusBadge =
+                  goal.status === 'achieved'
+                    ? { txt: '달성 완료', cls: 'badge-green', bar: '#4ade80' }
+                    : goal.status === 'at_risk'
+                      ? { txt: '위험 (주의)', cls: 'badge-amber', bar: '#fdb927' }
+                      : goal.status === 'failed'
+                        ? { txt: '미달성', cls: 'badge-red', bar: '#e8174b' }
+                        : { txt: '진행 중', cls: 'badge-sky', bar: '#38bdf8' };
+
+                return (
+                  <div key={goal.id} className={`fo-goal-card status-${goal.status}`}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        {goal.status === 'achieved' ? (
+                          <CheckCircle2 size={15} color="#4ade80" />
+                        ) : (
+                          <Award size={15} color={statusBadge.bar} />
+                        )}
+                        <strong style={{ fontSize: 13.5 }}>{goal.title}</strong>
+                      </div>
+                      <span className={`badge ${statusBadge.cls}`}>{statusBadge.txt}</span>
+                    </div>
+
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 8 }}>
+                      {goal.description}
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, marginBottom: 4 }}>
+                      <span>
+                        목표: <strong>{goal.targetLabel}</strong> · 현재: <strong style={{ color: statusBadge.bar }}>{goal.currentLabel}</strong>
+                      </span>
+                      <span className="font-mono" style={{ color: 'var(--text-muted)' }}>
+                        보상 +{goal.trustReward} / 실패 -{goal.trustPenalty}
+                      </span>
+                    </div>
+
+                    <div className="rating-bar-bg">
+                      <div className="rating-bar-fill" style={{ width: `${goal.progressPct}%`, background: statusBadge.bar }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Right: Head Coach Hot Seat + Staff Synergy Summary */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div className="panel">
+              <div className="panel-header">
+                <h2 className="panel-title">
+                  <Flame size={16} color="#f97316" />
+                  현임 감독 & 핫시트 평가
+                </h2>
+                <button
+                  id="btn-open-coach-market"
+                  className="btn btn-sm btn-primary"
+                  onClick={() => {
+                    setMarketFilter('head_coach');
+                    setSubTab('market');
+                  }}
+                >
+                  감독 교체 / FA 시장
+                </button>
+              </div>
+              <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div>
+                    <div className="font-display" style={{ fontSize: 20, fontWeight: 700 }}>{team.coach.name}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{team.coach.note}</div>
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <span className={`badge ${getRatingTierBadge(team.coach.rating ?? 82).cls}`}>
+                      {getRatingTierBadge(team.coach.rating ?? 82).label}
                     </span>
-                  </td>
-                  <td>
-                    <strong>{player.name}</strong>
-                  </td>
-                  <td>{player.injury?.injury}</td>
-                  <td style={{ color: player.injury?.severity === 'season' ? '#fb7185' : 'var(--text-secondary)' }}>
-                    {player.injury?.status}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                    <div className="font-mono" style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>
+                      연 {formatMillions(team.coach.salary ?? 7_000_000)} · 잔여 {team.coach.yearsLeft ?? 3}년
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ color: 'var(--text-muted)' }}>코칭 유형 (경기 엔진 보너스)</span>
+                  <span className="badge badge-amber">{team.coach.archetype}</span>
+                </div>
+
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
+                    <span style={{ color: 'var(--text-muted)' }}>감독 핫시트 게이지 (경질 압박도)</span>
+                    <span className="font-mono" style={{ color: team.coach.hotSeat >= 55 ? '#fb7185' : '#4ade80', fontWeight: 700 }}>
+                      {team.coach.hotSeat} / 100
+                    </span>
+                  </div>
+                  <div className="rating-bar-bg">
+                    <div
+                      className="rating-bar-fill"
+                      style={{
+                        width: `${team.coach.hotSeat}%`,
+                        background: team.coach.hotSeat >= 60 ? '#e8174b' : team.coach.hotSeat >= 35 ? '#fdb927' : '#22c55e',
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Staff Synergy Breakdown Card */}
+            <div className="panel">
+              <div className="panel-header">
+                <h2 className="panel-title">
+                  <Sparkles size={16} color="#38bdf8" />
+                  구단 코칭 · 메디컬 · 육성 시너지 (엔진 실시간 반영)
+                </h2>
+                <button
+                  className="btn btn-sm"
+                  onClick={() => {
+                    setMarketFilter('all');
+                    setSubTab('market');
+                  }}
+                >
+                  스태프 보강
+                </button>
+              </div>
+              <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+                  <div className="fo-synergy-pill">
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <TrendingUp size={12} color="#38bdf8" /> 공격 전술 보너스
+                    </span>
+                    <strong className="font-mono" style={{ fontSize: 17, color: '#38bdf8' }}>+{synergy.offBonus}</strong>
+                  </div>
+                  <div className="fo-synergy-pill">
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <Shield size={12} color="#4ade80" /> 수비 조직력 보너스
+                    </span>
+                    <strong className="font-mono" style={{ fontSize: 17, color: '#4ade80' }}>+{synergy.defBonus}</strong>
+                  </div>
+                  <div className="fo-synergy-pill">
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <HeartPulse size={12} color="#fdb927" /> 피로·부상 위험 경감
+                    </span>
+                    <strong className="font-mono" style={{ fontSize: 17, color: '#fdb927' }}>-{synergy.medBonus}%</strong>
+                  </div>
+                  <div className="fo-synergy-pill">
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <Briefcase size={12} color="#c084fc" /> U-25 유망주 성장
+                    </span>
+                    <strong className="font-mono" style={{ fontSize: 17, color: '#c084fc' }}>+{synergy.devBonus}</strong>
+                  </div>
+                </div>
+
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                  • <strong>공격/수비 코치</strong>는 경기 시뮬레이션 팀 공격·수비 레이팅에, <strong>메디컬 디렉터</strong>는 경기 후 피로 누적과 부상 확률 경감에, <strong>육성 코치</strong>는 오프시즌 유망주 OVR 성장에 실시간 반영됩니다.
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* ================= SUB-TAB 2: COACH & STAFF HIRING MARKET ================= */}
+      {subTab === 'market' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          {/* Current 5-Slot Coaching & Medical Staff Board */}
+          <div className="panel">
+            <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <h2 className="panel-title">
+                <UserCheck size={16} color="#4ade80" />
+                {team.abbr} 현재 5인 코칭 · 메디컬 · 육성 스태프 구성
+              </h2>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span className="font-mono" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                  예산 사용 {formatMillions(synergy.totalStaffPayroll)} / {formatMillions(activeFo.staffBudget)} ({budgetPct}%)
+                </span>
+                <div className="rating-bar-bg" style={{ width: 96 }}>
+                  <div
+                    className="rating-bar-fill"
+                    style={{
+                      width: `${budgetPct}%`,
+                      background: budgetPct >= 95 ? '#e8174b' : budgetPct >= 80 ? '#fdb927' : '#4ade80',
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="panel-body">
+              <div className="fo-staff-slots-grid">
+                {currentStaffSlots.map(({ role, member }) => {
+                  const tier = getRatingTierBadge(member.rating);
+                  return (
+                    <div key={role} className={`fo-staff-slot-card ${role === 'head_coach' ? 'is-hc' : ''}`}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                        <span style={{ fontSize: 10.5, fontWeight: 700, color: role === 'head_coach' ? '#fdb927' : 'var(--accent-sky)' }}>
+                          {getStaffRoleLabel(role)}
+                        </span>
+                        <span className={`badge ${tier.cls}`} style={{ fontSize: 10 }}>{tier.label}</span>
+                      </div>
+                      <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 2 }}>{member.name}</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 6 }}>
+                        {member.archetype} · 연 {formatMillions(member.salary)}
+                      </div>
+                      {renderSynergyBadges(member)}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* FA Coach & Staff Hiring Market */}
+          <div className="panel">
+            <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <h2 className="panel-title">
+                <Users size={16} color="#fdb927" />
+                FA 감독 · 어시스턴트 코치 · 메디컬 디렉터 영입 시장 ({allMarketCandidates.length}명)
+              </h2>
+              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                {(
+                  [
+                    ['all', '전체'],
+                    ['head_coach', '감독 (FA)'],
+                    ['offense_coord', '공격 코치'],
+                    ['defense_coord', '수비 코치'],
+                    ['medical_director', '메디컬 디렉터'],
+                    ['player_dev', '육성 코치'],
+                  ] as const
+                ).map(([roleKey, lbl]) => (
+                  <button
+                    key={roleKey}
+                    id={`btn-market-filter-${roleKey}`}
+                    className={`btn btn-sm ${marketFilter === roleKey ? 'btn-primary' : ''}`}
+                    onClick={() => setMarketFilter(roleKey)}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="panel-body">
+              <div className="fo-market-grid">
+                {allMarketCandidates.map((cand) => {
+                  const isHc = cand.role === 'head_coach';
+                  const currentSalaryOfSlot =
+                    cand.role === 'head_coach'
+                      ? team.coach.salary ?? 7_000_000
+                      : team.staff?.[cand.role]?.salary ?? 0;
+                  const netDelta = cand.salary - currentSalaryOfSlot;
+                  const projectedTotal = synergy.totalStaffPayroll + netDelta;
+                  const affordable = projectedTotal <= activeFo.staffBudget;
+                  const tier = getRatingTierBadge(cand.rating);
+
+                  return (
+                    <div key={cand.id} className={`fo-market-card ${isHc ? 'is-hc' : ''}`}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                        <span className={`badge ${isHc ? 'badge-amber' : 'badge-sky'}`} style={{ fontSize: 10.5 }}>
+                          {getStaffRoleLabel(cand.role)}
+                        </span>
+                        <span className={`badge ${tier.cls}`}>{tier.label}</span>
+                      </div>
+
+                      <div className="font-display" style={{ fontSize: 17, fontWeight: 700, marginBottom: 2 }}>
+                        {cand.name}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: 'var(--accent-sky)', marginBottom: 4 }}>
+                        {cand.archetype}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginBottom: 8, minHeight: 32 }}>
+                        {cand.specialty}
+                      </div>
+
+                      {renderSynergyBadges(cand)}
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          marginTop: 10,
+                          paddingTop: 8,
+                          borderTop: '1px solid var(--border-subtle)',
+                          gap: 8,
+                        }}
+                      >
+                        <div>
+                          <div className="font-mono" style={{ fontSize: 12.5, fontWeight: 700 }}>
+                            연 {formatMillions(cand.salary)} · {cand.yearsLeft}년
+                          </div>
+                          <div style={{ fontSize: 10.5, color: netDelta > 0 ? '#fdb927' : '#4ade80' }}>
+                            예산 변동 {netDelta >= 0 ? `+${formatMillions(netDelta)}` : formatMillions(netDelta)}
+                          </div>
+                        </div>
+
+                        <button
+                          id={`btn-hire-${cand.id}`}
+                          className={`btn btn-sm ${affordable ? (isHc ? 'btn-primary' : 'btn-sky') : ''}`}
+                          disabled={!affordable}
+                          onClick={() => (isHc ? hireHeadCoach(cand.id) : hireStaffMember(cand.id))}
+                        >
+                          {!affordable ? '예산 초과' : isHc ? '감독 선임' : '스태프 고용'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= SUB-TAB 3: LOGS & LEAGUE INJURY REPORT ================= */}
+      {subTab === 'logs' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          {activeFo.firedCoaches.length > 0 && (
+            <div className="panel">
+              <div className="panel-header">
+                <h2 className="panel-title">감독 경질 · 교체 히스토리 ({activeFo.firedCoaches.length}건)</h2>
+              </div>
+              <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {activeFo.firedCoaches.map((fc, idx) => (
+                  <div key={`${fc.name}-${idx}`} className="contract-history-item draft">
+                    <div>
+                      <strong>{fc.name}</strong> · 경질 당시 성적 {fc.record}
+                    </div>
+                    <span className="font-mono" style={{ fontSize: 12, color: '#fb7185' }}>
+                      {fc.date} · 바이아웃 {formatMillions(fc.buyout)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="panel">
+            <div className="panel-header">
+              <h2 className="panel-title">
+                <ScrollText size={16} color="#fdb927" />
+                구단 프런트 활동 로그 ({logs.length})
+              </h2>
+            </div>
+            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+              {logs.length === 0 ? (
+                <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>기록된 활동이 없습니다.</div>
+              ) : (
+                logs.slice(0, 20).map((log) => (
+                  <div
+                    key={log.id}
+                    style={{
+                      display: 'flex',
+                      gap: 10,
+                      alignItems: 'center',
+                      padding: '8px 10px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-elevated)',
+                      fontSize: 12.5,
+                    }}
+                  >
+                    <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                      {log.date}
+                    </span>
+                    <span>{log.message}</span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          <div className="panel">
+            <div className="panel-header">
+              <h2 className="panel-title">
+                <Activity size={16} color="#fb7185" />
+                리그 전체 부상 · 재활 리포트 ({leagueInjuries.length}명)
+              </h2>
+            </div>
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>팀</th>
+                    <th>선수명</th>
+                    <th>부상 부위</th>
+                    <th>복귀 전망 / 관리 상태</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {leagueInjuries.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 20 }}>
+                        현재 리그 전체에 등록된 부상자가 없습니다.
+                      </td>
+                    </tr>
+                  ) : (
+                    leagueInjuries.map(({ teamAbbr, teamColor, player }) => (
+                      <tr key={player.id}>
+                        <td>
+                          <span
+                            className="team-monogram"
+                            style={{ width: 28, height: 24, fontSize: 11, background: teamColor }}
+                          >
+                            {teamAbbr}
+                          </span>
+                        </td>
+                        <td>
+                          <button className="player-link" onClick={() => openPlayerProfile(player.id)}>
+                            {player.name}
+                          </button>
+                        </td>
+                        <td>{player.injury?.injury}</td>
+                        <td style={{ color: player.injury?.severity === 'season' ? '#fb7185' : 'var(--text-secondary)' }}>
+                          {player.injury?.status}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

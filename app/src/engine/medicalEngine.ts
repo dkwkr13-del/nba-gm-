@@ -9,6 +9,7 @@ import type {
   ScheduledGame,
   Team,
 } from '../types/game';
+import { computeTeamStaffSynergy } from './frontOfficeEngine';
 
 const MINOR_INJURIES: { name: string; minGames: number; maxGames: number; severity: 'managed' | 'long' }[] = [
   { name: '발목 염좌 (Ankle Sprain)', minGames: 2, maxGames: 5, severity: 'managed' },
@@ -306,13 +307,18 @@ export function applyPostGameFatigueAndMedical(params: {
       continue;
     }
 
-    // 3. Player played -> accumulate fatigue based on minutes, B2B, age, and tactical pace
+    // 3. Player played -> accumulate fatigue based on minutes, B2B, age, tactical pace, and Medical Director synergy
+    const medBonus = team.staff ? computeTeamStaffSynergy(team).medBonus : 0;
+    const medFactor = Math.max(0.7, 1 - medBonus / 100);
     const minLoad = line.min * 0.28;
     const b2bLoad = isB2B ? 7 : 0;
     const ageLoad = p.age >= 34 ? 4 : p.age >= 31 ? 2 : 0;
     const capReduction = hasMinuteRestriction(p) ? 0.65 : 1.0;
 
-    nextFatigue = Math.min(100, Math.round(nextFatigue + (minLoad + b2bLoad + ageLoad + pacePenalty) * capReduction));
+    nextFatigue = Math.min(
+      100,
+      Math.round(nextFatigue + (minLoad + b2bLoad + ageLoad + pacePenalty) * capReduction * medFactor)
+    );
     p.fatigue = nextFatigue;
     p.lastPlayedDate = gameDate;
 
@@ -322,7 +328,7 @@ export function applyPostGameFatigueAndMedical(params: {
 
     // 4. Fatigue-driven realistic injury check (only meaningful when fatigued >= 66 or B2B overload)
     if (!p.injury && nextFatigue >= 66) {
-      let injProb = (nextFatigue - 62) * 0.00055; // ~1.5% at 90 fatigue
+      let injProb = (nextFatigue - 62) * 0.00055 * medFactor; // ~1.5% at 90 fatigue, reduced by Medical Director
       if (isB2B) injProb *= 1.65;
       if (p.age >= 32) injProb *= 1.35;
       if (hasMinuteRestriction(p)) injProb *= 0.4;

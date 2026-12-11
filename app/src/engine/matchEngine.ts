@@ -1,4 +1,5 @@
 import type { GameResult, Player, PlayerBoxLine, Team } from '../types/game';
+import { computeTeamStaffSynergy } from './frontOfficeEngine';
 import { hasMinuteRestriction, shouldRestPlayerForGame } from './medicalEngine';
 
 function randNormal(): number {
@@ -48,6 +49,13 @@ function computeTeamStrength(team: Team, rotation: Player[], isHome: boolean): {
   if (team.coach.archetype === 'System Coach') {
     off += 0.7;
     def += 0.7;
+  }
+
+  // Front Office coaching staff synergy (Head Coach rating + OC/DC bonuses)
+  if (team.staff || team.coach.rating) {
+    const syn = computeTeamStaffSynergy(team);
+    off += syn.offBonus * 0.65;
+    def += syn.defBonus * 0.65;
   }
 
   // User tactics modifiers

@@ -117,6 +117,58 @@ export interface TeamCoach {
   archetype: string;
   note: string;
   hotSeat: number;
+  rating?: number;
+  salary?: number;
+  yearsLeft?: number;
+}
+
+export type OwnerArchetype = 'win_now' | 'sustainable_contender' | 'tax_saver' | 'rebuilder';
+export type OwnerGoalCategory = 'wins' | 'playoffs' | 'nba_cup' | 'finance' | 'youth' | 'roster';
+export type StaffRole = 'head_coach' | 'offense_coord' | 'defense_coord' | 'medical_director' | 'player_dev';
+
+export interface OwnerGoal {
+  id: string;
+  category: OwnerGoalCategory;
+  title: string;
+  description: string;
+  targetLabel: string;
+  currentLabel: string;
+  progressPct: number; // 0..100
+  status: 'in_progress' | 'achieved' | 'at_risk' | 'failed';
+  trustReward: number;
+  trustPenalty: number;
+}
+
+export interface StaffMember {
+  id: string;
+  name: string;
+  role: StaffRole;
+  archetype: string;
+  rating: number; // 68..96
+  salary: number; // annual staff salary
+  yearsLeft: number; // 1..4
+  specialty: string;
+  offBonus: number;
+  defBonus: number;
+  devBonus: number;
+  medBonus: number; // % fatigue & injury risk reduction (0..25)
+}
+
+export interface FrontOfficeState {
+  ownerName: string;
+  ownerArchetype: OwnerArchetype;
+  ownerTitle: string;
+  ownerPhilosophy: string;
+  gmTrust: number; // 0..100
+  gmContractYears: number;
+  gmCareerSeasons: number;
+  staffBudget: number;
+  goals: OwnerGoal[];
+  coachMarket: StaffMember[];
+  staffMarket: StaffMember[];
+  firedCoaches: { name: string; date: string; record: string; buyout: number }[];
+  lastEvaluationDate: string;
+  warningSentThisSeason?: boolean;
 }
 
 export interface TeamPicks {
@@ -149,6 +201,7 @@ export interface Team {
   teamOvr: number;
   gm: TeamGM;
   coach: TeamCoach;
+  staff?: Partial<Record<Exclude<StaffRole, 'head_coach'>, StaffMember>>;
   players: Player[];
   picks: TeamPicks;
   tactics?: TeamTactics;
@@ -905,6 +958,7 @@ export interface PersistedGameSnapshot {
     seasonHistory?: SeasonHistoryRecord[];
     careerStats?: Record<string, PlayerCareerStats>;
     hallOfFame?: HallOfFameInductee[];
+    frontOffice?: FrontOfficeState | null;
   };
 }
 

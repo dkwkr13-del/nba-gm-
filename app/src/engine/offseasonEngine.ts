@@ -10,6 +10,7 @@ import type {
 } from '../types/game';
 import { computeTeamOvr } from '../utils/format';
 import { buildExpiringFreeAgentMeta, buildFaPriorityProfile } from './freeAgencyEngine';
+import { computeTeamStaffSynergy } from './frontOfficeEngine';
 import { advanceRookieCeilingForNewSeason, buildInitialRookieCeiling } from './scoutingEngine';
 
 // 2026-27 rookie scale 1st round salaries (120% scale, picks 1..30)
@@ -571,6 +572,7 @@ export function rolloverToNextSeason(
     .filter((f) => f.age < 40);
 
   const nextTeams = teams.map((t) => {
+    const devBoost = t.staff ? Math.round(computeTeamStaffSynergy(t).devBonus * 0.6) : 0;
     const keptPlayers: Player[] = [];
     for (const p of t.players) {
       const nextAge = p.age + 1;
@@ -585,9 +587,9 @@ export function rolloverToNextSeason(
       if (p.rookieMeta && p.rookieMeta.yearsPro < 4 && p.ovr < p.rookieMeta.trueCeiling) {
         const gap = p.rookieMeta.trueCeiling - p.ovr;
         const baseStep = Math.max(1, Math.min(5, Math.round(gap * 0.34)));
-        delta = Math.max(0, baseStep + Math.floor(Math.random() * 3) - 1);
-      } else if (nextAge <= 22) delta = Math.floor(Math.random() * 4) + 1; // +1..+4
-      else if (nextAge <= 25) delta = Math.floor(Math.random() * 3) + 1; // +1..+3
+        delta = Math.max(0, baseStep + Math.floor(Math.random() * 3) - 1) + (devBoost > 0 ? 1 : 0);
+      } else if (nextAge <= 22) delta = Math.floor(Math.random() * 4) + 1 + devBoost; // +1..+4 (+dev)
+      else if (nextAge <= 25) delta = Math.floor(Math.random() * 3) + 1 + (devBoost >= 1 ? 1 : 0); // +1..+3 (+dev)
       else if (nextAge <= 29) delta = Math.floor(Math.random() * 3) - 1; // -1..+1
       else if (nextAge <= 31) delta = -Math.floor(Math.random() * 2) - 1; // -1..-2
       else if (nextAge <= 34) delta = -Math.floor(Math.random() * 2) - 2; // -2..-3

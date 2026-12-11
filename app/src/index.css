@@ -2162,6 +2162,95 @@ button {
   }
 }
 
+/* Phase 8A: Owner Goals, GM Trust & Coaching Staff Market */
+.fo-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 1080px) {
+  .fo-two-col {
+    grid-template-columns: 1fr;
+  }
+}
+.fo-goal-card {
+  padding: 12px 14px;
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--accent-sky);
+}
+.fo-goal-card.status-achieved {
+  border-left-color: #4ade80;
+  background: rgba(74, 222, 128, 0.06);
+}
+.fo-goal-card.status-at_risk {
+  border-left-color: #fdb927;
+  background: rgba(253, 185, 39, 0.06);
+}
+.fo-goal-card.status-failed {
+  border-left-color: #e8174b;
+  background: rgba(232, 23, 75, 0.06);
+}
+.fo-synergy-pill {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+.fo-staff-slots-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 1180px) {
+  .fo-staff-slots-grid {
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  }
+}
+.fo-staff-slot-card {
+  padding: 11px 12px;
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+.fo-staff-slot-card.is-hc {
+  border-color: rgba(253, 185, 39, 0.45);
+  background: linear-gradient(180deg, rgba(253, 185, 39, 0.09), var(--bg-elevated));
+}
+.fo-market-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 1180px) {
+  .fo-market-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 720px) {
+  .fo-market-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.fo-market-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 13px 14px;
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+.fo-market-card.is-hc {
+  border-color: rgba(253, 185, 39, 0.35);
+}
+
+
 
 
 

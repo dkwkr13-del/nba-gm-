@@ -35,6 +35,13 @@ import {
   validateSignAndTrade,
 } from '../engine/freeAgencyEngine';
 import {
+  createInitialFrontOfficeState,
+  ensureTeamStaff,
+  evaluateFrontOfficeProgress,
+  hireAssistantStaffFromMarket,
+  hireHeadCoachFromMarket,
+} from '../engine/frontOfficeEngine';
+import {
   createInitialOnboardingInbox,
   createMilestoneMessages,
   getRecommendedTacticsForCoach,
@@ -96,6 +103,7 @@ import type {
   FaExceptionType,
   FreeAgencyState,
   FreeAgent,
+  FrontOfficeState,
   GameResult,
   HallOfFameInductee,
   InboxMessage,
@@ -197,6 +205,7 @@ interface GameStore {
   seasonHistory: SeasonHistoryRecord[];
   careerStats: Record<string, PlayerCareerStats>;
   hallOfFame: HallOfFameInductee[];
+  frontOffice: FrontOfficeState | null;
   logs: ActivityLog[];
   activeTab: ActiveTab;
   selectedPlayerId: string | null;
@@ -246,6 +255,8 @@ interface GameStore {
   setPlayerLoadManagement: (playerId: string, plan: LoadManagementPlan) => Promise<void>;
   setPlayerRehabProtocol: (playerId: string, protocol: InjuryRehabProtocol) => Promise<void>;
   applyRecommendedLoadManagement: () => Promise<void>;
+  hireHeadCoach: (candidateId: string) => Promise<void>;
+  hireStaffMember: (candidateId: string) => Promise<void>;
   resolveNarrativeChoice: (choice: NarrativeChoice) => Promise<void>;
 
   advanceDays: (days: number) => Promise<void>;
@@ -356,6 +367,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       seasonHistory: state.seasonHistory,
       careerStats: state.careerStats,
       hallOfFame: state.hallOfFame,
+      frontOffice: state.frontOffice,
     },
   };
 }
@@ -742,6 +754,24 @@ function runSimulationUntil(
     }
   }
 
+  let nextFrontOffice = state.frontOffice;
+  if (userTeam) {
+    const baseFo =
+      nextFrontOffice ??
+      createInitialFrontOfficeState(userTeam, finalTeams, state.cba, targetDate);
+    nextFrontOffice = evaluateFrontOfficeProgress({
+      frontOffice: baseFo,
+      team: userTeam,
+      allTeams: finalTeams,
+      cba: state.cba,
+      nbaCup: nextCup,
+      playoffs: nextPlayoffs,
+      currentDate: targetDate,
+      newInbox,
+      newLogs,
+    });
+  }
+
   return {
     teams: finalTeams,
     schedule: nextSchedule,
@@ -753,6 +783,7 @@ function runSimulationUntil(
     leagueTrades: [...aiTradeRes.trades, ...state.leagueTrades].slice(0, 120),
     scouting: scoutAdvance.scouting,
     currentAwards: nextAwards,
+    frontOffice: nextFrontOffice,
     logs: [...newLogs, ...state.logs].slice(0, 200),
     gamePhase: nextPhase,
     playoffs: nextPlayoffs,
@@ -923,6 +954,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   seasonHistory: [],
   careerStats: {},
   hallOfFame: [],
+  frontOffice: null,
   logs: [],
   activeTab: 'home',
   selectedPlayerId: null,
@@ -942,20 +974,26 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   selectTeam: async (teamId: string) => {
-    const freshTeams = cloneInitialTeams();
+    const freshTeams = cloneInitialTeams().map((t) => ensureTeamStaff(t));
     const freshFAs = cloneInitialFAs();
     const schedBundle = generateSeasonScheduleBundle(freshTeams, Date.now() % 100000, 2026);
     const freshCup = createInitialNbaCupState(initialData.meta.season, schedBundle.cupGroups, 2026);
     const team = freshTeams.find((t) => t.id === teamId);
     if (!team) return;
 
+    const freshFrontOffice = createInitialFrontOfficeState(
+      team,
+      freshTeams,
+      initialData.cba,
+      initialData.meta.startDate
+    );
     const freshDraftClass = structuredClone(initialData.draft2027);
     const initInbox = createInitialOnboardingInbox(team, initialData.cba, initialData.meta.startDate, initialData.meta.season);
     const initLog: ActivityLog = {
       id: `log-init-${Date.now()}`,
       date: initialData.meta.startDate,
       type: 'system',
-      message: `[${team.name}] 단장으로 부임했습니다. 2026-27 NBA 일정(Emirates NBA 컵 · 크리스마스 빅매치 포함)과 초기 브리핑 4통이 준비되었습니다.`,
+      message: `[${team.name}] 단장으로 부임했습니다. 구단주(${freshFrontOffice.ownerTitle}) 시즌 미션 4개와 초기 브리핑 4통이 준비되었습니다.`,
     };
     set({
       season: initialData.meta.season,
@@ -987,6 +1025,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       seasonHistory: [],
       careerStats: {},
       hallOfFame: [],
+      frontOffice: freshFrontOffice,
       logs: [initLog],
       activeTab: 'home',
       selectedPlayerId: null,
@@ -1821,6 +1860,69 @@ export const useGameStore = create<GameStore>((set, get) => ({
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
+  hireHeadCoach: async (candidateId) => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const idx = state.teams.findIndex((t) => t.id === state.userTeamId);
+    if (idx < 0) return;
+
+    const baseFo =
+      state.frontOffice ??
+      createInitialFrontOfficeState(state.teams[idx], state.teams, state.cba, state.currentDate);
+    const res = hireHeadCoachFromMarket({
+      frontOffice: baseFo,
+      team: state.teams[idx],
+      candidateId,
+      currentDate: state.currentDate,
+    });
+    if (!res.ok) {
+      set({ toast: { message: res.note, tone: 'error' } });
+      return;
+    }
+
+    const nextTeams = structuredClone(state.teams);
+    nextTeams[idx] = res.team;
+    set({
+      teams: nextTeams,
+      frontOffice: res.frontOffice,
+      inbox: res.inboxMessage ? [res.inboxMessage, ...state.inbox].slice(0, 80) : state.inbox,
+      logs: res.log ? [res.log, ...state.logs].slice(0, 200) : state.logs,
+      toast: { message: res.note, tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  hireStaffMember: async (candidateId) => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const idx = state.teams.findIndex((t) => t.id === state.userTeamId);
+    if (idx < 0) return;
+
+    const baseFo =
+      state.frontOffice ??
+      createInitialFrontOfficeState(state.teams[idx], state.teams, state.cba, state.currentDate);
+    const res = hireAssistantStaffFromMarket({
+      frontOffice: baseFo,
+      team: state.teams[idx],
+      candidateId,
+      currentDate: state.currentDate,
+    });
+    if (!res.ok) {
+      set({ toast: { message: res.note, tone: 'error' } });
+      return;
+    }
+
+    const nextTeams = structuredClone(state.teams);
+    nextTeams[idx] = res.team;
+    set({
+      teams: nextTeams,
+      frontOffice: res.frontOffice,
+      logs: res.log ? [res.log, ...state.logs].slice(0, 200) : state.logs,
+      toast: { message: res.note, tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
   resolveNarrativeChoice: async (choice) => {
     const state = get();
     if (!state.userTeamId || !state.activeEvent) return;
@@ -1865,6 +1967,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       leagueTrades: sim.leagueTrades,
       scouting: sim.scouting,
       currentAwards: sim.currentAwards,
+      frontOffice: sim.frontOffice,
       logs: sim.logs,
       toast: {
         message:
@@ -1911,6 +2014,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       leagueTrades: sim.leagueTrades,
       scouting: sim.scouting,
       currentAwards: sim.currentAwards,
+      frontOffice: sim.frontOffice,
       logs: sim.logs,
       activeBoxScore: sim.latestUserGame,
       toast: {
@@ -1953,6 +2057,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         leagueTrades: preSim.leagueTrades,
         scouting: preSim.scouting,
         currentAwards: preSim.currentAwards,
+        frontOffice: preSim.frontOffice,
         logs: preSim.logs,
       });
       workingState = get();
@@ -2144,6 +2249,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         leagueTrades: sim.leagueTrades,
         scouting: sim.scouting,
         currentAwards: sim.currentAwards,
+        frontOffice: sim.frontOffice,
         logs: sim.logs,
         liveMatch: null,
         activeBoxScore: result,
@@ -2221,6 +2327,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       leagueTrades: sim.leagueTrades,
       scouting: sim.scouting,
       currentAwards: sim.currentAwards,
+      frontOffice: sim.frontOffice,
       logs: sim.logs,
       activeTab: 'standings',
       toast: {
@@ -2352,6 +2459,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
         : []),
     ];
 
+    const userTeamForPo = state.teams.find((t) => t.id === state.userTeamId);
+    const nextFoPo =
+      userTeamForPo && state.frontOffice
+        ? evaluateFrontOfficeProgress({
+            frontOffice: state.frontOffice,
+            team: userTeamForPo,
+            allTeams: state.teams,
+            cba: state.cba,
+            nbaCup: state.nbaCup,
+            playoffs: nextPo,
+            currentDate: nextDate,
+          })
+        : state.frontOffice;
+
     set({
       currentDate: nextDate,
       gamePhase: nextPo.stage === 'complete' ? '오프시즌' : '플레이오프',
@@ -2360,6 +2481,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       currentAwards: finalAwards,
       seasonHistory: nextHistory,
       careerStats: nextCareer,
+      frontOffice: nextFoPo,
       inbox: [...extraInbox, ...state.inbox].slice(0, 80),
       logs: [
         ...scoutAdv.logs,
@@ -3371,6 +3493,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       message: `🎉 ${nextSeasonLabel} 트레이닝 캠프 개막! (7월 FA 총 ${faState?.completedSignings.length ?? 0}건 계약 완료)`,
     };
 
+    const nextFrontOfficeCamp = nextUserTeam
+      ? createInitialFrontOfficeState(nextUserTeam, filled.teams, state.cba, startDate, state.frontOffice)
+      : state.frontOffice;
+
     set({
       season: nextSeasonLabel,
       seasonStartYear: nextStartYear,
@@ -3392,6 +3518,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       counterOfferDraft: null,
       scouting: createInitialScoutingState(nextDraftClass, nextStartYear + 1),
       currentAwards: null,
+      frontOffice: nextFrontOfficeCamp,
       inbox: [...newSeasonInbox, ...state.inbox].slice(0, 80),
       selectedMessageId: newSeasonInbox[0]?.id ?? null,
       prepReviewed: false,
@@ -3459,6 +3586,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       message: `🎉 ${nextSeasonLabel} 시즌 개막! (샐러리캡 +7% 상승, 은퇴 ${rolled.retiredNames.length}명${hofRes.newInductees.length > 0 ? ` · 명예의 전당 헌액 ${hofRes.newInductees.length}명` : ''})`,
     };
 
+    const nextFrontOfficeNew = nextUserTeam
+      ? createInitialFrontOfficeState(nextUserTeam, filled.teams, rolled.cba, startDate, state.frontOffice)
+      : state.frontOffice;
+
     set({
       season: nextSeasonLabel,
       seasonStartYear: nextStartYear,
@@ -3483,6 +3614,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       currentAwards: null,
       careerStats: hofRes.careerStats,
       hallOfFame: nextHallOfFame,
+      frontOffice: nextFrontOfficeNew,
       inbox: [...newSeasonInbox, ...state.inbox].slice(0, 80),
       selectedMessageId: newSeasonInbox[0]?.id ?? null,
       prepReviewed: false,
@@ -3542,6 +3674,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
         : generateSeasonSchedule(teams, yr * 100 + 7, yr);
       const restoredCup =
         snap.state.nbaCup ?? reconstructNbaCupFromSchedule(snap.state.season, teams, restoredSchedule, yr);
+      const staffTeams = teams.map((t) => ensureTeamStaff(t));
+      const restoredUserTeam = staffTeams.find((t) => t.id === snap.state.userTeamId);
+      const restoredFrontOffice =
+        snap.state.frontOffice ??
+        (restoredUserTeam
+          ? createInitialFrontOfficeState(restoredUserTeam, staffTeams, get().cba, snap.state.currentDate)
+          : null);
 
       set({
         season: snap.state.season,
@@ -3549,7 +3688,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         currentDate: snap.state.currentDate,
         gamePhase: snap.state.gamePhase,
         userTeamId: snap.state.userTeamId,
-        teams,
+        teams: staffTeams,
         freeAgents: snap.state.freeAgents,
         logs: snap.state.logs,
         schedule: restoredSchedule,
@@ -3588,6 +3727,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         seasonHistory: snap.state.seasonHistory ?? [],
         careerStats: snap.state.careerStats ?? {},
         hallOfFame: snap.state.hallOfFame ?? [],
+        frontOffice: restoredFrontOffice,
         activeTab: 'home',
         selectedPlayerId: null,
         profilePlayerId: null,
