@@ -266,6 +266,7 @@ interface GameStore {
     tactics?: TeamTactics;
     foulStrategy?: LiveFoulStrategy;
     focusPlayerId?: string | null;
+    autoRotate?: boolean;
   }) => void;
   resumeLiveMatch: () => void;
   commitLiveMatchResult: () => Promise<void>;

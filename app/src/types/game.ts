@@ -560,6 +560,7 @@ export interface LiveMatchState {
     foulStrategy: LiveFoulStrategy;
     focusPlayerId: string | null;
     momentumBoost: number; // decays over next possessions after timeout
+    autoRotate: boolean; // coach auto-manages user subs by stamina/fouls when true
   };
   homePlayers: LivePlayerState[];
   awayPlayers: LivePlayerState[];

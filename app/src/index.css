@@ -636,8 +636,8 @@ button {
 /* Two-column Split (Roster + Player Detail) */
 .roster-layout {
   display: grid;
-  grid-template-columns: 1fr 340px;
-  gap: 18px;
+  grid-template-columns: minmax(0, 1fr) 332px;
+  gap: 16px;
   align-items: start;
 }
 @media (max-width: 1080px) {
@@ -2089,6 +2089,79 @@ button {
 .live-player-row:disabled {
   cursor: default;
 }
+
+/* Phase 7B: 1280px Laptop & Compact Desktop Responsive Polish */
+@media (max-width: 1360px) {
+  .workspace-shell {
+    grid-template-columns: 196px minmax(0, 1fr);
+  }
+  .sidebar {
+    padding: 12px 8px 24px;
+    gap: 12px;
+  }
+  .sidebar-item {
+    padding: 7px 9px;
+    font-size: 12.5px;
+  }
+  .main-content {
+    padding: 14px 16px 32px;
+  }
+  .kpi-grid {
+    gap: 12px;
+  }
+  .kpi-card {
+    padding: 12px 14px;
+  }
+  .kpi-value {
+    font-size: 21px;
+  }
+  .roster-layout {
+    grid-template-columns: minmax(0, 1fr) 292px;
+    gap: 12px;
+  }
+  .data-table th,
+  .data-table td {
+    padding: 8px 7px;
+    font-size: 12px;
+  }
+  .player-link {
+    font-size: 12.5px;
+  }
+  .trade-teams-grid-2 {
+    gap: 12px;
+  }
+  .trade-teams-grid-3 {
+    gap: 10px;
+  }
+  .live-modal-backdrop {
+    padding: 10px;
+  }
+  .live-modal-card {
+    max-height: 96vh;
+  }
+  .live-scoreboard-header {
+    padding: 10px 14px;
+    gap: 10px;
+  }
+  .live-big-score {
+    font-size: 34px;
+    min-width: 58px;
+  }
+  .live-controls-bar {
+    padding: 7px 14px;
+  }
+  .live-studio-grid {
+    gap: 10px;
+    padding: 10px 12px 12px;
+  }
+  .live-court-svg {
+    max-height: 205px;
+  }
+  .live-wp-svg {
+    height: 92px;
+  }
+}
+
 
 
 

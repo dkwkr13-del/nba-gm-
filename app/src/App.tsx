@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import {
   ArrowLeftRight,
   Award,
@@ -15,28 +15,46 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
-import { ArchiveTab } from './components/ArchiveTab';
-import { BoxScoreModal } from './components/BoxScoreModal';
-import { FinanceTab } from './components/FinanceTab';
-import { FreeAgentsTab } from './components/FreeAgentsTab';
-import { FrontOfficeTab } from './components/FrontOfficeTab';
-import { HomeTab } from './components/HomeTab';
-import { InboxTab } from './components/InboxTab';
-import { LeagueTab } from './components/LeagueTab';
-import { LiveMatchModal } from './components/LiveMatchModal';
-import { NarrativeModal } from './components/NarrativeModal';
-import { OffseasonTab } from './components/OffseasonTab';
-import { PicksTab } from './components/PicksTab';
-import { PlayerProfileModal } from './components/PlayerProfileModal';
-import { RosterTab } from './components/RosterTab';
-import { SaveLoadModal } from './components/SaveLoadModal';
-import { ScheduleTab } from './components/ScheduleTab';
-import { StandingsTab } from './components/StandingsTab';
-import { TacticsTab } from './components/TacticsTab';
 import { TeamSelect } from './components/TeamSelect';
 import { TopBar } from './components/TopBar';
-import { TradeTab } from './components/TradeTab';
 import { type ActiveTab, useGameStore } from './store/gameStore';
+
+// Tab-level & modal-level code splitting for fast initial load
+const HomeTab = lazy(() => import('./components/HomeTab').then((m) => ({ default: m.HomeTab })));
+const InboxTab = lazy(() => import('./components/InboxTab').then((m) => ({ default: m.InboxTab })));
+const ScheduleTab = lazy(() => import('./components/ScheduleTab').then((m) => ({ default: m.ScheduleTab })));
+const StandingsTab = lazy(() => import('./components/StandingsTab').then((m) => ({ default: m.StandingsTab })));
+const RosterTab = lazy(() => import('./components/RosterTab').then((m) => ({ default: m.RosterTab })));
+const TradeTab = lazy(() => import('./components/TradeTab').then((m) => ({ default: m.TradeTab })));
+const TacticsTab = lazy(() => import('./components/TacticsTab').then((m) => ({ default: m.TacticsTab })));
+const FinanceTab = lazy(() => import('./components/FinanceTab').then((m) => ({ default: m.FinanceTab })));
+const PicksTab = lazy(() => import('./components/PicksTab').then((m) => ({ default: m.PicksTab })));
+const OffseasonTab = lazy(() => import('./components/OffseasonTab').then((m) => ({ default: m.OffseasonTab })));
+const FreeAgentsTab = lazy(() => import('./components/FreeAgentsTab').then((m) => ({ default: m.FreeAgentsTab })));
+const LeagueTab = lazy(() => import('./components/LeagueTab').then((m) => ({ default: m.LeagueTab })));
+const ArchiveTab = lazy(() => import('./components/ArchiveTab').then((m) => ({ default: m.ArchiveTab })));
+const FrontOfficeTab = lazy(() => import('./components/FrontOfficeTab').then((m) => ({ default: m.FrontOfficeTab })));
+
+const BoxScoreModal = lazy(() => import('./components/BoxScoreModal').then((m) => ({ default: m.BoxScoreModal })));
+const LiveMatchModal = lazy(() => import('./components/LiveMatchModal').then((m) => ({ default: m.LiveMatchModal })));
+const NarrativeModal = lazy(() => import('./components/NarrativeModal').then((m) => ({ default: m.NarrativeModal })));
+const PlayerProfileModal = lazy(() =>
+  import('./components/PlayerProfileModal').then((m) => ({ default: m.PlayerProfileModal }))
+);
+const SaveLoadModal = lazy(() => import('./components/SaveLoadModal').then((m) => ({ default: m.SaveLoadModal })));
+
+function TabLoadingFallback() {
+  return (
+    <div className="panel" style={{ padding: '44px 20px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+      <div className="font-display" style={{ fontSize: 16, fontWeight: 700, color: 'var(--accent-sky)' }}>
+        NBA GM DESK LOADING...
+      </div>
+      <div style={{ fontSize: 12, marginTop: 6, color: 'var(--text-muted)' }}>
+        화면 모듈을 불러오는 중입니다.
+      </div>
+    </div>
+  );
+}
 
 interface NavGroup {
   title: string;
@@ -174,32 +192,36 @@ export default function App() {
             </aside>
 
             <main className="main-content">
-              {activeTab === 'home' && <HomeTab />}
-              {activeTab === 'inbox' && <InboxTab />}
-              {activeTab === 'schedule' && <ScheduleTab />}
-              {activeTab === 'standings' && <StandingsTab />}
-              {activeTab === 'roster' && <RosterTab />}
-              {activeTab === 'trade' && <TradeTab />}
-              {activeTab === 'tactics' && <TacticsTab />}
-              {activeTab === 'finance' && <FinanceTab />}
-              {activeTab === 'picks' && <PicksTab />}
-              {activeTab === 'draft' && <OffseasonTab />}
-              {activeTab === 'fa' && <FreeAgentsTab />}
-              {activeTab === 'league' && <LeagueTab />}
-              {activeTab === 'archive' && <ArchiveTab />}
-              {activeTab === 'office' && <FrontOfficeTab />}
+              <Suspense fallback={<TabLoadingFallback />}>
+                {activeTab === 'home' && <HomeTab />}
+                {activeTab === 'inbox' && <InboxTab />}
+                {activeTab === 'schedule' && <ScheduleTab />}
+                {activeTab === 'standings' && <StandingsTab />}
+                {activeTab === 'roster' && <RosterTab />}
+                {activeTab === 'trade' && <TradeTab />}
+                {activeTab === 'tactics' && <TacticsTab />}
+                {activeTab === 'finance' && <FinanceTab />}
+                {activeTab === 'picks' && <PicksTab />}
+                {activeTab === 'draft' && <OffseasonTab />}
+                {activeTab === 'fa' && <FreeAgentsTab />}
+                {activeTab === 'league' && <LeagueTab />}
+                {activeTab === 'archive' && <ArchiveTab />}
+                {activeTab === 'office' && <FrontOfficeTab />}
+              </Suspense>
             </main>
           </div>
         </div>
       )}
 
-      {showSaveModal && <SaveLoadModal onClose={() => setShowSaveModal(false)} />}
-      {liveMatch && <LiveMatchModal />}
-      {activeBoxScore && <BoxScoreModal result={activeBoxScore} onClose={() => setActiveBoxScore(null)} />}
-      {profilePlayerId && (
-        <PlayerProfileModal playerId={profilePlayerId} onClose={() => openPlayerProfile(null)} />
-      )}
-      {activeEvent && <NarrativeModal event={activeEvent} />}
+      <Suspense fallback={null}>
+        {showSaveModal && <SaveLoadModal onClose={() => setShowSaveModal(false)} />}
+        {liveMatch && <LiveMatchModal />}
+        {activeBoxScore && <BoxScoreModal result={activeBoxScore} onClose={() => setActiveBoxScore(null)} />}
+        {profilePlayerId && (
+          <PlayerProfileModal playerId={profilePlayerId} onClose={() => openPlayerProfile(null)} />
+        )}
+        {activeEvent && <NarrativeModal event={activeEvent} />}
+      </Suspense>
 
       {toast && (
         <div className={`toast toast-${toast.tone}`} role="status">

@@ -703,13 +703,29 @@ export function LiveMatchModal() {
 
               {/* Live Substitution Controls */}
               <div className="live-coach-block">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 5, marginBottom: 6 }}>
                   <span className="live-coach-label" style={{ marginBottom: 0 }}>
-                    <RefreshCw size={11} /> 실시간 라인업 교체 (코트 클릭 → 벤치 클릭)
+                    <RefreshCw size={11} /> 실시간 라인업 교체
                   </span>
-                  <div style={{ display: 'flex', gap: 4 }}>
+                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                    <button
+                      id="btn-live-autorotate"
+                      type="button"
+                      className={`btn btn-sm ${liveMatch.userCoaching.autoRotate ? 'btn-sky' : ''}`}
+                      style={{
+                        padding: '2px 7px',
+                        fontSize: 10.5,
+                        borderColor: liveMatch.userCoaching.autoRotate ? 'rgba(74, 222, 128, 0.55)' : undefined,
+                        color: liveMatch.userCoaching.autoRotate ? '#4ade80' : undefined,
+                      }}
+                      title="ON 시 체력·파울에 맞춰 감독이 자동 교체(주전 32~36분 자연 분배). 수동 교체 시 자동 OFF 전환"
+                      onClick={() => updateLiveCoaching({ autoRotate: !liveMatch.userCoaching.autoRotate })}
+                    >
+                      감독 자동 로테이션 {liveMatch.userCoaching.autoRotate ? 'ON' : 'OFF'}
+                    </button>
                     <button
                       id="btn-live-sub-best"
+                      type="button"
                       className="btn btn-sm"
                       style={{ padding: '2px 7px', fontSize: 10.5 }}
                       onClick={() => {
@@ -721,6 +737,7 @@ export function LiveMatchModal() {
                     </button>
                     <button
                       id="btn-live-sub-rest"
+                      type="button"
                       className="btn btn-sm"
                       style={{ padding: '2px 7px', fontSize: 10.5 }}
                       onClick={() => {

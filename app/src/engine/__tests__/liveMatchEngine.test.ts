@@ -203,4 +203,34 @@ describe('Phase 7A: Live Play-by-Play Engine, Shot Chart, Win Probability & Time
     expect(q1End.quarter).toBe(2);
     expect(q1End.status).toBe('quarter_break');
   });
+
+  it('distributes realistic user minutes across 8-10 players when Coach Auto-Rotation is ON and switches to manual on 1-for-1 sub', () => {
+    const home = cloneTeam('LAL');
+    const away = cloneTeam('BOS');
+    const init = createLiveMatchSession({
+      mode: 'schedule',
+      gameId: 'autorotate-test',
+      date: '2026-11-05',
+      isPreseason: false,
+      isPlayoff: false,
+      countsForStandings: true,
+      homeTeam: home,
+      awayTeam: away,
+      userTeamId: home.id,
+    });
+
+    expect(init.userCoaching.autoRotate).toBe(true);
+    const finishedAuto = simLiveToEnd(init, makeSeededRng(2027));
+    const autoRes = liveMatchToGameResult(finishedAuto);
+    // Bench participated naturally (at least 8 players logged minutes) and no starter played 48 full mins
+    expect(autoRes.homeBox.length).toBeGreaterThanOrEqual(8);
+    expect(Math.max(...autoRes.homeBox.map((b) => b.min))).toBeLessThan(46);
+
+    // Manual 1-for-1 substitution cleanly flips autoRotate -> false so user controls subs directly
+    const outP = init.homePlayers.find((p) => p.onCourt)!;
+    const inP = init.homePlayers.find((p) => !p.onCourt)!;
+    const manualSub = substituteLivePlayer(init, home.id, outP.playerId, inP.playerId);
+    expect(manualSub.ok).toBe(true);
+    expect(manualSub.state.userCoaching.autoRotate).toBe(false);
+  });
 });

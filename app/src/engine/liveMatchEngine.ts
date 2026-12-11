@@ -162,6 +162,7 @@ export function createLiveMatchSession(params: {
       foulStrategy: 'normal',
       focusPlayerId: topStar?.playerId ?? null,
       momentumBoost: 0,
+      autoRotate: true,
     },
     homePlayers,
     awayPlayers,
@@ -239,22 +240,27 @@ function pushEvent(
 }
 
 function autoManageAiLineup(players: LivePlayerState[], quarter: number, clockSec: number) {
-  const isClutch = quarter >= 4 && clockSec <= 300;
+  const isClutch = quarter >= 4 && clockSec <= 330;
   const foulLimit = quarter === 1 ? 2 : quarter === 2 ? 3 : quarter === 3 ? 4 : 5;
   const onCourt = players.filter((p) => p.onCourt);
   const bench = players.filter((p) => !p.onCourt && p.fouls < 6);
 
+  // 1. Rest tired or foul-trouble on-court players
   for (const p of onCourt) {
     const needsSub =
       p.fouls >= 6 ||
       (!isClutch && p.fouls >= foulLimit) ||
-      (!isClutch && p.stamina < 48) ||
+      (!isClutch && p.stamina < 62) ||
       (isClutch && p.stamina < 28);
     if (!needsSub) continue;
 
     const replacement = [...bench]
-      .filter((b) => b.fouls < 6 && b.stamina >= (isClutch ? 40 : 62))
-      .sort((a, b) => (isClutch ? b.ovr - a.ovr : b.stamina * 0.6 + b.ovr * 0.4 - (a.stamina * 0.6 + a.ovr * 0.4)))[0];
+      .filter((b) => b.fouls < 6 && b.fouls < foulLimit && b.stamina >= (isClutch ? 42 : 70))
+      .sort((a, b) =>
+        isClutch
+          ? b.ovr - a.ovr
+          : b.stamina * 0.55 + b.ovr * 0.45 - (a.stamina * 0.55 + a.ovr * 0.45)
+      )[0];
     if (replacement) {
       p.onCourt = false;
       replacement.onCourt = true;
@@ -263,18 +269,19 @@ function autoManageAiLineup(players: LivePlayerState[], quarter: number, clockSe
     }
   }
 
-  // Bring stars back for clutch time if rested enough
-  if (isClutch) {
-    const restingStars = players
-      .filter((p) => !p.onCourt && p.fouls < 6 && p.stamina >= 45)
-      .sort((a, b) => b.ovr - a.ovr);
-    const activeLowest = players.filter((p) => p.onCourt).sort((a, b) => a.ovr - b.ovr);
-    for (const star of restingStars) {
-      const target = activeLowest.shift();
-      if (target && star.ovr >= target.ovr + 4) {
-        target.onCourt = false;
-        star.onCourt = true;
-      }
+  // 2. Bring fully rested stars back onto the floor during Q2-Q4 or clutch time
+  const minRestStamina = isClutch ? 45 : 86;
+  const restingStars = players
+    .filter((p) => !p.onCourt && p.fouls < 6 && (isClutch || p.fouls < foulLimit) && p.stamina >= minRestStamina)
+    .sort((a, b) => b.ovr - a.ovr);
+  const activeLowest = players
+    .filter((p) => p.onCourt)
+    .sort((a, b) => a.ovr - b.ovr || a.stamina - b.stamina);
+  for (const star of restingStars) {
+    const target = activeLowest.shift();
+    if (target && star.ovr >= target.ovr + (isClutch ? 3 : 5)) {
+      target.onCourt = false;
+      star.onCourt = true;
     }
   }
 }
@@ -713,11 +720,11 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
   // Flip possession
   state.possessionTeamId = defTeamId;
 
-  // AI auto lineup management every possession (never overrides user's own manual lineup)
-  if (state.homeTeamId !== state.userTeamId) {
+  // Auto lineup management: always for AI, and for user when Coach Auto-Rotation is ON
+  if (state.homeTeamId !== state.userTeamId || state.userCoaching.autoRotate) {
     autoManageAiLineup(state.homePlayers, state.quarter, state.clockSec);
   }
-  if (state.awayTeamId !== state.userTeamId) {
+  if (state.awayTeamId !== state.userTeamId || state.userCoaching.autoRotate) {
     autoManageAiLineup(state.awayPlayers, state.quarter, state.clockSec);
   }
 
@@ -853,6 +860,9 @@ export function substituteLivePlayer(
 
   outP.onCourt = false;
   inP.onCourt = true;
+  if (teamId === state.userTeamId) {
+    state.userCoaching.autoRotate = false;
+  }
 
   pushEvent(state, {
     quarter: state.quarter,
@@ -862,7 +872,7 @@ export function substituteLivePlayer(
     text: `🔄 [${teamId} 교체] OUT ${outP.name} (체력 ${Math.round(outP.stamina)}%) → IN ${inP.name} (체력 ${Math.round(inP.stamina)}%)`,
   });
 
-  return { state, ok: true, note: `${outP.name} ↔ ${inP.name} 선수 교체 완료` };
+  return { state, ok: true, note: `${outP.name} ↔ ${inP.name} 선수 교체 완료 (수동 로테이션 전환)` };
 }
 
 export function autoSubstituteLineup(
@@ -903,6 +913,7 @@ export function updateLiveUserCoaching(
     tactics?: TeamTactics;
     foulStrategy?: LiveFoulStrategy;
     focusPlayerId?: string | null;
+    autoRotate?: boolean;
   }
 ): LiveMatchState {
   const state = structuredClone(prevState);
@@ -915,6 +926,9 @@ export function updateLiveUserCoaching(
   }
   if (patch.focusPlayerId !== undefined) {
     state.userCoaching.focusPlayerId = patch.focusPlayerId;
+  }
+  if (patch.autoRotate !== undefined) {
+    state.userCoaching.autoRotate = patch.autoRotate;
   }
   return state;
 }
