@@ -2440,6 +2440,85 @@ button {
   border-left: 3px solid var(--accent-sky);
 }
 
+/* Phase 9C: Power Rankings, Advanced Stats & G-League Development */
+.pr-delta-up {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #4ade80;
+}
+.pr-delta-down {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #fb7185;
+}
+.pr-delta-flat {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-muted);
+}
+.dev-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 1120px) {
+  .dev-two-col {
+    grid-template-columns: 1fr;
+  }
+}
+.dev-slot-card {
+  padding: 12px 14px;
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--accent-gold);
+}
+.dev-slot-controls {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.dev-gleague-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+.dev-gleague-row.assigned {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.09), var(--bg-elevated));
+}
+.input-control {
+  background: #0f172a;
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  padding: 0 10px;
+  outline: none;
+  font-family: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.input-control:focus {
+  border-color: var(--accent-sky);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
+}
+.input-control option {
+  background: #0f172a;
+  color: #f8fafc;
+}
+
 
 
 

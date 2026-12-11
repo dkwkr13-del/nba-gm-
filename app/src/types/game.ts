@@ -61,6 +61,16 @@ export interface Player {
   roleSatisfaction?: 'thrilled' | 'happy' | 'neutral' | 'unhappy' | 'trade_request';
   roleExpectation?: 'franchise' | 'starter' | 'sixth_man' | 'rotation' | 'prospect';
   lastMeetingDate?: string;
+  gLeagueAssigned?: boolean;
+  gLeagueAdaptationGames?: number; // 3..0 post-recall adaptation games (§33)
+  gLeagueStats?: {
+    gp: number;
+    ppg: number;
+    rpg: number;
+    apg: number;
+    fgPct: number;
+    nbaAdjPpg: number; // 0.6x G-League Adj. (§33)
+  };
 }
 
 export type BirdRightsType = 'full_bird' | 'early_bird' | 'non_bird' | 'none';
@@ -654,6 +664,8 @@ export interface PlayerSeasonStats {
   fga: number;
   tpm: number;
   tpa: number;
+  ftm?: number;
+  fta?: number;
 }
 
 export interface PlayoffSeries {
@@ -1152,6 +1164,91 @@ export interface LockerRoomState {
   resolvedHistory: NarrativeHistoryItem[];
 }
 
+export type TrainingFocus = 'shooting' | 'defense' | 'playmaking' | 'athleticism' | 'iq_offense';
+
+export interface TrainingSlot {
+  slotIndex: 0 | 1 | 2;
+  playerId: string | null;
+  focus: TrainingFocus;
+  progress: number; // 0..100
+  completedCount: number;
+  assignedDate: string | null;
+}
+
+export interface PowerRankingSnapshot {
+  date: string;
+  ranks: Record<string, number>; // teamId -> 1..30
+}
+
+export interface TrainingBreakthroughItem {
+  id: string;
+  date: string;
+  playerId: string;
+  playerName: string;
+  focus: TrainingFocus;
+  summary: string;
+}
+
+export interface DevelopmentState {
+  affiliateName: string;
+  trainingSlots: TrainingSlot[];
+  prevPowerRanks: PowerRankingSnapshot | null;
+  lastProgressDate: string | null;
+  totalBreakthroughs: number;
+  recentBreakthroughs: TrainingBreakthroughItem[];
+}
+
+export interface TeamPowerRankingEntry {
+  rank: number;
+  prevRank: number;
+  delta: number; // +N moved up, -N moved down
+  teamId: string;
+  abbr: string;
+  name: string;
+  conference: 'East' | 'West';
+  colors: { primary: string; secondary: string };
+  wins: number;
+  losses: number;
+  winPct: number;
+  last10Wins: number;
+  last10Losses: number;
+  streak: number;
+  teamOvr: number;
+  ortg: number;
+  drtg: number;
+  netRtg: number;
+  mov: number;
+  pace: number;
+  sos: number; // 0..100 opponent average win% * 100
+  sosLabel: '어려움' | '보통' | '쉬움';
+  powerScore: number;
+  tierLabel: '우승 후보' | '플레이오프 강호' | '플레이인 경쟁' | '리빌딩';
+  isProjected: boolean;
+}
+
+export interface PlayerAdvancedStatEntry {
+  playerId: string;
+  name: string;
+  teamId: string;
+  pos: string;
+  age: number;
+  ovr: number;
+  gp: number;
+  mpg: number;
+  ppg: number;
+  rpg: number;
+  apg: number;
+  spg: number;
+  bpg: number;
+  fgPct: number;
+  tpPct: number;
+  efgPct: number;
+  tsPct: number;
+  per: number;
+  usgPct: number;
+  gameScore: number;
+}
+
 export interface PersistedGameSnapshot {
   meta: SaveSlotMeta;
   state: {
@@ -1182,6 +1279,7 @@ export interface PersistedGameSnapshot {
     frontOffice?: FrontOfficeState | null;
     allStar?: AllStarWeekendState | null;
     lockerRoom?: LockerRoomState | null;
+    development?: DevelopmentState | null;
   };
 }
 

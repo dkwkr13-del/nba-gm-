@@ -1,4 +1,5 @@
 import type { GameResult, Player, PlayerBoxLine, Team } from '../types/game';
+import { getGLeagueAdaptationMultiplier } from './analyticsDevEngine';
 import { computeTeamStaffSynergy } from './frontOfficeEngine';
 import { hasMinuteRestriction, shouldRestPlayerForGame } from './medicalEngine';
 import { computeChemistryMatchModifier } from './narrativeEngine';
@@ -12,9 +13,11 @@ function randNormal(): number {
 }
 
 function getAvailableRotation(team: Team, isB2B: boolean, isPlayoff: boolean): Player[] {
-  const available = team.players.filter((p) => !shouldRestPlayerForGame(p, isB2B, isPlayoff).resting);
-  const healthyFallback = team.players.filter((p) => !p.injury || p.injury.gamesOut <= 0);
-  const pool = available.length >= 8 ? available : healthyFallback.length >= 8 ? healthyFallback : team.players;
+  const nbaActive = team.players.filter((p) => !p.gLeagueAssigned);
+  const basePool = nbaActive.length >= 8 ? nbaActive : team.players;
+  const available = basePool.filter((p) => !shouldRestPlayerForGame(p, isB2B, isPlayoff).resting);
+  const healthyFallback = basePool.filter((p) => !p.injury || p.injury.gamesOut <= 0);
+  const pool = available.length >= 8 ? available : healthyFallback.length >= 8 ? healthyFallback : basePool;
   const starterSet = new Set(team.starterIds ?? []);
   return [...pool]
     .sort((a, b) => {
@@ -36,8 +39,9 @@ function computeTeamStrength(team: Team, rotation: Player[], isHome: boolean): {
     const w = weights[idx] ?? 0.05;
     const fat = p.fatigue ?? 0;
     const fatPenalty = fat >= 85 ? 3.2 : fat >= 72 ? 1.5 : 0;
-    off += Math.max(45, (p.ratings.off * 0.55 + p.ratings.sht * 0.25 + p.ratings.ply * 0.2) - fatPenalty) * w;
-    def += Math.max(45, (p.ratings.def * 0.65 + p.ratings.ath * 0.2 + p.ratings.iq * 0.15) - fatPenalty) * w;
+    const adaptMult = getGLeagueAdaptationMultiplier(p);
+    off += Math.max(45, ((p.ratings.off * 0.55 + p.ratings.sht * 0.25 + p.ratings.ply * 0.2) * adaptMult) - fatPenalty) * w;
+    def += Math.max(45, ((p.ratings.def * 0.65 + p.ratings.ath * 0.2 + p.ratings.iq * 0.15) * adaptMult) - fatPenalty) * w;
   });
 
   // Coach archetype micro-modifiers

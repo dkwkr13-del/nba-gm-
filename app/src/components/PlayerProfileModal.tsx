@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { Activity, Award, Calendar, Crown, DollarSign, HeartPulse, History, Shield, TrendingUp, Trophy, X } from 'lucide-react';
+import { computeSinglePlayerAdvancedStats } from '../engine/analyticsDevEngine';
 import { computeHofScore } from '../engine/awardsEngine';
 import {
   buildPlayerContractHistory,
@@ -766,17 +767,31 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
               padding: 14,
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700 }}>
                 <Award size={15} color="#fdb927" />
                 시즌 & 통산 커리어 스탯
               </span>
-              {combinedCareer && (
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                  <Crown size={13} color="#fdb927" />
-                  HoF 지수: <strong className="font-mono" style={{ color: '#fdb927' }}>{combinedCareer.hofScore}</strong>
-                </span>
-              )}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {liveStat && liveStat.gp > 0 && (() => {
+                  const adv = computeSinglePlayerAdvancedStats(liveStat, activePlayer ?? undefined);
+                  return (
+                    <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', fontSize: 11 }} className="font-mono">
+                      <span className="badge badge-amber">PER {adv.per.toFixed(1)}</span>
+                      <span className="badge badge-green">TS% {adv.tsPct.toFixed(1)}%</span>
+                      <span className="badge badge-sky">eFG% {adv.efgPct.toFixed(1)}%</span>
+                      <span className="badge badge-muted">USG% {adv.usgPct.toFixed(1)}%</span>
+                      <span className="badge badge-muted">GmSc {adv.gameScore.toFixed(1)}</span>
+                    </div>
+                  );
+                })()}
+                {combinedCareer && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+                    <Crown size={13} color="#fdb927" />
+                    HoF 지수: <strong className="font-mono" style={{ color: '#fdb927' }}>{combinedCareer.hofScore}</strong>
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="table-wrap">

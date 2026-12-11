@@ -5,6 +5,7 @@ import {
   Briefcase,
   Calendar,
   DollarSign,
+  Dumbbell,
   Globe,
   GraduationCap,
   Home,
@@ -27,6 +28,7 @@ const InboxTab = lazy(() => import('./components/InboxTab').then((m) => ({ defau
 const LockerRoomTab = lazy(() => import('./components/LockerRoomTab').then((m) => ({ default: m.LockerRoomTab })));
 const ScheduleTab = lazy(() => import('./components/ScheduleTab').then((m) => ({ default: m.ScheduleTab })));
 const AllStarTab = lazy(() => import('./components/AllStarTab').then((m) => ({ default: m.AllStarTab })));
+const DevelopmentTab = lazy(() => import('./components/DevelopmentTab').then((m) => ({ default: m.DevelopmentTab })));
 const StandingsTab = lazy(() => import('./components/StandingsTab').then((m) => ({ default: m.StandingsTab })));
 const RosterTab = lazy(() => import('./components/RosterTab').then((m) => ({ default: m.RosterTab })));
 const TradeTab = lazy(() => import('./components/TradeTab').then((m) => ({ default: m.TradeTab })));
@@ -80,6 +82,7 @@ const NAV_GROUPS: NavGroup[] = [
       { id: 'schedule', label: '일정 & 경기', icon: Calendar },
       { id: 'allstar', label: '올스타 위켄드', icon: Star },
       { id: 'roster', label: '로스터', icon: Users },
+      { id: 'dev', label: 'G-리그 & 육성', icon: Dumbbell },
       { id: 'tactics', label: '전술 & 로테이션', icon: Sliders },
     ],
   },
@@ -97,8 +100,8 @@ const NAV_GROUPS: NavGroup[] = [
     title: '리그 & 구단',
     items: [
       { id: 'standings', label: '순위 & 플레이오프', icon: Trophy },
+      { id: 'league', label: '파워랭킹 & 분석', icon: Globe },
       { id: 'archive', label: '어워드 & 명예의 전당', icon: Award },
-      { id: 'league', label: '리그 현황', icon: Globe },
       { id: 'office', label: '프런트 오피스', icon: Briefcase },
     ],
   },
@@ -227,6 +230,7 @@ export default function App() {
                 {activeTab === 'allstar' && <AllStarTab />}
                 {activeTab === 'standings' && <StandingsTab />}
                 {activeTab === 'roster' && <RosterTab />}
+                {activeTab === 'dev' && <DevelopmentTab />}
                 {activeTab === 'trade' && <TradeTab />}
                 {activeTab === 'tactics' && <TacticsTab />}
                 {activeTab === 'finance' && <FinanceTab />}
