@@ -31,14 +31,13 @@ const { chromium } = require('playwright'); const path = require('path');
     // G5 리그 시뮬(2시드×7시즌): 나이대별 평균 변화·정점 나이·노장 잔류
     const D = {}, ret35 = [], H = {}, mins = { hi: [], lo: [] }; let seasons = 0, hint = 0;
     for (const sd of [11, 44]) { previewLeague(sd, 'real'); startGame(4, sd); UI.started = true; G.easy = true; let prev = null;
-      for (let s = 0; s < 7; s++) { let k = 0; while (G.phase !== 'po' && k++ < 4000) { if (G.phase === 'draft') { careerDraftStart(); const d = G.draft; while (d.i < 60) aiPickAt(d.i); draftFinish(); continue; } stepOne(); }
+      for (let s = 0; s < 7; s++) { let k = 0; while (G.phase !== 'po' && k++ < 4000) { if (G.phase === 'draft') { careerDraftStart(); const d = G.draft; while (d.i < 60) aiPickAt(d.i); draftFinish(); if (s === 6) hint += G.news.filter(n => /마지막이 될 수도/.test(n.txt)).length + G.inbox.filter(m => /^은퇴 고민/.test(m.title)).length; continue; } stepOne(); }
         const S = {}; for (const t in G.teams) for (const p of G.teams[t]) { S[p.id] = [p.age, p.ovr, p.mpg || 0, p.avail]; (H[sd + '|' + p.id] = H[sd + '|' + p.id] || []).push([p.age, p.ovr]); }
         ret35.push(Object.values(S).filter(v => v[0] >= 35).length); seasons++;
         if (prev) for (const [id, v] of Object.entries(prev)) { const w = S[id]; if (!w) continue; const a = v[0], k2 = a <= 22 ? '19-22' : a <= 26 ? '23-26' : a <= 29 ? '27-29' : a <= 31 ? '30-31' : a <= 34 ? '32-34' : '35+'; (D[k2] = D[k2] || []).push(w[1] - v[1]);
           if (a <= 23 && v[3] >= .9) (v[2] >= 28 ? mins.hi : v[2] < 12 ? mins.lo : []).push(w[1] - v[1]); }
         prev = S; if (s === 5) for (const p of G.teams[G.user].slice().sort((x, y) => (x.mpg || 0) - (y.mpg || 0)).slice(0, 3)) { p.age = 35; p.ovr = Math.min(p.ovr, 72); }
-        let m = 0; while (G.phase === 'po' && m++ < 400) stepOne();
-        if (s === 5) hint += G.news.filter(n => /마지막이 될 수도/.test(n.txt)).length; } }
+        let m = 0; while (G.phase === 'po' && m++ < 400) stepOne(); } }
     const mean = a => a && a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN, M = k => mean(D[k]);
     const pk = {}; for (const h of Object.values(H)) { if (h[0][0] > 23 || h[h.length - 1][0] < 30) continue; let bb = h[0]; for (const v of h) if (v[1] > bb[1]) bb = v; pk[bb[0]] = (pk[bb[0]] || 0) + 1; }
     const line = ['19-22', '23-26', '27-29', '30-31', '32-34', '35+'].map(k => `${k} ${M(k).toFixed(2)}(${(D[k] || []).length})`).join(' · ');
@@ -46,7 +45,7 @@ const { chromium } = require('playwright'); const path = require('path');
     const r35 = mean(ret35);
     ok('G6', r35 >= 8 && r35 <= 30, `35세+ 로스터 선수 시즌당 ${r35.toFixed(1)}명 (B-Ref 2023-24~2025-26 500분+ 35세+ 15~17명, 시뮬은 전 로스터 기준·허용 8~30)`);
     ok('G7', mean(mins.hi) > mean(mins.lo), `23세 이하 건강 시즌 다음 해 변화: 28분+ ${mean(mins.hi).toFixed(2)}(${mins.hi.length}) vs 12분 미만 ${mean(mins.lo).toFixed(2)}(${mins.lo.length})`);
-    ok('G8', hint >= 1, `우리 구단 노장 은퇴 예고 소식 ${hint}건 (출전 최소 3명을 35세·OVR 72 이하로 만든 뒤 오프시즌)`);
+    ok('G8', hint >= 1, `우리 구단 노장 은퇴 예고(뉴스+소식함) ${hint}건 (출전 최소 3명을 35세·OVR 72 이하로 만든 뒤 오프시즌)`);
     return out;
   });
   let fail = 0; for (const [id, pass, note] of R) { console.log(`${pass ? 'PASS' : 'FAIL'} ${id} — ${note}`); if (!pass) fail++; }
