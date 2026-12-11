@@ -21,7 +21,7 @@ function fromReal(d, t) {
 }
 function newRealLeague(seed, user) {
   RNG.s = seed >>> 0 || 1;
-  G = { v: 2, mode: 'real', nid: 0, year: 0, user: null, teams: {}, tw: {}, fa: [], pending: [], retired: [], news: [], champs: [], wins: {}, coachNew: [], draft: null, drafted: [], scout: null, mleUsed: false,
+  G = { v: 2, mode: 'real', lseed: seed >>> 0, nid: 0, year: 0, user: null, teams: {}, tw: {}, fa: [], pending: [], retired: [], news: [], champs: [], wins: {}, coachNew: [], draft: null, drafted: [], scout: null, mleUsed: false,
     inbox: [], iid: 0, metrics: { owner: 55, fan: 55, media: 50 }, easy: true, hist: [], phase: 'pre', t: 0, S: null, po: null, goal: null, autoCut: [], flags: {}, userLog: [], over: false,
     src: { roster: REALDATA.meta.roster_source, ratings: REALDATA.meta.ratings_source, est: REALDATA.meta.est_method, fa: REALDATA.meta.fa_note } };
   for (let t = 0; t < 30; t++) {

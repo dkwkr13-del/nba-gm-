@@ -6,14 +6,14 @@ const { chromium } = require('playwright'); const path = require('path');
   await pg.goto('file://' + path.resolve(__dirname, '../nba_gm.html'));
   const R = await pg.evaluate(async () => {
     const out = [], ok = (id, c, n) => out.push([id, !!c, n || '']); localStorage.clear();
-    const start = (s, t) => { previewLeague(s, 'real'); startGame(t, s); UI.started = true; G.easy = true; };
+    const start = (s, t) => { previewLeague(s, 'real'); startGame(t, s); UI.started = true; G.easy = true; };   // 플레이오프 경기가 필요한 검사: 거의 매번 플레이오프에 가는 OKC(24)로(세이브별 경기 주사위 도입 뒤 NYK(10)가 이 시드에서 플레이인 탈락)
     const key = g => g.po ? 'p' + g.sid + '_' + g.gi : 'r' + g.day;
     // 정규시즌(CHI)·플레이오프(NYK) 경기를 모은다
     const reg = [], po = [], seen = new Set(), take = (L, to) => { for (const g of L) { const k = key(g); if (!seen.has(k)) { seen.add(k); to.push(JSON.parse(JSON.stringify(g))); } } };
     start(7, 4); let n = 0; while (G.phase !== 'reg' && n++ < 400) stepOne();
     const snap = JSON.stringify(G), rs = RNG.s; let k = 0;
     while (G.phase === 'reg' && G.S.day < 82 && k++ < 900) { stepOne(); take(G.userLog, reg); }
-    seen.clear(); start(4242, 10); n = 0; while (G.phase !== 'po' && n++ < 400) stepOne(); while (G.phase === 'po') { stepOne(); take(G.poLog || [], po); }
+    seen.clear(); start(4242, 24); n = 0; while (G.phase !== 'po' && n++ < 400) stepOne(); while (G.phase === 'po') { stepOne(); take(G.poLog || [], po); }
     // T0 기록에 tm 메모가 붙고 이벤트가 만들어진다
     ok('T0', reg.length >= 80 && po.length >= 4 && [...reg, ...po].every(g => g.tm && g.tm.y != null && g.tm.ca.length === 2) && [...reg, ...po].every(g => tmEvents(g)), `정규 ${reg.length}경기 · 플레이오프 ${po.length}경기 — 모두 tm 메모·흐름 생성`);
     const all = [...reg, ...po];
@@ -59,7 +59,7 @@ const { chromium } = require('playwright'); const path = require('path');
     { let m = 0, bad = 0; for (const g of [...reg, ...po]) { const u = g.h === 4 || g.a === 4 ? 4 : g.h === 10 || g.a === 10 ? 10 : -1; if (u < 0) continue; G.user = u; const l = tmPostLine(g); if (!l) continue; m++; const me = u === g.h ? 'h' : 'a', op = me === 'h' ? 'a' : 'h', f = tmEvents(g), e = f.ev.find(z => z.k === 'to' && z.t === u && z.q < 3), s = g.q[me][e.q + 1] + '-' + g.q[op][e.q + 1]; if (!l.includes(s)) bad++; }
       ok('T8', m >= 5 && !bad, `근거 있는 경기 후 문장 ${m}개 · 점수 불일치 ${bad}`); }
     // T9 플레이오프 경기센터
-    { start(4242, 10); n = 0; while (G.phase !== 'po' && n++ < 400) stepOne(); let kk = 0; while (!(G.poLog && G.poLog.length) && kk++ < 40) stepOne(); G.po.shown = G.po.shown; const gi = 0; UI.modal = { t: 'box', v: 'p' + gi }; let e = null; try { render(); } catch (x) { e = x.message; } const t = document.querySelector('#modal') ? document.querySelector('#modal').textContent : '';
+    { start(4242, 24); n = 0; while (G.phase !== 'po' && n++ < 400) stepOne(); let kk = 0; while (!(G.poLog && G.poLog.length) && kk++ < 40) stepOne(); G.po.shown = G.po.shown; const gi = 0; UI.modal = { t: 'box', v: 'p' + gi }; let e = null; try { render(); } catch (x) { e = x.message; } const t = document.querySelector('#modal') ? document.querySelector('#modal').textContent : '';
       ok('T9', !e && G.poLog.length && G.poLog[0].tm, `플레이오프 경기센터 ${e || '오류 없음'} · 기록 tm ${!!(G.poLog[0] && G.poLog[0].tm)}`); }
     // T10 일상 운용 추정: 눈에 띈 작전타임 + 추정이 팀당 7개 이하, 개별 이벤트는 만들지 않음 / 타임 직후 해설은 다음 쿼터 실제 점수
     { let bad = 0, a2 = 0, rtSum = 0;

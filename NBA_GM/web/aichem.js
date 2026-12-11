@@ -21,9 +21,10 @@ function achCtx(t) {
 /* 선수 p가 구단 t 로스터에 들어갔을 때의 궁합 점수(가치 평가에 더하는 점수, −3~+2.5)와 결정적 요인 */
 function achFit(t, p) {
   const c = achCtx(t), key = c.k + '#' + p.id; let f = ACH.fit.get(key); if (f) return f;
-  const Tp = chTraits(p), slot = c.R.filter(q => q.id !== p.id && q.est > p.est).length, ex = Object.assign({}, p, { mpg: c.mp[Math.min(slot, c.mp.length - 1)] || 8 });
+  const sn = q => q.drafted && G.phase === 'draft' && q.draftYear === G.year && typeof aiView === 'function' ? aiView(t, q).est : q.est;   /* 올해 막 지명된 신인은 AI 자기 관측으로(우리 스카우트 추정이 AI 판단에 새지 않게 — aidraft_test D2) */
+  const Tp = chTraits(p), slot = c.R.filter(q => q.id !== p.id && sn(q) > p.est).length, ex = Object.assign({}, p, { mpg: c.mp[Math.min(slot, c.mp.length - 1)] || 8 });
   let pair = 0, worst = 0, why = null;
-  c.R.forEach((q, i) => { if (q.id === p.id) return; const x = chPair(ex, q, Tp, c.T[i]); pair += x.v; if (x.v < worst) { worst = x.v; why = x.why; } });
+  c.R.forEach((q, i) => { if (q.id === p.id) return; const e = sn(q), x = chPair(ex, e !== q.est ? Object.assign({}, q, { est: e }) : q, Tp, c.T[i]); pair += x.v; if (x.v < worst) { worst = x.v; why = x.why; } });
   let v = clamp(pair * .7, -3, 2.5), note = null;
   if (Tp.lead > .75 && p.age >= 27 && c.leaders === 0 && c.chem < 70) { v += 1.5; note = 'leader'; }
   if (Tp.ego > .8 && Tp.temper > .7) { v -= 1.5 + (c.chem < 50 ? 1 : 0); note = 'misfit'; }

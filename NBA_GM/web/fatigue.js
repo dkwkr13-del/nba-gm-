@@ -36,7 +36,8 @@ function poMins(S, t, act) {   /* 플레이오프 출전 분 계획(합 240): �
   act.forEach((p, i) => { if (cap[i] === 0) return; out[i] = M[k] || 0; k++; });
   let ex = 0; act.forEach((p, i) => { if (out[i] > cap[i]) { ex += out[i] - cap[i]; out[i] = cap[i]; } });
   for (let pass = 0; pass < 3 && ex > .01; pass++) {
-    const room = act.map((p, i) => cap[i] === 0 ? 0 : out[i] === 0 ? (pass === 0 ? 14 : 20) : pass === 0 ? 0 : Math.max(0, cap[i] - out[i]));
+    const used = out.filter(v => v > 0).length; let nb = 0;   /* 벤치 투입은 출전 인원이 9명(플레이오프 로테이션 상한)이 될 때까지만 */
+    const room = act.map((p, i) => cap[i] === 0 ? 0 : out[i] === 0 ? (used + nb++ < 9 ? (pass === 0 ? 14 : 20) : 0) : pass === 0 ? 0 : Math.max(0, cap[i] - out[i]));
     const tot = room.reduce((a, b) => a + b, 0); if (!tot) continue; const give = Math.min(ex, tot); act.forEach((p, i) => { out[i] += give * room[i] / tot; }); ex -= give;
   }
   return out;
@@ -49,7 +50,7 @@ function fatPre(S, s, sid, g) {   /* 경기 전: 탈락 위기·경기 중 부�
   S.poElim = {}; if (s.wb === 3) S.poElim[s.a] = 1; if (s.wa === 3) S.poElim[s.b] = 1; S.poHurt = {};
   for (const t of [s.a, s.b]) { const R = promoteTargets(activeOf(S, t).sort((x, y) => y.est - x.est), t, poGMPG(t)).slice(0, 10), Mm = poMins(S, t, R);
     R.forEach((p, i) => { if (!Mm[i]) return; const pr = INJ_P * Mm[i] / 30 * (typeof stfInjMul === 'function' ? stfInjMul(S, p, t) : 1) * (typeof facInjRate === 'function' && G.user != null ? facInjRate(t) : 1) * fatInjMul(fatOf(S, p.id));
-      if (hrand('poinj', G.year, s.round, sid, g, p.id) < pr) S.poHurt[p.id] = .25 + .5 * hrand('poinjf', G.year, s.round, sid, g, p.id); }); }
+      if (hrand(hsalt(), 'poinj', G.year, s.round, sid, g, p.id) < pr) S.poHurt[p.id] = .25 + .5 * hrand(hsalt(), 'poinjf', G.year, s.round, sid, g, p.id); }); }
 }
 function fatPost(S, s, sid, g, x, bx) {   /* 경기 뒤: 피로 누적·휴식 1일, 부상 확정, 결장 경기 차감, 합의된 출전 조정 기간 차감 */
   S.fat = S.fat || {}; const ot = (x && x.ot) || 0, played = {};

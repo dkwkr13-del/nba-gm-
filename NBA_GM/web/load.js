@@ -24,8 +24,8 @@ const RL_DEN = ABBR.indexOf('DEN');
 const RL_POL = { coach: '감독 판단', b2b: '백투백 2차전 휴식', none: '휴식 없음' };
 const rlOn = () => G && G.phase === 'reg' && G.S && G.S.sched;
 function rlGaps(S, t) {   /* 팀 t의 경기별 '직전 휴식일 수'(경기일 d의 경기 앞) — 시즌·팀 해시. 백투백은 팀당 14~16회(연속 없음) */
-  S.gap = S.gap || {}; if (S.gap[t]) return S.gap[t]; const a = [3]; for (let k = 1; k < 82; k++) { const r2 = hrand('rlgap2', G.year, t, k); a.push(k === ALLSTAR_DAY ? 7 : r2 < .65 ? 1 : r2 < .9 ? 2 : 3); }
-  const n = 14 + Math.floor(hrand('rlgapn', G.year, t) * 3), cand = [...Array(81).keys()].map(k => k + 1).filter(k => k !== ALLSTAR_DAY).sort((x, y) => hrand('rlgap', G.year, t, x) - hrand('rlgap', G.year, t, y)), on = new Set();
+  S.gap = S.gap || {}; if (S.gap[t]) return S.gap[t]; const a = [3]; for (let k = 1; k < 82; k++) { const r2 = hrand(hsalt(), 'rlgap2', G.year, t, k); a.push(k === ALLSTAR_DAY ? 7 : r2 < .65 ? 1 : r2 < .9 ? 2 : 3); }
+  const n = 14 + Math.floor(hrand(hsalt(), 'rlgapn', G.year, t) * 3), cand = [...Array(81).keys()].map(k => k + 1).filter(k => k !== ALLSTAR_DAY).sort((x, y) => hrand(hsalt(), 'rlgap', G.year, t, x) - hrand(hsalt(), 'rlgap', G.year, t, y)), on = new Set();
   for (const k of cand) { if (on.size >= n) break; if (on.has(k - 1) || on.has(k + 1)) continue; on.add(k); a[k] = 0; }
   return S.gap[t] = a;
 }
@@ -36,7 +36,7 @@ function rlRoad(S, t, d) { let n = 0; for (let k = d; k >= 0; k--) { const g = r
 function rlTVw(S) {   /* 팀별 중계 매력(시즌 첫 계산 때 고정): 리그 정상급 선수 수 */
   if (S.tvw) return S.tvw; S.tvw = []; for (let t = 0; t < 30; t++) { const R = G.teams[t] || []; S.tvw.push(Math.min(3, R.filter(p => p.est >= 80).length) + (R.some(p => p.est >= 85) ? .5 : 0)); } return S.tvw;
 }
-function rlTV(S, d, h, a) { const w = rlTVw(S); return hrand('rltv', G.year, d, h, a) < clamp(.04 + .07 * (w[h] + w[a]), .04, .45); }
+function rlTV(S, d, h, a) { const w = rlTVw(S); return hrand(hsalt(), 'rltv', G.year, d, h, a) < clamp(.04 + .07 * (w[h] + w[a]), .04, .45); }
 const rlTVof = (S, t, d) => { const g = rlGame(S, t, d); return !!g && rlTV(S, d, g[0], g[1]); };
 const rlF = (S, id) => (S && S.rf && S.rf[id]) || 0;
 const rlStar = p => typeof rmStar === 'function' ? rmStar(p) : p.est >= 80;
@@ -54,7 +54,7 @@ function rlCoachWants(S, t, p, d, F) {
   const x = stfOf(t, 'hc'), arch = x && x.arch; pr += arch === '데이터 분석가' ? .18 : arch === '선수 조련가' ? .12 : arch === '베테랑 멘토' ? -.15 : 0;
   const k = rlCtx(S, t, d); if (k.tank) pr += .2; if (k.race) pr -= .2; if (k.lock) pr += .2;
   if (rlTVof(S, t, d) && rlStar(p)) pr *= band >= 3 ? .5 : .08; const n = (S.rn && S.rn[p.id]) || 0; if (n >= 4) pr *= .5;
-  return hrand('rlrest', G.year, d, p.id) < pr ? (b2b ? 'b2b' : 'heavy') : null;
+  return hrand(hsalt(), 'rlrest', G.year, d, p.id) < pr ? (b2b ? 'b2b' : 'heavy') : null;
 }
 const RL_WHY = { limit: '트레이너 휴식 권고(한계)', b2b: '백투백 2차전 부하 관리', heavy: '피로 누적 관리', gm: '단장 지시', pol: '단장 방침(백투백 휴식)' };
 function rlRecov(S, t, d) {   /* 다음 경기 전 회복을 반영한 예상 피로(계획용, 상태 변경 없음) */
@@ -83,7 +83,7 @@ function rlPre(S) {
   for (let t = 0; t < 30; t++) { const b2b = rlB2B(S, t, d), g = rlGame(S, t, d); if (!g) continue;
     const plan = t === G.user ? rlUserPlan(S, d, S.rf) : rlCoachPlan(S, t, d, S.rf);
     for (const z of plan) { const p = G.teams[t].find(q => q.id === z.id); if (!p) continue; S.dnp[z.id] = z.why; rlRestNote(S, t, p, d, z.why, g); }
-    if (b2b) for (const p of G.teams[t]) if (p.mpg > 0 && !S.dnp[p.id] && fatBand(rlF(S, p.id)) >= 1 && hrand('rlburn', G.year, d, p.id) < .2) { S.burn[p.id] = 1;   // IN-05 백투백 과부하
+    if (b2b) for (const p of G.teams[t]) if (p.mpg > 0 && !S.dnp[p.id] && fatBand(rlF(S, p.id)) >= 1 && hrand(hsalt(), 'rlburn', G.year, d, p.id) < .2) { S.burn[p.id] = 1;   // IN-05 백투백 과부하
       if (t === G.user && p.mpg >= 24) say(`${p.name}: "다리가 무겁다" — 백투백 과부하(오늘 경기력 저하·부상 위험 증가)`, 'injury'); } }
 }
 function rlRestNote(S, t, p, d, why, g) {   /* 휴식 집계·벌금·남용·소식 */

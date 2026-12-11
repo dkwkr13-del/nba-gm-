@@ -144,7 +144,7 @@ function tacClutch(S, h, a, ph, pa, ctx) {   /* 3점 차 이내 접전: 감독 �
   if (Math.abs(ph - pa) > 3) return [ph, pa, false, false]; S.gn = (S.gn || 0) + 1;
   const g7 = S.poOn && S.poGi === 7, pl = S.poPlan || {};   /* 7차전: '에이스 몰아주기' 계획 팀은 클로저(OVR 80+, 룰 'Clutch 80+') 비중 ×1.5, 그런 선수가 없으면 오히려 손해 */
   const cl = (X, t) => { let c = X.C.clo ? .2 + (X.C.clo.ovr - 80) / 40 : 0; if (g7 && pl[t] && pl[t].g7) c = X.C.clo && X.C.clo.ovr >= 80 ? c * 1.5 + .05 : c - .05; return .5 * X.sk.clu + c; }, d = cl(ctx.H, h) - cl(ctx.A, a) + .06;
-  const pH = clamp(.5 + d * .6, .3, .7), hw = hrand('clutch', G.year, S.day, h, a, S.gn) < pH;
+  const pH = clamp(.5 + d * .6, .3, .7), hw = hrand(hsalt(), 'clutch', G.year, S.day, h, a, S.gn) < pH;
   const flip = hw !== ph > pa; if (flip) [ph, pa] = [pa, ph]; return [ph, pa, true, flip];
 }
 function tacAfter(S, h, a, ph, pa, close, ctx) {   /* 관측 기록: 접전 성적·우리 전술별 성적 */
@@ -175,7 +175,7 @@ function tacSeriesGame(S, w, l, a, b, wa, wb, gi) { S.poAdj = S.poAdj || {}; S.p
   if (a == null) return; const lw = l === a ? wa : wb, ll = l === a ? wb : wa;   /* 룰: 시리즈 2패 이후 전술 전환 — 2패째에 뒤지고 있으면 감독이 다음 공격 전술로 바꾼다(한 번) */
   if (ll === 2 && lw < 2 && !(S.poSw || {})[l] && (S.poPlan[l] || {}).sw2 !== false) { const x = stfOf(l, 'hc'), C = tacComp(tacRotOf(S, l)), cur = tacOf(l).off, sk = coachSk(x);
     const to = Object.keys(TAC_OFF).filter(k => k !== cur).sort((p, q) => tacFitOff(C, q) * coachMast(x, 'off', q) - tacFitOff(C, p) * coachMast(x, 'off', p))[0];
-    const good = hrand('posw', G.year, S.pgn, l) < .5 + .8 * (sk.adj - .5); S.poSw[l] = { from: cur, to, gi: gi + 1, eff: good ? .06 : -.06 }; S.poTac[l] = { off: to }; } }
+    const good = hrand(hsalt(), 'posw', G.year, S.pgn, l) < .5 + .8 * (sk.adj - .5); S.poSw[l] = { from: cur, to, gi: gi + 1, eff: good ? .06 : -.06 }; S.poTac[l] = { off: to }; } }
 function tacSeriesEnd(S, res) { res.plan = S.poPlan; res.sw = Object.keys(S.poSw || {}).length ? Object.fromEntries(Object.entries(S.poSw).map(([t, v]) => [t, { from: v.from, to: v.to, gi: v.gi }])) : undefined; res.lock = Object.keys(S.poLock || {}).length ? S.poLock : undefined; S.poTac = S.poSw = S.poPlan = S.poLock = null; }
 
 // ── 플레이오프 게임 플랜 (룰_경기엔진 '플레이오프 전술 조정': 에이스 잠금·7차전 클러치·2패 뒤 전술 전환·홈/원정) ──

@@ -15,6 +15,9 @@ const conf = t => t < 15 ? 'E' : 'W';
 
 // ── RNG (상태 = RNG.s, 저장 가능) ──
 const RNG = { s: 1 };
+/* 경기 사건 해시의 세이브별 소금: 플레이오프 경기·경기 중 부상·클러치·연장·휴식 같은 경기 사건 해시(hrand)에 섞는다. 소금이 없으면 모든 세이브가 같은 해·같은 대진 칸에서
+   같은 주사위를 써서(예: 2026-27 서부 1번 시드 칸의 결승 결과가 세이브마다 같은 쪽으로 기움) 우승 분포가 세이브끼리 묶였다. 새 리그는 리그 시드, 옛 세이브는 세이브 식별자(gid). */
+const hsalt = () => (G && (G.lseed != null ? 'L' + G.lseed : G.gid)) || '';
 function rnd() { RNG.s = (RNG.s + 0x6D2B79F5) | 0; let t = Math.imul(RNG.s ^ RNG.s >>> 15, 1 | RNG.s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
 const uni = (a, b) => a + (b - a) * rnd();
 function gauss(m = 0, s = 1) { let u = 0; while (!u) u = rnd(); const v = rnd(); return m + s * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
@@ -212,7 +215,8 @@ function promoteTargets(R, t, M) {   // GM의 출전 약속(mpgTarget) → 해�
 }
 const USG_HEAD = .015;   /* 시즌 사용률 상한 = 보이는 사용률 +1.5%p (옛 +3%p는 스타 득점을 부풀림, §57-USG 4) */
 function assignRoles(t) {
-  const R = G.teams[t].slice().sort((a, b) => b.est - a.est), coach = G.coachNew.includes(t);
+  const ek = p => G.phase === 'draft' && p.draftYear === G.year && +t !== G.user && typeof aiView === 'function' ? aiView(+t, p).est : p.est;   /* 드래프트 중 AI 구단이 막 뽑은 신인은 자기 관측으로 로테이션에 넣는다(우리 스카우트 추정이 AI 판단에 새지 않게 — aidraft_test D2) */
+  const R = G.teams[t].slice().sort((a, b) => ek(b) - ek(a)), coach = G.coachNew.includes(t);
   promoteTargets(R, t, P.MPG);
   const uv = p => rkUsgCap(p, p.usgVis * rkUsgMul(p, +t));
   R.forEach((p, i) => { p.mpg = i < P.MPG.length ? P.MPG[i] : 0; p.usg = uv(p) + (coach ? (hrand('cusg', t, p.id, G.year) - .5) * .0866 : 0); });   /* 신임 감독의 역할 재평가: 시즌별 고정(해시, 주 난수 미사용 — 재호출해도 같은 값) */
@@ -396,7 +400,7 @@ function summarySeason() {
 }
 function newLeague(seed, user) {
   RNG.s = seed >>> 0 || 1;
-  G = { v: 1, nid: 0, year: 0, user: null, teams: {}, fa: [], pending: [], retired: [], news: [], champs: [], wins: {}, coachNew: [], draft: null, drafted: [], scout: null, mleUsed: false,
+  G = { v: 1, lseed: seed >>> 0, nid: 0, year: 0, user: null, teams: {}, fa: [], pending: [], retired: [], news: [], champs: [], wins: {}, coachNew: [], draft: null, drafted: [], scout: null, mleUsed: false,
     inbox: [], iid: 0, metrics: { owner: 55, fan: 55, media: 50 }, easy: true, hist: [], phase: 'pre', t: 0, S: null, po: null, goal: null, autoCut: [], flags: {}, userLog: [], over: false };
   for (let t = 0; t < 30; t++) { G.teams[t] = []; for (let i = 0; i < 15; i++) { const p = makeFiller(t, uni(66, 80)); p.age = Math.floor(uni(21, 32)); p.peak = p.ovr; p.sal = marketOffer(p, 0).sal; p.years = 1 + Math.floor(rnd() * 4); G.teams[t].push(p); } assignRoles(t); }
   for (let i = 0; i < 15; i++) summarySeason();
@@ -451,7 +455,7 @@ function boxFor(S, t, pts, ot = 0) {
   const TM = 240 + 25 * ot, CAP = (po ? 46 : 42) + 5 * ot; let mins = act.map((p, i) => M[i] * Math.max(.6, gauss(1, .1))); const k = TM / mins.reduce((a, b) => a + b, 0); mins = mins.map(m => Math.min(CAP, m * k));
   if (S.poOn && typeof poMinsAdj === 'function') mins = poMinsAdj(S, t, act, mins);   // 플레이오프: 경기 중 부상(일찍 빠짐). 1인 상한은 플레이오프 46분(부상·퇴장·피로 조정 흡수)
   const FO = (S._fo || {})[t], fi = FO != null ? act.findIndex(p => p.id === FO) : -1;   // 6반칙 퇴장: 그 선수는 일찍 빠지고 나머지가 시간을 나눠 맡는다
-  if (fi >= 0) { const keep = Math.max(6, Math.round(mins[fi] * (.5 + .35 * hrand('gfom', G.year, typeof gcK === 'function' ? gcK(S) : S.day, t, FO)))), d = mins[fi] - keep;
+  if (fi >= 0) { const keep = Math.max(6, Math.round(mins[fi] * (.5 + .35 * hrand(hsalt(), 'gfom', G.year, typeof gcK === 'function' ? gcK(S) : S.day, t, FO)))), d = mins[fi] - keep;
     if (d > 0) { mins[fi] = keep; const os = mins.reduce((a, m, i) => i === fi ? a : a + m, 0); mins = mins.map((m, i) => i === fi ? m : Math.min(CAP, m + d * m / os)); } }
   if (typeof gcMins === 'function') mins = gcMins(mins, TM, CAP);   // 정수 분·팀 합 240(+연장 25)
   const w = [], wr = [], wa = [];
@@ -480,7 +484,7 @@ function playGame(S, h, a, box = true) {
   const zh = (strength(S, h) - S.mu) / S.sd, za = (strength(S, a) - S.mu) / S.sd, margin = (fo ? fo.m : 0) + 3.5 * (zh - za + (tg ? (tg.dh - tg.da) / S.sd : 0)) + 2.3 + (typeof chemEdge === 'function' ? chemEdge(h) - chemEdge(a) : 0), base = (gauss(99, 3) * 1.14 + (tg ? tg.pts / 2 : 0)) * (S.poOn ? PO_PTS_K : 1), nk = vk * (S.poOn ? PO_NOISE_K : 1);   // 플레이오프: 득점 ↓·변동 ↓(접전 ↑) — 난수 호출 수 불변
   let ph = Math.round(base + margin / 2 + gauss(0, 6) * nk), pa = Math.round(base - margin / 2 + gauss(0, 6) * nk);
   let ot = 0; if (ph === pa) { ot = 1; const kk = typeof gcK === 'function' ? gcK(S) : S.day;   // 정규 시간 동점 → 연장. 연장도 동점이면 다시(룰 '최대 3OT', 해시 — 난수 호출 수 불변)
-    while (ot < OT_MAX && hrand('otn', G.year, kk, h, a, ot) < OT_AGAIN) { const e = 7 + Math.floor(hrand('otp', G.year, kk, h, a, ot) * 6); ph += e; pa += e; ot++; }
+    while (ot < OT_MAX && hrand(hsalt(), 'otn', G.year, kk, h, a, ot) < OT_AGAIN) { const e = 7 + Math.floor(hrand(hsalt(), 'otp', G.year, kk, h, a, ot) * 6); ph += e; pa += e; ot++; }
     if (rnd() < .5) ph += 1 + Math.floor(rnd() * 8); else pa += 1 + Math.floor(rnd() * 8); }
   let close = false, flip = false; if (tg) { [ph, pa, close, flip] = tacClutch(S, h, a, ph, pa, tg); tacAfter(S, h, a, ph, pa, close, tg); }
   const x = { ot, close, flip, fo: fo ? fo.ids : null, th: tg ? { off: tg.H.o.off, def: tg.H.o.def, pace: tg.H.o.pace } : null, ta: tg ? { off: tg.A.o.off, def: tg.A.o.def, pace: tg.A.o.pace } : null, clo: close && tg ? ((ph > pa ? tg.H : tg.A).C.clo || {}).name || null : null };
@@ -548,7 +552,7 @@ const poStash = S => ({ adj: S.poAdj || {}, tac: S.poTac || {}, sw: S.poSw || {}
 const poUnstash = (S, st) => { S.poAdj = st.adj; S.poTac = st.tac; S.poSw = st.sw; S.poPlan = st.plan; S.poLock = st.lock; };
 function poPlayGame(s) {   /* 시리즈 한 경기: 경기별 해시 시드로 치르고(언제 진행하든 같은 경기 상태면 같은 결과) 주 난수 상태를 되돌린다 */
   const P = G.po, S = G.S, sid = P.series.indexOf(s), g = s.games.length, a = s.a, b = s.b, home = [0, 1, 4, 6].includes(g) ? a : b, away = home === a ? b : a, s0 = RNG.s;
-  RNG.s = (hrand('pogame', G.year, s.round, sid, g) * 4294967296) | 0; S.poOn = true; S.poRound = s.round; poUnstash(S, s.st); if (typeof tacPlanRefresh === 'function') tacPlanRefresh(S, a, b);
+  RNG.s = (hrand(hsalt(), 'pogame', G.year, s.round, sid, g) * 4294967296) | 0; S.poOn = true; S.poRound = s.round; poUnstash(S, s.st); if (typeof tacPlanRefresh === 'function') tacPlanRefresh(S, a, b);
   const adj = [!!S.poAdj[home], !!S.poAdj[away]]; S.pgn = (S.pgn || 0) + 1; S.poGi = g + 1; if (typeof fatPre === 'function') fatPre(S, s, sid, g);
   try {
     const r0 = playGame(S, home, away, false), hw = r0.ph > r0.pa; if (hw === (home === a)) s.wa++; else s.wb++; if (typeof tacSeriesGame === 'function') { const aw = hw === (home === a); tacSeriesGame(S, aw ? a : b, aw ? b : a, a, b, s.wa, s.wb, g + 1); }
@@ -571,7 +575,7 @@ function poPlayDay() {   /* 플레이오프 하루: 진행 중인 라운드의 �
 }
 function poRound(r) {   /* 이전 세이브(라운드 일괄 방식, mode 없음) 호환용: r 라운드를 치른다(이미 치렀으면 그대로). 주 난수 상태를 라운드별 해시 시드로 바꿨다 되돌린다 — 진행 시점과 무관하게 같은 결과 */
   const P = G.po, S = G.S; if (!P || P.ran == null || P.ran > r) return; if (P.mode === 'day') { while (P.ran <= r) poPlayDay(); return; } if (P.ran < r) poRound(r - 1);
-  const s0 = RNG.s; RNG.s = (hrand('poround', G.year, r) * 4294967296) | 0; S.poOn = true; if (r === 0) { G.poLog = []; S.pgn = 0; }
+  const s0 = RNG.s; RNG.s = (hrand(hsalt(), 'poround', G.year, r) * 4294967296) | 0; S.poOn = true; if (r === 0) { G.poLog = []; S.pgn = 0; }
   const gc = typeof poGameBox === 'function';   // 경기센터: 플레이오프 전 경기 박스, 우리 시리즈는 경기별 전체 기록
   const series = (a, b, rd) => { let wa = 0, wb = 0, g = 0, games = []; const sid = P.series.length, agg = {}; S.poRound = rd; if (typeof tacSeriesStart === 'function') tacSeriesStart(S, a, b);
     while (wa < 4 && wb < 4) { const home = [0, 1, 4, 6].includes(g) ? a : b, away = home === a ? b : a, adj = S.poAdj ? [!!S.poAdj[home], !!S.poAdj[away]] : [false, false]; S.pgn++; S.poGi = g + 1;

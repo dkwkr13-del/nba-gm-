@@ -6,7 +6,7 @@ const { chromium } = require('playwright'); const path = require('path');
   await pg.goto('file://' + path.resolve(__dirname, '../nba_gm.html'));
   const R = await pg.evaluate(async () => {
     const out = [], ok = (id, c, n) => out.push([id, !!c, n || '']);
-    previewLeague(4242, 'real'); startGame(4, 4242); UI.started = true; G.easy = true; let n = 0; while (G.phase !== 'reg' && n++ < 60) stepOne(); G.easy = false;
+    previewLeague(4243, 'real'); startGame(4, 4243); UI.started = true;   /* 시드 4243: 세이브별 경기 주사위 도입 뒤 4242에서는 휴식시킨 선수가 그날 1경기 부상(확률 절반이어도 0은 아님)을 입어 L3~L6 시나리오가 성립하지 않았다 */ G.easy = true; let n = 0; while (G.phase !== 'reg' && n++ < 60) stepOne(); G.easy = false;
     while (G.S.day < 6) stepOne();
     const SNAP = JSON.stringify(G), RS = RNG.s, reset = () => { G = JSON.parse(SNAP); RNG.s = RS; G.easy = false; }, u = () => me();
     const top = () => rlTop(u()).filter(p => p.mpg > 0);

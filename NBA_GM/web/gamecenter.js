@@ -40,7 +40,7 @@ function gcShoot(p, pts, min, key, po) {   /* 득점을 2점·3점·자유투로
   return { fgm: fgm2 + tpm, fga: fga2 + tpa, tpm, tpa, ftm, fta };
 }
 function gcLines(S, t, act, mins, Pp) {   /* boxFor에서: 슈팅·스틸·블록·턴오버 */
-  const key = ['gcb', G.year, gcK(S), t].join('|'), sh = act.map((p, i) => gcShoot(p, Pp[i], mins[i], key, S.poOn)), LG = S.poOn ? GC_PO : GC_LG, r = k => hrand(key, k);
+  const key = [hsalt(), 'gcb', G.year, gcK(S), t].join('|'), sh = act.map((p, i) => gcShoot(p, Pp[i], mins[i], key, S.poOn)), LG = S.poOn ? GC_PO : GC_LG, r = k => hrand(key, k);
   const n = (m, sp) => Math.max(0, Math.round(m + (r(sp) - .5) * 2 * Math.sqrt(m) * 1.2));
   const stl = gcAlloc(n(LG.stl, 's'), act.map((p, i) => mins[i] * (GUARDS.has(p.arch) ? 1.3 : 1) * (TS.dw.has(p.arch) ? 1.4 : 1)), key + '|st');
   const blk = gcAlloc(n(LG.blk, 'b'), act.map((p, i) => mins[i] * (BIGS.has(p.arch) ? 3 : TS.rim.has(p.arch) ? 2.5 : GUARDS.has(p.arch) ? .3 : 1)), key + '|bk');
@@ -53,7 +53,7 @@ function gcLines(S, t, act, mins, Pp) {   /* boxFor에서: 슈팅·스틸·블�
 /* 6반칙 퇴장(룰_경기엔진 '파울 아웃 6개'): 경기 전 해시로 판정해 결과(전력)와 박스가 같은 사건을 쓴다. 팀당 경기 1명까지.
    선수별 확률(설계 추정 — 팀 경기당 약 0.1명 목표, 실제 리그 퇴장 빈도 미확인): 빅맨 2.1%·가드 0.6%·그 외 1.1% × 출전 비중(정규 분 ÷ 32), 플레이오프 ×1.1(파울 22.0 vs 19.9, B-Ref). 핵심 선수(팀 OVR 상위 3) 퇴장 −6점(룰 '승률 −20%' 근사), 그 외 −1.5점. */
 function gcFoulOut(S, h, a) {
-  const key = ['gfo', G.year, gcK(S), h, a].join('|'); let m = 0; const ids = {};
+  const key = [hsalt(), 'gfo', G.year, gcK(S), h, a].join('|'); let m = 0; const ids = {};
   for (const [t, sg] of [[h, 1], [a, -1]]) {
     const M = S.poOn && typeof poGMPG === 'function' ? poGMPG(t) : P.GMPG, R = promoteTargets(activeOf(S, t).sort((x, y) => y.est - x.est), t, M).slice(0, 10), top = R.slice().sort((x, y) => y.ovr - x.ovr).slice(0, 3);   // 박스와 같은 출전 순서
     for (let i = 0; i < R.length; i++) { const p = R[i], mm = M[i] || 0; if (!mm) continue; const pr = (BIGS.has(p.arch) ? .021 : GUARDS.has(p.arch) ? .006 : .011) * mm / 32 * (S.poOn ? 1.1 : 1);
@@ -62,7 +62,7 @@ function gcFoulOut(S, h, a) {
   return Object.keys(ids).length ? { m, ids } : null;
 }
 function gcFlow(S, h, a, ph, pa, x) {   /* 쿼터 점수(정규 4쿼터 + 연장) — 최종 점수·연장·클러치 판정과 일치하도록 분해 */
-  const key = ['gcq', G.year, gcK(S), h, a].join('|'), out = { h: [], a: [], ot: x.ot || 0 };
+  const key = [hsalt(), 'gcq', G.year, gcK(S), h, a].join('|'), out = { h: [], a: [], ot: x.ot || 0 };
   let rh = ph, ra = pa; if (x.ot) {   /* 연장 n회: 마지막 연장 전까지는 매번 동점(같은 점수), 마지막 연장에서 승부 */
     const n = x.ot, Lp = Array.from({ length: n }, (_, i) => (i < n - 1 ? 5 : 6) + Math.floor(hrand(key, 'oty', i) * (i < n - 1 ? 6 : 8))), y = Lp.reduce((s, v) => s + v, 0), lo = Math.min(ph, pa) - y, d = Math.abs(ph - pa);
     rh = ra = lo; out.oth = ph - lo; out.ota = pa - lo; const W = Lp.map((v, i) => i < n - 1 ? v : v + d); out.oh = ph > pa ? W : Lp; out.oa = ph > pa ? Lp : W; }
@@ -81,7 +81,7 @@ const gcPct = (m, a) => a ? (m / a * 100).toFixed(1) + '%' : '—';
 
 // ── 플레이오프 (playoffsAll에서 호출) ──
 function poGameBox(S, o, agg) {   /* 플레이오프 한 경기 박스: 주 난수 상태를 경기별 해시 시드로 잠시 바꿨다가 되돌린다 → 시리즈 결과·이후 난수열 불변 */
-  const s0 = RNG.s; let bh, ba; RNG.s = (hrand('pobox', G.year, S.pgn, o.h, o.a) * 4294967296) | 0;
+  const s0 = RNG.s; let bh, ba; RNG.s = (hrand(hsalt(), 'pobox', G.year, S.pgn, o.h, o.a) * 4294967296) | 0;
   S._fo = o.x.fo; try { bh = boxFor(S, o.h, o.ph, o.x.ot || 0); ba = boxFor(S, o.a, o.pa, o.x.ot || 0); } finally { RNG.s = s0; delete S._fo; }
   for (const [t, L] of [[o.h, bh], [o.a, ba]]) for (const z of L) { const e = agg[z.id] = agg[z.id] || { id: z.id, n: z.n, t, g: 0, min: 0, pts: 0, reb: 0, ast: 0 }; e.g++; e.min += z.min; e.pts += z.pts; e.reb += z.reb; e.ast += z.ast; }
   const u = G.user; if (u == null || (o.h !== u && o.a !== u)) return { bh, ba };

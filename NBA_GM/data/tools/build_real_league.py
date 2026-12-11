@@ -99,7 +99,17 @@ def conv(p, team):
     if rr:
         out['mp'] = rr['mp']; out['g'] = rr['g']; out['ss'] = rr['seasons']; out['usg'] = round(rr['tend']['usg'] / 100, 3); out['ts'] = rr['basis']['ts']
         out['b'] = {k: rr['basis'][k] for k in ('pts', 'trb', 'ast', 'ts', 'usg', 'bpm', 'per', 'fg3') if k in rr['basis']}
+        out.update(rt_fields(rr))
     return out
+
+
+AT_KEYS = ['three','mid','ft','close','layup','dunk','sdunk','hook','postc','pass','handle','spdball','offball','perim','lat','diq','intd','blk','stl','spd','acc','vert','str','sta','hus','biq','siq','clutch','oreb','dreb']   # 세부 능력치 30종 순서(web/ratings.js RT_AT와 같아야 함)
+TN_KEYS = ['three','rim','short','mid','usg','ast','tov','ftr','dunk','orb','drb','stl','blk','pf','astd3']   # 성향(실제 기록 비율) 순서(web/ratings.js RT_TN과 같아야 함)
+def rt_fields(rr):
+    # 3점 성공률 추정: basis.fg3 = 축소 3P% + 0.065·ln(1+36분당 3PA)(build-ratings.py 특징식) → 거꾸로 풀어 3P%만 남긴다. 36분당 3PA = 3PA 비중 × FGA(득점·TS·FTr로 역산)
+    b, m = rr['basis'], max(1.0, rr['role']['mpg'] or 1.0); ts = max(.35, b['ts']); fga = b['pts'] / (2 * ts * (1 + .44 * rr['tend']['ftr'])) if b['pts'] > 0 else 0
+    p3 = clamp(b['fg3'] - .065 * math.log1p(rr['tend']['three'] * fga / m * 36), .22, .46)
+    return {'at': [rr['attrs'][k] for k in AT_KEYS], 'tn': [round(rr['tend'][k], 3) for k in TN_KEYS], 'rl': [rr['role']['mpg'], rr['role']['start']], 'tg': rr['target'], 'p3': round(p3, 3)}
 
 teams = {}
 for t in S['teams']:
@@ -122,7 +132,7 @@ for k, rr in R.items():
     if k in ros or rr['mp'] < MIN_MP or rr['age'] >= 37 or not (set(rr['seasons']) & {'2026', '2027'}): continue
     est = stat_est(rr['target']); pos = rr.get('pos', 'SF'); a1, a2 = arch_of(rr, pos, est)
     fa.append({'n': rr['name'], 'pos': pos, 'age': int(rr['age']), 'est': round(est, 1), 'src': 'stats', 'a': a1, 'a2': a2, 'mp': rr['mp'], 'g': rr['g'], 'ss': rr['seasons'],
-               'usg': round(rr['tend']['usg'] / 100, 3), 'ts': rr['basis']['ts'], 'b': {x: rr['basis'][x] for x in ('pts', 'trb', 'ast', 'ts', 'usg', 'bpm', 'per', 'fg3') if x in rr['basis']}, 'ty': 'fa'})
+               'usg': round(rr['tend']['usg'] / 100, 3), 'ts': rr['basis']['ts'], 'b': {x: rr['basis'][x] for x in ('pts', 'trb', 'ast', 'ts', 'usg', 'bpm', 'per', 'fg3') if x in rr['basis']}, 'ty': 'fa', **rt_fields(rr)})
 meta = {'roster_source': S['source'], 'ratings_source': 'Basketball-Reference NBA_2025~2027 per_game/advanced/shooting/per_poss (가중 0.6/1.0/1.5×출전분), 2026-11-27 수집',
         'est_method': '공개 추정 OVR: 기록 보유자 순위→엔진 분포 분위수 매핑(COVER=%.3f), 기록 부족은 지명순위/연봉(FV 역함수)/투웨이 규칙 — data/README.md 참조' % COVER,
         'fa_note': '로스터에 없는 최근(2026·2027 시즌 기록) 선수를 FA로 둔다. 실제 계약·은퇴 여부는 확인하지 않았다(소속 미확인).',
