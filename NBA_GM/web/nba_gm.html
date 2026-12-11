@@ -372,7 +372,7 @@ const rkTs = p => { const e = rkExp(p); return e === 0 ? .03 : e === 1 ? .006 : 
 function talentAdj() {   // 장기 밸런스: 리그 상위 재능 수가 문서 목표(sim/REPORT.md 84+ 25~40·91+ 3~8)에서 멀어지면 다음 클래스 강도를 소폭 보정(±3). 난수 미사용, 세계 생성 규칙(AI·화면 비공개)
   if (!G || !G.teams || !G.teams[0]) return 0; let n84 = 0, n91 = 0, pipe = 0;
   for (const t in G.teams) for (const p of G.teams[t]) { if (p.ovr >= 84) n84++; if (p.ovr >= 91) n91++; else if (p.age <= 24 && p.peak >= 86) pipe++; }   /* 성장 중인 고잠재 유망주도 곧 올라올 재능으로 센다(입단 OVR 압축 뒤 84+ 도달이 늦어져 가중 .5→.8, 목표 33→35: 시드 11·22·33 20시즌 비교로 문서 목표 25~40 이탈 시즌 13→10/48)(보정 지연에 따른 과보정 방지) */
-  return clamp((35 - n84 - pipe * .8) * .08 + (5.5 - n91 - pipe * .15) * .2, -2.5, 2.5);
+  return clamp((32 - n84 - pipe * .8) * .08 + (5.5 - n91 - pipe * .15) * .2, -2.5, 2.5);
 }
 function makeClass(year) {
   const shock = gauss(0, 1.4) + talentAdj(), pool = [];
@@ -426,14 +426,15 @@ const growFrac = a => a >= 26 ? 1 : Math.min(1, 1.8 / Math.max(1, 27 - a));
 /* 출전 시간과 성장(룰_팀운영 개발 트리거: 30분+ 최적화 · 20분 미만 벤치 결박 −2): 24세 이하·건강했던 시즌만.
    v3 잠재(PEAK)가 기회를 이미 일부 반영하므로 문서 폭(−2)의 1/4 수준으로 줄인 설계 추정 */
 function minutesRb(p) { if (p.age > 24 || !(p.avail >= .9)) return 0; const m = p.mpg || 0; return m >= 30 ? .5 : m >= 24 ? .25 : m < 12 ? -.5 : 0; }
-function grow(p, rb = 0) {
+function grow(p, rb = 0, mrb = 0) {
   if (p.motiv && p.motiv.n > 0) { rb += p.motiv.v * .035; p.motiv.n--; }   /* 슬라이드 반발 심리(press.js): 첫 두 오프시즌 성장에 소폭 가산 */
   if (p.slRb) { rb += p.slRb; p.slRb = 0; }   // 서머리그 성장 보너스 (summer.js, 1회)
   const a = p.age; let step;
   if (a <= 26) step = (p.peak - p.ovr) * growFrac(a) + gauss(0, 1.0);
   else { const ad = a - declineShift(p); let d = driftExp(Math.max(27, ad)); if (d < 0 && p.flag.includes('major_inj')) d *= 1.5;   /* 큰 부상 경험: 쇠퇴 ×1.5(§55) */
     step = gauss(d, DRIFT_SD(Math.max(27, ad))); }
-  if (a <= 26 && step > 0 && p.avail < .5) step *= .5;   /* 부상 시즌: 성장 50% 감소(룰_팀운영 개발 트리거) */
+  if (a <= 26 && step > 0 && p.avail < .5) step *= .5;
+  if (mrb > 0) step += Math.min(mrb, Math.max(0, p.peak - p.ovr - step)); else step += mrb;   /* 출전 시간: 잠재까지 가는 속도만 바꾼다(잠재 상향 없음) */   /* 부상 시즌: 성장 50% 감소(룰_팀운영 개발 트리거) */
   const r = rnd(); if (r < .02) { step -= 6; if (!p.flag.includes('major_inj')) p.flag.push('major_inj'); } else if (r < .09) step -= 2;
   step += rb + (typeof facGrow === 'function' ? facGrow(p) : 0) + (typeof stfGrow === 'function' ? stfGrow(p) : 0); if (rb > 0 && a <= 28) p.peak += rb * .6;
   p.ovr = Math.min(99, p.ovr + step); p.age++; p.maxOvr = Math.max(p.maxOvr, p.ovr);
@@ -578,7 +579,7 @@ function offseasonRest() {
   for (const t in G.teams) for (const p of G.teams[t]) { p.lastUsg = p.usg; p.lastPpg = p.ppg; p.lastMpg = p.mpg; }
   for (const t in G.teams) { const R = G.teams[t];
     for (const p of R.slice()) {
-      if (p.stashedY === Y) p.stashedY = null; else grow(p, (p.roleBoost || 0) + minutesRb(p));   /* 올해 스태시에서 합류한 선수는 해외 성장으로 이미 반영 */
+      if (p.stashedY === Y) p.stashedY = null; else grow(p, p.roleBoost || 0, minutesRb(p));   /* 올해 스태시에서 합류한 선수는 해외 성장으로 이미 반영 */
       if (p.draftYear !== Y) { contractOptions(p, Y, +t); const sch = p.sched && Math.abs(p.sal - p.sched[0]) < 1e-6; p.years--;
         if (p.ext && p.years <= 0) { p.sal = p.ext.sal; p.years = p.ext.years; p.ext = null; p.sched = null; }
         else if (sch && p.years > 0 && p.sched.length > 1) { p.sched.shift(); p.sal = p.sched[0]; }   // 실제 계약: 확정 연봉표 그대로 (명목 $)
