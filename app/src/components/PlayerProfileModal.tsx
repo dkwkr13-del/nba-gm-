@@ -175,6 +175,7 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
     seasonHistory,
     careerStats,
     hallOfFame,
+    allStar,
   } = useGameStore();
 
   let activePlayer: Player | null = null;
@@ -231,6 +232,10 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
           allNbaSecond: 0,
           allNbaThird: 0,
           championships: 0,
+          allStarSelections: 0,
+          allStarMvps: 0,
+          threePointTitles: 0,
+          dunkTitles: 0,
           hofScore: 0,
         };
     if (!currentSeasonArchived && liveStat && liveStat.gp > 0) {
@@ -256,6 +261,26 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
   const contractHistory = activePlayer ? buildPlayerContractHistory(activePlayer, displayTeamId, seasonStartYear) : [];
   const medicalRisk = activePlayer ? computeInjuryRiskProfile(activePlayer, false) : null;
 
+  // Include live in-progress season All-Star honors before season archival
+  const liveAllStarSelected =
+    !currentSeasonArchived &&
+    allStar &&
+    allStar.stage !== 'preview' &&
+    [...allStar.eastRoster, ...allStar.westRoster].some((e) => e.playerId === playerId)
+      ? 1
+      : 0;
+  const liveAllStarMvp =
+    !currentSeasonArchived && allStar?.gameResult?.mvp.playerId === playerId ? 1 : 0;
+  const liveThreePt =
+    !currentSeasonArchived && allStar?.threePointContest?.championId === playerId ? 1 : 0;
+  const liveDunk =
+    !currentSeasonArchived && allStar?.dunkContest?.championId === playerId ? 1 : 0;
+
+  const totalAllStar = (combinedCareer?.allStarSelections ?? 0) + liveAllStarSelected;
+  const totalAllStarMvp = (combinedCareer?.allStarMvps ?? 0) + liveAllStarMvp;
+  const totalThreePt = (combinedCareer?.threePointTitles ?? 0) + liveThreePt;
+  const totalDunk = (combinedCareer?.dunkTitles ?? 0) + liveDunk;
+
   // Build trophy badges list
   const trophyBadges: { label: string; tone: string }[] = [];
   if (hofRecord) trophyBadges.push({ label: `🏛️ 명예의 전당 (${hofRecord.inductedSeason})`, tone: 'badge-amber' });
@@ -265,6 +290,10 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
   if (combinedCareer?.dpoys) trophyBadges.push({ label: `🛡️ DPOY ×${combinedCareer.dpoys}`, tone: 'badge-sky' });
   if (combinedCareer?.roys) trophyBadges.push({ label: `🌟 신인왕 (ROY)`, tone: 'badge-green' });
   if (combinedCareer?.sixthManAwards) trophyBadges.push({ label: `🔥 식스맨 ×${combinedCareer.sixthManAwards}`, tone: 'badge-sky' });
+  if (totalAllStarMvp > 0) trophyBadges.push({ label: `🏆 올스타 MVP ×${totalAllStarMvp}`, tone: 'badge-amber' });
+  if (totalAllStar > 0) trophyBadges.push({ label: `⭐ 올스타 ×${totalAllStar}`, tone: 'badge-sky' });
+  if (totalThreePt > 0) trophyBadges.push({ label: `🎯 3점슛 챔피언 ×${totalThreePt}`, tone: 'badge-green' });
+  if (totalDunk > 0) trophyBadges.push({ label: `🔥 덩크 챔피언 ×${totalDunk}`, tone: 'badge-amber' });
   if (combinedCareer?.allNbaFirst) trophyBadges.push({ label: `All-NBA 1st ×${combinedCareer.allNbaFirst}`, tone: 'badge-sky' });
   if (combinedCareer?.allNbaSecond) trophyBadges.push({ label: `All-NBA 2nd ×${combinedCareer.allNbaSecond}`, tone: 'badge-muted' });
   if (combinedCareer?.allNbaThird) trophyBadges.push({ label: `All-NBA 3rd ×${combinedCareer.allNbaThird}`, tone: 'badge-muted' });

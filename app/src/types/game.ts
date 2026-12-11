@@ -773,6 +773,128 @@ export interface SeasonAwards {
   allNbaThird: AwardWinner[];
 }
 
+export interface AllStarPlayerEntry {
+  playerId: string;
+  name: string;
+  teamId: string;
+  teamAbbr: string;
+  teamColor: string;
+  conference: 'East' | 'West';
+  pos: string;
+  ovr: number;
+  role: 'starter' | 'reserve';
+  isCaptain?: boolean;
+  ppg: number;
+  rpg: number;
+  apg: number;
+  spg: number;
+  bpg: number;
+  tpmPg: number;
+  voteScore: number;
+  fanVotes: number;
+}
+
+export interface ThreePointContestantResult {
+  playerId: string;
+  name: string;
+  teamId: string;
+  teamColor: string;
+  sht: number;
+  tpmPg: number;
+  round1Score: number;
+  racksRound1: number[]; // 5 racks + 2 starry deep shots = 6 entries (or 5 racks + starry)
+  finalScore?: number;
+  racksFinal?: number[];
+  isChampion?: boolean;
+}
+
+export interface DunkContestAttempt {
+  dunkName: string;
+  score: number; // 38.0 .. 50.0
+}
+
+export interface DunkContestantResult {
+  playerId: string;
+  name: string;
+  teamId: string;
+  teamColor: string;
+  ath: number;
+  round1Dunks: DunkContestAttempt[];
+  round1Total: number;
+  finalDunks?: DunkContestAttempt[];
+  finalTotal?: number;
+  isChampion?: boolean;
+}
+
+export interface AllStarGameBoxLine {
+  playerId: string;
+  name: string;
+  teamId: string;
+  teamColor: string;
+  pos: string;
+  starter: boolean;
+  min: number;
+  pts: number;
+  reb: number;
+  ast: number;
+  stl: number;
+  blk: number;
+  fgm: number;
+  fga: number;
+  tpm: number;
+  tpa: number;
+}
+
+export interface AllStarGameResult {
+  date: string;
+  hostCity: string;
+  eastScore: number;
+  westScore: number;
+  eastQuarters: number[];
+  westQuarters: number[];
+  winner: 'East' | 'West';
+  eastBox: AllStarGameBoxLine[];
+  westBox: AllStarGameBoxLine[];
+  highlights: string[];
+  mvp: {
+    playerId: string;
+    name: string;
+    teamId: string;
+    conference: 'East' | 'West';
+    pts: number;
+    reb: number;
+    ast: number;
+    tpm: number;
+  };
+}
+
+export interface AllStarWeekendState {
+  season: string;
+  year: number;
+  hostCity: string;
+  selectionDate: string;
+  eventStartDate: string;
+  eventEndDate: string;
+  stage: 'preview' | 'selected' | 'saturday_done' | 'complete';
+  eastRoster: AllStarPlayerEntry[];
+  westRoster: AllStarPlayerEntry[];
+  threePointContest: {
+    completed: boolean;
+    contestants: ThreePointContestantResult[];
+    championId: string | null;
+    championName: string | null;
+    championTeamId: string | null;
+  } | null;
+  dunkContest: {
+    completed: boolean;
+    contestants: DunkContestantResult[];
+    championId: string | null;
+    championName: string | null;
+    championTeamId: string | null;
+  } | null;
+  gameResult: AllStarGameResult | null;
+}
+
 export interface SeasonHistoryRecord {
   season: string;
   seasonStartYear: number;
@@ -792,6 +914,11 @@ export interface SeasonHistoryRecord {
   cupChampionId?: string | null;
   cupChampionName?: string;
   cupMvpName?: string;
+  allStarWinner?: 'East' | 'West';
+  allStarMvpName?: string;
+  allStarMvpTeamId?: string;
+  threePointChampName?: string;
+  dunkChampName?: string;
 }
 
 export interface PlayerCareerStats {
@@ -819,6 +946,10 @@ export interface PlayerCareerStats {
   allNbaSecond: number;
   allNbaThird: number;
   championships: number;
+  allStarSelections?: number;
+  allStarMvps?: number;
+  threePointTitles?: number;
+  dunkTitles?: number;
   retiredSeason?: string;
   hofScore: number;
 }
@@ -959,6 +1090,7 @@ export interface PersistedGameSnapshot {
     careerStats?: Record<string, PlayerCareerStats>;
     hallOfFame?: HallOfFameInductee[];
     frontOffice?: FrontOfficeState | null;
+    allStar?: AllStarWeekendState | null;
   };
 }
 

@@ -11,6 +11,7 @@ import {
   Layers,
   Mail,
   Sliders,
+  Star,
   Trophy,
   UserPlus,
   Users,
@@ -23,6 +24,7 @@ import { type ActiveTab, useGameStore } from './store/gameStore';
 const HomeTab = lazy(() => import('./components/HomeTab').then((m) => ({ default: m.HomeTab })));
 const InboxTab = lazy(() => import('./components/InboxTab').then((m) => ({ default: m.InboxTab })));
 const ScheduleTab = lazy(() => import('./components/ScheduleTab').then((m) => ({ default: m.ScheduleTab })));
+const AllStarTab = lazy(() => import('./components/AllStarTab').then((m) => ({ default: m.AllStarTab })));
 const StandingsTab = lazy(() => import('./components/StandingsTab').then((m) => ({ default: m.StandingsTab })));
 const RosterTab = lazy(() => import('./components/RosterTab').then((m) => ({ default: m.RosterTab })));
 const TradeTab = lazy(() => import('./components/TradeTab').then((m) => ({ default: m.TradeTab })));
@@ -73,6 +75,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: '선수단 & 경기',
     items: [
       { id: 'schedule', label: '일정 & 경기', icon: Calendar },
+      { id: 'allstar', label: '올스타 위켄드', icon: Star },
       { id: 'roster', label: '로스터', icon: Users },
       { id: 'tactics', label: '전술 & 로테이션', icon: Sliders },
     ],
@@ -196,6 +199,7 @@ export default function App() {
                 {activeTab === 'home' && <HomeTab />}
                 {activeTab === 'inbox' && <InboxTab />}
                 {activeTab === 'schedule' && <ScheduleTab />}
+                {activeTab === 'allstar' && <AllStarTab />}
                 {activeTab === 'standings' && <StandingsTab />}
                 {activeTab === 'roster' && <RosterTab />}
                 {activeTab === 'trade' && <TradeTab />}

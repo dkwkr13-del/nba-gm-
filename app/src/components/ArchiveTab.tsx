@@ -531,6 +531,13 @@ export function ArchiveTab() {
                                 NBA 컵: {h.cupChampionId} {h.cupMvpName ? `(MVP ${h.cupMvpName})` : ''}
                               </div>
                             )}
+                            {h.allStarMvpName && (
+                              <div style={{ fontSize: 10.5, color: '#fde68a', marginTop: 2 }}>
+                                ⭐ 올스타 MVP: {h.allStarMvpName} ({h.allStarMvpTeamId})
+                                {h.threePointChampName ? ` · 3PT ${h.threePointChampName}` : ''}
+                                {h.dunkChampName ? ` · 덩크 ${h.dunkChampName}` : ''}
+                              </div>
+                            )}
                           </td>
                           <td style={{ color: 'var(--text-secondary)' }}>{h.runnerUpName}</td>
                           <td>

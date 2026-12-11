@@ -1,6 +1,14 @@
 import { create } from 'zustand';
 import rawLeagueData from '../data/leagueData.json';
 import {
+  advanceAllStarWeekendProgress,
+  buildAllStarRecapInbox,
+  buildAllStarWeekendState,
+  simulateAllStarGame,
+  simulateDunkContest,
+  simulateThreePointContest,
+} from '../engine/allStarEngine';
+import {
   generateIncomingOffersForUser,
   maybeGeneratePeriodicIncomingOffer,
   simulateAiTradesForWindow,
@@ -83,7 +91,7 @@ import {
   reconstructNbaCupFromSchedule,
 } from '../engine/nbaCupEngine';
 import { advancePlayoffRound, initializePlayoffs, sortConferenceStandings } from '../engine/playoffs';
-import { generateSeasonSchedule, generateSeasonScheduleBundle } from '../engine/schedule';
+import { generateSeasonSchedule, generateSeasonScheduleBundle, getSeasonCalendarMeta } from '../engine/schedule';
 import {
   advanceScoutingByDate,
   assignScoutToProspect,
@@ -94,6 +102,7 @@ import {
 import { applyMultiTeamTrade, validateMultiTeamTradeCBA } from '../engine/tradeEngine';
 import type {
   ActivityLog,
+  AllStarWeekendState,
   CBAConfig,
   ContractOptionType,
   DraftContractType,
@@ -163,6 +172,7 @@ export type ActiveTab =
   | 'home'
   | 'inbox'
   | 'schedule'
+  | 'allstar'
   | 'standings'
   | 'roster'
   | 'trade'
@@ -186,6 +196,7 @@ interface GameStore {
   freeAgents: FreeAgent[];
   schedule: ScheduledGame[];
   nbaCup: NbaCupState | null;
+  allStar: AllStarWeekendState | null;
   showcaseResults: Record<string, GameResult>;
   recentResults: GameResult[];
   playerStats: Record<string, PlayerSeasonStats>;
@@ -321,6 +332,12 @@ interface GameStore {
   deleteSlot: (slotId: number) => Promise<void>;
   exportCurrentSave: () => string | null;
   importSaveJson: (jsonText: string, slotId: number) => Promise<void>;
+
+  // Phase 8B: All-Star Weekend Interactive Actions
+  simToAllStarBreak: () => Promise<void>;
+  runAllStarThreePointContest: () => Promise<void>;
+  runAllStarDunkContest: () => Promise<void>;
+  runAllStarGame: () => Promise<void>;
 }
 
 function buildSnapshot(state: GameStore, slotId: number, saveName?: string): PersistedGameSnapshot | null {
@@ -338,7 +355,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
     userTeamName: team.name,
     teamRecord: `${team.wins}승 ${team.losses}패`,
     payroll: team.payroll,
-    version: '1.9.0',
+    version: '2.0.0',
   };
   return {
     meta,
@@ -352,6 +369,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       logs: state.logs,
       schedule: state.schedule,
       nbaCup: state.nbaCup,
+      allStar: state.allStar,
       showcaseResults: state.showcaseResults,
       recentResults: state.recentResults.slice(0, 120),
       playerStats: state.playerStats,
@@ -754,6 +772,18 @@ function runSimulationUntil(
     }
   }
 
+  const nextAllStar = advanceAllStarWeekendProgress({
+    allStar: state.allStar,
+    teams: finalTeams,
+    playerStats: nextStats,
+    season: state.season,
+    seasonStartYear: state.seasonStartYear,
+    userTeamId: state.userTeamId,
+    currentDate: targetDate,
+    newLogs,
+    newInbox,
+  });
+
   let nextFrontOffice = state.frontOffice;
   if (userTeam) {
     const baseFo =
@@ -776,6 +806,7 @@ function runSimulationUntil(
     teams: finalTeams,
     schedule: nextSchedule,
     nbaCup: nextCup,
+    allStar: nextAllStar,
     showcaseResults: nextShowcaseResults,
     playerStats: nextStats,
     recentResults: [...newResults, ...state.recentResults].slice(0, 140),
@@ -935,6 +966,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   freeAgents: cloneInitialFAs(),
   schedule: [],
   nbaCup: null,
+  allStar: null,
   showcaseResults: {},
   recentResults: [],
   playerStats: {},
@@ -1006,6 +1038,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       freeAgents: freshFAs,
       schedule: schedBundle.schedule,
       nbaCup: freshCup,
+      allStar: null,
       showcaseResults: {},
       recentResults: [],
       playerStats: {},
@@ -1948,6 +1981,152 @@ export const useGameStore = create<GameStore>((set, get) => ({
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
+  simToAllStarBreak: async () => {
+    const state = get();
+    const cal = getSeasonCalendarMeta(state.seasonStartYear);
+    if (state.currentDate >= cal.allStarStartDate) {
+      const nextAs =
+        state.allStar && state.allStar.stage !== 'preview'
+          ? state.allStar
+          : buildAllStarWeekendState(state.teams, state.playerStats, state.season, state.seasonStartYear, 'selected');
+      set({
+        allStar: nextAs,
+        activeTab: 'allstar',
+        toast: { message: `⭐ ${nextAs.year} NBA 올스타 위켄드가 열렸습니다!`, tone: 'info' },
+      });
+      return;
+    }
+    const sim = runSimulationUntil(state, cal.allStarStartDate);
+    set({
+      currentDate: cal.allStarStartDate,
+      gamePhase: '올스타 브레이크',
+      teams: sim.teams,
+      schedule: sim.schedule,
+      nbaCup: sim.nbaCup,
+      allStar: sim.allStar,
+      showcaseResults: sim.showcaseResults,
+      playerStats: sim.playerStats,
+      recentResults: sim.recentResults,
+      playoffs: sim.playoffs,
+      inbox: sim.inbox,
+      leagueTrades: sim.leagueTrades,
+      scouting: sim.scouting,
+      currentAwards: sim.currentAwards,
+      frontOffice: sim.frontOffice,
+      logs: sim.logs,
+      activeTab: 'allstar',
+      toast: {
+        message: `⭐ ${state.seasonStartYear + 1} NBA 올스타 브레이크(${cal.allStarStartDate}) 도착! 24인 공식 명단이 확정되었습니다.`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  runAllStarThreePointContest: async () => {
+    const state = get();
+    const base =
+      state.allStar && state.allStar.stage !== 'preview'
+        ? structuredClone(state.allStar)
+        : buildAllStarWeekendState(state.teams, state.playerStats, state.season, state.seasonStartYear, 'selected');
+    if (base.threePointContest?.completed) return;
+
+    const contest = simulateThreePointContest(
+      state.teams,
+      state.playerStats,
+      `${state.season}-3pt-${Date.now()}`
+    );
+    base.threePointContest = contest;
+    if (base.dunkContest?.completed && base.stage === 'selected') {
+      base.stage = 'saturday_done';
+    }
+    const log: ActivityLog = {
+      id: `log-as-3pt-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: `🎯 [${base.year} 올스타 3점슛 컨테스트] ${contest.championName} (${contest.championTeamId}) 우승! (결승 ${contest.contestants[0]?.finalScore ?? 0}점)`,
+    };
+    set({
+      allStar: base,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: `🎯 3점슛 컨테스트 우승: ${contest.championName} (${contest.championTeamId})!`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  runAllStarDunkContest: async () => {
+    const state = get();
+    const base =
+      state.allStar && state.allStar.stage !== 'preview'
+        ? structuredClone(state.allStar)
+        : buildAllStarWeekendState(state.teams, state.playerStats, state.season, state.seasonStartYear, 'selected');
+    if (base.dunkContest?.completed) return;
+
+    const contest = simulateDunkContest(state.teams, `${state.season}-dunk-${Date.now()}`);
+    base.dunkContest = contest;
+    if (base.threePointContest?.completed && base.stage === 'selected') {
+      base.stage = 'saturday_done';
+    }
+    const log: ActivityLog = {
+      id: `log-as-dunk-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: `🔥 [${base.year} 올스타 슬램덩크 컨테스트] ${contest.championName} (${contest.championTeamId}) 우승! (결승 ${contest.contestants[0]?.finalTotal?.toFixed(1) ?? '0.0'}점)`,
+    };
+    set({
+      allStar: base,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: `🔥 슬램덩크 컨테스트 우승: ${contest.championName} (${contest.championTeamId})!`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  runAllStarGame: async () => {
+    const state = get();
+    const base =
+      state.allStar && state.allStar.stage !== 'preview'
+        ? structuredClone(state.allStar)
+        : buildAllStarWeekendState(state.teams, state.playerStats, state.season, state.seasonStartYear, 'selected');
+    if (base.gameResult) return;
+
+    // Ensure Saturday contests have results if user jumps straight to the All-Star Game
+    if (!base.threePointContest) {
+      base.threePointContest = simulateThreePointContest(state.teams, state.playerStats, `${state.season}-3pt-asg`);
+    }
+    if (!base.dunkContest) {
+      base.dunkContest = simulateDunkContest(state.teams, `${state.season}-dunk-asg`);
+    }
+
+    const result = simulateAllStarGame(base, state.teams, `${state.season}-asg-${Date.now()}`);
+    base.gameResult = result;
+    base.stage = 'complete';
+
+    const recapMail = buildAllStarRecapInbox(base, state.currentDate);
+    const log: ActivityLog = {
+      id: `log-as-game-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: `🏆 [${base.year} NBA 올스타전] ${result.winner === 'East' ? '동부' : '서부'} 승리 (${result.eastScore}-${result.westScore}) · 코비 브라이언트 MVP: ${result.mvp.name} (${result.mvp.pts}득점 ${result.mvp.reb}리바운드 ${result.mvp.ast}어시스트)`,
+    };
+
+    set({
+      allStar: base,
+      inbox: [recapMail, ...state.inbox].slice(0, 80),
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: `🏆 올스타전 종료 (${result.eastScore}-${result.westScore}) · MVP ${result.mvp.name} (${result.mvp.pts}점)!`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
   advanceDays: async (days) => {
     const state = get();
     const targetDate = addDaysIso(state.currentDate, days);
@@ -1959,6 +2138,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       teams: sim.teams,
       schedule: sim.schedule,
       nbaCup: sim.nbaCup,
+      allStar: sim.allStar,
       showcaseResults: sim.showcaseResults,
       playerStats: sim.playerStats,
       recentResults: sim.recentResults,
@@ -2006,6 +2186,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       teams: sim.teams,
       schedule: sim.schedule,
       nbaCup: sim.nbaCup,
+      allStar: sim.allStar,
       showcaseResults: sim.showcaseResults,
       playerStats: sim.playerStats,
       recentResults: sim.recentResults,
@@ -2049,6 +2230,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         teams: preSim.teams,
         schedule: preSim.schedule,
         nbaCup: preSim.nbaCup,
+        allStar: preSim.allStar,
         showcaseResults: preSim.showcaseResults,
         playerStats: preSim.playerStats,
         recentResults: preSim.recentResults,
@@ -2241,6 +2423,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         teams: sim.teams,
         schedule: sim.schedule,
         nbaCup: sim.nbaCup,
+        allStar: sim.allStar,
         showcaseResults: sim.showcaseResults,
         playerStats: sim.playerStats,
         recentResults: sim.recentResults,
@@ -2319,6 +2502,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       teams: sim.teams,
       schedule: sim.schedule,
       nbaCup: sim.nbaCup,
+      allStar: sim.allStar,
       showcaseResults: sim.showcaseResults,
       playerStats: sim.playerStats,
       recentResults: sim.recentResults,
@@ -2421,6 +2605,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
         cupChampionId: state.nbaCup?.championId ?? null,
         cupChampionName: cupChampTeam?.name,
         cupMvpName: state.nbaCup?.cupMvp?.name,
+        allStarWinner: state.allStar?.gameResult?.winner,
+        allStarMvpName: state.allStar?.gameResult?.mvp.name,
+        allStarMvpTeamId: state.allStar?.gameResult?.mvp.teamId,
+        threePointChampName: state.allStar?.threePointContest?.championName ?? undefined,
+        dunkChampName: state.allStar?.dunkContest?.championName ?? undefined,
       };
 
       nextHistory = [histRecord, ...state.seasonHistory];
@@ -2430,7 +2619,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
         state.teams,
         finalAwards,
         nextPo.championId,
-        nextPo.finalsMvp
+        nextPo.finalsMvp,
+        state.allStar
       );
     }
 
@@ -3506,6 +3696,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       freeAgents: filled.freeAgents,
       schedule: schedBundle.schedule,
       nbaCup: nextCup,
+      allStar: null,
       showcaseResults: {},
       recentResults: [],
       playerStats: {},
@@ -3600,6 +3791,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       freeAgents: filled.freeAgents,
       schedule: schedBundle.schedule,
       nbaCup: nextCup,
+      allStar: null,
       showcaseResults: {},
       recentResults: [],
       playerStats: {},
@@ -3693,6 +3885,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         logs: snap.state.logs,
         schedule: restoredSchedule,
         nbaCup: restoredCup,
+        allStar: snap.state.allStar ?? null,
         showcaseResults: snap.state.showcaseResults ?? {},
         recentResults: snap.state.recentResults ?? [],
         playerStats: snap.state.playerStats ?? {},

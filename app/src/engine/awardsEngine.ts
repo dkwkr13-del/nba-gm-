@@ -310,7 +310,9 @@ export function computeHofScore(c: PlayerCareerStats): number {
     c.sixthManAwards * 7 +
     c.allNbaFirst * 15 +
     c.allNbaSecond * 10 +
-    c.allNbaThird * 6;
+    c.allNbaThird * 6 +
+    (c.allStarSelections ?? 0) * 5 +
+    (c.allStarMvps ?? 0) * 4;
 
   const prodPts =
     Math.min(35, c.pts / 180) +
@@ -322,7 +324,7 @@ export function computeHofScore(c: PlayerCareerStats): number {
 }
 
 /**
- * Merges a completed season's stats, awards, and championship rings into persistent multi-season careerStats.
+ * Merges a completed season's stats, awards, All-Star honors, and championship rings into persistent multi-season careerStats.
  */
 export function mergeSeasonIntoCareerStats(
   prevCareer: Record<string, PlayerCareerStats>,
@@ -330,7 +332,8 @@ export function mergeSeasonIntoCareerStats(
   teams: Team[],
   awards: SeasonAwards | null,
   championId: string | null,
-  finalsMvp: { name: string; teamId: string } | null
+  finalsMvp: { name: string; teamId: string } | null,
+  allStar?: import('../types/game').AllStarWeekendState | null
 ): Record<string, PlayerCareerStats> {
   const next: Record<string, PlayerCareerStats> = structuredClone(prevCareer);
 
@@ -368,6 +371,10 @@ export function mergeSeasonIntoCareerStats(
         allNbaSecond: 0,
         allNbaThird: 0,
         championships: 0,
+        allStarSelections: 0,
+        allStarMvps: 0,
+        threePointTitles: 0,
+        dunkTitles: 0,
         hofScore: 0,
       };
     } else {
@@ -415,6 +422,10 @@ export function mergeSeasonIntoCareerStats(
           allNbaSecond: 0,
           allNbaThird: 0,
           championships: 0,
+          allStarSelections: 0,
+          allStarMvps: 0,
+          threePointTitles: 0,
+          dunkTitles: 0,
           hofScore: 0,
         };
       }
@@ -446,6 +457,26 @@ export function mergeSeasonIntoCareerStats(
     }
     for (const w of awards.allNbaThird) {
       if (next[w.playerId]) next[w.playerId].allNbaThird += 1;
+    }
+  }
+
+  // All-Star Weekend accolades credit
+  if (allStar && allStar.stage !== 'preview') {
+    for (const entry of [...allStar.eastRoster, ...allStar.westRoster]) {
+      const rec = next[entry.playerId];
+      if (rec) rec.allStarSelections = (rec.allStarSelections ?? 0) + 1;
+    }
+    if (allStar.gameResult?.mvp.playerId && next[allStar.gameResult.mvp.playerId]) {
+      const rec = next[allStar.gameResult.mvp.playerId];
+      rec.allStarMvps = (rec.allStarMvps ?? 0) + 1;
+    }
+    if (allStar.threePointContest?.championId && next[allStar.threePointContest.championId]) {
+      const rec = next[allStar.threePointContest.championId];
+      rec.threePointTitles = (rec.threePointTitles ?? 0) + 1;
+    }
+    if (allStar.dunkContest?.championId && next[allStar.dunkContest.championId]) {
+      const rec = next[allStar.dunkContest.championId];
+      rec.dunkTitles = (rec.dunkTitles ?? 0) + 1;
     }
   }
 

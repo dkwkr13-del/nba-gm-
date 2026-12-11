@@ -2250,6 +2250,69 @@ button {
   border-color: rgba(253, 185, 39, 0.35);
 }
 
+/* Phase 8B: NBA All-Star Weekend Styles */
+.as-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 1080px) {
+  .as-two-col {
+    grid-template-columns: 1fr;
+  }
+}
+.as-player-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+.as-player-row.is-user-star,
+.as-reserve-chip.is-user-star {
+  border-color: rgba(74, 222, 128, 0.5);
+  background: linear-gradient(90deg, rgba(74, 222, 128, 0.1), var(--bg-elevated));
+}
+.as-reserves-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+@media (max-width: 640px) {
+  .as-reserves-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.as-reserve-chip {
+  padding: 8px 9px;
+  border-radius: 7px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  min-width: 0;
+}
+.as-contest-card {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+.as-contest-card.is-champ {
+  border-color: rgba(253, 185, 39, 0.65);
+  background: linear-gradient(90deg, rgba(253, 185, 39, 0.14), var(--bg-elevated));
+}
+.as-rack-pill {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
 
 
 
