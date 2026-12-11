@@ -49,14 +49,16 @@ function drpeOffer(pid, sal, yrs) {
 const drpeList = () => G.user == null ? [] : G.teams[me()].filter(p => drpeInfo(p));
 
 /* ── 제한 FA(RFA) · QO · 오퍼시트 ──
-   룰: 룰_CBA재정 QO(1라운드 4년차 옵션 연봉 130% / 2라운드·언드래프트 이전 연봉 125%, QO 수락 시 1년 계약→다음 해 UFA, 미제출 시 UFA)·RFA(타 팀 오퍼시트에 원 소속 매칭권), 룰_트레이드FA RFA(매칭 시 오퍼시트 조건 그대로 잔류, 미매칭 시 이적)
+   룰: 룰_CBA재정 QO(1라운드 4년차 연봉 140~160%(순번 비례) / 2라운드·언드래프트 max(이전 연봉 135%, 최저 연봉 + $200K), QO 수락 시 1년 계약→다음 해 UFA, 미제출 시 UFA)·RFA(타 팀 오퍼시트에 원 소속 매칭권), 룰_트레이드FA RFA(매칭 시 오퍼시트 조건 그대로 잔류, 미매칭 시 이적)
    ─ 루키 스케일 계약이 끝나는 선수는 오프시즌 정산에서 p.rkExp(마지막 연봉·순번·QO 금액)를 달고 나온다.
    ─ 우리: 재계약 대기 명단의 루키 출신에게 QO를 제출하면 RFA. AI 구단이 오프시즌 3~4일차에 오퍼시트를 낼 수 있고(해시 확률), 우리가 매칭(오퍼시트 조건 그대로 재계약, 페이롤 한도 확인)하거나 보내 준다. 개막까지 오퍼시트가 없거나 남으면 QO 1년 계약을 맺고 다음 해 UFA. QO를 내지 않은 선수는 UFA(기존 재계약·FA 흐름).
    ─ AI: 루키 출신을 붙잡는 AI 구단의 선수는 오프시즌(off·pre) 동안 RFA(p.rfaY). 우리가 오퍼시트(연봉·기간)를 내면 원 소속이 숨은 기준(페이롤 한도·시장가 대비 금액·기여도)으로 매칭 여부를 정한다. 미매칭이면 우리 선수가 된다.
    단순화: 48시간 매칭 기간은 즉시 결정, 독소 조항(poison pill)·QO 거부 후 이탈·QO 철회 없음. */
-const QO_1R = 1.3, QO_2R = 1.25;
+/* QO(2023 CBA, 2023 드래프트부터): 1라운드 = 4년차 연봉 × 140%(1순위)~160%(30순위, 순번에 비례) / 그 밖의 3년 이하 선수 = max(직전 연봉 135%, 최저 연봉 + $200K)
+   (hoopsrumors QO 용어집 2026-05). 스타터 기준 보정(15·9·21순위 금액 연동)은 미구현 — 출전 시작 기록이 없음 */
+const QO_1R = pick => 1.4 + .2 * (Math.max(1, Math.min(30, pick)) - 1) / 29, QO_2R = 1.35, QO_ADD = .2;
 function rkExpTag(p) {   /* offseasonRest: 루키 스케일 계약 종료 선수에 QO 정보를 붙임 */
-  const r1 = p.pick && p.pick <= 30, prev = p.sal; p.rkExp = { pick: p.pick || null, prev, qo: Math.max(prev * (r1 ? QO_1R : QO_2R), P.MINSAL * price(G.year + 1)), r1: !!r1, y: G.year };
+  const r1 = p.pick && p.pick <= 30, prev = p.sal, k = price(G.year + 1); p.rkExp = { pick: p.pick || null, prev, qo: r1 ? Math.max(prev * QO_1R(p.pick), P.MINSAL * k) : Math.max(prev * QO_2R, (P.MINSAL + QO_ADD) * k), r1: !!r1, y: G.year };
 }
 function rfaOpen(p, yr) { p.rfaY = yr; p.rfaT = p.team; }
 const rfaOn = () => ['off', 'pre'].includes(G.phase);

@@ -3,14 +3,14 @@
    - 버드 권리: FA 계약 없이(트레이드 이동 포함) 이어진 시즌 수 = 시즌 말 기록(p.hist) 중 마지막 FA 계약(p.fasY) 이후 항목 수. 3+ Full, 2 Early, 1 이하 Non-Bird.
      실제 로스터로 시작한 선수는 재직 기간 자료가 없어 Full Bird로 간주한다(추정 — 화면에 표시).
      캡을 넘겨 재계약할 때 한도: Full 제한 없음(맥스까지), Early 이전 연봉 175% 또는 리그 평균 연봉 105% 중 큰 값, Non-Bird 이전 연봉 120%. 넘으면 캡 공간으로만.
-   - 캡 홀드: 재계약 대기 명단(우리 권리 보유 중)의 선수마다 이전 연봉 130%(이전 연봉 $10M 초과는 150%, 물가 반영), 최저~맥스 범위. 캡 공간(FA·오퍼시트)을 계산할 때만 페이롤에 더한다.
+   - 캡 홀드: 재계약 대기 명단(우리 권리 보유 중)의 선수마다 이전 연봉 × Full Bird 190%(이전 연봉 ≤ 리그 평균)/150%, Early 130%, Non 120%, 루키 계약이 끝난 1라운드 300%/250%, 최저~맥스 범위. 캡 공간(FA·오퍼시트)을 계산할 때만 페이롤에 더한다.
      권리 포기(Renounce)하면 홀드가 사라지고 선수는 즉시 FA(버드 권리 상실 — 다시 데려오려면 캡 공간·예외로).
    - 슈퍼맥스(지명선수 연장): 7~9년차, 최근 3시즌 MVP·DPOY·올-NBA 1회 이상, 이 팀과 FA 계약으로 온 선수가 아님(드래프트 팀 재직 또는 트레이드 후 1시즌+), 잔여 1~2년,
      오프시즌~프리시즌(7/1~10/15 창구의 단순화). 캡의 35% × 최대 5년(연봉은 평탄화 — 8% 인상 미반영). 수락은 선수 만족도(숨김)에 따른다(룰 §79-B: 90+ 85%, 70~89 60%, 60 이하 거절).
      AI 구단도 같은 자격·수락식(재정 위기 B·C 등급은 제시 안 함). 슈퍼맥스 선수는 트레이드에 본인 동의가 필요하다(행선지 전력 기준, 숨김).
    - 주 난수 미사용(hrand). coach.js 다음에 로드. */
 
-const SMAX_PCT = .35, HOLD_HI = 1.5, HOLD_LO = 1.3;
+const SMAX_PCT = .35, HOLD_HI = 1.5, HOLD_LO = 1.9;
 function markFA(p, t) { p.fasY = G.year; p.fasT = t; }
 function birdN(p) { const since = p.fasY != null ? p.fasY : -99, n = (p.hist || []).filter(h => h[0] >= since).length; if (p.fasY == null && p.real && n < 3) return { n: 3, est: true }; return { n, est: false }; }
 const birdType = p => { const n = birdN(p).n; return n >= 3 ? 'full' : n === 2 ? 'early' : 'non'; };
@@ -18,7 +18,9 @@ const BIRD_KO = { full: 'Full Bird', early: 'Early Bird', non: 'Non-Bird' };
 const prevSalOf = p => p.prevSal || (p.rkExp && p.rkExp.prev) || p.sal;
 function leagueAvgSal() { const L = allPlayers().filter(p => p.sal > 0); return L.reduce((a, p) => a + p.sal, 0) / Math.max(1, L.length); }
 function birdLimit(p) { const ty = birdType(p), prev = prevSalOf(p); return ty === 'full' ? null : ty === 'early' ? Math.max(prev * 1.75, leagueAvgSal() * 1.05) : prev * 1.2; }
-function holdOf(p) { const k = price(G.year), prev = prevSalOf(p); return clamp(prev * (prev > 10 * price(G.year - 1) ? HOLD_HI : HOLD_LO), P.MINSAL * k, P.MAXSAL * k); }
+/* 캡 홀드 비율(hoopsrumors 캡 홀드 용어집 2025-05): 루키 계약이 끝난 1라운드 300%(이전 연봉 ≤ 리그 평균) / 250%, Full Bird 190% / 150%, Early Bird 130%, Non-Bird 120%. 맥스를 넘지 않는다 */
+function holdPct(p) { const prev = prevSalOf(p), lo = prev <= leagueAvgSal() + 1e-9; if (p.rkExp && p.rkExp.r1) return lo ? 3 : 2.5; const ty = birdType(p); return ty === 'full' ? (lo ? HOLD_LO : HOLD_HI) : ty === 'early' ? 1.3 : 1.2; }
+function holdOf(p) { const k = price(G.year); return clamp(prevSalOf(p) * holdPct(p), P.MINSAL * k, P.MAXSAL * k); }
 function capHolds(excl) { if (G.user == null || !['draft', 'off', 'pre'].includes(G.phase)) return 0; return (G.pending || []).filter(p => p.id !== excl).reduce((a, p) => a + holdOf(p), 0); }
 function birdCheck(p, sal) {   /* game.js resign: 버드 한도 초과분은 캡 공간이 있어야 */
   const lim = birdLimit(p); if (lim == null || sal <= lim + 1e-9) return { ok: true };
