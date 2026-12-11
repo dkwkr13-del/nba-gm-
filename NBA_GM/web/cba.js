@@ -36,8 +36,16 @@ const SMAX_K = { mvp: 'MVP', dpoy: '올해의 수비수', a1: '올-NBA 1팀', a2
 function smaxElig(p, t = p && p.team) {
   if (!p || typeof t !== 'number' || p.ext || p.smax != null || p.rookie) return null; const yos = typeof yosOf === 'function' ? yosOf(p) : 0; if (yos < 7 || yos > 9) return null;
   if (!(p.years >= 1 && p.years <= 2) || (p.fasY != null && p.fasT === t) || birdN(p).n < 1) return null;
-  const rec = ((p.hon && p.hon.y) || []).filter(e => e.y >= G.year - 3 && e.y < G.year && SMAX_K[e.k]); if (!rec.length) return null;
+  const rec = desAward(p); if (!rec) return null;
   return { rec, sal: capNow() * SMAX_PCT, yos, est: birdN(p).est };
+}
+/* 슈퍼맥스·지정 루키 연장 공통 수상 기준 — 룰_CBA재정 §79-B [자격 기준 — 정본]. 수상은 65경기 필터를 통과한 것만 기록된다(awPool).
+   ① All-NBA(1~3팀) 직전 시즌 또는 직전 3시즌 중 2회 ② DPOY 직전 시즌 또는 3시즌 중 2회 ③ MVP 직전 3시즌 중 1회. 충족한 기록 배열, 아니면 null */
+function desAward(p) {
+  const Y = G.year, r = ((p && p.hon && p.hon.y) || []).filter(e => e.y >= Y - 3 && e.y < Y && SMAX_K[e.k]); if (!r.length) return null;
+  const an = r.filter(e => /^a[123]$/.test(e.k)), dp = r.filter(e => e.k === 'dpoy'), mv = r.filter(e => e.k === 'mvp');
+  const ok = mv.length >= 1 || an.length >= 2 || an.some(e => e.y === Y - 1) || dp.length >= 2 || dp.some(e => e.y === Y - 1);
+  return ok ? r : null;
 }
 const smaxWhy = e => e.rec.map(r => `${seasonLabel(r.y)} ${SMAX_K[r.k]}`).join(', ');
 const smaxProb = p => { const m = p.mood == null ? 60 : p.mood; return m >= 90 ? .85 : m >= 70 ? .6 : m > 60 ? .35 : 0; };

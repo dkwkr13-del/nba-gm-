@@ -10,7 +10,7 @@ const honOf = p => p.hon || (p.hon = { as: 0, mvp: 0, dpoy: 0, a1: 0, a2: 0, a3:
 function honorsAS(sel) { for (const id of [...sel.E, ...sel.W]) { const p = findPlayer(id); if (p) { const h = honOf(p); h.as++; h.y.push({ y: G.year, k: 'as' }); } } }
 function honorsSeason(aw) {
   if (G.honY === G.year) return; G.honY = G.year; const S = G.S; if (!S) return;
-  const pl = allPlayers().filter(p => p.ss && p.ss.g >= 40 && S.rec[p.team]), ppg = p => p.ss.pts / p.ss.g, sc = p => ppg(p) + (p.ovr - 70) * .9 + S.rec[p.team][0] * .12;
+  const pl = awPool(15).filter(p => S.rec[p.team]), ppg = p => p.ss.pts / p.ss.g, sc = p => ppg(p) + (p.ovr - 70) * .9 + S.rec[p.team][0] * .12;
   pl.sort((a, b) => sc(b) - sc(a)).slice(0, 15).forEach((p, i) => { const h = honOf(p), k = 'a' + (Math.floor(i / 5) + 1); h[k]++; h.y.push({ y: G.year, k }); });
   if (aw.MVP) { const p = findPlayer(aw.MVP); if (p) { const h = honOf(p); h.mvp++; h.y.push({ y: G.year, k: 'mvp' }); } }
   if (aw.올해의수비수) { const p = findPlayer(aw.올해의수비수); if (p) { const h = honOf(p); h.dpoy++; h.y.push({ y: G.year, k: 'dpoy' }); } }
@@ -35,7 +35,7 @@ function rkOptByMsg(m, key) {
 function drpeInfo(p) {
   if (!p || p.team !== me() || !p.rookie || !p.pick || p.pick > 30 || p.draftYear == null) return null;
   if (G.year - p.draftYear - 1 !== 3 || !(p.years >= 1) || p.ext || p.drpe || !['off', 'pre'].includes(G.phase)) return null;
-  const h = p.hon || {}, des = (h.a1 + h.a2 + h.a3 >= 1) || h.mvp >= 1 || h.dpoy >= 1 || h.as >= 2, top = h.a1 >= 2 || h.mvp >= 1;
+  const des = typeof desAward === 'function' ? !!desAward(p) : false, top = des;   /* §79-B: 수상 기준 충족 → 캡 30%, 아니면 25% */
   return { des, top, pct: top ? DRPE_DES : DRPE_STD, max: Math.min(capNow() * (top ? DRPE_DES : DRPE_STD), P.MAXSAL * price(G.year)), maxYrs: des ? 5 : 4 };
 }
 function drpeAsk(p) { G.extAsk = G.extAsk || {}; return G.extAsk[p.id] || (G.extAsk[p.id] = marketOffer(p, G.year + 1, 0)); }
@@ -94,13 +94,14 @@ function rfaOffer(pid, sal, yrs) {
   const u = me(), t = p.team, R = G.teams[u], k = price(G.year); if (yrs < 1 || yrs > 5) return { ok: false, msg: '기간은 1~5년입니다.' };
   if (sal > P.MAXSAL * k) return { ok: false, msg: `맥스(${fmt(P.MAXSAL * k)})를 넘을 수 없습니다.` }; if (sal < p.sal * .97) return { ok: false, msg: `선수가 응하지 않습니다(요구 ≈ ${fmt(p.sal)} 이상).` };
   if (R.length >= 15) return { ok: false, msg: '로스터가 가득 찼습니다(15명).' };
-  const pay = payroll(u), cap = capNow(), hold = typeof capHolds === 'function' ? capHolds() : 0; let how = null; if (pay + hold + sal <= cap) how = '캡 공간'; else if (sal <= P.NTMLE * k && pay < P.AP1 * k && !G.mleUsed) how = 'NT-MLE';
+  const pay = payroll(u), cap = capNow(), hold = typeof capHolds === 'function' ? capHolds() : 0; let how = null; if (pay + hold + sal <= cap) how = '캡 공간'; else if (sal <= P.NTMLE * k && pay + sal <= P.AP1 * k && !G.mleUsed) how = 'NT-MLE'; else if (sal <= P.TPMLE * k && pay + sal <= P.AP2 * k && !G.mleUsed) how = 'TP-MLE';
+  if (how && pay + sal > hcLine(u, k) + 1e-6) return { ok: false, msg: `이번 시즌 에이프런 하드캡이 걸려 있어 서명 뒤 ${fmt(hcLine(u, k))}를 넘을 수 없습니다.` };
   if (!how) return { ok: false, msg: `캡 공간·MLE로 낼 수 없는 금액입니다 (페이롤 ${fmt(pay)}${hold > 0 ? ` + 캡 홀드 ${fmt(hold)}` : ''} / 캡 ${fmt(cap)}).` };
   if (typeof ownerGate === 'function') { const g = ownerGate(sal); if (!g.ok) return g; }
   p.rfaTry = G.year; const after = payroll(t) + (sal - p.sal), can = after <= aiPayCap(t, G.year) && G.teams[t].length >= 12;
   const match = can && sal <= p.sal * 1.4 && (sal <= p.sal * 1.06 || hrand('rfamatch', G.year, p.id, t) < .75);
   if (match) { p.sal = sal; p.years = yrs; p.rfaY = null; say(`RFA 매칭: ${ABBR[t]}가 ${p.name}의 오퍼시트(${fmt(sal)}×${yrs}년)를 매칭`, 'news'); return { ok: false, matched: true, msg: `${teamName(t)}이(가) 오퍼시트를 매칭했습니다. ${p.name}은(는) ${fmt(sal)} × ${yrs}년으로 잔류합니다.` }; }
-  if (how === 'NT-MLE') G.mleUsed = true; G.teams[t].splice(G.teams[t].indexOf(p), 1); p.team = u; p.sal = sal; p.years = yrs; p.rfaY = null; p.rkExp = null; p.rookie = false; R.push(p); if (typeof markFA === 'function') markFA(p, u); if (G.teams[t].length < 13) G.teams[t].push(makeFiller(t)); assignRoles(u); assignRoles(t);
+  if (how === 'NT-MLE' || how === 'TP-MLE') { G.mleUsed = true; hcSet(u, how === 'NT-MLE' && sal > P.TPMLE * k ? 1 : 2); } G.teams[t].splice(G.teams[t].indexOf(p), 1); p.team = u; p.sal = sal; p.years = yrs; p.rfaY = null; p.rkExp = null; p.rookie = false; R.push(p); if (typeof markFA === 'function') markFA(p, u); if (G.teams[t].length < 13) G.teams[t].push(makeFiller(t)); assignRoles(u); assignRoles(t);
   say(`RFA 영입: ${p.name} (${how}, ${fmt(sal)}×${yrs}년, ${ABBR[t]}는 매칭하지 않음)`, 'trade'); return { ok: true, msg: `${teamName(t)}이(가) 매칭하지 않았습니다. ${p.name} 영입 완료 (${how}, ${fmt(sal)} × ${yrs}년)` };
 }
 if (typeof module !== 'undefined') module.exports = { honText };

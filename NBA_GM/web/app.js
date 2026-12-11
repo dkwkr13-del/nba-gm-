@@ -83,13 +83,13 @@ function nextGameCard() {
 function tcol(t) { const r = G.phase === 'reg' ? G.S.rec[t] : [0, 0]; return `<div class="tc">${logo(t, 'lg')}<div><b>${ABBR[t]}</b></div><div class="small muted">${r[0]}-${r[1]} · 전력 ${ratingEst(t).toFixed(1)}</div></div>`; }
 function todoList() {
   const R = G.teams[me()], n = R.length, pay = payroll(me()), tax = P.TAX * price(G.year), L = [], ph = G.phase, crit = critPending().length;
-  if (ph === 'pre' || ph === 'off') { L.push({ t: '로스터 13~15명 유지', s: `현재 ${n}명${n > 15 ? ' — 개막 전 방출 필요(미조치 시 자동 방출)' : ''}`, ok: n >= 13 && n <= 15, go: 'roster' });
+  if (ph === 'pre' || ph === 'off') { L.push({ t: '로스터 14~15명 유지', s: `현재 ${n}명${n > 15 ? ' — 개막 전 방출 필요(미조치 시 자동 방출)' : ''}`, ok: n >= 14 && n <= 15, go: 'roster' });
     L.push({ t: '재계약 대기 선수 처리', s: G.pending.length ? G.pending.map(p => p.name).join(', ') : '대기 없음', ok: !G.pending.length, go: 'market', sub: 'resign' });
     L.push({ t: '페이롤 택스 라인 이하', s: `${mon(pay)} / 택스 ${mon(tax)}`, ok: pay <= tax, go: 'finance' });
     L.push({ t: 'FA 시장 점검', s: `상위 FA ${G.fa.filter(p => p.est >= 74).length}명 (74+) 대기 중`, ok: G.flags.fa, go: 'market', sub: 'fa' });
     L.push({ t: '스카우트 배치 점검', s: uncoveredRegions().length ? '미담당: ' + uncoveredRegions().join(', ') : '모든 지역 담당 배치', ok: !uncoveredRegions().length || G.flags.scoutLook, go: 'scout', sub: 'team' });
     L.push({ t: '결정할 일 처리', s: crit ? `${crit}건` : '없음', ok: !crit, go: 'inbox' }); }
-  if (ph === 'reg') { L.push({ t: '결정할 일 처리', s: crit ? `${crit}건 대기` : '없음', ok: !crit, go: 'inbox' }); L.push({ t: '로스터 13명 이상', s: `현재 ${n}명`, ok: n >= 13, go: 'roster' });
+  if (ph === 'reg') { L.push({ t: '결정할 일 처리', s: crit ? `${crit}건 대기` : '없음', ok: !crit, go: 'inbox' }); L.push({ t: '로스터 14명 이상', s: `현재 ${n}명`, ok: n >= 14, go: 'roster' });
     L.push({ t: '트레이드 마감 전 보강', s: G.flags.deadlinePassed ? '마감됨' : `마감까지 ${Math.max(0, DEADLINE_DAY - G.S.day)}경기`, ok: G.flags.deadlinePassed || G.flags.tradeLook, go: 'trade' }); L.push({ t: '부상자 확인', s: `${G.teams[me()].filter(p => G.S.inj[p.id]).length}명 결장 중`, ok: !G.teams[me()].some(p => G.S.inj[p.id] && p.est >= 78), go: 'roster' }); }
   if (ph === 'po') L.push({ t: '플레이오프 진행', s: G.po && G.po.mode === 'day' ? '경기일마다 진행 — 경기 사이에 게임 플랜을 바꿀 수 있습니다.' : '진행 버튼으로 라운드를 넘기세요.', ok: false });
   if (ph === 'draft') L.push({ t: '신인 드래프트 지명', s: '드래프트룸에서 우리 차례에 선수를 지명합니다.', ok: false, go: 'market', sub: 'draft' });
@@ -145,14 +145,14 @@ function smaxCard() {
   if (typeof smaxElig !== 'function' || G.user == null) return ''; const L = G.teams[me()].filter(p => smaxElig(p) || p.smax != null); if (!L.length) return ''; const open = ['off', 'pre'].includes(G.phase);
   return `<div class="card mt-12"><h3>슈퍼맥스 <span class="r">캡의 35% × 최대 5년 · 오프시즌~프리시즌</span></h3><table class="mrows">${L.map(p => { const e = smaxElig(p);
     return `<tr><td class="nm clk" data-a="player" data-v="${p.id}"><b>${p.name}</b></td><td class="r" data-l="나이">${p.age}</td><td class="small" data-l="근거">${e ? smaxWhy(e) : honText(p)}</td><td class="small" data-l="상태">${p.smax != null ? `<span class="gold">슈퍼맥스 계약(${seasonLabel(p.smax)} 합의)</span> — 트레이드에 본인 동의 필요` : p.smaxTry === G.year ? '<span class="dim">이번 오프시즌 결정 끝</span>' : `${fmt(e.sal)} × ${btn('5년', 'smaxo', { s: 1, p: 1, v: p.id, k: 5, dis: !open })} ${btn('4년', 'smaxo', { s: 1, v: p.id, k: 4, dis: !open })}`}</td></tr>`; }).join('')}</table>
-  <div class="small muted mt-8">자격: 7~9시즌 경력, 최근 3시즌 MVP·올해의 수비수·올-NBA 1회 이상, 이 팀과 FA 계약으로 온 선수가 아님(룰_CBA재정 지명선수 연장). 수락 여부는 선수 의사에 달려 있고, 거절하거나 제시하지 않으면 관계가 나빠집니다. 연봉은 평탄화(8% 인상 미반영).</div></div>`;
+  <div class="small muted mt-8">자격: 7~9시즌 경력, 수상 기준(직전 시즌 올-NBA 또는 DPOY, 최근 3시즌 올-NBA·DPOY 2회, 최근 3시즌 MVP 1회 중 하나, 65경기 출전 시즌만 인정), 이 팀과 FA 계약으로 온 선수가 아님(룰_CBA재정 지명선수 연장). 수락 여부는 선수 의사에 달려 있고, 거절하거나 제시하지 않으면 관계가 나빠집니다. 연봉은 평탄화(8% 인상 미반영).</div></div>`;
 }
 /* 루키 맥스 연장(DRPE, rookie.js): 3시즌을 마친 1라운드 지명자 — 이력은 게임 내 시즌 기록 기준 */
 function drpeCard() {
   if (typeof drpeList !== 'function') return ''; const L = drpeList(); if (!L.length) return '';
   return `<div class="card mt-12"><h3>루키 연장 대상 <span class="r">${L.length}명 · 오프시즌~프리시즌 협상</span></h3><table class="mrows">${L.map(p => { const i = drpeInfo(p), o = drpeAsk(p);
     return `<tr><td class="nm clk" data-a="player" data-v="${p.id}"><b>${p.name}</b> <span class="small dim">${posKo(p)} · ${p.pick}순위</span></td><td class="r" data-l="나이">${p.age}</td><td class="r" data-l="OVR"><b>${ovrShow(p)}</b></td><td class="small" data-l="이력">${honText(p) || '<span class="dim">수상·선정 이력 없음</span>'}</td><td class="small" data-l="연장">${i.des ? '<span class="hot">지정 루키 연장</span>' : '일반 연장'} · 상한 ${mon(i.max)}(캡 ${Math.round(i.pct * 100)}%) · 최대 ${i.maxYrs}년</td><td>${btn('연장 협상', 'drpe', { s: 1, p: 1, v: p.id })}</td></tr>`; }).join('')}</table>
-  <div class="small muted mt-8">루키 계약 마지막 해(4년차)에 들어가기 전 연장을 맺습니다(룰_CBA재정 §79). 지정 자격: 올-NBA 1회·MVP·DPOY·올스타 2회 이상(게임 내 시즌 기록 기준, 실제 과거 수상 이력은 데이터가 없어 반영하지 않음). 합의하면 현 계약이 끝난 뒤부터 적용됩니다.</div></div>`;
+  <div class="small muted mt-8">루키 계약 마지막 해(4년차)에 들어가기 전 연장을 맺습니다(룰_CBA재정 §79). 지정 자격: 슈퍼맥스와 같은 수상 기준을 채우면 캡의 30%, 아니면 25%(룰_CBA재정 §79-B, 게임 내 시즌 기록 기준, 실제 과거 수상 이력은 데이터가 없어 반영하지 않음). 합의하면 현 계약이 끝난 뒤부터 적용됩니다.</div></div>`;
 }
 function drpeModal(pid) {
   const p = findPlayer(+pid), i = drpeInfo(p); if (!p || !i) return `<div class="modal"><h2>루키 연장</h2><div class="small muted">지금은 연장 대상이 아닙니다.</div><div class="row"><button class="btn" data-a="close">닫기</button></div></div>`;

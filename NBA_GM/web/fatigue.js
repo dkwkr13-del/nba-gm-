@@ -48,7 +48,7 @@ function poMinsAdj(S, t, act, mins) {   /* 박스: 경기 중 부상 선수는 �
 function fatPre(S, s, sid, g) {   /* 경기 전: 탈락 위기·경기 중 부상(해시) */
   S.poElim = {}; if (s.wb === 3) S.poElim[s.a] = 1; if (s.wa === 3) S.poElim[s.b] = 1; S.poHurt = {};
   for (const t of [s.a, s.b]) { const R = promoteTargets(activeOf(S, t).sort((x, y) => y.est - x.est), t, poGMPG(t)).slice(0, 10), Mm = poMins(S, t, R);
-    R.forEach((p, i) => { if (!Mm[i]) return; const pr = .0045 * Mm[i] / 30 * (typeof stfInjMul === 'function' ? stfInjMul(S, p, t) : 1) * (typeof facInjRate === 'function' && G.user != null ? facInjRate(t) : 1) * fatInjMul(fatOf(S, p.id));
+    R.forEach((p, i) => { if (!Mm[i]) return; const pr = INJ_P * Mm[i] / 30 * (typeof stfInjMul === 'function' ? stfInjMul(S, p, t) : 1) * (typeof facInjRate === 'function' && G.user != null ? facInjRate(t) : 1) * fatInjMul(fatOf(S, p.id));
       if (hrand('poinj', G.year, s.round, sid, g, p.id) < pr) S.poHurt[p.id] = .25 + .5 * hrand('poinjf', G.year, s.round, sid, g, p.id); }); }
 }
 function fatPost(S, s, sid, g, x, bx) {   /* 경기 뒤: 피로 누적·휴식 1일, 부상 확정, 결장 경기 차감, 합의된 출전 조정 기간 차감 */
@@ -59,10 +59,10 @@ function fatPost(S, s, sid, g, x, bx) {   /* 경기 뒤: 피로 누적·휴식 1
     const o = S.inj[p.id]; if (o) { if (o.g !== 999) o.g--; if (o.g <= 0) { delete S.inj[p.id]; if (t === G.user) say(`${p.name} 부상 복귀`, 'injury'); if (typeof stfReturn === 'function') stfReturn(S, p, o); } }
   }
   for (const id of Object.keys(S.poHurt || {})) { const p = findPlayer(+id); if (!p || typeof p.team !== 'number') continue; const t = p.team, k = ['poinjg', G.year, s.round, sid, g, id].join('|'), r = hrand(k, 'r');
-    let n = r < .6 ? 1 + Math.floor(hrand(k, 'a') * 3) : r < .9 ? 4 + Math.floor(hrand(k, 'b') * 12) : r < .98 ? 16 + Math.floor(hrand(k, 'c') * 30) : 999;
+    let hi = 0; const ir = injRoll(() => hrand(k, 'u' + (hi++)), false); let n = ir.g;
     if (n !== 999 && typeof facInjLen === 'function' && G.user != null) n = Math.max(1, Math.round(n * facInjLen(t))); if (n !== 999 && typeof stfInjLen === 'function') n = Math.max(1, Math.round(n * stfInjLen(t)));
-    let txt = n === 999 ? '전방십자인대 파열' : n > 15 ? '피로골절' : INJ_TXT[Math.floor(hrand(k, 'tx') * INJ_TXT.length)]; const re = typeof stfReinj === 'function' ? stfReinj(S, p, n) : null; if (re) { n = re.g; txt = '재발 — ' + txt; }
-    S.inj[p.id] = { g: n, txt, g0: n, po: 1 }; if (typeof stfInjRec === 'function') stfInjRec(S, p, t, n, txt);
+    let txt = ir.txt; const re = typeof stfReinj === 'function' ? stfReinj(S, p, n) : null; if (re) { n = re.g; txt = '재발 — ' + txt; }
+    S.inj[p.id] = { g: n, txt, g0: n, po: 1, d: 82 + (s.round || 0) * 12 + g }; if (n === 999) S.inj[p.id].mt = ir.mt || 'oth'; if (typeof stfInjRec === 'function') stfInjRec(S, p, t, n, txt);
     const when = `플레이오프 ${G.po.rounds[s.round]} ${g + 1}차전 경기 중 부상`, len = n === 999 ? '시즌 아웃' : `약 ${n}경기 결장`;
     if (t === G.user) say(`[부상] ${p.name} — ${txt} (${when}, ${len})`, 'injury'); else if (p.ovr >= 80) say(`${p.name}(${ABBR[t]}) ${txt} — ${when}, ${len}`); }
   if (S.poCap) for (const id of Object.keys(S.poCap)) { const c = S.poCap[id]; if (c.sid === sid) { if (c.n != null) c.n--; if ((c.n != null && c.n <= 0) || !s.live) delete S.poCap[id]; } }

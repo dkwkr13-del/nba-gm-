@@ -8,7 +8,7 @@ const { chromium } = require('playwright'); const path = require('path');
     const out = [], ok = (id, cond, note) => out.push([id, !!cond, note || '']);
     previewLeague(777, 'real'); startGame(13, 777); UI.started = true;
     let n = 0; while (G.phase !== 'reg' && n++ < 60) stepOne(); for (let i = 0; i < 5; i++) stepOne();
-    const T = G.teams[me()], bench = T.filter(p => p.mpg > 0 && p.mpg < 20).slice(0, 6);
+    const T = G.teams[me()], bench = T.filter(p => p.mpg > 0 && p.mpg < 25).slice(0, 6);   /* 출전표 240분(6~10번째 24/22/18/14/12분): 벤치 5명 */
     const mkMeet = p => { addMsg({ from: p.name, type: 'meeting', title: 't', body: '', opts: [{ k: 'talk', l: 'x' }, { k: 'coach', l: 'c' }], def: 'coach', data: { pid: p.id }, due: G.S.day + 5 }); return G.inbox.find(x => x.id === G.iid); };
     const snap = () => JSON.stringify({ T: T.map(p => [p.id, p.sal, p.years, p.ext, p.mpg, p.mood, p.mpgTarget]), pr: G.promises.length });
     // N04 의도 해석

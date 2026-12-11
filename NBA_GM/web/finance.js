@@ -42,10 +42,12 @@ function facGrow(p) {   // grow() 보정: 훈련 시설 (난수 미사용)
 const facInjRate = t => 1 - .04 * facE(t, 'med');
 const facInjLen = t => 1 - .05 * facE(t, 'med');
 
-// ── 럭셔리 택스 (룰_CBA재정: 5M 구간 1.50/1.75/2.50/3.25, 20M 초과 3.75 + 5M당 0.50, 리피터 +1.00) ──
+// ── 럭셔리 택스 (룰_CBA재정 §4, 2025-26부터 세율: 구간 크기 캡 연동 — 2026-27 약 $6.064M(추정)
+//    일반 1.00/1.25/3.50/4.75, 리피터 3.00/3.25/5.50/6.75, 4구간 초과는 구간마다 +0.50) ──
+const TAX_W = 6.064, TAX_R = [1, 1.25, 3.5, 4.75], TAX_RR = [3, 3.25, 5.5, 6.75];
 function taxOf(pay, repeater) {
-  let over = Math.max(0, pay - P.TAX * price(G.year)), w = 5 * price(G.year), t = 0; const R = [1.5, 1.75, 2.5, 3.25];
-  for (let i = 0; over > 1e-9; i++) { const seg = Math.min(over, w), r = i < 4 ? R[i] : 3.75 + .5 * (i - 4); t += seg * (r + (repeater ? 1 : 0)); over -= seg; } return t;
+  let over = Math.max(0, pay - P.TAX * price(G.year)), w = TAX_W * price(G.year), t = 0; const R = repeater ? TAX_RR : TAX_R;
+  for (let i = 0; over > 1e-9; i++) { const seg = Math.min(over, w), r = i < 4 ? R[i] : R[3] + .5 * (i - 3); t += seg * r; over -= seg; } return t;
 }
 const finRepeaterAI = t => finAIg(t).tx.slice(-4).filter(Boolean).length >= 3;
 const finRepeater = () => { const h = G.fin ? (G.fin.txPrior || []).concat(G.fin.hist.map(x => x.exp.tax > 0)).slice(-4) : []; return h.filter(Boolean).length >= 3; };   /* txPrior: 이직 전 새 구단의 AI 원장 택스 이력 */

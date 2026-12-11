@@ -28,10 +28,10 @@ const { chromium } = require('playwright'); const path = require('path');
       ok('R4', g1 === 2 && g2 === 1 && g3 === 4, `보장 연수: 옵션 전 ${g1} / 바로 다음 해 옵션 ${g2} / 옵션 없음 ${g3}`); }
     // R5 DRPE 자격·상한·요구·합의
     { fresh(); G.phase = 'off'; const p = G.teams[me0][0]; Object.assign(p, { rookie: true, pick: 5, draftYear: G.year - 4, years: 1, ext: null, drpe: false, mood: 70 }); p.hon = null;
-      const std = drpeInfo(p); honOf(p).a2 = 1; const des = drpeInfo(p); honOf(p).a1 = 2; const top = drpeInfo(p); const cap = capNow();
+      const std = drpeInfo(p); { const h = honOf(p); h.a2 = 1; h.y.push({ y: G.year - 2, k: 'a2' }); } const des = drpeInfo(p); { const h = honOf(p); h.a1 = 1; h.y.push({ y: G.year - 1, k: 'a1' }); } const top = drpeInfo(p); const cap = capNow();   /* §79-B: 올-NBA 3시즌 중 1회(직전 시즌 아님)는 미충족, 직전 시즌 올-NBA는 충족 → 30%·5년 */
       const fail1 = drpeOffer(p.id, top.max + 1, 5); const o = drpeAsk(p); const low = drpeOffer(p.id, 1, 3), mood1 = p.mood;
       const good = drpeOffer(p.id, top.max, top.maxYrs);
-      ok('R5', std && !std.des && std.maxYrs === 4 && Math.abs(std.pct - .25) < 1e-9 && des.des && des.maxYrs === 5 && Math.abs(des.pct - .25) < 1e-9 && top.top && Math.abs(top.pct - .30) < 1e-9 && top.max <= cap * .3 + 1e-9 && !fail1.ok && /상한/.test(fail1.msg) && !low.ok && mood1 === 67 && (good.ok ? p.ext && p.ext.years === top.maxYrs && p.drpe && p.mood === 75 && !drpeInfo(p) : o.sal > top.max), `일반 25%/4년 → 지정 5년 → 올-NBA 1팀 2회 30% 상한 ${fmt(top.max)}, 상한 초과 거부, 낮은 제안 거부(기분 -3), 합의 ${good.ok}`); }
+      ok('R5', std && !std.des && std.maxYrs === 4 && Math.abs(std.pct - .25) < 1e-9 && !des.des && des.maxYrs === 4 && Math.abs(des.pct - .25) < 1e-9 && top.des && top.maxYrs === 5 && top.top && Math.abs(top.pct - .30) < 1e-9 && top.max <= cap * .3 + 1e-9 && !fail1.ok && /상한/.test(fail1.msg) && !low.ok && mood1 === 67 && (good.ok ? p.ext && p.ext.years === top.maxYrs && p.drpe && p.mood === 75 && !drpeInfo(p) : o.sal > top.max), `일반 25%/4년 → 2년 전 올-NBA 1회는 일반 그대로 → 직전 시즌 올-NBA 지정 30%·5년 상한 ${fmt(top.max)}, 상한 초과 거부, 낮은 제안 거부(기분 -3), 합의 ${good.ok}`); }
     // R6 대상 아님
     { fresh(); const p = G.teams[me0][0]; const mk = f => { Object.assign(p, { rookie: true, pick: 5, draftYear: G.year - 4, years: 1, ext: null, drpe: false }); f(); return drpeInfo(p); }; G.phase = 'off';
       const a = mk(() => p.pick = 40), b2 = mk(() => p.draftYear = G.year - 3), c = mk(() => p.ext = { sal: 5, years: 3 }), e = mk(() => p.years = 0), f = (() => { G.phase = 'reg'; return mk(() => { }); })(), g = (() => { G.phase = 'off'; return mk(() => p.team = (me0 + 1) % 30); })(); p.team = me0;
@@ -39,7 +39,7 @@ const { chromium } = require('playwright'); const path = require('path');
     // R7 슬롯 협상과의 정합: 연봉 변경 시 연봉표도 같이 변함
     { fresh(); const p = G.teams[me0].find(x => x.sched) || G.teams[me0][0]; p.sched = [4, 4, 4, 4]; p.sal = 4; rkSetSal(p, 4.8); ok('R7', Math.abs(p.sal - 4.8) < 1e-9 && p.sched.every(x => Math.abs(x - 4.8) < 1e-9), `연봉 ${p.sal} · 연봉표 ${p.sched.join('/')}`); }
     // R8 화면과 세이브
-    { fresh(); G.phase = 'off'; const p = G.teams[me0][0]; Object.assign(p, { rookie: true, pick: 5, draftYear: G.year - 4, years: 1, ext: null, drpe: false }); honOf(p).as = 2; const h = drpeCard(); UI.modal = { t: 'drpe', v: p.id }; const mdl = drpeModal(p.id); const pm = playerModal(p.id);
+    { fresh(); G.phase = 'off'; const p = G.teams[me0][0]; Object.assign(p, { rookie: true, pick: 5, draftYear: G.year - 4, years: 1, ext: null, drpe: false }); honOf(p).as = 2; honOf(p).a2 = 1; honOf(p).y.push({ y: G.year - 1, k: 'a2' }); const h = drpeCard(); UI.modal = { t: 'drpe', v: p.id }; const mdl = drpeModal(p.id); const pm = playerModal(p.id);
       const G2 = JSON.parse(JSON.stringify(G)); const r = drpeOffer(p.id, drpeInfo(p).max, 5); const G3 = JSON.parse(JSON.stringify(G)); const p3 = G3.teams[me0][0];
       ok('R8', /루키 연장 대상/.test(h) && /지정 루키 연장/.test(h) && !/잠재|확률|실제 OVR|AI 가치/.test(h + mdl) && /올스타 2회/.test(pm) && /연봉 상한/.test(mdl) && (!r.ok || (p3.ext && p3.drpe)), `카드·모달 표시, 숨은 값 없음, 선수 카드 이력, 세이브 보존`); }
     // R9 연장 적용: 현 계약이 끝나는 오프시즌에 p.ext가 새 계약으로 바뀐다

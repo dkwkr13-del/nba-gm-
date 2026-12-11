@@ -20,8 +20,8 @@ function brActs() {   /* ① 지금 처리할 일 */
   if (crit.length > 3) L.push({ tone: 'bad', t: `핵심 결정 ${crit.length - 3}건 더`, s: '소식함에서 확인', a: { act: 'bmsg', v: crit[3].id, label: '소식함' } });
   const rest = P0.filter(m => !m.crit);
   if (rest.length) { const next = rest.filter(m => m.due != null).sort((a, b) => a.due - b.due)[0]; L.push({ tone: 'gold', t: `일상 결정 ${rest.length}건 대기`, s: `${rest.slice(0, 2).map(m => esc(m.title)).join(' · ')}${rest.length > 2 ? ' 외' : ''}${next ? brDue(next) : ''}`, a: { act: 'bmsg', v: (next || rest[0]).id, label: '열기' } }); }
-  if ((ph === 'pre' || ph === 'off') && (n < 13 || n > 15)) L.push({ tone: 'bad', t: `로스터 ${n}명 — 13~15명으로 맞추세요`, s: n > 15 ? '개막 전까지 방출하지 않으면 자동 방출됩니다' : '정규시즌 개막 전까지 채워야 합니다', a: { act: 'go', v: 'roster', label: '선수단' } });
-  else if (ph === 'reg' && n < 13) L.push({ tone: 'bad', t: `로스터 ${n}명 — 13명 이상 필요`, s: '인원이 모자라면 경기에 나설 수 없습니다', a: { act: 'go', v: 'market', sub: 'fa', label: 'FA 시장' } });
+  if ((ph === 'pre' || ph === 'off') && (n < 14 || n > 15)) L.push({ tone: 'bad', t: `로스터 ${n}명 — 14~15명으로 맞추세요`, s: n > 15 ? '개막 전까지 방출하지 않으면 자동 방출됩니다' : '정규시즌 개막 전까지 채워야 합니다', a: { act: 'go', v: 'roster', label: '선수단' } });
+  else if (ph === 'reg' && n < 14) L.push({ tone: 'bad', t: `로스터 ${n}명 — 14명 이상 필요`, s: n === 13 ? '13명은 2주까지만 허용됩니다(룰_팀운영 §34)' : '인원이 모자라면 경기에 나설 수 없습니다', a: { act: 'go', v: 'market', sub: 'fa', label: 'FA 시장' } });
   if ((ph === 'off' || ph === 'draft') && G.pending.length) L.push({ tone: 'gold', t: `재계약 대기 ${G.pending.length}명`, s: G.pending.slice(0, 3).map(p => esc(p.name)).join(', ') + (G.pending.length > 3 ? ' 외' : ''), a: { act: 'go', v: 'market', sub: 'resign', label: '재계약' } });
   if (ph === 'draft' && G.draft) { const mine = G.draft.seq.map((t, i) => t === u ? i + 1 : 0).filter(Boolean); if (mine.length) L.push({ tone: 'gold', t: `우리 지명 순번 ${mine.join(', ')}번`, s: '드래프트룸에서 지명합니다', a: { act: 'go', v: 'market', sub: 'draft', label: '드래프트룸' } }); }
   if (ph === 'po' && typeof wkBriefItem === 'function') { const x = wkBriefItem(); if (x) L.push(x); }   // 개인 워크아웃(workout.js)

@@ -155,7 +155,7 @@ function tacAfter(S, h, a, ph, pa, close, ctx) {   /* 관측 기록: 접전 성�
 }
 function tacBox(S, t) {   /* boxFor 분배 보정(난수 호출 수 불변) */
   const o = tacOf(t), lk = S && S.poOn && S.poLock ? S.poLock[t] || null : null, g7 = S && S.poOn && S.poGi === 7 && S.poPlan && S.poPlan[t] && S.poPlan[t].g7;
-  return { lockId: lk, g7: !!g7, g7all: !!(S && S.poOn && S.poGi === 7), iso: o.off === 'iso' ? 1.3 : 1, flat: o.off === 'motion' || o.off === 'prince' ? .85 : 1, ast: o.off === 'motion' || o.off === 'prince' ? 1.08 : o.off === 'iso' ? .92 : 1, big: o.off === 'post' ? 1.25 : 1, sh: o.off === 'space' ? 1.1 : 1 };
+  return { lockId: lk, g7: !!g7, g7all: !!(S && S.poOn && S.poGi === 7), iso: o.off === 'iso' ? 1.08 : 1, flat: o.off === 'motion' || o.off === 'prince' ? .85 : 1, ast: o.off === 'motion' || o.off === 'prince' ? 1.08 : o.off === 'iso' ? .92 : 1, big: o.off === 'post' ? 1.25 : 1, sh: o.off === 'space' ? 1.1 : 1 };
 }
 const tacInjMul = t => { if (!G.S || G.phase !== 'reg') return 1; const o = tacOf(t); return (o.pace === 'fast' ? 1.05 : 1) * (o.def === 'blitz' ? 1.03 : 1); };
 const PO_GMPG = [38, 36, 34, 32, 30, 26, 24, 20, 0, 0];   /* 플레이오프 기본 로테이션 8명(합 240) */

@@ -69,10 +69,9 @@ function waive(pid, mode) {
   if (!plan.ng && typeof finLog === 'function') finLog('dead', `${name} ${plan.stretch ? '스트레치 ' : ''}방출 — 데드캡 ${fmt(plan.total)} (올해 ${fmt(plan.amts[0])}, ${plan.amts.length}시즌)`, -plan.total);
   say(`방출: ${name}${plan.ng ? '' : plan.stretch ? ` (스트레치, 데드캡 ${fmt(plan.amts[0])}×${plan.amts.length}년)` : ` (데드캡 ${fmt(plan.total)})`}`); return { ok: true, msg: dumpMsg({ name }, plan), plan };
 }
-function buyoutBlock(t, p) {   // 바이아웃 시장 영입 제한 (룰: 1차 에이프런 초과 → 직전 연봉 $14.1M 초과 불가, 2차 에이프런 초과 → 전면 차단)
+function buyoutBlock(t, p) {   // 바이아웃 시장 영입 제한 (룰_CBA재정 §4: 1차 에이프런 초과 팀 → 이번 시즌 방출 선수 중 방출 전 연봉이 NT-MLE를 넘는 선수 영입 불가. 2차 에이프런 전면 차단은 실제 규정에 없음)
   if (!p.buyout || p.buyout.y !== G.year) return null; const k = price(G.year), pay = payroll(t);
-  if (pay > P.AP2 * k) return '2차 에이프런 초과 팀은 바이아웃 시장에서 영입할 수 없습니다.';
-  if (pay > P.AP1 * k && p.buyout.prev > BO_PRIOR * k) return `1차 에이프런 초과 팀은 직전 연봉 ${fmt(BO_PRIOR * k)}을 넘는 바이아웃 선수를 영입할 수 없습니다(직전 ${fmt(p.buyout.prev)}).`;
+  if (pay > P.AP1 * k && p.buyout.prev > P.NTMLE * k) return `1차 에이프런 초과 팀은 방출 전 연봉이 NT-MLE(${fmt(P.NTMLE * k)})를 넘는 선수를 영입할 수 없습니다(방출 전 ${fmt(p.buyout.prev)}).`;
   return null;
 }
 

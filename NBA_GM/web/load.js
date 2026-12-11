@@ -100,7 +100,7 @@ function rlRestNote(S, t, p, d, why, g) {   /* 휴식 집계·벌금·남용·�
 }
 /* 부상 확률 배수(engine.js playDay): 평균이 크게 변하지 않게 0.92로 보정 */
 function rlInjMul(S, p, t) {
-  if (!S.dnp) return 1; if (S.dnp[p.id]) return .5 * RL_INJ_NORM; let m = fatInjMul(rlF(S, p.id)); if (p.mpg > 0 && rlB2B(S, t, S.day)) m *= 1.3; if (S.burn && S.burn[p.id]) m *= 1.15; return m * RL_INJ_NORM;
+  if (!S.dnp) return 1; if (S.dnp[p.id]) return .5 * RL_INJ_NORM; let m = fatInjMul(rlF(S, p.id)); if (p.mpg > 0 && rlB2B(S, t, S.day)) m *= 1.1; if (S.burn && S.burn[p.id]) m *= 1.15; return m * RL_INJ_NORM;
 }
 /* 경기력(strength): 정규시즌 경기 중에만(S._rl) */
 function rlPen(S, p) { if (!S._rl) return 0; let v = FAT_PEN[fatBand(rlF(S, p.id))]; if (typeof p.team === 'number' && rlB2B(S, p.team, S.day)) v += RL_B2B_PEN; if (S.burn && S.burn[p.id]) v += 2; return v; }
