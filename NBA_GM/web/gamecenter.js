@@ -22,6 +22,11 @@ function gcMins(m, T, cap) {   /* 정수 분, 합 = T(240 + 25×연장), 1인 �
   for (const i of ord) { if (rem >= 0) break; if (fl[i] > 0) { fl[i]--; rem++; } }
   return fl;
 }
+function gcDraw(total, w, key) {   /* 확률 비례 추첨(해시): 팀 합이 작은 기록(스틸·블록·턴오버)에서 최대 나머지 반올림이 상위 선수에게 몰아 주던 치우침을 없앤다 — 기대값 = 합 × 가중 비중 */
+  const s = w.reduce((a, b) => a + Math.max(0, b), 0), out = w.map(() => 0); if (!s) return out;
+  for (let k = 0; k < total; k++) { let u = hrand(key, 'd', k) * s; for (let i = 0; i < w.length; i++) { u -= Math.max(0, w[i]); if (u <= 0 || i === w.length - 1) { out[i]++; break; } } }
+  return out;
+}
 function gcAlloc(total, w, key) {   /* 결정적 분배(해시 가중, 최대 나머지) */
   const v = w.map((x, i) => Math.max(1e-6, x * (.6 + .8 * hrand(key, i)))), s = v.reduce((a, b) => a + b, 0), raw = v.map(x => total * x / s), fl = raw.map(Math.floor);
   let rem = total - fl.reduce((a, b) => a + b, 0); raw.map((x, i) => [x - fl[i], i]).sort((a, b) => b[0] - a[0]).slice(0, Math.max(0, rem)).forEach(([, i]) => fl[i]++); return fl;
@@ -29,24 +34,34 @@ function gcAlloc(total, w, key) {   /* 결정적 분배(해시 가중, 최대 �
 const gcK = S => S.poOn ? 'p' + (S.pgn || 0) : S.day;   // 경기 해시 키: 정규시즌은 경기일, 플레이오프는 플레이오프 경기 번호
 const GC_TS = .575;   // 실제 로스터 TS 분포 중심(설계 추정)
 function gcShoot(p, pts, min, key, po) {   /* 득점을 2점·3점·자유투로 정확히 분해 + 시도 수 */
-  const r = k => hrand(key, p.id, k), a = p.arch, ts = (p.ts || GC_TS) - (typeof rkTs === 'function' ? rkTs(p) : 0), sh = TS.sh.has(a), big = BIGS.has(a), gd = GUARDS.has(a);
-  const p2 = clamp((po ? .482 : .508) + (ts - GC_TS) * 1.1 + (big ? .06 : gd ? -.03 : 0), .4, .72), p3 = clamp((po ? .34 : .36) + (ts - GC_TS) * .5 + (sh ? .015 : 0), .25, .46), pf = clamp((po ? .79 : .815) + (big ? -.07 : gd ? .04 : 0) + (ts - GC_TS) * .5 + (r('fp') - .5) * .08, .5, .93);
-  const s3 = (sh ? .68 : big ? .16 : gd ? .56 : .48) * (po ? .92 : 1), sF = big || TS.post.has(a) || TS.ath.has(a) ? .22 : sh ? .12 : .175;
-  let ftm = Math.min(pts, Math.round(pts * sF * (po ? 1.13 : 1.05) * (.55 + .9 * r('f')))), R = pts - ftm, tpm = Math.min(Math.floor(R / 3), Math.round(R * s3 * (.55 + .9 * r('t')) / 3));
-  let r2 = R - 3 * tpm; if (r2 % 2) { if (ftm > 0) { ftm--; r2++; } else if (tpm > 0) { tpm--; r2 += 3; } else { ftm++; r2--; } }
+  const r = k => hrand(key, p.id, k), a = p.arch, ts = (p.ts || GC_TS) - (typeof rkTs === 'function' ? rkTs(p) : 0), sh = TS.sh.has(a), big = BIGS.has(a), gd = GUARDS.has(a), RB = typeof rtBox === 'function' ? rtBox(p) : null;
+  let p2, p3, pf, s3, sF;
+  if (RB) {   /* 실제 기록 성향(ratings.js): 3점 시도 비중·자유투 비율·3점%·자유투%. 야투당 득점 E = 2·TS·(1 + 0.44·FTr)에서 2점%를 풀어 선수 TS를 맞춘다 */
+    const t3 = RB.t3 * (po ? .95 : 1), ftr = RB.ftr * (po ? 1.08 : 1), q3 = RB.p3 - (po ? .012 : 0), qf = clamp(RB.pft + (r('fp') - .5) * .04, .4, .95), E = 2 * ts * (po ? .955 : 1) * (1 + .44 * ftr);   /* 플레이오프 TS: 실제 리그 PO/정규 = 0.562/0.581 (boxaudit 기준값) */
+    p3 = q3; pf = qf; p2 = clamp((E - 3 * q3 * t3 - qf * ftr) / (2 * Math.max(.05, 1 - t3)), .38, .75); s3 = 3 * q3 * t3 / E; sF = qf * ftr / E;
+  } else {
+    p2 = clamp((po ? .482 : .508) + (ts - GC_TS) * 1.1 + (big ? .06 : gd ? -.03 : 0), .4, .72); p3 = clamp((po ? .34 : .36) + (ts - GC_TS) * .5 + (sh ? .015 : 0), .25, .46); pf = clamp((po ? .79 : .815) + (big ? -.07 : gd ? .04 : 0) + (ts - GC_TS) * .5 + (r('fp') - .5) * .08, .5, .93);
+    s3 = (sh ? .68 : big ? .16 : gd ? .56 : .48) * (po ? .92 : 1); sF = big || TS.post.has(a) || TS.ath.has(a) ? .22 : sh ? .12 : .175;
+  }
+  let ftm = Math.min(pts, Math.round(pts * sF * (RB ? 1 : po ? 1.13 : 1.05) * (.55 + .9 * r('f')))), R = pts - ftm, tpm = Math.min(Math.floor(R / 3), Math.round((RB ? pts : R) * s3 * (.55 + .9 * r('t')) / 3));
+  let r2 = R - 3 * tpm; const u3 = RB ? r('par3') < s3 / 3 / Math.max(1e-6, s3 / 3 + sF) : false;
+  if (r2 % 2 && u3 && (r2 >= 3 || tpm > 0)) { if (r2 >= 3) { tpm++; r2 -= 3; } else { tpm--; r2 += 3; } }   /* 기록 성향 경로: 홀수는 3점 성공·자유투 성공 기대 개수 비율대로 3점(±1) 또는 자유투(±1)로 맞춘다 */
+  if (r2 % 2) { if (RB && r2 > 0 && (ftm === 0 || r('par') < .5)) { ftm++; r2--; } else if (ftm > 0) { ftm--; r2++; } else if (tpm > 0) { tpm--; r2 += 3; } else { ftm++; r2--; } }   /* 홀수 맞추기: 기록 성향 경로는 자유투를 반반 확률로 ±1(한쪽으로만 빼면 자유투가 체계적으로 줄어든다) */
   const fgm2 = r2 / 2, miss = (m, pc, k) => Math.max(0, Math.round(m * (1 - pc) / pc + (r(k) - .5) * 1.6));
   let tpa = tpm + miss(tpm, p3, 'm3'), fga2 = fgm2 + miss(fgm2, p2, 'm2'); const fta = ftm + miss(ftm, pf, 'mf');
-  if (min >= 6) { const extra3 = Math.floor(r('x3') * (sh ? 4 : gd ? 3 : big ? 1 : 2) * min / 30), extra2 = pts === 0 ? 1 + Math.floor(r('x2') * 2) : 0; tpa += tpm === 0 ? extra3 : 0; fga2 += extra2; }
+  if (min >= 6) { const extra3 = Math.floor(r('x3') * (RB ? 8 * RB.t3 * min / 36 : (sh ? 4 : gd ? 3 : big ? 1 : 2) * min / 30)), extra2 = pts === 0 ? 1 + Math.floor(r('x2') * 2) : 0; tpa += tpm === 0 ? extra3 : 0; fga2 += extra2; }
   return { fgm: fgm2 + tpm, fga: fga2 + tpa, tpm, tpa, ftm, fta };
 }
 function gcLines(S, t, act, mins, Pp) {   /* boxFor에서: 슈팅·스틸·블록·턴오버 */
   const key = [hsalt(), 'gcb', G.year, gcK(S), t].join('|'), sh = act.map((p, i) => gcShoot(p, Pp[i], mins[i], key, S.poOn)), LG = S.poOn ? GC_PO : GC_LG, r = k => hrand(key, k);
   const n = (m, sp) => Math.max(0, Math.round(m + (r(sp) - .5) * 2 * Math.sqrt(m) * 1.2));
-  const stl = gcAlloc(n(LG.stl, 's'), act.map((p, i) => mins[i] * (GUARDS.has(p.arch) ? 1.3 : 1) * (TS.dw.has(p.arch) ? 1.4 : 1)), key + '|st');
-  const blk = gcAlloc(n(LG.blk, 'b'), act.map((p, i) => mins[i] * (BIGS.has(p.arch) ? 3 : TS.rim.has(p.arch) ? 2.5 : GUARDS.has(p.arch) ? .3 : 1)), key + '|bk');
-  const tov = gcAlloc(n(LG.tov, 'v'), act.map((p, i) => mins[i] * (p.usg || .18) * (GUARDS.has(p.arch) ? 1.3 : 1)), key + '|tv');
+  /* 실제 기록 비율이 있으면(ratings.js): 스틸 ∝ 출전 × STL%, 블록 ∝ 출전 × BLK%, 턴오버 ∝ TOV%/(100−TOV%) × (야투 시도 + 0.44 × 자유투 시도), 파울 ∝ 출전 × 100포제션당 파울 */
+  const RB = act.map(p => typeof rtBox === 'function' ? rtBox(p) : null);
+  const stl = (RB.some(x => x) ? gcDraw : gcAlloc)(n(LG.stl, 's'), act.map((p, i) => mins[i] * (RB[i] ? RB[i].stl : (GUARDS.has(p.arch) ? 1.3 : 1) * (TS.dw.has(p.arch) ? 1.4 : 1))), key + '|st');
+  const blk = (RB.some(x => x) ? gcDraw : gcAlloc)(n(LG.blk, 'b'), act.map((p, i) => mins[i] * (RB[i] ? RB[i].blk : BIGS.has(p.arch) ? 3 : TS.rim.has(p.arch) ? 2.5 : GUARDS.has(p.arch) ? .3 : 1)), key + '|bk');
+  const tov = (RB.some(x => x) ? gcDraw : gcAlloc)(n(LG.tov, 'v'), act.map((p, i) => RB[i] ? RB[i].tov / Math.max(50, 100 - RB[i].tov) * (sh[i].fga + .44 * sh[i].fta + mins[i] / 48 * 2) : mins[i] * (p.usg || .18) * (GUARDS.has(p.arch) ? 1.3 : 1)), key + '|tv');
   const FO = (S._fo || {})[t], HU = S.poOn && S.poHurt || {}, base = n(LG.pf || 19.9, 'pf'), fi = act.findIndex(p => p.id === FO);   /* 개인 파울: 팀 합 = 리그 평균 근처, 6개면 퇴장(룰) — 퇴장 선수 외에는 5개까지 */
-  const pw = act.map((p, i) => i === fi ? 0 : mins[i] * (BIGS.has(p.arch) ? 1.35 : GUARDS.has(p.arch) ? .85 : 1)), pf = gcAlloc(Math.max(0, base - (fi >= 0 ? 6 : 0)), pw, key + '|pf').map(v => Math.min(5, v)); if (fi >= 0) pf[fi] = 6;
+  const pw = act.map((p, i) => i === fi ? 0 : mins[i] * (RB[i] ? RB[i].pf : BIGS.has(p.arch) ? 1.35 : GUARDS.has(p.arch) ? .85 : 1)), pf = gcAlloc(Math.max(0, base - (fi >= 0 ? 6 : 0)), pw, key + '|pf').map(v => Math.min(5, v)); if (fi >= 0) pf[fi] = 6;
   act.forEach((p, i) => { if (mins[i] === 0) pf[i] = 0; });
   return act.map((p, i) => Object.assign(sh[i], { stl: stl[i], blk: blk[i], tov: tov[i], pf: pf[i], fo: i === fi && mins[i] > 0, hurt: !!HU[p.id] }));
 }

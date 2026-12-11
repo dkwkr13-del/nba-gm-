@@ -213,6 +213,7 @@ function dumpCost(tv) { return tv >= -3 ? '부담 없음' : tv > -15 ? '2라운�
 function promoteTargets(R, t, M) {   // GM의 출전 약속(mpgTarget) → 해당 출전시간 순번까지 끌어올림 (사용자 팀만)
   if (t !== G.user) return R; for (const p of R.filter(q => q.mpgTarget || q.cDir)) { const tg = Math.max(p.mpgTarget || 0, p.cDir ? p.cDir.mpg : 0); let i = 0; M.forEach((m, j) => { if (m >= tg) i = j; }); const cur = R.indexOf(p); if (cur > i) { R.splice(cur, 1); R.splice(i, 0, p); } } return R;
 }
+const USG_POW = 1.25;   /* 사용률 정규화 지수: 실제 사용률(B-Ref USG%) 자료 기준. 옛 2(제곱)는 저사용 선수 득점을 실제의 82~94%로 누르고, 1(선형)은 고사용 선수를 85%로 눌렀다. 1.25에서 사용률 구간별 실제 대비 비율이 고르게 0.90~0.95(4개 리그 실측, scripts/ptsdiag) */
 const USG_HEAD = .015;   /* 시즌 사용률 상한 = 보이는 사용률 +1.5%p (옛 +3%p는 스타 득점을 부풀림, §57-USG 4) */
 function assignRoles(t) {
   const ek = p => G.phase === 'draft' && p.draftYear === G.year && +t !== G.user && typeof aiView === 'function' ? aiView(+t, p).est : p.est;   /* 드래프트 중 AI 구단이 막 뽑은 신인은 자기 관측으로 로테이션에 넣는다(우리 스카우트 추정이 AI 판단에 새지 않게 — aidraft_test D2) */
@@ -220,7 +221,7 @@ function assignRoles(t) {
   promoteTargets(R, t, P.MPG);
   const uv = p => rkUsgCap(p, p.usgVis * rkUsgMul(p, +t));
   R.forEach((p, i) => { p.mpg = i < P.MPG.length ? P.MPG[i] : 0; p.usg = uv(p) + (coach ? (hrand('cusg', t, p.id, G.year) - .5) * .0866 : 0); });   /* 신임 감독의 역할 재평가: 시즌별 고정(해시, 주 난수 미사용 — 재호출해도 같은 값) */
-  const rot = R.filter(p => p.mpg > 0); const raw = rot.map(p => Math.pow(Math.max(.10, p.usg), 2));
+  const rot = R.filter(p => p.mpg > 0); const raw = rot.map(p => Math.pow(Math.max(.10, p.usg), USG_POW));
   const k = 48 / rot.reduce((a, p, i) => a + raw[i] * p.mpg, 0); rot.forEach((p, i) => p.usg = raw[i] * k);
   for (let it = 0; it < 3; it++) {
     let over = 0; for (const p of rot) { const cap = uv(p) + USG_HEAD; if (p.usg > cap) { over += (p.usg - cap) * p.mpg; p.usg = cap; } }
@@ -452,19 +453,24 @@ function boxFor(S, t, pts, ot = 0) {
   const po = !!S.poOn && typeof poGMPG === 'function', M0 = po ? poGMPG(t) : P.GMPG;   // 플레이오프 박스(경기센터): 감독별 7~9인 로테이션·피로에 따른 출전 상한(fatigue.js), 기록은 p.ps[라운드]
   let act = promoteTargets(activeOf(S, t).sort((a, b) => b.est - a.est), t, M0).slice(0, 10), M = M0;
   if (po && typeof poMins === 'function') { const Mm = poMins(S, t, act); act = act.filter((p, i) => Mm[i] >= 2); M = Mm.filter(m => m >= 2);   /* 2분 미만 배정은 출전 없음(나머지가 흡수) */ } else if (po) act = act.slice(0, M0.filter(m => m > 0).length);
-  const TM = 240 + 25 * ot, CAP = (po ? 46 : 42) + 5 * ot; let mins = act.map((p, i) => M[i] * Math.max(.6, gauss(1, .1))); const k = TM / mins.reduce((a, b) => a + b, 0); mins = mins.map(m => Math.min(CAP, m * k));
+  const TM = 240 + 25 * ot, CAP = (po ? 46 : 42) + 5 * ot; let mins = act.map((p, i) => (!po && typeof rtMin === 'function' ? rtMin(rtSync(p), M[i]) : M[i]) * Math.max(.6, gauss(1, .1))); const k = TM / mins.reduce((a, b) => a + b, 0); mins = mins.map(m => Math.min(CAP, m * k));
   if (S.poOn && typeof poMinsAdj === 'function') mins = poMinsAdj(S, t, act, mins);   // 플레이오프: 경기 중 부상(일찍 빠짐). 1인 상한은 플레이오프 46분(부상·퇴장·피로 조정 흡수)
   const FO = (S._fo || {})[t], fi = FO != null ? act.findIndex(p => p.id === FO) : -1;   // 6반칙 퇴장: 그 선수는 일찍 빠지고 나머지가 시간을 나눠 맡는다
   if (fi >= 0) { const keep = Math.max(6, Math.round(mins[fi] * (.5 + .35 * hrand(hsalt(), 'gfom', G.year, typeof gcK === 'function' ? gcK(S) : S.day, t, FO)))), d = mins[fi] - keep;
     if (d > 0) { mins[fi] = keep; const os = mins.reduce((a, m, i) => i === fi ? a : a + m, 0); mins = mins.map((m, i) => i === fi ? m : Math.min(CAP, m + d * m / os)); } }
   if (typeof gcMins === 'function') mins = gcMins(mins, TM, CAP);   // 정수 분·팀 합 240(+연장 25)
-  const w = [], wr = [], wa = [];
+  const w = [], wr = [], RB = act.map(p => typeof rtBox === 'function' ? rtBox(p) : null);   // 선수별 실제 기록 비율(ratings.js)
   act.forEach((p, i) => { const m = mins[i], usg = p.usg || Math.max(.12, p.usgVis * .8), ts = p.ts - rkTs(p) - Math.max(0, usg - pUsgCeil(p)) * .6; w.push(usg * m * PPP(ts));
-    const big = BIGS.has(p.arch), gd = GUARDS.has(p.arch); wr.push(m * (big ? 3 : gd ? .7 : 1.2)); wa.push(m * (big ? .8 : gd ? 3 : 1.2) * (.6 + usg * 2)); });
+    const big = BIGS.has(p.arch), gd = GUARDS.has(p.arch), r = RB[i];
+    wr.push(r ? m * (r.orb + r.drb) : m * (big ? 3 : gd ? .7 : 1.2)); });   /* 리바운드: 공격·수비 리바운드 기회가 팀당 경기 약 43.5회로 비슷해(TmORB+OppDRB ≈ TmDRB+OppORB, B-Ref 리그 평균) 기대 리바운드 ∝ 출전 × (ORB% + DRB%) */
   const tb = typeof tacBox === 'function' ? tacBox(S, t) : null;   // 전술별 분배(아이솔레이션 집중·모션 분산·포스트 빅맨·스페이스 슈터)
   if (tb) { const top = w.indexOf(Math.max(...w)); w.forEach((x, i) => { let y = tb.flat !== 1 ? Math.pow(x, tb.flat) : x; if (i === top) y *= tb.iso; if (BIGS.has(act[i].arch)) y *= tb.big; if (TS.sh.has(act[i].arch)) y *= tb.sh; if (tb.lockId === act[i].id) y *= .85; if (tb.g7 && i === top) y *= 1.25; if (tb.g7all && TS.clo.has(act[i].arch) && act[i].ovr >= 80) y *= 1.15; w[i] = y; }); }   // 플레이오프: 에이스 잠금 −15%·7차전 몰아주기·7차전 클로저
-  const Pp = alloc(pts, w, .18), Rb = alloc(Math.round(gauss(po ? 42.5 : 44, 4)), wr, .3), A = alloc(Math.max(5, Math.round(pts * (po ? .216 : .235) * (tb ? tb.ast : 1) + gauss(0, 2.5))), wa, .3), lines = [];
-  const X = typeof gcLines === 'function' ? gcLines(S, t, act, mins, Pp) : null;   // 슈팅·스틸·블록·턴오버(경기센터, 해시)
+  const Pp = alloc(pts, w, .18), Rb = alloc(Math.round(gauss(po ? 42.5 : 44, 4)), wr, .3);
+  const X = typeof gcLines === 'function' ? gcLines(S, t, act, mins, Pp) : null;   // 슈팅·스틸·블록·턴오버(경기센터, 해시 — 주 난수 미사용이라 순서를 앞당겨도 경기 난수열 불변)
+  /* 어시스트: AST% = 어시스트 ÷ (코트에 있는 동안 팀 야투 성공 − 자기 야투 성공). 기대 어시스트 ∝ AST% × (출전/48 × 팀 야투 성공 − 자기 야투 성공) */
+  const tfg = X ? X.reduce((a, e) => a + e.fgm, 0) : pts / 2.3, wa = act.map((p, i) => { const m = mins[i], r = RB[i], fg = X ? X[i].fgm : Pp[i] / 2.3;
+    if (!r) { const big = BIGS.has(p.arch), gd = GUARDS.has(p.arch), usg = p.usg || .18; return m * (big ? .8 : gd ? 3 : 1.2) * (.6 + usg * 2); } return r.ast * Math.max(m / 48 * tfg * .3, m / 48 * tfg - fg); });
+  const A = alloc(Math.max(5, Math.round(pts * (po ? .216 : .235) * (tb ? tb.ast : 1) + gauss(0, 2.5))), wa, .3), lines = [];
   act.forEach((p, i) => { let ss; if (po) { const R = p.ps = p.ps || []; ss = R[S.poRound || 0] = R[S.poRound || 0] || { g: 0, min: 0, pts: 0, reb: 0, ast: 0, hi: 0 }; } else { ss = p.ss; if (!ss) ss = p.ss = { g: 0, min: 0, pts: 0, reb: 0, ast: 0, hi: 0 }; }
     ss.g++; if (!po) { if (mins[i] >= 20) ss.g20 = (ss.g20 || 0) + 1; else if (mins[i] >= 15) ss.g15 = (ss.g15 || 0) + 1; } ss.min += mins[i]; ss.pts += Pp[i]; ss.reb += Rb[i]; ss.ast += A[i]; ss.hi = Math.max(ss.hi, Pp[i]); if (!po && p.tw && typeof twPlayed === 'function') twPlayed(p, S);
     const ln = { id: p.id, n: p.name, min: Math.round(mins[i]), pts: Pp[i], reb: Rb[i], ast: A[i] };

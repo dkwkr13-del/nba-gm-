@@ -493,6 +493,7 @@ function dumpCost(tv) { return tv >= -3 ? '부담 없음' : tv > -15 ? '2라운�
 function promoteTargets(R, t, M) {   // GM의 출전 약속(mpgTarget) → 해당 출전시간 순번까지 끌어올림 (사용자 팀만)
   if (t !== G.user) return R; for (const p of R.filter(q => q.mpgTarget || q.cDir)) { const tg = Math.max(p.mpgTarget || 0, p.cDir ? p.cDir.mpg : 0); let i = 0; M.forEach((m, j) => { if (m >= tg) i = j; }); const cur = R.indexOf(p); if (cur > i) { R.splice(cur, 1); R.splice(i, 0, p); } } return R;
 }
+const USG_POW = 1.25;   /* 사용률 정규화 지수: 실제 사용률(B-Ref USG%) 자료 기준. 옛 2(제곱)는 저사용 선수 득점을 실제의 82~94%로 누르고, 1(선형)은 고사용 선수를 85%로 눌렀다. 1.25에서 사용률 구간별 실제 대비 비율이 고르게 0.90~0.95(4개 리그 실측, scripts/ptsdiag) */
 const USG_HEAD = .015;   /* 시즌 사용률 상한 = 보이는 사용률 +1.5%p (옛 +3%p는 스타 득점을 부풀림, §57-USG 4) */
 function assignRoles(t) {
   const ek = p => G.phase === 'draft' && p.draftYear === G.year && +t !== G.user && typeof aiView === 'function' ? aiView(+t, p).est : p.est;   /* 드래프트 중 AI 구단이 막 뽑은 신인은 자기 관측으로 로테이션에 넣는다(우리 스카우트 추정이 AI 판단에 새지 않게 — aidraft_test D2) */
@@ -500,7 +501,7 @@ function assignRoles(t) {
   promoteTargets(R, t, P.MPG);
   const uv = p => rkUsgCap(p, p.usgVis * rkUsgMul(p, +t));
   R.forEach((p, i) => { p.mpg = i < P.MPG.length ? P.MPG[i] : 0; p.usg = uv(p) + (coach ? (hrand('cusg', t, p.id, G.year) - .5) * .0866 : 0); });   /* 신임 감독의 역할 재평가: 시즌별 고정(해시, 주 난수 미사용 — 재호출해도 같은 값) */
-  const rot = R.filter(p => p.mpg > 0); const raw = rot.map(p => Math.pow(Math.max(.10, p.usg), 2));
+  const rot = R.filter(p => p.mpg > 0); const raw = rot.map(p => Math.pow(Math.max(.10, p.usg), USG_POW));
   const k = 48 / rot.reduce((a, p, i) => a + raw[i] * p.mpg, 0); rot.forEach((p, i) => p.usg = raw[i] * k);
   for (let it = 0; it < 3; it++) {
     let over = 0; for (const p of rot) { const cap = uv(p) + USG_HEAD; if (p.usg > cap) { over += (p.usg - cap) * p.mpg; p.usg = cap; } }
@@ -732,19 +733,24 @@ function boxFor(S, t, pts, ot = 0) {
   const po = !!S.poOn && typeof poGMPG === 'function', M0 = po ? poGMPG(t) : P.GMPG;   // 플레이오프 박스(경기센터): 감독별 7~9인 로테이션·피로에 따른 출전 상한(fatigue.js), 기록은 p.ps[라운드]
   let act = promoteTargets(activeOf(S, t).sort((a, b) => b.est - a.est), t, M0).slice(0, 10), M = M0;
   if (po && typeof poMins === 'function') { const Mm = poMins(S, t, act); act = act.filter((p, i) => Mm[i] >= 2); M = Mm.filter(m => m >= 2);   /* 2분 미만 배정은 출전 없음(나머지가 흡수) */ } else if (po) act = act.slice(0, M0.filter(m => m > 0).length);
-  const TM = 240 + 25 * ot, CAP = (po ? 46 : 42) + 5 * ot; let mins = act.map((p, i) => M[i] * Math.max(.6, gauss(1, .1))); const k = TM / mins.reduce((a, b) => a + b, 0); mins = mins.map(m => Math.min(CAP, m * k));
+  const TM = 240 + 25 * ot, CAP = (po ? 46 : 42) + 5 * ot; let mins = act.map((p, i) => (!po && typeof rtMin === 'function' ? rtMin(rtSync(p), M[i]) : M[i]) * Math.max(.6, gauss(1, .1))); const k = TM / mins.reduce((a, b) => a + b, 0); mins = mins.map(m => Math.min(CAP, m * k));
   if (S.poOn && typeof poMinsAdj === 'function') mins = poMinsAdj(S, t, act, mins);   // 플레이오프: 경기 중 부상(일찍 빠짐). 1인 상한은 플레이오프 46분(부상·퇴장·피로 조정 흡수)
   const FO = (S._fo || {})[t], fi = FO != null ? act.findIndex(p => p.id === FO) : -1;   // 6반칙 퇴장: 그 선수는 일찍 빠지고 나머지가 시간을 나눠 맡는다
   if (fi >= 0) { const keep = Math.max(6, Math.round(mins[fi] * (.5 + .35 * hrand(hsalt(), 'gfom', G.year, typeof gcK === 'function' ? gcK(S) : S.day, t, FO)))), d = mins[fi] - keep;
     if (d > 0) { mins[fi] = keep; const os = mins.reduce((a, m, i) => i === fi ? a : a + m, 0); mins = mins.map((m, i) => i === fi ? m : Math.min(CAP, m + d * m / os)); } }
   if (typeof gcMins === 'function') mins = gcMins(mins, TM, CAP);   // 정수 분·팀 합 240(+연장 25)
-  const w = [], wr = [], wa = [];
+  const w = [], wr = [], RB = act.map(p => typeof rtBox === 'function' ? rtBox(p) : null);   // 선수별 실제 기록 비율(ratings.js)
   act.forEach((p, i) => { const m = mins[i], usg = p.usg || Math.max(.12, p.usgVis * .8), ts = p.ts - rkTs(p) - Math.max(0, usg - pUsgCeil(p)) * .6; w.push(usg * m * PPP(ts));
-    const big = BIGS.has(p.arch), gd = GUARDS.has(p.arch); wr.push(m * (big ? 3 : gd ? .7 : 1.2)); wa.push(m * (big ? .8 : gd ? 3 : 1.2) * (.6 + usg * 2)); });
+    const big = BIGS.has(p.arch), gd = GUARDS.has(p.arch), r = RB[i];
+    wr.push(r ? m * (r.orb + r.drb) : m * (big ? 3 : gd ? .7 : 1.2)); });   /* 리바운드: 공격·수비 리바운드 기회가 팀당 경기 약 43.5회로 비슷해(TmORB+OppDRB ≈ TmDRB+OppORB, B-Ref 리그 평균) 기대 리바운드 ∝ 출전 × (ORB% + DRB%) */
   const tb = typeof tacBox === 'function' ? tacBox(S, t) : null;   // 전술별 분배(아이솔레이션 집중·모션 분산·포스트 빅맨·스페이스 슈터)
   if (tb) { const top = w.indexOf(Math.max(...w)); w.forEach((x, i) => { let y = tb.flat !== 1 ? Math.pow(x, tb.flat) : x; if (i === top) y *= tb.iso; if (BIGS.has(act[i].arch)) y *= tb.big; if (TS.sh.has(act[i].arch)) y *= tb.sh; if (tb.lockId === act[i].id) y *= .85; if (tb.g7 && i === top) y *= 1.25; if (tb.g7all && TS.clo.has(act[i].arch) && act[i].ovr >= 80) y *= 1.15; w[i] = y; }); }   // 플레이오프: 에이스 잠금 −15%·7차전 몰아주기·7차전 클로저
-  const Pp = alloc(pts, w, .18), Rb = alloc(Math.round(gauss(po ? 42.5 : 44, 4)), wr, .3), A = alloc(Math.max(5, Math.round(pts * (po ? .216 : .235) * (tb ? tb.ast : 1) + gauss(0, 2.5))), wa, .3), lines = [];
-  const X = typeof gcLines === 'function' ? gcLines(S, t, act, mins, Pp) : null;   // 슈팅·스틸·블록·턴오버(경기센터, 해시)
+  const Pp = alloc(pts, w, .18), Rb = alloc(Math.round(gauss(po ? 42.5 : 44, 4)), wr, .3);
+  const X = typeof gcLines === 'function' ? gcLines(S, t, act, mins, Pp) : null;   // 슈팅·스틸·블록·턴오버(경기센터, 해시 — 주 난수 미사용이라 순서를 앞당겨도 경기 난수열 불변)
+  /* 어시스트: AST% = 어시스트 ÷ (코트에 있는 동안 팀 야투 성공 − 자기 야투 성공). 기대 어시스트 ∝ AST% × (출전/48 × 팀 야투 성공 − 자기 야투 성공) */
+  const tfg = X ? X.reduce((a, e) => a + e.fgm, 0) : pts / 2.3, wa = act.map((p, i) => { const m = mins[i], r = RB[i], fg = X ? X[i].fgm : Pp[i] / 2.3;
+    if (!r) { const big = BIGS.has(p.arch), gd = GUARDS.has(p.arch), usg = p.usg || .18; return m * (big ? .8 : gd ? 3 : 1.2) * (.6 + usg * 2); } return r.ast * Math.max(m / 48 * tfg * .3, m / 48 * tfg - fg); });
+  const A = alloc(Math.max(5, Math.round(pts * (po ? .216 : .235) * (tb ? tb.ast : 1) + gauss(0, 2.5))), wa, .3), lines = [];
   act.forEach((p, i) => { let ss; if (po) { const R = p.ps = p.ps || []; ss = R[S.poRound || 0] = R[S.poRound || 0] || { g: 0, min: 0, pts: 0, reb: 0, ast: 0, hi: 0 }; } else { ss = p.ss; if (!ss) ss = p.ss = { g: 0, min: 0, pts: 0, reb: 0, ast: 0, hi: 0 }; }
     ss.g++; if (!po) { if (mins[i] >= 20) ss.g20 = (ss.g20 || 0) + 1; else if (mins[i] >= 15) ss.g15 = (ss.g15 || 0) + 1; } ss.min += mins[i]; ss.pts += Pp[i]; ss.reb += Rb[i]; ss.ast += A[i]; ss.hi = Math.max(ss.hi, Pp[i]); if (!po && p.tw && typeof twPlayed === 'function') twPlayed(p, S);
     const ln = { id: p.id, n: p.name, min: Math.round(mins[i]), pts: Pp[i], reb: Rb[i], ast: A[i] };
@@ -949,6 +955,108 @@ function newRealLeague(seed, user) {
   return G;
 }
 if (false) module.exports = { fromReal, newRealLeague };
+
+'use strict';
+/* 세부 능력치 30종 · 성향(실제 기록 비율) · 숨은 기여 (룰_선수시스템 §RT 세부 능력치)
+   - 실제 선수: data/source/real_ratings_bbr_2026-11-27.json(B-Ref NBA_2025~2027 per_game/advanced/shooting/per_poss, 출전분×0.6/1.0/1.5 가중)을
+     data/tools/build_real_league.py가 realdata.js의 at(능력치 30)·tn(성향 15)·p3(3점 성공률 추정)·rl(역할 출전·선발 비율)로 넣는다.
+     능력치는 리그 백분위 매핑(예: 수비 리바운드 = DRB% 백분위 → 25~97), 성향은 기록 비율 그대로(표본이 적으면 리그 평균 쪽으로 축소).
+   - OVR = RT_W[포지션군]·능력치 + 숨은 기여(ir). RT_W는 실제 선수 462명(출전 500분 이상)의 공개 추정 OVR(BPM·출전·사용률 기반 영향력 순위)을
+     세부 능력치로 회귀한 음수 없는 선형식(가드 R² 0.951·잔차 1.5, 윙 0.957·1.32, 빅 0.953·1.36 — data/tools/fit_ratings.py).
+     숨은 기여 ir = 실제 OVR − 식 값: 박스 기록 능력치가 못 잡는 기여(스크린·수비 위치·공간 창출 등). 생성 선수는 0 근처.
+   - 기존 엔진은 OVR을 기준으로 성장·부상·훈련을 계산한다. OVR이 바뀌면 rtSync가 그 차이를 나이별 변화 모양(RT_PROF)으로 능력치에 나눠 싣고,
+     능력치에 묶인 성향(리바운드·어시스트·스틸·블록·3점 시도 비중)과 3점·TS·사용률도 함께 옮긴다. 그래서 언제나 OVR = 식(능력치) + 숨은 기여.
+   - 기록이 없는 선수(생성·드래프트·옛 세이브의 생성 선수): 같은 아키타입(없으면 같은 포지션군)의 실제 선수 중 OVR이 가까운 8명에서 하나를 해시로 골라
+     능력치·성향을 본뜨고, 식 값이 그 선수 OVR과 같아지도록 능력치를 고르게 옮긴다(실제 기록이 만든 능력치 사이의 상관을 유지).
+   - 주 난수 미사용(hrand) — 세이브 재현·난수열 불변. engine.js·realdata.js 다음, game.js 앞에 로드. */
+const RT_AT = ['three', 'mid', 'ft', 'close', 'layup', 'dunk', 'sdunk', 'hook', 'postc', 'pass', 'handle', 'spdball', 'offball', 'perim', 'lat', 'diq', 'intd', 'blk', 'stl', 'spd', 'acc', 'vert', 'str', 'sta', 'hus', 'biq', 'siq', 'clutch', 'oreb', 'dreb'];
+const RT_KO = { three: '3점슛', mid: '중거리', ft: '자유투', close: '근거리', layup: '레이업', dunk: '덩크', sdunk: '인유어페이스 덩크', hook: '훅슛', postc: '포스트 컨트롤', pass: '패스', handle: '볼 핸들링', spdball: '볼 운반 속도', offball: '오프볼 무브', perim: '외곽 수비', lat: '횡 이동', diq: '수비 IQ', intd: '골밑 수비', blk: '블록', stl: '스틸', spd: '스피드', acc: '가속', vert: '점프력', str: '힘', sta: '체력', hus: '허슬', biq: '농구 IQ', siq: '슈팅 IQ', clutch: '클러치', oreb: '공격 리바운드', dreb: '수비 리바운드' };
+const RT_TN = ['three', 'rim', 'short', 'mid', 'usg', 'ast', 'tov', 'ftr', 'dunk', 'orb', 'drb', 'stl', 'blk', 'pf', 'astd3'];
+const RT_IX = Object.fromEntries(RT_AT.map((k, i) => [k, i])), RT_TX = Object.fromEntries(RT_TN.map((k, i) => [k, i]));
+/* OVR 식(포지션군별, 원 능력치 단위 가중치 + 절편) — data/tools/fit_ratings.py 출력 */
+const RT_W = { G: { w: [0.08333, 0.0223, 0.02113, 0.0146, 0.01428, 0, 0, 0, 0, 0.07093, 0.08922, 0, 0, 0, 0, 0.10962, 0, 0.02018, 0, 0.0024, 0.04795, 0.00883, 0.03792, 0.2061, 0.00235, 0.09915, 0.0402, 0.14053, 0.00992, 0.03015], c: 1.282 },
+  W: { w: [0.09837, 0, 0.00151, 0.01197, 0.01191, 0, 1e-05, 0, 0, 0.07419, 0.09636, 0, 0.00875, 0, 0.05568, 0.03498, 0.02138, 0.01246, 0, 0.04304, 0.03251, 0, 0, 0.17483, 0.03596, 0.10208, 0.04892, 0.13008, 0, 0.02449], c: 4.165 },
+  B: { w: [0.08436, 0, 0, 0.02623, 0.01549, 0, 0, 0, 0, 0.08856, 0.05203, 0.02885, 0, 0.02999, 0, 0.03944, 0, 0.03332, 0.02506, 0, 0, 0.00472, 0.11532, 0.1997, 0, 0.12378, 0.01608, 0.17654, 0, 0.02085], c: -0.209 } };
+/* 능력치 → 기록 비율(실제 선수의 능력치 구간별 중앙값, 단조 보정) — 성장·쇠퇴로 능력치가 바뀌면 성향을 같은 비율로 옮긴다 */
+const RT_MAP = { orb: [[25, 1.851], [30, 2.123], [35, 2.454], [40, 2.949], [45, 3.319], [50, 3.681], [55, 4.093], [60, 4.659], [65, 5.324], [70, 6.277], [75, 7.515], [80, 9.405], [85, 11.597], [90, 12.766]],
+  drb: [[30, 8.495], [35, 9.571], [40, 10.279], [45, 10.933], [50, 11.573], [55, 12.541], [60, 13.402], [65, 14.718], [70, 16.132], [75, 17.767], [80, 19.352], [85, 21.912], [90, 23.697], [95, 27.331]],
+  ast: [[40, 7.545], [45, 8.259], [50, 9.168], [55, 9.966], [60, 11.116], [65, 12.714], [70, 14.661], [75, 17.34], [80, 19.965], [85, 23.61], [90, 27.223], [95, 31.988]],
+  stl: [[35, 1.031], [40, 1.088], [45, 1.194], [50, 1.288], [55, 1.408], [60, 1.516], [65, 1.615], [70, 1.734], [75, 1.865], [80, 2.072], [85, 2.278], [90, 2.672]],
+  blk: [[25, 0.565], [30, 0.671], [35, 0.778], [40, 0.871], [45, 1.026], [50, 1.156], [55, 1.373], [60, 1.508], [65, 1.777], [70, 2.109], [75, 2.622], [80, 3.105], [85, 3.824], [90, 4.915]],
+  three: [[30, 0.056], [35, 0.073], [40, 0.124], [45, 0.21], [50, 0.332], [55, 0.393], [60, 0.42], [65, 0.453], [70, 0.489], [75, 0.504], [80, 0.516], [85, 0.541], [90, 0.575], [95, 0.586]] };
+/* 자유투 능력치 → 자유투% (능력치는 리그 FT% 백분위를 40~96으로 편 값. 실제 FT% 분포의 백분위 근사 — 설계 추정, 리그 FTA 가중 평균 .783에 맞춰 검증) */
+const RT_FTP = [[40, .55], [47, .64], [54, .70], [61, .745], [68, .775], [75, .80], [82, .83], [89, .865], [96, .91]];
+const RT_MAPA = { orb: 'oreb', drb: 'dreb', ast: 'pass', stl: 'stl', blk: 'blk', three: 'three' };
+/* 능력치 묶음과 나이별 변화 모양(설계 추정 — 운동능력은 20대 중반 이후 먼저 떨어지고, 슈팅·농구 IQ는 30대 초까지 버틴다는 일반적 노화 곡선의 정성 근사) */
+const RT_GRPK = { spd: 'ATH', acc: 'ATH', vert: 'ATH', str: 'ATH', sta: 'ATH', close: 'FIN', layup: 'FIN', dunk: 'FIN', sdunk: 'FIN', three: 'SHO', mid: 'SHO', ft: 'SHO',
+  pass: 'PLY', handle: 'PLY', spdball: 'PLY', offball: 'PLY', hook: 'PLY', postc: 'PLY', perim: 'DEF', lat: 'DEF', diq: 'DEF', intd: 'DEF', blk: 'DEF', stl: 'DEF', oreb: 'REB', dreb: 'REB', hus: 'REB', biq: 'IQ', siq: 'IQ', clutch: 'IQ' };
+function rtProf(age, up) {
+  if (up) return age <= 22 ? { ATH: 1.1, FIN: 1.1, SHO: 1, PLY: 1, DEF: 1, REB: .9, IQ: 1.1 } : age <= 26 ? { ATH: .5, FIN: .9, SHO: 1.1, PLY: 1, DEF: .9, REB: .7, IQ: 1.2 } : { ATH: .1, FIN: .5, SHO: 1, PLY: .8, DEF: .6, REB: .4, IQ: 1.3 };
+  return age <= 26 ? { ATH: 1.2, FIN: 1, SHO: 1, PLY: 1, DEF: 1, REB: 1, IQ: 1 } : age <= 31 ? { ATH: 1.5, FIN: 1.2, SHO: .3, PLY: .6, DEF: 1.1, REB: 1, IQ: .2 } : { ATH: 1.8, FIN: 1.4, SHO: .4, PLY: .7, DEF: 1.3, REB: 1.1, IQ: 0 };
+}
+const rtLerp = (T, x) => { if (x <= T[0][0]) return T[0][1]; for (let i = 1; i < T.length; i++) if (x <= T[i][0]) { const [a, va] = T[i - 1], [b, vb] = T[i]; return va + (vb - va) * (x - a) / (b - a); } return T[T.length - 1][1]; };
+function rtGrp(p) { const ps = (p.real && p.real.pos) || posOf(p.arch); return ps === 'PG' || ps === 'SG' ? 'G' : ps === 'SF' ? 'W' : 'B'; }
+function rtF(at, g) { const W = RT_W[g]; let s = W.c; for (let i = 0; i < 30; i++) s += W.w[i] * at[i]; return s; }
+let RT_DB = null;
+function rtDB() {   /* 실제 선수 자료 색인: 이름 → 자료, 포지션군·아키타입별 본보기(출전 500분 이상) */
+  if (RT_DB) return RT_DB; const by = {}, tpl = { G: [], W: [], B: [] }; if (typeof REALDATA === 'undefined') return (RT_DB = { by, tpl });
+  const all = Object.values(REALDATA.teams).flatMap(t => t.players).concat(REALDATA.fa);
+  for (const d of all) { if (!d.at) continue; by[d.n] = d; if ((d.mp || 0) >= 500) { const ps = d.pos || 'SF'; tpl[ps === 'PG' || ps === 'SG' ? 'G' : ps === 'SF' ? 'W' : 'B'].push(d); } }
+  return (RT_DB = { by, tpl });
+}
+function rtEnsure(p) {
+  if (!p || p.at) return p; const g = rtGrp(p), DB = rtDB(), d = p.real ? DB.by[p.name] : null;
+  if (d && d.at) { p.at = d.at.slice(); p.tn = d.tn.slice(); p.p3 = d.p3 != null ? d.p3 : .34; if (d.rl) p.rl = d.rl.slice(); }
+  else {
+    const L = DB.tpl[g].length ? DB.tpl[g] : [].concat(DB.tpl.G, DB.tpl.W, DB.tpl.B); if (!L.length) return p;
+    const same = L.filter(x => x.a === p.arch), pool = (same.length >= 4 ? same : L).slice().sort((a, b) => Math.abs(a.est - p.ovr) - Math.abs(b.est - p.ovr)).slice(0, 8);
+    const d2 = pool[Math.floor(hrand('rtt', p.id) * pool.length)]; p.at = d2.at.slice(); p.tn = d2.tn.slice(); p.p3 = d2.p3 != null ? d2.p3 : .34;
+    for (let i = 0; i < 30; i++) p.at[i] = clamp(Math.round(p.at[i] + (hrand('rtn', p.id, i) - .5) * 6), 20, 99);   /* 본보기와 똑같지 않게 ±3 */
+    p.ir = 0; p.rtv = rtF(p.at, g); rtShift(p, p.ovr - p.rtv, 25, true);   /* 식 값을 이 선수 OVR에 맞춘다(나이와 무관하게 고르게) */
+  }
+  p.ir = +(p.ovr - rtF(p.at, g)).toFixed(3); p.rtv = p.ovr; return p;
+}
+function rtShift(p, d, age, flat) {   /* OVR 변화 d를 능력치에 나눠 싣는다. 성향·3점·TS·사용률도 같이 옮긴다 */
+  if (!d) return; const g = rtGrp(p), W = RT_W[g].w, pr = rtProf(age, d > 0), old = p.at.slice();
+  const f = RT_AT.map((k, i) => (flat ? 1 : pr[RT_GRPK[k]] * (.75 + .5 * hrand('rtp', p.id, G ? G.year : 0, i)))), den = RT_AT.reduce((a, k, i) => a + W[i] * f[i], 0) || 1;
+  for (let i = 0; i < 30; i++) p.at[i] = Math.round(clamp(p.at[i] + d * f[i] / den, 20, 99) * 10) / 10;
+  /* 기록 비율: 능력치→비율 곡선의 비로 옮김(본뜬 생성 선수도) */
+  for (const k in RT_MAPA) { const i = RT_IX[RT_MAPA[k]], T = RT_MAP[k], r0 = rtLerp(T, old[i]), r1 = rtLerp(T, p.at[i]); if (r0 > 0) p.tn[RT_TX[k]] = +clamp(p.tn[RT_TX[k]] * r1 / r0, 0, k === 'three' ? .9 : 60).toFixed(4); }
+  p.p3 = +clamp((p.p3 || .34) + (p.at[RT_IX.three] - old[RT_IX.three]) * .0018, .2, .47).toFixed(4);
+  if (!flat) {   /* 효율·사용률: 생성 선수는 makeFiller 값이 이미 OVR에 맞으므로 본뜰 때는 건드리지 않는다 */
+    const sc = a => (a[RT_IX.three] + a[RT_IX.mid] + a[RT_IX.ft] + a[RT_IX.close] + a[RT_IX.layup]) / 5;
+    p.ts = +clamp((p.ts || .54) + (sc(p.at) - sc(old)) * .0015, .42, .7).toFixed(4);
+    if (p.usgVis) p.usgVis = +clamp(p.usgVis + .006 * d, .1, .38).toFixed(4);   /* 사용률: OVR 1당 0.6%p(usgCeil과 같은 기울기) */
+  }
+}
+function rtSync(p) {   /* OVR이 다른 곳(성장·부상·훈련)에서 바뀌었으면 능력치를 따라가게 한다 — 항상 OVR = 식 + 숨은 기여 */
+  if (!p) return p; if (!p.at) return rtEnsure(p); if (p.rtv === p.ovr) return p;
+  const g = rtGrp(p), d = p.ovr - (rtF(p.at, g) + (p.ir || 0)); if (Math.abs(d) > .01) rtShift(p, d, p.age || 27, false);
+  p.ir = +(p.ovr - rtF(p.at, g)).toFixed(3); p.rtv = p.ovr; return p;
+}
+const rtA = (p, k) => (rtSync(p).at ? p.at[RT_IX[k]] : 60);
+const rtT = (p, k, def) => { rtSync(p); return p.tn ? p.tn[RT_TX[k]] : def; };
+/* 경기 박스용 선수 비율(실제 기록 단위): 리바운드%·어시스트%·스틸%·블록%·턴오버%·파울/100포제션·3점 시도 비중·자유투 비율·3점%·자유투% */
+function rtBox(p) {
+  rtSync(p); const t = p.tn, ft = p.at ? p.at[RT_IX.ft] : 68;
+  if (!t) return { orb: 5, drb: 15, ast: 14, stl: 1.4, blk: 1.6, tov: 12, pf: 4, t3: .39, ftr: .25, p3: .35, pft: .78 };
+  return { orb: t[9], drb: t[10], ast: t[5], stl: t[11], blk: t[12], tov: t[6], pf: t[13], t3: t[0], ftr: t[7], p3: p.p3 || .34, pft: rtLerp(RT_FTP, ft) };
+}
+/* 정규시즌 박스 출전 목표: 감독의 추정 OVR 순위 표(P.GMPG)에 실제 역할 출전(최근 시즌 가중 평균 MPG, B-Ref)을 섞는다.
+   실제 역할 비중 0.6(첫 시즌) → 0.4 → 0.2 → 0(4번째 시즌부터): 실제 기록은 시간이 지나면 낡고, 게임 속 순위·성장이 역할을 정한다. 팀 합 240분 정규화는 boxFor가 한다.
+   결과(전력)는 strength()의 OVR 순위·출전 표를 쓰므로 이 값은 기록 분배에만 쓰인다. */
+function rtMin(p, base) { const w = [.6, .4, .2][G ? G.year : 9] || 0; return w && p.rl && p.rl[0] > 0 ? (1 - w) * base + w * p.rl[0] : base; }
+/* 선수 카드: 세부 능력치(공개 추정)·기록 성향. 숨은 실제 OVR이 새지 않게 능력치를 공개 추정 OVR(est) 기준으로 고르게 옮겨 보여 준다. */
+const RT_GRPS = [['운동능력', ['spd', 'acc', 'vert', 'str', 'sta']], ['마무리', ['close', 'layup', 'dunk', 'sdunk']], ['슈팅', ['three', 'mid', 'ft']], ['플레이메이킹', ['pass', 'handle', 'spdball', 'offball', 'hook', 'postc']], ['수비', ['perim', 'lat', 'diq', 'intd', 'blk', 'stl']], ['리바운드·허슬', ['oreb', 'dreb', 'hus']], ['농구 IQ', ['biq', 'siq', 'clutch']]];
+function rtShown(p) { rtSync(p); if (!p.at) return null; const W = RT_W[rtGrp(p)].w, sw = W.reduce((a, b) => a + b, 0) || 1, sh = ((p.est != null ? p.est : p.ovr) - p.ovr) / sw; return p.at.map(v => clamp(Math.round(v + sh), 20, 99)); }
+function rtCard(p) {
+  const A = rtShown(p); if (!A) return ''; const t = p.tn, pc = x => Math.round(x * 100) + '%', cell = k => { const v = A[RT_IX[k]]; return `<span class="small">${RT_KO[k]} <b class="${v >= 80 ? 'good' : v < 45 ? 'dim' : ''}">${v}</b></span>`; };
+  const rows = RT_GRPS.map(([g, ks]) => `<div class="mt-6"><b class="small">${g}</b> ${ks.map(cell).join(' · ')}</div>`).join('');
+  const tn = t ? `<div class="small mt-8"><b>기록 성향</b> 3점 시도 비중 ${pc(t[0])} · 림 근처 ${pc(t[1])} · 자유투 비율 ${t[7].toFixed(2)} · 사용률 ${t[4].toFixed(0)}% · 어시스트 ${t[5].toFixed(0)}% · 리바운드 공격 ${t[9].toFixed(1)}%/수비 ${t[10].toFixed(1)}% · 스틸 ${t[11].toFixed(1)}% · 블록 ${t[12].toFixed(1)}%</div>` : '';
+  const src = p.real && p.real.src === 'stats' ? '실제 기록(Basketball-Reference 최근 3시즌, 출전 가중)을 리그 백분위로 옮긴 값에서 출발해 게임 속 성장·쇠퇴를 반영' : '기록이 없어 같은 유형 실제 선수를 본뜬 추정';
+  return `<div class="card mt-10"><h3>세부 능력치 <span class="r small dim">공개 추정 · 20~99</span></h3>${rows}${tn}<div class="small dim mt-6">${src}. 경기 기록(리바운드·어시스트·스틸·블록·슛 구성)은 이 성향으로 나뉩니다.</div></div>`;
+}
+if (false) module.exports = { RT_AT, rtEnsure, rtSync, rtBox, rtF };
 
 'use strict';
 /* 게임 흐름: 달력·진행·소식함 결정·GM 조작·저장. engine.js 이후에 로드. */
@@ -6163,6 +6271,11 @@ function gcMins(m, T, cap) {   /* 정수 분, 합 = T(240 + 25×연장), 1인 �
   for (const i of ord) { if (rem >= 0) break; if (fl[i] > 0) { fl[i]--; rem++; } }
   return fl;
 }
+function gcDraw(total, w, key) {   /* 확률 비례 추첨(해시): 팀 합이 작은 기록(스틸·블록·턴오버)에서 최대 나머지 반올림이 상위 선수에게 몰아 주던 치우침을 없앤다 — 기대값 = 합 × 가중 비중 */
+  const s = w.reduce((a, b) => a + Math.max(0, b), 0), out = w.map(() => 0); if (!s) return out;
+  for (let k = 0; k < total; k++) { let u = hrand(key, 'd', k) * s; for (let i = 0; i < w.length; i++) { u -= Math.max(0, w[i]); if (u <= 0 || i === w.length - 1) { out[i]++; break; } } }
+  return out;
+}
 function gcAlloc(total, w, key) {   /* 결정적 분배(해시 가중, 최대 나머지) */
   const v = w.map((x, i) => Math.max(1e-6, x * (.6 + .8 * hrand(key, i)))), s = v.reduce((a, b) => a + b, 0), raw = v.map(x => total * x / s), fl = raw.map(Math.floor);
   let rem = total - fl.reduce((a, b) => a + b, 0); raw.map((x, i) => [x - fl[i], i]).sort((a, b) => b[0] - a[0]).slice(0, Math.max(0, rem)).forEach(([, i]) => fl[i]++); return fl;
@@ -6170,24 +6283,34 @@ function gcAlloc(total, w, key) {   /* 결정적 분배(해시 가중, 최대 �
 const gcK = S => S.poOn ? 'p' + (S.pgn || 0) : S.day;   // 경기 해시 키: 정규시즌은 경기일, 플레이오프는 플레이오프 경기 번호
 const GC_TS = .575;   // 실제 로스터 TS 분포 중심(설계 추정)
 function gcShoot(p, pts, min, key, po) {   /* 득점을 2점·3점·자유투로 정확히 분해 + 시도 수 */
-  const r = k => hrand(key, p.id, k), a = p.arch, ts = (p.ts || GC_TS) - (typeof rkTs === 'function' ? rkTs(p) : 0), sh = TS.sh.has(a), big = BIGS.has(a), gd = GUARDS.has(a);
-  const p2 = clamp((po ? .482 : .508) + (ts - GC_TS) * 1.1 + (big ? .06 : gd ? -.03 : 0), .4, .72), p3 = clamp((po ? .34 : .36) + (ts - GC_TS) * .5 + (sh ? .015 : 0), .25, .46), pf = clamp((po ? .79 : .815) + (big ? -.07 : gd ? .04 : 0) + (ts - GC_TS) * .5 + (r('fp') - .5) * .08, .5, .93);
-  const s3 = (sh ? .68 : big ? .16 : gd ? .56 : .48) * (po ? .92 : 1), sF = big || TS.post.has(a) || TS.ath.has(a) ? .22 : sh ? .12 : .175;
-  let ftm = Math.min(pts, Math.round(pts * sF * (po ? 1.13 : 1.05) * (.55 + .9 * r('f')))), R = pts - ftm, tpm = Math.min(Math.floor(R / 3), Math.round(R * s3 * (.55 + .9 * r('t')) / 3));
-  let r2 = R - 3 * tpm; if (r2 % 2) { if (ftm > 0) { ftm--; r2++; } else if (tpm > 0) { tpm--; r2 += 3; } else { ftm++; r2--; } }
+  const r = k => hrand(key, p.id, k), a = p.arch, ts = (p.ts || GC_TS) - (typeof rkTs === 'function' ? rkTs(p) : 0), sh = TS.sh.has(a), big = BIGS.has(a), gd = GUARDS.has(a), RB = typeof rtBox === 'function' ? rtBox(p) : null;
+  let p2, p3, pf, s3, sF;
+  if (RB) {   /* 실제 기록 성향(ratings.js): 3점 시도 비중·자유투 비율·3점%·자유투%. 야투당 득점 E = 2·TS·(1 + 0.44·FTr)에서 2점%를 풀어 선수 TS를 맞춘다 */
+    const t3 = RB.t3 * (po ? .95 : 1), ftr = RB.ftr * (po ? 1.08 : 1), q3 = RB.p3 - (po ? .012 : 0), qf = clamp(RB.pft + (r('fp') - .5) * .04, .4, .95), E = 2 * ts * (po ? .955 : 1) * (1 + .44 * ftr);   /* 플레이오프 TS: 실제 리그 PO/정규 = 0.562/0.581 (boxaudit 기준값) */
+    p3 = q3; pf = qf; p2 = clamp((E - 3 * q3 * t3 - qf * ftr) / (2 * Math.max(.05, 1 - t3)), .38, .75); s3 = 3 * q3 * t3 / E; sF = qf * ftr / E;
+  } else {
+    p2 = clamp((po ? .482 : .508) + (ts - GC_TS) * 1.1 + (big ? .06 : gd ? -.03 : 0), .4, .72); p3 = clamp((po ? .34 : .36) + (ts - GC_TS) * .5 + (sh ? .015 : 0), .25, .46); pf = clamp((po ? .79 : .815) + (big ? -.07 : gd ? .04 : 0) + (ts - GC_TS) * .5 + (r('fp') - .5) * .08, .5, .93);
+    s3 = (sh ? .68 : big ? .16 : gd ? .56 : .48) * (po ? .92 : 1); sF = big || TS.post.has(a) || TS.ath.has(a) ? .22 : sh ? .12 : .175;
+  }
+  let ftm = Math.min(pts, Math.round(pts * sF * (RB ? 1 : po ? 1.13 : 1.05) * (.55 + .9 * r('f')))), R = pts - ftm, tpm = Math.min(Math.floor(R / 3), Math.round((RB ? pts : R) * s3 * (.55 + .9 * r('t')) / 3));
+  let r2 = R - 3 * tpm; const u3 = RB ? r('par3') < s3 / 3 / Math.max(1e-6, s3 / 3 + sF) : false;
+  if (r2 % 2 && u3 && (r2 >= 3 || tpm > 0)) { if (r2 >= 3) { tpm++; r2 -= 3; } else { tpm--; r2 += 3; } }   /* 기록 성향 경로: 홀수는 3점 성공·자유투 성공 기대 개수 비율대로 3점(±1) 또는 자유투(±1)로 맞춘다 */
+  if (r2 % 2) { if (RB && r2 > 0 && (ftm === 0 || r('par') < .5)) { ftm++; r2--; } else if (ftm > 0) { ftm--; r2++; } else if (tpm > 0) { tpm--; r2 += 3; } else { ftm++; r2--; } }   /* 홀수 맞추기: 기록 성향 경로는 자유투를 반반 확률로 ±1(한쪽으로만 빼면 자유투가 체계적으로 줄어든다) */
   const fgm2 = r2 / 2, miss = (m, pc, k) => Math.max(0, Math.round(m * (1 - pc) / pc + (r(k) - .5) * 1.6));
   let tpa = tpm + miss(tpm, p3, 'm3'), fga2 = fgm2 + miss(fgm2, p2, 'm2'); const fta = ftm + miss(ftm, pf, 'mf');
-  if (min >= 6) { const extra3 = Math.floor(r('x3') * (sh ? 4 : gd ? 3 : big ? 1 : 2) * min / 30), extra2 = pts === 0 ? 1 + Math.floor(r('x2') * 2) : 0; tpa += tpm === 0 ? extra3 : 0; fga2 += extra2; }
+  if (min >= 6) { const extra3 = Math.floor(r('x3') * (RB ? 8 * RB.t3 * min / 36 : (sh ? 4 : gd ? 3 : big ? 1 : 2) * min / 30)), extra2 = pts === 0 ? 1 + Math.floor(r('x2') * 2) : 0; tpa += tpm === 0 ? extra3 : 0; fga2 += extra2; }
   return { fgm: fgm2 + tpm, fga: fga2 + tpa, tpm, tpa, ftm, fta };
 }
 function gcLines(S, t, act, mins, Pp) {   /* boxFor에서: 슈팅·스틸·블록·턴오버 */
   const key = [hsalt(), 'gcb', G.year, gcK(S), t].join('|'), sh = act.map((p, i) => gcShoot(p, Pp[i], mins[i], key, S.poOn)), LG = S.poOn ? GC_PO : GC_LG, r = k => hrand(key, k);
   const n = (m, sp) => Math.max(0, Math.round(m + (r(sp) - .5) * 2 * Math.sqrt(m) * 1.2));
-  const stl = gcAlloc(n(LG.stl, 's'), act.map((p, i) => mins[i] * (GUARDS.has(p.arch) ? 1.3 : 1) * (TS.dw.has(p.arch) ? 1.4 : 1)), key + '|st');
-  const blk = gcAlloc(n(LG.blk, 'b'), act.map((p, i) => mins[i] * (BIGS.has(p.arch) ? 3 : TS.rim.has(p.arch) ? 2.5 : GUARDS.has(p.arch) ? .3 : 1)), key + '|bk');
-  const tov = gcAlloc(n(LG.tov, 'v'), act.map((p, i) => mins[i] * (p.usg || .18) * (GUARDS.has(p.arch) ? 1.3 : 1)), key + '|tv');
+  /* 실제 기록 비율이 있으면(ratings.js): 스틸 ∝ 출전 × STL%, 블록 ∝ 출전 × BLK%, 턴오버 ∝ TOV%/(100−TOV%) × (야투 시도 + 0.44 × 자유투 시도), 파울 ∝ 출전 × 100포제션당 파울 */
+  const RB = act.map(p => typeof rtBox === 'function' ? rtBox(p) : null);
+  const stl = (RB.some(x => x) ? gcDraw : gcAlloc)(n(LG.stl, 's'), act.map((p, i) => mins[i] * (RB[i] ? RB[i].stl : (GUARDS.has(p.arch) ? 1.3 : 1) * (TS.dw.has(p.arch) ? 1.4 : 1))), key + '|st');
+  const blk = (RB.some(x => x) ? gcDraw : gcAlloc)(n(LG.blk, 'b'), act.map((p, i) => mins[i] * (RB[i] ? RB[i].blk : BIGS.has(p.arch) ? 3 : TS.rim.has(p.arch) ? 2.5 : GUARDS.has(p.arch) ? .3 : 1)), key + '|bk');
+  const tov = (RB.some(x => x) ? gcDraw : gcAlloc)(n(LG.tov, 'v'), act.map((p, i) => RB[i] ? RB[i].tov / Math.max(50, 100 - RB[i].tov) * (sh[i].fga + .44 * sh[i].fta + mins[i] / 48 * 2) : mins[i] * (p.usg || .18) * (GUARDS.has(p.arch) ? 1.3 : 1)), key + '|tv');
   const FO = (S._fo || {})[t], HU = S.poOn && S.poHurt || {}, base = n(LG.pf || 19.9, 'pf'), fi = act.findIndex(p => p.id === FO);   /* 개인 파울: 팀 합 = 리그 평균 근처, 6개면 퇴장(룰) — 퇴장 선수 외에는 5개까지 */
-  const pw = act.map((p, i) => i === fi ? 0 : mins[i] * (BIGS.has(p.arch) ? 1.35 : GUARDS.has(p.arch) ? .85 : 1)), pf = gcAlloc(Math.max(0, base - (fi >= 0 ? 6 : 0)), pw, key + '|pf').map(v => Math.min(5, v)); if (fi >= 0) pf[fi] = 6;
+  const pw = act.map((p, i) => i === fi ? 0 : mins[i] * (RB[i] ? RB[i].pf : BIGS.has(p.arch) ? 1.35 : GUARDS.has(p.arch) ? .85 : 1)), pf = gcAlloc(Math.max(0, base - (fi >= 0 ? 6 : 0)), pw, key + '|pf').map(v => Math.min(5, v)); if (fi >= 0) pf[fi] = 6;
   act.forEach((p, i) => { if (mins[i] === 0) pf[i] = 0; });
   return act.map((p, i) => Object.assign(sh[i], { stl: stl[i], blk: blk[i], tov: tov[i], pf: pf[i], fo: i === fi && mins[i] > 0, hurt: !!HU[p.id] }));
 }
@@ -8091,7 +8214,7 @@ function playerModal(id) {
   const psn = p.ps && G.po && typeof poShownOK === 'function' ? (() => { const z = { g: 0, min: 0, pts: 0, reb: 0, ast: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0 }; p.ps.forEach((r, k) => { if (r && poShownOK(k)) for (const f in z) z[f] += r[f] || 0; }); if (!z.g) return ''; const f = v => (v / z.g).toFixed(1);
     return `<div class="small mt-6"><b>${G.phase === 'po' ? '이번' : '최근'} 플레이오프 (게임 내 기록)</b> ${z.g}경기 · ${f(z.min)}분 · ${f(z.pts)}점 ${f(z.reb)}리바 ${f(z.ast)}어시 · 야투 ${gcPct(z.fgm, z.fga)} · 3점 ${gcPct(z.tpm, z.tpa)} · 자유투 ${gcPct(z.ftm, z.fta)}</div>`; })() : '';
   return `<div class="modal wide">${head}<div class="grid g2 gtop">${eval_}${cont}</div>${ssn}${psn}<div class="mt-8">${rec}</div>
-  ${talkCard(p)}${typeof psCard === 'function' ? psCard(p) : ''}${typeof cmbPlayerCard === 'function' ? cmbPlayerCard(p) : ''}${typeof rumorCard === 'function' ? rumorCard(p) : ''}${typeof twInfo === 'function' ? twInfo(p) : ''}${p.draftRep ? `<div class="card mt-10"><h3>지명 당시 우리 평가 <span class="r">${p.draftRep.d} 기준</span></h3><div class="small">현재 기량 ${rng1(p.draftRep.est, p.draftRep.sdN)} · 상한 ${rng1(p.draftRep.ceil, p.draftRep.sdC)} · 보고서 ${p.draftRep.n}건 (${esc(p.draftRep.who.join(', ') || '공개 정보')})</div><div class="small dim">과거 관측입니다. 이후 성장·부상으로 지금과 다를 수 있습니다.</div></div>` : ''}${p.draftPress ? `<div class="small dim mt-10">지명 당시 언론 평가: ${p.draftPress.n}순위 · 공개 빅보드 ${p.draftPress.bb}위${p.draftPress.k ? ' · ' + PRESS_K[p.draftPress.k] : ''} (${p.draftPress.d} 기준 외부 여론)</div>` : ''}${realInfo(p)}
+  ${typeof rtCard === 'function' ? rtCard(p) : ''}${talkCard(p)}${typeof psCard === 'function' ? psCard(p) : ''}${typeof cmbPlayerCard === 'function' ? cmbPlayerCard(p) : ''}${typeof rumorCard === 'function' ? rumorCard(p) : ''}${typeof twInfo === 'function' ? twInfo(p) : ''}${p.draftRep ? `<div class="card mt-10"><h3>지명 당시 우리 평가 <span class="r">${p.draftRep.d} 기준</span></h3><div class="small">현재 기량 ${rng1(p.draftRep.est, p.draftRep.sdN)} · 상한 ${rng1(p.draftRep.ceil, p.draftRep.sdC)} · 보고서 ${p.draftRep.n}건 (${esc(p.draftRep.who.join(', ') || '공개 정보')})</div><div class="small dim">과거 관측입니다. 이후 성장·부상으로 지금과 다를 수 있습니다.</div></div>` : ''}${p.draftPress ? `<div class="small dim mt-10">지명 당시 언론 평가: ${p.draftPress.n}순위 · 공개 빅보드 ${p.draftPress.bb}위${p.draftPress.k ? ' · ' + PRESS_K[p.draftPress.k] : ''} (${p.draftPress.d} 기준 외부 여론)</div>` : ''}${realInfo(p)}
   <div class="row">${typeof wtHas === 'function' ? `<button class="btn" data-a="watch" data-v="${p.id}" aria-pressed="${wtHas(p.id)}">${wtHas(p.id) ? '★ 관심 선수 해제' : '☆ 관심 선수 등록'}</button>` : ''}<button class="btn" data-a="close">닫기</button></div></div>`;
 }
 /* 구단 카드: 공개 정보만(성적·페이롤·로스터 추정 OVR·보유 지명권 수). 재정 등급·예산·시설·AI 평가값은 비공개 */

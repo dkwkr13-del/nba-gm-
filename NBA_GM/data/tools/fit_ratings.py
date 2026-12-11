@@ -1,0 +1,41 @@
+# 세부 능력치 → OVR 식(RT_W)과 능력치 → 기록 비율 곡선(RT_MAP) 맞추기. 출력을 web/ratings.js 상수로 옮긴다.
+# 실행: python3 NBA_GM/data/tools/fit_ratings.py NBA_GM/web/realdata.js   (numpy 필요)
+# 방법: 포지션군별, 출전 500분 이상 선수의 공개 추정 OVR(est)을 표준화한 능력치 30종으로 음수 없는 선형 회귀(능선 벌점 λ=4, 사영 경사법).
+import json, numpy as np
+s=open(__import__('sys').argv[1],encoding='utf-8').read(); D=json.loads(s[s.index('{'):s.rindex('}')+1])
+AT=['three','mid','ft','close','layup','dunk','sdunk','hook','postc','pass','handle','spdball','offball','perim','lat','diq','intd','blk','stl','spd','acc','vert','str','sta','hus','biq','siq','clutch','oreb','dreb']
+rows=[p for t in D['teams'].values() for p in t['players'] if p.get('src')=='stats' and 'at' in p and p.get('mp',0)>=500] + [p for p in D['fa'] if 'at' in p and p.get('mp',0)>=500]
+grp=lambda pos: 'G' if pos in ('PG','SG') else 'W' if pos=='SF' else 'B'
+out={}
+for g in 'GWB':
+    P=[p for p in rows if grp(p['pos'])==g]; x=np.array([p['at'] for p in P],float); y=np.array([p['est'] for p in P],float)
+    xm=x.mean(0); xs=x.std(0)+1e-9; z=(x-xm)/xs; n=len(y)
+    b=np.zeros(z.shape[1]); c=y.mean(); lam=4.0; L=np.linalg.eigvalsh(z.T@z/n).max()+lam/n
+    for it in range(20000):
+        r=z@b+c-y; gb=z.T@r/n+lam/n*b; b=np.maximum(0,b-gb/L); c-=r.mean()
+    pred=z@b+c; r2=1-((y-pred)**2).sum()/((y-y.mean())**2).sum()
+    w=b/xs; c0=c-(b*xm/xs).sum()
+    out[g]=dict(w=[round(float(v),5) for v in w], c=round(float(c0),3), r2=round(float(r2),3), sd=round(float(np.std(y-pred)),2), n=n)
+    print(g,n,'R2',round(r2,3),'sd',round(float(np.std(y-pred)),2),'nonzero',int((b>0).sum()),sorted([(a,round(float(v),2)) for a,v in zip(AT,b) if v>0],key=lambda t:-t[1]))
+json.dump(out,open('ovrw.json','w'))
+
+# ── 능력치 → 기록 비율 곡선 ──
+import json, numpy as np
+s=open(__import__('sys').argv[1],encoding='utf-8').read(); D=json.loads(s[s.index('{'):s.rindex('}')+1])
+AT=['three','mid','ft','close','layup','dunk','sdunk','hook','postc','pass','handle','spdball','offball','perim','lat','diq','intd','blk','stl','spd','acc','vert','str','sta','hus','biq','siq','clutch','oreb','dreb']
+TN=['three','rim','short','mid','usg','ast','tov','ftr','dunk','orb','drb','stl','blk','pf','astd3']
+rows=[p for t in D['teams'].values() for p in t['players'] if 'at' in p and p.get('mp',0)>=500] + [p for p in D['fa'] if 'at' in p and p.get('mp',0)>=500]
+pairs={'orb':'oreb','drb':'dreb','ast':'pass','stl':'stl','blk':'blk','three':'three'}
+M={}
+for tk,ak in pairs.items():
+    a=np.array([p['at'][AT.index(ak)] for p in rows],float); r=np.array([p['tn'][TN.index(tk)] for p in rows],float)
+    xs=list(range(20,100,5)); pts=[]
+    for x in xs:
+        m=np.abs(a-x)<=6
+        if m.sum()>=5: pts.append([x, float(np.median(r[m]))])
+    # monotone (isotonic by running max), positive
+    out=[]; cur=-1
+    for x,v in pts: cur=max(cur,v); out.append([x, round(cur,3)])
+    corr=np.corrcoef(a,r)[0,1]
+    M[tk]=out; print(tk,ak,'corr',round(corr,2),out)
+json.dump(M,open('maps.json','w'))
