@@ -132,13 +132,32 @@ function buildContractTimeline(player: Player, seasonStartYear: number): Contrac
 
   const cStr = player.contract ?? '';
   const upper = cStr.toUpperCase();
+  const rangeMatch = cStr.match(/(20\d{2})\s*[-–]\s*(\d{2,4})/);
   const yrMatch = cStr.match(/(\d+)\s*yr/i);
-  let years = yrMatch ? Math.max(1, Math.min(5, Number(yrMatch[1]))) : player.isExpiring ? 1 : 2;
-  if (player.isExpiring) years = 1;
 
+  let years = player.isExpiring ? 1 : 2;
+  if (player.isExpiring) {
+    years = 1;
+  } else if (rangeMatch) {
+    const startYr = Number(rangeMatch[1]);
+    const endRaw = rangeMatch[2];
+    const endYr = endRaw.length === 2 ? Math.floor(startYr / 100) * 100 + Number(endRaw) : Number(endRaw);
+    const remaining = endYr - seasonStartYear;
+    if (remaining >= 1) {
+      years = Math.min(6, remaining);
+    }
+  } else if (yrMatch) {
+    years = Math.max(1, Math.min(6, Number(yrMatch[1])));
+  }
+
+  const poYearMatch = upper.match(/\bPO\s+(\d{2})-(\d{2})\b/);
+  const toYearMatch = upper.match(/\bTO\s+(\d{2})-(\d{2})\b/);
   const hasPO = /\bPO\b/.test(upper);
   const hasTO = /\bTO\b/.test(upper);
   const hasNTC = upper.includes('NTC');
+
+  const poStartYear = poYearMatch ? 2000 + Number(poYearMatch[1]) : null;
+  const toStartYear = toYearMatch ? 2000 + Number(toYearMatch[1]) : null;
 
   const rows: ContractYearRow[] = [];
   for (let i = 0; i < years; i++) {
@@ -147,9 +166,13 @@ function buildContractTimeline(player: Player, seasonStartYear: number): Contrac
     const estSalary = Math.round(player.salary * Math.pow(1.05, i));
     let tag: string | null = null;
     if (i === 0 && hasNTC) tag = 'NTC';
-    if (i === years - 1) {
-      if (hasPO) tag = 'PO';
-      else if (hasTO) tag = 'TO';
+    if (poStartYear !== null && sy === poStartYear) {
+      tag = 'PO';
+    } else if (toStartYear !== null && sy === toStartYear) {
+      tag = 'TO';
+    } else if (i === years - 1) {
+      if (hasPO && poStartYear === null) tag = 'PO';
+      else if (hasTO && toStartYear === null) tag = 'TO';
       else if (years === 1) tag = 'EXP';
     }
     rows.push({ seasonLabel: label, salary: estSalary, tag });

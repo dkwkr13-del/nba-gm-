@@ -310,43 +310,67 @@ export function HomeTab() {
             {nextGame && nextOpp ? (
               <>
                 <div className="matchup-box">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <div className="team-monogram" style={{ background: team.colors.primary }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                    <div
+                      className="team-monogram"
+                      style={{ width: 32, height: 32, fontSize: 13, background: team.colors.primary, flexShrink: 0 }}
+                    >
                       {team.abbr}
                     </div>
-                    <div>
-                      <div className="font-display" style={{ fontSize: 19, fontWeight: 700 }}>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div className="font-display" style={{ fontSize: 17, fontWeight: 700, whiteSpace: 'nowrap' }}>
                         {team.abbr} ({team.wins}-{team.losses})
                       </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                        에이스: {myAce?.name} ({myAce?.ovr})
+                      <div
+                        style={{
+                          fontSize: 10.5,
+                          color: 'var(--text-secondary)',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                        title={`에이스: ${myAce?.name} (${myAce?.ovr})`}
+                      >
+                        {myAce?.name} ({myAce?.ovr})
                       </div>
                     </div>
                   </div>
-                  <div style={{ textAlign: 'center' }}>
-                    <div className="font-display" style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-muted)' }}>
+                  <div style={{ textAlign: 'center', flexShrink: 0 }}>
+                    <div className="font-display" style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-muted)' }}>
                       {nextGame.homeTeamId === team.id ? 'VS' : '@'}
                     </div>
-                    <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                    <div style={{ fontSize: 9.5, color: 'var(--text-muted)' }}>
                       {nextGame.homeTeamId === team.id ? 'HOME' : 'AWAY'}
                     </div>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10 }}>
-                    <div style={{ textAlign: 'right' }}>
-                      <div className="font-display" style={{ fontSize: 19, fontWeight: 700 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, minWidth: 0 }}>
+                    <div style={{ textAlign: 'right', minWidth: 0, flex: 1 }}>
+                      <div className="font-display" style={{ fontSize: 17, fontWeight: 700, whiteSpace: 'nowrap' }}>
                         {nextOpp.abbr} ({nextOpp.wins}-{nextOpp.losses})
                       </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                        에이스: {oppAce?.name} ({oppAce?.ovr})
+                      <div
+                        style={{
+                          fontSize: 10.5,
+                          color: 'var(--text-secondary)',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                        title={`에이스: ${oppAce?.name} (${oppAce?.ovr})`}
+                      >
+                        {oppAce?.name} ({oppAce?.ovr})
                       </div>
                     </div>
-                    <div className="team-monogram" style={{ background: nextOpp.colors.primary }}>
+                    <div
+                      className="team-monogram"
+                      style={{ width: 32, height: 32, fontSize: 13, background: nextOpp.colors.primary, flexShrink: 0 }}
+                    >
                       {nextOpp.abbr}
                     </div>
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
                   <button
                     id="btn-home-live-match"
                     className="btn btn-sm"
@@ -355,20 +379,35 @@ export function HomeTab() {
                       background: 'rgba(253, 185, 39, 0.16)',
                       color: '#fdb927',
                       fontWeight: 700,
+                      justifyContent: 'center',
+                      whiteSpace: 'nowrap',
                     }}
                     onClick={startLiveNextGame}
                   >
                     <Tv size={13} />
                     실시간 중계 지휘
                   </button>
-                  <button id="btn-home-sim-next" className="btn btn-primary btn-sm" onClick={simNextUserGame}>
+                  <button
+                    id="btn-home-sim-next"
+                    className="btn btn-primary btn-sm"
+                    style={{ justifyContent: 'center', whiteSpace: 'nowrap' }}
+                    onClick={simNextUserGame}
+                  >
                     <Play size={13} />
                     다음 경기 시뮬
                   </button>
-                  <button className="btn btn-sm" onClick={() => advanceDays(7)}>
+                  <button
+                    className="btn btn-sm"
+                    style={{ justifyContent: 'center', whiteSpace: 'nowrap' }}
+                    onClick={() => advanceDays(7)}
+                  >
                     +7일 진행
                   </button>
-                  <button className="btn btn-sm" onClick={() => setActiveTab('tactics')}>
+                  <button
+                    className="btn btn-sm"
+                    style={{ justifyContent: 'center', whiteSpace: 'nowrap' }}
+                    onClick={() => setActiveTab('tactics')}
+                  >
                     <Sliders size={13} />
                     전술 점검
                   </button>

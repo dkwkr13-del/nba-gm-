@@ -1,11 +1,20 @@
+import { useMemo } from 'react';
 import { DollarSign, ShieldAlert } from 'lucide-react';
+import { computeTeamCapSheet, createEmptyExceptionUsage } from '../engine/freeAgencyEngine';
 import { useGameStore } from '../store/gameStore';
 import { formatMillions, formatMoney, getCapTier } from '../utils/format';
 
 export function FinanceTab() {
-  const { teams, userTeamId, cba } = useGameStore();
+  const { teams, userTeamId, cba, freeAgents, freeAgency } = useGameStore();
   const team = teams.find((t) => t.id === userTeamId);
-  if (!team) return null;
+
+  const capSheet = useMemo(() => {
+    if (!team) return null;
+    const usage = freeAgency?.teamExceptions[team.id] ?? createEmptyExceptionUsage();
+    return computeTeamCapSheet(team, freeAgents, cba, usage);
+  }, [team, freeAgents, cba, freeAgency]);
+
+  if (!team || !capSheet) return null;
 
   const cap = getCapTier(team.payroll, cba);
   const maxScale = 250_000_000;
@@ -22,38 +31,61 @@ export function FinanceTab() {
             ? '#38bdf8'
             : '#22c55e';
 
-  const belowCap = team.payroll < cba.salaryCap;
   const overSecondApron = team.payroll >= cba.secondApron;
-  const overFirstApron = team.payroll >= cba.firstApron;
+
+  const capMarkers: {
+    key: string;
+    title: string;
+    amount: string;
+    val: number;
+    pos: 'top' | 'bottom';
+    color: string;
+  }[] = [
+    { key: 'floor', title: 'Floor', amount: formatMillions(cba.salaryFloor), val: cba.salaryFloor, pos: 'bottom', color: '#94a3b8' },
+    { key: 'cap', title: 'Cap', amount: formatMillions(cba.salaryCap), val: cba.salaryCap, pos: 'top', color: '#38bdf8' },
+    { key: 'tax', title: 'Tax', amount: formatMillions(cba.luxuryTax), val: cba.luxuryTax, pos: 'bottom', color: '#fdb927' },
+    { key: 'ap1', title: '1st AP', amount: formatMillions(cba.firstApron), val: cba.firstApron, pos: 'top', color: '#fb923c' },
+    { key: 'ap2', title: '2nd AP', amount: formatMillions(cba.secondApron), val: cba.secondApron, pos: 'bottom', color: '#fb7185' },
+  ];
 
   const exceptions = [
     {
       name: 'Non-Taxpayer MLE',
-      amount: cba.nonTaxMle,
+      amount: capSheet.nonTaxMleRemaining,
+      fullAmount: cba.nonTaxMle,
       years: '최대 4년',
-      available: !belowCap && !overFirstApron && team.hardCap !== '1st',
-      note: '사용 시 1st Apron($209.0M) 하드캡 발동',
+      available: capSheet.canUseNonTaxMle,
+      note:
+        team.hardCap === '1st'
+          ? '1st Apron($209.0M) 하드캡 한도 내 잔여분 사용 가능'
+          : '1st Apron($209.0M) 미만 팀 · 사용 시 1st Apron 하드캡 발동',
     },
     {
       name: 'Taxpayer MLE (TLE)',
-      amount: cba.taxMle,
+      amount: capSheet.taxMleRemaining,
+      fullAmount: cba.taxMle,
       years: '최대 2년',
-      available: !belowCap && !overSecondApron,
-      note: '럭셔리 택스 초과 ~ 2nd Apron 미만 팀 전용',
+      available: capSheet.canUseTaxMle,
+      note:
+        team.hardCap === '1st'
+          ? '1st Apron 하드캡 구단은 Taxpayer MLE 사용 불가'
+          : '2nd Apron($221.7M) 미만 · 사용 시 2nd Apron 하드캡 발동',
     },
     {
       name: 'Room Exception',
-      amount: cba.roomMle,
-      years: '최대 3년',
-      available: belowCap,
-      note: '캡 스페이스 보유 팀 전용 (MLE 대체)',
+      amount: capSheet.roomMleRemaining,
+      fullAmount: cba.roomMle,
+      years: '최대 2년',
+      available: capSheet.canUseRoomMle,
+      note: '캡 스페이스 보유 구단 전용 (타 MLE와 중복 사용 불가)',
     },
     {
       name: 'Bi-Annual Exception (BAE)',
       amount: cba.bae,
+      fullAmount: cba.bae,
       years: '최대 2년',
-      available: !belowCap && !overFirstApron,
-      note: '격년 사용 가능, 1st Apron 하드캡 발동',
+      available: capSheet.canUseBae,
+      note: '격년 사용 가능 · 사용 시 1st Apron($209.0M) 하드캡 발동',
     },
   ];
 
@@ -91,7 +123,7 @@ export function FinanceTab() {
       </div>
 
       <div className="panel">
-        <div className="panel-header">
+        <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
           <h2 className="panel-title">
             <DollarSign size={17} color="#fdb927" />
             2026-27 CBA 샐러리캡 임계점 시각화
@@ -107,15 +139,18 @@ export function FinanceTab() {
                 className="cap-gauge-fill"
                 style={{ width: pct(team.payroll), background: gaugeColor }}
               />
-              {[
-                { label: 'Floor\n$148.5M', val: cba.salaryFloor },
-                { label: 'Cap\n$165.0M', val: cba.salaryCap },
-                { label: 'Tax\n$200.4M', val: cba.luxuryTax },
-                { label: '1st AP\n$209.0M', val: cba.firstApron },
-                { label: '2nd AP\n$221.7M', val: cba.secondApron },
-              ].map((m) => (
-                <div key={m.label} className="cap-marker" style={{ left: pct(m.val) }}>
-                  <div className="cap-marker-label">{m.label}</div>
+              {capMarkers.map((m) => (
+                <div
+                  key={m.key}
+                  className={`cap-marker cap-marker-${m.pos}`}
+                  style={{ left: pct(m.val), background: m.color }}
+                >
+                  <div className={`cap-marker-label cap-marker-label-${m.pos}`}>
+                    <span className="cap-marker-title" style={{ color: m.color }}>
+                      {m.title}
+                    </span>
+                    <span className="cap-marker-amt font-mono">{m.amount}</span>
+                  </div>
                 </div>
               ))}
             </div>
@@ -124,7 +159,7 @@ export function FinanceTab() {
           {overSecondApron && (
             <div
               style={{
-                marginTop: 18,
+                marginTop: 14,
                 padding: 12,
                 borderRadius: 'var(--radius-sm)',
                 background: 'rgba(232, 23, 75, 0.12)',
@@ -148,13 +183,16 @@ export function FinanceTab() {
       <div className="panel">
         <div className="panel-header">
           <h2 className="panel-title">2026-27 캡 예외조항 현황 (CBA §83)</h2>
+          <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+            FA 시장 엔진(Cap Sheet)과 실시간 동기화됨
+          </span>
         </div>
         <div className="table-wrap">
           <table className="data-table">
             <thead>
               <tr>
                 <th>예외조항</th>
-                <th>2026-27 금액</th>
+                <th>가용 금액 (26-27)</th>
                 <th>최대 기간</th>
                 <th>가용 여부</th>
                 <th>비고</th>
@@ -166,7 +204,14 @@ export function FinanceTab() {
                   <td>
                     <strong>{ex.name}</strong>
                   </td>
-                  <td className="font-mono">{formatMoney(ex.amount)}</td>
+                  <td className="font-mono">
+                    {formatMoney(ex.amount)}
+                    {ex.amount < ex.fullAmount && (
+                      <span style={{ fontSize: 10.5, color: 'var(--text-muted)', marginLeft: 6 }}>
+                        (한도 {formatMillions(ex.fullAmount)})
+                      </span>
+                    )}
+                  </td>
                   <td>{ex.years}</td>
                   <td>
                     <span className={`badge ${ex.available ? 'badge-green' : 'badge-muted'}`}>

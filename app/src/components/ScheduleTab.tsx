@@ -170,11 +170,21 @@ export function ScheduleTab() {
         key={m.id}
         className={`cup-match-card ${isFinal ? 'cup-match-final' : ''} ${involvesUser ? 'cup-match-user' : ''}`}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-          <span style={{ fontSize: 11, fontWeight: 700, color: isFinal ? '#fdb927' : 'var(--accent-sky)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+          <span
+            style={{
+              fontSize: 11,
+              fontWeight: 700,
+              color: isFinal ? '#fdb927' : 'var(--accent-sky)',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+            title={m.label}
+          >
             {m.label}
           </span>
-          <span className="font-mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+          <span className="font-mono" style={{ fontSize: 10.5, color: 'var(--text-muted)', whiteSpace: 'nowrap', flexShrink: 0 }}>
             {m.date.slice(5)}
           </span>
         </div>
@@ -566,7 +576,7 @@ export function ScheduleTab() {
                         const isB2B = !g.isPreseason && userB2BDates.has(g.date);
                         return (
                           <tr key={g.id}>
-                            <td className="font-mono" style={{ fontSize: 12 }}>
+                            <td className="font-mono" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
                               {g.date}
                             </td>
                             <td>

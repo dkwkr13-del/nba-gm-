@@ -130,11 +130,17 @@ export function TeamSelect({ onOpenLoadModal }: TeamSelectProps) {
                     ))}
                   </div>
 
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    <span className={`badge badge-${cap.tone}`}>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'nowrap', alignItems: 'center', minWidth: 0 }}>
+                    <span className={`badge badge-${cap.tone}`} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
                       {formatMillionsShort(team.payroll)} · {cap.label}
                     </span>
-                    <span className="badge badge-muted">{team.gm.direction}</span>
+                    <span
+                      className="badge badge-muted"
+                      style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}
+                      title={team.gm.direction}
+                    >
+                      {team.gm.direction}
+                    </span>
                   </div>
 
                   <div className="team-card-meta">

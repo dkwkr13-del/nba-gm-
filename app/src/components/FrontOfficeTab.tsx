@@ -159,13 +159,13 @@ export function FrontOfficeTab() {
           style={{ cursor: 'pointer', borderColor: subTab === 'owner' ? '#38bdf8' : undefined }}
           onClick={() => setSubTab('owner')}
         >
-          <div className="kpi-label">{season} 시즌 미션 달성률</div>
+          <div className="kpi-label">{season} 시즌 구단주 미션</div>
           <div className="kpi-value font-mono" style={{ color: achievedGoals >= 3 ? '#4ade80' : '#fdb927' }}>
             {achievedGoals} / {activeFo.goals.length}
-            <span style={{ fontSize: 13, color: 'var(--text-secondary)', marginLeft: 6 }}>({avgProgress}%)</span>
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)', marginLeft: 6 }}>달성</span>
           </div>
           <div className="kpi-sub">
-            감독 핫시트 {team.coach.hotSeat}/100 ({team.coach.name})
+            평균 진행률 {avgProgress}% · 감독 핫시트 {team.coach.hotSeat}/100 ({team.coach.name})
           </div>
         </div>
 
@@ -359,13 +359,14 @@ export function FrontOfficeTab() {
 
             {/* Staff Synergy Breakdown Card */}
             <div className="panel">
-              <div className="panel-header">
-                <h2 className="panel-title">
-                  <Sparkles size={16} color="#38bdf8" />
-                  구단 코칭 · 메디컬 · 육성 시너지 (엔진 실시간 반영)
+              <div className="panel-header" style={{ gap: 8, flexWrap: 'nowrap' }}>
+                <h2 className="panel-title" style={{ minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  <Sparkles size={16} color="#38bdf8" style={{ flexShrink: 0 }} />
+                  코칭 · 메디컬 · 육성 시너지 (실시간 반영)
                 </h2>
                 <button
                   className="btn btn-sm"
+                  style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
                   onClick={() => {
                     setMarketFilter('all');
                     setSubTab('market');

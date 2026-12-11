@@ -261,7 +261,10 @@ export function AllStarTab() {
             {activeAllStar.hostCity.split(' (')[0]}
           </div>
           <div className="kpi-sub">
-            {activeAllStar.hostCity} · {activeAllStar.eventStartDate.slice(5)} ~ {activeAllStar.eventEndDate.slice(5)}
+            {activeAllStar.hostCity} ·{' '}
+            <span className="font-mono" style={{ whiteSpace: 'nowrap' }}>
+              {activeAllStar.eventStartDate.slice(5)} ~ {activeAllStar.eventEndDate.slice(5)}
+            </span>
           </div>
         </div>
 

@@ -376,7 +376,7 @@ def parse_draft_2027():
         # Preserve Roman numerals / Jr.
         name = re.sub(r"\bIii\b", "III", name)
         name = re.sub(r"\bIi\b", "II", name)
-        name = re.sub(r"\bJr\b", "Jr.", name)
+        name = re.sub(r"\bJr\.?(?!\w)", "Jr.", name)
         pos = m.group(3).strip()
         meas = m.group(4).strip()
 
@@ -406,6 +406,8 @@ def parse_draft_2027():
             "ratings": make_ratings(name, pos, ovr, age),
         })
     prospects.sort(key=lambda x: x["rank"])
+    for idx, p in enumerate(prospects, start=1):
+        p["rank"] = idx
     return prospects
 
 def main():

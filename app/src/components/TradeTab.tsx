@@ -624,8 +624,26 @@ export function TradeTab() {
                 }}
               >
                 {aiEval.evaluations.map((ev) => {
-                  const pct = Math.round(ev.ratio * 100);
+                  const hasAssets = flowLegs.length > 0;
+                  const pct = hasAssets ? Math.round(ev.ratio * 100) : 0;
                   const reqPct = Math.round(ev.threshold * 100);
+                  const badgeCls = !hasAssets
+                    ? 'badge-muted'
+                    : ev.accepted
+                      ? 'badge-green'
+                      : ev.ratio >= ev.threshold - 0.14
+                        ? 'badge-amber'
+                        : 'badge-red';
+                  const badgeLabel = !hasAssets
+                    ? '자산 선택 대기'
+                    : ev.accepted
+                      ? '승인 가능'
+                      : ev.ratio >= ev.threshold - 0.14
+                        ? '근접'
+                        : '부족';
+                  const barWidth = hasAssets
+                    ? Math.min(100, Math.round((ev.ratio / Math.max(0.1, ev.threshold)) * 88))
+                    : 0;
                   return (
                     <div
                       key={ev.teamId}
@@ -640,8 +658,8 @@ export function TradeTab() {
                         <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 600 }}>
                           {ev.teamAbbr} GM {ev.gmName} ({ev.liveStance})
                         </span>
-                        <span className={`badge ${ev.accepted ? 'badge-green' : ev.ratio >= ev.threshold - 0.14 ? 'badge-amber' : 'badge-red'}`}>
-                          {ev.accepted ? '승인 가능' : ev.ratio >= ev.threshold - 0.14 ? '근접' : '부족'}
+                        <span className={`badge ${badgeCls}`}>
+                          {badgeLabel}
                         </span>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -649,18 +667,29 @@ export function TradeTab() {
                           <div
                             className="rating-bar-fill"
                             style={{
-                              width: `${Math.min(100, Math.round((ev.ratio / Math.max(0.1, ev.threshold)) * 88))}%`,
-                              background: ev.accepted ? '#22c55e' : ev.ratio >= ev.threshold - 0.14 ? '#f59e0b' : '#e8174b',
+                              width: `${barWidth}%`,
+                              background: !hasAssets
+                                ? '#475569'
+                                : ev.accepted
+                                  ? '#22c55e'
+                                  : ev.ratio >= ev.threshold - 0.14
+                                    ? '#f59e0b'
+                                    : '#e8174b',
                             }}
                           />
                         </div>
                         <strong className="font-mono" style={{ fontSize: 12.5 }}>
-                          {pct}% <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>/ {reqPct}%</span>
+                          {hasAssets ? `${pct}%` : '—'}{' '}
+                          <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>/ {reqPct}%</span>
                         </strong>
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
                         기조: {ev.direction}
-                        {panicWindow && ev.liveStance === 'Seller' ? ' · 🔥 데드라인 패닉 할인 적용' : ''}
+                        {!hasAssets
+                          ? ' · 선수나 드래프트 픽을 선택해 제안을 구성하세요'
+                          : panicWindow && ev.liveStance === 'Seller'
+                            ? ' · 🔥 데드라인 패닉 할인 적용'
+                            : ''}
                       </div>
                     </div>
                   );
