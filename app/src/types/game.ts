@@ -57,6 +57,10 @@ export interface Player {
   lastPlayedDate?: string;
   injuryHistory?: PlayerInjuryHistoryEntry[];
   contractHistory?: ContractHistoryEntry[];
+  morale?: number; // 0..100
+  roleSatisfaction?: 'thrilled' | 'happy' | 'neutral' | 'unhappy' | 'trade_request';
+  roleExpectation?: 'franchise' | 'starter' | 'sixth_man' | 'rotation' | 'prospect';
+  lastMeetingDate?: string;
 }
 
 export type BirdRightsType = 'full_bird' | 'early_bird' | 'non_bird' | 'none';
@@ -216,6 +220,7 @@ export interface Team {
   pointsAgainst: number;
   streak: number; // +N win streak, -N loss streak
   last10: ('W' | 'L')[];
+  chemistry?: number; // 0..100 locker-room chemistry
 }
 
 export interface CBAConfig {
@@ -249,6 +254,8 @@ export interface DraftProspect {
   ratings: PlayerRatings;
 }
 
+export type NarrativeChoiceTone = 'supportive' | 'balanced' | 'firm' | 'provocative';
+
 export interface NarrativeChoice {
   id: string;
   label: string;
@@ -256,6 +263,12 @@ export interface NarrativeChoice {
   ovrDelta?: number;
   hotSeatDelta?: number;
   injuryGamesDelta?: number;
+  chemistryDelta?: number;
+  moraleDelta?: number;
+  mediaDelta?: number;
+  gmRepDelta?: number;
+  trustDelta?: number;
+  tone?: NarrativeChoiceTone;
   logText: string;
 }
 
@@ -1062,6 +1075,83 @@ export interface SaveSlotMeta {
   version: string;
 }
 
+export type MediaPostCategory = 'press' | 'locker' | 'rumor' | 'league' | 'asia' | 'momentum';
+export type MediaSentiment = 'positive' | 'neutral' | 'negative';
+
+export interface MediaPost {
+  id: string;
+  date: string;
+  outlet: string;
+  handle: string;
+  category: MediaPostCategory;
+  headline: string;
+  body: string;
+  sentiment: MediaSentiment;
+  likes: number;
+}
+
+export interface PressConferenceTopic {
+  id: string;
+  date: string;
+  category: string;
+  reporter: string;
+  outlet: string;
+  contextTag: string;
+  question: string;
+  targetPlayerId?: string;
+  choices: NarrativeChoice[];
+}
+
+export type PlayerMeetingTopicType = 'role' | 'contract' | 'chemistry' | 'mentorship' | 'slump';
+
+export interface PlayerMeetingTopic {
+  id: string;
+  playerId: string;
+  playerName: string;
+  playerPos: string;
+  playerOvr: number;
+  playerAge: number;
+  topicType: PlayerMeetingTopicType;
+  title: string;
+  playerQuote: string;
+  currentMorale: number;
+  choices: NarrativeChoice[];
+}
+
+export interface GmReputationProfile {
+  overall: number; // 0..100
+  grade: 'S' | 'A+' | 'A' | 'B+' | 'B' | 'C';
+  playerLoyalty: number; // 0..100
+  mediaSavvy: number; // 0..100
+  negotiation: number; // 0..100
+  culture: number; // 0..100
+}
+
+export interface NarrativeHistoryItem {
+  id: string;
+  date: string;
+  type: 'meeting' | 'press' | 'narrative';
+  title: string;
+  choiceLabel: string;
+  summary: string;
+}
+
+export interface LockerRoomState {
+  teamChemistry: number; // 0..100
+  chemistryTrend: number; // recent delta
+  lockerMorale: number; // 0..100 average roster morale
+  mediaSentiment: number; // 0..100
+  mediaTrend: number;
+  momentumStreak: number; // current win/loss streak psychological momentum
+  gmReputation: GmReputationProfile;
+  activePressConference: PressConferenceTopic | null;
+  pressCooldownUntil: string | null;
+  meetingsCompleted: number;
+  pressConferencesCompleted: number;
+  mediaFeed: MediaPost[];
+  resolvedHistory: NarrativeHistoryItem[];
+}
+
 export interface PersistedGameSnapshot {
   meta: SaveSlotMeta;
   state: {
@@ -1091,6 +1181,7 @@ export interface PersistedGameSnapshot {
     hallOfFame?: HallOfFameInductee[];
     frontOffice?: FrontOfficeState | null;
     allStar?: AllStarWeekendState | null;
+    lockerRoom?: LockerRoomState | null;
   };
 }
 

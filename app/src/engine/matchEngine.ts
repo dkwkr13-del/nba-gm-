@@ -1,6 +1,7 @@
 import type { GameResult, Player, PlayerBoxLine, Team } from '../types/game';
 import { computeTeamStaffSynergy } from './frontOfficeEngine';
 import { hasMinuteRestriction, shouldRestPlayerForGame } from './medicalEngine';
+import { computeChemistryMatchModifier } from './narrativeEngine';
 
 function randNormal(): number {
   let u = 0;
@@ -56,6 +57,13 @@ function computeTeamStrength(team: Team, rotation: Player[], isHome: boolean): {
     const syn = computeTeamStaffSynergy(team);
     off += syn.offBonus * 0.65;
     def += syn.defBonus * 0.65;
+  }
+
+  // Phase 8C: Locker-room chemistry efficiency modifier (§49)
+  if (team.chemistry !== undefined) {
+    const chemMod = computeChemistryMatchModifier(team);
+    off += chemMod.offDelta;
+    def += chemMod.defDelta;
   }
 
   // User tactics modifiers

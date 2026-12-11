@@ -2339,6 +2339,107 @@ button {
   color: var(--text-secondary);
 }
 
+/* Phase 8C: Locker Room Chemistry, Player Meetings & Media Hub */
+.lr-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 1120px) {
+  .lr-two-col {
+    grid-template-columns: 1fr;
+  }
+}
+.lr-rep-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 10px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+}
+.lr-quote-box {
+  padding: 12px 14px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--accent-gold);
+}
+.lr-choice-btn {
+  width: 100%;
+  text-align: left;
+  padding: 11px 13px;
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.12s ease;
+}
+.lr-choice-btn:hover {
+  border-color: var(--accent-sky);
+  background: rgba(56, 189, 248, 0.08);
+  transform: translateY(-1px);
+}
+.lr-delta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.lr-delta-pill {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+}
+.lr-delta-pill.pos {
+  background: rgba(74, 222, 128, 0.14);
+  color: #4ade80;
+  border: 1px solid rgba(74, 222, 128, 0.35);
+}
+.lr-delta-pill.neg {
+  background: rgba(232, 23, 75, 0.14);
+  color: #fb7185;
+  border: 1px solid rgba(232, 23, 75, 0.35);
+}
+.lr-player-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.lr-player-row:hover {
+  border-color: rgba(56, 189, 248, 0.5);
+}
+.lr-player-row.selected {
+  border-color: rgba(253, 185, 39, 0.65);
+  background: linear-gradient(90deg, rgba(253, 185, 39, 0.11), var(--bg-elevated));
+}
+.lr-media-card {
+  padding: 13px 15px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.lr-history-row {
+  padding: 11px 13px;
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--accent-sky);
+}
+
 
 
 

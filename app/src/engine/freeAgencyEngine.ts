@@ -532,6 +532,11 @@ export function evaluateFaOfferInterest(params: {
   if (option === 'TO') weighted -= 5;
   if (hasNtc) weighted += 7;
 
+  // Phase 8C: Locker-room chemistry culture appeal bonus/penalty (-3..+3.5)
+  if (team.chemistry !== undefined) {
+    weighted += Math.max(-3, Math.min(3.5, (team.chemistry - 70) * 0.14));
+  }
+
   // If beating top competing offer's total value decisively, boost
   if (topCompetingOffer && totalVal >= topCompetingOffer.totalValue * 1.06) {
     weighted += 6;

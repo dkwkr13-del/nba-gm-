@@ -74,7 +74,17 @@ import {
   getRecommendedLoadManagementIds,
   isBackToBackDate,
 } from '../engine/medicalEngine';
-import { maybeTriggerNarrativeEvent } from '../engine/narrativeEngine';
+import {
+  advanceLockerRoomProgress,
+  applyNarrativeChoiceToLockerRoom,
+  applyPlayerMeetingChoice,
+  applyPressConferenceChoice,
+  canHoldPlayerMeeting,
+  createInitialLockerRoomState,
+  ensureTeamLockerProfile,
+  generatePressConference,
+  maybeTriggerNarrativeEvent,
+} from '../engine/narrativeEngine';
 import {
   chooseAiDraftProspect,
   fillUnderstaffedAiRosters,
@@ -123,6 +133,7 @@ import type {
   LiveFoulStrategy,
   LiveMatchState,
   LoadManagementPlan,
+  LockerRoomState,
   MultiTeamTradeProposal,
   NarrativeChoice,
   NarrativeEvent,
@@ -132,6 +143,7 @@ import type {
   Player,
   PlayerBoxLine,
   PlayerCareerStats,
+  PlayerMeetingTopic,
   PlayerSeasonStats,
   PlayoffState,
   SaveSlotMeta,
@@ -173,6 +185,7 @@ export type ActiveTab =
   | 'inbox'
   | 'schedule'
   | 'allstar'
+  | 'locker'
   | 'standings'
   | 'roster'
   | 'trade'
@@ -217,6 +230,7 @@ interface GameStore {
   careerStats: Record<string, PlayerCareerStats>;
   hallOfFame: HallOfFameInductee[];
   frontOffice: FrontOfficeState | null;
+  lockerRoom: LockerRoomState | null;
   logs: ActivityLog[];
   activeTab: ActiveTab;
   selectedPlayerId: string | null;
@@ -338,6 +352,11 @@ interface GameStore {
   runAllStarThreePointContest: () => Promise<void>;
   runAllStarDunkContest: () => Promise<void>;
   runAllStarGame: () => Promise<void>;
+
+  // Phase 8C: Locker Room Chemistry, Player Meetings & Official GM Press Conferences
+  holdPlayerMeeting: (topic: PlayerMeetingTopic, choice: NarrativeChoice) => Promise<void>;
+  convenePressConference: () => Promise<void>;
+  answerPressConference: (choice: NarrativeChoice) => Promise<void>;
 }
 
 function buildSnapshot(state: GameStore, slotId: number, saveName?: string): PersistedGameSnapshot | null {
@@ -386,6 +405,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       careerStats: state.careerStats,
       hallOfFame: state.hallOfFame,
       frontOffice: state.frontOffice,
+      lockerRoom: state.lockerRoom,
     },
   };
 }
@@ -697,7 +717,10 @@ function runSimulationUntil(
     // Trigger contextual narrative decision into Inbox (instead of blocking popup)
     const pendingCount = state.inbox.filter((m) => m.requiresAction).length;
     if (nextPhase === '정규시즌' && pendingCount < 2 && newResults.length > 0) {
-      const evt = maybeTriggerNarrativeEvent(userTeam, targetDate);
+      const evt = maybeTriggerNarrativeEvent(userTeam, targetDate, {
+        userTradeBlockIds: state.userTradeBlockIds,
+        lockerRoom: state.lockerRoom,
+      });
       if (evt) {
         newInbox.unshift(narrativeEventToInboxMessage(evt, targetDate, userTeam));
       }
@@ -785,6 +808,7 @@ function runSimulationUntil(
   });
 
   let nextFrontOffice = state.frontOffice;
+  let nextLockerRoom = state.lockerRoom;
   if (userTeam) {
     const baseFo =
       nextFrontOffice ??
@@ -800,6 +824,24 @@ function runSimulationUntil(
       newInbox,
       newLogs,
     });
+
+    const baseLr =
+      nextLockerRoom ??
+      createInitialLockerRoomState(userTeam, state.season, targetDate);
+    const userNewResults = newResults.filter(
+      (r) => r.homeTeamId === userTeam.id || r.awayTeamId === userTeam.id
+    );
+    const lrAdvance = advanceLockerRoomProgress({
+      team: userTeam,
+      lockerRoom: baseLr,
+      newUserResults: userNewResults,
+      currentDate: targetDate,
+    });
+    const userIdx = finalTeams.findIndex((t) => t.id === userTeam.id);
+    if (userIdx >= 0) {
+      finalTeams[userIdx] = lrAdvance.team;
+    }
+    nextLockerRoom = lrAdvance.lockerRoom;
   }
 
   return {
@@ -815,6 +857,7 @@ function runSimulationUntil(
     scouting: scoutAdvance.scouting,
     currentAwards: nextAwards,
     frontOffice: nextFrontOffice,
+    lockerRoom: nextLockerRoom,
     logs: [...newLogs, ...state.logs].slice(0, 200),
     gamePhase: nextPhase,
     playoffs: nextPlayoffs,
@@ -987,6 +1030,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   careerStats: {},
   hallOfFame: [],
   frontOffice: null,
+  lockerRoom: null,
   logs: [],
   activeTab: 'home',
   selectedPlayerId: null,
@@ -1006,7 +1050,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   selectTeam: async (teamId: string) => {
-    const freshTeams = cloneInitialTeams().map((t) => ensureTeamStaff(t));
+    const freshTeams = cloneInitialTeams().map((t) => ensureTeamLockerProfile(ensureTeamStaff(t)));
     const freshFAs = cloneInitialFAs();
     const schedBundle = generateSeasonScheduleBundle(freshTeams, Date.now() % 100000, 2026);
     const freshCup = createInitialNbaCupState(initialData.meta.season, schedBundle.cupGroups, 2026);
@@ -1019,13 +1063,18 @@ export const useGameStore = create<GameStore>((set, get) => ({
       initialData.cba,
       initialData.meta.startDate
     );
+    const freshLockerRoom = createInitialLockerRoomState(
+      team,
+      initialData.meta.season,
+      initialData.meta.startDate
+    );
     const freshDraftClass = structuredClone(initialData.draft2027);
     const initInbox = createInitialOnboardingInbox(team, initialData.cba, initialData.meta.startDate, initialData.meta.season);
     const initLog: ActivityLog = {
       id: `log-init-${Date.now()}`,
       date: initialData.meta.startDate,
       type: 'system',
-      message: `[${team.name}] 단장으로 부임했습니다. 구단주(${freshFrontOffice.ownerTitle}) 시즌 미션 4개와 초기 브리핑 4통이 준비되었습니다.`,
+      message: `[${team.name}] 단장으로 부임했습니다. 구단주(${freshFrontOffice.ownerTitle}) 시즌 미션 4개, 미디어 데이 기자회견, 초기 브리핑 4통이 준비되었습니다.`,
     };
     set({
       season: initialData.meta.season,
@@ -1059,12 +1108,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
       careerStats: {},
       hallOfFame: [],
       frontOffice: freshFrontOffice,
+      lockerRoom: freshLockerRoom,
       logs: [initLog],
       activeTab: 'home',
       selectedPlayerId: null,
       profilePlayerId: null,
       activeBoxScore: null,
-      toast: { message: `${team.name} 2026-27 프리시즌 시작! 소식함을 확인하세요.`, tone: 'success' },
+      toast: { message: `${team.name} 2026-27 프리시즌 시작! 소식함과 미디어 데이를 확인하세요.`, tone: 'success' },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
@@ -1235,6 +1285,27 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const nextTeams = structuredClone(state.teams);
     applyChoiceEffectToTeam(nextTeams[idx], msg.targetPlayerId, choice);
 
+    const baseLr =
+      state.lockerRoom ??
+      createInitialLockerRoomState(nextTeams[idx], state.season, state.currentDate);
+    const lrRes = applyNarrativeChoiceToLockerRoom({
+      team: nextTeams[idx],
+      lockerRoom: baseLr,
+      title: msg.subject,
+      targetPlayerId: msg.targetPlayerId,
+      choice,
+      currentDate: state.currentDate,
+    });
+    nextTeams[idx] = lrRes.team;
+
+    let nextFo = state.frontOffice;
+    if (nextFo && lrRes.trustDelta !== 0) {
+      nextFo = {
+        ...nextFo,
+        gmTrust: Math.max(0, Math.min(100, nextFo.gmTrust + lrRes.trustDelta)),
+      };
+    }
+
     const nextInbox = state.inbox.map((m) =>
       m.id === messageId
         ? { ...m, read: true, requiresAction: false, resolvedChoiceLabel: choice.label }
@@ -1251,6 +1322,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({
       teams: nextTeams,
       inbox: nextInbox,
+      lockerRoom: lrRes.lockerRoom,
+      frontOffice: nextFo,
       logs: [log, ...state.logs].slice(0, 200),
       toast: { message: choice.logText, tone: 'success' },
     });
@@ -1965,6 +2038,27 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const nextTeams = structuredClone(state.teams);
     applyChoiceEffectToTeam(nextTeams[idx], state.activeEvent.targetPlayerId, choice);
 
+    const baseLr =
+      state.lockerRoom ??
+      createInitialLockerRoomState(nextTeams[idx], state.season, state.currentDate);
+    const lrRes = applyNarrativeChoiceToLockerRoom({
+      team: nextTeams[idx],
+      lockerRoom: baseLr,
+      title: state.activeEvent.title,
+      targetPlayerId: state.activeEvent.targetPlayerId,
+      choice,
+      currentDate: state.currentDate,
+    });
+    nextTeams[idx] = lrRes.team;
+
+    let nextFo = state.frontOffice;
+    if (nextFo && lrRes.trustDelta !== 0) {
+      nextFo = {
+        ...nextFo,
+        gmTrust: Math.max(0, Math.min(100, nextFo.gmTrust + lrRes.trustDelta)),
+      };
+    }
+
     const log: ActivityLog = {
       id: `log-evt-${Date.now()}`,
       date: state.currentDate,
@@ -1974,9 +2068,156 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     set({
       teams: nextTeams,
+      lockerRoom: lrRes.lockerRoom,
+      frontOffice: nextFo,
       activeEvent: null,
-      logs: [log, ...state.logs],
+      logs: [log, ...state.logs].slice(0, 200),
       toast: { message: choice.logText, tone: 'info' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  holdPlayerMeeting: async (topic, choice) => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const idx = state.teams.findIndex((t) => t.id === state.userTeamId);
+    if (idx < 0) return;
+    const userTeam = state.teams[idx];
+    const targetPlayer = userTeam.players.find((p) => p.id === topic.playerId);
+    if (!targetPlayer) return;
+
+    const cd = canHoldPlayerMeeting(targetPlayer, state.currentDate);
+    if (!cd.allowed) {
+      set({
+        toast: {
+          message: `${targetPlayer.name} 선수와는 ${cd.cooldownRemainingDays}일 후 다시 1:1 면담이 가능합니다.`,
+          tone: 'error',
+        },
+      });
+      return;
+    }
+
+    const baseLr =
+      state.lockerRoom ??
+      createInitialLockerRoomState(userTeam, state.season, state.currentDate);
+    const res = applyPlayerMeetingChoice({
+      team: userTeam,
+      lockerRoom: baseLr,
+      topic,
+      choice,
+      currentDate: state.currentDate,
+    });
+
+    const nextTeams = [...state.teams];
+    res.team.teamOvr = computeTeamOvr(res.team.players);
+    nextTeams[idx] = res.team;
+
+    let nextFo = state.frontOffice;
+    if (nextFo && res.trustDelta !== 0) {
+      nextFo = {
+        ...nextFo,
+        gmTrust: Math.max(0, Math.min(100, nextFo.gmTrust + res.trustDelta)),
+      };
+    }
+
+    const log: ActivityLog = {
+      id: `log-meet-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: choice.logText,
+    };
+
+    set({
+      teams: nextTeams,
+      lockerRoom: res.lockerRoom,
+      frontOffice: nextFo,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: { message: choice.logText, tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  convenePressConference: async () => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const team = state.teams.find((t) => t.id === state.userTeamId);
+    if (!team) return;
+
+    const baseLr =
+      state.lockerRoom ??
+      createInitialLockerRoomState(team, state.season, state.currentDate);
+    if (baseLr.activePressConference) {
+      set({ toast: { message: '이미 진행 대기 중인 공식 기자회견이 있습니다.', tone: 'info' } });
+      return;
+    }
+    if (baseLr.pressCooldownUntil && state.currentDate < baseLr.pressCooldownUntil) {
+      set({
+        toast: {
+          message: `다음 공식 기자회견은 ${baseLr.pressCooldownUntil}부터 소집할 수 있습니다.`,
+          tone: 'error',
+        },
+      });
+      return;
+    }
+
+    const reason =
+      team.streak <= -3
+        ? 'lose_streak'
+        : team.streak >= 3
+          ? 'win_streak'
+          : 'manual';
+    const nextTopic = generatePressConference(team, state.currentDate, reason);
+    set({
+      lockerRoom: { ...baseLr, activePressConference: nextTopic },
+      toast: { message: `🎙️ ${nextTopic.outlet} 공식 기자회견이 소집되었습니다.`, tone: 'info' },
+    });
+  },
+
+  answerPressConference: async (choice) => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const idx = state.teams.findIndex((t) => t.id === state.userTeamId);
+    if (idx < 0) return;
+
+    const userTeam = state.teams[idx];
+    const baseLr =
+      state.lockerRoom ??
+      createInitialLockerRoomState(userTeam, state.season, state.currentDate);
+    const activePress = baseLr.activePressConference;
+    if (!activePress) return;
+
+    const res = applyPressConferenceChoice({
+      team: userTeam,
+      lockerRoom: baseLr,
+      topic: activePress,
+      choice,
+      currentDate: state.currentDate,
+    });
+
+    const nextTeams = [...state.teams];
+    nextTeams[idx] = res.team;
+
+    let nextFo = state.frontOffice;
+    if (nextFo && res.trustDelta !== 0) {
+      nextFo = {
+        ...nextFo,
+        gmTrust: Math.max(0, Math.min(100, nextFo.gmTrust + res.trustDelta)),
+      };
+    }
+
+    const log: ActivityLog = {
+      id: `log-press-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: choice.logText,
+    };
+
+    set({
+      teams: nextTeams,
+      lockerRoom: res.lockerRoom,
+      frontOffice: nextFo,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: { message: choice.logText, tone: 'success' },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
@@ -2013,6 +2254,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       scouting: sim.scouting,
       currentAwards: sim.currentAwards,
       frontOffice: sim.frontOffice,
+      lockerRoom: sim.lockerRoom,
       logs: sim.logs,
       activeTab: 'allstar',
       toast: {
@@ -2148,6 +2390,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       scouting: sim.scouting,
       currentAwards: sim.currentAwards,
       frontOffice: sim.frontOffice,
+      lockerRoom: sim.lockerRoom,
       logs: sim.logs,
       toast: {
         message:
@@ -2196,6 +2439,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       scouting: sim.scouting,
       currentAwards: sim.currentAwards,
       frontOffice: sim.frontOffice,
+      lockerRoom: sim.lockerRoom,
       logs: sim.logs,
       activeBoxScore: sim.latestUserGame,
       toast: {
@@ -2240,6 +2484,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         scouting: preSim.scouting,
         currentAwards: preSim.currentAwards,
         frontOffice: preSim.frontOffice,
+        lockerRoom: preSim.lockerRoom,
         logs: preSim.logs,
       });
       workingState = get();
@@ -2433,6 +2678,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         scouting: sim.scouting,
         currentAwards: sim.currentAwards,
         frontOffice: sim.frontOffice,
+      lockerRoom: sim.lockerRoom,
         logs: sim.logs,
         liveMatch: null,
         activeBoxScore: result,
@@ -2512,6 +2758,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       scouting: sim.scouting,
       currentAwards: sim.currentAwards,
       frontOffice: sim.frontOffice,
+      lockerRoom: sim.lockerRoom,
       logs: sim.logs,
       activeTab: 'standings',
       toast: {
@@ -3686,13 +3933,18 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const nextFrontOfficeCamp = nextUserTeam
       ? createInitialFrontOfficeState(nextUserTeam, filled.teams, state.cba, startDate, state.frontOffice)
       : state.frontOffice;
+    const campTeams = filled.teams.map((t) => ensureTeamLockerProfile(t));
+    const campUserTeam = campTeams.find((t) => t.id === state.userTeamId);
+    const nextLockerRoomCamp = campUserTeam
+      ? createInitialLockerRoomState(campUserTeam, nextSeasonLabel, startDate, state.lockerRoom)
+      : state.lockerRoom;
 
     set({
       season: nextSeasonLabel,
       seasonStartYear: nextStartYear,
       currentDate: startDate,
       gamePhase: '트레이닝 캠프',
-      teams: filled.teams,
+      teams: campTeams,
       freeAgents: filled.freeAgents,
       schedule: schedBundle.schedule,
       nbaCup: nextCup,
@@ -3710,6 +3962,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       scouting: createInitialScoutingState(nextDraftClass, nextStartYear + 1),
       currentAwards: null,
       frontOffice: nextFrontOfficeCamp,
+      lockerRoom: nextLockerRoomCamp,
       inbox: [...newSeasonInbox, ...state.inbox].slice(0, 80),
       selectedMessageId: newSeasonInbox[0]?.id ?? null,
       prepReviewed: false,
@@ -3780,6 +4033,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const nextFrontOfficeNew = nextUserTeam
       ? createInitialFrontOfficeState(nextUserTeam, filled.teams, rolled.cba, startDate, state.frontOffice)
       : state.frontOffice;
+    const rolloverTeams = filled.teams.map((t) => ensureTeamLockerProfile(t));
+    const rolloverUserTeam = rolloverTeams.find((t) => t.id === state.userTeamId);
+    const nextLockerRoomNew = rolloverUserTeam
+      ? createInitialLockerRoomState(rolloverUserTeam, nextSeasonLabel, startDate, state.lockerRoom)
+      : state.lockerRoom;
 
     set({
       season: nextSeasonLabel,
@@ -3787,7 +4045,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       currentDate: startDate,
       gamePhase: '트레이닝 캠프',
       cba: rolled.cba,
-      teams: filled.teams,
+      teams: rolloverTeams,
       freeAgents: filled.freeAgents,
       schedule: schedBundle.schedule,
       nbaCup: nextCup,
@@ -3807,6 +4065,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       careerStats: hofRes.careerStats,
       hallOfFame: nextHallOfFame,
       frontOffice: nextFrontOfficeNew,
+      lockerRoom: nextLockerRoomNew,
       inbox: [...newSeasonInbox, ...state.inbox].slice(0, 80),
       selectedMessageId: newSeasonInbox[0]?.id ?? null,
       prepReviewed: false,
@@ -3866,12 +4125,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
         : generateSeasonSchedule(teams, yr * 100 + 7, yr);
       const restoredCup =
         snap.state.nbaCup ?? reconstructNbaCupFromSchedule(snap.state.season, teams, restoredSchedule, yr);
-      const staffTeams = teams.map((t) => ensureTeamStaff(t));
+      const staffTeams = teams.map((t) => ensureTeamLockerProfile(ensureTeamStaff(t)));
       const restoredUserTeam = staffTeams.find((t) => t.id === snap.state.userTeamId);
       const restoredFrontOffice =
         snap.state.frontOffice ??
         (restoredUserTeam
           ? createInitialFrontOfficeState(restoredUserTeam, staffTeams, get().cba, snap.state.currentDate)
+          : null);
+      const restoredLockerRoom =
+        snap.state.lockerRoom ??
+        (restoredUserTeam
+          ? createInitialLockerRoomState(restoredUserTeam, snap.state.season, snap.state.currentDate)
           : null);
 
       set({
@@ -3921,6 +4185,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         careerStats: snap.state.careerStats ?? {},
         hallOfFame: snap.state.hallOfFame ?? [],
         frontOffice: restoredFrontOffice,
+        lockerRoom: restoredLockerRoom,
         activeTab: 'home',
         selectedPlayerId: null,
         profilePlayerId: null,
