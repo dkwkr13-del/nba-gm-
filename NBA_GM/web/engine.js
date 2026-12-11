@@ -303,12 +303,15 @@ function offseasonRest() {
         if (p.ext && p.years <= 0) { p.sal = p.ext.sal; p.years = p.ext.years; p.ext = null; p.sched = null; }
         else if (sch && p.years > 0 && p.sched.length > 1) { p.sched.shift(); p.sal = p.sched[0]; }   // 실제 계약: 확정 연봉표 그대로 (명목 $)
         else { p.sched = null; if (p.years > 0 && !p.rookie) p.sal *= 1.05; } }
-      if (rnd() < retireProb(p, R)) { R.splice(R.indexOf(p), 1); G.retired.push(p.name + '(' + p.age + ')'); if (G.retired.length > 40) G.retired.shift(); }
+      if (rnd() < retireProb(p, R)) { R.splice(R.indexOf(p), 1); G.retired.push(`${p.name} (${p.age}세, ${typeof ABBR !== 'undefined' ? ABBR[+t] : t})`); if (G.retired.length > 40) G.retired.shift();
+        if (+t === G.user && typeof addMsg === 'function') addMsg({ from: '구단 프런트', title: `은퇴 발표: ${p.name}`, body: `${p.name}(${p.age}세)이(가) 현역 은퇴를 발표했습니다. 로스터 자리가 하나 비었습니다.` });
+        if (+t === G.user || (p.lastPpg || 0) >= 10 || (p.real && p.age >= 35)) say(`[은퇴] ${p.name}(${p.age}세)이(가) 은퇴를 발표했습니다${+t === G.user ? ' — 우리 구단 선수' : ''}`, +t === G.user ? 'hot' : 'news'); }
     } }
   for (const p of G.fa.slice()) { grow(p); if (p.ovr < 60 || (p.age >= 30 && p.ovr < 66) || rnd() < retireProb(p, null)) G.fa.splice(G.fa.indexOf(p), 1); }   /* FA: 일자리 없는 노장·은퇴 확률(아래) */
   if (G.user != null && G.teams[G.user]) for (const p of G.teams[G.user]) {   /* §55: 우리 선수 은퇴는 1시즌 전에 말로 예고(확률·수치 비노출) */
     if (p.age < 34 || p.retHint === Y) continue; const nx = retireProb(Object.assign({}, p, { age: p.age + 1 }), G.teams[G.user]);
-    if (nx >= .4) { p.retHint = Y; if (typeof say === 'function') say(`${p.name}: 주변에 "다음 시즌이 마지막이 될 수도 있다"는 이야기를 하고 있습니다 — 다음 오프시즌 은퇴 가능성`, 'hot'); }
+    if (nx >= .4) { p.retHint = Y; const tx = `${p.name}: 주변에 "다음 시즌이 마지막이 될 수도 있다"는 이야기를 하고 있습니다 — 다음 오프시즌 은퇴 가능성`; say(tx, 'hot');
+      if (typeof addMsg === 'function') addMsg({ from: '코치진', title: `은퇴 고민: ${p.name}`, body: `${tx}.\n\n확정된 것은 아닙니다. 출전 시간·역할·나이·몸 상태가 결정에 영향을 줍니다(룰 §55). 계약·로스터 계획에 참고하세요.` }); }
   }
   if (typeof twOffseasonGrow === 'function') twOffseasonGrow();
   if (typeof dr2AI === 'function') dr2AI();   // 2라운드 지명자 진로(정식·투웨이) — 투웨이 만료 정리 뒤, AI FA 영입 전   // 정규·FA 성장 뒤에 (방출·전환된 투웨이가 두 번 성장하지 않도록)
