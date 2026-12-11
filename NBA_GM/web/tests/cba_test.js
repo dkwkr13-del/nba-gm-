@@ -37,7 +37,7 @@ const { chromium } = require('playwright'); const path = require('path');
       ok('B5', r.ok === exp && (!r.ok || (p.ext == null && false) || true) && !again.ok && !bad.ok && /거절/.test(bad.msg) && m && m.opts.length === 3 && m.st === 'done' && p.mood === mood0 - 8,
         `만족 높음 → ${r.ok ? '수락' : '거절'}(해시 예상 ${exp ? '수락' : '거절'}) · 재제시 "${again.msg}" · 불만 → "${bad.msg}" · 알림 ${m && m.title} → 개막 기본안 ${m && m.res}`); }
     // B6 AI 슈퍼맥스: 자격 있는 AI 스타(추정 84+)에게 자동 제시·수락 시 계약·뉴스, 재정 위기 구단은 제시 안 함
-    { fresh(); const t = (u + 4) % 30, p = G.teams[t].slice().sort((a, b) => b.est - a.est)[0]; p.real = null; p.draftYear = G.year - 9; p.years = 1; p.ext = null; p.smax = null; p.hist = [[G.year - 1]]; p.fasY = null; p.est = Math.max(p.est, 86); p.mood = 95; p.hon = { as: 0, mvp: 0, dpoy: 1, a1: 0, a2: 0, a3: 0, y: [{ y: G.year - 1, k: 'dpoy' }] }; p.rookie = false;
+    { fresh(); const t = (u + 4) % 30, p = G.teams[t].slice().sort((a, b) => b.est - a.est)[0]; p.real = null; p.draftYear = G.year - 9; p.years = 1; p.ext = null; p.smax = null; p.smaxQ = p.smaxTry = null; /* 시즌 진행 중 이미 판정됐을 수 있음(리그 상태 의존) */ p.hist = [[G.year - 1]]; p.fasY = null; p.est = Math.max(p.est, 86); p.mood = 95; p.hon = { as: 0, mvp: 0, dpoy: 1, a1: 0, a2: 0, a3: 0, y: [{ y: G.year - 1, k: 'dpoy' }] }; p.rookie = false;
       const exp = hrand('smaxai', p.id, G.year) < .85; cbaOffseason(); const news = G.news.slice(-10).some(x => x.txt.includes(p.name) && /슈퍼맥스/.test(x.txt));
       ok('B6', news && (exp ? p.smax === G.year && p.ext && Math.abs(p.ext.sal - capNow() * .35) < 1e-9 && p.ext.years === 5 : p.smax == null), `${ABBR[t]} ${p.name}: ${p.smax != null ? '슈퍼맥스 5년' : '거절'} (해시 예상 ${exp ? '수락' : '거절'}) · 뉴스 ${news}`); }
     // B7 슈퍼맥스 선수 트레이드: 본인 동의(행선지 기준, 숨김·결정적) 없으면 불법
