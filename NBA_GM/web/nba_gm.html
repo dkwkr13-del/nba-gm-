@@ -371,7 +371,7 @@ const rkTs = p => { const e = rkExp(p); return e === 0 ? .03 : e === 1 ? .006 : 
 
 function talentAdj() {   // 장기 밸런스: 리그 상위 재능 수가 문서 목표(sim/REPORT.md 84+ 25~40·91+ 3~8)에서 멀어지면 다음 클래스 강도를 소폭 보정(±3). 난수 미사용, 세계 생성 규칙(AI·화면 비공개)
   if (!G || !G.teams || !G.teams[0]) return 0; let n84 = 0, n91 = 0, pipe = 0;
-  for (const t in G.teams) for (const p of G.teams[t]) { if (p.ovr >= 84) n84++; if (p.ovr >= 91) n91++; else if (p.age <= 24 && p.peak >= 86) pipe++; }   /* 성장 중인 고잠재 유망주도 곧 올라올 재능으로 센다(입단 OVR 압축 뒤 84+ 도달이 늦어져 가중 .5→.8, 목표 33→35: 시드 11·22·33 20시즌 비교로 문서 목표 25~40 이탈 시즌 13→10/48)(보정 지연에 따른 과보정 방지) */
+  for (const t in G.teams) for (const p of G.teams[t]) { if (p.ovr >= 84) n84++; if (p.ovr >= 91) n91++; else if (p.age <= 24 && p.peak >= 86) pipe++; }   /* 성장 중인 고잠재 유망주도 곧 올라올 재능으로 센다(입단 OVR 압축 뒤 84+ 도달이 늦어져 가중 .5→.8, 목표 33→35: 시드 11·22·33 20시즌 비교로 문서 목표 25~40 이탈 시즌 13→10/48)(보정 지연에 따른 과보정 방지). 2026-12-11 성장 곡선 문서 대조(정점 유지 26~29·개발기 앞당김)로 스타가 늘어 목표 35→32: 시드 11·22·33 20시즌 84+ 평균 38.4→35.0(이전 빌드 33.3) */
   return clamp((32 - n84 - pipe * .8) * .08 + (5.5 - n91 - pipe * .15) * .2, -2.5, 2.5);
 }
 function makeClass(year) {
