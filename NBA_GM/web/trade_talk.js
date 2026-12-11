@@ -60,6 +60,7 @@ function tradeLegal(uT, give, aT, get, gp = [], tp = []) {
   const cap = capNow(), ap2 = P.AP2 * price(G.year), pu = payrollAfter(uT, gv, gt), pa = payrollAfter(aT, gt, gv), inU = gt.reduce((a, p) => a + tradeSal(p), 0), outU = gv.reduce((a, p) => a + tradeSal(p), 0);
   { const nO = L => L.filter(p => tradeSal(p) > 0).length, mx = L => L.reduce((a, p) => Math.max(a, tradeSal(p)), 0), mU = tradeMatchErr(uT, inU, outU, nO(gv), pu, mx(gv)), mA = tradeMatchErr(aT, outU, inU, nO(gt), pa, mx(gt));   /* 룰_트레이드FA §5 매칭 밴드(거래 뒤 연봉 기준·에이프런별·하드캡) */
     if (mU) return { ok: false, msg: `급여 매칭 위반${uT === me() ? '(우리 팀)' : ''}: ${mU}` }; if (mA) return { ok: false, msg: `급여 매칭 위반: ${mA}` }; }
+  { const fz = kg.concat(kt).find(k => typeof frzOf === 'function' && frzOf(k)); if (fz) return { ok: false, msg: `${pickName(fz)}은(는) 2차 에이프런 동결 픽이라 트레이드할 수 없습니다.` }; }
   if (kg.length || kt.length) { const after = G.picks.map(k => kg.includes(k) ? Object.assign({}, k, { own: aT }) : kt.includes(k) ? Object.assign({}, k, { own: uT }) : k);
     for (const t of [uT, aT]) { const b = stepienGaps(t, G.picks), a = stepienGaps(t, after).filter(y => !b.includes(y)); if (a.length) return { ok: false, msg: `스텝이언 룰 위반(${ABBR[t]}): ${a[0]}·${a[0] + 1} 두 해 연속 1라운드 지명권이 없어집니다.` }; } }
   if (typeof ownerGate === 'function' && (uT === me() || aT === me())) { const og = ownerGate(uT === me() ? pu - payroll(uT) : pa - payroll(aT)); if (!og.ok) return og; }
@@ -223,7 +224,7 @@ function cmdTrade(c, gm) {
   const t = c.tent; if (!t || c.st !== 'tentative') return { ok: false, msg: '확정할 합의가 없습니다.' };
   fixC(c); const lg = legalD(t, c.team); if (!lg.ok) { c.st = 'open'; c.tent = null; say1(c, 'sys', '확정 실패(규정): ' + lg.msg); return { ok: false, msg: lg.msg }; }
   const v = tradeView(c, t); if (!v.ok && !c.flags.final) { c.st = 'open'; c.tent = null; say1(c, 'them', '죄송합니다. 그사이 내부 사정이 바뀌어서 이 조건으로는 진행할 수 없게 됐습니다.'); remember(gm.id, 'trade_renege', '합의 직전 조건을 번복함'); return { ok: false, msg: '상대가 재검토 후 번복' }; }
-  const uT = me(), aT = c.team; hcAfterTrade(uT, lg.inU, lg.outU, lg.pu); hcAfterTrade(aT, lg.outU, lg.inU, lg.pa);
+  const uT = me(), aT = c.team; hcAfterTrade(uT, lg.inU, lg.outU, lg.pu, lg.gv); hcAfterTrade(aT, lg.outU, lg.inU, lg.pa, lg.gt);
   for (const p of lg.gv) { const r = isRight(p); moveAsset(p, uT, aT); if (!r) remember('PL' + p.id, 'traded', `${teamName(aT)}로 트레이드됨`); }
   for (const p of lg.gt) moveAsset(p, aT, uT);
   const gS = sideStr(t, 'give'), tS = sideStr(t, 'get');

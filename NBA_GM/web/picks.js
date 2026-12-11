@@ -28,14 +28,32 @@ function pickName(k, short) {
   if (typeof k === 'string') k = pickById(k); if (!k) return '(소멸된 지명권)';
   if (k.cur) return short ? `올해 ${k.slot + 1}번(${k.rd}R${k.orig !== k.own ? ' ' + ABBR[k.orig] : ''})` : `${k.y} 드래프트 ${k.rd}R ${k.slot % 30 + 1}순위 · 전체 ${k.slot + 1}번 (${ABBR[k.orig]}${k.orig === k.own ? ' 자체' : ' 픽'}) · 진행 중`;
   const pr = k.prot ? ` Top-${k.prot} 보호` : '', sw = (G.pickSwaps || []).some(s => s.y === k.y && k.rd === 1 && (s.holder === k.orig || s.granters.includes(k.orig))) ? ' · 스왑 걸림' : '';
-  return `${k.y} ${k.rd}R${k.orig !== k.own || !short ? ` (${ABBR[k.orig]}${k.orig === k.own ? ' 자체' : ''})` : ''}${pr}${short ? '' : sw}${k.certain ? '' : ' (추정)'}`;
+  return `${k.y} ${k.rd}R${k.orig !== k.own || !short ? ` (${ABBR[k.orig]}${k.orig === k.own ? ' 자체' : ''})` : ''}${pr}${short ? '' : sw}${frzOf(k) ? ' · 동결' : ''}${k.certain ? '' : ' (추정)'}`;
 }
 // 스텝이언 룰: 미래 1라운드를 연속 2년 비울 수 없다 (거래로 새로 생기는 위반만 막음)
 function stepienGaps(t, picks) { const D = draftYearNow(), gaps = []; for (let y = D + 1; y < D + PICK_YEARS - 1; y++) { const has = yy => picks.some(k => k.own === t && k.rd === 1 && k.y === yy); if (!has(y) && !has(y + 1)) gaps.push(y); } return gaps; }
 
+// ── 동결 픽 (룰_CBA재정 §4 [동결 픽], 2023 CBA) ──
+// 정규시즌 종료 시점 페이롤이 2차 에이프런 초과 → 7년 뒤(그 시즌이 끝나는 해 + 7) 자체 1라운드 픽 동결(트레이드 불가).
+// 이후 4시즌 중 2시즌 이상 다시 초과 → 그 픽은 성적과 상관없이 1라운드 맨 끝 순번 / 3시즌 이상 이하 → 동결 해제.
+const frzOf = k => !!k && k.rd === 1 && k.orig === k.own && (G.frz || []).some(e => e.t === k.orig && e.dy === k.y && e.st !== 'free');
+function frzSeason() {
+  const line = P.AP2 * price(G.year), Y = draftYearNow(), over = []; G.frz = G.frz || []; for (let t = 0; t < 30; t++) if (payroll(t) > line + 1e-6) over.push(t);
+  for (const e of G.frz) { if (e.st !== 'frz' || e.y0 >= G.year || e.n >= 4) continue; e.n++; if (over.includes(e.t)) e.ov++; else e.un++;
+    if (e.ov >= 2) { e.st = 'last'; if (e.t === G.user) say(`[지명권] ${e.dy} 1라운드 동결 픽 — 동결 뒤 4시즌 중 2시즌 2차 에이프런 초과로 1라운드 맨 끝 순번으로 확정`, 'trade'); }
+    else if (e.un >= 3) { e.st = 'free'; if (e.t === G.user) say(`[지명권] ${e.dy} 1라운드 픽 동결 해제 — 4시즌 중 3시즌 2차 에이프런 이하`, 'trade'); } }
+  for (const t of over) if (!G.frz.some(e => e.t === t && e.dy === Y + 7)) { G.frz.push({ t, dy: Y + 7, y0: G.year, n: 0, ov: 0, un: 0, st: 'frz' });
+    if (t === G.user) addMsg({ from: '사무국', type: 'cba', title: `${Y + 7} 1라운드 지명권 동결`, body: `정규시즌 종료 시점 페이롤이 2차 에이프런(${fmt(line)})을 넘어 ${Y + 7} 드래프트 자체 1라운드 지명권이 동결됐습니다. 트레이드할 수 없고, 앞으로 4시즌 중 2시즌 이상 다시 넘으면 1라운드 맨 끝 순번이 됩니다. 3시즌 이상 아래로 유지하면 풀립니다.` }); }
+  G.frz = G.frz.filter(e => e.dy >= Y);
+}
+function frzDraftOrder(d) {   /* 'last' 판정 픽: 1라운드 맨 끝(30번)으로 — 여러 팀이면 원래 순서대로 뒤에 붙인다 */
+  const Y = draftYearNow(), L = (G.frz || []).filter(e => e.dy === Y && e.st === 'last').map(e => e.t); if (!L.length) return;
+  const r1 = d.seq.slice(0, 30), keep = r1.filter(t => !L.includes(t)), back = r1.filter(t => L.includes(t)); d.seq = keep.concat(back, d.seq.slice(30));
+}
+
 // ── 드래프트: 원래 순번(seq) → 실제 지명 팀 ──
 function resolveDraftPicks(d) {
-  ensurePicks(); const Y = draftYearNow(), seq = d.seq, slotOf = (rd, orig) => { const i = seq.findIndex((t, j) => (rd === 1 ? j < 30 : j >= 30) && t === orig); return i < 0 ? 99 : i % 30 + 1; };
+  ensurePicks(); frzDraftOrder(d); const Y = draftYearNow(), seq = d.seq, slotOf = (rd, orig) => { const i = seq.findIndex((t, j) => (rd === 1 ? j < 30 : j >= 30) && t === orig); return i < 0 ? 99 : i % 30 + 1; };
   const L = G.picks.filter(k => k.y === Y), get = (rd, orig) => L.find(k => k.rd === rd && k.orig === orig), ev = [];
   // 1) 보호 조건
   const inGroup = k => (G.pickGroups || []).some(g => g.y === Y && g.rd === k.rd && g.picks.includes(k.orig));   // 묶음 안의 보호는 묶음 정산에서 처리

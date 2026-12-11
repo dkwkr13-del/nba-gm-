@@ -23,7 +23,7 @@ const { chromium } = require('playwright'); const path = require('path');
     // B3 버드 한도: Non-Bird는 캡 초과 재계약이 이전 연봉 120%까지, Full Bird는 제한 없음
     { fresh(); const k = price(G.year); G.pending = []; const nb = mkPend({ prevSal: 5, sal: 9 * k, years: 2, mood: 60 }); nb.hist = [[G.year - 1]]; nb.fasY = G.year - 1; nb.fasT = u;
       const fb = mkPend({ prevSal: 5, sal: 9 * k, years: 2, mood: 60 }); fb.hist = [[G.year - 3], [G.year - 2], [G.year - 1]]; const R0 = G.teams[u]; while (R0.length > 13) { const c = R0.pop(); c.team = null; }
-      const over = payroll(u) > capNow(); const a = resign(nb.id), c = resign(fb.id);
+      const over = payroll(u) > capNow(); if (G.ob) G.ob.pay = 9999; /* 구단주 예산은 이 항목의 대상이 아님 */ const a = resign(nb.id), c = resign(fb.id);
       ok('B3', (!over || (!a.ok && /Non-Bird/.test(a.msg))) && c.ok, `캡 초과 ${over} · Non-Bird "${a.msg}" · Full Bird "${c.msg}"`); }
     // B4 슈퍼맥스 자격: 7~9시즌·최근 3시즌 수상·잔여 1~2년·이 팀 FA 계약 아님
     { fresh(); const p = G.teams[u].find(q => !q.rookie && !q.ext); const set = (yos, fa) => { p.real = null; p.draftYear = G.year - yos - 1; p.years = 2; p.ext = null; p.smax = null; p.hist = [[G.year - 2], [G.year - 1]]; p.fasY = fa ? G.year - 2 : null; p.fasT = fa ? u : null; p.hon = { as: 0, mvp: 0, dpoy: 0, a1: 0, a2: 1, a3: 0, y: [{ y: G.year - 1, k: 'a2' }] }; };

@@ -30,7 +30,7 @@ const { chromium } = require('playwright'); const path = require('path');
     { const o = window.wkSlots, top = G.scout[0]; window.wkSlots = () => [25]; const far = wkAgent(top, 1); window.wkSlots = () => [2]; const near = wkAgent(top, 1); window.wkSlots = o;
       ok('W3', far && /범위/.test(far.why) && (!near || !/범위/.test(near.why)), `25번 구단 → "${far && far.why.slice(0, 22)}…" · 2번 구단 → ${near ? near.why.slice(0, 16) : '수락'}`); }
     // W4 선수당 6구단 한도
-    { const p = G.scout[45], k = W.ai[p.id]; W.ai[p.id] = [0, 1, 2, 3, 5, 6].filter(t => t !== G.user).concat([7]).slice(0, 6); const r = wkAgent(p, 46); W.ai[p.id] = k;
+    { const p = G.scout[45], k = W.ai[p.id]; W.ai[p.id] = [0, 1, 2, 3, 5, 6].filter(t => t !== G.user).concat([7]).slice(0, 6); const r = wkAgent(p, 46); if (k) W.ai[p.id] = k; else delete W.ai[p.id];   /* 원래 방문 계획이 없던 선수면 항목을 지운다(undefined가 남으면 W8이 순회하다 멈춤) */
       ok('W4', r && /6개 구단/.test(r.why), r ? r.why.slice(0, 30) : '수락'); }
     // W5 인터뷰 성향 단서: 단서가 있으면 G.psObs에 '개인 워크아웃 면담' 출처로 남고, 없으면 남지 않음. 단서 축은 숨은 성격과 같은 방향
     { let okc = 0, all = 0, any = 0; for (const [pid, D] of Object.entries(W.done)) { all++; const L = (G.psObs || {})[pid] || [], o = L.find(x => x.src === '개인 워크아웃 면담'), p = G.scout.find(x => x.id === +pid), Tt = chTraits(p);

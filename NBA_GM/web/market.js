@@ -57,7 +57,7 @@ function bestBid(s, X, exclude = [], o = {}) {
 // 원자적 체결 (어느 두 팀이든): s가 sendP·sendK를 b에 주고 recvP·recvK를 받는다
 function execTradeAB(s, b, sendP, recvP, sendK, recvK, tag) {
   const lg = tradeLegal(s, sendP, b, recvP, sendK, recvK); if (!lg.ok) return lg;
-  hcAfterTrade(s, lg.inU, lg.outU, lg.pu); hcAfterTrade(b, lg.outU, lg.inU, lg.pa);   /* 캡 위에서 더 받은 팀 → 1차 에이프런 하드캡 */
+  hcAfterTrade(s, lg.inU, lg.outU, lg.pu, lg.gv); hcAfterTrade(b, lg.outU, lg.inU, lg.pa, lg.gt);   /* 캡 위에서 더 받은 팀 → 1차, 연봉을 묶어 받은 팀 → 2차 에이프런 하드캡 */
   for (const p of lg.gv) moveAsset(p, s, b);
   for (const p of lg.gt) moveAsset(p, b, s);
   for (const k of lg.kg) { k.own = b; k.note = (k.note ? k.note + ' · ' : '') + `${dateStr()} 트레이드로 ${ABBR[b]} 이동`; } for (const k of lg.kt) { k.own = s; k.note = (k.note ? k.note + ' · ' : '') + `${dateStr()} 트레이드로 ${ABBR[s]} 이동`; }
