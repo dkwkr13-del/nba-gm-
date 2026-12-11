@@ -8,7 +8,9 @@ import {
   History,
   RotateCcw,
   Send,
+  ShieldAlert,
   Store,
+  UserCheck,
   Users,
   X,
   XCircle,
@@ -28,8 +30,9 @@ import {
 import { useGameStore } from '../store/gameStore';
 import type { IncomingTradeOffer, MultiTeamTradeProposal, Team } from '../types/game';
 import { formatMillions, formatMoney, getCapTier, getOvrTier } from '../utils/format';
+import { BuyoutMarketPanel, WaiverWirePanel, WarRoomPanel } from './DeadlineWarRoomPanels';
 
-type TradeSubTab = 'machine' | 'block' | 'history';
+type TradeSubTab = 'warroom' | 'machine' | 'waivers' | 'buyout' | 'block' | 'history';
 type TradeMode = '2team' | '3team';
 
 function stanceMeta(stance: LiveTradeStance): { label: string; badgeClass: string } {
@@ -61,6 +64,8 @@ export function TradeTab() {
     cba,
     currentDate,
     seasonStartYear,
+    inbox,
+    deadlineMarket,
     leagueTrades,
     userTradeBlockIds,
     counterOfferDraft,
@@ -74,7 +79,7 @@ export function TradeTab() {
   const otherTeams = useMemo(() => teams.filter((t) => t.id !== userTeamId), [teams, userTeamId]);
 
   const initialRoutes = buildRoutesFromDraft(counterOfferDraft);
-  const [subTab, setSubTab] = useState<TradeSubTab>('machine');
+  const [subTab, setSubTab] = useState<TradeSubTab>(counterOfferDraft ? 'machine' : 'warroom');
   const [tradeMode, setTradeMode] = useState<TradeMode>(
     counterOfferDraft?.proposal.teamIds.length === 3 ? '3team' : '2team'
   );
@@ -105,6 +110,10 @@ export function TradeTab() {
   // Filters for Trade Block & History
   const [blockFilter, setBlockFilter] = useState<'all' | 'Seller' | 'Watcher' | 'expiring'>('all');
   const [historyFilter, setHistoryFilter] = useState<'all' | 'multi' | 'ai' | 'user'>('all');
+
+  const pendingOfferCount = inbox.filter((m) => m.tradeOffer && m.tradeOffer.status === 'pending').length;
+  const activeWaiverCount = (deadlineMarket?.waiverWire ?? []).filter((w) => w.status === 'on_waivers').length;
+  const availableBuyoutCount = (deadlineMarket?.buyoutMarket ?? []).filter((b) => b.status === 'available').length;
 
   const teamsMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
   const stanceMap = useMemo(() => {
@@ -349,12 +358,43 @@ export function TradeTab() {
       <div className="trade-subtabs">
         <div className="trade-subtab-group">
           <button
+            id="subtab-trade-warroom"
+            className={`trade-subtab-btn ${subTab === 'warroom' ? 'active' : ''}`}
+            onClick={() => setSubTab('warroom')}
+          >
+            <Flame size={14} />
+            데드라인 워룸
+            {pendingOfferCount > 0 && <span className="badge badge-red">{pendingOfferCount}</span>}
+          </button>
+          <button
             id="subtab-trade-machine"
             className={`trade-subtab-btn ${subTab === 'machine' ? 'active' : ''}`}
             onClick={() => setSubTab('machine')}
           >
             <ArrowLeftRight size={14} />
-            트레이드 머신 (2팀 / 3팀)
+            트레이드 머신
+          </button>
+          <button
+            id="subtab-trade-waivers"
+            className={`trade-subtab-btn ${subTab === 'waivers' ? 'active' : ''}`}
+            onClick={() => setSubTab('waivers')}
+          >
+            <ShieldAlert size={14} />
+            웨이버 와이어
+            <span className={`badge ${activeWaiverCount > 0 ? 'badge-amber' : 'badge-muted'}`}>
+              {activeWaiverCount}
+            </span>
+          </button>
+          <button
+            id="subtab-trade-buyout"
+            className={`trade-subtab-btn ${subTab === 'buyout' ? 'active' : ''}`}
+            onClick={() => setSubTab('buyout')}
+          >
+            <UserCheck size={14} />
+            바이아웃 마켓
+            <span className={`badge ${availableBuyoutCount > 0 ? 'badge-green' : 'badge-muted'}`}>
+              {availableBuyoutCount}
+            </span>
           </button>
           <button
             id="subtab-trade-block"
@@ -362,7 +402,7 @@ export function TradeTab() {
             onClick={() => setSubTab('block')}
           >
             <Store size={14} />
-            바이어·셀러 & 트레이드 블록
+            트레이드 블록
             <span className="badge badge-muted">{tradeBlock.length}</span>
           </button>
           <button
@@ -371,7 +411,7 @@ export function TradeTab() {
             onClick={() => setSubTab('history')}
           >
             <History size={14} />
-            리그 트레이드 히스토리
+            히스토리
             <span className={`badge ${leagueTrades.length > 0 ? 'badge-sky' : 'badge-muted'}`}>
               {leagueTrades.length}
             </span>
@@ -403,6 +443,15 @@ export function TradeTab() {
           )}
         </div>
       </div>
+
+      {/* ======================== SUB-TAB 0: TRADE DEADLINE WAR ROOM ======================== */}
+      {subTab === 'warroom' && <WarRoomPanel onSwitchSubTab={(t) => setSubTab(t)} />}
+
+      {/* ======================== SUB-TAB 0B: 48-HOUR WAIVER WIRE ======================== */}
+      {subTab === 'waivers' && <WaiverWirePanel />}
+
+      {/* ======================== SUB-TAB 0C: POST-DEADLINE BUYOUT MARKET ======================== */}
+      {subTab === 'buyout' && <BuyoutMarketPanel />}
 
       {/* ======================== SUB-TAB 1: 2-TEAM / 3-TEAM MACHINE ======================== */}
       {subTab === 'machine' && (

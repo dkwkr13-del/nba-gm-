@@ -89,7 +89,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     title: '영입 & 자산',
     items: [
-      { id: 'trade', label: '트레이드', icon: ArrowLeftRight },
+      { id: 'trade', label: '트레이드 & 바이아웃', icon: ArrowLeftRight },
       { id: 'fa', label: 'FA 시장', icon: UserPlus },
       { id: 'finance', label: '재정 & CBA', icon: DollarSign },
       { id: 'picks', label: '드래프트 픽', icon: Layers },
@@ -117,6 +117,7 @@ export default function App() {
     setActiveTab,
     inbox,
     lockerRoom,
+    deadlineMarket,
     refreshSaveMetas,
     profilePlayerId,
     openPlayerProfile,
@@ -137,6 +138,10 @@ export default function App() {
       (p) => p.roleSatisfaction === 'unhappy' || p.roleSatisfaction === 'trade_request'
     ).length ?? 0;
   const lockerAlertCount = (lockerRoom?.activePressConference ? 1 : 0) + unhappyCount;
+  const tradeMarketAlertCount =
+    inbox.filter((m) => m.tradeOffer && m.tradeOffer.status === 'pending').length +
+    (deadlineMarket?.waiverWire.filter((w) => w.status === 'on_waivers').length ?? 0) +
+    (deadlineMarket?.buyoutMarket.filter((b) => b.status === 'available').length ?? 0);
 
   useEffect(() => {
     refreshSaveMetas();
@@ -177,6 +182,11 @@ export default function App() {
                       {lockerAlertCount}
                     </span>
                   )}
+                  {id === 'trade' && tradeMarketAlertCount > 0 && (
+                    <span className="badge badge-red" style={{ padding: '0 5px', fontSize: 10 }}>
+                      {tradeMarketAlertCount}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
@@ -213,6 +223,14 @@ export default function App() {
                           style={{ padding: '1px 6px', fontSize: 10 }}
                         >
                           {lockerAlertCount}
+                        </span>
+                      )}
+                      {id === 'trade' && tradeMarketAlertCount > 0 && (
+                        <span
+                          className="badge badge-red"
+                          style={{ padding: '1px 6px', fontSize: 10 }}
+                        >
+                          {tradeMarketAlertCount}
                         </span>
                       )}
                     </button>

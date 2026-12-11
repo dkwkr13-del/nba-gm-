@@ -83,6 +83,16 @@ import {
   recallPlayerFromGLeague,
 } from '../engine/analyticsDevEngine';
 import {
+  advanceDeadlineMarket,
+  buildDeadlineRumors,
+  canClaimWaiverPlayer,
+  createInitialDeadlineMarketState,
+  createWaiverEntry,
+  negotiateUserPlayerBuyout,
+  signBuyoutMarketPlayer,
+  toggleUserWaiverClaimOnMarket,
+} from '../engine/deadlineMarketEngine';
+import {
   advanceLockerRoomProgress,
   applyNarrativeChoiceToLockerRoom,
   applyPlayerMeetingChoice,
@@ -117,12 +127,13 @@ import {
   createInitialScoutingState,
   inviteProspectToPrivateWorkout,
 } from '../engine/scoutingEngine';
-import { applyMultiTeamTrade, validateMultiTeamTradeCBA } from '../engine/tradeEngine';
+import { applyMultiTeamTrade, getTradeDeadlineDate, validateMultiTeamTradeCBA } from '../engine/tradeEngine';
 import type {
   ActivityLog,
   AllStarWeekendState,
   CBAConfig,
   ContractOptionType,
+  DeadlineMarketState,
   DevelopmentState,
   DraftContractType,
   DraftNightTradeProposal,
@@ -243,6 +254,7 @@ interface GameStore {
   frontOffice: FrontOfficeState | null;
   lockerRoom: LockerRoomState | null;
   development: DevelopmentState | null;
+  deadlineMarket: DeadlineMarketState | null;
   logs: ActivityLog[];
   activeTab: ActiveTab;
   selectedPlayerId: string | null;
@@ -375,6 +387,13 @@ interface GameStore {
   recallFromGLeague: (playerId: string) => Promise<void>;
   setTrainingSlot: (slotIndex: 0 | 1 | 2, playerId: string, focus: TrainingFocus) => Promise<void>;
   clearTrainingAssignment: (slotIndex: 0 | 1 | 2) => Promise<void>;
+
+  // Phase 9A: Trade Deadline War Room, 48h Waiver Wire & Buyout Market Actions
+  requestWarRoomOffers: () => Promise<void>;
+  toggleWaiverClaim: (entryId: string) => Promise<void>;
+  negotiatePlayerBuyout: (playerId: string) => Promise<void>;
+  signBuyoutPlayer: (candidateId: string) => Promise<void>;
+  simToTradeDeadline: (target: 'warroom' | 'buyout') => Promise<void>;
 }
 
 function buildSnapshot(state: GameStore, slotId: number, saveName?: string): PersistedGameSnapshot | null {
@@ -425,6 +444,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       frontOffice: state.frontOffice,
       lockerRoom: state.lockerRoom,
       development: state.development,
+      deadlineMarket: state.deadlineMarket,
     },
   };
 }
@@ -888,8 +908,31 @@ function runSimulationUntil(
     nextDevelopment = devAdvance.development;
   }
 
-  return {
+  const baseDeadlineMarket =
+    state.deadlineMarket ??
+    createInitialDeadlineMarketState(
+      finalTeams,
+      state.userTeamId,
+      state.season,
+      targetDate,
+      state.seasonStartYear
+    );
+  const marketAdvance = advanceDeadlineMarket({
+    market: baseDeadlineMarket,
     teams: finalTeams,
+    freeAgents: state.freeAgents,
+    userTeamId: state.userTeamId,
+    cba: state.cba,
+    prevDate: state.currentDate,
+    currentDate: targetDate,
+    seasonStartYear: state.seasonStartYear,
+    newInbox,
+    newLogs,
+  });
+
+  return {
+    teams: marketAdvance.teams,
+    freeAgents: marketAdvance.freeAgents,
     schedule: nextSchedule,
     nbaCup: nextCup,
     allStar: nextAllStar,
@@ -903,6 +946,7 @@ function runSimulationUntil(
     frontOffice: nextFrontOffice,
     lockerRoom: nextLockerRoom,
     development: nextDevelopment,
+    deadlineMarket: marketAdvance.market,
     logs: [...newLogs, ...state.logs].slice(0, 200),
     gamePhase: nextPhase,
     playoffs: nextPlayoffs,
@@ -1077,6 +1121,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   frontOffice: null,
   lockerRoom: null,
   development: null,
+  deadlineMarket: null,
   logs: [],
   activeTab: 'home',
   selectedPlayerId: null,
@@ -1120,6 +1165,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
       schedBundle.schedule,
       initialData.meta.startDate
     );
+    const freshDeadlineMarket = createInitialDeadlineMarketState(
+      freshTeams,
+      teamId,
+      initialData.meta.season,
+      initialData.meta.startDate,
+      2026
+    );
     const freshDraftClass = structuredClone(initialData.draft2027);
     const initInbox = createInitialOnboardingInbox(team, initialData.cba, initialData.meta.startDate, initialData.meta.season);
     const initLog: ActivityLog = {
@@ -1162,6 +1214,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       frontOffice: freshFrontOffice,
       lockerRoom: freshLockerRoom,
       development: freshDevelopment,
+      deadlineMarket: freshDeadlineMarket,
       logs: [initLog],
       activeTab: 'home',
       selectedPlayerId: null,
@@ -1556,33 +1609,61 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const nextTeams = [...state.teams];
     nextTeams[teamIdx] = nextTeam;
 
-    const returnedFA: FreeAgent = {
-      id: `fa-waived-${Date.now()}`,
-      name: player.name,
-      pos: player.pos,
-      age: player.age,
-      expectedDeal: 'Vet Min',
-      askingSalary: state.cba.vetMinCapHit,
-      draft: player.draft,
-      note: `${team.abbr}에서 웨이브됨`,
-      ovr: player.ovr,
-      ratings: player.ratings,
-    };
+    const useWaiverWire = !player.isTwoWay && (state.gamePhase === '정규시즌' || state.gamePhase === '프리시즌');
+    let nextMarket = state.deadlineMarket;
+    let nextFreeAgents = state.freeAgents;
+
+    if (useWaiverWire) {
+      const baseMarket =
+        nextMarket ??
+        createInitialDeadlineMarketState(
+          nextTeams,
+          state.userTeamId,
+          state.season,
+          state.currentDate,
+          state.seasonStartYear
+        );
+      const waiverEntry = createWaiverEntry(team, player, state.currentDate, 'waived');
+      nextMarket = {
+        ...baseMarket,
+        waiverWire: [waiverEntry, ...baseMarket.waiverWire].slice(0, 40),
+      };
+    } else {
+      const returnedFA: FreeAgent = {
+        id: `fa-waived-${Date.now()}`,
+        name: player.name,
+        pos: player.pos,
+        age: player.age,
+        expectedDeal: 'Vet Min',
+        askingSalary: state.cba.vetMinCapHit,
+        draft: player.draft,
+        note: `${team.abbr}에서 웨이브됨`,
+        ovr: player.ovr,
+        ratings: player.ratings,
+      };
+      nextFreeAgents = [returnedFA, ...state.freeAgents];
+    }
 
     const log: ActivityLog = {
       id: `log-waive-${Date.now()}`,
       date: state.currentDate,
       type: 'waive',
-      message: `${player.name} 웨이브 처리${addedDeadCap > 0 ? ` (데드캡 +${formatMoney(addedDeadCap)})` : ' (투웨이 슬롯 확보)'}`,
+      message: `${player.name} ${useWaiverWire ? '48시간 웨이버 공시' : '웨이브 처리'}${addedDeadCap > 0 ? ` (데드캡 +${formatMoney(addedDeadCap)})` : ' (투웨이 슬롯 확보)'}`,
     };
 
     set({
       teams: nextTeams,
-      freeAgents: [returnedFA, ...state.freeAgents],
+      freeAgents: nextFreeAgents,
+      deadlineMarket: nextMarket,
       userTradeBlockIds: state.userTradeBlockIds.filter((id) => id !== playerId),
       logs: [log, ...state.logs],
       selectedPlayerId: state.selectedPlayerId === playerId ? null : state.selectedPlayerId,
-      toast: { message: `${player.name} 웨이브 완료`, tone: 'info' },
+      toast: {
+        message: useWaiverWire
+          ? `${player.name} 48시간 웨이버 공시 완료 (타 구단 클레임 시 데드캡 절감)`
+          : `${player.name} 웨이브 완료`,
+        tone: 'info',
+      },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
@@ -2362,6 +2443,293 @@ export const useGameStore = create<GameStore>((set, get) => ({
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
+  requestWarRoomOffers: async () => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const deadline = getTradeDeadlineDate(state.seasonStartYear);
+    const offseasonOpen = `${state.seasonStartYear + 1}-06-25`;
+    if (state.currentDate > deadline && state.currentDate < offseasonOpen) {
+      set({
+        toast: {
+          message: `트레이드 데드라인(${deadline})이 마감되었습니다. 웨이버 와이어와 바이아웃 마켓을 활용해 보세요!`,
+          tone: 'error',
+        },
+      });
+      return;
+    }
+
+    const existingTeamIds = new Set(
+      state.inbox
+        .filter((m) => m.tradeOffer && m.tradeOffer.status === 'pending')
+        .map((m) => m.tradeOffer!.proposingTeamId)
+    );
+    const res = generateIncomingOffersForUser({
+      teams: state.teams,
+      userTeamId: state.userTeamId,
+      userTradeBlockIds: state.userTradeBlockIds,
+      cba: state.cba,
+      currentDate: state.currentDate,
+      seasonStartYear: state.seasonStartYear,
+      excludeTeamIds: existingTeamIds,
+      maxOffers: 2,
+    });
+
+    const baseMarket =
+      state.deadlineMarket ??
+      createInitialDeadlineMarketState(
+        state.teams,
+        state.userTeamId,
+        state.season,
+        state.currentDate,
+        state.seasonStartYear
+      );
+    const freshRumors = buildDeadlineRumors(
+      state.teams,
+      state.userTeamId,
+      state.currentDate,
+      state.seasonStartYear,
+      3
+    );
+    const nextMarket: DeadlineMarketState = {
+      ...baseMarket,
+      rumors: [...freshRumors, ...baseMarket.rumors].slice(0, 18),
+    };
+
+    if (res.offers.length === 0) {
+      set({
+        deadlineMarket: nextMarket,
+        toast: {
+          message: '현재 즉시 성사 가능한 CBA 매칭 오퍼가 없습니다. 트레이드 블록에 선수를 올리거나 머신에서 직접 제안해 보세요.',
+          tone: 'info',
+        },
+      });
+      return;
+    }
+
+    const offerLog: ActivityLog = {
+      id: `log-warroom-ping-${Date.now()}`,
+      date: state.currentDate,
+      type: 'trade',
+      message: `[데드라인 워룸] 긴급 전화 탐색 완료 — ${res.offers.map((o) => o.proposingTeamAbbr).join(', ')} 단장으로부터 오퍼 ${res.offers.length}건 도착!`,
+    };
+
+    set({
+      deadlineMarket: nextMarket,
+      inbox: [...res.messages, ...state.inbox].slice(0, 80),
+      logs: [offerLog, ...state.logs].slice(0, 200),
+      toast: {
+        message: `📞 워룸 긴급 탐색 완료! ${res.offers.map((o) => o.proposingTeamAbbr).join(', ')}로부터 오퍼 ${res.offers.length}건이 도착했습니다.`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  toggleWaiverClaim: async (entryId) => {
+    const state = get();
+    if (!state.userTeamId || !state.deadlineMarket) return;
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    const entry = state.deadlineMarket.waiverWire.find((w) => w.id === entryId);
+    if (!userTeam || !entry) return;
+
+    const alreadyClaimed = entry.claimTeamIds.includes(userTeam.id);
+    if (!alreadyClaimed) {
+      const check = canClaimWaiverPlayer(userTeam, entry, state.cba);
+      if (!check.eligible) {
+        set({ toast: { message: check.reason ?? '웨이버 클레임 자격이 부족합니다.', tone: 'error' } });
+        return;
+      }
+    }
+
+    const res = toggleUserWaiverClaimOnMarket(state.deadlineMarket, entryId, userTeam.id);
+    const log: ActivityLog = {
+      id: `log-wclaim-toggle-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: res.claimed
+        ? `[웨이버 클레임 신청] ${entry.player.name}(${formatMillions(entry.originalSalary)}) 클레임 제출 (마감일 ${entry.expiresDate})`
+        : `[웨이버 클레임 철회] ${entry.player.name} 클레임 신청을 취소했습니다.`,
+    };
+
+    set({
+      deadlineMarket: res.market,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: res.claimed
+          ? `✅ ${entry.player.name} 웨이버 클레임 제출 완료! (${entry.expiresDate} 48시간 만료 시 역성적 우선권으로 판정)`
+          : `${entry.player.name} 웨이버 클레임 신청을 취소했습니다.`,
+        tone: res.claimed ? 'success' : 'info',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  negotiatePlayerBuyout: async (playerId) => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const teamIdx = state.teams.findIndex((t) => t.id === state.userTeamId);
+    if (teamIdx < 0) return;
+
+    const baseMarket =
+      state.deadlineMarket ??
+      createInitialDeadlineMarketState(
+        state.teams,
+        state.userTeamId,
+        state.season,
+        state.currentDate,
+        state.seasonStartYear
+      );
+
+    const res = negotiateUserPlayerBuyout({
+      team: state.teams[teamIdx],
+      playerId,
+      market: baseMarket,
+      currentDate: state.currentDate,
+    });
+    if (!res.ok) {
+      set({ toast: { message: res.error ?? '바이아웃 협상에 실패했습니다.', tone: 'error' } });
+      return;
+    }
+
+    const nextTeams = [...state.teams];
+    nextTeams[teamIdx] = res.team;
+    const log: ActivityLog = {
+      id: `log-buyout-neg-${Date.now()}`,
+      date: state.currentDate,
+      type: 'waive',
+      message: `[바이아웃 합의] ${res.playerName} — ${formatMillions(res.forgivenAmount)} 연봉 반납(데드캡 ${formatMillions(res.deadCapAdded)} 축소) 후 48시간 웨이버 공시`,
+    };
+
+    set({
+      teams: nextTeams,
+      deadlineMarket: res.market,
+      userTradeBlockIds: state.userTradeBlockIds.filter((id) => id !== playerId),
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: `🤝 ${res.playerName} 바이아웃 합의 완료! 데드캡 ${formatMillions(res.forgivenAmount)} 절감 · 48시간 웨이버 공시`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  signBuyoutPlayer: async (candidateId) => {
+    const state = get();
+    if (!state.userTeamId || !state.deadlineMarket) return;
+
+    const res = signBuyoutMarketPlayer({
+      market: state.deadlineMarket,
+      teams: state.teams,
+      userTeamId: state.userTeamId,
+      candidateId,
+      cba: state.cba,
+      currentDate: state.currentDate,
+      seasonStartYear: state.seasonStartYear,
+    });
+    if (!res.ok || !res.signedPlayer) {
+      set({ toast: { message: res.error ?? '바이아웃 영입에 실패했습니다.', tone: 'error' } });
+      return;
+    }
+
+    const log: ActivityLog = {
+      id: `log-buyout-sign-${Date.now()}`,
+      date: state.currentDate,
+      type: 'signing',
+      message: `[바이아웃 영입] ${res.signedPlayer.name}(${res.signedPlayer.pos} · OVR ${res.signedPlayer.ovr}) 합류 — 일할 베테랑 미니멈 ${formatMillions(res.proratedSalary ?? 0)}`,
+    };
+
+    set({
+      teams: res.teams,
+      deadlineMarket: res.market,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: `🏆 바이아웃 베테랑 ${res.signedPlayer.name} 영입 완료! (${formatMillions(res.proratedSalary ?? 0)})`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  simToTradeDeadline: async (target) => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const deadlineDate = getTradeDeadlineDate(state.seasonStartYear);
+    const targetDate =
+      target === 'warroom'
+        ? state.currentDate < addDaysIso(deadlineDate, -2)
+          ? addDaysIso(deadlineDate, -2)
+          : deadlineDate
+        : addDaysIso(deadlineDate, 2);
+
+    if (state.currentDate >= targetDate) {
+      set({
+        activeTab: 'trade',
+        toast: {
+          message:
+            target === 'warroom'
+              ? `이미 데드라인 구간(${state.currentDate})에 도달해 있습니다.`
+              : `이미 바이아웃 시즌(${state.currentDate})에 진입해 있습니다.`,
+          tone: 'info',
+        },
+      });
+      return;
+    }
+
+    const sim = runSimulationUntil(state, targetDate);
+    let nextInbox = sim.inbox;
+
+    // Guarantee fresh incoming offer when landing in War Room so the inbox is immediately actionable
+    if (target === 'warroom') {
+      const pending = nextInbox.filter((m) => m.tradeOffer && m.tradeOffer.status === 'pending');
+      if (pending.length === 0) {
+        const burst = generateIncomingOffersForUser({
+          teams: sim.teams,
+          userTeamId: state.userTeamId,
+          userTradeBlockIds: state.userTradeBlockIds,
+          cba: state.cba,
+          currentDate: targetDate,
+          seasonStartYear: state.seasonStartYear,
+          maxOffers: 2,
+        });
+        if (burst.messages.length > 0) {
+          nextInbox = [...burst.messages, ...nextInbox].slice(0, 80);
+        }
+      }
+    }
+
+    set({
+      currentDate: targetDate,
+      gamePhase: sim.gamePhase,
+      teams: sim.teams,
+      freeAgents: sim.freeAgents,
+      schedule: sim.schedule,
+      nbaCup: sim.nbaCup,
+      allStar: sim.allStar,
+      showcaseResults: sim.showcaseResults,
+      playerStats: sim.playerStats,
+      recentResults: sim.recentResults,
+      playoffs: sim.playoffs,
+      inbox: nextInbox,
+      leagueTrades: sim.leagueTrades,
+      scouting: sim.scouting,
+      currentAwards: sim.currentAwards,
+      frontOffice: sim.frontOffice,
+      lockerRoom: sim.lockerRoom,
+      development: sim.development,
+      deadlineMarket: sim.deadlineMarket,
+      logs: sim.logs,
+      activeTab: 'trade',
+      toast: {
+        message:
+          target === 'warroom'
+            ? `🔥 트레이드 데드라인 워룸(${targetDate}) 도착! 긴급 오퍼와 셀러 패닉 매물을 확인하세요.`
+            : `💼 바이아웃 마켓 시즌(${targetDate}) 개장! 웨이버 와이어와 바이아웃 베테랑을 확인하세요.`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
   simToAllStarBreak: async () => {
     const state = get();
     const cal = getSeasonCalendarMeta(state.seasonStartYear);
@@ -2382,6 +2750,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       currentDate: cal.allStarStartDate,
       gamePhase: '올스타 브레이크',
       teams: sim.teams,
+      freeAgents: sim.freeAgents,
       schedule: sim.schedule,
       nbaCup: sim.nbaCup,
       allStar: sim.allStar,
@@ -2396,6 +2765,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       frontOffice: sim.frontOffice,
       lockerRoom: sim.lockerRoom,
       development: sim.development,
+      deadlineMarket: sim.deadlineMarket,
       logs: sim.logs,
       activeTab: 'allstar',
       toast: {
@@ -2519,6 +2889,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       currentDate: targetDate,
       gamePhase: sim.gamePhase,
       teams: sim.teams,
+      freeAgents: sim.freeAgents,
       schedule: sim.schedule,
       nbaCup: sim.nbaCup,
       allStar: sim.allStar,
@@ -2533,6 +2904,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       frontOffice: sim.frontOffice,
       lockerRoom: sim.lockerRoom,
       development: sim.development,
+      deadlineMarket: sim.deadlineMarket,
       logs: sim.logs,
       toast: {
         message:
@@ -2569,6 +2941,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       currentDate: nextGame.date,
       gamePhase: sim.gamePhase,
       teams: sim.teams,
+      freeAgents: sim.freeAgents,
       schedule: sim.schedule,
       nbaCup: sim.nbaCup,
       allStar: sim.allStar,
@@ -2583,6 +2956,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       frontOffice: sim.frontOffice,
       lockerRoom: sim.lockerRoom,
       development: sim.development,
+      deadlineMarket: sim.deadlineMarket,
       logs: sim.logs,
       activeBoxScore: sim.latestUserGame,
       toast: {
@@ -2615,6 +2989,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         currentDate: dayBefore,
         gamePhase: preSim.gamePhase,
         teams: preSim.teams,
+        freeAgents: preSim.freeAgents,
         schedule: preSim.schedule,
         nbaCup: preSim.nbaCup,
         allStar: preSim.allStar,
@@ -2629,6 +3004,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         frontOffice: preSim.frontOffice,
         lockerRoom: preSim.lockerRoom,
         development: preSim.development,
+        deadlineMarket: preSim.deadlineMarket,
         logs: preSim.logs,
       });
       workingState = get();
@@ -2810,6 +3186,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         currentDate: live.date,
         gamePhase: sim.gamePhase,
         teams: sim.teams,
+        freeAgents: sim.freeAgents,
         schedule: sim.schedule,
         nbaCup: sim.nbaCup,
         allStar: sim.allStar,
@@ -2822,8 +3199,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
         scouting: sim.scouting,
         currentAwards: sim.currentAwards,
         frontOffice: sim.frontOffice,
-      lockerRoom: sim.lockerRoom,
-      development: sim.development,
+        lockerRoom: sim.lockerRoom,
+        development: sim.development,
+        deadlineMarket: sim.deadlineMarket,
         logs: sim.logs,
         liveMatch: null,
         activeBoxScore: result,
@@ -2891,6 +3269,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       currentDate: endDate,
       gamePhase: sim.gamePhase,
       teams: sim.teams,
+      freeAgents: sim.freeAgents,
       schedule: sim.schedule,
       nbaCup: sim.nbaCup,
       allStar: sim.allStar,
@@ -2905,6 +3284,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       frontOffice: sim.frontOffice,
       lockerRoom: sim.lockerRoom,
       development: sim.development,
+      deadlineMarket: sim.deadlineMarket,
       logs: sim.logs,
       activeTab: 'standings',
       toast: {
@@ -4087,6 +4467,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const nextDevelopmentCamp = campUserTeam
       ? createInitialDevelopmentState(campUserTeam, campTeams, schedBundle.schedule, startDate, state.development)
       : state.development;
+    const nextDeadlineCamp = createInitialDeadlineMarketState(
+      campTeams,
+      state.userTeamId,
+      nextSeasonLabel,
+      startDate,
+      nextStartYear
+    );
 
     set({
       season: nextSeasonLabel,
@@ -4113,6 +4500,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       frontOffice: nextFrontOfficeCamp,
       lockerRoom: nextLockerRoomCamp,
       development: nextDevelopmentCamp,
+      deadlineMarket: nextDeadlineCamp,
       inbox: [...newSeasonInbox, ...state.inbox].slice(0, 80),
       selectedMessageId: newSeasonInbox[0]?.id ?? null,
       prepReviewed: false,
@@ -4191,6 +4579,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const nextDevelopmentNew = rolloverUserTeam
       ? createInitialDevelopmentState(rolloverUserTeam, rolloverTeams, schedBundle.schedule, startDate, state.development)
       : state.development;
+    const nextDeadlineNew = createInitialDeadlineMarketState(
+      rolloverTeams,
+      state.userTeamId,
+      nextSeasonLabel,
+      startDate,
+      nextStartYear
+    );
 
     set({
       season: nextSeasonLabel,
@@ -4220,6 +4615,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       frontOffice: nextFrontOfficeNew,
       lockerRoom: nextLockerRoomNew,
       development: nextDevelopmentNew,
+      deadlineMarket: nextDeadlineNew,
       inbox: [...newSeasonInbox, ...state.inbox].slice(0, 80),
       selectedMessageId: newSeasonInbox[0]?.id ?? null,
       prepReviewed: false,
@@ -4296,6 +4692,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
         (restoredUserTeam
           ? createInitialDevelopmentState(restoredUserTeam, staffTeams, restoredSchedule, snap.state.currentDate)
           : null);
+      const restoredDeadlineMarket =
+        snap.state.deadlineMarket ??
+        createInitialDeadlineMarketState(
+          staffTeams,
+          snap.state.userTeamId,
+          snap.state.season,
+          snap.state.currentDate,
+          yr
+        );
 
       set({
         season: snap.state.season,
@@ -4346,6 +4751,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         frontOffice: restoredFrontOffice,
         lockerRoom: restoredLockerRoom,
         development: restoredDevelopment,
+        deadlineMarket: restoredDeadlineMarket,
         activeTab: 'home',
         selectedPlayerId: null,
         profilePlayerId: null,

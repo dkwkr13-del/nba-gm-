@@ -1249,6 +1249,63 @@ export interface PlayerAdvancedStatEntry {
   gameScore: number;
 }
 
+export type WarRoomStage = 'pre_deadline' | 'panic_window' | 'deadline_day' | 'buyout_season' | 'closed';
+
+export interface WaiverWireEntry {
+  id: string;
+  player: Player;
+  waivedByTeamId: string;
+  waivedByAbbr: string;
+  waivedDate: string;
+  expiresDate: string; // +2 days (48h NBA waiver window)
+  originalSalary: number;
+  reason: 'waived' | 'buyout_waived';
+  forgivenAmount?: number;
+  claimTeamIds: string[];
+  status: 'on_waivers' | 'claimed' | 'cleared';
+  claimedByTeamId?: string;
+  resolvedDate?: string;
+}
+
+export interface BuyoutCandidate {
+  id: string;
+  player: Player;
+  prevTeamId: string;
+  prevTeamAbbr: string;
+  previousSalary: number; // Used for 2026-27 CBA 1st/2nd Apron (> Non-Tax MLE) buyout restriction
+  forgivenAmount: number;
+  buyoutDate: string;
+  playoffEligible: boolean; // Waived on or before March 1
+  interestTeamIds: string[];
+  status: 'available' | 'signed';
+  signedByTeamId?: string;
+  signedDate?: string;
+}
+
+export interface DeadlineRumorItem {
+  id: string;
+  date: string;
+  urgency: 'breaking' | 'hot' | 'buzz';
+  reporter: string;
+  headline: string;
+  detail: string;
+  involvedTeams: string[];
+}
+
+export interface DeadlineMarketState {
+  season: string;
+  deadlineDate: string;
+  buyoutEligibilityDate: string; // March 1 playoff eligibility deadline
+  warRoomStage: WarRoomStage;
+  waiverWire: WaiverWireEntry[];
+  buyoutMarket: BuyoutCandidate[];
+  rumors: DeadlineRumorItem[];
+  waiverPriorityOrder: string[]; // Reverse standings order (index 0 = #1 highest priority)
+  lastProcessedDate: string | null;
+  deadlineWaveTriggered: boolean;
+  buyoutWaveTriggered: boolean;
+}
+
 export interface PersistedGameSnapshot {
   meta: SaveSlotMeta;
   state: {
@@ -1280,6 +1337,7 @@ export interface PersistedGameSnapshot {
     allStar?: AllStarWeekendState | null;
     lockerRoom?: LockerRoomState | null;
     development?: DevelopmentState | null;
+    deadlineMarket?: DeadlineMarketState | null;
   };
 }
 

@@ -42,6 +42,7 @@ export function HomeTab() {
     simNextUserGame,
     startLiveNextGame,
     advanceDays,
+    deadlineMarket,
     setActiveBoxScore,
   } = useGameStore();
 
@@ -181,10 +182,27 @@ export function HomeTab() {
   const deadlineDate = getTradeDeadlineDate(seasonStartYear);
   if (gamePhase === '정규시즌' && deadlineDays >= 0 && deadlineDays <= 7) {
     urgentItems.push({
-      label: `🔥 트레이드 데드라인 D-${deadlineDays} (${deadlineDate}) — 셀러 패닉 윈도우 활성화!`,
+      label: `🔥 트레이드 데드라인 D-${deadlineDays} (${deadlineDate}) — 워룸 & 셀러 패닉 활성화!`,
       tone: 'amber',
       action: () => setActiveTab('trade'),
-      btnText: '트레이드 센터',
+      btnText: '워룸 입장',
+    });
+  }
+  const activeWaiversCount = (deadlineMarket?.waiverWire ?? []).filter((w) => w.status === 'on_waivers').length;
+  const availableBuyoutsCount = (deadlineMarket?.buyoutMarket ?? []).filter((b) => b.status === 'available').length;
+  if (availableBuyoutsCount > 0) {
+    urgentItems.push({
+      label: `💼 포스트 데드라인 바이아웃 마켓 개장 — 영입 가능 베테랑 ${availableBuyoutsCount}명`,
+      tone: 'sky',
+      action: () => setActiveTab('trade'),
+      btnText: '바이아웃 확인',
+    });
+  } else if (activeWaiversCount > 0) {
+    urgentItems.push({
+      label: `⚖️ 48시간 웨이버 와이어 공시 중 — ${activeWaiversCount}명 클레임 가능`,
+      tone: 'sky',
+      action: () => setActiveTab('trade'),
+      btnText: '웨이버 확인',
     });
   }
   if (playoffs && playoffs.stage !== 'complete') {
