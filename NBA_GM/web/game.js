@@ -273,7 +273,7 @@ function tradeCheck(uT, give, aT, get) {
   const gv = give.map(findPlayer), gt = get.map(findPlayer); if (!gv.length && !gt.length) return { ok: false, msg: '선수를 선택하세요.' }; if (gv.some(p => !p || p.team !== uT) || gt.some(p => !p || p.team !== aT)) return { ok: false, msg: '잘못된 선수 선택' };
   const nU = G.teams[uT].length - gv.length + gt.length, nA = G.teams[aT].length - gt.length + gv.length; if (nU > 15 || nA > 15) return { ok: false, msg: '로스터 15명을 초과합니다.' }; if (nU < 12 || nA < 12) return { ok: false, msg: '로스터가 너무 적어집니다(최소 12명).' };
   const cap = capNow(), ap2 = P.AP2 * price(G.year), pu = payrollAfter(uT, gv, gt), pa = payrollAfter(aT, gt, gv), inU = gt.reduce((a, p) => a + p.sal, 0), outU = gv.reduce((a, p) => a + p.sal, 0);
-  const mU = tradeMatchErr(uT, inU, outU, gv.filter(p => p.sal > 0).length, pu), mA = tradeMatchErr(aT, outU, inU, gt.filter(p => p.sal > 0).length, pa);   /* 룰_트레이드FA §5 매칭 밴드(거래 뒤 연봉 기준) */
+  const mx = L => L.reduce((a, p) => Math.max(a, p.sal), 0), mU = tradeMatchErr(uT, inU, outU, gv.filter(p => p.sal > 0).length, pu, mx(gv)), mA = tradeMatchErr(aT, outU, inU, gt.filter(p => p.sal > 0).length, pa, mx(gt));   /* 룰_트레이드FA §5 매칭 밴드(거래 뒤 연봉 기준) */
   if (mU) return { ok: false, msg: `급여 매칭 위반(우리 팀): ${mU}` }; if (mA) return { ok: false, msg: `급여 매칭 위반: ${mA}` };
   if (typeof ownerGate === 'function') { const og = ownerGate(pu - payroll(uT)); if (!og.ok) return og; }
   const tvIn = gt.reduce((a, p) => a + tvEst(p), 0), tvOut = gv.reduce((a, p) => a + tvEst(p), 0), aiGain = tvOut - tvIn, need = 3 + .05 * (Math.abs(tvIn) + Math.abs(tvOut));

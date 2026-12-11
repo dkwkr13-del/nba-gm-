@@ -67,17 +67,18 @@ const ageCoef = a => a <= 24 ? 1.10 : a <= 27 ? 1.05 : a <= 30 ? 1.0 : a <= 33 ?
 const price = (y) => Math.pow(P.GROW, y);          // 시즌 인덱스 y의 물가 (0 = 2026-27)
 const capNow = () => P.CAP * price(G.year);
 /* ── 트레이드 연봉 매칭·하드캡 (룰_트레이드FA §5, 룰_CBA재정 §4 — 2023 CBA, 2024-25부터) ──
-   판정은 거래 뒤 팀 연봉 기준. 거래 뒤 캡 이하 → 매칭 없음 / 1차 에이프런 이하 → max(200%+$0.25M, 나간+확장 TPE, 125%+$0.25M) /
+   판정은 거래 뒤 팀 연봉 기준. 거래 뒤 캡 이하 → 매칭 없음 / 1차 에이프런 이하 → max(min(200%+$0.25M, 나간+확장 TPE), 125%+$0.25M) /
    1차 초과 → 100% / 2차 초과 → 100% + 2명 이상 연봉 합산 금지. 하드캡 팀은 거래·서명 뒤 그 에이프런을 넘을 수 없다(리그 연도 동안). */
-function matchMax(out, k = price(G.year)) { return Math.max(2 * out + .25 * k, out + P.TPEX * k, 1.25 * out + .25 * k); }
+function matchMax(out, k = price(G.year)) { return Math.max(Math.min(2 * out + .25 * k, out + P.TPEX * k), 1.25 * out + .25 * k); }   /* 구간별: ~$8.85M 200%+$0.25M / ~$35.38M 나간+확장 TPE / 그 위 125%+$0.25M (hoopsrumors TPE 용어집: '200%+$250K와 나간+$7.5M(캡 연동) 중 작은 값'과 '125%+$250K' 중 큰 값) */
 const hcOf = t => (G.hcap && G.hcap.y === G.year && G.hcap.t[t]) || 0;
 function hcSet(t, lv) { if (!G.hcap || G.hcap.y !== G.year) G.hcap = { y: G.year, t: {} }; const c = G.hcap.t[t]; G.hcap.t[t] = c ? Math.min(c, lv) : lv; }
 const hcLine = (t, k = price(G.year)) => { const h = hcOf(t); return h === 1 ? P.AP1 * k : h === 2 ? P.AP2 * k : Infinity; };
-function tradeMatchErr(t, inS, outS, nOut, payAfter) {   /* t가 inS를 받고 outS(nOut명)를 보낸 뒤 연봉 payAfter — 위반이면 사유, 아니면 null */
+function tradeMatchErr(t, inS, outS, nOut, payAfter, maxOut = outS) {   /* t가 inS를 받고 outS(nOut명, 그중 최고 연봉 maxOut)를 보낸 뒤 연봉 payAfter — 위반이면 사유, 아니면 null */
   const k = price(G.year), e = 1e-6;
   if (payAfter > hcLine(t, k) + e && inS > outS + e) return `${ABBR[t]}는 이번 시즌 ${hcOf(t) === 1 ? '1차' : '2차'} 에이프런 하드캡이 걸려 있어 거래 뒤 ${fmt(hcLine(t, k))}를 넘을 수 없습니다`;
+  /* 합산 금지: 2차 초과 팀은 보내는 선수 한 명의 연봉으로 감당되지 않는 연봉을 받을 수 없다(두 명 이상을 묶어 맞추는 것 자체가 금지 — 받는 연봉이 보내는 합보다 적어도) */
+  if (payAfter > P.AP2 * k + e && nOut >= 2 && inS > maxOut + e) return `${ABBR[t]}: 거래 뒤 2차 에이프런 초과 팀은 2명 이상 연봉을 묶어 받을 수 없습니다(합산 금지)`;
   if (payAfter <= P.CAP * k + e || inS <= outS + e) return null;
-  if (payAfter > P.AP2 * k && nOut >= 2) return `${ABBR[t]}: 거래 뒤 2차 에이프런 초과 팀은 2명 이상 연봉을 묶어 받을 수 없습니다(합산 금지)`;
   if (payAfter > P.AP1 * k) return `${ABBR[t]}: 거래 뒤 1차 에이프런 초과 팀은 보낸 연봉(${fmt(outS)})보다 많이 받을 수 없습니다(받는 ${fmt(inS)})`;
   const mx = matchMax(outS, k); return inS > mx + e ? `${ABBR[t]}: 받는 연봉 ${fmt(inS)}가 매칭 한도 ${fmt(mx)}(보낸 ${fmt(outS)} 기준)를 넘습니다` : null;
 }
