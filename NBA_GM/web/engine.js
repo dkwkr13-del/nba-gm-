@@ -135,13 +135,25 @@ function makeFiller(t, ovr) {
 }
 
 // ── 성장·계약가치 ──
-const driftExp = a => a <= 22 ? 2.2 : a <= 25 ? 1.0 : a <= 29 ? -.3 : a <= 31 ? -1.4 : a <= 34 ? -2.5 : -4.0;
+/* 나이별 기대 OVR 변화 — 룰_팀운영 §유망주 개발 곡선(27~29 정점 유지 ±2 · 30~32 −1~−3 · 33~35 −3~−6 · 36+ −5~−10)과
+   룰_선수시스템 §55 완전판(26~29 전성기 +0~1 · 36+ 클리프 −5~8)의 겹치는 범위로 맞춘 설계 추정. 시장 제안(marketOffer) 계약 가치·개인 트레이너 쇠퇴 감속(staff.js)도 이 값을 쓴다. */
+const driftExp = a => a <= 22 ? 2.2 : a <= 25 ? 1.0 : a <= 26 ? .5 : a <= 28 ? .2 : a <= 29 ? -.2 : a <= 31 ? -1.0 : a <= 32 ? -2.0 : a <= 33 ? -3.0 : a <= 34 ? -3.3 : a <= 35 ? -4.0 : -5.5;
+const DRIFT_SD = a => a <= 29 ? .8 : a <= 32 ? 1.1 : a <= 35 ? 1.5 : 2.0;
+/* 쇠퇴 시작 나이 보정(§55 쇠퇴 가속·방어): 성실성 S + 멘탈 S → +2세, 성실성 D/F → −2세. 성실성=workEthic, 멘탈은 인내 성향(pat)으로 근사(설계 추정) */
+const declineShift = p => { const we = hrand('trait', p.id, 'work'); return we >= .85 && hrand('trait', p.id, 'pat') >= .6 ? 2 : we < .15 ? -2 : 0; };
+/* 잠재까지 남은 차이 중 올해 메우는 비율: 18~22세 개발기에 앞당겨(§55 루키 연차표·§유망주 개발 곡선 "18~20 폭발적") 25~26세에 정점 도달 — 설계 추정 */
+const growFrac = a => a >= 26 ? 1 : Math.min(1, 1.8 / Math.max(1, 27 - a));
+/* 출전 시간과 성장(룰_팀운영 개발 트리거: 30분+ 최적화 · 20분 미만 벤치 결박 −2): 24세 이하·건강했던 시즌만.
+   v3 잠재(PEAK)가 기회를 이미 일부 반영하므로 문서 폭(−2)의 1/4 수준으로 줄인 설계 추정 */
+function minutesRb(p) { if (p.age > 24 || !(p.avail >= .9)) return 0; const m = p.mpg || 0; return m >= 30 ? .5 : m >= 24 ? .25 : m < 12 ? -.5 : 0; }
 function grow(p, rb = 0) {
   if (p.motiv && p.motiv.n > 0) { rb += p.motiv.v * .035; p.motiv.n--; }   /* 슬라이드 반발 심리(press.js): 첫 두 오프시즌 성장에 소폭 가산 */
   if (p.slRb) { rb += p.slRb; p.slRb = 0; }   // 서머리그 성장 보너스 (summer.js, 1회)
   const a = p.age; let step;
-  if (a <= 26) step = (p.peak - p.ovr) / Math.max(1, 27 - a) + gauss(0, 1.0);
-  else if (a <= 29) step = gauss(-.3, .8); else if (a <= 31) step = gauss(-1.4, 1.2); else if (a <= 34) step = gauss(-2.5, 1.5); else step = gauss(-4, 1.8);
+  if (a <= 26) step = (p.peak - p.ovr) * growFrac(a) + gauss(0, 1.0);
+  else { const ad = a - declineShift(p); let d = driftExp(Math.max(27, ad)); if (d < 0 && p.flag.includes('major_inj')) d *= 1.5;   /* 큰 부상 경험: 쇠퇴 ×1.5(§55) */
+    step = gauss(d, DRIFT_SD(Math.max(27, ad))); }
+  if (a <= 26 && step > 0 && p.avail < .5) step *= .5;   /* 부상 시즌: 성장 50% 감소(룰_팀운영 개발 트리거) */
   const r = rnd(); if (r < .02) { step -= 6; if (!p.flag.includes('major_inj')) p.flag.push('major_inj'); } else if (r < .09) step -= 2;
   step += rb + (typeof facGrow === 'function' ? facGrow(p) : 0) + (typeof stfGrow === 'function' ? stfGrow(p) : 0); if (rb > 0 && a <= 28) p.peak += rb * .6;
   p.ovr = Math.min(99, p.ovr + step); p.age++; p.maxOvr = Math.max(p.maxOvr, p.ovr);
@@ -267,19 +279,37 @@ function contractOptions(p, Y, t) {   // 실제 계약의 선수/팀 옵션 (opt
 function aiFaFits(t, p, pay, yi) {
   return p.sal <= 0 || pay + p.sal <= Math.min(P.AP1 * price(yi), typeof aiPayCap === 'function' && (G.user != null || G.fin) ? aiPayCap(t, yi) : 1e9) || p.sal <= 3 * price(yi);
 }
+/* 은퇴 확률 — 룰_선수시스템 §55 [은퇴 결정 시스템]: 나이 보정(36세 5% · 37 15% · 38 35% · 39 55% · 40+ 70%)
+   + OVR 73 이하 +20% + 로스터 끄트머리 역할 +15% + 성실성 S −10%/F +20% + 우승 미달성 +10%.
+   가산 항목은 32세부터만 적용(젊은 선수 은퇴 방지, 설계 추정). 우승은 게임 안에서 확인된 것만 센다(실존 선수의 이전 우승은 데이터 없음 → 감점 안 함).
+   R: 소속 로스터(없으면 FA — 끄트머리 역할로 본다). 성장(grow)·나이 증가 뒤에 부른다. */
+const RET_BASE = a => a >= 40 ? .70 : a >= 39 ? .55 : a >= 38 ? .35 : a >= 37 ? .15 : a >= 36 ? .05 : 0;
+function hasRing(p) { return !!(p.hist && G.champs && p.hist.some(h => G.champs.some(c => c.y === seasonLabel(h[0]) && c.t === h[3]))); }
+function retireProb(p, R) {
+  const a = p.age; if (a < 32) return 0; let pr = RET_BASE(a);
+  if (p.ovr <= 73) pr += .20;
+  const end = !R || (p.lastMpg || 0) < 12; if (end) pr += .15;
+  const we = hrand('trait', p.id, 'work'); if (we >= .85) pr -= .10; else if (we < .15) pr += .20;
+  if (!p.real && !hasRing(p)) pr += .10;
+  return clamp(pr, 0, .97);
+}
 function offseasonRest() {
   const Y = G.year; if (typeof stashSeason === 'function') stashSeason(Y); if (typeof deadRoll === 'function') deadRoll();
   for (const t in G.teams) for (const p of G.teams[t]) { p.lastUsg = p.usg; p.lastPpg = p.ppg; p.lastMpg = p.mpg; }
   for (const t in G.teams) { const R = G.teams[t];
     for (const p of R.slice()) {
-      if (p.stashedY === Y) p.stashedY = null; else grow(p, p.roleBoost || 0);   /* 올해 스태시에서 합류한 선수는 해외 성장으로 이미 반영 */
+      if (p.stashedY === Y) p.stashedY = null; else grow(p, (p.roleBoost || 0) + minutesRb(p));   /* 올해 스태시에서 합류한 선수는 해외 성장으로 이미 반영 */
       if (p.draftYear !== Y) { contractOptions(p, Y, +t); const sch = p.sched && Math.abs(p.sal - p.sched[0]) < 1e-6; p.years--;
         if (p.ext && p.years <= 0) { p.sal = p.ext.sal; p.years = p.ext.years; p.ext = null; p.sched = null; }
         else if (sch && p.years > 0 && p.sched.length > 1) { p.sched.shift(); p.sal = p.sched[0]; }   // 실제 계약: 확정 연봉표 그대로 (명목 $)
         else { p.sched = null; if (p.years > 0 && !p.rookie) p.sal *= 1.05; } }
-      if (p.age >= 39 || (p.age >= 31 && p.ovr < 69) || (p.age >= 35 && rnd() < .25)) { R.splice(R.indexOf(p), 1); G.retired.push(p.name + '(' + p.age + ')'); if (G.retired.length > 40) G.retired.shift(); }
+      if (rnd() < retireProb(p, R)) { R.splice(R.indexOf(p), 1); G.retired.push(p.name + '(' + p.age + ')'); if (G.retired.length > 40) G.retired.shift(); }
     } }
-  for (const p of G.fa.slice()) { grow(p); if ((p.age >= 30 && p.ovr < 72) || p.ovr < 60) G.fa.splice(G.fa.indexOf(p), 1); }
+  for (const p of G.fa.slice()) { grow(p); if (p.ovr < 60 || (p.age >= 30 && p.ovr < 66) || rnd() < retireProb(p, null)) G.fa.splice(G.fa.indexOf(p), 1); }   /* FA: 일자리 없는 노장·은퇴 확률(아래) */
+  if (G.user != null && G.teams[G.user]) for (const p of G.teams[G.user]) {   /* §55: 우리 선수 은퇴는 1시즌 전에 말로 예고(확률·수치 비노출) */
+    if (p.age < 34 || p.retHint === Y) continue; const nx = retireProb(Object.assign({}, p, { age: p.age + 1 }), G.teams[G.user]);
+    if (nx >= .4) { p.retHint = Y; if (typeof say === 'function') say(`${p.name}: 주변에 "다음 시즌이 마지막이 될 수도 있다"는 이야기를 하고 있습니다 — 다음 오프시즌 은퇴 가능성`, 'hot'); }
+  }
   if (typeof twOffseasonGrow === 'function') twOffseasonGrow();
   if (typeof dr2AI === 'function') dr2AI();   // 2라운드 지명자 진로(정식·투웨이) — 투웨이 만료 정리 뒤, AI FA 영입 전   // 정규·FA 성장 뒤에 (방출·전환된 투웨이가 두 번 성장하지 않도록)
   for (const t in G.teams) { const R = G.teams[t]; const sorted = R.map(q => q.est).sort((a, b) => b - a); const coreLine = R.length > 5 ? sorted[4] : 0;
