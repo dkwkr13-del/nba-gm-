@@ -1,0 +1,265 @@
+import type { CBAConfig, ContractOptionType, Team, Player, TeamExceptionUsage } from '../types/game';
+import { optionsFor } from './rookieOptions';
+
+export type SalaryRow = {
+  year: number;
+  salary: number;
+  guaranteed: number;
+  option: ContractOptionType;
+  decided?: 'exercise' | 'decline';
+};
+export type ReleaseCharge = {
+  id: string;
+  playerId: string;
+  name: string;
+  start: number;
+  amounts: number[];
+  reason: string;
+  stretched: boolean;
+};
+export type FiscalRecord = {
+  year: number;
+  payroll: number;
+  tax: number;
+  repeater: boolean;
+  distribution: number;
+  floor: number;
+  revenue: number;
+  cost: number;
+  net: number;
+  grade: string;
+  crowd: number;
+  fanSupport: number;
+};
+export type BudgetPlan = {
+  tickets: 'value' | 'regular' | 'premium';
+  focus: 'balanced' | 'academy' | 'health' | 'economy';
+};
+export type FinanceBook = {
+  tpe?: import('./exchange').Tpe[];
+  charges: ReleaseCharge[];
+  history: FiscalRecord[];
+  plan: BudgetPlan;
+  usage?: TeamExceptionUsage;
+  lastBae?: number;
+  hardCapReasons?: string[];
+  approvedPayroll?: number;
+  extensions?: Record<string, import('./extension').ExtensionTalk>;
+};
+export const freshFinance = (): FinanceBook => ({
+  charges: [],
+  history: [],
+  plan: { tickets: 'regular', focus: 'balanced' },
+});
+export const book = (t: Team) => t.finance ?? freshFinance();
+export const capYear = (
+  season: number,
+  off?: { draftYear: number; summer?: { phase: string }; stage: string } | null
+) =>
+  off && (off.stage === 'free_agency' || ['games', 'priority', 'complete'].includes(off.summer?.phase ?? ''))
+    ? off.draftYear
+    : season;
+export const leagueYear = (date: string) => Number(date.slice(0, 4)) - (Number(date.slice(5, 7)) < 7 ? 1 : 0);
+export function projectedCba(cba: CBAConfig, years = 1) {
+  let next = { ...cba };
+  for (let i = 0; i < years; i++)
+    next = Object.fromEntries(
+      Object.entries(next).map(([k, v]) => [k, Math.round(v * 1.07)])
+    ) as unknown as CBAConfig;
+  return next;
+}
+export function endYear(p: Player, now: number) {
+  if (p.contractEndYear) return p.contractEndYear;
+  if (p.isExpiring) return now + 1;
+  const period = p.contract.match(/\b(\d{4})-(\d{2,4})\b/);
+  if (period) {
+    let y = Number(period[2]) + (period[2].length === 2 ? Math.floor(+period[1] / 100) * 100 : 0);
+    if (y < +period[1]) y += 100;
+    return y;
+  }
+  return now + (p.isExpiring ? 1 : Math.max(1, Number(p.contract.match(/(\d+)yr/i)?.[1] ?? 1)));
+}
+export function salarySchedule(
+  start: number,
+  years: number,
+  amount: number,
+  raise: number,
+  option: ContractOptionType = 'none',
+  lastGuarantee = 1
+): SalaryRow[] {
+  return Array.from({ length: years }, (_, i) => {
+    const salary = Math.round(amount * (1 + i * raise)),
+      last = i === years - 1;
+    const opt = last ? option : 'none';
+    return {
+      year: start + i,
+      salary,
+      guaranteed: opt === 'TO' ? 0 : last && opt === 'none' ? Math.round(salary * lastGuarantee) : salary,
+      option: opt,
+    };
+  });
+}
+// 구 저장은 최초 계약 문자열에서 만료 시점만 추출한다. 실제 제안으로 체결한 계약은 연도별 액수를 고정한다.
+export function salaryLines(p: Player, now: number): SalaryRow[] {
+  const start = Math.max(now, p.rookieMeta?.entryYear ?? p.rookieMeta?.draftYear ?? now);
+  const end = endYear(p, now);
+  if (p.salarySchedule)
+    return p.salarySchedule.filter((r) => r.year >= start && r.year < end && r.decided !== 'decline');
+  const rookie = optionsFor(p, now + 1);
+  const opt: ContractOptionType = /\bPO\b/.test(p.contract)
+    ? 'PO'
+    : /\bTO\b/.test(p.contract) && !/\bRS\b|2R-Exc/.test(p.contract)
+      ? 'TO'
+      : 'none';
+  let amount = p.salary;
+  const rows: SalaryRow[] = [];
+  for (let y = start; y < end; y++) {
+    const o = rookie.find((v) => v.year === y);
+    if (y > start) amount = o?.salary ?? Math.round(amount * 1.05);
+    const option = o ? 'TO' : y === end - 1 && y > now ? opt : 'none';
+    rows.push({
+      year: y,
+      salary: amount,
+      guaranteed: option === 'TO' && o?.decision !== 'exercise' ? 0 : amount,
+      option,
+      decided: o?.decision,
+    });
+  }
+  return rows;
+}
+export function upcomingOption(p: Player, year: number) {
+  if (p.isTwoWay || optionsFor(p, year).some((o) => o.year === year)) return;
+  return salaryLines(p, year - 1).find((r) => r.year === year && r.option !== 'none' && !r.decided);
+}
+export function deadIn(t: Team, y: number) {
+  return book(t).charges.reduce((n, c) => n + (c.amounts[y - c.start] ?? 0), 0);
+}
+export function releaseQuote(p: Player, now: number, stretch = false, forgiven = 0) {
+  if (p.isTwoWay) return { amounts: [] as number[], total: 0 };
+  const rows = salaryLines(p, now);
+  const amounts = rows.map((r, i) => Math.max(0, r.guaranteed - (i === 0 ? forgiven : 0)));
+  while (amounts.length && !amounts.at(-1)) amounts.pop();
+  const total = amounts.reduce((n, v) => n + v, 0);
+  if (!stretch || !total) return { amounts, total };
+  const years = amounts.length * 2 + 1,
+    base = Math.floor(total / years);
+  return { amounts: Array.from({ length: years }, (_, i) => base + Number(i < total % years)), total };
+}
+// 이미 분리한 팀에만 사용한다. 소유권 승계 시 해당 방출 내역만 지울 수 있도록 계약별로 보존한다.
+export function bookRelease(t: Team, p: Player, now: number, reason: string, stretch = false, forgiven = 0) {
+  const { amounts, total } = releaseQuote(p, now, stretch, forgiven);
+  if (total) {
+    const b = book(t);
+    const row = {
+      id: [p.id, now, b.charges.length].join('/'),
+      playerId: p.id,
+      name: p.name,
+      start: now,
+      amounts,
+      reason,
+      stretched: stretch,
+    };
+    t.finance = { ...b, charges: [...b.charges, row] };
+    t.deadCap += amounts[0];
+    t.deadCapNote = [t.deadCapNote === '없음' ? '' : t.deadCapNote, p.name + ' ' + reason]
+      .filter(Boolean)
+      .join(' · ');
+  }
+  return amounts[0] ?? 0;
+}
+export function payroll(t: Team) {
+  return t.players.reduce((n, p) => n + (p.isTwoWay ? 0 : p.salary), t.deadCap);
+}
+export function cancelRelease(t: Team, playerId: string, now: number, oldAmount: number) {
+  const b = book(t);
+  const idx = b.charges.findLastIndex((c) => c.playerId === playerId && c.start === now);
+  const amount = idx < 0 ? oldAmount : b.charges[idx].amounts[0];
+  t.deadCap = Math.max(0, t.deadCap - amount);
+  if (idx >= 0) t.finance = { ...b, charges: b.charges.filter((_, i) => i !== idx) };
+  if (!t.deadCap) t.deadCapNote = '없음';
+  t.payroll = payroll(t);
+}
+export function levy(pay: number, cba: CBAConfig, repeater = false) {
+  const width = cba.taxMle;
+  let rest = Math.max(0, pay - cba.luxuryTax);
+  const bands: { rate: number; base: number; tax: number }[] = [];
+  for (let i = 0; rest > 0 && width > 0; i++) {
+    const rate = ([1, 1.25, 3.5][i] ?? 4.75 + 0.5 * (i - 3)) + (repeater ? 2 : 0);
+    const base = Math.min(width, rest);
+    bands.push({ rate, base, tax: Math.round(rate * base) });
+    rest -= base;
+  }
+  return { bands, tax: bands.reduce((n, b) => n + b.tax, 0) };
+}
+export function isRepeater(t: Team, y: number) {
+  return book(t).history.filter((r) => r.year >= y - 4 && r.year < y && r.tax > 0).length >= 3;
+}
+export function apronAfterTrade(t: Team, out: number[], incoming: number, cba: CBAConfig) {
+  const sum = out.reduce((a, b) => a + b, 0);
+  if (t.payroll + incoming - sum <= cba.salaryCap) return null;
+  if (incoming > sum) return '1st' as const;
+  if (out.length > 1 && incoming > Math.max(...out)) return '2nd' as const;
+  return null;
+}
+export function bindCap(t: Team, level: '1st' | '2nd' | null, reason: string) {
+  if (!level) return;
+  if (t.hardCap !== '1st') t.hardCap = level;
+  const b = book(t);
+  t.finance = { ...b, hardCapReasons: [...new Set([...(b.hardCapReasons ?? []), reason])] };
+}
+export function nextBook(t: Team, y: number): Partial<Team> {
+  const b = book(t),
+    charges = b.charges.filter((c) => c.start + c.amounts.length > y);
+  const deadCap = deadIn(t, y);
+  return {
+    finance: {
+      ...b,
+      charges,
+      extensions: {},
+      hardCapReasons: [],
+      usage: undefined,
+      approvedPayroll: undefined,
+    },
+    hardCap: null,
+    deadCap,
+    deadCapNote: deadCap
+      ? charges
+          .filter((c) => c.amounts[y - c.start])
+          .map((c) => c.name + ' ' + c.reason)
+          .join(' · ')
+      : '없음',
+  };
+}
+export function projectTeam(t: Team, y: number, cba: CBAConfig, period = 5) {
+  const roster = t.players.filter((p) => !p.isTwoWay).map((p) => ({ p, lines: salaryLines(p, y) }));
+  const history = book(t)
+    .history.filter((r) => r.year < y)
+    .sort((a, b) => a.year - b.year)
+    .slice(-4)
+    .map((r) => r.tax > 0);
+  return Array.from({ length: period }, (_, i) => {
+    const year = y + i,
+      rules = projectedCba(cba, i);
+    const rows = roster.flatMap(({ p, lines }) => {
+      const line = lines.find((r) => r.year === year);
+      return line ? [{ ...line, p }] : [];
+    });
+    const dead = i ? deadIn(t, year) : t.deadCap;
+    const committed = rows.reduce((n, r) => n + r.guaranteed, dead);
+    const gross = rows.reduce((n, r) => n + r.salary, dead);
+    const repeat = history.slice(-4).filter(Boolean).length >= 3;
+    const { tax } = levy(gross, rules, repeat);
+    history.push(tax > 0);
+    return {
+      year,
+      cba: rules,
+      rows,
+      dead,
+      committed,
+      gross,
+      repeat,
+      tax,
+      floor: Math.max(0, rules.salaryFloor - gross),
+    };
+  });
+}

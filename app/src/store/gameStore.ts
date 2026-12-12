@@ -1,3 +1,6 @@
+import {book,bookRelease,payroll,type BudgetPlan} from '../engine/financeBook';
+import {closeFinance,fiscalTrust} from '../engine/fiscal';
+import {negotiateExtension,type ExtensionOffer} from '../engine/extension';
 import {closeLedger,seedLedger} from '../engine/pickLedger';
 import {runSummer,type SummerCommand} from '../engine/summerFlow';
 import {newSummer,openSummerGame,type SummerLeagueState} from '../engine/summer';
@@ -44,7 +47,7 @@ import {
 import {
   advanceFreeAgencyDay,
   applySignAndTrade,
-  computeContractTotalValue,
+  computeContractTotalValue,computeTeamCapSheet,
   createEmptyExceptionUsage,
   createInitialFreeAgencyState,
   evaluateFaOfferInterest,
@@ -311,7 +314,9 @@ interface GameStore {
   moveBigBoardProspect: (prospectId: string, direction: 'up' | 'down') => Promise<void>;
 
   signFreeAgent: (faId: string, salary: number, contractLabel: string, isTwoWay: boolean) => Promise<void>;
-  waivePlayer: (playerId: string) => Promise<void>;
+  waivePlayer: (playerId: string,stretch?:boolean) => Promise<void>;
+  changeBudget:(plan:BudgetPlan)=>Promise<void>;
+  extendContract:(id:string,offer:ExtensionOffer,sign:boolean)=>Promise<void>;
   proposeTrade: (proposal: MultiTeamTradeProposal) => Promise<void>;
   executeMultiTeamTrade: (proposal: MultiTeamTradeProposal) => Promise<boolean>;
   updateTactics: (tactics: TeamTactics) => Promise<void>;
@@ -1457,7 +1462,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   signFreeAgent: async (faId, salary, contractLabel, isTwoWay) => {
     const state = get();
-    if (!state.userTeamId) return;
+    if (!state.userTeamId||state.offseason) return;
     const teamIdx = state.teams.findIndex((t) => t.id === state.userTeamId);
     const fa = state.freeAgents.find((f) => f.id === faId);
     if (teamIdx < 0 || !fa) return;
@@ -1487,7 +1492,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
 
     const newPlayer: Player = {
-      id: fa.rookieMeta?.careerId ?? `${team.abbr.toLowerCase()}-${fa.id}`,
+      id: fa.rookieMeta?.careerId ?? fa.careerId??detailFor(fa).origin,
       name: fa.name,
       pos: fa.pos,
       age: fa.age,
@@ -1533,7 +1538,26 @@ export const useGameStore = create<GameStore>((set, get) => ({
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
-  waivePlayer: async (playerId) => {
+  changeBudget:async(plan)=>{
+    const s=get();
+    if(!s.userTeamId||s.offseason&&!s.freeAgency)return;
+    const teams=s.teams.map(t=>t.id===s.userTeamId?{...t,finance:{...book(t),plan:{...plan}}}:t);
+    set({teams,toast:{message:'운영 예산과 입장권 정책을 변경했습니다.',tone:'success'}});
+    await get().saveToSlot(0,'자동 저장 (AUTO)');
+  },
+  extendContract:async(id,offer,sign)=>{
+    const s=get();
+    if(!s.userTeamId||s.offseason&&!s.freeAgency)return;
+    const teams=structuredClone(s.teams),t=teams.find(v=>v.id===s.userTeamId)!,p=t.players.find(v=>v.id===id);
+    if(!p)return;
+    try{
+      const message=negotiateExtension(t,p,offer,{year:s.seasonStartYear,date:s.currentDate,cba:s.cba,history:s.seasonHistory},sign);
+      const log:ActivityLog={id:'extension-'+Date.now(),type:sign?'signing':'system',date:s.currentDate,message:p.name+' · '+message};
+      set({teams,logs:[log,...s.logs].slice(0,200),toast:{message,tone:sign?'success':'info'}});
+      await get().saveToSlot(0,'자동 저장 (AUTO)');
+    }catch(error){set({toast:{message:String(error instanceof Error?error.message:error),tone:'error'}})}
+  },
+  waivePlayer: async (playerId,stretch=false) => {
     const state = get();
     if (!state.userTeamId) return;
     const teamIdx = state.teams.findIndex((t) => t.id === state.userTeamId);
@@ -1544,21 +1568,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!player) return;
 
     const nextPlayers = team.players.filter((p) => p.id !== playerId);
-    const addedDeadCap = player.isTwoWay ? 0 : player.salary;
-    const nextDeadNote =
-      addedDeadCap > 0
-        ? team.deadCapNote === '없음'
-          ? `${player.name} ($${(addedDeadCap / 1_000_000).toFixed(2)}M)`
-          : `${team.deadCapNote}, ${player.name} ($${(addedDeadCap / 1_000_000).toFixed(2)}M)`
-        : team.deadCapNote;
-
+    if(state.offseason&&!state.freeAgency){
+      set({toast:{message:'드래프트·서머리그 중에는 해당 화면에서 로스터를 조정하세요.',tone:'info'}});return;
+    }
     const nextTeam: Team = {
-      ...team,
-      players: nextPlayers,
-      deadCap: team.deadCap + addedDeadCap,
-      deadCapNote: nextDeadNote,
-      teamOvr: computeTeamOvr(nextPlayers),
+      ...team,players:nextPlayers,teamOvr:computeTeamOvr(nextPlayers),starterIds:team.starterIds?.filter(v=>v!==playerId)
     };
+    const addedDeadCap=bookRelease(nextTeam,player,state.seasonStartYear,stretch?'스트레치 방출':'웨이브',stretch);
+    nextTeam.payroll=payroll(nextTeam);
 
     const nextTeams = [...state.teams];
     nextTeams[teamIdx] = nextTeam;
@@ -1596,7 +1613,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         ratings: player.ratings,
         developmentProfile: detailFor(player),
         rookieMeta: player.rookieMeta,
-        injuryHistory:player.injuryHistory,contractHistory:player.contractHistory,
+        injuryHistory:player.injuryHistory,contractHistory:player.contractHistory,careerId:player.id,
       };
       nextFreeAgents = [returnedFA, ...state.freeAgents];
     }
@@ -1754,7 +1771,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       offer.proposal,
       state.currentDate,
       state.season,
-      false
+      false,state.cba
     );
 
     const movedUserIds = new Set(
@@ -1842,6 +1859,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   clearCounterOfferDraft: () => set({ counterOfferDraft: null }),
 
   proposeTrade: async (proposal) => {
+    if(get().offseason&&!get().freeAgency){set({toast:{message:'드래프트 당일 거래는 드래프트 화면에서, 일반 거래는 FA 개장 후에 진행하세요.',tone:'info'}});return}
     const teams = negotiate(get(),proposal);
     if (!teams) {
       set({ toast: { message: '협상 기한과 자산 보유 상태를 다시 확인하세요.', tone: 'info' } });
@@ -1853,7 +1871,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   executeMultiTeamTrade: async (proposal) => {
     const state = get();
-    if (!state.userTeamId || !canSign(state,proposal)) {
+    if (!state.userTeamId || (state.offseason&&!state.freeAgency) || !canSign(state,proposal)) {
       set({ toast: { message: '조건이 달라졌거나 합의가 만료됐습니다. 새로 제안하세요.', tone: 'info' } });
       return false;
     }
@@ -1863,7 +1881,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       proposal,
       state.currentDate,
       state.season,
-      false
+      false,state.cba
     );
 
     const movedUserIds = new Set(
@@ -3466,6 +3484,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const ordered = orderByPublicRank(state.upcomingDraftClass, adv.scouting!.reports);
     const teams = structuredClone(advanceRights(state.teams, draftYear));
     const off = runDraftLottery(teams, draftYear, ordered, state.playoffs);
+    const rounds:Record<string,number>={};
+    for(const series of state.playoffs.series)for(const id of [series.lowSeedId,series.highSeedId])rounds[id]=Math.max(rounds[id]??0,series.round);
+    closeFinance(teams,state.seasonStartYear,state.cba,rounds);
     closeLedger(teams,draftYear,off.pickSlots,state.cba);
 
     if (state.userTeamId && off.pickSlots[0]?.ownerTeamId === state.userTeamId) {
@@ -3872,7 +3893,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const fa = state.freeAgents.find((f) => f.id === input.faId);
     if (!userTeam || !fa) return false;
 
-    const usage = state.freeAgency?.teamExceptions[userTeam.id] ?? createEmptyExceptionUsage();
+    if(state.offseason&&!state.freeAgency){set({toast:{message:'서머리그 우선 협상 종료 후 7월 1일 FA가 열립니다.',tone:'info'}});return false}
+    const usage = state.freeAgency?.teamExceptions[userTeam.id] ?? userTeam.finance?.usage??createEmptyExceptionUsage();
     const valCheck = validateFaContractOffer({
       team: userTeam,
       fa,
@@ -3890,27 +3912,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return false;
     }
 
-    const sheet = {
-      committedPayroll: userTeam.payroll,
-      capHoldsTotal: 0,
-      capChargeTotal: userTeam.payroll,
-      capSpace: Math.max(0, state.cba.salaryCap - userTeam.payroll),
-      roomUnderTax: Math.max(0, state.cba.luxuryTax - userTeam.payroll),
-      roomUnderFirstApron: Math.max(0, state.cba.firstApron - userTeam.payroll),
-      roomUnderSecondApron: Math.max(0, state.cba.secondApron - userTeam.payroll),
-      apronStatus: 'over_cap' as const,
-      stdCount: userTeam.players.filter((p) => !p.isTwoWay).length,
-      twCount: userTeam.players.filter((p) => p.isTwoWay).length,
-      nonTaxMleRemaining: Math.max(0, state.cba.nonTaxMle - usage.nonTaxMleUsed),
-      taxMleRemaining: Math.max(0, state.cba.taxMle - usage.taxMleUsed),
-      roomMleRemaining: Math.max(0, state.cba.roomMle - usage.roomMleUsed),
-      baeAvailable: !usage.baeUsed,
-      canUseNonTaxMle: true,
-      canUseTaxMle: true,
-      canUseRoomMle: true,
-      canUseBae: true,
-      canAcquireSnt: true,
-    };
+    const sheet=computeTeamCapSheet(userTeam,state.freeAgents,state.cba,usage);
     const excCeil = getExceptionCeilingForFa(input.exceptionUsed, fa, sheet, state.cba);
     const raisePct = excCeil.raisePct;
     const totalValue = computeContractTotalValue(input.firstYearSalary, input.years, raisePct);
@@ -3968,6 +3970,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         cba: state.cba,
         date: state.currentDate,
       });
+      if(fin.rejected){set({toast:{message:fin.rejected,tone:'error'}});return false}
       const log: ActivityLog = {
         id: `log-fa-${Date.now()}`,
         date: state.currentDate,
@@ -4061,6 +4064,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       cba: state.cba,
       date: nextFaState.currentDate,
     });
+    if(fin.rejected){set({toast:{message:fin.rejected,tone:'error'}});return false}
     const log: ActivityLog = {
       id: `log-sign-${Date.now()}`,
       date: nextFaState.currentDate,
@@ -4235,6 +4239,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       wasRfaMatch: match,
     });
 
+    if(fin.rejected){set({toast:{message:fin.rejected,tone:'error'}});return}
     const log: ActivityLog = {
       id: `log-rfa-dec-${Date.now()}`,
       date: state.freeAgency.currentDate,
@@ -4270,6 +4275,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
     let faState = state.freeAgency;
 
+    // 위임하더라도 같은 7월 일정을 거치며 구두 합의·48시간 매칭·예외 소진을 순서대로 적용한다.
+    const marketLogs:ActivityLog[]=[];
+    for(let i=0;i<31&&faState.currentDate<faState.closingDate;i++){
+      const day=advanceFreeAgencyDay({teams,freeAgents,freeAgency:faState,userTeamId:delegate?null:state.userTeamId,cba:state.cba});
+      teams=day.teams;
+      freeAgents=day.freeAgents;
+      faState=day.freeAgency;
+      marketLogs.unshift(...day.logs);
+    }
     // Auto-settle any remaining verbal agreements or open RFA offer sheets
     if (faState) {
       const pendingSettles = faState.offers.filter(
@@ -4288,6 +4302,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         teams = fin.teams;
         freeAgents = fin.freeAgents;
         faState = fin.freeAgency;
+        if(fin.rejected)marketLogs.push({id:'defer-'+off.id,type:'system',date:faState.currentDate,message:'[FA 계약 보류] '+fin.signing.faName+' · '+fin.rejected});
       }
     }
 
@@ -4341,6 +4356,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const nextFrontOfficeCamp = nextUserTeam
       ? createInitialFrontOfficeState(nextUserTeam, filled.teams, state.cba, startDate, state.frontOffice)
       : state.frontOffice;
+    if(nextFrontOfficeCamp&&nextUserTeam){
+      const impact=fiscalTrust(nextUserTeam,nextStartYear-1);
+      nextFrontOfficeCamp.gmTrust=Math.max(0,Math.min(100,nextFrontOfficeCamp.gmTrust+impact));
+    }
     const campTeams = filled.teams.map((t) => ensureTeamLockerProfile(t));
     const campUserTeam = campTeams.find((t) => t.id === state.userTeamId);
     const nextLockerRoomCamp = campUserTeam
@@ -4379,7 +4398,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       userTradeBlockIds: [],
       counterOfferDraft: null,
       scouting: reviewClasses(createInitialScoutingState(nextDraftClass, nextStartYear + 1, state.scouting, state.offseason),
-        nextStartYear,state.teams,state.careerStats,state.userTeamId),
+        nextStartYear,campTeams,state.careerStats,state.userTeamId),
       currentAwards: null,
       frontOffice: nextFrontOfficeCamp,
       lockerRoom: nextLockerRoomCamp,
@@ -4389,7 +4408,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       selectedMessageId: newSeasonInbox[0]?.id ?? null,
       prepReviewed: false,
       activeTab: 'home',
-      logs: [log, ...state.logs].slice(0, 200),
+      logs: [log, ...marketLogs, ...state.logs].slice(0, 200),
       toast: { message: `${nextSeasonLabel} 트레이닝 캠프가 시작되었습니다!`, tone: 'success' },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');

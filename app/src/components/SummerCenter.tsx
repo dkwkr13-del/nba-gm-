@@ -17,6 +17,8 @@ import {
 import { useGameStore } from '../store/gameStore';
 import { formatMillions as money } from '../utils/format';
 import { gradeBoard, publicRank, rangeText } from '../engine/draftIntel';
+import {optionBoard} from '../engine/extension';
+import {projectTeam} from '../engine/financeBook';
 import { dueOptions, autoOption } from '../engine/rookieOptions';
 import {
   contractNames,
@@ -260,24 +262,17 @@ function InviteDesk({ s, t }: Props) {
 
 function Options({ s, t }: Props) {
   const { cba, summerAction, playerStats } = useGameStore();
-  const due = dueOptions(t, s.year),
-    unanswered = due.filter((v) => !s.votes[v.player.id]);
-  const cost = due.reduce((n, v) => n + (s.votes[v.player.id] === 'exercise' ? v.option.salary : 0), 0);
-  const base = t.players
-    .filter((p) => !p.isTwoWay && !p.isExpiring && !due.some((v) => v.player.id === p.id))
-    .reduce(
-      (n, p) =>
-        n +
-        ((p.rookieMeta?.entryYear ?? p.rookieMeta?.draftYear) === s.year
-          ? p.salary
-          : Math.round(p.salary * 1.05)),
-      0
-    );
+  const due=dueOptions(t,s.year),veterans=optionBoard(t,s.year,cba);
+  const pending=[...due,...veterans.filter(v=>v.option.option==='TO')];
+  const unanswered=pending.filter(v=>!s.votes[v.player.id]);
+  const cost=pending.reduce((n,v)=>n+(s.votes[v.player.id]==='exercise'?v.option.salary:0),0);
+  const next=projectTeam(t,s.year-1,cba,2)[1];
+  const base=next.rows.filter(r=>!pending.some(v=>v.player.id===r.p.id)&&!veterans.some(v=>v.player.id===r.p.id&&!v.stay)).reduce((n,r)=>n+r.salary,next.dead);
   return (
     <>
       <div className="sl-topline">
         <div>
-          <h3>신인 팀 옵션 심사</h3>
+          <h3>신인·베테랑 옵션 심사</h3>
           <small>6월 30일 마감 · 거절한 해의 급여는 해제되며 선수가 FA로 이동합니다.</small>
         </div>
         <div className="sl-row">
@@ -310,6 +305,14 @@ function Options({ s, t }: Props) {
         </div>
       </div>
       <div className="sl-options">
+        {veterans.map(({player:p,option:o,stay})=><div className="sl-section" key={p.id}>
+          <div className="sl-topline"><div><small>{p.pos} · {o.option==='PO'?'선수':'구단'} 옵션 · {p.age}세</small><h3>{p.name}</h3></div><strong className="sl-gold">{money(o.salary)}</strong></div>
+          <p>시즌 {playerStats[p.id]?.gp??0}경기 · 부상 {p.injuryHistory?.length??0}건</p>
+          {o.option==='PO'?<strong>{stay?'선수 결정 · 옵션 행사':'선수 결정 · FA 신청'}</strong>:<>
+            <small>재정팀 의견　{stay?'유지':'시장 검토'}</small>
+            <div className="sl-row">{(['exercise','decline'] as const).map(v=><button key={v} className="btn" aria-pressed={s.votes[p.id]===v} onClick={()=>summerAction({type:'vote',id:p.id,vote:v})}>{v==='exercise'?'행사':'거절'}</button>)}</div>
+          </>}
+        </div>)}
         {due.map(({ player: p, option: o }) => {
           const history = p.developmentProfile?.history ?? [],
             stats = playerStats[p.id];
@@ -349,8 +352,8 @@ function Options({ s, t }: Props) {
           );
         })}
       </div>
-      {!due.length && (
-        <div className="sl-note">올해 행사할 신인 팀 옵션이 없습니다. 대회 시작을 선택하세요.</div>
+      {!pending.length && (
+        <div className="sl-note">올해 행사할 팀 옵션이 없습니다. 대회 시작을 선택하세요.</div>
       )}
       <small>
         초청 결과　{Object.entries(s.market.winners).filter(([, team]) => team === t.id).length}명 합류 ·

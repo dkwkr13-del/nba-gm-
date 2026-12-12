@@ -147,8 +147,8 @@ describe('Trade Deadline & Calendar Helpers', () => {
 });
 
 describe('2026-27 NBA CBA Salary Matching Tiers', () => {
-  it('enforces Non-Taxpayer 3-band matching ($7.5M / $29M thresholds)', () => {
-    // Band 1 (<= $7.5M): 200% + $250K -> $5M out allows $10.25M in
+  it('enforces 3-band matching below the first apron (indexed expansion)', () => {
+    // Band 1 (<= ~$8.85M): 200% + $250K -> $5M out allows $10.25M in
     const pOut1 = makePlayer({ id: 'out1', salary: 5_000_000 });
     const pIn1Ok = makePlayer({ id: 'in1ok', salary: 10_250_000 });
     const pIn1Bad = makePlayer({ id: 'in1bad', salary: 10_400_000 });
@@ -194,10 +194,10 @@ describe('2026-27 NBA CBA Salary Matching Tiers', () => {
       ).valid
     ).toBe(false);
 
-    // Band 2 ($7.5M..$29M): out + $7.5M -> $15M out allows $22.5M in
+    // Band 2 ($8.85M..$35.38M): $15M out allows exactly $24.096M in
     const pOut2 = makePlayer({ id: 'out2', salary: 15_000_000 });
-    const pIn2Ok = makePlayer({ id: 'in2ok', salary: 22_500_000 });
-    const pIn2Bad = makePlayer({ id: 'in2bad', salary: 22_600_000 });
+    const pIn2Ok = makePlayer({ id: 'in2ok', salary: 24_096_000 });
+    const pIn2Bad = makePlayer({ id: 'in2bad', salary: 24_096_001 });
     const t2A = makeSyntheticTeam('T2A', 175_000_000, [pOut2]);
     const t2B = makeSyntheticTeam('T2B', 175_000_000, [pIn2Ok, pIn2Bad]);
     const map2 = new Map([
@@ -236,10 +236,10 @@ describe('2026-27 NBA CBA Salary Matching Tiers', () => {
         2026
       ).valid
     ).toBe(false);
-    // Band 3 (> $29M): 125% + $250K -> $32M out allows $40.25M in
-    const pOut3 = makePlayer({ id: 'out3', salary: 32_000_000 });
-    const pIn3Ok = makePlayer({ id: 'in3ok', salary: 40_250_000 });
-    const pIn3Bad = makePlayer({ id: 'in3bad', salary: 40_350_000 });
+    // Band 3 (> $35.38M): 125% + $250K -> $40M out allows $50.25M in
+    const pOut3 = makePlayer({ id: 'out3', salary: 40_000_000 });
+    const pIn3Ok = makePlayer({ id: 'in3ok', salary: 50_250_000 });
+    const pIn3Bad = makePlayer({ id: 'in3bad', salary: 50_250_001 });
     const t3A = makeSyntheticTeam('T3A', 175_000_000, [pOut3]);
     const t3B = makeSyntheticTeam('T3B', 175_000_000, [pIn3Ok, pIn3Bad]);
     const map3 = new Map([
@@ -280,16 +280,16 @@ describe('2026-27 NBA CBA Salary Matching Tiers', () => {
     ).toBe(false);
   });
 
-  it('enforces Taxpayer (110%+$250K), 1st Apron (110%), Cap Space absorption & roster 10..15 limits', () => {
+  it('enforces post-trade 1st Apron (100%), Cap Space absorption & roster 10..15 limits', () => {
     const p20 = makePlayer({ id: 'p20', salary: 20_000_000 });
-    const p22 = makePlayer({ id: 'p22', salary: 22_000_000 });
+    const p20match = makePlayer({ id: 'equal', salary: 20_000_000 });
     const p2225 = makePlayer({ id: 'p2225', salary: 22_250_000 });
     const p10 = makePlayer({ id: 'p10', salary: 10_000_000 });
 
     const taxTeam = makeSyntheticTeam('TAX', 202_000_000, [p20]);
     const ap1Team = makeSyntheticTeam('AP1', 212_000_000, [p20]);
     const capTeam = makeSyntheticTeam('CAP', 148_000_000, []); // ~$16.96M room
-    const partner = makeSyntheticTeam('PRT', 175_000_000, [p22, p2225, p10]);
+    const partner = makeSyntheticTeam('PRT', 175_000_000, [p20match, p2225, p10]);
 
     // Taxpayer ($202M): $20M out -> $22.25M in valid
     expect(
@@ -312,7 +312,7 @@ describe('2026-27 NBA CBA Salary Matching Tiers', () => {
       ).valid
     ).toBe(true);
 
-    // 1st Apron ($212M): $20M out -> $22M valid, $22.25M rejected
+    // 1st Apron ($212M): exactly $20M in is valid, $22.25M rejected
     const ap1Map = new Map([
       ['AP1', ap1Team],
       ['PRT', partner],
@@ -324,7 +324,7 @@ describe('2026-27 NBA CBA Salary Matching Tiers', () => {
           teamIds: ['AP1', 'PRT'],
           playerTransfers: [
             { playerId: 'p20', fromTeamId: 'AP1', toTeamId: 'PRT' },
-            { playerId: 'p22', fromTeamId: 'PRT', toTeamId: 'AP1' },
+            { playerId: 'equal', fromTeamId: 'PRT', toTeamId: 'AP1' },
           ],
           pickTransfers: [],
         },

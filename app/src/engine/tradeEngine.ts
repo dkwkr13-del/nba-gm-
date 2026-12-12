@@ -1,3 +1,4 @@
+import {salaryMatch,recordExchange} from './exchange';
 import { applyLedger,availableAssets,validateLedger } from './pickLedger';
 import { remember, valuationFactor } from './gmRelations';
 import type {
@@ -26,6 +27,9 @@ export interface TeamTradeCBAStatus {
   outSalary: number;
   inSalary: number;
   maxIn: number;
+  tpeUsed?:number;
+  tpeCreated?:number;
+  triggers?:'1st'|'2nd'|null;
   prePayroll: number;
   postPayroll: number;
   stdCountAfter: number;
@@ -186,56 +190,6 @@ export function getTeamLiveStance(team: Team, allTeams: Team[]): LiveTradeStance
   return 'Watcher';
 }
 
-function calculateTeamMaxIncoming(
-  team: Team,
-  outStd: Player[],
-  inStd: Player[],
-  cba: CBAConfig
-): { maxIn: number; err?: string } {
-  const outSalary = outStd.reduce((a, p) => a + p.salary, 0);
-  const inSalary = inStd.reduce((a, p) => a + p.salary, 0);
-
-  if (team.payroll >= cba.secondApron) {
-    if (outStd.length >= 2) {
-      const maxSingleOut = Math.max(...outStd.map((p) => p.salary));
-      if (inStd.some((p) => p.salary > maxSingleOut) || (inStd.length === 1 && inSalary > maxSingleOut)) {
-        return {
-          maxIn: outSalary,
-          err: `${team.abbr}: 2nd Apron 초과 팀은 2인 이상 연봉 합산(Aggregation)이 불가합니다.`,
-        };
-      }
-    }
-    return { maxIn: outSalary }; // 100% matching ($0 excess)
-  }
-
-  if (team.payroll >= cba.firstApron) {
-    return { maxIn: Math.floor(outSalary * 1.1) }; // 110%
-  }
-
-  if (team.payroll >= cba.luxuryTax) {
-    return { maxIn: Math.floor(outSalary * 1.1) + 250_000 }; // 110% + $250K
-  }
-
-  // Non-Taxpayer 3-band matching (§5)
-  let nonTaxMax = 0;
-  if (outSalary > 0) {
-    if (outSalary <= 7_500_000) {
-      nonTaxMax = Math.floor(outSalary * 2.0) + 250_000;
-    } else if (outSalary <= 29_000_000) {
-      nonTaxMax = outSalary + 7_500_000;
-    } else {
-      nonTaxMax = Math.floor(outSalary * 1.25) + 250_000;
-    }
-  }
-
-  if (team.payroll < cba.salaryCap) {
-    const roomMax = outSalary + (cba.salaryCap - team.payroll);
-    return { maxIn: Math.max(roomMax, nonTaxMax) };
-  }
-
-  return { maxIn: nonTaxMax };
-}
-
 /**
  * Full 2026-27 NBA CBA validator for two- to four-team trades.
  */
@@ -337,7 +291,7 @@ export function validateMultiTeamTradeCBA(
     const outSalary = outStd.reduce((a, p) => a + p.salary, 0);
     const inSalary = inStd.reduce((a, p) => a + p.salary, 0);
 
-    const match = calculateTeamMaxIncoming(team, outStd, inStd, cba);
+    const match = salaryMatch(team,outStd,inStd,cba,currentDate);
     if (match.err) teamReasons.push(match.err);
 
     if (inSalary > match.maxIn && inSalary > 0) {
@@ -347,17 +301,6 @@ export function validateMultiTeamTradeCBA(
     }
 
     const postPayroll = team.payroll - outSalary + inSalary;
-
-    // 2023 CBA: Non-taxpayer expanded matching cannot push a team above 1st Apron
-    if (
-      team.payroll < cba.firstApron &&
-      postPayroll > cba.firstApron &&
-      inSalary > Math.floor(outSalary * 1.1)
-    ) {
-      teamReasons.push(
-        `${team.abbr}: 비납세 확장 매칭으로 1st Apron(${formatMillions(cba.firstApron)})을 초과할 수 없습니다.`
-      );
-    }
 
     // Hard Cap enforcement (allows salary dumps if raw sheet started slightly above)
     if (team.hardCap === '1st' && postPayroll > cba.firstApron && postPayroll > team.payroll) {
@@ -370,6 +313,9 @@ export function validateMultiTeamTradeCBA(
     // Roster limits (10..15 standard players)
     const curStdCount = team.players.filter((p) => !p.isTwoWay).length;
     const stdCountAfter = curStdCount - outStd.length + inStd.length;
+    const hardLimit=match.cap==='1st'||team.hardCap==='1st'?cba.firstApron:match.cap==='2nd'||team.hardCap==='2nd'?cba.secondApron:Infinity;
+    if(team.picks.ledger&&postPayroll+Math.max(0,14-stdCountAfter)*cba.vetMinCapHit>hardLimit&&
+       (stdCountAfter<curStdCount||postPayroll>team.payroll))teamReasons.push(team.id+' · 거래 후 14명까지 충원할 최저연봉 여유가 없습니다.');
     if (stdCountAfter > 15) {
       teamReasons.push(`${team.abbr}: 표준 로스터 15명 초과 (${stdCountAfter}명)`);
     }
@@ -455,6 +401,7 @@ export function validateMultiTeamTradeCBA(
       outSalary,
       inSalary,
       maxIn: match.maxIn,
+      tpeUsed:match.tpe?.amount,tpeCreated:match.issued,triggers:match.cap,
       prePayroll: team.payroll,
       postPayroll,
       stdCountAfter,
@@ -631,7 +578,8 @@ export function applyMultiTeamTrade(
   proposal: MultiTeamTradeProposal,
   date: string,
   season: string,
-  isAiGenerated: boolean
+  isAiGenerated: boolean,
+  cba?:CBAConfig
 ): { teams: Team[]; record: LeagueTradeRecord } {
   const nextTeams = structuredClone(teams);
   const teamMap = new Map(nextTeams.map((t) => [t.id, t]));
@@ -687,6 +635,11 @@ export function applyMultiTeamTrade(
   for (const tid of uniqueIds) {
     const t = teamMap.get(tid);
     if (t) t.teamOvr = computeTeamOvr(t.players);
+    if(t&&cba){
+      const out=movedPlayers.filter(m=>m.fromId===tid).map(m=>m.player);
+      const incoming=movedPlayers.filter(m=>m.toId===tid).map(m=>m.player);
+      recordExchange(teams.find(team=>team.id===tid)!,t,out,incoming,cba,date);
+    }
   }
 
   const summary: LeagueTradeTeamSummary[] = uniqueIds.map((tid) => {

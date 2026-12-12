@@ -1,3 +1,4 @@
+import {bookRelease,salarySchedule} from './financeBook';
 import type { CBAConfig, DraftProspect, FreeAgent, Player, ScoutingState, Team } from '../types/game';
 import { assignPlayerToGLeague, recallPlayerFromGLeague } from './analyticsDevEngine';
 import { releasedPlayer } from './draftNight';
@@ -86,6 +87,7 @@ function sign(s: SummerLeagueState, t: Team, p: Player, kind: SummerContract, cb
     salary,
     contract,
     contractEndYear: s.year + years,
+    salarySchedule:salarySchedule(s.year,years,salary,.05),
     isTwoWay: tw,
     twoWayGames: tw ? 0 : undefined,
     isExpiring: years === 1,
@@ -243,10 +245,7 @@ export function rosterDecision(
     } else s.resolved[id] = 'released';
   } else {
     if (action !== 'release') return;
-    if (!p.isTwoWay) {
-      t.deadCap += p.salary;
-      t.deadCapNote = (t.deadCapNote === '없음' ? '' : t.deadCapNote + ' · ') + p.name + ' 방출';
-    }
+    bookRelease(t,p,s.year,'서머리그 방출');
     t.players = t.players.filter((v) => v.id !== id);
     s.resolved[id] = 'released';
   }

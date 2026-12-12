@@ -1,3 +1,4 @@
+import {endYear,nextBook,projectedCba,salaryLines,salarySchedule} from './financeBook';
 import { profileOf } from './draftIntel';
 import { generateClass } from './draftClass';
 import { detailFor, preparePlayer, seasonGrowth } from './playerGrowth';
@@ -127,20 +128,7 @@ export function rolloverToNextSeason(
   retiredNames: string[];
   retiredPlayers: { id: string; name: string; teamId: string; ovr: number }[];
 } {
-  const newCba: CBAConfig = {
-    salaryFloor: Math.round(cba.salaryFloor * 1.07),
-    salaryCap: Math.round(cba.salaryCap * 1.07),
-    luxuryTax: Math.round(cba.luxuryTax * 1.07),
-    firstApron: Math.round(cba.firstApron * 1.07),
-    secondApron: Math.round(cba.secondApron * 1.07),
-    nonTaxMle: Math.round(cba.nonTaxMle * 1.07),
-    taxMle: Math.round(cba.taxMle * 1.07),
-    roomMle: Math.round(cba.roomMle * 1.07),
-    bae: Math.round(cba.bae * 1.07),
-    twoWaySalary: Math.round(cba.twoWaySalary * 1.07),
-    vetMinCapHit: Math.round(cba.vetMinCapHit * 1.07),
-    tradeCashLimit: Math.round(cba.tradeCashLimit * 1.07),
-  };
+  const newCba = projectedCba(cba);
 
   const retiredNames: string[] = [];
   const retiredPlayers: { id: string; name: string; teamId: string; ovr: number }[] = [];
@@ -191,17 +179,13 @@ export function rolloverToNextSeason(
       const delta = nextOvr - p.ovr;
       const nextRookieMeta = advanceRookieCeilingForNewSeason(p, nextOvr, delta);
 
-      // 신인 옵션은 6월 30일에 정산한다. 구형 계약은 첫 기간만 읽는다.
-      const interval = p.contract.match(/\b(\d{4})-(\d{2,4})\b/);
-      const parsed = interval
-        ? Number(interval[2]) + (interval[2].length === 2 ? Math.floor(Number(interval[1]) / 100) * 100 : 0)
-        : undefined;
-      const end = p.contractEndYear ?? (p.isExpiring ? nextYearStart : parsed);
+      const end=endYear(p,nextYearStart-1);
       const expired = end !== undefined && end <= nextYearStart;
       if (expired) {
         const faMeta = buildExpiringFreeAgentMeta({ ...p, ovr: nextOvr }, t.id, newCba);
         nextFAs.push({
           id: `fa-${nextYearStart}-${p.id}`,
+          careerId:p.id,
           name: p.name,
           pos: p.pos,
           age: nextAge,
@@ -241,7 +225,7 @@ export function rolloverToNextSeason(
         contractEndYear: end,
         twoWayGames: p.isTwoWay ? 0 : undefined,
         isExpiring: end !== undefined ? end === nextYearStart + 1 : p.isExpiring,
-        salary: p.isTwoWay ? newCba.twoWaySalary : (p.rookieOptions?.find(o=>o.year===nextYearStart && o.decision==='exercise')?.salary ?? Math.round(p.salary * 1.05)),
+        salary: p.isTwoWay ? newCba.twoWaySalary : (salaryLines(p,nextYearStart-1).find(r=>r.year===nextYearStart)?.salary??Math.round(p.salary*1.05)),
         injury: null, // Fresh health for new season
         fatigue: 0,
         minuteCapGames: 0,
@@ -253,14 +237,13 @@ export function rolloverToNextSeason(
       });
     }
 
-    const newPayroll = keptPlayers.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
+    const future=nextBook(t,nextYearStart);
+    const newPayroll = keptPlayers.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, future.deadCap??0);
     return {
       ...t,
       players: keptPlayers,
       payroll: newPayroll,
-      hardCap: null,
-      deadCap: 0,
-      deadCapNote: '없음',
+      ...future,
       teamOvr: computeTeamOvr(keptPlayers),
       wins: 0,
       losses: 0,
@@ -313,7 +296,8 @@ export function fillUnderstaffedAiRosters(
     const profile = detailFor(fa);
     team.players.push(
       preparePlayer({
-        id: fa.rookieMeta?.careerId ?? profile.origin,
+        id: fa.rookieMeta?.careerId ?? fa.careerId ?? profile.origin,
+        salarySchedule:salarySchedule(seasonStartYear,years,salary,exceptionUsed==='full_bird'||exceptionUsed==='early_bird'?.08:.05),
         name: fa.name,
         pos: fa.pos,
         age: fa.age,
@@ -344,6 +328,7 @@ export function fillUnderstaffedAiRosters(
         ],
       })
     );
+    team.payroll+=salary;
     pool.splice(pool.indexOf(fa), 1);
     return true;
   };

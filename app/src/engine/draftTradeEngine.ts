@@ -1,3 +1,4 @@
+import {salaryMatch,recordExchange} from './exchange';
 import { validateLedger } from './pickLedger';
 import { remember, relation } from './gmRelations';
 import type {
@@ -45,49 +46,6 @@ export function getDraftSlotTradeValue(pickNumber: number): number {
  */
 export function getFutureTradablePicksForDraftNight(team: Team, draftYear: number): TradePickItem[] {
   return getTradablePicks(team, draftYear - 1).filter((pk) => Number(pk.year) > draftYear);
-}
-
-function calcMaxIncomingSalary(team: Team, outStd: Player[], inStd: Player[], cba: CBAConfig): { maxIn: number; err?: string } {
-  const outSalary = outStd.reduce((a, p) => a + p.salary, 0);
-  const inSalary = inStd.reduce((a, p) => a + p.salary, 0);
-
-  if (team.payroll >= cba.secondApron) {
-    if (outStd.length >= 2) {
-      const maxSingleOut = Math.max(...outStd.map((p) => p.salary));
-      if (inStd.some((p) => p.salary > maxSingleOut) || (inStd.length === 1 && inSalary > maxSingleOut)) {
-        return {
-          maxIn: outSalary,
-          err: `${team.abbr}: 2nd Apron 초과 팀은 2인 이상 연봉 합산(Aggregation)이 불가합니다.`,
-        };
-      }
-    }
-    return { maxIn: outSalary };
-  }
-
-  if (team.payroll >= cba.firstApron) {
-    return { maxIn: Math.floor(outSalary * 1.1) };
-  }
-
-  if (team.payroll >= cba.luxuryTax) {
-    return { maxIn: Math.floor(outSalary * 1.1) + 250_000 };
-  }
-
-  let nonTaxMax = 0;
-  if (outSalary > 0) {
-    if (outSalary <= 7_500_000) nonTaxMax = Math.floor(outSalary * 2.0) + 250_000;
-    else if (outSalary <= 29_000_000) nonTaxMax = outSalary + 7_500_000;
-    else nonTaxMax = Math.floor(outSalary * 1.25) + 250_000;
-  }
-
-  // Vet-min absorption exception for zero-outgoing-salary pick deals
-  const vetMinAbsorb = inStd.length === 1 && inSalary <= cba.vetMinCapHit ? cba.vetMinCapHit : 0;
-
-  if (team.payroll < cba.salaryCap) {
-    const roomMax = outSalary + (cba.salaryCap - team.payroll);
-    return { maxIn: Math.max(roomMax, nonTaxMax, vetMinAbsorb) };
-  }
-
-  return { maxIn: Math.max(nonTaxMax, vetMinAbsorb) };
 }
 
 export interface DraftTradeValidationResult {
@@ -207,7 +165,7 @@ export function validateDraftNightTrade(params: {
     const inSalary = inStd.reduce((a, p) => a + p.salary, 0);
 
     if (outStd.length > 0 || inStd.length > 0) {
-      const match = calcMaxIncomingSalary(team, outStd, inStd, cba);
+      const match = salaryMatch(team,outStd,inStd,cba,offseason.draftYear+'-06-25');
       if (match.err) reasons.push(match.err);
       if (inSalary > match.maxIn && inSalary > 0) {
         reasons.push(
@@ -216,9 +174,6 @@ export function validateDraftNightTrade(params: {
       }
 
       const postPayroll = team.payroll - outSalary + inSalary;
-      if (team.payroll < cba.firstApron && postPayroll > cba.firstApron && inSalary > Math.floor(outSalary * 1.1)) {
-        reasons.push(`${team.abbr}: 비납세 확장 매칭으로 1st Apron(${formatMillions(cba.firstApron)})을 초과할 수 없습니다.`);
-      }
       if (team.hardCap === '1st' && postPayroll > cba.firstApron && postPayroll > team.payroll) {
         reasons.push(`${team.abbr}: 1st Apron 하드캡(${formatMillions(cba.firstApron)}) 초과 불가`);
       }
@@ -615,6 +570,8 @@ export function applyDraftNightTrade(params: {
   userTeam.players.push(...partnerOutPlayers);
   partnerTeam.players.push(...userOutPlayers);
 
+  recordExchange(params.teams.find(t=>t.id===userTeam.id)!,userTeam,userOutPlayers,partnerOutPlayers,cba,date);
+  recordExchange(params.teams.find(t=>t.id===partnerTeam.id)!,partnerTeam,partnerOutPlayers,userOutPlayers,cba,date);
   userTeam.payroll = userTeam.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, userTeam.deadCap);
   partnerTeam.payroll = partnerTeam.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, partnerTeam.deadCap);
   userTeam.teamOvr = computeTeamOvr(userTeam.players);

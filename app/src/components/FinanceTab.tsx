@@ -1,3 +1,4 @@
+import {FinanceDesk} from './FinanceDesk';
 import { useMemo } from 'react';
 import { DollarSign, ShieldAlert } from 'lucide-react';
 import { computeTeamCapSheet, createEmptyExceptionUsage } from '../engine/freeAgencyEngine';
@@ -10,14 +11,14 @@ export function FinanceTab() {
 
   const capSheet = useMemo(() => {
     if (!team) return null;
-    const usage = freeAgency?.teamExceptions[team.id] ?? createEmptyExceptionUsage();
+    const usage = freeAgency?.teamExceptions[team.id] ?? team.finance?.usage??createEmptyExceptionUsage();
     return computeTeamCapSheet(team, freeAgents, cba, usage);
   }, [team, freeAgents, cba, freeAgency]);
 
   if (!team || !capSheet) return null;
 
   const cap = getCapTier(team.payroll, cba);
-  const maxScale = 250_000_000;
+  const maxScale = Math.max(cba.secondApron*1.1,team.payroll*1.02);
   const pct = (val: number) => `${Math.min(100, (val / maxScale) * 100)}%`;
 
   const gaugeColor =
@@ -57,8 +58,8 @@ export function FinanceTab() {
       available: capSheet.canUseNonTaxMle,
       note:
         team.hardCap === '1st'
-          ? '1st Apron($209.0M) 하드캡 한도 내 잔여분 사용 가능'
-          : '1st Apron($209.0M) 미만 팀 · 사용 시 1st Apron 하드캡 발동',
+          ? '1차 에이프런 하드캡 한도 내 잔여분 사용 가능'
+          : '누적 사용액이 납세 MLE 한도를 넘으면 1차 하드캡 발동',
     },
     {
       name: 'Taxpayer MLE (TLE)',
@@ -69,13 +70,13 @@ export function FinanceTab() {
       note:
         team.hardCap === '1st'
           ? '1st Apron 하드캡 구단은 Taxpayer MLE 사용 불가'
-          : '2nd Apron($221.7M) 미만 · 사용 시 2nd Apron 하드캡 발동',
+          : '2차 에이프런 미만 · 사용 시 2차 하드캡 발동',
     },
     {
       name: 'Room Exception',
       amount: capSheet.roomMleRemaining,
       fullAmount: cba.roomMle,
-      years: '최대 2년',
+      years: '최대 3년',
       available: capSheet.canUseRoomMle,
       note: '캡 스페이스 보유 구단 전용 (타 MLE와 중복 사용 불가)',
     },
@@ -85,11 +86,12 @@ export function FinanceTab() {
       fullAmount: cba.bae,
       years: '최대 2년',
       available: capSheet.canUseBae,
-      note: '격년 사용 가능 · 사용 시 1st Apron($209.0M) 하드캡 발동',
+      note: '격년 사용 가능 · 사용 시 1차 하드캡 발동',
     },
   ];
 
   return (
+    <FinanceDesk t={team}>
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       <div className="kpi-grid">
         <div className="kpi-card">
@@ -114,7 +116,7 @@ export function FinanceTab() {
           <div className="kpi-sub">{team.deadCapNote}</div>
         </div>
         <div className="kpi-card">
-          <div className="kpi-label">트레이드 현금 한도 (26-27)</div>
+          <div className="kpi-label">시즌 트레이드 현금 한도</div>
           <div className="kpi-value font-mono">{formatMillions(cba.tradeCashLimit)}</div>
           <div className="kpi-sub">
             {overSecondApron ? '2nd Apron 초과로 현금 송출 불가' : '시즌 내 송출 가능'}
@@ -226,5 +228,6 @@ export function FinanceTab() {
         </div>
       </div>
     </div>
+    </FinanceDesk>
   );
 }

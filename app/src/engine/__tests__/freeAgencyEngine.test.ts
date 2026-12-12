@@ -152,7 +152,8 @@ describe('Phase 6A: July Free Agency, Cap Holds, RFA 48h Matching, CBA Exception
       usage: createEmptyExceptionUsage(),
     });
     expect(legalSmallMle.valid).toBe(true);
-    expect(legalSmallMle.triggersHardCap).toBe('1st');
+    // §4 · NT-MLE 누적 사용액이 납세 MLE 한도 이하인 동안은 1차 하드캡을 발동하지 않는다.
+    expect(legalSmallMle.triggersHardCap).toBeNull();
 
     // 3. Opposing team RFA Offer Sheet must be >= 2 years
     const rivalTeam = rolled.teams.find((t) => t.id !== rfa.prevTeamId)!;

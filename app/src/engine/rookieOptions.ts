@@ -48,7 +48,8 @@ export function decideOptions(
   year: number,
   cba: CBAConfig,
   user: string | null,
-  votes: OptionVotes
+  votes: OptionVotes,
+  delegate=false
 ) {
   return teams.map((team) => ({
     ...team,
@@ -56,7 +57,7 @@ export function decideOptions(
       const options = optionsFor(p, year);
       const due = options.find((o) => o.year === year && !o.decision);
       if (!due) return p;
-      const choice = team.id === user ? votes[p.id] : autoOption(team, p, due, cba);
+      const choice = team.id === user && (votes[p.id]||!delegate) ? votes[p.id] : autoOption(team, p, due, cba);
       if (!choice) throw new Error(p.name + '의 팀 옵션을 선택하세요.');
       const declined = choice === 'decline';
       const note =
@@ -81,7 +82,7 @@ export function decideOptions(
             season: year + '-' + String(year + 1).slice(2),
             date: year + '-06-30',
             teamAbbr: team.abbr,
-            type: 'initial' as const,
+            type: 'option' as const,
             summary: note,
             annualSalary: declined ? 0 : due.salary,
           },

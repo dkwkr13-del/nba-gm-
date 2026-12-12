@@ -122,8 +122,8 @@ export function FreeAgentsTab() {
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
   const userTeam = userTeamId ? teamMap.get(userTeamId) ?? null : null;
   const userUsage = useMemo(
-    () => (userTeamId && freeAgency?.teamExceptions[userTeamId]) || createEmptyExceptionUsage(),
-    [userTeamId, freeAgency]
+    () => (userTeamId && freeAgency?.teamExceptions[userTeamId]) || userTeam?.finance?.usage || createEmptyExceptionUsage(),
+    [userTeamId, freeAgency,userTeam]
   );
 
   const capSheet = useMemo(() => {

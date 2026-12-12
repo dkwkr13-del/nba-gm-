@@ -1,3 +1,4 @@
+import {resolveOptions,resolveEscalators} from './extension';
 import type {
   CBAConfig,
   FreeAgent,
@@ -31,6 +32,7 @@ export interface SummerContext {
   offseason: OffseasonState;
   scouting: ScoutingState | null;
   playerStats: Record<string, PlayerSeasonStats>;
+  seasonHistory?:import("../types/game").SeasonHistoryRecord[];
 }
 
 // 단계마다 독립적인 사본에서 명령을 검증한다. 중간에 거절된 거래나 계약은 기존 저장에 영향을 주지 않는다.
@@ -78,7 +80,9 @@ export function runSummer(ctx: SummerContext, cmd: SummerCommand) {
       if (s.phase === 'complete') break;
       if (s.phase === 'invites') nextInviteWindow(s, teams, pool, scouting, delegate);
       else if (s.phase === 'options') {
-        const decided = decideOptions(teams, s.year, cba, delegate ? null : user, s.votes);
+        resolveOptions(teams,s.year,cba,user,s.votes,delegate);
+        resolveEscalators(teams,s.year,cba,ctx.seasonHistory??[]);
+        const decided = decideOptions(teams, s.year, cba, user, s.votes,delegate);
         const ready = settleRights(decided, s.year, cba, user);
         const rolled = rolloverToNextSeason(ready, freeAgents, cba, s.year, ctx.playerStats);
         teams = rolled.teams;

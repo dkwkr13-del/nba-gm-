@@ -13,7 +13,8 @@ import { generateAiTradeDownOffers } from './draftTradeEngine';
 import { gradeBoard, publicRank, medicalNames, profileOf } from './draftIntel';
 import { selectionFor } from './draftSelection';
 import { getRookieScaleSalary, getSecondRoundSalary, prospectToPlayer } from './offseasonEngine';
-import { computeTeamOvr, formatMillions } from '../utils/format';
+import {bookRelease} from './financeBook';
+import { computeTeamOvr } from '../utils/format';
 import { detailFor } from './playerGrowth';
 import { formatCeilingEstimate } from './scoutingEngine';
 
@@ -33,6 +34,7 @@ export function releasedPlayer(p: Player, team: Team, year: number, cba: CBAConf
     pos: p.pos,
     draft: p.draft,
     askingSalary: cba.vetMinCapHit,
+    careerId:p.id,
     expectedDeal: 'Vet Min',
     note: team.abbr + ' 드래프트 로스터 조정',
     ovr: p.ovr,
@@ -72,9 +74,7 @@ export function makeDraftSpace(
   team.starterIds = team.starterIds?.filter((id) => !out.has(id));
   for (const p of cuts) {
     if (p.isTwoWay) continue;
-    team.deadCap += p.salary;
-    const note = p.name + ' (' + formatMillions(p.salary) + ')';
-    team.deadCapNote = team.deadCapNote === '없음' ? note : team.deadCapNote + ', ' + note;
+    bookRelease(team,p,year-1,'드래프트 방출');
   }
   return cuts.map((p) => releasedPlayer(p, team, year, cba));
 }

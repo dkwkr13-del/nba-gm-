@@ -32,7 +32,7 @@ export interface ContractHistoryEntry {
   season: string;
   date: string;
   teamAbbr: string;
-  type: 'draft' | 'fa_signing' | 'rfa_match' | 'sign_and_trade' | 'trade' | 'initial';
+  type: 'extension' | 'option' | 'draft' | 'fa_signing' | 'rfa_match' | 'sign_and_trade' | 'trade' | 'initial';
   summary: string;
   annualSalary: number;
 }
@@ -45,6 +45,10 @@ export interface RookieOption {
 }
 
 export interface Player {
+  salarySchedule?:import('../engine/financeBook').SalaryRow[];
+  extendedIn?:number;
+  renewedRookie?:number;
+  awardEscalator?:number;
   rookieOptions?: RookieOption[];
   optionDeclined?: boolean;
   summerFocus?: string;
@@ -110,6 +114,7 @@ export interface FaPriorityProfile {
 }
 
 export interface FreeAgent {
+  careerId?:string;
   summerInterest?: string[];
   injury?: PlayerInjury | null;
   summerFocus?: string;
@@ -219,6 +224,7 @@ export interface TeamTactics {
 }
 
 export interface Team {
+  finance?:import('../engine/financeBook').FinanceBook;
   campCount?: number;
   draftRights?: DraftRight[];
   id: string;

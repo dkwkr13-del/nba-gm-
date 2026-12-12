@@ -376,7 +376,7 @@ export function simulateAiTradesForWindow(
     }
     if (!proposal) break;
 
-    const applied = applyMultiTeamTrade(workingTeams, proposal, effectiveEnd, season, true);
+    const applied = applyMultiTeamTrade(workingTeams, proposal, effectiveEnd, season, true,cba);
     workingTeams = applied.teams;
     trades.push(applied.record);
     logs.push({

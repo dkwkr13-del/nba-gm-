@@ -601,6 +601,9 @@ export function TradeTab() {
                         <span>로스터: {st?.stdCountAfter ?? 0}/15</span>
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
+                        {!!st?.tpeUsed&&<div>사용 TPE {formatMillions(st.tpeUsed)}</div>}
+                        {!!st?.tpeCreated&&<div>발생 TPE {formatMillions(st.tpeCreated)}</div>}
+                        {st?.triggers&&<div>발동 예정 · {st.triggers} Apron 하드캡</div>}
                         거래 후 페이롤: <strong className="font-mono">{formatMillions(st?.postPayroll ?? team.payroll)}</strong>
                         {team.hardCap ? ` · ${team.hardCap} AP 하드캡` : ''}
                       </div>

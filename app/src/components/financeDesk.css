@@ -1,0 +1,360 @@
+#fn-desk,
+#fn-projection,
+#fn-operating,
+.fn-panel {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+#fn-desk {
+  font-size: 13px;
+  color: #e9f1fe;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+#fn-desk small,
+.fn-panel p {
+  color: #9eb2c9;
+  font-size: 12px;
+  line-height: 1.7;
+}
+#fn-desk h2,
+#fn-desk h3,
+.fn-panel p {
+  margin: 0;
+}
+#fn-desk h2 {
+  font-size: 21px;
+  letter-spacing: -0.6px;
+}
+#fn-desk h3 {
+  font-size: 15px;
+}
+#fn-desk h3 span,
+.fn-gold {
+  color: #ffc56c;
+}
+#fn-desk .fn-red {
+  color: #ff8798;
+}
+#fn-desk .fn-green {
+  color: #66dfb5;
+}
+.fn-head,
+.fn-head nav,
+.fn-line,
+.fn-player,
+.fn-list > div,
+.fn-actions,
+.fn-legend,
+.fn-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.fn-head,
+.fn-line,
+.fn-player,
+.fn-list > div {
+  justify-content: space-between;
+}
+.fn-head nav {
+  gap: 5px;
+}
+.fn-head nav button,
+.fn-chart button,
+.fn-scroll th button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #c4d2e9;
+  background: none;
+  cursor: pointer;
+  border: none;
+  font-weight: 600;
+  font-size: 13px;
+}
+.fn-head nav button {
+  padding: 9px 14px;
+  border-radius: 7px;
+  border: 1px solid #29394f;
+  background: #121c2b;
+  justify-content: center;
+}
+.fn-head nav button:hover,
+.fn-chart button:hover,
+.fn-head nav button[aria-pressed='true'] {
+  background: #203650;
+  color: #a2e8ff;
+  border-color: #4a84b8;
+}
+.fn-head > div > small {
+  font-weight: 700;
+  letter-spacing: 1.6px;
+}
+.fn-panel,
+.fn-stats > div,
+.fn-pair aside,
+.fn-note,
+.fn-player {
+  background: #101b2c;
+  border: 1px solid #233752;
+  border-radius: 12px;
+  padding: 18px;
+  min-width: 0;
+}
+.fn-panel {
+  background: #101a29;
+}
+.fn-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.fn-stats > div {
+  background: linear-gradient(135deg, #182945, #101a2c);
+  color: #c8d7ec;
+  font-size: 12px;
+}
+.fn-stats b,
+.fn-player b {
+  display: block;
+  color: #fff;
+  font-size: clamp(20px, 2.1vw, 30px);
+  font-weight: 750;
+  letter-spacing: -1px;
+  line-height: 1.5;
+}
+.fn-chart {
+  display: grid;
+  gap: 3px;
+}
+.fn-chart button {
+  padding: 10px 12px;
+  display: grid;
+  grid-template-columns: 66px minmax(0, 1fr) 78px;
+  border-radius: 6px;
+  gap: 15px;
+  text-align: left;
+}
+.fn-chart button[aria-pressed='true'] {
+  outline: 1px solid #345981;
+  background: #182d46;
+  color: #fff;
+}
+.fn-chart strong {
+  text-align: right;
+}
+.fn-track {
+  display: flex;
+  position: relative;
+  height: 15px;
+  background: #0b1220;
+  border-radius: 3px;
+}
+.fn-track i {
+  height: 100%;
+  background: #51bafa;
+  border-radius: 2px 0 0 2px;
+}
+.fn-track i + i {
+  background: repeating-linear-gradient(120deg, #4a718c 0 4px, #345269 4px 8px);
+}
+.fn-track em {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  background: #7ceac0;
+}
+.fn-track em + em {
+  background: #ffbb5c;
+}
+.fn-legend {
+  gap: 15px;
+}
+#fn-desk .fn-legend small:first-child {
+  color: #51bafa;
+}
+#fn-desk .fn-legend small:nth-child(3) {
+  color: #7ceac0;
+}
+#fn-desk .fn-legend small:last-child {
+  color: #ffbb5c;
+}
+.fn-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.fn-scroll table {
+  width: 100%;
+  border-spacing: 0;
+  border-collapse: separate;
+  min-width: 685px;
+}
+.fn-scroll td,
+.fn-scroll th {
+  text-align: right;
+  white-space: nowrap;
+  padding: 10px 12px;
+  border-bottom: 1px solid #253145;
+  font-size: 12px;
+}
+.fn-scroll th:first-child {
+  position: sticky;
+  left: 0;
+  background: #101a29;
+  text-align: left;
+  z-index: 1;
+}
+.fn-scroll tfoot,
+.fn-col {
+  background: #15263b;
+}
+.fn-scroll th button {
+  padding: 0;
+}
+.fn-scroll th button:hover {
+  color: #64d0ff;
+}
+.fn-list > div {
+  border-bottom: 1px solid #263650;
+  padding: 9px 0;
+}
+.fn-list > div:last-child {
+  border-bottom: 0;
+}
+.fn-player {
+  background: linear-gradient(110deg, #172b47, #122b32);
+  padding: 20px;
+}
+.fn-player > div:last-child {
+  text-align: right;
+}
+.fn-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(350px, 100%), 1fr));
+  gap: 20px;
+}
+.fn-pair > div,
+.fn-pair aside {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  min-width: 0;
+}
+.fn-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(144px, 100%), 1fr));
+  gap: 9px;
+}
+.fn-fields label {
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+  color: #c2d4ed;
+  gap: 5px;
+  min-width: 0;
+}
+#fn-desk select,
+.fn-fields input {
+  background: #0c1625;
+  color: #dae8fc;
+  border: 1px solid #324862;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  max-width: 100%;
+  padding: 9px 11px;
+  min-width: 0;
+}
+#fn-desk button:disabled,
+#fn-desk select:disabled {
+  opacity: 0.45;
+}
+.fn-check input {
+  accent-color: #49b3ff;
+}
+.fn-note,
+.fn-message {
+  background: #172d40;
+  padding: 12px 15px;
+  border-radius: 8px;
+  color: #a3ddff;
+}
+.fn-message p {
+  color: #f0f6ff;
+}
+#fn-desk details {
+  border-top: 1px solid #273850;
+  padding-top: 12px;
+}
+#fn-desk summary {
+  cursor: pointer;
+  color: #ffb592;
+  font-weight: 700;
+}
+#fn-desk details > * + * {
+  margin-top: 12px;
+}
+@media (max-width: 1050px) {
+  .fn-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fn-head nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .fn-player > div:last-child {
+    text-align: left;
+  }
+}
+@media (max-width: 600px) {
+  .fn-panel,
+  .fn-player,
+  .fn-stats > div,
+  .fn-pair aside {
+    padding: 12px;
+  }
+  .fn-head nav {
+    width: 100%;
+  }
+  .fn-head nav button {
+    padding: 8px 5px;
+  }
+  .fn-chart button {
+    padding: 10px 5px;
+    grid-template-columns: 51px minmax(0, 1fr) 57px;
+    gap: 7px;
+    font-size: 11px;
+  }
+  .fn-stats b {
+    font-size: 18px;
+  }
+  .fn-stats {
+    gap: 6px;
+  }
+  .fn-legend {
+    gap: 7px;
+  }
+  .fn-stats small {
+    font-size: 11px;
+  }
+  .fn-scroll th:first-child {
+    max-width: 141px;
+    white-space: normal;
+  }
+  .fn-scroll th button {
+    text-align: left;
+    white-space: normal;
+  }
+  .fn-check {
+    font-size: 12px;
+  }
+  .fn-scroll th button svg {
+    flex-shrink: 0;
+  }
+}

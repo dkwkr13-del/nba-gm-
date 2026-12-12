@@ -1,3 +1,4 @@
+import {bookRelease,leagueYear,cancelRelease,payroll} from './financeBook';
 import { detailFor } from './playerGrowth';
 import type {
   ActivityLog,
@@ -426,23 +427,13 @@ export function negotiateUserPlayerBuyout(params: {
   // Player gives back 15%..24% of salary to reach freedom on a contender
   const pct = 0.15 + ((hashStr(player.id) % 10) * 0.01);
   const forgivenAmount = Math.round(player.salary * pct);
-  const deadCapAdded = Math.max(0, player.salary - forgivenAmount);
-
   const nextPlayers = team.players.filter((p) => p.id !== playerId);
-  const nextNote =
-    team.deadCapNote === '없음'
-      ? `${player.name} 바이아웃 (${formatMillions(deadCapAdded)})`
-      : `${team.deadCapNote}, ${player.name} 바이아웃 (${formatMillions(deadCapAdded)})`;
-
   const nextTeam: Team = {
-    ...team,
-    players: nextPlayers,
-    payroll: nextPlayers.filter((p) => !p.isTwoWay).reduce((sum, p) => sum + p.salary, 0) + team.deadCap + deadCapAdded,
-    deadCap: team.deadCap + deadCapAdded,
-    deadCapNote: nextNote,
-    teamOvr: computeTeamOvr(nextPlayers),
+    ...team, players: nextPlayers,teamOvr: computeTeamOvr(nextPlayers),
     starterIds: team.starterIds?.filter((id) => id !== playerId),
   };
+  const deadCapAdded=bookRelease(nextTeam,player,leagueYear(currentDate),'바이아웃',false,forgivenAmount);
+  nextTeam.payroll=payroll(nextTeam);
 
   const entry = createWaiverEntry(team, player, currentDate, 'buyout_waived', forgivenAmount);
   const nextMarket: DeadlineMarketState = {
@@ -531,7 +522,7 @@ export function signBuyoutMarketPlayer(params: {
 
   const signedPlayer: Player = {
     ...cand.player,
-    id: `${team.abbr.toLowerCase()}-bo-${cand.player.id.replace(/[^a-z0-9]/gi, '').slice(-10)}`,
+    contractEndYear:seasonStartYear+1,salarySchedule:undefined,rookieOptions:[],awardEscalator:undefined,
     salary: check.proratedSalary,
     contract: `1yr ${formatMillions(check.proratedSalary)} (Buyout Min)`,
     isTwoWay: false,
@@ -652,7 +643,6 @@ export function advanceDeadlineMarket(params: {
       const winner = nextTeams[winnerIdx];
       const claimedPlayer: Player = {
         ...entry.player,
-        id: `${winner.abbr.toLowerCase()}-wv-${entry.player.id.replace(/[^a-z0-9]/gi, '').slice(-10)}`,
         gLeagueAssigned: false,
         gLeagueAdaptationGames: 0,
       };
@@ -662,13 +652,7 @@ export function advanceDeadlineMarket(params: {
 
       // Offset waiving team's dead cap when another team claims the contract!
       if (prevIdx >= 0) {
-        const relief = Math.min(nextTeams[prevIdx].deadCap, entry.originalSalary);
-        nextTeams[prevIdx].deadCap = Math.max(0, nextTeams[prevIdx].deadCap - relief);
-        nextTeams[prevIdx].payroll = Math.max(
-          0,
-          nextTeams[prevIdx].players.filter((p) => !p.isTwoWay).reduce((s, p) => s + p.salary, 0) +
-            nextTeams[prevIdx].deadCap
-        );
+        cancelRelease(nextTeams[prevIdx],entry.player.id,leagueYear(currentDate),entry.originalSalary);
       }
 
       nextWire[i] = {
@@ -780,7 +764,8 @@ export function advanceDeadlineMarket(params: {
 
         if (dropTarget && !nextWire.some((w) => w.player.name === dropTarget.name)) {
           candidateTeam.players = candidateTeam.players.filter((p) => p.id !== dropTarget.id);
-          candidateTeam.deadCap += dropTarget.salary;
+          bookRelease(candidateTeam,dropTarget,leagueYear(currentDate),'웨이브');
+          candidateTeam.payroll=payroll(candidateTeam);
           candidateTeam.teamOvr = computeTeamOvr(candidateTeam.players);
 
           const entry = createWaiverEntry(candidateTeam, dropTarget, currentDate, 'waived');
@@ -876,8 +861,7 @@ export function advanceDeadlineMarket(params: {
     waveList.forEach(({ team, player }, idx) => {
       team.players = team.players.filter((p) => p.id !== player.id);
       const forgiven = Math.round(player.salary * 0.18);
-      const deadAdded = Math.max(0, player.salary - forgiven);
-      team.deadCap += deadAdded;
+      bookRelease(team,player,leagueYear(currentDate),'바이아웃',false,forgiven);
       team.payroll = team.players.filter((p) => !p.isTwoWay).reduce((s, p) => s + p.salary, 0) + team.deadCap;
       team.teamOvr = computeTeamOvr(team.players);
 
@@ -954,7 +938,7 @@ export function advanceDeadlineMarket(params: {
       const prorated = computeProratedVetMin(currentDate, seasonStartYear, cba);
       const signedPlayer: Player = {
         ...cand.player,
-        id: `${suitor.abbr.toLowerCase()}-bo-${cand.player.id.replace(/[^a-z0-9]/gi, '').slice(-10)}`,
+        contractEndYear:seasonStartYear+1,salarySchedule:undefined,rookieOptions:[],awardEscalator:undefined,
         salary: prorated,
         contract: `1yr ${formatMillions(prorated)} (Buyout Min)`,
         isTwoWay: false,

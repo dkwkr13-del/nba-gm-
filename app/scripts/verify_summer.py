@@ -42,7 +42,7 @@ def summer(page, url, folder, errors):
     mobile('51')
     click('#sl-auto-invites')
     snap('52-options')
-    for button in page.locator('.sl-options .sl-section').all():
+    for button in page.locator('.sl-options .sl-section:has(button)').all():
         button.locator('button').first.click()
     click('#sl-confirm-options')
     snap('53-roster')
