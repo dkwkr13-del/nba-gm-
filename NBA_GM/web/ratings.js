@@ -86,7 +86,7 @@ function rtBox(p) {
 }
 /* 정규시즌 박스 출전 목표: 감독의 추정 OVR 순위 표(P.GMPG)에 실제 역할 출전(최근 시즌 가중 평균 MPG, B-Ref)을 섞는다.
    실제 역할 비중 0.6(첫 시즌) → 0.4 → 0.2 → 0(4번째 시즌부터): 실제 기록은 시간이 지나면 낡고, 게임 속 순위·성장이 역할을 정한다. 팀 합 240분 정규화는 boxFor가 한다.
-   결과(전력)는 strength()의 OVR 순위·출전 표를 쓰므로 이 값은 기록 분배에만 쓰인다. */
+   포제션 엔진(2026-12-12)은 이 출전 분으로 코트 위 5명을 배치하므로 결과에도 들어간다. strength()(AI·표시용 전력 지표)는 여전히 OVR 순위 출전 표를 쓴다. */
 function rtMin(p, base) { const w = [.6, .4, .2][G ? G.year : 9] || 0; return w && p.rl && p.rl[0] > 0 ? (1 - w) * base + w * p.rl[0] : base; }
 /* 선수 카드: 세부 능력치(공개 추정)·기록 성향. 숨은 실제 OVR이 새지 않게 능력치를 공개 추정 OVR(est) 기준으로 고르게 옮겨 보여 준다. */
 const RT_GRPS = [['운동능력', ['spd', 'acc', 'vert', 'str', 'sta']], ['마무리', ['close', 'layup', 'dunk', 'sdunk']], ['슈팅', ['three', 'mid', 'ft']], ['플레이메이킹', ['pass', 'handle', 'spdball', 'offball', 'hook', 'postc']], ['수비', ['perim', 'lat', 'diq', 'intd', 'blk', 'stl']], ['리바운드·허슬', ['oreb', 'dreb', 'hus']], ['농구 IQ', ['biq', 'siq', 'clutch']]];

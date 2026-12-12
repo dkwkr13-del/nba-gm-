@@ -8,10 +8,10 @@ const { chromium } = require('playwright'); const path = require('path');
     const out = [], ok = (id, c, n) => out.push([id, !!c, n || '']);
     for (const t0 of [4, 9, 13, 20, 23, 1, 2]) { localStorage.clear(); previewLeague(7, 'real'); startGame(t0, 7); G.easy = true; let n = 0; while (G.phase !== 'po' && n++ < 1400) stepOne(); if (G.po.seeds.E.includes(me()) || G.po.seeds.W.includes(me())) break; }
     const u = me(), snap = JSON.stringify(G), rs = RNG.s; const fresh = () => { G = JSON.parse(snap); RNG.s = rs; G.easy = true; UI.modal = null; };
-    const runPO = () => { let k = 0; const hist = []; while (G.phase === 'po' && G.po.ran < 4 && k++ < 40) { poPlayDay(); hist.push(Object.assign({}, G.S.fat)); } return hist; };
+    const runPO = () => { let k = 0; const hist = []; while (G.phase === 'po' && G.po.ran < 4 && k++ < 40) { const r0 = G.po.ran; poPlayDay(); const h = Object.assign({}, G.S.fat); Object.defineProperty(h, 'r0', { value: r0 }); hist.push(h); } return hist; };
     // F1 피로는 실제 출전 분에서 쌓이고, 짧게 돌리는 감독의 주전일수록 많이 쌓인다. 숫자는 화면에 없다
-    { fresh(); const S = G.S, f0 = Object.keys(S.fat).length; const hist = runPO(); const peak = {}; for (const h of hist) for (const id in h) peak[id] = Math.max(peak[id] || 0, h[id]);
-      const byDepth = { 7: [], 8: [], 9: [] }; for (const s of G.po.series) for (const t of [s.a, s.b]) { const top = G.teams[t].filter(p => !G.S.inj[p.id]).sort((a, c) => c.est - a.est)[0];   /* 부상으로 빠진 에이스는 출전 분이 없으니 뛰는 1옵션을 본다 */ if (top && peak[top.id] != null) byDepth[poDepth(t)].push(peak[top.id]); }
+    { fresh(); const S = G.S, f0 = Object.keys(S.fat).length; const hist = runPO(); const peak = {}, pk1 = {}; for (const h of hist) for (const id in h) { peak[id] = Math.max(peak[id] || 0, h[id]); if (h.r0 === 0) pk1[id] = Math.max(pk1[id] || 0, h[id]); }
+      const byDepth = { 7: [], 8: [], 9: [] }; for (const s of G.po.series.filter(s => s.round === 0)) for (const t of [s.a, s.b]) { const top = G.teams[t].filter(p => !G.S.inj[p.id]).sort((a, c) => c.est - a.est)[0];   /* 부상으로 빠진 에이스는 출전 분이 없으니 뛰는 1옵션을 본다 */ if (top && pk1[top.id] != null) byDepth[poDepth(t)].push(pk1[top.id]); }   /* 같은 1라운드 안의 최고치로 비교 — 누가 더 오래 살아남았는지(경기 수)가 섞이지 않게 */
       const av = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null, a7 = av(byDepth[7]), a9 = av(byDepth[9]), hi = Object.values(peak).filter(v => v > 60).length;
       ok('F1', f0 > 0 && hi > 0 && (a7 == null || a9 == null || a7 > a9), `시작값 ${f0}명 · 피로 '무거움' 이상 도달 ${hi}명 · 팀 1옵션 최고 피로 평균: 7인 로테이션 ${a7 == null ? '-' : a7.toFixed(0)} vs 9인 ${a9 == null ? '-' : a9.toFixed(0)}(숨김 값, 검증 로그만)`); }
     // F2 감독 판단: 피로 구간에 따라 출전 상한, 유형·탈락 위기·7차전에 따라 다르다. 상한은 출전 분 계획(합 240)에 반영

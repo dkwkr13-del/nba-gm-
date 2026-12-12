@@ -1,7 +1,8 @@
 'use strict';
 /* 경기센터 (통합개발프롬프트 A.3 게임형 경기센터, A.1 기록 정합, 룰_경기엔진 §41 쿼터 흐름·박스스코어 형식, 룰_AI시스템UI 박스스코어·경기 시뮬 출력, 내러티브_경기플레이오프 CMT-CLUTCH-01).
-   - 원칙: 별도의 가짜 결과·하이라이트를 만들지 않는다. 경기 엔진(득실 마진 모델 + 전술 + 클러치 판정)이 낸 최종 점수·연장·접전 판정을
-     같은 경기 경로(playGame/boxFor) 안에서 기록 단위로 분해한다. 포제션 단위 시뮬이 아니므로 '누가 언제 무슨 슛을'은 만들지 않는다.
+   - 원칙: 별도의 가짜 결과·하이라이트를 만들지 않는다. 2026-12-12부터 경기는 포제션 엔진(engine.js pxGame, 룰_경기엔진 [ENG-PX])이 치르고,
+     박스·쿼터 점수·연장은 엔진이 센 그대로 쓴다(gcFlow는 x.q를 돌려준다). 아래 분해 함수(gcLines·gcShoot·gcMins와 gcFlow의 분해 경로)는
+     엔진 박스가 없는 옛 경로(boxFor 예전 분배 — 테스트·경계 fixture)와 옛 기록에만 쓰인다.
    - 박스스코어: 출전 시간은 정수로 팀 합 240분(연장 1회 +25분)에 맞춘다. 득점 = 2×2점 성공 + 3×3점 성공 + 자유투 성공을 선수마다 정확히 맞춘다.
      2점·3점·자유투 비중과 성공률은 선수 유형(공개 아키타입)과 슛 효율(TS)로, 스틸·블록·턴오버는 팀 합(리그 평균 근처)을 출전 시간·유형 가중으로 나눈다.
      리그 평균 목표: Basketball-Reference NBA League Averages – Per Game, 2025-26 정규시즌(2026-12-10 열람) 팀당 FGA 89.1·3PA 37.0·FTA 23.5·FG% .471·3P% .360·FT% .783·STL 8.4·BLK 4.8·TOV 14.5.
@@ -76,7 +77,8 @@ function gcFoulOut(S, h, a) {
   }
   return Object.keys(ids).length ? { m, ids } : null;
 }
-function gcFlow(S, h, a, ph, pa, x) {   /* 쿼터 점수(정규 4쿼터 + 연장) — 최종 점수·연장·클러치 판정과 일치하도록 분해 */
+function gcFlow(S, h, a, ph, pa, x) {   /* 쿼터 점수(정규 4쿼터 + 연장) — 포제션 엔진 경기는 엔진이 센 쿼터 점수(x.q) 그대로, 없으면(옛 기록) 최종 점수를 분해 */
+  if (x && x.q) return { h: x.q.h.slice(), a: x.q.a.slice(), ot: x.q.ot, ...(x.q.ot ? { oh: x.q.oh.slice(), oa: x.q.oa.slice(), oth: x.q.oth, ota: x.q.ota } : {}) };
   const key = [hsalt(), 'gcq', G.year, gcK(S), h, a].join('|'), out = { h: [], a: [], ot: x.ot || 0 };
   let rh = ph, ra = pa; if (x.ot) {   /* 연장 n회: 마지막 연장 전까지는 매번 동점(같은 점수), 마지막 연장에서 승부 */
     const n = x.ot, Lp = Array.from({ length: n }, (_, i) => (i < n - 1 ? 5 : 6) + Math.floor(hrand(key, 'oty', i) * (i < n - 1 ? 6 : 8))), y = Lp.reduce((s, v) => s + v, 0), lo = Math.min(ph, pa) - y, d = Math.abs(ph - pa);
@@ -97,7 +99,7 @@ const gcPct = (m, a) => a ? (m / a * 100).toFixed(1) + '%' : '—';
 // ── 플레이오프 (playoffsAll에서 호출) ──
 function poGameBox(S, o, agg) {   /* 플레이오프 한 경기 박스: 주 난수 상태를 경기별 해시 시드로 잠시 바꿨다가 되돌린다 → 시리즈 결과·이후 난수열 불변 */
   const s0 = RNG.s; let bh, ba; RNG.s = (hrand(hsalt(), 'pobox', G.year, S.pgn, o.h, o.a) * 4294967296) | 0;
-  S._fo = o.x.fo; try { bh = boxFor(S, o.h, o.ph, o.x.ot || 0); ba = boxFor(S, o.a, o.pa, o.x.ot || 0); } finally { RNG.s = s0; delete S._fo; }
+  S._fo = o.x.fo; try { bh = boxFor(S, o.h, o.ph, o.x.ot || 0, o.bx && o.bx[0]); ba = boxFor(S, o.a, o.pa, o.x.ot || 0, o.bx && o.bx[1]); } finally { RNG.s = s0; delete S._fo; }
   for (const [t, L] of [[o.h, bh], [o.a, ba]]) for (const z of L) { const e = agg[z.id] = agg[z.id] || { id: z.id, n: z.n, t, g: 0, min: 0, pts: 0, reb: 0, ast: 0 }; e.g++; e.min += z.min; e.pts += z.pts; e.reb += z.reb; e.ast += z.ast; }
   const u = G.user; if (u == null || (o.h !== u && o.a !== u)) return { bh, ba };
   G.poLog.push({ po: 1, sid: o.sid, rd: o.rd, gi: o.gi, day: -1, h: o.h, a: o.a, ph: o.ph, pa: o.pa, bh, ba, ot: o.x.ot || 0, cl: o.x.close ? { close: true, flip: o.x.flip, clo: o.x.clo } : null, th: o.x.th, ta: o.x.ta, q: gcFlow(S, o.h, o.a, o.ph, o.pa, o.x), tm: typeof tmRec === 'function' ? tmRec(o.h, o.a) : null, adj: o.adj, sa: o.A, st: o.st, lock: S.poLock && Object.keys(S.poLock).length ? Object.assign({}, S.poLock) : null, sw: Object.entries(S.poSw || {}).filter(([, v]) => v.gi <= o.gi).map(([t, v]) => [+t, v.from, v.to]), g7: o.gi === 7, fo: o.x.fo || null, hurt: S.poHurt ? Object.keys(S.poHurt).map(Number) : null });
