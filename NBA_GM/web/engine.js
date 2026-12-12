@@ -195,7 +195,7 @@ function promoteTargets(R, t, M) {   // GM의 출전 약속(mpgTarget) → 해�
 /* 팀 합 재분배 뒤 개인 슈팅 비중 상한 여유(공개 상한 usgVis 대비). 상한이 높은 스타일수록 여유를 줄인다:
    종전 일괄 +.03은 제곱 가중 재분배가 스타를 상한까지 밀어 실제 비중보다 +.045(득점 +4~5) 높였다 — 리그 득점 합은 고정이라 그만큼 2·3옵션이 덜 넣었다.
    기준(B-Ref 2023-24~2025-26 40경기+): 득점 1위 31.1~33.9 · 30점+ 2~3명 · 25점+ 13~16명 · 20점+ 40~47명 */
-const USG_KNEE = .26, USG_SLOPE = .5, USG_ST = () => P.USG_ST != null ? P.USG_ST : .75;   // 넘친 몫 중 주전(상위 5) 몫
+const USG_KNEE = .26, USG_SLOPE = .8, USG_ST = () => P.USG_ST != null ? P.USG_ST : .95;   /* 넘친 몫 중 주전(상위 5) 몫. 2시드×4시즌 측정: 득점 1위 38.0→33.3 · 2위 35.2→31.2 · 5위 31.8→28.5 · 30점+ 6.1→2.8명 */
 const USG_M = u => P.USG_CAPM != null ? P.USG_CAPM : .03 - Math.max(0, u - USG_KNEE) * (P.USG_SLOPE != null ? P.USG_SLOPE : USG_SLOPE);
 function assignRoles(t) {
   const R = G.teams[t].slice().sort((a, b) => b.est - a.est), coach = G.coachNew.includes(t);
@@ -204,17 +204,18 @@ function assignRoles(t) {
   R.forEach((p, i) => { p.mpg = i < P.MPG.length ? P.MPG[i] : 0; p.usg = uv(p) + (coach ? (hrand('cusg', t, p.id, G.year) - .5) * .0866 : 0); });   /* 신임 감독의 역할 재평가: 시즌별 고정(해시, 주 난수 미사용 — 재호출해도 같은 값) */
   const rot = R.filter(p => p.mpg > 0); const raw = rot.map(p => Math.pow(Math.max(.10, p.usg), P.USG_POW || 2));
   const k = 48 / rot.reduce((a, p, i) => a + raw[i] * p.mpg, 0); rot.forEach((p, i) => p.usg = raw[i] * k);
-  for (let it = 0; it < 3; it++) {
+  for (let it = 0; it < 10; it++) {   // 넘친 몫이 주전 여유를 넘으면 다음 회차에 다시 정리(3회 → 10회: 스타 개인 상한 초과 잔여 방지)
     let over = 0; for (const p of rot) { const cap = uv(p) + USG_M(uv(p)); if (p.usg > cap) { over += (p.usg - cap) * p.mpg; p.usg = cap; } }
     if (over <= .01) break; const st = rot.slice(0, 5), bn = rot.slice(5);
-    const w = st.reduce((a, p) => a + Math.max(.005, uv(p) + USG_M(uv(p)) - p.usg) * 1.2 * p.mpg, 0);
-    st.forEach(p => p.usg += over * USG_ST() * Math.max(.005, uv(p) + USG_M(uv(p)) - p.usg) * 1.2 / w);
-    const bm = bn.reduce((a, p) => a + p.mpg, 0) || 1; bn.forEach(p => p.usg += over * (1 - USG_ST()) / bm);
+    const rm = p => Math.max(0, uv(p) + USG_M(uv(p)) - p.usg), w = st.reduce((a, p) => a + rm(p) * p.mpg, 0), give = Math.min(over * USG_ST(), w);   /* 주전은 개인 상한까지 남은 여유만큼만 받는다 */
+    if (w > 0) st.forEach(p => p.usg += give * rm(p) / w);
+    const bm = bn.reduce((a, p) => a + p.mpg, 0) || 1; bn.forEach(p => p.usg += (over - give) / bm);
   }
   { /* 1·2년차 최종 상한: 위 재분배(팀 합 고정)가 신인에게 다시 몰리는 것을 막는다 — 넘친 몫은 3년차 이상 동료에게 출전·비중 비례로 */
     let ex = 0; const vet = rot.filter(p => { const e = rkExp(p); return e < 0 || e >= 2; });
     if (vet.length) { for (const p of rot) { const e = rkExp(p); if (e < 0 || e >= 2) continue; const lim = rkUsgCap(p, p.usgVis * rkUsgMul(p, +t)) + RK_UROOM; if (p.usg > lim) { ex += (p.usg - lim) * p.mpg; p.usg = lim; } }
-      if (ex > 0) { const W = vet.reduce((a, p) => a + p.usg * p.mpg, 0) || 1; vet.forEach(p => p.usg += ex * p.usg / W); } } }
+      if (ex > 0) { const room = p => Math.max(0, uv(p) + USG_M(uv(p)) - p.usg) * p.mpg, Wr = vet.reduce((a, p) => a + room(p), 0);   /* 개인 상한까지 남은 여유에 비례(여유가 모자라면 남는 몫은 비중 비례) */
+        if (Wr >= ex) vet.forEach(p => p.usg += ex * room(p) / Wr / p.mpg); else { vet.forEach(p => p.usg += room(p) / p.mpg); const rest = ex - Wr, W = vet.reduce((a, p) => a + p.usg * p.mpg, 0) || 1; vet.forEach(p => p.usg += rest * p.usg / W); } } } }
   R.forEach(p => { if (!p.mpg) p.usg = 0; });
 }
 const ppgF = (mpg, usg, ts) => (mpg / 48) * 100 * usg * (.96 + (ts - .5) * 3.3);
