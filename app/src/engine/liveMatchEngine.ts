@@ -10,7 +10,9 @@ import type {
   Team,
   TeamTactics,
 } from '../types/game';
-import { hasMinuteRestriction, shouldRestPlayerForGame } from './medicalEngine';
+import { getAvailableRotation, computeTeamStrength } from './rotation';
+import { shotProfile } from './scoutingProfiles';
+import { hasMinuteRestriction } from './medicalEngine';
 
 const DEFAULT_TACTICS: TeamTactics = {
   offense: 'balanced',
@@ -29,25 +31,12 @@ export function formatQuarterLabel(quarter: number): string {
   return quarter <= 4 ? `Q${quarter}` : `OT${quarter - 4}`;
 }
 
-function getLiveRotation(team: Team, isB2B: boolean, isPlayoff: boolean): Player[] {
-  const available = team.players.filter((p) => !shouldRestPlayerForGame(p, isB2B, isPlayoff).resting);
-  const healthyFallback = team.players.filter((p) => !p.injury || p.injury.gamesOut <= 0);
-  const pool = available.length >= 8 ? available : healthyFallback.length >= 8 ? healthyFallback : team.players;
-  const starterSet = new Set(team.starterIds ?? []);
-  return [...pool]
-    .sort((a, b) => {
-      const aStart = starterSet.has(a.id) ? 0 : 1;
-      const bStart = starterSet.has(b.id) ? 0 : 1;
-      if (aStart !== bStart) return aStart - bStart;
-      return Number(a.isTwoWay) - Number(b.isTwoWay) || b.ovr - a.ovr;
-    })
-    .slice(0, 10);
-}
-
 function toLivePlayers(rotation: Player[], isPlayoff: boolean): LivePlayerState[] {
   return rotation.map((p, idx) => {
     const startStamina = Math.max(58, Math.min(100, 100 - Math.round((p.fatigue ?? 0) * 0.32)));
     return {
+      shotProfile: shotProfile(p),
+      minuteLimit: !isPlayoff && hasMinuteRestriction(p) ? 24 : undefined,
       playerId: p.id,
       name: p.name,
       pos: p.pos,
@@ -121,15 +110,18 @@ export function createLiveMatchSession(params: {
   homeB2B?: boolean;
   awayB2B?: boolean;
 }): LiveMatchState {
-  const homeRot = getLiveRotation(params.homeTeam, Boolean(params.homeB2B), params.isPlayoff);
-  const awayRot = getLiveRotation(params.awayTeam, Boolean(params.awayB2B), params.isPlayoff);
+  const homeRot = getAvailableRotation(params.homeTeam, Boolean(params.homeB2B), params.isPlayoff);
+  const awayRot = getAvailableRotation(params.awayTeam, Boolean(params.awayB2B), params.isPlayoff);
   const homePlayers = toLivePlayers(homeRot, params.isPlayoff);
   const awayPlayers = toLivePlayers(awayRot, params.isPlayoff);
 
-  const userPlayers = params.userTeamId === params.homeTeam.id ? homePlayers : awayPlayers;
-  const topStar = [...userPlayers].sort((a, b) => b.ovr - a.ovr)[0];
+  const home = computeTeamStrength(params.homeTeam, homeRot, true);
+  const away = computeTeamStrength(params.awayTeam, awayRot, false);
+
+
 
   const base: LiveMatchState = {
+    homeEdge: (home.off + home.def - away.off - away.def) * .0014,
     mode: params.mode,
     gameId: params.gameId,
     playoffSeriesId: params.playoffSeriesId,
@@ -160,7 +152,7 @@ export function createLiveMatchSession(params: {
     awayTactics: { ...(params.awayTeam.tactics ?? DEFAULT_TACTICS) },
     userCoaching: {
       foulStrategy: 'normal',
-      focusPlayerId: topStar?.playerId ?? null,
+      focusPlayerId: null,
       momentumBoost: 0,
       autoRotate: true,
     },
@@ -239,11 +231,15 @@ function pushEvent(
   });
 }
 
+function atLimit(p: LivePlayerState) {
+  return p.minuteLimit !== undefined && p.secondsPlayed >= p.minuteLimit * 60 - 24;
+}
+
 function autoManageAiLineup(players: LivePlayerState[], quarter: number, clockSec: number) {
   const isClutch = quarter >= 4 && clockSec <= 330;
   const foulLimit = quarter === 1 ? 2 : quarter === 2 ? 3 : quarter === 3 ? 4 : 5;
   const onCourt = players.filter((p) => p.onCourt);
-  const bench = players.filter((p) => !p.onCourt && p.fouls < 6);
+  const bench = players.filter((p) => !p.onCourt && !atLimit(p) && p.fouls < 6);
 
   // 1. Rest tired or foul-trouble on-court players
   for (const p of onCourt) {
@@ -272,7 +268,7 @@ function autoManageAiLineup(players: LivePlayerState[], quarter: number, clockSe
   // 2. Bring fully rested stars back onto the floor during Q2-Q4 or clutch time
   const minRestStamina = isClutch ? 45 : 86;
   const restingStars = players
-    .filter((p) => !p.onCourt && p.fouls < 6 && (isClutch || p.fouls < foulLimit) && p.stamina >= minRestStamina)
+    .filter((p) => !p.onCourt && !atLimit(p) && p.fouls < 6 && (isClutch || p.fouls < foulLimit) && p.stamina >= minRestStamina)
     .sort((a, b) => b.ovr - a.ovr);
   const activeLowest = players
     .filter((p) => p.onCourt)
@@ -290,7 +286,7 @@ function replaceFouledOutPlayer(state: LiveMatchState, teamId: string, fouledOut
   const roster = teamId === state.homeTeamId ? state.homePlayers : state.awayPlayers;
   fouledOut.onCourt = false;
   const sub = [...roster]
-    .filter((p) => !p.onCourt && p.fouls < 6)
+    .filter((p) => !p.onCourt && !atLimit(p) && p.fouls < 6)
     .sort((a, b) => b.stamina * 0.35 + b.ovr * 0.65 - (a.stamina * 0.35 + a.ovr * 0.65))[0];
   if (sub) {
     sub.onCourt = true;
@@ -364,16 +360,26 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
   const userOnOffense = offTeamId === state.userTeamId;
   const userOnDefense = defTeamId === state.userTeamId;
 
+  // Reserve one full possession before a medical limit. Keep five players in emergencies.
+  for (const roster of [offRoster, defRoster]) {
+    for (const p of roster.filter(p => p.onCourt && atLimit(p))) {
+      const sub = roster.find(b => !b.onCourt && b.fouls < 6 && !atLimit(b));
+      if (sub) {
+        p.onCourt = false;
+        sub.onCourt = true;
+      }
+    }
+  }
   // Ensure exactly 5 on court for both teams
   const offCourt = offRoster.filter((p) => p.onCourt);
   const defCourt = defRoster.filter((p) => p.onCourt);
   if (offCourt.length < 5) {
-    offRoster.filter((p) => !p.onCourt && p.fouls < 6).slice(0, 5 - offCourt.length).forEach((p) => {
+    offRoster.filter((p) => !p.onCourt && !atLimit(p) && p.fouls < 6).slice(0, 5 - offCourt.length).forEach((p) => {
       p.onCourt = true;
     });
   }
   if (defCourt.length < 5) {
-    defRoster.filter((p) => !p.onCourt && p.fouls < 6).slice(0, 5 - defCourt.length).forEach((p) => {
+    defRoster.filter((p) => !p.onCourt && !atLimit(p) && p.fouls < 6).slice(0, 5 - defCourt.length).forEach((p) => {
       p.onCourt = true;
     });
   }
@@ -382,8 +388,8 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
   const activeDef = defRoster.filter((p) => p.onCourt);
 
   // 1. Possession duration based on pace & coaching directives
-  let minSec = 11;
-  let maxSec = 19;
+  let minSec = 10;
+  let maxSec = 17;
   if (offTactics.pace === 'fast' || offTactics.offense === 'pace_space') {
     minSec = 9;
     maxSec = 15;
@@ -402,6 +408,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
     maxSec = 6;
   }
 
+  if (state.isPlayoff) maxSec += 1;
   const elapsed = Math.min(state.clockSec, Math.max(2, Math.round(minSec + rand() * (maxSec - minSec))));
   state.clockSec = Math.max(0, state.clockSec - elapsed);
   const clockStr = formatGameClock(state.clockSec);
@@ -432,6 +439,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
   // 2. Pick primary shooter/ball-handler
   const shooterWeights = activeOff.map((p) => {
     let w = Math.pow(Math.max(55, p.ratings.off) / 68, 2.7) * (0.7 + (p.stamina / 100) * 0.45);
+    w *= Math.sqrt((p.shotProfile?.usage ?? .2) / .2);
     if (userOnOffense && state.userCoaching.focusPlayerId === p.playerId) {
       w *= state.userCoaching.foulStrategy === 'clutch_hero' ? 2.4 : 1.45;
     }
@@ -450,7 +458,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
     if (defTeamId === state.homeTeamId) state.homeTeamFouls += 1;
     else state.awayTeamFouls += 1;
 
-    const ftPct = Math.min(0.94, Math.max(0.62, 0.71 + (shooter.ratings.sht - 72) * 0.006));
+    const ftPct = shooter.shotProfile?.ft ?? Math.min(0.94, Math.max(0.62, 0.71 + (shooter.ratings.sht - 72) * 0.006));
     let made = 0;
     for (let i = 0; i < 2; i++) {
       shooter.fta += 1;
@@ -474,7 +482,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
     }
   } else {
     // 4. Turnover / Steal check
-    let tovProb = 0.122 - (shooter.ratings.ply - 75) * 0.0012;
+    let tovProb = (.07 + .45 * (shooter.shotProfile?.turnover ?? .13)) - (shooter.ratings.ply - 75) * 0.0012;
     if (offTactics.offense === 'motion') tovProb -= 0.015;
     if (defTactics.defense === 'press') tovProb += 0.036;
     if (userOnOffense && state.userCoaching.foulStrategy === 'protect_lead') tovProb -= 0.02;
@@ -506,7 +514,8 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
     } else {
       // 5. Shooting / Bonus Foul check
       const defTeamFouls = defTeamId === state.homeTeamId ? state.homeTeamFouls : state.awayTeamFouls;
-      let foulProb = 0.098 + (shooter.ratings.ath - 75) * 0.0012;
+      const profile = shooter.shotProfile;
+      let foulProb = ((profile?.foul ?? .117) * .93) + (shooter.ratings.ath - 75) * 0.0012;
       if (offTactics.offense === 'paint_attack') foulProb += 0.032;
       if (defTeamFouls >= 5) foulProb += 0.025;
 
@@ -515,7 +524,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
         if (defTeamId === state.homeTeamId) state.homeTeamFouls += 1;
         else state.awayTeamFouls += 1;
 
-        const ftPct = Math.min(0.94, Math.max(0.62, 0.72 + (shooter.ratings.sht - 72) * 0.006));
+        const ftPct = shooter.shotProfile?.ft ?? Math.min(0.94, Math.max(0.62, 0.72 + (shooter.ratings.sht - 72) * 0.006));
         let made = 0;
         for (let i = 0; i < 2; i++) {
           shooter.fta += 1;
@@ -541,8 +550,8 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
         // 6. Field Goal Attempt (Rim / Midrange / Corner 3 / Wing 3)
         const pos = shooter.pos.toUpperCase();
         const isBig = pos.includes('C') || pos.includes('PF');
-        let threeShare = isBig ? 0.22 : 0.43;
-        let rimShare = isBig ? 0.56 : 0.34;
+        let threeShare = Math.min(.93, (profile?.three ?? (isBig ? .22 : .43)) + .03);
+        let rimShare = (1 - threeShare) * (profile?.rim ?? (isBig ? .7 : .4));
         if (offTactics.offense === 'pace_space') {
           threeShare += 0.09;
           rimShare -= 0.03;
@@ -574,7 +583,12 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
               : zone === 'corner3'
                 ? 0.39
                 : 0.355;
-        makeProb += offDefDelta + staminaEff;
+        if (profile) {
+          makeProb = isThree ? profile.p3 + (zone === 'corner3' ? .02 : -.008)
+            : zone === 'rim' ? profile.close : profile.mid;
+        }
+        makeProb += -.009 + offDefDelta + staminaEff + (offTeamId === state.homeTeamId ? 1 : -1) * (state.homeEdge ?? 0);
+        if (state.isPlayoff) makeProb -= isThree ? .011 : .022;
         if (offTeamId === state.homeTeamId) makeProb += 0.012;
         if (offTactics.offense === 'pace_space' && isThree) makeProb += 0.024;
         if (offTactics.offense === 'motion') makeProb += 0.018;
@@ -854,6 +868,9 @@ export function substituteLivePlayer(
   if (!outP || !inP || !outP.onCourt || inP.onCourt) {
     return { state: prevState, ok: false, note: '교체 대상을 올바르게 선택하세요.' };
   }
+  if (atLimit(inP)) {
+    return { state: prevState, ok: false, note: '의료진이 설정한 출전 시간에 도달했습니다.' };
+  }
   if (inP.fouls >= 6) {
     return { state: prevState, ok: false, note: `${inP.name} 선수는 6반칙 퇴장하여 재투입할 수 없습니다.` };
   }
@@ -954,14 +971,19 @@ export function simLiveToEnd(prevState: LiveMatchState, rng?: () => number): Liv
   const rand = rng ?? Math.random;
   const state = structuredClone(prevState);
   let guard = 0;
-  while (state.status !== 'finished' && guard < 450) {
+  while (state.status !== 'finished' && guard < 1800) {
     stepLivePossessionInPlace(state, rand);
     guard += 1;
   }
+  if (state.status !== 'finished') throw new Error('경기 진행 한도 초과');
   return state;
 }
 
 function livePlayersToBox(players: LivePlayerState[]): PlayerBoxLine[] {
+  // Preserve the team total when displaying whole minutes, including multiple overtimes.
+  const seconds = players.reduce((sum, p) => sum + p.secondsPlayed, 0);
+  const extra = Math.round(seconds / 60) - players.reduce((sum, p) => sum + Math.floor(p.secondsPlayed / 60), 0);
+  const roundUp = new Set([...players].sort((a,b) => b.secondsPlayed % 60 - a.secondsPlayed % 60).slice(0, extra));
   return players
     .filter((p) => p.secondsPlayed > 0 || p.fga > 0 || p.fta > 0 || p.pts > 0)
     .sort((a, b) => b.pts - a.pts || b.secondsPlayed - a.secondsPlayed)
@@ -969,7 +991,7 @@ function livePlayersToBox(players: LivePlayerState[]): PlayerBoxLine[] {
       playerId: p.playerId,
       name: p.name,
       pos: p.pos,
-      min: Math.max(1, Math.round(p.secondsPlayed / 60)),
+      min: Math.floor(p.secondsPlayed / 60) + Number(roundUp.has(p)),
       pts: p.pts,
       reb: p.reb,
       ast: p.ast,

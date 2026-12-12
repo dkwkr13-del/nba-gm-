@@ -1,6 +1,6 @@
 import type { PersistedGameSnapshot, SaveSlotMeta } from '../types/game';
 
-const DB_NAME = 'nba-gm-2026-db';
+const DB_NAME = 'nba-gm-unified-db';
 const DB_VERSION = 1;
 const STORE_NAME = 'saves';
 

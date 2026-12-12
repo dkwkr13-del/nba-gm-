@@ -1,3 +1,4 @@
+import { TeamLogo } from './TeamLogo';
 import { Calendar, FastForward, LogOut, Mail, Play, Save } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import { formatKoreanDate, formatMillionsShort, getCapTier } from '../utils/format';
@@ -44,7 +45,7 @@ export function TopBar({ onOpenSaveModal }: TopBarProps) {
             className="team-monogram"
             style={{ width: 38, height: 38, fontSize: 16, background: team.colors.primary }}
           >
-            {team.abbr}
+            <TeamLogo abbr={team.abbr} />
           </div>
           <div>
             <div className="topbar-team-name">{team.name}</div>

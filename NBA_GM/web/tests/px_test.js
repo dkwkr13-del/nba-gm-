@@ -1,0 +1,53 @@
+// 포제션 경기 엔진 테스트 (engine.js pxGame·playGame, 룰_경기엔진 §PX)
+// 실행: node NBA_GM/web/tests/px_test.js   (먼저 python3 NBA_GM/web/build.py)
+const { chromium } = require('playwright'); const path = require('path');
+(async () => {
+  const b = await chromium.launch(), pg = await b.newPage(); const errs = []; pg.on('pageerror', e => errs.push(e.message));
+  await pg.goto('file://' + path.resolve(__dirname, '../nba_gm.html'));
+  const R = await pg.evaluate(() => {
+    const out = [], ok = (id, c, n) => out.push([id, !!c, n || '']); localStorage.clear();
+    previewLeague(5, 'real'); startGame(2, 5); G.easy = true; let n = 0; while (G.phase !== 'reg' && n++ < 400) stepOne();
+    const snap = JSON.stringify(G), rs0 = RNG.s, fresh = () => { G = JSON.parse(snap); RNG.s = rs0; G.easy = true; PX_REF = null; };
+    const ctx0 = (seed, o = {}) => Object.assign({ seed, fo: null, e: 0, pace: 0, cl: [0, 0] }, o);
+    const sim = (h, a, N, o = {}, each) => { const S = G.S; let w = 0, ph = 0, pa = 0; for (let k = 0; k < N; k++) { const r = pxGame(S, h, a, ctx0(9000 + k, o)); if (r.ph > r.pa) w++; ph += r.ph; pa += r.pa; if (each) each(r); } return { w: w / N, ph: ph / N, pa: pa / N }; };
+    // X1 재현·난수: 같은 시드 = 같은 경기, playGame 한 판이 쓰는 주 난수는 1회
+    { fresh(); const S = G.S, A = JSON.stringify(pxGame(S, 3, 9, ctx0(77))), B = JSON.stringify(pxGame(S, 3, 9, ctx0(77))); const r0 = RNG.s; rnd(); const r1 = RNG.s; RNG.s = r0; playGame(S, 3, 9); const r2 = RNG.s;
+      ok('X1', A === B && r1 === r2, `같은 시드 같은 박스 ${A === B} · playGame 주 난수 1회 ${r1 === r2}`); }
+    // X2 박스 정합: 득점 = 2FGM+3PM+FTM, 팀 득점 = 최종 점수, 쿼터 합 = 최종, 출전 합 240+25×연장, 한 경기 5명 배치
+    { fresh(); const S = G.S; let bad = 0, g = 0, ot = 0; for (let k = 0; k < 120; k++) { const r = pxGame(S, k % 30, (k * 7 + 3) % 30 === k % 30 ? (k + 1) % 30 : (k * 7 + 3) % 30, ctx0(500 + k)); g++; if (r.ot) ot++;
+        r.L.forEach((L, j) => { const pts = L.reduce((a, z) => a + z.pts, 0), mn = L.reduce((a, z) => a + z.min, 0), q = (j ? r.q.a : r.q.h).reduce((a, v) => a + v, 0) + (r.ot ? (j ? r.q.ota : r.q.oth) : 0);
+          if (pts !== (j ? r.pa : r.ph) || q !== pts || mn !== 240 + 25 * r.ot || L.some(z => z.pts !== 2 * z.fgm + z.tpm + z.ftm || z.fgm > z.fga || z.tpm > z.tpa || z.ftm > z.fta)) bad++; }); if (r.ph === r.pa) bad++; }
+      ok('X2', bad === 0, `${g}경기(연장 ${ot}) 박스·쿼터·출전 합 위반 ${bad}`); }
+    // X3 성향이 기록으로: 3점 시도 비중·자유투 비율·리바운드·어시스트 비율이 선수 성향을 따른다(상관)
+    { fresh(); const S = G.S, A = {}; for (let k = 0; k < 450; k++) { const h = k % 30, a = (h + 1 + k % 13) % 30, r = pxGame(S, h, a, ctx0(1500 + k)); for (const L of r.L) for (const z of L) { const e = A[z.id] = A[z.id] || { fga: 0, tpa: 0, fta: 0, reb: 0, ast: 0, min: 0 }; for (const f in e) e[f] += z[f]; } }
+      const cor = (x, y) => { const mx = x.reduce((a, v) => a + v, 0) / x.length, my = y.reduce((a, v) => a + v, 0) / y.length; let s = 0, sx = 0, sy = 0; x.forEach((v, i) => { s += (v - mx) * (y[i] - my); sx += (v - mx) ** 2; sy += (y[i] - my) ** 2; }); return s / Math.sqrt(sx * sy); };
+      const P = allPlayers().filter(p => A[p.id] && A[p.id].min >= 400 && p.tn), t3 = cor(P.map(p => p.tn[0]), P.map(p => A[p.id].tpa / Math.max(1, A[p.id].fga))), rb = cor(P.map(p => p.tn[9] + p.tn[10]), P.map(p => A[p.id].reb / A[p.id].min)), as = cor(P.map(p => p.tn[5]), P.map(p => A[p.id].ast / A[p.id].min)), ft = cor(P.map(p => p.tn[7]), P.map(p => A[p.id].fta / Math.max(1, A[p.id].fga)));
+      ok('X3', P.length > 200 && t3 > .85 && rb > .85 && as > .85 && ft > .6, `${P.length}명 상관: 3점 비중 ${t3.toFixed(2)} · 리바운드 ${rb.toFixed(2)} · 어시스트 ${as.toFixed(2)} · 자유투 비율 ${ft.toFixed(2)}`); }
+    // X4 세부 능력치가 결과를 바꾼다: 한 팀 수비 능력치(외곽·횡이동·수비 IQ·골밑·블록)를 +15 하면 상대 야투율↓·승률↑, 슈팅(3점·중거리·레이업) 능력치·3P%·TS를 올리면 득점↑
+    { fresh(); const S = G.S, h = 7, a = 21, N = 300, fg = r => { const L = r.L[1]; return [L.reduce((s, z) => s + z.fgm, 0), L.reduce((s, z) => s + z.fga, 0)]; };
+      let m0 = [0, 0]; const b0 = sim(h, a, N, {}, r => { const f = fg(r); m0[0] += f[0]; m0[1] += f[1]; });
+      for (const p of G.teams[h]) { rtSync(p); for (const k of ['perim', 'lat', 'diq', 'intd', 'blk']) p.at[RT_IX[k]] = Math.min(99, p.at[RT_IX[k]] + 15); }
+      let m1 = [0, 0]; const b1 = sim(h, a, N, {}, r => { const f = fg(r); m1[0] += f[0]; m1[1] += f[1]; });
+      fresh(); for (const p of G.teams[h]) { rtSync(p); p.ts += .04; p.p3 = Math.min(.47, (p.p3 || .34) + .03); } const b2 = sim(h, a, N);
+      ok('X4', m1[0] / m1[1] < m0[0] / m0[1] - .01 && b1.w > b0.w && b2.ph > b0.ph + 3, `수비 +15: 상대 FG ${(m0[0] / m0[1]).toFixed(3)} → ${(m1[0] / m1[1]).toFixed(3)} · 승률 ${(b0.w * 100).toFixed(0)}% → ${(b1.w * 100).toFixed(0)}% / 슈팅 효율↑: 득점 ${b0.ph.toFixed(1)} → ${b2.ph.toFixed(1)}`); }
+    // X5 숨은 기여·OVR: 한 팀 전원 숨은 기여 +3(OVR +3)이면 승률↑ — 박스 능력치는 그대로
+    { fresh(); const S = G.S, h = 12, a = 4, N = 300, b0 = sim(h, a, N); for (const p of G.teams[h]) { rtSync(p); p.ir = (p.ir || 0) + 3; p.ovr += 3; p.rtv = p.ovr; } const b1 = sim(h, a, N);
+      ok('X5', b1.w > b0.w + .05, `숨은 기여 +3: 승률 ${(b0.w * 100).toFixed(0)}% → ${(b1.w * 100).toFixed(0)}%`); }
+    // X6 경기 보정: 홈·전술 기대 점수 차(e)와 템포(pace)가 점수에 반영, 클러치 우위 팀이 접전(3점 차 이내)을 더 많이 잡는다
+    { fresh(); const h = 10, a = 11, N = 400, b0 = sim(h, a, N), b1 = sim(h, a, N, { e: 6 }), f = sim(h, a, N, { pace: 6 }); let cw = 0, cn = 0, dw = 0, dn = 0;
+      sim(h, a, 600, { cl: [.6, -.2] }, r => { if (Math.abs(r.ph - r.pa) <= 3) { cn++; if (r.ph > r.pa) cw++; } }); sim(h, a, 600, { cl: [-.2, .6] }, r => { if (Math.abs(r.ph - r.pa) <= 3) { dn++; if (r.ph > r.pa) dw++; } });
+      ok('X6', b1.ph - b1.pa > b0.ph - b0.pa + 3 && f.ph + f.pa > b0.ph + b0.pa + 6 && cw / cn > dw / dn + .1, `기대 점수 차 +6: 득실 ${(b0.ph - b0.pa).toFixed(1)} → ${(b1.ph - b1.pa).toFixed(1)} · 템포 +6: 합계 ${(b0.ph + b0.pa).toFixed(0)} → ${(f.ph + f.pa).toFixed(0)} · 클러치 우위 접전 승률 ${(cw / cn * 100).toFixed(0)}% vs 열세 ${(dw / dn * 100).toFixed(0)}%`); }
+    // X7 전술 분배: 아이솔레이션 = 최다 득점자 비중↑, 모션 = 어시스트↑ / 에이스 잠금(플레이오프) = 그 선수 득점↓
+    { fresh(); const S = G.S, u = me(), op = (u + 5) % 30; tacSetMode('gm'); const share = off => { tacSet('off', off); let top = 0, tot = 0, ast = 0; for (let k = 0; k < 200; k++) { const L = pxGame(S, u, op, ctx0(3000 + k)).L[0], p = L.map(z => z.pts); top += Math.max(...p); tot += p.reduce((a, c) => a + c, 0); ast += L.reduce((a, z) => a + z.ast, 0); } return [top / tot, ast / 200]; };
+      const iso = share('iso'), mo = share('motion'); const ace = G.teams[op].slice().sort((x, y) => y.usg - x.usg)[0]; S.poOn = true; let a0 = 0, a1 = 0; for (let k = 0; k < 150; k++) { S.poLock = {}; a0 += pxGame(S, u, op, ctx0(4000 + k)).L[1].filter(z => z.id === ace.id).reduce((s, z) => s + z.pts, 0); S.poLock = { [op]: ace.id }; a1 += pxGame(S, u, op, ctx0(4000 + k)).L[1].filter(z => z.id === ace.id).reduce((s, z) => s + z.pts, 0); } S.poOn = false; S.poLock = null;
+      ok('X7', iso[0] > mo[0] + .005 && mo[1] > iso[1] && a1 < a0 * .95, `최다 득점자 비중 아이솔레이션 ${(iso[0] * 100).toFixed(1)}% · 모션 ${(mo[0] * 100).toFixed(1)}% / 어시스트 ${iso[1].toFixed(1)} · ${mo[1].toFixed(1)} / 잠금 ${ace.name} 득점 ${a0} → ${a1}`); }
+    // X8 클로저: 마지막 4분 코트 위 5명은 추정 OVR 상위(출전 6분 이상) — 1분 배치표
+    { fresh(); const S = G.S; let okN = 0, nT = 0; for (let t = 0; t < 30; t++) { const m = pxMins(S, t, pxRng(t + 1), null), L = pxSlots(m.mins, m.act.map(p => p.est), m.fi), top = new Set([...m.act.keys()].filter(i => m.mins[i] >= 6).sort((x, y) => m.act[y].est - m.act[x].est).slice(0, 5)); nT++;
+        const cnt = m.mins.map(() => 0); for (const I of L) for (const i of I) cnt[i]++; if (L.every(I => I.length === 5 && new Set(I).size === 5) && cnt.every((c, i) => c === m.mins[i]) && L.slice(44).every(I => I.filter(i => top.has(i)).length >= 4)) okN++; }
+      ok('X8', okN === nT, `팀 ${okN}/${nT}: 48칸 모두 5명·배치 분 = 출전 분·마지막 4분 클로저 4명 이상`); }
+    return out;
+  });
+  for (const [id, c, n] of R) console.log(`${c ? 'PASS' : 'FAIL'} ${id} — ${n}`);
+  if (errs.length) console.log('page errors:', errs.slice(0, 3));
+  console.log(`${R.filter(x => x[1]).length}/${R.length} passed`); await b.close(); process.exit(R.every(x => x[1]) && !errs.length ? 0 : 1);
+})();

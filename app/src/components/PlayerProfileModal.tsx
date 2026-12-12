@@ -1,3 +1,4 @@
+import { profileFor } from '../engine/scoutingProfiles';
 import { useEffect } from 'react';
 import { Activity, Award, Calendar, Crown, DollarSign, HeartPulse, History, Shield, TrendingUp, Trophy, X } from 'lucide-react';
 import { computeSinglePlayerAdvancedStats } from '../engine/analyticsDevEngine';
@@ -322,6 +323,7 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
   if (combinedCareer?.allNbaSecond) trophyBadges.push({ label: `All-NBA 2nd ×${combinedCareer.allNbaSecond}`, tone: 'badge-muted' });
   if (combinedCareer?.allNbaThird) trophyBadges.push({ label: `All-NBA 3rd ×${combinedCareer.allNbaThird}`, tone: 'badge-muted' });
 
+  const scouting = activePlayer && profileFor(activePlayer.id);
   return (
     <div className="modal-backdrop modal-backdrop-top" onClick={onClose}>
       <div className="modal-card modal-card-wide" onClick={(e) => e.stopPropagation()}>
@@ -370,6 +372,13 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
         </div>
 
         <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {scouting && (
+            <section className="panel panel-body">
+              <h3 className="panel-title">스카우팅 · 실제 슛 성향</h3>
+              <p>3점 시도 비중 {(100 * scouting.tn[0]).toFixed(1)}% · 골밑 시도 비중 {(100 * scouting.tn[1]).toFixed(1)}% · 사용률 {(100 * scouting.usg).toFixed(1)}%</p>
+              <small>Basketball Reference · 2026.11.27 기준 가중 기록 · 경기 계산에 반영</small>
+            </section>
+          )}
           {/* Award Badges Strip */}
           {trophyBadges.length > 0 && (
             <div

@@ -2674,3 +2674,19 @@ button {
 
 
 
+
+/* Keep the compact desktop rules from reinstating the sidebar column on phones. */
+@media (max-width: 960px) {
+  .workspace-shell, .home-grid, .roster-layout { grid-template-columns: minmax(0, 1fr); }
+  .main-content { min-width: 0; padding: 12px; }
+  .topbar-actions, .topbar-stats { flex-wrap: wrap; }
+  .topbar-actions .btn { white-space: nowrap; min-height: 38px; }
+  .topbar-row { padding: 8px 12px; gap: 8px; }
+  .home-grid > *, .urgent-bar > * { min-width: 0; overflow-x: auto; }
+}
+@media (max-width: 600px) {
+  .urgent-bar > div { flex-basis: 100% !important; }
+  .urgent-pill button { flex-shrink: 0; white-space: nowrap; }
+  .panel-header { flex-wrap: wrap; }
+  .topbar-actions { gap: 5px; }
+}

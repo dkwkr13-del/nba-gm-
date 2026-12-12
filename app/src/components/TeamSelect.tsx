@@ -1,3 +1,4 @@
+import { TeamLogo } from './TeamLogo';
 import { useMemo, useState } from 'react';
 import { FolderOpen, Search, Shield } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
@@ -33,7 +34,7 @@ export function TeamSelect({ onOpenLoadModal }: TeamSelectProps) {
             <div className="badge badge-sky" style={{ marginBottom: 10 }}>
               2026-27 PRESEASON · OCT 1, 2026 START
             </div>
-            <h1 className="select-title">NBA GM 2026-27 FRONT OFFICE</h1>
+            <h1 className="select-title">NBA GM 2026-27 · 통합판</h1>
             <p className="select-subtitle">
               30개 구단 2026-27 최신 로스터·계약·CBA($165.0M 캡)·2027~2033 드래프트 픽이 반영되었습니다. 지휘할 구단을 선택하세요.
             </p>
@@ -109,7 +110,7 @@ export function TeamSelect({ onOpenLoadModal }: TeamSelectProps) {
                         className="team-monogram"
                         style={{ background: team.colors.primary }}
                       >
-                        {team.abbr}
+                        <TeamLogo abbr={team.abbr} />
                       </div>
                       <div>
                         <h2 className="team-card-name">{team.name}</h2>

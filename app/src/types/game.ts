@@ -580,6 +580,8 @@ export interface LivePlayEvent {
 }
 
 export interface LivePlayerState {
+  minuteLimit?: number;
+  shotProfile?: ReturnType<typeof import('../engine/scoutingProfiles').shotProfile>;
   playerId: string;
   name: string;
   pos: string;
@@ -604,6 +606,7 @@ export interface LivePlayerState {
 }
 
 export interface LiveMatchState {
+  homeEdge?: number;
   mode: 'schedule' | 'playoff';
   gameId: string;
   playoffSeriesId?: string;

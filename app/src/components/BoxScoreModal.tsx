@@ -93,7 +93,7 @@ export function BoxScoreModal({ result, onClose }: BoxScoreModalProps) {
   const away = teams.find((t) => t.id === result.awayTeamId);
   if (!home || !away) return null;
 
-  const qHeaders = result.overtime ? ['Q1', 'Q2', 'Q3', 'Q4', 'OT', 'FINAL'] : ['Q1', 'Q2', 'Q3', 'Q4', 'FINAL'];
+  const qHeaders = [...result.homeQuarters.map((_, i) => i < 4 ? 'Q' + (i + 1) : 'OT' + (i - 3)), 'FINAL'];
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
