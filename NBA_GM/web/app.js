@@ -110,11 +110,11 @@ function twCard() {
   const MODE = [['auto', '자동(공백 시 콜업)'], ['up', '콜업 고정'], ['down', 'G리그 고정']];
   const row = p => { const ij = S && S.inj[p.id], ss = p.ss, g = p.gl;
     return `<tr><td class="clk" data-a="player" data-v="${p.id}"><b>${p.name}</b>${ij ? ` <span class="bad small">🩹${ij.txt}</span>` : ''}${p.twReady === G.year ? ' <span class="good small">NBA 준비</span>' : ''}${p.twExp ? ' <span class="small warn">계약 만료 — 결정 대기</span>' : ''}</td><td class="muted">${posKo(p)}</td><td class="r">${p.age}</td><td class="r"><b>${ovrShow(p)}</b></td>
-    <td class="r ${(p.twG || 0) >= TW_WARN ? 'bad' : ''}">${p.twG || 0}/${TW_GAMES}</td><td class="r muted">${ss && ss.g ? (ss.pts / ss.g).toFixed(1) + '점' : '-'}</td><td class="small">${glLine(g)}</td>
+    <td class="r ${(p.twG || 0) >= twLimOf(p) - 5 ? 'bad' : ''}">${p.twG || 0}/${twLimOf(p)}</td><td class="r muted">${ss && ss.g ? (ss.pts / ss.g).toFixed(1) + '점' : '-'}</td><td class="small">${glLine(g)}</td>
     <td><select data-a="twmode" data-v="${p.id}" ${k ? 'disabled' : ''}>${MODE.map(([v, l]) => `<option value="${v}" ${p.twMode === v ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
     <td><button class="btn s p" data-a="twconv" data-v="${p.id}" ${k ? 'disabled' : ''}>정식 전환</button> <button class="btn s d" data-a="twrel" data-v="${p.id}" ${k ? 'disabled' : ''}>방출</button></td></tr>`; };
   return `<div class="card mt-12"><h3>투웨이 계약 <span class="r">${L.length}/${TW_MAX} · 정규 로스터·캡 밖 · ${mon(twSal())}</span></h3><div class="oa"><table><tr><th>이름</th><th>포지션</th><th class="r">나이</th><th class="r">OVR</th><th class="r">NBA 출전</th><th class="r">NBA PTS</th><th>G리그 기록</th><th>운용</th><th></th></tr>${L.map(row).join('')}${L.length < TW_MAX ? `<tr><td colspan="9" class="muted">빈 슬롯 ${TW_MAX - L.length}개 — 영입·계약 > FA 시장의 '투웨이 후보'에서 계약할 수 있습니다.</td></tr>` : ''}</table></div>
-  <div class="small muted mt-8">NBA 정규시즌 출전은 50경기까지, 플레이오프 출전 불가. '자동'은 부상 등으로 정규 로스터 가용 인원이 13명 미만일 때만 콜업합니다. 콜업돼도 출전시간은 추정 OVR 상위 10명 안에 들 때만 받습니다. 정식 전환은 최저 연봉 2년이며 정규 로스터 자리가 필요합니다. G리그 기록은 게임 내 시뮬 결과(관측값)입니다.</div></div>`;
+  <div class="small muted mt-8">NBA 정규시즌 출전은 50경기까지(시즌 중 계약은 남은 기간만큼 줄어듦), 정규 계약 선수가 15명 미만인 날에는 투웨이 전원 합계 90경기까지, 플레이오프 출전 불가.${G.phase === 'reg' && G.teams[me()].length < 15 ? ` 지금 합계 ${twU15(G.S, me())}/${TW_U15}경기.` : ''} '자동'은 부상 등으로 정규 로스터 가용 인원이 13명 미만일 때만 콜업합니다. 콜업돼도 출전시간은 추정 OVR 상위 10명 안에 들 때만 받습니다. 정식 전환은 최저 연봉 2년(시즌 중에는 이번 시즌분이 남은 기간만큼 일할)이며 정규 로스터 자리가 필요합니다. G리그 기록은 게임 내 시뮬 결과(관측값)입니다.</div></div>`;
 }
 function twFaCard() {
   if (typeof twEligible !== 'function' || !G.tw) return ''; const L = G.fa.filter(p => twEligible(p) && !(G.phase === 'off' && typeof slNow === 'function' && slNow() && isUdfa(p))).sort((a, b) => b.est - a.est).slice(0, 15), n = twOf(me()).length;
@@ -124,7 +124,7 @@ function twFaCard() {
 }
 function twInfo(p) {
   if (!p.tw && !p.glLast) return ''; const g = p.gl, ss = p.ss;
-  return `<div class="card mt-10"><h3>${p.tw ? '투웨이 계약' : '투웨이 이력'}</h3><div class="kv">${p.tw ? `<span>계약</span><b>투웨이 ${mon(twSal())} (캡 미산입) · 잔여 ${Math.max(0, p.twYears || 0)}년</b><span>NBA 출전</span><b>${p.twG || 0}/${TW_GAMES}경기${ss && ss.g ? ` · 평균 ${(ss.pts / ss.g).toFixed(1)}점 ${(ss.min / ss.g).toFixed(1)}분` : ''}</b><span>이번 시즌 G리그</span><b>${glLine(g)}</b>` : ''}${p.glLast ? `<span>${seasonLabel(p.glLast.y)} G리그</span><b>${glLine(p.glLast)}</b>` : ''}</div><div class="small dim mt-6">G리그 기록은 게임 내 시뮬 결과입니다.</div></div>`;
+  return `<div class="card mt-10"><h3>${p.tw ? '투웨이 계약' : '투웨이 이력'}</h3><div class="kv">${p.tw ? `<span>계약</span><b>투웨이 ${mon(twSal())} (캡 미산입) · 잔여 ${Math.max(0, p.twYears || 0)}년</b><span>NBA 출전</span><b>${p.twG || 0}/${twLimOf(p)}경기${ss && ss.g ? ` · 평균 ${(ss.pts / ss.g).toFixed(1)}점 ${(ss.min / ss.g).toFixed(1)}분` : ''}</b><span>이번 시즌 G리그</span><b>${glLine(g)}</b>` : ''}${p.glLast ? `<span>${seasonLabel(p.glLast.y)} G리그</span><b>${glLine(p.glLast)}</b>` : ''}</div><div class="small dim mt-6">G리그 기록은 게임 내 시뮬 결과입니다.</div></div>`;
 }
 /* 해외 스태시 권리 카드: 보유 권리(공개 정보: 지명 순번·연도·만료)와 관측 기록(득점·역할 라벨), 합류 계약 */
 /* 제한 FA(RFA, rookie.js): AI 구단이 붙잡은 루키 출신 선수에게 오퍼시트 */

@@ -742,7 +742,7 @@ function hsTick(S, only) {   /* only: 플레이오프에서 그날 경기하는 
     const q = R.filter(p => !p.hship && S.inj[p.id] && S.inj[p.id].g >= 3).length; if (q < 4) continue;   /* 룰_CBA재정 §4: 4명째부터 1명, 결장자가 더 많으면 그만큼(q − 3명) */
     for (let k = H.length + tw, n = hs.length; k < 8 && n < q - 3; k++, n++) {
       const f = G.fa.filter(p => !p.buyout && !p.slHold && p.age < 37 && !S.inj[p.id] && !p.overseas).sort((a, b) => b.ovr - a.ovr)[0]; if (!f) break;
-      G.fa.splice(G.fa.indexOf(f), 1); Object.assign(f, { team: t, sal: P.MINSAL * price(G.year) * Math.max(1, 82 - S.day) / 82, years: 1, sched: null, rookie: false, hship: { d: S.day } }); R.push(f);
+      G.fa.splice(G.fa.indexOf(f), 1); Object.assign(f, { team: t, sal: P.MINSAL * price(G.year) * Math.max(1, 82 - S.day) / 82, years: 1, sched: null, rookie: false, hship: { d: S.day }, pro: po ? null : { y: G.year, f: Math.max(1, 82 - S.day) / 82 } }); R.push(f);
       say(`${ABBR[t]} 하드십 예외 승인 — ${f.name}와(과) 임시 계약 (부상자 ${R.filter(p => S.inj[p.id]).length}명)`, t === G.user ? 'injury' : 'news'); } }
 }
 function playDay() {

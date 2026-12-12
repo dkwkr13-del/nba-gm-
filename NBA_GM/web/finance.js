@@ -65,8 +65,10 @@ function finStatement(o) {   // 우리(기본) 또는 AI(o.t) 구단의 시즌 �
     scout: user ? scoutCost() + (ob ? ob.tripSp : 0) : OWN_ARCH[ownerArchOf(t)].sc * k, capex: user ? f.cur.capex : (f.cur.capexAI[t] || 0), e10: user ? (f.cur.e10 || 0) : 0, osb: user ? (f.cur.osb || 0) : 0 };
   const R = Object.values(rev).reduce((a2, b2) => a2 + b2, 0), X = Object.values(exp).reduce((a2, b2) => a2 + b2, 0); return { rev, exp, R, X, net: R - X, m: (R - X) / X };
 }
+/* 날마다 쌓는 페이롤 = 연봉 '연 환산' 합. 시즌 중 계약(투웨이 전환·하드십)은 sal이 이미 일할된 이번 시즌 몫이라, 매일 평균에 그대로 넣으면 두 번 일할된다 → p.pro.f로 되돌린다 */
+const payRate = t => payroll(t) + G.teams[t].reduce((a, p) => a + (p.pro && p.pro.y === G.year && p.pro.f > 0 ? p.sal / p.pro.f - p.sal : 0), 0);
 function finDay() {   // 정규시즌 하루 한 번: 페이롤 평균·부상 결장 표본
-  const f = ensureFin(); if (!f || G.phase !== 'reg' || !G.S) return; const c = f.cur; if (c.last === G.S.day) return; c.last = G.S.day; if (G.user != null) { c.pSum += payroll(me()); c.dSum = (c.dSum || 0) + (typeof deadOf === 'function' ? deadOf(me()) : 0); } c.n++; for (let q = 0; q < 30; q++) c.pAI[q] = (c.pAI[q] || 0) + payroll(q);
+  const f = ensureFin(); if (!f || G.phase !== 'reg' || !G.S) return; const c = f.cur; if (c.last === G.S.day) return; c.last = G.S.day; if (G.user != null) { c.pSum += payRate(me()); c.dSum = (c.dSum || 0) + (typeof deadOf === 'function' ? deadOf(me()) : 0); } c.n++; for (let q = 0; q < 30; q++) c.pAI[q] = (c.pAI[q] || 0) + payRate(q);
   for (const id of Object.keys(G.S.inj)) { const p = findPlayer(+id); if (p && typeof p.team === 'number') c.inj[p.team] = (c.inj[p.team] || 0) + 1; }
 }
 const finInjStat = () => { const f = ensureFin(), c = f.cur, v = [...Array(30).keys()].map(t => c.inj[t] || 0); return { me: c.inj[me()] || 0, lg: v.reduce((a, b) => a + b, 0) / 30, days: c.n }; };
