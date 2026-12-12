@@ -12,10 +12,11 @@ const { chromium } = require('playwright'); const path = require('path');
     // F1 시장 규모 30개 구단·시설 초기 레벨(시장 규모·해시로 고정)
     ok('F1', TEAMS.length === 30 && TEAMS.every(x => typeof MKT[x[0]] === 'number') && FAC_KEYS.every(q => f.fac[q].lvl >= 1 && f.fac[q].lvl <= 5 && f.fac[q].lvl === facAI(t, q)) && facAI(10, 'arena') >= facAI(29, 'arena'),
       `시장 지수 30팀 정의, 우리 시설 ${FAC_KEYS.map(q => q + f.fac[q].lvl).join(' ')}, 대시장 경기장 레벨 ≥ 소시장`);
-    // F2 럭셔리 택스: 룰 문서 요율표 (1.50/1.75/2.50/3.25, 20M 초과 3.75 + 5M당 0.50, 리피터 +1.00)
-    { const line = P.TAX * k, tx = d => taxOf(line + d, false), rp = d => taxOf(line + d, true);
-      ok('F2', near(tx(-5), 0) && near(tx(3), 4.5) && near(tx(7), 7.5 + 2 * 1.75) && near(tx(12), 7.5 + 8.75 + 2 * 2.5) && near(tx(17), 7.5 + 8.75 + 12.5 + 2 * 3.25) && near(tx(22), 7.5 + 8.75 + 12.5 + 16.25 + 2 * 3.75) && near(tx(27), 7.5 + 8.75 + 12.5 + 16.25 + 18.75 + 2 * 4.25) && near(rp(3), 7.5),
-        `초과 3M→${tx(3).toFixed(2)}, 7M→${tx(7).toFixed(2)}, 22M→${tx(22).toFixed(2)}, 리피터 3M→${rp(3).toFixed(2)}`); }
+    // F2 럭셔리 택스: 2025-26부터 요율표 (1.00/1.25/3.50/4.75, 이후 구간당 +0.50, 리피터 3.00/3.25/5.50/6.75), 구간 폭 6.064M(2026-27 추정)×물가
+    { const line = P.TAX * k, tx = d => taxOf(line + d, false), rp = d => taxOf(line + d, true), W = 6.064 * k;
+      const ex = (d, R) => { let s = 0, i = 0; while (d > 0) { const r = i < 4 ? R[i] : R[3] + .5 * (i - 3); s += Math.min(d, W) * r; d -= W; i++; } return s; }, S0 = [1, 1.25, 3.5, 4.75], S1 = [3, 3.25, 5.5, 6.75];
+      ok('F2', near(tx(-5), 0) && near(tx(3), 3) && [7, 12, 17, 22, 27, 33].every(d => near(tx(d), ex(d, S0))) && near(rp(3), 9) && near(rp(15), ex(15, S1)),
+        `초과 3M→${tx(3).toFixed(2)}, 7M→${tx(7).toFixed(2)}, 22M→${tx(22).toFixed(2)}, 리피터 3M→${rp(3).toFixed(2)}리피터 3M→${rp(3).toFixed(2)}`); }
     // F3 원장 항등식·시설 영향: 합계 일치, 경기장↑ → 수입↑(+유지비↑), 훈련·의료는 수입 무관
     { const base = finStatement({ W: 41, L: 41, made: false, round: -1, champ: false, payAvg: 170, payEnd: 170 }); const sR = Object.values(base.rev).reduce((a, b2) => a + b2, 0), sX = Object.values(base.exp).reduce((a, b2) => a + b2, 0);
       const a0 = f.fac.arena.lvl, tr0 = f.fac.train.lvl; f.fac.arena.lvl = 5; const hi = finStatement({ W: 41, L: 41, made: false, round: -1, champ: false, payAvg: 170, payEnd: 170 }); f.fac.arena.lvl = a0;

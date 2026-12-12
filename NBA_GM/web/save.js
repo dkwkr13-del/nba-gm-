@@ -122,6 +122,7 @@ function migrateSave(g, head) {
 function afterLoad() {   // 기존 ensure* 체인 + 커리어 기본값
   ensureScouts(); if (typeof ensureTW === 'function') ensureTW(); if (typeof ensureTalk === 'function') ensureTalk(); if (typeof ensurePicks === 'function') ensurePicks();
   if (typeof ensureCareer === 'function') ensureCareer();
+  if (typeof archFix === 'function') archFix(G);   /* 없어진 아키타입 코드 옮기기(2026-12-12) */
 }
 
 // ── 슬롯 저장/불러오기 ──

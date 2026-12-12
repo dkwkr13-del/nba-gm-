@@ -39,7 +39,8 @@ const { chromium } = require('playwright'); const path = require('path');
     // G7 소문은 진행 중인 실제 협상을 취재한다(행선지 = 실제 구매 팀, 첫 제안=약/추가 제시=강), 소문이 협상을 대신 체결하지 않는다
     { reset(); const n = open(2); const day0 = G.S.day; let r = null; for (let d = 8; d < 40 && !r; d++) { G.S.day = d; G.year = G.year; rumorTick(); r = G.rumors.find(z => z.hid && z.hid.neg === n.id); } G.S.day = day0;
       const real0 = r && r.hid.real, t0 = G.tradeLog.length; if (r) { r.hid.real = 2; for (let d = 12; d < 40; d++) { G.S.day = d; rmResolve(); } G.S.day = day0; }
-      ok('G7', r && r.hid.b === n.b && real0 === 1 && G.tradeLog.length === t0 && n.st === 'open', r ? `소문 "${r.txt.slice(0, 40)}…" 행선지 ${ABBR[r.hid.b]} = 실제 구매 팀, 소문만으로 체결 안 됨` : '소문 없음'); }
+      const nm = r && findPlayer(r.pid) ? findPlayer(r.pid).name : '';   /* 다른(협상과 무관한) 실제 소문은 체결될 수 있으므로 이 협상 선수의 거래만 본다 */
+      ok('G7', r && r.hid.b === n.b && real0 === 1 && !G.tradeLog.slice(t0).some(e => (e.give || []).concat(e.get || []).includes(nm)) && n.st === 'open', r ? `소문 "${r.txt.slice(0, 40)}…" 행선지 ${ABBR[r.hid.b]} = 실제 구매 팀, 소문만으로 체결 안 됨` : '소문 없음'); }
     // G8 난수열·저장: negOpen/negTick은 주 난수열을 쓰지 않고, 원장이 저장 왕복된다
     { reset(); const n = open(); const r0 = RNG.s; negTick(); negTick(); const same = RNG.s === r0; const pk = await packSave('t'), up = await unpackSave(pk.str);
       ok('G8', same && JSON.stringify(up.G.aiNeg) === JSON.stringify(G.aiNeg) && up.G.aiNegId === G.aiNegId, `난수열 불변 ${same}, 협상 ${up.G.aiNeg.length}건 저장 왕복`); }

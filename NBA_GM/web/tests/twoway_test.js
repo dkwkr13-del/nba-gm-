@@ -23,8 +23,9 @@ const { chromium } = require('playwright'); const path = require('path');
     ok('W1', X.twG === TW_GAMES && overLimitBox === 0 && ttl.some(t => t.includes(X.name) && t.includes('5경기 남음')) && ttl.some(t => t.includes(X.name) && t.includes('한도 도달')),
       `${X.name}: 현역 등록 ${X.twG}/${TW_GAMES}, 한도 뒤 박스스코어 등장 ${overLimitBox}회, 45·50경기 알림 ${ttl.filter(t => t.includes(X.name)).length}건`);
     // W2 G리그: 콜업되지 않은 날에 약 50경기, NBA 등록일과 합쳐 82 이하
+    //    25경기 하한은 개막 전 계약 투웨이만 본다. 시즌 중 계약(출전 한도가 일할돼 50 미만)은 남은 G리그 일정이 짧다 — 예전 !p.gl0 조건은 설정하는 곳이 없어 아무도 빼지 못했다
     const tw = allTW(), gl = tw.map(p => p.gl ? p.gl.g : 0), both = tw.filter(p => (p.gl ? p.gl.g : 0) + (p.twG || 0) > 82);
-    ok('W2', Math.min(...tw.filter(p => (p.twG || 0) < 5 && !p.gl0).map(p => p.gl ? p.gl.g : 0)) >= 25 && Math.max(...gl) <= 60 && !both.length,
+    ok('W2', Math.min(...tw.filter(p => (p.twG || 0) < 5 && !(p.twLim < TW_GAMES)).map(p => p.gl ? p.gl.g : 0)) >= 25 && Math.max(...gl) <= 60 && !both.length,
       `G리그 경기수 평균 ${(gl.reduce((a, b) => a + b, 0) / gl.length).toFixed(1)} (범위 ${Math.min(...gl)}~${Math.max(...gl)}), NBA+G리그 82 초과 ${both.length}명`);
     // W11 플레이오프 출전 불가
     ok('W11', [...Array(30).keys()].every(t => twActive(G.S, t, 0).length === 0) && tw.every(p => !p.ss || p.ss.g <= p.twG), `정규시즌 종료 후 콜업 명단 0, 투웨이 NBA 출전 ≤ 등록일`);
@@ -58,7 +59,7 @@ const { chromium } = require('playwright'); const path = require('path');
     // W10 화면: 투웨이 카드·출전 한도·G리그 기록 표시, 숨은 값 없음
     { if (twOf(me()).length < 2) for (const p of G.fa.filter(q => twEligible(q)).slice(0, 2)) twSign(me(), p.id);
       const p = twOf(me())[0]; p.gl = { g: 10, min: 300, pts: 150, reb: 50, ast: 30 }; const h = twCard(), m = playerModal(p.id), fa = twFaCard();
-      ok('W10', /투웨이 계약/.test(h) && pageRoster().includes(h) && /NBA 출전/.test(h) && h.includes('15.0점') && /G리그/.test(m) && /투웨이 후보/.test(fa) && !/잠재|peak|실제 OVR/.test(h + m + fa) && h.includes(`<b>${Math.round(p.est)}</b>`),
+      ok('W10', /투웨이 계약/.test(h) && pageRoster().includes(h) && /NBA 출전/.test(h) && h.includes('15.0점') && /G리그/.test(m) && /투웨이 후보/.test(fa) && !/잠재|peak|실제 OVR/.test(h + m + fa) && h.includes(`<b>${ovrShow(p)}</b>`),
         '로스터 투웨이 카드(출전 한도·G리그 기록·운용·전환/방출), 선수 카드 G리그, FA 투웨이 후보 — 추정 OVR만 표시'); }
     return out;
   });

@@ -60,6 +60,7 @@ function dtExec(A, B, aS, aK, bS, bK, kind) {
 }
 // ── AI↔AI: aiPickAt 직전 ──
 function dtAIBefore(i) {
+  if (i >= 30 && typeof dtCashAI === 'function') dtCashAI(i);
   const d = G.draft; if (G.user == null || G.phase !== 'draft' || !d || i >= 30 || !d.salt) return; const dt = ensureDT(), H = d.seq[i];
   if (H === me() || dt.done === i) return; dt.done = i; if (dt.n >= DT_MAX_AI) { dtVetAI(i); return; }
   const tH = dtTarget(H, i), down = dtMode(H) === 'rebuild' && tH && tH.r >= 2 && hrand('dtdown', d.salt, H, i) < .10;
@@ -93,18 +94,20 @@ function dtAccept(idx, inq) {
 }
 function dtDecline() { const d = G.draft, dt = ensureDT(); dt.no[d.i] = true; return { ok: true, msg: '제안을 모두 거절했습니다.' }; }
 // ── 우리→AI 트레이드업 제안 (give: 's:순번' 또는 'k:지명권id') ──
-function dtPropose(iT, give) {
+function dtPropose(iT, give, cash = 0) {
   const d = G.draft, dt = ensureDT(); if (!d || G.phase !== 'draft' || d.i >= 60) return { ok: false, msg: '드래프트 중이 아닙니다.' };
   if (!(iT >= d.i) || d.seq[iT] === me()) return { ok: false, msg: '앞으로 올 다른 팀의 순번을 고르세요.' };
   const H = d.seq[iT], A = (give || []).map(g => g[0] === 's' ? { s: +g.slice(2) } : { k: g.slice(2) });
-  if (!A.length) return { ok: false, msg: '내줄 순번이나 지명권을 고르세요.' };
+  cash = Math.max(0, Math.round((+cash || 0) * 1000) / 1000); if (!A.length && !(cash > 0)) return { ok: false, msg: '내줄 순번·지명권·현금을 고르세요.' };
+  if (cash > 0) { if (payroll(me()) > P.AP2 * price(G.year)) return { ok: false, msg: '2차 에이프런 위라 현금을 보낼 수 없습니다.' };   /* 룰_트레이드FA §78-E */
+    if (cash > cashRoom(me(), 's') + 1e-6) return { ok: false, msg: `현금 보내기 한도 초과(이번 리그 해 남은 한도 ${fmtC(cashRoom(me(), 's'))})` }; if (cash > cashRoom(H, 'r') + 1e-6) return { ok: false, msg: `${ABBR[H]} 현금 받기 한도 초과(남은 한도 ${fmtC(cashRoom(H, 'r'))})` }; }
   if (A.some(a => a.s != null ? !(a.s >= d.i && d.seq[a.s] === me()) : !(pickById(a.k) && pickById(a.k).own === me()))) return { ok: false, msg: '잘못된 자산 선택' };
   if (A.some(a => a.s != null && a.s < iT)) return { ok: false, msg: '더 앞 순번을 내주는 거래는 트레이드업이 아닙니다. 우리 차례에 트레이드다운 문의를 이용하세요.' };
   const K = A.filter(a => a.k).map(a => a.k); if (!dtStepOk(me(), K)) return { ok: false, msg: '스텝이언 룰: 1라운드 지명권이 2년 연속 비게 됩니다.' };
   dt.tries[iT] = dt.tries[iT] || 0; if (dt.tries[iT] >= DT_TRY) return { ok: false, msg: `${ABBR[H]}: "이 순번 얘기는 이제 그만하죠." (같은 순번 제안은 ${DT_TRY}번까지)` };
   dt.tries[iT]++;
-  const jMin = Math.min(...A.filter(a => a.s != null).map(a => a.s), 60), val = A.reduce((s, a) => s + dtVal(H, a), 0), need = dtNeed(H, iT, jMin);
-  if (val >= need) { const e = dtExec(me(), H, A.filter(a => a.s != null).map(a => a.s), K, [iT], [], 'up'); dt.msg = `✅ ${ABBR[H]} 수락: ${iT + 1}번 획득 (내준 것 ${e.ga})`; return { ok: true, msg: dt.msg }; }
+  const jMin = Math.min(...A.filter(a => a.s != null).map(a => a.s), 60), val = A.reduce((s, a) => s + dtVal(H, a), 0) + CASH_V * cash / price(G.year), need = dtNeed(H, iT, jMin);   /* 현금: 실제 2라운드 매입가와 같은 비율 */
+  if (val >= need) { const e = dtExec(me(), H, A.filter(a => a.s != null).map(a => a.s), K, [iT], [], 'up'); if (cash > 0) { cashMove(me(), H, cash); e.ga = (e.ga ? e.ga + ' + ' : '') + '현금 ' + fmtC(cash); } dt.msg = `✅ ${ABBR[H]} 수락: ${iT + 1}번 획득 (내준 것 ${e.ga})`; return { ok: true, msg: dt.msg }; }
   dt.msg = `${ABBR[H]}: ${val >= need * .85 ? '"조금만 더 얹어 주시면 생각해 보죠."' : '"그 조건으로는 순번을 내줄 수 없습니다."'} (${iT + 1}번 제안 ${dt.tries[iT]}/${DT_TRY})`;
   return { ok: false, msg: dt.msg };
 }
@@ -214,3 +217,32 @@ function dtCloseDraft() {
 }
 
 if (typeof module !== 'undefined') module.exports = { dtV };
+
+// ═══ 드래프트 당일 2라운드 지명권 현금 매입 (AI↔AI) ═══
+/* 근거: Hoops Rumors 2025-26 트레이드 현금 집계 — 2026 드래프트 당일 2라운드 지명권 현금 매입 7건(37·38·52·53·55·56·56번), 값 $1.5M~$2.5M(캡 $154.6M 기준),
+   이른 순번일수록 비쌈. 사는 팀은 로스터 자리가 있고 자기 보드의 선수를 노리는 팀, 파는 팀은 로스터가 차 있거나 우승 경쟁 팀이 많다.
+   - 차례가 오기 직전, 그 순번 팀이 팔 의향(로스터·모드·순번에 따른 확률)이 있고 사겠다는 팀이 있으면 현금만 받고 순번을 넘긴다.
+   - 현금 한도: 보내는 팀 보내기 한도·받는 팀 받기 한도(finance.js cashRoom), 2차 에이프런 위 팀은 보낼 수 없음.
+   - 값: 31번 캡의 1.62%($2.5M) → 58번 0.97%($1.5M)에 해시 ±10%. 드래프트당 최대 DT_MAX_CASH건, 확률은 드래프트 해시(주 난수열 불변). */
+const DT_MAX_CASH = 9;
+const dtCashPrice = i => { const d = G.draft, b = (2.5 - (Math.min(58, i) - 30) / 28) / 154.647 * capNow(); return Math.round(b * (.9 + .2 * hrand('dtcp', d.salt, i)) * 1000) / 1000; };
+function dtCashBuyers(H, i, amt) {
+  const d = G.draft, ap2 = P.AP2 * price(G.year), out = [];
+  for (let B = 0; B < 30; B++) { if (B === H || B === me() || G.teams[B].length >= 17) continue;
+    if (d.seq.slice(i + 1, i + 4).includes(B)) continue;   // 바로 뒤에 자기 순번이 있으면 살 이유가 없다
+    if (cashRoom(B, 's') < amt || payroll(B) > ap2) continue;
+    const tg = dtTarget(B, i); if (!tg || tg.r > 2) continue;   // 자기 보드 위 선수가 아직 남아 있을 때만
+    if (hrand('dtcb', d.salt, B, i) < .3) out.push({ B, h: hrand('dtco', d.salt, B, i) }); }
+  return out.sort((a, b) => a.h - b.h);
+}
+function dtCashAI(i) {
+  const d = G.draft; if (G.user == null || G.phase !== 'draft' || !d || !d.salt || i < 30 || i > 57) return; const H = d.seq[i]; if (H === me()) return;
+  const dt = ensureDT(); if (dt.cdone === i) return; dt.cdone = i; if ((dt.cash || 0) >= DT_MAX_CASH) return;
+  const ps = .21 + (G.teams[H].length >= 15 ? .10 : 0) + (dtMode(H) === 'contend' ? .05 : 0) + (i >= 45 ? .10 : 0); if (hrand('dtcs', d.salt, H, i) >= ps) return;
+  const amt = dtCashPrice(i); if (cashRoom(H, 'r') < amt) return;
+  const b = dtCashBuyers(H, i, amt)[0]; if (!b) return; const B = b.B;
+  dtMove(H, B, [i], [], [], []); cashMove(B, H, amt); dt.cash = (dt.cash || 0) + 1;
+  dt.log.push({ at: i + 1, a: H, b: B, ga: `${i + 1}번`, gb: '현금 ' + fmtC(amt), kind: 'cash' });
+  G.tradeLog = G.tradeLog || []; G.tradeLog.push({ d: dateStr(), y: G.year, a: H, b: B, give: [`올해 ${i + 1}번`], get: ['현금 ' + fmtC(amt)], cash: [0, amt], ai: true, tag: 'cash' });
+  say(`💵 [드래프트 트레이드] ${ABBR[B]}가 현금 ${fmtC(amt)}에 ${ABBR[H]}의 ${i + 1}번을 사들임`, 'trade');
+}

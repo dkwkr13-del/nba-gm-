@@ -41,7 +41,7 @@ function campBubble(t) {   // 버블 후보: 정규 로스터 하위 3명 + 비�
 function campEvents() {
   const C = campNow(), u = me(), M = G.metrics; const lines = [];
   // C-02 서바이벌 / 동포지션 맞대결 (우리)
-  const B = campBubble(u), grp = p => typeof posGrp === 'function' ? posGrp(p) : posOf(p.arch);
+  const B = campBubble(u), grp = p => typeof posGrp === 'function' ? posGrp(p) : posP(p);
   C.battles = []; for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) { const a = B[i], b = B[j]; if (grp(a) === grp(b) && Math.abs(a.est - b.est) < 5) C.battles.push([a.id, b.id]); }
   if (B.length) lines.push(`🏁 15번째 자리 서바이벌(C-02): ${B.map(p => p.name).join(', ')}${C.battles.length ? `\n   동포지션 맞대결: ${C.battles.slice(0, 4).map(([a, b]) => `${findPlayer(a).name} vs ${findPlayer(b).name}`).join(' · ')}` : ''}`);
   // C-03 캠프 깜짝 스타 (전 구단, 35%)
@@ -116,7 +116,7 @@ function campFinal() {
   if (!C) return;
   for (let t = 0; t < 30; t++) { if (t === u || typeof e10Of !== 'function') continue;
     for (const e of e10Of(t).slice().sort((a, b) => campScore(b) - campScore(a))) { const R = G.teams[t], ng = R.filter(p => guarNG(p)).sort((a, b) => campScore(a) - campScore(b))[0];
-      if (R.length < 15) { e10Move(t, e.id, 'std'); continue; }
+      if (R.length < (typeof aiStdTarget === 'function' ? aiStdTarget(t) : 15)) { e10Move(t, e.id, 'std'); continue; }
       if (ng && campScore(e) > campScore(ng) + 1) { cutPlayer(t, ng, { kind: 'cut' }); e10Move(t, e.id, 'std'); C.log.push(`${ABBR[t]} ${e.name} 캠프 경쟁 승리 → ${ng.name} 방출`); } } }
 }
 function campReg() {   // startReg에서 G.S 생성 뒤

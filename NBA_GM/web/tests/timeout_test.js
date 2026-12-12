@@ -6,7 +6,7 @@ const { chromium } = require('playwright'); const path = require('path');
   await pg.goto('file://' + path.resolve(__dirname, '../nba_gm.html'));
   const R = await pg.evaluate(async () => {
     const out = [], ok = (id, c, n) => out.push([id, !!c, n || '']); localStorage.clear();
-    const start = (s, t) => { previewLeague(s, 'real'); startGame(t, s); UI.started = true; G.easy = true; };
+    const start = (s, t) => { previewLeague(s, 'real'); startGame(t, s); UI.started = true; G.easy = true; };   // 플레이오프 경기가 필요한 검사: 거의 매번 플레이오프에 가는 OKC(24)로(세이브별 경기 주사위 도입 뒤 NYK(10)가 이 시드에서 플레이인 탈락)
     const key = g => g.po ? 'p' + g.sid + '_' + g.gi : 'r' + g.day;
     // 정규시즌(CHI)·플레이오프(NYK) 경기를 모은다
     const reg = [], po = [], seen = new Set(), take = (L, to) => { for (const g of L) { const k = key(g); if (!seen.has(k)) { seen.add(k); to.push(JSON.parse(JSON.stringify(g))); } } };

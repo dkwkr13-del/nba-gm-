@@ -21,8 +21,9 @@ const { chromium } = require('playwright'); const path = require('path');
     const a = runDraft(); G = JSON.parse(snap); RNG.s = rs; const a2 = runDraft(); G = JSON.parse(snap); RNG.s = rs; G.draft.salt = (G.draft.salt + 12345) >>> 0; const a3 = runDraft();
     ok('D3', JSON.stringify(a) === JSON.stringify(a2) && JSON.stringify(a) !== JSON.stringify(a3), `같은 시점 재실행 동일, 드래프트 당일 시드만 바꾸면 ${a.filter((x, i) => x !== a3[i]).length}/60픽 달라짐`);
     // D2 N11: 사용자 스카우트 평가(est·estCeil)를 바꿔도 AI 지명 불변 (AI는 자기 스카우팅만 사용)
-    G = JSON.parse(snap); RNG.s = rs; for (const p of G.draft.cls) { p.est = 40 + (p.id % 50); p.estCeil = 99 - (p.id % 40); } const a4 = runDraft();
-    ok('D2', JSON.stringify(a4) === JSON.stringify(a), '우리 스카우트 평가(추정 OVR·상한)를 임의로 바꿔도 60픽 전부 동일 — AI는 자기 스카우팅만 사용');
+    /* 우리 팀 자동 지명은 우리 스카우트 평가를 쓰는 게 맞으므로(그 픽이 바뀌면 뒤 AI 픽도 연쇄로 바뀜) 비교는 우리 팀 없이: 60픽 모두 AI */
+    G = JSON.parse(snap); RNG.s = rs; G.user = 99; const b0 = runDraft(); G = JSON.parse(snap); RNG.s = rs; G.user = 99; for (const p of G.draft.cls) { p.est = 40 + (p.id % 50); p.estCeil = 99 - (p.id % 40); } const a4 = runDraft();
+    ok('D2', JSON.stringify(a4) === JSON.stringify(b0), '우리 스카우트 평가(추정 OVR·상한)를 임의로 바꿔도 60픽 전부 동일 — AI는 자기 스카우팅만 사용');
     // D4 니즈: 빅맨이 없는 팀은 빅맨 후보를 니즈 픽으로 본다, 과잉이면 감점
     { G = JSON.parse(snap); RNG.s = rs; const t = G.draft.seq.find(x => x !== me()), big = G.draft.cls.find(p => posGrp(p) === 'B'), keep = G.teams[t];
       G.teams[t] = keep.filter(p => posGrp(p) !== 'B'); const n1 = teamNeed(t, big); G.teams[t] = keep.concat([...Array(8)].map(() => Object.assign(makeFiller(t), { arch: big.arch }))); const n2 = teamNeed(t, big); G.teams[t] = keep;

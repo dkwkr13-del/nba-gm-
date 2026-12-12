@@ -8,7 +8,7 @@ function fromReal(d, t) {
   const est = d.est, mp = d.mp || 0;
   const sdObs = d.src === 'stats' ? .8 + 2.2 * Math.exp(-mp / 2000) : 3.0;           // 관측 표본이 적을수록 실제와 추정의 차이가 크다
   const ovr = clamp(est + gauss(0, sdObs), 45, 99);
-  const gap = GAP_AGE[d.age] || 0, peak = d.age <= 26 ? Math.max(ovr, ovr + gap + gauss(0, gap * .6 + 1)) : ovr;
+  const gap = (GAP_AGE[d.age] || 0) * clamp((88 - ovr) / 13, 0.2, 1), peak = d.age <= 26 ? Math.max(ovr, ovr + gap + gauss(0, gap * .6 + 1)) : ovr;
   const p = makeFiller(t, ovr);
   Object.assign(p, { name: d.n, age: d.age, ovr, peak, tc: peak + (d.age <= 22 ? 2 : 0), sig: d.age <= 22 ? (P.EST_SIG[d.age] || 3.8) : 2, arch: d.a, arch2: d.a2 || null,
     est, estCeil: peak, maxOvr: ovr, ts: d.ts || .54, team: t,
@@ -21,12 +21,13 @@ function fromReal(d, t) {
 }
 function newRealLeague(seed, user) {
   RNG.s = seed >>> 0 || 1;
-  G = { v: 2, mode: 'real', nid: 0, year: 0, user: null, teams: {}, tw: {}, fa: [], pending: [], retired: [], news: [], champs: [], wins: {}, coachNew: [], draft: null, drafted: [], scout: null, mleUsed: false,
+  G = { v: 2, mode: 'real', lseed: seed >>> 0, nid: 0, year: 0, user: null, teams: {}, tw: {}, fa: [], pending: [], retired: [], news: [], champs: [], wins: {}, coachNew: [], draft: null, drafted: [], scout: null, mleUsed: false,
     inbox: [], iid: 0, metrics: { owner: 55, fan: 55, media: 50 }, easy: true, hist: [], phase: 'pre', t: 0, S: null, po: null, goal: null, autoCut: [], flags: {}, userLog: [], over: false,
     src: { roster: REALDATA.meta.roster_source, ratings: REALDATA.meta.ratings_source, est: REALDATA.meta.est_method, fa: REALDATA.meta.fa_note } };
   for (let t = 0; t < 30; t++) {
     const T = REALDATA.teams[ABBR[t]]; G.teams[t] = []; G.tw[t] = [];
-    for (const d of T.players) { const p = fromReal(d, t); if (d.ty === 'twoway') { p.tw = true; G.tw[t].push(p); } else G.teams[t].push(p); }
+    for (const d of T.players) { const p = fromReal(d, t); if (d.ty !== 'twoway' && !(d.ty === 'min' && d.sal && d.sal.length <= 2)) p.mxNo = true;   /* 최저 연봉 예외 트레이드 자격: 실제 계약은 최저 연봉 계약(ty min)·2년 이하만 */
+      if (d.ty === 'twoway') { p.tw = true; G.tw[t].push(p); } else G.teams[t].push(p); }
     assignRoles(t);
   }
   if (typeof ensurePicks === 'function') ensurePicks();

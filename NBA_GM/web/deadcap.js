@@ -10,7 +10,7 @@
    - 이 모듈은 주 난수열을 소비하지 않는다. */
 
 const DEAD_LIM = .20, BO_PRIOR = 14.1, BO_MIN = 1.5;
-const DEAD_KIND = { waive: '방출', stretch: '스트레치 방출', buyout: '바이아웃', cut: '로스터 정리' };
+const DEAD_KIND = { waive: '방출', stretch: '스트레치 방출', buyout: '바이아웃', cut: '로스터 정리', td: '10일 계약 조기 종료' };
 
 // ── 원장 ──
 function deadList(t) { return (G && G.dead && G.dead[t]) || []; }
@@ -31,7 +31,7 @@ function deadWatch(t) {   // 데드캡 > 페이롤의 20%: 프런트 무능 낙�
 }
 
 // ── 보장·방출 계획 ──
-const guarNG = p => (p.ng2 && p.rookie && ['draft', 'off', 'pre'].includes(G.phase)) || ((G.phase === 'pre' || G.phase === 'off') && p.sal <= P.MINSAL * 1.25 * price(G.year) + 1e-9 && p.years <= 1 && !p.rookie);   /* 2라운드 비보장(stash.js ng2)은 개막 전까지 */
+const guarNG = p => (p.ng2 && p.rookie && ['draft', 'off', 'pre'].includes(G.phase)) || ((G.phase === 'pre' || G.phase === 'off') && isMinSal(p, G.year) && p.years <= 1 && !p.rookie);   /* 2라운드 비보장(stash.js ng2)은 개막 전까지 */
 function guarAmts(p) {   // 현재 시즌부터 잔여 보장 연봉표(명목 $M)
   let n = Math.max(1, Math.round(p.years || 1)); const base = G.phase === 'draft' && p.draftYear === G.year ? G.year + 1 : G.year, to = (p.sched && Math.abs(p.sal - p.sched[0]) < 1e-6 ? p.opt || [] : []).filter(o => o[1] === 'TO' && o[0] - base >= 1).map(o => o[0] - base); if (to.length) n = Math.min(n, Math.min(...to));   /* 아직 행사 전인 팀 옵션 연도는 보장 아님 */
   if (p.sched && p.sched.length && Math.abs(p.sal - p.sched[0]) < 1e-6) { const a = p.sched.slice(0, n); while (a.length < n) a.push(a[a.length - 1]); return a; }
@@ -48,7 +48,8 @@ function waivePlan(p, mode, pct) {   // mode: 'plain' | 'stretch' | 'buyout'(pct
 // 로스터에서 내보내는 공통 처리 (우리·AI 모두): 데드캡 기록, FA 풀로
 function cutPlayer(t, p, o = {}) {
   const R = G.teams[t], i = R.indexOf(p); if (i < 0) return null; const plan = o.plan || waivePlan(p, o.stretch ? 'stretch' : 'plain'), prev = p.sal;
-  R.splice(i, 1); p.team = null; p.sal = 0; p.years = 0; p.sched = null; G.fa.push(p); let e = null;
+  R.splice(i, 1); if (p.td) { if (!o.kind) o.kind = 'td'; p.tdBan = { y: G.year, t, end: p.td.end }; delete p.td; p.hship = null; p.pro = null; }   /* 10일 계약 조기 종료: 남은 날도 지급(전액 보장), 기간 안 재계약 불가 */
+  p.team = null; p.sal = 0; p.years = 0; p.sched = null; delete p.mxNo; G.fa.push(p); let e = null;
   if (!plan.ng && plan.total > 1e-9) e = addDead(t, p, plan.amts, plan.buyout ? 'buyout' : plan.stretch ? 'stretch' : (o.kind || 'waive'), plan.orig);
   if (o.buyout) p.buyout = { y: G.year, prev, from: t }; deadWatch(t); return { plan, entry: e };
 }
@@ -69,10 +70,9 @@ function waive(pid, mode) {
   if (!plan.ng && typeof finLog === 'function') finLog('dead', `${name} ${plan.stretch ? '스트레치 ' : ''}방출 — 데드캡 ${fmt(plan.total)} (올해 ${fmt(plan.amts[0])}, ${plan.amts.length}시즌)`, -plan.total);
   say(`방출: ${name}${plan.ng ? '' : plan.stretch ? ` (스트레치, 데드캡 ${fmt(plan.amts[0])}×${plan.amts.length}년)` : ` (데드캡 ${fmt(plan.total)})`}`); return { ok: true, msg: dumpMsg({ name }, plan), plan };
 }
-function buyoutBlock(t, p) {   // 바이아웃 시장 영입 제한 (룰: 1차 에이프런 초과 → 직전 연봉 $14.1M 초과 불가, 2차 에이프런 초과 → 전면 차단)
+function buyoutBlock(t, p) {   // 바이아웃 시장 영입 제한 (룰_CBA재정 §4: 1차 에이프런 초과 팀 → 이번 시즌 방출 선수 중 방출 전 연봉이 NT-MLE를 넘는 선수 영입 불가. 2차 에이프런 전면 차단은 실제 규정에 없음)
   if (!p.buyout || p.buyout.y !== G.year) return null; const k = price(G.year), pay = payroll(t);
-  if (pay > P.AP2 * k) return '2차 에이프런 초과 팀은 바이아웃 시장에서 영입할 수 없습니다.';
-  if (pay > P.AP1 * k && p.buyout.prev > BO_PRIOR * k) return `1차 에이프런 초과 팀은 직전 연봉 ${fmt(BO_PRIOR * k)}을 넘는 바이아웃 선수를 영입할 수 없습니다(직전 ${fmt(p.buyout.prev)}).`;
+  if (pay > P.AP1 * k && p.buyout.prev > P.NTMLE * k) return `1차 에이프런 초과 팀은 방출 전 연봉이 NT-MLE(${fmt(P.NTMLE * k)})를 넘는 선수를 영입할 수 없습니다(방출 전 ${fmt(p.buyout.prev)}).`;
   return null;
 }
 

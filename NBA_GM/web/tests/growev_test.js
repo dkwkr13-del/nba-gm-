@@ -1,4 +1,4 @@
-// 성장 이벤트 테스트 (growev.js: 브레이크아웃·소포모어 슬럼프·3년차 도약·멘토링 — 룰_선수시스템 §55)
+// 성장 이벤트 테스트 (growev.js: 브레이크아웃·소포모어 슬럼프·3년차 도약·멘토링 + engine.js cbEvt 잠재력 돌파 — 룰_선수시스템 §55)
 // 실행: node NBA_GM/web/tests/growev_test.js   (먼저 python3 NBA_GM/web/build.py)
 const { chromium } = require('playwright'); const path = require('path');
 (async () => {
@@ -47,6 +47,14 @@ const { chromium } = require('playwright'); const path = require('path');
     { const p = allPlayers().find(q => (q.gev || []).some(e => e.k !== 'mt')); UI.page = 'staff'; UI.tab = UI.tab || {}; UI.tab.staff = 'train'; render(); const html = document.body.innerText, card = p ? gevCard(p) : '';
       const leak = /OVR \d|잠재 \d|\+\d\.\d|\d+%/.test(card) || /\+1\.2|\+0\.8|\+0\.4/.test(html);
       ok('E7', html.includes('멘토링') && !!card && !leak, `훈련 계획 화면 멘토링 카드 · 선수 카드 성장 기록(${p ? p.name : '-'}) · 수치 노출 없음`); }
+    // E8 잠재력 돌파(engine.js cbEvt, 합치기 2026-12-12): 판정은 해시만(주 난수 불변) · 잠재 +2~4 · 기록 남김
+    { previewLeague(11, 'real'); startGame(5, 11); G.easy = true; const all = Object.values(G.teams).flat(), s0 = RNG.s; let n = 0; for (const p of all) if (cbEvt(p)) n++;
+      const same = RNG.s === s0, orig = cbEvt, p = Object.assign(makeFiller(0, 80), { age: 25, peak: 82, draftYear: G.year - 4, avail: 1, mpg: 30, flag: [] });
+      cbEvt = () => ({ k: 'cb', v: 3 }); grow(p); cbEvt = orig;
+      ok('E8', same && p.peak >= 85 - 1e-9 && p.peak <= 85.3 && (p.gev || []).some(e => e.k === 'cb'), `전 선수 ${all.length}명 판정(돌파 ${n}건) 후 주 난수 불변 ${same} · 잠재 82 → ${p.peak.toFixed(1)}`); }
+    // E9 연간 순증가 상한 +8(§55)은 성장 이벤트까지 포함한 값
+    { const orig = gevStep; let cap = true; for (let i = 0; i < 20; i++) { const p = Object.assign(makeFiller(0, 70), { age: 21, peak: 95, draftYear: G.year - 3, avail: 1, mpg: 24, flag: [] }); gevStep = () => 20; const o0 = p.ovr; grow(p); gevStep = orig; if (p.ovr - o0 > 8 + 1e-9) cap = false; }
+      ok('E9', cap, `이벤트 +20을 붙여도 한 해 순증가 ≤ +8: ${cap}`); }
     return out;
   });
   let fail = 0; for (const [id, pass, note] of R) { console.log(`${pass ? 'PASS' : 'FAIL'} ${id} — ${note}`); if (!pass) fail++; }

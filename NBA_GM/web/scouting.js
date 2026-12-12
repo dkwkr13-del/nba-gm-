@@ -10,7 +10,7 @@ const SPEC_KO = { G: '가드', W: '윙', B: '빅맨' };
 const BIAS_KO = { upside: '잠재력 낙관파', polish: '완성도 중시', homer: '담당 지역에 후한 편', none: '균형형' };
 const BIAS_TXT = { upside: '어린 선수의 상한을 높게 보는 경향이 있습니다', polish: '완성된 선수를 선호하고 원석의 상한에는 보수적입니다', homer: '자기 지역 선수를 전반적으로 후하게 보는 경향이 있습니다', none: '뚜렷한 쏠림이 없습니다' };
 const TRIP_DAYS = 7, TRIP_MAX = 3;
-const posGrp = p => { const o = posOf(p.arch); return o === 'PG' || o === 'SG' ? 'G' : o === 'SF' ? 'W' : 'B'; };
+const posGrp = p => { const o = posP(p); return o === 'PG' || o === 'SG' ? 'G' : o === 'SF' ? 'W' : 'B'; };
 const nrmH = (...k) => (hrand(...k, 1) + hrand(...k, 2) + hrand(...k, 3) + hrand(...k, 4) - 2) * 1.732;   // 해시 기반 표준정규 근사 (주 난수열 불변)
 
 // 스카우트 특성 (옛 세이브도 id 해시로 같은 값을 얻는다)
@@ -73,7 +73,7 @@ function repOpinion(r) {
   const conf = r.n <= 3 && r.sdC > 3 ? '영상·기록 위주라 직접 볼 필요가 있습니다' : r.sdC <= 4 ? '확신이 있는 편입니다' : r.sdC <= 6 ? '표본이 조금 더 필요합니다' : '아직 판단을 유보하는 단계입니다';
   return `${now}, ${up}으로 봅니다. ${conf}.${r.sm ? ` (${SPEC_KO[r.spec]} 전문)` : ''}`;
 }
-const rng1 = (x, s) => `${Math.round(x - s)}~${Math.round(x + s)}`;
+const rng1 = (x, s) => `${o2kR(x - s)}~${o2kR(x + s)}`;   /* 화면 눈금(2K식, game.js o2k) */
 // 평가 엇갈림: 현재 보고서끼리 상한 4 이상 또는 현재 기량 3 이상 차이
 function repSplit(p) {
   const R = curReports(p); if (R.length < 2) return null; let a = null, b = null, gap = 0;

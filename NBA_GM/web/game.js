@@ -6,7 +6,21 @@ const teamName = t => TEAMS[t][1];
 const estLabel = (p, t = G.year) => { if (!(p.sal > 0)) return null; const d = value(p, t, p.est) - p.sal, cap = P.CAP * price(t);
   if (d >= Math.max(.25 * p.sal, .01 * cap)) return '혜자'; if (p.years >= 2 && d <= -Math.max(.4 * p.sal, .03 * cap)) return '독약'; if (d <= -Math.max(.15 * p.sal, .01 * cap)) return '악성'; return '적정'; };
 const tvEst = p => tradeValue(Object.assign({}, p, { ovr: p.est, peak: p.est + Math.max(0, 24 - p.age) * 1.2 }), G.year);   // 관측값만 (실제 잠재 미사용)
-function ovrShow(p) { return Math.round(p.est); }
+/* 화면 OVR 눈금(2K식) — 내부 OVR(엔진·경제·성장이 쓰는 값)은 그대로 두고, 보여 줄 때만 2K26 눈금으로 옮긴다.
+   시즌 1 실제 리그(투웨이 제외 440명)의 공개 추정 OVR 순위 r번째 값 → 같은 순위의 2K26 OVR(상위 100명: NBA 2K26 공식 Top 100,
+   101위 아래: 2K26 출시 로스터 4팀(PHX·UTA·BKN·BOS) 80 이하 57명의 분포를 같은 분위로)로 만든 고정 단조 표. 해마다 다시 순위를 매기지 않으므로
+   상한 인원 제한이 없다: 내부 OVR이 오르면 화면 값도 오른다. 끝 구간 밖은 기울기 1(위)·0.67(아래) 연장, 화면 범위 25~99.
+   결과(시즌 1): 1위 98 · 10위 93 · 24위 90 · 50위 85 · 100위 80 · 90+ 24명 · 85+ 52명(2K26 Top 100: 98 · 93 · 90 · 85 · 81, 90+ 24 · 85+ 52). */
+const O2K = [[64.2, 67.6], [66.9, 69.6], [70.1, 71.3], [72.2, 72.3], [73.8, 73.5], [75.4, 75.0], [77.4, 77.3], [78.2, 78.8], [79.2, 80.5], [80.3, 81.7], [81.2, 82.7], [82.2, 84.6], [83.4, 86.3], [84.3, 87.8], [85.4, 89.6], [87.9, 92.4], [88.9, 93.4], [91.7, 94.8], [94.7, 97.7]];
+function o2k(x) { const K = O2K, n = K.length; let y;
+  if (x >= K[n - 1][0]) y = K[n - 1][1] + (x - K[n - 1][0]);
+  else if (x <= K[0][0]) y = K[0][1] + (x - K[0][0]) * (K[1][1] - K[0][1]) / (K[1][0] - K[0][0]);
+  else { let i = 1; while (K[i][0] < x) i++; const [x0, y0] = K[i - 1], [x1, y1] = K[i]; y = y0 + (y1 - y0) * (x - x0) / (x1 - x0); }
+  return Math.max(25, Math.min(99, y)); }
+const o2kR = x => Math.round(o2k(x));
+const o2kSig = (x, s) => Math.max(0, Math.round((o2k(x + s) - o2k(x - s)) / 2));   /* 화면 눈금의 ± 폭 */
+function ovrShow(p) { return o2kR(p.est); }
+const ceilShow = p => o2kR(p.estCeil);
 
 // ── 소식함 ──
 function addMsg(m) {
@@ -33,6 +47,7 @@ function resolveEffect(m, key, auto) {
   else if (m.type === 'guar_disp' && typeof ng2ByMsg === 'function') ng2ByMsg(m, key);
   else if (m.type === 'interview') { if (d.kind === 'draft' && key !== 'do') M.media = clampN(M.media - 1, 0, 100); if (d.kind === 'contra' && key !== 'do') { M.media = clampN(M.media - 3, 0, 100); const s = (G.pubSay || []).find(x => x.id === d.sid); if (s) { s.ans = '답변 회피'; if (s.rep && typeof rmRelAdd === 'function') rmRelAdd(s.rep, -4, '기자회견 불응'); } say('[언론] 단장, 발언 번복 질문에 답변 회피', 'news'); } /* 참여한 인터뷰는 모달에서 이미 반영 */ }
   else if (m.type === 'tw_exp' && typeof twExpDecide === 'function') twExpDecide(m, key);
+  else if (m.type === 'td_exp' && typeof tdDecide === 'function') tdDecide(m, key);
   else if (m.type === 'camp_inj' && typeof campInjDecide === 'function') campInjDecide(m, key);
   else if (m.type === 'stf_ret' && typeof stfRetDecide === 'function') stfRetDecide(m, key);
   else if (m.type === 'stf_exp' && typeof stfExpDecide === 'function') stfExpDecide(m, key);
@@ -97,24 +112,28 @@ function startGame(user, seed) {
   addMsg({ from: '홍보팀', type: 'interview', title: '[인터뷰 요청] 시즌 전망', body: '지역 매체가 시즌 전망 인터뷰를 요청했습니다. 답변에 따라 팬 여론·언론·구단주 신뢰가 달라집니다.', opts: [{ k: 'do', l: '인터뷰 참여' }, { k: 'no', l: '정중히 거절' }], def: 'no', crit: true, data: { kind: 'preview' } });
   say(`${teamName(me())} GM으로 취임`);
 }
-function ratingEst(t) { return 70 + G.teams[t].reduce((a, p) => a + (p.est - 70) * p.mpg, 0) / 240; }
-function aiRosterFloor() {   // 개막: AI 구단 로스터가 13명 미만이면 FA를 최저 연봉 1년으로 채운다(프리시즌 재정 정리·캠프·거래로 빈 자리). 난수 미사용
+function ratingEst(t) { return 70 + G.teams[t].reduce((a, p) => a + ((typeof freshRight === 'function' && freshRight(p) && typeof aiView === 'function' ? aiView(t, p).est : p.est) - 70) * p.mpg, 0) / 240; }   // 드래프트 당일 방금 지명한 신인은 그 팀 자체 관측(우리 스카우트 추정 아님)
+function aiRosterFloor() {   // 개막: AI 구단 로스터가 15명을 넘으면 정리하고, 14명 미만이면(룰_팀운영 §34 최소 14명) FA를 최저 연봉 1년으로 채운다(프리시즌 재정 정리·캠프·거래로 빈 자리). 난수 미사용
   const k = price(G.year);
   for (let t = 0; t < 30; t++) { if (t === G.user) continue; const R = G.teams[t]; let n = 0;
-    while (R.length < 13) { const c = G.fa.filter(p => p.age < 35 && !p.slHold).sort((a, b) => b.est - a.est)[0]; if (!c) break;
-      G.fa.splice(G.fa.indexOf(c), 1); Object.assign(c, { team: t, sal: P.MINSAL * k, years: 1, sched: null, opt: null, ext: null }); R.push(c); if (typeof markFA === 'function') markFA(c, t); n++; }
-    if (n) { assignRoles(t); say(`[로스터] ${teamName(t)}, 개막 전 최저 연봉 계약 ${n}명으로 로스터 13명 충족`); } }
+    while (R.length > 15 && typeof cutPlayer === 'function') {   // 정규 로스터 최대 15명(§34) — 실제 데이터가 거래·계약 시점 차이로 16명인 팀도 개막 전 정리. 1라운드 신인 제외, 추정 OVR 낮고 남은 연봉 적은 선수부터
+      const c = R.filter(p => !(p.rookie && p.pick && p.pick <= 30)).sort((a, b) => (a.est + a.sal * Math.max(1, a.years) * .05) - (b.est + b.sal * Math.max(1, b.years) * .05))[0]; if (!c) break;
+      cutPlayer(t, c, { kind: 'cut' }); say(`[로스터] ${teamName(t)}, 개막 전 15명 정리 — ${c.name} 방출`); }
+    while (R.length < 14) { const c = G.fa.filter(p => p.age < 35 && !p.slHold).sort((a, b) => b.est - a.est)[0]; if (!c) break;
+      G.fa.splice(G.fa.indexOf(c), 1); Object.assign(c, { team: t, sal: minHit(c, G.year, 1), years: 1, sched: null, opt: null, ext: null }); R.push(c); if (typeof markFA === 'function') markFA(c, t); n++; }
+    if (n) { assignRoles(t); say(`[로스터] ${teamName(t)}, 개막 전 최저 연봉 계약 ${n}명으로 로스터 14명 충족`); } }
 }
 function startReg() {
   for (let t = 0; t < 30; t++) for (const p of G.teams[t]) { if (p.ng2) p.ng2 = false; p.campFight = false; }   /* 개막과 함께 2라운드 비보장 계약은 보장으로 전환 */
   if (typeof campFinal === 'function') campFinal();
   if (typeof e10Finalize === 'function') e10Finalize();
-  aiRosterFloor();
-  G.S = newSeason(); G.S.roles = beginSeason(); G.phase = 'reg'; G.userLog = []; G.flags.deadlinePassed = false; if (typeof campReg === 'function') campReg(); if (typeof stfSeasonStart === 'function') stfSeasonStart(G.S); if (typeof cbaSeasonStart === 'function') cbaSeasonStart(); if (typeof slotHoldoutEnd === 'function') slotHoldoutEnd();
+  aiRosterFloor(); if (typeof floorFill === 'function') for (let t = 0; t < 30; t++) floorFill(t);
+  G.S = newSeason(); injCarryIn(G.S); G.S.roles = beginSeason(); G.phase = 'reg'; G.userLog = []; G.flags.deadlinePassed = false; if (typeof campReg === 'function') campReg(); if (typeof stfSeasonStart === 'function') stfSeasonStart(G.S); if (typeof cbaSeasonStart === 'function') cbaSeasonStart(); if (typeof floorOpen === 'function') floorOpen(); if (typeof slotHoldoutEnd === 'function') slotHoldoutEnd();
   addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 개막`, body: '개막했습니다. 목표 달성을 기대합니다.' }); say(`${seasonLabel()} 시즌 개막!`, 'hot');
 }
 function endReg() {
-  const S = G.S; for (const t in G.teams) for (const p of G.teams[t]) { if (p.ss && p.ss.g >= 10) { p.ppg = p.ss.pts / p.ss.g; p.mpg = p.ss.min / p.ss.g; } if ((S.inj[p.id] || { g: 0 }).g >= 60) { p.ovr = Math.max(60, p.ovr - uni(1, 4)); if (!p.flag.includes('major_inj')) p.flag.push('major_inj'); } }
+  const S = G.S; for (const t in G.teams) for (const p of G.teams[t]) { if (p.ss && p.ss.g >= 10) { p.ppg = p.ss.pts / p.ss.g; p.mpg = p.ss.min / p.ss.g; } }
+  if (typeof frzSeason === 'function' && G.picks) frzSeason();   // 동결 픽: 정규시즌 종료 시점 2차 에이프런 판정(picks.js)
   G.po = playoffsAll(); G.phase = 'po'; G.t = 0; G.poShown = 0; if (typeof wkAIPlan === 'function') wkAIPlan();   // AI 구단 개인 워크아웃 일정(workout.js)
   if (G.user == null) return;
   const st = standings(conf(me())), rk = st.indexOf(me()) + 1; say(`정규시즌 종료 — 우리 팀 ${S.rec[me()][0]}승 ${S.rec[me()][1]}패 (컨퍼런스 ${rk}위)`, 'hot');
@@ -194,7 +213,7 @@ function genEvents() {
   if (d === DEADLINE_DAY - 3) addMsg({ from: '비서 한소라', title: '트레이드 마감 임박', body: '트레이드 마감이 3일 남았습니다. 이후에는 FA 영입만 가능합니다.' });
   // 연장 협상 요청
   if (d > 5 && d < 70 && rnd() < .05) { const c = M.filter(p => p.ovr >= 74 && p.years <= 1 && p.age <= 33 && !p.flag.includes('asked' + G.year)); if (c.length) { const p = pick(c); p.flag.push('asked' + G.year);
-    addMsg({ from: '에이전트', type: 'ext', title: `${p.name} 측, 다년계약 요구`, body: `올 시즌 뒤 FA가 되는 ${p.name}(${p.age}세, ${posOf(p.arch)})의 에이전트가 시즌 중 연장 협상을 원합니다.\n최근 기록: 평균 ${p.ppg ? p.ppg.toFixed(1) : '-'}점 · 추정 OVR ${ovrShow(p)}\n\n1. 연장 협상하기: 에이전트와 대화하며 조건을 조율합니다. 확정 전까지는 아무것도 바뀌지 않습니다.\n2. 시즌 끝나고 이야기하자: 기분이 조금 내려가고 FA 시장에 나갈 가능성이 커집니다.`, opts: [{ k: 'talk', l: '연장 협상하기 (대화)' }, { k: 'later', l: '시즌 끝나고 이야기하자' }], def: 'later', crit: true, data: { pid: p.id }, due: d + 8 }); } }
+    addMsg({ from: '에이전트', type: 'ext', title: `${p.name} 측, 다년계약 요구`, body: `올 시즌 뒤 FA가 되는 ${p.name}(${p.age}세, ${posP(p)})의 에이전트가 시즌 중 연장 협상을 원합니다.\n최근 기록: 평균 ${p.ppg ? p.ppg.toFixed(1) : '-'}점 · 추정 OVR ${ovrShow(p)}\n\n1. 연장 협상하기: 에이전트와 대화하며 조건을 조율합니다. 확정 전까지는 아무것도 바뀌지 않습니다.\n2. 시즌 끝나고 이야기하자: 기분이 조금 내려가고 FA 시장에 나갈 가능성이 커집니다.`, opts: [{ k: 'talk', l: '연장 협상하기 (대화)' }, { k: 'later', l: '시즌 끝나고 이야기하자' }], def: 'later', crit: true, data: { pid: p.id }, due: d + 8 }); } }
   // 면담 / 기용 요청
   if (rnd() < .018) { const c = M.filter(p => p.mpg <= 14 && p.ovr >= 71 && p.age >= 22 && !S.inj[p.id]); if (c.length) { const p = pick(c);
     addMsg({ from: p.name, type: 'meeting', title: `${p.name} 면담 요청`, body: `${p.name}(${p.age}세)이(가) 출전 시간이 적다며 단장님과 이야기하고 싶어 합니다.`, opts: [{ k: 'talk', l: '면담하기 (대화)' }, { k: 'coach', l: '감독에게 기용 건의' }, { k: 'ignore', l: '이번엔 넘기기' }], def: 'coach', data: { pid: p.id } }); } }
@@ -244,15 +263,20 @@ function dateAt() { return ''; }
 function signFA(pid, dry) {
   const t = me(), p = G.fa.find(q => q.id === pid); if (!p) return { ok: false, msg: '그런 FA가 없습니다.' }; const R = G.teams[t];
   if (R.length >= 15) return { ok: false, msg: '로스터가 가득 찼습니다(15명). 먼저 방출하세요.' };
+  if (typeof tdBanned === 'function' && G.S && tdBanned(p, t, G.S.day)) return { ok: false, msg: '10일 계약을 일찍 끝낸 선수는 그 10일이 끝나기 전에 다시 계약할 수 없습니다.' };
   if (G.phase === 'off' && typeof slNow === 'function' && slNow() && isUdfa(p)) return { ok: false, msg: '미지명 신인은 영입·계약 > 서머리그에서 계약하세요.' };
   if (!(p.sal > 0)) { const o = marketOffer(p, G.year); p.sal = o.sal; p.years = o.yrs; }
   const ask = p.sal * (1 + (60 - (p.mood || 60)) * .0), pay = payroll(t), cap = capNow(), hold = typeof capHolds === 'function' ? capHolds() : 0; let how = null;
-  if (pay + hold + p.sal <= cap) how = '캡 공간'; else if (p.sal <= P.MINSAL * 1.25 * price(G.year)) how = '베테랑 미니멈';
-  else if (p.sal <= P.NTMLE * price(G.year) && pay < P.AP1 * price(G.year) && !G.mleUsed) { how = 'NT-MLE'; G.mleUsed = true; }
+  const k = price(G.year);   /* MLE는 서명 뒤 연봉 기준: NT-MLE는 1차 에이프런 이하, TP-MLE는 2차 이하(룰_CBA재정 §4 [하드캡 발동 조건]) */
+  if (pay + hold + p.sal <= cap) how = '캡 공간'; else if (isMinSal(p, G.year)) how = '베테랑 미니멈';
+  else if (!G.mleUsed && p.sal <= P.NTMLE * k && pay + p.sal <= P.AP1 * k) how = 'NT-MLE';
+  else if (!G.mleUsed && p.sal <= P.TPMLE * k && pay + p.sal <= P.AP2 * k) how = 'TP-MLE';
   if (!how) return { ok: false, msg: `연봉 ${fmt(p.sal)}: 캡 공간·미니멈·MLE 어느 것으로도 영입 불가 (페이롤 ${fmt(pay)}${hold > 0 ? ` + 캡 홀드 ${fmt(hold)}` : ''} / 캡 ${fmt(cap)})` };
-  if (typeof buyoutBlock === 'function') { const bb = buyoutBlock(t, p); if (bb) { if (how === 'NT-MLE') G.mleUsed = false; return { ok: false, msg: bb }; } }
-  if (typeof ownerGate === 'function') { const og = ownerGate(p.sal); if (!og.ok) { if (how === 'NT-MLE') G.mleUsed = false; return og; } }
-  if (dry) { if (how === 'NT-MLE') G.mleUsed = false; return { ok: true, how, msg: '' }; }
+  if (pay + p.sal > hcLine(t, k) + 1e-6) return { ok: false, msg: `이번 시즌 ${hcOf(t) === 1 ? '1차' : '2차'} 에이프런 하드캡이 걸려 있어 서명 뒤 ${fmt(hcLine(t, k))}를 넘을 수 없습니다.` };
+  if (typeof buyoutBlock === 'function') { const bb = buyoutBlock(t, p); if (bb) return { ok: false, msg: bb }; }
+  if (typeof ownerGate === 'function') { const og = ownerGate(p.sal); if (!og.ok) return og; }
+  if (dry) return { ok: true, how, msg: '' };
+  if (how === 'NT-MLE' || how === 'TP-MLE') { G.mleUsed = true; hcSet(t, how === 'NT-MLE' && p.sal > P.TPMLE * k ? 1 : 2); }
   G.fa.splice(G.fa.indexOf(p), 1); p.team = t; R.push(p); if (typeof markFA === 'function') markFA(p, t); assignRoles(t); say(`FA 영입: ${p.name} (${how}, ${fmt(p.sal)}×${p.years}년)`, 'trade'); return { ok: true, msg: `${p.name} 영입 완료 (${how}, ${fmt(p.sal)} × ${p.years}년)` };
 }
 function resign(pid, dry) { const p = G.pending.find(q => q.id === pid), R = G.teams[me()]; if (!p) return { ok: false, msg: '대기 명단에 없습니다.' }; if (R.length >= 15) return { ok: false, msg: '로스터가 가득 찼습니다.' };
@@ -267,17 +291,18 @@ function payrollAfter(t, out, inn) { return payroll(t) - out.reduce((a, p) => a 
 function tradeCheck(uT, give, aT, get) {
   if (G.phase === 'reg' && G.flags.deadlinePassed) return { ok: false, msg: '트레이드 마감이 지났습니다.' }; if (G.phase === 'po' || G.phase === 'draft') return { ok: false, msg: '지금은 트레이드할 수 없습니다.' };
   const gv = give.map(findPlayer), gt = get.map(findPlayer); if (!gv.length && !gt.length) return { ok: false, msg: '선수를 선택하세요.' }; if (gv.some(p => !p || p.team !== uT) || gt.some(p => !p || p.team !== aT)) return { ok: false, msg: '잘못된 선수 선택' };
+  { const tdp = gv.concat(gt).find(p => p && p.td); if (tdp) return { ok: false, msg: `${tdp.name}은(는) 10일 계약 선수라 트레이드할 수 없습니다.` }; }
   const nU = G.teams[uT].length - gv.length + gt.length, nA = G.teams[aT].length - gt.length + gv.length; if (nU > 15 || nA > 15) return { ok: false, msg: '로스터 15명을 초과합니다.' }; if (nU < 12 || nA < 12) return { ok: false, msg: '로스터가 너무 적어집니다(최소 12명).' };
-  const cap = capNow(), ap2 = P.AP2 * price(G.year), pu = payrollAfter(uT, gv, gt), pa = payrollAfter(aT, gt, gv), inU = gt.reduce((a, p) => a + p.sal, 0), outU = gv.reduce((a, p) => a + p.sal, 0);
-  if (pu > cap && inU > 1.25 * outU + .1 * price(G.year)) return { ok: false, msg: `급여 매칭 위반(우리 팀): 받는 연봉 ${fmt(inU)} > 보내는 ${fmt(outU)}×125%+$0.1M` };
-  if (pa > cap && outU > 1.25 * inU + .1 * price(G.year)) return { ok: false, msg: `급여 매칭 위반(${ABBR[aT]}): 상대가 받는 연봉이 너무 큽니다.` };
-  if (pu > ap2 || pa > ap2) return { ok: false, msg: '2차 에이프런을 넘는 트레이드는 불가합니다.' };
+  const cap = capNow(), ap2 = P.AP2 * price(G.year), pu = payrollAfter(uT, gv, gt), pa = payrollAfter(aT, gt, gv), inU = gt.reduce((a, p) => a + p.sal, 0), outU = gv.reduce((a, p) => a + p.sal, 0), mS = p => typeof minExcOk === 'function' && minExcOk(p) ? 0 : p.sal, inUm = gt.reduce((a, p) => a + mS(p), 0), inAm = gv.reduce((a, p) => a + mS(p), 0);   /* 최저 연봉 예외 영입분은 받는 쪽 매칭에서 $0 */
+  const mx = L => L.reduce((a, p) => Math.max(a, p.sal), 0), mU = tradeMatchErr(uT, inUm, outU, gv.filter(p => p.sal > 0).length, pu, mx(gv), inU), mA = tradeMatchErr(aT, inAm, inU, gt.filter(p => p.sal > 0).length, pa, mx(gt), outU);   /* 룰_트레이드FA §5 매칭 밴드(거래 뒤 연봉 기준) */
+  if (mU) return { ok: false, msg: `급여 매칭 위반(우리 팀): ${mU}` }; if (mA) return { ok: false, msg: `급여 매칭 위반: ${mA}` };
   if (typeof ownerGate === 'function') { const og = ownerGate(pu - payroll(uT)); if (!og.ok) return og; }
   const tvIn = gt.reduce((a, p) => a + tvEst(p), 0), tvOut = gv.reduce((a, p) => a + tvEst(p), 0), aiGain = tvOut - tvIn, need = 3 + .05 * (Math.abs(tvIn) + Math.abs(tvOut));
   return { ok: aiGain >= need, aiGain, need, msg: aiGain >= need ? '상대 수락' : '상대 거절', gv, gt };
 }
 function executeTrade(uT, give, aT, get, quiet) {
   const r = tradeCheck(uT, give, aT, get); if (!r.ok) return r;
+  { const mS = p => typeof minExcOk === 'function' && minExcOk(p) ? 0 : p.sal, iU = r.gt.reduce((a, p) => a + p.sal, 0), oU = r.gv.reduce((a, p) => a + p.sal, 0), iUm = r.gt.reduce((a, p) => a + mS(p), 0), oUm = r.gv.reduce((a, p) => a + mS(p), 0); hcAfterTrade(uT, iUm, oU, payrollAfter(uT, r.gv, r.gt), r.gv); hcAfterTrade(aT, oUm, iU, payrollAfter(aT, r.gt, r.gv), r.gt); }
   for (const p of r.gv) { G.teams[uT].splice(G.teams[uT].indexOf(p), 1); p.team = aT; G.teams[aT].push(p); } for (const p of r.gt) { G.teams[aT].splice(G.teams[aT].indexOf(p), 1); p.team = uT; G.teams[uT].push(p); }
   assignRoles(uT); assignRoles(aT); say(`트레이드: ${r.gv.map(p => p.name).join(', ') || '-'} ↔ ${r.gt.map(p => p.name).join(', ') || '-'} (${ABBR[aT]})`, 'trade'); return Object.assign(r, { msg: '트레이드 성사!' });
 }

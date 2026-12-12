@@ -6,7 +6,7 @@ const { chromium } = require('playwright'); const path = require('path');
   await pg.goto('file://' + path.resolve(__dirname, '../nba_gm.html'));
   const R = await pg.evaluate(async () => {
     const out = [], ok = (id, c, n) => out.push([id, !!c, n || '']);
-    previewLeague(4242, 'real'); startGame(4, 4242); UI.started = true; G.easy = true; let n = 0; while (G.phase !== 'reg' && n++ < 60) stepOne(); G.easy = false;
+    previewLeague(4243, 'real'); startGame(4, 4243); UI.started = true;   /* 시드 4243: 세이브별 경기 주사위 도입 뒤 4242에서는 휴식시킨 선수가 그날 1경기 부상(확률 절반이어도 0은 아님)을 입어 L3~L6 시나리오가 성립하지 않았다 */ G.easy = true; let n = 0; while (G.phase !== 'reg' && n++ < 60) stepOne(); G.easy = false;
     while (G.S.day < 6) stepOne();
     const SNAP = JSON.stringify(G), RS = RNG.s, reset = () => { G = JSON.parse(SNAP); RNG.s = RS; G.easy = false; }, u = () => me();
     const top = () => rlTop(u()).filter(p => p.mpg > 0);
@@ -30,7 +30,8 @@ const { chromium } = require('playwright'); const path = require('path');
       S.dnp = { [p.id]: 'gm' }; const im = rlInjMul(S, p, u()); S.dnp = null; const back = activeOf(G.S, u()).includes(p);
       ok('L3', !inBox && (p.ss ? p.ss.g : 0) === g0 && (p.ss ? p.ss.min : 0) === m0 && Math.abs(im - .5 * RL_INJ_NORM) < 1e-9 && back && G.S.dnpLast[p.id] === 'gm', `${p.name} 휴식: 박스 ${inBox ? '있음' : '없음'}, 경기수 ${g0}→${p.ss ? p.ss.g : 0}, 부상 배수 ${im.toFixed(2)}, 다음 날 가용 ${back}`); }
     // L4 방침: 백투백 휴식(전국 중계 제외) → 그 경기 결장 · 휴식 없음 → 한계여도 출전 · 감독과 어긋나면 한마디·관계 악화
-    { reset(); const t = u(), p = top()[1], d = nextDay(x => rlB2B(G.S, t, x) && !rlTVof(G.S, t, x)); const r1 = rlSetPol(p.id, 'b2b'); stepTo(d + 1); const rested = G.S.dnpLast[p.id] === 'pol';
+    { /* 그 백투백 전에 부상으로 빠지는 선수는 시나리오가 성립하지 않는다(경기 엔진 난수에 따라 달라짐) — 그날 건강한 상위 선수 중 첫 사람으로 본다. 판정 자체는 그대로 */
+      let p, d, r1, rested = false; for (const k of [1, 2, 3, 4]) { reset(); const t = u(); p = top()[k]; d = nextDay(x => rlB2B(G.S, t, x) && !rlTVof(G.S, t, x)); r1 = rlSetPol(p.id, 'b2b'); stepTo(d + 1); if (G.S.inj[p.id]) continue; rested = G.S.dnpLast[p.id] === 'pol'; break; }
       reset(); const q = top()[0], x = stfOf(u(), 'hc'), tr0 = x ? cPerson(x).trust : 0; G.S.rf[q.id] = 200; const r2 = rlSetPol(q.id, 'none'); stepOne(); const playedHot = lastBox().some(z => z.id === q.id);
       const r3 = (() => { reset(); const z = top()[0]; z.age = 33; const xx = stfOf(u(), 'hc'), t0 = xx ? cPerson(xx).trust : 0, r = rlSetPol(z.id, 'none'); return { r, d: xx ? cPerson(xx).trust - t0 : 0 }; })();
       ok('L4', r1.ok && rested && r2.ok && playedHot && /감독/.test(r3.r.msg) && r3.d < 0, `백투백 방침 → ${d + 1}경기 결장 ${rested}; 휴식 없음 → 한계 상태 출전 ${playedHot}; 33세 휴식 없음 방침 → "${r3.r.msg.slice(-50)}" 관계 ${r3.d}`); }

@@ -56,12 +56,12 @@ const { chromium } = require('playwright'); const path = require('path');
       const lo = gf(58, 27, .5), hi = gf(76, 27, .5), old = gf(58, 34, .5), sec = gf(76, 27, .9), insec = gf(76, 27, .1); const r = gf(76, 27, .5); p.mood = 30; const sad = buyoutG(p, pl);
       [p.est, p.age, p.mood, p.years, pl.security, pl.winning] = s0;
       ok('D9', hi > lo && old > lo && insec > hi && hi > sec && sad > r && lo >= .02 && hi <= .6, `포기 한도: 저평가 ${(lo * 100).toFixed(0)}% < 고평가 ${(hi * 100).toFixed(0)}%, 34세 ${(old * 100).toFixed(0)}%, 안정형 ${(sec * 100).toFixed(0)}% < 보통 < 불안정형 ${(insec * 100).toFixed(0)}%, 불만 선수 ${(sad * 100).toFixed(0)}%`); }
-    // D10 바이아웃 시장 제한: 1차 에이프런 초과 → 직전 연봉 14.1M 초과 불가, 2차 에이프런 초과 → 전면 차단, 그 밖은 가능
+    // D10 바이아웃 시장 제한(룰_CBA재정): 1차 에이프런 초과 → 직전 연봉이 NT-MLE 초과면 불가(2차 에이프런도 같은 규칙), 그 밖은 가능
     { fresh(); t = me(); k = price(G.year); const stars = { buyout: { y: G.year, prev: 20 * k, from: 0 } }, cheap = { buyout: { y: G.year, prev: 5 * k, from: 0 } }, none = {};
       const tm = (pay) => { G.dead = { [t]: [{ id: 1, pid: 0, name: 'Z', amts: [Math.max(0, pay - G.teams[t].reduce((a, p) => a + p.sal, 0))], kind: 'waive' }] }; return t; };
       tm(P.AP1 * k + 5); const hi1 = buyoutBlock(t, stars), lo1 = buyoutBlock(t, cheap), n1 = buyoutBlock(t, none);
-      tm(P.AP2 * k + 5); const hi2 = buyoutBlock(t, cheap); tm(P.CAP * k - 10); const ok3 = buyoutBlock(t, stars); const old = buyoutBlock(t, { buyout: { y: G.year - 1, prev: 20 * k } }); G.dead = {};
-      ok('D10', hi1 && /1차 에이프런/.test(hi1) && lo1 === null && n1 === null && hi2 && /2차 에이프런/.test(hi2) && ok3 === null && old === null, `1차 초과: 고연봉 차단·저연봉 허용, 2차 초과: 전면 차단, 캡 아래·작년 바이아웃·일반 FA는 제한 없음`); }
+      tm(P.AP2 * k + 5); const hi2 = buyoutBlock(t, stars), lo2 = buyoutBlock(t, cheap); tm(P.CAP * k - 10); const ok3 = buyoutBlock(t, stars); const old = buyoutBlock(t, { buyout: { y: G.year - 1, prev: 20 * k } }); G.dead = {};
+      ok('D10', hi1 && /1차 에이프런/.test(hi1) && lo1 === null && n1 === null && hi2 && lo2 === null && ok3 === null && old === null, `1차 초과: 고연봉 차단·저연봉 허용, 2차 초과도 같은 규칙(저연봉 허용), 캡 아래·작년 바이아웃·일반 FA는 제한 없음`); }
     // D11 우리 FA 영입 경로에서도 적용
     { fresh(); t = me(); k = price(G.year); while (G.teams[t].length > 13) waive(G.teams[t].slice().sort((a, b2) => a.est - b2.est)[0].id); const fa = G.fa.find(p => p.est > 55); fa.sal = P.MINSAL * k; fa.years = 1; fa.buyout = { y: G.year, prev: 20 * k, from: 0 };
       const pay = payroll(t); G.dead = { [t]: [{ id: 1, pid: 0, name: 'Z', amts: [P.AP1 * k + 3 - pay + (pay - deadOf(t) * 0)], kind: 'waive' }] }; G.ob.pay = 9999; const r = signFA(fa.id);

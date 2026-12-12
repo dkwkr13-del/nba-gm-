@@ -21,7 +21,7 @@ const { chromium } = require('playwright'); const path = require('path');
     ok('N05a', !r5.ok && /규정 검토/.test(last(c5)) && s0 === s1 && !c5.offer, `최저연봉 ${big.name} ↔ 최고연봉 ${star.name}: "${last(c5).slice(0, 50)}…"`); talkAct(c5.id, { k: 'end' });
     // N03 다회차: 낮은 제안 → 역제안 → 그 조건으로 → 확정 대기 → 확정 → 이동
     let c3 = null, pr = null, t3 = null;
-    for (const t of others.slice(1)) { const pp = pair(t, true); if (!pp) continue; const c = openTradeTalk(t, [pp[0]], [pp[1]]); talkAct(c.id, { k: 'offer' }); if (c.st === 'open' && c.last) { c3 = c; pr = pp; t3 = t; break; } talkAct(c.id, { k: 'end' }); }
+    for (const t of others.slice(1)) { const pp = pair(t, true); if (!pp) continue; const c = openTradeTalk(t, [pp[0]], [pp[1]]); talkAct(c.id, { k: 'offer' }); if (c.st === 'open' && c.last && c.pat >= 2) { c3 = c; pr = pp; t3 = t; break; } talkAct(c.id, { k: 'end' }); }
     if (!c3) ok('N03', false, '역제안 나오는 상황을 못 찾음');
     else {
       const ctr = c3.last, n0 = c3.turns.length; const s2 = snap();
@@ -38,9 +38,11 @@ const { chromium } = require('playwright'); const path = require('path');
       ok('N05b', memOf(c3b.who, 'trade_done').length === 1 && /트레이드 체결/.test(c3b.summary), c3b.summary);
     }
     // N02 기억: 무리한 제안 → 다음 대화 첫마디·인내 변화
-    const t2 = others.find(t => t !== t3 && t !== t5 && !memOf('GM' + t).length && pair(t, true)); const p2 = pair(t2, true);
+    const lowPair = t => { let c = null, g = null; for (const x of G.teams[t]) for (const q of U()) if ((!g || x.est - q.est > g.est - c.est) && tradeLegal(me(), [q.id], t, [x.id]).ok) { c = q; g = x; } return g ? [c, g, g.est - c.est] : null; };
+    /* 무리한 제안을 낼 수 있는 상대: 기억이 없는 구단 중 연봉이 맞는 조합의 추정 차가 가장 큰 곳 */
+    const t2 = others.filter(t => t !== t3 && t !== t5 && !memOf('GM' + t).length && pair(t, true)).map(t => [t, lowPair(t)]).filter(z => z[1]).sort((a, b) => b[1][2] - a[1][2])[0][0]; const p2 = pair(t2, true);
     const fresh = openTradeTalk(t2, [], []); const patFresh = fresh.pat, open1 = fresh.turns[0].txt; talkAct(fresh.id, { k: 'end' });
-    let cheap = null, tgt = null; for (const x of G.teams[t2].slice().sort((a, b) => b.est - a.est)) { cheap = U().slice().sort((a, b) => a.est - b.est).find(q => tradeLegal(me(), [q.id], t2, [x.id]).ok); if (cheap) { tgt = x; break; } }
+    const [cheap, tgt] = lowPair(t2);
     const cl = openTradeTalk(t2, [cheap.id], [tgt.id]); talkAct(cl.id, { k: 'offer' }); const lowMem = memOf('GM' + t2, 'trade_lowball').length; if (cl.st !== 'closed') talkAct(cl.id, { k: 'end' });
     const again = openTradeTalk(t2, [], []);
     ok('N02', lowMem === 1 && /무리한 제안/.test(again.turns[0].txt) && again.pat < patFresh, `처음 "${open1.slice(0, 30)}…" / 무리한 제안 뒤 "${again.turns[0].txt.slice(0, 45)}…" 인내 ${patFresh}→${again.pat}`); talkAct(again.id, { k: 'end' });

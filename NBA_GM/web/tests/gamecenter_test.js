@@ -36,7 +36,7 @@ const { chromium } = require('playwright'); const path = require('path');
     // G5 경기센터 화면: 스코어보드·쿼터·양 팀 전술·박스(STL~FT)·하이라이트·감독/팬·다음 경기·출처 문구, 숨은 수치 없음
     G = JSON.parse(snapEnd); G.easy = true; UI.started = true;
     { const g = G.userLog[G.userLog.length - 1]; UI.modal = { t: 'box', v: g.day }; render(); const m = document.querySelector('#modal .modal'), t = m.textContent;
-      const has = ['경기센터', '1Q', '4Q', '합계', '양 팀 전술', 'STL', 'BLK', 'TOV', '3P', 'FT', '팀 합계', '성공률', '기록 하이라이트', '경기 후', '팬 반응', 'Basketball-Reference', '포제션 단위 재현 아님'].filter(s => !t.includes(s));
+      const has = ['경기센터', '1Q', '4Q', '합계', '양 팀 전술', 'STL', 'BLK', 'TOV', '3P', 'FT', '팀 합계', '성공률', '기록 하이라이트', '경기 후', '팬 반응', 'Basketball-Reference', '포제션 단위 경기 엔진'].filter(s => !t.includes(s));
       const hidden = /\b0\.\d{2,}\b|적합도 [+-]?\d|숙련 \d|OVR \d+\.\d/.test(t), rows = m.querySelectorAll('.gc-box').length;
       ok('G5', !has.length && !hidden && rows === 2 && document.documentElement.scrollWidth <= window.innerWidth + 1, `빠진 항목 [${has.join(',')}] · 숨은 수치 ${hidden} · 박스 표 ${rows} · 가로 넘침 없음`); }
     // G6 쿼터별로 다시 보기: 처음엔 0:0·박스 숨김 → 쿼터마다 누적 → 끝나면 최종 점수와 박스

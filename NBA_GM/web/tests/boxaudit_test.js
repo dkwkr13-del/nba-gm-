@@ -16,10 +16,10 @@ const SEEDS = (process.argv[2] || '3,17,29').split(',').map(Number);
       const tot = { r: { n: 0, pts: 0 }, p: { n: 0, pts: 0 } }; for (const f of [...SH, 'reb', 'ast', 'pf']) tot.r[f] = tot.p[f] = 0; const ex = { fo: 0, foMiss: 0, hurt: 0, ot2: 0, ot3: 0, otTie: 0 };
       const cum = { r: {}, p: {} };   // 박스 합: id → 필드 합 (플레이오프는 id|라운드)
       const orig = boxFor;
-      boxFor = function (S, t, pts, ot = 0) {   // 가로채기: 경기 직전 상태(로스터·부상)를 잡아 두고 원래 함수 실행
+      boxFor = function (S, t, pts, ot = 0, pre) {   // 가로채기: 경기 직전 상태(로스터·부상)를 잡아 두고 원래 함수 실행(pre: 포제션 엔진 박스)
         const po = !!S.poOn, rd = S.poRound || 0, inj = new Set(Object.keys(S.inj).map(Number)), legal = new Set(activeOf(S, t).map(p => p.id));
         if (!po) for (const p of activeOf(S, t)) if (!seen.has(p.id)) { const s = p.ss || {}; seen.set(p.id, { p, base: Object.fromEntries(F.map(f => [f, s[f] || 0])) }); }
-        const L = orig(S, t, pts, ot); boxes.push({ po, t, pts, ot, rd, L, inj, legal }); return L;
+        const L = orig(S, t, pts, ot, pre); boxes.push({ po, t, pts, ot, rd, L, inj, legal }); return L;
       };
       const origPG = playGame;
       playGame = function (S, h, a, box = true) { const r = origPG(S, h, a, box); if (box) games.push({ r, h, a, q: gcFlow(S, h, a, r.ph, r.pa, r.x) }); return r; };
@@ -66,7 +66,7 @@ const SEEDS = (process.argv[2] || '3,17,29').split(',').map(Number);
           for (const f of F) if (E[f] - o.base[f] !== C[f]) { viol('시즌 누적≠박스 합', `${o.p.name} ${f} ${E[f] - o.base[f]} vs ${C[f]}`); break; } }
         let pn = 0; for (const key in cum.p) { const [id, rd] = key.split('|').map(Number), o = seen.get(id), p = o ? o.p : findPlayer(id), C = cum.p[key]; if (!p) continue; pn++;
           const R = (p.ps || [])[rd] || {}; for (const f of ['g', 'min', 'pts', 'reb', 'ast', ...SH]) if ((R[f] || 0) !== C[f]) { viol('PO 누적≠박스 합', `${p.name} R${rd} ${f} ${R[f] || 0} vs ${C[f]}`); break; } }
-        // ── 경계 fixture: 2·3차 연장 박스(엔진은 연장 1회까지 생성 — boxFor 자체의 분 정합만 확인)
+        // ── 경계 fixture: 2·3차 연장 박스(예전 분배 경로 boxFor의 분 정합 — 포제션 엔진 경기의 다중 연장은 위 B2·B10이 실제 경기로 확인)
         const S = G.S, s0 = RNG.s, po0 = S.poOn; S.poOn = false; let fx = [];
         try { for (const ot of [2, 3]) for (let t = 0; t < 30; t += 7) { RNG.s = 777 + ot * 31 + t; const L = orig(S, t, 120 + 9 * ot, ot); const sm = L.reduce((a, z) => a + z.min, 0), sp = L.reduce((a, z) => a + z.pts, 0);
           fx.push(sm === 240 + 25 * ot && sp === 120 + 9 * ot && L.every(z => z.min <= 42 + 5 * ot && z.pts === 2 * z.fgm + z.tpm + z.ftm)); } } finally { RNG.s = s0; S.poOn = po0; }
