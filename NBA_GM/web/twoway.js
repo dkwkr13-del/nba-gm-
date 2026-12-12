@@ -131,7 +131,7 @@ function twOffseasonGrow() {
     if (p.twYears > 0) continue;
     const ok = twEligible(Object.assign({}, p, { tw: false, team: null }), 1);
     if (t === G.user) { p.twExp = true;
-      addMsg({ from: '운영팀', type: 'tw_exp', title: `투웨이 계약 만료: ${p.name}`, body: `${p.name}(${p.age}세, 추정 OVR ${Math.round(p.est)})의 투웨이 계약이 끝났습니다.\n지난 시즌 G리그 ${glLine(p.glLast && p.glLast.y === G.year ? p.glLast : null)} · NBA ${p.twLast.g}경기.\n${ok ? '' : '다음 시즌 NBA 경력 4년차가 되어 투웨이 재계약 자격이 없습니다.\n'}개막 전까지 정하지 않으면 기본안으로 처리됩니다.`,
+      addMsg({ from: '운영팀', type: 'tw_exp', title: `투웨이 계약 만료: ${p.name}`, body: `${p.name}(${p.age}세, 추정 OVR ${ovrShow(p)})의 투웨이 계약이 끝났습니다.\n지난 시즌 G리그 ${glLine(p.glLast && p.glLast.y === G.year ? p.glLast : null)} · NBA ${p.twLast.g}경기.\n${ok ? '' : '다음 시즌 NBA 경력 4년차가 되어 투웨이 재계약 자격이 없습니다.\n'}개막 전까지 정하지 않으면 기본안으로 처리됩니다.`,
         opts: (ok ? [{ k: 'keep', l: '투웨이 1년 재계약' }] : []).concat([{ k: 'conv', l: '정식 계약 전환' }, { k: 'go', l: '놓아주기' }]), def: ok ? 'keep' : 'go', data: { pid: p.id } });
       continue; }
     const R = G.teams[t];

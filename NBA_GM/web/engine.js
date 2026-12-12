@@ -775,7 +775,7 @@ function doDeadline() {
   for (const s of pickS) { const cand = G.teams[s].filter(p => p.age >= 26 && p.years <= 1 && p.ovr >= 74 && !S.inj[p.id]); if (!cand.length) continue;
     const p = cand.reduce((a, b) => a.ovr > b.ovr ? a : b), b = pick(buyers), back = G.teams[b].filter(q => !S.inj[q.id]).reduce((a, c) => a.est < c.est ? a : c);
     G.teams[s].splice(G.teams[s].indexOf(p), 1); G.teams[b].splice(G.teams[b].indexOf(back), 1); p.team = b; back.team = s; G.teams[b].push(p); G.teams[s].push(back); assignRoles(s); assignRoles(b); n++;
-    say(`트레이드 데드라인: ${ABBR[s]} → ${ABBR[b]}  ${p.name}(OVR ${Math.round(p.ovr)}, ${p.age}세) 이적 (대가: ${back.name})`, 'trade'); }
+    say(`트레이드 데드라인: ${ABBR[s]} → ${ABBR[b]}  ${p.name}(OVR ${ovrShow(p)}, ${p.age}세) 이적 (대가: ${back.name})`, 'trade'); }
   say(`트레이드 데드라인 마감 — 성사 ${n}건`, 'trade'); G.flags.deadlinePassed = true;
 }
 function pickAllstar() {

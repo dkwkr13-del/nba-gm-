@@ -6,7 +6,21 @@ const teamName = t => TEAMS[t][1];
 const estLabel = (p, t = G.year) => { if (!(p.sal > 0)) return null; const d = value(p, t, p.est) - p.sal, cap = P.CAP * price(t);
   if (d >= Math.max(.25 * p.sal, .01 * cap)) return '혜자'; if (p.years >= 2 && d <= -Math.max(.4 * p.sal, .03 * cap)) return '독약'; if (d <= -Math.max(.15 * p.sal, .01 * cap)) return '악성'; return '적정'; };
 const tvEst = p => tradeValue(Object.assign({}, p, { ovr: p.est, peak: p.est + Math.max(0, 24 - p.age) * 1.2 }), G.year);   // 관측값만 (실제 잠재 미사용)
-function ovrShow(p) { return Math.round(p.est); }
+/* 화면 OVR 눈금(2K식) — 내부 OVR(엔진·경제·성장이 쓰는 값)은 그대로 두고, 보여 줄 때만 2K26 눈금으로 옮긴다.
+   시즌 1 실제 리그(투웨이 제외 440명)의 공개 추정 OVR 순위 r번째 값 → 같은 순위의 2K26 OVR(상위 100명: NBA 2K26 공식 Top 100,
+   101위 아래: 2K26 출시 로스터 4팀(PHX·UTA·BKN·BOS) 80 이하 57명의 분포를 같은 분위로)로 만든 고정 단조 표. 해마다 다시 순위를 매기지 않으므로
+   상한 인원 제한이 없다: 내부 OVR이 오르면 화면 값도 오른다. 끝 구간 밖은 기울기 1(위)·0.67(아래) 연장, 화면 범위 25~99.
+   결과(시즌 1): 1위 98 · 10위 93 · 24위 90 · 50위 85 · 100위 80 · 90+ 24명 · 85+ 52명(2K26 Top 100: 98 · 93 · 90 · 85 · 81, 90+ 24 · 85+ 52). */
+const O2K = [[63.4, 67.6], [66.4, 69.6], [69.8, 71.3], [72.0, 72.3], [73.7, 73.5], [75.3, 75.0], [77.2, 77.3], [78.2, 78.8], [79.2, 80.5], [80.1, 81.7], [81.3, 82.7], [82.2, 84.6], [83.3, 86.3], [84.7, 87.8], [85.7, 89.6], [87.9, 92.4], [89.5, 93.4], [91.8, 94.8], [94.5, 97.7]];
+function o2k(x) { const K = O2K, n = K.length; let y;
+  if (x >= K[n - 1][0]) y = K[n - 1][1] + (x - K[n - 1][0]);
+  else if (x <= K[0][0]) y = K[0][1] + (x - K[0][0]) * (K[1][1] - K[0][1]) / (K[1][0] - K[0][0]);
+  else { let i = 1; while (K[i][0] < x) i++; const [x0, y0] = K[i - 1], [x1, y1] = K[i]; y = y0 + (y1 - y0) * (x - x0) / (x1 - x0); }
+  return Math.max(25, Math.min(99, y)); }
+const o2kR = x => Math.round(o2k(x));
+const o2kSig = (x, s) => Math.max(0, Math.round((o2k(x + s) - o2k(x - s)) / 2));   /* 화면 눈금의 ± 폭 */
+function ovrShow(p) { return o2kR(p.est); }
+const ceilShow = p => o2kR(p.estCeil);
 
 // ── 소식함 ──
 function addMsg(m) {

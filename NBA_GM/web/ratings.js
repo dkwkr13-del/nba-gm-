@@ -90,12 +90,20 @@ function rtBox(p) {
 function rtMin(p, base) { const w = [.6, .4, .2][G ? G.year : 9] || 0; return w && p.rl && p.rl[0] > 0 ? (1 - w) * base + w * p.rl[0] : base; }
 /* 선수 카드: 세부 능력치(공개 추정)·기록 성향. 숨은 실제 OVR이 새지 않게 능력치를 공개 추정 OVR(est) 기준으로 고르게 옮겨 보여 준다. */
 const RT_GRPS = [['운동능력', ['spd', 'acc', 'vert', 'str', 'sta']], ['마무리', ['close', 'layup', 'dunk', 'sdunk']], ['슈팅', ['three', 'mid', 'ft']], ['플레이메이킹', ['pass', 'handle', 'spdball', 'offball', 'hook', 'postc']], ['수비', ['perim', 'lat', 'diq', 'intd', 'blk', 'stl']], ['리바운드·허슬', ['oreb', 'dreb', 'hus']], ['농구 IQ', ['biq', 'siq', 'clutch']]];
-function rtShown(p) { rtSync(p); if (!p.at) return null; const W = RT_W[rtGrp(p)].w, sw = W.reduce((a, b) => a + b, 0) || 1, sh = ((p.est != null ? p.est : p.ovr) - p.ovr) / sw; return p.at.map(v => clamp(Math.round(v + sh), 20, 99)); }
+/* 관측 능력치(원 단위): 숨은 OVR과 공개 추정의 차이를 가중치 비례로 옮긴 값 — OVR 식과 맞물리는 내부 눈금 */
+function rtObsRaw(p) { rtSync(p); if (!p.at) return null; const W = RT_W[rtGrp(p)].w, sw = W.reduce((a, b) => a + b, 0) || 1, sh = ((p.est != null ? p.est : p.ovr) - p.ovr) / sw; return p.at.map(v => v + sh); }
+function rtObs(p) { const A = rtObsRaw(p); return A && A.map(v => clamp(Math.round(v), 20, 99)); }
+/* 화면 능력치 눈금 25~99: 원 능력치는 리그 백분위를 능력치마다 다른 [하한, 상한]으로 편 값(build-ratings.py MAP, 표본이 적으면 가운데로 축소)이라
+   능력치마다 폭이 다르다. 시즌 1 로스터의 기록 보유 선수 459명에서 능력치별 최저·최고(RT_LH)를 25·99로 놓고 선형으로 편다
+   (같은 순위가 능력치끼리 비슷한 화면 값이 됨). 성장으로 범위를 넘으면 25·99에서 멈춘다. 포지션 상한(가드 골밑 수비 등)은 그대로 따라온다. */
+const RT_LH = { three: [34, 90], mid: [39, 89], ft: [44, 93], close: [39, 87], layup: [43, 91], dunk: [29, 90], sdunk: [29, 87], hook: [29, 84], postc: [32, 86], pass: [42, 93], handle: [42, 91], spdball: [40, 90], offball: [44, 88], perim: [37, 90], lat: [39, 89], diq: [41, 91], intd: [31, 90], blk: [27, 91], stl: [35, 91], spd: [49, 91], acc: [49, 91], vert: [43, 91], str: [45, 91], sta: [60, 93], hus: [44, 89], biq: [45, 94], siq: [42, 91], clutch: [54, 86], oreb: [25, 89], dreb: [31, 93] };
+const rt2k = (k, v) => { const [lo, hi] = RT_LH[k]; return clamp(Math.round(25 + (v - lo) / (hi - lo) * 74), 25, 99); };
+function rtShown(p) { const A = rtObsRaw(p); return A && A.map((v, i) => rt2k(RT_AT[i], v)); }
 function rtCard(p) {
   const A = rtShown(p); if (!A) return ''; const t = p.tn, pc = x => Math.round(x * 100) + '%', cell = k => { const v = A[RT_IX[k]]; return `<span class="small">${RT_KO[k]} <b class="${v >= 80 ? 'good' : v < 45 ? 'dim' : ''}">${v}</b></span>`; };
   const rows = RT_GRPS.map(([g, ks]) => `<div class="mt-6"><b class="small">${g}</b> ${ks.map(cell).join(' · ')}</div>`).join('');
   const tn = t ? `<div class="small mt-8"><b>기록 성향</b> 3점 시도 비중 ${pc(t[0])} · 림 근처 ${pc(t[1])} · 자유투 비율 ${t[7].toFixed(2)} · 사용률 ${t[4].toFixed(0)}% · 어시스트 ${t[5].toFixed(0)}% · 리바운드 공격 ${t[9].toFixed(1)}%/수비 ${t[10].toFixed(1)}% · 스틸 ${t[11].toFixed(1)}% · 블록 ${t[12].toFixed(1)}%</div>` : '';
   const src = p.real && p.real.src === 'stats' ? '실제 기록(Basketball-Reference 최근 3시즌, 출전 가중)을 리그 백분위로 옮긴 값에서 출발해 게임 속 성장·쇠퇴를 반영' : '기록이 없어 같은 유형 실제 선수를 본뜬 추정';
-  return `<div class="card mt-10"><h3>세부 능력치 <span class="r small dim">공개 추정 · 20~99</span></h3>${rows}${tn}<div class="small dim mt-6">${src}. 경기 기록(리바운드·어시스트·스틸·블록·슛 구성)은 이 성향으로 나뉩니다.</div></div>`;
+  return `<div class="card mt-10"><h3>세부 능력치 <span class="r small dim">공개 추정 · 25~99(리그 백분위)</span></h3>${rows}${tn}<div class="small dim mt-6">${src}. 경기 기록(리바운드·어시스트·스틸·블록·슛 구성)은 이 성향으로 나뉩니다.</div></div>`;
 }
 if (typeof module !== 'undefined') module.exports = { RT_AT, rtEnsure, rtSync, rtBox, rtF };

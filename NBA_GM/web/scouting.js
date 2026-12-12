@@ -73,7 +73,7 @@ function repOpinion(r) {
   const conf = r.n <= 3 && r.sdC > 3 ? '영상·기록 위주라 직접 볼 필요가 있습니다' : r.sdC <= 4 ? '확신이 있는 편입니다' : r.sdC <= 6 ? '표본이 조금 더 필요합니다' : '아직 판단을 유보하는 단계입니다';
   return `${now}, ${up}으로 봅니다. ${conf}.${r.sm ? ` (${SPEC_KO[r.spec]} 전문)` : ''}`;
 }
-const rng1 = (x, s) => `${Math.round(x - s)}~${Math.round(x + s)}`;
+const rng1 = (x, s) => `${o2kR(x - s)}~${o2kR(x + s)}`;   /* 화면 눈금(2K식, game.js o2k) */
 // 평가 엇갈림: 현재 보고서끼리 상한 4 이상 또는 현재 기량 3 이상 차이
 function repSplit(p) {
   const R = curReports(p); if (R.length < 2) return null; let a = null, b = null, gap = 0;
