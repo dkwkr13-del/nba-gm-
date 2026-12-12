@@ -140,8 +140,8 @@ function tacGame(S, h, a) {   /* playGame 시작: 양 팀 전술 보정(마진 �
   const pk = { slow: -5, mid: 0, fast: 6 }, vk = { slow: .9, mid: 1, fast: 1.1 };
   return { dh, da, pts: pk[H.o.pace] + pk[A.o.pace] + (H.o.off === 'space' ? 1.5 : 0) + (A.o.off === 'space' ? 1.5 : 0), vk: (vk[H.o.pace] + vk[A.o.pace]) / 2, H, A };
 }
-function tacCl(S, X, t) {   /* 팀 클러치 값: 감독 클러치 운영 + 클로저(OVR 80+, 룰 'Clutch 80+'). 7차전 '에이스 몰아주기' 계획 팀은 클로저 비중 ×1.5, 그런 선수가 없으면 손해 — 포제션 엔진은 접전 막판 성공률 보정으로 쓴다 */
-  const g7 = S.poOn && S.poGi === 7, pl = S.poPlan || {}; let c = X.C.clo ? .2 + (X.C.clo.ovr - 80) / 40 : 0; if (g7 && pl[t] && pl[t].g7) c = X.C.clo && X.C.clo.ovr >= 80 ? c * 1.5 + .05 : c - .05; return .5 * X.sk.clu + c;
+function tacCl(S, X, t) {   /* 팀 클러치 값: 감독 클러치 운영 + 클로저 유무(로테이션 상위 5명 중 클로저 아키타입). 선수 자신의 클러치 능력치는 포제션 엔진이 따로 쓰므로 여기서 OVR을 다시 더하지 않는다(중복 보정 제거). 7차전 '에이스 몰아주기' 계획 팀은 클로저 비중 ×1.5, 그런 선수가 없으면 손해 — 포제션 엔진은 접전 막판 성공률 보정으로 쓴다 */
+  const g7 = S.poOn && S.poGi === 7, pl = S.poPlan || {}; let c = X.C.clo ? .2 : 0; if (g7 && pl[t] && pl[t].g7) c = X.C.clo ? c * 1.5 + .05 : c - .05; return .5 * X.sk.clu + c;
 }
 function tacClutch(S, h, a, ph, pa, ctx) {   /* 3점 차 이내 접전: 감독 클러치 운영 + 클로저 → 승부 */
   if (Math.abs(ph - pa) > 3) return [ph, pa, false, false]; S.gn = (S.gn || 0) + 1;

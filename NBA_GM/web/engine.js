@@ -554,7 +554,7 @@ function boxRec(S, t, act, lines) {   /* 박스 한 줄씩 시즌(p.ss)·플레�
    난수: 경기마다 주 난수 1회로 시드를 받아 엔진 전용 난수(mulberry32)를 쓴다 — 경기 안의 난수 사용량이 바뀌어도 시즌 난수열(부상 등)은 경기 수만큼만 움직인다.
    보정값 출처: 리그 평균(B-Ref 2025-26 정규·2026 플레이오프 팀 경기당, boxaudit 표), 구역별 2점 성공률(설계 추정 — NBA 슛 거리별 리그 평균 근사),
    수비·OVR·숨은 기여·클러치 강도는 여러 시드 장기 시뮬레이션의 팀 승수 분포·실제 선수 기록 비율로 맞춘 설계값(측정은 룰_경기엔진 [ENG-PX]). */
-const PX = { pace: 97.6, poPace: 93.8, poEff: .965, poAst: .86, poNs: .1, Z: [.655, .44, .425], ns: .07, tmReb: .115, stl: .58, kP: .08, kI: .08, kH: .003, kO: .005, kE: .03, kTo: .5, kC: .5, kOff: -.02, kT: .25, kOr: 1, kB: .9, kL: .06, lgStl: 8, lgAst: 78, ftOr: .5, eR: 1.25, eA: 1.25 };
+const PX = { pace: 97.6, poPace: 93.8, poEff: .965, poAst: .86, poNs: .1, Z: [.655, .44, .425], ns: .07, tmReb: .115, stl: .58, kP: .08, kI: .08, kH: .003, kO: .005, kE: .03, kTo: .5, kC: .3, kOff: -.02, kT: .25, kOr: 1, kB: .9, kL: .06, lgStl: 8, lgAst: 78, ftOr: .5, eR: 1.25, eA: 1.25 };
 /* PX: pace·poPace 포제션(팀당 48분) · poEff·poAst·poNs 플레이오프 효율·어시스트·비슈팅 파울 · Z 구역별 리그 2점 성공률(골밑·근거리·중거리) · ns 비슈팅 파울 확률 · tmReb 팀 리바운드 비율 ·
    stl 턴오버 중 스틸 비율(8.4/14.5) · kP·kI 외곽·골밑 수비 능력치 10점당 로짓 · kH 숨은 기여 1점당 · kO 코트 위 OVR 1점당 · kE 기대 점수 차 1점당 · kTo 상대 스틸 → 턴오버 · kC 클러치 값 ·
    kOff 전체 효율 · kT 막판 1~3점 뒤진 공격 집중 · kB 블록 · kL 점수 차 10점당 · lgStl·lgAst 코트 위 STL%·AST% 합 기준 · ftOr 자유투 뒤 공격 리바운드 배율 · eR·eA 리바·어시 기록 집중 지수 */
@@ -670,12 +670,17 @@ const PX_HOME = 2.3;   /* 홈 이점(점): 기존 엔진 값 유지 — 실제 N
 const PO_PTS_K = 107.9 / 115.6, PO_NOISE_K = .88;
 /* 연장: 동점이면 5분 연장(240분 + 25분). 연장 끝에도 동점일 확률 13%(설계 추정 — 실제 NBA 연장 경기 중 2차 연장 비율 근사, 출처 미확인), 룰_경기엔진 '최대 3OT' */
 const OT_AGAIN = .13, OT_MAX = 3;
+/* 플레이오프 시리즈 컨디션(설계값): 시리즈마다 팀별 정규분포 N(0,1) × PO_FORM_SD 점을 그 시리즈 모든 경기 기대 점수 차에 더한다. 해시라 주 난수를 쓰지 않고, 같은 시리즈는 언제 치러도 같다.
+   크기는 '정규시즌 최고 승률 팀 우승 비율' 실제 약 33%(룰_경기엔진 [ENG-PX] 출처)에 맞춘 값 */
+const PO_FORM_SD = 2;
+const poForm = (S, t) => { const u1 = Math.max(1e-9, hrand(hsalt(), 'poform', G.year, S.poRound, S.poSid, t, 1)), u2 = hrand(hsalt(), 'poform', G.year, S.poRound, S.poSid, t, 2); return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2); };
 function playGame(S, h, a, box = true) {   /* 포제션 엔진(pxGame)으로 치른다. 전술·케미·홈·스태프 보정은 팀 효율(점수 단위 → 슛 성공 로짓)로, 템포는 포제션 수로 */
   const tg = typeof tacGame === 'function' ? tacGame(S, h, a) : null;   // 전술(tactics.js): 적합도·숙련·상성·템포
   const fo = typeof gcFoulOut === 'function' ? gcFoulOut(S, h, a) : null;   // 6반칙 퇴장(해시): 그 선수는 일찍 빠진다(출전 분 감소가 곧 전력 손실)
   const sk = 3.5 / (S.sd || 1), ta = typeof stfTeamAdj === 'function' ? stfTeamAdj : () => 0;
-  const e = PX_HOME + (typeof chemEdge === 'function' ? chemEdge(h) - chemEdge(a) : 0) + (tg ? sk * (tg.dh - tg.da) : 0) + sk * (ta(h) - ta(a));   /* 홈 − 원정 기대 점수 차(점) */
+  let e = PX_HOME + (typeof chemEdge === 'function' ? chemEdge(h) - chemEdge(a) : 0) + (tg ? sk * (tg.dh - tg.da) : 0) + sk * (ta(h) - ta(a));   /* 홈 − 원정 기대 점수 차(점) */
   const cl = tg && typeof tacCl === 'function' ? [tacCl(S, tg.H, h), tacCl(S, tg.A, a)] : [0, 0];
+  if (S.poOn && S.poSid != null) e += PO_FORM_SD * (poForm(S, h) - poForm(S, a));   /* 플레이오프 시리즈 컨디션: 팀마다 시리즈 단위로 고정된 흔들림(부상 외 변수 — 매치업·컨디션·슛감) */
   const r = pxGame(S, h, a, { seed: (rnd() * 4294967296) >>> 0, fo: fo ? fo.ids : null, e, pace: tg ? tg.pts / 2 / 1.16 : 0, cl });   /* 주 난수 1회 */
   const ph = r.ph, pa = r.pa, ot = r.ot, close = Math.abs(ph - pa) <= 3, q3 = r.q ? r.q.h[0] + r.q.h[1] + r.q.h[2] - r.q.a[0] - r.q.a[1] - r.q.a[2] : 0, flip = close && !ot && (ph > pa ? q3 < 0 : q3 > 0);   /* 3쿼터까지 진 쪽이 이긴 접전 */
   if (close) S.gn = (S.gn || 0) + 1; if (tg) tacAfter(S, h, a, ph, pa, close, tg);
@@ -804,7 +809,7 @@ const poStash = S => ({ adj: S.poAdj || {}, tac: S.poTac || {}, sw: S.poSw || {}
 const poUnstash = (S, st) => { S.poAdj = st.adj; S.poTac = st.tac; S.poSw = st.sw; S.poPlan = st.plan; S.poLock = st.lock; };
 function poPlayGame(s) {   /* 시리즈 한 경기: 경기별 해시 시드로 치르고(언제 진행하든 같은 경기 상태면 같은 결과) 주 난수 상태를 되돌린다 */
   const P = G.po, S = G.S, sid = P.series.indexOf(s), g = s.games.length, a = s.a, b = s.b, home = [0, 1, 4, 6].includes(g) ? a : b, away = home === a ? b : a, s0 = RNG.s;
-  RNG.s = (hrand(hsalt(), 'pogame', G.year, s.round, sid, g) * 4294967296) | 0; S.poOn = true; S.poRound = s.round; poUnstash(S, s.st); if (typeof tacPlanRefresh === 'function') tacPlanRefresh(S, a, b);
+  RNG.s = (hrand(hsalt(), 'pogame', G.year, s.round, sid, g) * 4294967296) | 0; S.poOn = true; S.poRound = s.round; S.poSid = sid; poUnstash(S, s.st); if (typeof tacPlanRefresh === 'function') tacPlanRefresh(S, a, b);
   const adj = [!!S.poAdj[home], !!S.poAdj[away]]; S.pgn = (S.pgn || 0) + 1; S.poGi = g + 1; if (typeof fatPre === 'function') fatPre(S, s, sid, g);
   try {
     const r0 = playGame(S, home, away, false), hw = r0.ph > r0.pa; if (hw === (home === a)) s.wa++; else s.wb++; if (typeof tacSeriesGame === 'function') { const aw = hw === (home === a); tacSeriesGame(S, aw ? a : b, aw ? b : a, a, b, s.wa, s.wb, g + 1); }
@@ -813,7 +818,7 @@ function poPlayGame(s) {   /* 시리즈 한 경기: 경기별 해시 시드로 �
     if (s.wa === 4 || s.wb === 4) { Object.assign(s, s.wa === 4 ? { w: a, l: b, x: 4, y: s.wb } : { w: b, l: a, x: 4, y: s.wa }); s.live = false; if (typeof poLeaders === 'function') s.lead = poLeaders(s.agg, a, b); if (typeof tacSeriesEnd === 'function') tacSeriesEnd(S, s); delete s.st; rivSeries(s); }
     else s.st = poStash(S);
     if (typeof fatPost === 'function') fatPost(S, s, sid, g, x, bx);
-  } finally { S.poOn = false; S.poAdj = S.poTac = S.poSw = S.poPlan = S.poLock = S.poElim = S.poHurt = null; RNG.s = s0; }
+  } finally { S.poOn = false; S.poSid = null; S.poAdj = S.poTac = S.poSw = S.poPlan = S.poLock = S.poElim = S.poHurt = null; RNG.s = s0; }
 }
 function poPlayDay() {   /* 플레이오프 하루: 진행 중인 라운드의 모든 시리즈가 1경기씩. 라운드가 끝나면 다음 대진. 끝난 시리즈 목록을 돌려준다 */
   const P = G.po; if (!P || P.mode !== 'day' || P.ran >= 4) return []; const r = P.ran; if (!P.series.some(z => z.round === r)) poStartRound(r);
@@ -829,7 +834,7 @@ function poRound(r) {   /* 이전 세이브(라운드 일괄 방식, mode 없음
   const P = G.po, S = G.S; if (!P || P.ran == null || P.ran > r) return; if (P.mode === 'day') { while (P.ran <= r) poPlayDay(); return; } if (P.ran < r) poRound(r - 1);
   const s0 = RNG.s; RNG.s = (hrand(hsalt(), 'poround', G.year, r) * 4294967296) | 0; S.poOn = true; if (r === 0) { G.poLog = []; S.pgn = 0; }
   const gc = typeof poGameBox === 'function';   // 경기센터: 플레이오프 전 경기 박스, 우리 시리즈는 경기별 전체 기록
-  const series = (a, b, rd) => { let wa = 0, wb = 0, g = 0, games = []; const sid = P.series.length, agg = {}; S.poRound = rd; if (typeof tacSeriesStart === 'function') tacSeriesStart(S, a, b);
+  const series = (a, b, rd) => { let wa = 0, wb = 0, g = 0, games = []; const sid = P.series.length, agg = {}; S.poRound = rd; S.poSid = sid; if (typeof tacSeriesStart === 'function') tacSeriesStart(S, a, b);
     while (wa < 4 && wb < 4) { const home = [0, 1, 4, 6].includes(g) ? a : b, away = home === a ? b : a, adj = S.poAdj ? [!!S.poAdj[home], !!S.poAdj[away]] : [false, false]; S.pgn++; S.poGi = g + 1;
       const r0 = playGame(S, home, away, false); const hw = r0.ph > r0.pa; if (hw === (home === a)) wa++; else wb++; if (typeof tacSeriesGame === 'function') { const aw = hw === (home === a); tacSeriesGame(S, aw ? a : b, aw ? b : a, a, b, wa, wb, g + 1); }
       const x = r0.x || {}; games.push([home, r0.ph, r0.pa, x.ot ? 1 : 0, x.close ? 1 : 0]);
@@ -839,7 +844,7 @@ function poRound(r) {   /* 이전 세이브(라운드 일괄 방식, mode 없음
   if (r < 3) for (const c of ['E', 'W']) { const nxt = []; for (const [a, b] of P.br[c]) { const z = series(a, b, r); nxt.push(z.w); P.series.push({ round: r, c, ...z }); }
     P.br[c] = []; for (let i = 0; i + 1 < nxt.length; i += 2) P.br[c].push([nxt[i], nxt[i + 1]]); if (nxt.length === 1) P.fin.push(nxt[0]); }
   else { const [e, w] = P.fin, hi = S.rec[e][0] >= S.rec[w][0] ? e : w, lo = hi === e ? w : e; const f = series(hi, lo, 3); if (typeof poFinalsMVP === 'function') poFinalsMVP(P, f); delete f.agg; P.series.push({ round: 3, c: '-', ...f }); P.champ = f.w; }
-  S.poOn = false; S.poAdj = null; RNG.s = s0; P.ran = r + 1;
+  S.poOn = false; S.poSid = null; S.poAdj = null; RNG.s = s0; P.ran = r + 1;
 }
 function awardsLine(aw) {   /* 어워드 화면용 시즌 기록 한 줄(공개 박스 기록, 수상 시점 저장 — 새 시즌에 기록이 초기화돼도 남는다) */
   const o = {}; for (const [k, id] of Object.entries(aw)) { const p = id && findPlayer(id), s = p && p.ss; if (s && s.g) o[k] = `${(s.pts / s.g).toFixed(1)}점 ${(s.reb / s.g).toFixed(1)}리바 ${(s.ast / s.g).toFixed(1)}어시 · ${s.g}경기`; } return o;
