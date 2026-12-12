@@ -353,9 +353,20 @@ function judgeRoles() {
 const teamRating = t => G.teams[t].reduce((a, p) => a + (p.ovr - 70) * p.mpg * p.avail, 0) / 240;
 
 // ── 시즌 공통 ──
+/* 리그 사용률 분포 유지: 실제 리그의 사용률 분포(평균 약 20%, 위·아래 폭)는 해마다 거의 같다. 게임은 성장분(rtShift)·신인 유입으로
+   로테이션 중간층의 보이는 USG가 해마다 조금씩 올랐다(6시즌 뒤 120위 .223 → .235).
+   시즌 시작마다 로테이션 선수(배정 출전 > 0)의 보이는 USG를 순위 그대로 첫 시즌(실제 데이터) 분포에 맞춘다 — 순위·선수 사이 차이는 그대로, 리그 전체 수준만 고정 */
+const UV_Q = 40, UV_W = .7;
+function uvNorm() {
+  const L = Object.values(G.teams).flat().filter(p => p.mpg > 0 && p.usgVis > 0).sort((a, b) => b.usgVis - a.usgVis); if (L.length < 60) return;
+  const q = i => L[Math.min(L.length - 1, Math.round(i / UV_Q * (L.length - 1)))].usgVis;
+  if (!G.uvRef) { G.uvRef = [...Array(UV_Q + 1).keys()].map(q); return; }
+  const R = G.uvRef, at = f => { const x = f * UV_Q, i = Math.min(UV_Q - 1, Math.floor(x)); return R[i] + (R[i + 1] - R[i]) * (x - i); };
+  L.forEach((p, i) => { const tgt = at(i / (L.length - 1)), d = (tgt - p.usgVis) * UV_W; const u0 = p.usgVis; p.usgVis = +clamp(p.usgVis + d, .1, .38).toFixed(4); if (p.usg && p.team === G.user) p.usg = Math.max(.05, p.usg + p.usgVis - u0); });   /* 사용자 팀은 역할을 다시 배정하지 않으므로 이번 역할 사용률도 같은 만큼 옮겨 상한 초과 벌점이 생기지 않게 */
+}
 function beginSeason() {
   normalizeUser(); for (const t in G.teams) for (const p of G.teams[t]) { p.roleBoost = 0; p.ss = null; p.ps = null; } if (typeof twSeasonReset === 'function') twSeasonReset();
-  for (const t in G.teams) if (+t !== G.user) assignRoles(+t);   /* 시즌 시작 역할 재배정: 오프시즌 배정(offseasonRest)은 G.year 증가 전이라 신인 경력(rkExp)이 한 해 밀려 1년차 배율이 새 신인 대신 2년차에 걸렸다(우리 팀은 normalizeUser에서 배정) */
+  uvNorm(); for (const t in G.teams) if (+t !== G.user) assignRoles(+t);   /* 시즌 시작 역할 재배정: 오프시즌 배정(offseasonRest)은 G.year 증가 전이라 신인 경력(rkExp)이 한 해 밀려 1년차 배율이 새 신인 대신 2년차에 걸렸다(우리 팀은 normalizeUser에서 배정) */
   G.mleUsed = false; return judgeRoles();
 }
 function normalizeUser() {
