@@ -734,7 +734,7 @@ function playGame(S, h, a, box = true) {   /* 포제션 엔진(pxGame)으로 치
 const DEADLINE_DAY = 52, ALLSTAR_DAY = 56;
 /* 하드십 예외(NBA 규정: 4명 이상이 3경기 이상 결장해 뛸 선수가 모자라면 리그가 임시 로스터 자리를 승인, 최대 2명) — 게임 단순화:
    정규시즌 그날 부상이 아닌 로스터 + 투웨이가 8명 미만이고 3경기 이상 결장 중인 선수가 4명 이상이면, FA 중 OVR이 가장 높은 선수와
-   잔여 시즌 비례 최저 연봉 비보장 계약(p.hship, 뛸 선수가 8명이 될 때까지, 최대 3명). 부상이 아닌 정규 선수가 11명 이상으로 돌아오면 방출(비보장이라 데드캡 없음). 우리 팀도 같은 규칙(소식으로 알림). 주 난수 미사용 */
+   잔여 시즌 비례(seasonFrac, 달력 날짜) 최저 연봉 비보장 계약(p.hship, 뛸 선수가 8명이 될 때까지, 최대 3명). 부상이 아닌 정규 선수가 11명 이상으로 돌아오면 방출(비보장이라 데드캡 없음). 우리 팀도 같은 규칙(소식으로 알림). 주 난수 미사용 */
 function hsTick(S, only) {   /* only: 플레이오프에서 그날 경기하는 팀(투웨이는 플레이오프 출전 불가, 하드십은 룰_CBA재정상 가능 — 방출은 시즌 뒤 계약 만료로) */
   const po = !!only; if ((po ? G.phase !== 'po' : G.phase !== 'reg') || S !== G.S) return;
   for (let t = 0; t < 30; t++) { if (po && !only.includes(t)) continue; const R = G.teams[t], H = R.filter(p => !S.inj[p.id]), hs = R.filter(p => p.hship), tw = !po && typeof twActive === 'function' ? twActive(S, t, H.length).length : 0;   /* 50경기 한도가 남은 투웨이만 */
@@ -742,7 +742,7 @@ function hsTick(S, only) {   /* only: 플레이오프에서 그날 경기하는 
     const q = R.filter(p => !p.hship && S.inj[p.id] && S.inj[p.id].g >= 3).length; if (q < 4) continue;   /* 룰_CBA재정 §4: 4명째부터 1명, 결장자가 더 많으면 그만큼(q − 3명) */
     for (let k = H.length + tw, n = hs.length; k < 8 && n < q - 3; k++, n++) {
       const f = G.fa.filter(p => !p.buyout && !p.slHold && p.age < 37 && !S.inj[p.id] && !p.overseas).sort((a, b) => b.ovr - a.ovr)[0]; if (!f) break;
-      G.fa.splice(G.fa.indexOf(f), 1); Object.assign(f, { team: t, sal: P.MINSAL * price(G.year) * Math.max(1, 82 - S.day) / 82, years: 1, sched: null, rookie: false, hship: { d: S.day }, pro: po ? null : { y: G.year, f: Math.max(1, 82 - S.day) / 82 } }); R.push(f);
+      G.fa.splice(G.fa.indexOf(f), 1); Object.assign(f, { team: t, sal: P.MINSAL * price(G.year) * (po ? 1 / 174 : seasonFrac(S.day)), years: 1, sched: null, rookie: false, hship: { d: S.day }, pro: po ? null : { y: G.year, f: seasonFrac(S.day) } }); R.push(f);
       say(`${ABBR[t]} 하드십 예외 승인 — ${f.name}와(과) 임시 계약 (부상자 ${R.filter(p => S.inj[p.id]).length}명)`, t === G.user ? 'injury' : 'news'); } }
 }
 function playDay() {
@@ -911,6 +911,9 @@ function awards() {
 const MO = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 function dtAdd(y, m, d, n) { let dd = d + n; for (; ;) { const L = MO[m - 1] + (m === 2 && (y % 4 === 0) ? 1 : 0); if (dd > L) { dd -= L; m++; if (m > 12) { m = 1; y++; } } else break; } return [y, m, dd]; }
 function dayDate(y0, d) { return dtAdd(y0, 10, 20, Math.round(d * 173 / 81)); }
+/* 시즌 중 계약의 일할 비율 = 남은 정규시즌 날짜(계약일 포함) / 정규시즌 날짜 174일 (CBA Guide 일할: 최저 연봉 ÷ 174 × 남은 날, Hoops Rumors 2025-26 투웨이 한도표: 3월 4일 계약 = 11경기).
+   경기일 d → 달력 날짜는 dayDate와 같은 환산(0~173일) */
+function seasonFrac(d) { return (174 - Math.round(clamp(d, 0, 81) * 173 / 81)) / 174; }
 function dateParts() {
   const y0 = 2026 + G.year, ph = G.phase;
   if (ph === 'pre') return dtAdd(y0, 9, 28, G.t);

@@ -1014,7 +1014,7 @@ function playGame(S, h, a, box = true) {   /* 포제션 엔진(pxGame)으로 치
 const DEADLINE_DAY = 52, ALLSTAR_DAY = 56;
 /* 하드십 예외(NBA 규정: 4명 이상이 3경기 이상 결장해 뛸 선수가 모자라면 리그가 임시 로스터 자리를 승인, 최대 2명) — 게임 단순화:
    정규시즌 그날 부상이 아닌 로스터 + 투웨이가 8명 미만이고 3경기 이상 결장 중인 선수가 4명 이상이면, FA 중 OVR이 가장 높은 선수와
-   잔여 시즌 비례 최저 연봉 비보장 계약(p.hship, 뛸 선수가 8명이 될 때까지, 최대 3명). 부상이 아닌 정규 선수가 11명 이상으로 돌아오면 방출(비보장이라 데드캡 없음). 우리 팀도 같은 규칙(소식으로 알림). 주 난수 미사용 */
+   잔여 시즌 비례(seasonFrac, 달력 날짜) 최저 연봉 비보장 계약(p.hship, 뛸 선수가 8명이 될 때까지, 최대 3명). 부상이 아닌 정규 선수가 11명 이상으로 돌아오면 방출(비보장이라 데드캡 없음). 우리 팀도 같은 규칙(소식으로 알림). 주 난수 미사용 */
 function hsTick(S, only) {   /* only: 플레이오프에서 그날 경기하는 팀(투웨이는 플레이오프 출전 불가, 하드십은 룰_CBA재정상 가능 — 방출은 시즌 뒤 계약 만료로) */
   const po = !!only; if ((po ? G.phase !== 'po' : G.phase !== 'reg') || S !== G.S) return;
   for (let t = 0; t < 30; t++) { if (po && !only.includes(t)) continue; const R = G.teams[t], H = R.filter(p => !S.inj[p.id]), hs = R.filter(p => p.hship), tw = !po && typeof twActive === 'function' ? twActive(S, t, H.length).length : 0;   /* 50경기 한도가 남은 투웨이만 */
@@ -1022,7 +1022,7 @@ function hsTick(S, only) {   /* only: 플레이오프에서 그날 경기하는 
     const q = R.filter(p => !p.hship && S.inj[p.id] && S.inj[p.id].g >= 3).length; if (q < 4) continue;   /* 룰_CBA재정 §4: 4명째부터 1명, 결장자가 더 많으면 그만큼(q − 3명) */
     for (let k = H.length + tw, n = hs.length; k < 8 && n < q - 3; k++, n++) {
       const f = G.fa.filter(p => !p.buyout && !p.slHold && p.age < 37 && !S.inj[p.id] && !p.overseas).sort((a, b) => b.ovr - a.ovr)[0]; if (!f) break;
-      G.fa.splice(G.fa.indexOf(f), 1); Object.assign(f, { team: t, sal: P.MINSAL * price(G.year) * Math.max(1, 82 - S.day) / 82, years: 1, sched: null, rookie: false, hship: { d: S.day }, pro: po ? null : { y: G.year, f: Math.max(1, 82 - S.day) / 82 } }); R.push(f);
+      G.fa.splice(G.fa.indexOf(f), 1); Object.assign(f, { team: t, sal: P.MINSAL * price(G.year) * (po ? 1 / 174 : seasonFrac(S.day)), years: 1, sched: null, rookie: false, hship: { d: S.day }, pro: po ? null : { y: G.year, f: seasonFrac(S.day) } }); R.push(f);
       say(`${ABBR[t]} 하드십 예외 승인 — ${f.name}와(과) 임시 계약 (부상자 ${R.filter(p => S.inj[p.id]).length}명)`, t === G.user ? 'injury' : 'news'); } }
 }
 function playDay() {
@@ -1191,6 +1191,9 @@ function awards() {
 const MO = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 function dtAdd(y, m, d, n) { let dd = d + n; for (; ;) { const L = MO[m - 1] + (m === 2 && (y % 4 === 0) ? 1 : 0); if (dd > L) { dd -= L; m++; if (m > 12) { m = 1; y++; } } else break; } return [y, m, dd]; }
 function dayDate(y0, d) { return dtAdd(y0, 10, 20, Math.round(d * 173 / 81)); }
+/* 시즌 중 계약의 일할 비율 = 남은 정규시즌 날짜(계약일 포함) / 정규시즌 날짜 174일 (CBA Guide 일할: 최저 연봉 ÷ 174 × 남은 날, Hoops Rumors 2025-26 투웨이 한도표: 3월 4일 계약 = 11경기).
+   경기일 d → 달력 날짜는 dayDate와 같은 환산(0~173일) */
+function seasonFrac(d) { return (174 - Math.round(clamp(d, 0, 81) * 173 / 81)) / 174; }
 function dateParts() {
   const y0 = 2026 + G.year, ph = G.phase;
   if (ph === 'pre') return dtAdd(y0, 9, 28, G.t);
@@ -3531,7 +3534,7 @@ function waitCard() { const L = (G.dealWait || []).filter(o => o.st === 'open' |
    모든 판단은 추정 OVR(est)과 관측 기록만 사용. 실제 OVR(ovr)은 경기·G리그 결과를 만드는 엔진 내부에서만 쓰인다.
    market.js 다음, logos.js 앞에 로드. */
 const TW_MAX = 3, TW_GAMES = 50, TW_WARN = 45, TW_SIGN_LAST = 63, TW_U15 = 90;   // 63번째 라운드 ≈ 3월 초 (투웨이 계약 마감)
-/* 출전 한도 (CBA Art. II §11(b)(ii)): 개막 전 계약 = 50경기, 시즌 중 계약 = 50 × 남은 정규시즌 비율(반올림, 최소 1).
+/* 출전 한도 (CBA Art. II §11(b)(ii)): 개막 전 계약 = 50경기, 시즌 중 계약 = 50 × 남은 정규시즌 날짜 비율(seasonFrac, 계약일 포함 / 174일, 반올림, 최소 1).
    정규 계약 선수가 15명 미만인 날의 경기(Under-Fifteen Game)는 팀의 투웨이 전원 합계 90경기까지 — 투웨이 1명 등록 = 1, 2명 = 2, 3명 = 3. 15명을 채우면 다시 개인 한도만 */
 const twLimOf = p => p.twLimY === G.year && p.twLim ? p.twLim : TW_GAMES;
 const twU15 = (S, t) => (S && S.u15 && S.u15[t]) || 0;
@@ -3643,9 +3646,9 @@ function twConvert(t, pid, force) {
   if (!p) return { ok: false, msg: '투웨이 선수가 아닙니다.' };
   if (!force && (G.phase === 'po' || G.phase === 'draft')) return { ok: false, msg: '지금은 계약을 바꿀 수 없습니다.' };
   if (R.length >= 15) return { ok: false, msg: '정규 로스터가 가득 찼습니다(15명). 먼저 자리를 비우세요.' };
-  /* 시즌 중 전환: 이번 시즌 연봉·캡 반영은 남은 정규시즌 비율만큼(일할), 다음 시즌은 최저 연봉 전액 (Hoops Rumors 일할 계산 해설: 계약 기간 일수 / 정규시즌 일수) */
-  const k = price(G.year), d = G.phase === 'reg' && G.S ? Math.min(81, G.S.day) : 0, full = P.MINSAL * k, cur = full * (82 - d) / 82;
-  L.splice(L.indexOf(p), 1); Object.assign(p, { tw: false, wasTW: true, sal: cur, years: 2, sched: d ? [cur, P.MINSAL * price(G.year + 1)] : null, pro: d ? { y: G.year, f: (82 - d) / 82 } : null, opt: null, rookie: false, twMode: null, twExp: false, team: t });
+  /* 시즌 중 전환: 이번 시즌 연봉·캡 반영은 남은 정규시즌 날짜 비율만큼(일할, seasonFrac). 이 일할 금액이 그 계약의 이번 시즌 연봉이라 트레이드 매칭·방출 데드캡도 이 금액(트레이드 때 다시 일할하지 않음 — CBA Guide), 다음 시즌은 최저 연봉 전액 (Hoops Rumors 일할 계산 해설: 계약 기간 일수 / 정규시즌 일수) */
+  const k = price(G.year), d = G.phase === 'reg' && G.S ? Math.min(81, G.S.day) : 0, full = P.MINSAL * k, f = seasonFrac(d), cur = full * f;
+  L.splice(L.indexOf(p), 1); Object.assign(p, { tw: false, wasTW: true, sal: cur, years: 2, sched: d ? [cur, P.MINSAL * price(G.year + 1)] : null, pro: d ? { y: G.year, f } : null, opt: null, rookie: false, twMode: null, twExp: false, team: t });
   R.push(p); assignRoles(t);
   const txt = d ? `올 시즌 잔여 ${fmt(cur)} + 다음 시즌 ${fmt(P.MINSAL * price(G.year + 1))}` : `${fmt(p.sal)}×2년`;
   say(`${ABBR[t]} ${p.name} 투웨이 → 정식 계약 전환 (${txt})`, t === G.user ? 'trade' : 'news');
@@ -3664,7 +3667,7 @@ function twSign(t, pid) {
   if (twOf(t).length >= TW_MAX) return { ok: false, msg: `투웨이 슬롯 ${TW_MAX}개가 모두 찼습니다.` };
   if (!twEligible(p)) return { ok: false, msg: `투웨이 자격 없음: NBA 경력 3년 이하(현재 ${yosOf(p)}년)·26세 이하만 가능합니다.` };
   const mid = G.phase === 'reg';   // 시즌 중 계약: 이번 시즌 NBA·G리그 기록은 선수에게 그대로 남는다(방출 뒤 재계약)
-  G.fa.splice(G.fa.indexOf(p), 1); Object.assign(p, { tw: true, team: t, sal: 0, years: 0, sched: null, opt: null, twYears: 1, twMode: 'auto', twG: 0, gl: mid ? p.gl || null : null, ss: mid ? p.ss || null : null, twExp: false, twLim: mid ? Math.max(1, Math.round(TW_GAMES * (82 - G.S.day) / 82)) : null, twLimY: mid ? G.year : null }); G.tw[t].push(p);
+  G.fa.splice(G.fa.indexOf(p), 1); Object.assign(p, { tw: true, team: t, sal: 0, years: 0, sched: null, opt: null, twYears: 1, twMode: 'auto', twG: 0, gl: mid ? p.gl || null : null, ss: mid ? p.ss || null : null, twExp: false, twLim: mid ? Math.max(1, Math.round(TW_GAMES * seasonFrac(G.S.day))) : null, twLimY: mid ? G.year : null }); G.tw[t].push(p);
   say(`${ABBR[t]} 투웨이 계약: ${p.name}`, t === G.user ? 'trade' : 'news');
   return { ok: true, msg: `${p.name} 투웨이 계약 (${fmt(twSal())}, 캡 미산입, 1년${mid ? ` · 이번 시즌 NBA 출전 한도 ${p.twLim}경기` : ''})` };
 }
