@@ -13,7 +13,7 @@ const { chromium } = require('playwright'); const path = require('path');
     const n0 = Rr.length; hurt(3); hsTick(S); ok('H1', Rr.filter(p => p.hship).length === 0, `결장 3명: 하드십 없음 (로스터 ${Rr.length}/${n0})`);
     hurt(Math.max(0, n0 - 3 - 3)); const q = Rr.filter(p => S.inj[p.id]).length, a0 = avail(); hsTick(S); const hs = Rr.filter(p => p.hship), need = Math.max(0, 8 - a0);
     ok('H2', hs.length === Math.min(q - 3, need) && avail() >= Math.min(8, a0 + q - 3), `결장 ${q}명·가용 ${a0}명 → 하드십 ${hs.length}명 영입(허용 ${q - 3}, 8명까지 ${need}) · 가용 ${avail()}명`);
-    const k = P.MINSAL * price(G.year); ok('H3', hs.length > 0 && hs.every(p => p.years === 1 && p.sal < k && p.sal > k * .5 && p.team === t), `임시 계약: 1년·일할 최저 연봉 (${hs.map(p => p.sal.toFixed(2)).join(', ')})`);
+    const k = p => minHit(p, G.year, 1); ok('H3', hs.length > 0 && hs.every(p => p.years === 1 && p.sal < k(p) && p.sal > k(p) * .5 && p.pro && Math.abs(p.sal - k(p) * p.pro.f) < 1e-9 && p.team === t), `임시 계약: 1년·일할 최저 연봉(경력별) (${hs.map(p => p.sal.toFixed(2)).join(', ')})`);
     hsTick(S); ok('H4', Rr.filter(p => p.hship).length === hs.length, '같은 날 다시 불러도 추가 영입 없음');
     for (const id of Object.keys(S.inj)) if (Rr.some(p => p.id === +id)) delete S.inj[id]; hsTick(S);
     ok('H5', Rr.filter(p => p.hship).length === 0 && hs.every(p => p.team === null && G.fa.includes(p)), `부상자 복귀 → 하드십 선수 ${hs.length}명 방출, 로스터 ${Rr.length}명`);

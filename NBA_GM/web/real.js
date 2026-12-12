@@ -26,7 +26,8 @@ function newRealLeague(seed, user) {
     src: { roster: REALDATA.meta.roster_source, ratings: REALDATA.meta.ratings_source, est: REALDATA.meta.est_method, fa: REALDATA.meta.fa_note } };
   for (let t = 0; t < 30; t++) {
     const T = REALDATA.teams[ABBR[t]]; G.teams[t] = []; G.tw[t] = [];
-    for (const d of T.players) { const p = fromReal(d, t); if (d.ty === 'twoway') { p.tw = true; G.tw[t].push(p); } else G.teams[t].push(p); }
+    for (const d of T.players) { const p = fromReal(d, t); if (d.ty !== 'twoway' && !(d.ty === 'min' && d.sal && d.sal.length <= 2)) p.mxNo = true;   /* 최저 연봉 예외 트레이드 자격: 실제 계약은 최저 연봉 계약(ty min)·2년 이하만 */
+      if (d.ty === 'twoway') { p.tw = true; G.tw[t].push(p); } else G.teams[t].push(p); }
     assignRoles(t);
   }
   if (typeof ensurePicks === 'function') ensurePicks();

@@ -98,15 +98,15 @@ function twAI(t) {
   for (const p of twOf(t).slice().sort((a, b) => b.est - a.est)) {
     if (R.length >= 15) break;
     const lo = twMinStd(t), lim = (p.twG || 0) >= twLimOf(p) || (d >= 49 && R.length < 15 && twU15(G.S, t) >= TW_U15), rdy = p.twReady === G.year;
-    let want = R.length < 14 || ((lim || rdy) && p.est >= lo - 1);
+    let want = R.length < 14 || ((lim || rdy) && p.est >= lo - 1 && (d >= 80 || h('lim' + p.id) < .3));   // 한도에 닿아도 바로 전환하지 않고 쉬게 두다가 플레이오프 명단 마감 전에 전환하는 경우가 많다(주마다 30%, 마지막 판단일엔 전환)
     if (!want && d >= 14 && p.est >= lo - 3 && (p.age <= 25 || p.est >= lo)) {   // 2월 ≈ 49번째 경기일, 3월 ≈ 62, 4월 ≈ 77
-      const pr = d >= 80 ? (tax ? .7 : .7) : d >= 74 ? (tax ? .2 : .35) : d >= 49 ? (tax ? .04 : .15) : p.est >= lo ? (tax ? .01 : .03) : 0;   // 택스 팀은 일할 최저 연봉이 가장 싼 막바지에
+      const pr = d >= 80 ? .85 : d >= 74 ? (tax ? .12 : .2) : d >= 62 ? (tax ? .03 : .06) : d >= 49 ? (tax ? .04 : .12) : p.est >= lo ? (tax ? .01 : .03) : 0;   // 택스 팀은 일할 최저 연봉이 가장 싼 막바지에
       want = h('late' + p.id) < pr; }
     if (want) twConvert(t, p.id, true);
   }
   if (d >= 28 && R.length >= 15 && typeof cutPlayer === 'function') {
     const best = twOf(t).slice().sort((a, b) => b.est - a.est)[0], k = price(G.year);
-    const c = R.filter(q => q.years <= 1 && q.sal <= 2 * P.MINSAL * k && !(q.rookie && q.pick && q.pick <= 30) && !(G.S.inj && G.S.inj[q.id] && G.S.inj[q.id].g > 20)).sort((a, b) => a.est - b.est)[0];
+    const c = R.filter(q => q.years <= 1 && isMinSal(q, G.year) && !(q.rookie && q.pick && q.pick <= 30) && !(G.S.inj && G.S.inj[q.id] && G.S.inj[q.id].g > 20)).sort((a, b) => a.est - b.est)[0];
     if (best && c && best.est >= c.est + (d >= DEADLINE_DAY ? 1.5 : 3) && h('cut') < (d >= DEADLINE_DAY ? .3 : .08)) { cutPlayer(t, c, { kind: 'cut' }); twConvert(t, best.id, true); }
   }
   if (d < TW_SIGN_LAST && twOf(t).length < TW_MAX && h('refill') < .5) {
@@ -121,13 +121,17 @@ function twConvert(t, pid, force) {
   if (!p) return { ok: false, msg: '투웨이 선수가 아닙니다.' };
   if (!force && (G.phase === 'po' || G.phase === 'draft')) return { ok: false, msg: '지금은 계약을 바꿀 수 없습니다.' };
   if (R.length >= 15) return { ok: false, msg: '정규 로스터가 가득 찼습니다(15명). 먼저 자리를 비우세요.' };
-  /* 시즌 중 전환: 이번 시즌 연봉·캡 반영은 남은 정규시즌 날짜 비율만큼(일할, seasonFrac). 이 일할 금액이 그 계약의 이번 시즌 연봉이라 트레이드 매칭·방출 데드캡도 이 금액(트레이드 때 다시 일할하지 않음 — CBA Guide), 다음 시즌은 최저 연봉 전액 (Hoops Rumors 일할 계산 해설: 계약 기간 일수 / 정규시즌 일수) */
-  const k = price(G.year), d = G.phase === 'reg' && G.S ? Math.min(81, G.S.day) : 0, full = P.MINSAL * k, f = seasonFrac(d), cur = full * f;
-  L.splice(L.indexOf(p), 1); Object.assign(p, { tw: false, wasTW: true, sal: cur, years: 2, sched: d ? [cur, P.MINSAL * price(G.year + 1)] : null, pro: d ? { y: G.year, f } : null, opt: null, rookie: false, twMode: null, twExp: false, team: t });
-  R.push(p); assignRoles(t);
-  const txt = d ? `올 시즌 잔여 ${fmt(cur)} + 다음 시즌 ${fmt(P.MINSAL * price(G.year + 1))}` : `${fmt(p.sal)}×2년`;
+  /* 시즌 중 전환: 이번 시즌 연봉·캡 반영은 남은 정규시즌 날짜 비율만큼(일할, seasonFrac). 이 일할 금액이 그 계약의 이번 시즌 연봉이라 트레이드 매칭·방출 데드캡도 이 금액(트레이드 때 다시 일할하지 않음 — CBA Guide), 다음 시즌은 경력별 최저 연봉 (Hoops Rumors 일할 계산 해설: 계약 기간 일수 / 정규시즌 일수)
+     계약 형태는 2025-26 실제 최저 연봉 전환 21건 비율(Hoops Rumors 2025-26 투웨이 전환 목록): 2년·2년 차 팀 옵션 62% / 1년(그대로 전환) 24% / 2년·2년 차 비보장 14%.
+     우리 팀은 2년·2년 차 비보장(오프시즌에 데드캡 없이 정리 가능 — 직접 결정). 드래프트 직후 오프시즌 처리(twOffseasonGrow)는 다음 시즌 계약 */
+  const cy = G.phase === 'draft' ? G.year + 1 : G.year, k = price(cy), d = G.phase === 'reg' && G.S ? Math.min(81, G.S.day) : 0, f = seasonFrac(d);
+  const h = t === G.user ? .9 : hrand('twcvk', G.year, t, p.id), kind = h < .62 ? 'to' : h < .86 ? 'one' : 'ng', yrs = kind === 'one' ? 1 : 2;
+  const full = yrs === 1 ? minHit(p, cy, 1) : minPay(p, cy), cur = full * (d ? f : 1), nxt = minPay(p, cy + 1);
+  L.splice(L.indexOf(p), 1); Object.assign(p, { tw: false, wasTW: true, sal: cur, years: yrs, sched: yrs === 2 ? [cur, nxt] : null, pro: d ? { y: G.year, f } : null, opt: kind === 'to' ? [[cy + 1, 'TO']] : null, rookie: false, twMode: null, twExp: false, team: t });
+  delete p.mxNo; R.push(p); assignRoles(t);
+  const txt = (d ? `올 시즌 잔여 ${fmt(cur)}` : `${fmt(cur)}`) + (yrs === 2 ? ` + 다음 시즌 ${fmt(nxt)}${kind === 'to' ? '(팀 옵션)' : '(비보장)'}` : ', 1년');
   say(`${ABBR[t]} ${p.name} 투웨이 → 정식 계약 전환 (${txt})`, t === G.user ? 'trade' : 'news');
-  return { ok: true, msg: `${p.name} 정식 계약 전환 (최저 연봉 2년 — ${txt}, 투웨이 슬롯 1개 비움)` };
+  return { ok: true, msg: `${p.name} 정식 계약 전환 (최저 연봉 — ${txt}, 투웨이 슬롯 1개 비움)` };
 }
 function twRelease(t, pid, force) {
   const L = twOf(t), p = L.find(q => q.id === pid); if (!p) return { ok: false, msg: '투웨이 선수가 아닙니다.' };

@@ -1,7 +1,7 @@
 'use strict';
 /* NBA GM 엔진 (sim/*.py 의 JS 포팅). 모든 상태는 직렬화 가능한 G 객체 하나. */
 const P = {
-  CAP: 164.961, TAX: 200.428, AP1: 209.015, AP2: 221.686, MAXSAL: 57.736, MINSAL: 1.2, GROW: 1.07, NTMLE: 15.044, TPMLE: 6.064, TPEX: 9.096,   /* 2026-27 NBA 공식(pr.nba.com). TPEX = 확장 TPE 금액(2025-26 $8.527M × 캡 비율, 추정) */
+  CAP: 164.961, TAX: 200.428, AP1: 209.015, AP2: 221.686, MAXSAL: 57.736, MINSAL: 1.357763, GROW: 1.07, NTMLE: 15.044, TPMLE: 6.064, TPEX: 9.096,   /* 2026-27 NBA 공식(pr.nba.com). TPEX = 확장 TPE 금액(2025-26 $8.527M × 캡 비율, 추정) */
   AGE_P: [18, 19, 20, 21, 22, 23, 24], AGE_W: [.07, .27, .15, .10, .22, .17, .02], BOARD_AGE: 2.5, GAP: { 18: 11, 19: 7.5, 20: 6.5, 21: 5, 22: 4, 23: 3.5, 24: 3 }, RK_KNEE: 79, RK_SLOPE: .4, AS_ROOKIE: 4,
   FV: [[70, 1.2], [72, 2.2], [74, 4.5], [76, 8], [78, 13], [80, 18], [82, 23], [84, 28], [86, 33], [88, 38], [90, 44], [93, 50], [96, 56], [99, 62]],
   ROOKIE: [[1, 16.4], [5, 10.3], [10, 7.4], [15, 5.9], [20, 5.1], [30, 3.5]],
@@ -96,6 +96,21 @@ const FV = o => { o = clamp(o, 70, 99); return interp(P.FV.map(([a, v]) => [a, M
 const ageCoef = a => a <= 24 ? 1.10 : a <= 27 ? 1.05 : a <= 30 ? 1.0 : a <= 33 ? .92 : a <= 36 ? .82 : .7;
 const price = (y) => Math.pow(P.GROW, y);          // 시즌 인덱스 y의 물가 (0 = 2026-27)
 const capNow = () => P.CAP * price(G.year);
+/* ── 최저 연봉 (2026-27 경력별 표 × 물가, Hoops Rumors·Yardbarker 2026-27 최저 연봉) ──
+   경력 3년 이상이 1년 최저 계약이면 캡·페이롤에는 2년차 최저($2.449M)만 잡히고 차액은 리그가 보전(구단 실부담도 같음). 2년 계약은 표 금액 그대로 */
+const MIN_SC = [1.357763, 2.185116, 2.449421, 2.537526, 2.625627, 2.845883, 3.066143, 3.286399, 3.506659, 3.524115, 3.876529];
+const yosAt = (p, y = G.year) => Math.max(0, (typeof yosOf === 'function' ? yosOf(p) : 0) + (y - G.year));
+const minPay = (p, y = G.year) => MIN_SC[Math.min(10, yosAt(p, y))] * price(y);
+const minHit = (p, y = G.year, yrs = 1) => (yrs <= 1 && yosAt(p, y) >= 3 ? MIN_SC[2] * price(y) : minPay(p, y));
+const isMinSal = (p, y = G.year) => p.sal > 0 && p.sal <= minPay(p, y) * 1.001 + 1e-6;
+/* 최저 연봉 예외로 트레이드 영입 가능한 계약(Hoops Rumors: 최저 연봉 예외로 받을 수 없는 선수, 최저 연봉 예외 용어집):
+   최저 연봉 예외로 맺을 수 있었던 계약 = 2년 이하 · 남은 해 모두 최저 연봉 이하 · 이전 해에 최저를 넘은 적 없음. 받는 쪽 매칭에서 $0.
+   p.mxNo: 이 계약이 3년 이상이었거나 최저를 넘은 해가 있었음(시즌 넘김에서 표시, 계약이 끝나면 지움). 1라운드 루키 스케일 제외 */
+function minExcOk(p) {
+  if (!p || p.tw || !(p.sal > 0) || p.years > 2 || p.mxNo || (p.rookie && p.pick && p.pick <= 30)) return false;
+  for (let i = 0; i < Math.max(1, p.years); i++) { const s = p.sched && p.sched.length > i && Math.abs(p.sched[0] - p.sal) < 1e-6 ? p.sched[i] : p.sal * (i ? Math.pow(1.05, i) : 1); if (s > minPay(p, G.year + i) * 1.001 + 1e-6) return false; }
+  return true;
+}
 /* ── 트레이드 연봉 매칭·하드캡 (룰_트레이드FA §5, 룰_CBA재정 §4 — 2023 CBA, 2024-25부터) ──
    판정은 거래 뒤 팀 연봉 기준. 거래 뒤 캡 이하 → 매칭 없음 / 1차 에이프런 이하 → max(min(200%+$0.25M, 나간+확장 TPE), 125%+$0.25M) /
    1차 초과 → 100% / 2차 초과 → 100% + 2명 이상 연봉 합산 금지. 하드캡 팀은 거래·서명 뒤 그 에이프런을 넘을 수 없다(리그 연도 동안). */
@@ -103,9 +118,9 @@ function matchMax(out, k = price(G.year)) { return Math.max(Math.min(2 * out + .
 const hcOf = t => (G.hcap && G.hcap.y === G.year && G.hcap.t[t]) || 0;
 function hcSet(t, lv) { if (!G.hcap || G.hcap.y !== G.year) G.hcap = { y: G.year, t: {} }; const c = G.hcap.t[t]; G.hcap.t[t] = c ? Math.min(c, lv) : lv; }
 const hcLine = (t, k = price(G.year)) => { const h = hcOf(t); return h === 1 ? P.AP1 * k : h === 2 ? P.AP2 * k : Infinity; };
-function tradeMatchErr(t, inS, outS, nOut, payAfter, maxOut = outS) {   /* t가 inS를 받고 outS(nOut명, 그중 최고 연봉 maxOut)를 보낸 뒤 연봉 payAfter — 위반이면 사유, 아니면 null */
+function tradeMatchErr(t, inS, outS, nOut, payAfter, maxOut = outS, inAll = inS) {   /* t가 inS(매칭용 — 최저 연봉 예외 영입 제외)를 받고 outS(nOut명, 그중 최고 연봉 maxOut)를 보낸 뒤 연봉 payAfter — 위반이면 사유, 아니면 null. 하드캡은 최저 연봉 영입도 포함(inAll) */
   const k = price(G.year), e = 1e-6;
-  if (payAfter > hcLine(t, k) + e && inS > outS + e) return `${ABBR[t]}는 이번 시즌 ${hcOf(t) === 1 ? '1차' : '2차'} 에이프런 하드캡이 걸려 있어 거래 뒤 ${fmt(hcLine(t, k))}를 넘을 수 없습니다`;
+  if (payAfter > hcLine(t, k) + e && inAll > outS + e) return `${ABBR[t]}는 이번 시즌 ${hcOf(t) === 1 ? '1차' : '2차'} 에이프런 하드캡이 걸려 있어 거래 뒤 ${fmt(hcLine(t, k))}를 넘을 수 없습니다`;
   /* 합산 금지: 2차 초과 팀은 보내는 선수 한 명의 연봉으로 감당되지 않는 연봉을 받을 수 없다(두 명 이상을 묶어 맞추는 것 자체가 금지 — 받는 연봉이 보내는 합보다 적어도) */
   if (payAfter > P.AP2 * k + e && nOut >= 2 && inS > maxOut + e) return `${ABBR[t]}: 거래 뒤 2차 에이프런 초과 팀은 2명 이상 연봉을 묶어 받을 수 없습니다(합산 금지)`;
   if (payAfter <= P.CAP * k + e || inS <= outS + e) return null;
@@ -291,7 +306,7 @@ function marketOffer(p, t, bubble = 0) {
   let o = est, num = 0, den = 0;
   for (let k = 0; k < yrs; k++) { num += FV(o) * Math.pow(P.GROW, k) * Math.pow(.92, k); den += Math.pow(1.05, k) * Math.pow(.92, k); o += driftExp(p.age + k); }
   let sal = num / den * (1 + gauss(0, .07)) * price(t);
-  sal = clamp(sal, P.MINSAL * price(t), P.MAXSAL * price(t)); return { sal, yrs, est };
+  sal = clamp(sal, minHit(p, t, yrs), P.MAXSAL * price(t)); return { sal, yrs, est };
 }
 function rookieSal(pk, t) { return (pk <= 30 ? interp(P.ROOKIE, pk) : pk <= 45 ? 1.9 : 1.5) * price(t); }
 function tradeValue(p, t = G.year) {
@@ -395,6 +410,7 @@ function contractOptions(p, Y, t) {   // 실제 계약의 선수/팀 옵션 (opt
   if (t === G.user && o[1] === 'TO' && p.rookie && typeof rkOptAsk === 'function') { p.opt = p.opt.filter(x => x !== o); rkOptAsk(p, o, next); return; }   /* 우리 루키 스케일 팀 옵션: 직접 결정(rookie.js) */
   if (o[1] === 'PO') out = marketOffer(p, Y + 1).sal > next * 1.1;                 // 선수: 시장가가 옵션 연봉보다 확실히 높으면 옵트아웃
   else if (p.rookie && p.age <= 24) out = p.est < 64;                              // 루키 스케일 팀옵션: 거의 항상 행사
+  else if (typeof isMinSal === 'function' && next <= minPay(p, Y + 1) * 1.001 + 1e-6) { const o2 = G.teams[t].filter(q => q !== p).map(q => q.est).sort((a, b) => b - a); out = o2.length >= 13 && p.est < o2[12]; }   // 최저 연봉 팀 옵션: 다음 시즌 상위 13명 안에 들면 행사(최저 연봉은 대체 선수와 같은 값이라 가치·연봉 비교가 무의미)
   else out = value(p, Y + 1, p.est) < next * .85;                                  // 팀: 추정 가치가 연봉에 크게 못 미치면 거절
   p.opt = p.opt.filter(x => x !== o);
   if (out) { p.years = 1; p.sched = [p.sched[0]]; }
@@ -443,7 +459,8 @@ function offseasonRest() {
     mentorMap(R);
     for (const p of R.slice()) {
       if (p.stashedY === Y) p.stashedY = null; else grow(p, p.roleBoost || 0, minutesRb(p));   /* 올해 스태시에서 합류한 선수는 해외 성장으로 이미 반영 */
-      if (p.draftYear !== Y) { contractOptions(p, Y, +t); const sch = p.sched && Math.abs(p.sal - p.sched[0]) < 1e-6; p.years--;
+      if (p.draftYear !== Y) { contractOptions(p, Y, +t); const sch = p.sched && Math.abs(p.sal - p.sched[0]) < 1e-6; if (p.years >= 3 || (p.sal > 0 && !isMinSal(p, Y))) p.mxNo = true; p.years--;   /* 최저 연봉 예외 트레이드 자격: 3년 이상 계약·최저 초과 연도 표시 */
+        if (p.years <= 0) delete p.mxNo;
         if (p.ext && p.years <= 0) { p.sal = p.ext.sal; p.years = p.ext.years; p.ext = null; p.sched = null; }
         else if (sch && p.years > 0 && p.sched.length > 1) { p.sched.shift(); p.sal = p.sched[0]; }   // 실제 계약: 확정 연봉표 그대로 (명목 $)
         else { p.sched = null; if (p.years > 0 && !p.rookie) p.sal *= 1.05; } }
@@ -742,7 +759,7 @@ function hsTick(S, only) {   /* only: 플레이오프에서 그날 경기하는 
     const q = R.filter(p => !p.hship && S.inj[p.id] && S.inj[p.id].g >= 3).length; if (q < 4) continue;   /* 룰_CBA재정 §4: 4명째부터 1명, 결장자가 더 많으면 그만큼(q − 3명) */
     for (let k = H.length + tw, n = hs.length; k < 8 && n < q - 3; k++, n++) {
       const f = G.fa.filter(p => !p.buyout && !p.slHold && p.age < 37 && !S.inj[p.id] && !p.overseas).sort((a, b) => b.ovr - a.ovr)[0]; if (!f) break;
-      G.fa.splice(G.fa.indexOf(f), 1); Object.assign(f, { team: t, sal: P.MINSAL * price(G.year) * (po ? 1 / 174 : seasonFrac(S.day)), years: 1, sched: null, rookie: false, hship: { d: S.day }, pro: po ? null : { y: G.year, f: seasonFrac(S.day) } }); R.push(f);
+      G.fa.splice(G.fa.indexOf(f), 1); Object.assign(f, { team: t, sal: minHit(f, G.year, 1) * (po ? 1 / 174 : seasonFrac(S.day)), years: 1, sched: null, rookie: false, hship: { d: S.day }, pro: po ? null : { y: G.year, f: seasonFrac(S.day) } }); R.push(f);
       say(`${ABBR[t]} 하드십 예외 승인 — ${f.name}와(과) 임시 계약 (부상자 ${R.filter(p => S.inj[p.id]).length}명)`, t === G.user ? 'injury' : 'news'); } }
 }
 function playDay() {

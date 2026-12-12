@@ -58,7 +58,7 @@ const drpeList = () => G.user == null ? [] : G.teams[me()].filter(p => drpeInfo(
    (hoopsrumors QO 용어집 2026-05). 스타터 기준 보정(15·9·21순위 금액 연동)은 미구현 — 출전 시작 기록이 없음 */
 const QO_1R = pick => 1.4 + .2 * (Math.max(1, Math.min(30, pick)) - 1) / 29, QO_2R = 1.35, QO_ADD = .2;
 function rkExpTag(p) {   /* offseasonRest: 루키 스케일 계약 종료 선수에 QO 정보를 붙임 */
-  const r1 = p.pick && p.pick <= 30, prev = p.sal, k = price(G.year + 1); p.rkExp = { pick: p.pick || null, prev, qo: r1 ? Math.max(prev * QO_1R(p.pick), P.MINSAL * k) : Math.max(prev * QO_2R, (P.MINSAL + QO_ADD) * k), r1: !!r1, y: G.year };
+  const r1 = p.pick && p.pick <= 30, prev = p.sal, k = price(G.year + 1); p.rkExp = { pick: p.pick || null, prev, qo: r1 ? Math.max(prev * QO_1R(p.pick), minPay(p, G.year + 1)) : Math.max(prev * QO_2R, minPay(p, G.year + 1) + QO_ADD * k), r1: !!r1, y: G.year };
 }
 function rfaOpen(p, yr) { p.rfaY = yr; p.rfaT = p.team; }
 const rfaOn = () => ['off', 'pre'].includes(G.phase);

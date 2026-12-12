@@ -31,7 +31,7 @@ function deadWatch(t) {   // 데드캡 > 페이롤의 20%: 프런트 무능 낙�
 }
 
 // ── 보장·방출 계획 ──
-const guarNG = p => (p.ng2 && p.rookie && ['draft', 'off', 'pre'].includes(G.phase)) || ((G.phase === 'pre' || G.phase === 'off') && p.sal <= P.MINSAL * 1.25 * price(G.year) + 1e-9 && p.years <= 1 && !p.rookie);   /* 2라운드 비보장(stash.js ng2)은 개막 전까지 */
+const guarNG = p => (p.ng2 && p.rookie && ['draft', 'off', 'pre'].includes(G.phase)) || ((G.phase === 'pre' || G.phase === 'off') && isMinSal(p, G.year) && p.years <= 1 && !p.rookie);   /* 2라운드 비보장(stash.js ng2)은 개막 전까지 */
 function guarAmts(p) {   // 현재 시즌부터 잔여 보장 연봉표(명목 $M)
   let n = Math.max(1, Math.round(p.years || 1)); const base = G.phase === 'draft' && p.draftYear === G.year ? G.year + 1 : G.year, to = (p.sched && Math.abs(p.sal - p.sched[0]) < 1e-6 ? p.opt || [] : []).filter(o => o[1] === 'TO' && o[0] - base >= 1).map(o => o[0] - base); if (to.length) n = Math.min(n, Math.min(...to));   /* 아직 행사 전인 팀 옵션 연도는 보장 아님 */
   if (p.sched && p.sched.length && Math.abs(p.sal - p.sched[0]) < 1e-6) { const a = p.sched.slice(0, n); while (a.length < n) a.push(a[a.length - 1]); return a; }
@@ -48,7 +48,7 @@ function waivePlan(p, mode, pct) {   // mode: 'plain' | 'stretch' | 'buyout'(pct
 // 로스터에서 내보내는 공통 처리 (우리·AI 모두): 데드캡 기록, FA 풀로
 function cutPlayer(t, p, o = {}) {
   const R = G.teams[t], i = R.indexOf(p); if (i < 0) return null; const plan = o.plan || waivePlan(p, o.stretch ? 'stretch' : 'plain'), prev = p.sal;
-  R.splice(i, 1); p.team = null; p.sal = 0; p.years = 0; p.sched = null; G.fa.push(p); let e = null;
+  R.splice(i, 1); p.team = null; p.sal = 0; p.years = 0; p.sched = null; delete p.mxNo; G.fa.push(p); let e = null;
   if (!plan.ng && plan.total > 1e-9) e = addDead(t, p, plan.amts, plan.buyout ? 'buyout' : plan.stretch ? 'stretch' : (o.kind || 'waive'), plan.orig);
   if (o.buyout) p.buyout = { y: G.year, prev, from: t }; deadWatch(t); return { plan, entry: e };
 }
