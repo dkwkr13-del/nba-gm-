@@ -1,3 +1,4 @@
+import { TrainingTargets } from './PlayerDevelopment';
 import { useMemo, useState } from 'react';
 import {
   Activity,
@@ -97,7 +98,7 @@ export function DevelopmentTab() {
             <span style={{ fontSize: 13, color: 'var(--text-secondary)', marginLeft: 5 }}>회 돌파</span>
           </div>
           <div className="kpi-sub">
-            100% 달성 시 주능력치 +2 · 보조 +1 · OVR +1 영구 성장
+            훈련 완료 시 주능력치 최대 +2 · 보조 최대 +1
           </div>
         </div>
 
@@ -156,6 +157,7 @@ export function DevelopmentTab() {
                 const selectedPid = draftPlayerBySlot[slot.slotIndex] ?? slot.playerId ?? '';
                 const selectedFocus = draftFocusBySlot[slot.slotIndex] ?? slot.focus;
 
+                const preview = team.players.find(p => p.id === selectedPid);
                 return (
                   <div key={slot.slotIndex} className="dev-slot-card" style={{ borderLeftColor: focusMeta.color }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}>
@@ -209,13 +211,13 @@ export function DevelopmentTab() {
                             {focusMeta.label} ({focusMeta.desc.split('(')[1]?.replace(')', '') ?? ''})
                           </span>
                           <span className="font-mono" style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
-                            {slot.progress}%
+                            {Math.floor(slot.progress)}%
                           </span>
                         </div>
                         <div className="rating-bar-bg" style={{ height: 8 }}>
                           <div
                             className="rating-bar-fill"
-                            style={{ width: `${slot.progress}%`, background: focusMeta.color }}
+                            style={{ width: `${Math.floor(slot.progress)}%`, background: focusMeta.color }}
                           />
                         </div>
                         <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 4 }}>
@@ -281,6 +283,7 @@ export function DevelopmentTab() {
                         적용
                       </button>
                     </div>
+                    {preview && <TrainingTargets player={preview} focus={selectedFocus} />}
                   </div>
                 );
               })}

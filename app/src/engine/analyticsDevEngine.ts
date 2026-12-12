@@ -1,3 +1,4 @@
+import { detailFor, trainDetails } from './playerGrowth';
 import type {
   ActivityLog,
   DevelopmentState,
@@ -676,24 +677,25 @@ export function advanceDevelopmentProgress(params: {
     // Age growth speed multiplier: <=22 fast (1.35x), 23..26 normal (1.05x), 27..30 slow (0.75x), 31+ vet (0.45x)
     const ageMult = pl.age <= 22 ? 1.35 : pl.age <= 26 ? 1.05 : pl.age <= 30 ? 0.75 : 0.45;
     const gLeagueMult = pl.gLeagueAssigned ? 1.15 : 1.0;
-    const gain = Math.round(daysElapsed * 2.4 * ageMult * devCoachFactor * gLeagueMult);
-    slot.progress = clamp(slot.progress + Math.max(1, gain), 0, 100);
+    const workFactor = .88 + detailFor(pl).hidden.work * .24;
+    // Keep fractional progress so seven daily steps equal a weekly advance.
+    const dailyUnits = Math.round(240 * ageMult * devCoachFactor * gLeagueMult * workFactor);
+    slot.progress = (Math.round(slot.progress * 100) + daysElapsed * dailyUnits) / 100;
 
-    if (slot.progress >= 100) {
+    while (slot.progress >= 100) {
       const meta = TRAINING_FOCUS_META[slot.focus];
       const beforeOvr = pl.ovr;
+      const beforePrimary = pl.ratings[meta.primaryKey];
+      const beforeSecondary = pl.ratings[meta.secondaryKey];
+      trainDetails(pl, slot.focus, params.currentDate, meta.shortLabel);
       pl.ratings[meta.primaryKey] = clamp(pl.ratings[meta.primaryKey] + meta.primaryDelta, 50, 99);
       pl.ratings[meta.secondaryKey] = clamp(pl.ratings[meta.secondaryKey] + meta.secondaryDelta, 50, 99);
-      if (pl.ovr < 97) {
-        pl.ovr = clamp(pl.ovr + 1, 65, 98);
-      }
-
-      slot.progress = 0;
+      slot.progress = (Math.round(slot.progress * 100) - 10000) / 100;
       slot.completedCount += 1;
       nextDev.totalBreakthroughs += 1;
       breakthroughCount += 1;
 
-      const summary = `${meta.shortLabel} 집중 훈련 완료 (${meta.primaryKey.toUpperCase()} +${meta.primaryDelta}, ${meta.secondaryKey.toUpperCase()} +${meta.secondaryDelta}${pl.ovr > beforeOvr ? `, OVR ${beforeOvr}→${pl.ovr}` : ''})`;
+      const summary = `${meta.shortLabel} 집중 훈련 완료 (${meta.primaryKey.toUpperCase()} +${pl.ratings[meta.primaryKey] - beforePrimary}, ${meta.secondaryKey.toUpperCase()} +${pl.ratings[meta.secondaryKey] - beforeSecondary}${pl.ovr > beforeOvr ? `, OVR ${beforeOvr}→${pl.ovr}` : ''})`;
 
       nextDev.recentBreakthroughs = [
         {

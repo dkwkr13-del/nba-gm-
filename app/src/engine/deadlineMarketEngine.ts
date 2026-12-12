@@ -1,3 +1,4 @@
+import { detailFor } from './playerGrowth';
 import type {
   ActivityLog,
   BuyoutCandidate,
@@ -746,6 +747,8 @@ export function advanceDeadlineMarket(params: {
           note: `${entry.waivedByAbbr} 웨이버 통과`,
           ovr: entry.player.ovr,
           ratings: entry.player.ratings,
+          developmentProfile: detailFor(entry.player),
+          rookieMeta: entry.player.rookieMeta,
         };
         nextFreeAgents = [faEntry, ...nextFreeAgents];
       }

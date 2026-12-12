@@ -38,6 +38,7 @@ export interface ContractHistoryEntry {
 }
 
 export interface Player {
+  developmentProfile?: import('../engine/playerGrowth').DevelopmentProfile;
   id: string;
   name: string;
   pos: string;
@@ -97,6 +98,7 @@ export interface FaPriorityProfile {
 }
 
 export interface FreeAgent {
+  developmentProfile?: import('../engine/playerGrowth').DevelopmentProfile;
   id: string;
   name: string;
   pos: string;

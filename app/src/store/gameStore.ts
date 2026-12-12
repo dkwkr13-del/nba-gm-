@@ -1,3 +1,4 @@
+import { detailFor, preparePlayer } from '../engine/playerGrowth';
 import { create } from 'zustand';
 import rawLeagueData from '../data/leagueData.json';
 import {
@@ -1141,8 +1142,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   selectTeam: async (teamId: string) => {
-    const freshTeams = cloneInitialTeams().map((t) => ensureTeamLockerProfile(ensureTeamStaff(t)));
-    const freshFAs = cloneInitialFAs();
+    const career = String(Date.now());
+    const freshTeams = cloneInitialTeams().map(t => ensureTeamLockerProfile(ensureTeamStaff({
+      ...t, players: t.players.map(p => preparePlayer(p, career)),
+    })));
+    const freshFAs = cloneInitialFAs().map(f => ({ ...f, developmentProfile: detailFor(f, career) }));
     const schedBundle = generateSeasonScheduleBundle(freshTeams, Date.now() % 100000, 2026);
     const freshCup = createInitialNbaCupState(initialData.meta.season, schedBundle.cupGroups, 2026);
     const team = freshTeams.find((t) => t.id === teamId);
@@ -1548,6 +1552,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       isExpiring: true,
       ovr: fa.ovr,
       ratings: fa.ratings,
+      developmentProfile: detailFor(fa),
+      rookieMeta: fa.rookieMeta,
       injury: null,
     };
 
@@ -1640,6 +1646,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
         note: `${team.abbr}에서 웨이브됨`,
         ovr: player.ovr,
         ratings: player.ratings,
+        developmentProfile: detailFor(player),
+        rookieMeta: player.rookieMeta,
       };
       nextFreeAgents = [returnedFA, ...state.freeAgents];
     }
@@ -3863,7 +3871,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     const nextStartYear = state.seasonStartYear + 1;
     const nextSeasonLabel = `${nextStartYear}-${String(nextStartYear + 1).slice(2)}`;
-    const rolled = rolloverToNextSeason(state.teams, state.freeAgents, state.cba, nextStartYear);
+    const rolled = rolloverToNextSeason(state.teams, state.freeAgents, state.cba, nextStartYear, state.playerStats);
 
     const existingHofIds = new Set(state.hallOfFame.map((h) => h.playerId));
     const hofRes = inductRetiredToHallOfFame(
@@ -4519,7 +4527,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
     const nextStartYear = state.seasonStartYear + 1;
     const nextSeasonLabel = `${nextStartYear}-${String(nextStartYear + 1).slice(2)}`;
-    const rolled = rolloverToNextSeason(state.teams, state.freeAgents, state.cba, nextStartYear);
+    const rolled = rolloverToNextSeason(state.teams, state.freeAgents, state.cba, nextStartYear, state.playerStats);
     const filled = fillUnderstaffedAiRosters(rolled.teams, rolled.freeAgents, rolled.cba, state.userTeamId, nextStartYear);
 
     const existingHofIds = new Set(state.hallOfFame.map((h) => h.playerId));
@@ -4650,6 +4658,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
       const teams = snap.state.teams.map((t) => ({
         ...t,
+        players: t.players.map(p => preparePlayer(p)),
         wins: t.wins ?? 0,
         losses: t.losses ?? 0,
         homeWins: t.homeWins ?? 0,

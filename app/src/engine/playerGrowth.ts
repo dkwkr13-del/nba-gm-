@@ -1,0 +1,152 @@
+import type { FreeAgent, Player, PlayerRatings, PlayerSeasonStats, TrainingFocus } from '../types/game';
+import { profileFor } from './realProfiles';
+
+// NBA_GM/web/ratings.js RT_AT, RT_KO and RT_LH. Keep the source array order.
+export const keys = ['three', 'mid', 'ft', 'close', 'layup', 'dunk', 'sdunk', 'hook', 'postc', 'pass', 'handle', 'spdball', 'offball', 'perim', 'lat', 'diq', 'intd', 'blk', 'stl', 'spd', 'acc', 'vert', 'str', 'sta', 'hus', 'biq', 'siq', 'clutch', 'oreb', 'dreb'] as const;
+export const labels = { three: '3점슛', mid: '중거리', ft: '자유투', close: '근거리', layup: '레이업', dunk: '덩크', sdunk: '인유어페이스 덩크', hook: '훅슛', postc: '포스트 컨트롤', pass: '패스', handle: '볼 핸들링', spdball: '볼 운반 속도', offball: '오프볼 무브', perim: '외곽 수비', lat: '횡 이동', diq: '수비 IQ', intd: '골밑 수비', blk: '블록', stl: '스틸', spd: '스피드', acc: '가속', vert: '점프력', str: '힘', sta: '체력', hus: '허슬', biq: '농구 IQ', siq: '슈팅 IQ', clutch: '클러치', oreb: '공격 리바운드', dreb: '수비 리바운드' };
+const range = { three: [34, 90], mid: [39, 89], ft: [44, 93], close: [39, 87], layup: [43, 91], dunk: [29, 90], sdunk: [29, 87], hook: [29, 84], postc: [32, 86], pass: [42, 93], handle: [42, 91], spdball: [40, 90], offball: [44, 88], perim: [37, 90], lat: [39, 89], diq: [41, 91], intd: [31, 90], blk: [27, 91], stl: [35, 91], spd: [49, 91], acc: [49, 91], vert: [43, 91], str: [45, 91], sta: [60, 93], hus: [44, 89], biq: [45, 94], siq: [42, 91], clutch: [54, 86], oreb: [25, 89], dreb: [31, 93] };
+
+export type Skill = typeof keys[number];
+type Skills = Record<Skill, number>;
+type Athlete = Player | FreeAgent;
+export interface DevelopmentProfile {
+  origin: string;
+  skills: Skills;
+  baseline: Skills;
+  openingOvr: number;
+  hidden: { peak: number; work: number; patience: number; impact: number; seed: string };
+  drift: number;
+  history: { date: string; event: string; from: number; to: number; changes: [Skill, number][] }[];
+}
+
+export const groups: { name: string; keys: Skill[] }[] = [
+  { name: '슈팅', keys: ['three','mid','ft','close','siq'] },
+  { name: '골밑 공격', keys: ['layup','dunk','sdunk','hook','postc'] },
+  { name: '경기 조율', keys: ['pass','handle','spdball','offball','biq'] },
+  { name: '수비', keys: ['perim','lat','diq','intd','stl'] },
+  { name: '운동 능력', keys: ['spd','acc','vert','str','sta'] },
+  { name: '경합과 승부처', keys: ['oreb','dreb','blk','hus','clutch'] },
+];
+
+export const targets: Record<TrainingFocus, Skill[]> = {
+  shooting: ['three','mid','ft','siq'],
+  defense: ['perim','intd','diq','stl','blk','lat'],
+  playmaking: ['pass','handle','spdball','biq'],
+  athleticism: ['spd','acc','vert','str','sta','oreb','dreb','hus','dunk','sdunk'],
+  iq_offense: ['biq','offball','clutch','postc','layup','hook','close'],
+};
+
+const axes: Record<keyof PlayerRatings, Skill[]> = {
+  off: ['close','layup','dunk','sdunk','hook','postc','offball'],
+  sht: ['three','mid','ft','siq'],
+  def: ['perim','lat','diq','intd','blk','stl','dreb'],
+  ply: ['pass','handle','spdball'],
+  ath: ['spd','acc','vert','str','sta','oreb'],
+  iq: ['biq','clutch','hus'],
+};
+const limit = (v: number, min = 25, max = 99) => Math.min(max, Math.max(min, Math.round(v)));
+function roll(key: string) {
+  let n = 2166136261;
+  for (const c of key) n = Math.imul(n ^ c.charCodeAt(0), 16777619);
+  n ^= n >>> 16;
+  n = Math.imul(n, 0x7feb352d);
+  n ^= n >>> 15;
+  return (n >>> 0) / 4294967296;
+}
+function makeSkills(value: (k: Skill, i: number) => number) {
+  return Object.fromEntries(keys.map((k, i) => [k, limit(value(k,i))])) as Skills;
+}
+
+export function detailFor(p: Athlete, career = 'legacy'): DevelopmentProfile {
+  if (p.developmentProfile) return p.developmentProfile;
+  const seed = career + '/' + p.id;
+  const real = profileFor(p.id);
+  const skills = makeSkills((k,i) => {
+    const [lo,hi] = range[k];
+    if (real && Number.isFinite(real.at[i])) return 25 + (real.at[i] - lo) * 74 / (hi - lo);
+    const axis = (Object.keys(axes) as (keyof PlayerRatings)[]).find(a => axes[a].includes(k))!;
+    const big = /^(C|PF)/.test(p.pos);
+    const fit = ['blk','intd','str','oreb','dreb','sdunk','hook','postc'].includes(k) ? (big ? 6 : -17)
+      : ['handle','spdball','perim','three','lat'].includes(k) ? (big ? -12 : 4) : 0;
+    return p.ratings[axis] - 6 + fit + 18 * (roll(seed + k) - .5);
+  });
+  const headroom = Math.max(0, 27 - p.age) * (.55 + roll(seed+'upside') * 1.55);
+  return {
+    origin: p.id, skills, baseline: { ...skills }, openingOvr: p.ovr, drift: 0, history: [],
+    hidden: {
+      seed, peak: limit(p.rookieMeta?.trueCeiling ?? p.ovr + headroom, p.ovr),
+      work: roll(seed+'work'), patience: roll(seed+'patience'), impact: roll(seed+'impact') * 2 - 1,
+    },
+  };
+}
+
+export function preparePlayer(p: Player, career?: string): Player {
+  return p.developmentProfile ? p : { ...p, developmentProfile: detailFor(p, career) };
+}
+
+function record(d: DevelopmentProfile, skills: Skills, date: string, event: string, from: number, to: number) {
+  const changes: [Skill, number][] = keys.filter(k => skills[k] !== d.skills[k]).map(k => [k, skills[k] - d.skills[k]]);
+  changes.sort((a,b) => Math.abs(b[1]) - Math.abs(a[1]));
+  return { ...d, skills, history: [{ date, event, from, to, changes }, ...d.history].slice(0, 24) };
+}
+
+export function trainDetails(p: Player, focus: TrainingFocus, date: string, title: string) {
+  const d = detailFor(p);
+  const list = targets[focus];
+  const next = makeSkills(k => d.skills[k] + (list.includes(k) ? (list.indexOf(k) < 2 ? 2 : 1) : 0));
+  const to = Math.min(99, d.openingOvr + 8, p.ovr + Number(p.ovr < 97 && list.some(k => next[k] > d.skills[k])));
+  p.developmentProfile = record(d, next, date, title, p.ovr, Math.max(p.ovr, to));
+  p.ovr = Math.max(p.ovr, to);
+}
+
+// Adapt growFrac, minutesRb, declineShift and the correlated veteran drift in NBA_GM/web/engine.js.
+function driftAt(age: number) {
+  return age <= 28 ? 0 : age === 29 ? -.5 : age <= 31 ? -1.3 : age === 32 ? -2
+    : age === 33 ? -3 : age === 34 ? -3.3 : age === 35 ? -4 : -5.5;
+}
+export function seasonGrowth(p: Athlete, year: number, stats?: PlayerSeasonStats, coach = 0) {
+  const d = detailFor(p);
+  const { work, patience, seed, peak } = d.hidden;
+  const chance = (key: string) => roll(seed + '/' + year + '/' + key);
+  const noise = Math.sqrt(-2 * Math.log(Math.max(1e-8, chance('a')))) * Math.cos(2*Math.PI*chance('b'));
+  const a = p.age;
+  const played = stats?.gp ?? 0;
+  const mpg = played ? stats!.min / played : 0;
+  const injuries = 'salary' in p ? p.injuryHistory ?? [] : [];
+  const missed = injuries.filter(i => i.date >= (year - 1) + '-09-01')
+    .reduce((sum,i) => sum + i.gamesMissed, 0) + ('salary' in p ? p.injury?.baseGamesOut ?? p.injury?.gamesOut ?? 0 : 0);
+  const major = missed >= 30 || injuries.some(i => i.gamesMissed >= 30);
+  let step: number;
+  let drift = 0;
+  if (a <= 26) {
+    const gap = Math.max(0, (p.rookieMeta?.trueCeiling ?? peak) - p.ovr);
+    const fraction = Math.min(1, 1.8 / (27 - a));
+    step = gap * fraction + noise + (work - .5) + Math.min(.7, coach * .25);
+    if (missed > 41 && step > 0) step *= .5;
+    if (a <= 24 && stats && missed <= 8) {
+      const opportunity = mpg >= 30 ? .5 : mpg >= 24 ? .25 : mpg < 12 ? -.5 : 0;
+      step += Math.min(opportunity, Math.max(0, gap - step));
+    }
+  } else {
+    const age = a - (work >= .85 && patience >= .6 ? 2 : work < .15 ? -2 : 0);
+    const z = noise * .9 * (age <= 29 ? .8 : age <= 32 ? 1.1 : age <= 35 ? 1.5 : 2);
+    step = driftAt(age) * (major ? 1.5 : 1) + z - .4 * d.drift;
+    drift = .6 * d.drift + z;
+  }
+  if (chance('slump') < .07) { step -= 2; if (a > 26) drift -= 2; }
+  const ovr = limit(p.ovr + step, Math.min(p.ovr, 55), Math.min(99, d.openingOvr + 8));
+  const delta = ovr - p.ovr;
+  const skills = makeSkills(k => {
+    const physical = ['spd','acc','vert','sta','lat','dunk','sdunk','spdball'].includes(k);
+    const mental = ['biq','diq','siq','pass','ft','postc'].includes(k);
+    const weight = a >= 29 && delta < 0 ? (physical ? 1.65 : mental ? .28 : 1) : 1;
+    return d.skills[k] + delta * weight * (.65 + .85 * chance(k));
+  });
+  const ratings = { ...p.ratings };
+  for (const axis of Object.keys(axes) as (keyof PlayerRatings)[]) {
+    const list = axes[axis];
+    ratings[axis] = limit(ratings[axis] + list.reduce((s,k) => s + skills[k] - d.skills[k], 0) / list.length, 40);
+  }
+  const updated = record(d, skills, year + '-07-01', '시즌 결산', p.ovr, ovr);
+  return { ovr, ratings, developmentProfile: { ...updated, openingOvr: ovr, drift, baseline: { ...skills } } };
+}

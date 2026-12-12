@@ -1,3 +1,4 @@
+import { detailFor } from './playerGrowth';
 import type {
   ActivityLog,
   BirdRightsType,
@@ -730,6 +731,7 @@ export function finalizeFaSigningOnState(params: {
     isExpiring: offer.years === 1,
     ovr: fa.ovr,
     ratings: fa.ratings,
+    developmentProfile: detailFor(fa),
     injury: null,
     rookieMeta: fa.rookieMeta,
     fatigue: 0,

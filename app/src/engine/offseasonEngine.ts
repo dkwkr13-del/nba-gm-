@@ -1,3 +1,4 @@
+import { detailFor, preparePlayer, seasonGrowth } from './playerGrowth';
 import type {
   CBAConfig,
   DraftContractType,
@@ -432,7 +433,7 @@ export function prospectToPlayer(
     ? `${teamAbbr.toLowerCase()}-udfa-${draftYear}-${prospect.id.slice(-8)}`
     : `${teamAbbr.toLowerCase()}-rookie-${draftYear}-${pickNumber}`;
 
-  return {
+  return preparePlayer({
     id: idPrefix,
     name: prospect.name,
     pos: prospect.pos,
@@ -458,7 +459,7 @@ export function prospectToPlayer(
         annualSalary: salary,
       },
     ],
-  };
+  });
 }
 
 const FIRST_NAMES = [
@@ -527,7 +528,8 @@ export function rolloverToNextSeason(
   teams: Team[],
   freeAgents: FreeAgent[],
   cba: CBAConfig,
-  nextYearStart: number
+  nextYearStart: number,
+  stats: Record<string, import('../types/game').PlayerSeasonStats> = {}
 ): {
   teams: Team[];
   freeAgents: FreeAgent[];
@@ -555,8 +557,10 @@ export function rolloverToNextSeason(
   const nextFAs: FreeAgent[] = freeAgents
     .map((f) => {
       const nextAge = f.age + 1;
+      const growth = seasonGrowth(f, nextYearStart, stats[f.id]);
       return {
         ...f,
+        ...growth,
         age: nextAge,
         prevTeamId: undefined,
         prevSalary: undefined,
@@ -566,7 +570,7 @@ export function rolloverToNextSeason(
         birdRights: 'none' as const,
         capHold: 0,
         renounced: false,
-        priorities: buildFaPriorityProfile(f.id, f.ovr, nextAge, false),
+        priorities: buildFaPriorityProfile(f.id, growth.ovr, nextAge, false),
       };
     })
     .filter((f) => f.age < 40);
@@ -575,6 +579,11 @@ export function rolloverToNextSeason(
     const devBoost = t.staff ? Math.round(computeTeamStaffSynergy(t).devBonus * 0.6) : 0;
     const keptPlayers: Player[] = [];
     for (const p of t.players) {
+      // The draft precedes free agency. New picks have not played a season yet.
+      if (p.rookieMeta?.draftYear === nextYearStart) {
+        keptPlayers.push(preparePlayer(p));
+        continue;
+      }
       const nextAge = p.age + 1;
       if (nextAge >= 39 && (p.ovr < 82 || nextAge >= 42)) {
         retiredNames.push(`${p.name} (${t.abbr})`);
@@ -582,21 +591,9 @@ export function rolloverToNextSeason(
         continue;
       }
 
-      // §55-A Growth / Decline (drafted rookies naturally gravitate toward their hidden trueCeiling over 1~3 seasons)
-      let delta = 0;
-      if (p.rookieMeta && p.rookieMeta.yearsPro < 4 && p.ovr < p.rookieMeta.trueCeiling) {
-        const gap = p.rookieMeta.trueCeiling - p.ovr;
-        const baseStep = Math.max(1, Math.min(5, Math.round(gap * 0.34)));
-        delta = Math.max(0, baseStep + Math.floor(Math.random() * 3) - 1) + (devBoost > 0 ? 1 : 0);
-      } else if (nextAge <= 22) delta = Math.floor(Math.random() * 4) + 1 + devBoost; // +1..+4 (+dev)
-      else if (nextAge <= 25) delta = Math.floor(Math.random() * 3) + 1 + (devBoost >= 1 ? 1 : 0); // +1..+3 (+dev)
-      else if (nextAge <= 29) delta = Math.floor(Math.random() * 3) - 1; // -1..+1
-      else if (nextAge <= 31) delta = -Math.floor(Math.random() * 2) - 1; // -1..-2
-      else if (nextAge <= 34) delta = -Math.floor(Math.random() * 2) - 2; // -2..-3
-      else delta = -Math.floor(Math.random() * 3) - 2; // -2..-4
-
-      const nextOvr = Math.max(65, Math.min(98, p.ovr + delta));
-      const bump = (v: number) => Math.max(50, Math.min(99, v + delta));
+      const growth = seasonGrowth(p, nextYearStart, stats[p.id], devBoost);
+      const nextOvr = growth.ovr;
+      const delta = nextOvr - p.ovr;
       const nextRookieMeta = advanceRookieCeilingForNewSeason(p, nextOvr, delta);
 
       if (p.isExpiring && !p.isTwoWay) {
@@ -613,14 +610,8 @@ export function rolloverToNextSeason(
             ? `${t.abbr} 루키 스케일 만료 RFA (QO 부여)`
             : `${t.abbr} 계약 만료 UFA (${faMeta.birdRights === 'full_bird' ? '풀 버드권' : faMeta.birdRights === 'early_bird' ? '얼리 버드권' : '논-버드'})`,
           ovr: nextOvr,
-          ratings: {
-            off: bump(p.ratings.off),
-            def: bump(p.ratings.def),
-            sht: bump(p.ratings.sht),
-            ply: bump(p.ratings.ply),
-            ath: bump(p.ratings.ath),
-            iq: bump(p.ratings.iq),
-          },
+          ratings: growth.ratings,
+          developmentProfile: growth.developmentProfile,
           prevTeamId: t.id,
           prevSalary: p.salary,
           isRfa: faMeta.isRfa,
@@ -646,14 +637,8 @@ export function rolloverToNextSeason(
         lastPlayedDate: undefined,
         loadManagement: p.loadManagement === 'rest_next' ? 'normal' : p.loadManagement,
         rookieMeta: nextRookieMeta,
-        ratings: {
-          off: bump(p.ratings.off),
-          def: bump(p.ratings.def),
-          sht: bump(p.ratings.sht),
-          ply: bump(p.ratings.ply),
-          ath: bump(p.ratings.ath),
-          iq: bump(p.ratings.iq),
-        },
+        ratings: growth.ratings,
+        developmentProfile: growth.developmentProfile,
       });
     }
 
@@ -713,6 +698,7 @@ export function fillUnderstaffedAiRosters(
         isExpiring: true,
         ovr: fa.ovr,
         ratings: fa.ratings,
+        developmentProfile: detailFor(fa),
         injury: null,
         rookieMeta: fa.rookieMeta,
       });

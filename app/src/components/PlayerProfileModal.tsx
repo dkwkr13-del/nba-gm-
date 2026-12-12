@@ -1,3 +1,4 @@
+import { PlayerDevelopment } from './PlayerDevelopment';
 import { profileFor } from '../engine/scoutingProfiles';
 import { useEffect } from 'react';
 import { Activity, Award, Calendar, Crown, DollarSign, HeartPulse, History, Shield, TrendingUp, Trophy, X } from 'lucide-react';
@@ -323,7 +324,7 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
   if (combinedCareer?.allNbaSecond) trophyBadges.push({ label: `All-NBA 2nd ×${combinedCareer.allNbaSecond}`, tone: 'badge-muted' });
   if (combinedCareer?.allNbaThird) trophyBadges.push({ label: `All-NBA 3rd ×${combinedCareer.allNbaThird}`, tone: 'badge-muted' });
 
-  const scouting = activePlayer && profileFor(activePlayer.id);
+  const scouting = activePlayer && profileFor(activePlayer.developmentProfile?.origin ?? activePlayer.id);
   return (
     <div className="modal-backdrop modal-backdrop-top" onClick={onClose}>
       <div className="modal-card modal-card-wide" onClick={(e) => e.stopPropagation()}>
@@ -372,6 +373,7 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
         </div>
 
         <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {activePlayer && activeTeam && <PlayerDevelopment key={playerId} player={activePlayer} peers={activeTeam.players} stats={liveStat} />}
           {scouting && (
             <section className="panel panel-body">
               <h3 className="panel-title">스카우팅 · 실제 슛 성향</h3>

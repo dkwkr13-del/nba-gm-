@@ -409,6 +409,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
   }
 
   if (state.isPlayoff) maxSec += 1;
+  maxSec -= activeOff.reduce((s,p) => s + ((p.shotProfile?.pace ?? 65) - 65), 0) * .002;
   const elapsed = Math.min(state.clockSec, Math.max(2, Math.round(minSec + rand() * (maxSec - minSec))));
   state.clockSec = Math.max(0, state.clockSec - elapsed);
   const clockStr = formatGameClock(state.clockSec);
@@ -419,7 +420,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
   for (const p of offRoster) {
     if (p.onCourt) {
       p.secondsPlayed += elapsed;
-      p.stamina = Math.max(8, Number((p.stamina - (elapsed / 26) * drainMultOff).toFixed(1)));
+      p.stamina = Math.max(8, Number((p.stamina - (elapsed / (26 + ((p.shotProfile?.motor ?? 65) - 65) * .045)) * drainMultOff).toFixed(1)));
     } else {
       p.stamina = Math.min(100, Number((p.stamina + elapsed / 13).toFixed(1)));
     }
@@ -427,7 +428,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
   for (const p of defRoster) {
     if (p.onCourt) {
       p.secondsPlayed += elapsed;
-      p.stamina = Math.max(8, Number((p.stamina - (elapsed / 26) * drainMultDef).toFixed(1)));
+      p.stamina = Math.max(8, Number((p.stamina - (elapsed / (26 + ((p.shotProfile?.motor ?? 65) - 65) * .045)) * drainMultDef).toFixed(1)));
     } else {
       p.stamina = Math.min(100, Number((p.stamina + elapsed / 13).toFixed(1)));
     }
@@ -491,7 +492,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
 
     if (rand() < tovProb) {
       shooter.tov += 1;
-      const isSteal = rand() < 0.6;
+      const isSteal = rand() < 0.6 + ((primaryDef.shotProfile?.steal ?? 65) - 65) * .003;
       if (isSteal) {
         primaryDef.stl += 1;
         pushEvent(state, {
@@ -588,6 +589,10 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
             : zone === 'rim' ? profile.close : profile.mid;
         }
         makeProb += -.009 + offDefDelta + staminaEff + (offTeamId === state.homeTeamId ? 1 : -1) * (state.homeEdge ?? 0);
+        const defense = zone === 'rim' ? primaryDef.shotProfile?.paint : primaryDef.shotProfile?.perimeter;
+        makeProb += ((profile?.timing ?? 65) - (defense ?? 65)) * .00045;
+        makeProb += ((profile?.impact ?? 0) - (primaryDef.shotProfile?.impact ?? 0)) * .005;
+        if (isClutch) makeProb += ((profile?.clutch ?? 65) - 65) * .001;
         if (state.isPlayoff) makeProb -= isThree ? .011 : .022;
         if (offTeamId === state.homeTeamId) makeProb += 0.012;
         if (offTactics.offense === 'pace_space' && isThree) makeProb += 0.024;
@@ -608,7 +613,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
           rand
         );
         const blockProb = zone === 'rim' ? 0.062 : zone === 'mid' ? 0.02 : 0.005;
-        const blocked = rand() < blockProb;
+        const blocked = rand() < blockProb * ((blocker.shotProfile?.block ?? 65) / 65);
         const made = !blocked && rand() < makeProb;
 
         shooter.fga += 1;
@@ -642,7 +647,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
           if (teammates.length > 0 && rand() < astProb) {
             const passer = pickWeighted(
               teammates,
-              teammates.map((t) => Math.pow(Math.max(50, t.ratings.ply) / 60, 2.2)),
+              teammates.map((t) => Math.pow(Math.max(50, t.ratings.ply * .6 + (t.shotProfile?.pass ?? t.ratings.ply) * .4) / 60, 2.2)),
               rand
             );
             passer.ast += 1;
@@ -676,11 +681,13 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
           });
         } else {
           // Missed shot -> Offensive vs Defensive Rebound
-          const isOffReb = rand() < 0.23;
+          const rebEdge = activeOff.reduce((v,p) => v + (p.shotProfile?.oreb ?? 55), 0)
+            - activeDef.reduce((v,p) => v + (p.shotProfile?.dreb ?? 55), 0);
+          const isOffReb = rand() < 0.23 + rebEdge * .00035;
           const rebPool = isOffReb ? activeOff : activeDef;
           const rebounder = pickWeighted(
             rebPool,
-            rebPool.map((p) => (p.pos.includes('C') ? 3.2 : p.pos.includes('PF') ? 2.3 : p.pos.includes('SF') ? 1.4 : 0.9)),
+            rebPool.map(p => (p.shotProfile?.[isOffReb ? 'oreb' : 'dreb'] ?? 60) ** 2),
             rand
           );
           rebounder.reb += 1;
