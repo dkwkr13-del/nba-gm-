@@ -672,7 +672,7 @@ const PO_PTS_K = 107.9 / 115.6, PO_NOISE_K = .88;
 const OT_AGAIN = .13, OT_MAX = 3;
 /* 플레이오프 시리즈 컨디션(설계값): 시리즈마다 팀별 정규분포 N(0,1) × PO_FORM_SD 점을 그 시리즈 모든 경기 기대 점수 차에 더한다. 해시라 주 난수를 쓰지 않고, 같은 시리즈는 언제 치러도 같다.
    크기는 '정규시즌 최고 승률 팀 우승 비율' 실제 약 33%(룰_경기엔진 [ENG-PX] 출처)에 맞춘 값 */
-const PO_FORM_SD = 2;
+const PO_FORM_SD = 2.5;
 const poForm = (S, t) => { const u1 = Math.max(1e-9, hrand(hsalt(), 'poform', G.year, S.poRound, S.poSid, t, 1)), u2 = hrand(hsalt(), 'poform', G.year, S.poRound, S.poSid, t, 2); return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2); };
 function playGame(S, h, a, box = true) {   /* 포제션 엔진(pxGame)으로 치른다. 전술·케미·홈·스태프 보정은 팀 효율(점수 단위 → 슛 성공 로짓)로, 템포는 포제션 수로 */
   const tg = typeof tacGame === 'function' ? tacGame(S, h, a) : null;   // 전술(tactics.js): 적합도·숙련·상성·템포

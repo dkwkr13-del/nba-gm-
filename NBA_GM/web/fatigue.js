@@ -6,7 +6,7 @@
      경기 다음 날(1일 휴식) −10(룰 §16), 경기가 없는 날(시리즈를 일찍 끝내고 기다림, 2일 휴식) −25(룰).
    - 구간(룰 §16): 31~60 '피로 누적' OVR −2, 61~80 '무거움' −4, 81~100 '한계 근접' −7, 100 초과 '한계 — 휴식 권고' −10.
      룰의 능력치 −5/−10/−20%를 경기력(OVR 점수)으로 옮긴 설계 추정값. 부상 확률은 §54 공식대로 60 초과 ×1.5, 80 초과 ×2.0.
-   - 경기 중 부상: 출전 예정 분이 있는 선수마다 0.45% × (예정 분 ÷ 30) × 의료진·시설 보정 × 피로 보정(경기별 해시, 주 난수 미사용).
+   - 경기 중 부상: 출전 예정 분이 있는 선수마다 0.45% × PO_INJ_K × (예정 분 ÷ 30) × 의료진·시설 보정 × 피로 보정(경기별 해시, 주 난수 미사용).
      다친 선수는 그 경기의 25~75%만 뛰고(나머지는 동료가 나눠 맡는다), 전력도 그만큼 깎인다(대체 수준 OVR 72 가정). 결장 경기 수는 정규시즌과 같은 분포,
      플레이오프에서는 팀이 치른 경기 수로 센다. 정규시즌에서 다친 선수도 플레이오프 경기마다 하루씩 회복한다(이전에는 플레이오프 내내 멈춰 있었다).
    - 출전 시간 결정은 감독 권한(tactics.js 권한 표): 감독이 피로 구간을 보고 주전 분을 줄인다(36분·32분·휴식). 데이터 분석가·선수 조련가는 10만큼 일찍,
@@ -16,8 +16,15 @@ const FAT_WORD = ['정상', '피로 누적', '무거움', '한계 근접', '한�
 const fatBand = f => f > 100 ? 4 : f > 80 ? 3 : f > 60 ? 2 : f > 30 ? 1 : 0;
 const fatOf = (S, id) => (S && S.fat && S.fat[id]) || 0;
 const fatInjMul = f => f > 80 ? 2 : f > 60 ? 1.5 : 1;   // 룰 §54
-function fatInit(S) {   // playoffsAll: 정규시즌 부하를 시작값으로
-  S.fat = {}; S.poCap = {}; for (const t in G.teams) for (const p of G.teams[t]) { const ss = p.ss, mpg = ss && ss.g ? ss.min / ss.g : 0; const v = Math.max(mpg > 30 ? Math.min(20, Math.round((mpg - 30) * 2.5)) : 0, typeof rlPoSeed === 'function' ? rlPoSeed(p.id) : 0); if (v > 0) S.fat[p.id] = v; }
+/* 플레이오프 부상 보정(2026-12-12, 실제 수준 맞춤 — 룰_경기엔진 [ENG-PX] '플레이오프 부상'):
+   PO_INJ_K 경기 중 부상 확률 배수 — 플레이오프에선 가벼운 충돌·통증은 참고 뛴다(20분 이상 뛰는 플레이오프 선수 중 플레이오프 부상으로 1경기 이상 빠진 비율 9%, OJSM 2017).
+   PO_THRU 이 경기 수 이하로 끝날 부상은 결장 없이 참고 뛴다(그 경기 중 출전 감소는 그대로). PO_GAP 정규시즌 끝 → 플레이오프 시작 사이 쉬는 날(플레이-인 포함 약 4~6일)을 경기 수로 환산한 회복.
+   PO_PUSH 그 회복 뒤 남은 결장이 이 경기 수 이하인 선수는 플레이오프 1차전에 맞춰 복귀한다. PO_URG 그보다 긴 부상(시즌 아웃 제외)과 플레이오프 중 부상의 남은 결장 배수 — 플레이오프엔 복귀를 앞당긴다(설계 추정).
+   경기 없는 날(시리즈를 일찍 끝내고 기다림)도 부상 1경기씩 회복한다. */
+const PO_INJ_K = .45, PO_THRU = 1, PO_GAP = 3, PO_PUSH = 10, PO_URG = .7;
+function poInjHeal(S, ts, n) { for (const t of ts) for (const p of G.teams[t]) { const o = S.inj[p.id]; if (!o || o.g === 999) continue; o.g -= n; if (o.g <= 0) { delete S.inj[p.id]; if (t === G.user) say(`${p.name} 부상 복귀`, 'injury'); if (typeof stfReturn === 'function') stfReturn(S, p, o); } } }
+function fatInit(S) {   // playoffsAll: 정규시즌 부하를 시작값으로(+ 플레이오프 전 쉬는 날 부상 회복)
+  const TS0 = Object.keys(G.teams).map(Number); poInjHeal(S, TS0, PO_GAP); for (const t of TS0) for (const p of G.teams[t]) { const o = S.inj[p.id]; if (!o || o.g === 999) continue; if (o.g <= PO_PUSH) o.g = 0; else o.g = Math.max(1, Math.round(o.g * PO_URG)); } poInjHeal(S, TS0, 0); S.fat = {}; S.poCap = {}; for (const t in G.teams) for (const p of G.teams[t]) { const ss = p.ss, mpg = ss && ss.g ? ss.min / ss.g : 0; const v = Math.max(mpg > 30 ? Math.min(20, Math.round((mpg - 30) * 2.5)) : 0, typeof rlPoSeed === 'function' ? rlPoSeed(p.id) : 0); if (v > 0) S.fat[p.id] = v; }
 }
 function fatPen(S, p) {   // strength 단위(OVR 점수). 플레이오프에서만
   let v = FAT_PEN[fatBand(fatOf(S, p.id))]; const h = S.poHurt && S.poHurt[p.id]; if (h != null) v += (1 - h) * Math.max(0, p.ovr - 72); return v;
@@ -47,9 +54,9 @@ function poMinsAdj(S, t, act, mins) {   /* 박스: 경기 중 부상 선수는 �
   if (d <= 0) return mins; const os = m.reduce((a, v, i) => H[act[i].id] != null ? a : a + v, 0); return m.map((v, i) => H[act[i].id] != null || !os ? v : v + d * v / os);
 }
 function fatPre(S, s, sid, g) {   /* 경기 전: 탈락 위기·경기 중 부상(해시) */
-  S.poElim = {}; if (s.wb === 3) S.poElim[s.a] = 1; if (s.wa === 3) S.poElim[s.b] = 1; S.poHurt = {};
+  S.poElim = {}; if (s.wb === 3) S.poElim[s.a] = 1; if (s.wa === 3) S.poElim[s.b] = 1; S.poHurt = {}; S.poThru = {};
   for (const t of [s.a, s.b]) { const R = promoteTargets(activeOf(S, t).sort((x, y) => y.est - x.est), t, poGMPG(t)).slice(0, 10), Mm = poMins(S, t, R);
-    R.forEach((p, i) => { if (!Mm[i]) return; const pr = INJ_P * Mm[i] / 30 * (typeof stfInjMul === 'function' ? stfInjMul(S, p, t) : 1) * (typeof facInjRate === 'function' && G.user != null ? facInjRate(t) : 1) * fatInjMul(fatOf(S, p.id));
+    R.forEach((p, i) => { if (!Mm[i]) return; const pr = INJ_P * PO_INJ_K * Mm[i] / 30 * (typeof stfInjMul === 'function' ? stfInjMul(S, p, t) : 1) * (typeof facInjRate === 'function' && G.user != null ? facInjRate(t) : 1) * fatInjMul(fatOf(S, p.id));
       if (hrand(hsalt(), 'poinj', G.year, s.round, sid, g, p.id) < pr) S.poHurt[p.id] = .25 + .5 * hrand(hsalt(), 'poinjf', G.year, s.round, sid, g, p.id); }); }
 }
 function fatPost(S, s, sid, g, x, bx) {   /* 경기 뒤: 피로 누적·휴식 1일, 부상 확정, 결장 경기 차감, 합의된 출전 조정 기간 차감 */
@@ -63,12 +70,14 @@ function fatPost(S, s, sid, g, x, bx) {   /* 경기 뒤: 피로 누적·휴식 1
     let hi = 0; const ir = injRoll(() => hrand(k, 'u' + (hi++)), false); let n = ir.g;
     if (n !== 999 && typeof facInjLen === 'function' && G.user != null) n = Math.max(1, Math.round(n * facInjLen(t))); if (n !== 999 && typeof stfInjLen === 'function') n = Math.max(1, Math.round(n * stfInjLen(t)));
     let txt = ir.txt; const re = typeof stfReinj === 'function' ? stfReinj(S, p, n) : null; if (re) { n = re.g; txt = '재발 — ' + txt; }
+    if (n !== 999 && n > PO_THRU) n = Math.max(PO_THRU + 1, Math.round(n * PO_URG));
+    if (n !== 999 && n <= PO_THRU) { (S.poThru || (S.poThru = {}))[p.id] = 1; if (t === G.user) say(`[부상] ${p.name} — ${txt} (플레이오프 ${G.po.rounds[s.round]} ${g + 1}차전), 참고 뛰기로 함`, 'injury'); continue; }
     S.inj[p.id] = { g: n, txt, g0: n, po: 1, d: 82 + (s.round || 0) * 12 + g }; if (n === 999) S.inj[p.id].mt = ir.mt || 'oth'; if (typeof stfInjRec === 'function') stfInjRec(S, p, t, n, txt);
     const when = `플레이오프 ${G.po.rounds[s.round]} ${g + 1}차전 경기 중 부상`, len = n === 999 ? '시즌 아웃' : `약 ${n}경기 결장`;
     if (t === G.user) say(`[부상] ${p.name} — ${txt} (${when}, ${len})`, 'injury'); else if (p.ovr >= 80) say(`${p.name}(${ABBR[t]}) ${txt} — ${when}, ${len}`); }
   if (S.poCap) for (const id of Object.keys(S.poCap)) { const c = S.poCap[id]; if (c.sid === sid) { if (c.n != null) c.n--; if ((c.n != null && c.n <= 0) || !s.live) delete S.poCap[id]; } }
 }
-function fatIdle(S, rest) { S.fat = S.fat || {}; for (const t of rest) for (const p of G.teams[t]) { const v = fatOf(S, p.id) - 25; if (v > 0) S.fat[p.id] = v; else delete S.fat[p.id]; } }   // 경기 없는 날(2일 휴식)
+function fatIdle(S, rest) { S.fat = S.fat || {}; for (const t of rest) for (const p of G.teams[t]) { const v = fatOf(S, p.id) - 25; if (v > 0) S.fat[p.id] = v; else delete S.fat[p.id]; } poInjHeal(S, rest, 1); }   // 경기 없는 날(2일 휴식)
 /* 화면용(말만): 우리 로테이션 각 선수의 피로 구간·감독 계획·부상 */
 function poLoadRows(t) {
   const S = G.S; if (!S || !G.po) return []; const R = promoteTargets(G.teams[t].filter(p => !S.inj[p.id]).sort((x, y) => y.est - x.est), t, poGMPG(t)).slice(0, 10), Mm = poMins(S, t, R);
