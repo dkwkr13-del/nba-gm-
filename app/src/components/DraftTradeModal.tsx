@@ -133,7 +133,9 @@ export function DraftTradeModal({
     });
   }, [teams, userTeamId, offseason, proposal, cba, seasonStartYear]);
 
+  const [checkedProposal,review]=useState<DraftNightTradeProposal|null>(null);
   const aiEval = useMemo(() => {
+    if (checkedProposal!==proposal) return null;
     if (!offseason || !userTeamId || !partnerTeam) return null;
     return evaluateDraftNightTradeAI({
       teams,
@@ -142,14 +144,11 @@ export function DraftTradeModal({
       proposal,
       seasonStartYear,
     });
-  }, [teams, userTeamId, partnerTeam, offseason, proposal, seasonStartYear]);
+  }, [teams, userTeamId, partnerTeam, offseason, proposal, seasonStartYear, checkedProposal]);
 
   if (!offseason || !userTeam || !partnerTeam) return null;
 
   const canConfirm = validation.valid && Boolean(aiEval?.accepted);
-  const ratioPct = aiEval ? Math.round(aiEval.ratio * 100) : 0;
-  const thresholdPct = aiEval ? Math.round(aiEval.threshold * 100) : 97;
-
   const handleSubmit = async () => {
     const ok = await executeDraftNightTrade(proposal);
     if (ok) onClose();
@@ -226,7 +225,7 @@ export function DraftTradeModal({
                   <strong style={{ fontSize: 13.5 }}>내 구단 송출 ({userTeam.abbr})</strong>
                 </div>
                 <span className="badge badge-amber font-mono">
-                  총 가치 {aiEval?.partnerReceivesValue ?? 0}
+                  자산 {userGivePlayerIds.length + userGivePickNumbers.length + proposal.userGiveFuturePicks.length}건
                 </span>
               </div>
 
@@ -364,7 +363,7 @@ export function DraftTradeModal({
                   <strong style={{ fontSize: 13.5 }}>상대 구단 송출 ({partnerTeam.abbr})</strong>
                 </div>
                 <span className="badge badge-sky font-mono">
-                  총 가치 {aiEval?.partnerGivesValue ?? 0}
+                  자산 {partnerGivePlayerIds.length + partnerGivePickNumbers.length + proposal.partnerGiveFuturePicks.length}건
                 </span>
               </div>
 
@@ -499,23 +498,10 @@ export function DraftTradeModal({
                 <span className={`badge ${validation.valid ? 'badge-green' : 'badge-red'}`}>
                   {validation.valid ? '✅ CBA 규정 적합' : '❌ CBA 규정 위반'}
                 </span>
-                <span className={`badge ${aiEval?.accepted ? 'badge-green' : 'badge-amber'}`}>
-                  AI 가치 비율 {ratioPct}% (요구 기준 {thresholdPct}%)
-                </span>
               </div>
               <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                 상대 단장: {partnerTeam.gm.name} · 기조: {partnerTeam.gm.direction}
               </span>
-            </div>
-
-            <div className="rating-bar-bg" style={{ height: 7 }}>
-              <div
-                className="rating-bar-fill"
-                style={{
-                  width: `${Math.min(100, Math.round((ratioPct / Math.max(1, thresholdPct)) * 100))}%`,
-                  background: aiEval?.accepted ? '#4ade80' : ratioPct >= thresholdPct - 14 ? '#fdb927' : '#e8174b',
-                }}
-              />
             </div>
 
             {!validation.valid && (
@@ -548,7 +534,9 @@ export function DraftTradeModal({
               <button type="button" className="btn" onClick={onClose}>
                 취소
               </button>
-              <button
+              {!canConfirm ? <button className="btn btn-primary" id="btn-check-draft-trade"
+                disabled={!validation.valid || !!aiEval} onClick={()=>review(proposal)}>
+                {aiEval?'조건을 변경해 주세요':'상대 단장에게 제안'}</button> : <button
                 id="btn-confirm-draft-trade"
                 type="button"
                 className="btn btn-primary"
@@ -556,8 +544,8 @@ export function DraftTradeModal({
                 onClick={handleSubmit}
               >
                 <ArrowLeftRight size={14} />
-                드래프트 당일 트레이드 공식 확정!
-              </button>
+                드래프트 거래 확정
+              </button>}
             </div>
           </div>
         </div>

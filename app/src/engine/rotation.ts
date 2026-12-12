@@ -1,24 +1,57 @@
 import type { Player, Team } from '../types/game';
+import { roll } from './playerGrowth';
 import { getGLeagueAdaptationMultiplier } from './analyticsDevEngine';
 import { computeTeamStaffSynergy } from './frontOfficeEngine';
 import { shouldRestPlayerForGame } from './medicalEngine';
 import { computeChemistryMatchModifier } from './narrativeEngine';
 
-export function getAvailableRotation(team: Team, isB2B: boolean, isPlayoff: boolean): Player[] {
-  const nbaActive = team.players.filter((p) => !p.gLeagueAssigned);
-  const basePool = nbaActive.length >= 8 ? nbaActive : team.players;
+export const TWO_WAY_LIMIT = 50;
+export function getAvailableRotation(
+  team: Team,
+  isB2B: boolean,
+  isPlayoff: boolean,
+  date = '',
+  cup = false,
+  preseason = false
+): Player[] {
+  // 컵 토너먼트는 플레이오프 강도로 치르지만 출전 자격은 정규시즌 규칙이다.
+  const eligible = team.players.filter(
+    (p) => !p.isTwoWay || ((!isPlayoff || cup) && (preseason || (p.twoWayGames ?? 0) < TWO_WAY_LIMIT))
+  );
+  const nbaActive = eligible.filter((p) => !p.gLeagueAssigned);
+  const basePool = nbaActive.length >= 8 ? nbaActive : eligible;
   const available = basePool.filter((p) => !shouldRestPlayerForGame(p, isB2B, isPlayoff).resting);
   const healthyFallback = basePool.filter((p) => !p.injury || p.injury.gamesOut <= 0);
   const pool = available.length >= 8 ? available : healthyFallback.length >= 8 ? healthyFallback : basePool;
   const starterSet = new Set(team.starterIds ?? []);
-  return [...pool]
-    .sort((a, b) => {
-      const aStart = starterSet.has(a.id) ? 0 : 1;
-      const bStart = starterSet.has(b.id) ? 0 : 1;
-      if (aStart !== bStart) return aStart - bStart;
-      return Number(a.isTwoWay) - Number(b.isTwoWay) || b.ovr - a.ovr;
-    })
-    .slice(0, 10);
+  const ordered = [...pool].sort((a, b) => {
+    const aStart = starterSet.has(a.id) ? 0 : 1;
+    const bStart = starterSet.has(b.id) ? 0 : 1;
+    if (aStart !== bStart) return aStart - bStart;
+    return Number(a.isTwoWay) - Number(b.isTwoWay) || b.ovr - a.ovr;
+  });
+  const rotation = ordered.slice(0, 10);
+  if (!date || isPlayoff || rotation.length < 10 || starterSet.has(rotation[9].id)) return rotation;
+  // 상위 9명과 사용자가 정한 선발은 고정하고, 상황에 따라 마지막 벤치 한 자리만 시험한다.
+  const seed = team.id + '/' + date + '/development';
+  const games = (team.wins ?? 0) + (team.losses ?? 0);
+  const rebuild = games >= 10 && (team.wins ?? 0) / games < 0.43;
+  const frequency = preseason ? 0.85 : rebuild ? 0.42 : isB2B ? 0.33 : 0.18;
+  if (roll(seed) > frequency) return rotation;
+  const candidates = ordered
+    .slice(9)
+    .filter(
+      (p) =>
+        (p.isTwoWay || (p.rookieMeta?.yearsPro ?? 99) <= 1) &&
+        !p.gLeagueAssigned &&
+        !shouldRestPlayerForGame(p, isB2B, isPlayoff).resting &&
+        (p.fatigue ?? 0) < 76 &&
+        p.ovr >= rotation[9].ovr - (preseason ? 20 : rebuild ? 14 : 10)
+    );
+  const score = (p: Player) => p.ovr * 0.4 + (p.isTwoWay ? 0 : 1.3) + roll(seed + '/' + p.id) * 8;
+  const prospect = candidates.sort((a, b) => score(b) - score(a))[0];
+  if (prospect) rotation[9] = prospect;
+  return rotation;
 }
 
 export function computeTeamStrength(team: Team, rotation: Player[], isHome: boolean): { off: number; def: number; paceDelta: number } {

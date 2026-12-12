@@ -4,6 +4,7 @@ import type {
   LeagueTradeRecord,
   LeagueTradeTeamSummary,
   MultiTeamTradeProposal,
+  TradePickTransfer,
   Player,
   Team,
 } from '../types/game';
@@ -81,14 +82,14 @@ export function isDeadlinePanicWindow(currentDate: string, seasonStartYear: numb
   return days >= 0 && days <= 7;
 }
 
-function splitPickSegments(desc: string): string[] {
+export function splitPickSegments(desc: string): string[] {
   return desc
     .split(/\s*\|\s*\+\s*|\s+\+\s+/)
     .map((s) => s.trim())
     .filter(Boolean);
 }
 
-function isOwnedPickSegment(seg: string): boolean {
+export function isOwnedPickSegment(seg: string): boolean {
   const low = seg.toLowerCase();
   if (!low) return false;
   if (low.startsWith('to ') || low.startsWith('own to ')) return false;
@@ -102,24 +103,27 @@ export function countOwnedPicksInSlot(desc: string | undefined): number {
   return splitPickSegments(desc).filter(isOwnedPickSegment).length;
 }
 
-function removeOnePickFromSlot(desc: string | undefined, dstAbbr: string): string {
-  if (!desc) return `To ${dstAbbr} (traded)`;
-  const segs = splitPickSegments(desc);
-  // Find the last owned segment that is not frozen
-  let removeIdx = -1;
-  for (let i = segs.length - 1; i >= 0; i--) {
-    if (isOwnedPickSegment(segs[i]) && !segs[i].toLowerCase().includes('frozen')) {
-      removeIdx = i;
-      break;
-    }
+// 전달 이력을 팀별로 보존한다. 같은 거래에 포함된 송출을 전부 확정한 다음 수령분을 붙인다.
+// 예를 들어 A가 B와 같은 연도의 지명권을 교환해도 이번에 받은 지명권을 즉시 돌려주지 않는다.
+export function transferFuturePicks(teams:Team[],transfers:TradePickTransfer[]) {
+  if (!transfers.length) return;
+  const map=new Map(teams.map(t=>[t.id,t]));
+  let sequence=teams.reduce((n,t)=>Math.max(n,t.picks.outgoing?.at(-1)?.sequence ?? 0),0);
+  const incoming:{bucket:Record<string,string>; year:string; label:string}[]=[];
+  for (const pk of transfers) {
+    const from=map.get(pk.fromTeamId), to=map.get(pk.toTeamId);
+    if (!from || !to || from===to) continue;
+    const round=pk.round==='1R'?1:2;
+    const bucket=round===1?'firstRound':'secondRound';
+    const assets=splitPickSegments(from.picks[bucket][pk.year] ?? '');
+    const index=assets.findLastIndex(seg=>isOwnedPickSegment(seg) && (round===2 || !/frozen/i.test(seg)));
+    if (index<0) continue;
+    const [asset]=assets.splice(index,1);
+    (from.picks.outgoing ??= []).push({year:pk.year,round,to:to.id,sequence:++sequence,asset});
+    from.picks[bucket][pk.year]=assets.some(isOwnedPickSegment)?assets.join(' + '):'To '+to.abbr+' (traded)';
+    incoming.push({bucket:to.picks[bucket],year:pk.year,label:from.abbr+' '+pk.round});
   }
-  if (removeIdx < 0) return `To ${dstAbbr} (traded)`;
-  const remaining = segs.filter((_, idx) => idx !== removeIdx);
-  const ownedRemaining = remaining.filter(isOwnedPickSegment);
-  if (ownedRemaining.length === 0) {
-    return `To ${dstAbbr} (traded)`;
-  }
-  return remaining.join(' + ');
+  for (const {bucket,year,label} of incoming) bucket[year]=[bucket[year],label].filter(Boolean).join(' + ');
 }
 
 export function getTradablePicks(team: Team, seasonStartYear = 2026): TradePickItem[] {
@@ -657,17 +661,7 @@ export function applyMultiTeamTrade(
     }
   }
 
-  // Transfer draft picks
-  for (const pk of proposal.pickTransfers) {
-    const src = teamMap.get(pk.fromTeamId);
-    const dst = teamMap.get(pk.toTeamId);
-    if (!src || !dst) continue;
-    const srcBucket = pk.round === '1R' ? src.picks.firstRound : src.picks.secondRound;
-    const dstBucket = pk.round === '1R' ? dst.picks.firstRound : dst.picks.secondRound;
-    srcBucket[pk.year] = removeOnePickFromSlot(srcBucket[pk.year], dst.abbr);
-    const prevDst = dstBucket[pk.year];
-    dstBucket[pk.year] = prevDst ? `${prevDst} + ${src.abbr} ${pk.round}` : `${src.abbr} ${pk.round}`;
-  }
+  transferFuturePicks(nextTeams,proposal.pickTransfers);
 
   // Recompute teamOvr for involved teams
   const uniqueIds = [...new Set(proposal.teamIds)];

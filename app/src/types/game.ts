@@ -38,6 +38,7 @@ export interface ContractHistoryEntry {
 }
 
 export interface Player {
+  contractEndYear?: number; // 마지막 시즌이 끝나는 해
   developmentProfile?: import('../engine/playerGrowth').DevelopmentProfile;
   id: string;
   name: string;
@@ -47,6 +48,7 @@ export interface Player {
   contract: string;
   draft: string;
   isTwoWay: boolean;
+  twoWayGames?: number;
   isExpiring: boolean;
   ovr: number;
   ratings: PlayerRatings;
@@ -98,6 +100,8 @@ export interface FaPriorityProfile {
 }
 
 export interface FreeAgent {
+  injuryHistory?: PlayerInjuryHistoryEntry[];
+  contractHistory?: ContractHistoryEntry[];
   developmentProfile?: import('../engine/playerGrowth').DevelopmentProfile;
   id: string;
   name: string;
@@ -188,6 +192,7 @@ export interface FrontOfficeState {
 }
 
 export interface TeamPicks {
+  outgoing?: {year:string; round:1|2; to:string; sequence:number; asset:string}[];
   firstRound: Record<string, string>;
   secondRound: Record<string, string>;
 }
@@ -199,6 +204,7 @@ export interface TeamTactics {
 }
 
 export interface Team {
+  draftRights?: DraftRight[];
   id: string;
   name: string;
   abbr: string;
@@ -252,7 +258,18 @@ export interface CBAConfig {
   tradeCashLimit: number;
 }
 
+export interface DraftRight {
+  prospect: DraftProspect;
+  year: number;
+  pick: number;
+  playerDecision: boolean;
+  projection?: DraftProjection;
+  reports: { year: number; role: string; points: number; injured: boolean; dominant: boolean }[];
+}
 export interface DraftProspect {
+  developmentProfile?: import('../engine/playerGrowth').DevelopmentProfile;
+  reentry?: boolean;
+  classSeed?: string;
   id: string;
   rank: number;
   name: string;
@@ -296,7 +313,7 @@ export interface NarrativeEvent {
   choices: NarrativeChoice[];
 }
 
-export type DraftContractType = 'rookie_scale_1r' | 'second_round_std' | 'two_way';
+export type DraftContractType = 'rookie_scale_1r' | 'second_round_std' | 'two_way' | 'stash';
 
 export interface DraftPickSlot {
   pickNumber: number; // 1..60
@@ -307,6 +324,11 @@ export interface DraftPickSlot {
 }
 
 export interface DraftSelection {
+  arrival?: string;
+  reason?: string;
+  publicRank?: number;
+  boardRank?: number;
+  projection?: DraftProjection;
   pickNumber: number;
   round: 1 | 2;
   teamId: string;
@@ -408,6 +430,7 @@ export interface FreeAgencyState {
 }
 
 export interface OffseasonState {
+  lottery?: { id:string; firstWeight?:number; weight:number; start:number; finish:number }[];
   draftYear: number;
   stage: 'lottery' | 'draft' | 'udfa_tw' | 'free_agency' | 'ready_next_season';
   draftOrder: string[]; // 60 ownerTeamIds (1R #1..30 + 2R #31..60)
@@ -584,6 +607,7 @@ export interface LivePlayEvent {
 }
 
 export interface LivePlayerState {
+  developmentMinutes?: boolean;
   minuteLimit?: number;
   shotProfile?: ReturnType<typeof import('../engine/scoutingProfiles').shotProfile>;
   playerId: string;
@@ -1009,7 +1033,22 @@ export type ScoutRegion = 'domestic' | 'international';
 export type ScoutingConfidence = 'media' | 'scouted' | 'workout';
 export type SkillGrade = 'S' | 'A' | 'B' | 'C' | 'D';
 
+export interface DraftProjection {
+  current: [number, number];
+  ceiling: [number, number];
+  sources: number;
+  interview?: string;
+  followUp?: string;
+  workout?: boolean;
+}
+
 export interface RookieCeilingProfile {
+  entryYear?: number;
+  careerId?: string;
+  combineSummary?: string;
+  arrival?: string;
+  evaluation?: DraftProjection;
+  prospectId?: string;
   draftYear: number;
   draftPick: number;
   yearsPro: number; // 0 = rookie, 1 = 2nd year, 2+ = 3rd year+
@@ -1021,6 +1060,11 @@ export interface RookieCeilingProfile {
 }
 
 export interface ScoutStaffMember {
+  itinerary?: string[];
+  localVisits?: Record<string, number>;
+  repeatTrips?: number;
+  years?: number;
+  followUp?: boolean;
   id: string;
   name: string;
   roleTitle: string;
@@ -1040,9 +1084,64 @@ export interface CombineMeasurables {
   laneAgility: string;
   threeQuarterSprint: string;
   athleticVerdict: string;
+  benchPress?: string;
+}
+
+export type InterviewTopic = 'role' | 'pressure' | 'habits' | 'future';
+export type WorkoutFocus = 'shooting' | 'creation' | 'defense';
+export type MedicalFinding = 'clear' | 'monitor' | 'review' | 'unknown';
+export interface ScoutObservation {
+  scoutId: string;
+  name: string;
+  date: string;
+  games: number;
+  method: string;
+  current: number;
+  ceiling: number;
+  currentError: number;
+  ceilingError: number;
+  ratings: PlayerRatings;
 }
 
 export interface ProspectScoutReport {
+  setbacks?: { date: string; returnOn: string }[];
+  visits?: ScoutObservation[];
+  marketRank?: number;
+  history?: { date: string; rank: number }[];
+  games?: ProspectGame[];
+  cold?: boolean;
+  combine?: {
+    attendance: 'full' | 'limited' | 'absent' | 'outside';
+    medical: MedicalFinding;
+    makes?: number;
+    scrimmage?: string;
+    score?: number;
+    star?: boolean;
+    measurements?: CombineMeasurables;
+    skills?: { handle: 'A' | 'B' | 'C'; pickRoll: number; passing: number };
+    publicInterview?: 'S' | 'A' | 'B' | 'C';
+    parts?: {
+      body: number;
+      exercise: number;
+      drills: number;
+      scrim: number;
+      medical: number;
+      interview: number;
+    };
+    rank: number;
+  };
+  booking?: { focus: WorkoutFocus; topic?: InterviewTopic; invited: string; replyOn: string; trainOn?: string };
+  workout?: {
+    focus: WorkoutFocus;
+    topic?: InterviewTopic;
+    followUp?: { topic: InterviewTopic; answer: string };
+    observation: ScoutObservation;
+    drills: { label: string; score: number; attempts: number }[];
+    interview: string;
+    medical: MedicalFinding;
+    leaked: boolean;
+    caution?: string;
+  };
   prospectId: string;
   stage: ScoutingConfidence;
   region: ScoutRegion;
@@ -1060,7 +1159,7 @@ export interface ProspectScoutReport {
   riskNote?: string;
   riskTone?: 'steal' | 'bust' | 'accurate';
   workoutDate?: string;
-  workoutStatus?: 'none' | 'completed' | 'declined';
+  workoutStatus?: 'none' | 'invited' | 'scheduled' | 'completed' | 'declined';
   workoutDeclineReason?: string;
   workEthicGrade?: string;
   tacticalFitPct?: number;
@@ -1069,7 +1168,42 @@ export interface ProspectScoutReport {
   combineEarly?: CombineMeasurables;
 }
 
+export interface DraftArchive {
+  reviews?: { year: number; summary: string }[];
+  year: number;
+  rows: {
+    pick: number;
+    teamId: string;
+    name: string;
+    pos: string;
+    prospectId: string;
+    rank: number;
+    boardRank?: number;
+    reason?: string;
+    projection?: DraftProjection;
+    rookieOvr: number;
+    contract: DraftContractType;
+    arrival?: string;
+  }[];
+}
+
+export interface ProspectGame {
+  date: string;
+  points: number;
+  assists: number;
+  rebounds: number;
+  minutes: number;
+  teamPoints: number;
+  opponentPoints: number;
+}
+
 export interface ScoutingState {
+  gamesThrough?: string;
+  tripBudget?: number;
+  tripSpent?: number;
+  archive?: DraftArchive[];
+  aiWorkouts?: Record<string, string[]>;
+  roundDue?: string;
   draftYear: number;
   staff: ScoutStaffMember[];
   combineCompleted: boolean;
@@ -1336,6 +1470,8 @@ export interface PersistedGameSnapshot {
     leagueTrades?: LeagueTradeRecord[];
     userTradeBlockIds?: string[];
     scouting?: ScoutingState | null;
+    upcomingDraftClass?: DraftProspect[];
+    cba?: CBAConfig;
     currentAwards?: SeasonAwards | null;
     seasonHistory?: SeasonHistoryRecord[];
     careerStats?: Record<string, PlayerCareerStats>;

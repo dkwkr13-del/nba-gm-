@@ -749,6 +749,7 @@ export function advanceDeadlineMarket(params: {
           ratings: entry.player.ratings,
           developmentProfile: detailFor(entry.player),
           rookieMeta: entry.player.rookieMeta,
+          injuryHistory:entry.player.injuryHistory, contractHistory:entry.player.contractHistory,
         };
         nextFreeAgents = [faEntry, ...nextFreeAgents];
       }

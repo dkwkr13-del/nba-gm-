@@ -1,3 +1,11 @@
+import {advanceRights,bringOver,canJoin,settleRights,releaseExpiredRights} from '../engine/draftStash';
+import { applyRecruitInfo, runPicks, makeDraftSpace, type DraftAction } from '../engine/draftNight';
+import { orderByPublicRank, reviewClasses } from '../engine/draftSelection';
+import { nextScoutDate, planScoutingTrip, draftDay } from '../engine/scoutingEngine';
+import { restoreDraft } from '../engine/draftSave';
+import { openingClass } from '../engine/draftClass';
+import { answerInterview } from '../engine/draftIntel';
+import type { WorkoutFocus, InterviewTopic } from '../types/game';
 import { canSign, negotiate } from '../engine/negotiation';
 import { remember } from '../engine/gmRelations';
 import { detailFor, preparePlayer } from '../engine/playerGrowth';
@@ -107,11 +115,8 @@ import {
   maybeTriggerNarrativeEvent,
 } from '../engine/narrativeEngine';
 import {
-  chooseAiDraftProspect,
   fillUnderstaffedAiRosters,
   generateFutureDraftClass,
-  getRookieScaleSalary,
-  getSecondRoundSalary,
   prospectToPlayer,
   rolloverToNextSeason,
   runDraftLottery,
@@ -268,7 +273,7 @@ interface GameStore {
   toast: { message: string; tone: 'info' | 'success' | 'error' } | null;
 
   refreshSaveMetas: () => Promise<void>;
-  selectTeam: (teamId: string) => Promise<void>;
+  selectTeam: (teamId: string, generateFirstClass?: boolean) => Promise<void>;
   returnToTeamSelect: () => void;
   setActiveTab: (tab: ActiveTab) => void;
   setSelectedPlayerId: (id: string | null) => void;
@@ -294,8 +299,12 @@ interface GameStore {
 
   // Draft Scouting, Combine, Private Workouts & My Big Board
   assignScout: (scoutId: string, prospectId: string) => Promise<void>;
+  dispatchItinerary: (scoutId:string,ids:string[]) => Promise<void>;
   cancelScout: (scoutId: string) => Promise<void>;
-  inviteToPrivateWorkout: (prospectId: string) => Promise<void>;
+  inviteToPrivateWorkout: (prospectId: string, focus?:WorkoutFocus,topic?:InterviewTopic) => Promise<void>;
+  interviewFollowUp: (id:string,topic:InterviewTopic) => Promise<void>;
+  advanceScoutEvent: () => Promise<void>;
+  advanceDraft: (action:DraftAction) => Promise<void>;
   toggleBigBoardProspect: (prospectId: string) => Promise<void>;
   moveBigBoardProspect: (prospectId: string, direction: 'up' | 'down') => Promise<void>;
 
@@ -340,14 +349,15 @@ interface GameStore {
   draftProspectForUser: (
     prospectId: string,
     contractType?: DraftContractType,
-    waiveTwoWayPlayerId?: string
+    waivePlayerIds?: string|string[]
   ) => Promise<void>;
+  signDraftRight: (id:string, waiveIds:string[])=>Promise<void>;
   simToNextUserDraftPick: () => Promise<void>;
   simCurrentRound: () => Promise<void>;
   simRestOfDraft: () => Promise<void>;
   executeDraftNightTrade: (proposal: DraftNightTradeProposal) => Promise<boolean>;
   acceptDraftTradeDownOffer: (offerId: string) => Promise<void>;
-  signUndraftedTwoWay: (prospectId: string, waiveTwoWayPlayerId?: string) => Promise<void>;
+  signUndraftedTwoWay: (prospectId: string, waivePlayerIds?: string|string[]) => Promise<void>;
   finishUdfaAndReadyNextSeason: () => Promise<void>;
 
   // Phase 6A: July Offseason Free Agency, RFA 48h Matching, S&T & Cap Holds
@@ -441,6 +451,8 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       leagueTrades: state.leagueTrades.slice(0, 120),
       userTradeBlockIds: state.userTradeBlockIds,
       scouting: state.scouting,
+      upcomingDraftClass: state.upcomingDraftClass,
+      cba: state.cba,
       currentAwards: state.currentAwards,
       seasonHistory: state.seasonHistory,
       careerStats: state.careerStats,
@@ -637,6 +649,11 @@ function runSimulationUntil(
 
         accumulateBox(nextStats, res.homeBox, home.id);
         accumulateBox(nextStats, res.awayBox, away.id);
+        for (const team of [home, away]) {
+          for (const p of team.players) {
+            if (p.isTwoWay) p.twoWayGames = nextStats[p.id]?.gp ?? 0;
+          }
+        }
         applyPostGameFatigueAndMedical({
           team: home,
           boxScore: res.homeBox,
@@ -819,7 +836,8 @@ function runSimulationUntil(
     state.scouting,
     state.upcomingDraftClass,
     targetDate,
-    nextPlayoffs?.stage ?? null
+    nextPlayoffs?.stage ?? null,
+    { teams:finalTeams,userTeamId:state.userTeamId,playoffs:nextPlayoffs }
   );
   if (scoutAdvance.inboxMessages.length > 0) {
     newInbox.unshift(...scoutAdvance.inboxMessages);
@@ -964,133 +982,6 @@ function runSimulationUntil(
   };
 }
 
-function executeSingleDraftPick(
-  teams: Team[],
-  offseason: OffseasonState,
-  prospectId: string | null,
-  cba: CBAConfig,
-  options?: {
-    userTeamId?: string | null;
-    contractType?: DraftContractType;
-    waiveTwoWayPlayerId?: string;
-    seasonStartYear?: number;
-    refreshTradeOffers?: boolean;
-  }
-): { teams: Team[]; offseason: OffseasonState; log: string } {
-  const nextTeams = structuredClone(teams);
-  const pickIdx = offseason.currentPickIdx;
-  const slot = offseason.pickSlots[pickIdx];
-  const pickNumber = slot?.pickNumber ?? pickIdx + 1;
-  const round: 1 | 2 = slot?.round ?? (pickNumber <= 30 ? 1 : 2);
-  const teamId = slot?.ownerTeamId ?? offseason.draftOrder[pickIdx];
-  const originalTeamId = slot?.originalTeamId ?? teamId;
-  const teamIdx = nextTeams.findIndex((t) => t.id === teamId);
-  const team = nextTeams[teamIdx];
-
-  const chosen =
-    (prospectId ? offseason.availableProspects.find((p) => p.id === prospectId) : null) ??
-    chooseAiDraftProspect(team, offseason.availableProspects, pickNumber);
-
-  const std = team.players.filter((p) => !p.isTwoWay);
-  const tw = team.players.filter((p) => p.isTwoWay);
-
-  let effectiveContract: DraftContractType = 'rookie_scale_1r';
-  if (round === 2) {
-    if (options?.contractType) {
-      effectiveContract = options.contractType;
-    } else {
-      // AI teams pick Two-Way in late Round 2 (#43..#60) if standard roster is full or has TW room
-      effectiveContract = pickNumber >= 43 && (std.length >= 15 || tw.length < 3) ? 'two_way' : 'second_round_std';
-    }
-  }
-
-  const growthMult = cba.salaryCap / 164_961_000;
-  const sal =
-    effectiveContract === 'two_way'
-      ? cba.twoWaySalary
-      : round === 1
-        ? getRookieScaleSalary(pickNumber, growthMult)
-        : getSecondRoundSalary(pickNumber, cba);
-
-  const newPlayer = prospectToPlayer(chosen, team.abbr, pickNumber, offseason.draftYear, sal, effectiveContract);
-
-  if (effectiveContract === 'two_way') {
-    if (tw.length >= 3) {
-      const targetWaive =
-        (options?.waiveTwoWayPlayerId
-          ? tw.find((p) => p.id === options.waiveTwoWayPlayerId)
-          : null) ?? [...tw].sort((a, b) => a.ovr - b.ovr)[0];
-      if (targetWaive) {
-        team.players = team.players.filter((p) => p.id !== targetWaive.id);
-      }
-    }
-  } else if (std.length >= 15) {
-    const lowest = [...std].sort((a, b) => a.ovr - b.ovr)[0];
-    team.players = team.players.filter((p) => p.id !== lowest.id);
-    if (team.starterIds) {
-      team.starterIds = team.starterIds.filter((id) => id !== lowest.id);
-    }
-  }
-
-  team.players.push(newPlayer);
-  team.payroll = team.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
-  team.teamOvr = computeTeamOvr(team.players);
-
-  const nextAvail = offseason.availableProspects.filter((p) => p.id !== chosen.id);
-  const nextSel = [
-    ...offseason.selections,
-    {
-      pickNumber,
-      round,
-      teamId,
-      originalTeamId,
-      prospect: chosen,
-      salary: sal,
-      contractType: effectiveContract,
-    },
-  ];
-  const totalSlots = offseason.pickSlots.length || 60;
-  const nextIdx = pickIdx + 1;
-  const nextStage: OffseasonState['stage'] = nextIdx >= totalSlots ? 'udfa_tw' : 'draft';
-
-  const nextOff: OffseasonState = {
-    ...offseason,
-    currentPickIdx: nextIdx,
-    stage: nextStage,
-    availableProspects: nextAvail,
-    selections: nextSel,
-    activeTradeOffers: [],
-  };
-
-  if (
-    options?.refreshTradeOffers &&
-    nextStage === 'draft' &&
-    options.userTeamId &&
-    nextOff.pickSlots[nextIdx]?.ownerTeamId === options.userTeamId
-  ) {
-    nextOff.activeTradeOffers = generateAiTradeDownOffers({
-      teams: nextTeams,
-      userTeamId: options.userTeamId,
-      offseason: nextOff,
-      cba,
-      seasonStartYear: options.seasonStartYear ?? offseason.draftYear - 1,
-    });
-  }
-
-  const contractTag =
-    effectiveContract === 'two_way'
-      ? '투웨이 계약'
-      : round === 1
-        ? '1R 루키 스케일'
-        : '2R 표준 계약';
-
-  return {
-    teams: nextTeams,
-    offseason: nextOff,
-    log: `[${offseason.draftYear} 드래프트 ${round}R #${pickNumber}] ${team.abbr} — ${chosen.name} (${chosen.pos}, ${contractTag}) 지명`,
-  };
-}
-
 export const useGameStore = create<GameStore>((set, get) => ({
   season: initialData.meta.season,
   seasonStartYear: 2026,
@@ -1144,7 +1035,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
   },
 
-  selectTeam: async (teamId: string) => {
+  selectTeam: async (teamId: string, generateFirstClass = false) => {
     const career = String(Date.now());
     const freshTeams = cloneInitialTeams().map(t => ensureTeamLockerProfile(ensureTeamStaff({
       ...t, players: t.players.map(p => preparePlayer(p, career)),
@@ -1179,13 +1070,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
       initialData.meta.startDate,
       2026
     );
-    const freshDraftClass = structuredClone(initialData.draft2027);
+    const freshDraftClass = generateFirstClass
+      ? generateFutureDraftClass(2027, career)
+      : openingClass(initialData.draft2027, career);
     const initInbox = createInitialOnboardingInbox(team, initialData.cba, initialData.meta.startDate, initialData.meta.season);
     const initLog: ActivityLog = {
       id: `log-init-${Date.now()}`,
       date: initialData.meta.startDate,
       type: 'system',
-      message: `[${team.name}] 단장으로 부임했습니다. 구단주(${freshFrontOffice.ownerTitle}) 시즌 미션 4개, 미디어 데이 기자회견, 산하 G-리그(${freshDevelopment.affiliateName}) 및 집중 훈련 슬롯 3개가 준비되었습니다.`,
+      message: `[${team.name}] 단장으로 부임했습니다. 2027 드래프트는 ${generateFirstClass ? "자동 생성 140명" : "기본 명단 101명"}으로 시작합니다. 구단주(${freshFrontOffice.ownerTitle}) 시즌 미션 4개, 미디어 데이 기자회견, 산하 G-리그(${freshDevelopment.affiliateName}) 및 집중 훈련 슬롯 3개가 준비되었습니다.`,
     };
     set({
       season: initialData.meta.season,
@@ -1234,7 +1127,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   assignScout: async (scoutId, prospectId) => {
     const state = get();
-    if (!state.scouting) return;
+    if (!state.scouting || state.offseason) return;
     const prospect = state.upcomingDraftClass.find((p) => p.id === prospectId);
     if (!prospect) return;
 
@@ -1263,6 +1156,22 @@ export const useGameStore = create<GameStore>((set, get) => ({
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
+  dispatchItinerary: async (scoutId,ids) => {
+    const {scouting,upcomingDraftClass,offseason,currentDate}=get();
+    if (!scouting || offseason) return;
+    const list=ids.flatMap(id=>upcomingDraftClass.find(v=>v.id===id) ?? []);
+    if (ids.length!==list.length) return;
+    const plan=planScoutingTrip(scouting,scoutId,list,currentDate);
+    if (plan.error) {
+      set({toast:{message:plan.error,tone:'error'}});
+      return;
+    }
+    const message='스카우트 파견 · '+ids.length+'명 · '+plan.days+'일 · '+addDaysIso(currentDate,plan.days)+' 종료 예정';
+    set({scouting:plan.scouting,toast:{message,tone:'success'},logs:[{id:'trip-'+scoutId+'-'+Date.now(),
+      date:currentDate,type:'system' as const,message},...get().logs].slice(0,200)});
+    await get().saveToSlot(0,'자동 저장 (AUTO)');
+  },
+
   cancelScout: async (scoutId) => {
     const state = get();
     if (!state.scouting) return;
@@ -1276,7 +1185,43 @@ export const useGameStore = create<GameStore>((set, get) => ({
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
-  inviteToPrivateWorkout: async (prospectId) => {
+  advanceScoutEvent: async () => {
+    const state=get();
+    if (!state.scouting || state.offseason) return;
+    const due=nextScoutDate(state.scouting);
+    if (!due) return;
+    const currentDate=due>state.currentDate?due:state.currentDate;
+    if (!state.playoffs) {
+      await get().advanceDays(Math.ceil((Date.parse(currentDate)-Date.parse(state.currentDate))/86400000));
+      return;
+    }
+    const roundDue=state.scouting.roundDue ?? addDaysIso(state.currentDate,10);
+    if (state.playoffs.stage!=='complete' && currentDate>roundDue) {
+      set({activeTab:'standings',toast:{message:'다음 파견 보고 전에 플레이오프 라운드를 먼저 진행하세요.',tone:'info'}});
+      return;
+    }
+    const adv=advanceScoutingByDate(state.scouting,state.upcomingDraftClass,currentDate,state.playoffs.stage,state);
+    if (adv.scouting && state.playoffs.stage!=='complete') {
+      adv.scouting.roundDue=roundDue;
+    }
+    set({currentDate, scouting:adv.scouting, inbox:[...adv.inboxMessages,...state.inbox].slice(0,80),
+      logs:[...adv.logs,...state.logs].slice(0,200),
+      toast:{message:adv.inboxMessages[0]?.subject ?? '스카우팅 일정 완료',tone:'info'}});
+    await get().saveToSlot(0,'자동 저장 (AUTO)');
+  },
+
+  interviewFollowUp: async (id,topic) => {
+    const {scouting,upcomingDraftClass,offseason}=get();
+    const rep=scouting?.reports[id];
+    const w=rep?.workout;
+    const player=upcomingDraftClass.find(v=>v.id===id);
+    if (!scouting || !player || !rep || !w || w.topic===topic || w.followUp || offseason) return;
+    const followUp={topic,answer:answerInterview(player,topic)};
+    set({scouting:{...scouting,reports:{...scouting.reports,[id]:{...rep,workout:{...w,followUp}}}}});
+    await get().saveToSlot(0,'자동 저장 (AUTO)');
+  },
+
+  inviteToPrivateWorkout: async (prospectId,focus='shooting',topic='role') => {
     const state = get();
     if (!state.scouting || !state.userTeamId) return;
     const userTeam = state.teams.find((t) => t.id === state.userTeamId);
@@ -1286,8 +1231,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const res = inviteProspectToPrivateWorkout({
       scouting: state.scouting,
       prospect,
-      userTeam,
-      allTeams: state.teams,
+      focus,
+      topic,
+      postseason: Boolean(state.playoffs),
       currentDate: state.currentDate,
       offseason: state.offseason,
     });
@@ -1301,27 +1247,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
       id: `log-workout-${prospectId}-${Date.now()}`,
       date: state.currentDate,
       type: 'system',
-      message:
-        res.status === 'declined'
-          ? `[워크아웃 거절] ${prospect.name} 측이 비공개 워크아웃 초청을 사양했습니다.`
-          : `[비공개 워크아웃] ${prospect.name} 구단 훈련장 평가 완료`,
+      message: res.message,
     };
-
-    set({
-      scouting: res.scouting,
-      inbox: res.inboxMessage ? [res.inboxMessage, ...state.inbox].slice(0, 80) : state.inbox,
-      logs: [log, ...state.logs].slice(0, 200),
-      toast: {
-        message: res.message,
-        tone: res.status === 'completed' ? 'success' : 'info',
-      },
-    });
+    set({scouting:res.scouting,logs:[log,...state.logs].slice(0,200),toast:{message:res.message,tone:'info'}});
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
   toggleBigBoardProspect: async (prospectId) => {
     const state = get();
     if (!state.scouting) return;
+    if (!state.scouting.reports[prospectId]) return;
     const exists = state.scouting.bigBoardIds.includes(prospectId);
     const nextIds = exists
       ? state.scouting.bigBoardIds.filter((id) => id !== prospectId)
@@ -1544,7 +1479,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
 
     const newPlayer: Player = {
-      id: `${team.abbr.toLowerCase()}-${fa.id}`,
+      id: fa.rookieMeta?.careerId ?? `${team.abbr.toLowerCase()}-${fa.id}`,
       name: fa.name,
       pos: fa.pos,
       age: fa.age,
@@ -1557,6 +1492,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       ratings: fa.ratings,
       developmentProfile: detailFor(fa),
       rookieMeta: fa.rookieMeta,
+      injuryHistory:fa.injuryHistory,contractHistory:fa.contractHistory,
+      contractEndYear:fa.rookieMeta ? state.seasonStartYear+1 : undefined,
       injury: null,
     };
 
@@ -1651,6 +1588,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         ratings: player.ratings,
         developmentProfile: detailFor(player),
         rookieMeta: player.rookieMeta,
+        injuryHistory:player.injuryHistory,contractHistory:player.contractHistory,
       };
       nextFreeAgents = [returnedFA, ...state.freeAgents];
     }
@@ -2913,7 +2851,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   advanceDays: async (days) => {
     const state = get();
-    const targetDate = addDaysIso(state.currentDate, days);
+    if (state.playoffs || state.offseason || state.freeAgency) return;
+    const lastReg = [...state.schedule].reverse().find((g) => !g.isPreseason && g.countsForStandings !== false);
+    const requestedDate = addDaysIso(state.currentDate, days);
+    const targetDate =
+      lastReg && lastReg.date >= state.currentDate && lastReg.date < requestedDate
+        ? lastReg.date
+        : requestedDate;
+    const elapsed = Math.round((Date.parse(targetDate) - Date.parse(state.currentDate)) / 86400000);
     const sim = runSimulationUntil(state, targetDate);
 
     set({
@@ -2940,14 +2885,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
       toast: {
         message:
           sim.incomingOfferCount > 0
-            ? `${targetDate} (+${days}일 · 📩 AI 단장 트레이드 오퍼 ${sim.incomingOfferCount}건 도착! 소식함 확인)`
+            ? `${targetDate} (+${elapsed}일 · 📩 AI 단장 트레이드 오퍼 ${sim.incomingOfferCount}건 도착! 소식함 확인)`
             : sim.scoutingCompletedCount > 0
-              ? `${targetDate} (+${days}일 · 📋 스카우팅 리포트 ${sim.scoutingCompletedCount}건 도착! 소식함 확인)`
+              ? `${targetDate} (+${elapsed}일 · 📋 스카우팅 리포트 ${sim.scoutingCompletedCount}건 도착! 소식함 확인)`
               : sim.aiTradeCount > 0
-                ? `${targetDate} (+${days}일 · 🔥 리그 AI 트레이드 ${sim.aiTradeCount}건 발생! 소식함 확인)`
+                ? `${targetDate} (+${elapsed}일 · 🔥 리그 AI 트레이드 ${sim.aiTradeCount}건 발생! 소식함 확인)`
                 : sim.newInboxCount > 0
-                  ? `${targetDate} (+${days}일 · 새 소식 ${sim.newInboxCount}통 도착!)`
-                  : `${targetDate} (+${days}일 · 내 팀 ${sim.gamesSimulated}경기 진행)`,
+                  ? `${targetDate} (+${elapsed}일 · 새 소식 ${sim.newInboxCount}통 도착!)`
+                  : `${targetDate} (+${elapsed}일 · 내 팀 ${sim.gamesSimulated}경기 진행)`,
         tone:
           sim.incomingOfferCount > 0 || sim.scoutingCompletedCount > 0 || sim.aiTradeCount > 0
             ? 'success'
@@ -2959,6 +2904,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   simNextUserGame: async () => {
     const state = get();
+    if (state.playoffs || state.offseason || state.freeAgency) return;
     if (!state.userTeamId) return;
     const nextGame = state.schedule.find(
       (g) => !g.played && (g.homeTeamId === state.userTeamId || g.awayTeamId === state.userTeamId)
@@ -3265,11 +3211,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
           message: `[플레이오프 실시간 지휘] ${live.roundLabel ?? s.label}: ${result.awayTeamId} ${result.awayScore} - ${result.homeScore} ${result.homeTeamId} (시리즈 ${s.highSeedId} ${s.highWins}-${s.lowWins} ${s.lowSeedId})`,
         };
 
+        const adv=advanceScoutingByDate(state.scouting,state.upcomingDraftClass,live.date,nextPo.stage,state);
         set({
           currentDate: live.date,
           playoffs: nextPo,
+          scouting:adv.scouting,
+          inbox:[...adv.inboxMessages,...state.inbox].slice(0,80),
           recentResults: [result, ...state.recentResults].slice(0, 140),
-          logs: [poLog, ...state.logs].slice(0, 200),
+          logs: [poLog,...adv.logs, ...state.logs].slice(0, 200),
           liveMatch: null,
           activeBoxScore: result,
           toast: {
@@ -3293,6 +3242,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   simToRegularSeasonEnd: async () => {
     const state = get();
+    if (state.playoffs || state.offseason || state.freeAgency) return;
     const lastReg = [...state.schedule].reverse().find((g) => !g.isPreseason && g.countsForStandings !== false);
     const endDate = lastReg?.date ?? `${state.seasonStartYear + 1}-04-11`;
     const sim = runSimulationUntil(state, endDate);
@@ -3331,8 +3281,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   simPlayoffRound: async () => {
     const state = get();
-    if (!state.playoffs) return;
-    const nextDate = addDaysIso(state.currentDate, 10);
+    if (!state.playoffs || state.playoffs.stage==='complete') return;
+    const due=state.scouting?.roundDue ?? addDaysIso(state.currentDate,10);
+    const nextDate = due>state.currentDate?due:state.currentDate;
     const nextPo = advancePlayoffRound(state.playoffs, state.teams, nextDate);
 
     // Advance scouting & trigger May Chicago Draft Combine during playoffs
@@ -3340,8 +3291,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       state.scouting,
       state.upcomingDraftClass,
       nextDate,
-      nextPo.stage
+      nextPo.stage,
+      {...state,playoffs:nextPo}
     );
+    if (scoutAdv.scouting) scoutAdv.scouting.roundDue=undefined;
 
     const stageLabels: Record<PlayoffState['stage'], string> = {
       playin_1: '플레이인 1차전',
@@ -3495,7 +3448,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
   startDraftLottery: async () => {
     const state = get();
     const draftYear = state.seasonStartYear + 1;
-    const off = runDraftLottery(state.teams, draftYear, state.upcomingDraftClass);
+    if (state.offseason || state.playoffs?.stage !== 'complete' || !state.userTeamId || !state.scouting) return;
+    const date = state.currentDate > draftDay(state.scouting) ? state.currentDate : draftDay(state.scouting);
+    const adv = advanceScoutingByDate(state.scouting, state.upcomingDraftClass, date, 'complete', state, true);
+    const ordered = orderByPublicRank(state.upcomingDraftClass, adv.scouting!.reports);
+    const teams = advanceRights(state.teams, draftYear);
+    const off = runDraftLottery(teams, draftYear, ordered, state.playoffs);
 
     if (state.userTeamId && off.pickSlots[0]?.ownerTeamId === state.userTeamId) {
       off.activeTradeOffers = generateAiTradeDownOffers({
@@ -3514,13 +3472,18 @@ export const useGameStore = create<GameStore>((set, get) => ({
       .map((s) => `${s.round}R #${s.pickNumber}`);
     const log: ActivityLog = {
       id: `log-lotto-${Date.now()}`,
-      date: state.currentDate,
+      date,
       type: 'system',
       message: `[${draftYear} 로터리 결과] 전체 1순위: ${top1}${slot1.viaNote ? ` (${slot1.viaNote})` : ''}! 내 보유 픽: ${userPicks.join(', ') || '없음 (트레이드 업 가능)'}`,
     };
     set({
+      teams,
+      currentDate:date,
+      gamePhase:'드래프트',
       offseason: off,
-      logs: [log, ...state.logs].slice(0, 200),
+      scouting:adv.scouting,
+      inbox:[...adv.inboxMessages,...state.inbox].slice(0,80),
+      logs: [log,...adv.logs, ...state.logs].slice(0, 200),
       toast: {
         message: `${draftYear} 로터리 1순위: ${top1}! (총 60픽 · 내 보유 픽 ${userPicks.length}장)`,
         tone: 'success',
@@ -3529,167 +3492,88 @@ export const useGameStore = create<GameStore>((set, get) => ({
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
-  draftProspectForUser: async (prospectId, contractType, waiveTwoWayPlayerId) => {
-    const state = get();
-    if (!state.offseason || state.offseason.stage !== 'draft') return;
-    const res = executeSingleDraftPick(state.teams, state.offseason, prospectId, state.cba, {
-      userTeamId: state.userTeamId,
-      contractType,
-      waiveTwoWayPlayerId,
-      seasonStartYear: state.seasonStartYear,
-      refreshTradeOffers: true,
-    });
-    set({
-      teams: res.teams,
-      offseason: res.offseason,
-      logs: [{ id: `log-dp-${Date.now()}`, date: state.currentDate, type: 'signing' as const, message: res.log }, ...state.logs].slice(0, 200),
-      toast: { message: res.log, tone: 'success' },
-    });
-    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  signDraftRight: async(id,waiveIds)=>{
+    const state=get();
+    const off=state.offseason;
+    if(!off || state.freeAgency || !['draft','udfa_tw','ready_next_season'].includes(off.stage))return;
+    const teams=structuredClone(state.teams);
+    const mine=teams.find(t=>t.id===state.userTeamId);
+    const right=mine?.draftRights?.find(r=>r.prospect.id===id);
+    if(!mine || !right || !canJoin(right,off.draftYear))return;
+    const cuts=makeDraftSpace(mine,false,off.draftYear,state.cba,waiveIds);
+    if(!cuts)return;
+    const rookie=bringOver(mine,id,off.draftYear,state.cba);
+    if(!rookie)return;
+    const message=rookie.name+' · 해외 지명권 행사, '+rookie.contract+' 계약'+(cuts.length?' · '+cuts.map(v=>v.name).join(', ')+' 방출':'');
+    set({teams,freeAgents:[...cuts,...state.freeAgents],
+      userTradeBlockIds:state.userTradeBlockIds.filter(v=>mine.players.some(p=>p.id===v)),
+      logs:[{id:'join-'+rookie.id,type:'signing' as const,date:state.currentDate,message},...state.logs].slice(0,200),
+      toast:{message,tone:'success'}});
+    await get().saveToSlot(0,'자동 저장 (AUTO)');
   },
 
-  simToNextUserDraftPick: async () => {
-    const state = get();
-    if (!state.offseason || state.offseason.stage !== 'draft') return;
-    let teams = state.teams;
-    let off = state.offseason;
-    const newLogs: ActivityLog[] = [];
+  draftProspectForUser: async (prospectId,contractType,waiveId) =>
+    get().advanceDraft({prospectId,contractType,waiveId}),
+  simToNextUserDraftPick: async () => get().advanceDraft('untilUser'),
+  simCurrentRound: async () => get().advanceDraft('round'),
+  simRestOfDraft: async () => get().advanceDraft('remaining'),
 
-    while (
-      off.stage === 'draft' &&
-      (off.pickSlots[off.currentPickIdx]?.ownerTeamId ?? off.draftOrder[off.currentPickIdx]) !== state.userTeamId
-    ) {
-      const res = executeSingleDraftPick(teams, off, null, state.cba, {
-        userTeamId: state.userTeamId,
-        seasonStartYear: state.seasonStartYear,
-        refreshTradeOffers: false,
-      });
-      teams = res.teams;
-      off = res.offseason;
-      newLogs.unshift({
-        id: `log-dp-${off.currentPickIdx}-${Date.now()}`,
+  advanceDraft: async (action) => {
+    const state=get();
+    if (!state.offseason || !state.userTeamId) return;
+    const result=runPicks(state,state.offseason,action);
+    if (!result) {
+      set({toast:{message:'지명 순서, 남은 후보와 계약 슬롯을 확인하세요.',tone:'error'}});
+      return;
+    }
+    const { teams, offseason, released } = result;
+    const logs: ActivityLog[] = result.logs.map((message, i) => ({
+      id: 'dp-' + offseason.draftYear + '-' + (state.offseason!.currentPickIdx + i),
+      date: state.currentDate,
+      type: 'signing',
+      message,
+    }));
+    const mine = teams.find((t) => t.id === state.userTeamId)!;
+    const block = state.userTradeBlockIds.filter((id) => mine.players.some((p) => p.id === id));
+    const done = offseason.stage === 'udfa_tw';
+    const msg = done
+      ? '신인 드래프트 완료 · 미지명 선수에게 투웨이 계약을 제안할 수 있습니다.'
+      : result.logs.length === 1
+        ? result.logs[0]
+        : result.logs.length + '명 지명 완료 · 다음 순서 #' + (offseason.currentPickIdx + 1);
+    const incoming: InboxMessage[] = [];
+    if (done) {
+      const first = offseason.selections.filter((p) => p.round === 1);
+      const surprises = first.filter((p) => Math.abs((p.publicRank ?? p.prospect.rank) - p.pickNumber) >= 3);
+      incoming.push({
+        id: 'draft-review-' + offseason.draftYear,
+        category: 'scouting',
         date: state.currentDate,
-        type: 'system',
-        message: res.log,
+        senderName: '수석 스카우트',
+        senderRole: '스카우팅팀',
+        subject: offseason.draftYear + ' 드래프트 결산',
+        body:
+          '공개 순위와 실제 지명이 세 자리 이상 차이 난 1라운드 선수는 ' +
+          surprises.length +
+          '명입니다.\n' +
+          offseason.selections
+            .filter((p) => p.teamId === mine.id)
+            .map((p) => '#' + p.pickNumber + ' ' + p.prospect.name + ' · ' + p.reason)
+            .join('\n'),
+        read: false,
+        requiresAction: false,
+        quickLinkTab: 'draft',
+        quickLinkLabel: '지명 결과 보기',
       });
     }
-
-    if (off.stage === 'draft' && state.userTeamId && off.pickSlots[off.currentPickIdx]?.ownerTeamId === state.userTeamId) {
-      off = {
-        ...off,
-        activeTradeOffers: generateAiTradeDownOffers({
-          teams,
-          userTeamId: state.userTeamId,
-          offseason: off,
-          cba: state.cba,
-          seasonStartYear: state.seasonStartYear,
-        }),
-      };
-    }
-
-    const curSlot = off.pickSlots[off.currentPickIdx];
-    const offerNote =
-      off.activeTradeOffers.length > 0 ? ` · 📩 AI 트레이드 다운 오퍼 ${off.activeTradeOffers.length}건 도착!` : '';
-
     set({
       teams,
-      offseason: off,
-      logs: [...newLogs, ...state.logs].slice(0, 200),
-      toast: {
-        message:
-          off.stage === 'draft' && curSlot
-            ? `내 팀 지명 차례입니다! (${curSlot.round}R #${curSlot.pickNumber})${offerNote}`
-            : `${off.draftYear} NBA 1·2라운드 60픽 완료! 언드래프트 투웨이 영입 단계가 열렸습니다.`,
-        tone: 'info',
-      },
-    });
-    await get().saveToSlot(0, '자동 저장 (AUTO)');
-  },
-
-  simCurrentRound: async () => {
-    const state = get();
-    if (!state.offseason || state.offseason.stage !== 'draft') return;
-    let teams = state.teams;
-    let off = state.offseason;
-    const startRound = off.pickSlots[off.currentPickIdx]?.round ?? 1;
-    const targetEndIdx = startRound === 1 ? 30 : off.pickSlots.length || 60;
-    const newLogs: ActivityLog[] = [];
-
-    while (off.stage === 'draft' && off.currentPickIdx < targetEndIdx) {
-      const res = executeSingleDraftPick(teams, off, null, state.cba, {
-        userTeamId: state.userTeamId,
-        seasonStartYear: state.seasonStartYear,
-        refreshTradeOffers: false,
-      });
-      teams = res.teams;
-      off = res.offseason;
-      newLogs.unshift({
-        id: `log-dp-r${startRound}-${off.currentPickIdx}-${Date.now()}`,
-        date: state.currentDate,
-        type: 'system',
-        message: res.log,
-      });
-    }
-
-    if (off.stage === 'draft' && state.userTeamId && off.pickSlots[off.currentPickIdx]?.ownerTeamId === state.userTeamId) {
-      off = {
-        ...off,
-        activeTradeOffers: generateAiTradeDownOffers({
-          teams,
-          userTeamId: state.userTeamId,
-          offseason: off,
-          cba: state.cba,
-          seasonStartYear: state.seasonStartYear,
-        }),
-      };
-    }
-
-    set({
-      teams,
-      offseason: off,
-      logs: [...newLogs, ...state.logs].slice(0, 200),
-      toast: {
-        message:
-          startRound === 1
-            ? `${off.draftYear} 1라운드(30픽) 완료! 이제 2라운드(31~60픽)가 시작됩니다.`
-            : `${off.draftYear} 2라운드(60픽) 완료! 언드래프트 투웨이 영입 단계가 열렸습니다.`,
-        tone: 'success',
-      },
-    });
-    await get().saveToSlot(0, '자동 저장 (AUTO)');
-  },
-
-  simRestOfDraft: async () => {
-    const state = get();
-    if (!state.offseason || state.offseason.stage !== 'draft') return;
-    let teams = state.teams;
-    let off = state.offseason;
-    const newLogs: ActivityLog[] = [];
-
-    while (off.stage === 'draft') {
-      const res = executeSingleDraftPick(teams, off, null, state.cba, {
-        userTeamId: state.userTeamId,
-        seasonStartYear: state.seasonStartYear,
-        refreshTradeOffers: false,
-      });
-      teams = res.teams;
-      off = res.offseason;
-      newLogs.unshift({
-        id: `log-dp-${off.currentPickIdx}-${Date.now()}`,
-        date: state.currentDate,
-        type: 'system',
-        message: res.log,
-      });
-    }
-
-    set({
-      teams,
-      offseason: off,
-      logs: [...newLogs, ...state.logs].slice(0, 200),
-      toast: {
-        message: `${off.draftYear} NBA 1·2라운드 드래프트(60픽) 완료! 언드래프트(UDFA) 투웨이 영입 후 다음 시즌으로 넘어가세요.`,
-        tone: 'success',
-      },
+      offseason,
+      userTradeBlockIds: block,
+      freeAgents: [...released, ...state.freeAgents],
+      inbox: [...incoming, ...state.inbox].slice(0, 80),
+      logs: [...logs.reverse(), ...state.logs].slice(0, 200),
+      toast: { message: msg, tone: 'success' },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
@@ -3816,10 +3700,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
-  signUndraftedTwoWay: async (prospectId, waiveTwoWayPlayerId) => {
+  signUndraftedTwoWay: async (prospectId, waivePlayerIds) => {
     const state = get();
     if (!state.userTeamId || !state.offseason) return;
-    if (state.offseason.stage !== 'udfa_tw' && state.offseason.stage !== 'ready_next_season') return;
+    if (state.offseason.stage !== 'udfa_tw') return;
 
     const prospect = state.offseason.availableProspects.find((p) => p.id === prospectId);
     if (!prospect) return;
@@ -3828,18 +3712,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const team = nextTeams.find((t) => t.id === state.userTeamId);
     if (!team) return;
 
-    const tw = team.players.filter((p) => p.isTwoWay);
-    if (tw.length >= 3) {
-      if (!waiveTwoWayPlayerId || !tw.some((p) => p.id === waiveTwoWayPlayerId)) {
-        set({
-          toast: {
-            message: '투웨이 슬롯(3/3)이 가득 찼습니다. 교체 방출할 기존 투웨이 선수를 선택해 주세요.',
-            tone: 'error',
-          },
-        });
-        return;
-      }
-      team.players = team.players.filter((p) => p.id !== waiveTwoWayPlayerId);
+    const returned = makeDraftSpace(team, true, state.offseason.draftYear, state.cba, waivePlayerIds ?? []);
+    if (!returned) {
+      set({ toast: { message: '투웨이 정원에 맞게 교체할 선수를 선택하세요.', tone: 'error' } });
+      return;
     }
 
     const rookie = prospectToPlayer(
@@ -3850,6 +3726,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       state.cba.twoWaySalary,
       'two_way'
     );
+    if (state.scouting) applyRecruitInfo(rookie,prospect,state.scouting,state.currentDate);
     team.players.push(rookie);
     team.teamOvr = computeTeamOvr(team.players);
 
@@ -3868,6 +3745,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     set({
       teams: nextTeams,
+      freeAgents:[...returned,...state.freeAgents],
+      userTradeBlockIds:state.userTradeBlockIds.filter(id=>team.players.some(p=>p.id===id)),
       offseason: nextOff,
       logs: [log, ...state.logs].slice(0, 200),
       toast: { message: `${prospect.name} 선수를 투웨이 계약으로 영입했습니다!`, tone: 'success' },
@@ -3877,7 +3756,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   finishUdfaAndReadyNextSeason: async () => {
     const state = get();
-    if (!state.offseason) return;
+    if (state.offseason?.stage!=='udfa_tw') return;
     set({
       offseason: { ...state.offseason, stage: 'ready_next_season' },
       toast: { message: '언드래프트 신인 영입을 마감했습니다. 이제 7월 1일 FA 시장을 개막하세요!', tone: 'info' },
@@ -3892,9 +3771,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return;
     }
 
+    if (!state.offseason || !['udfa_tw','ready_next_season'].includes(state.offseason.stage)) return;
     const nextStartYear = state.seasonStartYear + 1;
     const nextSeasonLabel = `${nextStartYear}-${String(nextStartYear + 1).slice(2)}`;
-    const rolled = rolloverToNextSeason(state.teams, state.freeAgents, state.cba, nextStartYear, state.playerStats);
+    const ready=settleRights(state.teams,nextStartYear,state.cba,state.userTeamId);
+    const rolled = rolloverToNextSeason(ready, state.freeAgents, state.cba, nextStartYear, state.playerStats);
 
     const existingHofIds = new Set(state.hallOfFame.map((h) => h.playerId));
     const hofRes = inductRetiredToHallOfFame(
@@ -4473,12 +4354,28 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     const schedBundle = generateSeasonScheduleBundle(filled.teams, nextStartYear * 100 + 7, nextStartYear);
     const nextCup = createInitialNbaCupState(nextSeasonLabel, schedBundle.cupGroups, nextStartYear);
-    const nextDraftClass = generateFutureDraftClass(nextStartYear + 1);
+    const generated=generateFutureDraftClass(nextStartYear+1,state.upcomingDraftClass[0]?.classSeed ?? 'legacy');
+    const {teams:afterRights,prospects:nextDraftClass,expired}=releaseExpiredRights(filled.teams,generated,nextStartYear,state.userTeamId);
+    filled.teams=afterRights;
     const startDate = `${nextStartYear}-10-01`;
     const nextUserTeam = filled.teams.find((t) => t.id === state.userTeamId);
     const newSeasonInbox = nextUserTeam
       ? createInitialOnboardingInbox(nextUserTeam, state.cba, startDate, nextSeasonLabel)
       : [];
+    if (expired.length)
+      newSeasonInbox.unshift({
+        id: 'rights-expired-' + nextStartYear,
+        category: 'scouting',
+        date: startDate,
+        senderName: '스카우팅팀',
+        senderRole: '해외 담당',
+        subject: '해외 지명권 만료 · 재진입',
+        body: expired.join(', ') + ' 선수의 권리가 만료되어 다음 드래프트에 다시 참가합니다.',
+        read: false,
+        requiresAction: false,
+        quickLinkTab: 'draft',
+        quickLinkLabel: '선수 보드',
+      });
 
     const log: ActivityLog = {
       id: `log-camp-${Date.now()}`,
@@ -4526,7 +4423,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       activeEvent: null,
       userTradeBlockIds: [],
       counterOfferDraft: null,
-      scouting: createInitialScoutingState(nextDraftClass, nextStartYear + 1),
+      scouting: reviewClasses(createInitialScoutingState(nextDraftClass, nextStartYear + 1, state.scouting, state.offseason),
+        nextStartYear,state.teams,state.careerStats,state.userTeamId),
       currentAwards: null,
       frontOffice: nextFrontOfficeCamp,
       lockerRoom: nextLockerRoomCamp,
@@ -4548,10 +4446,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       await get().finishFreeAgencyAndStartSeason();
       return;
     }
+    if (!state.offseason || !['udfa_tw','ready_next_season'].includes(state.offseason.stage)) return;
     const nextStartYear = state.seasonStartYear + 1;
     const nextSeasonLabel = `${nextStartYear}-${String(nextStartYear + 1).slice(2)}`;
-    const rolled = rolloverToNextSeason(state.teams, state.freeAgents, state.cba, nextStartYear, state.playerStats);
-    const filled = fillUnderstaffedAiRosters(rolled.teams, rolled.freeAgents, rolled.cba, state.userTeamId, nextStartYear);
+    const ready=settleRights(state.teams,nextStartYear,state.cba,state.userTeamId);
+    const rolled = rolloverToNextSeason(ready, state.freeAgents, state.cba, nextStartYear, state.playerStats);
+    const filled = fillUnderstaffedAiRosters(rolled.teams, rolled.freeAgents, rolled.cba, null, nextStartYear);
 
     const existingHofIds = new Set(state.hallOfFame.map((h) => h.playerId));
     const hofRes = inductRetiredToHallOfFame(
@@ -4564,12 +4464,28 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     const schedBundle = generateSeasonScheduleBundle(filled.teams, nextStartYear * 100 + 7, nextStartYear);
     const nextCup = createInitialNbaCupState(nextSeasonLabel, schedBundle.cupGroups, nextStartYear);
-    const nextDraftClass = generateFutureDraftClass(nextStartYear + 1);
+    const generated=generateFutureDraftClass(nextStartYear+1,state.upcomingDraftClass[0]?.classSeed ?? 'legacy');
+    const {teams:afterRights,prospects:nextDraftClass,expired}=releaseExpiredRights(filled.teams,generated,nextStartYear,state.userTeamId);
+    filled.teams=afterRights;
     const startDate = `${nextStartYear}-10-01`;
     const nextUserTeam = filled.teams.find((t) => t.id === state.userTeamId);
     const newSeasonInbox = nextUserTeam
       ? createInitialOnboardingInbox(nextUserTeam, rolled.cba, startDate, nextSeasonLabel)
       : [];
+    if (expired.length)
+      newSeasonInbox.unshift({
+        id: 'rights-expired-' + nextStartYear,
+        category: 'scouting',
+        date: startDate,
+        senderName: '스카우팅팀',
+        senderRole: '해외 담당',
+        subject: '해외 지명권 만료 · 재진입',
+        body: expired.join(', ') + ' 선수의 권리가 만료되어 다음 드래프트에 다시 참가합니다.',
+        read: false,
+        requiresAction: false,
+        quickLinkTab: 'draft',
+        quickLinkLabel: '선수 보드',
+      });
 
     if (hofRes.newInductees.length > 0) {
       newSeasonInbox.unshift({
@@ -4639,7 +4555,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       activeEvent: null,
       userTradeBlockIds: [],
       counterOfferDraft: null,
-      scouting: createInitialScoutingState(nextDraftClass, nextStartYear + 1),
+      scouting: reviewClasses(createInitialScoutingState(nextDraftClass, nextStartYear + 1, state.scouting, state.offseason),
+        nextStartYear,state.teams,state.careerStats,state.userTeamId),
       currentAwards: null,
       careerStats: hofRes.careerStats,
       hallOfFame: nextHallOfFame,
@@ -4681,7 +4598,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
       const teams = snap.state.teams.map((t) => ({
         ...t,
-        players: t.players.map(p => preparePlayer(p)),
+        players: t.players.map(p => preparePlayer(p.isTwoWay ? {
+          ...p, twoWayGames: p.twoWayGames ?? snap.state.playerStats?.[p.id]?.gp ?? 0,
+        } : p)),
         wins: t.wins ?? 0,
         losses: t.losses ?? 0,
         homeWins: t.homeWins ?? 0,
@@ -4694,12 +4613,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
         last10: t.last10 ?? [],
       }));
       const yr = Number(snap.state.season.slice(0, 4)) || 2026;
+      const draft=restoreDraft(snap.state,initialData);
       const userTeam = teams.find((t) => t.id === snap.state.userTeamId);
       const restoredInbox =
         snap.state.inbox && snap.state.inbox.length > 0
           ? snap.state.inbox
           : userTeam
-            ? createInitialOnboardingInbox(userTeam, get().cba, snap.state.currentDate, snap.state.season)
+            ? createInitialOnboardingInbox(userTeam, draft.cba, snap.state.currentDate, snap.state.season)
             : [];
 
       const restoredSchedule = snap.state.schedule?.length
@@ -4712,7 +4632,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const restoredFrontOffice =
         snap.state.frontOffice ??
         (restoredUserTeam
-          ? createInitialFrontOfficeState(restoredUserTeam, staffTeams, get().cba, snap.state.currentDate)
+          ? createInitialFrontOfficeState(restoredUserTeam, staffTeams, draft.cba, snap.state.currentDate)
           : null);
       const restoredLockerRoom =
         snap.state.lockerRoom ??
@@ -4774,8 +4694,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         leagueTrades: snap.state.leagueTrades ?? [],
         userTradeBlockIds: snap.state.userTradeBlockIds ?? [],
         counterOfferDraft: null,
-        scouting:
-          snap.state.scouting ?? createInitialScoutingState(get().upcomingDraftClass, yr + 1),
+        ...draft,
         currentAwards: snap.state.currentAwards ?? null,
         seasonHistory: snap.state.seasonHistory ?? [],
         careerStats: snap.state.careerStats ?? {},

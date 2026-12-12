@@ -557,6 +557,13 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
                 <span className="badge badge-amber">{ceilingView.confidenceStage}</span>
               </div>
 
+              {activePlayer?.rookieMeta?.combineSummary && <small>공개 컴바인　{activePlayer.rookieMeta.combineSummary}</small>}
+              {activePlayer?.rookieMeta?.evaluation && <div className="dr-note" style={{fontSize:12}}>
+                지명 당시 추정　기량 {activePlayer.rookieMeta.evaluation.current.join('–')} · 상한 {activePlayer.rookieMeta.evaluation.ceiling.join('–')}
+                {activePlayer.rookieMeta.evaluation.interview && <p>당시 면담　{activePlayer.rookieMeta.evaluation.interview}</p>}
+                {activePlayer.rookieMeta.evaluation.followUp && <p>추가 질문　{activePlayer.rookieMeta.evaluation.followUp}</p>}
+                {activePlayer.rookieMeta.arrival && <p>입단 당시　{activePlayer.rookieMeta.arrival}</p>}
+              </div>}
               <div className="ceiling-stepper">
                 {[
                   { step: 1, title: '1단계 · 1년차 초기 윤곽', desc: '데뷔 시즌 실전 적응기' },

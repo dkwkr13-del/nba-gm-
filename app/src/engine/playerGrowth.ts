@@ -48,7 +48,7 @@ const axes: Record<keyof PlayerRatings, Skill[]> = {
   iq: ['biq','transition','hus'],
 };
 const limit = (v: number, min = 25, max = 99) => Math.min(max, Math.max(min, Math.round(v)));
-function roll(key: string) {
+export function roll(key: string) {
   let n = 2166136261;
   for (const c of key) n = Math.imul(n ^ c.charCodeAt(0), 16777619);
   n ^= n >>> 16;
@@ -71,7 +71,7 @@ function transition(s: Skills) {
   return limit((s.spd + s.acc + s.offball + s.spdball) / 4);
 }
 
-export function detailFor(p: Athlete, career = 'legacy'): DevelopmentProfile {
+export function detailFor(p: Pick<Athlete, 'id' | 'age' | 'pos' | 'ovr' | 'ratings' | 'developmentProfile' | 'rookieMeta'>, career = 'legacy'): DevelopmentProfile {
   const old = p.developmentProfile;
   if (old) {
     if (old.hidden.durability !== undefined && old.skills.transition !== undefined) return old;

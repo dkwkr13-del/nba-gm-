@@ -1,3 +1,4 @@
+import { remember, relation } from './gmRelations';
 import type {
   CBAConfig,
   DraftNightTradeProposal,
@@ -12,6 +13,7 @@ import type {
 import { computeTeamOvr, formatMillions } from '../utils/format';
 import {
   countOwnedPicksInSlot,
+  transferFuturePicks, splitPickSegments, isOwnedPickSegment,
   getTeamLiveStance,
   getTradablePicks,
   pickTradeValue,
@@ -42,40 +44,6 @@ export function getDraftSlotTradeValue(pickNumber: number): number {
  */
 export function getFutureTradablePicksForDraftNight(team: Team, draftYear: number): TradePickItem[] {
   return getTradablePicks(team, draftYear - 1).filter((pk) => Number(pk.year) > draftYear);
-}
-
-function splitPickSegments(desc: string): string[] {
-  return desc
-    .split(/\s*\|\s*\+\s*|\s+\+\s+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-function isOwnedPickSegment(seg: string): boolean {
-  const low = seg.toLowerCase();
-  if (!low) return false;
-  if (low.startsWith('to ') || low.startsWith('own to ')) return false;
-  if (low.includes('forfeited')) return false;
-  if (/^\d+\s+most fav .*to\s+/i.test(low)) return false;
-  return true;
-}
-
-function removeOneFuturePick(desc: string | undefined, dstAbbr: string): string {
-  if (!desc) return `To ${dstAbbr} (traded)`;
-  const segs = splitPickSegments(desc);
-  let removeIdx = -1;
-  for (let i = segs.length - 1; i >= 0; i--) {
-    if (isOwnedPickSegment(segs[i]) && !segs[i].toLowerCase().includes('frozen')) {
-      removeIdx = i;
-      break;
-    }
-  }
-  if (removeIdx < 0) return `To ${dstAbbr} (traded)`;
-  const remaining = segs.filter((_, idx) => idx !== removeIdx);
-  if (remaining.filter(isOwnedPickSegment).length === 0) {
-    return `To ${dstAbbr} (traded)`;
-  }
-  return remaining.join(' + ');
 }
 
 function calcMaxIncomingSalary(team: Team, outStd: Player[], inStd: Player[], cba: CBAConfig): { maxIn: number; err?: string } {
@@ -385,7 +353,8 @@ export function evaluateDraftNightTradeAI(params: {
   const partnerReceivesPlayers = partnerInPlayers.reduce((sum, p) => sum + playerTradeValue(p, dir, liveStance), 0);
 
   const partnerGivesValue = partnerGivesCurrent + partnerGivesFuture + partnerGivesPlayers;
-  const partnerReceivesValue = partnerReceivesCurrent + partnerReceivesFuture + partnerReceivesPlayers;
+  const partnerReceivesValue = (partnerReceivesCurrent + partnerReceivesFuture + partnerReceivesPlayers)
+    * (1+relation(partnerTeam,userTeam).trust*.0025);
 
   const minGivePick =
     proposal.partnerGivePickNumbers.length > 0 ? Math.min(...proposal.partnerGivePickNumbers) : 99;
@@ -601,14 +570,14 @@ export function applyDraftNightTrade(params: {
     const sl = slotMap.get(n);
     if (sl) {
       sl.ownerTeamId = partnerTeam.id;
-      sl.viaNote = `드래프트 당일 트레이드 (from ${userTeam.abbr})`;
+      sl.viaNote = [sl.viaNote, '당일 거래 · '+userTeam.abbr+' → '+sl.ownerTeamId].filter(Boolean).join(' / ');
     }
   }
   for (const n of proposal.partnerGivePickNumbers) {
     const sl = slotMap.get(n);
     if (sl) {
       sl.ownerTeamId = userTeam.id;
-      sl.viaNote = `드래프트 당일 트레이드 (from ${partnerTeam.abbr})`;
+      sl.viaNote = [sl.viaNote, '당일 거래 · '+partnerTeam.abbr+' → '+sl.ownerTeamId].filter(Boolean).join(' / ');
     }
   }
   nextOff.draftOrder = nextOff.pickSlots.map((s) => s.ownerTeamId);
@@ -635,28 +604,19 @@ export function applyDraftNightTrade(params: {
   userTeam.players.push(...partnerOutPlayers);
   partnerTeam.players.push(...userOutPlayers);
 
-  userTeam.payroll = userTeam.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
-  partnerTeam.payroll = partnerTeam.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
+  userTeam.payroll = userTeam.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, userTeam.deadCap);
+  partnerTeam.payroll = partnerTeam.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, partnerTeam.deadCap);
   userTeam.teamOvr = computeTeamOvr(userTeam.players);
   partnerTeam.teamOvr = computeTeamOvr(partnerTeam.players);
 
-  // 3. Transfer any included future picks
-  for (const pk of proposal.userGiveFuturePicks) {
-    const srcBucket = pk.round === '1R' ? userTeam.picks.firstRound : userTeam.picks.secondRound;
-    const dstBucket = pk.round === '1R' ? partnerTeam.picks.firstRound : partnerTeam.picks.secondRound;
-    srcBucket[pk.year] = removeOneFuturePick(srcBucket[pk.year], partnerTeam.abbr);
-    dstBucket[pk.year] = dstBucket[pk.year]
-      ? `${dstBucket[pk.year]} + ${userTeam.abbr} ${pk.round}`
-      : `${userTeam.abbr} ${pk.round}`;
-  }
-  for (const pk of proposal.partnerGiveFuturePicks) {
-    const srcBucket = pk.round === '1R' ? partnerTeam.picks.firstRound : partnerTeam.picks.secondRound;
-    const dstBucket = pk.round === '1R' ? userTeam.picks.firstRound : userTeam.picks.secondRound;
-    srcBucket[pk.year] = removeOneFuturePick(srcBucket[pk.year], userTeam.abbr);
-    dstBucket[pk.year] = dstBucket[pk.year]
-      ? `${dstBucket[pk.year]} + ${partnerTeam.abbr} ${pk.round}`
-      : `${partnerTeam.abbr} ${pk.round}`;
-  }
+  transferFuturePicks(nextTeams, [
+    ...proposal.userGiveFuturePicks.map((pk) => ({ ...pk, fromTeamId: userTeam.id, toTeamId: partnerTeam.id })),
+    ...proposal.partnerGiveFuturePicks.map((pk) => ({
+      ...pk,
+      fromTeamId: partnerTeam.id,
+      toTeamId: userTeam.id,
+    })),
+  ]);
 
   // 4. Refresh activeTradeOffers according to new On-The-Clock owner
   const nowOnClock = nextOff.pickSlots[nextOff.currentPickIdx]?.ownerTeamId;
@@ -716,6 +676,7 @@ export function applyDraftNightTrade(params: {
     summary,
   };
 
+  remember(userTeam,partnerTeam,{date,text:record.headline,delta:5},true);
   const inboxMessage: InboxMessage = {
     id: `msg-dtr-${record.id}`,
     date,

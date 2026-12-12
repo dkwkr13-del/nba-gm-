@@ -338,7 +338,7 @@ export function RosterTab() {
                       </td>
                       <td>
                         <div style={{ display: 'flex', gap: 4 }}>
-                          <span className="badge badge-sky">TW</span>
+                          <span className="badge badge-sky">TW · {p.twoWayGames ?? 0}/50</span>
                           {p.injury && <span className="badge badge-red">부상</span>}
                         </div>
                       </td>
@@ -391,6 +391,11 @@ export function RosterTab() {
                   <span style={{ color: 'var(--text-muted)' }}>구분</span>
                   <span>{selectedPlayer.isTwoWay ? '투웨이 (캡 불산입)' : '표준 계약'}</span>
                 </div>
+                {selectedPlayer.isTwoWay && (
+                  <div style={{ color: '#fdb927' }}>
+                    정규시즌 {selectedPlayer.twoWayGames ?? 0} / 50경기 · 플레이오프 출전 불가
+                  </div>
+                )}
               </div>
 
               {/* Medical, Fatigue & Load Management Control Box */}

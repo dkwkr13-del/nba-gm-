@@ -720,7 +720,7 @@ export function finalizeFaSigningOnState(params: {
       : `FA 계약 체결 (${offer.years}년 ${formatMillions(offer.totalValue)} · ${getExceptionLabel(offer.exceptionUsed)})`;
 
   const newPlayer: Player = {
-    id: `${team.abbr.toLowerCase()}-fa-${nextFaState.offseasonYear}-${fa.id.replace(/[^a-z0-9]/gi, '').slice(-10)}`,
+    id: fa.rookieMeta?.careerId ?? `${team.abbr.toLowerCase()}-fa-${nextFaState.offseasonYear}-${fa.id.replace(/[^a-z0-9]/gi, '').slice(-10)}`,
     name: fa.name,
     pos: fa.pos,
     age: fa.age,
@@ -729,6 +729,8 @@ export function finalizeFaSigningOnState(params: {
     draft: fa.draft,
     isTwoWay,
     isExpiring: offer.years === 1,
+    contractEndYear:nextFaState.offseasonYear+offer.years,
+    injuryHistory:fa.injuryHistory,
     ovr: fa.ovr,
     ratings: fa.ratings,
     developmentProfile: detailFor(fa),
@@ -737,6 +739,7 @@ export function finalizeFaSigningOnState(params: {
     fatigue: 0,
     loadManagement: 'normal',
     contractHistory: [
+      ...(fa.contractHistory ?? []),
       {
         season: seasonLabel,
         date,

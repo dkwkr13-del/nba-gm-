@@ -11,6 +11,7 @@ interface TeamSelectProps {
 export function TeamSelect({ onOpenLoadModal }: TeamSelectProps) {
   const { teams, cba, saveMetas, selectTeam } = useGameStore();
   const [conf, setConf] = useState<'ALL' | 'East' | 'West'>('ALL');
+  const [generated, setGenerated] = useState(false);
   const [query, setQuery] = useState('');
 
   const filtered = useMemo(() => {
@@ -36,7 +37,7 @@ export function TeamSelect({ onOpenLoadModal }: TeamSelectProps) {
             </div>
             <h1 className="select-title">NBA GM 2026-27 · 통합판</h1>
             <p className="select-subtitle">
-              30개 구단 2026-27 최신 로스터·계약·CBA($165.0M 캡)·2027~2033 드래프트 픽이 반영되었습니다. 지휘할 구단을 선택하세요.
+              30개 구단 · 2026-27 시즌 로스터와 계약 · 샐러리캡 $165.0M · 2027~2033년 지명권
             </p>
           </div>
           <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
@@ -51,6 +52,18 @@ export function TeamSelect({ onOpenLoadModal }: TeamSelectProps) {
           </div>
         </header>
 
+        <section className="select-draft" aria-label="새 게임 드래프트 설정">
+          <div>
+            <strong>2027 드래프트</strong>
+            <p>{generated ? '첫해부터 가상 선수로 시작합니다.' : '기본 후보 101명으로 시작하고 2028년부터 자동 생성합니다.'} 저장된 게임에는 영향을 주지 않습니다.</p>
+          </div>
+          <div className="filter-group" role="group" aria-label="첫 드래프트 후보">
+            <button id="draft-class-default" className={'filter-btn' + (!generated ? ' active' : '')}
+              aria-pressed={!generated} onClick={() => setGenerated(false)}>기본 명단 · 101명</button>
+            <button id="draft-class-generated" className={'filter-btn' + (generated ? ' active' : '')}
+              aria-pressed={generated} onClick={() => setGenerated(true)}>자동 생성 · 140명</button>
+          </div>
+        </section>
         <div className="select-controls">
           <div className="filter-group" role="group" aria-label="Conference filter">
             {(['ALL', 'East', 'West'] as const).map((c) => (
@@ -95,7 +108,7 @@ export function TeamSelect({ onOpenLoadModal }: TeamSelectProps) {
                 key={team.id}
                 id={`select-team-${team.abbr.toLowerCase()}`}
                 className="team-card"
-                onClick={() => selectTeam(team.id)}
+                onClick={() => selectTeam(team.id, generated)}
               >
                 <div
                   className="team-card-bar"

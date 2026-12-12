@@ -248,6 +248,31 @@ button {
   color: var(--text-secondary);
   font-size: 14px;
 }
+.select-draft {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+  padding: 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-surface);
+  font-size: 15px;
+}
+.select-draft p {
+  margin: 5px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.select-shell .filter-group { flex-wrap: wrap; }
+@media (max-width: 560px) {
+  .select-shell { padding: 22px 12px 42px; }
+  .select-draft { padding: 12px; }
+  .select-shell .filter-btn { font-size: 12px; padding: 0 9px; }
+}
 .select-controls {
   display: flex;
   flex-wrap: wrap;
@@ -792,6 +817,9 @@ button {
 /* Toast */
 .toast {
   position: fixed;
+  pointer-events: none;
+  max-width: min(560px,calc(100vw - 40px));
+  overflow-wrap: anywhere;
   right: 20px;
   bottom: 20px;
   z-index: 100;
@@ -1255,51 +1283,7 @@ button {
   }
 }
 
-/* Phase 5D: Draft Scouting, Chicago Combine, Private Workouts & Multi-Year Ceiling */
-.scout-staff-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(230px, 1.05fr);
-  gap: 12px;
-}
-@media (max-width: 1180px) {
-  .scout-staff-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@media (max-width: 680px) {
-  .scout-staff-grid {
-    grid-template-columns: 1fr;
-  }
-}
-.scout-card {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  transition: border-color 140ms ease;
-}
-.scout-card.active-trip {
-  border-color: rgba(56, 189, 248, 0.45);
-  background: rgba(56, 189, 248, 0.06);
-}
-.scout-card.combine-card {
-  border-color: rgba(253, 185, 39, 0.32);
-  background: linear-gradient(155deg, rgba(253, 185, 39, 0.09), rgba(15, 23, 42, 0.85));
-}
-.scouting-workspace {
-  display: grid;
-  grid-template-columns: 1.38fr 1fr;
-  gap: 16px;
-  align-items: start;
-}
-@media (max-width: 1080px) {
-  .scouting-workspace {
-    grid-template-columns: 1fr;
-  }
-}
+/* 공용 검색과 필터 */
 .scouting-filter-bar {
   display: flex;
   flex-wrap: wrap;
@@ -1331,134 +1315,6 @@ button {
   color: var(--text-primary);
   font-size: 12px;
   outline: none;
-}
-.skill-grades-grid {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 7px;
-}
-@media (max-width: 600px) {
-  .skill-grades-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-.skill-grade-box {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: 7px;
-  padding: 8px 4px;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-.skill-grade-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 24px;
-  border-radius: 6px;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 800;
-}
-.skill-grade-S {
-  background: rgba(253, 185, 39, 0.22);
-  color: #fdb927;
-  border: 1px solid rgba(253, 185, 39, 0.55);
-}
-.skill-grade-A {
-  background: rgba(74, 222, 128, 0.18);
-  color: #4ade80;
-  border: 1px solid rgba(74, 222, 128, 0.45);
-}
-.skill-grade-B {
-  background: rgba(56, 189, 248, 0.18);
-  color: #38bdf8;
-  border: 1px solid rgba(56, 189, 248, 0.45);
-}
-.skill-grade-C {
-  background: rgba(251, 146, 60, 0.18);
-  color: #fb923c;
-  border: 1px solid rgba(251, 146, 60, 0.45);
-}
-.skill-grade-D {
-  background: rgba(232, 23, 75, 0.18);
-  color: #fb7185;
-  border: 1px solid rgba(232, 23, 75, 0.45);
-}
-.combine-metrics-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-@media (max-width: 580px) {
-  .combine-metrics-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-.combine-metric-item {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: 6px;
-  padding: 8px 9px;
-}
-.combine-metric-label {
-  font-size: 10.5px;
-  color: var(--text-muted);
-  margin-bottom: 3px;
-}
-.combine-metric-val {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-.star-icon-btn {
-  background: transparent;
-  border: none;
-  padding: 2px 4px;
-  color: var(--text-muted);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: transform 120ms ease, color 120ms ease;
-}
-.star-icon-btn:hover {
-  transform: scale(1.15);
-  color: #fdb927;
-}
-.star-icon-btn.starred {
-  color: #fdb927;
-}
-.bigboard-order-btns {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-.bigboard-move-btn {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-strong);
-  color: var(--text-secondary);
-  border-radius: 4px;
-  width: 20px;
-  height: 20px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 10px;
-  cursor: pointer;
-}
-.bigboard-move-btn:hover:not(:disabled) {
-  color: var(--text-primary);
-  border-color: var(--accent-sky);
-}
-.bigboard-move-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
 }
 .ceiling-stepper {
   display: grid;
@@ -2679,6 +2535,7 @@ button {
 @media (max-width: 960px) {
   .workspace-shell, .home-grid, .roster-layout { grid-template-columns: minmax(0, 1fr); }
   .main-content { min-width: 0; padding: 12px; }
+  .topbar { position: static; }
   .topbar-actions, .topbar-stats { flex-wrap: wrap; }
   .topbar-actions .btn { white-space: nowrap; min-height: 38px; }
   .topbar-row { padding: 8px 12px; gap: 8px; }

@@ -45,7 +45,7 @@ describe('2027 Draft Scouting, Chicago Combine, Private Workouts & Multi-Year Ce
     expect(state.combineCompleted).toBe(false);
     expect(state.combineDate).toBe('2027-05-12');
     expect(state.workoutsUsed).toBe(0);
-    expect(state.workoutsMax).toBe(6);
+    expect(state.workoutsMax).toBe(8);
     expect(Object.keys(state.reports)).toHaveLength(101);
 
     // Region classification accuracy on real 2027 prospects
@@ -156,90 +156,72 @@ describe('2027 Draft Scouting, Chicago Combine, Private Workouts & Multi-Year Ce
     expect(m1.threeQuarterSprint).toMatch(/초$/);
   });
 
-  it('enforces Private Workout window, Top-6 agent refusal for contenders, tactical fit unlock, and 6-workout cap', () => {
+  it('초청부터 회신과 훈련까지 예약을 보존하고 중복 초청과 아홉 번째 초청을 막는다', () => {
     const teams = buildLeagueWithRecords();
-    const lottoTeam = teams[1]; // projected pick #2
-    const contenderTeam = teams[26]; // projected pick #27
-    const topProspect = PROSPECTS[0]; // rank #1 (Tyran Stokes)
+    const ctx = { teams, userTeamId: teams[0].id };
+    const p = PROSPECTS[34];
     let state = createInitialScoutingState(PROSPECTS, 2027);
-
-    // 1. Blocked before 2027-04-12
-    const early = inviteProspectToPrivateWorkout({
-      scouting: state,
-      prospect: topProspect,
-      userTeam: lottoTeam,
-      allTeams: teams,
-      currentDate: '2027-02-15',
-      offseason: null,
-    });
-    expect(early.status).toBe('error');
-    expect(early.scouting.workoutsUsed).toBe(0);
-
-    // 2. Top-6 prospect realistically declines non-lottery contender (projected pick >= 16) without consuming quota
-    const declined = inviteProspectToPrivateWorkout({
-      scouting: state,
-      prospect: topProspect,
-      userTeam: contenderTeam,
-      allTeams: teams,
-      currentDate: '2027-05-15',
-      offseason: null,
-    });
-    expect(declined.status).toBe('declined');
-    expect(declined.scouting.workoutsUsed).toBe(0);
-    expect(declined.scouting.reports[topProspect.id].workoutStatus).toBe('declined');
-    expect(declined.scouting.reports[topProspect.id].workoutDeclineReason).toBeTruthy();
-
-    // 3. Lottery team invites Top-6 prospect while a scout is tracking them -> accepted, frees scout, reveals fit/comp/ethic
-    const assigned = assignScoutToProspect(state, 'scout-dom-1', topProspect, '2027-05-10');
-    state = assigned.scouting;
-    const accepted = inviteProspectToPrivateWorkout({
-      scouting: state,
-      prospect: topProspect,
-      userTeam: lottoTeam,
-      allTeams: teams,
-      currentDate: '2027-05-15',
-      offseason: null,
-    });
-    expect(accepted.status).toBe('completed');
-    expect(accepted.scouting.workoutsUsed).toBe(1);
-    expect(accepted.scouting.staff[0].assignedProspectId).toBeNull();
-    expect(accepted.inboxMessage).toBeDefined();
-
-    const wRep = accepted.scouting.reports[topProspect.id];
-    expect(wRep.stage).toBe('workout');
-    expect(wRep.workoutStatus).toBe('completed');
-    expect(wRep.tacticalFitPct).toBeGreaterThanOrEqual(62);
-    expect(wRep.tacticalFitPct).toBeLessThanOrEqual(98);
-    expect(wRep.workEthicGrade).toBeTruthy();
-    expect(wRep.nbaComp).toBeTruthy();
-    expect(wRep.combineEarly).toBeDefined();
-
-    // 4. Exhaust remaining 5 workouts -> 7th attempt blocked by max cap (6)
-    state = accepted.scouting;
-    for (let i = 1; i < 6; i++) {
-      const r = inviteProspectToPrivateWorkout({
+    const invite = (prospect = p, currentDate = '2027-05-15') =>
+      inviteProspectToPrivateWorkout({
         scouting: state,
-        prospect: PROSPECTS[i],
-        userTeam: lottoTeam,
-        allTeams: teams,
-        currentDate: '2027-05-16',
+        prospect,
+        currentDate,
+        focus: 'defense',
         offseason: null,
+        postseason: false,
       });
-      expect(r.status).toBe('completed');
-      state = r.scouting;
-    }
-    expect(state.workoutsUsed).toBe(6);
+    expect(invite(p, '2027-02-15').status).toBe('error');
+    state = invite().scouting;
+    expect(state.reports[p.id].workoutStatus).toBe('invited');
+    expect(invite().status).toBe('error');
+    const answer = state.reports[p.id].booking!.replyOn;
+    state = advanceScoutingByDate(state, PROSPECTS, answer, 'r2', ctx).scouting!;
+    const report = state.reports[p.id];
+    expect(report.workoutStatus).toBe('scheduled');
+    expect(report.workout).toBeUndefined();
+    const result = advanceScoutingByDate(state, PROSPECTS, report.booking!.trainOn!, 'r2', ctx);
+    expect(result.inboxMessages.some((m) => m.subject.includes('워크아웃 완료'))).toBe(true);
+    state = result.scouting!;
+    const done = state.reports[p.id];
+    expect(done.workout?.drills[0].label).toContain('수비');
+    expect(done.workoutStatus).toBe('completed');
+    expect(done.stage).toBe('workout');
+    expect(done.workEthicGrade).toBeTruthy();
+    expect(done.nbaComp).toBeTruthy();
+    expect(done.combineEarly).toBeDefined();
+    expect(done.tacticalFitPct).toBeGreaterThanOrEqual(62);
+    expect(done.tacticalFitPct).toBeLessThanOrEqual(98);
+    for (let i = 0; i < 7; i++) state = invite(PROSPECTS[40 + i], '2027-05-23').scouting;
+    expect(state.workoutsUsed).toBe(8);
+    expect(invite(PROSPECTS[53], '2027-05-24').status).toBe('error');
+  });
 
-    const capped = inviteProspectToPrivateWorkout({
-      scouting: state,
-      prospect: PROSPECTS[10],
-      userTeam: lottoTeam,
-      allTeams: teams,
-      currentDate: '2027-05-17',
-      offseason: null,
+  it('지명 범위를 벗어난 구단과 6개 구단 방문이 찬 선수는 거절하고 횟수를 돌려준다', () => {
+    const teams = buildLeagueWithRecords();
+    const p = PROSPECTS[0],
+      other = PROSPECTS[39];
+    let s = createInitialScoutingState(PROSPECTS, 2027);
+    s.aiWorkouts = { [other.id]: teams.slice(0, 6).map((t) => t.id) };
+    for (const prospect of [p, other])
+      s = inviteProspectToPrivateWorkout({
+        scouting: s,
+        prospect,
+        currentDate: '2027-05-01',
+        focus: 'shooting',
+        postseason: true,
+        offseason: null,
+      }).scouting;
+    const next = advanceScoutingByDate(s, PROSPECTS, '2027-05-10', 'r2', {
+      teams,
+      userTeamId: 'BOS',
+      playoffs: null,
     });
-    expect(capped.status).toBe('error');
-    expect(capped.scouting.workoutsUsed).toBe(6);
+    const second = advanceScoutingByDate(s, PROSPECTS, '2027-05-10', 'r2', { teams, userTeamId: 'TOR' });
+    expect(next.scouting!.reports[other.id].workoutStatus).toBe('declined');
+    expect(second.scouting!.workoutsUsed).toBeLessThanOrEqual(1);
+    const late = advanceScoutingByDate(s, PROSPECTS, '2027-05-10', 'r2', { teams, userTeamId: 'NYK' });
+    expect(late.scouting!.reports[p.id].workoutStatus).toBe('declined');
+    expect(late.scouting!.workoutsUsed).toBe(0);
   });
 
   it('progresses drafted rookie ceiling estimates organically across seasons 1 -> 2 -> 3+', () => {

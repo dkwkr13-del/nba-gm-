@@ -12,6 +12,7 @@ export function TopBar({ onOpenSaveModal }: TopBarProps) {
     season,
     currentDate,
     gamePhase,
+    playoffs, offseason, freeAgency,
     cba,
     userTeamId,
     teams,
@@ -93,6 +94,14 @@ export function TopBar({ onOpenSaveModal }: TopBarProps) {
               </span>
             )}
           </button>
+          {playoffs || offseason || freeAgency ? <>
+            <button id="btn-top-phase" className="btn btn-sm btn-primary"
+              onClick={()=>setActiveTab(freeAgency?'fa':offseason || playoffs?.stage==='complete'?'draft':'standings')}>
+              <Play size={13}/>{freeAgency?'FA 시장':offseason || playoffs?.stage==='complete'?'드래프트':'플레이오프'}
+            </button>
+            {!offseason && !freeAgency && playoffs?.stage!=='complete' &&
+              <button className="btn btn-sm" onClick={()=>setActiveTab('draft')}>워크아웃</button>}
+          </> : <>
           <button
             id="btn-top-next-game"
             className="btn btn-sm btn-primary"
@@ -111,6 +120,7 @@ export function TopBar({ onOpenSaveModal }: TopBarProps) {
             <FastForward size={13} />
             +7일
           </button>
+          </>}
           <button id="btn-open-save" className="btn btn-sm" onClick={onOpenSaveModal}>
             <Save size={13} />
             세이브

@@ -35,6 +35,7 @@ function toLivePlayers(rotation: Player[], isPlayoff: boolean, date: string): Li
   return rotation.map((p, idx) => {
     const startStamina = Math.max(58, Math.min(100, 100 - Math.round((p.fatigue ?? 0) * 0.32)));
     return {
+      developmentMinutes: !isPlayoff && idx===9 && (p.isTwoWay || (p.rookieMeta?.yearsPro??99)<=1),
       shotProfile: shotProfile(p, date),
       minuteLimit: !isPlayoff && hasMinuteRestriction(p) ? 24 : undefined,
       playerId: p.id,
@@ -110,8 +111,23 @@ export function createLiveMatchSession(params: {
   homeB2B?: boolean;
   awayB2B?: boolean;
 }): LiveMatchState {
-  const homeRot = getAvailableRotation(params.homeTeam, Boolean(params.homeB2B), params.isPlayoff);
-  const awayRot = getAvailableRotation(params.awayTeam, Boolean(params.awayB2B), params.isPlayoff);
+  const cup = params.eventType?.startsWith('nba_cup_') ?? false;
+  const homeRot = getAvailableRotation(
+    params.homeTeam,
+    Boolean(params.homeB2B),
+    params.isPlayoff,
+    params.date,
+    cup,
+    params.isPreseason
+  );
+  const awayRot = getAvailableRotation(
+    params.awayTeam,
+    Boolean(params.awayB2B),
+    params.isPlayoff,
+    params.date,
+    cup,
+    params.isPreseason
+  );
   const homePlayers = toLivePlayers(homeRot, params.isPlayoff, params.date);
   const awayPlayers = toLivePlayers(awayRot, params.isPlayoff, params.date);
 
@@ -235,7 +251,7 @@ function atLimit(p: LivePlayerState) {
   return p.minuteLimit !== undefined && p.secondsPlayed >= p.minuteLimit * 60 - 24;
 }
 
-function autoManageAiLineup(players: LivePlayerState[], quarter: number, clockSec: number) {
+function autoManageAiLineup(players: LivePlayerState[], quarter: number, clockSec: number, margin:number) {
   const isClutch = quarter >= 4 && clockSec <= 330;
   const foulLimit = quarter === 1 ? 2 : quarter === 2 ? 3 : quarter === 3 ? 4 : 5;
   const onCourt = players.filter((p) => p.onCourt);
@@ -265,13 +281,27 @@ function autoManageAiLineup(players: LivePlayerState[], quarter: number, clockSe
     }
   }
 
+  // 실제 포제션에서 벤치 신인을 잠깐 기용한다. 수동 지휘, 접전 막판과 플레이오프에는 적용하지 않는다.
+  const developmentWindow =
+    (quarter === 2 && clockSec <= 540 && clockSec >= 390) || (quarter === 4 && margin >= 18 && clockSec <= 240);
+  const rookie = developmentWindow
+    ? players.find((p) => p.developmentMinutes && p.fouls < foulLimit && p.stamina >= 65 && !atLimit(p))
+    : undefined;
+  if (rookie && !rookie.onCourt) {
+    const outgoing = players.filter((p) => p.onCourt).sort((a, b) => a.stamina - b.stamina || a.ovr - b.ovr)[0];
+    if (outgoing) {
+      outgoing.onCourt = false;
+      rookie.onCourt = true;
+    }
+  }
+
   // 2. Bring fully rested stars back onto the floor during Q2-Q4 or clutch time
   const minRestStamina = isClutch ? 45 : 86;
   const restingStars = players
     .filter((p) => !p.onCourt && !atLimit(p) && p.fouls < 6 && (isClutch || p.fouls < foulLimit) && p.stamina >= minRestStamina)
     .sort((a, b) => b.ovr - a.ovr);
   const activeLowest = players
-    .filter((p) => p.onCourt)
+    .filter((p) => p.onCourt && p!==rookie)
     .sort((a, b) => a.ovr - b.ovr || a.stamina - b.stamina);
   for (const star of restingStars) {
     const target = activeLowest.shift();
@@ -745,10 +775,10 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
 
   // Auto lineup management: always for AI, and for user when Coach Auto-Rotation is ON
   if (state.homeTeamId !== state.userTeamId || state.userCoaching.autoRotate) {
-    autoManageAiLineup(state.homePlayers, state.quarter, state.clockSec);
+    autoManageAiLineup(state.homePlayers, state.quarter, state.clockSec,Math.abs(state.homeScore-state.awayScore));
   }
   if (state.awayTeamId !== state.userTeamId || state.userCoaching.autoRotate) {
-    autoManageAiLineup(state.awayPlayers, state.quarter, state.clockSec);
+    autoManageAiLineup(state.awayPlayers, state.quarter, state.clockSec,Math.abs(state.homeScore-state.awayScore));
   }
 
   // 7. End-of-Quarter / Overtime / Game Finished Transitions

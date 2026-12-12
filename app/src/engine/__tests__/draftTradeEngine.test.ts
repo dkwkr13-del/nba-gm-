@@ -65,21 +65,23 @@ describe('Phase 5E: 60-Pick 2-Round Draft, 2027 Protections, Draft-Day Pick Trad
     // Deterministic check of key 2027 protections & swaps
     const fixedOrder = teams.map((t) => t.id);
     // Construct scenario where LAL is #3 (Top-4 protected!), DAL is #10 (3-30 to CHA), NYK is #20 (to BKN), BKN is #2 & HOU is #18 (HOU swaps!)
-    const custom1R = fixedOrder.filter((id) => !['LAL', 'DAL', 'NYK', 'BKN', 'HOU', 'PHX', 'ATL', 'SAS', 'MIA'].includes(id));
+    const custom1R = fixedOrder.filter(
+      (id) => !['LAL', 'DAL', 'NYK', 'BKN', 'HOU', 'PHX', 'ATL', 'SAS', 'MIA'].includes(id)
+    );
     const ordered1R = [
       custom1R[0], // #1
-      'BKN',       // #2 -> HOU swap!
-      'LAL',       // #3 -> Top-4 protected, LAL keeps!
+      'BKN', // #2 -> HOU swap!
+      'LAL', // #3 -> Top-4 protected, LAL keeps!
       custom1R[1], // #4
-      'ATL',       // #5 -> SAS
-      'PHX',       // #6 -> HOU
-      'SAS',       // #7 -> 1-16 to SAC
+      'ATL', // #5 -> SAS
+      'PHX', // #6 -> HOU
+      'SAS', // #7 -> 1-16 to SAC
       ...custom1R.slice(2, 4), // #8, #9
-      'DAL',       // #10 -> 3-30 to CHA
+      'DAL', // #10 -> 3-30 to CHA
       ...custom1R.slice(4, 11), // #11..#17
-      'HOU',       // #18 -> swapped to BKN
-      'MIA',       // #19 -> 15-30 to CHA
-      'NYK',       // #20 -> BKN
+      'HOU', // #18 -> swapped to BKN
+      'MIA', // #19 -> 15-30 to CHA
+      'NYK', // #20 -> BKN
       ...custom1R.slice(11),
     ];
     expect(ordered1R).toHaveLength(30);
@@ -156,9 +158,16 @@ describe('Phase 5E: 60-Pick 2-Round Draft, 2027 Protections, Draft-Day Pick Trad
   it('validates Draft-Night CBA legality (picks + future Stepien + NTC) and atomically transfers pick ownership', () => {
     const teams = buildLeagueWithOrderedRecords();
     const off = runDraftLottery(teams, 2028, generateFutureDraftClass(2028));
-    // Pick #5 owned by partner, Pick #11 and #41 owned by user
+    // 1라운드 11순위 이후와 2라운드 지명권을 모두 가진 상대를 찾는다.
     const partnerTeamId = off.pickSlots[4].ownerTeamId;
-    const userTeamId = off.pickSlots[10].ownerTeamId;
+    const first = off.pickSlots.find(
+      (v) =>
+        v.round === 1 &&
+        v.pickNumber >= 11 &&
+        v.ownerTeamId !== partnerTeamId &&
+        off.pickSlots.some((s) => s.round === 2 && s.ownerTeamId === v.ownerTeamId)
+    )!;
+    const userTeamId = first.ownerTeamId;
     const user2R = off.pickSlots.find((s) => s.round === 2 && s.ownerTeamId === userTeamId)!;
 
     // 1. Reject already-picked slot
@@ -169,7 +178,7 @@ describe('Phase 5E: 60-Pick 2-Round Draft, 2027 Protections, Draft-Day Pick Trad
       offseason: midOff,
       proposal: {
         partnerTeamId,
-        userGivePickNumbers: [11],
+        userGivePickNumbers: [first.pickNumber],
         partnerGivePickNumbers: [5],
         userGiveFuturePicks: [],
         partnerGiveFuturePicks: [],
@@ -185,7 +194,7 @@ describe('Phase 5E: 60-Pick 2-Round Draft, 2027 Protections, Draft-Day Pick Trad
     // 2. Valid Draft-Night pick-up trade on June 20 (works without regular-season deadline lock!)
     const validProposal: DraftNightTradeProposal = {
       partnerTeamId,
-      userGivePickNumbers: [11, user2R.pickNumber],
+      userGivePickNumbers: [first.pickNumber, user2R.pickNumber],
       partnerGivePickNumbers: [5],
       userGiveFuturePicks: [],
       partnerGiveFuturePicks: [],
@@ -202,7 +211,7 @@ describe('Phase 5E: 60-Pick 2-Round Draft, 2027 Protections, Draft-Day Pick Trad
     });
     expect(okCheck.valid).toBe(true);
 
-    // 3. Atomic apply transfers slot #5 to user, #11 & user2R to partner, syncs draftOrder
+    // 세 지명권의 소유 팀과 표시 순서가 함께 바뀌어야 한다.
     const applied = applyDraftNightTrade({
       teams,
       userTeamId,
@@ -215,8 +224,10 @@ describe('Phase 5E: 60-Pick 2-Round Draft, 2027 Protections, Draft-Day Pick Trad
     });
     expect(applied.offseason.pickSlots[4].ownerTeamId).toBe(userTeamId);
     expect(applied.offseason.draftOrder[4]).toBe(userTeamId);
-    expect(applied.offseason.pickSlots[10].ownerTeamId).toBe(partnerTeamId);
-    expect(applied.offseason.draftOrder[10]).toBe(partnerTeamId);
+    expect(applied.offseason.pickSlots[first.pickNumber - 1].ownerTeamId).toBe(partnerTeamId);
+    expect(applied.offseason.draftOrder[first.pickNumber - 1]).toBe(partnerTeamId);
+    expect(applied.offseason.pickSlots[user2R.pickNumber - 1].ownerTeamId).toBe(partnerTeamId);
+    expect(applied.offseason.draftOrder[user2R.pickNumber - 1]).toBe(partnerTeamId);
     expect(applied.offseason.draftTradesCount).toBe(1);
     expect(applied.record.headline).toContain('트레이드 업');
     expect(applied.inboxMessage.subject).toContain('드래프트 당일 트레이드');
@@ -315,9 +326,9 @@ describe('Phase 5E: 60-Pick 2-Round Draft, 2027 Protections, Draft-Day Pick Trad
     expect(pUdfa.draft).toBe('2027 UDFA');
     expect(pUdfa.rookieMeta?.draftPick).toBe(61);
 
-    // Future 2028 draft class produces 75 prospects with zero raw potential leaks
+    // Future 2028 draft class produces 140 prospects with zero raw potential leaks
     const future2028 = generateFutureDraftClass(2028);
-    expect(future2028).toHaveLength(75);
+    expect(future2028).toHaveLength(140);
     for (const pr of future2028) {
       expect(pr.summary).not.toMatch(/잠재력\s*\d+|POT\s*\d+|OVR\s*\d+/i);
     }

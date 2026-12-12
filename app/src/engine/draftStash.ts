@@ -1,0 +1,155 @@
+import type { CBAConfig, DraftRight, DraftProspect, Team } from '../types/game';
+import { randomFor } from './draftClass';
+import { seasonGrowth } from './playerGrowth';
+import { getRookieScaleSalary, getSecondRoundSalary, prospectToPlayer } from './offseasonEngine';
+import { detectProspectRegion } from './scoutingEngine';
+import { computeTeamOvr } from '../utils/format';
+
+// 원본 stash.js의 선언과 구단 선택을 분리한다. 같은 지명을 다시 열어도 의사가 달라지지 않는다.
+export const eligibleForStash = (p: DraftProspect) =>
+  !p.reentry && detectProspectRegion(p.origin) === 'international';
+export const insistsOnStash = (p: DraftProspect) =>
+  eligibleForStash(p) && randomFor(p, 'stash/decision') < 0.15;
+export const clubWantsStash = (p: DraftProspect, pick: number) =>
+  eligibleForStash(p) && randomFor(p, 'stash/ai') < (pick > 30 ? 0.5 : pick > 15 ? 0.25 : 0.05);
+export const debutRequested = (r: DraftRight) => r.reports.length === 3 && r.reports.every((v) => v.dominant);
+export const rightsSalary = (r: DraftRight, cba: CBAConfig) =>
+  r.pick <= 30 ? getRookieScaleSalary(r.pick, cba.salaryCap / 164961000) : getSecondRoundSalary(r.pick, cba);
+
+function recordOverseas(r: DraftRight, year: number, abbr: string): DraftRight {
+  if (year <= r.year || year > r.year + 3 || r.reports.some((row) => row.year === year)) return r;
+  const p = r.prospect;
+  const injured = randomFor(p, 'stash/health/' + year) < 0.08;
+  const player = prospectToPlayer(
+    p,
+    abbr,
+    r.pick,
+    r.year,
+    0,
+    r.pick <= 30 ? 'rookie_scale_1r' : 'second_round_std'
+  );
+  const next = { ...p, ...(injured ? {} : seasonGrowth(player, year)), age: p.age + 1 };
+  const points =
+    Math.round(
+      Math.max(1.5, Math.min(26, (next.ovr - 48) * 0.55 + (randomFor(p, 'stash/points/' + year) - 0.5) * 5)) *
+        10
+    ) / 10;
+  const role = next.ovr >= 64 ? '주전' : next.ovr >= 56 ? '로테이션' : '벤치';
+  const dominant = role === '주전' && points >= 12 && !injured;
+  return { ...r, prospect: next, reports: [...r.reports, { year, points, role, injured, dominant }] };
+}
+
+// 로터리를 열 때 지난 시즌을 한 번 결산한다. 지명 직후에는 나이와 경력이 늘어나지 않는다.
+export function advanceRights(teams: Team[], year: number) {
+  return teams.map((t) =>
+    t.draftRights?.length ? { ...t, draftRights: t.draftRights.map((r) => recordOverseas(r, year, t.abbr)) } : t
+  );
+}
+
+export function canJoin(r: DraftRight, year: number) {
+  return year > r.year && year <= r.year + 3 && r.reports.some((v) => v.year === year);
+}
+
+// 호출자는 소유 구단의 사본을 사용한다. 원지명 연도·선수 ID를 유지하고 계약은 입단 해에 시작한다.
+export function bringOver(team: Team, id: string, year: number, cba: CBAConfig) {
+  const r = team.draftRights?.find((v) => v.prospect.id === id);
+  if (!r || !canJoin(r, year) || team.players.filter((v) => !v.isTwoWay).length >= 15) return;
+  const salary = rightsSalary(r, cba);
+  const rookie = prospectToPlayer(
+    r.prospect,
+    team.abbr,
+    r.pick,
+    r.year,
+    salary,
+    r.pick <= 30 ? 'rookie_scale_1r' : 'second_round_std'
+  );
+  if (team.players.some((p) => p.id === rookie.id)) return;
+  const years = r.pick <= 30 ? 4 : 3;
+  rookie.contractEndYear = year + years;
+  rookie.contract =
+    years +
+    'yr/' +
+    (r.pick <= 30 ? 'RS' : '2R-Exc') +
+    ' (' +
+    year +
+    '-' +
+    String(year + years).slice(2) +
+    ') TO';
+  rookie.rookieMeta!.entryYear = year;
+  rookie.rookieMeta!.evaluation = r.projection;
+  rookie.rookieMeta!.arrival = '해외에서 ' + (year - r.year) + '시즌을 보낸 뒤 합류했습니다.';
+  rookie.contractHistory = [
+    {
+      type: 'draft',
+      date: r.year + '-06-25',
+      season: r.year + '-' + String(r.year + 1).slice(-2),
+      teamAbbr: team.abbr,
+      summary: '해외 잔류 · 지명권 보유',
+      annualSalary: 0,
+    },
+    {
+      type: 'draft',
+      date: year + '-06-25',
+      season: year + '-' + String(year + 1).slice(-2),
+      teamAbbr: team.abbr,
+      summary: '해외 지명권 행사 · ' + rookie.contract,
+      annualSalary: salary,
+    },
+  ];
+  team.draftRights = team.draftRights!.filter((v) => v !== r);
+  team.players = [...team.players, rookie];
+  team.payroll = team.players.filter((v) => !v.isTwoWay).reduce((sum, v) => sum + v.salary, team.deadCap);
+  team.teamOvr = computeTeamOvr(team.players);
+  return rookie;
+}
+
+// FA 창으로 넘어가기 전 처리한다. AI의 결정은 해외 보고서와 순번, 실제 로스터 여유에만 의존한다.
+export function settleRights(teams: Team[], year: number, cba: CBAConfig, userTeamId: string | null) {
+  return teams.map((original) => {
+    if (!original.draftRights?.length || original.id === userTeamId) return original;
+    const team = structuredClone(original);
+    for (const r of [...team.draftRights!].sort((a, b) => a.pick - b.pick)) {
+      const last = r.reports.at(-1);
+      if (!last || last.injured) continue;
+      if (debutRequested(r) || last.dominant || (r.year + 3 === year && last.role !== '벤치')) {
+        bringOver(team, r.prospect.id, year, cba);
+      }
+    }
+    return team;
+  });
+}
+
+// 권리 만료자는 다음 클래스에 한 번만 돌아온다. 다시 지명하면 바로 입단한다.
+export function releaseExpiredRights(
+  teams: Team[],
+  fresh: DraftProspect[],
+  year: number,
+  userId: string | null
+) {
+  const returning: DraftProspect[] = [];
+  const expired: string[] = [];
+  const nextTeams = teams.map((t) => {
+    if (!t.draftRights?.some((r) => r.year + 3 <= year)) return t;
+    for (const r of t.draftRights.filter((v) => v.year + 3 <= year)) {
+      const p = r.prospect;
+      if (t.id === userId) expired.push(p.name);
+      const last = r.reports.at(-1);
+      const rank = Math.max(
+        14,
+        Math.min(100, Math.round(75 + r.pick * 0.45 - (last?.points ?? 0) * 2.7 + (last?.injured ? 9 : 0)))
+      );
+      returning.push({
+        ...p,
+        reentry: true,
+        rank,
+        summary:
+          '해외 지명권 만료 후 재도전 · ' + (last ? last.role + ' 평균 ' + last.points + '점' : p.origin),
+      });
+    }
+    return { ...t, draftRights: t.draftRights.filter((r) => r.year + 3 > year) };
+  });
+  const prospects = returning.length
+    ? [...fresh, ...returning].sort((a, b) => a.rank - b.rank).map((p, i) => ({ ...p, rank: i + 1 }))
+    : fresh;
+  return { teams: nextTeams, prospects, expired };
+}
