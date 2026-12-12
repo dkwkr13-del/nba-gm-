@@ -750,7 +750,7 @@ function offseasonRest() {
   if (typeof stfOffseason === 'function') stfOffseason();   /* 스태프: 우리 감독은 우리가 정한다 · AI 감독 교체 · 계약 만료 (staff.js) */
   G.fa.sort((a, b) => b.est - a.est);
   for (let pass = 0; pass < 3; pass++) for (const t of Object.keys(G.teams).map(Number).sort((a, b) => G.wins[a] - G.wins[b])) {
-    const R = G.teams[t]; if (R.length >= 15 || !G.fa.length || t === G.user) continue; const pay = payroll(t);
+    const R = G.teams[t]; if (t === G.user || !G.fa.length || R.length >= (typeof aiStdTarget === 'function' ? aiStdTarget(t, Y + 1) : 15)) continue; const pay = payroll(t);   /* 택스 팀 다수는 15번째 자리를 비워 둔다(twoway.js aiStdTarget) */
     const elig = G.fa.filter(p => !(typeof buyoutBlock === 'function' && p.buyout && buyoutBlock(t, p)) && !p.slHold && aiFaFits(t, p, pay, Y + 1));
     const p = typeof aiFaPick === 'function' ? aiFaPick(t, elig, pass) : elig[0];   /* 궁합·선수 선호 반영(aichem.js) — 없으면 추정 OVR 순 첫 후보 */
     if (p) {
@@ -1491,9 +1491,12 @@ function startGame(user, seed) {
   say(`${teamName(me())} GM으로 취임`);
 }
 function ratingEst(t) { return 70 + G.teams[t].reduce((a, p) => a + (p.est - 70) * p.mpg, 0) / 240; }
-function aiRosterFloor() {   // 개막: AI 구단 로스터가 14명 미만이면(룰_팀운영 §34 최소 14명) FA를 최저 연봉 1년으로 채운다(프리시즌 재정 정리·캠프·거래로 빈 자리). 난수 미사용
+function aiRosterFloor() {   // 개막: AI 구단 로스터가 15명을 넘으면 정리하고, 14명 미만이면(룰_팀운영 §34 최소 14명) FA를 최저 연봉 1년으로 채운다(프리시즌 재정 정리·캠프·거래로 빈 자리). 난수 미사용
   const k = price(G.year);
   for (let t = 0; t < 30; t++) { if (t === G.user) continue; const R = G.teams[t]; let n = 0;
+    while (R.length > 15 && typeof cutPlayer === 'function') {   // 정규 로스터 최대 15명(§34) — 실제 데이터가 거래·계약 시점 차이로 16명인 팀도 개막 전 정리. 1라운드 신인 제외, 추정 OVR 낮고 남은 연봉 적은 선수부터
+      const c = R.filter(p => !(p.rookie && p.pick && p.pick <= 30)).sort((a, b) => (a.est + a.sal * Math.max(1, a.years) * .05) - (b.est + b.sal * Math.max(1, b.years) * .05))[0]; if (!c) break;
+      cutPlayer(t, c, { kind: 'cut' }); say(`[로스터] ${teamName(t)}, 개막 전 15명 정리 — ${c.name} 방출`); }
     while (R.length < 14) { const c = G.fa.filter(p => p.age < 35 && !p.slHold).sort((a, b) => b.est - a.est)[0]; if (!c) break;
       G.fa.splice(G.fa.indexOf(c), 1); Object.assign(c, { team: t, sal: P.MINSAL * k, years: 1, sched: null, opt: null, ext: null }); R.push(c); if (typeof markFA === 'function') markFA(c, t); n++; }
     if (n) { assignRoles(t); say(`[로스터] ${teamName(t)}, 개막 전 최저 연봉 계약 ${n}명으로 로스터 14명 충족`); } }
@@ -3587,15 +3590,40 @@ function twDay(S) {
     if (d < 8 || hrand(p.id, 'gl', G.year, d) >= .62) continue;   // G리그 일정: 11월~3월, 약 50경기
     glGame(p, d); twReadyCheck(p, t);
   } }
-  if (d % 7 === 6 && d < 82) for (let t = 0; t < 30; t++) if (t !== G.user) twAI(t);
+  if ((d % 7 === 6 || d === 80) && d < 82) for (let t = 0; t < 30; t++) if (t !== G.user) twAI(t);   // 주 1회 + 정규시즌 막바지(플레이오프 자격 마감 직전)
 }
-// AI 구단 시즌 중 판단: 한도 도달·NBA 준비·로스터 부족 시 정식 전환
+/* AI 구단 정규 로스터 목표 인원 (룰_CBA재정 §66-I): 2025-26 개막 30팀 중 16팀이 15번째 자리를 비웠다(대부분 택스·에이프런 팀 — 최저 연봉 1명도
+   택스 배율만큼 비싸고, 빈 자리가 있으면 투웨이 3명이 합계 90경기를 나눠 쓸 수 있다). 택스 근처 이상 = 90%, 그 아래 = 25% 확률로 14명 유지(팀·시즌 해시 — 주 난수 불변) */
+function aiStdTarget(t, y = G.year) {
+  const k = price(y), pay = payroll(t);
+  const p = pay > P.AP2 * k ? 1 : pay > (P.TAX - 3) * k ? .9 : .25;
+  return hrand('std15', y, t) < p ? 14 : 15;
+}
+const twIsTax = t => payroll(t) > (P.TAX - 3) * price(G.year);
+/* AI 구단 시즌 중 판단 (주 1회, 룰 §66-I). 실제 2024-25 정식 전환 26건: 10~1월 4건, 2월 7건, 3월 9건, 4월 4건 —
+   한도 도달·트레이드 마감 뒤 빈 자리·플레이오프 출전 자격(정식 계약만 가능)·다음 시즌 최저 연봉 2년 확보가 이유.
+   ① 14명 미만이면 가장 나은 투웨이를 전환 ② 50경기 한도·NBA 준비 선수는 빈 자리가 있으면 전환 ③ 2월 이후 빈 자리는 쓸 만한 투웨이로 채운다
+   (택스 팀은 더 늦게·덜) ④ 마감 뒤 만료 직전 최저 연봉 선수보다 확실히 나은 투웨이는 그 선수를 방출하고 전환 ⑤ 비운 투웨이 슬롯은 3월 초까지 다시 채운다.
+   판단은 추정 OVR(est)만. 주 난수 불변(해시) */
 function twAI(t) {
-  const R = G.teams[t];
+  const R = G.teams[t], d = G.S ? G.S.day : 0, tax = twIsTax(t), h = k => hrand('twai', k, G.year, t, d);
   for (const p of twOf(t).slice().sort((a, b) => b.est - a.est)) {
     if (R.length >= 15) break;
-    const want = R.length < 13 || ((p.twReady === G.year || (p.twG || 0) >= TW_GAMES) && p.est >= twMinStd(t) - 1);
+    const lo = twMinStd(t), lim = (p.twG || 0) >= TW_GAMES, rdy = p.twReady === G.year;
+    let want = R.length < 14 || ((lim || rdy) && p.est >= lo - 1);
+    if (!want && d >= 14 && p.est >= lo - 3 && (p.age <= 25 || p.est >= lo)) {   // 2월 ≈ 49번째 경기일, 3월 ≈ 62, 4월 ≈ 77
+      const pr = d >= 80 ? (tax ? .7 : .6) : d >= 74 ? (tax ? .2 : .35) : d >= 49 ? (tax ? .04 : .2) : p.est >= lo ? (tax ? .01 : .03) : 0;   // 택스 팀은 일할 최저 연봉이 가장 싼 막바지에
+      want = h('late' + p.id) < pr; }
     if (want) twConvert(t, p.id, true);
+  }
+  if (d >= 28 && R.length >= 15 && typeof cutPlayer === 'function') {
+    const best = twOf(t).slice().sort((a, b) => b.est - a.est)[0], k = price(G.year);
+    const c = R.filter(q => q.years <= 1 && q.sal <= 2 * P.MINSAL * k && !(q.rookie && q.pick && q.pick <= 30) && !(G.S.inj && G.S.inj[q.id] && G.S.inj[q.id].g > 20)).sort((a, b) => a.est - b.est)[0];
+    if (best && c && best.est >= c.est + (d >= DEADLINE_DAY ? 1.5 : 3) && h('cut') < (d >= DEADLINE_DAY ? .3 : .08)) { cutPlayer(t, c, { kind: 'cut' }); twConvert(t, best.id, true); }
+  }
+  if (d < TW_SIGN_LAST && twOf(t).length < TW_MAX && h('refill') < .5) {
+    const c = G.fa.filter(p => twEligible(p) && p.est < 75 && !p.slHold).sort((a, b) => b.est - a.est)[0];
+    if (c) twSign(t, c.id);
   }
 }
 
@@ -3622,7 +3650,8 @@ function twSign(t, pid) {
   if (G.phase === 'reg' && G.S && G.S.day >= TW_SIGN_LAST) return { ok: false, msg: '투웨이 계약은 3월 초까지만 맺을 수 있습니다.' };
   if (twOf(t).length >= TW_MAX) return { ok: false, msg: `투웨이 슬롯 ${TW_MAX}개가 모두 찼습니다.` };
   if (!twEligible(p)) return { ok: false, msg: `투웨이 자격 없음: NBA 경력 3년 이하(현재 ${yosOf(p)}년)·26세 이하만 가능합니다.` };
-  G.fa.splice(G.fa.indexOf(p), 1); Object.assign(p, { tw: true, team: t, sal: 0, years: 0, sched: null, opt: null, twYears: 1, twMode: 'auto', twG: 0, gl: null, ss: null, twExp: false }); G.tw[t].push(p);
+  const mid = G.phase === 'reg';   // 시즌 중 계약: 이번 시즌 NBA·G리그 기록은 선수에게 그대로 남는다(방출 뒤 재계약)
+  G.fa.splice(G.fa.indexOf(p), 1); Object.assign(p, { tw: true, team: t, sal: 0, years: 0, sched: null, opt: null, twYears: 1, twMode: 'auto', twG: 0, gl: mid ? p.gl || null : null, ss: mid ? p.ss || null : null, twExp: false }); G.tw[t].push(p);
   say(`${ABBR[t]} 투웨이 계약: ${p.name}`, t === G.user ? 'trade' : 'news');
   return { ok: true, msg: `${p.name} 투웨이 계약 (${fmt(twSal())}, 캡 미산입, 1년)` };
 }
@@ -3654,7 +3683,7 @@ function twOffseasonGrow() {
         opts: (ok ? [{ k: 'keep', l: '투웨이 1년 재계약' }] : []).concat([{ k: 'conv', l: '정식 계약 전환' }, { k: 'go', l: '놓아주기' }]), def: ok ? 'keep' : 'go', data: { pid: p.id } });
       continue; }
     const R = G.teams[t];
-    if (R.length < 15 && p.est >= twMinStd(t) + 1) twConvert(t, p.id, true);
+    if (R.length < aiStdTarget(t, G.year + 1) && p.est >= twMinStd(t) + 1) twConvert(t, p.id, true);
     else if (ok && p.est >= 63) p.twYears = 1; else twRelease(t, p.id, true);
   } });
 }
@@ -5173,7 +5202,7 @@ function campFinal() {
   if (!C) return;
   for (let t = 0; t < 30; t++) { if (t === u || typeof e10Of !== 'function') continue;
     for (const e of e10Of(t).slice().sort((a, b) => campScore(b) - campScore(a))) { const R = G.teams[t], ng = R.filter(p => guarNG(p)).sort((a, b) => campScore(a) - campScore(b))[0];
-      if (R.length < 15) { e10Move(t, e.id, 'std'); continue; }
+      if (R.length < (typeof aiStdTarget === 'function' ? aiStdTarget(t) : 15)) { e10Move(t, e.id, 'std'); continue; }
       if (ng && campScore(e) > campScore(ng) + 1) { cutPlayer(t, ng, { kind: 'cut' }); e10Move(t, e.id, 'std'); C.log.push(`${ABBR[t]} ${e.name} 캠프 경쟁 승리 → ${ng.name} 방출`); } } }
 }
 function campReg() {   // startReg에서 G.S 생성 뒤

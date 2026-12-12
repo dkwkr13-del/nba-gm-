@@ -470,7 +470,7 @@ function offseasonRest() {
   if (typeof stfOffseason === 'function') stfOffseason();   /* 스태프: 우리 감독은 우리가 정한다 · AI 감독 교체 · 계약 만료 (staff.js) */
   G.fa.sort((a, b) => b.est - a.est);
   for (let pass = 0; pass < 3; pass++) for (const t of Object.keys(G.teams).map(Number).sort((a, b) => G.wins[a] - G.wins[b])) {
-    const R = G.teams[t]; if (R.length >= 15 || !G.fa.length || t === G.user) continue; const pay = payroll(t);
+    const R = G.teams[t]; if (t === G.user || !G.fa.length || R.length >= (typeof aiStdTarget === 'function' ? aiStdTarget(t, Y + 1) : 15)) continue; const pay = payroll(t);   /* 택스 팀 다수는 15번째 자리를 비워 둔다(twoway.js aiStdTarget) */
     const elig = G.fa.filter(p => !(typeof buyoutBlock === 'function' && p.buyout && buyoutBlock(t, p)) && !p.slHold && aiFaFits(t, p, pay, Y + 1));
     const p = typeof aiFaPick === 'function' ? aiFaPick(t, elig, pass) : elig[0];   /* 궁합·선수 선호 반영(aichem.js) — 없으면 추정 OVR 순 첫 후보 */
     if (p) {

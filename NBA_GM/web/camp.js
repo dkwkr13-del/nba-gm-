@@ -116,7 +116,7 @@ function campFinal() {
   if (!C) return;
   for (let t = 0; t < 30; t++) { if (t === u || typeof e10Of !== 'function') continue;
     for (const e of e10Of(t).slice().sort((a, b) => campScore(b) - campScore(a))) { const R = G.teams[t], ng = R.filter(p => guarNG(p)).sort((a, b) => campScore(a) - campScore(b))[0];
-      if (R.length < 15) { e10Move(t, e.id, 'std'); continue; }
+      if (R.length < (typeof aiStdTarget === 'function' ? aiStdTarget(t) : 15)) { e10Move(t, e.id, 'std'); continue; }
       if (ng && campScore(e) > campScore(ng) + 1) { cutPlayer(t, ng, { kind: 'cut' }); e10Move(t, e.id, 'std'); C.log.push(`${ABBR[t]} ${e.name} 캠프 경쟁 승리 → ${ng.name} 방출`); } } }
 }
 function campReg() {   // startReg에서 G.S 생성 뒤

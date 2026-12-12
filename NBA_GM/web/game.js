@@ -112,9 +112,12 @@ function startGame(user, seed) {
   say(`${teamName(me())} GM으로 취임`);
 }
 function ratingEst(t) { return 70 + G.teams[t].reduce((a, p) => a + (p.est - 70) * p.mpg, 0) / 240; }
-function aiRosterFloor() {   // 개막: AI 구단 로스터가 14명 미만이면(룰_팀운영 §34 최소 14명) FA를 최저 연봉 1년으로 채운다(프리시즌 재정 정리·캠프·거래로 빈 자리). 난수 미사용
+function aiRosterFloor() {   // 개막: AI 구단 로스터가 15명을 넘으면 정리하고, 14명 미만이면(룰_팀운영 §34 최소 14명) FA를 최저 연봉 1년으로 채운다(프리시즌 재정 정리·캠프·거래로 빈 자리). 난수 미사용
   const k = price(G.year);
   for (let t = 0; t < 30; t++) { if (t === G.user) continue; const R = G.teams[t]; let n = 0;
+    while (R.length > 15 && typeof cutPlayer === 'function') {   // 정규 로스터 최대 15명(§34) — 실제 데이터가 거래·계약 시점 차이로 16명인 팀도 개막 전 정리. 1라운드 신인 제외, 추정 OVR 낮고 남은 연봉 적은 선수부터
+      const c = R.filter(p => !(p.rookie && p.pick && p.pick <= 30)).sort((a, b) => (a.est + a.sal * Math.max(1, a.years) * .05) - (b.est + b.sal * Math.max(1, b.years) * .05))[0]; if (!c) break;
+      cutPlayer(t, c, { kind: 'cut' }); say(`[로스터] ${teamName(t)}, 개막 전 15명 정리 — ${c.name} 방출`); }
     while (R.length < 14) { const c = G.fa.filter(p => p.age < 35 && !p.slHold).sort((a, b) => b.est - a.est)[0]; if (!c) break;
       G.fa.splice(G.fa.indexOf(c), 1); Object.assign(c, { team: t, sal: P.MINSAL * k, years: 1, sched: null, opt: null, ext: null }); R.push(c); if (typeof markFA === 'function') markFA(c, t); n++; }
     if (n) { assignRoles(t); say(`[로스터] ${teamName(t)}, 개막 전 최저 연봉 계약 ${n}명으로 로스터 14명 충족`); } }
