@@ -83,7 +83,7 @@ function twDay(S) {
   if (typeof tdDay === 'function') tdDay(S);   // 10일 계약 만료 정리
   if (typeof boDay === 'function') boDay(S);   // 트레이드 마감 뒤 AI 바이아웃 시장
   if (!G.tw) return;
-  if ((d % 7 === 6 || d === 80) && d < 82) for (let t = 0; t < 30; t++) if (t !== G.user) twAI(t);   // 주 1회 + 정규시즌 막바지(플레이오프 자격 마감 직전)
+  if ((d % 7 === 6 || d === 78 || d === 80) && d < 82) for (let t = 0; t < 30; t++) if (t !== G.user) twAI(t);   // 주 1회 + 4월 첫 주(78)·정규시즌 막바지(80, 플레이오프 자격 마감 직전). 주 1회 판단일 76은 3월 31일이라 4월 판단일을 하나 더 둔다
 }
 /* AI 구단 정규 로스터 목표 인원 (룰_CBA재정 §66-I): 2025-26 개막 30팀 중 16팀이 15번째 자리를 비웠다(대부분 택스·에이프런 팀 — 최저 연봉 1명도
    택스 배율만큼 비싸고, 빈 자리가 있으면 투웨이 3명이 합계 90경기를 나눠 쓸 수 있다). 택스 근처 이상 = 90%, 그 아래 = 25% 확률로 14명 유지(팀·시즌 해시 — 주 난수 불변) */
@@ -104,8 +104,8 @@ function twAI(t) {
     if (R.length >= 15) break;
     const lo = twMinStd(t), lim = (p.twG || 0) >= twLimOf(p) || (d >= 49 && R.length < 15 && twU15(G.S, t) >= TW_U15), rdy = p.twReady === G.year;
     let want = R.length < 14 || ((lim || rdy) && p.est >= lo - 1 && (d >= 80 || h('lim' + p.id) < .3));   // 한도에 닿아도 바로 전환하지 않고 쉬게 두다가 플레이오프 명단 마감 전에 전환하는 경우가 많다(주마다 30%, 마지막 판단일엔 전환)
-    if (!want && d >= 14 && p.est >= lo - 3 && (p.age <= 25 || p.est >= lo)) {   // 2월 ≈ 49번째 경기일, 3월 ≈ 62, 4월 ≈ 77
-      const pr = d >= 80 ? .85 : d >= 74 ? (tax ? .12 : .2) : d >= 62 ? (tax ? .03 : .06) : d >= 49 ? (tax ? .04 : .12) : p.est >= lo ? (tax ? .01 : .03) : 0;   // 택스 팀은 일할 최저 연봉이 가장 싼 막바지에
+    if (!want && d >= 14 && p.est >= lo - 3 && (p.age <= 25 || p.est >= lo)) {   // 2월 ≈ 49번째 경기일, 3월 ≈ 62, 4월 ≈ 77(tdCal 77 = 4월 1일). 막바지 확률은 4월부터 — 택스 팀은 일할 최저 연봉이 가장 싼 4월에 전환
+      const pr = d >= 80 ? .85 : d >= 77 ? (tax ? .12 : .2) : d >= 62 ? (tax ? .03 : .06) : d >= 49 ? (tax ? .04 : .12) : p.est >= lo ? (tax ? .01 : .03) : 0;   // 택스 팀은 일할 최저 연봉이 가장 싼 막바지에
       want = h('late' + p.id) < pr; }
     if (want) twConvert(t, p.id, true);
   }

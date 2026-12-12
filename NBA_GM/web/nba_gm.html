@@ -283,7 +283,7 @@ select,input[type=text],input[type=number]{max-width:100%}select[data-a=tteam]{w
 const P = {
   CAP: 164.961, TAX: 200.428, AP1: 209.015, AP2: 221.686, MAXSAL: 57.736, MINSAL: 1.357763, GROW: 1.07, NTMLE: 15.044, TPMLE: 6.064, TPEX: 9.096,   /* 2026-27 NBA 공식(pr.nba.com). TPEX = 확장 TPE 금액(2025-26 $8.527M × 캡 비율, 추정) */
   AGE_P: [18, 19, 20, 21, 22, 23, 24], AGE_W: [.07, .27, .15, .10, .22, .17, .02], BOARD_AGE: 2.5, GAP: { 18: 11, 19: 7.5, 20: 6.5, 21: 5, 22: 4, 23: 3.5, 24: 3 }, RK_KNEE: 79, RK_SLOPE: .4, AS_ROOKIE: 4,
-  FV: [[70, 1.2], [72, 2.2], [74, 4.5], [76, 8], [78, 13], [80, 18], [82, 23], [84, 28], [86, 33], [88, 38], [90, 44], [93, 50], [96, 56], [99, 62]],
+  FV: [[70, 2.45], [72, 3.1], [74, 5.8], [76, 9.2], [78, 13], [80, 19], [82, 25], [84, 33], [86, 41], [88, 48], [90, 53], [93, 58], [96, 63], [99, 68]],
   ROOKIE: [[1, 16.4], [5, 10.3], [10, 7.4], [15, 5.9], [20, 5.1], [30, 3.5]],
   MPG: [34, 32, 30, 28, 26, 24, 22, 18, 14, 12], GMPG: [34, 32, 30, 28, 26, 24, 22, 18, 14, 12],   /* 시즌 역할 출전도 팀 합 240분(옛 220분은 사용률 정규화 Σ USG×MPG=48과 겹쳐 상위 선수 USG가 약 9% 부풀었다 — 룰_선수시스템 §ROLE-OPP B) */
   EST_SIG: { 18: 11, 19: 9, 20: 9, 21: 6.5, 22: 3.8, 23: 3.4, 24: 3.2 },
@@ -2655,10 +2655,52 @@ function aiDeadline() {
   for (const s of sellers) for (const X of sellCands(s).slice(0, 1)) { const bid = bestBid(s, X, [], { panic: true }); if (bid && doBid(bid, 'deadline').ok) n++; }
   return n;
 }
+// 마감 주간 연봉 덜기(2026-12-12): 사치세를 내는 AI 팀이 벤치 선수를 로스터 자리가 빈 팀에 넘기고 2라운드 지명권만 주고받는다.
+//   실제 2025-26: 시즌 중 트레이드 29건 중 12건이 선수 ↔ 현금·2라운드·권리만 받는 거래, 대부분 택스 팀(BOS 2·DEN·PHI 2·GSW·CLE·ORL·LAC)이 마감 주간에 했다.
+//   게임은 현금 거래가 없어 받는 팀이 가장 값싼 2라운드 1장을 주고, 선수 가치가 마이너스면 보내는 팀이 2라운드를 얹는다.
+//   남는 택스 = 시즌 평균 페이롤로 계산(finance.js)하므로 절감액 = 택스(현재) − 택스(남은 시즌 비율만큼 연봉을 뺀 값) + 남은 연봉.
+const DUMP_D0 = DEADLINE_DAY - 6, DUMP_P = .16, DUMP_MAX = .07;   /* 마감 6일 전부터 하루 16%(마감 주간 약 65%) · 연봉 상한 캡의 7% */
+function dumpSave(t, p, f) { const pay = payroll(t), rep = typeof finRepeaterAI === 'function' && finRepeaterAI(t), tx = typeof taxOf === 'function' ? taxOf : () => 0;
+  return tx(pay, rep) - tx(pay - p.sal * f, rep) + p.sal * f; }
+function dumpCand(t, f) {
+  const R = G.teams[t], k = price(G.year), top = R.slice().sort((a, b) => b.est - a.est).slice(0, 8), S = G.S;
+  const L = []; for (const p of R) { if (top.includes(p) || p.td || p.tw || p.smax != null || isCore(t, p) || !(p.sal > 0) || p.sal > DUMP_MAX * capNow() || (p.rookie && p.pick && p.pick <= 20 && p.age <= 23) || (p.pro && p.pro.y === G.year)) continue;   /* 시즌 중 FA로 영입한 선수는 3개월 트레이드 제한 */
+    const sv = dumpSave(t, p, f) / k, loss = Math.max(0, aiVal(t, p)), sc = sv - loss; if (sv >= 3 && sc >= 2) L.push({ p, sv, loss, sc }); }
+  return L.sort((a, b) => b.sc - a.sc).slice(0, 4);   /* 절감이 큰 순서로 4명까지 — 받을 팀이 없는 악성 계약만 붙잡지 않게 */
+}
+function dumpTry(t, f) {
+  const CL = dumpCand(t, f); for (const c of CL) { const p = c.p, k = price(G.year), mine2 = picksOf(t).filter(q => q.rd === 2 && !q.cur).sort((a, b) => aiPickVal(t, a) - aiPickVal(t, b));
+  /* 받는 팀: 택스 아래에 남는 팀. 로스터가 꽉 찼으면 가장 낮은 만료 최저 연봉 선수를 방출하고 받는다(실제로 받는 팀이 방출로 자리를 만든 경우가 많다) */
+  const waiv = r => G.teams[r].length < 15 ? null : G.teams[r].filter(q => !q.td && !q.tw && q.years <= 1 && minExcOk(q) && !isCore(r, q) && !(q.pro && q.pro.y === G.year)).sort((a, b) => a.est - b.est)[0] || false;
+  const recv = [...Array(30).keys()].filter(r => r !== t && r !== G.user && payroll(r) + p.sal <= P.TAX * k - 2 * k && waiv(r) !== false).sort((a, b) => (G.teams[a].length - G.teams[b].length) || (plRebuilding(b) - plRebuilding(a)) || (payroll(a) - payroll(b)));
+  for (const r of recv) { const r2 = picksOf(r).filter(q => q.rd === 2 && !q.cur).sort((a, b) => aiPickVal(r, a) - aiPickVal(r, b)); if (!r2.length) continue;
+    /* 로스터가 꽉 찬 팀은 받은 선수와 자기 최하위 중 못한 쪽을 방출한다(실제로 받자마자 방출한 경우가 많다: 2026 CP3·Ball 등). 방출 비용은 남은 연봉의 절반으로 본다 */
+    const w0 = waiv(r), back = r2[0], drop = w0 && p.est < w0.est ? p : w0, rem = q => .5 * f * q.sal / k, add = [];
+    let g = (drop === p ? -rem(p) : aiVal(r, p)) - aiPickVal(r, back) - (drop && drop !== p ? Math.max(0, aiVal(r, drop)) + rem(drop) : 0);
+    for (const q of mine2) { if (g >= 0 || add.length >= 2) break; add.push(q); g += aiPickVal(r, q); }
+    if (g < 0) continue; const cost = add.reduce((a, q) => a + aiPickVal(t, q), 0) - aiPickVal(t, back); if (c.sv - c.loss - cost < 1) continue;
+    const legal = () => tradeLegal(t, [p.id], r, [], add.map(q => q.id), [back.id]).ok;
+    if (drop) { const w = drop === p ? w0 : drop, R = G.teams[r], i = R.indexOf(w); R.splice(i, 1); const ok = legal(); R.splice(i, 0, w); if (!ok) continue; if (drop !== p) { cutPlayer(r, drop, { kind: 'cut' }); assignRoles(r); } }
+    else if (!legal()) continue;
+    if (drop === p) { const R = G.teams[r], i = R.indexOf(w0); R.splice(i, 1); var hold = { R, i, w0 }; }   /* 받은 선수를 바로 방출: 거래 동안만 최하위를 빼 둔다 */
+    const x = execTradeAB(t, r, [p.id], [], add.map(q => q.id), [back.id], 'dump');
+    if (drop === p) { hold.R.splice(hold.i, 0, hold.w0); if (x.ok) { cutPlayer(r, p, { kind: 'cut' }); assignRoles(r); } }
+    if (x.ok) { G.dumpN = (G.dumpY === G.year ? G.dumpN || 0 : 0) + 1; G.dumpY = G.year; return 1; } }
+  }
+  return 0;
+}
+
+function aiDumpDay() {
+  const S = G.S; if (G.phase !== 'reg' || !S || G.flags.deadlinePassed || S.day < DUMP_D0 || S.day >= DEADLINE_DAY || S.dumpD === S.day) return 0; S.dumpD = S.day;
+  const f = seasonFrac(S.day), k = price(G.year); let n = 0;
+  for (let t = 0; t < 30; t++) { if (t === G.user || payroll(t) <= P.TAX * k || G.teams[t].length <= 13 || hrand('dump', G.year, S.day, t) >= DUMP_P) continue; n += dumpTry(t, f); }
+  return n;
+}
 // 매 진행 단계: 시즌 중 가끔, 오프시즌엔 조금 더 자주 AI 간 거래 시도 + 사용자 협상의 경쟁 입찰 갱신
 function aiMarketTick() {
   if (!G.picks || G.over) return;
   if (G.phase === 'reg' && !G.flags.deadlinePassed && G.S && G.S.day < DEADLINE_DAY && G.S.day > 5) { if (rnd() < .035) aiTryTrade(false); }
+  if (G.phase === 'reg') aiDumpDay();
   else if (G.phase === 'off') { if (rnd() < .2) aiTryTrade(false); }
   if (typeof negTick === 'function') negTick();
   if (typeof stashMarketTick === 'function') stashMarketTick();
@@ -3642,7 +3684,7 @@ function twDay(S) {
   if (typeof tdDay === 'function') tdDay(S);   // 10일 계약 만료 정리
   if (typeof boDay === 'function') boDay(S);   // 트레이드 마감 뒤 AI 바이아웃 시장
   if (!G.tw) return;
-  if ((d % 7 === 6 || d === 80) && d < 82) for (let t = 0; t < 30; t++) if (t !== G.user) twAI(t);   // 주 1회 + 정규시즌 막바지(플레이오프 자격 마감 직전)
+  if ((d % 7 === 6 || d === 78 || d === 80) && d < 82) for (let t = 0; t < 30; t++) if (t !== G.user) twAI(t);   // 주 1회 + 4월 첫 주(78)·정규시즌 막바지(80, 플레이오프 자격 마감 직전). 주 1회 판단일 76은 3월 31일이라 4월 판단일을 하나 더 둔다
 }
 /* AI 구단 정규 로스터 목표 인원 (룰_CBA재정 §66-I): 2025-26 개막 30팀 중 16팀이 15번째 자리를 비웠다(대부분 택스·에이프런 팀 — 최저 연봉 1명도
    택스 배율만큼 비싸고, 빈 자리가 있으면 투웨이 3명이 합계 90경기를 나눠 쓸 수 있다). 택스 근처 이상 = 90%, 그 아래 = 25% 확률로 14명 유지(팀·시즌 해시 — 주 난수 불변) */
@@ -3663,8 +3705,8 @@ function twAI(t) {
     if (R.length >= 15) break;
     const lo = twMinStd(t), lim = (p.twG || 0) >= twLimOf(p) || (d >= 49 && R.length < 15 && twU15(G.S, t) >= TW_U15), rdy = p.twReady === G.year;
     let want = R.length < 14 || ((lim || rdy) && p.est >= lo - 1 && (d >= 80 || h('lim' + p.id) < .3));   // 한도에 닿아도 바로 전환하지 않고 쉬게 두다가 플레이오프 명단 마감 전에 전환하는 경우가 많다(주마다 30%, 마지막 판단일엔 전환)
-    if (!want && d >= 14 && p.est >= lo - 3 && (p.age <= 25 || p.est >= lo)) {   // 2월 ≈ 49번째 경기일, 3월 ≈ 62, 4월 ≈ 77
-      const pr = d >= 80 ? .85 : d >= 74 ? (tax ? .12 : .2) : d >= 62 ? (tax ? .03 : .06) : d >= 49 ? (tax ? .04 : .12) : p.est >= lo ? (tax ? .01 : .03) : 0;   // 택스 팀은 일할 최저 연봉이 가장 싼 막바지에
+    if (!want && d >= 14 && p.est >= lo - 3 && (p.age <= 25 || p.est >= lo)) {   // 2월 ≈ 49번째 경기일, 3월 ≈ 62, 4월 ≈ 77(tdCal 77 = 4월 1일). 막바지 확률은 4월부터 — 택스 팀은 일할 최저 연봉이 가장 싼 4월에 전환
+      const pr = d >= 80 ? .85 : d >= 77 ? (tax ? .12 : .2) : d >= 62 ? (tax ? .03 : .06) : d >= 49 ? (tax ? .04 : .12) : p.est >= lo ? (tax ? .01 : .03) : 0;   // 택스 팀은 일할 최저 연봉이 가장 싼 막바지에
       want = h('late' + p.id) < pr; }
     if (want) twConvert(t, p.id, true);
   }

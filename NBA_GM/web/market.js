@@ -85,10 +85,52 @@ function aiDeadline() {
   for (const s of sellers) for (const X of sellCands(s).slice(0, 1)) { const bid = bestBid(s, X, [], { panic: true }); if (bid && doBid(bid, 'deadline').ok) n++; }
   return n;
 }
+// 마감 주간 연봉 덜기(2026-12-12): 사치세를 내는 AI 팀이 벤치 선수를 로스터 자리가 빈 팀에 넘기고 2라운드 지명권만 주고받는다.
+//   실제 2025-26: 시즌 중 트레이드 29건 중 12건이 선수 ↔ 현금·2라운드·권리만 받는 거래, 대부분 택스 팀(BOS 2·DEN·PHI 2·GSW·CLE·ORL·LAC)이 마감 주간에 했다.
+//   게임은 현금 거래가 없어 받는 팀이 가장 값싼 2라운드 1장을 주고, 선수 가치가 마이너스면 보내는 팀이 2라운드를 얹는다.
+//   남는 택스 = 시즌 평균 페이롤로 계산(finance.js)하므로 절감액 = 택스(현재) − 택스(남은 시즌 비율만큼 연봉을 뺀 값) + 남은 연봉.
+const DUMP_D0 = DEADLINE_DAY - 6, DUMP_P = .16, DUMP_MAX = .07;   /* 마감 6일 전부터 하루 16%(마감 주간 약 65%) · 연봉 상한 캡의 7% */
+function dumpSave(t, p, f) { const pay = payroll(t), rep = typeof finRepeaterAI === 'function' && finRepeaterAI(t), tx = typeof taxOf === 'function' ? taxOf : () => 0;
+  return tx(pay, rep) - tx(pay - p.sal * f, rep) + p.sal * f; }
+function dumpCand(t, f) {
+  const R = G.teams[t], k = price(G.year), top = R.slice().sort((a, b) => b.est - a.est).slice(0, 8), S = G.S;
+  const L = []; for (const p of R) { if (top.includes(p) || p.td || p.tw || p.smax != null || isCore(t, p) || !(p.sal > 0) || p.sal > DUMP_MAX * capNow() || (p.rookie && p.pick && p.pick <= 20 && p.age <= 23) || (p.pro && p.pro.y === G.year)) continue;   /* 시즌 중 FA로 영입한 선수는 3개월 트레이드 제한 */
+    const sv = dumpSave(t, p, f) / k, loss = Math.max(0, aiVal(t, p)), sc = sv - loss; if (sv >= 3 && sc >= 2) L.push({ p, sv, loss, sc }); }
+  return L.sort((a, b) => b.sc - a.sc).slice(0, 4);   /* 절감이 큰 순서로 4명까지 — 받을 팀이 없는 악성 계약만 붙잡지 않게 */
+}
+function dumpTry(t, f) {
+  const CL = dumpCand(t, f); for (const c of CL) { const p = c.p, k = price(G.year), mine2 = picksOf(t).filter(q => q.rd === 2 && !q.cur).sort((a, b) => aiPickVal(t, a) - aiPickVal(t, b));
+  /* 받는 팀: 택스 아래에 남는 팀. 로스터가 꽉 찼으면 가장 낮은 만료 최저 연봉 선수를 방출하고 받는다(실제로 받는 팀이 방출로 자리를 만든 경우가 많다) */
+  const waiv = r => G.teams[r].length < 15 ? null : G.teams[r].filter(q => !q.td && !q.tw && q.years <= 1 && minExcOk(q) && !isCore(r, q) && !(q.pro && q.pro.y === G.year)).sort((a, b) => a.est - b.est)[0] || false;
+  const recv = [...Array(30).keys()].filter(r => r !== t && r !== G.user && payroll(r) + p.sal <= P.TAX * k - 2 * k && waiv(r) !== false).sort((a, b) => (G.teams[a].length - G.teams[b].length) || (plRebuilding(b) - plRebuilding(a)) || (payroll(a) - payroll(b)));
+  for (const r of recv) { const r2 = picksOf(r).filter(q => q.rd === 2 && !q.cur).sort((a, b) => aiPickVal(r, a) - aiPickVal(r, b)); if (!r2.length) continue;
+    /* 로스터가 꽉 찬 팀은 받은 선수와 자기 최하위 중 못한 쪽을 방출한다(실제로 받자마자 방출한 경우가 많다: 2026 CP3·Ball 등). 방출 비용은 남은 연봉의 절반으로 본다 */
+    const w0 = waiv(r), back = r2[0], drop = w0 && p.est < w0.est ? p : w0, rem = q => .5 * f * q.sal / k, add = [];
+    let g = (drop === p ? -rem(p) : aiVal(r, p)) - aiPickVal(r, back) - (drop && drop !== p ? Math.max(0, aiVal(r, drop)) + rem(drop) : 0);
+    for (const q of mine2) { if (g >= 0 || add.length >= 2) break; add.push(q); g += aiPickVal(r, q); }
+    if (g < 0) continue; const cost = add.reduce((a, q) => a + aiPickVal(t, q), 0) - aiPickVal(t, back); if (c.sv - c.loss - cost < 1) continue;
+    const legal = () => tradeLegal(t, [p.id], r, [], add.map(q => q.id), [back.id]).ok;
+    if (drop) { const w = drop === p ? w0 : drop, R = G.teams[r], i = R.indexOf(w); R.splice(i, 1); const ok = legal(); R.splice(i, 0, w); if (!ok) continue; if (drop !== p) { cutPlayer(r, drop, { kind: 'cut' }); assignRoles(r); } }
+    else if (!legal()) continue;
+    if (drop === p) { const R = G.teams[r], i = R.indexOf(w0); R.splice(i, 1); var hold = { R, i, w0 }; }   /* 받은 선수를 바로 방출: 거래 동안만 최하위를 빼 둔다 */
+    const x = execTradeAB(t, r, [p.id], [], add.map(q => q.id), [back.id], 'dump');
+    if (drop === p) { hold.R.splice(hold.i, 0, hold.w0); if (x.ok) { cutPlayer(r, p, { kind: 'cut' }); assignRoles(r); } }
+    if (x.ok) { G.dumpN = (G.dumpY === G.year ? G.dumpN || 0 : 0) + 1; G.dumpY = G.year; return 1; } }
+  }
+  return 0;
+}
+
+function aiDumpDay() {
+  const S = G.S; if (G.phase !== 'reg' || !S || G.flags.deadlinePassed || S.day < DUMP_D0 || S.day >= DEADLINE_DAY || S.dumpD === S.day) return 0; S.dumpD = S.day;
+  const f = seasonFrac(S.day), k = price(G.year); let n = 0;
+  for (let t = 0; t < 30; t++) { if (t === G.user || payroll(t) <= P.TAX * k || G.teams[t].length <= 13 || hrand('dump', G.year, S.day, t) >= DUMP_P) continue; n += dumpTry(t, f); }
+  return n;
+}
 // 매 진행 단계: 시즌 중 가끔, 오프시즌엔 조금 더 자주 AI 간 거래 시도 + 사용자 협상의 경쟁 입찰 갱신
 function aiMarketTick() {
   if (!G.picks || G.over) return;
   if (G.phase === 'reg' && !G.flags.deadlinePassed && G.S && G.S.day < DEADLINE_DAY && G.S.day > 5) { if (rnd() < .035) aiTryTrade(false); }
+  if (G.phase === 'reg') aiDumpDay();
   else if (G.phase === 'off') { if (rnd() < .2) aiTryTrade(false); }
   if (typeof negTick === 'function') negTick();
   if (typeof stashMarketTick === 'function') stashMarketTick();
