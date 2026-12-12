@@ -119,7 +119,15 @@ function twAI(t) {
     const c = G.fa.filter(p => twEligible(p) && p.est < 75 && !p.slHold && !(p.ss && p.ss.g)).sort((a, b) => b.est - a.est)[0];   // 시즌 중 투웨이 영입은 주로 G리그·미계약 선수(이번 시즌 NBA 출전 없는 선수)
     if (c) twSign(t, c.id);
   }
+  /* 투웨이 교체: 슬롯이 다 찼고, G리그·미계약 선수 중 지금 투웨이보다 확실히 나은 선수가 있으면 가장 처지는 투웨이를 풀고 바꾼다.
+     실제 구단은 시즌 중 투웨이를 자주 갈아 끼운다 — 2024-25 한 시즌 NBA 경기에 나선 선수 569명(게임은 약 545명, 차이 대부분이 투웨이·짧은 계약 선수) */
+  if (d >= 7 && d < TW_SIGN_LAST && twOf(t).length >= TW_MAX && h('churn') < TW_CHURN) {
+    const w = twOf(t).filter(p => p.twReady !== G.year && !(p.rookie && p.pick)).sort((a, b) => a.est - b.est)[0];
+    const c = w && G.fa.filter(p => twEligible(p) && p.est < 75 && !p.slHold && !p.td && !(p.ss && p.ss.g) && !(p.twOut && p.twOut.t === t && p.twOut.y === G.year)).sort((a, b) => b.est - a.est)[0];   // 시즌 중 투웨이 영입과 같은 풀(이번 시즌 NBA 출전 없는 선수 — 투웨이 출전 한도는 계약 기준), 같은 팀이 이번 시즌 푼 선수 제외
+    if (c && c.est >= w.est + TW_CHURN_GAP) { twRelease(t, w.id, true); w.twOut = { t, y: G.year }; twSign(t, c.id); }
+  }
 }
+const TW_CHURN = .35, TW_CHURN_GAP = .5;
 
 // ── 조작 ──
 function twConvert(t, pid, force) {
