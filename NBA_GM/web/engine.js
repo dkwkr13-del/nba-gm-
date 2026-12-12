@@ -209,11 +209,14 @@ function grow(p, rb = 0, mrb = 0) {
   const fr = ev && ev.f ? Math.max(ev.f, growFrac(a)) : growFrac(a);   /* 그해 남은 폭을 메우는 비율(이벤트면 더 큼) */
   if (a <= 26) step = (p.peak - p.ovr) * fr + gauss(0, 1.0);
   else { const ad = a - declineShift(p); let d = driftExp(Math.max(27, ad)); if (d < 0 && p.flag.includes('major_inj')) d *= 1.5;   /* 큰 부상 경험: 쇠퇴 ×1.5(§55) */
-    step = gauss(d, DRIFT_SD(Math.max(27, ad))); }
+    /* 27세+: 해마다의 출렁임(z·부진한 오프시즌)은 누적되지 않고 0.6씩 이어지다 사라진다(AR(1), 2026-12-12). 평균 변화 = 나이 곡선 그대로,
+       연간 변화 표준편차 = DRIFT_SD 그대로(z 표준편차 ×0.9). 종전 무작위 보행은 5시즌에 편차가 √5배로 쌓여 상위 꼬리가 부풀었다(85+ 52 → 73명, 8시드).
+       인원 상한은 없다: 실제처럼 좋은 해·나쁜 해가 다음 해로 일부만 이어질 뿐이다. */
+    const z = gauss(0, DRIFT_SD(Math.max(27, ad)) * .9), r0 = p.rw || 0; step = d + z - .4 * r0; p.rw = .6 * r0 + z; }
   if (a <= 26 && step > 0 && p.avail < .5) step *= .5;
   if (p._men) { mrb += .4; }   /* 멘토링: 잠재까지 가는 속도만 */
   if (mrb > 0) step += Math.min(mrb, Math.max(0, p.peak - p.ovr - step)); else step += mrb;   /* 출전 시간: 잠재까지 가는 속도만 바꾼다(잠재 상향 없음) */   /* 부상 시즌: 성장 50% 감소(룰_팀운영 개발 트리거) */
-  if (rnd() < .07) step -= 2;   /* 부진한 오프시즌. 큰 부상은 시즌 중 부상 모델(§54)이 따로 낸다 */
+  if (rnd() < .07) { step -= 2; if (a > 26) p.rw = (p.rw || 0) - 2; }   /* 부진한 오프시즌(27세+는 위 출렁임에 포함돼 이후 회복). 큰 부상은 시즌 중 부상 모델(§54)이 따로 낸다 */
   step += rb + (typeof facGrow === 'function' ? facGrow(p) : 0) + (typeof stfGrow === 'function' ? stfGrow(p) : 0); if (rb > 0 && a <= 28) p.peak += rb * .6;
   if (p.midG && p.midG.y === G.year) { step -= p.midG.v * (a <= 26 ? 1 - fr : 1); delete p.midG; }   /* 올스타 휴식기에 앞당긴 성장분(midU24): 기본 성장이 '남은 폭 × 비율'이라 이미 v×비율만큼 줄었으니 나머지만 뺀다 → 연말 OVR 기대값 불변 */
   step = Math.min(8, step);   /* §55 연간 순증가 상한 +8 */
@@ -224,7 +227,11 @@ function grow(p, rb = 0, mrb = 0) {
     else if (ev && ev.k !== 'cb' && p.ovr >= 76) say(`${p.name}(${p.team != null && p.team >= 0 ? ABBR[p.team] : 'FA'}) ${GEV_KO[ev.k]} — 리그가 주목하는 성장`, 'news'); }
   delete p._men;
   p.avail = rnd() < .12 ? uni(.3, .8) : rnd() < .015 ? .1 : 1;
-  p.est = p.ovr + gauss(0, Math.max(1.4, 3.5 - .5 * Math.max(0, p.age - 21)));
+  /* 공개 추정 갱신(2026-12-12): 관측 오차 표준편차 = 0.8 + 2.2·e^(−누적 출전분/2000)(시작 때 real.js 관측 오차와 같은 식),
+     오차는 해마다 새로 뽑지 않고 지난 오차를 0.6 이어받는다(정상 상태 표준편차 그대로). 종전: 나이만 보고 해마다 새 오차(21세 이하 3.5·26세+ 1.4)
+     → 화면 OVR이 해마다 ±3~5 출렁이고, 상위 꼬리가 부풀어 85+가 2~5시즌 만에 52 → 78명(8시드 평균)으로 늘었다. */
+  { const cm = p.cmin = (p.cmin != null ? p.cmin : (p.real && p.real.mp) || 0) + (p.ss && p.ss.min || 0), sdE = .8 + 2.2 * Math.exp(-cm / 2000), e0 = clamp(p.est - o0, -3 * sdE, 3 * sdE);
+    p.est = p.ovr + .6 * e0 + .8 * gauss(0, sdE); }
   if (typeof stfAfterGrow === 'function') stfAfterGrow(p);
 }
 function value(p, t = 0, ovr = null) { const o = ovr == null ? p.ovr : ovr; const v = o >= 70 ? FV(o) : FV(70) * .6; return v * Math.pow(P.GROW, t) * Math.pow(p.avail, .9); }

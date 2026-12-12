@@ -7,8 +7,13 @@
   ../tools/engine_quantiles.json  엔진 균형 분포 분위수 (engine_quantiles.js 로 생성)
 
 공개 추정 OVR(est) 산출식 — 모두 '관측 추정치'이며 숨은 실제 OVR은 게임 시작 때 시드로 따로 만든다(engine: newRealLeague).
-  1) 기록 기반(src='stats', 출전 150분 이상): REAL.target 순위를 엔진 분포 분위수에 맞춘다(rank → quantile mapping).
+  1) 기록 기반(src='stats', 출전 150분 이상): 영향력 점수 impact() 순위를 엔진 분포 분위수에 맞춘다(rank → quantile mapping).
      로스터 선수 중 기록 보유자 비율을 감안해 분위 p 를 p×COVER 로 압축(기록 없는 선수는 대체로 하위권).
+     impact = 2.15·BPM·w + 0.40·(역할 출전 − 22) + 0.12·(USG% − 20) + 80·WS/48·w,  w = 출전분/(출전분 + 2500)   (2026-12-12 재보정)
+       종전 target(76.5 + 2.15·BPM·출전분/(출전분+600) + 0.22·(출전−22) + 0.12·(USG−20))은 박스 기록만 봐서 수비 강팀(SAS·OKC·NYK) 선수를 낮게,
+       표본 적은 고효율 선수를 높게 잡았다. WS/48(팀 수비 성적을 나눠 받는 지표)·출전 시간(감독 평가) 비중을 올리고 표본 축소를 강하게 했다.
+       기준: 2026-27 개막 시장 승수(DraftKings, SI 2026-10-15 30팀) 대비 팀 상위 10명 가중 est의 상관 0.847 → 0.907, 평균 오차 4.4 → 3.6승(팀 1개 빼고 맞추기 4.7 → 3.9).
+     + 나이 보정 0.5 × driftExp(나이−1): 기록 가중 중심이 지금보다 약 1시즌 앞이라, 그 사이 나이 변화를 엔진 성장·쇠퇴 정본표(§55, PMC6690864)의 절반만 더한다.
   2) 1라운드 루키 계약·기록 부족(src='draft'): 76 − 0.22×(픽−1) − 1.0×(나이−19), 62~77
   3) 그 외 기록 부족(src='salary'): 엔진 시장가치 FV(ovr)의 역함수로 2026-27 연봉 → ovr, 64~82
   4) 투웨이·기록 부족(src='twoway'): 63 − 0.5×max(0, 나이−22)
@@ -38,13 +43,17 @@ allp = [(t, p) for t in S['teams'] for p in t['players']]
 stat = [(t, p) for t, p in allp if p['contract']['type'] != 'twoway' and nn(p['name']) in R and R[nn(p['name'])]['mp'] >= MIN_MP]
 std = [x for x in allp if x[1]['contract']['type'] != 'twoway']
 COVER = len(stat) / len(std)
-order = sorted(stat, key=lambda x: -R[nn(x[1]['name'])]['target'])
-tq = sorted(R[nn(p['name'])]['target'] for _, p in stat)  # 오름차순, 순위 보간용
-def stat_est(target):
-    # target 이하 비율 → 상위 분위 p
-    below = sum(1 for v in tq if v < target) + .5 * sum(1 for v in tq if v == target)
+def impact(rr):  # 기록 영향력 점수(순위만 쓴다) — 위 1) 참조
+    m = rr['mp']; b = rr['basis']; w = m / (m + 2500)
+    return 2.15 * (b.get('bpm') or 0) * w + .40 * (rr['role']['mpg'] - 22) + .12 * ((b.get('usg') or 20) - 20) + 80 * (b.get('ws48') or 0) * w
+def drift(a):  # engine.js driftExp(정본 성장·쇠퇴표)와 같은 값
+    return 2.2 if a <= 22 else 1.0 if a <= 25 else .5 if a <= 26 else 0 if a <= 28 else -.5 if a <= 29 else -1.3 if a <= 31 else -2.0 if a <= 32 else -3.0 if a <= 33 else -3.3 if a <= 34 else -4.0 if a <= 35 else -5.5
+tq = sorted(impact(R[nn(p['name'])]) for _, p in stat)  # 오름차순, 순위 보간용
+def stat_est(rr, age):
+    # impact 이하 비율 → 상위 분위 p, 그 뒤 나이 보정
+    v = impact(rr); below = sum(1 for x in tq if x < v) + .5 * sum(1 for x in tq if x == v)
     p = 1 - below / len(tq)
-    return qmap(clamp(p * COVER, 0, 1))
+    return qmap(clamp(p * COVER, 0, 1)) + .5 * drift(age - 1)
 
 # ── 아키타입: 기록 기반 능력치 특징 z점수 × 코드별 가중치, 포지션 호환 코드 중 최댓값 ──
 def feats(a, t):
@@ -87,7 +96,7 @@ def conv(p, team):
     k = nn(p['name']); rr = R.get(k); c = p['contract']; typ = c['type']
     sal = [round(x / 1e6, 3) for x in c['salaries']] or [0]
     has = rr is not None and rr['mp'] >= MIN_MP; dr = p.get('draft') or {}
-    if has: est, src = stat_est(rr['target']), 'stats'
+    if has: est, src = stat_est(rr, p['age']), 'stats'
     elif typ == 'twoway': est, src = 63 - .5 * max(0, p['age'] - 22), 'twoway'
     elif typ == 'rookie' and dr.get('round') == 1 and dr.get('pick'): est, src = clamp(76 - .22 * (dr['pick'] - 1) - 1.0 * (p['age'] - 19), 62, 77), 'draft'
     else: est, src = clamp(inv_fv(sal[0]), 64, 82), 'salary'
@@ -130,11 +139,11 @@ ros = {nn(p['name']) for _, p in allp}
 fa = []
 for k, rr in R.items():
     if k in ros or rr['mp'] < MIN_MP or rr['age'] >= 37 or not (set(rr['seasons']) & {'2026', '2027'}): continue
-    est = stat_est(rr['target']); pos = rr.get('pos', 'SF'); a1, a2 = arch_of(rr, pos, est)
+    est = stat_est(rr, int(rr['age'])); pos = rr.get('pos', 'SF'); a1, a2 = arch_of(rr, pos, est)
     fa.append({'n': rr['name'], 'pos': pos, 'age': int(rr['age']), 'est': round(est, 1), 'src': 'stats', 'a': a1, 'a2': a2, 'mp': rr['mp'], 'g': rr['g'], 'ss': rr['seasons'],
                'usg': round(rr['tend']['usg'] / 100, 3), 'ts': rr['basis']['ts'], 'b': {x: rr['basis'][x] for x in ('pts', 'trb', 'ast', 'ts', 'usg', 'bpm', 'per', 'fg3') if x in rr['basis']}, 'ty': 'fa', **rt_fields(rr)})
 meta = {'roster_source': S['source'], 'ratings_source': 'Basketball-Reference NBA_2025~2027 per_game/advanced/shooting/per_poss (가중 0.6/1.0/1.5×출전분), 2026-11-27 수집',
-        'est_method': '공개 추정 OVR: 기록 보유자 순위→엔진 분포 분위수 매핑(COVER=%.3f), 기록 부족은 지명순위/연봉(FV 역함수)/투웨이 규칙 — data/README.md 참조' % COVER,
+        'est_method': '공개 추정 OVR: 기록 영향력 점수(BPM·WS/48·출전·사용률) 순위→엔진 분포 분위수 매핑(COVER=%.3f) + 나이 보정 0.5×정본 성장표, 기록 부족은 지명순위/연봉(FV 역함수)/투웨이 규칙 — data/README.md 참조' % COVER,
         'fa_note': '로스터에 없는 최근(2026·2027 시즌 기록) 선수를 FA로 둔다. 실제 계약·은퇴 여부는 확인하지 않았다(소속 미확인).',
         'cap2027': S.get('cap2027'), 'pickDeals': S.get('pickDeals'), 'built_by': 'data/tools/build_real_league.py'}
 js = '// 자동 생성: data/tools/build_real_league.py — 직접 수정하지 말 것\nconst REALDATA = ' + json.dumps({'meta': meta, 'teams': teams, 'fa': fa}, ensure_ascii=False, separators=(',', ':')) + ';\nif (typeof module !== \'undefined\') module.exports = REALDATA;\n'

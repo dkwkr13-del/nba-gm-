@@ -8,7 +8,7 @@ function fromReal(d, t) {
   const est = d.est, mp = d.mp || 0;
   const sdObs = d.src === 'stats' ? .8 + 2.2 * Math.exp(-mp / 2000) : 3.0;           // 관측 표본이 적을수록 실제와 추정의 차이가 크다
   const ovr = clamp(est + gauss(0, sdObs), 45, 99);
-  const gap = GAP_AGE[d.age] || 0, peak = d.age <= 26 ? Math.max(ovr, ovr + gap + gauss(0, gap * .6 + 1)) : ovr;
+  const gap = (GAP_AGE[d.age] || 0) * clamp((88 - ovr) / 13, 0.2, 1), peak = d.age <= 26 ? Math.max(ovr, ovr + gap + gauss(0, gap * .6 + 1)) : ovr;
   const p = makeFiller(t, ovr);
   Object.assign(p, { name: d.n, age: d.age, ovr, peak, tc: peak + (d.age <= 22 ? 2 : 0), sig: d.age <= 22 ? (P.EST_SIG[d.age] || 3.8) : 2, arch: d.a, arch2: d.a2 || null,
     est, estCeil: peak, maxOvr: ovr, ts: d.ts || .54, team: t,

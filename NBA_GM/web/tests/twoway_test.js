@@ -58,7 +58,7 @@ const { chromium } = require('playwright'); const path = require('path');
     // W10 화면: 투웨이 카드·출전 한도·G리그 기록 표시, 숨은 값 없음
     { if (twOf(me()).length < 2) for (const p of G.fa.filter(q => twEligible(q)).slice(0, 2)) twSign(me(), p.id);
       const p = twOf(me())[0]; p.gl = { g: 10, min: 300, pts: 150, reb: 50, ast: 30 }; const h = twCard(), m = playerModal(p.id), fa = twFaCard();
-      ok('W10', /투웨이 계약/.test(h) && pageRoster().includes(h) && /NBA 출전/.test(h) && h.includes('15.0점') && /G리그/.test(m) && /투웨이 후보/.test(fa) && !/잠재|peak|실제 OVR/.test(h + m + fa) && h.includes(`<b>${Math.round(p.est)}</b>`),
+      ok('W10', /투웨이 계약/.test(h) && pageRoster().includes(h) && /NBA 출전/.test(h) && h.includes('15.0점') && /G리그/.test(m) && /투웨이 후보/.test(fa) && !/잠재|peak|실제 OVR/.test(h + m + fa) && h.includes(`<b>${ovrShow(p)}</b>`),
         '로스터 투웨이 카드(출전 한도·G리그 기록·운용·전환/방출), 선수 카드 G리그, FA 투웨이 후보 — 추정 OVR만 표시'); }
     return out;
   });

@@ -31,7 +31,7 @@ const { chromium } = require('playwright'); const path = require('path');
     // F4 먼저 끝낸 팀은 쉬는 날 회복(−25)
     { fresh(); const S = G.S; let idle = null; for (let i = 0; i < 30 && G.po.ran < 4; i++) { const r = G.po.ran, before = Object.assign({}, S.fat); poPlayDay(); const done = G.po.series.filter(z => z.round === r && !z.live && z.games.length < 7 && G.po.ran === r);
         for (const z of done) { const w = G.teams[z.w].find(p => before[p.id] > 30); if (w && !z.games.slice(-1)[0].includes(-1) && S.fat[w.id] != null && G.po.series.filter(y => y.round === r && y.live).length) { const b0 = S.fat[w.id]; poPlayDay(); if (G.po.ran === r) idle = [b0, fatOf(S, w.id)]; break; } } if (idle) break; }
-      ok('F4', !idle || idle[1] <= idle[0] - 24.9, idle ? `시리즈를 먼저 끝낸 팀 선수 피로 ${idle[0].toFixed(0)} → 쉬는 날 뒤 ${idle[1].toFixed(0)}(숨김 값)` : '대기 상황 없음(이 시드)'); }
+      ok('F4', !idle || idle[1] <= Math.max(0, idle[0] - 24.9), idle ? `시리즈를 먼저 끝낸 팀 선수 피로 ${idle[0].toFixed(0)} → 쉬는 날 뒤 ${idle[1].toFixed(0)}(숨김 값)` : '대기 상황 없음(이 시드)'); }
     // F5 트레이너 대화(복귀 제한): 위험 높으면 단축 거절·같은 요청 반복엔 같은 답, 위험 낮으면 타협안 → 수락 시 실제 제한 경기 수 변경. 직권 해제는 관계 악화
     { fresh(); G.phase = 'reg'; const S = G.S, p = G.teams[u].slice().sort((a, c) => c.est - a.est)[2]; S.ret = S.ret || {}; delete S.inj[p.id];
       p.injH = [{ y: G.year, d: 30, k: '햄스트링', g: 40 }, { y: G.year - 1, d: 20, k: '햄스트링', g: 12 }, { y: G.year - 2, d: 20, k: '햄스트링', g: 9, re: true }]; S.ret[p.id] = { g: 20, rust: 2, lim: 8 };
