@@ -477,7 +477,7 @@ function assignRoles(t) {
   promoteTargets(R, t, P.MPG);
   const uv = p => rkUsgCap(p, p.usgVis * rkUsgMul(p, +t));
   R.forEach((p, i) => { p.mpg = i < P.MPG.length ? P.MPG[i] : 0; p.usg = uv(p) + (coach ? (hrand('cusg', t, p.id, G.year) - .5) * .0866 : 0); });   /* 신임 감독의 역할 재평가: 시즌별 고정(해시, 주 난수 미사용 — 재호출해도 같은 값) */
-  const rot = R.filter(p => p.mpg > 0); const raw = rot.map(p => Math.pow(Math.max(.10, p.usg), 2));
+  const rot = R.filter(p => p.mpg > 0); const raw = rot.map(p => Math.pow(Math.max(.10, p.usg), P.USG_POW || 2));
   const k = 48 / rot.reduce((a, p, i) => a + raw[i] * p.mpg, 0); rot.forEach((p, i) => p.usg = raw[i] * k);
   for (let it = 0; it < 3; it++) {
     let over = 0; for (const p of rot) { const cap = uv(p) + .03; if (p.usg > cap) { over += (p.usg - cap) * p.mpg; p.usg = cap; } }
