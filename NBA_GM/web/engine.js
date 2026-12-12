@@ -749,18 +749,27 @@ function playGame(S, h, a, box = true) {   /* 포제션 엔진(pxGame)으로 치
   if (!box) return { ph, pa, x, bx }; return { ph, pa, x, bh: boxFor(S, h, ph, ot, bx[0]), ba: boxFor(S, a, pa, ot, bx[1]) };
 }
 const DEADLINE_DAY = 52, ALLSTAR_DAY = 56;
-/* 하드십 예외(NBA 규정: 4명 이상이 3경기 이상 결장해 뛸 선수가 모자라면 리그가 임시 로스터 자리를 승인, 최대 2명) — 게임 단순화:
-   정규시즌 그날 부상이 아닌 로스터 + 투웨이가 8명 미만이고 3경기 이상 결장 중인 선수가 4명 이상이면, FA 중 OVR이 가장 높은 선수와
-   잔여 시즌 비례(seasonFrac, 달력 날짜) 최저 연봉 비보장 계약(p.hship, 뛸 선수가 8명이 될 때까지, 최대 3명). 부상이 아닌 정규 선수가 11명 이상으로 돌아오면 방출(비보장이라 데드캡 없음). 우리 팀도 같은 규칙(소식으로 알림). 주 난수 미사용 */
+/* 하드십 예외(룰_CBA재정 §4: 4명 이상이 3경기 이상 결장해 뛸 선수가 모자라면 리그가 15인 밖 임시 자리를 승인) — 게임 단순화:
+   정규시즌 그날 부상이 아닌 로스터 + 투웨이가 8명 미만이고 3경기 이상 결장 중인 선수가 4명 이상이면, FA 중 추정 OVR이 가장 높은 선수와
+   하드십 10일 계약(twoway.js tdSign — 경력별 최저 연봉 ÷ 174 × 10일, 시즌 막바지엔 남은 날만큼. 같은 팀과 한 시즌 2번까지, 일반 10일 계약과 합산).
+   뛸 선수가 8명이 될 때까지, 결장자 − 3명까지. 10일이 끝났는데 아직 자격이 되면 다음 날 다시(직전 선수 우선). 부상이 아닌 정규 선수가 11명 이상으로
+   돌아오면 자격이 끝나 로스터를 15명으로 줄여야 한다 → 15명을 넘는 만큼 하드십 계약을 일찍 끝낸다(10일 계약은 전액 보장이라 남은 날도 지급 — 데드캡).
+   15명 이하로 남는 하드십 선수는 계약 기간을 채운다. 우리 팀도 같은 규칙(소식으로 알림). 플레이오프 하드십은 하루 단위 임시 계약. 주 난수 미사용 */
 function hsTick(S, only) {   /* only: 플레이오프에서 그날 경기하는 팀(투웨이는 플레이오프 출전 불가, 하드십은 룰_CBA재정상 가능 — 방출은 시즌 뒤 계약 만료로) */
-  const po = !!only; if ((po ? G.phase !== 'po' : G.phase !== 'reg') || S !== G.S) return;
+  const po = !!only; if ((po ? G.phase !== 'po' : G.phase !== 'reg') || S !== G.S) return; const td = typeof tdSign === 'function';
   for (let t = 0; t < 30; t++) { if (po && !only.includes(t)) continue; const R = G.teams[t], H = R.filter(p => !S.inj[p.id]), hs = R.filter(p => p.hship), tw = !po && typeof twActive === 'function' ? twActive(S, t, H.length).length : 0;   /* 50경기 한도가 남은 투웨이만 */
-    if (!po && hs.length && H.length - hs.length >= 11) { for (const p of hs) { R.splice(R.indexOf(p), 1); p.team = null; p.hship = null; p.sal = 0; p.years = 0; G.fa.push(p); if (t === G.user) say(`하드십 계약 종료: ${p.name} 방출 (부상자 복귀, 비보장)`, 'news'); } continue; }
+    if (!po && hs.length && H.length - hs.length >= 11) {
+      for (const p of hs.slice().sort((a, b) => a.est - b.est)) { if (p.td && R.length <= 15) break;
+        if (p.td && td) { tdCut(t, p); if (t === G.user) say(`하드십 10일 계약 조기 종료: ${p.name} (부상자 복귀 — 로스터 15명 초과분, 남은 날 연봉은 지급)`, 'news'); continue; }
+        R.splice(R.indexOf(p), 1); p.team = null; p.hship = null; p.sal = 0; p.years = 0; G.fa.push(p); if (t === G.user) say(`하드십 계약 종료: ${p.name} 방출 (부상자 복귀, 비보장)`, 'news'); }
+      continue; }
     const q = R.filter(p => !p.hship && S.inj[p.id] && S.inj[p.id].g >= 3).length; if (q < 4) continue;   /* 룰_CBA재정 §4: 4명째부터 1명, 결장자가 더 많으면 그만큼(q − 3명) */
     for (let k = H.length + tw, n = hs.length; k < 8 && n < q - 3; k++, n++) {
-      const f = G.fa.filter(p => !p.buyout && !p.slHold && p.age < 37 && !S.inj[p.id] && !p.overseas).sort((a, b) => b.ovr - a.ovr)[0]; if (!f) break;
-      G.fa.splice(G.fa.indexOf(f), 1); Object.assign(f, { team: t, sal: minHit(f, G.year, 1) * (po ? 1 / 174 : seasonFrac(S.day)), years: 1, sched: null, rookie: false, hship: { d: S.day }, pro: po ? null : { y: G.year, f: seasonFrac(S.day) } }); R.push(f);
-      say(`${ABBR[t]} 하드십 예외 승인 — ${f.name}와(과) 임시 계약 (부상자 ${R.filter(p => S.inj[p.id]).length}명)`, t === G.user ? 'injury' : 'news'); } }
+      const mine = p => (p.tdH && p.tdH.y === G.year && p.tdH.t === t ? 3 : 0), L = (!po && td ? tdPool(t, S.day) : G.fa.filter(p => !p.slHold && p.age < 37 && !S.inj[p.id] && !p.overseas)).filter(p => !p.buyout && p.age < 37);
+      const f = L.sort((a, b) => b.est + mine(b) - a.est - mine(a))[0]; if (!f) break;
+      if (!po && td) tdSign(t, f, true, S.day);
+      else { G.fa.splice(G.fa.indexOf(f), 1); Object.assign(f, { team: t, sal: minHit(f, G.year, 1) * (po ? 1 / 174 : seasonFrac(S.day)), years: 1, sched: null, rookie: false, hship: { d: S.day }, pro: po ? null : { y: G.year, f: seasonFrac(S.day) } }); R.push(f); }
+      say(`${ABBR[t]} 하드십 예외 승인 — ${f.name}와(과) ${po ? '임시' : '10일'} 계약 (부상자 ${R.filter(p => S.inj[p.id]).length}명)`, t === G.user ? 'injury' : 'news'); } }
 }
 function playDay() {
   const S = G.S; if (S.day >= 82) return false;

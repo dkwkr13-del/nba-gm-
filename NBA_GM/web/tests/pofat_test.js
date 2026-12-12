@@ -15,7 +15,7 @@ const { chromium } = require('playwright'); const path = require('path');
       const av = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null, a7 = av(byDepth[7]), a9 = av(byDepth[9]), hi = Object.values(peak).filter(v => v > 60).length;
       ok('F1', f0 > 0 && hi > 0 && (a7 == null || a9 == null || a7 > a9), `시작값 ${f0}명 · 피로 '무거움' 이상 도달 ${hi}명 · 팀 1옵션 최고 피로 평균: 7인 로테이션 ${a7 == null ? '-' : a7.toFixed(0)} vs 9인 ${a9 == null ? '-' : a9.toFixed(0)}(숨김 값, 검증 로그만)`); }
     // F2 감독 판단: 피로 구간에 따라 출전 상한, 유형·탈락 위기·7차전에 따라 다르다. 상한은 출전 분 계획(합 240)에 반영
-    { fresh(); const S = G.S; for (const q of G.teams[u]) delete S.inj[q.id]; const p = G.teams[u].slice().sort((a, c) => c.est - a.est)[0], x = stfOf(u, 'hc'), a0 = x.arch;   /* 부상 중이면 활성 명단에서 빠지므로 정리 */
+    { fresh(); const S = G.S; for (const q of G.teams[u]) { delete S.inj[q.id]; if (S.ret) delete S.ret[q.id]; } const p = G.teams[u].slice().sort((a, c) => c.est - a.est)[0], x = stfOf(u, 'hc'), a0 = x.arch;   /* 부상 중이면 활성 명단에서 빠지고, 복귀 직후 출전 제한(S.ret, 26분)이 걸려 있으면 피로 상한 대신 그 제한이 적용되므로 둘 다 정리 */
       S.fat[p.id] = 85; x.arch = '시스템 코치'; const c85 = poCoachCap(S, u, p); S.poElim = { [u]: 1 }; const cE = poCoachCap(S, u, p); S.poElim = {}; x.arch = '데이터 분석가'; S.fat[p.id] = 75; const cA = poCoachCap(S, u, p); x.arch = '베테랑 멘토'; const cV = poCoachCap(S, u, p);
       S.fat[p.id] = 110; x.arch = '시스템 코치'; const cR = poCoachCap(S, u, p); S.poGi = 7; const c7 = poCoachCap(S, u, p); S.poGi = 0;
       const act = promoteTargets(activeOf(S, u).sort((a, c) => c.est - a.est), u, poGMPG(u)).slice(0, 10), Mr = poMins(S, u, act), sumR = Mr.reduce((a, v) => a + v, 0); S.fat[p.id] = 0; const M0 = poMins(S, u, act); x.arch = a0;

@@ -91,6 +91,7 @@ function rmResolve() {
     if (X.team !== r.s) {   // 이적 → 공식 원장에서 해당 거래를 찾는다
       const i = log.map((e, k) => [e, k]).reverse().find(([e]) => e.y === G.year && (e.a === r.s || e.b === r.s) && (e.give.includes(name) || e.get.includes(name)));
       r.tl = i ? i[1] : null; const dst = X.team;
+      if (dst == null) { rmSet(r, 'faded', `${name} 트레이드설 — 거래 대신 방출(바이아웃·웨이버)돼 FA가 됐다.`); continue; }
       if (r.b == null) rmSet(r, 'confirmed', `${name} 이적 공식 발표(${teamName(dst)}) — 시장에 나왔다는 보도가 맞았다.`);
       else if (dst === r.b) rmSet(r, 'confirmed', `${name} → ${teamName(dst)} 공식 발표. ${rmRep(r.rep).name}의 보도가 확인됐다.`);
       else rmSet(r, 'corrected', `[정정] ${name}의 실제 행선지는 ${dst != null ? teamName(dst) : 'FA'}. ${rmRep(r.rep).name} 보도의 ${teamName(r.b)}이(가) 아니었다. (원 보도 ${r.d} 기록은 유지)`);

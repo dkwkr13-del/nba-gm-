@@ -13,10 +13,10 @@ const { chromium } = require('playwright'); const path = require('path');
     const n0 = Rr.length; hurt(3); hsTick(S); ok('H1', Rr.filter(p => p.hship).length === 0, `결장 3명: 하드십 없음 (로스터 ${Rr.length}/${n0})`);
     hurt(Math.max(0, n0 - 3 - 3)); const q = Rr.filter(p => S.inj[p.id]).length, a0 = avail(); hsTick(S); const hs = Rr.filter(p => p.hship), need = Math.max(0, 8 - a0);
     ok('H2', hs.length === Math.min(q - 3, need) && avail() >= Math.min(8, a0 + q - 3), `결장 ${q}명·가용 ${a0}명 → 하드십 ${hs.length}명 영입(허용 ${q - 3}, 8명까지 ${need}) · 가용 ${avail()}명`);
-    const k = p => minHit(p, G.year, 1); ok('H3', hs.length > 0 && hs.every(p => p.years === 1 && p.sal < k(p) && p.sal > k(p) * .5 && p.pro && Math.abs(p.sal - k(p) * p.pro.f) < 1e-9 && p.team === t), `임시 계약: 1년·일할 최저 연봉(경력별) (${hs.map(p => p.sal.toFixed(2)).join(', ')})`);
+    const k = p => minHit(p, G.year, 1); ok('H3', hs.length > 0 && hs.every(p => p.years === 1 && p.td && p.td.hs && p.td.n === 1 && p.pro && Math.abs(p.pro.f - tdDays(S.day) / 174) < 1e-12 && Math.abs(p.sal - k(p) * p.pro.f) < 1e-9 && p.team === t), `하드십 10일 계약: 경력별 최저 연봉 ÷ 174 × ${tdDays(S.day)}일 (${hs.map(p => p.sal.toFixed(3)).join(', ')})`);
     hsTick(S); ok('H4', Rr.filter(p => p.hship).length === hs.length, '같은 날 다시 불러도 추가 영입 없음');
-    for (const id of Object.keys(S.inj)) if (Rr.some(p => p.id === +id)) delete S.inj[id]; hsTick(S);
-    ok('H5', Rr.filter(p => p.hship).length === 0 && hs.every(p => p.team === null && G.fa.includes(p)), `부상자 복귀 → 하드십 선수 ${hs.length}명 방출, 로스터 ${Rr.length}명`);
+    for (const id of Object.keys(S.inj)) if (Rr.some(p => p.id === +id)) delete S.inj[id]; const nB = Rr.length, dB = deadList(t).length; hsTick(S); const gone = hs.filter(p => p.team === null), stay = hs.filter(p => p.team === t), dN = deadList(t).slice(dB);
+    ok('H5', Rr.length === Math.min(nB, 15) && gone.length === Math.max(0, nB - 15) && gone.every(p => G.fa.includes(p) && !p.td && !p.hship && dN.some(e => e.pid === p.id && e.kind === 'td')) && stay.every(p => p.td && p.td.hs), `부상자 복귀 → 15명 초과분 ${gone.length}명 조기 종료(남은 날 지급 → 데드캡), ${stay.length}명은 10일 채움, 로스터 ${Rr.length}명`);
     return out;
   });
   let f = 0; for (const [id, c, m] of R) { console.log((c ? 'PASS ' : 'FAIL ') + id + ' — ' + m); if (!c) f++; }

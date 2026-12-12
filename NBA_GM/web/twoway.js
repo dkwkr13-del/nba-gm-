@@ -65,7 +65,7 @@ function twAfterNba(p, t) {
 }
 // 하루 진행 (playDay 마지막, S.day 증가 전)
 function twDay(S) {
-  if (!G.tw) return; const d = S.day;
+  const d = S.day; if (G.tw) {
   for (let t = 0; t < 30; t++) { const act = twActive(S, t, G.teams[t].filter(q => !S.inj[q.id] && !(S.dnp && S.dnp[q.id])).length);   /* 그날 휴식(load.js)도 빼야 엔진 activeOf와 같은 콜업 */
    for (const p of act) { p.twG = (p.twG || 0) + 1; p.twDay = d; }
    if (act.length && G.teams[t].length < 15) { S.u15 = S.u15 || {}; const b = twU15(S, t); S.u15[t] = b + act.length;
@@ -78,6 +78,11 @@ function twDay(S) {
     if (d < 8 || hrand(p.id, 'gl', G.year, d) >= .62) continue;   // G리그 일정: 11월~3월, 약 50경기
     glGame(p, d); twReadyCheck(p, t);
   } }
+  }
+  /* 로스터를 바꾸는 일은 그날 콜업(투웨이 현역 등록일) 집계 뒤에 — 경기 때 명단과 같은 인원으로 센다 */
+  if (typeof tdDay === 'function') tdDay(S);   // 10일 계약 만료 정리
+  if (typeof boDay === 'function') boDay(S);   // 트레이드 마감 뒤 AI 바이아웃 시장
+  if (!G.tw) return;
   if ((d % 7 === 6 || d === 80) && d < 82) for (let t = 0; t < 30; t++) if (t !== G.user) twAI(t);   // 주 1회 + 정규시즌 막바지(플레이오프 자격 마감 직전)
 }
 /* AI 구단 정규 로스터 목표 인원 (룰_CBA재정 §66-I): 2025-26 개막 30팀 중 16팀이 15번째 자리를 비웠다(대부분 택스·에이프런 팀 — 최저 연봉 1명도
@@ -106,9 +111,10 @@ function twAI(t) {
   }
   if (d >= 28 && R.length >= 15 && typeof cutPlayer === 'function') {
     const best = twOf(t).slice().sort((a, b) => b.est - a.est)[0], k = price(G.year);
-    const c = R.filter(q => q.years <= 1 && isMinSal(q, G.year) && !(q.rookie && q.pick && q.pick <= 30) && !(G.S.inj && G.S.inj[q.id] && G.S.inj[q.id].g > 20)).sort((a, b) => a.est - b.est)[0];
+    const c = R.filter(q => !q.td && q.years <= 1 && isMinSal(q, G.year) && !(q.rookie && q.pick && q.pick <= 30) && !(G.S.inj && G.S.inj[q.id] && G.S.inj[q.id].g > 20)).sort((a, b) => a.est - b.est)[0];
     if (best && c && best.est >= c.est + (d >= DEADLINE_DAY ? 1.5 : 3) && h('cut') < (d >= DEADLINE_DAY ? .3 : .08)) { cutPlayer(t, c, { kind: 'cut' }); twConvert(t, best.id, true); }
   }
+  tdAI(t);   // 10일 계약 (1월 5일부터)
   if (d < TW_SIGN_LAST && twOf(t).length < TW_MAX && h('refill') < .5) {
     const c = G.fa.filter(p => twEligible(p) && p.est < 75 && !p.slHold && !(p.ss && p.ss.g)).sort((a, b) => b.est - a.est)[0];   // 시즌 중 투웨이 영입은 주로 G리그·미계약 선수(이번 시즌 NBA 출전 없는 선수)
     if (c) twSign(t, c.id);
@@ -156,6 +162,144 @@ function twExpDecide(m, key) {
   if (key === 'keep' && twEligible(Object.assign({}, p, { tw: false, team: null }), G.phase === 'draft' ? 1 : 0)) { p.twYears = 1; p.twExp = false; m.res = `${p.name} 투웨이 1년 재계약`; return; }
   if (key === 'conv') { const r = twConvert(G.user, p.id, true); if (r.ok) { m.res = r.msg; return; } m.res = '전환 실패(' + r.msg + ') — 놓아줌'; }
   twRelease(G.user, p.id, true); if (!m.res) m.res = `${p.name} 놓아줌 (FA)`;
+}
+
+/* ── 10일 계약 (룰_CBA재정 §4-2, 2023 CBA · Hoops Rumors 10일 계약·하드십 해설) ──
+   - 일반 10일 계약: 1월 5일부터(경기일 36) 정규시즌이 10일 이상 남은 날까지(달력 164일 ≈ 경기일 77). 15인 로스터 빈 자리 필요.
+   - 하드십 10일 계약(engine.js hsTick): 시즌 언제든, 15인 밖 임시 자리. 시즌 막바지엔 남은 날만큼 일할하고 정규시즌 마지막 날 끝난다.
+   - 한 선수는 같은 팀과 한 시즌 최대 2번(하드십 포함). 그 뒤엔 잔여 시즌 계약 아니면 작별. 다른 팀과는 다시 2번.
+   - 연봉: 그 선수 경력별 최저 연봉 ÷ 174 × 10일(3년 이상은 캡·택스에 2년 차 최저 연봉 기준). 10일 동안 전액 보장 —
+     일찍 끝내면 남은 날도 다 주고(데드캡), 선수는 바로 FA, 그 10일이 끝나기 전엔 같은 팀이 다시 계약할 수 없다.
+   - 10일 계약 선수는 트레이드할 수 없다(시즌 중 FA 영입 뒤 트레이드 제한 — 1월 이후 계약은 마감 전에 풀리지 않는다).
+   AI 판단은 추정 OVR(est)만, 주 난수 불변(해시) */
+const TD_OPEN = 36, TD_LAST = 77;
+const tdCal = d => Math.round(clamp(d, 0, 81) * 173 / 81);               // 경기일 → 개막(10월 20일) 기준 달력 날짜 (dayDate와 같은 환산)
+const tdDays = d => Math.max(1, Math.min(10, 174 - tdCal(d)));
+const tdCnt = (p, t) => (p.tdH && p.tdH.y === G.year && p.tdH.t === t ? p.tdH.n : 0);
+const tdBanned = (p, t, d) => !!(p.tdBan && p.tdBan.y === G.year && p.tdBan.t === t && tdCal(d) <= p.tdBan.end);
+const tdOpen = d => G.phase === 'reg' && d >= TD_OPEN && d <= TD_LAST;
+function tdSign(t, p, hs, d) {   // p는 G.fa 안의 선수
+  const days = tdDays(d), f = days / 174, n = tdCnt(p, t) + 1, i = G.fa.indexOf(p); if (i >= 0) G.fa.splice(i, 1);
+  Object.assign(p, { team: t, sal: minHit(p, G.year, 1) * f, years: 1, sched: null, opt: null, rookie: false, pro: { y: G.year, f }, td: { t, d, n, end: tdCal(d) + days - 1, hs: !!hs }, tdH: { y: G.year, t, n }, hship: hs ? { d } : null });
+  delete p.mxNo; G.teams[t].push(p); assignRoles(t); return p;
+}
+function tdFree(t, p) {   // 계약 기간을 다 채우고 끝남 — 지급은 이미 끝(데드캡 없음)
+  const R = G.teams[t], i = R.indexOf(p); if (i >= 0) R.splice(i, 1);
+  Object.assign(p, { team: null, sal: 0, years: 0, sched: null, pro: null, hship: null }); delete p.td; G.fa.push(p); assignRoles(t);
+}
+function tdRest(t, p, d) {   // 10일 계약 뒤 잔여 시즌 계약(최저 연봉, 남은 정규시즌 일할) — 절반은 다음 시즌 최저 연봉 비보장 1년을 붙인 2년
+  const two = t === G.user ? true : hrand('tdrest', G.year, t, p.id) < .5, f = seasonFrac(Math.min(81, d + 1));
+  const cur = (two ? minPay(p, G.year) : minHit(p, G.year, 1)) * f, nxt = minPay(p, G.year + 1);
+  Object.assign(p, { sal: cur, years: two ? 2 : 1, sched: two ? [cur, nxt] : null, opt: null, pro: { y: G.year, f }, hship: null }); delete p.td; delete p.mxNo;
+  if (typeof markFA === 'function') markFA(p, t);
+  say(`${ABBR[t]} ${p.name}: 10일 계약 뒤 잔여 시즌 계약 (${fmt(cur)}${two ? ` + 다음 시즌 ${fmt(nxt)} 비보장` : ''})`, t === G.user ? 'trade' : 'news');
+}
+function tdCut(t, p) {   // 10일 계약 조기 종료: 남은 날까지 전액 지급(데드캡), 바로 FA, 기간 안엔 같은 팀 재계약 불가
+  cutPlayer(t, p, { kind: 'td' }); assignRoles(t);
+}
+const tdHard = (t, add) => typeof hcLine === 'function' && payroll(t) + add > hcLine(t, price(G.year)) + 1e-6;
+const tdPool = (t, d) => G.fa.filter(p => !p.slHold && !p.overseas && !p.tw && p.age < 38 && !(G.S && G.S.inj && G.S.inj[p.id]) && tdCnt(p, t) < 2 && !tdBanned(p, t, d) && !(p.buyout && p.buyout.from === t) && !(typeof buyoutBlock === 'function' && buyoutBlock(t, p)));
+// 하루 끝(twDay 맨 앞): 다음 경기일이 계약 기간을 넘는 10일 계약 정리. 정규시즌 마지막 날엔 전부 끝
+function tdDay(S) {
+  if (G.phase !== 'reg' || S !== G.S) return; const d = S.day, last = d >= 81;
+  if (last) for (const p of G.fa) if (p.boD != null) { p.sal = 0; p.years = 0; p.pro = null; delete p.boD; }   // 못 뽑힌 바이아웃 선수: 잔여 시즌 최저 연봉 요구는 시즌과 함께 끝
+  for (let t = 0; t < 30; t++) for (const p of G.teams[t].filter(q => q.td)) {
+    const exp = last || tdCal(d + 1) > p.td.end;
+    if (!exp) { if (t === G.user && !p.td.hs && !p.td.msg && tdCal(d + 2) > p.td.end) tdAsk(p, d); continue; }
+    if (t === G.user) { tdUserEnd(t, p, d, last); continue; }
+    if (last || p.td.hs) { tdFree(t, p); continue; }   // 하드십: 아직 자격이 되면 다음 날 hsTick이 다시(같은 선수 우선) 계약
+    tdAIEnd(t, p, d);
+  }
+}
+function tdAIEnd(t, p, d) {
+  const R = G.teams[t], h = k => hrand('tdend', k, G.year, t, p.id), others = R.filter(q => q !== p), lo = others.length ? Math.min(...others.map(q => q.est)) : 0;
+  const tw = twOf(t).slice().sort((a, b) => b.est - a.est)[0], short = others.length < 14;
+  if (!short && d >= 70 && tw && tw.est >= p.est - 1) { tdFree(t, p); return; }   // 4월: 플레이오프에 쓸 투웨이 선수를 정식 전환하려고 10일 계약을 끝낸다
+  if (p.td.n < 2 && tdOpen(d + 1) && h('re') < (short ? .9 : p.est >= lo ? .7 : .45)) { tdFree(t, p); tdSign(t, p, false, d + 1); return; }
+  if (p.td.n >= 2 && (p.est >= lo - .5 || (short && h('rest') < .5))) { tdRest(t, p, d); return; }
+  tdFree(t, p);
+  const reb = typeof plRebuilding === 'function' && plRebuilding(t);   /* 다른 선수를 바로 10일 계약으로 시험(빈 자리 돌려 쓰기) */
+  if (tdOpen(d + 1) && !(d >= 70 && tw) && h('next') < (short ? .9 : twIsTax(t) ? .1 : reb ? .6 : .3)) { const c = tdPool(t, d + 1).filter(q => q !== p).sort((a, b) => b.est - a.est)[0]; if (c && !tdHard(t, minHit(c, G.year, 1) * tdDays(d + 1) / 174)) tdSign(t, c, false, d + 1); }
+}
+// 우리 팀: 끝나기 전날 운영팀이 묻는다(기본안: 계약 종료)
+function tdAsk(p, d) {
+  p.td.msg = 1; const n = p.td.n, opts = [];
+  if (n < 2 && tdOpen(d + 1)) opts.push({ k: 'renew', l: `두 번째 10일 계약 (${fmt(minHit(p, G.year, 1) * tdDays(d + 1) / 174)})` });
+  opts.push({ k: 'rest', l: `잔여 시즌 계약 (최저 연봉 일할 + 다음 시즌 비보장)` }, { k: 'let', l: '계약 종료 (FA로)' });
+  addMsg({ from: '운영팀', type: 'td_exp', title: `10일 계약 만료 예정: ${p.name}`, body: `${p.name}(${p.age}세, 추정 OVR ${ovrShow(p)})의 ${n}번째 10일 계약이 내일 끝납니다.${p.ss && p.ss.g ? ` 우리 팀 ${p.ss.g}경기 ${(p.ss.pts / p.ss.g).toFixed(1)}점.` : ''}\n같은 팀과는 한 시즌 10일 계약 2번까지이고, 그 뒤엔 잔여 시즌 계약 아니면 작별입니다.`, opts, def: 'let', data: { pid: p.id } });
+}
+function tdDecide(m, key) { const p = findPlayer(m.data.pid); if (!p || !p.td || p.team !== G.user) { m.res = '이미 계약이 끝났습니다.'; return; } p.td.ch = key; m.res = key === 'renew' ? '두 번째 10일 계약 예정' : key === 'rest' ? '잔여 시즌 계약 예정' : '계약 종료 예정'; }
+function tdUserEnd(t, p, d, last) {
+  for (const m of G.inbox || []) if (m.type === 'td_exp' && m.data && m.data.pid === p.id && m.opts && m.st !== 'done') { m.st = 'done'; m.res = '기한 지남 — 기본안: 계약 종료'; }
+  const ch = last ? 'let' : p.td.ch || 'let';
+  if (ch === 'renew' && p.td.n < 2 && tdOpen(d + 1) && G.teams[t].length <= 15) { tdFree(t, p); tdSign(t, p, false, d + 1); say(`10일 계약 갱신: ${p.name} (두 번째, ${fmt(p.sal)})`, 'trade'); return; }
+  if (ch === 'rest' && !last && G.teams[t].length <= 15) { tdRest(t, p, d); return; }
+  tdFree(t, p); say(`10일 계약 종료: ${p.name} (FA)`, 'news');
+}
+// 우리 팀 일반 10일 계약 (FA 화면)
+function tdSignUser(pid, dry) {
+  const t = me(), p = G.fa.find(q => q.id === pid), d = G.S ? G.S.day : 0; if (!p) return { ok: false, msg: '그런 FA가 없습니다.' };
+  if (G.phase !== 'reg' || d < TD_OPEN) return { ok: false, msg: '10일 계약은 1월 5일부터 맺을 수 있습니다(하드십 예외 제외).' };
+  if (d > TD_LAST) return { ok: false, msg: '정규시즌이 10일도 남지 않아 10일 계약을 맺을 수 없습니다.' };
+  if (G.teams[t].length >= 15) return { ok: false, msg: '10일 계약도 15인 로스터의 빈 자리가 필요합니다.' };
+  if (p.tw) return { ok: false, msg: '투웨이 선수입니다.' };
+  if (tdCnt(p, t) >= 2) return { ok: false, msg: `${p.name}와(과)는 이번 시즌 10일 계약을 이미 2번 했습니다. 남은 길은 정식 계약뿐입니다.` };
+  if (tdBanned(p, t, d)) return { ok: false, msg: '10일 계약을 일찍 끝낸 선수는 그 10일이 끝나기 전에 다시 계약할 수 없습니다.' };
+  const sal = minHit(p, G.year, 1) * tdDays(d) / 174;
+  if (tdHard(t, sal)) return { ok: false, msg: `하드캡(${fmt(hcLine(t, price(G.year)))}) 때문에 최저 연봉 계약도 더 맺을 수 없습니다.` };
+  if (dry) return { ok: true, msg: '', sal };
+  tdSign(t, p, false, d); say(`10일 계약: ${p.name} (${p.td.n}번째, ${fmt(p.sal)})`, 'trade');
+  return { ok: true, msg: `${p.name}와(과) 10일 계약 (${p.td.n}번째 · ${fmt(p.sal)} · ${tdDays(d)}일)` };
+}
+// AI 구단 일반 10일 계약 (twAI, 주 1회): 14명 최소 인원 채우기(전환할 투웨이가 없을 때)·트레이드 마감 뒤 15번째 자리 시험·부상자 공백
+function tdAI(t) {
+  const R = G.teams[t], d = G.S ? G.S.day : 0; if (!tdOpen(d) || R.length >= 15) return;
+  const tax = twIsTax(t), h = k => hrand('tdai', k, G.year, t, d), out = R.filter(p => G.S.inj[p.id] && G.S.inj[p.id].g >= 3).length;
+  const reb = typeof plRebuilding === 'function' && plRebuilding(t);   /* 리빌딩·탱킹 팀은 젊은 선수 시험용(2026년 2~3월 활성 10일 계약 대부분이 하위권 팀) */
+  const pr = R.length < 14 ? 1 : (d >= DEADLINE_DAY ? (tax ? .12 : reb ? .6 : .35) : (tax ? .05 : reb ? .4 : .25)) + (out >= 3 ? .25 : 0);   /* 2025-26: 3월 18일까지 40건, 대부분 트레이드 마감 뒤 · 같은 시점 활성 6~9건 */
+  if (h('go') >= pr) return;
+  const tw = twOf(t).slice().sort((a, b) => b.est - a.est)[0];
+  if (R.length >= 14 && d >= 70 && tw) return;   /* 막바지엔 플레이오프에 쓸 투웨이 전환 자리를 남긴다 */
+  const c = tdPool(t, d).sort((a, b) => (b.est + (b.tdH && b.tdH.y === G.year && b.tdH.t === t ? 2 : 0)) - (a.est + (a.tdH && a.tdH.y === G.year && a.tdH.t === t ? 2 : 0)))[0];
+  if (!c || tdHard(t, minHit(c, G.year, 1) * tdDays(d) / 174)) return; tdSign(t, c, false, d);
+  if (c.est >= 70) say(`${ABBR[t]} ${c.name}와(과) 10일 계약`, 'news');
+}
+
+/* ── AI 바이아웃·웨이버 시장 (룰_트레이드FA §78-B·C, Hoops Rumors 2026 바이아웃 시장: 트레이드 마감 뒤 16명 방출(바이아웃·웨이버), 9명이 다른 팀으로) ──
+   - 3월 1일(달력 132일 ≈ 경기일 61)까지 방출돼야 다른 팀에서 플레이오프 출전 가능 → AI 방출은 마감 다음 날~경기일 61.
+   - 방출하는 쪽: 리빌딩·하위권 팀(승률 .5 미만)의 28세 이상·잔여 2년 이하·팀 내 추정 OVR 상위 6명 밖 베테랑 (팀당 시즌 2명까지, 하루 18%).
+     바이아웃 = 남은 보장액 중 선수가 다른 팀에서 받을 최저 연봉 몫(남은 정규시즌 일할)만큼 포기(최대 40%), 나머지는 데드캡.
+   - 영입하는 쪽: 승률 상위 12팀. 웨이버 48시간(2경기일) 뒤부터, 1차 에이프런 제한(buyoutBlock)·하드캡 확인, 자리가 없으면
+     만료 예정 최저 연봉 선수(추정 OVR 3 이상 낮은)를 방출하고 영입. 계약 = 최저 연봉 잔여 시즌 일할. 하루 35%, 선수는 성적 좋은 팀부터.
+   판단은 추정 OVR(est)만, 주 난수 불변(해시) */
+const BO_LAST = 61;
+const boPct = t => { const r = G.S && G.S.rec && G.S.rec[t]; return r && r[0] + r[1] ? r[0] / (r[0] + r[1]) : .5; };
+function boDay(S) {
+  if (G.phase !== 'reg' || S !== G.S) return; const d = S.day; if (d <= DEADLINE_DAY || d > BO_LAST + 8) return;
+  const k = price(G.year), f = seasonFrac(Math.min(81, d + 1)), h = (...a) => hrand('bo', G.year, d, ...a);
+  if (d <= BO_LAST) for (let t = 0; t < 30; t++) {
+    if (t === G.user) continue; const R = G.teams[t], reb = (typeof plRebuilding === 'function' && plRebuilding(t)) || boPct(t) < .5;
+    if (!reb || R.length <= 13 || (G.boN && G.boN[t] >= 2 && G.boY === G.year) || h(t, 'go') >= .18) continue;
+    const top = R.slice().sort((a, b) => b.est - a.est).slice(0, 6);
+    const c = R.filter(p => p.age >= 28 && p.years <= 2 && !p.td && !(p.buyout && p.buyout.y === G.year) && !(p.rookie && p.pick) && p.sal > 0 && p.sal <= 30 * k && !top.includes(p)).sort((a, b) => b.est - a.est)[0]; if (!c) continue;
+    const rem = guarAmts(c).reduce((a, b) => a + b, 0), give = Math.min(.4, minHit(c, G.year, 1) * f / Math.max(rem, 1e-6)), nm = c.name, est = c.est;
+    cutPlayer(t, c, { plan: waivePlan(c, 'buyout', 1 - give), buyout: true }); assignRoles(t);
+    Object.assign(c, { sal: minHit(c, G.year, 1) * f, years: 1, sched: null, opt: null, pro: { y: G.year, f }, boD: d });
+    if (G.boY !== G.year) { G.boY = G.year; G.boN = {}; } G.boN[t] = (G.boN[t] || 0) + 1;
+    if (est >= 72) say(`${ABBR[t]} ${nm} 바이아웃 합의 — FA로 (3월 1일 전 방출이라 다른 팀에서 플레이오프 출전 가능)`, 'news');
+  }
+  const cont = [...Array(30).keys()].filter(t => t !== G.user).sort((a, b) => boPct(b) - boPct(a)).slice(0, 12);
+  for (const c of G.fa.filter(p => p.buyout && p.buyout.y === G.year && p.boD != null && p.boD <= BO_LAST && d - p.boD >= 2).sort((a, b) => b.est - a.est)) {
+    if (h(c.id, 'sg') >= .35) continue;
+    for (const t of cont) { const R = G.teams[t];
+      if (c.buyout.from === t || (typeof buyoutBlock === 'function' && buyoutBlock(t, c))) continue;
+      const lo = R.filter(q => !q.td && !(q.buyout && q.buyout.y === G.year) && q.years <= 1 && isMinSal(q, G.year) && !(q.rookie && q.pick) && q.est <= c.est - 3).sort((a, b) => a.est - b.est)[0];
+      if (R.length >= 15 && !lo) continue; if (R.length < 15 && R.length && c.est < Math.min(...R.map(q => q.est)) - 1) continue;
+      const sal = minHit(c, G.year, 1) * f; if (tdHard(t, sal - (R.length >= 15 ? lo.sal : 0))) continue;
+      if (R.length >= 15) cutPlayer(t, lo, { kind: 'cut' });
+      G.fa.splice(G.fa.indexOf(c), 1); Object.assign(c, { team: t, sal, years: 1, sched: null, opt: null, pro: { y: G.year, f } }); delete c.mxNo; R.push(c); if (typeof markFA === 'function') markFA(c, t); assignRoles(t);
+      if (c.est >= 72) say(`${ABBR[t]} 바이아웃 시장에서 ${c.name} 영입 (최저 연봉 잔여 시즌)`, 'news'); break; }
+  }
 }
 
 // ── 시즌·오프시즌 ──
