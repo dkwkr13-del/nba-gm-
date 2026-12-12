@@ -458,11 +458,12 @@ export function FreeAgentsTab() {
                 id="btn-fa-finish"
                 type="button"
                 className="btn btn-sm btn-primary"
-                onClick={finishFreeAgencyAndStartSeason}
+                onClick={()=>finishFreeAgencyAndStartSeason()}
               >
                 <RefreshCw size={13} />
                 FA 마감 & {season} 시즌 개막!
               </button>
+              <button className="btn btn-sm" id="fa-delegate-fill" onClick={()=>finishFreeAgencyAndStartSeason(true)}>캠프 정리·충원 위임 후 개막</button>
             </div>
           )}
         </div>

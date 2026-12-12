@@ -58,6 +58,7 @@ export function LiveMatchModal() {
     resumeLiveMatch,
     commitLiveMatchResult,
     abortLiveMatch,
+    saveToSlot,
   } = useGameStore();
 
   const [autoPlay, setAutoPlay] = useState(false);
@@ -299,6 +300,7 @@ export function LiveMatchModal() {
         {/* ================= PLAYBACK & TIMEOUT CONTROL BAR ================= */}
         <div className="live-controls-bar">
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            {liveMatch.mode==='summer'&&<button id="sl-save-live" className="btn btn-sm" onClick={()=>{setAutoPlay(false);void saveToSlot(0,'서머리그 경기 중')}}>중계 저장</button>}
             {liveMatch.status !== 'finished' ? (
               <>
                 <button
@@ -375,7 +377,7 @@ export function LiveMatchModal() {
                 onClick={commitLiveMatchResult}
               >
                 <CheckCircle2 size={15} />
-                공식 결과 확정 & 박스스코어 저장 ({awayTeam.abbr} {liveMatch.awayScore} - {liveMatch.homeScore} {homeTeam.abbr})
+                {liveMatch.mode==='summer'?'서머리그 결과 확정':'공식 결과 확정 & 박스스코어 저장'} ({awayTeam.abbr} {liveMatch.awayScore} - {liveMatch.homeScore} {homeTeam.abbr})
               </button>
             )}
           </div>

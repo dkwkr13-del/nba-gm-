@@ -1,5 +1,8 @@
-import {advanceRights,bringOver,canJoin,settleRights,releaseExpiredRights} from '../engine/draftStash';
-import { applyRecruitInfo, runPicks, makeDraftSpace, type DraftAction } from '../engine/draftNight';
+import {runSummer,type SummerCommand} from '../engine/summerFlow';
+import {newSummer,openSummerGame,type SummerLeagueState} from '../engine/summer';
+import {closeCamp,slots} from '../engine/summerDeals';
+import {advanceRights,bringOver,canJoin,releaseExpiredRights} from '../engine/draftStash';
+import { runPicks, makeDraftSpace, type DraftAction } from '../engine/draftNight';
 import { orderByPublicRank, reviewClasses } from '../engine/draftSelection';
 import { nextScoutDate, planScoutingTrip, draftDay } from '../engine/scoutingEngine';
 import { restoreDraft } from '../engine/draftSave';
@@ -117,8 +120,6 @@ import {
 import {
   fillUnderstaffedAiRosters,
   generateFutureDraftClass,
-  prospectToPlayer,
-  rolloverToNextSeason,
   runDraftLottery,
 } from '../engine/offseasonEngine';
 import {
@@ -357,8 +358,8 @@ interface GameStore {
   simRestOfDraft: () => Promise<void>;
   executeDraftNightTrade: (proposal: DraftNightTradeProposal) => Promise<boolean>;
   acceptDraftTradeDownOffer: (offerId: string) => Promise<void>;
-  signUndraftedTwoWay: (prospectId: string, waivePlayerIds?: string|string[]) => Promise<void>;
-  finishUdfaAndReadyNextSeason: () => Promise<void>;
+  summerAction:(cmd:SummerCommand|{type:'live'})=>Promise<void>;
+  lastSummer:SummerLeagueState|null;
 
   // Phase 6A: July Offseason Free Agency, RFA 48h Matching, S&T & Cap Holds
   enterFreeAgencyPhase: () => Promise<void>;
@@ -376,7 +377,7 @@ interface GameStore {
   renounceCapHold: (faId: string) => Promise<void>;
   toggleOwnRfaQo: (faId: string) => Promise<void>;
   decideRfaMatch: (offerId: string, match: boolean) => Promise<void>;
-  finishFreeAgencyAndStartSeason: () => Promise<void>;
+  finishFreeAgencyAndStartSeason: (delegate?:boolean) => Promise<void>;
   startNextSeason: () => Promise<void>;
 
   saveToSlot: (slotId: number, saveName?: string) => Promise<void>;
@@ -425,7 +426,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
     userTeamName: team.name,
     teamRecord: `${team.wins}승 ${team.losses}패`,
     payroll: team.payroll,
-    version: '2.0.0',
+    version: '2.1.0',
   };
   return {
     meta,
@@ -445,6 +446,8 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       playerStats: state.playerStats,
       playoffs: state.playoffs,
       offseason: state.offseason,
+      summerLive:state.liveMatch?.mode==='summer'?state.liveMatch:undefined,
+      lastSummer:state.lastSummer,
       freeAgency: state.freeAgency,
       inbox: state.inbox.slice(0, 80),
       prepReviewed: state.prepReviewed,
@@ -999,6 +1002,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   playerStats: {},
   playoffs: null,
   offseason: null,
+  lastSummer:null,
   freeAgency: null,
   upcomingDraftClass: structuredClone(initialData.draft2027),
   activeEvent: null,
@@ -1097,6 +1101,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       playerStats: {},
       playoffs: null,
       offseason: null,
+      lastSummer:null,
+      liveMatch:null,
       freeAgency: null,
       upcomingDraftClass: freshDraftClass,
       activeEvent: null,
@@ -3154,6 +3160,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const live = state.liveMatch;
     if (!live || live.status !== 'finished' || live.committed) return;
 
+    if(live.mode==='summer'){
+      await get().summerAction({type:'round',live});
+      return;
+    }
     const result = liveMatchToGameResult(live);
 
     if (live.mode === 'schedule') {
@@ -3495,7 +3505,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   signDraftRight: async(id,waiveIds)=>{
     const state=get();
     const off=state.offseason;
-    if(!off || state.freeAgency || !['draft','udfa_tw','ready_next_season'].includes(off.stage))return;
+    if(!off || state.freeAgency || (off.summer&&!['invites','options'].includes(off.summer.phase)) || !['draft','udfa_tw','ready_next_season'].includes(off.stage))return;
     const teams=structuredClone(state.teams);
     const mine=teams.find(t=>t.id===state.userTeamId);
     const right=mine?.draftRights?.find(r=>r.prospect.id===id);
@@ -3536,8 +3546,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const mine = teams.find((t) => t.id === state.userTeamId)!;
     const block = state.userTradeBlockIds.filter((id) => mine.players.some((p) => p.id === id));
     const done = offseason.stage === 'udfa_tw';
+    if(done)offseason.summer=newSummer(offseason,state.userTeamId);
     const msg = done
-      ? '신인 드래프트 완료 · 미지명 선수에게 투웨이 계약을 제안할 수 있습니다.'
+      ? '드래프트 완료 · 미지명 선수 24시간 초청 경쟁이 시작됐습니다.'
       : result.logs.length === 1
         ? result.logs[0]
         : result.logs.length + '명 지명 완료 · 다음 순서 #' + (offseason.currentPickIdx + 1);
@@ -3700,68 +3711,38 @@ export const useGameStore = create<GameStore>((set, get) => ({
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
-  signUndraftedTwoWay: async (prospectId, waivePlayerIds) => {
-    const state = get();
-    if (!state.userTeamId || !state.offseason) return;
-    if (state.offseason.stage !== 'udfa_tw') return;
-
-    const prospect = state.offseason.availableProspects.find((p) => p.id === prospectId);
-    if (!prospect) return;
-
-    const nextTeams = structuredClone(state.teams);
-    const team = nextTeams.find((t) => t.id === state.userTeamId);
-    if (!team) return;
-
-    const returned = makeDraftSpace(team, true, state.offseason.draftYear, state.cba, waivePlayerIds ?? []);
-    if (!returned) {
-      set({ toast: { message: '투웨이 정원에 맞게 교체할 선수를 선택하세요.', tone: 'error' } });
-      return;
-    }
-
-    const rookie = prospectToPlayer(
-      prospect,
-      team.abbr,
-      0,
-      state.offseason.draftYear,
-      state.cba.twoWaySalary,
-      'two_way'
-    );
-    if (state.scouting) applyRecruitInfo(rookie,prospect,state.scouting,state.currentDate);
-    team.players.push(rookie);
-    team.teamOvr = computeTeamOvr(team.players);
-
-    const nextOff: OffseasonState = {
-      ...state.offseason,
-      availableProspects: state.offseason.availableProspects.filter((p) => p.id !== prospectId),
-      udfaSignedIds: [...state.offseason.udfaSignedIds, prospectId],
-    };
-
-    const log: ActivityLog = {
-      id: `log-udfa-${Date.now()}`,
-      date: state.currentDate,
-      type: 'signing',
-      message: `[UDFA 투웨이 영입] ${team.abbr} — 언드래프트 신인 ${prospect.name} (${prospect.pos}) 투웨이 계약 체결`,
-    };
-
-    set({
-      teams: nextTeams,
-      freeAgents:[...returned,...state.freeAgents],
-      userTradeBlockIds:state.userTradeBlockIds.filter(id=>team.players.some(p=>p.id===id)),
-      offseason: nextOff,
-      logs: [log, ...state.logs].slice(0, 200),
-      toast: { message: `${prospect.name} 선수를 투웨이 계약으로 영입했습니다!`, tone: 'success' },
-    });
-    await get().saveToSlot(0, '자동 저장 (AUTO)');
-  },
-
-  finishUdfaAndReadyNextSeason: async () => {
-    const state = get();
-    if (state.offseason?.stage!=='udfa_tw') return;
-    set({
-      offseason: { ...state.offseason, stage: 'ready_next_season' },
-      toast: { message: '언드래프트 신인 영입을 마감했습니다. 이제 7월 1일 FA 시장을 개막하세요!', tone: 'info' },
-    });
-    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  summerAction: async(cmd)=>{
+    const state=get();
+    const off=state.offseason, user=state.userTeamId;
+    if(!user||!off||!['udfa_tw','ready_next_season','free_agency'].includes(off.stage))return;
+    if(state.liveMatch && !(cmd.type==='round' && cmd.live===state.liveMatch))return;
+    if(state.freeAgency && (cmd.type!=='roster'||!off.summer))return;
+    try{
+      if(cmd.type==='live'){
+        if(off.summer?.phase!=='games')return;
+        set({liveMatch:openSummerGame(off.summer,state.teams)});
+      }else{
+        const {retired,...changes}=runSummer({...state,userTeamId:user,offseason:off},cmd);
+        const s=changes.offseason.summer!;
+        const hof=retired?inductRetiredToHallOfFame(state.careerStats,retired,state.season,new Set(state.hallOfFame.map(h=>h.playerId))):null;
+        const inbox=hof?.newInductees.length?[{
+          id:'hof-'+s.year,category:'media' as const,date:s.year+'-06-30',senderName:'명예의 전당',senderRole:'헌액 위원회',
+          subject:'명예의 전당 헌액',body:hof.newInductees.map(v=>v.name).join(', '),read:false,requiresAction:false,
+          quickLinkTab:'archive' as const,quickLinkLabel:'헌액 기록',
+        },...state.inbox]:state.inbox;
+        const gamePhase={invites:'미지명 초청',options:'팀 옵션 심사',games:'서머리그',priority:'우선 협상',complete:'FA 준비'}[s.phase];
+        const message=s.phase==='games'?s.round+'차전까지 진행 · 다음 경기 준비':s.phase==='priority'?'우선 협상 '+(48-s.hours)+'시간 남음':s.phase==='complete'?'서머리그 결산 · 우선 협상 종료':s.phase==='invites'?'초청 마감까지 '+(24-s.market.hour)+'시간':'팀 옵션을 결정하세요.';
+        const record=cmd.type==='roster'||s.phase!==off.summer?.phase||s.round!==off.summer?.round;
+        const owned=changes.teams.find(t=>t.id===user)!;
+        set({...changes,liveMatch:null,
+          currentDate:retired?s.year+'-06-30':state.currentDate,gamePhase:state.freeAgency?state.gamePhase:gamePhase,
+          careerStats:hof?.careerStats??state.careerStats,hallOfFame:hof?[...hof.newInductees,...state.hallOfFame]:state.hallOfFame,
+          inbox, userTradeBlockIds:state.userTradeBlockIds.filter(id=>owned.players.some(v=>v.id===id)),
+          logs:record?[{id:'summer-'+s.year+'-'+s.phase+'-'+Date.now(),date:state.currentDate,type:'system' as const,message:cmd.type==='roster'?'서머리그 선수단 결정 · '+(s.squads[user]?.find(m=>m.player.id===cmd.id)?.player.name??''):message},...state.logs].slice(0,200):state.logs,
+          toast:record?{message:cmd.type==='roster'?'선수단 결정을 반영했습니다.':message,tone:'success'}:null});
+      }
+      await get().saveToSlot(0,'자동 저장 (AUTO)');
+    }catch(error){set({toast:{tone:'error',message:error instanceof Error?error.message:'대회 진행을 확인하십시오.'}})}
   },
 
   enterFreeAgencyPhase: async () => {
@@ -3771,50 +3752,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return;
     }
 
-    if (!state.offseason || !['udfa_tw','ready_next_season'].includes(state.offseason.stage)) return;
-    const nextStartYear = state.seasonStartYear + 1;
-    const nextSeasonLabel = `${nextStartYear}-${String(nextStartYear + 1).slice(2)}`;
-    const ready=settleRights(state.teams,nextStartYear,state.cba,state.userTeamId);
-    const rolled = rolloverToNextSeason(ready, state.freeAgents, state.cba, nextStartYear, state.playerStats);
-
-    const existingHofIds = new Set(state.hallOfFame.map((h) => h.playerId));
-    const hofRes = inductRetiredToHallOfFame(
-      state.careerStats,
-      rolled.retiredPlayers,
-      state.season,
-      existingHofIds
-    );
-    const nextHallOfFame = [...hofRes.newInductees, ...state.hallOfFame];
-
-    const faInit = createInitialFreeAgencyState({
-      teams: rolled.teams,
-      freeAgents: rolled.freeAgents,
-      userTeamId: state.userTeamId,
-      offseasonYear: nextStartYear,
-      cba: rolled.cba,
+    if(state.offseason?.summer?.phase!=='complete'||state.offseason.stage!=='ready_next_season')return;
+    const nextStartYear=state.offseason.draftYear;
+    const nextSeasonLabel=nextStartYear+'-'+String(nextStartYear+1).slice(-2);
+    const faInit=createInitialFreeAgencyState({
+      teams:state.teams,freeAgents:state.freeAgents,userTeamId:state.userTeamId,offseasonYear:nextStartYear,cba:state.cba,
     });
-
-    const extraInbox: InboxMessage[] = [...faInit.inboxMessages];
-    if (hofRes.newInductees.length > 0) {
-      extraInbox.unshift({
-        id: `msg-hof-${nextStartYear}`,
-        date: `${nextStartYear}-07-01`,
-        category: 'media',
-        senderName: '네이스미스 농구 명예의 전당',
-        senderRole: 'Hall of Fame Committee',
-        subject: `[명예의 전당 헌액] ${hofRes.newInductees.map((h) => h.name).join(', ')} 공식 입성!`,
-        body:
-          `은퇴를 선언한 레전드 선수들이 네이스미스 농구 명예의 전당(Hall of Fame)에 공식 헌액되었습니다.\n\n` +
-          hofRes.newInductees
-            .map((h) => `🏛️ ${h.name} (${h.primaryTeamId}) — ${h.summary} (HoF 지수 ${h.hofScore})`)
-            .join('\n'),
-        read: false,
-        requiresAction: false,
-        quickLinkTab: 'archive',
-        quickLinkLabel: '명예의 전당 보기',
-      });
-    }
-
     const openLog: ActivityLog = {
       id: `log-fa-open-${Date.now()}`,
       date: `${nextStartYear}-07-01`,
@@ -3827,14 +3770,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       seasonStartYear: nextStartYear,
       currentDate: `${nextStartYear}-07-01`,
       gamePhase: '오프시즌 FA',
-      cba: rolled.cba,
+      cba: state.cba,
       teams: faInit.teams,
       freeAgents: faInit.freeAgents,
       freeAgency: faInit.freeAgency,
       offseason: state.offseason ? { ...state.offseason, stage: 'free_agency' } : null,
-      careerStats: hofRes.careerStats,
-      hallOfFame: nextHallOfFame,
-      inbox: [...extraInbox, ...state.inbox].slice(0, 80),
+      inbox: [...faInit.inboxMessages, ...state.inbox].slice(0, 80),
       logs: [openLog, ...faInit.logs, ...state.logs].slice(0, 200),
       activeTab: 'fa',
       toast: {
@@ -4315,10 +4256,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
-  finishFreeAgencyAndStartSeason: async () => {
+  finishFreeAgencyAndStartSeason: async (delegate=false) => {
     const state = get();
-    let teams = state.teams;
-    let freeAgents = state.freeAgents;
+    if(!state.freeAgency||!state.userTeamId)return;
+    let teams = structuredClone(state.teams);
+    let freeAgents = [...state.freeAgents];
+    const summer=state.offseason?.summer?structuredClone(state.offseason.summer):null;
+    if(!delegate && summer?.camp[state.userTeamId]?.length){
+      set({activeTab:'draft',toast:{message:'남은 캠프 계약의 전환 또는 방출을 먼저 결정하세요.',tone:'error'}});return;
+    }
     let faState = state.freeAgency;
 
     // Auto-settle any remaining verbal agreements or open RFA offer sheets
@@ -4342,11 +4288,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
     }
 
+    if(summer)closeCamp(summer,teams,state.cba,freeAgents,delegate?null:state.userTeamId);
+    const mine=teams.find(t=>t.id===state.userTeamId)!;
+    if(!delegate&&slots(mine).standard<14){
+      set({activeTab:'fa',toast:{message:'정규 계약 14명 필요 · 직접 계약하거나 부족한 자리 충원을 위임하세요.',tone:'error'}});return;
+    }
     const filled = fillUnderstaffedAiRosters(
       teams,
       freeAgents,
       state.cba,
-      state.userTeamId,
+      delegate?null:state.userTeamId,
       state.seasonStartYear
     );
     const nextStartYear = state.seasonStartYear;
@@ -4409,6 +4360,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       currentDate: startDate,
       gamePhase: '트레이닝 캠프',
       teams: campTeams,
+      lastSummer:summer,
       freeAgents: filled.freeAgents,
       schedule: schedBundle.schedule,
       nbaCup: nextCup,
@@ -4441,137 +4393,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   startNextSeason: async () => {
-    const state = get();
-    if (state.freeAgency) {
-      await get().finishFreeAgencyAndStartSeason();
-      return;
+    if(!get().freeAgency){
+      if(get().offseason?.summer?.phase!=='complete')await get().summerAction({type:'all'});
+      if(get().offseason?.summer?.phase!=='complete')return;
+      await get().enterFreeAgencyPhase();
     }
-    if (!state.offseason || !['udfa_tw','ready_next_season'].includes(state.offseason.stage)) return;
-    const nextStartYear = state.seasonStartYear + 1;
-    const nextSeasonLabel = `${nextStartYear}-${String(nextStartYear + 1).slice(2)}`;
-    const ready=settleRights(state.teams,nextStartYear,state.cba,state.userTeamId);
-    const rolled = rolloverToNextSeason(ready, state.freeAgents, state.cba, nextStartYear, state.playerStats);
-    const filled = fillUnderstaffedAiRosters(rolled.teams, rolled.freeAgents, rolled.cba, null, nextStartYear);
-
-    const existingHofIds = new Set(state.hallOfFame.map((h) => h.playerId));
-    const hofRes = inductRetiredToHallOfFame(
-      state.careerStats,
-      rolled.retiredPlayers,
-      state.season,
-      existingHofIds
-    );
-    const nextHallOfFame = [...hofRes.newInductees, ...state.hallOfFame];
-
-    const schedBundle = generateSeasonScheduleBundle(filled.teams, nextStartYear * 100 + 7, nextStartYear);
-    const nextCup = createInitialNbaCupState(nextSeasonLabel, schedBundle.cupGroups, nextStartYear);
-    const generated=generateFutureDraftClass(nextStartYear+1,state.upcomingDraftClass[0]?.classSeed ?? 'legacy');
-    const {teams:afterRights,prospects:nextDraftClass,expired}=releaseExpiredRights(filled.teams,generated,nextStartYear,state.userTeamId);
-    filled.teams=afterRights;
-    const startDate = `${nextStartYear}-10-01`;
-    const nextUserTeam = filled.teams.find((t) => t.id === state.userTeamId);
-    const newSeasonInbox = nextUserTeam
-      ? createInitialOnboardingInbox(nextUserTeam, rolled.cba, startDate, nextSeasonLabel)
-      : [];
-    if (expired.length)
-      newSeasonInbox.unshift({
-        id: 'rights-expired-' + nextStartYear,
-        category: 'scouting',
-        date: startDate,
-        senderName: '스카우팅팀',
-        senderRole: '해외 담당',
-        subject: '해외 지명권 만료 · 재진입',
-        body: expired.join(', ') + ' 선수의 권리가 만료되어 다음 드래프트에 다시 참가합니다.',
-        read: false,
-        requiresAction: false,
-        quickLinkTab: 'draft',
-        quickLinkLabel: '선수 보드',
-      });
-
-    if (hofRes.newInductees.length > 0) {
-      newSeasonInbox.unshift({
-        id: `msg-hof-${nextStartYear}`,
-        date: startDate,
-        category: 'media',
-        senderName: '네이스미스 농구 명예의 전당',
-        senderRole: 'Hall of Fame Committee',
-        subject: `[명예의 전당 헌액] ${hofRes.newInductees.map((h) => h.name).join(', ')} 공식 입성!`,
-        body:
-          `은퇴를 선언한 레전드 선수들이 네이스미스 농구 명예의 전당(Hall of Fame)에 공식 헌액되었습니다.\n\n` +
-          hofRes.newInductees
-            .map((h) => `🏛️ ${h.name} (${h.primaryTeamId}) — ${h.summary} (HoF 지수 ${h.hofScore})`)
-            .join('\n') +
-          `\n\n[어워드 & 명예의 전당] 탭에서 역대 헌액자 명단을 확인하세요.`,
-        read: false,
-        requiresAction: false,
-        quickLinkTab: 'archive',
-        quickLinkLabel: '명예의 전당 보기',
-      });
-    }
-
-    const log: ActivityLog = {
-      id: `log-newseason-${Date.now()}`,
-      date: startDate,
-      type: 'system',
-      message: `🎉 ${nextSeasonLabel} 시즌 개막! (샐러리캡 +7% 상승, 은퇴 ${rolled.retiredNames.length}명${hofRes.newInductees.length > 0 ? ` · 명예의 전당 헌액 ${hofRes.newInductees.length}명` : ''})`,
-    };
-
-    const nextFrontOfficeNew = nextUserTeam
-      ? createInitialFrontOfficeState(nextUserTeam, filled.teams, rolled.cba, startDate, state.frontOffice)
-      : state.frontOffice;
-    const rolloverTeams = filled.teams.map((t) => ensureTeamLockerProfile(t));
-    const rolloverUserTeam = rolloverTeams.find((t) => t.id === state.userTeamId);
-    const nextLockerRoomNew = rolloverUserTeam
-      ? createInitialLockerRoomState(rolloverUserTeam, nextSeasonLabel, startDate, state.lockerRoom)
-      : state.lockerRoom;
-    const nextDevelopmentNew = rolloverUserTeam
-      ? createInitialDevelopmentState(rolloverUserTeam, rolloverTeams, schedBundle.schedule, startDate, state.development)
-      : state.development;
-    const nextDeadlineNew = createInitialDeadlineMarketState(
-      rolloverTeams,
-      state.userTeamId,
-      nextSeasonLabel,
-      startDate,
-      nextStartYear
-    );
-
-    set({
-      season: nextSeasonLabel,
-      seasonStartYear: nextStartYear,
-      currentDate: startDate,
-      gamePhase: '트레이닝 캠프',
-      cba: rolled.cba,
-      teams: rolloverTeams,
-      freeAgents: filled.freeAgents,
-      schedule: schedBundle.schedule,
-      nbaCup: nextCup,
-      allStar: null,
-      showcaseResults: {},
-      recentResults: [],
-      playerStats: {},
-      playoffs: null,
-      offseason: null,
-      freeAgency: null,
-      upcomingDraftClass: nextDraftClass,
-      activeEvent: null,
-      userTradeBlockIds: [],
-      counterOfferDraft: null,
-      scouting: reviewClasses(createInitialScoutingState(nextDraftClass, nextStartYear + 1, state.scouting, state.offseason),
-        nextStartYear,state.teams,state.careerStats,state.userTeamId),
-      currentAwards: null,
-      careerStats: hofRes.careerStats,
-      hallOfFame: nextHallOfFame,
-      frontOffice: nextFrontOfficeNew,
-      lockerRoom: nextLockerRoomNew,
-      development: nextDevelopmentNew,
-      deadlineMarket: nextDeadlineNew,
-      inbox: [...newSeasonInbox, ...state.inbox].slice(0, 80),
-      selectedMessageId: newSeasonInbox[0]?.id ?? null,
-      prepReviewed: false,
-      activeTab: 'home',
-      logs: [log, ...state.logs].slice(0, 200),
-      toast: { message: `${nextSeasonLabel} 프리시즌이 시작되었습니다!`, tone: 'success' },
-    });
-    await get().saveToSlot(0, '자동 저장 (AUTO)');
+    await get().finishFreeAgencyAndStartSeason(true);
   },
 
   saveToSlot: async (slotId, saveName) => {
@@ -4670,9 +4497,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
         recentResults: snap.state.recentResults ?? [],
         playerStats: snap.state.playerStats ?? {},
         playoffs: snap.state.playoffs ?? null,
+        lastSummer:snap.state.lastSummer??null,
+        liveMatch:snap.state.summerLive??null,
         offseason: snap.state.offseason
           ? {
               ...snap.state.offseason,
+              summer:snap.state.offseason.summer??(!snap.state.freeAgency&&['udfa_tw','ready_next_season'].includes(snap.state.offseason.stage)?newSummer(snap.state.offseason,snap.state.userTeamId):undefined),
               pickSlots:
                 snap.state.offseason.pickSlots ??
                 snap.state.offseason.draftOrder.map((tid, idx) => ({
@@ -4703,7 +4533,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         lockerRoom: restoredLockerRoom,
         development: restoredDevelopment,
         deadlineMarket: restoredDeadlineMarket,
-        activeTab: 'home',
+        activeTab: snap.state.offseason?.summer&&!snap.state.freeAgency?'draft':'home',
         selectedPlayerId: null,
         profilePlayerId: null,
         activeBoxScore: null,

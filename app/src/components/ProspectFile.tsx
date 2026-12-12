@@ -579,7 +579,7 @@ export function ProspectFile({
   const slot = offseason?.pickSlots[offseason.currentPickIdx];
   const mine = slot?.ownerTeamId === userTeamId && offseason?.stage === 'draft';
   const signed = offseason?.udfaSignedIds.includes(p.id);
-  const udfa = offseason?.stage === 'udfa_tw' && !signed;
+  const udfa = offseason?.summer?.phase==='invites'&&!offseason.summer.market.winners[p.id]&&!signed;
   const star = s.bigBoardIds.includes(p.id),
     inCompare = comparison.includes(p.id);
   const tabs = [
@@ -647,7 +647,7 @@ export function ProspectFile({
             {selected.teamId} · 전체 #{selected.pickNumber} 지명
           </div>
         ) : signed ? (
-          <div className="dr-note">투웨이 계약 완료</div>
+          <div className="dr-note">신인 계약 완료</div>
         ) : (
           (mine || udfa) && (
             <button
@@ -655,7 +655,7 @@ export function ProspectFile({
               id={mine ? 'btn-dossier-draft' : 'btn-dossier-udfa'}
               onClick={() => select(p)}
             >
-              {mine ? '#' + slot.pickNumber + ' 지명 검토' : '투웨이 계약 검토'}
+              {mine ? '#' + slot.pickNumber + ' 지명 검토' : '서머리그 초청 · 주요 교체'}
               <ArrowUpRight size={14} />
             </button>
           )

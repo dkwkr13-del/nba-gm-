@@ -77,15 +77,16 @@ function computeCourtOvr(players: LivePlayerState[]): number {
  * Computes realistic ESPN-style home win probability (1..99%) from score diff,
  * remaining game seconds, and on-court lineup strength.
  */
-export function computeWinProbabilityHome(state: Pick<LiveMatchState, 'quarter' | 'clockSec' | 'homeScore' | 'awayScore' | 'homePlayers' | 'awayPlayers' | 'status'>): number {
+export function computeWinProbabilityHome(state: Pick<LiveMatchState, 'quarter' | 'clockSec' | 'homeScore' | 'awayScore' | 'homePlayers' | 'awayPlayers' | 'status'> & {mode?:LiveMatchState['mode']}): number {
   if (state.status === 'finished') {
     return state.homeScore > state.awayScore ? 99 : 1;
   }
   const scoreDiff = state.homeScore - state.awayScore;
+  const length = state.mode==='summer'?600:720;
   const remainingRegSec =
-    state.quarter <= 4 ? (4 - state.quarter) * 720 + state.clockSec : state.clockSec;
-  const timeFrac = Math.max(0.015, Math.min(1, remainingRegSec / 2880));
-  const strengthDiff = (computeCourtOvr(state.homePlayers) - computeCourtOvr(state.awayPlayers)) * 0.42 + 2.2;
+    state.quarter <= 4 ? (4 - state.quarter) * length + state.clockSec : state.clockSec;
+  const timeFrac = Math.max(0.015, Math.min(1, remainingRegSec / (length*4)));
+  const strengthDiff = (computeCourtOvr(state.homePlayers) - computeCourtOvr(state.awayPlayers)) * 0.42 + (state.mode==="summer" ? 0:2.2);
   // Standard deviation of remaining scoring margin scales with sqrt(timeFrac)
   const expectedMargin = scoreDiff + strengthDiff * timeFrac;
   const sigma = Math.max(1.8, 12.2 * Math.sqrt(timeFrac));
@@ -95,7 +96,8 @@ export function computeWinProbabilityHome(state: Pick<LiveMatchState, 'quarter' 
 }
 
 export function createLiveMatchSession(params: {
-  mode: 'schedule' | 'playoff';
+  mode: LiveMatchState['mode'];
+  seed?: number;
   gameId: string;
   playoffSeriesId?: string;
   roundLabel?: string;
@@ -112,7 +114,8 @@ export function createLiveMatchSession(params: {
   awayB2B?: boolean;
 }): LiveMatchState {
   const cup = params.eventType?.startsWith('nba_cup_') ?? false;
-  const homeRot = getAvailableRotation(
+  const summer = params.mode === 'summer';
+  const homeRot = summer ? params.homeTeam.players : getAvailableRotation(
     params.homeTeam,
     Boolean(params.homeB2B),
     params.isPlayoff,
@@ -120,7 +123,7 @@ export function createLiveMatchSession(params: {
     cup,
     params.isPreseason
   );
-  const awayRot = getAvailableRotation(
+  const awayRot = summer ? params.awayTeam.players : getAvailableRotation(
     params.awayTeam,
     Boolean(params.awayB2B),
     params.isPlayoff,
@@ -139,6 +142,7 @@ export function createLiveMatchSession(params: {
   const base: LiveMatchState = {
     homeEdge: (home.off + home.def - away.off - away.def) * .0014,
     mode: params.mode,
+    randomState: params.seed,
     gameId: params.gameId,
     playoffSeriesId: params.playoffSeriesId,
     roundLabel: params.roundLabel,
@@ -154,7 +158,7 @@ export function createLiveMatchSession(params: {
     homeB2B: Boolean(params.homeB2B),
     awayB2B: Boolean(params.awayB2B),
     quarter: 1,
-    clockSec: 720,
+    clockSec: summer ? 600:720,
     possessionTeamId: params.homeTeam.id,
     homeScore: 0,
     awayScore: 0,
@@ -183,12 +187,12 @@ export function createLiveMatchSession(params: {
   };
 
   const initProb = computeWinProbabilityHome(base);
-  base.winProbTimeline.push({ step: 0, quarter: 1, clock: '12:00', homePct: initProb });
+  base.winProbTimeline.push({ step: 0, quarter: 1, clock: formatGameClock(base.clockSec), homePct: initProb });
   base.plays.push({
     id: `pbp-tipoff-${params.gameId}`,
     seq: 1,
     quarter: 1,
-    clock: '12:00',
+    clock: formatGameClock(base.clockSec),
     teamId: params.homeTeam.id,
     text: `🏀 팁오프! ${params.awayTeam.abbr} @ ${params.homeTeam.abbr} ${params.eventLabel ? `[${params.eventLabel}] ` : ''}경기 시작!`,
     type: 'quarter',
@@ -252,6 +256,15 @@ function atLimit(p: LivePlayerState) {
 }
 
 function autoManageAiLineup(players: LivePlayerState[], quarter: number, clockSec: number, margin:number) {
+  if (players[0]?.targetMinutes && quarter <= 4) {
+    // 목표 출전 시간에 비해 덜 뛴 선수를 우선한다. 퇴장·휴식·부상은 지휘보다 우선한다.
+    const elapsed=600*quarter-clockSec;
+    const priority=(p:LivePlayerState)=> (p.targetMinutes??12)*(elapsed+180)/40 - p.secondsPlayed +
+      (p.onCourt?85:0) + (p.stamina-70)*2 + (p.ovr-65)*3 - (p.fouls>=6?1e5:atLimit(p)?1e4:0);
+    const best=new Set([...players].sort((a,b)=>priority(b)-priority(a)).slice(0,5));
+    for(const p of players) p.onCourt=best.has(p);
+    return;
+  }
   const isClutch = quarter >= 4 && clockSec <= 330;
   const foulLimit = quarter === 1 ? 2 : quarter === 2 ? 3 : quarter === 3 ? 4 : 5;
   const onCourt = players.filter((p) => p.onCourt);
@@ -626,7 +639,8 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
         makeProb += ((profile?.impact ?? 0) - (primaryDef.shotProfile?.impact ?? 0)) * .005;
         makeProb += rhythm;
         if (state.isPlayoff) makeProb -= isThree ? .011 : .022;
-        if (offTeamId === state.homeTeamId) makeProb += 0.012;
+        if(state.mode==='summer') makeProb += 0.01;
+        else if (offTeamId === state.homeTeamId) makeProb += 0.012;
         if (offTactics.offense === 'pace_space' && isThree) makeProb += 0.024;
         if (offTactics.offense === 'motion') makeProb += 0.018;
         if (defTactics.defense === 'switch_all' && isThree) makeProb -= 0.026;
@@ -786,7 +800,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
     if (state.quarter < 4) {
       const finishedQ = state.quarter;
       state.quarter += 1;
-      state.clockSec = 720;
+      state.clockSec = state.mode==='summer'?600:720;
       state.homeTeamFouls = 0;
       state.awayTeamFouls = 0;
       // Quarter-break stamina recovery for all players
@@ -809,7 +823,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
       // Overtime!
       state.overtime = true;
       state.quarter += 1;
-      state.clockSec = 300;
+      state.clockSec = state.mode==='summer'?120:300;
       state.homeTeamFouls = 0;
       state.awayTeamFouls = 0;
       state.homeTimeoutsLeft = Math.min(7, state.homeTimeoutsLeft + 2);
@@ -822,7 +836,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
       state.status = 'quarter_break';
       pushEvent(state, {
         quarter: state.quarter,
-        clock: '05:00',
+        clock: formatGameClock(state.clockSec),
         teamId: state.homeTeamId,
         type: 'quarter',
         text: `🔥 동점! 연장전(${formatQuarterLabel(state.quarter)}) 돌입! (${state.awayTeamId} ${state.awayScore} : ${state.homeScore} ${state.homeTeamId})`,
@@ -847,13 +861,21 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
  * Simulates exactly 1 live NBA possession (10~23 seconds), updating play-by-play,
  * shot chart coordinates, stamina, fouls, win probability, and quarter/OT transitions.
  */
+function sessionRandom(s:LiveMatchState, external?:()=>number){
+  if(external || s.randomState===undefined) return external ?? Math.random;
+  return () => {
+    s.randomState=(Math.imul(s.randomState!,1664525)+1013904223)>>>0;
+    return s.randomState/4294967296;
+  };
+}
+
 export function stepLivePossession(
   prevState: LiveMatchState,
   rng?: () => number
 ): LiveMatchState {
   if (prevState.status === 'finished') return prevState;
   const state = structuredClone(prevState);
-  stepLivePossessionInPlace(state, rng ?? Math.random);
+  stepLivePossessionInPlace(state, sessionRandom(state,rng));
   return state;
 }
 
@@ -991,8 +1013,8 @@ export function updateLiveUserCoaching(
 
 export function simLiveToQuarterEnd(prevState: LiveMatchState, rng?: () => number): LiveMatchState {
   if (prevState.status === 'finished') return prevState;
-  const rand = rng ?? Math.random;
   const state = structuredClone(prevState);
+  const rand = sessionRandom(state,rng);
   if (state.status === 'quarter_break' || state.status === 'timeout' || state.status === 'pregame') {
     state.status = 'playing';
   }
@@ -1007,8 +1029,8 @@ export function simLiveToQuarterEnd(prevState: LiveMatchState, rng?: () => numbe
 
 export function simLiveToEnd(prevState: LiveMatchState, rng?: () => number): LiveMatchState {
   if (prevState.status === 'finished') return prevState;
-  const rand = rng ?? Math.random;
   const state = structuredClone(prevState);
+  const rand = sessionRandom(state,rng);
   let guard = 0;
   while (state.status !== 'finished' && guard < 1800) {
     stepLivePossessionInPlace(state, rand);
@@ -1030,6 +1052,7 @@ function livePlayersToBox(players: LivePlayerState[]): PlayerBoxLine[] {
       playerId: p.playerId,
       name: p.name,
       pos: p.pos,
+      tov: p.tov,
       min: Math.floor(p.secondsPlayed / 60) + Number(roundUp.has(p)),
       pts: p.pts,
       reb: p.reb,

@@ -9,7 +9,6 @@ import {
   Mail,
   RefreshCw,
   Sparkles,
-  UserPlus,
   X,
 } from 'lucide-react';
 import { getSecondRoundSalary, getRookieScaleSalary } from '../engine/offseasonEngine';
@@ -33,6 +32,7 @@ interface DraftTradeModalConfig {
   counterOfferContext: DraftTradeOffer | null;
 }
 
+import { SummerCenter } from './SummerCenter';
 export function OffseasonTab() {
   const {
     teams,
@@ -49,7 +49,8 @@ export function OffseasonTab() {
     simToNextUserDraftPick,
     advanceDraft,
     acceptDraftTradeDownOffer,
-    signUndraftedTwoWay,
+    summerAction,
+    lastSummer,
     signDraftRight,
     enterFreeAgencyPhase,
     startNextSeason,
@@ -102,12 +103,14 @@ export function OffseasonTab() {
   const capacity = contract === 'two_way' ? 3 : 15;
   const required = stash ? 0 : Math.max(0, group.length + 1 - capacity);
   const select = (p: DraftProspect) => {
-    if (!(isUserOnClock || isUdfaStage)) return;
+    if(isUdfaStage){
+      void summerAction({type:'invite',id:p.id,role:'rotation'});
+      document.getElementById('sl-center')?.scrollIntoView({block:'start'});return;
+    }
+    if (!isUserOnClock) return;
     setWaive([]);
     setContract(
-      isUdfaStage
-        ? 'two_way'
-        : insistsOnStash(p)
+      insistsOnStash(p)
           ? 'stash'
           : activeSlot?.round === 1
             ? 'rookie_scale_1r'
@@ -118,7 +121,6 @@ export function OffseasonTab() {
   const confirm = async () => {
     if (!pending || waive.length !== required) return;
     if (joining) await signDraftRight(joining.prospect.id, waive);
-    else if (isUdfaStage) await signUndraftedTwoWay(pending.id, waive);
     else await draftProspectForUser(pending.id, contract, waive);
     setPending(null);
   };
@@ -179,6 +181,8 @@ export function OffseasonTab() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {offseason?.summer && <SummerCenter key={draftYear} summer={offseason.summer}/>}
+      {!offseason && lastSummer && <details className="panel sl-record"><summary>{lastSummer.year} 서머리그 · 지난 평가와 슛 차트</summary><SummerCenter summer={lastSummer} archive/></details>}
       {/* 시즌 진행과 지명권 거래 */}
       <div className="panel">
         <div className="panel-header">
@@ -241,14 +245,14 @@ export function OffseasonTab() {
             )}
             {(offseason?.stage === 'udfa_tw' || offseason?.stage === 'ready_next_season') && !freeAgency && (
               <>
-                <button
+                {offseason.summer?.phase==='complete'&&<button
                   id="btn-enter-july-fa"
                   className="btn btn-primary"
                   onClick={() => continueToMarket('july')}
                 >
                   <Sparkles size={14} />
                   {draftYear} 7월 1일 FA 시장 개막 (RFA · MLE · S&T)
-                </button>
+                </button>}
                 <button
                   id="btn-start-next-season"
                   className="btn"
@@ -256,7 +260,7 @@ export function OffseasonTab() {
                   onClick={() => continueToMarket('delegate')}
                 >
                   <RefreshCw size={14} />
-                  FA 위임 후 시즌 개막
+                  {offseason.summer?.phase==='complete'?'FA·충원 위임 후 시즌 개막':'남은 서머리그·계약·FA 모두 위임 후 개막'}
                 </button>
               </>
             )}
@@ -436,53 +440,8 @@ export function OffseasonTab() {
                 </details>
               )}
             </div>
-          ) : offseason.stage === 'udfa_tw' ? (
-            <div
-              style={{
-                padding: 13,
-                borderRadius: 'var(--radius-md)',
-                background: 'rgba(74, 222, 128, 0.1)',
-                border: '1px solid rgba(74, 222, 128, 0.38)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: 10,
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 13 }}>
-                <UserPlus size={18} color="#4ade80" />
-                <div>
-                  <strong style={{ color: '#86efac' }}>
-                    {offseason.draftYear} NBA 1·2라운드 드래프트(60픽) 완료 — 언드래프트(UDFA) 투웨이 신인 영입
-                    단계
-                  </strong>
-                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-                    미지명 유망주 {offseason.availableProspects.length}명 중 원하는 선수를 투웨이 계약(
-                    {formatMoney(cba.twoWaySalary)}, 캡 미산입 · 현재 구단 투웨이 {userTwoWayPlayers.length}
-                    /3)으로 영입할 수 있습니다.
-                  </div>
-                </div>
-              </div>
-              <span className="badge badge-green font-mono">
-                UDFA 영입 완료 {offseason.udfaSignedIds.length}명
-              </span>
-            </div>
           ) : (
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                color: '#4ade80',
-                fontWeight: 600,
-                fontSize: 13,
-              }}
-            >
-              <Sparkles size={16} />
-              {offseason.draftYear} NBA 드래프트(60픽) 및 언드래프트 신인 영입이 완료되었습니다! 상단 버튼으로
-              다음 시즌을 개막하세요.
-            </div>
+            <div style={{fontSize:13,color:'var(--text-secondary)'}}>지명 결과 · {offseason.selections.length}명　|　미지명 계약 {offseason.udfaSignedIds.length}명</div>
           )}
 
           {/* 60-Pick Interactive Draft Order Ticker Strip */}
@@ -629,7 +588,7 @@ export function OffseasonTab() {
           {rights.map((r) => {
             const last = r.reports.at(-1);
             const due = r.year + 3;
-            const window = offseason && !freeAgency && canJoin(r, draftYear);
+            const window = offseason && !freeAgency && (!offseason.summer || ['invites','options'].includes(offseason.summer.phase)) && canJoin(r, draftYear);
             return (
               <section className="dr-right" key={r.prospect.id}>
                 <div>
@@ -784,9 +743,7 @@ export function OffseasonTab() {
               <strong>
                 {joining
                   ? '해외 지명권 행사'
-                  : isUdfaStage
-                    ? '미지명 영입'
-                    : '전체 #' + activeSlot?.pickNumber + ' 지명'}{' '}
+                  : '전체 #' + activeSlot?.pickNumber + ' 지명'}{' '}
                 · {pending.name}
               </strong>
               <button className="btn btn-sm" aria-label="닫기" onClick={() => setPending(null)}>
@@ -836,8 +793,6 @@ export function OffseasonTab() {
                   루키 스케일 · 4년 · 첫해{' '}
                   {formatMoney(getRookieScaleSalary(activeSlot!.pickNumber, cba.salaryCap / 164961000))}
                 </div>
-              ) : isUdfaStage ? (
-                <div>투웨이 · 2년 · 첫해 {formatMoney(cba.twoWaySalary)}</div>
               ) : (
                 <div className="contract-choice-grid">
                   <button
@@ -928,9 +883,7 @@ export function OffseasonTab() {
                     ? '합류 확정'
                     : stash
                       ? '해외 잔류 지명 확정'
-                      : isUdfaStage
-                        ? '투웨이 영입 확정'
-                        : '지명 확정'}
+                      : '지명 확정'}
                 </button>
               </div>
             </div>

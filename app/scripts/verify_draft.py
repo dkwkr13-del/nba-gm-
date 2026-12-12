@@ -69,6 +69,8 @@ def verify_seasons(page: Page, url: str, seasons: int, capture: Path | None, gen
         click("#btn-start-next-season")
         if page.locator("#btn-release-expired-rights").count():
             click("#btn-release-expired-rights")
+        # 전체 위임은 서머리그와 7월 시장을 각각 자동 저장한 다음 캠프로 이동한다.
+        page.wait_for_selector("#tab-home.active", timeout=60000)
         board()
         if offset in (1, 3, 5, 10):
             restore()

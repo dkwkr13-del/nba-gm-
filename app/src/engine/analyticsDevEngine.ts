@@ -166,7 +166,7 @@ export function createInitialDevelopmentState(
   const slots = createEmptyTrainingSlots();
   const candidates = [...team.players]
     .filter((p) => p.age <= 25)
-    .sort((a, b) => Number(a.isTwoWay) - Number(b.isTwoWay) || b.ovr - a.ovr);
+    .sort((a, b) => Number(!!b.summerFocus)-Number(!!a.summerFocus)||Number(a.isTwoWay) - Number(b.isTwoWay) || b.ovr - a.ovr);
 
   const defaultFocuses: TrainingFocus[] = ['shooting', 'defense', 'playmaking'];
   for (let i = 0; i < 3; i++) {
@@ -175,7 +175,7 @@ export function createInitialDevelopmentState(
       slots[i] = {
         slotIndex: i as 0 | 1 | 2,
         playerId: c.id,
-        focus: defaultFocuses[i],
+        focus: c.summerFocus ? c.summerFocus==='외곽 슛'?'shooting':c.summerFocus==='볼 핸들링'?'playmaking':c.summerFocus==='슛 선택'?'iq_offense':'defense':defaultFocuses[i],
         progress: 12 + i * 6,
         completedCount: 0,
         assignedDate: currentDate,

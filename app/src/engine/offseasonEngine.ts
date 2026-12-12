@@ -154,6 +154,10 @@ export function rolloverToNextSeason(
         ...growth,
         age: nextAge,
         prevTeamId: undefined,
+        declinedOptionLimit:undefined,
+        summerInterest:undefined,
+        summerFocus:undefined,
+        injury:null,
         prevSalary: undefined,
         isRfa: false,
         qoExtended: false,
@@ -187,7 +191,7 @@ export function rolloverToNextSeason(
       const delta = nextOvr - p.ovr;
       const nextRookieMeta = advanceRookieCeilingForNewSeason(p, nextOvr, delta);
 
-      // 원본 계약의 '2026-29 (PO 28-29)'에서 첫 기간만 읽는다. 옵션은 현재 자동 행사한다.
+      // 신인 옵션은 6월 30일에 정산한다. 구형 계약은 첫 기간만 읽는다.
       const interval = p.contract.match(/\b(\d{4})-(\d{2,4})\b/);
       const parsed = interval
         ? Number(interval[2]) + (interval[2].length === 2 ? Math.floor(Number(interval[1]) / 100) * 100 : 0)
@@ -214,6 +218,7 @@ export function rolloverToNextSeason(
           contractHistory: p.contractHistory,
           prevTeamId: t.id,
           prevSalary: p.salary,
+          declinedOptionLimit: p.rookieOptions?.find(o=>o.decision==='decline' && o.year===nextYearStart)?.salary,
           isRfa: faMeta.isRfa,
           qoExtended: faMeta.qoExtended,
           qoSalary: faMeta.qoSalary,
@@ -231,11 +236,12 @@ export function rolloverToNextSeason(
       keptPlayers.push({
         ...p,
         age: nextAge,
+        summerFocus:undefined,
         ovr: nextOvr,
         contractEndYear: end,
         twoWayGames: p.isTwoWay ? 0 : undefined,
         isExpiring: end !== undefined ? end === nextYearStart + 1 : p.isExpiring,
-        salary: p.isTwoWay ? newCba.twoWaySalary : Math.round(p.salary * 1.05),
+        salary: p.isTwoWay ? newCba.twoWaySalary : (p.rookieOptions?.find(o=>o.year===nextYearStart && o.decision==='exercise')?.salary ?? Math.round(p.salary * 1.05)),
         injury: null, // Fresh health for new season
         fatigue: 0,
         minuteCapGames: 0,
@@ -321,7 +327,8 @@ export function fillUnderstaffedAiRosters(
         ovr: fa.ovr,
         ratings: fa.ratings,
         developmentProfile: profile,
-        injury: null,
+        injury: fa.injury ?? null,
+        summerFocus:fa.summerFocus,
         rookieMeta: fa.rookieMeta,
         injuryHistory: fa.injuryHistory,
         contractHistory: [
@@ -356,11 +363,11 @@ export function fillUnderstaffedAiRosters(
     }
   }
   // 한 팀이 상위 FA를 독점하지 않게 인원이 적은 순서로 한 명씩 순환한다.
-  for (let target = 1; target <= 13; target++) {
+  for (let target = 1; target <= 14; target++) {
     for (const team of managed) {
       if (count(team) >= target) continue;
       for (const fa of pool) {
-        if (fa.isRfa && fa.prevTeamId !== team.id) continue;
+        if (fa.isRfa && fa.prevTeamId !== team.id && pool.some(candidate=>!candidate.isRfa)) continue;
         if (sign(team, fa, false)) break;
       }
     }

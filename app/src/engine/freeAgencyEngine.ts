@@ -119,7 +119,7 @@ export function buildExpiringFreeAgentMeta(
   priorities: FaPriorityProfile;
 } {
   const isRookieScale = /\bRS\b/i.test(player.contract) || (player.age <= 23 && player.draft.includes('R1'));
-  const isRfa = isRookieScale;
+  const isRfa = isRookieScale && !player.optionDeclined && !/TO declined/i.test(player.contract);
   const maxSal = getPlayerMaxSalary(player.age + 1, cba);
 
   let birdRights: BirdRightsType = 'non_bird';
@@ -396,6 +396,10 @@ export function validateFaContractOffer(params: {
   const sheet = computeTeamCapSheet(team, freeAgents, cba, usage);
 
   const isTwoWay = exceptionUsed === 'two_way';
+  if (team.players.length+(team.campCount??0)>=21) reasons.push('캠프 포함 정원 21명 초과');
+  if (fa.declinedOptionLimit && fa.prevTeamId===team.id && firstYearSalary>fa.declinedOptionLimit) {
+    reasons.push('거절한 신인 옵션 금액을 초과해 원소속팀과 재계약할 수 없습니다.');
+  }
   if (isTwoWay && sheet.twCount >= 3) {
     reasons.push('투웨이 슬롯(최대 3명)이 가득 찼습니다.');
   }
@@ -734,7 +738,8 @@ export function finalizeFaSigningOnState(params: {
     ovr: fa.ovr,
     ratings: fa.ratings,
     developmentProfile: detailFor(fa),
-    injury: null,
+    injury: fa.injury ?? null,
+    summerFocus:fa.summerFocus,
     rookieMeta: fa.rookieMeta,
     fatigue: 0,
     loadManagement: 'normal',
@@ -1170,7 +1175,7 @@ function pickBestExceptionForAiTeam(
   usage: TeamExceptionUsage
 ): { exception: FaExceptionType; maxSal: number; maxYrs: number; raisePct: number } | null {
   const sheet = computeTeamCapSheet(aiTeam, freeAgents, cba, usage);
-  if (sheet.stdCount >= 15) return null;
+  if (sheet.stdCount >= 15 || aiTeam.players.length+(aiTeam.campCount??0)>=21) return null;
 
   const order: FaExceptionType[] =
     fa.prevTeamId === aiTeam.id && !fa.renounced
@@ -1184,7 +1189,7 @@ function pickBestExceptionForAiTeam(
       const effHc = aiTeam.hardCap === '1st' || c.hardCapTrigger === '1st' ? '1st' : aiTeam.hardCap === '2nd' || c.hardCapTrigger === '2nd' ? '2nd' : null;
       const capRoomLimit =
         effHc === '1st' ? sheet.roomUnderFirstApron : effHc === '2nd' ? sheet.roomUnderSecondApron : c.maxSalary;
-      const effMax = Math.min(c.maxSalary, capRoomLimit);
+      const effMax = Math.min(c.maxSalary, capRoomLimit, fa.prevTeamId===aiTeam.id?fa.declinedOptionLimit??Infinity:Infinity);
       if (effMax >= cba.vetMinCapHit) {
         return { exception: exc, maxSal: effMax, maxYrs: c.maxYears, raisePct: c.raisePct };
       }
@@ -1334,7 +1339,7 @@ function runAiBiddingWave(params: {
   // 2. Generate fresh AI competing offers on top unsigned FAs
   const availableTop = [...freeAgents]
     .filter((f) => !faState.offers.some((o) => o.faId === f.id && (o.status === 'verbal_agreed' || o.status === 'offer_sheet_rfa')))
-    .sort((a, b) => b.ovr - a.ovr)
+    .sort((a, b) => b.ovr+(b.summerInterest?.length??0)*4 - a.ovr-(a.summerInterest?.length??0)*4)
     .slice(0, 28);
 
   let created = 0;
@@ -1349,6 +1354,7 @@ function runAiBiddingWave(params: {
       const aOwn = fa.prevTeamId === a.id && !fa.renounced ? 1 : 0;
       const bOwn = fa.prevTeamId === b.id && !fa.renounced ? 1 : 0;
       if (aOwn !== bOwn) return bOwn - aOwn;
+      if(fa.summerInterest?.includes(a.id)!==fa.summerInterest?.includes(b.id))return fa.summerInterest?.includes(a.id)?-1:1;
       return (hashStr(a.id + fa.id + curDate) % 100) - (hashStr(b.id + fa.id + curDate) % 100);
     });
 

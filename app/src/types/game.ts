@@ -37,7 +37,17 @@ export interface ContractHistoryEntry {
   annualSalary: number;
 }
 
+export interface RookieOption {
+  year: number;
+  seasonNumber: 3 | 4;
+  salary: number;
+  decision?: 'exercise' | 'decline';
+}
+
 export interface Player {
+  rookieOptions?: RookieOption[];
+  optionDeclined?: boolean;
+  summerFocus?: string;
   contractEndYear?: number; // 마지막 시즌이 끝나는 해
   developmentProfile?: import('../engine/playerGrowth').DevelopmentProfile;
   id: string;
@@ -100,6 +110,10 @@ export interface FaPriorityProfile {
 }
 
 export interface FreeAgent {
+  summerInterest?: string[];
+  injury?: PlayerInjury | null;
+  summerFocus?: string;
+  declinedOptionLimit?: number;
   injuryHistory?: PlayerInjuryHistoryEntry[];
   contractHistory?: ContractHistoryEntry[];
   developmentProfile?: import('../engine/playerGrowth').DevelopmentProfile;
@@ -204,6 +218,7 @@ export interface TeamTactics {
 }
 
 export interface Team {
+  campCount?: number;
   draftRights?: DraftRight[];
   id: string;
   name: string;
@@ -430,6 +445,7 @@ export interface FreeAgencyState {
 }
 
 export interface OffseasonState {
+  summer?: import('../engine/summer').SummerLeagueState;
   lottery?: { id:string; firstWeight?:number; weight:number; start:number; finish:number }[];
   draftYear: number;
   stage: 'lottery' | 'draft' | 'udfa_tw' | 'free_agency' | 'ready_next_season';
@@ -527,6 +543,7 @@ export interface NbaCupState {
 }
 
 export interface PlayerBoxLine {
+  tov?: number;
   playerId: string;
   name: string;
   pos: string;
@@ -609,6 +626,7 @@ export interface LivePlayEvent {
 export interface LivePlayerState {
   developmentMinutes?: boolean;
   minuteLimit?: number;
+  targetMinutes?: number;
   shotProfile?: ReturnType<typeof import('../engine/scoutingProfiles').shotProfile>;
   playerId: string;
   name: string;
@@ -635,7 +653,8 @@ export interface LivePlayerState {
 
 export interface LiveMatchState {
   homeEdge?: number;
-  mode: 'schedule' | 'playoff';
+  mode: 'schedule' | 'playoff' | 'summer';
+  randomState?: number;
   gameId: string;
   playoffSeriesId?: string;
   roundLabel?: string;
@@ -1464,6 +1483,8 @@ export interface PersistedGameSnapshot {
     playerStats?: Record<string, PlayerSeasonStats>;
     playoffs?: PlayoffState | null;
     offseason?: OffseasonState | null;
+    summerLive?: LiveMatchState;
+    lastSummer?: import('../engine/summer').SummerLeagueState | null;
     freeAgency?: FreeAgencyState | null;
     inbox?: InboxMessage[];
     prepReviewed?: boolean;
