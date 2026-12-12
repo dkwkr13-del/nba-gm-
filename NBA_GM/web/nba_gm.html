@@ -894,7 +894,7 @@ function boxRec(S, t, act, lines) {   /* 박스 한 줄씩 시즌(p.ss)·플레�
    난수: 경기마다 주 난수 1회로 시드를 받아 엔진 전용 난수(mulberry32)를 쓴다 — 경기 안의 난수 사용량이 바뀌어도 시즌 난수열(부상 등)은 경기 수만큼만 움직인다.
    보정값 출처: 리그 평균(B-Ref 2025-26 정규·2026 플레이오프 팀 경기당, boxaudit 표), 구역별 2점 성공률(설계 추정 — NBA 슛 거리별 리그 평균 근사),
    수비·OVR·숨은 기여·클러치 강도는 여러 시드 장기 시뮬레이션의 팀 승수 분포·실제 선수 기록 비율로 맞춘 설계값(측정은 룰_경기엔진 [ENG-PX]). */
-const PX = { pace: 97.6, poPace: 93.8, poEff: .965, poAst: .86, poNs: .1, Z: [.655, .44, .425], ns: .07, tmReb: .115, stl: .58, kP: .08, kI: .08, kH: .003, kO: .005, kE: .03, kTo: .5, kC: .3, kOff: -.02, kT: .25, kOr: 1, kB: .9, kL: .06, lgStl: 8, lgAst: 78, ftOr: .5, eR: 1.25, eA: 1.25 };
+const PX = { pace: 97.6, poPace: 93.8, poEff: .955, poAst: .86, poNs: .1, Z: [.655, .44, .425], ns: .07, tmReb: .115, stl: .58, kP: .08, kI: .08, kH: .003, kO: .005, kE: .03, kTo: .5, kC: .3, kOff: -.02, kT: .25, kOr: 1, kB: .9, kL: .06, lgStl: 8, lgAst: 78, ftOr: .5, eR: 1.25, eA: 1.25 };
 /* PX: pace·poPace 포제션(팀당 48분) · poEff·poAst·poNs 플레이오프 효율·어시스트·비슈팅 파울 · Z 구역별 리그 2점 성공률(골밑·근거리·중거리) · ns 비슈팅 파울 확률 · tmReb 팀 리바운드 비율 ·
    stl 턴오버 중 스틸 비율(8.4/14.5) · kP·kI 외곽·골밑 수비 능력치 10점당 로짓 · kH 숨은 기여 1점당 · kO 코트 위 OVR 1점당 · kE 기대 점수 차 1점당 · kTo 상대 스틸 → 턴오버 · kC 클러치 값 ·
    kOff 전체 효율 · kT 막판 1~3점 뒤진 공격 집중 · kB 블록 · kL 점수 차 10점당 · lgStl·lgAst 코트 위 STL%·AST% 합 기준 · ftOr 자유투 뒤 공격 리바운드 배율 · eR·eA 리바·어시 기록 집중 지수 */
