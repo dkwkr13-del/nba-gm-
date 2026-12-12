@@ -5,6 +5,7 @@ import { traitLabels, workoutLabels, gradeBoard, medicalNames, rangeText } from 
 import { averages } from '../engine/draftClass';
 import { archiveClass, teamNeed } from '../engine/draftSelection';
 import { lotterySeeds } from '../engine/draftOrder';
+import { ClassReview } from './LegacyCharts';
 import { TeamLogo } from './TeamLogo';
 import { RangeChart } from './ProspectFile';
 import type { DraftProspect, ScoutingState } from '../types/game';
@@ -242,6 +243,7 @@ export function Results({ s }: { s: ScoutingState }) {
           })}
         </div>
       )}
+      <ClassReview key={archive.year} archive={archive} />
       {reviews.map((review) => (
         <p className="dr-note" key={review.year}>
           {review.year}년 후 재평가　{review.summary}

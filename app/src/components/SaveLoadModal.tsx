@@ -10,6 +10,7 @@ interface SaveLoadModalProps {
 export function SaveLoadModal({ onClose }: SaveLoadModalProps) {
   const {
     userTeamId,
+    currentDate,
     saveMetas,
     saveToSlot,
     loadFromSlot,
@@ -22,6 +23,10 @@ export function SaveLoadModal({ onClose }: SaveLoadModalProps) {
 
   const metaBySlot = new Map(saveMetas.map((m) => [m.slotId, m]));
 
+  const manual = [5, 4, 3, 2, 1];
+  const [requestedSlot, requestSlot] = useState<number>();
+  const importSlot = requestedSlot ?? manual.find(id => !metaBySlot.has(id)) ?? 5;
+
   const handleExport = () => {
     const json = exportCurrentSave();
     if (!json) return;
@@ -29,7 +34,7 @@ export function SaveLoadModal({ onClose }: SaveLoadModalProps) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `nba-gm-2026-27-backup.json`;
+    a.download = `nba-gm-${userTeamId}-${currentDate}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -37,9 +42,10 @@ export function SaveLoadModal({ onClose }: SaveLoadModalProps) {
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const text = await file.text();
-    await importSaveJson(text, 5);
     e.target.value = '';
+    const old = metaBySlot.get(importSlot);
+    if (old && !window.confirm(`슬롯 ${importSlot}의 ${old.userTeamName} 저장을 ${file.name} 파일로 교체할까요?`)) return;
+    await importSaveJson(await file.text(), importSlot);
   };
 
   return (
@@ -150,7 +156,14 @@ export function SaveLoadModal({ onClose }: SaveLoadModalProps) {
             }}
           >
             <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              JSON 백업 내보내기 / 가져오기 (가져오기는 SLOT 5에 저장)
+              JSON 백업 · 가져올 슬롯　
+              <select aria-label="가져올 슬롯" value={importSlot}
+                onChange={e => requestSlot(Number(e.target.value))}
+                style={{ color: 'var(--text-primary)', background: 'var(--bg-elevated)', padding: '6px 8px', maxWidth: '100%' }}>
+                {manual.map(id => (
+                  <option key={id} value={id}>{id} · {metaBySlot.get(id)?.userTeamName ?? '빈 슬롯'}</option>
+                ))}
+              </select>
             </span>
             <div style={{ display: 'flex', gap: 8 }}>
               <button className="btn btn-sm" disabled={!userTeamId} onClick={handleExport}>

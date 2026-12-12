@@ -812,6 +812,14 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
               </div>
             </div>
 
+            {liveStat?.stints&&liveStat.stints.length>1&&(
+              <div style={{display:'grid',gap:5,fontSize:12,marginBottom:12}} aria-label="구단별 출전 기록">
+                {liveStat.stints.map(s=><span key={s.first}>
+                  <b style={{color:'var(--accent-sky)'}}>{s.teamId}</b>　{s.first.slice(5)} ~ {s.last.slice(5)} · {s.gp}경기 · 평균 {(s.min/s.gp).toFixed(1)}분 / {(s.pts/s.gp).toFixed(1)}점
+                </span>)}
+                {liveStat.gp>82&&<small>이적 당시 두 팀의 남은 경기 수 차이로 시즌 합계가 82경기를 넘었습니다.</small>}
+              </div>
+            )}
             <div className="table-wrap">
               <table className="data-table">
                 <thead>

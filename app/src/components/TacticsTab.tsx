@@ -1,3 +1,4 @@
+import { MinutePlanner } from './MinutePlanner';
 import { Sliders, Star } from 'lucide-react';
 import { getLoadManagementLabel } from '../engine/medicalEngine';
 import { useGameStore } from '../store/gameStore';
@@ -5,23 +6,23 @@ import type { TeamTactics } from '../types/game';
 import { getOvrTier } from '../utils/format';
 
 const OFFENSE_OPTIONS: { id: TeamTactics['offense']; name: string; desc: string }[] = [
-  { id: 'balanced', name: '밸런스 오펜스 (Balanced)', desc: '안정적인 하프코트 균형 공격 (보정 없음)' },
-  { id: 'pace_space', name: '페이스 & 스페이스 (Pace & Space)', desc: '공격 +1.4, 템포 ↑ / 수비 -0.7' },
-  { id: 'motion', name: '모션 오펜스 (Motion)', desc: '볼 무브먼트 중심, 공격 +0.9, 수비 +0.2' },
-  { id: 'paint_attack', name: '페인트 어택 (Paint Attack)', desc: '림 공략 극대화, 공격 +1.0, 템포 ↓' },
+  { id: 'balanced', name: '균형 공격', desc: '선수별 슛 성향과 주 득점 구역을 따릅니다.' },
+  { id: 'pace_space', name: '페이스 & 스페이스', desc: '외곽 기회를 빨리 만듭니다. 낮은 확률의 3점과 패스 실수가 늘 수 있습니다.' },
+  { id: 'motion', name: '모션 공격', desc: '패스로 오픈 슛을 만듭니다. 코트 위 다섯 명의 패스 능력과 체력이 중요합니다.' },
+  { id: 'paint_attack', name: '페인트 공략', desc: '골밑과 자유투 기회가 늘어납니다. 수비가 모이면 마무리가 어려워집니다.' },
 ];
 
 const DEFENSE_OPTIONS: { id: TeamTactics['defense']; name: string; desc: string }[] = [
-  { id: 'man', name: '기본 맨투맨 (Man-to-Man)', desc: '표준 대인 수비 (보정 없음)' },
-  { id: 'switch_all', name: '스위치 올 (Switch Everything)', desc: '외곽 스위치 수비, 수비 +1.2' },
-  { id: 'drop', name: '드롭 커버리지 (Drop Coverage)', desc: '림 프로텍팅 집중, 수비 +0.8, 템포 ↓' },
-  { id: 'press', name: '풀코트 프레스 (Full-Court Press)', desc: '강한 압박, 수비 +1.5, 템포 ↑ / 공격 -0.5' },
+  { id: 'man', name: '기본 맨투맨', desc: '개인 수비 능력을 살려 각자 한 명씩 맡습니다.' },
+  { id: 'switch_all', name: '전원 스위치', desc: '외곽 슛을 견제합니다. 골밑에 작은 수비수가 남으면 실점과 파울 위험이 커집니다.' },
+  { id: 'drop', name: '드롭 수비', desc: '빅맨이 뒤로 물러나 림을 지킵니다. 상대에게 중거리와 3점 공간을 내줍니다.' },
+  { id: 'press', name: '전면 압박', desc: '턴오버를 유도합니다. 지치거나 압박이 풀리면 골밑과 자유투를 내주기 쉽습니다.' },
 ];
 
 const PACE_OPTIONS: { id: TeamTactics['pace']; name: string; desc: string }[] = [
-  { id: 'slow', name: '느림 (Slow)', desc: '하프코트 지공 (-3.0 포제션)' },
-  { id: 'normal', name: '보통 (Normal)', desc: '리그 평균 템포' },
-  { id: 'fast', name: '빠름 (Fast)', desc: '속공·전환 공격 극대화 (+3.0 포제션)' },
+  { id: 'slow', name: '느리게', desc: '체력 안배' },
+  { id: 'normal', name: '보통', desc: '기본 템포' },
+  { id: 'fast', name: '빠르게', desc: '속공·체력 소모' },
 ];
 
 export function TacticsTab() {
@@ -44,20 +45,21 @@ export function TacticsTab() {
     starters.length > 0 ? (starters.reduce((a, p) => a + p.ovr, 0) / starters.length).toFixed(1) : '-';
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(340px, 0.82fr) minmax(0, 1.48fr)', gap: 18, alignItems: 'start' }}>
+    <div className="tc-layout">
+      <MinutePlanner team={team}/>
       {/* Tactical Schemes */}
-      <div className="panel">
+      <div className="panel" id="team-tactics">
         <div className="panel-header">
           <h2 className="panel-title">
             <Sliders size={17} color="#38bdf8" />
-            팀 전술 설정 (경기 엔진 실시간 반영)
+            팀 전술
           </h2>
           <span className="badge badge-amber">HC {team.coach.name} ({team.coach.archetype})</span>
         </div>
         <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
           <div>
             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8 }}>
-              공격 시스템 (OFFENSIVE SCHEME)
+              공격 방식
             </div>
             <div style={{ display: 'grid', gap: 8 }}>
               {OFFENSE_OPTIONS.map((opt) => (
@@ -69,6 +71,8 @@ export function TacticsTab() {
                     borderColor: tactics.offense === opt.id ? 'var(--accent-red)' : 'var(--border-subtle)',
                     background: tactics.offense === opt.id ? 'rgba(232, 23, 75, 0.12)' : 'var(--bg-elevated)',
                   }}
+                  id={'tc-' + opt.id}
+                  aria-pressed={tactics.offense === opt.id}
                   onClick={() => updateTactics({ ...tactics, offense: opt.id })}
                 >
                   <div style={{ fontWeight: 700, fontSize: 13 }}>{opt.name}</div>
@@ -80,7 +84,7 @@ export function TacticsTab() {
 
           <div>
             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8 }}>
-              수비 시스템 (DEFENSIVE SCHEME)
+              수비 방식
             </div>
             <div style={{ display: 'grid', gap: 8 }}>
               {DEFENSE_OPTIONS.map((opt) => (
@@ -92,6 +96,8 @@ export function TacticsTab() {
                     borderColor: tactics.defense === opt.id ? 'var(--accent-sky)' : 'var(--border-subtle)',
                     background: tactics.defense === opt.id ? 'rgba(56, 189, 248, 0.12)' : 'var(--bg-elevated)',
                   }}
+                  id={'tc-' + opt.id}
+                  aria-pressed={tactics.defense === opt.id}
                   onClick={() => updateTactics({ ...tactics, defense: opt.id })}
                 >
                   <div style={{ fontWeight: 700, fontSize: 13 }}>{opt.name}</div>
@@ -103,7 +109,7 @@ export function TacticsTab() {
 
           <div>
             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8 }}>
-              경기 템포 (PACE)
+              공격 속도
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
               {PACE_OPTIONS.map((opt) => (
@@ -115,6 +121,8 @@ export function TacticsTab() {
                     borderColor: tactics.pace === opt.id ? 'var(--accent-gold)' : 'var(--border-subtle)',
                     background: tactics.pace === opt.id ? 'rgba(253, 185, 39, 0.14)' : 'var(--bg-elevated)',
                   }}
+                  id={'tc-' + opt.id}
+                  aria-pressed={tactics.pace === opt.id}
                   onClick={() => updateTactics({ ...tactics, pace: opt.id })}
                 >
                   <div style={{ fontWeight: 700, fontSize: 13 }}>{opt.name}</div>

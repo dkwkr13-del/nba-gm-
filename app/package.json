@@ -6,6 +6,12 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:career": "vite build --ssr src/store/gameStore.ts --outDir dist-ssr",
+    "build:games": "vite build --ssr scripts/check_games.ts --outDir dist-ssr/games",
+    "build:tactics": "vite build --ssr scripts/check_tactics.ts --outDir dist-ssr/tactics",
+    "check:tactics": "node dist-ssr/tactics/check_tactics.js",
+    "check:games": "node dist-ssr/games/check_games.js",
+    "build:single": "vite build --config vite.singlefile.config.ts",
     "test": "vitest run",
     "lint": "oxlint",
     "preview": "vite preview"

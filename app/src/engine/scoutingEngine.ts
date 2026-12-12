@@ -330,7 +330,7 @@ export function createInitialScoutingState(
     combineDate: `${draftYear}-05-12`,
     workoutsUsed: 0,
     workoutsMax: WORKOUT_CAP,
-    archive: archive.slice(0, 12),
+    archive,
     tripBudget: TRIP_BUDGET,
     tripSpent: 0,
     reports,
@@ -808,18 +808,15 @@ export function buildInitialRookieCeiling(
  */
 export function advanceRookieCeilingForNewSeason(
   player: Player,
-  newOvr: number,
+  _newOvr: number,
   ovrDelta: number
 ): RookieCeilingProfile | undefined {
   if (!player.rookieMeta) return undefined;
   const prev = player.rookieMeta;
   const nextYears = prev.yearsPro + 1;
 
-  // Slightly adapt trueCeiling based on breakout or stagnation
-  const adjustedCeiling = Math.max(
-    newOvr + 1,
-    Math.min(98, prev.trueCeiling + (ovrDelta >= 4 ? 1 : ovrDelta <= 0 && nextYears <= 2 ? -1 : 0))
-  );
+  // 관찰 기간이 늘어나면 추정치가 정교해진다. 매년 현재 OVR+1로 잠재력을 밀어올리지 않는다.
+  const adjustedCeiling=prev.trueCeiling;
 
   if (nextYears === 1) {
     return {

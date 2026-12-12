@@ -67,6 +67,7 @@ export function decideOptions(
         rookieOptions: options
           .filter((o) => !declined || o.year <= year)
           .map((o) => (o === due ? { ...o, decision: choice } : o)),
+        salarySchedule:p.salarySchedule?.map(r=>r.year===year?{...r,guaranteed:declined?0:r.salary,decided:choice}:r),
         optionDeclined: declined,
         contractEndYear: declined ? year : p.contractEndYear,
         isExpiring: declined,

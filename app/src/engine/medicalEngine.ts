@@ -1,3 +1,4 @@
+import {annualHealth,drawInjury} from './wellness';
 import { detailFor } from './playerGrowth';
 import type {
   ActivityLog,
@@ -11,16 +12,6 @@ import type {
   Team,
 } from '../types/game';
 import { computeTeamStaffSynergy } from './frontOfficeEngine';
-
-const MINOR_INJURIES: { name: string; minGames: number; maxGames: number; severity: 'managed' | 'long' }[] = [
-  { name: '발목 염좌 (Ankle Sprain)', minGames: 2, maxGames: 5, severity: 'managed' },
-  { name: '햄스트링 긴장 (Hamstring Tightness)', minGames: 3, maxGames: 7, severity: 'managed' },
-  { name: '종아리 타박상 (Calf Strain)', minGames: 3, maxGames: 6, severity: 'managed' },
-  { name: '무릎 통증 관리 (Knee Soreness)', minGames: 2, maxGames: 4, severity: 'managed' },
-  { name: '허리 경직 (Lower Back Spasms)', minGames: 2, maxGames: 5, severity: 'managed' },
-  { name: '내전근 염좌 (Groin Strain)', minGames: 5, maxGames: 10, severity: 'long' },
-  { name: '어깨 충돌 증후군 (Shoulder Impingement)', minGames: 4, maxGames: 9, severity: 'long' },
-];
 
 export function daysBetweenIso(fromIso: string | undefined, toIso: string): number {
   if (!fromIso) return 4;
@@ -193,11 +184,16 @@ export function applyRehabProtocolToPlayer(
     statusSuffix = '조기 복귀 프로토콜 (재부상 위험 ↑)';
   }
 
+  // 이 시점까지 실제로 결장한 경기 수를 재활 방침을 바꿔도 되돌리지 않는다.
+  nextGames=Math.max(1,nextGames-(player.injury.rehabElapsed??player.injury.missed??0));
+  const postMajor=player.injury.postMajor??player.injury.reinjuryRiskBonus===40;
+  if(postMajor)reinjuryRiskBonus+=40;
   const nextPlayer: Player = {
     ...player,
     injury: {
       ...player.injury,
       baseGamesOut: base,
+      postMajor,
       gamesOut: nextGames,
       rehabProtocol: protocol,
       reinjuryRiskBonus,
@@ -220,6 +216,8 @@ export function applyPostGameFatigueAndMedical(params: {
   boxScore: PlayerBoxLine[];
   gameDate: string;
   lastTeamGameDate?: string;
+  away?:boolean;
+  playoff?:boolean;
   isUserTeam: boolean;
   newLogs: ActivityLog[];
   newInbox: InboxMessage[];
@@ -232,6 +230,10 @@ export function applyPostGameFatigueAndMedical(params: {
   const boxMap = new Map(boxScore.map((b) => [b.playerId, b]));
   const pacePenalty = team.tactics?.pace === 'fast' || team.tactics?.defense === 'press' ? 3 : 0;
 
+  const medical=team.staff?computeTeamStaffSynergy(team).medBonus:0;
+  const medFactor=Math.max(.7,1-medical/100);
+  const year=Number(gameDate.slice(0,4))-(Number(gameDate.slice(5,7))<7?1:0)
+  const club=annualHealth(team,year)
   let warningSentThisGame = false;
 
   for (const p of team.players) {
@@ -241,17 +243,25 @@ export function applyPostGameFatigueAndMedical(params: {
     let nextFatigue = Math.max(0, prevFatigue - offDays * 14 - (isB2B ? 0 : 2));
 
     // 2. Active injury countdown & recovery protocol
-    if (p.injury && p.injury.gamesOut > 0 && p.injury.severity !== 'season') {
+    if(p.injury && p.injury.gamesOut>0){
+      p.injury={...p.injury,rehabElapsed:(p.injury.rehabElapsed??p.injury.missed??0)+1};
+      if(!params.playoff){
+        annualHealth(p,year).missed++;
+        club.missed++;
+        p.injury.missed=(p.injury.missed??0)+1;
+      }
+      if(p.injury.severity==='season'){p.fatigue=0;continue}
       const nextOut = p.injury.gamesOut - 1;
       const protocol = p.injury.rehabProtocol ?? 'standard';
       if (nextOut <= 0) {
         const recoveredInjury = p.injury.injury;
-        const missed = p.injury.baseGamesOut ?? 3;
+        const missed = p.injury.missed ?? 0;
+        p.recovery={remaining:20,risk:p.injury.reinjuryRiskBonus??0};
         p.injury = null;
         p.fatigue = protocol === 'conservative' ? 0 : 12;
         // Post-injury ramp-up minute cap (conservative: 2g, standard: 3g, accelerated: 5g)
         p.minuteCapGames = protocol === 'conservative' ? 2 : protocol === 'accelerated' ? 5 : 3;
-        p.injuryHistory = [
+        if(missed)p.injuryHistory = [
           { date: gameDate, injury: recoveredInjury, gamesMissed: missed, rehabProtocol: protocol },
           ...(p.injuryHistory ?? []),
         ].slice(0, 12);
@@ -291,91 +301,42 @@ export function applyPostGameFatigueAndMedical(params: {
       continue;
     }
 
-    const line = boxMap.get(p.id);
-    if (!line || line.min <= 0) {
-      // Player rested / DNP -> strong fatigue recovery!
-      p.fatigue = Math.max(0, nextFatigue - 26);
-      if (p.loadManagement === 'rest_next') {
-        p.loadManagement = 'normal';
-        if (isUserTeam) {
-          newLogs.unshift({
-            id: `log-rest-${p.id}-${gameDate}`,
-            date: gameDate,
-            type: 'system',
-            message: `[로드 매니지먼트] ${p.name} 예방적 휴식 완료 (피로도 ${Math.round(prevFatigue)}% → ${p.fatigue}%)`,
-          });
-        }
+    const line=boxMap.get(p.id);
+    const minutes=line?.min??0;
+    const rest=shouldRestPlayerForGame(p,isB2B,!!params.playoff).resting;
+    if(!minutes){
+      nextFatigue=Math.max(0,nextFatigue-26);
+      if(p.loadManagement==='rest_next'){
+        p.loadManagement='normal';
+        if(isUserTeam)newLogs.unshift({id:'log-rest-'+p.id+'-'+gameDate,date:gameDate,type:'system',message:'[부하 관리] '+p.name+' 예방적 휴식 완료'});
+      }
+    }else{
+      const durability=detailFor(p).hidden.durability;
+      const load=minutes*.28*(1.12-.24*durability)+(isB2B?7:0)+(p.age>=34?4:p.age>=31?2:0)+pacePenalty;
+      nextFatigue=Math.min(100,Math.round(nextFatigue+load*(hasMinuteRestriction(p)?.65:1)*medFactor));
+      p.lastPlayedDate=gameDate;
+      if(!p.gLeagueAssigned&&(p.gLeagueAdaptationGames??0)>0)p.gLeagueAdaptationGames!--;
+      if((p.minuteCapGames??0)>0)p.minuteCapGames!--;
+    }
+    p.fatigue=nextFatigue;
+    const injury=drawInjury(team,p,gameDate,{b2b:isB2B,away:!!params.away,medical,rest,minutes,fatigue:nextFatigue},rand);
+    if(p.recovery&&--p.recovery.remaining<=0)p.recovery=undefined;
+    if(injury){
+      const previous=p.injuryHistory?.[0]
+      if(!params.playoff)for(const row of [annualHealth(p,year),club]){
+        row.incidents++;
+        if(injury.major)row.major++;
+        if(previous?.injury===injury.injury&&p.recovery)row.recurrence++;
+      }
+      p.injury=injury;
+      if(isUserTeam){
+        const description=p.name+' · '+injury.injury+' · '+injury.status;
+        const advice=injury.major?'의료진이 완전한 회복을 확인할 때까지 출전할 수 없습니다.':"로스터의 메디컬 패널에서 신중 재활, 표준 재활, 조기 복귀를 선택할 수 있습니다.";
+        newLogs.unshift({id:'log-inj-'+p.id+'-'+gameDate,date:gameDate,type:'injury',message:'[부상 발생] '+description});
+        newInbox.unshift({id:'msg-inj-'+p.id+'-'+gameDate,date:gameDate,category:'medical',senderName:'의료 책임자',senderRole:'의료진 보고',
+        subject:'[부상 진단] '+description,body:description+'\\n현재 피로도 '+nextFatigue+'%'+(isB2B?' · 백투백':'')+'\\n'+advice,read:false,requiresAction:false,quickLinkTab:'roster',quickLinkLabel:'재활 현황 확인'});
       }
       continue;
-    }
-
-    // 3. Player played -> accumulate fatigue based on minutes, B2B, age, tactical pace, and Medical Director synergy
-    const medBonus = team.staff ? computeTeamStaffSynergy(team).medBonus : 0;
-    const medFactor = Math.max(0.7, 1 - medBonus / 100);
-    const durability = detailFor(p).hidden.durability;
-    const minLoad = line.min * 0.28 * (1.12 - .24 * durability);
-    const b2bLoad = isB2B ? 7 : 0;
-    const ageLoad = p.age >= 34 ? 4 : p.age >= 31 ? 2 : 0;
-    const capReduction = hasMinuteRestriction(p) ? 0.65 : 1.0;
-
-    nextFatigue = Math.min(
-      100,
-      Math.round(nextFatigue + (minLoad + b2bLoad + ageLoad + pacePenalty) * capReduction * medFactor)
-    );
-    p.fatigue = nextFatigue;
-    p.lastPlayedDate = gameDate;
-
-    if ((p.minuteCapGames ?? 0) > 0) {
-      p.minuteCapGames = Math.max(0, (p.minuteCapGames ?? 0) - 1);
-    }
-
-    // 4. Fatigue-driven realistic injury check (only meaningful when fatigued >= 66 or B2B overload)
-    if (!p.injury && nextFatigue >= 66) {
-      let injProb = (nextFatigue - 62) * 0.00055 * medFactor * (1.4 - .8 * durability); // ~1.5% at 90 fatigue, reduced by Medical Director
-      if (isB2B) injProb *= 1.65;
-      if (p.age >= 32) injProb *= 1.35;
-      if (hasMinuteRestriction(p)) injProb *= 0.4;
-
-      if (rand() < injProb) {
-        const picked = MINOR_INJURIES[Math.floor(rand() * MINOR_INJURIES.length)];
-        const span = picked.maxGames - picked.minGames + 1;
-        const gamesOut = picked.minGames + Math.floor(rand() * span);
-        p.injury = {
-          team: team.abbr,
-          injury: picked.name,
-          status: `${gamesOut}경기 결장 예정 · 표준 재활`,
-          severity: picked.severity,
-          gamesOut,
-          baseGamesOut: gamesOut,
-          rehabProtocol: 'standard',
-          reinjuryRiskBonus: 0,
-        };
-        if (isUserTeam) {
-          newLogs.unshift({
-            id: `log-inj-${p.id}-${gameDate}`,
-            date: gameDate,
-            type: 'injury',
-            message: `[부상 발생] ${p.name} — ${picked.name} (${gamesOut}경기 결장 · 누적 피로도 ${nextFatigue}%)`,
-          });
-          newInbox.unshift({
-            id: `msg-inj-${p.id}-${gameDate}`,
-            date: gameDate,
-            category: 'medical',
-            senderName: '메디컬 디렉터',
-            senderRole: 'Medical Injury Report',
-            subject: `[부상 진단] ${p.name}, ${picked.name} (${gamesOut}경기 결장)`,
-            body:
-              `${p.name} 선수가 경기 중 ${picked.name} 진단을 받았습니다. (발생 시점 피로도 ${nextFatigue}%${isB2B ? ' · 백투백 연전' : ''})\n\n` +
-              `• 예상 결장 기간: ${gamesOut}경기 (표준 재활 기준)\n` +
-              `• [로스터] 탭의 메디컬 패널에서 **신중 재활(+2경기)** / **표준 재활** / **조기 복귀(-30%)** 프로토콜을 직접 선택할 수 있습니다.`,
-            read: false,
-            requiresAction: false,
-            quickLinkTab: 'roster',
-            quickLinkLabel: '재활 프로토콜 설정',
-          });
-        }
-        continue;
-      }
     }
 
     // 5. Proactive Medical Overload Warning Inbox mail for user's key stars (fatigue >= 80)

@@ -78,7 +78,8 @@ export function operatingStatement(
   const floor = Math.max(0, cba.salaryFloor - t.payroll);
   const costs = {
     payroll: t.payroll,
-    twoWay: t.players.filter((p) => p.isTwoWay).reduce((n, p) => n + p.salary, 0),
+    twoWay: t.players.filter((p) => p.isTwoWay).reduce((n, p) => n + p.salary, t.twoWayUsage?.spent??0),
+    affiliate: (t.campBonuses??[]).filter(v=>v.year===year).reduce((n,v)=>n+v.bonus,0),
     tax,
     floor,
     staff,
@@ -119,6 +120,7 @@ export function forecast(
     year,
     payroll: t.payroll,
     tax: s.costs.tax,
+    affiliateBonus:s.costs.affiliate,
     repeater: s.repeater,
     distribution,
     floor: s.costs.floor,

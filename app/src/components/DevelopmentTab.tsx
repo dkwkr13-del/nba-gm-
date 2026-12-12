@@ -1,3 +1,4 @@
+import { TwoWayDesk } from './TwoWayDesk';
 import { TrainingTargets } from './PlayerDevelopment';
 import { useMemo, useState } from 'react';
 import {
@@ -133,6 +134,7 @@ export function DevelopmentTab() {
         </div>
       </div>
 
+      <TwoWayDesk team={team} />
       {/* Main 2-Column Workspace: Training Slots (Left) + G-League Center (Right) */}
       <div className="dev-two-col">
         {/* LEFT COLUMN: 3 Individual Focused Training Slots + Breakthrough History */}
@@ -379,7 +381,7 @@ export function DevelopmentTab() {
                         <div className="font-mono" style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 5 }}>
                           {gs && gs.gp > 0 ? (
                             <>
-                              {gs.gp}경기 · <strong>{gs.ppg}</strong> PTS · {gs.rpg} REB · {gs.apg} AST · FG {gs.fgPct}%{' '}
+                              {gs.gp}경기 · {gs.mpg?gs.mpg+'분 · ':''}<strong>{gs.ppg}</strong> PTS · {gs.rpg} REB · {gs.apg} AST · FG {gs.fgPct}%{' '}
                               <span className="badge badge-amber" style={{ fontSize: 10, marginLeft: 4 }}>
                                 NBA 환산 {gs.nbaAdjPpg} PPG
                               </span>

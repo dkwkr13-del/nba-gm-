@@ -18,13 +18,18 @@ export default defineConfig({
               test: /node_modules[\\/]lucide-react[\\/]/,
             },
             {
+              name: 'simulation',
+              includeDependenciesRecursively: false,
+              test: /src[\\/](engine|utils)[\\/]/,
+            },
+            {
               // 실제 선수 원자료를 게임 코드와 별도로 캐시한다.
               name: 'player-profiles',
               test: /NBA_GM[\\/]web[\\/]realdata\.js/,
             },
             {
               name: 'league-data',
-              test: /src[\\/]data[\\/]leagueData\.json/,
+              test: /src[\\/]data[\\/](leagueData|openingContracts)\.json/,
             },
           ],
         },

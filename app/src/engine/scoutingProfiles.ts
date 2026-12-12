@@ -13,9 +13,9 @@ export function shotProfile(p: Player, date = '') {
   const a = detail.skills;
   const big = /C|PF/.test(p.pos);
   const t = d?.tn;
-  const three = clamp(t ? t[0] * .85 + .15 * .41 : big ? .24 : .49, .02, .9);
+  const three = clamp(t ? t[0] * .85 + .15 * .41 : big ? .265 : .501, .02, .9);
   const ftr = clamp(t ? t[7] * .65 + .35 * .27 : .27, .06, .7);
-  const ft = clamp(.78 + (p.ratings.sht - 78) * .002 + (a.ft - 68) * .0025, .52, .94);
+  const ft = clamp(.776 + (p.ratings.sht - 78) * .002 + (a.ft - (t ? 68 : 75)) * .0025, .52, .94);
   const p3 = clamp(.001 * (a.three - 65) + .6 * (d?.p3 || .36) + .4 * (.36 + (p.ratings.sht - 78) * .003), .22, .46);
   const ts = clamp(.58 + ((d?.ts || .58) - .58) * .45, .53, .65);
   const p2 = clamp((2 * ts * (1 + .44 * ftr) - 3 * three * p3 - ftr * ft) / (2 * (1 - three)), .4, .72);
@@ -26,9 +26,9 @@ export function shotProfile(p: Player, date = '') {
   const scale = p2 / (rim * close + (1 - rim) * mid);
   return { three, rim, p3, ft, foul: ftr / (2 + ftr), close: close * scale + (inside - 60) * .0006, mid: mid * scale + (a.mid - 60) * .0006,
     perimeter: (a.perim + a.lat + a.diq) / 3, paint: (a.intd + a.str + a.diq) / 3,
-    block: (a.blk + a.vert) / 2, steal: a.stl, pass: (a.pass + a.biq) / 2,
+    block: 65 + ((a.blk + a.vert) / 2 - 65) * (t ? 1 : .5), steal: 65 + (a.stl - 65) * (t ? 1 : .48), pass: (a.pass + a.biq) / 2,
     motor: (a.sta + a.hus) / 2, pace: (a.spd + a.acc + a.spdball + a.transition) / 4,
     timing: (a.offball + a.siq) / 2, clutch: detail.hidden.clutch, form: gameForm(detail.hidden, date), impact: detail.hidden.impact,
     oreb: a.oreb, dreb: a.dreb,
-    usage: clamp(d?.usg || .2, .1, .38), turnover: clamp((t?.[6] ?? 13) / 100 - (a.handle - 65) * .0008, .05, .25) };
+    usage: clamp(d?.usg || .2, .1, .38), turnover: clamp((t?.[6] ?? 11.8) / 100 - (a.handle - 65) * .0008, .05, .25) };
 }

@@ -30,10 +30,14 @@ export function openingClass(source: DraftProspect[], classSeed: string) {
     if (p.rank <= 30) return p;
     // 원본 하위 유망주에 반복된 71/74 기본값을 새 게임에서만 분산한다.
     const change = clamp(normal(p, 'entry') * 2.1 + (52 - p.rank) * 0.09, -10, 5);
-    const ovr = clamp(p.ovr + change);
+    // 31~101위의 동일한 시작 OVR 71을 실전 준비도에 따라 조정한다.
+    // 현재 능력을 낮춰도 이전 버전과 같은 시드이면 성장 상한은 동일하다.
+    const baseline=clamp(p.ovr+change);
+    const adjustment=p.ovr===71?clamp(2.5+(p.rank-31)*.065+(21-p.age)*.6,2,9):0;
+    const ovr = clamp(baseline-adjustment);
     const late = randomFor(p, 'late') < 0.08 ? 7 : 0;
-    const potential = clamp(p.potential + normal(p, 'upside') * 3 + change * 0.45 + late, ovr + 1, 92);
-    return { ...p, ovr, potential, ratings: rate((k) => p.ratings[k] + change) };
+    const potential = clamp(p.potential + normal(p, 'upside') * 3 + change * 0.45 + late, baseline + 1, 92);
+    return { ...p, ovr, potential, ratings: rate((k) => p.ratings[k] + ovr-p.ovr) };
   });
 }
 

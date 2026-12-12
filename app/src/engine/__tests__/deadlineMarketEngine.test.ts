@@ -273,8 +273,14 @@ describe('Phase 9A: Trade Deadline War Room, 48h Waiver Wire & Buyout Market Eng
 
     expect(res.market.warRoomStage).toBe('buyout_season');
     expect(res.market.buyoutWaveTriggered).toBe(true);
-    expect(res.market.buyoutMarket.length).toBeGreaterThanOrEqual(2);
-    expect(res.market.buyoutMarket.every((b) => b.playoffEligible)).toBe(true);
+    const wave=res.market.waiverWire.filter(w=>w.reason==='buyout_waived');
+    expect(wave.length).toBeGreaterThanOrEqual(2);
+    expect(wave.every(w=>w.status==='on_waivers'&&w.expiresDate==='2027-02-08')).toBe(true);
+    expect(res.market.buyoutMarket.length).toBe(0);
+    const closed=advanceDeadlineMarket({market:res.market,teams:res.teams,freeAgents:res.freeAgents,
+         userTeamId:'BOS',cba:CBA,prevDate:'2027-02-06',currentDate:'2027-02-08',seasonStartYear:2026,newInbox,newLogs});
+    expect(closed.market.waiverWire.filter(w=>w.reason==='buyout_waived'&&w.status==='on_waivers')).toHaveLength(0);
+    expect(closed.market.buyoutMarket.every((b) => b.playoffEligible)).toBe(true);
     expect(newInbox.some((m) => m.subject.includes('바이아웃 마켓 개장'))).toBe(true);
   });
 });

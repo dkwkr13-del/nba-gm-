@@ -129,7 +129,7 @@ export function FinanceDesk({ t, children }: { t: Team; children: ReactNode }) {
 function SalaryTable({ t, ctx, select }: { t: Team; ctx: ContractContext; select: (p: Player) => void }) {
   const { year, cba } = ctx,
     b = book(t);
-  const years = projectTeam(t, year, cba);
+  const years = projectTeam(t, year, cba,5,ctx.date);
   const [offset, setOffset] = useState(0),
     [all, toggle] = useState(true);
   const current = years[offset];
@@ -199,7 +199,7 @@ function SalaryTable({ t, ctx, select }: { t: Team; ctx: ContractContext; select
         </div>
         <small>
           시즌을 선택하면 해당 연도의 금액을 볼 수 있습니다. 캡은 매년 7% 인상을 가정합니다. 투웨이와 향후
-          미체결 계약은 제외합니다.
+          미체결 계약은 제외합니다. 개막 로스터와 기간이 일치하는 저장소 급여표를 우선 적용하며, 추정치는 ≈로 표시합니다.
         </small>
       </section>
       <section className="fn-panel">
@@ -235,7 +235,9 @@ function SalaryTable({ t, ctx, select }: { t: Team; ctx: ContractContext; select
                           (row?.option !== 'none' && row ? 'fn-gold ' : '') + (offset === i ? 'fn-col' : '')
                         }
                       >
+                        {row?.source === 'estimated' && i > 0 && '≈'}
                         {row ? fmt(all ? row.salary : row.guaranteed) : '—'}
+                        {row?.vest==='undisclosed' && <small> 보장액 미공개</small>}
                         {row?.option !== 'none' && row && (
                           <small>
                             {' '}
@@ -243,7 +245,7 @@ function SalaryTable({ t, ctx, select }: { t: Team; ctx: ContractContext; select
                             {row.decided === 'exercise' ? '✓' : ''}
                           </small>
                         )}
-                        {row?.option === 'none' && row.guaranteed < row.salary && <small> 부분</small>}
+                        {row?.option === 'none' && row.guaranteed < row.salary && <small> {row.guaranteed?'부분':'비보장'} {row.vest?.slice(5)}</small>}
                       </td>
                     );
                   })}
@@ -346,10 +348,10 @@ function ContractForm({ t, ctx, p, locked }: Props & { p: Player }) {
   const [st, stretch] = useState(false),
     [confirm, ask] = useState(false);
   const error = checkTerms(p, offer, ctx);
-  const quote = releaseQuote(p, ctx.year, st);
+  const quote = releaseQuote(p, ctx.year, st,0,ctx.date);
   const adjust = (v: Partial<ExtensionOffer>) => set({ ...offer, ...v });
   const lines = salarySchedule(r.end, offer.years, offer.salary, offer.raise, offer.option, offer.guarantee);
-  const next = projectTeam(t, ctx.year, ctx.cba, Math.max(1, r.remaining + 1)).at(-1)!;
+  const next = projectTeam(t, ctx.year, ctx.cba, Math.max(1, r.remaining + 1),ctx.date).at(-1)!;
   const projected = next.gross + offer.salary;
   const stats = playerStats[p.id];
   const active = talk && ctx.date <= talk.expires;
@@ -632,6 +634,7 @@ const costLabels = {
   staff: '코치·직원',
   operations: '운영비',
   development: '육성·스카우팅',
+  affiliate:'산하 G리그 합류 장려금',
   health: '의료·재활',
 };
 const focusHints = {

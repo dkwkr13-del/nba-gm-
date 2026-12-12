@@ -10,7 +10,9 @@ import { useGameStore } from '../store/gameStore';
 import type { AwardWinner, PlayerCareerStats } from '../types/game';
 import { getOvrTier } from '../utils/format';
 
-type ArchiveSubTab = 'awards' | 'history' | 'career' | 'hof';
+import { SeasonCharts } from './LegacyCharts';
+
+type ArchiveSubTab = 'league' | 'awards' | 'history' | 'career' | 'hof';
 type CareerSortKey = 'pts' | 'ppg' | 'reb' | 'ast' | 'championships' | 'mvps' | 'hofScore';
 
 function WinnerCard({
@@ -224,6 +226,14 @@ export function ArchiveTab() {
             </span>
           </button>
           <button
+            id="subtab-archive-league"
+            className={`trade-subtab-btn ${subTab === 'league' ? 'active' : ''}`}
+            onClick={() => setSubTab('league')}
+          >
+            <BarChart3 size={14} />
+            리그 추이
+          </button>
+          <button
             id="subtab-archive-career"
             className={`trade-subtab-btn ${subTab === 'career' ? 'active' : ''}`}
             onClick={() => setSubTab('career')}
@@ -250,6 +260,7 @@ export function ArchiveTab() {
       </div>
 
       {/* ======================== SUB-TAB 1: SEASON AWARDS & MVP RACE ======================== */}
+      {subTab === 'league' && <SeasonCharts />}
       {subTab === 'awards' && (
         <>
           {/* 4 Major Individual Awards */}

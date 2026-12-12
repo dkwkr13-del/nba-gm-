@@ -1,0 +1,532 @@
+/**
+ * Run one isolated, seeded career through the exact actions used by the UI.
+ * Build first with npm run build:career. Only save I/O is replaced.
+ */
+import { writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const [seedArg = '137', yearArg = '11', mode = 'default', club = 'BOS', out, source] = process.argv.slice(2);
+let rng = Number(seedArg) >>> 0;
+let stamp = 1742000000000 + rng * 1007;
+Date.now = () => ++stamp;
+Math.random = () => {
+  rng = (1664525 * rng + 1013904223) >>> 0;
+  return rng / 4294967296;
+};
+const { useGameStore: store } = await import(
+  source ? pathToFileURL(resolve(source)).href : new URL('../dist-ssr/gameStore.js', import.meta.url)
+);
+const get = store.getState;
+store.setState({ saveToSlot: async () => {} });
+await get().selectTeam(club, mode === 'generated');
+if (get().userTeamId !== club) throw Error('unknown team ' + club);
+const result = { seed: Number(seedArg), mode, club, years: [], cohort: [], failures: [] };
+const alumni = new Map();
+const reviewed = new Set();
+const allPlayers = () => get().teams.flatMap((t) => t.players);
+const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+const ratio = (a, b) => Math.round((10000 * a) / b) / 10000;
+const draftId = (p) => (p.rookieMeta?.draftYear === 2027 ? p.rookieMeta.prospectId : null);
+const playerRow = (p) => alumni.get(draftId(p));
+const collectInjuries = (p, row) => {
+  let count = 0,
+    days = 0;
+  for (const e of p.injuryHistory ?? []) {
+    const key = [p.careerId ?? p.id, e.date, e.injury].join('/');
+    if (!reviewed.has(key)) {
+      reviewed.add(key);
+      count++;
+      days += e.gamesMissed;
+      if (row) {
+        row.injuries++;
+        row.missed += e.gamesMissed;
+      }
+    }
+  }
+  return [count, days];
+};
+const snapshot = (i) => {
+  const byDraft = new Map();
+  for (const p of allPlayers()) {
+    const row = playerRow(p);
+    if (!row) continue;
+    row.id = p.id;
+    row.totalSalary += p.salary;
+    row.totalShares += ratio(p.salary, get().cba.salaryCap);
+    byDraft.set(row.key, p);
+  }
+  for (const p of get().freeAgents) {
+    const row = playerRow(p);
+    if (row && !row.id) row.id = p.careerId ?? p.rookieMeta.careerId;
+  }
+  for (const row of alumni.values()) {
+    const p = byDraft.get(row.key),
+      career = get().careerStats[row.id];
+    const active = !!p,
+      retired = !!career?.retiredSeason;
+    row.history.push({
+      active,
+      tw: !!p?.isTwoWay,
+      retired,
+      ovr: p?.ovr ?? null,
+      age: p?.age ?? null,
+      salary: p?.salary ?? 0,
+      share: p ? ratio(p.salary, get().cba.salaryCap) : 0,
+      gp: row.gp,
+      min: row.min,
+      starts15: row.starts15,
+      missed: row.missed,
+      stars: career?.allStarSelections ?? 0,
+    });
+    if (active) row.lastCamp = i;
+  }
+};
+for (let i = 0; i < Number(yearArg); i++) {
+  const next = 2027 + i;
+  const check = (cond, what) => {
+    if (!cond) result.failures.push(next + ' ' + what);
+  };
+  const camp = get().teams.flatMap((t) => t.players);
+  const fromTeam = new Map(get().teams.flatMap((t) => t.players.map((p) => [p.id, t.id])));
+  const two = new Map(camp.filter((p) => p.isTwoWay).map((p) => [p.id, p.name]));
+  const current = get().cba;
+  await get().simToRegularSeasonEnd();
+  if (!get().playoffs) throw Error('regular season ' + get().currentDate);
+  const season = get();
+  const lines = Object.values(season.playerStats);
+  const wins = season.teams.map((t) => t.wins);
+  check(
+    season.teams.length === 30 &&
+      wins.reduce((a, b) => a + b, 0) === 1230 &&
+      season.teams.every((t) => t.wins + t.losses === 82),
+    'standings'
+  );
+  check(!lines.some((p) => (p.gp > 82 && !p.stints?.length) || p.min < 0 || !Number.isFinite(p.pts)), 'box');
+  const played = lines.filter((p) => p.gp);
+  const record = {
+    year: next,
+    wins,
+    roster: camp.length,
+    played: played.length,
+    mpg: played.map((p) => Math.round(p.min / p.gp)),
+    gp: played.map((p) => p.gp),
+    avgPoints: ratio(sum(played.map((p) => p.pts)), 2460),
+    injuries: 0,
+    missed: 0,
+    shortened: 0,
+    teamCount: season.teams.length,
+    taxTeams: season.teams.filter((t) => t.payroll > current.luxuryTax).length,
+    aboveApron: season.teams.filter((t) => t.payroll > current.secondApron).length,
+    floor: season.teams.filter((t) => t.payroll < current.salaryFloor).length,
+    salary: camp.filter((p) => !p.isTwoWay).map((p) => ratio(p.salary, current.salaryCap)),
+    pay: season.teams.map((t) => ratio(t.payroll, current.salaryCap)),
+    ages: camp.map((p) => p.age),
+    ovr: camp.map((p) => p.ovr),
+    tw: two.size,
+    fa: season.freeAgents.length,
+    topFa: Math.max(0, ...season.freeAgents.map((p) => p.ovr)),
+  };
+  const seen = new Set();
+  const offRoster = [
+    ...season.freeAgents
+      .filter((v) => v.careerId && v.availability?.year === next - 1)
+      .map((v) => ({ ...v, id: v.careerId })),
+    ...(season.deadlineMarket?.buyoutMarket ?? [])
+      .filter((v) => v.status === 'available')
+      .map((v) => v.player),
+    ...(season.deadlineMarket?.waiverWire ?? [])
+      .filter((v) => v.status === 'on_waivers')
+      .map((v) => v.player),
+  ];
+  for (const p of [...allPlayers(), ...offRoster, ...camp]) {
+    if (seen.has(p.id)) continue;
+    seen.add(p.id);
+    const row = playerRow(p);
+    const [count, days] =
+      p.availability?.year === next - 1
+        ? [p.availability.incidents, p.availability.missed]
+        : collectInjuries(p, row);
+    if (p.availability?.year === next - 1 && row) {
+      row.injuries += count;
+      row.missed += days;
+    }
+    record.injuries += count;
+    record.missed += days;
+    if (p.injury?.gamesOut > 0) record.shortened++;
+    const stat = season.playerStats[p.id];
+    if (p.isTwoWay && two.has(p.id) && stat?.gp > 50) check(false, 'TW ' + p.id + ' gp ' + stat.gp);
+    if (!row || !stat) continue;
+    row.id = p.id;
+    row.gp += stat.gp;
+    row.min += stat.min;
+    if (stat.gp >= 30 && stat.min / stat.gp >= 15) row.starts15++;
+  }
+  for (let j = 0; j < 12 && get().playoffs.stage !== 'complete'; j++) await get().simPlayoffRound();
+  const close = get().seasonHistory.find((v) => v.seasonStartYear === next - 1);
+  check(
+    !!close && get().seasonHistory.filter((v) => v.seasonStartYear === next - 1).length === 1,
+    'season archive'
+  );
+  record.champion = get().playoffs.championId;
+  const measured = close?.league;
+  if (measured) {
+    const report = { ...measured };
+    delete report.teams;
+    record.league = report;
+    record.injuries = measured.medical.injuries;
+    record.missed = sum(measured.teams.map((t) => t.absent));
+    record.absences = measured.teams.map((t) => t.absent);
+    check(measured.count === 1230, 'game count');
+    check(measured.tov > 0 && measured.pace > 0 && Number.isFinite(measured.ts), 'shot stats');
+    const mins = sum(played.map((v) => v.min)),
+      reg = season.schedule.filter((v) => v.played && !v.isPreseason && v.countsForStandings !== false);
+    check(mins === 240 * 2460 + sum(reg.map((v) => v.overtimes)) * 50, 'league minutes ' + mins);
+    check(sum(played.map((v) => v.pts)) === sum(reg.map((v) => v.homeScore + v.awayScore)), 'league scores');
+    check(
+      played.every(
+        (p) =>
+          p.pts === 2 * p.fgm + p.tpm + p.ftm &&
+          p.fgm <= p.fga &&
+          p.tpa <= p.fga &&
+          p.tpm <= p.fgm &&
+          p.tpm <= p.tpa &&
+          p.ftm <= p.fta
+      ),
+      'shot totals'
+    );
+    const awards = close.awards;
+    const senior = [
+      awards.mvp,
+      awards.dpoy,
+      ...awards.allNbaFirst,
+      ...awards.allNbaSecond,
+      ...awards.allNbaThird,
+    ].filter(Boolean);
+    check(
+      senior.every(
+        (v) =>
+          v.gp >= 65 &&
+          season.playerStats[v.playerId].twentyMinutes +
+            Math.min(2, season.playerStats[v.playerId].fifteenMinutes) >=
+            65
+      ),
+      'award eligibility'
+    );
+    // 이적 당시 양 팀의 잔여 일정이 다르면 한 선수의 경기 합계는 82회를 넘을 수 있다.
+    // 실제 출전한 팀의 정규 일정 안에 있었는지, 두 구간이 겹치는지 대조한다.
+    const dates = new Map(
+      season.teams.map((t) => [
+        t.id,
+        reg.filter((g) => g.homeTeamId === t.id || g.awayTeamId === t.id).map((g) => g.date),
+      ])
+    );
+    check(
+      [...dates].every(([, ds]) => ds.length === 82 && new Set(ds).size === 82),
+      'unique game dates'
+    );
+    const teamPts = new Map(),
+      teamMinutes = new Map();
+    for (const p of played) {
+      const rows = p.stints ?? [];
+      check(
+        rows.length > 0 &&
+          sum(rows.map((r) => r.gp)) === p.gp &&
+          sum(rows.map((r) => r.pts)) === p.pts &&
+          sum(rows.map((r) => r.min)) === p.min,
+        'team splits ' + p.playerId
+      );
+      for (const [n, r] of rows.entries()) {
+        const ds = dates.get(r.teamId);
+        check(
+          r.gp <= 82 &&
+            ds.includes(r.first) &&
+            ds.includes(r.last) &&
+            r.gp <= ds.filter((d) => d >= r.first && d <= r.last).length &&
+            (!n || rows[n - 1].last < r.first),
+          'appearance window ' + p.playerId
+        );
+        teamPts.set(r.teamId, (teamPts.get(r.teamId) ?? 0) + r.pts);
+        teamMinutes.set(r.teamId, (teamMinutes.get(r.teamId) ?? 0) + r.min);
+      }
+    }
+    check(
+      season.teams.every(
+        (t) =>
+          t.pointsFor === teamPts.get(t.id) &&
+          teamMinutes.get(t.id) ===
+            82 * 240 +
+              25 *
+                sum(reg.filter((g) => g.homeTeamId === t.id || g.awayTeamId === t.id).map((g) => g.overtimes))
+      ),
+      'team box totals'
+    );
+    record.tradedExtra = played.filter((p) => p.gp > 82).map((p) => p.stints);
+    record.tradingDates = season.leagueTrades
+      .filter((t) => t.isAiGenerated && t.season === season.season)
+      .map((t) => t.date);
+    record.twUsed = camp.filter((p) => p.isTwoWay && season.playerStats[p.id]?.gp).length;
+    const transactions = season.teams.flatMap((t) => t.twoWayUsage?.converted ?? []);
+    record.twConverted = transactions.length;
+    record.twDates = transactions.map((v) => v.date);
+    record.twAdded = sum(
+      season.teams.map((t) => (t.twoWayUsage?.added ?? []).filter((id) => !two.has(id)).length)
+    );
+    record.twShared = season.teams.map((t) => t.twoWayUsage?.used ?? 0);
+    record.opening14 = get().teams.filter(
+      (t) => camp.filter((p) => fromTeam.get(p.id) === t.id && !p.isTwoWay).length === 14
+    ).length;
+    check(
+      record.twShared.every((n) => n <= 90),
+      'TW combined'
+    );
+    check(
+      season.teams.every((t) => t.players.every((p) => (p.twoWayGames ?? 0) <= 50)),
+      'TW season count'
+    );
+    check(new Set(transactions.map((t) => t.id)).size === transactions.length, 'TW duplicate promotion');
+    const endIds = allPlayers().map((p) => p.id);
+    check(endIds.length === new Set(endIds).size, 'season roster duplicate');
+    check(
+      !season.freeAgents.some((v) => endIds.includes(v.careerId ?? v.rookieMeta?.careerId ?? v.id)),
+      'season FA duplicate'
+    );
+    check(
+      season.teams.every(
+        (t) => t.payroll === t.deadCap + sum(t.players.filter((p) => !p.isTwoWay).map((p) => p.salary))
+      ),
+      'season payroll'
+    );
+    record.playoffClubs = [
+      ...new Set(
+        get()
+          .playoffs.series.filter((v) => v.bestOf > 1)
+          .flatMap((v) => [v.lowSeedId, v.highSeedId])
+      ),
+    ];
+    record.ids = season.teams.map((t) => t.id);
+    record.affiliate = allPlayers()
+      .concat(season.freeAgents)
+      .filter((v) => v.gLeagueStats?.gp)
+      .map((v) => [v.gLeagueStats.gp, v.gLeagueStats.mpg, v.gLeagueStats.ppg]);
+    record.orders = season.teams.flatMap((t) => t.campBonuses ?? []).length;
+    record.starterAges = played
+      .filter((p) => p.starts >= 30)
+      .map((s) => camp.find((v) => v.id === s.playerId)?.age ?? null)
+      .filter(Boolean);
+    record.exited = offRoster.length;
+    record.waived = season.deadlineMarket.waiverWire.map((v) => v.status);
+    record.service = camp
+      .filter((p) => !p.isTwoWay)
+      .map((p) => [
+        p.age,
+        p.ovr,
+        p.serviceRecord?.total ?? p.rookieMeta?.yearsPro ?? null,
+        ratio(p.salary, current.salaryCap),
+        season.playerStats[p.id]?.min ?? 0,
+        season.playerStats[p.id]?.pts ?? 0,
+        /\bRS\b|2R-Exc/.test(p.contract),
+        p.salary,
+      ]);
+    const assets = season.teams.flatMap((t) => t.picks.ledger.assets);
+    check(
+      assets.length === 420 &&
+        new Set(assets.map((a) => a.id)).size === 420 &&
+        assets.every((a) => a.year >= next && a.year < next + 7),
+      'seven-year picks'
+    );
+    check(
+      record.affiliate.every((a) => a[0] <= 50 && a[1] > 0 && a[1] <= 36),
+      'affiliate ledger'
+    );
+    check(
+      season.teams.every(
+        (t) => !t.hardCap || t.payroll <= current[t.hardCap === '1st' ? 'firstApron' : 'secondApron']
+      ),
+      'regular hard cap'
+    );
+    record.hardship = played.filter((p) => p.playerId.startsWith('hardship-')).reduce((a, p) => a + p.gp, 0);
+    record.positions = ['PG', 'SG', 'SF', 'PF', 'C'].map((pos) => {
+      const group = camp.filter((p) => p.pos.split('/')[0] === pos);
+      return {
+        pos,
+        n: group.length,
+        gp: sum(group.map((v) => season.playerStats[v.id]?.gp ?? 0)),
+        min: sum(group.map((v) => season.playerStats[v.id]?.min ?? 0)),
+        shares: ratio(sum(group.map((v) => v.salary)), current.salaryCap),
+      };
+    });
+    record.rookieMin = ratio(
+      sum(
+        camp
+          .filter((p) => (p.rookieMeta?.entryYear ?? p.rookieMeta?.draftYear) === next - 1)
+          .map((v) => season.playerStats[v.id]?.min ?? 0)
+      ),
+      mins
+    );
+    record.appearances = camp.map((p) => [
+      p.age,
+      p.ovr,
+      season.playerStats[p.id]?.gp ?? 0,
+      season.playerStats[p.id]?.min ?? 0,
+      ratio(p.salary, current.salaryCap),
+    ]);
+    record.moved = allPlayers().filter(
+      (p) =>
+        fromTeam.has(p.id) &&
+        !season.teams.find((t) => t.id === fromTeam.get(p.id))?.players.some((v) => v.id === p.id)
+    ).length;
+  }
+  check(!!record.champion, 'finals');
+  await get().startDraftLottery();
+  await get().simRestOfDraft();
+  const draft = get().offseason;
+  if (draft?.stage !== 'udfa_tw')
+    throw Error('draft ' + get().currentDate + ' ' + JSON.stringify(get().toast));
+  record.picks = draft.selections.length;
+  check(
+    [59, 60].includes(record.picks) &&
+      record.picks === draft.pickSlots.length &&
+      new Set(draft.selections.map((s) => s.prospect.id)).size === record.picks,
+    'picks'
+  );
+  if (i === 0) {
+    const add = (p, pick, contract) => {
+      if (alumni.has(p.id)) throw Error('duplicate in sample ' + p.id);
+      alumni.set(p.id, {
+        key: p.id,
+        pick,
+        contract,
+        ovr: p.ovr,
+        pos: p.pos,
+        history: [],
+        gp: 0,
+        min: 0,
+        starts15: 0,
+        injuries: 0,
+        missed: 0,
+        totalSalary: 0,
+        totalShares: 0,
+      });
+    };
+    for (const s of draft.selections) add(s.prospect, s.pickNumber, s.contractType);
+    for (const p of draft.availableProspects) add(p, 61, 'undrafted');
+  }
+  await get().startNextSeason();
+  const s = get();
+  if (s.seasonStartYear !== next || s.offseason)
+    throw Error('camp ' + s.currentDate + ' ' + JSON.stringify(s.toast));
+  const players = allPlayers();
+  const ids = new Set(players.map((p) => p.id));
+  if (measured) {
+    const market = s.freeAgents.map((p) => p.careerId ?? p.rookieMeta?.careerId ?? p.id);
+    check(new Set(market).size === market.length, 'duplicate free agent');
+    check(
+      record.picks ===
+        60 -
+          season.teams.flatMap((t) => t.picks.ledger.assets).filter((a) => a.year === next && a.forfeit)
+            .length,
+      'forfeitures'
+    );
+    const cash = sum(s.teams.map((t) => t.finance.history.at(-1).affiliateBonus ?? 0));
+    check(cash === record.orders * 75000, 'affiliate bonus');
+    record.fiscal = s.teams.map((t) => {
+      const h = t.finance.history.at(-1);
+      return [h.net, h.revenue, h.tax, h.deadCap, h.floor, h.distribution, h.repeater];
+    });
+    check(
+      record.fiscal.every((r) => r.slice(0, 6).every(Number.isFinite)),
+      'fiscal numbers'
+    );
+  }
+  check(ids.size === players.length, 'duplicate roster');
+  check(!s.freeAgents.some((v) => ids.has(v.careerId ?? v.id)), 'duplicate market');
+  check(
+    s.teams.every((t) =>
+      t.players.every((p) => p.ovr >= 25 && p.ovr <= 99 && Number.isFinite(p.salary) && p.salary >= 0)
+    ),
+    'player data'
+  );
+  for (const t of s.teams) {
+    const n = t.players.filter((p) => !p.isTwoWay).length;
+    check(
+      n >= 14 && n <= 15 && t.players.length - n <= 3,
+      t.id + ' slots ' + n + '/' + (t.players.length - n)
+    );
+    check(
+      !t.hardCap || t.payroll <= s.cba[t.hardCap === '1st' ? 'firstApron' : 'secondApron'],
+      t.id + ' hard cap ' + t.payroll
+    );
+    check(
+      t.payroll === sum(t.players.filter((p) => !p.isTwoWay).map((p) => p.salary)) + t.deadCap,
+      t.id + ' payroll'
+    );
+    check(t.finance?.history.filter((v) => v.year === next - 1).length === 1, t.id + ' fiscal');
+  }
+  if (measured) {
+    const old = get().seasonHistory.find((v) => v.seasonStartYear === next - 1);
+    if (old?.retirements) {
+      record.retireAges = old.retirements.map((v) => v.age);
+      record.medicalExits = old.retirements.filter((v) => v.medical).length;
+      check(!old.retirements.some((v) => ids.has(v.id)), 'retirement');
+    }
+    const before = new Map(camp.map((p) => [p.id, p]));
+    const returning = players.filter((p) => before.has(p.id));
+    check(
+      returning.every((p) => p.age === before.get(p.id).age + 1),
+      'age rollover'
+    );
+    check(
+      returning.every((p) => p.ovr <= before.get(p.id).ovr + 8),
+      'growth ceiling'
+    );
+    check(
+      returning.every(
+        (p) => !p.rookieMeta || p.rookieMeta.trueCeiling === before.get(p.id).rookieMeta?.trueCeiling
+      ),
+      'hidden potential'
+    );
+    const currentIds = players.flatMap((p) => (p.rookieMeta?.prospectId ? [p.rookieMeta.prospectId] : []));
+    const rights = s.teams.flatMap((t) => (t.draftRights ?? []).map((v) => v.prospect.id));
+    const poolIds = [...currentIds, ...rights, ...s.upcomingDraftClass.map((p) => p.id)];
+    check(new Set(poolIds).size === poolIds.length, 'duplicate prospect ID');
+    record.growth = returning.map((p) => [p.age - 1, p.ovr - before.get(p.id).ovr]);
+    record.freeStars = season.freeAgents.filter((p) => p.ovr >= 90).length;
+    record.topMarket = season.freeAgents
+      .filter((p) => p.ovr >= 88)
+      .map((p) => [p.age, p.ovr, ratio(p.askingSalary, current.salaryCap), p.unsignedYears ?? 0]);
+    record.maxStars = camp.filter((p) => p.ovr >= 90 && p.salary >= current.salaryCap * 0.24).length;
+    record.returning = returning.length;
+    record.yearsOver40 = camp.filter((p) => p.age >= 40).length;
+    if ([1, 3, 5, 10].includes(i)) {
+      const review = s.scouting.archive.find((v) => v.year === 2027).reviews.find((v) => v.year === i);
+      check(!!review?.bands, 'cohort review');
+      const nba = players.filter(
+        (p) => p.rookieMeta?.draftYear === 2027 && p.rookieMeta?.draftPick <= 60
+      ).length;
+      check(
+        nba === sum((review?.bands ?? []).filter((v) => v.lo <= 60).map((v) => v.active)),
+        'alumni count'
+      );
+    }
+  }
+  record.retired = Object.values(s.careerStats).filter((p) => p.retiredSeason).length;
+  record.net = s.teams.map((t) => ratio(t.finance.history.at(-1).net, current.salaryCap));
+  record.campCount = players.length;
+  result.years.push(record);
+  snapshot(i);
+}
+result.cohort = [...alumni.values()];
+const json = JSON.stringify(result);
+if (out) writeFileSync(out, json + '\n');
+else console.log(json);
+console.error(
+  mode,
+  seedArg,
+  club,
+  result.years.length,
+  'seasons',
+  result.failures.length,
+  'warnings',
+  result.failures.slice(0, 3)
+);

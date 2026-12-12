@@ -1,3 +1,6 @@
+import {changeClub,signedService,qualifyingOffer,qualifiesForNtc} from './contractRecord';
+import {targetSize} from './twoWaySeason';
+import {bidBudget,makeBidRoom} from './aiFinance';
 import {relationDiscount} from './clubRelations';
 import {issueTpe,maxBand} from './exchange';
 import {bindCap,book,payroll,salarySchedule} from './financeBook';
@@ -50,7 +53,8 @@ export function createEmptyExceptionUsage(): TeamExceptionUsage {
   };
 }
 
-export function getPlayerMaxSalary(age: number, cba: CBAConfig): number {
+export function getPlayerMaxSalary(age: number, cba: CBAConfig,years?:number): number {
+  if(years!==undefined)return Math.round(cba.salaryCap*(years>=10?.35:years>=7?.30:.25));
   if (age >= 29) return Math.round(cba.salaryCap * 0.35);
   if (age >= 25) return Math.round(cba.salaryCap * 0.3);
   return Math.round(cba.salaryCap * 0.25);
@@ -68,14 +72,14 @@ export function computeContractTotalValue(
   return total;
 }
 
-export function computeFaMarketSalary(ovr: number, age: number, cba: CBAConfig): number {
-  const maxSal = getPlayerMaxSalary(age, cba);
+export function computeFaMarketSalary(ovr: number, age: number, cba: CBAConfig,years?:number): number {
+  const maxSal = getPlayerMaxSalary(age, cba,years);
   let raw: number;
-  if (ovr >= 90) raw = maxSal;
-  else if (ovr >= 86) raw = Math.round(cba.salaryCap * (age <= 32 ? 0.25 : 0.2));
-  else if (ovr >= 82) raw = Math.round(cba.salaryCap * (age <= 30 ? 0.19 : 0.145));
-  else if (ovr >= 78) raw = Math.round(cba.salaryCap * (age <= 26 ? 0.135 : 0.095));
-  else if (ovr >= 75) raw = Math.round(cba.nonTaxMle * (age <= 29 ? 0.78 : 0.56));
+  if(ovr>=91)raw=maxSal;
+  else if(ovr>=86)raw=Math.round(cba.salaryCap*(.195+(ovr-86)*.017)*(age>=33?.82:1))
+  else if(ovr>=82)raw=Math.round(cba.salaryCap*(.126+(ovr-82)*.016)*(age>=32?.85:1))
+  else if(ovr>=78)raw=Math.round(cba.salaryCap*(.068+(ovr-78)*.012)*(age<=26?1.09:age>=32?.84:1))
+  else if(ovr>=75)raw=Math.round(cba.nonTaxMle*(age<=29?.64:.48));
   else if (ovr >= 73) raw = Math.round(cba.bae * 0.92);
   else raw = cba.vetMinCapHit;
   return Math.max(cba.vetMinCapHit, Math.min(maxSal, raw));
@@ -110,7 +114,7 @@ export function buildFaPriorityProfile(
  * Computes authentic NBA Bird Rights, RFA status, QO salary, and Cap Hold for an expiring player.
  */
 export function buildExpiringFreeAgentMeta(
-  player: Player,
+  player: Player & {serviceYears?:number},
   prevTeamId: string,
   cba: CBAConfig
 ): {
@@ -123,20 +127,18 @@ export function buildExpiringFreeAgentMeta(
   expectedDeal: string;
   priorities: FaPriorityProfile;
 } {
-  const isRookieScale = /\bRS\b/i.test(player.contract) || (player.age <= 23 && player.draft.includes('R1'));
-  const isRfa = isRookieScale && !player.optionDeclined && !/TO declined/i.test(player.contract);
-  const maxSal = getPlayerMaxSalary(player.age + 1, cba);
+  const isRookieScale = /\bRS\b/i.test(player.contract) && !player.extendedIn;
+  const eligible = (isRookieScale || (!player.isTwoWay&&(player.serviceYears??99)<=3)) &&
+    !player.optionDeclined && !/TO declined|\bQO\b/i.test(player.contract);
+  const isRfa=eligible&&(isRookieScale||player.ovr>=73);
+  const maxSal=getPlayerMaxSalary(player.age+1,cba,player.serviceYears);
 
-  let birdRights: BirdRightsType = 'non_bird';
-  if (isRfa || player.salary >= 7_000_000 || /[345]yr/i.test(player.contract)) {
-    birdRights = 'full_bird';
-  } else if (player.salary >= cba.bae || /2yr/i.test(player.contract)) {
-    birdRights = 'early_bird';
-  }
-
+  const years=player.serviceRecord?.bird;
+  const birdRights:BirdRightsType = isRookieScale || (years!==undefined ? years>=3 : /[345]yr/i.test(player.contract))
+    ? 'full_bird' : (years!==undefined ? years===2 : /2yr/i.test(player.contract)) ? 'early_bird' : 'non_bird';
   let capHold: number;
-  if (isRfa) {
-    capHold = Math.min(maxSal, Math.round(player.salary * (player.salary >= 8_000_000 ? 2.5 : 3.0)));
+  if (isRfa && isRookieScale) {
+    capHold = Math.min(maxSal, Math.round(player.salary * (player.salary >= cba.nonTaxMle ? 2.5 : 3.0)));
   } else if (birdRights === 'full_bird') {
     capHold = Math.min(maxSal, Math.round(player.salary * (player.salary >= cba.nonTaxMle ? 1.5 : 1.9)));
   } else if (birdRights === 'early_bird') {
@@ -145,10 +147,9 @@ export function buildExpiringFreeAgentMeta(
     capHold = Math.max(cba.vetMinCapHit, Math.round(player.salary * 1.2));
   }
 
-  const qoSalary = isRfa
-    ? Math.round(Math.max(player.salary * 1.25, cba.vetMinCapHit * 1.5))
-    : undefined;
-  const askingSalary = computeFaMarketSalary(player.ovr, player.age + 1, cba);
+  const qoSalary=eligible?Math.min(maxSal,qualifyingOffer(player,isRookieScale,cba)):undefined;
+  capHold=Math.max(cba.vetMinCapHit,Math.min(maxSal,Math.max(capHold,isRfa?qoSalary??0:0)));
+  const askingSalary = computeFaMarketSalary(player.ovr, player.age + 1, cba,player.serviceYears);
   const expectedDeal =
     askingSalary >= maxSal * 0.85
       ? 'Max / Star'
@@ -273,6 +274,8 @@ export function computeTeamCapSheet(
 
 export function getExceptionLabel(exc: FaExceptionType): string {
   switch (exc) {
+    case 'qualifying':
+      return '퀄리파잉 오퍼 (QO)';
     case 'cap_space':
       return '샐러리캡 공간 (Cap Space)';
     case 'full_bird':
@@ -304,8 +307,12 @@ export function getExceptionCeilingForFa(
   sheet: TeamCapSheet,
   cba: CBAConfig
 ): { allowed: boolean; maxSalary: number; maxYears: number; raisePct: number; hardCapTrigger: '1st' | '2nd' | null; reason?: string } {
-  const playerMax = getPlayerMaxSalary(fa.age, cba);
+  const playerMax = getPlayerMaxSalary(fa.age, cba,fa.serviceYears);
 
+  if (exc==='qualifying') {
+    const allowed=!!(fa.qoSalary&&fa.qoExtended&&fa.isRfa&&!fa.renounced);
+    return {allowed,maxSalary:fa.qoSalary??0,maxYears:1,raisePct:0,hardCapTrigger:null,reason:allowed?undefined:'유효한 퀄리파잉 오퍼가 없습니다.'};
+  }
   if (exc === 'cap_space') {
     if (sheet.capSpace < cba.vetMinCapHit) {
       return { allowed: false, maxSalary: 0, maxYears: 4, raisePct: 0.05, hardCapTrigger: null, reason: '가용 샐러리캡 공간이 부족합니다. 자팀 만료 FA의 버드권을 포기(Renounce)하면 캡 공간이 열립니다.' };
@@ -368,8 +375,8 @@ export function getExceptionCeilingForFa(
     if (sheet.twCount >= 3) {
       return { allowed: false, maxSalary: 0, maxYears: 2, raisePct: 0, hardCapTrigger: null, reason: '투웨이 슬롯(3/3)이 가득 찼습니다.' };
     }
-    if (fa.age > 26 && fa.ovr > 75) {
-      return { allowed: false, maxSalary: 0, maxYears: 2, raisePct: 0, hardCapTrigger: null, reason: 'NBA 경력 베테랑 선수는 투웨이 계약 자격이 없습니다.' };
+    if ((fa.serviceRecord?.total??fa.serviceYears??fa.rookieMeta?.yearsPro??Math.max(0,fa.age-20))>=4) {
+      return { allowed: false, maxSalary: 0, maxYears: 2, raisePct: 0, hardCapTrigger: null, reason: 'NBA 경력 4년 이상인 선수는 투웨이 계약 자격이 없습니다.' };
     }
     return { allowed: true, maxSalary: cba.twoWaySalary, maxYears: 2, raisePct: 0, hardCapTrigger: null };
   }
@@ -398,9 +405,11 @@ export function validateFaContractOffer(params: {
 }): FaOfferValidationResult {
   const { team, fa, years, firstYearSalary, hasNtc, exceptionUsed, freeAgents, cba, usage } = params;
   const reasons: string[] = [];
-  const sheet = computeTeamCapSheet(team, freeAgents, cba, usage);
+  const sheet = computeTeamCapSheet(team, fa.prevTeamId===team.id?freeAgents.filter(f=>f.id!==fa.id):freeAgents, cba, usage);
 
   const isTwoWay = exceptionUsed === 'two_way';
+  if(exceptionUsed==='qualifying'&&(fa.prevTeamId!==team.id||firstYearSalary!==fa.qoSalary||years!==1||params.option!=='none'||hasNtc))
+    reasons.push('퀄리파잉 오퍼는 원소속팀의 지정 금액으로 1년 보장 계약만 가능합니다.');
   if(!Number.isInteger(years)||!Number.isInteger(firstYearSalary)||firstYearSalary<=0)reasons.push('계약 기간과 첫해 급여는 양의 정수여야 합니다.');
   if(params.option!=='none'&&years<2)reasons.push('옵션은 2년 이상 계약의 마지막 해에 적용합니다.');
   if(exceptionUsed==='cap_space'&&(usage.taxMleUsed||usage.nonTaxMleUsed||usage.baeUsed))reasons.push('이미 캡 초과 예외 조항을 사용해 캡 공간과 혼용할 수 없습니다.');
@@ -440,12 +449,14 @@ export function validateFaContractOffer(params: {
   }
 
   // RFA Offer Sheet must be at least 2 years (excluding option) if from opposing team
-  if (fa.isRfa && fa.prevTeamId && fa.prevTeamId !== team.id && years < 2 && !isTwoWay) {
-    reasons.push('NBA CBA 규정상 타 구단 RFA 오퍼시트는 최소 2년 이상 계약이어야 합니다.');
+  if (fa.isRfa && fa.prevTeamId && fa.prevTeamId !== team.id && years - Number(params.option!=='none') < 2 && !isTwoWay) {
+    reasons.push('NBA CBA 규정상 타 구단 RFA 오퍼시트는 옵션 제외 최소 2년 이상 계약이어야 합니다.');
   }
 
-  if (hasNtc && (fa.prevTeamId !== team.id || fa.age < 26)) {
-    reasons.push('트레이드 거부권(NTC)은 원소속 구단 장기 재계약 베테랑(만 26세+)에게만 부여할 수 있습니다.');
+  if(isTwoWay&&(firstYearSalary!==cba.twoWaySalary||params.option!=='none'||hasNtc))reasons.push('투웨이는 지정 연봉만 적용하며 옵션과 트레이드 거부권을 넣을 수 없습니다.');
+  if(exceptionUsed==='early_bird'&&years-Number(params.option!=='none')<2)reasons.push('얼리 버드 계약은 옵션 제외 최소 2년이 필요합니다.');
+  if (hasNtc && (!qualifiesForNtc(fa,team.id)||exceptionUsed!=='full_bird'||years!==5)) {
+    reasons.push('트레이드 거부권은 NBA 8년·현 소속 4년을 채운 선수의 풀 버드 5년 재계약에만 가능합니다.');
   }
 
   const capHit = isTwoWay ? 0 : firstYearSalary;
@@ -501,7 +512,8 @@ export function evaluateFaOfferInterest(params: {
 }): FaInterestEvaluation {
   const { fa, team, years, firstYearSalary, annualRaisePct, option, hasNtc, competingOffers, cba } = params;
   const priorities = fa.priorities ?? buildFaPriorityProfile(fa.id, fa.ovr, fa.age, Boolean(fa.prevTeamId));
-  const asking = Math.max(cba.vetMinCapHit, fa.askingSalary || computeFaMarketSalary(fa.ovr, fa.age, cba));
+  const short=fa.shortMarket&&years===fa.shortMarket.years&&option==='none'&&firstYearSalary>=fa.shortMarket.ask;
+  const asking = short?fa.shortMarket!.ask:Math.max(cba.vetMinCapHit, fa.askingSalary || computeFaMarketSalary(fa.ovr, fa.age, cba));
   const totalVal = computeContractTotalValue(firstYearSalary, years, annualRaisePct);
   const aav = totalVal / Math.max(1, years);
 
@@ -563,6 +575,7 @@ export function evaluateFaOfferInterest(params: {
   }
 
   weighted+=relationDiscount(team,{id:fa.careerId??fa.rookieMeta?.careerId??fa.id,name:fa.name})*110;
+  if(short && (!topCompetingOffer||totalVal>=topCompetingOffer.totalValue))weighted=Math.max(weighted+8,78);
   const interestScore = Math.max(5, Math.min(99, Math.round(weighted)));
 
   let verdict: FaInterestEvaluation['verdict'] = 'reject';
@@ -578,7 +591,7 @@ export function evaluateFaOfferInterest(params: {
   } else if (interestScore >= 60) {
     verdict = 'counter';
     const bumpedSal = Math.min(
-      getPlayerMaxSalary(fa.age, cba),
+      getPlayerMaxSalary(fa.age, cba,fa.serviceYears),
       Math.round(Math.max(firstYearSalary * 1.12, benchmarkAav * 1.02))
     );
     counterAsk = {
@@ -642,7 +655,8 @@ function buildContractString(
   exc: FaExceptionType
 ): string {
   const endYr = String(offseasonYear + years).slice(2);
-  if (exc === 'two_way') return `2yr/TW (${offseasonYear}-${endYr})`;
+  if(exc==='qualifying')return `1yr QO (${offseasonYear}-${endYr})`;
+  if (exc === 'two_way') return `${years}yr/TW (${offseasonYear}-${endYr})`;
   const tags: string[] = [];
   if (exc === 'non_tax_mle') tags.push('NTMLE');
   else if (exc === 'tax_mle') tags.push('TMLE');
@@ -732,6 +746,7 @@ export function finalizeFaSigningOnState(params: {
 
   const newPlayer: Player = {
     id: fa.rookieMeta?.careerId??fa.careerId??detailFor(fa).origin,
+    serviceRecord:signedService(fa,team.id,nextFaState.offseasonYear),
     salarySchedule:salarySchedule(nextFaState.offseasonYear,offer.years,isTwoWay?cba.twoWaySalary:offer.firstYearSalary,isTwoWay?0:offer.annualRaisePct,offer.option),
     name: fa.name,
     pos: fa.pos,
@@ -743,6 +758,7 @@ export function finalizeFaSigningOnState(params: {
     isExpiring: offer.years === 1,
     contractEndYear:nextFaState.offseasonYear+offer.years,
     injuryHistory:fa.injuryHistory,
+    availability:fa.availability,recovery:fa.recovery,rebound:fa.rebound,
     ovr: fa.ovr,
     ratings: fa.ratings,
     developmentProfile: detailFor(fa),
@@ -869,7 +885,7 @@ export function validateSignAndTrade(params: {
     reasons.push('NBA CBA 규정상 사인앤트레이드 계약 기간은 3년 또는 4년이어야 합니다.');
   }
 
-  const maxSal = getPlayerMaxSalary(fa.age, cba);
+  const maxSal = getPlayerMaxSalary(fa.age, cba,fa.serviceYears);
   if (proposal.firstYearSalary < cba.vetMinCapHit || proposal.firstYearSalary > maxSal) {
     reasons.push(`연봉은 ${formatMoney(cba.vetMinCapHit)} ~ ${formatMoney(maxSal)} 범위여야 합니다.`);
   }
@@ -1093,6 +1109,7 @@ export function applySignAndTrade(params: {
 
   recTeam.players = recTeam.players.filter((p) => !outIdSet.has(p.id));
   if (recTeam.starterIds) recTeam.starterIds = recTeam.starterIds.filter((id) => !outIdSet.has(id));
+  for(const p of outPlayers)changeClub(p,params.freeAgency.offseasonYear);
   origTeam.players.push(...outPlayers);
 
   transferFuturePicks(movedTeams,proposal.sendPicks.map(pk=>({...pk,fromTeamId:recTeam.id,toTeamId:origTeam.id})));
@@ -1168,6 +1185,18 @@ export function applySignAndTrade(params: {
 // JULY 1..30 FREE AGENCY INITIALIZATION & DAILY AI BIDDING SIMULATION
 // =========================================================================
 
+// 오퍼시트는 상대가 제시한 연봉·인상률·기간을 그대로 유지한다. 원구단 권리 및 한도는 새로 검사한다.
+export function matchingOffer(team:Team,fa:FreeAgent,offer:FaContractOffer,market:FreeAgent[],cba:CBAConfig,state:FreeAgencyState){
+  if(!fa.isRfa||fa.renounced||team.id!==fa.prevTeamId||team.id===offer.teamId)return;
+  const usage=state.teamExceptions[team.id]??team.finance?.usage??createEmptyExceptionUsage();
+  const options:FaExceptionType[]=['full_bird','early_bird','non_bird','cap_space','non_tax_mle','room_mle','tax_mle','bae','vet_min'];
+  for(const exceptionUsed of options){
+    const candidate:FaContractOffer={...offer,teamId:team.id,teamAbbr:team.abbr,exceptionUsed};
+    const valid=validateFaContractOffer({team,fa,freeAgents:market,cba,usage,...candidate});
+    if(valid.valid)return candidate;
+  }
+}
+
 function pickBestExceptionForAiTeam(
   aiTeam: Team,
   fa: FreeAgent,
@@ -1175,7 +1204,7 @@ function pickBestExceptionForAiTeam(
   cba: CBAConfig,
   usage: TeamExceptionUsage
 ): { exception: FaExceptionType; maxSal: number; maxYrs: number; raisePct: number } | null {
-  const sheet = computeTeamCapSheet(aiTeam, freeAgents, cba, usage);
+  const sheet = computeTeamCapSheet(aiTeam, fa.prevTeamId===aiTeam.id?freeAgents.filter(f=>f.id!==fa.id):freeAgents, cba, usage);
   if (sheet.stdCount >= 15 || aiTeam.players.length+(aiTeam.campCount??0)>=21) return null;
 
   const order: FaExceptionType[] =
@@ -1184,6 +1213,7 @@ function pickBestExceptionForAiTeam(
       : ['cap_space', 'non_tax_mle', 'room_mle', 'tax_mle', 'bae', 'vet_min'];
 
   for (const exc of order) {
+    if (exc==='cap_space'&&(usage.nonTaxMleUsed||usage.taxMleUsed||usage.baeUsed)) continue;
     const c = getExceptionCeilingForFa(exc, fa, sheet, cba);
     if (c.allowed && c.maxSalary >= cba.vetMinCapHit) {
       // Respect existing/triggered hard cap
@@ -1191,8 +1221,12 @@ function pickBestExceptionForAiTeam(
       const capRoomLimit =
         effHc === '1st' ? sheet.roomUnderFirstApron : effHc === '2nd' ? sheet.roomUnderSecondApron : c.maxSalary;
       const reserve=effHc?Math.max(0,13-sheet.stdCount)*cba.vetMinCapHit:0;
-      const effMax = Math.min(c.maxSalary, capRoomLimit-reserve, fa.prevTeamId===aiTeam.id?fa.declinedOptionLimit??Infinity:Infinity);
+      const effMax = Math.min(c.maxSalary, bidBudget(aiTeam,fa,cba),capRoomLimit-reserve, fa.prevTeamId===aiTeam.id?fa.declinedOptionLimit??Infinity:Infinity);
       if (effMax >= cba.vetMinCapHit) {
+        // 논버드 한도가 낮으면 더 큰 캡 공간 또는 MLE가 있는지 확인한다.
+        if(effMax<fa.askingSalary*.86&&(exc==='non_bird'||exc==='early_bird'||exc==='cap_space') &&
+          ((!usage.nonTaxMleUsed&&!usage.taxMleUsed&&!usage.baeUsed&&sheet.capSpace>effMax)||
+           (sheet.canUseNonTaxMle&&sheet.nonTaxMleRemaining>effMax)||(sheet.canUseRoomMle&&sheet.roomMleRemaining>effMax)))continue;
         return { exception: exc, maxSal: effMax, maxYrs: c.maxYears, raisePct: c.raisePct };
       }
     }
@@ -1240,6 +1274,12 @@ function runAiBiddingWave(params: {
     const twoDaysAfter = addDaysIso(off.submittedDate, 2);
     if (curDate < twoDaysAfter) continue;
 
+    const buyer=teams.find(t=>t.id===off.teamId);
+    if(!buyer||bidBudget(buyer,fa,params.cba)<off.firstYearSalary){
+      const ref=faState.offers.find(o=>o.id===off.id);
+      if(ref)ref.status='declined';
+      continue;
+    }
     // Opposing AI team submitting an Offer Sheet to a USER-owned RFA!
     if (fa.isRfa && fa.prevTeamId === params.userTeamId && !fa.renounced) {
       const targetRef = faState.offers.find((o) => o.id === off.id);
@@ -1277,10 +1317,10 @@ function runAiBiddingWave(params: {
     // AI-owned RFA: AI origin team decides immediately post-moratorium or verbally
     if (fa.isRfa && fa.prevTeamId && fa.prevTeamId !== off.teamId && !fa.renounced) {
       const originTeam = teams.find((t) => t.id === fa.prevTeamId);
-      const shouldMatch = Boolean(originTeam && (fa.ovr >= 78 || off.firstYearSalary <= fa.askingSalary * 1.12));
-      const signingOffer: FaContractOffer = shouldMatch && originTeam
-        ? { ...off, teamId: originTeam.id, teamAbbr: originTeam.abbr, exceptionUsed: 'full_bird' }
-        : off;
+      const match = originTeam && bidBudget(originTeam,fa,params.cba)>=off.firstYearSalary && (fa.ovr>=78||off.firstYearSalary<=fa.askingSalary*1.12)
+        ?matchingOffer(originTeam,fa,off,freeAgents,params.cba,faState):undefined;
+      const shouldMatch=!!match;
+      const signingOffer=match??off;
       if (faState.isMoratorium) {
         const ref = faState.offers.find((o) => o.id === off.id);
         if (ref) {
@@ -1349,16 +1389,54 @@ function runAiBiddingWave(params: {
 
   // 2. Generate fresh AI competing offers on top unsigned FAs
   const aiTeams = teams.filter((t) => t.id !== params.userTeamId);
+  if(curDate.endsWith('-07-01')||curDate.endsWith('-07-06')){
+    const locked=new Set(faState.offers.filter(o=>o.status!=='declined').map(o=>o.faId));
+    const open=aiTeams.filter(t=>{
+      const u=faState.teamExceptions[t.id];return !u?.baeUsed&&!u?.nonTaxMleUsed&&!u?.taxMleUsed;
+    });
+    freeAgents=makeBidRoom(open,freeAgents,params.cba,locked);
+  }
+  if(curDate.endsWith('-07-10')){
+    const activeOffers=new Set(faState.offers.filter(o=>o.status!=='declined').map(o=>o.faId));
+    // 7월 초 협상이 끝난 구단은 보유 권리의 기회비용과 시장에 남은 핵심 선수를 비교한다.
+    freeAgents=freeAgents.map(f=>{
+      if(!f.prevTeamId||f.prevTeamId===params.userTeamId||f.renounced||f.isRfa||activeOffers.has(f.id))return f;
+      const owner=aiTeams.find(t=>t.id===f.prevTeamId);
+      if(!owner||f.ovr>=85||f.ovr>=78&&f.askingSalary<=bidBudget(owner,f,params.cba))return f;
+      return {...f,renounced:true,birdRights:'none' as const,capHold:0};
+    });
+  }
+  // 장기 계약이 무산된 상위 FA는 가능한 한도를 조사하고 다음 시장 재도전을 검토한다.
+  // 구단 선택 전 공시하므로 사용자와 AI 모두 같은 기간·연봉으로 경쟁한다.
+  const dayInJuly=Number(curDate.slice(-2));
+  if([8,13,17,23,27].includes(dayInJuly)){
+    freeAgents=freeAgents.map(f=>{
+      if(f.ovr<85||faState.offers.some(o=>o.faId===f.id&&o.status!=='declined'))return f;
+      const years=f.isRfa?2:1;
+      const limits=teams.map(t=>{
+        const sheet=pickBestExceptionForAiTeam(t,f,freeAgents,params.cba,faState.teamExceptions[t.id]??createEmptyExceptionUsage());
+        if(!sheet||sheet.maxYrs<years||sheet.exception==='early_bird'&&years===1)return 0;
+        return sheet.maxSal;
+      });
+      const max=Math.min(f.askingSalary,Math.max(...limits));
+      const min=Math.max(f.askingSalary*(dayInJuly<=8?.52:dayInJuly<=13?.33:.24),params.cba.nonTaxMle*.95);
+      if(max<min)return f;
+      const ask=Math.round(Math.max(min,max*.95));
+      return {...f,shortMarket:{ask,years}};
+    });
+  }
   const availableTop = [...freeAgents]
     .filter((f) => !faState.offers.some((o) => o.faId === f.id && (o.status === 'verbal_agreed' || o.status === 'offer_sheet_rfa')))
-    .sort((a, b) => b.ovr+(b.summerInterest?.length??0)*4 - a.ovr-(a.summerInterest?.length??0)*4)
-    .slice(0, 28);
+    .sort((a, b) => (b.ovr>=82?100+b.ovr:b.ovr+(b.summerInterest?.length??0)*4) - (a.ovr>=82?100+a.ovr:a.ovr+(a.summerInterest?.length??0)*4))
+    .slice(0, curDate.slice(-2)>'12'?52:32);
 
   let created = 0;
   const daySeed = hashStr(curDate);
+  const headliners=availableTop.filter(f=>f.ovr>=82).length;
+  const rooms=new Map(aiTeams.map(t=>[t.id,params.cba.salaryCap-payroll(t)]));
 
   for (let i = 0; i < availableTop.length && created < params.maxNewOffers; i++) {
-    const fa = availableTop[(i + (daySeed % Math.max(1, availableTop.length))) % availableTop.length];
+    const fa=i<headliners?availableTop[i]:availableTop[headliners+(i-headliners+daySeed)%(availableTop.length-headliners)];
     if (!fa) continue;
 
     // Prefer own team first for stars/RFAs, or cap-space/MLE rivals
@@ -1366,22 +1444,35 @@ function runAiBiddingWave(params: {
       const aOwn = fa.prevTeamId === a.id && !fa.renounced ? 1 : 0;
       const bOwn = fa.prevTeamId === b.id && !fa.renounced ? 1 : 0;
       if (aOwn !== bOwn) return bOwn - aOwn;
+      if(fa.ovr>=82&&Math.max(rooms.get(a.id)!,rooms.get(b.id)!)>0)return rooms.get(b.id)!-rooms.get(a.id)!;
       if(fa.summerInterest?.includes(a.id)!==fa.summerInterest?.includes(b.id))return fa.summerInterest?.includes(a.id)?-1:1;
       return (hashStr(a.id + fa.id + curDate) % 100) - (hashStr(b.id + fa.id + curDate) % 100);
     });
 
-    for (const aiTeam of candidates.slice(0, 6)) {
-      if (faState.offers.some((o) => o.faId === fa.id && o.teamId === aiTeam.id)) continue;
+    for (const aiTeam of candidates.slice(0,fa.shortMarket?30:fa.ovr>=82?16:7)) {
+      if (faState.offers.some((o) => o.faId === fa.id && o.teamId === aiTeam.id && (!fa.shortMarket||o.status!=='declined'||o.submittedDate===curDate))) continue;
       const usage = faState.teamExceptions[aiTeam.id] ?? createEmptyExceptionUsage();
       const picked = pickBestExceptionForAiTeam(aiTeam, fa, freeAgents, params.cba, usage);
       if (!picked) continue;
 
-      const ask = fa.askingSalary || computeFaMarketSalary(fa.ovr, fa.age, params.cba);
-      if (picked.maxSal < ask * 0.72) continue;
+      const day=Number(curDate.slice(-2));
+      const wait=Math.max(0,day-10);
+      const gap=Math.max(0,params.cba.salaryFloor-aiTeam.payroll)/params.cba.salaryCap;
+      const roster=aiTeam.players.filter(p=>!p.isTwoWay).length;
+      if(roster>=targetSize(aiTeam,params.cba,faState.offseasonYear)&&aiTeam.payroll>=params.cba.salaryFloor&&fa.ovr<80)continue;
+      if(day<=12&&fa.ovr<80&&roster>=15-Math.min(3,Math.ceil(gap/.16)))continue;
+      // 보유권을 지닌 상위 선수나 큰 캡 공간을 활용할 때 마지막 자리를 지킨다.
+      if(day<=15&&roster>=14&&fa.ovr<82&&availableTop.some(v=>v.prevTeamId===aiTeam.id&&!v.renounced&&v.ovr>=82))continue;
+      const ask = fa.shortMarket?.ask??(fa.askingSalary || computeFaMarketSalary(fa.ovr, fa.age, params.cba))*(1-wait*(fa.ovr>=85?.006:.01));
+      const promised=faState.offers.filter(o=>o.teamId===aiTeam.id&&o.faId!==fa.id&&o.status==='verbal_agreed');
+      if(promised.length)picked.maxSal-=promised.reduce((n,o)=>n+Math.max(0,o.firstYearSalary-params.cba.vetMinCapHit),0);
+      if (picked.maxSal < ask * (fa.shortMarket?1:.72)) continue;
 
-      const offerSal = Math.min(picked.maxSal, Math.max(params.cba.vetMinCapHit, Math.round(ask * (0.94 + ((hashStr(aiTeam.id + fa.id) % 14) / 100)))));
-      const yrs = Math.min(picked.maxYrs, fa.isRfa ? Math.max(2, Math.min(4, picked.maxYrs)) : fa.ovr >= 80 ? Math.min(4, picked.maxYrs) : Math.min(3, picked.maxYrs));
+      const premium=fa.ovr>=79?Math.min(.18,gap*.65):0;
+      const offerSal = Math.min(picked.maxSal, Math.max(params.cba.vetMinCapHit, Math.round(ask * ((fa.shortMarket?1:.94) + premium + ((hashStr(aiTeam.id + fa.id) % 14) / 100)))));
+      const yrs=fa.shortMarket?.years??Math.min(picked.maxYrs,fa.isRfa?4:fa.age>=34?2:fa.ovr>=80?4:fa.ovr>=75?3:2);
       if (fa.isRfa && fa.prevTeamId !== aiTeam.id && yrs < 2) continue;
+      if(yrs>picked.maxYrs||picked.exception==='early_bird'&&yrs<2)continue;
 
       const totalVal = computeContractTotalValue(offerSal, yrs, picked.raisePct);
       const existingBest = faState.offers
@@ -1643,16 +1734,11 @@ export function advanceFreeAgencyDay(params: {
 
         // AI matches if young/strong star and offer isn't a massive overpay (> 122% of asking)
         const overpayRatio = rfaOff.firstYearSalary / Math.max(1, fa.askingSalary);
-        const aiMatches = Boolean(
-          originTeam &&
-            origCanAfford &&
+        const match = originTeam && origCanAfford && bidBudget(originTeam,fa,params.cba)>=rfaOff.firstYearSalary &&
             ((fa.ovr >= 80 && overpayRatio <= 1.24) || (fa.ovr >= 76 && overpayRatio <= 1.08))
-        );
-
-        const finalOffer: FaContractOffer =
-          aiMatches && originTeam
-            ? { ...rfaOff, teamId: originTeam.id, teamAbbr: originTeam.abbr, exceptionUsed: 'full_bird' }
-            : rfaOff;
+            ? matchingOffer(originTeam,fa,rfaOff,freeAgents,params.cba,faState) : undefined;
+        const aiMatches=!!match;
+        const finalOffer=match??rfaOff;
 
         const fin = finalizeFaSigningOnState({
           teams,
@@ -1706,9 +1792,23 @@ export function advanceFreeAgencyDay(params: {
     freeAgency: faState,
     userTeamId: params.userTeamId,
     cba: params.cba,
-    maxNewOffers: nextDate <= `${faState.offseasonYear}-07-10` ? 7 : 4,
+    maxNewOffers: nextDate <= `${faState.offseasonYear}-07-10` ? 10 : 5,
   });
 
+  // 7월 말 미합의 RFA는 1년 보장 후 UFA가 되는 경로를 선택할 수 있다.
+  if(nextDate===faState.closingDate){
+    for(const f of [...wave.freeAgents].sort((a,b)=>b.ovr-a.ovr)){
+      const amount=f.qoSalary;
+      if(!amount||!f.isRfa||!f.qoExtended||!f.prevTeamId||f.renounced||wave.freeAgency.offers.some(o=>o.faId===f.id&&(o.status==='offer_sheet_rfa'||o.status==='verbal_agreed')))continue;
+      const t=wave.teams.find(v=>v.id===f.prevTeamId);
+      if(!t||amount<f.askingSalary*.42)continue;
+      const offer:FaContractOffer={id:'qo-'+nextDate+'-'+f.id,faId:f.id,teamId:t.id,teamAbbr:t.abbr,years:1,firstYearSalary:amount,annualRaisePct:0,totalValue:amount,option:'none',hasNtc:false,exceptionUsed:'qualifying',submittedDate:nextDate,status:'signed',interestScore:100};
+      const fin=finalizeFaSigningOnState({...wave,offer,cba:params.cba,date:nextDate});
+      if(fin.rejected)continue;
+      wave.teams=fin.teams;wave.freeAgents=fin.freeAgents;wave.freeAgency=fin.freeAgency;
+      logs.push({id:offer.id,date:nextDate,type:'signing',message:'[QO 수락] '+t.abbr+' · '+f.name+' 1년 보장 '+formatMillions(amount)+' · 다음 해 UFA'});
+    }
+  }
   return {
     teams: wave.teams,
     freeAgents: wave.freeAgents,

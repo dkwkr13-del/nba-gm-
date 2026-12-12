@@ -10,8 +10,10 @@ import type {
   Team,
   TeamTactics,
 } from '../types/game';
-import { getAvailableRotation, computeTeamStrength } from './rotation';
+import {planMinutes,rotateByClock} from './rotationMinutes';
+import { getAvailableRotation, computeTeamStrength, hardshipPlayer } from './rotation';
 import { shotProfile } from './scoutingProfiles';
+import { tacticalMatchup } from './tacticalMatchup';
 import { hasMinuteRestriction } from './medicalEngine';
 
 const DEFAULT_TACTICS: TeamTactics = {
@@ -37,14 +39,15 @@ function toLivePlayers(rotation: Player[], isPlayoff: boolean, date: string): Li
     return {
       developmentMinutes: !isPlayoff && idx===9 && (p.isTwoWay || (p.rookieMeta?.yearsPro??99)<=1),
       shotProfile: shotProfile(p, date),
-      minuteLimit: !isPlayoff && hasMinuteRestriction(p) ? 24 : undefined,
+      minuteLimit: hasMinuteRestriction(p) ? 24 : 42,
       playerId: p.id,
       name: p.name,
       pos: p.pos,
       ovr: p.ovr,
       ratings: { ...p.ratings },
       onCourt: idx < 5,
-      stamina: !isPlayoff && hasMinuteRestriction(p) ? Math.min(startStamina, 86) : startStamina,
+      started:idx<5,
+      stamina: hasMinuteRestriction(p) ? Math.min(startStamina, 86) : startStamina,
       fouls: 0,
       secondsPlayed: 0,
       pts: 0,
@@ -134,13 +137,20 @@ export function createLiveMatchSession(params: {
   const homePlayers = toLivePlayers(homeRot, params.isPlayoff, params.date);
   const awayPlayers = toLivePlayers(awayRot, params.isPlayoff, params.date);
 
+  if(!summer){
+    const homeTime=planMinutes(params.homeTeam,homeRot,params.isPlayoff,params.isPreseason);
+    const awayTime=planMinutes(params.awayTeam,awayRot,params.isPlayoff,params.isPreseason);
+    homePlayers.forEach((p,i)=>p.plannedMinutes=homeTime[i]);
+    awayPlayers.forEach((p,i)=>p.plannedMinutes=awayTime[i]);
+  }
+
   const home = computeTeamStrength(params.homeTeam, homeRot, true);
   const away = computeTeamStrength(params.awayTeam, awayRot, false);
 
 
 
   const base: LiveMatchState = {
-    homeEdge: (home.off + home.def - away.off - away.def) * .0014,
+    homeEdge: (home.off + home.def - away.off - away.def) * .00075,
     mode: params.mode,
     randomState: params.seed,
     gameId: params.gameId,
@@ -255,7 +265,8 @@ function atLimit(p: LivePlayerState) {
   return p.minuteLimit !== undefined && p.secondsPlayed >= p.minuteLimit * 60 - 24;
 }
 
-function autoManageAiLineup(players: LivePlayerState[], quarter: number, clockSec: number, margin:number) {
+function autoManageAiLineup(players: LivePlayerState[], quarter: number, clockSec: number, margin:number,elapsed:number) {
+  if(players[0]?.plannedMinutes)return rotateByClock(players,quarter,clockSec,margin,elapsed);
   if (players[0]?.targetMinutes && quarter <= 4) {
     // 목표 출전 시간에 비해 덜 뛴 선수를 우선한다. 퇴장·휴식·부상은 지휘보다 우선한다.
     const elapsed=600*quarter-clockSec;
@@ -394,6 +405,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
     state.status = 'playing';
   }
 
+  if(!state.secondChance)state.possessions=(state.possessions??0)+1;
   const offTeamId = state.possessionTeamId;
   const defTeamId = offTeamId === state.homeTeamId ? state.awayTeamId : state.homeTeamId;
   const offRoster = offTeamId === state.homeTeamId ? state.homePlayers : state.awayPlayers;
@@ -403,43 +415,34 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
   const userOnOffense = offTeamId === state.userTeamId;
   const userOnDefense = defTeamId === state.userTeamId;
 
-  // Reserve one full possession before a medical limit. Keep five players in emergencies.
-  for (const roster of [offRoster, defRoster]) {
-    for (const p of roster.filter(p => p.onCourt && atLimit(p))) {
-      const sub = roster.find(b => !b.onCourt && b.fouls < 6 && !atLimit(b));
-      if (sub) {
-        p.onCourt = false;
-        sub.onCourt = true;
-      }
+  // 파울아웃·의료 제한을 다섯 명 정원보다 우선한다. 연장 중 대체 인력이 고갈된 경우에도 같다.
+  for (const roster of [offRoster,defRoster]) {
+    let active=0;
+    for(const p of roster){
+      if(p.onCourt&&(atLimit(p)||p.fouls>=6||active>=5))p.onCourt=false;
+      if(p.onCourt)active++;
     }
-  }
-  // Ensure exactly 5 on court for both teams
-  const offCourt = offRoster.filter((p) => p.onCourt);
-  const defCourt = defRoster.filter((p) => p.onCourt);
-  if (offCourt.length < 5) {
-    offRoster.filter((p) => !p.onCourt && !atLimit(p) && p.fouls < 6).slice(0, 5 - offCourt.length).forEach((p) => {
-      p.onCourt = true;
-    });
-  }
-  if (defCourt.length < 5) {
-    defRoster.filter((p) => !p.onCourt && !atLimit(p) && p.fouls < 6).slice(0, 5 - defCourt.length).forEach((p) => {
-      p.onCourt = true;
-    });
+    if(active===5)continue;
+    for(const p of roster){
+      if(active===5)break;
+      if(!p.onCourt&&!atLimit(p)&&p.fouls<6){p.onCourt=true;active++}
+    }
+    while(active<5){
+      const teamId=roster===offRoster?offTeamId:defTeamId;
+      const temp=hardshipPlayer(teamId,state.date,roster.length);
+      roster.push({...toLivePlayers([temp],true,state.date)[0],started:false});
+      active++;
+      pushEvent(state,{quarter:state.quarter,clock:formatGameClock(state.clockSec),teamId,type:'sub',text:temp.name+' 투입 · 출전 가능 인원 부족'});
+    }
   }
 
   const activeOff = offRoster.filter((p) => p.onCourt);
   const activeDef = defRoster.filter((p) => p.onCourt);
 
   // 1. Possession duration based on pace & coaching directives
-  let minSec = 10;
-  let maxSec = 17;
-  if (offTactics.pace === 'fast' || offTactics.offense === 'pace_space') {
-    minSec = 9;
-    maxSec = 15;
-  } else if (offTactics.pace === 'slow' || offTactics.offense === 'paint_attack') {
-    minSec = 14;
-    maxSec = 22;
-  }
+  const matchup = tacticalMatchup(offTactics, defTactics, activeOff, activeDef);
+  let minSec = 10 + matchup.seconds;
+  let maxSec = (state.isPlayoff || state.mode === 'summer' ? 17 : 16.72) + matchup.seconds;
   if (userOnOffense && state.userCoaching.foulStrategy === 'protect_lead') {
     minSec = 18;
     maxSec = 24;
@@ -453,13 +456,15 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
 
   if (state.isPlayoff) maxSec += 1;
   maxSec -= activeOff.reduce((s,p) => s + ((p.shotProfile?.pace ?? 65) - 65), 0) * .002;
+  if(state.secondChance){minSec=5;maxSec=14;}
+  state.secondChance=false;
   const elapsed = Math.min(state.clockSec, Math.max(2, Math.round(minSec + rand() * (maxSec - minSec))));
   state.clockSec = Math.max(0, state.clockSec - elapsed);
   const clockStr = formatGameClock(state.clockSec);
 
   // Update seconds played & stamina drain/recovery
-  const drainMultOff = offTactics.pace === 'fast' ? 1.18 : offTactics.pace === 'slow' ? 0.85 : 1.0;
-  const drainMultDef = defTactics.defense === 'press' ? 1.32 : 1.0;
+  const drainMultOff = matchup.attackLoad;
+  const drainMultDef = matchup.defendLoad;
   for (const p of offRoster) {
     if (p.onCourt) {
       p.secondsPlayed += elapsed;
@@ -528,9 +533,8 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
     }
   } else {
     // 4. Turnover / Steal check
-    let tovProb = (.07 + .45 * (shooter.shotProfile?.turnover ?? .13)) - (shooter.ratings.ply - 75) * 0.0012;
-    if (offTactics.offense === 'motion') tovProb -= 0.015;
-    if (defTactics.defense === 'press') tovProb += 0.036;
+    let tovProb = (.089 + .45 * (shooter.shotProfile?.turnover ?? .13)) - (shooter.ratings.ply - 75) * 0.0012;
+    tovProb += matchup.turnover;
     if (userOnOffense && state.userCoaching.foulStrategy === 'protect_lead') tovProb -= 0.02;
     if (shooter.stamina < 40) tovProb += 0.025;
     tovProb = Math.max(0.06, Math.min(0.22, tovProb));
@@ -562,7 +566,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
       const defTeamFouls = defTeamId === state.homeTeamId ? state.homeTeamFouls : state.awayTeamFouls;
       const profile = shooter.shotProfile;
       let foulProb = ((profile?.foul ?? .117) * .93) + (shooter.ratings.ath - 75) * 0.0012;
-      if (offTactics.offense === 'paint_attack') foulProb += 0.032;
+      foulProb += matchup.foul;
       if (defTeamFouls >= 5) foulProb += 0.025;
 
       if (rand() < foulProb) {
@@ -598,13 +602,8 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
         const isBig = pos.includes('C') || pos.includes('PF');
         let threeShare = Math.min(.93, (profile?.three ?? (isBig ? .22 : .43)) + .03);
         let rimShare = (1 - threeShare) * (profile?.rim ?? (isBig ? .7 : .4));
-        if (offTactics.offense === 'pace_space') {
-          threeShare += 0.09;
-          rimShare -= 0.03;
-        } else if (offTactics.offense === 'paint_attack') {
-          rimShare += 0.11;
-          threeShare -= 0.07;
-        }
+        threeShare = Math.max(0, Math.min(.95, threeShare + matchup.threeFrequency));
+        rimShare = Math.max(0, Math.min(1 - threeShare, rimShare + matchup.rimFrequency));
         const rZone = rand();
         const zone: 'rim' | 'mid' | 'corner3' | 'wing3' =
           rZone < threeShare
@@ -620,7 +619,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
         // Compute realistic make probability
         const avgDef = activeDef.reduce((s, d) => s + d.ratings.def, 0) / Math.max(1, activeDef.length);
         const staminaEff = shooter.stamina < 38 ? -0.055 : shooter.stamina < 58 ? -0.02 : 0;
-        const offDefDelta = ((shooter.ratings.off * 0.55 + shooter.ratings.sht * 0.45) - avgDef) * 0.0038;
+        const offDefDelta = ((shooter.ratings.off * 0.55 + shooter.ratings.sht * 0.45) - avgDef) * 0.0026;
         let makeProb =
           zone === 'rim'
             ? 0.605
@@ -633,7 +632,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
           makeProb = isThree ? profile.p3 + (zone === 'corner3' ? .02 : -.008)
             : zone === 'rim' ? profile.close : profile.mid;
         }
-        makeProb += -.009 + offDefDelta + staminaEff + (offTeamId === state.homeTeamId ? 1 : -1) * (state.homeEdge ?? 0);
+        makeProb += -.006 + offDefDelta + staminaEff + (offTeamId === state.homeTeamId ? 1 : -1) * (state.homeEdge ?? 0);
         const defense = zone === 'rim' ? primaryDef.shotProfile?.paint : primaryDef.shotProfile?.perimeter;
         makeProb += ((profile?.timing ?? 65) - (defense ?? 65)) * .00045;
         makeProb += ((profile?.impact ?? 0) - (primaryDef.shotProfile?.impact ?? 0)) * .005;
@@ -641,10 +640,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
         if (state.isPlayoff) makeProb -= isThree ? .011 : .022;
         if(state.mode==='summer') makeProb += 0.01;
         else if (offTeamId === state.homeTeamId) makeProb += 0.012;
-        if (offTactics.offense === 'pace_space' && isThree) makeProb += 0.024;
-        if (offTactics.offense === 'motion') makeProb += 0.018;
-        if (defTactics.defense === 'switch_all' && isThree) makeProb -= 0.026;
-        if (defTactics.defense === 'drop' && zone === 'rim') makeProb -= 0.04;
+        makeProb += isThree ? matchup.three : zone === 'rim' ? matchup.rim : matchup.mid;
         if (userOnOffense) makeProb += userBoost;
         if (userOnDefense) makeProb -= userBoost;
         if (userOnOffense && state.userCoaching.foulStrategy === 'clutch_hero' && isClutch) {
@@ -658,9 +654,9 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
           activeDef.map((d) => (d.pos.includes('C') || d.pos.includes('PF') ? d.ratings.def * 2.2 : d.ratings.def * 0.6)),
           rand
         );
-        const blockProb = zone === 'rim' ? 0.062 : zone === 'mid' ? 0.02 : 0.005;
+        const blockProb = zone === 'rim' ? 0.14 : zone === 'mid' ? 0.044 : 0.011;
         const blocked = rand() < blockProb * ((blocker.shotProfile?.block ?? 65) / 65);
-        const made = !blocked && rand() < makeProb;
+        const made = !blocked && rand() < Math.min(.85,makeProb+(zone==='rim'?.043:zone==='mid'?.007:0));
 
         shooter.fga += 1;
         if (isThree) shooter.tpa += 1;
@@ -688,7 +684,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
 
           // Assist attribution
           const teammates = activeOff.filter((p) => p.playerId !== shooter.playerId);
-          const astProb = (isThree ? 0.78 : zone === 'rim' ? 0.56 : 0.42) + (offTactics.offense === 'motion' ? 0.1 : 0);
+          const astProb = (isThree ? .865 : zone === 'rim' ? .68 : .54) + matchup.assist - (state.isPlayoff?.05:0);
           let astText = '';
           if (teammates.length > 0 && rand() < astProb) {
             const passer = pickWeighted(
@@ -716,13 +712,14 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
             activeDef.map((d) => (d.pos.includes('C') || d.pos.includes('PF') ? 2.4 : 1.0)),
             rand
           );
-          rebPlayer.reb += 1;
+          const recovered=rand()<.60;
+          if(recovered)rebPlayer.reb += 1;
           pushEvent(state, {
             quarter: state.quarter,
             clock: clockStr,
             teamId: defTeamId,
             type: 'block',
-            text: `🖐️ ${blocker.name}의 괴물 블록샷! ${shooter.name}의 ${coords.shotType} 완벽 저지 (${rebPlayer.name} 리바운드)`,
+            text: `🖐️ ${blocker.name}의 괴물 블록샷! ${shooter.name}의 ${coords.shotType} 완벽 저지 (${recovered?rebPlayer.name+' 리바운드':'팀 리바운드'})`,
             highlight: true,
           });
         } else {
@@ -766,6 +763,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
               highlight: isClutch,
             });
           } else {
+            state.secondChance=isOffReb&&state.clockSec>0;
             pushEvent(state, {
               quarter: state.quarter,
               clock: clockStr,
@@ -784,15 +782,15 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
     state.userCoaching.momentumBoost = Math.max(0, state.userCoaching.momentumBoost - 1);
   }
 
-  // Flip possession
-  state.possessionTeamId = defTeamId;
+  // 공격 리바운드 이후에는 14초 이내로 다시 공격한다.
+  if(!state.secondChance)state.possessionTeamId=defTeamId;
 
   // Auto lineup management: always for AI, and for user when Coach Auto-Rotation is ON
   if (state.homeTeamId !== state.userTeamId || state.userCoaching.autoRotate) {
-    autoManageAiLineup(state.homePlayers, state.quarter, state.clockSec,Math.abs(state.homeScore-state.awayScore));
+    autoManageAiLineup(state.homePlayers, state.quarter, state.clockSec,Math.abs(state.homeScore-state.awayScore),elapsed);
   }
   if (state.awayTeamId !== state.userTeamId || state.userCoaching.autoRotate) {
-    autoManageAiLineup(state.awayPlayers, state.quarter, state.clockSec,Math.abs(state.homeScore-state.awayScore));
+    autoManageAiLineup(state.awayPlayers, state.quarter, state.clockSec,Math.abs(state.homeScore-state.awayScore),elapsed);
   }
 
   // 7. End-of-Quarter / Overtime / Game Finished Transitions
@@ -831,6 +829,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
       state.homeQuarters.push(0);
       state.awayQuarters.push(0);
       for (const p of [...state.homePlayers, ...state.awayPlayers]) {
+        if((p.minuteLimit??0)>=42)p.minuteLimit!+=state.mode==='summer'?2:5;
         p.stamina = Math.min(100, Number((p.stamina + 9).toFixed(1)));
       }
       state.status = 'quarter_break';
@@ -1043,8 +1042,15 @@ export function simLiveToEnd(prevState: LiveMatchState, rng?: () => number): Liv
 function livePlayersToBox(players: LivePlayerState[]): PlayerBoxLine[] {
   // Preserve the team total when displaying whole minutes, including multiple overtimes.
   const seconds = players.reduce((sum, p) => sum + p.secondsPlayed, 0);
-  const extra = Math.round(seconds / 60) - players.reduce((sum, p) => sum + Math.floor(p.secondsPlayed / 60), 0);
-  const roundUp = new Set([...players].sort((a,b) => b.secondsPlayed % 60 - a.secondsPlayed % 60).slice(0, extra));
+  const whole=players.map(p=>p.secondsPlayed?Math.max(1,Math.floor(p.secondsPlayed/60)):0);
+  let extra=Math.round(seconds/60)-whole.reduce((a,b)=>a+b,0);
+  const order=players.map((p,i)=>({i,residual:p.secondsPlayed-whole[i]*60})).sort((a,b)=>b.residual-a.residual);
+  if(extra>=0){
+    for(const {i} of order)if(extra>0&&players[i].secondsPlayed&&whole[i]<(players[i].minuteLimit??Infinity)){whole[i]++;extra--}
+  }else{
+    for(const {i} of order.reverse())if(extra<0&&whole[i]>1){whole[i]--;extra++}
+  }
+  const minutes=new Map(players.map((p,i)=>[p,whole[i]]));
   return players
     .filter((p) => p.secondsPlayed > 0 || p.fga > 0 || p.fta > 0 || p.pts > 0)
     .sort((a, b) => b.pts - a.pts || b.secondsPlayed - a.secondsPlayed)
@@ -1053,7 +1059,10 @@ function livePlayersToBox(players: LivePlayerState[]): PlayerBoxLine[] {
       name: p.name,
       pos: p.pos,
       tov: p.tov,
-      min: Math.floor(p.secondsPlayed / 60) + Number(roundUp.has(p)),
+      fouls:p.fouls,
+      started:p.started,
+      seconds:p.secondsPlayed,
+      min: minutes.get(p)!,
       pts: p.pts,
       reb: p.reb,
       ast: p.ast,
@@ -1071,6 +1080,7 @@ function livePlayersToBox(players: LivePlayerState[]): PlayerBoxLine[] {
 export function liveMatchToGameResult(state: LiveMatchState): GameResult {
   return {
     gameId: state.gameId,
+    possessions:state.possessions,
     date: state.date,
     isPreseason: state.isPreseason,
     isPlayoff: state.isPlayoff,

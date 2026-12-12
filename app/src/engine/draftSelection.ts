@@ -8,6 +8,7 @@ import type {
   OffseasonState,
   DraftArchive,
 } from '../types/game';
+import { draftOutcomes } from './seasonReport';
 import { normal, randomFor } from './draftClass';
 import { CLUB_CAP, WORKOUT_CAP, positionGroup, publicRank } from './draftIntel';
 import { gmStyle } from './gmRelations';
@@ -170,6 +171,7 @@ export function orderByPublicRank(prospects: DraftProspect[], reports: Record<st
 export function archiveClass(off: OffseasonState): DraftArchive {
   return {
     year: off.draftYear,
+    undrafted:off.availableProspects.map(p=>p.id),
     rows: off.selections.map((s) => ({
       pick: s.pickNumber,
       teamId: s.teamId,
@@ -199,14 +201,8 @@ export function reviewClasses(
   s.archive = (s.archive ?? []).map((a) => {
     const years = year - a.year;
     if (![1, 3, 5, 10].includes(years) || a.reviews?.some((v) => v.year === years)) return a;
-    const results = a.rows.map((r) => {
-      const p = roster.find((v) => v.rookieMeta?.draftYear === a.year && v.rookieMeta.draftPick === r.pick);
-      const stats = (p && career[p.id]) ?? career[r.teamId.toLowerCase() + '-rookie-' + a.year + '-' + r.pick];
-      const gp = stats?.gp ?? 0;
-      const ppg = gp && stats ? stats.pts / gp : 0;
-      const missed = p?.injuryHistory?.reduce((n, v) => n + v.gamesMissed, 0) ?? 0;
-      return { r, gp, ppg, missed, active: !!p };
-    });
+    const {bands,evaluated}=draftOutcomes(a,roster,career);
+    const results=a.rows.map((r,i)=>({...evaluated[i],r}));
     const mine = results
       .filter((v) => v.r.teamId === userId)
       .map(
@@ -226,7 +222,7 @@ export function reviewClasses(
       results.filter((r) => r.gp > 0).length +
       '명' +
       (mine.length ? '　우리 팀 지명자　' + mine.join(' / ') : '');
-    return { ...a, reviews: [{ year: years, summary }, ...(a.reviews ?? [])] };
+    return { ...a, reviews: [{ year: years, summary,bands }, ...(a.reviews ?? [])] };
   });
   return s;
 }

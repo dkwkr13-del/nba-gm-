@@ -32,7 +32,8 @@ function round1(n: number): number {
 function buildCandidates(
   teams: Team[],
   playerStats: Record<string, PlayerSeasonStats>,
-  seasonStartYear: number
+  seasonStartYear: number,
+  mode:'major'|'rotation'|'leaders'='major'
 ): { candidates: CandidateRow[]; minGp: number } {
   const teamMap = new Map(teams.map((t) => [t.id, t]));
   const playerMap = new Map<string, { player: Player; team: Team }>();
@@ -53,15 +54,16 @@ function buildCandidates(
     }
   }
 
-  const allStats = Object.values(playerStats).filter((s) => s.gp > 0);
+  const allStats = Object.values(playerStats).filter((s) => s.gp > 0&&!s.playerId.startsWith('hardship-'));
   if (allStats.length === 0) return { candidates: [], minGp: 1 };
 
   const maxGp = Math.max(...allStats.map((s) => s.gp));
   // Modern NBA 65-game rule scaled proportionally for mid-season races
-  const minGp = maxGp >= 60 ? Math.min(65, Math.floor(maxGp * 0.72)) : Math.max(1, Math.floor(maxGp * 0.6));
+  const complete=teams.some(t=>(t.wins??0)+(t.losses??0)>=82)||maxGp>=82;
+  const minGp=complete?(mode==='major'?65:mode==='leaders'?58:30):Math.max(1,Math.floor(maxGp*.6));
 
   const candidates: CandidateRow[] = allStats
-    .filter((s) => s.gp >= minGp)
+    .filter((s) => s.gp >= minGp&&(!complete||mode!=='major'||s.twentyMinutes===undefined||s.twentyMinutes+Math.min(2,s.fifteenMinutes??0)>=65))
     .map((stat) => {
       const found = playerMap.get(stat.playerId);
       const team = found?.team ?? teamMap.get(stat.teamId) ?? null;
@@ -70,9 +72,9 @@ function buildCandidates(
       const teamGp = team ? Math.max(1, (team.wins ?? 0) + (team.losses ?? 0)) : 1;
       const winPct = team ? (team.wins ?? 0) / teamGp : 0.5;
       const draftStr = player?.draft ?? '';
-      const isRookie =
-        draftStr.includes(String(seasonStartYear)) ||
-        (player !== null && player.age <= 20 && draftStr.includes(String(seasonStartYear - 1)));
+      const isRookie=player?.rookieMeta
+        ?(player.rookieMeta.entryYear??player.rookieMeta.draftYear)===seasonStartYear
+        :draftStr.includes(String(seasonStartYear));
 
       return {
         stat,
@@ -86,7 +88,7 @@ function buildCandidates(
         mpg: stat.min / gp,
         fgPct: stat.fga > 0 ? (stat.fgm / stat.fga) * 100 : 45,
         winPct,
-        isStarter: starterSet.has(stat.playerId),
+        isStarter: stat.starts===undefined?starterSet.has(stat.playerId):stat.starts*2>=gp,
         isRookie,
       };
     });
@@ -145,7 +147,8 @@ export function computeSeasonAwards(
 ): SeasonAwards {
   const { candidates } = buildCandidates(teams, playerStats, seasonStartYear);
 
-  if (candidates.length === 0) {
+  const rotation=buildCandidates(teams,playerStats,seasonStartYear,'rotation').candidates;
+  if (!rotation.length&&!candidates.length) {
     return {
       season,
       mvp: null,
@@ -166,14 +169,12 @@ export function computeSeasonAwards(
     .map((c) => ({ c, s: dpoyScore(c) }))
     .sort((a, b) => b.s - a.s);
 
-  const rookiePool = candidates.filter((c) => c.isRookie);
-  const youngFallback = candidates.filter((c) => (c.player?.age ?? 25) <= 21);
-  const royPool = rookiePool.length > 0 ? rookiePool : youngFallback;
+  const royPool=rotation.filter(c=>c.isRookie);
   const royRanked = [...royPool]
     .map((c) => ({ c, s: royScore(c) }))
     .sort((a, b) => b.s - a.s);
 
-  const benchPool = candidates.filter((c) => !c.isStarter && c.mpg >= 12);
+  const benchPool = rotation.filter((c) => !c.isStarter && c.mpg >= 12);
   const sixthRanked = [...benchPool]
     .map((c) => ({ c, s: sixthManScore(c) }))
     .sort((a, b) => b.s - a.s);
@@ -222,7 +223,7 @@ export function computeLeagueStatLeaders(
   playerStats: Record<string, PlayerSeasonStats>,
   seasonStartYear = 2026
 ): LeagueStatLeaders {
-  const { candidates } = buildCandidates(teams, playerStats, seasonStartYear);
+  const { candidates } = buildCandidates(teams, playerStats, seasonStartYear,'leaders');
   const topBy = (fn: (c: CandidateRow) => number) =>
     [...candidates]
       .sort((a, b) => fn(b) - fn(a))
@@ -333,7 +334,8 @@ export function mergeSeasonIntoCareerStats(
   awards: SeasonAwards | null,
   championId: string | null,
   finalsMvp: { name: string; teamId: string } | null,
-  allStar?: import('../types/game').AllStarWeekendState | null
+  allStar?: import('../types/game').AllStarWeekendState | null,
+  departed:import('../types/game').FreeAgent[]=[]
 ): Record<string, PlayerCareerStats> {
   const next: Record<string, PlayerCareerStats> = structuredClone(prevCareer);
 
@@ -343,7 +345,7 @@ export function mergeSeasonIntoCareerStats(
 
   // Merge stats
   for (const s of Object.values(playerStats)) {
-    if (s.gp <= 0) continue;
+    if (s.gp <= 0||s.playerId.startsWith('hardship-')) continue;
     const existing = next[s.playerId];
     if (!existing) {
       next[s.playerId] = {
@@ -353,6 +355,8 @@ export function mergeSeasonIntoCareerStats(
         lastTeamId: s.teamId,
         seasons: 1,
         gp: s.gp,
+        minutes:s.min,
+        rotationSeasons:Number(s.gp>=30&&s.min/s.gp>=15),
         pts: s.pts,
         reb: s.reb,
         ast: s.ast,
@@ -380,6 +384,8 @@ export function mergeSeasonIntoCareerStats(
     } else {
       existing.lastTeamId = s.teamId;
       existing.seasons += 1;
+      if(existing.minutes!==undefined||!existing.gp)existing.minutes=(existing.minutes??0)+s.min;
+      if(s.gp>=30&&s.min/s.gp>=15)existing.rotationSeasons=(existing.rotationSeasons??0)+1;
       existing.gp += s.gp;
       existing.pts += s.pts;
       existing.reb += s.reb;
@@ -391,6 +397,23 @@ export function mergeSeasonIntoCareerStats(
       existing.tpm += s.tpm;
       existing.tpa += s.tpa;
     }
+  }
+
+  // 미출전 시즌의 부상과 해외 지명권으로 늦게 합류한 선수도 같은 드래프트 이력에 연결한다.
+  for(const team of teams)for(const p of team.players){
+    if(!next[p.id]&&p.rookieMeta)next[p.id]={playerId:p.id,name:p.name,pos:p.pos,lastTeamId:team.id,seasons:0,gp:0,minutes:0,pts:0,reb:0,ast:0,stl:0,blk:0,fgm:0,fga:0,tpm:0,tpa:0,mvps:0,finalsMvps:0,dpoys:0,roys:0,sixthManAwards:0,allNbaFirst:0,allNbaSecond:0,allNbaThird:0,championships:0,hofScore:0};
+    const r=next[p.id];
+    if(!r)continue;
+    if(p.rookieMeta){r.prospectId=p.rookieMeta.prospectId;r.draftYear=p.rookieMeta.draftYear}
+    if(p.availability)r.absences=(r.absences??0)+p.availability.missed;
+  }
+
+  for(const f of departed){
+    const id=f.careerId??f.rookieMeta?.careerId;
+    const r=id&&next[id];
+    if(!r||!playerStats[r.playerId])continue;
+    if(f.rookieMeta){r.prospectId=f.rookieMeta.prospectId;r.draftYear=f.rookieMeta.draftYear}
+    if(f.availability)r.absences=(r.absences??0)+f.availability.missed;
   }
 
   // Ensure champion players receive rings even if injured/low GP

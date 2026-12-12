@@ -1,3 +1,4 @@
+import {qualifiesForNtc} from '../engine/contractRecord';
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -69,7 +70,7 @@ function pickDefaultException(
       ? ['full_bird', 'early_bird', 'non_bird', 'cap_space', 'non_tax_mle', 'tax_mle', 'room_mle', 'bae', 'vet_min']
       : ['cap_space', 'non_tax_mle', 'room_mle', 'tax_mle', 'bae', 'vet_min', 'two_way'];
 
-  const ask = fa.askingSalary || computeFaMarketSalary(fa.ovr, fa.age, cba);
+  const ask = fa.shortMarket?.ask ?? (fa.askingSalary || computeFaMarketSalary(fa.ovr, fa.age, cba));
   for (const exc of ordered) {
     const c = getExceptionCeilingForFa(exc, fa, sheet, cba);
     if (c.allowed && c.maxSalary >= Math.min(ask, cba.vetMinCapHit)) {
@@ -110,7 +111,7 @@ export function FreeAgentsTab() {
   const [offerYears, setOfferYears] = useState<number>(2);
   const [offerSalary, setOfferSalary] = useState<number>(cba.vetMinCapHit);
   const [offerOption, setOfferOption] = useState<ContractOptionType>('none');
-  const [offerNtc, setOfferNtc] = useState<boolean>(false);
+  const [ntcSelected, setOfferNtc] = useState<boolean>(false);
 
   // Sign-and-Trade Builder controls
   const [sntYears, setSntYears] = useState<number>(3);
@@ -197,6 +198,10 @@ export function FreeAgentsTab() {
     return filteredFAs[0] ?? freeAgents[0] ?? null;
   }, [selectedFaId, freeAgents, filteredFAs]);
 
+  const signingSheet = useMemo(() => userTeam && selectedFa?.prevTeamId === userTeam.id
+    ? computeTeamCapSheet(userTeam,freeAgents.filter(f=>f.id!==selectedFa.id),cba,userUsage) : capSheet,
+    [userTeam,selectedFa,freeAgents,cba,userUsage,capSheet]);
+
   const handleSelectFa = (fa: FreeAgent) => {
     setSelectedFaId(fa.id);
     setBuilderMode('direct');
@@ -205,25 +210,26 @@ export function FreeAgentsTab() {
     setOfferOption('none');
     setOfferNtc(false);
     if (userTeam && capSheet) {
-      const defExc = pickDefaultException(fa, userTeam.id, capSheet, cba);
-      const ceil = getExceptionCeilingForFa(defExc, fa, capSheet, cba);
-      const ask = fa.askingSalary || computeFaMarketSalary(fa.ovr, fa.age, cba);
+      const available=fa.prevTeamId===userTeam.id?computeTeamCapSheet(userTeam,freeAgents.filter(f=>f.id!==fa.id),cba,userUsage):capSheet;
+      const defExc = pickDefaultException(fa, userTeam.id, available, cba);
+      const ceil = getExceptionCeilingForFa(defExc, fa, available, cba);
+      const ask = fa.shortMarket?.ask ?? (fa.askingSalary || computeFaMarketSalary(fa.ovr, fa.age, cba));
       const clampSal =
         defExc === 'two_way'
           ? cba.twoWaySalary
           : Math.max(cba.vetMinCapHit, Math.min(ceil.maxSalary || cba.vetMinCapHit, ask));
       setSelectedException(defExc);
-      setOfferYears(Math.min(ceil.maxYears, fa.isRfa ? Math.max(2, Math.min(4, ceil.maxYears)) : Math.min(3, ceil.maxYears)));
+      setOfferYears(fa.shortMarket?.years??Math.min(ceil.maxYears, fa.isRfa ? Math.max(2, Math.min(4, ceil.maxYears)) : Math.min(3, ceil.maxYears)));
       setOfferSalary(clampSal);
       setSntYears(3);
-      setSntSalary(Math.max(cba.vetMinCapHit, Math.min(getPlayerMaxSalary(fa.age, cba), ask)));
+      setSntSalary(Math.max(cba.vetMinCapHit, Math.min(getPlayerMaxSalary(fa.age, cba,fa.serviceYears), ask)));
     }
   };
 
   const handleSelectException = (exc: FaExceptionType) => {
     setSelectedException(exc);
-    if (!selectedFa || !capSheet) return;
-    const ceil = getExceptionCeilingForFa(exc, selectedFa, capSheet, cba);
+    if (!selectedFa || !signingSheet) return;
+    const ceil = getExceptionCeilingForFa(exc, selectedFa, signingSheet!, cba);
     if (exc === 'two_way') {
       setOfferYears(2);
       setOfferSalary(cba.twoWaySalary);
@@ -242,11 +248,12 @@ export function FreeAgentsTab() {
 
   // Derived clamped values during render (zero useEffect setState)
   const excCeiling = useMemo(() => {
-    if (!selectedFa || !capSheet) return null;
-    return getExceptionCeilingForFa(selectedException, selectedFa, capSheet, cba);
-  }, [selectedFa, capSheet, selectedException, cba]);
+    if (!selectedFa || !signingSheet) return null;
+    return getExceptionCeilingForFa(selectedException, selectedFa, signingSheet!, cba);
+  }, [selectedFa, signingSheet, selectedException, cba]);
 
   const effectiveYears = excCeiling ? Math.max(1, Math.min(excCeiling.maxYears, offerYears)) : offerYears;
+  const offerNtc=ntcSelected && selectedException==='full_bird' && effectiveYears===5;
   const effectiveMinSal = selectedException === 'two_way' ? cba.twoWaySalary : cba.vetMinCapHit;
   const effectiveMaxSal =
     selectedException === 'two_way'
@@ -716,7 +723,7 @@ export function FreeAgentsTab() {
                       const prio =
                         fa.priorities ??
                         buildFaPriorityProfile(fa.id, fa.ovr, fa.age, Boolean(fa.prevTeamId));
-                      const ask = fa.askingSalary || computeFaMarketSalary(fa.ovr, fa.age, cba);
+                      const ask = fa.shortMarket?.ask ?? (fa.askingSalary || computeFaMarketSalary(fa.ovr, fa.age, cba));
 
                       return (
                         <tr
@@ -728,6 +735,7 @@ export function FreeAgentsTab() {
                           <td>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
                               <strong>{fa.name}</strong>
+                              {fa.shortMarket && <span className="badge badge-amber">단기 {fa.shortMarket.years}년</span>}
                               {fa.isRfa ? (
                                 <span className="badge badge-red" style={{ fontSize: 9.5 }}>
                                   RFA
@@ -806,7 +814,8 @@ export function FreeAgentsTab() {
                       </span>
                     </div>
                     <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 3 }}>
-                      {selectedFa.pos} · {selectedFa.age}세 ·{' '}
+                      {selectedFa.shortMarket&&<div style={{color:'#81dbff',marginBottom:5}}>단기 재도전 · 옵션 없이 {selectedFa.shortMarket.years}년 · 첫해 {formatMillions(selectedFa.shortMarket.ask)} 이상 검토</div>}
+                      {selectedFa.pos} · {selectedFa.age}세 · {selectedFa.serviceRecord && 'NBA '+selectedFa.serviceRecord.total+'년 / 전 소속 '+selectedFa.serviceRecord.team+'년 · '}
                       {selectedFa.prevTeamId ? `전 소속 ${selectedFa.prevTeamId}` : '자유계약'} · 성향:{' '}
                       <strong style={{ color: '#fde68a' }}>
                         {(
@@ -887,7 +896,7 @@ export function FreeAgentsTab() {
                           ) {
                             return null;
                           }
-                          const ceil = getExceptionCeilingForFa(exc, selectedFa, capSheet, cba);
+                          const ceil = getExceptionCeilingForFa(exc, selectedFa, signingSheet!, cba);
                           const isHc = ceil.hardCapTrigger !== null;
                           return (
                             <button
@@ -972,14 +981,14 @@ export function FreeAgentsTab() {
                             </button>
                           ))}
                         </div>
-                        {selectedFa.prevTeamId === userTeam.id && selectedFa.age >= 26 && (
+                        {qualifiesForNtc(selectedFa,userTeam.id) && selectedException === 'full_bird' && effectiveYears === 5 && (
                           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, cursor: 'pointer' }}>
                             <input
                               type="checkbox"
                               checked={offerNtc}
                               onChange={(e) => setOfferNtc(e.target.checked)}
                             />
-                            트레이드 거부권 (NTC)
+                            트레이드 거부권 (NBA 8년 · 현 구단 4년 이상)
                           </label>
                         )}
                       </div>
@@ -1151,7 +1160,7 @@ export function FreeAgentsTab() {
                         aria-label="S&T 첫해 연봉"
                         type="range"
                         min={cba.vetMinCapHit}
-                        max={getPlayerMaxSalary(selectedFa.age, cba)}
+                        max={getPlayerMaxSalary(selectedFa.age, cba,selectedFa.serviceYears)}
                         step={250_000}
                         value={sntSalary}
                         onChange={(e) => setSntSalary(Number(e.target.value))}
@@ -1288,7 +1297,8 @@ export function FreeAgentsTab() {
             <div>
               <h3 className="panel-title">
                 <Unlock size={16} color="#fdb927" />
-                자팀 만료 FA 캡 홀드 · 버드권 포기(Renounce) · RFA QO 관리
+                자팀 만료 FA 캡 홀드 · 버드권 포기 · RFA QO 관리
+                <small style={{display:'block',fontSize:12,color:'#adc2dd',marginTop:6}}>QO를 유지하면 7월 30일 선수가 1년 보장 계약을 수락할 수 있습니다. 계약 후 다음 해에는 UFA가 됩니다.</small>
               </h3>
               <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
                 현재 적용 중인 자팀 캡 홀드 총액:{' '}
@@ -1374,7 +1384,7 @@ export function FreeAgentsTab() {
                                   className="btn btn-sm"
                                   onClick={() => toggleOwnRfaQo(fa.id)}
                                 >
-                                  {fa.qoExtended ? 'QO 철회 (UFA 전환)' : 'QO 재부여 (RFA)'}
+                                  {fa.qoExtended ? 'QO 철회 (UFA 전환)' : 'QO 제시 (RFA)'} · {formatMillions(fa.qoSalary)}
                                 </button>
                               )}
                               <button

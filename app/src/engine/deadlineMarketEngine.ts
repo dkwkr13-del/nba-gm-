@@ -1,3 +1,4 @@
+import {changeClub} from './contractRecord';
 import {bookRelease,leagueYear,cancelRelease,payroll} from './financeBook';
 import { detailFor } from './playerGrowth';
 import type {
@@ -193,7 +194,7 @@ export function canSignBuyoutPlayer(
     };
   }
 
-  const isOverFirstApron = team.payroll >= cba.firstApron;
+  const isOverFirstApron = team.payroll + proratedSalary >= cba.firstApron;
   const isOverSecondApron = team.payroll >= cba.secondApron;
   if (isOverFirstApron && candidate.previousSalary > cba.nonTaxMle) {
     const tierText = isOverSecondApron ? '2nd Apron 초과' : '1st Apron 초과';
@@ -432,7 +433,7 @@ export function negotiateUserPlayerBuyout(params: {
     ...team, players: nextPlayers,teamOvr: computeTeamOvr(nextPlayers),
     starterIds: team.starterIds?.filter((id) => id !== playerId),
   };
-  const deadCapAdded=bookRelease(nextTeam,player,leagueYear(currentDate),'바이아웃',false,forgivenAmount);
+  const deadCapAdded=bookRelease(nextTeam,player,leagueYear(currentDate),'바이아웃',false,forgivenAmount,currentDate);
   nextTeam.payroll=payroll(nextTeam);
 
   const entry = createWaiverEntry(team, player, currentDate, 'buyout_waived', forgivenAmount);
@@ -522,6 +523,7 @@ export function signBuyoutMarketPlayer(params: {
 
   const signedPlayer: Player = {
     ...cand.player,
+    serviceRecord:cand.player.serviceRecord?{...cand.player.serviceRecord,bird:0,team:0}:undefined,
     contractEndYear:seasonStartYear+1,salarySchedule:undefined,rookieOptions:[],awardEscalator:undefined,
     salary: check.proratedSalary,
     contract: `1yr ${formatMillions(check.proratedSalary)} (Buyout Min)`,
@@ -646,6 +648,7 @@ export function advanceDeadlineMarket(params: {
         gLeagueAssigned: false,
         gLeagueAdaptationGames: 0,
       };
+      changeClub(claimedPlayer,seasonStartYear);
       winner.players = [...winner.players, claimedPlayer];
       winner.payroll += entry.originalSalary;
       winner.teamOvr = computeTeamOvr(winner.players);
@@ -723,6 +726,7 @@ export function advanceDeadlineMarket(params: {
         const faEntry: FreeAgent = {
           id: `fa-cleared-${currentDate}-${entry.player.id}`,
           name: entry.player.name,
+          careerId:entry.player.id,serviceRecord:entry.player.serviceRecord,serviceYears:entry.player.serviceRecord?.total,
           pos: entry.player.pos,
           age: entry.player.age,
           expectedDeal: 'Vet Min',
@@ -733,6 +737,7 @@ export function advanceDeadlineMarket(params: {
           ratings: entry.player.ratings,
           developmentProfile: detailFor(entry.player),
           rookieMeta: entry.player.rookieMeta,
+          injury:entry.player.injury,availability:entry.player.availability,recovery:entry.player.recovery,rebound:entry.player.rebound,
           injuryHistory:entry.player.injuryHistory, contractHistory:entry.player.contractHistory,
         };
         nextFreeAgents = [faEntry, ...nextFreeAgents];
@@ -746,25 +751,28 @@ export function advanceDeadlineMarket(params: {
   if (currentDate >= regularStart && currentDate <= `${seasonStartYear + 1}-03-10` && activeWaiversCount < 2) {
     const elapsed = Math.max(1, daysBetween(prevDate, currentDate));
     const triggerRoll = hashStr(`ai-waive-${currentDate}-${nextWire.length}`) % 100;
-    const chance = stage === 'buyout_season' ? 65 : stage === 'panic_window' || stage === 'deadline_day' ? 45 : Math.min(35, elapsed * 5);
+    const chance = stage === 'buyout_season' ? 12 : stage === 'panic_window' || stage === 'deadline_day' ? 18 : Math.min(30, elapsed * 3);
 
     if (triggerRoll < chance) {
       const candidateTeam = nextTeams
         .filter((t) => {
           if (t.id === userTeamId) return false;
           const std = t.players.filter((p) => !p.isTwoWay);
-          return std.length >= 14;
+          return std.length >= 15;
         })
         .sort((a, b) => (hashStr(`${currentDate}-${a.id}`) % 97) - (hashStr(`${currentDate}-${b.id}`) % 97))[0];
 
       if (candidateTeam) {
         const dropTarget = candidateTeam.players
-          .filter((p) => !p.isTwoWay && p.ovr >= 71 && p.ovr <= 77 && (p.isExpiring || p.salary <= 5_000_000))
+          .filter((p) => !p.isTwoWay && !p.injury && !/\bRS\b|NTC/.test(p.contract) && p.ovr >= 71 && p.ovr <= 77 &&
+              p.isExpiring && p.salary<=cba.vetMinCapHit*2 &&
+              !p.contractHistory?.some(v=>v.type==='conversion'&&leagueYear(v.date)===seasonStartYear))
           .sort((a, b) => a.ovr - b.ovr)[0];
 
         if (dropTarget && !nextWire.some((w) => w.player.name === dropTarget.name)) {
           candidateTeam.players = candidateTeam.players.filter((p) => p.id !== dropTarget.id);
-          bookRelease(candidateTeam,dropTarget,leagueYear(currentDate),'웨이브');
+          candidateTeam.starterIds=candidateTeam.starterIds?.filter(id=>id!==dropTarget.id);
+          bookRelease(candidateTeam,dropTarget,leagueYear(currentDate),'웨이브',false,0,currentDate);
           candidateTeam.payroll=payroll(candidateTeam);
           candidateTeam.teamOvr = computeTeamOvr(candidateTeam.players);
 
@@ -823,16 +831,16 @@ export function advanceDeadlineMarket(params: {
 
     for (const t of sellerTeams) {
       const stdCount = t.players.filter((p) => !p.isTwoWay).length;
-      if (stdCount <= 11) continue;
+      if (stdCount <= 14) continue;
 
       const vets = t.players
         .filter(
           (p) =>
             !p.isTwoWay &&
-            p.age >= 28 &&
+            !p.injury && p.age >= 28 &&
             p.ovr >= 74 &&
             p.ovr <= 83 &&
-            (p.isExpiring || p.age >= 31) &&
+            p.isExpiring &&
             !p.contract.toUpperCase().includes('NTC')
         )
         .sort((a, b) => b.ovr - a.ovr);
@@ -858,31 +866,17 @@ export function advanceDeadlineMarket(params: {
     const waveList = [...pickedAboveMle, ...pickedBelowMle];
     const buyoutNames: string[] = [];
 
-    waveList.forEach(({ team, player }, idx) => {
+    waveList.forEach(({ team, player }) => {
+      team.starterIds=team.starterIds?.filter(id=>id!==player.id);
       team.players = team.players.filter((p) => p.id !== player.id);
       const forgiven = Math.round(player.salary * 0.18);
-      bookRelease(team,player,leagueYear(currentDate),'바이아웃',false,forgiven);
+      bookRelease(team,player,leagueYear(currentDate),'바이아웃',false,forgiven,currentDate);
       team.payroll = team.players.filter((p) => !p.isTwoWay).reduce((s, p) => s + p.salary, 0) + team.deadCap;
       team.teamOvr = computeTeamOvr(team.players);
 
       buyoutNames.push(`${player.name}(${team.abbr}·OVR ${player.ovr}·${formatMillions(player.salary)})`);
 
-      // First 3 immediately cleared onto Buyout Market so the user sees immediate live targets,
-      // and the remaining 1-2 sit on the 48-hour Waiver Wire so both boards shine!
-      if (idx < 3) {
-        const syntheticEntry = createWaiverEntry(team, player, addDaysIso(currentDate, -2), 'buyout_waived', forgiven);
-        const clearedEntry: WaiverWireEntry = {
-          ...syntheticEntry,
-          status: 'cleared',
-          resolvedDate: currentDate,
-        };
-        nextWire.unshift(clearedEntry);
-        const cand = buildBuyoutCandidateFromWaiver(clearedEntry, nextTeams, cba, currentDate, seasonStartYear);
-        nextBuyouts.unshift(cand);
-      } else {
-        const liveEntry = createWaiverEntry(team, player, currentDate, 'buyout_waived', forgiven);
-        nextWire.unshift(liveEntry);
-      }
+      nextWire.unshift(createWaiverEntry(team,player,currentDate,'buyout_waived',forgiven));
     });
 
     if (waveList.length > 0) {
@@ -893,7 +887,7 @@ export function advanceDeadlineMarket(params: {
         id: `log-buyout-wave-${currentDate}`,
         date: currentDate,
         type: 'system',
-        message: `[바이아웃 마켓 개장] ${waveList.length}명의 베테랑이 바이아웃 시장·웨이버에 합류했습니다! (3월 1일 이전 웨이브 시 PO 출전 가능)`,
+        message: `[바이아웃 마켓 개장] ${waveList.length}명의 베테랑이 바이아웃 시장·웨이버 절차를 시작했습니다. 48시간 뒤 미지명 선수가 시장에 합류합니다.`,
       });
 
       newInbox.unshift({
@@ -918,7 +912,7 @@ export function advanceDeadlineMarket(params: {
   // 5) AI contender buyout signings (after candidate sits 4+ days on buyout market)
   for (let i = 0; i < nextBuyouts.length; i++) {
     const cand = nextBuyouts[i];
-    if (cand.status !== 'available') continue;
+    if (cand.status !== 'available'||currentDate>seasonStartYear+1+'-04-11') continue;
     const daysOnMarket = daysBetween(cand.buyoutDate, currentDate);
     if (daysOnMarket < 4) continue;
 
@@ -938,6 +932,7 @@ export function advanceDeadlineMarket(params: {
       const prorated = computeProratedVetMin(currentDate, seasonStartYear, cba);
       const signedPlayer: Player = {
         ...cand.player,
+        serviceRecord:cand.player.serviceRecord?{...cand.player.serviceRecord,bird:0,team:0}:undefined,
         contractEndYear:seasonStartYear+1,salarySchedule:undefined,rookieOptions:[],awardEscalator:undefined,
         salary: prorated,
         contract: `1yr ${formatMillions(prorated)} (Buyout Min)`,

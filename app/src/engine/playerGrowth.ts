@@ -10,6 +10,7 @@ export type Skill = typeof keys[number];
 type Skills = Record<Skill, number>;
 type Athlete = Player | FreeAgent;
 export interface DevelopmentProfile {
+  priorRupture?:boolean;
   origin: string;
   skills: Skills;
   baseline: Skills;
@@ -116,7 +117,7 @@ function record(d: DevelopmentProfile, skills: Skills, date: string, event: stri
   return { ...d, skills, history: [{ date, event, from, to, changes }, ...d.history].slice(0, 24) };
 }
 
-export function trainDetails(p: Player, focus: TrainingFocus, date: string, title: string, ceiling = 99) {
+export function trainDetails(p: Player, focus: TrainingFocus, date: string, title: string, ceiling = p.rookieMeta?.trueCeiling ?? 99) {
   const d = detailFor(p);
   const list = targets[focus];
   const next = makeSkills(k => d.skills[k] + (list.includes(k) ? (list.indexOf(k) < 2 ? 2 : 1) : 0));
@@ -130,7 +131,7 @@ function driftAt(age: number) {
   return age <= 28 ? 0 : age === 29 ? -.5 : age <= 31 ? -1.3 : age === 32 ? -2
     : age === 33 ? -3 : age === 34 ? -3.3 : age === 35 ? -4 : -5.5;
 }
-export function seasonGrowth(p: Athlete, year: number, stats?: PlayerSeasonStats, coach = 0) {
+export function seasonGrowth(p: Athlete, year: number, stats?: PlayerSeasonStats, coach = 0, recovery = 0) {
   const d = detailFor(p);
   const { work, patience, seed, peak } = d.hidden;
   const chance = (key: string) => roll(seed + '/' + year + '/' + key);
@@ -138,21 +139,32 @@ export function seasonGrowth(p: Athlete, year: number, stats?: PlayerSeasonStats
   const a = p.age;
   const played = stats?.gp ?? 0;
   const mpg = played ? stats!.min / played : 0;
-  const injuries = 'salary' in p ? p.injuryHistory ?? [] : [];
-  const missed = injuries.filter(i => i.date >= (year - 1) + '-09-01')
-    .reduce((sum,i) => sum + i.gamesMissed, 0) + ('salary' in p ? p.injury?.baseGamesOut ?? p.injury?.gamesOut ?? 0 : 0);
-  const major = missed >= 30 || injuries.some(i => i.gamesMissed >= 30);
+  const injuries = p.injuryHistory ?? [];
+  const missed = p.availability?.year===year-1?p.availability.missed:injuries.filter(i => i.date >= (year - 1) + '-09-01')
+    .reduce((sum,i) => sum + i.gamesMissed, 0) + (p.injury?.baseGamesOut ?? p.injury?.gamesOut ?? 0);
+  // 문서 §67의 영구 쇠퇴 가중치는 전방십자인대·아킬레스건 파열에만 해당한다.
+  const major = !!d.priorRupture || p.injury?.major==='acl'||p.injury?.major==='achilles'||
+    injuries.some(i=>/아킬레스건 파열|전방십자인대 파열|ACL/.test(i.injury));
   let step: number;
   let drift = 0;
   if (a <= 26) {
     const gap = Math.max(0, (p.rookieMeta?.trueCeiling ?? peak) - p.ovr);
-    const fraction = Math.min(1, 1.8 / (27 - a));
-    step = gap * fraction + noise + (work - .5) + Math.min(.7, coach * .25);
-    if (missed > 41 && step > 0) step *= .5;
-    if (a <= 24 && stats && missed <= 8) {
-      const opportunity = mpg >= 30 ? .5 : mpg >= 24 ? .25 : mpg < 12 ? -.5 : 0;
-      step += Math.min(opportunity, Math.max(0, gap - step));
-    }
+    const inLeague='salary' in p;
+    const gLeague=(p.gLeagueStats?.gp??0)>0;
+    const sample=Math.min(1,played/48);
+    // 코트 경험, 훈련 참여, G리그와 장기 결장은 성장 속도에만 영향을 준다.
+    const minutes=mpg>=28?1:mpg>=16?.88:mpg>=8?.68:.49;
+    const gRate=gLeague?Math.min(1,(p.gLeagueStats?.gp??0)/30):0;
+    const gMinutes=gLeague?p.gLeagueStats?.mpg??26:0;
+    const practice=inLeague||gLeague?.45+gRate*(gMinutes>=30?.43:gMinutes>=20?.35:.1):.20;
+    const opportunity=Math.max(practice,minutes*sample);
+    const progress=Math.min(1,1.55/(27-a))*opportunity;
+    const focus=(work-.5)*1.15+Math.min(.45,coach*.18);
+    step=gap*progress+noise*.96+focus;
+    if(!inLeague&&!gLeague)step=step*.58-.55;
+    else if(!played&&!gLeague)step-=.55;
+    if(missed>=30&&step>0)step*=missed>41?.45:.74;
+    step=Math.min(step,gap);
   } else {
     const age = a - (work >= .85 && patience >= .6 ? 2 : work < .15 ? -2 : 0);
     const z = noise * .9 * (age <= 29 ? .8 : age <= 32 ? 1.1 : age <= 35 ? 1.5 : 2);
@@ -160,7 +172,8 @@ export function seasonGrowth(p: Athlete, year: number, stats?: PlayerSeasonStats
     drift = .6 * d.drift + z;
   }
   if (chance('slump') < .07) { step -= 2; if (a > 26) drift -= 2; }
-  const ovr = limit(p.ovr + step, Math.min(p.ovr, 55), Math.min(99, d.openingOvr + 8));
+  const peakLimit=Math.max(p.ovr,p.rookieMeta?.trueCeiling??peak);
+  const ovr = limit(p.ovr + step + recovery, Math.min(p.ovr, 55), Math.min(99, peakLimit, d.openingOvr + 8));
   const delta = ovr - p.ovr;
   const skills = makeSkills(k => {
     const physical = ['spd','acc','vert','sta','lat','dunk','sdunk','spdball'].includes(k);
@@ -174,7 +187,7 @@ export function seasonGrowth(p: Athlete, year: number, stats?: PlayerSeasonStats
     ratings[axis] = limit(ratings[axis] + list.reduce((s,k) => s + skills[k] - d.skills[k], 0) / list.length, 40);
   }
   const updated = record(d, skills, year + '-07-01', '시즌 결산', p.ovr, ovr);
-  return { ovr, ratings, developmentProfile: { ...updated, openingOvr: ovr, drift, baseline: { ...skills } } };
+  return { ovr, ratings, developmentProfile: { ...updated, priorRupture:major, openingOvr: ovr, drift, baseline: { ...skills } } };
 }
 
 

@@ -5,7 +5,16 @@ import { computeTeamStaffSynergy } from './frontOfficeEngine';
 import { shouldRestPlayerForGame } from './medicalEngine';
 import { computeChemistryMatchModifier } from './narrativeEngine';
 
-export const TWO_WAY_LIMIT = 50;
+import {INDIVIDUAL_LIMIT,groupLeft} from './twoWaySeason';
+export const TWO_WAY_LIMIT = INDIVIDUAL_LIMIT;
+// 출전 가능 인원이 모자랄 때만 쓰는 경기 대체 명단이다. 영구 로스터·샐러리·지명권을 건드리지 않는다.
+export function hardshipPlayer(club:string,date:string,slot:number):Player{
+ const y=Number(date.slice(0,4))-(Number(date.slice(5,7))<7?1:0);
+ const id='hardship-'+club+'-'+y+'-'+slot,ovr=59+Math.floor(roll(id)*6);
+ return {id, name:club+' 단기 대체 '+(slot+1),pos:['PG','SF','C','SG','PF'][slot%5],age:26,
+   salary:0,contract:'경기 한정 임시 대체',draft:'UDFA',isTwoWay:false,isExpiring:true,ovr,
+   ratings:{off:ovr,def:ovr,sht:ovr,ply:ovr,ath:ovr,iq:ovr},injury:null};
+}
 export function getAvailableRotation(
   team: Team,
   isB2B: boolean,
@@ -18,11 +27,19 @@ export function getAvailableRotation(
   const eligible = team.players.filter(
     (p) => !p.isTwoWay || ((!isPlayoff || cup) && (preseason || (p.twoWayGames ?? 0) < TWO_WAY_LIMIT))
   );
-  const nbaActive = eligible.filter((p) => !p.gLeagueAssigned);
-  const basePool = nbaActive.length >= 8 ? nbaActive : eligible;
-  const available = basePool.filter((p) => !shouldRestPlayerForGame(p, isB2B, isPlayoff).resting);
-  const healthyFallback = basePool.filter((p) => !p.injury || p.injury.gamesOut <= 0);
-  const pool = available.length >= 8 ? available : healthyFallback.length >= 8 ? healthyFallback : basePool;
+  let allowance=preseason?Infinity:groupLeft(team);
+  const pref=team.minutePlan??{};
+  if(team.minutePlan)eligible.sort((a,b)=>(pref[b.id]??0)-(pref[a.id]??0));
+  const pool = eligible.filter((p) => {
+    if (p.gLeagueAssigned || shouldRestPlayerForGame(p, isB2B, isPlayoff).resting) return false;
+    if (!p.isTwoWay) return true;
+    if (allowance <= 0) return false;
+    allowance -= 1;
+    return true;
+  });
+  // 숫자를 채우기 위해 부상·휴식·배정 중인 선수를 코트로 돌려보내지 않는다.
+  const shortage=Math.max(0,8-pool.length);
+  for(let i=0;i<shortage;i++)pool.push(hardshipPlayer(team.id,date,i));
   const starterSet = new Set(team.starterIds ?? []);
   const ordered = [...pool].sort((a, b) => {
     const aStart = starterSet.has(a.id) ? 0 : 1;
@@ -30,6 +47,12 @@ export function getAvailableRotation(
     if (aStart !== bStart) return aStart - bStart;
     return Number(a.isTwoWay) - Number(b.isTwoWay) || b.ovr - a.ovr;
   });
+  // 수동 지시가 있으면 선발 다섯 명을 그대로 두고 벤치 자리를 먼저 확보한다.
+  if(team.minutePlan){
+    const bench=ordered.slice(5);
+    const selected=bench.filter(p=>pref[p.id]);
+    return [...ordered.slice(0,5),...selected,...bench.filter(p=>!pref[p.id])].slice(0,10);
+  }
   const rotation = ordered.slice(0, 10);
   if (!date || isPlayoff || rotation.length < 10 || starterSet.has(rotation[9].id)) return rotation;
   // 상위 9명과 사용자가 정한 선발은 고정하고, 상황에 따라 마지막 벤치 한 자리만 시험한다.
@@ -54,12 +77,11 @@ export function getAvailableRotation(
   return rotation;
 }
 
-export function computeTeamStrength(team: Team, rotation: Player[], isHome: boolean): { off: number; def: number; paceDelta: number } {
+export function computeTeamStrength(team: Team, rotation: Player[], isHome: boolean): { off: number; def: number } {
   const top8 = rotation.slice(0, 8);
   const weights = [0.22, 0.18, 0.15, 0.13, 0.11, 0.08, 0.07, 0.06];
   let off = 0;
   let def = 0;
-  let paceDelta = 0;
   top8.forEach((p, idx) => {
     const w = weights[idx] ?? 0.05;
     const fat = p.fatigue ?? 0;
@@ -95,39 +117,10 @@ export function computeTeamStrength(team: Team, rotation: Player[], isHome: bool
     def += chemMod.defDelta;
   }
 
-  // User tactics modifiers
-  const tac = team.tactics;
-  if (tac) {
-    if (tac.offense === 'pace_space') {
-      off += 1.4;
-      def -= 0.7;
-      paceDelta += 2.2;
-    } else if (tac.offense === 'motion') {
-      off += 0.9;
-      def += 0.2;
-    } else if (tac.offense === 'paint_attack') {
-      off += 1.0;
-      paceDelta -= 1.2;
-    }
-
-    if (tac.defense === 'switch_all') {
-      def += 1.2;
-    } else if (tac.defense === 'drop') {
-      def += 0.8;
-      paceDelta -= 1.0;
-    } else if (tac.defense === 'press') {
-      def += 1.5;
-      off -= 0.5;
-      paceDelta += 2.5;
-    }
-
-    if (tac.pace === 'fast') paceDelta += 3.0;
-    if (tac.pace === 'slow') paceDelta -= 3.0;
-  }
-
+  // 전술별 효과는 라이브 엔진에서 공격권마다 한 번 계산한다.
   if (isHome) {
     off += 1.4;
     def += 1.0;
   }
-  return { off, def, paceDelta };
+  return { off, def };
 }

@@ -2,6 +2,8 @@ import type { CBAConfig, ContractOptionType, Team, Player, TeamExceptionUsage } 
 import { optionsFor } from './rookieOptions';
 
 export type SalaryRow = {
+  source?:'snapshot'|'estimated';
+  vest?:string;
   year: number;
   salary: number;
   guaranteed: number;
@@ -18,6 +20,7 @@ export type ReleaseCharge = {
   stretched: boolean;
 };
 export type FiscalRecord = {
+  affiliateBonus?:number;
   payrollGoal?: number;
   deadCap?: number;
   year: number;
@@ -70,6 +73,9 @@ export function projectedCba(cba: CBAConfig, years = 1) {
     ) as unknown as CBAConfig;
   return next;
 }
+export const yearsOfService=(p: Pick<Player,'rookieMeta'|'draft'|'age'|'serviceRecord'>, y:number) =>
+  p.serviceRecord?Math.max(0,p.serviceRecord.total+y-p.serviceRecord.year):
+  Math.max(0,y-(p.rookieMeta?.entryYear??p.rookieMeta?.draftYear??Number(p.draft.match(/\d{4}/)?.[0]??y-Math.max(0,p.age-20))));
 export function endYear(p: Player, now: number) {
   if (p.contractEndYear) return p.contractEndYear;
   if (p.isExpiring) return now + 1;
@@ -102,11 +108,12 @@ export function salarySchedule(
   });
 }
 // 구 저장은 최초 계약 문자열에서 만료 시점만 추출한다. 실제 제안으로 체결한 계약은 연도별 액수를 고정한다.
-export function salaryLines(p: Player, now: number): SalaryRow[] {
+export function salaryLines(p: Player, now: number, date?: string): SalaryRow[] {
   const start = Math.max(now, p.rookieMeta?.entryYear ?? p.rookieMeta?.draftYear ?? now);
   const end = endYear(p, now);
   if (p.salarySchedule)
-    return p.salarySchedule.filter((r) => r.year >= start && r.year < end && r.decided !== 'decline');
+    return p.salarySchedule.filter((r) => r.year >= start && r.year < end && r.decided !== 'decline')
+      .map(r => r.vest && r.vest!=='undisclosed' && date && date>=r.vest ? {...r,guaranteed:r.salary} : r);
   const rookie = optionsFor(p, now + 1);
   const opt: ContractOptionType = /\bPO\b/.test(p.contract)
     ? 'PO'
@@ -121,6 +128,7 @@ export function salaryLines(p: Player, now: number): SalaryRow[] {
     const option = o ? 'TO' : y === end - 1 && y > now ? opt : 'none';
     rows.push({
       year: y,
+      source:'estimated',
       salary: amount,
       guaranteed: option === 'TO' && o?.decision !== 'exercise' ? 0 : amount,
       option,
@@ -136,9 +144,9 @@ export function upcomingOption(p: Player, year: number) {
 export function deadIn(t: Team, y: number) {
   return book(t).charges.reduce((n, c) => n + (c.amounts[y - c.start] ?? 0), 0);
 }
-export function releaseQuote(p: Player, now: number, stretch = false, forgiven = 0) {
+export function releaseQuote(p: Player, now: number, stretch = false, forgiven = 0, date?:string) {
   if (p.isTwoWay) return { amounts: [] as number[], total: 0 };
-  const rows = salaryLines(p, now);
+  const rows = salaryLines(p, now,date);
   const amounts = rows.map((r, i) => Math.max(0, r.guaranteed - (i === 0 ? forgiven : 0)));
   while (amounts.length && !amounts.at(-1)) amounts.pop();
   const total = amounts.reduce((n, v) => n + v, 0);
@@ -148,8 +156,8 @@ export function releaseQuote(p: Player, now: number, stretch = false, forgiven =
   return { amounts: Array.from({ length: years }, (_, i) => base + Number(i < total % years)), total };
 }
 // 이미 분리한 팀에만 사용한다. 소유권 승계 시 해당 방출 내역만 지울 수 있도록 계약별로 보존한다.
-export function bookRelease(t: Team, p: Player, now: number, reason: string, stretch = false, forgiven = 0) {
-  const { amounts, total } = releaseQuote(p, now, stretch, forgiven);
+export function bookRelease(t: Team, p: Player, now: number, reason: string, stretch = false, forgiven = 0, date?:string) {
+  const { amounts, total } = releaseQuote(p, now, stretch, forgiven,date);
   if (total) {
     const b = book(t);
     const row = {
@@ -232,8 +240,8 @@ export function nextBook(t: Team, y: number): Partial<Team> {
       : '없음',
   };
 }
-export function projectTeam(t: Team, y: number, cba: CBAConfig, period = 5) {
-  const roster = t.players.filter((p) => !p.isTwoWay).map((p) => ({ p, lines: salaryLines(p, y) }));
+export function projectTeam(t: Team, y: number, cba: CBAConfig, period = 5, date?:string) {
+  const roster = t.players.filter((p) => !p.isTwoWay).map((p) => ({ p, lines: salaryLines(p, y,date) }));
   const history = book(t)
     .history.filter((r) => r.year < y)
     .sort((a, b) => a.year - b.year)

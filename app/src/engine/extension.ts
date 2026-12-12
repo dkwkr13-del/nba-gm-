@@ -1,6 +1,6 @@
 import { agencyOf, agentKey, GM, playerKey, recordBond, relationDiscount } from './clubRelations';
 import type { CBAConfig, ContractOptionType, Player, SeasonHistoryRecord, Team } from '../types/game';
-import { book, endYear, projectedCba, salaryLines, salarySchedule, upcomingOption } from './financeBook';
+import { yearsOfService,book, endYear, projectedCba, salaryLines, salarySchedule, upcomingOption } from './financeBook';
 import { computeFaMarketSalary } from './freeAgencyEngine';
 import type { OptionVotes } from './rookieOptions';
 
@@ -21,14 +21,7 @@ export type ExtensionTalk = {
 };
 export type ContractContext = { year: number; date: string; cba: CBAConfig; history: SeasonHistoryRecord[] };
 export const agentOf = agencyOf;
-export const service = (p: Player, y: number) =>
-  Math.max(
-    0,
-    y -
-      (p.rookieMeta?.entryYear ??
-        p.rookieMeta?.draftYear ??
-        Number(p.draft.match(/\d{4}/)?.[0] ?? y - Math.max(0, p.age - 20)))
-  );
+export const service=yearsOfService;
 export function qualifyingAwards(id: string, year: number, history: SeasonHistoryRecord[]) {
   const rows = history.filter((h) => {
     const y = Number(h.season.slice(0, 4));
@@ -93,7 +86,7 @@ export function extensionRules(p: Player, ctx: ContractContext) {
             : !rookie && /\b[12]yr\b/i.test(p.contract) && !p.extendedIn
               ? '1~2년 단기 계약은 FA에서 재계약합니다.'
               : '';
-  const estimate = computeFaMarketSalary(p.ovr, p.age + remaining, rules);
+  const estimate = computeFaMarketSalary(p.ovr, p.age + remaining, rules,serviceYears+remaining);
   const low = Math.max(rules.vetMinCapHit, Math.round(estimate * 0.89));
   const high = Math.min(ceiling, Math.round(estimate * 1.12));
   return {
@@ -278,7 +271,7 @@ export function optionBoard(team: Team, y: number, cba: CBAConfig) {
   return team.players.flatMap((p) => {
     const opt = upcomingOption(p, y);
     if (!opt) return [];
-    const value = computeFaMarketSalary(p.ovr, p.age + 1, projectedCba(cba));
+    const value = computeFaMarketSalary(p.ovr,p.age+1,projectedCba(cba),service(p,y));
     const stay =
       opt.option === 'PO'
         ? opt.salary >= value * (p.age > 31 ? 0.83 : 1.01) || (p.injury?.gamesOut ?? 0) > 14

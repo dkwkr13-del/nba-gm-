@@ -1,4 +1,5 @@
 import type { CBAConfig, InboxMessage, NarrativeEvent, Team, TeamTactics } from '../types/game';
+import {retires} from './wellness';
 import { formatMillions } from '../utils/format';
 
 export function getRecommendedTacticsForCoach(archetype: string): TeamTactics {
@@ -171,7 +172,17 @@ export function createInitialOnboardingInbox(
     quickLinkLabel: '리그 전체 부상 리포트 보기',
   };
 
-  return [ownerMsg, assistantMsg, coachMsg, medicalMsg];
+  const msgs=[ownerMsg,assistantMsg,coachMsg,medicalMsg];
+  const year=Number(date.slice(0,4));
+  const thinking=stdPlayers.filter(p=>p.age>=31&&retires(p,year+1,true));
+  if(thinking.length)msgs.push({
+    id:'retire-review-'+team.id+'-'+year,date,category:'assistant',senderName:'수석 보좌관',senderRole:'선수단 관리',
+    subject:'[시즌 전망] 은퇴를 고민하는 베테랑 '+thinking.length+'명',
+    body:thinking.map(p=>p.name+' · '+p.age+'세 · '+p.pos).join('\n')+
+      '\n\n시즌을 마치고 선수 생활을 계속할지 고민 중인 선수들입니다. 현재 의향이며 실제 결정은 역할과 건강, 계약에 따라 달라질 수 있습니다. 대체 자원과 멘토링 기회를 함께 살펴보세요.',
+    read:false,requiresAction:false,quickLinkTab:'locker',quickLinkLabel:'라커룸 방문',
+  });
+  return msgs;
 }
 
 export function createMilestoneMessages(

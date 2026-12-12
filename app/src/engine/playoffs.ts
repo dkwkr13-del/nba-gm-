@@ -1,4 +1,7 @@
 import type { PlayoffSeries, PlayoffState, Team } from '../types/game';
+import {applyPostGameFatigueAndMedical} from './medicalEngine';
+import {addDaysIso} from '../utils/format';
+import type {InboxMessage,ActivityLog} from '../types/game';
 import { simulateMatch } from './matchEngine';
 
 export function sortConferenceStandings(teams: Team[], conference: 'East' | 'West'): Team[] {
@@ -91,20 +94,33 @@ function getTeam(teams: Team[], id: string): Team {
   return teams.find((t) => t.id === id)!;
 }
 
-function playSeriesToCompletion(s: PlayoffSeries, teams: Team[], date: string): PlayoffSeries {
+interface SeriesMedical {
+  userId:string|null;logs:ActivityLog[];inbox:InboxMessage[];start:string;
+}
+function playSeriesToCompletion(s: PlayoffSeries, teams: Team[], date: string, medical?:SeriesMedical): PlayoffSeries {
   if (s.winnerId) return s;
   const needed = s.bestOf === 1 ? 1 : 4;
   let highWins = s.highWins;
   let lowWins = s.lowWins;
   let lastGame = s.lastGame;
   let g = highWins + lowWins;
+  let lastDate=medical?.start;
 
   while (highWins < needed && lowWins < needed) {
     g++;
     const highIsHome = s.bestOf === 1 || [1, 2, 5, 7].includes(g);
     const home = getTeam(teams, highIsHome ? s.highSeedId : s.lowSeedId);
     const away = getTeam(teams, highIsHome ? s.lowSeedId : s.highSeedId);
-    const res = simulateMatch(`${s.id}-g${g}`, date, home, away, false, true, `${s.label} G${g}`);
+    const days=medical?Math.max(0,Math.round((Date.parse(date)-Date.parse(medical.start))/86400000)):0;
+    const gameDate=medical?addDaysIso(medical.start,Math.ceil(g*days/s.bestOf)):date;
+    const res = simulateMatch(`${s.id}-g${g}`, gameDate, home, away, false, true, `${s.label} G${g}`);
+    if(medical){
+      for(const team of [home,away])applyPostGameFatigueAndMedical({
+        team,boxScore:team===home?res.homeBox:res.awayBox,gameDate,lastTeamGameDate:lastDate,away:team===away,
+        playoff:true,isUserTeam:team.id===medical.userId,newLogs:medical.logs,newInbox:medical.inbox
+      });
+      lastDate=gameDate;
+    }
     lastGame = res;
     const highWon =
       (highIsHome && res.homeScore > res.awayScore) || (!highIsHome && res.awayScore > res.homeScore);
@@ -121,10 +137,10 @@ function playSeriesToCompletion(s: PlayoffSeries, teams: Team[], date: string): 
   };
 }
 
-export function advancePlayoffRound(playoffs: PlayoffState, teams: Team[], date: string): PlayoffState {
+export function advancePlayoffRound(playoffs: PlayoffState, teams: Team[], date: string, medical?:SeriesMedical): PlayoffState {
   if (playoffs.stage === 'complete') return playoffs;
 
-  const nextSeries = playoffs.series.map((s) => playSeriesToCompletion(s, teams, date));
+  const nextSeries = playoffs.series.map((s) => playSeriesToCompletion(s, teams, date, medical));
 
   if (playoffs.stage === 'playin_1') {
     const e78 = nextSeries.find((s) => s.id === 'pi-e-78')!;

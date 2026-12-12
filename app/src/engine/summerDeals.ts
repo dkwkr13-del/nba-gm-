@@ -6,6 +6,7 @@ import { createEmptyExceptionUsage, validateFaContractOffer } from './freeAgency
 import { computeTeamOvr } from '../utils/format';
 import { contractNames, freeRookie, roleMinutes, summerStats, vacancies } from './summer';
 import type { SummerContract, SummerLeagueState, SummerMember } from './summer';
+import {targetSize} from './twoWaySeason';
 import { roll } from './playerGrowth';
 
 export const CAMP_BONUS = 75000;
@@ -169,8 +170,11 @@ export function nextNegotiation(
         const need = vacancies(t, p);
         const rating = summerStats(s, id);
         const score = rating.score + need + roll(s.seed + 'gm' + t.id + id) * 3;
+        const returning=freeAgents.filter(f=>f.prevTeamId===t.id&&f.ovr>=80&&!f.renounced).length;
+        // 캡을 쓸 수 있는 팀과 주축 재계약을 앞둔 팀은 7월 전 정규 명단을 다 채우지 않는다.
+        const keep=Math.min(3,Math.max(returning,Math.ceil((cba.salaryFloor-t.payroll)/(.16*cba.salaryCap))));
         const kinds: SummerContract[] =
-          score > 18
+          score > 20 && (p.ovr>=68||rating.score>=19) && slots(t).standard < targetSize(t,cba,s.year)-keep
             ? ['standard', 'twoWay', 'camp']
             : score >= 10
               ? ['twoWay', 'camp']
@@ -241,6 +245,7 @@ export function rosterDecision(
     t.campCount = s.camp[t.id].length;
     if (action === 'affiliate') {
       (s.affiliate[t.id] ??= []).push({ id: p.id, name: p.name, bonus: CAMP_BONUS });
+      (t.campBonuses??=[]).push({id:p.id,name:p.name,bonus:CAMP_BONUS,year:s.year});
       s.resolved[id] = 'affiliate';
     } else s.resolved[id] = 'released';
   } else {
@@ -251,6 +256,7 @@ export function rosterDecision(
   }
   fa.push({
     ...marketPlayer(p, t, s.year, cba, s),
+    affiliate:action==='affiliate'?{team:t.id,year:s.year}:undefined,
     note: action === 'affiliate' ? t.id + ' 산하 G리그 · NBA 계약 가능' : '서머리그 이후 방출',
   });
   refresh(t);
@@ -268,7 +274,7 @@ export function closeCamp(
     for (const p of [...(s.camp[t.id] ?? [])]) {
       const score = summerStats(s, p.id).score;
       const action =
-        score > 12 && !dealBlock(s, t, p, 'standard', cba)
+        score > 15 && (p.ovr>=68||score>=19) && slots(t).standard<targetSize(t,cba,s.year) && !dealBlock(s, t, p, 'standard', cba)
           ? 'standard'
           : score > 7 && !dealBlock(s, t, p, 'twoWay', cba)
             ? 'twoWay'
@@ -280,7 +286,7 @@ export function closeCamp(
       const pl = t.players.find((v) => v.id === m.player.id);
       if (!pl || pl.injury) continue;
       const stats = summerStats(s, pl.id);
-      if (pl.isTwoWay && stats.gp >= 3 && stats.pts >= 25 && !dealBlock(s, t, pl, 'standard', cba))
+      if (pl.isTwoWay && stats.gp >= 3 && stats.pts >= 25 && slots(t).standard<targetSize(t,cba,s.year) && !dealBlock(s, t, pl, 'standard', cba))
         sign(s, t, pl, 'standard', cba);
       else if (pl.isTwoWay && stats.score < 9 && slots(t).standard >= 10) {
         const a = assignPlayerToGLeague(t, pl.id);

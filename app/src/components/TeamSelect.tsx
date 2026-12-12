@@ -1,3 +1,5 @@
+import { OpeningRoster } from './OpeningRoster';
+import { openingChoices } from '../engine/openingRoster';
 import { TeamLogo } from './TeamLogo';
 import { useMemo, useState } from 'react';
 import { FolderOpen, Search, Shield } from 'lucide-react';
@@ -12,6 +14,8 @@ export function TeamSelect({ onOpenLoadModal }: TeamSelectProps) {
   const { teams, cba, saveMetas, selectTeam } = useGameStore();
   const [conf, setConf] = useState<'ALL' | 'East' | 'West'>('ALL');
   const [generated, setGenerated] = useState(false);
+  const [camp, setCamp] = useState<string>();
+  const chosen=teams.find(t=>t.id===camp);
   const [query, setQuery] = useState('');
 
   const filtered = useMemo(() => {
@@ -30,6 +34,7 @@ export function TeamSelect({ onOpenLoadModal }: TeamSelectProps) {
   return (
     <div className="select-shell">
       <div className="select-container">
+        {chosen&&<OpeningRoster team={chosen} cba={cba} apply={id=>selectTeam(chosen.id,generated,id)} cancel={()=>setCamp(undefined)}/>}
         <header className="select-hero">
           <div>
             <div className="badge badge-sky" style={{ marginBottom: 10 }}>
@@ -108,7 +113,7 @@ export function TeamSelect({ onOpenLoadModal }: TeamSelectProps) {
                 key={team.id}
                 id={`select-team-${team.abbr.toLowerCase()}`}
                 className="team-card"
-                onClick={() => selectTeam(team.id, generated)}
+                onClick={() => openingChoices(team) ? setCamp(team.id) : selectTeam(team.id, generated)}
               >
                 <div
                   className="team-card-bar"

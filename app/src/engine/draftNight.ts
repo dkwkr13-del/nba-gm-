@@ -35,6 +35,7 @@ export function releasedPlayer(p: Player, team: Team, year: number, cba: CBAConf
     draft: p.draft,
     askingSalary: cba.vetMinCapHit,
     careerId:p.id,
+    serviceRecord:p.serviceRecord,serviceYears:p.serviceRecord?.total??p.rookieMeta?.yearsPro,
     expectedDeal: 'Vet Min',
     note: team.abbr + ' 드래프트 로스터 조정',
     ovr: p.ovr,
@@ -42,6 +43,7 @@ export function releasedPlayer(p: Player, team: Team, year: number, cba: CBAConf
     developmentProfile: detailFor(p),
     rookieMeta: p.rookieMeta,
     injuryHistory: p.injuryHistory,
+    injury:p.injury,availability:p.availability,recovery:p.recovery,rebound:p.rebound,
     contractHistory: p.contractHistory,
   };
 }
@@ -74,7 +76,7 @@ export function makeDraftSpace(
   team.starterIds = team.starterIds?.filter((id) => !out.has(id));
   for (const p of cuts) {
     if (p.isTwoWay) continue;
-    bookRelease(team,p,year-1,'드래프트 방출');
+    bookRelease(team,p,year-1,'드래프트 방출',false,0,year+'-06-25');
   }
   return cuts.map((p) => releasedPlayer(p, team, year, cba));
 }

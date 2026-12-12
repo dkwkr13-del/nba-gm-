@@ -8,7 +8,7 @@ import pathlib
 import re
 import hashlib
 
-REPO = pathlib.Path("/home/antigravity/dkwkr13-del/nba-gm-")
+REPO = pathlib.Path(__file__).resolve().parents[1]
 OUT_PATH = REPO / "app/src/data/leagueData.json"
 
 TEAM_META = {
@@ -301,8 +301,8 @@ def parse_roster_file(rel_path: str, gms: dict, coaches: dict, injuries: dict):
         # Extract status & dead cap numeric
         status_m = re.search(r"Status:\s*(.*)", payroll_line)
         status_str = status_m.group(1).strip() if status_m else ""
-        hard_capped = "1st Apron" in status_str and "Hard Capped" in status_str and "Not Hard Capped" not in status_str
-        hard_capped_2nd = "2nd Apron" in status_str and "Hard Capped" in status_str and "Not Hard Capped" not in status_str
+        # The payroll tier before the separator can differ from the hard cap.
+        hard_cap = re.search(r"(?:^|\|)\s*Hard Capped:\s*(1st|2nd)\s+Apron", status_str, re.I)
         dead_cap_val = 0
         for dm in re.finditer(r"\$(\d+(?:\.\d+)?)M", dead_cap_line):
             dead_cap_val += int(float(dm.group(1)) * 1_000_000)
@@ -326,7 +326,7 @@ def parse_roster_file(rel_path: str, gms: dict, coaches: dict, injuries: dict):
             "deadCap": dead_cap_val,
             "deadCapNote": dead_cap_line,
             "statusNote": status_str,
-            "hardCap": "1st" if hard_capped else ("2nd" if hard_capped_2nd else None),
+            "hardCap": hard_cap[1].lower() if hard_cap else None,
             "note": note_line,
             "teamOvr": team_ovr,
             "gm": gms.get(abbr, {"name": "TBD", "direction": "Balanced", "financeStyle": "Balanced", "tradeStance": "유동적"}),
@@ -387,9 +387,11 @@ def parse_draft_2027():
         summary_m = re.search(r"(?:총평|특성):\s*([^\n]+)", b)
 
         age = int(age_m.group(1)) if age_m else 19
-        # Realistic rookie OVR based on projected rank
-        ovr = max(71, min(83, round(83 - (rank - 1) * 0.42 + det_jitter(name, "d27", 1))))
-        pot = max(ovr + 3, min(96, round(95 - (rank - 1) * 0.45 + det_jitter(name, "p27", 2))))
+        # 기존 2027년 데이터는 Jr. 표기 정리 전의 문자열을 시드로 썼다.
+        # 표시 이름을 고쳐도 기존 후보의 능력치와 잠재력은 유지한다.
+        rating_seed = name + "." if name.endswith(" Jr.") else name
+        ovr = max(71, min(83, round(83 - (rank - 1) * 0.42 + det_jitter(rating_seed, "d27", 1))))
+        pot = max(ovr + 3, min(96, round(95 - (rank - 1) * 0.45 + det_jitter(rating_seed, "p27", 2))))
         prospects.append({
             "id": f"d27-{rank}-{re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')}",
             "rank": rank,
@@ -403,7 +405,7 @@ def parse_draft_2027():
             "summary": summary_m.group(1).strip() if summary_m else "2027 NBA 드래프트 유망주",
             "ovr": ovr,
             "potential": pot,
-            "ratings": make_ratings(name, pos, ovr, age),
+            "ratings": make_ratings(rating_seed, pos, ovr, age),
         })
     prospects.sort(key=lambda x: x["rank"])
     for idx, p in enumerate(prospects, start=1):

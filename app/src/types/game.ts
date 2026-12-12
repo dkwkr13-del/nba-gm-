@@ -10,7 +10,21 @@ export interface PlayerRatings {
 export type LoadManagementPlan = 'normal' | 'rest_b2b' | 'minutes_cap' | 'rest_next';
 export type InjuryRehabProtocol = 'conservative' | 'standard' | 'accelerated';
 
+export interface Availability {
+  year:number;
+  missed:number;
+  incidents:number;
+  major:number;
+  recurrence:number;
+}
+
 export interface PlayerInjury {
+  occurred?:string;
+  missed?:number;
+  rehabElapsed?:number;
+  postMajor?:boolean;
+  major?:'acl'|'achilles'|'other';
+  carry?:number;
   team: string;
   injury: string;
   status: string;
@@ -32,7 +46,7 @@ export interface ContractHistoryEntry {
   season: string;
   date: string;
   teamAbbr: string;
-  type: 'extension' | 'option' | 'draft' | 'fa_signing' | 'rfa_match' | 'sign_and_trade' | 'trade' | 'initial';
+  type: 'extension' | 'option' | 'draft' | 'fa_signing' | 'rfa_match' | 'sign_and_trade' | 'trade' | 'conversion' | 'initial';
   summary: string;
   annualSalary: number;
 }
@@ -45,6 +59,10 @@ export interface RookieOption {
 }
 
 export interface Player {
+  serviceRecord?:import('../engine/contractRecord').ServiceRecord;
+  availability?: Availability;
+  recovery?:{remaining:number; risk:number};
+  rebound?:number;
   salarySchedule?:import('../engine/financeBook').SalaryRow[];
   extendedIn?:number;
   renewedRookie?:number;
@@ -81,6 +99,10 @@ export interface Player {
   gLeagueAssigned?: boolean;
   gLeagueAdaptationGames?: number; // 3..0 post-recall adaptation games (§33)
   gLeagueStats?: {
+    year?:number;
+    mpg?:number;
+    last?:string;
+    recent?:{date:string;round:number;min:number;pts:number;reb:number;ast:number}[];
     gp: number;
     ppg: number;
     rpg: number;
@@ -92,6 +114,7 @@ export interface Player {
 
 export type BirdRightsType = 'full_bird' | 'early_bird' | 'non_bird' | 'none';
 export type FaExceptionType =
+  | 'qualifying'
   | 'cap_space'
   | 'full_bird'
   | 'early_bird'
@@ -114,6 +137,15 @@ export interface FaPriorityProfile {
 }
 
 export interface FreeAgent {
+  affiliate?:{team:string;year:number};
+  gLeagueStats?:Player['gLeagueStats'];
+  shortMarket?:{ask:number;years:number};
+  serviceRecord?:import('../engine/contractRecord').ServiceRecord;
+  serviceYears?:number;
+  availability?: Availability;
+  recovery?:{remaining:number; risk:number};
+  rebound?:number;
+  unsignedYears?:number;
   careerId?:string;
   summerInterest?: string[];
   injury?: PlayerInjury | null;
@@ -224,6 +256,10 @@ export interface TeamTactics {
 }
 
 export interface Team {
+  minutePlan?:Record<string,number>;
+  campBonuses?:{id:string;name:string;bonus:number;year:number}[];
+  twoWayUsage?:{year:number;used:number;spent?:number;converted:{id:string;name:string;date:string}[];added:string[]};
+  availability?: Availability;
   people?:import('../engine/clubRelations').ClubRelations;
   finance?:import('../engine/financeBook').FinanceBook;
   campCount?: number;
@@ -493,6 +529,8 @@ export type ScheduleEventType =
   | 'mlk_day';
 
 export interface ScheduledGame {
+  possessions?:number;
+  overtimes?:number;
   id: string;
   date: string;
   homeTeamId: string;
@@ -552,6 +590,9 @@ export interface NbaCupState {
 }
 
 export interface PlayerBoxLine {
+  started?:boolean;
+  seconds?:number;
+  fouls?:number;
   tov?: number;
   playerId: string;
   name: string;
@@ -571,6 +612,7 @@ export interface PlayerBoxLine {
 }
 
 export interface GameResult {
+  possessions?:number;
   gameId: string;
   date: string;
   isPreseason: boolean;
@@ -633,9 +675,11 @@ export interface LivePlayEvent {
 }
 
 export interface LivePlayerState {
+  started?:boolean;
   developmentMinutes?: boolean;
   minuteLimit?: number;
   targetMinutes?: number;
+  plannedMinutes?:number;
   shotProfile?: ReturnType<typeof import('../engine/scoutingProfiles').shotProfile>;
   playerId: string;
   name: string;
@@ -681,6 +725,8 @@ export interface LiveMatchState {
   quarter: number; // 1..4, 5+ OT
   clockSec: number; // 720..0 (300..0 OT)
   possessionTeamId: string;
+  possessions?:number;
+  secondChance?:boolean;
   homeScore: number;
   awayScore: number;
   homeQuarters: number[];
@@ -708,6 +754,11 @@ export interface LiveMatchState {
 }
 
 export interface PlayerSeasonStats {
+  stints?:{teamId:string;first:string;last:string;gp:number;min:number;pts:number}[];
+  twentyMinutes?:number;
+  fifteenMinutes?:number;
+  starts?:number;
+  tov?:number;
   playerId: string;
   name: string;
   teamId: string;
@@ -983,6 +1034,8 @@ export interface AllStarWeekendState {
 }
 
 export interface SeasonHistoryRecord {
+  retirements?:{id:string;name:string;ovr:number;teamId:string;age?:number;medical?:boolean}[];
+  league?:import('../engine/seasonReport').SeasonReport;
   season: string;
   seasonStartYear: number;
   championId: string | null;
@@ -1009,6 +1062,11 @@ export interface SeasonHistoryRecord {
 }
 
 export interface PlayerCareerStats {
+  prospectId?:string;
+  draftYear?:number;
+  absences?:number;
+  minutes?:number;
+  rotationSeasons?:number;
   playerId: string;
   name: string;
   pos: string;
@@ -1200,7 +1258,8 @@ export interface ProspectScoutReport {
 }
 
 export interface DraftArchive {
-  reviews?: { year: number; summary: string }[];
+  undrafted?:string[];
+  reviews?: { year: number; summary: string; bands?:import('../engine/seasonReport').OutcomeBand[] }[];
   year: number;
   rows: {
     pick: number;

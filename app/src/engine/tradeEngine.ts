@@ -1,3 +1,4 @@
+import {changeClub} from './contractRecord';
 import {movedPlayer} from './clubRelations';
 import {salaryMatch,recordExchange} from './exchange';
 import { applyLedger,availableAssets,validateLedger } from './pickLedger';
@@ -612,6 +613,7 @@ export function applyMultiTeamTrade(
   for (const mv of movedPlayers) {
     const src = teamMap.get(mv.fromId)!;
     const dst = teamMap.get(mv.toId)!;
+    changeClub(mv.player,Number(season.slice(0,4)));
     mv.player.contractHistory = [
       {
         season,

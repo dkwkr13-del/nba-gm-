@@ -1,3 +1,4 @@
+import {affiliateRange} from './affiliate';
 import { detailFor, trainDetails } from './playerGrowth';
 import type {
   ActivityLog,
@@ -501,10 +502,10 @@ export function canAssignToGLeague(
   if (activeCount <= 10 && !player.isTwoWay) {
     return { allowed: false, reason: '1군 활성 로스터는 최소 10명 이상 유지해야 합니다.' };
   }
-  if (!player.isTwoWay && player.age > 24 && player.ovr >= 78) {
+  if (!player.isTwoWay && player.age > 24 && (player.serviceRecord?.total??player.rookieMeta?.yearsPro??player.age-21)>2) {
     return {
       allowed: false,
-      reason: '만 25세 이상 주력 베테랑(OVR 78+)은 CBA 규정상 동의 없이 G-리그 파견이 불가합니다.',
+      reason: '만 25세 이상 경력 3년 이상 선수는 동의 없이 파견할 수 없습니다.',
     };
   }
   return { allowed: true };
@@ -600,6 +601,7 @@ export function advanceDevelopmentProgress(params: {
   prevDate: string;
   currentDate: string;
   userGamesSimulated: number;
+  calendarApplied?:boolean;
   newLogs: ActivityLog[];
 }): {
   team: Team;
@@ -613,51 +615,7 @@ export function advanceDevelopmentProgress(params: {
     return { team: nextTeam, development: nextDev, breakthroughCount: 0 };
   }
 
-  // 1. Decrement G-League call-up NBA adaptation games (§33) when user team plays
-  if (params.userGamesSimulated > 0) {
-    for (const pl of nextTeam.players) {
-      if (!pl.gLeagueAssigned && (pl.gLeagueAdaptationGames ?? 0) > 0) {
-        pl.gLeagueAdaptationGames = Math.max(0, (pl.gLeagueAdaptationGames ?? 0) - params.userGamesSimulated);
-      }
-    }
-  }
-
-  // 2. Simulate G-League affiliate games for assigned players (~1 game per 2.5 days)
-  const gGames = Math.floor(daysElapsed / 2.5);
-  if (gGames > 0) {
-    for (const pl of nextTeam.players) {
-      if (!pl.gLeagueAssigned) continue;
-      const prev = pl.gLeagueStats ?? { gp: 0, ppg: 0, rpg: 0, apg: 0, fgPct: 0, nbaAdjPpg: 0 };
-      const addedGp = Math.min(gGames, 4);
-      const basePpg = clamp(12 + (pl.ovr - 70) * 1.15 + (pl.ratings.off - 70) * 0.25, 9.5, 29.5);
-      const baseRpg = clamp(
-        pl.pos.includes('C') ? 8.8 : pl.pos.includes('F') ? 6.4 : 4.1,
-        2.5,
-        12.5
-      ) + (pl.ratings.ath - 74) * 0.08;
-      const baseApg = clamp(
-        pl.pos.includes('PG') ? 6.8 : pl.pos.includes('G') ? 4.4 : 2.6,
-        1.2,
-        10.5
-      ) + (pl.ratings.ply - 74) * 0.1;
-      const baseFg = clamp(44.5 + (pl.ratings.sht - 72) * 0.32, 39.5, 58.5);
-
-      const newGp = prev.gp + addedGp;
-      const blendedPpg = round1((prev.ppg * prev.gp + basePpg * addedGp) / newGp);
-      const blendedRpg = round1((prev.rpg * prev.gp + baseRpg * addedGp) / newGp);
-      const blendedApg = round1((prev.apg * prev.gp + baseApg * addedGp) / newGp);
-      const blendedFg = round1((prev.fgPct * prev.gp + baseFg * addedGp) / newGp);
-
-      pl.gLeagueStats = {
-        gp: newGp,
-        ppg: blendedPpg,
-        rpg: blendedRpg,
-        apg: blendedApg,
-        fgPct: blendedFg,
-        nbaAdjPpg: round1(blendedPpg * 0.6), // §33 0.6x G-League reality adjustment
-      };
-    }
-  }
+  if(!params.calendarApplied)affiliateRange(nextTeam,params.prevDate,params.currentDate);
 
   // 3. Advance Individual Focused Training Slots (§56)
   const staffSyn = computeTeamStaffSynergy(nextTeam);
