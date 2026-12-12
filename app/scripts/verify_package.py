@@ -1,5 +1,6 @@
 """단일 파일, 일반 정적 빌드, 이전 통합판 저장의 이관을 새 브라우저 프로필로 확인한다."""
 
+import json
 from argparse import ArgumentParser
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -152,9 +153,63 @@ def check_samples(browser, base, samples):
     page.close()
 
 
+def check_endurance(browser, base, camp):
+    """50시즌 캠프를 복구해 과거 기록과 한 달 뒤 자동 저장을 함께 확인한다."""
+    page = browser.new_page(viewport={"width": 1450, "height": 1100})
+    page.set_default_timeout(90000)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(base + "single.html")
+    import_game(page, camp, 4)
+
+    def history():
+        page.click("#tab-draft")
+        page.click("#dr-tab-board")
+        page.click("#btn-board-results")
+        page.locator(".dr-review select").select_option("2027")
+        expect(page.locator(".dr-log tbody tr")).to_have_count(60)
+        expect(page.locator("#cohort-review")).to_contain_text("10년 후 지명 성과")
+        record = page.locator("#cohort-review").inner_text()
+        page.click("#tab-archive")
+        page.click("#subtab-archive-league")
+        trends = page.locator("#league-trends")
+        expect(trends.locator("select option")).to_have_count(50)
+        for start in (2026, 2075):
+            trends.locator("select").select_option(str(start))
+            expect(trends.locator(".lc-now")).to_contain_text(f"{start + 1}년 종료")
+            expect(trends.locator("tbody tr")).to_have_count(30)
+            record += trends.locator(".lc-now").inner_text() + trends.locator("tbody").inner_text()
+        return record
+
+    before = history()
+    page.click("#tab-schedule")
+    page.click("#btn-sim-30d")
+    expect(page.locator(".toast")).to_contain_text("2076-10-31", timeout=90000)
+    page.click("#btn-open-save")
+    expect(page.locator("#btn-load-slot-0").locator("xpath=../..")).to_contain_text(
+        "2076-10-31", timeout=90000
+    )
+    page.reload()
+    restore(page, 0)
+    with TemporaryDirectory() as out:
+        snapshot = export_game(page, Path(out), "recovered-2076")
+        assert json.loads(snapshot.read_bytes())["meta"]["currentDate"] == "2076-10-31"
+    assert history() == before, "재접속 후 2027년 지명 기록 또는 리그 결산이 바뀌었습니다"
+    page.reload()
+    restore(page, 4)
+    page.click("#btn-open-save")
+    expect(page.locator("#btn-load-slot-4").locator("xpath=../..")).to_contain_text("2076-10-01")
+    assert not errors, errors
+    print("2076년 저장 → 30일 진행 → 자동 저장 재접속 및 원본 슬롯·50시즌 기록 보존 통과", flush=True)
+    page.close()
+
+
 def main():
     parser = ArgumentParser()
     parser.add_argument("--chromium")
+    parser.add_argument(
+        "--endurance", type=Path, help="verify_draft.py --seasons 50으로 내보낸 camp-2076.json"
+    )
     parser.add_argument("--samples", type=Path, help="전달할 체험용 커리어 폴더")
     parser.add_argument(
         "--file", action="store_true", help="로컬 파일 열기를 허용하는 환경에서 file://도 검사"
@@ -198,6 +253,8 @@ def main():
             check_backups(browser, base)
             if args.samples:
                 check_samples(browser, base, args.samples)
+            if args.endurance:
+                check_endurance(browser, base, args.endurance)
             if args.legacy:
                 for team in ("MIN", "PHX"):
                     check(browser, base + "single.html", team, base + "legacy.html")

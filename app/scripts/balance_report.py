@@ -1,7 +1,7 @@
 """재현용 결과 집계. 독립된 단위는 커리어이며, 후속 관측값은 같은 경로의 반복 관측이다."""
 
 from argparse import ArgumentParser
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 from statistics import fmean, median, stdev, correlation
 import csv
@@ -49,7 +49,7 @@ def quantile(xs, q):
 def write_table(p, rows):
     columns = list(dict.fromkeys(k for row in rows for k in row))
     with p.open("w", newline="", encoding="utf-8-sig") as stream:
-        writer = csv.DictWriter(stream, fieldnames=columns)
+        writer = csv.DictWriter(stream, fieldnames=columns, lineterminator="\n")
         writer.writeheader()
         for row in rows:
             writer.writerow({k: round(v, 5) if isinstance(v, float) else v for k, v in row.items()})
@@ -123,6 +123,47 @@ def bands(runs, version):
                     share_p90=quantile(shares, 0.9),
                     median_salary=quantile(salaries, 0.5),
                 )
+
+
+def matched(runs):
+    """첫 캠프 계약자만 비교한다. 공통 집단의 양쪽에 같은 가중치를 주며 개별 선수를 뽑지 않는다."""
+    for low, high in BANDS:
+        signed = [
+            (r["mode"], p)
+            for r in runs
+            for p in r["cohort"]
+            if low <= p["pick"] <= high and p["history"][0]["active"]
+        ]
+        for key, fields in [
+            ("signed", ()),
+            ("age", ("age",)),
+            ("ovr", ("ovr",)),
+            ("age_ovr", ("age", "ovr")),
+            ("age_ovr_pos", ("age", "ovr", "pos")),
+        ]:
+            groups = {m: defaultdict(list) for m in MODES}
+            for mode, p in signed:
+                camp = p["history"][0]
+                traits = {"age": camp["age"], "ovr": p["ovr"], "pos": p["pos"].split("/")[0]}
+                groups[mode][tuple(traits[k] for k in fields)].append(p)
+            overlap = sorted(set.intersection(*(set(g) for g in groups.values())))
+            weights = [min(len(g[cell]) for g in groups.values()) for cell in overlap]
+            row = dict(low=low, high=high, match=key, cells=len(overlap), weight=sum(weights))
+            for mode, g in groups.items():
+                row[mode + "_n"] = sum(len(g[cell]) for cell in overlap)
+                for k, value in (
+                    ("age", lambda p: p["history"][0]["age"]),
+                    ("ovr", lambda p: p["ovr"]),
+                    ("active", lambda p: 100 * p["history"][10]["active"]),
+                    ("rotation", lambda p: 100 * (p["history"][10]["starts15"] > 0)),
+                    ("minutes", lambda p: p["history"][10]["min"]),
+                    ("allstar", lambda p: 100 * (p["history"][10]["stars"] > 0)),
+                ):
+                    means = [fmean(map(value, g[cell])) for cell in overlap]
+                    row[mode + "_" + k] = fmean(means, weights) if weights else None
+            if weights:
+                row["difference_pp"] = row["default_active"] - row["generated_active"]
+            yield row
 
 
 def paired(before, after):
@@ -434,6 +475,7 @@ def summarize(data, samples, out):
         ("seasons", tab),
         ("cohorts", groups),
         ("paired", pairs),
+        ("matched", list(matched(data["after"]))),
         ("games", sim),
         ("ages", distributions(data["after"])),
         ("positions", roles(data["after"])),
@@ -568,7 +610,7 @@ def tables(d, timeline, groups, games):
             "",
             "### " + label + " 후보군",
             "",
-            "| 순위 | 표본 | 1년 계약 % | 3년 | 5년 | 10년 | 데뷔 % | 로테이션 % | 올스타 % | 은퇴 % |",
+            "| 순위 | 표본 | 1년 후 보유 % | 3년 % | 5년 % | 10년 % | 데뷔 % | 로테이션 % | 올스타 % | 은퇴 % |",
             "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
         )
         for b in final:
@@ -579,7 +621,7 @@ def tables(d, timeline, groups, games):
             )
         add(
             "",
-            "| 순위 | 평균 누적 경기 | 평균 누적 분 | 중앙 누적 분 | 평균 결장 | 10년 계약 수 | 연봉 중앙값 | 캡 대비 P10 · P50 · P90 |",
+            "| 순위 | 평균 누적 경기 | 평균 누적 분 | 중앙 누적 분 | 평균 결장 | 10년 후 계약자 | 연봉 중앙값 | 캡 대비 P10 · P50 · P90 |",
             "|---|---:|---:|---:|---:|---:|---:|---:|",
         )
         for b in final:
@@ -712,15 +754,16 @@ def tables(d, timeline, groups, games):
         "## 연도별 경보 조건",
         "",
     )
+    add(
+        "표본별 평균이 경보 기준 밖에 있었던 시즌의 번호다. 첫 시즌은 2026–27시즌이다.",
+        "",
+        "| 표본 | 팀 결장 | 캡 대비 급여 | 2차 에이프런 | OVR 90 이상 |",
+        "|---|---|---|---|---|",
+    )
     for k in ("after", "holdout", "long"):
-
-        def flag(name):
-            return ", ".join(map(str, d[k][name])) or "없음"
-
-        add(
-            f"- {names[k]}의 범위 이탈 시즌 번호는 팀 결장 {flag('outside_absence')}, 급여 {flag('alarms_cap')}, "
-            f"2차 에이프런 {flag('alarms_apron')}, 90+ 선수 {flag('alarms_stars')}이다."
-        )
+        flags = ("outside_absence", "alarms_cap", "alarms_apron", "alarms_stars")
+        values = [", ".join(map(str, d[k][name])) or "없음" for name in flags]
+        add(f"| {names[k]} | " + " | ".join(values) + " |")
     return "\n".join(lines) + "\n"
 
 

@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>NBA GM 통합판 · 5~7단계 구단 운영과 장기 검증</title>
+<style>
+:root{--ink:#f1f5fc;--sky:#62d3ff;--gold:#ffcd63;--line:#293952;--dim:#aec0d6;--base:#080e19;--card:#101b2c;--pale:#172439;--green:#72dfb5;--red:#f04468}
+*{box-sizing:border-box}
+html{background:var(--base);color:var(--ink);font-family:Pretendard,"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;font-variant-numeric:tabular-nums;scroll-padding:18px}
+body{margin:0;word-break:keep-all;overflow-wrap:anywhere;line-height:1.66;letter-spacing:-.022em}
+h1,h2,h3,p,figure{margin:0}
+a{color:var(--sky);text-underline-offset:4px}
+main,header,footer{max-width:1176px;padding:0 clamp(14px,4vw,38px);margin:auto}
+header{display:flex;align-items:center;justify-content:space-between;padding-top:23px;gap:18px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:850;letter-spacing:-.02em}
+.brand svg{width:30px;height:30px}
+.brand span{color:var(--dim);font-size:13px;font-weight:500;border-left:1px solid #485777;padding-left:12px}
+nav{display:flex;gap:10px 20px;flex-wrap:wrap;font-size:14px}
+nav a{color:#d2deef;text-decoration:none;font-weight:650}
+a:hover{color:var(--gold)}
+main{padding-bottom:38px}
+.hero{position:relative;isolation:isolate;margin:23px 0 16px;padding:clamp(22px,4vw,48px);border:1px solid #324569;border-radius:20px;overflow:hidden;background:linear-gradient(105deg,#14213c,#122035 60%,#10304b)}
+.court{position:absolute;inset:0 0 0 auto;width:44%;height:100%;color:var(--sky);opacity:.18;z-index:-1}
+.tag,.step{font-size:12px;font-weight:780;letter-spacing:.09em;color:var(--sky)}
+.hero .tag{display:flex;align-items:center;gap:10px}
+.tag i{width:9px;height:9px;background:var(--red);border-radius:50%}
+h1{font-size:clamp(27px,4.4vw,49px);line-height:1.23;letter-spacing:-.052em;margin:14px 0 16px}
+h1 span{color:var(--gold)}
+.hero p{color:#d3e0ef;max-width:700px;font-size:clamp(14px,1.55vw,17px)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.stats article,.box,.cards article{background:var(--card);border:1px solid var(--line);border-radius:15px;min-width:0}
+.stats article{padding:18px 20px}
+.stats small,.caption,figcaption,.minor{font-size:13px;color:var(--dim)}
+.stats strong{display:block;font-size:clamp(23px,2.7vw,32px);letter-spacing:-.04em;color:var(--sky);line-height:1.48}
+.stats article:nth-child(1) strong{color:var(--gold)}
+.stats article:last-child strong{color:var(--green)}
+.stats b{font-size:14px;display:block}
+.section{margin-top:52px}
+h2{font-size:clamp(21px,3vw,30px);line-height:1.36;letter-spacing:-.047em;margin:6px 0 11px}
+h3{font-size:17px;line-height:1.52;letter-spacing:-.025em}
+p{color:#c3d1e3;max-width:90ch;font-size:15px}
+p+p{margin-top:12px}
+strong{color:var(--ink)}
+.explain{margin:14px 0 0}
+.grid,.cards{display:grid;gap:14px;margin-top:20px}
+.grid{grid-template-columns:1.55fr 1fr}
+.cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+.box,.cards article{padding:clamp(15px,2.6vw,27px)}
+.cards article p,.box p{font-size:14px;margin-top:10px}
+.cards article .step{display:block;margin-bottom:8px}
+.flex,.rowbar,.legend,.filters,.pager,.galleryTitle{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.flex,.rowbar,.galleryTitle,.pager{justify-content:space-between}
+.filters{margin:17px 0 4px;gap:8px}
+button,select,input{min-width:0;font:inherit;color:var(--ink);accent-color:#53d0f9}
+button,select{cursor:pointer;padding:9px 12px;background:var(--pale);border:1px solid #344562;font-size:14px;border-radius:9px;line-height:1.42;max-width:100%}
+select{padding-right:22px}
+button:hover,select:hover{border-color:var(--sky)}
+button[aria-pressed=true]{background:#123856;border-color:#2aa6de;color:#9ae1ff;font-weight:750}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+.legend{margin:15px 0;color:#d0deed;font-size:13px;gap:18px}
+.legend span:before{content:"";display:inline-block;background:var(--sky);width:10px;height:10px;border-radius:3px;margin-right:7px}
+.legend span+span:before{background:var(--gold)}
+.bar{display:grid;grid-template-columns:56px minmax(60px,1fr) 54px;align-items:center;gap:6px 11px;padding:10px 0;border-top:1px solid #20304a;font-size:14px}
+.bar b{grid-row:span 2}
+.bar i{background:#21334b;display:block;border-radius:3px;height:9px}
+.bar i em{display:block;height:100%;background:var(--sky);border-radius:3px}
+.bar i:nth-of-type(2) em{background:var(--gold)}
+.bar span{line-height:1;text-align:right;font-weight:700;color:var(--sky)}
+.bar span:last-child{color:var(--gold)}
+#bars{margin-bottom:15px}
+.focus{font-size:25px;margin:14px 0 8px;line-height:1.25;font-weight:800;color:var(--gold);letter-spacing:-.035em}
+.aside{display:flex;flex-direction:column;justify-content:flex-start;gap:12px}
+.note{padding:12px 16px;color:#b9d3ea;background:#122940;border-inline-start:3px solid var(--sky);border-radius:4px 10px 10px 4px;font-size:14px;margin-top:18px}
+details{margin-top:18px}
+summary{cursor:pointer;color:var(--sky);font-size:14px;font-weight:690}
+.scroll{overflow:auto;max-width:100%;margin-top:15px}
+table{width:100%;border-collapse:collapse;text-align:right;font-size:14px;line-height:1.48}
+td,th{padding:11px 8px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:#c4dbef;font-weight:620;background:var(--pale)}
+th:first-child,td:first-child{text-align:left}
+td:last-child{color:var(--sky);font-weight:700}
+strong.gold{color:var(--gold)}
+#timebox{margin-top:22px}
+#plot{display:block;width:100%;height:auto;overflow:visible;margin:20px 0 8px;touch-action:pan-y;cursor:crosshair}
+#plot text{fill:#acc1d9;font-family:inherit;font-size:12px}
+#point{color:var(--gold);font-size:clamp(18px,2.3vw,25px);font-weight:750;line-height:1.33}
+#range{width:100%;margin:12px 0;cursor:pointer}
+#trends{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px}
+#trends div{background:var(--pale);border-radius:8px;padding:10px 15px}
+#trends span{color:var(--dim);font-size:13px;display:block}
+#trends b{font-size:19px;color:#e7f2ff}
+#trends .on b{color:var(--gold)}
+#gallery{margin-top:19px}
+#screen{display:block;width:auto;height:auto;max-width:100%;max-height:840px;margin:0 auto;object-fit:contain}
+#open{width:100%;display:block;padding:0;background:#090f1a;border:1px solid var(--line);border-radius:10px;overflow:hidden;cursor:zoom-in}
+#open:hover{border-color:#4276a1}
+#groups{margin:2px 0 14px}
+#choose{min-width:min(100%,210px);max-width:100%}
+#gallery h3{font-size:19px}
+.galleryTitle{margin:18px 0 5px}
+#caption{margin:4px 0 17px}
+.pager{margin-top:14px}
+.pager button{min-width:75px}
+dialog{width:min(96vw,1580px);max-width:none;max-height:94dvh;padding:0;border:1px solid #415471;background:#0c1525;color:#edf7ff;border-radius:14px}
+dialog::backdrop{background:#000b}
+dialog .flex{position:sticky;top:0;padding:10px 16px;background:#132136;z-index:1}
+#zoomed{display:block;max-width:none;margin:0 auto}
+#idea{width:100%;display:block;border-radius:12px;margin:14px 0;border:1px solid var(--line)}
+.pill{font-size:12px;color:var(--gold);padding:3px 9px;border:1px solid #815820;border-radius:30px;background:#34291e}
+footer{border-top:1px solid var(--line);padding-top:25px;padding-bottom:42px;color:#acbfd7;font-size:13px}
+footer p{font-size:13px}
+footer .flex{margin-top:12px}
+@media(max-width:890px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}.cards{grid-template-columns:1fr}.court{width:60%;opacity:.1}#trends{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:560px){header{gap:11px}nav{gap:8px 14px;font-size:13px}.section{margin-top:38px}.hero{margin-top:16px}.stats{gap:8px}.stats article{padding:13px}.stats small{font-size:12px}.stats b{font-size:13px}.box{padding:14px}.filters{gap:6px}button,select{padding:8px 10px;font-size:13px;min-height:38px}#compare,#metric,#choose{width:100%}.legend{gap:9px 14px}table{font-size:13px}th,td{padding:9px 5px}.focus{font-size:22px}.bar{font-size:13px;grid-template-columns:47px minmax(30px,1fr) 47px;gap:7px}.hero .tag{letter-spacing:0}#trends{grid-template-columns:repeat(2,1fr)}#trends div{padding:9px}.pager{gap:5px}.pager button{min-width:58px;padding:7px}.pager .minor{font-size:12px}.note{padding:11px 13px}.court{width:90%}.brand{font-size:16px}.brand span{font-size:12px}.box p{font-size:14px}}
+@media print{body{print-color-adjust:exact}header nav,dialog,.pager{display:none}.section{break-inside:avoid}.hero{break-before:avoid}}
+</style>
+</head>
+<body>
+<header>
+<div class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" fill="#f4b342"/><g stroke="#0b1525" fill="none" stroke-width="2"><path d="M3 12q14 14 30 11M8 30Q21 22 28 6M4 23Q18 23 20 2M16 34Q20 18 33 14"/></g></svg>NBA GM <span>통합판 개발 보고서</span></div>
+<nav><a href="#draft">드래프트</a><a href="#league">50시즌</a><a href="#play">경기</a><a href="#views">게임 화면</a><a href="#next">다음 과제</a></nav>
+</header>
+<main>
+<div class="hero">
+<svg viewBox="0 0 410 300" preserveAspectRatio="xMaxYMid slice" class="court" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="357" cy="150" r="195"/><rect x="195" y="97" width="250" height="106"/><circle cx="195" cy="150" r="53"/><circle cx="357" cy="150" r="10"/><path d="M368 129v42M394 0v300M394 150h-26M110 0v300"/><circle cx="111" cy="150" r="41"/></g></svg>
+<div class="tag"><i></i>5~7단계 검증 · 2026–27 ~ 2075–76</div>
+<h1>서머리그의 선택이<br><span>10년 뒤</span> 어떤 기록으로 남았을까?</h1>
+<p>2027년 드래프트부터 미지명 선수와 1~60순위 지명자를 추적했습니다. 계약과 출전 기회가 어떻게 달라졌는지, 50시즌 뒤에도 구단 재정이 유지되는지 직접 비교해 보세요.</p>
+</div>
+<div class="stats">
+<article><small>기본 후보 60명 중</small><strong>31.55명</strong><b>10년 뒤 평균 계약자</b></article>
+<article><small>조정 전후 · 93경로</small><strong>1,140시즌</strong><b>통합판 700시즌 포함</b></article>
+<article><small>통합판 정규시즌</small><strong>861,000</strong><b>53경로의 경기 합계</b></article>
+<article><small>자동 테스트</small><strong>192 / 192</strong><b>31개 파일 통과</b></article>
+</div>
+<p class="explain minor">통합판 240290f · 비교판 83612bc · 모든 미래 성적·대화·금액은 게임에서 생성한 값입니다. 같은 조건의 재실행과 브라우저 검사는 커리어 표본에서 제외했습니다.</p>
+
+<section class="section" id="draft">
+<div class="step">01　신인 육성</div>
+<h2>지명 순위별로 계약과 출전 기회를 비교하세요</h2>
+<p>기본 후보군은 첫해 101명, 자동 생성 후보군은 140명 중 60명을 지명합니다. 같은 시드와 구단에서 시작한 20개 경로씩을 비교했습니다.</p>
+<div class="grid">
+<div class="box">
+<div class="flex">
+<select id="compare" aria-label="비교할 후보군과 버전"><option value="pool">통합판 · 기본과 생성 비교</option><option value="default">기본 · 조정 전후 비교</option><option value="generated">생성 · 조정 전후 비교</option></select>
+<select id="metric" aria-label="성과 지표"><option value="pct_active">계약 보유</option><option value="pct_played">NBA 데뷔</option><option value="pct_rotation">로테이션 진입</option><option value="pct_allstar">올스타</option><option value="pct_retired">은퇴</option></select>
+</div>
+<div class="filters" id="years" role="group" aria-label="지명 후 경과 기간"></div>
+<div class="legend" id="legend"></div><div id="bars" aria-live="polite"></div>
+<div id="definition" class="minor"></div>
+</div>
+<aside class="box aside">
+<div><div class="step" id="which"></div><div class="focus" id="figures" aria-live="polite"></div><p id="figurenote"></p></div>
+<div>
+<h3>15~30순위에서 격차가 컸던 이유</h3>
+<p>통합판에서 10년 뒤 계약 보유율은 기본 76.25%, 생성 45.63%였습니다. 첫 캠프 계약자만 보면 기본 후보의 평균 나이는 18.46세, 시작 OVR은 74.20이었습니다. 생성 후보는 19.76세, OVR 70.13이었습니다.</p>
+<div class="scroll"><table aria-label="15~30순위 첫 캠프 계약자 10년 후 보유율"><thead><tr><th>비교 조건</th><th>기본</th><th>생성</th><th>격차</th></tr></thead><tbody id="matches"></tbody></table></div>
+<p>나이와 시작 OVR이 같은 집단끼리 비교하면 차이가 <strong class="gold">1.3%p</strong>까지 줄었습니다. 생성 후보의 준비도와 연령 구성이 다음 점검 대상입니다.</p>
+<details><summary>같은 조건의 선수를 비교한 방법</summary><p>해외 잔류 34명·47명을 제외하고 첫 캠프에 계약한 기본 286명과 생성 273명을 비교했습니다. 공통 조건마다 양쪽 평균에 둘 중 적은 인원만큼 같은 가중치를 부여했습니다. 나이·시작 OVR이 같은 25개 집단의 가중치 합은 62입니다. 포지션까지 같으면 32로 줄어듭니다. 조건을 좁힐 때 대상 선수도 바뀌므로 인과 효과를 단정하기 어렵습니다.</p></details>
+</div>
+</aside>
+</div>
+<div class="note">원래 한 커리어에서 확인한 46명과 이번 결과는 표본이 다릅니다. 통합판 본 표본 20개에서 10년 뒤 계약자는 기본 26~35명, 생성 14~34명이었습니다. 추가 5개씩의 평균은 기본 32.2명, 생성 25.0명입니다. 실제 NBA의 10년 보유율은 같은 정의로 검증하지 못했습니다.</div>
+</section>
+
+<section class="section" id="league">
+<div class="step">02　장기 밸런스</div>
+<h2>50시즌 동안 리그의 지출은 어떻게 변했을까?</h2>
+<p>보스턴·워싱턴·인디애나로 시작한 세 커리어에서 매 시즌 리그 평균을 구했습니다. 지표를 바꾼 뒤 그래프나 연도 슬라이더를 움직이면 그해의 기록을 볼 수 있습니다.</p>
+<div class="box" id="timebox">
+<div class="rowbar"><div id="point" aria-live="polite"></div><select id="indicator" aria-label="50시즌 추이 지표"></select></div>
+<svg id="plot" role="img" aria-label="연도별 평균"></svg>
+<label for="range" class="minor">시즌 종료 연도 · 2027~2076</label>
+<input type="range" id="range" min="2027" max="2076" value="2076" step="1">
+<div id="trends"></div>
+<p class="minor" id="context"></p>
+</div>
+<div class="cards">
+<article><span class="step">구단 재정</span><h3>급여 상승세가 완화됐습니다</h3><p>본 표본 40경로에서 2037년 팀 급여가 캡 대비 <strong>166.9% → 117.7%</strong>로 낮아졌습니다. 2차 에이프런을 넘은 구단도 평균 22.6팀에서 1.1팀으로 줄었습니다. AI는 남은 정원 비용과 반복 납세를 함께 계산합니다.</p></article>
+<article><span class="step">부상과 출전</span><h3>팀당 평균 271.2경기 결장</h3><p>첫해 이후 400시즌에서 팀별 10·90백분위는 <strong>176·372경기</strong>였습니다. 동시에 세 명이 결장하면 세 건입니다. 질병은 포함하고 예방 휴식은 제외했습니다. 같은 경기에서 두 구단에 출전할 수 없습니다.</p></article>
+<article><span class="step">경쟁 구도</span><h3>초반 우승은 한 팀에 쏠립니다</h3><p>오클라호마시티의 우승은 본 표본 첫 5시즌 <strong>68/200회</strong>, 이후 6시즌 19/240회입니다. 30승 이하로 마친 1,139개 구단·시즌 중 66.1%가 다음 3년 안에 플레이오프에 진출했습니다. 같은 팀이 여러 차례 포함됩니다.</p></article>
+</div>
+</section>
+
+<section class="section" id="play">
+<div class="step">03　경기와 선수 기용</div>
+<h2>전술의 차이는 슛 분포와 출전 시간에서 드러납니다</h2>
+<p>같은 대진과 시드를 고정한 14개 조건을 각 900경기씩 비교했습니다. 이 검사는 독립 경기 8,100개와 별개로 집계했습니다.</p>
+<div class="cards">
+<article><span class="step">3점 시도 · 팀 경기당</span><h3>28.8개 → 36.3개 → 44.7개</h3><p>페인트 공략, 기본, 외곽 위주 순서입니다. 안으로 파고들면 자유투 시도가 평균 23.7개에서 28.0개로 늘었습니다.</p></article>
+<article><span class="step">모션 공격과 전면 압박</span><h3>평균 득실 차 이득 +0.91점</h3><p>두 전술을 겹쳤을 때 지나치게 유리하던 효과를 줄였습니다. 기존 300경기에서 +8.42점이던 이득이 조정 뒤 +0.60점, 새 900경기에서 +0.91점이었습니다.</p></article>
+<article><span class="step">선수별 희망 출전 시간</span><h3>22분과 26분을 지시하면</h3><p>정규 명단 OVR 1위와 10위의 실제 평균 출전 시간이 36.4분·5.8분에서 <strong>22.8분·25.6분</strong>으로 변했습니다. 지시는 피로, 부상 제한과 반칙에 따라 달라집니다.</p></article>
+</div>
+<details class="box"><summary>정규시즌·플레이오프 팀 경기당 12개 지표 비교표 열기</summary>
+<p>저장소에 보관한 2025–26 정규시즌과 2026년 플레이오프 기준을 썼습니다. 독립 정규 3,690경기, PO 조건 3,690경기, 커리어 첫 40시즌과 이후 400시즌은 각각 12개 지표의 평균이 허용 폭 안에 들었습니다. 부상·휴식 등을 조합한 720경기는 기록 검증에만 썼습니다. 성공률의 허용 폭은 %p입니다.</p>
+<div class="scroll" tabindex="0"><table style="min-width:638px" aria-label="경기당 12개 지표"><thead><tr><th>통계</th><th>허용 폭</th><th>정규 기준</th><th>독립 정규</th><th>첫해</th><th>이후 10년</th><th>PO 기준</th><th>독립 PO</th></tr></thead><tbody id="gameRows"></tbody></table></div></details>
+</section>
+
+<section class="section" id="views">
+<div class="step">04　실제 게임 화면</div>
+<h2>초청부터 50년 뒤 시즌 기록까지</h2>
+<p>아래 목록에서 장면을 선택하세요. 이미지를 누르면 원본 크기로 열립니다. 브라우저로 조작해 캡처한 게임의 개별 사례입니다.</p>
+<div id="gallery" class="box">
+<div id="groups" class="filters" role="group" aria-label="화면 분류"></div>
+<div class="galleryTitle"><h3 id="shothead"></h3><select id="choose" aria-label="게임 화면 선택"></select></div>
+<p id="caption"></p>
+<button id="open" aria-label="선택한 게임 화면 크게 보기"><img id="screen" alt=""></button>
+<div class="pager"><button id="prev">← 이전</button><div class="minor" id="count"></div><button id="nextShot">다음 →</button></div>
+</div>
+<dialog id="zoom"><div class="flex"><strong id="zoomtitle"></strong><button id="close">닫기 ×</button></div><img alt="" id="zoomed"></dialog>
+</section>
+
+<section class="section" id="limits">
+<div class="step">05　검증 범위</div><h2>어디까지 확인했나</h2>
+<div class="box">
+<div class="scroll" style="margin:0"><table aria-label="구현 범위에 대한 자체 평가" style="text-align:left"><thead><tr><th>항목</th><th>확인한 내용과 한계</th><th>평가</th></tr></thead><tbody>
+<tr><td>게임 엔진</td><td>5경기 지휘와 위임, 보호 픽 이월, 4구단 거래, 부상·육성 및 저장 재개를 검사했습니다. 산하팀은 경기별 기록을 중심으로 운영합니다.</td><td>94</td></tr>
+<tr><td>데이터·CBA</td><td>정규 433명 중 396명의 연봉표를 연결했습니다. 37명의 미래 급여와 일부 2라운드 배분은 추정이며 향후 캡은 연 7% 상승을 가정합니다.</td><td>84</td></tr>
+<tr><td>화면·사용성</td><td>주요 화면은 320~1,500px에서 점검했습니다. 대화는 로컬 한국어 규칙을 쓰며 복잡한 조건은 전용 화면에서 확정합니다.</td><td>91</td></tr>
+<tr><td>검증</td><td>테스트 192개, 린트, 타입 검사와 두 빌드를 통과했습니다. 임시 Chromium에서 로컬 HTTP로 검증했습니다. 환경 정책으로 파일 직접 열기와 다른 브라우저는 확인하지 못했습니다.</td><td>95</td></tr>
+</tbody></table></div>
+<p><strong>종합 자체 평가 91/100</strong> · 위 네 항목을 같은 비중으로 합산했습니다. 통과율과 별도로 매긴 개발 점수입니다.</p>
+</div>
+<div class="note"><strong>체험 저장 사용법</strong>　게임에서 기존 커리어를 수동 슬롯이나 JSON으로 보관합니다. 구단 선택 화면의 불러오기에서 빈 수동 슬롯을 고르고 JSON 가져오기를 눌러 압축을 푼 파일을 선택하세요. 그 슬롯을 열면 이어집니다. 진행할 때 0번 자동 저장은 갱신됩니다.</div>
+</section>
+
+<section class="section" id="next">
+<div class="step">06　다음 작업 제안</div>
+<h2>드래프트에 다시 돌아오는 유망주를 추적하기</h2>
+<p>대학 편입, 참가 선언 철회, 해외 이적이 일어날 때 선수 ID와 과거 관찰 자료를 잇는 기능을 제안합니다. 현재 버전은 해외 지명권 보유와 재진입을 지원합니다.</p>
+<figure id="proposal" hidden><img id="idea" alt="향후 유망주 추적 화면의 예시"><figcaption><span class="pill">향후 시안</span>　대학·해외 리그 유망주 추적 구상입니다. 실제 동작하는 화면은 위의 게임 화면 목록에서 확인하세요.</figcaption></figure>
+<div class="cards">
+<article><span class="step">01 · Carbon High · /plan</span><h3>유망주 경력과 관찰 이력</h3><p>편입·해외 이적 뒤에도 같은 ID를 유지하고 참가를 철회한 선수가 다시 등장하면 당시 스카우트 의견과 변화한 기록을 나란히 비교합니다.</p></article>
+<article><span class="step">02 · Carbon High · /goal</span><h3>후보군과 초반 경쟁 균형</h3><p>신인 연령과 준비도의 분포를 먼저 맞춰 15~30순위를 재검사합니다. 초기 강팀의 전력 유지 기간과 재정 부담도 새 시드에서 비교합니다.</p></article>
+<article><span class="step">03 · Carbon High · /browser</span><h3>계약·지명권 근거 보강</h3><p>추정 계약 37건과 조건이 모호한 2라운드 배분부터 출처·기준일을 붙입니다. 팀 옵션, 연도별 보장액과 조건부 지명권의 미확정 사항을 게임에 표시합니다.</p></article>
+</div>
+</section>
+</main>
+<footer>
+<p>실제 경기 기준은 저장소의 2025–26시즌 비교표를 따릅니다. 지명자 보유율과 재정 수치는 시뮬레이션 결과입니다. 실존 인물의 성향과 대화는 게임 설정입니다.</p>
+<div class="flex"><a href="https://github.com/dkwkr13-del/nba-gm-/tree/integration/nba-gm-unified">GitHub 분리 브랜치 ↗</a><a href="#">맨 위로 ↑</a></div>
+</footer>
+<script>
+"use strict";
+const db = /*REPORT_DATA*/null;
+const el = id => document.getElementById(id);
+const fixed = (v,n=1) => Number(v).toFixed(n);
+const pct = v => fixed(v) + "%";
+const row = vals => {
+  const tr=document.createElement("tr");
+  vals.forEach(x=>{const td=document.createElement("td");td.textContent=x;tr.append(td)});
+  return tr;
+};
+const groupButtons=(root, ids, labels, selected, act)=>{
+  root.replaceChildren();
+  ids.forEach((id,i)=>{
+    const btn=document.createElement("button");
+    btn.textContent=labels[i];
+    btn.dataset.value=id;
+    btn.setAttribute("aria-pressed",String(id===selected));
+    btn.onclick=()=>{
+      for (const b of root.children) b.setAttribute("aria-pressed",String(b===btn));
+      act(id);
+    };
+    root.append(btn);
+  });
+};
+const definitions={
+  pct_active:"그 시점에 정규 또는 투웨이 계약이 있는 비율입니다. 다른 구단에 입단하거나 시장을 거쳐 복귀한 선수도 포함합니다.",
+  pct_played:"선택한 연차까지 NBA 정규시즌에서 한 경기 이상 뛴 비율입니다.",
+  pct_rotation:"한 시즌에 NBA 정규 30경기 이상, 평균 15분 이상 출전한 적이 있는 비율입니다.",
+  pct_allstar:"선택한 연차까지 올스타에 한 번 이상 선정된 비율입니다.",
+  pct_retired:"선택한 연차까지 은퇴로 기록된 비율입니다. 단순 미계약과 시장 이탈은 제외합니다."
+};
+let elapsed=10;
+function bars(){
+  const mode=el("compare").value, k=el("metric").value;
+  const match=mode==="pool";
+  const labels=match?["기본 후보군","자동 생성 후보군"]:["비교판 · 5B","통합판 · 7단계"];
+  const picks=match?[["after","default"],["after","generated"]]:[["before",mode],["after",mode]];
+  const data=picks.map(([v,m])=>db.cohorts.filter(r=>r.version===v&&r.mode===m&&+r.after_years===elapsed));
+  el("legend").replaceChildren(...labels.map(x=>{const span=document.createElement("span");span.textContent=x;return span;}));
+  const lines=el("bars");
+  lines.replaceChildren();
+  const buckets=[["1","5"],["6","14"],["15","30"],["31","45"],["46","60"],["61","61"],["1","60"]];
+  for(const [low,high] of buckets){
+    const duo=data.map(rs=>rs.find(r=>r.low===low&&r.high===high));
+    const name=low==="61"?"미지명":low+"–"+high;
+    const d=document.createElement("div");
+    d.className="bar";
+    const title=document.createElement("b");
+    title.textContent=name;
+    d.append(title);
+    duo.forEach((r,i)=>{
+      const track=document.createElement("i"), fill=document.createElement("em"), v=document.createElement("span");
+      fill.style.width=r[k]+"%";
+      track.append(fill);
+      v.textContent=pct(r[k]);
+      v.setAttribute("aria-label",labels[i]+" "+v.textContent);
+      d.append(track,v);
+    });
+    lines.append(d);
+    if(high==="60"&&low==="1"){
+      const metric=el("metric").selectedOptions[0].text;
+      el("which").textContent="전체 1~60순위 · "+elapsed+"년 후 "+metric;
+      el("figures").textContent=duo.map(r=>pct(r[k])).join(match?"  /  ":" → ");
+      const count=r=>Math.round(r[k]*r.n/100).toLocaleString("ko-KR");
+      el("figurenote").textContent=labels[0]+" "+count(duo[0])+"명, "+labels[1]+" "+count(duo[1])+"명입니다. 각각 20회차의 지명자 1,200명이 분모입니다.";
+    }
+  }
+  el("definition").textContent=definitions[k]+" 미지명은 초청 탈락자까지 포함하며, 기본은 820명, 생성은 1,600명입니다.";
+}
+groupButtons(el("years"),[1,3,5,10],["1년 후","3년 후","5년 후","10년 후"],elapsed,id=>{elapsed=id;bars()});
+el("compare").onchange=el("metric").onchange=bars;
+bars();
+const mnames={signed:"첫 캠프",age:"나이",ovr:"OVR",age_ovr:"나이·OVR",age_ovr_pos:"＋포지션"};
+db.matched.forEach(r=>el("matches").append(row([mnames[r.match],pct(r.default_active),pct(r.generated_active),fixed(r.difference_pp)+"%p"])));
+db.games.forEach(r=>el("gameRows").append(row([r.metric,"±"+r.tolerance,r.ref_reg,fixed(r.reg,2),fixed(r.first,2),fixed(r.later,2),r.ref_po,fixed(r.po,2)])));
+const fields=[
+ ["payroll","급여 / 캡","%","정규시즌 종료 시 데드캡을 포함한 30개 팀 평균입니다. 미래 캡은 매년 7% 오르는 설정입니다."],
+ ["pts","팀당 득점","점","정규시즌 팀별 경기당 득점입니다. 한 시즌에는 총 1,230경기가 있습니다."],
+ ["missed","팀당 결장","경기","부상·질병으로 쉰 선수별 정규 경기 수를 한 팀 단위로 더했습니다."],
+ ["superstars","OVR 90 이상","명","개막 명단 기준 리그 전체 선수 수입니다."],
+ ["aboveApron","2차 초과","팀","시즌 종료 시 2차 에이프런을 초과한 구단 수입니다. 하드캡 발동 구단 수와 구분됩니다."],
+ ["age","평균 나이","세","개막 명단 선수 전체의 평균 나이입니다."],
+ ["retire_n","은퇴","명","각 경로에서 기록한 은퇴자 수입니다. 계약하지 못하고 시장에서 사라진 선수는 별도로 처리합니다."],
+ ["taxTeams","사치세 부과","팀","사치세 기준을 넘긴 팀 수입니다."],
+ ["pace","페이스","회","기록한 공격권 수를 정규 48분 기준으로 환산한 값입니다."],
+ ["loss_pct","적자 비율","%","연간 결산에서 적자를 기록한 팀의 비율입니다."]
+];
+for (const [field,label] of fields) el("indicator").add(new Option(label,field));
+let plotLeft=0,plotSpan=0;
+function draw(){
+  const plot=el("plot");
+  const small=plot.clientWidth<460;
+  const rows=db.seasons;
+  const field=el("indicator").value;
+  const [key,name,unit,help]=fields.find(f=>f[0]===field);
+  const at=rows.findIndex(r=>r.year===el("range").value);
+  const W=Math.max(plot.clientWidth,220),H=small?224:266;
+  const l=small?38:48,r=small?8:15,t=15,b=H-27;
+  plotLeft=l;plotSpan=W-r-l;
+  const vals=rows.map(v=>+v[key]);
+  const span=Math.max(.25,Math.max(...vals)-Math.min(...vals));
+  const lo=Math.max(0,Math.floor((Math.min(...vals)-span*.08)*10)/10);
+  const hi=Math.ceil((Math.max(...vals)+span*.08)*10)/10;
+  const x=i=>l+plotSpan*i/(rows.length-1);
+  const y=v=>t+(hi-v)*(b-t)/(hi-lo);
+  const dots=vals.map((v,i)=>x(i)+","+y(v)).join(" ");
+  const label=rows[at].year+"년 · "+name+" "+fixed(vals[at])+unit;
+  el("point").textContent=label;
+  el("context").textContent=help+" 그래프의 세로축은 연도별 차이를 보기 위해 값의 범위에 맞춰집니다.";
+  el("range").setAttribute("aria-valuetext",label);
+  plot.setAttribute("viewBox","0 0 "+W+" "+H);
+  plot.setAttribute("aria-label",label+" · 50시즌 최저 "+fixed(Math.min(...vals))+unit+", 최고 "+fixed(Math.max(...vals))+unit);
+  const s=(tag,attrs,text)=>{
+    const n=document.createElementNS("http://www.w3.org/2000/svg",tag);
+    for(const k in attrs)n.setAttribute(k,attrs[k]);
+    if(text!==undefined)n.textContent=text;
+    plot.append(n);
+  };
+  plot.replaceChildren();
+  for (let i=0;i<=4;i++){
+    const v=lo+(hi-lo)*i/4;
+    s("line",{x1:l,x2:W-r,y1:y(v),y2:y(v),stroke:"#324665","stroke-dasharray":"3 4"});
+    s("text",{x:l-6,y:y(v)+4,"text-anchor":"end"},fixed(v));
+  }
+  const axis=small?[0,16,33,49]:[0,9,19,29,39,49];
+  for(const i of axis)s("text",{x:x(i),y:H-5,"text-anchor":i===0?"start":i===49?"end":"middle"},rows[i].year);
+  s("polygon",{points:l+","+b+" "+dots+" "+x(49)+","+b,fill:"#38bdf8","fill-opacity":".09"});
+  s("polyline",{points:dots,stroke:"#54d5ff","stroke-width":2.2,"stroke-linejoin":"round",fill:"none"});
+  s("line",{x1:x(at),x2:x(at),y1:t,y2:b,stroke:"#ffcd63","stroke-width":1.2,"stroke-dasharray":"4 4"});
+  s("circle",{cx:x(at),cy:y(vals[at]),r:5.5,fill:"#ffcd63",stroke:"#101c2e","stroke-width":2});
+  const box=el("trends");box.replaceChildren();
+  const show=fields.slice(0,5);
+  if(!show.find(f=>f[0]===field))show[4]=fields.find(f=>f[0]===field);
+  for(const [f,lbl,u] of show){
+    const d=document.createElement("div"),title=document.createElement("span"),val=document.createElement("b");
+    if(f===field)d.className="on";
+    title.textContent=lbl;val.textContent=fixed(rows[at][f])+u;
+    d.append(title,val);box.append(d);
+  }
+}
+el("range").oninput=el("indicator").onchange=draw;
+el("plot").onclick=ev=>{
+  const i=Math.min(49,Math.max(0,Math.round((ev.clientX-el("plot").getBoundingClientRect().left-plotLeft)/plotSpan*49)));
+  el("range").value=db.seasons[i].year;
+  draw();
+};
+addEventListener("resize",draw);
+draw();
+const shots=db.shots;
+let current=0;
+const groups=Array.from(new Set(shots.map(s=>s.group)));
+const choose=el("choose");
+for(const group of groups){
+  const node=document.createElement("optgroup");node.label=group;
+  shots.forEach((s,i)=>{if(s.group===group)node.append(new Option(s.caption,i))});
+  choose.append(node);
+}
+groupButtons(el("groups"),groups,groups,groups[0],id=>selectShot(shots.findIndex(s=>s.group===id)));
+function selectShot(i){
+  current=(i+shots.length)%shots.length;
+  const s=shots[current];
+  choose.value=String(current);
+  for(const btn of el("groups").children)btn.setAttribute("aria-pressed",String(btn.dataset.value===s.group));
+  el("screen").src=s.src;
+  el("screen").alt=s.caption;
+  el("shothead").textContent=s.group+" · "+s.caption;
+  el("caption").textContent=s.detail;
+  el("count").textContent=(current+1)+" / "+shots.length+"장";
+}
+choose.onchange=()=>selectShot(+choose.value);
+for(const [id,delta] of [["prev",-1],["nextShot",1]]){
+  el(id).onclick=()=>{
+    const top=el("gallery").getBoundingClientRect().top;
+    selectShot(current+delta);
+    if(top<-24)el("gallery").scrollIntoView({block:"start"});
+  };
+}
+el("open").onclick=()=>{
+  el("zoomed").src=shots[current].src;
+  el("zoomed").alt=el("zoomtitle").textContent=shots[current].caption;
+  el("zoom").showModal();el("zoom").scrollTo(0,0);
+};
+el("close").onclick=()=>el("zoom").close();
+selectShot(0);
+if(db.concept){
+  el("idea").src=db.concept;
+  el("proposal").hidden=false;
+}
+</script>
+</body>
+</html>
