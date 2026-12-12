@@ -72,6 +72,13 @@ function rtAgeDev() {
     const m = {}; CS.forEach(c => m[c] = n[c] ? s[c] / n[c] : 60); const o = CS.reduce((a, c) => a + m[c], 0) / CS.length; const v = {}; CS.forEach(c => v[c] = m[c] - o); return v; });
   return RT_AGE;
 }
+/* 실제 OVR별 TS% 평균(B-Ref 최근 3시즌 가중, 1,000분+ 418명, real_ratings 2026-11-27): 66 .536 · 70 .560 · 74 .582 · 78 .595 · 82 .595 · 86 .600 — 78 위로는 거의 평평 */
+const RT_TSC = [[62, .512], [66, .536], [70, .560], [74, .582], [78, .595], [82, .597], [86, .600], [99, .604]];
+function rtTsC(o) { const T = RT_TSC; if (o <= T[0][0]) return T[0][1]; for (let i = 1; i < T.length; i++) if (o <= T[i][0]) { const [a, x] = T[i - 1], [b, y] = T[i]; return x + (y - x) * (o - a) / (b - a); } return T[T.length - 1][1]; }
+/* 같은 OVR에서 나이별 TS% 차이(위 RT_TSC 대비, 같은 표본·출전 가중): 19~21세 −.028 · 22~23 −.016 · 24~25 −.011 · 26~31 0 · 32세 이상 소폭 하락(−.008, 표본 적어 완만하게).
+   젊은 선수는 같은 실력이라도 덜 효율적이고 해마다 좁혀진다 — 생성 신인이 주전이 된 뒤에도 TS가 낮게 남던 문제 */
+const RT_TSA = [[20, -.028], [23, -.016], [25, -.011], [27, 0], [31, 0], [34, -.008]];
+function rtTsA(a) { const T = RT_TSA; if (a <= T[0][0]) return T[0][1]; for (let i = 1; i < T.length; i++) if (a <= T[i][0]) { const [x0, y0] = T[i - 1], [x1, y1] = T[i]; return y0 + (y1 - y0) * (a - x0) / (x1 - x0); } return T[T.length - 1][1]; }
 function rtShift(p, d, age, flat) {   /* OVR 변화 d를 능력치에 나눠 싣는다. 성향·3점·TS·사용률도 같이 옮긴다 */
   if (!d) return; const g = rtGrp(p), W = RT_W[g].w, pr = rtProf(age, d > 0), old = p.at.slice();
   const f = RT_AT.map((k, i) => (flat ? 1 : pr[RT_GRPK[k]] * (.75 + .5 * hrand('rtp', p.id, G ? G.year : 0, i)))), den = RT_AT.reduce((a, k, i) => a + W[i] * f[i], 0) || 1;
@@ -81,12 +88,13 @@ function rtShift(p, d, age, flat) {   /* OVR 변화 d를 능력치에 나눠 싣
   p.p3 = +clamp((p.p3 || .34) + (p.at[RT_IX.three] - old[RT_IX.three]) * .0018, .2, .47).toFixed(4);
   if (!flat) {   /* 효율·사용률: 생성 선수는 makeFiller 값이 이미 OVR에 맞으므로 본뜰 때는 건드리지 않는다 */
     const sc = a => (a[RT_IX.three] + a[RT_IX.mid] + a[RT_IX.ft] + a[RT_IX.close] + a[RT_IX.layup]) / 5;
-    p.ts = +clamp((p.ts || .54) + (sc(p.at) - sc(old)) * .0015, .42, .7).toFixed(4);
-    if (p.usgVis) p.usgVis = +clamp(p.usgVis + .006 * d, .1, .38).toFixed(4);   /* 사용률: OVR 1당 0.6%p(usgCeil과 같은 기울기) */
+    p.ts = +clamp((p.ts || .54) + rtTsC(p.ovr) - rtTsC(p.ovr - d), .42, .7).toFixed(4);   /* 효율은 실제 OVR-TS 단면 곡선(RT_TSC)을 따라 오르내린다 — 옛 슈팅 능력치 차 × 0.0015는 실제 기울기의 절반도 안 돼 성장한 선수·신인 출신 주전의 TS가 시즌마다 처졌다(리그 TS .583→.575, 5시즌) */
+    if (p.usgVis) { const g = o => p.uo != null && (p.age || 27) < 27 ? Math.max(o, p.uo) : o; const u0 = p.usgVis; p.usgVis = +clamp(p.usgVis + .006 * (g(p.ovr) - g(p.ovr - d)), .1, .38).toFixed(4); if (p.usg) p.usg = Math.max(.05, p.usg + p.usgVis - u0); }   /* 시즌 중 바뀌면 이번 시즌 역할 사용률도 같은 만큼(다음 역할 배정까지 상한 유지) */   /* 사용률: OVR 1당 0.6%p(usgCeil과 같은 기울기). 드래프트 생성 유망주는 사용률이 이미 정점(uo) 기준이라 26세까지는 정점을 넘는 몫만 더한다 — 성장분을 두 번 얹어 젊은 주전 사용률이 실제보다 높아지고 리그 전체 사용률이 부풀던 문제 */
   }
 }
 function rtSync(p) {   /* OVR이 다른 곳(성장·부상·훈련)에서 바뀌었으면 능력치를 따라가게 한다 — 항상 OVR = 식 + 숨은 기여 */
-  if (!p) return p; if (!p.at) return rtEnsure(p); if (p.rtv === p.ovr) return p;
+  if (!p) return p; if (!p.at) return rtEnsure(p);
+  if (p.ts && p.age != null && p.tsAge !== p.age) { if (p.tsAge != null) p.ts = +clamp(p.ts + rtTsA(p.age) - rtTsA(p.tsAge), .42, .7).toFixed(4); p.tsAge = p.age; }   /* 나이 효율 곡선: 한 해가 지날 때만 그 차이를 더한다 */ if (p.rtv === p.ovr) return p;
   const g = rtGrp(p), d = p.ovr - (rtF(p.at, g) + (p.ir || 0)); if (Math.abs(d) > .01) rtShift(p, d, p.age || 27, false);
   p.ir = +(p.ovr - rtF(p.at, g)).toFixed(3); p.rtv = p.ovr; return p;
 }

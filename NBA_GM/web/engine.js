@@ -194,7 +194,7 @@ function makeClass(year) {
     const ec = ceil + gauss(0, sig) + gauss(0, 5), en = now + gauss(0, sig * .6);
     const board = .5 * ec + .35 * en + .15 * (en + (age - 20) * 2.5) - (age - 20) * (P.BOARD_AGE || 0);
     const lat = rnd() < .22 ? uni(.04, .09) : 0;
-    pool.push({ id: nextId(), name: mkName(), age, ovr: now, peak, tc: ceil, sig, dp: dname, arch, arch2, est: en, estCeil: ec, board, usgVis: usgCeil(peak, arch) - lat * .3, latent: lat,
+    pool.push({ id: nextId(), name: mkName(), age, ovr: now, peak, tc: ceil, sig, dp: dname, arch, arch2, est: en, estCeil: ec, board, usgVis: usgCeil(peak, arch) - lat * .3, uo: peak, latent: lat,
       ts: .555 + (peak - 78) * .002 + gauss(0, .02), medH, draftYear: year, team: null, sal: 0, years: 0, rookie: false, hist: [], flag: [], avail: 1, overseas, maxOvr: now, pick: null,
       usg: 0, mpg: 0, ppg: 0, lastPpg: null, lastUsg: null, lastMpg: null, roleBoost: 0, ss: null, mood: 70, m: 1 });
     const q = pool[pool.length - 1]; q.gpos = genPos(q);
@@ -301,8 +301,10 @@ function dumpCost(tv) { return tv >= -3 ? '부담 없음' : tv > -15 ? '2라운�
 function promoteTargets(R, t, M) {   // GM의 출전 약속(mpgTarget) → 해당 출전시간 순번까지 끌어올림 (사용자 팀만)
   if (t !== G.user) return R; for (const p of R.filter(q => q.mpgTarget || q.cDir)) { const tg = Math.max(p.mpgTarget || 0, p.cDir ? p.cDir.mpg : 0); let i = 0; M.forEach((m, j) => { if (m >= tg) i = j; }); const cur = R.indexOf(p); if (cur > i) { R.splice(cur, 1); R.splice(i, 0, p); } } return R;
 }
-const USG_POW = 1.25;   /* 사용률 정규화 지수: 실제 사용률(B-Ref USG%) 자료 기준. 옛 2(제곱)는 저사용 선수 득점을 실제의 82~94%로 누르고, 1(선형)은 고사용 선수를 85%로 눌렀다. 1.25에서 사용률 구간별 실제 대비 비율이 고르게 0.90~0.95(4개 리그 실측, scripts/ptsdiag) */
+const USG_POW = 1.5;   /* 사용률 정규화 지수: 실제 사용률(B-Ref USG%) 자료 기준. 옛 2(제곱)는 저사용 선수 득점을 실제의 82~94%로 누르고, 1(선형)은 고사용 선수를 85~89%로 눌렀다. 2026-12-12 출전 계획(minFit)·결장일 몰아 주기(USG_ABS) 뒤 다시 잼: 1.25는 사용률 20~28% 선수가 실제의 90~95%, 1.75는 득점 1위 35.6점(실제 31~34), 1.5에서 구간별 0.95~1.02(2개 리그 실측, mtool/usgdiag) */
 const USG_HEAD = .015;   /* 시즌 사용률 상한 = 보이는 사용률 +1.5%p (옛 +3%p는 스타 득점을 부풀림, §57-USG 4) */
+const USG_GMAX = .36;   /* 한 경기 사용률 상한. .40은 득점 1위 35.5·2위 33.4(실제 32.7~33.9·30.4~31.1), .36에서 33.6·32.1·30점+ 2.9명 (scoring_test 2026-12-13) */
+const USG_ABS = 5;   /* 결장·출전 변화로 그날 팀 사용률 합이 비거나(f>1) 넘칠 때(f<1), 남은 몫을 사용률 높은 선수 쪽으로 더 몰아 준다(f^(USG_ABS×사용률/0.2)) — 스타가 빠진 날 2·3옵션이 1옵션처럼 던지는 실제 모습. 선형 배분이면 2옵션 경기당 득점이 실제보다 낮았다 */
 function assignRoles(t) {
   const ek = p => G.phase === 'draft' && p.draftYear === G.year && +t !== G.user && typeof aiView === 'function' ? aiView(+t, p).est : p.est;   /* 드래프트 중 AI 구단이 막 뽑은 신인은 자기 관측으로 로테이션에 넣는다(우리 스카우트 추정이 AI 판단에 새지 않게 — aidraft_test D2) */
   const R = G.teams[t].slice().sort((a, b) => ek(b) - ek(a)), coach = G.coachNew.includes(t);
@@ -320,9 +322,14 @@ function assignRoles(t) {
   }
   { /* 1·2년차 최종 상한: 위 재분배(팀 합 고정)가 신인에게 다시 몰리는 것을 막는다 — 넘친 몫은 3년차 이상 동료에게 출전·비중 비례로 */
     let ex = 0; const vet = rot.filter(p => { const e = rkExp(p); return e < 0 || e >= 2; });
-    if (vet.length) { for (const p of rot) { const e = rkExp(p); if (e < 0 || e >= 2) continue; const lim = rkUsgCap(p, p.usgVis * rkUsgMul(p, +t)) + RK_UROOM; if (p.usg > lim) { ex += (p.usg - lim) * p.mpg; p.usg = lim; } }
+    if (vet.length) { for (const p of rot) { const e = rkExp(p); if (e < 0 || e >= 2) continue; const lim = uv(p) + RK_UROOM; if (p.usg > lim) { ex += (p.usg - lim) * p.mpg; p.usg = lim; } }
       if (ex > 0) { const room = p => Math.max(0, uv(p) + USG_HEAD - p.usg) * p.mpg, Wr = vet.reduce((a, p) => a + room(p), 0);   /* 개인 상한까지 남은 여유에 비례(여유가 모자라면 남는 몫은 비중 비례) */
         if (Wr >= ex) vet.forEach(p => p.usg += ex * room(p) / Wr / p.mpg); else { vet.forEach(p => p.usg += room(p) / p.mpg); const rest = ex - Wr, W = vet.reduce((a, p) => a + p.usg * p.mpg, 0) || 1; vet.forEach(p => p.usg += rest * p.usg / W); } } } }
+  { /* 마지막 상한 정리: 위 재분배의 최소 몫(.005)이나 신인 넘침 몫이 이미 상한인 선수에게 다시 얹히는 경우를 걷어 여유 있는 동료에게 여유 비례로 옮긴다 */
+    let ex = 0; const lim = p => rkExp(p) < 2 && rkExp(p) >= 0 ? Math.min(uv(p) + USG_HEAD, uv(p) + RK_UROOM) : uv(p) + USG_HEAD;
+    for (const p of rot) if (p.usg > lim(p)) { ex += (p.usg - lim(p)) * p.mpg; p.usg = lim(p); }
+    const room = p => Math.max(0, lim(p) - p.usg) * p.mpg, W = rot.reduce((a, p) => a + room(p), 0);
+    if (ex > 0 && W > 0) { const k = Math.min(1, ex / W); rot.forEach(p => p.usg += room(p) * k / p.mpg); } }
   R.forEach(p => { if (!p.mpg) p.usg = 0; });
 }
 const PPP = ts => .97 + (ts - .5) * 1.95;   /* 사용 플레이당 득점: 실제 ≈ 2·TS·(1−TOV비중). 옛 기울기 3.3은 약 1.9배 과해 득점왕 38점(룰_경기엔진 §57-USG 4) */
@@ -566,7 +573,7 @@ function boxFor(S, t, pts, ot = 0, pre) {   /* pre: 포제션 엔진이 만든 �
   const po = !!S.poOn && typeof poGMPG === 'function', M0 = po ? poGMPG(t) : P.GMPG;   // 플레이오프 박스(경기센터): 감독별 7~9인 로테이션·피로에 따른 출전 상한(fatigue.js), 기록은 p.ps[라운드]
   const all = promoteTargets(activeOf(S, t).sort((a, b) => b.est - a.est), t, M0); let act = all.slice(0, 10), M = M0;
   if (po && typeof poMins === 'function') { const Mm = poMins(S, t, act); act = act.filter((p, i) => Mm[i] >= 2); M = Mm.filter(m => m >= 2);   /* 2분 미만 배정은 출전 없음(나머지가 흡수) */ } else if (po) act = act.slice(0, M0.filter(m => m > 0).length);
-  const TM = 240 + 25 * ot, CAP = (po ? 46 : 42) + 5 * ot; let mins = act.map((p, i) => (!po && typeof rtMin === 'function' ? rtMin(rtSync(p), M[i]) : M[i]) * Math.max(.6, gauss(1, .1))); const k = TM / mins.reduce((a, b) => a + b, 0); mins = mins.map(m => Math.min(CAP, m * k));
+  const TM = 240 + 25 * ot, CAP = (po ? 46 : 42) + 5 * ot; let mins = act.map((p, i) => (!po && typeof rtMin === 'function' ? rtMin(rtSync(p), M[i]) : M[i]) * Math.max(.6, gauss(1, .1))); mins = minFit(mins, TM, CAP);
   if (S.poOn && typeof poMinsAdj === 'function') mins = poMinsAdj(S, t, act, mins);   // 플레이오프: 경기 중 부상(일찍 빠짐). 1인 상한은 플레이오프 46분(부상·퇴장·피로 조정 흡수)
   const FO = (S._fo || {})[t], fi = FO != null ? act.findIndex(p => p.id === FO) : -1;   // 6반칙 퇴장: 그 선수는 일찍 빠지고 나머지가 시간을 나눠 맡는다
   if (fi >= 0) { const keep = Math.max(6, Math.round(mins[fi] * (.5 + .35 * hrand(hsalt(), 'gfom', G.year, typeof gcK === 'function' ? gcK(S) : S.day, t, FO)))), d = mins[fi] - keep;
@@ -636,11 +643,17 @@ function pxInt(m, T, cap) {   /* 정수 분, 합 = T, 1인 상한 cap (gamecente
   const fill = ok => { for (let ex = 0; rem > 0 && ex < 8;) { let moved = false; for (const i of ord) { if (rem <= 0) break; if (ok(i) && fl[i] < cap + ex) { fl[i]++; rem--; moved = true; } } if (!moved) ex++; } };
   fill(i => m[i] > 0); fill(() => true); for (const i of ord) { if (rem >= 0) break; if (fl[i] > 0) { fl[i]--; rem++; } } return fl;
 }
+function minFit(m, T, cap, prop) {   /* 출전 계획을 팀 합 T에 맞춘다. 넘치면 벤치 쪽에서 먼저 덜어 낸다(전원이 건강할 때 실제로는 주전 분이 아니라 9·10번째 선수 분이 줄어든다 — 시즌 평균 출전 분은 결장 경기를 빼고 낸 값이라 10명 합이 240분을 넘는다). 모자라면 비례로 늘린다 */
+  const s = m.reduce((a, b) => a + b, 0); if (s <= T || prop) return m.map(x => Math.min(cap, x * T / s));   /* PO는 감독 로테이션 계획(poMins)을 그대로 비례로 맞춘다 — 짧게 돌리는 팀의 주전 부담이 살아 있게 */
+  let ex = s - T, r = m.slice(); for (let it = 0; it < 6 && ex > 1e-6; it++) { const w = r.map(x => x > 0 ? x * Math.pow(Math.max(0, 1 - x / MF_TOP), 2) : 0), W = w.reduce((a, b) => a + b, 0); if (!W) break;
+    let cut = 0; r = r.map((x, i) => { const d = Math.min(x, ex * w[i] / W); cut += d; return x - d; }); ex -= cut; }
+  if (ex > 1e-6) { const k = T / r.reduce((a, b) => a + b, 0); r = r.map(x => x * k); } return r.map(x => Math.min(cap, x)); }
+const MF_TOP = 44;   /* minFit 가중: 이 분에 가까울수록 덜 깎는다 */
 function pxMins(S, t, R, fo) {   /* 정규 시간 출전 분(합 240) — boxFor와 같은 규칙, 난수만 엔진 전용 */
   const po = !!S.poOn && typeof poGMPG === 'function', M0 = po ? poGMPG(t) : P.GMPG, gs = () => Math.sqrt(-2 * Math.log(1 - R())) * Math.cos(2 * Math.PI * R());
   let act = promoteTargets(activeOf(S, t).sort((a, b) => b.est - a.est), t, M0).slice(0, 10), M = M0;
   if (po && typeof poMins === 'function') { const Mm = poMins(S, t, act); act = act.filter((p, i) => Mm[i] >= 2); M = Mm.filter(m => m >= 2); } else if (po) act = act.slice(0, M0.filter(m => m > 0).length);
-  const CAP = po ? 46 : 42; let mins = act.map((p, i) => (!po && typeof rtMin === 'function' ? rtMin(rtSync(p), M[i]) : M[i]) * Math.max(.6, 1 + .1 * gs())); const k = 240 / mins.reduce((a, b) => a + b, 0); mins = mins.map(m => Math.min(CAP, m * k));
+  const CAP = po ? 46 : 42; let mins = act.map((p, i) => (!po && typeof rtMin === 'function' ? rtMin(rtSync(p), M[i]) : M[i]) * Math.max(.6, 1 + .1 * gs())); mins = minFit(mins, 240, CAP, po);
   if (S.poOn && typeof poMinsAdj === 'function') mins = poMinsAdj(S, t, act, mins);
   const fi = fo != null ? act.findIndex(p => p.id === fo) : -1;
   if (fi >= 0) { const keep = Math.max(6, Math.round(mins[fi] * (.5 + .35 * hrand(hsalt(), 'gfom', G.year, typeof gcK === 'function' ? gcK(S) : S.day, t, fo)))), d = mins[fi] - keep;
@@ -670,7 +683,9 @@ function pxGame(S, h, a, ctx) {   /* 한 경기 전체: 결과 {ph, pa, ot, q, L
   const R = pxRng(ctx.seed), po = !!S.poOn, TM = [h, a].map((t, k) => { const m = pxMins(S, t, R, ctx.fo ? ctx.fo[t] : null), X = m.act.map(p => pxP(S, p)), tb = typeof tacBox === 'function' ? tacBox(S, t) : null;
     const u0 = X.map(x => x.u), top = u0.indexOf(Math.max(...u0));
     X.forEach((x, i) => { let u = x.u; if (tb) { if (tb.flat !== 1) u = Math.pow(u / .2, tb.flat) * .2; if (i === top) u *= tb.iso; if (BIGS.has(x.p.arch)) u *= tb.big; if (TS.sh.has(x.p.arch)) u *= tb.sh; if (tb.lockId === x.p.id) u *= .85; if (tb.g7 && i === top) u *= 1.25; if (tb.g7all && isClo(x.p) && x.p.ovr >= 80) u *= 1.15; } x.uw = u; x.orw = Math.pow(x.orb, PX.eR); x.drw = Math.pow(x.drb, PX.eR); x.asw = Math.pow(x.ast, PX.eA); });
-    const SL = pxSlots(m.mins, m.act.map(p => p.est), m.fi), tu = X.map(x => x.uw), c = 48 / tu.reduce((a, u, i) => a + u * m.mins[i], 0), tgt = tu.map(u => u * c);
+    const SL = pxSlots(m.mins, m.act.map(p => p.est), m.fi), tu0 = X.map(x => x.uw), f0 = 48 / tu0.reduce((a, u, i) => a + u * m.mins[i], 0), fb = 48 / X.reduce((a, x, i) => a + x.u * m.mins[i], 0), tu = tu0.map((u, i) => u * Math.pow(fb, USG_ABS * X[i].u / .2)),   /* 몰아 주기 정도는 전술 전 사용률로 잰 결장 공백(fb)만 본다 — 전술(모션의 평탄화 등)이 바꾼 합이 몰아 주기를 키우지 않게 */ c = 48 / tu.reduce((a, u, i) => a + u * m.mins[i], 0), tgt = tu.map(u => u * c);
+    { let ex = 0; tgt.forEach((u, i) => { const lim = Math.max(tu0[i] * f0, USG_GMAX); if (u > lim) { ex += (u - lim) * m.mins[i]; tgt[i] = lim; } });   /* 몰아 주기의 한계: 그날 1분당 몫 .40(실제 한 시즌 최고 사용률 약 .38) — 넘친 몫은 나머지에 비례 */
+      if (ex > 0) { const W = tgt.reduce((a, u, i) => a + (u < USG_GMAX ? u * m.mins[i] : 0), 0); if (W > 0) tgt.forEach((u, i) => { if (u < USG_GMAX) tgt[i] = u + ex * u / W; }); } }
     /* 사용률 목표 보정: 실제 사용률은 '그 선수가 뛴 라인업 안에서의 몫'이다. 게임의 1분 배치에서 각자 몫이 목표(역할 사용률, 팀 합 1로 정규화)와 같아지도록 가중치를 맞춘다(3회 반복) */
     for (let it = 0; it < 3; it++) { const sh = X.map(() => 0); for (const I of SL) { const tot = I.reduce((a, i) => a + X[i].uw, 0); for (const i of I) sh[i] += X[i].uw / tot; } X.forEach((x, i) => { if (sh[i] > 0) x.uw *= Math.pow(tgt[i] / (sh[i] / m.mins[i]), .9); }); }
     return { t, ...m, X, tb, SL, st: X.map(() => ({ min: 0, pts: 0, reb: 0, orb: 0, ast: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, stl: 0, blk: 0, tov: 0, pf: 0 })) }; });
