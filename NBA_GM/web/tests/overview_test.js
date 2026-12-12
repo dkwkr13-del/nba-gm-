@@ -22,7 +22,8 @@ const { chromium } = require('playwright'); const path = require('path');
     { reset(); draw(); const nums = [...document.querySelectorAll('.ov .ovb b')].map(x => +x.innerText), pos = nums.slice(0, 3).reduce((a, x) => a + x, 0), age = nums.slice(3).reduce((a, x) => a + x, 0);
       ok('V2', pos === G.teams[u].length && age === G.teams[u].length, `포지션 합 ${pos}, 나이 합 ${age}`); }
     // V3 부상·팀 옵션 표시, 해소되면 사라진다
-    { reset(); const S = G.S, R2 = G.teams[u].slice().sort((a, b) => b.est - a.est), p = R2[2]; S.inj[p.id] = { g: 7, txt: '무릎 염좌', g0: 7 }; p.years = 3; p.opt = [[G.year + 2, 'TO']]; const t = txt(), segs = [...document.querySelectorAll('.ov-board .ov-row')].filter(r => !r.classList.contains('ov-head') && !r.classList.contains('ov-foot'))[2].querySelectorAll('.ov-s');
+    { reset(); const S = G.S; for (const q of G.teams[u]) delete S.inj[q.id];   /* 스냅숏 시점의 실제 부상자를 비우고 시험 부상만 둔다 */
+      const R2 = G.teams[u].slice().sort((a, b) => b.est - a.est), p = R2[2]; S.inj[p.id] = { g: 7, txt: '무릎 염좌', g0: 7 }; p.years = 3; p.opt = [[G.year + 2, 'TO']]; const t = txt(), segs = [...document.querySelectorAll('.ov-board .ov-row')].filter(r => !r.classList.contains('ov-head') && !r.classList.contains('ov-foot'))[2].querySelectorAll('.ov-s');
       ok('V3', t.includes('부상 1명') && t.includes('무릎 염좌') && segs.length === 3 && segs[2].classList.contains('to') && !segs[1].classList.contains('to'), `옵션 해 빗금 ${segs[2].classList.contains('to')}`);
       delete S.inj[p.id]; ok('V3b', !txt().includes('무릎 염좌'), '회복하면 사라짐'); }
     // V4 숨은 값 비노출: 실제 OVR·잠재·추정 OVR 문자열 없음

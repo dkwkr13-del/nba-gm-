@@ -33,7 +33,7 @@ const { chromium } = require('playwright'); const path = require('path');
       G.aiNeg = []; let made = 0; for (let t = 0; t < 14; t += 2) { const X2 = G.teams[t][0]; made += negOpen({ s: t, b: t + 1, X: X2, trail: [{ o: [], k: [] }] }); }
       ok('G5', !dup && !dup2 && made === 6, `같은 구단·같은 선수 중복 거부, 동시 ${made}건에서 제한`); }
     // G6 마감 패닉·데드라인 입찰은 종전처럼 즉시, 마감 이후 열린 협상은 중단
-    { reset(); const t0 = G.tradeLog.length; let hit = 0; for (let i = 0; i < 40 && !hit; i++) { const x = G.tradeLog.length; aiTryTrade(true); if (G.tradeLog.length > x) hit = 1; } const inst = hit && !(G.aiNeg || []).length;
+    { reset(); const t0 = G.tradeLog.length, a0 = (G.aiNeg || []).length; let hit = 0; for (let i = 0; i < 40 && !hit; i++) { const x = G.tradeLog.length; aiTryTrade(true); if (G.tradeLog.length > x) hit = 1; } const inst = hit && (G.aiNeg || []).length === a0;   /* 스냅숏 이전에 끝난 협상 기록은 그대로 두고, 패닉 거래가 새 협상을 열지 않았는지만 본다 */
       reset(); const n = open(); G.flags.deadlinePassed = true; run(n, 2); G.flags.deadlinePassed = false;
       ok('G6', (inst || !hit) && n.st === 'dead' && /시한/.test(n.hist.slice(-1)[0].txt), `패닉 거래 즉시 ${hit ? '확인' : '(성사 시나리오 없음)'}, 마감 뒤 협상 중단`); }
     // G7 소문은 진행 중인 실제 협상을 취재한다(행선지 = 실제 구매 팀, 첫 제안=약/추가 제시=강), 소문이 협상을 대신 체결하지 않는다
@@ -47,9 +47,9 @@ const { chromium } = require('playwright'); const path = require('path');
     { reset(); const n = open(); run(n, 1); UI.page = 'league'; UI.tab.league = 'rumor'; render(); const a = document.querySelector('.main').innerText; UI.tab.league = 'news'; render(); const b2 = document.querySelector('.main').innerText;
       ok('G9', !/aiNeg|협상 원장|sSurplus|sGain|aiVal/.test(a + b2) && !/(판매 팀 평가|구매 팀 평가)/.test(a + b2), '소문·뉴스 화면에 AI 내부 협상·평가 비노출'); }
     // G10 한 시즌 비교(켬/끔): 거래 수가 같은 범위이고, 켬에서는 협상이 여러 날·여러 라운드에 걸쳐 일어난다
-    { const res = []; for (const on of [true, false]) { reset(); AINEG_ON = on; G.easy = true; const t0 = G.tradeLog.length; let g = 0; while (!(G.year >= 2028 && G.phase === 'reg' && G.S.day > DEADLINE_DAY - 2) && g++ < 1300) { if (G.phase === 'draft') { careerDraftStart(); const d = G.draft; while (d.i < 60) aiPickAt(d.i); draftFinish(); continue; } stepOne(); } G.easy = false;
-        const N = G.aiNeg || []; res.push({ ai: G.tradeLog.slice(t0).filter(e => e.tag === 'ai').length, negs: N.length, multi: N.filter(x => x.st === 'done' && x.i >= 1).length, span: N.filter(x => x.st === 'done').map(x => x.nx - x.c0).reduce((a, c) => Math.max(a, c), 0) }); } AINEG_ON = true;
-      ok('G10', res[0].ai >= Math.floor(res[1].ai * .5) && res[1].negs === 0 && res[0].negs >= 3 && res[0].span >= 3, `켬 AI 거래 ${res[0].ai}건(협상 ${res[0].negs}, 다라운드 ${res[0].multi}, 최장 ${res[0].span}일) / 끔 ${res[1].ai}건`); }
+    { const res = []; for (const on of [true, false]) { reset(); const pre = (G.aiNeg || []).length; AINEG_ON = on; G.easy = true; const t0 = G.tradeLog.length; let g = 0; while (!(G.year >= 2028 && G.phase === 'reg' && G.S.day > DEADLINE_DAY - 2) && g++ < 1300) { if (G.phase === 'draft') { careerDraftStart(); const d = G.draft; while (d.i < 60) aiPickAt(d.i); draftFinish(); continue; } stepOne(); } G.easy = false;
+        const N = G.aiNeg || []; res.push({ pre, ai: G.tradeLog.slice(t0).filter(e => e.tag === 'ai').length, negs: N.length, multi: N.filter(x => x.st === 'done' && x.i >= 1).length, span: N.filter(x => x.st === 'done').map(x => x.nx - x.c0).reduce((a, c) => Math.max(a, c), 0) }); } AINEG_ON = true;
+      ok('G10', res[0].ai >= Math.floor(res[1].ai * .5) && res[1].negs === res[1].pre &&   /* 끔: 스냅숏 이전 기록 외 새 협상 없음 */ res[0].negs >= 3 && res[0].span >= 3, `켬 AI 거래 ${res[0].ai}건(협상 ${res[0].negs}, 다라운드 ${res[0].multi}, 최장 ${res[0].span}일) / 끔 ${res[1].ai}건`); }
     // H0~H3 단장 성격: 인내심 → 라운드 간격·철수, 정직성 → 협상이 소문으로 새는 정도(숨은 값, 화면에는 결과만)
     { reset(); const sT = G.teams[0] && 3, bT = 7; const set = (t, o) => Object.assign(gmOf(t), o); const mk = id => ({ id, s: 3, b: 7 });
       set(3, { patience: .9 }); const pat = [...Array(60).keys()].map(i => negGap(mk(100 + i), 0)); set(3, { patience: .1 }); const imp = [...Array(60).keys()].map(i => negGap(mk(100 + i), 0));

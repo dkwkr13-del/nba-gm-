@@ -22,7 +22,7 @@ const { chromium } = require('playwright'); const path = require('path');
       const d = G.draft, i = found.i, o = found.o, ks = o.extra.filter(a => a.k).map(a => a.k), r = dtAccept(0, true);
       const got = d.seq[o.j] === me() && d.seq[i] === o.U && ks.every(id => pickById(id).own === me());
       while (!draftStepAI()) draftUserPick(draftRecommend().id); const row = d.log.find(x => x.n === o.j + 1), row2 = d.log.find(x => x.n === i + 1);
-      ok('T3', r.ok && got && row.t === me() && row2.t === o.U && row.via === d.orig[o.j] && d.orig[o.j] !== me(),  `${i + 1}번 → ${ABBR[o.U]}, 받은 것 ${o.txt}; ${o.j + 1}번에서 우리가 ${row.name} 지명`); }
+      ok('T3', r.ok && got && row.t === me() && (row2.t === o.U || (d.dt && d.dt.log || []).some(e => e.at === i + 1 && e.kind === 'up' && e.b === o.U && e.a === row2.t)) && row.via === d.orig[o.j] && d.orig[o.j] !== me(),  `${i + 1}번 → ${ABBR[o.U]}${row2.t !== o.U ? `(이후 ${ABBR[row2.t]}가 재트레이드업)` : ''}, 받은 것 ${o.txt}; ${o.j + 1}번에서 우리가 ${row.name} 지명`); }
     // T4 우리 차례에 온 전화: 일부 시드에서 발생, 거절하면 사라짐(문의는 별도), 같은 상황 같은 제안
     { let hit = null; for (let s = 1; s <= 30 && !hit; s++) { toDraft(s, (s * 7) % 30); while (!draftStepAI()) { const i = G.draft.i, L = dtUserOffers(i, false); if (L.length) { hit = { s, i, L }; break; } draftUserPick(draftRecommend().id); } }
       const same = hit && JSON.stringify(dtUserOffers(hit.i, false)) === JSON.stringify(hit.L); dtDecline(); const gone = hit && dtUserOffers(hit.i, false).length === 0;

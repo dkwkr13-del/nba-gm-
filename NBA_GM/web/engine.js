@@ -194,9 +194,10 @@ function promoteTargets(R, t, M) {   // GM의 출전 약속(mpgTarget) → 해�
 }
 /* 팀 합 재분배 뒤 개인 슈팅 비중 상한 여유(공개 상한 usgVis 대비). 상한이 높은 스타일수록 여유를 줄인다:
    종전 일괄 +.03은 제곱 가중 재분배가 스타를 상한까지 밀어 실제 비중보다 +.045(득점 +4~5) 높였다 — 리그 득점 합은 고정이라 그만큼 2·3옵션이 덜 넣었다.
-   기준(B-Ref 2023-24~2025-26 40경기+): 득점 1위 31.1~33.9 · 30점+ 2~3명 · 25점+ 13~16명 · 20점+ 40~47명 */
-const USG_KNEE = .26, USG_SLOPE = .8, USG_ST = () => P.USG_ST != null ? P.USG_ST : .95;   /* 넘친 몫 중 주전(상위 5) 몫. 2시드×4시즌 측정: 득점 1위 38.0→33.3 · 2위 35.2→31.2 · 5위 31.8→28.5 · 30점+ 6.1→2.8명 */
-const USG_M = u => P.USG_CAPM != null ? P.USG_CAPM : .03 - Math.max(0, u - USG_KNEE) * (P.USG_SLOPE != null ? P.USG_SLOPE : USG_SLOPE);
+   기준(B-Ref 2023-24~2025-26 40경기+): 득점 1위 31.1~33.9 · 30점+ 2~3명 · 25점+ 13~16명 · 20점+ 40~47명
+   중간층 보정(부상 결장 실제 수준화와 함께): 무릎 .26→.28·기울기 .8→1.1 — 사용률 .26~.28 2·3옵션의 여유를 되살리고 최상위만 줄인다. */
+const USG_BASE = .03, USG_KNEE = .28, USG_SLOPE = 1.1, USG_ST = () => P.USG_ST != null ? P.USG_ST : .95;   /* 넘친 몫 중 주전(상위 5) 몫. 2시드×4시즌 측정: 득점 1위 38.0→33.3 · 2위 35.2→31.2 · 5위 31.8→28.5 · 30점+ 6.1→2.8명 */
+const USG_M = u => P.USG_CAPM != null ? P.USG_CAPM : (P.USG_BASE != null ? P.USG_BASE : USG_BASE) - Math.max(0, u - (P.USG_KNEE != null ? P.USG_KNEE : USG_KNEE)) * (P.USG_SLOPE != null ? P.USG_SLOPE : USG_SLOPE);
 function assignRoles(t) {
   const R = G.teams[t].slice().sort((a, b) => b.est - a.est), coach = G.coachNew.includes(t);
   promoteTargets(R, t, P.MPG);
@@ -375,6 +376,10 @@ function newLeague(seed, user) {
 }
 
 // ── 경기 엔진 ──
+/* 정규시즌 부상: 하루 발생률·기간 분포(1~3경기 / 4~15 / 16~45 / 시즌 아웃 누적 경계).
+   이전 .0045·[.6,.9,.98]은 주전이 시즌 평균 약 78경기를 뛰어 실제보다 결장이 훨씬 적었다 — B-Ref 2023-24~2025-26(2026-12-11 열람) 경기당 30분+ 선수 평균 57~66경기,
+   25~30분 59~64경기. 발생률·분포는 설계 추정(트레이드 공백·로테이션 이탈·탱킹 휴식은 따로 모델링하지 않아 시뮬 30분+ 평균은 약 67경기). 시즌 아웃 비율은 1%로 낮춰 시즌당 약 6~8건. */
+const INJ_DAY = () => P.INJ_DAY != null ? P.INJ_DAY : .016, INJ_LEN = () => P.INJ_LEN || [.45, .8, .99];
 const INJ_TXT = ['발목 염좌', '무릎 타박상', '햄스트링 긴장', '허리 통증', '손가락 골절', '어깨 부상', '종아리 근육 파열', '안면 타박'];
 function alloc(total, w, noise) {
   w = w.map(x => Math.max(1e-6, x * Math.max(.3, gauss(1, noise)))); const s = w.reduce((a, b) => a + b, 0); const raw = w.map(x => total * x / s), fl = raw.map(Math.floor);
@@ -389,15 +394,25 @@ function newSeason() {
 const activeOf = (S, t) => { const A = G.teams[t].filter(p => !S.inj[p.id] && !(S.dnp && !S.poOn && S.dnp[p.id]));   /* 정규시즌 그날 휴식(load.js) 제외 */ return typeof twActive === 'function' ? A.concat(twActive(S, t, A.length)) : A; };   // 투웨이: 정규시즌 콜업분 포함
 function strength(S, t) { const M = S.poOn && typeof poGMPG === 'function' ? poGMPG(t) : P.GMPG, act = promoteTargets(activeOf(S, t).sort((a, b) => b.ovr - a.ovr), t, M); const pen = typeof stfPen === 'function' ? stfPen : () => 0; return (A10 => { const Mm = S.poOn && typeof poMins === 'function' ? poMins(S, t, A10) : M, fp = S.poOn && typeof fatPen === 'function' ? fatPen : S._rl && typeof rlPen === 'function' ? rlPen : () => 0; return A10.reduce((a, p, i) => a + (p.ovr - 70 - pen(S, p) - fp(S, p)) * (Mm[i] || 0), 0); })(act.slice(0, 10)) / 240 + (typeof stfTeamAdj === 'function' ? stfTeamAdj(t) : 0); }
 function say(txt, kind = 'news', extra = {}) { G.news.push(Object.assign({ d: dateStr(), txt, kind }, extra)); if (G.news.length > 400) G.news.shift(); }
-function boxFor(S, t, pts, ot = 0) {
+/* 가비지 타임: 정규시즌 큰 점수 차(12점 이상, 시뮬 경기의 약 26%·18점 이상 약 10%) 경기의 막판, 로테이션 밖 벤치(활성 11~13번째)가 주전 시간을 나눠 받는다.
+   실제 NBA는 한 경기에 팀당 10명 넘게 뛰는 일이 흔하고 2023-24~2025-26 40경기 이상 출전자가 시즌당 352~367명(B-Ref, 2026-12-11 열람)인데,
+   10인 고정 로테이션만으로는 약 305명이었다. 점수 차 기준·인원·분은 설계 추정. 경기 결과·전력 계산(GMPG 계획)은 그대로, 박스 분배만 바뀐다. */
+const GBG_M = 12, GBG_BIG = 18;
+function gbgMins(S, t, d, nb, ot) { if (S.poOn || ot || Math.abs(d) < GBG_M || nb <= 0) return [];
+  const k = typeof gcK === 'function' ? gcK(S) : S.day, big = Math.abs(d) >= GBG_BIG, n = Math.min(nb, big ? 3 : 1 + (hrand('gbgn', G.year, k, t) < .5 ? 1 : 0));
+  return [...Array(n)].map((_, i) => (big ? 5 : 3) + Math.floor(hrand('gbgm', G.year, k, t, i) * (big ? 5 : 3))); }
+function boxFor(S, t, pts, ot = 0, d = 0) {
   const po = !!S.poOn && typeof poGMPG === 'function', M0 = po ? poGMPG(t) : P.GMPG;   // 플레이오프 박스(경기센터): 감독별 7~9인 로테이션·피로에 따른 출전 상한(fatigue.js), 기록은 p.ps[라운드]
-  let act = promoteTargets(activeOf(S, t).sort((a, b) => b.est - a.est), t, M0).slice(0, 10), M = M0;
+  const all = promoteTargets(activeOf(S, t).sort((a, b) => b.est - a.est), t, M0); let act = all.slice(0, 10), M = M0;
+  const gb = po ? [] : gbgMins(S, t, d, Math.min(3, all.length - 10), ot);
   if (po && typeof poMins === 'function') { const Mm = poMins(S, t, act); act = act.filter((p, i) => Mm[i] >= 2); M = Mm.filter(m => m >= 2);   /* 2분 미만 배정은 출전 없음(나머지가 흡수) */ } else if (po) act = act.slice(0, M0.filter(m => m > 0).length);
   const TM = 240 + 25 * ot, CAP = (po ? 46 : 42) + 5 * ot; let mins = act.map((p, i) => M[i] * Math.max(.6, gauss(1, .1))); const k = TM / mins.reduce((a, b) => a + b, 0); mins = mins.map(m => Math.min(CAP, m * k));
   if (S.poOn && typeof poMinsAdj === 'function') mins = poMinsAdj(S, t, act, mins);   // 플레이오프: 경기 중 부상(일찍 빠짐). 1인 상한은 플레이오프 46분(부상·퇴장·피로 조정 흡수)
   const FO = (S._fo || {})[t], fi = FO != null ? act.findIndex(p => p.id === FO) : -1;   // 6반칙 퇴장: 그 선수는 일찍 빠지고 나머지가 시간을 나눠 맡는다
   if (fi >= 0) { const keep = Math.max(6, Math.round(mins[fi] * (.5 + .35 * hrand('gfom', G.year, typeof gcK === 'function' ? gcK(S) : S.day, t, FO)))), d = mins[fi] - keep;
     if (d > 0) { mins[fi] = keep; const os = mins.reduce((a, m, i) => i === fi ? a : a + m, 0); mins = mins.map((m, i) => i === fi ? m : Math.min(CAP, m + d * m / os)); } }
+  if (gb.length) { const g = gb.reduce((a, b) => a + b, 0), ms = mins.slice(0, 5).reduce((a, b) => a + b, 0), mb = mins.slice(5).reduce((a, b) => a + b, 0), gs = g * .75;   /* 가비지 타임 분: 주전 75%·로테이션 벤치 25% */
+    mins = mins.map((m, i) => i < 5 ? m - gs * m / ms : m - (g - gs) * m / (mb || 1)).concat(gb); act = act.concat(all.slice(10, 10 + gb.length)); }
   if (typeof gcMins === 'function') mins = gcMins(mins, TM, CAP);   // 정수 분·팀 합 240(+연장 25)
   const w = [], wr = [], wa = [];
   act.forEach((p, i) => { const m = mins[i], usg = p.usg || Math.max(.12, p.usgVis * .8), ts = p.ts - rkTs(p) - Math.max(0, usg - pUsgCeil(p)) * .6; w.push(usg * m * (.96 + (ts - .5) * 3.3));
@@ -429,7 +444,7 @@ function playGame(S, h, a, box = true) {
     if (rnd() < .5) ph += 1 + Math.floor(rnd() * 8); else pa += 1 + Math.floor(rnd() * 8); }
   let close = false, flip = false; if (tg) { [ph, pa, close, flip] = tacClutch(S, h, a, ph, pa, tg); tacAfter(S, h, a, ph, pa, close, tg); }
   const x = { ot, close, flip, fo: fo ? fo.ids : null, th: tg ? { off: tg.H.o.off, def: tg.H.o.def, pace: tg.H.o.pace } : null, ta: tg ? { off: tg.A.o.off, def: tg.A.o.def, pace: tg.A.o.pace } : null, clo: close && tg ? ((ph > pa ? tg.H : tg.A).C.clo || {}).name || null : null };
-  if (!box) return { ph, pa, x }; S._fo = x.fo; try { return { ph, pa, x, bh: boxFor(S, h, ph, ot), ba: boxFor(S, a, pa, ot) }; } finally { delete S._fo; }
+  if (!box) return { ph, pa, x }; S._fo = x.fo; try { return { ph, pa, x, bh: boxFor(S, h, ph, ot, ph - pa), ba: boxFor(S, a, pa, ot, pa - ph) }; } finally { delete S._fo; }
 }
 const DEADLINE_DAY = 52, ALLSTAR_DAY = 56;
 function playDay() {
@@ -437,12 +452,12 @@ function playDay() {
   if (typeof stfDay === 'function') stfDay(S);
   for (const id of Object.keys(S.inj)) { S.inj[id].g--; if (S.inj[id].g <= 0) { const p = findPlayer(+id), o = S.inj[id]; if (p && p.est >= 78) say(`${p.name} 부상 복귀`); delete S.inj[id]; if (p && typeof stfReturn === 'function') stfReturn(S, p, o); } }
   if (typeof rlPre === 'function') rlPre(S);   // 정규시즌 피로 회복·그날 휴식(load.js)
-  for (const t in G.teams) for (const p of G.teams[t]) { if (S.inj[p.id] || rnd() > .0045 * (typeof facInjRate === 'function' && G.user != null ? facInjRate(+t) : 1) * (typeof stfInjMul === 'function' ? stfInjMul(S, p, +t) : 1) * (typeof tacInjMul === 'function' ? tacInjMul(+t) : 1) * (typeof rlInjMul === 'function' ? rlInjMul(S, p, +t) : 1) * (typeof medInjMul === 'function' ? medInjMul(p) : 1)) continue; const r = rnd(); let g = r < .6 ? 1 + Math.floor(rnd() * 3) : r < .9 ? 4 + Math.floor(rnd() * 12) : r < .98 ? 16 + Math.floor(rnd() * 30) : 999;
+  for (const t in G.teams) for (const p of G.teams[t]) { if (S.inj[p.id] || rnd() > INJ_DAY() * (typeof facInjRate === 'function' && G.user != null ? facInjRate(+t) : 1) * (typeof stfInjMul === 'function' ? stfInjMul(S, p, +t) : 1) * (typeof tacInjMul === 'function' ? tacInjMul(+t) : 1) * (typeof rlInjMul === 'function' ? rlInjMul(S, p, +t) : 1) * (typeof medInjMul === 'function' ? medInjMul(p) : 1)) continue; const r = rnd(), IL = INJ_LEN(); let g = r < IL[0] ? 1 + Math.floor(rnd() * 3) : r < IL[1] ? 4 + Math.floor(rnd() * 12) : r < IL[2] ? 16 + Math.floor(rnd() * 30) : 999;
     if (g !== 999 && typeof facInjLen === 'function' && G.user != null) g = Math.max(1, Math.round(g * facInjLen(+t)));
     if (g !== 999 && typeof stfInjLen === 'function') g = Math.max(1, Math.round(g * stfInjLen(+t)));
     let txt = g === 999 ? '전방십자인대 파열' : g > 15 ? '피로골절' : pick(INJ_TXT); const re = typeof stfReinj === 'function' ? stfReinj(S, p, g) : null; if (re) { g = re.g; txt = '재발 — ' + txt; }
     S.inj[p.id] = { g, txt, g0: g }; if (typeof stfInjRec === 'function') stfInjRec(S, p, +t, g, txt);
-    if (+t === G.user) say(`[부상] ${p.name} — ${txt} (${g === 999 ? '시즌 아웃' : '약 ' + g + '경기 결장'})`, 'injury'); else { if (p.est >= 79 || g > 15) say(`${p.name}(${ABBR[t]}) 부상: ${txt} — ${g === 999 ? '시즌 아웃' : g <= 3 ? '단기 결장' : '결장 기간 미정(재검진 예정)'}`); if (typeof rmInjury === 'function') rmInjury(p, +t, g, txt); } }
+    if (+t === G.user) say(`[부상] ${p.name} — ${txt} (${g === 999 ? '시즌 아웃' : '약 ' + g + '경기 결장'})`, 'injury'); else { if ((p.est >= 79 && g > 3) || (p.est >= 83 && g <= 3) || g > 15) say(`${p.name}(${ABBR[t]}) 부상: ${txt} — ${g === 999 ? '시즌 아웃' : g <= 3 ? '단기 결장' : '결장 기간 미정(재검진 예정)'}`); if (typeof rmInjury === 'function') rmInjury(p, +t, g, txt); } }
   G.lastDay = []; S._rl = 1;
   for (const [h, a] of S.sched[S.day]) {
     const r = playGame(S, h, a); if (typeof rlPost === 'function') rlPost(S, h, a, r); const w = r.ph > r.pa ? h : a, l = w === h ? a : h; S.rec[w][0]++; S.rec[l][1]++;

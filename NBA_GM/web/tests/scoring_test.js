@@ -18,7 +18,7 @@ const { chromium } = require('playwright'); const path = require('path');
     const avg = f => S.reduce((a, x) => a + f(x), 0) / S.length;
     ok('S1', avg(x => x.top) >= 31 && avg(x => x.top) <= 35.5, `득점 1위 평균 ${avg(x => x.top).toFixed(1)}점 (${S.length}시즌; 실제 31.1~33.9, 허용 31~35.5)`);
     ok('S2', avg(x => x.s2) <= 33 && avg(x => x.s5) <= 30.5, `2위 ${avg(x => x.s2).toFixed(1)} · 5위 ${avg(x => x.s5).toFixed(1)} (실제 30.4~31.1 · 27.1~28.3)`);
-    ok('S3', avg(x => x.c30) >= .8 && avg(x => x.c30) <= 4, `30점+ 시즌당 ${avg(x => x.c30).toFixed(1)}명 (실제 2~3, 허용 0.8~4) · 25점+ ${avg(x => x.c25).toFixed(1)}명 (실제 13~16 — 중간층 깊이는 미보정)`);
+    ok('S3', avg(x => x.c30) >= .8 && avg(x => x.c30) <= 4, `30점+ 시즌당 ${avg(x => x.c30).toFixed(1)}명 (실제 2~3, 허용 0.8~4) · 25점+ ${avg(x => x.c25).toFixed(1)}명 (실제 13~16 — 중간층은 depth_test)`);
     ok('S4', capN >= 50 && capBad === 0, `AI 구단 상한 .30+ 선수 ${capN}건 중 개인 상한 초과 ${capBad}건`);
     return out;
   });

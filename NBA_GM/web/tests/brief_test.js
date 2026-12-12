@@ -18,7 +18,8 @@ const { chromium } = require('playwright'); const path = require('path');
       ok('B1', crit.length && crit.slice(0, 3).every(m => t.includes(m.title)) && t.includes(`다음 경기 ${g[0] === u ? 'vs' : '@'} ${teamName(opp)}`) && t.includes(`트레이드 마감 ${DEADLINE_DAY - S.day}경기 뒤`) && t.includes(`${DEADLINE_DAY - S.day}경기 뒤 — 마감`)
         && t.includes(`${rk}위 · ${r[0]}승 ${r[1]}패`) && badges && +badges.textContent === items.length, `결정 ${crit.length}건 중 3건 표시·다음 경기 ${teamName(opp)}·마감 ${DEADLINE_DAY - S.day}경기 뒤·${rk}위 ${r[0]}-${r[1]}·배지 ${badges && badges.textContent}=항목 ${items.length}`); }
     // B2 부상·몸 상태·복귀 관리가 실제 상태에서 나온다
-    { reset(); const S = G.S, R = rlTop(u).filter(p => p.mpg > 0); S.inj[R[2].id] = { g: 9, txt: '발목 염좌', g0: 9 }; S.rf[R[0].id] = 95; S.ret = S.ret || {}; S.ret[R[1].id] = { g: 12, lim: 4, rust: 0 }; const t = txt();
+    { reset(); const S = G.S; for (const p of G.teams[u]) delete S.inj[p.id]; S.rf = {}; S.ret = {};   /* 스냅숏 시점의 실제 부상·복귀 관리를 비우고 시험 상태만 둔다 */
+      const R = rlTop(u).filter(p => p.mpg > 0); S.inj[R[2].id] = { g: 9, txt: '발목 염좌', g0: 9 }; S.rf[R[0].id] = 95; S.ret = S.ret || {}; S.ret[R[1].id] = { g: 12, lim: 4, rust: 0 }; const t = txt();
       ok('B2', t.includes('부상 결장 1명') && t.includes(`${R[2].name} 약 9경기`) && t.includes('몸이 무거운 주전') && t.includes(R[0].name) && t.includes('복귀 관리 중 1명') && t.includes(R[1].name), `부상 ${R[2].name} 9경기·무거운 ${R[0].name}·복귀 관리 ${R[1].name}`);
       // 부상 선수가 없어지면 항목도 사라진다
       delete S.inj[R[2].id]; S.rf = {}; S.ret = {}; const t2 = txt(); ok('B2b', !t2.includes('부상 결장') && !t2.includes('몸이 무거운') && !t2.includes('복귀 관리 중'), '상태가 풀리면 항목도 사라짐'); }
