@@ -116,11 +116,11 @@ function record(d: DevelopmentProfile, skills: Skills, date: string, event: stri
   return { ...d, skills, history: [{ date, event, from, to, changes }, ...d.history].slice(0, 24) };
 }
 
-export function trainDetails(p: Player, focus: TrainingFocus, date: string, title: string) {
+export function trainDetails(p: Player, focus: TrainingFocus, date: string, title: string, ceiling = 99) {
   const d = detailFor(p);
   const list = targets[focus];
   const next = makeSkills(k => d.skills[k] + (list.includes(k) ? (list.indexOf(k) < 2 ? 2 : 1) : 0));
-  const to = Math.min(99, d.openingOvr + 8, p.ovr + Number(p.ovr < 97 && list.some(k => next[k] > d.skills[k])));
+  const to = Math.min(ceiling, 99, d.openingOvr + 8, p.ovr + Number(p.ovr < 97 && list.some(k => next[k] > d.skills[k])));
   p.developmentProfile = record(d, next, date, title, p.ovr, Math.max(p.ovr, to));
   p.ovr = Math.max(p.ovr, to);
 }

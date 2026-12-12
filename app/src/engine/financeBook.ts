@@ -18,6 +18,8 @@ export type ReleaseCharge = {
   stretched: boolean;
 };
 export type FiscalRecord = {
+  payrollGoal?: number;
+  deadCap?: number;
   year: number;
   payroll: number;
   tax: number;

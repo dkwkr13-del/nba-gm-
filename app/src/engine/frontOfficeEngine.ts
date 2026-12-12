@@ -1,3 +1,4 @@
+import {clubStaffEffect} from './clubRelations';
 import {budgetEffects} from './fiscal';
 import type {
   ActivityLog,
@@ -243,10 +244,11 @@ export function computeTeamStaffSynergy(team: Team): TeamStaffSynergy {
     Math.max(0, hcScale * 0.6 + list.reduce((acc, m) => acc + m.defBonus, 0)).toFixed(2)
   );
   const {development,medical}=budgetEffects(team);
+  const teamwork=clubStaffEffect(team);
   const devBonus = Number(
-    Math.max(0, development+(team.coach.archetype === 'Player Whisperer' ? 0.5 : 0.1) + list.reduce((acc, m) => acc + m.devBonus, 0)).toFixed(2)
+    Math.max(0, teamwork+development+(team.coach.archetype === 'Player Whisperer' ? 0.5 : 0.1) + list.reduce((acc, m) => acc + m.devBonus, 0)).toFixed(2)
   );
-  const medBonus = Math.min(28, Math.max(0, Math.round(medical+list.reduce((acc, m) => acc + m.medBonus, 0))));
+  const medBonus = Math.min(28, Math.max(0, Math.round(teamwork*2+medical+list.reduce((acc, m) => acc + m.medBonus, 0))));
   const assistantPayroll = list.reduce((acc, m) => acc + m.salary, 0);
 
   return {

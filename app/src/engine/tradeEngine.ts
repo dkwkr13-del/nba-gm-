@@ -1,3 +1,4 @@
+import {movedPlayer} from './clubRelations';
 import {salaryMatch,recordExchange} from './exchange';
 import { applyLedger,availableAssets,validateLedger } from './pickLedger';
 import { remember, valuationFactor } from './gmRelations';
@@ -606,6 +607,7 @@ export function applyMultiTeamTrade(
     }
   }
 
+  for(const mv of movedPlayers)movedPlayer(teamMap.get(mv.fromId)!,mv.player,date);
   // Add incoming players to destination teams
   for (const mv of movedPlayers) {
     const src = teamMap.get(mv.fromId)!;

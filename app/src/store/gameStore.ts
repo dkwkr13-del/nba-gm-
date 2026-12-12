@@ -1,5 +1,6 @@
+import {clubAction,relationshipGame,applyOwnerFeedback,movedPlayer,recordBond,GM,playerKey,coachId,staffKey,ownerId,reconcilePacts,type ClubMove} from '../engine/clubRelations';
 import {book,bookRelease,payroll,type BudgetPlan} from '../engine/financeBook';
-import {closeFinance,fiscalTrust} from '../engine/fiscal';
+import {closeFinance,fiscalTrust,ownerLine} from '../engine/fiscal';
 import {negotiateExtension,type ExtensionOffer} from '../engine/extension';
 import {closeLedger,seedLedger} from '../engine/pickLedger';
 import {runSummer,type SummerCommand} from '../engine/summerFlow';
@@ -316,6 +317,7 @@ interface GameStore {
   signFreeAgent: (faId: string, salary: number, contractLabel: string, isTwoWay: boolean) => Promise<void>;
   waivePlayer: (playerId: string,stretch?:boolean) => Promise<void>;
   changeBudget:(plan:BudgetPlan)=>Promise<void>;
+  clubMove:(move:ClubMove)=>Promise<boolean>;
   extendContract:(id:string,offer:ExtensionOffer,sign:boolean)=>Promise<void>;
   proposeTrade: (proposal: MultiTeamTradeProposal) => Promise<void>;
   executeMultiTeamTrade: (proposal: MultiTeamTradeProposal) => Promise<boolean>;
@@ -663,6 +665,8 @@ function runSimulationUntil(
             if (p.isTwoWay) p.twoWayGames = nextStats[p.id]?.gp ?? 0;
           }
         }
+        relationshipGame(home,g.date,res.homeBox,homeWon,state.cba,home.id===state.userTeamId,newInbox,newLogs);
+        relationshipGame(away,g.date,res.awayBox,!homeWon,state.cba,away.id===state.userTeamId,newInbox,newLogs);
         applyPostGameFatigueAndMedical({
           team: home,
           boxScore: res.homeBox,
@@ -961,6 +965,8 @@ function runSimulationUntil(
     newLogs,
   });
 
+  const club=marketAdvance.teams.find(t=>t.id===state.userTeamId);
+  if(club)nextFrontOffice=applyOwnerFeedback(club,nextFrontOffice);
   return {
     teams: marketAdvance.teams,
     freeAgents: marketAdvance.freeAgents,
@@ -1538,6 +1544,26 @@ export const useGameStore = create<GameStore>((set, get) => ({
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
+  clubMove:async(move)=>{
+    const s=get();
+    if(!s.userTeamId||s.offseason||s.playoffs){
+      set({toast:{message:'구단 면담은 캠프부터 정규시즌까지 진행할 수 있습니다.',tone:'info'}});return false;
+    }
+    const teams=s.teams.map(t=>t.id===s.userTeamId?structuredClone(t):t);
+    const t=teams.find(v=>v.id===s.userTeamId)!;
+    try{
+      const result=clubAction(t,s.frontOffice,s.cba,s.currentDate,move,s.scouting);
+      const frontOffice=applyOwnerFeedback(t,s.frontOffice);
+      const lockerRoom=s.lockerRoom?{...s.lockerRoom,teamChemistry:t.chemistry??s.lockerRoom.teamChemistry,
+        lockerMorale:Math.round(t.players.reduce((n,p)=>n+(p.morale??65),0)/Math.max(1,t.players.length))}:null;
+      const item:ActivityLog={id:'club-'+Date.now(),date:s.currentDate,type:'system',message:'[구단 관계] '+result.said+' · '+result.reply};
+      set({teams,frontOffice,lockerRoom,logs:move.action==='ask'?s.logs:[item,...s.logs].slice(0,200)});
+      await get().saveToSlot(0,'자동 저장 (AUTO)');
+      return true;
+    }catch(err){
+      set({toast:{message:err instanceof Error?err.message:'면담 조건을 확인하세요.',tone:'error'}});return false;
+    }
+  },
   changeBudget:async(plan)=>{
     const s=get();
     if(!s.userTeamId||s.offseason&&!s.freeAgency)return;
@@ -1576,6 +1602,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     };
     const addedDeadCap=bookRelease(nextTeam,player,state.seasonStartYear,stretch?'스트레치 방출':'웨이브',stretch);
     nextTeam.payroll=payroll(nextTeam);
+    if(team.people){nextTeam.people=structuredClone(team.people);movedPlayer(nextTeam,player,state.currentDate)}
 
     const nextTeams = [...state.teams];
     nextTeams[teamIdx] = nextTeam;
@@ -2116,7 +2143,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
 
     const nextTeams = structuredClone(state.teams);
-    nextTeams[idx] = res.team;
+    nextTeams[idx] = structuredClone(res.team);
+    reconcilePacts(nextTeams[idx],state.currentDate);
+    recordBond(nextTeams[idx],coachId(nextTeams[idx]),GM,state.currentDate,res.note,1,3,0);
     set({
       teams: nextTeams,
       frontOffice: res.frontOffice,
@@ -2148,7 +2177,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
 
     const nextTeams = structuredClone(state.teams);
-    nextTeams[idx] = res.team;
+    nextTeams[idx] = structuredClone(res.team);
+    reconcilePacts(nextTeams[idx],state.currentDate);
+    recordBond(nextTeams[idx],staffKey(candidateId),GM,state.currentDate,res.note,2,3,0);
+    recordBond(nextTeams[idx],staffKey(candidateId),coachId(nextTeams[idx]),state.currentDate,'신임 스태프의 첫 회의',1,2,0);
     set({
       teams: nextTeams,
       frontOffice: res.frontOffice,
@@ -2249,6 +2281,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       };
     }
 
+    const positive=(choice.moraleDelta??0)>0;
+    recordBond(res.team,playerKey(topic.playerId),GM,state.currentDate,topic.playerName+' 면담 · '+choice.label,positive?5:-2,positive?1:3,positive?-5:5);
     const log: ActivityLog = {
       id: `log-meet-${Date.now()}`,
       date: state.currentDate,
@@ -2334,6 +2368,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       };
     }
 
+    const publicity='기자회견 · '+choice.label;
+    const impact=Math.sign(choice.moraleDelta??choice.chemistryDelta??0);
+    const target=activePress.targetPlayerId?playerKey(activePress.targetPlayerId):coachId(res.team);
+    recordBond(res.team,target,GM,state.currentDate,publicity,impact*4,impact*2,-impact*5);
+    if(res.trustDelta)recordBond(res.team,ownerId(res.team),GM,state.currentDate,publicity,res.trustDelta,0,-res.trustDelta);
     const log: ActivityLog = {
       id: `log-press-${Date.now()}`,
       date: state.currentDate,
@@ -3483,10 +3522,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const adv = advanceScoutingByDate(state.scouting, state.upcomingDraftClass, date, 'complete', state, true);
     const ordered = orderByPublicRank(state.upcomingDraftClass, adv.scouting!.reports);
     const teams = structuredClone(advanceRights(state.teams, draftYear));
+    for(const t of teams)reconcilePacts(t,date,true);
     const off = runDraftLottery(teams, draftYear, ordered, state.playoffs);
     const rounds:Record<string,number>={};
     for(const series of state.playoffs.series)for(const id of [series.lowSeedId,series.highSeedId])rounds[id]=Math.max(rounds[id]??0,series.round);
-    closeFinance(teams,state.seasonStartYear,state.cba,rounds);
+    closeFinance(teams,state.seasonStartYear,state.cba,rounds,{[state.userTeamId]:ownerLine(state.frontOffice?.ownerArchetype,state.cba)});
     closeLedger(teams,draftYear,off.pickSlots,state.cba);
 
     if (state.userTeamId && off.pickSlots[0]?.ownerTeamId === state.userTeamId) {

@@ -1,3 +1,4 @@
+import {relationDiscount} from './clubRelations';
 import {issueTpe,maxBand} from './exchange';
 import {bindCap,book,payroll,salarySchedule} from './financeBook';
 import { validateLedger } from './pickLedger';
@@ -561,6 +562,7 @@ export function evaluateFaOfferInterest(params: {
     weighted -= 10;
   }
 
+  weighted+=relationDiscount(team,{id:fa.careerId??fa.rookieMeta?.careerId??fa.id,name:fa.name})*110;
   const interestScore = Math.max(5, Math.min(99, Math.round(weighted)));
 
   let verdict: FaInterestEvaluation['verdict'] = 'reject';

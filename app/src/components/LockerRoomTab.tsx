@@ -26,11 +26,12 @@ import {
   getRoleExpectationLabel,
   getRoleSatisfactionMeta,
 } from '../engine/narrativeEngine';
+import { ClubRoom } from './ClubRoom';
 import { useGameStore } from '../store/gameStore';
 import type { MediaPostCategory, NarrativeChoice, NarrativeChoiceTone } from '../types/game';
 import { getOvrTier } from '../utils/format';
 
-type LockerSubTab = 'hub' | 'media' | 'history';
+type LockerSubTab = 'people' | 'hub' | 'media' | 'history';
 type MediaFilter = 'all' | MediaPostCategory;
 
 const TONE_META: Record<NarrativeChoiceTone, { label: string; cls: string }> = {
@@ -289,6 +290,14 @@ export function LockerRoomTab() {
               )}
             </button>
             <button
+              id="btn-lr-sub-people"
+              className={`btn btn-sm ${subTab === 'people' ? 'btn-primary' : ''}`}
+              onClick={() => setSubTab('people')}
+            >
+              <Users size={13} />
+              구단 관계 & 약속
+            </button>
+            <button
               id="btn-lr-sub-media"
               className={`btn btn-sm ${subTab === 'media' ? 'btn-primary' : ''}`}
               onClick={() => setSubTab('media')}
@@ -330,6 +339,7 @@ export function LockerRoomTab() {
       </div>
 
       {/* SUB-TAB 1: PRESS CONFERENCE + 1:1 PLAYER MEETING + ROSTER MORALE */}
+      {subTab === 'people' && <ClubRoom team={team} />}
       {subTab === 'hub' && (
         <div className="lr-two-col">
           {/* LEFT COLUMN: Official Press Conference Studio + Selected 1:1 Player Meeting */}

@@ -135,12 +135,16 @@ export function closeFinance(
   teams: Team[],
   year: number,
   cba: CBAConfig,
-  rounds: Record<string, number> = {}
+  rounds: Record<string, number> = {},
+  targets: Record<string, number> = {}
 ) {
   for (const t of teams) {
     const b = book(t);
     if (b.history.some((r) => r.year === year)) continue;
-    t.finance = { ...b, history: [...b.history, forecast(t, teams, year, cba, b.plan, rounds[t.id] ?? 0)] };
+    const record = forecast(t, teams, year, cba, b.plan, rounds[t.id] ?? 0);
+    record.payrollGoal = b.approvedPayroll ?? targets[t.id];
+    record.deadCap = t.deadCap;
+    t.finance = { ...b, history: [...b.history, record] };
   }
 }
 export function fiscalTrust(t: Team, year: number) {
@@ -149,6 +153,7 @@ export function fiscalTrust(t: Team, year: number) {
   return (
     (row.grade === 'C' ? -6 : row.grade === 'B' ? -3 : row.grade === 'AAA' ? 2 : row.grade === 'AA' ? 1 : 0) -
     (row.floor > 0 ? 2 : 0) -
-    (t.deadCap > t.payroll * 0.2 ? 3 : 0)
+    ((row.deadCap ?? t.deadCap) > row.payroll * 0.2 ? 3 : 0) +
+    (row.payrollGoal ? (row.payroll <= row.payrollGoal ? 1 : -4) : 0)
   );
 }

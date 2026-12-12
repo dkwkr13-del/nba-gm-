@@ -1,3 +1,4 @@
+import { agencyOf, agentKey, GM, playerKey, recordBond, relationDiscount } from './clubRelations';
 import type { CBAConfig, ContractOptionType, Player, SeasonHistoryRecord, Team } from '../types/game';
 import { book, endYear, projectedCba, salaryLines, salarySchedule, upcomingOption } from './financeBook';
 import { computeFaMarketSalary } from './freeAgencyEngine';
@@ -19,16 +20,7 @@ export type ExtensionTalk = {
   counter?: ExtensionOffer;
 };
 export type ContractContext = { year: number; date: string; cba: CBAConfig; history: SeasonHistoryRecord[] };
-const agency = [
-  '한결 스포츠',
-  '레이크 매니지먼트',
-  '브리지 스포츠',
-  '필드하우스',
-  '노바 파트너스',
-  '리드 스포츠',
-];
-export const agentOf = (p: Pick<Player, 'name'>) =>
-  agency[Array.from(p.name).reduce((n, c) => n + c.charCodeAt(0), 0) % agency.length];
+export const agentOf = agencyOf;
 export const service = (p: Player, y: number) =>
   Math.max(
     0,
@@ -204,6 +196,8 @@ export function negotiateExtension(
       },
     ];
     t.finance = { ...b, extensions: { ...b.extensions, [p.id]: { ...active, status: 'signed' } } };
+    recordBond(t, playerKey(p), GM, ctx.date, p.name + ' 연장 계약 합의', 8, 6, -8);
+    recordBond(t, agentKey(agentOf(p)), GM, ctx.date, p.name + ' 대리인과 협상 완료', 5, 4, -5);
     return '연장 계약 확정 · ' + r.end + '년부터 적용';
   }
   if (prior && same(prior.offer, offer)) throw new Error('이미 검토한 조건입니다. 기존 회신을 확인하세요.');
@@ -216,7 +210,12 @@ export function negotiateExtension(
     (offer.option === 'PO' ? 0.045 : offer.option === 'TO' ? -0.085 : 0) -
     (1 - offer.guarantee) * 0.19 +
     (offer.raise - 0.05) * 1.25;
-  const appeal = money + security + ((p.morale ?? 60) - 60) / 450 + Math.min(0.025, 0.007 * (round - 1));
+  const appeal =
+    money +
+    security +
+    relationDiscount(t, p) +
+    ((p.morale ?? 60) - 60) / 450 +
+    Math.min(0.025, 0.007 * (round - 1));
   const agreed = appeal >= 0.955;
   const closed = !agreed && round >= 4;
   const counter: ExtensionOffer = {
@@ -242,6 +241,7 @@ export function negotiateExtension(
     counter: agreed || closed ? undefined : counter,
   };
   t.finance = { ...b, extensions: { ...b.extensions, [p.id]: talk } };
+  if (closed) recordBond(t, agentKey(agentOf(p)), GM, ctx.date, p.name + ' 협상 중단', -6, -4, 10);
   return reply;
 }
 export function resolveEscalators(

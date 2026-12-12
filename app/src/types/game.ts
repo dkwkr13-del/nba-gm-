@@ -224,6 +224,7 @@ export interface TeamTactics {
 }
 
 export interface Team {
+  people?:import('../engine/clubRelations').ClubRelations;
   finance?:import('../engine/financeBook').FinanceBook;
   campCount?: number;
   draftRights?: DraftRight[];
