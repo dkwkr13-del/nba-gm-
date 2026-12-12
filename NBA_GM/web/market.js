@@ -11,7 +11,8 @@ function mkCache() { const k = mkKey(); if (MK_CACHE.k !== k || MK_CACHE.g !== G
 function aiTradeEval(t, inP, outP, inK, outK, o = {}) {
   const mo = o.mode, gm = gmOf(t), vP = inP.map(p => aiVal(t, p, mo)), vIn = vP.concat((inK || []).map(k => aiPickVal(t, k, mo))), vOut = outP.map(p => aiVal(t, p, mo)).concat((outK || []).map(k => aiPickVal(t, k, mo)));
   const fa = typeof aiFinAdj === 'function' ? aiFinAdj(t, inP, outP) : null, ch = typeof aiChemAdj === 'function' ? aiChemAdj(t, inP, outP) : null, nd = typeof aiNeedAdj === 'function' ? aiNeedAdj(t, inP, outP) : 0, gain = vIn.reduce((a, b) => a + b, 0) - vOut.reduce((a, b) => a + b, 0) + (fa ? fa.adj : 0) + (ch ? ch.adj : 0) + nd, core = outP.filter(p => isCore(t, p));
-  const lite = inP.length + outP.length > 0 && inP.concat(outP).every(isRight);   /* 권리↔지명권만 오가는 소규모 거래: 기본 요구치 축소 */
+  const k2only = !inP.length && !outP.length && (inK || []).concat(outK || []).every(k => { const q = typeof k === 'object' ? k : pickById(k); return q && q.rd === 2; });   /* 선수 없이 2라운드·현금만 오가는 거래(실제 현금 매입·2라운드 맞교환)도 소규모 */
+  const lite = (inP.length + outP.length > 0 && inP.concat(outP).every(isRight)) || k2only;   /* 권리↔지명권만 오가는 소규모 거래: 기본 요구치 축소 */
   let need = ((lite ? .2 : 3) + (lite ? .02 : .05) * vIn.concat(vOut).reduce((a, b) => a + Math.abs(b), 0)) * (1 + gm.hard * .5) + core.reduce((a, p) => a + 8 + .25 * Math.abs(aiVal(t, p, mo)), 0);
   if (o.panic) need *= .6;   // 데드라인 직전 셀러 요구치 하락 (룰_트레이드FA: 데드라인 패닉)
   if (o.fair) need = Math.max(0, need * .35);   // 사용자에게 먼저 내는 제안: 시장가 기준 '약간 손해 없는' 수준 (사용자 내부 사정은 모름)
@@ -114,7 +115,7 @@ function dumpTry(t, f) {
     /* 로스터가 꽉 찬 팀은 받은 선수와 자기 최하위 중 못한 쪽을 방출한다(실제로 받자마자 방출한 경우가 많다: 2026 CP3·Ball 등). 방출 비용은 남은 연봉의 절반으로 본다 */
     const w0 = waiv(r), back = nom ? null : r2[0], drop = w0 && p.est < w0.est ? p : w0, rem = q => .5 * f * q.sal / k, add = [];
     let g = (drop === p ? -rem(p) : aiVal(r, p)) - (back ? aiPickVal(r, back) : .5 * CN / k) - (drop && drop !== p ? Math.max(0, aiVal(r, drop)) + rem(drop) : 0), cs = 0;
-    if (g < 0 && tCash) { const mx = Math.min(CASH_SWEET_R * capNow(), cashRoom(t, 's'), cashRoom(r, 'r')); cs = Math.min(mx, Math.ceil(-g * 2 * k / .05) * .05); if (cs < .05) cs = 0; g += .5 * cs / k; }   /* 받는 팀은 현금을 연봉 부담과 같은 비율(절반)로 본다 */
+    if (g < 0 && tCash) { const mx = Math.min(CASH_SWEET_R * capNow(), cashRoom(t, 's'), cashRoom(r, 'r')); cs = Math.min(mx, Math.ceil(-g / CASH_V * k / .05) * .05); if (cs < .05) cs = 0; g += CASH_V * cs / k; }   /* 받는 팀은 현금을 연봉 부담과 같은 비율(절반)로 본다 */
     for (const q of mine2) { if (g >= 0 || add.length >= 2) break; add.push(q); g += aiPickVal(r, q); }
     if (g < 0) continue; const cost = add.reduce((a, q) => a + aiPickVal(t, q), 0) + cs / k - (back ? aiPickVal(t, back) : CN / k); if (c.sv - c.loss - cost < 1) continue;
     const CS = [cs, nom ? CN : 0], legal = () => tradeLegal(t, [p.id], r, [], add.map(q => q.id), back ? [back.id] : [], CS).ok;
