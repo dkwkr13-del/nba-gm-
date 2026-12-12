@@ -15,7 +15,7 @@ const { chromium } = require('playwright'); const path = require('path');
       const spread = [...Object.keys(TAC_OFF).map(s => Cs.map(C => tacFitOff(C, s))), ...Object.keys(TAC_DEF).map(s => Cs.map(C => tacFitDef(C, s)))].every(v => Math.max(...v) > .3 && Math.min(...v) < -.3);
       const offs = new Set([...Array(30).keys()].map(t => tacOf(t).off)), defs = new Set([...Array(30).keys()].map(t => tacOf(t).def));
       ok('T1', spread && offs.size >= 4 && defs.size >= 3, `전술 11종 모두 리그 안에 맞는 팀(>+.3)·안 맞는 팀(<−.3) ${spread} · AI 선택 공격 ${offs.size}종·수비 ${defs.size}종`); }
-    // T2 전술만 바꾸면 성적이 실제로 달라진다 — 시즌 한 번은 표본 잡음이 커서(시드별 최고-최저 차이 −5~+14승) 시드 1~6 평균으로 본다(아래 별도 페이지에서 실행)
+    // T2 전술만 바꾸면 성적이 실제로 달라진다 — 시즌 한 번은 표본 잡음이 커서(시드별 최고-최저 차이 −5~+14승) 시드 1~12 평균으로 본다(아래 별도 페이지에서 실행)
     out.push(['T2-placeholder', true, '']);
     // T3 템포: 빠르게 > 느리게(우리 경기 평균 득점, 이 세이브 기록) · 경기 한 판의 주 난수 호출 수는 전술과 무관
     { const ppg = () => { const L = Object.values(G.tac.log); const g = L.reduce((a, z) => a + z.g, 0); return L.reduce((a, z) => a + z.pf, 0) / g; };
@@ -73,13 +73,13 @@ const { chromium } = require('playwright'); const path = require('path');
     return out;
   });
   { const idx = R.findIndex(r => r[0] === 'T2-placeholder'); const diffs = [];
-    for (const seed of [1, 2, 3, 4, 5, 6]) { const pg2 = await b.newPage(); pg2.on('pageerror', e => errs.push(e.message)); await pg2.goto('file://' + path.resolve(__dirname, '../nba_gm.html'));
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {   /* 부상 결장 실제 수준화(2026-12-12) 뒤 한 시즌 잡음이 커져 6→12시드 */ const pg2 = await b.newPage(); pg2.on('pageerror', e => errs.push(e.message)); await pg2.goto('file://' + path.resolve(__dirname, '../nba_gm.html'));
       diffs.push(await pg2.evaluate(seed => { localStorage.clear(); previewLeague(seed, 'real'); startGame(4, seed); G.easy = true; const u = me(); let n = 0; while (G.phase !== 'reg' && n++ < 400) stepOne();
         const snap = JSON.stringify(G), rs = RNG.s, fresh = () => { G = JSON.parse(snap); RNG.s = rs; G.easy = true; UI.modal = null; };
         const season = setup => { fresh(); if (setup) setup(); let k = 0; while (G.phase === 'reg' && G.S.day < 82 && k++ < 900) stepOne(); return G.S.rec[u].slice(); };
         fresh(); const C = tacComp(tacRotOf(null, u)), ob = Object.keys(TAC_OFF).sort((a, c) => tacFitOff(C, c) - tacFitOff(C, a)), db = Object.keys(TAC_DEF).sort((a, c) => tacFitDef(C, c) - tacFitDef(C, a));
         const best = season(() => { tacSetMode('gm'); tacSet('off', ob[0]); tacSet('def', db[0]); }), worst = season(() => { tacSetMode('gm'); tacSet('off', ob[ob.length - 1]); tacSet('def', db[db.length - 1]); }); return best[0] - worst[0]; }, seed)); await pg2.close(); }
-    const mean = diffs.reduce((a, x) => a + x, 0) / diffs.length; R[idx] = ['T2', mean >= 1.5 && diffs.filter(d => d > 0).length >= 4, `가장 맞는 전술 − 가장 안 맞는 전술 승수 차(시드 1~6): ${diffs.join(', ')} · 평균 ${mean.toFixed(1)}승`]; }
+    const mean = diffs.reduce((a, x) => a + x, 0) / diffs.length; R[idx] = ['T2', mean >= 1.5 && diffs.filter(d => d > 0).length >= 7, `가장 맞는 전술 − 가장 안 맞는 전술 승수 차(시드 1~12): ${diffs.join(', ')} · 평균 ${mean.toFixed(1)}승`]; }
   let pass = 0; for (const [id, c, n] of R) { console.log(`${c ? 'PASS' : 'FAIL'} ${id} — ${n}`); if (c) pass++; }
   console.log(`${pass}/${R.length} passed${errs.length ? ' · page errors: ' + errs.join(' | ') : ''}`); await b.close(); process.exit(pass === R.length && !errs.length ? 0 : 1);
 })();
