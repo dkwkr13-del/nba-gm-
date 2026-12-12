@@ -157,6 +157,7 @@ function grow(p, rb = 0, mrb = 0) {
   if (mrb > 0) step += Math.min(mrb, Math.max(0, p.peak - p.ovr - step)); else step += mrb;   /* 출전 시간: 잠재까지 가는 속도만 바꾼다(잠재 상향 없음) */   /* 부상 시즌: 성장 50% 감소(룰_팀운영 개발 트리거) */
   const r = rnd(); if (r < .02) { step -= 6; if (!p.flag.includes('major_inj')) p.flag.push('major_inj'); } else if (r < .09) step -= 2;
   step += rb + (typeof facGrow === 'function' ? facGrow(p) : 0) + (typeof stfGrow === 'function' ? stfGrow(p) : 0); if (rb > 0 && a <= 28) p.peak += rb * .6;
+  if (typeof gevStep === 'function') step += gevStep(p, step);   /* 성장 이벤트(growev.js §55): 브레이크아웃·슬럼프·3년차 도약·멘토링 */
   p.ovr = Math.min(99, p.ovr + step); p.age++; p.maxOvr = Math.max(p.maxOvr, p.ovr);
   p.avail = rnd() < .12 ? uni(.3, .8) : rnd() < .015 ? .1 : 1;
   p.est = p.ovr + gauss(0, Math.max(1.4, 3.5 - .5 * Math.max(0, p.age - 21)));
@@ -296,7 +297,8 @@ function retireProb(p, R) {
 }
 function offseasonRest() {
   const Y = G.year; if (typeof stashSeason === 'function') stashSeason(Y); if (typeof deadRoll === 'function') deadRoll();
-  for (const t in G.teams) for (const p of G.teams[t]) { p.lastUsg = p.usg; p.lastPpg = p.ppg; p.lastMpg = p.mpg; }
+  for (const t in G.teams) for (const p of G.teams[t]) { p.prevMpg = p.lastMpg; p.lastUsg = p.usg; p.lastPpg = p.ppg; p.lastMpg = p.mpg; }
+  if (typeof gevOffseason === 'function') gevOffseason();   // 멘토링 짝 정리·AI 자동 지정(growev.js)
   for (const t in G.teams) { const R = G.teams[t];
     for (const p of R.slice()) {
       if (p.stashedY === Y) p.stashedY = null; else grow(p, p.roleBoost || 0, minutesRb(p));   /* 올해 스태시에서 합류한 선수는 해외 성장으로 이미 반영 */

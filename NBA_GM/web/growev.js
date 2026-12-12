@@ -1,0 +1,127 @@
+/* growev.js — 성장 이벤트: 브레이크아웃 · 소포모어 슬럼프 · 3년차 도약 · 멘토링
+   기준: 룰/룰_선수시스템.txt §55 [성장 시스템] (브레이크아웃 시즌·소포모어 슬럼프·3년차 도약·멘토링 시스템).
+   ─ 판정 시점: 오프시즌 성장(engine.js grow) 안에서 한 번. 다음 시즌 OVR에 반영된다(§55 "시즌 시작 전 주사위").
+   ─ 난수: 주 난수(RNG.s)를 쓰지 않고 해시(hrand)만 쓴다 — 이벤트가 없으면 기존 결과와 같은 흐름.
+   ─ 숨은 값: 실제 OVR·잠재(peak)·성실성·멘탈·리더십 점수는 판정에만 쓰고 화면에는 말로만(코치진 평가·소식).
+   ─ 잠재(PEAK)는 드래프트 v3 모델이 정한 한도라 이벤트 상승폭은 '잠재까지 남은 폭 +1'을 넘지 않는다
+     (이벤트는 도달 시기를 앞당기는 사건 — 장기 스타 분포를 흔들지 않도록, 설계 추정).
+   ─ 문서 값과 다른 곳(설계 추정): 성실성 등급 경계(S .85 · A .70 · B+ .60 · C .30), 멘탈 65 이하 = 침착성(security) .35 미만,
+     출전 증가 예상 = 이번 시즌 평균 출전 +4분 이상 또는 같은 포지션군 선배(더 높은 평가·33세+)가 있는 경우,
+     캠프 Outstanding = 프리시즌 경기력이 평가보다 3 이상 높음, 멘토 효과 +3/+2/+1(능력치 단위)을 OVR로 약 40% 환산(+1.2/+0.8/+0.4),
+     슬럼프 극복 부스트(+3~4 능력치)를 OVR +1로 환산, 슬럼프 극복 판정은 시즌 중반 대신 시즌 종료 뒤. */
+const GEV_BO_P = { 3: .25, 4: .45, 5: .70 };
+const GEV_KO = { bo: '브레이크아웃', sl: '소포모어 슬럼프', slo: '슬럼프 극복', sls: '슬럼프 여파', y3: '3년차 도약', mt: '멘토링', mte: '멘토링 종료' };
+const MT_TIER = { L: { ko: '레전드 멘토', rb: 1.2, guard: .75 }, S: { ko: '스타 멘토', rb: .8, guard: .5 }, V: { ko: '베테랑 멘토', rb: .4, guard: 0 } };
+const MT_MAX_SEASONS = 3, MT_PER_MENTOR = 2;
+/* 슬럼프 조건 '루키 시즌 성장 +5 이상'(§55)은 문서 성장표(SS +3~6) 눈금 기준. 이 게임의 측정 루키 성장은 그보다 낮아(+5는 시즌당 0.03건) 상위 구간에 해당하는 +3.5로 환산(설계 추정) */
+const SL_MIN = 3.5;
+const gevWe = p => hrand('trait', p.id, 'work');
+const gevMental = p => typeof chTraits === 'function' ? chTraits(p).security : hrand('trait', p.id, 'sec');
+const gevLead = p => typeof chTraits === 'function' ? chTraits(p).lead : hrand('trait', p.id, 'lead');
+const gevExp = p => p.draftYear == null || p.draftYear <= -9 ? null : G.year - 1 - p.draftYear;   // 0 = 방금 루키 시즌을 마침
+/* 포지션군: scouting.js posGrp (G 가드 · W 윙 · B 빅맨) */
+const GRP_KO = { G: '가드', W: '윙', B: '빅맨' };
+function gevLog(p, k, x) { (p.gev = p.gev || []).push(Object.assign({ y: G.year, k }, x || {})); if (p.gev.length > 12) p.gev.shift(); }
+function gevHas(p, k, y) { return (p.gev || []).some(e => e.k === k && (y == null || e.y === y)); }
+
+/* ── 멘토링 원장 ── */
+function ensureMent() { if (!G.ment) G.ment = { pairs: [] }; return G.ment; }
+const careerYrs = p => typeof yosOf === 'function' ? yosOf(p) + 1 : Math.max(0, p.age - 20);
+function mtTier(m) {   // 멘토 등급(§55): 레전드 OVR 91+·리더십 S / 스타 84+·A / 베테랑 8시즌+·B — OVR은 공개 평가(est)로 판정
+  const L = gevLead(m);
+  if (m.est >= 91 && L >= .85) return 'L'; if (m.est >= 84 && L >= .7) return 'S'; if (careerYrs(m) >= 8 && L >= .5) return 'V'; return null;
+}
+function mtOk(m, p) {   // 같은 팀·같은 포지션군·나이 7세+·평가 10+ 차이
+  return m && p && m !== p && m.team === p.team && typeof m.team === 'number' && posGrp(m) === posGrp(p) && m.age - p.age >= 7 && m.est - p.est >= 10 && !!mtTier(m);
+}
+function mtPairOf(p) { return ensureMent().pairs.find(x => x.p === p.id); }
+function mtValid(x) { const m = findPlayer(x.m), p = findPlayer(x.p); return m && p && m.team === x.t && p.team === x.t && x.n < MT_MAX_SEASONS ? { m, p } : null; }
+function mtCands(p) { if (!p || typeof p.team !== 'number' || p.age > 24) return []; const used = {}; for (const x of ensureMent().pairs) if (x.p !== p.id) used[x.m] = (used[x.m] || 0) + 1;
+  return G.teams[p.team].filter(m => mtOk(m, p) && (used[m.id] || 0) < MT_PER_MENTOR).sort((a, b) => 'LSV'.indexOf(mtTier(a)) - 'LSV'.indexOf(mtTier(b)) || b.est - a.est); }
+function mtSet(mid, pid) {
+  const p = findPlayer(pid), m = findPlayer(mid), u = typeof me === 'function' ? me() : G.user;
+  if (!p || !m || p.team !== u) return { ok: false, msg: '우리 선수만 지정할 수 있습니다.' };
+  if (!mtCands(p).includes(m)) return { ok: false, msg: '멘토 조건이 맞지 않습니다(같은 포지션군·7세 이상·평가 10 이상 차이·리더십 있는 선배, 멘토 한 명당 2명까지).' };
+  const M = ensureMent(); M.pairs = M.pairs.filter(x => x.p !== p.id); M.pairs.push({ m: m.id, p: p.id, t: u, y0: G.year, n: 0, tier: mtTier(m) });
+  return { ok: true, msg: `${m.name} → ${p.name} 멘토 지정 (${MT_TIER[mtTier(m)].ko}) — 다음 오프시즌 성장부터 반영, 최대 ${MT_MAX_SEASONS}시즌` };
+}
+function mtDel(pid) { const M = ensureMent(), n = M.pairs.length; M.pairs = M.pairs.filter(x => x.p !== +pid); return { ok: n !== M.pairs.length, msg: '멘토링을 해제했습니다.' }; }
+/* 오프시즌 정리(offseasonRest 성장 전): 깨진 짝 정리(트레이드·방출·은퇴), AI 구단 자동 지정(구단당 최대 2쌍, 해시 결정) */
+function gevOffseason() {
+  const M = ensureMent(), u = G.user;
+  M.pairs = M.pairs.filter(x => { if (mtValid(x)) return true; const p = findPlayer(x.p), m = findPlayer(x.m);
+    if (x.t === u && p && m && x.n < MT_MAX_SEASONS && typeof addMsg === 'function') addMsg({ from: '코치진', title: `멘토링 종료: ${m.name} → ${p.name}`, body: '두 선수가 더 이상 같은 팀이 아니어서 멘토링이 끝났습니다.' }); return false; });
+  for (const x of M.pairs) x.tier = mtTier(findPlayer(x.m)) || x.tier;   // 멘토 평가가 바뀌면 등급도 따라간다(조건 미달이면 직전 등급 유지)
+  for (let t = 0; t < 30; t++) { if (t === u || !G.teams[t]) continue; let have = M.pairs.filter(x => x.t === t).length;
+    const young = G.teams[t].filter(p => p.age <= 23 && !mtPairOf(p)).sort((a, b) => b.est - a.est);
+    for (const p of young) { if (have >= 2) break; const c = mtCands(p); if (!c.length || hrand('mtai', t, p.id, G.year) < .35) continue; M.pairs.push({ m: c[0].id, p: p.id, t, y0: G.year, n: 0, tier: mtTier(c[0]) }); have++; }
+  }
+}
+
+/* ── 조건 판정(브레이크아웃 §55: 아래 5개 중 3개 이상) ── */
+function boConds(p) {
+  const out = [], a = p.age; if (a >= 19 && a <= 24) out.push('나이 19~24세');
+  if (p.peak - p.ovr >= 10) out.push('잠재력과 큰 차이');
+  if (gevWe(p) >= .6) out.push('훈련 태도 B+ 이상');
+  const R = typeof p.team === 'number' && G.teams[p.team] ? G.teams[p.team] : [];
+  if ((p.mpg || 0) - (p.prevMpg || 0) >= 4 || R.some(q => q !== p && posGrp(q) === posGrp(p) && q.age >= 33 && q.est > p.est)) out.push('출전 시간 증가 예상');
+  const sl = G.sl && G.sl.y === G.year && G.sl.box ? G.sl.box[p.id] : null, pre = p.pre && p.pre.y === G.year && p.pre.g ? p.pre : null;
+  if ((sl && typeof slGrade === 'function' && slGrade(sl) === 'elite') || (pre && pre.perf / pre.g >= p.est + 3)) out.push('서머리그·캠프 최상급 평가');
+  return out;
+}
+/* grow() 안에서 부른다: step = 이번 오프시즌 기본 변화(훈련·시설 포함). 반환값을 step에 더한다. 나이 증가 전. */
+function gevStep(p, step) {
+  if (!G || !p || p.stashedY != null) return 0;
+  let add = 0; const a = p.age, e = gevExp(p), room = () => Math.max(0, p.peak - p.ovr - step - add) + 1, hr = (k, n = 0) => hrand('gev', k, p.id, G.year, n);
+  const pair = typeof p.team === 'number' ? mtPairOf(p) : null, live = pair && mtValid(pair);
+  /* 멘토링: 짝이 유효하면 성장 가산(잠재 소폭 상향), 시즌 수 +1, 3시즌 뒤 종료 */
+  if (live) { const T = MT_TIER[pair.tier] || MT_TIER.V; add += T.rb; if (a <= 26) p.peak += T.rb * .3; pair.n++; gevLog(p, 'mt', { m: live.m.name, tier: pair.tier });
+    if (pair.n >= MT_MAX_SEASONS) { gevLog(p, 'mte', { m: live.m.name }); ensureMent().pairs = ensureMent().pairs.filter(x => x !== pair); gevNote(p, 'mte', { m: live.m.name }); } }
+  /* 소포모어 슬럼프 극복 판정(슬럼프를 겪은 2년차 시즌이 끝난 뒤) */
+  if (p.slump && p.slump.y === G.year) { const d = p.slump.d, q = .45 + .3 * gevWe(p) + (live ? .15 : 0) + (typeof stfQ === 'function' && typeof p.team === 'number' ? (stfQ(p.team, 'dev') - .5) * .3 : 0);
+    if (hr('slo') < q) { add += d + 1; gevLog(p, 'slo'); gevNote(p, 'slo'); } else { add += d * .5; gevLog(p, 'sls'); gevNote(p, 'sls'); } p.slump = null; }
+  /* 브레이크아웃(19~24세, 조건 3개 이상 → 25/45/70%) */
+  let bo = false; const C = boConds(p);
+  if (a >= 19 && a <= 24 && C.length >= 3 && hr('bo') < GEV_BO_P[Math.min(5, C.length)]) { const g = Math.min(4 + 5 * hr('bog'), room()); if (g >= 2) { add += g; bo = true; gevLog(p, 'bo', { c: C.length }); gevNote(p, 'bo'); } }
+  /* 소포모어 슬럼프(루키 시즌 성장 SL_MIN 이상 · 멘탈 65 이하 또는 성실성 C 이하) — 이번 오프시즌에 브레이크아웃이 났으면 판정 없음 */
+  if (!bo && e === 0 && step >= SL_MIN) { const lowM = gevMental(p) < .35, lowW = gevWe(p) < .3;
+    if (lowM || lowW) { let pr = .2 + (lowM ? .15 : 0) + (lowW ? .1 : 0); if (live) pr *= 1 - (MT_TIER[pair.tier] || MT_TIER.V).guard;
+      if (hr('sl') < pr) { const d = 2 + hr('sld'); add -= d; p.slump = { y: G.year + 1, d }; gevLog(p, 'sl'); gevNote(p, 'sl'); } } }
+  /* 3년차 도약(2년차 시즌을 마친 뒤 · 슬럼프 없음 또는 극복 · 성실성 A 이상 → 35%) */
+  if (!bo && e === 1 && gevWe(p) >= .7 && !gevHas(p, 'sls') && !(p.slump) && hr('y3') < .35) { const g = Math.min(5 + 5 * hr('y3g'), room()); if (g >= 2) { add += g; gevLog(p, 'y3'); gevNote(p, 'y3'); } }
+  return add;
+}
+/* 소식: 우리 선수는 소식함(코치진), 리그는 주목할 만한 선수만 뉴스 — 수치 없이 말로 */
+function gevNote(p, k, x) {
+  const u = G.user, mine = p.team === u && u != null, nm = p.name, nx = typeof seasonLabel === 'function' ? seasonLabel(G.year + 1) : '다음 시즌';
+  const T = { bo: [`브레이크아웃 조짐: ${nm}`, `${nm}이(가) 이번 오프시즌 눈에 띄게 달라졌습니다. 코치진은 ${nx}에 한 단계 올라선 모습을 기대합니다(브레이크아웃 시즌, 룰 §55).`],
+    sl: [`2년차 고비: ${nm}`, `${nm}이(가) 루키 시즌 뒤 기대치에 짓눌린 모습입니다. ${nx} 초반 고전할 수 있고 출전이 줄 수 있습니다. 멘토링·코치 개입이 회복을 돕습니다(소포모어 슬럼프).`],
+    slo: [`슬럼프 극복: ${nm}`, `${nm}이(가) 2년차 고비를 이겨 냈습니다. 코치진은 오히려 한 뼘 더 성장했다고 봅니다.`],
+    sls: [`슬럼프 여파: ${nm}`, `${nm}은(는) 2년차 부진에서 완전히 빠져나오지 못했습니다. 일부만 회복된 것으로 보입니다.`],
+    y3: [`3년차 도약: ${nm}`, `${nm}이(가) 3년차를 앞두고 크게 성장했습니다. "다음 스타 후보"라는 말이 나옵니다(3년차 도약, 룰 §55).`],
+    mte: [`멘토링 마무리: ${(x && x.m) || ''} → ${nm}`, `${MT_MAX_SEASONS}시즌 멘토링이 끝났습니다. 코치진은 ${nm}이(가) 선배에게서 많은 것을 배웠다고 평가합니다.`] }[k];
+  if (!T) return;
+  if (mine && typeof addMsg === 'function') addMsg({ from: '코치진', title: T[0], body: T[1] });
+  else if (k !== 'mte' && k !== 'sls' && (p.pick && p.pick <= 14 || p.est >= 76) && typeof say === 'function') say(`[성장] ${T[0]} (${typeof ABBR !== 'undefined' && typeof p.team === 'number' ? ABBR[p.team] : 'FA'})`, 'news');
+}
+
+/* ── 화면 ── */
+function gevCard(p) {   /* 선수 카드: 성장 이벤트 기록(말로만) + 멘토링 */
+  const L = (p.gev || []).filter(e => e.k !== 'mt'), pr = mtPairOf(p), mtees = ensureMent().pairs.filter(x => x.m === p.id).map(x => findPlayer(x.p)).filter(Boolean);
+  if (!L.length && !pr && !mtees.length) return '';
+  const row = e => `<div class="small">· ${typeof seasonLabel === 'function' ? seasonLabel(e.y) : e.y} 오프시즌 — <b>${GEV_KO[e.k]}</b>${e.m ? ` (${e.m})` : ''}</div>`;
+  return `<div class="card mt-10"><h3>성장 기록 <span class="r small muted">사건만 · 수치 비공개</span></h3>${L.map(row).join('')}
+    ${pr ? `<div class="small mt-6">멘토: <b>${(findPlayer(pr.m) || {}).name || '?'}</b> (${MT_TIER[pr.tier].ko}) · ${pr.n}/${MT_MAX_SEASONS}시즌</div>` : ''}${mtees.length ? `<div class="small mt-6">멘토 역할: ${mtees.map(q => q.name).join(', ')}</div>` : ''}</div>`;
+}
+function mentorCard() {   /* 직원·훈련 → 훈련 계획: 멘토 지정(§55 [멘토 지정] 선수명A → 선수명B) */
+  const u = me(), R = G.teams[u], M = ensureMent(), mine = M.pairs.filter(x => x.t === u && mtValid(x));
+  const young = R.filter(p => p.age <= 24).sort((a, b) => b.est - a.est), sel = UI.mtSel && R.find(p => p.id === UI.mtSel) ? UI.mtSel : (young.find(p => !mtPairOf(p)) || young[0] || {}).id;
+  const mp = sel != null ? findPlayer(sel) : null, cands = mp ? mtCands(mp) : [];
+  const pairRows = mine.map(x => { const v = mtValid(x); return `<tr><td><b>${v.m.name}</b> → <b>${v.p.name}</b></td><td>${MT_TIER[x.tier].ko}</td><td class="r" data-l="진행">${x.n}/${MT_MAX_SEASONS}시즌</td><td>${btn('해제', 'mtdel', { s: 1, v: v.p.id })}</td></tr>`; }).join('');
+  return `<div class="card mt-10"><h3>멘토링 <span class="r small muted">룰 §55 · 다음 오프시즌 성장부터 반영</span></h3>
+  <div class="small muted">같은 포지션군(가드·윙·빅맨)에서 나이 7세 이상·평가 10 이상 차이 나는 선배를 24세 이하 선수의 멘토로 지정합니다. 등급(레전드·스타·베테랑)은 선배의 평가·경력과 코치진이 본 리더십으로 정해지고, 높을수록 성장과 2년차 슬럼프 예방에 도움이 됩니다. 최대 ${MT_MAX_SEASONS}시즌, 트레이드·방출 시 끝납니다. 효과 수치는 공개하지 않습니다.</div>
+  ${pairRows ? `<table class="mt-8"><tr><th>멘토 → 멘티</th><th>등급</th><th class="r">진행</th><th></th></tr>${pairRows}</table>` : '<div class="small mt-6 dim">지정된 멘토링이 없습니다.</div>'}
+  ${young.length ? `<div class="row mt-8"><select data-a="mtsel" aria-label="멘티 선택">${young.map(p => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${p.name} (${p.age}세 · ${GRP_KO[posGrp(p)]})${mtPairOf(p) ? ' · 멘토 있음' : ''}</option>`).join('')}</select>
+    ${cands.length ? cands.map(m => btn(`${m.name} — ${MT_TIER[mtTier(m)].ko}`, 'mtset', { s: 1, v: m.id + ':' + sel })).join(' ') : '<span class="small dim">조건에 맞는 선배가 없습니다.</span>'}</div>` : '<div class="small mt-6 dim">24세 이하 선수가 없습니다.</div>'}</div>`;
+}
+if (typeof module !== 'undefined') module.exports = { gevStep, boConds, mtTier };

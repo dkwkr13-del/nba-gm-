@@ -1,0 +1,54 @@
+// 성장 이벤트 테스트 (growev.js: 브레이크아웃·소포모어 슬럼프·3년차 도약·멘토링 — 룰_선수시스템 §55)
+// 실행: node NBA_GM/web/tests/growev_test.js   (먼저 python3 NBA_GM/web/build.py)
+const { chromium } = require('playwright'); const path = require('path');
+(async () => {
+  const b = await chromium.launch(), pg = await b.newPage(); const errs = []; pg.on('pageerror', e => errs.push(e.message));
+  await pg.goto('file://' + path.resolve(__dirname, '../nba_gm.html'));
+  const R = await pg.evaluate(() => {
+    const out = [], ok = (id, c, n) => out.push([id, !!c, n || '']);
+    previewLeague(9, 'real'); startGame(4, 9); UI.started = true; G.easy = true;
+    const findId = f => { for (let i = 1; i < 20000; i++) if (f(i)) return i; return null; };
+    const mk = (id, o) => Object.assign({ id, name: 'T' + id, age: 21, ovr: 70, peak: 84, est: 70, arch: 'AS-11', flag: [], hist: [], avail: 1, maxOvr: 70, draftYear: G.year - 2, mpg: 30, prevMpg: 20, pre: { y: G.year, g: 5, perf: 80 * 5 } }, o || {});
+    // E1 브레이크아웃 조건 5개·확률표(§55: 3개 25% · 4개 45% · 5개 70%)
+    { const p = mk(1); const c = boConds(p);
+      ok('E1', c.length >= 4 && GEV_BO_P[3] === .25 && GEV_BO_P[4] === .45 && GEV_BO_P[5] === .70 && boConds(mk(2, { age: 26 })).length < c.length, `조건 충족 ${c.length}개: ${c.join(' · ')} · 26세는 나이 조건 탈락`); }
+    // E2 브레이크아웃 상승폭: 2 이상 9 이하, 잠재까지 남은 폭 +1을 넘지 않음, 주 난수 소비 없음
+    { const id = findId(i => hrand('trait', i, 'work') >= .6 && hrand('gev', 'bo', i, G.year, 0) < .45);
+      const p = mk(id), s0 = RNG.s, add = gevStep(p, 1.5), same = RNG.s === s0, room = p.peak - p.ovr - 1.5 + 1;
+      ok('E2', add >= 2 && add <= 9 && add <= room + 1e-9 && same && (p.gev || []).some(e => e.k === 'bo'), `상승 ${add.toFixed(2)} (잠재까지 +1 한도 ${room.toFixed(1)}) · 주 난수 그대로 ${same}`); }
+    // E3 소포모어 슬럼프: 루키 시즌 성장 SL_MIN+ · 멘탈 낮음/성실 C 이하 → −2~3, 다음 오프시즌 극복(+d+1) 또는 절반 회복
+    { const id = findId(i => hrand('trait', i, 'work') < .3 && hrand('gev', 'bo', i, G.year, 0) >= .70 && hrand('gev', 'sl', i, G.year, 0) < .3);
+      const p = mk(id, { draftYear: G.year - 1, peak: 72, prevMpg: 30, mpg: 30, pre: null }), add = gevStep(p, SL_MIN + .2), d = p.slump && p.slump.d;
+      G.year++; const back = gevStep(p, 0); G.year--;
+      ok('E3', add < -1.99 && add > -3.01 && d && (Math.abs(back - (d + 1)) < 1e-9 || Math.abs(back - d * .5) < 1e-9), `슬럼프 ${add.toFixed(2)} · 다음 오프시즌 회복 ${back.toFixed(2)} (${(p.gev || []).map(e => GEV_KO[e.k]).join('→')})`); }
+    // E4 3년차 도약: 성실성 A 이상 · 2년차 시즌 뒤 → 5~10(잠재 한도 안), 성실성 낮으면 없음
+    { const id = findId(i => hrand('trait', i, 'work') >= .7 && hrand('gev', 'y3', i, G.year, 0) < .35 && hrand('gev', 'bo', i, G.year, 0) >= .70);
+      const lo = findId(i => hrand('trait', i, 'work') < .5 && hrand('gev', 'bo', i, G.year, 0) >= .70);
+      const p = mk(id, { draftYear: G.year - 2, age: 25, peak: 85 }), q = mk(lo, { draftYear: G.year - 2, age: 25, peak: 85 }), a = gevStep(p, 1), z = gevStep(q, 1);
+      ok('E4', a >= 2 && a <= 10 && z === 0 && p.gev.some(e => e.k === 'y3'), `도약 ${a.toFixed(2)} · 성실성 낮은 선수 ${z}`); }
+    // E5 멘토링: 같은 포지션군·7세+·평가 10+·리더십 등급, 우리 지정 → 성장 가산·3시즌 종료·트레이드 시 해제
+    { const u = me(), R = G.teams[u]; let pair = null;
+      for (const p of R) for (const m of R) if (!pair && p.age <= 24 && mtOk(m, p)) pair = [m, p];
+      if (!pair) { const p = R.filter(x => x.age <= 24).sort((a, c) => a.est - c.est)[0] || R[R.length - 1]; const m = R.filter(x => x !== p && posGrp(x) === posGrp(p)).sort((a, c) => c.age - a.age)[0];
+        if (p && m) { p.age = Math.min(p.age, 22); m.age = Math.max(m.age, p.age + 8); m.est = Math.max(m.est, p.est + 12); pair = mtTier(m) ? [m, p] : null; } }
+      if (!pair) ok('E5', false, '조건 맞는 짝을 만들지 못함');
+      else { const [m, p] = pair, r = mtSet(m.id, p.id), bad = mtSet(p.id, m.id), tierOk = ['L', 'S', 'V'].includes(mtPairOf(p).tier);
+        const s0 = RNG.s; let sum = 0; for (let k = 0; k < 3; k++) { sum += gevStep(Object.assign(p, { draftYear: -9, peak: p.ovr }), 0); } const ended = !mtPairOf(p);
+        mtSet(m.id, p.id); m.team = (u + 1) % 30; gevOffseason(); const cut = !mtPairOf(p); m.team = u;
+        ok('E5', r.ok && !bad.ok && tierOk && sum > 0 && ended && cut, `${r.msg} · 역지정 거부 · 3시즌 가산 합 ${sum.toFixed(1)} 뒤 종료 ${ended} · 팀 이동 시 해제 ${cut}`); } }
+    // E6 리그 시뮬(3시즌, 시드 2개): 이벤트 빈도·AI 자동 멘토링·화면은 말로만
+    const C = {}; let seasons = 0, pairs = 0;
+    for (const sd of [11, 33]) { previewLeague(sd, 'real'); startGame(4, sd); UI.started = true; G.easy = true;
+      for (let s = 0; s < 4; s++) { let k = 0; while (G.phase !== 'po' && k++ < 4000) { if (G.phase === 'draft') { careerDraftStart(); const d = G.draft; while (d.i < 60) aiPickAt(d.i); draftFinish(); continue; } stepOne(); }
+        let m = 0; while (G.phase === 'po' && m++ < 400) stepOne(); if (s) { seasons++; pairs += G.ment.pairs.filter(x => x.t !== G.user).length; } }
+      for (const p of [...allPlayers(), ...G.fa]) for (const e of p.gev || []) C[e.k] = (C[e.k] || 0) + 1; }
+    const per = k => (C[k] || 0) / (seasons + 2);
+    ok('E6', per('bo') >= 2 && per('bo') <= 16 && per('y3') >= .3 && per('y3') <= 6 && pairs / seasons >= 5, `시즌당 브레이크아웃 ${per('bo').toFixed(1)} · 3년차 도약 ${per('y3').toFixed(1)} · 슬럼프 ${per('sl').toFixed(2)} · AI 멘토링 ${(pairs / seasons).toFixed(1)}쌍`);
+    { const p = allPlayers().find(q => (q.gev || []).some(e => e.k !== 'mt')); UI.page = 'staff'; UI.tab = UI.tab || {}; UI.tab.staff = 'train'; render(); const html = document.body.innerText, card = p ? gevCard(p) : '';
+      const leak = /OVR \d|잠재 \d|\+\d\.\d|\d+%/.test(card) || /\+1\.2|\+0\.8|\+0\.4/.test(html);
+      ok('E7', html.includes('멘토링') && !!card && !leak, `훈련 계획 화면 멘토링 카드 · 선수 카드 성장 기록(${p ? p.name : '-'}) · 수치 노출 없음`); }
+    return out;
+  });
+  let fail = 0; for (const [id, pass, note] of R) { console.log(`${pass ? 'PASS' : 'FAIL'} ${id} — ${note}`); if (!pass) fail++; }
+  console.log('page errors:', errs.length ? errs : 'none'); await b.close(); process.exit(fail || errs.length ? 1 : 0);
+})();
