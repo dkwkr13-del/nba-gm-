@@ -127,7 +127,7 @@ export function OffseasonTab() {
 
   const openTradeUpForSlot = (targetPickNumber: number, ownerTeamId: string) => {
     if (!offseason || !userTeamId) return;
-    const curPick = offseason.currentPickIdx + 1;
+    const curPick = (offseason.pickSlots[offseason.currentPickIdx]?.pickNumber??61);
     const myNextPick = offseason.pickSlots.find((s) => s.ownerTeamId === userTeamId && s.pickNumber >= curPick);
     setTradeModalCfg({
       key: `up-${targetPickNumber}-${ownerTeamId}-${Date.now()}`,
@@ -175,7 +175,7 @@ export function OffseasonTab() {
   const userUpcomingCount = useMemo(() => {
     if (!offseason || !userTeamId) return 0;
     return offseason.pickSlots.filter(
-      (s) => s.ownerTeamId === userTeamId && s.pickNumber > offseason.currentPickIdx
+      (s) => s.ownerTeamId === userTeamId && s.pickNumber >= (offseason.pickSlots[offseason.currentPickIdx]?.pickNumber??61)
     ).length;
   }, [offseason, userTeamId]);
 
@@ -462,7 +462,7 @@ export function OffseasonTab() {
                     className={`btn btn-sm ${stripRound === 1 ? 'btn-primary' : ''}`}
                     onClick={() => setStripRound(1)}
                   >
-                    1라운드 (#1~#30)
+                    1라운드 ({offseason.pickSlots.filter(v=>v.round===1).length}장)
                   </button>
                   <button
                     type="button"
@@ -475,15 +475,15 @@ export function OffseasonTab() {
                 <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                   {offseason.stage === 'draft'
                     ? '다가오는 타 구단 픽 클릭 → 즉시 트레이드 업 협상 · 내 픽 클릭 → 트레이드 다운 협상'
-                    : '전체 60픽 지명 순번 및 실제 보호·스왑 반영 내역'}
+                    : '전체 '+offseason.pickSlots.length+'픽 지명 순번 및 보호·스왑 반영 내역'}
                 </span>
               </div>
 
               <div className="draft-order-strip">
                 {stripSlots.map((sl) => {
-                  const isDone = sl.pickNumber <= offseason.currentPickIdx;
+                  const isDone = sl.pickNumber < (offseason.pickSlots[offseason.currentPickIdx]?.pickNumber??61);
                   const isCurrent =
-                    offseason.stage === 'draft' && sl.pickNumber === offseason.currentPickIdx + 1;
+                    offseason.stage === 'draft' && sl.pickNumber === (offseason.pickSlots[offseason.currentPickIdx]?.pickNumber??61);
                   const isMine = sl.ownerTeamId === userTeamId;
                   const canTrade = offseason.stage === 'draft' && !isDone;
                   const ownerTeam = teamMap.get(sl.ownerTeamId);

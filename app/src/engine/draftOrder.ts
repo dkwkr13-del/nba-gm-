@@ -1,4 +1,5 @@
 import type { DraftPickSlot, DraftProspect, OffseasonState, PlayoffState, Team } from '../types/game';
+import {freezeOrder,ledgerSlots} from './pickLedger';
 import { roll } from './playerGrowth';
 
 /**
@@ -291,6 +292,7 @@ export function lotterySeeds(teams: Team[], playoffs?: PlayoffState | null, seed
 }
 
 function orderSlots(teams: Team[], year: number, first: string[], second: string[]) {
+  first=freezeOrder(first,teams,year);
   const slots: DraftPickSlot[] =
     year === 2027
       ? resolve2027DraftPickOwnership(first, second)
@@ -300,6 +302,7 @@ function orderSlots(teams: Team[], year: number, first: string[], second: string
           originalTeamId: id,
           ownerTeamId: id,
         }));
+  if(teams.every(t=>t.picks.ledger))return ledgerSlots(slots,teams,year);
   if (year > 2027) {
     // 조건 없는 단독 양도만 확정한다. 조건부·다자 스왑을 임의로 일괄 양도하지 않는다.
     const byId = new Map(teams.map((t) => [t.id, t]));

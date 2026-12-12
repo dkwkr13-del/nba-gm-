@@ -14,7 +14,7 @@ interface DraftTradeModalProps {
   initialPartnerTeamId: string;
   initialUserGivePickNumbers?: number[];
   initialPartnerGivePickNumbers?: number[];
-  initialPartnerFuturePicks?: { year: string; round: '1R' | '2R'; desc: string }[];
+  initialPartnerFuturePicks?: { assetId?:string;year: string; round: '1R' | '2R'; desc: string }[];
   counterOfferContext?: DraftTradeOffer | null;
   onClose: () => void;
 }
@@ -42,7 +42,7 @@ export function DraftTradeModal({
   const [partnerGivePickNumbers, setPartnerGivePickNumbers] = useState<number[]>(initialPartnerGivePickNumbers);
   const [userGiveFutureKeys, setUserGiveFutureKeys] = useState<string[]>([]);
   const [partnerGiveFutureKeys, setPartnerGiveFutureKeys] = useState<string[]>(
-    initialPartnerFuturePicks.map((p) => `${p.year}-${p.round}`)
+    initialPartnerFuturePicks.map((p) => p.assetId??`${p.year}-${p.round}`)
   );
   const [userGivePlayerIds, setUserGivePlayerIds] = useState<string[]>([]);
   const [partnerGivePlayerIds, setPartnerGivePlayerIds] = useState<string[]>([]);
@@ -58,7 +58,7 @@ export function DraftTradeModal({
     [teams, userTeamId]
   );
 
-  const currentPickNum = offseason ? offseason.currentPickIdx + 1 : 1;
+  const currentPickNum = offseason ? (offseason.pickSlots[offseason.currentPickIdx]?.pickNumber??61) : 1;
 
   const userUpcomingSlots = useMemo(() => {
     if (!offseason || !userTeamId) return [];
@@ -103,8 +103,8 @@ export function DraftTradeModal({
       partnerTeamId,
       userGivePickNumbers,
       partnerGivePickNumbers,
-      userGiveFuturePicks: userFuturePicks.filter((p) => userGiveFutureKeys.includes(`${p.year}-${p.round}`)),
-      partnerGiveFuturePicks: partnerFuturePicks.filter((p) => partnerGiveFutureKeys.includes(`${p.year}-${p.round}`)),
+      userGiveFuturePicks: userFuturePicks.filter((p) => userGiveFutureKeys.includes(p.assetId??`${p.year}-${p.round}`)),
+      partnerGiveFuturePicks: partnerFuturePicks.filter((p) => partnerGiveFutureKeys.includes(p.assetId??`${p.year}-${p.round}`)),
       userGivePlayerIds,
       partnerGivePlayerIds,
     }),
@@ -282,7 +282,7 @@ export function DraftTradeModal({
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 130, overflowY: 'auto' }}>
                   {userFuturePicks.map((pk) => {
-                    const key = `${pk.year}-${pk.round}`;
+                    const key = pk.assetId??`${pk.year}-${pk.round}`;
                     const checked = userGiveFutureKeys.includes(key);
                     return (
                       <label key={key} className={`draft-asset-row ${checked ? 'selected' : ''}`}>
@@ -293,7 +293,7 @@ export function DraftTradeModal({
                             onChange={() => toggleStr(userGiveFutureKeys, key, setUserGiveFutureKeys)}
                           />
                           <span>
-                            {pk.year} {pk.round}
+                            {pk.year} {pk.round} {pk.assetId?.split(":")[0]}
                           </span>
                           <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
                             {pk.desc.slice(0, 26)}
@@ -422,7 +422,7 @@ export function DraftTradeModal({
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 130, overflowY: 'auto' }}>
                   {partnerFuturePicks.map((pk) => {
-                    const key = `${pk.year}-${pk.round}`;
+                    const key = pk.assetId??`${pk.year}-${pk.round}`;
                     const checked = partnerGiveFutureKeys.includes(key);
                     return (
                       <label key={key} className={`draft-asset-row ${checked ? 'selected' : ''}`}>
@@ -433,7 +433,7 @@ export function DraftTradeModal({
                             onChange={() => toggleStr(partnerGiveFutureKeys, key, setPartnerGiveFutureKeys)}
                           />
                           <span>
-                            {pk.year} {pk.round}
+                            {pk.year} {pk.round} {pk.assetId?.split(":")[0]}
                           </span>
                           <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
                             {pk.desc.slice(0, 26)}

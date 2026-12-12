@@ -1,3 +1,5 @@
+import { validateLedger } from './pickLedger';
+import { transferFuturePicks } from './tradeEngine';
 import { detailFor } from './playerGrowth';
 import type {
   ActivityLog,
@@ -951,7 +953,10 @@ export function validateSignAndTrade(params: {
 
   // Stepien Rule on outgoing 1R picks
   const out1R = proposal.sendPicks.filter((pk) => pk.round === '1R');
-  if (out1R.length > 0) {
+  if(recTeam.picks.ledger&&proposal.sendPicks.length){
+    reasons.push(...validateLedger(new Map(teams.map(t=>[t.id,t])),{teamIds:[recTeam.id,origTeam.id],playerTransfers:[],pickTransfers:proposal.sendPicks.map(pk=>({...pk,fromTeamId:recTeam.id,toTeamId:origTeam.id}))},seasonStartYear,cba));
+  }
+  if (out1R.length > 0 && !recTeam.picks.ledger) {
     const postHas1R: Record<number, boolean> = {};
     for (let y = seasonStartYear + 1; y <= seasonStartYear + 7; y++) {
       const yr = String(y);
@@ -1091,14 +1096,7 @@ export function applySignAndTrade(params: {
   if (recTeam.starterIds) recTeam.starterIds = recTeam.starterIds.filter((id) => !outIdSet.has(id));
   origTeam.players.push(...outPlayers);
 
-  for (const pk of proposal.sendPicks) {
-    const srcBucket = pk.round === '1R' ? recTeam.picks.firstRound : recTeam.picks.secondRound;
-    const dstBucket = pk.round === '1R' ? origTeam.picks.firstRound : origTeam.picks.secondRound;
-    srcBucket[pk.year] = `To ${origTeam.abbr} (S&T)`;
-    dstBucket[pk.year] = dstBucket[pk.year]
-      ? `${dstBucket[pk.year]} + ${recTeam.abbr} ${pk.round}`
-      : `${recTeam.abbr} ${pk.round}`;
-  }
+  transferFuturePicks(movedTeams,proposal.sendPicks.map(pk=>({...pk,fromTeamId:recTeam.id,toTeamId:origTeam.id})));
 
   origTeam.payroll = origTeam.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
   origTeam.teamOvr = computeTeamOvr(origTeam.players);

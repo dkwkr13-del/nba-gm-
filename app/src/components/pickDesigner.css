@@ -1,0 +1,160 @@
+.pk-design {
+  display: grid;
+  gap: 10px;
+  background: #0b1526;
+  border: 1px solid #27405c;
+  border-radius: 10px;
+  padding: 15px;
+  font-size: 13px;
+}
+.pk-line,
+.pk-mark,
+.pk-line label,
+.pk-split h4 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pk-line > button#pk-create,
+.pk-split .pk-line select {
+  margin-left: auto;
+}
+.pk-mark {
+  color: #6cd2ff;
+}
+.pk-design small,
+.pk-ledger small {
+  color: #acc0d8;
+  line-height: 1.7;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.pk-design select,
+.pk-design input,
+.pk-ledger select {
+  border: 1px solid #354d66;
+  border-radius: 6px;
+  background: #0c1523;
+  font-weight: 600;
+  font-size: 13px;
+  max-width: 100%;
+  padding: 6px 10px;
+}
+.pk-design button[aria-pressed='true'] {
+  background: #173d59;
+  border-color: #3879a5;
+  color: #84dbff;
+}
+.pk-terms {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+  border-top: 1px solid #283a52;
+}
+.pk-line label button {
+  background: none;
+  border: none;
+  color: #91a8c5;
+}
+.pk-split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(214px, 100%), 1fr));
+  gap: 12px;
+}
+.pk-split > div {
+  background: #152236;
+  border-radius: 8px;
+  padding: 10px 13px;
+}
+.pk-split h4 {
+  color: #f8c56a;
+  font-size: 13px;
+  margin: 2px 0 9px;
+}
+.pk-split .pk-line {
+  padding: 6px 0;
+  border-top: 1px solid #24354b;
+  min-height: 44px;
+}
+.pk-split input {
+  width: 58px;
+}
+.trade-teams-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.trade-teams-grid-4 .table-scroll {
+  overflow: auto;
+}
+.pk-ledger .pk-line {
+  justify-content: space-between;
+}
+.pk-ledger .pick-year-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pk-ledger .pk-entry {
+  padding: 9px;
+  background: #0d182a;
+  border-radius: 6px;
+}
+.pk-ledger .pk-entry b {
+  font-size: 13px;
+}
+.pk-ledger details {
+  padding: 12px 0;
+}
+.pk-ledger summary {
+  cursor: pointer;
+  color: #8ddaff;
+}
+.pk-ledger .pk-history {
+  font-size: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid #26334b;
+}
+@media (max-width: 850px) {
+  .trade-teams-grid-4 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pk-design {
+    padding: 10px;
+  }
+  .pk-design #pk-create {
+    margin-left: 0;
+  }
+  .pk-machine .panel-body {
+    padding: 10px;
+  }
+  .pk-machine select.search-input {
+    min-width: 0 !important;
+    width: 100%;
+    max-width: 100%;
+  }
+  .pk-machine .dest-pill-group {
+    flex-wrap: wrap;
+  }
+  .pk-machine .panel-header > div {
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+.pk-ledger .picks-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+}
+.pk-ledger .panel-header {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pk-ledger .panel-body,
+.pk-ledger .pick-year-card,
+.pk-ledger select {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pk-ledger select {
+  width: min(100%, 275px);
+}

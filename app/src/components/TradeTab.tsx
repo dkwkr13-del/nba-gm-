@@ -32,7 +32,11 @@ import { formatMillions, formatMoney, getCapTier, getOvrTier } from '../utils/fo
 import { BuyoutMarketPanel, WaiverWirePanel, WarRoomPanel } from './DeadlineWarRoomPanels';
 
 type TradeSubTab = 'relations' | 'warroom' | 'machine' | 'waivers' | 'buyout' | 'block' | 'history';
-type TradeMode = '2team' | '3team';
+import { PickDesigner } from './PickDesigner';
+import type { Protection,PickSwap } from '../engine/pickLedger';
+type TradeMode = '2team' | '3team' | '4team';
+const modeFor=(size=2):TradeMode=>size===4?'4team':size===3?'3team':'2team';
+const rulesFor=(offer?:MultiTeamTradeProposal)=>Object.fromEntries((offer?.pickTransfers??[]).flatMap(p=>p.assetId&&p.protection?[[p.assetId,p.protection]]:[])) as Record<string,Protection>;
 
 function stanceMeta(stance: LiveTradeStance): { label: string; badgeClass: string } {
   if (stance === 'Buyer') return { label: 'Buyer (매수)', badgeClass: 'badge-green' };
@@ -51,7 +55,7 @@ function buildRoutesFromDraft(draft: Pick<IncomingTradeOffer, 'proposal'> | null
   }
   const pickDest: Record<string, string> = {};
   for (const pk of draft.proposal.pickTransfers) {
-    pickDest[`${pk.fromTeamId}-${pk.year}-${pk.round}`] = pk.toTeamId;
+    pickDest[`${pk.fromTeamId}-${pk.assetId??pk.year+"-"+pk.round}`] = pk.toTeamId;
   }
   return { playerDest, pickDest };
 }
@@ -80,13 +84,16 @@ export function TradeTab() {
   const initialRoutes = buildRoutesFromDraft(counterOfferDraft);
   const [subTab, setSubTab] = useState<TradeSubTab>(counterOfferDraft ? 'machine' : 'warroom');
   const [tradeMode, setTradeMode] = useState<TradeMode>(
-    counterOfferDraft?.proposal.teamIds.length === 3 ? '3team' : '2team'
+    modeFor(counterOfferDraft?.proposal.teamIds.length)
   );
   const [partnerBId, setPartnerBId] = useState<string>(
     counterOfferDraft?.proposingTeamId ?? otherTeams[0]?.id ?? ''
   );
   const [partnerCId, setPartnerCId] = useState<string>(otherTeams[1]?.id ?? '');
 
+  const [partnerDId,setPartnerDId]=useState(otherTeams[2]?.id??'');
+  const [swap,setSwap]=useState<PickSwap|undefined>(counterOfferDraft?.proposal.swap);
+  const [rules,setRules]=useState<Record<string,Protection>>(rulesFor(counterOfferDraft?.proposal));
   // Routing maps:
   // playerDest[playerId] = destination teamId
   // pickDest["${fromTeamId}-${year}-${round}"] = destination teamId
@@ -98,8 +105,10 @@ export function TradeTab() {
     const routes = buildRoutesFromDraft(counterOfferDraft);
     setAppliedDraftId(counterOfferDraft.id);
     setSubTab('machine');
-    setTradeMode(counterOfferDraft.proposal.teamIds.length === 3 ? '3team' : '2team');
+    setTradeMode(modeFor(counterOfferDraft.proposal.teamIds.length));
     setPartnerBId(counterOfferDraft.proposingTeamId);
+    setSwap(counterOfferDraft.proposal.swap);
+    setRules(rulesFor(counterOfferDraft.proposal));
     setPlayerDest(routes.playerDest);
     setPickDest(routes.pickDest);
   }
@@ -133,7 +142,9 @@ export function TradeTab() {
 
   if (!safePartnerB || !safePartnerC) return null;
 
-  const activeTeams: Team[] = tradeMode === '3team' ? [userTeam, safePartnerB, safePartnerC] : [userTeam, safePartnerB];
+  const eligibleD=otherTeams.filter(t=>![safePartnerB.id,safePartnerC.id].includes(t.id));
+  const safePartnerD=eligibleD.find(t=>t.id===partnerDId)??eligibleD[0];
+  const activeTeams=[userTeam,safePartnerB,safePartnerC,safePartnerD].slice(0,Number(tradeMode[0]));
   const activeIdSet = new Set(activeTeams.map((t) => t.id));
 
   // Build normalized MultiTeamTradeProposal from playerDest & pickDest
@@ -150,13 +161,13 @@ export function TradeTab() {
       }
       const tradable = getTradablePicks(srcTeam, seasonStartYear);
       for (const pk of tradable) {
-        const key = `${srcTeam.id}-${pk.year}-${pk.round}`;
+        const key = `${srcTeam.id}-${pk.assetId??pk.year+"-"+pk.round}`;
         const dst = pickDest[key];
         if (dst && dst !== srcTeam.id && activeIdSet.has(dst)) {
           pickTransfers.push({
             year: pk.year,
             round: pk.round,
-            desc: pk.desc,
+            desc: pk.desc,assetId:pk.assetId,protection:pk.assetId?rules[pk.assetId]:undefined,
             fromTeamId: srcTeam.id,
             toTeamId: dst,
           });
@@ -167,7 +178,7 @@ export function TradeTab() {
     return {
       teamIds: activeTeams.map((t) => t.id),
       playerTransfers,
-      pickTransfers,
+      pickTransfers,swap,
     };
   })();
 
@@ -179,50 +190,26 @@ export function TradeTab() {
   const offseasonOpen = `${seasonStartYear + 1}-06-25`;
   const isClosed = currentDate > deadlineDate && currentDate < offseasonOpen;
 
-  const totalAssetsMoved = proposal.playerTransfers.length + proposal.pickTransfers.length;
+  const totalAssetsMoved = proposal.playerTransfers.length + proposal.pickTransfers.length+(proposal.swap?.inputs.length??0);
 
   const clearSelections = () => {
     setPlayerDest({});
-    setPickDest({});
+    setPickDest({});setSwap(undefined);setRules({});
   };
 
   const handleModeSwitch = (nextMode: TradeMode) => {
     if (nextMode === tradeMode) return;
     setTradeMode(nextMode);
-    if (nextMode === '2team') {
-      // Remove any routes to/from Partner C
-      const allowed = new Set([userTeam.id, safePartnerB.id]);
-      const cPlayerIds = new Set(safePartnerC.players.map((p) => p.id));
-      setPlayerDest((prev) => {
-        const next: Record<string, string> = {};
-        for (const [pid, dst] of Object.entries(prev)) {
-          if (!cPlayerIds.has(pid) && allowed.has(dst)) next[pid] = dst;
-        }
-        return next;
-      });
-      setPickDest((prev) => {
-        const next: Record<string, string> = {};
-        for (const [k, dst] of Object.entries(prev)) {
-          const fromId = k.split('-')[0];
-          if (allowed.has(fromId) && allowed.has(dst)) next[k] = dst;
-        }
-        return next;
-      });
-    }
+    clearSelections();
   };
 
-  const handleChangePartner = (slot: 'B' | 'C', nextId: string) => {
-    const prevTeam = slot === 'B' ? safePartnerB : safePartnerC;
-    if (slot === 'B') {
-      setPartnerBId(nextId);
-      if (nextId === safePartnerC.id) {
-        const alt = otherTeams.find((t) => t.id !== nextId);
-        if (alt) setPartnerCId(alt.id);
-      }
-    } else {
-      setPartnerCId(nextId);
-    }
-
+  const handleChangePartner = (slot:'B'|'C'|'D',nextId:string)=>{
+    const prevTeam=slot==='B'?safePartnerB:slot==='C'?safePartnerC:safePartnerD;
+    if(slot==='B')setPartnerBId(nextId);
+    else if(slot==='C')setPartnerCId(nextId);
+    else setPartnerDId(nextId);
+    setSwap(undefined);
+    setRules({});
     const removedPlayerIds = new Set(prevTeam.players.map((p) => p.id));
     setPlayerDest((prev) => {
       const next: Record<string, string> = {};
@@ -266,10 +253,11 @@ export function TradeTab() {
   };
 
   const loadProposal = (offer: MultiTeamTradeProposal) => {
-    const [b,c] = offer.teamIds.filter(id => id !== userTeam.id);
+    const [b,c,d] = offer.teamIds.filter(id => id !== userTeam.id);
     setPartnerBId(b);
     if (c) setPartnerCId(c);
-    setTradeMode(c ? '3team' : '2team');
+    if(d)setPartnerDId(d);
+    setTradeMode(modeFor(offer.teamIds.length));setSwap(offer.swap);setRules(rulesFor(offer));
     const routes = buildRoutesFromDraft({proposal:offer});
     setPlayerDest(routes.playerDest);
     setPickDest(routes.pickDest);
@@ -284,7 +272,7 @@ export function TradeTab() {
     }
     setTradeMode('2team');
     setPlayerDest(playerId ? { [playerId]: userTeam.id } : {});
-    setPickDest({});
+    setPickDest({});setSwap(undefined);setRules({});
     setSubTab('machine');
   };
 
@@ -317,8 +305,8 @@ export function TradeTab() {
       const legKey = `${from.id}->${to.id}`;
       if (!legMap.has(legKey)) legMap.set(legKey, { from, to, players: [], picks: [] });
       legMap.get(legKey)!.picks.push({
-        key: `${pk.fromTeamId}-${pk.year}-${pk.round}`,
-        label: `${pk.year} ${pk.round}`,
+        key: `${pk.fromTeamId}-${pk.assetId??pk.year+"-"+pk.round}`,
+        label: (pk.assetId?.split(':')[0]??pk.fromTeamId)+' '+pk.year+' '+pk.round+(pk.protection?' · Top '+pk.protection.levels[0]:'') ,
       });
     }
 
@@ -475,7 +463,7 @@ export function TradeTab() {
             </div>
           )}
 
-          <div className="panel">
+          <div className="panel pk-machine">
             <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 <h2 className="panel-title">
@@ -496,8 +484,9 @@ export function TradeTab() {
                     onClick={() => handleModeSwitch('3team')}
                   >
                     <Users size={13} />
-                    3팀 다자간 딜
+                    3팀 딜
                   </button>
+                  <button id="btn-trade-mode-4" className={'btn btn-sm '+(tradeMode==='4team'?'btn-primary':'')} onClick={()=>handleModeSwitch('4team')}><Users size={13}/>4팀 딜</button>
                 </div>
               </div>
 
@@ -519,7 +508,7 @@ export function TradeTab() {
                   })}
                 </select>
 
-                {tradeMode === '3team' && (
+                {tradeMode !== '2team' && (
                   <select
                     id="select-trade-partner-c"
                     className="search-input"
@@ -540,6 +529,7 @@ export function TradeTab() {
                   </select>
                 )}
 
+                {tradeMode==='4team'&&<select id="select-trade-partner-d" className="search-input" value={safePartnerD.id} onChange={e=>handleChangePartner('D',e.target.value)}>{eligibleD.map(t=><option key={t.id} value={t.id}>[팀 D] {t.abbr} — {t.name}</option>)}</select>}
                 {totalAssetsMoved > 0 && (
                   <button className="btn btn-sm" onClick={clearSelections} title="선택한 자산 모두 초기화">
                     <RotateCcw size={12} />
@@ -550,11 +540,12 @@ export function TradeTab() {
             </div>
 
             <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {activeTeams.every(t=>t.picks.ledger)&&<PickDesigner teams={activeTeams} proposal={proposal} start={seasonStartYear} setSwap={setSwap} protect={(id,rule)=>setRules(prev=>{const next={...prev};if(rule)next[id]=rule;else delete next[id];return next})}/>}
               {/* Per-Team Simultaneous CBA Salary & Roster Cards */}
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: `repeat(auto-fit, minmax(${tradeMode === '3team' ? '230px' : '270px'}, 1fr))`,
+                  gridTemplateColumns: `repeat(auto-fit, minmax(${tradeMode !== '2team' ? 'min(230px, 100%)' : 'min(270px, 100%)'}, 1fr))`,
                   gap: 12,
                 }}
               >
@@ -664,8 +655,8 @@ export function TradeTab() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1 }}>
                   {totalAssetsMoved === 0 ? (
                     <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                      {tradeMode === '3team'
-                        ? '각 구단 선수/픽 행의 목적지 버튼(→ 팀)을 눌러 3팀 다자간 트레이드 패키지를 구성하세요.'
+                      {tradeMode !== '2team'
+                        ? '각 구단 선수/픽 행의 목적지 버튼(→ 팀)을 눌러 다자간 트레이드 패키지를 구성하세요.'
                         : '내 팀과 상대 팀에서 선수나 드래프트 픽을 선택하여 트레이드 패키지를 구성하세요.'}
                     </div>
                   ) : cbaCheck.valid ? (
@@ -692,12 +683,12 @@ export function TradeTab() {
           </div>
 
           {/* 2-Team or 3-Team Asset Selector Columns */}
-          <div className={tradeMode === '3team' ? 'trade-teams-grid-3' : 'trade-teams-grid-2'}>
+          <div className={'trade-teams-grid-'+activeTeams.length}>
             {activeTeams.map((team, idx) => {
               const otherDestinations = activeTeams.filter((t) => t.id !== team.id);
               const picksAvail = getTradablePicks(team, seasonStartYear);
               const liveSt = stanceMap.get(team.id) ?? 'Watcher';
-              const roleTag = idx === 0 ? '내 팀 (팀 A)' : idx === 1 ? '협상 팀 B' : '제3팀 (팀 C)';
+              const roleTag = idx === 0 ? '내 팀 (팀 A)' : idx === 1 ? '협상 팀 B' : idx===2?'제3팀 (팀 C)':'제4팀 (팀 D)';
 
               return (
                 <div key={team.id} className="panel">
@@ -728,7 +719,7 @@ export function TradeTab() {
                           <th>선수명</th>
                           <th>OVR</th>
                           <th>연봉</th>
-                          <th style={{ textAlign: 'right' }}>{tradeMode === '3team' ? '송출 대상' : '선택'}</th>
+                          <th style={{ textAlign: 'right' }}>{tradeMode !== '2team' ? '송출 대상' : '선택'}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -814,7 +805,7 @@ export function TradeTab() {
                     </div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                       {picksAvail.map((pk) => {
-                        const key = `${team.id}-${pk.year}-${pk.round}`;
+                        const key = `${team.id}-${pk.assetId??pk.year+"-"+pk.round}`;
                         const destId = pickDest[key];
                         const routed = Boolean(destId && activeIdSet.has(destId));
 
@@ -826,7 +817,7 @@ export function TradeTab() {
                               onClick={() => togglePickRoute(key, otherDestinations[0].id)}
                               title={pk.desc}
                             >
-                              {pk.year} {pk.round}
+                              {pk.year} {pk.round} {pk.assetId?.split(':')[0]}
                             </button>
                           );
                         }
@@ -834,7 +825,7 @@ export function TradeTab() {
                         return (
                           <div key={key} className={`pick-route-chip ${routed ? 'routed' : ''}`} title={pk.desc}>
                             <span style={{ fontWeight: 600 }}>
-                              {pk.year} {pk.round}
+                              {pk.year} {pk.round} {pk.assetId?.split(':')[0]}
                             </span>
                             {otherDestinations.map((dst) => (
                               <button
@@ -1068,7 +1059,7 @@ export function TradeTab() {
               {(
                 [
                   ['all', `전체 (${leagueTrades.length})`],
-                  ['multi', '3팀 빅딜'],
+                  ['multi', '다자 거래'],
                   ['ai', 'AI 자율 트레이드'],
                   ['user', '내 팀 거래'],
                 ] as const
@@ -1106,7 +1097,7 @@ export function TradeTab() {
                 <div key={tr.id} className={`trade-history-card ${tr.isMultiTeam ? 'multi' : ''}`}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                      {tr.isMultiTeam && <span className="badge badge-amber">3팀 빅딜</span>}
+                      {tr.isMultiTeam && <span className="badge badge-amber">다자 거래</span>}
                       <span className={`badge ${tr.isAiGenerated ? 'badge-sky' : 'badge-green'}`}>
                         {tr.isAiGenerated ? 'AI 자율 거래' : '내 팀 성사'}
                       </span>

@@ -1,3 +1,4 @@
+import { validateLedger } from './pickLedger';
 import { remember, relation } from './gmRelations';
 import type {
   CBAConfig,
@@ -127,6 +128,10 @@ export function validateDraftNightTrade(params: {
     return { valid: false, reasons };
   }
 
+  if(userTeam.picks.ledger){
+    const transfers=[...proposal.userGiveFuturePicks.map(pk=>({...pk,fromTeamId:userTeam.id,toTeamId:partnerTeam.id})),...proposal.partnerGiveFuturePicks.map(pk=>({...pk,fromTeamId:partnerTeam.id,toTeamId:userTeam.id}))];
+    if(transfers.length)reasons.push(...validateLedger(new Map(teams.map(t=>[t.id,t])),{teamIds:[userTeam.id,partnerTeam.id],pickTransfers:transfers,playerTransfers:[]},seasonStartYear,cba));
+  }
   const userTotalOut =
     proposal.userGivePickNumbers.length +
     proposal.userGiveFuturePicks.length +
@@ -140,7 +145,7 @@ export function validateDraftNightTrade(params: {
     reasons.push('양 구단 모두 최소 1개 이상의 자산(픽 또는 선수)을 포함해야 합니다.');
   }
 
-  const currentPickNumber = offseason.currentPickIdx + 1;
+  const currentPickNumber = (offseason.pickSlots[offseason.currentPickIdx]?.pickNumber??61);
   const slotMap = new Map(offseason.pickSlots.map((s) => [s.pickNumber, s]));
   const seenSlots = new Set<number>();
 
@@ -245,6 +250,7 @@ export function validateDraftNightTrade(params: {
         reasons.push(`${team.abbr}: 당해 연도(${offseason.draftYear}) 픽은 상단 드래프트 픽 슬롯에서 선택하세요.`);
         continue;
       }
+      if(team.picks.ledger)continue;
       const bucket = pk.round === '1R' ? team.picks.firstRound : team.picks.secondRound;
       const desc = bucket[pk.year] ?? '';
       const owned = splitPickSegments(desc).filter(
@@ -256,7 +262,7 @@ export function validateDraftNightTrade(params: {
     }
 
     const out1R = side.outFuturePicks.filter((pk) => pk.round === '1R');
-    if (out1R.length > 0) {
+    if (out1R.length > 0 && !team.picks.ledger) {
       if (team.payroll >= cba.secondApron) {
         const forbidden7th = out1R.find((pk) => Number(pk.year) >= seasonStartYear + 7);
         if (forbidden7th) {
@@ -450,7 +456,7 @@ export function generateAiTradeDownOffers(params: {
         (s) =>
           s.pickNumber > cand.pickNumber &&
           s.ownerTeamId === aiTeam.id &&
-          s.pickNumber > offseason.currentPickIdx + 1
+          s.pickNumber > curSlot.pickNumber
       )
       .map((s) => s.pickNumber);
 
@@ -581,6 +587,11 @@ export function applyDraftNightTrade(params: {
     }
   }
   nextOff.draftOrder = nextOff.pickSlots.map((s) => s.ownerTeamId);
+  // 로터리 정산 뒤 당일에 다시 거래된 픽도 원구단의 이력에 남긴다.
+  for (const t of nextTeams) {
+    const ledger=t.picks.ledger;
+    if(ledger)ledger.history=ledger.history.map(p=>p.year===nextOff.draftYear?{...p,...slotMap.get(p.pickNumber)}:p);
+  }
   nextOff.draftTradesCount = (nextOff.draftTradesCount ?? 0) + 1;
 
   // 2. Transfer any included players
@@ -622,7 +633,7 @@ export function applyDraftNightTrade(params: {
   const nowOnClock = nextOff.pickSlots[nextOff.currentPickIdx]?.ownerTeamId;
   if (nowOnClock === userTeamId) {
     // Only generate fresh trade-down offers if user didn't just trade UP onto this exact pick (avoid immediate spam)
-    const tradedUpOntoClock = proposal.partnerGivePickNumbers.includes(nextOff.currentPickIdx + 1);
+    const tradedUpOntoClock = proposal.partnerGivePickNumbers.includes(nextOff.pickSlots[nextOff.currentPickIdx]?.pickNumber);
     nextOff.activeTradeOffers = tradedUpOntoClock
       ? []
       : generateAiTradeDownOffers({ teams: nextTeams, userTeamId, offseason: nextOff, cba, seasonStartYear });

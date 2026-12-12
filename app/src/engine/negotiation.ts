@@ -6,7 +6,7 @@ type Context = { teams: Team[]; userTeamId: string | null; currentDate: string; 
 export const tableKey = (ids: string[]) => [...ids].sort().join('/');
 export const signature = (o: Offer) => JSON.stringify([tableKey(o.teamIds),
   o.playerTransfers.map(t => [t.fromTeamId,t.toTeamId,t.playerId]).sort(),
-  o.pickTransfers.map(t => [t.fromTeamId,t.toTeamId,t.year,t.round,t.desc]).sort()]);
+  o.pickTransfers.map(t => [t.fromTeamId,t.toTeamId,t.year,t.round,t.desc,t.assetId,t.protection]).sort(),o.swap]);
 const plusDays = (date: string, days: number) =>
   new Date(Date.parse(date) + days * 86400000).toISOString().slice(0,10);
 
@@ -49,7 +49,7 @@ function counterOffer(ctx: Context, offer: Offer, user: Team, target: string): T
       proposal: { ...offer, pickTransfers: offer.pickTransfers.filter(p => p !== pick) } });
   }
   for (const pick of getTradablePicks(user,ctx.seasonStartYear)) {
-    if (offer.pickTransfers.some(p => p.fromTeamId === user.id && p.year === pick.year && p.round === pick.round)) continue;
+    if (offer.pickTransfers.some(p => p.fromTeamId === user.id && p.year === pick.year && p.round === pick.round && p.assetId===pick.assetId)) continue;
     candidates.push({ request: user.abbr+' → '+target+' · '+pick.year+' '+pick.round+' 추가',
       proposal: { ...offer, pickTransfers: [...offer.pickTransfers,{...pick,fromTeamId:user.id,toTeamId:target}] } });
   }

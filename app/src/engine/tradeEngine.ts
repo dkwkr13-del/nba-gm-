@@ -1,3 +1,4 @@
+import { applyLedger,availableAssets,validateLedger } from './pickLedger';
 import { remember, valuationFactor } from './gmRelations';
 import type {
   CBAConfig,
@@ -11,6 +12,7 @@ import type {
 import { computeTeamOvr, formatMillions } from '../utils/format';
 
 export interface TradePickItem {
+  assetId?:string;
   year: string;
   round: '1R' | '2R';
   desc: string;
@@ -107,6 +109,7 @@ export function countOwnedPicksInSlot(desc: string | undefined): number {
 // 예를 들어 A가 B와 같은 연도의 지명권을 교환해도 이번에 받은 지명권을 즉시 돌려주지 않는다.
 export function transferFuturePicks(teams:Team[],transfers:TradePickTransfer[]) {
   if (!transfers.length) return;
+  if(teams[0]?.picks.ledger)return applyLedger(teams,transfers);
   const map=new Map(teams.map(t=>[t.id,t]));
   let sequence=teams.reduce((n,t)=>Math.max(n,t.picks.outgoing?.at(-1)?.sequence ?? 0),0);
   const incoming:{bucket:Record<string,string>; year:string; label:string}[]=[];
@@ -127,6 +130,7 @@ export function transferFuturePicks(teams:Team[],transfers:TradePickTransfer[]) 
 }
 
 export function getTradablePicks(team: Team, seasonStartYear = 2026): TradePickItem[] {
+  if(team.picks.ledger)return availableAssets(team,seasonStartYear+1).map(a=>({assetId:a.id,year:String(a.year),round:a.round===1?'1R':'2R',desc:a.original+' 원픽 · '+a.year+' '+a.round+'R'}));
   const out: TradePickItem[] = [];
   for (let y = seasonStartYear + 1; y <= seasonStartYear + 7; y++) {
     const yr = String(y);
@@ -233,7 +237,7 @@ function calculateTeamMaxIncoming(
 }
 
 /**
- * Full 2026-27 NBA CBA validator for 2-team and 3-team trades.
+ * Full 2026-27 NBA CBA validator for two- to four-team trades.
  */
 export function validateMultiTeamTradeCBA(
   teamsMap: Map<string, Team>,
@@ -247,8 +251,8 @@ export function validateMultiTeamTradeCBA(
   const perTeam: Record<string, TeamTradeCBAStatus> = {};
 
   const uniqueTeamIds = [...new Set(proposal.teamIds)];
-  if (uniqueTeamIds.length !== proposal.teamIds.length || uniqueTeamIds.length < 2 || uniqueTeamIds.length > 3) {
-    reasons.push('트레이드는 2개 또는 3개의 서로 다른 팀으로 구성되어야 합니다.');
+  if (uniqueTeamIds.length !== proposal.teamIds.length || uniqueTeamIds.length < 2 || uniqueTeamIds.length > 4) {
+    reasons.push('트레이드는 2~4개의 서로 다른 팀으로 구성되어야 합니다.');
   }
 
   // Trade deadline check (Feb 4 ~ before offseason rollover / July 1), bypassed during live Draft Night
@@ -285,13 +289,17 @@ export function validateMultiTeamTradeCBA(
     if (pk.fromTeamId === pk.toTeamId) {
       reasons.push('같은 팀으로 드래프트 픽을 송출할 수 없습니다.');
     }
-    const key = `${pk.fromTeamId}-${pk.year}-${pk.round}`;
+    const key = pk.assetId??`${pk.fromTeamId}-${pk.year}-${pk.round}`;
     if (seenPicks.has(key)) {
       reasons.push('동일 드래프트 픽이 중복 선택되었습니다.');
     }
     seenPicks.add(key);
   }
 
+  if(proposal.swap||proposal.pickTransfers.length) {
+    if(proposal.swap&&!uniqueTeamIds.every(id=>teamsMap.get(id)?.picks.ledger))reasons.push('스왑 원장을 불러오세요.');
+    reasons.push(...validateLedger(teamsMap,proposal,seasonStartYear,cba));
+  }
   // Validate each participating team
   for (const tid of uniqueTeamIds) {
     const team = teamsMap.get(tid);
@@ -317,8 +325,8 @@ export function validateMultiTeamTradeCBA(
       })
       .filter((p): p is Player => Boolean(p));
 
-    const outAssetCount = outPlayers.length + outPicks.length;
-    const inAssetCount = inPlayers.length + inPicks.length;
+    const outAssetCount = outPlayers.length + outPicks.length + (proposal.swap?.inputs.filter(p=>p.from===tid).length??0);
+    const inAssetCount = inPlayers.length + inPicks.length + (proposal.swap?.order.filter(id=>id===tid).length??0);
 
     if (outAssetCount === 0 || inAssetCount === 0) {
       teamReasons.push(`${team.abbr}: 모든 참가 팀은 최소 1개 자산을 송출하고 1개 이상 수령해야 합니다.`);
@@ -389,6 +397,7 @@ export function validateMultiTeamTradeCBA(
 
     // Verify outgoing picks are actually owned and not frozen
     for (const pk of outPicks) {
+      if(team.picks.ledger)continue;
       const bucket = pk.round === '1R' ? team.picks.firstRound : team.picks.secondRound;
       const desc = bucket[pk.year] ?? '';
       if (desc !== pk.desc) teamReasons.push(team.abbr+' 지명권 구성이 변경되었습니다.');
@@ -404,7 +413,7 @@ export function validateMultiTeamTradeCBA(
 
     // 2nd Apron 7-year pick trade restriction & Stepien Rule for outgoing 1R picks
     const out1R = outPicks.filter((pk) => pk.round === '1R');
-    if (out1R.length > 0) {
+    if (out1R.length > 0 && !team.picks.ledger) {
       if (team.payroll >= cba.secondApron) {
         const forbidden7th = out1R.find((pk) => Number(pk.year) >= seasonStartYear + 7);
         if (forbidden7th) {
@@ -496,7 +505,7 @@ export function playerTradeValue(p: Player, direction: string, liveStance: LiveT
 }
 
 export function pickTradeValue(
-  pick: { year: string; round: '1R' | '2R' },
+  pick: { year: string; round: '1R' | '2R'; protection?: TradePickTransfer['protection'] },
   direction: string,
   liveStance: LiveTradeStance,
   seasonStartYear = 2026
@@ -504,11 +513,12 @@ export function pickTradeValue(
   const isRebuilder = liveStance === 'Seller' || direction.includes('Rebuilder') || direction.includes('Young');
   const base = pick.round === '1R' ? 290 : 58;
   const nearBonus = Number(pick.year) <= seasonStartYear + 2 ? 1.12 : 1.0;
-  return Math.round(base * nearBonus * (isRebuilder ? 1.32 : 0.9));
+  const risk=pick.protection?1-(pick.protection.levels[0]/30)*(pick.protection.levels.length>1?.6:pick.protection.fallback==='void'?1:.8):1;
+  return Math.round(base * nearBonus * risk * (isRebuilder ? 1.32 : 0.9));
 }
 
 /**
- * Evaluates a 2-team or 3-team trade for every AI team involved.
+ * Evaluates a two- to four-team trade for every AI team involved.
  */
 export function evaluateMultiTeamTradeAI(
   teamsMap: Map<string, Team>,
@@ -546,10 +556,18 @@ export function evaluateMultiTeamTradeAI(
       inPlayers.reduce((sum, p) => sum + playerTradeValue(p, dir, liveStance), 0) +
       inPicks.reduce((sum, pk) => sum + pickTradeValue(pk, dir, liveStance, seasonStartYear), 0);
 
-    const valueGiven =
+    let valueGiven =
       outPlayers.reduce((sum, p) => sum + playerTradeValue(p, dir, liveStance), 0) +
       outPicks.reduce((sum, pk) => sum + pickTradeValue(pk, dir, liveStance, seasonStartYear), 0);
 
+    const swap=proposal.swap;
+    if(swap){
+      const price=pickTradeValue({round:'1R',year:String(swap.year)},dir,liveStance,seasonStartYear);
+      const size=swap.inputs.length;
+      const risk=swap.inputs.reduce((n,v)=>n+v.protect,0)/Math.max(1,30*size);
+      valueGiven+=swap.inputs.filter(i=>i.from===tid).length*price;
+      valueReceived+=swap.order.reduce((n,id,i)=>n+(id===tid?price*(1+(.5-i/Math.max(1,size-1))*(1-risk)):0),0);
+    }
     // Salary relief bonus if team dumps significant money while over luxury tax
     const outSal = outPlayers.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
     const inSal = inPlayers.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
@@ -605,7 +623,7 @@ export function evaluateMultiTeamTradeAI(
 }
 
 /**
- * Pure function that executes a validated 2-team or 3-team trade on a cloned teams array
+ * Pure function that executes a validated two- to four-team trade on a cloned teams array
  * and returns the updated teams plus a formatted LeagueTradeRecord.
  */
 export function applyMultiTeamTrade(
@@ -661,7 +679,8 @@ export function applyMultiTeamTrade(
     }
   }
 
-  transferFuturePicks(nextTeams,proposal.pickTransfers);
+  if(nextTeams[0]?.picks.ledger)applyLedger(nextTeams,proposal.pickTransfers,proposal.swap);
+  else transferFuturePicks(nextTeams,proposal.pickTransfers);
 
   // Recompute teamOvr for involved teams
   const uniqueIds = [...new Set(proposal.teamIds)];
@@ -677,15 +696,16 @@ export function applyMultiTeamTrade(
     const recPicks = proposal.pickTransfers
       .filter((pk) => pk.toTeamId === tid)
       .map((pk) => `${pk.year} ${pk.round} (from ${pk.fromTeamId})`);
+    proposal.swap?.order.forEach((owner,i)=>{if(owner===tid)recPicks.push(proposal.swap!.year+' 스왑 '+(i+1)+'순위')});
     return { teamId: tid, receivedPlayers: recPlayers, receivedPicks: recPicks };
   });
 
   // Build crisp headline highlighting top OVR player moved
   const topMoved = [...movedPlayers].sort((a, b) => b.player.ovr - a.player.ovr)[0];
-  const isMulti = uniqueIds.length === 3;
+  const isMulti = uniqueIds.length >= 3;
   const teamJoin = uniqueIds.join(' · ');
   const headline = isMulti
-    ? `[3팀 트레이드] ${teamJoin} — ${topMoved ? `${topMoved.player.name} ${topMoved.toId} 이적 포함` : '3각 딜 성사'}`
+    ? `[${uniqueIds.length}팀 트레이드] ${teamJoin} — ${topMoved ? `${topMoved.player.name} ${topMoved.toId} 이적 포함` : '다자 거래 성사'}`
     : `${uniqueIds[0]} ↔ ${uniqueIds[1]} — ${topMoved ? `${topMoved.player.name} → ${topMoved.toId}` : '트레이드 성사'}`;
 
   const record: LeagueTradeRecord = {

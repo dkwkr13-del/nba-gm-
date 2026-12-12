@@ -158,8 +158,8 @@ export function runPicks(state: DraftState, off: OffseasonState, action: DraftAc
   };
   const released: FreeAgent[] = [];
   const logs: string[] = [];
-  const stop =
-    action === 'round' ? (off.currentPickIdx < 30 ? 30 : off.pickSlots.length) : off.pickSlots.length;
+  const firstCount=off.pickSlots.filter(sl=>sl.round===1).length;
+  const stop=action==='round'&&off.currentPickIdx<firstCount?firstCount:off.pickSlots.length;
   const manual = typeof action === 'object';
   while (next.currentPickIdx < stop) {
     const slot = next.pickSlots[next.currentPickIdx];

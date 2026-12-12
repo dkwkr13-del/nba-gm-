@@ -206,6 +206,7 @@ export interface FrontOfficeState {
 }
 
 export interface TeamPicks {
+  ledger?:import('../engine/pickLedger').PickLedger;
   outgoing?: {year:string; round:1|2; to:string; sequence:number; asset:string}[];
   firstRound: Record<string, string>;
   secondRound: Record<string, string>;
@@ -331,6 +332,7 @@ export interface NarrativeEvent {
 export type DraftContractType = 'rookie_scale_1r' | 'second_round_std' | 'two_way' | 'stash';
 
 export interface DraftPickSlot {
+  year?:number;
   pickNumber: number; // 1..60
   round: 1 | 2;
   originalTeamId: string;
@@ -361,7 +363,7 @@ export interface DraftTradeOffer {
   proposingGmName: string;
   targetPickOffered: number; // AI's later current-year pick offered in return
   extraPickNumbers: number[]; // additional current-year picks offered by AI
-  extraFuturePicks: { year: string; round: '1R' | '2R'; desc: string }[];
+  extraFuturePicks: { year: string; round: '1R' | '2R'; desc: string; assetId?:string }[];
   extraPlayerIds: string[];
   pitch: string;
   valueRatio: number;
@@ -371,8 +373,8 @@ export interface DraftNightTradeProposal {
   partnerTeamId: string;
   userGivePickNumbers: number[];
   partnerGivePickNumbers: number[];
-  userGiveFuturePicks: { year: string; round: '1R' | '2R'; desc: string }[];
-  partnerGiveFuturePicks: { year: string; round: '1R' | '2R'; desc: string }[];
+  userGiveFuturePicks: { year: string; round: '1R' | '2R'; desc: string; assetId?:string }[];
+  partnerGiveFuturePicks: { year: string; round: '1R' | '2R'; desc: string; assetId?:string }[];
   userGivePlayerIds: string[];
   partnerGivePlayerIds: string[];
 }
@@ -412,7 +414,7 @@ export interface SignAndTradeProposal {
   firstYearSalary: number;
   option: ContractOptionType;
   sendPlayerIds: string[];
-  sendPicks: { year: string; round: '1R' | '2R'; desc: string }[];
+  sendPicks: { year: string; round: '1R' | '2R'; desc: string; assetId?:string }[];
 }
 
 export interface CompletedFaSigning {
@@ -771,6 +773,8 @@ export interface TradePlayerTransfer {
 }
 
 export interface TradePickTransfer {
+  assetId?:string;
+  protection?:import('../engine/pickLedger').Protection;
   year: string;
   round: '1R' | '2R';
   desc: string;
@@ -779,7 +783,8 @@ export interface TradePickTransfer {
 }
 
 export interface MultiTeamTradeProposal {
-  teamIds: string[]; // 2 or 3 distinct team IDs
+  teamIds: string[]; // 2~4구단
+  swap?:import('../engine/pickLedger').PickSwap;
   playerTransfers: TradePlayerTransfer[];
   pickTransfers: TradePickTransfer[];
 }

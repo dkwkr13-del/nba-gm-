@@ -34,6 +34,7 @@ def verify_seasons(page: Page, url: str, seasons: int, capture: Path | None, gen
 
     for offset in range(seasons):
         year = 2027 + offset
+        forfeits = int(2030 <= year <= 2033)
         board()
         candidates = page.locator(".dr-list .dr-player")
         if offset < 4:
@@ -61,11 +62,11 @@ def verify_seasons(page: Page, url: str, seasons: int, capture: Path | None, gen
             click("#btn-bulk-confirm")
             restore()
             click("#btn-board-results")
-            expect(page.locator(".dr-log tbody tr")).to_have_count(30)
+            expect(page.locator(".dr-log tbody tr")).to_have_count(30 - forfeits)
         click("#btn-sim-rest-draft")
         click("#btn-bulk-confirm")
         click("#btn-board-results")
-        expect(page.locator(".dr-log tbody tr")).to_have_count(60)
+        expect(page.locator(".dr-log tbody tr")).to_have_count(60 - forfeits)
         click("#btn-start-next-season")
         if page.locator("#btn-release-expired-rights").count():
             click("#btn-release-expired-rights")

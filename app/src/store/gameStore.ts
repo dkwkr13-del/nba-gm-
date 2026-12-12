@@ -1,3 +1,4 @@
+import {closeLedger,seedLedger} from '../engine/pickLedger';
 import {runSummer,type SummerCommand} from '../engine/summerFlow';
 import {newSummer,openSummerGame,type SummerLeagueState} from '../engine/summer';
 import {closeCamp,slots} from '../engine/summerDeals';
@@ -1044,6 +1045,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const freshTeams = cloneInitialTeams().map(t => ensureTeamLockerProfile(ensureTeamStaff({
       ...t, players: t.players.map(p => preparePlayer(p, career)),
     })));
+    seedLedger(freshTeams,2027);
     const freshFAs = cloneInitialFAs().map(f => ({ ...f, developmentProfile: detailFor(f, career) }));
     const schedBundle = generateSeasonScheduleBundle(freshTeams, Date.now() % 100000, 2026);
     const freshCup = createInitialNbaCupState(initialData.meta.season, schedBundle.cupGroups, 2026);
@@ -1887,10 +1889,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       senderName: 'NBA 리그 사무국 (트레이드 승인)',
       senderRole: 'Trade Call Official',
       subject: record.isMultiTeam
-        ? `[공식 발표 · 3팀 빅딜] ${record.headline}`
+        ? `[공식 발표 · ${record.teams.length}팀 빅딜] ${record.headline}`
         : `[공식 발표] ${record.headline}`,
       body:
-        `NBA 사무국이 ${record.teams.join(', ')} 간 ${record.isMultiTeam ? '3팀 다자간 ' : ''}트레이드를 공식 승인했습니다.\n\n` +
+        `NBA 사무국이 ${record.teams.join(', ')} 간 ${record.isMultiTeam ? record.teams.length+'팀 다자간 ' : ''}트레이드를 공식 승인했습니다.\n\n` +
         `${bodyLines.join('\n\n')}\n\n` +
         `새로 합류한 선수들은 즉시 출전이 가능합니다. [전술 & 로테이션] 탭에서 스타팅 5를 재점검해 주세요.`,
       read: false,
@@ -1927,7 +1929,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         message: draftMsgId
           ? `역제안 수정 협상 성사! (${record.teams.join(' ↔ ')})`
           : record.isMultiTeam
-            ? `3팀 다자간 트레이드 성사!`
+            ? `${record.teams.length}팀 다자간 트레이드 성사!`
             : `${record.teams.join(' ↔ ')} 트레이드 성사!`,
         tone: 'success',
       },
@@ -3462,12 +3464,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const date = state.currentDate > draftDay(state.scouting) ? state.currentDate : draftDay(state.scouting);
     const adv = advanceScoutingByDate(state.scouting, state.upcomingDraftClass, date, 'complete', state, true);
     const ordered = orderByPublicRank(state.upcomingDraftClass, adv.scouting!.reports);
-    const teams = advanceRights(state.teams, draftYear);
+    const teams = structuredClone(advanceRights(state.teams, draftYear));
     const off = runDraftLottery(teams, draftYear, ordered, state.playoffs);
+    closeLedger(teams,draftYear,off.pickSlots,state.cba);
 
     if (state.userTeamId && off.pickSlots[0]?.ownerTeamId === state.userTeamId) {
       off.activeTradeOffers = generateAiTradeDownOffers({
-        teams: state.teams,
+        teams,
         userTeamId: state.userTeamId,
         offseason: off,
         cba: state.cba,
@@ -3495,7 +3498,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       inbox:[...adv.inboxMessages,...state.inbox].slice(0,80),
       logs: [log,...adv.logs, ...state.logs].slice(0, 200),
       toast: {
-        message: `${draftYear} 로터리 1순위: ${top1}! (총 60픽 · 내 보유 픽 ${userPicks.length}장)`,
+        message: `${draftYear} 로터리 1순위: ${top1}! (총 ${off.pickSlots.length}픽 · 내 보유 픽 ${userPicks.length}장)`,
         tone: 'success',
       },
     });
@@ -4440,6 +4443,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         last10: t.last10 ?? [],
       }));
       const yr = Number(snap.state.season.slice(0, 4)) || 2026;
+      seedLedger(teams,snap.state.offseason?snap.state.offseason.draftYear+1:yr+1);
       const draft=restoreDraft(snap.state,initialData);
       const userTeam = teams.find((t) => t.id === snap.state.userTeamId);
       const restoredInbox =

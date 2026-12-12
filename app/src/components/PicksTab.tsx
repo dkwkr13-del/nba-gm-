@@ -1,11 +1,19 @@
 import { Layers } from 'lucide-react';
+import { useState } from 'react';
+import { ledgerOf, marketable } from '../engine/pickLedger';
+import './pickDesigner.css';
 import { useGameStore } from '../store/gameStore';
 
 function classifyPick(text: string): { label: string; tone: 'green' | 'sky' | 'amber' | 'red' } {
   const low = text.toLowerCase();
   if (low.includes('forfeited')) return { label: '몰수', tone: 'red' };
   if (low.startsWith('to ') && !low.includes('+')) return { label: '트레이드됨', tone: 'red' };
-  if (low.includes('swap') || low.includes('more fav') || low.includes('less fav') || low.includes('most fav')) {
+  if (
+    low.includes('swap') ||
+    low.includes('more fav') ||
+    low.includes('less fav') ||
+    low.includes('most fav')
+  ) {
     return { label: '스왑 / 복합', tone: 'amber' };
   }
   if (low.includes('+')) return { label: '복수 보유', tone: 'sky' };
@@ -13,10 +21,125 @@ function classifyPick(text: string): { label: string; tone: 'green' | 'sky' | 'a
 }
 
 export function PicksTab() {
-  const { teams, userTeamId } = useGameStore();
-  const team = teams.find((t) => t.id === userTeamId);
+  const { teams, userTeamId, seasonStartYear, offseason } = useGameStore();
+  const [selected, setTeam] = useState('');
+  const team = teams.find((t) => t.id === (selected || userTeamId));
   if (!team) return null;
-
+  const start = (offseason?.draftYear ?? seasonStartYear) + 1;
+  if (team.picks.ledger) {
+    const book = ledgerOf(team);
+    const all = teams.flatMap((t) => (t.picks.ledger ? [ledgerOf(t)] : []));
+    const incoming = all.flatMap((l) => l.debts.filter((d) => d.to === team.id));
+    const swaps = all.flatMap((l) =>
+      l.swaps.filter((s) => s.order.includes(team.id) || s.inputs.some((v) => v.from === team.id))
+    );
+    const history = all
+      .flatMap((l) => l.history)
+      .filter((h) => h.ownerTeamId === team.id || h.originalTeamId === team.id)
+      .sort((a, b) => b.year! - a.year! || a.pickNumber - b.pickNumber);
+    return (
+      <section className="panel pk-ledger">
+        <div className="panel-header">
+          <h2 className="panel-title">
+            <Layers size={18} color="#fdb927" />
+            {team.id} 지명권 원장
+          </h2>
+          <select aria-label="지명권 구단" value={team.id} onChange={(e) => setTeam(e.target.value)}>
+            {teams.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.id} · {t.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="panel-body">
+          <p>
+            거래 가능 {book.assets.filter(marketable).length}장 · 이월 의무 {book.debts.length}건 · 조건부
+            수령 {incoming.length}건 · 스왑 {swaps.length}건
+          </p>
+          <small>
+            원구단과 현재 권리자를 구분합니다. 추첨 전 기존 복합 조건은 원구단에 표시되며 배분이 확정된 후
+            정산 기록에 남습니다.
+          </small>
+          <div className="picks-grid" style={{ marginTop: 14 }}>
+            {Array.from({ length: 7 }, (_, i) => start + i).map((y) => (
+              <div className="pick-year-card" key={y}>
+                <div className="pk-line">
+                  <b className="pick-year-title">{y}</b>
+                  <small>{y === start ? '다음 드래프트' : y - start + '년 뒤'}</small>
+                </div>
+                {book.assets
+                  .filter((a) => a.year === y)
+                  .sort((a, b) => a.round - b.round)
+                  .map((a) => (
+                    <div className="pk-entry" key={a.id}>
+                      <div className="pk-line">
+                        <b>
+                          {a.round}R · {a.original} 원픽
+                        </b>
+                        <span
+                          className={'badge badge-' + (marketable(a) ? 'green' : a.forfeit ? 'red' : 'amber')}
+                        >
+                          {a.forfeit ? '몰수' : a.frozen ? '동결' : a.lock ? '조건부' : '거래 가능'}
+                        </span>
+                      </div>
+                      {a.lock && <small>{a.lock}</small>}
+                      {a.trail?.length && (
+                        <small>
+                          {a.trail.join(' → ')} → {team.id}
+                        </small>
+                      )}
+                    </div>
+                  ))}
+                {incoming
+                  .filter((d) => Number((d.firstIds[0] ?? d.seconds[0]).split(':')[1]) === y)
+                  .map((d) => (
+                    <div key={d.key} className="pk-entry">
+                      <b>{d.from}에서 조건부 수령</b>
+                      <br />
+                      <small>
+                        {d.levels.map((v) => (v ? 'Top ' + v : '무보호')).join(' → ')} · 대체 2R{' '}
+                        {d.seconds.length}장
+                      </small>
+                    </div>
+                  ))}
+                {swaps
+                  .filter((s) => s.year === y)
+                  .map((s) => (
+                    <small key={s.inputs[0].assetId}>스왑 순서　{s.order.join(' → ')}</small>
+                  ))}
+                {!book.assets.some((a) => a.year === y) && <small>보유한 개별 픽 없음</small>}
+              </div>
+            ))}
+          </div>
+          <details open>
+            <summary>거래와 이월 내역 · 최근 {book.events.length}건</summary>
+            {book.events.map((v, i) => (
+              <div className="pk-history" key={i}>
+                {v}
+              </div>
+            ))}
+          </details>
+          <details open>
+            <summary>연도별 정산 기록</summary>
+            {history.map((h) => (
+              <div className="pk-history" key={h.year + '-' + h.pickNumber}>
+                {h.year}　#{h.pickNumber}　{h.originalTeamId} → {h.ownerTeamId}　{h.viaNote}
+              </div>
+            ))}
+          </details>
+          <details>
+            <summary>초기 자료의 조건과 기준 연도</summary>
+            {Object.keys(team.picks.firstRound).map((y) => (
+              <div className="pk-history" key={y}>
+                {y}　{team.picks.firstRound[y]} / {team.picks.secondRound[y]}
+              </div>
+            ))}
+          </details>
+        </div>
+      </section>
+    );
+  }
   const years = ['2027', '2028', '2029', '2030', '2031', '2032', '2033'];
 
   return (
@@ -45,7 +168,14 @@ export function PicksTab() {
                 </div>
 
                 <div className="pick-round-box">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginBottom: 4,
+                    }}
+                  >
                     <span className="pick-round-label">1ST ROUND</span>
                     <span className={`badge badge-${c1.tone}`}>{c1.label}</span>
                   </div>
@@ -53,7 +183,14 @@ export function PicksTab() {
                 </div>
 
                 <div className="pick-round-box">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginBottom: 4,
+                    }}
+                  >
                     <span className="pick-round-label">2ND ROUND</span>
                     <span className={`badge badge-${c2.tone}`}>{c2.label}</span>
                   </div>

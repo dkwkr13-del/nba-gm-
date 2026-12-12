@@ -317,7 +317,7 @@ export function FreeAgentsTab() {
       firstYearSalary: sntSalary,
       option: sntOption,
       sendPlayerIds: sntSendPlayerIds,
-      sendPicks: userTradablePicks.filter((p) => sntSendPickKeys.includes(`${p.year}-${p.round}`)),
+      sendPicks: userTradablePicks.filter((p) => sntSendPickKeys.includes(p.assetId??`${p.year}-${p.round}`)),
     };
   }, [canOpenSntForSelected, selectedFa, userTeamId, sntYears, sntSalary, sntOption, sntSendPlayerIds, userTradablePicks, sntSendPickKeys]);
 
@@ -1203,7 +1203,7 @@ export function FreeAgentsTab() {
                       </div>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
                         {userTradablePicks.slice(0, 8).map((pk) => {
-                          const key = `${pk.year}-${pk.round}`;
+                          const key = pk.assetId??`${pk.year}-${pk.round}`;
                           const checked = sntSendPickKeys.includes(key);
                           return (
                             <button
@@ -1218,7 +1218,7 @@ export function FreeAgentsTab() {
                                 )
                               }
                             >
-                              {pk.year} {pk.round}
+                              {pk.year} {pk.round} {pk.assetId?.split(":")[0]}
                             </button>
                           );
                         })}

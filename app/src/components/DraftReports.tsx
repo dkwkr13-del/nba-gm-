@@ -197,7 +197,7 @@ export function Results({ s }: { s: ScoutingState }) {
             </option>
           ))}
         </select>
-        <b>지명 {rows.length} / 60</b>
+        <b>지명 {rows.length}명 · 1R {first.length}명 · 2R {rows.length-first.length}명</b>
         <span>우리 팀 {mine.length}명</span>
         <small>1라운드 공개 순위와 3자리 이상 차이 · {slips.length}명</small>
       </div>
