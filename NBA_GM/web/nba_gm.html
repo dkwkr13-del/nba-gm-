@@ -475,7 +475,7 @@ function promoteTargets(R, t, M) {   // GM의 출전 약속(mpgTarget) → 해�
 /* 팀 합 재분배 뒤 개인 슈팅 비중 상한 여유(공개 상한 usgVis 대비). 상한이 높은 스타일수록 여유를 줄인다:
    종전 일괄 +.03은 제곱 가중 재분배가 스타를 상한까지 밀어 실제 비중보다 +.045(득점 +4~5) 높였다 — 리그 득점 합은 고정이라 그만큼 2·3옵션이 덜 넣었다.
    기준(B-Ref 2023-24~2025-26 40경기+): 득점 1위 31.1~33.9 · 30점+ 2~3명 · 25점+ 13~16명 · 20점+ 40~47명 */
-const USG_KNEE = .26, USG_SLOPE = .5;
+const USG_KNEE = .26, USG_SLOPE = .5, USG_ST = () => P.USG_ST != null ? P.USG_ST : .75;   // 넘친 몫 중 주전(상위 5) 몫
 const USG_M = u => P.USG_CAPM != null ? P.USG_CAPM : .03 - Math.max(0, u - USG_KNEE) * (P.USG_SLOPE != null ? P.USG_SLOPE : USG_SLOPE);
 function assignRoles(t) {
   const R = G.teams[t].slice().sort((a, b) => b.est - a.est), coach = G.coachNew.includes(t);
@@ -488,8 +488,8 @@ function assignRoles(t) {
     let over = 0; for (const p of rot) { const cap = uv(p) + USG_M(uv(p)); if (p.usg > cap) { over += (p.usg - cap) * p.mpg; p.usg = cap; } }
     if (over <= .01) break; const st = rot.slice(0, 5), bn = rot.slice(5);
     const w = st.reduce((a, p) => a + Math.max(.005, uv(p) + USG_M(uv(p)) - p.usg) * 1.2 * p.mpg, 0);
-    st.forEach(p => p.usg += over * .75 * Math.max(.005, uv(p) + USG_M(uv(p)) - p.usg) * 1.2 / w);
-    const bm = bn.reduce((a, p) => a + p.mpg, 0) || 1; bn.forEach(p => p.usg += over * .25 / bm);
+    st.forEach(p => p.usg += over * USG_ST() * Math.max(.005, uv(p) + USG_M(uv(p)) - p.usg) * 1.2 / w);
+    const bm = bn.reduce((a, p) => a + p.mpg, 0) || 1; bn.forEach(p => p.usg += over * (1 - USG_ST()) / bm);
   }
   { /* 1·2년차 최종 상한: 위 재분배(팀 합 고정)가 신인에게 다시 몰리는 것을 막는다 — 넘친 몫은 3년차 이상 동료에게 출전·비중 비례로 */
     let ex = 0; const vet = rot.filter(p => { const e = rkExp(p); return e < 0 || e >= 2; });
