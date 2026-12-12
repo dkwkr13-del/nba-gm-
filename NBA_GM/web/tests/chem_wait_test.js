@@ -73,7 +73,7 @@ const { chromium } = require('playwright'); const path = require('path');
       const has = actionsFor(c).some(a => a.k === 'locker'), r = talkAct(c.id, { k: 'locker' }), last = c.turns[c.turns.length - 1];
       ok('C4', has && r.ok && last.who === 'them' && last.claim && last.txt.length > 10 && !actionsFor(c).some(a => a.k === 'locker'), `"${last.txt.slice(0, 60)}…"`); }
     // C5 숨은 값: 케미 숫자·성격 점수를 바꿔도(같은 단계 안) 화면 동일, 카드에 케미 수치 없음
-    { reset(); steps(10); const u0 = u(), v = G.chem.v[u0], band = chWord(v + (G.chem.shock[u0] || 0)), h1 = chemCard() + pageRoster(); let dv = 0; for (const d of [.4, -.4, .2, -.2]) if (chWord(v + d + (G.chem.shock[u0] || 0)) === band) { dv = d; break; }
+    { reset(); steps(10); const u0 = u(), v = G.chem.v[u0], band = chWord(v + (G.chem.shock[u0] || 0)), h1 = chemCard() + pageRoster(); let dv = 0; const tr0 = chemTrend(u0); for (const d of [.4, -.4, .2, -.2]) { G.chem.v[u0] = v + d; const sameTr = chemTrend(u0) === tr0; G.chem.v[u0] = v; if (chWord(v + d + (G.chem.shock[u0] || 0)) === band && sameTr) { dv = d; break; } }   /* 공개 단계와 공개 추세(±4 구간) 둘 다 그대로인 범위에서만 흔든다 */
       G.chem.v[u0] = v + dv; const h2 = chemCard() + pageRoster(); G.chem.v[u0] = v; const leak = new RegExp('\\b' + Math.round(v) + '\\b').test(chemCard().replace(/\d{2}-\d{2}/g, ''));
       ok('C5', h1 === h2 && !leak, `단계 '${band}' 안에서 숨은 값 ±${Math.abs(dv)} → 화면 동일 ${h1 === h2}, 카드 수치 노출 ${leak}`); }
 

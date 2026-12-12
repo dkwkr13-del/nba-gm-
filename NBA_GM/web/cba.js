@@ -21,7 +21,7 @@ function birdLimit(p) { const ty = birdType(p), prev = prevSalOf(p); return ty =
 /* 캡 홀드 비율(hoopsrumors 캡 홀드 용어집 2025-05): 루키 계약이 끝난 1라운드 300%(이전 연봉 ≤ 리그 평균) / 250%, Full Bird 190% / 150%, Early Bird 130%, Non-Bird 120%. 맥스를 넘지 않는다 */
 function holdPct(p) { const prev = prevSalOf(p), lo = prev <= leagueAvgSal() + 1e-9; if (p.rkExp && p.rkExp.r1) return lo ? 3 : 2.5; const ty = birdType(p); return ty === 'full' ? (lo ? HOLD_LO : HOLD_HI) : ty === 'early' ? 1.3 : 1.2; }
 function holdOf(p) { const k = price(G.year); return clamp(prevSalOf(p) * holdPct(p), P.MINSAL * k, P.MAXSAL * k); }
-function capHolds(excl) { if (G.user == null || !['draft', 'off', 'pre'].includes(G.phase)) return 0; return (G.pending || []).filter(p => p.id !== excl).reduce((a, p) => a + holdOf(p), 0); }
+function capHolds(excl) { if (G.user == null) return 0; const fh = typeof floorHold === 'function' ? floorHold(G.user) : 0; if (!['draft', 'off', 'pre'].includes(G.phase)) return fh; return fh + (G.pending || []).filter(p => p.id !== excl).reduce((a, p) => a + holdOf(p), 0); }
 function birdCheck(p, sal) {   /* game.js resign: 버드 한도 초과분은 캡 공간이 있어야 */
   const lim = birdLimit(p); if (lim == null || sal <= lim + 1e-9) return { ok: true };
   const room = capNow() - payroll(G.user) - capHolds(p.id); if (sal <= room + 1e-9) return { ok: true, room: true };

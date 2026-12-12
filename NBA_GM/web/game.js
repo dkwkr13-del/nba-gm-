@@ -112,7 +112,7 @@ function startGame(user, seed) {
   addMsg({ from: '홍보팀', type: 'interview', title: '[인터뷰 요청] 시즌 전망', body: '지역 매체가 시즌 전망 인터뷰를 요청했습니다. 답변에 따라 팬 여론·언론·구단주 신뢰가 달라집니다.', opts: [{ k: 'do', l: '인터뷰 참여' }, { k: 'no', l: '정중히 거절' }], def: 'no', crit: true, data: { kind: 'preview' } });
   say(`${teamName(me())} GM으로 취임`);
 }
-function ratingEst(t) { return 70 + G.teams[t].reduce((a, p) => a + (p.est - 70) * p.mpg, 0) / 240; }
+function ratingEst(t) { return 70 + G.teams[t].reduce((a, p) => a + ((typeof freshRight === 'function' && freshRight(p) && typeof aiView === 'function' ? aiView(t, p).est : p.est) - 70) * p.mpg, 0) / 240; }   // 드래프트 당일 방금 지명한 신인은 그 팀 자체 관측(우리 스카우트 추정 아님)
 function aiRosterFloor() {   // 개막: AI 구단 로스터가 15명을 넘으면 정리하고, 14명 미만이면(룰_팀운영 §34 최소 14명) FA를 최저 연봉 1년으로 채운다(프리시즌 재정 정리·캠프·거래로 빈 자리). 난수 미사용
   const k = price(G.year);
   for (let t = 0; t < 30; t++) { if (t === G.user) continue; const R = G.teams[t]; let n = 0;
@@ -127,8 +127,8 @@ function startReg() {
   for (let t = 0; t < 30; t++) for (const p of G.teams[t]) { if (p.ng2) p.ng2 = false; p.campFight = false; }   /* 개막과 함께 2라운드 비보장 계약은 보장으로 전환 */
   if (typeof campFinal === 'function') campFinal();
   if (typeof e10Finalize === 'function') e10Finalize();
-  aiRosterFloor();
-  G.S = newSeason(); injCarryIn(G.S); G.S.roles = beginSeason(); G.phase = 'reg'; G.userLog = []; G.flags.deadlinePassed = false; if (typeof campReg === 'function') campReg(); if (typeof stfSeasonStart === 'function') stfSeasonStart(G.S); if (typeof cbaSeasonStart === 'function') cbaSeasonStart(); if (typeof slotHoldoutEnd === 'function') slotHoldoutEnd();
+  aiRosterFloor(); if (typeof floorFill === 'function') for (let t = 0; t < 30; t++) floorFill(t);
+  G.S = newSeason(); injCarryIn(G.S); G.S.roles = beginSeason(); G.phase = 'reg'; G.userLog = []; G.flags.deadlinePassed = false; if (typeof campReg === 'function') campReg(); if (typeof stfSeasonStart === 'function') stfSeasonStart(G.S); if (typeof cbaSeasonStart === 'function') cbaSeasonStart(); if (typeof floorOpen === 'function') floorOpen(); if (typeof slotHoldoutEnd === 'function') slotHoldoutEnd();
   addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 개막`, body: '개막했습니다. 목표 달성을 기대합니다.' }); say(`${seasonLabel()} 시즌 개막!`, 'hot');
 }
 function endReg() {

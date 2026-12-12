@@ -60,9 +60,9 @@ const finInvMul = () => gradeInvMul(G.fin && G.fin.hist.length ? G.fin.hist[G.fi
 function finStatement(o) {   // 우리(기본) 또는 AI(o.t) 구단의 시즌 원장
   const t = o.t != null ? o.t : me(), user = t === me(), k = price(G.year), m = mktOf(t), M = G.metrics, g = o.W + o.L > 0 ? o.W / (o.W + o.L) : .5, stars = G.teams[t].filter(p => p.est >= 82).length, Ea = facE(t, 'arena'), f = ensureFin(), ob = user ? ensureOwner() : null, fan = user ? M.fan : o.fan;
   const rev = { gate: GATE0 * k * m * (.65 + .7 * fan / 100) * (.8 + .4 * g) * (1 + .04 * Ea), tv: TV0 * k * (.95 + .1 * g), spon: SPON0 * k * Math.pow(m, 1.2) * (.85 + .3 * g) * (1 + .05 * Math.min(3, stars)) * (1 + .03 * Ea),
-    oth: OTH0 * k * m * (1 + .08 * Math.min(3, stars)) + (user ? (f.cur.cash || 0) : 0), po: o.made ? ((o.champ ? 4 : o.round + 1) * 9 + (o.champ ? 15 : 0)) * k * m : 0, dist: o.dist || 0 };
+    oth: OTH0 * k * m * (1 + .08 * Math.min(3, stars)) + (user ? (f.cur.cash || 0) : 0), po: o.made ? ((o.champ ? 4 : o.round + 1) * 9 + (o.champ ? 15 : 0)) * k * m : 0, dist: o.dist || 0, trc: user ? (f.cur.trc || 0) : ((f.cur.trcAI || {})[t] || 0) };
   const exp = { pay: o.payAvg - (o.deadAvg || 0), dead: o.deadAvg || 0, tax: taxOf(o.payEnd, user ? finRepeater() : finRepeaterAI(t)), ops: OPS0 * k * (.5 + .5 * m) - (typeof stfPay === 'function' ? STF_BASE * k : 0), staff: typeof stfPay === 'function' ? stfPay(t, user) : 0, fac: FAC_KEYS.reduce((a2, q) => a2 + FAC_OPS[q][facLvl(t, q) - 1] * k, 0),
-    scout: user ? scoutCost() + (ob ? ob.tripSp : 0) : OWN_ARCH[ownerArchOf(t)].sc * k, capex: user ? f.cur.capex : (f.cur.capexAI[t] || 0), e10: user ? (f.cur.e10 || 0) : 0, osb: user ? (f.cur.osb || 0) : 0 };
+    scout: user ? scoutCost() + (ob ? ob.tripSp : 0) : OWN_ARCH[ownerArchOf(t)].sc * k, capex: user ? f.cur.capex : (f.cur.capexAI[t] || 0), e10: user ? (f.cur.e10 || 0) : 0, osb: user ? (f.cur.osb || 0) : 0, floor: user ? (f.cur.floor || 0) : ((f.cur.floorAI || {})[t] || 0) };
   const R = Object.values(rev).reduce((a2, b2) => a2 + b2, 0), X = Object.values(exp).reduce((a2, b2) => a2 + b2, 0); return { rev, exp, R, X, net: R - X, m: (R - X) / X };
 }
 /* 날마다 쌓는 페이롤 = 연봉 '연 환산' 합. 시즌 중 계약(투웨이 전환·하드십)은 sal이 이미 일할된 이번 시즌 몫이라, 매일 평균에 그대로 넣으면 두 번 일할된다 → p.pro.f로 되돌린다 */
@@ -78,7 +78,7 @@ function finEstimate() {   // 현재 시점 추정 (플레이오프·택스 분�
 }
 function finClose(res) {   // 시즌 말 정산: 확정 원장·등급·구단주 반응
   const f = ensureFin(), c = f.cur, ob = ensureOwner(); if (!f) return; const t = me(), line = P.TAX * price(G.year), payEnd = payroll(t), payAvg = c.n ? c.pSum / c.n : payEnd;
-  let pool = 0; const non = []; for (let q = 0; q < 30; q++) { const p = payroll(q); pool += taxOf(p, q === t ? finRepeater() : finRepeaterAI(q)); if (p <= line) non.push(q); }
+  floorClose(); let pool = 0; const non = []; for (let q = 0; q < 30; q++) { const p = payroll(q); pool += taxOf(p, q === t ? finRepeater() : finRepeaterAI(q)); if (p <= line && !floorMiss(q)) non.push(q); }   /* 개막일 플로어 미달 팀은 택스 분배금 제외 */
   const dist = non.includes(t) ? pool * .5 / non.length : 0, st = finStatement({ W: res.W, L: res.L, made: res.po, round: res.round, champ: res.champ, payAvg, deadAvg: c.n ? (c.dSum || 0) / c.n : (typeof deadOf === 'function' ? deadOf(t) : 0), payEnd, dist }), grade = finGrade(st.m), inj = finInjStat();
   const M = G.metrics, d = clamp(st.m * 10, -4, 2.5), Ea = facE(t, 'arena'); M.owner = clamp(M.owner + d, 0, 100); res.dOwner += d; M.fan = clamp(M.fan + Ea * .5, 0, 100);
   const row = Object.assign({ y: G.year, label: seasonLabel(), grade, inj, pool, W: res.W, L: res.L }, st); f.hist.push(row); if (f.hist.length > 20) f.hist.shift(); res.fin = { grade, net: st.net, m: st.m }; finAIClose(pool, non);
@@ -117,7 +117,7 @@ function aiFinAdj(t, inP, outP) {   // 트레이드 평가 보정: 증액 거부
 }
 function finAIRest() {   // 무직(휴식) 시즌 말: 30구단 AI 원장만 정산
   const f = ensureFin(); if (!f) return; const line = P.TAX * price(G.year); let pool = 0; const non = [];
-  for (let q = 0; q < 30; q++) { const p = payroll(q); pool += taxOf(p, finRepeaterAI(q)); if (p <= line) non.push(q); } finAIClose(pool, non); f.cur = newCur();
+  floorClose(); for (let q = 0; q < 30; q++) { const p = payroll(q); pool += taxOf(p, finRepeaterAI(q)); if (p <= line && !floorMiss(q)) non.push(q); } finAIClose(pool, non); f.cur = newCur();
 }
 function finAISeason() {   // 프리시즌: AI 시설 승격/축소 결정, 재정 위기 팀 연봉 정리
   const k = price(G.year), c = G.fin.cur;
@@ -147,3 +147,51 @@ function facDowngrade(k) {   // 운영 축소: 즉시 반영, 환불 없음, 같
   return { ok: true, msg: `${FAC_KO[k]}을(를) 레벨 ${x.lvl}로 축소했습니다. 유지비가 줄지만 투자한 공사비는 돌아오지 않습니다.` };
 }
 if (typeof module !== 'undefined') module.exports = { taxOf, finGrade };
+
+// ── 샐러리 플로어 (룰_CBA재정 §플로어, 현행 CBA: 캡의 90% · 정규시즌 개막일 기준) ──
+//   개막일에 플로어 아래인 팀: ① 부족분을 그 자리에서 리그에 낸다(환급 없음, 리그가 전체 선수에게 연봉 비례로 나눠 줌 — 구단 수입 아님)
+//   ② 그 시즌 택스 분배금을 받지 못한다 ③ 부족분만큼 캡 홀드가 생겨 페이롤이 플로어를 넘을 때까지 캡 공간으로 쓰지 못한다.
+//   시즌 말 페이롤이 개막 때보다 더 아래로 내려가 있으면 그 추가 부족분을 또 낸다(개막 때 넘었던 팀이 내려간 경우도 부족분 전액).
+const FLOOR_R = .9;
+const floorNow = () => FLOOR_R * capNow();
+const floorBook = () => G.floorY && G.floorY.y === G.year ? G.floorY : null;
+const floorMiss = t => { const F = floorBook(); return !!(F && F.sf[t] > 0); };
+function floorPay(t, amt, when) {
+  const f = ensureFin(); if (!f || !(amt > 0)) return;
+  if (G.user != null && t === me()) { f.cur.floor = (f.cur.floor || 0) + amt; finLog('floor', `샐러리 플로어 미달금(${when}) ${fmt(amt)} 리그 납부`, -amt); }
+  else { const o = f.cur.floorAI || (f.cur.floorAI = {}); o[t] = (o[t] || 0) + amt; }
+}
+function floorFill(t) {   // AI 개막 직전: 플로어 아래면 남은 FA와 1년 계약을 맺어 메운다(실제로 미달 팀은 1년 웃돈 계약·연봉 흡수로 채운다). 난수 미사용
+  if (t === G.user) return 0; const R = G.teams[t], fl = floorNow(), cap = capNow(); let n = 0, cut = 0;
+  /* 15명이 꽉 찼고 부족분이 크면(캡의 2% 초과) 최저 연봉 최하위 1명을 방출하고 채운다 — 방출 연봉은 데드캡으로 페이롤에 남으므로 플로어 계산에서 손해가 없다 */
+  if (R.length >= 15 && fl - payroll(t) > .02 * cap && typeof cutPlayer === 'function') { const c = R.filter(p => !(p.rookie && p.pick && p.pick <= 30) && !p.tw && !p.td && !isCore(t, p) && minExcOk(p)).sort((a, b) => a.est - b.est)[0];
+    if (c) { cutPlayer(t, c, { kind: 'cut' }); cut = 1; say(`[로스터] ${teamName(t)}, 샐러리 플로어를 맞추려 ${c.name} 방출`); } }
+  while (R.length < 15 && n < 2) { const gap = fl - payroll(t); if (gap <= 1e-9) break; const room = cap - payroll(t), slots = Math.min(2 - n, 15 - R.length);
+    const base = p => Math.max(minHit(p, G.year, 1), marketOffer(p, G.year).sal), c = G.fa.filter(p => p.age < 35 && !p.slHold && !p.tw && !p.td && base(p) <= room).sort((a, b) => b.est - a.est)[0]; if (!c) break;
+    const sal = Math.min(room, Math.max(base(c), Math.min(gap / slots, .3 * cap)));
+    G.fa.splice(G.fa.indexOf(c), 1); Object.assign(c, { team: t, sal, years: 1, sched: null, opt: null, ext: null }); R.push(c); if (typeof markFA === 'function') markFA(c, t); n++;
+    say(`[계약] ${teamName(t)}, 샐러리 플로어를 맞추려 ${c.name}와 1년 ${fmt(sal)} 계약`, 'trade'); }
+  if (n) assignRoles(t); return n;
+}
+function floorOpen() {   // 정규시즌 개막: 개막 페이롤 기록, 미달 팀 부족분 납부
+  const fl = floorNow(), F = G.floorY = { y: G.year, fl, op: {}, sf: {}, sf2: {}, done: false };
+  for (let t = 0; t < 30; t++) { const p = payroll(t); F.op[t] = p; if (p < fl - 1e-9) { F.sf[t] = fl - p; floorPay(t, fl - p, '개막'); say(`[CBA] ${teamName(t)}, 샐러리 플로어 미달로 부족분 ${fmt(fl - p)} 납부 · 택스 분배금 제외`, 'trade'); } }
+  if (G.user != null && F.sf[me()] > 0) addMsg({ from: '재정팀', title: '샐러리 플로어 미달', body: `개막일 페이롤 ${fmt(F.op[me()])}이 플로어 ${fmt(fl)}(캡의 90%)보다 ${fmt(F.sf[me()])} 적습니다.\n· 부족분 ${fmt(F.sf[me()])}을 리그에 냈습니다(환급 없음).\n· 이번 시즌 택스 분배금을 받지 못합니다.\n· 페이롤이 플로어를 넘을 때까지 부족분만큼 캡 홀드가 남습니다.\n· 시즌 말 페이롤이 지금보다 더 낮으면 추가 부족분을 또 냅니다.` });
+}
+function floorHold(t) { const F = floorBook(); return F && G.phase === 'reg' && F.sf[t] > 0 && payroll(t) < F.fl - 1e-9 ? F.sf[t] : 0; }
+function floorClose() {   // 시즌 말(정산 직전): 개막 때보다 더 내려간 만큼 추가 납부
+  const F = floorBook(); if (!F || F.done) return; F.done = true;
+  for (let t = 0; t < 30; t++) { const owe = Math.max(0, F.fl - payroll(t)) - (F.sf[t] || 0); if (owe > 1e-6) { F.sf2[t] = owe; floorPay(t, owe, '시즌 말'); } }
+}
+
+// ── 트레이드 현금 (룰_트레이드FA §현금, 2025-26 한 해 보내기 $7,964,000·받기 $7,964,000 따로 = 캡의 약 5.15%) ──
+//   리그 해(7월 1일, 게임은 드래프트 뒤 연도 전환)마다 초기화. 2차 에이프런 위(거래 뒤 기준) 팀은 현금을 보낼 수 없다.
+const CASH_R = 7.964 / 154.647, CASH_NOM_R = .11 / 154.647, CASH_SWEET_R = 3.5 / 154.647;   /* 명목 $110K(받는 팀이 주는 '대가') · 얹는 현금은 실제 최대 $3.5M 수준 */
+const fmtC = x => x < .995 ? `$${Math.round(x * 1000)}K` : '$' + x.toFixed(2) + 'M';
+const cashLim = () => CASH_R * capNow(), cashNom = () => Math.round(CASH_NOM_R * capNow() * 1000) / 1000;
+const cashBook = () => G.cashY && G.cashY.y === G.year ? G.cashY : (G.cashY = { y: G.year, s: {}, r: {} });
+const cashRoom = (t, k) => Math.max(0, cashLim() - (cashBook()[k][t] || 0));
+function cashMove(from, to, amt) {   // 거래 성사 뒤: 한도 장부 + 구단 원장(받은 쪽 +, 보낸 쪽 −)
+  if (!(amt > 0)) return; const B = cashBook(); B.s[from] = (B.s[from] || 0) + amt; B.r[to] = (B.r[to] || 0) + amt; const f = ensureFin(); if (!f) return;
+  for (const [t, v] of [[from, -amt], [to, amt]]) { if (G.user != null && t === me()) { f.cur.trc = (f.cur.trc || 0) + v; finLog('trade', `트레이드 현금 ${v > 0 ? '받음' : '보냄'} ${fmtC(amt)} (${ABBR[v > 0 ? from : to]})`, v); } else { const o = f.cur.trcAI || (f.cur.trcAI = {}); o[t] = (o[t] || 0) + v; } }
+}

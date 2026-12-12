@@ -21,7 +21,7 @@ const { chromium } = require('playwright'); const path = require('path');
         `첫 영입 ${r1.ok}, 상한 초과 영입 거절: "${r2.msg.slice(0, 60)}…", 로스터·FA 풀·MLE 상태 불변`); }
     // O11 구단주 승인은 CBA를 우회하지 못함: 상한을 무한대로 올려도 2차 에이프런·샐러리 매칭 위반은 불법
     { o.pay = 9999; const rich = G.teams[me()].slice().sort((a, b) => b.sal - a.sal)[0], t2 = [...Array(30).keys()].filter(t => t !== me())[0];
-      const big = G.teams[t2].slice().sort((a, b) => b.sal - a.sal)[0], mn = G.teams[me()].slice().sort((a, b) => a.sal - b.sal)[0];
+      const big = G.teams[t2].slice().sort((a, b) => b.sal - a.sal)[0], mn = G.teams[me()].filter(p => !tradeBlockFA(p)).sort((a, b) => a.sal - b.sal)[0];   /* 12월 15일 제한(룰_트레이드FA §78-F) 선수는 그 메시지로 먼저 막히므로 제외 */
       const lg = tradeLegal(me(), [mn.id], t2, [big.id], [], []); ok('O11', !lg.ok && !/구단주 예산/.test(lg.msg) && /급여 매칭|에이프런/.test(lg.msg), `상한 9999에서도 "${lg.msg.slice(0, 50)}" — 예산 승인은 CBA 위반을 합법화하지 않음`);
       o.pay = payroll(me()) + .5; const lg2 = tradeLegal(me(), [mn.id], t2, [big.id], [], []); ok('O2b', !lg2.ok, `트레이드도 같은 게이트를 지남(메시지: ${lg2.msg.slice(0, 40)})`); }
     // O3 협상: 이유 먼저 → 과다 요구는 상한 이하 역제안 → 수렴 → 확정 시에만 원장 변경

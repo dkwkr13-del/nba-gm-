@@ -101,7 +101,7 @@ function rmResolve() {
     if (day >= r.until) { rmSet(r, r.kind === 'leak' ? 'denied' : 'faded', hpick([`${name} 트레이드설 사실무근 — 에이전트: "선수는 현 소속팀에 집중하고 있다."`, `${name} 관련 논의, 진전 없이 잦아듦.`, `${teamName(r.s)} 관계자: "${name} 건은 구체적인 대화가 없었다."`], r.id, 'fade')); continue; }
     // 양측이 받아들일 입찰이 실제로 있었던 소문: AI 시장이 다시 계산해 여전히 성립하면 체결(하루 12%). 체결 구단은 그때의 최고 입찰
     // 먼저 보도 시점에 실제로 논의하던 구단(hid.b)과의 거래를 다시 계산, 안 되면 그날의 최고 입찰
-    if (r.hid.real === 2 && r.kind === 'trade' && !r.hid.neg && hrand('rmdo', r.id, day) < .12) { let bid = r.hid.b != null ? buildBid(r.hid.b, r.s, X) : null; if (!bid || bid.sSurplus < 0) bid = bestBid(r.s, X, [G.user]); if (bid && bid.sSurplus >= 0) doBid(bid, 'ai'); } }
+    if (r.hid.real === 2 && r.kind === 'trade' && !r.hid.neg && hrand('rmdo', r.id, day) < (day >= DEADLINE_DAY - 4 ? .18 : day >= 38 ? .06 : .02)) {   /* 실제 2025-26: 1월 9일 전 시즌 중 트레이드 0건, 28/29건이 마감 주간 → 체결 확률도 마감에 몰리게(1월 13일 전 2% · 그 뒤 6% · 마감 주간 18%) */ let bid = r.hid.b != null ? buildBid(r.hid.b, r.s, X) : null; if (!bid || bid.sSurplus < 0) bid = bestBid(r.s, X, [G.user]); if (bid && bid.sSurplus >= 0) doBid(bid, 'ai'); } }
 }
 
 // ── 에이전트 주장 기록(talk.js 연장 협상 '다른 팀 관심' 답변) — 확인 수단이 없으면 '확인 불가'로 남긴다 ──

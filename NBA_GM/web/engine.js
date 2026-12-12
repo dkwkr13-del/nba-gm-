@@ -763,6 +763,11 @@ function hsTick(S, only) {   /* only: 플레이오프에서 그날 경기하는 
         if (p.td && td) { tdCut(t, p); if (t === G.user) say(`하드십 10일 계약 조기 종료: ${p.name} (부상자 복귀 — 로스터 15명 초과분, 남은 날 연봉은 지급)`, 'news'); continue; }
         R.splice(R.indexOf(p), 1); p.team = null; p.hship = null; p.sal = 0; p.years = 0; G.fa.push(p); if (t === G.user) say(`하드십 계약 종료: ${p.name} 방출 (부상자 복귀, 비보장)`, 'news'); }
       continue; }
+    if (!po && t !== G.user) {   /* 부상이 몰려 출전 가능 인원이 8명 아래인데 정식 로스터 자리가 비어 있으면, 그 자리로 먼저 영입한다(10일 계약 기간이면 10일, 그 전이면 남은 시즌 최저 연봉). 실제 구단은 8명을 채운다 */
+      for (let k = H.length + tw; k < 8 && R.length < 15; k++) { const tdOk = td && S.day >= TD_OPEN && S.day <= TD_LAST, L = (tdOk ? tdPool(t, S.day) : G.fa.filter(p => !p.slHold && p.age < 37 && !S.inj[p.id] && !p.overseas)).filter(p => !p.buyout && p.age < 37), f = L.sort((a, b) => b.est - a.est)[0]; if (!f) break;
+        if (tdOk) tdSign(t, f, false, S.day); else { G.fa.splice(G.fa.indexOf(f), 1); Object.assign(f, { team: t, sal: minHit(f, G.year, 1) * seasonFrac(S.day), years: 1, sched: null, rookie: false, pro: { y: G.year, f: seasonFrac(S.day) } }); R.push(f); assignRoles(t); }
+        say(`${ABBR[t]} 출전 가능 8명 미만 — ${f.name}와(과) ${tdOk ? '10일' : '남은 시즌'} 계약 (부상자 ${R.filter(p => S.inj[p.id]).length}명)`, 'news'); }
+    }
     const q = R.filter(p => !p.hship && S.inj[p.id] && S.inj[p.id].g >= 3).length; if (q < 4) continue;   /* 룰_CBA재정 §4: 4명째부터 1명, 결장자가 더 많으면 그만큼(q − 3명) */
     for (let k = H.length + tw, n = hs.length; k < 8 && n < q - 3; k++, n++) {
       const mine = p => (p.tdH && p.tdH.y === G.year && p.tdH.t === t ? 3 : 0), L = (!po && td ? tdPool(t, S.day) : G.fa.filter(p => !p.slHold && p.age < 37 && !S.inj[p.id] && !p.overseas)).filter(p => !p.buyout && p.age < 37);
