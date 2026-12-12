@@ -8,7 +8,7 @@ const { chromium } = require('playwright'); const path = require('path');
     const out = [], ok = (id, c, n) => out.push([id, !!c, n || '']);
     const setWins = s => { G.wins = {}; for (let t = 0; t < 30; t++) G.wins[t] = 20 + Math.floor(hrand('w', s, t) * 45); };
     const run = () => { const d = G.draft; while (d.i < 60) aiPickAt(d.i); return d.log.map(e => ({ id: e.id, t: e.t, why: e.why })); };
-    const seeds = [3, 7, 11, 19, 23]; let chg = 0, tot = 0, labeled = 0, labelOk = true, lo = 9, hi = -9, rngOk = true;
+    const seeds = [3, 7, 11, 19, 23, 29, 31, 37]; let chg = 0, tot = 0, labeled = 0, labelOk = true, lo = 9, hi = -9, rngOk = true;
     for (const s of seeds) {
       previewLeague(s, 'fict'); startGame(4, s); G.user = 99; setWins(s); draftSetup(makeClass(G.year)); const snap = JSON.stringify(G), rs = RNG.s;
       const a = run(); const r1 = RNG.s; rngOk = rngOk && r1 === rs;   // 지명은 주 난수열을 쓰지 않는다

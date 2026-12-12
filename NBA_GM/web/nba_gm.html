@@ -5711,9 +5711,10 @@ function mtTier(m) {   // 멘토 등급(§55): 레전드 OVR 91+·리더십 S / 
 function mtOk(m, p) {   // 같은 팀·같은 포지션군·나이 7세+·평가 10+ 차이
   return m && p && m !== p && m.team === p.team && typeof m.team === 'number' && posGrp(m) === posGrp(p) && m.age - p.age >= 7 && m.est - p.est >= 10 && !!mtTier(m);
 }
-function mtPairOf(p) { return ensureMent().pairs.find(x => x.p === p.id); }
+const mtPairs = () => (G && G.ment ? G.ment.pairs : []);   // 읽기 전용(화면에서 원장을 만들지 않는다)
+function mtPairOf(p) { return mtPairs().find(x => x.p === p.id); }
 function mtValid(x) { const m = findPlayer(x.m), p = findPlayer(x.p); return m && p && m.team === x.t && p.team === x.t && x.n < MT_MAX_SEASONS ? { m, p } : null; }
-function mtCands(p) { if (!p || typeof p.team !== 'number' || p.age > 24) return []; const used = {}; for (const x of ensureMent().pairs) if (x.p !== p.id) used[x.m] = (used[x.m] || 0) + 1;
+function mtCands(p) { if (!p || typeof p.team !== 'number' || p.age > 24) return []; const used = {}; for (const x of mtPairs()) if (x.p !== p.id) used[x.m] = (used[x.m] || 0) + 1;
   return G.teams[p.team].filter(m => mtOk(m, p) && (used[m.id] || 0) < MT_PER_MENTOR).sort((a, b) => 'LSV'.indexOf(mtTier(a)) - 'LSV'.indexOf(mtTier(b)) || b.est - a.est); }
 function mtSet(mid, pid) {
   const p = findPlayer(pid), m = findPlayer(mid), u = typeof me === 'function' ? me() : G.user;
@@ -5784,14 +5785,14 @@ function gevNote(p, k, x) {
 
 /* ── 화면 ── */
 function gevCard(p) {   /* 선수 카드: 성장 이벤트 기록(말로만) + 멘토링 */
-  const L = (p.gev || []).filter(e => e.k !== 'mt'), pr = mtPairOf(p), mtees = ensureMent().pairs.filter(x => x.m === p.id).map(x => findPlayer(x.p)).filter(Boolean);
+  const L = (p.gev || []).filter(e => e.k !== 'mt'), pr = mtPairOf(p), mtees = mtPairs().filter(x => x.m === p.id).map(x => findPlayer(x.p)).filter(Boolean);
   if (!L.length && !pr && !mtees.length) return '';
   const row = e => `<div class="small">· ${typeof seasonLabel === 'function' ? seasonLabel(e.y) : e.y} 오프시즌 — <b>${GEV_KO[e.k]}</b>${e.m ? ` (${e.m})` : ''}</div>`;
   return `<div class="card mt-10"><h3>성장 기록 <span class="r small muted">사건만 · 수치 비공개</span></h3>${L.map(row).join('')}
     ${pr ? `<div class="small mt-6">멘토: <b>${(findPlayer(pr.m) || {}).name || '?'}</b> (${MT_TIER[pr.tier].ko}) · ${pr.n}/${MT_MAX_SEASONS}시즌</div>` : ''}${mtees.length ? `<div class="small mt-6">멘토 역할: ${mtees.map(q => q.name).join(', ')}</div>` : ''}</div>`;
 }
 function mentorCard() {   /* 직원·훈련 → 훈련 계획: 멘토 지정(§55 [멘토 지정] 선수명A → 선수명B) */
-  const u = me(), R = G.teams[u], M = ensureMent(), mine = M.pairs.filter(x => x.t === u && mtValid(x));
+  const u = me(), R = G.teams[u], mine = mtPairs().filter(x => x.t === u && mtValid(x));
   const young = R.filter(p => p.age <= 24).sort((a, b) => b.est - a.est), sel = UI.mtSel && R.find(p => p.id === UI.mtSel) ? UI.mtSel : (young.find(p => !mtPairOf(p)) || young[0] || {}).id;
   const mp = sel != null ? findPlayer(sel) : null, cands = mp ? mtCands(mp) : [];
   const pairRows = mine.map(x => { const v = mtValid(x); return `<tr><td><b>${v.m.name}</b> → <b>${v.p.name}</b></td><td>${MT_TIER[x.tier].ko}</td><td class="r" data-l="진행">${x.n}/${MT_MAX_SEASONS}시즌</td><td>${btn('해제', 'mtdel', { s: 1, v: v.p.id })}</td></tr>`; }).join('');
