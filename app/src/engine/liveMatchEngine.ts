@@ -31,11 +31,11 @@ export function formatQuarterLabel(quarter: number): string {
   return quarter <= 4 ? `Q${quarter}` : `OT${quarter - 4}`;
 }
 
-function toLivePlayers(rotation: Player[], isPlayoff: boolean): LivePlayerState[] {
+function toLivePlayers(rotation: Player[], isPlayoff: boolean, date: string): LivePlayerState[] {
   return rotation.map((p, idx) => {
     const startStamina = Math.max(58, Math.min(100, 100 - Math.round((p.fatigue ?? 0) * 0.32)));
     return {
-      shotProfile: shotProfile(p),
+      shotProfile: shotProfile(p, date),
       minuteLimit: !isPlayoff && hasMinuteRestriction(p) ? 24 : undefined,
       playerId: p.id,
       name: p.name,
@@ -112,8 +112,8 @@ export function createLiveMatchSession(params: {
 }): LiveMatchState {
   const homeRot = getAvailableRotation(params.homeTeam, Boolean(params.homeB2B), params.isPlayoff);
   const awayRot = getAvailableRotation(params.awayTeam, Boolean(params.awayB2B), params.isPlayoff);
-  const homePlayers = toLivePlayers(homeRot, params.isPlayoff);
-  const awayPlayers = toLivePlayers(awayRot, params.isPlayoff);
+  const homePlayers = toLivePlayers(homeRot, params.isPlayoff, params.date);
+  const awayPlayers = toLivePlayers(awayRot, params.isPlayoff, params.date);
 
   const home = computeTeamStrength(params.homeTeam, homeRot, true);
   const away = computeTeamStrength(params.awayTeam, awayRot, false);
@@ -453,6 +453,8 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
     rand
   );
 
+  const rhythm = (shooter.shotProfile?.form ?? 0) +
+    (isClutch ? ((shooter.shotProfile?.clutch ?? 65) - 65) * .0014 : 0);
   // 3. Check Intentional Foul first
   if (intentionalFoulActive) {
     primaryDef.fouls += 1;
@@ -463,7 +465,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
     let made = 0;
     for (let i = 0; i < 2; i++) {
       shooter.fta += 1;
-      if (rand() < ftPct) {
+      if (rand() < Math.min(.99, ftPct + rhythm * .6)) {
         shooter.ftm += 1;
         shooter.pts += 1;
         made += 1;
@@ -529,7 +531,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
         let made = 0;
         for (let i = 0; i < 2; i++) {
           shooter.fta += 1;
-          if (rand() < ftPct) {
+          if (rand() < Math.min(.99, ftPct + rhythm * .6)) {
             shooter.ftm += 1;
             shooter.pts += 1;
             made += 1;
@@ -592,7 +594,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
         const defense = zone === 'rim' ? primaryDef.shotProfile?.paint : primaryDef.shotProfile?.perimeter;
         makeProb += ((profile?.timing ?? 65) - (defense ?? 65)) * .00045;
         makeProb += ((profile?.impact ?? 0) - (primaryDef.shotProfile?.impact ?? 0)) * .005;
-        if (isClutch) makeProb += ((profile?.clutch ?? 65) - 65) * .001;
+        makeProb += rhythm;
         if (state.isPlayoff) makeProb -= isThree ? .011 : .022;
         if (offTeamId === state.homeTeamId) makeProb += 0.012;
         if (offTactics.offense === 'pace_space' && isThree) makeProb += 0.024;

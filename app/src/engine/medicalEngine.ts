@@ -1,3 +1,4 @@
+import { detailFor } from './playerGrowth';
 import type {
   ActivityLog,
   ContractHistoryEntry,
@@ -141,6 +142,7 @@ export function computeInjuryRiskProfile(player: Player, nextGameIsB2B = false):
     risk += player.injury.reinjuryRiskBonus;
   }
 
+  risk *= 1.2 - .4 * detailFor(player).hidden.durability;
   const riskPct = Math.max(3, Math.min(96, Math.round(risk)));
 
   let riskTier: InjuryRiskProfile['riskTier'] = 'low';
@@ -310,7 +312,8 @@ export function applyPostGameFatigueAndMedical(params: {
     // 3. Player played -> accumulate fatigue based on minutes, B2B, age, tactical pace, and Medical Director synergy
     const medBonus = team.staff ? computeTeamStaffSynergy(team).medBonus : 0;
     const medFactor = Math.max(0.7, 1 - medBonus / 100);
-    const minLoad = line.min * 0.28;
+    const durability = detailFor(p).hidden.durability;
+    const minLoad = line.min * 0.28 * (1.12 - .24 * durability);
     const b2bLoad = isB2B ? 7 : 0;
     const ageLoad = p.age >= 34 ? 4 : p.age >= 31 ? 2 : 0;
     const capReduction = hasMinuteRestriction(p) ? 0.65 : 1.0;
@@ -328,7 +331,7 @@ export function applyPostGameFatigueAndMedical(params: {
 
     // 4. Fatigue-driven realistic injury check (only meaningful when fatigued >= 66 or B2B overload)
     if (!p.injury && nextFatigue >= 66) {
-      let injProb = (nextFatigue - 62) * 0.00055 * medFactor; // ~1.5% at 90 fatigue, reduced by Medical Director
+      let injProb = (nextFatigue - 62) * 0.00055 * medFactor * (1.4 - .8 * durability); // ~1.5% at 90 fatigue, reduced by Medical Director
       if (isB2B) injProb *= 1.65;
       if (p.age >= 32) injProb *= 1.35;
       if (hasMinuteRestriction(p)) injProb *= 0.4;

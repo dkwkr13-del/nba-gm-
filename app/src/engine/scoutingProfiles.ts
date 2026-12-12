@@ -1,13 +1,13 @@
 import type { Player } from '../types/game';
 import { profileFor } from './realProfiles';
-import { detailFor } from './playerGrowth';
+import { detailFor, gameForm } from './playerGrowth';
 export { profileFor } from './realProfiles';
 
 const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));
 
 // Adapt NBA_GM/web/engine.js pxP and ratings.js rtBox to the live possession engine.
 // Historical tendencies are blended with current skills so player development still matters.
-export function shotProfile(p: Player) {
+export function shotProfile(p: Player, date = '') {
   const detail = detailFor(p);
   const d = profileFor(detail.origin);
   const a = detail.skills;
@@ -27,8 +27,8 @@ export function shotProfile(p: Player) {
   return { three, rim, p3, ft, foul: ftr / (2 + ftr), close: close * scale + (inside - 60) * .0006, mid: mid * scale + (a.mid - 60) * .0006,
     perimeter: (a.perim + a.lat + a.diq) / 3, paint: (a.intd + a.str + a.diq) / 3,
     block: (a.blk + a.vert) / 2, steal: a.stl, pass: (a.pass + a.biq) / 2,
-    motor: (a.sta + a.hus) / 2, pace: (a.spd + a.acc + a.spdball) / 3,
-    timing: (a.offball + a.siq) / 2, clutch: a.clutch, impact: detail.hidden.impact,
+    motor: (a.sta + a.hus) / 2, pace: (a.spd + a.acc + a.spdball + a.transition) / 4,
+    timing: (a.offball + a.siq) / 2, clutch: detail.hidden.clutch, form: gameForm(detail.hidden, date), impact: detail.hidden.impact,
     oreb: a.oreb, dreb: a.dreb,
     usage: clamp(d?.usg || .2, .1, .38), turnover: clamp((t?.[6] ?? 13) / 100 - (a.handle - 65) * .0008, .05, .25) };
 }

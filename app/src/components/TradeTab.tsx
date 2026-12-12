@@ -1,3 +1,4 @@
+import { RelationsPanel, TradeConversation } from './TradeConversation';
 import { useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
@@ -17,14 +18,12 @@ import {
 } from 'lucide-react';
 import { generateTradeBlock } from '../engine/aiTradeEngine';
 import {
-  evaluateMultiTeamTradeAI,
   getDaysUntilDeadline,
   getTeamLiveStance,
   getTradablePicks,
   getTradeDeadlineDate,
   isDeadlinePanicWindow,
   type LiveTradeStance,
-  type TeamTradeAIEval,
   validateMultiTeamTradeCBA,
 } from '../engine/tradeEngine';
 import { useGameStore } from '../store/gameStore';
@@ -32,7 +31,7 @@ import type { IncomingTradeOffer, MultiTeamTradeProposal, Team } from '../types/
 import { formatMillions, formatMoney, getCapTier, getOvrTier } from '../utils/format';
 import { BuyoutMarketPanel, WaiverWirePanel, WarRoomPanel } from './DeadlineWarRoomPanels';
 
-type TradeSubTab = 'warroom' | 'machine' | 'waivers' | 'buyout' | 'block' | 'history';
+type TradeSubTab = 'relations' | 'warroom' | 'machine' | 'waivers' | 'buyout' | 'block' | 'history';
 type TradeMode = '2team' | '3team';
 
 function stanceMeta(stance: LiveTradeStance): { label: string; badgeClass: string } {
@@ -41,7 +40,7 @@ function stanceMeta(stance: LiveTradeStance): { label: string; badgeClass: strin
   return { label: 'Watcher (관망)', badgeClass: 'badge-amber' };
 }
 
-function buildRoutesFromDraft(draft: IncomingTradeOffer | null): {
+function buildRoutesFromDraft(draft: Pick<IncomingTradeOffer, 'proposal'> | null): {
   playerDest: Record<string, string>;
   pickDest: Record<string, string>;
 } {
@@ -69,7 +68,7 @@ export function TradeTab() {
     leagueTrades,
     userTradeBlockIds,
     counterOfferDraft,
-    executeMultiTeamTrade,
+    executeMultiTeamTrade, proposeTrade,
     toggleUserTradeBlock,
     shopPlayerForOffers,
     clearCounterOfferDraft,
@@ -93,7 +92,6 @@ export function TradeTab() {
   // pickDest["${fromTeamId}-${year}-${round}"] = destination teamId
   const [playerDest, setPlayerDest] = useState<Record<string, string>>(initialRoutes.playerDest);
   const [pickDest, setPickDest] = useState<Record<string, string>>(initialRoutes.pickDest);
-  const [lastResponses, setLastResponses] = useState<TeamTradeAIEval[] | null>(null);
   const [appliedDraftId, setAppliedDraftId] = useState<string | null>(counterOfferDraft?.id ?? null);
 
   if (counterOfferDraft && counterOfferDraft.id !== appliedDraftId) {
@@ -104,7 +102,6 @@ export function TradeTab() {
     setPartnerBId(counterOfferDraft.proposingTeamId);
     setPlayerDest(routes.playerDest);
     setPickDest(routes.pickDest);
-    setLastResponses(null);
   }
 
   // Filters for Trade Block & History
@@ -175,7 +172,6 @@ export function TradeTab() {
   })();
 
   const cbaCheck = validateMultiTeamTradeCBA(teamsMap, proposal, cba, currentDate, seasonStartYear);
-  const aiEval = evaluateMultiTeamTradeAI(teamsMap, proposal, userTeam.id, teams, currentDate, seasonStartYear);
 
   const deadlineDate = getTradeDeadlineDate(seasonStartYear);
   const daysLeft = getDaysUntilDeadline(currentDate, seasonStartYear);
@@ -188,13 +184,11 @@ export function TradeTab() {
   const clearSelections = () => {
     setPlayerDest({});
     setPickDest({});
-    setLastResponses(null);
   };
 
   const handleModeSwitch = (nextMode: TradeMode) => {
     if (nextMode === tradeMode) return;
     setTradeMode(nextMode);
-    setLastResponses(null);
     if (nextMode === '2team') {
       // Remove any routes to/from Partner C
       const allowed = new Set([userTeam.id, safePartnerB.id]);
@@ -245,11 +239,9 @@ export function TradeTab() {
       }
       return next;
     });
-    setLastResponses(null);
   };
 
   const togglePlayerRoute = (playerId: string, toTeamId: string) => {
-    setLastResponses(null);
     setPlayerDest((prev) => {
       const next = { ...prev };
       if (next[playerId] === toTeamId) {
@@ -262,7 +254,6 @@ export function TradeTab() {
   };
 
   const togglePickRoute = (key: string, toTeamId: string) => {
-    setLastResponses(null);
     setPickDest((prev) => {
       const next = { ...prev };
       if (next[key] === toTeamId) {
@@ -274,14 +265,15 @@ export function TradeTab() {
     });
   };
 
-  const handlePropose = async () => {
-    if (!cbaCheck.valid) return;
-    setLastResponses(aiEval.evaluations);
-    if (aiEval.allAccepted) {
-      await executeMultiTeamTrade(proposal);
-      setPlayerDest({});
-      setPickDest({});
-    }
+  const loadProposal = (offer: MultiTeamTradeProposal) => {
+    const [b,c] = offer.teamIds.filter(id => id !== userTeam.id);
+    setPartnerBId(b);
+    if (c) setPartnerCId(c);
+    setTradeMode(c ? '3team' : '2team');
+    const routes = buildRoutesFromDraft({proposal:offer});
+    setPlayerDest(routes.playerDest);
+    setPickDest(routes.pickDest);
+    setSubTab('machine');
   };
 
   const openNegotiationFromBlock = (teamId: string, playerId?: string) => {
@@ -293,7 +285,6 @@ export function TradeTab() {
     setTradeMode('2team');
     setPlayerDest(playerId ? { [playerId]: userTeam.id } : {});
     setPickDest({});
-    setLastResponses(null);
     setSubTab('machine');
   };
 
@@ -374,6 +365,8 @@ export function TradeTab() {
             <ArrowLeftRight size={14} />
             트레이드 머신
           </button>
+          <button id="subtab-trade-relations" className={`trade-subtab-btn ${subTab === 'relations' ? 'active' : ''}`}
+            onClick={() => setSubTab('relations')}><Users size={14}/>구단 관계</button>
           <button
             id="subtab-trade-waivers"
             className={`trade-subtab-btn ${subTab === 'waivers' ? 'active' : ''}`}
@@ -454,6 +447,8 @@ export function TradeTab() {
       {subTab === 'buyout' && <BuyoutMarketPanel />}
 
       {/* ======================== SUB-TAB 1: 2-TEAM / 3-TEAM MACHINE ======================== */}
+      {subTab === 'relations' && <RelationsPanel user={userTeam} others={otherTeams} date={currentDate}
+        load={loadProposal} open={openNegotiationFromBlock}/>}
       {subTab === 'machine' && (
         <>
           {counterOfferDraft && (
@@ -464,7 +459,7 @@ export function TradeTab() {
                   <strong>
                     {counterOfferDraft.proposingTeamAbbr} GM {counterOfferDraft.proposingGmName}
                   </strong>
-                  의 제안을 불러왔습니다. 선수나 드래프트 픽을 추가·변경한 뒤 제안하면 역제안 협상이 완료됩니다.
+                  의 제안을 불러왔습니다. 조건을 수정해 제안하고 합의한 뒤 거래를 확정하세요.
                 </span>
               </div>
               <button
@@ -664,87 +659,6 @@ export function TradeTab() {
                 </div>
               )}
 
-              {/* Independent AI GM Interest Meters (1 in 2-team, 2 in 3-team) */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: `repeat(auto-fit, minmax(260px, 1fr))`,
-                  gap: 12,
-                }}
-              >
-                {aiEval.evaluations.map((ev) => {
-                  const hasAssets = flowLegs.length > 0;
-                  const pct = hasAssets ? Math.round(ev.ratio * 100) : 0;
-                  const reqPct = Math.round(ev.threshold * 100);
-                  const badgeCls = !hasAssets
-                    ? 'badge-muted'
-                    : ev.accepted
-                      ? 'badge-green'
-                      : ev.ratio >= ev.threshold - 0.14
-                        ? 'badge-amber'
-                        : 'badge-red';
-                  const badgeLabel = !hasAssets
-                    ? '자산 선택 대기'
-                    : ev.accepted
-                      ? '승인 가능'
-                      : ev.ratio >= ev.threshold - 0.14
-                        ? '근접'
-                        : '부족';
-                  const barWidth = hasAssets
-                    ? Math.min(100, Math.round((ev.ratio / Math.max(0.1, ev.threshold)) * 88))
-                    : 0;
-                  return (
-                    <div
-                      key={ev.teamId}
-                      style={{
-                        background: 'var(--bg-elevated)',
-                        padding: 11,
-                        borderRadius: 'var(--radius-sm)',
-                        border: '1px solid var(--border-subtle)',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
-                        <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 600 }}>
-                          {ev.teamAbbr} GM {ev.gmName} ({ev.liveStance})
-                        </span>
-                        <span className={`badge ${badgeCls}`}>
-                          {badgeLabel}
-                        </span>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <div className="rating-bar-bg" style={{ flex: 1, height: 9 }}>
-                          <div
-                            className="rating-bar-fill"
-                            style={{
-                              width: `${barWidth}%`,
-                              background: !hasAssets
-                                ? '#475569'
-                                : ev.accepted
-                                  ? '#22c55e'
-                                  : ev.ratio >= ev.threshold - 0.14
-                                    ? '#f59e0b'
-                                    : '#e8174b',
-                            }}
-                          />
-                        </div>
-                        <strong className="font-mono" style={{ fontSize: 12.5 }}>
-                          {hasAssets ? `${pct}%` : '—'}{' '}
-                          <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>/ {reqPct}%</span>
-                        </strong>
-                      </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
-                        기조: {ev.direction}
-                        {!hasAssets
-                          ? ' · 선수나 드래프트 픽을 선택해 제안을 구성하세요'
-                          : panicWindow && ev.liveStance === 'Seller'
-                            ? ' · 🔥 데드라인 패닉 할인 적용'
-                            : ''}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
               {/* CBA Validation Banner & Propose Button */}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1 }}>
@@ -757,7 +671,7 @@ export function TradeTab() {
                   ) : cbaCheck.valid ? (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#4ade80', fontWeight: 600, fontSize: 13 }}>
                       <CheckCircle2 size={16} />
-                      2026-27 NBA CBA 동시 검증 통과 ({activeTeams.length}개 팀 모두 충족) — 트레이드 제안 가능
+                      NBA CBA 검증 통과 · {activeTeams.length}개 구단 모두 충족
                     </div>
                   ) : (
                     cbaCheck.reasons.map((r, i) => (
@@ -769,38 +683,11 @@ export function TradeTab() {
                   )}
                 </div>
 
-                <button
-                  id="btn-propose-trade"
-                  className="btn btn-primary"
-                  disabled={!cbaCheck.valid}
-                  onClick={handlePropose}
-                >
-                  <ArrowLeftRight size={14} />
-                  {tradeMode === '3team' ? '3팀 트레이드 제안하기' : '트레이드 제안하기'}
-                </button>
               </div>
-
-              {/* GM Responses after clicking Propose */}
-              {lastResponses && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {lastResponses.map((resp) => (
-                    <div
-                      key={resp.teamId}
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: 'var(--radius-sm)',
-                        background: resp.accepted ? 'rgba(34, 197, 94, 0.14)' : 'rgba(232, 23, 75, 0.12)',
-                        border: `1px solid ${resp.accepted ? 'rgba(34, 197, 94, 0.4)' : 'rgba(232, 23, 75, 0.4)'}`,
-                        fontSize: 12.5,
-                        color: resp.accepted ? '#4ade80' : '#fb7185',
-                        fontWeight: 600,
-                      }}
-                    >
-                      {resp.comment}
-                    </div>
-                  ))}
-                </div>
-              )}
+              <TradeConversation user={userTeam} others={activeTeams.slice(1)} date={currentDate}
+                load={loadProposal} proposal={proposal} valid={cbaCheck.valid}
+                send={() => proposeTrade(proposal)}
+                sign={async () => { if (await executeMultiTeamTrade(proposal)) clearSelections(); }} />
             </div>
           </div>
 

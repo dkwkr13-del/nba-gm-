@@ -1,0 +1,39 @@
+.gm-talk,.gm-hub { color:#e9eff9; font-size:13px; line-height:1.5; }
+.gm-talk { border:1px solid #304462; border-radius:12px; background:#101b2d; padding:14px 17px; }
+.gm-hub { padding:20px; }
+.gm-line,.gm-agent,.gm-list button,.gm-history { display:flex; gap:12px; align-items:center; }
+.gm-line { flex-wrap:wrap; gap:9px 14px; }
+.gm-line strong { font-size:16px; }
+.gm-line small,.gm-line button,.gm-trust,.gm-history b,.gm-counter strong { margin-left:auto; }
+.gm-talk small,.gm-hub small,.gm-hub time { font-size:12px; color:#9badc7; }
+.gm-round,.gm-agent span { font-size:12px; color:#84cdff; }
+.gm-trust { color:#b1bfd1!important; white-space:nowrap; font-size:12px; }
+.gm-hub .up,.gm-talk .up { color:#5ae4b0!important; }
+.gm-hub .down,.gm-talk .down { color:#ff8298!important; }
+.gm-agent { padding:12px 0; border-top:1px solid #293952; margin-top:9px; }
+.gm-agent>div { flex:1; }
+.gm-agent p,.gm-file p { margin:4px 0; color:#d3dff1; }
+.gm-counter { color:#fbd47f; padding:9px 12px; background:#332a20; border:1px solid #624824; border-radius:8px; }
+.gm-counter strong { font-size:12px; }
+.gm-actions { margin-top:10px; }
+.gm-actions small,.gm-actions button:first-child { margin-left:0; }
+.gm-split { display:grid; grid-template-columns:230px minmax(0,1fr); gap:22px; margin-top:18px; }
+.gm-list { max-height:500px; overflow:auto; }
+.gm-list button { width:100%; border:1px solid transparent; border-radius:8px; padding:8px 12px; color:inherit; background:none; cursor:pointer; }
+.gm-list button:hover,.gm-list button[aria-pressed=true] { background:#162944; border-color:#345682; }
+.gm-list img { width:29px; height:29px; }
+.gm-file { padding:18px; border:1px solid #293952; background:#0c1525; border-radius:12px; }
+.gm-file img { width:50px; height:50px; }
+.gm-file>button { margin-top:10px; }
+.gm-file h3 { margin:24px 0 10px; font-size:14px; }
+.gm-data { display:grid; grid-template-columns:repeat(auto-fit,minmax(105px,1fr)); padding:16px 0; border-block:1px solid #293952; margin:16px 0; gap:10px; font-size:12px; color:#9badc7; }
+.gm-data b { display:block; margin-top:4px; color:#d3ebff; font-size:14px; }
+.gm-history { padding:11px 0; border-top:1px solid #25354a; }
+.gm-history b { white-space:nowrap; color:#7c92ac; }
+@media(max-width:850px){
+  .gm-split { grid-template-columns:1fr; }
+  .gm-list { max-height:152px; }
+  .gm-file { padding:12px; }
+  .gm-agent { align-items:start; }
+  .gm-history { flex-wrap:wrap; }
+}

@@ -525,7 +525,8 @@ export function generateIncomingOffersForUser(params: {
   const messages: InboxMessage[] = [];
 
   // Prioritize Buyers first, then Watchers, then Sellers
-  const aiCandidates = shuffled(teams.filter((t) => t.id !== userTeamId && !usedAiTeamIds.has(t.id))).sort(
+  const aiCandidates = shuffled(teams.filter((t) => t.id !== userTeamId && !usedAiTeamIds.has(t.id)
+    && (t.relations?.[userTeamId]?.resumeOn ?? '') <= currentDate)).sort(
     (a, b) => {
       const rank = (t: Team) => {
         const st = getTeamLiveStance(t, teams);

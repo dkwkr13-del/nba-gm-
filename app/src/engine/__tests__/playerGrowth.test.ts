@@ -1,7 +1,8 @@
+import { computeInjuryRiskProfile } from '../medicalEngine';
 import { describe, expect, it } from 'vitest';
 import data from '../../data/leagueData.json';
 import type { Player, Team, PlayerSeasonStats } from '../../types/game';
-import { detailFor, groups, keys, preparePlayer, seasonGrowth, targets, trainDetails } from '../playerGrowth';
+import { detailFor, roleMorale, groups, keys, preparePlayer, seasonGrowth, targets, trainDetails } from '../playerGrowth';
 import { generateFutureDraftClass, prospectToPlayer, rolloverToNextSeason } from '../offseasonEngine';
 import { shotProfile } from '../scoutingProfiles';
 import { profileFor } from '../realProfiles';
@@ -89,4 +90,34 @@ describe('player development', () => {
     expect(second.teams[0].players[0].rookieMeta?.yearsPro).toBe(1);
     expect(second.teams[0].players[0].age).toBe(rookie.age+1);
   });
+});
+
+it('migrates trained clutch without exposing the old skill or changing the other 29', () => {
+  const p = player();
+  const d = detailFor(p);
+  const { seed, peak, work, patience, impact } = d.hidden;
+  const old = { ...d, hidden: { seed, peak, work, patience, impact },
+    skills: { ...d.skills, clutch:91 }, baseline: { ...d.baseline, clutch:89 },
+    history: [{date:'2026-12-01',event:'훈련',from:70,to:71,changes:[['clutch',2],['biq',1]]}] };
+  Reflect.deleteProperty(old.skills,'transition');
+  Reflect.deleteProperty(old.baseline,'transition');
+  const next = preparePlayer(JSON.parse(JSON.stringify({...p,developmentProfile:old})));
+  expect(shotProfile(next).clutch).toBe(91);
+  const result = detailFor(next);
+  expect(result.skills).toEqual(d.skills);
+  expect(result.history[0].changes).toEqual([['biq',1]]);
+  expect(detailFor(JSON.parse(JSON.stringify(next)))).toEqual(result);
+});
+
+it('uses player-specific personality, consistency and durability in gameplay', () => {
+  const p = player();
+  p.fatigue = 70;
+  const q = structuredClone(p);
+  Object.assign(detailFor(p).hidden,{loyalty:1,ego:0,patience:1,winning:1,consistency:1,durability:1});
+  Object.assign(detailFor(q).hidden,{loyalty:0,ego:1,patience:0,winning:0,consistency:0,durability:0});
+  expect(roleMorale(p,0,true)).toBeGreaterThan(roleMorale(q,0,true));
+  expect(roleMorale(p,3,false)).toBeGreaterThan(roleMorale(q,3,false));
+  expect(computeInjuryRiskProfile(p).riskPct).toBeLessThan(computeInjuryRiskProfile(q).riskPct);
+  expect(Math.abs(shotProfile(p,'2026-12-12').form)).toBeLessThan(Math.abs(shotProfile(q,'2026-12-12').form));
+  expect(shotProfile(p,'2026-12-12').form).not.toEqual(shotProfile(p,'2026-12-14').form);
 });

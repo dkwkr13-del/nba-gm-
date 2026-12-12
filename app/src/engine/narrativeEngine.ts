@@ -1,3 +1,4 @@
+import { detailFor, roleMorale } from './playerGrowth';
 import type {
   GameResult,
   GmReputationProfile,
@@ -897,7 +898,10 @@ export function applyPlayerMeetingChoice(params: {
   const pl = nextTeam.players.find((p) => p.id === params.topic.playerId);
 
   const chemDelta = params.choice.chemistryDelta ?? 0;
-  const moraleDelta = params.choice.moraleDelta ?? 0;
+  const delta = params.choice.moraleDelta ?? 0;
+  const traits = pl && detailFor(pl).hidden;
+  const moraleDelta = traits ? Math.round(delta * (delta > 0
+    ? .75 + .5 * traits.loyalty : .75 + .5 * traits.ego)) : delta;
   const mediaDelta = params.choice.mediaDelta ?? 0;
   const gmRepDelta = params.choice.gmRepDelta ?? 0;
   const hotSeatDelta = params.choice.hotSeatDelta ?? 0;
@@ -1169,7 +1173,7 @@ export function advanceLockerRoomProgress(params: {
       (pl.roleExpectation === 'franchise' || pl.roleExpectation === 'starter') &&
       !starterSet.has(pl.id) &&
       !pl.injury;
-    const pShift = clamp(netWins + (mismatch ? -2 : 0), -5, 4);
+    const pShift = clamp(roleMorale(pl, netWins, mismatch), -5, 4);
     pl.morale = clamp((pl.morale ?? 74) + pShift, 18, 99);
     pl.roleSatisfaction = computeRoleSatisfaction(pl, starterSet.has(pl.id), pl.morale);
   }

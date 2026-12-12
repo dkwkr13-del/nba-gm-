@@ -1,3 +1,4 @@
+import { remember, valuationFactor } from './gmRelations';
 import type {
   CBAConfig,
   LeagueTradeRecord,
@@ -242,7 +243,7 @@ export function validateMultiTeamTradeCBA(
   const perTeam: Record<string, TeamTradeCBAStatus> = {};
 
   const uniqueTeamIds = [...new Set(proposal.teamIds)];
-  if (uniqueTeamIds.length < 2 || uniqueTeamIds.length > 3) {
+  if (uniqueTeamIds.length !== proposal.teamIds.length || uniqueTeamIds.length < 2 || uniqueTeamIds.length > 3) {
     reasons.push('트레이드는 2개 또는 3개의 서로 다른 팀으로 구성되어야 합니다.');
   }
 
@@ -255,11 +256,19 @@ export function validateMultiTeamTradeCBA(
     );
   }
 
+  if ([...proposal.playerTransfers, ...proposal.pickTransfers].some(tr =>
+    !uniqueTeamIds.includes(tr.fromTeamId) || !uniqueTeamIds.includes(tr.toTeamId))) {
+    reasons.push('참가 구단 사이에서만 자산을 이동할 수 있습니다.');
+  }
+
   // Duplicate transfer & self-transfer checks
   const seenPlayers = new Set<string>();
   for (const pt of proposal.playerTransfers) {
     if (pt.fromTeamId === pt.toTeamId) {
       reasons.push('같은 팀으로 선수를 송출할 수 없습니다.');
+    }
+    if (!teamsMap.get(pt.fromTeamId)?.players.some(p => p.id === pt.playerId)) {
+      reasons.push('선수의 소속이 변경되었습니다. 거래 조건을 다시 확인하세요.');
     }
     if (seenPlayers.has(pt.playerId)) {
       reasons.push('동일 선수가 중복 선택되었습니다.');
@@ -378,6 +387,7 @@ export function validateMultiTeamTradeCBA(
     for (const pk of outPicks) {
       const bucket = pk.round === '1R' ? team.picks.firstRound : team.picks.secondRound;
       const desc = bucket[pk.year] ?? '';
+      if (desc !== pk.desc) teamReasons.push(team.abbr+' 지명권 구성이 변경되었습니다.');
       const tradableSegs = splitPickSegments(desc).filter(
         (s) => isOwnedPickSegment(s) && (pk.round === '2R' || !s.toLowerCase().includes('frozen'))
       );
@@ -543,6 +553,8 @@ export function evaluateMultiTeamTradeAI(
       valueReceived += Math.round(((outSal - inSal) / 1_000_000) * 8);
     }
 
+    const peers = proposal.teamIds.flatMap(id => id !== tid && teamsMap.has(id) ? [teamsMap.get(id)!] : []);
+    valueReceived *= valuationFactor(team, peers, inPlayers, inPicks.length, outSal - inSal);
     const ratio = valueGiven > 0 ? valueReceived / valueGiven : 1.5;
 
     // Franchise cornerstone protection
@@ -693,5 +705,14 @@ export function applyMultiTeamTrade(
     summary,
   };
 
+  for (const [i,id] of uniqueIds.entries()) {
+    const team = teamMap.get(id)!;
+    for (const other of uniqueIds.slice(i+1)) {
+      remember(team, teamMap.get(other)!, { date, text: headline, delta: 5 }, true);
+    }
+    for (const [key,talk] of Object.entries(team.tradeTalks ?? {})) {
+      if (talk.offer.teamIds.every(tid => uniqueIds.includes(tid))) delete team.tradeTalks![key];
+    }
+  }
   return { teams: nextTeams, record };
 }

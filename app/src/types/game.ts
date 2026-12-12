@@ -216,6 +216,8 @@ export interface Team {
   note: string;
   teamOvr: number;
   gm: TeamGM;
+  relations?: Record<string, import('../engine/gmRelations').Relation>;
+  tradeTalks?: Record<string, import('../engine/gmRelations').Talk>;
   coach: TeamCoach;
   staff?: Partial<Record<Exclude<StaffRole, 'head_coach'>, StaffMember>>;
   players: Player[];

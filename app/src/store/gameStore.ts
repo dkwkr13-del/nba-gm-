@@ -1,3 +1,5 @@
+import { canSign, negotiate } from '../engine/negotiation';
+import { remember } from '../engine/gmRelations';
 import { detailFor, preparePlayer } from '../engine/playerGrowth';
 import { create } from 'zustand';
 import rawLeagueData from '../data/leagueData.json';
@@ -299,7 +301,8 @@ interface GameStore {
 
   signFreeAgent: (faId: string, salary: number, contractLabel: string, isTwoWay: boolean) => Promise<void>;
   waivePlayer: (playerId: string) => Promise<void>;
-  executeMultiTeamTrade: (proposal: MultiTeamTradeProposal) => Promise<void>;
+  proposeTrade: (proposal: MultiTeamTradeProposal) => Promise<void>;
+  executeMultiTeamTrade: (proposal: MultiTeamTradeProposal) => Promise<boolean>;
   updateTactics: (tactics: TeamTactics) => Promise<void>;
   toggleStarter: (playerId: string) => Promise<void>;
   setPlayerLoadManagement: (playerId: string, plan: LoadManagementPlan) => Promise<void>;
@@ -1861,7 +1864,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
         : m
     );
 
+    const teams = state.teams.map(t => ({ ...t }));
+    const user = teams.find(t => t.id === state.userTeamId);
+    const partner = teams.find(t => t.id === offer.proposingTeamId);
+    if (user && partner) remember(user,partner,{ date: state.currentDate, text: '받은 트레이드 제안 거절', delta: 0 });
     set({
+      teams,
       inbox: nextInbox,
       counterOfferDraft: state.counterOfferDraft?.inboxMessageId === messageId ? null : state.counterOfferDraft,
       toast: { message: `${offer.proposingTeamAbbr}의 트레이드 제안을 정중히 거절했습니다.`, tone: 'info' },
@@ -1887,9 +1895,22 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   clearCounterOfferDraft: () => set({ counterOfferDraft: null }),
 
+  proposeTrade: async (proposal) => {
+    const teams = negotiate(get(),proposal);
+    if (!teams) {
+      set({ toast: { message: '협상 기한과 자산 보유 상태를 다시 확인하세요.', tone: 'info' } });
+      return;
+    }
+    set({ teams });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
   executeMultiTeamTrade: async (proposal) => {
     const state = get();
-    if (!state.userTeamId) return;
+    if (!state.userTeamId || !canSign(state,proposal)) {
+      set({ toast: { message: '조건이 달라졌거나 합의가 만료됐습니다. 새로 제안하세요.', tone: 'info' } });
+      return false;
+    }
 
     const { teams: nextTeams, record } = applyMultiTeamTrade(
       state.teams,
@@ -1935,7 +1956,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     };
 
     // If executed as a Counter Offer to an existing Inbox offer, resolve that Inbox item
-    const draftMsgId = state.counterOfferDraft?.inboxMessageId;
+    const draftMsgId = state.counterOfferDraft && proposal.teamIds.includes(state.counterOfferDraft.proposingTeamId)
+      ? state.counterOfferDraft.inboxMessageId : undefined;
     const baseInbox = draftMsgId
       ? state.inbox.map((m) =>
           m.id === draftMsgId && m.tradeOffer
@@ -1967,6 +1989,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
+    return true;
   },
 
   updateTactics: async (tactics) => {

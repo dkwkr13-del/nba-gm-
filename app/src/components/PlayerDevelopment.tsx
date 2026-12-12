@@ -20,7 +20,8 @@ export function TrainingTargets({ player, focus }: { player: Player; focus: Trai
 export function PlayerDevelopment({ player, peers, stats }: {
   player: Player; peers: Player[]; stats: PlayerSeasonStats | null;
 }) {
-  const [history, setHistory] = useState(false);
+  const [page, setPage] = useState(0);
+  const history = page === 1;
   const [compare, setCompare] = useState(false);
   const d = detailFor(player);
   const skills = d.skills;
@@ -40,12 +41,12 @@ export function PlayerDevelopment({ player, peers, stats }: {
     : '나이가 들수록 운동 능력이 먼저 떨어질 수 있습니다. 슈팅과 경기 판단을 함께 관리하세요.';
   return <section className="pd" aria-label="선수 육성 보고서">
     <div className="pd-nav">
-      <div>{['세부 능력치 30', '성장 기록'].map((tab,i) =>
-        <button key={tab} aria-pressed={history === Boolean(i)} onClick={() => setHistory(Boolean(i))}>{tab}</button>)}</div>
-      {!history && others.length > 0 && <button className="pd-compare" aria-pressed={compare} onClick={() => setCompare(!compare)}>팀 평균 비교</button>}
+      <div>{['세부 능력치 30', '성장 기록', '코치 관찰 노트'].map((tab,i) =>
+        <button key={tab} aria-pressed={page === i} onClick={() => setPage(i)}>{tab}</button>)}</div>
+      {page === 0 && others.length > 0 && <button className="pd-compare" aria-pressed={compare} onClick={() => setCompare(!compare)}>팀 평균 비교</button>}
       {history && <small>최근 24건 · 최신순</small>}
     </div>
-    {!history ? <>
+    {page === 2 ? <CoachNotes player={player} games={stats?.gp ?? 0} /> : !history ? <>
       <div className="pd-summary">
         <span>주요 강점</span>
         {top.map(k => <strong key={k}>{labels[k]} <b>{skills[k]}</b></strong>)}
@@ -92,4 +93,36 @@ export function PlayerDevelopment({ player, peers, stats }: {
       </div>)}
     </>}
   </section>;
+}
+
+function CoachNotes({ player, games }: { player: Player; games: number }) {
+  const h = detailFor(player).hidden;
+  const reads = [
+    ['역할 기대', h.ego, '팀 내 역할 변화에 유연한 편입니다.', '선발에서 밀리면 사기가 크게 떨어질 수 있습니다.'],
+    ['소속감', h.loyalty, '면담 한 번으로 신뢰를 얻기 어렵습니다.', '격려에 힘을 얻고, 역할 변화도 잘 받아들입니다.'],
+    ['승부욕', h.winning, '팀 성적에 따른 감정 기복이 적습니다.', '승리에 힘을 얻지만 연패를 특히 힘들어합니다.'],
+    ['클러치', (h.clutch - 25) / 74, '접전 막판에는 동료와 슛 기회를 나눠 주세요.', '접전 막판에 야투와 자유투를 맡길 만합니다.'],
+    ['일관성', h.consistency, '날마다 슛 감각이 달라 대안이 필요합니다.', '경기마다 비교적 일정한 슛 감각을 보입니다.'],
+    ['내구성', h.durability, '피로가 빨리 쌓입니다. 연전에는 휴식을 고려하세요.', '출전 부담에 강하지만 피로가 쌓이면 쉬어야 합니다.'],
+  ] as const;
+  return <>
+    <div className="pd-summary"><strong>코칭스태프 의견</strong>
+      <span>이번 시즌 {games}경기 출전</span><small>게임 속 가상 성향 · 히든 수치 비공개</small></div>
+    <div className="pd-grid">
+      {reads.map(([label,value,low,high],i) => {
+        const Icon = icons[i];
+        const mid = value > .35 && value < .65;
+        return <div key={label} className="pd-group">
+          <div className="pd-heading"><Icon size={16} color={palette[i]}/>{label}
+            <small>{i < 3 ? '라커룸' : i === 5 ? '메디컬' : '경기 운영'}</small></div>
+          <p style={{lineHeight:1.7,margin:0,color:'#c1d0e6',wordBreak:'keep-all'}}>{mid ? [
+            '기대하는 출전 역할을 지키면 안정적입니다.', '꾸준한 면담으로 관계를 관리해 주세요.',
+            '팀 성적에 보통 수준으로 반응합니다.', '승부처에도 평소 슛 선택을 유지하세요.',
+            '경기별 슛 감각은 평균적인 수준입니다.', '평소 출전 시간과 피로도를 기준으로 관리하세요.',
+          ][i] : value < .5 ? low : high}</p>
+        </div>;
+      })}
+    </div>
+    <div className="pd-note"><Activity size={16}/>4쿼터와 연장전 종료 2분 30초 전부터 6점 차 이내일 때 클러치가 적용됩니다.</div>
+  </>;
 }
