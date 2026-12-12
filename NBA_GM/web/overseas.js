@@ -34,7 +34,7 @@ function osWill(p, t, o = {}) {
   else if (r && r.role === '주전') { w -= 8; why.push(['-', '지금 팀에서 주전이라 자리를 내려놓기가 쉽지 않습니다.']); }
   else if (r && r.role === '벤치') { w += 6; why.push(['+', '해외에서도 출전 시간이 적어 새 기회를 원합니다.']); }
   if (s.why === 'decl' && ts <= p.draftYear + 1) { w -= 10; why.push(['-', '지명 때 해외에 남겠다고 선언한 지 얼마 안 됐습니다.']); }
-  const ps = posOf(p.arch), dep = G.teams[t].filter(q => q !== p && posOf(q.arch) === ps && q.est >= p.est - 2).length;
+  const ps = posP(p), dep = G.teams[t].filter(q => q !== p && posP(q) === ps && q.est >= p.est - 2).length;
   if (dep >= 2) { w -= Math.min(20, 5 * dep); why.push(['-', `같은 포지션에 앞선 선수가 ${dep}명이라 뛸 자리가 보이지 않습니다.`]); } else { w += 4; why.push(['+', '포지션 경쟁이 심하지 않아 출전 기회가 있어 보입니다.']); }
   const md = typeof teamMode === 'function' ? teamMode(t) : 'mid';
   if (pl.winning > .6 && md === 'contend') { w += 6; why.push(['+', '우승을 노리는 팀이라는 점이 끌립니다.']); } else if (pl.winning > .6 && md === 'rebuild') { w -= 4; why.push(['-', '리빌딩 팀이라는 점이 망설여집니다.']); }

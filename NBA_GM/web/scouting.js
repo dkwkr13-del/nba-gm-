@@ -10,7 +10,7 @@ const SPEC_KO = { G: '가드', W: '윙', B: '빅맨' };
 const BIAS_KO = { upside: '잠재력 낙관파', polish: '완성도 중시', homer: '담당 지역에 후한 편', none: '균형형' };
 const BIAS_TXT = { upside: '어린 선수의 상한을 높게 보는 경향이 있습니다', polish: '완성된 선수를 선호하고 원석의 상한에는 보수적입니다', homer: '자기 지역 선수를 전반적으로 후하게 보는 경향이 있습니다', none: '뚜렷한 쏠림이 없습니다' };
 const TRIP_DAYS = 7, TRIP_MAX = 3;
-const posGrp = p => { const o = posOf(p.arch); return o === 'PG' || o === 'SG' ? 'G' : o === 'SF' ? 'W' : 'B'; };
+const posGrp = p => { const o = posP(p); return o === 'PG' || o === 'SG' ? 'G' : o === 'SF' ? 'W' : 'B'; };
 const nrmH = (...k) => (hrand(...k, 1) + hrand(...k, 2) + hrand(...k, 3) + hrand(...k, 4) - 2) * 1.732;   // 해시 기반 표준정규 근사 (주 난수열 불변)
 
 // 스카우트 특성 (옛 세이브도 id 해시로 같은 값을 얻는다)

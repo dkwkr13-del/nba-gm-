@@ -209,7 +209,7 @@ function genEvents() {
   if (d === DEADLINE_DAY - 3) addMsg({ from: '비서 한소라', title: '트레이드 마감 임박', body: '트레이드 마감이 3일 남았습니다. 이후에는 FA 영입만 가능합니다.' });
   // 연장 협상 요청
   if (d > 5 && d < 70 && rnd() < .05) { const c = M.filter(p => p.ovr >= 74 && p.years <= 1 && p.age <= 33 && !p.flag.includes('asked' + G.year)); if (c.length) { const p = pick(c); p.flag.push('asked' + G.year);
-    addMsg({ from: '에이전트', type: 'ext', title: `${p.name} 측, 다년계약 요구`, body: `올 시즌 뒤 FA가 되는 ${p.name}(${p.age}세, ${posOf(p.arch)})의 에이전트가 시즌 중 연장 협상을 원합니다.\n최근 기록: 평균 ${p.ppg ? p.ppg.toFixed(1) : '-'}점 · 추정 OVR ${ovrShow(p)}\n\n1. 연장 협상하기: 에이전트와 대화하며 조건을 조율합니다. 확정 전까지는 아무것도 바뀌지 않습니다.\n2. 시즌 끝나고 이야기하자: 기분이 조금 내려가고 FA 시장에 나갈 가능성이 커집니다.`, opts: [{ k: 'talk', l: '연장 협상하기 (대화)' }, { k: 'later', l: '시즌 끝나고 이야기하자' }], def: 'later', crit: true, data: { pid: p.id }, due: d + 8 }); } }
+    addMsg({ from: '에이전트', type: 'ext', title: `${p.name} 측, 다년계약 요구`, body: `올 시즌 뒤 FA가 되는 ${p.name}(${p.age}세, ${posP(p)})의 에이전트가 시즌 중 연장 협상을 원합니다.\n최근 기록: 평균 ${p.ppg ? p.ppg.toFixed(1) : '-'}점 · 추정 OVR ${ovrShow(p)}\n\n1. 연장 협상하기: 에이전트와 대화하며 조건을 조율합니다. 확정 전까지는 아무것도 바뀌지 않습니다.\n2. 시즌 끝나고 이야기하자: 기분이 조금 내려가고 FA 시장에 나갈 가능성이 커집니다.`, opts: [{ k: 'talk', l: '연장 협상하기 (대화)' }, { k: 'later', l: '시즌 끝나고 이야기하자' }], def: 'later', crit: true, data: { pid: p.id }, due: d + 8 }); } }
   // 면담 / 기용 요청
   if (rnd() < .018) { const c = M.filter(p => p.mpg <= 14 && p.ovr >= 71 && p.age >= 22 && !S.inj[p.id]); if (c.length) { const p = pick(c);
     addMsg({ from: p.name, type: 'meeting', title: `${p.name} 면담 요청`, body: `${p.name}(${p.age}세)이(가) 출전 시간이 적다며 단장님과 이야기하고 싶어 합니다.`, opts: [{ k: 'talk', l: '면담하기 (대화)' }, { k: 'coach', l: '감독에게 기용 건의' }, { k: 'ignore', l: '이번엔 넘기기' }], def: 'coach', data: { pid: p.id } }); } }

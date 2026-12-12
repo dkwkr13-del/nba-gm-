@@ -20,7 +20,7 @@ const cmbStars = n => '★'.repeat(n) + '☆'.repeat(5 - n);
 const cmbH = (p, k) => hrand('cmb', p.id, k);
 /* 신체(공개): 포지션별 기준 + 해시. 등록 신장(대학·소속팀 발표)은 실측보다 1~3cm 크게 적히는 일이 흔하다 */
 function cmbBody(p) {
-  if (p.body) return p.body; const pos = posOf(p.arch), base = { PG: 188, SG: 193, SF: 199, PF: 204, C: 209 }[pos], z = k => nrmH('cmbb', p.id, k);
+  if (p.body) return p.body; const pos = posP(p), base = { PG: 188, SG: 193, SF: 199, PF: 204, C: 209 }[pos], z = k => nrmH('cmbb', p.id, k);
   const rim = typeof TS !== 'undefined' && TS.rim.has(p.arch), ht = base + z('h') * 3.2, wsr = 1.045 + z('w') * .022 + (rim ? .015 : 0), ws = ht * wsr;
   const reach = ht * 1.315 + (ws - ht) * .45 + z('r') * 2, wt = { PG: 86, SG: 91, SF: 98, PF: 105, C: 113 }[pos] + (ht - base) * .7 + z('k') * 5, hand = 21.6 + (ht - 185) * .05 + z('d') * .7;
   p.body = { ht: +ht.toFixed(1), ws: +ws.toFixed(1), reach: +reach.toFixed(1), wt: +wt.toFixed(1), hand: +hand.toFixed(1), list: +(ht + 3.2 + 1 + cmbH(p, 'list') * 2).toFixed(0) };   // list: 신발 신은 등록 신장
@@ -70,7 +70,7 @@ function cmbRun(cls) {
   cls = cls || (G.phase === 'draft' && G.draft ? G.draft.cls : G.scout); if (!cls || !cls.length) return null;
   const y = cls[0].draftYear; if (G.cmb && G.cmb.y === y) return G.cmb;
   const inv = cls.slice(0, CMB_INV), ev = { skip: [], king: [], red: [], star: null, vrec: null, part: [] }, rk0 = new Map(cls.map((p, i) => [p, i + 1]));
-  for (const p of inv) { const rk = rk0.get(p), pos = posOf(p.arch);
+  for (const p of inv) { const rk = rk0.get(p), pos = posP(p);
     if (rk <= 20 && hrand('cmbskip', y, p.id) < .1) { p.cmb = { y, skip: 1, rk0: rk, pos, med: 'na', body: null }; ev.skip.push(p.id); continue; }
     const part = p.overseas && hrand('cmbos', y, p.id) < .5;   // 해외: 신체·메디컬만
     const c = { y, rk0: rk, pos, part: part ? 1 : 0, body: cmbBody(p), ath: part ? null : cmbAthletic(p), sk: part ? null : cmbSkills(p), scr: !part && rk > 20 ? cmbScrim(p) : null, med: cmbMedical(p), iv: cmbInterview(p) };

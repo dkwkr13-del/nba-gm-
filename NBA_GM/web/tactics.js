@@ -21,17 +21,16 @@ const TAC_PACE = { slow: '느리게', mid: '보통', fast: '빠르게' };
 const TAC_OFF_TXT = { motion: '전원 이동·패스. 패스 감각 좋은 선수와 슈터가 많을수록', iso: '에이스 1대1. 아이솔레이션 득점원이 있어야', pnr: '볼핸들러 + 롤/팝 빅맨', space: '빠른 템포와 3점 공간. 슈터 4명 이상', post: '포스트업 빅맨 중심 + 외곽 슈터', prince: '패턴·커팅. 농구 IQ 높은 선수 다수' };
 const TAC_DEF_TXT = { man: '1대1. 유연하지만 미스매치에 취약', zone: '페인트 차단, 3점 허용. 약한 수비수를 숨긴다', switch: '모든 스크린 스위치. 다재다능한 수비수가 많아야, 느린 빅맨은 약점', blitz: '볼핸들러 압박으로 실책 유도, 로테이션 구멍', drop: '센터가 림을 지킨다. 림 프로텍터 필수, 3점 허용' };
 const TS = {
-  sh: new Set(['AS-01', 'AS-03', 'AS-12', 'AS-15', 'RP-01', 'RP-06', 'RP-12', 'SS-07', 'SS-09', 'SS-04', 'SS-01']),
-  pm: new Set(['SS-02', 'SS-13', 'SS-03', 'SS-12', 'AS-02', 'AS-07', 'AS-08', 'AS-14', 'RP-02', 'SS-09']),
-  fin: new Set(['AS-09', 'AS-13', 'RP-10', 'RP-05', 'SS-11', 'RP-09', 'AS-03', 'RP-12']),
-  post: new Set(['SS-06', 'SS-04', 'AS-06', 'RP-03', 'SS-12', 'SS-11']),
-  iso: new Set(['SS-01', 'SS-05', 'SS-10', 'SS-14', 'AS-11', 'SS-07', 'SS-09', 'RP-16', 'AS-02', 'AS-06']),
-  iq: new Set(['SS-12', 'SS-13', 'SS-02', 'SS-03', 'AS-08', 'AS-14', 'RP-13', 'RP-14', 'AS-07']),
-  ath: new Set(['RP-08', 'AS-04', 'RP-15', 'SS-08', 'AS-13', 'SS-11', 'RP-10']),
-  dw: new Set(['AS-01', 'AS-05', 'AS-10', 'RP-01', 'RP-04', 'RP-11', 'SS-15', 'SS-08', 'SS-03']),
-  rim: new Set(['AS-09', 'SS-11', 'AS-13', 'RP-05', 'RP-10', 'SS-03']),
-  slow: new Set(['RP-03', 'RP-09', 'AS-06']),
-  clo: new Set(['SS-05', 'SS-01', 'SS-10', 'SS-07'])
+  sh: new Set(['AS-01', 'AS-03', 'AS-12', 'RP-01', 'RP-06', 'RP-12', 'SS-07', 'SS-09', 'SS-04', 'SS-01']),
+  pm: new Set(['SS-02', 'SS-13', 'RP-17', 'SS-03', 'SS-12', 'AS-02', 'AS-07', 'AS-08', 'AS-14', 'RP-02', 'SS-09']),
+  fin: new Set(['AS-09', 'AS-13', 'AS-18', 'RP-10', 'RP-05', 'SS-11', 'RP-09', 'AS-03', 'RP-12']),
+  post: new Set(['SS-06', 'SS-04', 'AS-17', 'RP-03', 'SS-12', 'SS-11']),
+  iso: new Set(['SS-01', 'SS-10', 'RP-18', 'SS-14', 'AS-11', 'SS-07', 'SS-09', 'RP-16', 'AS-02', 'AS-06']),
+  iq: new Set(['SS-12', 'SS-13', 'AS-18', 'SS-02', 'SS-03', 'AS-08', 'AS-14', 'RP-13', 'RP-14', 'AS-07']),
+  ath: new Set(['RP-08', 'RP-17', 'AS-04', 'RP-15', 'SS-08', 'AS-13', 'SS-11', 'RP-10']),
+  dw: new Set(['AS-01', 'AS-16', 'AS-05', 'AS-10', 'RP-01', 'RP-04', 'RP-11', 'SS-15', 'SS-08', 'SS-03']),
+  rim: new Set(['AS-09', 'AS-19', 'SS-11', 'AS-13', 'RP-05', 'RP-10', 'SS-03']),
+  slow: new Set(['RP-03', 'RP-09'])
 };
 const TS_KO = { sh: '슈터', pm: '볼핸들러', fin: '롤/팝 빅맨', post: '포스트 공격수', iso: '1대1 득점원', iq: '패스 감각 좋은 선수', ath: '운동능력 좋은 선수', dw: '윙 수비수', rim: '림 프로텍터' };
 /* 공격(행) vs 수비(열) 상성: 공격 팀 strength 보정(로테이션 평균 OVR−70 스케일). 설계 추정 */
@@ -58,7 +57,7 @@ function tacComp(R) {   /* 로테이션 상위 8명(출전 비중 가중) 아키
   const w = P.GMPG.slice(0, 8).map(m => m / P.GMPG[0]), c = {}; for (const k of Object.keys(TS)) c[k] = 0;
   R.forEach((p, i) => { for (const k of Object.keys(TS)) if (TS[k].has(p.arch)) c[k] += w[i]; });
   const top = (k, n) => R.slice(0, n).find(p => TS[k].has(p.arch)) || null;
-  return { c, R, isoTop: top('iso', 2), hand: top('pm', 5), scr: R.find(p => TS.fin.has(p.arch)) || null, postTop: top('post', 5), rim: top('rim', 6), slowBig: top('slow', 5), clo: top('clo', 5) };
+  return { c, R, isoTop: top('iso', 2), hand: top('pm', 5), scr: R.find(p => TS.fin.has(p.arch)) || null, postTop: top('post', 5), rim: top('rim', 6), slowBig: top('slow', 5), clo: R.slice(0, 5).find(isClo) || null };
 }
 function tacRawOff(C, s) {
   const c = C.c; let f;

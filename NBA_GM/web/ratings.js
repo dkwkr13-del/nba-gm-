@@ -37,7 +37,7 @@ function rtProf(age, up) {
   return age <= 26 ? { ATH: 1.2, FIN: 1, SHO: 1, PLY: 1, DEF: 1, REB: 1, IQ: 1 } : age <= 31 ? { ATH: 1.5, FIN: 1.2, SHO: .3, PLY: .6, DEF: 1.1, REB: 1, IQ: .2 } : { ATH: 1.8, FIN: 1.4, SHO: .4, PLY: .7, DEF: 1.3, REB: 1.1, IQ: 0 };
 }
 const rtLerp = (T, x) => { if (x <= T[0][0]) return T[0][1]; for (let i = 1; i < T.length; i++) if (x <= T[i][0]) { const [a, va] = T[i - 1], [b, vb] = T[i]; return va + (vb - va) * (x - a) / (b - a); } return T[T.length - 1][1]; };
-function rtGrp(p) { const ps = (p.real && p.real.pos) || posOf(p.arch); return ps === 'PG' || ps === 'SG' ? 'G' : ps === 'SF' ? 'W' : 'B'; }
+function rtGrp(p) { const ps = posP(p); return ps === 'PG' || ps === 'SG' ? 'G' : ps === 'SF' ? 'W' : 'B'; }
 function rtF(at, g) { const W = RT_W[g]; let s = W.c; for (let i = 0; i < 30; i++) s += W.w[i] * at[i]; return s; }
 let RT_DB = null;
 function rtDB() {   /* 실제 선수 자료 색인: 이름 → 자료, 포지션군·아키타입별 본보기(출전 500분 이상) */
@@ -51,12 +51,26 @@ function rtEnsure(p) {
   if (d && d.at) { p.at = d.at.slice(); p.tn = d.tn.slice(); p.p3 = d.p3 != null ? d.p3 : .34; if (d.rl) p.rl = d.rl.slice(); }
   else {
     const L = DB.tpl[g].length ? DB.tpl[g] : [].concat(DB.tpl.G, DB.tpl.W, DB.tpl.B); if (!L.length) return p;
-    const same = L.filter(x => x.a === p.arch), pool = (same.length >= 4 ? same : L).slice().sort((a, b) => Math.abs(a.est - p.ovr) - Math.abs(b.est - p.ovr)).slice(0, 8);
+    /* 본보기: 같은 아키타입(4명 미만이면 같은 포지션군) 중 OVR이 가깝고 나이도 가까운 실제 선수(2026-12-12: 나이를 안 보면 신인도 베테랑 모양 — 슈팅·IQ 높고 운동능력 낮게 — 이 됐다. 나이 차 1살 = OVR 차 1.5) */
+    const ag = p.age || 25, dist = x => Math.abs(x.est - p.ovr) + 1.5 * Math.max(0, Math.abs((x.age || 27) - ag) - 1);
+    const same = L.filter(x => x.a === p.arch), pool = (same.length >= 4 ? same : L).slice().sort((a, b) => dist(a) - dist(b)).slice(0, 8);
     const d2 = pool[Math.floor(hrand('rtt', p.id) * pool.length)]; p.at = d2.at.slice(); p.tn = d2.tn.slice(); p.p3 = d2.p3 != null ? d2.p3 : .34;
     for (let i = 0; i < 30; i++) p.at[i] = clamp(Math.round(p.at[i] + (hrand('rtn', p.id, i) - .5) * 6), 20, 99);   /* 본보기와 똑같지 않게 ±3 */
+    { const A = rtAgeDev(), ba = rtAgeB(ag), bt = rtAgeB(d2.age || 27);   /* 본보기와 나이대가 다르면 묶음별 모양을 실제 그 나이대 평균 모양으로 옮긴다(운동능력↑·슈팅/IQ↓ 등) */
+      if (A && ba !== bt) for (let i = 0; i < 30; i++) { const c = RT_GRPK[RT_AT[i]]; p.at[i] = clamp(Math.round(p.at[i] + A[ba][c] - A[bt][c]), 20, 99); } }
     p.ir = 0; p.rtv = rtF(p.at, g); rtShift(p, p.ovr - p.rtv, 25, true);   /* 식 값을 이 선수 OVR에 맞춘다(나이와 무관하게 고르게) */
   }
   p.ir = +(p.ovr - rtF(p.at, g)).toFixed(3); p.rtv = p.ovr; return p;
+}
+/* 실제 선수(출전 500분+) 나이대별 능력치 묶음 모양: 묶음 평균 − 7묶음 평균 */
+const rtAgeB = a => a <= 22 ? 0 : a <= 25 ? 1 : a <= 30 ? 2 : 3;
+let RT_AGE = null;
+function rtAgeDev() {
+  if (RT_AGE) return RT_AGE; const L = [].concat(rtDB().tpl.G, rtDB().tpl.W, rtDB().tpl.B); if (L.length < 40) return null; const CS = ['ATH', 'FIN', 'SHO', 'PLY', 'DEF', 'IQ', 'REB'];
+  RT_AGE = [0, 1, 2, 3].map(b => { const M = L.filter(d => rtAgeB(d.age || 27) === b), s = {}, n = {};
+    for (const d of M) RT_AT.forEach((k, i) => { const c = RT_GRPK[k]; s[c] = (s[c] || 0) + d.at[i]; n[c] = (n[c] || 0) + 1; });
+    const m = {}; CS.forEach(c => m[c] = n[c] ? s[c] / n[c] : 60); const o = CS.reduce((a, c) => a + m[c], 0) / CS.length; const v = {}; CS.forEach(c => v[c] = m[c] - o); return v; });
+  return RT_AGE;
 }
 function rtShift(p, d, age, flat) {   /* OVR 변화 d를 능력치에 나눠 싣는다. 성향·3점·TS·사용률도 같이 옮긴다 */
   if (!d) return; const g = rtGrp(p), W = RT_W[g].w, pr = rtProf(age, d > 0), old = p.at.slice();
@@ -76,6 +90,9 @@ function rtSync(p) {   /* OVR이 다른 곳(성장·부상·훈련)에서 바뀌
   const g = rtGrp(p), d = p.ovr - (rtF(p.at, g) + (p.ir || 0)); if (Math.abs(d) > .01) rtShift(p, d, p.age || 27, false);
   p.ir = +(p.ovr - rtF(p.at, g)).toFixed(3); p.rtv = p.ovr; return p;
 }
+/* 클로저 특성(2026-12-12, 아키타입 SS-05에서 특성으로 옮김 — 룰_선수시스템 §97-A): 클러치 79+ · 사용률 26%+(usgVis 27.5%+) · 3점 또는 중거리 78+ · 볼핸들링 70+.
+   실제 선수 기준 리그 십수 명(SGA·루카·커리·브런슨·미첼 등). 능력치가 바뀌면 따라 바뀐다 */
+function isClo(p) { if (!p || !rtSync(p).at) return false; const a = p.at; return a[RT_IX.clutch] >= 79 && (p.usgVis || 0) >= .275 && Math.max(a[RT_IX.three], a[RT_IX.mid]) >= 78 && a[RT_IX.handle] >= 70; }
 const rtA = (p, k) => (rtSync(p).at ? p.at[RT_IX[k]] : 60);
 const rtT = (p, k, def) => { rtSync(p); return p.tn ? p.tn[RT_TX[k]] : def; };
 /* 경기 박스용 선수 비율(실제 기록 단위): 리바운드%·어시스트%·스틸%·블록%·턴오버%·파울/100포제션·3점 시도 비중·자유투 비율·3점%·자유투% */

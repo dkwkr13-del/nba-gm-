@@ -2,11 +2,11 @@
 /* NBA GM 엔진 (sim/*.py 의 JS 포팅). 모든 상태는 직렬화 가능한 G 객체 하나. */
 const P = {
   CAP: 164.961, TAX: 200.428, AP1: 209.015, AP2: 221.686, MAXSAL: 57.736, MINSAL: 1.2, GROW: 1.07, NTMLE: 15.044, TPMLE: 6.064, TPEX: 9.096,   /* 2026-27 NBA 공식(pr.nba.com). TPEX = 확장 TPE 금액(2025-26 $8.527M × 캡 비율, 추정) */
-  AGE_P: [18, 19, 20, 21, 22], AGE_W: [.18, .32, .22, .16, .12], GAP: { 18: 13, 19: 10, 20: 8, 21: 5, 22: 3 }, RK_KNEE: 79, RK_SLOPE: .4, AS_ROOKIE: 4,
+  AGE_P: [18, 19, 20, 21, 22, 23, 24], AGE_W: [.07, .27, .15, .10, .22, .17, .02], BOARD_AGE: 2.5, GAP: { 18: 11, 19: 7.5, 20: 6.5, 21: 5, 22: 4, 23: 3.5, 24: 3 }, RK_KNEE: 79, RK_SLOPE: .4, AS_ROOKIE: 4,
   FV: [[70, 1.2], [72, 2.2], [74, 4.5], [76, 8], [78, 13], [80, 18], [82, 23], [84, 28], [86, 33], [88, 38], [90, 44], [93, 50], [96, 56], [99, 62]],
   ROOKIE: [[1, 16.4], [5, 10.3], [10, 7.4], [15, 5.9], [20, 5.1], [30, 3.5]],
   MPG: [34, 32, 30, 28, 26, 24, 22, 18, 14, 12], GMPG: [34, 32, 30, 28, 26, 24, 22, 18, 14, 12],   /* 시즌 역할 출전도 팀 합 240분(옛 220분은 사용률 정규화 Σ USG×MPG=48과 겹쳐 상위 선수 USG가 약 9% 부풀었다 — 룰_선수시스템 §ROLE-OPP B) */
-  EST_SIG: { 18: 11, 19: 9, 20: 9, 21: 6.5, 22: 3.8 },
+  EST_SIG: { 18: 11, 19: 9, 20: 9, 21: 6.5, 22: 3.8, 23: 3.4, 24: 3.2 },
 };
 const TEAMS = [['ATL', '애틀랜타'], ['BOS', '보스턴'], ['BKN', '브루클린'], ['CHA', '샬럿'], ['CHI', '시카고'], ['CLE', '클리블랜드'], ['DET', '디트로이트'], ['IND', '인디애나'], ['MIA', '마이애미'], ['MIL', '밀워키'], ['NYK', '뉴욕'], ['ORL', '올랜도'], ['PHI', '필라델피아'], ['TOR', '토론토'], ['WAS', '워싱턴'],
   ['DAL', '댈러스'], ['DEN', '덴버'], ['GSW', '골든스테이트'], ['HOU', '휴스턴'], ['LAC', 'LA 클리퍼스'], ['LAL', 'LA 레이커스'], ['MEM', '멤피스'], ['MIN', '미네소타'], ['NOP', '뉴올리언스'], ['OKC', '오클라호마시티'], ['PHX', '피닉스'], ['POR', '포틀랜드'], ['SAC', '새크라멘토'], ['SAS', '샌안토니오'], ['UTA', '유타']];
@@ -30,29 +30,56 @@ function interp(pts, x) { if (x <= pts[0][0]) return pts[0][1]; for (let i = 0; 
 
 // ── 드래프트 신체 프로필 (코드, 이름, 버스트, 스틸, 1/2/3순위 아키타입) ──
 const DPT = [
-  ['SS', 'Franchise Star Forward', .12, .10, ['SS-08', 'SS-07', 'AS-08']], ['SS', 'Power Wing', .15, .08, ['SS-08', 'SS-11', 'AS-04']], ['SS', 'Two-Way Wing Scorer', .10, .12, ['SS-07', 'AS-01', 'SS-05']],
+  ['SS', 'Franchise Star Forward', .12, .10, ['SS-08', 'SS-07', 'AS-08']], ['SS', 'Power Wing', .15, .08, ['SS-08', 'SS-11', 'AS-04']], ['SS', 'Two-Way Wing Scorer', .10, .12, ['SS-07', 'SS-08', 'AS-01']],
   ['SS', 'Length-First Forward', .20, .18, ['SS-04', 'AS-09', 'SS-15']], ['SS', 'Versatile Big', .08, .06, ['SS-04', 'SS-12', 'AS-03']], ['SS', 'Mobile Big', .14, .09, ['SS-06', 'AS-09', 'SS-03']],
-  ['SS', 'Franchise PG', .09, .11, ['SS-02', 'SS-07', 'SS-10']], ['SS', 'Athletic Scoring PG', .11, .10, ['SS-05', 'AS-02', 'AS-04']], ['SS', 'Gravity Shooter', .07, .14, ['SS-09', 'AS-15', 'AS-12']],
-  ['SS', 'Iso Maestro', .13, .08, ['SS-10', 'AS-11', 'SS-05']], ['SS', 'Physical Rim Terrorizer', .16, .07, ['SS-11', 'SS-06', 'AS-13']], ['SS', 'Passing Big', .08, .12, ['SS-12', 'AS-08', 'AS-03']], ['SS', 'Triple-Double Machine', .12, .10, ['SS-13', 'AS-08', 'SS-02']],
-  ['AS', 'Athletic Big', .18, .15, ['AS-09', 'AS-13', 'RP-10']], ['AS', 'Power Big', .15, .12, ['AS-13', 'RP-05', 'RP-09']], ['AS', 'Stretch Big/Rim Prot.', .14, .16, ['AS-03', 'AS-09', 'RP-12']], ['AS', 'Two-Way Wing', .16, .18, ['AS-01', 'AS-10', 'RP-01']],
-  ['AS', 'European Wing', .09, .22, ['AS-08', 'AS-14', 'AS-12']], ['AS', 'European Big', .10, .20, ['SS-12', 'AS-03', 'AS-06']], ['AS', 'Scoring Wing', .17, .12, ['AS-11', 'AS-06', 'SS-14']], ['AS', 'Athletic Wing', .20, .10, ['AS-04', 'RP-08', 'RP-10']],
+  ['SS', 'Franchise PG', .09, .11, ['SS-02', 'SS-07', 'SS-10']], ['SS', 'Athletic Scoring PG', .11, .10, ['SS-10', 'AS-02', 'AS-04']], ['SS', 'Gravity Shooter', .07, .14, ['SS-09', 'AS-12', 'AS-11']],
+  ['SS', 'Iso Maestro', .13, .08, ['SS-10', 'SS-14', 'AS-11']], ['SS', 'Physical Rim Terrorizer', .16, .07, ['SS-11', 'SS-06', 'AS-13']], ['SS', 'Passing Big', .08, .12, ['SS-12', 'AS-18', 'AS-08']], ['SS', 'Triple-Double Machine', .12, .10, ['SS-13', 'AS-08', 'SS-02']],
+  ['AS', 'Athletic Big', .18, .15, ['AS-09', 'AS-13', 'RP-10']], ['AS', 'Power Big', .15, .12, ['AS-17', 'AS-13', 'RP-05']], ['AS', 'Stretch Big/Rim Prot.', .14, .16, ['AS-19', 'AS-03', 'AS-09']], ['AS', 'Two-Way Wing', .16, .18, ['AS-16', 'AS-01', 'AS-10']],
+  ['AS', 'European Wing', .09, .22, ['AS-08', 'AS-14', 'AS-12']], ['AS', 'European Big', .10, .20, ['AS-18', 'AS-03', 'AS-17']], ['AS', 'Scoring Wing', .17, .12, ['AS-11', 'AS-06', 'SS-14']], ['AS', 'Athletic Wing', .20, .10, ['AS-04', 'RP-08', 'RP-10']],
   ['AS', 'Athletic Forward', .18, .13, ['AS-10', 'AS-04', 'RP-15']], ['AS', 'Physical Wing', .16, .12, ['AS-05', 'AS-10', 'RP-04']], ['AS', 'Scoring Guard', .15, .14, ['AS-02', 'AS-11', 'RP-07']], ['AS', 'Combo Guard', .13, .15, ['AS-14', 'AS-02', 'RP-02']],
-  ['AS', 'Playmaking Guard', .11, .17, ['AS-14', 'AS-07', 'RP-02']], ['AS', 'Pass-First PG', .12, .18, ['AS-07', 'AS-14', 'RP-02']], ['AS', 'Catch-and-Shoot Sniper', .10, .16, ['AS-15', 'AS-12', 'RP-06']],
+  ['AS', 'Playmaking Guard', .11, .17, ['AS-14', 'AS-07', 'RP-02']], ['AS', 'Pass-First PG', .12, .18, ['AS-07', 'AS-14', 'RP-02']], ['AS', 'Catch-and-Shoot Sniper', .10, .16, ['AS-12', 'RP-06', 'AS-01']],
   ['RP', 'Traditional Center', .22, .08, ['AS-09', 'RP-03', 'RP-09']], ['RP', 'Athletic Big', .25, .12, ['RP-10', 'RP-05', 'RP-15']], ['RP', 'Versatile Wing', .20, .14, ['AS-10', 'RP-13', 'RP-01']], ['RP', '3-and-D Wing', .14, .20, ['RP-01', 'AS-01', 'RP-06']],
   ['RP', 'Athletic Wing', .24, .10, ['RP-15', 'RP-08', 'RP-11']], ['RP', 'Two-Way Wing', .18, .16, ['RP-01', 'RP-04', 'AS-10']], ['RP', 'European Guard', .12, .22, ['AS-14', 'RP-02', 'RP-14']], ['RP', 'Scoring Guard', .20, .12, ['RP-07', 'AS-11', 'RP-16']],
-  ['RP', 'Dynamic PG', .22, .14, ['RP-02', 'AS-04', 'RP-08']], ['RP', 'Pass-First PG', .16, .15, ['RP-02', 'AS-14', 'RP-14']], ['RP', 'Spot-Up Shooter', .18, .13, ['RP-06', 'AS-15', 'AS-12']], ['RP', 'Spark Plug PG', .25, .12, ['RP-07', 'RP-11', 'RP-02']],
+  ['RP', 'Dynamic PG', .22, .14, ['RP-17', 'RP-02', 'AS-04']], ['RP', 'Pass-First PG', .16, .15, ['RP-02', 'AS-14', 'RP-14']], ['RP', 'Spot-Up Shooter', .18, .13, ['RP-06', 'AS-12', 'RP-01']], ['RP', 'Spark Plug PG', .25, .12, ['RP-07', 'RP-18', 'RP-11']],
   ['RP', 'Combo Guard', .22, .11, ['RP-02', 'RP-07', 'RP-01']], ['RP', 'Micro Ball Playmaker', .30, .10, ['RP-02', 'RP-11', 'RP-07']], ['RP', 'Stretch Big', .20, .15, ['RP-12', 'AS-03', 'RP-05']], ['RP', 'Ball Hog', .35, .03, ['RP-16', 'RP-07', 'AS-11']]];
+/* 미완의 운동능력(RP-15)은 22세 이하 유형 — 23세가 되면 트랜지션 러너(RP-08, 운동능력형 롤플레이어)로 바뀐다(2026-12-12) */
+function archAge(p) { if (p.age > 22) { if (p.arch === 'RP-15') p.arch = 'RP-08'; if (p.arch2 === 'RP-15') p.arch2 = p.arch === 'RP-08' ? null : 'RP-08'; } }
+/* 옛 세이브: 없어진 아키타입 코드를 옮긴다(AS-15 캐치&슛 스나이퍼 → AS-12 플로어 스페이서 통합, SS-05 클로저 → SS-10 아이소 마에스트로 + 클로저는 특성) */
+const ARCH_OLD = { 'AS-15': 'AS-12', 'SS-05': 'SS-10' };
+function archFix(g) { const seen = new Set(); let n = 0; (function w(x, d) { if (!x || typeof x !== 'object' || seen.has(x) || d > 6) return; seen.add(x);
+  if (Array.isArray(x)) { for (const y of x) w(y, d + 1); return; }
+  if (typeof x.arch === 'string' && x.id != null) { if (ARCH_OLD[x.arch]) { x.arch = ARCH_OLD[x.arch]; n++; } if (ARCH_OLD[x.arch2]) x.arch2 = ARCH_OLD[x.arch2] === x.arch ? null : ARCH_OLD[x.arch2]; }
+  for (const k in x) if (x[k] && typeof x[k] === 'object') w(x[k], d + 1); })(g, 0); return n; }
 const MEAN_BUST = DPT.reduce((a, d) => a + d[2], 0) / DPT.length, MEAN_STEAL = DPT.reduce((a, d) => a + d[3], 0) / DPT.length;
 const DPTIER = { SS: DPT.filter(d => d[0] === 'SS'), AS: DPT.filter(d => d[0] === 'AS'), RP: DPT.filter(d => d[0] === 'RP') };
-const ARCH_KO = { 'SS-01': '초월적 득점가', 'SS-02': '포인트 갓', 'SS-03': '수비 앵커 플레이메이커', 'SS-04': '볼륨+효율의 신', 'SS-05': '클로저', 'SS-06': '막을 수 없는 파워', 'SS-07': '3레벨 스코어러', 'SS-08': '투웨이 슈퍼스타', 'SS-09': '그래비티 크리에이터', 'SS-10': '아이소 마에스트로', 'SS-11': '림 타이런트', 'SS-12': '플레이메이킹 빅', 'SS-13': '트리플더블 머신', 'SS-14': '원웨이 스코어러', 'SS-15': '원웨이 수비수',
-  'AS-01': '엘리트 3&D 윙', 'AS-02': '스코어링 PG', 'AS-03': '스트레치 빅', 'AS-04': '슬래셔', 'AS-05': '수비 스토퍼', 'AS-06': '미드레인지 마에스트로', 'AS-07': '픽앤롤 스페셜리스트', 'AS-08': '포인트 포워드', 'AS-09': '림 프로텍터', 'AS-10': '멀티 수비수', 'AS-11': '샷 크리에이터', 'AS-12': '플로어 스페이서', 'AS-13': '하이모터 빅', 'AS-14': '세컨더리 플레이메이커', 'AS-15': '캐치&슛 스나이퍼',
-  'RP-01': '3&D 스페셜리스트', 'RP-02': '백업 볼핸들러', 'RP-03': '공격 리바운더', 'RP-04': '수비 스페셜리스트', 'RP-05': '에너지 빅', 'RP-06': '코너 3 스페셜리스트', 'RP-07': '벤치 스코어러', 'RP-08': '트랜지션 러너', 'RP-09': '스크린 세터', 'RP-10': '롭 위협', 'RP-11': '퍼리미터 페스트', 'RP-12': '스트레치 5', 'RP-13': '허슬 커넥터', 'RP-14': '베테랑 글루 가이', 'RP-15': '미완의 운동능력', 'RP-16': '볼호그' };
-const SCORER = new Set(['SS-01', 'SS-05', 'SS-07', 'SS-10', 'SS-14', 'AS-02', 'AS-06', 'AS-11', 'RP-07', 'RP-16', 'SS-09', 'SS-11']);
-const LOWUSG = new Set(['SS-15', 'AS-05', 'AS-09', 'AS-13', 'RP-01', 'RP-03', 'RP-04', 'RP-05', 'RP-06', 'RP-09', 'RP-10', 'RP-11', 'RP-12', 'RP-13', 'RP-14', 'AS-15', 'AS-12', 'AS-01']);
-const BIGS = new Set(['AS-03', 'AS-09', 'AS-13', 'SS-04', 'SS-06', 'SS-11', 'SS-12', 'AS-06', 'RP-03', 'RP-05', 'RP-09', 'RP-10', 'RP-12']);
-const GUARDS = new Set(['SS-02', 'SS-07', 'SS-10', 'SS-13', 'AS-02', 'AS-07', 'AS-14', 'RP-02', 'RP-07', 'RP-14', 'RP-16', 'SS-05']);
-const CENTERS = new Set(['SS-06', 'SS-11', 'SS-12', 'AS-09', 'AS-13', 'RP-03', 'RP-05', 'RP-09', 'RP-10', 'RP-12']);
-const SGS = new Set(['AS-06', 'AS-11', 'AS-12', 'AS-15', 'SS-09', 'RP-06', 'RP-08', 'RP-11', 'RP-15']);
+const ARCH_KO = { 'SS-01': '초월적 득점가', 'SS-02': '포인트 갓', 'SS-03': '수비 앵커 플레이메이커', 'SS-04': '볼륨+효율의 신', 'SS-06': '막을 수 없는 파워', 'SS-07': '3레벨 스코어러', 'SS-08': '투웨이 슈퍼스타', 'SS-09': '그래비티 크리에이터', 'SS-10': '아이소 마에스트로', 'SS-11': '림 타이런트', 'SS-12': '플레이메이킹 빅', 'SS-13': '트리플더블 머신', 'SS-14': '원웨이 스코어러', 'SS-15': '원웨이 수비수',
+  'AS-01': '엘리트 3&D 윙', 'AS-02': '스코어링 PG', 'AS-03': '스트레치 빅', 'AS-04': '슬래셔', 'AS-05': '수비 스토퍼', 'AS-06': '미드레인지 마에스트로', 'AS-07': '픽앤롤 스페셜리스트', 'AS-08': '포인트 포워드', 'AS-09': '림 프로텍터', 'AS-10': '멀티 수비수', 'AS-11': '샷 크리에이터', 'AS-12': '플로어 스페이서', 'AS-13': '하이모터 빅', 'AS-14': '세컨더리 플레이메이커', 'AS-16': '투웨이 가드/윙', 'AS-17': '포스트 마에스트로', 'AS-18': '하이포스트 플레이메이커', 'AS-19': '투웨이 빅',
+  'RP-01': '3&D 스페셜리스트', 'RP-02': '백업 볼핸들러', 'RP-03': '공격 리바운더', 'RP-04': '수비 스페셜리스트', 'RP-05': '에너지 빅', 'RP-06': '코너 3 스페셜리스트', 'RP-07': '벤치 스코어러', 'RP-08': '트랜지션 러너', 'RP-09': '스크린 세터', 'RP-10': '롭 위협', 'RP-11': '퍼리미터 페스트', 'RP-12': '스트레치 5', 'RP-13': '허슬 커넥터', 'RP-14': '베테랑 글루 가이', 'RP-15': '미완의 운동능력', 'RP-16': '볼호그', 'RP-17': '페이스 푸셔', 'RP-18': '크래프티 스코어러' };
+const SCORER = new Set(['SS-01', 'AS-17', 'RP-18', 'SS-07', 'SS-10', 'SS-14', 'AS-02', 'AS-06', 'AS-11', 'RP-07', 'RP-16', 'SS-09', 'SS-11']);
+const LOWUSG = new Set(['SS-15', 'AS-05', 'AS-09', 'AS-13', 'RP-01', 'RP-03', 'RP-04', 'RP-05', 'RP-06', 'RP-09', 'RP-10', 'RP-11', 'RP-12', 'RP-13', 'RP-14', 'AS-12', 'AS-01']);
+const BIGS = new Set(['AS-03', 'AS-09', 'AS-13', 'AS-18', 'AS-17', 'AS-19', 'SS-04', 'SS-06', 'SS-11', 'SS-12', 'RP-03', 'RP-05', 'RP-09', 'RP-10', 'RP-12']);   // AS-06 미드레인지 마에스트로는 윙(SF) — 2026-12-12 빅맨 묶음에서 뺌
+const GUARDS = new Set(['SS-02', 'SS-07', 'SS-10', 'SS-13', 'AS-02', 'AS-07', 'AS-14', 'RP-02', 'RP-07', 'RP-14', 'RP-16', 'RP-17', 'RP-18']);
+const CENTERS = new Set(['SS-06', 'SS-11', 'SS-12', 'AS-09', 'AS-13', 'AS-18', 'AS-17', 'RP-03', 'RP-05', 'RP-09', 'RP-10', 'RP-12']);
+const SGS = new Set(['AS-11', 'AS-12', 'AS-16', 'SS-09', 'RP-06', 'RP-08', 'RP-11', 'RP-15']);
+/* 아키타입별 주 포지션(룰_드래프트 아키타입 전체 목록 표) — 생성 선수 포지션은 이 중에서 실제 선수 분포(같은 아키타입 실제 선수의 포지션 수 + 1)로 고른다(2026-12-12) */
+const ARCH_POS = { 'SS-01': 'SG/SF', 'SS-02': 'PG', 'SS-03': 'PF/SF/PG', 'SS-04': 'SF/PF/C', 'SS-06': 'C/PF', 'SS-07': 'SF/SG', 'SS-08': 'SF/PF', 'SS-09': 'PG/SG',
+  'SS-10': 'SG/PG', 'SS-11': 'PF/C', 'SS-12': 'C/PF', 'SS-13': 'PG/SF/PF/C', 'SS-14': 'SG/SF/PG', 'SS-15': 'SF/PF/SG',
+  'AS-01': 'SG/SF', 'AS-02': 'PG', 'AS-03': 'PF/C', 'AS-04': 'SG/SF', 'AS-05': 'SG/SF', 'AS-06': 'SF/PF', 'AS-07': 'PG', 'AS-08': 'SF/PF', 'AS-09': 'C/PF',
+  'AS-10': 'SF/PF', 'AS-11': 'SG/PG', 'AS-12': 'SG/SF', 'AS-13': 'PF/C', 'AS-14': 'PG/SG', 'AS-16': 'PG/SG/SF', 'AS-17': 'C/PF', 'AS-18': 'C/PF', 'AS-19': 'PF/C',
+  'RP-01': 'SG/SF', 'RP-02': 'PG', 'RP-03': 'PF/C', 'RP-04': 'SG/SF', 'RP-05': 'PF/C', 'RP-06': 'SG/SF', 'RP-07': 'SG/PG', 'RP-08': 'SG/SF', 'RP-09': 'PF/C',
+  'RP-10': 'PF/C', 'RP-11': 'PG/SG', 'RP-12': 'C', 'RP-13': 'SF/PF', 'RP-14': 'PG/SG/SF', 'RP-15': 'SG/SF/PF', 'RP-16': 'SG/PG/SF', 'RP-17': 'PG/SG', 'RP-18': 'PG/SG' };
+let ARCH_RP = null;   // 실제 로스터의 아키타입별 포지션 수·아키타입 수
+function archReal() {
+  if (ARCH_RP) return ARCH_RP; const pos = {}, n = {}; let tot = 0;
+  if (typeof REALDATA !== 'undefined') for (const t of Object.values(REALDATA.teams)) for (const d of t.players) { const q = { G: 'SG', 'G-F': 'SG', 'F-G': 'SF', F: 'SF', 'F-C': 'PF', 'C-F': 'C' }[d.pos] || d.pos;
+    (pos[d.a] = pos[d.a] || {})[q] = (pos[d.a][q] || 0) + 1; n[d.a] = (n[d.a] || 0) + 1; tot++; }
+  return (ARCH_RP = { pos, n, tot });
+}
+function genPos(p) {   /* 해시 난수라 주 난수 호출 수 불변 */
+  const L = (ARCH_POS[p.arch] || posOf(p.arch)).split('/'), R = archReal().pos[p.arch] || {}, w = L.map(q => (R[q] || 0) + 1), T = w.reduce((a, b) => a + b, 0);
+  let u = hrand('gpos', p.id) * T; for (let i = 0; i < L.length; i++) { u -= w[i]; if (u <= 0) return L[i]; } return L[L.length - 1];
+}
+const posP = p => (p.real && p.real.pos) || p.gpos || posOf(p.arch);
 function posOf(a) { return CENTERS.has(a) ? 'C' : BIGS.has(a) ? 'PF' : GUARDS.has(a) ? 'PG' : SGS.has(a) ? 'SG' : 'SF'; }
 const usgBonus = a => SCORER.has(a) ? .04 : LOWUSG.has(a) ? -.03 : 0;
 
@@ -117,6 +144,20 @@ function talentAdj() {   // 장기 밸런스: 리그 상위 재능 수가 문서
   for (const t in G.teams) for (const p of G.teams[t]) { if (p.ovr >= 84) n84++; if (p.ovr >= 91) n91++; else if (p.age <= 24 && p.peak >= 86) pipe++; }   /* 성장 중인 고잠재 유망주도 곧 올라올 재능으로 센다(입단 OVR 압축 뒤 84+ 도달이 늦어져 가중 .5→.8, 목표 33→35: 시드 11·22·33 20시즌 비교로 문서 목표 25~40 이탈 시즌 13→10/48)(보정 지연에 따른 과보정 방지). 2026-12-11 성장 곡선 문서 대조(정점 유지 26~29·개발기 앞당김)로 스타가 늘어 목표 35→32: 시드 11·22·33 20시즌 84+ 평균 38.4→35.0(이전 빌드 33.3) */
   return clamp((32 - n84 - pipe * .8) * .08 + (5.5 - n91 - pipe * .15) * .2, -2.5, 2.5);
 }
+/* 생성 포지션 비율(2026-12-12): 신체 프로필을 고르게 뽑으면 가드형 프로필이 많아 PG 36%·PF 4%가 나왔다(실제 2022~26 지명 선수 PG 15·SG 28·SF 23·PF 17·C 17%).
+   등급별로 프로필 가중치를 반복 비례 맞춤으로 정해 기대 포지션 비율을 실제에 맞춘다(가중치 0.25~4배 안, 주 난수 호출 수 불변) */
+const GEN_POS_T = { PG: .15, SG: .28, SF: .23, PF: .17, C: .17 };
+let DPT_W = null;
+function dptW(tier) {
+  if (!DPT_W) { DPT_W = {}; const R = archReal().pos, PS = Object.keys(GEN_POS_T);
+    const av = c => { const L = (ARCH_POS[c] || posOf(c)).split('/'), w = L.map(q => ((R[c] || {})[q] || 0) + 1), T = w.reduce((a, b) => a + b, 0), o = {}; L.forEach((q, i) => o[q] = w[i] / T); return o; };
+    for (const T of ['SS', 'AS', 'RP']) { const L = DPTIER[T], V = L.map(d => { const o = {}; d[4].forEach((c, i) => { const a = av(c); for (const q in a) o[q] = (o[q] || 0) + [.55, .30, .15][i] * a[q]; }); return o; });
+      let w = L.map(() => 1);
+      for (let it = 0; it < 60; it++) { const W = w.reduce((a, b) => a + b, 0), mix = {}; PS.forEach(q => mix[q] = V.reduce((a, v, k) => a + w[k] * (v[q] || 0), 0) / W);
+        w = w.map((x, k) => clamp(x * PS.reduce((a, q) => a + (V[k][q] || 0) * GEN_POS_T[q] / Math.max(1e-6, mix[q]), 0), .25, 4)); }
+      DPT_W[T] = w; } }
+  return DPT_W[tier];
+}
 function makeClass(year) {
   const shock = gauss(0, 1.4) + talentAdj(), pool = [];
   for (let i = 0; i < 140; i++) {
@@ -124,8 +165,9 @@ function makeClass(year) {
     let ceil = 61.5 + 29.5 * beta(1.8, 4.1) + (21 - age) * .9 + shock;
     if (rnd() < .21) ceil += (rnd() < .5 ? -1 : 1) * uni(6, 16);
     const tier = ceil >= 86 ? 'SS' : ceil >= 77 ? 'AS' : 'RP';
-    const dp = pick(DPTIER[tier]); const [, dname, bust, steal, cands] = dp;
-    const arch = wpick(cands, [.55, .30, .15]); const rest = cands.filter(c => c !== arch);
+    const dp = wpick(DPTIER[tier], dptW(tier)); const [, dname, bust, steal, cands] = dp;
+    const YO = c => age > 22 && c === 'RP-15';   /* 미완의 운동능력은 22세 이하만(2026-12-12) */
+    let arch = wpick(cands, [.55, .30, .15]); if (YO(arch)) arch = cands.find(c => !YO(c)); const rest = cands.filter(c => c !== arch && !YO(c));
     const arch2 = rnd() < .4 ? pick(rest) : null;
     const injP = .14 * bust / MEAN_BUST, bloomP = .10 * steal / MEAN_STEAL;
     let loss = Math.max(0, gauss(3.7, 1.9)); const r = rnd();
@@ -135,11 +177,12 @@ function makeClass(year) {
     const now = raw > P.RK_KNEE ? P.RK_KNEE + (raw - P.RK_KNEE) * P.RK_SLOPE : raw;
     const sig = P.EST_SIG[age] + (overseas ? 2 : 0);
     const ec = ceil + gauss(0, sig) + gauss(0, 5), en = now + gauss(0, sig * .6);
-    const board = .5 * ec + .35 * en + .15 * (en + (age - 20) * 2.5);
+    const board = .5 * ec + .35 * en + .15 * (en + (age - 20) * 2.5) - (age - 20) * (P.BOARD_AGE || 0);
     const lat = rnd() < .22 ? uni(.04, .09) : 0;
     pool.push({ id: nextId(), name: mkName(), age, ovr: now, peak, tc: ceil, sig, dp: dname, arch, arch2, est: en, estCeil: ec, board, usgVis: usgCeil(peak, arch) - lat * .3, latent: lat,
       ts: .555 + (peak - 78) * .002 + gauss(0, .02), medH, draftYear: year, team: null, sal: 0, years: 0, rookie: false, hist: [], flag: [], avail: 1, overseas, maxOvr: now, pick: null,
       usg: 0, mpg: 0, ppg: 0, lastPpg: null, lastUsg: null, lastMpg: null, roleBoost: 0, ss: null, mood: 70, m: 1 });
+    const q = pool[pool.length - 1]; q.gpos = genPos(q);
   }
   pool.sort((a, b) => b.board - a.board);
   return pool;
@@ -154,7 +197,7 @@ function makeFiller(t, ovr) {
   const o = ovr || uni(67, 72), arch = 'RP-13';
   const p = { id: nextId(), name: mkName(), age: Math.floor(uni(23, 30)), ovr: o, peak: o, tc: o, sig: 1, dp: '-', arch, arch2: null, est: o, estCeil: o, board: 0, usgVis: 0, latent: 0, ts: .54, pick: null, draftYear: -1, team: t,
     sal: P.MINSAL * price(G.year), years: 1, rookie: false, hist: [], flag: [], avail: 1, overseas: false, maxOvr: o, usg: 0, mpg: 0, ppg: 0, lastPpg: null, lastUsg: null, lastMpg: null, roleBoost: 0, ss: null, mood: 70, m: 1 };
-  p.usgVis = usgCeil(o, arch); return p;
+  p.usgVis = usgCeil(o, arch); p.gpos = genPos(p); return p;
 }
 
 // ── 성장·계약가치 ──
@@ -185,7 +228,7 @@ function midU24() {
    - 잠재력 돌파: 27세 이하, OVR ≥ 잠재의 95%, 성실 S(work ≥ .85)·인내(pat ≥ .6): 10%. 효과: 잠재 +2~4
    - 멘토링: 같은 포지션 군(가드·윙·빅) 30세+ 리더십(lead > .6) 베테랑이 있는 23세 이하 → 잠재 쪽으로 +0.4/년(남은 폭 이내) */
 const GEV_KO = { bo: '브레이크아웃', y3: '3년차 도약', cb: '잠재력 돌파', mt: '멘토링' };
-const gevGrp = p => { const q = ((p.real && p.real.pos) || posOf(p.arch)).slice(0, 2); return q === 'PG' || q === 'SG' ? 'G' : q === 'SF' ? 'W' : 'B'; };
+const gevGrp = p => { const q = posP(p).slice(0, 2); return q === 'PG' || q === 'SG' ? 'G' : q === 'SF' ? 'W' : 'B'; };
 function mentorMap(R) {   /* offseasonRest: 팀별 멘토 짝(23세 이하 ← 같은 포지션 군 베테랑 중 리더십 최고) */
   const lead = p => typeof chTraits === 'function' ? chTraits(p).lead : 0, V = R.filter(p => p.age >= 30 && lead(p) > .6);
   for (const y of R) { if (y.age > 23 || y.draftYear === G.year) continue; const m = V.filter(v => gevGrp(v) === gevGrp(y)).sort((a, b) => lead(b) - lead(a))[0]; if (m) y._men = { id: m.id, n: m.name }; }
@@ -221,7 +264,7 @@ function grow(p, rb = 0, mrb = 0) {
   if (p.midG && p.midG.y === G.year) { step -= p.midG.v * (a <= 26 ? 1 - fr : 1); delete p.midG; }   /* 올스타 휴식기에 앞당긴 성장분(midU24): 기본 성장이 '남은 폭 × 비율'이라 이미 v×비율만큼 줄었으니 나머지만 뺀다 → 연말 OVR 기대값 불변 */
   step = Math.min(8, step);   /* §55 연간 순증가 상한 +8 */
   if (p.injRec && --p.injRec.n <= 0) { step += p.injRec.v; delete p.injRec; }   /* 큰 부상 회복분(상한 밖) */
-  const o0 = p.ovr; p.ovr = Math.min(99, p.ovr + step); p.age++; p.maxOvr = Math.max(p.maxOvr, p.ovr);
+  const o0 = p.ovr; p.ovr = Math.min(99, p.ovr + step); p.age++; p.maxOvr = Math.max(p.maxOvr, p.ovr); archAge(p);
   if (ev || p._men) { const L = p.gev = p.gev || []; if (ev) L.push({ y: G.year, k: ev.k, d: +(p.ovr - o0).toFixed(1) }); if (p._men) L.push({ y: G.year, k: 'mt', by: p._men.n }); if (L.length > 8) L.splice(0, L.length - 8);
     if (ev && p.team != null && p.team === G.user) say(`[성장] ${p.name} — ${GEV_KO[ev.k]} (${ev.k === 'cb' ? '코칭스태프: 기대 이상의 천장이 보인다' : '코칭스태프: 한 해 사이 눈에 띄게 달라졌다'})`, 'news');   /* 숨은 OVR 변화량은 쓰지 않는다 */
     else if (ev && ev.k !== 'cb' && p.ovr >= 76) say(`${p.name}(${p.team != null && p.team >= 0 ? ABBR[p.team] : 'FA'}) ${GEV_KO[ev.k]} — 리그가 주목하는 성장`, 'news'); }
@@ -526,7 +569,7 @@ function boxFor(S, t, pts, ot = 0, pre) {   /* pre: 포제션 엔진이 만든 �
     const big = BIGS.has(p.arch), gd = GUARDS.has(p.arch), r = RB[i];
     wr.push(r ? m * Math.pow(r.orb + r.drb, BX_K.r) : m * (big ? 3 : gd ? .7 : 1.2)); });   /* 리바운드: 공격·수비 리바운드 기회가 팀당 경기 약 43.5회로 비슷해(TmORB+OppDRB ≈ TmDRB+OppORB, B-Ref 리그 평균) 기대 리바운드 ∝ 출전 × (ORB% + DRB%) */
   const tb = typeof tacBox === 'function' ? tacBox(S, t) : null;   // 전술별 분배(아이솔레이션 집중·모션 분산·포스트 빅맨·스페이스 슈터)
-  if (tb) { const top = w.indexOf(Math.max(...w)); w.forEach((x, i) => { let y = tb.flat !== 1 ? Math.pow(x, tb.flat) : x; if (i === top) y *= tb.iso; if (BIGS.has(act[i].arch)) y *= tb.big; if (TS.sh.has(act[i].arch)) y *= tb.sh; if (tb.lockId === act[i].id) y *= .85; if (tb.g7 && i === top) y *= 1.25; if (tb.g7all && TS.clo.has(act[i].arch) && act[i].ovr >= 80) y *= 1.15; w[i] = y; }); }   // 플레이오프: 에이스 잠금 −15%·7차전 몰아주기·7차전 클로저
+  if (tb) { const top = w.indexOf(Math.max(...w)); w.forEach((x, i) => { let y = tb.flat !== 1 ? Math.pow(x, tb.flat) : x; if (i === top) y *= tb.iso; if (BIGS.has(act[i].arch)) y *= tb.big; if (TS.sh.has(act[i].arch)) y *= tb.sh; if (tb.lockId === act[i].id) y *= .85; if (tb.g7 && i === top) y *= 1.25; if (tb.g7all && isClo(act[i]) && act[i].ovr >= 80) y *= 1.15; w[i] = y; }); }   // 플레이오프: 에이스 잠금 −15%·7차전 몰아주기·7차전 클로저
   const Pp = alloc(pts, w, .18), Rb = alloc(Math.round(gauss(po ? 42.5 : 44, 4)), wr, .3);
   const X = typeof gcLines === 'function' ? gcLines(S, t, act, mins, Pp) : null;   // 슈팅·스틸·블록·턴오버(경기센터, 해시 — 주 난수 미사용이라 순서를 앞당겨도 경기 난수열 불변)
   /* 어시스트: AST% = 어시스트 ÷ (코트에 있는 동안 팀 야투 성공 − 자기 야투 성공). 기대 어시스트 ∝ AST% × (출전/48 × 팀 야투 성공 − 자기 야투 성공) */
@@ -612,7 +655,7 @@ function pxSlots(mins, est, fi) {   /* 1분 단위 코트 위 5명(48칸): 선�
 function pxGame(S, h, a, ctx) {   /* 한 경기 전체: 결과 {ph, pa, ot, q, L:[홈 박스, 원정 박스], lead2} */
   const R = pxRng(ctx.seed), po = !!S.poOn, TM = [h, a].map((t, k) => { const m = pxMins(S, t, R, ctx.fo ? ctx.fo[t] : null), X = m.act.map(p => pxP(S, p)), tb = typeof tacBox === 'function' ? tacBox(S, t) : null;
     const u0 = X.map(x => x.u), top = u0.indexOf(Math.max(...u0));
-    X.forEach((x, i) => { let u = x.u; if (tb) { if (tb.flat !== 1) u = Math.pow(u / .2, tb.flat) * .2; if (i === top) u *= tb.iso; if (BIGS.has(x.p.arch)) u *= tb.big; if (TS.sh.has(x.p.arch)) u *= tb.sh; if (tb.lockId === x.p.id) u *= .85; if (tb.g7 && i === top) u *= 1.25; if (tb.g7all && TS.clo.has(x.p.arch) && x.p.ovr >= 80) u *= 1.15; } x.uw = u; x.orw = Math.pow(x.orb, PX.eR); x.drw = Math.pow(x.drb, PX.eR); x.asw = Math.pow(x.ast, PX.eA); });
+    X.forEach((x, i) => { let u = x.u; if (tb) { if (tb.flat !== 1) u = Math.pow(u / .2, tb.flat) * .2; if (i === top) u *= tb.iso; if (BIGS.has(x.p.arch)) u *= tb.big; if (TS.sh.has(x.p.arch)) u *= tb.sh; if (tb.lockId === x.p.id) u *= .85; if (tb.g7 && i === top) u *= 1.25; if (tb.g7all && isClo(x.p) && x.p.ovr >= 80) u *= 1.15; } x.uw = u; x.orw = Math.pow(x.orb, PX.eR); x.drw = Math.pow(x.drb, PX.eR); x.asw = Math.pow(x.ast, PX.eA); });
     const SL = pxSlots(m.mins, m.act.map(p => p.est), m.fi), tu = X.map(x => x.uw), c = 48 / tu.reduce((a, u, i) => a + u * m.mins[i], 0), tgt = tu.map(u => u * c);
     /* 사용률 목표 보정: 실제 사용률은 '그 선수가 뛴 라인업 안에서의 몫'이다. 게임의 1분 배치에서 각자 몫이 목표(역할 사용률, 팀 합 1로 정규화)와 같아지도록 가중치를 맞춘다(3회 반복) */
     for (let it = 0; it < 3; it++) { const sh = X.map(() => 0); for (const I of SL) { const tot = I.reduce((a, i) => a + X[i].uw, 0); for (const i of I) sh[i] += X[i].uw / tot; } X.forEach((x, i) => { if (sh[i] > 0) x.uw *= Math.pow(tgt[i] / (sh[i] / m.mins[i]), .9); }); }

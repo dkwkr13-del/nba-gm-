@@ -5,7 +5,7 @@
 // 계산 캐시 (같은 진행 단계 안에서 팀 기조·순번 전망 재계산 방지)
 let MK_CACHE = { k: null, mode: {}, slot: {} };
 function mkKey() { return `${G.year}|${G.phase}|${G.clock || 0}|${G.S ? G.S.day : ''}|${G.tradeLog ? G.tradeLog.length : 0}`; }
-function mkCache() { const k = mkKey(); if (MK_CACHE.k !== k) MK_CACHE = { k, mode: {}, slot: {} }; return MK_CACHE; }
+function mkCache() { const k = mkKey(); if (MK_CACHE.k !== k || MK_CACHE.g !== G) MK_CACHE = { k, g: G, mode: {}, slot: {} }; return MK_CACHE; }   /* g: 같은 날짜의 세이브를 다시 불러오면 키가 같아도 다른 게임 상태다(2026-12-12: 옛 상태 캐시가 남아 AI 방침·경기 결과가 달라졌다) */
 
 // 한 팀 관점의 거래 평가 (숨은 값): in = 받는 것, out = 내주는 것
 function aiTradeEval(t, inP, outP, inK, outK, o = {}) {

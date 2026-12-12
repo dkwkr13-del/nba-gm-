@@ -60,35 +60,49 @@ def feats(a, t):
     return {'sht': (2 * a['three'] + a['mid']) / 3, 'thr': a['three'], 'mid': a['mid'], 'fin': (a['layup'] + a['dunk'] + a['close']) / 3, 'ply': (a['pass'] + a['handle']) / 2,
             'pas': a['pass'], 'hnd': a['handle'], 'pd': (a['perim'] + a['lat'] + a['stl']) / 3, 'rd': (a['intd'] + a['blk']) / 2, 'reb': (a['oreb'] + a['dreb']) / 2,
             'orb': a['oreb'], 'ath': (a['spd'] + a['vert'] + a['acc']) / 3, 'str': a['str'], 'clu': a['clutch'], 'hus': a['hus'], 'iq': (a['biq'] + a['siq']) / 2,
-            'usg': t['usg'], 'ast': t['ast'], 'rim': t['rim'] * 100, 'th3': t['three'] * 100}
+            'usg': t['usg'], 'ast': t['ast'], 'rim': t['rim'] * 100, 'th3': t['three'] * 100,
+            'v3': t['usg'] * t['three'], 'pst': (a['postc'] + a['hook']) / 2, 'sho': t['short'] * 100}   # sho = 3~10피트 슛 비중(포스트·훅·플로터)   # v3 = 포제션당 3점 시도 비중(사용률 × 3점 시도 비율) — 수비를 끌어내는 3점 볼륨
 W = {
  'SS-01': {'usg': 2, 'sht': 1, 'fin': 1}, 'SS-02': {'ast': 2, 'ply': 1.5}, 'SS-03': {'rd': 1.5, 'pas': 1, 'ast': 1}, 'SS-04': {'usg': 1.5, 'fin': 1.5, 'rim': .5},
- 'SS-05': {'clu': 2, 'sht': 1, 'usg': .5}, 'SS-06': {'fin': 1.5, 'str': 1.5, 'usg': 1}, 'SS-07': {'sht': 1, 'mid': 1, 'fin': 1, 'usg': .5}, 'SS-08': {'pd': 1.5, 'sht': 1, 'fin': 1},
- 'SS-09': {'thr': 2, 'th3': 1, 'usg': .5}, 'SS-10': {'hnd': 1.5, 'mid': 1, 'usg': 1}, 'SS-11': {'rd': 1.5, 'fin': 1, 'reb': 1}, 'SS-12': {'pas': 1.5, 'reb': .5, 'ast': 1},
+ 'SS-06': {'fin': 1.5, 'str': 1.5, 'usg': 1}, 'SS-07': {'sht': 1, 'mid': 1, 'fin': 1, 'usg': .5}, 'SS-08': {'pd': 1.5, 'sht': 1, 'fin': 1},
+ 'SS-09': {'thr': 1.5, 'v3': 2, 'usg': .5}, 'SS-10': {'hnd': 1.5, 'mid': 1, 'usg': 1}, 'SS-11': {'rd': 1.5, 'fin': 1, 'reb': 1}, 'SS-12': {'pas': 1.5, 'reb': .5, 'ast': 1},
  'SS-13': {'ast': 1.5, 'reb': 1.5}, 'SS-14': {'usg': 1.5, 'sht': 1, 'pd': -1}, 'SS-15': {'pd': 1.5, 'rd': 1, 'usg': -1},
  'AS-01': {'thr': 1.5, 'pd': 1.5, 'usg': -.5}, 'AS-02': {'usg': 1.5, 'hnd': 1, 'ast': .5}, 'AS-03': {'thr': 2, 'reb': .5}, 'AS-04': {'fin': 1.5, 'ath': 1.5, 'rim': .5},
  'AS-05': {'pd': 2, 'usg': -.5}, 'AS-06': {'mid': 2, 'usg': .5}, 'AS-07': {'pas': 1, 'hnd': 1, 'ast': 1}, 'AS-08': {'pas': 1.5, 'ast': 1, 'str': .5},
- 'AS-09': {'rd': 2, 'reb': .5, 'usg': -.5}, 'AS-10': {'pd': 1.5, 'rd': 1}, 'AS-11': {'hnd': 1, 'usg': 1, 'sht': 1}, 'AS-12': {'thr': 2, 'th3': 1, 'usg': -.5},
- 'AS-13': {'reb': 1.5, 'hus': 1, 'ath': .5}, 'AS-14': {'pas': 1, 'ast': 1, 'sht': .5}, 'AS-15': {'thr': 2, 'th3': 1.5, 'hnd': -.5},
+ 'AS-09': {'rd': 2, 'reb': .5, 'usg': -.5}, 'AS-10': {'pd': 1.5, 'rd': 1}, 'AS-11': {'hnd': 1, 'usg': 1, 'sht': 1}, 'AS-12': {'thr': 2, 'th3': 1.25, 'usg': -.5},
+ 'AS-13': {'reb': 1.5, 'hus': 1, 'ath': .5}, 'AS-14': {'pas': 1, 'ast': 1, 'sht': .5},
+ 'AS-16': {'pd': 1.5, 'ply': 1, 'ast': .5}, 'AS-18': {'pas': 1.5, 'ast': 1.5, 'reb': .5}, 'AS-17': {'usg': 1.5, 'sho': 1.5, 'pst': .5, 'thr': -.75}, 'AS-19': {'rd': 2, 'usg': 1.5},
  'RP-01': {'thr': 1, 'pd': 1, 'usg': -1}, 'RP-02': {'hnd': 1, 'ast': 1}, 'RP-03': {'orb': 2, 'usg': -.5}, 'RP-04': {'pd': 1.5, 'rd': .5, 'usg': -1}, 'RP-05': {'hus': 1, 'reb': 1, 'ath': .5},
  'RP-06': {'th3': 2, 'thr': 1, 'usg': -1}, 'RP-07': {'usg': 1.5, 'sht': 1}, 'RP-08': {'ath': 2, 'fin': .5}, 'RP-09': {'str': 1.5, 'usg': -1}, 'RP-10': {'rim': 1.5, 'ath': 1, 'fin': .5},
- 'RP-11': {'pd': 1.5, 'ath': .5}, 'RP-12': {'thr': 1.5, 'rd': .5}, 'RP-13': {'hus': 1.5, 'iq': 1}, 'RP-14': {'iq': 1.5, 'usg': -.5}, 'RP-15': {'ath': 2, 'iq': -1}, 'RP-16': {'usg': 2, 'ast': -.5}}
-CENTERS = {'SS-06', 'SS-11', 'SS-12', 'AS-09', 'AS-13', 'RP-03', 'RP-05', 'RP-09', 'RP-10', 'RP-12'}
-BIGS = {'AS-03', 'AS-09', 'AS-13', 'SS-04', 'SS-06', 'SS-11', 'SS-12', 'AS-06', 'RP-03', 'RP-05', 'RP-09', 'RP-10', 'RP-12'}
-GUARDS = {'SS-02', 'SS-07', 'SS-10', 'SS-13', 'AS-02', 'AS-07', 'AS-14', 'RP-02', 'RP-07', 'RP-14', 'RP-16', 'SS-05'}
-SGS = {'AS-06', 'AS-11', 'AS-12', 'AS-15', 'SS-09', 'RP-06', 'RP-08', 'RP-11', 'RP-15'}
+ 'RP-11': {'pd': 1.5, 'ath': .5}, 'RP-12': {'thr': 1.5, 'rd': .5}, 'RP-13': {'hus': 1.5, 'iq': 1}, 'RP-14': {'iq': 1.5, 'usg': -.5}, 'RP-15': {'ath': 2, 'iq': -1}, 'RP-16': {'usg': 2, 'ast': -.5},
+ 'RP-17': {'ath': 1.5, 'hnd': 1, 'ast': 1, 'thr': -.5}, 'RP-18': {'mid': 1.5, 'fin': .5, 'usg': 1, 'ath': -1}}
+CENTERS = {'SS-06', 'SS-11', 'SS-12', 'AS-09', 'AS-13', 'AS-18', 'AS-17', 'RP-03', 'RP-05', 'RP-09', 'RP-10', 'RP-12'}
+BIGS = {'AS-03', 'AS-09', 'AS-13', 'AS-18', 'AS-17', 'AS-19', 'SS-04', 'SS-06', 'SS-11', 'SS-12', 'RP-03', 'RP-05', 'RP-09', 'RP-10', 'RP-12'}
+GUARDS = {'SS-02', 'SS-07', 'SS-10', 'SS-13', 'AS-02', 'AS-07', 'AS-14', 'RP-02', 'RP-07', 'RP-14', 'RP-16', 'RP-17', 'RP-18'}
+SGS = {'AS-11', 'AS-12', 'AS-16', 'SS-09', 'RP-06', 'RP-08', 'RP-11', 'RP-15'}
 def pos_of(c): return 'C' if c in CENTERS else 'PF' if c in BIGS else 'PG' if c in GUARDS else 'SG' if c in SGS else 'SF'
-COMPAT = {'PG': {'PG', 'SG'}, 'SG': {'SG', 'PG', 'SF'}, 'SF': {'SF', 'SG', 'PF'}, 'PF': {'PF', 'SF', 'C'}, 'C': {'C', 'PF'}}
-FB = {'PG': {'SS': 'SS-02', 'AS': 'AS-02', 'RP': 'RP-02'}, 'SG': {'SS': 'SS-09', 'AS': 'AS-15', 'RP': 'RP-06'}, 'SF': {'SS': 'SS-08', 'AS': 'AS-01', 'RP': 'RP-01'},
+# 아키타입별 주 포지션(룰_드래프트 아키타입 전체 목록 표, 2026-12-12) — 실제 선수는 자기 포지션이 들어간 코드 중에서 고른다
+ARCH_POS = {'SS-01': 'SG/SF', 'SS-02': 'PG', 'SS-03': 'PF/SF/PG', 'SS-04': 'SF/PF/C', 'SS-06': 'C/PF', 'SS-07': 'SF/SG', 'SS-08': 'SF/PF', 'SS-09': 'PG/SG',
+            'SS-10': 'SG/PG', 'SS-11': 'PF/C', 'SS-12': 'C/PF', 'SS-13': 'PG/SF/PF/C', 'SS-14': 'SG/SF/PG', 'SS-15': 'SF/PF/SG',
+            'AS-01': 'SG/SF', 'AS-02': 'PG', 'AS-03': 'PF/C', 'AS-04': 'SG/SF', 'AS-05': 'SG/SF', 'AS-06': 'SF/PF', 'AS-07': 'PG', 'AS-08': 'SF/PF', 'AS-09': 'C/PF',
+            'AS-10': 'SF/PF', 'AS-11': 'SG/PG', 'AS-12': 'SG/SF', 'AS-13': 'PF/C', 'AS-14': 'PG/SG', 'AS-16': 'PG/SG/SF', 'AS-17': 'C/PF', 'AS-18': 'C/PF', 'AS-19': 'PF/C',
+            'RP-01': 'SG/SF', 'RP-02': 'PG', 'RP-03': 'PF/C', 'RP-04': 'SG/SF', 'RP-05': 'PF/C', 'RP-06': 'SG/SF', 'RP-07': 'SG/PG', 'RP-08': 'SG/SF', 'RP-09': 'PF/C',
+            'RP-10': 'PF/C', 'RP-11': 'PG/SG', 'RP-12': 'C', 'RP-13': 'SF/PF', 'RP-14': 'PG/SG/SF', 'RP-15': 'SG/SF/PF', 'RP-16': 'SG/PG/SF', 'RP-17': 'PG/SG', 'RP-18': 'PG/SG'}
+ARCH_POS = {k: set(v.split('/')) for k, v in ARCH_POS.items()}
+COMPAT = {'PG': {'PG', 'SG'}, 'SG': {'SG', 'PG', 'SF'}, 'SF': {'SF', 'SG'}, 'PF': {'PF', 'SF', 'C'}, 'C': {'C', 'PF'}}
+FB = {'PG': {'SS': 'SS-02', 'AS': 'AS-02', 'RP': 'RP-02'}, 'SG': {'SS': 'SS-09', 'AS': 'AS-12', 'RP': 'RP-06'}, 'SF': {'SS': 'SS-08', 'AS': 'AS-01', 'RP': 'RP-01'},
       'PF': {'SS': 'SS-04', 'AS': 'AS-03', 'RP': 'RP-05'}, 'C': {'SS': 'SS-11', 'AS': 'AS-09', 'RP': 'RP-10'}}
 FS = [feats(R[k]['attrs'], R[k]['tend']) for k in R]
 MU = {f: sum(x[f] for x in FS) / len(FS) for f in FS[0]}; SD = {f: (sum((x[f] - MU[f]) ** 2 for x in FS) / len(FS)) ** .5 or 1 for f in FS[0]}
+SCORES = {}   # 선수별 후보 점수(빈 아키타입 채우기용)
+YOUNG_ONLY = {'RP-15'}   # 미완의 운동능력은 22세 이하만(2026-12-12)
 def tier(o): return 'SS' if o >= 86 else 'AS' if o >= 77 else 'RP'
-def arch_of(rr, pos, est):
-    tr = tier(est); pos = pos if pos in COMPAT else 'SF'
+def arch_of(rr, pos, est, age=25):
+    tr = tier(est); pos = pos if pos in COMPAT else {'G': 'SG', 'G-F': 'SG', 'F-G': 'SF', 'F': 'SF', 'F-C': 'PF', 'C-F': 'C'}.get(pos, 'SF')
     if not rr: return FB[pos][tr], None
     f = feats(rr['attrs'], rr['tend']); z = {k: (f[k] - MU[k]) / SD[k] for k in f}
-    sc = sorted(((sum(w * z[k] for k, w in W[c].items()) / sum(abs(w) for w in W[c].values()), c) for c in W if c.startswith(tr) and pos_of(c) in COMPAT[pos]), reverse=True)
+    sc = sorted(((sum(w * z[k] for k, w in W[c].items()) / sum(abs(w) for w in W[c].values()), c) for c in W if c.startswith(tr) and pos in ARCH_POS[c] and not (c in YOUNG_ONLY and age > 22)), reverse=True)
+    SCORES[id(rr)] = sc
     return (sc[0][1], sc[1][1] if len(sc) > 1 and sc[0][0] - sc[1][0] < .15 else None) if sc else (FB[pos][tr], None)
 
 def mainpos(p): return p.split('/')[0].strip() if p else 'SF'
@@ -100,11 +114,12 @@ def conv(p, team):
     elif typ == 'twoway': est, src = 63 - .5 * max(0, p['age'] - 22), 'twoway'
     elif typ == 'rookie' and dr.get('round') == 1 and dr.get('pick'): est, src = clamp(76 - .22 * (dr['pick'] - 1) - 1.0 * (p['age'] - 19), 62, 77), 'draft'
     else: est, src = clamp(inv_fv(sal[0]), 64, 82), 'salary'
-    pos = mainpos(p.get('pos')); a1, a2 = arch_of(rr if has else None, pos, est)
+    pos = mainpos(p.get('pos')); a1, a2 = arch_of(rr if has else None, pos, est, p['age'])
     opts = [[o['season'] - 2027, o['kind']] for o in c.get('options', [])]
     out = {'n': p['name'], 'pos': pos, 'pos2': p.get('pos'), 'age': p['age'], 'born': p.get('born'), 'ht': p.get('ht'), 'wt': p.get('wt'), 'cty': p.get('country'), 'cc': p.get('countryCode'),
            'col': p.get('college'), 'yos': p.get('yos'), 'num': p.get('number'), 'dr': [dr.get('year'), dr.get('round'), dr.get('pick')] if dr else None, 'sal': sal, 'opt': opts, 'ty': typ,
            'ng': c.get('notGuaranteed', []), 'inj': p.get('injury'), 'est': round(est, 1), 'src': src, 'a': a1, 'a2': a2, 'bbr': p.get('bbr')}
+    if has and id(rr) in SCORES: out['_sc'] = SCORES[id(rr)]
     if rr:
         out['mp'] = rr['mp']; out['g'] = rr['g']; out['ss'] = rr['seasons']; out['usg'] = round(rr['tend']['usg'] / 100, 3); out['ts'] = rr['basis']['ts']
         out['b'] = {k: rr['basis'][k] for k in ('pts', 'trb', 'ast', 'ts', 'usg', 'bpm', 'per', 'fg3') if k in rr['basis']}
@@ -124,6 +139,20 @@ teams = {}
 for t in S['teams']:
     teams[t['abbr']] = {'name': t['name'], 'conf': t['conf'], 'div': t['division'], 'market': t.get('market'), 'payroll': t.get('payroll'),
                         'players': [conv(p, t['abbr']) for p in t['players']], 'picks': t.get('picks', [])}
+# 빈 아키타입 채우기(2026-12-12): 기록 기반 로스터 선수 중 아무도 없는 코드는, 그 코드 점수가 자기 1순위와 가장 가까운 선수(1순위 코드에 2명 이상 남을 때)로 옮긴다
+ROS = [p for t in teams.values() for p in t['players']]
+while True:
+    cnt = collections.Counter(p['a'] for p in ROS); empty = [c for c in W if cnt[c] == 0]; best = None
+    for c in empty:
+        for p in ROS:
+            sc = p.get('_sc'); d = dict((k, v) for v, k in sc) if sc else {}
+            if c not in d or cnt[p['a']] < 2: continue
+            gap = sc[0][0] - d[c]
+            if best is None or gap < best[0]: best = (gap, c, p)
+    if not best: break
+    gap, c, p = best; print('fill', c, '<-', p['n'], p['a'], 'gap %.2f' % gap); p['a2'] = p['a']; p['a'] = c
+for t in teams.values():
+    for p in t['players']: p.pop('_sc', None)
 # 계약액이 비어 있는 최저 연봉 계약(ty=min, sal=[0]): 같은 데이터의 최저 연봉 계약 중 경력(yos)이 같은(없으면 가장 가까운) 선수들의 1년차 연봉 중앙값으로 채우고 추정 표시
 mins = collections.defaultdict(list)
 for t in teams.values():
@@ -139,7 +168,7 @@ ros = {nn(p['name']) for _, p in allp}
 fa = []
 for k, rr in R.items():
     if k in ros or rr['mp'] < MIN_MP or rr['age'] >= 37 or not (set(rr['seasons']) & {'2026', '2027'}): continue
-    est = stat_est(rr, int(rr['age'])); pos = rr.get('pos', 'SF'); a1, a2 = arch_of(rr, pos, est)
+    est = stat_est(rr, int(rr['age'])); pos = rr.get('pos', 'SF'); a1, a2 = arch_of(rr, pos, est, int(rr['age']))
     fa.append({'n': rr['name'], 'pos': pos, 'age': int(rr['age']), 'est': round(est, 1), 'src': 'stats', 'a': a1, 'a2': a2, 'mp': rr['mp'], 'g': rr['g'], 'ss': rr['seasons'],
                'usg': round(rr['tend']['usg'] / 100, 3), 'ts': rr['basis']['ts'], 'b': {x: rr['basis'][x] for x in ('pts', 'trb', 'ast', 'ts', 'usg', 'bpm', 'per', 'fg3') if x in rr['basis']}, 'ty': 'fa', **rt_fields(rr)})
 meta = {'roster_source': S['source'], 'ratings_source': 'Basketball-Reference NBA_2025~2027 per_game/advanced/shooting/per_poss (가중 0.6/1.0/1.5×출전분), 2026-11-27 수집',
