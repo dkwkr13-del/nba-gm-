@@ -488,9 +488,19 @@ function evaluate(s: SummerLeagueState, teams: Team[]) {
   s.mvp = best?.m.player.id;
   for (const { m, team, stats } of players) {
     const p = m.player;
-    if (stats.gp) p.summerFocus = stats.focus;
-    const onTeam = teams.find((t) => t.id === team)?.players.find((v) => v.id === p.id);
-    if (onTeam && stats.gp) onTeam.summerFocus = stats.focus;
+    if (stats.gp) {
+      const summer = {
+        year: s.year,
+        games: stats.gp,
+        points: stats.rows.reduce((total, { box }) => total + box.pts, 0),
+      };
+      const onTeam = teams.find((t) => t.id === team)?.players.find((v) => v.id === p.id);
+      for (const member of new Set([p, onTeam])) {
+        if (!member) continue;
+        member.summerFocus = stats.focus;
+        member.developmentProfile = { ...detailFor(member), summer };
+      }
+    }
     const text =
       s.mvp === p.id
         ? '대회 MVP'

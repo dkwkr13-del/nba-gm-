@@ -1088,6 +1088,7 @@ export interface AllStarWeekendState {
 
 /** 6월 정산 직후 25세 이하이며 종합 능력이 2점 이상 오른 소속 선수. */
 export interface YouthProgress {
+  leap?: import('../engine/developmentLeap').LeapRecord;
   club: string;
   gm: string | null;
   id: string;

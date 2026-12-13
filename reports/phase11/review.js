@@ -1540,6 +1540,27 @@ function league() {
       paragraph(
         '6월에 종합 능력이 2점 이상 오른 결산 시점 25세 이하 선수를 셌습니다. FA는 이 중 계약이 만료돼 시장에 나온 선수입니다. 같은 선수가 두 시즌에 걸쳐 성장했다면 두 건입니다. 신규 지명과 해외 잔류는 제외했습니다. 평판 변화는 육성으로 오른 점수만 30개 구단에 걸쳐 평균했습니다. 마지막 캠프는 해당 시점의 현직 단장만 집계했습니다.'
       ) +
+      '<h3>실전 적응이 성장을 앞당긴 경우</h3><div id="leap-records">' +
+      table(
+        '성장 시점이 앞당겨진 기록',
+        ['경로', '브레이크아웃', '3년 차 도약', '두 유형 중 서머리그 기록 보유', '성장 기록 중 비율'],
+        groups.map((k) => {
+          const { checked, leaps } = v[k].development.all;
+          return [
+            esc(v.versions[k]),
+            integer(leaps.breakout),
+            integer(leaps.third),
+            integer(leaps.summer),
+            pct(((leaps.breakout + leaps.third) / checked) * 100),
+          ];
+        }),
+        false,
+        true
+      ) +
+      '</div>' +
+      paragraph(
+        '두 유형을 동시에 기록하지 않습니다. 가속이 없을 때보다 결산 시 종합 능력이 더 높아지고 그 결산에서 실제로 2점 이상 오른 경우입니다. 서머리그 기록 보유는 직전 여름에 출전했다는 뜻입니다. 그 경기로 성장이 결정됐다는 의미는 아닙니다.'
+      ) +
       '<h2>육성에 따른 평판 변동</h2><div id="credit-policy">' +
       table(
         '같은 조건으로 출발한 3개의 50시즌 경로',

@@ -191,6 +191,7 @@ export function rolloverToNextSeason(
         growthRows.push({
           club: t.id, gm: t.gm?.personId ?? null, id: p.id, name: p.name,
           age: nextAge, before: p.ovr, after: nextOvr,
+          ...(growth.developmentProfile.history[0]?.leap && {leap: growth.developmentProfile.history[0].leap}),
         });
       }
       const nextRookieMeta = advanceRookieCeilingForNewSeason(p, nextOvr, delta);

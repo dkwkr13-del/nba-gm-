@@ -361,8 +361,18 @@ class ExecutiveTests(TestCase):
         self.assertAlmostEqual(out["points"], 0.1)
         self.assertAlmostEqual(out["rated"], 85)
         self.assertAlmostEqual(out["elite"], 50)
+        self.assertNotIn("leaps", out)
+        enhanced = rec | dict(leaps=dict(third=1, breakout=2, summer=2))
+        report = growth_totals([dict(developed=enhanced)] * 2)
+        self.assertEqual(report["leaps"], dict(third=2, breakout=4, summer=4))
+        with self.assertRaises(ValueError):
+            growth_totals([dict(developed=rec), dict(developed=enhanced)])
         for patch in (
             dict(checked=6),
+            dict(leaps=dict(third=1, breakout=2, summer=4)),
+            dict(leaps=dict(third=2, breakout=4, summer=5)),
+            dict(leaps=dict(third=2, breakout=1)),
+            dict(leaps=dict(third=-1, breakout=2, summer=0)),
             dict(free=6),
             dict(signed=5),
             dict(vacancy=-1),

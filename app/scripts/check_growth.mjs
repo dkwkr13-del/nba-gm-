@@ -17,6 +17,7 @@ export function growthAudit(store) {
     const actual = new Map(h.growth.map((v) => [v.id, v]));
     check(h.growth.length === actual.size, '성장 선수 중복');
     const totalByClub = new Map(s.teams.map((t) => [t.id, 0]));
+    const leaps = { breakout: 0, third: 0, summer: 0 };
     let free = 0,
       signed = 0,
       vacancy = 0,
@@ -44,6 +45,38 @@ export function growthAudit(store) {
           e.date === s.currentDate,
         '성장 원장 ' + id
       );
+      const leap = e.leap;
+      check(JSON.stringify(leap) === JSON.stringify(row?.leap), '성장 이정표 불일치 ' + id);
+      if (leap) {
+        if (leap.kind === 'third') leaps.third++;
+        else if (leap.kind === 'breakout') leaps.breakout++;
+        else check(false, '확인할 수 없는 성장 기록 ' + id);
+        const stats = prev.playerStats[id];
+        const entry = p.rookieMeta?.entryYear ?? p.rookieMeta?.draftYear;
+        check(
+          entry &&
+            entry < year &&
+            (leap.kind !== 'third' || year - entry === 2) &&
+            leap.played === (stats?.gp ?? 0) &&
+            leap.minutes === (stats?.min ?? 0) &&
+            leap.games === (p.gLeagueStats?.gp ?? 0) &&
+            leap.played + leap.games > 0,
+          '도약 직전 출전 기록 ' + id
+        );
+        if (leap.summer) {
+          const saved = p.developmentProfile?.summer;
+          check(
+            saved &&
+              saved.year === year - 1 &&
+              saved.games >= 1 &&
+              saved.games <= 5 &&
+              saved.points >= 0 &&
+              JSON.stringify(saved) === JSON.stringify(leap.summer),
+            '직전 서머리그 ' + id
+          );
+          leaps.summer++;
+        }
+      }
       if (!gm) {
         vacancy++;
         continue;
@@ -63,7 +96,7 @@ export function growthAudit(store) {
       check(delta >= 0 && delta <= Math.min(2, n), '육성 평판 ' + club);
       return [n, delta];
     });
-    current = { year, errors, report: { checked, free, signed, vacancy, byClub } };
+    current = { year, errors, report: { checked, free, signed, vacancy, byClub, leaps } };
   });
   return (s, year, check) => {
     if (!current || current.year !== year) throw Error('성장 결산 누락 ' + year);

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Activity, CircleDot, Footprints, Gauge, Shield, Target, TrendingUp } from 'lucide-react';
 import { detailFor, groups, keys, labels, targets, type Skill } from '../engine/playerGrowth';
+import { leapTitle, leapWorkload } from '../engine/developmentLeap';
 import { profileFor } from '../engine/realProfiles';
 import type { Player, PlayerSeasonStats, TrainingFocus } from '../types/game';
 import './playerDevelopment.css';
@@ -87,8 +88,8 @@ export function PlayerDevelopment({ player, peers, stats }: {
       <h3>훈련과 시즌 결산</h3>
       {!d.history.length && <p>집중 훈련을 완료하거나 새 시즌을 시작하면 이곳에 변화가 기록됩니다.</p>}
       {d.history.map((row,i) => <div className="pd-event" key={i}>
-        <time>{row.date}</time><b>{row.event}</b>
-        <span>{row.changes.length ? row.changes.map(([key,n]) => labels[key]+' '+signed(n)).join(' · ') : '변화 없음'}</span>
+        <time>{row.date}</time><b>{row.event}{row.leap && ' · ' + leapTitle(row.leap.kind)}</b>
+        <span>{row.leap && <small className="pd-leap">{leapWorkload(row.leap)}</small>}{row.changes.length ? row.changes.map(([key,n]) => labels[key]+' '+signed(n)).join(' · ') : '변화 없음'}</span>
         <strong>OVR {row.from} → {row.to}</strong>
       </div>)}
     </>}

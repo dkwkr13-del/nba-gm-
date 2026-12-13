@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { visible } from '../wireModel';
 import { useGameStore } from '../../store/gameStore';
 import { agentPitch, changeDesk, publishWire, remainingCalls } from '../newsWire';
 import { agencyOf, agentKey, bond } from '../clubRelations';
@@ -19,6 +20,68 @@ describe('9단계 보도와 정보 검증', () => {
     const again = publishWire(s, s);
     expect(again).toEqual(s.wire);
     expect(new Set(again.cards.map((c) => c.id)).size).toBe(again.cards.length);
+  });
+  it('연차 도약을 확인한 팀에는 내부 훈련 보고를 보내고 다른 팀의 공개 평가는 구분한다', async () => {
+    const state = await start();
+    const record = { season: state.season } as SeasonHistoryRecord;
+    const s = { ...state, currentDate: '2028-06-25', seasonHistory: [record] };
+    const growth = [
+      {
+        club: 'BOS',
+        id: 'young',
+        name: '전준',
+        age: 22,
+        before: 68,
+        after: 74,
+        gm: null,
+        leap: {
+          kind: 'third' as const,
+          played: 42,
+          minutes: 840,
+          games: 5,
+          summer: { year: 2027, points: 85, games: 5 },
+        },
+      },
+      {
+        club: 'DET',
+        id: 'quiet',
+        name: '이현',
+        age: 22,
+        before: 67,
+        after: 75,
+        gm: null,
+        leap: { kind: 'third' as const, played: 40, minutes: 830, games: 0 },
+      },
+      {
+        club: 'IND',
+        id: 'public',
+        name: '유형',
+        age: 21,
+        before: 71,
+        after: 76,
+        gm: null,
+        leap: { kind: 'breakout' as const, played: 53, minutes: 700, games: 0 },
+      },
+      { club: 'ATL', id: 'normal', name: '조경', age: 21, before: 77, after: 81, gm: null },
+    ];
+    const next = { ...s, currentDate: '2028-06-30', seasonHistory: [{ ...record, growth }] };
+    const wire = publishWire(s, next);
+    const stories = wire.cards.filter((c) => c.id.startsWith('leap/'));
+    expect(stories).toHaveLength(2);
+    const own = stories.find((c) => c.subject === 'young')!;
+    expect(own).toMatchObject({ topic: 'prospect', kind: 'internal', scope: 'BOS', date: next.currentDate });
+    expect(own.headline).toContain('3년 차');
+    expect(own.body).toContain('42경기');
+    expect(own.body).toContain('서머리그');
+    expect(visible(own, 'ATL')).toBe(false);
+    const publicCard = stories.find((c) => c.subject === 'public')!;
+    expect(publicCard.kind).toBe('report');
+    expect(visible(publicCard, null)).toBe(true);
+    expect(stories.map((c) => [c.headline, c.body, c.basis].join(' ')).join(' ')).not.toMatch(
+      /OVR|성실|잠재|74|76|부상|아킬레스|피로/
+    );
+    const restored = { ...next, wire };
+    expect(publishWire(restored, { ...restored, seasonHistory: copy(next.seasonHistory) })).toEqual(wire);
   });
   it('은퇴 명단이 확정될 때만 관심 선수의 발표를 한 번 싣고 의무 기록은 공개하지 않는다', async () => {
     const state = await start();

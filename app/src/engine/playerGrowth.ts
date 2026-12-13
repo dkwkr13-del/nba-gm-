@@ -1,3 +1,4 @@
+import { growthLeap, type LeapRecord, type SummerSample } from './developmentLeap';
 import { growthDistance } from './rookiePath';
 import type { FreeAgent, Player, PlayerRatings, PlayerSeasonStats, TrainingFocus } from '../types/game';
 import { profileFor } from './realProfiles';
@@ -12,6 +13,7 @@ type Skills = Record<Skill, number>;
 type Athlete = Player | FreeAgent;
 export interface DevelopmentProfile {
   priorRupture?:boolean;
+  summer?: SummerSample;
   origin: string;
   skills: Skills;
   baseline: Skills;
@@ -21,7 +23,7 @@ export interface DevelopmentProfile {
     clutch: number; consistency: number; durability: number;
   };
   drift: number;
-  history: { date: string; event: string; from: number; to: number; changes: [Skill, number][] }[];
+  history: { date: string; event: string; leap?: LeapRecord; from: number; to: number; changes: [Skill, number][] }[];
 }
 
 export const groups: { name: string; keys: Skill[] }[] = [
@@ -156,6 +158,8 @@ export function seasonGrowth(p: Athlete, year: number, stats?: GrowthStats, coac
   const major = !!d.priorRupture || p.injury?.major==='acl'||p.injury?.major==='achilles'||
     injuries.some(i=>/아킬레스건 파열|전방십자인대 파열|ACL/.test(i.injury));
   let step: number;
+  let advanced = 0;
+  let milestone: LeapRecord | undefined;
   let drift = 0;
   if (a <= 26) {
     const gap = Math.max(0, (p.rookieMeta?.trueCeiling ?? peak) - p.ovr);
@@ -182,11 +186,28 @@ export function seasonGrowth(p: Athlete, year: number, stats?: GrowthStats, coac
       (key) => roll(seed + '/transition/' + key)
     );
     const gain = distance >= 0 ? distance * progress : Math.max(-1.25, distance * 0.2);
-    step = gain + noise * (rookie && a <= 22 ? 1.55 : 0.96) + focus;
-    if(!inLeague&&!gLeague)step=step*.58-.55;
-    else if(!played&&!gLeague)step-=.55;
-    if(missed>=30&&step>0)step*=missed>41?.45:.74;
-    step=Math.min(step,gap);
+    // 6월 말 NBA 결산에서만 판단한다. 해외 잔류자의 별도 3월·6월 평가와 중복하지 않는다.
+    const leap = asOf === year + '-06-30' && rookie ? growthLeap({
+      year, entry: p.rookieMeta?.entryYear ?? p.rookieMeta?.draftYear,
+      age: a, work, gap, missed, played, mpg, games: p.gLeagueStats?.gp ?? 0, summer: d.summer,
+    }, chance) : null;
+    const adjusted = (base: number) => {
+      let change = base + noise * (rookie && a <= 22 ? 1.55 : 0.96) + focus;
+      if (!inLeague && !gLeague) change = change * .58 - .55;
+      else if (!played && !gLeague) change -= .55;
+      if (missed >= 30 && change > 0) change *= missed > 41 ? .45 : .74;
+      return Math.min(change, gap);
+    };
+    step = adjusted(gain);
+    if (leap) {
+      const faster = adjusted(Math.max(gain, gap * leap.factor));
+      advanced = faster - step;
+      step = faster;
+      milestone = {
+        kind: leap.kind, played, minutes: stats?.min ?? 0, games: p.gLeagueStats?.gp ?? 0,
+        summer: d.summer?.year === year - 1 ? d.summer : undefined,
+      };
+    }
   } else {
     const age = a - (work >= .85 && patience >= .6 ? 2 : work < .15 ? -2 : 0);
     const z = noise * .9 * (age <= 29 ? .8 : age <= 32 ? 1.1 : age <= 35 ? 1.5 : 2);
@@ -195,7 +216,8 @@ export function seasonGrowth(p: Athlete, year: number, stats?: GrowthStats, coac
   }
   if (chance('slump') < .07) { step -= 2; if (a > 26) drift -= 2; }
   const peakLimit=Math.max(p.ovr,p.rookieMeta?.trueCeiling??peak);
-  const ovr = limit(p.ovr + step + recovery, Math.min(p.ovr, 55), Math.min(99, peakLimit, d.openingOvr + 8));
+  const score = (n: number) => limit(p.ovr + n + recovery, Math.min(p.ovr, 55), Math.min(99, peakLimit, d.openingOvr + 8));
+  const ovr = score(step);
   const delta = ovr - p.ovr;
   const skills = makeSkills(k => {
     const physical = ['spd','acc','vert','sta','lat','dunk','sdunk','spdball'].includes(k);
@@ -208,8 +230,11 @@ export function seasonGrowth(p: Athlete, year: number, stats?: GrowthStats, coac
     const list = axes[axis];
     ratings[axis] = limit(ratings[axis] + list.reduce((s,k) => s + skills[k] - d.skills[k], 0) / list.length, 40);
   }
-  const updated = record(d, skills, asOf, '시즌 결산', p.ovr, ovr);
-  return { ovr, ratings, developmentProfile: { ...updated, priorRupture:major, openingOvr: ovr, drift, baseline: { ...skills } } };
+  // 이미 훈련 상한에 도달했거나 부상으로 정체된 해에는 도약으로 표시하지 않는다.
+  const earned = advanced > 0 && delta >= 2 && ovr > score(step - advanced) ? milestone : undefined;
+  const updated: DevelopmentProfile = record(d, skills, asOf, '시즌 결산', p.ovr, ovr);
+  if (earned) updated.history[0].leap = earned;
+  return { ovr, ratings, developmentProfile: { ...updated, summer: undefined, priorRupture:major, openingOvr: ovr, drift, baseline: { ...skills } } };
 }
 
 

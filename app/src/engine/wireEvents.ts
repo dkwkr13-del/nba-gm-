@@ -1,4 +1,5 @@
 import type { CompletedFaSigning, FreeAgent, DeadlineRumorItem } from '../types/game';
+import { leapTitle, leapWorkload } from './developmentLeap';
 import { signerLabel } from './tradeTenure';
 import { formatMillions, addDaysIso } from '../utils/format';
 import { agencyOf } from './clubRelations';
@@ -310,8 +311,13 @@ function transactionCards(prev: Scene, s: Scene, out: Card[], registrations: Com
         teams: trade.teams,
         headline: trade.headline,
         body: trade.summary
-          .map((t) => t.teamId + ' 영입 · ' + [...t.receivedPlayers, ...t.receivedPicks].join(', ') +
-            (trade.gmAtTrade ? ' / 당시 단장 · ' + signerLabel(s.jobs, trade, t.teamId) : ''))
+          .map(
+            (t) =>
+              t.teamId +
+              ' 영입 · ' +
+              [...t.receivedPlayers, ...t.receivedPicks].join(', ') +
+              (trade.gmAtTrade ? ' / 당시 단장 · ' + signerLabel(s.jobs, trade, t.teamId) : '')
+          )
           .join('\n'),
         basis: '승인된 거래 원장',
       });
@@ -526,6 +532,39 @@ function coverage(prev: Scene, s: Scene, out: Card[]) {
   if (prev.seasonHistory !== s.seasonHistory) {
     const season = s.seasonHistory.find((v) => v.season === s.season);
     const prior = prev.seasonHistory.find((v) => v.season === s.season);
+    if (season?.growth && prior && !prior.growth) {
+      for (const player of season.growth) {
+        const own = player.club === s.userTeamId;
+        if (!player.leap || (!own && player.after < 76)) continue;
+        const title = leapTitle(player.leap.kind);
+        const line = leapWorkload(player.leap);
+        const review =
+          player.leap.kind === 'third'
+            ? '두 번째 시즌을 마치며 한 단계 성장했습니다. 다음 캠프에서는 더 큰 역할을 맡겨 보세요.'
+            : '이번 시즌에 실전 적응이 빨랐습니다. 다음 캠프에서 상위 로테이션으로 시험해 볼 만합니다.';
+        out.push({
+          id: 'leap/' + s.season + '/' + player.id,
+          date: s.currentDate,
+          source: own ? '육성 코치' : '리그 취재팀',
+          kind: own ? 'internal' : 'report',
+          topic: 'prospect',
+          teams: [player.club],
+          scope: own ? player.club : undefined,
+          subject: player.id,
+          person: player.name,
+          headline: player.name + ' · ' + title,
+          body: own
+            ? review + ' ' + line
+            : line +
+              '. ' +
+              player.club +
+              '에서 시즌을 마친 ' +
+              player.name +
+              '의 다음 시즌 역할이 주목됩니다.',
+          basis: s.season + (own ? ' 소속팀 코치 결산' : ' 경기 기록과 시즌 평가'),
+        });
+      }
+    }
     if (season?.retirements?.length && prior && !prior.retirements?.length) {
       const featured = new Set([...s.wire.teams, s.userTeamId]);
       const others = [];

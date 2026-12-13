@@ -45,3 +45,10 @@
   .pd-summary { gap:9px; }
   .pd-summary small { width:100%; }
 }
+.pd-event .pd-leap {
+  display: block;
+  color: #7dd3fc;
+  margin-bottom: 5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}

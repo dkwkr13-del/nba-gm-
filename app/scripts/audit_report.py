@@ -506,6 +506,12 @@ def apron_totals(rows):
 def growth_totals(rows):
     totals = dict(checked=0, free=0, signed=0, vacancy=0)
     changes, grades = [], []
+    # 평판 보정에 쓰인 앞선 빌드는 기록하지 않았으므로 그 표에는 0을 넣지 않는다.
+    leaps = (
+        dict(third=0, breakout=0, summer=0)
+        if any("leaps" in row.get("developed", {}) for row in rows)
+        else {}
+    )
     for row in rows:
         rec = row.get("developed", {})
         teams = rec.get("byClub", [])
@@ -526,12 +532,26 @@ def growth_totals(rows):
             or sum(n for n, _ in teams) != rec["signed"]
         ):
             raise ValueError("성장 결산과 재임 기록 불일치")
+        if leaps:
+            found = rec.get("leaps", {})
+            if (
+                not isinstance(found, dict)
+                or found.keys() != leaps.keys()
+                or any(type(n) is not int or n < 0 for n in found.values())
+                or not found["summer"]
+                <= found["third"] + found["breakout"]
+                <= rec["checked"]
+            ):
+                raise ValueError("성장 이벤트와 성과표가 맞지 않습니다.")
+            for k in leaps:
+                leaps[k] += found[k]
         for key in totals:
             totals[key] += rec[key]
         changes.extend(change for _, change in teams)
         grades.extend(ratings)
     return dict(
         **totals,
+        **(dict(leaps=leaps) if leaps else {}),
         points=fmean(changes),
         rated=fmean(grades),
         elite=fmean(n >= 95 for n in grades) * 100,
