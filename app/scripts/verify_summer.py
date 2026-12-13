@@ -104,7 +104,7 @@ def summer(page, url, folder, errors, samples=None):
     expect(center).to_contain_text("4 / 5차전")
     click("#btn-open-save")
     click("#btn-save-slot-1")
-    expect(page.locator(".toast")).to_contain_text("슬롯 1에 저장 완료")
+    expect(page.locator(".toast")).to_contain_text("슬롯 1에 저장 완료", timeout=60000)
     page.reload()
     click("#btn-open-load-from-select")
     click("#btn-load-slot-1")

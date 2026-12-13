@@ -35,7 +35,8 @@ def verify(run, name, samples=False):
     with HTTPServer(("127.0.0.1", 0), Handler) as srv, sync_playwright() as pw:
         Thread(target=srv.serve_forever, daemon=True).start()
         browser = pw.chromium.launch(executable_path=opts.chromium)
-        page = browser.new_page(viewport={"width": 1500, "height": 1130})
+        context = browser.new_context(viewport={"width": 1500, "height": 1130})
+        page = context.new_page()
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         try:
@@ -53,5 +54,6 @@ def verify(run, name, samples=False):
             print(page.locator("body").inner_text()[:500], errors, flush=True)
             raise
         finally:
+            context.close()
             browser.close()
             srv.shutdown()

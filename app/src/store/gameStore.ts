@@ -214,6 +214,7 @@ import type {
 } from '../types/game';
 import { addDaysIso, computeTeamOvr, formatMillions, formatMoney } from '../utils/format';
 import { deleteSnapshot, listSaveMetas, loadSnapshot, saveSnapshot } from './saveLoad';
+import { parseBackup, replaceSlot } from './saveFile';
 
 const initialData = rawLeagueData as unknown as LeagueDataFile;
 
@@ -4735,9 +4736,8 @@ export const useGameStore = create<GameStore>((commit, get) => {
     if (!snap) return;
     try {
       await saveSnapshot(snap);
-      const metas = await listSaveMetas();
       set({
-        saveMetas: metas,
+        saveMetas: replaceSlot(get().saveMetas, slotId, snap.meta),
         ...(slotId !== 0 ? { toast: { message: `슬롯 ${slotId}에 저장 완료`, tone: 'success' } } : {}),
       });
     } catch {
@@ -4910,7 +4910,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
   deleteSlot: async (slotId) => {
     try {
       await deleteSnapshot(slotId);
-      const metas = await listSaveMetas();
+      const metas = replaceSlot(get().saveMetas, slotId);
       set({ saveMetas: metas, toast: { message: `슬롯 ${slotId} 삭제 완료`, tone: 'info' } });
     } catch {
       set({ toast: { message: '슬롯 삭제 실패', tone: 'error' } });
@@ -4923,17 +4923,19 @@ export const useGameStore = create<GameStore>((commit, get) => {
   },
 
   importSaveJson: async (jsonText, slotId) => {
+    let parsed: PersistedGameSnapshot;
     try {
-      const parsed = JSON.parse(jsonText) as PersistedGameSnapshot;
-      if (!parsed?.state?.userTeamId || !Array.isArray(parsed.state.teams)) {
-        throw new Error('Invalid format');
-      }
-      parsed.meta.slotId = slotId;
+      parsed = parseBackup(jsonText, slotId, initialData.teams);
+    } catch {
+      set({ toast: { message: '저장 날짜와 구단·선수 명단을 확인하세요. 기존 슬롯은 유지했습니다.', tone: 'error' } });
+      return;
+    }
+    try {
       await saveSnapshot(parsed);
-      const metas = await listSaveMetas();
+      const metas = replaceSlot(get().saveMetas, slotId, parsed.meta);
       set({ saveMetas: metas, toast: { message: `백업 파일을 슬롯 ${slotId}에 가져왔습니다.`, tone: 'success' } });
     } catch {
-      set({ toast: { message: '유효하지 않은 세이브 JSON 파일입니다.', tone: 'error' } });
+      set({ toast: { message: '가져오기 실패 — 브라우저 저장 공간을 확인하세요.', tone: 'error' } });
     }
   },
  };

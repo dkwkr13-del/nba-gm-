@@ -24,6 +24,8 @@ import { TeamSelect } from './components/TeamSelect';
 import { SeasonProgress } from './components/SeasonProgress';
 import { TopBar } from './components/TopBar';
 import { type ActiveTab, useGameStore } from './store/gameStore';
+import { watchSlots } from './store/saveLoad';
+import { replaceSlot } from './store/saveFile';
 
 // Tab-level & modal-level code splitting for fast initial load
 const HomeTab = lazy(() => import('./components/HomeTab').then((m) => ({ default: m.HomeTab })));
@@ -156,7 +158,10 @@ export default function App() {
     (deadlineMarket?.buyoutMarket.filter((b) => b.status === 'available').length ?? 0);
 
   useEffect(() => {
-    refreshSaveMetas();
+    void refreshSaveMetas();
+    return watchSlots((id, meta) => {
+      useGameStore.setState((state) => ({ saveMetas: replaceSlot(state.saveMetas, id, meta) }));
+    });
   }, [refreshSaveMetas]);
 
   useEffect(() => {
