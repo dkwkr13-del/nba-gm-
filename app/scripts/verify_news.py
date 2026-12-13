@@ -67,6 +67,7 @@ def run(page, url, folder, errors, samples):
         assert not state["leagueTrades"]
         click("#nw-contacts")
         expect(node).to_contain_text("고객")
+        expect(node).to_contain_text("이직 전")
         check_sizes(page, node, folder, "93-contacts")
         click("#tab-fa")
         page.locator("#nw-contact-fa").wait_for()

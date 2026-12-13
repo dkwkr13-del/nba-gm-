@@ -146,6 +146,25 @@ describe('단장 개인 커리어와 권한', () => {
     expect(contractYear('2027-07-01')).toBe(2026);
     expect(contractYear('2027-10-01')).toBe(2027);
   });
+  it('이직해도 본인이 의뢰한 취재 건수는 남고 전 소속의 대리인 제보와 비공개 회신은 닫힌다', async () => {
+    const first = await boot(true);
+    const lead = first.wire.cards.find((c) => c.scope === 'BOS' && c.kind === 'agent')!;
+    await first.actOnNews({ type: 'ask', id: lead.id, route: 'cross' });
+    const query = get().wire.pending[0];
+    await get().advanceDays(4);
+    const totals = get().wire.contacts[query.contact];
+    expect(totals.checks).toBe(1);
+    expect(get().wire.cards.some((c) => c.parent === lead.id && c.scope === 'BOS')).toBe(true);
+    await get().careerMove({ type: 'resign' });
+    const next = openings(get()).find((v) => v.team !== 'BOS' && v.score >= 0)!;
+    await get().careerMove({ type: 'apply', team: next.team });
+    const offer = get().jobs!.offers.find((d) => d.team === next.team)!;
+    expect(await get().careerMove({ type: 'accept', id: offer.id })).toBe(true);
+    expect(get().wire.contacts[query.contact]).toEqual(totals);
+    expect(get().wire.cards.some((c) => c.parent === lead.id || c.id === lead.id)).toBe(false);
+    expect(get().wire.pending).toHaveLength(0);
+  });
+
   it('사임 후 이전 구단의 명단·스카우트·트레이드·비공개 제보 권한을 회수하고 휴식과 재취업이 가능하다', async () => {
     const first = await boot(true);
     const id = first.upcomingDraftClass[0].id;

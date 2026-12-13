@@ -55,7 +55,7 @@ function Directory({ show }: { show: (source: string) => void }) {
   return (
     <div>
       <p className="nw-muted">
-        게임 속 가상 기자와 대리인입니다. 확인과 정정 건수는 우리 구단이 의뢰한 취재만 집계합니다.
+        게임 속 가상 기자와 대리인입니다. 회신·확인·정정은 내가 의뢰한 취재의 누계입니다. 이직 전 건수도 남지만 전 구단의 비공개 기사는 볼 수 없습니다.
       </p>
       {['기자', '대리인'].map((label, i) => (
         <div key={label}>
