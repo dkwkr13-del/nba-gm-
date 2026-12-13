@@ -151,9 +151,59 @@ class TourCase(TestCase):
             with self.assertRaises(ValueError):
                 require_sign_trade({**data, **change})
 
+    def test_inbox_scene_needs_two_live_offers_and_the_right_original_picks(self):
+        from pack_tour import require_counter
+
+        def msg(partner):
+            leg = dict(playerId="bos-derrick-white", fromTeamId="BOS", toTeamId=partner)
+            player = (
+                "hou-jabari-smith-jr" if partner == "HOU" else "sas-julian-champagnie"
+            )
+            other = dict(playerId=player, fromTeamId=partner, toTeamId="BOS")
+            proposal = dict(
+                teamIds=["BOS", partner], playerTransfers=[leg, other], pickTransfers=[]
+            )
+            return dict(
+                id="m" + partner,
+                requiresAction=True,
+                tradeOffer=dict(
+                    proposingTeamId=partner,
+                    inboxMessageId="m" + partner,
+                    status="pending",
+                    expiresDate="2026-10-08",
+                    proposal=proposal,
+                ),
+            )
+
+        a, b = msg("HOU"), msg("SAS")
+        teams = [
+            dict(id=x, picks=dict(ledger=dict(assets=[dict(id=x + ":2030:1")])))
+            for x in ("BOS", "HOU")
+        ]
+        state = dict(
+            currentDate="2026-10-01",
+            userTeamId="BOS",
+            inbox=[a, b],
+            teams=teams,
+            leagueTrades=[],
+        )
+        require_counter(state)
+        for kwargs in [
+            dict(inbox=[b, a]),
+            dict(inbox=[a]),
+            dict(teams=teams[:1]),
+            dict(
+                inbox=[a, dict(b, tradeOffer=dict(b["tradeOffer"], status="rejected"))]
+            ),
+            dict(leagueTrades=[{}]),
+            dict(inbox=[dict(a, requiresAction=False), b]),
+        ]:
+            with self.assertRaises(ValueError):
+                require_counter({**state, **kwargs})
+
     def test_campaign_and_identity(self):
-        self.assertEqual(len(CHECKPOINTS), 16)
-        self.assertEqual(len({v.key for v in CHECKPOINTS}), 16)
+        self.assertEqual(len(CHECKPOINTS), 17)
+        self.assertEqual(len({v.key for v in CHECKPOINTS}), 17)
         game = CHECKPOINTS[0]
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

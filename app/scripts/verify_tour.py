@@ -1,4 +1,4 @@
-"""같은 호스트에 둔 별도 체험판의 16개 저장, 장면 전환, 자동 저장 공간과 백업을 검사한다."""
+"""같은 호스트에 둔 별도 체험판의 17개 저장, 장면 전환, 자동 저장 공간과 백업을 검사한다."""
 
 from argparse import ArgumentParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -41,11 +41,11 @@ def run(page, url, shots):
     save(page, 5)
     page.goto(url + "tour")
     expect(loc("#tour-play")).to_be_visible()
-    expect(loc(".tour-list button")).to_have_count(16)
+    expect(loc(".tour-list button")).to_have_count(17)
     expect(loc(".tour-load b")).to_have_text("0")
     for width in [320, 390, 768, 1024, 1500]:
         page.set_viewport_size({"width": width, "height": 965})
-        for key, count in [(8, 3), (9, 4), (10, 2), (11, 7), (0, 16)]:
+        for key, count in [(8, 3), (9, 5), (10, 2), (11, 7), (0, 17)]:
             click(f'[data-stage="{key}"]')
             expect(loc(".tour-list button")).to_have_count(count)
             expect(loc(".tour-menu option")).to_have_count(count)
@@ -74,6 +74,7 @@ def run(page, url, shots):
         "09-wire": "#nw-detail",
         "09-pause": "#btn-sim-reg-end",
         "09-development": "#nw-kind",
+        "09-counter": "#btn-counter-incoming-offer",
         "10-career": "#career-waiting",
         "10-return": "#career-waiting",
         "11-affiliate": "#affiliate-desk",
@@ -129,6 +130,21 @@ def run(page, url, shots):
                 click("#season-pause")
                 click("#season-stop")
                 loc("#season-pause").wait_for(state="hidden")
+            if key == "09-counter":
+                click("#btn-counter-incoming-offer")
+                click('button[title="HOU 원픽 · 2030 1R"]')
+                click("#btn-propose-trade")
+                click("#gm-counter")
+                click("#btn-propose-trade")
+                expect(loc("#gm-sign")).to_be_enabled()
+                click("#gm-sign")
+                click("#tab-news")
+                page.select_option("#nw-topic", "trade")
+                expect(
+                    loc('.nw-card[data-kind="official"]').filter(
+                        has_text="Derrick White"
+                    )
+                ).to_have_count(1)
             if key == "10-career":
                 click("#cr-jobs")
                 loc(".cr-gm-deal .cr-accept").first.click()
@@ -224,7 +240,7 @@ def run(page, url, shots):
         expect(loc("#fn-desk .fn-head")).to_contain_text("BOS")
     assert not errors, errors
     print(
-        "16개 장면, 같은 주소의 일반판과 체험판 5번 슬롯 분리, JSON 이관 통과",
+        "17개 장면, 같은 주소의 일반판과 체험판 5번 슬롯 분리, JSON 이관 통과",
         flush=True,
     )
 

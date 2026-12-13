@@ -110,6 +110,20 @@ CHECKPOINTS = (
         ),
     ),
     Stop(
+        "09-counter",
+        "BOS",
+        2026,
+        "inbox",
+        None,
+        "160-counter",
+        "화이트를 원하는 두 구단",
+        "휴스턴과 샌안토니오가 데릭 화이트를 원합니다. 한 팀과 협상을 마치고 나머지 제안과 공식 기사를 확인하세요.",
+        (
+            "휴스턴의 오퍼에서 역제안을 열고 휴스턴의 2030년 1라운드 픽을 추가한 뒤 제안하세요.",
+            "보스턴의 2030년 1라운드 픽을 요구하는 역제안을 불러와 다시 제안하세요. 합의 후 확정하고 소식함과 뉴스를 비교하세요.",
+        ),
+    ),
+    Stop(
         "10-career",
         "BOS",
         2026,
@@ -318,6 +332,52 @@ def development_report(state):
     raise ValueError("선수별 도약 이력과 단장 실적의 근거가 다릅니다.")
 
 
+def require_counter(state):
+    """두 구단의 요청과 2차 협상에 필요한 두 팀의 원픽을 확인한다."""
+    messages = [m for m in state.get("inbox", []) if m.get("tradeOffer")]
+    if (
+        state.get("userTeamId") != "BOS"
+        or state.get("currentDate") != "2026-10-01"
+        or len(messages) != 2
+        or state.get("leagueTrades")
+    ):
+        raise ValueError("화이트에 대한 오퍼 두 건이 온 시점을 확인하세요.")
+    for m, partner, player in zip(
+        messages, ("HOU", "SAS"), ("hou-jabari-smith-jr", "sas-julian-champagnie")
+    ):
+        offer = m["tradeOffer"]
+        proposal = offer.get("proposal", {})
+        players = proposal.get("playerTransfers", [])
+        if (
+            not m.get("requiresAction")
+            or not m.get("id")
+            or offer.get("inboxMessageId") != m["id"]
+            or offer.get("proposingTeamId") != partner
+            or offer.get("expiresDate") != "2026-10-08"
+            or offer.get("status") != "pending"
+            or set(proposal.get("teamIds", ())) != {"BOS", partner}
+            or proposal.get("pickTransfers")
+            or {
+                "playerId": "bos-derrick-white",
+                "fromTeamId": "BOS",
+                "toTeamId": partner,
+            }
+            not in players
+            or {"playerId": player, "fromTeamId": partner, "toTeamId": "BOS"}
+            not in players
+        ):
+            raise ValueError(f"{partner}의 제안 순서, 자산과 유효기간을 확인하세요.")
+    for club in ("HOU", "BOS"):
+        team = next((t for t in state["teams"] if t["id"] == club), {})
+        assets = team.get("picks", {}).get("ledger", {}).get("assets", [])
+        if not any(
+            p.get("id") == club + ":2030:1"
+            and not (p.get("lock") or p.get("forfeit") or p.get("frozen"))
+            for p in assets
+        ):
+            raise ValueError(f"{club}의 2030년 원픽을 확인하세요.")
+
+
 def require_draft_exchange(state):
     """추첨 결과를 보는 장면에서 6월 거래까지 직접 재현할 수 있어야 한다."""
     off = state.get("offseason") or {}
@@ -421,6 +481,8 @@ def prepare(stop, path, photo):
         require_sign_trade(state)
     if stop.key == "10-return":
         require_reunion(state)
+    if stop.key == "09-counter":
+        require_counter(state)
     if stop.key == "09-development":
         development_report(state)
     raw = json.dumps(
