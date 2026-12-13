@@ -26,7 +26,7 @@ const { chromium } = require('playwright'); const path = require('path');
     // R4 AI 구단: 마감 주간엔 요청 선수를 실제 입찰로 판다 → 요청 종료(이적)·표시 해제
     { fresh(); let done = null; for (const t of ts()) { const rk = trqRanks(); for (const p of G.teams[t].filter(q => trqElig(t, q, rk[q.id]))) { trqMake(t, p, rk[p.id] <= TRQ_STAR, 'reg'); } }
       while (G.S.day < DEADLINE_DAY - 4) stepOne(); const open0 = G.treqs.filter(q => q.st === 'open').length; trqTick(); const tr = G.treqs.filter(q => q.st === 'traded');
-      done = tr[0]; const p = done && findPlayer(done.pid);
+      done = tr.find(q => { const x = findPlayer(q.pid); return x && x.team === q.to; }) || tr[0]; const p = done && findPlayer(done.pid);   /* 예시: 요청 이적 뒤 다른 거래로 다시 옮겨진 선수(실제로도 있음 — 오프시즌 거래가 늘며 생김)는 빼고 고른다 */
       ok('R4', tr.length > 0 && p && p.team === done.to && !trqOpen(p) && !p.flag.includes('trade_req') && G.tradeLog.some(x => x.tag === 'treq'), `요청 ${open0}건 중 마감 주간 첫날 ${tr.length}건 이적${p ? ` (예: ${p.name} ${ABBR[done.t]}→${ABBR[done.to]})` : ''}`); }
     // R5 우리 선수 요청: 중요 메시지 · 잔류 설득은 기분·분위기 하락 · 연장 협상 거부
     { fresh(); const rk = trqRanks(), p = G.teams[u].filter(q => !q.rookie && !q.td && !q.tw && q.years >= 2).sort((a, c) => rk[a.id] - rk[c.id])[0]; const m0 = p.mood, sh0 = G.chem ? G.chem.shock[u] || 0 : 0;

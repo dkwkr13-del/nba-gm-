@@ -325,7 +325,8 @@ function mtEval(teams, mv, pr = {}) {   /* AI 구단마다 받아들일지(숨�
   withProt(pr, () => { for (const t of lg.T) { if (t === G.user) continue; const x = lg.per[t], e = aiTradeEval(t, x.iP, x.oP, x.iK, x.oK); const need = e.need + MT_FRICTION; res[t] = { gain: e.gain, need, ok: e.gain >= need }; } });
   return Object.assign(lg, { ev: res, all: Object.values(res).every(r => r.ok) }); }
 function mtExec(teams, mv, pr = {}, tag = 'user') {
-  const lg = mtLegal(teams, mv, pr); if (!lg.ok) return lg; const T = lg.T, pb = {}; for (const t of T) pb[t] = payroll(t);
+  const lg = mtLegal(teams, mv, pr); if (!lg.ok) return lg; { const e = typeof aiRosterLow === 'function' ? aiRosterLow(mv.filter(m => m.k === 'p'), tag) : null; if (e) return e; }   /* AI 오프시즌 로스터 하한(market.js) */
+  const T = lg.T, pb = {}; for (const t of T) pb[t] = payroll(t);
   for (const t of T) { const x = lg.per[t]; if (x.tpe == null) hcAfterTrade(t, x.inM, x.out, x.pay, x.oP); }
   if (typeof tpeUse === 'function') for (const t of T) { const x = lg.per[t]; if (x.tpe != null) tpeUse(t, x.tpe, x.inM); else tpeMake(t, x.oP, x.inM, pb[t], x.pay, false); }
   protApply(pr, mv.filter(m => m.k === 'k').map(m => m.id));

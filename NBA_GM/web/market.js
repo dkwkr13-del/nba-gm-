@@ -70,8 +70,17 @@ function tradeCapSettle(s, b, lg) {   /* 체결 직전(선수 이동 전) 호출
     if (lg.tpeU != null) tpeUse(s, lg.tpeU, lg.inUm); else tpeMake(s, lg.gv, lg.inUm, pb0, lg.pu, lg.gv.some(p => p.snt && p.snt.y === G.year && p.snt.from === s));
     if (lg.tpeA != null) tpeUse(b, lg.tpeA, lg.inAm); else tpeMake(b, lg.gt, lg.inAm, pb1, lg.pa, lg.gt.some(p => p.snt && p.snt.y === G.year && p.snt.from === b)); }
 }
+/* AI 오프시즌 로스터 하한(2026-12-13): 오프시즌 거래를 실제 수준(시즌당 20건 남짓)으로 늘리자 AI가 2대1 거래·연봉 덜기를 이어 로스터 11명까지 내려간 경우가 생겼다.
+   리그 규칙(최소 인원)은 정규시즌에만 걸리지만, AI 구단은 오프시즌에도 12명 아래로 내려가는 거래를 하지 않는다(거래 불변식 market_test M1: 12~15명) */
+function aiRosterLow(mv, tag) {
+  if (tag === 'user' || !(G.phase === 'off' || G.phase === 'pre')) return null; const d = {};
+  for (const m of mv) { if (isRight(m.P)) continue; d[m.from] = (d[m.from] || 0) - 1; d[m.to] = (d[m.to] || 0) + 1; }
+  for (const t in d) if (+t !== G.user && G.teams[t].length + d[t] < 12 && d[t] < 0) return { ok: false, msg: `${ABBR[t]} 로스터 12명 미만(AI 오프시즌)` };
+  return null;
+}
 function execTradeAB(s, b, sendP, recvP, sendK, recvK, tag, cs) {
   const lg = tradeLegal(s, sendP, b, recvP, sendK, recvK, cs); if (!lg.ok) return lg;
+  { const e = aiRosterLow(sendP.map(id => ({ P: findPlayer(id), from: s, to: b })).concat(recvP.map(id => ({ P: findPlayer(id), from: b, to: s }))), tag); if (e) return e; }
   tradeCapSettle(s, b, lg);
   for (const p of lg.gv) moveAsset(p, s, b);
   for (const p of lg.gt) moveAsset(p, b, s);
@@ -98,7 +107,7 @@ function aiTryTrade(panic, tag) {
 // 트레이드 데드라인: 리빌딩 팀들이 차례로 시장에 내놓고, 경쟁 팀들이 실제 패키지로 입찰 (최고 제안 채택)
 /* 마감 시즌(2026-12-12): 실제 2025-26 시즌 중 트레이드 29건 중 28건이 마감 주간(1월 30일~2월 5일), 그 전은 1월 9일 1건뿐.
    게임은 평소 하루 확률을 낮추고(12월 23일(경기일 30) 전 0.3% · 그 뒤 1%) 마감 주간(경기일 48~51)엔 하루 6팀이 판매를 시도한다. 마감일 당일 판매 팀 12곳 × 후보 2명 */
-const DL_SELLERS = 12, DL_CANDS = 2, DLWK_TRIES = 6, tradeP = d => d >= 38 ? .04 : d >= 30 ? .01 : .003;   /* 1월 9일 이후: 마감 전 몇 주 협상이 열리고(aineg.js) 대부분 마감 주에 성사 */
+const OFF_TRIES = 16, PRE_P = .1, DL_SELLERS = 12, DL_CANDS = 2, DLWK_TRIES = 6, tradeP = d => d >= 38 ? .04 : d >= 30 ? .01 : .003;   /* 1월 9일 이후: 마감 전 몇 주 협상이 열리고(aineg.js) 대부분 마감 주에 성사 */
 function aiDeadline() {
   let n = 0; const sellers = [...Array(30).keys()].filter(t => t !== G.user && (typeof plRebuilding === 'function' ? plRebuilding(t) : teamMode(t) === 'rebuild')).sort(() => rnd() - .5).slice(0, DL_SELLERS);
   for (const s of sellers) for (const X of sellCands(s).slice(0, DL_CANDS)) { const bid = bestDeal(s, X, [], { panic: true }); if (bid && doDeal(bid, 'deadline').ok) n++; }
@@ -143,6 +152,11 @@ function dumpTry(t, f) {
   return 0;
 }
 
+/* 오프시즌 연봉 덜기(2026-12-13): 실제 오프시즌 트레이드의 상당수가 사치세·에이프런 팀이 연봉을 덜어 내는 거래(2라운드·현금만 받음). 오프시즌 단계마다 택스 팀이 25% 확률로 시도 */
+const DUMP_P_OFF = .25;
+function aiDumpOff() { const k = price(G.year); let n = 0;
+  for (let t = 0; t < 30; t++) { if (t === G.user || payroll(t) <= P.TAX * k || G.teams[t].length <= 12 || hrand('dumpo', G.year, G.t, t) >= DUMP_P_OFF) continue; n += dumpTry(t, 1); }
+  return n; }
 function aiDumpDay() {
   const S = G.S; if (G.phase !== 'reg' || !S || G.flags.deadlinePassed || S.day < DUMP_D0 || S.day >= DEADLINE_DAY || S.dumpD === S.day) return 0; S.dumpD = S.day;
   const f = seasonFrac(S.day), k = price(G.year); let n = 0;
@@ -154,7 +168,8 @@ function aiMarketTick() {
   if (!G.picks || G.over) return;
   if (G.phase === 'reg' && !G.flags.deadlinePassed && G.S && G.S.day < DEADLINE_DAY && G.S.day > 5) { if (G.S.day >= DEADLINE_DAY - 4) { for (let i = 0; i < DLWK_TRIES; i++) aiTryTrade(false, 'dlwk'); } else if (rnd() < tradeP(G.S.day)) aiTryTrade(false); }   /* 마감 주간은 하루 여러 팀이 시장에 나오고, 협상을 길게 끌지 않고 바로 체결 */
   if (G.phase === 'reg') aiDumpDay();
-  else if (G.phase === 'off') { if (rnd() < .2) aiTryTrade(false); }
+  else if (G.phase === 'off') { if (rnd() < .2) aiTryTrade(false); for (let i = 0; i < OFF_TRIES; i++) aiTryTrade(false, 'off'); aiDumpOff(); }   /* 오프시즌: 실제 드래프트 밖 트레이드 2024년 18건·2025년 25건(Hoops Rumors 오프시즌 목록), 대부분 7월 — 종전처럼 가끔은 며칠 걸리는 협상(aineg.js, 소문이 남)으로, 나머지는 바로 체결 */
+  else if (G.phase === 'pre') { if (rnd() < PRE_P) aiTryTrade(false, 'off'); }   /* 9~10월 캠프 무렵에도 가끔(2024 KAT 10월 2일·McDaniels 10월 15일, 2025 Bufkin 9월 16일) */
   if (G.phase === 'reg' && G.S && G.S.day >= TRQ_D0 && G.S.day < DEADLINE_DAY - 5 && G.S.trqD !== G.S.day) { G.S.trqD = G.S.day; trqRoll('reg'); }   /* 트레이드 요청(시즌 중) */
   trqTick();
   if (typeof negTick === 'function') negTick();

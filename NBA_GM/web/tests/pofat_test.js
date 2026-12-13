@@ -11,7 +11,7 @@ const { chromium } = require('playwright'); const path = require('path');
     const runPO = () => { let k = 0; const hist = []; while (G.phase === 'po' && G.po.ran < 4 && k++ < 40) { const r0 = G.po.ran; poPlayDay(); const h = Object.assign({}, G.S.fat); Object.defineProperty(h, 'r0', { value: r0 }); hist.push(h); } return hist; };
     // F1 피로는 실제 출전 분에서 쌓이고, 짧게 돌리는 감독의 주전일수록 많이 쌓인다. 숫자는 화면에 없다
     { fresh(); const S = G.S, f0 = Object.keys(S.fat).length; const hist = runPO(); const peak = {}, pk1 = {}; for (const h of hist) for (const id in h) { peak[id] = Math.max(peak[id] || 0, h[id]); if (h.r0 === 0) pk1[id] = Math.max(pk1[id] || 0, h[id]); }
-      const byDepth = { 7: [], 8: [], 9: [] }; for (const s of G.po.series.filter(s => s.round === 0)) for (const t of [s.a, s.b]) { const top = G.teams[t].filter(p => !G.S.inj[p.id]).sort((a, c) => c.est - a.est)[0];   /* 부상으로 빠진 에이스는 출전 분이 없으니 뛰는 1옵션을 본다 */ if (top && pk1[top.id] != null) byDepth[poDepth(t)].push(pk1[top.id]); }   /* 같은 1라운드 안의 최고치로 비교 — 누가 더 오래 살아남았는지(경기 수)가 섞이지 않게 */
+      const byDepth = { 7: [], 8: [], 9: [] }; for (const s of G.po.series.filter(s => s.round === 0)) for (const t of [s.a, s.b]) { const top = G.teams[t].filter(p => !G.S.inj[p.id] && !(G.S.ret && G.S.ret[p.id] && G.S.ret[p.id].lim > 0)).sort((a, c) => c.est - a.est)[0];   /* 부상으로 빠진 에이스는 출전 분이 없으니 뛰는 1옵션을 본다(부상 복귀 출전 제한 중인 선수도 같은 이유로 뺀다) */ if (top && pk1[top.id] != null) byDepth[poDepth(t)].push(pk1[top.id]); }   /* 같은 1라운드 안의 최고치로 비교 — 누가 더 오래 살아남았는지(경기 수)가 섞이지 않게 */
       const av = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null, a7 = av(byDepth[7]), a9 = av(byDepth[9]), hi = Object.values(peak).filter(v => v > 60).length;
       ok('F1', f0 > 0 && hi > 0 && (a7 == null || a9 == null || a7 > a9), `시작값 ${f0}명 · 피로 '무거움' 이상 도달 ${hi}명 · 팀 1옵션 최고 피로 평균: 7인 로테이션 ${a7 == null ? '-' : a7.toFixed(0)} vs 9인 ${a9 == null ? '-' : a9.toFixed(0)}(숨김 값, 검증 로그만)`); }
     // F2 감독 판단: 피로 구간에 따라 출전 상한, 유형·탈락 위기·7차전에 따라 다르다. 상한은 출전 분 계획(합 240)에 반영
@@ -47,7 +47,7 @@ const { chromium } = require('playwright'); const path = require('path');
       ok('F6', N && N.live && (k.elim || k.g7 || (!o1 && /반대/.test(m1))) && /논리는 잘 안 맞|지면 끝|여유/.test(s1) && off && capSet && capSet.v === off.v && (off.v === 'rest' ? plan === 0 : plan <= off.v + .01),
         `'${FAT_WORD[fatBand(88)]}' 주전 더 뛰게 → "${m1.slice(0, 30)}…" · 시리즈 논거(${k.my.join('-')}) → "${s1.slice(0, 26)}…" · 줄이기 합의 "${off && off.l}" → 다음 경기 계획 ${plan.toFixed(0)}분`); }
     // F7 직권 지시: 감독 관계 악화, 우리 지시가 감독 판단보다 우선
-    { fresh(); poPlayDay(); const S = G.S, p = G.teams[u].filter(z => !S.inj[z.id]).sort((a, c) => c.est - a.est)[0]; S.fat[p.id] = 70; const x = stfOf(u, 'hc'), t0 = stPerson(x, 'hc').trust;
+    { fresh(); poPlayDay(); const S = G.S, p = G.teams[u].filter(z => !S.inj[z.id]).sort((a, c) => c.est - a.est)[0], x = stfOf(u, 'hc'); S.fat[p.id] = 70 + (FAT_SHIFT[x && x.arch] || 0); const t0 = stPerson(x, 'hc').trust;   /* 감독 유형별 피로 기준 차(FAT_SHIFT)를 더해 감독이 보는 피로를 70으로 맞춘다 */
       stkOpen('fat', p.id); stkSay('more'); stkSay('force'); const t1 = stPerson(x, 'hc').trust, c = S.poCap[p.id];
       ok('F7', c && c.v === 'none' && c.by === 'force' && poCapOf(S, u, p) === 48 && poCoachCap(S, u, p) < 48 && t1 < t0 && G.mem.some(m => m.who === 'CO' + x.id && /직권/.test(m.text)), `감독 판단 ${poCapWord(poCoachCap(S, u, p))} → 직권 ${poCapWord(poCapOf(S, u, p))} · 관계 ${t0}→${t1}`); }
     // F8 개발 코치 대화(훈련 효과): 나이에 안 맞는 포커스였으면 인정하고 다음 시즌 포커스 제안 → 수락 시 실제 포커스 변경. 맞았으면 방어

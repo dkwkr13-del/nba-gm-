@@ -33,8 +33,8 @@ const { chromium } = require('playwright'); const path = require('path');
       const o = JSON.parse(js); G = o.G; RNG.s = o.rng; const c3b = G.convs.find(x => x.id === c3.id); talkAct(c3b.id, { k: 'take' }); const B = c3b.turns.slice(-3).map(t => t.txt).join('|');
       ok('N14', A === B && stA === c3b.st, `저장/복원 후 '역제안대로' 응답 동일 (${c3b.st})`);
       const s3 = snap(); const gv = c3b.tent ? c3b.tent.give.map(id => findPlayer(id).name) : [], gt = c3b.tent ? c3b.tent.get.map(id => findPlayer(id).name) : [];
-      const rc = talkAct(c3b.id, { k: 'confirm' }); const moved = c3b.tent && c3b.tent.give.every(id => findPlayer(id).team === t3) && c3b.tent.get.every(id => findPlayer(id).team === me());
-      ok('N03', ctr && c3b.st === 'closed' && rc.ok && moved && s2 === s3 && (G.tradeLog || []).length === 1, `${c3b.turns.length}턴: 보냄 ${gv.join(', ')} ↔ 받음 ${gt.join(', ')} / 확정 전 소유권 불변 ${s2 === s3}`);
+      const nL = (G.tradeLog || []).length, rc = talkAct(c3b.id, { k: 'confirm' });   /* nL: 확정 전 거래 원장(프리시즌 AI 거래가 있을 수 있음) */ const moved = c3b.tent && c3b.tent.give.every(id => findPlayer(id).team === t3) && c3b.tent.get.every(id => findPlayer(id).team === me());
+      ok('N03', ctr && c3b.st === 'closed' && rc.ok && moved && s2 === s3 && (G.tradeLog || []).length === nL + 1, `${c3b.turns.length}턴: 보냄 ${gv.join(', ')} ↔ 받음 ${gt.join(', ')} / 확정 전 소유권 불변 ${s2 === s3}`);
       ok('N05b', memOf(c3b.who, 'trade_done').length === 1 && /트레이드 체결/.test(c3b.summary), c3b.summary);
     }
     // N02 기억: 무리한 제안 → 다음 대화 첫마디·인내 변화

@@ -418,6 +418,25 @@ function contractOptions(p, Y, t) {   // 실제 계약의 선수/팀 옵션 (opt
   if (typeof say === 'function' && (t === G.user || next >= 15)) say(msg, t === G.user ? 'hot' : '');
 }
 /* AI 구단 t가 페이롤 pay에서 FA p를 영입할 수 있는가: 미정 연봉·미니멈급(3×물가 이하)은 항상, 그 외는 1차 에이프런과 구단주 한도(재정 등급·성향, finance.js aiPayCap) 이내일 때만 */
+/* AI 오프시즌 FA 영입 수단(2026-12-13, 룰_CBA재정 §4·§66-K): 사용자 팀과 같은 규칙. 캡 공간 → 베테랑 미니멈 → NT-MLE(서명 뒤 1차 에이프런 이하) → TP-MLE(2차 이하), MLE는 팀당 오프시즌 1번.
+   예전에는 1차 에이프런 아래이기만 하면 캡 위 팀도 어떤 FA든 요구액 그대로 데려가, 실제로는 캡 공간이 있는 팀에 가거나 MLE로 몸값을 낮춰야 할 선수가 강팀에 그대로 갔다.
+   cap: 내줄 수 있는 최고액(요구액이 넘으면 늦은 시장 할인에 씀). 반환 { how, cap } 또는 null */
+function aiFaHow(t, p, pay, yi) {
+  const k = price(yi), room = P.CAP * k - pay, mle = !(G.aiMle && G.aiMle.y === yi && G.aiMle.t[t]), lim = Math.min(P.AP1 * k, typeof aiPayCap === 'function' && (G.user != null || G.fin) ? aiPayCap(t, yi) : 1e9);
+  const minS = minPay(p, yi);
+  if (p.sal <= minS * 1.001 + 1e-6) return { how: 'min', cap: p.sal };
+  const opts = [];
+  if (room > minS && pay + Math.min(room, p.sal) <= lim + 1e-6) opts.push({ how: 'room', cap: room });
+  if (mle && pay + P.NTMLE * k <= P.AP1 * k && pay <= lim) opts.push({ how: 'ntmle', cap: Math.min(P.NTMLE * k, P.AP1 * k - pay) });
+  else if (mle && pay + P.TPMLE * k <= P.AP2 * k && pay <= lim) opts.push({ how: 'tpmle', cap: Math.min(P.TPMLE * k, P.AP2 * k - pay) });
+  if (!opts.length) return { how: 'min', cap: minS };
+  return opts.sort((a, b) => b.cap - a.cap)[0];
+}
+/* 늦은 시장: 첫 번째 돌림에선 요구액 그대로, 두 번째부터 내줄 수 있는 돈이 요구액의 75%·50% 이상이면 그 돈에 계약한다(설계 추정 — 실제로도 여름이 지나며
+   남은 FA는 MLE·미니멈으로 몸값을 낮춘다). 요구액 산정 전이면 시장가로 본다 */
+const FA_LATE = [1, .75, .5];
+function aiFaAsk(p, yi) { if (!(p.sal > 0)) { const o = marketOffer(p, yi); p.sal = o.sal; p.years = o.yrs; } return p.sal; }
+function aiFaAfford(t, p, pay, yi, pass) { const h = aiFaHow(t, p, pay, yi), a = aiFaAsk(p, yi); return a <= h.cap + 1e-6 || h.cap >= a * FA_LATE[Math.min(2, pass)] - 1e-6; }
 function aiFaFits(t, p, pay, yi) {
   return p.sal <= 0 || pay + p.sal <= Math.min(P.AP1 * price(yi), typeof aiPayCap === 'function' && (G.user != null || G.fin) ? aiPayCap(t, yi) : 1e9) || p.sal <= 3 * price(yi);
 }
@@ -488,11 +507,13 @@ function offseasonRest() {
   G.fa.sort((a, b) => b.est - a.est);
   for (let pass = 0; pass < 3; pass++) for (const t of Object.keys(G.teams).map(Number).sort((a, b) => G.wins[a] - G.wins[b])) {
     const R = G.teams[t]; if (t === G.user || !G.fa.length || R.length >= (typeof aiStdTarget === 'function' ? aiStdTarget(t, Y + 1) : 15)) continue; const pay = payroll(t);   /* 택스 팀 다수는 15번째 자리를 비워 둔다(twoway.js aiStdTarget) */
-    const elig = G.fa.filter(p => !(typeof buyoutBlock === 'function' && p.buyout && buyoutBlock(t, p)) && !p.slHold && aiFaFits(t, p, pay, Y + 1));
+    const elig = G.fa.filter(p => !(typeof buyoutBlock === 'function' && p.buyout && buyoutBlock(t, p)) && !p.slHold && aiFaFits(t, p, pay, Y + 1) && aiFaAfford(t, p, pay, Y + 1, pass));
     const p = typeof aiFaPick === 'function' ? aiFaPick(t, elig, pass) : elig[0];   /* 궁합·선수 선호 반영(aichem.js) — 없으면 추정 OVR 순 첫 후보 */
     if (p) {
       if (p.sal <= 0) { const o = marketOffer(p, Y + 1); p.sal = o.sal; p.years = o.yrs; }
-      if (P.CAP * price(Y + 1) - pay > p.sal && p.est >= 76) p.sal *= 1.12;
+      const h = aiFaHow(t, p, pay, Y + 1); p.sal = Math.min(p.sal, h.cap);   /* 수단 한도 안에서(늦은 시장이면 한도까지 낮춰) */
+      if (h.how === 'room' && p.est >= 76) p.sal = Math.min(p.sal * 1.12, h.cap);   /* 캡 공간 팀의 웃돈(공간 안에서) */
+      if (h.how === 'ntmle' || h.how === 'tpmle') { if (!G.aiMle || G.aiMle.y !== Y + 1) G.aiMle = { y: Y + 1, t: {} }; G.aiMle.t[t] = h.how; }
       G.fa.splice(G.fa.indexOf(p), 1); p.team = t; R.push(p); if (typeof markFA === 'function') markFA(p, t); } }
   for (const t in G.teams) { const R = G.teams[t]; if (+t === G.user) continue;
     while (R.length > 15) { const c = R.reduce((a, b) => (a.est + (a.rookie && a.pick && a.pick <= 30 ? 5 : 0)) < (b.est + (b.rookie && b.pick && b.pick <= 30 ? 5 : 0)) ? a : b); if (typeof cutPlayer === 'function') cutPlayer(+t, c, { kind: 'cut' }); else { R.splice(R.indexOf(c), 1); c.team = null; c.sal = 0; G.fa.push(c); } }
@@ -624,7 +645,9 @@ function boxRec(S, t, act, lines) {   /* 박스 한 줄씩 시즌(p.ss)·플레�
    난수: 경기마다 주 난수 1회로 시드를 받아 엔진 전용 난수(mulberry32)를 쓴다 — 경기 안의 난수 사용량이 바뀌어도 시즌 난수열(부상 등)은 경기 수만큼만 움직인다.
    보정값 출처: 리그 평균(B-Ref 2025-26 정규·2026 플레이오프 팀 경기당, boxaudit 표), 구역별 2점 성공률(설계 추정 — NBA 슛 거리별 리그 평균 근사),
    수비·OVR·숨은 기여·클러치 강도는 여러 시드 장기 시뮬레이션의 팀 승수 분포·실제 선수 기록 비율로 맞춘 설계값(측정은 룰_경기엔진 [ENG-PX]). */
-const PX = { pace: 97.6, poPace: 93.8, poEff: .955, poAst: .86, poNs: .1, Z: [.655, .44, .425], ns: .07, tmReb: .115, stl: .58, kP: .08, kI: .08, kH: .003, kO: .005, kE: .03, kTo: .5, kC: .3, kOff: -.02, kT: .25, kOr: 1, kB: .9, kL: .06, lgStl: 8, lgAst: 78, ftOr: .5, eR: 1.25, eA: 1.25 };
+const PX = { pace: 97.6, poPace: 93.8, poTo: 1.035, poEff: .955, poAst: .86, poNs: .1, Z: [.655, .44, .425], ns: .07, tmReb: .115, stl: .58, kP: .08, kI: .08, kH: .003, kO: .005, kE: .03, kTo: .5, kC: .3, kOff: -.02, kT: .25, kOr: 1, kB: .9, kL: .06, lgStl: 8, lgAst: 78, ftOr: .5, eR: 1.25, eA: 1.25 };
+/* poTo(2026-12-13): 플레이오프 포제션당 실책 배율. 실제 2026 플레이오프 경기당 실책 14.4 = 정규 14.5와 거의 같은데 페이스는 느리다(포제션당 실책이 약 3.5% 많다, B-Ref).
+   같은 실책률을 쓰면 게임 플레이오프 실책이 13.2~13.6(boxaudit B7, 시드 3묶음)으로 낮았다. 1.035 = (14.4/14.5)×(정규 페이스/플레이오프 페이스 97.6/93.8) */
 /* PX: pace·poPace 포제션(팀당 48분) · poEff·poAst·poNs 플레이오프 효율·어시스트·비슈팅 파울 · Z 구역별 리그 2점 성공률(골밑·근거리·중거리) · ns 비슈팅 파울 확률 · tmReb 팀 리바운드 비율 ·
    stl 턴오버 중 스틸 비율(8.4/14.5) · kP·kI 외곽·골밑 수비 능력치 10점당 로짓 · kH 숨은 기여 1점당 · kO 코트 위 OVR 1점당 · kE 기대 점수 차 1점당 · kTo 상대 스틸 → 턴오버 · kC 클러치 값 ·
    kOff 전체 효율 · kT 막판 1~3점 뒤진 공격 집중 · kB 블록 · kL 점수 차 10점당 · lgStl·lgAst 코트 위 STL%·AST% 합 기준 · ftOr 자유투 뒤 공격 리바운드 배율 · eR·eA 리바·어시 기록 집중 지수 */
@@ -718,7 +741,7 @@ function pxGame(S, h, a, ctx) {   /* 한 경기 전체: 결과 {ph, pa, ot, q, L
     if (R() < (po ? PX.poNs : PX.ns)) foul(D, ID);   /* 비슈팅 파울(팀 파울) */
     while (live && play < 6) {
       play++; const ui = pickW(O, IO, 'uw'), x = O.X[ui], s = O.st[ui], stlD = sum(D, ID, 'stl');
-      if (R() < x.to * (1 + PX.kTo * (stlD / PX.lgStl - 1))) { s.tov++; if (R() < clamp(PX.stl * stlD / PX.lgStl, .3, .8)) D.st[pickW(D, ID, 'stl')].stl++; live = false; break; }
+      if (R() < x.to * (po ? PX.poTo : 1) * (1 + PX.kTo * (stlD / PX.lgStl - 1))) { s.tov++; if (R() < clamp(PX.stl * stlD / PX.lgStl, .3, .8)) D.st[pickW(D, ID, 'stl')].stl++; live = false; break; }
       if (R() < x.q) { foul(D, ID); let last = false; for (let f = 0; f < 2; f++) { s.fta++; const mk = R() < x.pft; if (mk) { s.ftm++; s.pts++; sc[off]++; } if (f === 1) last = !mk; }
         if (!last) { live = false; break; } if (R() < PX.tmReb) { if (R() < .3) continue; live = false; break; } const or = sum(O, IO, 'orb') * PX.kOr * PX.ftOr, dr = sum(D, ID, 'drb');
         if (R() < or / (or + dr)) { const j = pickW(O, IO, 'orw'); O.st[j].reb++; O.st[j].orb++; dur += 5; continue; } D.st[pickW(D, ID, 'drw')].reb++; live = false; break; }
