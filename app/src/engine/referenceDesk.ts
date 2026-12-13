@@ -3,9 +3,10 @@ import {
   contractLabels,
   sourceBook,
   type ContractEvidence,
-  type openingContracts,
+  openingContracts,
   type openingPicks,
 } from './sourceAudit';
+import { priorCharges } from './openingReview';
 import { salaryLines } from './financeBook';
 import { openingPlayer } from './contractRecord';
 import { pickNote, relatedPicks } from './pickNotes';
@@ -54,11 +55,15 @@ function why(ref: ContractEvidence) {
       : '두 연봉표가 가리키는 같은 금액으로 개막 급여와 팀 총액을 조정했습니다.';
   if (ref.twoWay)
     return '투웨이는 일반 샐러리캡에서 제외합니다. 공개 급여에는 계약 시점에 따른 일할 계산이 포함될 수 있습니다.';
+  if (ref.precision?.[0]?.source === 'minimum')
+    return 'ESPN 급여 순위와 10년 이상 경력 최저 연봉표의 2년 계약 첫 급여가 일치합니다. 공개 구단 표보다 1달러 높습니다.';
   if (ref.precision?.length)
     return (
-      (ref.precision[0].source === 'espn'
-        ? 'ESPN의 급여와 공개 계약표의 기본급·캡 산입액'
-        : '지명 순번별 신인 급여와 공개 캡 산입액') +
+      (ref.precision[0].source === 'ranking'
+        ? 'ESPN 급여 순위와 공개 계약표의 기본급·캡 산입액'
+        : ref.precision[0].source === 'espn'
+          ? 'ESPN의 급여와 공개 계약표의 기본급·캡 산입액'
+          : '지명 순번별 신인 급여와 공개 캡 산입액') +
       '이 일치하는 연도는 달러 단위로 조정했습니다.' +
       (ref.action === 'option'
         ? ' 옵션도 보완했습니다.'
@@ -135,6 +140,59 @@ function discrepancy(
     .join(' ');
 }
 
+export const rankLabels = {
+  ambiguous: '금액 중복 · 판단 제외',
+  twoWay: '투웨이 · 일반 캡 제외',
+  match: '개막 산입액과 일치',
+  base: '공개 기본급과 일치',
+  public: '공개 캡 산입액과 일치',
+  different: '개막 산입액과 차이',
+};
+
+// 개막 검증 명단만 합산한다. 이후 저장에서 발생한 거래와 홀드가 섞이지 않게 한다.
+function rankingImpact(ref: ContractEvidence) {
+  if (!ref.beforeRanking) return;
+  const club = openingContracts.filter(
+    ({ p, t, ref: v }) => t.id === ref.team && !p.isTwoWay && v.action !== 'excluded'
+  );
+  const dead = (priorCharges[ref.team] ?? []).reduce((sum, c) => sum + (c.amounts[2026 - c.start] ?? 0), 0);
+  const gross = club.reduce((sum, { p }) => sum + openingPlayer(p).salary, dead);
+  const updated = club.filter((v) => v.ref.beforeRanking);
+  const previous = updated.reduce(
+    (sum, v) => sum + v.ref.beforeRanking![0] - openingPlayer(v.p).salary,
+    gross
+  );
+  const cap = sourceBook.cba.salaryCap;
+  return {
+    before: ref.beforeRanking,
+    adjusted: updated.length,
+    gross,
+    previous,
+    space: cap - gross,
+    previousSpace: cap - previous,
+  };
+}
+
+function compareRanking(ref: ContractEvidence, start: number) {
+  if (!ref.ranking?.length) return;
+  const rows = ref.ranking;
+  const amount = new Set(rows.map((v) => v.amount)).size === 1 ? rows[0].amount : null;
+  const first = ref.rows[0];
+  const status =
+    amount === null
+      ? 'ambiguous'
+      : ref.twoWay
+        ? 'twoWay'
+        : amount === start
+          ? 'match'
+          : amount === first?.base
+            ? 'base'
+            : amount === first?.cap
+              ? 'public'
+              : 'different';
+  return { rows, amount, status, verdict: rankLabels[status], impact: rankingImpact(ref) };
+}
+
 // 거래나 저장에 영향이 없는 읽기 전용 비교다. 투웨이는 기본급을 표시하고 캡과 비교하지 않는다.
 export function compareContract({ p, t, ref }: Contract) {
   const start = openingPlayer(p);
@@ -189,6 +247,7 @@ export function compareContract({ p, t, ref }: Contract) {
   return {
     key: p.id,
     deal: ref.deal,
+    ranking: compareRanking(ref, start.salary),
     espn,
     maximum,
     precision: ref.precision,
@@ -222,6 +281,8 @@ export function compareContract({ p, t, ref }: Contract) {
       ref.reason === 'max' || maximum ? 'nbaCap' : undefined,
       ...(maximum ? ['nbpa', 'cba2023', 'hoopsMax'] : []),
       ref.espn && 'espn-' + ref.espn.team,
+      ...(ref.ranking?.map((v) => 'salary-espn-' + v.page) ?? []),
+      ref.precision?.some((v) => v.source === 'minimum') ? 'hrMin' : undefined,
       ref.selection && 'draft' + ref.selection.year,
       ref.scale && ref.selection && 'scale' + ref.selection.year,
       ref.subsequentDecline ? 'recap2027' : undefined,

@@ -1,6 +1,7 @@
 """저장된 공개 수치로 계약 및 지명권 대조표를 재구성한다. 네트워크가 필요하지 않다."""
 
 from collections import Counter, defaultdict
+from copy import deepcopy
 import argparse
 import hashlib
 import json
@@ -12,6 +13,7 @@ import opening_review as review
 import roster_crosscheck as cross
 import review_terms as deals
 import review_incentives as incentives
+import salary_ranks as rankings
 
 APP = Path(__file__).resolve().parents[1]
 FACTS = APP / "audit" / "observations.json"
@@ -227,6 +229,9 @@ def generate(write=False):
     contracts = deals.index()
     assert not set(extra["sources"]) & set(contracts["sources"])
     extra["sources"].update(contracts["sources"])
+    rank_facts, rank_index = rankings.load()
+    assert not set(extra["sources"]) & set(rank_facts["sources"])
+    extra["sources"].update(rank_facts["sources"])
     changes["drafts"] = {}
     assert not set(extra["sources"]) & set(observed["sources"])
     changes["priorTax"] = opening_taxes(data, observed["taxes"])
@@ -299,7 +304,18 @@ def generate(write=False):
             row.update(status=status, action=action)
             if ref:
                 cross.align(extra, observed, p, row, ref, prior)
-                deals.align(contracts, observed, p, row, ref, prior)
+                ranked = rankings.match(rank_index, row)
+                # 같은 입력을 순위표 없이도 계산해 이번 교차 검증만의 효과를 보존한다.
+                without = deepcopy(prior) if ranked and not ref[3] else None
+                if without is not None:
+                    deals.align(contracts, observed, p, deepcopy(row), ref, without)
+                deals.align(contracts, observed, p, row, ref, prior, ranked)
+                rankings.refine_first(row, ref, prior, contracts, ranked)
+                if without is not None:
+                    old = [v[0] for v in without["rows"]]
+                    if old != [v[0] for v in prior["rows"]]:
+                        assert prior["rows"][0][0] == ranked
+                        row["beforeRanking"] = old
                 incentives.adjust(contracts, observed, p, row, ref, prior)
             if prior.get("rows"):
                 for n, (salary, guaranteed, opt, _) in enumerate(prior["rows"]):
@@ -341,7 +357,7 @@ def generate(write=False):
         originalCharges=original_charges,
         digests={
             f.name: hashlib.sha256(f.read_bytes()).hexdigest()
-            for f in [OPENING, FACTS, cross.FACTS, deals.FACTS, snapshots.SOURCE]
+            for f in [OPENING, FACTS, cross.FACTS, deals.FACTS, rankings.FACTS, snapshots.SOURCE]
         },
     )
     for path, values in [

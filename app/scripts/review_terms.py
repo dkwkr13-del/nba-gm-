@@ -11,7 +11,7 @@ MAXIMUM = {
     "donovan-mitchell": 35,
     "victor-wembanyama": 25,
 }
-# 기사 총액이 같은 서로 다른 배분안이 있다. 옵션과 보장 조건만 적용한다.
+# 첫해, 기간, 보도 총액을 모두 대조한다. 미래에 시작하는 연장은 이번 시즌 급여로 판단하지 않는다.
 SPLIT = {
     "keon-ellis",
     "jamal-shead",
@@ -194,7 +194,7 @@ def projected(data, slug, deal, terms, observed, prior):
     )
 
 
-def align_total(data, slug, report, deal, terms, seen):
+def align_total(data, slug, report, deal, terms, seen, ranked):
     total = report["total"]
     actual = sum(t[0] for t in terms)
     published = sum(v[1] for v in seen)
@@ -224,10 +224,22 @@ def align_total(data, slug, report, deal, terms, seen):
         assert actual == total == published and [t[0] for t in terms] != [
             v[1] for v in seen
         ]
-        deal.update(pending=True)
         set_option(terms, choice)
-        if slug == "quinten-post":
-            assert terms[1][1] == seen[1][3] == 0
+        if (
+            deal["start"] == 2026
+            and ranked == seen[0][1] == seen[0][2]
+            and ranked != terms[0][0]
+        ):
+            assert len(terms) == len(seen)
+            assert all(v[1] == v[2] and not v[4] for v in seen)
+            for t, v in zip(terms, seen, strict=True):
+                # 양측 옵션은 선수가 원하면 단독으로 행사할 수 있다.
+                assert v[3] == (0 if t[1] == 0 or t[2] == "MO" else v[1])
+                if t[1] == t[0]:
+                    t[1] = v[1]
+                t[0] = v[1]
+            return f"ESPN 급여 순위와 구단 연봉표에서 첫해 {money(ranked)}를 확인했습니다. 후속 연도는 구단 연봉표 배분을 적용했습니다. 보도와 연봉표의 총액은 같습니다."
+        deal.update(pending=True)
         return "보도와 두 계약표의 총액은 같습니다. 연도별 배분은 차이가 있어 기존 금액을 유지하고 확인한 보장·옵션만 반영했습니다."
     if slug in SWITCH:
         assert published == total and (actual != total or slug == "pelle-larsson")
@@ -303,6 +315,18 @@ def align_total(data, slug, report, deal, terms, seen):
         return "초기 하락 후 상승하는 연장 보도와 연봉표가 다릅니다. 첫 급여가 향후 캡에 연동되고 연도별 합계에도 차이가 있어 기존 예측을 유지했습니다."
     if slug == "tari-eason":
         deal.update(pending=True)
+        if ranked == seen[0][1] == seen[0][2]:
+            # 둘째 해만 불일치한다. 전액을 둘째 해에 더하는 대신 첫 급여와 인상률로 각 행을 계산한다.
+            rise = (ranked * 8 + 50) // 100
+            values = [ranked + i * rise for i in range(5)]
+            assert sum(values) == total and [
+                n - v[1] for n, v in zip(values, seen, strict=True)
+            ] == [0, 60000, 0, 0, 0]
+            assert all(v[1] == v[2] == v[3] and not v[4] for v in seen)
+            for t, value in zip(terms, values, strict=True):
+                t[0] = t[1] = value
+            set_option(terms, choice)
+            return f"ESPN 급여 순위와 구단 연봉표가 첫해 {money(ranked)}로 일치합니다. 매년 첫해의 8%인 {money(rise)}씩 올리면 보도 총액과 맞습니다. 2027–28년은 두 번째 급여 {money(values[1])}를 추정해 적용했습니다. 공개 표 {money(seen[1][1])}와 $60,000 차이가 남습니다."
         return "총액 보도와 공개 표의 합계에 $60,000 차이가 있습니다. 5년과 선수 옵션은 일치하므로 금액은 기존 표를 유지했습니다."
     assert actual == total == published, (slug, actual, total, published)
     set_option(terms, choice)
@@ -313,7 +337,7 @@ def align_total(data, slug, report, deal, terms, seen):
     return "보도된 기간·합계와 게임 반영액이 일치합니다."
 
 
-def align(data, observed, p, row, ref, prior):
+def align(data, observed, p, row, ref, prior, ranked=None):
     slug = ref[1]
     report = data["reports"].get(slug)
     profile = data["profiles"].get(slug)
@@ -358,7 +382,7 @@ def align(data, observed, p, row, ref, prior):
             data, slug, report, deal, terms, seen, prior, row["selection"]
         )
     else:
-        note = align_total(data, slug, report, deal, terms, seen)
+        note = align_total(data, slug, report, deal, terms, seen, ranked)
     if deal.get("option") == "MO":
         sources.append("story-pritchard-celtics")
         note += " 선수나 구단 중 한쪽만 행사해도 잔류하며, 양측이 모두 거절하면 FA가 됩니다."

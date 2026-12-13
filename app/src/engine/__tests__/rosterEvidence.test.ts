@@ -71,7 +71,10 @@ describe('개막일에 판단 가능한 계약과 추가 명단 검증', () => {
       expect(v.tw).toBe(false);
       for (const change of v.precision!) {
         const year = v.rows.find((r) => r.year === change.year)!;
-        expect(year.cap).toBe(year.amount);
+        if (change.source === 'minimum') expect(year.cap).toBe(year.amount! - 1);
+        else expect(year.cap).toBe(year.amount);
+        if (change.source === 'ranking' || change.source === 'minimum')
+          expect(v.ranking?.amount).toBe(year.amount);
         if (change.source === 'espn') expect(v.espn!.amount).toBe(year.base);
         expect(change.before).not.toBe(year.amount);
       }

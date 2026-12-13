@@ -15,11 +15,11 @@ describe('달러 단위 계산 미리보기', () => {
       years = projectTeam(t, 2026, cba);
     const row = years[0].rows.find((r) => r.p.id === 'gsw-moses-moody')!;
     const now = apronPreview(t, years[0], [], 0);
-    expect(now.room2).toBe(349569);
+    expect(now.room2).toBe(347569);
     const out = apronPreview(t, years[0], [], 12500000, row.p.id);
     expect(out.projected).toBe(t.payroll);
     expect(out.ordinary).toBe(t.payroll);
-    expect(out.room2).toBe(849569);
+    expect(out.room2).toBe(847569);
     expect(out.outgoing).toBe(13000000);
     expect(out.difference).toBe(-500000);
     expect(t).toEqual(saved);
@@ -32,7 +32,7 @@ describe('달러 단위 계산 미리보기', () => {
     ];
     const now = apronPreview(t, years[0], market, 1000);
     expect(now.qo).toBe(5000000);
-    expect(now.room2).toBe(349569 - 5001000);
+    expect(now.room2).toBe(347569 - 5001000);
     expect(now.ordinary).toBe(t.payroll + 1000);
     expect(now.limit).toBe(cba.secondApron);
     const next = apronPreview(t, years[1], market, 0);

@@ -71,7 +71,9 @@ export type ContractLink = {
   maximum?: { rate: number; prior: number };
   selection?: { year: number; pick: number };
   scale?: { match: boolean; amounts: number[] };
-  precision?: { year: number; before: number; source: 'espn' | 'scale' }[];
+  beforeRanking?: number[];
+  ranking?: { rank: number; page: number; team: string; amount: number }[];
+  precision?: { year: number; before: number; source: 'espn' | 'scale' | 'ranking' | 'minimum' }[];
   subsequentDecline?: boolean;
   status: keyof typeof contractLabels;
   action: keyof typeof actionLabels;

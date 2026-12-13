@@ -153,7 +153,7 @@ class ReviewCase(TestCase):
     def test_read_picks_without_source_markup(self):
         data = report.public_data()
         self.assertEqual(len(data["paths"]), 420)
-        self.assertEqual(len(data["sources"]), 253)
+        self.assertEqual(len(data["sources"]), 266)
         self.assertEqual(sum(v["diff"] for v in data["paths"]), 77)
         self.assertEqual(sum(v["changed"] for v in data["paths"]), 2)
         self.assertEqual(sum(bool(v["later"]) for v in data["paths"]), 4)
@@ -166,7 +166,7 @@ class ReviewCase(TestCase):
         self.assertEqual(sum(c["extra"] for c in clubs.values()), 43429384)
         self.assertEqual(sum(c["included"] for c in clubs.values()), 12933061)
         self.assertEqual(clubs["DEN"]["apron"], 225078012)
-        self.assertEqual(clubs["GSW"]["space"], 349569)
+        self.assertEqual(clubs["GSW"]["space"], 347569)
         self.assertEqual(clubs["NOP"]["extra"], 4482804)
         self.assertEqual(clubs["BKN"]["extra"], 0)
         self.assertEqual(
@@ -180,8 +180,16 @@ class ReviewCase(TestCase):
         data = report.public_data()
         players = {p["key"]: p for p in data["contracts"]}
         self.assertEqual(len(players), 526)
-        self.assertEqual(sum(p["unresolved"] for p in players.values()), 14)
+        self.assertEqual(sum(p["unresolved"] for p in players.values()), 10)
         self.assertEqual(sum("espn" in p for p in players.values()), 525)
+        rank = [p["ranking"] for p in players.values() if p.get("ranking") and not p["tw"]]
+        self.assertEqual(len(rank), 426)
+        self.assertEqual(sum(r["amount"] is None for r in rank), 12)
+        self.assertEqual(sum("impact" in r for r in rank), 15)
+        result = players["cha-coby-white"]["ranking"]["impact"]
+        self.assertEqual((result["previousSpace"], result["space"]), (351894, -3620193))
+        self.assertEqual(players["hou-tari-eason"]["rows"][1]["delta"], -60000)
+        self.assertFalse(any(p["unresolved"] and p["rows"][0]["delta"] for p in players.values()))
         self.assertEqual(len(data["unmatchedEspn"]), 4)
         self.assertEqual(players["lal-luka-doncic"]["maximum"]["byPrior"], 48299643)
         self.assertEqual(

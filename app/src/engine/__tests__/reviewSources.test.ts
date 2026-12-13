@@ -7,9 +7,9 @@ describe('시작 계약과 공개 표를 같은 ID, 같은 연도로 비교한�
     const list = openingContracts.map(compareContract);
     expect(list).toHaveLength(526);
     expect(new Set(list.map((r) => r.key)).size).toBe(526);
-    expect(list.filter((r) => r.unresolved)).toHaveLength(14);
+    expect(list.filter((r) => r.unresolved)).toHaveLength(10);
     expect(list.filter((r) => r.unresolved && r.tw)).toHaveLength(0);
-    expect(list.filter((r) => r.action === 'correction')).toHaveLength(48);
+    expect(list.filter((r) => r.action === 'correction')).toHaveLength(53);
     expect(list.find((r) => r.key === 'min-lamelo-ball')).toMatchObject({
       before: 41240000,
       start: 40770520,
@@ -45,7 +45,8 @@ describe('시작 계약과 공개 표를 같은 ID, 같은 연도로 비교한�
     expect(d.note).toContain('인센티브');
     const k = get('bkn-keon-ellis');
     expect(k.note).toContain('총액은 같습니다');
-    expect(k.rows.map((r) => r.delta)).toEqual([219512, -219512]);
+    expect(k.rows.map((r) => r.delta)).toEqual([0, 0]);
+    expect(get('tor-kawhi-leonard').rows.map((r) => r.delta)).toEqual([0, 2439, -2439]);
     const sample = openingContracts.find((v) => v.p.id === 'den-trevon-brazile')!;
     // 실제 기간 오차를 고친 뒤에도 비교 대상 쪽에 미래 연도가 빠진 경우를 보장한다.
     const t = compareContract({
