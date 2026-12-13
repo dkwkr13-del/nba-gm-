@@ -182,6 +182,7 @@ def exercise(page, url, shots):
             )
     expect(loc("#youth-credit tbody tr")).to_have_count(4)
     expect(loc("#leap-records tbody tr")).to_have_count(4)
+    expect(loc("#leap-articles tbody tr")).to_have_count(4)
     expect(loc("#credit-policy tbody tr")).to_have_count(8)
     options = loc("#career-key option")
     for name in [v.get_attribute("value") for v in options.all()]:

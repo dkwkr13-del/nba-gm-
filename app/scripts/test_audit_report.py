@@ -382,6 +382,35 @@ class ExecutiveTests(TestCase):
             with self.assertRaises(ValueError):
                 growth_totals([dict(developed=rec | patch)])
 
+    def test_source_coverage(self):
+        from audit_report import growth_totals
+
+        row = dict(
+            checked=4,
+            free=1,
+            signed=4,
+            vacancy=0,
+            grades=[80],
+            byClub=[[0, 0]] * 29 + [[4, 1]],
+            leaps=dict(third=1, breakout=2, summer=2),
+            coverage=dict(coach=1, roster=1, report=1, unpublished=1),
+        )
+        out = growth_totals([dict(developed=row)] * 2)
+        self.assertEqual(
+            out["coverage"], dict(coach=2, roster=2, report=2, unpublished=2)
+        )
+        for key, n in [
+            ("roster", 2),
+            ("roster", -1),
+            ("coach", 3),
+            ("unpublished", False),
+            ("report", 0),
+        ]:
+            with self.assertRaises(ValueError):
+                growth_totals(
+                    [dict(developed=row | dict(coverage=row["coverage"] | {key: n}))]
+                )
+
     def test_same_growth_in_the_first_year_can_have_different_reputation(self):
         from audit_report import compare_credit
 

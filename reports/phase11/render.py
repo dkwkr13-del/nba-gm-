@@ -782,6 +782,10 @@ def render(data, shots, output):
             for table_name in ("trading", "development", "apron"):
                 if not metrics.get(table_name):
                     raise ValueError(f"{key}에 {table_name} 결과가 없습니다.")
+            if not metrics["development"]["all"].get("coverage"):
+                raise ValueError(
+                    key + "에는 도약 보고와 내부 정보 검증 결과가 없습니다."
+                )
             if not metrics["development"]["all"].get("leaps"):
                 raise ValueError(key + "에는 성장 이벤트 검증 결과가 없습니다.")
             annual = metrics["apron"].get("byYear", {})

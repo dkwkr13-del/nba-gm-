@@ -18,6 +18,8 @@ export function growthAudit(store) {
     check(h.growth.length === actual.size, '성장 선수 중복');
     const totalByClub = new Map(s.teams.map((t) => [t.id, 0]));
     const leaps = { breakout: 0, third: 0, summer: 0 };
+    const coverage = { coach: 0, report: 0, unpublished: 0, roster: 0 };
+    const articles = s.wire?.cards.filter((c) => c.id.startsWith('leap/') && c.date === s.currentDate) ?? [];
     let free = 0,
       signed = 0,
       vacancy = 0,
@@ -51,6 +53,29 @@ export function growthAudit(store) {
         if (leap.kind === 'third') leaps.third++;
         else if (leap.kind === 'breakout') leaps.breakout++;
         else check(false, '확인할 수 없는 성장 기록 ' + id);
+        const matches = articles.filter((c) => c.subject === id);
+        const own = team === s.userTeamId;
+        if (own || row?.after >= 76) {
+          const c = matches[0];
+          check(
+            matches.length === 1 &&
+              c.person === p.name &&
+              c.teams.length === 1 &&
+              c.teams[0] === team &&
+              c.topic === 'prospect' &&
+              c.kind === (own ? 'internal' : 'report') &&
+              (own ? c.scope === team : !c.scope) &&
+              !/잠재력|성실|OVR|히든|아킬레스|피로/.test(c.body + ' ' + c.basis),
+            '성장 보도 범위 ' + id
+          );
+          if (own) {
+            coverage.coach++;
+            if (s.teams.find((t) => t.id === team).players.some((v) => v.id === id)) coverage.roster++;
+          } else coverage.report++;
+        } else {
+          check(!matches.length, '미공개 육성 기록 노출 ' + id);
+          coverage.unpublished++;
+        }
         const stats = prev.playerStats[id];
         const entry = p.rookieMeta?.entryYear ?? p.rookieMeta?.draftYear;
         check(
@@ -90,13 +115,14 @@ export function growthAudit(store) {
       credited.set(key, (credited.get(key) ?? 0) + 1);
     }
     check(checked === actual.size, '성장 명단 누락·과다 ' + checked + '/' + actual.size);
+    check(articles.length === coverage.coach + coverage.report, '육성 기사 수와 원장 불일치');
     const byClub = [...totalByClub.entries()].map(([club, n]) => {
       const id = prev.jobs.posts[club].gm;
       const delta = id ? s.jobs.people[id].reputation - prev.jobs.people[id].reputation : 0;
       check(delta >= 0 && delta <= Math.min(2, n), '육성 평판 ' + club);
       return [n, delta];
     });
-    current = { year, errors, report: { checked, free, signed, vacancy, byClub, leaps } };
+    current = { year, errors, report: { checked, free, signed, vacancy, byClub, leaps, coverage } };
   });
   return (s, year, check) => {
     if (!current || current.year !== year) throw Error('성장 결산 누락 ' + year);

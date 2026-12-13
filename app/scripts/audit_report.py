@@ -512,6 +512,13 @@ def growth_totals(rows):
         if any("leaps" in row.get("developed", {}) for row in rows)
         else {}
     )
+    coverage = (
+        dict(coach=0, roster=0, report=0, unpublished=0)
+        if any("coverage" in row.get("developed", {}) for row in rows)
+        else {}
+    )
+    if coverage and not leaps:
+        raise ValueError("기사가 있으나 도약 장부가 없습니다.")
     for row in rows:
         rec = row.get("developed", {})
         teams = rec.get("byClub", [])
@@ -545,6 +552,19 @@ def growth_totals(rows):
                 raise ValueError("성장 이벤트와 성과표가 맞지 않습니다.")
             for k in leaps:
                 leaps[k] += found[k]
+            if coverage:
+                counts = rec.get("coverage", {})
+                if (
+                    not isinstance(counts, dict)
+                    or counts.keys() != coverage.keys()
+                    or any(type(n) is not int or n < 0 for n in counts.values())
+                    or counts["roster"] > counts["coach"]
+                    or counts["report"] + counts["coach"] + counts["unpublished"]
+                    != found["third"] + found["breakout"]
+                ):
+                    raise ValueError("시즌의 성장 보도와 도약 건수가 다릅니다.")
+                for k in coverage:
+                    coverage[k] += counts[k]
         for key in totals:
             totals[key] += rec[key]
         changes.extend(change for _, change in teams)
@@ -552,6 +572,7 @@ def growth_totals(rows):
     return dict(
         **totals,
         **(dict(leaps=leaps) if leaps else {}),
+        **(dict(coverage=coverage) if coverage else {}),
         points=fmean(changes),
         rated=fmean(grades),
         elite=fmean(n >= 95 for n in grades) * 100,

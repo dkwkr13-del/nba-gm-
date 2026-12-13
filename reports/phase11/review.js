@@ -1561,6 +1561,24 @@ function league() {
       paragraph(
         '두 유형을 동시에 기록하지 않습니다. 가속이 없을 때보다 결산 시 종합 능력이 더 높아지고 그 결산에서 실제로 2점 이상 오른 경우입니다. 서머리그 기록 보유는 직전 여름에 출전했다는 뜻입니다. 그 경기로 성장이 결정됐다는 의미는 아닙니다.'
       ) +
+      '<div id="leap-articles">' +
+      table(
+        '도약 보고의 공개 범위',
+        ['경로', '소속팀 내부 보고', '그중 명단 유지', '다른 구단 기사', '미발행'],
+        groups.map((k) => {
+          const { coverage } = v[k].development.all;
+          return [
+            esc(v.versions[k]),
+            ...[coverage.coach, coverage.roster, coverage.report, coverage.unpublished].map(integer),
+          ];
+        }),
+        false,
+        true
+      ) +
+      '</div>' +
+      paragraph(
+        '코치가 내부 보고한 선수 중 결산 직후에도 그 팀에 등록된 사람을 명단 유지로 표시합니다. 다른 팀에서는 종합 능력이 76 이상인 경우에 한해 기사로 전합니다. 경기 지표만 싣고 숨은 수치와 의료 이력은 공개하지 않습니다.'
+      ) +
       '<h2>육성에 따른 평판 변동</h2><div id="credit-policy">' +
       table(
         '같은 조건으로 출발한 3개의 50시즌 경로',
