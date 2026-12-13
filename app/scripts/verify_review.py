@@ -157,6 +157,29 @@ def exercise(page, url, shots):
         page.select_option("#loans-period", period)
         expect(loc("#loans-annual tbody tr")).to_have_count(5)
     expect(loc("#loans-cba")).to_contain_text("복귀전")
+    expect(loc("#growth-table tbody tr")).to_have_count(12)
+    expect(loc("#growth-roles tbody tr")).to_have_count(5)
+    expect(loc("#growth-health")).to_contain_text("무릎")
+    expect(loc("#growth-health tbody tr").last).to_contain_text("100.0%")
+    for group, count in [("after", 40), ("long", 6), ("holdout", 10), ("fresh", 20)]:
+        page.select_option("#growth-group", group)
+        for period, seasons in [
+            ("opening", 1),
+            ("early", 4),
+            ("later", 45 if group == "long" else 6),
+            ("all", 50 if group == "long" else 11),
+        ]:
+            page.select_option("#growth-period", period)
+            expect(loc("#growth-summary")).to_contain_text(f"{count * seasons}시즌")
+        page.select_option("#growth-mode", "default")
+        expect(loc("#growth-summary")).to_contain_text(f"{count // 2 * seasons}시즌")
+        page.select_option("#growth-mode", "generated")
+        page.select_option("#growth-mode", "both")
+        for age in ("16", "19", "23", "36"):
+            page.select_option("#growth-age", age)
+            assert not any(
+                s in loc("#growth-roles").inner_text() for s in ["NaN", "undefined"]
+            )
     expect(loc("#youth-credit tbody tr")).to_have_count(4)
     expect(loc("#credit-policy tbody tr")).to_have_count(8)
     options = loc("#career-key option")

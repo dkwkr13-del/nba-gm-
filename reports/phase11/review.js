@@ -1238,6 +1238,205 @@ function assignmentResults() {
   );
 }
 
+const ageBands = {
+  16: '18세 이하',
+  19: '19~22세',
+  23: '23~25세',
+  26: '26세',
+  27: '27~28세',
+  29: '29세',
+  30: '30~31세',
+  32: '32세',
+  33: '33세',
+  34: '34세',
+  35: '35세',
+  36: '36세 이상',
+};
+const ageTargets = {
+  19: 2.2,
+  23: 1,
+  26: 0.5,
+  27: 0,
+  29: -0.5,
+  30: -1.3,
+  32: -2,
+  33: -3,
+  34: -3.3,
+  35: -4,
+  36: -5.5,
+};
+const medSites = {
+  knee: '무릎',
+  ankle: '발목',
+  thigh: '고관절·허벅지',
+  calf: '종아리·아킬레스',
+  foot: '발',
+  back: '허리',
+  hand: '손·손목',
+  shoulder: '어깨',
+  head: '머리',
+  other: '기타',
+  illness: '질병',
+  unknown: '미분류',
+};
+function progressTables() {
+  const mode = id('growth-mode').value,
+    period = id('growth-period').value,
+    group = id('growth-group').value;
+  const include = (r) => r.group === group && (mode === 'both' || r.mode === mode) && r.period === period;
+  const records = data.usage.filter(include),
+    sites = data.sites.filter(include);
+  const seasons = [...new Map(sites.map((r) => [r.mode, r.seasons])).values()].reduce((a, b) => a + b, 0);
+  const sum = (rows, key) => rows.reduce((n, r) => n + r[key], 0);
+  const measure = (rows, key) => sum(rows, key) / sum(rows, 'players');
+  const pick = +id('growth-age').value;
+  const choices = records.filter((r) => r.age === pick);
+  const percent = (rows, k) => pct(measure(rows, k) * 100);
+  const sample = (rows) => integer(sum(rows, 'players'));
+  put(
+    'growth-summary',
+    ribbon([
+      ['결산 수', integer(seasons) + '시즌', esc(v.versions[group])],
+      ['연속 등록', sample(records) + '명·시즌', '선수별 두 캠프 비교'],
+      ['팀당 결장', num(sum(sites, 'missed') / seasons / 30) + '경기', '부상과 질병 포함'],
+      ['리그 재발', num(sum(sites, 'recurrence') / seasons) + '건', '시즌당 같은 부위 재발'],
+    ])
+  );
+  put(
+    'growth-table',
+    table(
+      '연령별 종합 능력 변화',
+      [
+        '나이',
+        '명·시즌',
+        '설계 평균',
+        '관측 평균',
+        '표준편차',
+        '2점 이상 상승',
+        '하락',
+        'NBA 경기',
+        'G리그 경기',
+      ],
+      Object.entries(ageBands).map(([age, text]) => {
+        const rows = records.filter((r) => r.age === +age);
+        const mean = measure(rows, 'change');
+        const goal = ageTargets[age];
+        return [
+          text,
+          sample(rows),
+          goal == null ? '—' : signed(goal),
+          ...(rows.length
+            ? [
+                signed(mean, 2),
+                num(Math.sqrt(Math.max(0, measure(rows, 'squared') - mean * mean)), 2),
+                percent(rows, 'up'),
+                percent(rows, 'loss'),
+                num(measure(rows, 'nba')),
+                num(measure(rows, 'games')),
+              ]
+            : Array(6).fill('—')),
+        ];
+      }),
+      false,
+      true
+    )
+  );
+  const jobs = {
+    injury: '30경기 이상 결장',
+    rotation: 'NBA 평균 15분 이상',
+    bench: 'NBA 평균 15분 미만',
+    affiliate: 'G리그 10경기 이상',
+    limited: '기타 단기 기용',
+  };
+  put(
+    'growth-roles',
+    table(
+      ageBands[pick] + ' 실전과 성장',
+      [
+        '구분',
+        '명·시즌',
+        '평균 증감',
+        '2점 이상 상승',
+        'NBA 경기',
+        'NBA 총 분',
+        'G리그 경기',
+        '결장',
+        '투웨이 비율',
+      ],
+      Object.entries(jobs).map(([key, label]) => {
+        const rows = choices.filter((r) => r.role === key);
+        return [
+          label,
+          sample(rows),
+          ...(rows.length
+            ? [
+                signed(measure(rows, 'change'), 2),
+                percent(rows, 'up'),
+                num(measure(rows, 'nba')),
+                integer(measure(rows, 'minutes')),
+                num(measure(rows, 'games')),
+                num(measure(rows, 'missed')),
+                percent(rows, 'two'),
+              ]
+            : Array(7).fill('—')),
+        ];
+      }),
+      false,
+      true
+    )
+  );
+  const annual = (rows, key) => num(sum(rows, key) / seasons, 2);
+  const body = Object.entries(medSites)
+    .map(([site, label]) => ({ label, rows: sites.filter((r) => r.site === site) }))
+    .filter((x) => x.rows.length)
+    .sort((a, b) => sum(b.rows, 'missed') - sum(a.rows, 'missed'));
+  put(
+    'growth-health',
+    table(
+      '부위별 정규시즌의 결장과 재발',
+      ['부위', '진단', '시즌 아웃', '재발', '리그 결장', '팀당 결장', '결장 비중'],
+      [...body, { label: '합계', rows: sites }].map(({ label, rows }) => [
+        label,
+        annual(rows, 'incidents'),
+        annual(rows, 'major'),
+        annual(rows, 'recurrence'),
+        num(sum(rows, 'missed') / seasons),
+        num(sum(rows, 'missed') / seasons / 30, 2),
+        pct((sum(rows, 'missed') / sum(sites, 'missed')) * 100),
+      ]),
+      false,
+      true
+    )
+  );
+}
+function progressPanel() {
+  return (
+    '<h2>나이와 실전 기회에 따라 얼마나 성장했나</h2><div class="filters">' +
+    options('growth-group', '분석 경로', Object.fromEntries(groups.map((g) => [g, v.versions[g]])), 'after') +
+    options(
+      'growth-period',
+      '결산 연도',
+      { all: '전 기간', opening: '2027년', early: '2028~2031년', later: '2032년부터' },
+      'later'
+    ) +
+    options('growth-mode', '첫 드래프트', { both: '두 명단 합계', ...maps }, 'both') +
+    '</div><div class="ribbon" id="growth-summary"></div><div id="growth-table"></div>' +
+    paragraph(
+      '나이는 처음 캠프 기준입니다. 두 캠프에 연속 등록된 선수만 비교하며 팀을 바꿔도 포함합니다. 한 선수가 여러 해 팀에 남으면 해마다 한 번씩 셉니다. 설계 평균은 저장소의 연령별 성장·쇠퇴표에서 가져왔습니다. 실제 NBA의 관측치는 아닙니다.'
+    ) +
+    '<div class="filters">' +
+    options('growth-age', '실전 비교 연령', ageBands, '19') +
+    '</div><div id="growth-roles"></div>' +
+    paragraph(
+      '먼저 정규시즌 부상·질병으로 30경기 이상 결장한 선수, 다음으로 NBA 30경기 이상 출전자를 분류합니다. 나머지 선수 중 G리그 10경기 이상 출전자를 구분합니다. 경기와 출전 시간은 1명당 시즌 평균이고 투웨이는 첫 캠프의 계약입니다. 나이와 출전 외에 준비도, 부상, 훈련이 달라 표의 차이를 출전의 인과 효과로 해석할 수 없습니다.'
+    ) +
+    '<h3>부상 부위와 질병별 결장</h3><div id="growth-health"></div>' +
+    paragraph(
+      '30개 구단의 정규시즌 전체 기록입니다. 다음 캠프의 계약 여부와 무관하게 포함합니다. 진단, 시즌 아웃, 재발, 결장은 리그의 시즌당 평균입니다. 시즌 아웃과 재발은 진단에 포함되며 한 건에 함께 기록될 수 있습니다. 개막 전 발생한 부상도 정규시즌 결장은 합산합니다.'
+    )
+  );
+}
+
 function league() {
   const labels = {
     okc_early: 'OKC 우승 · 첫 5년 (%)',
@@ -1314,6 +1513,7 @@ function league() {
       '<p><a href="' +
       esc(data.officialLoans.sources['gleague-all'].url) +
       '" target="_blank" rel="noreferrer">NBA G리그 역대 시즌 통계 ↗</a></p>' +
+      progressPanel() +
       '<h2>계약이 끝난 선수의 성장도 남을까?</h2><div id="youth-credit">' +
       table(
         '선수 원장과 재임별 육성 실적 대조',
@@ -1401,6 +1601,9 @@ function league() {
       },
       'change'
     );
+  for (const key of ['growth-group', 'growth-mode', 'growth-period', 'growth-age'])
+    on(key, progressTables, 'change');
+  progressTables();
   on('loans-period', assignmentResults, 'change');
   assignmentResults();
   on('rank-order', ranking, 'change');

@@ -840,6 +840,27 @@ for (let i = 0; i < Number(yearArg); i++) {
     const poolIds = [...currentIds, ...rights, ...s.upcomingDraftClass.map((p) => p.id)];
     check(new Set(poolIds).size === poolIds.length, 'duplicate prospect ID');
     record.growth = returning.map((p) => [p.age - 1, p.ovr - before.get(p.id).ovr]);
+    if (process.env.CHECK_EXPERIENCE === '1') {
+      const finalRoster = new Map([...season.teams.flatMap((t) => t.players), ...offRoster].map((p) => [p.id, p]));
+      record.experience = returning.map((p) => {
+        const old = before.get(p.id);
+        const line = season.playerStats[p.id];
+        const end = finalRoster.get(p.id);
+        return [
+          old.age,
+          p.ovr - old.ovr,
+          line?.gp ?? 0,
+          line?.min ?? 0,
+          end?.gLeagueStats?.gp ?? 0,
+          end?.availability?.year === next - 1 ? end.availability.missed : 0,
+          old.rookieMeta?.debut ? next - (old.rookieMeta.entryYear ?? old.rookieMeta.draftYear) : 0,
+          old.ovr,
+          old.rookieMeta?.trueCeiling ?? 0,
+          Number(!!old.isTwoWay),
+        ];
+      });
+      check(record.experience.every((row) => row.every(Number.isInteger)), '선수별 결산 입력 누락');
+    }
     record.freeStars = season.freeAgents.filter((p) => p.ovr >= 90).length;
     record.topMarket = season.freeAgents
       .filter((p) => p.ovr >= 88)

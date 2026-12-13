@@ -8,9 +8,13 @@ import csv
 import json
 from pathlib import Path
 import re
+import sys
 
 ROOT = Path(__file__).resolve().parent
 APP = ROOT.parents[1] / "app"
+sys.path.insert(0, str(APP / "scripts"))
+from experience import validate_periods  # noqa: E402
+
 GROUPS = {
     "before": (40, 11),
     "after": (40, 11),
@@ -749,6 +753,8 @@ def render(data, shots, output):
             "minutes",
             "peaks",
             "assignments",
+            "usage",
+            "sites",
         ]
     }
     info.update(
@@ -763,6 +769,7 @@ def render(data, shots, output):
     )
     verify_history(info)
     verify_assignments(paths, info["assignments"])
+    validate_periods(paths, info["usage"], info["sites"])
     verify = info["verification"]
     check_followup(verify.get("slots", {}).get("people", {}).get("matched"))
     if not all(
