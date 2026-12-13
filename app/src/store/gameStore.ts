@@ -7,6 +7,7 @@ import {signedService} from '../engine/contractRecord';
 import {seasonReport} from '../engine/seasonReport';
 import {clubAction,relationshipGame,applyOwnerFeedback,movedPlayer,recordBond,GM,playerKey,coachId,staffKey,ownerId,reconcilePacts,type ClubMove} from '../engine/clubRelations';
 import {book,bookRelease,payroll,type BudgetPlan} from '../engine/financeBook';
+import { pendingPros } from '../engine/prospectJourney';
 import {closeFinance,fiscalTrust,ownerLine} from '../engine/fiscal';
 import {negotiateExtension,type ExtensionOffer} from '../engine/extension';
 import {closeLedger,seedLedger} from '../engine/pickLedger';
@@ -115,6 +116,7 @@ import {
 } from '../engine/analyticsDevEngine';
 import {
   advanceDeadlineMarket,
+  finishWaiverWindow,
   buildDeadlineRumors,
   canClaimWaiverPlayer,
   createInitialDeadlineMarketState,
@@ -488,13 +490,17 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
   };
 }
 
-function accumulateBox(statsMap: Record<string, PlayerSeasonStats>, box: PlayerBoxLine[], teamId: string, date:string) {
+function accumulateBox(statsMap: Record<string, PlayerSeasonStats>, box: PlayerBoxLine[], team: Team, date:string) {
+  const teamId = team.id;
   for (const line of box) {
     if(!line.min&&!(line.seconds??0))continue;
     const existing = statsMap[line.playerId];
     const seconds=line.seconds??line.min*60;
     if (!existing) {
+      const rookie = team.players.find(p => p.id === line.playerId)?.rookieMeta;
       statsMap[line.playerId] = {
+        prospectId: rookie?.prospectId,
+        draftYear: rookie?.draftYear,
         playerId: line.playerId,
         name: line.name,
         teamId,
@@ -737,8 +743,8 @@ function runSimulationUntil(
           home.last10 = [...home.last10.slice(-9), 'L'];
         }
 
-        accumulateBox(nextStats, res.homeBox, home.id,g.date);
-        accumulateBox(nextStats, res.awayBox, away.id,g.date);
+        accumulateBox(nextStats, res.homeBox, home,g.date);
+        accumulateBox(nextStats, res.awayBox, away,g.date);
         trackTwoWays(home,res.homeBox,state.seasonStartYear);
         trackTwoWays(away,res.awayBox,state.seasonStartYear);
         relationshipGame(home,g.date,res.homeBox,homeWon,state.cba,home.id===state.userTeamId,newInbox,newLogs);
@@ -1032,11 +1038,23 @@ function runSimulationUntil(
 // 같은 경기·계약이 단건 조작과 묶음 진행 양쪽에서 한 번만 발행되도록 확정 지점에서 처리한다.
 export const useGameStore = create<GameStore>((commit, get) => {
  const set=(update:Partial<GameStore>|((state:GameStore)=>Partial<GameStore>),signed?:CompletedFaSigning[])=>commit(prev=>{
-   const patch=typeof update==='function'?update(prev):update;
+   let patch=typeof update==='function'?update(prev):update;
    const next={...prev,...patch};
    if(!next.userTeamId)return patch;
    if(patch.wire)return patch.wire.asOf?patch:{...patch,wire:openedWire(next)};
    if(!['jobs','frontOffice','currentDate','inbox','teams','schedule','leagueTrades','lockerRoom','scouting','freeAgency','offseason','currentAwards','deadlineMarket','recentResults','seasonHistory'].some(key=>Object.hasOwn(patch,key)))return patch;
+   if (prev.playoffs && !next.offseason && next.currentDate > prev.currentDate) {
+     const claims = finishWaiverWindow(next, next.currentDate);
+     if (claims) {
+       const resolved = {
+         ...claims,
+         logs: [...claims.logs, ...next.logs].slice(0,200),
+         inbox: [...claims.inbox, ...next.inbox].slice(0,80),
+       };
+       patch = { ...patch, ...resolved };
+       Object.assign(next, resolved);
+     }
+   }
    const workforce=updateEmployment(prev,next);
    const after={...next,...workforce};
    const wire=publishWire(prev,after,signed);
@@ -3555,7 +3573,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
         nextPo.championId,
         nextPo.finalsMvp,
         state.allStar,
-        state.freeAgents,
+        [...state.freeAgents, ...pendingPros(state.deadlineMarket).map(v => v.player)],
         state.seasonStartYear
       );
     }
@@ -3664,8 +3682,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
     };
     // 시즌 종료 직전 방출되었거나 바이아웃 팀을 찾지 못한 선수도 다음 FA 시장으로 이어진다.
     const freeAgents=[...state.freeAgents];
-    const pending=[...(state.deadlineMarket?.buyoutMarket??[]).filter(v=>v.status==='available').map(v=>v.player),
-      ...(state.deadlineMarket?.waiverWire??[]).filter(v=>v.status==='on_waivers').map(v=>v.player)];
+    const pending = pendingPros(state.deadlineMarket).map(v => v.player);
     for(const p of pending){
       if(teams.some(t=>t.players.some(v=>v.id===p.id))||freeAgents.some(f=>f.careerId===p.id))continue;
       freeAgents.push({...releasedPlayer(p,teams[0],draftYear,state.cba),note:'시즌 종료 · 잔여 웨이버 및 바이아웃'});

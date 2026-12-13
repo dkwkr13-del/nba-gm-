@@ -1,8 +1,10 @@
+import { getAvailableRotation } from '../rotation';
 import { describe, expect, it } from 'vitest';
 import rawLeagueData from '../../data/leagueData.json';
 import type { ActivityLog, BuyoutCandidate, InboxMessage, LeagueDataFile, Player, Team } from '../../types/game';
 import {
   advanceDeadlineMarket,
+  finishWaiverWindow,
   canClaimWaiverPlayer,
   canSignBuyoutPlayer,
   computeWaiverPriorityOrder,
@@ -282,5 +284,86 @@ describe('Phase 9A: Trade Deadline War Room, 48h Waiver Wire & Buyout Market Eng
     expect(closed.market.waiverWire.filter(w=>w.reason==='buyout_waived'&&w.status==='on_waivers')).toHaveLength(0);
     expect(closed.market.buyoutMarket.every((b) => b.playoffEligible)).toBe(true);
     expect(newInbox.some((m) => m.subject.includes('바이아웃 마켓 개장'))).toBe(true);
+  });
+});
+
+describe('웨이버 마감과 플레이오프 진입', () => {
+  function source() {
+    const origin = makeMockTeam('ORL', { payroll: 140_000_000 });
+    const bidder = makeMockTeam('WAS', { payroll: 120_000_000 });
+    const teams = [origin, bidder];
+    const market = createInitialDeadlineMarketState(teams, bidder.id, '2026-27', '2027-04-11', 2026);
+    const p = makeMockPlayer({ id: 'late', ovr: 98, salary: 1_300_000 });
+    const entry = createWaiverEntry(origin, p, '2027-04-11', 'waived');
+    entry.claimTeamIds.push(bidder.id);
+    market.waiverWire.push(entry);
+    return { origin, bidder, market, teams, p };
+  }
+  it('4월 11일의 신청은 13일 한 번 정산하며 PO를 넘겨도 권리와 급여를 재검증한다', () => {
+    const { bidder, market, teams, p } = source();
+    const ctx = {
+      deadlineMarket: market,
+      teams,
+      freeAgents: [],
+      userTeamId: bidder.id,
+      cba: CBA,
+      seasonStartYear: 2026,
+    };
+    expect(finishWaiverWindow(ctx, '2027-04-12')).toBeUndefined();
+    const closed = finishWaiverWindow(ctx, '2027-04-25')!;
+    expect(closed.deadlineMarket.waiverWire[0]).toMatchObject({
+      status: 'claimed',
+      resolvedDate: '2027-04-13',
+      claimedByTeamId: bidder.id,
+    });
+    const next = closed.teams[1];
+    expect(next.payroll).toBe(bidder.payroll + p.salary);
+    expect(next.players.filter((a) => a.id === p.id)).toHaveLength(1);
+    expect(getAvailableRotation(next, false, true, '2027-04-16').some((a) => a.id === p.id)).toBe(false);
+    expect(getAvailableRotation(next, false, true, '2028-04-16').some((a) => a.id === p.id)).toBe(true);
+    expect(finishWaiverWindow({ ...ctx, ...closed }, '2027-04-26')).toBeUndefined();
+    expect(market.waiverWire[0].status).toBe('on_waivers');
+    bidder.hardCap = '1st';
+    bidder.payroll = CBA.firstApron;
+    const denied = finishWaiverWindow(ctx, '2027-04-13')!;
+    expect(denied.freeAgents[0].careerId).toBe(p.id);
+    expect(denied.teams[1].players.some((a) => a.id === p.id)).toBe(false);
+  });
+  it('두 동명이인의 바이아웃을 구별하고 3월 1일 방출 여부로 그해 PO 자격을 제한한다', () => {
+    const { origin, bidder, market, teams, p } = source();
+    const a = createWaiverEntry(origin, { ...p, ovr: 71 }, '2027-03-01', 'buyout_waived');
+    const b = createWaiverEntry(origin, { ...p, ovr: 71, id: 'second' }, '2027-03-02', 'buyout_waived');
+    market.waiverWire = [a, b];
+    const open = advanceDeadlineMarket({
+      market,
+      teams,
+      freeAgents: [],
+      userTeamId: bidder.id,
+      cba: CBA,
+      seasonStartYear: 2026,
+      prevDate: '2027-03-02',
+      currentDate: '2027-03-04',
+      newInbox: [],
+      newLogs: [],
+    });
+    expect(open.market.buyoutMarket).toHaveLength(2);
+    for (const row of open.market.buyoutMarket) {
+      expect(canSignBuyoutPlayer(bidder, row, CBA, '2027-04-12', 2026).eligible).toBe(false);
+      const signed = signBuyoutMarketPlayer({
+        market: open.market,
+        teams,
+        userTeamId: bidder.id,
+        candidateId: row.id,
+        cba: CBA,
+        currentDate: '2027-03-05',
+        seasonStartYear: 2026,
+      });
+      expect(signed.ok).toBe(true);
+      signed.teams[1].starterIds = [row.player.id];
+      const rotation = (po: boolean) =>
+        getAvailableRotation(signed.teams[1], false, po, '2027-04-17').some((a) => a.id === row.player.id);
+      expect(rotation(false)).toBe(true);
+      expect(rotation(true)).toBe(row.player.id === p.id);
+    }
   });
 });

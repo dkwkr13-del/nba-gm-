@@ -336,7 +336,7 @@ export function mergeSeasonIntoCareerStats(
   championId: string | null,
   finalsMvp: { playerId?:string; name: string; teamId: string } | null,
   allStar?: import('../types/game').AllStarWeekendState | null,
-  departed: import('../types/game').FreeAgent[] = [],
+  departed: Pick<import('../types/game').FreeAgent, 'id'|'careerId'|'rookieMeta'|'availability'>[] = [],
   year?: number
 ): Record<string, PlayerCareerStats> {
   const next: Record<string, PlayerCareerStats> = structuredClone(prevCareer);
@@ -411,7 +411,7 @@ export function mergeSeasonIntoCareerStats(
   }
 
   for(const f of departed){
-    const id=f.careerId??f.rookieMeta?.careerId;
+    const id=f.careerId??f.rookieMeta?.careerId??f.id;
     const r=id&&next[id];
     if(!r||!playerStats[r.playerId])continue;
     if(f.rookieMeta){r.prospectId=f.rookieMeta.prospectId;r.draftYear=f.rookieMeta.draftYear}
@@ -508,6 +508,10 @@ export function mergeSeasonIntoCareerStats(
   // Recalculate HoF index
   for (const rec of Object.values(next)) {
     const line = playerStats[rec.playerId];
+    if (line?.prospectId && !rec.prospectId) {
+      rec.prospectId = line.prospectId;
+      rec.draftYear = line.draftYear;
+    }
     if (year && rec.prospectId && line?.gp > 0 && !rec.route?.some(r => r.year === year)) {
       (rec.route ??= []).push(proSeason(line, year));
     }

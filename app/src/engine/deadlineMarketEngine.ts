@@ -1,3 +1,4 @@
+import { getSeasonCalendarMeta } from './schedule';
 import {changeClub} from './contractRecord';
 import {bookRelease,leagueYear,cancelRelease,payroll} from './financeBook';
 import { detailFor } from './playerGrowth';
@@ -171,6 +172,9 @@ export function canSignBuyoutPlayer(
 ): BuyoutSignEligibility {
   const proratedSalary = computeProratedVetMin(currentDate, seasonStartYear, cba);
 
+  if (currentDate > getSeasonCalendarMeta(seasonStartYear).regularSeasonEndDate) {
+    return { eligible: false, proratedSalary, apronBlocked: false, reason: '정규시즌이 종료되어 잔여 시즌 계약을 맺을 수 없습니다.' };
+  }
   if (candidate.status !== 'available') {
     return {
       eligible: false,
@@ -499,6 +503,7 @@ export function signBuyoutMarketPlayer(params: {
 
   const signedPlayer: Player = {
     ...cand.player,
+    playoffBarredYear: cand.playoffEligible ? undefined : seasonStartYear + 1,
     serviceRecord:cand.player.serviceRecord?{...cand.player.serviceRecord,bird:0,team:0}:undefined,
     contractEndYear:seasonStartYear+1,salarySchedule:undefined,rookieOptions:[],awardEscalator:undefined,
     salary: check.proratedSalary,
@@ -543,6 +548,7 @@ export function signBuyoutMarketPlayer(params: {
  * and post-deadline Buyout Market wave during calendar simulation.
  */
 export function advanceDeadlineMarket(params: {
+  claimsOnly?: boolean;
   market: DeadlineMarketState;
   teams: Team[];
   freeAgents: FreeAgent[];
@@ -621,6 +627,7 @@ export function advanceDeadlineMarket(params: {
       const winner = nextTeams[winnerIdx];
       const claimedPlayer: Player = {
         ...entry.player,
+        playoffBarredYear: entry.waivedDate > buyoutEligibilityDate ? seasonStartYear + 1 : undefined,
         gLeagueAssigned: false,
         gLeagueAdaptationGames: 0,
       };
@@ -689,7 +696,7 @@ export function advanceDeadlineMarket(params: {
           currentDate,
           seasonStartYear
         );
-        if (!nextBuyouts.some((b) => b.player.name === buyoutCand.player.name && b.status === 'available')) {
+        if (!nextBuyouts.some((b) => b.player.id === buyoutCand.player.id && b.status === 'available')) {
           nextBuyouts.unshift(buyoutCand);
           newLogs.unshift({
             id: `log-buyout-clear-${currentDate}-${entry.player.id}`,
@@ -721,6 +728,13 @@ export function advanceDeadlineMarket(params: {
     }
   }
 
+  if (params.claimsOnly) {
+    return {
+      market: { ...market, waiverWire: nextWire, buyoutMarket: nextBuyouts, lastProcessedDate: currentDate },
+      teams: nextTeams, freeAgents: nextFreeAgents,
+    };
+  }
+
   // 2) Organic AI Waiver Wire activity during regular season (keep wire alive!)
   const regularStart = `${seasonStartYear}-11-01`;
   const activeWaiversCount = nextWire.filter((w) => w.status === 'on_waivers').length;
@@ -745,7 +759,7 @@ export function advanceDeadlineMarket(params: {
               !p.contractHistory?.some(v=>v.type==='conversion'&&leagueYear(v.date)===seasonStartYear))
           .sort((a, b) => a.ovr - b.ovr)[0];
 
-        if (dropTarget && !nextWire.some((w) => w.player.name === dropTarget.name)) {
+        if (dropTarget && !nextWire.some((w) => w.player.id === dropTarget.id)) {
           candidateTeam.players = candidateTeam.players.filter((p) => p.id !== dropTarget.id);
           candidateTeam.starterIds=candidateTeam.starterIds?.filter(id=>id!==dropTarget.id);
           bookRelease(candidateTeam,dropTarget,leagueYear(currentDate),'웨이브',false,0,currentDate);
@@ -908,6 +922,7 @@ export function advanceDeadlineMarket(params: {
       const prorated = computeProratedVetMin(currentDate, seasonStartYear, cba);
       const signedPlayer: Player = {
         ...cand.player,
+        playoffBarredYear: cand.playoffEligible ? undefined : seasonStartYear + 1,
         serviceRecord:cand.player.serviceRecord?{...cand.player.serviceRecord,bird:0,team:0}:undefined,
         contractEndYear:seasonStartYear+1,salarySchedule:undefined,rookieOptions:[],awardEscalator:undefined,
         salary: prorated,
@@ -959,4 +974,31 @@ export function advanceDeadlineMarket(params: {
     teams: nextTeams,
     freeAgents: nextFreeAgents,
   };
+}
+
+// 막판 방출 심사는 첫 플레이인까지 이어진다. 시장 개장·추가 방출·소문은 다시 실행하지 않는다.
+export function finishWaiverWindow(
+  s: Pick<import('../store/gameStore').GameStore,'teams'|'freeAgents'|'deadlineMarket'|'seasonStartYear'|'userTeamId'|'cba'>,
+  until: string
+) {
+  if (!s.deadlineMarket) return;
+  let market = s.deadlineMarket;
+  const dates = new Set(market.waiverWire
+    .filter(w => w.status === 'on_waivers' && w.expiresDate <= until)
+    .map(w => w.expiresDate));
+  if (!dates.size) return;
+  const logs: ActivityLog[] = [];
+  const inbox: InboxMessage[] = [];
+  let teams = s.teams, freeAgents = s.freeAgents;
+  for (const day of [...dates].sort()) {
+    const resolved = advanceDeadlineMarket({
+      market, teams, freeAgents, userTeamId: s.userTeamId, cba: s.cba,
+      prevDate: market.lastProcessedDate ?? day, currentDate: day, seasonStartYear: s.seasonStartYear,
+      newInbox: inbox, newLogs: logs, claimsOnly: true,
+    });
+    market = resolved.market;
+    teams = resolved.teams;
+    freeAgents = resolved.freeAgents;
+  }
+  return { deadlineMarket: market, teams, freeAgents, inbox, logs };
 }

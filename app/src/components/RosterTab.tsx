@@ -391,6 +391,11 @@ export function RosterTab() {
                   <span style={{ color: 'var(--text-muted)' }}>구분</span>
                   <span>{selectedPlayer.isTwoWay ? '투웨이 (캡 불산입)' : '표준 계약'}</span>
                 </div>
+                {selectedPlayer.playoffBarredYear && (
+                  <div style={{ color: '#fdb927' }}>
+                    3월 1일 이후 방출 · {selectedPlayer.playoffBarredYear}년 플레이오프 출전 불가
+                  </div>
+                )}
                 {selectedPlayer.isTwoWay && (
                   <div style={{ color: '#fdb927' }}>
                     정규시즌 {selectedPlayer.twoWayGames ?? 0} / 50경기 · 플레이오프 출전 불가

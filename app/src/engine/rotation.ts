@@ -25,7 +25,10 @@ export function getAvailableRotation(
 ): Player[] {
   // 컵 토너먼트는 플레이오프 강도로 치르지만 출전 자격은 정규시즌 규칙이다.
   const eligible = team.players.filter(
-    (p) => !p.isTwoWay || ((!isPlayoff || cup) && (preseason || (p.twoWayGames ?? 0) < TWO_WAY_LIMIT))
+    (p) => {
+      if (isPlayoff && !cup && p.playoffBarredYear && (!date || p.playoffBarredYear === Number(date.slice(0, 4)))) return false;
+      return !p.isTwoWay || ((!isPlayoff || cup) && (preseason || (p.twoWayGames ?? 0) < TWO_WAY_LIMIT));
+    }
   );
   let allowance=preseason?Infinity:groupLeft(team);
   const pref=team.minutePlan??{};

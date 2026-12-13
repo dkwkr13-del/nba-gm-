@@ -59,6 +59,7 @@ export interface RookieOption {
 }
 
 export interface Player {
+  playoffBarredYear?: number;
   serviceRecord?:import('../engine/contractRecord').ServiceRecord;
   availability?: Availability;
   recovery?:{remaining:number; risk:number};
@@ -769,6 +770,8 @@ export interface LiveMatchState {
 }
 
 export interface PlayerSeasonStats {
+  prospectId?: string;
+  draftYear?: number;
   stints?:{teamId:string;first:string;last:string;gp:number;min:number;pts:number}[];
   twentyMinutes?:number;
   fifteenMinutes?:number;

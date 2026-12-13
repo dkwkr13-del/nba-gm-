@@ -17,6 +17,8 @@ export const proStatus = {
   standard: '정규 계약',
   twoWay: '투웨이',
   free: 'FA',
+  waivers: '웨이버 심사',
+  buyout: '바이아웃 FA',
   rights: '해외 보유권',
   retired: '은퇴',
   unlisted: '거취 미확인',
@@ -38,8 +40,24 @@ export interface Journey {
 
 type League = Pick<
   GameStore,
-  'seasonStartYear' | 'seasonHistory' | 'careerStats' | 'playerStats' | 'teams' | 'freeAgents'
+  | 'seasonStartYear'
+  | 'seasonHistory'
+  | 'careerStats'
+  | 'playerStats'
+  | 'teams'
+  | 'freeAgents'
+  | 'deadlineMarket'
 >;
+
+// 방출 직후 48시간과 바이아웃 시장에서는 어느 로스터나 일반 FA 명단에도 없을 수 있다.
+export function pendingPros(market: League['deadlineMarket']) {
+  const players = new Map<string, { status: 'waivers' | 'buyout'; player: Player }>();
+  for (const row of market?.buyoutMarket ?? [])
+    if (row.status === 'available') players.set(row.player.id, { player: row.player, status: 'buyout' });
+  for (const row of market?.waiverWire ?? [])
+    if (row.status === 'on_waivers') players.set(row.player.id, { player: row.player, status: 'waivers' });
+  return [...players.values()];
+}
 
 export function proSeason(stats: PlayerSeasonStats, year: number): ProSeason {
   return {
@@ -95,6 +113,14 @@ export function journeyIndex(s: League): Map<string, Journey> {
   }
   for (const c of Object.values(s.careerStats)) {
     if (c.prospectId) add(c.prospectId, c.playerId, 'unlisted');
+  }
+  if (!closed)
+    for (const line of Object.values(s.playerStats)) {
+      if (line.prospectId && !index.has(line.prospectId)) add(line.prospectId, line.playerId, 'unlisted');
+    }
+  for (const { status, player } of pendingPros(s.deadlineMarket)) {
+    if (player.rookieMeta?.prospectId)
+      add(player.rookieMeta.prospectId, player.id, status, undefined, player.gLeagueStats);
   }
   for (const f of s.freeAgents) {
     if (f.rookieMeta?.prospectId)

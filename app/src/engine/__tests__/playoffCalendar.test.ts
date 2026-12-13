@@ -101,6 +101,7 @@ describe('포스트시즌 달력과 경기 원장', () => {
     expect(seriesMvp(old, clubs()[0])).toBeNull();
   });
 });
+import { createWaiverEntry } from '../deadlineMarketEngine';
 import { useGameStore } from '../../store/gameStore';
 it('자동 진행한 동시간대 경기도 저장·속보에 남고 생중계 시점에서 다시 진행해도 중복되지 않는다', async () => {
   const get = useGameStore.getState;
@@ -111,14 +112,24 @@ it('자동 진행한 동시간대 경기도 저장·속보에 남고 생중계 �
     t.losses = 82 - t.wins;
   });
   const start = '2027-04-18';
+  const released = { ...teams[0].players[0], id: 'waiver-po', ovr: 67, salary: 1_000_000, age: 23 };
   useGameStore.setState({
     teams,
+    deadlineMarket: {
+      ...get().deadlineMarket!,
+      waiverWire: [createWaiverEntry(teams[0], released, '2027-04-17', 'waived')],
+    },
     playoffs: initializePlayoffs(teams, start),
     currentDate: start,
     gamePhase: '플레이오프',
   });
   await get().simPlayoffRound();
   expect(get().currentDate).toBe('2027-04-20');
+  expect(get().deadlineMarket!.waiverWire[0]).toMatchObject({
+    resolvedDate: '2027-04-19',
+    status: 'cleared',
+  });
+  expect(get().freeAgents.filter((p) => p.careerId === released.id)).toHaveLength(1);
   expect(get().recentResults.filter((g) => g.isPlayoff)).toHaveLength(4);
   await get().simPlayoffRound();
   const first = get().playoffs!.series.find((s) => s.round === 1 && s.highSeedId === 'BOS')!;
@@ -132,6 +143,7 @@ it('자동 진행한 동시간대 경기도 저장·속보에 남고 생중계 �
   expect(get().wire?.cards.some((c) => c.id.endsWith('/' + first.id + '-g1'))).toBe(true);
   await get().simPlayoffRound();
   expect(get().currentDate).toBe('2027-05-06');
+  expect(get().freeAgents.filter((p) => p.careerId === released.id)).toHaveLength(1);
   const results = get().recentResults.filter((g) => g.isPlayoff);
   expect(new Set(results.map((g) => g.gameId)).size).toBe(results.length);
   expect(

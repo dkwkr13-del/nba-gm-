@@ -225,6 +225,7 @@ export function rolloverToNextSeason(
 
       keptPlayers.push({
         ...p,serviceRecord,
+        playoffBarredYear:undefined,
         age: nextAge,
         summerFocus:undefined,
         ovr: nextOvr,

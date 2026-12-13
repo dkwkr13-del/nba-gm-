@@ -6,7 +6,8 @@ import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const [seedArg = '137', yearArg = '11', mode = 'default', club = 'BOS', out, source] = process.argv.slice(2);
+const [seedArg = '137', yearArg = '11', mode = 'default', club = 'BOS', out, source, backup] =
+  process.argv.slice(2);
 let rng = Number(seedArg) >>> 0;
 let stamp = 1742000000000 + rng * 1007;
 Date.now = () => ++stamp;
@@ -196,6 +197,29 @@ for (let i = 0; i < Number(yearArg); i++) {
     const finals = po.series.find((s) => s.round === 4);
     const games = po.series.flatMap((s) => s.games);
     const boxes = games.flatMap((g) => [g.homeBox, g.awayBox]);
+    const blocked = new Set(
+      get().teams.flatMap((t) =>
+        t.players.filter((p) => p.playoffBarredYear === next || p.isTwoWay).map((p) => p.id)
+      )
+    );
+    check(!boxes.some((b) => b.some((p) => blocked.has(p.playerId) && p.min)), 'PO 자격 없는 선수 출전');
+    if (Object.values(season.playerStats).some((p) => p.prospectId)) {
+      check(
+        !get().deadlineMarket.waiverWire.some(
+          (w) => w.status === 'on_waivers' && w.expiresDate <= get().currentDate
+        ),
+        '기한이 지난 웨이버'
+      );
+      check(
+        Object.values(season.playerStats).every(
+          (p) =>
+            !p.prospectId ||
+            !p.gp ||
+            get().careerStats[p.playerId]?.route?.some((r) => r.year === next - 1 && r.gp === p.gp)
+        ),
+        '출전한 유망주 이력 누락'
+      );
+    }
     const totals = {};
     for (const key of [
       'pts',
@@ -765,6 +789,11 @@ for (let i = 0; i < Number(yearArg); i++) {
   }
   result.years.push(record);
   snapshot(i);
+}
+if (backup) {
+  const save = get().exportCurrentSave();
+  if (!save) throw Error('캠프 내보내기 실패');
+  writeFileSync(backup, save);
 }
 result.cohort = [...alumni.values()];
 const json = JSON.stringify(result);

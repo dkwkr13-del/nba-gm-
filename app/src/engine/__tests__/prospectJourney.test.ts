@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { useGameStore } from '../../store/gameStore';
 import { mergeSeasonIntoCareerStats } from '../awardsEngine';
-import { journeyIndex } from '../prospectJourney';
+import { createInitialDeadlineMarketState, createWaiverEntry } from '../deadlineMarketEngine';
+import { journeyIndex, pendingPros } from '../prospectJourney';
 import type { DraftProspect, FreeAgent, Player, PlayerSeasonStats } from '../../types/game';
 
 function game() {
@@ -121,6 +122,68 @@ describe('장기 관찰 선수가 아마추어 리그를 떠난 뒤의 실제 �
     });
     expect(later.get('a')).toMatchObject({ status: 'retired', retired: '2035-36', gp: 30 });
     expect(later.get('c')).toBeUndefined();
+  });
+  it('결산 직전 심사 중인 방출 선수의 첫 시즌도 동명이인과 구분하고 확정한다', () => {
+    const { s, p, team, stats } = game();
+    const twin = {
+      ...p,
+      id: 'other',
+      rookieMeta: { ...p.rookieMeta!, prospectId: 'other', careerId: 'other' },
+    };
+    team.players = [twin];
+    const deadlineMarket = createInitialDeadlineMarketState([team], team.id, '2027-28', '2028-04-11', 2027);
+    deadlineMarket.waiverWire.push(createWaiverEntry(team, p, '2028-04-10', 'waived'));
+    const current = { ...s, deadlineMarket };
+    expect(journeyIndex(current).get('a')).toMatchObject({ status: 'waivers', gp: 30 });
+    const careerStats = mergeSeasonIntoCareerStats(
+      {},
+      s.playerStats,
+      s.teams,
+      null,
+      null,
+      null,
+      null,
+      pendingPros(deadlineMarket).map((v) => v.player),
+      2027
+    );
+    expect(careerStats[p.id].route?.[0]).toMatchObject({ year: 2027, gp: 30, minutes: stats.min });
+    expect(careerStats[twin.id].route).toBeUndefined();
+    deadlineMarket.waiverWire[0].status = 'cleared';
+    deadlineMarket.buyoutMarket.push({
+      id: 'bo',
+      player: p,
+      prevTeamId: team.id,
+      prevTeamAbbr: team.abbr,
+      previousSalary: p.salary,
+      forgivenAmount: 0,
+      buyoutDate: '2028-04-10',
+      playoffEligible: false,
+      interestTeamIds: [],
+      status: 'available',
+    });
+    expect(journeyIndex({ ...current, careerStats }).get('a')).toMatchObject({ status: 'buyout', gp: 30 });
+    deadlineMarket.buyoutMarket[0].status = 'signed';
+    expect(pendingPros(deadlineMarket)).toHaveLength(0);
+  });
+  it('선수가 어느 시장에도 남지 않아도 출전 당시 ID로 시즌을 보존한다', () => {
+    const { s, p, stats } = game();
+    const registered = { ...stats, prospectId: 'a', draftYear: 2027 };
+    const careerStats = mergeSeasonIntoCareerStats(
+      {},
+      { [p.id]: registered },
+      [],
+      null,
+      null,
+      null,
+      null,
+      [],
+      2027
+    );
+    expect(careerStats[p.id].route?.[0]?.gp).toBe(30);
+    expect(journeyIndex({ ...s, teams: [], careerStats }).get('a')).toMatchObject({
+      status: 'unlisted',
+      gp: 30,
+    });
   });
   it('집계만 남은 예전 저장에서는 과거 시즌을 생성하거나 시장 이탈을 은퇴 처리하지 않는다', () => {
     const { s } = game();
