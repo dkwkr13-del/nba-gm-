@@ -1733,7 +1733,7 @@ function tradeProposal() {
 }
 
 // ── 진행 ──
-function stepOne() { const r = stepCore(); if (r && typeof aiPlanTick === 'function') aiPlanTick(); if (r && typeof finDay === 'function') finDay(); if (r && typeof tixDay === 'function') tixDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof wkTick === 'function') wkTick(); if (r && typeof cmbTick === 'function') cmbTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof chemDay === 'function') chemDay(); if (r && typeof rumorTick === 'function') rumorTick(); if (r && typeof waitTick === 'function') waitTick(); if (r && typeof dr2Tick === 'function') dr2Tick(); if (r && typeof wtScan === 'function') wtScan(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); if (r && typeof wvTick === 'function') wvTick(); return r; }
+function stepOne() { const r = stepCore(); if (r && typeof aiPlanTick === 'function') aiPlanTick(); if (r && typeof finDay === 'function') finDay(); if (r && typeof tixDay === 'function') tixDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof pstTick === 'function') pstTick(); if (r && typeof wkTick === 'function') wkTick(); if (r && typeof cmbTick === 'function') cmbTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof chemDay === 'function') chemDay(); if (r && typeof rumorTick === 'function') rumorTick(); if (r && typeof waitTick === 'function') waitTick(); if (r && typeof dr2Tick === 'function') dr2Tick(); if (r && typeof wtScan === 'function') wtScan(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); if (r && typeof wvTick === 'function') wvTick(); return r; }
 function stepCore() {
   if (G.over) return false; const ph = G.phase; G.clock = (G.clock || 0) + 1;
   if (ph === 'pre') { G.t++; genEvents(); if (typeof campTick === 'function') campTick(); else if (G.t === 10 && typeof e10Camp === 'function') e10Camp(); if (G.t >= 22) startReg(); return true; }
@@ -4513,6 +4513,7 @@ function scoutApply(cls, m) {
     const V = []; for (const c of G.scouts) { const v = scoutView(c, p, m); if (!v) continue; V.push(v);
       sN += v.est / v.sdN ** 2; wN += 1 / v.sdN ** 2; sC += v.ceil / v.sdC ** 2; wC += 1 / v.sdC ** 2; fileReport(p, c, v, date); }
     const wk = typeof wkTerm === 'function' ? wkTerm(p) : null; if (wk) { V.push(Object.assign({ wk: 1 }, wk)); sN += wk.est / wk.sdN ** 2; wN += 1 / wk.sdN ** 2; sC += wk.ceil / wk.sdC ** 2; wC += 1 / wk.sdC ** 2; }   // 우리 개인 워크아웃 관찰(workout.js)
+    const ps = typeof pstObs === 'function' ? pstObs(p) : null; if (ps) { V.push({ wk: 1, pst: 1, est: ps.est, sdN: ps.sdN }); sN += ps.est / ps.sdN ** 2; wN += 1 / ps.sdN ** 2; }   // 공개 경기 기록(pstat.js): 현재 기량만
     p.est = sN / wN; p.estCeil = sC / wC; p.sdN = 1 / Math.sqrt(wN); p.sdC = 1 / Math.sqrt(wC);
     if (V.length >= 2) {   // 보고서끼리 엇갈리면 종합 범위도 넓힌다 (가중 분산)
       const dN = Math.sqrt(V.reduce((a, v) => a + (v.est - p.est) ** 2 / v.sdN ** 2, 0) / V.reduce((a, v) => a + 1 / v.sdN ** 2, 0)), VC = V.filter(v => !v.wk), dC = VC.length >= 2 ? Math.sqrt(VC.reduce((a, v) => a + (v.ceil - p.estCeil) ** 2 / v.sdC ** 2, 0) / VC.reduce((a, v) => a + 1 / v.sdC ** 2, 0)) : 0;   // 워크아웃은 상한 엇갈림 계산에서 뺀다(드릴은 상한을 거의 말하지 않음)
@@ -4585,7 +4586,8 @@ function teamSit(t) { const w = (G.wins && G.wins[t] != null) ? G.wins[t] : 41; 
 // 팀 t가 보는 후보 p (숨은 계산: 실제 능력 + 팀·선수별 고정 관측 오차)
 function aiView(t, p) {
   const f = { H: .55, M: .75, L: 1 }[teamScoutTier(t)] * (p.overseas ? 1.3 : 1) * .6 * (typeof wkAIMul === 'function' ? wkAIMul(t, p) : 1);   // 그 구단이 워크아웃한 후보는 오차 감소(workout.js)   // 드래프트 시점(시즌 말) 관측
-  return { est: p.ovr + nrmH('ai', t, p.id, 'n') * p.sig * .6 * f, ceil: p.tc + (nrmH('ai', t, p.id, 'c') * p.sig + nrmH('ai', t, p.id, 'c2') * 5) * f };
+  const sA = p.sig * .6 * f, eA = p.ovr + nrmH('ai', t, p.id, 'n') * sA, ps = typeof pstObs === 'function' ? pstObs(p) : null;   // 공개 경기 기록(pstat.js)은 모든 구단이 본다
+  return { est: ps ? (eA / sA ** 2 + ps.est / ps.sdN ** 2) / (1 / sA ** 2 + 1 / ps.sdN ** 2) : eA, ceil: p.tc + (nrmH('ai', t, p.id, 'c') * p.sig + nrmH('ai', t, p.id, 'c2') * 5) * f };
 }
 // 로스터 니즈: 포지션군(가드/윙/빅맨) 인원·최고 추정 OVR, 아키타입 보유 여부 (관측값만)
 function teamNeed(t, p) {
@@ -4637,6 +4639,62 @@ function draftSummary() {
   addMsg({ from: '스카우트팀', title: `${seasonLabel()} 드래프트 결과 분석 — 빅보드 vs 실제 지명`, body: `1라운드 30명 중 빅보드와 3순위 이상 차이 난 지명: ${off}명.\n최대 REACH: ${ABBR[reach.t]} ${reach.n}순위 ${reach.name} (빅보드 ${reach.bb}위${reach.why ? ', ' + reach.why : ''})\n최대 STEAL: ${ABBR[steal.t]} ${steal.n}순위 ${steal.name} (빅보드 ${steal.bb}위)\n각 구단은 자체 스카우팅과 팀 니즈로 보드를 짭니다. 빅보드는 외부 여론일 뿐이며, 누가 옳았는지는 몇 년 뒤에 드러납니다.` });
 }
 if (false) module.exports = { posGrp };
+
+'use strict';
+/* 유망주 리그 기록 (드래프트 후보의 이번 시즌 대학·해외·프렙 경기 기록). scouting.js 다음에 로드. 주 난수 미사용(해시), 저장 필드 없음(선수·날짜로 언제나 같은 값).
+   - 실력 신호 z = 현재 기량(ovr) + 경기력 흔들림. 시즌을 6구간으로 나누고 구간마다 해시 정규 난수를 더해 평균한다 → 경기가 쌓일수록 기록이 실력에 가까워진다.
+     시즌 전체 흔들림(표준편차): 대학 4.0 · 해외 성인 리그 3.5 · 고교·프렙 7.0 (상대 수준이 낮을수록 기록이 덜 말해 준다, 설계 추정).
+   - 박스 기록은 z와 나이·세부 능력치(3점·자유투·패스·리바운드·스틸·블록)로 만든다. 같은 실력이면 나이 많은 선수가 대학에서 더 많이 넣는다.
+     실제 맞춤(2025 드래프트, 대학 시즌): 1~5순위 평균 약 17~19점(플래그 19.2·하퍼 19.4·베일리 17.6·에지컴 15.0) · 로터리 하위~1라운드 12~15점 ·
+     2라운드·미지명 4학년 10~15점. 해외 성인 리그 10대 후보는 15~25분 6~12점(에생게 BBL·트라오레 LNB·사라프 BBL 수준). 경기 수: 대학 31~37 · 해외 28~44 · 프렙 20~30.
+   - 스카우트 반영: 공개 기록은 모든 구단이 보는 정보라 우리 종합 평가(scoutApply)와 AI 평가(aiView) 모두에 '현재 기량' 관측 하나로 더해진다. 잠재 상한에는 쓰지 않는다. */
+const PST_SD = { 대학: 4, 해외: 3.5, 프렙: 7 }, PST_G = { 대학: [31, 37], 해외: [28, 44], 프렙: [20, 30] };
+const PST_CONF = ['SEC', '빅텐', '빅12', 'ACC', '빅이스트'], PST_MID = ['마운틴웨스트', 'WCC', 'A-10', '아메리칸', '미주리밸리', '빅웨스트'];
+const PST_EU = ['스페인 ACB', '프랑스 LNB', '독일 BBL', '아드리아틱 ABA', '이탈리아 LBA', '유로리그'], PST_AS = ['호주 NBL(넥스트 스타)', '일본 B리그', '중국 CBA'];
+const pstH = (p, ...k) => hrand(hsalt(), 'pst', p.id, ...k);
+const pstN = (p, ...k) => (pstH(p, ...k, 1) + pstH(p, ...k, 2) + pstH(p, ...k, 3) + pstH(p, ...k, 4) - 2) * 1.732;
+const pstKind = p => p.overseas ? '해외' : p.age <= 18 ? '프렙' : '대학';
+function pstLeague(p) {
+  const k = pstKind(p), h = pstH(p, 'lg');
+  if (k === '해외') return regOf(p) === '유럽' ? PST_EU[Math.floor(h * (p.ovr >= 72 ? 6 : 5))] : PST_AS[Math.floor(h * 3)];
+  if (k === '프렙') return h < .45 ? '오버타임 엘리트' : '고교(프렙 스쿨)';
+  return p.ovr + 6 * (h - .5) >= 64 ? PST_CONF[Math.floor(pstH(p, 'cf') * 5)] : PST_MID[Math.floor(pstH(p, 'cf') * 6)];
+}
+/* 시즌 진행(0~1): 대학 11월 초~4월 초 · 프렙 12월~3월 · 해외 10월~5월. 정규시즌 밖(플레이오프·드래프트)은 끝, 프리시즌은 0 */
+function pstFrac(p) {
+  if (!G) return 0; if (G.phase === 'po' || G.phase === 'draft' || (G.draft && G.draft.cls && G.draft.cls.includes(p))) return 1; if (G.phase !== 'reg' || !G.S) return 0;
+  const d = G.S.day, k = pstKind(p); return clamp(k === '해외' ? (d + 2) / 90 : k === '프렙' ? (d - 18) / 55 : (d - 7) / 70, 0, 1);
+}
+/* 지금까지의 기록. null = 아직 시즌 전 */
+function pstLine(p) {
+  const f = pstFrac(p), K = Math.floor(f * 6 + 1e-9); if (K < 1) return null; const k = pstKind(p), sd = PST_SD[k];
+  let z = 0; for (let i = 1; i <= K; i++) z += pstN(p, 'blk', i); z = p.ovr + z / K * sd * Math.sqrt(6);   /* K구간 평균의 표준편차 1/√K → 지금 흔들림 sd·√(6/K), 시즌 끝(K=6)에 sd */
+  const [g0, g1] = PST_G[k], gF = Math.round(g0 + (g1 - g0) * pstH(p, 'gm')), g = Math.max(1, Math.round(gF * K / 6 - (K < 6 ? pstH(p, 'gk', K) * 2 : 0)));
+  const r = q => typeof rtA === 'function' ? rtA(p, q) : 50, big = ['PF', 'C'].includes(posP(p)), a = p.age;
+  const lv = k === '해외' ? .62 : k === '프렙' ? 1.1 : 1;   /* 성인 리그는 출전·득점 몫이 작다 */
+  const mpg = clamp((k === '해외' ? 15 + (z - 66) * .55 + (a - 18) * 1.2 : 24 + (z - 64) * .45 + (a - 19) * 1.1) + 2.5 * pstN(p, 'min'), k === '해외' ? 8 : 14, k === '해외' ? 30 : 36);
+  const pts = Math.max(1.5, (k === '해외' ? 8.5 + (z - 70) * .45 + (a - 19) * .5 : 14 + (z - 70) * .5 + (a - 20) * .8) * (k === '프렙' ? 1.4 : 1) + 1.8 * pstN(p, 'pts')) * Math.min(1, mpg / (k === '해외' ? 20 : 28) + .15);
+  const m30 = mpg / 30, reb = Math.max(.8, (2 + (r('dreb') - 40) * .07 + (r('oreb') - 40) * .03 + (big ? 1.5 : 0)) * m30 * (k === '해외' ? .85 : 1) + .6 * pstN(p, 'reb'));
+  const ast = Math.max(.3, (.8 + (r('pass') - 40) * .055 + (r('handle') - 40) * .025) * m30 * (k === '해외' ? .8 : 1) + .4 * pstN(p, 'ast'));
+  const stl = Math.max(.1, (.5 + (r('stl') - 40) * .022) * m30 + .15 * pstN(p, 'stl')), blk = Math.max(0, (.15 + Math.max(0, r('blk') - 40) * .045) * m30 + .15 * pstN(p, 'bl'));
+  const tpa = Math.max(0, (r('three') - 42) * .12 * m30 * lv + .5 * pstN(p, 'tpa')), tp = clamp(.29 + (r('three') - 50) * .0024 + .025 * pstN(p, 'tp') * Math.sqrt(6 / K) / 1.6, .15, .47);
+  const fg = clamp(.42 + (z - 70) * .0025 + (big ? .07 : 0) - Math.min(.06, tpa / Math.max(4, pts) * .1) + .018 * pstN(p, 'fg'), .34, .66), ft = clamp(.6 + (r('ft') - 40) * .0045 + .03 * pstN(p, 'ft'), .45, .92);
+  const o = v => Math.round(v * 10) / 10;
+  return { k, lg: pstLeague(p), g, gF, K, z, sd: sd * Math.sqrt(6 / K), mpg: o(mpg), pts: o(pts), reb: o(reb), ast: o(ast), stl: o(stl), blk: o(blk), fg, tp: tpa >= .3 ? tp : null, tpa: o(tpa), ft };
+}
+/* 스카우트 반영용 관측: 기록에서 읽는 현재 기량과 그 불확실성 */
+function pstObs(p) { const L = pstLine(p); return L ? { est: L.z, sdN: L.sd } : null; }
+const pstPct = x => (x * 100).toFixed(1) + '%';
+function pstText(p, short) {
+  const L = pstLine(p); if (!L) return short ? '<span class="dim">시즌 전</span>' : '';
+  if (short) return `${L.pts}점 ${L.reb}리 ${L.ast}어`;
+  return `<div class="card mt-10"><h3>이번 시즌 기록 <span class="r small muted">${L.lg} · ${L.g}경기${L.K < 6 ? ' (시즌 중)' : ''}</span></h3>
+  <div class="small">${L.mpg}분 · <b>${L.pts}점</b> · ${L.reb}리바운드 · ${L.ast}어시스트 · ${L.stl}스틸 · ${L.blk}블록</div>
+  <div class="small">야투 ${pstPct(L.fg)} · 3점 ${L.tp != null ? `${pstPct(L.tp)} (경기당 ${L.tpa}개 시도)` : '거의 안 던짐'} · 자유투 ${pstPct(L.ft)}</div>
+  <div class="small muted mt-6">${L.k === '해외' ? '성인 프로 리그라 출전 시간과 득점이 대학보다 적게 나옵니다.' : L.k === '프렙' ? '상대 수준이 낮아 기록이 실력을 덜 말해 줍니다.' : '같은 실력이면 나이 많은 선수가 대학에서 더 많이 넣습니다.'} 모든 구단이 보는 공개 기록이라 우리와 다른 구단 평가에 함께 반영됩니다.</div></div>`;
+}
+/* 대학 시즌 구간이 바뀌는 날 우리 종합 평가를 다시 계산(기록이 쌓인 만큼 반영) */
+function pstTick() { if (!G || G.phase !== 'reg' || !G.scout || !G.scout.length) return; const K = Math.floor(pstFrac(G.scout.find(p => pstKind(p) === '대학') || G.scout[0]) * 6 + 1e-9); if (K !== G.pstK) { G.pstK = K; if (typeof refreshScoutEst === 'function') refreshScoutEst(); } }
 
 'use strict';
 /* 개인 워크아웃 초청 (드래프트_컴바인시스템 §9 Private Workout, 통합개발프롬프트 C.2 '워크아웃은 정보 획득 경로'·C.3 실제/관측 분리·C.5 워크아웃으로 평가가 바뀐다)
@@ -9885,7 +9943,7 @@ function prospectModal(id) {
   const pend = G.sreq.filter(q => q.pid === p.id).map(q => (G.scouts.find(c => c.id === q.sid) || {}).name).filter(Boolean);
   return `<div class="modal wide"><div class="k">${seasonLabel()} 드래프트 후보 · ${posKo(p)} · ${p.age}세 · ${regOf(p)} · 공개 빅보드 ${cls.indexOf(p) + 1}위</div><h2>${esc(p.name)} <span class="muted fs-16">${ARCH_KO[p.arch] || p.arch}</span></h2>
   <div class="kv"><span>우리 평가 (종합)</span><b>현재 ${ovrShow(p)}±${sigNow(p)} · 상한 ${ceilShow(p)}±${sigCeil(p)}</b><span>근거</span><b>현재 보고서 ${cur.length}건 + 공개 정보${cur.length ? '' : ' (담당 스카우트 없음 — 추가 관찰 필요)'}</b></div>
-  ${sp ? `<div class="small bad mt-8">${esc(sp.txt)}</div>` : ''}
+  ${sp ? `<div class="small bad mt-8">${esc(sp.txt)}</div>` : ''}${typeof pstText === 'function' ? pstText(p) : ''}
   <div class="mt-6">${cur.map(r => card(r, false)).join('')}${L.filter(r => !cur.includes(r)).map(r => card(r, true)).join('')}${!L.length ? '<div class="scrow empty">아직 우리 스카우트 보고서가 없습니다.</div>' : ''}</div>
   <div class="card mt-10"><h3>추가 관찰 요청 <span class="r">약 ${TRIP_DAYS}일 소요 · 스카우트당 시즌 ${TRIP_MAX}회</span></h3>${!can ? '<div class="scrow empty">드래프트 기간에는 파견할 수 없습니다.</div>' : G.scouts.map(c => { const busy = G.sreq.some(q => q.sid === c.id); return `<div class="scrow"><div><b>${c.name}</b> <span class="gold small">${stars(c.grade)}</span>${scoutProfile(c)}</div><button class="btn s" data-a="sobs" data-v="${p.id}" data-k="${c.id}" ${busy || (c.trips || 0) >= TRIP_MAX ? 'disabled' : ''}>${busy ? '파견 중' : '파견'}</button></div>`; }).join('')}${pend.length ? `<div class="small gold mt-6">관찰 중: ${pend.join(', ')}</div>` : ''}
   <div class="small dim mt-6">추가 관찰은 그 스카우트의 오차를 줄이지만 미래를 확정하지는 않습니다. 성향에 따른 쏠림은 남습니다.</div></div>${typeof cmbCard === 'function' ? cmbCard(p) : ''}${typeof wkCard === 'function' ? wkCard(p) : ''}
@@ -9914,7 +9972,7 @@ function scoutClass() {
   const unc = uncoveredRegions();
   return `${typeof cmbSummary === 'function' ? cmbSummary() : ''}${typeof wkSummary === 'function' ? wkSummary() : ''}<div class="card"><h3>${seasonLabel()} 드래프트 클래스 <span class="r">상위 40명 · 오차는 담당 스카우트와 시점에 따라 달라집니다</span></h3>
   <div class="small muted mb-10">이름을 누르면 스카우트별 보고서와 추가 관찰 요청 화면이 열립니다. 「BB」는 다른 구단이 보는 공개 빅보드 순위 — 우리 평가와 다르면 <b class="gold">스틸 후보</b>(저평가) 또는 <b class="bad">거품 의심</b>입니다. ⚠ 표시는 담당 스카우트가 없는 지역입니다.</div>
-  <div class="oa"><table class="mrows"><tr><th>BB</th><th>이름</th><th>포지션·유형</th><th>지역</th><th class="r">나이</th><th class="r">현재 OVR</th><th class="r">잠재 OVR</th><th class="r">우리 순위</th><th>보고</th><th>메모</th></tr>${(() => { const by = cls.slice().sort((a, b) => (.5 * b.estCeil + .5 * b.est) - (.5 * a.estCeil + .5 * a.est)); return cls.slice(0, 40).map((p, i) => { const mr = by.indexOf(p) + 1, df = (i + 1) - mr, rg = regOf(p); const nr = curReports(p).length, sp = nr > 1 && repSplit(p); return `<tr><td class="dim">${i + 1}</td><td class="clk nm" data-a="prospect" data-v="${p.id}"><b>${p.name}</b></td><td class="muted small">${posKo(p)} · ${ARCH_KO[p.arch] || p.arch}</td><td class="small ${unc.includes(rg) ? 'bad' : 'muted'}">${unc.includes(rg) ? '⚠ ' : ''}${rg}</td><td class="r" data-l="나이">${p.age}</td><td class="r" data-l="현재"><b>${ovrShow(p)}</b><span class="dim small">±${sigNow(p)}</span></td><td class="r" data-l="잠재"><b>${ceilShow(p)}</b><span class="dim small">±${sigCeil(p)}</span></td><td class="r" data-l="우리 순위">${mr}</td><td class="small">${nr ? nr + '건' : '<span class="dim">공개 정보뿐</span>'}${sp ? ' <span class="bad">엇갈림</span>' : ''}${typeof wkStatusWord === 'function' && wkStatusWord(p.id) ? `<div class="${wkEntry(p.id).st === 'no' ? 'bad' : 'gold'}">${wkStatusWord(p.id)}</div>` : ''}</td><td class="small">${df >= 8 ? '<span class="gold">저평가 스틸 후보</span>' : df <= -8 ? '<span class="bad">거품 의심</span>' : ''}${typeof cmbMemo === 'function' && cmbMemo(p) ? `<div>${cmbMemo(p)}</div>` : ''}</td></tr>`; }).join(''); })()}</table></div></div>`;
+  <div class="oa"><table class="mrows"><tr><th>BB</th><th>이름</th><th>포지션·유형</th><th>지역</th><th class="small">시즌 기록</th><th class="r">나이</th><th class="r">현재 OVR</th><th class="r">잠재 OVR</th><th class="r">우리 순위</th><th>보고</th><th>메모</th></tr>${(() => { const by = cls.slice().sort((a, b) => (.5 * b.estCeil + .5 * b.est) - (.5 * a.estCeil + .5 * a.est)); return cls.slice(0, 40).map((p, i) => { const mr = by.indexOf(p) + 1, df = (i + 1) - mr, rg = regOf(p); const nr = curReports(p).length, sp = nr > 1 && repSplit(p); return `<tr><td class="dim">${i + 1}</td><td class="clk nm" data-a="prospect" data-v="${p.id}"><b>${p.name}</b></td><td class="muted small">${posKo(p)} · ${ARCH_KO[p.arch] || p.arch}</td><td class="small ${unc.includes(rg) ? 'bad' : 'muted'}">${unc.includes(rg) ? '⚠ ' : ''}${rg}</td><td class="small" data-l="기록">${typeof pstText === 'function' ? pstText(p, 1) : ''}</td><td class="r" data-l="나이">${p.age}</td><td class="r" data-l="현재"><b>${ovrShow(p)}</b><span class="dim small">±${sigNow(p)}</span></td><td class="r" data-l="잠재"><b>${ceilShow(p)}</b><span class="dim small">±${sigCeil(p)}</span></td><td class="r" data-l="우리 순위">${mr}</td><td class="small">${nr ? nr + '건' : '<span class="dim">공개 정보뿐</span>'}${sp ? ' <span class="bad">엇갈림</span>' : ''}${typeof wkStatusWord === 'function' && wkStatusWord(p.id) ? `<div class="${wkEntry(p.id).st === 'no' ? 'bad' : 'gold'}">${wkStatusWord(p.id)}</div>` : ''}</td><td class="small">${df >= 8 ? '<span class="gold">저평가 스틸 후보</span>' : df <= -8 ? '<span class="bad">거품 의심</span>' : ''}${typeof cmbMemo === 'function' && cmbMemo(p) ? `<div>${cmbMemo(p)}</div>` : ''}</td></tr>`; }).join(''); })()}</table></div></div>`;
 }
 
 // ── 리그 ──

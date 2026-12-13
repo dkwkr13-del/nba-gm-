@@ -51,6 +51,7 @@ function scoutApply(cls, m) {
     const V = []; for (const c of G.scouts) { const v = scoutView(c, p, m); if (!v) continue; V.push(v);
       sN += v.est / v.sdN ** 2; wN += 1 / v.sdN ** 2; sC += v.ceil / v.sdC ** 2; wC += 1 / v.sdC ** 2; fileReport(p, c, v, date); }
     const wk = typeof wkTerm === 'function' ? wkTerm(p) : null; if (wk) { V.push(Object.assign({ wk: 1 }, wk)); sN += wk.est / wk.sdN ** 2; wN += 1 / wk.sdN ** 2; sC += wk.ceil / wk.sdC ** 2; wC += 1 / wk.sdC ** 2; }   // 우리 개인 워크아웃 관찰(workout.js)
+    const ps = typeof pstObs === 'function' ? pstObs(p) : null; if (ps) { V.push({ wk: 1, pst: 1, est: ps.est, sdN: ps.sdN }); sN += ps.est / ps.sdN ** 2; wN += 1 / ps.sdN ** 2; }   // 공개 경기 기록(pstat.js): 현재 기량만
     p.est = sN / wN; p.estCeil = sC / wC; p.sdN = 1 / Math.sqrt(wN); p.sdC = 1 / Math.sqrt(wC);
     if (V.length >= 2) {   // 보고서끼리 엇갈리면 종합 범위도 넓힌다 (가중 분산)
       const dN = Math.sqrt(V.reduce((a, v) => a + (v.est - p.est) ** 2 / v.sdN ** 2, 0) / V.reduce((a, v) => a + 1 / v.sdN ** 2, 0)), VC = V.filter(v => !v.wk), dC = VC.length >= 2 ? Math.sqrt(VC.reduce((a, v) => a + (v.ceil - p.estCeil) ** 2 / v.sdC ** 2, 0) / VC.reduce((a, v) => a + 1 / v.sdC ** 2, 0)) : 0;   // 워크아웃은 상한 엇갈림 계산에서 뺀다(드릴은 상한을 거의 말하지 않음)
@@ -123,7 +124,8 @@ function teamSit(t) { const w = (G.wins && G.wins[t] != null) ? G.wins[t] : 41; 
 // 팀 t가 보는 후보 p (숨은 계산: 실제 능력 + 팀·선수별 고정 관측 오차)
 function aiView(t, p) {
   const f = { H: .55, M: .75, L: 1 }[teamScoutTier(t)] * (p.overseas ? 1.3 : 1) * .6 * (typeof wkAIMul === 'function' ? wkAIMul(t, p) : 1);   // 그 구단이 워크아웃한 후보는 오차 감소(workout.js)   // 드래프트 시점(시즌 말) 관측
-  return { est: p.ovr + nrmH('ai', t, p.id, 'n') * p.sig * .6 * f, ceil: p.tc + (nrmH('ai', t, p.id, 'c') * p.sig + nrmH('ai', t, p.id, 'c2') * 5) * f };
+  const sA = p.sig * .6 * f, eA = p.ovr + nrmH('ai', t, p.id, 'n') * sA, ps = typeof pstObs === 'function' ? pstObs(p) : null;   // 공개 경기 기록(pstat.js)은 모든 구단이 본다
+  return { est: ps ? (eA / sA ** 2 + ps.est / ps.sdN ** 2) / (1 / sA ** 2 + 1 / ps.sdN ** 2) : eA, ceil: p.tc + (nrmH('ai', t, p.id, 'c') * p.sig + nrmH('ai', t, p.id, 'c2') * 5) * f };
 }
 // 로스터 니즈: 포지션군(가드/윙/빅맨) 인원·최고 추정 OVR, 아키타입 보유 여부 (관측값만)
 function teamNeed(t, p) {
