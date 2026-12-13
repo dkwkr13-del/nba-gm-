@@ -290,6 +290,11 @@ export function AffiliateDesk({ team, teams, date }: { team: Team; teams: Team[]
                       {planned ? '앞으로 ' + planned + '경기 출전 후 소집' : '소집 예약'}
                     </b>
                     <small>
+                      {planned > 0 && p?.injury && (
+                        <span className="ad-injury">
+                          {p.injury.injury} · 부상 결장 중에는 예약이 유지됩니다.{' '}
+                        </span>
+                      )}
                       {planned > cap
                         ? '남은 일정이 부족하면 마지막 경기일에 복귀합니다.'
                         : '지금부터 실제 뛴 경기만 셉니다. 남은 일정 ' + cap + '경기'}

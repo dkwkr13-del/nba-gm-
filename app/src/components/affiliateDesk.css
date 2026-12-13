@@ -419,3 +419,8 @@
     grid-column: 1/-1;
   }
 }
+
+.ad-plan small .ad-injury {
+  display: block;
+  color: #ffcd80;
+}

@@ -69,6 +69,9 @@ def run(page, url, folder, errors, samples):
         )
         spelling = next(v for v in log if v["playerId"] == pid and not v.get("closed"))
         assert spelling["returnAt"] == spelling["games"] + 2
+        if person.get("injury"):
+            expect(plan).to_contain_text("부상 결장")
+            expect(plan).to_contain_text(person["injury"]["injury"])
         page.reload()
         import_game(page, path, 2)
         click("#tab-dev")
@@ -91,10 +94,16 @@ def run(page, url, folder, errors, samples):
         expect(desk.locator(".ad-visit")).to_have_count(0)
         page.select_option("#ad-exit", "active")
         expect(desk.locator(".ad-visit")).to_have_count(1)
-        click("#tab-schedule")
-        click("#btn-sim-7d")
-        click("#tab-dev")
-        expect(loc("#btn-recall-" + pid)).to_have_count(0, timeout=60000)
+        # 부상·휴식일에는 출전 수가 늘지 않는다. 한 주 경과와 두 경기 출전을 구분한다.
+        for _ in range(12):
+            click("#tab-schedule")
+            click("#btn-sim-7d")
+            click("#tab-dev")
+            expect(desk).to_be_visible(timeout=60000)
+            if loc("#btn-recall-" + pid).count() == 0:
+                break
+            expect(plan).to_contain_text("출전 후 소집")
+        expect(loc("#btn-recall-" + pid)).to_have_count(0)
         after = json.loads(export_game(page, Path(scratch), "scheduled").read_text())[
             "state"
         ]
