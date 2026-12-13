@@ -87,6 +87,7 @@ for (let i = 0; i < Number(yearArg); i++) {
   const check = (cond, what) => {
     if (!cond) result.failures.push(next + ' ' + what);
   };
+  const firstSerial = get().jobs?.serial ?? 0;
   const camp = get().teams.flatMap((t) => t.players);
   const fromTeam = new Map(get().teams.flatMap((t) => t.players.map((p) => [p.id, t.id])));
   const two = new Map(camp.filter((p) => p.isTwoWay).map((p) => [p.id, p.name]));
@@ -384,6 +385,33 @@ for (let i = 0; i < Number(yearArg); i++) {
   if (draft?.stage !== 'udfa_tw')
     throw Error('draft ' + get().currentDate + ' ' + JSON.stringify(get().toast));
   record.picks = draft.selections.length;
+  const board = get().scouting?.world;
+  if (board) {
+    const games = board.fixtures.filter((v) => v.result);
+    record.amateur = {
+      games: games.length,
+      clubs: Object.keys(board.clubs).length,
+      champions: board.champions.length,
+      members: Object.keys(board.members).length,
+      transfers: board.events.filter((e) => ['편입', '이적', '임대'].includes(e.kind)).length,
+      withdrawn: board.events.filter((e) => e.kind === '철회').length,
+      early: board.events.filter((e) => e.kind === '조기 참가').length,
+      replay: board.events.filter((e) => e.kind === '재도전').length,
+      drafted: draft.selections.map(({ prospect: p }) => [p.age, p.ovr]),
+    };
+    check(games.length === board.fixtures.length && board.champions.length === 7, '독립 리그 종료');
+    check(
+      games.every((v) => v.result.home !== v.result.away && v.result.home > 0 && v.result.away > 0),
+      '독립 리그 점수'
+    );
+    const names = Object.values(board.clubs).flatMap((c) => c.roster);
+    check(
+      new Set(names).size === names.length && names.length === Object.keys(board.members).length,
+      '유망주 중복 등록'
+    );
+    const chosen = new Set(draft.selections.map((d) => d.prospect.id));
+    check(!board.events.some((e) => e.kind === '철회' && chosen.has(e.id)), '참가 철회 뒤 지명');
+  }
   check(
     [59, 60].includes(record.picks) &&
       record.picks === draft.pickSlots.length &&
@@ -513,6 +541,56 @@ for (let i = 0; i < Number(yearArg); i++) {
   record.retired = Object.values(s.careerStats).filter((p) => p.retiredSeason).length;
   record.net = s.teams.map((t) => ratio(t.finance.history.at(-1).net, current.salaryCap));
   record.campCount = players.length;
+  if (s.jobs) {
+    const j = s.jobs;
+    const fresh = j.events.filter((e) => Number(e.id.split('/').at(-1)) > firstSerial);
+    const employees = new Set();
+    for (const club of s.teams) {
+      const post = j.posts[club.id];
+      for (const role of ['gm', 'coach']) {
+        const person = post[role];
+        if (!person) {
+          check(post[role + 'Due'] > s.currentDate, '대행 만료 ' + club.id + ' ' + role);
+          continue;
+        }
+        check(
+          !employees.has(person) &&
+            j.people[person].club === club.id &&
+            !j.people[person].retired &&
+            club[role].personId === person,
+          '중복 고용 ' + club.id
+        );
+        employees.add(person);
+      }
+      check(
+        j.debts.filter((v) => v.club === club.id && v.end >= j.year).reduce((a, v) => a + v.annual, 0) ===
+          (club.staffGuarantee ?? 0),
+        '해임 보장액 ' + club.id
+      );
+    }
+    check(employees.size === Object.values(j.people).filter((p) => p.club).length, '이중 재직');
+    check(j.people[j.user].club === club, '고정 단장 소속');
+    check(new Set(s.wire.cards.map((v) => v.id)).size === s.wire.cards.length, '중복 기사');
+    check(!s.wire.cards.some((v) => v.date > s.currentDate || (v.scope && v.scope !== club)), '비공개 기사');
+    const assets = s.teams.flatMap((t) => t.picks.ledger.assets);
+    check(assets.length === 420 && new Set(assets.map((a) => a.id)).size === 420, '원픽 중복 또는 누락');
+    const counts = (role) => {
+      const rows = fresh.filter((e) => e.role === role);
+      const hires = rows.filter((e) => e.kind === '선임' || e.kind === '복귀');
+      return {
+        fired: rows.filter((e) => e.kind === '해임').length,
+        hires: hires.length,
+        reemployed: hires.filter((e) => j.people[e.person].terms.some((t) => t.end && t.end <= e.date))
+          .length,
+        retired: rows.filter((e) => e.kind === '은퇴').length,
+        returning: rows.filter((e) => e.kind === '복귀').length,
+      };
+    };
+    record.jobs = { gm: counts('gm'), coach: counts('coach'), news: s.wire.cards.length };
+    const candidates = Object.keys(s.scouting.world.members);
+    const drafted = new Set(draft.selections.map((d) => d.prospect.id));
+    check(!candidates.some((id) => drafted.has(id)), '이미 지명된 유망주 재등록');
+  }
   result.years.push(record);
   snapshot(i);
 }

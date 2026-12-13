@@ -83,6 +83,41 @@ describe('감독 고용과 스태프 비용', () => {
     expect(next.jobs!.debts).toHaveLength(1);
     unique(next.jobs!);
   });
+  it('새 감독에게 전임자와 대행의 월간 패배를 넘기지 않는다', async () => {
+    const s = await boot();
+    const next = structuredClone(s.jobs!),
+      clubs = structuredClone(s.teams);
+    const t = clubs.find((v) => v.id === 'LAL')!;
+    next.through = '2026-11-21';
+    t.losses = 13;
+    t.coach.hotSeat = 100;
+    stepStaff(next, clubs, '2026-11-29');
+    const id = t.coach.personId;
+    expect(t.coach.hotSeat).toBe(14);
+    t.wins = 1;
+    stepStaff(next, clubs, '2026-12-01');
+    expect(t.coach.personId).toBe(id);
+    expect(t.coach.hotSeat).toBe(14);
+  });
+  it('5연승은 위기를 한 차례 낮추며 다음 경기 없이 지난 성적을 다시 벌주지 않는다', async () => {
+    const s = await boot();
+    const next = structuredClone(s.jobs!),
+      clubs = structuredClone(s.teams);
+    const t = clubs.find((v) => v.id === 'LAL')!;
+    next.through = '2026-11-03';
+    t.coach.hotSeat = 49;
+    t.streak = t.wins = 5;
+    stepStaff(next, clubs, '2026-11-04');
+    expect(t.coach.hotSeat).toBe(34);
+    t.losses = 10;
+    t.streak = -5;
+    stepStaff(next, clubs, '2026-11-05');
+    expect(t.coach.hotSeat).toBe(44);
+    stepStaff(next, clubs, '2026-11-30');
+    expect(t.coach.hotSeat).toBe(44);
+    stepStaff(next, clubs, '2026-12-01');
+    expect(t.coach.hotSeat).toBe(59);
+  });
   it('위기 지수 100에서 자동 경질되고 다른 팀도 대행 기간을 거친다', async () => {
     const s = await boot();
     const next = structuredClone(s.jobs!),

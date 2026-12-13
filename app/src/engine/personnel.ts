@@ -48,6 +48,10 @@ export type Post = {
   seenLosses: number;
   monthlyWins: number;
   monthlyLosses: number;
+  // 시즌 중 감독과 단장이 다른 날짜에 교체될 수 있다.
+  coachStart?: [number, number];
+  gmStart?: [number, number];
+  ownerWarning?: boolean;
   streak: number;
   lastReview?: string;
   budget: number;
@@ -260,6 +264,8 @@ function enter(j: Employment, p: Executive, t: Team, date: string) {
   p.terms.push(term(p, t.id, date));
   if (p.role === 'coach') {
     delete post.coachDue;
+    post.coachStart = [t.wins, t.losses];
+    delete post.ownerWarning;
     t.coach = {
       personId: p.id,
       name: p.name,
@@ -272,6 +278,7 @@ function enter(j: Employment, p: Executive, t: Team, date: string) {
     };
   } else {
     delete post.gmDue;
+    post.gmStart = [t.wins, t.losses];
     post.trust = within(61 + (p.reputation - 65) * 0.35, 42, 82);
     t.gm = {
       ...t.gm,
@@ -602,6 +609,9 @@ function refresh(j: Employment, clubs: Team[], year: number, date: string) {
     seat.seenLosses = 0;
     seat.monthlyWins = 0;
     seat.monthlyLosses = 0;
+    delete seat.coachStart;
+    delete seat.gmStart;
+    delete seat.ownerWarning;
     seat.streak = 0;
     t.staffGuarantee = j.debts
       .filter((d) => d.club === t.id && year <= d.end)
@@ -679,38 +689,50 @@ function countRecords(j: Employment, t: Team) {
     last.wins += won;
     last.losses += lost;
   }
-  if (t.streak <= -5 && post.streak > -5 && post.coach) t.coach.hotSeat = within(t.coach.hotSeat + 10);
+  const [w, l] = post.coachStart ?? [0, 0];
+  if (post.coach && t.wins + t.losses - w - l >= 5) {
+    if (t.streak <= -5 && post.streak > -5) t.coach.hotSeat = within(t.coach.hotSeat + 10);
+    if (t.streak >= 5 && post.streak < 5) t.coach.hotSeat = within(t.coach.hotSeat - 15);
+  }
   post.streak = t.streak;
 }
+
 function assess(j: Employment, t: Team, date: string) {
   const post = j.posts[t.id],
     gp = t.wins + t.losses,
     hc = t.coach;
   if (!gp) return;
-  const w = t.wins - post.monthlyWins,
-    l = t.losses - post.monthlyLosses;
-  const aim = { win_now: 0.6, sustainable_contender: 0.54, tax_saver: 0.45, rebuilder: 0.3 }[
-    resolveOwnerArchetype(t)
-  ];
-  if (date.endsWith('-01') && w + l >= 5) {
-    if (post.coach) {
-      const pct = w / (w + l),
-        winNow = aim === 0.6 && pct < 0.4;
-      hc.hotSeat = within(hc.hotSeat + (pct <= 0.4 ? 15 : pct >= 0.6 ? -20 : 0) + (winNow ? 30 : 0));
+  if (date.endsWith('-01')) {
+    // 월간 성적은 해당 직책을 실제로 맡은 경기만 사용한다. 같은 패배를 매주 재가산하지 않는다.
+    const aim = { win_now: 0.6, sustainable_contender: 0.54, tax_saver: 0.45, rebuilder: 0.3 }[
+      resolveOwnerArchetype(t)
+    ];
+    const period = (start: [number, number] = [0, 0]) => {
+      const w = t.wins - Math.max(start[0], post.monthlyWins);
+      const l = t.losses - Math.max(start[1], post.monthlyLosses);
+      return { n: w + l, pct: w / Math.max(1, w + l) };
+    };
+    const coach = period(post.coachStart);
+    if (post.coach && coach.n >= 10) {
+      const [w, l] = post.coachStart ?? [0, 0];
+      const tenure = gp - w - l;
+      const poor = coach.pct <= 0.4;
+      // 우승을 요구하는 구단의 특별 경고는 재임 중 시즌당 한 번만 보낸다.
+      const warning =
+        !post.ownerWarning && aim === 0.6 && poor && tenure >= 20 && (t.wins - w) / tenure < 0.45;
+      if (warning) post.ownerWarning = true;
+      hc.hotSeat = within(hc.hotSeat + (poor ? 15 : coach.pct >= 0.6 ? -20 : 0) + (warning ? 30 : 0));
     }
-    if (post.gm && post.gm !== j.user) post.trust = within(post.trust + (w / (w + l) - aim) * 32);
+    const gm = period(post.gmStart);
+    if (post.gm && post.gm !== j.user && gm.n >= 5) post.trust = within(post.trust + (gm.pct - aim) * 32);
     post.monthlyWins = t.wins;
     post.monthlyLosses = t.losses;
   }
-  const last = post.coach ? j.people[post.coach].terms.at(-1) : null;
   const weekly = new Date(date + 'T00:00:00Z').getUTCDay() === 1;
   if (weekly && gp >= 10) {
-    if (last && last.wins + last.losses >= 6) {
-      const delta = aim - last.wins / (last.wins + last.losses);
-      hc.hotSeat = within(hc.hotSeat + Math.min(5, Math.max(-5, delta * 15)));
-    }
     post.lastReview = date;
-    if (post.gm && post.gm !== j.user && post.trust <= 26 && gp >= 28) {
+    const [w, l] = post.gmStart ?? [0, 0];
+    if (post.gm && post.gm !== j.user && post.trust <= 26 && gp - w - l >= 28) {
       release(j, t, 'gm', date, '해임', '구단주 신뢰 하락과 목표 미달');
     }
   }
