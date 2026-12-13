@@ -755,7 +755,7 @@ export function LiveMatchModal() {
                         borderColor: liveMatch.userCoaching.autoRotate ? 'rgba(74, 222, 128, 0.55)' : undefined,
                         color: liveMatch.userCoaching.autoRotate ? '#4ade80' : undefined,
                       }}
-                      title="ON 시 체력·파울에 맞춰 감독이 자동 교체(주전 32~36분 자연 분배). 수동 교체 시 자동 OFF 전환"
+                      title="감독이 계획한 출전 시간, 체력, 파울과 점수 차에 맞춰 교체합니다. 직접 교체하면 자동 교체가 꺼집니다."
                       onClick={() => updateLiveCoaching({ autoRotate: !liveMatch.userCoaching.autoRotate })}
                     >
                       감독 자동 로테이션 {liveMatch.userCoaching.autoRotate ? 'ON' : 'OFF'}

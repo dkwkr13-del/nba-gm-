@@ -3,6 +3,8 @@ import { hasMinuteRestriction } from './medicalEngine';
 
 // 코치의 분배 기준은 연장 제외 240분이다. 수동 지시와 의료 제한을 먼저 확인한다.
 const regular = [36, 34, 32, 30, 28, 24, 21, 17, 11, 7];
+const automatic = [36, 33, 31, 29, 27, 23, 21, 18, 14, 8];
+const deepBench = [36, 33, 31, 29, 27, 22, 20, 17, 13, 8, 4];
 const postseason = [38, 36, 34, 32, 29, 24, 20, 15, 8, 4];
 const exhibition = [26, 26, 25, 25, 24, 24, 24, 23, 22, 21];
 export const focusCount = 5;
@@ -15,8 +17,38 @@ export function validInstructions(t: Team, instructions: Record<string, number>)
     )
   );
 }
+// 정규시즌 자동 운영에서만 8번째 선수와 격차가 작은 정규 계약 선수에게 시간을 더 준다.
+// 투웨이와 의료진의 출전 제한은 별도 규정을 따른다. 10명보다 적을 땐 기존 부족분 분배를 쓴다.
+function coachBench(t: Team, lineup: Player[], minutes: number[]) {
+  const games = t.wins + t.losses;
+  const rebuild = games >= 10 && t.wins / games < 0.43;
+  const ceiling = rebuild ? 18 : 16;
+  const donors = [5, 4, 6, 3];
+  let used = 0;
+  for (const i of [8, 9]) {
+    const p = lineup[i];
+    if (
+      p.age > 24 ||
+      p.isTwoWay ||
+      hasMinuteRestriction(p) ||
+      p.ovr < Math.max(66, lineup[7].ovr - (rebuild ? 6 : 3))
+    )
+      continue;
+    const target = Math.min(ceiling, minutes[i] + (rebuild ? 8 : 5));
+    while (minutes[i] < target && used < 12) {
+      const donor = donors[used++ % donors.length];
+      if (minutes[donor] <= 18 || hasMinuteRestriction(lineup[donor])) continue;
+      minutes[donor]--;
+      minutes[i]++;
+    }
+  }
+}
+
 export function planMinutes(t: Team, rotation: Player[], playoffs = false, preseason = false) {
-  const defaults = preseason ? exhibition : playoffs ? postseason : regular;
+  const automaticSeason =
+    !preseason && !playoffs && !t.minutePlan && (rotation.length === 10 || rotation.length === 11);
+  const coachPlan = rotation.length === 11 ? deepBench : automatic;
+  const defaults = preseason ? exhibition : playoffs ? postseason : automaticSeason ? coachPlan : regular;
   const caps = rotation.map((p) => (hasMinuteRestriction(p) ? 24 : 40));
   const custom = rotation.map((p) => t.minutePlan?.[p.id]);
   const minutes = rotation.map((p, i) => {
@@ -24,6 +56,8 @@ export function planMinutes(t: Team, rotation: Player[], playoffs = false, prese
       preseason || playoffs ? 0 : p.ovr >= 92 && i <= 1 ? 1 : i >= 8 && (p.isTwoWay || p.ovr < 72) ? -2 : 0;
     return Math.min(caps[i], custom[i] ?? (defaults[i] ?? 8) + load);
   });
+  if (automaticSeason && minutes.length === 11) minutes[10] = Math.max(4, minutes[10]);
+  if (automaticSeason) coachBench(t, rotation, minutes);
   let left = 240 - minutes.reduce((n, v) => n + v, 0);
   // 8~9명만 가능한 날, 또는 목표 합계를 맞출 수 없는 날에는 우선 미지정 선수에게 재분배한다.
   for (const fixed of [false, true]) {

@@ -21,7 +21,10 @@ def minutes(page, url, folder, errors):
                 "(n)=>[n.clientWidth,n.scrollWidth,n.getBoundingClientRect().right,document.documentElement.scrollWidth]"
             )
             print(name, w, dims, flush=True)
-            assert dims[1] <= dims[0] + 1 and dims[2] <= w + 1 and dims[3] <= w + 1, (w, dims)
+            assert dims[1] <= dims[0] + 1 and dims[2] <= w + 1 and dims[3] <= w + 1, (
+                w,
+                dims,
+            )
             if folder and w in (390, 1500):
                 root.screenshot(
                     path=folder / (name + ("-mobile" if w == 390 else "") + ".png"),
@@ -73,15 +76,36 @@ def minutes(page, url, folder, errors):
     expect(loc(".mp-entry").last).to_contain_text("경기 · 평균")
     snap("76-minutes")
     click("#mp-reset")
+    expect(loc(".mp-players h3")).to_contain_text("코치 위임")
     click("#mp-apply")
     expect(loc(".mp-entry")).to_have_count(0)
+    for _ in range(14):
+        if loc(".mp-person").count() == 11:
+            break
+        click("#tab-schedule")
+        click("#btn-sim-next-game")
+        click("#tab-tactics")
+    expect(loc(".mp-person")).to_have_count(11)
+    expect(loc(".mp-players h3")).to_contain_text("11명")
+    expect(loc("#mp-depth")).to_contain_text("11번째")
+    expect(loc(".mp-total b")).to_have_text("240")
+    snap("142-bench")
+    last_available = loc(".mp-person .player-link").last.inner_text()
+    loc(".mp-assign").last.click()
+    expect(loc(".mp-players h3")).to_contain_text("개인 지시")
+    expect(loc(".mp-person")).to_have_count(10)
+    expect(loc(".mp-entry")).to_contain_text(last_available)
+    expect(loc(".mp-total b")).to_have_text("240")
+    loc(".mp-delete").click()
+    expect(loc(".mp-person")).to_have_count(11)
     click("#tab-dev")
     expect(loc(".tw-last").first).to_be_visible()
     loc(".tw-last summary").first.click()
     loc(".toast").wait_for(state="hidden")
     if folder:
         loc("#tw-season").screenshot(
-            path=folder / "77-affiliate.png", style=".topbar{visibility:hidden!important}"
+            path=folder / "77-affiliate.png",
+            style=".topbar{visibility:hidden!important}",
         )
     assert not errors, errors
 

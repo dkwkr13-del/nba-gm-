@@ -110,7 +110,10 @@ export function MinutePlanner({ team }: { team: Team }) {
       )}
       <div className="mp-body">
         <div className="mp-players">
-          <h3>다음 경기 예상 배분</h3>
+          <h3>
+            다음 경기 예상 배분 <b>{lineup.length}명</b>
+            <small>{auto ? '코치 위임' : '개인 지시'}</small>
+          </h3>
           {lineup.map((p, i) => {
             const value = goals[i],
               mark = !!plan[p.id];
@@ -139,6 +142,17 @@ export function MinutePlanner({ team }: { team: Team }) {
               </div>
             );
           })}
+          {next && !pre && !playoff && !cup && (
+            <p id="mp-depth">
+              {auto
+                ? lineup.length === 11
+                  ? '11번째 선수는 ' +
+                    lineup[10].name +
+                    '입니다. 개인 지시를 추가하면 최대 10명으로 줄어듭니다.'
+                  : '코치는 전력과 경기 일정에 따라 최대 11명을 기용합니다. 백투백에는 벤치 활용을 늘립니다.'
+                : '개인 지시가 있으면 최대 10명을 기용합니다. 코치에게 맡기면 최대 11명까지 늘어납니다.'}
+            </p>
+          )}
           {minutes < 240 && <small>출전 가능한 인원이 부족해 대체 선수가 투입될 수 있습니다.</small>}
         </div>
         <div className="mp-adjust">

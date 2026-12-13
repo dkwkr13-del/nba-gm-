@@ -65,20 +65,34 @@ export function getAvailableRotation(
   const games = (team.wins ?? 0) + (team.losses ?? 0);
   const rebuild = games >= 10 && (team.wins ?? 0) / games < 0.43;
   const frequency = preseason ? 0.85 : rebuild ? 0.42 : isB2B ? 0.33 : 0.18;
-  if (roll(seed) > frequency) return rotation;
-  const candidates = ordered
-    .slice(9)
-    .filter(
-      (p) =>
-        (p.isTwoWay || (p.rookieMeta?.yearsPro ?? 99) <= 1) &&
-        !p.gLeagueAssigned &&
-        !shouldRestPlayerForGame(p, isB2B, isPlayoff).resting &&
-        (p.fatigue ?? 0) < 76 &&
-        p.ovr >= rotation[9].ovr - (preseason ? 20 : rebuild ? 14 : 10)
-    );
-  const score = (p: Player) => p.ovr * 0.4 + (p.isTwoWay ? 0 : 1.3) + roll(seed + '/' + p.id) * 8;
-  const prospect = candidates.sort((a, b) => score(b) - score(a))[0];
-  if (prospect) rotation[9] = prospect;
+  if (roll(seed) <= frequency) {
+    const candidates = ordered
+      .slice(9)
+      .filter(
+        (p) =>
+          (p.isTwoWay || (p.rookieMeta?.yearsPro ?? 99) <= 1) &&
+          (p.fatigue ?? 0) < 76 &&
+          p.ovr >= rotation[9].ovr - (preseason ? 20 : rebuild ? 14 : 10)
+      );
+    const score = (p: Player) => p.ovr * 0.4 + (p.isTwoWay ? 0 : 1.3) + roll(seed + '/' + p.id) * 8;
+    const prospect = candidates.sort((a, b) => score(b) - score(a))[0];
+    if (prospect) rotation[9] = prospect;
+  }
+  // 정규시즌의 열한 번째 자리는 투웨이 소집과 별개다. 위에서 결장자를 제외한 정규 계약 선수만 쓴다.
+  // 백투백과 재건 중인 팀에는 더 자주 기회를 주되, 쉬기로 한 선수를 인원수에 맞춰 복귀시키지 않는다.
+  const deeper = isB2B ? 0.94 : rebuild ? 0.86 : 0.71;
+  if (!preseason && !cup && roll(seed + '/bench') < deeper) {
+    const reserve = ordered
+      .slice(9)
+      .find(
+        (p) =>
+          p.id !== rotation[9].id &&
+          !p.isTwoWay &&
+          (p.fatigue ?? 0) < 76 &&
+          p.ovr >= Math.max(64, rotation[8].ovr - 10)
+      );
+    if (reserve) rotation.push(reserve);
+  }
   return rotation;
 }
 
