@@ -1,4 +1,6 @@
 import { apronPay } from '../engine/financeBook';
+import { TradeNote } from './TradeAvailability';
+import { tradeNote } from './tradeNote';
 import { RelationsPanel, TradeConversation } from './TradeConversation';
 import { useMemo, useState } from 'react';
 import {
@@ -131,7 +133,7 @@ export function TradeTab() {
     return map;
   }, [teams]);
 
-  const tradeBlock = useMemo(() => generateTradeBlock(teams, userTeamId), [teams, userTeamId]);
+  const tradeBlock = useMemo(() => generateTradeBlock(teams, userTeamId, currentDate), [teams, userTeamId, currentDate]);
 
   if (!userTeam) return null;
 
@@ -605,6 +607,8 @@ export function TradeTab() {
                         <span>로스터: {st?.stdCountAfter ?? 0}/15</span>
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
+                        {st && (st.matchIn!==st.inSalary || st.matchOut!==st.outSalary) &&
+                          <div style={{color:'#7dd3fc'}}>매칭 인정 {formatMillions(st.matchOut??st.outSalary)} → {formatMillions(st.matchIn??st.inSalary)}</div>}
                         {!!st?.tpeUsed&&<div>사용 TPE {formatMillions(st.tpeUsed)}</div>}
                         {!!st?.tpeCreated&&<div>발생 TPE {formatMillions(st.tpeCreated)}</div>}
                         {st?.triggers&&<div>발동 예정 · {st.triggers} Apron 하드캡</div>}
@@ -739,14 +743,16 @@ export function TradeTab() {
                           .map((p) => {
                             const destId = playerDest[p.id];
                             const isSelected = Boolean(destId && activeIdSet.has(destId));
+                            const note = tradeNote(p,currentDate,cba);
+                            const locked = note.blocked && !isSelected;
                             const hasNtc = p.contract.toUpperCase().includes('NTC');
                             return (
                               <tr
                                 key={p.id}
                                 className={isSelected ? 'row-selected' : ''}
-                                style={{ cursor: tradeMode === '2team' ? 'pointer' : 'default' }}
+                                style={{ cursor: locked ? 'not-allowed' : tradeMode === '2team' ? 'pointer' : 'default' }}
                                 onClick={() => {
-                                  if (tradeMode === '2team') {
+                                  if (!locked && tradeMode === '2team') {
                                     togglePlayerRoute(p.id, otherDestinations[0].id);
                                   }
                                 }}
@@ -768,6 +774,7 @@ export function TradeTab() {
                                   <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
                                     {p.pos} · {p.age}세
                                   </div>
+                                  <TradeNote note={note} />
                                 </td>
                                 <td>
                                   <span className={`ovr-pill ovr-${getOvrTier(p.ovr)}`}>{p.ovr}</span>
@@ -779,6 +786,7 @@ export function TradeTab() {
                                   {tradeMode === '2team' ? (
                                     <input
                                       type="checkbox"
+                                      disabled={locked}
                                       checked={isSelected}
                                       onChange={() => {}}
                                       aria-label={`${p.name} 선택`}
@@ -788,6 +796,7 @@ export function TradeTab() {
                                       {otherDestinations.map((dst) => (
                                         <button
                                           key={dst.id}
+                                          disabled={locked}
                                           className={`dest-pill ${destId === dst.id ? 'active' : ''}`}
                                           onClick={(e) => {
                                             e.stopPropagation();
@@ -879,6 +888,7 @@ export function TradeTab() {
                 .sort((a, b) => Number(userTradeBlockIds.includes(b.id)) - Number(userTradeBlockIds.includes(a.id)) || b.ovr - a.ovr)
                 .map((p) => {
                   const onBlock = userTradeBlockIds.includes(p.id);
+                  const note=tradeNote(p,currentDate,cba);
                   return (
                     <div
                       key={p.id}
@@ -909,10 +919,11 @@ export function TradeTab() {
                       <button
                         className="dest-pill"
                         style={{ borderColor: 'rgba(56, 189, 248, 0.5)', color: '#38bdf8' }}
+                        disabled={note.blocked}
                         onClick={() => shopPlayerForOffers(p.id)}
                         title={`${p.name} 영입 오퍼를 AI 구단들에게 즉시 요청`}
                       >
-                        오퍼 탐색
+                        {note.blocked ? note.text : '오퍼 탐색'}
                       </button>
                     </div>
                   );

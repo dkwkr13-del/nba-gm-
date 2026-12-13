@@ -479,6 +479,12 @@ function buyoutApron(t: Team,candidate: BuyoutCandidate,cba:CBAConfig) {
   convertMle(t,cba);
 }
 
+function buyoutLog(p:Player,t:Team,date:string,year:number,salary:number) {
+  return [...(p.contractHistory??[]),{
+    type:'fa_signing' as const,summary:'바이아웃 후 정규 계약',annualSalary:salary,
+    date,season:year+'-'+String(year+1).slice(-2),teamAbbr:t.abbr,
+  }];
+}
 export function signBuyoutMarketPlayer(params: {
   market: DeadlineMarketState;
   teams: Team[];
@@ -514,6 +520,7 @@ export function signBuyoutMarketPlayer(params: {
     serviceRecord:cand.player.serviceRecord?{...cand.player.serviceRecord,bird:0,team:0}:undefined,
     contractEndYear:seasonStartYear+1,salarySchedule:undefined,rookieOptions:[],awardEscalator:undefined,
     salary: check.proratedSalary,
+    contractHistory:buyoutLog(cand.player,team,currentDate,seasonStartYear,check.proratedSalary),
     contract: `1yr ${formatMillions(check.proratedSalary)} (Buyout Min)`,
     isTwoWay: false,
     isExpiring: true,
@@ -936,6 +943,7 @@ export function advanceDeadlineMarket(params: {
         serviceRecord:cand.player.serviceRecord?{...cand.player.serviceRecord,bird:0,team:0}:undefined,
         contractEndYear:seasonStartYear+1,salarySchedule:undefined,rookieOptions:[],awardEscalator:undefined,
         salary: prorated,
+        contractHistory:buyoutLog(cand.player,suitor,currentDate,seasonStartYear,prorated),
         contract: `1yr ${formatMillions(prorated)} (Buyout Min)`,
         isTwoWay: false,
         isExpiring: true,

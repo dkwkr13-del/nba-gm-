@@ -189,6 +189,20 @@ describe('사인앤트레이드의 제안과 실제 정산', () => {
     expect(salaryMatch(orig, [], [p], cba, '2027-12-11').tpe).toBeUndefined();
   });
 
+  it('올여름 서명한 선수는 사인앤트레이드의 보상으로 우회 송출할 수 없다', () => {
+    const { rec, check } = setup();
+    rec.players[0].contractHistory = [
+      {
+        type: 'fa_signing',
+        season: '2027-28',
+        date: '2027-07-06',
+        annualSalary: 9 * million,
+        teamAbbr: rec.id,
+        summary: '계약',
+      },
+    ];
+    expect(check().reasons.join(' ')).toContain('2027-12-15');
+  });
   it('사인앤트레이드로 옮긴 보상 선수도 이적 이력과 새 구단 근속을 갱신한다', () => {
     const { rec, orig, params } = setup();
     const p = rec.players[0];

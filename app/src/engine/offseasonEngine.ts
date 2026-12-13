@@ -1,3 +1,4 @@
+import {qualifyingWindow,signingOverCap} from './tradeRules';
 import { medicalRecord } from './injurySites';
 import {fillTwoWay} from './twoWaySeason';
 import {earnedService,signedService} from './contractRecord';
@@ -345,6 +346,7 @@ export function fillUnderstaffedAiRosters(
             date: seasonStartYear + '-08-01',
             teamAbbr: team.abbr,
             type: 'fa_signing',
+            ...qualifyingWindow(fa,team.id,salary,years,'none',exceptionUsed,signingOverCap(team,pool,fa,salary,cba),cba),
             summary: renewal ? '원소속 구단 재계약 · ' + years + '년' : '훈련 캠프 합류 · 1년',
             annualSalary: salary,
           },

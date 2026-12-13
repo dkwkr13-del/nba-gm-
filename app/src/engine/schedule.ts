@@ -1,6 +1,6 @@
 import type { ScheduleEventType, ScheduledGame, Team } from '../types/game';
 import { addDaysIso } from '../utils/format';
-import { regularSeasonEnd } from './seasonDates';
+import { regularSeasonEnd, regularSeasonStart } from './seasonDates';
 import { daysBetweenIso } from './medicalEngine';
 
 function seededShuffle<T>(arr: T[], seed: number): T[] {
@@ -82,7 +82,7 @@ export function getSeasonCalendarMeta(seasonStartYear = 2026): SeasonCalendarMet
   return {
     seasonStartYear,
     preseasonStart: `${seasonStartYear}-10-06`,
-    openingNight: `${seasonStartYear}-10-20`,
+    openingNight: regularSeasonStart(seasonStartYear),
     cupGroupDates,
     thanksgivingDate,
     cupQfEastDate: `${seasonStartYear}-12-08`,

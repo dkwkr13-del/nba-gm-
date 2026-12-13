@@ -1,3 +1,4 @@
+import { extensionLock,laterMonth } from './tradeRules';
 import { agencyOf, agentKey, GM, playerKey, recordBond, relationDiscount } from './clubRelations';
 import type { CBAConfig, ContractOptionType, Player, SeasonHistoryRecord, Team } from '../types/game';
 import { yearsOfService,book, endYear, projectedCba, salaryLines, salarySchedule, upcomingOption, protectedSalary } from './financeBook';
@@ -105,6 +106,13 @@ export function extensionRules(p: Player, ctx: ContractContext) {
     minimum: rules.vetMinCapHit,
   };
 }
+// 제7조 §8(f). 이적 직후 6개월은 트레이드와 함께 허용되는 연장 범위만 연다.
+function extensionLimit(p:Player,o:ExtensionOffer,ctx:ContractContext) {
+  const r=extensionRules(p,ctx);
+  const last=salaryLines(p,ctx.year).at(-1)?.salary??p.salary;
+  const designated = r.veteran && o.salary > Math.floor(projectedCba(ctx.cba,r.remaining).salaryCap*.3);
+  return extensionLock(r.rookie,designated,r.remaining+o.years,o.salary,last,o.raise,ctx.cba);
+}
 export function checkTerms(p: Player, o: ExtensionOffer, ctx: ContractContext) {
   const r = extensionRules(p, ctx);
   if (r.reason) return r.reason;
@@ -120,6 +128,10 @@ export function checkTerms(p: Player, o: ExtensionOffer, ctx: ContractContext) {
     return '인상률, 옵션, 보장률을 확인하세요.';
   if (o.option !== 'none' && (o.years === 1 || o.guarantee !== 1))
     return '옵션은 2년 이상 계약에만 허용되며 부분 보장과 병행할 수 없습니다.';
+  if (extensionLimit(p,o,ctx)) {
+    const moved = p.contractHistory?.filter(h=>h.type==='trade' && h.date<=ctx.date).map(h=>h.date).sort().at(-1);
+    if (moved && ctx.date<laterMonth(moved,6)) return '이적 후 6개월이 지나는 '+laterMonth(moved,6)+'부터 가능한 연장 조건입니다.';
+  }
   if (o.escalator && (!r.rookie || r.honor || o.salary !== r.maximum))
     return '수상 연동은 지정 신인 맥스 제안에서 사용합니다.';
   return '';
@@ -159,9 +171,11 @@ export function negotiateExtension(
       offer.option,
       offer.guarantee
     );
+    const lock = extensionLimit(p,offer,ctx);
     p.salarySchedule = [...salaryLines(p, ctx.year), ...lines];
     p.extendedIn = ctx.year;
     p.renewedRookie = r.rookie ? ctx.year : undefined;
+    p.rookieMaxRate = r.rookie ? (r.honor ? 0.30 : 0.25) : undefined;
     p.contractEndYear = r.end + offer.years;
     p.isExpiring = false;
     p.awardEscalator = offer.escalator ? r.end : undefined;
@@ -181,6 +195,7 @@ export function negotiateExtension(
         date: ctx.date,
         teamAbbr: t.id,
         type: 'extension',
+        lock,
         summary:
           p.contract +
           ' · 마지막 해 ' +

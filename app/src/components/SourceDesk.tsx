@@ -6,6 +6,7 @@ import allocations from '../../audit/allocations.json';
 import league from '../data/leagueData.json';
 import { contractLabels, openingContracts, openingPicks, sourceBook } from '../engine/sourceAudit';
 import { priorCharges } from '../engine/openingReview';
+import { incomingValue, outgoingValue, openingTradeWindow } from '../engine/tradeRules';
 import { openingPlayer } from '../engine/contractRecord';
 import { maximumPreview } from '../engine/capPreview';
 import { capYear, salaryLines } from '../engine/financeBook';
@@ -357,6 +358,7 @@ function ContractView({ v }: { v: Contract }) {
   const active = teams.find((a) => a.players.some((b) => b.id === p.id));
   const live = active?.players.find((b) => b.id === p.id);
   const start = openingPlayer(p);
+  const window = openingTradeWindow(start);
   const excluded = ref.action === 'excluded';
   const rows = excluded ? [] : salaryLines(start, 2026);
   const current = live ? salaryLines(live, now, currentDate) : [];
@@ -386,6 +388,23 @@ function ContractView({ v }: { v: Contract }) {
         <small>
           계약 표기　{p.contract} → {start.contract}
         </small>
+      )}
+      {window && !excluded && (
+        <section id="au-trade-terms">
+          <h4>12월 5일 명단 · 거래 기준</h4>
+          <Facts rows={[
+            ['계약 서명',window.date],
+            ['계약 구분', {standard:'일반 FA',draft:'지명 신인',two_way:'투웨이',extension:'베테랑 연장',rookie_extension:'신인 연장'}[window.kind]],
+            ['서명 제한 해제',window.until===window.date?'별도 기간 미확인':window.until],
+            ['해당 조건',window.until===window.date ? '기본 계약 유지' : window.reason],
+          ]}/>
+          {window.kind==='rookie_extension' && (
+            <small>2026–27 정규시즌 기준 · 송출 인정 {usd(outgoingValue(start,'2027-01-08'))} · 영입 매칭 {usd(incomingValue(start,2026,league.cba))}</small>
+          )}
+          {window.date>'2026-10-01' && (
+            <small>게임 시작일보다 늦은 서명입니다. 12월 명단의 계약이 미리 반영돼 있습니다.</small>
+          )}
+        </section>
       )}
       <DealFacts audit={audit} />
       {audit.deal?.kind === 'projection' && <MaxProjection key={audit.key} audit={audit} />}

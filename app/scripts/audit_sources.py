@@ -215,6 +215,8 @@ def opening_taxes(data, facts):
 
 
 def generate(write=False):
+    from trade_terms import identify as trade_window
+
     data = json.loads(OPENING.read_text())
     original = json.loads(snapshots.SOURCE.read_text())
     observed = json.loads(FACTS.read_text())
@@ -289,6 +291,9 @@ def generate(write=False):
                         terms[key] = prior
                     if previous:
                         row["bbr"] = True
+                        stamp = trade_window(previous, p["isTwoWay"])
+                        if stamp and prior:
+                            prior["tradeSigned"] = stamp
             if prior.get("rows"):
                 assert "years" in prior, key
             row.update(status=status, action=action)
@@ -351,6 +356,8 @@ def generate(write=False):
     print(
         f"선수 {len(links)}명, 연도별 계약표 {before} → {sum('rows' in t for t in terms.values())}, 원픽 {len(all_ids)}개"
     )
+    dates = [v["tradeSigned"] for v in terms.values() if "tradeSigned" in v]
+    print("2026 서명일",dict(Counter(r["kind"] for r in dates)), "10월 1일 이후",sum(r["date"]>"2026-10-01" for r in dates))
     print(dict(Counter(row["status"] for row in links.values())))
     print(dict(Counter(row["action"] for row in links.values())))
     print("외부 명단에만 있는 선수", payload["unmatched"])

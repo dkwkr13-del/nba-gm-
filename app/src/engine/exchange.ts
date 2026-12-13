@@ -1,4 +1,5 @@
 import type { CBAConfig, Player, Team } from '../types/game';
+import { incomingValue, outgoingValue } from './tradeRules';
 import { exceptionSeason, summerCapYear } from './seasonDates';
 import { carryTradeCap } from './summerApron';
 import { apronAfterTrade, apronExtras, bindCap, book, convertMle, leagueYear } from './financeBook';
@@ -26,11 +27,6 @@ export function minException(p: Player, cba: CBAConfig) {
       /\bmin\b|미니멈|최저/i.test(p.contract)
     );
   return /\bmin\b|미니멈|최저/i.test(p.contract) && !/[345]yr/i.test(p.contract);
-}
-export function tradeCredit(p: Player, y: number) {
-  const rows = p.salarySchedule;
-  if (!rows || p.renewedRookie !== y) return p.salary;
-  return Math.round(rows.reduce((n, r) => n + r.salary, 0) / rows.length);
 }
 export function issueTpe(t: Team, date: string, amount: number, source: string, snt = false) {
   if (amount <= 0) return;
@@ -68,22 +64,24 @@ export function salaryMatch(t: Team, outs: Player[], ins: Player[], cba: CBAConf
   const preApron = payroll + apronExtras(t.players, year);
   const postApron =
     preApron + sum(incoming) - sum(out) + apronExtras(incoming, year) - apronExtras(out, year);
-  const credit = out.map((p) => tradeCredit(p, year));
+  const credit = out.map((p) => outgoingValue(p, date));
+  const cost = matched.reduce((n, p) => n + incomingValue(p, year, cba), 0);
+  const matchIn = cost + exempt;
   const total = credit.reduce((n, v) => n + v, 0);
   const normal = postApron > cba.firstApron ? total : maxBand(total, cba);
   const room = Math.max(0, cba.salaryCap - payroll + sum(out));
   let maxIn = Math.max(room, normal + exempt);
   let err: string | undefined;
   let tpe: Tpe | undefined;
-  let cap = apronAfterTrade(pendingPay ? { ...t, payroll } : t, credit, sum(matched), cba);
-  if ((sum(incoming) > maxIn || (cap === '1st' && taxMle)) && matched.length === 1) {
+  let cap = cost <= room ? null : apronAfterTrade(credit, cost);
+  if ((matchIn > maxIn || (cap === '1st' && taxMle)) && matched.length === 1) {
     tpe = (book(t).tpe ?? [])
       .filter(
         (e) =>
           !e.used &&
           e.date <= date &&
           e.end >= date &&
-          e.amount >= matched[0].salary &&
+          e.amount >= cost &&
           !((postApron > cba.firstApron || taxMle) && tpeCap(e, date) === '1st') &&
           !(postApron > cba.secondApron && e.snt)
       )
@@ -96,12 +94,23 @@ export function salaryMatch(t: Team, outs: Player[], ins: Player[], cba: CBAConf
   if (cap === '1st' && taxMle) {
     maxIn = Math.max(room, total + exempt);
     err = t.id + ' · 납세 MLE 사용 후에는 확장 매칭·지난 정규시즌 TPE로 영입할 수 없습니다.';
-  } else if (!tpe && postApron > cba.secondApron && credit.length >= 2 && sum(matched) > Math.max(...credit))
+  } else if (!tpe && postApron > cba.secondApron && credit.length >= 2 && cost > Math.max(...credit))
     err = t.id + ' · 2nd Apron 초과 팀은 연봉 합산(Aggregation) 불가';
-  else if (!tpe && postApron > cba.firstApron && sum(matched) > total)
+  else if (!tpe && postApron > cba.firstApron && cost > total)
     err = t.id + ' · 1st Apron 초과 시 송출 연봉의 100%까지 수령 가능';
-  const issued = sum(out) - (tpe ? 0 : sum(incoming));
-  return { maxIn, cap, err, tpe, preApron, postApron, issued: Math.max(0, issued), exempt };
+  const issued = total - (tpe ? 0 : matchIn);
+  return {
+    maxIn,
+    matchIn,
+    matchOut: total,
+    cap,
+    err,
+    tpe,
+    preApron,
+    postApron,
+    issued: Math.max(0, issued),
+    exempt,
+  };
 }
 export function recordExchange(
   before: Team,

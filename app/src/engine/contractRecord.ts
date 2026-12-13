@@ -4,6 +4,7 @@ import type { Player, FreeAgent, CBAConfig, RookieOption } from '../types/game';
 import type { SalaryRow } from './financeBook';
 
 interface Term {
+  tradeSigned?: {date:string; kind:'standard'|'two_way'|'draft'|'extension'|'rookie_extension'};
   years: number;
   openingCap?: number;
   restoreOption?: boolean;
@@ -15,6 +16,7 @@ interface Term {
   rows?: [number, number, SalaryRow['option'], string | null][];
 }
 const terms = opening as unknown as Record<string, Term>;
+export const openingSignature = (id:string) => terms[id]?.tradeSigned;
 const draftLabels: Record<string, string> = review.drafts;
 
 // 기준 연도 캠프 시작 전에 채운 경력만 저장한다. FA로 쉰 해에는 경력이 늘어나지 않는다.
@@ -67,6 +69,7 @@ export function openingPlayer(original: Player): Player {
     ...p,
     contract,
     salary: t.openingCap ?? p.salary,
+    ...(t.tradeSigned?.kind === 'rookie_extension' && { renewedRookie:2026, extendedIn:2026 }),
     serviceRecord,
     contractEndYear: end,
     isExpiring: end === 2027,

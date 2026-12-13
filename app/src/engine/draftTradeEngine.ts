@@ -1,7 +1,8 @@
 import { apronPay } from './financeBook';
 import { summerCapYear } from './seasonDates';
 import { nextApron, pendingPicks, apronProblem, type NextApron } from './summerApron';
-import {activeSalary,salaryMatch,recordExchange} from './exchange';
+import { consentRefusal, tradeRestriction } from './tradeRules';
+import {salaryMatch,recordExchange} from './exchange';
 import { validateLedger } from './pickLedger';
 import { remember, relation } from './gmRelations';
 import type {
@@ -179,7 +180,10 @@ export function validateDraftNightTrade(params: {
 
     const outStd = outPlayers.filter((p) => !p.isTwoWay);
     const inStd = inPlayers.filter((p) => !p.isTwoWay);
-    const inSalary = inStd.reduce((a,p) => a + (activeSalary(p,offseason.draftYear-1) ? p.salary : 0),0);
+    for (const pl of outPlayers) {
+      const problem = tradeRestriction(pl,date) ?? consentRefusal(pl,other,offseason.draftYear-1);
+      if (problem) reasons.push(problem);
+    }
     const match = salaryMatch(team,outStd,inStd,cba,date);
     if (match.cap || team.finance?.followingCap) {
       const picks = pendingPicks(offseason,team.id,side.give,side.receive);
@@ -193,9 +197,9 @@ export function validateDraftNightTrade(params: {
 
     if (outStd.length > 0 || inStd.length > 0) {
       if (match.err) reasons.push(match.err);
-      if (inSalary > match.maxIn && inSalary > 0) {
+      if (match.matchIn > match.maxIn) {
         reasons.push(
-          `${team.abbr} 연봉 매칭 초과: 수령 ${formatMillions(inSalary)} > 허용 ${formatMillions(match.maxIn)}`
+          `${team.abbr} 연봉 매칭 초과: 수령 ${formatMillions(match.matchIn)} > 허용 ${formatMillions(match.maxIn)}`
         );
       }
 
@@ -210,18 +214,6 @@ export function validateDraftNightTrade(params: {
       const afterStd = curStd - outStd.length + inStd.length;
       if (afterStd > 15) reasons.push(`${team.abbr}: 표준 로스터 15명 초과 (${afterStd}명)`);
       if (afterStd < 10) reasons.push(`${team.abbr}: 최소 표준 로스터 10명 미달 (${afterStd}명)`);
-
-      for (const pl of outPlayers) {
-        if (pl.contract.toUpperCase().includes('NTC')) {
-          const otherGp = (other.wins ?? 0) + (other.losses ?? 0);
-          const strong =
-            other.gm.direction.includes('Contender') &&
-            (otherGp < 12 || (other.wins ?? 0) / Math.max(1, otherGp) >= 0.54);
-          if (!strong) {
-            reasons.push(`${pl.name} 선수가 노트레이드 조항(NTC)을 행사해 ${other.abbr} 이적을 거부했습니다.`);
-          }
-        }
-      }
     }
 
     // Future pick ownership & Stepien Rule (strictly years > draftYear)

@@ -1,3 +1,4 @@
+import { tradeRestriction } from './tradeRules';
 import { apronPay } from './financeBook';
 import type {
   ActivityLog,
@@ -35,7 +36,7 @@ export interface TradeBlockEntry {
 /**
  * Generates realistic league-wide Trade Block targets from Seller & Watcher AI teams.
  */
-export function generateTradeBlock(teams: Team[], userTeamId: string | null): TradeBlockEntry[] {
+export function generateTradeBlock(teams: Team[], userTeamId: string | null, date?:string): TradeBlockEntry[] {
   const entries: TradeBlockEntry[] = [];
 
   for (const t of teams) {
@@ -46,7 +47,7 @@ export function generateTradeBlock(teams: Team[], userTeamId: string | null): Tr
     const candidates = t.players
       .filter(
         (p) =>
-          !p.isTwoWay &&
+          !p.isTwoWay && (!date || !tradeRestriction(p,date)) &&
           p.ovr >= 75 &&
           !(p.ovr >= 91 && p.age <= 30) &&
           !p.contract.toUpperCase().includes('NTC') &&
@@ -111,7 +112,7 @@ function findValidTwoTeamAiTrade(
   for (const seller of sellers.slice(0, 10)) {
     // Seller puts up an attractive veteran/starter (OVR 75..88, age 25+)
     const sellerTargets = seller.players
-      .filter((p) => !isProtectedCore(p) && p.ovr >= 75 && p.ovr <= 88 && (p.age >= 25 || p.isExpiring))
+      .filter((p) => !isProtectedCore(p) && !tradeRestriction(p,date) && p.ovr >= 75 && p.ovr <= 88 && (p.age >= 25 || p.isExpiring))
       .sort((a, b) => b.ovr - a.ovr)
       .slice(0, 4);
 
@@ -128,7 +129,7 @@ function findValidTwoTeamAiTrade(
         const buyerMatches = buyer.players
           .filter(
             (bp) =>
-              !isProtectedCore(bp) &&
+              !isProtectedCore(bp) && !tradeRestriction(bp,date) &&
               bp.ovr < target.ovr &&
               bp.salary >= target.salary * 0.65 &&
               bp.salary <= target.salary * 1.35
@@ -199,7 +200,7 @@ function findValidThreeTeamAiTrade(
 
   for (const seller of sellers.slice(0, 6)) {
     const sellerStars = seller.players
-      .filter((p) => !isProtectedCore(p) && p.ovr >= 77 && p.ovr <= 88 && p.salary >= 10_000_000)
+      .filter((p) => !isProtectedCore(p) && !tradeRestriction(p,date) && p.ovr >= 77 && p.ovr <= 88 && p.salary >= 10_000_000)
       .sort((a, b) => b.ovr - a.ovr)
       .slice(0, 3);
 
@@ -216,7 +217,7 @@ function findValidThreeTeamAiTrade(
         for (const target of sellerStars) {
           const buyerOutgoing = buyer.players.find(
             (bp) =>
-              !isProtectedCore(bp) &&
+              !isProtectedCore(bp) && !tradeRestriction(bp,date) &&
               bp.ovr < target.ovr &&
               bp.salary >= target.salary * 0.72 &&
               bp.salary <= target.salary * 1.2
@@ -225,7 +226,7 @@ function findValidThreeTeamAiTrade(
 
           const thirdOutgoing = third.players.find(
             (tp) =>
-              !isProtectedCore(tp) &&
+              !isProtectedCore(tp) && !tradeRestriction(tp,date) &&
               tp.salary >= buyerOutgoing.salary * 0.5 &&
               tp.salary <= target.salary * 1.1 &&
               tp.ovr <= buyerOutgoing.ovr + 2
@@ -492,14 +493,14 @@ export function generateIncomingOffersForUser(params: {
   let targetPlayers: Player[] = [];
   let isFromBlock = false;
   if (focusPlayerId) {
-    const focused = userTeam.players.find((p) => p.id === focusPlayerId && !p.isTwoWay);
+    const focused = userTeam.players.find((p) => p.id === focusPlayerId && !p.isTwoWay && !tradeRestriction(p,currentDate));
     if (focused) {
       targetPlayers = [focused];
       isFromBlock = true;
     }
   } else {
     const blockPlayers = userTeam.players.filter(
-      (p) => !p.isTwoWay && userTradeBlockIds.includes(p.id)
+      (p) => !p.isTwoWay && userTradeBlockIds.includes(p.id) && !tradeRestriction(p,currentDate)
     );
     if (blockPlayers.length > 0) {
       targetPlayers = shuffled(blockPlayers).slice(0, 3);
@@ -509,7 +510,7 @@ export function generateIncomingOffersForUser(params: {
       const organic = userTeam.players
         .filter(
           (p) =>
-            !p.isTwoWay &&
+            !p.isTwoWay && !tradeRestriction(p,currentDate) &&
             !p.contract.toUpperCase().includes('NTC') &&
             !(p.ovr >= 91 && p.age <= 29) &&
             p.ovr >= 75
@@ -550,7 +551,7 @@ export function generateIncomingOffersForUser(params: {
       const ai2R = aiPicks.filter((pk) => pk.round === '2R');
 
       const aiPool = aiTeam.players
-        .filter((p) => !isProtectedCore(p) && p.id !== target.id)
+        .filter((p) => !isProtectedCore(p) && !tradeRestriction(p,currentDate) && p.id !== target.id)
         .sort((a, b) => Math.abs(a.salary - target.salary) - Math.abs(b.salary - target.salary));
 
       const candidatePackages: {

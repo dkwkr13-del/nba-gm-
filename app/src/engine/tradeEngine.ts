@@ -1,6 +1,8 @@
 import { recall } from './affiliateRecord';
 import {changeClub} from './contractRecord';
 import {movedPlayer} from './clubRelations';
+import { consentRefusal, hasConsentRight, tradeRestriction } from './tradeRules';
+import { leagueYear } from './financeBook';
 import { exceptionSeason, summerCapYear } from './seasonDates';
 import { nextApron, apronProblem } from './summerApron';
 import {activeSalary,salaryMatch,recordExchange} from './exchange';
@@ -31,6 +33,8 @@ export interface TeamTradeCBAStatus {
   teamAbbr: string;
   outSalary: number;
   inSalary: number;
+  matchIn?: number;
+  matchOut?: number;
   maxIn: number;
   tpeUsed?:number;
   tpeCreated?:number;
@@ -308,9 +312,9 @@ export function validateMultiTeamTradeCBA(
       if (problem) teamReasons.push(problem);
     }
 
-    if (inSalary > match.maxIn && inSalary > 0) {
+    if (match.matchIn > match.maxIn) {
       teamReasons.push(
-        `${team.abbr} 연봉 매칭 초과: 수령 ${formatMillions(inSalary)} > 허용 ${formatMillions(match.maxIn)}`
+        `${team.abbr} 연봉 매칭 초과: 수령 ${formatMillions(match.matchIn)} > 허용 ${formatMillions(match.maxIn)}`
       );
     }
 
@@ -341,17 +345,9 @@ export function validateMultiTeamTradeCBA(
     for (const tr of outTransfers) {
       const pl = team.players.find((p) => p.id === tr.playerId);
       const dest = teamsMap.get(tr.toTeamId);
-      if (pl && dest && pl.contract.toUpperCase().includes('NTC')) {
-        const destWins = dest.wins ?? 0;
-        const destLosses = dest.losses ?? 0;
-        const destGp = destWins + destLosses;
-        const destStrong =
-          dest.gm.direction.includes('Contender') && (destGp < 12 || destWins / Math.max(1, destGp) >= 0.54);
-        if (!destStrong) {
-          teamReasons.push(
-            `${pl.name} 선수가 노트레이드 조항(NTC)을 행사해 ${dest.abbr} 이적을 거부했습니다.`
-          );
-        }
+      if (pl && dest) {
+        const issue = tradeRestriction(pl,currentDate) ?? consentRefusal(pl,dest,leagueYear(currentDate));
+        if (issue) teamReasons.push(issue);
       }
     }
 
@@ -414,6 +410,7 @@ export function validateMultiTeamTradeCBA(
       teamAbbr: team.abbr,
       outSalary,
       inSalary,
+      matchIn:match.matchIn,matchOut:match.matchOut,
       maxIn: match.maxIn,
       tpeUsed:match.tpe?.amount,tpeCreated:match.issued,triggers:match.cap,
       prePayroll: team.payroll,
@@ -590,7 +587,9 @@ export function evaluateMultiTeamTradeAI(
 export function recordPlayerMove(src: Team, dst: Team, p: Player, date: string, season: string) {
   movedPlayer(src,p,date);
   recall(src, p, date, '이적');
+  const reset = hasConsentRight(p,leagueYear(date));
   changeClub(p,exceptionSeason(date));
+  if (reset && p.serviceRecord) p.serviceRecord.bird=0;
   p.contractHistory = [
     {
       season,

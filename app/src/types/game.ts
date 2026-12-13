@@ -46,6 +46,9 @@ export interface PlayerInjuryHistoryEntry {
 }
 
 export interface ContractHistoryEntry {
+  // 체결 당시의 구단 급여와 계약 조건으로 확정한다. 이후 이적·감액으로 바뀌지 않는다.
+  lock?: 'bird' | 'extension' | 'designated';
+  consent?: boolean;
   season: string;
   date: string;
   teamAbbr: string;
@@ -71,6 +74,7 @@ export interface Player {
   salarySchedule?:import('../engine/financeBook').SalaryRow[];
   extendedIn?:number;
   renewedRookie?:number;
+  rookieMaxRate?:0.25|0.30;
   awardEscalator?:number;
   rookieOptions?: RookieOption[];
   optionDeclined?: boolean;

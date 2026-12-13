@@ -9,7 +9,7 @@ import {
 } from '../engine/draftTradeEngine';
 import { useGameStore } from '../store/gameStore';
 import type { DraftNightTradeProposal, DraftTradeOffer } from '../types/game';
-import { activeSalary } from '../engine/exchange';
+import { TradePlayer } from './TradeAvailability';
 import { formatMillions, formatMoney } from '../utils/format';
 import './draftTrade.css';
 
@@ -318,27 +318,9 @@ export function DraftTradeModal({
                   {userTeam.players
                     .filter((p) => !p.isTwoWay)
                     .sort((a, b) => b.ovr - a.ovr)
-                    .map((pl) => {
-                      const checked = userGivePlayerIds.includes(pl.id);
-                      return (
-                        <label key={pl.id} className={`draft-asset-row ${checked ? 'selected' : ''}`}>
-                          <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => toggleStr(userGivePlayerIds, pl.id, setUserGivePlayerIds)}
-                            />
-                            <strong>{pl.name}</strong>
-                            <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                              {pl.pos} · OVR {pl.ovr}
-                            </span>
-                          </span>
-                          <span className="font-mono" style={{ fontSize: 11 }}>
-                            {!activeSalary(pl,offseason.draftYear-1) && '다음 시즌 '}{formatMillions(pl.salary)}
-                          </span>
-                        </label>
-                      );
-                    })}
+                    .map(pl=><TradePlayer key={pl.id} p={pl} date={offseason.draftYear+'-06-25'} cba={cba}
+                      selected={userGivePlayerIds.includes(pl.id)}
+                      toggle={()=>toggleStr(userGivePlayerIds,pl.id,setUserGivePlayerIds)} />)}
                 </div>
               </div>
             </div>
@@ -458,27 +440,9 @@ export function DraftTradeModal({
                   {partnerTeam.players
                     .filter((p) => !p.isTwoWay)
                     .sort((a, b) => b.ovr - a.ovr)
-                    .map((pl) => {
-                      const checked = partnerGivePlayerIds.includes(pl.id);
-                      return (
-                        <label key={pl.id} className={`draft-asset-row ${checked ? 'selected' : ''}`}>
-                          <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => toggleStr(partnerGivePlayerIds, pl.id, setPartnerGivePlayerIds)}
-                            />
-                            <strong>{pl.name}</strong>
-                            <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                              {pl.pos} · OVR {pl.ovr}
-                            </span>
-                          </span>
-                          <span className="font-mono" style={{ fontSize: 11 }}>
-                            {!activeSalary(pl,offseason.draftYear-1) && '다음 시즌 '}{formatMillions(pl.salary)}
-                          </span>
-                        </label>
-                      );
-                    })}
+                    .map(pl=><TradePlayer key={pl.id} p={pl} date={offseason.draftYear+'-06-25'} cba={cba}
+                      selected={partnerGivePlayerIds.includes(pl.id)}
+                      toggle={()=>toggleStr(partnerGivePlayerIds,pl.id,setPartnerGivePlayerIds)} />)}
                 </div>
               </div>
             </div>

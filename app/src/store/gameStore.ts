@@ -1770,7 +1770,12 @@ export const useGameStore = create<GameStore>((commit, get) => {
       rookieMeta: fa.rookieMeta,
       gLeagueStats:fa.gLeagueStats,
       gLeagueAdaptationGames:fa.gLeagueStats?.gp?3:0,
-      ...medicalRecord(fa),contractHistory:fa.contractHistory,
+      ...medicalRecord(fa),
+      contractHistory:[...(fa.contractHistory??[]),{
+        date:state.currentDate,season:state.season,type:'fa_signing',teamAbbr:team.abbr,
+        annualSalary:isTwoWay ? state.cba.twoWaySalary : salary,
+        summary:isTwoWay ? '시즌 중 투웨이 영입' : '시즌 중 FA 계약',
+      }],
       contractEndYear:state.seasonStartYear+1,
       injury:fa.injury??null,
     };

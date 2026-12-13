@@ -253,9 +253,8 @@ export function taxHistory(t: Team, y: number) {
     return { year, tax: played?.tax ?? prior?.tax, reference: !played && !!prior };
   });
 }
-export function apronAfterTrade(t: Team, out: number[], incoming: number, cba: CBAConfig) {
+export function apronAfterTrade(out: number[], incoming: number) {
   const sum = out.reduce((a, b) => a + b, 0);
-  if (t.payroll + incoming - sum <= cba.salaryCap) return null;
   if (incoming > sum) return '1st' as const;
   if (out.length > 1 && incoming > Math.max(...out)) return '2nd' as const;
   return null;

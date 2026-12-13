@@ -3,7 +3,8 @@ import {signedService,qualifyingOffer,qualifiesForNtc} from './contractRecord';
 import {targetSize} from './twoWaySeason';
 import {bidBudget,makeBidRoom} from './aiFinance';
 import {relationDiscount} from './clubRelations';
-import { issueTpe, maxBand, minException, tradeCredit } from './exchange';
+import { consentRefusal, incomingValue, outgoingValue, qualifyingWindow, signingOverCap, tradeRestriction } from './tradeRules';
+import { issueTpe, maxBand, minException } from './exchange';
 import { originTerms } from './signTradeOrigin';
 import {apronExtras,apronPay,bindCap,book,convertMle,payroll,salarySchedule} from './financeBook';
 import { validateLedger } from './pickLedger';
@@ -823,6 +824,8 @@ export function finalizeFaSigningOnState(params: {
         date,
         teamAbbr: team.abbr,
         type: histType,
+        ...qualifyingWindow(fa,team.id,offer.firstYearSalary,offer.years,offer.option,offer.exceptionUsed,
+          signingOverCap(team,params.freeAgents,fa,offer.firstYearSalary,cba),cba),
         summary: histSummary,
         annualSalary: isTwoWay ? cba.twoWaySalary : offer.firstYearSalary,
       },
@@ -991,14 +994,14 @@ export function validateSignAndTrade(params: {
     );
   }
 
-  const credit = sentPlayers.reduce((total, p) => total + tradeCredit(p, seasonStartYear), 0);
+  const credit = sentPlayers.reduce((total, p) => total + outgoingValue(p, freeAgency.currentDate), 0);
   const roomAfterTrade = cba.salaryCap - recSheet.capChargeTotal + sentSalary;
   const allowedRecIn = Math.max(roomAfterTrade, maxBand(credit, cba));
   if (recIncoming > allowedRecIn) {
     reasons.push(`${recTeam.abbr} · 영입 ${formatMillions(recIncoming)} > 연봉 매칭 한도 ${formatMillions(allowedRecIn)}`);
   }
 
-  const matchedReturn = sentPlayers.reduce((sum,p) => sum + (minException(p,cba) ? 0 : p.salary), 0);
+  const matchedReturn = sentPlayers.reduce((sum,p) => sum + (minException(p,cba) ? 0 : incomingValue(p,seasonStartYear,cba)), 0);
   const origin = originTerms(teams, fa, cba, seasonStartYear, origSheet.capChargeTotal, recIncoming, matchedReturn, origPostApron);
   if (origin.originHardCap === '1st' && spentTaxpayerMle(origTeam, freeAgency.teamExceptions[origTeam.id])) {
     reasons.push(origTeam.abbr + ' · 납세 MLE를 사용해 원소속팀은 확장 매칭으로 선수 연봉을 더 받을 수 없습니다.');
@@ -1025,11 +1028,9 @@ export function validateSignAndTrade(params: {
   if (recStdAfter < 10) reasons.push(`${recTeam.abbr}: 최소 로스터 10명 미달 (${recStdAfter}명)`);
   if (origStdAfter > 15) reasons.push(`${origTeam.abbr}: 송출 선수 수령 시 표준 로스터 15명 초과 (${origStdAfter}명)`);
 
-  // NTC check on outgoing players
   for (const pl of sentPlayers) {
-    if (pl.contract.toUpperCase().includes('NTC') && !origTeam.gm.direction.includes('Contender')) {
-      reasons.push(`${pl.name} 선수가 노트레이드 조항(NTC)으로 ${origTeam.abbr} 이적을 거부했습니다.`);
-    }
+    const issue = tradeRestriction(pl,freeAgency.currentDate) ?? consentRefusal(pl,origTeam,seasonStartYear);
+    if (issue) reasons.push(issue);
   }
 
   // Stepien Rule on outgoing 1R picks

@@ -142,7 +142,7 @@ describe('정규시즌 경계의 트레이드 예외권과 여름 하드캡', ()
   it('옵션·수상 인상분·보너스·방출비와 거래 후 지명 순번으로 계산하며 동결 한도 1달러 초과부터 거절한다', () => {
     const { rec, orig, check } = setup();
     const p = orig.players[0],
-      y = p.salarySchedule![1];
+      y = rec.players[2].salarySchedule![1];
     p.awardEscalator = 2027;
     y.option = 'PO';
     y.unlikely = 1_000_000;
@@ -174,6 +174,29 @@ describe('정규시즌 경계의 트레이드 예외권과 여름 하드캡', ()
     y.decided = 'decline';
     expect(check().reasons).toEqual([]);
     expect(projectedCba(cba).firstApron).toBeGreaterThan(cba.firstApron);
+  });
+  it('미결 옵션·만료·당일 서명 신인을 송출할 수 없고 확정 행사한 옵션은 재평가한다', () => {
+    const { orig, check } = setup(),
+      p = orig.players[0];
+    p.contractEndYear = 2027;
+    expect(check().reasons.join(' ')).toContain('계약 만료');
+    p.contractEndYear = 2028;
+    const option = p.salarySchedule![1];
+    option.option = 'PO';
+    expect(check().reasons.join(' ')).toContain('옵션');
+    option.decided = 'exercise';
+    expect(check().reasons).toEqual([]);
+    p.contractHistory = [
+      {
+        type: 'draft',
+        season: '2027-28',
+        teamAbbr: orig.id,
+        date: june,
+        annualSalary: p.salary,
+        summary: '신인 계약',
+      },
+    ];
+    expect(check().reasons.join(' ')).toContain('2027-07-25');
   });
   it('이월 후 선수 없는 후속 픽 교환도 검증하고 이미 지명한 신인과 투웨이는 중복 산입하지 않는다', () => {
     const { rec, offseason, proposal, check } = setup();

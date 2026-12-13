@@ -1,5 +1,6 @@
 import {qualifiesForNtc} from '../engine/contractRecord';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { TradePlayer } from './TradeAvailability';
 import { SignTradePreview } from './SignTradePreview';
 import { articleFreeAgent } from './articleMarket';
 import { visible } from '../engine/wireModel';
@@ -558,7 +559,7 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
               Tax MLE {capSheet.canUseTaxMle ? formatMillions(capSheet.taxMleRemaining) : '불가'}
             </span>
             <span className={`badge ${capSheet.canAcquireSnt ? 'badge-amber' : 'badge-muted'}`}>
-              S&T 영입 {capSheet.canAcquireSnt ? '가능 (1st HC)' : '1st Apron 초과 불가'}
+              S&T 영입 {capSheet.canAcquireSnt ? '가능 (1st HC)' : userUsage.taxMleUsed ? '납세 MLE 사용으로 불가' : '1st Apron 초과 불가'}
             </span>
             <span className="badge badge-muted font-mono">Vet Min {formatMillions(cba.vetMinCapHit)}</span>
           </div>
@@ -1137,34 +1138,9 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                         {userTeam.players
                           .filter((p) => !p.isTwoWay)
                           .sort((a, b) => b.salary - a.salary)
-                          .map((pl) => {
-                            const checked = sntSendPlayerIds.includes(pl.id);
-                            return (
-                              <label key={pl.id} className={`draft-asset-row ${checked ? 'selected' : ''}`}>
-                                <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                                  <input
-                                    type="checkbox"
-                                    aria-label={pl.name + ' 송출'}
-                                    checked={checked}
-                                    onChange={() =>
-                                      setSntSendPlayerIds(
-                                        checked
-                                          ? sntSendPlayerIds.filter((id) => id !== pl.id)
-                                          : [...sntSendPlayerIds, pl.id]
-                                      )
-                                    }
-                                  />
-                                  <strong>{pl.name}</strong>
-                                  <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                                    {pl.pos} · OVR {pl.ovr}
-                                  </span>
-                                </span>
-                                <span className="font-mono" style={{ fontSize: 11 }}>
-                                  {formatMillions(pl.salary)}
-                                </span>
-                              </label>
-                            );
-                          })}
+                          .map(pl=><TradePlayer key={pl.id} p={pl} date={currentDate} cba={cba}
+                            selected={sntSendPlayerIds.includes(pl.id)}
+                            toggle={()=>setSntSendPlayerIds(ids=>ids.includes(pl.id)?ids.filter(id=>id!==pl.id):[...ids,pl.id])} />)}
                       </div>
                     </div>
 
