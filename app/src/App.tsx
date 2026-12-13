@@ -120,6 +120,7 @@ export default function App() {
   const {
     userTeamId,
     jobs,
+    newsArrival,
     teams,
     activeTab,
     setActiveTab,
@@ -255,7 +256,7 @@ export default function App() {
               <Suspense fallback={<TabLoadingFallback />}>
                 {activeTab === 'home' && <HomeTab />}
                 {activeTab === 'inbox' && <InboxTab />}
-                {activeTab === 'news' && <NewsDesk />}
+                {activeTab === 'news' && <NewsDesk key={newsArrival} />}
                 {activeTab === 'locker' && <LockerRoomTab />}
                 {activeTab === 'schedule' && <ScheduleTab />}
                 {activeTab === 'allstar' && <AllStarTab />}

@@ -1,5 +1,6 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import {
+  Bell,
   Radio,
   Bookmark,
   CheckCheck,
@@ -25,6 +26,7 @@ import {
   contact,
   visible,
   remainingCalls,
+  nextWireAlert,
   followed,
   related,
   type Card,
@@ -55,7 +57,8 @@ function Directory({ show }: { show: (source: string) => void }) {
   return (
     <div>
       <p className="nw-muted">
-        게임 속 가상 기자와 대리인입니다. 회신·확인·정정은 내가 의뢰한 취재의 누계입니다. 이직 전 건수도 남지만 전 구단의 비공개 기사는 볼 수 없습니다.
+        게임 속 가상 기자와 대리인입니다. 회신·확인·정정은 내가 의뢰한 취재의 누계입니다. 이직 전 건수도
+        남지만 전 구단의 비공개 기사는 볼 수 없습니다.
       </p>
       {['기자', '대리인'].map((label, i) => (
         <div key={label}>
@@ -372,7 +375,7 @@ function Article({ card: c, list, go }: { card: Card; list: Card[]; go: (id: str
 }
 
 export function NewsDesk() {
-  const { wire: w, userTeamId, currentDate, actOnNews, selectedNews, teams } = useGameStore();
+  const { wire: w, userTeamId, currentDate, actOnNews, selectedNews, newsArrival, teams } = useGameStore();
   const [mode, view] = useState<'feed' | 'sources'>('feed');
   const [slice, set] = useState<Slice>('all');
   const [topic, narrow] = useState('');
@@ -381,12 +384,19 @@ export function NewsDesk() {
   const [team, select] = useState('');
   const [amount, limit] = useState(65);
   const ref = useRef<HTMLDivElement>(null);
+  const jumpToNotice = useRef(newsArrival === currentDate + '/' + selectedNews);
+  useEffect(() => {
+    if (!jumpToNotice.current || !matchMedia('(max-width: 940px)').matches) return;
+    const frame = requestAnimationFrame(() => ref.current?.scrollIntoView({ block: 'start' }));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  const alarm = nextWireAlert(w, userTeamId, currentDate);
   const list = w.cards.filter((c) => visible(c, userTeamId));
   const read = new Set(w.read),
-    pending = w.pending.filter((a) => a.team === userTeamId);
-  const questions = list.filter(
-    (c) => c.question && c.deadline && c.deadline >= currentDate && !w.handled.includes(c.id)
-  );
+    pending = w.pending.filter((a) => a.team === userTeamId).sort((a, b) => a.due.localeCompare(b.due));
+  const questions = list
+    .filter((c) => c.question && c.deadline && c.deadline >= currentDate && !w.handled.includes(c.id))
+    .sort((a, b) => a.deadline!.localeCompare(b.deadline!));
   const unread = list.filter((c) => !read.has(c.id)).length;
   const calls = remainingCalls(w, currentDate);
   const next = w.calls[0] && addDaysIso(w.calls[0].date, 7);
@@ -475,6 +485,25 @@ export function NewsDesk() {
             </button>
           ) : (
             <span>대기 중인 취재 없음</span>
+          )}
+        </div>
+        <div className="nw-reminder">
+          <button
+            type="button"
+            id="nw-alert"
+            aria-pressed={!!w.stopOnNews}
+            aria-describedby="nw-alert-info"
+            onClick={() => actOnNews({ type: 'remind', enabled: !w.stopOnNews })}
+          >
+            <Bell size={15} aria-hidden /> 뉴스에서 멈춤 <b>{w.stopOnNews ? '켜짐' : '꺼짐'}</b>
+          </button>
+          <small id="nw-alert-info">
+            정규시즌 일괄 진행 중 취재 회신일과 서면 답변 마감 전날에 기사를 엽니다.
+          </small>
+          {alarm && (
+            <span id="nw-alert-date">
+              {alarm.date} 정지 예정 · {alarm.reason === '내일 답변 마감' ? '답변 마감 전날' : '취재 회신'}
+            </span>
           )}
         </div>
       </div>

@@ -31,7 +31,7 @@ import { remember } from '../engine/gmRelations';
 import { detailFor, preparePlayer } from '../engine/playerGrowth';
 import { create } from 'zustand';
 import {changeDesk,publishWire,openedWire,agentPitch,receiveCounter} from '../engine/newsWire';
-import {emptyWire,type NewsWire,type DeskAction} from '../engine/wireModel';
+import {emptyWire,nextWireAlert,type NewsWire,type DeskAction} from '../engine/wireModel';
 import type {CompletedFaSigning} from '../types/game';
 import { startWorld, nextWorldClass, eligibleClass, toggleWatch } from '../engine/prospectWorld';
 import rawLeagueData from '../data/leagueData.json';
@@ -242,6 +242,7 @@ export interface GameStore {
   careerMove: (action:CareerMove)=>Promise<boolean>;
   careerNext: (days?:number)=>Promise<void>;
   selectedNews:string|null;
+  newsArrival?:string;
   actOnNews:(action:DeskAction)=>Promise<void>;
   season: string;
   seasonStartYear: number;
@@ -826,7 +827,9 @@ function* calendarSteps(
     }
     if(report && nextDay<targetDate && nextDay>state.currentDate){
       const recent = state.userTeamId && newResults.length ? newResults : dayGames.slice(-4).flatMap(g=>resultsByGameId.get(g.id)??[]);
-      const finish: boolean=yield liveScores(nextDay,resultsByGameId.size,teamMap.get(state.userTeamId??''),recent,settled);
+      const finish: boolean=yield liveScores(nextDay,resultsByGameId.size,teamMap.get(state.userTeamId??''),recent,settled,{
+        from:state.currentDate,club:state.userTeamId,wire:state.wire,jobs,logs:newLogs,
+      });
       if(finish){targetDate=nextDay;break}
     }
   }
@@ -1077,11 +1080,24 @@ function calendarPatch(sim: ReturnType<typeof runSimulationUntil>) {
   };
 }
 
-function throughDate(state:GameStore,date:string){
-  if(seasonClock.watching()&&date>=addDaysIso(state.currentDate,14)){
-    return seasonClock.play(calendarSteps(state,date,undefined,true),state.currentDate,date);
+function throughDate(state: GameStore, target: string, openOnArrival = false) {
+  const next = nextWireAlert(state.wire, state.userTeamId, state.currentDate);
+  const alarm = next && (next.date < target || (openOnArrival && next.date === target)) ? next : null;
+  const date = alarm?.date ?? target;
+  const finish = (sim: ReturnType<typeof runSimulationUntil>) => {
+    // 직접 중단했거나 앞선 경기일까지만 진행했다면 다음 회신을 열지 않는다.
+    const notice: Partial<GameStore> = alarm && alarm.date === sim.through ? {
+      activeTab: 'news',
+      selectedNews: alarm.id,
+      newsArrival: alarm.date + '/' + alarm.id,
+      toast: { message: alarm.date + ' · ' + alarm.reason + ' · 뉴스에서 확인하세요.', tone: 'info' },
+    } : {};
+    return { ...sim, notice };
+  };
+  if (seasonClock.watching() && date >= addDaysIso(state.currentDate, 14)) {
+    return seasonClock.play(calendarSteps(state, date, undefined, true), state.currentDate, date).then(finish);
   }
-  return runSimulationUntil(state,date);
+  return finish(runSimulationUntil(state, date));
 }
 
 const stoppedNote = (date:string) => date+'까지 진행했습니다. 남은 일정은 이어서 진행할 수 있습니다.';
@@ -1268,7 +1284,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
       selectedMessageId: initInbox[0]?.id ?? null,
       prepReviewed: false,
       leagueTrades: [],
-      wire:emptyWire(),selectedNews:null,jobs:freshJobs,
+      wire:emptyWire(),selectedNews:null,newsArrival:undefined,jobs:freshJobs,
       userTradeBlockIds: [],
       counterOfferDraft: null,
       scouting: startWorld(createInitialScoutingState(freshDraftClass, 2027),freshDraftClass),
@@ -2936,6 +2952,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
             : `💼 바이아웃 마켓 시즌(${targetDate}) 개장! 웨이버 와이어와 바이아웃 베테랑을 확인하세요.`,
         tone: 'success',
       },
+      ...sim.notice,
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
@@ -2966,6 +2983,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
         message: stopped ? stoppedNote(sim.through) : `⭐ ${state.seasonStartYear + 1} NBA 올스타 브레이크(${cal.allStarStartDate}) 도착! 24인 공식 명단이 확정되었습니다.`,
         tone: 'success',
       },
+      ...sim.notice,
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
@@ -3084,7 +3102,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
         ? lastReg.date
         : requestedDate;
     const context=inactive(state)?{...state,userTeamId:null}:state;
-    const result = throughDate(context,endDate);
+    const result = throughDate(context,endDate,true);
     const sim = result instanceof Promise ? await result : result;
     const targetDate=sim.through;
     const elapsed = Math.round((Date.parse(targetDate) - Date.parse(state.currentDate)) / 86400000);
@@ -3107,6 +3125,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
             ? 'success'
             : 'info',
       },
+      ...sim.notice,
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
@@ -3451,6 +3470,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
             : `${state.season} 정규시즌 82경기 완료! 어워드 발표 및 플레이오프가 시작됩니다.`,
         tone: 'success',
       },
+      ...sim.notice,
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
@@ -4732,6 +4752,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
         prepReviewed: snap.state.prepReviewed ?? false,
         leagueTrades: snap.state.leagueTrades ?? [],
         wire:snap.state.wire??emptyWire(snap.state.currentDate),
+        newsArrival: undefined,
         selectedNews: scene?.panel==='question'
           ? snap.state.wire?.cards.find(c=>c.question&&c.deadline&&c.deadline>=snap.state.currentDate&&!snap.state.wire?.handled.includes(c.id))?.id ?? null
           : scene?.panel==='correction' ? snap.state.wire?.cards.find(c=>c.kind==='correction')?.id ?? null : null,

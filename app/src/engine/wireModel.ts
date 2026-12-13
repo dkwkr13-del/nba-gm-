@@ -28,6 +28,7 @@ export type Route = 'cross' | 'call';
 export type DeskAction =
   | { type: 'read' | 'pin' | 'open'; id: string }
   | { type: 'caughtUp' }
+  | { type: 'remind'; enabled: boolean }
   | { type: 'follow'; id: string; what: 'teams' | 'people' | 'sources' }
   | { type: 'ask'; id: string; route: Route }
   | { type: 'respond'; id: string; tone: 'guard' | 'publish' }
@@ -80,6 +81,7 @@ export interface Assignment {
   article: Card;
 }
 export interface NewsWire {
+  stopOnNews?: boolean;
   cards: Card[];
   read: string[];
   pinned: string[];
@@ -176,6 +178,24 @@ export const related = (c: Card, id: string) => c.id === id || c.parent === id;
 export const remainingCalls = (w: NewsWire, today: string) =>
   Math.max(0, 3 - w.calls.filter((c) => addDaysIso(c.date, 7) > today).reduce((n, c) => n + c.cost, 0));
 export const visible = (card: Card, team: string | null) => !card.scope || card.scope === team;
+export function nextWireAlert(w: NewsWire, club: string | null, today: string) {
+  if (!w.stopOnNews || !club) return;
+  let next: { date: string; id: string; reason: string } | undefined;
+  const offer = (date: string, id: string, reason: string) => {
+    if (date > today && (!next || date < next.date)) next = { date, id, reason };
+  };
+  // 답변은 마감일에 효과가 달라져 하루 전에 알린다. 같은 날 회신은 함께 배달한다.
+  for (const c of w.cards) {
+    if (c.question && c.scope === club && c.date <= today && c.deadline && !w.handled.includes(c.id))
+      offer(addDaysIso(c.deadline, -1), c.id, '내일 답변 마감');
+  }
+  for (const t of w.pending) {
+    if (t.team === club && t.article.scope === club && t.requested <= today)
+      offer(t.due, t.id, '취재 회신 도착');
+  }
+  return next;
+}
+
 export const toggle = (list: string[], id: string) =>
   list.includes(id) ? list.filter((k) => k !== id) : [id, ...list];
 export function extend(w: NewsWire, additions: Card[], today: string): NewsWire {

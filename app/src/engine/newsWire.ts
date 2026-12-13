@@ -269,6 +269,7 @@ export function changeDesk(s: Scene, action: DeskAction): DeskResult {
   const w = s.wire,
     date = s.currentDate;
   if (!s.userTeamId || !club(s)) return { error: '재직 중인 구단이 없습니다.' };
+  if (action.type === 'remind') return { wire: { ...w, stopOnNews: action.enabled } };
   if (action.type === 'caughtUp')
     return { wire: { ...w, read: w.cards.filter((c) => visible(c, s.userTeamId)).map((c) => c.id) } };
   if (action.type === 'follow') {

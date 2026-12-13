@@ -191,6 +191,36 @@
   margin-left: auto;
   color: var(--nw-gray);
 }
+.nw .nw-reminder {
+  flex: 1 0 100%;
+  gap: 8px 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--nw-line);
+}
+.nw .nw-reminder button {
+  padding: 7px 11px;
+  background: var(--nw-shade);
+  border: 1px solid #446185;
+  border-radius: 8px;
+  min-height: 38px;
+  font-size: 13px;
+}
+.nw .nw-reminder button b {
+  font-size: 12px;
+  color: var(--nw-gray);
+}
+.nw .nw-reminder button[aria-pressed='true'] {
+  background: #163955;
+  border-color: #3fa8df;
+}
+.nw .nw-reminder button[aria-pressed='true'] b,
+.nw .nw-reminder span {
+  color: #7dd3fc;
+}
+.nw .nw-reminder span {
+  font-size: 13px;
+  margin-left: auto;
+}
 .nw-tabs {
   display: flex;
   align-items: center;

@@ -66,8 +66,8 @@ export function SeasonProgress() {
           feed.map((line, index) => (
             <div className="season-line" key={line.date + index}>
               <time dateTime={line.date}>{line.date.slice(5).replace('-', '.')}</time>
-              <span className={line.kind === '거래' ? 'trade' : ''}>{line.kind}</span>
-              <b>{line.text}</b>
+              <span data-kind={line.kind}>{line.kind}</span>
+              <b title={line.text}>{line.text}</b>
             </div>
           ))
         ) : (

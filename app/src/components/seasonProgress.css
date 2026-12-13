@@ -111,8 +111,15 @@
   color: #81ccfa;
   flex-shrink: 0;
 }
-#season-progress .season-line .trade {
+#season-progress .season-line [data-kind='인사'],
+#season-progress .season-line [data-kind='거래'] {
   color: #ffcc69;
+}
+#season-progress .season-line [data-kind='메디컬'] {
+  color: #ffaabc;
+}
+#season-progress .season-line [data-kind='취재'] {
+  color: #7be5cf;
 }
 #season-progress .season-line b {
   font-weight: 600;
