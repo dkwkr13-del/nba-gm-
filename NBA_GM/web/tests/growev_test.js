@@ -1,4 +1,4 @@
-// 성장 이벤트 테스트 (growev.js: 브레이크아웃·소포모어 슬럼프·3년차 도약·멘토링 + engine.js cbEvt 잠재력 돌파 — 룰_선수시스템 §55)
+// 성장 이벤트 테스트 (growev.js: 브레이크아웃·소포모어 슬럼프·3년차 도약·멘토링·30세 전후 반등 + engine.js cbEvt 잠재력 돌파 — 룰_선수시스템 §55)
 // 실행: node NBA_GM/web/tests/growev_test.js   (먼저 python3 NBA_GM/web/build.py)
 const { chromium } = require('playwright'); const path = require('path');
 (async () => {
@@ -44,7 +44,7 @@ const { chromium } = require('playwright'); const path = require('path');
       for (const p of [...allPlayers(), ...G.fa]) for (const e of p.gev || []) C[e.k] = (C[e.k] || 0) + 1; }
     const per = k => (C[k] || 0) / (seasons + 2);
     ok('E6', per('bo') >= 2 && per('bo') <= 16 && per('y3') >= .3 && per('y3') <= 6 && pairs / seasons >= 5, `시즌당 브레이크아웃 ${per('bo').toFixed(1)} · 3년차 도약 ${per('y3').toFixed(1)} · 슬럼프 ${per('sl').toFixed(2)} · AI 멘토링 ${(pairs / seasons).toFixed(1)}쌍`);
-    { const p = allPlayers().find(q => (q.gev || []).some(e => e.k !== 'mt')); UI.page = 'staff'; UI.tab = UI.tab || {}; UI.tab.staff = 'train'; render(); const html = document.body.innerText, card = p ? gevCard(p) : '';
+    { const p = allPlayers().find(q => (q.gev || []).some(e => e.k !== 'mt')); UI.page = 'staff'; UI.tab = UI.tab || {}; UI.tab.staff = 'train'; render(); const html = String(typeof document.body.innerText === "string" ? document.body.innerText : document.body.innerHTML), card = p ? gevCard(p) : '';
       const leak = /OVR \d|잠재 \d|\+\d\.\d|\d+%/.test(card) || /\+1\.2|\+0\.8|\+0\.4/.test(html);
       ok('E7', html.includes('멘토링') && !!card && !leak, `훈련 계획 화면 멘토링 카드 · 선수 카드 성장 기록(${p ? p.name : '-'}) · 수치 노출 없음`); }
     // E8 잠재력 돌파(engine.js cbEvt, 합치기 2026-12-12): 판정은 해시만(주 난수 불변) · 잠재 +2~4 · 기록 남김
@@ -55,6 +55,16 @@ const { chromium } = require('playwright'); const path = require('path');
     // E9 연간 순증가 상한 +8(§55)은 성장 이벤트까지 포함한 값
     { const orig = gevStep; let cap = true; for (let i = 0; i < 20; i++) { const p = Object.assign(makeFiller(0, 70), { age: 21, peak: 95, draftYear: G.year - 3, avail: 1, mpg: 24, flag: [] }); gevStep = () => 20; const o0 = p.ovr; grow(p); gevStep = orig; if (p.ovr - o0 > 8 + 1e-9) cap = false; }
       ok('E9', cap, `이벤트 +20을 붙여도 한 해 순증가 ≤ +8: ${cap}`); }
+    // E10 30세 전후 반등(2026-12-13): 늦게 꽃피기 +3~5(28~33세, 성실성 B+ 이상) · 3점 장착(윙·빅맨, 3점 능력치 +8~12, 3점 시도 비중↑, OVR은 식만큼) · 주 난수 불변
+    { const hv = (k, id) => hrand('gev', k, hsalt(), id, G.year);
+      const id1 = findId(i => hrand('trait', i, 'work') >= .85 && hv('lb', i) < LB_P_S && hrand('gev', 'bo', i, G.year, 0) >= .7);
+      const p1 = Object.assign(makeFiller(0, 76), { id: id1, age: 31, peak: 76, draftYear: G.year - 9, avail: 1, mpg: 28, flag: [] }); const a1 = gevStep(p1, 0);
+      const id2 = findId(i => hrand('trait', i, 'work') >= .5 && hrand('trait', i, 'work') < .6 && hv('r3', i) < R3_P);
+      const p2 = Object.assign(makeFiller(0, 74), { id: id2, gpos: 'C', age: 30, peak: 74, draftYear: G.year - 8, avail: 1, mpg: 26, flag: [] }); rtSync(p2);
+      p2.at[RT_IX.three] = 50; p2.at[RT_IX.ft] = 75; p2.tn[RT_TX.three] = .08; p2.ovr = rtF(p2.at, rtGrp(p2)) + (p2.ir || 0); const t0 = p2.at[RT_IX.three], s3 = p2.tn[RT_TX.three], r0 = RNG.s, a2 = gevStep(p2, 0), same = RNG.s === r0, dt = p2.at[RT_IX.three] - t0;
+      const p3 = Object.assign(makeFiller(0, 74), { id: id2, gpos: 'PG', age: 30, peak: 74, draftYear: G.year - 8, avail: 1, mpg: 26, flag: [] }); rtSync(p3); p3.tn[RT_TX.three] = .08; p3.at[RT_IX.three] = 50; const a3 = gevStep(p3, 0);
+      ok('E10', a1 >= 3 && a1 <= 5 && gevHas(p1, 'lb') && dt >= 8 && dt <= 12 && p2.tn[RT_TX.three] >= s3 * 1.5 && Math.abs(a2 - RT_W[rtGrp(p2)].w[RT_IX.three] * dt) < 1e-9 && gevHas(p2, 'r3') && a3 === 0 && same,
+        `늦게 꽃피기 +${a1.toFixed(2)} · 3점 장착 3점 +${dt.toFixed(1)}, 시도 비중 ${s3} → ${p2.tn[RT_TX.three]}, OVR +${a2.toFixed(2)} · 가드는 대상 아님 ${a3} · 주 난수 그대로 ${same}`); }
     return out;
   });
   let fail = 0; for (const [id, pass, note] of R) { console.log(`${pass ? 'PASS' : 'FAIL'} ${id} — ${note}`); if (!pass) fail++; }

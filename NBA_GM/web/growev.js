@@ -10,11 +10,12 @@
      캠프 Outstanding = 프리시즌 경기력이 평가보다 3 이상 높음, 멘토 효과 +3/+2/+1(능력치 단위)을 OVR로 약 40% 환산(+1.2/+0.8/+0.4),
      슬럼프 극복 부스트(+3~4 능력치)를 OVR +1로 환산, 슬럼프 극복 판정은 시즌 중반 대신 시즌 종료 뒤. */
 const GEV_BO_P = { 3: .25, 4: .45, 5: .70 };
-const GEV_KO = { bo: '브레이크아웃', sl: '소포모어 슬럼프', slo: '슬럼프 극복', sls: '슬럼프 여파', y3: '3년차 도약', mt: '멘토링', mte: '멘토링 종료', cb: '잠재력 돌파' };
+const GEV_KO = { bo: '브레이크아웃', sl: '소포모어 슬럼프', slo: '슬럼프 극복', sls: '슬럼프 여파', y3: '3년차 도약', mt: '멘토링', mte: '멘토링 종료', cb: '잠재력 돌파', lb: '늦게 꽃피기', r3: '3점슛 장착' };
 const MT_TIER = { L: { ko: '레전드 멘토', rb: 1.2, guard: .75 }, S: { ko: '스타 멘토', rb: .8, guard: .5 }, V: { ko: '베테랑 멘토', rb: .4, guard: 0 } };
 const MT_MAX_SEASONS = 3, MT_PER_MENTOR = 2;
 /* 슬럼프 조건 '루키 시즌 성장 +5 이상'(§55)은 문서 성장표(SS +3~6) 눈금 기준. 이 게임의 측정 루키 성장은 그보다 낮아(+5는 시즌당 0.03건) 상위 구간에 해당하는 +3.5로 환산(설계 추정) */
 const SL_MIN = 3.5;
+const LB_P = .003, LB_P_S = .006, R3_P = .06, R3_SHARE = .2;   /* 늦게 꽃피기(성실성 B+ / S) · 3점 장착(3점 시도 비중 20% 미만 윙·빅맨) 한 해 확률 — 설계 추정 */
 const gevWe = p => hrand('trait', p.id, 'work');
 const gevMental = p => typeof chTraits === 'function' ? chTraits(p).security : hrand('trait', p.id, 'sec');
 const gevLead = p => typeof chTraits === 'function' ? chTraits(p).lead : hrand('trait', p.id, 'lead');
@@ -90,6 +91,17 @@ function gevStep(p, step) {
       if (hr('sl') < pr) { const d = 2 + hr('sld'); add -= d; p.slump = { y: G.year + 1, d }; gevLog(p, 'sl'); gevNote(p, 'sl'); } } }
   /* 3년차 도약(2년차 시즌을 마친 뒤 · 슬럼프 없음 또는 극복 · 성실성 A 이상 → 35%) */
   if (!bo && e === 1 && gevWe(p) >= .7 && !gevHas(p, 'sls') && !(p.slump) && hr('y3') < .35) { const g = Math.min(5 + 5 * hr('y3g'), room()); if (g >= 2) { add += g; gevLog(p, 'y3'); gevNote(p, 'y3'); } }
+  /* 30세 전후 반등(2026-12-13): 늦게 꽃피기 · 3점 장착 — 둘 다 드문 일. 실제: 30세+ 기량발전상은 1985-86~2023-24 39번 중 1번(대럴 암스트롱, 29세에 처음 제대로 뛰고 30세 수상),
+     노화 연구(2000-01~2025-26, 12,810 선수-시즌)에서 30대에 평균으로 오르는 능력치는 없고 3점·자유투만 30대 초반까지 정점 근처로 버틴다.
+     빈도·크기는 설계 추정(리그 시즌당 각 약 0.5건) — 대부분의 30대 커리어 하이는 이 이벤트가 아니라 역할 변화(트레이드·주전 이탈)로 나온다. */
+  if (a >= 28 && a <= 33 && !bo && p.avail >= .5) {
+    const we = gevWe(p), hv = k => hrand('gev', k, hsalt(), p.id, G.year);   /* 리그마다 다르게(세이브 소금) */
+    if (we >= .6 && hv('lb') < (we >= .85 ? LB_P_S : LB_P)) { const g = 3 + 2 * hv('lbg'); add += g; gevLog(p, 'lb'); gevNote(p, 'lb'); }
+    else if (a <= 32 && we >= .5 && typeof rtSync === 'function' && rtSync(p).at && p.tn) { const at = p.at, g = rtGrp(p), i3 = RT_IX.three, t3 = RT_TX.three;
+      if (g !== 'G' && p.tn[t3] < R3_SHARE && at[i3] < 72 && Math.max(at[RT_IX.ft], at[RT_IX.mid]) >= 66 && hv('r3') < R3_P) {
+        const a0 = at[i3], r0 = rtLerp(RT_MAP.three, a0); at[i3] = Math.round(Math.min(99, a0 + 8 + 4 * hv('r3g')) * 10) / 10; const d = at[i3] - a0;
+        const r1 = rtLerp(RT_MAP.three, at[i3]); p.tn[t3] = +clamp(p.tn[t3] * (r0 > 0 ? r1 / r0 : 1) * 1.6, 0, .45).toFixed(4); p.p3 = +clamp((p.p3 || .3) + d * .0018, .2, .47).toFixed(4);
+        add += RT_W[g].w[i3] * d; gevLog(p, 'r3'); gevNote(p, 'r3'); } } }
   return add;
 }
 /* 소식: 우리 선수는 소식함(코치진), 리그는 주목할 만한 선수만 뉴스 — 수치 없이 말로 */
@@ -100,6 +112,8 @@ function gevNote(p, k, x) {
     slo: [`슬럼프 극복: ${nm}`, `${nm}이(가) 2년차 고비를 이겨 냈습니다. 코치진은 오히려 한 뼘 더 성장했다고 봅니다.`],
     sls: [`슬럼프 여파: ${nm}`, `${nm}은(는) 2년차 부진에서 완전히 빠져나오지 못했습니다. 일부만 회복된 것으로 보입니다.`],
     y3: [`3년차 도약: ${nm}`, `${nm}이(가) 3년차를 앞두고 크게 성장했습니다. "다음 스타 후보"라는 말이 나옵니다(3년차 도약, 룰 §55).`],
+    lb: [`늦게 꽃핀 베테랑: ${nm}`, `${nm}이(가) 이번 오프시즌 한 단계 올라섰다는 평가입니다. 코치진은 "나이와 상관없이 지금이 최고"라고 봅니다.`],
+    r3: [`3점슛 장착: ${nm}`, `${nm}이(가) 오프시즌 내내 3점슛을 다듬었습니다. ${nx}에는 외곽에서 던지는 모습을 더 자주 볼 수 있을 전망입니다.`],
     mte: [`멘토링 마무리: ${(x && x.m) || ''} → ${nm}`, `${MT_MAX_SEASONS}시즌 멘토링이 끝났습니다. 코치진은 ${nm}이(가) 선배에게서 많은 것을 배웠다고 평가합니다.`] }[k];
   if (!T) return;
   if (mine && typeof addMsg === 'function') addMsg({ from: '코치진', title: T[0], body: T[1] });
