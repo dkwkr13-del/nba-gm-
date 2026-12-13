@@ -78,6 +78,40 @@ class TourCase(TestCase):
             with self.assertRaises(ValueError):
                 development_report(state)
 
+    def test_lottery_stop_requires_the_four_assets_before_the_first_pick(self):
+        from pack_tour import require_draft_exchange
+
+        a, b = (
+            {"id": "BOS", "players": [{"name": "Neemias Queta"}]},
+            {"id": "TOR", "players": [{"name": "Jamal Shead"}]},
+        )
+        picks = [
+            {"pickNumber": n, "ownerTeamId": c}
+            for n, c in [(1, "CHI"), (26, "BOS"), (30, "TOR")]
+        ]
+        off = {"currentPickIdx": 0, "stage": "draft", "pickSlots": picks}
+        state = dict(
+            teams=[a, b], offseason=off, userTeamId="BOS", currentDate="2027-06-25"
+        )
+        require_draft_exchange(state)
+        for change in [
+            dict(teams=[a, dict(b, players=[])]),
+            dict(teams=[dict(a, players=[]), b]),
+            dict(offseason=dict(off, currentPickIdx=1)),
+            dict(offseason=dict(off, stage="summer")),
+            dict(offseason=dict(off, pickSlots=picks[:-1])),
+            dict(
+                offseason=dict(
+                    off,
+                    pickSlots=[picks[0], dict(picks[1], ownerTeamId="TOR"), picks[2]],
+                )
+            ),
+            dict(currentDate="2028-06-25"),
+            dict(userTeamId="TOR"),
+        ]:
+            with self.assertRaises(ValueError):
+                require_draft_exchange({**state, **change})
+
     def test_sign_trade_requires_one_matching_origin_and_two_assets(self):
         from pack_tour import require_sign_trade
 

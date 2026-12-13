@@ -162,7 +162,7 @@ CHECKPOINTS = (
         "첫 3-2-1 추첨이 끝났습니다. 16개 구단의 순번과 보호 조건을 정산한 뒤의 결과를 대조하세요.",
         (
             "1순위 원구단의 2라운드 순번을 확인하세요.",
-            "지명권 원장과 지명 보드를 비교한 뒤 드래프트를 진행하세요.",
+            "1순위 협상에서 상대를 TOR로 바꿔 보세요. 26순위와 케이타를 보내고 30순위와 시드를 받으면 토론토의 7월 한도는 얼마나 남을까요?",
         ),
     ),
     Stop(
@@ -318,6 +318,30 @@ def development_report(state):
     raise ValueError("선수별 도약 이력과 단장 실적의 근거가 다릅니다.")
 
 
+def require_draft_exchange(state):
+    """추첨 결과를 보는 장면에서 6월 거래까지 직접 재현할 수 있어야 한다."""
+    off = state.get("offseason") or {}
+    picks = {p["pickNumber"]: p["ownerTeamId"] for p in off.get("pickSlots", [])}
+    players = {
+        (t["id"], p["name"])
+        for t in state.get("teams", [])
+        for p in t.get("players", [])
+        if not p.get("isTwoWay")
+    }
+    if not (
+        state.get("userTeamId") == "BOS"
+        and state.get("currentDate") == "2027-06-25"
+        and off.get("stage") == "draft"
+        and off.get("currentPickIdx") == 0
+        and picks.get(1) == "CHI"
+        and picks.get(26) == "BOS"
+        and picks.get(30) == "TOR"
+        and ("BOS", "Neemias Queta") in players
+        and ("TOR", "Jamal Shead") in players
+    ):
+        raise ValueError("첫 지명 전 26·30순위와 교환 선수를 확인하세요.")
+
+
 def require_sign_trade(state):
     """기사나 FA 번호의 출신지 대신 해당 시장의 직전 소속팀과 현재 자산을 대조한다."""
     team = next((t for t in state.get("teams", []) if t["id"] == "ATL"), {})
@@ -391,6 +415,8 @@ def prepare(stop, path, photo):
             for m in state.get("inbox", [])
         ):
             raise ValueError("복귀 승인 연락과 출전 자격을 확인하세요.")
+    if stop.key == "11-lottery":
+        require_draft_exchange(state)
     if stop.key == "11-sign-trade":
         require_sign_trade(state)
     if stop.key == "10-return":

@@ -157,6 +157,19 @@ def run(page, url, shots):
             if key == "11-lottery":
                 expect(loc("#lottery-321 [data-balls]")).to_have_count(16)
                 expect(loc("#lottery-321")).to_contain_text("추첨 결과")
+                click("#btn-trade-up-clock")
+                dialog = loc(".draft-trade-modal")
+                dialog.get_by_label("협상 상대 구단 선택").select_option("TOR")
+                for name in ("Neemias Queta", "Jamal Shead"):
+                    dialog.get_by_role("checkbox", name=name + " 송출").check()
+                dialog.get_by_text("1R #30", exact=True).locator("..").locator(
+                    "input"
+                ).check()
+                expect(dialog.locator(".draft-next")).to_contain_text("잔여 $1,725,539")
+                click("#btn-check-draft-trade")
+                expect(loc("#btn-confirm-draft-trade")).to_be_enabled()
+                page.keyboard.press("Escape")
+                expect(dialog).to_be_hidden()
             if key == "11-affiliate":
                 expect(loc("#affiliate-desk .ad-visit")).to_have_count(3)
                 expect(loc("#affiliate-desk")).to_contain_text("2명")
