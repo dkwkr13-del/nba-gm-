@@ -52,6 +52,26 @@ def run(page, url, folder, errors, samples):
         assert saved["currentDate"] == task["due"]
         assert sum(v["id"] == task["id"] for v in saved["wire"]["cards"]) == 1
         print("회신일 자동 저장", task["due"], flush=True)
+        for slot, button in ((1, "#btn-sim-next-game"), (3, "#btn-live-match")):
+            page.reload()
+            import_game(page, pending, slot)
+            click("#tab-schedule")
+            click(button)
+            expect(loc("#nw-detail h2")).to_have_text(task["article"]["headline"])
+            expect(loc("#nw-alert-info")).to_contain_text("플레이오프")
+            expect(loc("#nw-pending")).to_have_count(0)
+            after = json.loads(
+                export_game(page, tmp, "before-game-" + str(slot)).read_bytes()
+            )["state"]
+            assert after["currentDate"] == task["due"] and not after.get("liveMatch")
+            assert sum(c["id"] == task["id"] for c in after["wire"]["cards"]) == 1
+            assert all(
+                not g["played"] for g in after["schedule"] if g["date"] > task["due"]
+            )
+            assert any(
+                "BOS" in (g["homeTeamId"], g["awayTeamId"]) and not g["played"]
+                for g in after["schedule"]
+            )
         if samples:
             page.reload()
             scene = samples / "09-question.json"

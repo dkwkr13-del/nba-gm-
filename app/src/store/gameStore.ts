@@ -349,7 +349,7 @@ export interface GameStore {
 
   // Phase 7A: Live Play-by-Play & Timeout Coaching
   startLiveNextGame: () => Promise<void>;
-  startLivePlayoffGame: (seriesId: string) => void;
+  startLivePlayoffGame: (seriesId: string) => Promise<void>;
   stepLiveMatch: (possessions?: number) => void;
   simLiveQuarter: () => void;
   finishLiveMatchFast: () => void;
@@ -1082,24 +1082,59 @@ function calendarPatch(sim: ReturnType<typeof runSimulationUntil>) {
   };
 }
 
-function throughDate(state: GameStore, target: string, openOnArrival = false) {
-  const next = nextWireAlert(state.wire, state.userTeamId, state.currentDate);
-  const alarm = next && (next.date < target || (openOnArrival && next.date === target)) ? next : null;
-  const date = alarm?.date ?? target;
-  const finish = (sim: ReturnType<typeof runSimulationUntil>) => {
-    // 직접 중단했거나 앞선 경기일까지만 진행했다면 다음 회신을 열지 않는다.
-    const notice: Partial<GameStore> = alarm && alarm.date === sim.through ? {
-      activeTab: 'news',
-      selectedNews: alarm.id,
-      newsArrival: alarm.date + '/' + alarm.id,
-      toast: { message: alarm.date + ' · ' + alarm.reason + ' · 뉴스에서 확인하세요.', tone: 'info' },
-    } : {};
-    return { ...sim, notice };
+function wireAlarm(state: GameStore) {
+  if (!state.wire.stopOnNews || inactive(state)) return;
+  return nextWireAlert(state.wire, state.userTeamId, state.currentDate);
+}
+
+// 날짜와 실제로 처리한 시점이 일치할 때만 기사를 연다. 직접 지휘한 당일 경기도 결과 목록에 남는다.
+function wireNotice(alarm: ReturnType<typeof wireAlarm>, date: string): Partial<GameStore> {
+  if (!alarm || date !== alarm.date) return {};
+  return {
+    activeTab: 'news',
+    selectedNews: alarm.id,
+    newsArrival: alarm.date + '/' + alarm.id,
+    activeBoxScore: null,
+    toast: { message: alarm.date + ' · ' + alarm.reason + ' · 뉴스에서 확인하세요.', tone: 'info' },
   };
+}
+
+function throughDate(state: GameStore, target: string) {
+  const next = wireAlarm(state);
+  const alarm = next && next.date <= target ? next : undefined;
+  const date = alarm?.date ?? target;
+  const finish = (sim: ReturnType<typeof runSimulationUntil>) => ({
+    ...sim, notice: wireNotice(alarm, sim.through),
+  });
   if (seasonClock.watching() && date >= addDaysIso(state.currentDate, 14)) {
     return seasonClock.play(calendarSteps(state, date, undefined, true), state.currentDate, date).then(finish);
   }
   return finish(runSimulationUntil(state, date));
+}
+
+// 경기일 사이에 멈춰도 원래 라운드의 종료일과 회복 일정을 유지한다.
+// 라운드를 일찍 끝내거나 결산·시상·지명권 추첨을 미리 실행하지 않는다.
+function beforePostseasonTarget(state: GameStore, target: string, alarm: ReturnType<typeof wireAlarm>) {
+  const po = state.playoffs;
+  if (!po || !alarm || alarm.date >= target) return;
+  const date = alarm.date;
+  const teams = structuredClone(state.teams);
+  const medical = {
+    userId: state.userTeamId, start: state.currentDate, results: [] as GameResult[],
+    logs: [] as ActivityLog[], inbox: [] as InboxMessage[],
+  };
+  const playoffs = po.stage === 'complete' ? po : throughPlayoffDay(po, teams, date, medical);
+  const adv = advanceScoutingByDate(state.scouting, state.upcomingDraftClass, date, playoffs.stage, {
+    ...state, teams, playoffs,
+  });
+  if (adv.scouting && po.stage !== 'complete') adv.scouting.roundDue = roundEnd(po, state.currentDate);
+  return {
+    currentDate: date, playoffs, teams, scouting: adv.scouting,
+    recentResults: [...medical.results, ...state.recentResults].slice(0, 140),
+    inbox: [...adv.inboxMessages, ...medical.inbox, ...state.inbox].slice(0, 80),
+    logs: [...medical.logs, ...adv.logs, ...state.logs].slice(0, 200),
+    ...wireNotice(alarm, date),
+  };
 }
 
 const stoppedNote = (date:string) => date+'까지 진행했습니다. 남은 일정은 이어서 진행할 수 있습니다.';
@@ -1393,7 +1428,9 @@ export const useGameStore = create<GameStore>((commit, get) => {
     if (!state.scouting || state.offseason) return;
     const due=nextScoutDate(state.scouting);
     if (!due) return;
-    const currentDate=due>state.currentDate?due:state.currentDate;
+    const alarm = wireAlarm(state);
+    const requested = due > state.currentDate ? due : state.currentDate;
+    const currentDate = alarm && alarm.date < requested ? alarm.date : requested;
     if (!state.playoffs) {
       await get().advanceDays(Math.ceil((Date.parse(currentDate)-Date.parse(state.currentDate))/86400000));
       return;
@@ -1411,7 +1448,9 @@ export const useGameStore = create<GameStore>((commit, get) => {
     }
     set({currentDate, scouting:adv.scouting, playoffs:po.roundStart?po:{...po,roundStart:state.currentDate}, inbox:[...adv.inboxMessages,...state.inbox].slice(0,80),
       logs:[...adv.logs,...state.logs].slice(0,200),
-      toast:{message:adv.inboxMessages[0]?.subject ?? '스카우팅 일정 완료',tone:'info'}});
+      toast:{message:adv.inboxMessages[0]?.subject ?? '스카우팅 일정 완료',tone:'info'},
+      ...wireNotice(alarm,currentDate),
+    });
     await get().saveToSlot(0,'자동 저장 (AUTO)');
   },
 
@@ -3106,7 +3145,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
         ? lastReg.date
         : requestedDate;
     const context=inactive(state)?{...state,userTeamId:null}:state;
-    const result = throughDate(context,endDate,true);
+    const result = throughDate(context, endDate);
     const sim = result instanceof Promise ? await result : result;
     const targetDate=sim.through;
     const elapsed = Math.round((Date.parse(targetDate) - Date.parse(state.currentDate)) / 86400000);
@@ -3145,43 +3184,27 @@ export const useGameStore = create<GameStore>((commit, get) => {
       set({ toast: { message: '정규시즌 일정이 모두 완료되었습니다. 순위표 탭에서 플레이오프를 진행하세요!', tone: 'info' } });
       return;
     }
-    const sim = runSimulationUntil(state, nextGame.date);
+    if (state.liveMatch) return;
+    const pending = throughDate(state, nextGame.date);
+    const sim = pending instanceof Promise ? await pending : pending;
+    const stopped = sim.through < nextGame.date;
     set({
-      currentDate: nextGame.date,
-      gamePhase: sim.gamePhase,
-      teams: sim.teams,
-      freeAgents: sim.freeAgents,
-      schedule: sim.schedule,
-      nbaCup: sim.nbaCup,
-      allStar: sim.allStar,
-      showcaseResults: sim.showcaseResults,
-      playerStats: sim.playerStats,
-      recentResults: sim.recentResults,
-      playoffs: sim.playoffs,
-      inbox: sim.inbox,
-      leagueTrades: sim.leagueTrades,
-      scouting: sim.scouting,
-      currentAwards: sim.currentAwards,
-      frontOffice: sim.frontOffice,
-      lockerRoom: sim.lockerRoom,
-      development: sim.development,
-      deadlineMarket: sim.deadlineMarket,
-      jobs:sim.jobs,
-      logs: sim.logs,
-      activeBoxScore: sim.latestUserGame,
+      ...calendarPatch(sim),
+      activeBoxScore: stopped ? null : sim.latestUserGame,
       toast: {
-        message: sim.latestUserGame
+        message: stopped ? stoppedNote(sim.through) : sim.latestUserGame
           ? `경기 종료: ${sim.latestUserGame.awayTeamId} ${sim.latestUserGame.awayScore} - ${sim.latestUserGame.homeScore} ${sim.latestUserGame.homeTeamId}${sim.scoutingCompletedCount > 0 ? ` · 스카우팅 ${sim.scoutingCompletedCount}건 완료` : ''}${sim.aiTradeCount > 0 ? ` · 리그 트레이드 ${sim.aiTradeCount}건` : ''}`
           : `${nextGame.date} 시뮬레이션 완료`,
         tone: 'success',
       },
+      ...sim.notice,
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
   startLiveNextGame: async () => {
     const state = get();
-    if (!state.userTeamId) return;
+    if (!state.userTeamId || state.liveMatch || state.playoffs || state.offseason || state.freeAgency) return;
     const nextGame = state.schedule.find(
       (g) => !g.played && (g.homeTeamId === state.userTeamId || g.awayTeamId === state.userTeamId)
     );
@@ -3193,31 +3216,14 @@ export const useGameStore = create<GameStore>((commit, get) => {
     // Advance league up to the day BEFORE nextGame so standings, fatigue & NBA Cup state are 100% up-to-date
     let workingState = state;
     const dayBefore = addDaysIso(nextGame.date, -1);
-    if (dayBefore >= state.currentDate) {
-      const preSim = runSimulationUntil(state, dayBefore);
-      set({
-        currentDate: dayBefore,
-        gamePhase: preSim.gamePhase,
-        teams: preSim.teams,
-        freeAgents: preSim.freeAgents,
-        schedule: preSim.schedule,
-        nbaCup: preSim.nbaCup,
-        allStar: preSim.allStar,
-        showcaseResults: preSim.showcaseResults,
-        playerStats: preSim.playerStats,
-        recentResults: preSim.recentResults,
-        playoffs: preSim.playoffs,
-        inbox: preSim.inbox,
-        leagueTrades: preSim.leagueTrades,
-        scouting: preSim.scouting,
-        currentAwards: preSim.currentAwards,
-        frontOffice: preSim.frontOffice,
-        lockerRoom: preSim.lockerRoom,
-        development: preSim.development,
-        deadlineMarket: preSim.deadlineMarket,
-        jobs:preSim.jobs,
-        logs: preSim.logs,
-      });
+    if (dayBefore > state.currentDate) {
+      const pending = throughDate(state, dayBefore);
+      const pre = pending instanceof Promise ? await pending : pending;
+      set({ ...calendarPatch(pre), ...pre.notice });
+      if (pre.through < dayBefore || pre.notice.newsArrival) {
+        await get().saveToSlot(0, '자동 저장 (AUTO)');
+        return;
+      }
       workingState = get();
     }
 
@@ -3275,7 +3281,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
     });
   },
 
-  startLivePlayoffGame: (seriesId) => {
+  startLivePlayoffGame: async (seriesId) => {
     const state = get();
     if (!state.userTeamId || !state.playoffs) return;
     const s = state.playoffs.series.find((x) => x.id === seriesId);
@@ -3283,6 +3289,12 @@ export const useGameStore = create<GameStore>((commit, get) => {
     if (s.highSeedId !== state.userTeamId && s.lowSeedId !== state.userTeamId) return;
 
     if(state.liveMatch)return;
+    const stop = beforePostseasonTarget(state, dueGame(state.playoffs, s, state.currentDate), wireAlarm(state));
+    if (stop) {
+      set(stop);
+      await get().saveToSlot(0, '자동 저장 (AUTO)');
+      return;
+    }
     const liveSession=playoffMatch(state.playoffs,s,state.teams,state.userTeamId,state.currentDate);
     set({
       liveMatch: liveSession,
@@ -3379,33 +3391,14 @@ export const useGameStore = create<GameStore>((commit, get) => {
       const overrides = new Map<string, GameResult>([[live.gameId, result]]);
       const sim = runSimulationUntil(state, live.date, overrides);
       set({
-        currentDate: live.date,
-        gamePhase: sim.gamePhase,
-        teams: sim.teams,
-        freeAgents: sim.freeAgents,
-        schedule: sim.schedule,
-        nbaCup: sim.nbaCup,
-        allStar: sim.allStar,
-        showcaseResults: sim.showcaseResults,
-        playerStats: sim.playerStats,
-        recentResults: sim.recentResults,
-        playoffs: sim.playoffs,
-        inbox: sim.inbox,
-        leagueTrades: sim.leagueTrades,
-        scouting: sim.scouting,
-        currentAwards: sim.currentAwards,
-        frontOffice: sim.frontOffice,
-        lockerRoom: sim.lockerRoom,
-        development: sim.development,
-        deadlineMarket: sim.deadlineMarket,
-      jobs:sim.jobs,
-        logs: sim.logs,
+        ...calendarPatch(sim),
         liveMatch: null,
         activeBoxScore: result,
         toast: {
           message: `📺 실시간 지휘 경기 확정: ${result.awayTeamId} ${result.awayScore} - ${result.homeScore} ${result.homeTeamId}`,
           tone: 'success',
         },
+        ...wireNotice(wireAlarm(state), live.date),
       });
       await get().saveToSlot(0, '자동 저장 (AUTO)');
       return;
@@ -3443,6 +3436,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
               : `📺 ${live.roundLabel} 종료 — 시리즈 ${s.highSeedId} ${s.highWins}-${s.lowWins} ${s.lowSeedId}`,
             tone: 'success',
           },
+          ...wireNotice(wireAlarm(state), live.date),
         });
         await get().saveToSlot(0, '자동 저장 (AUTO)');
       }
@@ -3483,6 +3477,13 @@ export const useGameStore = create<GameStore>((commit, get) => {
     const state = get();
     if (state.liveMatch || !state.playoffs || state.playoffs.stage==='complete') return;
     const nextDate=roundEnd(state.playoffs,state.currentDate);
+    const alarm = wireAlarm(state);
+    const stop = beforePostseasonTarget(state, nextDate, alarm);
+    if (stop) {
+      set(stop);
+      await get().saveToSlot(0, '자동 저장 (AUTO)');
+      return;
+    }
     const postseasonTeams=structuredClone(state.teams);
     const medical={userId:state.userTeamId,logs:[] as ActivityLog[],inbox:[] as InboxMessage[],start:state.currentDate,results:[] as GameResult[]};
     const nextPo=advancePlayoffRound(state.playoffs,postseasonTeams,nextDate,medical);
@@ -3647,6 +3648,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
           : logMsg,
         tone: 'success',
       },
+      ...wireNotice(alarm, nextDate),
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
@@ -3656,6 +3658,13 @@ export const useGameStore = create<GameStore>((commit, get) => {
     const draftYear = state.seasonStartYear + 1;
     if (state.offseason || state.playoffs?.stage !== 'complete' || !state.userTeamId || !state.scouting) return;
     const date = state.currentDate > draftDay(state.scouting) ? state.currentDate : draftDay(state.scouting);
+    const alarm = wireAlarm(state);
+    const stop = beforePostseasonTarget(state, date, alarm);
+    if (stop) {
+      set(stop);
+      await get().saveToSlot(0, '자동 저장 (AUTO)');
+      return;
+    }
     const adv = advanceScoutingByDate(state.scouting, state.upcomingDraftClass, date, 'complete', state, true);
     const ordered = orderByPublicRank(eligibleClass(adv.scouting!,state.upcomingDraftClass), adv.scouting!.reports);
     const teams = structuredClone(advanceRights(state.teams, draftYear, adv.scouting?.world));
@@ -3706,6 +3715,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
         message: `${draftYear} 로터리 1순위: ${top1}! (총 ${off.pickSlots.length}픽 · 내 보유 픽 ${userPicks.length}장)`,
         tone: 'success',
       },
+      ...wireNotice(alarm, date),
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
@@ -4011,6 +4021,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
     const allLogs: ActivityLog[] = [];
     let lifted = false;
     let urgentRfaHit = false;
+    const alarm = wireAlarm(state);
 
     const prevUserRfaIds = new Set(
       faState.offers
@@ -4047,6 +4058,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
         urgentRfaHit = true;
         break;
       }
+      if (alarm?.date === faState.currentDate) break;
     }
 
     set({
@@ -4066,6 +4078,8 @@ export const useGameStore = create<GameStore>((commit, get) => {
               : `FA 시장 ${faState.currentDate} 진행 완료`,
         tone: urgentRfaHit ? 'error' : lifted ? 'success' : 'info',
       },
+      // 같은 날 매칭 기한이 있는 오퍼시트가 오면 FA 결정을 우선하고 회신은 뉴스에 남긴다.
+      ...(!urgentRfaHit && wireNotice(alarm, faState.currentDate)),
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
@@ -4073,7 +4087,9 @@ export const useGameStore = create<GameStore>((commit, get) => {
   advanceFaToMoratoriumLift: async () => {
     const state = get();
     if (!state.freeAgency || !state.freeAgency.isMoratorium) return;
-    await get().advanceFaDays(6);
+    const { currentDate, moratoriumEndDate } = state.freeAgency;
+    const days = (Date.parse(moratoriumEndDate) - Date.parse(currentDate)) / 86400000;
+    if (days > 0) await get().advanceFaDays(days);
   },
 
   submitFaOffer: async (input) => {
@@ -4488,12 +4504,27 @@ export const useGameStore = create<GameStore>((commit, get) => {
 
     // 위임하더라도 같은 7월 일정을 거치며 구두 합의·48시간 매칭·예외 소진을 순서대로 적용한다.
     const marketLogs:ActivityLog[]=[];
+    const marketInbox:InboxMessage[]=[];
+    const alarm = wireAlarm(state);
     for(let i=0;i<31&&faState.currentDate<faState.closingDate;i++){
       const day=advanceFreeAgencyDay({teams,freeAgents,freeAgency:faState,userTeamId:delegate?null:state.userTeamId,cba:state.cba});
       teams=day.teams;
       freeAgents=day.freeAgents;
       faState=day.freeAgency;
       marketLogs.unshift(...day.logs);
+      if (alarm) {
+        marketInbox.unshift(...day.inboxMessages);
+        if (alarm.date === faState.currentDate) {
+          set({
+            teams, freeAgents, freeAgency: faState, currentDate: faState.currentDate,
+            logs: [...marketLogs, ...state.logs].slice(0, 200),
+            inbox: [...marketInbox, ...state.inbox].slice(0, 80),
+            ...wireNotice(alarm, faState.currentDate),
+          });
+          await get().saveToSlot(0, '자동 저장 (AUTO)');
+          return;
+        }
+      }
     }
     // Auto-settle any remaining verbal agreements or open RFA offer sheets
     if (faState) {

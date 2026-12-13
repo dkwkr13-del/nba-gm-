@@ -498,7 +498,7 @@ export function NewsDesk() {
             <Bell size={15} aria-hidden /> 뉴스에서 멈춤 <b>{w.stopOnNews ? '켜짐' : '꺼짐'}</b>
           </button>
           <small id="nw-alert-info">
-            정규시즌 일괄 진행 중 취재 회신일과 서면 답변 마감 전날에 기사를 엽니다.
+            정규시즌·플레이오프·7월 FA 진행 중 취재 회신일과 서면 답변 마감 전날에 기사를 엽니다.
           </small>
           {alarm && (
             <span id="nw-alert-date">
