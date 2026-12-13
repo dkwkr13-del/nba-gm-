@@ -686,8 +686,9 @@ export function SourceDesk({ team, start = 'contracts' }: { team: string; start?
   const [query, search] = useState('');
   const [filter, choose] = useState('');
   const [year, selectYear] = useState('');
-  const [club, select] = useState(team);
-  const [chosen, selectRow] = useState('');
+  const tour = start === 'contracts' && useGameStore.getState().openingPanel === 'audit';
+  const [club, select] = useState(tour ? 'LAL' : team);
+  const [chosen, selectRow] = useState(tour ? 'lal-luka-doncic' : '');
   const q = normalize(query);
   const contracts =
     tab === 'contracts'

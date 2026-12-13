@@ -35,7 +35,10 @@ export function DraftCenter({ s, select }: { s: ScoutingState; select: (p: Draft
     moveBigBoardProspect,
   } = useGameStore();
   const columns = useRef<HTMLDivElement>(null);
-  const [panel, setView] = useState<View>('board');
+  const [panel, setView] = useState<View>(() => {
+    const route = useGameStore.getState().openingPanel;
+    return route === 'archive' || route === 'world' ? 'world' : route === 'lottery' ? 'lottery' : 'board';
+  });
   const view = offseason && panel === 'staff' ? 'board' : panel;
   const [staffId, setStaffId] = useState('');
   const scout = s.staff.find((v) => v.id === staffId) ?? s.staff[0];

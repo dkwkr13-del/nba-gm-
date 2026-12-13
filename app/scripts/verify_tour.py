@@ -1,0 +1,213 @@
+"""같은 호스트에 둔 별도 체험판의 11개 저장, 장면 전환, 자동 저장 공간과 백업을 검사한다."""
+
+from argparse import ArgumentParser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread
+
+from playwright.sync_api import expect, sync_playwright
+
+from pack_tour import APP, CHECKPOINTS
+from save_fixture import export_game, import_game
+from verify_package import save
+
+
+def run(page, url, shots):
+    errors = []
+    page.set_default_timeout(90000)
+    expect.set_options(timeout=25000)
+    loc = page.locator
+    click = page.click
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on(
+        "request",
+        lambda req: (
+            errors.append(req.url[:150])
+            if not req.url.startswith((url, "data:", "blob:"))
+            else None
+        ),
+    )
+    page.goto(url + "normal")
+    expect(loc(".font-notice details")).to_have_count(4)
+    expect(loc(".font-notice")).to_contain_text("SIL OPEN FONT LICENSE")
+    assert page.evaluate("""async () => {
+      const names=['Noto Sans KR Variable','Inter Variable','JetBrains Mono Variable','Barlow Condensed'];
+      const lists=await Promise.all(names.map((f,i)=>document.fonts.load('600 16px "' + f + '"',i?'NBA':'한글')));
+      return lists.every(faces=>faces.length&&faces.every(f=>f.status==='loaded'));
+    }""")
+    assert not errors, errors[:2]
+    click("#select-team-was")
+    save(page, 5)
+    page.goto(url + "tour")
+    expect(loc("#tour-play")).to_be_visible()
+    expect(loc(".tour-list button")).to_have_count(11)
+    expect(loc(".tour-load b")).to_have_text("0")
+    for width in [320, 390, 768, 1024, 1500]:
+        page.set_viewport_size({"width": width, "height": 965})
+        for key, count in [(8, 3), (9, 3), (10, 1), (11, 4), (0, 11)]:
+            click(f'[data-stage="{key}"]')
+            expect(loc(".tour-list button")).to_have_count(count)
+            expect(loc(".tour-menu option")).to_have_count(count)
+            assert loc("body").evaluate("b=>b.scrollWidth<=innerWidth+1"), (width, key)
+        if width < 700:
+            page.select_option(".tour-menu select", "09-question")
+            expect(loc("#tour-detail h2")).to_contain_text("감독")
+        else:
+            click('[data-scene="08-arrivals"]')
+        click(".tour-photo")
+        expect(loc("#tour dialog")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(loc("#tour dialog")).not_to_be_visible()
+        click('[data-stage="0"]')
+        assert loc(".tour-photo img").evaluate(
+            "async img=>{await img.decode();return img.naturalWidth>180}"
+        )
+        if shots and width in (390, 1500):
+            tag = "-mobile" if width == 390 else ""
+            page.screenshot(path=shots / f"132-tour{tag}.png", full_page=True)
+    print("첫 화면과 모바일 · 5개 너비 통과", flush=True)
+    screens = {
+        "08-world": "#prospect-world",
+        "08-arrivals": "#sl-arrivals",
+        "09-question": "#nw-brief-own",
+        "09-wire": "#nw-detail",
+        "09-pause": "#btn-sim-reg-end",
+        "10-career": "#career-waiting",
+        "11-audit": "#au-limit",
+        "11-lottery": "#lottery-321",
+        "11-defense": ".po-mine .po-live",
+        "11-finals": "#po-calendar",
+        "08-archive": "#pw-cohort",
+    }
+    with TemporaryDirectory() as folder:
+        transfer = None
+        for scene in CHECKPOINTS:
+            key = scene.key
+            print("체험", key, flush=True)
+            click('[data-scene="' + key + '"]')
+            expect(loc("#tour-detail h2")).to_have_text(scene.title)
+            click("#tour-play")
+            loc(screens[key]).first.wait_for(timeout=120000)
+            if key == "08-world":
+                click("#pw-watched")
+                expect(loc(".pw-person").first).to_be_visible()
+                click("#pw-events")
+                expect(loc("#prospect-world")).to_contain_text("편입")
+            if key == "08-arrivals":
+                expect(loc(".sl-call")).to_have_count(3)
+                loc("[data-right] button").first.click()
+                expect(loc("#sl-arrivals")).to_contain_text("1순위")
+            if key == "09-question":
+                click("#nw-brief-own")
+                expect(loc("#news-desk")).to_contain_text("서면 답변 완료")
+            if key == "09-wire":
+                expect(loc("#nw-detail")).to_contain_text("교차 취재")
+                click("#nw-contacts")
+                expect(loc("#news-desk")).to_contain_text("고객")
+            if key == "09-pause":
+                click("#btn-sim-reg-end")
+                click("#season-pause")
+                click("#season-stop")
+                loc("#season-pause").wait_for(state="hidden")
+            if key == "10-career":
+                click("#cr-jobs")
+                loc(".cr-gm-deal .cr-accept").first.click()
+                if loc("#cr-confirm").is_visible():
+                    click("#cr-confirm")
+                expect(loc("#tab-roster")).to_have_count(1)
+            if key == "11-audit":
+                expect(loc("#au-limit")).to_contain_text("49,488,300")
+                save(page, 5)
+                if loc("#btn-close-save-modal").is_visible():
+                    click("#btn-close-save-modal")
+                transfer = export_game(page, Path(folder), "tour")
+            if key == "11-lottery":
+                expect(loc("#lottery-321 [data-balls]")).to_have_count(16)
+                expect(loc("#lottery-321")).to_contain_text("추첨 결과")
+            if key == "11-defense":
+                click(".po-mine .po-live")
+                expect(loc("#po-matchups")).to_contain_text("1경기")
+                click("#btn-live-finish")
+                click("#btn-live-commit")
+                click("#btn-close-boxscore")
+            if key == "11-finals":
+                expect(loc("#po-calendar")).to_contain_text("파이널 MVP")
+                loc("#po-calendar .po-game").first.click()
+                click("#btn-close-boxscore")
+            if key == "08-archive":
+                expect(loc("#pw-year")).to_have_value("archive")
+                expect(loc("#pw-cohort")).to_have_value("2027")
+                expect(loc("#pw-count")).to_have_text("101명")
+            click("#btn-change-team")
+            expect(loc("#tour-play")).to_be_visible()
+            assert not errors, errors
+        page.reload()
+        click("#btn-open-load-from-select")
+        click("#btn-load-slot-5")
+        click("#tab-finance")
+        expect(loc("#fn-desk .fn-head")).to_contain_text("BOS")
+        page.goto(url + "normal")
+        click("#btn-open-load-from-select")
+        click("#btn-load-slot-5")
+        click("#tab-finance")
+        expect(loc("#fn-desk .fn-head")).to_contain_text("WAS")
+        page.reload()
+        assert transfer is not None
+        import_game(page, transfer, 1)
+        click("#tab-finance")
+        expect(loc("#fn-desk .fn-head")).to_contain_text("BOS")
+    assert not errors, errors
+    print(
+        "11개 장면, 같은 주소의 일반판과 체험판 5번 슬롯 분리, JSON 이관 통과",
+        flush=True,
+    )
+
+
+def main():
+    args = ArgumentParser(description=__doc__)
+    args.add_argument("tour", type=Path)
+    args.add_argument("--normal", type=Path, default=APP / "dist-single/index.html")
+    args.add_argument("--chromium", required=True)
+    args.add_argument("--capture", type=Path)
+    opts = args.parse_args()
+    if opts.capture:
+        opts.capture.mkdir(exist_ok=True, parents=True)
+    files = {"/normal": opts.normal.read_bytes(), "/tour": opts.tour.read_bytes()}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path not in files:
+                self.send_error(404)
+                return
+            body = files[self.path]
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=UTF-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    with (
+        ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server,
+        sync_playwright() as manager,
+    ):
+        Thread(target=server.serve_forever, daemon=True).start()
+        browser = manager.chromium.launch(executable_path=opts.chromium)
+        try:
+            page = browser.new_page(viewport={"width": 1500, "height": 965})
+            try:
+                run(page, f"http://127.0.0.1:{server.server_port}/", opts.capture)
+            except Exception:
+                if opts.capture:
+                    page.screenshot(path=opts.capture / "tour-failure.png")
+                raise
+        finally:
+            browser.close()
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

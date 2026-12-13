@@ -3,6 +3,7 @@ import './careerDesk.css';
 import { cloneInitialTeams } from '../engine/openingReview';
 import { OpeningRoster } from './OpeningRoster';
 import { openingChoices } from '../engine/openingRoster';
+import { FontNotice } from './FontNotice';
 import { TeamLogo } from './TeamLogo';
 import { useMemo, useState } from 'react';
 import { FolderOpen, Search, Shield } from 'lucide-react';
@@ -209,6 +210,7 @@ export function TeamSelect({ onOpenLoadModal }: TeamSelectProps) {
             );
           })}
         </div>
+        <FontNotice />
       </div>
     </div>
   );

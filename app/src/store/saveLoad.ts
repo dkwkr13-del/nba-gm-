@@ -1,6 +1,7 @@
 import type { PersistedGameSnapshot, SaveSlotMeta } from '../types/game';
 
-const DB_NAME = 'nba-gm-unified-db';
+// 같은 주소에 배포해도 체험판의 자동 저장과 일반 커리어는 겹치지 않는다.
+const DB_NAME = import.meta.env.MODE === 'tour' ? 'nba-gm-tour-db' : 'nba-gm-unified-db';
 const DB_VERSION = 1;
 const STORE_NAME = 'saves';
 

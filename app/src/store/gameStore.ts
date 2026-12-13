@@ -1,3 +1,4 @@
+import type { StartScene } from '../engine/scenario';
 import {finishAll, liveScores, seasonClock} from './seasonClock';
 import {affiliateDay} from '../engine/affiliate';
 import {validInstructions} from '../engine/rotationMinutes';
@@ -400,7 +401,8 @@ export interface GameStore {
   startNextSeason: () => Promise<void>;
 
   saveToSlot: (slotId: number, saveName?: string) => Promise<void>;
-  loadFromSlot: (slotId: number) => Promise<void>;
+  openingPanel?: StartScene['panel'];
+  loadFromSlot: (slotId: number | StartScene) => Promise<void>;
   deleteSlot: (slotId: number) => Promise<void>;
   exportCurrentSave: () => string | null;
   importSaveJson: (jsonText: string, slotId: number) => Promise<void>;
@@ -1469,6 +1471,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
 
   returnToTeamSelect: () => {
     set({
+      openingPanel: undefined,
       userTeamId: null,
       jobs:null,
       teams:cloneInitialTeams(),
@@ -1482,7 +1485,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
     });
   },
 
-  setActiveTab: (tab) => set({ activeTab: tab }),
+  setActiveTab: (tab) => set({ activeTab: tab, openingPanel: undefined }),
   setSelectedPlayerId: (id) => set({ selectedPlayerId: id }),
   openPlayerProfile: (id) => set({ profilePlayerId: id }),
   setActiveBoxScore: (res) => set({ activeBoxScore: res }),
@@ -4606,7 +4609,9 @@ export const useGameStore = create<GameStore>((commit, get) => {
 
   loadFromSlot: async (slotId) => {
     try {
-      const snap = await loadSnapshot(slotId);
+      // 체험판은 검증된 내장 백업을 읽는다. 불러오기만으로 기존 슬롯에 쓰지 않는다.
+      const scene = typeof slotId === 'number' ? undefined : slotId;
+      const snap = typeof slotId === 'number' ? await loadSnapshot(slotId) : slotId.snapshot;
       if (!snap) {
         set({ toast: { message: '해당 슬롯에 저장된 데이터가 없습니다.', tone: 'error' } });
         return;
@@ -4726,7 +4731,10 @@ export const useGameStore = create<GameStore>((commit, get) => {
         selectedMessageId: idle?null:restoredInbox[0]?.id ?? null,
         prepReviewed: snap.state.prepReviewed ?? false,
         leagueTrades: snap.state.leagueTrades ?? [],
-        wire:snap.state.wire??emptyWire(snap.state.currentDate),selectedNews:null,
+        wire:snap.state.wire??emptyWire(snap.state.currentDate),
+        selectedNews: scene?.panel==='question'
+          ? snap.state.wire?.cards.find(c=>c.question&&c.deadline&&c.deadline>=snap.state.currentDate&&!snap.state.wire?.handled.includes(c.id))?.id ?? null
+          : scene?.panel==='correction' ? snap.state.wire?.cards.find(c=>c.kind==='correction')?.id ?? null : null,
         userTradeBlockIds: snap.state.userTradeBlockIds ?? [],
         counterOfferDraft: null,
         ...draft,
@@ -4739,11 +4747,12 @@ export const useGameStore = create<GameStore>((commit, get) => {
         lockerRoom: idle?null:restoredLockerRoom,
         development: idle?null:restoredDevelopment,
         deadlineMarket: restoredDeadlineMarket,
-        activeTab: idle?'office':snap.state.offseason?.summer&&!snap.state.freeAgency?'draft':'home',
+        openingPanel: idle ? undefined : scene?.panel,
+        activeTab: idle?'office':scene?.tab ?? (snap.state.offseason?.summer&&!snap.state.freeAgency?'draft':'home'),
         selectedPlayerId: null,
         profilePlayerId: null,
         activeBoxScore: null,
-        toast: { message: `슬롯 ${slotId} 불러오기 완료 (${snap.meta.userTeamName})`, tone: 'success' },
+        toast: { message: scene ? `체험 시작 · ${snap.meta.userTeamName} · ${snap.state.currentDate}` : `슬롯 ${slotId} 불러오기 완료 (${snap.meta.userTeamName})`, tone: 'success' },
       });
     } catch {
       set({ toast: { message: '불러오기 중 오류가 발생했습니다.', tone: 'error' } });

@@ -47,7 +47,9 @@ const summary = (o: ExtensionOffer) =>
   (o.option === 'none' ? '마지막 해 ' + o.guarantee * 100 + '% 보장' : o.option);
 export function FinanceDesk({ t, children }: { t: Team; children: ReactNode }) {
   const { cba, seasonStartYear, seasonHistory, offseason, currentDate, freeAgency } = useGameStore();
-  const [panel, show] = useState<Panel>('book'),
+  const [panel, show] = useState<Panel>(() =>
+      useGameStore.getState().openingPanel === 'audit' ? 'audit' : 'book'
+    ),
     [target, choose] = useState('');
   const year = capYear(seasonStartYear, offseason);
   const ctx = { year, date: currentDate, cba, history: seasonHistory };

@@ -499,7 +499,8 @@ export function ProspectWorldPanel(props: Props) {
   const [id, pick] = useState('');
   const [query, find] = useState('');
   const [region, area] = useState('');
-  const [year, classOf] = useState('');
+  const [archiveStart] = useState(() => useGameStore.getState().openingPanel === 'archive');
+  const [year, classOf] = useState(archiveStart ? 'archive' : '');
   const [watched, only] = useState(false);
   const [order, sort] = useState('impact');
   const detail = useRef<HTMLDivElement>(null);
@@ -507,7 +508,7 @@ export function ProspectWorldPanel(props: Props) {
   const archive = year === 'archive',
     held = year === 'rights';
   const [destination, filter] = useState('');
-  const [cohort, setCohort] = useState(0);
+  const [cohort, setCohort] = useState(archiveStart ? 2027 : 0);
   const [outcome, setOutcome] = useState<Outcome>('');
   const game = useGameStore();
   const index = useMemo(() => draftIndex(props.s.archive ?? []), [props.s.archive]);

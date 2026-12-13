@@ -14,12 +14,17 @@
     "build:tactics": "vite build --ssr scripts/check_tactics.ts --outDir dist-ssr/tactics",
     "check:tactics": "node dist-ssr/tactics/check_tactics.js",
     "check:games": "node dist-ssr/games/check_games.js",
+    "build:tour": "vite build --config vite.singlefile.config.ts --mode tour --outDir dist-tour",
     "build:single": "vite build --config vite.singlefile.config.ts",
     "test": "vitest run",
     "lint": "oxlint",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "5.3.2",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "@fontsource-variable/noto-sans-kr": "5.3.2",
+    "@fontsource/barlow-condensed": "5.3.1",
     "lucide-react": "^1.89.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

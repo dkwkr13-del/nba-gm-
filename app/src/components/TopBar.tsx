@@ -135,7 +135,7 @@ export function TopBar({ onOpenSaveModal }: TopBarProps) {
             title="팀 선택 화면으로"
           >
             <LogOut size={13} />
-            팀 변경
+            {import.meta.env.MODE==='tour'?'장면 선택':'팀 변경'}
           </button>
         </div>
       </div>

@@ -18,9 +18,9 @@
   --accent-amber: #f59e0b;
   --accent-orange: #f97316;
 
-  --font-display: 'Barlow Condensed', 'Noto Sans KR', sans-serif;
-  --font-sans: 'Inter', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
+  --font-display: 'Barlow Condensed', 'Noto Sans KR Variable', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans CJK KR', sans-serif;
+  --font-sans: 'Inter Variable', 'Noto Sans KR Variable', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans CJK KR', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', monospace;
 
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -2547,3 +2547,6 @@ button {
   .panel-header { flex-wrap: wrap; }
   .topbar-actions { gap: 5px; }
 }
+.font-notice { margin-top: 14px; color: #96abc3; font-size: 12px; }
+.font-notice summary { width: fit-content; cursor: pointer; padding: 6px 0; }
+.font-notice pre { max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; padding: 12px; background: #0a1220; }

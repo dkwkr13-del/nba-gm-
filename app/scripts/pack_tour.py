@@ -1,0 +1,280 @@
+"""공용 빌드를 바꾸지 않고 체험 전용 빌드에 실제 경기 저장과 공개용 화면을 묶는다."""
+
+import argparse
+import base64
+import gzip
+import json
+from dataclasses import dataclass, asdict
+from pathlib import Path
+import re
+
+APP = Path(__file__).resolve().parents[1]
+
+
+@dataclass(frozen=True)
+class Stop:
+    key: str
+    team: str
+    year: int
+    tab: str
+    panel: str | None
+    photo: str
+    title: str
+    summary: str
+    actions: tuple[str, str]
+
+
+CHECKPOINTS = (
+    Stop(
+        "08-world",
+        "BOS",
+        2028,
+        "draft",
+        "world",
+        "84-tracking",
+        "다시 만난 유망주",
+        "지난봄에 적어 둔 평가가 아직 맞을까요? 대학과 해외 무대에서 보낸 한 시즌을 비교해 보세요.",
+        (
+            "관심 선수의 기록과 예전 평가를 비교하세요.",
+            "학교를 옮겼거나 드래프트 참가를 선언한 선수를 찾아보세요.",
+        ),
+    ),
+    Stop(
+        "08-arrivals",
+        "OKC",
+        2028,
+        "draft",
+        None,
+        "88-arrivals",
+        "세 선수, 남은 두 자리",
+        "해외에서 기다리는 선수를 누구부터 부를지 정하세요. 신인 옵션 선택에 따라 남은 자리가 바뀝니다.",
+        (
+            "세 선수의 소속 리그 기록을 확인하고 합류를 예약하세요.",
+            "합류 순서를 바꾸고 옵션 선택 후 예상 연봉과 정원을 확인하세요.",
+        ),
+    ),
+    Stop(
+        "09-question",
+        "BOS",
+        2026,
+        "news",
+        "question",
+        "94-followup",
+        "감독 해임 직후의 질문",
+        "기자가 해임 이유를 묻습니다. 구단의 공식 답변은 기사로 남고 다음 만남에 영향을 줍니다.",
+        (
+            "서면 질문을 열어 답변 대상과 마감일을 확인하세요.",
+            "답변을 고르고 후속 보도와 구단주의 반응을 살펴보세요.",
+        ),
+    ),
+    Stop(
+        "09-wire",
+        "BOS",
+        2026,
+        "news",
+        "correction",
+        "92-correction",
+        "소문의 출처를 찾아서",
+        "교차 취재 끝에 정정 기사가 나왔습니다. 누가 어떤 정보를 제공했는지 따라가 보세요.",
+        (
+            "정정 기사에서 원문과 취재 기록을 확인하세요.",
+            "취재원 목록에서 기자의 신뢰와 대리인의 고객을 비교하세요.",
+        ),
+    ),
+    Stop(
+        "09-pause",
+        "BOS",
+        2026,
+        "schedule",
+        None,
+        "95-pause",
+        "시즌 진행 중 속보",
+        "개막 초반에 멈춰 둔 시즌입니다. 직접 정지 시점을 고르고 주요 사건을 읽어 보세요.",
+        (
+            "정규시즌 끝까지 진행을 선택하고 일시정지를 누르세요.",
+            "기사를 읽고 계속 진행하거나 그날까지만 저장하세요.",
+        ),
+    ),
+    Stop(
+        "10-career",
+        "BOS",
+        2026,
+        "office",
+        None,
+        "102-job",
+        "다음 구단을 찾아서",
+        "보스턴과의 첫 임기가 끝났습니다. 다음 직장에서 만날 사람들과 계약 조건을 살펴보세요.",
+        (
+            "공석인 구단에 지원하거나 제안을 검토하세요.",
+            "새 구단에 부임한 뒤 단장 경력과 이전 인연을 확인하세요.",
+        ),
+    ),
+    Stop(
+        "11-audit",
+        "BOS",
+        2026,
+        "finance",
+        "audit",
+        "130-limit",
+        "돈치치의 연장 계약",
+        "게임 급여와 공개 표가 다른 이유를 찾으세요. 직전 연봉과 확정 샐러리캡이 단서입니다.",
+        (
+            "돈치치의 연장 첫해 상한과 3년차 선수 옵션을 확인하세요.",
+            "필터를 바꿔 복원한 팀 옵션과 판단을 보류한 계약을 비교하세요.",
+        ),
+    ),
+    Stop(
+        "11-lottery",
+        "BOS",
+        2027,
+        "draft",
+        "lottery",
+        "124-order",
+        "누가 지명권을 받았나",
+        "첫 3-2-1 추첨이 끝났습니다. 16개 구단의 순번과 보호 조건을 정산한 뒤의 결과를 대조하세요.",
+        (
+            "1순위 원구단의 2라운드 순번을 확인하세요.",
+            "지명권 원장과 지명 보드를 비교한 뒤 드래프트를 진행하세요.",
+        ),
+    ),
+    Stop(
+        "11-defense",
+        "OKC",
+        2027,
+        "standings",
+        None,
+        "117-defense",
+        "시리즈 2차전 지휘",
+        "상대의 1차전 득점 분포가 나왔습니다. 누구에게 수비를 집중할지 선택해 보세요.",
+        (
+            "우리 팀 시리즈의 직접 지휘를 열고 수비 대상을 고르세요.",
+            "쿼터를 진행하며 파울과 체력, 다른 득점원의 변화를 확인하세요.",
+        ),
+    ),
+    Stop(
+        "11-finals",
+        "BOS",
+        2027,
+        "standings",
+        None,
+        "116-finals",
+        "파이널 복기",
+        "파이널 마지막 경기까지 끝났습니다. 시리즈 흐름과 개인 기록을 보고 우승의 이유를 찾아보세요.",
+        (
+            "파이널 MVP와 각 경기의 스코어를 비교하세요.",
+            "경기 결과를 열어 출전 시간과 슛 기록을 확인하세요.",
+        ),
+    ),
+    Stop(
+        "08-archive",
+        "BOS",
+        2076,
+        "draft",
+        "archive",
+        "128-history",
+        "50시즌 후의 동창들",
+        "2027년 후보 101명이 어떤 길을 걸었을까요? 지명, 재참가, NBA 출전과 은퇴까지 검색할 수 있습니다.",
+        (
+            "2027년 기수에서 1라운드와 미지명 선수를 나눠 보세요.",
+            "다른 기수도 고르고 재참가한 선수의 과거 소속을 따라가세요.",
+        ),
+    ),
+)
+
+
+def b64(data):
+    return base64.b64encode(data).decode("ascii")
+
+
+def prepare(stop, path, photo):
+    image = photo.read_bytes()
+    if not image.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ValueError(f"화면 확인 필요 {photo}")
+    snapshot = json.loads(path.read_bytes())
+    meta = snapshot["meta"]
+    state = snapshot["state"]
+    teams = state["teams"]
+    if (
+        meta["currentDate"] != state["currentDate"]
+        or not str(meta["currentDate"]).startswith(str(stop.year) + "-")
+        or not meta["userTeamId"] == state["userTeamId"] == stop.team
+        or len(teams) != 30
+        or len({team["id"] for team in teams}) != 30
+        or not any(t["id"] == stop.team for t in teams)
+    ):
+        raise ValueError(f"시점 또는 로스터가 맞지 않습니다. {path}")
+    raw = json.dumps(
+        snapshot, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+    ).encode("utf-8")
+    if len(raw) > 180_000_000:
+        raise ValueError(f"저장 크기가 너무 큽니다. {path}")
+    record = {
+        k: v
+        for k, v in asdict(stop).items()
+        if k not in ("photo", "year") and v is not None
+    }
+    record.update(
+        image="data:image/png;base64," + b64(image),
+        date=meta["currentDate"],
+        bytes=len(raw),
+    )
+    return record, b64(gzip.compress(raw, compresslevel=5, mtime=0))
+
+
+def render(html, meta, files):
+    keys = [v.key for v in CHECKPOINTS]
+    if (
+        "nba-gm-tour-db" not in html
+        or "nba-gm-unified-db" in html
+        or "</body>" not in html
+        or 'id="tour-list"' in html
+    ):
+        raise ValueError("먼저 npm run build:tour로 체험 전용 빌드를 만들어 주세요.")
+    if (
+        len(meta) != len(files)
+        or [r["key"] for r in meta] != keys
+        or len(set(keys)) != len(keys)
+        or not all(re.fullmatch("[0-9a-z-]+", key) for key in keys)
+    ):
+        raise ValueError("체험 경로가 누락되거나 중복됐습니다.")
+    content = json.dumps(meta, ensure_ascii=False, separators=(",", ":")).replace(
+        "<", r"\u003c"
+    )
+    scripts = [f'<script type="application/json" id="tour-list">{content}</script>']
+    for key, body in zip(keys, files, strict=True):
+        if not body or "<" in body:
+            raise ValueError(key)
+        scripts.append(
+            f'<script type="application/octet-stream" id="tour-{key}">{body}</script>'
+        )
+    before, end, after = html.rpartition("</body>")
+    html = before + "\n".join(scripts) + end + after
+    return re.sub(
+        r"<title>[^<]*</title>", "<title>NBA GM · 단장 체험판</title>", html, count=1
+    )
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--source", type=Path, default=APP / "dist-tour/index.html")
+    p.add_argument("--samples", type=Path, required=True)
+    p.add_argument("--archive", type=Path, help="2076년 BOS 저장을 별도로 지정")
+    p.add_argument("--shots", type=Path, default=APP.parent / "reports/phase11/screens")
+    p.add_argument("--out", type=Path, required=True)
+    args = p.parse_args()
+    records, files = [], []
+    for stop in CHECKPOINTS:
+        backup = args.samples / (stop.key + ".json")
+        if stop.panel == "archive" and args.archive:
+            backup = args.archive
+        entry, body = prepare(stop, backup, args.shots / (stop.photo + ".png"))
+        records.append(entry)
+        files.append(body)
+        print(stop.key, stop.team, entry["date"], entry["bytes"], flush=True)
+    html = render(args.source.read_text(), records, files)
+    args.out.write_text(html)
+    print(args.out, args.out.stat().st_size, "바이트")
+
+
+if __name__ == "__main__":
+    main()

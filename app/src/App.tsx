@@ -43,6 +43,7 @@ const OffseasonTab = lazy(() => import('./components/OffseasonTab').then((m) => 
 const FreeAgentsTab = lazy(() => import('./components/FreeAgentsTab').then((m) => ({ default: m.FreeAgentsTab })));
 const LeagueTab = lazy(() => import('./components/LeagueTab').then((m) => ({ default: m.LeagueTab })));
 const ArchiveTab = lazy(() => import('./components/ArchiveTab').then((m) => ({ default: m.ArchiveTab })));
+const TourStart = import.meta.env.MODE === 'tour' ? lazy(() => import('./components/TourStart')) : null;
 const CareerWaiting = lazy(() => import('./components/CareerDesk').then(m=>({default:m.CareerWaiting})));
 const FrontOfficeTab = lazy(() => import('./components/FrontOfficeTab').then((m) => ({ default: m.FrontOfficeTab })));
 
@@ -163,7 +164,9 @@ export default function App() {
   return (
     <>
       {!userTeamId ? (
-        <TeamSelect onOpenLoadModal={() => setShowSaveModal(true)} />
+        TourStart ? <Suspense fallback={<TabLoadingFallback />}>
+          <TourStart onOpenLoadModal={() => setShowSaveModal(true)} />
+        </Suspense> : <TeamSelect onOpenLoadModal={() => setShowSaveModal(true)} />
       ) : inactive({jobs}) ? (
         <Suspense fallback={<TabLoadingFallback />}><CareerWaiting onSave={()=>setShowSaveModal(true)}/></Suspense>
       ) : (
