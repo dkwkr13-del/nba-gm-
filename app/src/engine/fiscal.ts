@@ -72,7 +72,7 @@ export function operatingStatement(
     playoffs: m(rounds * 5.2 * ratio * crowd),
   };
   const staff =
-    (t.coach.salary ?? m(6)) + Object.values(t.staff ?? {}).reduce((n, s) => n + (s?.salary ?? 0), 0);
+    (t.coach.salary ?? m(6)) + (t.staffGuarantee ?? 0) + Object.values(t.staff ?? {}).reduce((n, s) => n + (s?.salary ?? 0), 0);
   const repeater = isRepeater(t, year),
     { tax, bands } = levy(t.payroll, cba, repeater);
   const floor = Math.max(0, cba.salaryFloor - t.payroll);

@@ -1,3 +1,5 @@
+import type { PersonalProfile } from '../engine/personnel';
+import './careerDesk.css';
 import { OpeningRoster } from './OpeningRoster';
 import { openingChoices } from '../engine/openingRoster';
 import { TeamLogo } from './TeamLogo';
@@ -14,6 +16,9 @@ export function TeamSelect({ onOpenLoadModal }: TeamSelectProps) {
   const { teams, cba, saveMetas, selectTeam } = useGameStore();
   const [conf, setConf] = useState<'ALL' | 'East' | 'West'>('ALL');
   const [generated, setGenerated] = useState(false);
+  const [personal,setPersonal]=useState(false);
+  const [profile,setProfile]=useState<PersonalProfile>({name:'김도현',age:39,philosophy:'육성'});
+  const start=(team:string,choice?:string)=>selectTeam(team,generated,choice,personal?profile:undefined);
   const [camp, setCamp] = useState<string>();
   const chosen=teams.find(t=>t.id===camp);
   const [query, setQuery] = useState('');
@@ -34,7 +39,7 @@ export function TeamSelect({ onOpenLoadModal }: TeamSelectProps) {
   return (
     <div className="select-shell">
       <div className="select-container">
-        {chosen&&<OpeningRoster team={chosen} cba={cba} apply={id=>selectTeam(chosen.id,generated,id)} cancel={()=>setCamp(undefined)}/>}
+        {chosen&&<OpeningRoster team={chosen} cba={cba} apply={id=>start(chosen.id,id)} cancel={()=>setCamp(undefined)}/>}
         <header className="select-hero">
           <div>
             <div className="badge badge-sky" style={{ marginBottom: 10 }}>
@@ -57,6 +62,23 @@ export function TeamSelect({ onOpenLoadModal }: TeamSelectProps) {
           </div>
         </header>
 
+        <section className="select-draft" aria-label="단장 모드">
+          <div>
+            <strong>단장 커리어</strong>
+            <p>{personal?'첫 구단과 3년 계약으로 시작합니다. 성과와 신임에 따라 재계약, 이직, 해임과 재취업이 가능합니다.':'선택한 구단에서 계속 운영합니다. 감독은 직접 교체할 수 있습니다.'}</p>
+          </div>
+          <div className="filter-group" role="group" aria-label="운영 모드">
+            <button id="gm-mode-club" className={'filter-btn'+(!personal?' active':'')} aria-pressed={!personal} onClick={()=>setPersonal(false)}>고정 구단</button>
+            <button id="gm-mode-career" className={'filter-btn'+(personal?' active':'')} aria-pressed={personal} onClick={()=>setPersonal(true)}>개인 단장</button>
+          </div>
+          {personal&&<div className="cr-start">
+            <label>단장 이름<input id="gm-name" type="text" maxLength={24} value={profile.name} onChange={e=>setProfile({...profile,name:e.target.value})}/></label>
+            <label>나이 · 25~70세<input id="gm-age" type="number" min="25" max="70" value={profile.age||''} onChange={e=>setProfile({...profile,age:Number(e.target.value)})} onBlur={()=>setProfile({...profile,age:Math.max(25,Math.min(70,Math.round(profile.age||39)))})}/></label>
+            <label>운영 철학<select id="gm-style" value={profile.philosophy} onChange={e=>setProfile({...profile,philosophy:e.target.value as PersonalProfile['philosophy']})}>
+              <option>육성</option><option>우승</option><option>재정</option><option>균형</option>
+            </select></label>
+          </div>}
+        </section>
         <section className="select-draft" aria-label="새 게임 드래프트 설정">
           <div>
             <strong>2027 드래프트</strong>
@@ -113,7 +135,7 @@ export function TeamSelect({ onOpenLoadModal }: TeamSelectProps) {
                 key={team.id}
                 id={`select-team-${team.abbr.toLowerCase()}`}
                 className="team-card"
-                onClick={() => openingChoices(team) ? setCamp(team.id) : selectTeam(team.id, generated)}
+                onClick={() => openingChoices(team) ? setCamp(team.id) : start(team.id)}
               >
                 <div
                   className="team-card-bar"

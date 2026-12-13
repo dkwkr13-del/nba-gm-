@@ -13,6 +13,8 @@ import {runSummer,type SummerCommand} from '../engine/summerFlow';
 import {newSummer,openSummerGame,type SummerLeagueState} from '../engine/summer';
 import {closeCamp,slots} from '../engine/summerDeals';
 import {advanceRights,bringOver,canJoin,releaseExpiredRights} from '../engine/draftStash';
+import { createEmployment,publicFront,stepStaff,activeGM,type Employment,type PersonalProfile } from '../engine/personnel';
+import { jobAction,inactive,updateEmployment,employmentNews,type CareerMove } from '../engine/employment';
 import { runPicks, makeDraftSpace, releasedPlayer, type DraftAction } from '../engine/draftNight';
 import { orderByPublicRank, reviewClasses } from '../engine/draftSelection';
 import { nextScoutDate, planScoutingTrip, draftDay } from '../engine/scoutingEngine';
@@ -76,7 +78,6 @@ import {
   ensureTeamStaff,
   evaluateFrontOfficeProgress,
   hireAssistantStaffFromMarket,
-  hireHeadCoachFromMarket,
 } from '../engine/frontOfficeEngine';
 import {
   createInitialOnboardingInbox,
@@ -247,6 +248,9 @@ export type ActiveTab =
 
 export interface GameStore {
   wire: NewsWire;
+  jobs: Employment|null;
+  careerMove: (action:CareerMove)=>Promise<boolean>;
+  careerNext: (days?:number)=>Promise<void>;
   selectedNews:string|null;
   actOnNews:(action:DeskAction)=>Promise<void>;
   season: string;
@@ -293,7 +297,7 @@ export interface GameStore {
   toast: { message: string; tone: 'info' | 'success' | 'error' } | null;
 
   refreshSaveMetas: () => Promise<void>;
-  selectTeam: (teamId: string, generateFirstClass?: boolean, openingId?:string) => Promise<void>;
+  selectTeam: (teamId: string, generateFirstClass?: boolean, openingId?:string,profile?:PersonalProfile) => Promise<void>;
   returnToTeamSelect: () => void;
   setActiveTab: (tab: ActiveTab) => void;
   setSelectedPlayerId: (id: string | null) => void;
@@ -449,10 +453,10 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
     currentDate: state.currentDate,
     gamePhase: state.gamePhase,
     userTeamId: team.id,
-    userTeamName: team.name,
+    userTeamName: inactive(state)&&state.jobs ? activeGM(state.jobs).name+' · '+(activeGM(state.jobs).retired?'은퇴':'자유 신분') : team.name,
     teamRecord: `${team.wins}승 ${team.losses}패`,
     payroll: team.payroll,
-    version: '2.1.0',
+    version: '2.3.0',
   };
   return {
     meta,
@@ -479,6 +483,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       prepReviewed: state.prepReviewed,
       leagueTrades: state.leagueTrades.slice(0, 120),
       wire:state.wire,
+      jobs:state.jobs??undefined,
       userTradeBlockIds: state.userTradeBlockIds,
       scouting: state.scouting,
       upcomingDraftClass: state.upcomingDraftClass,
@@ -587,6 +592,7 @@ function runSimulationUntil(
   targetDate: string,
   overrideResults?: Map<string, GameResult>
 ) {
+  const jobs=state.jobs?structuredClone(state.jobs):null;
   let nextTeams = structuredClone(state.teams);
   const teamMap = new Map(nextTeams.map((t) => [t.id, t]));
   let regularMarket=state.freeAgents.map(f=>f.affiliate?{...f}:f);
@@ -651,6 +657,7 @@ function runSimulationUntil(
           seasonStartYear:state.seasonStartYear,userTeamId:state.userTeamId,currentDate:day,newLogs,newInbox,
         });
       }
+      if(jobs)stepStaff(jobs,nextTeams,day);
       calendarCursor=day;
     }
   }
@@ -1003,6 +1010,7 @@ function runSimulationUntil(
   const club=finalTeams.find(t=>t.id===state.userTeamId);
   if(club)nextFrontOffice=applyOwnerFeedback(club,nextFrontOffice);
   return {
+    jobs,
     teams: finalTeams,
     freeAgents: regularMarket,
     schedule: nextSchedule,
@@ -1039,11 +1047,37 @@ export const useGameStore = create<GameStore>((commit, get) => {
    const next={...prev,...patch};
    if(!next.userTeamId)return patch;
    if(patch.wire)return patch.wire.asOf?patch:{...patch,wire:openedWire(next)};
-   if(!['currentDate','inbox','teams','schedule','leagueTrades','lockerRoom','scouting','freeAgency','offseason','currentAwards','deadlineMarket','recentResults','seasonHistory'].some(key=>Object.hasOwn(patch,key)))return patch;
-   return {...patch,wire:publishWire(prev,next,signed)};
+   if(!['jobs','frontOffice','currentDate','inbox','teams','schedule','leagueTrades','lockerRoom','scouting','freeAgency','offseason','currentAwards','deadlineMarket','recentResults','seasonHistory'].some(key=>Object.hasOwn(patch,key)))return patch;
+   const workforce=updateEmployment(prev,next);
+   const after={...next,...workforce};
+   const wire=publishWire(prev,after,signed);
+   return {...patch,...workforce,wire:employmentNews(prev,{...after,wire})};
  });
- return ({
+ const commands:GameStore={
   wire:emptyWire(),
+  jobs:null,
+  careerMove:async action=>{
+    const result=jobAction(get(),action);
+    if(!result.patch){
+      set({toast:{message:result.error??'인사 조건을 다시 확인하세요.',tone:'error'}});
+      return false;
+    }
+    set({...result.patch,toast:{message:result.message??'인사 처리 완료',tone:'success'}});
+    await get().saveToSlot(0,'자동 저장 (AUTO)');
+    return true;
+  },
+  careerNext:async (days=7)=>{
+    const s=get();
+    if(!inactive(s)||!s.userTeamId||s.liveMatch)return;
+    if(s.freeAgency)await commands.finishFreeAgencyAndStartSeason(true);
+    else if(s.offseason){
+      if(['lottery','draft'].includes(s.offseason.stage))await commands.advanceDraft('remaining');
+      else if(s.offseason.summer&&s.offseason.summer.phase!=='complete')await commands.summerAction({type:'all'});
+      else await commands.enterFreeAgencyPhase();
+    }else if(s.playoffs?.stage==='complete')await commands.startDraftLottery();
+    else if(s.playoffs)await commands.simPlayoffRound();
+    else await commands.advanceDays(Number.isFinite(days)?Math.min(365,Math.max(1,Math.floor(days))):7);
+  },
   selectedNews:null,
   season: initialData.meta.season,
   seasonStartYear: 2026,
@@ -1098,7 +1132,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
     }
   },
 
-  selectTeam: async (teamId: string, generateFirstClass = false,openingId?:string) => {
+  selectTeam: async (teamId: string, generateFirstClass = false,openingId?:string,profile?:PersonalProfile) => {
     const career = String(Date.now());
     const freshTeams = cloneInitialTeams().map(t => ensureTeamLockerProfile(ensureTeamStaff({
       ...t, players: t.players.map(p => preparePlayer(openingPlayer(p), career)),
@@ -1121,6 +1155,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
       initialData.cba,
       initialData.meta.startDate
     );
+    const freshJobs=createEmployment(freshTeams,teamId,freshFrontOffice,initialData.meta.startDate,career,profile);
     const freshLockerRoom = createInitialLockerRoomState(
       team,
       initialData.meta.season,
@@ -1175,7 +1210,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
       selectedMessageId: initInbox[0]?.id ?? null,
       prepReviewed: false,
       leagueTrades: [],
-      wire:emptyWire(),selectedNews:null,
+      wire:emptyWire(),selectedNews:null,jobs:freshJobs,
       userTradeBlockIds: [],
       counterOfferDraft: null,
       scouting: startWorld(createInitialScoutingState(freshDraftClass, 2027),freshDraftClass),
@@ -1183,7 +1218,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
       seasonHistory: [],
       careerStats: {},
       hallOfFame: [],
-      frontOffice: freshFrontOffice,
+      frontOffice: publicFront(freshJobs,team,freshFrontOffice),
       lockerRoom: freshLockerRoom,
       development: freshDevelopment,
       deadlineMarket: freshDeadlineMarket,
@@ -1377,6 +1412,10 @@ export const useGameStore = create<GameStore>((commit, get) => {
   returnToTeamSelect: () => {
     set({
       userTeamId: null,
+      jobs:null,
+      teams:cloneInitialTeams(),
+      cba:initialData.cba,
+      liveMatch:null,
       selectedPlayerId: null,
       profilePlayerId: null,
       counterOfferDraft: null,
@@ -2213,38 +2252,9 @@ export const useGameStore = create<GameStore>((commit, get) => {
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
-  hireHeadCoach: async (candidateId) => {
-    const state = get();
-    if (!state.userTeamId) return;
-    const idx = state.teams.findIndex((t) => t.id === state.userTeamId);
-    if (idx < 0) return;
-
-    const baseFo =
-      state.frontOffice ??
-      createInitialFrontOfficeState(state.teams[idx], state.teams, state.cba, state.currentDate);
-    const res = hireHeadCoachFromMarket({
-      frontOffice: baseFo,
-      team: state.teams[idx],
-      candidateId,
-      currentDate: state.currentDate,
-    });
-    if (!res.ok) {
-      set({ toast: { message: res.note, tone: 'error' } });
-      return;
-    }
-
-    const nextTeams = structuredClone(state.teams);
-    nextTeams[idx] = structuredClone(res.team);
-    reconcilePacts(nextTeams[idx],state.currentDate);
-    recordBond(nextTeams[idx],coachId(nextTeams[idx]),GM,state.currentDate,res.note,1,3,0);
-    set({
-      teams: nextTeams,
-      frontOffice: res.frontOffice,
-      inbox: res.inboxMessage ? [res.inboxMessage, ...state.inbox].slice(0, 80) : state.inbox,
-      logs: res.log ? [res.log, ...state.logs].slice(0, 200) : state.logs,
-      toast: { message: res.note, tone: 'success' },
-    });
-    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  hireHeadCoach: async candidateId => {
+    const person=get().jobs?.people[candidateId];
+    if(person)await get().careerMove({type:'offerCoach',id:person.id,salary:person.salary,years:person.years});
   },
 
   hireStaffMember: async (candidateId) => {
@@ -2256,6 +2266,10 @@ export const useGameStore = create<GameStore>((commit, get) => {
     const baseFo =
       state.frontOffice ??
       createInitialFrontOfficeState(state.teams[idx], state.teams, state.cba, state.currentDate);
+    if(state.teams[idx].coach.interimUntil&&baseFo.staffMarket.some(v=>v.id===candidateId&&v.role==='offense_coord')){
+      set({toast:{message:'감독 대행 중인 코치는 정식 감독 선임 뒤 교체할 수 있습니다.',tone:'error'}});
+      return;
+    }
     const res = hireAssistantStaffFromMarket({
       frontOffice: baseFo,
       team: state.teams[idx],
@@ -2866,6 +2880,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
       lockerRoom: sim.lockerRoom,
       development: sim.development,
       deadlineMarket: sim.deadlineMarket,
+      jobs:sim.jobs,
       logs: sim.logs,
       activeTab: 'trade',
       toast: {
@@ -2915,6 +2930,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
       lockerRoom: sim.lockerRoom,
       development: sim.development,
       deadlineMarket: sim.deadlineMarket,
+      jobs:sim.jobs,
       logs: sim.logs,
       activeTab: 'allstar',
       toast: {
@@ -3039,7 +3055,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
         ? lastReg.date
         : requestedDate;
     const elapsed = Math.round((Date.parse(targetDate) - Date.parse(state.currentDate)) / 86400000);
-    const sim = runSimulationUntil(state, targetDate);
+    const sim = runSimulationUntil(inactive(state)?{...state,userTeamId:null}:state, targetDate);
 
     set({
       currentDate: targetDate,
@@ -3061,6 +3077,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
       lockerRoom: sim.lockerRoom,
       development: sim.development,
       deadlineMarket: sim.deadlineMarket,
+      jobs:sim.jobs,
       logs: sim.logs,
       toast: {
         message:
@@ -3114,6 +3131,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
       lockerRoom: sim.lockerRoom,
       development: sim.development,
       deadlineMarket: sim.deadlineMarket,
+      jobs:sim.jobs,
       logs: sim.logs,
       activeBoxScore: sim.latestUserGame,
       toast: {
@@ -3162,6 +3180,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
         lockerRoom: preSim.lockerRoom,
         development: preSim.development,
         deadlineMarket: preSim.deadlineMarket,
+        jobs:preSim.jobs,
         logs: preSim.logs,
       });
       workingState = get();
@@ -3363,6 +3382,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
         lockerRoom: sim.lockerRoom,
         development: sim.development,
         deadlineMarket: sim.deadlineMarket,
+      jobs:sim.jobs,
         logs: sim.logs,
         liveMatch: null,
         activeBoxScore: result,
@@ -3460,6 +3480,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
       lockerRoom: sim.lockerRoom,
       development: sim.development,
       deadlineMarket: sim.deadlineMarket,
+      jobs:sim.jobs,
       logs: sim.logs,
       activeTab: 'standings',
       toast: {
@@ -4675,6 +4696,10 @@ export const useGameStore = create<GameStore>((commit, get) => {
         (restoredUserTeam
           ? createInitialFrontOfficeState(restoredUserTeam, staffTeams, draft.cba, snap.state.currentDate)
           : null);
+      const restoredJobs=snap.state.jobs??(restoredFrontOffice
+        ? createEmployment(staffTeams,snap.state.userTeamId,restoredFrontOffice,snap.state.currentDate,draft.upcomingDraftClass[0]?.classSeed??'legacy')
+        : null);
+      const idle=inactive({jobs:restoredJobs});
       const restoredLockerRoom =
         snap.state.lockerRoom ??
         (restoredUserTeam
@@ -4732,8 +4757,8 @@ export const useGameStore = create<GameStore>((commit, get) => {
           : null,
         freeAgency: snap.state.freeAgency ?? null,
         activeEvent: null,
-        inbox: restoredInbox,
-        selectedMessageId: restoredInbox[0]?.id ?? null,
+        inbox: idle?[]:restoredInbox,
+        selectedMessageId: idle?null:restoredInbox[0]?.id ?? null,
         prepReviewed: snap.state.prepReviewed ?? false,
         leagueTrades: snap.state.leagueTrades ?? [],
         wire:snap.state.wire??emptyWire(snap.state.currentDate),selectedNews:null,
@@ -4744,11 +4769,12 @@ export const useGameStore = create<GameStore>((commit, get) => {
         seasonHistory: snap.state.seasonHistory ?? [],
         careerStats: snap.state.careerStats ?? {},
         hallOfFame: snap.state.hallOfFame ?? [],
-        frontOffice: restoredFrontOffice,
-        lockerRoom: restoredLockerRoom,
-        development: restoredDevelopment,
+        jobs:restoredJobs,
+        frontOffice:idle?null:restoredJobs&&restoredUserTeam&&restoredFrontOffice?publicFront(restoredJobs,restoredUserTeam,restoredFrontOffice):restoredFrontOffice,
+        lockerRoom: idle?null:restoredLockerRoom,
+        development: idle?null:restoredDevelopment,
         deadlineMarket: restoredDeadlineMarket,
-        activeTab: snap.state.offseason?.summer&&!snap.state.freeAgency?'draft':'home',
+        activeTab: idle?'office':snap.state.offseason?.summer&&!snap.state.freeAgency?'draft':'home',
         selectedPlayerId: null,
         profilePlayerId: null,
         activeBoxScore: null,
@@ -4788,5 +4814,17 @@ export const useGameStore = create<GameStore>((commit, get) => {
       set({ toast: { message: '유효하지 않은 세이브 JSON 파일입니다.', tone: 'error' } });
     }
   },
- });
+ };
+ // 휴직 중에는 리그 진행과 개인 업무만 허용한다. 구단 조작은 내부 위임에만 사용한다.
+ const personal=new Set(['careerMove','careerNext','refreshSaveMetas','loadFromSlot','saveToSlot','deleteSlot',
+ 'exportCurrentSave','importSaveJson','returnToTeamSelect','selectTeam','clearToast']);
+ const exposed={...commands};
+ for(const [key,fn] of Object.entries(commands)){
+   if(typeof fn!=='function'||personal.has(key))continue;
+   Object.defineProperty(exposed,key,{enumerable:true,configurable:true,writable:true,value:(...args:unknown[])=>{
+     if(inactive(get()))return false;
+     return fn(...args);
+   }});
+ }
+ return exposed;
 });

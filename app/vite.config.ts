@@ -18,6 +18,12 @@ export default defineConfig({
               test: /node_modules[\\/]lucide-react[\\/]/,
             },
             {
+              name: 'careers',
+              priority: 10,
+              includeDependenciesRecursively: false,
+              test: /src[\\/]engine[\\/](personnel|employment)\.ts/,
+            },
+            {
               name: 'simulation',
               includeDependenciesRecursively: false,
               test: /src[\\/](engine|utils)[\\/]/,

@@ -256,7 +256,7 @@ export function computeTeamStaffSynergy(team: Team): TeamStaffSynergy {
     defBonus,
     devBonus,
     medBonus,
-    totalStaffPayroll: hcSalary + assistantPayroll,
+    totalStaffPayroll: hcSalary + assistantPayroll + (team.staffGuarantee??0),
     headCoachSalary: hcSalary,
     assistantPayroll,
   };
@@ -1060,7 +1060,8 @@ export function hireHeadCoachFromMarket(params: {
 
   const ensured = ensureTeamStaff(team);
   const syn = computeTeamStaffSynergy(ensured);
-  const projectedTotal = syn.assistantPayroll + candidate.salary;
+  const annual=ensured.coach.interimUntil?0:Math.round((ensured.coach.salary??6_500_000)*.5);
+  const projectedTotal = syn.assistantPayroll + candidate.salary + annual + (ensured.staffGuarantee??0);
   if (projectedTotal > frontOffice.staffBudget) {
     return {
       ok: false,
@@ -1071,11 +1072,13 @@ export function hireHeadCoachFromMarket(params: {
   }
 
   const prevCoach = ensured.coach;
-  const buyout = Math.round((prevCoach.salary ?? 6_500_000) * Math.max(1, (prevCoach.yearsLeft ?? 2) - 1) * 0.5);
+  const buyout = annual * Math.max(1,prevCoach.yearsLeft??2);
 
   const nextTeam: Team = {
     ...ensured,
+    staffGuarantee:(ensured.staffGuarantee??0)+annual,
     coach: {
+      personId:candidate.id,
       name: candidate.name,
       archetype: candidate.archetype,
       note: candidate.specialty,

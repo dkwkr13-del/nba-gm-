@@ -25,7 +25,10 @@ import { useGameStore } from '../store/gameStore';
 import type { StaffMember, StaffRole } from '../types/game';
 import { formatMillions } from '../utils/format';
 
-type FrontOfficeSubTab = 'owner' | 'market' | 'logs';
+import { CareerDesk, CoachDeal } from './CareerDesk';
+import { coachCost } from '../engine/personnel';
+
+type FrontOfficeSubTab = 'career' | 'owner' | 'market' | 'logs';
 type MarketRoleFilter = 'all' | StaffRole;
 
 function getRatingTierBadge(rating: number): { label: string; cls: string } {
@@ -50,6 +53,7 @@ export function FrontOfficeTab() {
     teams,
     userTeamId,
     frontOffice,
+    jobs,
     logs,
     hireHeadCoach,
     hireStaffMember,
@@ -132,12 +136,13 @@ export function FrontOfficeTab() {
             <span className="kpi-label">구단주 신뢰도 (GM TRUST)</span>
             <span className={`badge ${trustInfo.badgeCls}`}>{trustInfo.label}</span>
           </div>
+          {jobs?.mode==='career'?<div className="kpi-value" style={{fontSize:20,color:trustInfo.color}}>{activeFo.gmTrust>=60?'운영 방향 지지':activeFo.gmTrust>=40?'성과 개선 요청':'거취 재검토 중'}</div>:<>
           <div className="kpi-value font-mono" style={{ color: trustInfo.color }}>
             {activeFo.gmTrust} <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>/ 100</span>
           </div>
           <div className="rating-bar-bg" style={{ marginTop: 6, marginBottom: 6 }}>
             <div className="rating-bar-fill" style={{ width: `${activeFo.gmTrust}%`, background: trustInfo.color }} />
-          </div>
+          </div></>}
           <div className="kpi-sub">
             GM {team.gm.name} · 계약 잔여 {activeFo.gmContractYears}년 (재임 {activeFo.gmCareerSeasons}시즌차)
           </div>
@@ -197,6 +202,9 @@ export function FrontOfficeTab() {
               <Target size={13} />
               구단주 목표 & GM 핫시트
             </button>
+            <button id="tab-fo-career" className={'btn btn-sm'+(subTab==='career'?' btn-primary':'')} onClick={()=>setSubTab('career')}>
+              단장 경력 · 인사{jobs?.offers.length?' ('+jobs.offers.length+')':jobs?.coachOffer?' · 협상 중':''}
+            </button>
             <button
               id="tab-fo-market"
               className={`btn btn-sm ${subTab === 'market' ? 'btn-primary' : ''}`}
@@ -223,6 +231,7 @@ export function FrontOfficeTab() {
         </div>
       </div>
 
+      {subTab==='career'&&<CareerDesk/>}
       {/* ================= SUB-TAB 1: OWNER GOALS & HOT SEAT ================= */}
       {subTab === 'owner' && (
         <div className="fo-two-col">
@@ -415,6 +424,15 @@ export function FrontOfficeTab() {
       {/* ================= SUB-TAB 2: COACH & STAFF HIRING MARKET ================= */}
       {subTab === 'market' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          {jobs&&<div className="cr" style={{display:'grid',gap:10}}>
+            <div className="cr-box cr-line">
+              <div><strong>{team.coach.name} · {team.coach.interimUntil?'감독 대행':'감독'}</strong>
+                <p>{team.coach.interimUntil?'후임 자동 선임 예정일 '+team.coach.interimUntil:'교체 시 잔여 급여의 50% 보장 · 총 '+formatMillions(coachCost(team).total)} · 기존 보장액 연 {formatMillions(team.staffGuarantee??0)}</p>
+              </div>
+              <button onClick={()=>setSubTab('career')}>인사 관리</button>
+            </div>
+            <CoachDeal/>
+          </div>}
           {/* Current 5-Slot Coaching & Medical Staff Board */}
           <div className="panel">
             <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -498,7 +516,7 @@ export function FrontOfficeTab() {
                     cand.role === 'head_coach'
                       ? team.coach.salary ?? 7_000_000
                       : team.staff?.[cand.role]?.salary ?? 0;
-                  const netDelta = cand.salary - currentSalaryOfSlot;
+                  const netDelta = cand.salary - currentSalaryOfSlot+(isHc?coachCost(team).annual:0);
                   const projectedTotal = synergy.totalStaffPayroll + netDelta;
                   const affordable = projectedTotal <= activeFo.staffBudget;
                   const tier = getRatingTierBadge(cand.rating);
@@ -548,9 +566,9 @@ export function FrontOfficeTab() {
                           id={`btn-hire-${cand.id}`}
                           className={`btn btn-sm ${affordable ? (isHc ? 'btn-primary' : 'btn-sky') : ''}`}
                           disabled={!affordable}
-                          onClick={() => (isHc ? hireHeadCoach(cand.id) : hireStaffMember(cand.id))}
+                          onClick={() => (isHc ? hireHeadCoach(cand.id).then(()=>document.getElementById('cr-coach-deal')?.scrollIntoView({block:'center'})) : hireStaffMember(cand.id))}
                         >
-                          {!affordable ? '예산 초과' : isHc ? '감독 선임' : '스태프 고용'}
+                          {!affordable ? '예산 초과' : isHc ? '조건 협상' : '스태프 고용'}
                         </button>
                       </div>
                     </div>

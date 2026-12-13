@@ -19,6 +19,7 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
+import { inactive } from './engine/employment';
 import { TeamSelect } from './components/TeamSelect';
 import { TopBar } from './components/TopBar';
 import { type ActiveTab, useGameStore } from './store/gameStore';
@@ -41,6 +42,7 @@ const OffseasonTab = lazy(() => import('./components/OffseasonTab').then((m) => 
 const FreeAgentsTab = lazy(() => import('./components/FreeAgentsTab').then((m) => ({ default: m.FreeAgentsTab })));
 const LeagueTab = lazy(() => import('./components/LeagueTab').then((m) => ({ default: m.LeagueTab })));
 const ArchiveTab = lazy(() => import('./components/ArchiveTab').then((m) => ({ default: m.ArchiveTab })));
+const CareerWaiting = lazy(() => import('./components/CareerDesk').then(m=>({default:m.CareerWaiting})));
 const FrontOfficeTab = lazy(() => import('./components/FrontOfficeTab').then((m) => ({ default: m.FrontOfficeTab })));
 
 const BoxScoreModal = lazy(() => import('./components/BoxScoreModal').then((m) => ({ default: m.BoxScoreModal })));
@@ -115,6 +117,7 @@ const ALL_TABS = NAV_GROUPS.flatMap((g) => g.items);
 export default function App() {
   const {
     userTeamId,
+    jobs,
     teams,
     activeTab,
     setActiveTab,
@@ -160,6 +163,8 @@ export default function App() {
     <>
       {!userTeamId ? (
         <TeamSelect onOpenLoadModal={() => setShowSaveModal(true)} />
+      ) : inactive({jobs}) ? (
+        <Suspense fallback={<TabLoadingFallback />}><CareerWaiting onSave={()=>setShowSaveModal(true)}/></Suspense>
       ) : (
         <div className="app-shell">
           <TopBar onOpenSaveModal={() => setShowSaveModal(true)} />

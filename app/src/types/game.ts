@@ -177,6 +177,8 @@ export interface FreeAgent {
 }
 
 export interface TeamGM {
+  personId?:string;
+  personalTrust?:Record<string,number>;
   name: string;
   direction: string;
   financeStyle: string;
@@ -184,6 +186,8 @@ export interface TeamGM {
 }
 
 export interface TeamCoach {
+  personId?:string;
+  interimUntil?:string;
   name: string;
   archetype: string;
   note: string;
@@ -256,6 +260,7 @@ export interface TeamTactics {
 }
 
 export interface Team {
+  staffGuarantee?:number;
   minutePlan?:Record<string,number>;
   campBonuses?:{id:string;name:string;bonus:number;year:number}[];
   twoWayUsage?:{year:number;used:number;spent?:number;converted:{id:string;name:string;date:string}[];added:string[]};
@@ -1559,6 +1564,7 @@ export interface PersistedGameSnapshot {
   meta: SaveSlotMeta;
   state: {
     wire?: import('../engine/wireModel').NewsWire;
+    jobs?: import('../engine/personnel').Employment;
     season: string;
     currentDate: string;
     gamePhase: string;

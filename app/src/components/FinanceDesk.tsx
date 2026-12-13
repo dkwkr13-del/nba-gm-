@@ -631,7 +631,7 @@ const costLabels = {
   twoWay: '투웨이',
   tax: '사치세',
   floor: '플로어 미달분',
-  staff: '코치·직원',
+  staff: '코치·직원 및 해임 보장액',
   operations: '운영비',
   development: '육성·스카우팅',
   affiliate:'산하 G리그 합류 장려금',

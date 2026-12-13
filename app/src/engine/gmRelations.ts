@@ -53,5 +53,10 @@ export function valuationFactor(team: Team, peers: Team[], incoming: Player[], p
     : profile === 'win' ? (.09 * incoming.filter(p => p.ovr >= 80).length - .05 * picks) / size
     : Math.max(-.09, Math.min(.09, relief / 125_000_000));
   const trust = peers.reduce((sum,peer) => sum + relation(team,peer).trust, 0) / Math.max(1,peers.length);
-  return 1 + fit + trust * .0025;
+  const personal = peers.reduce((sum,peer)=>{
+    const a=team.gm.personId,b=peer.gm.personId;
+    // 단장 개인의 인연은 당사자와 함께 옮겨간다. 구단의 거래 이력과 냉각 기간은 원소속에 둔다.
+    return sum+(a&&b?(team.gm.personalTrust?.[b]??peer.gm.personalTrust?.[a]??0):0);
+  },0)/Math.max(1,peers.length);
+  return 1 + fit + trust * .0025 + personal * .001;
 }

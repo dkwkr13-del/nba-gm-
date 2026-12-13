@@ -20,12 +20,14 @@ def export_game(page, directory: Path, name: str, team="BOS"):
     return path
 
 
-def import_game(page, path: Path, slot: int):
+def import_game(page, path: Path, slot: int, ready="#tab-home"):
     page.click("#btn-open-load-from-select")
     select = page.get_by_label("가져올 슬롯")
     assert select.locator('option[value="0"]').count() == 0
     select.select_option(str(slot))
     page.locator("input[type=file]").set_input_files(path)
-    expect(page.locator(".toast")).to_contain_text(f"슬롯 {slot}에 가져왔습니다", timeout=90000)
+    expect(page.locator(".toast")).to_contain_text(
+        f"슬롯 {slot}에 가져왔습니다", timeout=90000
+    )
     page.click(f"#btn-load-slot-{slot}")
-    page.wait_for_selector("#tab-home", timeout=90000)
+    page.wait_for_selector(ready, timeout=90000)

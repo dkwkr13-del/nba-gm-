@@ -531,7 +531,7 @@ function coverage(prev: Scene, s: Scene, out: Card[]) {
 }
 export function wireEvents(prev: Scene, s: Scene, registrations: CompletedFaSigning[]) {
   const out: Card[] = [];
-  if (prev.season !== s.season) out.push(...camp(s));
+  if (prev.currentDate !== s.currentDate && s.currentDate.endsWith('-10-01') && !s.offseason) out.push(...camp(s));
   else if (s.deadlineMarket !== prev.deadlineMarket) {
     const known = new Set(prev.deadlineMarket?.rumors.map((r) => r.id));
     for (const r of s.deadlineMarket?.rumors ?? [])
