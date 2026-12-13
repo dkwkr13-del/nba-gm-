@@ -171,11 +171,13 @@ export function retirementRisk(p: Athlete, onRoster: boolean, stats?: PlayerSeas
     age >= 40 ? 0.7 : age === 39 ? 0.55 : age === 38 ? 0.35 : age === 37 ? 0.15 : age === 36 ? 0.05 : 0;
   const reserve = !onRoster || (!!stats?.gp && stats.min / stats.gp < 12) || (!stats?.gp && p.ovr < 74);
   const work = detailFor(p).hidden.work;
-  return clamp(
+  const risk = clamp(
     base + (p.ovr <= 73 ? 0.2 : 0) + (reserve ? 0.15 : 0) + (work >= 0.85 ? -0.1 : work < 0.15 ? 0.2 : 0),
     0,
     0.97
   );
+  // 선수 시스템 §68. 다음 시즌 37세부터 경기력을 유지한 선수에게 적용한다.
+  return age >= 37 && p.ovr >= 76 ? risk / 2 : risk;
 }
 export function retires(p: Athlete, year: number, onRoster: boolean, stats?: PlayerSeasonStats) {
   if (

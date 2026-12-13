@@ -212,6 +212,34 @@ describe('성장과 이탈을 구분하는 시장', () => {
     p.rookieMeta!.trueCeiling = p.ovr + 1;
     expect(seasonGrowth(p, 2028, st, 15, 12).ovr).toBeLessThanOrEqual(p.ovr + 1);
   });
+  it('37세 이후 OVR 76을 유지한 베테랑은 은퇴 확률이 절반이고 벤치와 미계약 부담은 남는다', () => {
+    const p = { ...person(), age: 36, ovr: 76 };
+    detailFor(p).hidden.work = 0.5;
+    const st = stats(p);
+    expect(retirementRisk({ ...p, age: 35 }, true, st)).toBeCloseTo(0.05);
+    expect(retirementRisk({ ...p, ovr: 75 }, true, st)).toBeCloseTo(0.15);
+    expect(retirementRisk(p, true, st)).toBeCloseTo(0.075);
+    expect(retirementRisk(p, false, st)).toBeGreaterThan(retirementRisk(p, true, st));
+    expect(retirementRisk(p, true, { ...st, min: 200 })).toBeGreaterThan(retirementRisk(p, true, st));
+    expect(retirementRisk({ ...p, age: 39 }, true, st)).toBeCloseTo(0.35);
+    expect(retirementRisk({ ...p, age: 42 }, true, st)).toBe(1);
+  });
+  it('주전으로 높은 기여를 유지하면 노쇠가 완만해지지만 표본 부족·중대 파열은 제외한다', () => {
+    const p = { ...person(), age: 36, ovr: 88 };
+    detailFor(p).openingOvr = p.ovr;
+    const full = { ...stats(p), pts: 1900, fga: 1300, fgm: 740, ast: 310, tov: 143 };
+    const at = (s: PlayerSeasonStats) => seasonGrowth(p, 2042, s).ovr;
+    const normal = at(stats(p));
+    expect(at(full)).toBeGreaterThan(normal);
+    expect(at(full)).toBeLessThanOrEqual(normal + 2);
+    expect(at({ ...full, gp: 20 })).toBe(normal);
+    expect(at({ ...full, min: 980 })).toBe(normal);
+    detailFor(p).priorRupture = true;
+    expect(at(full)).toBe(at(stats(p)));
+    p.age = 29;
+    detailFor(p).priorRupture = false;
+    expect(at(full)).toBe(at(stats(p)));
+  });
   it('선수 옵션 행사 직후 강제 은퇴를 방지하고 미계약 시장 이탈은 은퇴와 분리한다', () => {
     const p = person();
     p.age = 42;

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { useGameStore } from '../../store/gameStore';
 import { agentPitch, changeDesk, publishWire, remainingCalls } from '../newsWire';
 import { agencyOf, agentKey, bond } from '../clubRelations';
-import type { FaContractOffer, FreeAgencyState } from '../../types/game';
+import type { FaContractOffer, FreeAgencyState, SeasonHistoryRecord } from '../../types/game';
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 const start = async () => {
   await useGameStore.getState().selectTeam('BOS');
@@ -19,6 +19,30 @@ describe('9단계 보도와 정보 검증', () => {
     const again = publishWire(s, s);
     expect(again).toEqual(s.wire);
     expect(new Set(again.cards.map((c) => c.id)).size).toBe(again.cards.length);
+  });
+  it('은퇴 명단이 확정될 때만 관심 선수의 발표를 한 번 싣고 의무 기록은 공개하지 않는다', async () => {
+    const state = await start();
+    const player = state.teams.find((t) => t.id === 'ATL')!.players[0];
+    const record = { season: state.season } as SeasonHistoryRecord;
+    const s = {
+      ...state,
+      currentDate: '2027-06-29',
+      wire: { ...state.wire, people: [player.id] },
+      seasonHistory: [record],
+    };
+    const retirement = { id: player.id, teamId: 'ATL', name: player.name, ovr: 75, age: 38, medical: true };
+    const next = {
+      ...s,
+      currentDate: '2027-06-30',
+      seasonHistory: [{ ...record, retirements: [retirement] }],
+    };
+    const wire = publishWire(s, next);
+    const articles = wire.cards.filter((c) => c.subject === player.id && c.headline.includes('은퇴'));
+    expect(articles).toHaveLength(1);
+    expect(articles[0]).toMatchObject({ kind: 'official', date: next.currentDate, teams: ['ATL'] });
+    expect(articles[0].body).not.toMatch(/부상|질병|재활|의학|수술|진단/);
+    const reload = { ...next, seasonHistory: copy(next.seasonHistory), wire };
+    expect(publishWire({ ...next, wire }, reload)).toEqual(wire);
   });
   it('교차 취재가 날짜를 건너뛰어도 기한 내 한 번만 도착하며 원문과 읽은 상태가 남는다', async () => {
     const s = await start();

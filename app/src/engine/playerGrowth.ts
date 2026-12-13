@@ -131,6 +131,14 @@ function driftAt(age: number) {
   return age <= 28 ? 0 : age === 29 ? -.5 : age <= 31 ? -1.3 : age === 32 ? -2
     : age === 33 ? -3 : age === 34 ? -3.3 : age === 35 ? -4 : -5.5;
 }
+// 장기 주전이 매 시즌 실제로 남긴 기여도에 따라 기본 하락 폭만 최대 30% 줄인다.
+// 부상 손실·부진·연간 변동성은 그대로 둔다. 예전 저장에서 없는 기본 기록은 보정하지 않는다.
+function veteranRetention(age: number, major: boolean, s?: PlayerSeasonStats) {
+  if (age < 32 || major || !s || s.gp < 40 || s.min < s.gp * 24 ||
+      s.fta === undefined || s.ftm === undefined || s.tov === undefined) return 0;
+  const impact = (s.pts + s.reb + s.ast + s.stl + s.blk - (s.fga - s.fgm) - (s.fta - s.ftm) - s.tov) / s.gp;
+  return Math.max(0, Math.min(.3, (impact - 16) * .04));
+}
 export function seasonGrowth(p: Athlete, year: number, stats?: PlayerSeasonStats, coach = 0, recovery = 0) {
   const d = detailFor(p);
   const { work, patience, seed, peak } = d.hidden;
@@ -168,7 +176,7 @@ export function seasonGrowth(p: Athlete, year: number, stats?: PlayerSeasonStats
   } else {
     const age = a - (work >= .85 && patience >= .6 ? 2 : work < .15 ? -2 : 0);
     const z = noise * .9 * (age <= 29 ? .8 : age <= 32 ? 1.1 : age <= 35 ? 1.5 : 2);
-    step = driftAt(age) * (major ? 1.5 : 1) + z - .4 * d.drift;
+    step = driftAt(age) * (major ? 1.5 : 1 - veteranRetention(a, major, stats)) + z - .4 * d.drift;
     drift = .6 * d.drift + z;
   }
   if (chance('slump') < .07) { step -= 2; if (a > 26) drift -= 2; }

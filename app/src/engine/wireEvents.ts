@@ -514,6 +514,47 @@ function coverage(prev: Scene, s: Scene, out: Card[]) {
         });
       }
   }
+  if (prev.seasonHistory !== s.seasonHistory) {
+    const season = s.seasonHistory.find((v) => v.season === s.season);
+    const prior = prev.seasonHistory.find((v) => v.season === s.season);
+    if (season?.retirements?.length && prior && !prior.retirements?.length) {
+      const featured = new Set([...s.wire.teams, s.userTeamId]);
+      const others = [];
+      for (const p of season.retirements) {
+        if (p.ovr < 80 && !featured.has(p.teamId) && !s.wire.people.includes(p.id)) {
+          others.push(p);
+          continue;
+        }
+        out.push({
+          id: 'retire/' + s.season + '/' + p.id,
+          date: s.currentDate,
+          source: '리그 사무국',
+          kind: 'official',
+          topic: 'league',
+          teams: p.teamId === 'FA' ? [] : [p.teamId],
+          subject: p.id,
+          person: p.name,
+          headline: p.name + ' · 현역 은퇴 발표',
+          body:
+            (p.age ? p.age + '세 · ' : '') +
+            (p.teamId === 'FA' ? '자유계약 신분' : '마지막 소속 ' + p.teamId),
+          basis: s.season + ' 은퇴 공시',
+        });
+      }
+      if (others.length)
+        out.push({
+          id: 'retirees/' + s.season,
+          date: s.currentDate,
+          source: '리그 사무국',
+          kind: 'official',
+          topic: 'league',
+          teams: [...new Set(others.map((p) => p.teamId).filter((id) => id !== 'FA'))],
+          headline: s.season + ' · ' + others.length + '명 은퇴 명단',
+          body: others.map((p) => p.name + (p.teamId !== 'FA' ? ' (' + p.teamId + ')' : '')).join(' · '),
+          basis: '시즌 종료 은퇴 공시',
+        });
+    }
+  }
   const before = new Set(prev.seasonHistory.map((v) => v.season));
   for (const item of s.seasonHistory)
     if (item.championId && !before.has(item.season))
@@ -531,7 +572,8 @@ function coverage(prev: Scene, s: Scene, out: Card[]) {
 }
 export function wireEvents(prev: Scene, s: Scene, registrations: CompletedFaSigning[]) {
   const out: Card[] = [];
-  if (prev.currentDate !== s.currentDate && s.currentDate.endsWith('-10-01') && !s.offseason) out.push(...camp(s));
+  if (prev.currentDate !== s.currentDate && s.currentDate.endsWith('-10-01') && !s.offseason)
+    out.push(...camp(s));
   else if (s.deadlineMarket !== prev.deadlineMarket) {
     const known = new Set(prev.deadlineMarket?.rumors.map((r) => r.id));
     for (const r of s.deadlineMarket?.rumors ?? [])
