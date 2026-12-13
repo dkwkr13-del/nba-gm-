@@ -2,7 +2,7 @@ import { medicalRecord, openingHealth } from '../engine/injurySites';
 import type { StartScene } from '../engine/scenario';
 import {finishAll, liveScores, seasonClock} from './seasonClock';
 import {restoreAssignments} from '../engine/affiliateRecord';
-import {affiliateDay} from '../engine/affiliate';
+import {affiliateDay, setRecallPlan} from '../engine/affiliate';
 import {validInstructions} from '../engine/rotationMinutes';
 import {arrangeOpening} from '../engine/openingRoster';
 import {convertTwoWay,manageTwoWays,trackTwoWays,fillTwoWay} from '../engine/twoWaySeason';
@@ -427,6 +427,7 @@ export interface GameStore {
   promoteTwoWay:(id:string,years:1|2)=>Promise<void>;
   sendPlayerToGLeague: (playerId: string) => Promise<void>;
   recallFromGLeague: (playerId: string) => Promise<void>;
+  planRecall: (club: string, id: string, index: number, seen: number, wait: number) => Promise<void>;
   setTrainingSlot: (slotIndex: 0 | 1 | 2, playerId: string, focus: TrainingFocus) => Promise<void>;
   clearTrainingAssignment: (slotIndex: 0 | 1 | 2) => Promise<void>;
 
@@ -638,6 +639,16 @@ function* calendarSteps(
       const day=addDaysIso(calendarCursor,1);
       affiliateDay(nextTeams,day,state.seasonStartYear,state.userTeamId,regularMarket,nextStats,(p,note)=>{
         const last=p.gLeagueStats?.recent?.[0];
+        if (note === '예약 소집' || note === '예약 전 일정 종료') {
+          const performance = last?.date === day ? ` 마지막 경기에서 ${last.min}분간 ${last.pts}점 ${last.reb}리바운드 ${last.ast}도움을 기록했습니다.` : '';
+          const body = note === '예약 소집'
+            ? `${p.name} 선수가 예약한 경기 수를 채우고 NBA 팀에 복귀했습니다.${performance}`
+            : `${p.name} 선수가 예약한 출전 수를 채우기 전에 산하팀 일정이 끝나 NBA 팀으로 복귀했습니다.`;
+          newInbox.unshift({id: 'planned-return-' + day + '-' + p.id, date:day, category:'coach',
+            senderName:'선수 육성 코치', senderRole:'산하팀', subject:'[G리그 '+note+'] '+p.name,
+            targetPlayerId:p.id,body, quickLinkTab:'dev',quickLinkLabel:'파견 이력',read:false,requiresAction:false});
+          return;
+        }
         const body=note==='복귀전 완료' && last?.date===day
           ? `${p.name} 선수가 산하팀에서 ${last.min}분간 ${last.pts}점 ${last.reb}리바운드 ${last.ast}도움을 기록하고 복귀했습니다. 24분 제한이 ${p.minuteCapGames}경기 남았습니다.`
           : `${p.name} 선수가 복귀전을 치르지 않고 1군으로 돌아왔습니다. 의료 상태와 휴식 계획을 확인하세요.`;
@@ -2677,6 +2688,25 @@ export const useGameStore = create<GameStore>((commit, get) => {
       development: baseDev,
       logs: [{ id: `log-gl-send-${Date.now()}`, date: state.currentDate, type: 'system' as const, message: msg }, ...state.logs].slice(0, 200),
       toast: { message: msg, tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  planRecall: async (club, id, index, seen, wait) => {
+    const state = get();
+    if (!state.userTeamId || club !== state.userTeamId || state.liveMatch || state.offseason || state.playoffs) return;
+    const team = state.teams.find(t=>t.id===club);
+    const next = team && setRecallPlan(team, state.currentDate, id, index, seen, wait);
+    if (!next) {
+      set({toast:{message:'현재 파견과 남은 일정을 다시 확인하세요.',tone:'error'}});
+      return;
+    }
+    const name = next.affiliateLog.entries[index].name;
+    const message = name + (wait ? ' 선수가 산하팀에서 '+wait+'경기 더 출전하면 자동 소집합니다.' : ' 선수의 소집 예약을 취소했습니다.');
+    set({
+      teams:state.teams.map(t=>t===team?next:t),
+      logs:[{ id: 'plan-recall-'+id+'-'+ Date.now(),date:state.currentDate,type:'system' as const,message },...state.logs].slice(0,200),
+      toast:{message,tone:'success'}
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },

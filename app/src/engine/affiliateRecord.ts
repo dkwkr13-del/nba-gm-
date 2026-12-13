@@ -24,6 +24,9 @@ export type Assignment = {
   opened: string;
   closed?: string;
   games: number;
+  /** 이번 파견에서 도달할 누적 출전 수. 취소하거나 새로 파견하면 사라진다. */
+  returnAt?: number;
+  scheduled?: boolean;
   reason?: ExitReason;
   rehab?: RehabConsent;
 };

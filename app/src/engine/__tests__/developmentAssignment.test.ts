@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import data from '../../data/leagueData.json';
 import type { LeagueDataFile, Team } from '../../types/game';
-import { affiliateDay, affiliateIndex } from '../affiliate';
+import { affiliateDay, affiliateIndex, setRecallPlan, gamesLeft } from '../affiliate';
 import { addDaysIso } from '../../utils/format';
 import { getAvailableRotation } from '../rotation';
 import { canAssignToGLeague, assignPlayerToGLeague, recallPlayerFromGLeague } from '../analyticsDevEngine';
@@ -325,6 +325,7 @@ describe('장기 결장 이후의 복귀전', () => {
       rehab: { cleared: dates[10], missed: 35, player: dates[10], association: dates[10] },
     });
     expect(junior(before).recovery?.assignment).toBeUndefined();
+    expect(setRecallPlan(t, dates[10], 'p13', 0, 0, 2)).toBeUndefined();
     day(t, 11, t.id);
     expect(p.gLeagueStats?.gp).toBe(1);
     expect(p.gLeagueStats!.mpg!).toBeLessThanOrEqual(24);
@@ -373,5 +374,88 @@ describe('장기 결장 이후의 복귀전', () => {
     manual.starterIds = ['p13'];
     day(manual, 10);
     expect(junior(manual).gLeagueStats).toBeUndefined();
+  });
+});
+
+describe('실전 경기 수를 기준으로 하는 예약 소집', () => {
+  const begin = (two = false) => {
+    const t = roster();
+    const p = junior(t);
+    p.isTwoWay = two;
+    return assignPlayerToGLeague(t, p.id, dates[5]).team;
+  };
+  it.each([true, false])('지금부터 두 경기, 결장과 중복·복원·다음 파견은 따로 센다 (투웨이 %s)', (two) => {
+    const original = begin(two);
+    day(original, 6, original.id);
+    const planned = setRecallPlan(original, dates[6], 'p13', 0, 1, 2)!;
+    expect(original.affiliateLog!.entries[0].returnAt).toBeUndefined();
+    expect(planned.affiliateLog!.entries[0].returnAt).toBe(3);
+    const t = JSON.parse(JSON.stringify(planned)) as Team;
+    const p = junior(t);
+    const inbox: string[] = [];
+    const advance = (i: number) =>
+      affiliateDay([t], dates[i], 2026, t.id, [], {}, (v, text) => inbox.push(v.id + text));
+    p.lastPlayedDate = dates[7];
+    advance(7);
+    p.injury = { gamesOut: 2 } as NonNullable<typeof p.injury>;
+    advance(8);
+    p.injury = null;
+    advance(9);
+    advance(9);
+    expect(p.gLeagueAssigned).toBe(true);
+    expect(t.affiliateLog!.entries[0].games).toBe(2);
+    advance(10);
+    advance(10);
+    expect(inbox).toEqual(['p13예약 소집']);
+    expect(t.affiliateLog!.entries[0]).toMatchObject({
+      closed: dates[10],
+      games: 3,
+      reason: '소집',
+      scheduled: true,
+    });
+    expect(p.gLeagueAssigned).toBe(false);
+    expect(p.gLeagueAdaptationGames).toBe(3);
+    const again = assignPlayerToGLeague(t, p.id, dates[10]).team;
+    expect(setRecallPlan(again, dates[10], 'p13', 0, 3, 2)).toBeUndefined();
+    const fresh = setRecallPlan(again, dates[10], 'p13', 1, 0, 1)!;
+    day(fresh, 11, fresh.id);
+    expect(fresh.affiliateLog!.entries[1]).toMatchObject({ returnAt: 1, games: 1, closed: dates[11] });
+    expect(junior(fresh).gLeagueStats?.gp).toBe(4);
+  });
+  it('예약 변경과 취소, 다른 파견·잘못된 날짜·남은 경기 초과 거절', () => {
+    const t = begin();
+    for (const [date, i, n] of [
+      [dates[4], 0, 1],
+      [dates[5], 1, 1],
+      [dates[5], 0, -1],
+      [dates[5], 0, 4],
+      [dates[48], 0, 2],
+      [dates[49], 0, 1],
+      ['2027-12-07', 0, 1],
+    ] as const)
+      expect(setRecallPlan(t, date, 'p13', i, 0, n)).toBeUndefined();
+    expect(setRecallPlan(t, dates[5], 'p12', 0, 0, 1)).toBeUndefined();
+    expect(setRecallPlan(t, dates[5], 'p13', 0, 3, 1)).toBeUndefined();
+    expect(gamesLeft('2026-10-01', 2026)).toBe(50);
+    expect(gamesLeft(dates[48], 2026)).toBe(1);
+    const first = setRecallPlan(t, dates[5], 'p13', 0, 0, 5)!;
+    const second = setRecallPlan(first, dates[5], 'p13', 0, 0, 2)!;
+    expect(second.affiliateLog!.entries[0].returnAt).toBe(2);
+    const cancelled = setRecallPlan(second, dates[5], 'p13', 0, 0, 0)!;
+    day(cancelled, 6, cancelled.id);
+    day(cancelled, 7, cancelled.id);
+    expect(junior(cancelled).gLeagueAssigned).toBe(true);
+    const early = recallPlayerFromGLeague(second, 'p13', dates[5]).team;
+    expect(early.affiliateLog!.entries[0].scheduled).toBeUndefined();
+  });
+  it('결장으로 목표를 못 채워도 3월 29일에 소속팀으로 돌아오며 성공으로 보고하지 않는다', () => {
+    const t = setRecallPlan(begin(), dates[48], 'p13', 0, 0, 1)!;
+    const p = junior(t);
+    p.lastPlayedDate = dates[49];
+    const messages: string[] = [];
+    affiliateDay([t], dates[49], 2026, t.id, [], {}, (_v, m) => messages.push(m));
+    expect(messages).toEqual(['예약 전 일정 종료']);
+    expect(p.gLeagueAssigned).toBe(false);
+    expect(t.affiliateLog!.entries[0]).toMatchObject({ reason: '일정 종료', games: 0 });
   });
 });

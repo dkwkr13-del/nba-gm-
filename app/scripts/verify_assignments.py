@@ -48,6 +48,13 @@ def run(page, url, folder, errors, samples):
     click("#tab-schedule")
     click("#btn-sim-30d")
     click("#tab-dev")
+    plan = desk.locator(f'.ad-plan[data-player="{pid}"]')
+    plan.locator('[data-wait="5"]').click()
+    expect(plan).to_contain_text("앞으로 5경기")
+    plan.locator('[data-wait="0"]').click()
+    expect(plan.locator('[data-wait="0"]')).to_have_count(0)
+    plan.locator('[data-wait="2"]').click()
+    expect(plan).to_contain_text("앞으로 2경기")
     with TemporaryDirectory() as scratch:
         path = export_game(page, samples or Path(scratch), "11-affiliate")
         raw = json.loads(path.read_text())["state"]
@@ -60,10 +67,15 @@ def run(page, url, folder, errors, samples):
             == person["gLeagueStats"]["gp"]
             > 0
         )
+        spelling = next(v for v in log if v["playerId"] == pid and not v.get("closed"))
+        assert spelling["returnAt"] == spelling["games"] + 2
         page.reload()
         import_game(page, path, 2)
         click("#tab-dev")
         expect(desk.locator(".ad-visit")).to_have_count(3)
+        expect(plan.locator('[data-wait="2"]')).to_have_attribute(
+            "aria-pressed", "true"
+        )
         desk.locator(".ad-visit details").first.locator("summary").click()
         check_sizes(page, desk, folder, "145-affiliate")
         page.select_option("#ad-club", "all")
@@ -79,6 +91,32 @@ def run(page, url, folder, errors, samples):
         expect(desk.locator(".ad-visit")).to_have_count(0)
         page.select_option("#ad-exit", "active")
         expect(desk.locator(".ad-visit")).to_have_count(1)
+        click("#tab-schedule")
+        click("#btn-sim-7d")
+        click("#tab-dev")
+        expect(loc("#btn-recall-" + pid)).to_have_count(0, timeout=60000)
+        after = json.loads(export_game(page, Path(scratch), "scheduled").read_text())[
+            "state"
+        ]
+        team = next(t for t in after["teams"] if t["id"] == "BOS")
+        entries = [v for v in team["affiliateLog"]["entries"] if v["playerId"] == pid]
+        assert len(entries) == 2
+        assert not entries[0].get("scheduled")
+        assert (
+            entries[1]["scheduled"]
+            and entries[1]["reason"] == "소집"
+            and entries[1]["games"] == spelling["returnAt"]
+        )
+        receipts = [
+            e
+            for e in after["inbox"]
+            if e["id"].startswith("planned-return-") and e.get("targetPlayerId") == pid
+        ]
+        assert len(receipts) == 1 and receipts[0]["date"] == entries[1]["closed"]
+        click("#tab-inbox")
+        click("#inbox-item-" + receipts[0]["id"])
+        expect(loc("body")).to_contain_text(receipts[0]["body"])
+        click("#tab-dev")
     regular_end(page)
     click("#tab-dev")
     expect(desk).to_contain_text("일정 종료")

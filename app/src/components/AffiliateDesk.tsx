@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { ArrowDownUp, ExternalLink } from 'lucide-react';
+import { ArrowDownUp, ExternalLink, CalendarClock } from 'lucide-react';
 import history from '../../audit/assignments.json';
+import { gamesLeft, waitGames, scheduleSize } from '../engine/affiliate';
 import { canAssignToGLeague } from '../engine/analyticsDevEngine';
 import { assignmentYear, rehabDecision, type Assignment, type ExitReason } from '../engine/affiliateRecord';
 import { useGameStore } from '../store/gameStore';
@@ -76,7 +77,12 @@ export function AffiliateDesk({ team, teams, date }: { team: Team; teams: Team[]
   const [player, find] = useState('');
   const [limit, setLimit] = useState(8);
   const open = useGameStore((s) => s.openPlayerProfile);
+  const plan = useGameStore((s) => s.planRecall);
+  const available = useGameStore(
+    (s) => !s.offseason && !s.playoffs && !s.liveMatch && s.userTeamId === team.id
+  );
   const year = assignmentYear(date);
+  const remaining = gamesLeft(date, year);
   const all = teams.flatMap((t) =>
     t.affiliateLog?.year === year
       ? t.affiliateLog.entries.map((v, i) => ({ ...v, club: t.id, index: i }))
@@ -220,6 +226,9 @@ export function AffiliateDesk({ team, teams, date }: { team: Team; teams: Team[]
           const p = roster.get(v.playerId);
           const gs = p?.gLeagueStats;
           const stat = gs?.year === year ? gs : undefined;
+          const cap = Math.min(remaining, scheduleSize - (stat?.gp ?? 0));
+          const planned = v.returnAt ? v.returnAt - v.games : 0;
+          const schedule = (n: number) => void plan(team.id, v.playerId, v.index, v.games, n);
           return (
             <article className="ad-visit" key={v.club + '-' + v.index}>
               <div className="ad-athlete">
@@ -250,7 +259,7 @@ export function AffiliateDesk({ team, teams, date }: { team: Team; teams: Team[]
                 </b>
               </div>
               <div className="ad-status">
-                <span data-live={!v.closed}>{v.reason ?? '파견 중'}</span>
+                <span data-live={!v.closed}>{v.scheduled ? '예약 소집' : (v.reason ?? '파견 중')}</span>
                 <strong>{v.games}경기</strong>
               </div>
               <div className="ad-form">
@@ -273,6 +282,40 @@ export function AffiliateDesk({ team, teams, date }: { team: Team; teams: Team[]
                   <small>{!p ? '현재 NBA 명단 밖' : '시즌 출전 전'}</small>
                 )}
               </div>
+              {available && v.club === team.id && p?.gLeagueAssigned && !v.closed && !v.rehab && (
+                <div className="ad-plan" data-player={v.playerId}>
+                  <div>
+                    <b>
+                      <CalendarClock size={15} aria-hidden />{' '}
+                      {planned ? '앞으로 ' + planned + '경기 출전 후 소집' : '소집 예약'}
+                    </b>
+                    <small>
+                      {planned > cap
+                        ? '남은 일정이 부족하면 마지막 경기일에 복귀합니다.'
+                        : '지금부터 실제 뛴 경기만 셉니다. 남은 일정 ' + cap + '경기'}
+                    </small>
+                  </div>
+                  <div role="group" aria-label={v.name + ' 소집 예약'}>
+                    {waitGames.map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        data-wait={n}
+                        aria-pressed={planned === n}
+                        disabled={n > cap || planned === n}
+                        onClick={() => schedule(n)}
+                      >
+                        {n}경기
+                      </button>
+                    ))}
+                    {planned > 0 && (
+                      <button data-wait={0} type="button" onClick={() => schedule(0)}>
+                        예약 취소
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </article>
           );
         })}
@@ -309,6 +352,10 @@ export function AffiliateDesk({ team, teams, date }: { team: Team; teams: Team[]
               인정 경력 0~2년은 반복 파견이 가능합니다. 3년부터 선수와 선수협회가 서면으로 동의해야 합니다.
               게임에서는 10경기 이상 결장한 선수가 복귀 승인 뒤 양측 동의를 받아 한 경기만 뛰는 경우를
               허용합니다. 투웨이 배정과 산하팀 FA 출전은 정규 파견 통계에서 제외합니다.
+            </p>
+            <p>
+              투웨이 선수가 산하팀에서 12경기 이상 뛰고 평균 15점, 8리바운드, 6도움 중 하나에 도달하면 코치가
+              시험 기회를 늘립니다. 직접 기용과 결원 보충은 별도입니다.
             </p>
             <small>2023 CBA 제41조 1항 · 이전 버전의 시작일 없는 파견은 집계에서 제외</small>
           </div>

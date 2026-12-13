@@ -1,6 +1,7 @@
 import { roll } from './playerGrowth';
 import {
   activeAssignment,
+  assignmentYear,
   assignmentBlock,
   assignmentService,
   earnedLook,
@@ -20,6 +21,49 @@ export function affiliateIndex(date: string, year: number) {
   if (day < start || day > end) return 0;
   const rounds = (d: number) => Math.floor(((d - start) * (scheduleSize - 1)) / (end - start)) + 1;
   return day === start || rounds(day) > rounds(day - 86400000) ? rounds(day) : 0;
+}
+
+export const waitGames = [1, 2, 3, 5];
+
+// 이미 끝난 회차와 개인의 이번 시즌 경기를 모두 제외한다. 리그 마지막 날의 자동 복귀가 우선한다.
+export function gamesLeft(date: string, year: number) {
+  const start = Date.parse(year + '-10-25'),
+    end = Date.parse(year + 1 + '-03-29'),
+    d = Date.parse(date);
+  if (!Number.isFinite(d) || d >= end) return 0;
+  if (d < start) return scheduleSize;
+  return scheduleSize - 1 - Math.floor(((d - start) * (scheduleSize - 1)) / (end - start));
+}
+
+export function setRecallPlan(
+  t: Team,
+  date: string,
+  id: string,
+  index: number,
+  seenGames: number,
+  additional: number
+) {
+  const log = t.affiliateLog;
+  const line = log?.entries[index];
+  const p = t.players.find((v) => v.id === id);
+  if (
+    !log ||
+    !line ||
+    !Number.isInteger(index) ||
+    !p?.gLeagueAssigned ||
+    log.year !== assignmentYear(date) ||
+    line.rehab ||
+    line.closed ||
+    line.opened > date ||
+    line !== activeAssignment(t, p) ||
+    line.games !== seenGames ||
+    (additional !== 0 && !waitGames.includes(additional)) ||
+    additional > gamesLeft(date, log.year) ||
+    additional + (p.gLeagueStats?.gp ?? 0) > scheduleSize
+  )
+    return;
+  const updated = { ...line, returnAt: additional ? line.games + additional : undefined };
+  return { ...t, affiliateLog: { ...log, entries: log.entries.map((v) => (v === line ? updated : v)) } };
 }
 
 type GStats = NonNullable<Player['gLeagueStats']>;
@@ -159,7 +203,7 @@ export function affiliateDay(
   user: string | null,
   market: FreeAgent[] = [],
   games?: Usage,
-  notify?: (player: Player, note: '복귀전 완료' | '치료 복귀') => void
+  notify?: (player: Player, note: '복귀전 완료' | '치료 복귀' | '예약 소집' | '예약 전 일정 종료') => void
 ) {
   const round = affiliateIndex(day, year);
   if (!round) return;
@@ -214,8 +258,17 @@ export function affiliateDay(
           if (t.id === user) notify?.(p, '복귀전 완료');
           continue;
         }
+        if (spell.returnAt === spell.games) {
+          spell.scheduled = true;
+          recall(t, p, day, '소집');
+          if (t.id === user) notify?.(p, '예약 소집');
+          continue;
+        }
       }
-      if (round === scheduleSize) recall(t, p, day, '일정 종료');
+      if (round === scheduleSize) {
+        recall(t, p, day, '일정 종료');
+        if (t.id === user && spell?.returnAt) notify?.(p, '예약 전 일정 종료');
+      }
     }
     if (t.id === user || round === scheduleSize) continue;
     let depth = t.players.filter(
@@ -229,9 +282,7 @@ export function affiliateDay(
       if (p.gLeagueAssigned) {
         const st = p.gLeagueStats;
         const shortage = available < 10 || (!p.isTwoWay && depth < 10);
-        const ready = p.isTwoWay
-          ? earnedLook(st) && round % 4 === 0
-          : !games || stintDone(t, p, games);
+        const ready = p.isTwoWay ? earnedLook(st) && round % 4 === 0 : !games || stintDone(t, p, games);
         if (shortage || ready) {
           recall(t, p, day, shortage ? '결원' : '소집');
           if (!p.isTwoWay) depth++;
