@@ -57,6 +57,8 @@ def check(browser, url, team, previous=None):
         lambda r: errors.append(r.url) if r.status >= 400 and not r.url.endswith("/favicon.ico") else None,
     )
     page.goto(before)
+    if errors:
+        raise AssertionError((team,"첫 화면 로드",errors))
     page.click("#select-team-" + team.lower())
     if previous:
         page.click("#tab-finance")
@@ -142,7 +144,7 @@ def check_samples(browser, base, samples):
         else:
             page.click("#dr-tab-board")
             page.click("#btn-board-results")
-            page.locator(".dr-review select").select_option("2027")
+            page.locator('.dr-review select[aria-label="드래프트 연도"]').select_option("2027")
             expect(page.locator("#cohort-review")).to_contain_text("10년 후 지명 성과")
             page.click("#tab-archive")
             page.click("#subtab-archive-league")
@@ -166,7 +168,7 @@ def check_endurance(browser, base, camp):
         page.click("#tab-draft")
         page.click("#dr-tab-board")
         page.click("#btn-board-results")
-        page.locator(".dr-review select").select_option("2027")
+        page.locator('.dr-review select[aria-label="드래프트 연도"]').select_option("2027")
         expect(page.locator(".dr-log tbody tr")).to_have_count(60)
         expect(page.locator("#cohort-review")).to_contain_text("10년 후 지명 성과")
         record = page.locator("#cohort-review").inner_text()

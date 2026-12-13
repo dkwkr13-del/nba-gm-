@@ -18,10 +18,12 @@ export default defineConfig(({ isSsrBuild }) => ({
               test: /node_modules[\\/]lucide-react[\\/]/,
             },
             {
+              // 에이프런 미리보기가 자료 검증 원장을 읽는다. 둘을 분리하면 시뮬레이션이
+              // 개막 데이터 초기화 전에 역으로 원장을 실행해 첫 화면에서 중단된다.
               name: 'audit-source',
               priority: 12,
               includeDependenciesRecursively: false,
-              test: /(?:audit[\\/](?:observations|allocations)|src[\\/]data[\\/]sourceBook)\.json|src[\\/]engine[\\/](?:sourceAudit|pickNotes|referenceDesk)\.ts/,
+              test: /(?:audit[\\/](?:observations|allocations)|src[\\/]data[\\/]sourceBook)\.json|src[\\/]engine[\\/](?:sourceAudit|pickNotes|referenceDesk|capPreview)\.ts/,
             },
             {
               name: 'careers',
@@ -52,8 +54,10 @@ export default defineConfig(({ isSsrBuild }) => ({
               test: /NBA_GM[\\/]web[\\/]realdata\.js/,
             },
             {
+              // 지명 이력 자료도 화면과 엔진이 함께 쓴다. 데이터를 화면 청크에 넣으면
+              // 시뮬레이션이 오프시즌 화면을 거쳐 초기화 중인 게임 상태를 다시 읽는다.
               name: 'league-data',
-              test: /src[\\/]data[\\/](leagueData|openingContracts|openingReview)\.json/,
+              test: /src[\\/]data[\\/](leagueData|openingContracts|openingReview|historicalDraft)\.json/,
             },
           ],
         },

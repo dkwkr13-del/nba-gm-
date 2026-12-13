@@ -90,9 +90,16 @@ def verify_seasons(
                 import_game(page, path, 3 if offset == 10 else 4)
                 board()
         click("#btn-board-results")
+        year_menu = page.locator('.dr-review select[aria-label="드래프트 연도"]')
         if offset:
-            page.locator(".dr-review select").select_option("2027")
-        review = page.locator(".dr-review").first
+            year_menu.select_option("2027")
+        expect(year_menu).to_have_value("2027")
+        review = page.locator(".dr-review").filter(has=page.locator('[aria-label="드래프트 연도"]'))
+        if offset:
+            # 같은 회고 안에서 비교 순위를 바꿔도 드래프트 기수는 유지되어야 한다.
+            review.locator("#dh-band").select_option("1")
+            expect(year_menu).to_have_value("2027")
+            review.locator("#dh-band").select_option("0")
         expect(page.locator(".dr-log tbody tr")).to_have_count(60)
         for years in (1, 3, 5, 10):
             if offset >= years:
