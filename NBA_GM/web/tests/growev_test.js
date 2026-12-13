@@ -1,4 +1,4 @@
-// 성장 이벤트 테스트 (growev.js: 브레이크아웃·소포모어 슬럼프·3년차 도약·멘토링·30세 전후 반등 + engine.js cbEvt 잠재력 돌파 — 룰_선수시스템 §55)
+// 성장 이벤트 테스트 (growev.js: 브레이크아웃·소포모어 슬럼프·3년차 도약·멘토링·30세 전후 반등·잠재력 이동·31~35세 급락·역할 확대·계약 마지막 해·시즌 중 폼 소식 + engine.js cbEvt 잠재력 돌파 — 룰_선수시스템 §55)
 // 실행: node NBA_GM/web/tests/growev_test.js   (먼저 python3 NBA_GM/web/build.py)
 const { chromium } = require('playwright'); const path = require('path');
 (async () => {
@@ -58,7 +58,7 @@ const { chromium } = require('playwright'); const path = require('path');
     // E10 30세 전후 반등(2026-12-13): 늦게 꽃피기 +3~5(28~33세, 성실성 B+ 이상) · 3점 장착(윙·빅맨, 3점 능력치 +8~12, 3점 시도 비중↑, OVR은 식만큼) · 주 난수 불변
     { const hv = (k, id) => hrand('gev', k, hsalt(), id, G.year);
       const id1 = findId(i => hrand('trait', i, 'work') >= .85 && hv('lb', i) < LB_P_S && hrand('gev', 'bo', i, G.year, 0) >= .7);
-      const p1 = Object.assign(makeFiller(0, 76), { id: id1, age: 31, peak: 76, draftYear: G.year - 9, avail: 1, mpg: 28, flag: [] }); const a1 = gevStep(p1, 0);
+      const p1 = Object.assign(makeFiller(0, 76), { id: id1, age: 30, peak: 76, draftYear: G.year - 9, avail: 1, mpg: 28, flag: [] }); const a1 = gevStep(p1, 0);
       const id2 = findId(i => hrand('trait', i, 'work') >= .5 && hrand('trait', i, 'work') < .6 && hv('r3', i) < R3_P);
       const p2 = Object.assign(makeFiller(0, 74), { id: id2, gpos: 'C', age: 30, peak: 74, draftYear: G.year - 8, avail: 1, mpg: 26, flag: [] }); rtSync(p2);
       p2.at[RT_IX.three] = 50; p2.at[RT_IX.ft] = 75; p2.tn[RT_TX.three] = .08; p2.ovr = rtF(p2.at, rtGrp(p2)) + (p2.ir || 0); const t0 = p2.at[RT_IX.three], s3 = p2.tn[RT_TX.three], r0 = RNG.s, a2 = gevStep(p2, 0), same = RNG.s === r0, dt = p2.at[RT_IX.three] - t0;
@@ -69,6 +69,30 @@ const { chromium } = require('playwright'); const path = require('path');
     { const r0 = RNG.s; let sum = 0, n = 0, tcOk = true; for (let i = 1; i <= 500; i++) { const p = mk(30000 + i, { age: 19 + i % 8, ovr: 68, peak: 80, tc: 79, mpg: i % 37, avail: i % 15 ? 1 : .3 }); const d = gevPot(p); sum += d; n++; if (Math.abs((p.tc - 79) - d) > 1e-9) tcOk = false; }
       const old = mk(39999, { age: 27, peak: 80, tc: 79 }), z = gevPot(old), m = sum / n, same = RNG.s === r0;
       ok('E11', POT_C === -.1 && Math.abs(m - POT_C) < .35 && tcOk && z === 0 && old.peak === 80 && same, `평균 이동 ${m.toFixed(2)} (500명) · tc 같이 움직임 ${tcOk} · 27세 ${z} · 주 난수 그대로 ${same}`); }
+    // E12 31~35세 급락: 확률표 31세 2% → 35세 6% · 급락 −4~−7 · 나머지 보정으로 평균 변화 ≈ 0(2,000명 해시 표본) · 30세는 해당 없음
+    { let sum = 0, cl = 0, bad = 0; const N = 2000; for (let i = 1; i <= N; i++) { const p = mk(40000 + i, { age: 33, ovr: 75, peak: 75, draftYear: G.year - 12, mpg: 26, avail: .3 }); const a = gevStep(p, 0); sum += a; if (gevHas(p, 'cl')) { cl++; if (a > -3.9 || a < -7.1) bad++; } }
+      const p30 = mk(49999, { age: 30, ovr: 75, peak: 75, draftYear: G.year - 9, avail: .3 }), a30 = gevStep(p30, 0);
+      ok('E12', CL_P[0] === .02 && CL_P[4] === .06 && Math.abs(sum / N) < .12 && cl / N > .02 && cl / N < .06 && !bad && !gevHas(p30, 'cl'), `33세 급락 ${cl}/${N} · 평균 변화 ${(sum / N).toFixed(3)} · 크기 벗어남 ${bad} · 30세 ${a30.toFixed(2)}`); }
+    // E13 역할 확대: 지난 시즌 15점+ 떠난 팀에서 후보 1명 공개 사용률 상한 ↑(+1.2~3.5%p, 최대 34%) · 떠난 득점 없으면 그대로 · 기록 남김
+    { const keep = JSON.stringify(G.teams[3].map(p => [p.id, p.usgVis])), T = G.teams[3], gone = { id: 98765 }, y0 = G.year;
+      const top = T.filter(p => p.age <= 33 && p.usgVis < RC_MAXU && p.ovr >= 70 && !(p.draftYear === y0 && p.pick)).sort((a, b) => (b.est + 50 * b.usgVis) - (a.est + 50 * a.usgVis))[0]; let hit = null;
+      for (let y = 1; y < 60 && !hit; y++) { G.year = y0 + y; if (hrand('gev', 'rc', hsalt(), top.id, G.year) < RC_P && !(top.draftYear === G.year - 1 && top.pick)) hit = G.year; }
+      const S = {}; S[3] = { 98765: 24 }; for (const p of T) S[3][p.id] = 10; G.roleSnap = { y: hit - 1, S }; G.year = hit;
+      const u0 = Object.fromEntries(T.map(p => [p.id, p.usgVis])), n = gevRole(), up = T.filter(p => p.usgVis > u0[p.id]);
+      const dU = up.map(p => p.usgVis - u0[p.id]);
+      G.roleSnap = { y: hit - 1, S: { 3: Object.fromEntries(T.map(p => [p.id, 10])) } }; const v1 = Object.fromEntries(T.map(p => [p.id, p.usgVis])); const n2 = gevRole(), same = T.every(p => p.usgVis === v1[p.id]);
+      G.year = y0; for (const [id, u] of JSON.parse(keep)) { const p = T.find(q => q.id === id); if (p) p.usgVis = u; }
+      ok('E13', n >= 1 && up.length === 1 && dU.every(d => d >= .012 - 1e-9 && d <= .055) && up.every(p => p.usgVis <= .34 && gevHas(p, 'rc')) && n2 === 0 && same, `떠난 득점 24점 → ${up.map(p => p.name + ' +' + (dU[0] * 100).toFixed(1) + '%p').join(', ')} · 떠난 득점 없으면 ${n2}명`); }
+    // E14 계약 마지막 해 효과: 남은 계약 1년(또는 다음 해가 선수 옵션) → +1(TS +0.6%p·사용률 ×1.02), 만료/FA 뒤 다년 계약 첫해 → −1(TS −0.4%p), 투웨이·21세 이하·연장 계약 맺은 선수·다음 해 팀 옵션 0
+    { const p = mk(50001, { age: 27, years: 1 }), q = mk(50002, { age: 28, years: 3, yEnd: 1, yEndY: G.year - 1 }), r = mk(50003, { age: 28, years: 3, yEnd: 3, yEndY: G.year - 1 }), w = mk(50004, { age: 27, years: 1, tw: true });
+      G.teams[5].push(q, r); gevRole(); G.teams[5].splice(G.teams[5].indexOf(q), 2);
+      ok('E14', gevCY(p) === 1 && gevCY(q) === -1 && gevCY(r) === 0 && gevCY(w) === 0 && gevCY(mk(50005, { age: 21, years: 1 })) === 0 && gevCY(mk(50006, { age: 27, years: 2, opt: [[G.year + 1, 'PO']] })) === 1 && gevCY(mk(50007, { age: 27, years: 2, opt: [[G.year + 1, 'TO']] })) === 0 && gevCY(mk(50008, { age: 27, years: 1, ext: { sal: 20, years: 3 } })) === 0 && CY_TS === .006 && CY_POST === -.004, `마지막 해 ${gevCY(p)} · 새 계약 첫해 ${gevCY(q)} · 계약 중 ${gevCY(r)} · 투웨이 ${gevCY(w)}`); }
+    // E15 시즌 중 부진·부진 탈출 소식: 7일마다 · 최근 10경기 종합 80% 이하+득점 4점+ 낮으면 부진, 90%+로 돌아오면 탈출 · OVR 그대로
+    { const t = me(), p = G.teams[t].slice().sort((a, b) => b.est - a.est)[0], o0 = p.ovr, n0 = G.news.length, ph = G.phase, S0 = G.S; G.phase = 'reg'; G.S = { day: 14 };
+      p.ss = { g: 30, pts: 20 * 20 + 8 * 10, reb: 30 * 5, ast: 30 * 4, f10: Array.from({ length: 10 }, () => [8, 4, 3]) }; gevForm(G.S); const c1 = !!p.ss.fm;
+      p.ss = Object.assign(p.ss, { f10: Array.from({ length: 10 }, () => [21, 5, 4]) }); p.ss.pts = 20 * 20 + 21 * 10; G.S.day = 35; gevForm(G.S); const c2 = !p.ss.fm;
+      const L = G.news.slice(n0).map(x => x.txt); G.phase = ph; G.S = S0; p.ss = null;
+      ok('E15', c1 && c2 && L.some(x => x.includes('부진 —')) && L.some(x => x.includes('부진 탈출')) && p.ovr === o0, L.join(' / ')); }
     return out;
   });
   let fail = 0; for (const [id, pass, note] of R) { console.log(`${pass ? 'PASS' : 'FAIL'} ${id} — ${note}`); if (!pass) fail++; }

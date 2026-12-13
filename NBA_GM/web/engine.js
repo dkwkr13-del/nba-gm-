@@ -369,7 +369,7 @@ function uvNorm() {
 }
 function beginSeason() {
   normalizeUser(); for (const t in G.teams) for (const p of G.teams[t]) { p.roleBoost = 0; p.ss = null; p.ps = null; } if (typeof twSeasonReset === 'function') twSeasonReset();
-  uvNorm(); for (const t in G.teams) if (+t !== G.user) assignRoles(+t);   /* 시즌 시작 역할 재배정: 오프시즌 배정(offseasonRest)은 G.year 증가 전이라 신인 경력(rkExp)이 한 해 밀려 1년차 배율이 새 신인 대신 2년차에 걸렸다(우리 팀은 normalizeUser에서 배정) */
+  if (typeof gevRole === 'function') gevRole(); uvNorm(); for (const t in G.teams) if (+t !== G.user) assignRoles(+t);   /* 시즌 시작 역할 재배정: 오프시즌 배정(offseasonRest)은 G.year 증가 전이라 신인 경력(rkExp)이 한 해 밀려 1년차 배율이 새 신인 대신 2년차에 걸렸다(우리 팀은 normalizeUser에서 배정) */
   G.mleUsed = false; return judgeRoles();
 }
 function normalizeUser() {
@@ -381,7 +381,7 @@ function normalizeUser() {
   assignRoles(t);
 }
 function labelsAndHist(wins) {
-  const labels = {}; G.wins = Object.assign({}, wins);
+  const labels = {}; G.wins = Object.assign({}, wins); if (typeof gevRoleSnap === 'function') gevRoleSnap();
   for (const t in G.teams) for (const p of G.teams[t]) { const L = label(p, G.year); if (L) labels[L] = (labels[L] || 0) + 1; p.hist.push([G.year, +p.ovr.toFixed(1), +(p.ppg || 0).toFixed(1), +t, L]); }
   return labels;
 }
@@ -665,7 +665,7 @@ function pxDef(p) { rtSync(p); const A = k => p.at ? p.at[RT_IX[k]] : 55; return
 function pxP(S, p) {   /* 경기용 선수 값: 실제 기록 비율(성향)·능력치·숨은 기여 */
   rtSync(p); const t = p.tn, A = k => p.at ? p.at[RT_IX[k]] : 60, b = rtBox(p), pen = typeof stfPen === 'function' ? stfPen(S, p) : 0,
     fp = S.poOn && typeof fatPen === 'function' ? fatPen(S, p) : S._rl && typeof rlPen === 'function' ? rlPen(S, p) : 0;
-  const usg = p.usg || Math.max(.12, (p.usgVis || .2) * .8), ts = clamp(p.ts - rkTs(p) - Math.max(0, usg - pUsgCeil(p)) * .6, .4, .74);
+  const cy = typeof gevCY === 'function' ? gevCY(p) : 0, usg = (p.usg || Math.max(.12, (p.usgVis || .2) * .8)) * (cy > 0 ? 1 + CY_U : 1), ts = clamp(p.ts - rkTs(p) - Math.max(0, usg - pUsgCeil(p)) * .6 + (cy > 0 ? CY_TS : cy < 0 ? CY_POST : 0), .4, .74);   /* 계약 마지막 해 효과(growev.js) */
   const t3 = clamp(b.t3, 0, .95), ftr = clamp(b.ftr, .02, 1.2), p3 = clamp(b.p3, .15, .5), pft = clamp(b.pft, .4, .95);
   const p2 = clamp((2 * ts * (1 + .44 * ftr) - 3 * t3 * p3 - ftr * pft) / (2 * Math.max(.05, 1 - t3)), .34, .75);   /* TS% = 득점 ÷ 2(FGA + 0.44 FTA)를 2P%로 푼 값 */
   let wr = t ? t[1] : .3, ws = t ? t[2] : .25, wm = t ? t[3] : .15; const sw = wr + ws + wm || 1; wr /= sw; ws /= sw; wm /= sw;
@@ -853,7 +853,7 @@ function playDay() {
   if (typeof cupAfterDay === 'function') cupAfterDay(S);   // NBA 컵(cup.js): 컵 경기 기록·다음 라운드 대진
   delete S._rl;
   if (typeof twDay === 'function') twDay(S);
-  S.day++; if (typeof coachDay === 'function') coachDay(S); if (typeof rlAfterDay === 'function') rlAfterDay(S);
+  S.day++; if (typeof gevForm === 'function') gevForm(S); if (typeof coachDay === 'function') coachDay(S); if (typeof rlAfterDay === 'function') rlAfterDay(S);
   if (S.day === 20 && !S.checked20) { S.checked20 = true; let f = 0; for (const t in G.teams) for (const p of G.teams[t]) { const ss = p.ss; if (!ss || ss.g < 12 || p.lastPpg == null) continue; const pp = ss.pts / ss.g; if (pp - p.lastPpg >= 6 && (p.lastMpg || 0) >= 8 && f < 6) { f++; say(`20경기 점검: ${p.name}(${ABBR[t]}) 평득 ${p.lastPpg.toFixed(1)} → ${pp.toFixed(1)} — 역할 확대로 폭발 중`, 'role'); } }
     refineScout(G.scout, .85); }
   if (S.day === DEADLINE_DAY && !S.deadlineDone) doDeadline();

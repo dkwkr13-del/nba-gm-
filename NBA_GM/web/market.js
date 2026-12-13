@@ -168,7 +168,7 @@ function aiMarketTick() {
   if (!G.picks || G.over) return;
   if (G.phase === 'reg' && !G.flags.deadlinePassed && G.S && G.S.day < DEADLINE_DAY && G.S.day > 5) { if (G.S.day >= DEADLINE_DAY - 4) { for (let i = 0; i < DLWK_TRIES; i++) aiTryTrade(false, 'dlwk'); } else if (rnd() < tradeP(G.S.day)) aiTryTrade(false); }   /* 마감 주간은 하루 여러 팀이 시장에 나오고, 협상을 길게 끌지 않고 바로 체결 */
   if (G.phase === 'reg') aiDumpDay();
-  else if (G.phase === 'off') { if (rnd() < .2) aiTryTrade(false); for (let i = 0; i < OFF_TRIES; i++) aiTryTrade(false, 'off'); aiDumpOff(); }   /* 오프시즌: 실제 드래프트 밖 트레이드 2024년 18건·2025년 25건(Hoops Rumors 오프시즌 목록), 대부분 7월 — 종전처럼 가끔은 며칠 걸리는 협상(aineg.js, 소문이 남)으로, 나머지는 바로 체결 */
+  else if (G.phase === 'off') { aiTryTrade(false); for (let i = 1; i < OFF_TRIES; i++) aiTryTrade(false, 'off'); aiDumpOff(); }   /* 오프시즌: 실제 드래프트 밖 트레이드 2024년 18건·2025년 25건(Hoops Rumors 오프시즌 목록), 대부분 7월 — 단계마다 1건은 며칠 걸리는 협상(aineg.js, 소문이 남)으로, 나머지는 바로 체결 */
   else if (G.phase === 'pre') { if (rnd() < PRE_P) aiTryTrade(false, 'off'); }   /* 9~10월 캠프 무렵에도 가끔(2024 KAT 10월 2일·McDaniels 10월 15일, 2025 Bufkin 9월 16일) */
   if (G.phase === 'reg' && G.S && G.S.day >= TRQ_D0 && G.S.day < DEADLINE_DAY - 5 && G.S.trqD !== G.S.day) { G.S.trqD = G.S.day; trqRoll('reg'); }   /* 트레이드 요청(시즌 중) */
   trqTick();
