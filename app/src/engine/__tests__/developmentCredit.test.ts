@@ -52,6 +52,42 @@ describe('성장 결산 시점의 단장', () => {
         after: p.ovr,
       });
   });
+  it('리그 전체가 성장할 때 평균과 같은 구단에 평판을 자동 적립하지 않고 팀별 실적은 그대로 센다', async () => {
+    const s = await boot(),
+      jobs = structuredClone(s.jobs!);
+    const growth = s.teams.flatMap((team) => {
+      const n = ({ BOS: 3, LAL: 4, MIA: 6, DEN: 1, CLE: 1 } as Record<string, number>)[team.id] ?? 3;
+      return Array.from({ length: n }, (_, i) => ({
+        club: team.id,
+        gm: jobs.posts[team.id].gm,
+        id: team.id + i,
+        name: '루키',
+        age: 22,
+        before: 67,
+        after: 69,
+      }));
+    });
+    expect(growth.length).toBe(90);
+    const hist = { season: s.season } as SeasonHistoryRecord;
+    const prev = { ...s, currentDate: '2027-06-25', seasonHistory: [hist] };
+    jobs.through = '2027-06-30';
+    const x = updateEmployment(prev, {
+      ...prev,
+      currentDate: jobs.through,
+      jobs,
+      seasonHistory: [{ ...hist, growth }],
+    }).jobs!;
+    for (const [club, n, bonus] of [
+      ['BOS', 3, 0],
+      ['LAL', 4, 1],
+      ['MIA', 6, 2],
+      ['CLE', 1, 0],
+    ] as const) {
+      const id = x.posts[club].gm!;
+      expect(x.people[id].terms[0].developed).toBe(n);
+      expect(x.people[id].reputation - s.jobs!.people[id].reputation).toBe(bonus);
+    }
+  });
   it('유망주의 시즌 결산을 한 번 반영하고 단장 공석과 직후의 10월 선임에 점수를 넘기지 않는다', async () => {
     const s = await boot();
     const j = s.jobs!,

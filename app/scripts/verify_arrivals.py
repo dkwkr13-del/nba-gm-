@@ -96,6 +96,7 @@ def run(page, url, folder, errors, samples):
         click("#tab-fo-career")
         growth = loc("#cr-youth")
         expect(growth).to_contain_text("선수별 성장 기록")
+        expect(growth).to_contain_text(f"{len(stats)//30 + 1}명부터")
         growth.locator("summary").click()
         expect(loc(".cr-youth-row")).to_have_count(len(approved))
         page.select_option("#cr-youth-who", "league")

@@ -10,7 +10,14 @@ import {
   UserRound,
 } from 'lucide-react';
 import { useGameStore, type GameStore } from '../store/gameStore';
-import { currentEmployer, jobSummary, openings, coachSpend, type CareerMove } from '../engine/employment';
+import {
+  currentEmployer,
+  jobSummary,
+  openings,
+  coachSpend,
+  youthTarget,
+  type CareerMove,
+} from '../engine/employment';
 import {
   activeGM,
   eventName,
@@ -104,6 +111,7 @@ function GrowthLedger({ s, j }: { s: GameStore; j: Employment }) {
   const record = years.find((h) => h.season === selected) ?? years[0];
   if (!record?.growth) return null;
   const me = activeGM(j);
+  const target = youthTarget(record.growth.length, s.teams.length);
   const rows = record.growth
     .filter((p) => who === 'league' || (who === 'club' ? p.club === me.club : p.gm === me.id))
     .sort(
@@ -133,8 +141,8 @@ function GrowthLedger({ s, j }: { s: GameStore; j: Employment }) {
         <b aria-live="polite">{rows.length}명</b>
       </div>
       <p className="cr-muted">
-        6월 말 결산 때 25세 이하로 OVR이 2점 이상 오른 선수입니다. 계약 만료 뒤 이적해도 결산 당시 구단에
-        남습니다. 한 선수가 여러 시즌 성장하면 시즌마다 1건씩 셉니다.
+        6월 말에 25세 이하로 OVR이 2점 이상 오른 선수입니다. 이적 뒤에도 실적은 결산 당시 단장에게 남습니다.
+        같은 선수도 시즌마다 1건씩 셉니다. 이번 시즌은 구단 평균을 넘는 {target}명부터 단장 평판이 오릅니다.
       </p>
       {rows.length ? (
         <ol aria-label="성장한 선수" tabIndex={0}>

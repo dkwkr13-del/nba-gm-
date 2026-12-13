@@ -517,6 +517,11 @@ function switchOffice(prev: GameStore, s: GameStore, j: Employment): Partial<Gam
     prepReviewed: false,
   };
 }
+// 리그 전체가 성장해도 모든 단장이 해마다 같은 평판을 얻지 않도록 시즌별로 비교한다.
+export function youthTarget(total: number, clubs: number) {
+  return Math.floor(total / Math.max(1, clubs)) + 1;
+}
+
 function updateStats(prev: GameStore, s: GameStore, j: Employment) {
   const post = activeGM(j).club;
   const draft = s.offseason;
@@ -566,9 +571,11 @@ function updateStats(prev: GameStore, s: GameStore, j: Employment) {
       term.developed++;
       counts.set(person.id, (counts.get(person.id) ?? 0) + 1);
     }
+    const target = youthTarget(record.growth.length, s.teams.length);
     for (const [id, n] of counts) {
+      if (n < target) continue;
       const gm = j.people[id];
-      gm.reputation = within(gm.reputation + Math.min(2, n));
+      gm.reputation = within(gm.reputation + Math.min(2, 1 + n - target));
     }
   }
 }
