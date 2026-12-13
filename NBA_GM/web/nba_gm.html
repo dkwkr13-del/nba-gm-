@@ -1731,7 +1731,7 @@ function tradeProposal() {
 }
 
 // ── 진행 ──
-function stepOne() { const r = stepCore(); if (r && typeof aiPlanTick === 'function') aiPlanTick(); if (r && typeof finDay === 'function') finDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof wkTick === 'function') wkTick(); if (r && typeof cmbTick === 'function') cmbTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof chemDay === 'function') chemDay(); if (r && typeof rumorTick === 'function') rumorTick(); if (r && typeof waitTick === 'function') waitTick(); if (r && typeof dr2Tick === 'function') dr2Tick(); if (r && typeof wtScan === 'function') wtScan(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); if (r && typeof wvTick === 'function') wvTick(); return r; }
+function stepOne() { const r = stepCore(); if (r && typeof aiPlanTick === 'function') aiPlanTick(); if (r && typeof finDay === 'function') finDay(); if (r && typeof tixDay === 'function') tixDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof wkTick === 'function') wkTick(); if (r && typeof cmbTick === 'function') cmbTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof chemDay === 'function') chemDay(); if (r && typeof rumorTick === 'function') rumorTick(); if (r && typeof waitTick === 'function') waitTick(); if (r && typeof dr2Tick === 'function') dr2Tick(); if (r && typeof wtScan === 'function') wtScan(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); if (r && typeof wvTick === 'function') wvTick(); return r; }
 function stepCore() {
   if (G.over) return false; const ph = G.phase; G.clock = (G.clock || 0) + 1;
   if (ph === 'pre') { G.t++; genEvents(); if (typeof campTick === 'function') campTick(); else if (G.t === 10 && typeof e10Camp === 'function') e10Camp(); if (G.t >= 22) startReg(); return true; }
@@ -5178,8 +5178,9 @@ const finInvMul = () => gradeInvMul(G.fin && G.fin.hist.length ? G.fin.hist[G.fi
 // ── 시즌 원장 ──
 function finStatement(o) {   // 우리(기본) 또는 AI(o.t) 구단의 시즌 원장
   const t = o.t != null ? o.t : me(), user = t === me(), k = price(G.year), m = mktOf(t), M = G.metrics, g = o.W + o.L > 0 ? o.W / (o.W + o.L) : .5, stars = G.teams[t].filter(p => p.est >= 82).length, Ea = facE(t, 'arena'), f = ensureFin(), ob = user ? ensureOwner() : null, fan = user ? M.fan : o.fan;
-  const rev = { gate: GATE0 * k * m * (.65 + .7 * fan / 100) * (.8 + .4 * g) * (1 + .04 * Ea), tv: TV0 * k * (.95 + .1 * g), spon: SPON0 * k * Math.pow(m, 1.2) * (.85 + .3 * g) * (1 + .05 * Math.min(3, stars)) * (1 + .03 * Ea),
-    oth: OTH0 * k * m * (1 + .08 * Math.min(3, stars)) + (user ? (f.cur.cash || 0) : 0), po: o.made ? ((o.champ ? 4 : o.round + 1) * 9 + (o.champ ? 15 : 0)) * k * m : 0, dist: o.dist || 0, trc: user ? (f.cur.trc || 0) : ((f.cur.trcAI || {})[t] || 0) };
+  const tx = user && typeof tixAdj === 'function' ? tixAdj(f, fan, g, Ea) : { gate: 1, oth: 1 };   /* 입장권 가격(tix.js) */
+  const rev = { gate: GATE0 * k * m * (.65 + .7 * fan / 100) * (.8 + .4 * g) * (1 + .04 * Ea) * tx.gate, tv: TV0 * k * (.95 + .1 * g), spon: SPON0 * k * Math.pow(m, 1.2) * (.85 + .3 * g) * (1 + .05 * Math.min(3, stars)) * (1 + .03 * Ea),
+    oth: OTH0 * k * m * (1 + .08 * Math.min(3, stars)) * tx.oth + (user ? (f.cur.cash || 0) : 0), po: o.made ? ((o.champ ? 4 : o.round + 1) * 9 + (o.champ ? 15 : 0)) * k * m : 0, dist: o.dist || 0, trc: user ? (f.cur.trc || 0) : ((f.cur.trcAI || {})[t] || 0) };
   const exp = { pay: o.payAvg - (o.deadAvg || 0), dead: o.deadAvg || 0, tax: taxOf(o.payEnd, user ? finRepeater() : finRepeaterAI(t)), ops: OPS0 * k * (.5 + .5 * m) - (typeof stfPay === 'function' ? STF_BASE * k : 0), staff: typeof stfPay === 'function' ? stfPay(t, user) : 0, fac: FAC_KEYS.reduce((a2, q) => a2 + FAC_OPS[q][facLvl(t, q) - 1] * k, 0),
     scout: user ? scoutCost() + (ob ? ob.tripSp : 0) : OWN_ARCH[ownerArchOf(t)].sc * k, capex: user ? f.cur.capex : (f.cur.capexAI[t] || 0), e10: user ? (f.cur.e10 || 0) : 0, osb: user ? (f.cur.osb || 0) : 0, floor: user ? (f.cur.floor || 0) : ((f.cur.floorAI || {})[t] || 0) };
   const R = Object.values(rev).reduce((a2, b2) => a2 + b2, 0), X = Object.values(exp).reduce((a2, b2) => a2 + b2, 0); return { rev, exp, R, X, net: R - X, m: (R - X) / X };
@@ -5314,6 +5315,42 @@ const cashRoom = (t, k) => Math.max(0, cashLim() - (cashBook()[k][t] || 0));
 function cashMove(from, to, amt) {   // 거래 성사 뒤: 한도 장부 + 구단 원장(받은 쪽 +, 보낸 쪽 −)
   if (!(amt > 0)) return; const B = cashBook(); B.s[from] = (B.s[from] || 0) + amt; B.r[to] = (B.r[to] || 0) + amt; const f = ensureFin(); if (!f) return;
   for (const [t, v] of [[from, -amt], [to, amt]]) { if (G.user != null && t === me()) { f.cur.trc = (f.cur.trc || 0) + v; finLog('trade', `트레이드 현금 ${v > 0 ? '받음' : '보냄'} ${fmtC(amt)} (${ABBR[v > 0 ? from : to]})`, v); } else { const o = f.cur.trcAI || (f.cur.trcAI = {}); o[t] = (o[t] || 0) + v; } }
+}
+
+'use strict';
+/* 입장권 가격(우리 구단). finance.js 다음에 로드. 주 난수 미사용, 경기 결과·능력치 영향 없음.
+   - 가격 수준 6단계(리그 평균 대비 80~135%). 바꾸면 그날부터 반영되고, 시즌 입장권 수입은 날마다의 효과를 평균해 정산한다.
+   - 관중 수요 = finance.js 입장권 식과 같은 요소(팬 여론·승률·경기장 시설). 기본 가격일 때 좌석 점유율 = 0.97 × 수요^0.6 (평균 팀 97%, 실제 NBA 평균 약 96%·하위 팀 80%대).
+     가격을 올리면 잠재 수요가 가격^-1.3로 줄어든다(설계 추정). 매진 팀은 올려도 좌석이 차서 수입이 늘고, 빈자리가 많은 팀은 올리면 관중이 줄어 수입도 준다.
+   - 경기 당일 매점·주차 등은 '굿즈·기타' 수입의 35%로 보고 관중 수에 비례(설계 추정).
+   - 팬 여론: 정규시즌 하루마다 −(가격−1)×0.11 → 20% 올리면 시즌 동안 약 −1.8, 20% 내리면 약 +1.8.
+   - AI 구단은 기본 가격(수요에 맞춘 리그 표준)을 쓴다. */
+const TIX_LV = [.8, .9, 1, 1.1, 1.2, 1.35], TIX_E = 1.3, TIX_OTH = .35, TIX_FAN = .11;
+const tixLv = () => (G.fin && G.fin.tix) || 1;
+function tixDem(fan, g, Ea) { return (.65 + .7 * fan / 100) * (.8 + .4 * g) * (1 + .04 * Ea); }
+function tixMul(x, dem) { const L0 = .97 * Math.pow(Math.max(.2, dem), .6), a0 = Math.min(1, L0), a = Math.min(1, L0 * Math.pow(x, -TIX_E)); return { rev: x * a / a0, att: a, att0: a0 }; }
+function tixNow() { const t = me(), r = G.S && G.S.rec ? G.S.rec[t] : [0, 0], g = r[0] + r[1] ? r[0] / (r[0] + r[1]) : .5; return tixDem(G.metrics.fan, g, typeof facE === 'function' ? facE(t, 'arena') : 0); }
+function tixDay() {   /* finDay 다음: 오늘 가격의 수입·관중 효과를 표본에 더하고 팬 여론 반영 */
+  const f = G.fin; if (!f || G.user == null || G.phase !== 'reg' || !G.S) return; const c = f.cur; if (c.tixD === G.S.day) return; c.tixD = G.S.day;
+  const x = tixLv(), m = tixMul(x, tixNow()); c.tR = (c.tR || 0) + m.rev; c.tA = (c.tA || 0) + m.att / m.att0; c.tAt = (c.tAt || 0) + m.att; c.tN = (c.tN || 0) + 1;
+  if (x !== 1) G.metrics.fan = clamp(G.metrics.fan - (x - 1) * TIX_FAN, 0, 100);
+}
+function tixAdj(f, fan, g, Ea) {   /* finStatement(우리 구단)용 배율: 시즌 표본 평균, 표본이 없으면 지금 가격 기준 추정 */
+  const c = f.cur; if (c.tN) return { gate: c.tR / c.tN, oth: 1 + TIX_OTH * (c.tA / c.tN - 1), att: c.tAt / c.tN };
+  const m = tixMul(tixLv(), tixDem(fan, g, Ea)); return { gate: m.rev, oth: 1 + TIX_OTH * (m.att / m.att0 - 1), att: m.att };
+}
+function tixSet(v) {
+  const x = +v; if (!TIX_LV.includes(x)) return { ok: false, msg: '가격 수준을 고르세요.' }; const f = ensureFin(); if (!f) return { ok: false, msg: '구단이 없습니다.' }; if (G.over) return { ok: false, msg: '더 이상 단장이 아닙니다.' };
+  const old = tixLv(); if (old === x) return { ok: false, msg: '이미 그 가격입니다.' }; f.tix = x; const m = tixMul(x, tixNow());
+  finLog('tix', `입장권 가격 ${Math.round(old * 100)}% → ${Math.round(x * 100)}%`); if (Math.abs(x - old) >= .2) say(`[구단] 입장권 가격을 리그 평균의 ${Math.round(x * 100)}%로 ${x > old ? '올렸습니다' : '내렸습니다'}`, 'news');
+  return { ok: true, msg: `입장권 가격을 리그 평균의 ${Math.round(x * 100)}%로 정했습니다. 지금 수요라면 좌석 점유율 약 ${Math.round(m.att * 100)}%입니다.` };
+}
+function tixHtml() {
+  const f = ensureFin(); if (!f || G.user == null) return ''; const x = tixLv(), d = tixNow(), c = f.cur;
+  const row = v => { const m = tixMul(v, d); return `<tr class="${v === x ? 'me' : ''}"><td>${Math.round(v * 100)}%${v === 1 ? ' (기본)' : ''}</td><td class="r">${Math.round(m.att * 100)}%</td><td class="r ${m.rev > 1.005 ? 'good' : m.rev < .995 ? 'bad' : 'dim'}">${m.rev >= 1 ? '+' : ''}${Math.round((m.rev - 1) * 100)}%</td><td class="r small">${v === 1 ? '–' : (v > 1 ? '−' : '+') + (Math.abs(v - 1) * TIX_FAN * 82).toFixed(1)}</td><td class="r">${v === x ? '<span class="gold">지금</span>' : `<button class="btn s" data-a="tixset" data-v="${v}">정하기</button>`}</td></tr>`; };
+  return `<div class="card mb-12"><h3>입장권 가격 <span class="r small muted">${c.tN ? `이번 시즌 평균 좌석 점유율 ${Math.round(c.tAt / c.tN * 100)}%` : `지금 수요 기준 점유율 ${Math.round(tixMul(x, d).att * 100)}%`}</span></h3>
+  <table><tr><th>가격(리그 평균 대비)</th><th class="r">예상 점유율</th><th class="r">입장권 수입</th><th class="r">시즌 팬 여론</th><th></th></tr>${TIX_LV.map(row).join('')}</table>
+  <div class="small muted mt-6">팬 여론·성적·경기장 시설로 수요가 정해집니다. 매진되는 팀은 올려도 좌석이 차지만, 빈자리가 많은 팀은 올리면 관중과 수입이 함께 줄어듭니다. 매점·주차 수입도 관중 수를 따라갑니다. 수요 반응 크기는 설계 추정입니다.</div></div>`;
 }
 
 'use strict';
@@ -9854,11 +9891,11 @@ function ownerBudgetCard() {
 const sgn = x => (x >= 0 ? '+' : '−') + mon(Math.abs(x));
 function financeBooks() {
   const f = ensureFin(), live = G.phase === 'reg' || G.phase === 'pre' || G.phase === 'off' ? finEstimate() : null, H = f.hist.slice().reverse(), inj = finInjStat();
-  const rows = (st, lab) => `<table><tr><th>${lab}</th><th class="r">금액</th></tr><tr><td colspan="2" class="muted small">수입</td></tr>${[['gate', '입장권'], ['tv', '중계권'], ['spon', '스폰서'], ['oth', '굿즈·기타'], ['po', '플레이오프'], ['dist', '택스 분배금'], ['trc', '트레이드 현금(받은 돈 − 보낸 돈)']].map(([k, n]) => `<tr><td>${n}</td><td class="r">${(st.rev[k] || 0) < 0 ? '−' + mon(-st.rev[k]) : mon(st.rev[k] || 0)}</td></tr>`).join('')}<tr><td><b>수입 합계</b></td><td class="r"><b>${mon(st.R)}</b></td></tr>
+  const rows = (st, lab) => `<table><tr><th>${lab}</th><th class="r">금액</th></tr><tr><td colspan="2" class="muted small">수입</td></tr>${[['gate', '입장권(가격·관중 반영)'], ['tv', '중계권'], ['spon', '스폰서'], ['oth', '굿즈·기타'], ['po', '플레이오프'], ['dist', '택스 분배금'], ['trc', '트레이드 현금(받은 돈 − 보낸 돈)']].map(([k, n]) => `<tr><td>${n}</td><td class="r">${(st.rev[k] || 0) < 0 ? '−' + mon(-st.rev[k]) : mon(st.rev[k] || 0)}</td></tr>`).join('')}<tr><td><b>수입 합계</b></td><td class="r"><b>${mon(st.R)}</b></td></tr>
     <tr><td colspan="2" class="muted small">지출</td></tr>${[['pay', '선수 페이롤(시즌 평균)'], ['dead', '데드캡(방출·바이아웃 잔여)'], ['tax', '럭셔리 택스'], ['ops', '운영비(경기장·이동·일반 직원)'], ['staff', '코칭·의료 스태프(급여·개인 트레이너·해임 잔여)'], ['fac', '시설 유지비'], ['scout', '스카우트(인건비+파견)'], ['capex', '시설 투자(공사비)'], ['e10', 'Exhibit 10 방출 장려금'], ['osb', '해외 바이아웃(EIPPA 한도 구단 부담)'], ['floor', '샐러리 플로어 미달금(리그 납부)']].map(([k, n]) => `<tr><td>${n}</td><td class="r">${mon(st.exp[k] || 0)}</td></tr>`).join('')}<tr><td><b>지출 합계</b></td><td class="r"><b>${mon(st.X)}</b></td></tr>
     <tr><td><b>손익</b></td><td class="r ${st.net >= 0 ? 'good' : 'bad'}"><b>${sgn(st.net)}</b> <span class="small">(${(st.m * 100).toFixed(1)}%)</span></td></tr></table>`;
   const last = H[0];
-  return `<div class="grid g2"><div class="card"><h3>${seasonLabel()} 시즌 예상 <span class="r small muted">현재 성적·페이롤 기준 전체 시즌 추정 · 플레이오프·택스 분배금은 시즌 말 확정</span></h3>${live ? rows(live, '항목') : ''}
+  return `${typeof tixHtml === 'function' ? tixHtml() : ''}<div class="grid g2"><div class="card"><h3>${seasonLabel()} 시즌 예상 <span class="r small muted">현재 성적·페이롤 기준 전체 시즌 추정 · 플레이오프·택스 분배금은 시즌 말 확정</span></h3>${live ? rows(live, '항목') : ''}
   <div class="small muted mt-8">수입 규모·시장 규모 지수는 설계 추정값이며 실측이 아닙니다. 택스 요율·분배는 룰 문서(CBA 요율표) 기준입니다. 투자 공사비는 착공 시즌의 지출로 잡습니다.</div></div>
   <div class="card"><h3>재정 등급 ${last ? `<span class="r"><b class="${['AAA', 'AA'].includes(last.grade) ? 'good' : last.grade === 'A' ? '' : 'bad'}">${last.grade} · ${FIN_GRADE_KO[last.grade]}</b></span>` : ''}</h3>
   ${H.length ? `<table><tr><th>시즌</th><th class="r">수입</th><th class="r">지출</th><th class="r">손익</th><th class="r">등급</th></tr>${H.map(h => `<tr><td>${h.label}</td><td class="r">${mon(h.R)}</td><td class="r">${mon(h.X)}</td><td class="r ${h.net >= 0 ? 'good' : 'bad'}">${sgn(h.net)}</td><td class="r">${h.grade}</td></tr>`).join('')}</table>` : '<div class="muted">아직 정산된 시즌이 없습니다. 시즌이 끝나면 확정 원장과 등급이 기록됩니다.</div>'}
@@ -10402,6 +10439,7 @@ document.addEventListener('click', async e => {
     case 'hcgo': { const r = hcOffer(v, +UI.modal.ext.sal, +UI.modal.ext.yrs, !!UI.modal.ext.auto); if (r.ok) { UI.modal = null; toast(r.msg); } else UI.modal.msg = `<span class="bad">${r.msg}</span>`; autosaveDue = true; render(); break; }
     case 'stfhire': { const r = stfHire(k, v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'stflim': { const r = stfToggleLim(v); toast(r.msg); autosaveDue = true; render(); break; }
+    case 'tixset': { const r = tixSet(v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'facup': { const r = facUpgrade(v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'facdown': { const r = facDowngrade(v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'tview': UI.modal = { t: 'talk', cid: +v, f: {} }; render(); break;

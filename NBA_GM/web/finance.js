@@ -59,8 +59,9 @@ const finInvMul = () => gradeInvMul(G.fin && G.fin.hist.length ? G.fin.hist[G.fi
 // ── 시즌 원장 ──
 function finStatement(o) {   // 우리(기본) 또는 AI(o.t) 구단의 시즌 원장
   const t = o.t != null ? o.t : me(), user = t === me(), k = price(G.year), m = mktOf(t), M = G.metrics, g = o.W + o.L > 0 ? o.W / (o.W + o.L) : .5, stars = G.teams[t].filter(p => p.est >= 82).length, Ea = facE(t, 'arena'), f = ensureFin(), ob = user ? ensureOwner() : null, fan = user ? M.fan : o.fan;
-  const rev = { gate: GATE0 * k * m * (.65 + .7 * fan / 100) * (.8 + .4 * g) * (1 + .04 * Ea), tv: TV0 * k * (.95 + .1 * g), spon: SPON0 * k * Math.pow(m, 1.2) * (.85 + .3 * g) * (1 + .05 * Math.min(3, stars)) * (1 + .03 * Ea),
-    oth: OTH0 * k * m * (1 + .08 * Math.min(3, stars)) + (user ? (f.cur.cash || 0) : 0), po: o.made ? ((o.champ ? 4 : o.round + 1) * 9 + (o.champ ? 15 : 0)) * k * m : 0, dist: o.dist || 0, trc: user ? (f.cur.trc || 0) : ((f.cur.trcAI || {})[t] || 0) };
+  const tx = user && typeof tixAdj === 'function' ? tixAdj(f, fan, g, Ea) : { gate: 1, oth: 1 };   /* 입장권 가격(tix.js) */
+  const rev = { gate: GATE0 * k * m * (.65 + .7 * fan / 100) * (.8 + .4 * g) * (1 + .04 * Ea) * tx.gate, tv: TV0 * k * (.95 + .1 * g), spon: SPON0 * k * Math.pow(m, 1.2) * (.85 + .3 * g) * (1 + .05 * Math.min(3, stars)) * (1 + .03 * Ea),
+    oth: OTH0 * k * m * (1 + .08 * Math.min(3, stars)) * tx.oth + (user ? (f.cur.cash || 0) : 0), po: o.made ? ((o.champ ? 4 : o.round + 1) * 9 + (o.champ ? 15 : 0)) * k * m : 0, dist: o.dist || 0, trc: user ? (f.cur.trc || 0) : ((f.cur.trcAI || {})[t] || 0) };
   const exp = { pay: o.payAvg - (o.deadAvg || 0), dead: o.deadAvg || 0, tax: taxOf(o.payEnd, user ? finRepeater() : finRepeaterAI(t)), ops: OPS0 * k * (.5 + .5 * m) - (typeof stfPay === 'function' ? STF_BASE * k : 0), staff: typeof stfPay === 'function' ? stfPay(t, user) : 0, fac: FAC_KEYS.reduce((a2, q) => a2 + FAC_OPS[q][facLvl(t, q) - 1] * k, 0),
     scout: user ? scoutCost() + (ob ? ob.tripSp : 0) : OWN_ARCH[ownerArchOf(t)].sc * k, capex: user ? f.cur.capex : (f.cur.capexAI[t] || 0), e10: user ? (f.cur.e10 || 0) : 0, osb: user ? (f.cur.osb || 0) : 0, floor: user ? (f.cur.floor || 0) : ((f.cur.floorAI || {})[t] || 0) };
   const R = Object.values(rev).reduce((a2, b2) => a2 + b2, 0), X = Object.values(exp).reduce((a2, b2) => a2 + b2, 0); return { rev, exp, R, X, net: R - X, m: (R - X) / X };

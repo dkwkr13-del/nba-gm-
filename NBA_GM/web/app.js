@@ -436,11 +436,11 @@ function ownerBudgetCard() {
 const sgn = x => (x >= 0 ? '+' : '−') + mon(Math.abs(x));
 function financeBooks() {
   const f = ensureFin(), live = G.phase === 'reg' || G.phase === 'pre' || G.phase === 'off' ? finEstimate() : null, H = f.hist.slice().reverse(), inj = finInjStat();
-  const rows = (st, lab) => `<table><tr><th>${lab}</th><th class="r">금액</th></tr><tr><td colspan="2" class="muted small">수입</td></tr>${[['gate', '입장권'], ['tv', '중계권'], ['spon', '스폰서'], ['oth', '굿즈·기타'], ['po', '플레이오프'], ['dist', '택스 분배금'], ['trc', '트레이드 현금(받은 돈 − 보낸 돈)']].map(([k, n]) => `<tr><td>${n}</td><td class="r">${(st.rev[k] || 0) < 0 ? '−' + mon(-st.rev[k]) : mon(st.rev[k] || 0)}</td></tr>`).join('')}<tr><td><b>수입 합계</b></td><td class="r"><b>${mon(st.R)}</b></td></tr>
+  const rows = (st, lab) => `<table><tr><th>${lab}</th><th class="r">금액</th></tr><tr><td colspan="2" class="muted small">수입</td></tr>${[['gate', '입장권(가격·관중 반영)'], ['tv', '중계권'], ['spon', '스폰서'], ['oth', '굿즈·기타'], ['po', '플레이오프'], ['dist', '택스 분배금'], ['trc', '트레이드 현금(받은 돈 − 보낸 돈)']].map(([k, n]) => `<tr><td>${n}</td><td class="r">${(st.rev[k] || 0) < 0 ? '−' + mon(-st.rev[k]) : mon(st.rev[k] || 0)}</td></tr>`).join('')}<tr><td><b>수입 합계</b></td><td class="r"><b>${mon(st.R)}</b></td></tr>
     <tr><td colspan="2" class="muted small">지출</td></tr>${[['pay', '선수 페이롤(시즌 평균)'], ['dead', '데드캡(방출·바이아웃 잔여)'], ['tax', '럭셔리 택스'], ['ops', '운영비(경기장·이동·일반 직원)'], ['staff', '코칭·의료 스태프(급여·개인 트레이너·해임 잔여)'], ['fac', '시설 유지비'], ['scout', '스카우트(인건비+파견)'], ['capex', '시설 투자(공사비)'], ['e10', 'Exhibit 10 방출 장려금'], ['osb', '해외 바이아웃(EIPPA 한도 구단 부담)'], ['floor', '샐러리 플로어 미달금(리그 납부)']].map(([k, n]) => `<tr><td>${n}</td><td class="r">${mon(st.exp[k] || 0)}</td></tr>`).join('')}<tr><td><b>지출 합계</b></td><td class="r"><b>${mon(st.X)}</b></td></tr>
     <tr><td><b>손익</b></td><td class="r ${st.net >= 0 ? 'good' : 'bad'}"><b>${sgn(st.net)}</b> <span class="small">(${(st.m * 100).toFixed(1)}%)</span></td></tr></table>`;
   const last = H[0];
-  return `<div class="grid g2"><div class="card"><h3>${seasonLabel()} 시즌 예상 <span class="r small muted">현재 성적·페이롤 기준 전체 시즌 추정 · 플레이오프·택스 분배금은 시즌 말 확정</span></h3>${live ? rows(live, '항목') : ''}
+  return `${typeof tixHtml === 'function' ? tixHtml() : ''}<div class="grid g2"><div class="card"><h3>${seasonLabel()} 시즌 예상 <span class="r small muted">현재 성적·페이롤 기준 전체 시즌 추정 · 플레이오프·택스 분배금은 시즌 말 확정</span></h3>${live ? rows(live, '항목') : ''}
   <div class="small muted mt-8">수입 규모·시장 규모 지수는 설계 추정값이며 실측이 아닙니다. 택스 요율·분배는 룰 문서(CBA 요율표) 기준입니다. 투자 공사비는 착공 시즌의 지출로 잡습니다.</div></div>
   <div class="card"><h3>재정 등급 ${last ? `<span class="r"><b class="${['AAA', 'AA'].includes(last.grade) ? 'good' : last.grade === 'A' ? '' : 'bad'}">${last.grade} · ${FIN_GRADE_KO[last.grade]}</b></span>` : ''}</h3>
   ${H.length ? `<table><tr><th>시즌</th><th class="r">수입</th><th class="r">지출</th><th class="r">손익</th><th class="r">등급</th></tr>${H.map(h => `<tr><td>${h.label}</td><td class="r">${mon(h.R)}</td><td class="r">${mon(h.X)}</td><td class="r ${h.net >= 0 ? 'good' : 'bad'}">${sgn(h.net)}</td><td class="r">${h.grade}</td></tr>`).join('')}</table>` : '<div class="muted">아직 정산된 시즌이 없습니다. 시즌이 끝나면 확정 원장과 등급이 기록됩니다.</div>'}
@@ -984,6 +984,7 @@ document.addEventListener('click', async e => {
     case 'hcgo': { const r = hcOffer(v, +UI.modal.ext.sal, +UI.modal.ext.yrs, !!UI.modal.ext.auto); if (r.ok) { UI.modal = null; toast(r.msg); } else UI.modal.msg = `<span class="bad">${r.msg}</span>`; autosaveDue = true; render(); break; }
     case 'stfhire': { const r = stfHire(k, v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'stflim': { const r = stfToggleLim(v); toast(r.msg); autosaveDue = true; render(); break; }
+    case 'tixset': { const r = tixSet(v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'facup': { const r = facUpgrade(v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'facdown': { const r = facDowngrade(v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'tview': UI.modal = { t: 'talk', cid: +v, f: {} }; render(); break;
