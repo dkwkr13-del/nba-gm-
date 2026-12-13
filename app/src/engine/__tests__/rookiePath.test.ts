@@ -88,3 +88,51 @@ describe('천장과 실제 성장 경로의 구분', () => {
     expect(same).toBeGreaterThan(1);
   });
 });
+
+describe('어린 선수의 실전 경험과 성장 시점', () => {
+  const sample = newcomer('same-opportunity');
+  const active = { gp: 60, min: 60 * 20 };
+  const one = (i: number, age = 20) => {
+    const p = structuredClone(sample);
+    p.age = age;
+    p.ovr = 73;
+    p.injury = null;
+    p.rookieMeta!.debut = { age: 20, ovr: 73 };
+    p.rookieMeta!.trueCeiling = 83;
+    const d = p.developmentProfile!;
+    d.openingOvr = 73;
+    d.hidden.peak = 83;
+    d.hidden.work = 0.5;
+    d.hidden.seed = 'transition-' + i;
+    return p;
+  };
+  it('준비도와 잠재력에 10점 차이가 있는 20세 후보의 실전 성장과 휴식·부상 구간을 분리한다', () => {
+    let ready = 0,
+      bench = 0,
+      rest = 0,
+      rehab = 0;
+    for (let i = 0; i < 300; i++) {
+      const p = one(i);
+      const calc = (stats = active) => seasonGrowth(p, 2028, stats).ovr - p.ovr;
+      ready += calc();
+      bench += calc({ gp: 3, min: 9 });
+      const partial = { gp: 36, min: 36 * 20 };
+      rest += calc(partial);
+      p.availability = { year: 2027, missed: 46, incidents: 1, major: 0, recurrence: 0 };
+      rehab += calc(partial);
+    }
+    expect(ready / 300).toBeGreaterThan(2);
+    expect(ready / 300).toBeLessThan(3.5);
+    expect(ready / 300).toBeGreaterThan(bench / 300 + 0.8);
+    expect(ready).toBeGreaterThan(rest);
+    expect(rest / 300).toBeGreaterThan(rehab / 300 + 0.6);
+  });
+  it('결산 직전 훈련으로 이미 8점 오르면 추가 OVR 상승은 없으며 숨은 잠재력도 변하지 않는다', () => {
+    for (let i = 0; i < 50; i++) {
+      const p = one(i);
+      p.ovr = 81;
+      expect(seasonGrowth(p, 2028, active).ovr).toBeLessThanOrEqual(81);
+      expect(p.rookieMeta!.trueCeiling).toBe(83);
+    }
+  });
+});
