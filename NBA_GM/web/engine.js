@@ -897,10 +897,25 @@ function pickAllstar() {
   const nm = id => findPlayer(id).name; say(`올스타 선정: 동부 ${sel.E.slice(0, 3).map(nm).join(', ')} … / 서부 ${sel.W.slice(0, 3).map(nm).join(', ')} …`, 'hot');
   if (sel[conf(G.user)].some(id => findPlayer(id).team === G.user)) { const mine = sel[conf(G.user)].map(findPlayer).filter(p => p.team === G.user); say(`우리 팀 올스타: ${mine.map(p => p.name).join(', ')}`, 'hot'); G.metrics.fan = Math.min(100, G.metrics.fan + 2); }
 }
-function playoffsAll() {   /* 플레이오프 대진만 만든다. 경기는 진행할 때마다 하루(각 시리즈 1경기)씩 치른다(poPlayDay) — 경기마다 게임 플랜 변경 가능 */
-  const S = G.S, seeds = { E: standings('E').slice(0, 8), W: standings('W').slice(0, 8) }; G.poLog = []; S.pgn = 0; if (typeof fatInit === 'function') fatInit(S);
-  return { mode: 'day', series: [], rounds: ['1라운드', '컨퍼런스 세미', '컨퍼런스 파이널', '파이널'], seeds, champ: null, ran: 0, day: 0, br: { E: [0, 1, 2, 3].map(i => [seeds.E[i], seeds.E[7 - i]]), W: [0, 1, 2, 3].map(i => [seeds.W[i], seeds.W[7 - i]]) }, fin: [] };
+function playoffsAll() {   /* 플레이오프 대진만 만든다. 먼저 플레이인 토너먼트(7~10위, 이틀)를 치르고 1라운드 대진을 짠다. 경기는 진행할 때마다 하루(각 시리즈 1경기)씩 치른다(poPlayDay) — 경기마다 게임 플랜 변경 가능 */
+  const S = G.S, st = { E: standings('E'), W: standings('W') }, seeds = { E: st.E.slice(0, 6), W: st.W.slice(0, 6) }; G.poLog = []; S.pgn = 0; if (typeof fatInit === 'function') fatInit(S);
+  const pi = { E: { t: st.E.slice(6, 10), g: [] }, W: { t: st.W.slice(6, 10), g: [] }, day: 0, done: false };
+  return { mode: 'day', series: [], rounds: ['1라운드', '컨퍼런스 세미', '컨퍼런스 파이널', '파이널'], seeds, pi, champ: null, ran: 0, day: 0, br: { E: [], W: [] }, fin: [] };
 }
+/* 플레이인 토너먼트(실제 NBA 2020-21~ 형식, nba.com 규정): 컨퍼런스 7~10위. 첫날 7위-8위(7위 홈, 이긴 팀 7번 시드), 9위-10위(9위 홈, 진 팀 탈락).
+   둘째 날 7-8전 패자(홈)-9-10전 승자, 이긴 팀 8번 시드. 단판, 동점이면 연장. 기록은 정규시즌·플레이오프 어디에도 넣지 않는다(실제와 같음). 경기별 해시 시드 */
+function piGame(c, k, h, a) { const S = G.S, s0 = RNG.s; RNG.s = (hrand(hsalt(), 'playin', G.year, c, k) * 4294967296) | 0;
+  try { const r = playGame(S, h, a, false), x = r.x || {}; return { h, a, ph: r.ph, pa: r.pa, ot: x.ot || 0, w: r.ph > r.pa ? h : a, l: r.ph > r.pa ? a : h, k }; } finally { RNG.s = s0; } }
+function piPlayDay() { const P = G.po, I = P.pi, out = [];
+  for (const c of ['E', 'W']) { const X = I[c], [s7, s8, s9, s10] = X.t;
+    if (I.day === 0) { if (X.t.length < 4) continue; X.g.push(piGame(c, 0, s7, s8), piGame(c, 1, s9, s10)); out.push(...X.g); }
+    else { if (X.t.length < 4) { P.seeds[c] = P.seeds[c].concat(X.t.slice(0, 2)); continue; } const [g1, g2] = X.g, g3 = piGame(c, 2, g1.l, g2.w); X.g.push(g3); out.push(g3); X.s7 = g1.w; X.s8 = g3.w; X.out = [g2.l, g3.l]; P.seeds[c] = P.seeds[c].concat([g1.w, g3.w]); } }
+  I.day++; if (I.day >= 2) { I.done = true; for (const c of ['E', 'W']) { const sd = P.seeds[c]; P.br[c] = [0, 1, 2, 3].map(i => [sd[i], sd[7 - i]]); } }
+  for (const g of out) { const mine = g.w === G.user || g.l === G.user, cn = conf(g.h) === 'E' ? '동부' : '서부', lab = g.k === 0 ? '7-8위전' : g.k === 1 ? '9-10위전' : '8번 시드 결정전';
+    const what = g.k === 0 ? `${ABBR[g.w]} 7번 시드, ${ABBR[g.l]} 8번 시드 결정전으로` : g.k === 1 ? `${ABBR[g.l]} 탈락` : `${ABBR[g.w]} 8번 시드, ${ABBR[g.l]} 탈락`;
+    say(`[플레이인 · ${cn} ${lab}] ${ABBR[g.w]} ${Math.max(g.ph, g.pa)}-${Math.min(g.ph, g.pa)} ${ABBR[g.l]}${g.ot ? ' (연장)' : ''} — ${what}`, mine ? 'hot' : 'news'); }
+  return out; }
+const piStatus = t => { const I = G.po && G.po.pi; if (!I) return null; for (const c of ['E', 'W']) { const X = I[c]; if (!X.t.includes(t)) continue; if (X.out && X.out.includes(t)) return 'out'; if (X.s7 === t || X.s8 === t) return 'in'; if (X.g[1] && X.g[1].l === t) return 'out'; return 'live'; } return null; };
 function poStartRound(r) {   /* 라운드 시작: 시리즈 항목을 만들고 양 팀 게임 플랜(감독 판단·GM 지정)을 정한다 */
   const P = G.po, S = G.S, pairs = r < 3 ? ['E', 'W'].flatMap(c => P.br[c].map(([a, b]) => [a, b, c])) : (() => { const [e, w] = P.fin, hi = S.rec[e][0] >= S.rec[w][0] ? e : w; return [[hi, hi === e ? w : e, '-']]; })();
   for (const [a, b, c] of pairs) { rivPoStart(a, b, r); if (typeof tacSeriesStart === 'function') tacSeriesStart(S, a, b); P.series.push({ round: r, c, a, b, wa: 0, wb: 0, games: [], live: true, agg: {}, st: poStash(S) }); }
@@ -921,7 +936,7 @@ function poPlayGame(s) {   /* 시리즈 한 경기: 경기별 해시 시드로 �
   } finally { S.poOn = false; S.poSid = null; S.poAdj = S.poTac = S.poSw = S.poPlan = S.poLock = S.poElim = S.poHurt = null; RNG.s = s0; }
 }
 function poPlayDay() {   /* 플레이오프 하루: 진행 중인 라운드의 모든 시리즈가 1경기씩. 라운드가 끝나면 다음 대진. 끝난 시리즈 목록을 돌려준다 */
-  const P = G.po; if (!P || P.mode !== 'day' || P.ran >= 4) return []; const r = P.ran; if (!P.series.some(z => z.round === r)) poStartRound(r);
+  const P = G.po; if (!P || P.mode !== 'day' || P.ran >= 4) return []; if (P.pi && !P.pi.done) { piPlayDay(); P.day++; return []; } const r = P.ran; if (!P.series.some(z => z.round === r)) poStartRound(r);
   const live = P.series.filter(z => z.round === r && z.live), done = []; hsTick(G.S, live.flatMap(z => [z.a, z.b])); for (const z of live) { poPlayGame(z); if (!z.live) done.push(z); } P.day++;
   if (typeof fatIdle === 'function') fatIdle(G.S, P.series.filter(z => z.round === r && !z.live && !done.includes(z)).map(z => z.w));   // 먼저 끝낸 팀: 경기 없는 날(휴식)
   if (P.series.every(z => z.round !== r || !z.live)) { const R = P.series.filter(z => z.round === r);

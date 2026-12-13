@@ -136,7 +136,7 @@ function endReg() {
   if (typeof frzSeason === 'function' && G.picks) frzSeason();   // 동결 픽: 정규시즌 종료 시점 2차 에이프런 판정(picks.js)
   G.po = playoffsAll(); G.phase = 'po'; G.t = 0; G.poShown = 0; if (typeof wkAIPlan === 'function') wkAIPlan();   // AI 구단 개인 워크아웃 일정(workout.js)
   if (G.user == null) return;
-  const st = standings(conf(me())), rk = st.indexOf(me()) + 1; say(`정규시즌 종료 — 우리 팀 ${S.rec[me()][0]}승 ${S.rec[me()][1]}패 (컨퍼런스 ${rk}위)`, 'hot');
+  const st = standings(conf(me())), rk = st.indexOf(me()) + 1; say(`정규시즌 종료 — 우리 팀 ${S.rec[me()][0]}승 ${S.rec[me()][1]}패 (컨퍼런스 ${rk}위)`, 'hot'); if (rk >= 7 && rk <= 10) say(rk <= 8 ? `플레이인 토너먼트 ${rk}위 — 7-8위전에서 이기면 7번 시드, 지면 한 번 더 기회` : `플레이인 토너먼트 ${rk}위 — 9-10위전에서 지면 탈락, 이기면 8번 시드 결정전`, 'hot');
 }
 function finishSeasonIdle() {   // 무직(휴식) 시즌 말: 리그 기록·AI 정산·드래프트 준비만(우리 구단 평가 없음)
   const S = G.S, po = G.po, aw = awards(); G.awardsLast = aw; G.awardsLine = awardsLine(aw); if (typeof honorsSeason === 'function') honorsSeason(aw); G.champs.push({ y: seasonLabel(), t: po.champ });

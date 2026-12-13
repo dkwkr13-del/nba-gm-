@@ -6,7 +6,7 @@ const { chromium } = require('playwright'); const path = require('path');
   await pg.goto('file://' + path.resolve(__dirname, '../nba_gm.html'));
   const R = await pg.evaluate(async () => {
     const out = [], ok = (id, c, n) => out.push([id, !!c, n || '']);
-    for (const t0 of [4, 9, 13, 20, 23, 1, 2]) { localStorage.clear(); previewLeague(7, 'real'); startGame(t0, 7); G.easy = true; let n = 0; while (G.phase !== 'po' && n++ < 1400) stepOne(); if (G.po.seeds.E.includes(me()) || G.po.seeds.W.includes(me())) break; }
+    for (const t0 of [4, 9, 13, 20, 23, 1, 2]) { localStorage.clear(); previewLeague(7, 'real'); startGame(t0, 7); G.easy = true; let n = 0; while (G.phase !== 'po' && n++ < 1400) stepOne(); while (G.po.pi && !G.po.pi.done) poPlayDay();   /* 플레이인(7~10위, 이틀)을 마치고 1라운드 대진이 나온 상태에서 시작 */ if (G.po.seeds.E.includes(me()) || G.po.seeds.W.includes(me())) break; }
     const u = me(), snap = JSON.stringify(G), rs = RNG.s; const fresh = () => { G = JSON.parse(snap); RNG.s = rs; G.easy = true; UI.modal = null; };
     const runPO = () => { let k = 0; const hist = []; while (G.phase === 'po' && G.po.ran < 4 && k++ < 40) { const r0 = G.po.ran; poPlayDay(); const h = Object.assign({}, G.S.fat); Object.defineProperty(h, 'r0', { value: r0 }); hist.push(h); } return hist; };
     // F1 피로는 실제 출전 분에서 쌓이고, 짧게 돌리는 감독의 주전일수록 많이 쌓인다. 숫자는 화면에 없다
