@@ -63,3 +63,32 @@ test('경력, 기간, 중복, 경기 수, 종료되지 않은 파견을 검사�
   ])
     ok(checkStints(change).errors.length > 0, change.toString());
 });
+
+test('베테랑의 복귀전은 두 동의가 같은 날 있고 한 경기 이하여야 한다', () => {
+  const approve = ({ a }) =>
+    Object.assign(a, {
+      service: 10,
+      games: 1,
+      reason: '복귀전 완료',
+      rehab: { cleared: '2026-10-30', missed: 10, player: a.opened, association: a.opened },
+    });
+  const valid = checkStints(approve);
+  deepEqual(valid.errors, []);
+  deepEqual(valid.rows[0].at(-1), ['2026-10-30', 10, '2026-11-02', '2026-11-02']);
+  for (const breakIt of [
+    (a) => delete a.rehab.association,
+    (a) => delete a.rehab.player,
+    (a) => (a.rehab.cleared = '2026-11-03'),
+    (a) => (a.rehab.missed = 4),
+    (a) => (a.games = 2),
+    (a) => (a.games = 0),
+    (a) => (a.service = 1),
+  ]) {
+    ok(
+      checkStints((o) => {
+        approve(o);
+        breakIt(o.a);
+      }).errors.length > 0
+    );
+  }
+});

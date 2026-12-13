@@ -1,5 +1,12 @@
 import { roll } from './playerGrowth';
-import { activeAssignment, assignmentBlock, sendDown, recall } from './affiliateRecord';
+import {
+  activeAssignment,
+  assignmentBlock,
+  assignmentService,
+  rehabDecision,
+  sendDown,
+  recall,
+} from './affiliateRecord';
 import type { Team, Player, FreeAgent, PlayerSeasonStats } from '../types/game';
 import { addDaysIso } from '../utils/format';
 
@@ -91,7 +98,8 @@ type Usage = Record<string, Pick<PlayerSeasonStats, 'gp' | 'min' | 'starts'>>;
 // 본팀에서 기회가 적은 어린 정규 계약자에게만 짧은 실전 기회를 준다.
 // 현재 시즌 출장과 연령·경력으로 고르며 원지명 순번이나 숨은 성장 상한은 참조하지 않는다.
 function developmentLoan(t: Team, day: string, round: number, depth: number, games: Usage) {
-  if (round < 4 || round > 46 || t.wins + t.losses < 10 || depth < 11) return;
+  const played = t.wins + t.losses;
+  if (round < 4 || round > 47 || played < 10 || depth < 11) return;
   if (t.players.filter((p) => !p.isTwoWay && p.gLeagueAssigned).length >= 2) return;
   let choice: Player | undefined;
   let least = Infinity;
@@ -99,8 +107,9 @@ function developmentLoan(t: Team, day: string, round: number, depth: number, gam
     if (
       p.gLeagueAssigned ||
       p.isTwoWay ||
-      p.age > 24 ||
-      p.ovr > 77 ||
+      (assignmentService(p) ?? 3) > 2 ||
+      (p.age > 24 && (played < 20 || (assignmentService(p) ?? 3) > 1)) ||
+      p.ovr > 78 ||
       p.injury ||
       p.minuteCapGames ||
       p.lastPlayedDate === day ||
@@ -112,9 +121,16 @@ function developmentLoan(t: Team, day: string, round: number, depth: number, gam
     )
       continue;
     const row = games[p.id];
-    if (row && (row.starts || row.min >= 12 * Math.max(1, row.gp))) continue;
+    // 일시적인 대체 선발과 고정 출전을 구분한다. 경기당 시간과 결장을 포함한 팀 경기당 시간을 함께 본다.
+    if (
+      row &&
+      ((row.starts ?? 0) > Math.floor(played / 10) ||
+        row.min >= 17 * Math.max(1, row.gp) ||
+        (row.min >= 12 * Math.max(1, row.gp) && row.min >= 10 * played))
+    )
+      continue;
     const last = t.affiliateLog?.entries.findLast((v) => v.playerId === p.id)?.closed;
-    if (last && addDaysIso(last, 10) > day) continue;
+    if (last && addDaysIso(last, 6) > day) continue;
     const time = (row?.min ?? 0) + 4 * (p.gLeagueStats?.gp ?? 0);
     if (!choice || time < least || (time === least && p.id < choice.id)) {
       choice = p;
@@ -127,8 +143,8 @@ function developmentLoan(t: Team, day: string, round: number, depth: number, gam
 function stintDone(t: Team, p: Player) {
   const run = activeAssignment(t, p);
   if (!run) return true;
-  // 한 번에 3~6경기를 배정하며 활약이 돋보이면 일찍 1군에 합류한다.
-  const target = 3 + Math.floor(4 * roll(p.id + '/stint/' + run.opened));
+  // 한 번에 2~4경기를 배정하며 활약이 돋보이면 일찍 1군에 합류한다.
+  const target = 2 + Math.floor(3 * roll(p.id + '/stint/' + run.opened));
   return run.games >= target || (run.games >= 2 && (p.gLeagueStats?.ppg ?? 0) >= 19);
 }
 
@@ -138,7 +154,8 @@ export function affiliateDay(
   year: number,
   user: string | null,
   market: FreeAgent[] = [],
-  games?: Usage
+  games?: Usage,
+  notify?: (player: Player, note: '복귀전 완료' | '치료 복귀') => void
 ) {
   const round = affiliateIndex(day, year);
   if (!round) return;
@@ -151,12 +168,49 @@ export function affiliateDay(
   for (const t of teams) {
     if (t.affiliateReviewDate && t.affiliateReviewDate >= day) continue;
     t.affiliateReviewDate = day;
+    // NBA 경기 뒤 출전하지 않은 선수만 한 경기 복귀전을 치른다. 구단이 지정한 선발과 시간 계획을 우선한다.
+    if (t.id !== user && games && round < scheduleSize) {
+      const cleared = t.players.find(
+        (p) =>
+          p.recovery &&
+          !p.gLeagueAssigned &&
+          !t.starterIds?.includes(p.id) &&
+          !t.minutePlan?.[p.id] &&
+          rehabDecision(p, day)?.consent
+      );
+      if (
+        cleared &&
+        t.players.filter(
+          (p) => !p.isTwoWay && !p.gLeagueAssigned && !p.injury && p.loadManagement !== 'rest_next'
+        ).length >= 11
+      )
+        sendDown(t, cleared, day);
+    }
     for (const p of t.players) {
       if (!p.gLeagueAssigned) continue;
+      const spell = activeAssignment(t, p);
+      if (
+        spell?.rehab &&
+        (p.injury ||
+          (p.minuteCapGames ?? 0) <= 0 ||
+          p.loadManagement === 'rest_next' ||
+          p.loadManagement === 'rest_b2b')
+      ) {
+        recall(t, p, day, '치료 복귀');
+        if (t.id === user) notify?.(p, '치료 복귀');
+        continue;
+      }
       const prev = p.gLeagueStats?.gp ?? 0;
       play(p, day, year, round);
-      const spell = activeAssignment(t, p);
-      if (spell && p.gLeagueStats?.last === day && p.gLeagueStats.gp > prev) spell.games++;
+      if (spell && p.gLeagueStats?.last === day && p.gLeagueStats.gp > prev) {
+        spell.games++;
+        if (spell.rehab) {
+          p.minuteCapGames = Math.max(0, (p.minuteCapGames ?? 1) - 1);
+          recall(t, p, day, '복귀전 완료');
+          if (t.id === user) notify?.(p, '복귀전 완료');
+          continue;
+        }
+      }
       if (round === scheduleSize) recall(t, p, day, '일정 종료');
     }
     if (t.id === user || round === scheduleSize) continue;
@@ -184,7 +238,8 @@ export function affiliateDay(
         available >= 13 &&
         round <= 32 &&
         p.age <= 24 &&
-        !p.gLeagueStats?.gp &&
+        (p.gLeagueStats?.gp ?? 0) < 8 &&
+        !t.affiliateLog?.entries.some((v) => v.playerId === p.id && v.kind === 'twoWay') &&
         p.ovr <= 72 &&
         (p.twoWayGames ?? 0) < 6 &&
         roll(t.id + day + p.id) < 0.21

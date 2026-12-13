@@ -4,7 +4,8 @@ export function measureAssignments(teams, year, check) {
   const players = new Map();
   const visits = new Map();
   const dates = [year + '-06-30', year + 1 + '-03-29'];
-  const reasons = ['소집', '결원', '일정 종료', '이적', '방출', '정규 전환'];
+  const reasons = ['소집', '결원', '일정 종료', '이적', '방출', '정규 전환', '복귀전 완료', '치료 복귀'];
+  const cleared = new Set();
   const validDate = (value) =>
     /^\d{4}-\d{2}-\d{2}$/.test(value) &&
     Number.isFinite(Date.parse(value)) &&
@@ -19,9 +20,29 @@ export function measureAssignments(teams, year, check) {
     for (const e of t.affiliateLog.entries) {
       const { playerId: id, kind, service, opened, closed, games, reason } = e;
       const who = t.id + ' ' + id + ' ' + opened;
+      const proof = e.rehab;
+      if (proof) {
+        const key = id + '-' + proof.cleared;
+        check(
+          kind === 'standard' &&
+            service >= 3 &&
+            proof.player === opened &&
+            proof.association === opened &&
+            validDate(proof.cleared) &&
+            proof.cleared <= opened &&
+            Date.parse(opened) - Date.parse(proof.cleared) <= 10 * 86400000 &&
+            Number.isInteger(proof.missed) &&
+            proof.missed >= 10 &&
+            games <= 1 &&
+            (games === 1) === (reason === '복귀전 완료') &&
+            !cleared.has(key),
+          '복귀전 동의 ' + who
+        );
+        cleared.add(key);
+      } else check(reason !== '복귀전 완료' && reason !== '치료 복귀', '복귀전 근거 ' + who);
       check(
         kind === 'twoWay' ||
-          (kind === 'standard' && Number.isInteger(service) && service >= 0 && service < 3),
+          (kind === 'standard' && Number.isInteger(service) && service >= 0 && (service < 3 || !!proof)),
         '파견 자격 ' + who
       );
       check(
@@ -35,7 +56,9 @@ export function measureAssignments(teams, year, check) {
         '파견 기간 ' + who
       );
       check(Number.isInteger(games) && games >= 0 && games <= 50, '파견 출전 ' + who);
-      log.push([t.id, id, kind, service ?? null, opened, closed, games, reason]);
+      const row = [t.id, id, kind, service ?? null, opened, closed, games, reason];
+      if (proof) row.push([proof.cleared, proof.missed, proof.player, proof.association]);
+      log.push(row);
       if (!visits.has(id)) visits.set(id, []);
       visits.get(id).push(e);
     }

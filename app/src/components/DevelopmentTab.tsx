@@ -1,5 +1,5 @@
-import { AffiliateDesk } from './AffiliateDesk';
-import { assignmentService } from '../engine/affiliateRecord';
+import { AffiliateDesk, RehabDesk } from './AffiliateDesk';
+import { assignmentService, rehabDecision } from '../engine/affiliateRecord';
 import { TwoWayDesk } from './TwoWayDesk';
 import { TrainingTargets } from './PlayerDevelopment';
 import { useMemo, useState } from 'react';
@@ -139,6 +139,7 @@ export function DevelopmentTab() {
         </div>
       </div>
 
+      {!paused && <RehabDesk team={team} date={currentDate} />}
       <TwoWayDesk team={team} />
       <AffiliateDesk key={team.id} team={team} teams={teams} date={currentDate} />
       {/* Main 2-Column Workspace: Training Slots (Left) + G-League Center (Right) */}
@@ -423,7 +424,7 @@ export function DevelopmentTab() {
                 1군 로스터 파견 관리 ({eligibleSendDown.length}명)
               </h2>
               <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                투웨이 · 정규 계약은 인정 경력 0~2년
+                투웨이 · 정규 0~2년 · 동의한 복귀전
               </span>
             </div>
 
@@ -432,6 +433,7 @@ export function DevelopmentTab() {
                 const check = canAssignToGLeague(team, p, currentDate);
                 const years=assignmentService(p);
                 const reason=paused ?? check.reason;
+                const rehab=rehabDecision(p,currentDate)?.consent;
                 const adaptLeft = p.gLeagueAdaptationGames ?? 0;
                 const adaptPct = Math.round((1 - getGLeagueAdaptationMultiplier(p)) * 100);
                 return (
@@ -475,7 +477,7 @@ export function DevelopmentTab() {
                       onClick={() => sendPlayerToGLeague(p.id)}
                     >
                       <ArrowDownCircle size={12} />
-                      {check.allowed && !reason ? 'G리그 파견' : '파견 불가'}
+                      {check.allowed && !reason ? (rehab?'복귀전 1경기':'G리그 파견') : '파견 불가'}
                     </button>
                   </div>
                 );

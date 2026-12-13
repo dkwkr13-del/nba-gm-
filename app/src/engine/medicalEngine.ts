@@ -1,3 +1,4 @@
+import { rehabDecision } from './affiliateRecord';
 import {annualHealth,drawInjury} from './wellness';
 import { detailFor } from './playerGrowth';
 import type {
@@ -277,21 +278,25 @@ export function applyPostGameFatigueAndMedical(params: {
             type: 'injury',
             message: `[메디컬 복귀] ${p.name} 부상(${recoveredInjury}) 완치! 향후 ${p.minuteCapGames}경기 출전시간 제한(24분) 권장 적용`,
           });
+          const wantsGame = !params.playoff && !p.gLeagueAssigned && !!rehabDecision(p, gameDate)?.consent;
           newInbox.unshift({
             id: `msg-heal-${p.id}-${gameDate}`,
             date: gameDate,
             category: 'medical',
             senderName: '메디컬 디렉터',
             senderRole: 'Head Athletic Trainer',
+            targetPlayerId: p.id,
             subject: `[복귀 승인] ${p.name} 부상 완치 · ${p.minuteCapGames}경기 출전시간 점진 복귀`,
             body:
               `${p.name} 선수가 ${recoveredInjury} 재활(${getRehabProtocolLabel(protocol)})을 마치고 복귀 승인을 받았습니다.\n\n` +
               `• 재부상 방지를 위해 향후 ${p.minuteCapGames}경기 동안 자동으로 **24분 출전 시간 제한(Ramp-Up)**이 적용됩니다.\n` +
-              `• [로스터] 또는 [전술 & 로테이션] 탭에서 피로도와 로드 매니지먼트 계획을 조정할 수 있습니다.`,
+              (wantsGame
+                ? '• 선수와 선수협회가 G리그 복귀전 한 경기에 동의했습니다. 첫 NBA 출전 전, 복귀 승인일로부터 10일 이내에 배정할 수 있습니다. 실전에 나서면 시간 제한 한 경기를 소화하고 즉시 복귀합니다.'
+                : '• 로스터 또는 전술 탭에서 피로도와 휴식 계획을 조정할 수 있습니다.'),
             read: false,
             requiresAction: false,
-            quickLinkTab: 'roster',
-            quickLinkLabel: '로스터 메디컬 관리',
+            quickLinkTab: wantsGame ? 'dev' : 'roster',
+            quickLinkLabel: wantsGame ? 'G리그 복귀전 검토' : '로스터 메디컬 관리',
           });
         }
       } else {

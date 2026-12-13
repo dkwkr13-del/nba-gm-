@@ -311,3 +311,45 @@
     padding: 4px 6px;
   }
 }
+
+.ad-consent {
+  display: grid;
+  gap: 10px;
+  padding: 18px;
+  background: linear-gradient(110deg, #112635, #111a29);
+  border: 1px solid #3b6a75;
+  border-radius: 12px;
+  color: #e1f5fe;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.ad-consent h3,
+.ad-consent p {
+  margin: 0;
+  line-height: 1.6;
+}
+.ad-consent p,
+.ad-consent span {
+  display: block;
+  color: #c7d9e9;
+  line-height: 1.65;
+  font-size: 13px;
+}
+.ad-consent article {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  border-top: 1px solid #31515e;
+  padding-top: 12px;
+}
+.ad-consent strong {
+  display: block;
+  font-size: 16px;
+  margin-bottom: 6px;
+}
+.ad-consent span:nth-of-type(2),
+.ad-desk small.ad-proof {
+  color: #82e5c4;
+}

@@ -1,12 +1,22 @@
 import { useState } from 'react';
 import { ArrowDownUp, ExternalLink } from 'lucide-react';
 import history from '../../audit/assignments.json';
-import { assignmentYear, type Assignment, type ExitReason } from '../engine/affiliateRecord';
+import { canAssignToGLeague } from '../engine/analyticsDevEngine';
+import { assignmentYear, rehabDecision, type Assignment, type ExitReason } from '../engine/affiliateRecord';
 import { useGameStore } from '../store/gameStore';
 import type { Team } from '../types/game';
 import './affiliateDesk.css';
 
-const exits: ExitReason[] = ['소집', '결원', '일정 종료', '정규 전환', '이적', '방출'];
+const exits: ExitReason[] = [
+  '소집',
+  '결원',
+  '일정 종료',
+  '정규 전환',
+  '이적',
+  '방출',
+  '복귀전 완료',
+  '치료 복귀',
+];
 const lastFour = history.seasons.slice(0, 4);
 const scale = Math.max(...lastFour.map((r) => r.visits));
 function totals(rows: Assignment[]) {
@@ -20,6 +30,43 @@ function totals(rows: Assignment[]) {
 }
 function label(y: number) {
   return y + '–' + String(y + 1).slice(-2);
+}
+
+export function RehabDesk({ team, date }: { team: Team; date: string }) {
+  const send = useGameStore((s) => s.sendPlayerToGLeague);
+  const volunteers = team.players.flatMap((p) => {
+    const consent = !p.gLeagueAssigned && rehabDecision(p, date)?.consent;
+    if (!consent) return [];
+    return [{ p, consent, block: canAssignToGLeague(team, p, date).reason }];
+  });
+  if (!volunteers.length) return null;
+  return (
+    <section className="ad-consent" id="affiliate-consent">
+      <h3>메디컬 · 복귀전 제안</h3>
+      <p>
+        복귀 승인 후 10일 안에 배정하세요. NBA 경기에 먼저 출전하면 제안이 만료됩니다. 산하팀에서 한 경기만
+        최대 24분까지 뛰고 1군으로 자동 복귀합니다. 소속과 급여는 유지됩니다.
+      </p>
+      {volunteers.map(({ p, consent, block }) => (
+        <article key={p.id} data-player={p.id}>
+          <div>
+            <strong>{p.name}</strong>
+            <span>
+              {consent.missed}경기 결장 · 복귀 승인 {consent.cleared}
+            </span>
+            <span>선수 · 선수협회 서면 동의　{consent.player}</span>
+            <span>
+              출전 시간 제한 {p.minuteCapGames}경기 → 복귀전 후 {(p.minuteCapGames ?? 1) - 1}경기
+            </span>
+            {block && <span>{block}</span>}
+          </div>
+          <button type="button" className="btn btn-primary" disabled={!!block} onClick={() => send(p.id)}>
+            복귀전 1경기 배정
+          </button>
+        </article>
+      ))}
+    </section>
+  );
 }
 
 export function AffiliateDesk({ team, teams, date }: { team: Team; teams: Team[]; date: string }) {
@@ -189,6 +236,11 @@ export function AffiliateDesk({ team, teams, date }: { team: Team; teams: Team[]
                     {v.kind === 'standard' ? '정규 계약' : '투웨이'}
                     {v.service != null ? ' · 인정 경력 ' + v.service + '년' : ''}
                   </small>
+                  {v.rehab && (
+                    <small className="ad-proof">
+                      {v.rehab.missed}경기 결장 · 선수 및 선수협회 서면 동의 {v.rehab.player.slice(5)}
+                    </small>
+                  )}
                 </div>
               </div>
               <div className="ad-span">
@@ -255,7 +307,8 @@ export function AffiliateDesk({ team, teams, date }: { team: Team; teams: Team[]
             </p>
             <p>
               인정 경력 0~2년은 반복 파견이 가능합니다. 3년부터 선수와 선수협회가 서면으로 동의해야 합니다.
-              투웨이 배정과 산하팀 FA 출전은 정규 파견 통계에서 제외합니다.
+              게임에서는 10경기 이상 결장한 선수가 복귀 승인 뒤 양측 동의를 받아 한 경기만 뛰는 경우를
+              허용합니다. 투웨이 배정과 산하팀 FA 출전은 정규 파견 통계에서 제외합니다.
             </p>
             <small>2023 CBA 제41조 1항 · 이전 버전의 시작일 없는 파견은 집계에서 제외</small>
           </div>

@@ -5,6 +5,8 @@ import { affiliateDay, affiliateIndex } from '../affiliate';
 import { addDaysIso } from '../../utils/format';
 import { getAvailableRotation } from '../rotation';
 import { canAssignToGLeague, assignPlayerToGLeague, recallPlayerFromGLeague } from '../analyticsDevEngine';
+import { applyPostGameFatigueAndMedical } from '../medicalEngine';
+import type { InboxMessage } from '../../types/game';
 import { restoreAssignments } from '../affiliateRecord';
 import { bookRelease } from '../financeBook';
 
@@ -71,6 +73,27 @@ describe('출전이 적은 정규 계약 선수의 AI 산하팀 파견', () => {
     expect(junior(t).gLeagueAssigned).toBe(false);
     expect(junior(t).gLeagueAdaptationGames).toBe(3);
   });
+  it('이전 구단의 짧은 정규 파견을 이유로 새 구단의 투웨이 실전 배정을 차단하지 않는다', () => {
+    const t = roster(),
+      p = junior(t);
+    p.isTwoWay = true;
+    p.gLeagueStats = {
+      year: 2026,
+      gp: 3,
+      mpg: 21,
+      ppg: 11,
+      rpg: 7,
+      apg: 3,
+      fgPct: 53,
+      nbaAdjPpg: 6.6,
+      last: '2026-10-22',
+    };
+    for (let i = 0; i < 50; i++) day(t, i);
+    expect(p.gLeagueStats!.gp).toBeGreaterThan(3);
+    const spells = t.affiliateLog?.entries.filter((e) => e.playerId === p.id) ?? [];
+    expect(spells).toHaveLength(1);
+    expect(spells[0].games + 3).toBe(p.gLeagueStats!.gp);
+  });
   it('사용자 명단, 확정 선발, 의료진 제한, 단기 결원, 경험 많은 선수에게는 자동 파견을 적용하지 않는다', () => {
     const owner = roster();
     day(owner, 7, owner.id);
@@ -89,6 +112,37 @@ describe('출전이 적은 정규 계약 선수의 AI 산하팀 파견', () => {
       day(t, 7);
       expect(t.players.some((p) => p.gLeagueAssigned)).toBe(false);
     }
+  });
+  it('결원 대체 선발 1회와 해외 리그에서 늦게 온 신인도 실제 기용이 적으면 단기 실전을 갖는다', () => {
+    for (const late of [true, false]) {
+      const t = roster();
+      t.wins = 12;
+      t.losses = 10;
+      const p = junior(t);
+      if (late) {
+        p.age = 25;
+        p.serviceRecord!.total = 0;
+      }
+      const box = {
+        p12: { gp: 20, min: 300, starts: 0 },
+        p13: { gp: 5, min: 65, starts: late ? 0 : 1 },
+      };
+      for (let i = 13; i < 50; i++) affiliateDay([t], dates[i], 2026, null, [], box);
+      const list = t.affiliateLog!.entries;
+      expect(list.length).toBeGreaterThan(1);
+      expect(list.every((e) => e.playerId === 'p13' && e.games <= 4)).toBe(true);
+      for (let i = 1; i < list.length; i++)
+        expect(list[i].opened >= addDaysIso(list[i - 1].closed!, 6)).toBe(true);
+    }
+  });
+  it('주전과 1군에 지속적으로 출전하는 후보 선수에게는 짧은 파견도 제안하지 않는다', () => {
+    const t = roster();
+    for (let i = 8; i < 50; i++)
+      affiliateDay([t], dates[i], 2026, null, [], {
+        p12: { gp: 12, min: 180, starts: 0 },
+        p13: { gp: 6, min: 40, starts: 4 },
+      });
+    expect(t.affiliateLog?.entries ?? []).toEqual([]);
   });
   it('시즌 마지막 날 부상 치료 중인 AI 배정자도 소속만 복귀시키며 치료 기간은 유지한다', () => {
     const t = roster(),
@@ -192,5 +246,114 @@ describe('CBA 제41조의 G리그 파견과 기록', () => {
       entries: [expect.objectContaining({ opened: '2027-06-30', games: 0 })],
     });
     expect(junior(t).gLeagueStats?.gp).toBe(0);
+  });
+});
+
+describe('장기 결장 이후의 복귀전', () => {
+  const returnee = () => {
+    const t = roster(),
+      p = junior(t);
+    p.age = 32;
+    p.serviceRecord!.total = 11;
+    p.minuteCapGames = 3;
+    p.recovery = { remaining: 20, risk: 0 };
+    p.injuryHistory = [{ injury: '발목', date: dates[10], gamesMissed: 35, rehabProtocol: 'standard' }];
+    p.morale = 95;
+    p.roleSatisfaction = 'happy';
+    return t;
+  };
+  it('복귀 승인 연락에서 육성 화면으로 이동하고 소집 통지는 한 번만 보낸다', () => {
+    const t = returnee(),
+      p = junior(t);
+    p.injury = {
+      gamesOut: 1,
+      missed: 34,
+      injury: '발목',
+      status: '회복',
+      severity: 'managed',
+      team: t.id,
+      rehabProtocol: 'standard',
+    };
+    const inbox: InboxMessage[] = [];
+    applyPostGameFatigueAndMedical({
+      team: t,
+      boxScore: [],
+      gameDate: dates[10],
+      isUserTeam: true,
+      newLogs: [],
+      newInbox: inbox,
+      rng: () => 0.999,
+    });
+    expect(inbox.find((row) => row.id.includes('msg-heal-' + p.id))).toMatchObject({
+      quickLinkTab: 'dev',
+      targetPlayerId: p.id,
+      body: expect.stringContaining('복귀전'),
+    });
+    const sent = assignPlayerToGLeague(t, p.id, dates[10]).team;
+    const completed: string[] = [];
+    for (let j = 0; j < 2; j++)
+      affiliateDay([sent], dates[11], 2026, sent.id, [], {}, (p, note) => completed.push(p.id + note));
+    expect(completed).toEqual(['p13복귀전 완료']);
+  });
+  it('파견 시 두 서면 동의를 기록하며 24분 이내 한 경기 후 수동 구단도 즉시 복귀시킨다', () => {
+    const before = returnee();
+    const sent = assignPlayerToGLeague(before, 'p13', dates[10]);
+    expect(sent.error).toBeUndefined();
+    const t = JSON.parse(JSON.stringify(sent.team)) as Team;
+    const p = junior(t);
+    expect(t.affiliateLog!.entries[0]).toMatchObject({
+      service: 11,
+      kind: 'standard',
+      rehab: { cleared: dates[10], missed: 35, player: dates[10], association: dates[10] },
+    });
+    expect(junior(before).recovery?.assignment).toBeUndefined();
+    day(t, 11, t.id);
+    expect(p.gLeagueStats?.gp).toBe(1);
+    expect(p.gLeagueStats!.mpg!).toBeLessThanOrEqual(24);
+    expect(p.gLeagueAssigned).toBe(false);
+    expect(p.minuteCapGames).toBe(2);
+    expect(t.affiliateLog!.entries[0]).toMatchObject({ closed: dates[11], games: 1, reason: '복귀전 완료' });
+    expect(canAssignToGLeague(t, p, dates[11]).allowed).toBe(false);
+    day(t, 12, t.id);
+    expect(p.gLeagueStats?.gp).toBe(1);
+  });
+  it('경기 전 재발하면 복귀전·시간 제한을 소비하지 않고 1군에서 치료한다', () => {
+    const t = assignPlayerToGLeague(returnee(), 'p13', dates[10]).team;
+    const p = junior(t);
+    p.injury = { gamesOut: 7 } as NonNullable<typeof p.injury>;
+    day(t, 11, t.id);
+    expect(p.gLeagueAssigned).toBe(false);
+    expect(p.minuteCapGames).toBe(3);
+    expect(t.affiliateLog!.entries[0]).toMatchObject({ closed: dates[11], games: 0, reason: '치료 복귀' });
+  });
+  it('기간 경과, NBA 선복귀, 가속 재활, 휴식 계획, 동의 거절과 부상 중에는 복귀전 불가', () => {
+    for (const change of [
+      (p: Team['players'][number]) => (p.recovery = undefined),
+      (p: Team['players'][number]) => (p.recovery!.risk = 18),
+      (p: Team['players'][number]) => (p.roleSatisfaction = 'trade_request' as const),
+      (p: Team['players'][number]) => (p.injuryHistory![0].gamesMissed = 2),
+      (p: Team['players'][number]) => (p.minuteCapGames = 0),
+      (p: Team['players'][number]) => (p.lastPlayedDate = dates[11]),
+      (p: Team['players'][number]) => (p.loadManagement = 'rest_next' as const),
+      (p: Team['players'][number]) => (p.injury = { gamesOut: 1 } as NonNullable<typeof p.injury>),
+    ]) {
+      const t = returnee();
+      change(junior(t));
+      expect(canAssignToGLeague(t, junior(t), dates[11]).allowed).toBe(false);
+    }
+    const t = returnee();
+    expect(canAssignToGLeague(t, junior(t), dates[9]).allowed).toBe(false);
+    expect(canAssignToGLeague(t, junior(t), dates[15]).allowed).toBe(false);
+  });
+  it('AI 구단도 주전 여부와 경기 시간 지시를 확인하고 허용된 한 경기만 마친다', () => {
+    const t = returnee();
+    day(t, 10);
+    expect(junior(t).gLeagueStats?.gp).toBe(1);
+    expect(junior(t).gLeagueAssigned).toBe(false);
+    expect(t.affiliateLog?.entries.find((v) => v.playerId === 'p13')?.reason).toBe('복귀전 완료');
+    const manual = returnee();
+    manual.starterIds = ['p13'];
+    day(manual, 10);
+    expect(junior(manual).gLeagueStats).toBeUndefined();
   });
 });

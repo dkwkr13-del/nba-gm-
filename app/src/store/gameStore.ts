@@ -635,7 +635,15 @@ function* calendarSteps(
   function closeDays(until:string) {
     while(calendarCursor<until){
       const day=addDaysIso(calendarCursor,1);
-      affiliateDay(nextTeams,day,state.seasonStartYear,state.userTeamId,regularMarket,nextStats);
+      affiliateDay(nextTeams,day,state.seasonStartYear,state.userTeamId,regularMarket,nextStats,(p,note)=>{
+        const last=p.gLeagueStats?.recent?.[0];
+        const body=note==='복귀전 완료' && last?.date===day
+          ? `${p.name} 선수가 산하팀에서 ${last.min}분간 ${last.pts}점 ${last.reb}리바운드 ${last.ast}도움을 기록하고 복귀했습니다. 24분 제한이 ${p.minuteCapGames}경기 남았습니다.`
+          : `${p.name} 선수가 복귀전을 치르지 않고 1군으로 돌아왔습니다. 의료 상태와 휴식 계획을 확인하세요.`;
+        newInbox.unshift({id:'rehab-return-'+day+'-'+p.id,date:day,category:'medical',
+          senderName:'메디컬 디렉터',senderRole:'의료진',subject:'[G리그 '+note+'] '+p.name,
+          targetPlayerId:p.id,body,quickLinkTab:'dev',quickLinkLabel:'파견 이력',read:false,requiresAction:false});
+      });
       if(calendarCursor<deadline&&settled.length+priorTrades<15){
         const market=simulateAiTradesForWindow(nextTeams,state.userTeamId,state.cba,calendarCursor,day,state.season,
             state.seasonStartYear,priorTrades+settled.length);
@@ -2647,7 +2655,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
 
   sendPlayerToGLeague: async (playerId) => {
     const state = get();
-    if (!state.userTeamId) return;
+    if (!state.userTeamId || state.liveMatch || state.offseason) return;
     const idx = state.teams.findIndex((t) => t.id === state.userTeamId);
     if (idx < 0) return;
 
@@ -2675,7 +2683,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
 
   recallFromGLeague: async (playerId) => {
     const state = get();
-    if (!state.userTeamId) return;
+    if (!state.userTeamId || state.liveMatch || state.offseason) return;
     const idx = state.teams.findIndex((t) => t.id === state.userTeamId);
     if (idx < 0) return;
 
