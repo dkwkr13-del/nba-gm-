@@ -52,6 +52,7 @@ function resolveEffect(m, key, auto) {
   else if (m.type === 'td_exp' && typeof tdDecide === 'function') tdDecide(m, key);
   else if (m.type === 'camp_inj' && typeof campInjDecide === 'function') campInjDecide(m, key);
   else if (m.type === 'stf_ret' && typeof stfRetDecide === 'function') stfRetDecide(m, key);
+  else if (m.type === 'sg' && typeof sgDecide === 'function') sgDecide(m, key);
   else if (m.type === 'stf_exp' && typeof stfExpDecide === 'function') stfExpDecide(m, key);
   else if (m.type === 'coach_hot' && typeof coachHotDecide === 'function') coachHotDecide(m, key);
   else if (m.type === 'chem_clash' && typeof chemClashDecide === 'function') chemClashDecide(m, key);
