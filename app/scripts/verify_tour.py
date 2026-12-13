@@ -1,4 +1,4 @@
-"""같은 호스트에 둔 별도 체험판의 14개 저장, 장면 전환, 자동 저장 공간과 백업을 검사한다."""
+"""같은 호스트에 둔 별도 체험판의 15개 저장, 장면 전환, 자동 저장 공간과 백업을 검사한다."""
 
 from argparse import ArgumentParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -41,11 +41,11 @@ def run(page, url, shots):
     save(page, 5)
     page.goto(url + "tour")
     expect(loc("#tour-play")).to_be_visible()
-    expect(loc(".tour-list button")).to_have_count(14)
+    expect(loc(".tour-list button")).to_have_count(15)
     expect(loc(".tour-load b")).to_have_text("0")
     for width in [320, 390, 768, 1024, 1500]:
         page.set_viewport_size({"width": width, "height": 965})
-        for key, count in [(8, 3), (9, 3), (10, 2), (11, 6), (0, 14)]:
+        for key, count in [(8, 3), (9, 4), (10, 2), (11, 6), (0, 15)]:
             click(f'[data-stage="{key}"]')
             expect(loc(".tour-list button")).to_have_count(count)
             expect(loc(".tour-menu option")).to_have_count(count)
@@ -73,6 +73,7 @@ def run(page, url, shots):
         "09-question": "#nw-brief-own",
         "09-wire": "#nw-detail",
         "09-pause": "#btn-sim-reg-end",
+        "09-development": "#nw-kind",
         "10-career": "#career-waiting",
         "10-return": "#career-waiting",
         "11-affiliate": "#affiliate-desk",
@@ -108,6 +109,16 @@ def run(page, url, shots):
                 expect(loc("#nw-detail")).to_contain_text("교차 취재")
                 click("#nw-contacts")
                 expect(loc("#news-desk")).to_contain_text("고객")
+            if key == "09-development":
+                page.select_option("#nw-kind", "internal")
+                page.select_option("#nw-topic", "prospect")
+                card = loc("#nw-detail")
+                expect(card).to_contain_text("내부 전용")
+                expect(card).to_contain_text("육성 코치")
+                card.get_by_role("button", name="선수 정보").click()
+                loc(".pd").get_by_role("button", name="성장 기록").click()
+                expect(loc(".pd .pd-leap").first).to_be_visible()
+                click("#btn-close-player-profile")
             if key == "09-pause":
                 click("#btn-sim-reg-end")
                 click("#season-pause")
@@ -182,7 +193,7 @@ def run(page, url, shots):
         expect(loc("#fn-desk .fn-head")).to_contain_text("BOS")
     assert not errors, errors
     print(
-        "14개 장면, 같은 주소의 일반판과 체험판 5번 슬롯 분리, JSON 이관 통과",
+        "15개 장면, 같은 주소의 일반판과 체험판 5번 슬롯 분리, JSON 이관 통과",
         flush=True,
     )
 

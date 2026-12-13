@@ -96,6 +96,20 @@ CHECKPOINTS = (
         ),
     ),
     Stop(
+        "09-development",
+        "WAS",
+        2032,
+        "news",
+        None,
+        "151-development",
+        "코치가 추천한 다음 시즌의 주역",
+        "워싱턴의 시즌 결산이 끝났습니다. 누구의 실전 기회를 더 늘릴지 육성 코치의 평가를 들어 보세요.",
+        (
+            "뉴스에서 유형은 내부 보고, 분야는 유망주로 고르세요.",
+            "육성 코치의 기사에서 선수 정보를 열고 성장 기록과 실제 출전을 비교하세요.",
+        ),
+    ),
+    Stop(
         "10-career",
         "BOS",
         2026,
@@ -111,7 +125,7 @@ CHECKPOINTS = (
     ),
     Stop(
         "10-return",
-        "BKN",
+        "ATL",
         2029,
         "office",
         None,
@@ -168,7 +182,7 @@ CHECKPOINTS = (
     Stop(
         "11-rehab",
         "GSW",
-        2027,
+        2026,
         "dev",
         None,
         "147-consent",
@@ -257,6 +271,39 @@ def require_reunion(state):
         raise ValueError("이전 임기와 보스턴의 유효한 재영입 제안을 확인하세요.")
 
 
+def development_report(state):
+    """우리 팀의 최신 코치 보고와 결산 및 선수 기록이 일치해야 한다."""
+    club, today = state["userTeamId"], state["currentDate"]
+    players = next(t["players"] for t in state["teams"] if t["id"] == club)
+    people = {p["id"]: p for p in players}
+    steps = {v["id"]: v for v in state["seasonHistory"][0].get("growth", [])}
+    cards = [
+        c
+        for c in state["wire"]["cards"]
+        if c["id"].startswith("leap/")
+        and c["date"] == today
+        and c.get("scope") == club
+        and c["kind"] == "internal"
+        and c["topic"] == "prospect"
+        and c["subject"] in people
+    ]
+    if not cards:
+        raise ValueError("오늘 날짜와 현 소속이 일치하는 내부 성장 보고가 없습니다.")
+    card = next((c for c in cards if "서머리그" in c["body"]), cards[0])
+    pid = card["subject"]
+    row = steps.get(pid)
+    if row and row["club"] == club and row.get("leap"):
+        for line in people[pid]["developmentProfile"]["history"]:
+            if (
+                line.get("leap") == row["leap"]
+                and line["event"] == "시즌 결산"
+                and line["date"] == today
+                and line["to"] - line["from"] >= 2
+            ):
+                return card, line
+    raise ValueError("선수별 도약 이력과 단장 실적의 근거가 다릅니다.")
+
+
 def prepare(stop, path, photo):
     image = photo.read_bytes()
     if not image.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -303,6 +350,8 @@ def prepare(stop, path, photo):
             raise ValueError("복귀 승인 연락과 출전 자격을 확인하세요.")
     if stop.key == "10-return":
         require_reunion(state)
+    if stop.key == "09-development":
+        development_report(state)
     raw = json.dumps(
         snapshot, ensure_ascii=False, allow_nan=False, separators=(",", ":")
     ).encode("utf-8")

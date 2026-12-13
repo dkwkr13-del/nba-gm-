@@ -31,9 +31,56 @@ class TourCase(TestCase):
                 with self.assertRaises(ValueError):
                     prepare(stop, path, photo)
 
+    def test_development_report_is_private_and_current(self):
+        from pack_tour import development_report
+
+        today = "2030-06-30"
+        leap = {"kind": "third", "minutes": 735, "played": 45, "games": 0}
+        row = {"id": "p", "club": "DET", "leap": leap}
+        event = {
+            "date": today,
+            "event": "시즌 결산",
+            "from": 70,
+            "to": 74,
+            "leap": leap,
+        }
+        p = {"id": "p", "developmentProfile": {"history": [event]}}
+        news = {
+            "id": "leap/2029-30/p",
+            "topic": "prospect",
+            "scope": "DET",
+            "kind": "internal",
+            "date": today,
+            "subject": "p",
+            "body": "45경기",
+            "person": "선수",
+        }
+        state = {
+            "userTeamId": "DET",
+            "currentDate": today,
+            "teams": [{"id": "DET", "players": [p]}],
+            "seasonHistory": [{"growth": [row]}],
+            "wire": {"cards": [news], "read": []},
+        }
+        self.assertEqual(development_report(state), (news, event))
+        for card in [
+            dict(news, scope="BOS"),
+            dict(news, kind="report"),
+            dict(news, subject="q"),
+            dict(news, date="2029-06-30"),
+        ]:
+            with self.assertRaises(ValueError):
+                development_report({**state, "wire": {"cards": [card], "read": []}})
+        with self.assertRaises(ValueError):
+            development_report({**state, "teams": [{"id": "DET", "players": []}]})
+        for replacement in [None, dict(leap, minutes=700)]:
+            row["leap"] = replacement
+            with self.assertRaises(ValueError):
+                development_report(state)
+
     def test_campaign_and_identity(self):
-        self.assertEqual(len(CHECKPOINTS), 14)
-        self.assertEqual(len({v.key for v in CHECKPOINTS}), 14)
+        self.assertEqual(len(CHECKPOINTS), 15)
+        self.assertEqual(len({v.key for v in CHECKPOINTS}), 15)
         game = CHECKPOINTS[0]
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
