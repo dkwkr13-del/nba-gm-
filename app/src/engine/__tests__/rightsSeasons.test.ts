@@ -56,6 +56,8 @@ describe('지명 뒤 해외에서 뛰는 선수의 실제 기록', () => {
         gp: a.stats.gp,
         club: w.clubs[a.club].name,
         totalMin: a.stats.min,
+        totalReb: a.stats.reb,
+        totalAst: a.stats.ast,
         missed: a.stats.missed,
         points: Math.round((a.stats.pts * 10) / a.stats.gp) / 10,
       });

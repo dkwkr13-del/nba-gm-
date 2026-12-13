@@ -170,9 +170,9 @@ describe('신인 계약 이후의 선수 이동', () => {
         'remaining'
       )!;
       expect(r.offseason.selections).toHaveLength(60);
-      const ready = settleRights(r.teams, y, rules, userTeamId);
-      const summer = rolloverToNextSeason(ready, [...r.released, ...market], rules, y);
-      const filled = fillUnderstaffedAiRosters(summer.teams, summer.freeAgents, summer.cba, null, y);
+      const summer = rolloverToNextSeason(r.teams, [...r.released, ...market], rules, y);
+      const ready = settleRights(summer.teams, y, rules, userTeamId);
+      const filled = fillUnderstaffedAiRosters(ready, summer.freeAgents, summer.cba, null, y);
       const next = releaseExpiredRights(filled.teams, generateClass(y + 1, 'overseas'), y, userTeamId);
       clubs = next.teams;
       prospects = next.prospects;

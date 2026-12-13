@@ -3696,7 +3696,9 @@ export const useGameStore = create<GameStore>((commit, get) => {
     const rookie=bringOver(mine,id,off.draftYear,state.cba);
     if(!rookie)return;
     const message=rookie.name+' · 해외 지명권 행사, '+rookie.contract+' 계약'+(cuts.length?' · '+cuts.map(v=>v.name).join(', ')+' 방출':'');
-    set({teams,freeAgents:[...cuts,...state.freeAgents],
+    const offseason=off.summer?.arrivalOrder?.includes(id) ?
+      {...off,summer:{...off.summer,arrivalOrder:off.summer.arrivalOrder.filter(key=>key!==id)}}:off;
+    set({teams,offseason,freeAgents:[...cuts,...state.freeAgents],
       userTradeBlockIds:state.userTradeBlockIds.filter(v=>mine.players.some(p=>p.id===v)),
       logs:[{id:'join-'+rookie.id,type:'signing' as const,date:state.currentDate,message},...state.logs].slice(0,200),
       toast:{message,tone:'success'}});

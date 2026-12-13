@@ -60,6 +60,8 @@ function recordOverseas(r: DraftRight, year: number, team: Team, world?: Prospec
       club: club.name,
       gp: b.gp,
       totalMin: b.min,
+      totalReb: b.reb,
+      totalAst: b.ast,
       missed: b.missed,
     };
     return { ...r, prospect, reports: [...r.reports, report] };
@@ -143,19 +145,85 @@ export function bringOver(team: Team, id: string, year: number, cba: CBAConfig) 
   return rookie;
 }
 
-// FA 창으로 넘어가기 전 처리한다. AI의 결정은 해외 보고서와 순번, 실제 로스터 여유에만 의존한다.
+// 대학·해외 보드와 같은 생산성 지표를 사용한다. 최근 시즌은 이전 시즌의 두 배로 반영한다.
+// 중계 기록이 없는 구판은 저장되어 있던 역할 평가만 따른다.
+function productive(r: DraftRight, year: number, depth: number) {
+  const last = r.reports.find((v) => v.year === year);
+  if (!last || last.role === '벤치') return false;
+  if (last.gp === undefined || last.totalReb === undefined || last.totalAst === undefined) return true;
+  if (last.gp < 12) return false;
+  let impact = 0,
+    games = 0;
+  for (const row of r.reports) {
+    if (row.year > year || !row.gp || row.totalReb == null || row.totalAst == null) continue;
+    const weight = row.year === year ? 2 : 1;
+    impact += (row.points * row.gp + 0.65 * row.totalReb + 1.15 * row.totalAst) * weight;
+    games += row.gp * weight;
+  }
+  return impact / games >= (depth < 2 ? 12 : depth === 2 ? 14 : 16);
+}
+
+// 구단의 주 포지션별 잔여 수요, 원지명 순번과 공개 기록만 사용한다.
+export function recommendedArrivals(t: Team, year: number) {
+  const slots = t.players.filter((p) => !p.isTwoWay).map((p) => p.pos);
+  const order: string[] = [];
+  const ranked = [...(t.draftRights ?? [])].sort(
+    (a, b) =>
+      Number(debutRequested(b)) - Number(debutRequested(a)) ||
+      Number(!!b.reports.at(-1)?.dominant) - Number(!!a.reports.at(-1)?.dominant) ||
+      a.pick - b.pick
+  );
+  for (const r of ranked) {
+    if (slots.length >= 15) break;
+    const last = r.reports.find((v) => v.year === year);
+    if (!canJoin(r, year) || !last || last.injured) continue;
+    const main = r.prospect.pos.split('/')[0];
+    const depth = slots.filter((pos) => pos.split('/').includes(main)).length;
+    if (debutRequested(r) || last.dominant || (r.year + 3 === year && productive(r, year, depth))) {
+      order.push(r.prospect.id);
+      slots.push(r.prospect.pos);
+    }
+  }
+  return order;
+}
+
+// 만료 계약과 은퇴가 반영된 다음 시즌 명단을 받는다. 기존 선수는 방출하지 않는다.
 export function settleRights(teams: Team[], year: number, cba: CBAConfig, userTeamId: string | null) {
   return teams.map((original) => {
     if (!original.draftRights?.length || original.id === userTeamId) return original;
-    const team = structuredClone(original);
-    for (const r of [...team.draftRights!].sort((a, b) => a.pick - b.pick)) {
-      const last = r.reports.at(-1);
-      if (!last || last.injured) continue;
-      if (debutRequested(r) || last.dominant || (r.year + 3 === year && last.role !== '벤치')) {
-        bringOver(team, r.prospect.id, year, cba);
-      }
-    }
+    const arrivals = recommendedArrivals(original, year);
+    if (!arrivals.length) return original;
+    const team = { ...original };
+    for (const id of arrivals) bringOver(team, id, year, cba);
     return team;
+  });
+}
+
+export type ArrivalReceipt = {
+  id: string;
+  name: string;
+  status: 'signed' | 'full' | 'unavailable';
+  salary: number;
+};
+
+// 지정한 순서대로 한 번씩만 시도한다. 최종 슬롯 판단은 즉시 계약과 같은 규칙을 따른다.
+export function confirmArrivals(team: Team, year: number, cba: CBAConfig, order: string[]): ArrivalReceipt[] {
+  return [...new Set(order)].flatMap((id): ArrivalReceipt[] => {
+    const r = team.draftRights?.find((item) => item.prospect.id === id);
+    if (!r) return [];
+    const signed = bringOver(team, id, year, cba);
+    return [
+      {
+        id,
+        name: r.prospect.name,
+        status: signed
+          ? 'signed'
+          : canJoin(r, year) && team.players.filter((p) => !p.isTwoWay).length >= 15
+            ? 'full'
+            : 'unavailable',
+        salary: signed?.salary ?? 0,
+      },
+    ];
   });
 }
 

@@ -86,6 +86,7 @@ export function OffseasonTab() {
     ? estimateUserProjectedPickSlot(userTeamId, teams, offseason, draftYear, playoffs)
     : 61;
   const rights = userTeam?.draftRights ?? [];
+  const canStillJoin = !freeAgency && (!offseason?.summer || ['invites','options'].includes(offseason.summer.phase));
   const expiring = rights.filter((r) => r.year + 3 <= draftYear);
   const continueToMarket = (mode: 'july' | 'delegate', confirmed = false) => {
     if (expiring.length && !confirmed) {
@@ -576,20 +577,19 @@ export function OffseasonTab() {
             해외 지명권　{rights.length}명　
             <span>
               {expiring.length
-                ? freeAgency
+                ? !canStillJoin
                   ? '만료 · 다음 드래프트 재진입 예정'
-                  : '올해 만료 예정 · 7월 FA 전에 결정하세요'
+                  : '올해 만료 예정 · 옵션 심사까지 결정하세요'
                 : '보유 기간 최대 3년'}
             </span>
           </summary>
           <small>
-            지명 다음 해부터 드래프트 기간에 표준 계약으로 합류할 수 있습니다. 해외 성적은 게임 내 가상
-            기록입니다.
+            지명 이듬해부터 즉시 정규 계약을 맺거나 팀 옵션 심사에서 빈자리에 합류하도록 예약할 수 있습니다. 해외 성적은 게임에서 생성한 기록입니다.
           </small>
           {rights.map((r) => {
             const last = r.reports.at(-1);
             const due = r.year + 3;
-            const window = offseason && !freeAgency && (!offseason.summer || ['invites','options'].includes(offseason.summer.phase)) && canJoin(r, draftYear);
+            const window = offseason && canStillJoin && canJoin(r, draftYear);
             return (
               <section className="dr-right" key={r.prospect.id}>
                 <div>
@@ -629,9 +629,9 @@ export function OffseasonTab() {
                     </button>
                   ) : (
                     <small>
-                      {freeAgency && due <= draftYear
+                      {!canStillJoin && due <= draftYear
                         ? '권리 만료 · 다음 드래프트 재진입'
-                        : Math.max(r.year + 1, draftYear + (freeAgency ? 1 : 0)) + '년 드래프트에서 검토'}
+                        : Math.max(r.year + 1, draftYear + (canStillJoin ? 0 : 1)) + '년 드래프트에서 검토'}
                     </small>
                   )}
                 </div>
@@ -669,8 +669,12 @@ export function OffseasonTab() {
             <div className="panel-body" style={{ lineHeight: 1.75, fontSize: 14 }}>
               <b style={{ color: '#fdb927' }}>{expiring.map((r) => r.prospect.name).join(', ')}</b>
               <p>
-                지금 진행하면 이 선수들에 대한 독점 계약 권리가 만료됩니다. 계약하지 않은 선수는 다음 드래프트에
-                재진입합니다.
+                {canStillJoin && warning==='delegate'
+                  ? (offseason?.summer?.arrivalOrder===undefined
+                     ? '구단이 해외 성적과 빈자리를 보고 합류를 결정합니다. '
+                     : '예약한 순서로 빈자리가 생긴 만큼만 계약합니다. ')
+                  : '이 선수들의 계약 창이 종료됐습니다. '}
+                계약하지 않은 선수는 권리가 만료되고 다음 드래프트에 재참가합니다.
               </p>
               <div className="dr-line" style={{ marginTop: 18 }}>
                 <button
@@ -682,14 +686,14 @@ export function OffseasonTab() {
                     list?.scrollIntoView({ block: 'center' });
                   }}
                 >
-                  합류 검토로 돌아가기
+                  {canStillJoin?'합류 검토로 돌아가기':'해외 기록 보기'}
                 </button>
                 <button
                   className="btn btn-primary"
                   id="btn-release-expired-rights"
                   onClick={() => continueToMarket(warning, true)}
                 >
-                  권리 포기 후 진행
+                  {canStillJoin && warning==='delegate'?'합류 처리 후 위임':'만료 확인 후 진행'}
                 </button>
               </div>
             </div>

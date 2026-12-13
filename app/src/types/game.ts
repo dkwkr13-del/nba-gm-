@@ -332,6 +332,7 @@ export interface DraftRight {
   reports: {
     year: number; role: string; points: number; injured: boolean; dominant: boolean;
     club?: string; gp?: number; totalMin?: number; missed?: number;
+    totalReb?: number; totalAst?: number;
   }[];
 }
 export interface DraftProspect {

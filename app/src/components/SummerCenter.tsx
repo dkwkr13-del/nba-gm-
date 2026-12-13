@@ -17,6 +17,8 @@ import {
 import { useGameStore } from '../store/gameStore';
 import { formatMillions as money } from '../utils/format';
 import { gradeBoard, publicRank, rangeText } from '../engine/draftIntel';
+import { overseasNote } from './overseasNote';
+import { canJoin, rightsSalary } from '../engine/draftStash';
 import {optionBoard} from '../engine/extension';
 import {projectTeam} from '../engine/financeBook';
 import { dueOptions, autoOption } from '../engine/rookieOptions';
@@ -260,14 +262,87 @@ function InviteDesk({ s, t }: Props) {
   );
 }
 
+function ArrivalChoices({ s, t, available }: Props & { available: number }) {
+  const { cba, summerAction } = useGameStore();
+  const choices = (t.draftRights ?? []).filter((r) => canJoin(r, s.year));
+  if (!choices.length) return null;
+  const order = s.arrivalOrder ?? [];
+  const expected = order.slice(0, available).reduce((sum, id) => {
+    const r = choices.find((v) => v.prospect.id === id);
+    return sum + (r ? rightsSalary(r, cba) : 0);
+  }, 0);
+  return (
+    <section className="sl-section sl-rights" id="sl-arrivals" aria-label="해외 선수 합류 예약">
+      <div className="sl-topline">
+        <div>
+          <h3>해외 선수 합류 예약</h3>
+          <small>신청 순서대로 빈자리에 계약합니다. 자리가 없으면 기존 선수와 계약을 유지합니다.</small>
+        </div>
+        <div className="sl-arrival-budget" aria-live="polite">
+          <strong>
+            예약 {order.length}명 · 예상 빈자리 {available}명
+          </strong>
+          <small>추가 연봉 예상　{money(expected)}</small>
+        </div>
+      </div>
+      {choices.map((r) => {
+        const p = r.prospect,
+          at = order.indexOf(p.id),
+          report = r.reports.find((v) => v.year === s.year)!;
+        return (
+          <div key={p.id} className="sl-call" data-right={p.id}>
+            <div>
+              <small>
+                {r.year}년 {r.pick}순위 · {p.pos} · {p.age}세
+              </small>
+              <h4>{p.name}</h4>
+              <span>{r.year + 3 === s.year ? '이번이 마지막 기회' : r.year + 3 + '년 6월까지 보유'}</span>
+            </div>
+            <p>{overseasNote(report)}</p>
+            <div className="sl-call-amount">
+              <strong>{money(rightsSalary(r, cba))}</strong>
+              <small>정규 {r.pick <= 30 ? 4 : 3}년 · 첫해</small>
+            </div>
+            <button
+              className="btn"
+              aria-pressed={at !== -1}
+              onClick={() => summerAction({ type: 'reserve', id: p.id })}
+            >
+              {at !== -1 ? at + 1 + '순위 · 취소' : '합류 예약'}
+            </button>
+          </div>
+        );
+      })}
+      <p>
+        미결정 옵션은 행사로 가정합니다. 계약 만료와 은퇴가 반영되면 실제 빈자리가 달라질 수 있습니다. 예약은
+        취소한 뒤 다시 선택해 순서를 바꿀 수 있습니다.
+      </p>
+      <small>
+        {s.arrivalOrder === undefined
+          ? '예약 없이 대회 시작을 누르면 모두 해외에 남습니다. 서머리그와 FA를 한꺼번에 위임하면 구단이 합류 여부도 판단합니다.'
+          : '전체 위임 시에도 지금 예약한 선수만 검토합니다. 올해 만료되는 권리를 사용하지 않으면 다음 드래프트에 다시 참가합니다.'}
+      </small>
+    </section>
+  );
+}
+
 function Options({ s, t }: Props) {
   const { cba, summerAction, playerStats } = useGameStore();
-  const due=dueOptions(t,s.year),veterans=optionBoard(t,s.year,cba);
-  const pending=[...due,...veterans.filter(v=>v.option.option==='TO')];
-  const unanswered=pending.filter(v=>!s.votes[v.player.id]);
-  const cost=pending.reduce((n,v)=>n+(s.votes[v.player.id]==='exercise'?v.option.salary:0),0);
-  const next=projectTeam(t,s.year-1,cba,2)[1];
-  const base=next.rows.filter(r=>!pending.some(v=>v.player.id===r.p.id)&&!veterans.some(v=>v.player.id===r.p.id&&!v.stay)).reduce((n,r)=>n+r.salary,next.dead);
+  const due = dueOptions(t, s.year),
+    veterans = optionBoard(t, s.year, cba);
+  const pending = [...due, ...veterans.filter((v) => v.option.option === 'TO')];
+  const unanswered = pending.filter((v) => !s.votes[v.player.id]);
+  const cost = pending.reduce((n, v) => n + (s.votes[v.player.id] === 'exercise' ? v.option.salary : 0), 0);
+  const next = projectTeam(t, s.year - 1, cba, 2)[1];
+  const fixed = next.rows.filter(
+    (r) =>
+      !pending.some((v) => v.player.id === r.p.id) && !veterans.some((v) => v.player.id === r.p.id && !v.stay)
+  );
+  const base = fixed.reduce((n, r) => n + r.salary, next.dead);
+  const available = Math.max(
+    0,
+    15 - fixed.length - pending.filter((v) => s.votes[v.player.id] !== 'decline').length
+  );
   return (
     <>
       <div className="sl-topline">
@@ -277,7 +352,7 @@ function Options({ s, t }: Props) {
         </div>
         <div className="sl-row">
           <button id="sl-auto-options" className="btn" onClick={() => summerAction({ type: 'delegate' })}>
-            판단 위임
+            옵션만 위임
           </button>
           <button
             id="sl-confirm-options"
@@ -295,7 +370,7 @@ function Options({ s, t }: Props) {
           행사 예정<b>{money(cost)}</b>
         </div>
         <div>
-          다음 시즌 추정 급여<b>{money(base + cost)}</b>
+          합류 전 추정 급여<b>{money(base + cost)}</b>
         </div>
         <div>
           캡 홀드 전 잔여<b>{money(cba.salaryCap * 1.07 - base - cost)}</b>
@@ -304,6 +379,7 @@ function Options({ s, t }: Props) {
           최저 연봉 대체<b>{money(cba.vetMinCapHit * 1.07)}</b>
         </div>
       </div>
+      <ArrivalChoices s={s} t={t} available={available} />
       <div className="sl-options">
         {veterans.map(({player:p,option:o,stay})=><div className="sl-section" key={p.id}>
           <div className="sl-topline"><div><small>{p.pos} · {o.option==='PO'?'선수':'구단'} 옵션 · {p.age}세</small><h3>{p.name}</h3></div><strong className="sl-gold">{money(o.salary)}</strong></div>
@@ -951,6 +1027,14 @@ export function SummerCenter({ summer: s, archive = false }: { summer: Summer; a
         ))}
       </nav>
       <div className="sl-body">
+        {!!s.arrivals?.length && (
+          <section className="sl-section sl-receipt" id="sl-arrival-results" aria-label="해외 합류 결과">
+            <h3>해외 합류 결과</h3>
+            {s.arrivals.map(v=><p key={v.id} data-arrived={v.id} data-status={v.status}>
+              <strong>{v.name}</strong>　{v.status==='signed'?'정규 계약 체결 · 첫해 '+money(v.salary):v.status==='full'?'정규 15명으로 빈자리 없음 · 미계약':'계약 조건 미충족'}
+            </p>)}
+          </section>
+        )}
         {s.phase === 'invites' ? (
           <InviteDesk s={s} t={team} />
         ) : s.phase === 'options' ? (

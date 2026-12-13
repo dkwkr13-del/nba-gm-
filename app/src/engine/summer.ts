@@ -53,6 +53,9 @@ export interface SummerLeagueState {
   phase: 'invites' | 'options' | 'games' | 'priority' | 'complete';
   market: UdfaRecruitmentState;
   votes: OptionVotes;
+  /** undefined는 선택 전, 빈 배열은 모든 예약을 취소한 상태다. */
+  arrivalOrder?: string[];
+  arrivals?: import('./draftStash').ArrivalReceipt[];
   squads: Record<string, SummerMember[]>;
   games: SummerGame[];
   round: number;
