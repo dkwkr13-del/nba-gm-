@@ -43,6 +43,8 @@ import type {
   FreeAgent,
   SignAndTradeProposal,
 } from '../types/game';
+import { readSalary, validSalary } from '../utils/salaryInput';
+import { SalaryControl } from './SalaryControl';
 import { formatMillions, formatMoney, getOvrTier } from '../utils/format';
 
 type FaCenterTab = 'market' | 'capholds' | 'myoffers' | 'signings';
@@ -158,13 +160,15 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
   // Direct Offer Builder controls
   const [selectedException, setSelectedException] = useState<FaExceptionType>(entry?.terms?.exception ?? 'vet_min');
   const [offerYears, setOfferYears] = useState<number>(entry?.terms?.years ?? 2);
-  const [offerSalary, setOfferSalary] = useState<number>(entry?.terms?.salary ?? cba.vetMinCapHit);
+  const [offerRaw, setOfferSalary] = useState<string | number>(entry?.terms?.salary ?? cba.vetMinCapHit);
   const [offerOption, setOfferOption] = useState<ContractOptionType>('none');
   const [ntcSelected, setOfferNtc] = useState<boolean>(false);
 
   // Sign-and-Trade Builder controls
   const [sntYears, setSntYears] = useState<number>(3);
-  const [sntSalary, setSntSalary] = useState<number>(entry?.terms?.signAndTrade ?? cba.nonTaxMle);
+  const [sntRaw, setSntSalary] = useState<string | number>(entry?.terms?.signAndTrade ?? cba.nonTaxMle);
+  const offerSalary = readSalary(offerRaw);
+  const sntSalary = readSalary(sntRaw);
   const [sntOption, setSntOption] = useState<ContractOptionType>('none');
   const [sntSendPlayerIds, setSntSendPlayerIds] = useState<string[]>([]);
   const [sntSendPickKeys, setSntSendPickKeys] = useState<string[]>([]);
@@ -291,6 +295,10 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
       ? cba.twoWaySalary
       : Math.max(cba.vetMinCapHit, excCeiling?.maxSalary ?? cba.vetMinCapHit);
   const effectiveSalary = Math.max(effectiveMinSal, Math.min(effectiveMaxSal, offerSalary));
+  const directInput = typeof offerRaw === 'string' && effectiveMinSal < effectiveMaxSal ? offerRaw : effectiveSalary;
+  const directAmountOk = validSalary(directInput, effectiveMinSal, effectiveMaxSal);
+  const sntLimit = selectedFa ? getPlayerMaxSalary(selectedFa.age, cba, selectedFa.serviceYears) : 0;
+  const sntAmountOk = validSalary(sntRaw, cba.vetMinCapHit, sntLimit);
   const effectiveRaisePct = excCeiling?.raisePct ?? 0.05;
   const effectiveTotalValue =
     selectedException === 'two_way'
@@ -367,7 +375,7 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
   };
 
   const handleSubmitDirect = async () => {
-    if (!selectedFa) return;
+    if (!selectedFa || !directAmountOk || !directValidation?.valid) return;
     await submitFaOffer({
       faId: selectedFa.id,
       years: effectiveYears,
@@ -379,7 +387,7 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
   };
 
   const handleSubmitSnt = async () => {
-    if (!sntProposal) return;
+    if (!sntProposal || !sntAmountOk || !sntValidation?.valid) return;
     const ok = await submitSignAndTrade(sntProposal);
     if (ok) {
       setSntSendPlayerIds([]);
@@ -940,7 +948,7 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                           </span>
                         </span>
                         <span className="font-mono" style={{ color: '#fdb927', fontWeight: 800, fontSize: 13.5 }}>
-                          총액 {formatMillions(effectiveTotalValue)}
+                          총액 {directAmountOk ? formatMillions(effectiveTotalValue) : '—'}
                         </span>
                       </div>
                       <input
@@ -954,21 +962,13 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                       />
 
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
-                        <span>첫해 연봉 (Starting Salary)</span>
+                        <span>첫해 연봉</span>
                         <strong className="font-mono" style={{ color: '#38bdf8' }}>
-                          {formatMoney(effectiveSalary)}
+                          {directAmountOk ? formatMoney(effectiveSalary) : '입력 확인'}
                         </strong>
                       </div>
-                      <input
-                        aria-label="첫해 연봉"
-                        type="range"
-                        min={effectiveMinSal}
-                        max={effectiveMaxSal}
-                        step={Math.max(100_000, Math.round((effectiveMaxSal - effectiveMinSal) / 40))}
-                        disabled={effectiveMinSal >= effectiveMaxSal}
-                        value={effectiveSalary}
-                        onChange={(e) => setOfferSalary(Number(e.target.value))}
-                      />
+                      <SalaryControl raw={directInput} min={effectiveMinSal} max={effectiveMaxSal}
+                        onChange={setOfferSalary} />
 
                       {/* PO / TO / NTC Options */}
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, paddingTop: 4 }}>
@@ -1021,7 +1021,7 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                     )}
 
                     {/* CBA Validation & Hard Cap Warning */}
-                    {directValidation && (
+                    {directAmountOk && directValidation && (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                         {directValidation.triggersHardCap && directValidation.valid && (
                           <div style={{ fontSize: 11.5, color: '#fbbf24', display: 'flex', alignItems: 'center', gap: 5 }}>
@@ -1044,7 +1044,7 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                       type="button"
                       className="btn btn-primary"
                       style={{ justifyContent: 'center', padding: '10px 14px', fontSize: 13.5 }}
-                      disabled={!directValidation?.valid}
+                      disabled={!directAmountOk || !directValidation?.valid}
                       onClick={handleSubmitDirect}
                     >
                       <FileSignature size={15} />
@@ -1114,19 +1114,12 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
                         <span>첫해 연봉</span>
                         <strong className="font-mono" style={{ color: '#fdb927' }}>
-                          {formatMoney(sntSalary)} (총{' '}
-                          {formatMillions(computeContractTotalValue(sntSalary, sntYears, 0.05))})
+                          {sntAmountOk ? <>{formatMoney(sntSalary)} (총{' '}
+                          {formatMillions(computeContractTotalValue(sntSalary, sntYears, 0.05))})</> : '입력 확인'}
                         </strong>
                       </div>
-                      <input
-                        aria-label="S&T 첫해 연봉"
-                        type="range"
-                        min={cba.vetMinCapHit}
-                        max={getPlayerMaxSalary(selectedFa.age, cba,selectedFa.serviceYears)}
-                        step={250_000}
-                        value={sntSalary}
-                        onChange={(e) => setSntSalary(Number(e.target.value))}
-                      />
+                      <SalaryControl trade raw={sntRaw} min={cba.vetMinCapHit} max={sntLimit}
+                        onChange={setSntSalary} />
                     </div>
 
                     {/* Step 2: Outgoing Compensation Players + Picks */}
@@ -1174,7 +1167,7 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                       </div>
                     </div>
 
-                    {sntValidation && selectedFa.prevTeamId && (
+                    {sntAmountOk && sntValidation && selectedFa.prevTeamId && (
                       <SignTradePreview validation={sntValidation} origin={selectedFa.prevTeamId}
                         club={userTeam.id} firstApron={cba.firstApron} />
                     )}
@@ -1184,7 +1177,7 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                       type="button"
                       className="btn btn-primary"
                       style={{ justifyContent: 'center', padding: '10px 14px', fontSize: 13.5 }}
-                      disabled={!sntValidation?.valid}
+                      disabled={!sntAmountOk || !sntValidation?.valid}
                       onClick={handleSubmitSnt}
                     >
                       <ArrowLeftRight size={15} />

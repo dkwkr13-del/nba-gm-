@@ -195,13 +195,18 @@ def run(page, url, shots):
                     has_text="Grant Williams"
                 ).first.click()
                 click("#btn-mode-snt")
-                expect(loc("#fa-proposal")).to_contain_text("원소속팀 IND")
+                expect(loc("#fa-proposal")).to_contain_text("원소속팀 CHA")
                 loc("#fa-proposal").get_by_role(
                     "checkbox", name="Corey Kispert 송출"
                 ).check()
                 loc(".snt-picks").get_by_role("button", name="2029 2R CLE").click()
                 expect(loc("#btn-submit-snt")).to_be_enabled()
                 expect(loc("#snt-option")).to_be_disabled()
+                loc("#fa-proposal").get_by_role("button", name="4년", exact=True).click()
+                click("#snt-option")
+                loc("#snt-salary").fill("18,350,000")
+                expect(loc("#fa-proposal")).to_contain_text("$1,215,750")
+                expect(loc("#btn-submit-snt")).to_be_enabled()
             if key == "11-rehab":
                 expect(loc("#affiliate-consent")).to_contain_text("서면 동의")
                 loc("#affiliate-consent article button").first.click()

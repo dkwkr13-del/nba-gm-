@@ -187,10 +187,10 @@ CHECKPOINTS = (
         None,
         "155-terms",
         "사인앤트레이드 재협상",
-        "그랜트 윌리엄스의 원소속팀은 시즌 도중 트레이드로 바뀌었습니다. 선수와 인디애나 양쪽을 설득하세요.",
+        "애틀랜타의 제안을 선수와 원소속팀 샬럿이 따로 검토합니다. 첫해 급여를 바꾸면 송출 인정액도 달라집니다.",
         (
             "Grant Williams를 검색해 사인앤트레이드를 선택하세요.",
-            "코리 키스퍼트와 클리블랜드의 2029년 2라운드 픽을 넣고 3년과 4년 차 선수 옵션을 비교하세요.",
+            "코리 키스퍼트와 2029 2R CLE를 넣어 3년을 제안하세요. 거절되면 4년, 선수 옵션과 첫해 18,350,000달러를 제시하고 BYC를 확인하세요.",
         ),
     ),
     Stop(
@@ -412,7 +412,7 @@ def require_sign_trade(state):
         and state.get("currentDate") == market.get("currentDate") == "2027-07-06"
         and market.get("isMoratorium") is False
         and len(matches) == 1
-        and matches[0].get("prevTeamId") == "IND"
+        and matches[0].get("prevTeamId") == "CHA"
         and not matches[0].get("renounced")
         and not any(
             o["faId"] == matches[0]["id"]

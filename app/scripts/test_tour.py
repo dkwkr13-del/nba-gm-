@@ -116,7 +116,7 @@ class TourCase(TestCase):
         from pack_tour import require_sign_trade
 
         fa = dict(
-            id="fa-2027-cha-grant-williams", prevTeamId="IND", name="Grant Williams"
+            id="fa-2027-cha-grant-williams", prevTeamId="CHA", name="Grant Williams"
         )
         asset = dict(id="CLE:2029:2", round=2, year=2029)
         club = dict(
@@ -135,7 +135,7 @@ class TourCase(TestCase):
         )
         require_sign_trade(data)
         for change in (
-            dict(freeAgents=[dict(fa, prevTeamId="CHA")]),
+            dict(freeAgents=[dict(fa, prevTeamId="IND")]),
             dict(freeAgents=[dict(fa, renounced=True)]),
             dict(freeAgents=[fa, fa]),
             dict(freeAgency=dict(market, isMoratorium=True)),

@@ -1,5 +1,5 @@
 import type { SignAndTradeValidation } from '../engine/freeAgencyEngine';
-import { formatMillions } from '../utils/format';
+import { formatMoney } from '../utils/format';
 
 interface Props {
   validation: SignAndTradeValidation;
@@ -21,19 +21,19 @@ export function SignTradePreview({ validation: v, origin, club, firstApron }: Pr
       </div>
       <dl>
         <dt>{club} 매칭 한도</dt>
-        <dd>{formatMillions(v.receivingMaxIn ?? 0)}</dd>
+        <dd>{formatMoney(v.receivingMaxIn ?? 0)}</dd>
         <dt>
           {club} 1차선 {room < 0 ? '초과' : '여유'}
         </dt>
-        <dd className={room < 0 ? 'snt-over' : ''}>{formatMillions(Math.abs(room))}</dd>
+        <dd className={room < 0 ? 'snt-over' : ''}>{formatMoney(Math.abs(room))}</dd>
         <dt>{origin} 첫해 계약 상한</dt>
-        <dd>{formatMillions(v.originCeiling ?? 0)}</dd>
+        <dd>{formatMoney(v.originCeiling ?? 0)}</dd>
         <dt>
           {origin} 송출 인정액{v.bycApplied && ' · BYC'}
         </dt>
-        <dd>{formatMillions(v.originOutgoingCredit)}</dd>
+        <dd>{formatMoney(v.originOutgoingCredit)}</dd>
         <dt>{origin} 보상 매칭 한도</dt>
-        <dd>{formatMillions(v.originMaxIn ?? 0)}</dd>
+        <dd>{formatMoney(v.originMaxIn ?? 0)}</dd>
         {v.valid && v.originHardCap && (
           <>
             <dt>{origin} 매칭 시 하드캡</dt>
@@ -43,7 +43,7 @@ export function SignTradePreview({ validation: v, origin, club, firstApron }: Pr
         {v.valid && !!v.originTpe && (
           <>
             <dt>{origin} 새 TPE</dt>
-            <dd>{formatMillions(v.originTpe)}</dd>
+            <dd>{formatMoney(v.originTpe)}</dd>
           </>
         )}
       </dl>

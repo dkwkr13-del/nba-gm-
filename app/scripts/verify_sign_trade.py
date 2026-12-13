@@ -56,8 +56,8 @@ def run(page, url, folder, errors, samples):
         roster = lambda t: [(p["id"], p["salary"], p["contract"]) for p in t["players"]]
         assert roster(old) == roster(new)
     origin = next(f for f in after["freeAgents"] if f["name"] == PLAYER)["prevTeamId"]
-    assert origin == "IND"
-    expect(proposal).to_contain_text("원소속팀 IND")
+    assert origin == "CHA"
+    expect(proposal).to_contain_text("원소속팀 CHA")
     expect(loc("#snt-option")).to_be_disabled()
     expect(submit).to_be_disabled()
     proposal.get_by_role("checkbox", name="Corey Kispert 송출").check()
@@ -90,6 +90,21 @@ def run(page, url, folder, errors, samples):
     expect(loc("#snt-option")).to_have_attribute("aria-pressed", "true")
     expect(pick).to_have_attribute("aria-pressed", "true")
     expect(submit).to_be_enabled()
+    raw = loc("#snt-salary")
+    expect(raw).to_have_value("16238761")
+    for invalid in ("", "-5000000", "10000000000", "13.6M", "18,35,000"):
+        raw.fill(invalid)
+        expect(raw).to_have_attribute("aria-invalid", "true")
+        expect(submit).to_be_disabled()
+    raw.fill("18,350,000")
+    page.get_by_role("button", name="S&T 25만 달러 올리기").click()
+    expect(raw).to_have_value("18600000")
+    page.get_by_role("button", name="S&T 25만 달러 내리기").click()
+    expect(raw).to_have_value("18350000")
+    expect(proposal).to_contain_text("CHA 송출 인정액 · BYC")
+    expect(proposal).to_contain_text("$14,265,750")
+    expect(proposal).to_contain_text("$1,215,750")
+    expect(submit).to_be_enabled()
     check_sizes(page, proposal, folder, "155-terms")
     submit.click()
     expect(loc(".toast")).to_contain_text("사인앤트레이드 성사")
@@ -119,7 +134,7 @@ def run(page, url, folder, errors, samples):
         assert team(origin)["hardCap"] == "2nd"
         assert (
             sum(
-                a["snt"] and a["amount"] == 3188761
+                a["snt"] and a["amount"] == 1215750
                 for a in team(origin)["finance"]["tpe"]
             )
             == 1
@@ -128,7 +143,7 @@ def run(page, url, folder, errors, samples):
             "salarySchedule"
         ]
         assert len(schedule) == 4 and schedule[-1]["option"] == "PO"
-        assert schedule[0]["salary"] == schedule[0]["guaranteed"] == 16238761
+        assert schedule[0]["salary"] == schedule[0]["guaranteed"] == 18350000
         assert len(copy["leagueTrades"]) == min(120, len(after["leagueTrades"]) + 1)
         for t in (team("ATL"), team(origin)):
             assert t["payroll"] == t["deadCap"] + sum(

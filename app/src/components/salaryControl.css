@@ -1,0 +1,77 @@
+.fa-exact {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+}
+.fa-exact input[type='range'] {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.fa-exact-edit {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 5px;
+}
+.fa-exact-edit label,
+.fa-exact-edit button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 36px;
+  background: #101d31;
+  color: #c4e8ff;
+  border-radius: 7px;
+  border: 1px solid #304868;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.fa-exact-edit label {
+  padding-right: 4px;
+  gap: 2px;
+  color: #89accf;
+}
+.fa-exact-edit button:not(:disabled):hover {
+  background: #1a3858;
+}
+.fa-exact-edit label:focus-within {
+  outline: 2px solid #38bdf8;
+}
+.fa-exact-edit label:has([aria-invalid='true']) {
+  border-color: #ff9878;
+}
+.fa-exact-edit label input[type='text'] {
+  box-sizing: border-box;
+  display: block;
+  text-align: right;
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  outline: 0;
+  color: #f5f9ff;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 2px;
+  font-size: 14px;
+  background: transparent;
+}
+.fa-exact > small {
+  line-height: 1.55;
+  font-size: 11px;
+  color: #a8bdd6;
+  overflow-wrap: anywhere;
+}
+.fa-exact [role='alert'] {
+  color: #ffb89b;
+}
+@media (max-width: 420px) {
+  .fa-exact-edit button {
+    padding: 3px 5px;
+    min-height: 42px;
+  }
+  .fa-exact-edit label input[type='text'] {
+    font-size: 16px;
+  }
+}
