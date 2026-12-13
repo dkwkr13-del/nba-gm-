@@ -811,6 +811,97 @@ def screenshots(folder):
     return result
 
 
+def check_scouts(report):
+    """전체·기본·생성에서 떨어져 나간 기수나 중복 합산을 거부한다."""
+    methods = {"public", "hill", "park", "novak", "pair", "late"}
+    groups = {"after": 20, "fresh": 10, "all": 30}
+    sizes = {"both": 241, "default": 101, "generated": 140}
+
+    def counts(data):
+        values = [
+            data[k] for k in ("boards", "candidates", "drafted", "rotation", "never")
+        ]
+        for key in sorted(methods):
+            m = data["methods"][key]
+            values.extend(
+                [
+                    m[k]
+                    for k in (
+                        "games",
+                        "split",
+                        "zero",
+                        "topHit",
+                        "lowerHit",
+                        "topDnp",
+                        "lowerDnp",
+                    )
+                ]
+                + m["paired"]
+            )
+        return values
+
+    def check(ok):
+        if not ok:
+            raise ValueError("파견별 표본, 예측 범위와 정착 인원을 점검하세요.")
+
+    try:
+        check(set(report) == set(groups))
+        for group, pairs in groups.items():
+            check(set(report[group]) == set(sizes))
+            for mode, size in sizes.items():
+                row = report[group][mode]
+                total = pairs * size
+                boards = pairs * (2 if mode == "both" else 1)
+                check(
+                    row["candidates"] == total
+                    and row["boards"] == boards
+                    and row["drafted"] == 60 * boards
+                )
+                check(
+                    0 <= row["rotation"] + row["never"] <= row["drafted"]
+                    and row["minutes"] >= 0
+                )
+                check(
+                    set(row["methods"]) == methods
+                    and all(isinstance(n, int) and n >= 0 for n in counts(row))
+                )
+                for key, m in row["methods"].items():
+                    check(
+                        0 <= m["mae"] <= 99
+                        and 0 <= m["cover"] <= 100
+                        and 0 <= m["width"] <= 99
+                    )
+                    check(len(m["paired"]) == 3 and sum(m["paired"]) == boards)
+                    check(m["split"] <= total and m["zero"] <= total)
+                    if key == "public":
+                        check(
+                            m["games"] == 0
+                            and m["zero"] == total
+                            and m["paired"] == [0, boards, 0]
+                        )
+                    for label, n in (("top", 15), ("lower", 30)):
+                        check(
+                            m[label + "N"] == n * boards
+                            and m[label + "MeanMinutes"] >= 0
+                        )
+                        check(m[label + "Dnp"] + m[label + "Hit"] <= n * boards)
+                    check(m["topHit"] + m["lowerHit"] <= row["rotation"])
+                    check(m["topDnp"] + m["lowerDnp"] <= row["never"])
+
+        def same(total, a, b):
+            check(
+                counts(total)
+                == [x + y for x, y in zip(counts(a), counts(b), strict=True)]
+            )
+
+        for data in report.values():
+            same(data["both"], data["default"], data["generated"])
+        for mode in sizes:
+            same(*(report[k][mode] for k in ("all", "after", "fresh")))
+    except (TypeError, KeyError, AttributeError) as exc:
+        raise ValueError("관찰 검증의 필수 열을 찾을 수 없습니다.") from exc
+
+
 def render(data, shots, output):
     paths = read_csv(data, "paths")
     validate(paths)
@@ -841,11 +932,13 @@ def render(data, shots, output):
         fresh=load(data / "tactic-fresh.json"),
         adjusted=load(data / "tactic-adjusted.json"),
         history=load(data / "history.json"),
+        scouts=load(data / "scout-check.json"),
         evidence=public_data(),
         officialLoans=load(APP / "audit/assignments.json"),
         images=screenshots(shots),
     )
     verify_history(info)
+    check_scouts(info["scouts"])
     verify_assignments(paths, info["assignments"])
     validate_periods(paths, info["usage"], info["sites"])
     verify = info["verification"]

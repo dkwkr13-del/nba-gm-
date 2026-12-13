@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 from audit_report import generate, ROOT
+from scout_report import generate as scout_report
 
 
 def tables(folder):
@@ -58,6 +59,7 @@ def replay(raw, expected):
                 personal=raw / "personal.json",
             )
         )
+        scout_report(raw / "scouts", raw / "after", raw / "fresh", output)
         return compare_tables(expected, output)
 
 

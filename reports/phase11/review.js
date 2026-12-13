@@ -727,6 +727,7 @@ function pastControl() {
       <div id="past-classes"></div>
     </details>
     <details><summary>첫해 이후에 생성된 기수도 같은가</summary><div id="future-classes"></div></details>
+    ${scoutPanel()}
     ${entryPanel()}
     ${minutePanel()}
     <details id="peak-record"><summary>2027년 지명자의 캠프별 최고 OVR과 도달 비율</summary><div id="peak-table"></div></details>
@@ -960,6 +961,80 @@ function initPast() {
   observed();
 }
 
+function scoutPanel() {
+  return `<details id="scout-test"><summary>스카우트를 보내면 10년 뒤 활약까지 예측할 수 있을까?</summary>
+ <p>2027년 같은 후보를 여섯 방식으로 다시 평가했습니다. 이 비교만 별도 표본으로 바꿀 수 있습니다.</p>
+ <div class="filters">${options('scout-group', '비교 표본', { fresh: '추가 검증 20경력', after: '기본 비교 40경력', all: '전체 60경력' }, 'fresh')}${options('scout-mode', '명단', { both: '두 명단 합계', ...maps }, 'both')}</div>
+ <div id="scout-output" aria-live="polite"></div>
+ ${notice('동일한 지명 당일 자료에 관찰 기록만 바꾼 실험입니다. 실제 경력의 파견 기록, 예산과 지명 결과는 그대로입니다. 기본 후보는 여러 경력에서 반복되므로 각 행을 독립된 선수로 볼 수 없습니다.')}
+ </details>`;
+}
+
+function scoutComparison() {
+  const sample = data.scouts[id('scout-group').value][id('scout-mode').value];
+  const labels = {
+    public: '미파견',
+    hill: '힐',
+    park: '박',
+    novak: '노박',
+    pair: '힐과 박',
+    late: '힐 · 6월',
+  };
+  const rows = Object.entries(labels).map(([k, label]) => [label, sample.methods[k]]);
+  const share = (n, total) => (n * 100) / total;
+  const hit = (m, k) => share(m[k + 'Hit'], m[k + 'N']);
+  const current = table(
+    '현재 능력 평가의 정확도',
+    ['담당자', '평균 오차', '평균 범위 폭', '범위 내', '오차 감소 경력', '출전 표본 없음'],
+    rows.map(([k, v]) => [
+      k,
+      num(v.mae, 2) + '점',
+      num(v.width, 2) + '점',
+      pct(v.cover),
+      k === labels.public ? '기준' : v.paired[0] + ' / ' + sample.boards,
+      k === labels.public ? '—' : pct(share(v.zero, sample.candidates)),
+    ]),
+    false,
+    true
+  );
+  const future = table(
+    '전망 순서별 정착과 누적 출전 시간',
+    ['담당자', '상위 15 정착', '상위 미출전', '상위 평균', '하위 30 정착', '하위 평균'],
+    rows.map(([k, v]) => [
+      k,
+      integer(v.topHit) + ' / ' + integer(v.topN),
+      integer(v.topDnp) + '명',
+      integer(v.topMeanMinutes) + '분',
+      integer(v.lowerHit) + ' / ' + integer(v.lowerN),
+      integer(v.lowerMeanMinutes) + '분',
+    ]),
+    false,
+    true
+  );
+  put(
+    'scout-output',
+    `<h3>실제 출전으로 본 정착률</h3>
+ <p id="scout-info">${sample.boards}개 경력 · 전체 후보 ${integer(sample.candidates)}명 · 지명자 ${integer(sample.drafted)}명</p>
+ <p>10시즌 중 3시즌 이상 정규리그 30경기와 평균 15분을 채운 선수는 ${integer(sample.rotation)}명입니다. 한 경기도 뛰지 못한 지명자는 ${integer(sample.never)}명입니다.</p>` +
+      twoGroups(
+        rows.map(([k, v]) => [k, hit(v, 'top'), hit(v, 'lower')]),
+        '전망 상위 15명',
+        '전망 하위 30명'
+      ) +
+      paragraph(
+        '지명된 60명을 당시 성장 전망 범위의 중간값으로 다시 정렬했습니다. 동점일 때는 공개 순위와 선수 ID를 사용합니다. 가운데 15명은 양쪽에서 제외했습니다. 시간은 10시즌 누적으로 미출전 선수도 포함합니다.'
+      ) +
+      `<div id="scout-future">${future}</div><h3>지명일의 실력은 얼마나 잘 맞혔나</h3>
+ <div id="scout-current">${current}</div>` +
+      paragraph(
+        '미지명자를 포함한 모든 후보의 예상 범위 중간값과 지명 당시 OVR 간의 절대 차이를 평균했습니다. 범위 내는 실제 OVR이 양쪽 끝을 포함한 예상 구간에 들어간 비율입니다. 오차가 줄어든 경력은 같은 명단의 미파견 결과와 비교했습니다.'
+      ) +
+      paragraph(
+        '마커스 힐은 즉시 전력, 데이비드 박은 성장, 루카스 노박은 지역 경험을 중시합니다. 2월 20일에 끝난 담당자별 8일 또는 13일 관찰과, 힐 이후 박이 7일 더 관찰한 경우를 비교했습니다. 6월은 힐이 18일에 보고한 경우입니다. 파견 기간에 출전하지 않은 선수도 표본에서 빼지 않았습니다.'
+      )
+  );
+}
+
 function rookies() {
   const world = after.steady;
   put(
@@ -1003,6 +1078,8 @@ function rookies() {
   for (const k of ['roster-mode', 'year-at', 'split-metric']) on(k, rookieStats, 'change');
   rookieStats();
   initPast();
+  for (const key of ['scout-group', 'scout-mode']) on(key, scoutComparison, 'change');
+  scoutComparison();
 }
 
 const signals = {

@@ -13,6 +13,61 @@ spec.loader.exec_module(report)
 
 
 class ReviewCase(TestCase):
+    def test_scout_replay_requires_the_same_denominators_in_all_nine_views(self):
+        def sample(n, mode):
+            count = n * {"both": 241, "default": 101, "generated": 140}[mode]
+            boards = n * (2 if mode == "both" else 1)
+            entry = dict(
+                mae=2,
+                width=6,
+                cover=90,
+                games=0,
+                zero=count,
+                split=0,
+                paired=[0, boards, 0],
+            )
+            for key, factor in [("top", 15), ("lower", 30)]:
+                entry.update(
+                    {
+                        key + "N": boards * factor,
+                        key + "Hit": boards,
+                        key + "Dnp": 0,
+                        key + "MeanMinutes": 1200,
+                    }
+                )
+            return dict(
+                boards=boards,
+                candidates=count,
+                drafted=boards * 60,
+                rotation=boards * 6,
+                minutes=1500,
+                never=0,
+                methods={
+                    k: dict(entry)
+                    for k in ["public", "hill", "park", "novak", "pair", "late"]
+                },
+            )
+
+        def make():
+            return {
+                k: {m: sample(n, m) for m in ("both", "default", "generated")}
+                for k, n in [("after", 20), ("fresh", 10), ("all", 30)]
+            }
+
+        report.check_scouts(make())
+        for change in [
+            lambda d: d["all"]["both"].update(candidates=7200),
+            lambda d: d["after"]["generated"]["methods"].pop("late"),
+            lambda d: d["fresh"]["default"]["methods"]["park"].update(topHit=151),
+            lambda d: d["fresh"]["default"]["methods"]["hill"].update(paired=[0, 0, 0]),
+            lambda d: d["all"]["generated"]["methods"]["pair"].update(lowerHit=27),
+            lambda d: d["all"]["default"]["methods"]["hill"].update(cover=111),
+        ]:
+            data = make()
+            change(data)
+            with self.assertRaises(ValueError):
+                report.check_scouts(data)
+
     def test_mask_close_tag_and_keep_korean(self):
         obj = {"team": "공격 </script><strong>", "wins": 42.5}
         html = report.payload(obj)

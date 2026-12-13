@@ -75,6 +75,42 @@ def exercise(page, url, shots):
     expect(loc("#past-effects")).to_contain_text("95%")
     expect(loc("#past-sources a")).to_have_count(48)
     expect(loc("#past-classes tbody tr")).to_have_count(10)
+    click("#scout-test summary")
+
+    def check_scout_view():
+        expect(loc("#scout-output .barline")).to_have_count(6)
+        expect(loc("#scout-current tbody tr")).to_have_count(6)
+        expect(loc("#scout-future tbody tr")).to_have_count(6)
+
+    check_scout_view()
+    for k, pairs in (("after", 20), ("all", 30), ("fresh", 10)):
+        page.select_option("#scout-group", k)
+        for mode, size in (("default", 101), ("generated", 140), ("both", 241)):
+            page.select_option("#scout-mode", mode)
+            expect(loc("#scout-info")).to_contain_text(f"{size * pairs:,}명")
+            expect(loc("#scout-info")).to_contain_text(
+                f"{pairs * (120 if mode == 'both' else 60):,}명"
+            )
+            check_scout_view()
+    for width in (320, 390, 768, 1024, 1500):
+        page.set_viewport_size({"width": width, "height": 980})
+        assert loc("#scout-test").evaluate("e=>e.scrollWidth<=e.clientWidth+1"), width
+        assert loc("#scout-test .table-box").evaluate_all(
+            "boxes=>boxes.every(e=>e.scrollWidth<=e.clientWidth+1)"
+        ), width
+        if width <= 920:
+            assert loc(
+                "#scout-test td"
+            ).evaluate_all("""rows=>rows.every(td=>
+                  getComputedStyle(td,'::before').content.includes(td.dataset.label))"""), (
+                width
+            )
+        if shots and width in (390, 1500):
+            loc("#scout-output").screenshot(
+                path=shots / f"scouts{width}.png",
+                style="header{visibility:hidden!important}",
+            )
+    click("#scout-test summary")
     click("#entry-age summary")
     expect(loc("#entry-age tbody tr")).to_have_count(6)
     expect(loc("#entry-age tbody tr").first).to_contain_text("20.88세")

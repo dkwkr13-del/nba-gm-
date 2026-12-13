@@ -1000,7 +1000,7 @@ dialog h2 {
   }
 }
 @media (max-width: 920px) {
-  #origin .stack-records {
+  :is(#origin, #scout-test) .stack-records {
     overflow: visible;
   }
   .stack-records table,
@@ -1021,14 +1021,14 @@ dialog h2 {
     white-space: normal;
     border-bottom: 1px solid var(--edge);
   }
-  #origin .stack-records th {
+  :is(#origin, #scout-test) .stack-records th {
     position: static;
     grid-column: span 2;
     padding: 9px 12px;
     color: var(--sky);
     border: 0;
   }
-  #origin .stack-records td {
+  :is(#origin, #scout-test) .stack-records td {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
@@ -1039,7 +1039,7 @@ dialog h2 {
     border: 0;
     min-width: 0;
   }
-  #origin .stack-records td::before {
+  :is(#origin, #scout-test) .stack-records td::before {
     content: attr(data-label);
     font-size: 12px;
     text-align: left;
@@ -1050,12 +1050,28 @@ dialog h2 {
   .stack-records tr {
     grid-template-columns: 1fr;
   }
-  #origin .stack-records th {
+  :is(#origin, #scout-test) .stack-records th {
     grid-column: 1;
   }
-  #origin .stack-records td {
+  :is(#origin, #scout-test) .stack-records td {
     padding: 5px 12px;
   }
+}
+#scout-test > p,
+#scout-test #scout-info {
+  margin: 10px 0 18px;
+}
+#scout-test .table-box {
+  margin-top: 15px;
+}
+#scout-output h3 {
+  margin-top: 26px;
+}
+#scout-test .legend {
+  flex-wrap: wrap;
+}
+#scout-test .barline strong {
+  word-break: keep-all;
 }
 /* 지명 순위와 연차별 실제 통계 비교 */
 #past-panel {
