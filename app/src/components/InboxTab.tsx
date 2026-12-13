@@ -75,6 +75,7 @@ export function InboxTab() {
               <Mail size={17} color="#38bdf8" />
               구단 소식함 (INBOX)
             </h2>
+            <button id="btn-inbox-news" className="btn btn-sm btn-sky" onClick={()=>setActiveTab('news')}>뉴스·취재 열기</button>
             <span className="badge badge-sky">미열람 {unreadTotal}</span>
             {actionTotal > 0 && <span className="badge badge-amber">답변 필요 {actionTotal}</span>}
           </div>

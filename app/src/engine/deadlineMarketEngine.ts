@@ -32,13 +32,8 @@ function daysBetween(fromIso: string, toIso: string): number {
   return Math.round((b - a) / 86_400_000);
 }
 
-const INSIDERS = [
-  'Shams Charania (ESPN)',
-  'Marc Stein (The Stein Line)',
-  'Jake Fischer (Yahoo Sports)',
-  'Brian Windhorst (ESPN)',
-  'Chris Haynes (NBA Insider)',
-] as const;
+// 가상 리그 소식을 실제 기자 발언으로 잘못 표시하지 않는다.
+const INSIDERS = ['오지안','다니엘 로웰','알렉스 리'] as const;
 
 export function getBuyoutEligibilityDate(seasonStartYear: number): string {
   return `${seasonStartYear + 1}-03-01`;
@@ -257,9 +252,10 @@ export function buildDeadlineRumors(
   const rumors: DeadlineRumorItem[] = [];
   const seedBase = hashStr(`${currentDate}-${seasonStartYear}-${stage}`);
 
-  for (let i = 0; i < Math.min(count, Math.max(sellers.length, 1)); i++) {
-    const seller = sellers[(seedBase + i) % Math.max(1, sellers.length)] ?? teams[i % teams.length];
-    const buyer = buyers[(seedBase + i * 3) % Math.max(1, buyers.length)] ?? teams[(i + 5) % teams.length];
+  if (!buyers.length || !sellers.length || stage==='closed') return [];
+  for (let i = 0; i < Math.min(count, sellers.length); i++) {
+    const seller = sellers[(seedBase + i) % sellers.length];
+    const buyer = buyers[(seedBase + i * 3) % buyers.length];
     if (!seller || !buyer || seller.id === buyer.id) continue;
 
     const vet =
@@ -271,37 +267,17 @@ export function buildDeadlineRumors(
 
     const reporter = INSIDERS[(seedBase + i) % INSIDERS.length];
 
-    if (stage === 'buyout_season') {
-      rumors.push({
-        id: `rumor-${currentDate}-${i}-${seller.id}`,
-        date: currentDate,
-        urgency: i === 0 ? 'breaking' : 'hot',
-        reporter,
-        headline: `[바이아웃 레이더] ${seller.abbr}, 베테랑 ${vet.name}(${vet.pos}·OVR ${vet.ovr}) 바이아웃 협상 착수`,
-        detail: `데드라인 이후 리빌딩 노선을 확정한 ${seller.name}이 만기 베테랑 ${vet.name}(연봉 ${formatMillions(vet.salary)})과 바이아웃 조건을 조율 중이며, ${buyer.abbr} 등 우승 경쟁팀들이 예의주시하고 있습니다.`,
-        involvedTeams: [seller.id, buyer.id],
-      });
-    } else if (stage === 'deadline_day' || stage === 'panic_window') {
-      rumors.push({
-        id: `rumor-${currentDate}-${i}-${seller.id}`,
-        date: currentDate,
-        urgency: stage === 'deadline_day' || i === 0 ? 'breaking' : 'hot',
-        reporter,
-        headline: `[데드라인 D-${Math.max(0, daysLeft)}] ${buyer.abbr}, ${seller.abbr} ${vet.name} 영입 위해 1R/2R 픽 패키지 타진`,
-        detail: `마감 시한이 임박하면서 셀러 ${seller.abbr}의 요구치가 낮아지는 분위기입니다. ${buyer.name} 프런트가 ${vet.name}(${formatMillions(vet.salary)}) 영입을 위한 다각도 트레이드 시나리오를 검토 중입니다.`,
-        involvedTeams: [buyer.id, seller.id],
-      });
-    } else {
-      rumors.push({
-        id: `rumor-${currentDate}-${i}-${seller.id}`,
-        date: currentDate,
-        urgency: i === 0 ? 'hot' : 'buzz',
-        reporter,
-        headline: `[트레이드 소식] ${seller.abbr}, ${vet.name} 문의 수용 의사 — ${buyer.abbr} 관심 표명`,
-        detail: `${seller.name}(${seller.wins}승 ${seller.losses}패)이 미래 드래프트 자산 확보를 목표로 베테랑 문의를 열어두고 있으며, 컨텐더 ${buyer.name}이 벤치·선발 보강 카드로 주시 중입니다.`,
-        involvedTeams: [seller.id, buyer.id],
-      });
-    }
+    const buyout=stage==='buyout_season';
+    const urgent=stage==='deadline_day'||stage==='panic_window';
+    const why=vet.isExpiring?'계약 만료를 앞둔':vet.age>=27?'경험을 쌓은':'로테이션에서 뛰는';
+    const detail=seller.name+'의 성적은 '+seller.wins+'승 '+seller.losses+'패. '+why+' '+vet.pos+' '+vet.name+'의 연봉은 '+formatMillions(vet.salary)+'입니다. '+buyer.name+'의 전력 보강 방향과 맞을 가능성이 있습니다. 구단 간 접촉은 확인되지 않았습니다.';
+    rumors.push({
+      id:'rumor-'+currentDate+'-'+i+'-'+seller.id,date:currentDate,reporter,
+      playerId:vet.id,playerName:vet.name,sourceTeam:seller.id,targetTeam:buyer.id,
+      urgency:urgent&&i===0?'breaking':i===0?'hot':'buzz',involvedTeams:[seller.id,buyer.id],
+      headline:(buyout?'[바이아웃 전망] ':urgent?'[마감 D-'+Math.max(0,daysLeft)+'] ':'[이적 전망] ')+seller.abbr+'의 '+vet.name+', '+buyer.abbr+'에 맞을까',
+      detail
+    });
   }
 
   return rumors;

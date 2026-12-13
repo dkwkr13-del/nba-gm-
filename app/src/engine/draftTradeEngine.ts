@@ -612,11 +612,13 @@ export function applyDraftNightTrade(params: {
   const summary: LeagueTradeTeamSummary[] = [
     {
       teamId: userTeam.id,
+      receivedPlayerIds:partnerOutPlayers.map(p=>p.id),
       receivedPlayers: partnerOutPlayers.map((p) => `${p.name} (${p.pos}, OVR ${p.ovr})`),
       receivedPicks: userRecPicks,
     },
     {
       teamId: partnerTeam.id,
+      receivedPlayerIds:userOutPlayers.map(p=>p.id),
       receivedPlayers: userOutPlayers.map((p) => `${p.name} (${p.pos}, OVR ${p.ovr})`),
       receivedPicks: partnerRecPicks,
     },

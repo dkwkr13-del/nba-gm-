@@ -654,7 +654,7 @@ export function applyMultiTeamTrade(
       .filter((pk) => pk.toTeamId === tid)
       .map((pk) => `${pk.year} ${pk.round} (from ${pk.fromTeamId})`);
     proposal.swap?.order.forEach((owner,i)=>{if(owner===tid)recPicks.push(proposal.swap!.year+' 스왑 '+(i+1)+'순위')});
-    return { teamId: tid, receivedPlayers: recPlayers, receivedPicks: recPicks };
+    return { teamId: tid, receivedPlayerIds:movedPlayers.filter(m=>m.toId===tid).map(m=>m.player.id),receivedPlayers: recPlayers, receivedPicks: recPicks };
   });
 
   // Build crisp headline highlighting top OVR player moved

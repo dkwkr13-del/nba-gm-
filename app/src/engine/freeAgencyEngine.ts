@@ -600,7 +600,7 @@ export function evaluateFaOfferInterest(params: {
       option: 'PO',
     };
     agentComment = topCompetingOffer
-      ? `에이전트: "${topCompetingOffer.teamAbbr}에서 ${topCompetingOffer.years}년 ${formatMillions(topCompetingOffer.totalValue)} 제안이 들어와 있습니다. 첫해 ${formatMillions(bumpedSal)} + 플레이어 옵션(PO) 수준이면 바로 합의하겠습니다."`
+      ? `에이전트: "다른 구단도 서면 제안을 보냈습니다. 첫해 ${formatMillions(bumpedSal)} + 플레이어 옵션(PO) 수준이면 바로 합의하겠습니다."`
       : `에이전트: "방향성은 좋지만 조건이 살짝 아쉽습니다. ${counterAsk.years}년 첫해 ${formatMillions(bumpedSal)} (PO 포함)으로 조정해 주시면 서명하겠습니다."`;
   } else if (interestScore >= 46) {
     verdict = 'considering';
@@ -812,6 +812,7 @@ export function finalizeFaSigningOnState(params: {
   nextFaState.offers = nextFaState.offers.filter((o) => o.faId !== fa.id);
 
   const signing: CompletedFaSigning = {
+    playerId:newPlayer.id, faId:fa.id,
     id: `sign-${fa.id}-${Date.now()}`,
     date,
     faName: fa.name,
@@ -1144,11 +1145,13 @@ export function applySignAndTrade(params: {
     summary: [
       {
         teamId: recTeamOrig.id,
+        receivedPlayerIds:finalized.signing.playerId?[finalized.signing.playerId]:[],
         receivedPlayers: [`${fa.name} (${fa.pos}, OVR ${fa.ovr} · S&T)`],
         receivedPicks: [],
       },
       {
         teamId: origTeamOrig.id,
+        receivedPlayerIds:outPlayers.map(p=>p.id),
         receivedPlayers: outPlayers.map((p) => `${p.name} (${p.pos}, OVR ${p.ovr})`),
         receivedPicks: proposal.sendPicks.map((pk) => `${pk.year} ${pk.round} (from ${recTeamOrig.abbr})`),
       },

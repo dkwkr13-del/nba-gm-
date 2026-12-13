@@ -461,6 +461,8 @@ export interface SignAndTradeProposal {
 }
 
 export interface CompletedFaSigning {
+  faId?:string;
+  playerId?:string;
   id: string;
   date: string;
   faName: string;
@@ -861,6 +863,7 @@ export interface IncomingTradeOffer {
 }
 
 export interface LeagueTradeTeamSummary {
+  receivedPlayerIds?:string[];
   teamId: string;
   receivedPlayers: string[];
   receivedPicks: string[];
@@ -1525,6 +1528,10 @@ export interface BuyoutCandidate {
 }
 
 export interface DeadlineRumorItem {
+  playerId?:string;
+  playerName?:string;
+  sourceTeam?:string;
+  targetTeam?:string;
   id: string;
   date: string;
   urgency: 'breaking' | 'hot' | 'buzz';
@@ -1551,6 +1558,7 @@ export interface DeadlineMarketState {
 export interface PersistedGameSnapshot {
   meta: SaveSlotMeta;
   state: {
+    wire?: import('../engine/wireModel').NewsWire;
     season: string;
     currentDate: string;
     gamePhase: string;

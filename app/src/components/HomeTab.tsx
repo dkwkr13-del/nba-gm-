@@ -1,3 +1,4 @@
+import {NewsTicker} from './NewsTicker';
 import {
   AlertTriangle,
   ArrowRight,
@@ -223,6 +224,7 @@ export function HomeTab() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <NewsTicker/>
       {/* Urgent Decisions Bar */}
       {urgentItems.length > 0 && (
         <div className="urgent-bar" role="region" aria-label="긴급 결정 사항">

@@ -9,7 +9,7 @@ import {
   DollarSign,
   FastForward,
   FileSignature,
-  Flame,
+  Newspaper,
   Lock,
   RefreshCw,
   Search,
@@ -24,7 +24,6 @@ import {
   computeFaMarketSalary,
   computeTeamCapSheet,
   createEmptyExceptionUsage,
-  evaluateFaOfferInterest,
   evaluateSignAndTradeAI,
   getExceptionCeilingForFa,
   getExceptionLabel,
@@ -82,6 +81,7 @@ function pickDefaultException(
 
 export function FreeAgentsTab() {
   const {
+    wire, actOnNews, currentDate,
     freeAgents,
     freeAgency,
     cba,
@@ -155,17 +155,16 @@ export function FreeAgentsTab() {
     return freeAgency.offers.filter((o) => o.teamId === userTeamId);
   }, [freeAgency, userTeamId]);
 
-  // Highest competing offer map by faId
-  const topRivalOfferByFa = useMemo(() => {
-    const map = new Map<string, (typeof myActiveOffers)[number]>();
-    if (!freeAgency) return map;
-    for (const o of freeAgency.offers) {
-      if (o.teamId === userTeamId || o.status === 'declined') continue;
-      const cur = map.get(o.faId);
-      if (!cur || o.totalValue > cur.totalValue) map.set(o.faId, o);
+  // 정식 매칭권자에게 전달된 RFA 문서를 제외하면 확인된 정보만 공개한다.
+  const reportsByFa = useMemo(()=>{
+    const map=new Map<string,string>();
+    for(const c of wire.cards){
+      if(!c.subject||c.topic!=='market'||c.date>currentDate||c.scope&&c.scope!==userTeamId||map.has(c.subject))continue;
+      if(c.kind==='correction'||c.verdict==='확인')map.set(c.subject,c.kind==='correction'?'정정 도착':'취재 확인');
+      else if(c.kind==='agent'&&c.deadline&&c.deadline>=currentDate)map.set(c.subject,'대리인 주장');
     }
     return map;
-  }, [freeAgency, userTeamId]);
+  },[wire,userTeamId,currentDate]);
 
   const filteredFAs = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -282,21 +281,7 @@ export function FreeAgentsTab() {
     });
   }, [userTeam, selectedFa, effectiveYears, effectiveSalary, offerOption, offerNtc, selectedException, freeAgents, cba, userUsage]);
 
-  const directInterest = useMemo(() => {
-    if (!userTeam || !selectedFa) return null;
-    return evaluateFaOfferInterest({
-      fa: selectedFa,
-      team: userTeam,
-      years: effectiveYears,
-      firstYearSalary: effectiveSalary,
-      annualRaisePct: effectiveRaisePct,
-      option: offerOption,
-      hasNtc: offerNtc,
-      competingOffers: freeAgency?.offers ?? [],
-      cba,
-    });
-  }, [userTeam, selectedFa, effectiveYears, effectiveSalary, effectiveRaisePct, offerOption, offerNtc, freeAgency, cba]);
-
+  const directInterest=selectedFa?wire.cards.find(c=>c.kind==='direct'&&c.id.startsWith('counter/')&&c.scope===userTeamId&&c.subject===selectedFa.id&&c.deadline&&c.deadline>=currentDate):undefined;
   // Sign-and-Trade live validation & AI evaluation
   const canOpenSntForSelected = Boolean(
     freeAgency &&
@@ -353,12 +338,12 @@ export function FreeAgentsTab() {
   }, [teams, freeAgents, freeAgency, sntProposal, cba, seasonStartYear]);
 
   const handleApplyCounterAsk = () => {
-    if (!directInterest?.counterAsk || !excCeiling) return;
-    setOfferYears(Math.min(excCeiling.maxYears, directInterest.counterAsk.years));
+    if (!directInterest?.counter || !excCeiling) return;
+    setOfferYears(Math.min(excCeiling.maxYears, directInterest.counter.years));
     setOfferSalary(
-      Math.max(cba.vetMinCapHit, Math.min(effectiveMaxSal, directInterest.counterAsk.firstYearSalary))
+      Math.max(cba.vetMinCapHit, Math.min(effectiveMaxSal, directInterest.counter.firstYearSalary))
     );
-    setOfferOption(directInterest.counterAsk.option);
+    setOfferOption(directInterest.counter.option);
   };
 
   const handleSubmitDirect = async () => {
@@ -703,7 +688,7 @@ export function FreeAgentsTab() {
                     <th>AGE</th>
                     <th>OVR</th>
                     <th>시장 요구 / 성향</th>
-                    <th>경쟁 오퍼</th>
+                    <th>취재 상황</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -716,7 +701,7 @@ export function FreeAgentsTab() {
                   ) : (
                     filteredFAs.map((fa) => {
                       const isSel = selectedFa?.id === fa.id;
-                      const rival = topRivalOfferByFa.get(fa.id);
+                      const rival = reportsByFa.get(fa.id);
                       const myOff = freeAgency?.offers.find(
                         (o) => o.faId === fa.id && o.teamId === userTeamId
                       );
@@ -781,10 +766,10 @@ export function FreeAgentsTab() {
                           <td style={{ fontSize: 11 }}>
                             {rival ? (
                               <span className="badge badge-sky font-mono" style={{ fontSize: 10 }}>
-                                {rival.teamAbbr} {rival.years}yr {formatMillions(rival.totalValue)}
+                                {rival}
                               </span>
                             ) : (
-                              <span style={{ color: 'var(--text-muted)' }}>경쟁 오퍼 없음</span>
+                              <span style={{ color: 'var(--text-muted)' }}>미확인</span>
                             )}
                           </td>
                         </tr>
@@ -854,33 +839,10 @@ export function FreeAgentsTab() {
               </div>
 
               <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                {/* Competing Rival Top Offer Callout */}
-                {directInterest?.topCompetingOffer && (
-                  <div
-                    style={{
-                      padding: '8px 11px',
-                      borderRadius: 'var(--radius-sm)',
-                      background: 'rgba(56, 189, 248, 0.1)',
-                      border: '1px solid rgba(56, 189, 248, 0.35)',
-                      fontSize: 12,
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 8,
-                    }}
-                  >
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                      <Flame size={14} color="#38bdf8" />
-                      최고 경쟁 오퍼: <strong>{directInterest.topCompetingOffer.teamAbbr}</strong>
-                    </span>
-                    <strong className="font-mono" style={{ color: '#bae6fd' }}>
-                      {directInterest.topCompetingOffer.years}년{' '}
-                      {formatMillions(directInterest.topCompetingOffer.totalValue)} (첫해{' '}
-                      {formatMillions(directInterest.topCompetingOffer.firstYearSalary)})
-                    </strong>
-                  </div>
-                )}
-
+                <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap',fontSize:12}}>
+                  <span>다른 구단의 조건은 비공개 · {reportsByFa.get(selectedFa.id)??'경쟁 상황 미확인'}</span>
+                  <button id="nw-contact-fa" className="btn btn-sm btn-sky" onClick={()=>actOnNews({type:'lead',id:selectedFa.id})}><Newspaper size={14}/> 대리인 문의</button>
+                </div>
                 {effectiveBuilderMode === 'direct' ? (
                   <>
                     {/* Exception Selector */}
@@ -995,61 +957,22 @@ export function FreeAgentsTab() {
                     </div>
 
                     {/* Player Interest Meter & Agent Counter-Ask */}
+                    <div style={{fontSize:12,color:'var(--text-secondary)'}}>
+                      제안 전에는 공개 희망 연봉과 선수 선호만 표시합니다. 조건을 제출하면 대리인의 답변을 받습니다.
+                    </div>
                     {directInterest && (
-                      <div
-                        style={{
-                          background: 'var(--bg-elevated)',
-                          borderRadius: 'var(--radius-sm)',
-                          border: `1px solid ${directInterest.verdict === 'accept_ready' ? 'rgba(74, 222, 128, 0.45)' : 'var(--border-subtle)'}`,
-                          padding: 12,
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: 7,
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
-                          <span style={{ fontWeight: 700 }}>선수 계약 관심도 (Interest Meter)</span>
-                          <strong
-                            className="font-mono"
-                            style={{
-                              fontSize: 14,
-                              color:
-                                directInterest.interestScore >= 74
-                                  ? '#4ade80'
-                                  : directInterest.interestScore >= 60
-                                    ? '#fdb927'
-                                    : '#fb7185',
-                            }}
-                          >
-                            {directInterest.interestScore}%
-                          </strong>
-                        </div>
-                        <div className="rating-bar-bg" style={{ height: 7 }}>
-                          <div
-                            className="rating-bar-fill"
-                            style={{
-                              width: `${directInterest.interestScore}%`,
-                              background:
-                                directInterest.interestScore >= 74
-                                  ? '#4ade80'
-                                  : directInterest.interestScore >= 60
-                                    ? '#fdb927'
-                                    : '#e8174b',
-                            }}
-                          />
-                        </div>
-                        <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                          {directInterest.agentComment}
-                        </div>
-                        {directInterest.counterAsk && (
+                      <div className="panel" style={{padding:12,fontSize:12}}>
+                        <b>{directInterest.source} · {directInterest.date} 회신</b>
+                        <p>{directInterest.body}</p>
+                        {directInterest.counter && (
                           <button
                             type="button"
                             className="btn btn-sm"
                             style={{ alignSelf: 'flex-start', borderColor: 'rgba(253, 185, 39, 0.5)', color: '#fde68a' }}
                             onClick={handleApplyCounterAsk}
                           >
-                            에이전트 역제안 조건 바로 맞추기 ({directInterest.counterAsk.years}년{' '}
-                            {formatMillions(directInterest.counterAsk.firstYearSalary)} · PO)
+                            에이전트 역제안 조건 바로 맞추기 ({directInterest.counter.years}년{' '}
+                            {formatMillions(directInterest.counter.firstYearSalary)} · PO)
                           </button>
                         )}
                       </div>
@@ -1088,7 +1011,7 @@ export function FreeAgentsTab() {
                         ? `RFA 오퍼시트 제출 (${effectiveYears}년 ${formatMillions(effectiveTotalValue)})`
                         : freeAgency?.isMoratorium
                           ? `모라토리엄 구두 합의 제안 (${effectiveYears}년 ${formatMillions(effectiveTotalValue)})`
-                          : `공식 계약 체결 (${effectiveYears}년 ${formatMillions(effectiveTotalValue)})`}
+                          : `계약 제안 (${effectiveYears}년 ${formatMillions(effectiveTotalValue)})`}
                     </button>
                   </>
                 ) : (
@@ -1469,7 +1392,7 @@ export function FreeAgentsTab() {
                           </span>
                         </td>
                         <td style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                          관심도 {off.interestScore}% · 제출 {off.submittedDate}
+                          제출 {off.submittedDate} · 답변은 뉴스·정보망에서 확인
                         </td>
                       </tr>
                     );

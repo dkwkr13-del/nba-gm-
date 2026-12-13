@@ -24,6 +24,9 @@ import { canSign, negotiate } from '../engine/negotiation';
 import { remember } from '../engine/gmRelations';
 import { detailFor, preparePlayer } from '../engine/playerGrowth';
 import { create } from 'zustand';
+import {changeDesk,publishWire,openedWire,agentPitch,receiveCounter} from '../engine/newsWire';
+import {emptyWire,type NewsWire,type DeskAction} from '../engine/wireModel';
+import type {CompletedFaSigning} from '../types/game';
 import { startWorld, nextWorldClass, eligibleClass, toggleWatch } from '../engine/prospectWorld';
 import rawLeagueData from '../data/leagueData.json';
 import {
@@ -225,6 +228,7 @@ function cloneInitialFAs(): FreeAgent[] {
 export type ActiveTab =
   | 'home'
   | 'inbox'
+  | 'news'
   | 'schedule'
   | 'allstar'
   | 'locker'
@@ -241,7 +245,10 @@ export type ActiveTab =
   | 'archive'
   | 'office';
 
-interface GameStore {
+export interface GameStore {
+  wire: NewsWire;
+  selectedNews:string|null;
+  actOnNews:(action:DeskAction)=>Promise<void>;
   season: string;
   seasonStartYear: number;
   currentDate: string;
@@ -471,6 +478,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       inbox: state.inbox.slice(0, 80),
       prepReviewed: state.prepReviewed,
       leagueTrades: state.leagueTrades.slice(0, 120),
+      wire:state.wire,
       userTradeBlockIds: state.userTradeBlockIds,
       scouting: state.scouting,
       upcomingDraftClass: state.upcomingDraftClass,
@@ -1024,7 +1032,19 @@ function runSimulationUntil(
   };
 }
 
-export const useGameStore = create<GameStore>((set, get) => ({
+// 같은 경기·계약이 단건 조작과 묶음 진행 양쪽에서 한 번만 발행되도록 확정 지점에서 처리한다.
+export const useGameStore = create<GameStore>((commit, get) => {
+ const set=(update:Partial<GameStore>|((state:GameStore)=>Partial<GameStore>),signed?:CompletedFaSigning[])=>commit(prev=>{
+   const patch=typeof update==='function'?update(prev):update;
+   const next={...prev,...patch};
+   if(!next.userTeamId)return patch;
+   if(patch.wire)return patch.wire.asOf?patch:{...patch,wire:openedWire(next)};
+   if(!['currentDate','inbox','teams','schedule','leagueTrades','lockerRoom','scouting','freeAgency','offseason','currentAwards','deadlineMarket','recentResults','seasonHistory'].some(key=>Object.hasOwn(patch,key)))return patch;
+   return {...patch,wire:publishWire(prev,next,signed)};
+ });
+ return ({
+  wire:emptyWire(),
+  selectedNews:null,
   season: initialData.meta.season,
   seasonStartYear: 2026,
   currentDate: initialData.meta.startDate,
@@ -1155,6 +1175,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       selectedMessageId: initInbox[0]?.id ?? null,
       prepReviewed: false,
       leagueTrades: [],
+      wire:emptyWire(),selectedNews:null,
       userTradeBlockIds: [],
       counterOfferDraft: null,
       scouting: startWorld(createInitialScoutingState(freshDraftClass, 2027),freshDraftClass),
@@ -1174,6 +1195,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
       toast: { message: `${team.name} 2026-27 프리시즌 시작! 소식함과 미디어 데이를 확인하세요.`, tone: 'success' },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  actOnNews:async action=>{
+    const state=get();
+    const {message,error,...changes}=changeDesk(state,action);
+    if(error){set({toast:{message:error,tone:'error'}});return;}
+    const lead=action.type==='lead'?state.freeAgents.find(f=>f.id===action.id):null;
+    const selected=lead?agentPitch(state,lead).id:action.type==='open'?action.id:null;
+    set({...changes,...(selected?{activeTab:'news' as const,selectedNews:selected}:{}),
+      ...(message?{toast:{message,tone:'info' as const}}:{})});
+    if(!['open','read'].includes(action.type))await get().saveToSlot(0,'자동 저장 (AUTO)');
   },
 
   watchProspect: async(id)=>{
@@ -4098,7 +4130,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     // Regular Season (non-July FA) immediate signing when player accepts
     if (!state.freeAgency) {
       if (interest.verdict !== 'accept_ready' && input.exceptionUsed !== 'two_way') {
-        set({ toast: { message: interest.agentComment, tone: 'error' } });
+        set({wire:receiveCounter(state,fa,interest,offerObj.id),toast: { message: interest.agentComment, tone: 'error' } });
+        await get().saveToSlot(0,'자동 저장 (AUTO)');
         return false;
       }
       const tempFaState: FreeAgencyState = {
@@ -4131,7 +4164,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         freeAgents: fin.freeAgents,
         logs: [log, ...state.logs].slice(0, 200),
         toast: { message: `${fa.name} 영입 완료! (${input.years}년 ${formatMillions(totalValue)})`, tone: 'success' },
-      });
+      },[fin.signing]);
       await get().saveToSlot(0, '자동 저장 (AUTO)');
       return true;
     }
@@ -4147,6 +4180,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       nextFaState.offers.push(offerObj);
       set({
         freeAgency: nextFaState,
+        wire:publishWire(state,{...state,freeAgency:nextFaState,wire:receiveCounter(state,fa,interest,offerObj.id)}),
         toast: { message: interest.agentComment, tone: 'info' },
       });
       return false;
@@ -4560,7 +4594,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       activeTab: 'home',
       logs: [log, ...marketLogs, ...state.logs].slice(0, 200),
       toast: { message: `${nextSeasonLabel} 트레이닝 캠프가 시작되었습니다!`, tone: 'success' },
-    });
+    },faState.completedSignings);
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
@@ -4702,6 +4736,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         selectedMessageId: restoredInbox[0]?.id ?? null,
         prepReviewed: snap.state.prepReviewed ?? false,
         leagueTrades: snap.state.leagueTrades ?? [],
+        wire:snap.state.wire??emptyWire(snap.state.currentDate),selectedNews:null,
         userTradeBlockIds: snap.state.userTradeBlockIds ?? [],
         counterOfferDraft: null,
         ...draft,
@@ -4753,4 +4788,5 @@ export const useGameStore = create<GameStore>((set, get) => ({
       set({ toast: { message: '유효하지 않은 세이브 JSON 파일입니다.', tone: 'error' } });
     }
   },
-}));
+ });
+});

@@ -11,6 +11,7 @@ import {
   Home,
   Layers,
   Mail,
+  Newspaper,
   MessageSquare,
   Sliders,
   Star,
@@ -31,6 +32,7 @@ const AllStarTab = lazy(() => import('./components/AllStarTab').then((m) => ({ d
 const DevelopmentTab = lazy(() => import('./components/DevelopmentTab').then((m) => ({ default: m.DevelopmentTab })));
 const StandingsTab = lazy(() => import('./components/StandingsTab').then((m) => ({ default: m.StandingsTab })));
 const RosterTab = lazy(() => import('./components/RosterTab').then((m) => ({ default: m.RosterTab })));
+const NewsDesk = lazy(() => import('./components/NewsDesk').then(m=>({default:m.NewsDesk})));
 const TradeTab = lazy(() => import('./components/TradeTab').then((m) => ({ default: m.TradeTab })));
 const TacticsTab = lazy(() => import('./components/TacticsTab').then((m) => ({ default: m.TacticsTab })));
 const FinanceTab = lazy(() => import('./components/FinanceTab').then((m) => ({ default: m.FinanceTab })));
@@ -73,6 +75,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: 'home', label: '홈 대시보드', icon: Home },
       { id: 'inbox', label: '소식함', icon: Mail },
+      { id: 'news', label: '뉴스·정보망', icon: Newspaper },
       { id: 'locker', label: '라커룸 & 미디어', icon: MessageSquare },
     ],
   },
@@ -243,6 +246,7 @@ export default function App() {
               <Suspense fallback={<TabLoadingFallback />}>
                 {activeTab === 'home' && <HomeTab />}
                 {activeTab === 'inbox' && <InboxTab />}
+                {activeTab === 'news' && <NewsDesk />}
                 {activeTab === 'locker' && <LockerRoomTab />}
                 {activeTab === 'schedule' && <ScheduleTab />}
                 {activeTab === 'allstar' && <AllStarTab />}
