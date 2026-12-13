@@ -127,6 +127,26 @@ describe('어린 선수의 실전 경험과 성장 시점', () => {
     expect(ready).toBeGreaterThan(rest);
     expect(rest / 300).toBeGreaterThan(rehab / 300 + 0.6);
   });
+  it('20세의 충분한 G리그 실전은 벤치보다 빠르고, 장기 로테이션 합류에 가까운 성장 기회를 준다', () => {
+    const weights = [0, 0, 0, 0];
+    for (let i = 0; i < 300; i++) {
+      const p = one(i);
+      const bench = { gp: 4, min: 4 * 3 };
+      weights[0] += seasonGrowth(p, 2028, bench).ovr - p.ovr;
+      weights[3] += seasonGrowth(p, 2028, active).ovr - p.ovr;
+      for (const [j, gp] of [5, 25].entries()) {
+        p.gLeagueStats = { gp, mpg: 30, ppg: 13, rpg: 5, apg: 3, fgPct: 44, nbaAdjPpg: 7.8 };
+        weights[j + 1] += seasonGrowth(p, 2028, bench).ovr - p.ovr;
+      }
+    }
+    const [bench, visit, assigned, rotation] = weights.map((n) => n / 300);
+    expect(bench).toBeLessThan(visit);
+    expect(visit).toBeLessThan(assigned);
+    expect(assigned).toBeGreaterThan(2.2);
+    expect(assigned).toBeLessThanOrEqual(rotation);
+    expect(rotation).toBeGreaterThanOrEqual(2.5);
+    expect(rotation - assigned).toBeLessThan(0.5);
+  });
   it('결산 직전 훈련으로 이미 8점 오르면 추가 OVR 상승은 없으며 숨은 잠재력도 변하지 않는다', () => {
     for (let i = 0; i < 50; i++) {
       const p = one(i);

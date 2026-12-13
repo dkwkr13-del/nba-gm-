@@ -171,7 +171,7 @@ export function seasonGrowth(p: Athlete, year: number, stats?: GrowthStats, coac
     // 입단 당시 준비도가 기록된 신인은 실전 적응이 가장 빠른 19~22세에
     // 성장 기회를 더 크게 쓰고 25세부터 기존 곡선으로 돌아온다 (§55).
     const rookie = !!p.rookieMeta?.debut;
-    const pace = !rookie || a >= 25 ? 1.55 : a <= 21 ? 2.7 : a === 22 ? 2.3 : a === 23 ? 1.95 : 1.75;
+    const pace = !rookie || a >= 25 ? 1.55 : a <= 21 ? 3.6 : a === 22 ? 3.25 : a === 23 ? 2.45 : 2.1;
     const progress = Math.min(1, pace / (27 - a)) * opportunity;
     const focus=(work-.5)*1.15+Math.min(.45,coach*.18);
     const distance = growthDistance(
@@ -182,7 +182,7 @@ export function seasonGrowth(p: Athlete, year: number, stats?: GrowthStats, coac
       (key) => roll(seed + '/transition/' + key)
     );
     const gain = distance >= 0 ? distance * progress : Math.max(-1.25, distance * 0.2);
-    step = gain + noise * (rookie && a <= 22 ? 1.35 : 0.96) + focus;
+    step = gain + noise * (rookie && a <= 22 ? 1.55 : 0.96) + focus;
     if(!inLeague&&!gLeague)step=step*.58-.55;
     else if(!played&&!gLeague)step-=.55;
     if(missed>=30&&step>0)step*=missed>41?.45:.74;
