@@ -4,10 +4,11 @@ import {changeClub,signedService,qualifyingOffer,qualifiesForNtc} from './contra
 import {targetSize} from './twoWaySeason';
 import {bidBudget,makeBidRoom} from './aiFinance';
 import {relationDiscount} from './clubRelations';
-import {issueTpe,maxBand} from './exchange';
+import { issueTpe, maxBand, minException, tradeCredit } from './exchange';
+import { originTerms } from './signTradeOrigin';
 import {apronExtras,apronPay,bindCap,book,convertMle,payroll,salarySchedule} from './financeBook';
 import { validateLedger } from './pickLedger';
-import { transferFuturePicks } from './tradeEngine';
+import { getTradablePicks, transferFuturePicks } from './tradeEngine';
 import { detailFor } from './playerGrowth';
 import type {
   ActivityLog,
@@ -449,6 +450,7 @@ export function validateFaContractOffer(params: {
   const sheet = computeTeamCapSheet(team, fa.prevTeamId===team.id?freeAgents.filter(f=>f.id!==fa.id):freeAgents, cba, usage);
 
   const isTwoWay = exceptionUsed === 'two_way';
+  if (exceptionUsed === 'sign_and_trade') reasons.push('사인앤트레이드는 원소속팀이 참여하는 별도 거래로 제안하세요.');
   if(exceptionUsed==='qualifying'&&(fa.prevTeamId!==team.id||firstYearSalary!==fa.qoSalary||years!==1||params.option!=='none'||hasNtc))
     reasons.push('퀄리파잉 오퍼는 원소속팀의 지정 금액으로 1년 보장 계약만 가능합니다.');
   if(!Number.isInteger(years)||!Number.isInteger(firstYearSalary)||firstYearSalary<=0)reasons.push('계약 기간과 첫해 급여는 양의 정수여야 합니다.');
@@ -882,6 +884,11 @@ export function finalizeFaSigningOnState(params: {
 // =========================================================================
 
 export interface SignAndTradeValidation {
+  originCeiling?: number;
+  originMaxIn?: number;
+  originHardCap?: '1st' | '2nd' | null;
+  originTpe?: number;
+  receivingMaxIn?: number;
   valid: boolean;
   reasons: string[];
   bycApplied: boolean;
@@ -917,6 +924,12 @@ export function validateSignAndTrade(params: {
     };
   }
 
+  if (freeAgency.isMoratorium || freeAgency.currentDate < freeAgency.moratoriumEndDate) {
+    reasons.push('모라토리엄 기간에는 조건만 조정할 수 있습니다. ' + freeAgency.moratoriumEndDate + '부터 실행할 수 있습니다.');
+  }
+  if (freeAgency.currentDate > freeAgency.closingDate || freeAgency.offseasonYear !== seasonStartYear) {
+    reasons.push('해당 연도 FA 시장이 마감되었습니다.');
+  }
   if (fa.prevTeamId !== origTeam.id || fa.renounced) {
     reasons.push('사인앤트레이드는 원소속 구단이 버드권을 유지 중인 미계약 FA에게만 가능합니다.');
   }
@@ -926,12 +939,16 @@ export function validateSignAndTrade(params: {
   if (freeAgency.offers.some((o) => o.faId === fa.id && o.status === 'offer_sheet_rfa')) {
     reasons.push('이미 오퍼시트가 제출된 RFA 선수는 사인앤트레이드할 수 없습니다.');
   }
-  if (proposal.years !== 3 && proposal.years !== 4) {
-    reasons.push('NBA CBA 규정상 사인앤트레이드 계약 기간은 3년 또는 4년이어야 합니다.');
+  if (freeAgency.offers.some(o => o.faId === fa.id && o.status === 'verbal_agreed')) {
+    reasons.push('이미 구두 합의가 진행 중인 선수입니다.');
+  }
+  if (!['none', 'PO', 'TO'].includes(proposal.option) ||
+      ![3, 4].includes(proposal.years) || (proposal.years === 3 && proposal.option !== 'none')) {
+    reasons.push('사인앤트레이드는 옵션을 빼고 3년 이상, 옵션을 포함해 최대 4년입니다.');
   }
 
   const maxSal = getPlayerMaxSalary(fa.age, cba,fa.serviceYears);
-  if (proposal.firstYearSalary < cba.vetMinCapHit || proposal.firstYearSalary > maxSal) {
+  if (!Number.isSafeInteger(proposal.firstYearSalary) || proposal.firstYearSalary < cba.vetMinCapHit || proposal.firstYearSalary > maxSal) {
     reasons.push(`연봉은 ${formatMoney(cba.vetMinCapHit)} ~ ${formatMoney(maxSal)} 범위여야 합니다.`);
   }
 
@@ -939,69 +956,58 @@ export function validateSignAndTrade(params: {
     .map((id) => recTeam.players.find((p) => p.id === id && !p.isTwoWay))
     .filter((p): p is Player => Boolean(p));
 
+  if (sentPlayers.length !== proposal.sendPlayerIds.length || new Set(proposal.sendPlayerIds).size !== sentPlayers.length) {
+    reasons.push('우리 구단의 정규 계약 선수만 중복 없이 보상에 넣을 수 있습니다.');
+  }
+  const owned = getTradablePicks(recTeam, seasonStartYear);
+  if (proposal.sendPicks.some(p => !owned.some(v => v.assetId === p.assetId && v.year === p.year && v.round === p.round)) ||
+      new Set(proposal.sendPicks.map(p => p.assetId ?? p.year + p.round)).size !== proposal.sendPicks.length) {
+    reasons.push('보상 지명권이 중복되거나 거래 가능한 지명권 목록에서 변경되었습니다.');
+  }
   if (sentPlayers.length === 0 && proposal.sendPicks.length === 0) {
     reasons.push('원소속 구단에 보낼 보상 자산(선수 또는 드래프트 픽)을 최소 1개 이상 선택하세요.');
   }
 
   const sentSalary = sentPlayers.reduce((a, p) => a + p.salary, 0);
   const recIncoming = proposal.firstYearSalary;
-  const recPostPayroll = recTeam.payroll - sentSalary + recIncoming;
+  const recSheet = computeTeamCapSheet(recTeam, freeAgents, cba);
+  const origSheet = computeTeamCapSheet(origTeam, freeAgents.filter(f => f.id !== fa.id), cba);
+  const recPostPayroll = recSheet.committedPayroll - sentSalary + recIncoming;
   const sentExtras = apronExtras(sentPlayers, recTeam.finance?.year ?? freeAgency.offseasonYear);
-  const recPostApron = apronPay(recTeam,recPostPayroll) - sentExtras + outstandingQo(recTeam,freeAgents);
-  const origApron = apronPay(origTeam) + outstandingQo(origTeam,freeAgents,fa.id);
-
-  // 1st Apron Hard Cap rule for S&T acquiring team (2023/2026-27 NBA CBA)
+  const recPostApron = recSheet.apronPayroll - sentSalary - sentExtras + recIncoming;
+  const origPostApron = origSheet.apronPayroll + sentSalary + sentExtras;
   if (recPostApron > cba.firstApron) {
     reasons.push(
-      `${recTeam.abbr}: 사인앤트레이드 영입 구단은 1st Apron(${formatMillions(cba.firstApron)}) 하드캡을 초과할 수 없습니다 (예상 ${formatMillions(recPostApron)}).`
+      `${recTeam.abbr} · 사인앤트레이드 영입 뒤 1차 에이프런 ${formatMillions(cba.firstApron)} 초과 (예상 ${formatMillions(recPostApron)})`
     );
   }
 
-  // Receiving team salary matching
-  let recMaxIn = 0;
-  if (recTeam.payroll < cba.salaryCap) {
-    recMaxIn = sentSalary + (cba.salaryCap - recTeam.payroll);
-  }
-  const bandMax=maxBand(sentSalary,cba);
-  const allowedRecIn = Math.max(recMaxIn, bandMax);
+  const credit = sentPlayers.reduce((total, p) => total + tradeCredit(p, seasonStartYear), 0);
+  const roomAfterTrade = cba.salaryCap - recSheet.capChargeTotal + sentSalary;
+  const allowedRecIn = Math.max(roomAfterTrade, maxBand(credit, cba));
   if (recIncoming > allowedRecIn) {
-    reasons.push(
-      `${recTeam.abbr} 연봉 매칭 부족: 영입 ${formatMillions(recIncoming)} > 허용 ${formatMillions(allowedRecIn)} (송출 선수 연봉을 늘리세요)`
-    );
+    reasons.push(`${recTeam.abbr} · 영입 ${formatMillions(recIncoming)} > 연봉 매칭 한도 ${formatMillions(allowedRecIn)}`);
   }
 
-  // BYC (Base Year Compensation) 50% rule on Origin Team outgoing salary
-  const prevSal = fa.prevSalary ?? cba.vetMinCapHit;
-  const bycApplied = origTeam.payroll >= cba.salaryCap && recIncoming >= prevSal * 1.2;
-  const originOutgoingCredit = bycApplied
-    ? Math.max(prevSal, Math.round(recIncoming * 0.5))
-    : recIncoming;
-
-  // Origin team incoming salary matching (against BYC credit)
-  const origPostApron = origApron + sentSalary + sentExtras;
-  if (sentSalary > 0) {
-    let origMaxIn =
-      origTeam.payroll < cba.salaryCap ? originOutgoingCredit + (cba.salaryCap - origTeam.payroll) : 0;
-    const origBand=origApron>cba.secondApron?0:origPostApron>cba.firstApron?originOutgoingCredit:maxBand(originOutgoingCredit,cba);
-    origMaxIn = Math.max(origMaxIn, origBand);
-    if (sentSalary > origMaxIn) {
-      reasons.push(
-        `${origTeam.abbr} BYC 연봉 매칭 초과: 수령 ${formatMillions(sentSalary)} > BYC 허용 ${formatMillions(origMaxIn)} (송출 연봉을 줄이세요)`
-      );
-    }
-    if (origTeam.hardCap === '1st' && origPostApron > cba.firstApron) {
-      reasons.push(`${origTeam.abbr}: 1st Apron 하드캡 초과로 해당 연봉을 수령할 수 없습니다.`);
-    }
-    if (origTeam.hardCap === '2nd' && origPostApron > cba.secondApron) {
-      reasons.push(`${origTeam.abbr}: 2nd Apron 하드캡 초과로 해당 연봉을 수령할 수 없습니다.`);
-    }
+  const matchedReturn = sentPlayers.reduce((sum,p) => sum + (minException(p,cba) ? 0 : p.salary), 0);
+  const origin = originTerms(teams, fa, cba, seasonStartYear, origSheet.capChargeTotal, recIncoming, matchedReturn, origPostApron);
+  if (recIncoming > origin.originCeiling) {
+    reasons.push(origTeam.abbr + ' · 원소속팀의 버드권·캡 공간·거절한 옵션을 반영한 첫해 한도는 ' + formatMillions(origin.originCeiling) + '입니다.');
+  }
+  if (matchedReturn > origin.originMaxIn) {
+    reasons.push(`${origTeam.abbr} · 보상 선수 ${formatMillions(matchedReturn)} > 연봉 매칭 한도 ${formatMillions(origin.originMaxIn)}`);
   }
 
   // Roster limits (10..15)
   const recStdAfter = recTeam.players.filter((p) => !p.isTwoWay).length - sentPlayers.length + 1;
   const origStdAfter = origTeam.players.filter((p) => !p.isTwoWay).length + sentPlayers.length;
   if(recPostApron+Math.max(0,14-recStdAfter)*cba.vetMinCapHit>cba.firstApron)reasons.push(recTeam.id+' · 영입 후 14명까지 충원할 최저연봉 여유가 없습니다.');
-  const originLimit=origTeam.hardCap==='1st'?cba.firstApron:origTeam.hardCap==='2nd'?cba.secondApron:Infinity;
+  if (recTeam.players.length + (recTeam.campCount ?? 0) - sentPlayers.length + 1 > 21 ||
+      origTeam.players.length + (origTeam.campCount ?? 0) + sentPlayers.length > 21) {
+    reasons.push('캠프를 포함한 명단은 구단별 21명까지입니다.');
+  }
+  const caps = [origTeam.hardCap, origin.originHardCap];
+  const originLimit = caps.includes('1st') ? cba.firstApron : caps.includes('2nd') ? cba.secondApron : Infinity;
   if(origPostApron+Math.max(0,14-origStdAfter)*cba.vetMinCapHit>originLimit)reasons.push(origTeam.id+' · 영입 후 14명까지 충원할 최저연봉 여유가 없습니다.');
   if (recStdAfter > 15) reasons.push(`${recTeam.abbr}: 표준 로스터 15명 초과 (${recStdAfter}명)`);
   if (recStdAfter < 10) reasons.push(`${recTeam.abbr}: 최소 로스터 10명 미달 (${recStdAfter}명)`);
@@ -1041,8 +1047,9 @@ export function validateSignAndTrade(params: {
   return {
     valid: reasons.length === 0,
     reasons,
-    bycApplied,
-    originOutgoingCredit,
+    ...origin,
+    originCeiling: Math.min(maxSal, origin.originCeiling),
+    receivingMaxIn: allowedRecIn,
     receivingIncomingSalary: recIncoming,
     receivingPostPayroll: recPostPayroll,
     receivingPostApron: recPostApron,
@@ -1096,7 +1103,7 @@ export function evaluateSignAndTradeAI(params: {
 
   const originComment = originAccepted
     ? `GM ${origTeam.gm.name} (${origTeam.abbr}): "FA로 공짜로 떠나보내는 것보다 좋은 보상 패키지입니다. 사인앤트레이드에 협조하겠습니다!"`
-    : `GM ${origTeam.gm.name} (${origTeam.abbr}): "사인앤트레이드를 도와주려면 드래프트 픽이나 쓸 만한 로테이션 자원을 조금 더 보태주세요. (현재 가치 ${compValue} / 필요 ${minCompRequired})"`;
+    : `GM ${origTeam.gm.name} (${origTeam.abbr}): "사인앤트레이드를 도와주려면 드래프트 픽이나 쓸 만한 로테이션 자원을 조금 더 보태주세요."`;
 
   return {
     playerAccepted: playerEval.interestScore >= 68,
@@ -1123,6 +1130,8 @@ export function applySignAndTrade(params: {
   inboxMessage: InboxMessage;
 } {
   const { proposal, cba, season } = params;
+  const terms = validateSignAndTrade({ ...params, seasonStartYear: params.freeAgency.offseasonYear });
+  if (!terms.valid) throw new Error(terms.reasons[0]);
   const fa = params.freeAgents.find((f) => f.id === proposal.faId)!;
   const recTeamOrig = params.teams.find((t) => t.id === proposal.receivingTeamId)!;
   const origTeamOrig = params.teams.find((t) => t.id === proposal.originTeamId)!;
@@ -1166,8 +1175,10 @@ export function applySignAndTrade(params: {
 
   transferFuturePicks(movedTeams,proposal.sendPicks.map(pk=>({...pk,fromTeamId:recTeam.id,toTeamId:origTeam.id})));
 
-  const sentTotal=outPlayers.reduce((sum,p)=>sum+(p.isTwoWay?0:p.salary),0);
-  if(origTeam.payroll<=cba.secondApron)issueTpe(origTeam,params.freeAgency.currentDate,sntOffer.firstYearSalary-sentTotal,fa.name,true);
+  if (terms.originTpe) issueTpe(origTeam, params.freeAgency.currentDate, terms.originTpe, fa.name, true);
+  if (terms.originHardCap) {
+    bindCap(origTeam, terms.originHardCap, terms.originHardCap === '1st' ? '사인앤트레이드 연봉 추가 수령' : '사인앤트레이드 송출액 매칭');
+  }
   origTeam.payroll = payroll(origTeam);
   recTeam.payroll = payroll(recTeam);
   origTeam.teamOvr = computeTeamOvr(origTeam.players);

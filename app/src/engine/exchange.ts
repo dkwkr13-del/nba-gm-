@@ -73,7 +73,7 @@ export function salaryMatch(t: Team, outs: Player[], ins: Player[], cba: CBAConf
       .sort((a, b) => a.end.localeCompare(b.end) || a.amount - b.amount)[0];
     if (tpe) {
       maxIn = tpe.amount + exempt;
-      cap = leagueYear(tpe.date) === year ? null : '1st';
+      cap = leagueYear(tpe.date) !== year ? '1st' : tpe.snt ? '2nd' : null;
     }
   }
   if (!tpe && postApron > cba.secondApron && credit.length >= 2 && sum(matched) > Math.max(...credit))
@@ -112,7 +112,13 @@ export function recordExchange(
   bindCap(
     t,
     m.cap,
-    m.tpe ? '전년도 TPE 사용' : m.cap === '1st' ? '트레이드 연봉 추가 수령' : '트레이드 연봉 합산'
+    m.tpe
+      ? m.cap === '1st'
+        ? '전년도 TPE 사용'
+        : '사인앤트레이드 TPE 사용'
+      : m.cap === '1st'
+        ? '트레이드 연봉 추가 수령'
+        : '트레이드 연봉 합산'
   );
   convertMle(t, cba, m.postApron);
   if (m.issued > 0)

@@ -239,6 +239,9 @@ describe('Phase 6A: July Free Agency, Cap Holds, RFA 48h Matching, CBA Exception
       cba,
     });
 
+    // 7월 6일 효력 발생 이후 양 팀의 보유 자산으로 체결한다.
+    faInit.freeAgency.isMoratorium = false;
+    faInit.freeAgency.currentDate = faInit.freeAgency.moratoriumEndDate;
     // Pick a strong UFA from another team (not LAL)
     const targetUfa = faInit.freeAgents.find(
       (f) => f.prevTeamId && f.prevTeamId !== 'LAL' && !f.isRfa && !f.renounced && f.ovr >= 80
@@ -265,6 +268,8 @@ describe('Phase 6A: July Free Agency, Cap Holds, RFA 48h Matching, CBA Exception
     const sendPlayer = teams[recIdx].players[0]; // $18M matching contract
     const sntSalary = Math.max(20_000_000, Math.min(26_000_000, targetUfa.askingSalary));
 
+    teams[recIdx].picks.secondRound['2028'] = 'Own';
+    teams[recIdx].picks.secondRound['2029'] = 'Own';
     // Invalid 2-year S&T rejected
     const bad2Yr: SignAndTradeProposal = {
       faId: targetUfa.id,
@@ -286,10 +291,10 @@ describe('Phase 6A: July Free Agency, Cap Holds, RFA 48h Matching, CBA Exception
     });
     expect(badCheck.valid).toBe(false);
 
-    // Valid 3-year S&T
+    // 옵션을 제외하고도 3년인 4년 계약
     const goodSnt: SignAndTradeProposal = {
       ...bad2Yr,
-      years: 3,
+      years: 4,
       sendPicks: [
         { year: '2028', round: '2R', desc: 'Own 2R' },
         { year: '2029', round: '2R', desc: 'Own 2R' },
@@ -303,6 +308,7 @@ describe('Phase 6A: July Free Agency, Cap Holds, RFA 48h Matching, CBA Exception
       cba,
       seasonStartYear: 2027,
     });
+    expect(goodCheck.reasons).toEqual([]);
     expect(goodCheck.valid).toBe(true);
 
     const ai = evaluateSignAndTradeAI({

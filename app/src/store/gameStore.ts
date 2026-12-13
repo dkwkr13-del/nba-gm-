@@ -4345,6 +4345,11 @@ export const useGameStore = create<GameStore>((commit, get) => {
     const state = get();
     if (!state.freeAgency || !state.userTeamId) return false;
 
+    if (state.userTeamId !== proposal.receivingTeamId || state.currentDate !== state.freeAgency.currentDate) {
+      set({toast:{message:'현재 소속 구단이나 FA 진행일이 달라졌습니다. 제안 조건을 다시 확인하세요.', tone:'error'}});
+      return false;
+    }
+
     const val = validateSignAndTrade({
       teams: state.teams,
       freeAgents: state.freeAgents,
