@@ -275,6 +275,15 @@ describe('장기 커리어와 재회', () => {
     const now = get();
     expect(now.currentDate, JSON.stringify(snapshots)).toBe('2027-10-01');
     expect(now.seasonHistory).toHaveLength(1);
+    expect(now.seasonHistory[0].userTeamId).toBe('');
+    expect(now.seasonHistory[0].userConfRank).toBe(0);
+    const growth = now.seasonHistory[0].growth!;
+    expect(growth.length).toBeGreaterThan(0);
+    expect(growth.every((p) => p.age <= 25 && p.after - p.before >= 2 && p.gm !== now.jobs!.user)).toBe(true);
+    const credited = Object.values(now.jobs!.people)
+      .flatMap((p) => p.terms)
+      .reduce((n, t) => n + t.developed, 0);
+    expect(credited).toBe(growth.filter((p) => !!p.gm).length);
     expect(now.jobs!.posts.BOS.gm).not.toBe(now.jobs!.user);
     expect(activeGM(now.jobs!).terms).toHaveLength(1);
     expect(!!now.frontOffice).toBe(false);

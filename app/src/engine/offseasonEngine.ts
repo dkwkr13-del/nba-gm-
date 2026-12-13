@@ -6,7 +6,7 @@ import {yearsOfService,endYear,nextBook,projectedCba,salaryLines,salarySchedule}
 import { profileOf } from './draftIntel';
 import { generateClass } from './draftClass';
 import { detailFor, preparePlayer, seasonGrowth } from './playerGrowth';
-import type { CBAConfig, DraftContractType, DraftProspect, FreeAgent, Player, Team } from '../types/game';
+import type { CBAConfig, DraftContractType, DraftProspect, FreeAgent, Player, Team, YouthProgress } from '../types/game';
 import { computeTeamOvr } from '../utils/format';
 import {
   buildExpiringFreeAgentMeta,computeTeamCapSheet,
@@ -131,11 +131,13 @@ export function rolloverToNextSeason(
   freeAgents: FreeAgent[];
   cba: CBAConfig;
   retiredNames: string[];
+  growth: YouthProgress[];
   retiredPlayers: { id: string; name: string; teamId: string; ovr: number;age?:number;medical?:boolean }[];
 } {
   const newCba = projectedCba(cba);
 
   const retiredNames: string[] = [];
+  const growthRows: YouthProgress[] = [];
   const retiredPlayers: { id: string; name: string; teamId: string; ovr: number;age?:number;medical?:boolean }[] = [];
   const nextFAs: FreeAgent[]=[];
   for(const f of freeAgents){
@@ -183,6 +185,13 @@ export function rolloverToNextSeason(
       const growth = seasonGrowth(p, nextYearStart, stats[p.id], devBoost,health.delta);
       const nextOvr = growth.ovr;
       const delta = nextOvr - p.ovr;
+      // 만료·FA 이적 전에 이번 시즌을 마친 구단과 당시의 단장을 남긴다.
+      if (nextAge <= 25 && delta >= 2) {
+        growthRows.push({
+          club: t.id, gm: t.gm?.personId ?? null, id: p.id, name: p.name,
+          age: nextAge, before: p.ovr, after: nextOvr,
+        });
+      }
       const nextRookieMeta = advanceRookieCeilingForNewSeason(p, nextOvr, delta);
 
       const end=endYear(p,nextYearStart-1);
@@ -268,7 +277,7 @@ export function rolloverToNextSeason(
     };
   });
 
-  return { teams: nextTeams, freeAgents: nextFAs, cba: newCba, retiredNames, retiredPlayers };
+  return { teams: nextTeams, freeAgents: nextFAs, cba: newCba, retiredNames, retiredPlayers, growth: growthRows };
 }
 
 // FA 위임 때는 전 구단, 직접 진행 뒤에는 상대 구단만 정리한다.

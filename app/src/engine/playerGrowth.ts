@@ -140,7 +140,7 @@ function veteranRetention(age: number, major: boolean, s?: GrowthStats) {
   const impact = (s.pts + s.reb + s.ast + s.stl + s.blk - (s.fga - s.fgm) - (s.fta - s.ftm) - s.tov) / s.gp;
   return Math.max(0, Math.min(.3, (impact - 16) * .04));
 }
-export function seasonGrowth(p: Athlete, year: number, stats?: GrowthStats, coach = 0, recovery = 0) {
+export function seasonGrowth(p: Athlete, year: number, stats?: GrowthStats, coach = 0, recovery = 0, asOf = year + '-06-30') {
   const d = detailFor(p);
   const { work, patience, seed, peak } = d.hidden;
   const chance = (key: string) => roll(seed + '/' + year + '/' + key);
@@ -195,7 +195,7 @@ export function seasonGrowth(p: Athlete, year: number, stats?: GrowthStats, coac
     const list = axes[axis];
     ratings[axis] = limit(ratings[axis] + list.reduce((s,k) => s + skills[k] - d.skills[k], 0) / list.length, 40);
   }
-  const updated = record(d, skills, year + '-07-01', '시즌 결산', p.ovr, ovr);
+  const updated = record(d, skills, asOf, '시즌 결산', p.ovr, ovr);
   return { ovr, ratings, developmentProfile: { ...updated, priorRupture:major, openingOvr: ovr, drift, baseline: { ...skills } } };
 }
 

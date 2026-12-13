@@ -85,7 +85,7 @@ describe('player development', () => {
     const year = rolloverToNextSeason([{...bos, players:[rookie,expiring]}], [], data.cba, 2027);
     expect(year.teams[0].players[0]).toEqual(rookie);
     expect(year.freeAgents[0].developmentProfile?.origin).toBe(expiring.id);
-    expect(year.freeAgents[0].developmentProfile?.history[0].event).toBe('시즌 결산');
+    expect(year.freeAgents[0].developmentProfile?.history[0]).toMatchObject({event:'시즌 결산',date:'2027-06-30'});
     const second = rolloverToNextSeason(year.teams, year.freeAgents, year.cba, 2028);
     expect(second.teams[0].players[0].rookieMeta?.yearsPro).toBe(1);
     expect(second.teams[0].players[0].age).toBe(rookie.age+1);

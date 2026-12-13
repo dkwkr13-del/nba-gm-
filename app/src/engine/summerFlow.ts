@@ -53,6 +53,7 @@ export function runSummer(ctx: SummerContext, cmd: SummerCommand) {
   let teams = rosterChange ? structuredClone(ctx.teams) : ctx.teams;
   let freeAgents = rosterChange ? [...ctx.freeAgents] : ctx.freeAgents;
   let cba = ctx.cba;
+  let growth: ReturnType<typeof rolloverToNextSeason>['growth'] | undefined;
   let retired: ReturnType<typeof rolloverToNextSeason>['retiredPlayers'] | undefined;
   const mine = teams.find((t) => t.id === user)!;
   if (cmd.type === 'invite') {
@@ -102,6 +103,7 @@ export function runSummer(ctx: SummerContext, cmd: SummerCommand) {
         freeAgents = rolled.freeAgents;
         cba = rolled.cba;
         retired = rolled.retiredPlayers;
+        growth = rolled.growth;
         buildSummerTeams(s, teams, pool, scouting);
       } else if (s.phase === 'games') finishSummerRound(s, teams);
       else nextNegotiation(s, teams, freeAgents, cba, pool, scouting, delegate);
@@ -113,5 +115,5 @@ export function runSummer(ctx: SummerContext, cmd: SummerCommand) {
   off.udfaSignedIds = [
     ...new Set([...off.udfaSignedIds, ...pool.filter((p) => signed.has(p.id)).map((p) => p.id)]),
   ];
-  return { teams, freeAgents, cba, offseason: off, retired };
+  return { teams, freeAgents, cba, offseason: off, retired, growth };
 }

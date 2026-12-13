@@ -61,6 +61,7 @@ describe('지명 뒤 해외에서 뛰는 선수의 실제 기록', () => {
         missed: a.stats.missed,
         points: Math.round((a.stats.pts * 10) / a.stats.gp) / 10,
       });
+      if(!r.reports.at(-1)!.injured) expect(r.prospect.developmentProfile?.history[0].date).toBe(year + '-06-25');
       expect(r.prospect.potential).toBe(p.potential);
       expect(r.prospect.age).toBe(a.player.age);
       expect(advanceRights(clubs, year, w)).toEqual(clubs);

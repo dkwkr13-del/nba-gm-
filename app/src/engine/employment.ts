@@ -518,8 +518,7 @@ function switchOffice(prev: GameStore, s: GameStore, j: Employment): Partial<Gam
   };
 }
 function updateStats(prev: GameStore, s: GameStore, j: Employment) {
-  const post = activeGM(j).club,
-    me = activeGM(j);
+  const post = activeGM(j).club;
   const draft = s.offseason;
   if (draft && prev.offseason !== draft) {
     const before = new Set(prev.offseason?.selections.map((r) => r.prospect.id));
@@ -556,14 +555,21 @@ function updateStats(prev: GameStore, s: GameStore, j: Employment) {
       if (t.id === post) j.fans = within(j.fans + (pct - 0.5) * 42);
     }
   }
-  if (s.currentDate.endsWith('-10-01') && prev.currentDate !== s.currentDate && post) {
-    const team = s.teams.find((t) => t.id === post)!;
-    const old = prev.teams.find((t) => t.id === post);
-    const developed = team.players.filter(
-      (p) => p.age <= 25 && old?.players.some((v) => v.id === p.id && p.ovr - v.ovr >= 2)
-    );
-    me.terms.at(-1)!.developed += developed.length;
-    me.reputation = within(me.reputation + Math.min(2, developed.length));
+  const record = s.seasonHistory[0];
+  if (record?.growth && !prev.seasonHistory.find((h) => h.season === record.season)?.growth) {
+    const counts = new Map<string, number>();
+    for (const v of record.growth) {
+      const person = v.gm && j.people[v.gm];
+      if (!person || person.role !== 'gm') continue;
+      const term = person.terms.at(-1);
+      if (!term || term.club !== v.club) continue;
+      term.developed++;
+      counts.set(person.id, (counts.get(person.id) ?? 0) + 1);
+    }
+    for (const [id, n] of counts) {
+      const gm = j.people[id];
+      gm.reputation = within(gm.reputation + Math.min(2, n));
+    }
   }
 }
 function peopleCard(j: Employment, v: PeopleEvent, team: string | null): Card {

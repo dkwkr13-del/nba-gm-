@@ -2,6 +2,7 @@
  * Run one isolated, seeded career through the exact actions used by the UI.
  * Build first with npm run build:career. Only save I/O is replaced.
  */
+import { growthAudit } from './check_growth.mjs';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -23,6 +24,7 @@ store.setState({ saveToSlot: async () => {} });
 await get().selectTeam(club, mode === 'generated');
 if (get().userTeamId !== club) throw Error('unknown team ' + club);
 const result = { seed: Number(seedArg), mode, club, years: [], cohort: [], failures: [] };
+const trackGrowth = process.env.CHECK_GROWTH === '1' ? growthAudit(store) : null;
 const transactionIds = new Set();
 const creditedDeals = new Map();
 // 같은 시즌 일괄 진행이 끝난 뒤 전임자가 협상했던 거래도 올바른 재임 기간에 남아야 한다.
@@ -840,6 +842,7 @@ for (let i = 0; i < Number(yearArg); i++) {
   if (s.jobs) {
     const j = s.jobs;
     if(process.env.CHECK_TRADE_TENURE==='1')record.trading=verifyTradeCredit(s,check);
+    if(trackGrowth) record.developed=trackGrowth(s,next,check);
     const fresh = j.events.filter((e) => Number(e.id.split('/').at(-1)) > firstSerial);
     const employees = new Set();
     for (const club of s.teams) {

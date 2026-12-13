@@ -64,7 +64,9 @@ function Terms({ p }: { p: Executive }) {
               </div>
               <p>
                 취임 당시 {v.years}년 · 연 {money(v.salary)}
-                {p.role === 'gm' ? ' · 거래 ' + v.deals + '건 · 지명 ' + v.picks + '명' : ''}
+                {p.role === 'gm'
+                  ? ' · 거래 ' + v.deals + '건 · 지명 ' + v.picks + '명 · 육성 ' + v.developed + '건'
+                  : ''}
               </p>
               {v.reason && <p className="cr-amber">{v.reason}</p>}
             </div>
@@ -84,7 +86,7 @@ function Stats({ p }: { p: Executive }) {
           ['우승', sum.titles + '회'],
           ['트레이드', sum.deals + '건'],
           ['지명', sum.picks + '명'],
-          ['유망주 성장', sum.developed + '명'],
+          ['유망주 성장', sum.developed + '건'],
         ] as const
       ).map(([k, v]) => (
         <div key={k}>
@@ -95,6 +97,72 @@ function Stats({ p }: { p: Executive }) {
     </dl>
   );
 }
+function GrowthLedger({ s, j }: { s: GameStore; j: Employment }) {
+  const [selected, setSelected] = useState('');
+  const [who, setWho] = useState('me');
+  const years = s.seasonHistory.filter((h) => h.growth);
+  const record = years.find((h) => h.season === selected) ?? years[0];
+  if (!record?.growth) return null;
+  const me = activeGM(j);
+  const rows = record.growth
+    .filter((p) => who === 'league' || (who === 'club' ? p.club === me.club : p.gm === me.id))
+    .sort(
+      (a, b) => b.after - b.before - (a.after - a.before) || b.after - a.after || a.club.localeCompare(b.club)
+    );
+  return (
+    <details id="cr-youth" className="cr-growth">
+      <summary>선수별 성장 기록</summary>
+      <div className="cr-line">
+        <div className="cr-options">
+          <select aria-label="결산 시즌" value={record.season} onChange={(e) => setSelected(e.target.value)}>
+            {years.map((h) => (
+              <option key={h.season}>{h.season}</option>
+            ))}
+          </select>
+          <select
+            aria-label="성장 기록 범위"
+            id="cr-youth-who"
+            value={who}
+            onChange={(e) => setWho(e.target.value)}
+          >
+            <option value="me">내가 결산한 선수</option>
+            {me.club && <option value="club">현재 구단 · {me.club}</option>}
+            <option value="league">리그 전체</option>
+          </select>
+        </div>
+        <b aria-live="polite">{rows.length}명</b>
+      </div>
+      <p className="cr-muted">
+        6월 말 결산 때 25세 이하로 OVR이 2점 이상 오른 선수입니다. 계약 만료 뒤 이적해도 결산 당시 구단에
+        남습니다. 한 선수가 여러 시즌 성장하면 시즌마다 1건씩 셉니다.
+      </p>
+      {rows.length ? (
+        <ol aria-label="성장한 선수" tabIndex={0}>
+          {rows.map((p) => (
+            <li key={p.id} data-player={p.id} className="cr-youth-row">
+              <div>
+                <strong>{p.name}</strong> <small>{p.age}세</small>
+                <p>
+                  {p.club} · {p.gm ? '당시 단장 ' + (j.people[p.gm]?.name ?? '미확인') : '단장 공석'}
+                  {p.gm === me.id ? ' (나)' : ''}
+                </p>
+              </div>
+              <div>
+                <span>
+                  OVR {p.before} → {p.after}
+                </span>{' '}
+                <b>+{p.after - p.before}</b>
+              </div>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p>이 범위에서 성장 기준을 채운 선수가 없습니다.</p>
+      )}
+    </details>
+  );
+}
+
 function Profile({
   s,
   j,
@@ -115,13 +183,14 @@ function Profile({
   return (
     <>
       <Stats p={me} />
+      <GrowthLedger s={s} j={j} />
       <div className="cr-columns">
         <section className="cr-box">
           <Heading label="CAREER">재임 기록</Heading>
           <Terms p={me} />
           <p className="cr-muted">
-            승패는 정규시즌 기준입니다. 유망주 성장은 캠프에서 종합 능력이 2 이상 오른 25세 이하 선수를
-            셉니다.
+            승패는 정규시즌 기준입니다. 6월 말에 종합 능력이 2점 이상 오른 25세 이하 선수를 결산 당시 단장의
+            실적으로 기록합니다.
           </p>
         </section>
         <section className="cr-box">

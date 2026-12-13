@@ -3528,7 +3528,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
           : null;
       const runnerUpTeam = runnerUpId ? state.teams.find((t) => t.id === runnerUpId) : null;
 
-      const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+      const userTeam = inactive(state) ? undefined : state.teams.find((t) => t.id === state.userTeamId);
       let userConfRank = 0;
       if (userTeam) {
         const conf = sortConferenceStandings(state.teams, userTeam.conference);
@@ -3551,7 +3551,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
         runnerUpId,
         runnerUpName: runnerUpTeam?.name ?? '-',
         finalsMvp: nextPo.finalsMvp,
-        userTeamId: state.userTeamId ?? '',
+        userTeamId: userTeam?.id ?? '',
         userRecord: userTeam ? `${userTeam.wins}승 ${userTeam.losses}패` : '-',
         userConfRank,
         awards: finalAwards,
@@ -3930,7 +3930,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
         if(off.summer?.phase!=='games')return;
         set({liveMatch:openSummerGame(off.summer,state.teams)});
       }else{
-        const {retired,...changes}=runSummer({...state,userTeamId:user,offseason:off},cmd);
+        const {retired,growth,...changes}=runSummer({...state,userTeamId:user,offseason:off},cmd);
         const s=changes.offseason.summer!;
         const hof=retired?inductRetiredToHallOfFame(state.careerStats,retired,state.season,new Set(state.hallOfFame.map(h=>h.playerId))):null;
         const inbox=hof?.newInductees.length?[{
@@ -3944,7 +3944,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
         const owned=changes.teams.find(t=>t.id===user)!;
         set({...changes,liveMatch:null,
           currentDate:retired?s.year+'-06-30':state.currentDate,gamePhase:state.freeAgency?state.gamePhase:gamePhase,
-          seasonHistory:retired?state.seasonHistory.map(v=>v.season===state.season?{...v,retirements:retired}:v):state.seasonHistory,
+          seasonHistory:retired?state.seasonHistory.map(v=>v.season===state.season?{...v,retirements:retired,growth}:v):state.seasonHistory,
           careerStats:hof?.careerStats??state.careerStats,hallOfFame:hof?[...hof.newInductees,...state.hallOfFame]:state.hallOfFame,
           inbox, userTradeBlockIds:state.userTradeBlockIds.filter(id=>owned.players.some(v=>v.id===id)),
           logs:record?[{id:'summer-'+s.year+'-'+s.phase+'-'+Date.now(),date:state.currentDate,type:'system' as const,message:cmd.type==='roster'?'서머리그 선수단 결정 · '+(s.squads[user]?.find(m=>m.player.id===cmd.id)?.player.name??''):message},...state.logs].slice(0,200):state.logs,

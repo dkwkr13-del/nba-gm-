@@ -522,7 +522,7 @@ export function ArchiveTab() {
                       <th>파이널 MVP</th>
                       <th>정규시즌 MVP</th>
                       <th>신인왕 (ROY)</th>
-                      <th>내 팀 성적</th>
+                      <th>결승 종료 당시 소속팀 성적</th>
                       <th>트레이드</th>
                       <th style={{ textAlign: 'right' }}>상세</th>
                     </tr>
@@ -531,7 +531,7 @@ export function ArchiveTab() {
                     {seasonHistory.map((h) => {
                       const isOpen = expandedSeason === h.season;
                       return (
-                        <tr key={h.season} className={h.championId === userTeamId ? 'row-selected' : ''}>
+                        <tr key={h.season} className={h.userTeamId && h.championId === h.userTeamId ? 'row-selected' : ''}>
                           <td className="font-mono" style={{ fontWeight: 700 }}>
                             {h.season}
                           </td>
@@ -573,7 +573,7 @@ export function ArchiveTab() {
                             {h.awards.roy ? `${h.awards.roy.name} (${h.awards.roy.teamId})` : '-'}
                           </td>
                           <td className="font-mono">
-                            {h.userTeamId} {h.userRecord} ({h.userConfRank}위)
+                            {h.userTeamId ? `${h.userTeamId} ${h.userRecord} (${h.userConfRank}위)` : '소속 없음'}
                           </td>
                           <td className="font-mono">{h.tradeCount}건</td>
                           <td style={{ textAlign: 'right' }}>

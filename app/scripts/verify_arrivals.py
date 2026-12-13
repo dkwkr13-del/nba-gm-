@@ -78,6 +78,32 @@ def run(page, url, folder, errors, samples):
             assert lines[0]["rookieMeta"]["draftYear"] == 2027
             assert lines[0]["contractEndYear"] == 2032
             assert not any(v["prospect"]["id"] == k for v in mine["draftRights"])
+        stats = data["seasonHistory"][0]["growth"]
+        assert stats and all(
+            p["age"] <= 25 and p["after"] - p["before"] >= 2 for p in stats
+        )
+        assert len(stats) == len({p["id"] for p in stats})
+        my_id = data["jobs"]["user"]
+        approved = [p for p in stats if p["gm"] == my_id]
+        assert sum(
+            t["developed"] for t in data["jobs"]["people"][my_id]["terms"]
+        ) == sum(
+            p["gm"] == my_id for y in data["seasonHistory"] for p in y.get("growth", [])
+        )
+        page.reload()
+        import_game(page, path, 4)
+        click("#tab-office")
+        click("#tab-fo-career")
+        growth = loc("#cr-youth")
+        expect(growth).to_contain_text("선수별 성장 기록")
+        growth.locator("summary").click()
+        expect(loc(".cr-youth-row")).to_have_count(len(approved))
+        page.select_option("#cr-youth-who", "league")
+        expect(loc(".cr-youth-row")).to_have_count(len(stats))
+        first_row = loc(".cr-youth-row").first
+        assert first_row.get_attribute("data-player") in {p["id"] for p in stats}
+        check_sizes(page, growth, folder, "105-growth")
+        print("성장 실적", len(approved), "건, 리그", len(stats), "건")
         print("예약", first, second, "처리", steps, "합계", len(players), "명")
     assert not errors, errors
 

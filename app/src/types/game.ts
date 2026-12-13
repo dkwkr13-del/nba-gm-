@@ -1077,7 +1077,19 @@ export interface AllStarWeekendState {
   gameResult: AllStarGameResult | null;
 }
 
+/** 6월 정산 직후 25세 이하이며 종합 능력이 2점 이상 오른 소속 선수. */
+export interface YouthProgress {
+  club: string;
+  gm: string | null;
+  id: string;
+  name: string;
+  age: number;
+  before: number;
+  after: number;
+}
+
 export interface SeasonHistoryRecord {
+  growth?: YouthProgress[];
   retirements?:{id:string;name:string;ovr:number;teamId:string;age?:number;medical?:boolean}[];
   league?:import('../engine/seasonReport').SeasonReport;
   season: string;

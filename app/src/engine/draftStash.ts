@@ -47,7 +47,7 @@ function recordOverseas(r: DraftRight, year: number, team: Team, world?: Prospec
     const dominant = role === '주전' && b.gp >= 12 && points >= 12 && !injured;
     const prospect = {
       ...p,
-      ...(injured ? {} : seasonGrowth(player, year, b)),
+      ...(injured ? {} : seasonGrowth(player, year, b, 0, 0, world.through)),
       age: p.age + 1,
       origin: a.player.origin,
     };
@@ -68,7 +68,7 @@ function recordOverseas(r: DraftRight, year: number, team: Team, world?: Prospec
   }
   // 독립 리그에서 뛰지 않았던 구판 저장은 그 시즌까지 기존 평가 방식을 유지한다.
   const injured = randomFor(p, 'stash/health/' + year) < 0.08;
-  const next = { ...p, ...(injured ? {} : seasonGrowth(player, year)), age: p.age + 1 };
+  const next = { ...p, ...(injured ? {} : seasonGrowth(player, year, undefined, 0, 0, year + '-06-25')), age: p.age + 1 };
   const points =
     Math.round(
       Math.max(1.5, Math.min(26, (next.ovr - 48) * 0.55 + (randomFor(p, 'stash/points/' + year) - 0.5) * 5)) *
