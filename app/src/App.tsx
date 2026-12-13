@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { inactive } from './engine/employment';
 import { TeamSelect } from './components/TeamSelect';
+import { SeasonProgress } from './components/SeasonProgress';
 import { TopBar } from './components/TopBar';
 import { type ActiveTab, useGameStore } from './store/gameStore';
 
@@ -283,6 +284,7 @@ export default function App() {
         {activeEvent && <NarrativeModal event={activeEvent} />}
       </Suspense>
 
+      <SeasonProgress />
       {toast && (
         <div className={`toast toast-${toast.tone}`} role="status">
           <span>{toast.message}</span>

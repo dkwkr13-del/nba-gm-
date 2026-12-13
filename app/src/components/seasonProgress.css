@@ -1,0 +1,155 @@
+#season-progress {
+  color: #f4f8ff;
+  background: #101b2d;
+  border: 1px solid #354963;
+  border-radius: 18px;
+  padding: clamp(16px, 4vw, 26px);
+  margin: auto;
+  width: min(492px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  font: 14px/1.55 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  box-shadow: 0 24px 72px #0007;
+  box-sizing: border-box;
+}
+#season-progress::backdrop {
+  background: #040915d9;
+  backdrop-filter: blur(4px);
+}
+#season-progress :is(header, header span, h2, .season-period, footer, .season-report, .season-line, p) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#season-progress header {
+  color: #7cd6ff;
+  font-size: 13px;
+  font-weight: 700;
+}
+#season-progress header b {
+  font-size: 12px;
+  padding: 3px 11px;
+  border-radius: 20px;
+  background: #183c44;
+  color: #7adbc5;
+}
+#season-progress h2 {
+  margin: 18px 0 10px;
+  font-size: clamp(21px, 5.6vw, 29px);
+  letter-spacing: -0.03em;
+  line-height: 1.3;
+}
+#season-progress h2 span {
+  color: #ffcc69;
+  font-size: 20px;
+}
+#season-progress progress {
+  display: block;
+  width: 100%;
+  height: 7px;
+  border: none;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #273953;
+  accent-color: #58c9fe;
+}
+#season-progress progress::-webkit-progress-bar {
+  background: #273953;
+}
+#season-progress progress::-webkit-progress-value {
+  background: #58c9fe;
+}
+#season-progress .season-period {
+  font-size: 12px;
+  color: #a7bbd3;
+  margin-top: 7px;
+}
+#season-progress .season-report {
+  gap: 0;
+  padding: 13px 0;
+  background: #16263f;
+  border-radius: 11px;
+  text-align: center;
+  margin: 18px 0 11px;
+}
+#season-progress .season-report > div {
+  flex: 1;
+  min-width: 0;
+  border-right: 1px solid #374961;
+}
+#season-progress .season-report > div:last-child {
+  border: 0;
+}
+#season-progress small {
+  display: block;
+  color: #a6b9d3;
+  font-size: 12px;
+  margin-bottom: 2px;
+}
+#season-progress .season-report b {
+  font-size: clamp(13px, 3.9vw, 17px);
+}
+#season-progress .season-feed {
+  min-height: 156px;
+}
+#season-progress .season-line {
+  justify-content: start;
+  gap: 12px;
+  min-height: 39px;
+  border-bottom: 1px solid #233550;
+  font-size: 13px;
+}
+#season-progress .season-line time {
+  color: #a2b5cc;
+  font-size: 12px;
+}
+#season-progress .season-line span {
+  font-size: 12px;
+  color: #81ccfa;
+  flex-shrink: 0;
+}
+#season-progress .season-line .trade {
+  color: #ffcc69;
+}
+#season-progress .season-line b {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+#season-progress p {
+  justify-content: flex-start;
+  font-size: 12px;
+  color: #a9bdd7;
+  margin: 14px 0;
+}
+#season-progress footer .btn {
+  flex: 1;
+  min-height: 44px;
+  border-radius: 9px;
+  padding: 9px;
+  font-size: 13px;
+  justify-content: center;
+}
+#season-progress .btn:focus-visible {
+  outline: 2px solid #ffcc69;
+  outline-offset: 2px;
+}
+@media (max-width: 390px) {
+  #season-progress .season-line {
+    gap: 6px;
+    font-size: 12px;
+  }
+  #season-progress .season-report b {
+    font-size: 12px;
+  }
+  #season-progress footer .btn {
+    font-size: 12px;
+    padding-inline: 4px;
+  }
+}

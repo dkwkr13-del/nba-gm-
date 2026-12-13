@@ -1,3 +1,4 @@
+import {finishAll, liveScores, seasonClock} from './seasonClock';
 import {affiliateDay} from '../engine/affiliate';
 import {validInstructions} from '../engine/rotationMinutes';
 import {arrangeOpening} from '../engine/openingRoster';
@@ -581,10 +582,15 @@ function applyChoiceEffectToTeam(team: Team, targetPlayerId: string | undefined,
   team.teamOvr = computeTeamOvr(team.players);
 }
 
-function runSimulationUntil(
+function runSimulationUntil(state:GameStore,targetDate:string,overrideResults?:Map<string,GameResult>){
+  return finishAll(calendarSteps(state,targetDate,overrideResults));
+}
+
+function* calendarSteps(
   state: GameStore,
   targetDate: string,
-  overrideResults?: Map<string, GameResult>
+  overrideResults?: Map<string, GameResult>,
+  report=false
 ) {
   const jobs=state.jobs?structuredClone(state.jobs):null;
   let nextTeams = structuredClone(state.teams);
@@ -816,6 +822,11 @@ function runSimulationUntil(
     if (cupScheduleChanged) {
       nextSchedule.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
     }
+    if(report && nextDay<targetDate && nextDay>state.currentDate){
+      const recent = state.userTeamId && newResults.length ? newResults : dayGames.slice(-4).flatMap(g=>resultsByGameId.get(g.id)??[]);
+      const finish: boolean=yield liveScores(nextDay,resultsByGameId.size,teamMap.get(state.userTeamId??''),recent,settled);
+      if(finish){targetDate=nextDay;break}
+    }
   }
 
   closeDays(targetDate);
@@ -1005,6 +1016,7 @@ function runSimulationUntil(
   const club=finalTeams.find(t=>t.id===state.userTeamId);
   if(club)nextFrontOffice=applyOwnerFeedback(club,nextFrontOffice);
   return {
+    through:targetDate,
     jobs,
     teams: finalTeams,
     freeAgents: regularMarket,
@@ -1034,6 +1046,43 @@ function runSimulationUntil(
     combineJustUnlocked: scoutAdvance.combineJustUnlocked,
   };
 }
+
+
+// 중간에 멈춘 날짜도 캠프, 스카우팅, 선수 약속, 기사 발행에 같은 값을 사용한다.
+function calendarPatch(sim: ReturnType<typeof runSimulationUntil>) {
+  return {
+    currentDate: sim.through,
+    gamePhase: sim.gamePhase,
+    teams: sim.teams,
+    freeAgents: sim.freeAgents,
+    schedule: sim.schedule,
+    nbaCup: sim.nbaCup,
+    allStar: sim.allStar,
+    showcaseResults: sim.showcaseResults,
+    playerStats: sim.playerStats,
+    recentResults: sim.recentResults,
+    playoffs: sim.playoffs,
+    inbox: sim.inbox,
+    leagueTrades: sim.leagueTrades,
+    scouting: sim.scouting,
+    currentAwards: sim.currentAwards,
+    frontOffice: sim.frontOffice,
+    lockerRoom: sim.lockerRoom,
+    development: sim.development,
+    deadlineMarket: sim.deadlineMarket,
+    jobs:sim.jobs,
+    logs: sim.logs,
+  };
+}
+
+function throughDate(state:GameStore,date:string){
+  if(seasonClock.watching()&&date>=addDaysIso(state.currentDate,14)){
+    return seasonClock.play(calendarSteps(state,date,undefined,true),state.currentDate,date);
+  }
+  return runSimulationUntil(state,date);
+}
+
+const stoppedNote = (date:string) => date+'까지 진행했습니다. 남은 일정은 이어서 진행할 수 있습니다.';
 
 // 같은 경기·계약이 단건 조작과 묶음 진행 양쪽에서 한 번만 발행되도록 확정 지점에서 처리한다.
 export const useGameStore = create<GameStore>((commit, get) => {
@@ -2849,11 +2898,13 @@ export const useGameStore = create<GameStore>((commit, get) => {
       return;
     }
 
-    const sim = runSimulationUntil(state, targetDate);
+    const result = throughDate(state, targetDate);
+    const sim = result instanceof Promise ? await result : result;
+    const stopped=sim.through<targetDate;
     let nextInbox = sim.inbox;
 
     // Guarantee fresh incoming offer when landing in War Room so the inbox is immediately actionable
-    if (target === 'warroom') {
+    if (!stopped && target === 'warroom') {
       const pending = nextInbox.filter((m) => m.tradeOffer && m.tradeOffer.status === 'pending');
       if (pending.length === 0) {
         const burst = generateIncomingOffersForUser({
@@ -2872,30 +2923,11 @@ export const useGameStore = create<GameStore>((commit, get) => {
     }
 
     set({
-      currentDate: targetDate,
-      gamePhase: sim.gamePhase,
-      teams: sim.teams,
-      freeAgents: sim.freeAgents,
-      schedule: sim.schedule,
-      nbaCup: sim.nbaCup,
-      allStar: sim.allStar,
-      showcaseResults: sim.showcaseResults,
-      playerStats: sim.playerStats,
-      recentResults: sim.recentResults,
-      playoffs: sim.playoffs,
-      inbox: nextInbox,
-      leagueTrades: sim.leagueTrades,
-      scouting: sim.scouting,
-      currentAwards: sim.currentAwards,
-      frontOffice: sim.frontOffice,
-      lockerRoom: sim.lockerRoom,
-      development: sim.development,
-      deadlineMarket: sim.deadlineMarket,
-      jobs:sim.jobs,
-      logs: sim.logs,
-      activeTab: 'trade',
+      ...calendarPatch(sim),
+      inbox:nextInbox,
+      activeTab: stopped?state.activeTab:'trade',
       toast: {
-        message:
+        message: stopped ? stoppedNote(sim.through) :
           target === 'warroom'
             ? `🔥 트레이드 데드라인 워룸(${targetDate}) 도착! 긴급 오퍼와 셀러 패닉 매물을 확인하세요.`
             : `💼 바이아웃 마켓 시즌(${targetDate}) 개장! 웨이버 와이어와 바이아웃 베테랑을 확인하세요.`,
@@ -2920,32 +2952,15 @@ export const useGameStore = create<GameStore>((commit, get) => {
       });
       return;
     }
-    const sim = runSimulationUntil(state, cal.allStarStartDate);
+    const result = throughDate(state,cal.allStarStartDate);
+    const sim = result instanceof Promise ? await result : result;
+    const stopped=sim.through<cal.allStarStartDate;
     set({
-      currentDate: cal.allStarStartDate,
-      gamePhase: '올스타 브레이크',
-      teams: sim.teams,
-      freeAgents: sim.freeAgents,
-      schedule: sim.schedule,
-      nbaCup: sim.nbaCup,
-      allStar: sim.allStar,
-      showcaseResults: sim.showcaseResults,
-      playerStats: sim.playerStats,
-      recentResults: sim.recentResults,
-      playoffs: sim.playoffs,
-      inbox: sim.inbox,
-      leagueTrades: sim.leagueTrades,
-      scouting: sim.scouting,
-      currentAwards: sim.currentAwards,
-      frontOffice: sim.frontOffice,
-      lockerRoom: sim.lockerRoom,
-      development: sim.development,
-      deadlineMarket: sim.deadlineMarket,
-      jobs:sim.jobs,
-      logs: sim.logs,
-      activeTab: 'allstar',
+      ...calendarPatch(sim),
+      gamePhase: stopped ? sim.gamePhase : '올스타 브레이크',
+      activeTab: stopped ? state.activeTab : 'allstar',
       toast: {
-        message: `⭐ ${state.seasonStartYear + 1} NBA 올스타 브레이크(${cal.allStarStartDate}) 도착! 24인 공식 명단이 확정되었습니다.`,
+        message: stopped ? stoppedNote(sim.through) : `⭐ ${state.seasonStartYear + 1} NBA 올스타 브레이크(${cal.allStarStartDate}) 도착! 24인 공식 명단이 확정되었습니다.`,
         tone: 'success',
       },
     });
@@ -3061,35 +3076,18 @@ export const useGameStore = create<GameStore>((commit, get) => {
     if (state.playoffs || state.offseason || state.freeAgency) return;
     const lastReg = [...state.schedule].reverse().find((g) => !g.isPreseason && g.countsForStandings !== false);
     const requestedDate = addDaysIso(state.currentDate, days);
-    const targetDate =
+    const endDate =
       lastReg && lastReg.date >= state.currentDate && lastReg.date < requestedDate
         ? lastReg.date
         : requestedDate;
+    const context=inactive(state)?{...state,userTeamId:null}:state;
+    const result = throughDate(context,endDate);
+    const sim = result instanceof Promise ? await result : result;
+    const targetDate=sim.through;
     const elapsed = Math.round((Date.parse(targetDate) - Date.parse(state.currentDate)) / 86400000);
-    const sim = runSimulationUntil(inactive(state)?{...state,userTeamId:null}:state, targetDate);
 
     set({
-      currentDate: targetDate,
-      gamePhase: sim.gamePhase,
-      teams: sim.teams,
-      freeAgents: sim.freeAgents,
-      schedule: sim.schedule,
-      nbaCup: sim.nbaCup,
-      allStar: sim.allStar,
-      showcaseResults: sim.showcaseResults,
-      playerStats: sim.playerStats,
-      recentResults: sim.recentResults,
-      playoffs: sim.playoffs,
-      inbox: sim.inbox,
-      leagueTrades: sim.leagueTrades,
-      scouting: sim.scouting,
-      currentAwards: sim.currentAwards,
-      frontOffice: sim.frontOffice,
-      lockerRoom: sim.lockerRoom,
-      development: sim.development,
-      deadlineMarket: sim.deadlineMarket,
-      jobs:sim.jobs,
-      logs: sim.logs,
+      ...calendarPatch(sim),
       toast: {
         message:
           sim.incomingOfferCount > 0
@@ -3437,32 +3435,14 @@ export const useGameStore = create<GameStore>((commit, get) => {
     if (state.playoffs || state.offseason || state.freeAgency) return;
     const lastReg = [...state.schedule].reverse().find((g) => !g.isPreseason && g.countsForStandings !== false);
     const endDate = lastReg?.date ?? `${state.seasonStartYear + 1}-04-11`;
-    const sim = runSimulationUntil(state, endDate);
+    const result = throughDate(state,endDate);
+    const sim = result instanceof Promise ? await result : result;
+    const stopped=sim.through<endDate;
     set({
-      currentDate: endDate,
-      gamePhase: sim.gamePhase,
-      teams: sim.teams,
-      freeAgents: sim.freeAgents,
-      schedule: sim.schedule,
-      nbaCup: sim.nbaCup,
-      allStar: sim.allStar,
-      showcaseResults: sim.showcaseResults,
-      playerStats: sim.playerStats,
-      recentResults: sim.recentResults,
-      playoffs: sim.playoffs,
-      inbox: sim.inbox,
-      leagueTrades: sim.leagueTrades,
-      scouting: sim.scouting,
-      currentAwards: sim.currentAwards,
-      frontOffice: sim.frontOffice,
-      lockerRoom: sim.lockerRoom,
-      development: sim.development,
-      deadlineMarket: sim.deadlineMarket,
-      jobs:sim.jobs,
-      logs: sim.logs,
-      activeTab: 'standings',
+      ...calendarPatch(sim),
+      activeTab: stopped ? state.activeTab : 'standings',
       toast: {
-        message:
+        message: stopped ? stoppedNote(sim.through) :
           sim.aiTradeCount > 0
             ? `${state.season} 정규시즌 82경기 완료! (어워드 발표 & AI 트레이드 ${sim.aiTradeCount}건)`
             : `${state.season} 정규시즌 82경기 완료! 어워드 발표 및 플레이오프가 시작됩니다.`,
@@ -4803,9 +4783,10 @@ export const useGameStore = create<GameStore>((commit, get) => {
  'exportCurrentSave','importSaveJson','returnToTeamSelect','selectTeam','clearToast']);
  const exposed={...commands};
  for(const [key,fn] of Object.entries(commands)){
-   if(typeof fn!=='function'||personal.has(key))continue;
+   if(typeof fn!=='function') continue;
    Object.defineProperty(exposed,key,{enumerable:true,configurable:true,writable:true,value:(...args:unknown[])=>{
-     if(inactive(get()))return false;
+     if(seasonClock.read()&&key!=='clearToast'&&key!=='refreshSaveMetas')return false;
+     if(!personal.has(key)&&inactive(get()))return false;
      return fn(...args);
    }});
  }
