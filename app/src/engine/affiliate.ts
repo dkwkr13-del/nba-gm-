@@ -140,12 +140,15 @@ function developmentLoan(t: Team, day: string, round: number, depth: number, gam
   if (choice) sendDown(t, choice, day);
 }
 
-function stintDone(t: Team, p: Player) {
+function stintDone(t: Team, p: Player, games: Usage) {
   const run = activeAssignment(t, p);
   if (!run) return true;
-  // 한 번에 2~4경기를 배정하며 활약이 돋보이면 일찍 1군에 합류한다.
-  const target = 2 + Math.floor(3 * roll(p.id + '/stint/' + run.opened));
-  return run.games >= target || (run.games >= 2 && (p.gLeagueStats?.ppg ?? 0) >= 19);
+  if (!run.games) return false;
+  const line = games[p.id];
+  // 1군에서도 뛰는 교대 선수는 실전 한 경기만 보충한다. 같은 날 1군에서 뛴 날은 세지 않는다.
+  if (line && line.gp >= 4 && line.min >= line.gp * 8) return true;
+  const target = 1 + Math.floor(3 * roll(p.id + '/stint/' + run.opened));
+  return run.games >= target || (p.gLeagueStats?.ppg ?? 0) >= 19 || (p.gLeagueStats?.gp ?? 0) >= 22;
 }
 
 export function affiliateDay(
@@ -227,7 +230,7 @@ export function affiliateDay(
         const shortage = available < 10 || (!p.isTwoWay && depth < 10);
         const ready = p.isTwoWay
           ? st && st.gp >= 12 && st.ppg >= 15 && round % 4 === 0
-          : !games || stintDone(t, p);
+          : !games || stintDone(t, p, games);
         if (shortage || ready) {
           recall(t, p, day, shortage ? '결원' : '소집');
           if (!p.isTwoWay) depth++;

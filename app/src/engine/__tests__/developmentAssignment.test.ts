@@ -60,6 +60,24 @@ describe('출전이 적은 정규 계약 선수의 AI 산하팀 파견', () => {
     expect(junior(t).gLeagueAdaptationGames).toBe(3);
     expect(t.players.find((p) => p.id === 'p12')?.gLeagueStats).toBeUndefined();
   });
+  it('NBA에서 8분 이상 기회를 받는 교대 선수는 한 경기만 보충하고 소집 후 6일 내에는 다시 보내지 않는다', () => {
+    const t = roster(),
+      p = junior(t);
+    const visit = (i: number) =>
+      affiliateDay([t], dates[i], 2026, null, [], {
+        p12: { gp: 10, min: 160 },
+        p13: { gp: 6, min: 60 },
+      });
+    visit(7);
+    expect(p.gLeagueAssigned).toBe(true);
+    visit(8);
+    expect(p.gLeagueAssigned).toBe(false);
+    expect(t.affiliateLog!.entries[0]).toMatchObject({ games: 1, closed: dates[8], reason: '소집' });
+    visit(9);
+    expect(p.gLeagueAssigned).toBe(false);
+    visit(10);
+    expect(p.gLeagueAssigned).toBe(true);
+  });
   it('부상자가 늘면 계획한 경기 수보다 1군 정원을 우선한다. 복귀 첫날 같은 날 두 리그에서 뛰지 않는다', () => {
     const t = roster();
     day(t, 7);
