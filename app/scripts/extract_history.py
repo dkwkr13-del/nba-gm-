@@ -9,6 +9,7 @@ import re
 
 from lxml import html
 from extract_audit import text
+from opportunity import rounded, league_role
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "audit" / "historical.json"
@@ -84,7 +85,11 @@ def extract(folder, checked):
         games = {2012: 990, 2013: 1229, 2020: 1059, 2021: 1080}.get(year, 1230)
         total = sum(r[1] for r in rows.values())
         assert games * 4800 <= total < games * 4950 and len(rows) > 400
-        samples[year] = dict(people=len(rows), minutes10=total)
+        samples[year] = dict(
+            people=len(rows),
+            minutes10=total,
+            rotation=league_role((g, rounded(g, m)) for g, m in rows.values()),
+        )
         seasons[year] = rows
     cohorts = {
         draft: [
