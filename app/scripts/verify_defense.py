@@ -47,9 +47,23 @@ def run(page, url, folder, errors, samples):
     expect(page.locator("#live-fouls")).to_contain_text("우리 팀 파울 1")
     expect(page.locator(".live-pbp-item").first).to_contain_text("고의 파울")
     auto.check()
-    if folder:
+    node = page.locator(".live-modal-card")
+    for width in (320, 390, 768, 1024, 1500):
+        page.set_viewport_size(
+            {"width": width, "height": 1130 if width >= 1000 else 820}
+        )
         page.locator("#live-fouls").scroll_into_view_if_needed()
-        page.locator(".live-modal-card").screenshot(path=folder / "120-foul.png")
+        for locator in (node, page.locator("#live-fouls")):
+            assert locator.evaluate("(e)=>e.scrollWidth<=e.clientWidth+2"), (
+                width,
+                locator,
+                "팀 파울 표시 넘침",
+            )
+        expect(page.locator("#live-fouls")).to_be_in_viewport()
+        if folder and width == 1500:
+            node.screenshot(path=folder / "120-foul.png")
+        if folder and width == 390:
+            page.screenshot(path=folder / "120-foul-mobile.png")
     click("#btn-live-quarter")
     click("#btn-live-finish")
     click("#btn-live-commit")

@@ -3,6 +3,15 @@ import { Activity, ArrowRight, Binoculars, ChevronsRight, Globe2, Search, Star, 
 import { useGameStore } from '../store/gameStore';
 import type { ScoutingState, ScoutObservation } from '../types/game';
 import { journeyIndex, proStatus, type Journey } from '../engine/prospectJourney';
+import {
+  draftIndex,
+  listAppearance,
+  scenarios,
+  resultLabel,
+  archivePage,
+  type Appearance,
+  type Outcome,
+} from '../engine/prospectArchive';
 import { competitions, leagueCodes, type Stats } from '../engine/prospectGames';
 import {
   seasonView,
@@ -258,9 +267,17 @@ function ProRecord({ pro }: { pro?: Journey }) {
   );
 }
 
-function Details({ id, w, s, open, pro }: Props & { id: string; pro?: Journey }) {
+function Details({
+  id,
+  w,
+  s,
+  open,
+  pro,
+  entries,
+  selected,
+}: Props & { id: string; pro?: Journey; entries?: Appearance[]; selected?: number }) {
   const { watchProspect, openPlayerProfile } = useGameStore();
-  const [compare, choose] = useState(0);
+  const [compare, choose] = useState(selected ?? 0);
   const a = Object.hasOwn(w.members, id) ? w.members[id] : undefined,
     bio = w.history[id],
     p = a?.player ?? bio;
@@ -317,6 +334,15 @@ function Details({ id, w, s, open, pro }: Props & { id: string; pro?: Journey })
           </button>
         )}
       </div>
+      {!!entries?.length && (
+        <section id="pw-entries" className="pw-entries" aria-label="드래프트 참가 이력">
+          {entries.map((v) => (
+            <span key={v.year} data-year={v.year} aria-current={v.year === selected}>
+              <b>{v.year}년</b> {resultLabel(v)}
+            </span>
+          ))}
+        </section>
+      )}
       {a ? <Dispatch s={s} a={a} /> : <ProRecord pro={pro} />}
       <div className="pw-totals">
         <strong>대학·해외 통산</strong>
@@ -456,29 +482,37 @@ export function ProspectWorldPanel(props: Props) {
   const watch = new Set(w.watch);
   const archive = year === 'archive';
   const [destination, filter] = useState('');
+  const [cohort, setCohort] = useState(0);
+  const [outcome, setOutcome] = useState<Outcome>('');
   const game = useGameStore();
+  const index = useMemo(() => draftIndex(props.s.archive ?? []), [props.s.archive]);
   const journeys = useMemo(() => (archive || watched ? journeyIndex(game) : null), [archive, watched, game]);
   const active = Object.values(w.members).filter((a) => a.year);
   const ids = watched
     ? w.watch
     : archive
-      ? Object.keys(w.history).filter((key) => !key.startsWith('local-') && !w.members[key])
+      ? Object.keys(w.history).filter(
+          (key) => !key.startsWith('local-') && (!w.members[key] || index.has(key))
+        )
       : active.map((a) => a.player.id);
   const rows = ids
     .flatMap((key) => {
+      const entry = archive ? listAppearance(index.get(key), cohort, outcome) : undefined;
+      if (archive && (cohort || outcome) && !entry) return [];
       const a = w.members[key],
-        last = w.history[key]?.years.at(-1);
+        seasons = w.history[key]?.years;
+      const last = entry ? seasons?.find((r) => r.year === entry.year) : seasons?.at(-1);
       const p = a?.player ?? w.history[key],
-        club = w.clubs[a?.club ?? last?.club ?? ''];
-      const b = a?.stats ?? last?.stats;
+        club = w.clubs[(archive ? last?.club : (a?.club ?? last?.club)) ?? ''];
+      const b = archive ? last?.stats : (a?.stats ?? last?.stats);
       const pro = !a ? journeys?.get(key) : undefined;
-      const status = pro?.status ?? 'unlisted';
+      const status = a && archive ? 'returning' : (pro?.status ?? 'unlisted');
       if (archive && destination && status !== destination) return [];
       if (!club || !b || !p || (region && club.league !== region) || (!archive && year && a?.year !== +year))
         return [];
       if (
         query &&
-        ![p.name, p.pos, club.name, pro?.club]
+        ![p.name, p.pos, club.name, pro?.club, entry?.team]
           .join(' ')
           .toLocaleLowerCase()
           .includes(query.trim().toLocaleLowerCase())
@@ -493,6 +527,7 @@ export function ProspectWorldPanel(props: Props) {
           b,
           a,
           last,
+          entry,
           pro,
           status,
           score:
@@ -503,7 +538,7 @@ export function ProspectWorldPanel(props: Props) {
                 : order === 'points'
                   ? val(b.pts, b.gp)
                   : impact,
-        },
+        } as const,
       ];
     })
     .sort(
@@ -513,6 +548,9 @@ export function ProspectWorldPanel(props: Props) {
         x.p.name.localeCompare(y.p.name)
     );
   const current = rows.find((v) => v.key === id) ?? rows[0];
+  const paged = archive || watched;
+  const page = archivePage(rows, id);
+  const shown = paged ? page.list : rows;
   const take = (key: string) => {
     pick(key);
     if (matchMedia('(max-width: 900px)').matches)
@@ -523,6 +561,8 @@ export function ProspectWorldPanel(props: Props) {
     only(false);
     find('');
     classOf(w.members[key] ? '' : 'archive');
+    setCohort(0);
+    setOutcome('');
     filter('');
     area('');
     take(key);
@@ -556,7 +596,7 @@ export function ProspectWorldPanel(props: Props) {
           <div className="pw-panel pw-left">
             <div className="pw-flex">
               <h3>
-                {archive ? '과거 후보' : '관찰 명단'} <small>{rows.length}명</small>
+                {archive ? '과거 후보' : '관찰 명단'} <small id="pw-count">{rows.length}명</small>
               </h3>
               <button
                 className="pw-minor"
@@ -600,6 +640,8 @@ export function ProspectWorldPanel(props: Props) {
                 value={year}
                 onChange={(e) => {
                   classOf(e.target.value);
+                  setCohort(0);
+                  setOutcome('');
                   filter('');
                   if (order === 'nba') sort('impact');
                   if (e.target.value === 'archive') only(false);
@@ -622,22 +664,99 @@ export function ProspectWorldPanel(props: Props) {
               </select>
             </div>
             {archive && (
-              <select
-                id="pw-pro-filter"
-                aria-label="프로 진로"
-                value={destination}
-                onChange={(e) => filter(e.target.value)}
-              >
-                <option value="">진로 전체</option>
-                {Object.entries(proStatus).map(([code, name]) => (
-                  <option value={code} key={code}>
-                    {name}
-                  </option>
-                ))}
-              </select>
+              <>
+                <div className="pw-cohort">
+                  <select
+                    id="pw-cohort"
+                    aria-label="참가한 드래프트 연도"
+                    value={cohort}
+                    onChange={(e) => {
+                      setCohort(+e.target.value);
+                      pick('');
+                    }}
+                  >
+                    <option value="0">모든 기수</option>
+                    {w.seasons.map((v) => (
+                      <option key={v.year} value={v.year}>
+                        {v.year}년 참가
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    id="pw-outcome"
+                    aria-label="지명 결과"
+                    value={outcome}
+                    onChange={(e) => {
+                      setOutcome(e.target.value as Outcome);
+                      pick('');
+                    }}
+                  >
+                    {Object.entries(scenarios).map(([k, label]) => (
+                      <option key={k} value={k}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <select
+                  id="pw-pro-filter"
+                  aria-label="프로 진로"
+                  value={destination}
+                  onChange={(e) => filter(e.target.value)}
+                >
+                  <option value="">진로 전체</option>
+                  <option value="returning">후보로 복귀</option>
+                  {Object.entries(proStatus).map(([code, name]) => (
+                    <option value={code} key={code}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+                <div id="pw-group" className="pw-group" aria-label="검색된 선수 전체의 프로 진로">
+                  <span>
+                    NBA 출전<b>{rows.filter((r) => r.pro?.gp).length}명</b>
+                  </span>
+                  <span>
+                    현 계약
+                    <b>{rows.filter((r) => r.status === 'standard' || r.status === 'twoWay').length}명</b>
+                  </span>
+                  <span>
+                    올스타<b>{rows.filter((r) => r.pro?.allStar).length}명</b>
+                  </span>
+                </div>
+                <small>검색 결과 기준 · 현 계약은 투웨이 포함 · 복수 참가자는 한 명으로 계산합니다.</small>
+              </>
             )}
-            <div className="pw-list">
-              {rows.map(({ key, p, a, b, club, last, status, pro }) => (
+            {paged && page.count > 1 && (
+              <div id="pw-page" className="pw-pager">
+                <button
+                  type="button"
+                  id="pw-prev"
+                  disabled={!page.prev}
+                  onClick={() => page.prev && pick(page.prev.key)}
+                >
+                  이전
+                </button>
+                <small aria-live="polite">
+                  {page.start + 1}–{page.start + page.list.length} / {rows.length}명
+                </small>
+                <button
+                  type="button"
+                  id="pw-next"
+                  disabled={!page.next}
+                  onClick={() => page.next && pick(page.next.key)}
+                >
+                  다음
+                </button>
+              </div>
+            )}
+            <div
+              className="pw-list"
+              key={[year, cohort, outcome, query, region, destination, order, paged ? page.page : 0].join(
+                '|'
+              )}
+            >
+              {shown.map(({ key, p, a, b, club, last, entry, status, pro }) => (
                 <button
                   className="pw-person"
                   data-id={key}
@@ -653,16 +772,24 @@ export function ProspectWorldPanel(props: Props) {
                     <small>
                       {p.pos} · {club.name} · {b.gp ? average(b.pts, b.gp) + '점' : '출전 전'}
                     </small>
+                    {entry && (
+                      <small>
+                        {entry.year}년 · {resultLabel(entry)}
+                      </small>
+                    )}
                     {!a && (
                       <small>
-                        {last?.year}년 · {pro?.gp ? 'NBA ' + pro.gp + '경기' : 'NBA 기록 없음'}
+                        {!entry && last?.year + '년 · '}
+                        {pro?.gp ? 'NBA ' + pro.gp + '경기' : 'NBA 기록 없음'}
                       </small>
                     )}
                   </div>
                   <span data-status={a?.stage ?? status}>
-                    {a
-                      ? a.year + ' · ' + stageText[a.stage]
-                      : (pro?.club ? pro.club + ' · ' : '') + proStatus[status]}
+                    {status === 'returning'
+                      ? '후보로 복귀'
+                      : a
+                        ? a.year + ' · ' + stageText[a.stage]
+                        : (pro?.club ? pro.club + ' · ' : '') + proStatus[status]}
                   </span>
                 </button>
               ))}
@@ -680,7 +807,14 @@ export function ProspectWorldPanel(props: Props) {
           </div>
           <div ref={detail} className="pw-file">
             {current ? (
-              <Details key={current.key} id={current.key} pro={current.pro} {...props} />
+              <Details
+                key={current.key + '/' + (current.entry?.year ?? '')}
+                id={current.key}
+                pro={current.pro}
+                entries={index.get(current.key)}
+                selected={current.entry?.year}
+                {...props}
+              />
             ) : (
               <div className="pw-panel pw-empty">
                 선수를 고르면 출전 기록과 파견 의견을 비교할 수 있습니다.

@@ -217,18 +217,20 @@ def main():
     parser.add_argument("--legacy", type=Path, help="이전 4단계 통합판 index.html")
     parser.add_argument("--single", type=Path, default=APP / "dist-single/index.html")
     args = parser.parse_args()
+    # 재접속 도중 재빌드가 시작되더라도 각 경로는 검사 시작 때의 파일 한 개를 계속 제공한다.
+    single = args.single.read_bytes()
+    legacy = args.legacy.read_bytes() if args.legacy else None
 
     class Handler(SimpleHTTPRequestHandler):
         def do_GET(self):
-            if self.path == "/legacy.html" and args.legacy:
-                self.html(args.legacy)
+            if self.path == "/legacy.html" and legacy:
+                self.html(legacy)
             elif self.path == "/single.html":
-                self.html(args.single)
+                self.html(single)
             else:
                 super().do_GET()
 
-        def html(self, source):
-            payload = source.read_bytes()
+        def html(self, payload):
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(payload)))
