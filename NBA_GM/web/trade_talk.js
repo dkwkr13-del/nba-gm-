@@ -56,7 +56,8 @@ const isRight = p => !!p && p.stashOf != null && p.team == null;
 const ownerOf = p => p ? (p.stashOf != null ? p.stashOf : p.team) : null;
 function moveAsset(p, from, to) {
   if (isRight(p)) { p.stashOf = to; if (p.stash) (p.stash.tr = p.stash.tr || []).push({ d: dateStr(), y: G.year, from, to }); return; }
-  G.teams[from].splice(G.teams[from].indexOf(p), 1); p.team = to; G.teams[to].push(p); p.mpgTarget = null; delete p.ntc;
+  G.teams[from].splice(G.teams[from].indexOf(p), 1); p.team = to; G.teams[to].push(p); p.mpgTarget = null; delete p.ntc; p.trY = G.year;
+  if (typeof trqMoved === 'function') trqMoved(p, from, to);   /* 트레이드 요청 선수: 이적으로 요청 종료(market.js) */
 }
 function tradeLegal(uT, give, aT, get, gp = [], tp = [], cs = [0, 0]) {   /* cs = [uT가 보내는 현금, aT가 보내는 현금]($M) */
   if (G.phase === 'reg' && G.flags.deadlinePassed) return { ok: false, msg: '트레이드 마감이 지났습니다.' }; if (G.phase === 'po' || (G.phase === 'draft' && (!G.draft || G.draft.done))) return { ok: false, msg: '지금은 트레이드할 수 없습니다.' };

@@ -9,11 +9,12 @@ function mkCache() { const k = mkKey(); if (MK_CACHE.k !== k || MK_CACHE.g !== G
 
 // 한 팀 관점의 거래 평가 (숨은 값): in = 받는 것, out = 내주는 것
 function aiTradeEval(t, inP, outP, inK, outK, o = {}) {
-  const mo = o.mode, gm = gmOf(t), vP = inP.map(p => aiVal(t, p, mo)), vIn = vP.concat((inK || []).map(k => aiPickVal(t, k, mo))), vOut = outP.map(p => aiVal(t, p, mo)).concat((outK || []).map(k => aiPickVal(t, k, mo)));
-  const fa = typeof aiFinAdj === 'function' ? aiFinAdj(t, inP, outP) : null, ch = typeof aiChemAdj === 'function' ? aiChemAdj(t, inP, outP) : null, nd = typeof aiNeedAdj === 'function' ? aiNeedAdj(t, inP, outP) : 0, gain = vIn.reduce((a, b) => a + b, 0) - vOut.reduce((a, b) => a + b, 0) + (fa ? fa.adj : 0) + (ch ? ch.adj : 0) + nd, core = outP.filter(p => isCore(t, p));
+  const mo = o.mode, gm = gmOf(t), vP = inP.map(p => aiVal(t, p, mo)), vIn = vP.concat((inK || []).map(k => aiPickVal(t, k, mo))), vOut = outP.map(p => { const v = aiVal(t, p, mo); return v > 0 && typeof trqOpen === 'function' && p.team === t && trqOpen(p) ? v * trqDisc(p) : v; }).concat((outK || []).map(k => aiPickVal(t, k, mo)));
+  const fa = typeof aiFinAdj === 'function' ? aiFinAdj(t, inP, outP) : null, ch = typeof aiChemAdj === 'function' ? aiChemAdj(t, inP, outP) : null, nd = typeof aiNeedAdj === 'function' ? aiNeedAdj(t, inP, outP) : 0, gain = vIn.reduce((a, b) => a + b, 0) - vOut.reduce((a, b) => a + b, 0) + (fa ? fa.adj : 0) + (ch ? ch.adj : 0) + nd, core = outP.filter(p => isCore(t, p) && !(typeof trqOpen === 'function' && trqOpen(p)));   /* 트레이드를 요청한 선수는 '핵심 보호' 할증 없이 판다 */
   const k2only = !inP.length && !outP.length && (inK || []).concat(outK || []).every(k => { const q = typeof k === 'object' ? k : pickById(k); return q && q.rd === 2; });   /* 선수 없이 2라운드·현금만 오가는 거래(실제 현금 매입·2라운드 맞교환)도 소규모 */
   const lite = (inP.length + outP.length > 0 && inP.concat(outP).every(isRight)) || k2only;   /* 권리↔지명권만 오가는 소규모 거래: 기본 요구치 축소 */
   let need = ((lite ? .2 : 3) + (lite ? .02 : .05) * vIn.concat(vOut).reduce((a, b) => a + Math.abs(b), 0)) * (1 + gm.hard * .5) + core.reduce((a, p) => a + 8 + .25 * Math.abs(aiVal(t, p, mo)), 0);
+  if (o.req) need *= TRQ_NEED;   // 트레이드를 요청한 선수: 판매 팀이 오래 끌지 못한다(협상력 하락)
   if (o.panic) need *= .6;   // 데드라인 직전 셀러 요구치 하락 (룰_트레이드FA: 데드라인 패닉)
   if (o.fair) need = Math.max(0, need * .35);   // 사용자에게 먼저 내는 제안: 시장가 기준 '약간 손해 없는' 수준 (사용자 내부 사정은 모름)
   return { gain, need, ok: gain >= need && !(fa && fa.block), core, bad: inP.filter((p, i) => vP[i] < -3), chem: ch && ch.note, chemAdj: ch ? ch.adj : 0, needAdj: nd };
@@ -24,35 +25,41 @@ function buildBid(b, s, X, o = {}) {
   if (b === s || X.team !== s) return null; const outs = [], ks = [];
   const pool = G.teams[b].filter(p => !isCore(b, p) && aiVal(s, p) > -5).map(p => [p, aiVal(b, p)]).sort((a, c) => a[1] - c[1]);
   const kpool = picksOf(b).map(k => [k, aiPickVal(b, k)]).sort((a, c) => a[1] - c[1]);
-  const legal = () => tradeLegal(s, [X.id], b, outs.map(p => p.id), [], ks.map(k => k.id));
-  const sEval = () => aiTradeEval(s, outs, [X], ks, [], o.toUser ? { mode: 'middle', fair: true } : { panic: o.panic });   // 사용자 팀은 AI가 내부 기조를 모르므로 중립 시장가로 본다
+  const legal0 = () => tradeLegal(s, [X.id], b, outs.map(p => p.id), [], ks.map(k => k.id));
+  /* 트레이드 요청 선수(o.req): 원소속 구단은 받는 인원 때문에 15명을 넘으면 최저 연봉급 선수를 방출하고 받는다(실제 대형 트레이드에서 흔한 정리) */
+  const legal = () => { let lg = legal0(); if (lg.ok || !o.req || !/로스터 15명 초과/.test(lg.msg)) return lg; const R = G.teams[s], over = R.length - 1 + outs.filter(p => !isRight(p)).length - 15; if (over < 1 || over > 2) return lg;
+    const W = trqWaivers(s, over, [X].concat(outs)); if (!W) return lg; const I = W.map(p => R.indexOf(p)).sort((a, c) => c - a), H = I.map(i => R.splice(i, 1)[0]); lg = legal0(); for (let j = H.length - 1; j >= 0; j--) R.splice(I[j], 0, H[j]); if (lg.ok) lg.cut = W.map(p => p.id); return lg; };
+  const sEval = () => aiTradeEval(s, outs, [X], ks, [], o.toUser ? { mode: 'middle', fair: true } : { panic: o.panic, req: o.req });   // 사용자 팀은 AI가 내부 기조를 모르므로 중립 시장가로 본다
   // 1) 급여 매칭·로스터를 맞출 선수 (구매 팀이 덜 아끼는 순, 가능하면 연봉이 맞는 한 명)
   const needSal = (X.sal - .1 * price(G.year)) / 1.25, one = pool.find(([p]) => p.sal >= needSal && p.sal <= X.sal * 1.25 + 1); if (one) outs.push(one[0]);
-  let lg = legal(), i = 0; while (!lg.ok && outs.length < 3 && i < pool.length) { if (!/급여 매칭|로스터|양쪽 모두/.test(lg.msg)) return null; const p = pool[i++][0]; if (outs.includes(p)) continue; outs.push(p); lg = legal(); }
+  let lg = legal(), i = 0; while (!lg.ok && outs.length < 3 && i < pool.length) { if (!/급여 매칭|로스터|양쪽 모두/.test(lg.msg)) return null;
+    if (o.req && /급여 매칭/.test(lg.msg)) {   /* 요청 선수 거래: 남은 연봉 차이에 가장 가까운 선수를 붙인다(실제 대형 트레이드처럼 큰 계약 1~2개로 맞춤) */
+      const gap = X.sal - outs.reduce((a, q) => a + q.sal, 0), c = pool.filter(([q]) => !outs.includes(q)).sort((a, b) => Math.abs(gap - a[0].sal) - Math.abs(gap - b[0].sal))[0]; if (!c) break; outs.push(c[0]); lg = legal(); continue; }
+    const p = pool[i++][0]; if (outs.includes(p)) continue; outs.push(p); lg = legal(); }
   if (!lg.ok) return null;
   const trail = [{ o: outs.map(p => p.id), k: ks.map(k => k.id) }];   /* 협상 경과(aineg.js): 처음 안 → 추가 제시들 */
   // 2) 판매 팀이 만족할 때까지 지명권 → 추가 선수
   const bNeed = (typeof plWinNow === 'function' ? plWinNow(b) : teamMode(b) === 'contend') ? .5 - (o.panic ? 3 : 0) : 2 - (o.panic ? 3 : 0);   // 데드라인 바이어 오버페이 허용
   const bG = () => aiVal(b, X) - outs.reduce((a, p) => a + aiVal(b, p), 0) - ks.reduce((a, k) => a + aiPickVal(b, k), 0);
   // 부족분 채우기: 판매 팀이 만족하는 후보 중 구매 팀에 가장 싼 것, 없으면 판매 팀 평가를 가장 끌어올리는 것 (구매 한도 안에서)
-  const xv = aiVal(b, X), r1Max = xv >= 30 ? 3 : xv >= 18 ? 2 : 1;   // 1라운드 지명권 수 상한: 대상 선수 가치에 비례 (조연급에 1R 여러 장 금지)
+  const xv = aiVal(b, X), r1Max = xv >= 30 ? (o.req && xv >= 60 ? 4 : 3) : xv >= 18 ? 2 : 1, kMax = o.req && xv >= 60 ? 4 : 3;   /* 요청한 슈퍼스타: 1라운드 4장까지(실제 Davis·Durant·Lillard 트레이드 규모) */   // 1라운드 지명권 수 상한: 대상 선수 가치에 비례 (조연급에 1R 여러 장 금지)
   let se = sEval();
-  for (let step = 0; step < 4 && !se.ok; step++) {
+  for (let step = 0; step < (o.req ? 6 : 4) && !se.ok; step++) {
     let best = null;
     const tryAdd = (arr, x, v) => { arr.push(x); const lg2 = legal(), e = lg2.ok && sEval(), g = lg2.ok && bG(); arr.pop();
       if (!lg2.ok || g < bNeed) return; const sc = e.ok ? 1e3 - v : e.gain; if (!best || sc > best.sc) best = { arr, x, sc, e }; };
-    if (ks.length < 3) for (const [k, v] of kpool) if (!ks.includes(k) && (k.rd === 2 || ks.filter(q => q.rd === 1).length < r1Max)) tryAdd(ks, k, v);
+    if (ks.length < kMax) for (const [k, v] of kpool) if (!ks.includes(k) && (k.rd === 2 || ks.filter(q => q.rd === 1).length < r1Max)) tryAdd(ks, k, v);
     if (outs.length < 3) for (const [p, v] of pool) if (!outs.includes(p)) tryAdd(outs, p, v);
     if (!best || best.e.gain <= se.gain) break; best.arr.push(best.x); se = best.e; trail.push({ o: outs.map(p => p.id), k: ks.map(k => k.id) });
   }
   if (!se.ok) return null;
-  const bGain = bG(); if (bGain < bNeed) return null;
-  return { b, s, X, outs, ks, trail, sGain: se.gain, sSurplus: se.gain - se.need, bGain };
+  const bGain = bG(); if (bGain < bNeed) return null; const lf = legal(); if (!lf.ok) return null;
+  return { b, s, X, outs, ks, trail, sGain: se.gain, sSurplus: se.gain - se.need, bGain, cut: lf.cut };
 }
 // 판매 팀 s의 선수 X에 대한 최고 제안 (exclude 팀 제외)
 function bestBid(s, X, exclude = [], o = {}) {
   let best = null; for (let b = 0; b < 30; b++) { if (b === s || exclude.includes(b) || b === G.user) continue; if ((typeof plRebuilding === 'function' ? plRebuilding(b) : teamMode(b) === 'rebuild') && X.age >= 27) continue;
-    const bid = buildBid(b, s, X, o); if (bid && (!best || bid.sSurplus > best.sSurplus)) best = bid; }
+    const bid = buildBid(b, s, X, o), sc = x => x.sSurplus + (o.pref && o.pref.includes(x.b) ? 2 : 0); if (bid && (!best || sc(bid) > sc(best))) best = bid; }   /* pref: 요청 선수의 선호 행선지는 비슷한 제안이면 조금 앞선다 */
   return best;
 }
 // 원자적 체결 (어느 두 팀이든): s가 sendP·sendK를 b에 주고 recvP·recvK를 받는다
@@ -77,7 +84,7 @@ function execTradeAB(s, b, sendP, recvP, sendK, recvK, tag, cs) {
   G.tradeLog = G.tradeLog || []; G.tradeLog.push({ d: dateStr(), y: G.year, a: s, b, give: a1.split(', '), get: a2.split(', '), ai: tag !== 'user', tag: tag || 'ai', cash: lg.cU > 0 || lg.cA > 0 ? [lg.cU, lg.cA] : undefined });
   return Object.assign(lg, { ok: true, msg: '트레이드 성사' });
 }
-const doBid = (bid, tag) => execTradeAB(bid.s, bid.b, [bid.X.id], bid.outs.map(p => p.id), [], bid.ks.map(k => k.id), tag);
+const doBid = (bid, tag) => (bid.cut && bid.cut.length && trqCut(bid), execTradeAB(bid.s, bid.b, [bid.X.id], bid.outs.map(p => p.id), [], bid.ks.map(k => k.id), tag));
 
 // 판매 후보: 리빌딩(또는 중위권) 팀의 26세 이상 주전급, 핵심 제외
 function sellCands(s) { const m = teamMode(s); if (typeof plSells === 'function' ? !plSells(s) : m === 'contend') return [];
@@ -148,6 +155,8 @@ function aiMarketTick() {
   if (G.phase === 'reg' && !G.flags.deadlinePassed && G.S && G.S.day < DEADLINE_DAY && G.S.day > 5) { if (G.S.day >= DEADLINE_DAY - 4) { for (let i = 0; i < DLWK_TRIES; i++) aiTryTrade(false, 'dlwk'); } else if (rnd() < tradeP(G.S.day)) aiTryTrade(false); }   /* 마감 주간은 하루 여러 팀이 시장에 나오고, 협상을 길게 끌지 않고 바로 체결 */
   if (G.phase === 'reg') aiDumpDay();
   else if (G.phase === 'off') { if (rnd() < .2) aiTryTrade(false); }
+  if (G.phase === 'reg' && G.S && G.S.day >= TRQ_D0 && G.S.day < DEADLINE_DAY - 5 && G.S.trqD !== G.S.day) { G.S.trqD = G.S.day; trqRoll('reg'); }   /* 트레이드 요청(시즌 중) */
+  trqTick();
   if (typeof negTick === 'function') negTick();
   if (typeof stashMarketTick === 'function') stashMarketTick();
   rivalTick();
@@ -180,5 +189,99 @@ function aiProposalToUser() {
   for (let i = 0; i < buyers.length; i++) { const b = buyers[(st + i) % buyers.length], cands = G.teams[me()].filter(p => p.est >= 72 && !isCore(me(), p)).sort((a, c) => aiVal(b, c) - aiVal(b, a)).slice(0, 3);
     for (const X of cands) { const bid = buildBid(b, me(), X, { toUser: true }); if (bid) return bid; } }
   return null;
+}
+
+// ═══ 트레이드 요청 (2026-12-13, 룰_트레이드FA [트레이드 요청]) ═══
+/* 실제 공개 요청(2018~2025 보도 기준): 올스타급은 시즌당 약 1.6명 — Kawhi Leonard·Jimmy Butler(2018)·Anthony Davis·James Harden(2020·2023)·Ben Simmons·Kevin Durant·Kyrie Irving·
+   Damian Lillard·Jimmy Butler(2025)·De'Aaron Fox 등. 약 70%가 오프시즌(드래프트 뒤~캠프 전), 나머지는 시즌 중 12월~마감 전. 거의 모두 1년 안에 트레이드됐고(대개 1~3개월, Davis·Simmons는 5~8개월),
+   요청한 쪽 구단은 협상력을 잃어 시장가보다 덜 받는 경우가 많다. 그 아래 주전·로테이션 선수의 공개 요청은 시즌당 2명 남짓이고 남는 경우가 조금 더 많다.
+   게임: 리그 추정 OVR 30위 안 = 스타, 31~150위 = 주전·로테이션. 계기는 공개 정보로만 정한다 — 팀 성적(지난 시즌 승률, 시즌 중엔 현재 승률)·리빌딩 기조·성격(충성도·승리욕·자존심)·기분·출전 시간. */
+const TRQ_STAR = 30, TRQ_ROLE = 150, TRQ_OFF = { s: .08, r: .015 }, TRQ_REG = { s: .0015, r: .00035 }, TRQ_D0 = 15, TRQ_DISC = .75, TRQ_NEED = .5;
+const trqList = () => G.treqs || (G.treqs = []);
+const trqOf = p => p && p.treq != null && G.treqs ? G.treqs.find(q => q.id === p.treq && q.st === 'open') || null : null;
+const trqOpen = p => !!trqOf(p);
+const trqDisc = p => { const q = trqOf(p); return q ? TRQ_DISC - .25 * clamp(trqDays(q) / 150, 0, 1) : 1; };   /* 원소속 구단 평가: 요청 직후 75% → 다섯 달 뒤 50%(오래 끌수록 협상력이 더 떨어진다) */
+function trqRanks() { const A = []; for (let t = 0; t < 30; t++) for (const p of G.teams[t]) A.push(p); A.sort((a, b) => b.est - a.est); const r = {}; A.forEach((p, i) => { r[p.id] = i + 1; }); return r; }
+function trqPct(t) { const S = G.S, rec = G.phase === 'reg' && S && S.day >= 10 ? S.rec[t] : null; return rec ? rec[0] / Math.max(1, rec[0] + rec[1]) : G.wins && G.wins[t] != null ? G.wins[t] / 82 : .5; }
+function trqElig(t, p, rk) {
+  if (!p || p.td || p.tw || p.rookie || isRight(p) || p.age < 23 || p.age > 34 || !(rk <= TRQ_ROLE)) return false;
+  if (p.trY === G.year || p.fasY === G.year || (p.pro && p.pro.y === G.year) || p.smax === G.year || p.extY === G.year) return false;   /* 막 데려오거나 막 계약·연장한 선수는 요청하지 않는다 */
+  if ((p.years || 0) < (G.phase === 'reg' ? 2 : 1)) return false;   /* 시즌 중 계약 마지막 해 선수는 요청 대신 FA로 떠난다 */
+  return !trqOf(p) && !(G.treqs || []).some(q => q.pid === p.id && q.y >= G.year - 1);
+}
+function trqWeight(t, p, rk) {
+  const pct = trqPct(t), tr = chTraits(p); let w = pct <= .35 ? 3 : pct <= .45 ? 2 : pct <= .55 ? 1 : pct <= .65 ? .5 : .25;
+  w *= clamp(2.6 - 2.4 * tr.loyalty, .3, 2.4) * (.7 + .6 * tr.ego); if (pct < .45) w *= .6 + tr.winning;
+  if (p.age >= 27 && (typeof plRebuilding === 'function' ? plRebuilding(t) : teamMode(t) === 'rebuild')) w *= 1.5;
+  w *= p.age <= 26 ? .7 : p.age <= 31 ? 1 : .7;
+  const m = p.mood == null ? 65 : p.mood; w *= m < 35 ? 2.5 : m < 50 ? 1.5 : m > 80 ? .5 : 1;
+  if (rk > TRQ_STAR && p.mpg > 0 && p.mpg < 18) w *= 1.5;
+  if (rk <= 5) w *= .5;   /* MVP급 상위 5명: 공개 요청은 드물다(Durant 2022 정도) */
+  { const mv = aiVal(t, p, 'middle'); w *= mv < -15 ? .2 : mv < 0 ? .45 : mv > 70 ? .5 : 1; }   /* 시장가: 받아 줄 팀이 없을 큰 계약이나 막 뜨는 싼 계약 선수는 공개 요청이 드물다(실제 요청자는 대부분 트레이드 가치가 있는 선수) */
+  return w;
+}
+function trqWhy(t, p, rk) { const pct = trqPct(t), m = p.mood == null ? 65 : p.mood;
+  return m < 45 ? '구단과의 관계 악화' : rk > TRQ_STAR && p.mpg > 0 && p.mpg < 18 ? '출전 시간 불만' : pct <= .45 ? '팀 성적·방향에 대한 불만' : '새 환경을 원함'; }
+function trqWant(t, p) {   /* 선호 행선지(보도): 전력 상위 팀 중 2곳 — 실제로는 원하는 곳으로 가지 못하는 경우도 많다 */
+  const C = [...Array(30).keys()].filter(b => b !== t).sort((a, b) => ratingEst(b) - ratingEst(a)).slice(0, 10);
+  const a = C[Math.floor(hrand('trqw', p.id, G.year, 1) * C.length)], R = C.filter(x => x !== a), b = R[Math.floor(hrand('trqw', p.id, G.year, 2) * R.length)]; return [a, b]; }
+function trqMake(t, p, star, kind, why) {
+  const L = trqList(), id = G.treqId = (G.treqId || 0) + 1, want = trqWant(t, p);
+  L.push({ id, pid: p.id, n: p.name, t, y: G.year, ph: G.phase, day: G.S && G.phase === 'reg' ? G.S.day : null, d: dateStr(), star: !!star, kind: kind || 'off', why: why || trqWhy(t, p, star ? 1 : TRQ_STAR + 1), want, st: 'open' });
+  p.treq = id; (p.flag = p.flag || []).includes('trade_req') || p.flag.push('trade_req');
+  say(`[트레이드 요청] ${p.name}(${ABBR[t]}), 구단에 트레이드 공식 요청 — ${L[L.length - 1].why}. 선호 행선지로 ${want.map(b => ABBR[b]).join('·')}가 거론된다`, 'hot');
+  if (typeof remember === 'function') remember('PL' + p.id, 'trade_req', `${ABBR[t]}에 공개적으로 트레이드를 요청함`);
+  if (t === G.user) trqUserMsg(p, L[L.length - 1]);
+  return L[L.length - 1];
+}
+function trqRoll(kind) {   /* kind: 'off' = 오프시즌 개장 때 한 번, 'reg' = 시즌 중 하루 단위(경기일 15~마감 5일 전) */
+  if (!G.teams || G.over) return 0; const rk = trqRanks(), B = kind === 'off' ? TRQ_OFF : TRQ_REG, dd = kind === 'reg' && G.S ? G.S.day : 0; let n = 0;
+  for (let t = 0; t < 30; t++) for (const p of G.teams[t].slice()) { const r = rk[p.id]; if (!trqElig(t, p, r)) continue;
+    const star = r <= TRQ_STAR, pr = Math.min(.5, B[star ? 's' : 'r'] * trqWeight(t, p, r));
+    if (hrand('trq', G.lseed || 0, G.year, kind, dd, p.id) < pr) { trqMake(t, p, star, kind); n++; } }
+  return n;
+}
+function trqClose(q, st, to) { q.st = st; q.end = dateStr(); q.ey = G.year; if (to != null) q.to = to; const p = findPlayer(q.pid); if (p) { if (p.treq === q.id) p.treq = null; if (p.flag) p.flag = p.flag.filter(f => f !== 'trade_req'); } }
+function trqMoved(p, from, to) { const q = trqOf(p); if (q && q.t === from) { trqClose(q, 'traded', to); if (from === G.user || to === G.user || q.star) say(`[트레이드 요청] ${p.name}, 요청 ${Math.max(1, Math.round(trqDays(q)))}일 만에 ${ABBR[to]}로 이적`, 'trade'); } }
+function trqDays(q) { const a = q.y * 400 + (q.ph === 'reg' ? 120 + (q.day || 0) * 2 : q.ph === 'off' ? 0 : 60), ph = G.phase, b = G.year * 400 + (ph === 'reg' ? 120 + (G.S ? G.S.day : 0) * 2 : ph === 'po' ? 290 : ph === 'draft' ? 330 : ph === 'off' ? (G.t || 0) * 5 : ph === 'pre' ? 60 + (G.t || 0) : 0); return b - a; }   /* 대략 날짜 차(표시용) */
+/* 매 진행: 요청 선수를 가진 AI 구단이 시장에 내놓는다. 오프시즌은 FA 개장 직후부터, 시즌 중은 마감 주간에 거의 다 정리된다 */
+function trqTick() {
+  if (!G.treqs || !G.treqs.length || G.over) return 0; const ph = G.phase, S = G.S; let n = 0;
+  for (const q of G.treqs) { if (q.st !== 'open') continue; const p = findPlayer(q.pid);
+    if (!p || p.team !== q.t) { trqClose(q, 'left'); continue; }
+    if (q.t === G.user) { p.mood = Math.min(p.mood == null ? 45 : p.mood, 45); if (q.ans === 'shop' && trqCanTrade() && hrand('trqp', q.id, G.clock || 0) < .1) trqPropose(p, q); continue; }
+    if (!trqCanTrade()) continue; const dl = ph === 'reg' && S && S.day >= DEADLINE_DAY - 4;
+    const pr = dl ? 1 : ph === 'off' ? .6 : ph === 'pre' ? .25 : ph === 'reg' ? .08 : 0; if (hrand('trqt', q.id, G.clock || 0) >= pr) continue;
+    const bid = bestBid(q.t, p, [], { panic: dl, req: true, pref: q.want }); if (bid && doBid(bid, 'treq').ok) n++; }
+  return n;
+}
+function trqWaivers(s, k, excl) {   /* 방출 후보: 최저 연봉 2배 이하·계약 2년 이하·핵심 아님, 추정 OVR 낮은 순 */
+  const mn = P.MINSAL * price(G.year) * 2, L = G.teams[s].filter(p => !excl.includes(p) && !p.td && !p.tw && !isCore(s, p) && p.sal <= mn && (p.years || 1) <= 2 && !(p.rookie && p.pick && p.pick <= 30)).sort((a, b) => a.est - b.est); return L.length >= k ? L.slice(0, k) : null; }
+function trqCut(bid) { for (const id of bid.cut) { const p = findPlayer(id); if (p && p.team === bid.s) { cutPlayer(bid.s, p, { kind: 'cut' }); say(`[로스터] ${ABBR[bid.s]}, 트레이드로 자리 마련 — ${p.name} 방출`); } } assignRoles(bid.s); }
+const trqCanTrade = () => (G.phase === 'reg' && G.S && !G.flags.deadlinePassed && G.S.day < DEADLINE_DAY) || G.phase === 'off' || G.phase === 'pre';
+/* 새 리그 해의 프리시즌: 1년 넘게 풀리지 않은 요청은 철회(잔류). 우리 구단이 '추진하겠다'고 하고 못 보냈으면 약속 불이행 */
+function trqExpire() {
+  if (!G.treqs) return; for (const q of G.treqs) { if (q.st !== 'open' || q.y >= G.year) continue; const p = findPlayer(q.pid); trqClose(q, 'stay');
+    if (!p) continue; say(`[트레이드 요청] ${p.name}(${ABBR[q.t]}), 1년 가까이 거래가 성사되지 않아 요청을 접고 잔류`, q.t === G.user ? 'hot' : 'news');
+    if (q.t === G.user) { if (q.ans === 'shop') { p.mood = clamp((p.mood || 50) - 15, 0, 100); if (typeof remember === 'function') remember('PL' + p.id, 'promise_broken', '트레이드를 추진하겠다던 약속이 지켜지지 않음'); }
+      else p.mood = clamp((p.mood || 50) + 5, 0, 100); } }
+}
+/* 우리 팀 시즌 마감: 승률 55% 이상이고 기분이 회복된(50 이상) 선수는 요청을 거둔다(실제로 팀이 반등하면 잔류하기도 한다) */
+function trqSeasonEnd() { if (!G.treqs || G.user == null || !G.S) return; const [w, l] = G.S.rec[G.user], pct = w / Math.max(1, w + l);
+  for (const q of G.treqs) { if (q.st !== 'open' || q.t !== G.user) continue; const p = findPlayer(q.pid); if (p && pct >= .55 && q.ans === 'keep' && hrand('trqk', q.id, G.year) < .5) { trqClose(q, 'stay'); p.mood = clamp((p.mood || 45) + 10, 0, 100); say(`[트레이드 요청] ${p.name}, 팀 반등에 요청 철회`, 'hot'); } } }
+function trqUserMsg(p, q) {
+  addMsg({ from: `${p.name} 측 에이전트`, type: 'treq', crit: true, title: `${p.name}, 트레이드 요청`, body: `${p.name}(${p.age}세, ${posP(p)})이(가) 공식적으로 트레이드를 요청했습니다. 이유: ${q.why}. 원하는 행선지로 ${q.want.map(b => teamName(b)).join('·')}를 꼽았습니다.\n\n요청이 풀릴 때까지 연장 협상에 응하지 않고, 기분이 낮게 유지됩니다. 1년 안에 거래가 없으면 요청을 접고 남습니다.\n\n1. 요청 수용: 시장에 내놓고 다른 구단 제안을 받습니다. 기분이 조금 나아지지만, 1년 안에 못 보내면 약속을 어긴 것이 됩니다.\n2. 잔류 설득: 기분과 팀 분위기가 떨어집니다. 팀이 반등하면 마음을 바꿀 수도 있습니다.`,
+    opts: [{ k: 'shop', l: '요청 수용 — 트레이드 추진' }, { k: 'keep', l: '잔류 설득' }], def: 'shop', data: { pid: p.id, q: q.id } });
+  if (typeof chemShock === 'function') chemShock(G.user, -2, `${p.name} 트레이드 요청 공개`);
+}
+function trqUserAns(m, key) { const q = (G.treqs || []).find(x => x.id === m.data.q), p = findPlayer(m.data.pid); if (!q || !p || q.st !== 'open') return; q.ans = key;
+  if (key === 'shop') { p.mood = clamp((p.mood || 40) + 8, 0, 100); if (typeof remember === 'function') remember('PL' + p.id, 'trade_req', '구단이 트레이드 추진을 약속함'); }
+  else { p.mood = clamp((p.mood || 40) - 10, 0, 100); if (typeof chemShock === 'function') chemShock(G.user, -3, `${p.name} 트레이드 요청 거절 뒤 라커룸 술렁`); G.metrics.media = clamp(G.metrics.media - 1, 0, 100); } }
+function trqPropose(p, q) {   /* 시장에 내놓은 우리 선수: 다른 구단이 실제 패키지로 문의(요청 선수라 시장가보다 조금 낮게 부른다) */
+  const best = [...Array(30).keys()].filter(b => b !== G.user && !(p.age >= 27 && (typeof plRebuilding === 'function' ? plRebuilding(b) : teamMode(b) === 'rebuild'))).map(b => buildBid(b, G.user, p, { toUser: true, req: true })).filter(Boolean).sort((a, b) => b.bGain - a.bGain)[0];
+  if (!best || G.inbox.some(m => m.type === 'trade_prop' && m.st !== 'done' && m.data && (m.data.give || []).includes(p.id))) return;
+  const desc = x => `${x.name} (${x.age}세, 추정 OVR ${ovrShow(x)}, ${fmt(x.sal)}×${x.years}년)`;
+  addMsg({ from: `${teamName(best.b)} 단장`, type: 'trade_prop', title: `트레이드 제안: ${p.name} 영입 문의`, body: `트레이드를 요청한 ${p.name}에 대해 ${teamName(best.b)}이(가) 제안합니다.\n우리가 보낼 선수: ${desc(p)}\n우리가 받을 것: ${best.outs.map(desc).concat(best.ks.map(k => pickName(k))).join(', ') || '없음'}\n\n제안은 ${G.phase === 'reg' ? '5경기' : '당분간'} 유효합니다.`,
+    opts: [{ k: 'talk', l: '협상하기 (대화)' }, { k: 'yes', l: '그대로 수락' }, { k: 'no', l: '거절' }], def: 'no', due: G.phase === 'reg' ? G.S.day + 5 : null, data: { give: [p.id], t: best.b, get: best.outs.map(x => x.id), gp: [], tp: best.ks.map(k => k.id) } });
 }
 if (typeof module !== 'undefined') module.exports = { aiTradeEval };

@@ -54,7 +54,7 @@ const smaxProb = p => { const m = p.mood == null ? 60 : p.mood; return m >= 90 ?
 function smaxSign(p, t, yrs, e) { p.ext = { sal: e.sal, years: yrs }; p.smax = G.year; p.mood = Math.min(100, (p.mood || 60) + 6); say(`[계약] ${ABBR[t]}: ${p.name} 슈퍼맥스 연장 (${yrs}년/$${(e.sal * yrs).toFixed(0)}M, 현 계약 종료 후)`, 'trade'); }
 function smaxOffer(pid, yrs) {
   const p = findPlayer(+pid), u = G.user; if (!p || p.team !== u) return { ok: false, msg: '우리 선수가 아닙니다' }; if (!['off', 'pre'].includes(G.phase)) return { ok: false, msg: '슈퍼맥스 연장은 오프시즌~프리시즌에만 제시할 수 있습니다' };
-  const e = smaxElig(p, u); if (!e) return { ok: false, msg: '슈퍼맥스 자격이 없습니다' }; if (p.smaxTry === G.year) return { ok: false, msg: '이번 오프시즌 제시는 이미 끝났습니다' }; yrs = +yrs; if (!(yrs >= 1 && yrs <= 5)) return { ok: false, msg: '기간은 1~5년' };
+  const e = smaxElig(p, u); if (!e) return { ok: false, msg: '슈퍼맥스 자격이 없습니다' }; if (typeof trqOpen === 'function' && trqOpen(p)) return { ok: false, msg: '트레이드를 요청한 선수라 연장 제안에 응하지 않습니다' }; if (p.smaxTry === G.year) return { ok: false, msg: '이번 오프시즌 제시는 이미 끝났습니다' }; yrs = +yrs; if (!(yrs >= 1 && yrs <= 5)) return { ok: false, msg: '기간은 1~5년' };
   p.smaxTry = G.year; const acc = hrand('smaxacc', p.id, G.year) < smaxProb(p) * (yrs >= 4 ? 1 : .85);
   if (acc) { smaxSign(p, u, yrs, e); if (typeof remember === 'function') remember('PL' + p.id, 'contract', `슈퍼맥스 연장 ${yrs}년 합의`); return { ok: true, msg: `${p.name} 슈퍼맥스 연장 합의: ${fmt(e.sal)} × ${yrs}년 (현 계약 종료 후)` }; }
   p.mood = Math.max(0, (p.mood || 60) - 4); (p.flag = p.flag || []).push('smax_rej'); if (typeof remember === 'function') remember('PL' + p.id, 'contract', '슈퍼맥스 연장 제안을 거절했다');

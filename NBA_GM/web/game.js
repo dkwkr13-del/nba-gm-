@@ -41,6 +41,7 @@ function resolveEffect(m, key, auto) {
   else if (m.type === 'ext' && p) { if (key === 'later') { p.mood -= 4; p.flag.includes('ext_later') || p.flag.push('ext_later'); } else if (key === 'cheap') { /* 협상은 모달에서 */ } }
   else if (m.type === 'trade_prop') { if (key === 'yes') { const r = typeof execTradeAB === 'function' && G.picks ? execTradeAB(me(), d.t, d.give, d.get, d.gp || [], d.tp || [], 'user') : executeTrade(me(), d.give, d.t, d.get, true); m.res = r.ok ? '수락 — 트레이드 성사' : '수락 시도 실패: ' + r.msg; } }
   else if (m.type === 'stash_opt') { if (key === 'stash') stashByMsg(m); }
+  else if (m.type === 'treq' && typeof trqUserAns === 'function') trqUserAns(m, key);
   else if ((m.type === 'slot_cap' || m.type === 'holdout') && typeof slotByMsg === 'function') slotByMsg(m, key);
   else if (m.type === 'rfa_match' && typeof rfaMatchByMsg === 'function') rfaMatchByMsg(m, key);
   else if (m.type === 'rk_opt' && typeof rkOptByMsg === 'function') rkOptByMsg(m, key);
@@ -134,6 +135,7 @@ function startReg() {
 function endReg() {
   const S = G.S; for (const t in G.teams) for (const p of G.teams[t]) { if (p.ss && p.ss.g >= 10) { p.ppg = p.ss.pts / p.ss.g; p.mpg = p.ss.min / p.ss.g; } }
   if (typeof frzSeason === 'function' && G.picks) frzSeason();   // 동결 픽: 정규시즌 종료 시점 2차 에이프런 판정(picks.js)
+  if (typeof trqSeasonEnd === 'function') trqSeasonEnd();
   G.po = playoffsAll(); G.phase = 'po'; G.t = 0; G.poShown = 0; if (typeof wkAIPlan === 'function') wkAIPlan();   // AI 구단 개인 워크아웃 일정(workout.js)
   if (G.user == null) return;
   const st = standings(conf(me())), rk = st.indexOf(me()) + 1; say(`정규시즌 종료 — 우리 팀 ${S.rec[me()][0]}승 ${S.rec[me()][1]}패 (컨퍼런스 ${rk}위)`, 'hot'); if (rk >= 7 && rk <= 10) say(rk <= 8 ? `플레이인 토너먼트 ${rk}위 — 7-8위전에서 이기면 7번 시드, 지면 한 번 더 기회` : `플레이인 토너먼트 ${rk}위 — 9-10위전에서 지면 탈락, 이기면 8번 시드 결정전`, 'hot');
@@ -182,14 +184,14 @@ function draftUserPick(id) {
 }
 function draftRecommend() { const rem = G.draft.cls.filter(x => !x.drafted); return rem.slice().sort((a, b) => (.5 * b.estCeil + .5 * b.est) - (.5 * a.estCeil + .5 * a.est))[0]; }
 function draftFinish() {
-  if (typeof dhSnap === 'function') dhSnap(); if (typeof scoutPurge === 'function') scoutPurge(); if (typeof draftSummary === 'function') draftSummary(); if (typeof pressRoundup === 'function') pressRoundup(); if (typeof dhRefresh === 'function') dhRefresh(); draftEnd(); offseasonRest(); if (typeof dhArchive === 'function') dhArchive(); G.year++; if (typeof wkEnd === 'function') wkEnd(); G.phase = 'off'; G.t = 0; G.draft.done = true; if (typeof dtCloseDraft === 'function') dtCloseDraft(); if (typeof slSetup === 'function') slSetup(); if (typeof cbaOffseason === 'function') cbaOffseason();
+  if (typeof dhSnap === 'function') dhSnap(); if (typeof scoutPurge === 'function') scoutPurge(); if (typeof draftSummary === 'function') draftSummary(); if (typeof pressRoundup === 'function') pressRoundup(); if (typeof dhRefresh === 'function') dhRefresh(); draftEnd(); offseasonRest(); if (typeof dhArchive === 'function') dhArchive(); G.year++; if (typeof wkEnd === 'function') wkEnd(); G.phase = 'off'; G.t = 0; G.draft.done = true; if (typeof dtCloseDraft === 'function') dtCloseDraft(); if (typeof slSetup === 'function') slSetup(); if (typeof cbaOffseason === 'function') cbaOffseason(); if (typeof trqRoll === 'function' && G.picks) trqRoll('off');   /* 트레이드 요청: FA 개장 무렵(market.js) */
   if (G.user == null) return;   /* 무직(휴식) 시즌: 우리 구단 안내 없음 */
   const rk = G.teams[me()].filter(p => p.draftYear === G.year - 1 && p.pick);
   addMsg({ from: '운영팀', title: '드래프트 종료 · 오프시즌 시작', body: `우리 팀 신인: ${rk.map(p => `${p.name}(${p.pick}순위)`).join(', ') || '없음'}\n재계약 대기 선수: ${G.pending.map(p => p.name).join(', ') || '없음'}\n7월 FA 시장이 열렸습니다. 영입·계약 화면에서 FA를 살펴보세요.` });
 }
 function startPre() {
   if (typeof slFinishAll === 'function') slFinishAll();
-  G.phase = 'pre'; G.t = 0; if (typeof chemSeason === 'function') chemSeason(); G.scout = makeClass(G.year); if (typeof stashReentry === 'function') stashReentry(G.scout); refineScout(G.scout, 1); scoutOffseason(); scoutAlert(); if (G.user != null) setGoal(); if (typeof finSeason === 'function') finSeason(); if (typeof ownerSeason === 'function') ownerSeason(); G.flags = {}; G.S = null;
+  G.phase = 'pre'; G.t = 0; if (typeof trqExpire === 'function') trqExpire(); if (typeof chemSeason === 'function') chemSeason(); G.scout = makeClass(G.year); if (typeof stashReentry === 'function') stashReentry(G.scout); refineScout(G.scout, 1); scoutOffseason(); scoutAlert(); if (G.user != null) setGoal(); if (typeof finSeason === 'function') finSeason(); if (typeof ownerSeason === 'function') ownerSeason(); G.flags = {}; G.S = null;
   if (G.goal && G.user != null) addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 목표`, body: `목표: ${G.goal.txt}` });
   addMsg({ from: '스카우트팀', title: '새 드래프트 클래스 1차 평가', body: `후보 ${G.scout.length}명 1차 평가 완료.` });
 }
@@ -212,7 +214,7 @@ function genEvents() {
   if (d === 40) { addMsg({ from: '스카우트팀', title: '드래프트 후보 추정 갱신', body: '후반기 관찰로 상위 후보 평가가 정교해졌습니다.' }); }
   if (d === DEADLINE_DAY - 3) addMsg({ from: '비서 한소라', title: '트레이드 마감 임박', body: '트레이드 마감이 3일 남았습니다. 이후에는 FA 영입만 가능합니다.' });
   // 연장 협상 요청
-  if (d > 5 && d < 70 && rnd() < .05) { const c = M.filter(p => p.ovr >= 74 && p.years <= 1 && p.age <= 33 && !p.flag.includes('asked' + G.year)); if (c.length) { const p = pick(c); p.flag.push('asked' + G.year);
+  if (d > 5 && d < 70 && rnd() < .05) { const c = M.filter(p => p.ovr >= 74 && p.years <= 1 && p.age <= 33 && !p.flag.includes('asked' + G.year) && !(typeof trqOpen === 'function' && trqOpen(p))); if (c.length) { const p = pick(c); p.flag.push('asked' + G.year);
     addMsg({ from: '에이전트', type: 'ext', title: `${p.name} 측, 다년계약 요구`, body: `올 시즌 뒤 FA가 되는 ${p.name}(${p.age}세, ${posP(p)})의 에이전트가 시즌 중 연장 협상을 원합니다.\n최근 기록: 평균 ${p.ppg ? p.ppg.toFixed(1) : '-'}점 · 추정 OVR ${ovrShow(p)}\n\n1. 연장 협상하기: 에이전트와 대화하며 조건을 조율합니다. 확정 전까지는 아무것도 바뀌지 않습니다.\n2. 시즌 끝나고 이야기하자: 기분이 조금 내려가고 FA 시장에 나갈 가능성이 커집니다.`, opts: [{ k: 'talk', l: '연장 협상하기 (대화)' }, { k: 'later', l: '시즌 끝나고 이야기하자' }], def: 'later', crit: true, data: { pid: p.id }, due: d + 8 }); } }
   // 면담 / 기용 요청
   if (rnd() < .018) { const c = M.filter(p => p.mpg <= 14 && p.ovr >= 71 && p.age >= 22 && !S.inj[p.id]); if (c.length) { const p = pick(c);
@@ -282,7 +284,7 @@ function signFA(pid, dry, T) {   /* T: 협상 조건(wait.js negTerms) — 없�
 function resign(pid, dry, T) { const p = G.pending.find(q => q.id === pid), R = G.teams[me()]; if (!p) return { ok: false, msg: '대기 명단에 없습니다.' }; if (R.length >= 15) return { ok: false, msg: '로스터가 가득 찼습니다.' };
   const bump = 1 + Math.max(0, (60 - (p.mood || 60))) * .004, sal = T ? T.sal : p.sal * bump; if (typeof birdCheck === 'function') { const bc = birdCheck(p, sal); if (!bc.ok) return bc; } if (typeof ownerGate === 'function') { const og = ownerGate(sal); if (!og.ok) return og; } if (dry) return { ok: true, msg: '' }; if (T && typeof negApply === 'function') negApply(p, T); else p.sal = sal; p.rfa = null; p.rkExp = null; G.pending.splice(G.pending.indexOf(p), 1); p.team = me(); R.push(p); assignRoles(me()); return { ok: true, msg: `${p.name} 재계약 (${fmt(p.sal)} × ${p.years}년)` }; }
 function extendOffer(pid, sal, yrs) {      // 연장 협상: 선수 요구(ask)와 비교
-  const p = findPlayer(pid), o = G.extAsk && G.extAsk[pid] || (G.extAsk = G.extAsk || {}, G.extAsk[pid] = marketOffer(p, G.year + 1, 0)); const ask = o.sal * (1 + Math.max(0, 60 - p.mood) * .004);
+  const p = findPlayer(pid); if (p && typeof trqOpen === 'function' && trqOpen(p)) return { ok: false, msg: '트레이드를 요청한 선수라 연장 협상에 응하지 않습니다.' }; const o = G.extAsk && G.extAsk[pid] || (G.extAsk = G.extAsk || {}, G.extAsk[pid] = marketOffer(p, G.year + 1, 0)); const ask = o.sal * (1 + Math.max(0, 60 - p.mood) * .004);
   const need = ask * (yrs >= o.yrs ? .97 : yrs < 2 ? 1.04 : 1.0);
   if (sal >= need) { p.ext = { sal, years: yrs }; say(`연장 합의: ${p.name} (${fmt(sal)}×${yrs}년, 내년부터)`, 'trade'); return { ok: true, msg: `연장 합의! ${fmt(sal)} × ${yrs}년 (내년부터 적용)`, ask }; }
   p.mood -= 3; return { ok: false, msg: sal >= need * .93 ? '근접했지만 부족합니다. 조금 더 올려 주세요.' : '요구 조건과 차이가 큽니다.', ask };
