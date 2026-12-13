@@ -54,29 +54,30 @@ def run(page, url, folder, errors, samples):
         )
     with TemporaryDirectory() as tmp:
         booked = export_game(page, Path(tmp), "choice", "OKC")
-        for declines, slot in enumerate((1, 3, 4)):
-            page.reload()
-            import_game(page, booked, slot)
-            click("#tab-draft")
+        for declines, slot in enumerate((None, 1, 3, 4)):
+            if slot:
+                page.reload()
+                import_game(page, booked, slot)
+                click("#tab-draft")
             expect(panel).to_contain_text("예약 3명")
             due = loc(".sl-options .sl-section:has(button)")
-            assert due.count() >= 2
+            assert due.count() == 3
             for button in due.all():
                 button.locator("button").first.click()
             budget = loc(".sl-arrival-budget strong")
-            expect(budget).to_contain_text("예상 빈자리 1명")
+            expect(budget).to_contain_text("예상 빈자리 0명")
             due.first.locator("button").last.click()
-            expect(budget).to_contain_text("예상 빈자리 2명")
+            expect(budget).to_contain_text("예상 빈자리 1명")
             due.first.locator("button").first.click()
             for i in range(declines):
                 due.nth(i).locator("button").last.click()
-            n = 1 + declines
+            n = declines
             expect(budget).to_contain_text(f"예상 빈자리 {n}명")
-            if not declines:
+            if declines == 1:
                 check_sizes(page, loc("#sl-center"), folder, "88-arrivals")
             click("#sl-confirm-options")
             receipts = loc("#sl-arrival-results")
-            expect(receipts).to_contain_text("정규 계약 체결")
+            expect(receipts).to_contain_text("정규 계약 체결" if n else "정규 15명으로 빈자리 없음")
             expect(loc("#sl-coach")).to_be_visible()
             expect(panel).to_have_count(0)
             expect(loc(".dr-bring")).to_have_count(0)
