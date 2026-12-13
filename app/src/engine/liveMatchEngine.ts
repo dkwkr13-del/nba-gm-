@@ -10,6 +10,7 @@ import type {
   Team,
   TeamTactics,
 } from '../types/game';
+import { inboundTime, recordFoul, resetFouls, shootingContact, takeFreeThrows } from './foulRules';
 import {planMinutes,rotateByClock} from './rotationMinutes';
 import { getAvailableRotation, computeTeamStrength, hardshipPlayer } from './rotation';
 import { shotProfile } from './scoutingProfiles';
@@ -353,6 +354,9 @@ function replaceFouledOutPlayer(state: LiveMatchState, teamId: string, fouledOut
       text: `🚨 [6반칙 퇴장] ${fouledOut.name} 파울 아웃! → ${sub.name} 긴급 투입`,
       highlight: true,
     });
+  } else {
+    pushEvent(state,{quarter:state.quarter,clock,teamId,type:'sub',
+      text:fouledOut.name+' 6반칙 퇴장 · 출전 가능한 교체 선수 없음',highlight:true});
   }
 }
 
@@ -394,9 +398,119 @@ function generateShotCoords(
   };
 }
 
+function defensiveFoul(
+  state: LiveMatchState,
+  kind: 'common' | 'intentional' | 'shooting',
+  shooter: LivePlayerState,
+  defender: LivePlayerState,
+  clock: string,
+  rhythm: number,
+  remaining: number,
+  backcourt: boolean,
+  rand: () => number
+) {
+  const attack = state.possessionTeamId;
+  const defending = attack === state.homeTeamId ? state.awayTeamId : state.homeTeamId;
+  const bonus = recordFoul(state, defending, kind);
+  defender.fouls++;
+  const down = (state.homeScore - state.awayScore) * (attack === state.homeTeamId ? -1 : 1);
+  const contact =
+    kind === 'shooting'
+      ? shootingContact(shooter, rand, state.quarter >= 4 && down >= 3 && state.clockSec <= 3)
+      : undefined;
+  const attempts = contact?.attempts ?? (bonus ? 2 : 0);
+  const offense = attack === state.homeTeamId ? state.homePlayers : state.awayPlayers;
+  const defense = attack === state.homeTeamId ? state.awayPlayers : state.homePlayers;
+  let message =
+    defender.name +
+    ' ' +
+    (kind === 'intentional' ? '고의 파울' : contact ? '슈팅 파울' : '수비 반칙') +
+    ' (' +
+    defender.fouls +
+    'F)';
+  if (contact?.made) {
+    const { points, zone } = contact;
+    const coords = generateShotCoords(zone, rand);
+    shooter.fga++;
+    shooter.fgm++;
+    if (points === 3) {
+      shooter.tpa++;
+      shooter.tpm++;
+    }
+    shooter.pts += points;
+    addScore(state, attack, points);
+    state.shots.push({
+      id: 'shot-' + state.gameId + '-' + (state.shots.length + 1),
+      quarter: state.quarter,
+      clock,
+      teamId: attack,
+      playerId: shooter.playerId,
+      playerName: shooter.name,
+      ...coords,
+      made: true,
+      points,
+    });
+    const passers = offense.filter((p) => p.onCourt && p !== shooter);
+    if (passers.length && rand() < (points === 3 ? 0.74 : 0.43)) {
+      const passer = pickWeighted(
+        passers,
+        passers.map((p) => p.shotProfile?.pass ?? p.ratings.ply),
+        rand
+      );
+      passer.ast++;
+      message += ' · ' + passer.name + ' 도움';
+    }
+    message += ' · ' + shooter.name + ' ' + points + '점 성공 + 추가 자유투';
+  } else if (contact) {
+    message += contact.points === 3 ? ' · 3점슛 시도' : ' · 2점슛 시도';
+  }
+  let made = 0;
+  if (attempts) {
+    const trip = takeFreeThrows(shooter, attempts, rhythm, rand);
+    made = trip.made;
+    addScore(state, attack, made);
+    message +=
+      (!contact ? ' · 보너스' : '') +
+      (contact?.made ? '' : ' · ' + shooter.name + ' 자유투') +
+      ' ' +
+      made +
+      '/' +
+      attempts;
+    if (!trip.last && state.clockSec > 0) {
+      const chance = rand();
+      const regain = chance < 0.135;
+      const targets = (regain ? offense : defense).filter((p) => p.onCourt && p.fouls < 6);
+      if (chance < 0.935 && targets.length) {
+        const rebound = pickWeighted(
+          targets,
+          targets.map((p) => (p.shotProfile?.[regain ? 'oreb' : 'dreb'] ?? 60) ** 2),
+          rand
+        );
+        rebound.reb++;
+        message += ' · ' + rebound.name + (regain ? ' 공격' : ' 수비') + ' 리바운드';
+        state.secondChance = regain;
+      } else message += ' · 수비팀 리바운드';
+    }
+  } else if (state.clockSec > 0) {
+    state.inboundClock = inboundTime(remaining, backcourt);
+    message += ' · ' + attack + ' 공격권 유지 · ' + Math.min(state.clockSec, state.inboundClock) + '초';
+  }
+  pushEvent(state, {
+    quarter: state.quarter,
+    clock,
+    teamId: attempts ? attack : defending,
+    type: attempts ? 'ft' : 'foul',
+    foul: { kind, playerId: defender.playerId, attempts, made },
+    text: message,
+    highlight:
+      !!contact?.made ||
+      (state.quarter >= 4 && state.clockSec <= 120 && Math.abs(state.homeScore - state.awayScore) <= 6),
+  });
+  if (defender.fouls === 6) replaceFouledOutPlayer(state, defending, defender, clock);
+}
+
 /**
- * Simulates exactly 1 live NBA possession (10~23 seconds), updating play-by-play,
- * shot chart coordinates, stamina, fouls, win probability, and quarter/OT transitions.
+ * 중계 한 장면만 진행한다. 수비 반칙과 공격 리바운드 뒤에는 기존 공격권을 재개한다.
  */
 function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): void {
   if (state.status === 'finished') return;
@@ -406,7 +520,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
     state.status = 'playing';
   }
 
-  if(!state.secondChance)state.possessions=(state.possessions??0)+1;
+  if (!state.secondChance && !state.inboundClock) state.possessions = (state.possessions ?? 0) + 1;
   const offTeamId = state.possessionTeamId;
   const defTeamId = offTeamId === state.homeTeamId ? state.awayTeamId : state.homeTeamId;
   const offRoster = offTeamId === state.homeTeamId ? state.homePlayers : state.awayPlayers;
@@ -417,23 +531,32 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
   const userOnDefense = defTeamId === state.userTeamId;
 
   // 파울아웃·의료 제한을 다섯 명 정원보다 우선한다. 연장 중 대체 인력이 고갈된 경우에도 같다.
-  for (const roster of [offRoster,defRoster]) {
-    let active=0;
-    for(const p of roster){
-      if(p.onCourt&&(atLimit(p)||p.fouls>=6||active>=5))p.onCourt=false;
-      if(p.onCourt)active++;
+  for (const roster of [offRoster, defRoster]) {
+    let active = 0;
+    for (const p of roster) {
+      if (p.onCourt && (atLimit(p) || p.fouls >= 6 || active >= 5)) p.onCourt = false;
+      if (p.onCourt) active++;
     }
-    if(active===5)continue;
-    for(const p of roster){
-      if(active===5)break;
-      if(!p.onCourt&&!atLimit(p)&&p.fouls<6){p.onCourt=true;active++}
+    if (active === 5) continue;
+    for (const p of roster) {
+      if (active === 5) break;
+      if (!p.onCourt && !atLimit(p) && p.fouls < 6) {
+        p.onCourt = true;
+        active++;
+      }
     }
-    while(active<5){
-      const teamId=roster===offRoster?offTeamId:defTeamId;
-      const temp=hardshipPlayer(teamId,state.date,roster.length);
-      roster.push({...toLivePlayers([temp],true,state.date)[0],started:false});
+    while (active < 5) {
+      const teamId = roster === offRoster ? offTeamId : defTeamId;
+      const temp = hardshipPlayer(teamId, state.date, roster.length);
+      roster.push({ ...toLivePlayers([temp], true, state.date)[0], started: false });
       active++;
-      pushEvent(state,{quarter:state.quarter,clock:formatGameClock(state.clockSec),teamId,type:'sub',text:temp.name+' 투입 · 출전 가능 인원 부족'});
+      pushEvent(state, {
+        quarter: state.quarter,
+        clock: formatGameClock(state.clockSec),
+        teamId,
+        type: 'sub',
+        text: temp.name + ' 투입 · 출전 가능 인원 부족',
+      });
     }
   }
 
@@ -450,18 +573,57 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
     minSec = 18;
     maxSec = 24;
   }
-  const intentionalFoulActive =
-    userOnDefense && state.userCoaching.foulStrategy === 'intentional_foul';
-  if (intentionalFoulActive) {
-    minSec = 3;
-    maxSec = 6;
-  }
-
+  const previousClock = state.secondChance ? 14 : (state.inboundClock ?? 24);
+  const newAttack = !state.secondChance && !state.inboundClock;
+  const calledFoul = userOnDefense && state.userCoaching.foulStrategy === 'intentional_foul';
+  const margin = (state.homeScore - state.awayScore) * (offTeamId === state.homeTeamId ? 1 : -1);
+  // 종료를 기다릴 수 있는 공격팀을 상대로 뒤진 팀이 시간을 끊는다.
+  const late = state.quarter >= 4 && state.clockSec <= previousClock;
+  const stop =
+    late &&
+    state.clockSec > 1 &&
+    margin > 0 &&
+    margin <= 6 &&
+    (!userOnDefense || state.userCoaching.autoFoul !== false);
+  const intentionalFoulActive = calledFoul || stop;
   if (state.isPlayoff) maxSec += 1;
-  maxSec -= activeOff.reduce((s,p) => s + ((p.shotProfile?.pace ?? 65) - 65), 0) * .002;
-  if(state.secondChance){minSec=5;maxSec=14;}
-  state.secondChance=false;
-  const elapsed = Math.min(state.clockSec, Math.max(2, Math.round(minSec + rand() * (maxSec - minSec))));
+  maxSec -= activeOff.reduce((s, p) => s + ((p.shotProfile?.pace ?? 65) - 65), 0) * 0.002;
+  if (state.secondChance) {
+    minSec = 5;
+    maxSec = 14;
+  } else if (state.inboundClock) {
+    minSec = 7;
+    maxSec = Math.min(state.inboundClock, 16);
+  }
+  if (state.quarter >= 4 && margin < 0 && state.clockSec <= 30) {
+    minSec = 3;
+    maxSec = 9;
+  }
+  const common =
+    !intentionalFoulActive &&
+    !(late && margin > 0) &&
+    state.clockSec > 3 &&
+    rand() >= 1 - ((state.isPlayoff ? 0.096 : 0.078) + matchup.foul * 0.24);
+  const dribbleOut = late && margin > 0 && !intentionalFoulActive && !common;
+  if (common) {
+    minSec = 3;
+    maxSec = 11;
+  }
+  if (intentionalFoulActive) {
+    minSec = 1;
+    maxSec = 3;
+  }
+  state.secondChance = false;
+  state.inboundClock = undefined;
+  const whistle = common || intentionalFoulActive;
+  const holdForLastShot = late && margin === 0 && !whistle;
+  const elapsed =
+    dribbleOut || holdForLastShot
+      ? state.clockSec
+      : Math.min(
+          whistle && state.clockSec > 1 ? state.clockSec - 1 : state.clockSec,
+          Math.max(1, Math.round(minSec + rand() * (maxSec - minSec)))
+        );
   state.clockSec = Math.max(0, state.clockSec - elapsed);
   const clockStr = formatGameClock(state.clockSec);
 
@@ -471,7 +633,14 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
   for (const p of offRoster) {
     if (p.onCourt) {
       p.secondsPlayed += elapsed;
-      p.stamina = Math.max(8, Number((p.stamina - (elapsed / (26 + ((p.shotProfile?.motor ?? 65) - 65) * .045)) * drainMultOff).toFixed(1)));
+      p.stamina = Math.max(
+        8,
+        Number(
+          (p.stamina - (elapsed / (26 + ((p.shotProfile?.motor ?? 65) - 65) * 0.045)) * drainMultOff).toFixed(
+            1
+          )
+        )
+      );
     } else {
       p.stamina = Math.min(100, Number((p.stamina + elapsed / 13).toFixed(1)));
     }
@@ -479,20 +648,30 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
   for (const p of defRoster) {
     if (p.onCourt) {
       p.secondsPlayed += elapsed;
-      p.stamina = Math.max(8, Number((p.stamina - (elapsed / (26 + ((p.shotProfile?.motor ?? 65) - 65) * .045)) * drainMultDef).toFixed(1)));
+      p.stamina = Math.max(
+        8,
+        Number(
+          (p.stamina - (elapsed / (26 + ((p.shotProfile?.motor ?? 65) - 65) * 0.045)) * drainMultDef).toFixed(
+            1
+          )
+        )
+      );
     } else {
       p.stamina = Math.min(100, Number((p.stamina + elapsed / 13).toFixed(1)));
     }
   }
 
-  const isClutch = state.quarter >= 4 && state.clockSec <= 150 && Math.abs(state.homeScore - state.awayScore) <= 6;
+  const isClutch = state.quarter >= 4 && state.clockSec <= 300 && Math.abs(margin) <= 5;
+  const chaseThree = state.quarter >= 4 && margin <= -3 && state.clockSec <= 3;
   const userBoost = state.userCoaching.momentumBoost > 0 ? 0.032 : 0;
 
   // 2. Pick primary shooter/ball-handler
   const shooterWeights = activeOff.map((p) => {
     let w = Math.pow(Math.max(55, p.ratings.off) / 68, 2.7) * (0.7 + (p.stamina / 100) * 0.45);
-    w *= Math.sqrt((p.shotProfile?.usage ?? .2) / .2);
-    if (press?.target === p.playerId) w *= 1 - .145 * press.force;
+    w *= Math.sqrt((p.shotProfile?.usage ?? 0.2) / 0.2);
+    if (chaseThree)
+      w *= Math.max(0.08, p.shotProfile?.three ?? 0.4) * Math.max(0.1, p.shotProfile?.p3 ?? 0.35);
+    if (press?.target === p.playerId) w *= 1 - 0.145 * press.force;
     if (state.seriesPlan) w *= closingUse(state, p.shotProfile?.clutch ?? 65);
     if (userOnOffense && state.userCoaching.focusPlayerId === p.playerId) {
       w *= state.userCoaching.foulStrategy === 'clutch_hero' ? 2.4 : 1.45;
@@ -502,52 +681,53 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
   const shooter = pickWeighted(activeOff, shooterWeights, rand);
   const primaryDef = pickWeighted(
     activeDef,
-    activeDef.map((d) => d.ratings.def * (d.pos === shooter.pos ? 1.5 : 1.0)),
+    // 파울 트러블에 빠진 수비수를 보호해 1차 대인 수비를 동료가 더 맡는다.
+    activeDef.map(
+      (d) =>
+        d.ratings.def *
+        (d.pos === shooter.pos ? 1.5 : 1.0) *
+        (d.fouls === 5 ? (state.isPlayoff ? 0.115 : 0.19) : d.fouls === 4 ? 0.69 : 1) *
+        (d.pos.includes('C') || d.pos.startsWith('PF') ? 1.15 : 1)
+    ),
     rand
   );
 
-  const rhythm = (shooter.shotProfile?.form ?? 0) +
-    (isClutch ? ((shooter.shotProfile?.clutch ?? 65) - 65) * .0014 : 0);
-  // 3. Check Intentional Foul first
-  if (intentionalFoulActive) {
-    primaryDef.fouls += 1;
-    if (defTeamId === state.homeTeamId) state.homeTeamFouls += 1;
-    else state.awayTeamFouls += 1;
-
-    const ftPct = shooter.shotProfile?.ft ?? Math.min(0.94, Math.max(0.62, 0.71 + (shooter.ratings.sht - 72) * 0.006));
-    let made = 0;
-    for (let i = 0; i < 2; i++) {
-      shooter.fta += 1;
-      if (rand() < Math.min(.99, ftPct + rhythm * .6)) {
-        shooter.ftm += 1;
-        shooter.pts += 1;
-        made += 1;
-      }
-    }
-    addScore(state, offTeamId, made);
+  const rhythm =
+    (shooter.shotProfile?.form ?? 0) + (isClutch ? ((shooter.shotProfile?.clutch ?? 65) - 65) * 0.0014 : 0);
+  if (dribbleOut) {
     pushEvent(state, {
       quarter: state.quarter,
       clock: clockStr,
       teamId: offTeamId,
-      type: 'ft',
-      text: `⏱️ [고의 파울 작전] ${primaryDef.name} 반칙 → ${shooter.name} 자유투 2구 중 ${made}구 성공`,
-      highlight: isClutch,
+      type: 'quarter',
+      text: offTeamId + '가 남은 시간을 소진합니다.',
     });
-    if (primaryDef.fouls >= 6) {
-      replaceFouledOutPlayer(state, defTeamId, primaryDef, clockStr);
-    }
+  } else if (intentionalFoulActive || common) {
+    if (calledFoul) state.userCoaching.foulStrategy = 'normal';
+    defensiveFoul(
+      state,
+      intentionalFoulActive ? 'intentional' : 'common',
+      shooter,
+      primaryDef,
+      clockStr,
+      rhythm,
+      previousClock - elapsed,
+      newAttack && elapsed <= 5,
+      rand
+    );
   } else {
     // 4. Turnover / Steal check
-    let tovProb = (.089 + .45 * (shooter.shotProfile?.turnover ?? .13)) - (shooter.ratings.ply - 75) * 0.0012;
+    let tovProb =
+      0.095 + 0.45 * (shooter.shotProfile?.turnover ?? 0.13) - (shooter.ratings.ply - 75) * 0.0012;
     tovProb += matchup.turnover;
-    if (press?.target === shooter.playerId) tovProb += .012 * press.force;
+    if (press?.target === shooter.playerId) tovProb += 0.012 * press.force;
     if (userOnOffense && state.userCoaching.foulStrategy === 'protect_lead') tovProb -= 0.02;
     if (shooter.stamina < 40) tovProb += 0.025;
     tovProb = Math.max(0.06, Math.min(0.22, tovProb));
 
     if (rand() < tovProb) {
       shooter.tov += 1;
-      const isSteal = rand() < 0.6 + ((primaryDef.shotProfile?.steal ?? 65) - 65) * .003;
+      const isSteal = rand() < 0.6 + ((primaryDef.shotProfile?.steal ?? 65) - 65) * 0.003;
       if (isSteal) {
         primaryDef.stl += 1;
         pushEvent(state, {
@@ -558,6 +738,19 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
           text: `⚡ ${primaryDef.name}의 날카로운 스틸! (${shooter.name} 턴오버)`,
           highlight: isClutch,
         });
+      } else if (rand() < 0.26 * (shooter.fouls === 5 ? 0.24 : 1)) {
+        shooter.fouls++;
+        recordFoul(state, offTeamId, 'offensive');
+        pushEvent(state, {
+          quarter: state.quarter,
+          clock: clockStr,
+          teamId: offTeamId,
+          type: 'turnover',
+          foul: { kind: 'offensive', playerId: shooter.playerId, attempts: 0, made: 0 },
+          text: shooter.name + ' 공격자 반칙 (' + shooter.fouls + 'F) · 턴오버',
+          highlight: isClutch,
+        });
+        if (shooter.fouls === 6) replaceFouledOutPlayer(state, offTeamId, shooter, clockStr);
       } else {
         pushEvent(state, {
           quarter: state.quarter,
@@ -568,51 +761,29 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
         });
       }
     } else {
-      // 5. Shooting / Bonus Foul check
-      const defTeamFouls = defTeamId === state.homeTeamId ? state.homeTeamFouls : state.awayTeamFouls;
       const profile = shooter.shotProfile;
-      let foulProb = ((profile?.foul ?? .117) * .93) + (shooter.ratings.ath - 75) * 0.0012;
-      foulProb += matchup.foul;
-      if (defTeamFouls >= 5) foulProb += 0.025;
-
+      const foulProb = Math.max(
+        0.01,
+        Math.min(
+          0.23,
+          (profile?.foul ?? 0.117) * (state.isPlayoff ? 0.808 : 0.79) +
+            (shooter.ratings.ath - 75) * 0.001 +
+            matchup.foul * 0.8
+        )
+      );
       if (rand() < foulProb) {
-        primaryDef.fouls += 1;
-        if (defTeamId === state.homeTeamId) state.homeTeamFouls += 1;
-        else state.awayTeamFouls += 1;
-
-        const ftPct = shooter.shotProfile?.ft ?? Math.min(0.94, Math.max(0.62, 0.72 + (shooter.ratings.sht - 72) * 0.006));
-        let made = 0;
-        for (let i = 0; i < 2; i++) {
-          shooter.fta += 1;
-          if (rand() < Math.min(.99, ftPct + rhythm * .6)) {
-            shooter.ftm += 1;
-            shooter.pts += 1;
-            made += 1;
-          }
-        }
-        addScore(state, offTeamId, made);
-        pushEvent(state, {
-          quarter: state.quarter,
-          clock: clockStr,
-          teamId: offTeamId,
-          type: 'ft',
-          text: `🎯 ${primaryDef.name} 슈팅 파울(${primaryDef.fouls}F) → ${shooter.name} 자유투 ${made}/2 성공`,
-          highlight: isClutch && made > 0,
-        });
-        if (primaryDef.fouls >= 6) {
-          replaceFouledOutPlayer(state, defTeamId, primaryDef, clockStr);
-        }
+        defensiveFoul(state, 'shooting', shooter, primaryDef, clockStr, rhythm, 0, false, rand);
       } else {
         // 6. Field Goal Attempt (Rim / Midrange / Corner 3 / Wing 3)
         const pos = shooter.pos.toUpperCase();
         const isBig = pos.includes('C') || pos.includes('PF');
-        let threeShare = Math.min(.93, (profile?.three ?? (isBig ? .22 : .43)) + .03);
-        let rimShare = (1 - threeShare) * (profile?.rim ?? (isBig ? .7 : .4));
-        threeShare = Math.max(0, Math.min(.95, threeShare + matchup.threeFrequency));
+        let threeShare = Math.min(0.93, (profile?.three ?? (isBig ? 0.22 : 0.43)) + 0.03);
+        let rimShare = (1 - threeShare) * (profile?.rim ?? (isBig ? 0.7 : 0.4));
+        threeShare = Math.max(0, Math.min(0.95, threeShare + matchup.threeFrequency));
         rimShare = Math.max(0, Math.min(1 - threeShare, rimShare + matchup.rimFrequency));
         const rZone = rand();
         const zone: 'rim' | 'mid' | 'corner3' | 'wing3' =
-          rZone < threeShare
+          chaseThree || rZone < threeShare
             ? rand() < 0.28
               ? 'corner3'
               : 'wing3'
@@ -625,28 +796,28 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
         // Compute realistic make probability
         const avgDef = activeDef.reduce((s, d) => s + d.ratings.def, 0) / Math.max(1, activeDef.length);
         const staminaEff = shooter.stamina < 38 ? -0.055 : shooter.stamina < 58 ? -0.02 : 0;
-        const offDefDelta = ((shooter.ratings.off * 0.55 + shooter.ratings.sht * 0.45) - avgDef) * 0.0026;
-        let makeProb =
-          zone === 'rim'
-            ? 0.605
-            : zone === 'mid'
-              ? 0.445
-              : zone === 'corner3'
-                ? 0.39
-                : 0.355;
+        const offDefDelta = (shooter.ratings.off * 0.55 + shooter.ratings.sht * 0.45 - avgDef) * 0.0026;
+        let makeProb = zone === 'rim' ? 0.605 : zone === 'mid' ? 0.445 : zone === 'corner3' ? 0.39 : 0.355;
         if (profile) {
-          makeProb = isThree ? profile.p3 + (zone === 'corner3' ? .02 : -.008)
-            : zone === 'rim' ? profile.close : profile.mid;
+          makeProb = isThree
+            ? profile.p3 + (zone === 'corner3' ? 0.02 : -0.008)
+            : zone === 'rim'
+              ? profile.close
+              : profile.mid;
         }
-        makeProb += -.006 + offDefDelta + staminaEff + (offTeamId === state.homeTeamId ? 1 : -1) * (state.homeEdge ?? 0);
+        makeProb +=
+          (isThree ? -0.012 : -0.018) +
+          offDefDelta +
+          staminaEff +
+          (offTeamId === state.homeTeamId ? 1 : -1) * (state.homeEdge ?? 0);
         const defense = zone === 'rim' ? primaryDef.shotProfile?.paint : primaryDef.shotProfile?.perimeter;
-        makeProb += ((profile?.timing ?? 65) - (defense ?? 65)) * .00045;
-        makeProb += ((profile?.impact ?? 0) - (primaryDef.shotProfile?.impact ?? 0)) * .005;
+        makeProb += ((profile?.timing ?? 65) - (defense ?? 65)) * 0.00045;
+        makeProb += ((profile?.impact ?? 0) - (primaryDef.shotProfile?.impact ?? 0)) * 0.005;
         makeProb += rhythm;
-        if (state.isPlayoff) makeProb -= isThree ? .011 : .022;
+        if (state.isPlayoff) makeProb -= isThree ? 0.013 : 0.029;
         // 강한 압박에 슛과 패스의 선택이 달라진다. 도움 수비가 비운 자리는 다른 공격수가 활용한다.
-        if (press) makeProb += press.target === shooter.playerId ? -.034 * press.force : press.opening;
-        if(state.mode==='summer') makeProb += 0.01;
+        if (press) makeProb += press.target === shooter.playerId ? -0.034 * press.force : press.opening;
+        if (state.mode === 'summer') makeProb += 0.01;
         else if (offTeamId === state.homeTeamId) makeProb += 0.012;
         makeProb += isThree ? matchup.three : zone === 'rim' ? matchup.rim : matchup.mid;
         if (userOnOffense) makeProb += userBoost;
@@ -659,12 +830,16 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
         // Block check on rim/mid attempts
         const blocker = pickWeighted(
           activeDef,
-          activeDef.map((d) => (d.pos.includes('C') || d.pos.includes('PF') ? d.ratings.def * 2.2 : d.ratings.def * 0.6)),
+          activeDef.map((d) =>
+            d.pos.includes('C') || d.pos.includes('PF') ? d.ratings.def * 2.2 : d.ratings.def * 0.6
+          ),
           rand
         );
         const blockProb = zone === 'rim' ? 0.14 : zone === 'mid' ? 0.044 : 0.011;
         const blocked = rand() < blockProb * ((blocker.shotProfile?.block ?? 65) / 65);
-        const made = !blocked && rand() < Math.min(.85,makeProb+(zone==='rim'?.043:zone==='mid'?.007:0));
+        const made =
+          !blocked &&
+          rand() < Math.min(0.85, makeProb + (zone === 'rim' ? 0.043 : zone === 'mid' ? 0.007 : 0));
 
         shooter.fga += 1;
         if (isThree) shooter.tpa += 1;
@@ -692,12 +867,18 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
 
           // Assist attribution
           const teammates = activeOff.filter((p) => p.playerId !== shooter.playerId);
-          const astProb = (isThree ? .865 : zone === 'rim' ? .68 : .54) + matchup.assist - (state.isPlayoff?.05:0);
+          const astProb =
+            (isThree ? 0.865 : zone === 'rim' ? 0.68 : 0.54) + matchup.assist - (state.isPlayoff ? 0.05 : 0);
           let astText = '';
           if (teammates.length > 0 && rand() < astProb) {
             const passer = pickWeighted(
               teammates,
-              teammates.map((t) => Math.pow(Math.max(50, t.ratings.ply * .6 + (t.shotProfile?.pass ?? t.ratings.ply) * .4) / 60, 2.2)),
+              teammates.map((t) =>
+                Math.pow(
+                  Math.max(50, t.ratings.ply * 0.6 + (t.shotProfile?.pass ?? t.ratings.ply) * 0.4) / 60,
+                  2.2
+                )
+              ),
               rand
             );
             passer.ast += 1;
@@ -720,30 +901,32 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
             activeDef.map((d) => (d.pos.includes('C') || d.pos.includes('PF') ? 2.4 : 1.0)),
             rand
           );
-          const recovered=rand()<.60;
-          if(recovered)rebPlayer.reb += 1;
+          const recovered = rand() < 0.6;
+          if (recovered) rebPlayer.reb += 1;
           pushEvent(state, {
             quarter: state.quarter,
             clock: clockStr,
             teamId: defTeamId,
             type: 'block',
-            text: `🖐️ ${blocker.name}의 괴물 블록샷! ${shooter.name}의 ${coords.shotType} 완벽 저지 (${recovered?rebPlayer.name+' 리바운드':'팀 리바운드'})`,
+            text: `🖐️ ${blocker.name}의 괴물 블록샷! ${shooter.name}의 ${coords.shotType} 완벽 저지 (${recovered ? rebPlayer.name + ' 리바운드' : '팀 리바운드'})`,
             highlight: true,
           });
         } else {
           // Missed shot -> Offensive vs Defensive Rebound
-          const rebEdge = activeOff.reduce((v,p) => v + (p.shotProfile?.oreb ?? 55), 0)
-            - activeDef.reduce((v,p) => v + (p.shotProfile?.dreb ?? 55), 0);
-          const isOffReb = rand() < 0.23 + rebEdge * .00035;
+          const rebEdge =
+            activeOff.reduce((v, p) => v + (p.shotProfile?.oreb ?? 55), 0) -
+            activeDef.reduce((v, p) => v + (p.shotProfile?.dreb ?? 55), 0);
+          const isOffReb = rand() < 0.23 + rebEdge * 0.00035;
           const rebPool = isOffReb ? activeOff : activeDef;
           const rebounder = pickWeighted(
             rebPool,
-            rebPool.map(p => (p.shotProfile?.[isOffReb ? 'oreb' : 'dreb'] ?? 60) ** 2),
+            rebPool.map((p) => (p.shotProfile?.[isOffReb ? 'oreb' : 'dreb'] ?? 60) ** 2),
             rand
           );
-          rebounder.reb += 1;
+          const teamRebound = !isOffReb && rand() < 0.086;
+          if (!teamRebound) rebounder.reb += 1;
 
-          if (isOffReb && rand() < 0.44) {
+          if (isOffReb && !chaseThree && rand() < 0.44) {
             // Immediate putback 2pt score
             rebounder.fga += 1;
             rebounder.fgm += 1;
@@ -771,13 +954,13 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
               highlight: isClutch,
             });
           } else {
-            state.secondChance=isOffReb&&state.clockSec>0;
+            state.secondChance = isOffReb && state.clockSec > 0;
             pushEvent(state, {
               quarter: state.quarter,
               clock: clockStr,
               teamId: offTeamId,
               type: 'miss',
-              text: `${shooter.name} ${coords.shotType} 림 외면 · ${rebounder.name} ${isOffReb ? '공격' : '수비'} 리바운드`,
+              text: `${shooter.name} ${coords.shotType} 림 외면 · ${teamRebound ? '팀' : rebounder.name} ${isOffReb ? '공격' : '수비'} 리바운드`,
             });
           }
         }
@@ -791,14 +974,26 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
   }
 
   // 공격 리바운드 이후에는 14초 이내로 다시 공격한다.
-  if(!state.secondChance)state.possessionTeamId=defTeamId;
+  if (!state.secondChance && !state.inboundClock) state.possessionTeamId = defTeamId;
 
   // Auto lineup management: always for AI, and for user when Coach Auto-Rotation is ON
   if (state.homeTeamId !== state.userTeamId || state.userCoaching.autoRotate) {
-    autoManageAiLineup(state.homePlayers, state.quarter, state.clockSec,Math.abs(state.homeScore-state.awayScore),elapsed);
+    autoManageAiLineup(
+      state.homePlayers,
+      state.quarter,
+      state.clockSec,
+      Math.abs(state.homeScore - state.awayScore),
+      elapsed
+    );
   }
   if (state.awayTeamId !== state.userTeamId || state.userCoaching.autoRotate) {
-    autoManageAiLineup(state.awayPlayers, state.quarter, state.clockSec,Math.abs(state.homeScore-state.awayScore),elapsed);
+    autoManageAiLineup(
+      state.awayPlayers,
+      state.quarter,
+      state.clockSec,
+      Math.abs(state.homeScore - state.awayScore),
+      elapsed
+    );
   }
 
   // 7. End-of-Quarter / Overtime / Game Finished Transitions
@@ -806,9 +1001,8 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
     if (state.quarter < 4) {
       const finishedQ = state.quarter;
       state.quarter += 1;
-      state.clockSec = state.mode==='summer'?600:720;
-      state.homeTeamFouls = 0;
-      state.awayTeamFouls = 0;
+      state.clockSec = state.mode === 'summer' ? 600 : 720;
+      resetFouls(state);
       // Quarter-break stamina recovery for all players
       for (const p of [...state.homePlayers, ...state.awayPlayers]) {
         p.stamina = Math.min(100, Number((p.stamina + (finishedQ === 2 ? 16 : 8)).toFixed(1)));
@@ -829,15 +1023,14 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
       // Overtime!
       state.overtime = true;
       state.quarter += 1;
-      state.clockSec = state.mode==='summer'?120:300;
-      state.homeTeamFouls = 0;
-      state.awayTeamFouls = 0;
+      state.clockSec = state.mode === 'summer' ? 120 : 300;
+      resetFouls(state);
       state.homeTimeoutsLeft = Math.min(7, state.homeTimeoutsLeft + 2);
       state.awayTimeoutsLeft = Math.min(7, state.awayTimeoutsLeft + 2);
       state.homeQuarters.push(0);
       state.awayQuarters.push(0);
       for (const p of [...state.homePlayers, ...state.awayPlayers]) {
-        if((p.minuteLimit??0)>=42)p.minuteLimit!+=state.mode==='summer'?2:5;
+        if ((p.minuteLimit ?? 0) >= 42) p.minuteLimit! += state.mode === 'summer' ? 2 : 5;
         p.stamina = Math.min(100, Number((p.stamina + 9).toFixed(1)));
       }
       state.status = 'quarter_break';
@@ -865,8 +1058,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
 }
 
 /**
- * Simulates exactly 1 live NBA possession (10~23 seconds), updating play-by-play,
- * shot chart coordinates, stamina, fouls, win probability, and quarter/OT transitions.
+ * 중계 한 장면만 진행한다. 수비 반칙과 공격 리바운드 뒤에는 기존 공격권을 재개한다.
  */
 function sessionRandom(s:LiveMatchState, external?:()=>number){
   if(external || s.randomState===undefined) return external ?? Math.random;
@@ -999,6 +1191,7 @@ export function updateLiveUserCoaching(
     foulStrategy?: LiveFoulStrategy;
     focusPlayerId?: string | null;
     deny?: string | null;
+    autoFoul?: boolean;
     autoRotate?: boolean;
   }
 ): LiveMatchState {
@@ -1014,6 +1207,7 @@ export function updateLiveUserCoaching(
   if (patch.focusPlayerId !== undefined) {
     state.userCoaching.focusPlayerId = patch.focusPlayerId;
   }
+  if (patch.autoFoul !== undefined) state.userCoaching.autoFoul = patch.autoFoul;
   if (patch.autoRotate !== undefined) {
     state.userCoaching.autoRotate = patch.autoRotate;
   }

@@ -1,5 +1,5 @@
 /** Repeatable live-engine audit. Run with npm run check:games -- <count> <seed>. */
-import {cloneInitialTeams} from '../src/engine/openingReview';
+import { cloneInitialTeams } from '../src/engine/openingReview';
 import type { Team } from '../src/types/game';
 import { createLiveMatchSession, liveMatchToGameResult, simLiveToEnd } from '../src/engine/liveMatchEngine';
 import { ensureTeamStaff } from '../src/engine/frontOfficeEngine';
@@ -41,6 +41,7 @@ for (const kind of kinds) {
     reb: 0,
     fouls: 0,
   };
+  const calls: Record<string, number> = {};
   let ot = 0,
     multi = 0,
     fouled = 0,
@@ -83,6 +84,20 @@ for (const kind of kinds) {
     });
     const end = simLiveToEnd(initial);
     const game = liveMatchToGameResult(end);
+    const charges = end.plays.flatMap((v) => (v.foul ? [v.foul] : []));
+    const boxes = [...game.homeBox, ...game.awayBox];
+    for (const c of charges) {
+      const id = c.kind + '-' + c.attempts;
+      calls[id] = (calls[id] ?? 0) + 1;
+    }
+    check(sum(boxes.map((p) => p.fouls ?? 0)) === charges.length, '개인 반칙 수');
+    check(sum(boxes.map((p) => p.fta)) === sum(charges.map((c) => c.attempts)), '자유투 횟수');
+    check(sum(boxes.map((p) => p.ftm)) === sum(charges.map((c) => c.made)), '자유투 성공 수');
+    check(end.shots.length === sum(boxes.map((p) => p.fga)), '슛 차트와 박스의 시도 수');
+    check(
+      end.shots.filter((v) => v.made).length === sum(boxes.map((p) => p.fgm)),
+      '슛 차트와 박스의 성공 수'
+    );
     const ext = end.quarter - 4;
     const expected = 240 + 25 * ext;
     check(end.status === 'finished' && game.homeScore !== game.awayScore, 'unfinished');
@@ -148,6 +163,7 @@ for (const kind of kinds) {
   report.results[kind] = {
     n,
     ...avg,
+    calls,
     fg: stats.fgm / stats.fga,
     three: stats.tpm / stats.tpa,
     ft: stats.ftm / stats.fta,

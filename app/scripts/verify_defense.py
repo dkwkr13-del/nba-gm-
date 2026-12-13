@@ -3,6 +3,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import json
+import re
 from playwright.sync_api import expect
 from save_fixture import export_game, import_game
 from ui_check import verify
@@ -29,6 +30,26 @@ def run(page, url, folder, errors, samples):
     expect(page.locator("#po-matchups")).to_contain_text("표본 없음")
     select.select_option(index=2)
     who = select.input_value()
+    auto = page.locator("#live-auto-foul")
+    expect(auto).to_be_checked()
+    auto.uncheck()
+    expect(auto).not_to_be_checked()
+    expect(page.locator("#live-fouls")).to_contain_text("일반 반칙 4회")
+    click("#btn-live-foul-intentional_foul")
+    for _ in range(8):
+        click("#btn-live-step")
+        if page.locator("#btn-live-foul-normal.btn-primary").count():
+            break
+    expect(page.locator("#btn-live-foul-normal")).to_have_class(
+        re.compile(r"btn-primary")
+    )
+    expect(page.locator("#live-resume-clock")).to_contain_text("사이드라인")
+    expect(page.locator("#live-fouls")).to_contain_text("우리 팀 파울 1")
+    expect(page.locator(".live-pbp-item").first).to_contain_text("고의 파울")
+    auto.check()
+    if folder:
+        page.locator("#live-fouls").scroll_into_view_if_needed()
+        page.locator(".live-modal-card").screenshot(path=folder / "120-foul.png")
     click("#btn-live-quarter")
     click("#btn-live-finish")
     click("#btn-live-commit")

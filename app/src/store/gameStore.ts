@@ -355,6 +355,7 @@ export interface GameStore {
     foulStrategy?: LiveFoulStrategy;
     focusPlayerId?: string | null;
     deny?: string | null;
+    autoFoul?: boolean;
     autoRotate?: boolean;
   }) => void;
   resumeLiveMatch: () => void;

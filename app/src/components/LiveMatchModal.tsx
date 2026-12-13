@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import './liveStudio.css';
+import { foulSituation } from '../engine/foulRules';
 import { markFor } from '../engine/seriesDefense';
 import { formatGameClock, formatQuarterLabel } from '../engine/liveMatchEngine';
 import { useGameStore } from '../store/gameStore';
@@ -43,7 +44,7 @@ const FOUL_STRATEGIES: { id: LiveFoulStrategy; label: string; hint: string }[] =
   { id: 'normal', label: '일반 운영', hint: '표준 경기 운영' },
   { id: 'protect_lead', label: '리드 지키기', hint: '공격 시간 소모 ↑ · 턴오버 ↓' },
   { id: 'clutch_hero', label: '1옵션 클러치', hint: '지정 에이스 볼 집중' },
-  { id: 'intentional_foul', label: '고의 파울', hint: '즉시 파울로 시계 정지' },
+  { id: 'intentional_foul', label: '고의 파울', hint: '다음 수비 1회 · 시간 정지' },
 ];
 
 export function LiveMatchModal() {
@@ -90,6 +91,10 @@ export function LiveMatchModal() {
 
   if (!liveMatch || !homeTeam || !awayTeam) return null;
 
+  const foulHome=foulSituation(liveMatch,homeTeam.id);
+  const foulAway=foulSituation(liveMatch,awayTeam.id);
+  const mine=foulSituation(liveMatch,liveMatch.userTeamId);
+  const restart=liveMatch.secondChance?14:liveMatch.inboundClock;
   const userIsHome = liveMatch.userTeamId === liveMatch.homeTeamId;
   const userTactics = userIsHome ? liveMatch.homeTactics : liveMatch.awayTactics;
   const userPlayers = userIsHome ? liveMatch.homePlayers : liveMatch.awayPlayers;
@@ -195,7 +200,7 @@ export function LiveMatchModal() {
               </div>
               <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
                 파울 {liveMatch.awayTeamFouls}
-                {liveMatch.awayTeamFouls >= 5 ? ' (보너스)' : ''} · FG {awayShoot.fg}
+                {foulHome.bonus&&<strong className="live-bonus" title="홈팀이 팀 파울 한도에 도달해 원정팀은 다음 일반 수비 반칙부터 자유투를 받습니다.">보너스</strong>} · FG {awayShoot.fg}
               </div>
               <div className="live-to-dots" aria-label="원정 작전타임">
                 {Array.from({ length: 7 }, (_, i) => (
@@ -235,6 +240,7 @@ export function LiveMatchModal() {
               {formatQuarterLabel(liveMatch.quarter)} · {formatGameClock(liveMatch.clockSec)}
             </div>
 
+            {restart&&liveMatch.status!=='finished'&&<span className="live-restart" id="live-resume-clock">{liveMatch.possessionTeamId} · {liveMatch.secondChance?'공격 리바운드':'사이드라인'} · {Math.min(liveMatch.clockSec,restart)}초</span>}
             <table className="live-quarter-table font-mono">
               <thead>
                 <tr>
@@ -284,7 +290,7 @@ export function LiveMatchModal() {
               </div>
               <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
                 FG {homeShoot.fg} · 파울 {liveMatch.homeTeamFouls}
-                {liveMatch.homeTeamFouls >= 5 ? ' (보너스)' : ''}
+                {foulAway.bonus&&<strong className="live-bonus" title="원정팀이 팀 파울 한도에 도달해 홈팀은 다음 일반 수비 반칙부터 자유투를 받습니다.">보너스</strong>}
               </div>
               <div className="live-to-dots" style={{ justifyContent: 'flex-end' }} aria-label="홈 작전타임">
                 {Array.from({ length: 7 }, (_, i) => (
@@ -350,7 +356,7 @@ export function LiveMatchModal() {
                   }}
                 >
                   <SkipForward size={13} />
-                  +1 포제션
+                  한 장면 진행
                 </button>
                 <button
                   id="btn-live-quarter"
@@ -687,6 +693,12 @@ export function LiveMatchModal() {
                 <div className="live-coach-label">
                   <Shield size={11} /> 클러치 · 파울 작전 & 공격 1옵션
                 </div>
+                <section className="live-penalty" id="live-fouls">
+                  <strong className={mine.bonus?'in-bonus':''}>{mine.bonus?'다음 일반 반칙 때 상대 자유투 2구':'자유투 없이 가능한 일반 반칙 '+mine.toGive+'회'}</strong>
+                  <span>우리 팀 파울 {mine.count} · {liveMatch.clockSec<=120?'마지막 2분 적용':liveMatch.quarter>4?'연장 4번째부터 보너스':'쿼터 5번째부터 보너스'}</span>
+                  <label><input type="checkbox" id="live-auto-foul" checked={liveMatch.userCoaching.autoFoul!==false}
+                    onChange={e=>updateLiveCoaching({autoFoul:e.target.checked})}/>종료 직전 1~6점 열세 시 자동 파울</label>
+                </section>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 4, marginBottom: 8 }}>
                   {FOUL_STRATEGIES.map((f) => (
                     <button

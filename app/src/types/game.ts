@@ -658,6 +658,7 @@ export interface LiveShotPoint {
 }
 
 export interface LivePlayEvent {
+  foul?:import('../engine/foulRules').FoulRecord;
   id: string;
   seq: number;
   quarter: number;
@@ -668,6 +669,7 @@ export interface LivePlayEvent {
     | 'score_2'
     | 'score_3'
     | 'ft'
+    | 'foul'
     | 'miss'
     | 'turnover'
     | 'steal'
@@ -737,6 +739,8 @@ export interface LiveMatchState {
   possessionTeamId: string;
   possessions?:number;
   secondChance?:boolean;
+  inboundClock?:number;
+  lateFouls?:Record<string,number>;
   homeScore: number;
   awayScore: number;
   homeQuarters: number[];
@@ -751,6 +755,7 @@ export interface LiveMatchState {
     foulStrategy: LiveFoulStrategy;
     focusPlayerId: string | null;
     momentumBoost: number; // decays over next possessions after timeout
+    autoFoul?: boolean;
     autoRotate: boolean; // coach auto-manages user subs by stamina/fouls when true
   };
   homePlayers: LivePlayerState[];

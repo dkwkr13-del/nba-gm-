@@ -160,7 +160,9 @@ describe('Phase 7A: Live Play-by-Play Engine, Shot Chart, Win Probability & Time
     });
     const afterFoul = stepLivePossession(state, makeSeededRng(101));
     expect(afterFoul.homeTeamFouls).toBe(1);
-    expect(afterFoul.plays[0].type).toBe('ft');
+    expect(afterFoul.plays[0].type).toBe('foul');
+    expect(afterFoul.possessionTeamId).toBe(away.id);
+    expect(afterFoul.plays[0].foul?.attempts).toBe(0);
     expect(afterFoul.plays[0].text).toContain('고의 파울');
 
     // Force a tie with 1 second left in Q4 -> step should transition into OT1 (quarter 5, 300s)
