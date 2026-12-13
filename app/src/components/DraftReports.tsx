@@ -6,6 +6,7 @@ import { averages } from '../engine/draftClass';
 import { archiveClass, teamNeed } from '../engine/draftSelection';
 import { lotterySeeds } from '../engine/draftOrder';
 import { Lottery321 } from './Lottery321';
+import { DraftHistory } from './DraftHistory';
 import { ClassReview } from './LegacyCharts';
 import { TeamLogo } from './TeamLogo';
 import { RangeChart } from './ProspectFile';
@@ -245,6 +246,7 @@ export function Results({ s }: { s: ScoutingState }) {
           })}
         </div>
       )}
+      <DraftHistory key={archive.year + '-history'} archive={archive} />
       <ClassReview key={archive.year} archive={archive} />
       {reviews.map((review) => (
         <p className="dr-note" key={review.year}>

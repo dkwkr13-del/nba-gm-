@@ -154,6 +154,34 @@ def history_input():
     return raw
 
 
+def export_game(write=False):
+    """게임에는 개인별 기록 없이 순번대별 시즌 합계만 저장한다."""
+    raw = history_input()
+    groups = []
+    for low, high in BANDS:
+        picks = [r[1:] for cls in raw["cohorts"].values() for r in cls[low - 1 : high]]
+        series = []
+        for rows in zip(*picks, strict=True):
+            series.append(
+                dict(
+                    n=len(rows),
+                    played=sum(g > 0 for g, _ in rows),
+                    regular=sum(g >= 30 and m >= g * 150 for g, m in rows),
+                    minutes10=sum(m for _, m in rows),
+                )
+            )
+        groups.append(dict(low=low, high=high, series=series))
+    path = APP / "src/data/historicalDraft.json"
+    encoded = json.dumps(groups, separators=(",", ":")) + "\n"
+    if write:
+        path.write_text(encoded)
+    elif not path.exists() or encoded != path.read_text():
+        raise ValueError(
+            "실제 기수 집계가 게임과 다릅니다. audit_sources.py --write로 갱신하세요."
+        )
+    return groups
+
+
 def compare_records(data):
     src = history_input()
     meta = dict(
@@ -175,3 +203,55 @@ def compare_records(data):
             if paths:
                 result.extend(measure(paths, label + "-" + mode))
     return result, meta
+
+
+def paired_development(before, after, modes=("default", "generated")):
+    """같은 시드·구단·명단으로 시작한 기수 전체의 차이. 순번별로 같은 선수를 가정하지 않는다."""
+    from statistics import stdev
+    from math import sqrt
+
+    def pair(runs):
+        result = {}
+        for r in runs:
+            key = (r["mode"], r["seed"], r["club"])
+            roster = {p["key"] for p in r["cohort"]}
+            if key in result or len(roster) != len(r["cohort"]):
+                raise ValueError("성장 비교 표본이나 선수 ID 중복")
+            [series] = list(game_paths([r], r["mode"]))
+            result[key] = (roster, series)
+        return result
+
+    a, b = pair(before), pair(after)
+    if a.keys() != b.keys() or any(a[k][0] != b[k][0] for k in a):
+        raise ValueError("성장 비교의 최초 유망주 구성이 다릅니다.")
+
+    def effect(old, new):
+        delta = [y - x for x, y in zip(old, new, strict=True)]
+        d = fmean(delta)
+        margin = 2.093 * stdev(delta) / sqrt(20)
+        return dict(
+            before=fmean(old), after=fmean(new), change=d, lo=d - margin, hi=d + margin
+        )
+
+    out = {}
+    for mode in modes:
+        keys = sorted(k for k in a if k[0] == mode)
+        if len(keys) != 20 or len({k[1] for k in keys}) != 20:
+            raise ValueError("같은 방식의 20개 시드가 필요합니다.")
+        out[mode] = []
+        for low, high in BANDS:
+            x, y = (
+                [band_metrics(r[k][1][low - 1 : high], 10) for k in keys]
+                for r in (a, b)
+            )
+            out[mode].append(
+                dict(
+                    low=low,
+                    high=high,
+                    **{
+                        name: effect([row[name] for row in x], [row[name] for row in y])
+                        for name in ("played", "regular", "minutes", "ever_regular")
+                    },
+                )
+            )
+    return out

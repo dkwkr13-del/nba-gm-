@@ -60,6 +60,22 @@ class HistoryTests(TestCase):
         with self.assertRaises(ValueError):
             validate_paths(byYear)
 
+    def test_game_benchmarks_are_the_same_six_series_as_the_offline_report(self):
+        from historical import export_game, compare_records
+
+        actual, _ = compare_records({})
+        slim = export_game()
+        self.assertEqual(sum(len(b["series"]) for b in slim), len(actual))
+        for i, row in enumerate(actual):
+            band = slim[i // 10]
+            self.assertEqual((band["low"], band["high"]), (row["low"], row["high"]))
+            entry = band["series"][i % 10]
+            for key in ("played", "regular", "n"):
+                self.assertEqual(entry[key], row[key])
+            self.assertEqual(
+                entry["minutes10"], round(10 * row["n"] * row["minutes_in_year"])
+            )
+
     def test_current_contract_link_is_a_separate_measure(self):
         from historical import history_input
 
@@ -72,3 +88,59 @@ class HistoryTests(TestCase):
         raw["classes"]["2014"][0] = raw["classes"]["2016"][0]
         with self.assertRaises(ValueError):
             snapshot(raw)
+
+    def test_new_confirmation_seeds_do_not_reuse_the_calibration_seeds(self):
+        from careers import matrix
+
+        baseline = matrix(20)
+        extra = matrix(5, 30)
+        recent = matrix(5, 50)
+        final = matrix(10, 70)
+        long = matrix(0, 0, "six")
+        trials = [baseline, extra, recent, final, long]
+        self.assertEqual([len(x) for x in trials], [40, 10, 10, 20, 6])
+        self.assertEqual(long[:3], matrix(0, 0, "three"))
+        for cohort in (final, long):
+            self.assertEqual(
+                sum(mode == "generated" for _, mode, _ in cohort), len(cohort) // 2
+            )
+        for i, x in enumerate(trials):
+            for y in trials[i + 1 :]:
+                self.assertTrue({v[0] for v in x}.isdisjoint(v[0] for v in y))
+        for n, step, w in [(-2, 0, None), (4, -1, None), (0, 0, "seven")]:
+            with self.assertRaises(ValueError):
+                matrix(n, step, w)
+
+    def test_pairing_is_by_same_settings_and_first_pool_not_by_rank_or_file_order(self):
+        from historical import paired_development
+
+        def row(seed, playing):
+            history = [dict(gp=0, min=0)] * 10 + [
+                dict(gp=40 if playing else 0, min=640 if playing else 0)
+            ]
+            return dict(
+                seed=seed,
+                club="ATL",
+                mode="default",
+                cohort=[
+                    dict(
+                        pick=i + 1,
+                        key=str((60 - i) if playing else i + 1),
+                        history=history,
+                    )
+                    for i in range(60)
+                ],
+            )
+
+        a = [row(i, False) for i in range(20)]
+        b = [row(i, True) for i in reversed(range(20))]
+        result = paired_development(a, b, modes=("default",))
+        full = result["default"][0]
+        self.assertEqual(full["regular"]["change"], 60)
+        self.assertEqual(full["played"]["lo"], 60)
+        self.assertEqual(result["default"][2]["played"]["hi"], 9)
+        b[0]["cohort"][1]["key"] = "changed"
+        with self.assertRaises(ValueError):
+            paired_development(a, b, modes=("default",))
+        with self.assertRaises(ValueError):
+            paired_development(a, a[:-1], modes=("default",))

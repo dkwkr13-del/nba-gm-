@@ -371,4 +371,9 @@ if __name__ == "__main__":
     parser.add_argument(
         "--write", action="store_true", help="새 게임용 대조표와 계약표 생성"
     )
-    generate(parser.parse_args().write)
+    from historical import export_game
+
+    write = parser.parse_args().write
+    generate(write)
+    groups = export_game(write)
+    print("과거 10개 지명 기수", groups[0]["series"][-1]["n"], "명, 10시즌 검증")

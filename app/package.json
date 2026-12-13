@@ -7,6 +7,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "build:career": "vite build --ssr src/store/gameStore.ts --outDir dist-ssr",
+    "build:history": "vite build --ssr scripts/check_history.ts --outDir dist-ssr/history",
+    "check:history": "node dist-ssr/history/check_history.js",
     "build:assets": "vite build --ssr scripts/check_assets.ts --outDir dist-ssr/claims",
     "check:sources": "python3 scripts/audit_sources.py && python3 scripts/audit_assets.py",
     "build:games": "vite build --ssr scripts/check_games.ts --outDir dist-ssr/games",

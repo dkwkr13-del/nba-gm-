@@ -13,6 +13,27 @@ CLUBS = [
 ]
 
 
+def matrix(pairs, offset=0, endurance=None):
+    """시드당 두 종류의 후보군을 시작하고 장기 표본은 구단과 시드를 따로 배정한다."""
+    if pairs < 0 or offset < 0 or endurance not in (None, "three", "six"):
+        raise ValueError("시드 범위 지정 오류")
+    if endurance:
+        long = [
+            (55001, "default", "BOS"),
+            (55002, "generated", "WAS"),
+            (55003, "default", "IND"),
+            (55004, "generated", "ATL"),
+            (55005, "default", "DEN"),
+            (55006, "generated", "DAL"),
+        ]
+        return long if endurance == "six" else long[:3]
+    return [
+        (137 + 7919 * i, mode, CLUBS[i * 7 % len(CLUBS)])
+        for i in range(offset, offset + pairs)
+        for mode in ("default", "generated")
+    ]
+
+
 def main():
     args = ArgumentParser(description=__doc__)
     args.add_argument("folder", type=Path)
@@ -29,6 +50,9 @@ def main():
     args.add_argument("--resume", action="store_true")
     args.add_argument(
         "--endurance", action="store_true", help="Run the 3 independent 50-season paths"
+    )
+    args.add_argument(
+        "--six", action="store_true", help="50시즌을 기본·생성 각 세 구단으로 확대"
     )
     opts = args.parse_args()
     start = time.monotonic()
@@ -68,19 +92,13 @@ def main():
             raise ValueError(f"{path} is from a different run")
         return row["failures"]
 
-    if opts.endurance:
+    if opts.endurance or opts.six:
         opts.years = 50
-        tasks = [
-            (55001, "default", "BOS"),
-            (55002, "generated", "WAS"),
-            (55003, "default", "IND"),
-        ]
+        tasks = matrix(0, 0, "six" if opts.six else "three")
     else:
-        tasks = [
-            (137 + 7919 * i, m, CLUBS[(i * 7) % len(CLUBS)])
-            for i in range(opts.offset, opts.offset + opts.pairs)
-            for m in ("default", "generated")
-        ]
+        tasks = matrix(opts.pairs, opts.offset)
+    if not tasks:
+        args.error("비어 있는 표본입니다")
     with ThreadPoolExecutor(max_workers=opts.workers) as executor:
         failures = [v for warnings in executor.map(simulate, tasks) for v in warnings]
     print(
