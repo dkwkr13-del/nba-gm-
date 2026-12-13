@@ -131,7 +131,7 @@ function startReg() {
   if (typeof e10Finalize === 'function') e10Finalize();
   aiRosterFloor(); if (typeof floorFill === 'function') for (let t = 0; t < 30; t++) floorFill(t);
   if (typeof kickSeason === 'function') kickSeason();   /* 트레이드 키커: 바뀐 계약 정리·AI 새 계약 키커(cdetail.js) */
-  G.S = newSeason(); injCarryIn(G.S); G.S.roles = beginSeason(); G.phase = 'reg'; G.userLog = []; G.flags.deadlinePassed = false; if (typeof campReg === 'function') campReg(); if (typeof stfSeasonStart === 'function') stfSeasonStart(G.S); if (typeof cbaSeasonStart === 'function') cbaSeasonStart(); if (typeof floorOpen === 'function') floorOpen(); if (typeof slotHoldoutEnd === 'function') slotHoldoutEnd();
+  G.S = newSeason(); injCarryIn(G.S); G.S.roles = beginSeason(); G.phase = 'reg'; G.userLog = []; G.flags.deadlinePassed = false; if (typeof campReg === 'function') campReg(); if (typeof stfSeasonStart === 'function') stfSeasonStart(G.S); if (typeof cbaSeasonStart === 'function') cbaSeasonStart(); if (typeof floorOpen === 'function') floorOpen(); if (typeof slotHoldoutEnd === 'function') slotHoldoutEnd(); if (typeof cupSetup === 'function') cupSetup(G.S);
   addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 개막`, body: '개막했습니다. 목표 달성을 기대합니다.' }); say(`${seasonLabel()} 시즌 개막!`, 'hot');
 }
 function endReg() {
