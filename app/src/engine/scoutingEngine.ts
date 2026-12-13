@@ -809,6 +809,7 @@ export function buildInitialRookieCeiling(
     draftPick,
     yearsPro: 0,
     trueCeiling: prospect.potential,
+    debut: { age: prospect.age, ovr: prospect.ovr },
     initialEstimate,
     currentEstimate: initialEstimate,
     confidenceStage: '초기 윤곽 (1년차)',

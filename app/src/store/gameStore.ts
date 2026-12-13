@@ -24,7 +24,7 @@ import { runPicks, makeDraftSpace, releasedPlayer, type DraftAction } from '../e
 import { orderByPublicRank, reviewClasses } from '../engine/draftSelection';
 import { nextScoutDate, planScoutingTrip, draftDay } from '../engine/scoutingEngine';
 import { restoreDraft } from '../engine/draftSave';
-import { openingClass } from '../engine/draftClass';
+import { startOpeningClass } from '../engine/draftClass';
 import { answerInterview } from '../engine/draftIntel';
 import type { WorkoutFocus, InterviewTopic } from '../types/game';
 import { canSign, negotiate } from '../engine/negotiation';
@@ -1252,7 +1252,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
     );
     const freshDraftClass = generateFirstClass
       ? generateFutureDraftClass(2027, career)
-      : openingClass(initialData.draft2027, career);
+      : startOpeningClass(initialData.draft2027, career);
     const initInbox = createInitialOnboardingInbox(team, initialData.cba, initialData.meta.startDate, initialData.meta.season);
     const initLog: ActivityLog = {
       id: `log-init-${Date.now()}`,

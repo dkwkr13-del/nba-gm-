@@ -1189,6 +1189,7 @@ export interface DraftProjection {
 }
 
 export interface RookieCeilingProfile {
+  debut?: { age: number; ovr: number };
   entryYear?: number;
   careerId?: string;
   combineSummary?: string;

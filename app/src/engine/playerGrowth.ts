@@ -1,3 +1,4 @@
+import { growthDistance } from './rookiePath';
 import type { FreeAgent, Player, PlayerRatings, PlayerSeasonStats, TrainingFocus } from '../types/game';
 import { profileFor } from './realProfiles';
 
@@ -169,7 +170,15 @@ export function seasonGrowth(p: Athlete, year: number, stats?: GrowthStats, coac
     const opportunity=Math.max(practice,minutes*sample);
     const progress=Math.min(1,1.55/(27-a))*opportunity;
     const focus=(work-.5)*1.15+Math.min(.45,coach*.18);
-    step=gap*progress+noise*.96+focus;
+    const distance = growthDistance(
+      p.rookieMeta?.debut,
+      p.rookieMeta?.trueCeiling ?? peak,
+      p.ovr,
+      opportunity,
+      (key) => roll(seed + '/transition/' + key)
+    );
+    const gain = distance >= 0 ? distance * progress : Math.max(-1.25, distance * 0.2);
+    step = gain + noise * 0.96 + focus;
     if(!inLeague&&!gLeague)step=step*.58-.55;
     else if(!played&&!gLeague)step-=.55;
     if(missed>=30&&step>0)step*=missed>41?.45:.74;

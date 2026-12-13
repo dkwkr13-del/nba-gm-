@@ -41,6 +41,17 @@ export function openingClass(source: DraftProspect[], classSeed: string) {
   });
 }
 
+// 확정 후보군은 기본 표에서 그대로 읽고, 새 커리어의 관찰이 시작되기 전에 준비도를 결정한다.
+// 31순위 이후는 기존 openingClass에서 이미 분산했기 때문에 두 번 조정하지 않는다.
+export function startOpeningClass(source: DraftProspect[], classSeed: string) {
+  return openingClass(source, classSeed).map((p) => {
+    if (p.rank > 30) return p;
+    const change = clamp(4.3 * normal(p, 'readiness') - 4.4 + (p.age - 20) * 0.6, -14, 3);
+    const ovr = clamp(p.ovr + change, 50, Math.min(85, p.potential));
+    return { ...p, ovr, ratings: rate((k) => p.ratings[k] + ovr - p.ovr) };
+  });
+}
+
 // 드래프트_능력치정의 §보완 v3. 감마 분포 두 개의 비율로 베타 분포를 얻는다.
 function gamma(shape: number, draw: () => number) {
   const d = shape - 1 / 3;
@@ -86,6 +97,15 @@ const roles: [string, string, keyof PlayerRatings][] = [
   ['연결형 포워드', '공간 판단과 볼 없는 움직임', 'iq'],
 ];
 
+// 참가 나이는 예상 준비 시점과 일찌감치 눈에 띌 가능성을 함께 반영한다.
+// 구단의 선택과 공개 순위가 정해지기 전에 한 번만 정한다. 이후 조기 참가와 철회가 가능하다.
+function entryAge(potential: number, timing: number) {
+  const early = Math.max(0, Math.min(1, (potential - 73) / 10));
+  const delayed = [0.015, 0.085, 0.27, 0.53, 0.79, 0.94, 1];
+  const quick = [0.12, 0.78, 0.968, 0.995, 0.999, 1, 1];
+  return 18 + delayed.findIndex((p, i) => timing < p + (quick[i] - p) * early);
+}
+
 export function generateClass(year: number, classSeed: string): DraftProspect[] {
   let serial = 0;
   const draw = () => roll(classSeed + '/' + year + '/draw/' + serial++);
@@ -115,7 +135,8 @@ export function generateClass(year: number, classSeed: string): DraftProspect[] 
     if (taken.has(name)) name += ' ' + String.fromCharCode(65 + (i % 26)) + '.';
     taken.add(name);
     const ageRoll = draw();
-    const age =
+    // 원래 시드의 천장 계산에 쓰인 나이와 난수 순서를 보존한다.
+    const developmentAge =
       ageRoll < 0.18
         ? 18
         : ageRoll < 0.5
@@ -135,9 +156,10 @@ export function generateClass(year: number, classSeed: string): DraftProspect[] 
     const weight = clamp(height - 100 + (big ? 6 : -2) + noise() * 5, 73, 128);
     const span = clamp(height + 9 + noise() * 4, height - 2, height + 24);
     const a = gamma(1.8, draw);
-    const raw = 61.5 + (29.5 * a) / (a + gamma(4.1, draw)) + (21 - age) * 0.9 + shock;
+    const raw = 61.5 + (29.5 * a) / (a + gamma(4.1, draw)) + (21 - developmentAge) * 0.9 + shock;
     const twist = draw() < 0.21 ? (draw() < 0.5 ? -1 : 1) * (6 + 10 * draw()) : 0;
     const potential = clamp(raw + twist, 57, 98);
+    const age = entryAge(potential, ageRoll);
     const gap = [13, 10, 8, 5, 3][Math.min(4, age - 18)];
     const ovr = clamp(potential - gap + (draw() - 0.5) * 4, 50, 85);
     const [archetype, summary, key] = roles[Math.floor(draw() * roles.length)];
