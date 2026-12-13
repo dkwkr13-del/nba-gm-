@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { ArrowUpRight, BookOpenCheck, FileCheck2, Landmark, Layers, Search, Wallet } from 'lucide-react';
+import PickExample from './PickExample';
+import type { ExampleIndex } from '../engine/pickExamples';
 import allocations from '../../audit/allocations.json';
 import league from '../data/leagueData.json';
 import {
@@ -27,12 +29,14 @@ const tabs = [
 type Section = (typeof tabs)[number][0];
 type Contract = (typeof openingContracts)[number];
 const owners: Record<string, string[]> = allocations.owners;
+const examples: ExampleIndex = allocations.examples;
 const allPicks = openingPicks.map((row) => {
   const reported = row.ref.status === 'lost' ? [] : [...row.ref.clubs].sort();
-  const settled = owners[row.id] ?? [];
+  const settled = Object.keys(examples[row.id]).sort();
+  const restricted = (owners[row.id] ?? []).join() !== settled.join();
   const difference = settled.join() !== reported.join();
   const later = (row.ref.latest ?? '') > '2026-12-05';
-  return { ...row, settled, difference, later };
+  return { ...row, settled, difference, later, restricted };
 });
 type Pick = (typeof allPicks)[number];
 const clubs = [...league.teams].sort((a, b) => a.id.localeCompare(b.id));
@@ -381,14 +385,21 @@ function PickView({ v }: { v: Pick }) {
           <b>{lost ? 'LAC · 박탈' : joined(ref.clubs)}</b>
         </div>
         <div>
-          <small>게임 정산에서 나온 수령 구단</small>
+          <small>3-2-1 추첨 후 수령 구단</small>
           <b>{joined(v.settled)}</b>
         </div>
       </div>
       <small>
-        {allocations.draws.toLocaleString('en-US')}가지 추첨 경로를 각각 7년씩 진행했습니다. 구단 목록은
-        표본에서 나온 결과입니다. 등재 순서는 배분 우선순위를 뜻하지 않습니다.
+        {allocations.draws.toLocaleString('ko-KR')}개 경로를 7년씩 추첨했습니다. 추가 거래와 2차 에이프런
+        재초과는 제외하고 2030년 이후에도 같은 추첨 규칙을 적용했습니다.
       </small>
+      {v.restricted && (
+        <p className="au-callout">
+          라운드와 연도를 독립적으로 섞었을 때의 수령 후보는 {joined(owners[v.id])}입니다. 3-2-1의 순위 제한을
+          반영하면 위와 같이 줄어듭니다.
+        </p>
+      )}
+      {!lost && <PickExample id={v.id} samples={examples[v.id]} draws={allocations.draws} />}
       {direct && (
         <p className={direct !== v.settled.join() ? 'au-callout' : ''}>
           RealGM 단독 양도 표기　{v.orig} → {direct} ·{' '}
@@ -649,6 +660,7 @@ const filters = {
   ],
   picks: [
     ['diff', '수령 후보 차이'],
+    ['restricted321', '추첨 규칙 영향'],
     ['after', '기준일 이후'],
     ['lost', '박탈'],
     ['conditional', '조건부 표기'],
@@ -688,6 +700,7 @@ export function SourceDesk({ team, start = 'contracts' }: { team: string; start?
             (!filter ||
               filter === v.ref.status ||
               (filter === 'diff' && v.difference) ||
+              (filter === 'restricted321' && v.restricted) ||
               (filter === 'lock' && v.lock) ||
               (filter === 'after' && v.later)) &&
             (!q ||

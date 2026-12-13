@@ -354,7 +354,7 @@ describe(
   2,
   'BOS',
   '1라운드 1순위와 연결',
-  '46~60순위면 NYK가 받습니다. 31~45순위는 BOS의 1라운드가 전체 1순위일 때만 SAS에 보내고 그 외에는 BOS가 보유합니다.'
+  '46~60순위면 NYK가 받고, 31~45순위는 BOS가 갖습니다. 기존 표의 SAS 대체 조건은 1라운드 1순위와 2라운드 31~45순위가 겹쳐야 합니다. 새 추첨에서 1순위 팀의 2라운드는 46순위로 고정됩니다.'
 );
 describe(
   2028,
@@ -429,7 +429,7 @@ describe(
   2,
   'DEN',
   '세 해 동안 1라운드 보호 시 OKC로',
-  '2027년부터 2029년까지 세 번 모두 DEN의 1라운드가 1~5순위면 2라운드를 OKC에 보냅니다. 한 번이라도 보호가 풀렸다면 CHA가 받습니다.'
+  'DEN의 1라운드가 2027~2029년에 세 번 모두 1~5순위로 보호되면 2라운드를 OKC에 보내는 조건입니다. 새 추첨은 3년 연속 상위 5순위를 금지해, 이 경로에서는 CHA가 받습니다.'
 );
 describe(
   2029,
@@ -468,4 +468,27 @@ pair(2031, 2, 'BOS', 'CLE', 'UTA', 'BOS');
 describe(2032, 2, 'GSW', '51순위부터 MEM으로', 'GSW는 31~50순위를 보유하고 51~60순위는 MEM에 보냅니다.');
 export function pickNote(id: string) {
   return Object.hasOwn(notes, id) ? notes[id] : undefined;
+}
+
+// 거래를 해석하는 규칙과 화면에서 함께 읽을 순번을 분리한다. 앞선 양도와 연동되는 경우에만 묶는다.
+const linked: string[][] = [];
+function connect(...pool: [number, 1 | 2, string][]) {
+  linked.push(pool.flatMap(([yr, rd, teams]) => teams.split(' ').map((t) => [t, yr, rd].join(':'))));
+}
+connect([2027, 1, 'LAL'], [2027, 2, 'LAL']);
+connect([2027, 1, 'DEN OKC LAC TOR'], [2028, 1, 'DEN'], [2029, 1, 'DEN'], [2029, 2, 'DEN'], [2030, 1, 'DEN']);
+connect([2027, 1, 'MIA'], [2028, 1, 'MIA']);
+connect([2027, 1, 'SAS'], [2027, 2, 'CHA SAC']);
+connect([2027, 1, 'DAL'], [2028, 2, 'MIA LAC CHA NYK DET']);
+connect([2027, 2, 'OKC HOU IND MIA SAS PHI PHX GSW']);
+connect([2028, 1, 'SAS BOS LAC PHI PHX BKN WAS NYK MIL POR'], [2028, 2, 'BOS PHI']);
+connect([2029, 1, 'MIN CHA UTA CLE'], [2029, 2, 'MIN']);
+connect([2029, 1, 'ORL MEM'], [2029, 2, 'ORL']);
+connect([2030, 1, 'GSW'], [2030, 2, 'GSW']);
+
+export function relatedPicks(id: string) {
+  const links = linked.find((g) => g.includes(id));
+  if (links) return links;
+  const note = pickNote(id);
+  return note ? Object.keys(notes).filter((k) => notes[k] === note) : [id];
 }

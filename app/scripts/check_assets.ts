@@ -1,4 +1,5 @@
 /** 연속 드래프트에서 원픽마다 실제로 양도된 구단을 모은다. */
+import { pickPath, type ExampleIndex } from '../src/engine/pickExamples';
 import { openingPicks } from '../src/engine/sourceAudit';
 import { seedLedger, ledgerOf, ledgerSlots, closeLedger } from '../src/engine/pickLedger';
 import { resolve2027DraftPickOwnership } from '../src/engine/draftOrder';
@@ -49,4 +50,22 @@ for (let i = 0; i < n; i++) {
   }
 }
 const list = openingPicks.map((v) => ({ ...v, observed: [...options.get(v.id)!].sort() }));
-console.log(JSON.stringify({ n, list }));
+// 임의 순서에서 가능한 분기와 3-2-1 제약 안에서 관찰한 수령 구단을 각각 기록한다.
+const examples: ExampleIndex = Object.fromEntries(openingPicks.map((v) => [v.id, {}]));
+for (let run = 1; run <= n; run++) {
+  for (const path of pickPath(run)) {
+    const { entries, year } = path;
+    if (
+      entries.length !== (year >= 2029 ? 59 : 60) ||
+      new Set(entries.map((e) => e.pickNumber)).size !== entries.length
+    )
+      throw Error('추첨 정산 순번 충돌 ' + year);
+    for (const item of entries) {
+      const { originalTeamId, ownerTeamId, round } = item;
+      const id = [originalTeamId, year, round].join(':');
+      if (!names.includes(ownerTeamId)) throw Error('미등록 수령 구단 ' + id);
+      (examples[id][ownerTeamId] ??= [0, run])[0]++;
+    }
+  }
+}
+console.log(JSON.stringify({ n, list, examples }));

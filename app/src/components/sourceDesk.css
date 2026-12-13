@@ -487,3 +487,63 @@
     grid-template-columns: 1fr 1fr;
   }
 }
+
+#audit-desk .au-scenario #au-open-path {
+  justify-content: space-between;
+  width: 100%;
+  color: #97dfff;
+  background: #112f47;
+  border-color: #29597e;
+}
+#audit-desk #au-path:not([hidden]),
+#audit-desk .au-replay {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  margin-top: 10px;
+}
+#audit-desk .au-scenario .au-examples button {
+  min-height: 38px;
+  flex: 1 0 auto;
+  justify-content: center;
+}
+#audit-desk .au-replay {
+  margin: 0;
+  background: #0b1625;
+  border-radius: 9px;
+  padding: 12px;
+}
+#audit-desk .au-replay h4 {
+  color: #acc6dc;
+  font-size: 12px;
+  margin: 0;
+}
+#audit-desk .au-replay strong {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 17px;
+  color: #ffce77;
+}
+#audit-desk .au-replay table {
+  table-layout: fixed;
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 12px;
+}
+#audit-desk .au-replay :is(th, td) {
+  text-align: center;
+  white-space: normal;
+  padding: 6px 1px;
+  border-bottom: 1px solid var(--au-line);
+}
+#audit-desk .au-replay th {
+  color: #a8c3dc;
+  font-weight: 500;
+}
+#audit-desk .au-replay tr[aria-current] {
+  color: #8cdffc;
+  background: #163954;
+  font-weight: 700;
+}

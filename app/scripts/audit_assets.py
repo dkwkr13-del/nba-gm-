@@ -29,13 +29,24 @@ def main():
         if bool(r["observed"]) == lost:
             raise ValueError(r["id"])
         same += lost or sorted(r["ref"]["clubs"]) == r["observed"]
-    data = json.dumps({"draws": DRAWS, "owners": by_id}, separators=(",", ":")) + "\n"
+    examples = rows["examples"]
+    constrained = 0
+    for r in rows["list"]:
+        lost = r["ref"]["status"] == "lost"
+        series = examples[r["id"]]
+        if sum(count for count, run in series.values()) != (0 if lost else DRAWS):
+            raise ValueError(f"{r['id']} 수령 구단별 합계 불일치")
+        constrained += lost or sorted(r["ref"]["clubs"]) == sorted(series)
+    data = json.dumps(
+        {"draws": DRAWS, "owners": by_id, "examples": examples}, separators=(",", ":")
+    ) + "\n"
     if args.write:
         OUT.write_text(data)
     elif not OUT.exists() or data != OUT.read_text():
         raise SystemExit(f"지명권 배분이 달라졌습니다. {OUT}")
     print(
-        f"{DRAWS}회 × 7년 · 공개 요약과 수령 후보 동일 {same}/420개 · 차이 {420 - same}개"
+        f"{DRAWS}회 × 7년 · 임의 순서와 공개 요약이 일치 {same}/420개 · 차이 {420 - same}개\n"
+        f"{DRAWS}회 × 7년 · 3-2-1 추첨과 공개 요약이 일치 {constrained}/420개 · 차이 {420 - constrained}개"
     )
 
 
