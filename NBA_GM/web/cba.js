@@ -21,7 +21,7 @@ function birdLimit(p) { const ty = birdType(p), prev = prevSalOf(p); return ty =
 /* 캡 홀드 비율(hoopsrumors 캡 홀드 용어집 2025-05): 루키 계약이 끝난 1라운드 300%(이전 연봉 ≤ 리그 평균) / 250%, Full Bird 190% / 150%, Early Bird 130%, Non-Bird 120%. 맥스를 넘지 않는다 */
 function holdPct(p) { const prev = prevSalOf(p), lo = prev <= leagueAvgSal() + 1e-9; if (p.rkExp && p.rkExp.r1) return lo ? 3 : 2.5; const ty = birdType(p); return ty === 'full' ? (lo ? HOLD_LO : HOLD_HI) : ty === 'early' ? 1.3 : 1.2; }
 function holdOf(p) { const k = price(G.year); return clamp(prevSalOf(p) * holdPct(p), P.MINSAL * k, P.MAXSAL * k); }
-function capHolds(excl) { if (G.user == null) return 0; const fh = typeof floorHold === 'function' ? floorHold(G.user) : 0; if (!['draft', 'off', 'pre'].includes(G.phase)) return fh; return fh + (G.pending || []).filter(p => p.id !== excl).reduce((a, p) => a + holdOf(p), 0); }
+function capHolds(excl) { if (G.user == null) return 0; const fh = (typeof floorHold === 'function' ? floorHold(G.user) : 0) + (typeof tpeHold === 'function' ? tpeHold(G.user) : 0);   /* 우리 TPE는 포기하기 전까지 캡 공간을 막는다 */ if (!['draft', 'off', 'pre'].includes(G.phase)) return fh; return fh + (G.pending || []).filter(p => p.id !== excl).reduce((a, p) => a + holdOf(p), 0); }
 function birdCheck(p, sal) {   /* game.js resign: 버드 한도 초과분은 캡 공간이 있어야 */
   const lim = birdLimit(p); if (lim == null || sal <= lim + 1e-9) return { ok: true };
   const room = capNow() - payroll(G.user) - capHolds(p.id); if (sal <= room + 1e-9) return { ok: true, room: true };
@@ -78,3 +78,28 @@ function cbaSeasonStart() { for (const m of G.inbox || []) if (m.type === 'smax'
 function smaxConsent(p, dest) {   /* 슈퍼맥스 보유 선수의 트레이드 동의(숨김): 행선지 지난 시즌 승률 */
   const w = G.wins && G.wins[dest] != null ? G.wins[dest] / 82 : .5; return hrand('smaxtr', p.id, G.year, dest) < .15 + .6 * w;
 }
+
+// ── 트레이드 예외(TPE) — 룰_트레이드FA [Traded Player Exception] · hoopsrumors TPE 용어집(2024-06) ──
+/* 생성: 거래 전·뒤 모두 캡 위인 팀이 선수를 보내고 연봉을 덜 받으면(비동시 거래) — 매칭에 필요 없는 선수 한 명의 연봉, 없으면 가장 큰 연봉 − 받은 연봉.
+   사용: 1년 안에 한 거래에서 받는 연봉 합이 남은 금액(+$0.25M, 1차 에이프런 아래 팀) 안이면 매칭 없이 흡수, 남은 금액은 계속 쓸 수 있다(부분 사용).
+   다른 예외·선수 연봉과 합칠 수 없음 · 거래 뒤 1차 에이프런 위면 지난 리그 해에 만든 TPE는 못 씀 · 사인 앤 트레이드로 생긴 TPE는 거래 뒤 2차 에이프런 위면 못 씀.
+   우리 팀 TPE는 캡 공간 계산에 잡히고(포기해야 캡 공간을 쓸 수 있음), FA 서명에는 쓸 수 없다. */
+const dOrd = () => { const [y, m, d] = dateParts(); return Date.UTC(y, m - 1, d) / 864e5; };
+function tpeList(t) { if (!G) return []; const now = dOrd(); G.tpe = (G.tpe || []).filter(x => x.exp > now && x.left > 1e-6); return t == null ? G.tpe : G.tpe.filter(x => x.t === t); }
+function tpeUsable(x, payAfter) { const k = price(G.year), e = 1e-6; if (x.y !== G.year && payAfter > P.AP1 * k + e) return false; if (x.snt && payAfter > P.AP2 * k + e) return false; return true; }
+function tpeFor(t, inS, payAfter) { const k = price(G.year), pad = payAfter <= P.AP1 * k + 1e-6 ? .25 * k : 0; if (!(inS > 1e-6)) return null;
+  return tpeList(t).filter(x => tpeUsable(x, payAfter) && inS <= x.left + pad + 1e-6).sort((a, b) => a.left - b.left)[0] || null; }
+function tpeMake(t, outL, inS, payBefore, payAfter, snt) {
+  const k = price(G.year), cap = P.CAP * k, e = 1e-6; if (payAfter <= cap + e || payBefore <= cap + e) return null;
+  const L = outL.filter(p => tradeSal(p) > 0).sort((a, b) => tradeSal(b) - tradeSal(a)); if (!L.length) return null; const outS = L.reduce((a, p) => a + tradeSal(p), 0);
+  let amt = 0, who = null;
+  for (const c of L) { const rest = outS - tradeSal(c); if (inS <= e || (rest > e && !tradeMatchErr(t, inS, rest, L.length - 1, payAfter, L.filter(q => q !== c).reduce((a, q) => Math.max(a, tradeSal(q)), 0), inS))) { amt = tradeSal(c); who = c; break; } }
+  if (!who && tradeSal(L[0]) - inS > e) { amt = tradeSal(L[0]) - inS; who = L[0]; }
+  if (!who || amt < P.MINSAL * k - e) return null;
+  const [y, m, d] = dateParts(), x = { id: (G.tpeId = (G.tpeId || 0) + 1), t, amt, left: amt, y: G.year, d: dateStr(), exp: Date.UTC(y + 1, m - 1, d) / 864e5, from: who.name, snt: !!snt };
+  (G.tpe = G.tpe || []).push(x); if (t === G.user) say(`[TPE] ${fmt(amt)} 트레이드 예외 생성 (${who.name} 트레이드, 1년 안에 사용)`, 'trade'); return x;
+}
+function tpeUse(t, id, inS) { const x = (G.tpe || []).find(z => z.id === id); if (!x) return; if (x.y !== G.year) hcSet(t, 1); x.left = Math.max(0, x.left - inS); if (t === G.user) say(`[TPE] ${x.from} TPE로 ${fmt(inS)} 흡수 — 남은 ${fmt(x.left)}`, 'trade'); }
+function tpeHold(t) { return tpeList(t).reduce((a, x) => a + x.left, 0); }
+function tpeRenounce(id) { const x = (G.tpe || []).find(z => z.id === +id && z.t === G.user); if (!x) return { ok: false, msg: '포기할 TPE가 없습니다.' }; G.tpe.splice(G.tpe.indexOf(x), 1); return { ok: true, msg: `${x.from} TPE(${fmt(x.left)})를 포기했습니다.` }; }
+const tpeExpTxt = x => { const dt = new Date(x.exp * 864e5); return `${dt.getUTCFullYear()}.${dt.getUTCMonth() + 1}.${dt.getUTCDate()}`; };

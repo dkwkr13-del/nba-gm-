@@ -68,9 +68,11 @@ function tradeLegal(uT, give, aT, get, gp = [], tp = [], cs = [0, 0]) {   /* cs 
   { const tdp = gv.concat(gt).find(p => p && p.td); if (tdp) return { ok: false, msg: `${tdp.name}은(는) 10일 계약 선수라 트레이드할 수 없습니다.` }; }
   { const fb = gv.concat(gt).find(tradeBlockFA); if (fb) return { ok: false, msg: `${fb.name}은(는) 이번 오프시즌 FA 계약 선수라 12월 15일까지 트레이드할 수 없습니다.` }; }   /* 시즌 중 FA 영입 뒤 트레이드 제한 — 1월 이후 10일 계약은 마감 전에 풀리지 않는다 */
   const rc = a => a.filter(p => !isRight(p)).length, nU = G.teams[uT].length - rc(gv) + rc(gt), nA = G.teams[aT].length - rc(gt) + rc(gv), RMAX = G.phase === 'draft' ? DRAFT_ROSTER_MAX : 15; if ((nU > RMAX && (G.phase !== 'draft' || nU > G.teams[uT].length)) || (nA > RMAX && (G.phase !== 'draft' || nA > G.teams[aT].length))) return { ok: false, msg: `로스터 ${RMAX}명 초과 (우리 ${nU}명 / ${ABBR[aT]} ${nA}명)` }; if (G.phase === 'reg' && (nU < 12 || nA < 12)) return { ok: false, msg: `로스터 최소 12명 미달 (우리 ${nU}명 / ${ABBR[aT]} ${nA}명)` };
-  const cap = capNow(), ap2 = P.AP2 * price(G.year), pu = payrollAfter(uT, gv, gt), pa = payrollAfter(aT, gt, gv), inU = gt.reduce((a, p) => a + tradeSal(p), 0), outU = gv.reduce((a, p) => a + tradeSal(p), 0), inUm = gt.reduce((a, p) => a + tradeInSal(p), 0), inAm = gv.reduce((a, p) => a + tradeInSal(p), 0);
+  let tpeU = null, tpeA = null; const cap = capNow(), ap2 = P.AP2 * price(G.year), pu = payrollAfter(uT, gv, gt), pa = payrollAfter(aT, gt, gv), inU = gt.reduce((a, p) => a + tradeSal(p), 0), outU = gv.reduce((a, p) => a + tradeSal(p), 0), inUm = gt.reduce((a, p) => a + tradeInSal(p), 0), inAm = gv.reduce((a, p) => a + tradeInSal(p), 0);
   { const nO = L => L.filter(p => tradeSal(p) > 0).length, mx = L => L.reduce((a, p) => Math.max(a, tradeSal(p)), 0), mU = tradeMatchErr(uT, inUm, outU, nO(gv), pu, mx(gv), inU), mA = tradeMatchErr(aT, inAm, inU, nO(gt), pa, mx(gt), outU);   /* 룰_트레이드FA §5 매칭 밴드(거래 뒤 연봉 기준·에이프런별·하드캡) */
-    if (mU) return { ok: false, msg: `급여 매칭 위반${uT === me() ? '(우리 팀)' : ''}: ${mU}` }; if (mA) return { ok: false, msg: `급여 매칭 위반: ${mA}` }; }
+    /* TPE(cba.js): 매칭에 걸린 쪽이 받는 연봉 전부를 TPE 하나로 흡수할 수 있으면 통과 — 하드캡은 그대로 */
+    const hcOk = (t, pay, inAll, out) => !(pay > hcLine(t) + 1e-6 && inAll > out + 1e-6), tU = mU && typeof tpeFor === 'function' && hcOk(uT, pu, inU, outU) ? tpeFor(uT, inUm, pu) : null, tA = mA && typeof tpeFor === 'function' && hcOk(aT, pa, outU, inU) ? tpeFor(aT, inAm, pa) : null;
+    if (mU && !tU) return { ok: false, msg: `급여 매칭 위반${uT === me() ? '(우리 팀)' : ''}: ${mU}` }; if (mA && !tA) return { ok: false, msg: `급여 매칭 위반: ${mA}` }; tpeU = tU ? tU.id : null; tpeA = tA ? tA.id : null; }
   if (cU > 0 || cA > 0) { const e = 1e-6;   /* 룰_트레이드FA §현금: 리그 해마다 보내기·받기 한도 따로, 2차 에이프런 위 팀은 보낼 수 없음 */
     if (cU > 0 && pu > ap2 + e) return { ok: false, msg: `${ABBR[uT]}은(는) 거래 뒤 2차 에이프런 위라 현금을 보낼 수 없습니다.` }; if (cA > 0 && pa > ap2 + e) return { ok: false, msg: `${ABBR[aT]}은(는) 거래 뒤 2차 에이프런 위라 현금을 보낼 수 없습니다.` };
     if (cU > cashRoom(uT, 's') + e || cA > cashRoom(aT, 's') + e) return { ok: false, msg: `현금 보내기 한도 초과(이번 리그 해 남은 한도 ${ABBR[uT]} ${fmt(cashRoom(uT, 's'))} / ${ABBR[aT]} ${fmt(cashRoom(aT, 's'))})` };
@@ -79,7 +81,7 @@ function tradeLegal(uT, give, aT, get, gp = [], tp = [], cs = [0, 0]) {   /* cs 
   if (kg.length || kt.length) { const after = G.picks.map(k => kg.includes(k) ? Object.assign({}, k, { own: aT }) : kt.includes(k) ? Object.assign({}, k, { own: uT }) : k);
     for (const t of [uT, aT]) { const b = stepienGaps(t, G.picks), a = stepienGaps(t, after).filter(y => !b.includes(y)); if (a.length) return { ok: false, msg: `스텝이언 룰 위반(${ABBR[t]}): ${a[0]}·${a[0] + 1} 두 해 연속 1라운드 지명권이 없어집니다.` }; } }
   if (typeof ownerGate === 'function' && (uT === me() || aT === me())) { const og = ownerGate(uT === me() ? pu - payroll(uT) : pa - payroll(aT)); if (!og.ok) return og; }
-  return { ok: true, gv, gt, kg, kt, pu, pa, nU, nA, inU, outU, inUm, inAm, cU, cA };
+  return { ok: true, gv, gt, kg, kt, pu, pa, nU, nA, inU, outU, inUm, inAm, cU, cA, tpeU, tpeA };
 }
 // 상대 단장의 내부 평가 (숨은 값 — 화면 노출 금지)
 function tradeView(c, deal) {
@@ -243,7 +245,7 @@ function cmdTrade(c, gm) {
   const t = c.tent; if (!t || c.st !== 'tentative') return { ok: false, msg: '확정할 합의가 없습니다.' };
   fixC(c); const lg = legalD(t, c.team); if (!lg.ok) { c.st = 'open'; c.tent = null; say1(c, 'sys', '확정 실패(규정): ' + lg.msg); return { ok: false, msg: lg.msg }; }
   const v = tradeView(c, t); if (!v.ok && !c.flags.final) { c.st = 'open'; c.tent = null; say1(c, 'them', '죄송합니다. 그사이 내부 사정이 바뀌어서 이 조건으로는 진행할 수 없게 됐습니다.'); remember(gm.id, 'trade_renege', '합의 직전 조건을 번복함'); return { ok: false, msg: '상대가 재검토 후 번복' }; }
-  const uT = me(), aT = c.team; hcAfterTrade(uT, lg.inUm, lg.outU, lg.pu, lg.gv); hcAfterTrade(aT, lg.inAm, lg.inU, lg.pa, lg.gt);
+  const uT = me(), aT = c.team; if (typeof tradeCapSettle === 'function') tradeCapSettle(uT, aT, lg); else { hcAfterTrade(uT, lg.inUm, lg.outU, lg.pu, lg.gv); hcAfterTrade(aT, lg.inAm, lg.inU, lg.pa, lg.gt); }
   for (const p of lg.gv) { const r = isRight(p); moveAsset(p, uT, aT); if (!r) remember('PL' + p.id, 'traded', `${teamName(aT)}로 트레이드됨`); }
   for (const p of lg.gt) moveAsset(p, aT, uT);
   const gS = sideStr(t, 'give'), tS = sideStr(t, 'get');

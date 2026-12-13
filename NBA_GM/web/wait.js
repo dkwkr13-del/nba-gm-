@@ -211,8 +211,8 @@ function sntRun(dir, pid, T, aT, give = [], get = [], gp = [], tp = [], dry = fa
   if (ev.res !== 'accept') res.msg = ev.res === 'counter' ? `${agentOf(p).name}: "${negDesc(ev.ct)}이면 서명하겠습니다."` : `${agentOf(p).name}: "요구 조건과 차이가 너무 큽니다."`;
   else if (!okAI) res.msg = `${ABBR[aT]}: 이 대가로는 응할 수 없다는 답입니다.`;
   if (!res.ok || dry) return Object.assign(res, { msg: res.msg || '조건이 맞습니다.' });
-  on(); const x = execTradeAB(u, aT, sendP, recvP, gp, tp, 'user'); if (!x.ok) { off(); return x; }
-  hcSet(recv, 1); if (typeof markFA === 'function') markFA(p, recv); p.exT = null; p.rfa = null; p.rkExp = null; p.snt = { y: G.year, from: send };
+  on(); p.snt = { y: G.year, from: send }; const x = execTradeAB(u, aT, sendP, recvP, gp, tp, 'user'); if (!x.ok) { delete p.snt; off(); return x; }   /* snt 표시: 보내는 팀이 이 거래로 만든 TPE는 사인 앤 트레이드 TPE(cba.js tpeUsable) */
+  hcSet(recv, 1); if (typeof markFA === 'function') markFA(p, recv); p.exT = null; p.rfa = null; p.rkExp = null;
   say(`사인 앤 트레이드: ${p.name} ${ABBR[send]} → ${ABBR[recv]} (${negDesc(T)}) · ${ABBR[recv]} 1차 에이프런 하드캡`, 'trade');
   return { ok: true, msg: `${p.name} 사인 앤 트레이드 성사 — ${ABBR[recv]} ${negDesc(T)}, ${ABBR[recv]}은(는) 이번 시즌 1차 에이프런 하드캡` };
 }

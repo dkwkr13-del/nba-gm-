@@ -56,9 +56,16 @@ function bestBid(s, X, exclude = [], o = {}) {
   return best;
 }
 // 원자적 체결 (어느 두 팀이든): s가 sendP·sendK를 b에 주고 recvP·recvK를 받는다
+function tradeCapSettle(s, b, lg) {   /* 체결 직전(선수 이동 전) 호출: 하드캡 발동 + TPE 사용·생성. AI·사용자 협상·사인 앤 트레이드 모두 같은 규칙 */
+  const pb0 = payroll(s), pb1 = payroll(b);
+  if (lg.tpeU == null) hcAfterTrade(s, lg.inUm, lg.outU, lg.pu, lg.gv); if (lg.tpeA == null) hcAfterTrade(b, lg.inAm, lg.inU, lg.pa, lg.gt);   /* 최저 연봉 예외 영입분은 하드캡 발동 조건에서 뺀다(매칭 연봉 기준) */   /* 캡 위에서 더 받은 팀 → 1차, 연봉을 묶어 받은 팀 → 2차 에이프런 하드캡 */
+  if (typeof tpeUse === 'function') {   /* TPE: 흡수에 쓴 쪽은 금액을 깎고(지난 리그 해 TPE면 1차 하드캡), 안 쓴 쪽은 연봉을 덜 받았으면 새로 만든다 */
+    if (lg.tpeU != null) tpeUse(s, lg.tpeU, lg.inUm); else tpeMake(s, lg.gv, lg.inUm, pb0, lg.pu, lg.gv.some(p => p.snt && p.snt.y === G.year && p.snt.from === s));
+    if (lg.tpeA != null) tpeUse(b, lg.tpeA, lg.inAm); else tpeMake(b, lg.gt, lg.inAm, pb1, lg.pa, lg.gt.some(p => p.snt && p.snt.y === G.year && p.snt.from === b)); }
+}
 function execTradeAB(s, b, sendP, recvP, sendK, recvK, tag, cs) {
   const lg = tradeLegal(s, sendP, b, recvP, sendK, recvK, cs); if (!lg.ok) return lg;
-  hcAfterTrade(s, lg.inUm, lg.outU, lg.pu, lg.gv); hcAfterTrade(b, lg.inAm, lg.inU, lg.pa, lg.gt);   /* 최저 연봉 예외 영입분은 하드캡 발동 조건에서 뺀다(매칭 연봉 기준) */   /* 캡 위에서 더 받은 팀 → 1차, 연봉을 묶어 받은 팀 → 2차 에이프런 하드캡 */
+  tradeCapSettle(s, b, lg);
   for (const p of lg.gv) moveAsset(p, s, b);
   for (const p of lg.gt) moveAsset(p, b, s);
   for (const k of lg.kg) { k.own = b; k.note = (k.note ? k.note + ' · ' : '') + `${dateStr()} 트레이드로 ${ABBR[b]} 이동`; } for (const k of lg.kt) { k.own = s; k.note = (k.note ? k.note + ' · ' : '') + `${dateStr()} 트레이드로 ${ABBR[s]} 이동`; }
