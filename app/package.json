@@ -14,6 +14,7 @@
     "check:sources": "python3 scripts/audit_sources.py && python3 scripts/audit_assets.py && python3 scripts/assignment_sources.py",
     "build:games": "vite build --ssr scripts/check_games.ts --outDir dist-ssr/games",
     "build:series": "vite build --ssr scripts/check_series.ts --outDir dist-ssr/series",
+    "build:matchups": "vite build --ssr scripts/check_matchups.ts --outDir dist-ssr/matchups",
     "build:tactics": "vite build --ssr scripts/check_tactics.ts --outDir dist-ssr/tactics",
     "check:tactics": "node dist-ssr/tactics/check_tactics.js",
     "check:games": "node dist-ssr/games/check_games.js",
