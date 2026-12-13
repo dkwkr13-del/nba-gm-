@@ -2,14 +2,14 @@ import {fillTwoWay} from './twoWaySeason';
 import {earnedService,signedService} from './contractRecord';
 import {bidBudget,campReserve} from './aiFinance';
 import {retires,summerHealth,leavesMarket} from './wellness';
-import {yearsOfService,endYear,nextBook,projectedCba,salaryLines,salarySchedule} from './financeBook';
+import {apronPay,convertMle,yearsOfService,endYear,nextBook,projectedCba,salaryLines,salarySchedule} from './financeBook';
 import { profileOf } from './draftIntel';
 import { generateClass } from './draftClass';
 import { detailFor, preparePlayer, seasonGrowth } from './playerGrowth';
 import type { CBAConfig, DraftContractType, DraftProspect, FreeAgent, Player, Team, YouthProgress } from '../types/game';
 import { computeTeamOvr } from '../utils/format';
 import {
-  buildExpiringFreeAgentMeta,computeTeamCapSheet,
+  buildExpiringFreeAgentMeta,computeTeamCapSheet,outstandingQo,
   computeFaMarketSalary,
   buildFaPriorityProfile,
   createEmptyExceptionUsage,
@@ -355,6 +355,7 @@ export function fillUnderstaffedAiRosters(
       })
     );
     team.payroll+=salary;
+    convertMle(team, cba, apronPay(team) + outstandingQo(team, pool, fa.id));
     if(exceptionUsed==='cap_space'&&team.finance)team.finance.usage={...(team.finance.usage??createEmptyExceptionUsage()),usedCapSpace:true};
     pool.splice(pool.indexOf(fa), 1);
     return true;

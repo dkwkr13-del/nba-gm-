@@ -1,8 +1,8 @@
-import {bookRelease,salarySchedule} from './financeBook';
+import {apronPay,bookRelease,convertMle,salarySchedule} from './financeBook';
 import type { CBAConfig, DraftProspect, FreeAgent, Player, ScoutingState, Team } from '../types/game';
 import { assignPlayerToGLeague, recallPlayerFromGLeague } from './analyticsDevEngine';
 import { releasedPlayer } from './draftNight';
-import { createEmptyExceptionUsage, validateFaContractOffer } from './freeAgencyEngine';
+import { createEmptyExceptionUsage, outstandingQo, validateFaContractOffer } from './freeAgencyEngine';
 import { computeTeamOvr } from '../utils/format';
 import { contractNames, freeRookie, roleMinutes, summerStats, vacancies } from './summer';
 import type { SummerContract, SummerLeagueState, SummerMember } from './summer';
@@ -47,7 +47,7 @@ export function marketPlayer(
   };
 }
 
-export function dealBlock(s: SummerLeagueState, t: Team, p: Player, kind: SummerContract, cba: CBAConfig) {
+export function dealBlock(s: SummerLeagueState, t: Team, p: Player, kind: SummerContract, cba: CBAConfig, fa: FreeAgent[] = []) {
   const size = slots(t);
   const held = t.players.find((v) => v.id === p.id);
   const camp = s.camp[t.id]?.some((v) => v.id === p.id);
@@ -67,14 +67,14 @@ export function dealBlock(s: SummerLeagueState, t: Team, p: Player, kind: Summer
     option: 'none',
     hasNtc: false,
     exceptionUsed: kind === 'twoWay' ? 'two_way' : 'vet_min',
-    freeAgents: [],
+    freeAgents: fa,
     cba,
-    usage: createEmptyExceptionUsage(),
+    usage: t.finance?.usage ?? createEmptyExceptionUsage(),
   });
   return check.reasons[0];
 }
-function sign(s: SummerLeagueState, t: Team, p: Player, kind: SummerContract, cba: CBAConfig) {
-  const block = dealBlock(s, t, p, kind, cba);
+function sign(s: SummerLeagueState, t: Team, p: Player, kind: SummerContract, cba: CBAConfig, fa: FreeAgent[] = []) {
+  const block = dealBlock(s, t, p, kind, cba, fa);
   if (block) throw new Error(block);
   const tw = kind === 'twoWay',
     years = tw ? 2 : 1,
@@ -112,6 +112,7 @@ function sign(s: SummerLeagueState, t: Team, p: Player, kind: SummerContract, cb
   s.resolved[p.id] = kind;
   s.responses[p.id] = contractNames[kind] + ' 합의';
   refresh(t);
+  if (kind === 'standard') convertMle(t, cba, apronPay(t) + outstandingQo(t, fa));
 }
 
 function desire(s: SummerLeagueState, m: SummerMember) {
@@ -237,7 +238,7 @@ export function rosterDecision(
     return;
   }
   if (action === 'standard' || action === 'twoWay') {
-    sign(s, t, p, action, cba);
+    sign(s, t, p, action, cba, s.phase === 'complete' ? fa : []);
     return;
   }
   if (camp) {
@@ -274,9 +275,9 @@ export function closeCamp(
     for (const p of [...(s.camp[t.id] ?? [])]) {
       const score = summerStats(s, p.id).score;
       const action =
-        score > 15 && (p.ovr>=68||score>=19) && slots(t).standard<targetSize(t,cba,s.year) && !dealBlock(s, t, p, 'standard', cba)
+        score > 15 && (p.ovr>=68||score>=19) && slots(t).standard<targetSize(t,cba,s.year) && !dealBlock(s, t, p, 'standard', cba, fa)
           ? 'standard'
-          : score > 7 && !dealBlock(s, t, p, 'twoWay', cba)
+          : score > 7 && !dealBlock(s, t, p, 'twoWay', cba, fa)
             ? 'twoWay'
             : 'affiliate';
       rosterDecision(s, t, p.id, action, cba, fa);
@@ -286,8 +287,8 @@ export function closeCamp(
       const pl = t.players.find((v) => v.id === m.player.id);
       if (!pl || pl.injury) continue;
       const stats = summerStats(s, pl.id);
-      if (pl.isTwoWay && stats.gp >= 3 && stats.pts >= 25 && slots(t).standard<targetSize(t,cba,s.year) && !dealBlock(s, t, pl, 'standard', cba))
-        sign(s, t, pl, 'standard', cba);
+      if (pl.isTwoWay && stats.gp >= 3 && stats.pts >= 25 && slots(t).standard<targetSize(t,cba,s.year) && !dealBlock(s, t, pl, 'standard', cba, fa))
+        sign(s, t, pl, 'standard', cba, fa);
       else if (pl.isTwoWay && stats.score < 9 && slots(t).standard >= 10) {
         const a = assignPlayerToGLeague(t, pl.id);
         if (!a.error) Object.assign(t, a.team);

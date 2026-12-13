@@ -65,7 +65,7 @@ import {
 import {
   advanceFreeAgencyDay,
   applySignAndTrade,
-  computeContractTotalValue,computeTeamCapSheet,outstandingQo,
+  computeContractTotalValue,computeTeamCapSheet,outstandingQo,settleCampExceptions,
   createEmptyExceptionUsage,
   createInitialFreeAgencyState,
   evaluateFaOfferInterest,
@@ -3944,7 +3944,10 @@ export const useGameStore = create<GameStore>((commit, get) => {
         const message=s.phase==='games'?s.round+'차전까지 진행 · 다음 경기 준비':s.phase==='priority'?'우선 협상 '+(48-s.hours)+'시간 남음':s.phase==='complete'?'서머리그 결산 · 우선 협상 종료':s.phase==='invites'?'초청 마감까지 '+(24-s.market.hour)+'시간':'팀 옵션을 결정하세요.';
         const record=cmd.type==='roster'||s.phase!==off.summer?.phase||s.round!==off.summer?.round;
         const owned=changes.teams.find(t=>t.id===user)!;
-        set({...changes,liveMatch:null,
+        const market = state.freeAgency
+          ? settleCampExceptions([owned], changes.cba, changes.freeAgents, state.freeAgency)
+          : null;
+        set({...changes,liveMatch:null,freeAgency:market,
           currentDate:retired?s.year+'-06-30':state.currentDate,gamePhase:state.freeAgency?state.gamePhase:gamePhase,
           seasonHistory:retired?state.seasonHistory.map(v=>v.season===state.season?{...v,retirements:retired,growth}:v):state.seasonHistory,
           careerStats:hof?.careerStats??state.careerStats,hallOfFame:hof?[...hof.newInductees,...state.hallOfFame]:state.hallOfFame,
@@ -4697,6 +4700,9 @@ export const useGameStore = create<GameStore>((commit, get) => {
       const restoredCup =
         snap.state.nbaCup ?? reconstructNbaCupFromSchedule(snap.state.season, teams, restoredSchedule, yr);
       const staffTeams = teams.map((t) => ensureTeamLockerProfile(ensureTeamStaff(t)));
+      const restoredMarket = settleCampExceptions(
+        staffTeams, draft.cba, snap.state.freeAgents ?? [], snap.state.freeAgency ?? null
+      );
       const restoredUserTeam = staffTeams.find((t) => t.id === snap.state.userTeamId);
       const restoredFrontOffice =
         snap.state.frontOffice ??
@@ -4765,7 +4771,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
               draftTradesCount: snap.state.offseason.draftTradesCount ?? 0,
             }
           : null,
-        freeAgency: snap.state.freeAgency ?? null,
+        freeAgency: restoredMarket,
         activeEvent: null,
         inbox: idle?[]:restoredInbox,
         selectedMessageId: idle?null:restoredInbox[0]?.id ?? null,

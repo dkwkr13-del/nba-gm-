@@ -680,7 +680,7 @@ function Schedule({ s, t }: Props) {
 }
 
 function Decisions({ s, t, m }: { s: Summer; t: Team; m: SummerMember }) {
-  const { summerAction, cba } = useGameStore();
+  const { summerAction, cba, freeAgents } = useGameStore();
   const [confirm, ask] = useState(false);
   const id = m.player.id;
   const held = t.players.find((v) => v.id === id);
@@ -727,7 +727,7 @@ function Decisions({ s, t, m }: { s: Summer; t: Team; m: SummerMember }) {
         </small>
       )}
       {kinds.map((k) => {
-        const block = dealBlock(s, t, held ?? camp ?? m.player, k, cba);
+        const block = dealBlock(s, t, held ?? camp ?? m.player, k, cba, s.phase === 'complete' ? freeAgents : []);
         return (
           <button
             key={k}

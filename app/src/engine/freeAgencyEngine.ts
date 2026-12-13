@@ -207,6 +207,27 @@ export function outstandingQo(team: Team, freeAgents: FreeAgent[], except?: stri
   ), 0);
 }
 
+// 캠프 전환은 FA 계약 처리기를 거치지 않는다. 호출자가 복제한 팀의 장부와 FA 화면을 함께 맞춘다.
+// 1차선을 이미 넘은 과거 캠프 저장도 불러올 때 이 경로로 한 번 정리한다.
+export function settleCampExceptions(
+  teams: Team[],
+  cba: CBAConfig,
+  pool: FreeAgent[],
+  market: FreeAgencyState | null
+) {
+  let updated = market;
+  for (const t of teams) {
+    if (t.finance?.usage?.nonTaxMleUsed) {
+      convertMle(t, cba, apronPay(t) + (market ? outstandingQo(t, pool) : 0));
+    }
+    const usage = t.finance?.usage;
+    if (updated && usage?.taxMleUsed && updated.teamExceptions[t.id]?.nonTaxMleUsed) {
+      updated = { ...updated, teamExceptions: { ...updated.teamExceptions, [t.id]: { ...usage } } };
+    }
+  }
+  return updated;
+}
+
 export function computeTeamCapSheet(
   team: Team,
   freeAgents: FreeAgent[],
