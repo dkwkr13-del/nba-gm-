@@ -1,3 +1,4 @@
+import { MedicalWatch } from './MedicalWatch';
 import { PlayerDevelopment } from './PlayerDevelopment';
 import { profileFor } from '../engine/scoutingProfiles';
 import { useEffect } from 'react';
@@ -198,6 +199,7 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
     cba,
     teams,
     playerStats,
+    userTeamId,
     seasonHistory,
     careerStats,
     hallOfFame,
@@ -659,7 +661,7 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
                           : 'badge-green'
                     }`}
                   >
-                    위험 {medicalRisk.riskPct}% · {medicalRisk.tierLabel}
+                    {activePlayer.injury ? '재활 중' : `위험 지수 ${medicalRisk.riskPct}/100 · ${medicalRisk.tierLabel}`}
                   </span>
                 </div>
 
@@ -695,8 +697,9 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
                 </div>
 
                 <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                  💡 {medicalRisk.recommendation}
+                  {activePlayer.injury?.status ?? medicalRisk.recommendation}
                 </div>
+                {activeTeam?.id === userTeamId && <MedicalWatch player={activePlayer} />}
 
                 {activePlayer.injuryHistory && activePlayer.injuryHistory.length > 0 ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>

@@ -1,4 +1,4 @@
-/** 개막 재활 명단에서 직접 게임 달력을 진행한다. 동의와 상태는 편집하지 않는다. */
+/** 개막부터 구단의 정규시즌 경기일을 진행한다. 실제로 도착한 복귀전 제안에서만 멈춘다. */
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -17,31 +17,33 @@ const get = store.getState,
   roster = () => get().teams.find((t) => t.id === club).players;
 store.setState({ saveToSlot: async () => {} });
 await get().selectTeam(club, false);
-const candidate = roster().find(
-  (p) => p.injury?.gamesOut >= 10 && p.injury.severity !== 'season' && !p.isTwoWay
-);
-assert.ok(candidate, club + ' 개막 재활 선수 없음');
-const p = () => roster().find((pl) => pl.id === candidate.id);
-const start = candidate.injury.gamesOut;
-for (let i = 0; i < 10 && p()?.injury; i++) {
-  const schedule = get()
-    .schedule.filter(
-      (g) =>
-        !g.played &&
-        !g.isPreseason &&
-        g.countsForStandings !== false &&
-        (g.homeTeamId === club || g.awayTeamId === club)
-    )
-    .map((g) => g.date)
-    .sort();
-  const next = schedule[Math.min(p().injury.gamesOut, 15) - 1];
-  assert.ok(next);
-  await get().advanceDays((Date.parse(next) - Date.parse(get().currentDate)) / 86400000);
+const schedule = get()
+  .schedule.filter(
+    (g) =>
+      !g.played &&
+      !g.isPreseason &&
+      g.countsForStandings !== false &&
+      (g.homeTeamId === club || g.awayTeamId === club) &&
+      g.date <= '2027-03-20'
+  )
+  .map((g) => g.date)
+  .sort();
+let candidate;
+for (const day of schedule) {
+  const days = (Date.parse(day) - Date.parse(get().currentDate)) / 86400000;
+  if (days > 0) await get().advanceDays(days);
+  const s = get();
+  const note = s.inbox.find(
+    (m) => m.id.startsWith('msg-heal-') && m.quickLinkTab === 'dev' && m.date === s.currentDate
+  );
+  if (!note) continue;
+  candidate = roster().find((p) => p.id === note.targetPlayerId);
+  if (candidate) break;
 }
+assert.ok(candidate, club + ' 정규시즌에 선수와 선수협회의 동의가 함께 도착하지 않았습니다.');
+const p = () => roster().find((pl) => pl.id === candidate.id);
 const s = get();
-const note = s.inbox.find((m) => m.targetPlayerId === candidate.id && m.id.startsWith('msg-heal-'));
-console.log(s.currentDate, club, candidate.id, start, p()?.serviceRecord?.total, note?.quickLinkTab);
-assert.ok(note && note.quickLinkTab === 'dev' && note.date === s.currentDate, '선수 또는 선수협회 동의 없음');
+console.log(s.currentDate, club, candidate.id, candidate.injuryHistory[0], candidate.serviceRecord?.total);
 const snapshot = s.exportCurrentSave();
 await get().sendPlayerToGLeague(candidate.id);
 assert.equal(p().gLeagueAssigned, true);

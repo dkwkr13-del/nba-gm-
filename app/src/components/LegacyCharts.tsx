@@ -15,6 +15,7 @@ import type { DraftArchive, SeasonHistoryRecord } from '../types/game';
 import type { SeasonReport, OutcomeBand } from '../engine/seasonReport';
 import { useGameStore } from '../store/gameStore';
 import { formatMillionsShort } from '../utils/format';
+import { LeagueInjuries } from './MedicalWatch';
 import { TeamLogo } from './TeamLogo';
 import './legacyCharts.css';
 
@@ -432,6 +433,9 @@ export function SeasonCharts() {
           </div>
         ))}
       </div>
+      {metric.label === '부상' && (
+        <LeagueInjuries year={selected.seasonStartYear} sites={r.medical?.sites} />
+      )}
       <div className="lc-layout">
         <LeagueTeams s={selected} />
         <Retirements s={selected} />

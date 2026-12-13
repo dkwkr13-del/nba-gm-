@@ -68,14 +68,14 @@ export function getLoadManagementLabel(plan: LoadManagementPlan | undefined): st
     case 'rest_next':
       return '다음 1경기 휴식';
     default:
-      return '정상 출전';
+      return '기본 기용';
   }
 }
 
 export function getRehabProtocolLabel(protocol: InjuryRehabProtocol | undefined): string {
   switch (protocol) {
     case 'conservative':
-      return '신중 재활 (+2경기 · 재부상 방지)';
+      return '신중 재활 (+2경기 · 재부상 위험 완화)';
     case 'accelerated':
       return '조기 복귀 (-30% · 재부상 위험 ↑)';
     default:
@@ -141,6 +141,8 @@ export function computeInjuryRiskProfile(player: Player, nextGameIsB2B = false):
 
   if (player.injury?.reinjuryRiskBonus) {
     risk += player.injury.reinjuryRiskBonus;
+  } else if (player.recovery) {
+    risk *= 1 + player.recovery.risk / 100;
   }
 
   risk *= (1.2 - .4 * detailFor(player).hidden.durability) * siteExposure(siteHistory(player)) / 100;
@@ -153,7 +155,7 @@ export function computeInjuryRiskProfile(player: Player, nextGameIsB2B = false):
   if (riskPct >= 75) {
     riskTier = 'critical';
     tierLabel = '과부하 위험 (매우 높음)';
-    recommendation = '즉시 [다음 1경기 휴식] 또는 [B2B 자동 휴식 + 24분 제한] 조치가 시급합니다!';
+    recommendation = '다음 한 경기를 쉬거나 연전 때 자동으로 쉬게 하세요.';
   } else if (riskPct >= 55) {
     riskTier = 'high';
     tierLabel = '피로 누적 (주의)';
@@ -164,6 +166,12 @@ export function computeInjuryRiskProfile(player: Player, nextGameIsB2B = false):
     recommendation = '베테랑이거나 연전이 예정되어 있다면 B2B 자동 휴식을 고려해 보세요.';
   }
 
+  if (player.injury?.gamesOut) recommendation = player.injury.status;
+  else if (recoveryRest(player)) recommendation = '의료진이 연전 두 번째 경기의 휴식을 지정했습니다. 관리 기간이 끝나면 감독의 지시를 따릅니다.';
+  else if ((player.minuteCapGames ?? 0) > 0) recommendation = '의료진의 24분 제한을 우선 적용합니다. 추가 휴식은 감독이 지정할 수 있습니다.';
+  else if (player.loadManagement === 'minutes_cap') recommendation = '감독이 24분 제한을 적용 중입니다.';
+  else if (player.loadManagement === 'rest_next') recommendation = '감독이 다음 한 경기의 휴식을 지정했습니다.';
+  else if (player.loadManagement === 'rest_b2b') recommendation = '감독이 연전 두 번째 경기의 휴식을 지정했습니다.';
   return { fatigue, riskPct, riskTier, tierLabel, recommendation };
 }
 

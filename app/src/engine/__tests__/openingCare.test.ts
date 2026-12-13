@@ -4,6 +4,7 @@ import type { LeagueDataFile } from '../../types/game';
 import { cloneInitialTeams } from '../openingReview';
 import {
   applyRehabProtocolToPlayer,
+  computeInjuryRiskProfile,
   shouldRestPlayerForGame,
   hasMinuteRestriction,
   applyPostGameFatigueAndMedical,
@@ -29,6 +30,9 @@ describe('개막 재활 중인 선수의 출전 자격', () => {
         expect(shouldRestPlayerForGame(p, true, false).resting).toBe(name === 'Steven Adams');
         expect(hasMinuteRestriction(p)).toBe(name !== 'Steven Adams');
         expect(p.recovery?.remaining).toBe(20);
+        const advice = computeInjuryRiskProfile(p).recommendation;
+        expect(advice).not.toMatch(/정상 로테이션/);
+        expect(advice).toContain(name === 'Steven Adams' ? '연전' : '24분');
         expect(p.injuryHistory?.length ?? 0).toBe(0);
       }
     }

@@ -18,7 +18,7 @@ class TourCase(TestCase):
             photo.write_bytes(b"\x89PNG\r\n\x1a\nabc")
             for key in ("11-affiliate", "11-rehab"):
                 stop = next(v for v in CHECKPOINTS if v.key == key)
-                info = dict(userTeamId=stop.team, currentDate="2026-12-06")
+                info = dict(userTeamId=stop.team, currentDate=f"{stop.year}-01-11")
                 team = dict(id=stop.team, players=[])
                 data = dict(
                     meta=info,

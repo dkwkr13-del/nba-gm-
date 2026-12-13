@@ -1,3 +1,5 @@
+import { recoveryRest } from '../engine/injurySites';
+import { MedicalWatch } from './MedicalWatch';
 import { useMemo, useState } from 'react';
 import {
   Activity,
@@ -31,14 +33,14 @@ const RATING_LABELS: { key: keyof Player['ratings']; label: string; color: strin
 ];
 
 const LOAD_PLANS: { id: LoadManagementPlan; label: string; hint: string }[] = [
-  { id: 'normal', label: '정상 출전', hint: '제한 없음' },
-  { id: 'rest_b2b', label: 'B2B 자동 휴식', hint: '연전 2일차 결장' },
-  { id: 'minutes_cap', label: '24분 제한', hint: '피로·부상 40% ↓' },
-  { id: 'rest_next', label: '다음 1경기 휴식', hint: '피로도 -26% 회복' },
+  { id: 'normal', label: '기본 기용', hint: '감독 추가 지시 없음' },
+  { id: 'rest_b2b', label: '백투백 휴식', hint: '연전 2일차 결장' },
+  { id: 'minutes_cap', label: '24분 제한', hint: '경기당 최대 24분' },
+  { id: 'rest_next', label: '다음 1경기 휴식', hint: '한 경기 후 해제' },
 ];
 
 const REHAB_PROTOCOLS: { id: InjuryRehabProtocol; label: string; desc: string }[] = [
-  { id: 'conservative', label: '신중 재활', desc: '+2경기 · 재부상 방지' },
+  { id: 'conservative', label: '신중 재활', desc: '+2경기 · 위험 완화' },
   { id: 'standard', label: '표준 재활', desc: '기본 일정 (권장)' },
   { id: 'accelerated', label: '조기 복귀', desc: '-30% 단축 · 위험 ↑' },
 ];
@@ -254,6 +256,9 @@ export function RosterTab() {
                           {!p.injury && plan !== 'normal' && (
                             <span className="badge badge-sky">{getLoadManagementLabel(plan)}</span>
                           )}
+                          {!p.injury && recoveryRest(p)>0 && (
+                            <span className="badge badge-amber">의료진 연전 휴식</span>
+                          )}
                           {!p.injury && (p.minuteCapGames ?? 0) > 0 && (
                             <span className="badge badge-amber">복귀 24분 ({p.minuteCapGames}G)</span>
                           )}
@@ -271,7 +276,7 @@ export function RosterTab() {
                           )}
                           {!p.injury &&
                             plan === 'normal' &&
-                            !(p.minuteCapGames ?? 0) &&
+                            !recoveryRest(p) && !(p.minuteCapGames ?? 0) &&
                             !p.isExpiring &&
                             !userTradeBlockIds.includes(p.id) && (
                               <span className="badge badge-green">정상</span>
@@ -403,8 +408,7 @@ export function RosterTab() {
                 )}
               </div>
 
-              {/* Medical, Fatigue & Load Management Control Box */}
-              <div
+              <div id="roster-care"
                 style={{
                   background: 'var(--bg-elevated)',
                   border: `1px solid ${selectedPlayer.injury ? 'rgba(232, 23, 75, 0.42)' : 'rgba(56, 189, 248, 0.28)'}`,
@@ -415,10 +419,10 @@ export function RosterTab() {
                   gap: 9,
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div className="mw-head">
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700 }}>
                     <HeartPulse size={14} color={selectedPlayer.injury ? '#fb7185' : '#38bdf8'} />
-                    메디컬 · 피로도 &amp; 로드 매니지먼트
+                    메디컬 · {selectedPlayer.name}
                   </span>
                   <span
                     className={`badge ${
@@ -429,7 +433,7 @@ export function RosterTab() {
                           : 'badge-green'
                     }`}
                   >
-                    위험도 {selectedRisk.riskPct}% · {selectedRisk.tierLabel}
+                    {selectedPlayer.injury ? '재활 중' : (recoveryRest(selectedPlayer) || selectedPlayer.minuteCapGames) ? '복귀 관리 중' : selectedRisk.tierLabel}
                   </span>
                 </div>
 
@@ -453,9 +457,9 @@ export function RosterTab() {
                   </div>
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                      <span style={{ color: 'var(--text-muted)' }}>부상 리스크</span>
+                      <span style={{ color: 'var(--text-muted)' }}>부상 위험 지수</span>
                       <strong className="font-mono" style={{ color: getFatigueColor(selectedRisk.riskPct) }}>
-                        {selectedRisk.riskPct}%
+                        {selectedRisk.riskPct}/100
                       </strong>
                     </div>
                     <div className="rating-bar-bg" style={{ height: 6 }}>
@@ -470,6 +474,7 @@ export function RosterTab() {
                   </div>
                 </div>
 
+                <MedicalWatch player={selectedPlayer} />
                 {selectedPlayer.injury ? (
                   <div
                     style={{
@@ -484,7 +489,7 @@ export function RosterTab() {
                     }}
                   >
                     <div style={{ fontWeight: 700, color: '#fb7185' }}>
-                      부상 진단: {selectedPlayer.injury.injury}
+                      부상 진단 · {selectedPlayer.injury.injury}
                     </div>
                     <div style={{ color: 'var(--text-primary)', fontSize: 11.5 }}>
                       {selectedPlayer.injury.status}
@@ -492,7 +497,7 @@ export function RosterTab() {
                     {selectedPlayer.injury.severity !== 'season' && (
                       <div>
                         <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 5 }}>
-                          부상 복귀 재활 프로토콜 선택:
+                          재활 방침 선택
                         </div>
                         <div className="rehab-protocol-grid">
                           {REHAB_PROTOCOLS.map((rp) => {
@@ -518,11 +523,11 @@ export function RosterTab() {
                 ) : (
                   <>
                     <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                      💡 {selectedRisk.recommendation}
+                      {selectedRisk.recommendation}
                     </div>
                     {(selectedPlayer.minuteCapGames ?? 0) > 0 && (
                       <div style={{ fontSize: 11, color: '#fde68a' }}>
-                        ⏱️ 부상 복귀 점진 출전(24분 제한) 자동 적용 잔여: <strong>{selectedPlayer.minuteCapGames}경기</strong>
+                        복귀 후 24분 제한 · 남은 <strong>{selectedPlayer.minuteCapGames}경기</strong>
                       </div>
                     )}
                     <div className="load-plan-grid">
