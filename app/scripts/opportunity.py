@@ -16,6 +16,7 @@ def league_role(lines):
         raise ValueError("출전한 선수의 경기 수 또는 시간에 오류가 있습니다.")
     return dict(
         people=len(pairs),
+        totalGP=sum(g for g, m in pairs),
         short=sum(g <= 8 for g, m in pairs),
         bench=sum(g >= 30 and m < 15 for g, m in pairs),
         regular=sum(g >= 30 and m >= 15 for g, m in pairs),
@@ -31,7 +32,15 @@ def summarize_minutes(series):
     for year, v in history_input()["samples"].items():
         if v["rotation"]["people"] != v["people"]:
             raise ValueError("원문 출전자 수 불일치")
-        rows.append(dict(version="actual", year=int(year), careers=1, **v["rotation"]))
+        rows.append(
+            dict(
+                version="actual",
+                year=int(year),
+                careers=1,
+                court=v["rotation"]["totalGP"] / (2 * v["games"]),
+                **v["rotation"],
+            )
+        )
     for key, paths in series.items():
         for i, seasons in enumerate(zip(*(p["years"] for p in paths), strict=True), 1):
             counts = []
@@ -41,7 +50,15 @@ def summarize_minutes(series):
                     raise ValueError("게임 출전자 수 불일치")
                 counts.append(dist)
             means = {k: sum(v[k] for v in counts) / len(counts) for k in counts[0]}
-            rows.append(dict(version=key, year=i, careers=len(counts), **means))
+            rows.append(
+                dict(
+                    version=key,
+                    year=i,
+                    careers=len(counts),
+                    court=means["totalGP"] / 2460,
+                    **means,
+                )
+            )
     return rows
 
 
@@ -69,16 +86,29 @@ def summarize_later(traces, runs):
             raise ValueError("후속 드래프트 기수 누락")
         for cls in path["classes"]:
             groups = cls["series"]
+            ages = cls["ages"]
+            if (
+                len(ages) != 60
+                or ages.count(None) != int(2029 <= cls["year"] <= 2033)
+                or any(
+                    type(v) is not int or not 18 <= v <= 30
+                    for v in ages
+                    if v is not None
+                )
+            ):
+                raise ValueError("지명 당시 나이나 지명자 수 오류")
             if [(b["low"], b["high"]) for b in groups] != BANDS:
                 raise ValueError("순번대 누락")
             for b in groups:
                 if len(b["series"]) != 10:
                     raise ValueError("열 시즌 기록 누락")
                 for year, row in enumerate(b["series"], 1):
-                    n = b["high"] - b["low"] + 1
+                    selected = [
+                        v for v in ages[b["low"] - 1 : b["high"]] if v is not None
+                    ]
                     if (
                         not row
-                        or not n - 1 <= row["n"] <= n
+                        or row["n"] != len(selected)
                         or not 0 <= row["regular"] <= row["played"] <= row["n"]
                         or row["minutes10"] < 0
                     ):
@@ -97,6 +127,7 @@ def summarize_later(traces, runs):
                             mode=path["mode"],
                             club=path["club"],
                             draft=cls["year"],
+                            age_sum=sum(selected),
                             low=b["low"],
                             high=b["high"],
                             year=year,

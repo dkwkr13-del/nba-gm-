@@ -1,4 +1,4 @@
-"""보관한 시즌 기록에서 10개 기수의 공개 출전 수치와 원문 지문을 뽑는다."""
+"""보관한 시즌 기록에서 20개 기수의 나이와 10개 기수의 공개 출전 수치, 원문 지문을 뽑는다."""
 
 from argparse import ArgumentParser
 from hashlib import sha256
@@ -32,27 +32,37 @@ def extract(folder, checked):
 
     names = {}
     picks = {}
-    for year in range(2007, 2017):
+    ages = {}
+    seen = set()
+    for year in range(2007, 2027):
         doc = page(
             f"picks{year}",
             f"https://basketball.realgm.com/nba/draft/past-drafts/{year}",
         )
         assert text(doc.xpath("//h1")[0]) == f"{year} NBA Draft Recap"
         selected = []
+        ages[year] = []
         for t in doc.xpath("//table")[:2]:
             assert [text(h) for h in t.xpath(".//tr")[0].xpath("th|td")][:2] == [
                 "Pick",
                 "Player",
             ]
+            assert text(t.xpath(".//tr")[0].xpath("th|td")[7]) == "Age"
             for row in t.xpath(".//tr[td]"):
                 num, title = who(row)
-                assert num not in names and int(text(row.xpath("td[1]")[0])) == 1 + len(
+                assert num not in seen and int(text(row.xpath("td[1]")[0])) == 1 + len(
                     selected
                 )
-                names[num] = title
+                seen.add(num)
+                if year <= 2016:
+                    names[num] = title
+                age = int(text(row.xpath("td[8]")[0]))
+                assert 18 <= age <= 30
+                ages[year].append(age)
                 selected.append(num)
-        assert len(selected) == 60
-        picks[year] = selected
+        assert len(selected) == {2022: 58, 2023: 58, 2024: 58, 2025: 59}.get(year, 60)
+        if year <= 2016:
+            picks[year] = selected
 
     seasons = {}
     samples = {}
@@ -88,6 +98,7 @@ def extract(folder, checked):
         samples[year] = dict(
             people=len(rows),
             minutes10=total,
+            games=games,
             rotation=league_role((g, rounded(g, m)) for g, m in rows.values()),
         )
         seasons[year] = rows
@@ -110,7 +121,9 @@ def extract(folder, checked):
             selected.append(link.removeprefix("/players/"))
         assert len(selected) == (58 if year == 2022 else 60)
         slugs[year] = selected
-    return dict(sources=sources, samples=samples, cohorts=cohorts, classes=slugs)
+    return dict(
+        sources=sources, samples=samples, cohorts=cohorts, classes=slugs, entryAges=ages
+    )
 
 
 if __name__ == "__main__":
@@ -126,7 +139,9 @@ if __name__ == "__main__":
     if raw != DATA.read_text():
         raise SystemExit("미반영 변경")
     print(
-        "지명 기수",
+        "지명 시점 나이",
+        sum(map(len, d["entryAges"].values())),
+        "10시즌 추적 기수",
         len(d["cohorts"]),
         "시즌",
         len(d["samples"]),

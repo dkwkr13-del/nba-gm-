@@ -3,11 +3,12 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deepStrictEqual, equal, ok } from 'node:assert/strict';
 import { careerBenchmarks } from '../src/engine/draftHistory';
+import type { ProspectWorld } from '../src/engine/prospectWorld';
 import type { DraftArchive, PlayerCareerStats, SeasonHistoryRecord } from '../src/types/game';
 
 type Sample = { key: string; pick: number; history: { gp: number; min: number }[] };
 type Snapshot = {
-  scouting: { archive: DraftArchive[] };
+  scouting: { archive: DraftArchive[]; world: ProspectWorld };
   seasonHistory: SeasonHistoryRecord[];
   careerStats: Record<string, PlayerCareerStats>;
 };
@@ -30,7 +31,8 @@ function check(name: string) {
       .filter((c) => c.draftYear === 2027 && c.prospectId)
       .map((c) => [c.prospectId, c])
   );
-  const classes: { year: number; series: ReturnType<typeof careerBenchmarks> }[] = [];
+  const classes: { year: number; ages: (number | null)[]; series: ReturnType<typeof careerBenchmarks> }[] =
+    [];
   let complete = 0;
   let matched = 0;
   for (const year of Array.from({ length: 50 }, (_, i) => 2027 + i)) {
@@ -73,7 +75,18 @@ function check(name: string) {
         });
       }
     }
-    if (year > 2027 && year <= 2066) classes.push({ year, series: table });
+    if (year > 2027 && year <= 2066) {
+      const ages = Array<number | null>(60).fill(null);
+      for (const r of archive.rows) {
+        ok(Number.isInteger(r.pick) && r.pick >= 1 && r.pick <= 60);
+        equal(ages[r.pick - 1], null);
+        const record = state.scouting.world.history[r.prospectId].years.find((t) => t.year === year);
+        ok(record, year + '년 ' + r.pick + '순위 지명 당시 기록 누락');
+        ok(Number.isInteger(record.age) && record.age >= 18 && record.age <= 30);
+        ages[r.pick - 1] = record.age;
+      }
+      classes.push({ year, ages, series: table });
+    }
   }
   equal(classes.length, 39);
   equal(complete, 445);

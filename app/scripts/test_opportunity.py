@@ -20,7 +20,13 @@ def trace():
                 ],
             )
 
-        years.append(dict(year=yr, series=[band(a, b) for a, b in BANDS]))
+        years.append(
+            dict(
+                year=yr,
+                ages=[19] + [22] * 58 + [None if 2029 <= yr <= 2033 else 22],
+                series=[band(a, b) for a, b in BANDS],
+            )
+        )
     return dict(
         seed=55001, mode="default", club="BOS", matched=600, complete=445, classes=years
     )
@@ -36,7 +42,16 @@ class DepthTest(TestCase):
         )
         self.assertEqual(
             counts,
-            dict(people=7, short=1, bench=1, regular=4, core=2, heavy=2, extended=1),
+            dict(
+                people=7,
+                totalGP=259,
+                short=1,
+                bench=1,
+                regular=4,
+                core=2,
+                heavy=2,
+                extended=1,
+            ),
         )
         with self.assertRaises(ValueError):
             league_role([(24, 11), (0, 0)])
@@ -49,6 +64,8 @@ class DepthTest(TestCase):
         self.assertEqual(rows[-1]["bench"], 1)
         self.assertEqual(rows[0]["year"], 2008)
         self.assertEqual(rows[-2]["year"], 2026)
+        self.assertAlmostEqual(rows[-2]["court"], 26652 / 2460)
+        self.assertAlmostEqual(rows[-1]["court"], 59 / 2460)
         self.assertEqual(rows[-2]["version"], "actual")
         scenarios["after"][0]["years"][0]["gp"].append(42)
         with self.assertRaises(ValueError):
@@ -58,6 +75,31 @@ class DepthTest(TestCase):
         path = trace()
         rows = summarize_later([path], [path])
         self.assertEqual(len(rows), 39 * 6 * 10)
+        self.assertEqual(rows[0]["age_sum"], 60 * 22 - 3)
+        self.assertEqual(rows[10]["age_sum"], 5 * 22 - 3)
+        self.assertEqual(rows[60]["age_sum"], 59 * 22 - 3)
+        faulty = trace()
+        faulty["classes"][2]["ages"].append(21)
+        with self.assertRaises(ValueError):
+            summarize_later([faulty], [faulty])
+        without_third = trace()
+        entry = without_third["classes"][1]
+        entry["ages"][2], entry["ages"][-1] = None, 22
+        for group, change in ((entry["series"][1], -1), (entry["series"][-1], 1)):
+            for s in group["series"]:
+                s.update(
+                    n=s["n"] + change,
+                    played=s["played"] + change,
+                    regular=s["regular"] + change,
+                    minutes10=s["minutes10"] + change * 5000,
+                )
+        gaps = summarize_later([without_third], [without_third])
+        self.assertEqual(gaps[70]["age_sum"], 4 * 22 - 3)
+        self.assertEqual(gaps[110]["age_sum"], 15 * 22)
+        faulty = trace()
+        faulty["classes"][2]["ages"][2] = 16
+        with self.assertRaises(ValueError):
+            summarize_later([faulty], [faulty])
         self.assertEqual(
             sum(
                 r["n"]

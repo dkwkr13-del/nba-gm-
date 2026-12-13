@@ -32,6 +32,17 @@ def validate_paths(cohorts):
                     raise ValueError(f"{year} {key} 출전 기록 오류")
 
 
+def validate_ages(ages):
+    if set(ages) != {str(y) for y in range(2007, 2027)}:
+        raise ValueError("지명 당시 나이 누락")
+    for key, group in ages.items():
+        expected = {2022: 58, 2023: 58, 2024: 58, 2025: 59}.get(int(key), 60)
+        if len(group) != expected or any(
+            type(v) is not int or not 18 <= v <= 30 for v in group
+        ):
+            raise ValueError(f"{key}년 지명자 수 또는 나이 오류")
+
+
 def snapshot(raw):
     """2026년 한 시점의 계약. 지명자 전원과 지명 순번만 사용한다."""
     records = json.loads((APP / "audit/roster-check.json").read_text())
@@ -146,9 +157,17 @@ def game_paths(runs, mode):
 def history_input():
     raw = json.loads(DATA.read_bytes())
     validate_paths(raw["cohorts"])
+    validate_ages(raw["entryAges"])
+    expected = (
+        {f"picks{v}" for v in range(2007, 2027)}
+        | {f"real{v}" for v in range(2008, 2027)}
+        | {str(v) for v in range(2014, 2023)}
+    )
     if (
         set(raw["samples"]) != {str(y) for y in range(2008, 2027)}
-        or len(raw["sources"]) != 38
+        or set(raw["sources"]) != expected
+        or len({v["url"] for v in raw["sources"].values()}) != len(expected)
+        or any(len(v["sha256"]) != 64 for v in raw["sources"].values())
     ):
         raise ValueError("정규시즌 기록의 출처 누락")
     return raw
@@ -187,6 +206,7 @@ def compare_records(data):
     meta = dict(
         sources=src["sources"],
         years=src["samples"],
+        entryAges=src["entryAges"],
         contracts=snapshot(src),
         digest=sha256(DATA.read_bytes()).hexdigest(),
         classes={},
@@ -250,7 +270,13 @@ def paired_development(before, after, modes=("default", "generated")):
                     high=high,
                     **{
                         name: effect([row[name] for row in x], [row[name] for row in y])
-                        for name in ("played", "regular", "minutes", "ever_regular")
+                        for name in (
+                            "played",
+                            "regular",
+                            "minutes",
+                            "minutes_in_year",
+                            "ever_regular",
+                        )
                     },
                 )
             )

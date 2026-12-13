@@ -144,3 +144,24 @@ class HistoryTests(TestCase):
             paired_development(a, b, modes=("default",))
         with self.assertRaises(ValueError):
             paired_development(a, a[:-1], modes=("default",))
+
+    def test_age_at_selection_includes_the_recent_short_drafts(self):
+        from historical import compare_records, history_input, validate_ages
+
+        raw = history_input()
+        _, info = compare_records({})
+        self.assertEqual(len(info["sources"]), 48)
+        self.assertEqual(info["entryAges"], raw["entryAges"])
+        ages = raw["entryAges"]
+        self.assertEqual(sum(map(len, ages.values())), 1193)
+        recent = [a for key, group in ages.items() if int(key) >= 2017 for a in group]
+        self.assertEqual(len(recent), 593)
+        self.assertAlmostEqual(sum(recent) / len(recent), 20.38, places=2)
+        for edit in [
+            {"2024": ages["2025"]},
+            {"2021": [None] * 60},
+            {"2026": [16] * 60},
+            {"2027": [18] * 60},
+        ]:
+            with self.assertRaises(ValueError):
+                validate_ages({**ages, **edit})
