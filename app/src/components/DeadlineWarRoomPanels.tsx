@@ -1,3 +1,4 @@
+import { apronPay } from '../engine/financeBook';
 import { useMemo } from 'react';
 import {
   AlertTriangle,
@@ -119,8 +120,8 @@ export function WarRoomPanel({
       : computeWaiverPriorityOrder(teams);
   const userWaiverRank = getTeamWaiverPriorityRank(priorityOrder, userTeam.id);
 
-  const isOverFirstApron = userTeam.payroll >= cba.firstApron;
-  const isOverSecondApron = userTeam.payroll >= cba.secondApron;
+  const isOverFirstApron = apronPay(userTeam) >= cba.firstApron;
+  const isOverSecondApron = apronPay(userTeam) >= cba.secondApron;
 
   const buyersCount = teams.filter((t) => getTeamLiveStance(t, teams) === 'Buyer').length;
   const sellersCount = teams.filter((t) => getTeamLiveStance(t, teams) === 'Seller').length;
@@ -720,8 +721,8 @@ export function BuyoutMarketPanel() {
 
   if (!userTeam) return null;
 
-  const isOverFirstApron = userTeam.payroll >= cba.firstApron;
-  const isOverSecondApron = userTeam.payroll >= cba.secondApron;
+  const isOverFirstApron = apronPay(userTeam) >= cba.firstApron;
+  const isOverSecondApron = apronPay(userTeam) >= cba.secondApron;
   const deadlineDate = getTradeDeadlineDate(seasonStartYear);
 
   const availableBuyouts = market.buyoutMarket.filter((b) => b.status === 'available');

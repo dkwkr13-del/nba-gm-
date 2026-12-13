@@ -1,3 +1,5 @@
+import { apronPay } from '../engine/financeBook';
+import { outstandingQo } from '../engine/freeAgencyEngine';
 import { TeamLogo } from './TeamLogo';
 import { Calendar, FastForward, LogOut, Mail, Play, Save } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
@@ -17,6 +19,7 @@ export function TopBar({ onOpenSaveModal }: TopBarProps) {
     cba,
     userTeamId,
     teams,
+    freeAgents,
     inbox,
     simNextUserGame,
     advanceDays,
@@ -26,7 +29,7 @@ export function TopBar({ onOpenSaveModal }: TopBarProps) {
   const team = teams.find((t) => t.id === userTeamId);
   if (!team) return null;
 
-  const cap = getCapTier(team.payroll, cba);
+  const cap = getCapTier(team.payroll, cba, apronPay(team) + outstandingQo(team, freeAgents));
   const unreadCount = inbox.filter((m) => !m.read).length;
   const pendingCount = inbox.filter((m) => m.requiresAction).length;
   const startYear = Number(season.slice(0, 4)) || 2026;

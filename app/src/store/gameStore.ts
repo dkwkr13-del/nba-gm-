@@ -8,7 +8,7 @@ import {cloneInitialTeams} from '../engine/openingReview';
 import {signedService} from '../engine/contractRecord';
 import {seasonReport} from '../engine/seasonReport';
 import {clubAction,relationshipGame,applyOwnerFeedback,movedPlayer,recordBond,GM,playerKey,coachId,staffKey,ownerId,reconcilePacts,type ClubMove} from '../engine/clubRelations';
-import {book,bookRelease,payroll,type BudgetPlan} from '../engine/financeBook';
+import {apronPay,book,bookRelease,convertMle,payroll,type BudgetPlan} from '../engine/financeBook';
 import { pendingPros } from '../engine/prospectJourney';
 import {closeFinance,fiscalTrust,ownerLine} from '../engine/fiscal';
 import {negotiateExtension,type ExtensionOffer} from '../engine/extension';
@@ -65,7 +65,7 @@ import {
 import {
   advanceFreeAgencyDay,
   applySignAndTrade,
-  computeContractTotalValue,computeTeamCapSheet,
+  computeContractTotalValue,computeTeamCapSheet,outstandingQo,
   createEmptyExceptionUsage,
   createInitialFreeAgencyState,
   evaluateFaOfferInterest,
@@ -848,7 +848,7 @@ function* calendarSteps(
     nextPhase = '플레이오프';
     if (!nextPlayoffs) {
       nextPlayoffs = initializePlayoffs(nextTeams,targetDate,jobs?.seed);
-      nextPlayoffs.apronAtClose = nextTeams.filter(t => t.payroll > state.cba.secondApron).map(t => t.id);
+      nextPlayoffs.apronAtClose = nextTeams.filter(t => apronPay(t) > state.cba.secondApron).map(t => t.id);
       playoffsJustStarted = true;
       newLogs.unshift({
         id: `log-po-start-${Date.now()}`,
@@ -1682,11 +1682,12 @@ export const useGameStore = create<GameStore>((commit, get) => {
 
     const capHit = isTwoWay ? 0 : salary;
     const projectedPayroll = team.payroll + capHit;
-    if (team.hardCap === '1st' && projectedPayroll > state.cba.firstApron) {
+    const projectedApron = apronPay(team,projectedPayroll);
+    if (team.hardCap === '1st' && projectedApron > state.cba.firstApron) {
       set({ toast: { message: '1st Apron 하드캡 초과로 계약할 수 없습니다.', tone: 'error' } });
       return;
     }
-    if (team.hardCap === '2nd' && projectedPayroll > state.cba.secondApron) {
+    if (team.hardCap === '2nd' && projectedApron > state.cba.secondApron) {
       set({ toast: { message: '2nd Apron 하드캡 초과로 계약할 수 없습니다.', tone: 'error' } });
       return;
     }
@@ -1719,6 +1720,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
       teamOvr: computeTeamOvr(nextPlayers),
     };
 
+    convertMle(nextTeam,state.cba);
     const nextTeams = [...state.teams];
     nextTeams[teamIdx] = nextTeam;
 
@@ -4383,7 +4385,22 @@ export const useGameStore = create<GameStore>((commit, get) => {
     if (!target) return;
     const nextFAs = toggleRfaQualifyingOffer(state.freeAgents, state.userTeamId, faId);
     const updated = nextFAs.find((f) => f.id === faId);
+    const club = state.teams.find(t=>t.id===state.userTeamId);
+    if(!club || !updated) return;
+    const limit=club.hardCap==='1st'?state.cba.firstApron:club.hardCap==='2nd'?state.cba.secondApron:Infinity;
+    const amount=apronPay(club)+outstandingQo(club,nextFAs);
+    if(updated.qoExtended && amount>limit){
+      set({toast:{message:'퀄리파잉 오퍼를 더하면 에이프런 하드캡을 초과합니다.',tone:'error'}});
+      return;
+    }
+    const nextClub={...club};
+    convertMle(nextClub,state.cba,amount);
+    const converted=nextClub.finance!==club.finance;
     set({
+      ...(converted && state.freeAgency && nextClub.finance?.usage ? {
+        teams:state.teams.map(t=>t.id===club.id?nextClub:t),
+        freeAgency:{...state.freeAgency,teamExceptions:{...state.freeAgency.teamExceptions,[club.id]:nextClub.finance.usage}},
+      } : {}),
       freeAgents: nextFAs,
       toast: {
         message: updated?.qoExtended
@@ -4405,11 +4422,12 @@ export const useGameStore = create<GameStore>((commit, get) => {
     if (!fa || !userTeam || fa.prevTeamId !== userTeam.id) return;
 
     if (match) {
-      if (userTeam.hardCap === '1st' && userTeam.payroll + offer.firstYearSalary > state.cba.firstApron) {
+      const after=apronPay(userTeam)+outstandingQo(userTeam,state.freeAgents,fa.id)+offer.firstYearSalary;
+      if (userTeam.hardCap === '1st' && after > state.cba.firstApron) {
         set({ toast: { message: '1st Apron 하드캡 초과로 오퍼시트를 매칭할 수 없습니다.', tone: 'error' } });
         return;
       }
-      if (userTeam.hardCap === '2nd' && userTeam.payroll + offer.firstYearSalary > state.cba.secondApron) {
+      if (userTeam.hardCap === '2nd' && after > state.cba.secondApron) {
         set({ toast: { message: '2nd Apron 하드캡 초과로 오퍼시트를 매칭할 수 없습니다.', tone: 'error' } });
         return;
       }

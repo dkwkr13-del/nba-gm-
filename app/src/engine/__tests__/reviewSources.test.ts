@@ -7,9 +7,9 @@ describe('시작 계약과 공개 표를 같은 ID, 같은 연도로 비교한�
     const list = openingContracts.map(compareContract);
     expect(list).toHaveLength(526);
     expect(new Set(list.map((r) => r.key)).size).toBe(526);
-    expect(list.filter((r) => r.unresolved)).toHaveLength(21);
+    expect(list.filter((r) => r.unresolved)).toHaveLength(14);
     expect(list.filter((r) => r.unresolved && r.tw)).toHaveLength(0);
-    expect(list.filter((r) => r.action === 'correction')).toHaveLength(38);
+    expect(list.filter((r) => r.action === 'correction')).toHaveLength(48);
     expect(list.find((r) => r.key === 'min-lamelo-ball')).toMatchObject({
       before: 41240000,
       start: 40770520,
@@ -35,11 +35,12 @@ describe('시작 계약과 공개 표를 같은 ID, 같은 연도로 비교한�
     const get = (key: string) => list.find((r) => r.key === key)!;
     const d = get('phx-dillon-brooks');
     expect(d.rows[0]).toMatchObject({
-      amount: 19992727,
+      amount: 20992727,
       base: 19992727,
       incentive: 1000000,
       cap: 20992727,
-      delta: 1000000,
+      delta: 0,
+      apron: 20992727,
     });
     expect(d.note).toContain('인센티브');
     const k = get('bkn-keon-ellis');

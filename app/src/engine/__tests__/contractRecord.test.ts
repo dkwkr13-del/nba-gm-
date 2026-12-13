@@ -66,7 +66,7 @@ describe('원자료 연봉표와 계약 경력', () => {
       current = players.map(openingPlayer);
     expect(current.map((p) => p.id)).toEqual(players.map((p) => p.id));
     const adjusted = current.filter((p, i) => p.salary !== players[i].salary);
-    expect(adjusted).toHaveLength(78);
+    expect(adjusted).toHaveLength(87);
     expect(
       adjusted
         .filter((p) => !contractEvidence(p.id)?.precision?.some((v) => v.year === 2026))
@@ -76,14 +76,23 @@ describe('원자료 연봉표와 계약 경력', () => {
       ['nyk-landry-shamet', 5490967],
       ['nyk-jose-alvarado', 4439656],
       ['nyk-mohamed-diawara', 2622139],
+      ['phi-jaylen-brown', 57736350],
       ['tor-jaden-bradley', 1357763],
+      ['chi-nic-claxton', 23320738],
+      ['mil-kyle-kuzma', 20490152],
+      ['atl-luguentz-dort', 17722222],
+      ['atl-dorian-finney-smith', 14196974],
+      ['atl-aaron-wiggins', 9028038],
       ['mia-bam-adebayo', 49488300],
       ['mia-tim-hardaway-jr', 6065000],
       ['orl-paolo-banchero', 41240250],
       ['orl-jonathan-isaac', 2449421],
+      ['den-aaron-gordon', 31978037],
       ['min-lamelo-ball', 40770520],
       ['lal-luka-doncic', 49488300],
       ['lal-walker-kessler', 30108821],
+      ['phx-dillon-brooks', 20992727],
+      ['nop-saddiq-bey', 6557080],
     ]);
     const known = current.filter((p) => p.salarySchedule);
     expect(known).toHaveLength(433);

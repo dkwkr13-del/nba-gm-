@@ -23,6 +23,7 @@ import {
   computeContractTotalValue,
   computeFaMarketSalary,
   computeTeamCapSheet,
+  nonTaxApron,
   createEmptyExceptionUsage,
   evaluateSignAndTradeAI,
   getExceptionCeilingForFa,
@@ -481,6 +482,13 @@ export function FreeAgentsTab() {
             </span>
           </div>
 
+          {(capSheet.apronPayroll !== capSheet.committedPayroll) && (
+            <div style={{fontSize:12,color:'#b9c9df',marginTop:8}}>
+              에이프런 산입액 <b>{formatMoney(capSheet.apronPayroll)}</b>
+              {' · '}별도 성과 보너스 {formatMoney(capSheet.apronPayroll-capSheet.committedPayroll-capSheet.qualifyingTotal)}
+              {' · '}미체결 QO {formatMoney(capSheet.qualifyingTotal)}
+            </div>
+          )}
           <div className="cba-gauge-track">
             <div className={`cba-gauge-committed ${committedToneClass}`} style={{ width: `${committedPct}%` }} />
             {holdsPct > 0 && <div className="cba-gauge-holds" style={{ width: `${holdsPct}%` }} />}
@@ -859,19 +867,21 @@ export function FreeAgentsTab() {
                             return null;
                           }
                           const ceil = getExceptionCeilingForFa(exc, selectedFa, signingSheet!, cba);
-                          const isHc = ceil.hardCapTrigger !== null;
+                          const limit = exc==='non_tax_mle'
+                            ? nonTaxApron(userUsage.nonTaxMleUsed,offerSalary,offerYears,cba)
+                            : ceil.hardCapTrigger;
                           return (
                             <button
                               key={exc}
                               type="button"
                               disabled={!ceil.allowed}
-                              className={`exception-chip ${selectedException === exc ? 'active' : ''} ${isHc ? 'hardcap-warn' : ''}`}
+                              className={`exception-chip ${selectedException === exc ? 'active' : ''} ${limit ? 'hardcap-warn' : ''}`}
                               onClick={() => handleSelectException(exc)}
                               title={ceil.reason ?? getExceptionLabel(exc)}
                             >
                               {getExceptionLabel(exc)}
                               {ceil.allowed && exc !== 'two_way' && ` (최대 ${formatMillions(ceil.maxSalary)})`}
-                              {isHc && ` · ${ceil.hardCapTrigger} HC`}
+                              {limit && ` · ${limit} HC`}
                             </button>
                           );
                         })}

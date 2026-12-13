@@ -11,6 +11,7 @@ import contract_snapshot as snapshots
 import opening_review as review
 import roster_crosscheck as cross
 import review_terms as deals
+import review_incentives as incentives
 
 APP = Path(__file__).resolve().parents[1]
 FACTS = APP / "audit" / "observations.json"
@@ -294,6 +295,7 @@ def generate(write=False):
             if ref:
                 cross.align(extra, observed, p, row, ref, prior)
                 deals.align(contracts, observed, p, row, ref, prior)
+                incentives.adjust(contracts, observed, p, row, ref, prior)
             if prior.get("rows"):
                 for n, (salary, guaranteed, opt, _) in enumerate(prior["rows"]):
                     assert 0 <= guaranteed <= salary and opt in (
@@ -324,6 +326,7 @@ def generate(write=False):
     assert len(rosters) == 4 and len(links) == len(used) + 1
     assert sum(v.get("subsequentDecline", False) for v in links.values()) == 7
     deals.validate(contracts, links)
+    incentives.validate(contracts, observed, links, terms)
     payload = dict(
         additionalSources=extra["sources"],
         unmatchedEspn=list(rosters.values()),

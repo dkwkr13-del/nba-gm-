@@ -7,6 +7,7 @@ import league from '../data/leagueData.json';
 import { contractLabels, openingContracts, openingPicks, sourceBook } from '../engine/sourceAudit';
 import { priorCharges } from '../engine/openingReview';
 import { openingPlayer } from '../engine/contractRecord';
+import { maximumPreview } from '../engine/capPreview';
 import { capYear, salaryLines } from '../engine/financeBook';
 import { compareContract, comparePick, unresolved } from '../engine/referenceDesk';
 import { useGameStore } from '../store/gameStore';
@@ -55,6 +56,13 @@ const names: Record<string, string> = {
   hrMin: '경력별 최저 연봉',
   hrDraft: '2라운드 계약 추적',
   hrProj: '맥스 연봉 전망',
+  hrPrevExt: '2025–26 연장 계약 집계',
+  hrPrev24: '2024–25 연장 계약 집계',
+  hrBooker: '부커 연장 세부 조건',
+  hrGordon: '고든 연장 세부 조건',
+  hrWashington: '워싱턴 연장 보도',
+  hrBrooks: '브룩스 연장 보도',
+  hrShai: '길저스알렉산더 슈퍼 맥스',
   hrExtensions: '계약 연장 추적',
   realgm: 'RealGM 구단별 상세표',
   nbaCap: 'NBA 샐러리캡 발표',
@@ -144,9 +152,81 @@ const dealNames = {
   salary: '계약 조건',
   projection: '맥스 연봉 전망',
 };
+function MaxProjection({ audit }: { audit: ReturnType<typeof compareContract> }) {
+  const [growth, change] = useState(7);
+  const result = maximumPreview(audit, growth);
+  const d = audit.deal;
+  if (!result || !d) return null;
+  return (
+    <section id="au-projection">
+      <div className="fn-line">
+        <h4>
+          미래 캡에 따른 연장 연봉　<small>가정 계산</small>
+        </h4>
+        <button onClick={() => change(7)} disabled={growth === 7}>
+          7%로 복원
+        </button>
+      </div>
+      <label htmlFor="au-slider">
+        연간 샐러리캡 상승률 <b>{growth}%</b>
+      </label>
+      <input
+        type="range"
+        id="au-slider"
+        min="0"
+        max="10"
+        step="1"
+        value={growth}
+        onChange={(e) => change(Number(e.target.value))}
+      />
+      <div className="au-marks">
+        <span>동결</span>
+        <span>5%</span>
+        <span>10%</span>
+      </div>
+      <div className="au-max-lines" aria-live="polite">
+        <div>
+          <span>{season(d.start)} 캡</span>
+          <b>{usd(result.cap)}</b>
+        </div>
+        <div className={result.basis === 'cap' ? 'applied' : ''}>
+          <span>캡의 {d.rate}%</span>
+          <b>{usd(result.byCap)}</b>
+        </div>
+        <div className={result.basis === 'prior' ? 'applied' : ''}>
+          <span>전년 연봉의 105%</span>
+          <b>{usd(result.byPrior)}</b>
+        </div>
+      </div>
+      <div className="au-max-schedule">
+        {result.terms.map((amount, i) => (
+          <div key={i}>
+            <small>
+              {season(d.start + i)}
+              {d.option === 'PO' && i === d.years - 1 ? ' · PO' : ''}
+            </small>
+            <b>{usd(amount)}</b>
+            <div>
+              <i style={{ width: (amount / result.terms.at(-1)!) * 100 + '%' }} />
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="fn-line">
+        <span>연장 {d.years}년 합계</span>
+        <strong id="au-projected-total">{usd(result.total)}</strong>
+      </div>
+      <small>
+        두 기준 중 더 큰 금액으로 시작해 매년 첫해 급여의 8%씩 인상합니다. 저장된 계약과 리그의 7% 성장 가정은
+        바뀌지 않습니다.
+      </small>
+    </section>
+  );
+}
 function DealFacts({ audit }: { audit: ReturnType<typeof compareContract> }) {
   const d = audit.deal;
-  if (!d && !audit.rows.some((r) => r.unlikely)) return null;
+  const fees = audit.rows.some((r) => r.unlikely || r.kickerPaid || r.incentive);
+  if (!d && !fees) return null;
   const details: [string, string][] = [];
   const band = d?.kind === 'minimum';
   if (d) {
@@ -163,7 +243,10 @@ function DealFacts({ audit }: { audit: ReturnType<typeof compareContract> }) {
     if (d.signed) details.push(['서명일', d.signed]);
   }
   for (const r of audit.rows) {
-    if (r.unlikely) details.push([season(r.year) + ' 별도 보너스', usd(r.unlikely)]);
+    if (r.kickerPaid) details.push([season(r.year) + ' 이적 보너스 기록', usd(r.kickerPaid)]);
+    if (r.incentive) details.push([season(r.year) + ' 캡 포함 성과', usd(r.incentive)]);
+    if (r.unlikely) details.push([season(r.year) + ' 별도 성과', usd(r.unlikely)]);
+    if (r.unlikely && r.apron) details.push([season(r.year) + ' 에이프런', usd(r.apron)]);
     if (
       d &&
       r.year >= d.start &&
@@ -184,6 +267,12 @@ function DealFacts({ audit }: { audit: ReturnType<typeof compareContract> }) {
         )}
       </h4>
       <Facts rows={details} />
+      {fees && (
+        <small>
+          일반 캡에 포함된 성과 보너스와 이적 보너스를 중복 계산하지 않습니다. 별도 성과 보너스는 에이프런에만
+          더합니다.
+        </small>
+      )}
       {d?.kicker && <small>트레이드 보너스는 참고 조건이며 거래 시 자동 가산하지 않습니다.</small>}
       {d?.signed && d.signed > '2026-10-01' && (
         <small>12월 5일 명단에 포함된 연장 계약입니다. 게임 시작일보다 늦게 서명했습니다.</small>
@@ -299,6 +388,7 @@ function ContractView({ v }: { v: Contract }) {
         </small>
       )}
       <DealFacts audit={audit} />
+      {audit.deal?.kind === 'projection' && <MaxProjection key={audit.key} audit={audit} />}
       <Facts
         rows={[
           ['저장소 원본', ref.status === 'added' ? '명단 외' : usd(p.salary)],
@@ -350,11 +440,13 @@ function ContractView({ v }: { v: Contract }) {
                   : '선수 옵션'
               : b?.extension
                 ? '연장 시작'
-                : a && a.guaranteed < a.salary
-                  ? a.guaranteed
-                    ? '일부 보장'
-                    : '비보장'
-                  : '—';
+                : a?.likely && a.guaranteed + a.likely === a.salary
+                  ? '성과 포함'
+                  : a && a.guaranteed < a.salary
+                    ? a.guaranteed
+                      ? '일부 보장'
+                      : '비보장'
+                    : '—';
           return (
             <div className={'au-grid' + (now === y ? ' au-now' : '')} key={y}>
               <strong>{season(y)}</strong>
@@ -737,6 +829,7 @@ const filters = {
     ['minimum', '최저 연봉 보전'],
     ['second', '2라운드 계약'],
     ['projection', '맥스 전망'],
+    ['bonus', '별도 성과 보너스'],
     ['linked', '추가한 연봉표'],
     ['option', '보완한 옵션'],
     ['moved', '소속 변경'],
@@ -787,6 +880,7 @@ export function SourceDesk({ team, start = 'contracts' }: { team: string; start?
               v.ref.status === filter ||
               v.ref.action === filter ||
               (filter === 'deal' && v.ref.deal) ||
+              (filter === 'bonus' && v.ref.unlikely?.some(Boolean)) ||
               (filter === 'mutual' && v.ref.deal?.option === 'MO') ||
               (filter && filter === v.ref.deal?.kind) ||
               (filter === 'precision' && v.ref.precision?.length) ||

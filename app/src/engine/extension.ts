@@ -1,6 +1,6 @@
 import { agencyOf, agentKey, GM, playerKey, recordBond, relationDiscount } from './clubRelations';
 import type { CBAConfig, ContractOptionType, Player, SeasonHistoryRecord, Team } from '../types/game';
-import { yearsOfService,book, endYear, projectedCba, salaryLines, salarySchedule, upcomingOption } from './financeBook';
+import { yearsOfService,book, endYear, projectedCba, salaryLines, salarySchedule, upcomingOption, protectedSalary } from './financeBook';
 import { computeFaMarketSalary } from './freeAgencyEngine';
 import type { OptionVotes } from './rookieOptions';
 
@@ -301,7 +301,7 @@ export function resolveOptions(
         ? {
             ...r,
             // PO의 부분 보장 조건은 행사 뒤에도 그대로 남는다.
-            guaranteed: !keep ? 0 : r.option === 'PO' ? r.guaranteed : r.salary,
+            guaranteed: !keep ? 0 : r.option === 'PO' ? r.guaranteed : protectedSalary(r),
             decided: keep ? 'exercise' : 'decline',
           }
         : r

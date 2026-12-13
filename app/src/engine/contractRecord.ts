@@ -11,6 +11,7 @@ interface Term {
   signed?: number;
   acquired?: number;
   verifiedContract?: string;
+  incentives?: Record<number, Pick<SalaryRow, 'likely' | 'unlikely' | 'kickerPaid'>>;
   rows?: [number, number, SalaryRow['option'], string | null][];
 }
 const terms = opening as unknown as Record<string, Term>;
@@ -43,6 +44,7 @@ export function openingPlayer(original: Player): Player {
     guaranteed,
     option,
     source: 'snapshot',
+    ...t.incentives?.[2026 + i],
     vest: vest ?? undefined,
   }));
   const scale = /\bRS\b|2R-Exc/.test(p.contract);

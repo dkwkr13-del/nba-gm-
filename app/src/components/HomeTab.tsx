@@ -1,3 +1,5 @@
+import { apronPay } from '../engine/financeBook';
+import { outstandingQo } from '../engine/freeAgencyEngine';
 import {NewsTicker} from './NewsTicker';
 import {
   AlertTriangle,
@@ -28,6 +30,7 @@ export function HomeTab() {
     gamePhase,
     cba,
     teams,
+    freeAgents,
     userTeamId,
     schedule,
     recentResults,
@@ -104,7 +107,7 @@ export function HomeTab() {
       id: 'cba-check',
       label: '2026-27 CBA 캡·하드캡 확인',
       detail: `${formatMillions(team.payroll)} / ${team.hardCap ? `${team.hardCap} AP 하드캡` : '유연'}`,
-      done: prepReviewed || team.payroll < cba.secondApron,
+      done: prepReviewed || apronPay(team) + outstandingQo(team,freeAgents) < cba.secondApron,
       tab: 'finance',
     },
     {
@@ -148,7 +151,7 @@ export function HomeTab() {
   const defLeader = [...stdPlayers].sort((a, b) => b.ratings.def - a.ratings.def)[0];
   const plyLeader = [...stdPlayers].sort((a, b) => b.ratings.ply - a.ratings.ply)[0];
 
-  const cap = getCapTier(team.payroll, cba);
+  const cap = getCapTier(team.payroll, cba, apronPay(team) + outstandingQo(team, freeAgents));
   const capGaugePct = Math.min(100, (team.payroll / 250_000_000) * 100);
   const capColor =
     cap.tone === 'red'

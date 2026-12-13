@@ -17,8 +17,8 @@ export function FinanceTab() {
 
   if (!team || !capSheet) return null;
 
-  const cap = getCapTier(team.payroll, cba);
-  const maxScale = Math.max(cba.secondApron*1.1,team.payroll*1.02);
+  const cap = getCapTier(team.payroll, cba, capSheet.apronPayroll);
+  const maxScale = Math.max(cba.secondApron*1.1,capSheet.apronPayroll*1.02);
   const pct = (val: number) => `${Math.min(100, (val / maxScale) * 100)}%`;
 
   const gaugeColor =
@@ -32,7 +32,7 @@ export function FinanceTab() {
             ? '#38bdf8'
             : '#22c55e';
 
-  const overSecondApron = team.payroll >= cba.secondApron;
+  const overSecondApron = capSheet.apronPayroll > cba.secondApron;
 
   const capMarkers: {
     key: string;
@@ -59,7 +59,7 @@ export function FinanceTab() {
       note:
         team.hardCap === '1st'
           ? '1차 에이프런 하드캡 한도 내 잔여분 사용 가능'
-          : '누적 사용액이 납세 MLE 한도를 넘으면 1차 하드캡 발동',
+          : '3년 이상 또는 납세 MLE 한도 초과 시 1차 하드캡. 단기는 1차선 초과 시 납세 MLE 전환',
     },
     {
       name: 'Taxpayer MLE (TLE)',
@@ -98,6 +98,7 @@ export function FinanceTab() {
           <div className="kpi-label">총 페이롤 (데드캡 포함)</div>
           <div className="kpi-value font-mono">{formatMillions(team.payroll)}</div>
           <div className="kpi-sub">{cap.detail}</div>
+          <div className="kpi-sub">에이프런 산입액 {formatMoney(capSheet.apronPayroll)}</div>
         </div>
         <div className="kpi-card">
           <div className="kpi-label">CBA 상태</div>
@@ -128,7 +129,7 @@ export function FinanceTab() {
         <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
           <h2 className="panel-title">
             <DollarSign size={17} color="#fdb927" />
-            2026-27 CBA 샐러리캡 임계점 시각화
+            CBA 급여 한도와 구단 지출
           </h2>
           <span className="font-mono" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
             Cap {formatMillions(cba.salaryCap)} · Tax {formatMillions(cba.luxuryTax)} · 1st {formatMillions(cba.firstApron)} · 2nd {formatMillions(cba.secondApron)}

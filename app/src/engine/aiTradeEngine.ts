@@ -1,3 +1,4 @@
+import { apronPay } from './financeBook';
 import type {
   ActivityLog,
   CBAConfig,
@@ -577,7 +578,7 @@ export function generateIncomingOffersForUser(params: {
       }
 
       // 3) 2-for-1 salary aggregation package (only if AI team is below 2nd Apron and target salary >= $15M)
-      if (aiTeam.payroll < cba.secondApron && target.salary >= 15_000_000) {
+      if (apronPay(aiTeam) < cba.secondApron && target.salary >= 15_000_000) {
         const midContracts = aiPool
           .filter((p) => p.salary >= target.salary * 0.22 && p.salary <= target.salary * 0.72)
           .slice(0, 5);

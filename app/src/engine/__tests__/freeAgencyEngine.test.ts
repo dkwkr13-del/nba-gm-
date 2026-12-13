@@ -115,11 +115,13 @@ describe('Phase 6A: July Free Agency, Cap Holds, RFA 48h Matching, CBA Exception
     expect(badMle.valid).toBe(false);
 
     // 2. Team just below 1st Apron using NTMLE triggers 1st Apron Hard Cap & blocks exceeding 1st Apron
+    // 1차선까지 500만 달러가 정확히 남도록 QO도 함께 계산한다.
+    const charges = computeTeamCapSheet(rolled.teams[1],rolled.freeAgents,cba).qualifyingTotal + rolled.teams[1].deadCap;
     const nearFirstTeam: Team = {
       ...rolled.teams[1],
       players: rolled.teams[1].players.filter((p) => !p.isTwoWay).slice(0, 12).map((p) => ({
         ...p,
-        salary: Math.round((cba.firstApron - 5_000_000) / 12),
+        salary: Math.round((cba.firstApron - 5_000_000 - charges) / 12),
       })),
       payroll: cba.firstApron - 5_000_000,
       hardCap: null,
@@ -142,7 +144,7 @@ describe('Phase 6A: July Free Agency, Cap Holds, RFA 48h Matching, CBA Exception
     const legalSmallMle = validateFaContractOffer({
       team: nearFirstTeam,
       fa: ufa,
-      years: 3,
+      years: 2,
       firstYearSalary: 4_000_000,
       option: 'PO',
       hasNtc: false,
@@ -151,9 +153,16 @@ describe('Phase 6A: July Free Agency, Cap Holds, RFA 48h Matching, CBA Exception
       cba,
       usage: createEmptyExceptionUsage(),
     });
-    expect(legalSmallMle.valid).toBe(true);
-    // §4 · NT-MLE 누적 사용액이 납세 MLE 한도 이하인 동안은 1차 하드캡을 발동하지 않는다.
-    expect(legalSmallMle.triggersHardCap).toBeNull();
+    expect(legalSmallMle.reasons).toEqual([]);
+    // 제7조 §6(f)(5). 2년 이하 계약만 납세 MLE로 전환할 수 있다.
+    expect(legalSmallMle.triggersHardCap).toBe('2nd');
+    const long = validateFaContractOffer({
+      team: nearFirstTeam, fa:ufa, years:3, firstYearSalary:4_000_000,
+      option:'PO', hasNtc:false, exceptionUsed:'non_tax_mle',
+      freeAgents:rolled.freeAgents, cba, usage:createEmptyExceptionUsage(),
+    });
+    expect(long.triggersHardCap).toBe('1st');
+    expect(long.reasons.join()).toContain('14명');
 
     // 3. Opposing team RFA Offer Sheet must be >= 2 years
     const rivalTeam = rolled.teams.find((t) => t.id !== rfa.prevTeamId)!;

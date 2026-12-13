@@ -4,6 +4,10 @@ import { optionsFor } from './rookieOptions';
 export type SalaryRow = {
   source?:'snapshot'|'estimated';
   vest?:string;
+  // salary는 일반 캡 산입액이다. 달성 유력 인센티브와 배분된 이적 보너스를 다시 더하지 않는다.
+  likely?: number;
+  unlikely?: number;
+  kickerPaid?: number;
   year: number;
   salary: number;
   guaranteed: number;
@@ -42,6 +46,7 @@ export type BudgetPlan = {
   focus: 'balanced' | 'academy' | 'health' | 'economy';
 };
 export type FinanceBook = {
+  year?: number;
   priorTax?: { year: number; tax: number }[];
   tpe?: import('./exchange').Tpe[];
   charges: ReleaseCharge[];
@@ -117,12 +122,13 @@ export function salaryLines(p: Player, now: number, date?: string): SalaryRow[] 
     return p.salarySchedule
       .filter((r) => r.year >= start && r.year < end && r.decided !== 'decline')
       .map((r) => {
-        if (!date || r.guaranteed === r.salary || p.isTwoWay) return r;
+        const protection = protectedSalary(r);
+        if (!date || r.guaranteed >= protection || p.isTwoWay) return r;
         // 표준계약 제16조(a)(iii)(B). 개별 조기 전환일이 없어도 1월 10일 이후
         // 일반 방출 시 당해 시즌 급여가 보호된다. 다음 시즌의 보장액은 변하지 않는다.
         const vested = r.vest && r.vest !== 'undisclosed' && date >= r.vest;
         const protectedNow = date >= r.year + 1 + '-01-10' && date < r.year + 1 + '-07-01';
-        return vested || protectedNow ? { ...r, guaranteed: r.salary, vest: undefined } : r;
+        return vested || protectedNow ? { ...r, guaranteed: protection, vest: undefined } : r;
       });
   const rookie = optionsFor(p, now + 1);
   const opt: ContractOptionType = /\bPO\b/.test(p.contract)
@@ -190,6 +196,26 @@ export function bookRelease(t: Team, p: Player, now: number, reason: string, str
 export function payroll(t: Team) {
   return t.players.reduce((n, p) => n + (p.isTwoWay ? 0 : p.salary), t.deadCap);
 }
+export function protectedSalary(r: SalaryRow) {
+  return Math.max(0, r.salary - (r.likely ?? 0));
+}
+
+// CBA 제7조 §2(e)(1)(i), §3(d). 조건부 보너스는 구단에 고정하지 않고 계약과 함께 이동한다.
+export function apronExtras(players: readonly Player[], year: number) {
+  let total = 0;
+  for (const p of players) {
+    if (p.isTwoWay || !p.salarySchedule || (p.contractEndYear && p.contractEndYear <= year)) continue;
+    for (const r of p.salarySchedule) {
+      if (r.year !== year) continue;
+      if (r.decided !== 'decline') total += r.unlikely ?? 0;
+      break;
+    }
+  }
+  return total;
+}
+export function apronPay(t: Team, base = t.payroll) {
+  return base + apronExtras(t.players, t.finance?.year ?? 2026);
+}
 export function cancelRelease(t: Team, playerId: string, now: number, oldAmount: number) {
   const b = book(t);
   const idx = b.charges.findLastIndex((c) => c.playerId === playerId && c.start === now);
@@ -237,6 +263,18 @@ export function bindCap(t: Team, level: '1st' | '2nd' | null, reason: string) {
   const b = book(t);
   t.finance = { ...b, hardCapReasons: [...new Set([...(b.hardCapReasons ?? []), reason])] };
 }
+// 제7조 §6(f)(5). 2년 이하의 비납세 MLE를 납세 한도 이내로 썼을 때만 전환한다.
+// 전환이 끝나면 추후 급여를 줄여도 비납세 예외를 되살리지 않는다.
+export function convertMle(t: Team, cba: CBAConfig, amount = apronPay(t)) {
+  const usage = t.finance?.usage;
+  if (t.hardCap !== '2nd' || amount <= cba.firstApron || !usage?.nonTaxMleUsed ||
+      usage.nonTaxMleUsed > cba.taxMle || usage.taxMleUsed) return;
+  t.finance = {
+    ...book(t),
+    usage: { ...usage, taxMleUsed: usage.nonTaxMleUsed, nonTaxMleUsed: 0 },
+    hardCapReasons: [...(t.finance?.hardCapReasons ?? []).filter(s => !s.includes('단기 비납세 MLE')), '1차 에이프런 초과로 납세 MLE 전환'],
+  };
+}
 export function nextBook(t: Team, y: number): Partial<Team> {
   const b = book(t),
     charges = b.charges.filter((c) => c.start + c.amounts.length > y);
@@ -244,6 +282,7 @@ export function nextBook(t: Team, y: number): Partial<Team> {
   return {
     finance: {
       ...b,
+      year: y,
       charges,
       extensions: {},
       hardCapReasons: [],
@@ -283,6 +322,7 @@ export function projectTeam(t: Team, y: number, cba: CBAConfig, period = 5, date
       dead,
       committed,
       gross,
+      apron: gross + rows.reduce((n, r) => n + (r.unlikely ?? 0), 0),
       repeat,
       tax,
       floor: Math.max(0, rules.salaryFloor - gross),

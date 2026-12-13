@@ -29,26 +29,26 @@ export interface CapTierInfo {
   detail: string;
 }
 
-export function getCapTier(payroll: number, cba: CBAConfig): CapTierInfo {
-  if (payroll >= cba.secondApron) {
+export function getCapTier(payroll: number, cba: CBAConfig, apron = payroll): CapTierInfo {
+  if (apron > cba.secondApron) {
     return {
       label: '2nd Apron 초과',
       tone: 'red',
-      detail: `2nd Apron 대비 +${formatMillions(payroll - cba.secondApron)}`,
+      detail: `2nd Apron 대비 +${formatMillions(apron - cba.secondApron)}`,
     };
   }
-  if (payroll >= cba.firstApron) {
+  if (apron > cba.firstApron) {
     return {
       label: '1st Apron 초과',
       tone: 'orange',
-      detail: `2nd Apron까지 ${formatMillions(cba.secondApron - payroll)} 여유`,
+      detail: `2nd Apron까지 ${formatMillions(cba.secondApron - apron)} 여유`,
     };
   }
   if (payroll >= cba.luxuryTax) {
     return {
       label: '럭셔리 택스 납부',
       tone: 'amber',
-      detail: `1st Apron까지 ${formatMillions(cba.firstApron - payroll)} 여유`,
+      detail: `1st Apron까지 ${formatMillions(cba.firstApron - apron)} 여유`,
     };
   }
   if (payroll >= cba.salaryCap) {

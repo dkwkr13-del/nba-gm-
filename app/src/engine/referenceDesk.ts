@@ -149,7 +149,9 @@ export function compareContract({ p, t, ref }: Contract) {
       amount: g?.salary ?? null,
       option: g?.option,
       gameGuarantee: g?.guaranteed,
-      unlikely: ref.unlikely?.[year - 2026] || undefined,
+      unlikely: g?.unlikely ?? (ref.unlikely?.[year - 2026] || undefined),
+      kickerPaid: g?.kickerPaid,
+      apron: g && !p.isTwoWay ? g.salary + (g.unlikely ?? 0) : undefined,
       estimate: g?.source === 'estimated' || undefined,
       cap: o?.cap,
       base: o?.base,
@@ -205,7 +207,9 @@ export function compareContract({ p, t, ref }: Contract) {
     policy:
       ref.precision?.length && ref.action === 'baseline' ? '연봉표 정밀 조정' : actionLabels[ref.action],
     unresolved: unresolved(ref),
-    note: discrepancy(ref, rows),
+    note: [ref.incentiveNote && !ref.deal ? '' : discrepancy(ref, rows), ref.incentiveNote]
+      .filter(Boolean)
+      .join(' '),
     before: ref.action === 'included' ? null : p.salary,
     start: exclude ? null : start.salary,
     rows,
@@ -214,6 +218,7 @@ export function compareContract({ p, t, ref }: Contract) {
       ref.tracker,
       ...(ref.deal?.sources ?? []),
       ref.profile,
+      rows.some((r) => r.incentive || r.unlikely || r.kickerPaid) ? 'cba2023' : undefined,
       ref.reason === 'max' || maximum ? 'nbaCap' : undefined,
       ...(maximum ? ['nbpa', 'cba2023', 'hoopsMax'] : []),
       ref.espn && 'espn-' + ref.espn.team,

@@ -23,6 +23,17 @@ const get = store.getState;
 store.setState({ saveToSlot: async () => {} });
 await get().selectTeam(club, mode === 'generated');
 if (get().userTeamId !== club) throw Error('unknown team ' + club);
+// 게임 내부 함수를 재사용하지 않고 저장된 연도별 계약을 다시 합친다.
+function apronTotal(t) {
+  const year = t.finance?.year ?? 2026;
+  let charge = t.payroll;
+  for (const p of t.players) {
+    if (p.isTwoWay || year >= (p.contractEndYear ?? Infinity)) continue;
+    const active=p.salarySchedule?.find((r)=>r.year===year && r.decided!=='decline');
+    charge+=active?.unlikely ?? 0;
+  }
+  return charge;
+}
 const result = { seed: Number(seedArg), mode, club, years: [], cohort: [], failures: [] };
 const trackGrowth = process.env.CHECK_GROWTH === '1' ? growthAudit(store) : null;
 const transactionIds = new Set();
@@ -168,7 +179,13 @@ for (let i = 0; i < Number(yearArg); i++) {
     shortened: 0,
     teamCount: season.teams.length,
     taxTeams: season.teams.filter((t) => t.payroll > current.luxuryTax).length,
-    aboveApron: season.teams.filter((t) => t.payroll > current.secondApron).length,
+    aboveApron: season.teams.filter((t) => apronTotal(t) > current.secondApron).length,
+    apron: {
+      opening: sum(openingTeams.map((t)=>apronTotal(t)-t.payroll)),
+      closing: sum(season.teams.map((t)=>apronTotal(t)-t.payroll)),
+      affected: season.teams.filter((t)=>apronTotal(t)>t.payroll).length,
+      different: season.teams.filter((t)=>[current.firstApron,current.secondApron].some(limit=>t.payroll<=limit && apronTotal(t)>limit)).map(t=>t.id),
+    },
     floor: season.teams.filter((t) => t.payroll < current.salaryFloor).length,
     salary: camp.filter((p) => !p.isTwoWay).map((p) => ratio(p.salary, current.salaryCap)),
     pay: season.teams.map((t) => ratio(t.payroll, current.salaryCap)),
@@ -191,7 +208,7 @@ for (let i = 0; i < Number(yearArg); i++) {
         shares: depth.slice(0, 8).map((p) => ratio(p.salary, current.salaryCap)),
         coreIds: depth.slice(0, 8).map((p) => p.id),
         allocated: sum(depth.map((p) => p.salary)) / current.salaryCap,
-        over: t.payroll > current.secondApron,
+        over: apronTotal(t) > current.secondApron,
         short: depth.filter((p) => p.salary <= current.vetMinCapHit * 1.1 && p.ovr >= 78).length,
         lost: season.teams.find((v) => v.id === t.id).players.filter((p) => !p.isTwoWay && !ids.has(p.id))
           .length,
@@ -530,10 +547,21 @@ for (let i = 0; i < Number(yearArg); i++) {
     );
     check(
       season.teams.every(
-        (t) => !t.hardCap || t.payroll <= current[t.hardCap === '1st' ? 'firstApron' : 'secondApron']
+        (t) => !t.hardCap || apronTotal(t) <= current[t.hardCap === '1st' ? 'firstApron' : 'secondApron']
       ),
       'regular hard cap'
     );
+    if (process.env.CHECK_APRON === '1') {
+      check(season.teams.every(t=> (t.finance?.year ?? 2026) === next-1), '정규 시즌 장부 연도');
+      check(record.apron.opening >= record.apron.closing && record.apron.closing >= 0, '기존 성과 보너스 증가');
+      if (i === 0) check(record.apron.opening === 43429384, '첫 시즌 에이프런 추가액');
+      if (i >= 6) check(record.apron.opening === 0, '종료된 성과 보너스 잔존');
+      for (const t of season.teams) {
+        const usage = t.finance?.usage;
+        if (usage?.taxMleUsed) check(!usage.nonTaxMleUsed && usage.taxMleUsed <= current.taxMle && !!t.hardCap, t.id+' 납세 MLE');
+        if (usage?.nonTaxMleUsed) check(apronTotal(t) <= current.firstApron && !!t.hardCap, t.id+' 비납세 MLE');
+      }
+    }
     record.hardship = played.filter((p) => p.playerId.startsWith('hardship-')).reduce((a, p) => a + p.gp, 0);
     record.positions = ['PG', 'SG', 'SF', 'PF', 'C'].map((pos) => {
       const group = camp.filter((p) => p.pos.split('/')[0] === pos);
@@ -699,7 +727,7 @@ for (let i = 0; i < Number(yearArg); i++) {
       'forfeitures'
     );
     if (season.playoffs.apronAtClose) {
-      const final = season.teams.filter((t) => t.payroll > current.secondApron).map((t) => t.id);
+      const final = season.teams.filter((t) => apronTotal(t) > current.secondApron).map((t) => t.id);
       check(final.join() === season.playoffs.apronAtClose.join(), '정규 시즌 마지막 날 2차 에이프런');
       check(
         s.teams.every((t) => {
@@ -759,8 +787,8 @@ for (let i = 0; i < Number(yearArg); i++) {
       t.id + ' slots ' + n + '/' + (t.players.length - n)
     );
     check(
-      !t.hardCap || t.payroll <= s.cba[t.hardCap === '1st' ? 'firstApron' : 'secondApron'],
-      t.id + ' hard cap ' + t.payroll
+      !t.hardCap || apronTotal(t) <= s.cba[t.hardCap === '1st' ? 'firstApron' : 'secondApron'],
+      t.id + ' hard cap ' + apronTotal(t)
     );
     check(
       t.payroll === sum(t.players.filter((p) => !p.isTwoWay).map((p) => p.salary)) + t.deadCap,

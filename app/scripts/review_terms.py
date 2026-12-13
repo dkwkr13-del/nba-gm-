@@ -7,6 +7,7 @@ import json
 FACTS = Path(__file__).resolve().parents[1] / "audit" / "terms-check.json"
 MAXIMUM = {
     "shai-gilgeousalexander": 35,
+    "devin-booker": 35,
     "donovan-mitchell": 35,
     "victor-wembanyama": 25,
 }
@@ -37,7 +38,7 @@ SWITCH = {
 
 def index():
     facts = json.loads(FACTS.read_text())
-    assert len(facts["reports"]) == 74 and len(facts["profiles"]) == 31
+    assert len(facts["reports"]) == 77 and len(facts["profiles"]) == 57
     for source in facts["sources"].values():
         assert source["url"].startswith("https://") and len(source["sha256"]) == 64
         assert (
@@ -145,25 +146,43 @@ def second_round(data, slug, report, deal, rows, seen, prior, selection):
     )
 
 
-def projected(data, slug, deal, terms, observed):
+def projected(data, slug, deal, terms, observed, prior):
     rate = MAXIMUM[slug]
-    news = sum(r[0 if rate == 25 else 2] for r in data["maximum"][: len(terms)])
+    start = deal.get("start", 2027)
+    assert start == (2028 if slug == "devin-booker" else 2027)
+    news = (
+        deal["total"]
+        if start == 2028
+        else sum(r[0 if rate == 25 else 2] for r in data["maximum"][: len(terms)])
+    )
     assert deal.get("total", news) == news
     deal.update(
         kind="projection",
         rate=rate,
         total=news,
-        start=2027,
+        start=start,
         years=len(terms),
         option="PO",
     )
-    deal["sources"].extend(["hrProj", "nbaCap", "cba2023"])
-    # 재정 장부 projectedCba(1)의 성장률. 전망표의 176M을 게임의 다음 캡으로 덮어쓰지 않는다.
-    cap = (observed["cba"]["salaryCap"] * 107 + 50) // 100
-    first = (cap * rate + 50) // 100
+    deal["sources"].extend(["nbaCap", "cba2023"])
+    if start == 2027:
+        deal["sources"].append("hrProj")
+    if slug == "shai-gilgeousalexander":
+        deal["sources"].append("hrShai")
+    # projectedCba와 동일하게 시즌마다 반올림한다.
+    cap = observed["cba"]["salaryCap"]
+    for _ in range(start - 2026):
+        cap = (cap * 107 + 50) // 100
+    first = max((cap * rate + 50) // 100, (prior * 105 + 50) // 100)
     assert terms[-1][2] == "PO"
     for i, t in enumerate(terms):
         t[0] = t[1] = (first * (100 + 8 * i) + 50) // 100
+    if start == 2028:
+        return (
+            f"2028년부터 적용되는 최대 연장입니다. 보도 당시 예상 합계는 {money(news)}입니다. "
+            f"게임은 캡이 매년 7% 오른다고 보고 {money(cap)}의 35%와 전년 연봉의 105% 중 큰 {money(first)}로 시작합니다. "
+            "둘째 해에는 8% 인상과 선수 옵션이 있습니다. 미래 확정액은 아닙니다."
+        )
     suffix = (
         " 로즈 조항을 넣지 않아 수상하더라도 30%로 올리지 않습니다."
         if rate == 25
@@ -182,6 +201,25 @@ def align_total(data, slug, report, deal, terms, seen):
     choice = report.get("option")
     if choice:
         assert seen[-1][5] == ("team" if choice == "TO" else "player")
+    if slug == "aaron-gordon":
+        amounts = data["profiles"][slug]["unlikely"]
+        assert actual == published + sum(amounts) and published == total
+        assert all(
+            t[0] == t[1] == v[1] + extra and v[1] == v[2] == v[3]
+            for v, t, extra in zip(seen, terms, amounts)
+        )
+        for t, v in zip(terms, seen):
+            t[0] = t[1] = v[1]
+        set_option(terms, choice)
+        return "3년 기본급 합계 $103,608,840과 별도 성과 보너스 $5,443,200을 분리했습니다. 3% 이적 보너스는 계약 조항으로 표시합니다."
+    if slug == "pj-washington":
+        assert (
+            actual == total == 88762440
+            and published == 88762436
+            and terms[0][0] == seen[0][1] == 19813044
+        )
+        deal["pending"] = True
+        return "첫해 $19,813,044와 8% 인상은 일치합니다. 구단 연봉표 합계 $88,762,436과 개별 보도 $88,762,437, 연장 목록 $88,762,440 사이에 차이가 있어 연장 목록과 같은 기존 배분을 유지했습니다."
     if slug in SPLIT:
         assert actual == total == published and [t[0] for t in terms] != [
             v[1] for v in seen
@@ -271,8 +309,7 @@ def align_total(data, slug, report, deal, terms, seen):
     if slug == "brandin-podziemski":
         terms[-1][1] = terms[-1][0]
     if slug == "dillon-brooks":
-        deal.update(pending=True)
-        return "연장 구간 합계는 일치합니다. 개막 급여는 기본급과 같고 공개 캡과의 $1,000,000 차이는 공개 인센티브와 같습니다. 분류를 더 확인할 때까지 개막 급여를 유지했습니다."
+        return "연장 구간의 합계는 일치합니다. 첫 시즌은 일반 캡에 포함하는 인센티브 $1,000,000과 기본급 $19,992,727을 구분했습니다."
     return "보도된 기간·합계와 게임 반영액이 일치합니다."
 
 
@@ -282,7 +319,10 @@ def align(data, observed, p, row, ref, prior):
     profile = data["profiles"].get(slug)
     if not report and not profile:
         return
-    assert row["team"] == ref[0] and not p["isTwoWay"] and prior.get("rows")
+    assert not p["isTwoWay"] and prior.get("rows")
+    if row["team"] != ref[0]:
+        assert slug == "jordan-poole" and row["move"] > "2026-12-05" and not report
+        return
     current = prior["rows"]
     if not report and slug not in MAXIMUM:
         row["profile"] = slug
@@ -310,7 +350,7 @@ def align(data, observed, p, row, ref, prior):
         if deal.get("extra") and any(profile["unlikely"]):
             assert sum(profile["unlikely"][i:]) == deal["extra"]
     if slug in MAXIMUM:
-        note = projected(data, slug, deal, terms, observed)
+        note = projected(data, slug, deal, terms, observed, current[i - 1][0])
     elif "total" not in report:
         note = veteran_minimum(data, slug, report, deal, terms, seen, prior)
     elif report["source"] == "hrDraft" or slug == "jaden-bradley":

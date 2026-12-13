@@ -34,6 +34,8 @@ export interface TeamTradeCBAStatus {
   triggers?:'1st'|'2nd'|null;
   prePayroll: number;
   postPayroll: number;
+  preApron: number;
+  postApron: number;
   stdCountAfter: number;
   outAssetCount: number;
   inAssetCount: number;
@@ -305,10 +307,10 @@ export function validateMultiTeamTradeCBA(
     const postPayroll = team.payroll - outSalary + inSalary;
 
     // Hard Cap enforcement (allows salary dumps if raw sheet started slightly above)
-    if (team.hardCap === '1st' && postPayroll > cba.firstApron && postPayroll > team.payroll) {
+    if (team.hardCap === '1st' && match.postApron > cba.firstApron && match.postApron > match.preApron) {
       teamReasons.push(`${team.abbr}: 1st Apron 하드캡(${formatMillions(cba.firstApron)}) 초과 불가`);
     }
-    if (team.hardCap === '2nd' && postPayroll > cba.secondApron && postPayroll > team.payroll) {
+    if (team.hardCap === '2nd' && match.postApron > cba.secondApron && match.postApron > match.preApron) {
       teamReasons.push(`${team.abbr}: 2nd Apron 하드캡(${formatMillions(cba.secondApron)}) 초과 불가`);
     }
 
@@ -316,8 +318,8 @@ export function validateMultiTeamTradeCBA(
     const curStdCount = team.players.filter((p) => !p.isTwoWay).length;
     const stdCountAfter = curStdCount - outStd.length + inStd.length;
     const hardLimit=match.cap==='1st'||team.hardCap==='1st'?cba.firstApron:match.cap==='2nd'||team.hardCap==='2nd'?cba.secondApron:Infinity;
-    if(team.picks.ledger&&postPayroll+Math.max(0,14-stdCountAfter)*cba.vetMinCapHit>hardLimit&&
-       (stdCountAfter<curStdCount||postPayroll>team.payroll))teamReasons.push(team.id+' · 거래 후 14명까지 충원할 최저연봉 여유가 없습니다.');
+    if(team.picks.ledger&&match.postApron+Math.max(0,14-stdCountAfter)*cba.vetMinCapHit>hardLimit&&
+       (stdCountAfter<curStdCount||match.postApron>match.preApron))teamReasons.push(team.id+' · 거래 후 14명까지 충원할 최저연봉 여유가 없습니다.');
     if (stdCountAfter > 15) {
       teamReasons.push(`${team.abbr}: 표준 로스터 15명 초과 (${stdCountAfter}명)`);
     }
@@ -362,7 +364,7 @@ export function validateMultiTeamTradeCBA(
     // 2nd Apron 7-year pick trade restriction & Stepien Rule for outgoing 1R picks
     const out1R = outPicks.filter((pk) => pk.round === '1R');
     if (out1R.length > 0 && !team.picks.ledger) {
-      if (team.payroll >= cba.secondApron) {
+      if (match.preApron >= cba.secondApron) {
         const forbidden7th = out1R.find((pk) => Number(pk.year) >= seasonStartYear + 7);
         if (forbidden7th) {
           teamReasons.push(
@@ -406,6 +408,8 @@ export function validateMultiTeamTradeCBA(
       tpeUsed:match.tpe?.amount,tpeCreated:match.issued,triggers:match.cap,
       prePayroll: team.payroll,
       postPayroll,
+      preApron:match.preApron,
+      postApron:match.postApron,
       stdCountAfter,
       outAssetCount,
       inAssetCount,

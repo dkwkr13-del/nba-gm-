@@ -1,3 +1,5 @@
+import { apronPay } from '../engine/financeBook';
+import { outstandingQo } from '../engine/freeAgencyEngine';
 import { useMemo, useState } from 'react';
 import {
   Activity,
@@ -28,6 +30,7 @@ export function LeagueTab() {
   const {
     season,
     teams,
+    freeAgents,
     cba,
     schedule,
     playerStats,
@@ -607,7 +610,7 @@ export function LeagueTab() {
               </thead>
               <tbody>
                 {sortedTeams.map((t, idx) => {
-                  const cap = getCapTier(t.payroll, cba);
+                  const cap = getCapTier(t.payroll, cba, apronPay(t) + outstandingQo(t, freeAgents));
                   const isUser = t.id === userTeamId;
                   return (
                     <tr key={t.id} className={isUser ? 'row-selected' : ''}>

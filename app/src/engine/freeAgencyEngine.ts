@@ -3,7 +3,7 @@ import {targetSize} from './twoWaySeason';
 import {bidBudget,makeBidRoom} from './aiFinance';
 import {relationDiscount} from './clubRelations';
 import {issueTpe,maxBand} from './exchange';
-import {bindCap,book,payroll,salarySchedule} from './financeBook';
+import {apronExtras,apronPay,bindCap,book,convertMle,payroll,salarySchedule} from './financeBook';
 import { validateLedger } from './pickLedger';
 import { transferFuturePicks } from './tradeEngine';
 import { detailFor } from './playerGrowth';
@@ -177,6 +177,8 @@ export function buildExpiringFreeAgentMeta(
 
 export interface TeamCapSheet {
   committedPayroll: number;
+  apronPayroll: number;
+  qualifyingTotal: number;
   capHoldsTotal: number;
   capChargeTotal: number;
   capSpace: number;
@@ -197,6 +199,14 @@ export interface TeamCapSheet {
   canAcquireSnt: boolean;
 }
 
+// 미체결 FA의 캡 홀드는 일반 캡에만 남는다. 살아 있는 QO는 에이프런에 별도로 잡힌다.
+export function outstandingQo(team: Team, freeAgents: FreeAgent[], except?: string) {
+  return freeAgents.reduce((sum, f) => sum + (
+    f.id !== except && f.prevTeamId === team.id && f.isRfa && f.qoExtended && !f.renounced
+      ? (f.qoSalary ?? 0) : 0
+  ), 0);
+}
+
 export function computeTeamCapSheet(
   team: Team,
   freeAgents: FreeAgent[],
@@ -206,6 +216,8 @@ export function computeTeamCapSheet(
   const stdPlayers = team.players.filter((p) => !p.isTwoWay);
   const twPlayers = team.players.filter((p) => p.isTwoWay);
   const committedPayroll = payroll(team);
+  const qualifyingTotal = outstandingQo(team, freeAgents);
+  const apronPayroll = apronPay(team, committedPayroll) + qualifyingTotal;
 
   const capHoldsTotal = freeAgents
     .filter((f) => f.prevTeamId === team.id && !f.renounced && (f.capHold ?? 0) > 0)
@@ -214,12 +226,12 @@ export function computeTeamCapSheet(
   const capChargeTotal = committedPayroll + capHoldsTotal;
   const capSpace = Math.max(0, cba.salaryCap - capChargeTotal);
   const roomUnderTax = Math.max(0, cba.luxuryTax - committedPayroll);
-  const roomUnderFirstApron = Math.max(0, cba.firstApron - committedPayroll);
-  const roomUnderSecondApron = Math.max(0, cba.secondApron - committedPayroll);
+  const roomUnderFirstApron = Math.max(0, cba.firstApron - apronPayroll);
+  const roomUnderSecondApron = Math.max(0, cba.secondApron - apronPayroll);
 
   let apronStatus: TeamCapSheet['apronStatus'] = 'under_cap';
-  if (committedPayroll >= cba.secondApron) apronStatus = 'second_apron';
-  else if (committedPayroll >= cba.firstApron) apronStatus = 'first_apron';
+  if (apronPayroll >= cba.secondApron) apronStatus = 'second_apron';
+  else if (apronPayroll >= cba.firstApron) apronStatus = 'first_apron';
   else if (committedPayroll >= cba.luxuryTax) apronStatus = 'luxury_tax';
   else if (capChargeTotal >= cba.salaryCap) apronStatus = 'over_cap';
 
@@ -227,8 +239,8 @@ export function computeTeamCapSheet(
   const taxMleRemaining = Math.max(0, cba.taxMle - usage.taxMleUsed);
   const roomMleRemaining = Math.max(0, cba.roomMle - usage.roomMleUsed);
 
-  const isOverFirst = committedPayroll >= cba.firstApron;
-  const isOverSecond = committedPayroll >= cba.secondApron;
+  const isOverFirst = apronPayroll >= cba.firstApron;
+  const isOverSecond = apronPayroll >= cba.secondApron;
 
   const canUseNonTaxMle =
     !isOverFirst && !usage.usedCapSpace && !usage.roomMleUsed && usage.taxMleUsed === 0 && nonTaxMleRemaining > 0;
@@ -251,6 +263,8 @@ export function computeTeamCapSheet(
 
   return {
     committedPayroll,
+    apronPayroll,
+    qualifyingTotal,
     capHoldsTotal,
     capChargeTotal,
     capSpace,
@@ -385,6 +399,10 @@ export function getExceptionCeilingForFa(
   return { allowed: true, maxSalary: cba.vetMinCapHit, maxYears: 2, raisePct: 0.05, hardCapTrigger: null };
 }
 
+export function nonTaxApron(used: number, proposed: number, years: number, cba: CBAConfig) {
+  return years <= 2 && used + proposed <= cba.taxMle ? '2nd' as const : '1st' as const;
+}
+
 export interface FaOfferValidationResult {
   valid: boolean;
   reasons: string[];
@@ -460,12 +478,13 @@ export function validateFaContractOffer(params: {
   }
 
   const capHit = isTwoWay ? 0 : firstYearSalary;
-  const projectedPayroll = sheet.committedPayroll + capHit;
-  const trigger=exceptionUsed==='non_tax_mle'&&usage.nonTaxMleUsed+firstYearSalary<=cba.taxMle?null:ceil.hardCapTrigger;
+  const projectedPayroll = sheet.apronPayroll + capHit;
+  const trigger=exceptionUsed==='non_tax_mle'
+    ? nonTaxApron(usage.nonTaxMleUsed, firstYearSalary, years, cba) : ceil.hardCapTrigger;
   const effectiveHardCap =
     team.hardCap === '1st' || trigger === '1st'
       ? '1st'
-      : team.hardCap === '2nd' || ceil.hardCapTrigger === '2nd'
+      : team.hardCap === '2nd' || trigger === '2nd'
         ? '2nd'
         : null;
 
@@ -700,7 +719,7 @@ export function finalizeFaSigningOnState(params: {
 
   // 7월 6일 여러 건이 순차 발효되는 동안 슬롯·예외 잔액·하드캡은 바뀔 수 있다.
   const reason=fa&&team?wasSignAndTrade?
-    (team.players.filter(p=>!p.isTwoWay).length>=15||payroll(team)+offer.firstYearSalary>cba.firstApron?'사인앤트레이드 정원 또는 하드캡 초과':''):
+    (team.players.filter(p=>!p.isTwoWay).length>=15||apronPay(team,payroll(team))+outstandingQo(team,params.freeAgents,fa.id)+offer.firstYearSalary>cba.firstApron?'사인앤트레이드 정원 또는 하드캡 초과':''):
     validateFaContractOffer({team,fa,...offer,cba,freeAgents:params.freeAgents,usage:nextFaState.teamExceptions[team.id]??team.finance?.usage??createEmptyExceptionUsage()}).reasons[0]:'선수 또는 소속 구단이 변경되었습니다.';
   if (!fa || !team||reason) {
     nextFaState.offers=nextFaState.offers.filter(o=>o.id!==offer.id);
@@ -787,8 +806,9 @@ export function finalizeFaSigningOnState(params: {
   // Update team exceptions & NBA CBA Hard Cap triggers
   const usage = {...(nextFaState.teamExceptions[team.id] ?? team.finance?.usage??createEmptyExceptionUsage())};
   if (offer.exceptionUsed === 'non_tax_mle') {
+    const limit = nonTaxApron(usage.nonTaxMleUsed,offer.firstYearSalary,offer.years,cba);
     usage.nonTaxMleUsed += offer.firstYearSalary;
-    if(usage.nonTaxMleUsed>cba.taxMle)bindCap(team,'1st','비납세 MLE 한도 초과분 사용');
+    bindCap(team,limit,limit === '1st' ? '비납세 MLE 기간·금액 한도 적용' : '단기 비납세 MLE · 1차선 초과 시 납세 MLE로 전환');
   } else if (offer.exceptionUsed === 'bae') {
     usage.baeUsed = true;
     bindCap(team,'1st','격년 예외 사용');
@@ -804,8 +824,9 @@ export function finalizeFaSigningOnState(params: {
     usage.sntAcquired = true;
     bindCap(team,'1st','사인앤트레이드 영입');
   }
-  nextFaState.teamExceptions[team.id] = usage;
-  team.finance={...book(team),usage:{...usage}};
+  team.finance={...book(team),usage};
+  convertMle(team,cba,apronPay(team)+outstandingQo(team,params.freeAgents,fa.id));
+  nextFaState.teamExceptions[team.id] = {...(team.finance.usage ?? usage)};
 
   // Remove FA from pool & resolve all offers for this FA
   const nextFreeAgents = params.freeAgents.filter((f) => f.id !== fa.id);
@@ -845,6 +866,7 @@ export interface SignAndTradeValidation {
   originOutgoingCredit: number;
   receivingIncomingSalary: number;
   receivingPostPayroll: number;
+  receivingPostApron?: number;
 }
 
 export function validateSignAndTrade(params: {
@@ -902,11 +924,14 @@ export function validateSignAndTrade(params: {
   const sentSalary = sentPlayers.reduce((a, p) => a + p.salary, 0);
   const recIncoming = proposal.firstYearSalary;
   const recPostPayroll = recTeam.payroll - sentSalary + recIncoming;
+  const sentExtras = apronExtras(sentPlayers, recTeam.finance?.year ?? freeAgency.offseasonYear);
+  const recPostApron = apronPay(recTeam,recPostPayroll) - sentExtras + outstandingQo(recTeam,freeAgents);
+  const origApron = apronPay(origTeam) + outstandingQo(origTeam,freeAgents,fa.id);
 
   // 1st Apron Hard Cap rule for S&T acquiring team (2023/2026-27 NBA CBA)
-  if (recPostPayroll > cba.firstApron) {
+  if (recPostApron > cba.firstApron) {
     reasons.push(
-      `${recTeam.abbr}: 사인앤트레이드 영입 구단은 1st Apron(${formatMillions(cba.firstApron)}) 하드캡을 초과할 수 없습니다 (예상 ${formatMillions(recPostPayroll)}).`
+      `${recTeam.abbr}: 사인앤트레이드 영입 구단은 1st Apron(${formatMillions(cba.firstApron)}) 하드캡을 초과할 수 없습니다 (예상 ${formatMillions(recPostApron)}).`
     );
   }
 
@@ -931,21 +956,21 @@ export function validateSignAndTrade(params: {
     : recIncoming;
 
   // Origin team incoming salary matching (against BYC credit)
-  const origPostPayroll = origTeam.payroll + sentSalary;
+  const origPostApron = origApron + sentSalary + sentExtras;
   if (sentSalary > 0) {
     let origMaxIn =
       origTeam.payroll < cba.salaryCap ? originOutgoingCredit + (cba.salaryCap - origTeam.payroll) : 0;
-    const origBand=origTeam.payroll>cba.secondApron?0:origPostPayroll>cba.firstApron?originOutgoingCredit:maxBand(originOutgoingCredit,cba);
+    const origBand=origApron>cba.secondApron?0:origPostApron>cba.firstApron?originOutgoingCredit:maxBand(originOutgoingCredit,cba);
     origMaxIn = Math.max(origMaxIn, origBand);
     if (sentSalary > origMaxIn) {
       reasons.push(
         `${origTeam.abbr} BYC 연봉 매칭 초과: 수령 ${formatMillions(sentSalary)} > BYC 허용 ${formatMillions(origMaxIn)} (송출 연봉을 줄이세요)`
       );
     }
-    if (origTeam.hardCap === '1st' && origPostPayroll > cba.firstApron) {
+    if (origTeam.hardCap === '1st' && origPostApron > cba.firstApron) {
       reasons.push(`${origTeam.abbr}: 1st Apron 하드캡 초과로 해당 연봉을 수령할 수 없습니다.`);
     }
-    if (origTeam.hardCap === '2nd' && origPostPayroll > cba.secondApron) {
+    if (origTeam.hardCap === '2nd' && origPostApron > cba.secondApron) {
       reasons.push(`${origTeam.abbr}: 2nd Apron 하드캡 초과로 해당 연봉을 수령할 수 없습니다.`);
     }
   }
@@ -953,9 +978,9 @@ export function validateSignAndTrade(params: {
   // Roster limits (10..15)
   const recStdAfter = recTeam.players.filter((p) => !p.isTwoWay).length - sentPlayers.length + 1;
   const origStdAfter = origTeam.players.filter((p) => !p.isTwoWay).length + sentPlayers.length;
-  if(recPostPayroll+Math.max(0,14-recStdAfter)*cba.vetMinCapHit>cba.firstApron)reasons.push(recTeam.id+' · 영입 후 14명까지 충원할 최저연봉 여유가 없습니다.');
+  if(recPostApron+Math.max(0,14-recStdAfter)*cba.vetMinCapHit>cba.firstApron)reasons.push(recTeam.id+' · 영입 후 14명까지 충원할 최저연봉 여유가 없습니다.');
   const originLimit=origTeam.hardCap==='1st'?cba.firstApron:origTeam.hardCap==='2nd'?cba.secondApron:Infinity;
-  if(origPostPayroll+Math.max(0,14-origStdAfter)*cba.vetMinCapHit>originLimit)reasons.push(origTeam.id+' · 영입 후 14명까지 충원할 최저연봉 여유가 없습니다.');
+  if(origPostApron+Math.max(0,14-origStdAfter)*cba.vetMinCapHit>originLimit)reasons.push(origTeam.id+' · 영입 후 14명까지 충원할 최저연봉 여유가 없습니다.');
   if (recStdAfter > 15) reasons.push(`${recTeam.abbr}: 표준 로스터 15명 초과 (${recStdAfter}명)`);
   if (recStdAfter < 10) reasons.push(`${recTeam.abbr}: 최소 로스터 10명 미달 (${recStdAfter}명)`);
   if (origStdAfter > 15) reasons.push(`${origTeam.abbr}: 송출 선수 수령 시 표준 로스터 15명 초과 (${origStdAfter}명)`);
@@ -998,6 +1023,7 @@ export function validateSignAndTrade(params: {
     originOutgoingCredit,
     receivingIncomingSalary: recIncoming,
     receivingPostPayroll: recPostPayroll,
+    receivingPostApron: recPostApron,
   };
 }
 

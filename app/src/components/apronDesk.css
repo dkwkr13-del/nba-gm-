@@ -1,0 +1,353 @@
+#ap-desk,
+#ap-desk .ap-main {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+#ap-desk button {
+  cursor: pointer;
+  border: 1px solid #32455e;
+  color: #c3d2e5;
+  background: #122034;
+  border-radius: 7px;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 650;
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: center;
+}
+#ap-desk button:is(:hover:not(:disabled), [aria-pressed='true']) {
+  background: #153351;
+  color: #a1e6ff;
+  border-color: #3d81b3;
+}
+#ap-desk :focus-visible {
+  outline: 2px solid #5ac5ff;
+  outline-offset: 2px;
+}
+.ap-tools,
+.ap-club,
+.ap-samples,
+.ap-years {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ap-tools {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.ap-club img {
+  border-radius: 8px;
+  background: #efeff7;
+  padding: 3px;
+}
+#ap-desk select {
+  min-height: 38px;
+}
+.ap-years {
+  gap: 5px;
+}
+.ap-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.72fr) minmax(322px, 1fr);
+  gap: 14px;
+}
+.ap-main {
+  --tone: #70eccb;
+  border-radius: 14px;
+  border: 1px solid #314763;
+  padding: 22px;
+  background:
+    radial-gradient(ellipse at 90% 5%, #23446580, transparent 68%), linear-gradient(120deg, #13233b, #101a29);
+  align-content: space-between;
+}
+.ap-main[data-risk='mid'] {
+  --tone: #ffce78;
+}
+.ap-main[data-risk='high'] {
+  --tone: #ff8798;
+}
+.ap-eyebrow {
+  font-weight: 700;
+  color: #bccfe8;
+  letter-spacing: 1px;
+}
+.ap-chip {
+  color: var(--tone);
+  border: 1px solid color-mix(in srgb, var(--tone) 35%, transparent);
+  padding: 4px 10px;
+  border-radius: 20px;
+  background: #09132266;
+  font-size: 12px;
+  font-weight: 700;
+}
+.ap-total {
+  display: grid;
+  gap: 4px;
+}
+.ap-total span,
+.ap-bounds span {
+  color: #d9e5f9;
+}
+.ap-total strong {
+  font-size: clamp(32px, 3.35vw, 49px);
+  letter-spacing: -0.04em;
+  line-height: 1.18;
+  color: #f8fbff;
+  white-space: nowrap;
+}
+.ap-range {
+  height: 10px;
+  margin: 10px 6px 5px;
+  border-radius: 12px;
+  background: #354a64;
+  position: relative;
+}
+.ap-range i,
+.ap-range em,
+.ap-range b {
+  position: absolute;
+  width: 2px;
+  height: 22px;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 1;
+  background: #ffce78;
+  border-radius: 2px;
+}
+.ap-range i + i {
+  background: #ff7992;
+}
+.ap-range .ap-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(to right, #2589d6, #80d9fd);
+}
+.ap-range em {
+  background: #f2f8ff;
+  height: 16px;
+}
+.ap-range b {
+  height: 16px;
+  width: 16px;
+  background: var(--tone);
+  border: 3px solid #102236;
+  border-radius: 100%;
+  box-shadow: 0 0 0 2px var(--tone);
+}
+.ap-bounds {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 12px;
+}
+.ap-bounds > div {
+  display: grid;
+  gap: 2px;
+  align-content: start;
+}
+.ap-bounds > div > span:before {
+  display: inline-block;
+  content: '';
+  width: 3px;
+  height: 11px;
+  background: #ffce78;
+  margin-right: 7px;
+}
+.ap-bounds > div + div > span:before {
+  background: #ff7992;
+}
+.ap-bounds strong {
+  font-size: clamp(15px, 1.45vw, 21px);
+  letter-spacing: -0.025em;
+}
+.ap-equation {
+  border-top: 1px solid #304866;
+  padding-top: 16px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 13px;
+  color: #adc4dd;
+  font-size: 12px;
+}
+.ap-equation span {
+  display: grid;
+  gap: 4px;
+  align-content: space-between;
+}
+.ap-equation b {
+  color: #fbfdff;
+  font-size: 13px;
+  white-space: nowrap;
+}
+#ap-desk h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#ap-desk h3 svg {
+  color: #7dd7ff;
+}
+.ap-what {
+  align-content: start;
+}
+.ap-what label {
+  display: block;
+  color: #c9dbf0;
+  font-size: 12px;
+}
+.ap-what label span {
+  float: right;
+  color: #9eb2c9;
+}
+.ap-what label select,
+.ap-what input {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+.ap-what input {
+  color: #f3f7ff;
+  background: #0d1625;
+  border: 1px solid #324862;
+  border-radius: 7px;
+  min-height: 40px;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  padding: 7px 12px;
+  text-align: right;
+}
+.ap-what input[aria-invalid='true'] {
+  border-color: #ff8798;
+}
+.ap-what p svg {
+  vertical-align: -2px;
+  margin-right: 7px;
+}
+.ap-samples {
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: -7px;
+}
+.ap-samples button {
+  flex: 1 1 auto;
+}
+.ap-ledger {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  color: #b8c9dc;
+}
+.ap-ledger strong {
+  text-align: right;
+  color: #e8f6ff;
+}
+.ap-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  align-items: center;
+  text-align: right;
+  border-top: 1px solid #24344a;
+  padding: 13px 10px;
+}
+.ap-row > span:first-child {
+  text-align: left;
+}
+.ap-row > span small {
+  display: block;
+}
+.ap-label {
+  color: #b2c9e3;
+  font-size: 12px;
+  border: 0;
+  background: #15243a;
+  border-radius: 8px;
+}
+@media (max-width: 1220px) {
+  .ap-equation {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+@media (max-width: 1020px) {
+  .ap-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ap-what .ap-ledger {
+    grid-template-columns: 1fr auto;
+  }
+}
+@media (max-width: 760px) {
+  .ap-club,
+  .ap-years {
+    width: 100%;
+  }
+  .ap-club select {
+    flex: 1;
+  }
+  .ap-years {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 3px;
+  }
+  #ap-desk .ap-years button {
+    font-size: 11px;
+    padding: 8px 1px;
+    letter-spacing: -0.5px;
+    white-space: nowrap;
+  }
+  .ap-row {
+    grid-template-columns: 1fr 1fr;
+    text-align: left;
+    padding: 14px 0;
+  }
+  .ap-row > span:first-child {
+    grid-column: 1/-1;
+    color: #bce7fd;
+  }
+  .ap-row > span[data-title]:before {
+    display: block;
+    content: attr(data-title);
+    font-size: 11px;
+    color: #a6b7ce;
+  }
+  .ap-label {
+    display: none;
+  }
+  .ap-main {
+    padding: 15px;
+  }
+  .ap-bounds {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .ap-bounds strong {
+    font-size: 14px;
+  }
+}
+@media (max-width: 400px) {
+  .ap-bounds strong,
+  .ap-equation b {
+    font-size: 12px;
+  }
+  .ap-equation {
+    gap: 8px;
+    font-size: 11px;
+  }
+  .ap-total strong {
+    font-size: 28px;
+  }
+  .ap-bounds span {
+    font-size: 11px;
+  }
+  #ap-desk .ap-years button {
+    font-size: 10px;
+  }
+}

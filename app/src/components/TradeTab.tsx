@@ -1,3 +1,4 @@
+import { apronPay } from '../engine/financeBook';
 import { RelationsPanel, TradeConversation } from './TradeConversation';
 import { useMemo, useState } from 'react';
 import {
@@ -554,7 +555,7 @@ export function TradeTab() {
               >
                 {activeTeams.map((team) => {
                   const st = cbaCheck.perTeam[team.id];
-                  const cap = getCapTier(team.payroll, cba);
+                  const cap = getCapTier(team.payroll, cba, apronPay(team));
                   const liveSt = stanceMap.get(team.id) ?? 'Watcher';
                   const stInfo = stanceMeta(liveSt);
                   return (
@@ -609,6 +610,9 @@ export function TradeTab() {
                         {st?.triggers&&<div>발동 예정 · {st.triggers} Apron 하드캡</div>}
                         거래 후 페이롤: <strong className="font-mono">{formatMillions(st?.postPayroll ?? team.payroll)}</strong>
                         {team.hardCap ? ` · ${team.hardCap} AP 하드캡` : ''}
+                        {st && (st.postApron !== st.postPayroll || st.preApron !== st.prePayroll) && (
+                          <div style={{color:'#8edaff'}}>에이프런 산입액 {formatMillions(st.preApron)} → {formatMillions(st.postApron)}</div>
+                        )}
                       </div>
                     </div>
                   );

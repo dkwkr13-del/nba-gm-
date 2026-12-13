@@ -1,3 +1,4 @@
+import { apronPay } from '../engine/financeBook';
 import type { PersonalProfile } from '../engine/personnel';
 import './careerDesk.css';
 import { cloneInitialTeams } from '../engine/openingReview';
@@ -141,7 +142,7 @@ export function TeamSelect({ onOpenLoadModal }: TeamSelectProps) {
               .filter((p) => !p.isTwoWay)
               .sort((a, b) => b.ovr - a.ovr)
               .slice(0, 3);
-            const cap = getCapTier(team.payroll, cba);
+            const cap = getCapTier(team.payroll, cba, apronPay(team));
             const ovrTier = getOvrTier(team.teamOvr);
 
             return (

@@ -45,6 +45,100 @@ dillon-brooks kyle-kuzma luguentz-dort dorian-finneysmith aaron-wiggins shai-gil
 devin-booker brandon-miller cason-wallace jaden-bradley payton-pritchard brandin-podziemski
 pelle-larsson keyonte-george victor-wembanyama donovan-mitchell pj-washington""".split()
 )
+# 에이프런 계산에 가산되는 인센티브가 하나라도 있는 선수다.
+BONUS = set(
+    """jordan-poole immanuel-quickley rj-barrett jakob-poeltl nicolas-claxton isaac-okoro
+obi-toppin tyler-herro kyle-kuzma luguentz-dort aaron-wiggins royce-oneale desmond-bane
+moses-moody dejounte-murray domantas-sabonis deandre-hunter caleb-martin isaiah-stewart
+quinten-post saddiq-bey devin-vassell keldon-johnson aaron-gordon cameron-johnson
+jaden-mcdaniels donte-divincenzo cason-wallace kenrich-williams keyonte-george""".split()
+)
+TRADE_PAYMENT = {
+    "jaylen-brown",
+    "jalen-green",
+    "kyle-kuzma",
+    "dorian-finneysmith",
+    "dejounte-murray",
+    "caleb-martin",
+}
+SPOT.update(BONUS | TRADE_PAYMENT | {"derrick-white"})
+
+
+def apron_totals(folder, observed):
+    manifest = json.loads((folder / "index.json").read_text())
+    values = {}
+    for k, club in SLUGS.items():
+        src = manifest[k]
+        raw = (folder / src["file"]).read_bytes()
+        assert hashlib.sha256(raw).hexdigest() == observed["sources"][k]["sha256"]
+        [table] = [
+            text(tr)
+            for tr in html.fromstring(raw).xpath("//tr[td]")
+            if text(tr).startswith("UNLIKELY INCENTIVE")
+        ]
+        cells = re.findall(r"\$[\d,]+|-", table)
+        assert len(cells) == 6
+        values[club] = [amounts(c)[0] if c != "-" else 0 for c in cells]
+    return values
+
+
+def earlier_reports(lines, body, reports):
+    [den] = [t for t in lines("hrPrev24") if t.startswith("Aaron Gordon (")]
+    assert (
+        "Third-year player option" in den
+        and "Includes 3% trade kicker" in den
+        and "Starts in 2026/27" in den
+    )
+    assert "three" in den.lower() and "in incentives" in den
+    guaranteed, bonus = amounts(den)[:2]
+    assert (guaranteed, bonus) == (103608840, 5443200)
+    assert "$31.98MM" in body("hrGordon") and "$103.61MM" in body("hrGordon")
+    reports["aaron-gordon"] = dict(
+        source="hrPrev24",
+        story="hrGordon",
+        start=2026,
+        years=3,
+        option="PO",
+        total=guaranteed,
+        extra=bonus,
+        kicker=3,
+    )
+
+    [booker] = [t for t in lines("hrPrevExt") if t.startswith("Devin Booker (")]
+    assert (
+        "Two years, maximum salary" in booker
+        and "second-year player option" in booker
+        and "Starts in 2028/29" in booker
+    )
+    assert "35% of the salary cap in 2028/29, with an 8% raise" in body("hrBooker")
+    assert amounts(booker) == [145345200]
+    reports["devin-booker"] = dict(
+        source="hrPrevExt",
+        story="hrBooker",
+        start=2028,
+        years=2,
+        option="PO",
+        total=amounts(booker)[0],
+    )
+    [washington] = [t for t in lines("hrPrevExt") if t.startswith("P.J. Washington (")]
+    assert "Four years" in washington and "Starts in 2026/27" in washington
+    assert amounts(washington) == [88762440]
+    assert all(
+        v in body("hrWashington")
+        for v in ("$88,762,437", "$19,813,044", "8% annual raises")
+    )
+    reports["pj-washington"] = dict(
+        source="hrPrevExt",
+        story="hrWashington",
+        start=2026,
+        years=4,
+        total=amounts(washington)[0],
+    )
+    assert "35% of that season’s cap, with 8% annual increases" in body("hrShai")
+    assert "$73MM" in body("hrBrooks")
+    reports["dillon-brooks"]["story"] = "hrBrooks"
+
+
 OFF = set(
     """moritz-wagner keon-ellis landry-shamet jose-alvarado mohamed-diawara kevin-huerter
 coby-white tim-hardawayjr kobe-sanders isaiah-hartenstein austin-reaves walker-kessler collin-sexton
@@ -133,12 +227,34 @@ def profile(doc, ref):
             if len(c) >= 8 and [amounts(c[i])[0] for i in (3, 4, 5, 6)] == r[1:5]
         ]
         rows.append([r[0], match[1], amounts(match[7])[0]])
-    return dict(
+    result = dict(
         signed=max(dates), options=[r[1] for r in rows], unlikely=[r[2] for r in rows]
     )
+    if ref[1] in TRADE_PAYMENT:
+        [payment] = [
+            p
+            for p in re.findall(r"TRADE KICKER PAYMENT: ([\d\-:|, $]+)", body)
+            if "2026-27:" in p
+        ]
+        charges = {
+            int(y): amounts(v)[0]
+            for y, v in re.findall(r"(20\d{2})-\d{2}: (\$[\d,]+)", payment)
+        }
+        result["paid"] = [charges.get(row[0], 0) for row in rows]
+        assert result["paid"][0] > 0
+    if ref[1] == "dorian-finneysmith":
+        dates = re.findall(
+            r"Increase from \$0 to \$13,335,000 .*? if player is not waived before (Jun 29, 202[78])",
+            body,
+        )
+        assert len(dates) == 2
+        result["vest"] = [
+            datetime.strptime(d, "%b %d, %Y").date().isoformat() for d in dates
+        ]
+    return result
 
 
-def generate(folder):
+def generate(folder, teams):
     manifest = json.loads((folder / "index.json").read_text())
     source = {}
 
@@ -269,7 +385,10 @@ def generate(folder):
     assert (
         SPOT == set(checks) and OFF <= set(reports) and set(STORIES) <= set(reports)
     ), (SPOT - set(checks), OFF - set(reports), set(STORIES) - set(reports))
-    used = {"hrMin", "hrProj", *checks} | {
+    earlier_reports(lines, body, reports)
+    totals = apron_totals(teams, obs)
+    assert BONUS == {k for k, v in checks.items() if any(v["unlikely"])}
+    used = {"hrMin", "hrProj", "hrShai", *checks} | {
         v[k]
         for v in reports.values()
         for k in ("story", "source", "coverage")
@@ -281,6 +400,7 @@ def generate(folder):
         maximum=maximum,
         reports=reports,
         profiles=checks,
+        bonuses=totals,
     )
     DEST.write_text(
         json.dumps(facts, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -292,4 +412,8 @@ def generate(folder):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("folder", type=Path)
-    generate(parser.parse_args().folder)
+    parser.add_argument(
+        "--teams", type=Path, help="구단 계약표와 원문 해시가 있는 폴더"
+    )
+    args = parser.parse_args()
+    generate(args.folder, args.teams or args.folder)

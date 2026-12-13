@@ -1,3 +1,4 @@
+import { apronPay } from './financeBook';
 import type {
   Team,
   Player,
@@ -74,7 +75,7 @@ export function seasonReport(
     paid: per(100 * gross, teams.length * cba.salaryCap),
     averageSalary: per(sum(standard.map((p) => p.salary)), standard.length),
     taxed: teams.filter((t) => t.payroll > cba.luxuryTax).length,
-    apron: teams.filter((t) => t.payroll > cba.secondApron).length,
+    apron: teams.filter((t) => apronPay(t) > cba.secondApron).length,
     floor: teams.filter((t) => t.payroll < cba.salaryFloor).length,
     active: actual.length,
     roster: players.length,

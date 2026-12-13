@@ -1,3 +1,4 @@
+import { apronPay } from './financeBook';
 import type {
   DraftPickSlot,
   MultiTeamTradeProposal,
@@ -195,7 +196,7 @@ export function validateLedger(
     if (used.has(id)) reasons.push('같은 지명권을 두 번 쓰거나 이월·대체 연도가 겹칩니다.');
     used.add(id);
   };
-  const frozen = (t: Team, year: number) => year >= start + 7 && t.payroll >= cba.secondApron;
+  const frozen = (t: Team, year: number) => year >= start + 7 && apronPay(t) > cba.secondApron;
   for (const pk of o.pickTransfers) {
     const t = teams.get(pk.fromTeamId);
     if (!t?.picks.ledger) continue;
@@ -456,7 +457,7 @@ export function closeLedger(
     l.assets = l.assets.filter((a) => a.year > year);
     for (const round of [1, 2] as const)
       l.assets.push({ id: pickId(t.id, year + 7, round), year: year + 7, round, original: t.id });
-    const over = apronAtClose ? apronAtClose.includes(t.id) : t.payroll > cba.secondApron;
+    const over = apronAtClose ? apronAtClose.includes(t.id) : apronPay(t) > cba.secondApron;
     l.freeze = (l.freeze ?? []).filter((f) => f.year > year);
     for (const f of l.freeze) {
       if (f.last) continue;

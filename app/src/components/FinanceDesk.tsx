@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ArrowUpRight, Landmark, ListChecks, NotebookTabs, ReceiptText, Scale } from 'lucide-react';
+import { ArrowUpRight, Calculator, Landmark, ListChecks, NotebookTabs, ReceiptText, Scale } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import type { Team, Player } from '../types/game';
 import {
@@ -23,6 +23,8 @@ import {
 } from '../engine/extension';
 import { forecast, operatingStatement, planNames, ownerLine } from '../engine/fiscal';
 import { formatMillions as cash, formatMoney } from '../utils/format';
+import { ApronDesk } from './ApronDesk';
+import { outstandingQo } from '../engine/freeAgencyEngine';
 import { SourceDesk } from './SourceDesk';
 import './financeDesk.css';
 
@@ -30,6 +32,7 @@ const season = (y: number) => y + '–' + String(y + 1).slice(-2);
 const delta = (n: number) => (n < 0 ? '−' : '+') + cash(Math.abs(n));
 const menus = [
   ['book', '5년 급여표', NotebookTabs],
+  ['apron', '에이프런', Calculator],
   ['deal', '계약 협상', ReceiptText],
   ['business', '구단 운영', Landmark],
   ['rules', 'CBA·예외', Scale],
@@ -90,6 +93,7 @@ export function FinanceDesk({ t, children }: { t: Team; children: ReactNode }) {
           }}
         />
       )}
+      {panel === 'apron' && <ApronDesk team={t} year={year} />}
       {panel === 'deal' && <PlayerDesk t={t} ctx={ctx} locked={locked} id={target} choose={choose} />}
       {panel === 'business' && <Business t={t} ctx={ctx} locked={locked} />}
       {panel === 'audit' && <SourceDesk team={t.id} key={t.id} />}
@@ -140,6 +144,9 @@ function SalaryTable({ t, ctx, select }: { t: Team; ctx: ContractContext; select
   const [offset, setOffset] = useState(0),
     [all, toggle] = useState(true);
   const current = years[offset];
+  const market=useGameStore(s=>s.freeAgents);
+  const currentQo=outstandingQo(t,market);
+  const apron=(v:typeof current)=>v.apron+(v.year===year?currentQo:0);
   const gross = all ? current.gross : current.committed;
   const { tax } = levy(gross, current.cba, current.repeat);
   const top = Math.max(...years.map((v) => Math.max(v.cba.secondApron, v.gross))) * 1.03;
@@ -164,11 +171,11 @@ function SalaryTable({ t, ctx, select }: { t: Team; ctx: ContractContext; select
           <small>{current.repeat ? '반복 납부 세율' : '일반 세율'} · 세금 분배 전</small>
         </div>
         <div>
-          1차 에이프런 여유
-          <b className={gross > current.cba.firstApron ? 'fn-red' : 'fn-green'}>
-            {delta(current.cba.firstApron - gross)}
+          1차 에이프런 여유 · 전체 계약
+          <b className={apron(current) > current.cba.firstApron ? 'fn-red' : 'fn-green'}>
+            {delta(current.cba.firstApron - apron(current))}
           </b>
-          <small>2차 {delta(current.cba.secondApron - gross)}</small>
+          <small>2차 {delta(current.cba.secondApron - apron(current))}</small>
         </div>
       </div>
       <section className="fn-panel">
@@ -206,7 +213,7 @@ function SalaryTable({ t, ctx, select }: { t: Team; ctx: ContractContext; select
         </div>
         <small>
           시즌을 선택하면 해당 연도의 금액을 볼 수 있습니다. 캡은 매년 7% 인상을 가정합니다. 투웨이와 향후
-          미체결 계약은 제외합니다. ≈는 추정 급여입니다. 계약 검증에서 개막 급여와 공개 자료를 비교할 수 있습니다.
+          미체결 계약은 제외합니다. ≈는 추정 급여입니다. 에이프런은 표의 보장액 필터와 관계없이 전체 계약과 별도 성과 보너스, 당해 QO를 포함합니다.
         </small>
       </section>
       <section className="fn-panel">
@@ -252,7 +259,8 @@ function SalaryTable({ t, ctx, select }: { t: Team; ctx: ContractContext; select
                             {row.decided === 'exercise' ? '✓' : ''}
                           </small>
                         )}
-                        {row?.option === 'none' && row.guaranteed < row.salary && <small> {row.guaranteed?'부분':'비보장'} {row.vest === 'undisclosed' ? '' : row.vest?.slice(5)}</small>}
+                        {!!row?.likely && <small> 성과 포함</small>}
+                        {row?.option === 'none' && row.guaranteed < row.salary - (row.likely??0) && <small> {row.guaranteed?'부분':'비보장'} {row.vest === 'undisclosed' ? '' : row.vest?.slice(5)}</small>}
                       </td>
                     );
                   })}
@@ -260,7 +268,7 @@ function SalaryTable({ t, ctx, select }: { t: Team; ctx: ContractContext; select
               ))}
             </tbody>
             <tfoot>
-              {['데드캡', '급여 총액', '샐러리캡', '사치세 기준', '1차 에이프런', '2차 에이프런'].map(
+              {['데드캡', '급여 총액', '샐러리캡', '사치세 기준', '에이프런 산입액', '1차 에이프런', '2차 에이프런'].map(
                 (k, j) => (
                   <tr key={k}>
                     <th>{k}</th>
@@ -272,6 +280,7 @@ function SalaryTable({ t, ctx, select }: { t: Team; ctx: ContractContext; select
                             all ? v.gross : v.committed,
                             v.cba.salaryCap,
                             v.cba.luxuryTax,
+                            apron(v),
                             v.cba.firstApron,
                             v.cba.secondApron,
                           ][j]

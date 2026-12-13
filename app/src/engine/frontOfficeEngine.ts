@@ -1,3 +1,4 @@
+import { apronPay } from './financeBook';
 import {clubStaffEffect} from './clubRelations';
 import {budgetEffects} from './fiscal';
 import type {
@@ -637,11 +638,11 @@ export function buildOwnerGoalsForSeason(
         id: 'goal-sust-fin',
         category: 'finance',
         title: '2차 에이프런 미만 재정 건전성 유지',
-        description: `트레이드·픽 동결 제재를 피하기 위해 페이롤을 ${formatMillions(cba.secondApron)} 아래로 관리하세요.`,
+        description: `트레이드·픽 동결 제재를 피하려면 성과 보너스를 포함한 에이프런 산입액을 ${formatMillions(cba.secondApron)} 아래로 관리하세요.`,
         targetLabel: `${formatMillions(cba.secondApron)} 미만`,
-        currentLabel: `현재 ${formatMillions(team.payroll)}`,
-        progressPct: team.payroll < cba.secondApron ? 100 : 40,
-        status: team.payroll < cba.secondApron ? 'achieved' : 'at_risk',
+        currentLabel: `현재 ${formatMillions(apronPay(team))}`,
+        progressPct: apronPay(team) < cba.secondApron ? 100 : 40,
+        status: apronPay(team) < cba.secondApron ? 'achieved' : 'at_risk',
         trustReward: 10,
         trustPenalty: 12,
       },
@@ -673,18 +674,20 @@ export function buildOwnerGoalsForSeason(
   }
 
   if (archetype === 'tax_saver') {
-    const targetCap = team.payroll > cba.firstApron ? cba.firstApron : cba.luxuryTax;
-    const capLabel = team.payroll > cba.firstApron ? '1차 에이프런 미만' : '럭셔리 택스 회피';
+    const first = apronPay(team) > cba.firstApron;
+    const targetCap = first ? cba.firstApron : cba.luxuryTax;
+    const total = first ? apronPay(team) : team.payroll;
+    const capLabel = first ? '1차 에이프런 이하' : '럭셔리 택스 회피';
     return [
       {
         id: 'goal-tax-payroll',
         category: 'finance',
         title: `${capLabel} — 페이롤 절감 목표`,
-        description: `구단 수익성 확보를 위해 팀 페이롤을 ${formatMillions(targetCap)} 이하로 관리하세요.`,
+        description: `구단 수익을 위해 ${first ? '에이프런 산입액' : '팀 페이롤'}을 ${formatMillions(targetCap)} 이하로 관리하세요.`,
         targetLabel: `${formatMillions(targetCap)} 이하`,
-        currentLabel: `현재 ${formatMillions(team.payroll)}`,
-        progressPct: team.payroll <= targetCap ? 100 : Math.max(25, Math.round((targetCap / Math.max(1, team.payroll)) * 90)),
-        status: team.payroll <= targetCap ? 'achieved' : 'at_risk',
+        currentLabel: `현재 ${formatMillions(total)}`,
+        progressPct: total <= targetCap ? 100 : Math.max(25, Math.round((targetCap / Math.max(1, total)) * 90)),
+        status: total <= targetCap ? 'achieved' : 'at_risk',
         trustReward: 14,
         trustPenalty: 15,
       },
@@ -942,15 +945,16 @@ export function evaluateFrontOfficeProgress(params: {
         g.status = 'in_progress';
       }
     } else if (g.id === 'goal-sust-fin') {
-      const ok = team.payroll < cba.secondApron;
-      g.currentLabel = `현재 ${formatMillions(team.payroll)}`;
+      const ok = apronPay(team) < cba.secondApron;
+      g.currentLabel = `현재 ${formatMillions(apronPay(team))}`;
       g.progressPct = ok ? 100 : 40;
       g.status = ok ? 'achieved' : 'at_risk';
     } else if (g.id === 'goal-tax-payroll') {
       const limit = g.targetLabel.includes(formatMillions(cba.firstApron)) ? cba.firstApron : cba.luxuryTax;
-      const ok = team.payroll <= limit;
-      g.currentLabel = `현재 ${formatMillions(team.payroll)}`;
-      g.progressPct = ok ? 100 : Math.max(20, Math.round((limit / Math.max(1, team.payroll)) * 88));
+      const total = limit === cba.firstApron ? apronPay(team) : team.payroll;
+      const ok = total <= limit;
+      g.currentLabel = `현재 ${formatMillions(total)}`;
+      g.progressPct = ok ? 100 : Math.max(20, Math.round((limit / Math.max(1, total)) * 88));
       g.status = ok ? 'achieved' : 'at_risk';
     } else if (g.id === 'goal-reb-fin') {
       const ok = team.payroll <= cba.luxuryTax;

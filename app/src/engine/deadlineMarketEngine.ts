@@ -1,6 +1,6 @@
 import { getSeasonCalendarMeta } from './schedule';
 import {changeClub} from './contractRecord';
-import {bookRelease,leagueYear,cancelRelease,payroll} from './financeBook';
+import {apronExtras,apronPay,bindCap,bookRelease,convertMle,leagueYear,cancelRelease,payroll} from './financeBook';
 import { detailFor } from './playerGrowth';
 import type {
   ActivityLog,
@@ -118,20 +118,20 @@ export function canClaimWaiverPlayer(
   }
 
   const salary = entry.originalSalary;
-  const projected = team.payroll + salary;
+  const projected = apronPay(team) + salary + apronExtras([entry.player],team.finance?.year ?? leagueYear(entry.waivedDate));
 
   if (team.hardCap === '1st' && projected > cba.firstApron) {
     return {
       eligible: false,
       method: '1st 하드캡 초과',
-      reason: `클레임 시 페이롤(${formatMillions(projected)})이 1st Apron 하드캡(${formatMillions(cba.firstApron)})을 초과합니다.`,
+      reason: `클레임 시 에이프런 산입액(${formatMillions(projected)})이 1st Apron 하드캡(${formatMillions(cba.firstApron)})을 초과합니다.`,
     };
   }
   if (team.hardCap === '2nd' && projected > cba.secondApron) {
     return {
       eligible: false,
       method: '2nd 하드캡 초과',
-      reason: `클레임 시 페이롤(${formatMillions(projected)})이 2nd Apron 하드캡(${formatMillions(cba.secondApron)})을 초과합니다.`,
+      reason: `클레임 시 에이프런 산입액(${formatMillions(projected)})이 2nd Apron 하드캡(${formatMillions(cba.secondApron)})을 초과합니다.`,
     };
   }
 
@@ -193,8 +193,8 @@ export function canSignBuyoutPlayer(
     };
   }
 
-  const isOverFirstApron = team.payroll + proratedSalary >= cba.firstApron;
-  const isOverSecondApron = team.payroll >= cba.secondApron;
+  const isOverFirstApron = apronPay(team) + proratedSalary > cba.firstApron;
+  const isOverSecondApron = apronPay(team) > cba.secondApron;
   if (isOverFirstApron && candidate.previousSalary > cba.nonTaxMle) {
     const tierText = isOverSecondApron ? '2nd Apron 초과' : '1st Apron 초과';
     return {
@@ -215,7 +215,7 @@ export function canSignBuyoutPlayer(
     };
   }
 
-  const projected = team.payroll + proratedSalary;
+  const projected = apronPay(team) + proratedSalary;
   if (team.hardCap === '1st' && projected > cba.firstApron) {
     return {
       eligible: false,
@@ -448,7 +448,7 @@ function buildBuyoutCandidateFromWaiver(
       if (t.id === entry.waivedByTeamId) return false;
       const stance = getTeamLiveStance(t, teams);
       if (stance === 'Seller') return false;
-      if (t.payroll >= cba.firstApron && entry.originalSalary > cba.nonTaxMle) return false;
+      if (apronPay(t) >= cba.firstApron && entry.originalSalary > cba.nonTaxMle) return false;
       return t.players.filter((p) => !p.isTwoWay).length < 15;
     })
     .sort((a, b) => b.wins - a.wins || b.teamOvr - a.teamOvr)
@@ -472,6 +472,12 @@ function buildBuyoutCandidateFromWaiver(
 /**
  * Signs an available Buyout Market veteran for the user's team after enforcing all 2026-27 CBA rules.
  */
+function buyoutApron(t: Team,candidate: BuyoutCandidate,cba:CBAConfig) {
+  if (candidate.previousSalary > cba.nonTaxMle)
+    bindCap(t,'1st','비납세 MLE보다 높은 계약을 해지한 선수 영입');
+  convertMle(t,cba);
+}
+
 export function signBuyoutMarketPlayer(params: {
   market: DeadlineMarketState;
   teams: Team[];
@@ -521,6 +527,7 @@ export function signBuyoutMarketPlayer(params: {
     payroll: team.payroll + check.proratedSalary,
     teamOvr: computeTeamOvr(nextPlayers),
   };
+  buyoutApron(nextTeam,cand,cba);
 
   const nextTeams = [...teams];
   nextTeams[teamIdx] = nextTeam;
@@ -634,6 +641,7 @@ export function advanceDeadlineMarket(params: {
       changeClub(claimedPlayer,seasonStartYear);
       winner.players = [...winner.players, claimedPlayer];
       winner.payroll += entry.originalSalary;
+      convertMle(winner,cba);
       winner.teamOvr = computeTeamOvr(winner.players);
 
       // Offset waiving team's dead cap when another team claims the contract!
@@ -932,6 +940,7 @@ export function advanceDeadlineMarket(params: {
       };
       suitor.players = [...suitor.players, signedPlayer];
       suitor.payroll += prorated;
+      buyoutApron(suitor,cand,cba);
       suitor.teamOvr = computeTeamOvr(suitor.players);
 
       nextBuyouts[i] = {

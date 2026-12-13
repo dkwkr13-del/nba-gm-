@@ -24,6 +24,31 @@ def run(page, url, folder, errors, samples):
     expect(taxes).to_contain_text("2022–23")
     expect(taxes).to_contain_text("공개 기록")
     check_sizes(page, taxes, folder, "121-tax")
+    click("#fn-apron")
+    ap = page.locator("#ap-desk")
+    page.select_option("#ap-club", "GSW")
+    expect(ap.locator("#ap-room2")).to_have_text("$349,569 여유")
+    page.select_option("#ap-exit", "gsw-moses-moody")
+    page.fill("#ap-receive", "12,500,000")
+    expect(ap.locator("#ap-outgoing")).to_have_text("$13,000,000")
+    expect(ap.locator("#ap-room2")).to_have_text("$849,569 여유")
+    check_sizes(page, ap, folder, "138-scenario")
+    click("#ap-year-1")
+    expect(ap.locator("#ap-extra")).to_have_text("$574,075")
+    expect(ap.locator("#ap-receive")).to_have_value("")
+    expect(ap.locator("#ap-exit")).to_have_value("")
+    click("#ap-year-0")
+    page.select_option("#ap-club", "DEN")
+    expect(ap.locator("#ap-total")).to_have_text("$225,078,012")
+    expect(ap.locator("#ap-extra")).to_have_text("$5,617,500")
+    expect(ap.locator('[data-player="den-aaron-gordon"]')).to_contain_text(
+        "$31,978,037"
+    )
+    check_sizes(page, ap, folder, "137-apron")
+    page.fill("#ap-receive", "-42")
+    expect(ap.locator("[role=alert]")).to_be_visible()
+    click("#ap-reset")
+    expect(ap.locator("#ap-receive")).to_have_value("")
     click("#fn-audit")
     node = page.locator("#audit-desk")
     page.fill("#au-search", "Derrick White")
@@ -38,21 +63,21 @@ def run(page, url, folder, errors, samples):
         "계약표 판단 보류 필터"
     )
     page.select_option("#au-filter", "unresolved")
-    expect(node.locator("[data-asset]")).to_have_count(21)
+    expect(node.locator("[data-asset]")).to_have_count(14)
     click('[data-asset="bkn-keon-ellis"]')
     expect(node).to_contain_text("총액은 같습니다")
-    click('[data-asset="phx-dillon-brooks"]')
-    expect(node).to_contain_text("공개 인센티브와 같습니다")
-    expect(node.locator("#au-unresolved")).to_contain_text("$1,000,000")
-    expect(node.locator("#au-espn")).to_contain_text("공개 기본급과 일치")
+    click('[data-asset="dal-pj-washington"]')
+    expect(node.locator("#au-unresolved")).to_contain_text("$88,762,437")
+    expect(node.locator("#au-unresolved")).to_contain_text("$88,762,440")
     check_sizes(page, node, folder, "127-conflict")
     click('[data-asset="hou-isaiah-crawford"]')
     expect(node.locator("#au-unresolved")).to_contain_text("$90")
     expect(node.locator("#au-deal")).to_contain_text("$11,274,781")
     for value, count in [
-        ("deal", 75),
+        ("deal", 78),
+        ("bonus", 30),
         ("minimum", 28),
-        ("projection", 3),
+        ("projection", 4),
         ("mutual", 6),
         ("second", 9),
     ]:
@@ -78,6 +103,28 @@ def run(page, url, folder, errors, samples):
     expect(node.locator("#au-deal")).to_contain_text("$255,200,000")
     expect(node).to_contain_text("로즈")
     check_sizes(page, node, folder, "135-extension")
+    click('[data-asset="phx-devin-booker"]')
+    expect(node.locator("#au-projected-total")).to_have_text("$137,492,882")
+    page.locator("#au-slider").press("Home")
+    expect(node.locator("#au-projection .applied")).to_contain_text("105%")
+    expect(node.locator("#au-projected-total")).to_have_text("$133,257,180")
+    page.locator("#au-slider").press("End")
+    expect(node.locator("#au-projection .applied")).to_contain_text("35%")
+    expect(node.locator("#au-projected-total")).to_have_text("$145,310,847")
+    click("#au-projection button")
+    expect(node.locator("#au-projected-total")).to_have_text("$137,492,882")
+    check_sizes(page, node, folder, "139-max")
+    page.select_option("#au-filter", "bonus")
+    click('[data-asset="mil-kyle-kuzma"]')
+    expect(node.locator("#au-deal")).to_contain_text("$633,333")
+    expect(node.locator("#au-deal")).to_contain_text("$425,000")
+    expect(node.locator("#au-deal")).to_contain_text("$2,575,000")
+    check_sizes(page, node, folder, "140-kicker")
+    page.select_option("#au-filter", "deal")
+    click('[data-asset="phx-dillon-brooks"]')
+    expect(node.locator("#au-deal")).to_contain_text("$1,000,000")
+    expect(node.locator("#au-unresolved")).to_have_count(0)
+    expect(node.locator("#au-espn")).to_contain_text("공개 기본급과 일치")
     page.select_option("#au-filter", "moved")
     expect(node.locator("[data-asset]")).to_have_count(4)
     click('[data-asset="bkn-michael-porter-jr"]')
@@ -85,7 +132,7 @@ def run(page, url, folder, errors, samples):
     expect(node).to_contain_text("NOP")
     expect(node).to_contain_text("BKN")
     page.select_option("#au-filter", "correction")
-    expect(node.locator("[data-asset]")).to_have_count(38)
+    expect(node.locator("[data-asset]")).to_have_count(48)
     click('[data-asset="lal-luka-doncic"]')
     expect(node.locator("#au-limit")).to_contain_text("$49,488,300")
     expect(node.locator("#au-limit")).to_contain_text("$48,299,643")
@@ -237,6 +284,17 @@ def run(page, url, folder, errors, samples):
         assert all(
             14 <= sum(not p["isTwoWay"] for p in t["players"]) <= 15 for t in clubs
         )
+
+        def bonus(t):
+            return sum(
+                row.get("unlikely", 0)
+                for p in t["players"]
+                if not p["isTwoWay"]
+                for row in p.get("salarySchedule", [])
+                if row["year"] == 2026
+            )
+
+        assert sum(bonus(t) for t in clubs) == 43429384
         for t in clubs:
             amounts = [c["amounts"][0] for c in t["finance"]["charges"]]
             assert sum(amounts) == t["deadCap"]
@@ -246,7 +304,7 @@ def run(page, url, folder, errors, samples):
                 == t["payroll"]
             )
             if t["hardCap"]:
-                assert t["payroll"] <= (
+                assert t["payroll"] + bonus(t) <= (
                     209015000 if t["hardCap"] == "1st" else 221686000
                 ), t["id"]
         minny = next(t for t in clubs if t["id"] == "MIN")
@@ -265,6 +323,7 @@ def run(page, url, folder, errors, samples):
         click("#pk-audit")
         expect(node).to_contain_text("420")
         actual = json.loads(export_game(page, Path(tmp), "roundtrip").read_bytes())
+        assert [bonus(t) for t in actual["state"]["teams"]] == [bonus(t) for t in clubs]
         assert [t["picks"] for t in actual["state"]["teams"]] == [
             t["picks"] for t in clubs
         ]

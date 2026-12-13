@@ -1,5 +1,5 @@
 import type { Team, Player, FreeAgent, CBAConfig, PlayerSeasonStats, PlayerBoxLine } from '../types/game';
-import { payroll, projectedCba, bookRelease, releaseQuote } from './financeBook';
+import { apronPay, convertMle, payroll, projectedCba, bookRelease, releaseQuote } from './financeBook';
 import { computeTeamOvr } from '../utils/format';
 import { signedService } from './contractRecord';
 import { preparePlayer, detailFor, roll } from './playerGrowth';
@@ -10,7 +10,7 @@ export const SHORT_ROSTER_LIMIT = 90;
 // 연봉이 사치세에 가까우면 끝자리 한 칸을 투웨이 전환에 쓰기 위해 남겨 둔다.
 export function targetSize(t: Team, c: CBAConfig, year: number) {
   const draw = roll([year, t.id, 'slot'].join('/'));
-  return t.payroll > c.secondApron || draw < (t.payroll > c.luxuryTax - 3e6 ? 0.9 : 0.25) ? 14 : 15;
+  return apronPay(t) > c.secondApron || draw < (t.payroll > c.luxuryTax - 3e6 ? 0.9 : 0.25) ? 14 : 15;
 }
 function slots(t: Team) {
   return t.players.filter((p) => !p.isTwoWay).length;
@@ -48,7 +48,7 @@ export function standardTerms(t: Team, p: Player, c: CBAConfig, year: number, da
       ? '정규시즌 종료 전에만 전환할 수 있습니다.'
       : slots(t) >= 15
         ? '정규 계약 한 자리가 필요합니다.'
-        : cost > hard
+        : apronPay(t,cost) > hard
           ? '전환 시 하드캡을 초과합니다.'
           : '';
   return { salary, cost, following: projectedCba(c).vetMinCapHit, blocked };
@@ -91,6 +91,7 @@ export function convertTwoWay(t: Team, id: string, c: CBAConfig, year: number, d
   ];
   stats.converted.push({ id, name: p.name, date });
   t.payroll = payroll(t);
+  convertMle(t,c);
   t.teamOvr = computeTeamOvr(t.players);
 }
 

@@ -1,3 +1,4 @@
+import { apronPay } from './financeBook';
 import {salaryMatch,recordExchange} from './exchange';
 import { validateLedger } from './pickLedger';
 import { remember, relation } from './gmRelations';
@@ -161,7 +162,6 @@ export function validateDraftNightTrade(params: {
 
     const outStd = outPlayers.filter((p) => !p.isTwoWay);
     const inStd = inPlayers.filter((p) => !p.isTwoWay);
-    const outSalary = outStd.reduce((a, p) => a + p.salary, 0);
     const inSalary = inStd.reduce((a, p) => a + p.salary, 0);
 
     if (outStd.length > 0 || inStd.length > 0) {
@@ -173,11 +173,10 @@ export function validateDraftNightTrade(params: {
         );
       }
 
-      const postPayroll = team.payroll - outSalary + inSalary;
-      if (team.hardCap === '1st' && postPayroll > cba.firstApron && postPayroll > team.payroll) {
+      if (team.hardCap === '1st' && match.postApron > cba.firstApron && match.postApron > match.preApron) {
         reasons.push(`${team.abbr}: 1st Apron 하드캡(${formatMillions(cba.firstApron)}) 초과 불가`);
       }
-      if (team.hardCap === '2nd' && postPayroll > cba.secondApron && postPayroll > team.payroll) {
+      if (team.hardCap === '2nd' && match.postApron > cba.secondApron && match.postApron > match.preApron) {
         reasons.push(`${team.abbr}: 2nd Apron 하드캡(${formatMillions(cba.secondApron)}) 초과 불가`);
       }
 
@@ -218,7 +217,7 @@ export function validateDraftNightTrade(params: {
 
     const out1R = side.outFuturePicks.filter((pk) => pk.round === '1R');
     if (out1R.length > 0 && !team.picks.ledger) {
-      if (team.payroll >= cba.secondApron) {
+      if (apronPay(team) >= cba.secondApron) {
         const forbidden7th = out1R.find((pk) => Number(pk.year) >= seasonStartYear + 7);
         if (forbidden7th) {
           reasons.push(`${team.abbr}: 2nd Apron 초과 팀은 ${forbidden7th.year}년 1R 픽을 트레이드할 수 없습니다.`);

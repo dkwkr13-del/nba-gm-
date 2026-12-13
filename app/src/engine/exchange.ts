@@ -1,5 +1,5 @@
 import type { CBAConfig, Player, Team } from '../types/game';
-import { apronAfterTrade, bindCap, book, leagueYear } from './financeBook';
+import { apronAfterTrade, apronExtras, bindCap, book, convertMle, leagueYear } from './financeBook';
 
 export type Tpe = {
   id: string;
@@ -48,10 +48,12 @@ export function salaryMatch(t: Team, outs: Player[], ins: Player[], cba: CBAConf
   const sum = (p: Player[]) => p.reduce((n, v) => n + v.salary, 0);
   const matched = incoming.filter((p) => !minException(p, cba));
   const exempt = sum(incoming) - sum(matched);
-  const post = t.payroll + sum(incoming) - sum(out);
+  const preApron = t.payroll + apronExtras(t.players, year);
+  const postApron =
+    preApron + sum(incoming) - sum(out) + apronExtras(incoming, year) - apronExtras(out, year);
   const credit = out.map((p) => tradeCredit(p, year));
   const total = credit.reduce((n, v) => n + v, 0);
-  const normal = post > cba.firstApron ? total : maxBand(total, cba);
+  const normal = postApron > cba.firstApron ? total : maxBand(total, cba);
   const room = Math.max(0, cba.salaryCap - t.payroll + sum(out));
   let maxIn = Math.max(room, normal + exempt);
   let err: string | undefined;
@@ -65,8 +67,8 @@ export function salaryMatch(t: Team, outs: Player[], ins: Player[], cba: CBAConf
           e.date <= date &&
           e.end >= date &&
           e.amount >= matched[0].salary &&
-          !(post > cba.firstApron && leagueYear(e.date) < year) &&
-          !(post > cba.secondApron && e.snt)
+          !(postApron > cba.firstApron && leagueYear(e.date) < year) &&
+          !(postApron > cba.secondApron && e.snt)
       )
       .sort((a, b) => a.end.localeCompare(b.end) || a.amount - b.amount)[0];
     if (tpe) {
@@ -74,12 +76,12 @@ export function salaryMatch(t: Team, outs: Player[], ins: Player[], cba: CBAConf
       cap = leagueYear(tpe.date) === year ? null : '1st';
     }
   }
-  if (!tpe && post > cba.secondApron && credit.length >= 2 && sum(matched) > Math.max(...credit))
+  if (!tpe && postApron > cba.secondApron && credit.length >= 2 && sum(matched) > Math.max(...credit))
     err = t.id + ' · 2nd Apron 초과 팀은 연봉 합산(Aggregation) 불가';
-  else if (!tpe && post > cba.firstApron && sum(matched) > total)
+  else if (!tpe && postApron > cba.firstApron && sum(matched) > total)
     err = t.id + ' · 1st Apron 초과 시 송출 연봉의 100%까지 수령 가능';
   const issued = sum(out) - (tpe ? 0 : sum(incoming));
-  return { maxIn, cap, err, tpe, issued: Math.max(0, issued), exempt };
+  return { maxIn, cap, err, tpe, preApron, postApron, issued: Math.max(0, issued), exempt };
 }
 export function recordExchange(
   before: Team,
@@ -112,6 +114,7 @@ export function recordExchange(
     m.cap,
     m.tpe ? '전년도 TPE 사용' : m.cap === '1st' ? '트레이드 연봉 추가 수령' : '트레이드 연봉 합산'
   );
+  convertMle(t, cba, m.postApron);
   if (m.issued > 0)
     issueTpe(
       t,

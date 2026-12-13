@@ -58,6 +58,7 @@ export interface DealReview {
 export type ContractLink = {
   deal?: DealReview;
   unlikely?: number[];
+  incentiveNote?: string;
   team: string;
   slug?: string;
   alias?: boolean;
