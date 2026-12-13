@@ -261,6 +261,7 @@ export interface TeamTactics {
 }
 
 export interface Team {
+  affiliateReviewDate?: string;
   staffGuarantee?:number;
   minutePlan?:Record<string,number>;
   campBonuses?:{id:string;name:string;bonus:number;year:number}[];

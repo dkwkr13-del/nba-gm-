@@ -1,5 +1,5 @@
 import { roll } from './playerGrowth';
-import type { Team, Player, FreeAgent } from '../types/game';
+import type { Team, Player, FreeAgent, PlayerSeasonStats } from '../types/game';
 import { addDaysIso } from '../utils/format';
 
 export const scheduleSize = 50;
@@ -85,12 +85,53 @@ function play(p: AffiliatePlayer, date: string, year: number, round: number) {
   };
 }
 
+type Usage = Record<string, Pick<PlayerSeasonStats, 'gp' | 'min' | 'starts'>>;
+
+// 본팀에서 기회가 적은 어린 정규 계약자에게만 짧은 실전 기회를 준다.
+// 현재 시즌 출장과 연령·경력으로 고르며 원지명 순번이나 숨은 성장 상한은 참조하지 않는다.
+function developmentLoan(t: Team, round: number, depth: number, games: Usage) {
+  if (round < 8 || round > 32 || round % 4 !== 0 || t.wins + t.losses < 10 || depth < 12) return;
+  if (t.players.some((p) => !p.isTwoWay && p.gLeagueAssigned)) return;
+  let choice: Player | undefined;
+  let least = Infinity;
+  for (const p of t.players) {
+    const pro = p.serviceRecord?.total ?? p.rookieMeta?.yearsPro;
+    if (
+      p.isTwoWay ||
+      p.age > 23 ||
+      pro == null ||
+      pro > 2 ||
+      p.ovr > 73 ||
+      p.gLeagueStats?.gp ||
+      p.gLeagueAdaptationGames ||
+      p.injury ||
+      p.minuteCapGames ||
+      (p.loadManagement && p.loadManagement !== 'normal') ||
+      t.starterIds?.includes(p.id) ||
+      t.minutePlan?.[p.id]
+    )
+      continue;
+    const row = games[p.id];
+    if (row && (row.starts || row.min >= 8 * Math.max(1, row.gp))) continue;
+    const time = row?.min ?? 0;
+    if (!choice || time < least || (time === least && p.id < choice.id)) {
+      choice = p;
+      least = time;
+    }
+  }
+  if (choice) {
+    choice.gLeagueAssigned = true;
+    choice.gLeagueAdaptationGames = 0;
+  }
+}
+
 export function affiliateDay(
   teams: Team[],
   day: string,
   year: number,
   user: string | null,
-  market: FreeAgent[] = []
+  market: FreeAgent[] = [],
+  games?: Usage
 ) {
   const round = affiliateIndex(day, year);
   if (!round) return;
@@ -101,20 +142,25 @@ export function affiliateDay(
     f.gLeagueStats = candidate.gLeagueStats;
   }
   for (const t of teams) {
+    if (t.affiliateReviewDate && t.affiliateReviewDate >= day) continue;
     for (const p of t.players) play(p, day, year, round);
     if (t.id === user) continue;
+    t.affiliateReviewDate = day;
+    const depth = t.players.filter(
+      (p) => !p.isTwoWay && !p.injury && !p.gLeagueAssigned && p.loadManagement !== 'rest_next'
+    ).length;
     const available = t.players.filter(
       (p) => !p.injury && !p.gLeagueAssigned && (!p.isTwoWay || (p.twoWayGames ?? 0) < 50)
     ).length;
     for (const p of t.players) {
-      if (p.injury) continue;
+      if (p.injury && round !== scheduleSize) continue;
       if (p.gLeagueAssigned) {
         const st = p.gLeagueStats;
         if (
           round === scheduleSize ||
           available < 10 ||
-          !p.isTwoWay ||
-          (st && st.gp >= 12 && st.ppg >= 15 && round % 4 === 0)
+          (!p.isTwoWay && (!games || depth < 10 || (st && (st.gp >= 16 || (st.gp >= 10 && st.ppg >= 17))))) ||
+          (p.isTwoWay && st && st.gp >= 12 && st.ppg >= 15 && round % 4 === 0)
         ) {
           p.gLeagueAssigned = false;
           p.gLeagueAdaptationGames = 3;
@@ -133,6 +179,7 @@ export function affiliateDay(
         p.gLeagueAdaptationGames = 0;
       }
     }
+    if (games) developmentLoan(t, round, depth, games);
   }
 }
 

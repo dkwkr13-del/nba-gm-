@@ -634,7 +634,7 @@ function* calendarSteps(
   function closeDays(until:string) {
     while(calendarCursor<until){
       const day=addDaysIso(calendarCursor,1);
-      affiliateDay(nextTeams,day,state.seasonStartYear,state.userTeamId,regularMarket);
+      affiliateDay(nextTeams,day,state.seasonStartYear,state.userTeamId,regularMarket,nextStats);
       if(calendarCursor<deadline&&settled.length+priorTrades<15){
         const market=simulateAiTradesForWindow(nextTeams,state.userTeamId,state.cba,calendarCursor,day,state.season,
             state.seasonStartYear,priorTrades+settled.length);
