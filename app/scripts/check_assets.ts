@@ -19,6 +19,17 @@ if (process.argv[2] === '--report') {
   audit();
 }
 function audit() {
+  const paths: { mixed: string[]; lottery: string[] } = { mixed: [], lottery: [] };
+  function trace(key: keyof typeof paths, entries: DraftPickSlot[]) {
+    const row = Array<string>(60).fill('------');
+    for (const slot of entries) {
+      const i = slot.pickNumber - 1;
+      if (row[i] !== '------' || slot.round !== (i < 30 ? 1 : 2))
+        throw Error('순번 중복 또는 라운드 불일치 ' + slot.pickNumber);
+      row[i] = slot.originalTeamId + slot.ownerTeamId;
+    }
+    paths[key].push(row.join(''));
+  }
   const options = new Map(openingPicks.map((v) => [v.id, new Set<string>()]));
   const names = data.teams.map((t) => t.id);
   let key = 20261213;
@@ -53,6 +64,7 @@ function audit() {
             );
       const results = ledgerSlots(slots, teams, year);
       if (results.length !== (year >= 2029 ? 59 : 60)) throw Error('박탈 장수 오류 ' + year);
+      trace('mixed', results);
       for (const v of results) {
         if (!names.includes(v.ownerTeamId)) throw Error('양수인 누락 ' + v.ownerTeamId);
         options.get([v.originalTeamId, year, v.round].join(':'))!.add(v.ownerTeamId);
@@ -73,6 +85,7 @@ function audit() {
         new Set(entries.map((e) => e.pickNumber)).size !== entries.length
       )
         throw Error('추첨 정산 순번 충돌 ' + year);
+      trace('lottery', entries);
       for (const item of entries) {
         const { originalTeamId, ownerTeamId, round } = item;
         const id = [originalTeamId, year, round].join(':');
@@ -81,5 +94,5 @@ function audit() {
       }
     }
   }
-  console.log(JSON.stringify({ n, list, examples }));
+  console.log(JSON.stringify({ n, list, examples, paths }));
 }

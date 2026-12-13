@@ -4,6 +4,7 @@ from argparse import ArgumentParser
 from pathlib import Path
 import json
 import subprocess
+from pick_check import check_paths, distinctions
 
 APP = Path(__file__).resolve().parents[1]
 OUT = APP / "audit/allocations.json"
@@ -46,9 +47,24 @@ def main():
         if sum(count for count, run in series.values()) != (0 if lost else DRAWS):
             raise ValueError(f"{r['id']} 수령 구단별 합계 불일치")
         constrained += lost or sorted(r["ref"]["clubs"]) == sorted(series)
+    proof = check_paths(rows)
+    review = distinctions(by_id, examples, details["picks"])
+    if len(review["gaps"]) != 420 - constrained:
+        raise ValueError("차이 분류 누락")
+    for name, record in proof.items():
+        print(
+            f"{name} · 검산 {record['entries']:,}건 · 지명 {record['assigned']:,}건 · 박탈 {record['forfeited']:,}건"
+        )
     data = (
         json.dumps(
-            {"draws": DRAWS, "owners": by_id, "examples": examples},
+            {
+                "draws": DRAWS,
+                "owners": by_id,
+                "examples": examples,
+                "review": review,
+                "checks": proof,
+            },
+            ensure_ascii=False,
             separators=(",", ":"),
         )
         + "\n"

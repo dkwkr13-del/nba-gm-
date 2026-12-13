@@ -149,6 +149,25 @@ def run(page, url, folder, errors, samples):
     page.select_option("#au-team", "")
     expect(node.locator(".au-metrics")).to_contain_text("343장")
     expect(node.locator(".au-metrics")).to_contain_text("77장")
+    click("#au-review summary")
+    expect(node.locator("#au-review")).to_contain_text("1,720,320")
+    for category, count in [
+        ("more", 49),
+        ("less", 8),
+        ("interpret", 4),
+        ("transfer", 5),
+        ("constrained", 2),
+        ("date", 4),
+        ("both", 5),
+    ]:
+        click('[data-group="' + category + '"]')
+        expect(node.locator("[data-asset]")).to_have_count(count)
+    click('[data-asset="PHI:2027:2"]')
+    expect(node.locator("#au-gap")).to_contain_text("양쪽에 다른 후보")
+    expect(node.locator("#au-gap")).to_contain_text("PHI")
+    expect(node.locator("#au-gap")).to_contain_text("LAC")
+    check_sizes(page, node, folder, "136-gaps")
+    click("#au-review summary")
     page.select_option("#au-filter", "restricted321")
     expect(node.locator("[data-asset]")).to_have_count(2)
     click('[data-asset="BOS:2028:2"]')

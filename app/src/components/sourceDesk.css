@@ -163,7 +163,7 @@
   grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr));
   gap: 6px;
 }
-@container (min-width: 960px) {
+@container (min-width: 590px) {
   #audit-desk #au-deal .au-facts:has(> div:nth-child(6)) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -580,3 +580,21 @@
   background: #163954;
   font-weight: 700;
 }
+
+#audit-desk #au-review {
+  margin: 8px 0 14px;
+  font-size: 13px;
+  color: #cad9ea;
+}
+#audit-desk #au-review p { margin: 8px 0; }
+#audit-desk #au-review summary { cursor: pointer; color: #92d5fd; }
+#audit-desk .au-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr));
+  gap: 7px;
+  margin-bottom: 8px;
+}
+#audit-desk .au-groups button { justify-content: space-between; text-align: left; }
+#audit-desk .au-groups b { font-variant-numeric: tabular-nums; color: #ffcf86; }
+#audit-desk #au-gap h4 { color: #ffce87; margin: 0 0 6px; font-size: 13px; }
+#audit-desk #au-gap .au-claims > div { background: #142033; border: 1px solid #304055; }

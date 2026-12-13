@@ -23,13 +23,18 @@ type Section = (typeof tabs)[number][0];
 type Contract = (typeof openingContracts)[number];
 const owners: Record<string, string[]> = allocations.owners;
 const examples: ExampleIndex = allocations.examples;
+const { groups, gaps } = allocations.review as {
+  groups: Record<string, { title: string; n: number }>;
+  gaps: Record<string, { kind: string; game: string[]; listed: string[] }>;
+};
+const checks = allocations.checks;
 const allPicks = openingPicks.map((row) => {
   const reported = row.ref.status === 'lost' ? [] : [...row.ref.clubs].sort();
   const settled = Object.keys(examples[row.id]).sort();
   const restricted = (owners[row.id] ?? []).join() !== settled.join();
   const difference = settled.join() !== reported.join();
   const later = (row.ref.latest ?? '') > '2026-12-05';
-  return { ...row, settled, difference, later, restricted };
+  return { ...row, settled, difference, later, restricted, gap: gaps[row.id] };
 });
 type Pick = (typeof allPicks)[number];
 const clubs = [...league.teams].sort((a, b) => a.id.localeCompare(b.id));
@@ -463,6 +468,21 @@ function PickView({ v }: { v: Pick }) {
         {allocations.draws.toLocaleString('ko-KR')}개 경로를 7년씩 추첨했습니다. 추가 거래와 2차 에이프런
         재초과는 제외하고 2030년 이후에도 같은 추첨 규칙을 적용했습니다.
       </small>
+      {v.gap && (
+        <section id="au-gap">
+          <h4>{groups[v.gap.kind].title}</h4>
+          <div className="au-claims">
+            <div>
+              <small>공개 요약에만 표시</small>
+              <b>{joined(v.gap.listed)}</b>
+            </div>
+            <div>
+              <small>게임 정산에서만 확인</small>
+              <b>{joined(v.gap.game)}</b>
+            </div>
+          </div>
+        </section>
+      )}
       {v.restricted && (
         <p className="au-callout">
           라운드와 연도를 독립적으로 섞었을 때의 수령 후보는 {joined(owners[v.id])}입니다. 3-2-1의 순위 제한을
@@ -732,6 +752,9 @@ const filters = {
   ],
   picks: [
     ['diff', '수령 후보 차이'],
+    ...Object.entries(groups)
+      .filter(([k]) => !['constrained', 'date'].includes(k))
+      .map(([k, g]) => ['gap-' + k, g.title]),
     ['restricted321', '추첨 규칙 영향'],
     ['after', '기준일 이후'],
     ['lost', '박탈'],
@@ -786,6 +809,7 @@ export function SourceDesk({ team, start = 'contracts' }: { team: string; start?
             (!filter ||
               filter === v.ref.status ||
               (filter === 'diff' && v.difference) ||
+              (v.gap && filter === 'gap-' + v.gap.kind) ||
               (filter === 'restricted321' && v.restricted) ||
               (filter === 'lock' && v.lock) ||
               (filter === 'after' && v.later)) &&
@@ -850,7 +874,7 @@ export function SourceDesk({ team, start = 'contracts' }: { team: string; start?
                 ]
               : [
                   ['전체 원픽', allPicks.length + '장'],
-                  ['수령 후보 일치', allPicks.length - counts.diff + '장'],
+                  ['요약 일치 · 박탈 포함', allPicks.length - counts.diff + '장'],
                   ['수령 후보 차이', counts.diff + '장'],
                   ['박탈', counts.lost + '장'],
                 ]
@@ -861,6 +885,43 @@ export function SourceDesk({ team, start = 'contracts' }: { team: string; start?
               </div>
             ))}
           </div>
+          {tab === 'picks' && (
+            <details id="au-review">
+              <summary>수령 후보가 다른 {counts.diff}장 · 분류별로 보기</summary>
+              <p>
+                2027~2033년 원픽을 임의 순서와 3-2-1 추첨으로 각각 {allocations.draws.toLocaleString('ko-KR')}
+                회 정산했습니다. 게임과 별도로 수령 규칙을 계산해 박탈을 포함한{' '}
+                {(checks.mixed.entries + checks.lottery.entries).toLocaleString('ko-KR')}건을 대조했습니다.
+                공개 요약과의 차이는 아래 일곱 가지로 나눴습니다.
+              </p>
+              <div className="au-groups">
+                {Object.entries(groups).map(([key, g]) => {
+                  const value =
+                    key === 'constrained' ? 'restricted321' : key === 'date' ? 'after' : 'gap-' + key;
+                  return (
+                    <button
+                      key={key}
+                      data-group={key}
+                      aria-pressed={filter === value}
+                      onClick={() => {
+                        select('');
+                        selectYear('');
+                        search('');
+                        selectRow('');
+                        choose(filter === value ? 'diff' : value);
+                      }}
+                    >
+                      {g.title} <b>{g.n}장</b>
+                    </button>
+                  );
+                })}
+              </div>
+              <small>
+                분류를 누르면 구단·연도·검색어 필터를 해제해 전체 리그에서 찾습니다. 표본에 없는 경우도
+                가능하므로 공개 자료의 오류율로 해석하지 마세요.
+              </small>
+            </details>
+          )}
           <div className="au-controls">
             <select
               id="au-team"
