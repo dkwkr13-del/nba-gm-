@@ -77,7 +77,7 @@ function counterOffer(ctx: Context, offer: Offer, user: Team, target: string): T
   return best;
 }
 
-export function negotiate(ctx: Context, offer: Offer): Team[] | undefined {
+export function negotiate(ctx: Context, offer: Offer, source?: {inboxMessageId:string; expiresDate:string}): Team[] | undefined {
   const result = inspect(ctx,offer);
   if (!result || result.blocked) return;
   const { user, others, ai, talk, key, limit } = result;
@@ -118,9 +118,11 @@ export function negotiate(ctx: Context, offer: Offer): Team[] | undefined {
         (repeat ? ' · 조건 반복' : harsh ? ' · 가치 부족' : '') },
       false, closed && !ev.accepted ? plusDays(date,2) : undefined);
   }
+  const expires = plusDays(date,3);
   owner.tradeTalks = { ...Object.fromEntries(Object.entries(user.tradeTalks ?? {})
     .filter(([,v]) => v.expires >= date && v.status !== 'closed')),
-    [key]: { offer, counter, round, replies, expires: plusDays(date,3),
+    [key]: { offer, counter, round, replies, sourceMessage: source?.inboxMessageId,
+      expires: source && source.expiresDate < expires ? source.expiresDate : expires,
       status: ai.allAccepted ? 'agreed' : closed ? 'closed' : 'open' } };
   return next;
 }

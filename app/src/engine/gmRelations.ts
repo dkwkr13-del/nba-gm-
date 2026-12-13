@@ -3,6 +3,7 @@ import type { MultiTeamTradeProposal, Player, Team } from '../types/game';
 type Memory = { date: string; text: string; delta: number; signature?: string };
 export type Relation = { trust: number; deals: number; history: Memory[]; resumeOn?: string };
 export type Talk = {
+  sourceMessage?: string;
   offer: MultiTeamTradeProposal;
   counter?: { proposal: MultiTeamTradeProposal; request: string };
   round: number;

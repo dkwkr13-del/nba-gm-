@@ -2,7 +2,7 @@ import type { PersistedGameSnapshot } from '../types/game';
 
 export interface StartScene {
   snapshot: PersistedGameSnapshot;
-  tab: 'draft' | 'news' | 'schedule' | 'office' | 'standings' | 'finance' | 'dev' | 'fa';
+  tab: 'draft' | 'news' | 'schedule' | 'office' | 'standings' | 'finance' | 'dev' | 'fa' | 'inbox';
   panel?: 'world' | 'archive' | 'lottery' | 'audit' | 'question' | 'correction';
 }
 

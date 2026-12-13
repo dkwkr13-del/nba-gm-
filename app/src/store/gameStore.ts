@@ -31,6 +31,7 @@ import { startOpeningClass } from '../engine/draftClass';
 import { answerInterview } from '../engine/draftIntel';
 import type { WorkoutFocus, InterviewTopic } from '../types/game';
 import { canSign, negotiate } from '../engine/negotiation';
+import { reconcileOffers, sourceOffer } from '../engine/tradeInbox';
 import { remember } from '../engine/gmRelations';
 import { detailFor, preparePlayer } from '../engine/playerGrowth';
 import { create } from 'zustand';
@@ -1167,7 +1168,10 @@ export const useGameStore = create<GameStore>((commit, get) => {
    let patch=typeof update==='function'?update(prev):update;
    const next={...prev,...patch};
    if(!next.userTeamId)return patch;
-   if(patch.wire)return patch.wire.asOf?patch:{...patch,wire:openedWire(next)};
+   if(patch.wire) {
+     const offers = patch.teams || patch.inbox || patch.currentDate ? reconcileOffers(next) : {};
+     return {...patch,...offers,wire:patch.wire.asOf?patch.wire:openedWire({...next,...offers})};
+   }
    if(!['jobs','frontOffice','currentDate','inbox','teams','schedule','leagueTrades','lockerRoom','scouting','freeAgency','offseason','currentAwards','deadlineMarket','recentResults','seasonHistory'].some(key=>Object.hasOwn(patch,key)))return patch;
    if (prev.playoffs && !next.offseason && next.currentDate > prev.currentDate) {
      const claims = finishWaiverWindow(next, next.currentDate);
@@ -1182,9 +1186,11 @@ export const useGameStore = create<GameStore>((commit, get) => {
      }
    }
    const workforce=updateEmployment(prev,next);
-   const after={...next,...workforce};
+   const staffed={...next,...workforce};
+   const offers = reconcileOffers(staffed);
+   const after={...staffed,...offers};
    const wire=publishWire(prev,after,signed);
-   return {...patch,...workforce,wire:employmentNews(prev,{...after,wire})};
+   return {...patch,...workforce,...offers,wire:employmentNews(prev,{...after,wire})};
  });
  const commands:GameStore={
   wire:emptyWire(),
@@ -2138,7 +2144,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
     const state = get();
     const msg = state.inbox.find((m) => m.id === messageId);
     const offer = msg?.tradeOffer;
-    if (!msg || !offer) return;
+    if (!msg || !offer || offer.status !== 'pending' || state.currentDate > offer.expiresDate) return;
     set({
       inbox: state.inbox.map((m) => (m.id === messageId ? { ...m, read: true } : m)),
       counterOfferDraft: offer,
@@ -2154,7 +2160,8 @@ export const useGameStore = create<GameStore>((commit, get) => {
 
   proposeTrade: async (proposal) => {
     if(get().offseason&&!get().freeAgency){set({toast:{message:'드래프트 당일 거래는 드래프트 화면에서, 일반 거래는 FA 개장 후에 진행하세요.',tone:'info'}});return}
-    const teams = negotiate(get(),proposal);
+    const state = get();
+    const teams = negotiate(state,proposal,sourceOffer(state,proposal));
     if (!teams) {
       set({ toast: { message: '협상 기한과 자산 보유 상태를 다시 확인하세요.', tone: 'info' } });
       return;
@@ -2214,8 +2221,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
     };
 
     // If executed as a Counter Offer to an existing Inbox offer, resolve that Inbox item
-    const draftMsgId = state.counterOfferDraft && proposal.teamIds.includes(state.counterOfferDraft.proposingTeamId)
-      ? state.counterOfferDraft.inboxMessageId : undefined;
+    const draftMsgId = sourceOffer(state, proposal, true)?.inboxMessageId;
     const baseInbox = draftMsgId
       ? state.inbox.map((m) =>
           m.id === draftMsgId && m.tradeOffer
