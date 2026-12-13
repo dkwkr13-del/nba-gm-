@@ -1,4 +1,5 @@
-import type { DraftPickSlot, DraftProspect, OffseasonState, PlayoffState, Team } from '../types/game';
+import { draw321, field321, hasLottery321 } from './lottery321';
+import type { DraftLotteryEntry, DraftPickSlot, DraftProspect, OffseasonState, PlayoffState, Team } from '../types/game';
 import {freezeOrder,ledgerSlots} from './pickLedger';
 import { roll } from './playerGrowth';
 
@@ -270,6 +271,7 @@ export function lotterySeeds(teams: Team[], playoffs?: PlayoffState | null, seed
   const sorted = [...teams].sort(
     (a, b) => pct(a) - pct(b) || roll(seed + '/tie/' + a.id) - roll(seed + '/tie/' + b.id)
   );
+  if (hasLottery321(teams)) return field321(sorted,teams,playoffs,year);
   const field = qualified.size === 16 ? sorted.filter((t) => !qualified.has(t.id)) : sorted.slice(0, 14);
   const rest = sorted.filter((t) => !field.includes(t));
   const seeds = field.map((team, i) => {
@@ -284,7 +286,7 @@ export function lotterySeeds(teams: Team[], playoffs?: PlayoffState | null, seed
   // 원본 자산의 2027 WAS 1순위 제한은 거래 이후에도 원지명권에 적용한다.
   const restricted = (id: string) => year === 2027 && id === 'WAS';
   const eligible = seeds.filter((r) => !restricted(r.id)).reduce((n, v) => n + v.weight, 0);
-  const lottery = seeds.map((row) => ({
+  const lottery: DraftLotteryEntry[] = seeds.map((row) => ({
     ...row,
     firstWeight: restricted(row.id) ? 0 : (row.weight * 1000) / eligible,
   }));
@@ -332,16 +334,28 @@ export function runDraftLottery(
 ): OffseasonState {
   const seed = [prospects[0]?.classSeed, draftYear, 'lottery'].join('/');
   const { lottery, rest, second } = lotterySeeds(teams, playoffs, seed, draftYear);
-  const pool = [...lottery];
   const first: string[] = [];
-  for (let i = 0; i < 4 && pool.length; i++) {
-    const weights = pool.map((t) => (i === 0 ? t.firstWeight : t.weight));
-    let draw = roll(seed + '/' + i) * weights.reduce((a, b) => a + b, 0);
-    const chosen = weights.findIndex((w) => (draw -= w) < 0);
-    first.push(pool.splice(chosen, 1)[0].id);
+  if (hasLottery321(teams)) {
+    const drawn = draw321(lottery, seed);
+    first.push(...drawn, ...rest);
+    const finalOrder = freezeOrder(first, teams, draftYear);
+    second.splice(0, second.length, ...finalOrder.slice(0,16).reverse(), ...finalOrder.slice(16));
+    for (const item of lottery) {
+      item.rawFinish = first.indexOf(item.id) + 1;
+      item.finish = finalOrder.indexOf(item.id) + 1;
+      item.second = second.indexOf(item.id) + 31;
+    }
+  } else {
+    const pool = [...lottery];
+    for (let i = 0; i < 4 && pool.length; i++) {
+      const weights = pool.map((t) => (i === 0 ? (t.firstWeight ?? t.weight) : t.weight));
+      let draw = roll(seed + '/' + i) * weights.reduce((a, b) => a + b, 0);
+      const chosen = weights.findIndex((w) => (draw -= w) < 0);
+      first.push(pool.splice(chosen, 1)[0].id);
+    }
+    first.push(...pool.map((t) => t.id), ...rest);
+    for (const item of lottery) item.finish = first.indexOf(item.id) + 1;
   }
-  first.push(...pool.map((t) => t.id), ...rest);
-  for (const item of lottery) item.finish = first.indexOf(item.id) + 1;
   const pickSlots = orderSlots(teams, draftYear, first, second);
   return {
     draftYear,

@@ -268,6 +268,96 @@ def claims(document, year):
     return result
 
 
+def pick_details(page):
+    """단일 양도는 거래 본문으로 재검사한다. 한 팀의 수령·양도 행을 해당 원픽의 소유 목록으로 간주하지 않는다."""
+    city = "Atlanta|Boston|Brooklyn|Charlotte|Chicago|Cleveland|Dallas|Denver|Detroit|Golden State|Houston|Indiana|L.A. Clippers|L.A. Lakers|Memphis|Miami|Milwaukee|Minnesota|New Orleans|New York|Oklahoma City|Orlando|Philadelphia|Phoenix|Portland|Sacramento|San Antonio|Toronto|Utah|Washington"
+    codes = "ATL BOS BKN CHA CHI CLE DAL DEN DET GSW HOU IND LAC LAL MEM MIA MIL MIN NOP NYK OKC ORL PHI PHX POR SAC SAS TOR UTA WAS"
+    names = dict(zip(city.split("|"), codes.split(), strict=True))
+    pattern = re.compile("|".join(re.escape(v) for v in names))
+    teams = set()
+    entries = {}
+    totals = [0, 0]
+    singles = {}
+    for table in page.xpath("//table[.//td[@data-th='Outgoing']]"):
+        rel = table.xpath(".//td[2]/@rel")[0].replace("Los Angeles", "L.A.")
+        club = names[pattern.match(rel)[0]]
+        assert club not in teams
+        teams.add(club)
+        for row in table.xpath("./tbody/tr"):
+            year = int(text(row[0]))
+            assert 2027 <= year <= 2033
+            for idx, cell in enumerate(row[1:3]):
+                for item in cell.xpath("./p[strong]"):
+                    head = text(item.find("strong"))
+                    rd = (
+                        1
+                        if "first round" in head
+                        else 2
+                        if "second round" in head
+                        else 0
+                    )
+                    assert rd and str(year) in head, head
+                    body = text(item)[len(head) :].strip()
+                    totals[idx] += 1
+                    if not idx:
+                        continue
+                    key = f"{club}:{year}:{rd}"
+                    clean = pattern.sub(lambda match: names[match[0]], body)
+                    claim = clean.split("(via ")[0].split("[")[0].strip()
+                    entries.setdefault(key, []).append(claim)
+    assert teams == set(SLUGS.values())
+    for key, rows in entries.items():
+        club, year, r = key.split(":")
+        ordinal = "1st" if r == "1" else "2nd"
+        if len(rows) == 1:
+            m = re.fullmatch(
+                rf"{club}(?:'s|') {year} {ordinal} round pick to ([A-Z]{{3}})", rows[0]
+            )
+            if m:
+                singles[key] = m[1]
+    assert "third most favorable" in entries["NYK:2028:1"][0]
+    assert (
+        "its 2027 2nd round pick and CHA's 2027 2nd round pick"
+        in entries["SAS:2027:1"][0]
+    )
+    assert "6-30" in entries["MIN:2029:1"][1]
+    return dict(source="realgm", incoming=totals[0], outgoing=totals[1], single=singles)
+
+
+def lottery_rules(read):
+    notice = text(read("nba321").xpath("//article")[0])
+    assert "top-12 through top-15" in notice
+    assert (
+        "first pick in two consecutive" in notice
+        and "top-five pick in three consecutive" in notice
+    )
+    assert "2027, 2028 and 2029" in notice
+    page = read("nbaOdds")
+    assert "by reversing the order of the first 16 picks" in text(
+        page.xpath("//article")[0]
+    )
+    balls = [
+        [int(text(cell).rstrip("*")) for cell in row[1:]]
+        for row in page.xpath("//article//table//tr")[1:5]
+    ]
+    assert balls == [[3, 2], [7, 3], [4, 2], [2, 1]]
+    previous = {}
+    for year in (2025, 2026):
+        previous[year] = []
+        rows = read("draft" + str(year)).xpath('//tr[contains(@class,"draft_tr")]')
+        for pos, row in enumerate(rows[:5], 1):
+            assert int(text(row[0])) == pos
+            original = row[2].xpath('.//a[starts-with(@href,"/teams/")]/@href') or row[
+                1
+            ].xpath('.//a[starts-with(@href,"/teams/")]/@href')
+            previous[year].append(SLUGS[original[0].split("/")[-1]])
+    return dict(
+        previous=previous,
+        balls=balls,
+        sources=["nba321", "nbaOdds", "draft2025", "draft2026"],
+    )
+
+
 def tax_history(read, caps):
     """이전 시즌 납부액과 2026–27 적용 대상을 분리한다."""
     ledger = {}
@@ -321,7 +411,7 @@ def extract(folder, output):
                 "https://pr.nba.com" + page.xpath('//link[@rel="canonical"]/@href')[0]
             )
             ref["published"] = page.xpath("//time/@datetime")[0][:10]
-        if key in ("official", "transactions"):
+        if key in ("official", "transactions", "nba321", "nbaOdds"):
             timestamp = page.xpath("//time/@datetime|//time/@dateTime")
             if timestamp:
                 ref["published"] = timestamp[0][:10]
@@ -342,6 +432,8 @@ def extract(folder, output):
     picks = {}
     for year in range(2027, 2034):
         picks.update(claims(read(f"draft{year}"), year))
+    details = pick_details(read("realgm"))
+    lottery = lottery_rules(read)
     caps = read("capHistory")
     taxes = tax_history(read, caps)
     table = caps.xpath('//tr[td[1][contains(.,"2026-27")]]')[0]
@@ -455,6 +547,8 @@ def extract(folder, output):
         charges=charges,
         profiles=profiles,
         picks=picks,
+        details=details,
+        lottery=lottery,
         events=events,
         checked=checked,
     )

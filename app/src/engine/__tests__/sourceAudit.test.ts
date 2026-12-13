@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import data from '../../data/leagueData.json';
 import snapshot from '../../../audit/allocations.json';
 import { pickNote } from '../pickNotes';
+import { precedingLotteries } from '../lottery321';
 import { sourceBook, contractEvidence, pickEvidence, openingPicks } from '../sourceAudit';
 import { openingPlayer } from '../contractRecord';
 import { seedLedger, ledgerOf, marketable, ledgerSlots } from '../pickLedger';
@@ -82,6 +83,31 @@ describe('자료의 기준일, 금액, 선수 식별', () => {
   });
 });
 describe('지명권 확인', () => {
+  it('별도 상세표의 93개 단독 양도 중 기준일 차이와 후속 양도를 제외하고 재현한다', () => {
+    expect(Object.values(sourceBook.details.single)).toHaveLength(93);
+    const mismatch = Object.entries(sourceBook.details.single)
+      .filter(([key, owner]) => (snapshot.owners as Record<string, string[]>)[key].join() !== owner)
+      .map(([key]) => key)
+      .sort();
+    expect(mismatch).toEqual(['BKN:2028:2', 'TOR:2031:2']);
+    expect(sourceBook.lottery.previous).toEqual(precedingLotteries);
+    expect(sourceBook.lottery.balls).toEqual([
+      [3, 2],
+      [7, 3],
+      [4, 2],
+      [2, 1],
+    ]);
+    expect(sourceBook.details.incoming).toBe(205);
+    expect(sourceBook.details.outgoing).toBe(204);
+  });
+  it('추첨 후 정산하는 원픽에는 모두 한글 조건을 붙이고 출처 링크를 확인한다', () => {
+    const missing: string[] = [];
+    for (const row of openingPicks.filter((a) => a.lock)) {
+      const note = pickNote(row.id);
+      if (!note || !/[가-힣]/.test(note.rule)) missing.push(row.id);
+    }
+    expect(missing).toEqual([]);
+  });
   it('공개 요약과 정산 표본의 차이마다 적용한 조건이나 시점을 명시한다', () => {
     expect(snapshot.draws).toBe(2048);
     const owners: Record<string, string[]> = snapshot.owners;
@@ -159,6 +185,62 @@ function draw(year: number, round1: string, round2 = '', teams = seedLedger(open
   return { who, results };
 }
 describe('거래 원문에 적힌 우선순위', () => {
+  it('2027 SAS가 16순위까지면 두 2라운드가 OKC에 가고 17순위부터는 SAC가 모두 갖는다', () => {
+    const prefix = order('').filter((k) => k !== 'SAS');
+    for (const [n, owner] of [
+      [16, 'OKC'],
+      [17, 'SAC'],
+    ] as const) {
+      const first = [...prefix.slice(0, n - 1), 'SAS'].join(' ');
+      const { who } = draw(2027, first);
+      expect(who('SAS')).toBe(n === 16 ? 'SAC' : 'OKC');
+      expect([who('CHA', 2), who('SAC', 2)]).toEqual([owner, owner]);
+      if (n === 17) {
+        const earlier = seedLedger(opening(), 2027);
+        earlier.forEach((t) => (ledgerOf(t).revision = 11));
+        expect(draw(2027, first, '', earlier).who('SAC', 2)).toBe('CHA');
+      }
+    }
+  });
+  it('2028 PHI 양도 여부와 NYK 우선순위 예외를 모든 네 구단 순열에서 검증한다', () => {
+    const orders = (ids: string[]): string[][] =>
+      ids.length <= 1
+        ? [ids]
+        : ids.flatMap((id) => orders(ids.filter((j) => j !== id)).map((order) => [id, ...order]));
+    const teams = seedLedger(opening(), 2027);
+    const early = 'CLE CHI DAL DET ORL MEM ATL TOR ';
+    let exceptions = 0;
+    for (const ids of orders(['PHI', 'NYK', 'BKN', 'PHX'])) {
+      const { who } = draw(2028, early + ids.join(' ') + ' WAS POR MIL', '', teams);
+      const special = ids[2] === 'PHI' && ids.indexOf('NYK') < 2;
+      exceptions += Number(special);
+      const expected = special ? [ids[0], ids[2]] : ids.slice(0, 2);
+      expect(
+        ids.filter((id) => who(id) === 'BKN'),
+        ids.join(' ')
+      ).toEqual(expected);
+      const remaining = ids.filter((id) => id !== 'NYK').at(-1)!;
+      expect(who(remaining)).toBe('WAS');
+      const last = ids.find((id) => !expected.includes(id) && id !== remaining)!;
+      expect(last).not.toBe('PHI');
+      expect(who(last)).toBe('NYK');
+      expect(who('WAS')).toBe('PHX');
+    }
+    expect(exceptions).toBe(4);
+    const safe = draw(2028, 'PHI BKN PHX NYK WAS POR MIL', '', teams);
+    expect(['BKN', 'PHX', 'NYK'].map((id) => safe.who(id))).toEqual(['BKN', 'WAS', 'NYK']);
+    expect(safe.who('PHI', 2)).toBe('BKN');
+    const relay = draw(2028, early + 'NYK PHX BKN MIL POR PHI WAS', '', teams);
+    expect(['NYK', 'PHX', 'BKN', 'MIL', 'POR', 'PHI', 'WAS'].map((id) => relay.who(id))).toEqual([
+      'BKN',
+      'BKN',
+      'NYK',
+      'POR',
+      'WAS',
+      'MIL',
+      'PHX',
+    ]);
+  });
   it('2027 PHI가 받은 두 묶음의 최선픽과 자체 픽 중 두 번째 순번 하나만 WAS에 준다', () => {
     for (const trio of [
       'PHI GSW HOU',

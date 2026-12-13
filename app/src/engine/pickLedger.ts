@@ -7,7 +7,13 @@ import type {
 } from '../types/game';
 import { forfeitedAtStart, initialOwner, settleSource, sourceLock, sourceGuaranteed } from './pickSource';
 
-export const thresholds = [0, 1, 3, 5, 10, 14, 20];
+const previousThresholds = [0, 1, 3, 5, 10, 14, 20];
+const currentThresholds = [0, 1, 3, 5, 10, 11, 16, 20];
+export const protectionLevels = (team: Team) =>
+  team.picks.ledger?.revision === 12 ? currentThresholds : previousThresholds;
+const invalidRange = (team: Team, level: number) =>
+  team.picks.ledger?.revision === 12 && level >= 12 && level <= 15;
+const rangeMessage = '신규 1라운드 양도와 스왑에는 12~15순위 보호를 붙일 수 없습니다.';
 export type Protection = { levels: number[]; fallback: 'void' | 'oneSecond' | 'twoSeconds' };
 export type SwapInput = { assetId: string; from: string; protect: number };
 export type PickSwap = { year: number; inputs: SwapInput[]; order: string[] };
@@ -30,7 +36,8 @@ export type PickDebt = {
   key: string;
 };
 export interface PickLedger {
-  revision?: 11;
+  // 11은 1차 대조, 12는 조건부 양도 순서까지 대조한 원장이다. 화면의 개발 단계와 별개다.
+  revision?: 11 | 12;
   assets: PickAsset[];
   swaps: PickSwap[];
   debts: PickDebt[];
@@ -47,12 +54,12 @@ function tell(t: Team, msg: string) {
   l.events = [msg, ...l.events].slice(0, 80);
 }
 
-export function seedLedger(teams: Team[], first: number, source = true) {
+export function seedLedger(teams: Team[], first: number, source = true, revision: 11 | 12 = 12) {
   if (teams.every((t) => t.picks.ledger)) return teams;
   const map = new Map(teams.map((t) => [t.id, t]));
   for (const t of teams)
     t.picks.ledger = {
-      revision: source ? 11 : undefined,
+      revision: source ? revision : undefined,
       assets: [],
       swaps: [],
       debts: [],
@@ -136,7 +143,7 @@ export function debtFor(
     !levels.length ||
     !levels[0] ||
     levels.length > 7 ||
-    levels.some((n, i) => !thresholds.includes(n) || (n === 0 && i !== levels.length - 1))
+    levels.some((n, i) => !protectionLevels(t).includes(n) || (n === 0 && i !== levels.length - 1))
   )
     return;
   const last = p.year + levels.length - 1;
@@ -198,6 +205,10 @@ export function validateLedger(
       continue;
     }
     if (pk.protection) {
+      if (pk.protection.levels.some((n) => invalidRange(t, n))) {
+        reasons.push(rangeMessage);
+        continue;
+      }
       const debt = debtFor(t, p, pk.toTeamId, pk.protection, start + 7);
       if (!debt || frozen(t, p.year + pk.protection.levels.length - 1)) {
         reasons.push(t.id + ' · 보호 기간 또는 대체 픽을 확보할 수 없습니다.');
@@ -223,13 +234,14 @@ export function validateLedger(
       if (
         !t?.picks.ledger ||
         !o.teamIds.includes(i.from) ||
-        !thresholds.includes(i.protect) ||
+        !protectionLevels(t).includes(i.protect) ||
         frozen(t, swap.year) ||
         !ledgerOf(t).assets.some(
           (a) => a.id === i.assetId && a.year === swap.year && a.round === 1 && marketable(a)
         )
       )
         reasons.push('스왑 대상의 연도, 소유권 또는 보호 조건이 맞지 않습니다.');
+      if (t && invalidRange(t, i.protect)) reasons.push(rangeMessage);
       take(i.assetId);
     }
   }
@@ -290,6 +302,8 @@ export function validateLedger(
 
 export function applyLedger(teams: Team[], moves: TradePickTransfer[], swap?: PickSwap) {
   const map = new Map(teams.map((t) => [t.id, t]));
+  if (swap?.inputs.some((i) => !map.has(i.from) || !protectionLevels(map.get(i.from)!).includes(i.protect)))
+    throw new Error(rangeMessage);
   // 수신 자산을 같은 거래에서 다시 내보낼 수 없도록 전송 대상을 먼저 고정한다.
   const tasks = moves.map((pk) => {
     const t = map.get(pk.fromTeamId)!,
@@ -333,8 +347,9 @@ export function ledgerSlots(base: DraftPickSlot[], teams: Team[], year: number) 
   const all = new Map(teams.flatMap((t) => ledgerOf(t).assets.map((a) => [a.id, { a, t }] as const)));
   const byId = new Map(slots.map((slot) => [pickId(slot.originalTeamId, year, slot.round), slot]));
   const history = books.flatMap((l) => l.history);
-  const reviewed = books.length > 0 && books.every((l) => l.revision === 11);
-  if (year > 2027 || reviewed) settleSource(slots, year, history, reviewed);
+  const revision =
+    books.length && books.every((l) => l.revision === books[0].revision) ? books[0].revision : undefined;
+  if (year > 2027 || revision) settleSource(slots, year, history, revision);
   const give = (id: string, team: string, note: string) => {
     const slot = byId.get(id);
     if (!slot) return;

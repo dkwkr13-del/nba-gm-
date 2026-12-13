@@ -115,7 +115,7 @@ export function PicksTab() {
                         </div>
                         {a.lock && (
                           <small>
-                            {book.revision === 11 && a.lock.startsWith('기존 조건')
+                            {book.revision === 12 && a.lock.startsWith('기존 조건')
                               ? (pickNote(a.id)?.title ?? a.lock)
                               : a.lock}
                           </small>

@@ -37,7 +37,7 @@ def verify_seasons(
 
     for offset in range(seasons):
         year = 2027 + offset
-        forfeits = int(2030 <= year <= 2033)
+        forfeits = int(2029 <= year <= 2033)
         board()
         candidates = page.locator(".dr-list .dr-player")
         if offset < 2:
@@ -51,7 +51,7 @@ def verify_seasons(
             click("#dr-tab-board")
             expect(candidates).to_have_count(expected)
         first = candidates.first.inner_text()
-        if offset in (0, 1, 3, 5, 10):
+        if offset in (0, 1, 2, 3, 5, 10):
             restore()
             assert first == candidates.first.inner_text(), "저장 후 후보 또는 순위 변동"
         click("#tab-schedule")
@@ -65,7 +65,7 @@ def verify_seasons(
             next_round.click()
         board()
         click("#btn-start-lottery")
-        if offset in (0, 1, 3, 5, 10):
+        if offset in (0, 1, 2, 3, 5, 10):
             click("#btn-sim-current-round")
             click("#btn-bulk-confirm")
             restore()

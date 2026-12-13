@@ -50,6 +50,7 @@ const counts = {
   lost: allPicks.filter((v) => v.ref.status === 'lost').length,
 };
 const names: Record<string, string> = {
+  realgm: 'RealGM 구단별 상세표',
   nbaCap: 'NBA 샐러리캡 발표',
   nbaLac: 'NBA 징계 발표',
   tax23: '2022–23 사치세',
@@ -302,10 +303,11 @@ function PickView({ v }: { v: Pick }) {
   const { teams } = useGameStore();
   const { ref } = v;
   const note = pickNote(v.id);
+  const direct = (sourceBook.details.single as Record<string, string>)[v.id];
   const holder = teams.find((t) => t.picks.ledger?.assets.some((a) => a.id === v.id));
   const asset = holder?.picks.ledger?.assets.find((a) => a.id === v.id);
   const origin = teams.find((t) => t.id === v.orig)?.picks.ledger;
-  const legacy = origin?.revision !== 11;
+  const legacy = origin?.revision !== 12;
   const done = origin?.history.find((h) => h.year === v.year && h.round === v.round);
   const lost = ref.status === 'lost';
   const lock = asset?.lock?.startsWith('기존 조건');
@@ -387,6 +389,16 @@ function PickView({ v }: { v: Pick }) {
         {allocations.draws.toLocaleString('en-US')}가지 추첨 경로를 각각 7년씩 진행했습니다. 구단 목록은
         표본에서 나온 결과입니다. 등재 순서는 배분 우선순위를 뜻하지 않습니다.
       </small>
+      {direct && (
+        <p className={direct !== v.settled.join() ? 'au-callout' : ''}>
+          RealGM 단독 양도 표기　{v.orig} → {direct} ·{' '}
+          {direct === v.settled.join()
+            ? '게임 수령 구단과 일치'
+            : v.later
+              ? '기준일 뒤에 변경'
+              : '후속 거래 별도 반영'}
+        </p>
+      )}
       <h4>현재 저장의 정산</h4>
       {legacy && (
         <p className="au-callout">
@@ -419,6 +431,7 @@ function PickView({ v }: { v: Pick }) {
       <Sources
         ids={[
           v.ref.source,
+          'realgm',
           lost ? 'nbaLac' : undefined,
           ...(note?.sources ?? []),
           v.later ? 'official' : undefined,

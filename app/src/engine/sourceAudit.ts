@@ -103,6 +103,8 @@ const picks = Object.fromEntries(
 export const sourceBook = {
   teamSource: byTeam,
   sources: reference.sources as Record<string, Source>,
+  details: reference.details,
+  lottery: reference.lottery,
   contracts: links,
   picks,
   cba: reference.cba,

@@ -5,6 +5,7 @@ import { traitLabels, workoutLabels, gradeBoard, medicalNames, rangeText } from 
 import { averages } from '../engine/draftClass';
 import { archiveClass, teamNeed } from '../engine/draftSelection';
 import { lotterySeeds } from '../engine/draftOrder';
+import { Lottery321 } from './Lottery321';
 import { ClassReview } from './LegacyCharts';
 import { TeamLogo } from './TeamLogo';
 import { RangeChart } from './ProspectFile';
@@ -110,6 +111,7 @@ export function Comparison({
 export function LotteryReport() {
   const { teams, playoffs, offseason, userTeamId, seasonStartYear } = useGameStore();
   const rows = offseason?.lottery ?? lotterySeeds(teams, playoffs, 'preview', seasonStartYear + 1).lottery;
+  if(rows[0]?.group) return <Lottery321 firstDay={!offseason && teams.every(t=>!t.wins&&!t.losses)} rows={rows} year={offseason?.draftYear??seasonStartYear+1} mine={userTeamId} off={offseason}/>;
   const sorted = [...rows].sort((a, b) => a.finish - b.finish);
   return (
     <div className="panel dr-review">
@@ -126,7 +128,7 @@ export function LotteryReport() {
       )}
       <div className="dr-lottery">
         {sorted.map((v) => {
-          const owner = offseason?.pickSlots[v.finish - 1]?.ownerTeamId;
+          const owner = offseason?.pickSlots.find(p=>p.round===1&&p.originalTeamId===v.id)?.ownerTeamId;
           const gain = v.start - v.finish;
           return (
             <div className="dr-line" key={v.id} data-mine={v.id === userTeamId || owner === userTeamId}>

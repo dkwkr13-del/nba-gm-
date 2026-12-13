@@ -525,6 +525,25 @@ for (let i = 0; i < Number(yearArg); i++) {
   if (draft?.stage !== 'udfa_tw')
     throw Error('draft ' + get().currentDate + ' ' + JSON.stringify(get().toast));
   record.picks = draft.selections.length;
+  if (draft.lottery?.some(v => v.group)) {
+    const field = draft.lottery;
+    const inOrder = [...field].sort((a,b) => a.rawFinish-b.rawFinish);
+    const where = (id, round) => draft.pickSlots.find(s => s.originalTeamId===id && s.round===round);
+    const floor = field.filter(v => v.group==='floor');
+    check(field.length===16 && new Set(field.map(v=>v.id)).size===16 && sum(field.map(v=>v.weight))===37, '로터리 참가');
+    check(floor.length===3 && floor.every(v => v.demoted || v.rawFinish<=12), '로터리 하위 세 팀');
+    check(inOrder.every((v,i)=>v.rawFinish===i+1&&(v.demoted || v.rawFinish>=v.earliest)&&!v.provisional), '추첨 금지 순번');
+    check(Math.abs(sum(field.map(v=>v.firstWeight))-1000)<1e-5,'1순위 확률 합');
+    check(field.every(v => where(v.id,2)?.pickNumber===v.second && (v.finish>16 || v.second===47-v.finish)), '2라운드 역순');
+    check(field.every(v=>!where(v.id,1) || where(v.id,1).pickNumber===v.finish), '원픽 순번');
+    record.lottery = {
+      field: inOrder.map(v=>[v.id,v.group,v.earliest,v.finish,v.firstWeight,!!v.demoted]),
+      owner: where(inOrder[0].id,1)?.ownerTeamId??null,
+      protected: field.filter(v=>v.earliest>1).length,
+      last: field.filter(v=>v.rawFinish!==v.finish).length,
+      demoted: field.filter(v=>v.demoted).length
+    };
+  }
   const board = get().scouting?.world;
   if (board) {
     const games = board.fixtures.filter((v) => v.result);

@@ -27,7 +27,7 @@ export default defineConfig({
               name: 'careers',
               priority: 10,
               includeDependenciesRecursively: false,
-              test: /src[\\/]engine[\\/](personnel|employment|pressDesk)\.ts/,
+              test: /src[\\/]engine[\\/](personnel|employment|pressDesk|newsWire|wireEvents|wireModel)\.ts/,
             },
             {
               name: 'simulation',

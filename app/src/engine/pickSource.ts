@@ -67,8 +67,9 @@ export function settleSource(
   slots: DraftPickSlot[],
   year: number,
   history: DraftPickSlot[],
-  reviewed = false
+  revision?: 11 | 12
 ) {
+  const reviewed = revision === 11 || revision === 12;
   const slot = (id: string, r = 1) => slots.find((v) => v.originalTeamId === id && v.round === r);
   const rank = (id: string, r = 1) => slot(id, r)?.pickNumber ?? Infinity;
   const send = (id: string, to: string, rd = 1, note = '') => {
@@ -107,6 +108,9 @@ export function settleSource(
   const protectedAt = (id: string, y: number, top: number) => (prev(id, y) ?? Infinity) <= top;
   const sort = (origins: string[], r = 1) => origins.sort((a, b) => rank(a, r) - rank(b, r));
   if (year === 2027 && reviewed) {
+    if (revision === 12 && rank('SAS') > 16) {
+      send('SAC', 'SAC', 2, 'SAS 17~30순위 OKC 양도 · SAC 자체 픽 유지');
+    }
     // PHI가 보유한 3장의 중간 순번. 7월 28일 LAC를 거쳐 8월 20일 WAS로 이관.
     const three = ['PHI', sort(['GSW', 'PHX'], 2)[0], sort(['HOU', 'IND', 'MIA', 'OKC'], 2)[0]];
     send(sort(three, 2)[1], 'WAS', 2, 'PHI 보유 3장 중 두 번째 · LAC 경유 WAS');
@@ -128,9 +132,19 @@ export function settleSource(
       const [best, worse] = sort(['CLE', 'UTA']);
       group(best + ' LAL', 'UTA LAL');
       group(worse + ' ATL', 'ATL CLE');
-      const [nets, suns] = sort(['BKN', 'PHX']);
-      group(nets + ' NYK', 'BKN NYK');
-      group(suns + ' WAS', 'WAS PHX');
+      if (revision === 12 && rank('PHI') > 8) {
+        // PHX는 PHI·BKN·PHX의 최후 순번을 갖는다. BKN은 PHI로 NYK와 교환할 수 없다.
+        const pool = sort(['BKN', 'PHX', 'PHI']);
+        const suns = pool.pop()!;
+        const tradable = pool[1] === 'PHI' ? 0 : 1;
+        send(pool[1 - tradable], 'BKN', 1, 'BKN 선행 배분 · NYK와 교환하지 않는 한 장');
+        group(pool[tradable] + ' NYK', 'BKN NYK');
+        group(suns + ' WAS', 'WAS PHX');
+      } else {
+        const [nets, suns] = sort(['BKN', 'PHX']);
+        group(nets + ' NYK', 'BKN NYK');
+        group(suns + ' WAS', 'WAS PHX');
+      }
     } else {
       if (rank('LAC') >= 17) send('LAC', 'BOS');
       group('CLE UTA LAL', 'UTA LAL CLE');
@@ -140,7 +154,7 @@ export function settleSource(
     }
     swap('POR', 'MIL');
     swap('WAS', 'MIL');
-    if (rank('PHI') > 8) send('PHI', 'BKN');
+    if (revision !== 12 && rank('PHI') > 8) send('PHI', 'BKN');
     const detPool = [
       'NYK',
       ...(protectedAt('DAL', 2027, 2) ? [] : ['MIA']),

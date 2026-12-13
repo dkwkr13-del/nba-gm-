@@ -4651,7 +4651,8 @@ export const useGameStore = create<GameStore>((commit, get) => {
         last10: t.last10 ?? [],
       }));
       const yr = Number(snap.state.season.slice(0, 4)) || 2026;
-      seedLedger(teams,snap.state.offseason?snap.state.offseason.draftYear+1:yr+1);
+      // 원장이 없던 이전 저장에서는 14팀 추첨 방식을 유지한다. 이미 원장이 있다면 저장한 판본을 보존한다.
+      seedLedger(teams,snap.state.offseason?snap.state.offseason.draftYear+1:yr+1,true,11);
       const draft=restoreDraft(snap.state,initialData);
       // 저장된 스카우팅 기록을 그대로 복원한 다음 남은 일정만 추가한다.
       if(!draft.scouting.world)startWorld(draft.scouting,draft.upcomingDraftClass,null,snap.state.currentDate);

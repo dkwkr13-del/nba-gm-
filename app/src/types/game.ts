@@ -497,9 +497,23 @@ export interface FreeAgencyState {
   completedSignings: CompletedFaSigning[];
 }
 
+export interface DraftLotteryEntry {
+  id: string;
+  firstWeight?: number;
+  weight: number;
+  start: number;
+  finish: number;
+  group?: 'floor' | 'outside' | 'playin78' | 'playin910';
+  earliest?: 1 | 2 | 6;
+  provisional?: boolean;
+  second?: number;
+  rawFinish?: number;
+  demoted?: boolean;
+}
+
 export interface OffseasonState {
   summer?: import('../engine/summer').SummerLeagueState;
-  lottery?: { id:string; firstWeight?:number; weight:number; start:number; finish:number }[];
+  lottery?: DraftLotteryEntry[];
   draftYear: number;
   stage: 'lottery' | 'draft' | 'udfa_tw' | 'free_agency' | 'ready_next_season';
   draftOrder: string[]; // 60 ownerTeamIds (1R #1..30 + 2R #31..60)

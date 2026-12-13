@@ -5,7 +5,7 @@ import {
   availableAssets,
   debtFor,
   draftDistribution,
-  thresholds,
+  protectionLevels,
   type Protection,
   type PickSwap,
 } from '../engine/pickLedger';
@@ -18,12 +18,22 @@ type Props = {
   setSwap: (swap: PickSwap | undefined) => void;
   protect: (id: string, rule?: Protection) => void;
 };
-function Level({ value, set, label }: { value: number; set: (n: number) => void; label: string }) {
+function Level({
+  value,
+  set,
+  label,
+  team,
+}: {
+  team: Team;
+  value: number;
+  set: (n: number) => void;
+  label: string;
+}) {
   return (
     <select aria-label={label} value={value} onChange={(e) => set(Number(e.target.value))}>
-      {thresholds.map((n) => (
+      {protectionLevels(team).map((n) => (
         <option key={n} value={n}>
-          {n === 14 ? '로터리' : n ? 'Top ' + n : '무보호'}
+          {n === 14 ? '로터리' : n === 16 ? 'Top 16 · 로터리' : n ? 'Top ' + n : '무보호'}
         </option>
       ))}
     </select>
@@ -61,6 +71,7 @@ function Terms({
           <label key={i}>
             {base + i}
             <Level
+              team={t}
               label={base + i + '년 보호'}
               value={n}
               set={(val) => update([...levels.slice(0, i), val, ...(val ? levels.slice(i + 1) : [])])}
@@ -153,6 +164,9 @@ export function PickDesigner({ teams, proposal, start, setSwap, protect }: Props
       {!firsts.length && !swap && (
         <small>아래 구단별 1라운드 픽을 보내면 연도별 보호와 이월 조건을 정할 수 있습니다.</small>
       )}
+      {teams[0]?.picks.ledger?.revision === 12 && (
+        <small>신규 양도·스왑에서 상위 12~15순위 보호는 금지됩니다. 기존 계약의 보호는 유지됩니다.</small>
+      )}
       {firsts.map((pk) => (
         <Terms
           key={pk.assetId}
@@ -208,6 +222,7 @@ export function PickDesigner({ teams, proposal, start, setSwap, protect }: Props
                   <b>{v.from}</b>
                   <small>{v.assetId.split(':')[0]} 원픽</small>
                   <Level
+                    team={teams.find((t) => t.id === v.from) ?? teams[0]}
                     label={v.from + ' 스왑 보호'}
                     value={v.protect}
                     set={(n) =>
