@@ -1,5 +1,6 @@
 import {qualifiesForNtc} from '../engine/contractRecord';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { SignTradePreview } from './SignTradePreview';
 import { articleFreeAgent } from './articleMarket';
 import { visible } from '../engine/wireModel';
 import {
@@ -27,7 +28,6 @@ import {
   computeTeamCapSheet,
   nonTaxApron,
   createEmptyExceptionUsage,
-  evaluateSignAndTradeAI,
   getExceptionCeilingForFa,
   getExceptionLabel,
   getPlayerMaxSalary,
@@ -243,6 +243,7 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
     setBuilderMode('direct');
     setSntSendPlayerIds([]);
     setSntSendPickKeys([]);
+    setSntOption('none');
     setOfferOption('none');
     setOfferNtc(false);
     const terms = defaultTerms(fa);
@@ -312,7 +313,7 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
   }, [userTeam, selectedFa, effectiveYears, effectiveSalary, offerOption, offerNtc, selectedException, freeAgents, cba, userUsage]);
 
   const directInterest=selectedFa?wire.cards.find(c=>c.kind==='direct'&&c.id.startsWith('counter/')&&c.scope===userTeamId&&c.subject===selectedFa.id&&c.deadline&&c.deadline>=currentDate):undefined;
-  // Sign-and-Trade live validation & AI evaluation
+  // 계약 규정만 미리 검산한다. 선수·원소속팀의 답변은 제출 뒤에 받는다.
   const canOpenSntForSelected = Boolean(
     freeAgency &&
       selectedFa &&
@@ -346,18 +347,6 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
   const sntValidation = useMemo(() => {
     if (!freeAgency || !sntProposal) return null;
     return validateSignAndTrade({
-      teams,
-      freeAgents,
-      freeAgency,
-      proposal: sntProposal,
-      cba,
-      seasonStartYear,
-    });
-  }, [teams, freeAgents, freeAgency, sntProposal, cba, seasonStartYear]);
-
-  const sntAiEval = useMemo(() => {
-    if (!freeAgency || !sntProposal) return null;
-    return evaluateSignAndTradeAI({
       teams,
       freeAgents,
       freeAgency,
@@ -1008,7 +997,7 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                       </div>
                     </div>
 
-                    {/* Player Interest Meter & Agent Counter-Ask */}
+                    {/* 제안 이후의 비공개 회신 */}
                     <div style={{fontSize:12,color:'var(--text-secondary)'}}>
                       제안 전에는 공개 희망 연봉과 선수 선호만 표시합니다. 조건을 제출하면 대리인의 답변을 받습니다.
                     </div>
@@ -1035,9 +1024,8 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                         {directValidation.triggersHardCap && directValidation.valid && (
                           <div style={{ fontSize: 11.5, color: '#fbbf24', display: 'flex', alignItems: 'center', gap: 5 }}>
-                            <AlertTriangle size={13} />
-                            이 예외조항 사용 시 이번 시즌{' '}
-                            <strong>{directValidation.triggersHardCap === '1st' ? '1st Apron' : '2nd Apron'} 하드캡</strong>이 자동 발동됩니다.
+                            <AlertTriangle size={13} style={{ flexShrink: 0 }} />
+                            <span role="note">체결 시 이번 시즌 <strong>{directValidation.triggersHardCap === '1st' ? '1차' : '2차'} 에이프런 하드캡</strong>이 적용됩니다.</span>
                           </div>
                         )}
                         {!directValidation.valid &&
@@ -1080,14 +1068,7 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                         lineHeight: 1.5,
                       }}
                     >
-                      <strong>사인앤트레이드 (원소속 {selectedFa.prevTeamId} 협조):</strong> 3~4년 계약 체결 후 즉시 이적합니다. 성사 시 우리 구단에{' '}
-                      <strong>1st Apron({formatMillions(cba.firstApron)}) 하드캡</strong>이 자동 발동됩니다.
-                      {sntValidation?.bycApplied && (
-                        <div style={{ marginTop: 3, color: '#38bdf8' }}>
-                          ⚖️ <strong>BYC 50% 규칙 적용 중</strong> — {selectedFa.prevTeamId} 송출 매칭 인정액:{' '}
-                          {formatMillions(sntValidation.originOutgoingCredit)}
-                        </div>
-                      )}
+                      <strong>원소속팀 {selectedFa.prevTeamId}과 협상</strong> · 옵션을 빼고 최소 3년입니다. 4년 계약은 마지막 해에 선수 옵션을 넣을 수 있습니다.
                     </div>
 
                     {/* Step 1: S&T Contract Terms */}
@@ -1103,14 +1084,15 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
-                        <span>S&T 기간 (NBA 규정 3~4년)</span>
+                        <span>계약 기간</span>
                         <div style={{ display: 'flex', gap: 5 }}>
                           {[3, 4].map((y) => (
                             <button
                               key={y}
                               type="button"
                               className={`btn btn-sm ${sntYears === y ? 'btn-primary' : ''}`}
-                              onClick={() => setSntYears(y)}
+                              aria-pressed={sntYears === y}
+                              onClick={() => { setSntYears(y); if (y === 3) setSntOption('none'); }}
                             >
                               {y}년
                             </button>
@@ -1118,6 +1100,10 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                           <button
                             type="button"
                             className={`btn btn-sm ${sntOption === 'PO' ? 'btn-primary' : ''}`}
+                            id="snt-option"
+                            disabled={sntYears < 4}
+                            aria-pressed={sntOption === 'PO'}
+                            aria-label="4년 차 선수 옵션"
                             onClick={() => setSntOption(sntOption === 'PO' ? 'none' : 'PO')}
                           >
                             PO
@@ -1158,6 +1144,7 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                                 <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                                   <input
                                     type="checkbox"
+                                    aria-label={pl.name + ' 송출'}
                                     checked={checked}
                                     onChange={() =>
                                       setSntSendPlayerIds(
@@ -1183,16 +1170,18 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
 
                     <div>
                       <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 5 }}>
-                        보상 드래프트 픽 선택 (선택)
+                        보상 지명권 · {sntSendPickKeys.length}개 선택
                       </div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                        {userTradablePicks.slice(0, 8).map((pk) => {
+                      <div className="snt-picks">
+                        {userTradablePicks.map((pk) => {
                           const key = pk.assetId??`${pk.year}-${pk.round}`;
                           const checked = sntSendPickKeys.includes(key);
                           return (
                             <button
                               key={key}
                               type="button"
+                              aria-pressed={checked}
+                              title={pk.desc}
                               className={`exception-chip ${checked ? 'active' : ''}`}
                               onClick={() =>
                                 setSntSendPickKeys(
@@ -1209,39 +1198,9 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                       </div>
                     </div>
 
-                    {/* Step 3: Live 3-Way S&T Evaluation */}
-                    {sntValidation && sntAiEval && (
-                      <div
-                        style={{
-                          background: 'var(--bg-elevated)',
-                          borderRadius: 'var(--radius-sm)',
-                          border: '1px solid var(--border-subtle)',
-                          padding: 10,
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: 6,
-                          fontSize: 11.5,
-                        }}
-                      >
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                          <span className={`badge ${sntValidation.valid ? 'badge-green' : 'badge-red'}`}>
-                            {sntValidation.valid ? '✅ CBA·BYC 적합' : '❌ CBA 위반'}
-                          </span>
-                          <span className={`badge ${sntAiEval.playerAccepted ? 'badge-green' : 'badge-amber'}`}>
-                            선수 관심도 {sntAiEval.playerInterest}%
-                          </span>
-                          <span className={`badge ${sntAiEval.originAccepted ? 'badge-green' : 'badge-amber'}`}>
-                            {selectedFa.prevTeamId} 단장 {sntAiEval.originAccepted ? '승인' : '보상 부족'}
-                          </span>
-                        </div>
-                        {!sntValidation.valid &&
-                          sntValidation.reasons.map((r, i) => (
-                            <div key={i} style={{ color: '#fda4af' }}>
-                              • {r}
-                            </div>
-                          ))}
-                        <div style={{ color: 'var(--text-secondary)' }}>{sntAiEval.originComment}</div>
-                      </div>
+                    {sntValidation && selectedFa.prevTeamId && (
+                      <SignTradePreview validation={sntValidation} origin={selectedFa.prevTeamId}
+                        club={userTeam.id} firstApron={cba.firstApron} />
                     )}
 
                     <button
@@ -1249,13 +1208,11 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                       type="button"
                       className="btn btn-primary"
                       style={{ justifyContent: 'center', padding: '10px 14px', fontSize: 13.5 }}
-                      disabled={
-                        !sntValidation?.valid || !sntAiEval?.playerAccepted || !sntAiEval?.originAccepted
-                      }
+                      disabled={!sntValidation?.valid}
                       onClick={handleSubmitSnt}
                     >
                       <ArrowLeftRight size={15} />
-                      사인앤트레이드 공식 실행 (1st Apron 하드캡 적용)
+                      사인앤트레이드 제안 · 승인 시 즉시 이적
                     </button>
                   </div>
                 )}

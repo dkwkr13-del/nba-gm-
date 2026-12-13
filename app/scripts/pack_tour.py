@@ -166,6 +166,20 @@ CHECKPOINTS = (
         ),
     ),
     Stop(
+        "11-sign-trade",
+        "ATL",
+        2027,
+        "fa",
+        None,
+        "155-terms",
+        "사인앤트레이드 재협상",
+        "그랜트 윌리엄스의 원소속팀은 시즌 도중 트레이드로 바뀌었습니다. 선수와 인디애나 양쪽을 설득하세요.",
+        (
+            "Grant Williams를 검색해 사인앤트레이드를 선택하세요.",
+            "코리 키스퍼트와 클리블랜드의 2029년 2라운드 픽을 넣고 3년과 4년 차 선수 옵션을 비교하세요.",
+        ),
+    ),
+    Stop(
         "11-affiliate",
         "BOS",
         2026,
@@ -304,6 +318,35 @@ def development_report(state):
     raise ValueError("선수별 도약 이력과 단장 실적의 근거가 다릅니다.")
 
 
+def require_sign_trade(state):
+    """기사나 FA 번호의 출신지 대신 해당 시장의 직전 소속팀과 현재 자산을 대조한다."""
+    team = next((t for t in state.get("teams", []) if t["id"] == "ATL"), {})
+    market = state.get("freeAgency") or {}
+    matches = [f for f in state.get("freeAgents", []) if f["name"] == "Grant Williams"]
+    if not (
+        state.get("userTeamId") == "ATL"
+        and state.get("currentDate") == market.get("currentDate") == "2027-07-06"
+        and market.get("isMoratorium") is False
+        and len(matches) == 1
+        and matches[0].get("prevTeamId") == "IND"
+        and not matches[0].get("renounced")
+        and not any(
+            o["faId"] == matches[0]["id"]
+            and o["status"] in {"verbal_agreed", "offer_sheet_rfa"}
+            for o in market.get("offers", [])
+        )
+        and any(
+            p["name"] == "Corey Kispert" and not p.get("isTwoWay")
+            for p in team.get("players", [])
+        )
+        and any(
+            a["id"] == "CLE:2029:2" and not a.get("forfeit")
+            for a in team.get("picks", {}).get("ledger", {}).get("assets", [])
+        )
+    ):
+        raise ValueError("사인앤트레이드 시점·원소속팀·보상 선수와 픽을 확인하세요.")
+
+
 def prepare(stop, path, photo):
     image = photo.read_bytes()
     if not image.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -348,6 +391,8 @@ def prepare(stop, path, photo):
             for m in state.get("inbox", [])
         ):
             raise ValueError("복귀 승인 연락과 출전 자격을 확인하세요.")
+    if stop.key == "11-sign-trade":
+        require_sign_trade(state)
     if stop.key == "10-return":
         require_reunion(state)
     if stop.key == "09-development":

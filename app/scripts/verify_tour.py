@@ -1,4 +1,4 @@
-"""같은 호스트에 둔 별도 체험판의 15개 저장, 장면 전환, 자동 저장 공간과 백업을 검사한다."""
+"""같은 호스트에 둔 별도 체험판의 16개 저장, 장면 전환, 자동 저장 공간과 백업을 검사한다."""
 
 from argparse import ArgumentParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -41,11 +41,11 @@ def run(page, url, shots):
     save(page, 5)
     page.goto(url + "tour")
     expect(loc("#tour-play")).to_be_visible()
-    expect(loc(".tour-list button")).to_have_count(15)
+    expect(loc(".tour-list button")).to_have_count(16)
     expect(loc(".tour-load b")).to_have_text("0")
     for width in [320, 390, 768, 1024, 1500]:
         page.set_viewport_size({"width": width, "height": 965})
-        for key, count in [(8, 3), (9, 4), (10, 2), (11, 6), (0, 15)]:
+        for key, count in [(8, 3), (9, 4), (10, 2), (11, 7), (0, 16)]:
             click(f'[data-stage="{key}"]')
             expect(loc(".tour-list button")).to_have_count(count)
             expect(loc(".tour-menu option")).to_have_count(count)
@@ -77,6 +77,7 @@ def run(page, url, shots):
         "10-career": "#career-waiting",
         "10-return": "#career-waiting",
         "11-affiliate": "#affiliate-desk",
+        "11-sign-trade": "#input-fa-search",
         "11-rehab": "#affiliate-consent",
         "11-audit": "#au-limit",
         "11-lottery": "#lottery-321",
@@ -159,6 +160,19 @@ def run(page, url, shots):
             if key == "11-affiliate":
                 expect(loc("#affiliate-desk .ad-visit")).to_have_count(3)
                 expect(loc("#affiliate-desk")).to_contain_text("2명")
+            if key == "11-sign-trade":
+                loc("#input-fa-search").fill("Grant Williams")
+                loc(".fa-workspace table tbody tr").filter(
+                    has_text="Grant Williams"
+                ).first.click()
+                click("#btn-mode-snt")
+                expect(loc("#fa-proposal")).to_contain_text("원소속팀 IND")
+                loc("#fa-proposal").get_by_role(
+                    "checkbox", name="Corey Kispert 송출"
+                ).check()
+                loc(".snt-picks").get_by_role("button", name="2029 2R CLE").click()
+                expect(loc("#btn-submit-snt")).to_be_enabled()
+                expect(loc("#snt-option")).to_be_disabled()
             if key == "11-rehab":
                 expect(loc("#affiliate-consent")).to_contain_text("서면 동의")
                 loc("#affiliate-consent article button").first.click()
@@ -197,7 +211,7 @@ def run(page, url, shots):
         expect(loc("#fn-desk .fn-head")).to_contain_text("BOS")
     assert not errors, errors
     print(
-        "15개 장면, 같은 주소의 일반판과 체험판 5번 슬롯 분리, JSON 이관 통과",
+        "16개 장면, 같은 주소의 일반판과 체험판 5번 슬롯 분리, JSON 이관 통과",
         flush=True,
     )
 

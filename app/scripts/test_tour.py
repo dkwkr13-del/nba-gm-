@@ -78,9 +78,48 @@ class TourCase(TestCase):
             with self.assertRaises(ValueError):
                 development_report(state)
 
+    def test_sign_trade_requires_one_matching_origin_and_two_assets(self):
+        from pack_tour import require_sign_trade
+
+        fa = dict(
+            id="fa-2027-cha-grant-williams", prevTeamId="IND", name="Grant Williams"
+        )
+        asset = dict(id="CLE:2029:2", round=2, year=2029)
+        club = dict(
+            id="ATL",
+            players=[dict(name="Corey Kispert")],
+            picks={"ledger": {"assets": [asset]}},
+        )
+        day = "2027-07-06"
+        market = dict(currentDate=day, isMoratorium=False, offers=[])
+        data = dict(
+            userTeamId="ATL",
+            currentDate=day,
+            freeAgency=market,
+            teams=[club],
+            freeAgents=[fa],
+        )
+        require_sign_trade(data)
+        for change in (
+            dict(freeAgents=[dict(fa, prevTeamId="CHA")]),
+            dict(freeAgents=[dict(fa, renounced=True)]),
+            dict(freeAgents=[fa, fa]),
+            dict(freeAgency=dict(market, isMoratorium=True)),
+            dict(
+                freeAgency=dict(
+                    market, offers=[dict(faId=fa["id"], status="verbal_agreed")]
+                )
+            ),
+            dict(teams=[dict(club, players=[])]),
+            dict(teams=[dict(club, picks={})]),
+            dict(userTeamId="IND"),
+        ):
+            with self.assertRaises(ValueError):
+                require_sign_trade({**data, **change})
+
     def test_campaign_and_identity(self):
-        self.assertEqual(len(CHECKPOINTS), 15)
-        self.assertEqual(len({v.key for v in CHECKPOINTS}), 15)
+        self.assertEqual(len(CHECKPOINTS), 16)
+        self.assertEqual(len({v.key for v in CHECKPOINTS}), 16)
         game = CHECKPOINTS[0]
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
