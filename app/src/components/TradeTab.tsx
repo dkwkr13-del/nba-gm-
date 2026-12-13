@@ -1,4 +1,5 @@
 import { apronPay } from '../engine/financeBook';
+import './tradeBlock.css';
 import { TradeNote } from './TradeAvailability';
 import { tradeNote } from './tradeNote';
 import { RelationsPanel, TradeConversation } from './TradeConversation';
@@ -879,53 +880,51 @@ export function TradeTab() {
                 내 팀 트레이드 블록 관리 ({userTeam.abbr} · {userTradeBlockIds.length}명 등록 중)
               </h3>
               <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                등록한 선수는 시즌 진행 중 AI 단장들이 소식함으로 영입 오퍼를 보내며, [오퍼 탐색]으로 즉시 제안을 받을 수 있습니다.
+                미리 등록하면 제안이 소식함에 도착합니다. 오퍼 탐색은 계약 제한이 풀린 뒤 리그 거래 기간에만 가능합니다.
               </span>
             </div>
-            <div className="panel-body" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <div className="panel-body trade-block-list">
               {[...userTeam.players]
                 .filter((p) => !p.isTwoWay)
                 .sort((a, b) => Number(userTradeBlockIds.includes(b.id)) - Number(userTradeBlockIds.includes(a.id)) || b.ovr - a.ovr)
                 .map((p) => {
                   const onBlock = userTradeBlockIds.includes(p.id);
-                  const note=tradeNote(p,currentDate,cba);
+                  const note = tradeNote(p, currentDate, cba);
+                  const locked = note.blocked || isClosed;
                   return (
-                    <div
-                      key={p.id}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 6,
-                        padding: '6px 9px',
-                        borderRadius: 'var(--radius-sm)',
-                        background: onBlock ? 'rgba(56, 189, 248, 0.12)' : 'var(--bg-elevated)',
-                        border: `1px solid ${onBlock ? 'rgba(56, 189, 248, 0.45)' : 'var(--border-subtle)'}`,
-                        fontSize: 12,
-                      }}
-                    >
-                      <button className="player-link" style={{ fontSize: 12 }} onClick={() => openPlayerProfile(p.id)}>
-                        {p.name}
-                      </button>
-                      <span className={`ovr-pill ovr-${getOvrTier(p.ovr)}`} style={{ height: 20, fontSize: 11 }}>
-                        {p.ovr}
-                      </span>
+                    <article key={p.id} className="trade-block-player" data-listed={onBlock}>
+                      <div>
+                        <button className="player-link" onClick={() => openPlayerProfile(p.id)}>
+                          {p.name}
+                        </button>
+                        <small>{p.pos} · {formatMillions(p.salary)}</small>
+                      </div>
+                      <span className={`ovr-pill ovr-${getOvrTier(p.ovr)}`}>{p.ovr}</span>
                       <button
-                        className={`dest-pill ${onBlock ? 'active' : ''}`}
+                        className="dest-pill"
+                        aria-pressed={onBlock}
+                        aria-label={p.name + ' 트레이드 블록 등록'}
                         onClick={() => toggleUserTradeBlock(p.id)}
                         title={onBlock ? '트레이드 블록 해제' : '트레이드 블록 등록'}
                       >
-                        {onBlock ? '등록됨' : '+블록'}
+                        {onBlock ? '등록 중' : '+ 블록'}
                       </button>
                       <button
-                        className="dest-pill"
-                        style={{ borderColor: 'rgba(56, 189, 248, 0.5)', color: '#38bdf8' }}
-                        disabled={note.blocked}
+                        className="dest-pill trade-block-shop"
+                        disabled={locked}
+                        aria-label={p.name + ' 오퍼 탐색'}
+                        aria-describedby={note.text ? 'trade-limit-' + p.id : undefined}
                         onClick={() => shopPlayerForOffers(p.id)}
                         title={`${p.name} 영입 오퍼를 AI 구단들에게 즉시 요청`}
                       >
-                        {note.blocked ? note.text : '오퍼 탐색'}
+                        {isClosed ? '마감' : locked ? '탐색 대기' : '오퍼 탐색'}
                       </button>
-                    </div>
+                      {note.text && (
+                        <div id={'trade-limit-' + p.id} className="trade-block-limit">
+                          <TradeNote note={note} />
+                        </div>
+                      )}
+                    </article>
                   );
                 })}
             </div>

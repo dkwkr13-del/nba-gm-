@@ -259,6 +259,22 @@
   padding: 18px;
   container-type: inline-size;
 }
+#audit-desk .au-matching {
+  display: grid;
+  margin: 8px 0;
+  padding: 12px 14px;
+  background: #102338;
+  border-left: 3px solid #38bdf8;
+  border-radius: 4px;
+  gap: 5px;
+  word-break: keep-all;
+}
+#audit-desk .au-matching strong {
+  font-size: 13px;
+  color: #a4e4ff;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
 #audit-desk .au-empty {
   justify-items: start;
   padding: 36px;

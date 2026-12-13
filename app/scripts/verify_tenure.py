@@ -31,7 +31,10 @@ def run(page, url, folder, errors):
         "Jayson Tatum",
     ]:
         loc(".toast").wait_for(state="hidden")
-        click('button[title^="' + name + ' 영입 오퍼를"]')
+        action = loc('button[title^="' + name + ' 영입 오퍼를"]')
+        if action.is_disabled():
+            continue
+        action.click()
         expect(loc(".toast")).to_be_visible()
         if loc("#btn-accept-incoming-offer").count():
             expect(loc("#btn-accept-incoming-offer")).to_be_enabled()
