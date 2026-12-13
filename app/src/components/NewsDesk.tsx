@@ -34,6 +34,7 @@ import {
 import { optionsFor } from '../engine/pressDesk';
 import { blockAction, callDate, costOf } from '../engine/newsWire';
 import { addDaysIso } from '../utils/format';
+import { articleFreeAgent } from './articleMarket';
 import './newsDesk.css';
 
 type Slice = 'all' | 'following' | 'own' | 'unread' | 'action' | 'saved';
@@ -242,8 +243,13 @@ function Decisions({ c }: { c: Card }) {
     </section>
   );
 }
-function Article({ card: c, list, go }: { card: Card; list: Card[]; go: (id: string) => void }) {
-  const { wire, actOnNews, teams, userTeamId, setActiveTab, openPlayerProfile } = useGameStore();
+interface Navigation {
+  openMarket: (id: string) => void;
+}
+
+function Article({ card: c, list, go, openMarket }: Navigation & { card: Card; list: Card[]; go: (id: string) => void }) {
+  const state = useGameStore();
+  const { wire, actOnNews, teams, userTeamId, setActiveTab, openPlayerProfile } = state;
   const root = list.find((item) => item.id === c.parent) ?? c;
   const thread = list.filter((item) => related(item, root.id)).reverse();
   const saved = wire.pinned.includes(c.id);
@@ -252,6 +258,7 @@ function Article({ card: c, list, go }: { card: Card; list: Card[]; go: (id: str
   const player =
     c.subject &&
     teams.flatMap((t) => t.players).find((v) => v.id === c.subject || v.rookieMeta?.prospectId === c.subject);
+  const fa = !player && articleFreeAgent(c, state);
   const info = Object.hasOwn(channels, c.source) || c.kind === 'agent' ? sourceInfo(c.source) : null;
   const links = {
     game: 'schedule',
@@ -366,15 +373,22 @@ function Article({ card: c, list, go }: { card: Card; list: Card[]; go: (id: str
             선수 정보 <ArrowRight size={15} />
           </button>
         )}
-        <button className="nw-link" onClick={() => setActiveTab(links[c.topic])}>
-          {topics[c.topic]} 관련 화면 <ArrowRight size={15} />
-        </button>
+        {fa && (
+          <button className="nw-link" id="nw-market" onClick={() => openMarket(c.id)}>
+            {fa.name} FA 협상 <ArrowRight size={15} />
+          </button>
+        )}
+        {(c.topic !== 'market' || !fa) && (
+          <button className="nw-link" onClick={() => setActiveTab(links[c.topic])}>
+            {c.topic === 'market' ? '전체 FA 시장' : topics[c.topic] + ' 관련 화면'} <ArrowRight size={15} />
+          </button>
+        )}
       </div>
     </article>
   );
 }
 
-export function NewsDesk() {
+export function NewsDesk({ openMarket }: Navigation) {
   const { wire: w, userTeamId, currentDate, actOnNews, selectedNews, newsArrival, teams } = useGameStore();
   const [mode, view] = useState<'feed' | 'sources'>('feed');
   const [slice, set] = useState<Slice>('all');
@@ -622,7 +636,7 @@ export function NewsDesk() {
             </div>
             <div ref={ref} className="nw-preview">
               {current ? (
-                <Article card={current} list={list} go={go} />
+                <Article card={current} list={list} go={go} openMarket={openMarket} />
               ) : (
                 <p className="nw-box nw-empty">기사를 고르면 출처와 후속 보도를 확인할 수 있습니다.</p>
               )}

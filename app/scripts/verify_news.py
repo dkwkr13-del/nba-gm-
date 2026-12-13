@@ -65,12 +65,44 @@ def run(page, url, folder, errors, samples):
             == 1
         )
         assert not state["leagueTrades"]
+        report = next(
+            c
+            for c in wire["cards"]
+            if c.get("parent") == root and c["kind"] == "correction"
+        )
+        target = next(f for f in state["freeAgents"] if f["id"] == report["subject"])
+        assert page.locator("#nw-market").count() == 1, (
+            "기사가 지목한 FA로 이동할 수 있어야 합니다"
+        )
+        page.set_viewport_size({"width": 390, "height": 870})
+        click("#nw-market")
+        bid = page.locator("#fa-proposal")
+        expect(bid.locator("h3").first).to_have_text(target["name"])
+        expect(bid).to_contain_text("정정 도착")
+        expect(bid).to_contain_text(
+            "$" + format(target["askingSalary"] / 1e6, ".2f") + "M"
+        )
+        expect(bid).to_be_in_viewport()
+        check_sizes(page, bid, folder, "153-negotiation")
+        click("#fa-return-news")
+        expect(page.locator("#nw-detail")).to_contain_text(report["body"])
+        unchanged = json.loads(export_game(page, Path(tmp), "info").read_text())[
+            "state"
+        ]
+        for key in ("freeAgents", "freeAgency", "teams", "currentDate"):
+            assert state.get(key) == unchanged.get(key), key
+        assert unchanged["wire"]["calls"] == wire["calls"]
         click("#nw-contacts")
         expect(node).to_contain_text("고객")
         expect(node).to_contain_text("이직 전")
         check_sizes(page, node, folder, "93-contacts")
         click("#tab-fa")
         page.locator("#nw-contact-fa").wait_for()
+        assert page.locator("#fa-return-news").count() == 0
+        first = sorted(
+            state["freeAgents"], key=lambda f: (-f["ovr"], -f["askingSalary"])
+        )[0]
+        expect(bid.locator("h3").first).to_have_text(first["name"])
         assert all(
             s not in page.locator("body").inner_text()
             for s in ("Interest Meter", "최고 경쟁 오퍼", "관심도 100%")

@@ -1562,13 +1562,36 @@ button {
 }
 .fa-workspace {
   display: grid;
-  grid-template-columns: 1.28fr 1fr;
+  grid-template-columns: minmax(0, 1.28fr) minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
+#fa-proposal {
+  position: sticky;
+  top: 96px;
+  scroll-margin-top: 96px;
+  min-width: 0;
+}
+.fa-story {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  background: rgba(56, 189, 248, 0.1);
+  color: #bfdef8;
+  padding: 9px 14px;
+  font-size: 12px;
+}
+.fa-story b {
+  color: #f8d66e;
+}
 @media (max-width: 1080px) {
   .fa-workspace {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #fa-proposal {
+    position: static;
   }
 }
 .rfa-urgent-banner {

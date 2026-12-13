@@ -107,6 +107,10 @@ def run(page, url, shots):
                 expect(loc("#news-desk")).to_contain_text("서면 답변 완료")
             if key == "09-wire":
                 expect(loc("#nw-detail")).to_contain_text("교차 취재")
+                click("#nw-market")
+                expect(loc("#fa-proposal")).to_contain_text("현재 희망 연봉")
+                click("#fa-return-news")
+                expect(loc("#nw-detail")).to_contain_text("교차 취재")
                 click("#nw-contacts")
                 expect(loc("#news-desk")).to_contain_text("고객")
             if key == "09-development":

@@ -138,6 +138,9 @@ export default function App() {
     clearToast,
   } = useGameStore();
   const [showSaveModal, setShowSaveModal] = useState(false);
+  // 기사를 눌러 들어온 동안만 유지한다. 저장 복원이나 다음 일반 FA 방문에 승계하지 않는다.
+  const [marketStory, setMarketStory] = useState<string>();
+  if (marketStory && activeTab !== 'fa') setMarketStory(undefined);
 
   const unreadCount = inbox.filter((m) => !m.read).length;
   const actionCount = inbox.filter((m) => m.requiresAction).length;
@@ -256,7 +259,10 @@ export default function App() {
               <Suspense fallback={<TabLoadingFallback />}>
                 {activeTab === 'home' && <HomeTab />}
                 {activeTab === 'inbox' && <InboxTab />}
-                {activeTab === 'news' && <NewsDesk key={newsArrival} />}
+                {activeTab === 'news' && <NewsDesk key={newsArrival} openMarket={(id) => {
+                  setActiveTab('fa');
+                  setMarketStory(id);
+                }} />}
                 {activeTab === 'locker' && <LockerRoomTab />}
                 {activeTab === 'schedule' && <ScheduleTab />}
                 {activeTab === 'allstar' && <AllStarTab />}
@@ -268,7 +274,7 @@ export default function App() {
                 {activeTab === 'finance' && <FinanceTab />}
                 {activeTab === 'picks' && <PicksTab />}
                 {activeTab === 'draft' && <OffseasonTab />}
-                {activeTab === 'fa' && <FreeAgentsTab />}
+                {activeTab === 'fa' && <FreeAgentsTab storyId={marketStory} />}
                 {activeTab === 'league' && <LeagueTab />}
                 {activeTab === 'archive' && <ArchiveTab />}
                 {activeTab === 'office' && <FrontOfficeTab />}

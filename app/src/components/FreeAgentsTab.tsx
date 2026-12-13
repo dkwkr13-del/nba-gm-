@@ -1,5 +1,7 @@
 import {qualifiesForNtc} from '../engine/contractRecord';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { articleFreeAgent } from './articleMarket';
+import { visible } from '../engine/wireModel';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -80,7 +82,8 @@ function pickDefaultException(
   return 'vet_min';
 }
 
-export function FreeAgentsTab() {
+export function FreeAgentsTab({ storyId }: { storyId?: string }) {
+  const state = useGameStore();
   const {
     wire, actOnNews, currentDate,
     freeAgents,
@@ -98,29 +101,12 @@ export function FreeAgentsTab() {
     toggleOwnRfaQo,
     decideRfaMatch,
     finishFreeAgencyAndStartSeason,
-  } = useGameStore();
+  } = state;
 
   const [activeSubTab, setActiveSubTab] = useState<FaCenterTab>('market');
   const [posFilter, setPosFilter] = useState<'ALL' | 'PG' | 'SG' | 'SF' | 'PF' | 'C'>('ALL');
   const [marketFilter, setMarketFilter] = useState<MarketFilter>('all');
   const [query, setQuery] = useState('');
-  const [selectedFaId, setSelectedFaId] = useState<string | null>(null);
-  const [builderMode, setBuilderMode] = useState<BuilderMode>('direct');
-
-  // Direct Offer Builder controls
-  const [selectedException, setSelectedException] = useState<FaExceptionType>('vet_min');
-  const [offerYears, setOfferYears] = useState<number>(2);
-  const [offerSalary, setOfferSalary] = useState<number>(cba.vetMinCapHit);
-  const [offerOption, setOfferOption] = useState<ContractOptionType>('none');
-  const [ntcSelected, setOfferNtc] = useState<boolean>(false);
-
-  // Sign-and-Trade Builder controls
-  const [sntYears, setSntYears] = useState<number>(3);
-  const [sntSalary, setSntSalary] = useState<number>(cba.nonTaxMle);
-  const [sntOption, setSntOption] = useState<ContractOptionType>('none');
-  const [sntSendPlayerIds, setSntSendPlayerIds] = useState<string[]>([]);
-  const [sntSendPickKeys, setSntSendPickKeys] = useState<string[]>([]);
-
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
   const userTeam = userTeamId ? teamMap.get(userTeamId) ?? null : null;
   const userUsage = useMemo(
@@ -132,6 +118,55 @@ export function FreeAgentsTab() {
     if (!userTeam) return null;
     return computeTeamCapSheet(userTeam, freeAgents, cba, userUsage);
   }, [userTeam, freeAgents, cba, userUsage]);
+
+  function defaultTerms(fa: FreeAgent) {
+    if (!userTeam || !capSheet) return;
+    const available = fa.prevTeamId === userTeam.id
+      ? computeTeamCapSheet(userTeam, freeAgents.filter(f => f.id !== fa.id), cba, userUsage)
+      : capSheet;
+    const exception = pickDefaultException(fa, userTeam.id, available, cba);
+    const ceil = getExceptionCeilingForFa(exception, fa, available, cba);
+    const ask = fa.shortMarket?.ask ?? (fa.askingSalary || computeFaMarketSalary(fa.ovr, fa.age, cba));
+    return {
+      exception,
+      salary: exception === 'two_way' ? cba.twoWaySalary
+        : Math.max(cba.vetMinCapHit, Math.min(ceil.maxSalary || cba.vetMinCapHit, ask)),
+      years: fa.shortMarket?.years ?? Math.min(ceil.maxYears, fa.isRfa ? 4 : 3),
+      signAndTrade: Math.max(cba.vetMinCapHit, Math.min(getPlayerMaxSalary(fa.age, cba, fa.serviceYears), ask)),
+    };
+  }
+
+  const story = storyId && wire.cards.find(c => c.id === storyId && visible(c, userTeamId));
+  const [entry] = useState(() => {
+    const fa = story && articleFreeAgent(story, state);
+    return fa ? { id: fa.id, terms: defaultTerms(fa) } : null;
+  });
+  const proposal = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!entry) return;
+    const frame = requestAnimationFrame(() => {
+      proposal.current?.focus({ preventScroll: true });
+      proposal.current?.scrollIntoView({ block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [entry]);
+
+  const [selectedFaId, setSelectedFaId] = useState<string | null>(entry?.id ?? null);
+  const [builderMode, setBuilderMode] = useState<BuilderMode>('direct');
+
+  // Direct Offer Builder controls
+  const [selectedException, setSelectedException] = useState<FaExceptionType>(entry?.terms?.exception ?? 'vet_min');
+  const [offerYears, setOfferYears] = useState<number>(entry?.terms?.years ?? 2);
+  const [offerSalary, setOfferSalary] = useState<number>(entry?.terms?.salary ?? cba.vetMinCapHit);
+  const [offerOption, setOfferOption] = useState<ContractOptionType>('none');
+  const [ntcSelected, setOfferNtc] = useState<boolean>(false);
+
+  // Sign-and-Trade Builder controls
+  const [sntYears, setSntYears] = useState<number>(3);
+  const [sntSalary, setSntSalary] = useState<number>(entry?.terms?.signAndTrade ?? cba.nonTaxMle);
+  const [sntOption, setSntOption] = useState<ContractOptionType>('none');
+  const [sntSendPlayerIds, setSntSendPlayerIds] = useState<string[]>([]);
+  const [sntSendPickKeys, setSntSendPickKeys] = useState<string[]>([]);
 
   const ownExpiringFAs = useMemo(
     () =>
@@ -193,7 +228,8 @@ export function FreeAgentsTab() {
   const selectedFa: FreeAgent | null = useMemo(() => {
     if (selectedFaId) {
       const exact = freeAgents.find((f) => f.id === selectedFaId);
-      if (exact) return exact;
+      // 영입이 끝났을 때 작성 중인 금액을 다음 선수에게 넘기지 않는다.
+      return exact ?? null;
     }
     return filteredFAs[0] ?? freeAgents[0] ?? null;
   }, [selectedFaId, freeAgents, filteredFAs]);
@@ -209,20 +245,13 @@ export function FreeAgentsTab() {
     setSntSendPickKeys([]);
     setOfferOption('none');
     setOfferNtc(false);
-    if (userTeam && capSheet) {
-      const available=fa.prevTeamId===userTeam.id?computeTeamCapSheet(userTeam,freeAgents.filter(f=>f.id!==fa.id),cba,userUsage):capSheet;
-      const defExc = pickDefaultException(fa, userTeam.id, available, cba);
-      const ceil = getExceptionCeilingForFa(defExc, fa, available, cba);
-      const ask = fa.shortMarket?.ask ?? (fa.askingSalary || computeFaMarketSalary(fa.ovr, fa.age, cba));
-      const clampSal =
-        defExc === 'two_way'
-          ? cba.twoWaySalary
-          : Math.max(cba.vetMinCapHit, Math.min(ceil.maxSalary || cba.vetMinCapHit, ask));
-      setSelectedException(defExc);
-      setOfferYears(fa.shortMarket?.years??Math.min(ceil.maxYears, fa.isRfa ? Math.max(2, Math.min(4, ceil.maxYears)) : Math.min(3, ceil.maxYears)));
-      setOfferSalary(clampSal);
+    const terms = defaultTerms(fa);
+    if (terms) {
+      setSelectedException(terms.exception);
+      setOfferYears(terms.years);
+      setOfferSalary(terms.salary);
       setSntYears(3);
-      setSntSalary(Math.max(cba.vetMinCapHit, Math.min(getPlayerMaxSalary(fa.age, cba,fa.serviceYears), ask)));
+      setSntSalary(terms.signAndTrade);
     }
   };
 
@@ -790,8 +819,21 @@ export function FreeAgentsTab() {
           </div>
 
           {/* RIGHT: Interactive Contract Offer Builder + Integrated S&T Builder */}
+          {!selectedFa && selectedFaId && (
+            <div className="panel panel-body" role="status">
+              선택한 선수의 FA 협상이 끝났습니다. 목록에서 다른 선수를 선택하세요.
+            </div>
+          )}
           {selectedFa && (
-            <div className="panel" style={{ position: 'sticky', top: 96 }}>
+            <div className="panel" ref={proposal} id="fa-proposal" tabIndex={-1} aria-label={selectedFa.name+' 협상'}>
+              {story && entry?.id === selectedFa.id && (
+                <div className="fa-story">
+                  <span>현재 희망 연봉 <b>{formatMillions(selectedFa.shortMarket?.ask ?? (selectedFa.askingSalary || computeFaMarketSalary(selectedFa.ovr, selectedFa.age, cba)))}</b></span>
+                  <button className="btn btn-sm" id="fa-return-news" onClick={() => actOnNews({ type: 'open', id: story.id })}>
+                    <Newspaper size={14} /> {story.date.slice(5)} 기사로 돌아가기
+                  </button>
+                </div>
+              )}
               <div className="panel-header" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 9 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                   <div>
