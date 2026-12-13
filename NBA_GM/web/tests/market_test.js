@@ -6,13 +6,16 @@ const { chromium } = require('playwright'); const path = require('path');
   await pg.goto('file://' + path.resolve(__dirname, '../nba_gm.html'));
   const R = await pg.evaluate(() => {
     const out = [], ok = (id, cond, note) => out.push([id, !!cond, note || '']);
-    const run = (seed, team, seasons, chk) => { previewLeague(seed, 'real'); startGame(team, seed); G.easy = false; let s = 0;
-      while (G.hist.length < seasons && s++ < 900) { if (G.phase === 'draft') { while (G.draft.i < 60) aiPickAt(G.draft.i); draftFinish(); } const n0 = (G.tradeLog || []).length; stepOne(); if (chk) chk(n0); } };
+    const run = (seed, team, seasons, chk, pre) => { previewLeague(seed, 'real'); startGame(team, seed); G.easy = false; let s = 0;
+      while (G.hist.length < seasons && s++ < 900) { if (G.phase === 'draft') { while (G.draft.i < 60) aiPickAt(G.draft.i); draftFinish(); } if (pre) pre(); const n0 = (G.tradeLog || []).length; stepOne(); if (chk) chk(n0); } };
     // M1 3시즌: AI 간 거래 발생 + 매 거래 직후 불변식
     const bad = []; let preCnt = null;
-    run(5, 9, 3, n0 => { const L = G.tradeLog || []; if (L.length > n0) for (const x of L.slice(n0)) for (const t of [x.a, x.b]) if (t != null) { const n = G.teams[t].length; if (n > 15 || (n < 12 && G.phase === 'reg')) bad.push(`${ABBR[t]} ${n}명 (${x.d})`); }
+    /* 로스터 인원은 거래가 기록되는 순간(선수 이동 직후)에 본다 — 같은 날 오프시즌 FA 영입으로 16명이 되는 건 거래 불변식이 아니다(실제 오프시즌 로스터 상한 21명). 다자 거래는 모든 팀. 드래프트 중 거래는 드래프트 로스터 한도(21명)라 종전처럼 보지 않는다 */
+    const rosterHook = () => { const L = G.tradeLog || (G.tradeLog = []); if (L.__h) return; Object.defineProperty(L, '__h', { value: 1 }); const p0 = L.push;
+      Object.defineProperty(L, 'push', { value: function (...xs) { const r = p0.apply(this, xs); if (G.phase !== 'draft') for (const x of xs) for (const t of (x.multi || [x.a, x.b])) if (t != null) { const n = G.teams[t].length; if (n > 15 || (n < 12 && G.phase === 'reg')) bad.push(`${ABBR[t]} ${n}명 (${x.d})`); } return r; } }); };
+    run(5, 9, 3, n0 => {
       const ids = Object.values(G.teams).flat().map(p => p.id); if (new Set(ids).size !== ids.length) bad.push('중복 선수 ' + G.clock);
-      const PK = G.picks.filter(k => !k.cur); if (PK.length !== 420 || new Set(PK.map(k => k.y + '-' + k.rd + '-' + k.orig)).size !== 420) bad.push('지명권 원장 ' + PK.length); });   /* 드래프트 중 '올해 N번' 항목(cur)은 제외 */
+      const PK = G.picks.filter(k => !k.cur); if (PK.length !== 420 || new Set(PK.map(k => k.y + '-' + k.rd + '-' + k.orig)).size !== 420) bad.push('지명권 원장 ' + PK.length); }, rosterHook);   /* 드래프트 중 '올해 N번' 항목(cur)은 제외 */
     const L = G.tradeLog || [], tags = L.reduce((a, x) => (a[x.tag] = (a[x.tag] || 0) + 1, a), {}), wp = L.filter(x => x.give.concat(x.get).some(s => /\dR/.test(s))).length;
     ok('M1', L.length >= 6 && tags.deadline && tags.ai && wp >= 1 && !bad.length, `3시즌 AI 거래 ${L.length}건 ${JSON.stringify(tags)}, 지명권 포함 ${wp}건, 불변식 위반 ${bad.length} ${bad.slice(0, 3).join(' / ')}`);
     // M7 결정성: 같은 시드 재실행 → 같은 거래 기록

@@ -240,14 +240,16 @@ function midU24() {
    브레이크아웃·소포모어 슬럼프·3년차 도약·멘토링은 growev.js(gevStep)가 맡는다 — 2026-12-12 합치기에서 한쪽으로 통일(두 벌이 겹치면 성장이 두 번 붙는다). */
 function cbEvt(p) {
   const o = p.ovr - (p.midG && p.midG.y === G.year ? p.midG.v : 0);   /* 올스타 휴식기에 앞당긴 성장분(midU24)은 빼고 판정 */
-  if (p.draftYear === G.year || p.age > 27 || o < p.peak * .95) return null; const u = k => hrand('gev', k, hsalt(), G.year, p.id);
-  return hrand('trait', p.id, 'work') >= .85 && hrand('trait', p.id, 'pat') >= .6 && u('cb') < .1 ? { k: 'cb', v: 2 + Math.floor(u('cbv') * 3) } : null;
+  if (p.draftYear === G.year || p.age > 29 || o < p.peak * .93) return null; const u = k => hrand('gev', k, hsalt(), G.year, p.id), w = hrand('trait', p.id, 'work');
+  const pr = w >= .85 && hrand('trait', p.id, 'pat') >= .6 ? .1 : w >= .7 ? .05 : w >= .6 ? .025 : 0;   /* 2026-12-13 넓힘: 29세까지 · 잠재 93% · 성실 A 5%·B+ 2.5%(종전 S·인내만 10%) — 설계 추정 */
+  return pr && u('cb') < pr ? { k: 'cb', v: 2 + Math.floor(u('cbv') * 3) } : null;
 }
 function grow(p, rb = 0, mrb = 0) {
   if (p.motiv && p.motiv.n > 0) { rb += p.motiv.v * .035; p.motiv.n--; }   /* 슬라이드 반발 심리(press.js): 첫 두 오프시즌 성장에 소폭 가산 */
   if (p.slRb) { rb += p.slRb; p.slRb = 0; }   // 서머리그 성장 보너스 (summer.js, 1회)
-  const a = p.age, ev = G && G.year != null ? cbEvt(p) : null; let step;
-  if (ev) p.peak += ev.v;
+  const a = p.age, ev = G && G.year != null ? cbEvt(p) : null; let step, cbAdd = 0;
+  if (ev) { p.peak += ev.v; if (a > 26) cbAdd = ev.v * .5; }   /* 27세+는 잠재가 성장을 이끌지 않으므로 돌파분 절반을 바로 OVR에 */
+  if (typeof gevPot === 'function' && G && G.year != null) gevPot(p);
   const fr = growFrac(a);   /* 그해 남은 폭을 메우는 비율 */
   if (a <= 26) step = (p.peak - p.ovr) * fr + gauss(0, 1.0);
   else { const ad = a - declineShift(p); let d = driftExp(Math.max(27, ad)); if (d < 0 && p.flag.includes('major_inj')) d *= 1.5;   /* 큰 부상 경험: 쇠퇴 ×1.5(§55) */
@@ -260,7 +262,7 @@ function grow(p, rb = 0, mrb = 0) {
   if (rnd() < .07) { step -= 2; if (a > 26) p.rw = (p.rw || 0) - 2; }   /* 부진한 오프시즌(27세+는 위 출렁임에 포함돼 이후 회복). 큰 부상은 시즌 중 부상 모델(§54)이 따로 낸다 */
   step += rb + (typeof facGrow === 'function' ? facGrow(p) : 0) + (typeof stfGrow === 'function' ? stfGrow(p) : 0); if (rb > 0 && a <= 28) p.peak += rb * .6;
   if (p.midG && p.midG.y === G.year) { step -= p.midG.v * (a <= 26 ? 1 - fr : 1); delete p.midG; }   /* 올스타 휴식기에 앞당긴 성장분(midU24): 기본 성장이 '남은 폭 × 비율'이라 이미 v×비율만큼 줄었으니 나머지만 뺀다 → 연말 OVR 기대값 불변 */
-  if (typeof gevStep === 'function') step += gevStep(p, step);   /* 성장 이벤트(growev.js §55): 브레이크아웃·슬럼프·3년차 도약·멘토링 */
+  step += cbAdd; if (typeof gevStep === 'function') step += gevStep(p, step);   /* 성장 이벤트(growev.js §55): 브레이크아웃·슬럼프·3년차 도약·멘토링 */
   step = Math.min(8, step);   /* §55 연간 순증가 상한 +8(이벤트 포함 순증가) */
   if (p.injRec && --p.injRec.n <= 0) { step += p.injRec.v; delete p.injRec; }   /* 큰 부상 회복분(상한 밖) */
   const o0 = p.ovr; p.ovr = Math.min(99, p.ovr + step); p.age++; p.maxOvr = Math.max(p.maxOvr, p.ovr); archAge(p);

@@ -33,14 +33,14 @@ const { chromium } = require('playwright'); const path = require('path');
     { UI.page = 'trade'; UI.tradeTeam = T; UI.cs = [1, 0]; const h = pageTrade();
       ok('U6', (h.match(/data-a="tcash"/g) || []).length === 2 && /남은 한도/.test(h) && /보낼 현금/.test(h) && /받을 현금/.test(h) && !/CASH_V|gain|need/.test(h), '트레이드 화면: 보낼·받을 현금 입력, 남은 한도 표시'); UI.cs = [0, 0]; }
     // D1~D4 드래프트 당일 AI 2라운드 현금 매입
-    n = 0; while (G.phase !== 'draft' && n++ < 1400) stepOne(); G.easy = true;
+    n = 0; while (G.phase !== 'draft' && n++ < 1400) stepOne(); G.easy = true; const kD = capNow() / 154.647;   /* 매입가는 실제 2025-26 금액($1.5~2.5M, 그해 캡 $154.647M)을 드래프트 때 캡(capNow)에 비례해 정한다(dtrade.js dtCashPrice) — 2026-27 캡 $164.961M이면 ×1.067 */
     const snap = JSON.stringify(G), rs = RNG.s, res = [];
     for (const salt of [0, 101, 202, 303, 404, 505]) { G = JSON.parse(snap); RNG.s = rs; G.user = 99; G.draft.salt = (G.draft.salt + salt) >>> 0; const d = G.draft, cb0 = JSON.stringify(cashBook()); while (d.i < 60) aiPickAt(d.i);
       const L = ensureDT().log.filter(x => x.kind === 'cash'), B = cashBook();
       res.push({ n: L.length, at: L.map(x => x.at), amt: L.map(x => +x.gb.replace(/[^0-9.]/g, '')), book: L.every(x => (B.r[x.a] || 0) > 0 && (B.s[x.b] || 0) > 0), own: L.every(x => d.log.some(q => q.n === x.at && q.t === x.b) || d.seq[x.at - 1] === x.b), rs: RNG.s, log: JSON.stringify(L) }); }
     const avg = res.reduce((a, x) => a + x.n, 0) / res.length, all = res.flatMap(x => x.amt), at = res.flatMap(x => x.at);
     ok('D1', avg >= 4 && avg <= 10 && res.every(x => x.n <= DT_MAX_CASH), `드래프트당 현금 매입 평균 ${avg.toFixed(1)}건(실제 2026 7건) · ${res.map(x => x.n).join('/')}`);
-    ok('D2', all.length && Math.min(...all) >= 1.3 * k - e && Math.max(...all) <= 2.9 * k + e && at.every(a => a >= 31 && a <= 58), `값 $${Math.min(...all).toFixed(2)}~${Math.max(...all).toFixed(2)}M(물가 ${k.toFixed(3)}, 실제 $1.5~2.5M) · 순번 ${Math.min(...at)}~${Math.max(...at)}번`);
+    ok('D2', all.length && Math.min(...all) >= 1.3 * kD - e && Math.max(...all) <= 2.9 * kD + e && at.every(a => a >= 31 && a <= 58), `값 $${Math.min(...all).toFixed(2)}~${Math.max(...all).toFixed(2)}M(캡 비례 ${kD.toFixed(3)}, 실제 2025-26 $1.5~2.5M) · 순번 ${Math.min(...at)}~${Math.max(...at)}번`);
     ok('D3', res.every(x => x.book && x.own), '한도 장부: 파는 팀 받기·사는 팀 보내기에 기록, 순번은 사는 팀이 지명');
     { G = JSON.parse(snap); RNG.s = rs; G.user = 99; const d = G.draft; while (d.i < 60) aiPickAt(d.i); const again = JSON.stringify(ensureDT().log.filter(x => x.kind === 'cash'));
       ok('D4', again === res[0].log, '같은 시점 재실행 같은 결과(드래프트 해시)'); }

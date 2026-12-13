@@ -50,7 +50,7 @@ const { chromium } = require('playwright'); const path = require('path');
     // E8 잠재력 돌파(engine.js cbEvt, 합치기 2026-12-12): 판정은 해시만(주 난수 불변) · 잠재 +2~4 · 기록 남김
     { previewLeague(11, 'real'); startGame(5, 11); G.easy = true; const all = Object.values(G.teams).flat(), s0 = RNG.s; let n = 0; for (const p of all) if (cbEvt(p)) n++;
       const same = RNG.s === s0, orig = cbEvt, p = Object.assign(makeFiller(0, 80), { age: 25, peak: 82, draftYear: G.year - 4, avail: 1, mpg: 30, flag: [] });
-      cbEvt = () => ({ k: 'cb', v: 3 }); grow(p); cbEvt = orig;
+      const oP = gevPot; cbEvt = () => ({ k: 'cb', v: 3 }); gevPot = () => 0; grow(p); cbEvt = orig; gevPot = oP;   /* 잠재력 이동(E11)은 따로 본다 */
       ok('E8', same && p.peak >= 85 - 1e-9 && p.peak <= 85.3 && (p.gev || []).some(e => e.k === 'cb'), `전 선수 ${all.length}명 판정(돌파 ${n}건) 후 주 난수 불변 ${same} · 잠재 82 → ${p.peak.toFixed(1)}`); }
     // E9 연간 순증가 상한 +8(§55)은 성장 이벤트까지 포함한 값
     { const orig = gevStep; let cap = true; for (let i = 0; i < 20; i++) { const p = Object.assign(makeFiller(0, 70), { age: 21, peak: 95, draftYear: G.year - 3, avail: 1, mpg: 24, flag: [] }); gevStep = () => 20; const o0 = p.ovr; grow(p); gevStep = orig; if (p.ovr - o0 > 8 + 1e-9) cap = false; }
@@ -65,6 +65,10 @@ const { chromium } = require('playwright'); const path = require('path');
       const p3 = Object.assign(makeFiller(0, 74), { id: id2, gpos: 'PG', age: 30, peak: 74, draftYear: G.year - 8, avail: 1, mpg: 26, flag: [] }); rtSync(p3); p3.tn[RT_TX.three] = .08; p3.at[RT_IX.three] = 50; const a3 = gevStep(p3, 0);
       ok('E10', a1 >= 3 && a1 <= 5 && gevHas(p1, 'lb') && dt >= 8 && dt <= 12 && p2.tn[RT_TX.three] >= s3 * 1.5 && Math.abs(a2 - RT_W[rtGrp(p2)].w[RT_IX.three] * dt) < 1e-9 && gevHas(p2, 'r3') && a3 === 0 && same,
         `늦게 꽃피기 +${a1.toFixed(2)} · 3점 장착 3점 +${dt.toFixed(1)}, 시도 비중 ${s3} → ${p2.tn[RT_TX.three]}, OVR +${a2.toFixed(2)} · 가드는 대상 아님 ${a3} · 주 난수 그대로 ${same}`); }
+    // E11 잠재력 이동(2026-12-13): 26세 이하만 · 리그 평균 ≈ POT_C(−0.1, 500명 해시 표본) · 구단 관측 천장(tc)도 같이 · 27세+ 0 · 주 난수 불변 (잠재는 OVR 아래로도 내려갈 수 있다 — 막지 않음)
+    { const r0 = RNG.s; let sum = 0, n = 0, tcOk = true; for (let i = 1; i <= 500; i++) { const p = mk(30000 + i, { age: 19 + i % 8, ovr: 68, peak: 80, tc: 79, mpg: i % 37, avail: i % 15 ? 1 : .3 }); const d = gevPot(p); sum += d; n++; if (Math.abs((p.tc - 79) - d) > 1e-9) tcOk = false; }
+      const old = mk(39999, { age: 27, peak: 80, tc: 79 }), z = gevPot(old), m = sum / n, same = RNG.s === r0;
+      ok('E11', POT_C === -.1 && Math.abs(m - POT_C) < .35 && tcOk && z === 0 && old.peak === 80 && same, `평균 이동 ${m.toFixed(2)} (500명) · tc 같이 움직임 ${tcOk} · 27세 ${z} · 주 난수 그대로 ${same}`); }
     return out;
   });
   let fail = 0; for (const [id, pass, note] of R) { console.log(`${pass ? 'PASS' : 'FAIL'} ${id} — ${note}`); if (!pass) fail++; }
