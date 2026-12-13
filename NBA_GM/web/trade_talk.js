@@ -55,7 +55,7 @@ const isRight = p => !!p && p.stashOf != null && p.team == null;
 const ownerOf = p => p ? (p.stashOf != null ? p.stashOf : p.team) : null;
 function moveAsset(p, from, to) {
   if (isRight(p)) { p.stashOf = to; if (p.stash) (p.stash.tr = p.stash.tr || []).push({ d: dateStr(), y: G.year, from, to }); return; }
-  G.teams[from].splice(G.teams[from].indexOf(p), 1); p.team = to; G.teams[to].push(p); p.mpgTarget = null;
+  G.teams[from].splice(G.teams[from].indexOf(p), 1); p.team = to; G.teams[to].push(p); p.mpgTarget = null; delete p.ntc;
 }
 function tradeLegal(uT, give, aT, get, gp = [], tp = [], cs = [0, 0]) {   /* cs = [uT가 보내는 현금, aT가 보내는 현금]($M) */
   if (G.phase === 'reg' && G.flags.deadlinePassed) return { ok: false, msg: '트레이드 마감이 지났습니다.' }; if (G.phase === 'po' || (G.phase === 'draft' && (!G.draft || G.draft.done))) return { ok: false, msg: '지금은 트레이드할 수 없습니다.' };
@@ -64,9 +64,10 @@ function tradeLegal(uT, give, aT, get, gp = [], tp = [], cs = [0, 0]) {   /* cs 
   if (kg.some(k => !k || k.own !== uT)) return { ok: false, msg: '보내는 지명권 중 우리 소유가 아닌 것이 있습니다.' }; if (kt.some(k => !k || k.own !== aT)) return { ok: false, msg: `받는 지명권 중 ${ABBR[aT]} 소유가 아닌 것이 있습니다.` };
   if (gv.some(p => !p || ownerOf(p) !== uT)) return { ok: false, msg: '보내는 선수 중 우리 팀 소속(또는 보유 권리)이 아닌 선수가 있습니다.' }; if (gt.some(p => !p || ownerOf(p) !== aT)) return { ok: false, msg: `받는 선수 중 ${ABBR[aT]} 소속이 아닌 선수가 있습니다.` };
   if (typeof smaxConsent === 'function') { const sm = gv.find(p => p && p.smax != null && !smaxConsent(p, aT)) || gt.find(p => p && p.smax != null && !smaxConsent(p, uT)); if (sm) return { ok: false, msg: `${sm.name}은(는) 슈퍼맥스 계약 선수라 트레이드에 본인 동의가 필요한데, 이 행선지는 거부했습니다.` }; }
+  if (typeof ntcConsent === 'function') { const nt = gv.find(p => p && p.ntc && !ntcConsent(p, aT)) || gt.find(p => p && p.ntc && !ntcConsent(p, uT)); if (nt) return { ok: false, msg: `${nt.name}은(는) 트레이드 거부권이 있어 본인 동의가 필요한데, 이 행선지는 거부했습니다.` }; }   /* 룰_트레이드FA §67-N: 거부권 선수는 행선지마다 동의 · 동의하고 옮기면 거부권은 사라진다 */
   { const tdp = gv.concat(gt).find(p => p && p.td); if (tdp) return { ok: false, msg: `${tdp.name}은(는) 10일 계약 선수라 트레이드할 수 없습니다.` }; }
   { const fb = gv.concat(gt).find(tradeBlockFA); if (fb) return { ok: false, msg: `${fb.name}은(는) 이번 오프시즌 FA 계약 선수라 12월 15일까지 트레이드할 수 없습니다.` }; }   /* 시즌 중 FA 영입 뒤 트레이드 제한 — 1월 이후 10일 계약은 마감 전에 풀리지 않는다 */
-  const rc = a => a.filter(p => !isRight(p)).length, nU = G.teams[uT].length - rc(gv) + rc(gt), nA = G.teams[aT].length - rc(gt) + rc(gv), RMAX = G.phase === 'draft' ? DRAFT_ROSTER_MAX : 15; if ((nU > RMAX && (G.phase !== 'draft' || nU > G.teams[uT].length)) || (nA > RMAX && (G.phase !== 'draft' || nA > G.teams[aT].length))) return { ok: false, msg: `로스터 ${RMAX}명 초과 (우리 ${nU}명 / ${ABBR[aT]} ${nA}명)` }; if (nU < 12 || nA < 12) return { ok: false, msg: `로스터 최소 12명 미달 (우리 ${nU}명 / ${ABBR[aT]} ${nA}명)` };
+  const rc = a => a.filter(p => !isRight(p)).length, nU = G.teams[uT].length - rc(gv) + rc(gt), nA = G.teams[aT].length - rc(gt) + rc(gv), RMAX = G.phase === 'draft' ? DRAFT_ROSTER_MAX : 15; if ((nU > RMAX && (G.phase !== 'draft' || nU > G.teams[uT].length)) || (nA > RMAX && (G.phase !== 'draft' || nA > G.teams[aT].length))) return { ok: false, msg: `로스터 ${RMAX}명 초과 (우리 ${nU}명 / ${ABBR[aT]} ${nA}명)` }; if (G.phase === 'reg' && (nU < 12 || nA < 12)) return { ok: false, msg: `로스터 최소 12명 미달 (우리 ${nU}명 / ${ABBR[aT]} ${nA}명)` };
   const cap = capNow(), ap2 = P.AP2 * price(G.year), pu = payrollAfter(uT, gv, gt), pa = payrollAfter(aT, gt, gv), inU = gt.reduce((a, p) => a + tradeSal(p), 0), outU = gv.reduce((a, p) => a + tradeSal(p), 0), inUm = gt.reduce((a, p) => a + tradeInSal(p), 0), inAm = gv.reduce((a, p) => a + tradeInSal(p), 0);
   { const nO = L => L.filter(p => tradeSal(p) > 0).length, mx = L => L.reduce((a, p) => Math.max(a, tradeSal(p)), 0), mU = tradeMatchErr(uT, inUm, outU, nO(gv), pu, mx(gv), inU), mA = tradeMatchErr(aT, inAm, inU, nO(gt), pa, mx(gt), outU);   /* 룰_트레이드FA §5 매칭 밴드(거래 뒤 연봉 기준·에이프런별·하드캡) */
     if (mU) return { ok: false, msg: `급여 매칭 위반${uT === me() ? '(우리 팀)' : ''}: ${mU}` }; if (mA) return { ok: false, msg: `급여 매칭 위반: ${mA}` }; }

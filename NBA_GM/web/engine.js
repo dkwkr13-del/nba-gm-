@@ -286,7 +286,7 @@ function marketOffer(p, t, bubble = 0) {
   let o = est, num = 0, den = 0;
   for (let k = 0; k < yrs; k++) { num += FV(o) * Math.pow(P.GROW, k) * Math.pow(.92, k); den += Math.pow(1.05, k) * Math.pow(.92, k); o += driftExp(p.age + k); }
   let sal = num / den * (1 + gauss(0, .07)) * price(t);
-  sal = clamp(sal, minHit(p, t, yrs), P.MAXSAL * price(t)); return { sal, yrs, est };
+  sal = clamp(sal, minHit(p, t, yrs), typeof maxFor === 'function' ? maxFor(p, t) : P.MAXSAL * price(t)); return { sal, yrs, est };   /* 맥스는 경력별 25/30/35%(wait.js maxFor) */
 }
 function rookieSal(pk, t) { return (pk <= 30 ? interp(P.ROOKIE, pk) : pk <= 45 ? 1.9 : 1.5) * price(t); }
 function tradeValue(p, t = G.year) {
@@ -481,7 +481,7 @@ function offseasonRest() {
       const o = marketOffer(p, Y + 1, bub);
       if (+t === G.user) { R.splice(R.indexOf(p), 1); p.team = null; p.prevSal = p.sal; p.sal = o.sal; p.years = o.yrs; p.rookie = false; G.pending.push(p); continue; }
       const keep = (p.est >= coreLine && rnd() < .7) || rnd() < .25; p.rookie = false; p.flag = p.flag.filter(f => f !== '거품' && f !== '폭발');
-      if (keep) { p.sal = o.sal; p.years = o.yrs; if (p.rkExp && typeof rfaOpen === 'function') rfaOpen(p, Y + 1); } else { R.splice(R.indexOf(p), 1); p.team = null; p.sal = o.sal; p.years = o.yrs; G.fa.push(p); } } }
+      if (keep) { p.sal = o.sal; p.years = o.yrs; if (p.rkExp && typeof rfaOpen === 'function') rfaOpen(p, Y + 1); } else { R.splice(R.indexOf(p), 1); p.team = null; p.sal = o.sal; p.years = o.yrs; p.exT = +t; p.exY = Y + 1; G.fa.push(p); } } }   /* exT·exY: 지난 시즌을 마친 팀 — 사인 앤 트레이드 자격(wait.js sntFrom) */
   G.coachNew = Object.keys(G.teams).map(Number).filter(t => rnd() < .16 || (G.wins[t] < 25 && rnd() < .3));
   if (typeof stfOffseason === 'function') stfOffseason();   /* 스태프: 우리 감독은 우리가 정한다 · AI 감독 교체 · 계약 만료 (staff.js) */
   G.fa.sort((a, b) => b.est - a.est);

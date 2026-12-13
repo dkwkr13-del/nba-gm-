@@ -260,27 +260,27 @@ function dests() {          // 현재 단계에서 고를 수 있는 진행 목�
 function dateAt() { return ''; }
 
 // ── GM 조작 ──
-function signFA(pid, dry) {
+function signFA(pid, dry, T) {   /* T: 협상 조건(wait.js negTerms) — 없으면 선수 요구 조건 */
   const t = me(), p = G.fa.find(q => q.id === pid); if (!p) return { ok: false, msg: '그런 FA가 없습니다.' }; const R = G.teams[t];
   if (R.length >= 15) return { ok: false, msg: '로스터가 가득 찼습니다(15명). 먼저 방출하세요.' };
   if (typeof tdBanned === 'function' && G.S && tdBanned(p, t, G.S.day)) return { ok: false, msg: '10일 계약을 일찍 끝낸 선수는 그 10일이 끝나기 전에 다시 계약할 수 없습니다.' };
   if (G.phase === 'off' && typeof slNow === 'function' && slNow() && isUdfa(p)) return { ok: false, msg: '미지명 신인은 영입·계약 > 서머리그에서 계약하세요.' };
   if (!(p.sal > 0)) { const o = marketOffer(p, G.year); p.sal = o.sal; p.years = o.yrs; }
-  const ask = p.sal * (1 + (60 - (p.mood || 60)) * .0), pay = payroll(t), cap = capNow(), hold = typeof capHolds === 'function' ? capHolds() : 0; let how = null;
+  const sal = T ? T.sal : p.sal, pay = payroll(t), cap = capNow(), hold = typeof capHolds === 'function' ? capHolds() : 0; let how = null;
   const k = price(G.year);   /* MLE는 서명 뒤 연봉 기준: NT-MLE는 1차 에이프런 이하, TP-MLE는 2차 이하(룰_CBA재정 §4 [하드캡 발동 조건]) */
-  if (pay + hold + p.sal <= cap) how = '캡 공간'; else if (isMinSal(p, G.year)) how = '베테랑 미니멈';
-  else if (!G.mleUsed && p.sal <= P.NTMLE * k && pay + p.sal <= P.AP1 * k) how = 'NT-MLE';
-  else if (!G.mleUsed && p.sal <= P.TPMLE * k && pay + p.sal <= P.AP2 * k) how = 'TP-MLE';
-  if (!how) return { ok: false, msg: `연봉 ${fmt(p.sal)}: 캡 공간·미니멈·MLE 어느 것으로도 영입 불가 (페이롤 ${fmt(pay)}${hold > 0 ? ` + 캡 홀드 ${fmt(hold)}` : ''} / 캡 ${fmt(cap)})` };
-  if (pay + p.sal > hcLine(t, k) + 1e-6) return { ok: false, msg: `이번 시즌 ${hcOf(t) === 1 ? '1차' : '2차'} 에이프런 하드캡이 걸려 있어 서명 뒤 ${fmt(hcLine(t, k))}를 넘을 수 없습니다.` };
+  if (pay + hold + sal <= cap) how = '캡 공간'; else if (sal <= minPay(p, G.year) * 1.001 + 1e-6) how = '베테랑 미니멈';
+  else if (!G.mleUsed && sal <= P.NTMLE * k && pay + sal <= P.AP1 * k) how = 'NT-MLE';
+  else if (!G.mleUsed && sal <= P.TPMLE * k && pay + sal <= P.AP2 * k) how = 'TP-MLE';
+  if (!how) return { ok: false, msg: `연봉 ${fmt(sal)}: 캡 공간·미니멈·MLE 어느 것으로도 영입 불가 (페이롤 ${fmt(pay)}${hold > 0 ? ` + 캡 홀드 ${fmt(hold)}` : ''} / 캡 ${fmt(cap)})` };
+  if (pay + sal > hcLine(t, k) + 1e-6) return { ok: false, msg: `이번 시즌 ${hcOf(t) === 1 ? '1차' : '2차'} 에이프런 하드캡이 걸려 있어 서명 뒤 ${fmt(hcLine(t, k))}를 넘을 수 없습니다.` };
   if (typeof buyoutBlock === 'function') { const bb = buyoutBlock(t, p); if (bb) return { ok: false, msg: bb }; }
-  if (typeof ownerGate === 'function') { const og = ownerGate(p.sal); if (!og.ok) return og; }
+  if (typeof ownerGate === 'function') { const og = ownerGate(sal); if (!og.ok) return og; }
   if (dry) return { ok: true, how, msg: '' };
-  if (how === 'NT-MLE' || how === 'TP-MLE') { G.mleUsed = true; hcSet(t, how === 'NT-MLE' && p.sal > P.TPMLE * k ? 1 : 2); }
-  G.fa.splice(G.fa.indexOf(p), 1); p.team = t; R.push(p); if (typeof markFA === 'function') markFA(p, t); assignRoles(t); say(`FA 영입: ${p.name} (${how}, ${fmt(p.sal)}×${p.years}년)`, 'trade'); return { ok: true, msg: `${p.name} 영입 완료 (${how}, ${fmt(p.sal)} × ${p.years}년)` };
+  if (how === 'NT-MLE' || how === 'TP-MLE') { G.mleUsed = true; hcSet(t, how === 'NT-MLE' && sal > P.TPMLE * k ? 1 : 2); }
+  if (T && typeof negApply === 'function') negApply(p, T); G.fa.splice(G.fa.indexOf(p), 1); p.team = t; R.push(p); if (typeof markFA === 'function') markFA(p, t); assignRoles(t); say(`FA 영입: ${p.name} (${how}, ${fmt(p.sal)}×${p.years}년)`, 'trade'); return { ok: true, msg: `${p.name} 영입 완료 (${how}, ${fmt(p.sal)} × ${p.years}년)` };
 }
-function resign(pid, dry) { const p = G.pending.find(q => q.id === pid), R = G.teams[me()]; if (!p) return { ok: false, msg: '대기 명단에 없습니다.' }; if (R.length >= 15) return { ok: false, msg: '로스터가 가득 찼습니다.' };
-  const bump = 1 + Math.max(0, (60 - (p.mood || 60))) * .004; if (typeof birdCheck === 'function') { const bc = birdCheck(p, p.sal * bump); if (!bc.ok) return bc; } if (typeof ownerGate === 'function') { const og = ownerGate(p.sal * bump); if (!og.ok) return og; } if (dry) return { ok: true, msg: '' }; p.sal *= bump; p.rfa = null; p.rkExp = null; G.pending.splice(G.pending.indexOf(p), 1); p.team = me(); R.push(p); assignRoles(me()); return { ok: true, msg: `${p.name} 재계약 (${fmt(p.sal)} × ${p.years}년)` }; }
+function resign(pid, dry, T) { const p = G.pending.find(q => q.id === pid), R = G.teams[me()]; if (!p) return { ok: false, msg: '대기 명단에 없습니다.' }; if (R.length >= 15) return { ok: false, msg: '로스터가 가득 찼습니다.' };
+  const bump = 1 + Math.max(0, (60 - (p.mood || 60))) * .004, sal = T ? T.sal : p.sal * bump; if (typeof birdCheck === 'function') { const bc = birdCheck(p, sal); if (!bc.ok) return bc; } if (typeof ownerGate === 'function') { const og = ownerGate(sal); if (!og.ok) return og; } if (dry) return { ok: true, msg: '' }; if (T && typeof negApply === 'function') negApply(p, T); else p.sal = sal; p.rfa = null; p.rkExp = null; G.pending.splice(G.pending.indexOf(p), 1); p.team = me(); R.push(p); assignRoles(me()); return { ok: true, msg: `${p.name} 재계약 (${fmt(p.sal)} × ${p.years}년)` }; }
 function extendOffer(pid, sal, yrs) {      // 연장 협상: 선수 요구(ask)와 비교
   const p = findPlayer(pid), o = G.extAsk && G.extAsk[pid] || (G.extAsk = G.extAsk || {}, G.extAsk[pid] = marketOffer(p, G.year + 1, 0)); const ask = o.sal * (1 + Math.max(0, 60 - p.mood) * .004);
   const need = ask * (yrs >= o.yrs ? .97 : yrs < 2 ? 1.04 : 1.0);
@@ -291,8 +291,9 @@ function payrollAfter(t, out, inn) { return payroll(t) - out.reduce((a, p) => a 
 function tradeCheck(uT, give, aT, get) {
   if (G.phase === 'reg' && G.flags.deadlinePassed) return { ok: false, msg: '트레이드 마감이 지났습니다.' }; if (G.phase === 'po' || G.phase === 'draft') return { ok: false, msg: '지금은 트레이드할 수 없습니다.' };
   const gv = give.map(findPlayer), gt = get.map(findPlayer); if (!gv.length && !gt.length) return { ok: false, msg: '선수를 선택하세요.' }; if (gv.some(p => !p || p.team !== uT) || gt.some(p => !p || p.team !== aT)) return { ok: false, msg: '잘못된 선수 선택' };
+  if (typeof ntcConsent === 'function') { const nt = gv.find(p => p && p.ntc && !ntcConsent(p, aT)) || gt.find(p => p && p.ntc && !ntcConsent(p, uT)); if (nt) return { ok: false, msg: `${nt.name}은(는) 트레이드 거부권이 있어 본인 동의가 필요한데, 이 행선지는 거부했습니다.` }; }
   { const tdp = gv.concat(gt).find(p => p && p.td); if (tdp) return { ok: false, msg: `${tdp.name}은(는) 10일 계약 선수라 트레이드할 수 없습니다.` }; }
-  const nU = G.teams[uT].length - gv.length + gt.length, nA = G.teams[aT].length - gt.length + gv.length; if (nU > 15 || nA > 15) return { ok: false, msg: '로스터 15명을 초과합니다.' }; if (nU < 12 || nA < 12) return { ok: false, msg: '로스터가 너무 적어집니다(최소 12명).' };
+  const nU = G.teams[uT].length - gv.length + gt.length, nA = G.teams[aT].length - gt.length + gv.length; if (nU > 15 || nA > 15) return { ok: false, msg: '로스터 15명을 초과합니다.' }; if (G.phase === 'reg' && (nU < 12 || nA < 12)) return { ok: false, msg: '로스터가 너무 적어집니다(최소 12명).' };
   const cap = capNow(), ap2 = P.AP2 * price(G.year), pu = payrollAfter(uT, gv, gt), pa = payrollAfter(aT, gt, gv), inU = gt.reduce((a, p) => a + p.sal, 0), outU = gv.reduce((a, p) => a + p.sal, 0), mS = p => typeof minExcOk === 'function' && minExcOk(p) ? 0 : p.sal, inUm = gt.reduce((a, p) => a + mS(p), 0), inAm = gv.reduce((a, p) => a + mS(p), 0);   /* 최저 연봉 예외 영입분은 받는 쪽 매칭에서 $0 */
   const mx = L => L.reduce((a, p) => Math.max(a, p.sal), 0), mU = tradeMatchErr(uT, inUm, outU, gv.filter(p => p.sal > 0).length, pu, mx(gv), inU), mA = tradeMatchErr(aT, inAm, inU, gt.filter(p => p.sal > 0).length, pa, mx(gt), outU);   /* 룰_트레이드FA §5 매칭 밴드(거래 뒤 연봉 기준) */
   if (mU) return { ok: false, msg: `급여 매칭 위반(우리 팀): ${mU}` }; if (mA) return { ok: false, msg: `급여 매칭 위반: ${mA}` };
@@ -303,7 +304,7 @@ function tradeCheck(uT, give, aT, get) {
 function executeTrade(uT, give, aT, get, quiet) {
   const r = tradeCheck(uT, give, aT, get); if (!r.ok) return r;
   { const mS = p => typeof minExcOk === 'function' && minExcOk(p) ? 0 : p.sal, iU = r.gt.reduce((a, p) => a + p.sal, 0), oU = r.gv.reduce((a, p) => a + p.sal, 0), iUm = r.gt.reduce((a, p) => a + mS(p), 0), oUm = r.gv.reduce((a, p) => a + mS(p), 0); hcAfterTrade(uT, iUm, oU, payrollAfter(uT, r.gv, r.gt), r.gv); hcAfterTrade(aT, oUm, iU, payrollAfter(aT, r.gt, r.gv), r.gt); }
-  for (const p of r.gv) { G.teams[uT].splice(G.teams[uT].indexOf(p), 1); p.team = aT; G.teams[aT].push(p); } for (const p of r.gt) { G.teams[aT].splice(G.teams[aT].indexOf(p), 1); p.team = uT; G.teams[uT].push(p); }
+  for (const p of r.gv) { G.teams[uT].splice(G.teams[uT].indexOf(p), 1); p.team = aT; G.teams[aT].push(p); } for (const p of r.gt) { G.teams[aT].splice(G.teams[aT].indexOf(p), 1); p.team = uT; G.teams[uT].push(p); } for (const p of r.gv.concat(r.gt)) delete p.ntc;
   assignRoles(uT); assignRoles(aT); say(`트레이드: ${r.gv.map(p => p.name).join(', ') || '-'} ↔ ${r.gt.map(p => p.name).join(', ') || '-'} (${ABBR[aT]})`, 'trade'); return Object.assign(r, { msg: '트레이드 성사!' });
 }
 function interviewQs(kind, m) {

@@ -180,7 +180,7 @@ function extTurn(c, p, pl, act) {
   gmLine(c, act); const H = c.hid, ag = G.people[c.who], k = act.k;
   const resFor = yrs => H.res * (yrs === H.yrs ? 1 : yrs < H.yrs ? 1 + (H.yrs - yrs) * (.03 + pl.security * .04) : 1 + (yrs - H.yrs) * .02) * (c.flags.roleOk ? .96 : 1);
   if (k === 'offer') {
-    const sal = Math.round(act.sal * 10) / 10, yrs = Math.round(act.yrs), mx = P.MAXSAL * price(G.year + 1), mn = P.MINSAL * price(G.year + 1);
+    const sal = Math.round(act.sal * 10) / 10, yrs = Math.round(act.yrs), mx = typeof maxFor === 'function' && p ? maxFor(p, G.year + 1) : P.MAXSAL * price(G.year + 1), mn = P.MINSAL * price(G.year + 1);
     if (!(yrs >= 1 && yrs <= 5)) { say1(c, 'sys', '연장 기간은 1~5년만 가능합니다.'); return { ok: false }; }
     if (!(sal >= mn && sal <= mx)) { say1(c, 'sys', `연봉은 ${fmt(mn)}~${fmt(mx)}(최대 연봉) 범위여야 합니다.`); return { ok: false }; }
     const same = c.offer && c.offer.sal === sal && c.offer.yrs === yrs, prev = c.offer; c.offer = { sal, yrs, rev: ++c.rev }; const res = resFor(yrs);
@@ -224,7 +224,7 @@ function cmdExtend(c, p, pl) {
   const t = c.tent; if (!t || c.st !== 'tentative') return { ok: false, msg: '확정할 제안이 없습니다.' };
   if (p.team !== me()) return { ok: false, msg: '우리 팀 선수가 아닙니다.' }; if (p.ext) return { ok: false, msg: '이미 연장 계약이 있습니다.' };
   if (p.years > 1) return { ok: false, msg: '계약이 1년 이상 남아 아직 연장할 수 없습니다.' };
-  const mx = P.MAXSAL * price(G.year + 1); if (t.sal > mx + 1e-9 || t.yrs < 1 || t.yrs > 5) return { ok: false, msg: '규정 범위를 벗어난 조건입니다.' };
+  const mx = typeof maxFor === 'function' ? maxFor(p, G.year + 1) : P.MAXSAL * price(G.year + 1); if (t.sal > mx + 1e-9 || t.yrs < 1 || t.yrs > 5) return { ok: false, msg: '규정 범위를 벗어난 조건입니다.' };
   p.ext = { sal: t.sal, years: t.yrs }; p.flag = p.flag.filter(f => f !== 'ext_later');
   if (c.flags.roleOk && G.phase === 'reg' && 82 - G.S.day >= 15 && !G.promises.some(q => q.pid === p.id && q.st === 'open')) {
     const ss = p.ss || { g: 0, min: 0 }; G.promises.push({ id: G.promises.length + 1, pid: p.id, who: pl.id, kind: 'minutes', mpg: 28, games: 15, from: G.S.day, until: G.S.day + 15, g0: ss.g, min0: ss.min, st: 'open', conv: c.id, d: dateStr() }); p.mpgTarget = 28; assignRoles(me()); }

@@ -74,27 +74,28 @@ function waitTick() {
 }
 
 // ── FA 영입 · 재계약 제안 ──
-function waitFor(pid) { return (G.dealWait || []).find(o => o.pid === pid && (o.st === 'open' || o.st === 'agreed')); }
+function waitFor(pid) { return (G.dealWait || []).find(o => o.pid === pid && (o.st === 'open' || o.st === 'agreed' || o.st === 'countered')); }
 function faRival(p) { const fits = [...Array(30).keys()].filter(t => t !== G.user && G.teams[t] && G.teams[t].length < 15 && aiFaFits(t, p, payroll(t), G.year));
   const sc = t => hrand('farv', p.id, G.year, t) - (typeof achFit === 'function' ? .06 * (achFit(t, p).v + achPref(t, p)) : 0);   /* 궁합·선수 선호가 좋은 구단이 경쟁자로 나설 가능성이 높다(aichem.js) */
   return fits.length ? fits.sort((a, b) => sc(a) - sc(b))[0] : null; }
-function faOffer(pid, kind = 'fa') {
+function faOffer(pid, kind = 'fa', T = null) {   /* T: 사용자가 정한 조건 {sal, yrs, opt, ntc} — 없으면 선수 요구 조건 그대로 */
   const p = (kind === 'fa' ? G.fa : G.pending).find(q => q.id === pid); if (!p) return { ok: false, msg: kind === 'fa' ? '그런 FA가 없습니다.' : '대기 명단에 없습니다.' };
   G.dealWait = G.dealWait || []; if (waitFor(pid)) return { ok: false, msg: '이미 제안을 보내 답을 기다리는 중입니다.' };
   if (p.rsNo != null && (G.clock || 0) < p.rsNo) return { ok: false, msg: `${p.name} 측이 며칠 더 생각하겠다고 했습니다. 조금 뒤에 다시 제안하세요.` };
-  const dry = kind === 'fa' ? signFA(pid, true) : resign(pid, true); if (!dry.ok) return dry;
+  if (T) { const lg = negLegal(p, kind, T); if (!lg.ok) return lg; }
+  const dry = kind === 'fa' ? signFA(pid, true, T) : resign(pid, true, T); if (!dry.ok) return dry;
   const n = waitDays(kind, pid, G.clock || 0), ag = agentOf(p), rv = kind === 'fa' && p.est >= 72 ? faRival(p) : null;
-  G.dwId = (G.dwId || 0) + 1; const o = { id: G.dwId, kind, pid, name: p.name, sal: p.sal, yrs: p.years, how: dry.how || null, due: (G.clock || 0) + n, n, d: dateStr(), st: 'open', hid: { rv } };
+  G.dwId = (G.dwId || 0) + 1; const o = { id: G.dwId, kind, pid, name: p.name, sal: T ? T.sal : p.sal, yrs: T ? T.yrs : p.years, T: T ? Object.assign({}, T) : null, how: dry.how || null, due: (G.clock || 0) + n, n, d: dateStr(), st: 'open', hid: { rv } };
   G.dealWait.push(o); if (G.dealWait.length > 80) G.dealWait.splice(0, G.dealWait.findIndex(x => x.st !== 'open' && x.st !== 'agreed') + 1 || 0);
   if (kind === 'fa' && typeof rmFaOffer === 'function') rmFaOffer(o, p, ag);
-  say(`[${kind === 'fa' ? 'FA' : '재계약'}] ${p.name}에게 ${fmt(p.sal)}×${p.years}년 제안 — ${n}일 안에 답`, 'trade');
-  return { ok: true, msg: `${p.name} 측에 ${fmt(p.sal)} × ${p.years}년을 제안했습니다. ${ag.name}: "선수와 상의해서 ${n}일 안에 답하겠습니다."` };
+  say(`[${kind === 'fa' ? 'FA' : '재계약'}] ${p.name}에게 ${negDesc(o)} 제안 — ${n}일 안에 답`, 'trade');
+  return { ok: true, msg: `${p.name} 측에 ${negDesc(o)}을 제안했습니다. ${ag.name}: "선수와 상의해서 ${n}일 안에 답하겠습니다."` };
 }
 function waitResolve(o) {
   const fa = o.kind === 'fa', p = (fa ? G.fa : G.pending).find(q => q.id === o.pid), ag = p ? agentOf(p) : null, from = `${ag ? ag.name : '대리인'} (에이전트)`;
-  const done = (st, title, body, x) => { o.st = st; o.d1 = dateStr(); if (fa && typeof rmFaResolve === 'function') rmFaResolve(o, st); addMsg(Object.assign({ from, type: 'fa_reply', title, body, data: { pid: o.pid, oid: o.id } }, x || {})); };
+  const done = (st, title, body, x) => { o.st = st; o.d1 = dateStr(); if (fa && st !== 'countered' && typeof rmFaResolve === 'function') rmFaResolve(o, st); addMsg(Object.assign({ from, type: 'fa_reply', title, body, data: { pid: o.pid, oid: o.id } }, x || {})); };
   if (!p) return done('gone', `[답신] ${o.name}: 이미 시장에 없음`, `${o.name}은(는) 답을 주기 전에 다른 길(다른 구단 계약 등)을 택했습니다.`);
-  const tr0 = typeof chTraits === 'function' ? chTraits(p) : null, rv = o.hid.rv, pr = Math.min(.7, (.25 + (p.est - 72) * .04) * (1 + ((tr0 ? tr0.money : .5) - .5) * .6));   // 금전 지향이 강한 선수는 더 센 조건을 내미는 구단으로 간다(평균 그대로)
+  const tr0 = typeof chTraits === 'function' ? chTraits(p) : null, rv = o.hid.rv, ev = o.T ? negEval(p, o.kind, o.T) : null, gap = ev ? Math.max(0, 1 - o.T.sal / ev.need) : 0, pr = Math.min(.85, (.25 + (p.est - 72) * .04) * (1 + ((tr0 ? tr0.money : .5) - .5) * .6) * (1 + 2 * gap));   // 요구보다 낮게 부를수록 경쟁 구단에 뺏기기 쉽다   // 금전 지향이 강한 선수는 더 센 조건을 내미는 구단으로 간다(평균 그대로)
   if (fa && rv != null && G.teams[rv].length < 15 && aiFaFits(rv, p, payroll(rv), G.year) && hrand('farvgo', o.id, p.id) < pr) {
     if (tr0 && tr0.money > .7 && typeof psObs === 'function') psObs(p, 'money', '+', 'FA 제안 답신', '더 센 조건을 낸 구단을 택했다(금액이 가장 큰 기준이라고 전해 들음)', true);
     G.fa.splice(G.fa.indexOf(p), 1); p.team = rv; G.teams[rv].push(p); if (typeof markFA === 'function') markFA(p, rv); assignRoles(rv); say(`FA 계약: ${p.name} → ${teamName(rv)} (${fmt(p.sal)}×${p.years}년)`, 'trade');
@@ -102,16 +103,116 @@ function waitResolve(o) {
   const tr = typeof chTraits === 'function' ? chTraits(p) : null, worry = typeof chemFaWorry === 'function' ? chemFaWorry(p) : null;
   if (worry && hrand('faworry', o.id) < (fa ? .5 : tr && tr.loyalty < .35 ? .5 : 0)) { if (!fa) p.rsNo = (G.clock || 0) + 3;
     return done('declined', `[답신] ${p.name}: 제안 거절`, `${ag.name}: "선수가 지금 라커룸 분위기(${worry})를 마음에 걸려 합니다. 이번 제안은 정중히 사양하겠습니다."${fa ? '' : ' (며칠 뒤 다시 제안할 수 있습니다)'}`); }
-  done('agreed', `[답신] ${p.name}: ${fa ? '영입' : '재계약'} 조건 동의 — 서명 대기`, `${ag.name}: "선수가 ${fmt(p.sal)} × ${p.years}년에 동의했습니다. 서류 준비되면 서명하시죠."\n서명하면 계약이 등록됩니다(캡·로스터·구단주 예산은 서명 시점에 다시 확인).`,
+  if (ev && ev.res === 'counter') { o.ct = ev.ct; return done('countered', `[답신] ${p.name}: 역제안`, `${ag.name}: "그 조건으로는 어렵습니다. ${negDesc(ev.ct)}이면 바로 서명하겠습니다."\n역제안을 받아들이면 그 조건으로 서명합니다(캡·로스터·구단주 예산은 서명 시점에 다시 확인). 거절하면 다시 제안할 수 있습니다.`,
+    { opts: [{ k: 'ctok', l: '역제안 수락(서명)' }, { k: 'drop', l: '거절' }], def: 'drop', crit: true, due: G.phase === 'reg' && G.S ? G.S.day + 3 : null }); }
+  if (ev && ev.res === 'decline') { p.mood = (p.mood || 60) - 2; ag.trust = (ag.trust || 0) - .1; p.rsNo = (G.clock || 0) + 3; return done('declined', `[답신] ${p.name}: 제안 거절`, `${ag.name}: "이 조건은 진지하게 받아들이기 어렵습니다. 선수 요구(≈ ${fmt(negAsk(p, o.kind).sal)} × ${negAsk(p, o.kind).yrs}년)에 가까운 조건이면 며칠 뒤 다시 얘기하시죠."`); }
+  done('agreed', `[답신] ${p.name}: ${fa ? '영입' : '재계약'} 조건 동의 — 서명 대기`, `${ag.name}: "선수가 ${negDesc(o)}에 동의했습니다. 서류 준비되면 서명하시죠."\n서명하면 계약이 등록됩니다(캡·로스터·구단주 예산은 서명 시점에 다시 확인).`,
     { opts: [{ k: 'sign', l: '계약서 서명(확정)' }, { k: 'drop', l: '없던 일로 한다' }], def: 'sign', crit: true, due: G.phase === 'reg' && G.S ? G.S.day + 3 : null });
 }
 function waitDecide(m, key) {
   if (m.type === 'deal_reply') return;   /* '협상 이어가기'는 app.js에서 대화를 연다 · '나중에'는 그대로 */
-  const o = (G.dealWait || []).find(x => x.id === m.data.oid); if (!o || o.st !== 'agreed') { m.res = '이미 처리된 제안입니다'; return; }
-  if (key === 'sign') { const r = o.kind === 'fa' ? signFA(o.pid) : resign(o.pid); o.st = r.ok ? 'signed' : 'failed'; m.res = r.ok ? r.msg : '서명 실패: ' + r.msg; if (!r.ok) say(`[계약] ${o.name} 서명 실패 — ${r.msg}`, 'trade'); return; }
+  const o = (G.dealWait || []).find(x => x.id === m.data.oid); if (!o || !(o.st === 'agreed' || (o.st === 'countered' && key !== 'sign'))) { m.res = '이미 처리된 제안입니다'; return; }
+  if (key === 'ctok' && o.st === 'countered') { Object.assign(o, { T: o.ct, sal: o.ct.sal, yrs: o.ct.yrs }); key = 'sign'; }
+  if (key === 'sign') { const r = o.kind === 'fa' ? signFA(o.pid, false, o.T) : resign(o.pid, false, o.T); o.st = r.ok ? 'signed' : 'failed'; m.res = r.ok ? r.msg : '서명 실패: ' + r.msg; if (!r.ok) say(`[계약] ${o.name} 서명 실패 — ${r.msg}`, 'trade'); return; }
+  if (o.st === 'countered') { o.st = 'declined'; m.res = '역제안 거절'; return; }
   o.st = 'dropped'; m.res = '없던 일로 함'; const p = findPlayer(o.pid); if (p) { const ag = agentOf(p); ag.trust = (ag.trust || 0) - .3; remember(ag.id, 'deal_backout', `${o.name} 합의 뒤 서명 철회`); }
 }
 function waitCancel(id) { const o = (G.dealWait || []).find(x => x.id === +id); if (!o || o.st !== 'open') return { ok: false, msg: '철회할 제안이 없습니다.' }; o.st = 'withdrawn'; o.d1 = dateStr(); if (o.kind === 'fa' && typeof rmFaResolve === 'function') rmFaResolve(o, 'withdrawn'); return { ok: true, msg: `${o.name}에게 보낸 제안을 철회했습니다.` }; }
-const DW_ST = { open: '답 대기', agreed: '동의 — 서명 대기', signed: '서명 완료', declined: '거절', lost: '다른 구단과 계약', gone: '시장에서 사라짐', withdrawn: '철회', dropped: '없던 일로 함', failed: '서명 실패' };
-function waitCard() { const L = (G.dealWait || []).filter(o => o.st === 'open' || o.st === 'agreed' || (o.d1 && o.d1 === dateStr())).slice(-8).reverse(); if (!L.length) return '';
-  return `<div class="card mb-12"><h3>보낸 계약 제안 <span class="r small muted">답은 1~3일 뒤 소식함으로</span></h3><table>${L.map(o => `<tr><td>${esc(o.name)}</td><td class="small">${o.kind === 'fa' ? 'FA' : '재계약'} · ${mon(o.sal)}×${o.yrs}년</td><td class="small"><span class="tag ${o.st === 'agreed' ? 'good' : o.st === 'open' ? 'gold' : 'muted'}">${DW_ST[o.st]}</span>${o.st === 'open' ? ` <span class="dim">${waitLeft(o)}일 안</span>` : ''}</td><td class="r">${o.st === 'open' ? btn('철회', 'dwx', { s: 1, v: o.id }) : o.st === 'agreed' ? btn('소식함에서 서명', 'gotoinbox', { s: 1 }) : ''}</td></tr>`).join('')}</table></div>`; }
+const DW_ST = { open: '답 대기', agreed: '동의 — 서명 대기', signed: '서명 완료', declined: '거절', lost: '다른 구단과 계약', gone: '시장에서 사라짐', withdrawn: '철회', dropped: '없던 일로 함', failed: '서명 실패', countered: '역제안 도착' };
+function waitCard() { const L = (G.dealWait || []).filter(o => o.st === 'open' || o.st === 'agreed' || o.st === 'countered' || (o.d1 && o.d1 === dateStr())).slice(-8).reverse(); if (!L.length) return '';
+  return `<div class="card mb-12"><h3>보낸 계약 제안 <span class="r small muted">답은 1~3일 뒤 소식함으로</span></h3><table>${L.map(o => `<tr><td>${esc(o.name)}</td><td class="small">${o.kind === 'fa' ? 'FA' : '재계약'} · ${mon(o.sal)}×${o.yrs}년${o.T && o.T.opt ? ' ' + o.T.opt : ''}${o.T && o.T.ntc ? ' · NTC' : ''}</td><td class="small"><span class="tag ${o.st === 'agreed' ? 'good' : o.st === 'open' || o.st === 'countered' ? 'gold' : 'muted'}">${DW_ST[o.st]}</span>${o.st === 'open' ? ` <span class="dim">${waitLeft(o)}일 안</span>` : ''}</td><td class="r">${o.st === 'open' ? btn('철회', 'dwx', { s: 1, v: o.id }) : o.st === 'agreed' ? btn('소식함에서 서명', 'gotoinbox', { s: 1 }) : o.st === 'countered' ? btn('소식함에서 답', 'gotoinbox', { s: 1 }) : ''}</td></tr>`).join('')}</table></div>`; }
+
+// ── FA 조건 협상 (룰_트레이드FA §67-N) — 연봉·기간·마지막 해 옵션·트레이드 거부권을 사용자가 정하고 선수가 수락/역제안/거절 ──
+/* 맥스 연봉(2023 CBA Article II): 경력 0~6년 캡의 25%, 7~9년 30%, 10년 이상 35% */
+function maxFor(p, y = G.year) { const s = yosAt(p, y); return (s >= 10 ? .35 : s >= 7 ? .30 : .25) * P.CAP * price(y); }
+const negBird = (p, kind) => kind === 'resign' && typeof birdType === 'function' && birdType(p) === 'full';
+/* 트레이드 거부권(NTC): 리그 8년 + 현 소속 4년 이상인 선수와의 버드 재계약에만(2023 CBA Article VII) */
+const negNtcOk = (p, kind) => negBird(p, kind) && yosOf(p) >= 8 && birdN(p).n >= 4;
+function negRange(p, kind) { const ty = kind === 'resign' && typeof birdType === 'function' ? birdType(p) : 'non'; return { ymin: ty === 'early' ? 2 : 1, ymax: ty === 'full' ? 5 : 4, max: maxFor(p), min: minHit(p, G.year, 2) }; }
+function negAsk(p, kind) {   /* 선수 요구 = 시장가(p.sal·p.years, marketOffer) · 재계약은 기분이 낮으면 더 요구(resign과 같은 비율) · 맥스 한도 */
+  const bump = kind === 'resign' ? 1 + Math.max(0, 60 - (p.mood || 60)) * .004 : 1; return { sal: Math.min(p.sal * bump, maxFor(p)), yrs: Math.max(1, p.years || 1) };
+}
+const negTerms = (sal, yrs, opt, ntc) => ({ sal: Math.round(+sal * 1000) / 1000, yrs: Math.round(+yrs), opt: opt === 'PO' || opt === 'TO' ? opt : '', ntc: !!ntc && ntc !== '0' && ntc !== 'no' });
+function negLegal(p, kind, T) {
+  const R = negRange(p, kind), e = 1e-6;
+  if (!(T.yrs >= R.ymin && T.yrs <= R.ymax)) return { ok: false, msg: R.ymin > 1 ? `Early Bird 재계약은 ${R.ymin}~${R.ymax}년입니다.` : `계약 기간은 1~${R.ymax}년입니다${R.ymax < 5 ? '(5년은 Full Bird 재계약만)' : ''}.` };
+  if (!(T.sal > 0) || T.sal > R.max + e) return { ok: false, msg: `연봉은 맥스(경력 ${yosAt(p)}년 → ${fmt(R.max)})를 넘을 수 없습니다.` };
+  if (T.sal < minHit(p, G.year, T.yrs) - e) return { ok: false, msg: `최저 연봉(${fmt(minHit(p, G.year, T.yrs))})보다 낮게 줄 수 없습니다.` };
+  if (T.opt && T.yrs < 2) return { ok: false, msg: '옵션은 2년 이상 계약의 마지막 해에만 넣을 수 있습니다.' };
+  if (T.ntc && !negNtcOk(p, kind)) return { ok: false, msg: '트레이드 거부권은 리그 8년·우리 팀 4년 이상인 선수와의 Full Bird 재계약에만 넣을 수 있습니다.' };
+  return { ok: true };
+}
+/* 선수가 받아들이는 첫해 연봉(숨김 값 — 화면에는 요구 조건만): 요구 기간보다 짧으면 더, 길면 덜(30세 이상은 보장 기간을 더 중시),
+   선수 옵션은 선수에게 유리(−5%), 팀 옵션은 불리(+8%), 트레이드 거부권 −3%. 같은 조건이면 요구액 그대로 받아들인다 */
+function negNeed(p, kind, T) {
+  const a = negAsk(p, kind), old = p.age >= 30, d = T.yrs - a.yrs;
+  let f = d < 0 ? 1 + (old ? .07 : .03) * -d : 1 - Math.min(.08, (old ? .03 : .01) * d);
+  if (T.opt === 'PO') f *= .95; else if (T.opt === 'TO') f *= 1.08; if (T.ntc) f *= .97;
+  f *= 1 - hrand('negx', p.id, G.year) * .03;   // 대리인이 조금 양보할 여지(0~3%)
+  return clamp(a.sal * f, minHit(p, G.year, T.yrs), maxFor(p));
+}
+function negEval(p, kind, T) {   /* accept: 서명 / counter: 같은 기간·옵션에 받아들일 연봉으로 역제안 / decline: 요구의 85% 미만 */
+  const need = negNeed(p, kind, T); if (T.sal >= need - 1e-6) return { res: 'accept', need };
+  if (T.sal >= need * .85) {   /* 역제안(§67-D STEP 3): 요구보다 짧으면 1년 더(36세 이하), 78+ 선수는 선수 옵션·82+는 거부권(자격 있을 때)을 붙이고, 연봉은 받아들일 선 × 1.05~1.15 */
+    const a = negAsk(p, kind), R = negRange(p, kind), ct = Object.assign({}, T); if (T.yrs < a.yrs && p.age <= 36) ct.yrs = Math.min(R.ymax, T.yrs + 1);
+    if (!ct.opt && ct.yrs >= 2 && p.est >= 78 && hrand('negpo', p.id, G.year) < .5) ct.opt = 'PO'; if (!ct.ntc && p.est >= 82 && negNtcOk(p, kind)) ct.ntc = true;
+    ct.sal = Math.min(maxFor(p), Math.ceil(negNeed(p, kind, ct) * (1.05 + .10 * hrand('negct', p.id, G.year, T.yrs)) * 10) / 10); return { res: 'counter', need, ct }; }
+  return { res: 'decline', need };
+}
+const negDesc = T => { if (T.sal == null && T.pid != null) { const q = findPlayer(T.pid); T = Object.assign({}, T, { sal: q ? q.sal : 0, yrs: q ? q.years : 1 }); } return negDesc0(T); };
+const negDesc0 = T => `${fmt(T.sal)} × ${T.yrs}년${T.opt || (T.T && T.T.opt) ? ` (마지막 해 ${(T.opt || T.T.opt) === 'PO' ? '선수' : '팀'} 옵션)` : ''}${T.ntc || (T.T && T.T.ntc) ? ' · 트레이드 거부권' : ''}`;
+/* 서명 시 조건 적용: 옵션이 있으면 연봉표(해마다 5% 인상 — 연봉표 없는 계약의 해마다 인상과 같음)와 마지막 해 옵션을 남긴다 */
+function negApply(p, T) {
+  if (!T) return; p.sal = T.sal; p.years = T.yrs; p.opt = null; p.sched = null; delete p.ntc;
+  if (T.opt) { p.sched = [...Array(T.yrs).keys()].map(k => T.sal * Math.pow(1.05, k)); p.opt = [[G.year + T.yrs - 1, T.opt]]; }
+  if (T.ntc) p.ntc = true;
+}
+/* 바로 답(제안 대기 끔): 수락이면 서명, 아니면 역제안·거절 */
+function negOffer(pid, kind, T) {
+  const p = (kind === 'fa' ? G.fa : G.pending).find(q => q.id === pid); if (!p) return { ok: false, msg: '협상할 수 없는 선수입니다.' };
+  if (waitOn()) return faOffer(pid, kind, T);
+  if (p.rsNo != null && (G.clock || 0) < p.rsNo) return { ok: false, msg: `${p.name} 측이 며칠 더 생각하겠다고 했습니다. 조금 뒤에 다시 제안하세요.` };
+  const lg = negLegal(p, kind, T); if (!lg.ok) return lg; const dry = kind === 'fa' ? signFA(pid, true, T) : resign(pid, true, T); if (!dry.ok) return dry;
+  const ev = negEval(p, kind, T);
+  if (ev.res === 'accept') return kind === 'fa' ? signFA(pid, false, T) : resign(pid, false, T);
+  if (ev.res === 'counter') return { ok: false, ct: ev.ct, msg: `${agentOf(p).name}: "${negDesc(ev.ct)}이면 서명하겠습니다."` };
+  p.mood = (p.mood || 60) - 2; const ag = agentOf(p); ag.trust = (ag.trust || 0) - .1; p.rsNo = (G.clock || 0) + 3;
+  return { ok: false, msg: `${ag.name}: "이 조건은 진지하게 받아들이기 어렵습니다. 며칠 뒤 다시 얘기하시죠."` };
+}
+/* 트레이드 거부권 선수의 동의(숨김): 우승 경쟁 팀일수록 받아들인다(슈퍼맥스 동의와 같은 방식) */
+function ntcConsent(p, dest) { const w = G.wins && G.wins[dest] != null ? G.wins[dest] / 82 : .5; return hrand('ntctr', p.id, G.year, dest) < .05 + .6 * Math.max(0, w - .3); }
+
+// ── 사인 앤 트레이드 (룰_트레이드FA §67-S, 2023 CBA Article VII) ──
+/* 조건: 오프시즌·프리시즌 · 선수는 지난 시즌을 보내는 팀에서 마쳤어야 함 · 계약 3년 이상(옵션 해 제외)·최대 4년 · 거부권 불가
+   · 받는 팀은 거래 뒤 1차 에이프런 아래여야 하고 그 시즌 1차 에이프런 하드캡 · 급여 매칭·로스터 등은 일반 트레이드와 같음 */
+const sntOpen = () => G.phase === 'off' || G.phase === 'pre';
+function sntFrom(p) { return p && p.exT != null && p.exY === G.year && p.exT !== G.user && G.teams[p.exT] ? p.exT : null; }
+function sntTermsErr(T) { if (T.yrs > 4 || T.yrs - (T.opt ? 1 : 0) < 3) return '사인 앤 트레이드 계약은 옵션 해를 빼고 3년 이상, 최대 4년입니다.'; if (T.ntc) return '사인 앤 트레이드 계약에는 트레이드 거부권을 넣을 수 없습니다.'; return null; }
+/* dir 'in': AI 팀 aT가 권리를 쥔 FA를 사인 뒤 우리에게 · 'out': 우리 재계약 대기 선수를 사인 뒤 aT로. give = 우리가 더 보내는 선수, get = aT가 더 보내는 선수 */
+function sntRun(dir, pid, T, aT, give = [], get = [], gp = [], tp = [], dry = false) {
+  const no = msg => ({ ok: false, msg }), u = me(), k = price(G.year); if (!sntOpen()) return no('사인 앤 트레이드는 오프시즌·프리시즌에만 할 수 있습니다.');
+  const pool = dir === 'in' ? G.fa : G.pending, p = pool.find(q => q.id === pid); if (!p) return no('대상 선수를 찾을 수 없습니다.');
+  if (aT == null || aT === u || !G.teams[aT]) return no('상대 구단을 고르세요.');
+  if (dir === 'in' && sntFrom(p) !== aT) return no(`${p.name}은(는) 지난 시즌을 ${ABBR[aT]}에서 마치지 않아 사인 앤 트레이드 대상이 아닙니다.`);
+  if (dir === 'out' && p.rfa) return no('QO를 낸 제한 FA는 오퍼시트로 처리합니다.');
+  const te = sntTermsErr(T); if (te) return no(te); const lg0 = negLegal(p, 'fa', T); if (!lg0.ok) return lg0;
+  if (dir === 'out' && typeof birdCheck === 'function') { const bc = birdCheck(p, T.sal); if (!bc.ok) return bc; }
+  const ev = negEval(p, dir === 'out' ? 'resign' : 'fa', T), send = dir === 'in' ? aT : u, recv = dir === 'in' ? u : aT;
+  const keep = { team: p.team, sal: p.sal, years: p.years, sched: p.sched, opt: p.opt }, idx = pool.indexOf(p);
+  const on = () => { pool.splice(pool.indexOf(p), 1); negApply(p, T); p.team = send; G.teams[send].push(p); }, off = () => { G.teams[send].splice(G.teams[send].indexOf(p), 1); Object.assign(p, keep); delete p.ntc; pool.splice(idx, 0, p); };
+  const sendP = dir === 'in' ? give : [pid].concat(give), recvP = dir === 'in' ? [pid].concat(get) : get;
+  on(); let r = tradeLegal(u, sendP, aT, recvP, gp, tp), ai = null;
+  if (r.ok) { const pr = recv === u ? r.pu : r.pa; if (pr > P.AP1 * k + 1e-6) r = no(`받는 팀(${ABBR[recv]})은 사인 앤 트레이드 뒤 1차 에이프런(${fmt(P.AP1 * k)}) 아래여야 합니다(거래 뒤 ${fmt(pr)}).`); }
+  if (r.ok) { const ps = send === u ? r.pu : r.pa, back = send === u ? r.inU : r.outU; if (ps > P.AP2 * k + 1e-6 && back > 0) r = no(`${ABBR[send]}은(는) 거래 뒤 2차 에이프런 위라 사인 앤 트레이드로 보낸 선수 연봉을 매칭에 쓸 수 없습니다.`); }
+  if (r.ok) { const G1 = give.map(findPlayer), G2 = get.map(findPlayer); ai = dir === 'in' ? aiTradeEval(aT, G1, G2, gp, tp) : aiTradeEval(aT, [p].concat(G1), G2, gp, tp); }
+  off(); if (!r.ok) return r;
+  const okAI = ai.gain >= Math.max(.5, ai.need * .35);   // 보내는 팀은 어차피 잃을 선수, 받는 팀은 FA로 데려올 선수라 일반 트레이드보다 작은 차이로도 응한다(시장가 계약이면 대가는 작다)
+  const res = { ok: ev.res === 'accept' && okAI, ev: ev.res, ai: okAI, ct: ev.ct || null };
+  if (ev.res !== 'accept') res.msg = ev.res === 'counter' ? `${agentOf(p).name}: "${negDesc(ev.ct)}이면 서명하겠습니다."` : `${agentOf(p).name}: "요구 조건과 차이가 너무 큽니다."`;
+  else if (!okAI) res.msg = `${ABBR[aT]}: 이 대가로는 응할 수 없다는 답입니다.`;
+  if (!res.ok || dry) return Object.assign(res, { msg: res.msg || '조건이 맞습니다.' });
+  on(); const x = execTradeAB(u, aT, sendP, recvP, gp, tp, 'user'); if (!x.ok) { off(); return x; }
+  hcSet(recv, 1); if (typeof markFA === 'function') markFA(p, recv); p.exT = null; p.rfa = null; p.rkExp = null; p.snt = { y: G.year, from: send };
+  say(`사인 앤 트레이드: ${p.name} ${ABBR[send]} → ${ABBR[recv]} (${negDesc(T)}) · ${ABBR[recv]} 1차 에이프런 하드캡`, 'trade');
+  return { ok: true, msg: `${p.name} 사인 앤 트레이드 성사 — ${ABBR[recv]} ${negDesc(T)}, ${ABBR[recv]}은(는) 이번 시즌 1차 에이프런 하드캡` };
+}
