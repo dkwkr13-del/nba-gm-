@@ -1,5 +1,6 @@
 import type { PersonalProfile } from '../engine/personnel';
 import './careerDesk.css';
+import { cloneInitialTeams } from '../engine/openingReview';
 import { OpeningRoster } from './OpeningRoster';
 import { openingChoices } from '../engine/openingRoster';
 import { TeamLogo } from './TeamLogo';
@@ -13,12 +14,14 @@ interface TeamSelectProps {
 }
 
 export function TeamSelect({ onOpenLoadModal }: TeamSelectProps) {
-  const { teams, cba, saveMetas, selectTeam } = useGameStore();
+  const { teams: initial, cba, saveMetas, selectTeam } = useGameStore();
+  const [legacyCamp,setLegacyCamp]=useState(false);
+  const teams=useMemo(()=>legacyCamp?cloneInitialTeams(true):initial,[initial,legacyCamp]);
   const [conf, setConf] = useState<'ALL' | 'East' | 'West'>('ALL');
   const [generated, setGenerated] = useState(false);
   const [personal,setPersonal]=useState(false);
   const [profile,setProfile]=useState<PersonalProfile>({name:'김도현',age:39,philosophy:'육성'});
-  const start=(team:string,choice?:string)=>selectTeam(team,generated,choice,personal?profile:undefined);
+  const start=(team:string,choice?:string)=>selectTeam(team,generated,choice,personal?profile:undefined,legacyCamp);
   const [camp, setCamp] = useState<string>();
   const chosen=teams.find(t=>t.id===camp);
   const [query, setQuery] = useState('');
@@ -78,6 +81,16 @@ export function TeamSelect({ onOpenLoadModal }: TeamSelectProps) {
               <option>육성</option><option>우승</option><option>재정</option><option>균형</option>
             </select></label>
           </div>}
+        </section>
+        <section className="select-draft" aria-label="개막 명단">
+          <div>
+            <strong>2026 개막 명단</strong>
+            <p>{legacyCamp?'기존 통합 명단 523명 · LAC는 1명 방출, IND·SAC는 투웨이 1명을 전환합니다.':'검증 명단 525명 · 12월 5일 기준으로 네 구단의 인원을 바로잡았습니다. 30팀 모두 정규 14~15명입니다.'}</p>
+          </div>
+          <div className="filter-group" role="group" aria-label="개막 캠프">
+            <button id="start-reviewed" className={'filter-btn'+(!legacyCamp?' active':'')} aria-pressed={!legacyCamp} onClick={()=>setLegacyCamp(false)}>검증 명단</button>
+            <button id="start-camp" className={'filter-btn'+(legacyCamp?' active':'')} aria-pressed={legacyCamp} onClick={()=>setLegacyCamp(true)}>기존 캠프</button>
+          </div>
         </section>
         <section className="select-draft" aria-label="새 게임 드래프트 설정">
           <div>

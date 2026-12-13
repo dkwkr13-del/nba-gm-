@@ -431,3 +431,59 @@
     margin-left: 0;
   }
 }
+#audit-desk .au-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#audit-desk .au-examples button {
+  font-size: 12px;
+  padding: 6px 11px;
+  min-height: 32px;
+}
+#audit-desk .au-charge strong small {
+  display: block;
+  font-weight: 400;
+}
+#audit-desk .au-bars {
+  display: grid;
+  gap: 12px;
+  padding: 14px 12px;
+  background: #101d30;
+  border-radius: 10px;
+}
+#audit-desk .au-bars > div {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 5px 16px;
+  align-items: center;
+  font-size: 12px;
+}
+#audit-desk .au-bars i {
+  min-width: 0;
+  background: #233650;
+  border-radius: 3px;
+}
+#audit-desk .au-bars b {
+  display: block;
+  height: 6px;
+  background: #5dcaff;
+  border-radius: 3px;
+}
+#audit-desk .au-bars div:first-child b {
+  background: #f6bb52;
+}
+#audit-desk .au-bars small {
+  grid-column: 1/-1;
+}
+@container (min-width: 661px) {
+  #audit-desk .au-grid.au-charge {
+    grid-template-columns: 1.6fr 0.9fr 1fr 1fr 1fr;
+  }
+}
+@container (max-width: 550px) {
+  #audit-desk .au-header nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}

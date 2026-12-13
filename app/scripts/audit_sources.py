@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 
 import contract_snapshot as snapshots
+import opening_review as review
 
 APP = Path(__file__).resolve().parents[1]
 FACTS = APP / "audit" / "observations.json"
@@ -192,10 +193,11 @@ def generate(write=False):
     observed = json.loads(FACTS.read_text())
     terms, stats = snapshots.baseline()
     before = stats["연봉표 연결"]
-    assert len(observed["players"]) == 523
+    changes, original_charges = review.build(data, observed)
+    assert len(observed["players"]) == 525
     assert len(observed["picks"]) == 420
     assert all(data["cba"][key] == value for key, value in observed["cba"].items())
-    assert len(set(r[1] for r in observed["players"])) == 523
+    assert len(set(r[1] for r in observed["players"])) == 525
     by_slug = {r[1]: r for r in observed["players"]}
     pool = defaultdict(list)
     for t in original["teams"]:
@@ -212,18 +214,33 @@ def generate(write=False):
             ref = by_slug.get(row.get("slug"))
             prior = terms.get(key, {})
             action = "baseline" if "rows" in prior else "original"
-            if not ref:
+            if key in changes["remove"]:
+                assert not ref
+                row.update(profile="p-nicolas-batum")
+                status, action = "declined", "excluded"
+            elif not ref:
                 status = "missing"
             else:
                 assert ref[1] not in used, ref[1]
                 used.add(ref[1])
+                profile = observed["profiles"].get(ref[1])
+                if profile:
+                    row["profile"] = profile["source"]
                 if ref[0] != team:
                     status = "moved"
                 else:
                     previous = bbr_entry(pool, team, p, ref)
-                    status, action = supplemental(
-                        p, ref, prior, previous, observed["checked"].get(key)
-                    )
+                    note = review.confirmed_cap(p, ref, prior, observed)
+                    if note:
+                        row["reason"] = note
+                        status, action = "cap", "correction"
+                    else:
+                        status, action = supplemental(
+                            p, ref, prior, previous, observed["checked"].get(key)
+                        )
+                    if ref[1] in review.ADD:
+                        prior.update(years=profile["years"], signed=2025)
+                        status, action = "added", "included"
                     if "years" not in prior and key in CAREER_ALIASES:
                         # 이적 전 구단이 보유했던 선수의 누적 경력만 사용한다.
                         former, fullname = CAREER_ALIASES[key]
@@ -256,7 +273,7 @@ def generate(write=False):
     }
     assert set(observed["picks"]) == all_ids
     assert all(slug in links for slug in ALIASES)
-    assert len(links) == 523
+    assert len(links) == 526
     assert all(
         k in observed["teams"].values()
         for v in observed["picks"].values()
@@ -266,12 +283,17 @@ def generate(write=False):
         contracts=links,
         unmatched=sorted(set(by_slug) - used),
         baseline=before,
+        originalCharges=original_charges,
         digests={
             f.name: hashlib.sha256(f.read_bytes()).hexdigest()
             for f in [OPENING, FACTS, snapshots.SOURCE]
         },
     )
-    for path, values in [(snapshots.TARGET, terms), (TARGET, payload)]:
+    for path, values in [
+        (snapshots.TARGET, terms),
+        (DATA / "openingReview.json", changes),
+        (TARGET, payload),
+    ]:
         if write:
             path.write_text(encode(values))
         elif not path.exists() or path.read_text() != encode(values):
@@ -282,6 +304,15 @@ def generate(write=False):
     print(dict(Counter(row["status"] for row in links.values())))
     print(dict(Counter(row["action"] for row in links.values())))
     print("외부 명단에만 있는 선수", payload["unmatched"])
+    print(
+        "검증 명단",
+        len(used),
+        "명, 일반 계약",
+        sum("rows" in v and k not in changes["remove"] for k, v in terms.items()),
+        "건, 데드캡",
+        sum(len(rows) for rows in changes["charges"].values()),
+        "건",
+    )
     return payload
 
 

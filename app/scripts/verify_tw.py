@@ -27,6 +27,8 @@ def exercise(page, url, folder, errors):
                 )
         page.set_viewport_size({"width": 1500, "height": 1120})
 
+    expect(loc("#start-reviewed")).to_have_attribute("aria-pressed","true")
+    click("#start-camp")
     click("#select-team-lac")
     expect(loc("#opener")).to_contain_text("16명")
     loc(".oc-asset").nth(1).click()

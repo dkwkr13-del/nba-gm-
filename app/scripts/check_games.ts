@@ -1,6 +1,6 @@
 /** Repeatable live-engine audit. Run with npm run check:games -- <count> <seed>. */
-import raw from '../src/data/leagueData.json';
-import type { Team, LeagueDataFile } from '../src/types/game';
+import {cloneInitialTeams} from '../src/engine/openingReview';
+import type { Team } from '../src/types/game';
 import { createLiveMatchSession, liveMatchToGameResult, simLiveToEnd } from '../src/engine/liveMatchEngine';
 import { ensureTeamStaff } from '../src/engine/frontOfficeEngine';
 import { getAvailableRotation } from '../src/engine/rotation';
@@ -10,7 +10,7 @@ const N = Number(process.argv[2] ?? 1230);
 const seed = Number(process.argv[3] ?? 7001);
 if (!Number.isSafeInteger(N) || N < 1 || !Number.isSafeInteger(seed))
   throw Error('Provide an integer sample size and seed');
-const teams = (raw as unknown as LeagueDataFile).teams.map((v) =>
+const teams = cloneInitialTeams().map((v) =>
   ensureTeamStaff({
     ...v,
     wins: 0,

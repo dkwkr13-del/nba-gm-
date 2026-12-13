@@ -1,6 +1,6 @@
 /** 이전 시리즈 정보 없이도 적용할 수 있는 수동 집중 수비를 같은 시드·로스터에서 비교한다. */
-import raw from '../src/data/leagueData.json';
-import type { Team, LeagueDataFile, LiveMatchState, PlayoffSeries } from '../src/types/game';
+import {cloneInitialTeams} from '../src/engine/openingReview';
+import type { Team, LiveMatchState, PlayoffSeries } from '../src/types/game';
 import { createLiveMatchSession, simLiveToEnd, updateLiveUserCoaching } from '../src/engine/liveMatchEngine';
 import { studySeries } from '../src/engine/seriesDefense';
 import { ensureTeamStaff } from '../src/engine/frontOfficeEngine';
@@ -11,7 +11,7 @@ const n = Number(process.argv[2] ?? 1800),
   seed = Number(process.argv[3] ?? 6731);
 if (!Number.isInteger(n) || n < 30 || n % 30 || !Number.isInteger(seed))
   throw Error('30경기 단위로 지정하세요.');
-const teams = (raw as unknown as LeagueDataFile).teams.map((t) =>
+const teams = cloneInitialTeams().map((t) =>
   ensureTeamStaff({
     ...t,
     wins: 0,

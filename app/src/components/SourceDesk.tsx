@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowUpRight, BookOpenCheck, FileCheck2, Landmark, Layers, Search } from 'lucide-react';
+import { ArrowUpRight, BookOpenCheck, FileCheck2, Landmark, Layers, Search, Wallet } from 'lucide-react';
 import allocations from '../../audit/allocations.json';
 import league from '../data/leagueData.json';
 import {
@@ -10,6 +10,7 @@ import {
   sourceBook,
   type ContractEvidence,
 } from '../engine/sourceAudit';
+import { priorCharges } from '../engine/openingReview';
 import { openingPlayer } from '../engine/contractRecord';
 import { capYear, salaryLines } from '../engine/financeBook';
 import { pickNote } from '../engine/pickNotes';
@@ -19,6 +20,7 @@ import './sourceDesk.css';
 
 const tabs = [
   ['contracts', '선수 계약', FileCheck2],
+  ['charges', '데드캡', Wallet],
   ['picks', '지명권', Layers],
   ['cap', 'CBA 기준액', Landmark],
 ] as const;
@@ -42,7 +44,8 @@ const counts = {
   players: openingContracts.length,
   listed: openingContracts.filter((v) => v.ref.listed).length,
   changes: openingContracts.filter((v) => v.ref.action === 'correction').length,
-  scheduled: openingContracts.filter((v) => openingPlayer(v.p).salarySchedule).length,
+  scheduled: openingContracts.filter((v) => v.ref.action !== 'excluded' && openingPlayer(v.p).salarySchedule)
+    .length,
   diff: allPicks.filter((v) => v.difference).length,
   lost: allPicks.filter((v) => v.ref.status === 'lost').length,
 };
@@ -75,7 +78,12 @@ function Sources({ ids }: { ids: (string | undefined)[] }) {
         const s = sourceBook.sources[id];
         if (!s) return null;
         const title =
-          names[id] ?? (id.startsWith('draft') ? id.slice(5) + ' 드래프트' : 'SalarySwish · ' + id);
+          names[id] ??
+          (id.startsWith('draft')
+            ? id.slice(5) + ' 드래프트'
+            : id.startsWith('p-')
+              ? '개인 기록 · ' + id.slice(2).replaceAll('-', ' ')
+              : 'SalarySwish · ' + id);
         return (
           <a
             key={id}
@@ -105,6 +113,20 @@ function Facts({ rows }: { rows: [string, string][] }) {
   );
 }
 function why(ref: ContractEvidence) {
+  if (ref.status === 'declined')
+    return '2026-06-29 팀 옵션 거절과 은퇴를 확인해 검증 명단에서 제외했습니다. 기존 캠프 모드에서는 이전 통합 명단을 사용합니다.';
+  if (ref.status === 'added')
+    return '2026년 2월 계약이 구단과 개인의 연봉표에서 확인돼 검증 명단에 추가했습니다. 종합 능력치는 기존 생성식으로 산출했습니다.';
+  if (ref.reason === 'separate')
+    return '기존 800만 달러 보장액은 올랜도 구단의 데드캡으로 남기고 7월 재계약의 캡 산입액만 선수 계약에 반영했습니다.';
+  if (ref.reason === 'max')
+    return (
+      '확정된 샐러리캡의 ' +
+      (ref.team === 'MIA' ? '30' : '25') +
+      '%로 시작해 최초 금액의 8%씩 인상하는 계약입니다. 구단과 개인 연봉표를 확인해 반영했습니다.'
+    );
+  if (ref.slug === 'luka-doncic')
+    return '공개표의 첫해 금액과 저장소의 금액이 모두 확정 캡의 30%와 다릅니다. 계약 산식이 추가로 확인될 때까지 기존 금액을 유지합니다.';
   if (ref.status === 'moved')
     return (
       ref.move +
@@ -138,7 +160,8 @@ function ContractView({ v }: { v: Contract }) {
   const active = teams.find((a) => a.players.some((b) => b.id === p.id));
   const live = active?.players.find((b) => b.id === p.id);
   const start = openingPlayer(p);
-  const rows = salaryLines(start, 2026);
+  const excluded = ref.action === 'excluded';
+  const rows = excluded ? [] : salaryLines(start, 2026);
   const current = live ? salaryLines(live, now, currentDate) : [];
   const first = ref.rows[0];
   const years = [...new Set([...ref.rows, ...rows, ...current].map((r) => r.year))].sort((a, b) => a - b);
@@ -172,8 +195,8 @@ function ContractView({ v }: { v: Contract }) {
       )}
       <Facts
         rows={[
-          ['저장소 원본', usd(p.salary)],
-          ['시작 급여', usd(start.salary)],
+          ['저장소 원본', ref.status === 'added' ? '명단 외' : usd(p.salary)],
+          ['검증 명단', excluded ? '명단 외' : usd(start.salary)],
           ['현재 소속', live ? active!.id : '명단 외'],
           [season(now) + ' 급여', usd(live?.salary)],
         ]}
@@ -203,7 +226,7 @@ function ContractView({ v }: { v: Contract }) {
         <div className="au-grid au-labels">
           <span>시즌</span>
           <span>공개 {p.isTwoWay ? '기본급' : '캡'}</span>
-          <span>게임 시작</span>
+          <span>검증 명단</span>
           <span>현재 저장</span>
           <span>시작 조건</span>
         </div>
@@ -261,6 +284,8 @@ function ContractView({ v }: { v: Contract }) {
         ids={[
           ref.source ?? sourceBook.teamSource.get(t.id),
           ref.tracker,
+          ref.profile,
+          ref.reason === 'max' ? 'nbaCap' : undefined,
           extension ? checked.source : undefined,
         ]}
       />
@@ -447,13 +472,149 @@ function CapView() {
     </div>
   );
 }
+const chargeNotes: Record<string, string> = {
+  ORL: '조너선 아이작의 6월 방출 보장액 $8,000,000은 올랜도가 부담합니다. 7월 재계약의 캡 산입액 $2,449,421만 트레이드 시 이동합니다.',
+  CLE: '캠 휘트모어의 과거 계약은 휴스턴의 비용입니다. 클리블랜드에는 리키 루비오의 바이아웃 잔액만 남습니다.',
+  HOU: '캠 휘트모어는 8월 28일 휴스턴이 방출했습니다. 덴버와 맺은 투웨이 계약과 분리해 3시즌에 걸쳐 처리합니다.',
+  PHX: '하이스미스는 8월과 10월에 별도 계약으로 두 번 방출됐습니다. 두 보장액의 발생일이 다릅니다.',
+  CHA: '팻 코너튼과 라이언 넴하드는 2026–27 보장액이 0달러이고 구단의 방출 비용표에도 없어 제외했습니다.',
+  NOP: '타지 깁슨의 계약은 9월 9일 해지됐습니다. 해당 시즌 보장액이 0달러이고 구단 비용표에도 없어 제외했습니다.',
+  SAC: '플럼리의 공개 방출일은 12월 7일입니다. 기준일 이후의 $2,139,724는 보류하고 통합 명단의 추정액 $646,088을 유지했습니다.',
+};
+function ChargeView({ team }: { team: string }) {
+  const [id, choose] = useState(team);
+  const { teams, seasonStartYear, offseason } = useGameStore();
+  const y = capYear(seasonStartYear, offseason);
+  const original = clubs.find((t) => t.id === id)!;
+  const live = teams.find((t) => t.id === id);
+  const charges = priorCharges[id] ?? [];
+  const reference = sourceBook.charges.filter((v) => v.team === id);
+  const skipped = Object.values(sourceBook.profiles).filter((p) => p.team === id && 'waived' in p);
+  const byYear = Array.from({ length: Math.max(1, ...charges.map((c) => c.amounts.length)) }, (_, i) => ({
+    year: 2026 + i,
+    amount: charges.reduce((s, c) => s + (c.amounts[i] ?? 0), 0),
+  }));
+  const total = byYear.reduce((s, v) => s + v.amount, 0);
+  const items = sourceBook.originalCharges[id];
+  return (
+    <div className="au-info">
+      <header>
+        <div>
+          <small>개막 전 방출 및 바이아웃　/　{charges.length}건</small>
+          <h3>{id} 구단 잔여 부담</h3>
+        </div>
+        <select
+          id="au-charge-club"
+          aria-label="잔여 부담 구단"
+          value={id}
+          onChange={(e) => choose(e.target.value)}
+        >
+          {clubs.map((c) => (
+            <option value={c.id} key={c.id}>
+              {c.id} · {c.name}
+            </option>
+          ))}
+        </select>
+      </header>
+      <div className="au-examples">
+        {[...new Set([team, 'ORL', 'MIL', 'PHX', 'SAC'])].map((v) => (
+          <button key={v} aria-pressed={v === id} onClick={() => choose(v)}>
+            {v === team ? '내 구단 · ' : ''}
+            {v}
+          </button>
+        ))}
+      </div>
+      <Facts
+        rows={[
+          ['기존 게임 산입액', usd(original.deadCap)],
+          ['검증 후 개막액', usd(byYear[0].amount)],
+          ['개막 이후 남은 총액', usd(total)],
+          ['현재 저장 · ' + season(y), usd(live?.deadCap)],
+        ]}
+      />
+      {chargeNotes[id] && <p className="au-callout">{chargeNotes[id]}</p>}
+      <p>
+        과거 방출 비용은 기존 구단에 남습니다. 현재 저장의 데드캡에는 직접 방출한 선수와 캠프 비용도
+        포함합니다.
+      </p>
+      {charges.length ? (
+        <div className="au-schedule">
+          <div className="au-grid au-charge au-labels">
+            <span>선수 및 발생일</span>
+            <span>유형</span>
+            <span>2026–27</span>
+            <span>마지막 시즌</span>
+            <span>잔여 총액</span>
+          </div>
+          {charges.map((c, i) => {
+            const a = reference[i];
+            return (
+              <div key={c.id} className="au-grid au-charge">
+                <strong>
+                  {c.name}
+                  <small>
+                    {a.date}
+                    {a.date > '2026-12-05' ? ' · 기준일 이후' : ''}
+                  </small>
+                </strong>
+                <span data-col="유형">{c.reason}</span>
+                <span data-col="2026–27">{usd(c.amounts[0])}</span>
+                <span data-col="마지막 시즌">{season(2025 + c.amounts.length)}</span>
+                <span data-col="잔여 총액">{usd(c.amounts.reduce((n, x) => n + x, 0))}</span>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <h4>기존 방출 비용 없음</h4>
+      )}
+      {total > 0 && (
+        <div className="au-bars" aria-label="연도별 기존 방출 비용">
+          {byYear.map((c, i) => (
+            <div key={c.year}>
+              <strong>{season(c.year)}</strong>
+              <i>
+                <b style={{ width: (100 * c.amount) / byYear[0].amount + '%' }} />
+              </i>
+              <span>{usd(c.amount)}</span>
+              {i > 0 && (
+                <small>
+                  {charges
+                    .filter((q) => q.amounts[i])
+                    .map((q) => q.name + ' ' + usd(q.amounts[i]))
+                    .join(' · ')}
+                </small>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      <details>
+        <summary>통합 원본의 수기 내역 · 합계 {usd(Object.values(items).reduce((s, v) => s + v, 0))}</summary>
+        <p>{original.deadCapNote}</p>
+        <small>
+          기존 변환에서 M 단위 외에 K나 달러로 적힌 비용이 빠진 경우 수기 합계와 기존 산입액이 다릅니다.
+        </small>
+      </details>
+      <Sources
+        ids={[
+          sourceBook.teamSource.get(id),
+          ...reference.map((c) => c.source),
+          ...skipped.map((p) => p.source),
+        ]}
+      />
+    </div>
+  );
+}
+
 const filters = {
   contracts: [
     ['correction', '수정한 계약'],
     ['linked', '추가한 연봉표'],
     ['option', '보완한 옵션'],
     ['moved', '소속 변경'],
-    ['missing', '미확인 선수'],
+    ['added', '검증 명단 합류'],
+    ['declined', '검증 명단 제외'],
     ['cap', '캡 차이'],
     ['term', '기간 차이'],
     ['future', '후속 급여 차이'],
@@ -550,7 +711,9 @@ export function SourceDesk({ team, start = 'contracts' }: { team: string; start?
         게임은 2026년 10월 1일에 시작합니다. 통합 로스터에는 12월 5일까지의 자료가 포함됩니다. 이후 공개된
         거래와 옵션 결과는 참고용입니다.
       </p>
-      {tab === 'cap' ? (
+      {tab === 'charges' ? (
+        <ChargeView team={team} />
+      ) : tab === 'cap' ? (
         <CapView />
       ) : (
         <>
@@ -558,7 +721,7 @@ export function SourceDesk({ team, start = 'contracts' }: { team: string; start?
             {(tab === 'contracts'
               ? [
                   ['대조 인원', counts.players + '명'],
-                  ['동일인 확인', counts.listed + '명'],
+                  ['검증 명단', counts.listed + '명'],
                   ['정규 연봉표', counts.scheduled + '명'],
                   ['기간·금액 조정', counts.changes + '명'],
                 ]
@@ -709,9 +872,8 @@ export function SourceDesk({ team, start = 'contracts' }: { team: string; start?
           </div>
           {tab === 'contracts' && (
             <small>
-              ≈는 추정 급여입니다. 공개 명단에만 있는{' '}
-              {sourceBook.unmatched.map(([t, , name]) => name + ' (' + t + ')').join(', ')} 등{' '}
-              {sourceBook.unmatched.length}명은 기존 선수와 임의로 연결하지 않았습니다.
+              ≈는 추정 급여입니다. 기존 캠프는 523명으로 시작하며, 검증 명단에서는 선수 3명을 추가하고 팀
+              옵션이 거절된 1명을 제외합니다.
             </small>
           )}
         </>

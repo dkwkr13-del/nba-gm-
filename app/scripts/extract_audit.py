@@ -45,7 +45,7 @@ def roster(document, team):
     records = []
     for table in document.xpath("//table"):
         title = text(table)
-        if not title.startswith(("Standard Roster", "Two-Way (")):
+        if not title.startswith(("Standard Roster", "Inactive (", "Two-Way (")):
             continue
         headers = [text(c) for c in table.xpath(".//tr[1]")[0]][6:]
         assert headers[0] == "2026-27", headers
@@ -87,6 +87,150 @@ def roster(document, team):
             assert rows and rows[0][0] == 2026, (team, name, rows)
             records.append([team, slug, name, title.startswith("Two-Way"), rows])
     return records
+
+
+def named_club(label):
+    # 개인 계약표에는 도시명 표기가 달라 마지막 단어를 사용한다.
+    if label.endswith("Trail Blazers"):
+        return "POR"
+    if label.endswith("76ers"):
+        return "PHI"
+    return SLUGS[label.split()[-1].lower()]
+
+
+def confirmed_charges(slug, doc):
+    detail = text(doc.xpath("//body")[0])
+    events = re.findall(
+        r"TYPE: (WAIVERS|BUYOUT)TEAM: (.{1,42}?)LENGTH: (\d+) YEARS?VALUE: .{1,34}?DATE: (.{1,22}?)SEASONBASE",
+        detail,
+    )
+    tables = doc.xpath('//table[starts-with(., "SEASONBASE")]')
+    assert len(events) == len(tables), slug
+    for (reason, label, length, date_label), table in zip(events, tables):
+        day = datetime.strptime(date_label, "%B %d, %Y").date().isoformat()
+        values = {
+            int(text(row[0])[:4]): dollars(text(row[-1]))
+            for row in table.xpath(".//tr[position()>1]")
+        }
+        amounts = [values[y] for y in range(2026, max(values) + 1)]
+        if amounts:
+            yield named_club(label), reason, day, amounts, int(length)
+
+
+def past_costs(read, teams):
+    # Waivers와 Buyout의 합계를 팀별로 재현하고 개인 기록에서 발생일을 확인한다.
+    results = []
+    for slug, table in teams.items():
+        team = SLUGS[slug]
+        for group in table.xpath('//table[contains(@class,"teamProfileRoster")]'):
+            title = text(group)
+            if not title.startswith(("Waivers (", "Buyout (")):
+                continue
+            amount = dollars(re.search(r"\$[\d,]+", title)[0])
+            reason = title.split()[0].upper()
+            calculated = 0
+            for tr in group.xpath(".//tr[./td[1]/a]"):
+                cells = tr.xpath("./td")
+                player = cells[0].xpath("./a/@href")[0].removeprefix("/players/")
+                name = " ".join(reversed(text(cells[0]).split(", ", 1)))
+                amounts = [
+                    dollars(text(v))
+                    for v in tr.xpath('.//span[contains(@class,"cap_hit")]')
+                ]
+                calculated += amounts[0]
+                source = "p-" + player
+                candidates = [
+                    (day, length)
+                    for club, kind, day, current, length in confirmed_charges(
+                        player, read(source)
+                    )
+                    if (club, kind, current) == (team, reason, amounts)
+                ]
+                assert len(candidates) == 1, (source, team, reason, amounts, candidates)
+                ((when, length),) = candidates
+                results.append(
+                    dict(
+                        team=team,
+                        source=source,
+                        name=name,
+                        date=when,
+                        amounts=amounts,
+                        reason=reason,
+                        duration=length,
+                    )
+                )
+            assert calculated == amount, (team, calculated, amount)
+    return results
+
+
+def checked_profiles(read, players):
+    checks = {}
+    for slug in (
+        "jonathan-isaac",
+        "bam-adebayo",
+        "paolo-banchero",
+        "luka-doncic",
+        "dylan-cardwell",
+        "quenton-jackson",
+        "tristan-vukcevic",
+    ):
+        source = "p-" + slug
+        doc = read(source)
+        body = text(doc.xpath("//body")[0])
+        signed = re.search(r"Signing Date: (\w+ \d+, \d{4})", body)[1]
+        team, _, _, _, rows = next(p for p in players if p[1] == slug)
+        table = doc.xpath('//table[starts-with(., "SeasonOption")]')[0]
+        entries = [
+            row
+            for row in table.xpath(".//tr[td]")
+            if re.match(r"^20\d\d-", text(row[0])) and int(text(row[0])[:4]) >= 2026
+        ]
+        assert len(entries) == len(rows) and "Signing Team: " + team in body, slug
+        for tr, row in zip(entries, rows):
+            assert [
+                int(text(tr[0])[:4]),
+                dollars(text(tr[3])),
+                dollars(text(tr[4]).split()[0]),
+                dollars(text(tr[5])),
+            ] == row[:4], (slug, text(tr), row)
+        years = int(re.search(r"Years of Service : (\d+?)2026-27", body)[1])
+        age = int(re.search(r"He is a (\d+) year old", body)[1])
+        checks[slug] = dict(
+            team=team,
+            signed=datetime.strptime(signed, "%B %d, %Y").date().isoformat(),
+            age=age,
+            years=years,
+            source=source,
+        )
+    batum = read("p-nicolas-batum")
+    assert "Retired" in text(batum.xpath("//body")[0])
+    assert any(
+        text(row).startswith("2026-27TeamNo (Jun 29, 2026)$5,881,680")
+        for row in batum.xpath("//tr")
+    )
+    checks["nicolas-batum"] = dict(
+        team="LAC", source="p-nicolas-batum", declined="2026-06-29", retired=True
+    )
+    for slug, club in [
+        ("pat-connaughton", "CHA"),
+        ("ryan-nembhard", "CHA"),
+        ("taj-gibson", "NOP"),
+    ]:
+        source = "p-" + slug
+        doc = read(source)
+        match = re.search(
+            r"This contract was waived \(" + club + r" - (\w+ \d+, 2026)\)",
+            text(doc.xpath("//body")[0]),
+        )
+        assert match and any(
+            text(tr[0]).startswith("2026-27 W") and text(tr[5]).startswith("$0")
+            for tr in doc.xpath("//tr[td[6]]")
+        )
+        assert not list(confirmed_charges(slug, doc))
+        checks[slug] = dict(
+            team=club, source=source, waived=date(match[1]), guaranteed=0
+        )
+    return checks
 
 
 def claims(document, year):
@@ -152,7 +296,12 @@ def extract(folder, output):
         sources[key] = ref
         return page
 
-    players = [p for slug, team in SLUGS.items() for p in roster(read(slug), team)]
+    team_pages = {slug: read(slug) for slug in SLUGS}
+    players = [
+        p for slug, team in SLUGS.items() for p in roster(team_pages[slug], team)
+    ]
+    charges = past_costs(read, team_pages)
+    profiles = checked_profiles(read, players)
     picks = {}
     for year in range(2027, 2034):
         picks.update(claims(read(f"draft{year}"), year))
@@ -211,7 +360,7 @@ def extract(folder, output):
                             continue
                         events.append([day, team, v, key])
     assert ["2026-12-11", "NOP", "Michael Porter Jr.", "official"] in events
-    assert len(players) == 523 and len(set(row[1] for row in players)) == len(players)
+    assert len(players) == 525 and len(set(row[1] for row in players)) == len(players)
     extension = read("keyonte")
     tables = extension.xpath('//table[.//tr[td[1][contains(.,"2027-28")]]]')
     years = [
@@ -263,6 +412,8 @@ def extract(folder, output):
         teams=SLUGS,
         cba=cba,
         players=players,
+        charges=charges,
+        profiles=profiles,
         picks=picks,
         events=events,
         checked=checked,

@@ -2,7 +2,8 @@ import {affiliateDay} from '../engine/affiliate';
 import {validInstructions} from '../engine/rotationMinutes';
 import {arrangeOpening} from '../engine/openingRoster';
 import {convertTwoWay,manageTwoWays,trackTwoWays,fillTwoWay} from '../engine/twoWaySeason';
-import {openingPlayer,signedService} from '../engine/contractRecord';
+import {cloneInitialTeams} from '../engine/openingReview';
+import {signedService} from '../engine/contractRecord';
 import {seasonReport} from '../engine/seasonReport';
 import {clubAction,relationshipGame,applyOwnerFeedback,movedPlayer,recordBond,GM,playerKey,coachId,staffKey,ownerId,reconcilePacts,type ClubMove} from '../engine/clubRelations';
 import {book,bookRelease,payroll,type BudgetPlan} from '../engine/financeBook';
@@ -207,26 +208,6 @@ import { deleteSnapshot, listSaveMetas, loadSnapshot, saveSnapshot } from './sav
 
 const initialData = rawLeagueData as unknown as LeagueDataFile;
 
-function cloneInitialTeams(): Team[] {
-  return structuredClone(initialData.teams).map((t) => {
-    t.players = t.players.map(openingPlayer);
-    t.payroll = payroll(t);
-    return {
-      ...t,
-      wins: 0,
-      losses: 0,
-      homeWins: 0,
-      homeLosses: 0,
-      awayWins: 0,
-      awayLosses: 0,
-      pointsFor: 0,
-      pointsAgainst: 0,
-      streak: 0,
-      last10: [],
-    };
-  });
-}
-
 function cloneInitialFAs(): FreeAgent[] {
   return structuredClone(initialData.freeAgents);
 }
@@ -302,7 +283,7 @@ export interface GameStore {
   toast: { message: string; tone: 'info' | 'success' | 'error' } | null;
 
   refreshSaveMetas: () => Promise<void>;
-  selectTeam: (teamId: string, generateFirstClass?: boolean, openingId?:string,profile?:PersonalProfile) => Promise<void>;
+  selectTeam: (teamId: string, generateFirstClass?: boolean, openingId?:string,profile?:PersonalProfile,camp?:boolean) => Promise<void>;
   returnToTeamSelect: () => void;
   setActiveTab: (tab: ActiveTab) => void;
   setSelectedPlayerId: (id: string | null) => void;
@@ -1138,9 +1119,9 @@ export const useGameStore = create<GameStore>((commit, get) => {
     }
   },
 
-  selectTeam: async (teamId: string, generateFirstClass = false,openingId?:string,profile?:PersonalProfile) => {
+  selectTeam: async (teamId: string, generateFirstClass = false,openingId?:string,profile?:PersonalProfile,camp=false) => {
     const career = String(Date.now());
-    const freshTeams = cloneInitialTeams().map(t => ensureTeamLockerProfile(ensureTeamStaff({
+    const freshTeams = cloneInitialTeams(camp).map(t => ensureTeamLockerProfile(ensureTeamStaff({
       ...t, players: t.players.map(p => preparePlayer(p, career)),
     })));
     seedLedger(freshTeams,2027);

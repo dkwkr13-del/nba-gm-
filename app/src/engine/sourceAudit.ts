@@ -1,6 +1,7 @@
 import reference from '../../audit/observations.json';
 import compiled from '../data/sourceBook.json';
 import league from '../data/leagueData.json';
+import { openingAdditions } from './openingReview';
 import { initialOwner, sourceLock } from './pickSource';
 import type { Team } from '../types/game';
 
@@ -19,6 +20,8 @@ export const contractLabels = {
   future: '후속 급여 차이',
   moved: '소속 변경',
   missing: '명단 미확인',
+  added: '명단 보완',
+  declined: '옵션 거절',
   tw: '투웨이 동일',
   'tw-diff': '투웨이 금액 차이',
   kind: '계약 유형 차이',
@@ -30,6 +33,8 @@ export const actionLabels = {
   original: '개막 조건 유지',
   linked: '연봉표 추가',
   correction: '교차 검토 후 조정',
+  included: '검증 명단 합류',
+  excluded: '검증 명단 제외',
   estimate: '추정치 유지',
 };
 export type ContractLink = {
@@ -39,6 +44,8 @@ export type ContractLink = {
   bbr?: boolean;
   move?: string;
   tracker?: string;
+  profile?: string;
+  reason?: 'max' | 'separate';
   status: keyof typeof contractLabels;
   action: keyof typeof actionLabels;
 };
@@ -102,6 +109,9 @@ export const sourceBook = {
   unmatched: compiled.unmatched.map((slug) => players.get(slug)!),
   baseline: compiled.baseline,
   checked: reference.checked,
+  originalCharges: compiled.originalCharges as Record<string, Record<string, number>>,
+  charges: reference.charges,
+  profiles: reference.profiles,
   digests: compiled.digests,
 };
 export function contractEvidence(id: string): ContractEvidence | undefined {
@@ -128,7 +138,7 @@ export function pickEvidence(original: string, year: number, round: 1 | 2) {
   return Object.hasOwn(picks, id) ? picks[id] : undefined;
 }
 export const openingContracts = (league.teams as unknown as Team[]).flatMap((t) =>
-  t.players.map((p) => ({ p, t, ref: contractEvidence(p.id)! }))
+  t.players.concat(openingAdditions[t.id] ?? []).map((p) => ({ p, t, ref: contractEvidence(p.id)! }))
 );
 export const openingPicks = Object.entries(picks).map(([id, ref]) => {
   const [orig, yr, rd] = id.split(':');

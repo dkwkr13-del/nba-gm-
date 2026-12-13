@@ -60,11 +60,14 @@ const sample = (): FreeAgent => ({
   prevSalary: 4000000,
 });
 describe('원자료 연봉표와 계약 경력', () => {
-  it('선수 식별자를 유지하고 두 표가 일치한 개막 급여 차이만 수정한다', () => {
+  it('선수 식별자를 유지하고 교차 검증한 급여와 과거 방출 비용만 조정한다', () => {
     const players = d.teams.flatMap((t) => t.players),
       current = players.map(openingPlayer);
     expect(current.map((p) => p.id)).toEqual(players.map((p) => p.id));
     expect(current.filter((p, i) => p.salary !== players[i].salary).map((p) => [p.id, p.salary])).toEqual([
+      ['mia-bam-adebayo', 49488300],
+      ['orl-paolo-banchero', 41240250],
+      ['orl-jonathan-isaac', 2449421],
       ['min-lamelo-ball', 40770520],
     ]);
     const known = current.filter((p) => p.salarySchedule);

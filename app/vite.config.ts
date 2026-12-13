@@ -41,7 +41,7 @@ export default defineConfig({
             },
             {
               name: 'league-data',
-              test: /src[\\/]data[\\/](leagueData|openingContracts)\.json/,
+              test: /src[\\/]data[\\/](leagueData|openingContracts|openingReview)\.json/,
             },
           ],
         },

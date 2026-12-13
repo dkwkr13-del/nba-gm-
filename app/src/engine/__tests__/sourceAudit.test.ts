@@ -15,7 +15,10 @@ const player = (id: string) =>
 describe('자료의 기준일, 금액, 선수 식별', () => {
   it('개막 30팀의 모든 선수와 7년의 원픽을 한 번씩 분류하고 출처와 날짜를 남긴다', () => {
     expect(Object.keys(sourceBook.contracts).sort()).toEqual(
-      data.teams.flatMap((t) => t.players.map((p) => p.id)).sort()
+      data.teams
+        .flatMap((t) => t.players.map((p) => p.id))
+        .concat(['ind-quenton-jackson', 'sac-dylan-cardwell', 'was-tristan-vukcevic'])
+        .sort()
     );
     expect(Object.keys(sourceBook.picks)).toHaveLength(420);
     expect(Object.keys(sourceBook.sources).length).toBeGreaterThanOrEqual(39);

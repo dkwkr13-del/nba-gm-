@@ -1,6 +1,6 @@
 /** 같은 팀·상대·시드에서 홈팀의 조건을 하나씩 바꿔 경기 단위 차이를 관측한다. */
-import raw from '../src/data/leagueData.json';
-import type { Team, TeamTactics, LeagueDataFile } from '../src/types/game';
+import {cloneInitialTeams} from '../src/engine/openingReview';
+import type { Team, TeamTactics } from '../src/types/game';
 import { createLiveMatchSession, simLiveToEnd, liveMatchToGameResult } from '../src/engine/liveMatchEngine';
 import { ensureTeamStaff } from '../src/engine/frontOfficeEngine';
 import { preparePlayer } from '../src/engine/playerGrowth';
@@ -10,7 +10,7 @@ const n = Number(process.argv[2] ?? 900),
   seed = Number(process.argv[3] ?? 3223);
 if (!Number.isInteger(n) || n < 30 || n % 30 || !Number.isInteger(seed))
   throw new Error('구단별 동수의 30경기 단위로 지정하세요');
-const teams = (raw as unknown as LeagueDataFile).teams.map((t) =>
+const teams = cloneInitialTeams().map((t) =>
   ensureTeamStaff({
     ...t,
     wins: 0,

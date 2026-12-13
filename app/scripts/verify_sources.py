@@ -37,6 +37,27 @@ def run(page, url, folder, errors, samples):
     click('[data-asset="uta-keyonte-george"]')
     expect(node).to_contain_text("155,000,000")
     check_sizes(page, node, folder, "112-extension")
+    page.select_option("#au-filter", "added")
+    expect(node.locator("[data-asset]")).to_have_count(3)
+    click('[data-asset="ind-quenton-jackson"]')
+    expect(node).to_contain_text("275,000")
+    page.select_option("#au-filter", "declined")
+    expect(node).to_contain_text("2026-06-29")
+    expect(node).to_contain_text("검증 명단 제외")
+    click("#au-charges")
+    page.select_option("#au-charge-club", "MIL")
+    expect(node).to_contain_text("21,311,053")
+    expect(node).to_contain_text("2029–30")
+    check_sizes(page, node, folder, "118-stretch")
+    page.select_option("#au-charge-club", "ORL")
+    expect(node).to_contain_text("8,000,000")
+    expect(node).to_contain_text("2,449,421")
+    check_sizes(page, node, folder, "119-dead")
+    page.select_option("#au-charge-club", "SAC")
+    expect(node).to_contain_text("646,088")
+    expect(node).to_contain_text("2,139,724")
+    page.select_option("#au-charge-club", "BOS")
+    expect(node).to_contain_text("기존 방출 비용 없음")
     click("#au-cap")
     expect(node).to_contain_text("164,961,000")
     expect(node).to_contain_text("221,686,000")
@@ -73,6 +94,22 @@ def run(page, url, folder, errors, samples):
             )
             == 5
         )
+        assert sum(len(t["players"]) for t in clubs) == 525
+        assert all(
+            14 <= sum(not p["isTwoWay"] for p in t["players"]) <= 15 for t in clubs
+        )
+        for t in clubs:
+            amounts = [c["amounts"][0] for c in t["finance"]["charges"]]
+            assert sum(amounts) == t["deadCap"]
+            assert (
+                sum(amounts)
+                + sum(p["salary"] for p in t["players"] if not p["isTwoWay"])
+                == t["payroll"]
+            )
+            if t["hardCap"]:
+                assert t["payroll"] <= (
+                    209015000 if t["hardCap"] == "1st" else 221686000
+                ), t["id"]
         minny = next(t for t in clubs if t["id"] == "MIN")
         assert (
             sum(p["salary"] for p in minny["players"] if not p["isTwoWay"])
