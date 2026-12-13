@@ -163,6 +163,11 @@
   grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr));
   gap: 6px;
 }
+@container (min-width: 960px) {
+  #audit-desk #au-deal .au-facts:has(> div:nth-child(6)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 #audit-desk .au-claims {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;

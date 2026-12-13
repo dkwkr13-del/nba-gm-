@@ -1,6 +1,6 @@
 import opening from '../data/openingContracts.json';
 import review from '../data/openingReview.json';
-import type { Player, FreeAgent, CBAConfig, ContractOptionType, RookieOption } from '../types/game';
+import type { Player, FreeAgent, CBAConfig, RookieOption } from '../types/game';
 import type { SalaryRow } from './financeBook';
 
 interface Term {
@@ -10,7 +10,8 @@ interface Term {
   correctEnd?: number;
   signed?: number;
   acquired?: number;
-  rows?: [number, number, ContractOptionType, string | null][];
+  verifiedContract?: string;
+  rows?: [number, number, SalaryRow['option'], string | null][];
 }
 const terms = opening as unknown as Record<string, Term>;
 const draftLabels: Record<string, string> = review.drafts;
@@ -22,11 +23,11 @@ export function openingPlayer(original: Player): Player {
   const t = terms[original.id];
   const draft = draftLabels[original.id] ?? original.draft;
   const p: Player =
-    t?.restoreOption || draft !== original.draft
+    t?.verifiedContract || t?.restoreOption || draft !== original.draft
       ? {
           ...original,
           draft,
-          contract: t?.restoreOption ? 'RS (2024-28) TO 27-28' : original.contract,
+          contract: t?.verifiedContract ?? (t?.restoreOption ? 'RS (2024-28) TO 27-28' : original.contract),
         }
       : original;
   if (!t) return p;
@@ -55,7 +56,7 @@ export function openingPlayer(original: Player): Player {
         })
       : undefined;
   const end = 2026 + salarySchedule.length;
-  const contract = t.correctEnd
+  const contract = !t.verifiedContract && t.correctEnd
     ? p.contract
         .replace(/\b(\d{4})-\d{2,4}\b/, (_, start) => start + '-' + String(t.correctEnd).slice(2))
         .replace(/4yr ext/, '5yr ext')

@@ -76,12 +76,15 @@ function why(ref: ContractEvidence) {
 }
 
 export const unresolved = (ref: ContractEvidence) =>
-  ref.action !== 'correction' && !ref.twoWay && ['term', 'cap', 'future'].includes(ref.status);
+  ref.deal
+    ? !!ref.deal.pending
+    : ref.action !== 'correction' && !ref.twoWay && ['term', 'cap', 'future'].includes(ref.status);
 
 function discrepancy(
   ref: ContractEvidence,
   rows: { year: number; delta: number | null; amount: number | null }[]
 ) {
+  if (ref.deal) return (ref.reason === 'separate' ? why(ref) + ' ' : '') + ref.deal.note;
   if (!unresolved(ref)) return why(ref);
   const visible = rows.filter((r) => r.delta != null);
   const game = rows.filter((r) => r.amount != null);
@@ -121,6 +124,11 @@ function discrepancy(
     note,
     reason,
     comparison,
+    ref.unlikely?.some(Boolean)
+      ? changed.every((r) => r.delta === -(ref.unlikely?.[r.year - 2026] ?? 0))
+        ? '차액은 개인 계약표에서 달성 가능성이 낮다고 분류된 보너스와 같습니다. 캡 분류를 추가로 확인해야 합니다.'
+        : '개인 계약표의 별도 조건부 보너스는 아래에 따로 기재했습니다.'
+      : '',
     ref.precision?.length ? '해당 기간의 나머지 조건은 유지했습니다.' : '기존 계약을 유지했습니다.',
   ]
     .filter(Boolean)
@@ -140,6 +148,8 @@ export function compareContract({ p, t, ref }: Contract) {
       year,
       amount: g?.salary ?? null,
       option: g?.option,
+      gameGuarantee: g?.guaranteed,
+      unlikely: ref.unlikely?.[year - 2026] || undefined,
       estimate: g?.source === 'estimated' || undefined,
       cap: o?.cap,
       base: o?.base,
@@ -176,6 +186,7 @@ export function compareContract({ p, t, ref }: Contract) {
   };
   return {
     key: p.id,
+    deal: ref.deal,
     espn,
     maximum,
     precision: ref.precision,
@@ -201,6 +212,7 @@ export function compareContract({ p, t, ref }: Contract) {
     sources: sources([
       ref.source ?? sourceBook.teamSource.get(t.id),
       ref.tracker,
+      ...(ref.deal?.sources ?? []),
       ref.profile,
       ref.reason === 'max' || maximum ? 'nbaCap' : undefined,
       ...(maximum ? ['nbpa', 'cba2023', 'hoopsMax'] : []),

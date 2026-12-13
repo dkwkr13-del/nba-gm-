@@ -38,7 +38,7 @@ def run(page, url, folder, errors, samples):
         "계약표 판단 보류 필터"
     )
     page.select_option("#au-filter", "unresolved")
-    expect(node.locator("[data-asset]")).to_have_count(36)
+    expect(node.locator("[data-asset]")).to_have_count(21)
     click('[data-asset="bkn-keon-ellis"]')
     expect(node).to_contain_text("총액은 같습니다")
     click('[data-asset="phx-dillon-brooks"]')
@@ -46,8 +46,38 @@ def run(page, url, folder, errors, samples):
     expect(node.locator("#au-unresolved")).to_contain_text("$1,000,000")
     expect(node.locator("#au-espn")).to_contain_text("공개 기본급과 일치")
     check_sizes(page, node, folder, "127-conflict")
+    click('[data-asset="hou-isaiah-crawford"]')
+    expect(node.locator("#au-unresolved")).to_contain_text("$90")
+    expect(node.locator("#au-deal")).to_contain_text("$11,274,781")
+    for value, count in [
+        ("deal", 75),
+        ("minimum", 28),
+        ("projection", 3),
+        ("mutual", 6),
+        ("second", 9),
+    ]:
+        page.select_option("#au-filter", value)
+        expect(node.locator("[data-asset]")).to_have_count(count)
     click('[data-asset="den-trevon-brazile"]')
-    expect(node).to_contain_text("4시즌")
+    expect(node.locator("#au-deal")).to_contain_text("4년")
+    expect(node.locator("#au-deal")).to_contain_text("$9,264,648")
+    expect(node.locator("#au-deal")).to_contain_text("팀 옵션")
+    check_sizes(page, node, folder, "133-contract")
+    page.select_option("#au-filter", "minimum")
+    click('[data-asset="den-demar-derozan"]')
+    expect(node.locator("#au-deal")).to_contain_text("$3,876,529")
+    expect(node.locator("#au-deal")).to_contain_text("$1,427,108")
+    page.select_option("#au-filter", "mutual")
+    click('[data-asset="bos-payton-pritchard"]')
+    expect(node.locator("#au-deal")).to_contain_text("양측 옵션")
+    expect(node).to_contain_text("한쪽만 행사")
+    check_sizes(page, node, folder, "134-mutual")
+    page.select_option("#au-filter", "projection")
+    click('[data-asset="sas-victor-wembanyama"]')
+    expect(node.locator("#au-deal")).to_contain_text("25%")
+    expect(node.locator("#au-deal")).to_contain_text("$255,200,000")
+    expect(node).to_contain_text("로즈")
+    check_sizes(page, node, folder, "135-extension")
     page.select_option("#au-filter", "moved")
     expect(node.locator("[data-asset]")).to_have_count(4)
     click('[data-asset="bkn-michael-porter-jr"]')
@@ -55,7 +85,7 @@ def run(page, url, folder, errors, samples):
     expect(node).to_contain_text("NOP")
     expect(node).to_contain_text("BKN")
     page.select_option("#au-filter", "correction")
-    expect(node.locator("[data-asset]")).to_have_count(13)
+    expect(node.locator("[data-asset]")).to_have_count(38)
     click('[data-asset="lal-luka-doncic"]')
     expect(node.locator("#au-limit")).to_contain_text("$49,488,300")
     expect(node.locator("#au-limit")).to_contain_text("$48,299,643")

@@ -9,6 +9,7 @@ import {
   releaseQuote,
   levy,
   salarySchedule,
+  salaryLines,
   isRepeater,
   taxHistory,
   type BudgetPlan,
@@ -243,15 +244,15 @@ function SalaryTable({ t, ctx, select }: { t: Team; ctx: ContractContext; select
                       >
                         {row?.source === 'estimated' && i > 0 && '≈'}
                         {row ? fmt(all ? row.salary : row.guaranteed) : '—'}
-                        {row?.vest==='undisclosed' && <small> 보장액 미공개</small>}
+                        {row?.vest === 'undisclosed' && <small>{row.guaranteed === row.salary ? ' 보장액 미공개' : ' 조기 전환일 미공개'}</small>}
                         {row?.option !== 'none' && row && (
                           <small>
                             {' '}
-                            {row.option}
+                            {row.option === 'MO' ? '양측' : row.option}
                             {row.decided === 'exercise' ? '✓' : ''}
                           </small>
                         )}
-                        {row?.option === 'none' && row.guaranteed < row.salary && <small> {row.guaranteed?'부분':'비보장'} {row.vest?.slice(5)}</small>}
+                        {row?.option === 'none' && row.guaranteed < row.salary && <small> {row.guaranteed?'부분':'비보장'} {row.vest === 'undisclosed' ? '' : row.vest?.slice(5)}</small>}
                       </td>
                     );
                   })}
@@ -559,12 +560,11 @@ function ContractForm({ t, ctx, p, locked }: Props & { p: Player }) {
       )}
       {p.salarySchedule && (
         <div className="fn-list">
-          {p.salarySchedule
-            .filter((s) => s.year >= ctx.year)
+          {salaryLines(p, ctx.year, ctx.date)
             .map((s) => (
               <div key={s.year}>
                 <span>
-                  {season(s.year)}　{s.option !== 'none' ? s.option : ''}
+                  {season(s.year)}　{s.option === 'MO' ? '양측 옵션' : s.option !== 'none' ? s.option : ''}
                 </span>
                 <b>
                   {formatMoney(s.salary)}　<small>보장 {formatMoney(s.guaranteed)}</small>
@@ -576,6 +576,7 @@ function ContractForm({ t, ctx, p, locked }: Props & { p: Player }) {
       {!p.isTwoWay && (
         <details id="fn-cut" onToggle={() => ask(false)}>
           <summary>방출·스트레치 비교</summary>
+          <p>일반 방출 시 1월 10일부터 당해 시즌 기본급이 보호됩니다. 개별 계약의 보장일이 더 빠르면 그 날짜를 적용합니다.</p>
           <label className="fn-check">
             <input
               id="fn-stretch"

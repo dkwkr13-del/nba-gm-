@@ -271,12 +271,14 @@ export function optionBoard(team: Team, y: number, cba: CBAConfig) {
   return team.players.flatMap((p) => {
     const opt = upcomingOption(p, y);
     if (!opt) return [];
-    const value = computeFaMarketSalary(p.ovr,p.age+1,projectedCba(cba),service(p,y));
-    const stay =
-      opt.option === 'PO'
-        ? opt.salary >= value * (p.age > 31 ? 0.83 : 1.01) || (p.injury?.gamesOut ?? 0) > 14
-        : opt.salary <= value * (team.payroll > cba.luxuryTax ? 1.01 : 1.15);
-    return [{ player: p, option: opt, stay }];
+    const value = computeFaMarketSalary(p.ovr, p.age + 1, projectedCba(cba), service(p, y));
+    const playerStay = opt.option !== 'TO' &&
+      (opt.salary >= value * (p.age > 31 ? 0.83 : 1.01) || (p.injury?.gamesOut ?? 0) > 14);
+    const teamStay = opt.option !== 'PO' &&
+      opt.salary <= value * (team.payroll > cba.luxuryTax ? 1.01 : 1.15);
+    // 한쪽의 행사로 연장된다. 선수 본인이 행사하면 구단의 거절로 FA를 만들 수 없다.
+    const requiresVote = opt.option === 'TO' || (opt.option === 'MO' && !playerStay);
+    return [{ player: p, option: opt, playerStay, requiresVote, stay: playerStay || teamStay }];
   });
 }
 export function resolveOptions(
@@ -287,33 +289,41 @@ export function resolveOptions(
   votes: OptionVotes,
   auto: boolean
 ) {
-  for (const t of teams)
-    for (const { player: p, option: o, stay } of optionBoard(t, year, cba)) {
-      const mine = t.id === user && o.option === 'TO';
-      const vote = mine ? votes[p.id] : undefined;
-      if (mine && !vote && !auto) throw new Error(p.name + '의 베테랑 팀 옵션을 선택하세요.');
-      const keep = vote ? vote === 'exercise' : stay;
-      p.salarySchedule = salaryLines(p, year - 1).map((r) =>
-        r.year === year
-          ? { ...r, guaranteed: keep ? r.salary : 0, decided: keep ? 'exercise' : 'decline' }
-          : r
-      );
-      const note = (o.option === 'PO' ? '선수' : '구단') + ' 옵션 ' + (keep ? '행사' : '거절 · FA');
-      if (!keep) {
-        p.contractEndYear = year;
-        p.isExpiring = true;
-      }
-      p.contract = p.contract.replace(/\b(TO|PO)\b/, '') + ' · ' + note;
-      p.contractHistory = [
-        ...(p.contractHistory ?? []),
-        {
-          season: year + '-' + String(year + 1).slice(-2),
-          date: year + '-06-30',
-          teamAbbr: t.id,
-          type: 'option',
-          summary: note,
-          annualSalary: keep ? o.salary : 0,
-        },
-      ];
+  const board = teams.flatMap((t) => optionBoard(t, year, cba).map((option) => ({ ...option, t })));
+  // 빠진 선택이 있으면 다른 구단을 포함해 누구의 계약도 먼저 바꾸지 않는다.
+  const pending = board.find((v) => v.t.id === user && v.requiresVote && !votes[v.player.id]);
+  if (!auto && pending) throw new Error(pending.player.name + '의 옵션을 선택하세요.');
+  for (const { t, player: p, option: o, stay, playerStay, requiresVote } of board) {
+    const vote = t.id === user && requiresVote ? votes[p.id] : undefined;
+    const keep = vote ? vote === 'exercise' : stay;
+    p.salarySchedule = salaryLines(p, year - 1).map((r) =>
+      r.year === year
+        ? {
+            ...r,
+            // PO의 부분 보장 조건은 행사 뒤에도 그대로 남는다.
+            guaranteed: !keep ? 0 : r.option === 'PO' ? r.guaranteed : r.salary,
+            decided: keep ? 'exercise' : 'decline',
+          }
+        : r
+    );
+    const side = o.option === 'PO' ? '선수' : o.option === 'MO' ? '양측' : '구단';
+    const detail = o.option === 'MO' && keep ? (playerStay ? '선수 ' : '구단 ') : '';
+    const note = side + ' 옵션 ' + detail + (keep ? '행사' : '거절 · FA');
+    if (!keep) {
+      p.contractEndYear = year;
+      p.isExpiring = true;
     }
+    p.contract = p.contract.replace(/\b(TO|PO|MO)\b/, '') + ' · ' + note;
+    p.contractHistory = [
+      ...(p.contractHistory ?? []),
+      {
+        season: year + '-' + String(year + 1).slice(-2),
+        date: year + '-06-30',
+        teamAbbr: t.id,
+        type: 'option',
+        summary: note,
+        annualSalary: keep ? o.salary : 0,
+      },
+    ];
+  }
 }

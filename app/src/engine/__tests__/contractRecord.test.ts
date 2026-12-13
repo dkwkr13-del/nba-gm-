@@ -9,6 +9,7 @@ import {
   qualifyingOffer,
   signedService,
 } from '../contractRecord';
+import { contractEvidence } from '../sourceAudit';
 import { decideOptions, dueOptions } from '../rookieOptions';
 import { releaseQuote, salaryLines, yearsOfService, projectTeam } from '../financeBook';
 import {
@@ -64,11 +65,25 @@ describe('원자료 연봉표와 계약 경력', () => {
     const players = d.teams.flatMap((t) => t.players),
       current = players.map(openingPlayer);
     expect(current.map((p) => p.id)).toEqual(players.map((p) => p.id));
-    expect(current.filter((p, i) => p.salary !== players[i].salary).map((p) => [p.id, p.salary])).toEqual([
+    const adjusted = current.filter((p, i) => p.salary !== players[i].salary);
+    expect(adjusted).toHaveLength(78);
+    expect(
+      adjusted
+        .filter((p) => !contractEvidence(p.id)?.precision?.some((v) => v.year === 2026))
+        .map((p) => [p.id, p.salary])
+    ).toEqual([
+      ['bkn-moritz-wagner', 9000000],
+      ['nyk-landry-shamet', 5490967],
+      ['nyk-jose-alvarado', 4439656],
+      ['nyk-mohamed-diawara', 2622139],
+      ['tor-jaden-bradley', 1357763],
       ['mia-bam-adebayo', 49488300],
+      ['mia-tim-hardaway-jr', 6065000],
       ['orl-paolo-banchero', 41240250],
       ['orl-jonathan-isaac', 2449421],
       ['min-lamelo-ball', 40770520],
+      ['lal-luka-doncic', 49488300],
+      ['lal-walker-kessler', 30108821],
     ]);
     const known = current.filter((p) => p.salarySchedule);
     expect(known).toHaveLength(433);

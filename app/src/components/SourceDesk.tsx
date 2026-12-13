@@ -47,11 +47,15 @@ const counts = {
   lost: allPicks.filter((v) => v.ref.status === 'lost').length,
 };
 const names: Record<string, string> = {
+  hrMin: '경력별 최저 연봉',
+  hrDraft: '2라운드 계약 추적',
+  hrProj: '맥스 연봉 전망',
+  hrExtensions: '계약 연장 추적',
   realgm: 'RealGM 구단별 상세표',
   nbaCap: 'NBA 샐러리캡 발표',
   nbaLac: 'NBA 징계 발표',
   nbpa: 'NBPA 단체협약',
-  cba2023: 'CBA 제2조 제7절 · PDF',
+  cba2023: 'NBA 단체협약 · PDF',
   hoopsMax: 'Hoops Rumors 연장 상한',
   recap2027: '신인 옵션 결정 기록',
   tax23: '2022–23 사치세',
@@ -86,15 +90,19 @@ function Sources({ ids }: { ids: (string | undefined)[] }) {
         if (!s) return null;
         const title =
           names[id] ??
-          (id.startsWith('espn-')
-            ? 'ESPN · ' + id.slice(5)
-            : id.startsWith('scale')
-              ? id.slice(5) + '년 신인 급여표'
-              : id.startsWith('draft')
-                ? id.slice(5) + ' 드래프트'
-                : id.startsWith('p-')
-                  ? '개인 기록 · ' + id.slice(2).replaceAll('-', ' ')
-                  : 'SalarySwish · ' + id);
+          (id.startsWith('story-')
+            ? '개별 보도 · ' + id.slice(6).replaceAll('-', ' ')
+            : id.startsWith('off-')
+              ? '구단별 계약 · ' + id.slice(4)
+              : id.startsWith('espn-')
+                ? 'ESPN · ' + id.slice(5)
+                : id.startsWith('scale')
+                  ? id.slice(5) + '년 신인 급여표'
+                  : id.startsWith('draft')
+                    ? id.slice(5) + ' 드래프트'
+                    : id.startsWith('p-')
+                      ? '개인 기록 · ' + id.slice(2).replaceAll('-', ' ')
+                      : 'SalarySwish · ' + id);
         return (
           <a
             key={id}
@@ -124,6 +132,61 @@ function Facts({ rows }: { rows: [string, string][] }) {
   );
 }
 const optionName = (v?: 'team' | 'player') => (v === 'team' ? '팀 옵션' : v === 'player' ? '선수 옵션' : '');
+const dealNames = {
+  minimum: '경력별 최저 연봉',
+  second: '2라운드 계약',
+  extension: '연장 구간',
+  salary: '계약 조건',
+  projection: '맥스 연봉 전망',
+};
+function DealFacts({ audit }: { audit: ReturnType<typeof compareContract> }) {
+  const d = audit.deal;
+  if (!d && !audit.rows.some((r) => r.unlikely)) return null;
+  const details: [string, string][] = [];
+  const band = d?.kind === 'minimum';
+  if (d) {
+    details.push(
+      [band ? '선수 최저액' : d.rate ? '보도 전망' : '보도 총액', usd(d.total)],
+      [band ? '구단 캡 부담' : '게임 반영 합계', usd(d.applied)]
+    );
+    if (d.option) details.push(['마지막 해', { MO: '양측 옵션', TO: '팀 옵션', PO: '선수 옵션' }[d.option]]);
+    if (band) details.push(['리그 보전', usd(d.total - d.applied)]);
+    if (d.extra) details.push(['별도 인센티브', usd(d.extra)]);
+    if (d.kicker) details.push(['트레이드 보너스 보도', d.kicker + '%']);
+    if (d.rate) details.push(['시작 비율', d.rate + '%']);
+    if (d.method) details.push(['계약 예외', d.method === '2R-Exc' ? '2라운드 예외' : d.method]);
+    if (d.signed) details.push(['서명일', d.signed]);
+  }
+  for (const r of audit.rows) {
+    if (r.unlikely) details.push([season(r.year) + ' 별도 보너스', usd(r.unlikely)]);
+    if (
+      d &&
+      r.year >= d.start &&
+      r.gameGuarantee != null &&
+      r.gameGuarantee < (r.amount ?? 0) &&
+      r.option !== 'TO'
+    )
+      details.push([season(r.year) + ' 시작 보장', usd(r.gameGuarantee)]);
+  }
+  return (
+    <section id="au-deal">
+      <h4>
+        {d ? dealNames[d.kind] : '개인 계약표'}{' '}
+        {d && (
+          <small>
+            {season(d.start)}부터 {d.years}년
+          </small>
+        )}
+      </h4>
+      <Facts rows={details} />
+      {d?.kicker && <small>트레이드 보너스는 참고 조건이며 거래 시 자동 가산하지 않습니다.</small>}
+      {d?.signed && d.signed > '2026-10-01' && (
+        <small>12월 5일 명단에 포함된 연장 계약입니다. 게임 시작일보다 늦게 서명했습니다.</small>
+      )}
+    </section>
+  );
+}
+
 function ContractChecks({ audit }: { audit: ReturnType<typeof compareContract> }) {
   const { espn, maximum, selection, precision, draftChange, scale } = audit;
   return (
@@ -205,8 +268,6 @@ function ContractView({ v }: { v: Contract }) {
   const current = live ? salaryLines(live, now, currentDate) : [];
   const first = ref.rows[0];
   const years = [...new Set([...ref.rows, ...rows, ...current].map((r) => r.year))].sort((a, b) => a - b);
-  const checked = sourceBook.checked['uta-keyonte-george'];
-  const extension = p.id === 'uta-keyonte-george';
   const decisions = ref.rows.filter((r) => r.option && r.decision && r.year > 2026);
   return (
     <div className="au-info">
@@ -221,7 +282,7 @@ function ContractView({ v }: { v: Contract }) {
       </header>
       {audit.unresolved ? (
         <div className="au-callout" id="au-unresolved">
-          <strong>판단 보류 · {contractLabels[ref.status]}</strong>
+          <strong>판단 보류 · {audit.deal ? '추가 확인이 필요한 조건' : contractLabels[ref.status]}</strong>
           <p>{audit.note}</p>
         </div>
       ) : (
@@ -232,12 +293,7 @@ function ContractView({ v }: { v: Contract }) {
           계약 표기　{p.contract} → {start.contract}
         </small>
       )}
-      {extension && (
-        <p className="au-callout">
-          2027–28부터 {checked.years}년간 보장액 {usd(checked.guaranteed)} · 별도 조건부 보너스{' '}
-          {usd(checked.incentives)}. 연장분은 공개 연도별 합계를 적용했습니다.
-        </p>
-      )}
+      <DealFacts audit={audit} />
       <Facts
         rows={[
           ['저장소 원본', ref.status === 'added' ? '명단 외' : usd(p.salary)],
@@ -284,11 +340,15 @@ function ContractView({ v }: { v: Contract }) {
             a && a.option !== 'none'
               ? a.option === 'TO'
                 ? '팀 옵션'
-                : '선수 옵션'
+                : a.option === 'MO'
+                  ? '양측 옵션'
+                  : '선수 옵션'
               : b?.extension
                 ? '연장 시작'
                 : a && a.guaranteed < a.salary
-                  ? '일부 보장'
+                  ? a.guaranteed
+                    ? '일부 보장'
+                    : '비보장'
                   : '—';
           return (
             <div className={'au-grid' + (now === y ? ' au-now' : '')} key={y}>
@@ -652,6 +712,11 @@ const filters = {
     ['espn', 'ESPN 급여 대조'],
     ['draftChange', '지명 이력 보완'],
     ['unresolved', '판단 보류 · 정규 계약'],
+    ['deal', '계약 보도·산식 대조'],
+    ['mutual', '양측 옵션'],
+    ['minimum', '최저 연봉 보전'],
+    ['second', '2라운드 계약'],
+    ['projection', '맥스 전망'],
     ['linked', '추가한 연봉표'],
     ['option', '보완한 옵션'],
     ['moved', '소속 변경'],
@@ -698,6 +763,9 @@ export function SourceDesk({ team, start = 'contracts' }: { team: string; start?
             (!filter ||
               v.ref.status === filter ||
               v.ref.action === filter ||
+              (filter === 'deal' && v.ref.deal) ||
+              (filter === 'mutual' && v.ref.deal?.option === 'MO') ||
+              (filter && filter === v.ref.deal?.kind) ||
               (filter === 'precision' && v.ref.precision?.length) ||
               (filter === 'restored' && v.ref.reason === 'restored') ||
               (filter === 'espn' && v.ref.espn?.amount != null) ||
@@ -890,11 +958,19 @@ export function SourceDesk({ team, start = 'contracts' }: { team: string; start?
                           : ''
                       }
                     >
-                      {ref.reason === 'restored'
-                        ? '옵션 복원'
-                        : ref.precision?.length && !unresolved(ref)
-                          ? '금액 조정'
-                          : contractLabels[ref.status]}
+                      {ref.deal && unresolved(ref)
+                        ? '일부 보류'
+                        : ref.deal?.kind === 'projection'
+                          ? '전망 반영'
+                          : ref.deal && ref.action === 'correction'
+                            ? '조건 조정'
+                            : ref.deal?.option === 'MO'
+                              ? '양측 옵션'
+                              : ref.reason === 'restored'
+                                ? '옵션 복원'
+                                : ref.precision?.length && !unresolved(ref)
+                                  ? '금액 조정'
+                                  : contractLabels[ref.status]}
                     </em>
                   </button>
                 ))}

@@ -7,7 +7,8 @@ export type SalaryRow = {
   year: number;
   salary: number;
   guaranteed: number;
-  option: ContractOptionType;
+  // 기존 계약 중 구단과 선수에게 각각 행사권이 있는 경우다.
+  option: ContractOptionType | 'MO';
   decided?: 'exercise' | 'decline';
 };
 export type ReleaseCharge = {
@@ -113,8 +114,16 @@ export function salaryLines(p: Player, now: number, date?: string): SalaryRow[] 
   const start = Math.max(now, p.rookieMeta?.entryYear ?? p.rookieMeta?.draftYear ?? now);
   const end = endYear(p, now);
   if (p.salarySchedule)
-    return p.salarySchedule.filter((r) => r.year >= start && r.year < end && r.decided !== 'decline')
-      .map(r => r.vest && r.vest!=='undisclosed' && date && date>=r.vest ? {...r,guaranteed:r.salary} : r);
+    return p.salarySchedule
+      .filter((r) => r.year >= start && r.year < end && r.decided !== 'decline')
+      .map((r) => {
+        if (!date || r.guaranteed === r.salary || p.isTwoWay) return r;
+        // 표준계약 제16조(a)(iii)(B). 개별 조기 전환일이 없어도 1월 10일 이후
+        // 일반 방출 시 당해 시즌 급여가 보호된다. 다음 시즌의 보장액은 변하지 않는다.
+        const vested = r.vest && r.vest !== 'undisclosed' && date >= r.vest;
+        const protectedNow = date >= r.year + 1 + '-01-10' && date < r.year + 1 + '-07-01';
+        return vested || protectedNow ? { ...r, guaranteed: r.salary, vest: undefined } : r;
+      });
   const rookie = optionsFor(p, now + 1);
   const opt: ContractOptionType = /\bPO\b/.test(p.contract)
     ? 'PO'

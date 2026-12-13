@@ -37,7 +37,27 @@ export const actionLabels = {
   excluded: '검증 명단 제외',
   estimate: '추정치 유지',
 };
+export interface DealReview {
+  kind: 'minimum' | 'second' | 'projection' | 'salary' | 'extension';
+  sources: string[];
+  start: number;
+  years: number;
+  applied: number;
+  total: number;
+  note: string;
+  signed?: string;
+  pending?: true;
+  option?: 'TO' | 'PO' | 'MO';
+  extra?: number;
+  kicker?: number;
+  rate?: number;
+  method?: 'MLE' | '2R-Exc';
+  serviceBand?: number;
+  pick?: number;
+}
 export type ContractLink = {
+  deal?: DealReview;
+  unlikely?: number[];
   team: string;
   slug?: string;
   alias?: boolean;

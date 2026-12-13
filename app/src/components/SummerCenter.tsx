@@ -330,7 +330,7 @@ function Options({ s, t }: Props) {
   const { cba, summerAction, playerStats } = useGameStore();
   const due = dueOptions(t, s.year),
     veterans = optionBoard(t, s.year, cba);
-  const pending = [...due, ...veterans.filter((v) => v.option.option === 'TO')];
+  const pending = [...due, ...veterans.filter((v) => v.requiresVote)];
   const unanswered = pending.filter((v) => !s.votes[v.player.id]);
   const cost = pending.reduce((n, v) => n + (s.votes[v.player.id] === 'exercise' ? v.option.salary : 0), 0);
   const next = projectTeam(t, s.year - 1, cba, 2)[1];
@@ -348,7 +348,7 @@ function Options({ s, t }: Props) {
       <div className="sl-topline">
         <div>
           <h3>신인·베테랑 옵션 심사</h3>
-          <small>6월 30일 마감 · 거절한 해의 급여는 해제되며 선수가 FA로 이동합니다.</small>
+          <small>6월 30일 마감 · 양측 옵션은 선수와 구단이 모두 거절할 때만 FA로 이동합니다.</small>
         </div>
         <div className="sl-row">
           <button id="sl-auto-options" className="btn" onClick={() => summerAction({ type: 'delegate' })}>
@@ -381,14 +381,34 @@ function Options({ s, t }: Props) {
       </div>
       <ArrivalChoices s={s} t={t} available={available} />
       <div className="sl-options">
-        {veterans.map(({player:p,option:o,stay})=><div className="sl-section" key={p.id}>
-          <div className="sl-topline"><div><small>{p.pos} · {o.option==='PO'?'선수':'구단'} 옵션 · {p.age}세</small><h3>{p.name}</h3></div><strong className="sl-gold">{money(o.salary)}</strong></div>
-          <p>시즌 {playerStats[p.id]?.gp??0}경기 · 부상 {p.injuryHistory?.length??0}건</p>
-          {o.option==='PO'?<strong>{stay?'선수 결정 · 옵션 행사':'선수 결정 · FA 신청'}</strong>:<>
-            <small>재정팀 의견　{stay?'유지':'시장 검토'}</small>
-            <div className="sl-row">{(['exercise','decline'] as const).map(v=><button key={v} className="btn" aria-pressed={s.votes[p.id]===v} onClick={()=>summerAction({type:'vote',id:p.id,vote:v})}>{v==='exercise'?'행사':'거절'}</button>)}</div>
-          </>}
-        </div>)}
+        {veterans.map(({ player: p, option: o, stay, requiresVote }) => (
+          <div className="sl-section" key={p.id} data-summer-option={p.id}>
+            <div className="sl-topline">
+              <div>
+                <small>{p.pos} · {o.option === 'PO' ? '선수' : o.option === 'MO' ? '양측' : '구단'} 옵션 · {p.age}세</small>
+                <h3>{p.name}</h3>
+              </div>
+              <strong className="sl-gold">{money(o.salary)}</strong>
+            </div>
+            <p>시즌 {playerStats[p.id]?.gp ?? 0}경기 · 부상 {p.injuryHistory?.length ?? 0}건</p>
+            {o.option === 'MO' && <p>{requiresVote ? '선수는 거절했습니다. 구단이 행사하면 잔류합니다.' : '선수가 행사해 잔류가 확정됐습니다.'}</p>}
+            {!requiresVote ? (
+              <strong>{stay ? '선수 결정 · 옵션 행사' : '선수 결정 · FA 신청'}</strong>
+            ) : (
+              <>
+                <small>재정팀 의견　{stay ? '유지' : '시장 검토'}</small>
+                <div className="sl-row">
+                  {(['exercise', 'decline'] as const).map((v) => (
+                    <button key={v} className="btn" aria-pressed={s.votes[p.id] === v}
+                      onClick={() => summerAction({ type: 'vote', id: p.id, vote: v })}>
+                      {v === 'exercise' ? '행사' : '거절'}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        ))}
         {due.map(({ player: p, option: o }) => {
           const history = p.developmentProfile?.history ?? [],
             stats = playerStats[p.id];

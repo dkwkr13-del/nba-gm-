@@ -10,6 +10,7 @@ import re
 import contract_snapshot as snapshots
 import opening_review as review
 import roster_crosscheck as cross
+import review_terms as deals
 
 APP = Path(__file__).resolve().parents[1]
 FACTS = APP / "audit" / "observations.json"
@@ -220,6 +221,9 @@ def generate(write=False):
     before = stats["연봉표 연결"]
     changes, original_charges = review.build(data, observed)
     extra, rosters = cross.index()
+    contracts = deals.index()
+    assert not set(extra["sources"]) & set(contracts["sources"])
+    extra["sources"].update(contracts["sources"])
     changes["drafts"] = {}
     assert not set(extra["sources"]) & set(observed["sources"])
     changes["priorTax"] = opening_taxes(data, observed["taxes"])
@@ -289,9 +293,15 @@ def generate(write=False):
             row.update(status=status, action=action)
             if ref:
                 cross.align(extra, observed, p, row, ref, prior)
+                deals.align(contracts, observed, p, row, ref, prior)
             if prior.get("rows"):
                 for n, (salary, guaranteed, opt, _) in enumerate(prior["rows"]):
-                    assert 0 <= guaranteed <= salary and opt in ("none", "PO", "TO"), (
+                    assert 0 <= guaranteed <= salary and opt in (
+                        "none",
+                        "PO",
+                        "TO",
+                        "MO",
+                    ), (
                         key,
                         n,
                         opt,
@@ -313,6 +323,7 @@ def generate(write=False):
     )
     assert len(rosters) == 4 and len(links) == len(used) + 1
     assert sum(v.get("subsequentDecline", False) for v in links.values()) == 7
+    deals.validate(contracts, links)
     payload = dict(
         additionalSources=extra["sources"],
         unmatchedEspn=list(rosters.values()),
@@ -322,7 +333,7 @@ def generate(write=False):
         originalCharges=original_charges,
         digests={
             f.name: hashlib.sha256(f.read_bytes()).hexdigest()
-            for f in [OPENING, FACTS, cross.FACTS, snapshots.SOURCE]
+            for f in [OPENING, FACTS, cross.FACTS, deals.FACTS, snapshots.SOURCE]
         },
     )
     for path, values in [
