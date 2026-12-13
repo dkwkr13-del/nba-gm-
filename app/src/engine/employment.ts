@@ -11,6 +11,7 @@ import {
 import { createInitialOnboardingInbox } from './inboxEngine';
 import { addDaysIso, formatMillions } from '../utils/format';
 import { GM, bond, recordBond, peopleOf, coachId } from './clubRelations';
+import { attachSigners, signingTerm } from './tradeTenure';
 import { visible, extend, type Card } from './wireModel';
 import {
   appoint,
@@ -519,20 +520,6 @@ function switchOffice(prev: GameStore, s: GameStore, j: Employment): Partial<Gam
 function updateStats(prev: GameStore, s: GameStore, j: Employment) {
   const post = activeGM(j).club,
     me = activeGM(j);
-  if (s.leagueTrades !== prev.leagueTrades) {
-    const old = new Set(prev.leagueTrades.map((v) => v.id));
-    for (const tr of s.leagueTrades)
-      if (!old.has(tr.id))
-        for (const id of tr.teams) {
-          const gm = j.posts[id]?.gm;
-          if (gm) {
-            const term = j.people[gm].terms.at(-1);
-            if (term && term.start <= tr.date) term.deals++;
-            if (post && tr.teams.includes(post) && id !== post)
-              rememberPerson(j, gm, tr.date, post + '와 ' + id + ' 거래 성사', 5);
-          }
-        }
-  }
   const draft = s.offseason;
   if (draft && prev.offseason !== draft) {
     const before = new Set(prev.offseason?.selections.map((r) => r.prospect.id));
@@ -790,9 +777,29 @@ export function updateEmployment(prev: GameStore, s: GameStore): Partial<GameSto
       );
     } else fo = publicFront(j, teams.find((v) => v.id === t.id)!, fo);
   }
+  // 거래일 인사 기록으로 담당자를 찾는다. 수동 거래는 서명 직전의 구단별 재직자가 맡는다.
+  let signed;
+  if (s.leagueTrades !== prev.leagueTrades) {
+    const seen = new Set(prev.leagueTrades.map((t) => t.id));
+    signed = s.leagueTrades.map((t) => {
+      if (seen.has(t.id)) return t;
+      seen.add(t.id);
+      const trade = attachSigners(prev.jobs!, t);
+      const user = trade.teams.find((team) => trade.gmAtTrade?.[team] === j.user);
+      for (const id of new Set(trade.teams)) {
+        const gm = trade.gmAtTrade?.[id];
+        const term = signingTerm(j, trade, id);
+        if (!gm || !term) continue;
+        term.deals++;
+        if (user && id !== user) rememberPerson(j, gm, trade.date, user + '와 ' + id + ' 거래 성사', 5);
+      }
+      return trade;
+    });
+  }
   updateStats(prev, { ...s, teams }, j);
   if (changed) proposeRecruitment({ ...s, teams }, j);
   const patch: Partial<GameStore> = { teams, jobs: j, frontOffice: fo };
+  if (signed) patch.leagueTrades = signed;
   if (currentEmployer(prev) !== me.club) {
     clone();
     Object.assign(patch, { teams }, switchOffice(prev, { ...s, teams }, j));

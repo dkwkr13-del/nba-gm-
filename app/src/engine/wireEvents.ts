@@ -1,4 +1,5 @@
 import type { CompletedFaSigning, FreeAgent, DeadlineRumorItem } from '../types/game';
+import { signerLabel } from './tradeTenure';
 import { formatMillions, addDaysIso } from '../utils/format';
 import { agencyOf } from './clubRelations';
 import { buildFaPriorityProfile, computeFaMarketSalary, getPlayerMaxSalary } from './freeAgencyEngine';
@@ -309,7 +310,8 @@ function transactionCards(prev: Scene, s: Scene, out: Card[], registrations: Com
         teams: trade.teams,
         headline: trade.headline,
         body: trade.summary
-          .map((t) => t.teamId + ' 영입 · ' + [...t.receivedPlayers, ...t.receivedPicks].join(', '))
+          .map((t) => t.teamId + ' 영입 · ' + [...t.receivedPlayers, ...t.receivedPicks].join(', ') +
+            (trade.gmAtTrade ? ' / 당시 단장 · ' + signerLabel(s.jobs, trade, t.teamId) : ''))
           .join('\n'),
         basis: '승인된 거래 원장',
       });

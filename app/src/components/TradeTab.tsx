@@ -16,6 +16,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { signerLabel } from '../engine/tradeTenure';
 import { generateTradeBlock } from '../engine/aiTradeEngine';
 import {
   getDaysUntilDeadline,
@@ -70,6 +71,7 @@ export function TradeTab() {
     inbox,
     deadlineMarket,
     leagueTrades,
+    jobs,
     userTradeBlockIds,
     counterOfferDraft,
     executeMultiTeamTrade, proposeTrade,
@@ -115,7 +117,7 @@ export function TradeTab() {
 
   // Filters for Trade Block & History
   const [blockFilter, setBlockFilter] = useState<'all' | 'Seller' | 'Watcher' | 'expiring'>('all');
-  const [historyFilter, setHistoryFilter] = useState<'all' | 'multi' | 'ai' | 'user'>('all');
+  const [historyFilter, setHistoryFilter] = useState<'all' | 'multi' | 'ai' | 'user' | 'mine'>('all');
 
   const pendingOfferCount = inbox.filter((m) => m.tradeOffer && m.tradeOffer.status === 'pending').length;
   const activeWaiverCount = (deadlineMarket?.waiverWire ?? []).filter((w) => w.status === 'on_waivers').length;
@@ -328,6 +330,7 @@ export function TradeTab() {
     if (historyFilter === 'multi') return tr.isMultiTeam;
     if (historyFilter === 'ai') return tr.isAiGenerated;
     if (historyFilter === 'user') return tr.teams.includes(userTeam.id);
+    if (historyFilter === 'mine') return !!jobs && tr.teams.some((club) => tr.gmAtTrade?.[club] === jobs.user);
     return true;
   });
 
@@ -1052,7 +1055,7 @@ export function TradeTab() {
 
       {/* ======================== SUB-TAB 3: LEAGUE TRADE HISTORY ======================== */}
       {subTab === 'history' && (
-        <div className="panel">
+        <div className="panel" id="trade-ledger">
           <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
             <h3 className="panel-title">
               <History size={16} color="#38bdf8" />
@@ -1064,12 +1067,15 @@ export function TradeTab() {
                   ['all', `전체 (${leagueTrades.length})`],
                   ['multi', '다자 거래'],
                   ['ai', 'AI 자율 트레이드'],
-                  ['user', '내 팀 거래'],
+                  ['user', '현재 구단 거래'],
+                  ['mine', '내가 참여한 거래'],
                 ] as const
               ).map(([key, label]) => (
                 <button
                   key={key}
                   className={`btn btn-sm ${historyFilter === key ? 'btn-primary' : ''}`}
+                  id={'trade-scope-' + key}
+                  aria-pressed={historyFilter === key}
                   onClick={() => setHistoryFilter(key)}
                 >
                   {label}
@@ -1079,6 +1085,10 @@ export function TradeTab() {
           </div>
 
           <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <small style={{ color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+              최근 120건을 표시합니다. 현재 소속은 {userTeam.id}입니다. 내가 참여한 거래는 이전 구단 재직 중 맡은 건도 포함합니다.
+              이전 저장에서 담당자가 불분명하면 미확인으로 표시합니다.
+            </small>
             {filteredHistory.length === 0 ? (
               <div
                 style={{
@@ -1102,7 +1112,7 @@ export function TradeTab() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       {tr.isMultiTeam && <span className="badge badge-amber">다자 거래</span>}
                       <span className={`badge ${tr.isAiGenerated ? 'badge-sky' : 'badge-green'}`}>
-                        {tr.isAiGenerated ? 'AI 자율 거래' : '내 팀 성사'}
+                        {tr.isAiGenerated ? 'AI 자율 거래' : '협상 성사'}
                       </span>
                       <strong style={{ fontSize: 14 }}>{tr.headline}</strong>
                     </div>
@@ -1143,6 +1153,10 @@ export function TradeTab() {
                               {s.teamId}
                             </span>
                             <strong style={{ fontSize: 12.5 }}>{s.teamId} 영입 자산</strong>
+                          </div>
+                          <div data-trade-gm={s.teamId} style={{ fontSize: 12, marginBottom: 6, color: 'var(--text-secondary)', overflowWrap:'anywhere' }}>
+                            거래 당시 단장 · {signerLabel(jobs,tr,s.teamId)}
+                            {jobs && tr.gmAtTrade?.[s.teamId] === jobs.user && <span className="badge badge-sky" style={{marginLeft:6}}>나</span>}
                           </div>
                           <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
                             {s.receivedPlayers.map((pl, idx) => (

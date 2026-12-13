@@ -23,6 +23,47 @@ store.setState({ saveToSlot: async () => {} });
 await get().selectTeam(club, mode === 'generated');
 if (get().userTeamId !== club) throw Error('unknown team ' + club);
 const result = { seed: Number(seedArg), mode, club, years: [], cohort: [], failures: [] };
+const transactionIds = new Set();
+const creditedDeals = new Map();
+// 같은 시즌 일괄 진행이 끝난 뒤 전임자가 협상했던 거래도 올바른 재임 기간에 남아야 한다.
+// 과거 버전과 같은 스크립트를 공유하므로 이 검사는 담당자 ID를 기록한 버전에서만 켠다.
+function verifyTradeCredit(state,check) {
+  const counts = { trades:0, parties:0, signed:0, vacancy:0, former:0 };
+  const {jobs,leagueTrades} = state;
+  const people=Object.values(jobs.people).filter(p=>p.role==='gm');
+  for(const tr of leagueTrades) {
+    if(transactionIds.has(tr.id)) continue;
+    transactionIds.add(tr.id);
+    counts.trades++;
+    check(Object.keys(tr.gmAtTrade??{}).length===tr.teams.length,'거래별 담당자 수 '+tr.id);
+    for(const club of tr.teams){
+      counts.parties++;
+      const value=tr.gmAtTrade?.[club];
+      // AI 거래는 해당 날짜의 인사보다 먼저 일어난다. 당일 새로 임명된 후임은 제외한다.
+      const active=people.flatMap(p=>p.terms.flatMap((t,i)=>{
+        const from=tr.isAiGenerated?t.start<tr.date:t.start<=tr.date;
+        if(!from||t.club!==club||(t.end && t.end<tr.date)) return [];
+        return [{id:p.id,i,term:t}];
+      }));
+      if(value===null){
+        check(active.length===0,'공석 거래 '+club+' '+tr.date);
+        counts.vacancy++;
+        continue;
+      }
+      const sign=active.find(v=>v.id===value);
+      check(sign && active.length===1,'거래 당일 재임 불일치 '+club+' '+tr.date);
+      if(!sign) continue;
+      counts.signed++;
+      if(sign.term.end)counts.former++;
+      const key=sign.id+'#'+sign.i;
+      creditedDeals.set(key, (creditedDeals.get(key)??0)+1);
+    }
+  }
+  for(const p of people)for(const [i,t] of p.terms.entries()){
+    check(t.deals===(creditedDeals.get(p.id+'#'+i)??0),'재임 거래 수 '+p.id+' '+t.start);
+  }
+  return counts;
+}
 const alumni = new Map();
 const reviewed = new Set();
 const allPlayers = () => get().teams.flatMap((t) => t.players);
@@ -798,6 +839,7 @@ for (let i = 0; i < Number(yearArg); i++) {
   record.campCount = players.length;
   if (s.jobs) {
     const j = s.jobs;
+    if(process.env.CHECK_TRADE_TENURE==='1')record.trading=verifyTradeCredit(s,check);
     const fresh = j.events.filter((e) => Number(e.id.split('/').at(-1)) > firstSerial);
     const employees = new Set();
     for (const club of s.teams) {

@@ -909,6 +909,8 @@ export interface LeagueTradeTeamSummary {
 }
 
 export interface LeagueTradeRecord {
+  // 거래 시점의 단장 ID. null은 공석, 값이 없으면 과거 저장에서 확정할 수 없는 기록이다.
+  gmAtTrade?: Partial<Record<string,string|null>>;
   id: string;
   date: string;
   season: string;

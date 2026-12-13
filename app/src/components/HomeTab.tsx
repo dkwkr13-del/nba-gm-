@@ -673,7 +673,7 @@ export function HomeTab() {
               >
                 <div className="truncate-line" style={{ minWidth: 0 }}>
                   <span className="badge badge-amber" style={{ marginRight: 6 }}>
-                    {leagueTrades[0].isMultiTeam ? '3팀 빅딜' : '리그 트레이드'}
+                    {leagueTrades[0].isMultiTeam ? `${leagueTrades[0].teams.length}팀 빅딜` : '리그 트레이드'}
                   </span>
                   <strong>{leagueTrades[0].headline}</strong>
                 </div>

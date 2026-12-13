@@ -18,6 +18,7 @@ import {newSummer,openSummerGame,type SummerLeagueState} from '../engine/summer'
 import {closeCamp,slots} from '../engine/summerDeals';
 import {advanceRights,bringOver,canJoin,releaseExpiredRights} from '../engine/draftStash';
 import { createEmployment,publicFront,stepStaff,activeGM,type Employment,type PersonalProfile } from '../engine/personnel';
+import {attachSigners,recoverSigners} from '../engine/tradeTenure';
 import { jobAction,inactive,updateEmployment,employmentNews,type CareerMove } from '../engine/employment';
 import { runPicks, makeDraftSpace, releasedPlayer, type DraftAction } from '../engine/draftNight';
 import { orderByPublicRank, reviewClasses } from '../engine/draftSelection';
@@ -642,7 +643,8 @@ function* calendarSteps(
           for(const t of nextTeams)teamMap.set(t.id,t);
           newLogs.unshift(...market.logs);
           newInbox.unshift(...market.inboxMessages);
-          settled.unshift(...market.trades);
+          // 해당 날짜의 인사 평가가 끝나기 전에 거래 당사자를 기록한다.
+          settled.unshift(...market.trades.map(tr=>jobs?attachSigners(jobs,tr):tr));
         }
       }
       const daily=advanceDeadlineMarket({
@@ -4750,7 +4752,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
         inbox: idle?[]:restoredInbox,
         selectedMessageId: idle?null:restoredInbox[0]?.id ?? null,
         prepReviewed: snap.state.prepReviewed ?? false,
-        leagueTrades: snap.state.leagueTrades ?? [],
+        leagueTrades: recoverSigners(restoredJobs,snap.state.leagueTrades ?? []),
         wire:snap.state.wire??emptyWire(snap.state.currentDate),
         newsArrival: undefined,
         selectedNews: scene?.panel==='question'
