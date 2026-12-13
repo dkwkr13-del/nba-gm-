@@ -65,7 +65,7 @@ export interface Player {
   playoffBarredYear?: number;
   serviceRecord?:import('../engine/contractRecord').ServiceRecord;
   availability?: Availability;
-  recovery?:{remaining:number; risk:number; assignment?:string};
+  recovery?:{remaining:number; risk:number; assignment?:string; restBackToBack?:boolean};
   injurySites?:import('../engine/injurySites').InjurySites;
   rebound?:number;
   salarySchedule?:import('../engine/financeBook').SalaryRow[];
@@ -148,7 +148,7 @@ export interface FreeAgent {
   serviceRecord?:import('../engine/contractRecord').ServiceRecord;
   serviceYears?:number;
   availability?: Availability;
-  recovery?:{remaining:number; risk:number; assignment?:string};
+  recovery?:{remaining:number; risk:number; assignment?:string; restBackToBack?:boolean};
   injurySites?:import('../engine/injurySites').InjurySites;
   rebound?:number;
   unsignedYears?:number;

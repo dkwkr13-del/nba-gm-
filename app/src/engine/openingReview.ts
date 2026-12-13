@@ -2,6 +2,7 @@ import league from '../data/leagueData.json';
 import review from '../data/openingReview.json';
 import type { Player, Team } from '../types/game';
 import { computeTeamOvr } from '../utils/format';
+import { openingHealth } from './injurySites';
 import { openingPlayer } from './contractRecord';
 import { deadIn, freshFinance, payroll, type ReleaseCharge } from './financeBook';
 
@@ -18,7 +19,7 @@ export function cloneInitialTeams(camp = false): Team[] {
       t.players = t.players.filter((p) => !omittedAtStart.has(p.id));
       if (incoming) t.players.push(structuredClone(incoming));
     }
-    t.players = t.players.map(openingPlayer);
+    t.players = t.players.map((p) => openingHealth(openingPlayer(p)));
     const charges = structuredClone(priorCharges[t.id] ?? []);
     const priorTax = structuredClone(review.priorTax[t.id as keyof typeof review.priorTax]);
     t.finance = { ...freshFinance(), charges, priorTax };

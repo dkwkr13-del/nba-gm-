@@ -56,6 +56,13 @@ const known = new Map<string, Site>([
   ['무릎 염좌', 'knee'],
   ['어깨 충돌 증후군', 'shoulder'],
   ['전방십자인대 파열', 'knee'],
+  ['ACL 파열', 'knee'],
+  ['우측 ACL 파열', 'knee'],
+  ['ACL 복귀 직후', 'knee'],
+  ['무릎 복귀 관리', 'knee'],
+  ['발목 부상 재활', 'ankle'],
+  ['발 부상 재활', 'foot'],
+  ['우측 아킬레스건 파열', 'calf'],
   ['아킬레스건 파열', 'calf'],
   ['반월판 손상', 'knee'],
 ]);
@@ -186,4 +193,38 @@ export function leagueInjuries(teams: Team[]) {
     if (Object.values(missing).some((v) => v !== 0)) return;
   }
   return all;
+}
+
+// 2026 캠프표의 개막 복귀 관리는 결장과 구별한다. 구형 저장에서 처리한 경기 수만큼 기간을 줄인다.
+// 실제 진단 시점을 모르는 경우 이력·경기 수를 만들어 넣지 않는다.
+export function openingHealth(p: Player, elapsed = 0): Player {
+  const inj = p.injury;
+  if (!inj || inj.occurred || inj.site) return p;
+  const site = legacySite(inj.injury);
+  if (!site) return p;
+  const rupture = /ACL|아킬레스건 파열/.test(inj.injury);
+  if (inj.gamesOut > 0) {
+    const active = { ...inj, site };
+    if (rupture) {
+      if (inj.severity === 'season') active.major = site === 'knee' ? 'acl' : 'achilles';
+      else if (!inj.postMajor) {
+        active.postMajor = true;
+        active.reinjuryRiskBonus = (inj.reinjuryRiskBonus ?? 0) + 40;
+      }
+    }
+    return { ...p, injury: active, injurySites: p.injurySites ?? { [site]: { cases: 1, remaining: 0 } } };
+  }
+  const left = Math.max(0, 20 - elapsed);
+  const restBackToBack = inj.status.includes('백투백');
+  const limited = inj.status.includes('출전 시간 제한') || inj.status.includes('컨디션 관리');
+  return {
+    ...p,
+    injury: null,
+    minuteCapGames: Math.max(p.minuteCapGames ?? 0, limited ? 3 - elapsed : 0),
+    recovery: p.recovery ?? (left ? { remaining: left, risk: rupture ? 40 : 0, restBackToBack } : undefined),
+    injurySites: p.injurySites ?? { [site]: { cases: 1, remaining: left } },
+  };
+}
+export function recoveryRest(p: Player) {
+  return p.recovery?.restBackToBack ? Math.max(0, p.recovery.remaining - 12) : 0;
 }

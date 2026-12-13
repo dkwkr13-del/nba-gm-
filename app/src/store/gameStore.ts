@@ -1,4 +1,4 @@
-import { medicalRecord } from '../engine/injurySites';
+import { medicalRecord, openingHealth } from '../engine/injurySites';
 import type { StartScene } from '../engine/scenario';
 import {finishAll, liveScores, seasonClock} from './seasonClock';
 import {restoreAssignments} from '../engine/affiliateRecord';
@@ -4709,9 +4709,14 @@ export const useGameStore = create<GameStore>((commit, get) => {
           (t.id === 'MIN' || t.id === 'PHX') && t.hardCap === '1st' &&
           t.payroll > initialData.cba.firstApron && t.statusNote?.includes('Hard Capped: 2nd')
           ? '2nd' as const : t.hardCap,
-        players: t.players.map(p => preparePlayer(p.isTwoWay ? {
-          ...p, twoWayGames: p.twoWayGames ?? snap.state.playerStats?.[p.id]?.gp ?? 0,
-        } : p)),
+        players: t.players.map((original) => {
+          const p = snap.state.season.startsWith('2026')
+            ? openingHealth(original, (t.wins ?? 0) + (t.losses ?? 0))
+            : original;
+          return preparePlayer(p.isTwoWay ? {
+            ...p, twoWayGames: p.twoWayGames ?? snap.state.playerStats?.[p.id]?.gp ?? 0,
+          } : p);
+        }),
         wins: t.wins ?? 0,
         losses: t.losses ?? 0,
         homeWins: t.homeWins ?? 0,

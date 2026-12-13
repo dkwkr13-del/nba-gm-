@@ -1,6 +1,6 @@
 import { rehabDecision } from './affiliateRecord';
 import {annualHealth,drawInjury} from './wellness';
-import {afterMedicalGame, onClearance, recordDiagnosis, siteExposure, siteHistory, siteName} from './injurySites';
+import {afterMedicalGame, onClearance, recordDiagnosis, recoveryRest, siteExposure, siteHistory, siteName} from './injurySites';
 import { detailFor } from './playerGrowth';
 import type {
   ActivityLog,
@@ -99,6 +99,9 @@ export function shouldRestPlayerForGame(
   if (player.loadManagement === 'rest_next') {
     return { resting: true, reason: '예방적 1경기 휴식 (Load Management)' };
   }
+  if (teamIsB2B && recoveryRest(player)) {
+    return { resting: true, reason: '복귀 직후 의료진 연전 휴식' };
+  }
   if (player.loadManagement === 'rest_b2b' && teamIsB2B) {
     return { resting: true, reason: '백투백(B2B) 연전 자동 휴식' };
   }
@@ -172,7 +175,7 @@ export function applyRehabProtocolToPlayer(
   player: Player,
   protocol: InjuryRehabProtocol
 ): { player: Player; note: string } {
-  if (!player.injury || player.injury.severity === 'season') {
+  if (!player.injury || player.injury.gamesOut <= 0 || player.injury.severity === 'season') {
     return { player, note: '시즌 아웃 부상이나 정상 선수는 재활 프로토콜을 변경할 수 없습니다.' };
   }
 
