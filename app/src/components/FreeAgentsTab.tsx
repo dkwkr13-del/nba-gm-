@@ -1278,6 +1278,9 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                             <span className="badge badge-muted">버드권 포기됨 (UFA)</span>
                           ) : (
                             <>
+                              {fa.qoSalary && !fa.qoExtended && fa.note.includes('자동 QO 보류') && (
+                                <small style={{color:'var(--accent-gold, #fdb927)'}}>{fa.note}</small>
+                              )}
                               <span className={`badge ${fa.isRfa ? 'badge-red' : 'badge-sky'}`}>
                                 {fa.isRfa ? 'RFA (QO 부여)' : 'UFA'}
                               </span>

@@ -24,6 +24,7 @@ import {
 import { forecast, operatingStatement, planNames, ownerLine } from '../engine/fiscal';
 import { formatMillions as cash, formatMoney } from '../utils/format';
 import { ApronDesk } from './ApronDesk';
+import { tpeCap, type Tpe } from '../engine/exchange';
 import { outstandingQo } from '../engine/freeAgencyEngine';
 import { SourceDesk } from './SourceDesk';
 import './financeDesk.css';
@@ -59,6 +60,12 @@ export function FinanceDesk({ t, children }: { t: Team; children: ReactNode }) {
   const ctx = { year, date: currentDate, cba, history: seasonHistory };
   const locked = !!offseason && !freeAgency;
   const b = book(t);
+  function exceptionTerms(e: Tpe) {
+    const level = tpeCap(e,currentDate);
+    if (level === '1st' && b.usage?.taxMleUsed) return '납세 MLE 사용으로 영입 불가';
+    if (level) return '사용 시 '+(level === '1st' ? '1차' : '2차')+' 하드캡';
+    return '사용 시 추가 하드캡 없음';
+  }
   return (
     <div id="fn-desk">
       <div className="fn-head">
@@ -103,7 +110,8 @@ export function FinanceDesk({ t, children }: { t: Team; children: ReactNode }) {
             <h3>트레이드 예외권과 하드캡</h3>
             <p>
               선수 한 명의 연봉 전액을 충당할 수 있는 예외권 중 만료가 빠른 권리부터 사용합니다. 일반 매칭이
-              가능하면 권리를 보존합니다.
+              가능하면 권리를 보존합니다. 예외권이 생긴 정규시즌이 끝나면 사용 시 1차 하드캡이 적용됩니다.
+              비시즌 발행분은 다음 정규시즌 종료가 기준입니다.
             </p>
             <div className="fn-list">
               {(b.tpe ?? [])
@@ -114,7 +122,7 @@ export function FinanceDesk({ t, children }: { t: Team; children: ReactNode }) {
                       {e.source}
                       {e.snt ? ' · S&T' : ''}
                       <small>
-                        　{e.date} ~ {e.end}
+                        　{e.date} ~ {e.end}{!e.used && ' · '+exceptionTerms(e)}
                       </small>
                     </span>
                     <b>{e.used ? '사용 완료 · ' + e.used : cash(e.amount)}</b>
@@ -127,6 +135,13 @@ export function FinanceDesk({ t, children }: { t: Team; children: ReactNode }) {
               {b.hardCapReasons?.join(' · ') ||
                 (t.hardCap ? '기존 계약의 ' + t.hardCap + ' Apron 한도' : '없음')}
             </p>
+            {b.followingCap?.year===year+1 && (
+              <p>{season(year+1)} 이월 · {b.followingCap.level==='1st'?'1차':'2차'} 하드캡
+                {' · '}{b.followingCap.reasons.join(' · ')}</p>
+            )}
+            {!!b.usage?.taxMleUsed && (
+              <p>이번 시즌 납세 MLE를 사용해 사인앤트레이드 영입, 확장 매칭과 지난 정규시즌의 TPE 사용은 불가합니다.</p>
+            )}
             {b.lastBae === year - 1 && (
               <p>지난 시즌 격년 예외를 사용했습니다. 다음 시즌부터 재사용할 수 있습니다.</p>
             )}

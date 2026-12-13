@@ -100,10 +100,10 @@ export function runSummer(ctx: SummerContext, cmd: SummerCommand) {
         const rolled = rolloverToNextSeason(decided, freeAgents, cba, s.year, ctx.playerStats);
         // 옵션·계약 만료·은퇴를 반영한 뒤, 서머리그 등록 전에 15인 명단을 확인한다.
         // 선수의 계약액은 같은 해 드래프트에서 즉시 합류할 때의 기준을 고정한다.
-        teams = settleRights(rolled.teams, s.year, cba, user);
+        teams = settleRights(rolled.teams, s.year, cba, user, rolled.freeAgents);
         const club = teams.find((t) => t.id === user)!;
         const order = s.arrivalOrder ?? (cmd.type === 'all' ? recommendedArrivals(club, s.year) : []);
-        if (order.length) s.arrivals = confirmArrivals(club, s.year, cba, order);
+        if (order.length) s.arrivals = confirmArrivals(club, s.year, cba, order, rolled.freeAgents);
         freeAgents = rolled.freeAgents;
         cba = rolled.cba;
         retired = rolled.retiredPlayers;

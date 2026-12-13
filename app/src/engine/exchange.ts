@@ -1,4 +1,6 @@
 import type { CBAConfig, Player, Team } from '../types/game';
+import { exceptionSeason, summerCapYear } from './seasonDates';
+import { carryTradeCap } from './summerApron';
 import { apronAfterTrade, apronExtras, bindCap, book, convertMle, leagueYear } from './financeBook';
 
 export type Tpe = {
@@ -41,25 +43,40 @@ export function issueTpe(t: Team, date: string, amount: number, source: string, 
     tpe: [...old, { id: t.id + '-' + date + '-' + old.length, date, end, amount, source, snt }],
   };
 }
+// 예외권 발행일과 영입일 사이에 정규시즌이 끝나면 제7조 §2(e)(4) F 적용.
+export function tpeCap(tpe: Tpe, date: string) {
+  if (exceptionSeason(tpe.date) < exceptionSeason(date)) return '1st' as const;
+  return tpe.snt ? ('2nd' as const) : null;
+}
+export function activeSalary(p: Player, year: number) {
+  // 당일 지명·합류한 신인 연봉은 다음 시즌부터 발생한다.
+  return !p.isTwoWay && (p.rookieMeta?.entryYear ?? p.rookieMeta?.draftYear ?? year) <= year;
+}
+
 export function salaryMatch(t: Team, outs: Player[], ins: Player[], cba: CBAConfig, date: string) {
   const year = leagueYear(date);
-  const out = outs.filter((p) => !p.isTwoWay),
-    incoming = ins.filter((p) => !p.isTwoWay);
+  const out = outs.filter((p) => activeSalary(p, year)),
+    incoming = ins.filter((p) => activeSalary(p, year));
   const sum = (p: Player[]) => p.reduce((n, v) => n + v.salary, 0);
+  const pendingPay = summerCapYear(date)
+    ? sum(t.players.filter((p) => !p.isTwoWay && !activeSalary(p, year)))
+    : 0;
+  const payroll = t.payroll - pendingPay;
+  const taxMle = !!t.finance?.usage?.taxMleUsed;
   const matched = incoming.filter((p) => !minException(p, cba));
   const exempt = sum(incoming) - sum(matched);
-  const preApron = t.payroll + apronExtras(t.players, year);
+  const preApron = payroll + apronExtras(t.players, year);
   const postApron =
     preApron + sum(incoming) - sum(out) + apronExtras(incoming, year) - apronExtras(out, year);
   const credit = out.map((p) => tradeCredit(p, year));
   const total = credit.reduce((n, v) => n + v, 0);
   const normal = postApron > cba.firstApron ? total : maxBand(total, cba);
-  const room = Math.max(0, cba.salaryCap - t.payroll + sum(out));
+  const room = Math.max(0, cba.salaryCap - payroll + sum(out));
   let maxIn = Math.max(room, normal + exempt);
   let err: string | undefined;
   let tpe: Tpe | undefined;
-  let cap = apronAfterTrade(t, credit, sum(matched), cba);
-  if (sum(incoming) > maxIn && matched.length === 1) {
+  let cap = apronAfterTrade(pendingPay ? { ...t, payroll } : t, credit, sum(matched), cba);
+  if ((sum(incoming) > maxIn || (cap === '1st' && taxMle)) && matched.length === 1) {
     tpe = (book(t).tpe ?? [])
       .filter(
         (e) =>
@@ -67,16 +84,19 @@ export function salaryMatch(t: Team, outs: Player[], ins: Player[], cba: CBAConf
           e.date <= date &&
           e.end >= date &&
           e.amount >= matched[0].salary &&
-          !(postApron > cba.firstApron && leagueYear(e.date) < year) &&
+          !((postApron > cba.firstApron || taxMle) && tpeCap(e, date) === '1st') &&
           !(postApron > cba.secondApron && e.snt)
       )
       .sort((a, b) => a.end.localeCompare(b.end) || a.amount - b.amount)[0];
     if (tpe) {
       maxIn = tpe.amount + exempt;
-      cap = leagueYear(tpe.date) !== year ? '1st' : tpe.snt ? '2nd' : null;
+      cap = tpeCap(tpe, date);
     }
   }
-  if (!tpe && postApron > cba.secondApron && credit.length >= 2 && sum(matched) > Math.max(...credit))
+  if (cap === '1st' && taxMle) {
+    maxIn = Math.max(room, total + exempt);
+    err = t.id + ' · 납세 MLE 사용 후에는 확장 매칭·지난 정규시즌 TPE로 영입할 수 없습니다.';
+  } else if (!tpe && postApron > cba.secondApron && credit.length >= 2 && sum(matched) > Math.max(...credit))
     err = t.id + ' · 2nd Apron 초과 팀은 연봉 합산(Aggregation) 불가';
   else if (!tpe && postApron > cba.firstApron && sum(matched) > total)
     err = t.id + ' · 1st Apron 초과 시 송출 연봉의 100%까지 수령 가능';
@@ -101,7 +121,7 @@ export function recordExchange(
           ? {
               ...e,
               used: ins
-                .filter((p) => !p.isTwoWay && !minException(p, cba))
+                .filter((p) => activeSalary(p, leagueYear(date)) && !minException(p, cba))
                 .map((p) => p.name)
                 .join(' · '),
             }
@@ -109,17 +129,16 @@ export function recordExchange(
       ),
     };
   }
-  bindCap(
-    t,
-    m.cap,
-    m.tpe
-      ? m.cap === '1st'
-        ? '전년도 TPE 사용'
-        : '사인앤트레이드 TPE 사용'
-      : m.cap === '1st'
-        ? '트레이드 연봉 추가 수령'
-        : '트레이드 연봉 합산'
-  );
+  const reason = m.tpe
+    ? m.cap === '1st'
+      ? '이전 정규시즌 TPE 사용'
+      : '사인앤트레이드 TPE 사용'
+    : m.cap === '1st'
+      ? '트레이드 연봉 추가 수령'
+      : '트레이드 연봉 합산';
+  bindCap(t, m.cap, reason);
+  const carryYear = summerCapYear(date);
+  if (m.cap && carryYear) carryTradeCap(t, carryYear, m.cap, reason);
   convertMle(t, cba, m.postApron);
   if (m.issued > 0)
     issueTpe(
@@ -127,7 +146,7 @@ export function recordExchange(
       date,
       m.issued,
       outs
-        .filter((p) => !p.isTwoWay)
+        .filter((p) => activeSalary(p, leagueYear(date)))
         .map((p) => p.name)
         .join(' · ')
     );

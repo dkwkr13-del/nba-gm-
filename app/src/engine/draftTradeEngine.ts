@@ -1,5 +1,7 @@
 import { apronPay } from './financeBook';
-import {salaryMatch,recordExchange} from './exchange';
+import { summerCapYear } from './seasonDates';
+import { nextApron, pendingPicks, apronProblem, type NextApron } from './summerApron';
+import {activeSalary,salaryMatch,recordExchange} from './exchange';
 import { validateLedger } from './pickLedger';
 import { remember, relation } from './gmRelations';
 import type {
@@ -16,6 +18,7 @@ import type {
 import { computeTeamOvr, formatMillions } from '../utils/format';
 import {
   countOwnedPicksInSlot,
+  recordPlayerMove,
   transferFuturePicks, splitPickSegments, isOwnedPickSegment,
   getTeamLiveStance,
   getTradablePicks,
@@ -50,6 +53,7 @@ export function getFutureTradablePicksForDraftNight(team: Team, draftYear: numbe
 }
 
 export interface DraftTradeValidationResult {
+  nextAprons?: NextApron[];
   valid: boolean;
   reasons: string[];
 }
@@ -66,10 +70,16 @@ export function validateDraftNightTrade(params: {
   proposal: DraftNightTradeProposal;
   cba: CBAConfig;
   seasonStartYear: number;
+  date?: string;
 }): DraftTradeValidationResult {
   const { teams, userTeamId, offseason, proposal, cba, seasonStartYear } = params;
   const reasons: string[] = [];
+  const nextAprons: NextApron[] = [];
 
+  const date = params.date ?? offseason.draftYear+'-06-25';
+  if (summerCapYear(date) !== offseason.draftYear || offseason.draftYear !== seasonStartYear+1) {
+    return {valid:false,reasons:['드래프트 연도와 거래 정산일이 맞지 않습니다.']};
+  }
   if (offseason.stage !== 'draft') {
     reasons.push('현재 드래프트가 진행 중이 아닙니다.');
     return { valid: false, reasons };
@@ -132,6 +142,8 @@ export function validateDraftNightTrade(params: {
     {
       team: userTeam,
       other: partnerTeam,
+      give: proposal.userGivePickNumbers,
+      receive: proposal.partnerGivePickNumbers,
       outPlayerIds: proposal.userGivePlayerIds,
       inPlayerIds: proposal.partnerGivePlayerIds,
       outFuturePicks: proposal.userGiveFuturePicks,
@@ -140,6 +152,8 @@ export function validateDraftNightTrade(params: {
     {
       team: partnerTeam,
       other: userTeam,
+      give: proposal.partnerGivePickNumbers,
+      receive: proposal.userGivePickNumbers,
       outPlayerIds: proposal.partnerGivePlayerIds,
       inPlayerIds: proposal.userGivePlayerIds,
       outFuturePicks: proposal.partnerGiveFuturePicks,
@@ -156,16 +170,28 @@ export function validateDraftNightTrade(params: {
       .map((id) => other.players.find((p) => p.id === id))
       .filter((p): p is Player => Boolean(p));
 
+    if (new Set(side.outPlayerIds).size !== side.outPlayerIds.length) {
+      reasons.push(team.abbr+' · 같은 선수를 중복 송출할 수 없습니다.');
+    }
     if (outPlayers.length !== side.outPlayerIds.length) {
       reasons.push(`${team.abbr}: 선택된 선수가 로스터에 존재하지 않습니다.`);
     }
 
     const outStd = outPlayers.filter((p) => !p.isTwoWay);
     const inStd = inPlayers.filter((p) => !p.isTwoWay);
-    const inSalary = inStd.reduce((a, p) => a + p.salary, 0);
+    const inSalary = inStd.reduce((a,p) => a + (activeSalary(p,offseason.draftYear-1) ? p.salary : 0),0);
+    const match = salaryMatch(team,outStd,inStd,cba,date);
+    if (match.cap || team.finance?.followingCap) {
+      const picks = pendingPicks(offseason,team.id,side.give,side.receive);
+      const next = nextApron(team,cba,offseason.draftYear,match.cap,outStd,inStd,picks);
+      if (next) {
+        nextAprons.push(next);
+        const problem = apronProblem(next);
+        if (problem) reasons.push(problem);
+      }
+    }
 
     if (outStd.length > 0 || inStd.length > 0) {
-      const match = salaryMatch(team,outStd,inStd,cba,offseason.draftYear+'-06-25');
       if (match.err) reasons.push(match.err);
       if (inSalary > match.maxIn && inSalary > 0) {
         reasons.push(
@@ -247,7 +273,7 @@ export function validateDraftNightTrade(params: {
     }
   }
 
-  return { valid: reasons.length === 0, reasons };
+  return { valid: reasons.length === 0, reasons, nextAprons };
 }
 
 export interface DraftNightAIEval {
@@ -518,6 +544,8 @@ export function applyDraftNightTrade(params: {
   inboxMessage: InboxMessage;
 } {
   const { userTeamId, proposal, cba, date, season, seasonStartYear } = params;
+  const checked = validateDraftNightTrade(params);
+  if (!checked.valid) throw new Error(checked.reasons[0]);
   const nextTeams = structuredClone(params.teams);
   const nextOff = structuredClone(params.offseason);
 
@@ -566,6 +594,8 @@ export function applyDraftNightTrade(params: {
   if (userTeam.starterIds) userTeam.starterIds = userTeam.starterIds.filter((id) => !userOutSet.has(id));
   if (partnerTeam.starterIds) partnerTeam.starterIds = partnerTeam.starterIds.filter((id) => !partnerOutSet.has(id));
 
+  for (const p of userOutPlayers) recordPlayerMove(userTeam,partnerTeam,p,date,season);
+  for (const p of partnerOutPlayers) recordPlayerMove(partnerTeam,userTeam,p,date,season);
   userTeam.players.push(...partnerOutPlayers);
   partnerTeam.players.push(...userOutPlayers);
 

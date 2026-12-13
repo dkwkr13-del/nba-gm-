@@ -5,10 +5,13 @@ import {
   getDraftSlotTradeValue,
   getFutureTradablePicksForDraftNight,
   validateDraftNightTrade,
+  type DraftTradeValidationResult,
 } from '../engine/draftTradeEngine';
 import { useGameStore } from '../store/gameStore';
 import type { DraftNightTradeProposal, DraftTradeOffer } from '../types/game';
-import { formatMillions } from '../utils/format';
+import { activeSalary } from '../engine/exchange';
+import { formatMillions, formatMoney } from '../utils/format';
+import './draftTrade.css';
 
 interface DraftTradeModalProps {
   initialPartnerTeamId: string;
@@ -121,7 +124,7 @@ export function DraftTradeModal({
     ]
   );
 
-  const validation = useMemo(() => {
+  const validation = useMemo<DraftTradeValidationResult>(() => {
     if (!offseason || !userTeamId) return { valid: false, reasons: ['드래프트 상태가 유효하지 않습니다.'] };
     return validateDraftNightTrade({
       teams,
@@ -156,7 +159,7 @@ export function DraftTradeModal({
 
   return (
     <div className="modal-backdrop modal-backdrop-mid" onClick={onClose}>
-      <div className="modal-card modal-card-wide" onClick={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-label="드래프트 거래 협상" className="modal-card modal-card-wide draft-trade-modal" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div
           className="panel-header"
@@ -331,7 +334,7 @@ export function DraftTradeModal({
                             </span>
                           </span>
                           <span className="font-mono" style={{ fontSize: 11 }}>
-                            {formatMillions(pl.salary)}
+                            {!activeSalary(pl,offseason.draftYear-1) && '다음 시즌 '}{formatMillions(pl.salary)}
                           </span>
                         </label>
                       );
@@ -471,7 +474,7 @@ export function DraftTradeModal({
                             </span>
                           </span>
                           <span className="font-mono" style={{ fontSize: 11 }}>
-                            {formatMillions(pl.salary)}
+                            {!activeSalary(pl,offseason.draftYear-1) && '다음 시즌 '}{formatMillions(pl.salary)}
                           </span>
                         </label>
                       );
@@ -504,6 +507,24 @@ export function DraftTradeModal({
               </span>
             </div>
 
+            {validation.nextAprons?.map((r) => {
+              const room = r.limit - r.total - r.reserve;
+              return (
+                <section className="draft-next" data-club={r.team} key={r.team} data-over={room<0} aria-label={r.team+' 다음 시즌 하드캡'}>
+                  <div>
+                    <strong>{r.team} · {r.year}년 {r.level==='1st'?'1차':'2차'} 하드캡 이월</strong>
+                    <b>{room<0?'초과 ':'잔여 '}{formatMoney(Math.abs(room))}</b>
+                  </div>
+                  <dl>
+                    <div><dt>계약·방출비</dt><dd>{formatMillions(r.committed)}</dd></div>
+                    <div><dt>남은 지명</dt><dd>{formatMillions(r.pending)}</dd></div>
+                    <div><dt>14인 충원</dt><dd>{formatMillions(r.reserve)}</dd></div>
+                    <div><dt>동결 한도</dt><dd>{formatMillions(r.limit)}</dd></div>
+                  </dl>
+                  <small>6월 심사 시 올해 한도를 적용합니다. 미결 옵션과 수상 인상은 전액, 남은 픽은 정규 계약으로 가정합니다.</small>
+                </section>
+              );
+            })}
             {!validation.valid && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#fda4af' }}>
                 {validation.reasons.map((r, i) => (

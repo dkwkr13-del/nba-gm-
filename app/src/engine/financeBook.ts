@@ -56,6 +56,7 @@ export type FinanceBook = {
   usage?: TeamExceptionUsage;
   lastBae?: number;
   hardCapReasons?: string[];
+  followingCap?: { year: number; level: '1st' | '2nd'; reasons: string[] };
   approvedPayroll?: number;
   extensions?: Record<string, import('./extension').ExtensionTalk>;
 };
@@ -281,17 +282,19 @@ export function nextBook(t: Team, y: number): Partial<Team> {
   const b = book(t),
     charges = b.charges.filter((c) => c.start + c.amounts.length > y);
   const deadCap = deadIn(t, y);
+  const carried = b.followingCap?.year === y ? b.followingCap : undefined;
   return {
     finance: {
       ...b,
       year: y,
       charges,
       extensions: {},
-      hardCapReasons: [],
+      followingCap: undefined,
+      hardCapReasons: carried?.reasons.map((s) => '전 시즌 이월 · ' + s) ?? [],
       usage: undefined,
       approvedPayroll: undefined,
     },
-    hardCap: null,
+    hardCap: carried?.level ?? null,
     deadCap,
     deadCapNote: deadCap
       ? charges

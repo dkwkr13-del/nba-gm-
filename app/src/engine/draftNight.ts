@@ -13,7 +13,8 @@ import type {
 import { generateAiTradeDownOffers } from './draftTradeEngine';
 import { gradeBoard, publicRank, medicalNames, profileOf } from './draftIntel';
 import { selectionFor } from './draftSelection';
-import { getRookieScaleSalary, getSecondRoundSalary, prospectToPlayer } from './offseasonEngine';
+import { prospectToPlayer } from './offseasonEngine';
+import { draftSalary } from './rookieScale';
 import {bookRelease} from './financeBook';
 import { computeTeamOvr } from '../utils/format';
 import { detailFor } from './playerGrowth';
@@ -205,9 +206,7 @@ export function runPicks(state: DraftState, off: OffseasonState, action: DraftAc
       ? 0
       : isTw
         ? cba.twoWaySalary
-        : round === 1
-          ? getRookieScaleSalary(pickNumber, cba.salaryCap / 164_961_000)
-          : getSecondRoundSalary(pickNumber, cba);
+        : draftSalary(pickNumber, cba);
     const cuts = stash
       ? []
       : makeDraftSpace(team, isTw, off.draftYear, cba, manual ? (action.waiveId ?? []) : undefined);

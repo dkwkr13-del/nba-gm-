@@ -1055,7 +1055,7 @@ export function SummerCenter({ summer: s, archive = false }: { summer: Summer; a
           <section className="sl-section sl-receipt" id="sl-arrival-results" aria-label="해외 합류 결과">
             <h3>해외 합류 결과</h3>
             {s.arrivals.map(v=><p key={v.id} data-arrived={v.id} data-status={v.status}>
-              <strong>{v.name}</strong>　{v.status==='signed'?'정규 계약 체결 · 첫해 '+money(v.salary):v.status==='full'?'정규 15명으로 빈자리 없음 · 미계약':'계약 조건 미충족'}
+              <strong>{v.name}</strong>　{v.status==='signed'?'정규 계약 체결 · 첫해 '+money(v.salary):v.status==='full'?'정규 15명으로 빈자리 없음 · 미계약':v.status==='cap'?'이월 하드캡 여유 부족 · 미계약':'계약 조건 미충족'}
             </p>)}
           </section>
         )}

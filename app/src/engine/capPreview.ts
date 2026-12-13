@@ -9,7 +9,8 @@ type Year = ReturnType<typeof projectTeam>[number];
 // 장부를 변경하지 않는 가정 계산이다. 송출 선수의 별도 보너스도 같은 해의 장부에서 빠진다.
 export function apronPreview(t: Team, row: Year, market: FreeAgent[], amount: number, player?: string) {
   const current = row.year === (t.finance?.year ?? 2026);
-  const hard = current ? t.hardCap : null;
+  const carry = t.finance?.followingCap;
+  const hard = current ? t.hardCap : carry?.year === row.year ? carry.level : null;
   const limit = hard === '1st' ? row.cba.firstApron : hard === '2nd' ? row.cba.secondApron : undefined;
   const extra = row.apron - row.gross;
   const likely = row.rows.reduce((n, r) => n + (r.likely ?? 0), 0);

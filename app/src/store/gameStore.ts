@@ -18,6 +18,7 @@ import {closeLedger,seedLedger} from '../engine/pickLedger';
 import {runSummer,type SummerCommand} from '../engine/summerFlow';
 import {newSummer,openSummerGame,type SummerLeagueState} from '../engine/summer';
 import {closeCamp,slots} from '../engine/summerDeals';
+import {pendingPicks} from '../engine/summerApron';
 import {advanceRights,bringOver,canJoin,releaseExpiredRights} from '../engine/draftStash';
 import { createEmployment,publicFront,stepStaff,activeGM,type Employment,type PersonalProfile } from '../engine/personnel';
 import {attachSigners,recoverSigners} from '../engine/tradeTenure';
@@ -3772,8 +3773,12 @@ export const useGameStore = create<GameStore>((commit, get) => {
     if(!mine || !right || !canJoin(right,off.draftYear))return;
     const cuts=makeDraftSpace(mine,false,off.draftYear,state.cba,waiveIds);
     if(!cuts)return;
-    const rookie=bringOver(mine,id,off.draftYear,state.cba);
-    if(!rookie)return;
+    const picks = off.stage==='draft' ? pendingPicks(off,mine.id) : [];
+    const rookie=bringOver(mine,id,off.draftYear,state.cba,[],picks);
+    if(!rookie) {
+      set({toast:{message:'합류를 보류했습니다. 이월 하드캡과 남은 지명에 필요한 급여를 확인하세요.',tone:'error'}});
+      return;
+    }
     const message=rookie.name+' · 해외 지명권 행사, '+rookie.contract+' 계약'+(cuts.length?' · '+cuts.map(v=>v.name).join(', ')+' 방출':'');
     const offseason=off.summer?.arrivalOrder?.includes(id) ?
       {...off,summer:{...off.summer,arrivalOrder:off.summer.arrivalOrder.filter(key=>key!==id)}}:off;

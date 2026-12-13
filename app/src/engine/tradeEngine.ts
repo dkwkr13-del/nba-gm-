@@ -1,7 +1,9 @@
 import { recall } from './affiliateRecord';
 import {changeClub} from './contractRecord';
 import {movedPlayer} from './clubRelations';
-import {salaryMatch,recordExchange} from './exchange';
+import { exceptionSeason, summerCapYear } from './seasonDates';
+import { nextApron, apronProblem } from './summerApron';
+import {activeSalary,salaryMatch,recordExchange} from './exchange';
 import { applyLedger,availableAssets,validateLedger } from './pickLedger';
 import { remember, valuationFactor } from './gmRelations';
 import type {
@@ -293,11 +295,18 @@ export function validateMultiTeamTradeCBA(
 
     const outStd = outPlayers.filter((p) => !p.isTwoWay);
     const inStd = inPlayers.filter((p) => !p.isTwoWay);
-    const outSalary = outStd.reduce((a, p) => a + p.salary, 0);
-    const inSalary = inStd.reduce((a, p) => a + p.salary, 0);
+    const carryYear = summerCapYear(currentDate);
+    const payable = (n:number, p:Player) => n + (!carryYear || activeSalary(p,carryYear-1) ? p.salary : 0);
+    const outSalary = outStd.reduce(payable,0);
+    const inSalary = inStd.reduce(payable,0);
 
     const match = salaryMatch(team,outStd,inStd,cba,currentDate);
     if (match.err) teamReasons.push(match.err);
+    if (carryYear) {
+      const next = nextApron(team,cba,carryYear,match.cap,outStd,inStd);
+      const problem = next && apronProblem(next);
+      if (problem) teamReasons.push(problem);
+    }
 
     if (inSalary > match.maxIn && inSalary > 0) {
       teamReasons.push(
@@ -576,6 +585,25 @@ export function evaluateMultiTeamTradeAI(
   };
 }
 
+// 일반·드래프트·사인앤트레이드에서 이적한 계약은 같은 기준으로 이력을 갱신한다.
+// 6월 이적은 직전 시즌의 경력과 버드권을 보존하고 새 구단 근속은 다음 시즌부터 시작한다.
+export function recordPlayerMove(src: Team, dst: Team, p: Player, date: string, season: string) {
+  movedPlayer(src,p,date);
+  recall(src, p, date, '이적');
+  changeClub(p,exceptionSeason(date));
+  p.contractHistory = [
+    {
+      season,
+      date,
+      teamAbbr: dst.abbr,
+      type: 'trade',
+      summary: `트레이드 이적 (${src.abbr} → ${dst.abbr} · ${p.contract})`,
+      annualSalary: p.salary,
+    },
+    ...(p.contractHistory ?? []),
+  ];
+}
+
 /**
  * Pure function that executes a validated two- to four-team trade on a cloned teams array
  * and returns the updated teams plus a formatted LeagueTradeRecord.
@@ -613,24 +641,12 @@ export function applyMultiTeamTrade(
     }
   }
 
-  for(const mv of movedPlayers)movedPlayer(teamMap.get(mv.fromId)!,mv.player,date);
+  for(const mv of movedPlayers) {
+    recordPlayerMove(teamMap.get(mv.fromId)!,teamMap.get(mv.toId)!,mv.player,date,season);
+  }
   // Add incoming players to destination teams
   for (const mv of movedPlayers) {
-    const src = teamMap.get(mv.fromId)!;
     const dst = teamMap.get(mv.toId)!;
-    recall(src, mv.player, date, '이적');
-    changeClub(mv.player,Number(season.slice(0,4)));
-    mv.player.contractHistory = [
-      {
-        season,
-        date,
-        teamAbbr: dst.abbr,
-        type: 'trade',
-        summary: `트레이드 이적 (${src.abbr} → ${dst.abbr} · ${mv.player.contract})`,
-        annualSalary: mv.player.salary,
-      },
-      ...(mv.player.contractHistory ?? []),
-    ];
     dst.players.push(mv.player);
     if (!mv.player.isTwoWay) {
       dst.payroll += mv.player.salary;

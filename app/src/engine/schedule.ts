@@ -1,5 +1,6 @@
 import type { ScheduleEventType, ScheduledGame, Team } from '../types/game';
 import { addDaysIso } from '../utils/format';
+import { regularSeasonEnd } from './seasonDates';
 import { daysBetweenIso } from './medicalEngine';
 
 function seededShuffle<T>(arr: T[], seed: number): T[] {
@@ -94,7 +95,7 @@ export function getSeasonCalendarMeta(seasonStartYear = 2026): SeasonCalendarMet
     tradeDeadlineDate,
     allStarStartDate: `${nextYear}-02-12`,
     allStarEndDate: `${nextYear}-02-17`,
-    regularSeasonEndDate: `${nextYear}-04-11`,
+    regularSeasonEndDate: regularSeasonEnd(seasonStartYear),
   };
 }
 

@@ -110,7 +110,7 @@ function SeasonPreview({ t, row }: { t: Team; row: Season }) {
                   ? (r.hard === '1st' ? '1차' : '2차') + ' 하드캡까지 ' + gap(r.limit - r.projected)
                   : r.current
                     ? '현재 하드캡 없음'
-                    : '새 계약과 다음 시즌 하드캡은 미반영'}
+                    : '이월 확정 한도 없음 · 새 계약 미반영'}
             </small>
           </div>
           <div

@@ -1,6 +1,5 @@
 import { medicalRecord } from './injurySites';
-import { recall } from './affiliateRecord';
-import {changeClub,signedService,qualifyingOffer,qualifiesForNtc} from './contractRecord';
+import {signedService,qualifyingOffer,qualifiesForNtc} from './contractRecord';
 import {targetSize} from './twoWaySeason';
 import {bidBudget,makeBidRoom} from './aiFinance';
 import {relationDiscount} from './clubRelations';
@@ -8,7 +7,7 @@ import { issueTpe, maxBand, minException, tradeCredit } from './exchange';
 import { originTerms } from './signTradeOrigin';
 import {apronExtras,apronPay,bindCap,book,convertMle,payroll,salarySchedule} from './financeBook';
 import { validateLedger } from './pickLedger';
-import { getTradablePicks, transferFuturePicks } from './tradeEngine';
+import { getTradablePicks, transferFuturePicks, recordPlayerMove } from './tradeEngine';
 import { detailFor } from './playerGrowth';
 import type {
   ActivityLog,
@@ -231,6 +230,12 @@ export function settleCampExceptions(
   return updated;
 }
 
+// 제7조 §2(e)(2)(iii). 납세 MLE를 쓴 시즌은 이후 급여를 낮춰도 A~F 거래가 열리지 않는다.
+// 캠프 전환·구 저장에 한쪽 장부만 남은 경우도 포함한다.
+function spentTaxpayerMle(team:Team, usage?:TeamExceptionUsage) {
+  return !!(team.finance?.usage?.taxMleUsed || usage?.taxMleUsed);
+}
+
 export function computeTeamCapSheet(
   team: Team,
   freeAgents: FreeAgent[],
@@ -267,9 +272,9 @@ export function computeTeamCapSheet(
   const isOverSecond = apronPayroll >= cba.secondApron;
 
   const canUseNonTaxMle =
-    !isOverFirst && !usage.usedCapSpace && !usage.roomMleUsed && usage.taxMleUsed === 0 && nonTaxMleRemaining > 0;
+    !isOverFirst && !usage.usedCapSpace && !usage.roomMleUsed && !spentTaxpayerMle(team,usage) && nonTaxMleRemaining > 0;
   const canUseBae =
-    !isOverFirst && !usage.usedCapSpace && !usage.roomMleUsed && !usage.baeUsed && usage.taxMleUsed === 0;
+    !isOverFirst && !usage.usedCapSpace && !usage.roomMleUsed && !usage.baeUsed && !spentTaxpayerMle(team,usage);
   const canUseRoomMle =
     (usage.usedCapSpace || capSpace > 0) &&
     usage.nonTaxMleUsed === 0 &&
@@ -283,7 +288,7 @@ export function computeTeamCapSheet(
     !usage.baeUsed &&
     !usage.usedCapSpace && !usage.roomMleUsed &&
     taxMleRemaining > 0;
-  const canAcquireSnt = !isOverFirst;
+  const canAcquireSnt = !isOverFirst && !spentTaxpayerMle(team,usage);
 
   return {
     committedPayroll,
@@ -744,6 +749,7 @@ export function finalizeFaSigningOnState(params: {
 
   // 7월 6일 여러 건이 순차 발효되는 동안 슬롯·예외 잔액·하드캡은 바뀔 수 있다.
   const reason=fa&&team?wasSignAndTrade?
+    spentTaxpayerMle(team,nextFaState.teamExceptions[team.id]) ? '납세 MLE 사용 후 사인앤트레이드 영입 불가' :
     (team.players.filter(p=>!p.isTwoWay).length>=15||apronPay(team,payroll(team))+outstandingQo(team,params.freeAgents,fa.id)+offer.firstYearSalary>cba.firstApron?'사인앤트레이드 정원 또는 하드캡 초과':''):
     validateFaContractOffer({team,fa,...offer,cba,freeAgents:params.freeAgents,usage:nextFaState.teamExceptions[team.id]??team.finance?.usage??createEmptyExceptionUsage()}).reasons[0]:'선수 또는 소속 구단이 변경되었습니다.';
   if (!fa || !team||reason) {
@@ -976,6 +982,9 @@ export function validateSignAndTrade(params: {
   const sentExtras = apronExtras(sentPlayers, recTeam.finance?.year ?? freeAgency.offseasonYear);
   const recPostApron = recSheet.apronPayroll - sentSalary - sentExtras + recIncoming;
   const origPostApron = origSheet.apronPayroll + sentSalary + sentExtras;
+  if (spentTaxpayerMle(recTeam, freeAgency.teamExceptions[recTeam.id])) {
+    reasons.push(recTeam.abbr + ' · 이번 시즌 납세 MLE를 사용해 사인앤트레이드로 영입할 수 없습니다.');
+  }
   if (recPostApron > cba.firstApron) {
     reasons.push(
       `${recTeam.abbr} · 사인앤트레이드 영입 뒤 1차 에이프런 ${formatMillions(cba.firstApron)} 초과 (예상 ${formatMillions(recPostApron)})`
@@ -991,6 +1000,9 @@ export function validateSignAndTrade(params: {
 
   const matchedReturn = sentPlayers.reduce((sum,p) => sum + (minException(p,cba) ? 0 : p.salary), 0);
   const origin = originTerms(teams, fa, cba, seasonStartYear, origSheet.capChargeTotal, recIncoming, matchedReturn, origPostApron);
+  if (origin.originHardCap === '1st' && spentTaxpayerMle(origTeam, freeAgency.teamExceptions[origTeam.id])) {
+    reasons.push(origTeam.abbr + ' · 납세 MLE를 사용해 원소속팀은 확장 매칭으로 선수 연봉을 더 받을 수 없습니다.');
+  }
   if (recIncoming > origin.originCeiling) {
     reasons.push(origTeam.abbr + ' · 원소속팀의 버드권·캡 공간·거절한 옵션을 반영한 첫해 한도는 ' + formatMillions(origin.originCeiling) + '입니다.');
   }
@@ -1167,10 +1179,7 @@ export function applySignAndTrade(params: {
 
   recTeam.players = recTeam.players.filter((p) => !outIdSet.has(p.id));
   if (recTeam.starterIds) recTeam.starterIds = recTeam.starterIds.filter((id) => !outIdSet.has(id));
-  for(const p of outPlayers) {
-    recall(recTeam, p, params.freeAgency.currentDate, '이적');
-    changeClub(p,params.freeAgency.offseasonYear);
-  }
+  for (const p of outPlayers) recordPlayerMove(recTeam,origTeam,p,params.freeAgency.currentDate,season);
   origTeam.players.push(...outPlayers);
 
   transferFuturePicks(movedTeams,proposal.sendPicks.map(pk=>({...pk,fromTeamId:recTeam.id,toTeamId:origTeam.id})));

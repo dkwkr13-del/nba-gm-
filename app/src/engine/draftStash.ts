@@ -1,8 +1,12 @@
-import type { CBAConfig, DraftRight, DraftProspect, Team } from '../types/game';
+import type { CBAConfig, DraftRight, DraftProspect, FreeAgent, Team } from '../types/game';
 import type { ProspectWorld } from './prospectWorld';
 import { randomFor } from './draftClass';
 import { seasonGrowth } from './playerGrowth';
-import { getRookieScaleSalary, getSecondRoundSalary, prospectToPlayer } from './offseasonEngine';
+import { prospectToPlayer } from './offseasonEngine';
+import { apronPay, payroll, projectedCba } from './financeBook';
+import { outstandingQo } from './freeAgencyEngine';
+import { draftSalary } from './rookieScale';
+import { nextApron, apronProblem } from './summerApron';
 import { detectProspectRegion } from './scoutingEngine';
 import { computeTeamOvr } from '../utils/format';
 
@@ -14,8 +18,7 @@ export const insistsOnStash = (p: DraftProspect) =>
 export const clubWantsStash = (p: DraftProspect, pick: number) =>
   eligibleForStash(p) && randomFor(p, 'stash/ai') < (pick > 30 ? 0.5 : pick > 15 ? 0.25 : 0.05);
 export const debutRequested = (r: DraftRight) => r.reports.length === 3 && r.reports.every((v) => v.dominant);
-export const rightsSalary = (r: DraftRight, cba: CBAConfig) =>
-  r.pick <= 30 ? getRookieScaleSalary(r.pick, cba.salaryCap / 164961000) : getSecondRoundSalary(r.pick, cba);
+export const rightsSalary = (r: DraftRight, cba: CBAConfig) => draftSalary(r.pick, cba);
 
 function recordOverseas(r: DraftRight, year: number, team: Team, world?: ProspectWorld): DraftRight {
   if (year <= r.year || year > r.year + 3 || r.reports.some((row) => row.year === year)) return r;
@@ -68,7 +71,11 @@ function recordOverseas(r: DraftRight, year: number, team: Team, world?: Prospec
   }
   // 독립 리그에서 뛰지 않았던 구판 저장은 그 시즌까지 기존 평가 방식을 유지한다.
   const injured = randomFor(p, 'stash/health/' + year) < 0.08;
-  const next = { ...p, ...(injured ? {} : seasonGrowth(player, year, undefined, 0, 0, year + '-06-25')), age: p.age + 1 };
+  const next = {
+    ...p,
+    ...(injured ? {} : seasonGrowth(player, year, undefined, 0, 0, year + '-06-25')),
+    age: p.age + 1,
+  };
   const points =
     Math.round(
       Math.max(1.5, Math.min(26, (next.ovr - 48) * 0.55 + (randomFor(p, 'stash/points/' + year) - 0.5) * 5)) *
@@ -92,10 +99,41 @@ export function canJoin(r: DraftRight, year: number) {
   return year > r.year && year <= r.year + 3 && r.reports.some((v) => v.year === year);
 }
 
+// 계약액은 드래프트 해 표를 쓴다. 6월에는 이월 사전 심사, 옵션 결산 후에는 새 한도와 QO를 쓴다.
+function arrivalBlocked(
+  team: Team,
+  right: DraftRight,
+  year: number,
+  cba: CBAConfig,
+  market: FreeAgent[],
+  picks: number[]
+) {
+  if (team.finance?.year !== year) {
+    if (!team.finance?.followingCap) return false;
+    const row = nextApron(team, cba, year, null, [], [], [...picks, right.pick]);
+    return !!row && !!apronProblem(row);
+  }
+  if (!team.hardCap) return false;
+  const rules = projectedCba(cba);
+  const limit = team.hardCap === '1st' ? rules.firstApron : rules.secondApron;
+  const reserve = Math.max(0, 13 - team.players.filter((p) => !p.isTwoWay).length) * rules.vetMinCapHit;
+  return (
+    apronPay(team, payroll(team)) + outstandingQo(team, market) + rightsSalary(right, cba) + reserve > limit
+  );
+}
+
 // 호출자는 소유 구단의 사본을 사용한다. 원지명 연도·선수 ID를 유지하고 계약은 입단 해에 시작한다.
-export function bringOver(team: Team, id: string, year: number, cba: CBAConfig) {
+export function bringOver(
+  team: Team,
+  id: string,
+  year: number,
+  cba: CBAConfig,
+  market: FreeAgent[] = [],
+  picks: number[] = []
+) {
   const r = team.draftRights?.find((v) => v.prospect.id === id);
   if (!r || !canJoin(r, year) || team.players.filter((v) => !v.isTwoWay).length >= 15) return;
+  if (arrivalBlocked(team, r, year, cba, market, picks)) return;
   const salary = rightsSalary(r, cba);
   const rookie = prospectToPlayer(
     r.prospect,
@@ -188,13 +226,19 @@ export function recommendedArrivals(t: Team, year: number) {
 }
 
 // 만료 계약과 은퇴가 반영된 다음 시즌 명단을 받는다. 기존 선수는 방출하지 않는다.
-export function settleRights(teams: Team[], year: number, cba: CBAConfig, userTeamId: string | null) {
+export function settleRights(
+  teams: Team[],
+  year: number,
+  cba: CBAConfig,
+  userTeamId: string | null,
+  market: FreeAgent[] = []
+) {
   return teams.map((original) => {
     if (!original.draftRights?.length || original.id === userTeamId) return original;
     const arrivals = recommendedArrivals(original, year);
     if (!arrivals.length) return original;
     const team = { ...original };
-    for (const id of arrivals) bringOver(team, id, year, cba);
+    for (const id of arrivals) bringOver(team, id, year, cba, market);
     return team;
   });
 }
@@ -202,16 +246,22 @@ export function settleRights(teams: Team[], year: number, cba: CBAConfig, userTe
 export type ArrivalReceipt = {
   id: string;
   name: string;
-  status: 'signed' | 'full' | 'unavailable';
+  status: 'signed' | 'full' | 'cap' | 'unavailable';
   salary: number;
 };
 
 // 지정한 순서대로 한 번씩만 시도한다. 최종 슬롯 판단은 즉시 계약과 같은 규칙을 따른다.
-export function confirmArrivals(team: Team, year: number, cba: CBAConfig, order: string[]): ArrivalReceipt[] {
+export function confirmArrivals(
+  team: Team,
+  year: number,
+  cba: CBAConfig,
+  order: string[],
+  market: FreeAgent[] = []
+): ArrivalReceipt[] {
   return [...new Set(order)].flatMap((id): ArrivalReceipt[] => {
     const r = team.draftRights?.find((item) => item.prospect.id === id);
     if (!r) return [];
-    const signed = bringOver(team, id, year, cba);
+    const signed = bringOver(team, id, year, cba, market);
     return [
       {
         id,
@@ -220,7 +270,9 @@ export function confirmArrivals(team: Team, year: number, cba: CBAConfig, order:
           ? 'signed'
           : canJoin(r, year) && team.players.filter((p) => !p.isTwoWay).length >= 15
             ? 'full'
-            : 'unavailable',
+            : canJoin(r, year) && arrivalBlocked(team, r, year, cba, market, [])
+              ? 'cap'
+              : 'unavailable',
         salary: signed?.salary ?? 0,
       },
     ];

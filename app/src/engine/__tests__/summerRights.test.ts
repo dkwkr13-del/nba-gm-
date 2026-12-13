@@ -4,7 +4,8 @@ import type { LeagueDataFile, DraftRight } from '../../types/game';
 import { generateClass } from '../draftClass';
 import { runDraftLottery } from '../draftOrder';
 import { prospectToPlayer } from '../offseasonEngine';
-import { recommendedArrivals, rightsSalary } from '../draftStash';
+import { book, payroll, projectedCba } from '../financeBook';
+import { bringOver, confirmArrivals, recommendedArrivals, rightsSalary } from '../draftStash';
 import { newSummer } from '../summer';
 import { runSummer, type SummerContext } from '../summerFlow';
 
@@ -52,6 +53,33 @@ const cast = (c: SummerContext, id: string) => ({ ...c, ...runSummer(c, { type: 
 const club = (c: { teams: SummerContext['teams'] }, id = 'BOS') => c.teams.find((t) => t.id === id)!;
 
 describe('팀 옵션 처리 뒤 해외 선수 계약', () => {
+  it('6월 즉시 합류와 옵션 처리 후 예약 모두 이월 한도를 지키고 영입 실패 시 권리를 유지한다', () => {
+    const team = club(setup());
+    const salary = rightsSalary(holding(0), cba);
+    team.players = team.players.slice(1).map((p) => ({ ...p, salary: 14_000_000 }));
+    team.finance = {
+      ...book(team),
+      year: 2026,
+      followingCap: { level: '1st', reasons: ['드래프트 매칭'], year: 2027 },
+    };
+    team.deadCap = 0;
+    team.payroll = payroll(team);
+    expect(bringOver(team, priority, 2027, cba)).toBeUndefined();
+    expect(team.draftRights).toHaveLength(2);
+    team.hardCap = '1st';
+    team.finance = { ...book(team), year: 2027, followingCap: undefined };
+    team.deadCap = projectedCba(cba).firstApron - payroll(team) - salary;
+    team.payroll = payroll(team);
+    const qo = { ...league.freeAgents[0], prevTeamId: team.id, qoExtended: true, isRfa: true, qoSalary: 1 };
+    expect(confirmArrivals(team, 2027, cba, [priority], [qo])).toMatchObject([
+      { id: priority, status: 'cap' },
+    ]);
+    expect(team.draftRights).toHaveLength(2);
+    expect(confirmArrivals(team, 2027, cba, [priority], [])).toMatchObject([
+      { id: priority, status: 'signed' },
+    ]);
+    expect(team.draftRights).toHaveLength(1);
+  });
   it('AI는 마감일에 출전·득점·리바운드·도움과 자기 팀 공백을 보고, 상대의 숨은 능력치를 읽지 않는다', () => {
     const team = club(setup(3));
     team.players = team.players.slice(0, 12);

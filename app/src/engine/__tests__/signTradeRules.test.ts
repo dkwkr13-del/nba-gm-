@@ -4,6 +4,7 @@ import { useGameStore } from '../../store/gameStore';
 import type { FreeAgencyState, FreeAgent, SignAndTradeProposal, Team } from '../../types/game';
 import {
   createEmptyExceptionUsage,
+  computeTeamCapSheet,
   validateFaContractOffer,
   applySignAndTrade,
   evaluateSignAndTradeAI,
@@ -69,6 +70,25 @@ function setup() {
   return { rec, orig, fa, freeAgency, proposal, params, check };
 }
 describe('사인앤트레이드의 제안과 실제 정산', () => {
+  it('납세 MLE를 쓴 영입 구단은 급여가 줄어도 사인앤트레이드로 영입할 수 없다', () => {
+    const { rec, params, freeAgency, check } = setup();
+    const used = { ...createEmptyExceptionUsage(), taxMleUsed: 1_000_000 };
+    freeAgency.teamExceptions[rec.id] = used;
+    expect(computeTeamCapSheet(rec, params.freeAgents, cba, used).canAcquireSnt).toBe(false);
+    expect(check().reasons.join(' ')).toContain('납세 MLE');
+    delete freeAgency.teamExceptions[rec.id];
+    rec.finance = { ...book(rec), usage: used };
+    expect(check().valid).toBe(false);
+    expect(() => applySignAndTrade({ ...params, season: '2027-28' })).toThrow('납세 MLE');
+  });
+  it('납세 MLE를 쓴 원구단은 BYC 송출 인정액을 초과하는 확장 매칭만 막는다', () => {
+    const { orig, rec, check } = setup();
+    orig.finance = { ...book(orig), usage: { ...createEmptyExceptionUsage(), taxMleUsed: 3_000_000 } };
+    expect(check().reasons.join(' ')).toContain('납세 MLE');
+    rec.players[0].salary = 8 * million;
+    rec.payroll = payroll(rec);
+    expect(check()).toMatchObject({ valid: true, originHardCap: '2nd' });
+  });
   it('모라토리엄에는 작성만 가능하고 옵션을 제외한 3년이 있어야 한다', () => {
     const { freeAgency, check } = setup();
     expect(check().reasons).toEqual([]);
@@ -169,6 +189,21 @@ describe('사인앤트레이드의 제안과 실제 정산', () => {
     expect(salaryMatch(orig, [], [p], cba, '2027-12-11').tpe).toBeUndefined();
   });
 
+  it('사인앤트레이드로 옮긴 보상 선수도 이적 이력과 새 구단 근속을 갱신한다', () => {
+    const { rec, orig, params } = setup();
+    const p = rec.players[0];
+    p.serviceRecord = { year: 2027, total: 10, team: 5, bird: 6 };
+    const trade = applySignAndTrade({ ...params, season: '2027-28' });
+    const sent = trade.teams[1].players.find((v) => v.id === p.id)!;
+    expect(sent.contractHistory?.[0]).toMatchObject({
+      type: 'trade',
+      teamAbbr: orig.abbr,
+      date: '2027-07-06',
+      annualSalary: p.salary,
+    });
+    expect(sent.serviceRecord).toEqual({ year: 2027, total: 10, team: 0, bird: 6 });
+    expect(p.serviceRecord.team).toBe(5);
+  });
   it('일반 FA 예외로 사인앤트레이드를 우회하거나 캠프 인원 제한을 초과할 수 없다', () => {
     const { rec, orig, params, fa, check } = setup();
     const direct = validateFaContractOffer({
