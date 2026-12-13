@@ -1,3 +1,4 @@
+import { clubText } from './clubFeedback';
 import { useState, useRef, useEffect } from 'react';
 import {
   Bell,
@@ -228,14 +229,14 @@ function Decisions({ c }: { c: Card }) {
               onClick={() => actOnNews({ type: 'respond', tone: 'guard', id: c.id })}
             >
               <b>비공개 회신</b>
-              <small>제보자를 보호하고 신뢰를 쌓습니다.</small>
+              <small>제보의 출처를 공개하지 않고 답합니다.</small>
             </button>
             <button
               id="nw-reply-publish"
               onClick={() => actOnNews({ type: 'respond', tone: 'publish', id: c.id })}
             >
               <b>과열 보도 자제 요청</b>
-              <small>언론 대응력 상승 · 제보자 신뢰 하락</small>
+              <small>구단의 입장을 공개하고 확대 해석을 경계합니다.</small>
             </button>
           </div>
         </>
@@ -247,7 +248,12 @@ interface Navigation {
   openMarket: (id: string) => void;
 }
 
-function Article({ card: c, list, go, openMarket }: Navigation & { card: Card; list: Card[]; go: (id: string) => void }) {
+function Article({
+  card: c,
+  list,
+  go,
+  openMarket,
+}: Navigation & { card: Card; list: Card[]; go: (id: string) => void }) {
   const state = useGameStore();
   const { wire, actOnNews, teams, userTeamId, setActiveTab, openPlayerProfile } = state;
   const root = list.find((item) => item.id === c.parent) ?? c;
@@ -289,7 +295,7 @@ function Article({ card: c, list, go, openMarket }: Navigation & { card: Card; l
           {saved ? '보관 해제' : '보관'}
         </button>
       </header>
-      <h2>{c.headline}</h2>
+      <h2>{clubText(c.headline)}</h2>
       <div className="nw-byline">
         <b>{c.source}</b>
         <small>
@@ -302,7 +308,7 @@ function Article({ card: c, list, go, openMarket }: Navigation & { card: Card; l
           )}
         </small>
       </div>
-      <p className="nw-body">{c.body}</p>
+      <p className="nw-body">{clubText(c.body)}</p>
       <div className="nw-basis">
         <b>취재 근거</b>
         <span>{c.basis}</span>
@@ -360,7 +366,7 @@ function Article({ card: c, list, go, openMarket }: Navigation & { card: Card; l
             <button key={item.id} aria-pressed={item.id === c.id} onClick={() => go(item.id)}>
               <small>{item.date.slice(5)}</small>
               <strong>{item.id === root.id ? '원문' : (item.verdict ?? kinds[item.kind])}</strong>
-              <span>{item.headline}</span>
+              <span>{clubText(item.headline)}</span>
               <ChevronRight size={14} />
             </button>
           ))}
@@ -428,7 +434,10 @@ export function NewsDesk({ openMarket }: Navigation) {
       return false;
     if (
       q &&
-      ![c.source, c.headline, c.person, c.body].join(' ').toLowerCase().includes(q.trim().toLowerCase())
+      ![c.source, clubText(c.headline), c.person, clubText(c.body)]
+        .join(' ')
+        .toLowerCase()
+        .includes(q.trim().toLowerCase())
     )
       return false;
     if (slice === 'following') return followed(w, c);
@@ -606,7 +615,7 @@ export function NewsDesk({ openMarket }: Navigation) {
                       </div>
                       <small>{c.date.slice(5)}</small>
                     </div>
-                    <b>{c.headline}</b>
+                    <b>{clubText(c.headline)}</b>
                     <div className="nw-inline">
                       <small>
                         {topics[c.topic]}　{c.teams.join(' · ')}

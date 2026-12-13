@@ -7,12 +7,11 @@ import { TeamLogo } from './TeamLogo';
 import './tradeConversation.css';
 
 type Props = { user: Team; others: Team[]; date: string; load: (o: Offer) => void };
-const signed = (n: number) => n > 0 ? '+' + n : String(n);
 
 function Trust({ user, team }: { user: Team; team: Team }) {
   const { trust } = relation(user,team);
   return <span className={'gm-trust ' + (trust > 0 ? 'up' : trust < 0 ? 'down' : '')}>
-    {trust > 0 ? '우호' : trust < 0 ? '경계' : '중립'} · 신뢰 {signed(trust)}</span>;
+    {trust > 0 ? '우호적' : trust < 0 ? '경계 중' : '중립적'}</span>;
 }
 
 export function TradeConversation({ user, others, date, load, proposal, valid, sign, send }: Props & {
@@ -25,7 +24,7 @@ export function TradeConversation({ user, others, date, load, proposal, valid, s
   const loaded = talk?.counter && signature(talk.counter.proposal) === signature(proposal);
   return <section className="gm-talk">
     <div className="gm-line"><MessagesSquare size={17} color="#74caff"/><strong>단장 협상실</strong>
-      <span className="gm-round">{talk ? talk.round+'차 '+(talk.status === 'agreed' ? '합의' : '답변') : '협상 전'} · 최대 {limit}회</span>
+      <span className="gm-round">{talk ? talk.round+'차 '+(talk.status === 'agreed' ? '합의' : '답변') : '협상 전'}</span>
       <small>{blocked ? blocked+' 재개 가능' : talk ? talk.expires+'까지 유효' : '모든 구단이 동의한 뒤 직접 확정하세요.'}</small>
     </div>
     {others.map(t => {
@@ -76,7 +75,7 @@ export function RelationsPanel({user,others,date,load,open}: Props & { open: (id
       <div className="gm-file">
         <div className="gm-line"><TeamLogo abbr={t.abbr}/><div><strong>{t.name}</strong><p>{t.gm.name} 단장</p></div>
           <button className="btn btn-primary" onClick={() => open(t.id)}>협상실 열기 <ArrowRight size={14}/></button></div>
-        <div className="gm-data"><div>협상 성향<b>{style.label}</b></div><div>인내심<b>{style.tone} · {style.patience}회</b></div>
+        <div className="gm-data"><div>협상 성향<b>{style.label}</b></div><div>협상 태도<b>{style.tone}</b></div>
           <div>거래 성사<b>{rel.deals}건</b></div><div>구단 관계<b><Trust user={user} team={t}/></b></div></div>
         <p>{style.priority} {rel.resumeOn && rel.resumeOn > date && rel.resumeOn+'부터 다시 협상할 수 있습니다.'}</p>
         {sessions.map(({offer,round,expires}) => <button key={signature(offer)} className="btn btn-sm" onClick={() => load(offer)}>
@@ -85,7 +84,7 @@ export function RelationsPanel({user,others,date,load,open}: Props & { open: (id
         {!rel.history.length && <p>아직 교섭 기록이 없습니다. 거래가 성사되면 신뢰가 오르고, 거절된 조건을 반복하면 신뢰가 내려갑니다.</p>}
         {rel.history.map((h,i) => <div className="gm-history" key={i}>
           <time>{h.date}</time><span>{h.text}</span>
-          <b className={h.delta > 0 ? 'up' : h.delta < 0 ? 'down' : ''}>{h.delta ? '신뢰 '+signed(h.delta) : '—'}</b>
+          <b className={h.delta > 0 ? 'up' : h.delta < 0 ? 'down' : ''}>{h.delta > 0 ? '관계 개선' : h.delta < 0 ? '관계 악화' : '—'}</b>
         </div>)}
       </div>
     </div>

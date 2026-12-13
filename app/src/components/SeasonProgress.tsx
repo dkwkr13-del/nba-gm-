@@ -1,3 +1,4 @@
+import { clubText } from './clubFeedback';
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { CalendarDays, Check, Pause, Play, Radio } from 'lucide-react';
 import { seasonClock } from '../store/seasonClock';
@@ -67,7 +68,7 @@ export function SeasonProgress() {
             <div className="season-line" key={line.date + index}>
               <time dateTime={line.date}>{line.date.slice(5).replace('-', '.')}</time>
               <span data-kind={line.kind}>{line.kind}</span>
-              <b title={line.text}>{line.text}</b>
+              <b title={clubText(line.text)}>{clubText(line.text)}</b>
             </div>
           ))
         ) : (

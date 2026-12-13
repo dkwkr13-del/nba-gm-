@@ -1,3 +1,4 @@
+import { clubText, discussionTopics } from './clubFeedback';
 import { useMemo, useState } from 'react';
 import { ArrowLeftRight, ArrowRight, CheckCheck, CheckCircle2, Mail, Sliders, XCircle } from 'lucide-react';
 import { validateMultiTeamTradeCBA } from '../engine/tradeEngine';
@@ -141,8 +142,8 @@ export function InboxTab() {
                         {m.date}
                       </span>
                     </div>
-                    <div className="truncate-line" style={{ fontSize: 13, fontWeight: m.read ? 500 : 700, textAlign: 'left' }}>
-                      {m.subject}
+                    <div style={{ fontSize: 13, fontWeight: m.read ? 500 : 700, textAlign: 'left', wordBreak: 'keep-all', overflowWrap: 'anywhere', lineHeight: 1.4 }}>
+                      {clubText(m.subject)}
                     </div>
                     <div style={{ fontSize: 11, color: 'var(--text-muted)', textAlign: 'left', marginTop: 2 }}>
                       {m.senderName} · {m.senderRole}
@@ -173,13 +174,13 @@ export function InboxTab() {
                   </span>
                 </div>
                 <h3 className="panel-title" style={{ fontSize: 22, textTransform: 'none' }}>
-                  {activeMsg.subject}
+                  {clubText(activeMsg.subject)}
                 </h3>
               </div>
 
               <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
                 <div style={{ whiteSpace: 'pre-line', fontSize: 14, lineHeight: 1.72, color: 'var(--text-primary)' }}>
-                  {activeMsg.body}
+                  {clubText(activeMsg.body)}
                 </div>
 
                 {relatedPlayer && (
@@ -226,7 +227,7 @@ export function InboxTab() {
                         >
                           <div style={{ fontWeight: 700, fontSize: 13.5 }}>{c.label}</div>
                           <div style={{ fontSize: 12, color: 'var(--accent-sky)', marginTop: 4 }}>
-                            예상 효과: {c.effectHint}
+                            {discussionTopics(c)}
                           </div>
                         </button>
                       ))

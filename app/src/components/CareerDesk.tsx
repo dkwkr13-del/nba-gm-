@@ -1,3 +1,4 @@
+import { reputationView as hint } from './clubFeedback';
 import { useState, type ReactNode } from 'react';
 import {
   ArrowRight,
@@ -39,8 +40,6 @@ const role = (person: Executive) => (person.role === 'gm' ? '단장' : '감독')
 const status = (person: Executive) => person.club ?? (person.retired ? '은퇴' : '자유 신분');
 const strength = (n: number) =>
   n > 9 ? '오랜 신뢰' : n > 0 ? '우호적' : n < -7 ? '갈등이 남음' : n < 0 ? '거리감' : '첫 만남';
-const hint = (value: number) =>
-  value >= 79 ? '높은 평가' : value >= 60 ? '안정적' : value >= 42 ? '관망세' : '반등 필요';
 const cash = (input: number) => Math.round(input * 1000000);
 
 function Heading({ label, children }: { label: string; children: ReactNode }) {

@@ -1,3 +1,4 @@
+import { clubText, coachPressure } from './clubFeedback';
 import { useMemo, useState } from 'react';
 import {
   Activity,
@@ -133,16 +134,12 @@ export function FrontOfficeTab() {
       <div className="kpi-grid">
         <div className="kpi-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span className="kpi-label">구단주 신뢰도 (GM TRUST)</span>
+            <span className="kpi-label">구단주 평가</span>
             <span className={`badge ${trustInfo.badgeCls}`}>{trustInfo.label}</span>
           </div>
-          {jobs?.mode==='career'?<div className="kpi-value" style={{fontSize:20,color:trustInfo.color}}>{activeFo.gmTrust>=60?'운영 방향 지지':activeFo.gmTrust>=40?'성과 개선 요청':'거취 재검토 중'}</div>:<>
-          <div className="kpi-value font-mono" style={{ color: trustInfo.color }}>
-            {activeFo.gmTrust} <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>/ 100</span>
+          <div className="kpi-value" style={{ fontSize: 20, color: trustInfo.color }}>
+            {activeFo.gmTrust >= 60 ? '운영 방향 지지' : activeFo.gmTrust >= 40 ? '성과 개선 요청' : '거취 재검토 중'}
           </div>
-          <div className="rating-bar-bg" style={{ marginTop: 6, marginBottom: 6 }}>
-            <div className="rating-bar-fill" style={{ width: `${activeFo.gmTrust}%`, background: trustInfo.color }} />
-          </div></>}
           <div className="kpi-sub">
             GM {team.gm.name} · 계약 잔여 {activeFo.gmContractYears}년 (재임 {activeFo.gmCareerSeasons}시즌차)
           </div>
@@ -170,7 +167,7 @@ export function FrontOfficeTab() {
             <span style={{ fontSize: 12, color: 'var(--text-secondary)', marginLeft: 6 }}>달성</span>
           </div>
           <div className="kpi-sub">
-            평균 진행률 {avgProgress}% · 감독 핫시트 {team.coach.hotSeat}/100 ({team.coach.name})
+            평균 진행률 {avgProgress}% · {team.coach.name} 감독 {coachPressure(team.coach.hotSeat)}
           </div>
         </div>
 
@@ -200,7 +197,7 @@ export function FrontOfficeTab() {
               onClick={() => setSubTab('owner')}
             >
               <Target size={13} />
-              구단주 목표 & GM 핫시트
+              구단주 목표와 단장 평가
             </button>
             <button id="tab-fo-career" className={'btn btn-sm'+(subTab==='career'?' btn-primary':'')} onClick={()=>setSubTab('career')}>
               단장 경력 · 인사{jobs?.offers.length?' ('+jobs.offers.length+')':jobs?.coachOffer?' · 협상 중':''}
@@ -292,9 +289,6 @@ export function FrontOfficeTab() {
                       <span>
                         목표: <strong>{goal.targetLabel}</strong> · 현재: <strong style={{ color: statusBadge.bar }}>{goal.currentLabel}</strong>
                       </span>
-                      <span className="font-mono" style={{ color: 'var(--text-muted)' }}>
-                        보상 +{goal.trustReward} / 실패 -{goal.trustPenalty}
-                      </span>
                     </div>
 
                     <div className="rating-bar-bg">
@@ -312,7 +306,7 @@ export function FrontOfficeTab() {
               <div className="panel-header">
                 <h2 className="panel-title">
                   <Flame size={16} color="#f97316" />
-                  현임 감독 & 핫시트 평가
+                  현임 감독과 성과 평가
                 </h2>
                 <button
                   id="btn-open-coach-market"
@@ -348,19 +342,10 @@ export function FrontOfficeTab() {
 
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
-                    <span style={{ color: 'var(--text-muted)' }}>감독 핫시트 게이지 (경질 압박도)</span>
-                    <span className="font-mono" style={{ color: team.coach.hotSeat >= 55 ? '#fb7185' : '#4ade80', fontWeight: 700 }}>
-                      {team.coach.hotSeat} / 100
-                    </span>
-                  </div>
-                  <div className="rating-bar-bg">
-                    <div
-                      className="rating-bar-fill"
-                      style={{
-                        width: `${team.coach.hotSeat}%`,
-                        background: team.coach.hotSeat >= 60 ? '#e8174b' : team.coach.hotSeat >= 35 ? '#fdb927' : '#22c55e',
-                      }}
-                    />
+                    <span style={{ color: 'var(--text-muted)' }}>감독 거취</span>
+                    <strong style={{ color: team.coach.hotSeat >= 60 ? '#fb7185' : team.coach.hotSeat >= 35 ? '#fdb927' : '#4ade80' }}>
+                      {coachPressure(team.coach.hotSeat)}
+                    </strong>
                   </div>
                 </div>
               </div>
@@ -368,10 +353,10 @@ export function FrontOfficeTab() {
 
             {/* Staff Synergy Breakdown Card */}
             <div className="panel">
-              <div className="panel-header" style={{ gap: 8, flexWrap: 'nowrap' }}>
-                <h2 className="panel-title" style={{ minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              <div className="panel-header" style={{ gap: 8 }}>
+                <h2 className="panel-title" style={{ minWidth: 0, wordBreak: 'keep-all' }}>
                   <Sparkles size={16} color="#38bdf8" style={{ flexShrink: 0 }} />
-                  코칭 · 메디컬 · 육성 시너지 (실시간 반영)
+                  코칭 · 메디컬 · 육성 효과
                 </h2>
                 <button
                   className="btn btn-sm"
@@ -630,7 +615,7 @@ export function FrontOfficeTab() {
                     <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
                       {log.date}
                     </span>
-                    <span>{log.message}</span>
+                    <span>{clubText(log.message)}</span>
                   </div>
                 ))
               )}

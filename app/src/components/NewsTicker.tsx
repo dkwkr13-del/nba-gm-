@@ -1,3 +1,4 @@
+import { clubText } from './clubFeedback';
 import { ArrowRight, Radio } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import { kinds, visible, followed } from '../engine/wireModel';
@@ -22,7 +23,7 @@ export function NewsTicker() {
           <small>
             {lead.date.slice(5)}　{kinds[lead.kind]}
           </small>{' '}
-          {lead.headline}
+          {clubText(lead.headline)}
         </button>
       ) : (
         <span>새로 접수한 보도가 없습니다.</span>

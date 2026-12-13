@@ -2127,7 +2127,7 @@ button {
 }
 @media (max-width: 1080px) {
   .fo-two-col {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 .fo-goal-card {
@@ -2190,7 +2190,7 @@ button {
 }
 @media (max-width: 720px) {
   .fo-market-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 .fo-market-card {
@@ -2278,7 +2278,7 @@ button {
 }
 @media (max-width: 1120px) {
   .lr-two-col {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 .lr-rep-mini-grid {
@@ -2312,27 +2312,12 @@ button {
   background: rgba(56, 189, 248, 0.08);
   transform: translateY(-1px);
 }
-.lr-delta-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-.lr-delta-pill {
-  font-size: 10.5px;
-  font-weight: 600;
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-family: var(--font-mono);
-}
-.lr-delta-pill.pos {
-  background: rgba(74, 222, 128, 0.14);
-  color: #4ade80;
-  border: 1px solid rgba(74, 222, 128, 0.35);
-}
-.lr-delta-pill.neg {
-  background: rgba(232, 23, 75, 0.14);
-  color: #fb7185;
-  border: 1px solid rgba(232, 23, 75, 0.35);
+.lr-topics {
+  color: var(--accent-sky);
+  font-size: 12px;
+  line-height: 1.45;
+  margin-top: 4px;
+  word-break: keep-all;
 }
 .lr-player-row {
   display: flex;

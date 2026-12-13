@@ -1,3 +1,4 @@
+import { categoryName, clubText, discussionTopics, moraleView, reputationView } from './clubFeedback';
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -28,7 +29,7 @@ import {
 } from '../engine/narrativeEngine';
 import { ClubRoom } from './ClubRoom';
 import { useGameStore } from '../store/gameStore';
-import type { MediaPostCategory, NarrativeChoice, NarrativeChoiceTone } from '../types/game';
+import type { MediaPostCategory, NarrativeChoiceTone } from '../types/game';
 import { getOvrTier } from '../utils/format';
 
 type LockerSubTab = 'people' | 'hub' | 'media' | 'history';
@@ -40,53 +41,6 @@ const TONE_META: Record<NarrativeChoiceTone, { label: string; cls: string }> = {
   firm: { label: '원칙 · 강경', cls: 'badge-amber' },
   provocative: { label: '도발 · 승부수', cls: 'badge-red' },
 };
-
-function renderDeltaChips(choice: NarrativeChoice) {
-  const chips: { label: string; positive: boolean }[] = [];
-  if (choice.chemistryDelta) {
-    chips.push({
-      label: `케미 ${choice.chemistryDelta > 0 ? '+' : ''}${choice.chemistryDelta}`,
-      positive: choice.chemistryDelta > 0,
-    });
-  }
-  if (choice.moraleDelta) {
-    chips.push({
-      label: `사기 ${choice.moraleDelta > 0 ? '+' : ''}${choice.moraleDelta}`,
-      positive: choice.moraleDelta > 0,
-    });
-  }
-  if (choice.mediaDelta) {
-    chips.push({
-      label: `여론 ${choice.mediaDelta > 0 ? '+' : ''}${choice.mediaDelta}`,
-      positive: choice.mediaDelta > 0,
-    });
-  }
-  if (choice.trustDelta) {
-    chips.push({
-      label: `구단주 신임 ${choice.trustDelta > 0 ? '+' : ''}${choice.trustDelta}`,
-      positive: choice.trustDelta > 0,
-    });
-  }
-  if (choice.gmRepDelta) {
-    chips.push({
-      label: `GM 평판 ${choice.gmRepDelta > 0 ? '+' : ''}${choice.gmRepDelta}`,
-      positive: choice.gmRepDelta > 0,
-    });
-  }
-  if (choice.ovrDelta) {
-    chips.push({
-      label: `OVR ${choice.ovrDelta > 0 ? '+' : ''}${choice.ovrDelta}`,
-      positive: choice.ovrDelta > 0,
-    });
-  }
-  if (choice.hotSeatDelta) {
-    chips.push({
-      label: `감독 핫시트 ${choice.hotSeatDelta > 0 ? '+' : ''}${choice.hotSeatDelta}`,
-      positive: choice.hotSeatDelta < 0,
-    });
-  }
-  return chips;
-}
 
 export function LockerRoomTab() {
   const {
@@ -179,7 +133,7 @@ export function LockerRoomTab() {
       <div className="kpi-grid">
         <div className="kpi-card" style={{ borderColor: `${chemMeta.color}55` }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-            <span className="kpi-label">팀 케미스트리 (§49)</span>
+            <span className="kpi-label">팀 케미스트리</span>
             <span className={`badge ${chemMeta.badgeCls}`}>{chemMeta.label.split(' · ')[0]}</span>
           </div>
           <div className="kpi-value font-mono" style={{ color: chemMeta.color, marginTop: 4 }}>
@@ -230,7 +184,7 @@ export function LockerRoomTab() {
 
         <div className="kpi-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-            <span className="kpi-label">미디어 · 팬 여론 (§81)</span>
+            <span className="kpi-label">미디어 · 팬 여론</span>
             <span className={`badge ${mediaMeta.badgeCls}`}>{mediaMeta.label.split(' ')[0]}</span>
           </div>
           <div className="kpi-value font-mono" style={{ color: mediaMeta.color, marginTop: 4 }}>
@@ -255,18 +209,18 @@ export function LockerRoomTab() {
 
         <div className="kpi-card" style={{ borderColor: 'rgba(253, 185, 39, 0.35)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-            <span className="kpi-label">GM 평판 지수 (§87)</span>
-            <span className="badge badge-amber font-mono">{rep.overall} / 100</span>
+            <span className="kpi-label">단장 평판</span>
+            <span className="badge badge-amber font-mono">{reputationView(rep.overall)}</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginTop: 4 }}>
             <span className="kpi-value font-display" style={{ color: repGradeColor, fontSize: 28 }}>
               {rep.grade}
             </span>
             <div className="lr-rep-mini-grid">
-              <span>신뢰 {rep.playerLoyalty}</span>
-              <span>언론 {rep.mediaSavvy}</span>
-              <span>협상 {rep.negotiation}</span>
-              <span>문화 {rep.culture}</span>
+              <span>신뢰 {reputationView(rep.playerLoyalty)}</span>
+              <span>언론 {reputationView(rep.mediaSavvy)}</span>
+              <span>협상 {reputationView(rep.negotiation)}</span>
+              <span>문화 {reputationView(rep.culture)}</span>
             </div>
           </div>
         </div>
@@ -356,7 +310,7 @@ export function LockerRoomTab() {
               <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
                 <h2 className="panel-title">
                   <Mic size={16} color={activeLr.activePressConference ? '#fb7185' : '#38bdf8'} />
-                  GM 공식 기자회견 스튜디오 (§81)
+                  단장 공식 기자회견
                 </h2>
                 {activeLr.activePressConference ? (
                   <span className="badge badge-red">LIVE 답변 대기</span>
@@ -369,7 +323,7 @@ export function LockerRoomTab() {
                 {activeLr.activePressConference ? (
                   <>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <span className="badge badge-amber">{activeLr.activePressConference.category}</span>
+                      <span className="badge badge-amber">{categoryName(activeLr.activePressConference.category)}</span>
                       <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                         <strong>{activeLr.activePressConference.outlet}</strong> · {activeLr.activePressConference.reporter} 기자
                       </span>
@@ -387,7 +341,7 @@ export function LockerRoomTab() {
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                       {activeLr.activePressConference.choices.map((c, idx) => {
                         const tone = c.tone ? TONE_META[c.tone] : TONE_META.balanced;
-                        const chips = renderDeltaChips(c);
+                        const topics = discussionTopics(c);
                         return (
                           <button
                             key={c.id}
@@ -403,16 +357,7 @@ export function LockerRoomTab() {
                                 {tone.label}
                               </span>
                             </div>
-                            <div className="lr-delta-row">
-                              {chips.map((ch) => (
-                                <span
-                                  key={ch.label}
-                                  className={`lr-delta-pill ${ch.positive ? 'pos' : 'neg'}`}
-                                >
-                                  {ch.label}
-                                </span>
-                              ))}
-                            </div>
+                            <div className="lr-topics">{topics}</div>
                           </button>
                         );
                       })}
@@ -443,7 +388,7 @@ export function LockerRoomTab() {
               <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
                 <h2 className="panel-title">
                   <MessageSquare size={16} color="#fdb927" />
-                  선수 1:1 단장 면담실 (§42)
+                  선수 1:1 면담
                 </h2>
                 {activeMeeting && (
                   <span className="badge badge-sky">
@@ -472,7 +417,7 @@ export function LockerRoomTab() {
                             {activeMeeting.playerPos} · {activeMeeting.playerAge}세 ·{' '}
                             {getRoleExpectationLabel(selectedPlayerObj.roleExpectation)} · 현재 사기{' '}
                             <strong className="font-mono" style={{ color: 'var(--text-primary)' }}>
-                              {activeMeeting.currentMorale}
+                              {moraleView(activeMeeting.currentMorale)}
                             </strong>
                           </div>
                         </div>
@@ -516,7 +461,7 @@ export function LockerRoomTab() {
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                         {activeMeeting.choices.map((c, idx) => {
                           const tone = c.tone ? TONE_META[c.tone] : TONE_META.balanced;
-                          const chips = renderDeltaChips(c);
+                          const topics = discussionTopics(c);
                           return (
                             <button
                               key={c.id}
@@ -532,16 +477,7 @@ export function LockerRoomTab() {
                                   {tone.label}
                                 </span>
                               </div>
-                              <div className="lr-delta-row">
-                                {chips.map((ch) => (
-                                  <span
-                                    key={ch.label}
-                                    className={`lr-delta-pill ${ch.positive ? 'pos' : 'neg'}`}
-                                  >
-                                    {ch.label}
-                                  </span>
-                                ))}
-                              </div>
+                              <div className="lr-topics">{topics}</div>
                             </button>
                           );
                         })}
@@ -610,11 +546,8 @@ export function LockerRoomTab() {
                           <span style={{ fontSize: 10.5, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
                             {getRoleExpectationLabel(p.roleExpectation)}
                           </span>
-                          <div className="rating-bar-bg" style={{ flex: 1, height: 6, maxWidth: 110 }}>
-                            <div className="rating-bar-fill" style={{ width: `${morale}%`, background: barColor }} />
-                          </div>
                           <span className="font-mono" style={{ fontSize: 11, fontWeight: 700, color: barColor }}>
-                            {morale}
+                            {moraleView(morale)}
                           </span>
                         </div>
                       </div>
@@ -675,7 +608,7 @@ export function LockerRoomTab() {
             </div>
           </div>
 
-          <div className="panel-body" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 12 }}>
+          <div className="panel-body" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))', gap: 12 }}>
             {filteredMedia.length === 0 ? (
               <div style={{ color: 'var(--text-muted)', fontSize: 13, padding: '18px 4px' }}>
                 해당 카테고리의 최신 소셜·미디어 게시물이 아직 없습니다.
@@ -765,7 +698,7 @@ export function LockerRoomTab() {
                     </div>
                     <div style={{ fontSize: 11.5, color: '#4ade80' }}>
                       <TrendingUp size={11} style={{ marginRight: 5, verticalAlign: 'middle' }} />
-                      효과: {h.summary}
+                      반응　{clubText(h.summary)}
                     </div>
                   </div>
                 );

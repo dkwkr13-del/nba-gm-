@@ -1,3 +1,4 @@
+import { clubText } from './clubFeedback';
 import { apronPay } from '../engine/financeBook';
 import { outstandingQo } from '../engine/freeAgencyEngine';
 import {NewsTicker} from './NewsTicker';
@@ -168,7 +169,7 @@ export function HomeTab() {
   const urgentItems: { label: string; tone: 'red' | 'amber' | 'sky'; action: () => void; btnText: string }[] = [];
   if (pendingActions.length > 0) {
     urgentItems.push({
-      label: `답변이 필요한 소식 ${pendingActions.length}건 (${pendingActions[0].subject})`,
+      label: `답변이 필요한 소식 ${pendingActions.length}건 (${clubText(pendingActions[0].subject)})`,
       tone: 'amber',
       action: () => openInboxMessage(pendingActions[0].id),
       btnText: '지금 답변',
@@ -466,7 +467,7 @@ export function HomeTab() {
                   {!m.read && <span className="unread-dot" />}
                   <div style={{ minWidth: 0, textAlign: 'left' }}>
                     <div className="truncate-line" style={{ fontSize: 12.5, fontWeight: m.read ? 500 : 700 }}>
-                      {m.subject}
+                      {clubText(m.subject)}
                     </div>
                     <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                       {m.senderName} · {m.date}
@@ -692,7 +693,7 @@ export function HomeTab() {
                   <span className="font-mono" style={{ color: 'var(--text-muted)', marginRight: 6 }}>
                     {l.date}
                   </span>
-                  {l.message}
+                  {clubText(l.message)}
                 </div>
               ))}
             </div>
