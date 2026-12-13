@@ -8,6 +8,7 @@ import subprocess
 APP = Path(__file__).resolve().parents[1]
 OUT = APP / "audit/allocations.json"
 DRAWS = 2048
+REPORT = APP.parent / "reports/phase11/source-index.json"
 
 
 def main():
@@ -20,7 +21,15 @@ def main():
             ["node", "dist-ssr/claims/check_assets.js", str(DRAWS)], cwd=APP
         )
     )
+    index = subprocess.check_output(
+        ["node", "dist-ssr/claims/check_assets.js", "--report"], cwd=APP
+    )
+    details = json.loads(index)
+    if len({entry["key"] for entry in details["contracts"]}) != 526:
+        raise ValueError("계약 검토 인원이 다릅니다.")
     by_id = {r["id"]: r["observed"] for r in rows["list"]}
+    if set(by_id) != {r["id"] for r in details["picks"]}:
+        raise ValueError("원픽과 설명이 연결되지 않았습니다.")
     if len(by_id) != 420 or rows["n"] != DRAWS:
         raise ValueError("7개 연도의 원픽이 필요합니다.")
     same = 0
@@ -37,11 +46,18 @@ def main():
         if sum(count for count, run in series.values()) != (0 if lost else DRAWS):
             raise ValueError(f"{r['id']} 수령 구단별 합계 불일치")
         constrained += lost or sorted(r["ref"]["clubs"]) == sorted(series)
-    data = json.dumps(
-        {"draws": DRAWS, "owners": by_id, "examples": examples}, separators=(",", ":")
-    ) + "\n"
+    data = (
+        json.dumps(
+            {"draws": DRAWS, "owners": by_id, "examples": examples},
+            separators=(",", ":"),
+        )
+        + "\n"
+    )
     if args.write:
         OUT.write_text(data)
+        REPORT.write_bytes(index)
+    elif not REPORT.exists() or REPORT.read_bytes() != index:
+        raise SystemExit(f"보고서의 계약·지명권 설명과 게임이 다릅니다. {REPORT}")
     elif not OUT.exists() or data != OUT.read_text():
         raise SystemExit(f"지명권 배분이 달라졌습니다. {OUT}")
     print(

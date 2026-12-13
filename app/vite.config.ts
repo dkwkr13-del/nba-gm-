@@ -21,7 +21,7 @@ export default defineConfig({
               name: 'audit-source',
               priority: 12,
               includeDependenciesRecursively: false,
-              test: /(?:audit[\\/](?:observations|allocations)|src[\\/]data[\\/]sourceBook)\.json|src[\\/]engine[\\/](?:sourceAudit|pickNotes)\.ts/,
+              test: /(?:audit[\\/](?:observations|allocations)|src[\\/]data[\\/]sourceBook)\.json|src[\\/]engine[\\/](?:sourceAudit|pickNotes|referenceDesk)\.ts/,
             },
             {
               name: 'careers',

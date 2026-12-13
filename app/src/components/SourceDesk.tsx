@@ -10,12 +10,11 @@ import {
   openingContracts,
   openingPicks,
   sourceBook,
-  type ContractEvidence,
 } from '../engine/sourceAudit';
 import { priorCharges } from '../engine/openingReview';
 import { openingPlayer } from '../engine/contractRecord';
 import { capYear, salaryLines } from '../engine/financeBook';
-import { pickNote } from '../engine/pickNotes';
+import { compareContract, comparePick, unresolved } from '../engine/referenceDesk';
 import { useGameStore } from '../store/gameStore';
 import { formatMoney } from '../utils/format';
 import './sourceDesk.css';
@@ -122,49 +121,10 @@ function Facts({ rows }: { rows: [string, string][] }) {
     </dl>
   );
 }
-function why(ref: ContractEvidence) {
-  if (ref.status === 'declined')
-    return '2026-06-29 팀 옵션 거절과 은퇴를 확인해 검증 명단에서 제외했습니다. 기존 캠프 모드에서는 이전 통합 명단을 사용합니다.';
-  if (ref.status === 'added')
-    return '2026년 2월 계약이 구단과 개인의 연봉표에서 확인돼 검증 명단에 추가했습니다. 종합 능력치는 기존 생성식으로 산출했습니다.';
-  if (ref.reason === 'separate')
-    return '기존 800만 달러 보장액은 올랜도 구단의 데드캡으로 남기고 7월 재계약의 캡 산입액만 선수 계약에 반영했습니다.';
-  if (ref.reason === 'max')
-    return (
-      '확정된 샐러리캡의 ' +
-      (ref.team === 'MIA' ? '30' : '25') +
-      '%로 시작해 최초 금액의 8%씩 인상하는 계약입니다. 구단과 개인 연봉표를 확인해 반영했습니다.'
-    );
-  if (ref.slug === 'luka-doncic')
-    return '공개표의 첫해 금액과 저장소의 금액이 모두 확정 캡의 30%와 다릅니다. 계약 산식이 추가로 확인될 때까지 기존 금액을 유지합니다.';
-  if (ref.status === 'moved')
-    return (
-      ref.move +
-      ' 거래 전인 12월 5일을 기준으로 ' +
-      ref.team +
-      ' 소속을 유지했습니다. 공개 명단에서는 ' +
-      ref.listed +
-      ' 소속입니다.'
-    );
-  if (ref.status === 'missing')
-    return '이번 공개 명단에서 동일인을 찾지 못해 게임 시작 당시의 소속과 계약을 유지했습니다.';
-  if (ref.action === 'correction')
-    return ref.status === 'term'
-      ? '저장소의 연봉표와 공개 계약표에 맞춰 만료 연도를 조정했습니다.'
-      : '두 연봉표가 가리키는 같은 금액으로 개막 급여와 팀 총액을 조정했습니다.';
-  if (ref.twoWay)
-    return '투웨이는 일반 샐러리캡에서 제외합니다. 공개 급여에는 계약 시점에 따른 일할 계산이 포함될 수 있습니다.';
-  if (ref.action === 'option') return '연도별 금액은 유지하고 개막 당시 남아 있던 옵션을 보완했습니다.';
-  if (ref.status === 'round')
-    return '개막액과 공개 캡 산입액의 차이가 5천 달러 이내라 기존 금액을 유지했습니다.';
-  if (ref.status !== 'equal')
-    return '두 자료에서 금액이나 기간이 다릅니다. 사유가 확인되지 않은 부분은 기존 계약을 유지했습니다.';
-  if (ref.action === 'linked') return '개막 급여와 기간을 대조해 공개 자료의 연도별 금액을 추가했습니다.';
-  return '개막 급여가 공개 캡 산입액과 일치합니다. 인센티브와 보장액은 별도 항목으로 표시합니다.';
-}
 const optionName = (v?: 'team' | 'player') => (v === 'team' ? '팀 옵션' : v === 'player' ? '선수 옵션' : '');
 function ContractView({ v }: { v: Contract }) {
   const { p, t, ref } = v;
+  const audit = compareContract(v);
   const { teams, seasonStartYear, offseason, currentDate } = useGameStore();
   const now = capYear(seasonStartYear, offseason);
   const active = teams.find((a) => a.players.some((b) => b.id === p.id));
@@ -191,7 +151,14 @@ function ContractView({ v }: { v: Contract }) {
           {actionLabels[ref.action]}
         </span>
       </header>
-      <p>{why(ref)}</p>
+      {audit.unresolved ? (
+        <div className="au-callout" id="au-unresolved">
+          <strong>판단 보류 · {contractLabels[ref.status]}</strong>
+          <p>{audit.note}</p>
+        </div>
+      ) : (
+        <p>{audit.note}</p>
+      )}
       {ref.action === 'correction' && start.contract !== p.contract && (
         <small>
           계약 표기　{p.contract} → {start.contract}
@@ -290,15 +257,7 @@ function ContractView({ v }: { v: Contract }) {
           ))}
         </details>
       )}
-      <Sources
-        ids={[
-          ref.source ?? sourceBook.teamSource.get(t.id),
-          ref.tracker,
-          ref.profile,
-          ref.reason === 'max' ? 'nbaCap' : undefined,
-          extension ? checked.source : undefined,
-        ]}
-      />
+      <Sources ids={audit.sources} />
     </div>
   );
 }
@@ -306,7 +265,7 @@ const pickLabels = { listed: '권리자 표기', conditional: '조건부', lost:
 function PickView({ v }: { v: Pick }) {
   const { teams } = useGameStore();
   const { ref } = v;
-  const note = pickNote(v.id);
+  const note = comparePick(v);
   const direct = (sourceBook.details.single as Record<string, string>)[v.id];
   const holder = teams.find((t) => t.picks.ledger?.assets.some((a) => a.id === v.id));
   const asset = holder?.picks.ledger?.assets.find((a) => a.id === v.id);
@@ -348,26 +307,8 @@ function PickView({ v }: { v: Pick }) {
           ['현재 저장', result],
         ]}
       />
-      <h4>
-        {lost ? 'LA 클리퍼스 징계' : (note?.title ?? (v.lock ? '추첨 후 정산' : '개막 시점 양도 내역'))}
-      </h4>
-      {lost ? (
-        <p>
-          2026-09-02 NBA 발표에 따라 LAC의 2029~2033년 1라운드를 매년 한 장씩 박탈합니다. 2029년에는 LAC가
-          받은 IND 원픽, 2030년부터는 LAC 자체 원픽입니다. 거래나 지명에 쓸 수 없습니다.
-        </p>
-      ) : note ? (
-        <p>{note.rule}</p>
-      ) : v.lock ? (
-        <p>
-          기존 보호와 교환권을 먼저 적용합니다. 확정 전까지 원구단에 보관하며 트레이드 대상에서 제외합니다.
-        </p>
-      ) : (
-        <p>
-          {v.orig === v.owner ? '원구단 보유' : v.orig + ' → ' + v.owner + ' 양도'}로 시작합니다. 현재
-          저장에서 발생한 거래는 별도로 반영합니다.
-        </p>
-      )}
+      <h4>{note.title}</h4>
+      <p>{note.rule}</p>
       {note?.interpreted && (
         <p className="au-callout">
           게임의 해석 · 구단 공지는 지명권 수량을 확인해 줍니다. 보호와 후속 스왑이 겹칠 때의 순서는 공개
@@ -439,15 +380,7 @@ function PickView({ v }: { v: Pick }) {
           <p>{v.label}</p>
         </details>
       )}
-      <Sources
-        ids={[
-          v.ref.source,
-          'realgm',
-          lost ? 'nbaLac' : undefined,
-          ...(note?.sources ?? []),
-          v.later ? 'official' : undefined,
-        ]}
-      />
+      <Sources ids={note.sources} />
     </div>
   );
 }
@@ -645,6 +578,7 @@ function ChargeView({ team }: { team: string }) {
 const filters = {
   contracts: [
     ['correction', '수정한 계약'],
+    ['unresolved', '판단 보류 · 정규 계약'],
     ['linked', '추가한 연봉표'],
     ['option', '보완한 옵션'],
     ['moved', '소속 변경'],
@@ -687,7 +621,10 @@ export function SourceDesk({ team, start = 'contracts' }: { team: string; start?
       ? openingContracts.filter(
           (v) =>
             (!club || v.t.id === club) &&
-            (!filter || v.ref.status === filter || v.ref.action === filter) &&
+            (!filter ||
+              v.ref.status === filter ||
+              v.ref.action === filter ||
+              (filter === 'unresolved' && unresolved(v.ref))) &&
             (!q || normalize([v.p.name, v.p.id, v.ref.listedName].join(' ')).includes(q))
         )
       : [];
@@ -865,7 +802,13 @@ export function SourceDesk({ team, start = 'contracts' }: { team: string; start?
                       <small>{t.id}</small>
                       {p.name}
                     </span>
-                    <em className={ref.action === 'correction' || ref.status === 'missing' ? 'au-amber' : ''}>
+                    <em
+                      className={
+                        ref.action === 'correction' || unresolved(ref) || ref.status === 'missing'
+                          ? 'au-amber'
+                          : ''
+                      }
+                    >
                       {contractLabels[ref.status]}
                     </em>
                   </button>
