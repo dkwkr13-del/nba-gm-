@@ -1,0 +1,433 @@
+#audit-desk {
+  --au-line: #253952;
+  --au-quiet: #9bb2ca;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 13px;
+  padding: 20px;
+  border: 1px solid var(--au-line);
+  border-radius: 14px;
+  background: #0c1523;
+  color: #e5effc;
+  font-size: 13px;
+  line-height: 1.58;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.pk-ledger #audit-desk {
+  border: none;
+  border-radius: 0;
+}
+#audit-desk :is(h2, h3, h4, p, dl, dd) {
+  margin: 0;
+}
+#audit-desk :is(.au-header, nav, .au-info header, .au-controls, .au-line, .au-refs, .au-caption) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#audit-desk :is(.au-header, .au-info header, .au-caption) {
+  justify-content: space-between;
+}
+#audit-desk small,
+#audit-desk dt {
+  color: var(--au-quiet);
+  font-size: 12px;
+  line-height: 1.6;
+}
+#audit-desk .au-header small,
+#audit-desk .au-info header small {
+  color: #86d9ff;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  letter-spacing: 0.45px;
+  font-weight: 700;
+}
+#audit-desk h2,
+#audit-desk .au-info h3 {
+  color: #f1f6ff;
+  font-size: 22px;
+  line-height: 1.3;
+  letter-spacing: -0.5px;
+  margin-top: 4px;
+}
+#audit-desk h4 {
+  font-size: 14px;
+  margin-top: 5px;
+}
+#audit-desk h4 small {
+  margin-left: 7px;
+  font-weight: 500;
+}
+#audit-desk p {
+  color: #c2d2e7;
+  line-height: 1.7;
+}
+#audit-desk .au-intro {
+  color: var(--au-quiet);
+  font-size: 12px;
+}
+#audit-desk :is(button, select),
+#audit-desk .au-controls label,
+#pk-audit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  min-width: 0;
+  max-width: 100%;
+  color: #cbd9ed;
+  cursor: pointer;
+  background: #121f33;
+  border: 1px solid #314761;
+  border-radius: 7px;
+  font-weight: 600;
+  padding: 8px 12px;
+  line-height: 1.4;
+  min-height: 38px;
+}
+#audit-desk select {
+  width: auto;
+}
+#audit-desk button:hover,
+#pk-audit:hover,
+#audit-desk button[aria-pressed='true'],
+#pk-audit[aria-pressed='true'] {
+  color: #94e2ff;
+  border-color: #448bbd;
+  background: #173550;
+}
+#audit-desk :is(a, button, select):focus-visible,
+#audit-desk .au-controls label:focus-within {
+  outline: 2px solid #85d7ff;
+  outline-offset: -2px;
+}
+#pk-audit {
+  margin-left: auto;
+}
+#audit-desk .au-controls label {
+  flex: 1 1 185px;
+  color: #91aecd;
+  cursor: text;
+  background: #0a1220;
+}
+#audit-desk .au-controls input {
+  min-width: 0;
+  width: 100%;
+  background: none;
+  font-size: 13px;
+  color: #e5efff;
+  outline: none;
+  border: 0;
+  padding: 0;
+}
+#audit-desk .au-controls input::placeholder {
+  color: #91a9c4;
+}
+#audit-desk .au-controls select {
+  flex: 0 1 165px;
+}
+#audit-desk .au-controls #au-year {
+  flex: 0 1 118px;
+}
+#audit-desk .au-metrics,
+#audit-desk .au-facts,
+#audit-desk .au-claims {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+#audit-desk .au-metrics > div,
+#audit-desk .au-facts > div,
+#audit-desk .au-claims > div {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 11px 14px;
+  background: #132136;
+  border-radius: 9px;
+}
+#audit-desk .au-metrics b {
+  font-size: 19px;
+  color: #eef5ff;
+  line-height: 1.4;
+}
+#audit-desk .au-metrics > div:last-child b {
+  color: #ffcb74;
+}
+#audit-desk .au-facts {
+  grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr));
+  gap: 6px;
+}
+#audit-desk .au-claims {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+#audit-desk .au-facts > div,
+#audit-desk .au-claims > div {
+  padding: 10px;
+  background: #192a41;
+}
+#audit-desk dd,
+#audit-desk .au-claims b {
+  font-size: 14px;
+  font-weight: 650;
+}
+#audit-desk .au-pair {
+  display: grid;
+  grid-template-columns: minmax(254px, 27%) minmax(0, 1fr);
+  gap: 13px;
+  align-items: start;
+}
+#audit-desk aside,
+#audit-desk .au-info {
+  min-width: 0;
+  border: 1px solid var(--au-line);
+  border-radius: 11px;
+  background: #101c2d;
+}
+#audit-desk .au-caption {
+  padding: 13px 14px;
+}
+#audit-desk .au-caption span {
+  color: #91d8fb;
+  font-size: 12px;
+}
+#audit-desk .au-list {
+  overflow: auto;
+  max-height: 524px;
+  scrollbar-width: thin;
+  scrollbar-color: #39516f transparent;
+  border-radius: 0 0 10px 10px;
+}
+#audit-desk .au-list button {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  gap: 8px;
+  justify-content: space-between;
+  border: 0;
+  border-top: 1px solid var(--au-line);
+  border-left: 3px solid transparent;
+  border-radius: 0;
+  padding: 13px 11px;
+  background: none;
+}
+#audit-desk .au-list button:hover {
+  background: #1a2b42;
+}
+#audit-desk .au-list button[aria-pressed='true'] {
+  border-left-color: #64d2ff;
+  background: #163950;
+  color: #f0f8ff;
+}
+#audit-desk .au-list span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+#audit-desk .au-list small {
+  min-width: 29px;
+  color: #8ccfee;
+  font-weight: 650;
+}
+#audit-desk .au-list em {
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 500;
+  color: #b2c6db;
+  flex-shrink: 0;
+}
+#audit-desk .au-list .au-amber {
+  color: #ffcc7a;
+}
+#audit-desk .au-info {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 18px;
+  container-type: inline-size;
+}
+#audit-desk .au-empty {
+  justify-items: start;
+  padding: 36px;
+}
+#audit-desk .au-pill {
+  background: #123835;
+  color: #7de3bb;
+  padding: 5px 10px;
+  border-radius: 18px;
+  font-size: 12px;
+  font-weight: 650;
+}
+#audit-desk .au-hot {
+  background: #3a3023;
+  color: #ffce77;
+}
+#audit-desk .au-callout {
+  padding: 10px 12px;
+  border-left: 3px solid #eeb355;
+  color: #ffdc9d;
+  background: #2c2722;
+  border-radius: 4px;
+}
+#audit-desk .au-schedule {
+  background: #0c1626;
+  border-radius: 8px;
+}
+#audit-desk .au-grid {
+  display: grid;
+  grid-template-columns: 0.77fr repeat(3, minmax(0, 1.26fr)) 0.86fr;
+  gap: 6px;
+  align-items: center;
+  padding: 10px;
+  border-top: 1px solid var(--au-line);
+  font-size: 12px;
+  text-align: right;
+}
+#audit-desk .au-grid.au-cap {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 11px 14px;
+  font-size: 13px;
+}
+#audit-desk .au-grid > :first-child {
+  text-align: left;
+}
+#audit-desk .au-labels {
+  color: #a4b9d0;
+  border: 0;
+}
+#audit-desk .au-now {
+  background: #153047;
+  color: #a4e4ff;
+}
+#audit-desk details {
+  padding: 0;
+}
+#audit-desk .au-info summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: #a3bdd9;
+  font-size: 12px;
+}
+#audit-desk .au-line {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--au-line);
+  justify-content: space-between;
+  font-size: 12px;
+}
+#audit-desk .au-refs {
+  border-top: 1px solid var(--au-line);
+  padding-top: 12px;
+  gap: 7px 14px;
+}
+#audit-desk .au-refs a {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-weight: 550;
+  font-size: 12px;
+  text-decoration: none;
+  color: #80d6ff;
+}
+#audit-desk .au-refs a:hover {
+  text-decoration: underline;
+}
+@container (max-width:870px) {
+  #audit-desk .au-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #audit-desk .au-list {
+    max-height: 200px;
+  }
+  #audit-desk .au-controls select {
+    flex-grow: 1;
+  }
+}
+@container (max-width:555px) {
+  #audit-desk .au-grid,
+  #audit-desk .au-grid.au-cap {
+    padding: 9px 11px;
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
+  #audit-desk .au-grid.au-labels {
+    display: none;
+  }
+  #audit-desk .au-grid [data-col] {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 5px;
+  }
+  #audit-desk .au-grid [data-col]::before {
+    content: attr(data-col);
+    text-align: left;
+    color: #a4b9d0;
+  }
+  #audit-desk .au-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #audit-desk .au-claims {
+    grid-template-columns: 1fr;
+  }
+  #audit-desk .au-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #audit-desk .au-controls label,
+  #audit-desk .au-controls #au-team {
+    grid-column: 1/-1;
+  }
+  #audit-desk .au-controls select {
+    width: 100%;
+    padding: 7px;
+  }
+  #audit-desk .au-header nav {
+    width: 100%;
+    gap: 5px;
+  }
+  #audit-desk .au-header button {
+    flex: 1 1 auto;
+    padding: 8px;
+    justify-content: center;
+    font-size: 12px;
+  }
+  #audit-desk .au-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #audit-desk .au-metrics > div {
+    padding: 8px 10px;
+  }
+  #audit-desk .au-metrics b {
+    font-size: 16px;
+  }
+  #audit-desk .au-info {
+    padding: 12px;
+  }
+}
+@container (max-width:304px) {
+  #audit-desk .au-facts {
+    grid-template-columns: 1fr;
+  }
+  #audit-desk .au-controls {
+    grid-template-columns: 1fr;
+  }
+  #audit-desk .au-list button {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 620px) {
+  #audit-desk {
+    padding: 12px;
+  }
+  #pk-audit {
+    margin-left: 0;
+  }
+}

@@ -207,19 +207,23 @@ import { deleteSnapshot, listSaveMetas, loadSnapshot, saveSnapshot } from './sav
 const initialData = rawLeagueData as unknown as LeagueDataFile;
 
 function cloneInitialTeams(): Team[] {
-  return structuredClone(initialData.teams).map((t) => ({
-    ...t,
-    wins: 0,
-    losses: 0,
-    homeWins: 0,
-    homeLosses: 0,
-    awayWins: 0,
-    awayLosses: 0,
-    pointsFor: 0,
-    pointsAgainst: 0,
-    streak: 0,
-    last10: [],
-  }));
+  return structuredClone(initialData.teams).map((t) => {
+    t.players = t.players.map(openingPlayer);
+    t.payroll = payroll(t);
+    return {
+      ...t,
+      wins: 0,
+      losses: 0,
+      homeWins: 0,
+      homeLosses: 0,
+      awayWins: 0,
+      awayLosses: 0,
+      pointsFor: 0,
+      pointsAgainst: 0,
+      streak: 0,
+      last10: [],
+    };
+  });
 }
 
 function cloneInitialFAs(): FreeAgent[] {
@@ -1135,7 +1139,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
   selectTeam: async (teamId: string, generateFirstClass = false,openingId?:string,profile?:PersonalProfile) => {
     const career = String(Date.now());
     const freshTeams = cloneInitialTeams().map(t => ensureTeamLockerProfile(ensureTeamStaff({
-      ...t, players: t.players.map(p => preparePlayer(openingPlayer(p), career)),
+      ...t, players: t.players.map(p => preparePlayer(p, career)),
     })));
     seedLedger(freshTeams,2027);
     const freshFAs:FreeAgent[] = cloneInitialFAs().map(f => ({ ...f, developmentProfile: detailFor(f, career) }));

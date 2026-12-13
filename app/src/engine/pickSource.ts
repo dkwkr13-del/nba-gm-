@@ -5,14 +5,14 @@ import type { DraftPickSlot, Team } from '../types/game';
 const reserved: Record<number, [string, string]> = {
   2027: [
     'LAL DAL MIA SAS HOU BKN MIL NOP CLE MIN UTA OKC LAC DEN TOR',
-    'BOS ORL BKN DAL GSW PHX POR NOP OKC HOU IND MIA SAS ATL LAL CHA SAC',
+    'BOS ORL BKN DAL GSW PHX POR NOP OKC HOU IND MIA SAS ATL LAL CHA SAC PHI',
   ],
   2028: [
     'BOS SAS PHI LAC BKN NYK PHX WAS UTA CLE LAL ATL MIN CHA MIL POR OKC DAL MIA DEN',
     'BOS PHI NYK MIA DET DEN MIL GSW OKC IND PHX CHI CHA LAC LAL WAS',
   ],
   2029: [
-    'DEN CLE MIN UTA POR MIL BOS HOU DAL PHX PHI LAC ORL MEM',
+    'DEN CLE MIN UTA POR MIL BOS HOU DAL PHX PHI LAC ORL MEM CHA',
     'NYK DET MIL WAS IND ATL MIA DEN MIN ORL',
   ],
   2030: [
@@ -35,30 +35,40 @@ export function sourceGuaranteed(orig: string, year: number) {
   };
   return !uncertain[year]?.split(' ').includes(orig);
 }
+// NBA의 2026-09-02 발표는 2029~2033년 각 한 장이다. 첫해에는 IND에서 받은 원픽이다.
+export function forfeitedAtStart(orig: string, year: number, round: 1 | 2) {
+  return round === 1 && (year === 2029 ? orig === 'IND' : orig === 'LAC' && year >= 2030 && year <= 2033);
+}
 export function initialOwner(t: Team, year: number, round: 1 | 2) {
   const label = (round === 1 ? t.picks.firstRound : t.picks.secondRound)[year] ?? '';
   const direct = label.match(/^(?:Own )?To ([A-Z]{3})(?:\s*\(via [^)]+\))?(?:$|\s*\|?\s*\+)/i);
   if (year === 2027 && round === 1 && t.id === 'PHX') return 'HOU';
   if (year === 2027 && round === 2 && t.id === 'CHI') return 'OKC';
   if (year === 2029 && round === 1 && t.id === 'IND') return 'LAC';
-  // 양수인이 둘로 적히고 배분 순서가 비어 있는 2R은 수령 목록의 첫 구단으로 단일 귀속한다.
+  // 양수인이 둘로 적힌 초기 목록에 연도별 원픽과 후속 거래 내역을 대조했다.
   if (round === 2) {
-    const ambiguous: Record<string, string> = {
+    const recipients: Record<string, string> = {
       SAC2028: 'POR',
       MEM2029: 'BKN',
       SAC2030: 'SAS',
       NYK2030: 'ATL',
-      NOP2033: 'MEM',
+      TOR2031: 'MEM',
+      NOP2033: 'PHX',
       WAS2033: 'MEM',
       PHX2033: 'NYK',
       TOR2033: 'LAC',
     };
-    if (ambiguous[t.id + year]) return ambiguous[t.id + year];
+    if (recipients[t.id + year]) return recipients[t.id + year];
   }
   if (round === 1 && year === 2033 && t.id === 'TOR') return 'LAC';
   return direct?.[1].toUpperCase() ?? t.id;
 }
-export function settleSource(slots: DraftPickSlot[], year: number, history: DraftPickSlot[]) {
+export function settleSource(
+  slots: DraftPickSlot[],
+  year: number,
+  history: DraftPickSlot[],
+  reviewed = false
+) {
   const slot = (id: string, r = 1) => slots.find((v) => v.originalTeamId === id && v.round === r);
   const rank = (id: string, r = 1) => slot(id, r)?.pickNumber ?? Infinity;
   const send = (id: string, to: string, rd = 1, note = '') => {
@@ -95,13 +105,39 @@ export function settleSource(slots: DraftPickSlot[], year: number, history: Draf
   const prev = (id: string, y: number) =>
     history.find((x) => x.round === 1 && x.originalTeamId === id && x.year === y)?.pickNumber;
   const protectedAt = (id: string, y: number, top: number) => (prev(id, y) ?? Infinity) <= top;
+  const sort = (origins: string[], r = 1) => origins.sort((a, b) => rank(a, r) - rank(b, r));
+  if (year === 2027 && reviewed) {
+    // PHI가 보유한 3장의 중간 순번. 7월 28일 LAC를 거쳐 8월 20일 WAS로 이관.
+    const three = ['PHI', sort(['GSW', 'PHX'], 2)[0], sort(['HOU', 'IND', 'MIA', 'OKC'], 2)[0]];
+    send(sort(three, 2)[1], 'WAS', 2, 'PHI 보유 3장 중 두 번째 · LAC 경유 WAS');
+  }
   if (year === 2028) {
     swap('SAS', 'BOS', 1);
-    if (rank('LAC') >= 17) send('LAC', 'BOS');
-    group('CLE UTA LAL', 'UTA LAL CLE');
-    swap('ATL', 'CLE');
-    swap('BKN', 'NYK PHX');
-    swap('WAS', 'PHX');
+    if (reviewed) {
+      // LAC 원픽은 PHI 소유다. SAS 선행 교환 후 BOS에 남은 한 장과만 비교한다.
+      if (rank('LAC') > 16) send('LAC', 'BOS', 1, 'LAC 17~30순위 · PHI 경유 BOS');
+      else {
+        send('LAC', 'PHI', 1, 'LAC 1~16순위 · PHI 보유 후 BOS 스왑 대상');
+        const current = slots.find((s) => s.round === 1 && s.ownerTeamId === 'BOS')!;
+        const next = rank('PHI') <= 8 && rank('PHI') < rank('LAC') ? 'PHI' : 'LAC';
+        if (current && rank(next) < current.pickNumber) {
+          send(next, 'BOS', 1, 'BOS · SAS 정산 후 PHI 보유 최선픽과 교환');
+          send(current.originalTeamId, 'PHI', 1, 'BOS 스왑 잔여분');
+        }
+      }
+      const [best, worse] = sort(['CLE', 'UTA']);
+      group(best + ' LAL', 'UTA LAL');
+      group(worse + ' ATL', 'ATL CLE');
+      const [nets, suns] = sort(['BKN', 'PHX']);
+      group(nets + ' NYK', 'BKN NYK');
+      group(suns + ' WAS', 'WAS PHX');
+    } else {
+      if (rank('LAC') >= 17) send('LAC', 'BOS');
+      group('CLE UTA LAL', 'UTA LAL CLE');
+      swap('ATL', 'CLE');
+      swap('BKN', 'NYK PHX');
+      swap('WAS', 'PHX');
+    }
     swap('POR', 'MIL');
     swap('WAS', 'MIL');
     if (rank('PHI') > 8) send('PHI', 'BKN');
@@ -122,13 +158,31 @@ export function settleSource(slots: DraftPickSlot[], year: number, history: Draf
     if (rank('DET', 2) > 55) send('DET', 'PHI', 2);
     if (rank('DEN', 2) > 33) send('DEN', 'WAS', 2);
     group('MIL GSW OKC', 'BOS PHI PHI', 2);
-    group('CHI IND PHX', 'CHI IND NYK', 2);
+    if (reviewed) {
+      const [better, worse] = sort(['IND', 'PHX'], 2);
+      group(better + ' CHI', 'CHI IND', 2);
+      send(worse, 'NYK', 2);
+    } else group('CHI IND PHX', 'CHI IND NYK', 2);
     group('LAC CHA', 'CHA DET', 2);
     group('LAL WAS', 'ORL WAS', 2);
     send(detPool.sort((a, b) => rank(b, 2) - rank(a, 2))[0], 'UTA', 2, 'DET 수령 묶음 중 가장 늦은 픽');
   }
   if (year === 2029) {
-    group('CLE UTA MIN', 'UTA UTA CHA', 1, { CLE: 5, MIN: 5 });
+    if (reviewed) {
+      // CLE는 무보호다. MIN의 1~5순위 보호 및 CHA 스왑을 처리한 뒤 PHX에 한 장만 배분한다.
+      const protectedMin = rank('MIN') <= 5;
+      const pool = sort(protectedMin ? ['CLE', 'UTA'] : ['CLE', 'UTA', 'MIN']);
+      const last = pool.pop()!;
+      for (const id of pool) send(id, 'UTA', 1, 'UTA 수령 · CLE/UTA/MIN 상위 순번');
+      const hornets = sort(['CHA', last]);
+      if (protectedMin && rank('MIN') < rank(hornets[1])) {
+        send(hornets[1], 'MIN', 1, 'MIN 보호 · CHA 교환 잔여분');
+        hornets[1] = 'MIN';
+        sort(hornets);
+      }
+      send(hornets[0], 'CHA', 1, 'CHA 보유분 · MIN 보호 및 선행 스왑 정산');
+      send(hornets[1], 'PHX', 1, 'CHA에서 PHX로 이관된 하위 순번');
+    } else group('CLE UTA MIN', 'UTA UTA CHA', 1, { CLE: 5, MIN: 5 });
     group('BOS POR MIL', 'POR WAS POR');
     group('HOU DAL PHX', 'HOU HOU BKN');
     swap('PHI', 'LAC', 3);
@@ -145,9 +199,17 @@ export function settleSource(slots: DraftPickSlot[], year: number, history: Draf
     );
   }
   if (year === 2030) {
-    group('MIL POR MIA', 'POR MIL MIA');
-    swap('SAS', 'DAL MIN', 1);
-    swap('CHA', 'MIN');
+    if (reviewed) {
+      group('MIL POR', 'POR MIL');
+      swap('MIL', 'MIA');
+      group('SAS DAL', 'SAS DAL');
+      swap('SAS', 'MIN', 1);
+      if (rank('MIN') > 3) swap('CHA', 'MIN');
+    } else {
+      group('MIL POR MIA', 'POR MIL MIA');
+      swap('SAS', 'DAL MIN', 1);
+      swap('CHA', 'MIN');
+    }
     swap('WAS', 'PHX');
     swap('MEM', 'PHX');
     swap('UTA', 'LAL');
@@ -157,7 +219,11 @@ export function settleSource(slots: DraftPickSlot[], year: number, history: Draf
     group('CHI IND', 'CHI IND', 2);
     group('DEN HOU MIA', 'MEM OKC OKC', 2);
     group('UTA LAC', 'CHA UTA', 2);
-    group('PHX POR WAS', 'BOS WAS PHI', 2);
+    if (reviewed) {
+      const [more, less] = sort(['PHX', 'POR'], 2);
+      send(less, 'WAS', 2);
+      group(more + ' WAS', 'BOS PHI', 2);
+    } else group('PHX POR WAS', 'BOS WAS PHI', 2);
     if (rank('MEM', 2) > 50) send('MEM', 'MIN', 2);
     if (rank('CHA', 2) > 55) send('CHA', 'BOS', 2);
   }
@@ -170,13 +236,29 @@ export function settleSource(slots: DraftPickSlot[], year: number, history: Draf
       send('HOU', 'BOS', 2);
       send('ATL', 'OKC', 2);
     } else group('ATL HOU', 'OKC HOU', 2);
-    group('IND MIA MEM', 'WAS MEM IND', 2);
+    if (reviewed) {
+      const [more, less] = sort(['IND', 'MIA'], 2);
+      send(more, 'WAS', 2);
+      group(less + ' MEM', 'MEM IND', 2);
+    } else group('IND MIA MEM', 'WAS MEM IND', 2);
   }
   if (year === 2032) {
     const best = rank('HOU', 2) < rank('PHX', 2) ? 'HOU' : 'PHX';
     send(best, 'CHI', 2);
-    group((best === 'HOU' ? 'PHX' : 'HOU') + ' NOP', 'PHX NOP', 2);
-    group('MEM PHI UTA', 'MEM WAS PHI', 2);
+    const suns = best === 'HOU' ? 'PHX' : 'HOU';
+    if (reviewed) {
+      // MEM은 PHI와 교환한 다음 WAS가 가진 UTA 원픽, 마지막으로 NOP와 비교한다.
+      const [more, philly] = sort(['MEM', 'PHI'], 2);
+      const [better, washington] = sort([more, 'UTA'], 2);
+      const [memphis, pelicans] = sort([better, 'NOP'], 2);
+      send(philly, 'PHI', 2, 'MEM/PHI 잔여픽');
+      send(washington, 'WAS', 2, 'UTA 원픽과 MEM 선행 스왑의 잔여분');
+      send(memphis, 'MEM', 2, 'MEM/PHI/UTA/NOP 중 최선픽');
+      group(suns + ' ' + pelicans, 'PHX NOP', 2);
+    } else {
+      group(suns + ' NOP', 'PHX NOP', 2);
+      group('MEM PHI UTA', 'MEM WAS PHI', 2);
+    }
     if (rank('GSW', 2) > 50) send('GSW', 'MEM', 2);
   }
   if (year >= 2028 && year <= 2030) {

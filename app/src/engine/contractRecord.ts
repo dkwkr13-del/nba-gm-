@@ -4,6 +4,8 @@ import type { SalaryRow } from './financeBook';
 
 interface Term {
   years: number;
+  openingCap?: number;
+  correctEnd?: number;
   signed?: number;
   acquired?: number;
   rows?: [number, number, ContractOptionType, string | null][];
@@ -41,8 +43,15 @@ export function openingPlayer(p: Player): Player {
         })
       : undefined;
   const end = 2026 + salarySchedule.length;
+  const contract = t.correctEnd
+    ? p.contract
+        .replace(/\b(\d{4})-\d{2,4}\b/, (_, start) => start + '-' + String(t.correctEnd).slice(2))
+        .replace(/4yr ext/, '5yr ext')
+    : p.contract;
   return {
     ...p,
+    contract,
+    salary: t.openingCap ?? p.salary,
     serviceRecord,
     contractEndYear: end,
     isExpiring: end === 2027,

@@ -18,6 +18,12 @@ export default defineConfig({
               test: /node_modules[\\/]lucide-react[\\/]/,
             },
             {
+              name: 'audit-source',
+              priority: 12,
+              includeDependenciesRecursively: false,
+              test: /(?:audit[\\/](?:observations|allocations)|src[\\/]data[\\/]sourceBook)\.json/,
+            },
+            {
               name: 'careers',
               priority: 10,
               includeDependenciesRecursively: false,

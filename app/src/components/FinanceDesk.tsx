@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ArrowUpRight, Landmark, NotebookTabs, ReceiptText, Scale } from 'lucide-react';
+import { ArrowUpRight, Landmark, ListChecks, NotebookTabs, ReceiptText, Scale } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import type { Team, Player } from '../types/game';
 import {
@@ -21,6 +21,7 @@ import {
 } from '../engine/extension';
 import { forecast, operatingStatement, planNames, ownerLine } from '../engine/fiscal';
 import { formatMillions as cash, formatMoney } from '../utils/format';
+import { SourceDesk } from './SourceDesk';
 import './financeDesk.css';
 
 const season = (y: number) => y + '–' + String(y + 1).slice(-2);
@@ -30,6 +31,7 @@ const menus = [
   ['deal', '계약 협상', ReceiptText],
   ['business', '구단 운영', Landmark],
   ['rules', 'CBA·예외', Scale],
+  ['audit', '계약 검증', ListChecks],
 ] as const;
 type Panel = (typeof menus)[number][0];
 type Props = { t: Team; ctx: ContractContext; locked: boolean };
@@ -86,6 +88,7 @@ export function FinanceDesk({ t, children }: { t: Team; children: ReactNode }) {
       )}
       {panel === 'deal' && <PlayerDesk t={t} ctx={ctx} locked={locked} id={target} choose={choose} />}
       {panel === 'business' && <Business t={t} ctx={ctx} locked={locked} />}
+      {panel === 'audit' && <SourceDesk team={t.id} key={t.id} />}
       {panel === 'rules' && (
         <>
           <section className="fn-panel">
@@ -199,7 +202,7 @@ function SalaryTable({ t, ctx, select }: { t: Team; ctx: ContractContext; select
         </div>
         <small>
           시즌을 선택하면 해당 연도의 금액을 볼 수 있습니다. 캡은 매년 7% 인상을 가정합니다. 투웨이와 향후
-          미체결 계약은 제외합니다. 개막 로스터와 기간이 일치하는 저장소 급여표를 우선 적용하며, 추정치는 ≈로 표시합니다.
+          미체결 계약은 제외합니다. ≈는 추정 급여입니다. 계약 검증에서 개막 급여와 공개 자료를 비교할 수 있습니다.
         </small>
       </section>
       <section className="fn-panel">

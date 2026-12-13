@@ -60,12 +60,15 @@ const sample = (): FreeAgent => ({
   prevSalary: 4000000,
 });
 describe('원자료 연봉표와 계약 경력', () => {
-  it('새 게임의 첫 급여·선수 식별자는 유지하고 일치하는 후속 급여만 가져온다', () => {
+  it('선수 식별자를 유지하고 두 표가 일치한 개막 급여 차이만 수정한다', () => {
     const players = d.teams.flatMap((t) => t.players),
       current = players.map(openingPlayer);
-    expect(current.map((p) => [p.id, p.salary])).toEqual(players.map((p) => [p.id, p.salary]));
+    expect(current.map((p) => p.id)).toEqual(players.map((p) => p.id));
+    expect(current.filter((p, i) => p.salary !== players[i].salary).map((p) => [p.id, p.salary])).toEqual([
+      ['min-lamelo-ball', 40770520],
+    ]);
     const known = current.filter((p) => p.salarySchedule);
-    expect(known).toHaveLength(396);
+    expect(known).toHaveLength(433);
     for (const p of known) {
       const rows = salaryLines(p, 2026);
       expect(rows[0].salary).toEqual(p.salary);
@@ -78,8 +81,10 @@ describe('원자료 연봉표와 계약 경력', () => {
     expect(salaryLines(tatum, 2026)[3].option).toBe('PO');
     expect(yearsOfService(tatum, 2026)).toBe(9);
     const fallback = current.find((p) => p.name === 'Scottie Barnes')!;
-    expect(fallback.salarySchedule).toBeUndefined();
-    expect(salaryLines(fallback, 2026)[1].source).toBe('estimated');
+    expect(fallback.contractEndYear).toBe(2030);
+    expect(salaryLines(fallback, 2026)[1].salary).toBe(44847630);
+    const without = { ...fallback, salarySchedule: undefined };
+    expect(salaryLines(without, 2026)[1].source).toBe('estimated');
   });
   it('부분 보장이 개막일·1월 10일에 발효되며 방출 원가와 연도별 전망이 일치한다', () => {
     const t = team(),

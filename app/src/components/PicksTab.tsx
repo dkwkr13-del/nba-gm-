@@ -1,6 +1,8 @@
 import { Layers } from 'lucide-react';
 import { useState } from 'react';
 import { ledgerOf, marketable } from '../engine/pickLedger';
+import { SourceDesk } from './SourceDesk';
+import { pickNote } from '../engine/pickNotes';
 import './pickDesigner.css';
 import { useGameStore } from '../store/gameStore';
 
@@ -23,6 +25,7 @@ function classifyPick(text: string): { label: string; tone: 'green' | 'sky' | 'a
 export function PicksTab() {
   const { teams, userTeamId, seasonStartYear, offseason } = useGameStore();
   const [selected, setTeam] = useState('');
+  const [audit, setAudit] = useState(false);
   const team = teams.find((t) => t.id === (selected || userTeamId));
   if (!team) return null;
   const start = (offseason?.draftYear ?? seasonStartYear) + 1;
@@ -44,6 +47,9 @@ export function PicksTab() {
             <Layers size={18} color="#fdb927" />
             {team.id} 지명권 원장
           </h2>
+          <button id="pk-audit" aria-pressed={audit} onClick={() => setAudit(!audit)}>
+            {audit ? '원장으로 돌아가기' : '지명권 검증'}
+          </button>
           <select aria-label="지명권 구단" value={team.id} onChange={(e) => setTeam(e.target.value)}>
             {teams.map((t) => (
               <option key={t.id} value={t.id}>
@@ -52,91 +58,103 @@ export function PicksTab() {
             ))}
           </select>
         </div>
-        <div className="panel-body">
-          <p>
-            거래 가능 {book.assets.filter(marketable).length}장 · 이월 의무 {book.debts.length}건 · 조건부
-            수령 {incoming.length}건 · 스왑 {swaps.length}건
-          </p>
-          <small>
-            원구단과 현재 권리자를 구분합니다. 추첨 전 기존 복합 조건은 원구단에 표시되며 배분이 확정된 후
-            정산 기록에 남습니다.
-          </small>
-          <div className="picks-grid" style={{ marginTop: 14 }}>
-            {Array.from({ length: 7 }, (_, i) => start + i).map((y) => (
-              <div className="pick-year-card" key={y}>
-                <div className="pk-line">
-                  <b className="pick-year-title">{y}</b>
-                  <small>{y === start ? '다음 드래프트' : y - start + '년 뒤'}</small>
-                </div>
-                {book.assets
-                  .filter((a) => a.year === y)
-                  .sort((a, b) => a.round - b.round)
-                  .map((a) => (
-                    <div className="pk-entry" key={a.id}>
-                      <div className="pk-line">
-                        <b>
-                          {a.round}R · {a.original} 원픽
-                        </b>
-                        <span
-                          className={'badge badge-' + (marketable(a) ? 'green' : a.forfeit ? 'red' : 'amber')}
-                        >
-                          {a.forfeit ? '몰수' : a.frozen ? '동결' : a.lock ? '조건부' : '거래 가능'}
-                        </span>
+        {audit ? (
+          <SourceDesk team={team.id} start="picks" key={team.id} />
+        ) : (
+          <div className="panel-body">
+            <p>
+              거래 가능 {book.assets.filter(marketable).length}장 · 이월 의무 {book.debts.length}건 · 조건부
+              수령 {incoming.length}건 · 스왑 {swaps.length}건
+            </p>
+            <small>
+              원구단과 현재 권리자를 구분합니다. 추첨 전 기존 복합 조건은 원구단에 표시되며 배분이 확정된 후
+              정산 기록에 남습니다.
+            </small>
+            <div className="picks-grid" style={{ marginTop: 14 }}>
+              {Array.from({ length: 7 }, (_, i) => start + i).map((y) => (
+                <div className="pick-year-card" key={y}>
+                  <div className="pk-line">
+                    <b className="pick-year-title">{y}</b>
+                    <small>{y === start ? '다음 드래프트' : y - start + '년 뒤'}</small>
+                  </div>
+                  {book.assets
+                    .filter((a) => a.year === y)
+                    .sort((a, b) => a.round - b.round)
+                    .map((a) => (
+                      <div className="pk-entry" key={a.id}>
+                        <div className="pk-line">
+                          <b>
+                            {a.round}R · {a.original} 원픽
+                          </b>
+                          <span
+                            className={
+                              'badge badge-' + (marketable(a) ? 'green' : a.forfeit ? 'red' : 'amber')
+                            }
+                          >
+                            {a.forfeit ? '몰수' : a.frozen ? '동결' : a.lock ? '조건부' : '거래 가능'}
+                          </span>
+                        </div>
+                        {a.lock && (
+                          <small>
+                            {book.revision === 11 && a.lock.startsWith('기존 조건')
+                              ? (pickNote(a.id)?.title ?? a.lock)
+                              : a.lock}
+                          </small>
+                        )}
+                        {a.trail?.length && (
+                          <small>
+                            {a.trail.join(' → ')} → {team.id}
+                          </small>
+                        )}
                       </div>
-                      {a.lock && <small>{a.lock}</small>}
-                      {a.trail?.length && (
+                    ))}
+                  {incoming
+                    .filter((d) => Number((d.firstIds[0] ?? d.seconds[0]).split(':')[1]) === y)
+                    .map((d) => (
+                      <div key={d.key} className="pk-entry">
+                        <b>{d.from}에서 조건부 수령</b>
+                        <br />
                         <small>
-                          {a.trail.join(' → ')} → {team.id}
+                          {d.levels.map((v) => (v ? 'Top ' + v : '무보호')).join(' → ')} · 대체 2R{' '}
+                          {d.seconds.length}장
                         </small>
-                      )}
-                    </div>
-                  ))}
-                {incoming
-                  .filter((d) => Number((d.firstIds[0] ?? d.seconds[0]).split(':')[1]) === y)
-                  .map((d) => (
-                    <div key={d.key} className="pk-entry">
-                      <b>{d.from}에서 조건부 수령</b>
-                      <br />
-                      <small>
-                        {d.levels.map((v) => (v ? 'Top ' + v : '무보호')).join(' → ')} · 대체 2R{' '}
-                        {d.seconds.length}장
-                      </small>
-                    </div>
-                  ))}
-                {swaps
-                  .filter((s) => s.year === y)
-                  .map((s) => (
-                    <small key={s.inputs[0].assetId}>스왑 순서　{s.order.join(' → ')}</small>
-                  ))}
-                {!book.assets.some((a) => a.year === y) && <small>보유한 개별 픽 없음</small>}
-              </div>
-            ))}
+                      </div>
+                    ))}
+                  {swaps
+                    .filter((s) => s.year === y)
+                    .map((s) => (
+                      <small key={s.inputs[0].assetId}>스왑 순서　{s.order.join(' → ')}</small>
+                    ))}
+                  {!book.assets.some((a) => a.year === y) && <small>보유한 개별 픽 없음</small>}
+                </div>
+              ))}
+            </div>
+            <details open>
+              <summary>거래와 이월 내역 · 최근 {book.events.length}건</summary>
+              {book.events.map((v, i) => (
+                <div className="pk-history" key={i}>
+                  {v}
+                </div>
+              ))}
+            </details>
+            <details open>
+              <summary>연도별 정산 기록</summary>
+              {history.map((h) => (
+                <div className="pk-history" key={h.year + '-' + h.pickNumber}>
+                  {h.year}　#{h.pickNumber}　{h.originalTeamId} → {h.ownerTeamId}　{h.viaNote}
+                </div>
+              ))}
+            </details>
+            <details>
+              <summary>초기 자료의 조건과 기준 연도</summary>
+              {Object.keys(team.picks.firstRound).map((y) => (
+                <div className="pk-history" key={y}>
+                  {y}　{team.picks.firstRound[y]} / {team.picks.secondRound[y]}
+                </div>
+              ))}
+            </details>
           </div>
-          <details open>
-            <summary>거래와 이월 내역 · 최근 {book.events.length}건</summary>
-            {book.events.map((v, i) => (
-              <div className="pk-history" key={i}>
-                {v}
-              </div>
-            ))}
-          </details>
-          <details open>
-            <summary>연도별 정산 기록</summary>
-            {history.map((h) => (
-              <div className="pk-history" key={h.year + '-' + h.pickNumber}>
-                {h.year}　#{h.pickNumber}　{h.originalTeamId} → {h.ownerTeamId}　{h.viaNote}
-              </div>
-            ))}
-          </details>
-          <details>
-            <summary>초기 자료의 조건과 기준 연도</summary>
-            {Object.keys(team.picks.firstRound).map((y) => (
-              <div className="pk-history" key={y}>
-                {y}　{team.picks.firstRound[y]} / {team.picks.secondRound[y]}
-              </div>
-            ))}
-          </details>
-        </div>
+        )}
       </section>
     );
   }

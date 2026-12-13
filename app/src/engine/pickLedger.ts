@@ -5,7 +5,7 @@ import type {
   TradePickTransfer,
   CBAConfig,
 } from '../types/game';
-import { initialOwner, settleSource, sourceLock, sourceGuaranteed } from './pickSource';
+import { forfeitedAtStart, initialOwner, settleSource, sourceLock, sourceGuaranteed } from './pickSource';
 
 export const thresholds = [0, 1, 3, 5, 10, 14, 20];
 export type Protection = { levels: number[]; fallback: 'void' | 'oneSecond' | 'twoSeconds' };
@@ -30,6 +30,7 @@ export type PickDebt = {
   key: string;
 };
 export interface PickLedger {
+  revision?: 11;
   assets: PickAsset[];
   swaps: PickSwap[];
   debts: PickDebt[];
@@ -49,14 +50,22 @@ function tell(t: Team, msg: string) {
 export function seedLedger(teams: Team[], first: number, source = true) {
   if (teams.every((t) => t.picks.ledger)) return teams;
   const map = new Map(teams.map((t) => [t.id, t]));
-  for (const t of teams) t.picks.ledger = { assets: [], swaps: [], debts: [], history: [], events: [] };
+  for (const t of teams)
+    t.picks.ledger = {
+      revision: source ? 11 : undefined,
+      assets: [],
+      swaps: [],
+      debts: [],
+      history: [],
+      events: [],
+    };
   for (let y = first; y < first + 7; y++)
     for (const rd of [1, 2] as const)
       for (const t of teams) {
         const label = source ? ((rd === 1 ? t.picks.firstRound : t.picks.secondRound)[y] ?? '') : '';
         const original = t.id;
         const frozen = /frozen/i.test(label);
-        const forfeit = /^(?:own )?forfeit/i.test(label);
+        const forfeit = source && (forfeitedAtStart(original, y, rd) || /^(?:own )?forfeit/i.test(label));
         const lock = source && sourceLock(y, rd, original) ? '기존 조건 · ' + label : undefined;
         const owner = lock || !source ? t.id : initialOwner(t, y, rd);
         const record = { id: pickId(original, y, rd), year: y, original, round: rd, lock, frozen, forfeit };
@@ -320,7 +329,8 @@ export function ledgerSlots(base: DraftPickSlot[], teams: Team[], year: number) 
   const all = new Map(teams.flatMap((t) => ledgerOf(t).assets.map((a) => [a.id, { a, t }] as const)));
   const byId = new Map(slots.map((slot) => [pickId(slot.originalTeamId, year, slot.round), slot]));
   const history = books.flatMap((l) => l.history);
-  if (year > 2027) settleSource(slots, year, history);
+  const reviewed = books.length > 0 && books.every((l) => l.revision === 11);
+  if (year > 2027 || reviewed) settleSource(slots, year, history, reviewed);
   const give = (id: string, team: string, note: string) => {
     const slot = byId.get(id);
     if (!slot) return;

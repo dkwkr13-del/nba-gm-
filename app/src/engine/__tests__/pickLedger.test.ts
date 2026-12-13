@@ -211,11 +211,11 @@ describe('보호, 교환 및 양도 원장', () => {
     for (const y of [2028, 2029, 2030]) draw(under, y);
     expect(ledgerOf(under[0]).assets.find((p) => p.id === 'BOS:2034:1')?.frozen).toBe(false);
   });
-  it('실제 초기 권리 7년과 이후 보충분을 중복 없이 추첨하고 몰수는 4개 시즌만 적용한다', () => {
+  it('실제 초기 권리 7년과 이후 보충분을 중복 없이 추첨하고 몰수는 5개 시즌만 적용한다', () => {
     const teams = seed(true);
     for (let y = 2027; y < 2038; y++) {
       const { pickSlots } = runDraftLottery(teams, y, []);
-      expect(pickSlots).toHaveLength(y >= 2030 && y <= 2033 ? 59 : 60);
+      expect(pickSlots).toHaveLength(y >= 2029 && y <= 2033 ? 59 : 60);
       expect(new Set(pickSlots.map((p) => p.pickNumber)).size).toBe(pickSlots.length);
       expect(pickSlots.every((p) => teams.some((t) => t.id === p.ownerTeamId))).toBe(true);
       closeLedger(teams, y, pickSlots, cba);

@@ -29,7 +29,9 @@ def contract(player, original):
     end = 2027 if player["isExpiring"] else 2000 + int(span[1][-2:]) if span else None
     if end is not None and end != 2026 + len(amounts):
         return
-    options = {r["season"] - 1: r["kind"] for r in record["options"] if r["season"] > 2027}
+    options = {
+        r["season"] - 1: r["kind"] for r in record["options"] if r["season"] > 2027
+    }
     partial = {int(k) - 1: v for k, v in record["partialAmounts"].items()}
     nonguaranteed = [y - 1 for y in record["notGuaranteed"]]
     rows = []
@@ -48,12 +50,16 @@ def contract(player, original):
                 vest = "undisclosed"
             else:
                 guaranteed = min(salary, int(part.get("amount", 0)))
-                vest = f"{y}-10-20" if part.get("fullAt") == "opening" else f"{y + 1}-01-10"
+                vest = (
+                    f"{y}-10-20"
+                    if part.get("fullAt") == "opening"
+                    else f"{y + 1}-01-10"
+                )
         rows.append([salary, guaranteed, option, vest])
     return rows
 
 
-def extract():
+def baseline():
     pool = defaultdict(list)
     for t in json.loads(SOURCE.read_text())["teams"]:
         for p in t["players"]:
@@ -68,7 +74,9 @@ def extract():
             q = options[0]
             # 개막 당시 경력은 2026-27 정규시즌 전 기준. 원표에 있는 이적일은 보유 구단 경력 계산에 쓴다.
             row = {"years": q["yos"]}
-            signed = re.findall(r"Signed [^.]*?\b(20\d{2})\b", q["contract"]["raw"], re.I)
+            signed = re.findall(
+                r"Signed [^.]*?\b(20\d{2})\b", q["contract"]["raw"], re.I
+            )
             if signed:
                 row["signed"] = min(2026, min(map(int, signed)))
             if q.get("acquired"):
@@ -85,9 +93,14 @@ def extract():
             else:
                 audit["투웨이"] += 1
             result[p["id"]] = row
-    encoded = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
-    TARGET.write_text(encoded + "\n")
-    print(dict(audit))
+    return result, audit
+
+
+def extract():
+    # 공개 수치까지 대조한 결과가 단일 생성 경로가 되도록 한다.
+    from audit_sources import generate
+
+    generate(write=True)
 
 
 if __name__ == "__main__":

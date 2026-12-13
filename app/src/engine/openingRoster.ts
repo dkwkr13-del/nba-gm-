@@ -24,6 +24,8 @@ export function openingChoices(t: Team) {
   return { count, excess, players };
 }
 export function arrangeOpening(t: Team, fa: FreeAgent[], c: CBAConfig, selected?: string) {
+  // 2026 원자료의 확정 급여 보정은 선수 정원이 이미 맞는 구단에도 적용된다.
+  t.payroll = payroll(t);
   const choices = openingChoices(t);
   if (!choices) return;
   const p = choices.players.find((p) => p.id === selected) ?? choices.players[0];
