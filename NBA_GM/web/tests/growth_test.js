@@ -7,8 +7,8 @@ const { chromium } = require('playwright'); const path = require('path');
   await pg.goto('file://' + path.resolve(__dirname, '../nba_gm.html'));
   const R = await pg.evaluate(() => {
     const out = [], ok = (id, c, n) => out.push([id, !!c, n || '']);
-    // G1 기대 변화표가 문서 범위 안: 27~29 ±2 · 30~32 −1~−3 · 33~35 −3~−6 · 36+ −5~−10(팀운영), 26~29 전성기(§55) — 정점 유지 구간에 큰 하락 없음
-    { const bad = []; const R0 = { 27: [-2, 2], 28: [-2, 2], 29: [-2, 2], 30: [-3, -1], 31: [-3, -1], 32: [-3, -1], 33: [-6, -3], 34: [-6, -3], 35: [-6, -3], 36: [-10, -5], 38: [-10, -5], 40: [-10, -5] };
+    // G1 기대 변화표가 §55 정본표 범위 안(2026-12-13 실제 기록으로 쇠퇴 완화: 32세+ 20점 선수 다음 시즌 득점 실제 약 −1.5~−2, 35세+ 출전 선수 해마다 10~20명) — 정점 유지 구간에 큰 하락 없음
+    { const bad = []; const R0 = { 27: [-1, 1], 28: [-1, 1], 29: [-1, 0], 30: [-1, 0], 31: [-1.5, -.5], 32: [-1.5, -.5], 33: [-2, -1], 34: [-2.5, -1], 35: [-3, -2], 36: [-4, -2.5], 38: [-6, -4], 40: [-6, -4] };
       for (const [a, [lo, hi]] of Object.entries(R0)) { const d = driftExp(+a); if (d < lo || d > hi) bad.push(a + ':' + d); }
       ok('G1', !bad.length && driftExp(27) >= 0 && driftExp(28) >= 0, `나이별 기대 변화 문서 범위 밖 ${bad.length ? bad.join(' ') : '없음'} · 27·28세 ${driftExp(27)}/${driftExp(28)}`); }
     // G2 잠재까지의 차이를 개발기(18~22)에 앞당겨 메우고 26세에 정점 도달
@@ -28,7 +28,7 @@ const { chromium } = require('playwright'); const path = require('path');
       const run = p => { const s = RNG.s; grow(p); RNG.s = s; return p.ovr - 80; };
       const dS = run(mk(idS)), dN = run(mk(idN)), dF = run(mk(idF)), dI = run(mk(idN, ['major_inj']));
       ok('G4', dS > dN && dN > dF && dI < dN, `33세 같은 난수 변화: 성실 S ${dS.toFixed(2)} · 보통 ${dN.toFixed(2)} · 성실 D/F ${dF.toFixed(2)} · 큰 부상 경험 ${dI.toFixed(2)}`); }
-    // G5 리그 시뮬(2시드×7시즌): 나이대별 평균 변화·정점 나이·노장 잔류
+    // G5 리그 시뮬(2시드×7시즌): 나이대별 평균 변화·정점 나이·노장 잔류 — 범위는 §55 정본표(2026-12-13 실제 기록으로 쇠퇴 완화)에 맞춤. 은퇴한 큰 하락은 빠지므로 표 평균보다 작게 잡힌다
     const D = {}, ret35 = [], H = {}, mins = { hi: [], lo: [] }; let seasons = 0, hint = 0;
     for (const sd of [11, 44]) { previewLeague(sd, 'real'); startGame(4, sd); UI.started = true; G.easy = true; let prev = null;
       for (let s = 0; s < 7; s++) { let k = 0; while (G.phase !== 'po' && k++ < 4000) { if (G.phase === 'draft') { careerDraftStart(); const d = G.draft; while (d.i < 60) aiPickAt(d.i); draftFinish(); if (s === 6) hint += G.news.filter(n => /마지막이 될 수도/.test(n.txt)).length + G.inbox.filter(m => /^은퇴 고민/.test(m.title)).length; continue; } stepOne(); }
@@ -41,7 +41,7 @@ const { chromium } = require('playwright'); const path = require('path');
     const mean = a => a && a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN, M = k => mean(D[k]);
     const pk = {}; for (const h of Object.values(H)) { if (h[0][0] > 23 || h[h.length - 1][0] < 30) continue; let bb = h[0]; for (const v of h) if (v[1] > bb[1]) bb = v; pk[bb[0]] = (pk[bb[0]] || 0) + 1; }
     const line = ['19-22', '23-26', '27-29', '30-31', '32-34', '35+'].map(k => `${k} ${M(k).toFixed(2)}(${(D[k] || []).length})`).join(' · ');
-    ok('G5', M('19-22') >= 1.0 && M('19-22') > M('23-26') && Math.abs(M('27-29')) <= .8 && M('30-31') <= -.4 && M('30-31') >= -2.2 && M('32-34') <= -1.5 && M('32-34') >= -4.5 && M('35+') <= -2.5, `나이대별 평균 OVR 변화 ${line}`);
+    ok('G5', M('19-22') >= 1.0 && M('19-22') > M('23-26') && Math.abs(M('27-29')) <= .8 && M('30-31') <= -.2 && M('30-31') >= -1.5 && M('32-34') <= -.5 && M('32-34') >= -2.5 && M('35+') <= -1.5, `나이대별 평균 OVR 변화 ${line}`);
     const r35 = mean(ret35);
     ok('G6', r35 >= 8 && r35 <= 30, `35세+ 로스터 선수 시즌당 ${r35.toFixed(1)}명 (B-Ref 2023-24~2025-26 500분+ 35세+ 15~17명, 시뮬은 전 로스터 기준·허용 8~30)`);
     ok('G7', mean(mins.hi) > mean(mins.lo), `23세 이하 건강 시즌 다음 해 변화: 28분+ ${mean(mins.hi).toFixed(2)}(${mins.hi.length}) vs 12분 미만 ${mean(mins.lo).toFixed(2)}(${mins.lo.length})`);
