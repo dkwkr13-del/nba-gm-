@@ -152,6 +152,34 @@ CHECKPOINTS = (
         ),
     ),
     Stop(
+        "11-affiliate",
+        "BOS",
+        2026,
+        "dev",
+        None,
+        "145-affiliate",
+        "두 번째 G리그 파견",
+        "한 선수가 산하팀을 두 차례 오갔습니다. 파견별 경기 수와 이번 시즌 전체 성적을 확인하세요.",
+        (
+            "G리그 파견 이력에서 첫 파견과 현재 기록을 비교하세요.",
+            "리그 전체를 고르고 정규 계약과 투웨이 기록을 나눠 보세요.",
+        ),
+    ),
+    Stop(
+        "11-rehab",
+        "GSW",
+        2026,
+        "dev",
+        None,
+        "147-consent",
+        "복귀전 한 경기",
+        "선수와 선수협회의 동의가 도착했습니다. 1군에 바로 투입할지 산하팀에서 한 경기를 뛸지 결정하세요.",
+        (
+            "복귀전 제안에서 결장 기간과 시간 제한을 확인하세요.",
+            "한 경기를 배정하고 7일 뒤 도착한 의료진 소식을 열어 보세요.",
+        ),
+    ),
+    Stop(
         "11-defense",
         "OKC",
         2027,
@@ -246,6 +274,33 @@ def prepare(stop, path, photo):
         or not any(t["id"] == stop.team for t in teams)
     ):
         raise ValueError(f"시점 또는 로스터가 맞지 않습니다. {path}")
+    if stop.key in ("11-affiliate", "11-rehab"):
+        team = next(t for t in teams if t["id"] == stop.team)
+        if stop.key == "11-affiliate":
+            events = team.get("affiliateLog", {}).get("entries", [])
+            if not any(
+                sum(e["games"] for e in events if e["playerId"] == p["id"])
+                == p.get("gLeagueStats", {}).get("gp")
+                and sum(e["playerId"] == p["id"] and e["games"] > 0 for e in events)
+                >= 2
+                and p.get("gLeagueAssigned")
+                for p in team["players"]
+            ):
+                raise ValueError("파견 기간과 현재 명단을 확인하세요.")
+        elif not any(
+            m.get("quickLinkTab") == "dev"
+            and m["date"] == state["currentDate"]
+            and m["id"].startswith("msg-heal-")
+            and any(
+                p["id"] == m.get("targetPlayerId")
+                and p.get("minuteCapGames", 0) > 0
+                and not p.get("injury")
+                and not p.get("gLeagueAssigned")
+                for p in team["players"]
+            )
+            for m in state.get("inbox", [])
+        ):
+            raise ValueError("복귀 승인 연락과 출전 자격을 확인하세요.")
     if stop.key == "10-return":
         require_reunion(state)
     raw = json.dumps(

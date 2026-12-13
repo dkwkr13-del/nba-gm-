@@ -31,7 +31,7 @@ def exercise(page, url, shots):
     click('[data-stage="10"]')
     expect(loc("#photo-name")).to_contain_text("감독 교체")
     click('[data-group=""]')
-    frames = 50
+    frames = 54
     expect(loc("#film button")).to_have_count(frames)
     click('[data-view="mobile"]')
     for i in range(frames):
@@ -150,6 +150,13 @@ def exercise(page, url, shots):
         page.select_option("#split-metric", key)
     go("career")
     expect(loc("#deal-makers tbody tr")).to_have_count(4)
+    expect(loc("#loans-annual tbody tr")).to_have_count(5)
+    expect(loc("#loans-cba tbody tr")).to_have_count(4)
+    expect(loc("#loans-annual")).to_contain_text("481")
+    for period in ("opening", "after", "all"):
+        page.select_option("#loans-period", period)
+        expect(loc("#loans-annual tbody tr")).to_have_count(5)
+    expect(loc("#loans-cba")).to_contain_text("복귀전")
     expect(loc("#youth-credit tbody tr")).to_have_count(4)
     expect(loc("#credit-policy tbody tr")).to_have_count(8)
     options = loc("#career-key option")

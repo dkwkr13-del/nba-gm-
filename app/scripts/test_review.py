@@ -19,6 +19,52 @@ class ReviewCase(TestCase):
         self.assertNotIn("<", html)
         self.assertEqual(json.loads(html), obj)
 
+    def test_g_league_windows(self):
+        path = dict(group="long", seed=2, mode="generated", club="WAS", years=1)
+        row = dict(
+            group="long",
+            seed=2,
+            mode="generated",
+            club="WAS",
+            year=2027,
+            people=108,
+            visits=465,
+            games=1940,
+            empty=4,
+            repeat=55,
+            multi=11,
+            clubs=30,
+            rookies=218,
+            first=132,
+            second=91,
+            consent=24,
+            completed=22,
+            shortage=68,
+            recall=320,
+            released=15,
+            traded=8,
+            ended=30,
+            treatment=2,
+            twoPeople=56,
+            twoVisits=79,
+            twoGames=1000,
+            converted=10,
+            shared=13,
+        )
+        report.verify_assignments([path], [row])
+        for rows in [
+            [],
+            [row, row],
+            [{**row, "shortage": 69}],
+            [{**row, "year": 2028}],
+            [{**row, "first": 0}],
+            [{**row, "consent": 22, "completed": 23, "rookies": 220}],
+            [{**row, "twoVisits": 55}],
+            [{**row, "shared": 60}],
+        ]:
+            with self.assertRaises(ValueError):
+                report.verify_assignments([path], rows)
+
     def test_reject_missing_or_reused_careers(self):
         rows = []
         for version, (count, years) in report.GROUPS.items():

@@ -1150,6 +1150,94 @@ function ranking() {
     )
   );
 }
+function assignmentResults() {
+  const period = id('loans-period').value;
+  const rows = groups.map((group) => {
+    const seasons = data.assignments.filter(
+      (r) =>
+        r.group === group &&
+        (period === 'opening'
+          ? r.year === 2027
+          : period === 'after'
+            ? r.year > 2027
+            : period === 'tail'
+              ? r.year >= 2032
+              : true)
+    );
+    const n = seasons.length;
+    const add = (k) => seasons.reduce((s, r) => s + r[k], 0);
+    const mean = (k) => num(add(k) / n);
+    const ratio = (a, b) => (add(b) ? num(add(a) / add(b), 2) : '—');
+    return {
+      display: [
+        esc(v.versions[group]),
+        integer(n),
+        mean('people'),
+        mean('visits'),
+        ratio('visits', 'people'),
+        mean('repeat'),
+        mean('games'),
+        ratio('games', 'visits'),
+      ],
+      consent: [
+        esc(v.versions[group]),
+        mean('rookies'),
+        mean('first'),
+        mean('second'),
+        mean('consent'),
+        mean('completed'),
+        mean('empty'),
+        mean('twoPeople'),
+        mean('twoGames'),
+      ],
+    };
+  });
+  const reference = data.officialLoans.seasons[0];
+  const label = reference.year + '–' + String(reference.year + 1).slice(2);
+  put(
+    'loans-annual',
+    table(
+      '정규 계약자 파견',
+      ['경로', '시즌 수', '인원', '파견 횟수', '1인당 횟수', '재파견 인원', '출전 합계', '파견당 출전'],
+      [
+        [
+          label + ' 실제',
+          '1',
+          integer(reference.people),
+          integer(reference.visits),
+          num(reference.visits / reference.people, 2),
+          '—',
+          '—',
+          '—',
+        ],
+        ...rows.map((r) => r.display),
+      ],
+      false,
+      true
+    )
+  );
+  put(
+    'loans-cba',
+    table(
+      '계약과 인정 경력에 따른 파견',
+      [
+        '경로',
+        '경력 0년',
+        '1년',
+        '2년',
+        '서면 동의',
+        '복귀전 완료',
+        '출전 없는 파견',
+        '투웨이 인원',
+        '투웨이 출전',
+      ],
+      rows.map((r) => r.consent),
+      false,
+      true
+    )
+  );
+}
+
 function league() {
   const labels = {
     okc_early: 'OKC 우승 · 첫 5년 (%)',
@@ -1211,6 +1299,21 @@ function league() {
       paragraph(
         '거래 1건마다 참여한 2~4개 구단을 각각 셉니다. 각 구단에 기록된 담당자를 거래 당일의 재임 이력과 대조했습니다. 임기 종료는 거래일부터 다음 캠프까지 해당 구단을 떠난 경우로, 한 사람이 여러 거래에 참여하면 건별로 집계합니다.'
       ) +
+      '<h2>산하팀에서 받은 기회</h2>' +
+      `<div class="filters">${options('loans-period', '산하팀 집계 구간', { all: '전체 기간', opening: '개막 시즌', after: '2027년 지명 이후', tail: '2031–32시즌 이후' }, 'all')}</div><div id="loans-annual"></div>` +
+      paragraph(
+        '30구단 전체의 시즌당 평균입니다. 정규 계약자가 한 시즌에 두 구단에서 뛰어도 한 명으로 셉니다. 재파견은 그해 두 번 이상 파견된 선수입니다. 1인당 횟수와 파견당 출전은 해당 구간의 합계끼리 나눴습니다.'
+      ) +
+      '<div id="loans-cba"></div>' +
+      paragraph(
+        '경력 0·1·2년은 파견 건수입니다. 3년 이상은 게임에서 복귀 승인 뒤 선수와 선수협회가 모두 동의한 한 경기만 허용합니다. 출전 없이 방출된 경우에도 파견은 한 건입니다. 투웨이와 산하팀 FA는 정규 계약 통계에 넣지 않습니다.'
+      ) +
+      paragraph(
+        '실제 기록은 선수 수와 파견 횟수까지 공개됐습니다. 복귀전 비율과 실제 출전 수는 따로 추정하지 않았습니다. 게임은 50경기 일정과 즉시 합류를 가정하며 한 팀의 수동 파견은 자동으로 처리하지 않습니다.'
+      ) +
+      '<p><a href="' +
+      esc(data.officialLoans.sources['gleague-all'].url) +
+      '" target="_blank" rel="noreferrer">NBA G리그 역대 시즌 통계 ↗</a></p>' +
       '<h2>계약이 끝난 선수의 성장도 남을까?</h2><div id="youth-credit">' +
       table(
         '선수 원장과 재임별 육성 실적 대조',
@@ -1298,6 +1401,8 @@ function league() {
       },
       'change'
     );
+  on('loans-period', assignmentResults, 'change');
+  assignmentResults();
   on('rank-order', ranking, 'change');
   jobs();
   ranking();

@@ -11,9 +11,29 @@ from pack_tour import CHECKPOINTS, prepare, render, require_reunion
 
 
 class TourCase(TestCase):
+    def test_real_game_roster_for_medical_and_assignment_stops(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            photo = root / "x.png"
+            photo.write_bytes(b"\x89PNG\r\n\x1a\nabc")
+            for key in ("11-affiliate", "11-rehab"):
+                stop = next(v for v in CHECKPOINTS if v.key == key)
+                info = dict(userTeamId=stop.team, currentDate="2026-12-06")
+                team = dict(id=stop.team, players=[])
+                data = dict(
+                    meta=info,
+                    state=dict(
+                        teams=[team] + [dict(id=str(i)) for i in range(29)], **info
+                    ),
+                )
+                path = root / (key + ".json")
+                path.write_text(json.dumps(data))
+                with self.assertRaises(ValueError):
+                    prepare(stop, path, photo)
+
     def test_campaign_and_identity(self):
-        self.assertEqual(len(CHECKPOINTS), 12)
-        self.assertEqual(len({v.key for v in CHECKPOINTS}), 12)
+        self.assertEqual(len(CHECKPOINTS), 14)
+        self.assertEqual(len({v.key for v in CHECKPOINTS}), 14)
         game = CHECKPOINTS[0]
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

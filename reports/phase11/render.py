@@ -311,6 +311,30 @@ SHOTS = [
     ),
     (
         "11",
+        "145-affiliate",
+        "한 선수의 두 차례 파견",
+        "시즌 전체와 이번 파견에서 뛴 경기 수를 나란히 확인합니다.",
+    ),
+    (
+        "11",
+        "146-league",
+        "리그 파견 규모",
+        "정규 계약자와 투웨이 배정을 분리하고 실제 네 시즌의 인원과 건수를 비교합니다.",
+    ),
+    (
+        "11",
+        "147-consent",
+        "부상 복귀전 검토",
+        "선수와 선수협회가 동의한 단기 복귀전의 기간과 24분 제한을 확인합니다.",
+    ),
+    (
+        "11",
+        "148-rehab",
+        "산하팀 실전 후 1군 복귀",
+        "복귀전 한 경기의 출전 시간과 기록, 서면 동의일과 소집일을 대조합니다.",
+    ),
+    (
+        "11",
         "120-foul",
         "파울과 재개",
         "파울 지시 뒤 팀 파울과 자유투 여부, 남은 공격 시간을 확인합니다.",
@@ -349,6 +373,58 @@ def validate(rows):
             raise ValueError(f"중복 또는 미완료 경로 {key}")
         seen.add(key)
         digests.add(digest)
+
+
+def verify_assignments(paths, records):
+    def key(r):
+        return (r["group"], r["seed"], r["mode"], r["club"])
+
+    expected = {
+        (key(p), year)
+        for p in paths
+        if p["group"] != "before"
+        for year in range(2027, 2027 + p["years"])
+    }
+    if (
+        len(records) != len(expected)
+        or {(key(r), r["year"]) for r in records} != expected
+    ):
+        raise ValueError("경로별 파견 기록이 중복 또는 누락됐습니다.")
+    for r in records:
+        if any(
+            type(v) is not int or v < 0
+            for k, v in r.items()
+            if k not in {"group", "mode", "club"}
+        ):
+            raise ValueError("잘못된 파견 기록")
+        counts = sum(r[k] for k in ("rookies", "first", "second", "consent"))
+        outcomes = sum(
+            r[k]
+            for k in (
+                "shortage",
+                "recall",
+                "released",
+                "traded",
+                "ended",
+                "treatment",
+                "completed",
+            )
+        )
+        if (
+            not counts == outcomes == r["visits"]
+            or r["completed"] + r["treatment"] > r["consent"]
+            or r["shared"] > min(r["people"], r["twoPeople"])
+            or r["twoPeople"] > r["twoVisits"]
+            or r["converted"] > r["twoVisits"]
+            or r["people"] > r["visits"]
+            or r["repeat"] > min(r["people"], r["visits"] - r["people"])
+            or r["multi"] > r["repeat"]
+            or r["empty"] > r["visits"]
+            or r["clubs"] > 30
+            or r["games"] > 50 * r["people"]
+            or r["twoGames"] > 50 * r["twoPeople"]
+        ):
+            raise ValueError("파견 사유와 선수 합계가 맞지 않습니다.")
 
 
 def class_samples():
@@ -642,7 +718,8 @@ def screenshots(folder):
 
 
 def render(data, shots, output):
-    validate(read_csv(data, "paths"))
+    paths = read_csv(data, "paths")
+    validate(paths)
     info = {
         x: read_csv(data, x)
         for x in [
@@ -659,6 +736,7 @@ def render(data, shots, output):
             "later",
             "minutes",
             "peaks",
+            "assignments",
         ]
     }
     info.update(
@@ -668,9 +746,11 @@ def render(data, shots, output):
         adjusted=load(data / "tactic-adjusted.json"),
         history=load(data / "history.json"),
         evidence=public_data(),
+        officialLoans=load(APP / "audit/assignments.json"),
         images=screenshots(shots),
     )
     verify_history(info)
+    verify_assignments(paths, info["assignments"])
     verify = info["verification"]
     check_followup(verify.get("slots", {}).get("people", {}).get("matched"))
     if not all(

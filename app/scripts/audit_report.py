@@ -9,6 +9,7 @@ from math import sqrt
 import json
 import balance_report as base
 from historical import compare_records, paired_development
+from assignment_report import assignment_table
 from opportunity import summarize_later, summarize_minutes, summarize_peaks
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -746,6 +747,7 @@ def generate(opts):
         verification[name] = info
         jobs.extend({"version": name, **row} for row in tab)
     base.write_table(target / "world.csv", jobs)
+    base.write_table(target / "assignments.csv", assignment_table(data))
     base.write_table(
         target / "paths.csv",
         [v for k, path in opts.paths.items() for v in integrity(k, path)],

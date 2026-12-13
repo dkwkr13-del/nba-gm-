@@ -1,4 +1,4 @@
-"""같은 호스트에 둔 별도 체험판의 12개 저장, 장면 전환, 자동 저장 공간과 백업을 검사한다."""
+"""같은 호스트에 둔 별도 체험판의 14개 저장, 장면 전환, 자동 저장 공간과 백업을 검사한다."""
 
 from argparse import ArgumentParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -41,11 +41,11 @@ def run(page, url, shots):
     save(page, 5)
     page.goto(url + "tour")
     expect(loc("#tour-play")).to_be_visible()
-    expect(loc(".tour-list button")).to_have_count(12)
+    expect(loc(".tour-list button")).to_have_count(14)
     expect(loc(".tour-load b")).to_have_text("0")
     for width in [320, 390, 768, 1024, 1500]:
         page.set_viewport_size({"width": width, "height": 965})
-        for key, count in [(8, 3), (9, 3), (10, 2), (11, 4), (0, 12)]:
+        for key, count in [(8, 3), (9, 3), (10, 2), (11, 6), (0, 14)]:
             click(f'[data-stage="{key}"]')
             expect(loc(".tour-list button")).to_have_count(count)
             expect(loc(".tour-menu option")).to_have_count(count)
@@ -75,6 +75,8 @@ def run(page, url, shots):
         "09-pause": "#btn-sim-reg-end",
         "10-career": "#career-waiting",
         "10-return": "#career-waiting",
+        "11-affiliate": "#affiliate-desk",
+        "11-rehab": "#affiliate-consent",
         "11-audit": "#au-limit",
         "11-lottery": "#lottery-321",
         "11-defense": ".po-mine .po-live",
@@ -139,6 +141,13 @@ def run(page, url, shots):
             if key == "11-lottery":
                 expect(loc("#lottery-321 [data-balls]")).to_have_count(16)
                 expect(loc("#lottery-321")).to_contain_text("추첨 결과")
+            if key == "11-affiliate":
+                expect(loc("#affiliate-desk .ad-visit")).to_have_count(3)
+                expect(loc("#affiliate-desk")).to_contain_text("2명")
+            if key == "11-rehab":
+                expect(loc("#affiliate-consent")).to_contain_text("서면 동의")
+                loc("#affiliate-consent article button").first.click()
+                expect(loc("#affiliate-desk")).to_contain_text("파견 중")
             if key == "11-defense":
                 click(".po-mine .po-live")
                 expect(loc("#po-matchups")).to_contain_text("1경기")
@@ -173,7 +182,7 @@ def run(page, url, shots):
         expect(loc("#fn-desk .fn-head")).to_contain_text("BOS")
     assert not errors, errors
     print(
-        "12개 장면, 같은 주소의 일반판과 체험판 5번 슬롯 분리, JSON 이관 통과",
+        "14개 장면, 같은 주소의 일반판과 체험판 5번 슬롯 분리, JSON 이관 통과",
         flush=True,
     )
 
