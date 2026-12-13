@@ -619,6 +619,7 @@ export interface PlayerBoxLine {
 }
 
 export interface GameResult {
+  seriesPlan?: import('../engine/seriesDefense').SeriesPlan;
   possessions?:number;
   gameId: string;
   date: string;
@@ -712,6 +713,8 @@ export interface LivePlayerState {
 }
 
 export interface LiveMatchState {
+  seriesForm?: number;
+  seriesPlan?: import('../engine/seriesDefense').SeriesPlan;
   homeEdge?: number;
   mode: 'schedule' | 'playoff' | 'summer';
   randomState?: number;

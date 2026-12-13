@@ -251,3 +251,8 @@
     padding: 11px;
   }
 }
+.po-series .po-denied {
+  display: block;
+  color: #94dcff;
+  margin: 6px 0 9px;
+}

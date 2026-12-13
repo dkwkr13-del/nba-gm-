@@ -13,6 +13,8 @@ import {
   Timer,
   X,
 } from 'lucide-react';
+import './liveStudio.css';
+import { markFor } from '../engine/seriesDefense';
 import { formatGameClock, formatQuarterLabel } from '../engine/liveMatchEngine';
 import { useGameStore } from '../store/gameStore';
 import type { LiveFoulStrategy, TeamTactics } from '../types/game';
@@ -94,6 +96,8 @@ export function LiveMatchModal() {
   const oppPlayers = userIsHome ? liveMatch.awayPlayers : liveMatch.homePlayers;
   const userTimeoutsLeft = userIsHome ? liveMatch.homeTimeoutsLeft : liveMatch.awayTimeoutsLeft;
 
+  const plan=liveMatch.seriesPlan?.clubs[liveMatch.userTeamId];
+  const priority=oppPlayers.find(p=>p.playerId===markFor(liveMatch,liveMatch.userTeamId));
   const onCourtUser = userPlayers.filter((p) => p.onCourt);
   const benchUser = userPlayers.filter((p) => !p.onCourt);
 
@@ -616,6 +620,25 @@ export function LiveMatchModal() {
             </div>
 
             <div className="live-coaching-scroll">
+              {plan && <section className="live-coach-block" id="po-matchups">
+                <header>
+                  <label htmlFor="po-deny"><Shield size={14}/>에이스 집중 수비</label>
+                  <span>{plan.pressures}회 가동</span>
+                </header>
+                <p>{plan.name ? <>상대 득점 1위 <b>{plan.name}</b> · {plan.seen}경기 평균 {plan.ppg.toFixed(1)}점</> : '이 시리즈 출전 선수 기록 표본 없음'}</p>
+                <select className="scouting-select" id="po-deny" value={plan.override===undefined?'auto':plan.override??'off'}
+                  disabled={liveMatch.status==='finished'}
+                  onChange={e=>updateLiveCoaching({deny:e.target.value==='off'?null:e.target.value})}>
+                  <option value="auto">감독 위임 · {plan.automatic?plan.name:'일반 수비'}</option>
+                  <option value="off">집중 수비 해제</option>
+                  {oppPlayers.map(p=><option key={p.playerId} disabled={p.fouls>=6} value={p.playerId}>
+                    {p.name} · {p.pos} · {p.pts}점 {p.fouls>=6?'퇴장':!p.onCourt?'벤치':''}
+                  </option>)}
+                </select>
+                {priority && <strong>{priority.name} · {priority.onCourt && priority.fouls<6?'코트에서 압박 중':priority.fouls>=6?'퇴장으로 해제':'투입 시 압박'}</strong>}
+                <small>{plan.losses>=2&&plan.automatic&&plan.override===undefined?'시리즈 2패 이후 수비를 조정했습니다. ':''}대상의 공격 기회를 줄입니다. 수비 체력 소모가 늘고 다른 슈터에게 공간을 내줄 수 있습니다.</small>
+                {liveMatch.seriesPlan?.game===7 && <small>7차전 종료 5분과 연장에는 클러치에 강한 선수의 공격 비중이 올라갑니다.</small>}
+              </section>}
               {/* Tactical Quick Switches */}
               <div className="live-coach-block">
                 <div className="live-coach-label">공격 · 수비 · 템포 실시간 변경</div>

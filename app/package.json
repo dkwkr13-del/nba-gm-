@@ -10,6 +10,7 @@
     "build:assets": "vite build --ssr scripts/check_assets.ts --outDir dist-ssr/claims",
     "check:sources": "python3 scripts/audit_sources.py && python3 scripts/audit_assets.py",
     "build:games": "vite build --ssr scripts/check_games.ts --outDir dist-ssr/games",
+    "build:series": "vite build --ssr scripts/check_series.ts --outDir dist-ssr/series",
     "build:tactics": "vite build --ssr scripts/check_tactics.ts --outDir dist-ssr/tactics",
     "check:tactics": "node dist-ssr/tactics/check_tactics.js",
     "check:games": "node dist-ssr/games/check_games.js",

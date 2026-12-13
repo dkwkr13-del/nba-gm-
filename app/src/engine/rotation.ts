@@ -47,13 +47,15 @@ export function getAvailableRotation(
     if (aStart !== bStart) return aStart - bStart;
     return Number(a.isTwoWay) - Number(b.isTwoWay) || b.ovr - a.ovr;
   });
+  // 7전제와 플레이인에서는 기본 9명. 벤치 다섯 명 모두에게 직접 지시한 경우만 열 번째를 허용한다.
+  const limit = isPlayoff && !cup ? 9 : 10;
   // 수동 지시가 있으면 선발 다섯 명을 그대로 두고 벤치 자리를 먼저 확보한다.
   if(team.minutePlan){
     const bench=ordered.slice(5);
     const selected=bench.filter(p=>pref[p.id]);
-    return [...ordered.slice(0,5),...selected,...bench.filter(p=>!pref[p.id])].slice(0,10);
+    return [...ordered.slice(0,5),...selected,...bench.filter(p=>!pref[p.id])].slice(0,Math.max(limit,5+selected.length));
   }
-  const rotation = ordered.slice(0, 10);
+  const rotation = ordered.slice(0, limit);
   if (!date || isPlayoff || rotation.length < 10 || starterSet.has(rotation[9].id)) return rotation;
   // 상위 9명과 사용자가 정한 선발은 고정하고, 상황에 따라 마지막 벤치 한 자리만 시험한다.
   const seed = team.id + '/' + date + '/development';

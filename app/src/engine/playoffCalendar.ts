@@ -2,6 +2,7 @@ import type { ActivityLog, GameResult, InboxMessage, PlayoffSeries, PlayoffState
 import { addDaysIso } from '../utils/format';
 import { applyPostGameFatigueAndMedical, recoveredFatigue } from './medicalEngine';
 import { createLiveMatchSession, liveMatchToGameResult, simLiveToEnd } from './liveMatchEngine';
+import { studySeries } from './seriesDefense';
 import { roll } from './playerGrowth';
 
 export interface SeriesMedical {
@@ -43,6 +44,13 @@ export function restedTeam(team: Team, last: string, date: string): Team {
     players: team.players.map((p) => ({ ...p, fatigue: recoveredFatigue(p.fatigue ?? 0, last, date) })),
   };
 }
+// 원본 [ENG-PX]의 시리즈별 슛감. 주 난수를 소비하지 않고 팀별 표준편차 2.5점으로 고정한다.
+function seriesForm(po: PlayoffState, s: PlayoffSeries, club: string) {
+  const key = [po.seed ?? 'legacy', po.opening, s.id, club, 'form'].join('/');
+  const u = Math.max(1e-9, roll(key + '/radial'));
+  return 2.5 * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * roll(key + '/angle'));
+}
+
 export function playoffMatch(
   po: PlayoffState,
   s: PlayoffSeries,
@@ -57,7 +65,7 @@ export function playoffMatch(
   const homeTeam = ready(homeHigh ? s.highSeedId : s.lowSeedId);
   const awayTeam = ready(homeHigh ? s.lowSeedId : s.highSeedId);
   const gameId = s.id + '-g' + g;
-  return createLiveMatchSession({
+  const live = createLiveMatchSession({
     mode: 'playoff',
     gameId,
     date,
@@ -72,6 +80,13 @@ export function playoffMatch(
     userTeamId: user === awayTeam.id ? user : homeTeam.id,
     seed: Math.floor(roll([po.seed ?? 'old', date, gameId, homeTeam.id, awayTeam.id].join('/')) * 4294967296),
   });
+  if (s.bestOf === 7) {
+    live.seriesPlan = studySeries(live, s);
+    live.seriesForm = seriesForm(po, s, homeTeam.id) - seriesForm(po, s, awayTeam.id);
+    // 득점은 실제 슛으로만 기록한다. 양 팀 야투 약 170회와 슛당 2.4점을 기준으로 환산한다.
+    live.homeEdge = (live.homeEdge ?? 0) + live.seriesForm / (170 * 2.4);
+  }
+  return live;
 }
 export function seriesGames(s: PlayoffSeries) {
   return s.games ?? (s.lastGame ? [s.lastGame] : []);

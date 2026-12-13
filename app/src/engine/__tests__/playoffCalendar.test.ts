@@ -21,6 +21,13 @@ const day = '2031-04-18';
 const setup = (teams: Team[]): PlayoffState => ({ ...initializePlayoffs(teams, day), seed: 56789 });
 const medical = (start: string) => ({ userId: null, start, inbox: [], logs: [] });
 describe('포스트시즌 달력과 경기 원장', () => {
+  it('정규시즌 저장에서 다시 진입해도 같은 리그와 같은 해의 추첨을 유지한다', () => {
+    const teams = clubs();
+    const po = initializePlayoffs(teams, day, '동일 리그');
+    expect(initializePlayoffs(teams, day, '동일 리그').seed).toBe(po.seed);
+    expect(initializePlayoffs(teams, day, '다른 리그').seed).not.toBe(po.seed);
+    expect(initializePlayoffs(teams, '2032-04-12', '동일 리그').seed).not.toBe(po.seed);
+  });
   it('플레이인은 이틀씩, 7전제는 최대 14일로 배정하고 60일 안에 닫는다', () => {
     const teams = clubs();
     let po = setup(teams);

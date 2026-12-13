@@ -92,6 +92,7 @@ for (let i = 0; i < Number(yearArg); i++) {
   const fromTeam = new Map(get().teams.flatMap((t) => t.players.map((p) => [p.id, t.id])));
   const two = new Map(camp.filter((p) => p.isTwoWay).map((p) => [p.id, p.name]));
   const current = get().cba;
+  const openingTeams = get().teams;
   await get().simToRegularSeasonEnd();
   if (!get().playoffs) throw Error('regular season ' + get().currentDate);
   const season = get();
@@ -128,6 +129,26 @@ for (let i = 0; i < Number(yearArg); i++) {
     fa: season.freeAgents.length,
     topFa: Math.max(0, ...season.freeAgents.map((p) => p.ovr)),
   };
+  if (season.jobs) {
+    record.depth = openingTeams.map((t) => {
+      const depth = t.players.filter((p) => !p.isTwoWay).sort((a, b) => b.ovr - a.ovr);
+      const ids = new Set(depth.map((p) => p.id));
+      return {
+        club: t.id,
+        standard: depth.length,
+        core: depth.slice(0, 5).map((p) => p.ovr),
+        second: depth.slice(5, 9).map((p) => p.ovr),
+        age: depth.slice(0, 8).map((p) => p.age),
+        shares: depth.slice(0, 8).map((p) => ratio(p.salary, current.salaryCap)),
+        coreIds: depth.slice(0, 8).map((p) => p.id),
+        allocated: sum(depth.map((p) => p.salary)) / current.salaryCap,
+        over: t.payroll > current.secondApron,
+        short: depth.filter((p) => p.salary <= current.vetMinCapHit * 1.1 && p.ovr >= 78).length,
+        lost: season.teams.find((v) => v.id === t.id).players.filter((p) => !p.isTwoWay && !ids.has(p.id))
+          .length,
+      };
+    });
+  }
   const seen = new Set();
   const offRoster = [
     ...season.freeAgents
@@ -213,8 +234,35 @@ for (let i = 0; i < Number(yearArg); i++) {
       '파이널 MVP 성적'
     );
     const pairs = po.series.filter((s) => s.round > 0);
+    const plans = games.flatMap((g) => (g.seriesPlan ? Object.values(g.seriesPlan.clubs) : []));
+    const marking = plans.filter((p) => p.automatic);
+    if (plans.length) {
+      check(plans.length === pairs.reduce((n, s) => n + 2 * s.games.length, 0), 'PO 시리즈 분석 누락');
+      check(
+        plans.every((p) => p.pressures >= 0 && (p.automatic || p.pressures === 0)),
+        '잘못된 집중 수비'
+      );
+      check(
+        pairs.every((s) =>
+          s.games.every(
+            (g, i) =>
+              g.seriesPlan.game === i + 1 &&
+              Object.values(g.seriesPlan.clubs).every(
+                (c) => c.seen <= i && (!c.automatic || c.leader === c.automatic)
+              )
+          )
+        ),
+        'PO 미래 기록 참조'
+      );
+    }
     record.playoff = {
       n: games.length,
+      adjustments: {
+        plans: plans.length,
+        locks: marking.length,
+        behind: marking.filter((p) => p.losses >= 2).length,
+        spells: sum(marking.map((p) => p.pressures)),
+      },
       totals,
       upsets: pairs.filter((s) => s.winnerId === s.lowSeedId).length,
       sweeps: pairs.filter((s) => Math.min(s.highWins, s.lowWins) === 0).length,

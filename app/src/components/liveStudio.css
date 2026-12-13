@@ -1,0 +1,113 @@
+/* 포스트시즌 상대 분석과 경기 중 지시 */
+.live-modal-card #po-matchups {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  background: linear-gradient(125deg, #162a42, #101c2d);
+  border-color: #354e6c;
+  padding: 12px;
+  color: #d9e7fa;
+  line-height: 1.5;
+  font-size: 12px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+#po-matchups header,
+#po-matchups label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px;
+  color: #8dd8ff;
+  font-weight: 700;
+}
+#po-matchups label {
+  color: #fff;
+  font-size: 13px;
+}
+#po-matchups p {
+  margin: 0;
+}
+#po-matchups strong {
+  color: #ffd174;
+}
+#po-matchups select {
+  width: 100%;
+  min-width: 0;
+  font-size: 13px;
+  padding: 8px;
+}
+#po-matchups small {
+  color: #b0c1d7;
+  font-size: 11.5px;
+}
+@media (max-width: 1120px) {
+  .live-modal-card {
+    height: 96dvh;
+    overflow-y: auto;
+  }
+  .live-modal-card .live-studio-grid {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: visible;
+    flex: none;
+    grid-template-rows: auto;
+  }
+  .live-col-panel {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .live-modal-card .live-col-panel:first-child {
+    max-height: 45vh;
+  }
+  .live-modal-card .live-col-panel:last-child {
+    order: -1;
+  }
+  .live-modal-card .live-coaching-scroll {
+    max-height: 50dvh;
+    min-height: 250px;
+  }
+  .live-modal-card .live-controls-bar,
+  .live-modal-card .live-scoreboard-header {
+    flex-shrink: 0;
+    min-width: 0;
+  }
+  .live-scoreboard-header > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .live-modal-card .live-controls-bar > div {
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .live-modal-card select {
+    min-width: 0;
+  }
+}
+.live-modal-card .live-coach-block .btn {
+  min-height: 34px;
+  height: auto;
+}
+.live-modal-card .live-coach-block button[id^='btn-live-foul-'] {
+  min-height: 48px;
+  line-height: 1.3;
+}
+.live-modal-card .live-wp-box {
+  min-height: 0;
+}
+.live-modal-card .live-leader-pill {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 1121px) and (max-height: 850px) {
+  .live-modal-card .live-col-panel:nth-child(2) {
+    overflow-y: auto;
+  }
+  .live-modal-card .live-col-panel:nth-child(2) > * {
+    flex-shrink: 0;
+  }
+  .live-modal-card .live-col-panel:nth-child(2) .live-wp-box {
+    min-height: 230px;
+  }
+}

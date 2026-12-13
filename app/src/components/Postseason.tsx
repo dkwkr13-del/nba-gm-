@@ -28,6 +28,7 @@ export function Postseason({ po }: { po: PlayoffState }) {
   const render = (s: PlayoffSeries) => {
     const games = seriesGames(s);
     const detail = s.round === 4;
+    const defense = userTeamId ? games.at(-1)?.seriesPlan?.clubs[userTeamId] : undefined;
     const club = s.highSeedId === userTeamId || s.lowSeedId === userTeamId;
     const next = s.highWins + s.lowWins + 1;
     return (
@@ -50,6 +51,11 @@ export function Postseason({ po }: { po: PlayoffState }) {
             </div>
           );
         })}
+        {defense && (
+          <small className="po-denied">
+            {s.highWins + s.lowWins}차전 · 집중 수비 {defense.pressures}회
+          </small>
+        )}
         {!s.winnerId && club && (
           <button className="po-live" onClick={() => startLivePlayoffGame(s.id)}>
             <Tv size={15} />
@@ -91,12 +97,12 @@ export function Postseason({ po }: { po: PlayoffState }) {
             {seasonStartYear}–{String(seasonStartYear + 1).slice(-2)}　/　
             {finished ? '포스트시즌 종료' : day(due) + ' 라운드 마감'}
           </small>
-          <h2>플레이오프 · 플레이인</h2>
+          <h2>플레이오프 · {rounds[selected]}</h2>
         </div>
         {!finished && (
           <button className="btn btn-primary" id="btn-sim-playoff-round" onClick={simPlayoffRound}>
             <Play size={15} />
-            현재 라운드 시뮬레이션
+            {rounds[last]} 시뮬레이션
           </button>
         )}
       </header>

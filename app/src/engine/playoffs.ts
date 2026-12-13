@@ -1,4 +1,5 @@
 import type { PlayoffSeries, PlayoffState, Team } from '../types/game';
+import {roll} from './playerGrowth';
 import {addDaysIso} from '../utils/format';
 import {throughPlayoffDay,seriesMvp,type SeriesMedical} from './playoffCalendar';
 
@@ -15,7 +16,11 @@ export function sortConferenceStandings(teams: Team[], conference: 'East' | 'Wes
     });
 }
 
-export function initializePlayoffs(teams: Team[], opening?: string): PlayoffState {
+export function postseasonSeed(league:string, year:number) {
+  return Math.floor(roll([league,year,'playoffs'].join('/'))*4294967296);
+}
+
+export function initializePlayoffs(teams: Team[], opening?: string, league?:string): PlayoffState {
   const east = sortConferenceStandings(teams, 'East').slice(0, 10).map((t) => t.id);
   const west = sortConferenceStandings(teams, 'West').slice(0, 10).map((t) => t.id);
 
@@ -79,7 +84,8 @@ export function initializePlayoffs(teams: Team[], opening?: string): PlayoffStat
   ];
 
   return {
-    stage: 'playin_1',opening,roundStart:opening,seed:Math.floor(Math.random()*4294967296),
+    stage: 'playin_1',opening,roundStart:opening,
+    seed: league && opening ? postseasonSeed(league,Number(opening.slice(0,4))) : Math.floor(Math.random()*4294967296),
     eastSeeds: east,
     westSeeds: west,
     series,

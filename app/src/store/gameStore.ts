@@ -144,7 +144,7 @@ import {
   reconstructNbaCupFromSchedule,
 } from '../engine/nbaCupEngine';
 import { dueGame, roundEnd, playoffMatch, throughPlayoffDay } from '../engine/playoffCalendar';
-import { advancePlayoffRound, initializePlayoffs, sortConferenceStandings } from '../engine/playoffs';
+import { advancePlayoffRound, initializePlayoffs, postseasonSeed, sortConferenceStandings } from '../engine/playoffs';
 import { generateSeasonSchedule, generateSeasonScheduleBundle, getSeasonCalendarMeta } from '../engine/schedule';
 import {
   advanceScoutingByDate,
@@ -373,6 +373,7 @@ export interface GameStore {
     tactics?: TeamTactics;
     foulStrategy?: LiveFoulStrategy;
     focusPlayerId?: string | null;
+    deny?: string | null;
     autoRotate?: boolean;
   }) => void;
   resumeLiveMatch: () => void;
@@ -840,7 +841,7 @@ function runSimulationUntil(
   if (allRegPlayed) {
     nextPhase = '플레이오프';
     if (!nextPlayoffs) {
-      nextPlayoffs = initializePlayoffs(nextTeams,targetDate);
+      nextPlayoffs = initializePlayoffs(nextTeams,targetDate,jobs?.seed);
       playoffsJustStarted = true;
       newLogs.unshift({
         id: `log-po-start-${Date.now()}`,
@@ -4711,7 +4712,10 @@ export const useGameStore = create<GameStore>((commit, get) => {
         showcaseResults: snap.state.showcaseResults ?? {},
         recentResults: snap.state.recentResults ?? [],
         playerStats: snap.state.playerStats ?? {},
-        playoffs: snap.state.playoffs ?? null,
+        playoffs: snap.state.playoffs ? {
+          ...snap.state.playoffs,
+          seed: snap.state.playoffs.seed ?? postseasonSeed(restoredJobs?.seed ?? snap.meta.timestamp,yr+1),
+        } : null,
         lastSummer:snap.state.lastSummer??null,
         liveMatch:snap.state.summerLive??null,
         offseason: snap.state.offseason

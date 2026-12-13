@@ -13,6 +13,7 @@ import type {
 import {planMinutes,rotateByClock} from './rotationMinutes';
 import { getAvailableRotation, computeTeamStrength, hardshipPlayer } from './rotation';
 import { shotProfile } from './scoutingProfiles';
+import { closingUse, pressure, setMarker } from './seriesDefense';
 import { tacticalMatchup } from './tacticalMatchup';
 import { hasMinuteRestriction } from './medicalEngine';
 
@@ -441,6 +442,8 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
 
   // 1. Possession duration based on pace & coaching directives
   const matchup = tacticalMatchup(offTactics, defTactics, activeOff, activeDef);
+  const press = state.seriesPlan && pressure(state, defTeamId, activeOff, activeDef);
+  if (press) state.seriesPlan!.clubs[defTeamId].pressures++;
   let minSec = 10 + matchup.seconds;
   let maxSec = (state.isPlayoff || state.mode === 'summer' ? 17 : 16.72) + matchup.seconds;
   if (userOnOffense && state.userCoaching.foulStrategy === 'protect_lead') {
@@ -464,7 +467,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
 
   // Update seconds played & stamina drain/recovery
   const drainMultOff = matchup.attackLoad;
-  const drainMultDef = matchup.defendLoad;
+  const drainMultDef = matchup.defendLoad * (press ? 1.09 : 1);
   for (const p of offRoster) {
     if (p.onCourt) {
       p.secondsPlayed += elapsed;
@@ -489,6 +492,8 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
   const shooterWeights = activeOff.map((p) => {
     let w = Math.pow(Math.max(55, p.ratings.off) / 68, 2.7) * (0.7 + (p.stamina / 100) * 0.45);
     w *= Math.sqrt((p.shotProfile?.usage ?? .2) / .2);
+    if (press?.target === p.playerId) w *= 1 - .145 * press.force;
+    if (state.seriesPlan) w *= closingUse(state, p.shotProfile?.clutch ?? 65);
     if (userOnOffense && state.userCoaching.focusPlayerId === p.playerId) {
       w *= state.userCoaching.foulStrategy === 'clutch_hero' ? 2.4 : 1.45;
     }
@@ -535,6 +540,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
     // 4. Turnover / Steal check
     let tovProb = (.089 + .45 * (shooter.shotProfile?.turnover ?? .13)) - (shooter.ratings.ply - 75) * 0.0012;
     tovProb += matchup.turnover;
+    if (press?.target === shooter.playerId) tovProb += .012 * press.force;
     if (userOnOffense && state.userCoaching.foulStrategy === 'protect_lead') tovProb -= 0.02;
     if (shooter.stamina < 40) tovProb += 0.025;
     tovProb = Math.max(0.06, Math.min(0.22, tovProb));
@@ -638,6 +644,8 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
         makeProb += ((profile?.impact ?? 0) - (primaryDef.shotProfile?.impact ?? 0)) * .005;
         makeProb += rhythm;
         if (state.isPlayoff) makeProb -= isThree ? .011 : .022;
+        // 강한 압박에 슛과 패스의 선택이 달라진다. 도움 수비가 비운 자리는 다른 공격수가 활용한다.
+        if (press) makeProb += press.target === shooter.playerId ? -.034 * press.force : press.opening;
         if(state.mode==='summer') makeProb += 0.01;
         else if (offTeamId === state.homeTeamId) makeProb += 0.012;
         makeProb += isThree ? matchup.three : zone === 'rim' ? matchup.rim : matchup.mid;
@@ -990,6 +998,7 @@ export function updateLiveUserCoaching(
     tactics?: TeamTactics;
     foulStrategy?: LiveFoulStrategy;
     focusPlayerId?: string | null;
+    deny?: string | null;
     autoRotate?: boolean;
   }
 ): LiveMatchState {
@@ -1001,6 +1010,7 @@ export function updateLiveUserCoaching(
   if (patch.foulStrategy !== undefined) {
     state.userCoaching.foulStrategy = patch.foulStrategy;
   }
+  if (patch.deny !== undefined) setMarker(state, patch.deny);
   if (patch.focusPlayerId !== undefined) {
     state.userCoaching.focusPlayerId = patch.focusPlayerId;
   }
@@ -1080,6 +1090,7 @@ function livePlayersToBox(players: LivePlayerState[]): PlayerBoxLine[] {
 export function liveMatchToGameResult(state: LiveMatchState): GameResult {
   return {
     gameId: state.gameId,
+    seriesPlan: state.seriesPlan ? structuredClone(state.seriesPlan) : undefined,
     possessions:state.possessions,
     date: state.date,
     isPreseason: state.isPreseason,
