@@ -81,7 +81,7 @@ export function TwoWayDesk({ team }: { team: Team }) {
             remaining = Math.max(0, Math.min(INDIVIDUAL_LIMIT - gp, left)),
             st = playerStats[p.id],
             gl = p.gLeagueStats;
-          const eligible = canAssignToGLeague(team, p);
+          const eligible = canAssignToGLeague(team, p, date);
           const terms = standardTerms(team, p, cba, year, date);
           return (
             <section key={p.id} className="tw-member" data-active={player === p}>
@@ -120,6 +120,7 @@ export function TwoWayDesk({ team }: { team: Team }) {
                   ))}
                 </details>
               ) : null}
+              {!p.gLeagueAssigned && eligible.reason && <small>{eligible.reason}</small>}
               <div className="tw-actions">
                 <button
                   type="button"
@@ -191,7 +192,7 @@ export function TwoWayDesk({ team }: { team: Team }) {
           <div className="tw-row">
             <small>
               전환 시 총 {formatMoney(total)} 보장 · 투웨이 복귀 불가
-              {player.gLeagueAssigned ? ' · G리그 배정 유지' : ''}
+              {player.gLeagueAssigned ? ' · 전환 즉시 1군 복귀' : ''}
             </small>
             <button
               type="button"

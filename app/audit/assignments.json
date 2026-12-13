@@ -1,0 +1,121 @@
+{
+  "sources": {
+    "gleague-all": {
+      "url": "https://gleague.nba.com/all-time-nba-assignments/",
+      "date": "2026-12-13",
+      "sha256": "c5c137d0c19f51d26a4e19b32e1e4387fd1b0e5b352226e832c4d671b64bdc17"
+    },
+    "gleague-assignments": {
+      "url": "https://gleague.nba.com/assignments/",
+      "date": "2026-12-13",
+      "sha256": "a1f087bcd804a38a2d4b4af939813fe7b90a7c360acafab059ae33ff1552a22b"
+    },
+    "g-league-faq": {
+      "url": "https://gleague.nba.com/faq",
+      "date": "2026-12-13",
+      "sha256": "5956dba98ca794b43d125d85c875367b9b24415c30757c56470e129758597499"
+    }
+  },
+  "seasons": [
+    {
+      "year": 2024,
+      "people": 109,
+      "visits": 481
+    },
+    {
+      "year": 2023,
+      "people": 113,
+      "visits": 585
+    },
+    {
+      "year": 2022,
+      "people": 92,
+      "visits": 551
+    },
+    {
+      "year": 2021,
+      "people": 131,
+      "visits": 588
+    },
+    {
+      "year": 2020,
+      "people": 29,
+      "visits": 30
+    },
+    {
+      "year": 2019,
+      "people": 107,
+      "visits": 542
+    },
+    {
+      "year": 2018,
+      "people": 105,
+      "visits": 482
+    },
+    {
+      "year": 2017,
+      "people": 101,
+      "visits": 435
+    },
+    {
+      "year": 2016,
+      "people": 92,
+      "visits": 479
+    },
+    {
+      "year": 2015,
+      "people": 68,
+      "visits": 321
+    },
+    {
+      "year": 2014,
+      "people": 56,
+      "visits": 195
+    },
+    {
+      "year": 2013,
+      "people": 41,
+      "visits": 107
+    },
+    {
+      "year": 2012,
+      "people": 58,
+      "visits": 184
+    },
+    {
+      "year": 2011,
+      "people": 44,
+      "visits": 67
+    },
+    {
+      "year": 2010,
+      "people": 39,
+      "visits": 56
+    },
+    {
+      "year": 2009,
+      "people": 24,
+      "visits": 42
+    },
+    {
+      "year": 2008,
+      "people": 32,
+      "visits": 45
+    },
+    {
+      "year": 2007,
+      "people": 31,
+      "visits": 53
+    },
+    {
+      "year": 2006,
+      "people": 24,
+      "visits": 38
+    },
+    {
+      "year": 2005,
+      "people": 29,
+      "visits": 39
+    }
+  ]
+}

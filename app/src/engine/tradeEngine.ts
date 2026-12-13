@@ -1,3 +1,4 @@
+import { recall } from './affiliateRecord';
 import {changeClub} from './contractRecord';
 import {movedPlayer} from './clubRelations';
 import {salaryMatch,recordExchange} from './exchange';
@@ -617,6 +618,7 @@ export function applyMultiTeamTrade(
   for (const mv of movedPlayers) {
     const src = teamMap.get(mv.fromId)!;
     const dst = teamMap.get(mv.toId)!;
+    recall(src, mv.player, date, '이적');
     changeClub(mv.player,Number(season.slice(0,4)));
     mv.player.contractHistory = [
       {

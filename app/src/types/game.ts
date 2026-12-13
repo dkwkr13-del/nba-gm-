@@ -261,6 +261,7 @@ export interface TeamTactics {
 }
 
 export interface Team {
+  affiliateLog?: import('../engine/affiliateRecord').AffiliateLog;
   affiliateReviewDate?: string;
   staffGuarantee?:number;
   minutePlan?:Record<string,number>;

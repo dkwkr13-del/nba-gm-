@@ -2,6 +2,7 @@
  * Run one isolated, seeded career through the exact actions used by the UI.
  * Build first with npm run build:career. Only save I/O is replaced.
  */
+import { measureAssignments } from './check_assignments.mjs';
 import { growthAudit } from './check_growth.mjs';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -511,6 +512,8 @@ for (let i = 0; i < Number(yearArg); i++) {
       ),
     ];
     record.ids = season.teams.map((t) => t.id);
+    if (process.env.CHECK_ASSIGNMENT === '1')
+      record.assignments = measureAssignments(season.teams, next - 1, check);
     record.affiliate = allPlayers()
       .concat(season.freeAgents)
       .filter((v) => v.gLeagueStats?.gp)

@@ -1,3 +1,4 @@
+import { closeAssignment } from './affiliateRecord';
 import type { CBAConfig, ContractOptionType, Team, Player, TeamExceptionUsage } from '../types/game';
 import { optionsFor } from './rookieOptions';
 
@@ -173,6 +174,7 @@ export function releaseQuote(p: Player, now: number, stretch = false, forgiven =
 }
 // 이미 분리한 팀에만 사용한다. 소유권 승계 시 해당 방출 내역만 지울 수 있도록 계약별로 보존한다.
 export function bookRelease(t: Team, p: Player, now: number, reason: string, stretch = false, forgiven = 0, date?:string) {
+  if (p.gLeagueAssigned) closeAssignment(t,p,date??now+'-06-30','방출');
   const { amounts, total } = releaseQuote(p, now, stretch, forgiven,date);
   if (total) {
     const b = book(t);

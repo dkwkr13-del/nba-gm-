@@ -1,3 +1,4 @@
+import { canAssignToGLeague } from '../engine/analyticsDevEngine';
 import { useState } from 'react';
 import {
   ArrowRight,
@@ -680,11 +681,12 @@ function Schedule({ s, t }: Props) {
 }
 
 function Decisions({ s, t, m }: { s: Summer; t: Team; m: SummerMember }) {
-  const { summerAction, cba, freeAgents } = useGameStore();
+  const { summerAction, cba, freeAgents, currentDate } = useGameStore();
   const [confirm, ask] = useState(false);
   const id = m.player.id;
   const held = t.players.find((v) => v.id === id);
   const camp = s.camp[t.id]?.find((v) => v.id === id);
+  const blocked = held && !held.gLeagueAssigned ? canAssignToGLeague(t,held,currentDate).reason : undefined;
   const action = (a: RosterDecision) => summerAction({ type: 'roster', id, action: a });
   const offer = (k: SummerContract | 'pass') => summerAction({ type: 'offer', id, kind: k });
   const kinds: SummerContract[] = held
@@ -756,7 +758,7 @@ function Decisions({ s, t, m }: { s: Summer; t: Team; m: SummerMember }) {
       })}
       <div className="sl-row">
         {held && (
-          <button className="btn btn-sm" onClick={() => action(held.gLeagueAssigned ? 'recall' : 'assign')}>
+          <button className="btn btn-sm" disabled={!!blocked} title={blocked} onClick={() => action(held.gLeagueAssigned ? 'recall' : 'assign')}>
             {held.gLeagueAssigned ? '1군 복귀' : 'G리그 배정'}
           </button>
         )}
@@ -790,6 +792,8 @@ function Decisions({ s, t, m }: { s: Summer; t: Team; m: SummerMember }) {
         <small>
           현재 {held.gLeagueAssigned ? 'G리그 파견 중 · 훈련 효율 15% 상승' : '1군 소속'}　·　파견해도 계약과
           정원은 유지됩니다.
+          {held.gLeagueAssigned && held.isTwoWay && ' 정규 전환 시 1군으로 복귀합니다.'}
+          {blocked && <span className="sl-coral"> {blocked}</span>}
         </small>
       )}
     </div>

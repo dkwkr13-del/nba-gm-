@@ -1,3 +1,4 @@
+import { recall } from './affiliateRecord';
 import {changeClub,signedService,qualifyingOffer,qualifiesForNtc} from './contractRecord';
 import {targetSize} from './twoWaySeason';
 import {bidBudget,makeBidRoom} from './aiFinance';
@@ -1157,7 +1158,10 @@ export function applySignAndTrade(params: {
 
   recTeam.players = recTeam.players.filter((p) => !outIdSet.has(p.id));
   if (recTeam.starterIds) recTeam.starterIds = recTeam.starterIds.filter((id) => !outIdSet.has(id));
-  for(const p of outPlayers)changeClub(p,params.freeAgency.offseasonYear);
+  for(const p of outPlayers) {
+    recall(recTeam, p, params.freeAgency.currentDate, '이적');
+    changeClub(p,params.freeAgency.offseasonYear);
+  }
   origTeam.players.push(...outPlayers);
 
   transferFuturePicks(movedTeams,proposal.sendPicks.map(pk=>({...pk,fromTeamId:recTeam.id,toTeamId:origTeam.id})));

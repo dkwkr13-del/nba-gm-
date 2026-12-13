@@ -30,6 +30,7 @@ export interface SummerContext {
   freeAgents: FreeAgent[];
   cba: CBAConfig;
   userTeamId: string;
+  currentDate?: string;
   offseason: OffseasonState;
   scouting: ScoutingState | null;
   playerStats: Record<string, PlayerSeasonStats>;
@@ -81,7 +82,10 @@ export function runSummer(ctx: SummerContext, cmd: SummerCommand) {
     }
   }
   if (cmd.type === 'offer') putOffer(s, mine, cmd.id, cmd.kind, cba);
-  if (cmd.type === 'roster') rosterDecision(s, mine, cmd.id, cmd.action, cba, freeAgents);
+  if (cmd.type === 'roster') {
+    const date = ctx.currentDate && ctx.currentDate>=s.year+'-06-30' ? ctx.currentDate : s.year+'-06-30';
+    rosterDecision(s, mine, cmd.id, cmd.action, cba, freeAgents,date);
+  }
   if (cmd.type === 'round') finishSummerRound(s, teams, cmd.live);
   const phase = s.phase;
   if (cmd.type === 'next' || cmd.type === 'delegate' || cmd.type === 'all') {

@@ -1,4 +1,5 @@
 import {affiliateRange} from './affiliate';
+import {assignmentBlock,sendDown,recall} from './affiliateRecord';
 import { detailFor, trainDetails } from './playerGrowth';
 import type {
   ActivityLog,
@@ -488,7 +489,8 @@ export function getGLeagueAdaptationMultiplier(player: Player): number {
  */
 export function canAssignToGLeague(
   team: Team,
-  player: Player
+  player: Player,
+  date?: string
 ): { allowed: boolean; reason?: string } {
   if (player.gLeagueAssigned) {
     return { allowed: false, reason: '이미 G-리그에 파견되어 있습니다.' };
@@ -502,31 +504,24 @@ export function canAssignToGLeague(
   if (activeCount <= 10 && !player.isTwoWay) {
     return { allowed: false, reason: '1군 활성 로스터는 최소 10명 이상 유지해야 합니다.' };
   }
-  if (!player.isTwoWay && player.age > 24 && (player.serviceRecord?.total??player.rookieMeta?.yearsPro??player.age-21)>2) {
-    return {
-      allowed: false,
-      reason: '만 25세 이상 경력 3년 이상 선수는 동의 없이 파견할 수 없습니다.',
-    };
-  }
+  const reason = assignmentBlock(player, date);
+  if (reason) return { allowed: false, reason };
   return { allowed: true };
 }
 
 export function assignPlayerToGLeague(
   team: Team,
-  playerId: string
+  playerId: string,
+  date?: string
 ): { team: Team; error?: string; playerName?: string } {
   const nextTeam = structuredClone(team);
   const pl = nextTeam.players.find((p) => p.id === playerId);
   if (!pl) return { team, error: '선수를 찾을 수 없습니다.' };
 
-  const check = canAssignToGLeague(nextTeam, pl);
+  const check = canAssignToGLeague(nextTeam, pl, date);
   if (!check.allowed) return { team, error: check.reason };
 
-  pl.gLeagueAssigned = true;
-  pl.gLeagueAdaptationGames = 0;
-  if (!pl.gLeagueStats) {
-    pl.gLeagueStats = { gp: 0, ppg: 0, rpg: 0, apg: 0, fgPct: 0, nbaAdjPpg: 0 };
-  }
+  sendDown(nextTeam, pl, date);
   // Remove from custom starterIds if somehow present
   if (nextTeam.starterIds?.includes(pl.id)) {
     nextTeam.starterIds = nextTeam.starterIds.filter((id) => id !== pl.id);
@@ -536,16 +531,15 @@ export function assignPlayerToGLeague(
 
 export function recallPlayerFromGLeague(
   team: Team,
-  playerId: string
+  playerId: string,
+  date?: string
 ): { team: Team; error?: string; playerName?: string } {
   const nextTeam = structuredClone(team);
   const pl = nextTeam.players.find((p) => p.id === playerId);
   if (!pl) return { team, error: '선수를 찾을 수 없습니다.' };
   if (!pl.gLeagueAssigned) return { team, error: '이미 1군 로스터에 합류해 있습니다.' };
 
-  pl.gLeagueAssigned = false;
-  // Rules §33: 3-game NBA adaptation penalty upon call-up (-15% / -10% / -5%)
-  pl.gLeagueAdaptationGames = 3;
+  recall(nextTeam, pl, date);
   return { team: nextTeam, playerName: pl.name };
 }
 

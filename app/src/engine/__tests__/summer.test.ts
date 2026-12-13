@@ -131,6 +131,34 @@ describe('서머리그', () => {
     rosterDecision(s, team, id, 'recall', ctx.cba, ctx.freeAgents);
     expect(team.players.find((p) => p.id === id)?.gLeagueAdaptationGames).toBe(3);
   });
+  it('FA 기간에 산하팀으로 배정한 투웨이의 정규 전환은 해당 날짜에 배정을 종료한다', () => {
+    const ctx = next(afterDraft(), { type: 'all' });
+    const s = ctx.offseason.summer!;
+    const team = ctx.teams.find((t) =>
+      t.players.some((p) => p.isTwoWay && !p.injury && s.squads[t.id].some((m) => m.player.id === p.id))
+    )!;
+    const id = team.players.find(
+      (p) => p.isTwoWay && !p.injury && s.squads[team.id].some((m) => m.player.id === p.id)
+    )!.id;
+    team.players = team.players.filter((p, i) => p.id === id || i < 13);
+    team.payroll = team.players.reduce((n, p) => n + (p.isTwoWay ? 0 : p.salary), team.deadCap);
+    team.hardCap = null;
+    const a = next(
+      { ...ctx, userTeamId: team.id, currentDate: '2027-07-06' },
+      { type: 'roster', id, action: 'assign' }
+    );
+    const b = next({ ...a, currentDate: '2027-07-09' }, { type: 'roster', id, action: 'standard' });
+    const target = b.teams.find((t) => t.id === team.id)!;
+    expect(target.players.find((p) => p.id === id)).toMatchObject({
+      isTwoWay: false,
+      gLeagueAssigned: false,
+    });
+    expect(target.affiliateLog?.entries).toMatchObject([
+      { opened: '2027-07-06', closed: '2027-07-09', kind: 'twoWay', reason: '정규 전환', games: 0 },
+    ]);
+    expect(a.teams.find((t) => t.id === team.id)!.affiliateLog?.entries[0].closed).toBeUndefined();
+    expect(target.players.find((p) => p.id === id)?.contractHistory?.at(-1)?.date).toBe('2027-07-09');
+  });
   it('옵션 거절은 UFA, 행사한 연봉은 한 번만 반영', () => {
     const t = teams.find((t) => dueOptions(t, 2027).length)!;
     const { player, option } = dueOptions(t, 2027)[0];

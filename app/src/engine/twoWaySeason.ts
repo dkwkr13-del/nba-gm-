@@ -1,3 +1,4 @@
+import { recall } from './affiliateRecord';
 import type { Team, Player, FreeAgent, CBAConfig, PlayerSeasonStats, PlayerBoxLine } from '../types/game';
 import { apronPay, convertMle, payroll, projectedCba, bookRelease, releaseQuote } from './financeBook';
 import { computeTeamOvr } from '../utils/format';
@@ -63,6 +64,7 @@ export function convertTwoWay(t: Team, id: string, c: CBAConfig, year: number, d
   const stats = ledger(t, year);
   const salary = terms.salary;
   stats.spent = (stats.spent ?? 0) + Math.max(0, p.salary - twoWayPay(c, year, date));
+  recall(t, p, date, '정규 전환');
   p.isTwoWay = false;
   p.salary = salary;
   p.isExpiring = years === 1;

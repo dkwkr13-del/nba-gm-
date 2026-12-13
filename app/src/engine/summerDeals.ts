@@ -1,3 +1,4 @@
+import { recall } from './affiliateRecord';
 import {apronPay,bookRelease,convertMle,salarySchedule} from './financeBook';
 import type { CBAConfig, DraftProspect, FreeAgent, Player, ScoutingState, Team } from '../types/game';
 import { assignPlayerToGLeague, recallPlayerFromGLeague } from './analyticsDevEngine';
@@ -73,7 +74,7 @@ export function dealBlock(s: SummerLeagueState, t: Team, p: Player, kind: Summer
   });
   return check.reasons[0];
 }
-function sign(s: SummerLeagueState, t: Team, p: Player, kind: SummerContract, cba: CBAConfig, fa: FreeAgent[] = []) {
+function sign(s: SummerLeagueState, t: Team, p: Player, kind: SummerContract, cba: CBAConfig, fa: FreeAgent[] = [], date = s.year+'-06-30') {
   const block = dealBlock(s, t, p, kind, cba, fa);
   if (block) throw new Error(block);
   const tw = kind === 'twoWay',
@@ -83,6 +84,7 @@ function sign(s: SummerLeagueState, t: Team, p: Player, kind: SummerContract, cb
     kind === 'camp'
       ? '1년 Exhibit 10 · 비보장'
       : years + 'yr/' + (tw ? 'TW' : 'MIN') + ' (' + s.year + '-' + String(s.year + years).slice(-2) + ')';
+  if (kind === 'standard' && p.isTwoWay) recall(t, p, date, '정규 전환');
   const pl: Player = {
     ...p,
     salary,
@@ -96,7 +98,7 @@ function sign(s: SummerLeagueState, t: Team, p: Player, kind: SummerContract, cb
       ...(p.contractHistory ?? []),
       {
         season: s.year + '-' + String(s.year + 1).slice(-2),
-        date: s.year + (s.phase === 'complete' ? '-09-30' : '-06-30'),
+        date,
         teamAbbr: t.abbr,
         type: 'fa_signing',
         summary: '서머리그 · ' + contractNames[kind] + ' · ' + contract,
@@ -224,7 +226,8 @@ export function rosterDecision(
   id: string,
   action: RosterDecision,
   cba: CBAConfig,
-  fa: FreeAgent[]
+  fa: FreeAgent[],
+  date = s.year+'-06-30'
 ) {
   if (s.phase !== 'priority' && s.phase !== 'complete') return;
   const camp = s.camp[t.id]?.find((p) => p.id === id);
@@ -232,13 +235,13 @@ export function rosterDecision(
   if (!p || (!camp && !s.squads[t.id]?.some((m) => m.player.id === id))) return;
   if (action === 'assign' || action === 'recall') {
     if (camp) throw new Error('정규 또는 투웨이 전환 후 배정하세요.');
-    const result = (action === 'assign' ? assignPlayerToGLeague : recallPlayerFromGLeague)(t, id);
+    const result = (action === 'assign' ? assignPlayerToGLeague : recallPlayerFromGLeague)(t, id, date);
     if (result.error) throw new Error(result.error);
     Object.assign(t, result.team);
     return;
   }
   if (action === 'standard' || action === 'twoWay') {
-    sign(s, t, p, action, cba, s.phase === 'complete' ? fa : []);
+    sign(s, t, p, action, cba, s.phase === 'complete' ? fa : [], date);
     return;
   }
   if (camp) {
@@ -251,7 +254,7 @@ export function rosterDecision(
     } else s.resolved[id] = 'released';
   } else {
     if (action !== 'release') return;
-    bookRelease(t,p,s.year,'서머리그 방출');
+    bookRelease(t,p,s.year,'서머리그 방출',false,0,date);
     t.players = t.players.filter((v) => v.id !== id);
     s.resolved[id] = 'released';
   }
@@ -280,7 +283,7 @@ export function closeCamp(
           : score > 7 && !dealBlock(s, t, p, 'twoWay', cba, fa)
             ? 'twoWay'
             : 'affiliate';
-      rosterDecision(s, t, p.id, action, cba, fa);
+      rosterDecision(s, t, p.id, action, cba, fa, s.year+'-09-30');
     }
     for (const m of s.squads[t.id] ?? []) {
       if (m.origin === 'guest') continue;
@@ -288,9 +291,9 @@ export function closeCamp(
       if (!pl || pl.injury) continue;
       const stats = summerStats(s, pl.id);
       if (pl.isTwoWay && stats.gp >= 3 && stats.pts >= 25 && slots(t).standard<targetSize(t,cba,s.year) && !dealBlock(s, t, pl, 'standard', cba, fa))
-        sign(s, t, pl, 'standard', cba, fa);
+        sign(s, t, pl, 'standard', cba, fa, s.year+'-09-30');
       else if (pl.isTwoWay && stats.score < 9 && slots(t).standard >= 10) {
-        const a = assignPlayerToGLeague(t, pl.id);
+        const a = assignPlayerToGLeague(t, pl.id, s.year+'-09-30');
         if (!a.error) Object.assign(t, a.team);
       }
     }

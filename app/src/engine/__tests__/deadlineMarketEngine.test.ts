@@ -1,3 +1,6 @@
+import { fillTwoWay } from '../twoWaySeason';
+import { affiliateDay } from '../affiliate';
+import { assignPlayerToGLeague } from '../analyticsDevEngine';
 import { getAvailableRotation } from '../rotation';
 import { describe, expect, it } from 'vitest';
 import rawLeagueData from '../../data/leagueData.json';
@@ -299,6 +302,30 @@ describe('웨이버 마감과 플레이오프 진입', () => {
     market.waiverWire.push(entry);
     return { origin, bidder, market, teams, p };
   }
+  it('산하팀 3경기 후 웨이버를 통과한 선수는 다른 구단과 투웨이 계약을 맺어도 경기 수와 최근 기록을 보존한다', () => {
+    const a = makeMockTeam('HOU',{ payroll:140_000_000 });
+    const b = makeMockTeam('DAL',{ payroll:120_000_000 });
+    b.players=b.players.filter(v=>!v.isTwoWay);
+    const p = makeMockPlayer({ id:'affiliate-after-waiver', age:20,ovr:66,salary:1_300_000,
+      gLeagueStats:{ year:2026,gp:3,mpg:24,ppg:16,rpg:8,apg:3,fgPct:50,nbaAdjPpg:9.6,last:'2026-11-13',
+       recent:[{date:'2026-11-13',round:7,min:24,pts:16,reb:8,ast:3}] } });
+    const teams = [a,b];
+    const market=createInitialDeadlineMarketState(teams,b.id,'2026-27','2026-11-14',2026);
+    market.waiverWire=[createWaiverEntry(a,p,'2026-11-14','waived')];
+    const result=advanceDeadlineMarket({market,teams,freeAgents:[],userTeamId:b.id,cba:CBA,
+        seasonStartYear:2026,prevDate:'2026-11-14',currentDate:'2026-11-16',claimsOnly:true,newInbox:[],newLogs:[]});
+    const f=result.freeAgents.find(v=>v.careerId===p.id)!;
+    expect(f?.gLeagueStats).toEqual(p.gLeagueStats);
+    const target=result.teams[1];
+    fillTwoWay(target,result.freeAgents,CBA,2026,'2026-11-17',{},f.id);
+    const assigned=assignPlayerToGLeague(target,p.id,'2026-11-18').team;
+    for(let d=19;d<=22;d++)affiliateDay([assigned],'2026-11-'+d,2026,b.id);
+    const q=assigned.players.find(v=>v.id===p.id)!;
+    expect(q?.gLeagueStats?.gp).toBeGreaterThan(3);
+    expect(q.gLeagueStats?.recent?.at(-1)?.date).toBe('2026-11-13');
+    expect(q.gLeagueStats?.gp).toBe(assigned.affiliateLog!.entries[0].games+3);
+    expect(p.gLeagueStats?.gp).toBe(3);
+  });
   it('4월 11일의 신청은 13일 한 번 정산하며 PO를 넘겨도 권리와 급여를 재검증한다', () => {
     const { bidder, market, teams, p } = source();
     const ctx = {

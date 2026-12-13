@@ -1,4 +1,5 @@
 import { roll } from './playerGrowth';
+import { activeAssignment, assignmentBlock, sendDown, recall } from './affiliateRecord';
 import type { Team, Player, FreeAgent, PlayerSeasonStats } from '../types/game';
 import { addDaysIso } from '../utils/format';
 
@@ -89,40 +90,46 @@ type Usage = Record<string, Pick<PlayerSeasonStats, 'gp' | 'min' | 'starts'>>;
 
 // 본팀에서 기회가 적은 어린 정규 계약자에게만 짧은 실전 기회를 준다.
 // 현재 시즌 출장과 연령·경력으로 고르며 원지명 순번이나 숨은 성장 상한은 참조하지 않는다.
-function developmentLoan(t: Team, round: number, depth: number, games: Usage) {
-  if (round < 8 || round > 32 || round % 4 !== 0 || t.wins + t.losses < 10 || depth < 12) return;
-  if (t.players.some((p) => !p.isTwoWay && p.gLeagueAssigned)) return;
+function developmentLoan(t: Team, day: string, round: number, depth: number, games: Usage) {
+  if (round < 4 || round > 46 || t.wins + t.losses < 10 || depth < 11) return;
+  if (t.players.filter((p) => !p.isTwoWay && p.gLeagueAssigned).length >= 2) return;
   let choice: Player | undefined;
   let least = Infinity;
   for (const p of t.players) {
-    const pro = p.serviceRecord?.total ?? p.rookieMeta?.yearsPro;
     if (
+      p.gLeagueAssigned ||
       p.isTwoWay ||
-      p.age > 23 ||
-      pro == null ||
-      pro > 2 ||
-      p.ovr > 73 ||
-      p.gLeagueStats?.gp ||
-      p.gLeagueAdaptationGames ||
+      p.age > 24 ||
+      p.ovr > 77 ||
       p.injury ||
       p.minuteCapGames ||
+      p.lastPlayedDate === day ||
+      (p.gLeagueStats?.gp ?? 0) >= 22 ||
       (p.loadManagement && p.loadManagement !== 'normal') ||
       t.starterIds?.includes(p.id) ||
-      t.minutePlan?.[p.id]
+      t.minutePlan?.[p.id] ||
+      assignmentBlock(p, day)
     )
       continue;
     const row = games[p.id];
-    if (row && (row.starts || row.min >= 8 * Math.max(1, row.gp))) continue;
-    const time = row?.min ?? 0;
+    if (row && (row.starts || row.min >= 12 * Math.max(1, row.gp))) continue;
+    const last = t.affiliateLog?.entries.findLast((v) => v.playerId === p.id)?.closed;
+    if (last && addDaysIso(last, 10) > day) continue;
+    const time = (row?.min ?? 0) + 4 * (p.gLeagueStats?.gp ?? 0);
     if (!choice || time < least || (time === least && p.id < choice.id)) {
       choice = p;
       least = time;
     }
   }
-  if (choice) {
-    choice.gLeagueAssigned = true;
-    choice.gLeagueAdaptationGames = 0;
-  }
+  if (choice) sendDown(t, choice, day);
+}
+
+function stintDone(t: Team, p: Player) {
+  const run = activeAssignment(t, p);
+  if (!run) return true;
+  // 한 번에 3~6경기를 배정하며 활약이 돋보이면 일찍 1군에 합류한다.
+  const target = 3 + Math.floor(4 * roll(p.id + '/stint/' + run.opened));
+  return run.games >= target || (run.games >= 2 && (p.gLeagueStats?.ppg ?? 0) >= 19);
 }
 
 export function affiliateDay(
@@ -143,27 +150,34 @@ export function affiliateDay(
   }
   for (const t of teams) {
     if (t.affiliateReviewDate && t.affiliateReviewDate >= day) continue;
-    for (const p of t.players) play(p, day, year, round);
-    if (t.id === user) continue;
     t.affiliateReviewDate = day;
-    const depth = t.players.filter(
+    for (const p of t.players) {
+      if (!p.gLeagueAssigned) continue;
+      const prev = p.gLeagueStats?.gp ?? 0;
+      play(p, day, year, round);
+      const spell = activeAssignment(t, p);
+      if (spell && p.gLeagueStats?.last === day && p.gLeagueStats.gp > prev) spell.games++;
+      if (round === scheduleSize) recall(t, p, day, '일정 종료');
+    }
+    if (t.id === user || round === scheduleSize) continue;
+    let depth = t.players.filter(
       (p) => !p.isTwoWay && !p.injury && !p.gLeagueAssigned && p.loadManagement !== 'rest_next'
     ).length;
-    const available = t.players.filter(
+    let available = t.players.filter(
       (p) => !p.injury && !p.gLeagueAssigned && (!p.isTwoWay || (p.twoWayGames ?? 0) < 50)
     ).length;
     for (const p of t.players) {
-      if (p.injury && round !== scheduleSize) continue;
+      if (p.injury) continue;
       if (p.gLeagueAssigned) {
         const st = p.gLeagueStats;
-        if (
-          round === scheduleSize ||
-          available < 10 ||
-          (!p.isTwoWay && (!games || depth < 10 || (st && (st.gp >= 16 || (st.gp >= 10 && st.ppg >= 17))))) ||
-          (p.isTwoWay && st && st.gp >= 12 && st.ppg >= 15 && round % 4 === 0)
-        ) {
-          p.gLeagueAssigned = false;
-          p.gLeagueAdaptationGames = 3;
+        const shortage = available < 10 || (!p.isTwoWay && depth < 10);
+        const ready = p.isTwoWay
+          ? st && st.gp >= 12 && st.ppg >= 15 && round % 4 === 0
+          : !games || stintDone(t, p);
+        if (shortage || ready) {
+          recall(t, p, day, shortage ? '결원' : '소집');
+          if (!p.isTwoWay) depth++;
+          if (!p.isTwoWay || (p.twoWayGames ?? 0) < 50) available++;
         }
       } else if (
         p.isTwoWay &&
@@ -175,11 +189,11 @@ export function affiliateDay(
         (p.twoWayGames ?? 0) < 6 &&
         roll(t.id + day + p.id) < 0.21
       ) {
-        p.gLeagueAssigned = true;
-        p.gLeagueAdaptationGames = 0;
+        sendDown(t, p, day);
+        available--;
       }
     }
-    if (games) developmentLoan(t, round, depth, games);
+    if (games) developmentLoan(t, day, round, depth, games);
   }
 }
 

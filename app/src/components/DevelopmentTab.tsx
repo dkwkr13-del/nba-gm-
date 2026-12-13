@@ -1,3 +1,5 @@
+import { AffiliateDesk } from './AffiliateDesk';
+import { assignmentService } from '../engine/affiliateRecord';
 import { TwoWayDesk } from './TwoWayDesk';
 import { TrainingTargets } from './PlayerDevelopment';
 import { useMemo, useState } from 'react';
@@ -28,6 +30,8 @@ import { getOvrTier } from '../utils/format';
 export function DevelopmentTab() {
   const {
     currentDate,
+    liveMatch,
+    offseason,
     teams,
     userTeamId,
     schedule,
@@ -67,6 +71,7 @@ export function DevelopmentTab() {
     .filter((p) => !p.gLeagueAssigned)
     .sort((a, b) => Number(b.isTwoWay) - Number(a.isTwoWay) || a.age - b.age || a.ovr - b.ovr);
 
+  const paused = liveMatch ? '경기를 마친 뒤 변경하세요.' : offseason ? '비시즌에는 서머리그 명단에서 변경하세요.' : undefined;
   const activeSlotsCount = activeDev.trainingSlots.filter((s) => Boolean(s.playerId)).length;
   const assignedPlayerIds = new Set(
     activeDev.trainingSlots.map((s) => s.playerId).filter((id): id is string => Boolean(id))
@@ -78,20 +83,20 @@ export function DevelopmentTab() {
       <div className="kpi-grid">
         <div className="kpi-card" style={{ borderColor: 'rgba(56, 189, 248, 0.45)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-            <span className="kpi-label">산하 G-리그 구단 (§19)</span>
+            <span className="kpi-label">산하 G리그 구단</span>
             <span className="badge badge-sky">{gLeaguePlayers.length}명 파견</span>
           </div>
           <div className="kpi-value" style={{ fontSize: 18, color: '#38bdf8', marginTop: 6 }}>
             {activeDev.affiliateName}
           </div>
           <div className="kpi-sub">
-            투웨이·유망주 실전 투입 · 0.6× NBA 현실 보정 적용 (§33)
+            정규 · 투웨이 배정 가능　|　시즌 50경기
           </div>
         </div>
 
         <div className="kpi-card" style={{ borderColor: 'rgba(253, 185, 39, 0.4)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-            <span className="kpi-label">개별 집중 훈련 슬롯 (§56)</span>
+            <span className="kpi-label">개별 집중 훈련</span>
             <span className="badge badge-amber">{activeSlotsCount} / 3 가동</span>
           </div>
           <div className="kpi-value font-mono" style={{ color: '#fdb927', marginTop: 4 }}>
@@ -119,7 +124,7 @@ export function DevelopmentTab() {
 
         <div className="kpi-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-            <span className="kpi-label">1군 콜업 적응 중 (§33)</span>
+            <span className="kpi-label">1군 복귀 후 적응 중</span>
             <span className={`badge ${nbaAdaptingPlayers.length > 0 ? 'badge-amber' : 'badge-muted'}`}>
               {nbaAdaptingPlayers.length}명
             </span>
@@ -135,6 +140,7 @@ export function DevelopmentTab() {
       </div>
 
       <TwoWayDesk team={team} />
+      <AffiliateDesk key={team.id} team={team} teams={teams} date={currentDate} />
       {/* Main 2-Column Workspace: Training Slots (Left) + G-League Center (Right) */}
       <div className="dev-two-col">
         {/* LEFT COLUMN: 3 Individual Focused Training Slots + Breakthrough History */}
@@ -356,7 +362,7 @@ export function DevelopmentTab() {
                 <div style={{ fontSize: 12.5, color: 'var(--text-muted)', padding: '10px 4px', lineHeight: 1.55 }}>
                   현재 <strong>{activeDev.affiliateName}</strong>에 파견된 선수가 없습니다.
                   <br />
-                  아래 로스터에서 투웨이(TW) 선수나 24세 이하 유망주를 파견하면 실전 스탯 축적과 집중 훈련 1.15× 가속 효과를 얻을 수 있습니다.
+                  파견 중에는 집중 훈련이 15% 빨라집니다. 10월 25일부터 3월 29일까지 산하팀 경기를 치르고 마지막 경기 뒤 자동으로 복귀합니다.
                 </div>
               ) : (
                 gLeaguePlayers.map((p) => {
@@ -395,6 +401,8 @@ export function DevelopmentTab() {
                         id={`btn-recall-${p.id}`}
                         className="btn btn-sm btn-primary"
                         style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+                        disabled={!!paused}
+                        title={paused}
                         onClick={() => recallFromGLeague(p.id)}
                       >
                         <ArrowUpCircle size={13} />
@@ -415,17 +423,19 @@ export function DevelopmentTab() {
                 1군 로스터 파견 관리 ({eligibleSendDown.length}명)
               </h2>
               <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                투웨이 · 만 24세 이하 유망주 파견 가능
+                투웨이 · 정규 계약은 인정 경력 0~2년
               </span>
             </div>
 
             <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 7, maxHeight: 440, overflowY: 'auto' }}>
               {eligibleSendDown.map((p) => {
-                const check = canAssignToGLeague(team, p);
+                const check = canAssignToGLeague(team, p, currentDate);
+                const years=assignmentService(p);
+                const reason=paused ?? check.reason;
                 const adaptLeft = p.gLeagueAdaptationGames ?? 0;
                 const adaptPct = Math.round((1 - getGLeagueAdaptationMultiplier(p)) * 100);
                 return (
-                  <div key={p.id} className="dev-gleague-row">
+                  <div key={p.id} className="dev-gleague-row" data-contract={p.isTwoWay?'twoWay':'standard'}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
                       <span className={`ovr-pill ovr-${getOvrTier(p.ovr)}`} style={{ flexShrink: 0 }}>
                         {p.ovr}
@@ -450,21 +460,22 @@ export function DevelopmentTab() {
                           )}
                         </div>
                         <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                          OFF {p.ratings.off} · DEF {p.ratings.def} · SHT {p.ratings.sht} · PLY {p.ratings.ply}
+                          {p.isTwoWay?'투웨이':'정규 계약'} · {years==null?'인정 경력 미확인':'인정 경력 '+years+'년'} · {p.gLeagueStats?.gp?'G리그 '+p.gLeagueStats.gp+'경기':'G리그 출전 전'}
                         </div>
+                        {reason && <div style={{color:'#dfc387',fontSize:11.5,marginTop:4,lineHeight:1.6}}>{reason}</div>}
                       </div>
                     </div>
 
                     <button
                       id={`btn-send-gl-${p.id}`}
                       className="btn btn-sm"
-                      disabled={!check.allowed}
-                      title={check.reason ?? `${activeDev.affiliateName} 파견`}
+                      disabled={!!reason || !check.allowed}
+                      title={reason ?? `${activeDev.affiliateName} 파견`}
                       style={{ flexShrink: 0, whiteSpace: 'nowrap', height: 28, fontSize: 11.5 }}
                       onClick={() => sendPlayerToGLeague(p.id)}
                     >
                       <ArrowDownCircle size={12} />
-                      {check.allowed ? 'G-리그 파견' : '파견 불가'}
+                      {check.allowed && !reason ? 'G리그 파견' : '파견 불가'}
                     </button>
                   </div>
                 );
@@ -489,7 +500,7 @@ export function DevelopmentTab() {
           >
             <Info size={15} color="#38bdf8" style={{ flexShrink: 0, marginTop: 1 }} />
             <span>
-              <strong style={{ color: '#38bdf8' }}>G-리그 현실화 규정 (§33):</strong> G-리그 득점은 수비 강도 차이를 반영해{' '}
+              <strong style={{ color: '#38bdf8' }}>게임 내 보정</strong>　산하팀 득점에는 수비 강도 차이를 반영해{' '}
               <strong>0.6배(G-League Adj.)</strong>로 NBA 환산 표기됩니다. 1군 콜업 시 첫 3경기 동안 적응 보정(-15% → -10% → -5%)이 경기 엔진에 실시간 반영됩니다.
             </span>
             <TrendingUp size={15} color="#4ade80" style={{ flexShrink: 0, marginTop: 1 }} />

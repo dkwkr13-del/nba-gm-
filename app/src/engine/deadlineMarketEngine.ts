@@ -728,6 +728,7 @@ export function advanceDeadlineMarket(params: {
           ratings: entry.player.ratings,
           developmentProfile: detailFor(entry.player),
           rookieMeta: entry.player.rookieMeta,
+          gLeagueStats: entry.player.gLeagueStats,
           injury:entry.player.injury,availability:entry.player.availability,recovery:entry.player.recovery,rebound:entry.player.rebound,
           injuryHistory:entry.player.injuryHistory, contractHistory:entry.player.contractHistory,
         };

@@ -260,6 +260,7 @@ export function rolloverToNextSeason(
       ...t,
       players: keptPlayers,
       availability:undefined,twoWayUsage:undefined,minutePlan:undefined,campBonuses:undefined,
+      affiliateLog:undefined,affiliateReviewDate:undefined,
       starterIds:t.starterIds?.filter(id=>keptPlayers.some(p=>p.id===id)),
       payroll: newPayroll,
       ...future,

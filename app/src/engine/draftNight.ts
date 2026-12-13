@@ -42,6 +42,7 @@ export function releasedPlayer(p: Player, team: Team, year: number, cba: CBAConf
     ratings: p.ratings,
     developmentProfile: detailFor(p),
     rookieMeta: p.rookieMeta,
+    gLeagueStats:p.gLeagueStats,
     injuryHistory: p.injuryHistory,
     injury:p.injury,availability:p.availability,recovery:p.recovery,rebound:p.rebound,
     contractHistory: p.contractHistory,

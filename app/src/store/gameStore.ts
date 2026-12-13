@@ -1,5 +1,6 @@
 import type { StartScene } from '../engine/scenario';
 import {finishAll, liveScores, seasonClock} from './seasonClock';
+import {restoreAssignments} from '../engine/affiliateRecord';
 import {affiliateDay} from '../engine/affiliate';
 import {validInstructions} from '../engine/rotationMinutes';
 import {arrangeOpening} from '../engine/openingRoster';
@@ -1746,6 +1747,8 @@ export const useGameStore = create<GameStore>((commit, get) => {
       ratings: fa.ratings,
       developmentProfile: detailFor(fa),
       rookieMeta: fa.rookieMeta,
+      gLeagueStats:fa.gLeagueStats,
+      gLeagueAdaptationGames:fa.gLeagueStats?.gp?3:0,
       injuryHistory:fa.injuryHistory,contractHistory:fa.contractHistory,
       contractEndYear:state.seasonStartYear+1,
       injury:fa.injury??null,availability:fa.availability,recovery:fa.recovery,rebound:fa.rebound,
@@ -1876,6 +1879,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
         ratings: player.ratings,
         developmentProfile: detailFor(player),
         rookieMeta: player.rookieMeta,
+        gLeagueStats:player.gLeagueStats,
         injuryHistory:player.injuryHistory,contractHistory:player.contractHistory,careerId:player.id,
         serviceRecord:player.serviceRecord,serviceYears:player.serviceRecord?.total,injury:player.injury,
         availability:player.availability,recovery:player.recovery,rebound:player.rebound,
@@ -2648,7 +2652,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
     if (idx < 0) return;
 
     const userTeam = state.teams[idx];
-    const res = assignPlayerToGLeague(userTeam, playerId);
+    const res = assignPlayerToGLeague(userTeam, playerId, state.currentDate);
     if (res.error) {
       set({ toast: { message: res.error, tone: 'error' } });
       return;
@@ -2676,7 +2680,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
     if (idx < 0) return;
 
     const userTeam = state.teams[idx];
-    const res = recallPlayerFromGLeague(userTeam, playerId);
+    const res = recallPlayerFromGLeague(userTeam, playerId, state.currentDate);
     if (res.error) {
       set({ toast: { message: res.error, tone: 'error' } });
       return;
@@ -4731,6 +4735,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
       const restoredCup =
         snap.state.nbaCup ?? reconstructNbaCupFromSchedule(snap.state.season, teams, restoredSchedule, yr);
       const staffTeams = teams.map((t) => ensureTeamLockerProfile(ensureTeamStaff(t)));
+      restoreAssignments(staffTeams, snap.state.currentDate);
       const restoredMarket = settleCampExceptions(
         staffTeams, draft.cba, snap.state.freeAgents ?? [], snap.state.freeAgency ?? null
       );

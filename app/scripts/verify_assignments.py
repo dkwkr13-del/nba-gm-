@@ -1,0 +1,91 @@
+"""산하팀 파견·콜업·이력·시즌 종료를 검증하고 개별 저장을 왕복한다."""
+
+from pathlib import Path
+import json
+from tempfile import TemporaryDirectory
+from playwright.sync_api import expect
+from save_fixture import export_game, import_game
+from ui_check import verify
+from verify_world import check_sizes, regular_end
+
+
+def run(page, url, folder, errors, samples):
+    page.set_default_timeout(75000)
+    loc = page.locator
+    click = page.click
+    page.goto(url)
+    click("#select-team-bos")
+    click("#tab-dev")
+    desk = loc("#affiliate-desk")
+    expect(desk).to_contain_text("파견 이력")
+    expect(desk).to_contain_text("481회")
+    veteran = (
+        loc(".dev-gleague-row[data-contract=standard]")
+        .filter(has_text="선수협회")
+        .first
+    )
+    expect(veteran.locator("button[id^=btn-send-gl-]")).to_be_disabled()
+    send = loc(
+        ".dev-gleague-row[data-contract=standard] [id^=btn-send-gl-]:enabled"
+    ).first
+    pid = send.get_attribute("id").removeprefix("btn-send-gl-")
+    send.click()
+    expect(desk.locator(".ad-visit")).to_have_count(1)
+    expect(desk.locator(".ad-visit")).to_contain_text("파견 중")
+    page.locator(".tw-grid .tw-member").first.get_by_text(
+        "G리그 배정", exact=True
+    ).click()
+    for _ in range(2):
+        click("#tab-schedule")
+        click("#btn-sim-30d")
+        click("#tab-dev")
+        expect(loc("#btn-recall-" + pid)).to_be_visible(timeout=60000)
+    click("#btn-recall-" + pid)
+    expect(desk).to_contain_text("소집")
+    click("#btn-send-gl-" + pid)
+    expect(desk.locator(".ad-visit")).to_have_count(3)
+    expect(desk).to_contain_text("2명")
+    click("#tab-schedule")
+    click("#btn-sim-30d")
+    click("#tab-dev")
+    with TemporaryDirectory() as scratch:
+        path = export_game(page, samples or Path(scratch), "11-affiliate")
+        raw = json.loads(path.read_text())["state"]
+        t = next(t for t in raw["teams"] if t["id"] == "BOS")
+        log = t["affiliateLog"]["entries"]
+        person = next(p for p in t["players"] if p["id"] == pid)
+        assert (
+            len(log) == 3
+            and sum(v["games"] for v in log if v["playerId"] == pid)
+            == person["gLeagueStats"]["gp"]
+            > 0
+        )
+        page.reload()
+        import_game(page, path, 2)
+        click("#tab-dev")
+        expect(desk.locator(".ad-visit")).to_have_count(3)
+        desk.locator(".ad-visit details").first.locator("summary").click()
+        check_sizes(page, desk, folder, "145-affiliate")
+        page.select_option("#ad-club", "all")
+        page.select_option("#ad-kind", "standard")
+        expect(desk.locator(".ad-visit").first).to_be_visible()
+        assert desk.locator(".ad-visit").count() > 2
+        page.select_option("#ad-exit", "소집")
+        assert all("소집" in t for t in desk.locator(".ad-visit").all_inner_texts())
+        desk.locator(".ad-sources summary").click()
+        check_sizes(page, desk, folder, "146-league")
+        page.select_option("#ad-club", "BOS")
+        page.select_option("#ad-kind", "twoWay")
+        expect(desk.locator(".ad-visit")).to_have_count(0)
+        page.select_option("#ad-exit", "active")
+        expect(desk.locator(".ad-visit")).to_have_count(1)
+    regular_end(page)
+    click("#tab-dev")
+    expect(desk).to_contain_text("일정 종료")
+    expect(loc(".dev-gleague-row.assigned")).to_have_count(0)
+    expect(loc("[id^=btn-send-gl-]:enabled")).to_have_count(0)
+    assert not errors, errors
+
+
+if __name__ == "__main__":
+    verify(run, "G리그", samples=True)
