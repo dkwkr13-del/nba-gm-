@@ -130,7 +130,7 @@ const negBird = (p, kind) => kind === 'resign' && typeof birdType === 'function'
 const negNtcOk = (p, kind) => negBird(p, kind) && yosOf(p) >= 8 && birdN(p).n >= 4;
 function negRange(p, kind) { const ty = kind === 'resign' && typeof birdType === 'function' ? birdType(p) : 'non'; return { ymin: ty === 'early' ? 2 : 1, ymax: ty === 'full' ? 5 : 4, max: maxFor(p), min: minHit(p, G.year, 2) }; }
 function negAsk(p, kind) {   /* 선수 요구 = 시장가(p.sal·p.years, marketOffer) · 재계약은 기분이 낮으면 더 요구(resign과 같은 비율) · 맥스 한도 */
-  const bump = kind === 'resign' ? 1 + Math.max(0, 60 - (p.mood || 60)) * .004 : 1; return { sal: Math.min(p.sal * bump, maxFor(p)), yrs: Math.max(1, p.years || 1) };
+  const bump = kind === 'resign' ? 1 + Math.max(0, 60 - (p.mood || 60)) * .004 : 1; const R = negRange(p, kind); return { sal: Math.min(p.sal * bump, maxFor(p)), yrs: Math.min(R.ymax, Math.max(R.ymin, p.years || 1)) };   /* 요구 기간도 규정 안(FA 최대 4년 — 시장 제안이 5년이어도) */
 }
 const negTerms = (sal, yrs, opt, ntc) => ({ sal: Math.round(+sal * 1000) / 1000, yrs: Math.round(+yrs), opt: opt === 'PO' || opt === 'TO' ? opt : '', ntc: !!ntc && ntc !== '0' && ntc !== 'no' });
 function negLegal(p, kind, T) {

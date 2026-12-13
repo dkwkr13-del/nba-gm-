@@ -161,7 +161,10 @@ function rmLeague(title, body, pid) { addMsg({ from: '리그 소식', type: 'lea
 // 공식 트레이드(AI 간) 중 스타 포함 → 소식함
 function rmTradeWatch() {
   const L = G.tradeLog || []; if (G.rmTl == null || G.rmTl > L.length) G.rmTl = L.length;
-  for (; G.rmTl < L.length; G.rmTl++) { const e = L[G.rmTl]; if (e.with != null || e.a === G.user || e.b === G.user || e.a == null) continue;
+  for (; G.rmTl < L.length; G.rmTl++) { const e = L[G.rmTl];
+    if (e.multi) { if (e.multi.includes(G.user)) continue; const st = e.mv.filter(m => m.k === 'p').map(m => rmByName(m.n)).filter(rmStar); if (!st.length) continue;   /* 다자 트레이드(2026-12-13): 이동마다 한 줄 */
+      rmLeague(`[공식] ${e.multi.length}팀 트레이드: ${st.map(p => p.name).join(', ')} 이적`, `${e.multi.map(t => `${ABBR[t]} 받음: ${e.mv.filter(m => m.to === t).map(m => m.n).join(', ')}`).join('\n')}\n리그 사무국 승인 완료(공식 발표).`, st[0].id); continue; }
+    if (e.with != null || e.a === G.user || e.b === G.user || e.a == null) continue;
     const st = e.give.concat(e.get).map(rmByName).filter(rmStar); if (!st.length) continue;
     rmLeague(`[공식] 트레이드: ${st.map(p => p.name).join(', ')} 이적`, `${ABBR[e.a]} → ${ABBR[e.b]}: ${e.give.join(', ')}\n${ABBR[e.b]} → ${ABBR[e.a]}: ${e.get.join(', ')}\n리그 사무국 승인 완료(공식 발표).`, st[0].id); }
 }
@@ -216,7 +219,7 @@ function rmOffSeason() { for (const r of ensureRumor()) if (r.st === 'open' && (
 // ── 단장 공개 발언 · 기자 모순 지적 ──
 function pubSayAdd(o) { G.pubSay = G.pubSay || []; G.psId = (G.psId || 0) + 1; G.pubSay.push(Object.assign({ id: G.psId, y: G.year, ph: G.phase, day: rmDay(), d: dateStr(), st: 'open', tl0: (G.tradeLog || []).length }, o)); if (G.pubSay.length > 60) G.pubSay.shift(); }
 const PS_TXT = { keep: '선수 잔류 공개 성명', contend: '시즌 전망: 우승권 도전', rebuild: '시즌 전망: 리빌딩' }, PS_ST = { open: '유효', kept: '지킴', broken: '번복', lapsed: '기한 지남' };
-function psOurSide(e) { const u = G.user; if (e.with != null) return { out: e.give, inn: e.get, t: e.with }; if (e.a === u) return { out: e.give, inn: e.get, t: e.b }; if (e.b === u) return { out: e.get, inn: e.give, t: e.a }; return null; }
+function psOurSide(e) { const u = G.user; if (e.multi) { if (!e.multi.includes(u)) return null; const o = e.mv.filter(m => m.from === u); return { out: o.map(m => m.n), inn: e.mv.filter(m => m.to === u).map(m => m.n), t: o.length ? o[0].to : e.multi.find(t => t !== u) }; } if (e.with != null) return { out: e.give, inn: e.get, t: e.with }; if (e.a === u) return { out: e.give, inn: e.get, t: e.b }; if (e.b === u) return { out: e.get, inn: e.give, t: e.a }; return null; }
 function pubSayCheck() {
   const L = G.tradeLog || []; for (const s of G.pubSay || []) { if (s.st !== 'open') continue;
     if (s.y !== G.year) { s.st = s.kind === 'keep' ? 'kept' : 'lapsed'; continue; }

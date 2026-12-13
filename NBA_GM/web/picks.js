@@ -101,6 +101,7 @@ const PICK2_PREM = s => s <= 35 ? 0 : s === 36 ? .6 : s <= 45 ? .8 : .5;   // �
 const slotVal = s => { const i = clamp(Math.round(s), 1, 60); return PICK_VAL[i - 1] + PICK2_PREM(i); };
 function aiPickVal(t, k, mo) {
   if (typeof k === 'string') k = pickById(k); if (!k) return 0;
+  if (typeof AIV_MEMO !== 'undefined' && AIV_MEMO) { const key = 'K' + t + '|' + k.id + '|' + (mo || ''); let v = AIV_MEMO.get(key); if (v === undefined) { AIV_MEMO = null; try { v = aiPickVal(t, k, mo); } finally { AIV_MEMO = MT_MEMO_CUR; } AIV_MEMO.set(key, v); } return v; }
   if (k.cur) { return slotVal(k.slot + 1) * (typeof plPickMul === 'function' ? plPickMul(t, mo) : (() => { const m = mo || teamMode(t); return m === 'rebuild' ? 1.3 : m === 'contend' ? .75 : 1; })()); }   /* 진행 중인 드래프트 순번: 순번이 확정돼 있으므로 가치표 그대로 */
   const yo = Math.max(0, k.y - draftYearNow()), w = Math.min(.85, .15 + .2 * yo), proj = projSlot(k.orig) * (1 - w) + 15.5 * w, sd = 2.5 + 2.5 * yo;
   let v = 0, W = 0; for (let s = 1; s <= 30; s++) { const ww = Math.exp(-((s - proj) ** 2) / (2 * sd * sd)); W += ww;

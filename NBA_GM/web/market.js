@@ -17,7 +17,7 @@ function aiTradeEval(t, inP, outP, inK, outK, o = {}) {
   if (o.req) need *= TRQ_NEED;   // 트레이드를 요청한 선수: 판매 팀이 오래 끌지 못한다(협상력 하락)
   if (o.panic) need *= .6;   // 데드라인 직전 셀러 요구치 하락 (룰_트레이드FA: 데드라인 패닉)
   if (o.fair) need = Math.max(0, need * .35);   // 사용자에게 먼저 내는 제안: 시장가 기준 '약간 손해 없는' 수준 (사용자 내부 사정은 모름)
-  return { gain, need, ok: gain >= need && !(fa && fa.block), core, bad: inP.filter((p, i) => vP[i] < -3), chem: ch && ch.note, chemAdj: ch ? ch.adj : 0, needAdj: nd };
+  return { gain, need, ok: gain >= need && !(fa && fa.block), block: !!(fa && fa.block), core, bad: inP.filter((p, i) => vP[i] < -3), chem: ch && ch.note, chemAdj: ch ? ch.adj : 0, needAdj: nd };
 }
 
 // 구매 팀 b가 판매 팀 s의 선수 X를 사기 위한 제안 패키지 (선수 최대 3 + 지명권 최대 3)
@@ -92,7 +92,7 @@ function sellCands(s) { const m = teamMode(s); if (typeof plSells === 'function'
 function aiTryTrade(panic, tag) {
   const sellers = [...Array(30).keys()].filter(t => t !== G.user && (typeof plSells === 'function' ? plSells(t) : teamMode(t) !== 'contend')); if (!sellers.length) return 0;
   const s = sellers[Math.floor(rnd() * sellers.length)];
-  for (const X of sellCands(s)) { const bid = bestBid(s, X, [], { panic }); if (bid) { if (!panic && !tag && typeof negOpen === 'function' && AINEG_ON) { if (negOpen(bid)) return 1; continue; } const r = doBid(bid, tag || 'ai'); if (r.ok) return 1; } }
+  for (const X of sellCands(s)) { const bid = bestDeal(s, X, [], { panic }); if (bid) { if (!bid.multi && !panic && !tag && typeof negOpen === 'function' && AINEG_ON) { if (negOpen(bid)) return 1; continue; } const r = doDeal(bid, tag || 'ai'); if (r.ok) return 1; } }
   return 0;
 }
 // 트레이드 데드라인: 리빌딩 팀들이 차례로 시장에 내놓고, 경쟁 팀들이 실제 패키지로 입찰 (최고 제안 채택)
@@ -101,7 +101,7 @@ function aiTryTrade(panic, tag) {
 const DL_SELLERS = 12, DL_CANDS = 2, DLWK_TRIES = 6, tradeP = d => d >= 38 ? .04 : d >= 30 ? .01 : .003;   /* 1월 9일 이후: 마감 전 몇 주 협상이 열리고(aineg.js) 대부분 마감 주에 성사 */
 function aiDeadline() {
   let n = 0; const sellers = [...Array(30).keys()].filter(t => t !== G.user && (typeof plRebuilding === 'function' ? plRebuilding(t) : teamMode(t) === 'rebuild')).sort(() => rnd() - .5).slice(0, DL_SELLERS);
-  for (const s of sellers) for (const X of sellCands(s).slice(0, DL_CANDS)) { const bid = bestBid(s, X, [], { panic: true }); if (bid && doBid(bid, 'deadline').ok) n++; }
+  for (const s of sellers) for (const X of sellCands(s).slice(0, DL_CANDS)) { const bid = bestDeal(s, X, [], { panic: true }); if (bid && doDeal(bid, 'deadline').ok) n++; }
   return n;
 }
 // 마감 주간 연봉 덜기(2026-12-12): 사치세를 내는 AI 팀이 벤치 선수를 로스터 자리가 빈 팀에 넘기고 2라운드 지명권만 주고받는다.
@@ -191,6 +191,88 @@ function aiProposalToUser() {
   return null;
 }
 
+// ═══ AI 다자 트레이드 (2026-12-13, 룰_트레이드FA [3·4팀 트레이드]) ═══
+/* 실제: 3팀 이상 트레이드는 2009~2019 시즌당 평균 4.5건, 2019-20~2022-23 평균 약 8건(RealGM 2023-11). 2024-25 시즌 중 트레이드 25건 중 5건이 다자
+   (Doncic·Davis 3팀, Fox·LaVine 3팀, Butler 5팀, Middleton·Kuzma 4팀, Smart 3팀 — Hoops Rumors). 대부분 두 팀의 본 거래에 다른 팀이 끼어
+   판매 팀이 원치 않는 계약을 대신 받아 주고 지명권을 받거나, 비슷한 연봉의 선수를 판매 팀에 보내는 구조다.
+   게임: 구매 팀 b가 급여를 맞추려고 넣어야 하는데 판매 팀 s가 원치 않는 계약(aiVal(s) −2 ~ −15)을 흡수 팀 c가 받는다.
+   c는 ① 캡 여유·TPE로 받고 가장 싼 2라운드 1장을 돌려주거나 ② 비슷한 연봉의 선수 Y를 s에 보낸다. c가 손해면 b가 지명권(1라운드 1장까지)을 얹는다.
+   흡수 팀 1곳 = 3팀, 2곳 = 4팀. 판매 팀은 2팀 거래보다 조금 더(MT_FRICTION) 남아야 다자 구성을 고르고, 흡수 팀은 연봉 덜기를 받는 팀(dumpTry)처럼
+   손해만 아니면 받는다. 판매 시도 때마다 2팀 제안과 비교해 판매 팀에 더 남는 쪽을 고른다(bestDeal). 난수 없음(결정적). */
+const MT_AI_ABS = 8;   /* 흡수 후보 수 */
+/* 흡수 후보: ① 캡 여유·TPE로 그냥 받는 팀(대가로 가장 싼 2라운드 1장을 돌려줌) ② 비슷한 연봉의 선수 Y를 판매 팀 s에 보내며 받는 팀(Y는 s가 원하는 선수).
+   판매 팀이 원치 않는 계약(aiVal(s) ≤ −2)도 다른 팀에겐 덜 나쁠 수 있다(리빌딩 팀이 싫어하는 베테랑을 우승 경쟁 팀은 쓴다) — 그 차이가 다자 거래의 이유다 */
+/* 흡수 후보 팀마다 변하지 않는 것(돌려줄 2라운드 지명권·급여·내보낼 수 있는 선수)은 한 번의 탐색(bestMulti) 안에서 한 번만 계산한다 — 결과는 같고 속도만 다르다 */
+function mtTeamInfo(c) { const key = 'TI' + c, M = MT_MEMO_CUR; if (M && M.has(key)) return M.get(key);
+  const back = picksOf(c).filter(q => q.rd === 2 && !q.cur && !(typeof frzOf === 'function' && frzOf(q))).sort((x, y) => aiPickVal(c, x) - aiPickVal(c, y))[0];
+  const ys = G.teams[c].filter(q => tradeSal(q) > 0 && !q.td && !q.tw && !(q.pro && q.pro.y === G.year) && !tradeBlockFA(q) && !(typeof trqOpen === 'function' && trqOpen(q)) && !isCore(c, q)).map(q => [q, tradeSal(q)]);
+  const r = { back, pay: payroll(c), n: G.teams[c].length, tpe: tpeList(c), ys }; if (M) M.set(key, r); return r; }
+function mtAbsCands(s, F, ex) { const M = MT_MEMO_CUR, key = M && 'AC' + s + '|' + F.map(p => p.id).join(',') + '|' + ex.slice().sort((a, b) => a - b).join(','); let r = M && M.get(key);
+  if (!r) { r = mtAbsCands0(s, F, ex); if (M) M.set(key, r); } return r.map(a => Object.assign({}, a)); }   /* 같은 탐색 안에서 같은 질문이면 저장해 둔 답(호출하는 쪽이 K를 붙이므로 복사본) */
+function mtAbsCands0(s, F, ex) { const sal = F.reduce((a, p) => a + tradeSal(p), 0), k = price(G.year), cap = capNow(), L = [], vF = c => F.reduce((a, p) => a + aiVal(c, p), 0);   /* 흡수 팀은 그 계약을 덜 나쁘게 보는 팀부터(팀 기조·연봉 여유에 따라 같은 계약도 값이 다르다) */
+  for (let c = 0; c < 30; c++) { if (ex.includes(c) || c === G.user) continue; const I = mtTeamInfo(c);
+    if (I.back && I.n + F.length <= 15 && (I.pay + sal <= cap + 1e-6 || I.tpe.some(x => x.left + .25 * k >= sal))) { L.push({ c, F, Y: null, back: I.back, sc: vF(c) }); continue; }
+    if (I.n + F.length - 1 > 15) continue;
+    const lo = (sal - .1 * k) / 1.25, hi = sal * 1.25 + .1 * k, ys = I.ys.filter(([q, v]) => v >= lo && v <= hi && aiVal(s, q) > 0); if (!ys.length) continue; const v0 = vF(c);
+    const Y = ys.map(([q]) => [q, v0 - aiVal(c, q) + .5 * aiVal(s, q)]).sort((a, b) => b[1] - a[1])[0];
+    L.push({ c, F, Y: Y[0], back: null, sc: Y[1] }); }
+  return L.sort((a, b) => b.sc - a.sc).slice(0, MT_AI_ABS); }
+function buildMulti(b, s, X, o = {}) {
+  if (b === s || X.team !== s || b === G.user || s === G.user) return null;
+  const unw = G.teams[b].filter(p => !isCore(b, p) && tradeSal(p) > 0 && aiVal(s, p) <= -2 && aiVal(s, p) >= -15 && !p.td && !(p.pro && p.pro.y === G.year) && !tradeBlockFA(p) && !(typeof trqOpen === 'function' && trqOpen(p))).sort((a, c) => aiVal(s, c) - aiVal(s, a));   /* 덜 나쁜 계약부터(아무도 원치 않는 큰 악성 계약은 흡수 팀도 못 받는다) */
+  if (!unw.length) return null;
+  const ok = (t, iP, oP, iK, oK, oo, fr = MT_FRICTION) => { const e = aiTradeEval(t, iP, oP, iK, oK, oo || {}); return { e, ok: e.ok && e.gain >= e.need + fr }; };
+  const pool = G.teams[b].filter(p => !isCore(b, p) && !unw.includes(p) && aiVal(s, p) > 0 && !(typeof trqOpen === 'function' && trqOpen(p))).map(p => [p, aiVal(b, p)]).sort((a, c) => a[1] - c[1]);
+  const xv = aiVal(b, X), r1Max = xv >= 30 ? (o.req && xv >= 60 ? 4 : 3) : xv >= 18 ? 2 : 1, bNeed = ((typeof plWinNow === 'function' ? plWinNow(b) : teamMode(b) === 'contend') ? .5 : 2) - (o.panic ? 3 : 0);   /* 흡수 팀·구매 팀은 2팀 거래와 같은 기준, 다자 구성을 짜는 판매 팀만 마찰분을 더 원한다 */
+  const pickFree = q => !q.cur && !(typeof frzOf === 'function' && frzOf(q));
+  /* 흡수 팀은 연봉 덜기 거래를 받는 팀(dumpTry)과 같은 기준: 손해만 아니면 받는다(재정 한도는 그대로) */
+  const absOk = a => { const e = aiTradeEval(a.c, a.F, a.Y ? [a.Y] : [], a.K, a.back ? [a.back] : []); return e.gain >= 0 && !e.block; };
+  // 흡수할 계약: 연봉 큰 순으로 1~2명. 2명이면 한 팀이 다 받거나(3팀) 두 팀이 나눠 받는다(4팀)
+  for (const [nF, i0] of [[1, 0], [1, 1], [2, 0]]) { if (i0 + nF > unw.length) continue;
+    const F = unw.slice(i0, i0 + nF), splits = nF === 2 ? [[F], [[F[0]], [F[1]]]] : [[F]];
+    for (const parts of splits) {
+      const G2 = [], toS = [], abs = [], usedK = []; let fail = false;
+      for (const part of parts) { const cs = mtAbsCands(s, part, [s, b].concat(abs.map(a => a.c))); let done = false;
+        for (const a of cs) { if (abs.some(z => z.c === a.c)) continue; a.K = [];
+          const kp = picksOf(b).filter(q => pickFree(q) && !usedK.includes(q)).sort((x, y) => aiPickVal(b, x) - aiPickVal(b, y));
+          /* 받는 지명권은 평가에 그대로 더해진다(aiTradeEval: 선수 몫 + 지명권 값의 합) → 지명권 없이 한 번 평가하고, 붙일 순서대로 더해 처음 0을 넘는 개수부터 실제 평가로 확인(같은 결과, 평가 횟수만 줄임) */
+          const seq = []; for (let n = 0; n < 4; n++) { const q = kp.find(z => !seq.includes(z) && (z.rd === 2 || seq.filter(y => y.rd === 1).length < 1)); if (!q) break; seq.push(q); }
+          const e0 = aiTradeEval(a.c, a.F, a.Y ? [a.Y] : [], [], a.back ? [a.back] : []); if (e0.block) continue;
+          let n0 = 0, cum = e0.gain; while (n0 < seq.length && cum < -1e-9) cum += aiPickVal(a.c, seq[n0++]); if (cum < -1e-9) continue;
+          a.K = seq.slice(0, n0); for (let n = n0; n <= seq.length; n++) { if (absOk(a)) { done = true; break; } if (n === seq.length) break; a.K.push(seq[n]); }
+          if (done) { abs.push(a); usedK.push(...a.K); break; } }
+        if (!done) { fail = true; break; } }
+      if (fail) continue;
+      const mv = () => { const L = [{ k: 'p', id: X.id, from: s, to: b }]; for (const p of G2) L.push({ k: 'p', id: p.id, from: b, to: s }); for (const q of toS) L.push({ k: 'k', id: q.id, from: b, to: s });
+        for (const a of abs) { for (const p of a.F) L.push({ k: 'p', id: p.id, from: b, to: a.c }); for (const q of a.K) L.push({ k: 'k', id: q.id, from: b, to: a.c }); if (a.back) L.push({ k: 'k', id: a.back.id, from: a.c, to: b }); if (a.Y) L.push({ k: 'p', id: a.Y.id, from: a.c, to: s }); } return L; };
+      const T = [s, b].concat(abs.map(a => a.c)), Ys = abs.filter(a => a.Y).map(a => a.Y);
+      // 판매 팀: 흡수 팀 선수(Y)에 b의 지명권(1R 상한)·선수를 더해 만족할 때까지 — 구매 팀에 부담이 가장 적은 것부터
+      const sOk = () => ok(s, G2.concat(Ys), [X], toS, [], { panic: o.panic, req: o.req }), bG = () => aiTradeEval(b, [X], G2.concat(...abs.map(a => a.F)), abs.filter(a => a.back).map(a => a.back), toS.concat(...abs.map(a => a.K))).gain;
+      let se = sOk();
+      for (let st = 0; st < 5 && !se.ok; st++) { let best = null;
+        const tryAdd = (arr, x) => { arr.push(x); const e = sOk(), g = bG(); arr.pop(); if (g < bNeed) return; const sc = e.ok ? 1e3 + g : e.e.gain; if (!best || sc > best.sc) best = { arr, x, sc, e }; };
+        if (toS.length < 3) for (const q of picksOf(b)) if (pickFree(q) && !usedK.includes(q) && !toS.includes(q) && (q.rd === 2 || toS.filter(z => z.rd === 1).length < r1Max)) tryAdd(toS, q);
+        if (G2.length < 2) for (const [p] of pool) if (!G2.includes(p)) tryAdd(G2, p);
+        if (!best || best.e.e.gain <= se.e.gain) break; best.arr.push(best.x); se = best.e; }
+      if (!se.ok || bG() < bNeed) continue;
+      const lg = mtLegal(T, mv()); if (!lg.ok) continue;
+      return { multi: true, T, mv: mv(), b, s, X, sGain: se.e.gain, sSurplus: se.e.gain - se.e.need - MT_FRICTION, bGain: bG() };
+    }
+  }
+  return null;
+}
+const MT_AI_BUY = 6;   /* 다자 구성을 따져 보는 구매 후보: 그 선수를 가장 높게 보는 팀 6곳 */
+let MT_MEMO_CUR = null;
+function bestMulti(s, X, exclude = [], o = {}) { AIV_MEMO = MT_MEMO_CUR = new Map(); try { return bestMulti0(s, X, exclude, o); } finally { AIV_MEMO = MT_MEMO_CUR = null; } }
+function bestMulti0(s, X, exclude = [], o = {}) { let best = null;
+  const B = [...Array(30).keys()].filter(b => b !== s && !exclude.includes(b) && b !== G.user && !((typeof plRebuilding === 'function' ? plRebuilding(b) : teamMode(b) === 'rebuild') && X.age >= 27)).map(b => [b, aiVal(b, X)]).sort((a, c) => c[1] - a[1]).slice(0, MT_AI_BUY).map(x => x[0]);
+  for (const b of B) {
+    const m = buildMulti(b, s, X, o), sc = x => x.sSurplus + (o.pref && o.pref.includes(x.b) ? 2 : 0); if (m && (!best || sc(m) > sc(best))) best = m; }
+  return best; }
+/* 2팀 제안과 다자 제안 중 판매 팀에 더 남는 쪽(다자 쪽은 이미 마찰분 MT_FRICTION을 빼고 비교). 실제로도 다자 구조는 2팀으로 안 맞거나 덜 남을 때 짠다 */
+function bestDeal(s, X, exclude = [], o = {}) { const two = bestBid(s, X, exclude, o), m = bestMulti(s, X, exclude, o); return m && (!two || m.sSurplus > two.sSurplus) ? m : two; }
+const doDeal = (d, tag) => d.multi ? mtExec(d.T, d.mv, {}, tag) : doBid(d, tag);
+
 // ═══ 트레이드 요청 (2026-12-13, 룰_트레이드FA [트레이드 요청]) ═══
 /* 실제 공개 요청(2018~2025 보도 기준): 올스타급은 시즌당 약 1.6명 — Kawhi Leonard·Jimmy Butler(2018)·Anthony Davis·James Harden(2020·2023)·Ben Simmons·Kevin Durant·Kyrie Irving·
    Damian Lillard·Jimmy Butler(2025)·De'Aaron Fox 등. 약 70%가 오프시즌(드래프트 뒤~캠프 전), 나머지는 시즌 중 12월~마감 전. 거의 모두 1년 안에 트레이드됐고(대개 1~3개월, Davis·Simmons는 5~8개월),
@@ -252,7 +334,7 @@ function trqTick() {
     if (q.t === G.user) { p.mood = Math.min(p.mood == null ? 45 : p.mood, 45); if (q.ans === 'shop' && trqCanTrade() && hrand('trqp', q.id, G.clock || 0) < .1) trqPropose(p, q); continue; }
     if (!trqCanTrade()) continue; const dl = ph === 'reg' && S && S.day >= DEADLINE_DAY - 4;
     const pr = dl ? 1 : ph === 'off' ? .6 : ph === 'pre' ? .25 : ph === 'reg' ? .08 : 0; if (hrand('trqt', q.id, G.clock || 0) >= pr) continue;
-    const bid = bestBid(q.t, p, [], { panic: dl, req: true, pref: q.want }); if (bid && doBid(bid, 'treq').ok) n++; }
+    const bid = bestDeal(q.t, p, [], { panic: dl, req: true, pref: q.want }); if (bid && doDeal(bid, 'treq').ok) n++; }
   return n;
 }
 function trqWaivers(s, k, excl) {   /* 방출 후보: 최저 연봉 2배 이하·계약 2년 이하·핵심 아님, 추정 OVR 낮은 순 */

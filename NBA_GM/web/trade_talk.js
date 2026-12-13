@@ -19,7 +19,9 @@ function teamMode0(t) {
 }
 const MODE_KO = { contend: '우승 경쟁', rebuild: '리빌딩', middle: '중위권 정비' };
 // AI 단장의 선수 평가: 추정 OVR·나이·계약만 사용 (실제 OVR·잠재 접근 금지 — N11)
-function aiVal(t, p, mo) {
+let AIV_MEMO = null;   /* 다자 구성 탐색(market.js bestMulti) 동안만 켜는 계산 캐시 — 그동안 게임 상태는 바뀌지 않는다 */
+function aiVal(t, p, mo) { if (AIV_MEMO) { const k = t + '|' + p.id + '|' + (mo || ''); let v = AIV_MEMO.get(k); if (v === undefined) { v = aiVal0(t, p, mo); AIV_MEMO.set(k, v); } return v; } return aiVal0(t, p, mo); }
+function aiVal0(t, p, mo) {
   if (isRight(p) && typeof stashVal === 'function') return stashVal(t, p, mo);   /* 해외 스태시 권리: 원 지명 순번 가치의 20~50% */
   const est = freshRight(p) && typeof aiView === 'function' ? aiView(t, p).est : p.est;   /* 드래프트 당일 방금 지명된 선수: 우리 스카우트 추정이 아니라 그 팀 자체 관측 */
   if (typeof AIPL_ON !== 'undefined' && AIPL_ON && typeof aiValPl === 'function') return aiValPl(t, p, est, mo);   /* 구단 계획·성장·부상 이력 반영(aiplan.js) */
@@ -329,7 +331,8 @@ function mtExec(teams, mv, pr = {}, tag = 'user') {
   if (typeof curPickPush === 'function') curPickPush(); for (const t of T) assignRoles(t);
   const nm = m => m.k === 'p' ? m.P.name : pickName(m.K, true), line = T.map(t => `${ABBR[t]} 받음: ${mv.filter(m => m.to === t).map(nm).join(', ')}`).join(' / ');
   say(`${T.length}팀 트레이드: ${line}`, 'trade');
-  G.tradeLog = G.tradeLog || []; G.tradeLog.push({ d: dateStr(), y: G.year, multi: T.slice(), mv: mv.map(m => ({ k: m.k, n: nm(m), from: m.from, to: m.to })), ai: tag !== 'user', tag });
+  G.tradeLog = G.tradeLog || []; G.tradeLog.push({ d: dateStr(), y: G.year, multi: T.slice(), mv: mv.map(m => ({ k: m.k, n: nm(m), from: m.from, to: m.to })), ai: tag !== 'user', tag,
+    a: T[0], b: T[1], give: mv.filter(m => m.from === T[0]).map(nm), get: mv.filter(m => m.to === T[0]).map(nm) });   /* a·b·give·get: 2팀 거래 원장과 같은 칸(첫 구단 기준) — 원장을 읽는 기존 코드용. 전체 이동은 mv */
   if (tag === 'user') for (const t of T) if (t !== G.user) { const gm = G.people && G.people[gmOf(t).id]; if (gm) { gm.trust = (gm.trust || 0) + .2; remember(gm.id, 'trade_done', `${T.length}팀 트레이드 체결`); } }
   return Object.assign(lg, { ok: true, msg: `${T.length}팀 트레이드 성사` }); }
 function mtPropose(teams, mv, pr = {}) {   /* 사용자 제안: 모든 상대 구단이 동시에 판단. 한 팀이라도 거절하면 무산 */
