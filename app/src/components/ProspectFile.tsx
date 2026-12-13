@@ -493,7 +493,7 @@ function Games({ p, rep }: { p: DraftProspect; rep: ProspectScoutReport }) {
         )}
       </div>
       <h4>
-        가상 쇼케이스{' '}
+        {games.some(g=>g.club)?'독립 리그 · 가상 경기':'공개 경기'}{' '}
         <small>
           출전 {avg.played}경기 · 결장 {avg.missed}경기
         </small>
@@ -504,7 +504,7 @@ function Games({ p, rep }: { p: DraftProspect; rep: ProspectScoutReport }) {
         </small>
       ))}
       {!games.length ? (
-        <p>시즌 중 가상 쇼케이스에 출전하면 기록이 쌓입니다.</p>
+        <p>소속팀 경기가 끝나면 기록이 쌓입니다.</p>
       ) : (
         <>
           <div className="dr-note">
@@ -525,7 +525,7 @@ function Games({ p, rep }: { p: DraftProspect; rep: ProspectScoutReport }) {
                     <tr key={g.date}>
                       <td>{g.date.slice(5)}</td>
                       <td colSpan={5} className="dr-down">
-                        부상 관리 · 결장
+                        {g.healthyDnp?'벤치 대기':'부상 관리 · 결장'}
                       </td>
                     </tr>
                   ) : (
@@ -636,7 +636,7 @@ export function ProspectFile({
         </div>
         {rep.setbacks?.length && (
           <small>
-            쇼케이스 결장 {averages(rep.games ?? []).missed}경기 ·{' '}
+            부상 결장 {averages(rep.games ?? []).missed}경기 ·{' '}
             {rep.setbacks.at(-1)!.returnOn > currentDate ? '회복 중' : '출전 가능'}
           </small>
         )}

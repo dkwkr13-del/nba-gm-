@@ -24,7 +24,7 @@ import { canSign, negotiate } from '../engine/negotiation';
 import { remember } from '../engine/gmRelations';
 import { detailFor, preparePlayer } from '../engine/playerGrowth';
 import { create } from 'zustand';
-import { startWorld, nextWorldClass, eligibleClass } from '../engine/prospectWorld';
+import { startWorld, nextWorldClass, eligibleClass, toggleWatch } from '../engine/prospectWorld';
 import rawLeagueData from '../data/leagueData.json';
 import {
   advanceAllStarWeekendProgress,
@@ -311,6 +311,7 @@ interface GameStore {
   clearCounterOfferDraft: () => void;
 
   // Draft Scouting, Combine, Private Workouts & My Big Board
+  watchProspect: (id:string) => Promise<void>;
   assignScout: (scoutId: string, prospectId: string) => Promise<void>;
   dispatchItinerary: (scoutId:string,ids:string[]) => Promise<void>;
   cancelScout: (scoutId: string) => Promise<void>;
@@ -1173,6 +1174,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
       toast: { message: `${team.name} 2026-27 프리시즌 시작! 소식함과 미디어 데이를 확인하세요.`, tone: 'success' },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  watchProspect: async(id)=>{
+    const {scouting}=get();
+    if(!scouting)return;
+    const next=toggleWatch(scouting,id);
+    if(next===scouting)return;
+    set({scouting:next});
+    await get().saveToSlot(0,'자동 저장 (AUTO)');
   },
 
   assignScout: async (scoutId, prospectId) => {

@@ -1,5 +1,5 @@
 import { roll } from './playerGrowth';
-import {profileOf} from './draftClass';
+import { profileOf } from './draftClass';
 import { addDaysIso } from '../utils/format';
 import type { ProspectGame, ScoutingState } from '../types/game';
 import type { ProspectWorld, Amateur, School, LeagueCode, Fixture } from './prospectWorld';
@@ -95,7 +95,7 @@ export function createSchools(seed: string) {
   }
   return clubs;
 }
-export function standings(world: ProspectWorld, league: LeagueCode) {
+export function standings(world: Pick<ProspectWorld, 'clubs'>, league: LeagueCode) {
   return Object.values(world.clubs)
     .filter((t) => t.league === league)
     .sort(
@@ -329,7 +329,7 @@ function finish(
         club: club.id,
         opponent: foe.id,
         round: fixture.stage,
-        healthyDnp: !injured && !box.min || undefined,
+        healthyDnp: (!injured && !box.min) || undefined,
         minutes: box.min,
         points: box.pts,
         assists: box.ast,
@@ -345,9 +345,14 @@ function finish(
       };
       (rep.games ??= []).push(g);
     }
-    const risk=draw();
+    const risk = draw();
     // 최대 위험 범위를 넘긴 경우에는 선수의 상세 속성을 생성할 필요가 없다.
-    if (available > 6 && box.min > 0 && risk < .065 && risk < (0.006 + box.min * 0.00049) * (1.5-profileOf(member.player).hidden.durability)) {
+    if (
+      available > 6 &&
+      box.min > 0 &&
+      risk < 0.065 &&
+      risk < (0.006 + box.min * 0.00049) * (1.5 - profileOf(member.player).hidden.durability)
+    ) {
       available--;
       const days = draw() < 0.08 ? 35 + Math.floor(draw() * 46) : 4 + Math.floor(draw() * 17);
       member.returnOn = addDaysIso(date, days);

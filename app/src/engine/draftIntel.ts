@@ -99,7 +99,7 @@ export function observe(
     date,
     games,
     method:
-      (games ? '현장 및 영상' : '경기 영상 분석') +
+      (games ? '현장 및 영상' : rep.games?.some(g=>g.minutes&&g.date<=date)?'경기 영상 분석':'현장 예비 평가 · 출전 표본 없음') +
       ' · ' +
       zone +
       (contacts ? ' ' + contacts + '회 경험' : '') +

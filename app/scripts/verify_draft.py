@@ -40,11 +40,16 @@ def verify_seasons(
         forfeits = int(2030 <= year <= 2033)
         board()
         candidates = page.locator(".dr-list .dr-player")
-        if offset < 4:
+        if offset < 2:
             expect(candidates).to_have_count(140 if offset or generated else 101)
         else:
-            # 3년 보유 기간이 끝난 해외 지명권의 재진입 선수가 140명에 더해진다.
-            assert candidates.count() >= 140
+            # 조기 참가, 전년도 철회 후 재도전, 해외 보유권 만료 후 재진입으로 인원이 달라진다.
+            click("#dr-tab-world")
+            page.select_option("#pw-year", str(year))
+            expected = page.locator(".pw-person").count()
+            assert expected >= 100
+            click("#dr-tab-board")
+            expect(candidates).to_have_count(expected)
         first = candidates.first.inner_text()
         if offset in (0, 1, 3, 5, 10):
             restore()

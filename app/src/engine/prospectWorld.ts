@@ -397,7 +397,7 @@ export function startWorld(
     }
     const rep = (s.reports[a.player.id] ??= futureReport(a, school));
     if (!from) rep.region = domestic(school.league) ? 'domestic' : 'international';
-    else if(rep.setbacks?.length) {
+    else if (rep.setbacks?.length) {
       a.injuries = [...rep.setbacks];
       a.returnOn = rep.setbacks.at(-1)?.returnOn;
     }

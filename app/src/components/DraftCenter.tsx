@@ -14,13 +14,15 @@ import { useGameStore } from '../store/gameStore';
 import { workoutLabels, gradeBoard, rangeText, scoutTraits, medicalNames } from '../engine/draftIntel';
 import { draftDay, nextScoutDate, workoutOpen } from '../engine/scoutingEngine';
 import { orderByPublicRank } from '../engine/draftSelection';
+import { ProspectWorldPanel } from './ProspectWorld';
+import { eligibleClass } from '../engine/prospectWorld';
 import { ScoutAssignment } from './ScoutAssignment';
 import { ProspectFile, type DetailTab } from './ProspectFile';
 import { Comparison, LotteryReport, Results, CombineResults } from './DraftReports';
 import type { DraftProspect, ScoutingState } from '../types/game';
 import './draftCenter.css';
 
-type View = 'staff' | 'board' | 'compare' | 'visits' | 'combine' | 'lottery' | 'results';
+type View = 'world' | 'staff' | 'board' | 'compare' | 'visits' | 'combine' | 'lottery' | 'results';
 
 export function DraftCenter({ s, select }: { s: ScoutingState; select: (p: DraftProspect) => void }) {
   const {
@@ -47,9 +49,9 @@ export function DraftCenter({ s, select }: { s: ScoutingState; select: (p: Draft
   const [status, setStatus] = useState('');
   const [region, setRegion] = useState('');
   const [comparison, setComparison] = useState<string[]>([]);
-  const pool = useMemo(() => orderByPublicRank(upcomingDraftClass, s.reports), [upcomingDraftClass, s.reports]);
+  const pool = useMemo(() => orderByPublicRank(eligibleClass(s,upcomingDraftClass), s.reports), [upcomingDraftClass, s]);
   const eligible = new Set(offseason?.availableProspects.map((p) => p.id) ?? pool.map((p) => p.id));
-  const reports = Object.values(s.reports);
+  const reports = pool.map(p=>s.reports[p.id]).filter(Boolean);
   const trips = reports.filter((v) => v.stage !== 'media').length;
   const booked = pool.filter((p) => s.reports[p.id]?.workoutStatus && s.reports[p.id].workoutStatus !== 'none');
   const completed = booked.filter((p) => s.reports[p.id].workoutStatus === 'completed').length;
@@ -134,6 +136,7 @@ export function DraftCenter({ s, select }: { s: ScoutingState; select: (p: Draft
     ['lottery', '로터리'],
   ];
   if (s.combineCompleted && reports.some((r) => r.combine)) tabs.splice(3, 0, ['combine', '컴바인']);
+  if(s.world)tabs.splice(1,0,['world','대학·해외 리그']);
   if (offseason || s.archive?.length) tabs.push(['results', '지명 결과']);
   const latest = offseason?.selections.at(-1);
   return (
@@ -232,6 +235,7 @@ export function DraftCenter({ s, select }: { s: ScoutingState; select: (p: Draft
           {s.draftYear} 클래스 · {pool.length}명
         </small>
       </div>
+      {view==='world'&&s.world&&<ProspectWorldPanel s={s} w={s.world} open={open}/>}
       {view === 'board' && (
         <div className="dr-columns" ref={columns} data-detail={mobileDetail && !!current}>
           <article className="panel dr-board">
