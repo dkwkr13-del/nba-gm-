@@ -14,9 +14,9 @@ const { chromium } = require('playwright'); const path = require('path');
     const setup = () => { const B = ts().sort((x, y) => payroll(x) - payroll(y))[0]; const A = ts().filter(t => t !== B && payroll(t) > cap + 5 && payroll(t) < P.AP1 * k - 10 && G.teams[t].length >= 13 && pk2(B).length)[0];
       const X = G.teams[A].filter(p => p.sal > 5 * k && p.sal < Math.max(6 * k, cap - payroll(B) - 1) && !p.td && !p.tw && !tradeBlockFA(p)).sort((x, y) => y.sal - x.sal)[0]; if (G.teams[B].length >= 15) G.teams[B].pop(); return { A, B, X }; };
     // T1 생성: 보낸 선수 연봉만큼, 1년 뒤 같은 날 만료
-    { fresh(); const { A, B, X } = setup(), r = execTradeAB(A, B, [X.id], [], [], pk2(B), 'ai'), x = tpeList(A)[0];
+    { fresh(); const { A, B, X } = setup(), s0 = X.sal, r = execTradeAB(A, B, [X.id], [], [], pk2(B), 'ai'), x = tpeList(A)[0];   /* 키커가 있으면 받은 팀 연봉만 오른다: 보낸 팀 TPE는 트레이드 전 연봉 */
       const yr = x ? Math.round(x.exp - dOrd()) : 0;
-      ok('T1', r.ok && x && Math.abs(x.amt - X.sal) < 1e-9 && x.left === x.amt && x.y === G.year && yr >= 365 && yr <= 366 && !tpeList(B).length, `${ABBR[A]} ${X.name}(${fmt(X.sal)}) → ${ABBR[B]} 지명권 → TPE ${x ? fmt(x.amt) : '없음'} · ${yr}일 뒤 만료 · 받은 팀 TPE ${tpeList(B).length}`); }
+      ok('T1', r.ok && x && Math.abs(x.amt - s0) < 1e-9 && x.left === x.amt && x.y === G.year && yr >= 365 && yr <= 366 && !tpeList(B).length, `${ABBR[A]} ${X.name}(${fmt(s0)}${X.sal > s0 + 1e-9 ? ', 키커로 받은 팀 ' + fmt(X.sal) : ''}) → ${ABBR[B]} 지명권 → TPE ${x ? fmt(x.amt) : '없음'} · ${yr}일 뒤 만료 · 받은 팀 TPE ${tpeList(B).length}`); }
     // T2 연봉을 덜 받은 경우: 가장 큰 연봉 − 받은 연봉 (예: $20M 보내고 $12M 받으면 $8M)
     { fresh(); let A, X, C, Y, lg = { ok: false, msg: '조합 없음' };
       for (const a of ts().filter(t => payroll(t) > cap + 10 && payroll(t) < P.AP1 * k - 10)) { const xs = G.teams[a].filter(p => p.sal > 8 * k && !p.td && !p.tw && !tradeBlockFA(p)).sort((x, y) => y.sal - x.sal);

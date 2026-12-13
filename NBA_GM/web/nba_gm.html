@@ -8531,7 +8531,7 @@ const kickActive = () => { let n = 0, v = 0; for (const t in G.teams) for (const
 // ── 3. 웨이버 클레임 ──
 const WV_STEPS = 2;   // 48시간 = 진행 2번(정규시즌 2경기일 · 오프시즌·프리시즌 2단계)
 const wvList = () => G.wv || (G.wv = []);
-const wvOn = (t, p, o) => ['off', 'pre', 'reg'].includes(G.phase) && !o.buyout && o.kind !== 'td' && p.sal > 0 && !p.tw && G.teams[t] != null;
+function wvOn(t, p, o) { return ['off', 'pre', 'reg'].includes(G.phase) && !o.buyout && o.kind !== 'td' && p.sal > 0 && !p.tw && G.teams[t] != null; }
 /* cutPlayer(deadcap.js)가 부른다: 계약을 보관하고 웨이버 명단에 올린다(FA 풀 대신). e = 방출 팀 데드캡 항목 */
 function wvPut(t, p, snap, e) {
   wvList().push({ p, from: t, c0: G.clock || 0, d: dateStr(), dead: e ? e.id : null, snap, uc: false });

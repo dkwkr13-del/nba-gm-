@@ -35,9 +35,10 @@ const { chromium } = require('playwright'); const path = require('path');
     G.cashY.y = G.year - 1; ok('C7', Math.abs(cashRoom(C1, 's') - L0) < e && Math.abs(cashRoom(C2, 'r') - L0) < e, '리그 해가 바뀌면 한도 초기화');
     // ── 시즌 말 추가 납부·분배금 제외 ──
     let capt = null; const oc = finAIClose; finAIClose = function (pool, non) { capt = non.slice(); return oc(pool, non); };
+    const owv = typeof wvAiWants === 'function' ? wvAiWants : null; if (owv) wvAiWants = function (t, ...a) { return t === B ? false : owv(t, ...a); };   /* 시즌 중 B 페이롤이 웨이버 클레임으로 다시 오르지 않게 */
     let nn = 0; while (G.phase === 'reg' && G.S.day < 70 && nn++ < 400) stepOne();
-    { const L = G.teams[B]; L.sort((x, y) => x.est - y.est); const p = L.shift(); p.team = null; G.fa.push(p); var drop = p.sal; }   /* 시즌 중 B 페이롤을 더 낮춘다 */
-    while (G.phase !== 'off' && G.phase !== 'draft' && nn++ < 900) stepOne(); finAIClose = oc;
+    { const L = G.teams[B]; L.sort((x, y) => x.est - y.est); var drop = 0; do { const p = L.shift(); p.team = null; G.fa.push(p); drop += p.sal; } while (payroll(B) > fl - (F.sf[B] || 0) - 1 && L.length > 8); }   /* 시즌 중 B 페이롤을 더 낮춘다 */
+    while (G.phase !== 'off' && G.phase !== 'draft' && nn++ < 900) stepOne(); finAIClose = oc; if (owv) wvAiWants = owv;
     ok('F7', F.done && F.sf2[B] > 0 && Math.abs((F.sf[B] + F.sf2[B]) - (fl - payroll(B))) < .01, `${ABBR[B]}: 시즌 중 페이롤 ${fmt(drop)} 감소 → 시즌 말 추가 부족분 ${fmt(F.sf2[B] || 0)} 납부`);
     ok('F8', capt && !capt.includes(B) && !capt.includes(u) && capt.length > 0, `택스 분배 대상 ${capt ? capt.length : 0}팀: 개막 미달 ${ABBR[B]}·우리 팀 제외`);
     return out;

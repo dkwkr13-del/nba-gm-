@@ -14,7 +14,7 @@ const { chromium } = require('playwright'); const path = require('path');
     // D1 데드캡이 페이롤에 산입: 보장 계약 방출 → 페이롤 불변(올해), 선수는 FA, 연봉표대로 원장 기록
     { runTo('reg'); G.S.day = 10; const p = mk(t, 20 * k, 3), pay0 = payroll(t), n0 = G.teams[t].length; const r = waive(p.id);
       const L = deadList(t);
-      ok('D1', r.ok && near(payroll(t), pay0) && deadOf(t) > 0 && L.length === 1 && L[0].amts.length === 3 && near(L[0].amts[0], 20 * k, 1e-6) && near(L[0].amts[1], 20 * k * 1.05, 1e-6) && G.fa.includes(p) && p.sal === 0 && G.teams[t].length === n0 - 1,
+      ok('D1', r.ok && near(payroll(t), pay0) && deadOf(t) > 0 && L.length === 1 && L[0].amts.length === 3 && near(L[0].amts[0], 20 * k, 1e-6) && near(L[0].amts[1], 20 * k * 1.05, 1e-6) && (G.fa.includes(p) || (G.wv || []).some(w => w.p === p)) && p.sal === 0 && G.teams[t].length === n0 - 1,
         `20M×3년 방출: 페이롤 ${fmt(pay0)} → ${fmt(payroll(t))}(불변), 데드캡 ${L[0].amts.map(x => x.toFixed(1)).join('/')}`); }
     // D2 비보장: 프리시즌 최저급 1년 계약은 무료, 같은 선수를 정규시즌에 방출하면 데드캡
     { fresh(); t = me(); k = price(G.year); const pre = G.phase === 'pre'; const a = mk(t, P.MINSAL * k, 1), pay0 = payroll(t); const r1 = waive(a.id); const free = r1.ok && deadOf(t) === 0 && near(payroll(t), pay0 - P.MINSAL * k, 1e-9) && /비보장/.test(r1.msg);

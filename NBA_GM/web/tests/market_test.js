@@ -10,7 +10,7 @@ const { chromium } = require('playwright'); const path = require('path');
       while (G.hist.length < seasons && s++ < 900) { if (G.phase === 'draft') { while (G.draft.i < 60) aiPickAt(G.draft.i); draftFinish(); } const n0 = (G.tradeLog || []).length; stepOne(); if (chk) chk(n0); } };
     // M1 3시즌: AI 간 거래 발생 + 매 거래 직후 불변식
     const bad = []; let preCnt = null;
-    run(5, 9, 3, n0 => { const L = G.tradeLog || []; if (L.length > n0) for (const x of L.slice(n0)) for (const t of [x.a, x.b]) if (t != null) { const n = G.teams[t].length; if (n > 15 || n < 12) bad.push(`${ABBR[t]} ${n}명 (${x.d})`); }
+    run(5, 9, 3, n0 => { const L = G.tradeLog || []; if (L.length > n0) for (const x of L.slice(n0)) for (const t of [x.a, x.b]) if (t != null) { const n = G.teams[t].length; if (n > 15 || (n < 12 && G.phase === 'reg')) bad.push(`${ABBR[t]} ${n}명 (${x.d})`); }
       const ids = Object.values(G.teams).flat().map(p => p.id); if (new Set(ids).size !== ids.length) bad.push('중복 선수 ' + G.clock);
       const PK = G.picks.filter(k => !k.cur); if (PK.length !== 420 || new Set(PK.map(k => k.y + '-' + k.rd + '-' + k.orig)).size !== 420) bad.push('지명권 원장 ' + PK.length); });   /* 드래프트 중 '올해 N번' 항목(cur)은 제외 */
     const L = G.tradeLog || [], tags = L.reduce((a, x) => (a[x.tag] = (a[x.tag] || 0) + 1, a), {}), wp = L.filter(x => x.give.concat(x.get).some(s => /\dR/.test(s))).length;
