@@ -56,11 +56,15 @@ def write_table(p, rows):
 
 
 def read_runs(path, label):
-    n = 50 if label == "long" else 11
-    if label == "long":
+    n = 50 if label in ("long", "extended") else 11
+    if n == 50:
         expected = {(55001, "default", "BOS"), (55002, "generated", "WAS"), (55003, "default", "IND")}
+        if label == "extended":
+            expected.update({(55004, "generated", "ATL"), (55005, "default", "DEN"), (55006, "generated", "DAL")})
     else:
-        indices = range(30, 35) if label == "holdout" else range(20)
+        indices = {"holdout": range(30, 35), "fresh": range(50, 55), "confirmation": range(70, 80)}.get(
+            label, range(20)
+        )
         expected = {(137 + 7919 * i, m, CLUBS[7 * i % 30]) for i in indices for m in MODES}
     data = [json.loads(p.read_text()) for p in sorted(path.glob("*.json"))]
     if len(data) != len(expected) or {(r["seed"], r["mode"], r["club"]) for r in data} != expected:
@@ -117,7 +121,9 @@ def bands(runs, version):
                     gp=fmean(h["gp"] for h in hist),
                     minutes=fmean(h["min"] for h in hist),
                     median_minutes=median(h["min"] for h in hist),
-                    missed=fmean(h["missed"] for h in hist) if version != "before" else None,
+                    missed=fmean(h["missed"] for h in hist)
+                    if version != "before" or "league" in rows[0]["years"][0]
+                    else None,
                     share_p10=quantile(shares, 0.1),
                     share_median=quantile(shares, 0.5),
                     share_p90=quantile(shares, 0.9),

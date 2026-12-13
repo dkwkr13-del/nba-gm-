@@ -118,3 +118,48 @@ class DepthTest(TestCase):
         path["classes"].pop()
         with self.assertRaises(ValueError):
             summarize_later([path], [path])
+
+    def test_peak_is_from_the_first_eleven_camps_of_the_original_draft(self):
+        from opportunity import summarize_peaks
+
+        def athlete(pick):
+            ongoing = dict(ovr=71, active=True)
+            off = dict(ovr=None, active=False)
+            return dict(
+                pick=pick,
+                ovr=92,
+                history=[off, ongoing if pick != 1 else off]
+                + [off] * 8
+                + [
+                    dict(active=True, ovr=84) if pick == 3 else off,
+                    dict(ovr=95, active=True),
+                ],
+            )
+
+        base = [athlete(i) for i in range(1, 62)]
+
+        def stats(people):
+            return summarize_peaks({"after": [dict(cohort=people, mode="default")]})
+
+        rows = stats(base)
+        self.assertEqual(len(rows), 4)
+        self.assertEqual([r["n"] for r in rows], [3, 11, 16, 30])
+        first = rows[0]
+        self.assertEqual(
+            (
+                first["seen"],
+                first["ovr71"],
+                first["ovr78"],
+                first["ovr84"],
+                first["ovr90"],
+            ),
+            (2, 2, 1, 1, 0),
+        )
+        self.assertEqual(first["peak"], 77.5)
+        self.assertEqual(first["entry"], 92)
+        for bad in (base[1:], base + [base[0]]):
+            with self.assertRaises(ValueError):
+                stats(bad)
+        base[0]["history"][3]["ovr"] = 82
+        with self.assertRaises(ValueError):
+            stats(base)

@@ -1,0 +1,262 @@
+"""출판용 보고서의 경로 누락·숫자·특수문자 검증."""
+
+from pathlib import Path
+from unittest import TestCase
+from importlib.util import spec_from_file_location, module_from_spec
+import json
+
+spec = spec_from_file_location(
+    "phase11", Path(__file__).resolve().parents[2] / "reports/phase11/render.py"
+)
+report = module_from_spec(spec)
+spec.loader.exec_module(report)
+
+
+class ReviewCase(TestCase):
+    def test_mask_close_tag_and_keep_korean(self):
+        obj = {"team": "공격 </script><strong>", "wins": 42.5}
+        html = report.payload(obj)
+        self.assertNotIn("<", html)
+        self.assertEqual(json.loads(html), obj)
+
+    def test_reject_missing_or_reused_careers(self):
+        rows = []
+        for version, (count, years) in report.GROUPS.items():
+            rows.extend(
+                dict(
+                    group=version,
+                    seed=i,
+                    mode="default",
+                    club="BOS",
+                    n=1230 * years,
+                    years=years,
+                    warnings=0,
+                    sha256=f"{len(rows):064x}",
+                )
+                for i in range(count)
+            )
+        report.validate(rows)
+        for edits in [
+            dict(years=10),
+            dict(n=1229),
+            dict(warnings=1),
+            dict(sha256=rows[1]["sha256"]),
+            dict(seed=1),
+            dict(group="misc"),
+        ]:
+            with self.assertRaises(ValueError):
+                report.validate([{**rows[0], **edits}, *rows[1:]])
+        with self.assertRaises(ValueError):
+            report.validate(rows[1:])
+
+    def test_read_picks_without_source_markup(self):
+        data = report.public_data()
+        self.assertEqual(len(data["paths"]), 420)
+        self.assertEqual(len(data["sources"]), 253)
+        self.assertEqual(sum(v["diff"] for v in data["paths"]), 77)
+        self.assertEqual(sum(v["changed"] for v in data["paths"]), 2)
+        self.assertEqual(sum(bool(v["later"]) for v in data["paths"]), 4)
+        self.assertEqual(sum(v["status"] == "lost" for v in data["paths"]), 5)
+        self.assertEqual(data["players"], 526)
+
+    def test_club_salary_totals(self):
+        clubs = {v["club"]: v for v in report.public_data()["aprons"]}
+        self.assertEqual(len(clubs), 30)
+        self.assertEqual(sum(c["extra"] for c in clubs.values()), 43429384)
+        self.assertEqual(sum(c["included"] for c in clubs.values()), 12933061)
+        self.assertEqual(clubs["DEN"]["apron"], 225078012)
+        self.assertEqual(clubs["GSW"]["space"], 349569)
+        self.assertEqual(clubs["NOP"]["extra"], 4482804)
+        self.assertEqual(clubs["BKN"]["extra"], 0)
+        self.assertEqual(
+            {c for c, v in clubs.items() if v["apron"] > 221686000}, {"DEN", "ORL"}
+        )
+        self.assertTrue(
+            all(c["space"] is None or c["space"] >= 0 for c in clubs.values())
+        )
+
+    def test_contract_and_pick_explanations_match_the_game(self):
+        data = report.public_data()
+        players = {p["key"]: p for p in data["contracts"]}
+        self.assertEqual(len(players), 526)
+        self.assertEqual(sum(p["unresolved"] for p in players.values()), 14)
+        self.assertEqual(sum("espn" in p for p in players.values()), 525)
+        self.assertEqual(len(data["unmatchedEspn"]), 4)
+        self.assertEqual(players["lal-luka-doncic"]["maximum"]["byPrior"], 48299643)
+        self.assertEqual(
+            players["phi-vj-edgecombe"]["precision"][1]["before"], 12219720
+        )
+        self.assertTrue(players["nop-aj-johnson"]["subsequentDecline"])
+        self.assertEqual(players["phx-dillon-brooks"]["rows"][0]["delta"], 0)
+        self.assertEqual(players["phx-dillon-brooks"]["rows"][0]["incentive"], 1000000)
+        self.assertEqual(players["den-trevon-brazile"]["rows"][-1]["amount"], 2918152)
+        self.assertEqual(sum("deal" in p for p in players.values()), 78)
+        self.assertEqual(
+            sum(p.get("deal", {}).get("option") == "MO" for p in players.values()), 6
+        )
+        self.assertEqual(
+            players["mia-ryan-conwell"]["rows"][1]["gameGuarantee"], 1147185
+        )
+        self.assertEqual(players["bos-payton-pritchard"]["rows"][-1]["option"], "MO")
+        self.assertTrue(players["hou-isaiah-crawford"]["unresolved"])
+        self.assertEqual(data["checks"]["lottery"]["entries"], 860160)
+        self.assertEqual(sum(v["n"] for v in data["groups"].values()), 77)
+        self.assertEqual(sum(bool(v.get("gap")) for v in data["paths"]), 77)
+        self.assertIn("총액은 같습니다", players["bkn-keon-ellis"]["note"])
+        for item in data["paths"]:
+            self.assertIn(item["key"], item["related"])
+            self.assertIn("draft" + str(item["year"]), item["sources"])
+            self.assertTrue(item["rule"])
+            self.assertEqual(
+                sum(v[0] for v in item["witnesses"].values()),
+                0 if item["status"] == "lost" else 2048,
+            )
+
+    def test_rejects_previous_or_incomplete_followup_tables(self):
+        rows = [
+            dict(
+                year=i, before=1, after=2, both=1, beforeOnly=0, afterOnly=1, neither=1
+            )
+            for i in range(1, 6)
+        ]
+        rec = dict(n=3, years=rows)
+        report.check_followup(rec)
+        for case in (
+            None,
+            {},
+            dict(n=3),
+            dict(n=4, years=rows),
+            dict(n=3, years=rows[:-1]),
+            dict(n=3, years=[{**rows[0], "before": 2}, *rows[1:]]),
+            dict(
+                n=3,
+                years=[
+                    {**rows[0], "afterOnly": -1, "neither": 3, "after": 0},
+                    *rows[1:],
+                ],
+            ),
+        ):
+            with self.assertRaises(ValueError):
+                report.check_followup(case)
+
+    def test_history_requires_every_band_for_both_opening_options(self):
+        rows = []
+        for name, n in report.class_samples().items():
+            for a, b in report.BANDS:
+                for year in range(1, 11):
+                    rows.append(
+                        dict(
+                            version=name,
+                            low=a,
+                            high=b,
+                            careers=n,
+                            year=year,
+                            n=(b - a + 1) * n,
+                            played=n,
+                            regular=0,
+                        )
+                    )
+        report.class_coverage(rows)
+        self.assertEqual(len(rows), 780)
+        for edit in (
+            dict(played=601),
+            dict(regular=11),
+            dict(version="v7"),
+            dict(year=2),
+            dict(n=599),
+            dict(careers=9),
+        ):
+            with self.assertRaises(ValueError):
+                report.class_coverage([{**rows[0], **edit}] + rows[1:])
+        with self.assertRaises(ValueError):
+            report.class_coverage(rows[:-1])
+
+    def test_peak_rate_subsets_and_denominators(self):
+        rows = []
+        for name, n in report.class_samples().items():
+            if name == "actual":
+                continue
+            version, mode = name.split("-")
+            for lo, hi in [(1, 3), (4, 14), (15, 30), (31, 60)]:
+                size = n * (hi - lo + 1)
+                rows.append(
+                    dict(
+                        version=version,
+                        mode=mode,
+                        low=lo,
+                        high=hi,
+                        n=size,
+                        seen=size,
+                        ovr71=6,
+                        ovr73=4,
+                        ovr78=3,
+                        ovr84=1,
+                        ovr90=0,
+                    )
+                )
+        self.assertEqual(len(rows), 48)
+        report.peak_coverage(rows)
+        for edit in (
+            dict(seen=2),
+            dict(ovr84=4),
+            dict(n=61),
+            dict(ovr90=-1),
+            dict(mode="real"),
+        ):
+            with self.assertRaises(ValueError):
+                report.peak_coverage([{**rows[0], **edit}, *rows[1:]])
+        with self.assertRaises(ValueError):
+            report.peak_coverage(rows[:-1])
+
+    def test_minutes_require_every_league_year_and_allow_shortened_seasons(self):
+        rows = []
+        for label, (n, years) in {
+            **report.GROUPS,
+            "tuning": (40, 11),
+            "actual": (1, 19),
+        }.items():
+            for i in range(1, years + 1):
+                year = i + 2007 if label == "actual" else i
+                games = 990 if year == 2012 else 1230
+                rows.append(
+                    dict(
+                        version=label,
+                        year=year,
+                        careers=n,
+                        people=510,
+                        short=44,
+                        bench=75,
+                        regular=310,
+                        core=102,
+                        heavy=64,
+                        extended=13,
+                        totalGP=games * 21,
+                        court=10.5,
+                    )
+                )
+        # 실제 2011–12는 990경기였고 다른 단축 시즌의 경기 수도 서로 다르다.
+        years = {
+            int(y): r["games"]
+            for y, r in json.loads((report.APP / "audit/historical.json").read_text())[
+                "samples"
+            ].items()
+        }
+        for v in rows:
+            if v["version"] == "actual":
+                v["totalGP"] = years[v["year"]] * 21
+        report.minute_coverage(rows)
+        for change in (
+            dict(version="xxx"),
+            dict(year=12),
+            dict(careers=20),
+            dict(totalGP=24600),
+            dict(bench=157),
+            dict(core=311),
+            dict(extended=66),
+            dict(short=-1),
+        ):
+            with self.assertRaises(ValueError):
+                report.minute_coverage([{**rows[0], **change}, *rows[1:]])
+        for broken in (rows[:-1], [*rows, rows[-1]]):
+            with self.assertRaises(ValueError):
+                report.minute_coverage(broken)

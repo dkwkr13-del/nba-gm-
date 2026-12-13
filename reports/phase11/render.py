@@ -1,0 +1,712 @@
+"""커리어 집계와 실제 게임 화면을 독립형 한국어 보고서로 출력한다."""
+
+from argparse import ArgumentParser
+from base64 import b64encode
+from hashlib import sha256
+from collections import Counter
+import csv
+import json
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parent
+APP = ROOT.parents[1] / "app"
+GROUPS = {
+    "before": (40, 11),
+    "after": (40, 11),
+    "holdout": (10, 11),
+    "fresh": (20, 11),
+    "long": (6, 50),
+}
+BANDS = [(1, 60), (1, 5), (6, 14), (15, 30), (31, 45), (46, 60)]
+SHOTS = [
+    (
+        "8",
+        "84-tracking",
+        "두 시즌의 스카우트 노트",
+        "같은 유망주를 다시 관찰하고 당시의 등급과 오차 범위를 비교합니다.",
+    ),
+    (
+        "8",
+        "83-college",
+        "대학 리그 경기",
+        "리그별 순위와 경기 기록, 연장 승부, 토너먼트 우승자를 봅니다.",
+    ),
+    (
+        "8",
+        "85-transfers",
+        "편입과 해외 이적",
+        "선수의 이동과 드래프트 참가 여부를 날짜순으로 확인합니다.",
+    ),
+    (
+        "8",
+        "86-alumni",
+        "지명 이후의 진로",
+        "정규 계약과 투웨이, FA, 은퇴까지 프로 기록을 연도별로 따라갑니다.",
+    ),
+    (
+        "8",
+        "87-rights",
+        "지명 뒤 해외 잔류",
+        "NBA 보유 구단과 해외 소속팀을 구분하고 이적 전후 출전 기록을 비교합니다.",
+    ),
+    (
+        "8",
+        "88-arrivals",
+        "정규 계약 합류 예약",
+        "옵션을 결정하고 생긴 빈자리에 맞춰, 방출을 하지 않고 예약 순서대로 계약합니다.",
+    ),
+    (
+        "8",
+        "128-history",
+        "재참가와 지명 이력",
+        "보유 기간 3년 동안의 경기와 복귀한 드래프트를 같은 선수로 이어 봅니다.",
+    ),
+    (
+        "8",
+        "129-retired",
+        "은퇴 선수의 통산 성적",
+        "2076년 캠프에서 50개 시즌의 과거 후보를 기수별·거취별로 검색합니다.",
+    ),
+    (
+        "8",
+        "141-history",
+        "지명 후 10시즌 비교",
+        "2027년 지명자가 10년 차에 몇 명이나 출전했는지 실제 열 기수와 비교합니다.",
+    ),
+    (
+        "9",
+        "91-press",
+        "기자와의 대화",
+        "기자의 질문에 답할지 결정합니다. 답변이 공개되면 관계에 따라 반응이 달라집니다.",
+    ),
+    (
+        "9",
+        "92-correction",
+        "소문과 정정",
+        "취재한 내용과 이후 공식 결정을 구별하고 최초 보도의 경과를 봅니다.",
+    ),
+    (
+        "9",
+        "93-contacts",
+        "기자와 에이전트",
+        "취재원의 전문 분야와 관계, 소식의 신뢰도를 참고합니다.",
+    ),
+    (
+        "9",
+        "94-followup",
+        "공개 발언의 후속 질문",
+        "과거에 한 말과 실제 구단의 결정이 엇갈리면 기자가 다시 질문합니다.",
+    ),
+    (
+        "9",
+        "95-pause",
+        "진행 중 날짜와 속보",
+        "일시정지했다가 계속 진행하거나 이 날짜에서 마치고 자동 저장합니다.",
+    ),
+    (
+        "9",
+        "96-alert",
+        "마감 전날 알림",
+        "취재 회신일과 답변 마감 전날에 일괄 진행을 멈추고 기사를 엽니다. 처음에는 꺼져 있습니다.",
+    ),
+    (
+        "10",
+        "101-coach",
+        "감독 교체",
+        "해지 비용과 후보의 경력, 공석 기간을 보고 다음 감독을 정합니다.",
+    ),
+    (
+        "10",
+        "102-job",
+        "단장 구직",
+        "무직 기간에 지원할 구단과 영입 제안을 검토합니다. 이전 팀의 비공개 정보는 닫힙니다.",
+    ),
+    (
+        "10",
+        "103-rehired",
+        "재취업 이후",
+        "새 구단에서 권한을 넘겨받고 이전 임기와 만난 인물의 이력을 살펴봅니다.",
+    ),
+    (
+        "10",
+        "104-signers",
+        "거래 당시의 단장",
+        "다른 팀으로 옮긴 뒤에도 보스턴 단장으로 참여한 거래를 따로 찾아볼 수 있습니다.",
+    ),
+    (
+        "10",
+        "105-growth",
+        "선수별 성장 기록",
+        "시즌 결산 때 25세 이하로 OVR이 2 이상 오른 선수를 찾아 당시 단장을 확인합니다.",
+    ),
+    (
+        "11",
+        "111-contracts",
+        "개막 계약 검증",
+        "기본급과 캡 산입액, 인센티브를 구분하고 원자료와 비교합니다.",
+    ),
+    ("11", "112-extension", "연장 계약", "연장 시작 시즌과 보장액을 구분해 봅니다."),
+    (
+        "11",
+        "118-stretch",
+        "장기 방출 비용",
+        "이미 떠난 선수의 급여가 여러 해에 걸쳐 남는 사례입니다.",
+    ),
+    (
+        "11",
+        "119-dead",
+        "같은 선수의 두 계약",
+        "과거 방출액과 현재 뛰는 계약의 금액을 별개로 계산합니다.",
+    ),
+    (
+        "11",
+        "121-tax",
+        "사치세 이력",
+        "이전 네 시즌의 납부 이력으로 반복 납부 여부를 판정합니다.",
+    ),
+    (
+        "11",
+        "122-frozen",
+        "지명권 동결",
+        "2차 에이프런 초과와 해제까지 남은 조건을 확인합니다.",
+    ),
+    (
+        "11",
+        "114-forfeit",
+        "원구단과 박탈",
+        "클리퍼스가 보유한 2029년 인디애나 원픽의 처리 근거를 봅니다.",
+    ),
+    (
+        "11",
+        "126-example",
+        "다자 스왑 재생",
+        "필라델피아 원픽의 수령 구단별로 최초 관측된 경로를 재생합니다.",
+    ),
+    (
+        "11",
+        "123-lottery",
+        "3-2-1 로터리",
+        "16개 원픽의 가중치와 연속 지명 제한을 추첨 전에 확인합니다.",
+    ),
+    (
+        "11",
+        "124-order",
+        "1·2라운드 순서",
+        "추첨된 원구단과 정산 이후 수령 구단, 역순이 된 두 번째 라운드를 대조합니다.",
+    ),
+    (
+        "11",
+        "115-swap",
+        "연쇄 스왑과 순번 조건",
+        "LA 클리퍼스의 2028년 원픽과 관련된 다른 원픽을 따라갑니다.",
+    ),
+    (
+        "11",
+        "125-memphis",
+        "후속 거래 추적",
+        "토론토 2031년 2라운드 권리의 양도 경로와 마지막 거래를 봅니다.",
+    ),
+    (
+        "11",
+        "113-cap",
+        "샐러리캡과 에이프런",
+        "2026–27시즌 리그 기준액과 근거 자료를 확인합니다.",
+    ),
+    (
+        "11",
+        "130-limit",
+        "연장 첫해 상한",
+        "돈치치의 직전 급여 105%와 확정 캡의 30%를 계산하고 공개 자료의 차이를 확인합니다.",
+    ),
+    (
+        "11",
+        "131-options",
+        "4년차 팀 옵션",
+        "10월 1일 뒤 발표된 거절 기록과 새 게임에서 선택할 수 있는 계약을 구별합니다.",
+    ),
+    (
+        "11",
+        "127-conflict",
+        "자료가 엇갈리는 계약",
+        "PJ 워싱턴의 급여 표 세 곳을 비교하고 게임에 적용한 금액의 근거를 확인합니다.",
+    ),
+    (
+        "11",
+        "133-contract",
+        "2라운드 계약",
+        "브래질의 첫 두 시즌 보장과 마지막 해 팀 옵션을 검증했습니다.",
+    ),
+    (
+        "11",
+        "134-mutual",
+        "양측 옵션",
+        "프리처드는 어느 쪽이든 행사하면 잔류합니다. 연장 구간만 합산했습니다.",
+    ),
+    (
+        "11",
+        "135-extension",
+        "맥스 연장 전망",
+        "웸반야마의 25% 계약에서 보도 전망과 게임의 미래 캡 가정을 나눕니다.",
+    ),
+    (
+        "11",
+        "137-apron",
+        "구단별 에이프런",
+        "덴버의 일반 캡 급여와 조건부 보너스를 포함한 에이프런 산입액을 구별합니다.",
+    ),
+    (
+        "11",
+        "138-scenario",
+        "거래 전 모의 계산",
+        "골든스테이트와 모지스 무디의 계약을 예로 들어 트레이드 전후 여유액을 비교합니다.",
+    ),
+    (
+        "11",
+        "139-max",
+        "캡 상승률과 연장 계약",
+        "데빈 부커의 연장 첫해 급여와 두 시즌 전망치를 캡 상승률에 따라 계산합니다.",
+    ),
+    (
+        "11",
+        "140-kicker",
+        "과거 트레이드 보너스",
+        "카일 쿠즈마의 기존 계약에 반영된 지급분을 다음 거래 때 중복해서 더하지 않습니다.",
+    ),
+    (
+        "11",
+        "136-gaps",
+        "원픽 수령 후보 대조",
+        "77장을 일곱 가지로 분류하고 공개 요약과 게임에만 나오는 구단을 구별합니다.",
+    ),
+    (
+        "11",
+        "116-finals",
+        "파이널과 MVP",
+        "경기별 결과, 우승팀과 파이널 MVP의 실제 시리즈 기록을 봅니다.",
+    ),
+    (
+        "11",
+        "117-defense",
+        "플레이오프 맞춤 수비",
+        "직전 경기에서 위협적이었던 선수를 파악하고 집중 수비를 조절합니다.",
+    ),
+    (
+        "11",
+        "142-bench",
+        "벤치까지 나누는 240분",
+        "코치가 이번 경기에서 쓸 11번째 선수와 예상 시간을 봅니다. 개인 지시를 추가하면 10명에 맞춰 다시 배분합니다.",
+    ),
+    (
+        "11",
+        "120-foul",
+        "파울과 재개",
+        "파울 지시 뒤 팀 파울과 자유투 여부, 남은 공격 시간을 확인합니다.",
+    ),
+]
+
+
+def payload(data):
+    return json.dumps(
+        data, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+    ).replace("<", "\\u003c")
+
+
+def load(file):
+    return json.loads(file.read_text(encoding="utf-8"))
+
+
+def validate(rows):
+    expected = {k: n for k, (n, _) in GROUPS.items()}
+    if Counter(row["group"] for row in rows) != expected:
+        raise ValueError("비교할 경로 수가 맞지 않습니다.")
+    seen = set()
+    digests = set()
+    for r in rows:
+        key = (r["group"], r["seed"], r["mode"])
+        count = GROUPS[r["group"]][1]
+        digest = r["sha256"]
+        if (
+            key in seen
+            or digest in digests
+            or not re.fullmatch(r"[0-9a-f]{64}", digest)
+            or r["years"] != count
+            or r["n"] != 1230 * count
+            or r["warnings"]
+        ):
+            raise ValueError(f"중복 또는 미완료 경로 {key}")
+        seen.add(key)
+        digests.add(digest)
+
+
+def class_samples():
+    return {
+        "actual": 10,
+        **{
+            g + "-" + mode: n // 2
+            for g, (n, _) in {**GROUPS, "tuning": (40, 11)}.items()
+            for mode in ("default", "generated")
+        },
+    }
+
+
+def class_coverage(rows):
+    missing = {
+        (key, a, b, t): n
+        for key, n in class_samples().items()
+        for a, b in BANDS
+        for t in range(1, 11)
+    }
+    for r in rows:
+        k = (r["version"], r["low"], r["high"], r["year"])
+        size = missing.pop(k, None)
+        if (
+            not size
+            or r["careers"] != size
+            or r["n"] != (r["high"] - r["low"] + 1) * size
+            or not 0 <= r["regular"] <= r["played"] <= r["n"]
+        ):
+            raise ValueError(f"첫 기수 구간 또는 출전 횟수 오류 {k}")
+    if missing:
+        raise ValueError("누락된 첫 기수 비교")
+
+
+def peak_coverage(rows):
+    missing = {
+        (key, a, b): samples * (b - a + 1)
+        for key, samples in class_samples().items()
+        if key != "actual"
+        for a, b in ((1, 3), (4, 14), (15, 30), (31, 60))
+    }
+    for r in rows:
+        key = (r["version"] + "-" + r["mode"], r["low"], r["high"])
+        expected = missing.pop(key, None)
+        if (
+            not expected
+            or r["n"] != expected
+            or not 0
+            <= r["ovr90"]
+            <= r["ovr84"]
+            <= r["ovr78"]
+            <= r["ovr73"]
+            <= r["ovr71"]
+            <= r["seen"]
+            <= expected
+        ):
+            raise ValueError(f"캠프 종합 능력 관측 오류 {key}")
+    if missing:
+        raise ValueError("최고 종합 능력 표본 누락")
+
+
+def minute_coverage(rows):
+    """연도별 인원과 경기 수를 검산한다. 과거 단축 시즌에는 해당 시즌의 경기 수를 쓴다."""
+    real = load(APP / "audit/historical.json")["samples"]
+    expected = {
+        (label, year): (n, 1230)
+        for label, (n, seasons) in {**GROUPS, "tuning": (40, 11)}.items()
+        for year in range(1, seasons + 1)
+    }
+    for year in range(2008, 2027):
+        expected[("actual", year)] = (1, real[str(year)]["games"])
+    for r in rows:
+        k = (r["version"], r["year"])
+        count, games = expected.pop(k, (0, 0))
+        if (
+            not count
+            or count != r["careers"]
+            or not r["people"] > 0
+            or abs(r["court"] - r["totalGP"] / (2 * games)) > 0.00001
+            or not 5 <= r["court"] <= 20
+            or min(r["short"], r["bench"]) < 0
+            or r["short"] + r["bench"] + r["regular"] > r["people"] + 0.00002
+            or not 0 <= r["core"] <= r["regular"]
+            or not 0 <= r["extended"] <= r["heavy"] <= r["regular"]
+        ):
+            raise ValueError(f"연도별 기용 인원 또는 경기 수 불일치 {k}")
+    if expected:
+        raise ValueError("연도별 출전 시간 표본 누락")
+
+
+def verify_history(info):
+    minute_coverage(info["minutes"])
+    class_coverage(info["appearances"])
+    peak_coverage(info["peaks"])
+    history = info["history"]
+    if sha256((APP / "audit/historical.json").read_bytes()).hexdigest() != history.get(
+        "digest"
+    ):
+        raise ValueError("장기 보고서와 실제 지명 자료의 버전이 다릅니다.")
+    checks = history["longChecks"]
+    paths = {(p["seed"], p["mode"], p["club"]) for p in checks}
+    if (
+        len(checks) != GROUPS["long"][0]
+        or len(paths) != len(checks)
+        or any(p["matched"] != 600 or p["complete"] != 445 for p in checks)
+    ):
+        raise ValueError("50시즌 저장의 연간 기록 대조가 누락됐습니다.")
+    expected = {
+        (*path, y, a, b, t)
+        for path in paths
+        for y in range(2028, 2067)
+        for a, b in BANDS
+        for t in range(1, 11)
+    }
+    for r in info["later"]:
+        k = tuple(
+            r[x] for x in ("seed", "mode", "club", "draft", "low", "high", "year")
+        )
+        if (
+            k not in expected
+            or not 18 * r["n"] <= r["age_sum"] <= 30 * r["n"]
+            or not 0 <= r["regular"] <= r["played"] <= r["n"]
+        ):
+            raise ValueError(f"후속 기수 구간 오류 {k}")
+        expected.remove(k)
+    if expected:
+        raise ValueError("후속 기수 자료 누락")
+
+
+def check_followup(alignment):
+    """서로 다른 첫 계약일 이후 5시즌의 교차표가 모두 같은 표본인지 검사한다."""
+    sample = alignment.get("n") if isinstance(alignment, dict) else None
+    years = alignment.get("years") if isinstance(alignment, dict) else None
+    if (
+        type(sample) is not int
+        or sample < 0
+        or not isinstance(years, list)
+        or len(years) != 5
+    ):
+        raise ValueError(
+            "첫 계약 후 5개 시즌 비교 누락. audit_report.py에서 집계를 갱신하세요."
+        )
+    counts = ("both", "beforeOnly", "afterOnly", "neither")
+    for year, entry in enumerate(years, 1):
+        if (
+            not isinstance(entry, dict)
+            or entry.get("year") != year
+            or any(type(entry.get(k)) is not int or entry[k] < 0 for k in counts)
+            or sum(entry[k] for k in counts) != sample
+            or entry.get("before") != entry["both"] + entry["beforeOnly"]
+            or entry.get("after") != entry["both"] + entry["afterOnly"]
+        ):
+            raise ValueError(f"계약 후 {year}년 비교 인원이 일치하지 않습니다.")
+
+
+def apron_rows(contracts, cba):
+    """개별 게임 값에서 2026년 팀 급여와 하드캡까지의 거리를 독립 합산한다."""
+    charges = load(APP / "src/data/openingReview.json")["charges"]
+    teams = load(APP / "src/data/leagueData.json")["teams"]
+    limits = {"1st": cba["firstApron"], "2nd": cba["secondApron"], None: None}
+    output = []
+    for team in teams:
+        club = team["abbr"]
+        hard = team["hardCap"]
+        limit = limits[hard]
+        rows = [
+            p["rows"][0]
+            for p in contracts
+            if p["team"] == club and not p["tw"] and p["start"] is not None
+        ]
+        if not rows or any(r["year"] != 2026 for r in rows):
+            raise ValueError(f"{club} 개막 자료의 시즌 불일치")
+        dead = sum(c["amounts"][0] for c in charges.get(club, []) if c["start"] == 2026)
+        gross = dead + sum(r["amount"] for r in rows)
+        extra = sum(r.get("unlikely", 0) for r in rows)
+        included = sum(r.get("incentive", 0) for r in rows)
+        apron = gross + extra
+        if apron != dead + sum(r["apron"] for r in rows):
+            raise ValueError(f"{club} 연봉표와 에이프런 차액 불일치")
+        output.append(
+            dict(
+                club=club,
+                dead=dead,
+                gross=gross,
+                extra=extra,
+                included=included,
+                apron=apron,
+                hard=hard,
+                space=limit - apron if limit is not None else None,
+            )
+        )
+    return output
+
+
+def public_data():
+    obs = load(APP / "audit/observations.json")
+    test = load(APP / "audit/allocations.json")
+    links = load(APP / "src/data/sourceBook.json")
+    obs["sources"].update(links["additionalSources"])
+    cutoff = next(key[9:19] for key in links["digests"] if key.startswith("seed_bbr_"))
+    index = load(ROOT / "source-index.json")
+    contracts = index["contracts"]
+    notes = {row["id"]: row for row in index["picks"]}
+    if (
+        {r["key"] for r in contracts} != set(links["contracts"])
+        or len(contracts) != len(links["contracts"])
+        or set(notes) != set(obs["picks"])
+        or len(index["picks"]) != len(notes)
+    ):
+        raise ValueError("계약 또는 원픽 설명과 입력 자료가 다릅니다.")
+    for row in [*contracts, *notes.values()]:
+        if not row["sources"] or set(row["sources"]) - set(obs["sources"]):
+            raise ValueError("근거가 없는 설명입니다.")
+    paths = []
+    for key, (teams, status, date) in obs["picks"].items():
+        orig, year, round_no = key.split(":")
+        official = [] if status == "lost" else sorted(teams)
+        candidates = sorted(test["examples"][key])
+        paths.append(
+            dict(
+                key=key,
+                orig=orig,
+                year=int(year),
+                rd=int(round_no),
+                status=status,
+                listed=official,
+                candidates=candidates,
+                **notes[key],
+                witnesses=test["examples"][key],
+                gap=test["review"]["gaps"].get(key),
+                diff=official != candidates,
+                changed=test["owners"][key] != candidates,
+                later=date if date and date > cutoff else None,
+            )
+        )
+    sources = obs["sources"]
+    if not all(r["url"].startswith("https://") for r in sources.values()):
+        raise ValueError("출처 주소를 확인하세요")
+    return dict(
+        paths=paths,
+        groups=test["review"]["groups"],
+        checks=test["checks"],
+        sources=sources,
+        players=len(links["contracts"]),
+        contracts=contracts,
+        aprons=apron_rows(contracts, obs["cba"]),
+        unmatchedEspn=links["unmatchedEspn"],
+        baseline=cutoff,
+        actions=dict(Counter(row["action"] for row in links["contracts"].values())),
+        draws=test["draws"],
+        cba=obs["cba"],
+        checked=obs["checked"],
+    )
+
+
+def typed(value):
+    if value == "":
+        return None
+    if value in ("True", "False"):
+        return value == "True"
+    if re.fullmatch(r"-?\d{1,12}", value):
+        return int(value)
+    if re.fullmatch(r"-?\d+\.\d+", value):
+        return float(value)
+    return value
+
+
+def read_csv(root, name):
+    with (root / (name + ".csv")).open(encoding="utf-8-sig", newline="") as stream:
+        return [{k: typed(v) for k, v in row.items()} for row in csv.DictReader(stream)]
+
+
+def screenshots(folder):
+    def image(path):
+        return "data:image/png;base64," + b64encode(path.read_bytes()).decode()
+
+    result = []
+    for group, stem, title, caption in SHOTS:
+        phone = folder / (stem + "-mobile.png")
+        result.append(
+            dict(
+                group=group,
+                id=stem,
+                title=title,
+                caption=caption,
+                wide=image(folder / (stem + ".png")),
+                mobile=image(phone),
+            )
+        )
+    return result
+
+
+def render(data, shots, output):
+    validate(read_csv(data, "paths"))
+    info = {
+        x: read_csv(data, x)
+        for x in [
+            "cohorts",
+            "teams",
+            "seasons",
+            "world",
+            "games",
+            "matched",
+            "salary",
+            "ages",
+            "positions",
+            "appearances",
+            "later",
+            "minutes",
+            "peaks",
+        ]
+    }
+    info.update(
+        summary=load(data / "summary.json"),
+        verification=load(data / "verification.json"),
+        fresh=load(data / "tactic-fresh.json"),
+        adjusted=load(data / "tactic-adjusted.json"),
+        history=load(data / "history.json"),
+        evidence=public_data(),
+        images=screenshots(shots),
+    )
+    verify_history(info)
+    verify = info["verification"]
+    check_followup(verify.get("slots", {}).get("people", {}).get("matched"))
+    if not all(
+        k in verify.get("credit", {}) for k in ("opening", "all", "tail", "last")
+    ):
+        raise ValueError("평판 변경 전후의 장기 추적 자료가 없습니다.")
+    for key, (n, y) in GROUPS.items():
+        if key != "before":
+            metrics = verify[key]
+            for table_name in ("trading", "development", "apron"):
+                if not metrics.get(table_name):
+                    raise ValueError(f"{key}에 {table_name} 결과가 없습니다.")
+            annual = metrics["apron"].get("byYear", {})
+            if any(
+                annual.get(str(year), {}).get("seasons") != n
+                for year in range(2027, 2034)
+            ):
+                raise ValueError(key + " 에이프런 비교 표본 수가 다릅니다.")
+            if (
+                metrics["apron"]["all"]["seasons"] != n * y
+                or metrics["periods"]["all"]["games"] != n * y * 1230
+            ):
+                raise ValueError(key + " 경로별 경기·결산 수가 맞지 않습니다.")
+        group = info["summary"][key]
+        if group["warnings"] or group["seasons"] != n * y or group["careers"] != n:
+            raise ValueError(key + " 요약과 경로가 일치하지 않습니다.")
+    bundle(info, output)
+
+
+def bundle(info, output):
+    html = (ROOT / "review.template.html").read_text()
+    for name, content in [
+        ("/*BODY_CSS*/", (ROOT / "review.css").read_text()),
+        ("/*BODY_JS*/", (ROOT / "review.js").read_text()),
+        ("/*DATA*/null", payload(info)),
+    ]:
+        if html.count(name) != 1:
+            raise ValueError(name + " 자리 누락")
+        html = html.replace(name, content)
+    output.write_text(html, encoding="utf-8")
+    print(
+        f"{output} · 실제 화면 {len(info['images'])}개 · {output.stat().st_size:,} 바이트"
+    )
+
+
+if __name__ == "__main__":
+    p = ArgumentParser(description=__doc__)
+    p.add_argument("--shots", type=Path, default=ROOT / "screens")
+    p.add_argument("--out", type=Path, required=True)
+    opts = p.parse_args()
+    render(ROOT, opts.shots, opts.out)

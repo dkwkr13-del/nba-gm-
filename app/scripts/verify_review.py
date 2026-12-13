@@ -1,0 +1,385 @@
+"""단일 검증 보고서의 그림, 그래프, 검색, 산식과 좁은 화면 표시를 확인한다."""
+
+from argparse import ArgumentParser
+from http.server import HTTPServer, BaseHTTPRequestHandler
+from pathlib import Path
+from threading import Thread
+from playwright.sync_api import sync_playwright, expect
+
+
+def exercise(page, url, shots):
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    external = []
+    page.on(
+        "request",
+        lambda req: (
+            external.append(req.url[:120])
+            if req.url != url and not req.url.startswith("data:")
+            else None
+        ),
+    )
+    page.goto(url)
+    click = page.click
+    loc = page.locator
+    expect(loc("#intro .stage")).to_have_count(4)
+    expect(loc("#cover-game img")).to_be_visible()
+    click("#cover-game")
+    expect(loc("#viewer")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(loc("#viewer")).not_to_be_visible()
+    click('[data-stage="10"]')
+    expect(loc("#photo-name")).to_contain_text("감독 교체")
+    click('[data-group=""]')
+    frames = 48
+    expect(loc("#film button")).to_have_count(frames)
+    click('[data-view="mobile"]')
+    for i in range(frames):
+        expect(loc("#photo-count")).to_contain_text(f"{i + 1} / {frames}")
+        assert loc("#still img").evaluate(
+            "async e=>{await e.decode();return e.naturalWidth>100}"
+        )
+        click("#next")
+    click("#back")
+    click("#still")
+    expect(loc("#picture-title")).to_contain_text("파울과 재개")
+    click("#dismiss")
+    click('[data-group="11"]')
+    click('[data-view="wide"]')
+    click('[data-frame="7"]')
+    expect(loc("#photo-name")).to_contain_text("다자 스왑")
+
+    def go(link):
+        click('header nav a[href="#' + link + '"]')
+        expect(loc("#" + link)).to_be_visible()
+
+    loc("#still").focus()
+    page.keyboard.press("ArrowRight")
+    expect(loc("#photo-name")).to_contain_text("3-2-1", timeout=2000)
+    page.keyboard.press("ArrowLeft")
+    expect(loc("#photo-name")).to_contain_text("다자 스왑", timeout=2000)
+
+    go("rookies")
+    loc(".skip").focus()
+    page.keyboard.press("Enter")
+    expect(loc("#main")).to_be_focused()
+    assert page.url.endswith("#rookies")
+    expect(loc("#cohort-details tbody tr")).to_have_count(7)
+    expect(loc("#past-kpi")).to_contain_text("18.6명")
+    click("#peak-record summary")
+    expect(loc("#peak-table tbody tr")).to_have_count(12)
+    expect(loc("#peak-table h3")).to_contain_text("기본")
+    expect(loc("#peak-table tbody tr").first).to_contain_text("/ 60")
+    click("#peak-record summary")
+    expect(loc("#career-visual button")).to_have_count(10)
+    expect(loc("#past-effects")).to_contain_text("95%")
+    expect(loc("#past-sources a")).to_have_count(48)
+    expect(loc("#past-classes tbody tr")).to_have_count(10)
+    click("#entry-age summary")
+    expect(loc("#entry-age tbody tr")).to_have_count(6)
+    expect(loc("#entry-age tbody tr").first).to_contain_text("20.88세")
+    expect(loc("#entry-age tbody tr").first).to_contain_text("20.38세")
+    expect(loc("#entry-age tbody tr").last).to_contain_text("21.36세")
+    for width in [320, 390, 768, 1024, 1500]:
+        page.set_viewport_size({"width": width, "height": 980})
+        assert loc("#entry-age").evaluate("e=>e.scrollWidth<=e.clientWidth+1"), width
+        assert loc("#entry-age .table-box").evaluate(
+            "e=>e.scrollWidth<=e.clientWidth+1"
+        ), width
+        if shots and width in [390, 1500]:
+            loc("#entry-age").screenshot(
+                path=shots / f"age{width}.png",
+                style="header{visibility:hidden!important}",
+            )
+    click("#entry-age summary")
+    expect(loc("#rotation-diff tbody tr")).to_have_count(6)
+    expected = page.evaluate(
+        "JSON.parse(document.querySelector('#snapshot').textContent).history.longChecks.length"
+    )
+    assert expected in (3, 6)
+    expect(loc("#future-classes")).to_contain_text(str(39 * expected) + "개")
+    page.select_option("#past-mode", "generated")
+    expect(loc("#roster-mode")).to_have_value("generated")
+    expect(loc("#peak-table h3")).to_contain_text("생성")
+    page.select_option("#past-metric", "regular")
+    expect(loc("#past-kpi")).to_contain_text("14.1명")
+    page.select_option("#past-band", "3")
+    expect(loc("#past-kpi")).to_contain_text("5.0명")
+    page.select_option("#past-metric", "minutes_in_year")
+    expect(loc("#past-kpi")).to_contain_text("570")
+    loc("#career-visual button").last.press("ArrowLeft")
+    expect(loc("#past-kpi")).to_contain_text("9년 차")
+    loc("#career-visual button").nth(8).press("Home")
+    expect(loc("#past-kpi")).to_contain_text("1년 차")
+    page.select_option("#past-mode", "default")
+    page.select_option("#past-band", "0")
+    page.select_option("#past-metric", "played")
+    loc("#career-visual button").last.click()
+    expect(loc("#past-kpi")).to_contain_text("18.6명")
+    if shots:
+        for width in [390, 1500]:
+            page.set_viewport_size({"width": width, "height": 980})
+            loc("#past-panel").screenshot(
+                path=shots / f"history{width}.png",
+                style="header{visibility:hidden!important}",
+            )
+    click("#active-snapshot summary")
+    expect(loc("#active-snapshot")).to_contain_text("773명")
+    page.select_option("#active-class", "2016")
+    expect(loc("#snapshot-names button")).to_have_count(14)
+    loc("#snapshot-names button").first.click()
+    expect(loc("#origin")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(loc("#origin")).not_to_be_visible()
+    page.select_option("#active-class", "2026")
+    expect(loc("#snapshot-names button")).to_have_count(53)
+    click("#active-snapshot summary")
+    for mode in ["generated", "default"]:
+        page.select_option("#roster-mode", mode)
+        for date in ["0", "1", "3", "5", "10"]:
+            page.select_option("#year-at", date)
+            expect(loc("#cohort-chart .barline")).to_have_count(7)
+            expect(loc("#trace-cohort")).to_contain_text("재참가")
+            expect(loc("#trace-cohort")).to_contain_text(str(2027 + int(date)) + "년")
+    expect(loc("#stash-compare tbody tr")).to_have_count(2)
+    expect(loc("#stash-usage tbody tr")).to_have_count(8)
+    expect(loc("#stash-people tbody tr")).to_have_count(3)
+    expect(loc("#aligned-camps tbody tr")).to_have_count(5)
+    expect(loc("#stash-usage tbody tr").nth(1)).to_contain_text("변경 후")
+    for key in ["pct_rotation", "pct_retired", "pct_allstar", "pct_active"]:
+        page.select_option("#split-metric", key)
+    go("career")
+    expect(loc("#deal-makers tbody tr")).to_have_count(4)
+    expect(loc("#youth-credit tbody tr")).to_have_count(4)
+    expect(loc("#credit-policy tbody tr")).to_have_count(8)
+    options = loc("#career-key option")
+    for name in [v.get_attribute("value") for v in options.all()]:
+        page.select_option("#career-key", name)
+        for k in [
+            "heldCount",
+            "reentry",
+            "selectedAgain",
+            "pts",
+            "over40",
+            "missed",
+            "transfers",
+            "coach_fired",
+            "po_pts",
+            "payroll",
+        ]:
+            page.select_option("#trend", k)
+            expect(loc("#reading")).to_contain_text(
+                "2076" if name == "long" else "2037"
+            )
+        loc("#scrubber").focus()
+        page.keyboard.press("Home")
+        expect(loc("#reading")).to_contain_text("2027")
+        page.keyboard.press("End")
+    page.select_option("#rank-order", "wins")
+    expect(loc("#champions tbody tr")).to_have_count(30)
+    go("claims")
+    assert loc("#contract-filter").count(), "선수 계약 비교"
+    expect(loc("#apron-shifts tbody tr")).to_have_count(7)
+    expect(loc("#apron-shifts tbody tr").first).to_contain_text("$43,429,384")
+    expect(loc("#club-caps tbody tr")).to_have_count(30)
+    expect(loc("#club-caps tbody tr").first).to_contain_text("$225,078,012")
+    page.select_option("#cap-order", "space")
+    expect(loc("#club-caps tbody tr").first).to_contain_text("$349,569")
+    click('[data-club-caps="GSW"]')
+    expect(loc("#contract-team")).to_have_value("GSW")
+    click('[data-player="gsw-moses-moody"]')
+    expect(loc("#origin")).to_contain_text("$13,000,000")
+    expect(loc("#origin")).to_contain_text("$500,000")
+    page.keyboard.press("Escape")
+    page.select_option("#contract-team", "")
+    page.select_option("#contract-filter", "paid")
+    click('[data-player="mil-kyle-kuzma"]')
+    expect(loc("#origin")).to_contain_text("$633,333")
+    page.keyboard.press("Escape")
+    for status, count in [
+        ("all", 526),
+        ("tw", 90),
+        ("moved", 4),
+        ("unresolved", 14),
+        ("correction", 48),
+        ("deal", 78),
+        ("mutual", 6),
+        ("projection", 4),
+        ("bonus", 30),
+        ("paid", 6),
+        ("second", 9),
+        ("minimum", 28),
+        ("precision", 88),
+        ("espn", 322),
+        ("draftChange", 68),
+        ("restored", 4),
+        ("included", 3),
+        ("excluded", 1),
+    ]:
+        page.select_option("#contract-filter", status)
+        expect(loc("#contracts tbody tr")).to_have_count(count)
+    page.select_option("#contract-filter", "precision")
+    click('[data-player="phi-vj-edgecombe"]')
+    expect(loc("#origin")).to_contain_text("$12,219,720")
+    expect(loc("#origin")).to_contain_text("$12,219,840")
+    page.keyboard.press("Escape")
+    page.select_option("#contract-filter", "correction")
+    click('[data-player="lal-luka-doncic"]')
+    expect(loc("#origin")).to_contain_text("$48,299,643")
+    expect(loc("#origin")).to_contain_text("ESPN")
+    expect(loc("#origin")).to_contain_text("$49,500,000")
+    expect(loc('#origin a[href$=".pdf"]')).to_have_count(1)
+    page.keyboard.press("Escape")
+    page.select_option("#contract-filter", "unresolved")
+    page.fill("#contract-search", "Ellis")
+    click('[data-player="bkn-keon-ellis"]')
+    expect(loc("#origin")).to_contain_text("총액은 같습니다")
+    expect(loc("#origin")).to_contain_text("219,512")
+    expect(loc("#origin tbody tr")).to_have_count(2)
+    page.keyboard.press("Escape")
+    page.fill("#contract-search", "")
+    page.select_option("#contract-filter", "all")
+    page.fill("#contract-search", "lameLo ball")
+    expect(loc("#contracts tbody tr")).to_have_count(1)
+    click('[data-player="min-lamelo-ball"]')
+    expect(loc("#origin")).to_contain_text("40,770,520")
+    expect(loc("#origin")).to_contain_text("41,240,000")
+    click("#origin-back")
+    page.fill("#contract-search", "")
+    for mode, player, term in [
+        ("mutual", "bos-payton-pritchard", "양측 옵션"),
+        ("minimum", "den-demar-derozan", "1,427,108"),
+        ("projection", "sas-victor-wembanyama", "25%"),
+    ]:
+        page.select_option("#contract-filter", mode)
+        click('[data-player="' + player + '"]')
+        expect(loc("#origin")).to_contain_text(term)
+        page.keyboard.press("Escape")
+    page.select_option("#contract-filter", "second")
+    page.select_option("#contract-team", "DEN")
+    click('[data-player="den-trevon-brazile"]')
+    expect(loc("#origin tbody tr")).to_have_count(4)
+    expect(loc("#origin")).to_contain_text("4시즌")
+    expect(loc("#origin")).to_contain_text("9,264,648")
+    click("#origin-back")
+    for filter_id, count in [
+        ("all", 420),
+        ("diff", 77),
+        ("lost", 5),
+        ("gap-interpret", 4),
+        ("gap-transfer", 5),
+        ("gap-more", 49),
+        ("gap-less", 8),
+        ("gap-both", 5),
+        ("later", 4),
+        ("changed", 2),
+    ]:
+        page.select_option("#asset-filter", filter_id)
+        expect(loc("#assets tbody tr")).to_have_count(count)
+    page.select_option("#asset-year", "2029")
+    expect(loc("#assets tbody tr")).to_have_count(1)
+    expect(loc("#assets")).to_contain_text("DEN")
+    page.select_option("#asset-year", "")
+    page.select_option("#asset-filter", "diff")
+    page.fill("#asset-search", "phi:2028:1")
+    expect(loc("#assets tbody tr")).to_have_count(1)
+    expect(loc("#assets")).to_contain_text("MIL")
+    click('[data-claim="PHI:2028:1"]')
+    expect(loc("#origin")).to_contain_text("SAS")
+    expect(loc("#origin tbody tr")).to_have_count(6)
+    expect(loc("#origin [data-related]")).to_have_count(11)
+    click('[data-related="LAC:2028:1"]')
+    expect(loc("#origin-title")).to_contain_text("LAC")
+    click("#origin-back")
+    for width in [320, 390, 768, 1024, 1500]:
+        page.set_viewport_size({"width": width, "height": 890})
+        for selector, name in [
+            ('[data-claim="PHI:2028:1"]', "claim"),
+            ('[data-player="den-trevon-brazile"]', "contract"),
+        ]:
+            click(selector)
+            assert loc("#origin").evaluate(
+                "e=>e.scrollWidth<=e.clientWidth+2 && e.getBoundingClientRect().width<=innerWidth"
+            ), (name, width)
+            if name == "contract" and width <= 768:
+                assert loc("#origin .table-box").evaluate(
+                    "e=>e.scrollWidth<=e.clientWidth+1"
+                ), "모바일에서 공개 옵션과 보장액까지 표 너비에 맞게 표시"
+                expect(
+                    loc("#origin tbody [data-label='공개 보장액']").first
+                ).to_be_visible()
+            if shots and width in [390, 1500]:
+                page.screenshot(path=shots / (name + str(width) + ".png"))
+            click("#origin-back")
+    page.fill("#asset-search", "")
+    page.select_option("#lottery-scope", "lottery")
+    click("#sources summary")
+    expect(loc("#sources a")).to_have_count(253)
+    go("court")
+    for phase in ["po", "first", "later", "career_po", "reg"]:
+        page.select_option("#game-interval", phase)
+        expect(loc("#comparison tbody tr")).to_have_count(12)
+    for tactic in ["adjusted", "fresh"]:
+        page.select_option("#tactic-run", tactic)
+        expect(loc("#tactical tbody tr")).to_have_count(14)
+    for key in ["intro", "screens", "rookies", "career", "claims", "court"]:
+        go(key)
+        for width in [320, 390, 768, 1024, 1500]:
+            page.set_viewport_size({"width": width, "height": 980})
+            assert loc("body").evaluate("e=>e.scrollWidth<=innerWidth+2"), (
+                key,
+                width,
+                "본문 넘침",
+            )
+            assert not loc("#" + key).evaluate(
+                "e=>/NaN|undefined|\\[object Object\\]/.test(e.innerText)"
+            ), (key, width, "값 누락")
+            if shots and width in [390, 1500]:
+                page.screenshot(path=shots / (key + str(width) + ".png"))
+    assert not errors, errors
+    assert not external, external
+    print(
+        f"화면 {frames}개, 모바일 전환, 6개 섹션 × 5종 너비, 경로·연도·보호 조건·경기 지표 통과",
+        flush=True,
+    )
+
+
+def main():
+    parser = ArgumentParser()
+    parser.add_argument("html", type=Path)
+    parser.add_argument("--chromium")
+    parser.add_argument("--capture", type=Path)
+    args = parser.parse_args()
+    if args.capture:
+        args.capture.mkdir(exist_ok=True, parents=True)
+    content = args.html.read_bytes()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path != "/":
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
+
+        def log_message(self, *args):
+            pass
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as srv, sync_playwright() as pw:
+        Thread(target=srv.serve_forever, daemon=True).start()
+        browser = pw.chromium.launch(executable_path=args.chromium)
+        try:
+            page = browser.new_page(viewport={"width": 1500, "height": 980})
+            page.set_default_timeout(12000)
+            page.on("pageerror", lambda e: print(e, flush=True))
+            exercise(page, f"http://127.0.0.1:{srv.server_port}/", args.capture)
+        finally:
+            browser.close()
+            srv.shutdown()
+
+
+if __name__ == "__main__":
+    main()

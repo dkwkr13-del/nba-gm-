@@ -135,3 +135,56 @@ def summarize_later(traces, runs):
                         )
                     )
     return rows
+
+
+PEAK_BANDS = ((1, 3), (4, 14), (15, 30), (31, 60))
+PEAK_LEVELS = (71, 73, 78, 84, 90)
+
+
+def summarize_peaks(series):
+    """설계 문서와 같은 네 순위대. 계약한 캠프의 관측치만 고르고 분모는 전체 지명자로 고정한다."""
+    from statistics import fmean
+
+    out = []
+    for version, runs in series.items():
+        for mode in ("default", "generated"):
+            people = []
+            for r in runs:
+                if r["mode"] != mode:
+                    continue
+                group = [p for p in r["cohort"] if 1 <= p["pick"] <= 60]
+                if sorted(p["pick"] for p in group) != list(range(1, 61)):
+                    raise ValueError("최고 종합 능력 표의 지명 순번 오류")
+                for p in group:
+                    if len(p["history"]) < 11:
+                        raise ValueError("처음 열한 캠프의 기록이 부족합니다.")
+                    seen = []
+                    for t in p["history"][:11]:
+                        value = t["ovr"]
+                        if t["active"] != (value is not None) or (
+                            value is not None
+                            and (type(value) is not int or not 0 < value <= 99)
+                        ):
+                            raise ValueError("캠프별 계약과 종합 능력 불일치")
+                        if t["active"]:
+                            seen.append(value)
+                    people.append((p["pick"], p["ovr"], max(seen, default=None)))
+            if not people:
+                continue
+            for lo, hi in PEAK_BANDS:
+                group = [p for p in people if lo <= p[0] <= hi]
+                peaks = [q for _, _, q in group if q is not None]
+                out.append(
+                    dict(
+                        version=version,
+                        mode=mode,
+                        low=lo,
+                        high=hi,
+                        n=len(group),
+                        seen=len(peaks),
+                        entry=fmean(p[1] for p in group),
+                        peak=fmean(peaks) if peaks else None,
+                        **{f"ovr{x}": sum(v >= x for v in peaks) for x in PEAK_LEVELS},
+                    )
+                )
+    return out
