@@ -182,14 +182,18 @@ class ReviewCase(TestCase):
         self.assertEqual(len(players), 526)
         self.assertEqual(sum(p["unresolved"] for p in players.values()), 10)
         self.assertEqual(sum("espn" in p for p in players.values()), 525)
-        rank = [p["ranking"] for p in players.values() if p.get("ranking") and not p["tw"]]
+        rank = [
+            p["ranking"] for p in players.values() if p.get("ranking") and not p["tw"]
+        ]
         self.assertEqual(len(rank), 426)
         self.assertEqual(sum(r["amount"] is None for r in rank), 12)
         self.assertEqual(sum("impact" in r for r in rank), 15)
         result = players["cha-coby-white"]["ranking"]["impact"]
         self.assertEqual((result["previousSpace"], result["space"]), (351894, -3620193))
         self.assertEqual(players["hou-tari-eason"]["rows"][1]["delta"], -60000)
-        self.assertFalse(any(p["unresolved"] and p["rows"][0]["delta"] for p in players.values()))
+        self.assertFalse(
+            any(p["unresolved"] and p["rows"][0]["delta"] for p in players.values())
+        )
         self.assertEqual(len(data["unmatchedEspn"]), 4)
         self.assertEqual(players["lal-luka-doncic"]["maximum"]["byPrior"], 48299643)
         self.assertEqual(
@@ -220,6 +224,24 @@ class ReviewCase(TestCase):
                 sum(v[0] for v in item["witnesses"].values()),
                 0 if item["status"] == "lost" else 2048,
             )
+
+    def test_rank_totals_do_not_confuse_duplicate_salaries_with_players(self):
+        data = report.public_data()
+        result = data["salaryRanks"]
+        self.assertEqual(
+            (result["n"], result["unique"], result["outside"]), (513, 458, 17)
+        )
+        self.assertEqual(
+            result["statuses"],
+            {"ambiguous": 12, "match": 371, "base": 4, "different": 39, "missing": 9},
+        )
+        self.assertEqual(result["shift"], 6072103)
+        self.assertEqual(result["clubs"], 12)
+        self.assertEqual(result["players"], 15)
+        entry = next(p for p in data["contracts"] if p["key"] == "min-ayo-dosunmu")
+        entry["ranking"]["impact"]["previous"] += 1
+        with self.assertRaises(ValueError):
+            report.verify_salaries(data["contracts"], data["aprons"], data["cba"])
 
     def test_rejects_previous_or_incomplete_followup_tables(self):
         rows = [

@@ -204,6 +204,12 @@ SHOTS = [
         "개막 계약 검증",
         "기본급과 캡 산입액, 인센티브를 구분하고 원자료와 비교합니다.",
     ),
+    (
+        "11",
+        "167-ranking",
+        "코비 화이트와 샬럿의 캡",
+        "급여 순위와 연봉표를 다시 대조한 뒤 샬럿의 캡 여유가 초과로 바뀌었습니다. 연도별 증감과 구단 전체 영향을 확인합니다.",
+    ),
     ("11", "112-extension", "연장 계약", "연장 시작 시즌과 보장액을 구분해 봅니다."),
     (
         "11",
@@ -713,6 +719,89 @@ def apron_rows(contracts, cba):
     return output
 
 
+def verify_salaries(contracts, aprons, cba):
+    """행 중복과 구단 이동을 제외한 선수 단위 비교 및 순위 반영 전후의 개막 팀 급여를 다시 계산한다."""
+    raw = load(APP / "audit/salary-ranks.json")["rows"]
+    identifiers = {r[2] for r in raw}
+    used = set()
+    states = Counter()
+    adjustments = {}
+    for p in contracts:
+        if not p.get("espn"):
+            continue
+        e = p["espn"]
+        rows = [
+            dict(rank=r, page=page, team=team, amount=amount)
+            for page, r, pid, team, amount, name in raw
+            if (pid, team, name) == (e["id"], p["team"], e["name"])
+        ]
+        detail = p.get("ranking", {})
+        if rows != detail.get("rows", []) or not all(
+            f"salary-espn-{v['page']}" in p["sources"] for v in rows
+        ):
+            raise ValueError(f"{p['key']} 급여 순위 원문 대조 실패")
+        if rows:
+            if e["id"] in used:
+                raise ValueError("급여 순위에 중복 인물")
+            used.add(e["id"])
+        if p["tw"]:
+            if detail and (detail["status"] != "twoWay" or detail.get("impact")):
+                raise ValueError("투웨이 급여 반영 여부 오류")
+            continue
+        if not rows:
+            states["missing"] += 1
+            continue
+        values = {r["amount"] for r in rows}
+        value = next(iter(values)) if len(values) == 1 else None
+        if value is None:
+            status = "ambiguous"
+        elif value == p["start"]:
+            status = "match"
+        elif value == p["rows"][0]["base"]:
+            status = "base"
+        elif value == p["rows"][0]["cap"]:
+            status = "public"
+        else:
+            status = "different"
+        if detail["status"] != status or detail["amount"] != value:
+            raise ValueError(f"{p['key']} 급여 순위 분류 불일치")
+        states[status] += 1
+        if impact := detail.get("impact"):
+            if status != "match" or len(impact["before"]) != len(p["rows"]):
+                raise ValueError("개막 급여 대조 누락")
+            adjustments.setdefault(p["team"], []).append(p)
+    total = 0
+    for team, players in adjustments.items():
+        [gross] = [t["gross"] for t in aprons if t["club"] == team]
+        shift = sum(p["start"] - p["ranking"]["impact"]["before"][0] for p in players)
+        total += shift
+        for p in players:
+            m = p["ranking"]["impact"]
+            if (
+                m["adjusted"],
+                m["gross"],
+                m["previous"],
+                m["space"],
+                m["previousSpace"],
+            ) != (
+                len(players),
+                gross,
+                gross - shift,
+                cba["salaryCap"] - gross,
+                cba["salaryCap"] - gross + shift,
+            ):
+                raise ValueError(f"{team} 급여 순위 적용 전후 구단 합계 오류")
+    return dict(
+        n=len(raw),
+        unique=len(identifiers),
+        outside=len(identifiers - used),
+        statuses=dict(states),
+        shift=total,
+        clubs=len(adjustments),
+        players=sum(len(group) for group in adjustments.values()),
+    )
+
+
 def public_data():
     obs = load(APP / "audit/observations.json")
     test = load(APP / "audit/allocations.json")
@@ -757,6 +846,7 @@ def public_data():
     sources = obs["sources"]
     if not all(r["url"].startswith("https://") for r in sources.values()):
         raise ValueError("출처 주소를 확인하세요")
+    aprons = apron_rows(contracts, obs["cba"])
     return dict(
         paths=paths,
         groups=test["review"]["groups"],
@@ -764,7 +854,8 @@ def public_data():
         sources=sources,
         players=len(links["contracts"]),
         contracts=contracts,
-        aprons=apron_rows(contracts, obs["cba"]),
+        aprons=aprons,
+        salaryRanks=verify_salaries(contracts, aprons, obs["cba"]),
         unmatchedEspn=links["unmatchedEspn"],
         baseline=cutoff,
         actions=dict(Counter(row["action"] for row in links["contracts"].values())),

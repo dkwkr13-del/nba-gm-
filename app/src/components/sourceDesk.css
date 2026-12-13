@@ -732,3 +732,27 @@
     grid-column: 1/-1;
   }
 }
+
+#audit-desk #au-ranking {
+  display: grid;
+  gap: 8px;
+  border-left: 3px solid #4ab8e8;
+}
+#audit-desk #au-ranking :is(.au-line, h4) {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  overflow-wrap: anywhere;
+}
+#audit-desk #au-ranking strong,
+#audit-desk #au-impact b {
+  color: #82dec7;
+}
+#audit-desk #au-impact {
+  display: grid;
+  gap: 10px;
+  padding: 6px 0 0;
+}
+#audit-desk #au-impact .au-facts {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 158px), 1fr));
+}

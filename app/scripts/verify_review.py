@@ -31,7 +31,7 @@ def exercise(page, url, shots):
     click('[data-stage="10"]')
     expect(loc("#photo-name")).to_contain_text("감독 교체")
     click('[data-group=""]')
-    frames = 69
+    frames = 70
     expect(loc("#film button")).to_have_count(frames)
     click('[data-view="mobile"]')
     for i in range(frames):
@@ -252,7 +252,7 @@ def exercise(page, url, shots):
     expect(loc("#club-caps tbody tr")).to_have_count(30)
     expect(loc("#club-caps tbody tr").first).to_contain_text("$225,078,012")
     page.select_option("#cap-order", "space")
-    expect(loc("#club-caps tbody tr").first).to_contain_text("$349,569")
+    expect(loc("#club-caps tbody tr").first).to_contain_text("$347,569")
     click('[data-club-caps="GSW"]')
     expect(loc("#contract-team")).to_have_value("GSW")
     click('[data-player="gsw-moses-moody"]')
@@ -268,8 +268,8 @@ def exercise(page, url, shots):
         ("all", 526),
         ("tw", 90),
         ("moved", 4),
-        ("unresolved", 14),
-        ("correction", 48),
+        ("unresolved", 10),
+        ("correction", 53),
         ("deal", 78),
         ("mutual", 6),
         ("projection", 4),
@@ -277,8 +277,11 @@ def exercise(page, url, shots):
         ("paid", 6),
         ("second", 9),
         ("minimum", 28),
-        ("precision", 88),
+        ("precision", 98),
         ("espn", 322),
+        ("ranked", 426),
+        ("rankChange", 15),
+        ("ambiguous", 12),
         ("draftChange", 68),
         ("restored", 4),
         ("included", 3),
@@ -298,11 +301,26 @@ def exercise(page, url, shots):
     expect(loc("#origin")).to_contain_text("$49,500,000")
     expect(loc('#origin a[href$=".pdf"]')).to_have_count(1)
     page.keyboard.press("Escape")
-    page.select_option("#contract-filter", "unresolved")
+    click("#ranking-summary summary")
+    expect(loc("#ranking-summary tbody tr")).to_have_count(15)
+    click('[data-ranked="cha-coby-white"]')
+    for amount in ["$26,811,593", "$351,894 여유", "$3,620,193 초과", "$168,581,193"]:
+        expect(loc("#origin")).to_contain_text(amount)
+    expect(
+        loc('#origin a[href="https://www.espn.com/nba/salaries/_/page/3"]')
+    ).to_have_count(1)
+    page.keyboard.press("Escape")
+    page.select_option("#contract-filter", "ambiguous")
+    click('[data-player="bkn-julius-randle"]')
+    expect(loc("#origin")).to_contain_text("판단 제외")
+    expect(loc("#origin")).to_contain_text("$33,333,333")
+    expect(loc("#origin")).to_contain_text("$33,333,334")
+    page.keyboard.press("Escape")
+    page.select_option("#contract-filter", "rankChange")
     page.fill("#contract-search", "Ellis")
     click('[data-player="bkn-keon-ellis"]')
     expect(loc("#origin")).to_contain_text("총액은 같습니다")
-    expect(loc("#origin")).to_contain_text("219,512")
+    expect(loc("#origin")).to_contain_text("$9,000,000")
     expect(loc("#origin tbody tr")).to_have_count(2)
     page.keyboard.press("Escape")
     page.fill("#contract-search", "")
@@ -382,7 +400,7 @@ def exercise(page, url, shots):
     page.fill("#asset-search", "")
     page.select_option("#lottery-scope", "lottery")
     click("#sources summary")
-    expect(loc("#sources a")).to_have_count(253)
+    expect(loc("#sources a")).to_have_count(266)
     go("court")
     for phase in ["po", "first", "later", "career_po", "reg"]:
         page.select_option("#game-interval", phase)

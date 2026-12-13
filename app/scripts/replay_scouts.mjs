@@ -29,7 +29,7 @@ const choices = get().offseason.selections;
 equal(choices.length, 60);
 const picks = new Map(choices.map((d) => [d.prospect.id, d.pickNumber]));
 equal(picks.size, 60);
-const { readBoard } = await import('../dist-ssr/scouts/scout_sample.js');
+const { readBoard } = await import('../dist-scouts/scout_sample.js');
 const rows = readBoard(pool, reports, date).map((row) => ({ ...row, pick: picks.get(row.key) ?? 61 }));
 equal(rows.filter((r) => r.pick <= 60).length, 60);
 writeFileSync(out, JSON.stringify({ seed, mode, club, date, rows }) + '\n');

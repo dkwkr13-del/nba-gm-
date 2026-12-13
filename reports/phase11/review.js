@@ -1786,6 +1786,31 @@ function openReference(title, label, text, citations) {
   id('origin').scrollTo(0, 0);
 }
 const deltaMoney = (n) => (n == null ? '—' : (n > 0 ? '+' : n < 0 ? '−' : '') + dollars(Math.abs(n)));
+const capPosition = (n) => dollars(Math.abs(n)) + (n < 0 ? ' 초과' : ' 여유');
+function rankedChanges() {
+  const a = E.salaryRanks;
+  const entries = E.contracts.filter((p) => p.ranking?.impact);
+  entries.sort(
+    (x, y) => Math.abs(y.start - y.ranking.impact.before[0]) - Math.abs(x.start - x.ranking.impact.before[0])
+  );
+  const rows = entries.map((p) => {
+    const m = p.ranking.impact;
+    return [
+      esc(p.team),
+      '<button class="table-link" data-ranked="' + esc(p.key) + '">' + esc(p.name) + '</button>',
+      dollars(m.before[0]),
+      dollars(p.start),
+      deltaMoney(p.start - m.before[0]),
+      capPosition(m.previousSpace),
+      capPosition(m.space),
+    ];
+  });
+  return `<h3>ESPN 급여 순위와 개막 캡</h3>
+    <p>13쪽 ${a.n}행에서 선수 ID ${a.unique}개를 구별했습니다. 연봉 순위는 구단 명단과 별도로 대조했습니다. 게임의 정규 계약 중 ${a.statuses.match}명은 개막 산입액과 같고, ${a.statuses.base}명은 기본급과 같습니다. ${a.statuses.different}명은 금액이 다릅니다. 같은 ID에 여러 금액이 있는 ${a.statuses.ambiguous}명과 표에 없는 ${a.statuses.missing}명은 순위로 금액을 정하지 않았습니다.</p>
+    <details id="ranking-summary"><summary>급여가 달라진 ${a.players}명 · ${a.clubs}개 구단 · 첫해 합계 ${deltaMoney(a.shift)}</summary>
+    <p>선수 이름으로 개별 계약을 여세요. 이 대조에서 달라진 금액만 비교했습니다. 구단별 캡은 해당 구단의 변경을 모두 합산하고 데드캡을 포함했습니다. 기존 저장은 유지됩니다.</p>
+    ${table('급여 순위 대조 전후', ['팀', '선수', '대조 전 급여', '대조 후 급여', '첫해 증감', '이전 구단 캡', '새 구단 캡'], rows, false, true)}</details>`;
+}
 function extraContractFacts(x) {
   const pieces = [];
   const { espn, maximum, selection, precision, draftChange, scale, deal } = x;
@@ -1859,10 +1884,58 @@ function extraContractFacts(x) {
         '</div>'
     );
   }
+  if (x.ranking) {
+    const r = x.ranking,
+      m = r.impact;
+    pieces.push(
+      '<h3>ESPN 급여 순위 · ' +
+        esc(r.verdict) +
+        '</h3>' +
+        paragraph(
+          r.rows
+            .map((v) => v.page + '쪽 · ' + v.rank + '위　' + esc(v.team) + '　' + dollars(v.amount))
+            .join('<br>')
+        )
+    );
+    if (m) {
+      pieces.push(
+        '<div class="ribbon">' +
+          ribbon([
+            ['대조 전 팀 급여', dollars(m.previous), capPosition(m.previousSpace)],
+            ['대조 후 팀 급여', dollars(m.gross), capPosition(m.space)],
+          ]) +
+          '</div>'
+      );
+      pieces.push(
+        paragraph(
+          esc(x.team) +
+            ' 개막 명단에서 정규 계약 ' +
+            m.adjusted +
+            '명의 변경을 합산했습니다. 데드캡을 포함합니다.<br>' +
+            m.before
+              .map((amount, i) =>
+                amount === x.rows[i].amount
+                  ? ''
+                  : 2026 +
+                    i +
+                    '년 급여　' +
+                    dollars(amount) +
+                    ' → ' +
+                    dollars(x.rows[i].amount) +
+                    '　(' +
+                    deltaMoney(x.rows[i].amount - amount) +
+                    ')'
+              )
+              .filter(Boolean)
+              .join('<br>')
+        )
+      );
+    }
+  }
   if (espn)
     pieces.push(
       paragraph(
-        '<b class="sky">ESPN · ' +
+        '<b class="sky">ESPN 구단 명단 · ' +
           esc(espn.team) +
           '</b>　' +
           esc(espn.name) +
@@ -1890,8 +1963,13 @@ function extraContractFacts(x) {
     pieces.push(
       '<h3>연도별 금액 조정</h3>' +
         paragraph(
-          (precision[0].source === 'scale' ? '신인 급여표' : 'ESPN 명단') +
-            '와 SalarySwish의 수치를 비교했습니다.<br>' +
+          {
+            scale: '신인 급여표와 SalarySwish',
+            espn: 'ESPN 명단과 SalarySwish',
+            ranking: 'ESPN 급여 순위와 SalarySwish',
+            minimum: 'ESPN 급여 순위와 경력별 최저 연봉표',
+          }[precision[0].source] +
+            '의 수치를 비교했습니다.<br>' +
             precision
               .map(
                 (r) =>
@@ -2055,6 +2133,9 @@ function contracts() {
         (filter === 'precision' && p.precision?.length) ||
         (filter === 'restored' && p.subsequentDecline && p.action === 'option') ||
         (filter === 'espn' && p.espn?.amount != null) ||
+        (filter === 'ranked' && !p.tw && p.ranking) ||
+        (filter === 'ambiguous' && p.ranking?.status === 'ambiguous') ||
+        (filter === 'rankChange' && p.ranking?.impact) ||
         (filter === 'draftChange' && p.draftChange) ||
         p.status === filter ||
         p.action === filter) &&
@@ -2285,13 +2366,14 @@ function claims() {
  <h2 id="player-results" tabindex="-1">선수별 계약 대조</h2>
  <p>ESPN 30개 구단의 명단에서 ${matched.length}명의 신원을 연결했습니다. 금액이 표기된 ${known}명은 급여를 추가 대조했습니다. 빈칸 ${matched.length - known}건은 미표기로 남겼습니다. ESPN 급여에는 캡 산입 규칙이 명시되지 않아 단독으로 적용하지 않았습니다.</p>
  <p>신인 급여표나 두 곳의 연봉 자료가 일치하는 ${precision.length}명은 ${precision.reduce((n, p) => n + p.precision.length, 0)}개 시즌 금액을 달러 단위로 조정했습니다. 주요 수정과 중복된 선수가 있습니다. 10월 1일 뒤의 거절이 반영됐던 팀 옵션 4건은 선택권을 복원했습니다.</p>
+ ${rankedChanges()}
  <details><summary>ESPN과 연결되지 않은 이름과 기준일</summary>
  <p>게임에서 제외된 바툼은 ESPN 명단에도 없습니다. ESPN 쪽에만 있는 ${E.unmatchedEspn.map((v) => esc(v.team) + ' ' + esc(v.name)).join(' · ')} 네 명은 12월 5일 계약 근거가 불충분해 추가하지 않았습니다. 12월 11일의 이적은 공개 명단에만 표시합니다.</p></details>
  <p>선수 이름을 누르면 연도별 급여와 보장액, 옵션, 적용 근거를 확인할 수 있습니다. 정규 계약 중 ${E.contracts.filter((p) => p.unresolved).length}명은 두 자료가 달라 판단을 보류했습니다.</p>
  <div class="filters">
    <input id="contract-search" type="search" maxlength="64" aria-label="선수 영문 이름 또는 ID" placeholder="선수 이름　LaMelo Ball">
    ${options('contract-team', '시작 구단', { '': '전체', ...Object.fromEntries([...new Set(E.contracts.map((r) => r.team))].sort().map((k) => [k, k])) }, '')}
-   ${options('contract-filter', '상태', { all: '전체', unresolved: '판단 보류', deal: '계약 보도·산식 대조', bonus: '에이프런 추가 보너스', paid: '과거 트레이드 보너스', mutual: '양측 옵션', projection: '맥스 전망', second: '2라운드 계약', minimum: '최저 연봉 보전', correction: '주요 계약 수정', precision: '달러 단위 조정', restored: '복원한 팀 옵션', espn: 'ESPN 급여 대조', draftChange: '지명 이력 보완', linked: '연봉표 추가', option: '옵션 보완', moved: '기준일 이후 이적', included: '선수 추가', excluded: '선수 제외', tw: '투웨이', 'tw-diff': '투웨이 금액 차이' }, 'all')}
+   ${options('contract-filter', '상태', { all: '전체', unresolved: '판단 보류', deal: '계약 보도·산식 대조', bonus: '에이프런 추가 보너스', paid: '과거 트레이드 보너스', mutual: '양측 옵션', projection: '맥스 전망', second: '2라운드 계약', minimum: '최저 연봉 보전', correction: '주요 계약 수정', precision: '달러 단위 조정', restored: '복원한 팀 옵션', espn: 'ESPN 구단 명단 급여', ranked: 'ESPN 급여 순위 · 정규 계약', rankChange: '급여 순위 대조 후 조정', ambiguous: '급여 순위 중복 금액', draftChange: '지명 이력 보완', linked: '연봉표 추가', option: '옵션 보완', moved: '기준일 이후 이적', included: '선수 추가', excluded: '선수 제외', tw: '투웨이', 'tw-diff': '투웨이 금액 차이' }, 'all')}
  </div>
  <output id="contract-count" aria-live="polite"></output>
  <div id="contracts"></div>
@@ -2354,6 +2436,10 @@ function claims() {
   on('contract-filter', contracts, 'change');
   on('contract-search', contracts, 'input');
   on('origin-back', () => id('origin').close());
+  on('ranking-summary', (e) => {
+    const key = e.target.closest('[data-ranked]')?.dataset.ranked;
+    if (key) contractProfile(key);
+  });
   on('contracts', (e) => {
     const key = e.target.closest('[data-player]')?.dataset.player;
     if (key) contractProfile(key);

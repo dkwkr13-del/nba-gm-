@@ -104,19 +104,21 @@ function Sources({ ids }: { ids: (string | undefined)[] }) {
         if (!s) return null;
         const title =
           names[id] ??
-          (id.startsWith('story-')
-            ? '개별 보도 · ' + id.slice(6).replaceAll('-', ' ')
-            : id.startsWith('off-')
-              ? '구단별 계약 · ' + id.slice(4)
-              : id.startsWith('espn-')
-                ? 'ESPN · ' + id.slice(5)
-                : id.startsWith('scale')
-                  ? id.slice(5) + '년 신인 급여표'
-                  : id.startsWith('draft')
-                    ? id.slice(5) + ' 드래프트'
-                    : id.startsWith('p-')
-                      ? '개인 기록 · ' + id.slice(2).replaceAll('-', ' ')
-                      : 'SalarySwish · ' + id);
+          (id.startsWith('salary-espn-')
+            ? 'ESPN 급여 순위 · ' + id.slice('salary-espn-'.length) + '쪽'
+            : id.startsWith('story-')
+              ? '개별 보도 · ' + id.slice(6).replaceAll('-', ' ')
+              : id.startsWith('off-')
+                ? '구단별 계약 · ' + id.slice(4)
+                : id.startsWith('espn-')
+                  ? 'ESPN · ' + id.slice(5)
+                  : id.startsWith('scale')
+                    ? id.slice(5) + '년 신인 급여표'
+                    : id.startsWith('draft')
+                      ? id.slice(5) + ' 드래프트'
+                      : id.startsWith('p-')
+                        ? '개인 기록 · ' + id.slice(2).replaceAll('-', ' ')
+                        : 'SalarySwish · ' + id);
         return (
           <a
             key={id}
@@ -282,6 +284,65 @@ function DealFacts({ audit }: { audit: ReturnType<typeof compareContract> }) {
   );
 }
 
+const roomText = (amount: number) => usd(Math.abs(amount)) + (amount < 0 ? ' 초과' : ' 여유');
+const precisionLabels = {
+  espn: 'ESPN 명단·SalarySwish 대조',
+  scale: '신인 급여표·SalarySwish 대조',
+  ranking: 'ESPN 급여 순위·SalarySwish 대조',
+  minimum: 'ESPN 급여 순위·경력별 최저 연봉 대조',
+};
+
+function Ranking({ audit }: { audit: ReturnType<typeof compareContract> }) {
+  const r = audit.ranking;
+  if (!r) return null;
+  const m = r.impact;
+  return (
+    <section id="au-ranking" className="au-check">
+      <h4>
+        ESPN 급여 순위 <small>2026–27 · {r.verdict}</small>
+      </h4>
+      {r.rows.map((v) => (
+        <div className="au-line" key={v.rank}>
+          <span>
+            {v.page}쪽 · {v.rank}위　{v.team}
+          </span>
+          <strong>{usd(v.amount)}</strong>
+        </div>
+      ))}
+      {r.status === 'ambiguous' && (
+        <small>같은 선수 ID와 구단에 다른 금액이 있어 순위표로 급여를 정하지 않았습니다.</small>
+      )}
+      {m && (
+        <div id="au-impact">
+          <h4>
+            {audit.team} 개막 급여 변화 <small>정규 계약 {m.adjusted}명 조정 · 데드캡 포함</small>
+          </h4>
+          <Facts
+            rows={[
+              ['대조 전 팀 급여', usd(m.previous)],
+              ['대조 후 팀 급여', usd(m.gross)],
+              ['이전 캡 차이', roomText(m.previousSpace)],
+              ['새 캡 차이', roomText(m.space)],
+            ]}
+          />
+          <small>2026년 캡 {usd(league.cba.salaryCap)} 기준입니다. 기존 저장의 급여는 유지합니다.</small>
+          {m.before.map(
+            (value, i) =>
+              value !== audit.rows[i]?.amount && (
+                <div className="au-line" key={i}>
+                  <span>{season(2026 + i)} 선수 급여</span>
+                  <span>
+                    {usd(value)} → <b>{usd(audit.rows[i]?.amount ?? undefined)}</b>
+                  </span>
+                </div>
+              )
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function ContractChecks({ audit }: { audit: ReturnType<typeof compareContract> }) {
   const { espn, maximum, selection, precision, draftChange, scale } = audit;
   return (
@@ -304,7 +365,7 @@ function ContractChecks({ audit }: { audit: ReturnType<typeof compareContract> }
       {espn && (
         <div id="au-espn" className="au-check au-line">
           <span>
-            <b>ESPN · {espn.team}</b>　{espn.name}
+            <b>ESPN 명단 · {espn.team}</b>　{espn.name}
           </span>
           {espn.amount !== null && <strong>{usd(espn.amount)}</strong>}
           <span>{espn.verdict}</span>
@@ -331,10 +392,7 @@ function ContractChecks({ audit }: { audit: ReturnType<typeof compareContract> }
       {precision && (
         <section id="au-precision">
           <h4>
-            연도별 금액 조정{' '}
-            <small>
-              {precision[0].source === 'espn' ? 'ESPN·SalarySwish 대조' : '신인 급여표·SalarySwish 대조'}
-            </small>
+            연도별 금액 조정 <small>{precisionLabels[precision[0].source]}</small>
           </h4>
           {precision.map((change) => (
             <div className="au-line" key={change.year}>
@@ -384,6 +442,7 @@ function ContractView({ v }: { v: Contract }) {
       ) : (
         <p>{audit.note}</p>
       )}
+      {audit.ranking?.impact && <Ranking audit={audit} />}
       {start.contract !== p.contract && (
         <small>
           계약 표기　{p.contract} → {start.contract}
@@ -456,6 +515,7 @@ function ContractView({ v }: { v: Contract }) {
         </>
       )}
       <ContractChecks audit={audit} />
+      {!audit.ranking?.impact && <Ranking audit={audit} />}
       <h4>
         시즌별 급여 <small>미국 달러</small>
       </h4>
@@ -861,7 +921,10 @@ const filters = {
     ['correction', '주요 계약 수정'],
     ['precision', '달러 단위 조정'],
     ['restored', '복원한 팀 옵션'],
-    ['espn', 'ESPN 급여 대조'],
+    ['espn', 'ESPN 구단 명단 급여'],
+    ['ranked', 'ESPN 급여 순위 · 정규 계약'],
+    ['rankChange', '급여 순위 대조 후 조정'],
+    ['ambiguous', '급여 순위 중복 금액'],
     ['draftChange', '지명 이력 보완'],
     ['unresolved', '판단 보류 · 정규 계약'],
     ['deal', '계약 보도·산식 대조'],
@@ -926,6 +989,11 @@ export function SourceDesk({ team, start = 'contracts' }: { team: string; start?
               (filter === 'precision' && v.ref.precision?.length) ||
               (filter === 'restored' && v.ref.reason === 'restored') ||
               (filter === 'espn' && v.ref.espn?.amount != null) ||
+              (filter === 'ranked' && !v.p.isTwoWay && v.ref.ranking) ||
+              (filter === 'rankChange' && v.ref.beforeRanking) ||
+              (filter === 'ambiguous' &&
+                v.ref.ranking &&
+                new Set(v.ref.ranking.map((r) => r.amount)).size > 1) ||
               (filter === 'draftChange' && openingPlayer(v.p).draft !== v.p.draft) ||
               (filter === 'unresolved' && unresolved(v.ref))) &&
             (!q ||
