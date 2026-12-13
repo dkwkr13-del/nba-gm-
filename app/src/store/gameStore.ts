@@ -24,6 +24,7 @@ import { canSign, negotiate } from '../engine/negotiation';
 import { remember } from '../engine/gmRelations';
 import { detailFor, preparePlayer } from '../engine/playerGrowth';
 import { create } from 'zustand';
+import { startWorld, nextWorldClass, eligibleClass } from '../engine/prospectWorld';
 import rawLeagueData from '../data/leagueData.json';
 import {
   advanceAllStarWeekendProgress,
@@ -1155,7 +1156,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       leagueTrades: [],
       userTradeBlockIds: [],
       counterOfferDraft: null,
-      scouting: createInitialScoutingState(freshDraftClass, 2027),
+      scouting: startWorld(createInitialScoutingState(freshDraftClass, 2027),freshDraftClass),
       currentAwards: null,
       seasonHistory: [],
       careerStats: {},
@@ -1177,8 +1178,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   assignScout: async (scoutId, prospectId) => {
     const state = get();
     if (!state.scouting || state.offseason) return;
-    const prospect = state.upcomingDraftClass.find((p) => p.id === prospectId);
-    if (!prospect) return;
+    const prospect = state.upcomingDraftClass.find((p) => p.id === prospectId) ?? state.scouting.world?.members[prospectId]?.player;
+    if (!prospect || !state.scouting.reports[prospectId]) return;
 
     const res = assignScoutToProspect(state.scouting, scoutId, prospect, state.currentDate);
     if (res.error) {
@@ -3606,7 +3607,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (state.offseason || state.playoffs?.stage !== 'complete' || !state.userTeamId || !state.scouting) return;
     const date = state.currentDate > draftDay(state.scouting) ? state.currentDate : draftDay(state.scouting);
     const adv = advanceScoutingByDate(state.scouting, state.upcomingDraftClass, date, 'complete', state, true);
-    const ordered = orderByPublicRank(state.upcomingDraftClass, adv.scouting!.reports);
+    const ordered = orderByPublicRank(eligibleClass(adv.scouting!,state.upcomingDraftClass), adv.scouting!.reports);
     const teams = structuredClone(advanceRights(state.teams, draftYear));
     for(const t of teams)reconcilePacts(t,date,true);
     const off = runDraftLottery(teams, draftYear, ordered, state.playoffs);
@@ -4461,10 +4462,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     const schedBundle = generateSeasonScheduleBundle(filled.teams, nextStartYear * 100 + 7, nextStartYear);
     const nextCup = createInitialNbaCupState(nextSeasonLabel, schedBundle.cupGroups, nextStartYear);
-    const generated=generateFutureDraftClass(nextStartYear+1,state.upcomingDraftClass[0]?.classSeed ?? 'legacy');
+    const generated=nextWorldClass(state.scouting,nextStartYear+1,state.upcomingDraftClass[0]?.classSeed ?? 'legacy');
     const {teams:afterRights,prospects:nextDraftClass,expired}=releaseExpiredRights(filled.teams,generated,nextStartYear,state.userTeamId);
     filled.teams=afterRights;
     const startDate = `${nextStartYear}-10-01`;
+    const nextScouting=startWorld(createInitialScoutingState(nextDraftClass, nextStartYear + 1, state.scouting, state.offseason),nextDraftClass,state.scouting);
     const nextUserTeam = filled.teams.find((t) => t.id === state.userTeamId);
     const newSeasonInbox = nextUserTeam
       ? createInitialOnboardingInbox(nextUserTeam, state.cba, startDate, nextSeasonLabel)
@@ -4531,11 +4533,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       playoffs: null,
       offseason: null,
       freeAgency: null,
-      upcomingDraftClass: nextDraftClass,
+      upcomingDraftClass: nextDraftClass.map(p=>nextScouting.world!.members[p.id].player),
       activeEvent: null,
       userTradeBlockIds: [],
       counterOfferDraft: null,
-      scouting: reviewClasses(createInitialScoutingState(nextDraftClass, nextStartYear + 1, state.scouting, state.offseason),
+      scouting: reviewClasses(nextScouting,
         nextStartYear,campTeams,state.careerStats,state.userTeamId),
       currentAwards: null,
       frontOffice: nextFrontOfficeCamp,
@@ -4607,6 +4609,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const yr = Number(snap.state.season.slice(0, 4)) || 2026;
       seedLedger(teams,snap.state.offseason?snap.state.offseason.draftYear+1:yr+1);
       const draft=restoreDraft(snap.state,initialData);
+      // 저장된 스카우팅 기록을 그대로 복원한 다음 남은 일정만 추가한다.
+      if(!draft.scouting.world)startWorld(draft.scouting,draft.upcomingDraftClass,null,snap.state.currentDate);
       const userTeam = teams.find((t) => t.id === snap.state.userTeamId);
       const restoredInbox =
         snap.state.inbox && snap.state.inbox.length > 0

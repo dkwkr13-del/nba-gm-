@@ -286,6 +286,10 @@ export function advanceShowcase(s: ScoutingState, pool: DraftProspect[], date: s
     }
   }
   s.gamesThrough = date;
+  updatePublicRanks(s, pool, start, date);
+}
+
+export function updatePublicRanks(s: ScoutingState, pool: DraftProspect[], start: string, date: string) {
   for (const stamp of ['12-01', '01-15', '02-15', '03-20', '04-10']) {
     const day = (stamp === '12-01' ? s.draftYear - 1 : s.draftYear) + '-' + stamp;
     if (start >= day || date < day || s.combineCompleted) continue;
@@ -293,7 +297,7 @@ export function advanceShowcase(s: ScoutingState, pool: DraftProspect[], date: s
       .map((p) => {
         const games = s.reports[p.id]?.games?.filter((v) => v.date <= day) ?? [];
         const avg = averages(games);
-        const absences = games.filter((g) => !g.minutes).length;
+        const absences = games.filter((g) => !g.minutes && !g.healthyDnp).length;
         const impact = avg.points + avg.assists * 1.15 + avg.rebounds * 0.65 - 20 - Math.min(6, absences * 0.8);
         return {
           p,
@@ -319,6 +323,6 @@ export function averages(schedule: ProspectGame[]) {
     assists: mean('assists'),
     rebounds: mean('rebounds'),
     played: games.length,
-    missed: schedule.length - games.length,
+    missed: schedule.filter(g=>!g.minutes&&!g.healthyDnp).length,
   };
 }

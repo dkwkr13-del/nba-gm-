@@ -1278,6 +1278,16 @@ export interface DraftArchive {
 }
 
 export interface ProspectGame {
+  healthyDnp?: boolean;
+  club?: string;
+  opponent?: string;
+  round?: 'season' | 'semi' | 'final';
+  fgm?: number;
+  fga?: number;
+  three?: number;
+  tpa?: number;
+  ft?: number;
+  fta?: number;
   date: string;
   points: number;
   assists: number;
@@ -1288,6 +1298,7 @@ export interface ProspectGame {
 }
 
 export interface ScoutingState {
+  world?: import('../engine/prospectWorld').ProspectWorld;
   gamesThrough?: string;
   tripBudget?: number;
   tripSpent?: number;

@@ -1,6 +1,7 @@
 import { getCombineMeasurables } from './draftCombine';
 export { getCombineMeasurables } from './draftCombine';
 import { advanceShowcase, randomFor } from './draftClass';
+import { advanceWorld, eligibleClass } from './prospectWorld';
 import {
   CLUB_CAP,
   WORKOUT_CAP,
@@ -513,6 +514,7 @@ export function inviteProspectToPrivateWorkout(params: {
   const { scouting, prospect, currentDate, offseason, focus, postseason } = params;
   const rep = scouting.reports[prospect.id];
   const fail = (message: string) => ({ scouting, status: 'error' as const, message });
+  if(!eligibleClass(scouting,[prospect]).length)return fail('이번 드래프트 참가 대상이 아닙니다.');
   if (offseason || !rep || !workoutOpen(scouting, currentDate, postseason))
     return fail('워크아웃 초청은 정규시즌 종료 후 로터리 추첨 전까지 가능합니다.');
   const back = rep.setbacks?.at(-1)?.returnOn;
@@ -615,7 +617,10 @@ export function advanceScoutingByDate(
   let completedCount = 0,
     combineJustUnlocked = false;
   if (!scouting) return { scouting: null, inboxMessages, logs, completedCount, combineJustUnlocked };
-  const s = structuredClone(scouting);
+  // 과거 시즌은 확정된 읽기 전용 기록이다. 매일 복사하지 않는다.
+  const world = scouting.world;
+  const s = structuredClone(world ? {...scouting, world:{...world, history:{}, seasons:[]}} : scouting);
+  if(world && s.world){ s.world.history=world.history; s.world.seasons=world.seasons; }
   const user = ctx?.teams.find((t) => t.id === ctx.userTeamId);
   const send = (date: string, key: string, subject: string, body: string, name = '스카우팅 디렉터') => {
     const id = s.draftYear + '-' + key;
@@ -639,6 +644,7 @@ export function advanceScoutingByDate(
       ? estimateUserProjectedPickSlot(user.id, ctx.teams, null, s.draftYear, ctx.playoffs)
       : 61;
   const pool = new Map(prospects.map((p) => [p.id, p]));
+  if(s.world)for(const a of Object.values(s.world.members))if(a.stage==='future')pool.set(a.player.id,a.player);
   const combineDue =
     !s.combineCompleted &&
     (currentDate >= s.combineDate ||
@@ -649,7 +655,10 @@ export function advanceScoutingByDate(
   const combineDay = s.combineDate <= currentDate ? s.combineDate : currentDate;
   // 진행 버튼 한 번에 초청, 회신, 훈련 날짜가 지나도 날짜순으로 한 번씩 처리한다.
   const advance = (through: string) => {
-    advanceShowcase(s, prospects, through);
+    if(s.world){
+      if(combineDue && !s.combineCompleted && through>combineDay)advance(combineDay);
+      advanceWorld(s, prospects, through);
+    } else advanceShowcase(s, prospects, through);
     // 일괄 진행과 일별 진행 모두 시즌 최종 공개 순위가 반영된 뒤에 초청 대상을 고른다.
     if (
       !s.aiWorkouts &&
@@ -659,14 +668,14 @@ export function advanceScoutingByDate(
       (workoutOpen(s, through, !!playoffStage) || flush)
     ) {
       s.aiWorkouts = planClubVisits(
-        prospects,
+        eligibleClass(s,prospects),
         s,
         projectedSlots(ctx.teams, s.draftYear, ctx.playoffs),
         user.id
       );
     }
     if (combineDue && !s.combineCompleted && through >= combineDay) {
-      combineBoard(s, prospects);
+      combineBoard(s, eligibleClass(s,prospects));
       s.combineCompleted = true;
       combineJustUnlocked = true;
       send(
@@ -696,7 +705,12 @@ export function advanceScoutingByDate(
         rep.visits = [...items, view];
         rep.scoutedDate = day;
         rep.scoutName = scout.name;
-        refreshReport(p, rep, day);
+        if(s.world?.members[p.id]?.stage==='future'){
+          // 참가 전에는 지명 순위나 미공개 세부 평가를 근거로 쓰지 않는다.
+          Object.assign(rep,buildScoutedFields({...p,rank:70,ovr:view.current,potential:view.ceiling,ratings:view.ratings},day,scout.name));
+          rep.riskTone=undefined;
+          rep.riskNote='참가 전 예비 관찰입니다. 다음 시즌 성장과 역할 변화를 확인하세요.';
+        } else refreshReport(p, rep, day);
         send(
           day,
           'scout-' + scout.id + '-' + p.id + '-' + day,
