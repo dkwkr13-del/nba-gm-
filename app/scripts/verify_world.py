@@ -35,11 +35,6 @@ def check_sizes(page, node, capture, shot):
     for width in (320, 390, 768, 1024, 1500):
         page.set_viewport_size({"width": width, "height": 1110})
         node.scroll_into_view_if_needed()
-        if width == 1500 and node.bounding_box()["height"] < 910:
-            # 모바일에서 데스크톱으로 넓힌 뒤에도 상단 고정 막대가 제목을 가리지 않게 한다.
-            node.evaluate(
-                "(e) => e.scrollIntoView({block:'center',behavior:'instant'})"
-            )
         assert page.locator("body").evaluate("(e)=>e.scrollWidth<=innerWidth+2"), (
             width,
             shot,
@@ -51,9 +46,17 @@ def check_sizes(page, node, capture, shot):
             "카드",
         )
         if capture and width in (390, 1500):
+            # 고정 메뉴가 화면 제목을 가리지 않게 캡처할 때만 세로 여백을 확보한다.
+            height = int(node.bounding_box()["height"]) + 300
+            if height > 1110:
+                page.set_viewport_size({"width": width, "height": min(9000, height)})
+            node.evaluate(
+                "(e) => e.scrollIntoView({block:'center',behavior:'instant'})"
+            )
             node.screenshot(
                 path=capture / (shot + ("-mobile" if width == 390 else "") + ".png")
             )
+    page.set_viewport_size({"width": 1500, "height": 1110})
 
 
 def run(page, url, folder, errors, samples):

@@ -2448,7 +2448,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
     });
   },
 
-  answerPressConference: async (choice) => {
+  answerPressConference: async (submitted) => {
     const state = get();
     if (!state.userTeamId) return;
     const idx = state.teams.findIndex((t) => t.id === state.userTeamId);
@@ -2460,6 +2460,8 @@ export const useGameStore = create<GameStore>((commit, get) => {
       createInitialLockerRoomState(userTeam, state.season, state.currentDate);
     const activePress = baseLr.activePressConference;
     if (!activePress) return;
+    const choice = activePress.choices.find(c=>c.id===submitted.id);
+    if (!choice) return;
 
     const res = applyPressConferenceChoice({
       team: userTeam,

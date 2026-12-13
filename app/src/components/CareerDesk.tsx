@@ -13,6 +13,7 @@ import { useGameStore, type GameStore } from '../store/gameStore';
 import { currentEmployer, jobSummary, openings, coachSpend, type CareerMove } from '../engine/employment';
 import {
   activeGM,
+  eventName,
   available,
   coachCost,
   memoryStrength,
@@ -673,7 +674,8 @@ function HistoryPanel({ j }: { j: Employment }) {
           <b>{e.club || '리그'}</b>
           <div>
             <strong>
-              {j.people[e.person]?.name} {e.role === 'coach' ? '감독' : '단장'} · {e.kind}
+              {eventName(j, e)} {e.kind === '감독 대행' ? '' : e.role === 'coach' ? '감독' : '단장'} ·{' '}
+              {e.kind}
             </strong>
             <p>
               {e.detail}

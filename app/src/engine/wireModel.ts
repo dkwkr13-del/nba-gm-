@@ -31,6 +31,7 @@ export type DeskAction =
   | { type: 'follow'; id: string; what: 'teams' | 'people' | 'sources' }
   | { type: 'ask'; id: string; route: Route }
   | { type: 'respond'; id: string; tone: 'guard' | 'publish' }
+  | { type: 'brief'; id: string; answer: 'own' | 'explain' | 'hold' }
   | { type: 'lead'; id: string };
 export interface Lead {
   type: 'fit' | 'price' | 'offers' | 'inquiry' | 'watch';
@@ -40,6 +41,8 @@ export interface Lead {
   estimate?: number;
 }
 export interface Card {
+  statement?: { type: 'roster' | 'contend'; coach?: string; gm?: string; season: string };
+  question?: 'trade' | 'dismiss' | 'exit';
   counter?: { years: number; firstYearSalary: number; option: 'PO' | 'TO' | 'none' };
   id: string;
   date: string;
@@ -92,6 +95,7 @@ export interface NewsWire {
 export type Scene = Pick<
   GameStore,
   | 'wire'
+  | 'jobs'
   | 'teams'
   | 'season'
   | 'userTeamId'
@@ -115,6 +119,7 @@ export type Scene = Pick<
   | 'frontOffice'
 >;
 export type DeskResult = {
+  jobs?: Scene['jobs'];
   wire?: NewsWire;
   teams?: Scene['teams'];
   lockerRoom?: Scene['lockerRoom'];
@@ -186,7 +191,13 @@ export function extend(w: NewsWire, additions: Card[], today: string): NewsWire 
   // 최근 400건 이외에도 보관 중인 기사와 취재·정정·답변 기록을 원문 단위로 보존한다.
   const keep = new Set([...w.pinned, ...w.pending.map((v) => v.root)]);
   for (const [i, c] of all.entries())
-    if (i < 400 || c.parent || (c.deadline && c.deadline >= today) || w.pinned.includes(c.id)) {
+    if (
+      i < 400 ||
+      (c.statement && addDaysIso(c.date, 285) >= today) ||
+      c.parent ||
+      (c.deadline && c.deadline >= today) ||
+      w.pinned.includes(c.id)
+    ) {
       keep.add(c.parent ?? c.id);
     }
   const cards = all.filter((c) => keep.has(c.id) || !!c.parent);

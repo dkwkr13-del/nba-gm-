@@ -1031,7 +1031,8 @@ export function applyPressConferenceChoice(params: {
 
   nextLr.resolvedHistory = [
     {
-      id: `hist-press-${Date.now()}`,
+      id: `hist-press-${nextTeam.id}-${params.currentDate}-${params.topic.id}`,
+      pressAnswer: { choice: params.choice.id, subject: params.topic.targetPlayerId },
       date: params.currentDate,
       type: 'press' as const,
       title: `${params.topic.outlet} 기자회견 (${params.topic.contextTag})`,

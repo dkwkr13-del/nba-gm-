@@ -13,6 +13,7 @@ import {
   toggle,
   emptyWire,
 } from './wireModel';
+import { brief } from './pressDesk';
 import { wireEvents, camp, agentPitch, leads } from './wireEvents';
 import { addDaysIso, formatMillions } from '../utils/format';
 import { agentKey, bond, GM, recordBond } from './clubRelations';
@@ -275,6 +276,7 @@ export function changeDesk(s: Scene, action: DeskAction): DeskResult {
   }
   const c = w.cards.find((v) => v.id === action.id && visible(v, s.userTeamId));
   if (!c) return { error: '접근할 수 없는 기사입니다.' };
+  if (action.type === 'brief') return brief(s,c,action.answer);
   if (action.type === 'pin') return { wire: { ...w, pinned: toggle(w.pinned, c.id) } };
   const read = w.read.includes(c.id) ? w.read : [c.id, ...w.read];
   if (action.type === 'read' || action.type === 'open') return { wire: { ...w, read } };

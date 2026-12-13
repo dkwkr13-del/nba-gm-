@@ -29,6 +29,7 @@ import {
   related,
   type Card,
 } from '../engine/wireModel';
+import { optionsFor } from '../engine/pressDesk';
 import { blockAction, callDate, costOf } from '../engine/newsWire';
 import { addDaysIso } from '../utils/format';
 import './newsDesk.css';
@@ -119,6 +120,46 @@ function Directory({ show }: { show: (source: string) => void }) {
           </div>
         </div>
       ))}
+    </div>
+  );
+}
+function FollowUp({ c }: { c: Card }) {
+  const { wire, currentDate, actOnNews } = useGameStore();
+  if (!c.question || !c.deadline) return null;
+  const answer = wire.cards.find((item) => item.parent === c.parent && item.verdict === '답변');
+  return (
+    <div className="nw-decisions nw-brief">
+      {answer ? (
+        <>
+          <h4>서면 답변 완료 · {answer.date}</h4>
+          <p>{answer.body}</p>
+        </>
+      ) : c.deadline < currentDate ? (
+        <p>답변 기한 종료 · {c.deadline}</p>
+      ) : (
+        <>
+          <div className="nw-flex">
+            <h4>담당 기자에게 서면 답변</h4>
+            <small>{c.deadline} 마감</small>
+          </div>
+          <p>답변을 고르면 구단 명의로 즉시 공개됩니다. 기자의 질문은 구단 내부에 남습니다.</p>
+          <div className="nw-actions">
+            {optionsFor(c).map((o) => (
+              <button
+                key={o.id}
+                id={'nw-brief-' + o.id}
+                onClick={() => actOnNews({ type: 'brief', id: c.id, answer: o.id })}
+              >
+                <b>
+                  {o.label}
+                  <ArrowRight size={14} />
+                </b>
+                <small>{o.line}</small>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -268,6 +309,7 @@ function Article({ card: c, list, go }: { card: Card; list: Card[]; go: (id: str
           </>
         )}
       </div>
+      <FollowUp c={c} />
       <div className="nw-subscriptions">
         {c.person && c.subject && (
           <button
@@ -342,6 +384,9 @@ export function NewsDesk() {
   const list = w.cards.filter((c) => visible(c, userTeamId));
   const read = new Set(w.read),
     pending = w.pending.filter((a) => a.team === userTeamId);
+  const questions = list.filter(
+    (c) => c.question && c.deadline && c.deadline >= currentDate && !w.handled.includes(c.id)
+  );
   const unread = list.filter((c) => !read.has(c.id)).length;
   const calls = remainingCalls(w, currentDate);
   const next = w.calls[0] && addDaysIso(w.calls[0].date, 7);
@@ -365,7 +410,8 @@ export function NewsDesk() {
     if (slice === 'following') return followed(w, c);
     if (slice === 'own') return !!c.scope || c.teams.includes(userTeamId ?? '');
     if (slice === 'unread') return !read.has(c.id) || c.id === selectedNews;
-    if (slice === 'action') return !!(c.lead && c.deadline && c.deadline >= currentDate);
+    if (slice === 'action')
+      return questions.includes(c) || !!(c.lead && c.deadline && c.deadline >= currentDate);
     if (slice === 'saved') return w.pinned.includes(c.id);
     return true;
   });
@@ -416,6 +462,11 @@ export function NewsDesk() {
           </span>
         </div>
         <small>{next ? next + '부터 사용분 복구' : '사용한 만큼 7일 뒤 복구'}</small>
+        {!!questions.length && (
+          <button id="nw-questions" className="nw-link" onClick={() => go(questions[0].id)}>
+            서면 질문 {questions.length}건 · {questions[0].deadline} 마감 <ChevronRight size={15} />
+          </button>
+        )}
         <div className="nw-pending">
           <CalendarClock size={16} />
           {pending.length ? (
@@ -519,7 +570,7 @@ export function NewsDesk() {
                       </small>
                       {w.pinned.includes(c.id) && <Bookmark size={11} />}
                       {c.parent && <small>후속 보도</small>}
-                      {c.lead && c.deadline && c.deadline >= currentDate && (
+                      {(c.lead || questions.includes(c)) && c.deadline && c.deadline >= currentDate && (
                         <em>{c.deadline.slice(5)} 마감</em>
                       )}
                     </div>

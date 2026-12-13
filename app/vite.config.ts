@@ -21,13 +21,13 @@ export default defineConfig({
               name: 'audit-source',
               priority: 12,
               includeDependenciesRecursively: false,
-              test: /(?:audit[\\/](?:observations|allocations)|src[\\/]data[\\/]sourceBook)\.json/,
+              test: /(?:audit[\\/](?:observations|allocations)|src[\\/]data[\\/]sourceBook)\.json|src[\\/]engine[\\/](?:sourceAudit|pickNotes)\.ts/,
             },
             {
               name: 'careers',
               priority: 10,
               includeDependenciesRecursively: false,
-              test: /src[\\/]engine[\\/](personnel|employment)\.ts/,
+              test: /src[\\/]engine[\\/](personnel|employment|pressDesk)\.ts/,
             },
             {
               name: 'simulation',

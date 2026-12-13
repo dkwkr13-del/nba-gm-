@@ -34,6 +34,9 @@ describe('감독 고용과 스태프 비용', () => {
     const interim = bos();
     expect(interim.coach.interimUntil).toBe('2026-10-08');
     expect(interim.coach.name).toBe(t.staff?.offense_coord?.name);
+    const promotion = get().wire.cards.find((c) => c.subject === interim.coach.personId);
+    expect(promotion?.person).toBe(interim.coach.name);
+    expect(promotion?.headline).toBe(interim.coach.name + ' · 감독 대행');
     expect(interim.chemistry).toBe((t.chemistry ?? 75) - 10);
     expect(interim.deadCap).toBe(t.deadCap);
     expect(interim.payroll).toBe(t.payroll);

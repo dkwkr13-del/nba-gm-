@@ -57,6 +57,7 @@ export type Post = {
   budget: number;
 };
 export type PeopleEvent = {
+  interimName?: string;
   id: string;
   date: string;
   kind:
@@ -165,6 +166,14 @@ export function memoryStrength(j: Employment, id: string, date: string) {
     30
   );
 }
+export function eventName(j: Employment, e: PeopleEvent) {
+  return e.kind === '감독 대행' ? (e.interimName ?? e.detail.split(' · ')[0]) : j.people[e.person]?.name;
+}
+export function eventTitle(j: Employment, e: PeopleEvent) {
+  const name = eventName(j, e);
+  const title = e.kind === '감독 대행' ? '· 감독 대행' : (e.role === 'gm' ? '단장' : '감독') + ' ' + e.kind;
+  return [name?.startsWith(e.club + ' ') ? '' : e.club, name, title].filter(Boolean).join(' ');
+}
 export function event(
   j: Employment,
   p: Executive,
@@ -181,6 +190,7 @@ export function event(
     date,
     club,
     person: p.id,
+    interimName: kind === '감독 대행' ? p.name : undefined,
     role: p.role,
     kind,
     detail,

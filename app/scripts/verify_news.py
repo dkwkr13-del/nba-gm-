@@ -14,6 +14,8 @@ def run(page, url, folder, errors, samples):
     page.goto(url)
     click = page.click
     click("#select-team-bos")
+    click("#tab-locker")
+    click("#btn-press-choice-1")
     click("#tab-home")
     page.locator("#btn-top-inbox").wait_for()
     assert page.locator("#tab-news").count() == 1, "뉴스·정보망 메뉴가 필요합니다"
@@ -79,6 +81,37 @@ def run(page, url, folder, errors, samples):
         click("#tab-news")
         page.select_option("#nw-topic", "game")
         assert page.locator(".nw-card").count() > 0
+        click("#tab-office")
+        click("#tab-fo-career")
+        click("#cr-coach")
+        click("#cr-dismiss")
+        click("#cr-confirm")
+        click("#tab-news")
+        expect(page.locator("#nw-questions")).to_have_count(1)
+        click("#nw-questions")
+        expect(node).to_contain_text("전폭 신뢰")
+        expect(node).to_contain_text("담당 기자에게 서면 답변")
+        check_sizes(page, node, folder, "94-followup")
+        snapshot = export_game(page, samples or Path(tmp), "09-question")
+        page.reload()
+        import_game(page, snapshot, 2)
+        click("#tab-news")
+        click("#nw-questions")
+        click("#nw-brief-own")
+        expect(node).to_contain_text("서면 답변 완료")
+        expect(page.locator("#nw-questions")).to_have_count(0)
+        assert page.locator("#nw-brief-own").count() == 0
+        published = export_game(page, Path(tmp), "response")
+        reply = json.load(published.open())["state"]["wire"]
+        q = next(c for c in reply["cards"] if c.get("question"))
+        assert q["id"] in reply["handled"]
+        assert (
+            sum(
+                c.get("parent") == q["parent"] and c.get("verdict") == "답변"
+                for c in reply["cards"]
+            )
+            == 1
+        )
     assert not errors, errors
 
 

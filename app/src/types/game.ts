@@ -1394,6 +1394,7 @@ export interface GmReputationProfile {
 }
 
 export interface NarrativeHistoryItem {
+  pressAnswer?: { choice: string; subject?: string };
   id: string;
   date: string;
   type: 'meeting' | 'press' | 'narrative';

@@ -600,3 +600,12 @@
     grid-template-columns: 1fr;
   }
 }
+.nw .nw-brief .nw-actions {
+  grid-template-columns: 1fr;
+}
+.nw .nw-brief button b, .nw #nw-questions {
+  color: var(--nw-gold);
+}
+.nw .nw-brief small {
+  line-height: 1.6;
+}

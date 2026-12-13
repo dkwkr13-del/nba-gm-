@@ -21,6 +21,8 @@ import {
   within,
   stepStaff,
   event,
+  eventName,
+  eventTitle,
   rememberPerson,
   memoryStrength,
   publicFront,
@@ -578,8 +580,6 @@ function updateStats(prev: GameStore, s: GameStore, j: Employment) {
   }
 }
 function peopleCard(j: Employment, v: PeopleEvent, team: string | null): Card {
-  const p = j.people[v.person],
-    title = v.role === 'gm' ? '단장' : '감독';
   return {
     id: v.id,
     date: v.date,
@@ -588,9 +588,9 @@ function peopleCard(j: Employment, v: PeopleEvent, team: string | null): Card {
     source: v.private ? '단장 비서실' : '인사 공시',
     teams: v.club ? [v.club] : [],
     subject: v.person,
-    person: p?.name,
+    person: eventName(j, v),
     scope: v.private ? (team ?? 'personal') : undefined,
-    headline: [v.club, p?.name, title + ' ' + v.kind].filter(Boolean).join(' '),
+    headline: eventTitle(j, v),
     body: v.detail,
     basis: v.private ? '개인 협상 기록' : '구단 인사 발령',
   };

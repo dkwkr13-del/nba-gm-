@@ -2,6 +2,7 @@ import type { CompletedFaSigning, FreeAgent, DeadlineRumorItem } from '../types/
 import { formatMillions, addDaysIso } from '../utils/format';
 import { agencyOf } from './clubRelations';
 import { buildFaPriorityProfile, computeFaMarketSalary, getPlayerMaxSalary } from './freeAgencyEngine';
+import { statement, pressQuestions } from './pressDesk';
 import { competitions } from './prospectGames';
 import { sourceInfo, type Scene, type Card } from './wireModel';
 
@@ -481,6 +482,7 @@ function coverage(prev: Scene, s: Scene, out: Card[]) {
       if (!known.has(item.id) && item.type === 'press') {
         out.push({
           id: 'press/' + item.id,
+          ...statement(s, item),
           date: item.date,
           source: '알렉스 리',
           kind: 'report',
@@ -583,5 +585,6 @@ export function wireEvents(prev: Scene, s: Scene, registrations: CompletedFaSign
   prospectCards(prev, s, out);
   transactionCards(prev, s, out, registrations);
   coverage(prev, s, out);
+  out.push(...pressQuestions(prev, s));
   return out;
 }
