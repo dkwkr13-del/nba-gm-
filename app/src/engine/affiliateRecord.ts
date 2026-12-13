@@ -1,6 +1,11 @@
 import { roll } from './playerGrowth';
 import type { Player, Team } from '../types/game';
 
+// 구단의 자율 기용에만 사용한다. 선수 등록 상태·투웨이 한도와는 무관하다.
+export function earnedLook(stats: Player['gLeagueStats']) {
+  return !!stats && stats.gp >= 12 && (stats.ppg >= 15 || stats.rpg >= 8 || stats.apg >= 6);
+}
+
 export type ExitReason =
   | '소집'
   | '결원'

@@ -1,4 +1,5 @@
 import type { Player, Team } from '../types/game';
+import { earnedLook } from './affiliateRecord';
 import { roll } from './playerGrowth';
 import { getGLeagueAdaptationMultiplier } from './analyticsDevEngine';
 import { computeTeamStaffSynergy } from './frontOfficeEngine';
@@ -66,13 +67,20 @@ export function getAvailableRotation(
   const rebuild = games >= 10 && (team.wins ?? 0) / games < 0.43;
   const frequency = preseason ? 0.85 : rebuild ? 0.42 : isB2B ? 0.33 : 0.18;
   if (roll(seed) <= frequency) {
+    // 전력이 충분한 날에는 산하팀 실적이 좋은 투웨이 선수에게도 기회를 준다.
+    // 지정 선발·직접 지시·결원 보충·시범경기에는 이 기준을 쓰지 않는다.
+    const margin = (p: Player) => {
+      if (preseason) return 20;
+      if (!p.isTwoWay) return rebuild ? 14 : 10;
+      return (rebuild ? 8 : 6) + (earnedLook(p.gLeagueStats) ? 4 : 0);
+    };
     const candidates = ordered
       .slice(9)
       .filter(
         (p) =>
           (p.isTwoWay || (p.rookieMeta?.yearsPro ?? 99) <= 1) &&
           (p.fatigue ?? 0) < 76 &&
-          p.ovr >= rotation[9].ovr - (preseason ? 20 : rebuild ? 14 : 10)
+          p.ovr >= rotation[9].ovr - margin(p)
       );
     const score = (p: Player) => p.ovr * 0.4 + (p.isTwoWay ? 0 : 1.3) + roll(seed + '/' + p.id) * 8;
     const prospect = candidates.sort((a, b) => score(b) - score(a))[0];

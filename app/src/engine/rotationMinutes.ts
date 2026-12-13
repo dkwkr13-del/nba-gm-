@@ -28,7 +28,8 @@ function coachBench(t: Team, lineup: Player[], minutes: number[]) {
   for (const i of [8, 9]) {
     const p = lineup[i];
     if (
-      p.age > 24 ||
+      p.age > 26 ||
+      (p.age > 24 && (p.rookieMeta?.yearsPro ?? 5) >= 5) ||
       p.isTwoWay ||
       hasMinuteRestriction(p) ||
       p.ovr < Math.max(66, lineup[7].ovr - (rebuild ? 6 : 3))

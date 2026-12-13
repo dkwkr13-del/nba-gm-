@@ -56,6 +56,30 @@ it('코치가 지정 선발을 지키며 일부 경기에서만 하위 신인을
   }
 });
 
+it('10번째 정규 선수보다 준비도가 낮은 투웨이는 G리그 실전 뒤에 시험하고 결원이나 직접 지시를 우선한다', () => {
+  const reserve = { ...tw, ovr: 69 };
+  const line = { gp: 12, mpg: 28, ppg: 15, rpg: 3, apg: 3, nbaAdjPpg: 9, fgPct: 0.47 };
+  const roster = (stats?: typeof line) => ({
+    ...home,
+    players: [...regular, { ...reserve, gLeagueStats: stats }],
+  });
+  expect(dates.some((d) => selected(roster(), d))).toBe(false);
+  expect(dates.some((d) => selected(roster({ ...line, gp: 11 }), d))).toBe(false);
+  expect(dates.some((d) => selected(roster({ ...line, ppg: 13 }), d))).toBe(false);
+  for (const production of [line, { ...line, ppg: 8, rpg: 9 }, { ...line, ppg: 8, apg: 7 }]) {
+    const days = dates.filter((d) => selected(roster(production), d));
+    expect(days.length).toBeGreaterThan(0);
+    expect(days.length).toBeLessThan(60);
+  }
+  expect(selected({ ...roster(), minutePlan: { [tw.id]: 14 } }, dates[0])).toBe(true);
+  expect(selected({ ...roster(), players: [...regular.slice(0, 9), reserve] }, dates[0])).toBe(true);
+  expect(
+    dates.some((d) =>
+      getAvailableRotation(roster(), false, false, d, false, true).some((p) => p.id === tw.id)
+    )
+  ).toBe(true);
+});
+
 it('투웨이 정규시즌 50경기와 플레이오프 출전 제한을 지키고 컵과 새 시즌은 구별한다', () => {
   const short = { ...home, players: [...regular.slice(0, 8), { ...tw, twoWayGames: 49 }] };
   expect(getAvailableRotation(short, false, false)).toHaveLength(9);

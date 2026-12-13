@@ -3,6 +3,7 @@ import {
   activeAssignment,
   assignmentBlock,
   assignmentService,
+  earnedLook,
   rehabDecision,
   sendDown,
   recall,
@@ -229,7 +230,7 @@ export function affiliateDay(
         const st = p.gLeagueStats;
         const shortage = available < 10 || (!p.isTwoWay && depth < 10);
         const ready = p.isTwoWay
-          ? st && st.gp >= 12 && st.ppg >= 15 && round % 4 === 0
+          ? earnedLook(st) && round % 4 === 0
           : !games || stintDone(t, p, games);
         if (shortage || ready) {
           recall(t, p, day, shortage ? '결원' : '소집');

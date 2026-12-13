@@ -76,6 +76,20 @@ describe('의료 한도와 출전 지시', () => {
         expect(plan.reduce((a, b) => a + b)).toBe(240);
       }
   });
+  it('25~26세 늦게 합류한 후보도 첫 5시즌은 기량이 비슷하면 기회를 준다', () => {
+    const t = setup();
+    const member = t.players.find((p) => !p.isTwoWay)!;
+    const estimate = (age: number, yearsPro: number, ovr = 74) => {
+      const lineup = Array.from({ length: 10 }, (_, i) => ({ ...member, id: 'm' + i, age: 29, ovr: 76 }));
+      lineup[8] = { ...lineup[8], age, ovr, rookieMeta: { yearsPro } as Player['rookieMeta'] };
+      const mins = planMinutes(t, lineup);
+      expect(mins.reduce((s, n) => s + n, 0)).toBe(240);
+      return mins[8];
+    };
+    expect(estimate(25, 4)).toBeGreaterThan(estimate(25, 5));
+    expect(estimate(26, 4)).toBeGreaterThan(estimate(27, 4));
+    expect(estimate(26, 4)).toBeGreaterThan(estimate(26, 4, 67));
+  });
   it('모두 4분으로 지정해도 게임을 진행할 수 있도록 부족분을 재배분한다', () => {
     const t = setup(),
       lineup = t.players.slice(0, 8);
