@@ -84,6 +84,7 @@ def minutes(page, url, folder, errors):
             break
         click("#tab-schedule")
         click("#btn-sim-next-game")
+        click("#btn-close-boxscore")
         click("#tab-tactics")
     expect(loc(".mp-person")).to_have_count(11)
     expect(loc(".mp-players h3")).to_contain_text("11명")
