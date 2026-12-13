@@ -1,0 +1,253 @@
+.po-page .panel,
+.po-page .table-wrap {
+  min-width: 0;
+  max-width: 100%;
+}
+.po-page .panel-header,
+.po-page .filter-group {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#po-calendar {
+  border: 1px solid #2b3c55;
+  padding: 20px;
+  background: #0e1827;
+  border-radius: 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 17px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  container-type: inline-size;
+  font-variant-numeric: tabular-nums;
+}
+#po-calendar header,
+#po-calendar nav,
+.po-row,
+#po-calendar .po-numbers {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#po-calendar header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+#po-calendar small,
+#po-calendar footer {
+  color: #a6bad1;
+  font-size: 12px;
+  line-height: 1.55;
+}
+#po-calendar > header small {
+  color: #82d6ff;
+  font-weight: 650;
+}
+#po-calendar :is(h2, h3, h4) {
+  margin: 3px 0 0;
+  line-height: 1.3;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+#po-calendar h2 {
+  font-size: 22px;
+}
+#po-calendar nav {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+#po-calendar nav button,
+.po-live {
+  font-weight: 600;
+  padding: 10px 16px;
+  color: #ccdded;
+  border-radius: 7px;
+  border: 1px solid #34475d;
+  background: #142238;
+  cursor: pointer;
+}
+#po-calendar nav button:disabled {
+  opacity: 0.47;
+  cursor: default;
+}
+#po-calendar nav button[aria-pressed='true'],
+#po-calendar nav button:enabled:hover {
+  color: #91ddff;
+  background: #183a57;
+  border-color: #4085b6;
+}
+.po-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 288px), 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.po-grid.po-finals {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+}
+.po-series,
+#po-calendar aside {
+  border: 1px solid #293e56;
+  border-radius: 12px;
+  background: #121f32;
+  display: grid;
+  gap: 9px;
+  padding: 16px;
+  min-width: 0;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.po-mine {
+  border-color: #4d819e;
+}
+.po-series header {
+  font-size: 13px;
+  padding: 2px 0 6px;
+}
+.po-row {
+  padding: 9px 10px;
+  border-radius: 7px;
+  background: #0d1828;
+  color: #c5d7ee;
+}
+.po-row b {
+  display: flex;
+  min-width: 42px;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: white;
+  text-shadow: 0 0 3px #0009;
+  border: 1px solid #fff2;
+}
+.po-row span {
+  font-weight: 650;
+  font-size: 12px;
+  min-width: 0;
+}
+.po-row strong {
+  margin-left: auto;
+  font-size: 17px;
+}
+.po-win {
+  background: #133536;
+  color: #77e3b1;
+}
+.po-live {
+  color: #ffd162;
+  border-color: #896b33;
+  background: #342c1c;
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+.po-series details summary {
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  color: #a6cdea;
+  line-height: 2.5;
+}
+.po-game {
+  display: grid;
+  width: 100%;
+  gap: 6px;
+  grid-template-columns: 1fr 0.65fr 1.3fr 0.65fr 16px;
+  text-align: center;
+  align-items: center;
+  color: #c6d8ec;
+  background: none;
+  border: none;
+  border-top: 1px solid #2a3d53;
+  font-size: 13px;
+  padding: 11px 0;
+  cursor: pointer;
+}
+.po-game:hover {
+  background: #1e344c;
+}
+.po-game small {
+  text-align: left;
+}
+.po-game b {
+  color: #91aac6;
+  white-space: nowrap;
+}
+.po-game .po-point {
+  color: #89dcff;
+}
+#po-calendar aside {
+  background: linear-gradient(123deg, #29251f, #171f2f 82%);
+  border-color: #654f29;
+  align-content: center;
+  gap: 8px;
+  padding: 24px;
+}
+#po-calendar aside svg,
+#po-calendar aside > small:first-of-type,
+.po-award {
+  color: #ffcc67;
+  font-weight: 700;
+}
+#po-calendar aside h3 {
+  font-size: 25px;
+}
+#po-calendar aside h4 {
+  font-size: 22px;
+}
+#po-calendar .po-award {
+  border-top: 1px solid #594b38;
+  padding-top: 16px;
+  margin-top: 9px;
+}
+#po-calendar .po-numbers {
+  margin: 7px 0;
+  gap: 18px;
+}
+#po-calendar .po-numbers > div {
+  display: grid;
+  gap: 3px;
+  min-width: 16%;
+}
+#po-calendar .po-numbers b {
+  font-size: 22px;
+}
+@container (max-width:742px) {
+  .po-grid.po-finals {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #po-calendar nav button {
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+  #po-calendar aside {
+    padding: 15px;
+  }
+}
+@container (max-width:360px) {
+  #po-calendar :is(.po-series, aside) {
+    padding: 10px;
+  }
+  .po-row {
+    padding: 6px;
+    gap: 6px;
+  }
+  .po-row b {
+    min-width: 34px;
+  }
+  .po-game {
+    font-size: 11px;
+    gap: 3px;
+  }
+  .po-game svg {
+    width: 12px;
+  }
+}
+@media (max-width: 640px) {
+  #po-calendar {
+    padding: 11px;
+  }
+}

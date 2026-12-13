@@ -143,6 +143,7 @@ import {
   createInitialNbaCupState,
   reconstructNbaCupFromSchedule,
 } from '../engine/nbaCupEngine';
+import { dueGame, roundEnd, playoffMatch, throughPlayoffDay } from '../engine/playoffCalendar';
 import { advancePlayoffRound, initializePlayoffs, sortConferenceStandings } from '../engine/playoffs';
 import { generateSeasonSchedule, generateSeasonScheduleBundle, getSeasonCalendarMeta } from '../engine/schedule';
 import {
@@ -839,7 +840,7 @@ function runSimulationUntil(
   if (allRegPlayed) {
     nextPhase = '플레이오프';
     if (!nextPlayoffs) {
-      nextPlayoffs = initializePlayoffs(nextTeams);
+      nextPlayoffs = initializePlayoffs(nextTeams,targetDate);
       playoffsJustStarted = true;
       newLogs.unshift({
         id: `log-po-start-${Date.now()}`,
@@ -1326,8 +1327,10 @@ export const useGameStore = create<GameStore>((commit, get) => {
       await get().advanceDays(Math.ceil((Date.parse(currentDate)-Date.parse(state.currentDate))/86400000));
       return;
     }
-    const roundDue=state.scouting.roundDue ?? addDaysIso(state.currentDate,10);
-    if (state.playoffs.stage!=='complete' && currentDate>roundDue) {
+    if(state.liveMatch)return;
+    const roundDue=roundEnd(state.playoffs,state.currentDate);
+    const po=state.playoffs;
+    if(po.stage!=='complete' && (currentDate>roundDue || po.series.some(v=>!v.winnerId&&dueGame(po,v,state.currentDate)<currentDate))) {
       set({activeTab:'standings',toast:{message:'다음 파견 보고 전에 플레이오프 라운드를 먼저 진행하세요.',tone:'info'}});
       return;
     }
@@ -1335,7 +1338,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
     if (adv.scouting && state.playoffs.stage!=='complete') {
       adv.scouting.roundDue=roundDue;
     }
-    set({currentDate, scouting:adv.scouting, inbox:[...adv.inboxMessages,...state.inbox].slice(0,80),
+    set({currentDate, scouting:adv.scouting, playoffs:po.roundStart?po:{...po,roundStart:state.currentDate}, inbox:[...adv.inboxMessages,...state.inbox].slice(0,80),
       logs:[...adv.logs,...state.logs].slice(0,200),
       toast:{message:adv.inboxMessages[0]?.subject ?? '스카우팅 일정 완료',tone:'info'}});
     await get().saveToSlot(0,'자동 저장 (AUTO)');
@@ -3251,27 +3254,8 @@ export const useGameStore = create<GameStore>((commit, get) => {
     if (!s || s.winnerId) return;
     if (s.highSeedId !== state.userTeamId && s.lowSeedId !== state.userTeamId) return;
 
-    const gameNum = s.highWins + s.lowWins + 1;
-    const highIsHome = s.bestOf === 1 || [1, 2, 5, 7].includes(gameNum);
-    const homeTeam = state.teams.find((t) => t.id === (highIsHome ? s.highSeedId : s.lowSeedId));
-    const awayTeam = state.teams.find((t) => t.id === (highIsHome ? s.lowSeedId : s.highSeedId));
-    if (!homeTeam || !awayTeam) return;
-
-    const liveSession = createLiveMatchSession({
-      mode: 'playoff',
-      gameId: `${s.id}-g${gameNum}`,
-      playoffSeriesId: s.id,
-      roundLabel: `${s.label} G${gameNum}`,
-      eventLabel: `${s.label} · ${gameNum}차전`,
-      date: addDaysIso(state.currentDate, 2),
-      isPreseason: false,
-      isPlayoff: true,
-      countsForStandings: false,
-      homeTeam,
-      awayTeam,
-      userTeamId: state.userTeamId,
-    });
-
+    if(state.liveMatch)return;
+    const liveSession=playoffMatch(state.playoffs,s,state.teams,state.userTeamId,state.currentDate);
     set({
       liveMatch: liveSession,
       activeBoxScore: null,
@@ -3401,17 +3385,12 @@ export const useGameStore = create<GameStore>((commit, get) => {
 
     // Playoff single-game commit
     if (live.mode === 'playoff' && state.playoffs && live.playoffSeriesId) {
-      const nextPo = structuredClone(state.playoffs);
+      const postseasonTeams=structuredClone(state.teams);
+      const medicalLogs:ActivityLog[]=[], medicalInbox:InboxMessage[]=[], results:GameResult[]=[];
+      const medical={userId:state.userTeamId,logs:medicalLogs,inbox:medicalInbox,start:state.currentDate,results};
+      const nextPo=throughPlayoffDay(state.playoffs,postseasonTeams,live.date,medical,result);
       const s = nextPo.series.find((x) => x.id === live.playoffSeriesId);
-      if (s && !s.winnerId) {
-        const needed = s.bestOf === 1 ? 1 : 4;
-        const winnerId = result.homeScore > result.awayScore ? result.homeTeamId : result.awayTeamId;
-        if (winnerId === s.highSeedId) s.highWins += 1;
-        else s.lowWins += 1;
-        s.lastGame = result;
-        if (s.highWins >= needed) s.winnerId = s.highSeedId;
-        else if (s.lowWins >= needed) s.winnerId = s.lowSeedId;
-
+      if (s) {
         const poLog: ActivityLog = {
           id: `log-po-live-${Date.now()}`,
           date: live.date,
@@ -3419,15 +3398,6 @@ export const useGameStore = create<GameStore>((commit, get) => {
           message: `[플레이오프 실시간 지휘] ${live.roundLabel ?? s.label}: ${result.awayTeamId} ${result.awayScore} - ${result.homeScore} ${result.homeTeamId} (시리즈 ${s.highSeedId} ${s.highWins}-${s.lowWins} ${s.lowSeedId})`,
         };
 
-        const postseasonTeams=structuredClone(state.teams);
-        const medicalLogs:ActivityLog[]=[], medicalInbox:InboxMessage[]=[];
-        for(const team of postseasonTeams){
-          if(team.id!==result.homeTeamId&&team.id!==result.awayTeamId)continue;
-          const away=team.id===result.awayTeamId;
-          applyPostGameFatigueAndMedical({team,boxScore:away?result.awayBox:result.homeBox,gameDate:live.date,
-            lastTeamGameDate:state.currentDate,away,playoff:true,isUserTeam:state.userTeamId===team.id,
-            newLogs:medicalLogs,newInbox:medicalInbox});
-        }
         const adv=advanceScoutingByDate(state.scouting,state.upcomingDraftClass,live.date,nextPo.stage,{...state,teams:postseasonTeams,playoffs:nextPo});
         set({
           currentDate: live.date,
@@ -3435,7 +3405,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
           teams:postseasonTeams,
           scouting:adv.scouting,
           inbox:[...medicalInbox,...adv.inboxMessages,...state.inbox].slice(0,80),
-          recentResults: [result, ...state.recentResults].slice(0, 140),
+          recentResults: [...results, ...state.recentResults].slice(0, 140),
           logs: [poLog,...medicalLogs,...adv.logs, ...state.logs].slice(0, 200),
           liveMatch: null,
           activeBoxScore: result,
@@ -3500,11 +3470,10 @@ export const useGameStore = create<GameStore>((commit, get) => {
 
   simPlayoffRound: async () => {
     const state = get();
-    if (!state.playoffs || state.playoffs.stage==='complete') return;
-    const due=state.scouting?.roundDue ?? addDaysIso(state.currentDate,10);
-    const nextDate = due>state.currentDate?due:state.currentDate;
+    if (state.liveMatch || !state.playoffs || state.playoffs.stage==='complete') return;
+    const nextDate=roundEnd(state.playoffs,state.currentDate);
     const postseasonTeams=structuredClone(state.teams);
-    const medical={userId:state.userTeamId,logs:[] as ActivityLog[],inbox:[] as InboxMessage[],start:state.currentDate};
+    const medical={userId:state.userTeamId,logs:[] as ActivityLog[],inbox:[] as InboxMessage[],start:state.currentDate,results:[] as GameResult[]};
     const nextPo=advancePlayoffRound(state.playoffs,postseasonTeams,nextDate,medical);
 
     // Advance scouting & trigger May Chicago Draft Combine during playoffs
@@ -3628,13 +3597,13 @@ export const useGameStore = create<GameStore>((commit, get) => {
         : []),
     ];
 
-    const userTeamForPo = state.teams.find((t) => t.id === state.userTeamId);
+    const userTeamForPo = postseasonTeams.find((t) => t.id === state.userTeamId);
     const nextFoPo =
       userTeamForPo && state.frontOffice
         ? evaluateFrontOfficeProgress({
             frontOffice: state.frontOffice,
             team: userTeamForPo,
-            allTeams: state.teams,
+            allTeams: postseasonTeams,
             cba: state.cba,
             nbaCup: state.nbaCup,
             playoffs: nextPo,
@@ -3646,6 +3615,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
       currentDate: nextDate,
       gamePhase: nextPo.stage === 'complete' ? '오프시즌' : '플레이오프',
       playoffs: nextPo,
+      recentResults:[...medical.results,...state.recentResults].slice(0,140),
       teams:postseasonTeams,
       scouting: scoutAdv.scouting,
       currentAwards: finalAwards,

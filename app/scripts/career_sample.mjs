@@ -170,6 +170,60 @@ for (let i = 0; i < Number(yearArg); i++) {
     'season archive'
   );
   record.champion = get().playoffs.championId;
+  const po = get().playoffs;
+  if (po.opening) {
+    const finals = po.series.find((s) => s.round === 4);
+    const games = po.series.flatMap((s) => s.games);
+    const boxes = games.flatMap((g) => [g.homeBox, g.awayBox]);
+    const totals = {};
+    for (const key of ['pts', 'ast', 'reb', 'stl', 'blk', 'tov', 'fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta'])
+      totals[key] = sum(boxes.flatMap((b) => b.map((p) => p[key] ?? 0)));
+    check(new Set(games.map((g) => g.gameId)).size === games.length, '중복 PO 경기');
+    check(
+      games.every(
+        (g) =>
+          g.date <= get().currentDate &&
+          g.homeScore !== g.awayScore &&
+          sum(g.homeBox.map((p) => p.pts)) === g.homeScore &&
+          sum(g.awayBox.map((p) => p.pts)) === g.awayScore
+      ),
+      'PO 점수'
+    );
+    check(
+      po.series.every(
+        (s) =>
+          s.games.length === s.highWins + s.lowWins &&
+          s.winnerId &&
+          s.games.every(
+            (g, j) => j === 0 || Date.parse(g.date) - Date.parse(s.games[j - 1].date) === 2 * 86400000
+          )
+      ),
+      'PO 일정'
+    );
+    check(Date.parse(get().currentDate) - Date.parse(po.opening) === 60 * 86400000, 'PO 달력');
+    const mvp = po.finalsMvp;
+    const lines = finals.games
+      .flatMap((g) => (g.homeTeamId === po.championId ? g.homeBox : g.awayBox))
+      .filter((p) => p.playerId === mvp?.playerId && p.min > 0);
+    check(
+      mvp?.teamId === po.championId &&
+        lines.length > 0 &&
+        lines.length === mvp.games &&
+        Number((sum(lines.map((v) => v.pts)) / lines.length).toFixed(1)) === mvp.ppg,
+      '파이널 MVP 성적'
+    );
+    const pairs = po.series.filter((s) => s.round > 0);
+    record.playoff = {
+      n: games.length,
+      totals,
+      upsets: pairs.filter((s) => s.winnerId === s.lowSeedId).length,
+      sweeps: pairs.filter((s) => Math.min(s.highWins, s.lowWins) === 0).length,
+      game7: pairs.filter((s) => s.games.length === 7).length,
+      finals: finals.games.length,
+      championWins: wins[season.teams.findIndex((t) => t.id === po.championId)],
+      mvp: mvp?.ppg,
+    };
+  }
   const measured = close?.league;
   if (measured) {
     const report = { ...measured };

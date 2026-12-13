@@ -35,6 +35,11 @@ def check_sizes(page, node, capture, shot):
     for width in (320, 390, 768, 1024, 1500):
         page.set_viewport_size({"width": width, "height": 1110})
         node.scroll_into_view_if_needed()
+        if width == 1500 and node.bounding_box()["height"] < 910:
+            # 모바일에서 데스크톱으로 넓힌 뒤에도 상단 고정 막대가 제목을 가리지 않게 한다.
+            node.evaluate(
+                "(e) => e.scrollIntoView({block:'center',behavior:'instant'})"
+            )
         assert page.locator("body").evaluate("(e)=>e.scrollWidth<=innerWidth+2"), (
             width,
             shot,

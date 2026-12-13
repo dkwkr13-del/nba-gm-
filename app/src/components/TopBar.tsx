@@ -1,7 +1,8 @@
 import { TeamLogo } from './TeamLogo';
 import { Calendar, FastForward, LogOut, Mail, Play, Save } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
-import { formatKoreanDate, formatMillionsShort, getCapTier } from '../utils/format';
+import { getSeasonCalendarMeta } from '../engine/schedule';
+import { addDaysIso, formatKoreanDate, formatMillionsShort, getCapTier } from '../utils/format';
 
 interface TopBarProps {
   onOpenSaveModal: () => void;
@@ -29,6 +30,8 @@ export function TopBar({ onOpenSaveModal }: TopBarProps) {
   const unreadCount = inbox.filter((m) => !m.read).length;
   const pendingCount = inbox.filter((m) => m.requiresAction).length;
   const startYear = Number(season.slice(0, 4)) || 2026;
+  const {regularSeasonEndDate,tradeDeadlineDate}=getSeasonCalendarMeta(startYear);
+  const shortDate=(date:string)=>Number(date.slice(5,7))+'.'+Number(date.slice(8));
   const daysFromStart = Math.max(
     0,
     Math.round(
@@ -142,7 +145,7 @@ export function TopBar({ onOpenSaveModal }: TopBarProps) {
         <div className="progress-track">
           <div className="progress-fill" style={{ width: `${progressPct}%` }} />
         </div>
-        <span>[프리시즌 10.6] · [개막 10.20] · [데드라인 2.4] · [플레이오프 4.19]</span>
+        <span>[프리시즌 10.6] · [개막 10.20] · [데드라인 {shortDate(tradeDeadlineDate)}] · [플레이인 {shortDate(addDaysIso(playoffs?.opening??regularSeasonEndDate,2))}]</span>
       </div>
     </header>
   );

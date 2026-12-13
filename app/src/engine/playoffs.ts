@@ -1,8 +1,6 @@
 import type { PlayoffSeries, PlayoffState, Team } from '../types/game';
-import {applyPostGameFatigueAndMedical} from './medicalEngine';
 import {addDaysIso} from '../utils/format';
-import type {InboxMessage,ActivityLog} from '../types/game';
-import { simulateMatch } from './matchEngine';
+import {throughPlayoffDay,seriesMvp,type SeriesMedical} from './playoffCalendar';
 
 export function sortConferenceStandings(teams: Team[], conference: 'East' | 'West'): Team[] {
   return teams
@@ -17,7 +15,7 @@ export function sortConferenceStandings(teams: Team[], conference: 'East' | 'Wes
     });
 }
 
-export function initializePlayoffs(teams: Team[]): PlayoffState {
+export function initializePlayoffs(teams: Team[], opening?: string): PlayoffState {
   const east = sortConferenceStandings(teams, 'East').slice(0, 10).map((t) => t.id);
   const west = sortConferenceStandings(teams, 'West').slice(0, 10).map((t) => t.id);
 
@@ -81,7 +79,7 @@ export function initializePlayoffs(teams: Team[]): PlayoffState {
   ];
 
   return {
-    stage: 'playin_1',
+    stage: 'playin_1',opening,roundStart:opening,seed:Math.floor(Math.random()*4294967296),
     eastSeeds: east,
     westSeeds: west,
     series,
@@ -94,53 +92,13 @@ function getTeam(teams: Team[], id: string): Team {
   return teams.find((t) => t.id === id)!;
 }
 
-interface SeriesMedical {
-  userId:string|null;logs:ActivityLog[];inbox:InboxMessage[];start:string;
-}
-function playSeriesToCompletion(s: PlayoffSeries, teams: Team[], date: string, medical?:SeriesMedical): PlayoffSeries {
-  if (s.winnerId) return s;
-  const needed = s.bestOf === 1 ? 1 : 4;
-  let highWins = s.highWins;
-  let lowWins = s.lowWins;
-  let lastGame = s.lastGame;
-  let g = highWins + lowWins;
-  let lastDate=medical?.start;
-
-  while (highWins < needed && lowWins < needed) {
-    g++;
-    const highIsHome = s.bestOf === 1 || [1, 2, 5, 7].includes(g);
-    const home = getTeam(teams, highIsHome ? s.highSeedId : s.lowSeedId);
-    const away = getTeam(teams, highIsHome ? s.lowSeedId : s.highSeedId);
-    const days=medical?Math.max(0,Math.round((Date.parse(date)-Date.parse(medical.start))/86400000)):0;
-    const gameDate=medical?addDaysIso(medical.start,Math.ceil(g*days/s.bestOf)):date;
-    const res = simulateMatch(`${s.id}-g${g}`, gameDate, home, away, false, true, `${s.label} G${g}`);
-    if(medical){
-      for(const team of [home,away])applyPostGameFatigueAndMedical({
-        team,boxScore:team===home?res.homeBox:res.awayBox,gameDate,lastTeamGameDate:lastDate,away:team===away,
-        playoff:true,isUserTeam:team.id===medical.userId,newLogs:medical.logs,newInbox:medical.inbox
-      });
-      lastDate=gameDate;
-    }
-    lastGame = res;
-    const highWon =
-      (highIsHome && res.homeScore > res.awayScore) || (!highIsHome && res.awayScore > res.homeScore);
-    if (highWon) highWins++;
-    else lowWins++;
-  }
-
-  return {
-    ...s,
-    highWins,
-    lowWins,
-    winnerId: highWins >= needed ? s.highSeedId : s.lowSeedId,
-    lastGame,
-  };
-}
-
-export function advancePlayoffRound(playoffs: PlayoffState, teams: Team[], date: string, medical?:SeriesMedical): PlayoffState {
-  if (playoffs.stage === 'complete') return playoffs;
-
-  const nextSeries = playoffs.series.map((s) => playSeriesToCompletion(s, teams, date, medical));
+export function advancePlayoffRound(prior: PlayoffState, teams: Team[], date: string, medical?:SeriesMedical): PlayoffState {
+  if (prior.stage === 'complete') return prior;
+  const days=prior.stage.startsWith('playin_')?2:14;
+  const current=throughPlayoffDay(prior,teams,date,medical??{userId:null,start:addDaysIso(date,-days),inbox:[],logs:[]});
+  if(current.series.some(s=>!s.winnerId))return current;
+  const playoffs={...current,roundStart:date};
+  const nextSeries=playoffs.series;
 
   if (playoffs.stage === 'playin_1') {
     const e78 = nextSeries.find((s) => s.id === 'pi-e-78')!;
@@ -253,16 +211,20 @@ export function advancePlayoffRound(playoffs: PlayoffState, teams: Team[], date:
     const eTeam = getTeam(teams, eChamp);
     const wTeam = getTeam(teams, wChamp);
     const eHigher = eTeam.wins >= wTeam.wins;
+    const seed = (conf:string) => {
+      const series=nextSeries.find(s=>s.id==='cf-'+conf)!;
+      return series.winnerId===series.highSeedId?series.highSeedNum:series.lowSeedNum;
+    };
 
     const finals: PlayoffSeries = {
       id: 'nba-finals',
       round: 4,
       conference: 'Finals',
-      label: '2027 NBA FINALS',
+      label: date.slice(0,4)+' NBA 파이널',
       highSeedId: eHigher ? eChamp : wChamp,
       lowSeedId: eHigher ? wChamp : eChamp,
-      highSeedNum: 1,
-      lowSeedNum: 1,
+      highSeedNum: seed(eHigher?'east':'west'),
+      lowSeedNum: seed(eHigher?'west':'east'),
       highWins: 0,
       lowWins: 0,
       bestOf: 7,
@@ -274,23 +236,11 @@ export function advancePlayoffRound(playoffs: PlayoffState, teams: Team[], date:
   // Finals complete
   const finals = nextSeries.find((s) => s.id === 'nba-finals')!;
   const champTeam = getTeam(teams, finals.winnerId!);
-  const mvpPlayer = [...champTeam.players]
-    .filter((p) => !p.isTwoWay)
-    .sort((a, b) => b.ovr - a.ovr)[0];
-
   return {
     ...playoffs,
     stage: 'complete',
     series: nextSeries,
     championId: champTeam.id,
-    finalsMvp: mvpPlayer
-      ? {
-          name: mvpPlayer.name,
-          teamId: champTeam.id,
-          ppg: Number((22 + (mvpPlayer.ovr - 80) * 0.75).toFixed(1)),
-          rpg: Number((5.5 + (mvpPlayer.pos.includes('C') || mvpPlayer.pos.includes('PF') ? 4.5 : 1.0)).toFixed(1)),
-          apg: Number((4.5 + (mvpPlayer.pos.includes('PG') ? 3.5 : 0.8)).toFixed(1)),
-        }
-      : null,
+    finalsMvp: seriesMvp(finals,champTeam),
   };
 }

@@ -799,15 +799,19 @@ export interface PlayoffSeries {
   bestOf: 1 | 7;
   winnerId: string | null;
   lastGame?: GameResult;
+  games?: GameResult[];
 }
 
 export interface PlayoffState {
+  opening?: string;
+  roundStart?: string;
+  seed?: number;
   stage: 'playin_1' | 'playin_2' | 'r1' | 'r2' | 'cf' | 'finals' | 'complete';
   eastSeeds: string[]; // 1..10
   westSeeds: string[]; // 1..10
   series: PlayoffSeries[];
   championId: string | null;
-  finalsMvp: { name: string; teamId: string; ppg: number; rpg: number; apg: number } | null;
+  finalsMvp: { playerId?: string; games?: number; name: string; teamId: string; ppg: number; rpg: number; apg: number } | null;
 }
 
 export type InboxCategory = 'owner' | 'assistant' | 'coach' | 'medical' | 'scouting' | 'media';
@@ -1050,7 +1054,7 @@ export interface SeasonHistoryRecord {
   championName: string;
   runnerUpId: string | null;
   runnerUpName: string;
-  finalsMvp: { name: string; teamId: string; ppg: number; rpg: number; apg: number } | null;
+  finalsMvp: { playerId?: string; games?: number; name: string; teamId: string; ppg: number; rpg: number; apg: number } | null;
   userTeamId: string;
   userRecord: string;
   userConfRank: number;

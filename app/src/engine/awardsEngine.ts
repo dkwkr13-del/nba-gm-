@@ -333,7 +333,7 @@ export function mergeSeasonIntoCareerStats(
   teams: Team[],
   awards: SeasonAwards | null,
   championId: string | null,
-  finalsMvp: { name: string; teamId: string } | null,
+  finalsMvp: { playerId?:string; name: string; teamId: string } | null,
   allStar?: import('../types/game').AllStarWeekendState | null,
   departed:import('../types/game').FreeAgent[]=[]
 ): Record<string, PlayerCareerStats> {
@@ -460,7 +460,7 @@ export function mergeSeasonIntoCareerStats(
 
   // Finals MVP credit
   if (finalsMvp) {
-    const fmvpRec = Object.values(next).find(
+    const fmvpRec = finalsMvp.playerId ? next[finalsMvp.playerId] : Object.values(next).find(
       (c) => c.name === finalsMvp.name && c.lastTeamId === finalsMvp.teamId
     );
     if (fmvpRec) fmvpRec.finalsMvps += 1;

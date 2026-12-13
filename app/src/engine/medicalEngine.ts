@@ -21,6 +21,11 @@ export function daysBetweenIso(fromIso: string | undefined, toIso: string): numb
   return Math.max(0, Math.round((b - a) / 86_400_000));
 }
 
+export function recoveredFatigue(fatigue: number, lastGameDate: string | undefined, gameDate: string) {
+  const days = daysBetweenIso(lastGameDate, gameDate);
+  return Math.max(0, fatigue - Math.max(0, days - 1) * 14 - (days === 1 ? 0 : 2));
+}
+
 export function isBackToBackDate(lastGameDate: string | undefined, currentGameDate: string): boolean {
   return daysBetweenIso(lastGameDate, currentGameDate) === 1;
 }
@@ -226,7 +231,6 @@ export function applyPostGameFatigueAndMedical(params: {
   const { team, boxScore, gameDate, lastTeamGameDate, isUserTeam, newLogs, newInbox } = params;
   const rand = params.rng ?? Math.random;
   const isB2B = isBackToBackDate(lastTeamGameDate, gameDate);
-  const offDays = Math.max(0, daysBetweenIso(lastTeamGameDate, gameDate) - 1);
   const boxMap = new Map(boxScore.map((b) => [b.playerId, b]));
   const pacePenalty = team.tactics?.pace === 'fast' || team.tactics?.defense === 'press' ? 3 : 0;
 
@@ -240,7 +244,7 @@ export function applyPostGameFatigueAndMedical(params: {
     const prevFatigue = p.fatigue ?? 0;
 
     // 1. Recover fatigue from off-days between team games (plus overnight recovery)
-    let nextFatigue = Math.max(0, prevFatigue - offDays * 14 - (isB2B ? 0 : 2));
+    let nextFatigue = recoveredFatigue(prevFatigue, lastTeamGameDate, gameDate);
 
     // 2. Active injury countdown & recovery protocol
     if(p.injury && p.injury.gamesOut>0){
