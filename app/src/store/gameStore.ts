@@ -824,6 +824,7 @@ function runSimulationUntil(
     nextPhase = '플레이오프';
     if (!nextPlayoffs) {
       nextPlayoffs = initializePlayoffs(nextTeams,targetDate,jobs?.seed);
+      nextPlayoffs.apronAtClose = nextTeams.filter(t => t.payroll > state.cba.secondApron).map(t => t.id);
       playoffsJustStarted = true;
       newLogs.unshift({
         id: `log-po-start-${Date.now()}`,
@@ -3638,7 +3639,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
     const rounds:Record<string,number>={};
     for(const series of state.playoffs.series)for(const id of [series.lowSeedId,series.highSeedId])rounds[id]=Math.max(rounds[id]??0,series.round);
     closeFinance(teams,state.seasonStartYear,state.cba,rounds,{[state.userTeamId]:ownerLine(state.frontOffice?.ownerArchetype,state.cba)});
-    closeLedger(teams,draftYear,off.pickSlots,state.cba);
+    closeLedger(teams,draftYear,off.pickSlots,state.cba,state.playoffs.apronAtClose);
 
     if (state.userTeamId && off.pickSlots[0]?.ownerTeamId === state.userTeamId) {
       off.activeTradeOffers = generateAiTradeDownOffers({

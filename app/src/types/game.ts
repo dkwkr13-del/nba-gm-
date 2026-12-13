@@ -811,6 +811,7 @@ export interface PlayoffSeries {
 }
 
 export interface PlayoffState {
+  apronAtClose?: string[];
   opening?: string;
   roundStart?: string;
   seed?: number;

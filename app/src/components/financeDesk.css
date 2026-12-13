@@ -358,3 +358,18 @@
     flex-shrink: 0;
   }
 }
+
+#fn-taxes .fn-stats {
+  margin: 13px 0 9px;
+}
+#fn-taxes .fn-stats > div {
+  padding: 11px;
+}
+#fn-taxes .fn-stats b {
+  font-size: 16px;
+  margin-block: 4px;
+}
+#fn-taxes .fn-stats small {
+  color: #b2c6dd;
+  font-size: 12px;
+}

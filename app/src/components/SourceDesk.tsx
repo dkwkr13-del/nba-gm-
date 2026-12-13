@@ -52,6 +52,11 @@ const counts = {
 const names: Record<string, string> = {
   nbaCap: 'NBA 샐러리캡 발표',
   nbaLac: 'NBA 징계 발표',
+  tax23: '2022–23 사치세',
+  tax24: '2023–24 사치세',
+  tax25: '2024–25 사치세',
+  tax26: '2025–26 사치세',
+  tax27: '2026–27 누진세율',
   capHistory: 'SalarySwish 연도별 기준액',
   keyonte: '키욘테 조지 연장 계약',
   official: 'NBA 시즌 거래',
@@ -468,7 +473,13 @@ function CapView() {
           </div>
         ))}
       </div>
-      <Sources ids={['nbaCap', 'capHistory']} />
+      <h4>개막 시 반복 납부 대상 · {sourceBook.taxes.repeaters.length}구단</h4>
+      <p className="au-callout">{joined(sourceBook.taxes.repeaters)}</p>
+      <p>
+        2022–23부터 4시즌 중 3회 이상 사치세를 낸 구단입니다. 기준액을 넘은 금액에만 $1당 $2를 추가합니다.
+        구단 운영에서 이전 납부액을 확인할 수 있습니다.
+      </p>
+      <Sources ids={['nbaCap', 'capHistory', 'tax23', 'tax24', 'tax25', 'tax26', 'tax27']} />
     </div>
   );
 }

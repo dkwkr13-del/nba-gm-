@@ -20,7 +20,8 @@ export function cloneInitialTeams(camp = false): Team[] {
     }
     t.players = t.players.map(openingPlayer);
     const charges = structuredClone(priorCharges[t.id] ?? []);
-    t.finance = { ...freshFinance(), charges };
+    const priorTax = structuredClone(review.priorTax[t.id as keyof typeof review.priorTax]);
+    t.finance = { ...freshFinance(), charges, priorTax };
     t.deadCap = deadIn(t, 2026);
     t.deadCapNote = charges.map((v) => v.name + ' ' + v.reason).join(' · ') || '없음';
     t.payroll = payroll(t);

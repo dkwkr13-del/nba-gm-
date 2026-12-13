@@ -70,6 +70,10 @@ export function seedLedger(teams: Team[], first: number, source = true) {
         const owner = lock || !source ? t.id : initialOwner(t, y, rd);
         const record = { id: pickId(original, y, rd), year: y, original, round: rd, lock, frozen, forfeit };
         ledgerOf(map.get(owner) ?? t).assets.push(record);
+        // 2032년 동결 3팀은 2025–26에 한 번 미초과, CLE의 2033년 동결은 이번 시즌부터 판정한다.
+        if (frozen && first === 2027 && rd === 1 && (y === 2032 || y === 2033)) {
+          (ledgerOf(t).freeze ??= []).push({ year: y, over: 0, under: y === 2032 ? 1 : 0 });
+        }
       }
   // 4단계에서 양도한 권리는 기존 이동 순서와 원구단을 우선한다.
   const legacy = teams
@@ -391,7 +395,13 @@ export function freezeOrder(order: string[], teams: Team[], year: number) {
 }
 
 // 추첨 미리보기는 원장을 변경하지 않는다. 실제 로터리에서 소진, 이월, 7년차 보충을 한 번만 한다.
-export function closeLedger(teams: Team[], year: number, slots: DraftPickSlot[], cba: CBAConfig) {
+export function closeLedger(
+  teams: Team[],
+  year: number,
+  slots: DraftPickSlot[],
+  cba: CBAConfig,
+  apronAtClose?: readonly string[]
+) {
   if (!teams[0]?.picks.ledger) return;
   const ids = new Map(slots.map((p) => [pickId(p.originalTeamId, year, p.round), p]));
   for (const t of teams) {
@@ -431,14 +441,16 @@ export function closeLedger(teams: Team[], year: number, slots: DraftPickSlot[],
     l.assets = l.assets.filter((a) => a.year > year);
     for (const round of [1, 2] as const)
       l.assets.push({ id: pickId(t.id, year + 7, round), year: year + 7, round, original: t.id });
-    const over = t.payroll > cba.secondApron;
+    const over = apronAtClose ? apronAtClose.includes(t.id) : t.payroll > cba.secondApron;
     l.freeze = (l.freeze ?? []).filter((f) => f.year > year);
     for (const f of l.freeze) {
       if (f.last) continue;
       if (over) f.over++;
       else f.under++;
-      if (f.over >= 2) f.last = true;
-      else if (f.under >= 3) {
+      if (f.over >= 2) {
+        f.last = true;
+        tell(t, f.year + '년 1라운드 최후 순번 확정 · 2차 에이프런 재초과 2회');
+      } else if (f.under >= 3) {
         const p = l.assets.find((a) => a.id === pickId(t.id, f.year, 1));
         if (p) p.frozen = false;
         tell(t, f.year + '년 1라운드 동결 해제');

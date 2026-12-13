@@ -28,7 +28,7 @@ export function sourceLock(year: number, round: 1 | 2, orig: string) {
 // 기존 묶음 안에서 순번은 달라져도 최소 한 장을 돌려받는 구단이다.
 export function sourceGuaranteed(orig: string, year: number) {
   const uncertain: Record<number, string> = {
-    2027: 'LAL DAL MIA MIL CLE MIN DEN',
+    2027: 'LAL DAL MIA SAS MIL CLE MIN DEN',
     2028: 'LAC PHI MIA DEN',
     2029: 'CLE MIN MIL BOS DAL PHX DEN',
     2030: 'GSW DEN',

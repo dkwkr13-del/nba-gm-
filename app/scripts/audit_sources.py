@@ -187,6 +187,30 @@ def encode(payload):
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n"
 
 
+def opening_taxes(data, facts):
+    """구단별 납부 이력을 만들고 원본 동결 연도와 2차 기준 초과 추정치가 맞는지 대조한다."""
+    rows = facts["prior"]
+    assert list(rows) == ["2022", "2023", "2024", "2025"]
+    assert facts["rates"][0] == [1, 1.25, 3.5, 4.75, 5.25, 5.75, 6.25, 6.75, 7.25, 7.75]
+    assert facts["rates"][1] == [n + 2 for n in facts["rates"][0]]
+    prior = {}
+    repeaters = []
+    for t in data["teams"]:
+        club = t["id"]
+        prior[club] = [
+            {"year": int(y), "tax": r["teams"][club][0]} for y, r in rows.items()
+        ]
+        if sum(v["tax"] > 0 for v in prior[club]) >= 3:
+            repeaters.append(club)
+        for y, r in rows.items():
+            if not r["second"]:
+                continue
+            flagged = "Frozen through" in t["picks"]["firstRound"][str(int(y) + 8)]
+            assert (r["line"] + r["teams"][club][1] > r["second"]) == flagged, (club, y)
+    assert sorted(repeaters) == facts["repeaters"]
+    return prior
+
+
 def generate(write=False):
     data = json.loads(OPENING.read_text())
     original = json.loads(snapshots.SOURCE.read_text())
@@ -194,6 +218,7 @@ def generate(write=False):
     terms, stats = snapshots.baseline()
     before = stats["연봉표 연결"]
     changes, original_charges = review.build(data, observed)
+    changes["priorTax"] = opening_taxes(data, observed["taxes"])
     assert len(observed["players"]) == 525
     assert len(observed["picks"]) == 420
     assert all(data["cba"][key] == value for key, value in observed["cba"].items())

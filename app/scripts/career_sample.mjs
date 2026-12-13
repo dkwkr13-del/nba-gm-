@@ -572,6 +572,41 @@ for (let i = 0; i < Number(yearArg); i++) {
             .length,
       'forfeitures'
     );
+    if (season.playoffs.apronAtClose) {
+      const final = season.teams.filter((t) => t.payroll > current.secondApron).map((t) => t.id);
+      check(final.join() === season.playoffs.apronAtClose.join(), '정규 시즌 마지막 날 2차 에이프런');
+      check(
+        s.teams.every((t) => {
+          const history = [...(t.finance.priorTax ?? []), ...t.finance.history];
+          const repeated =
+            history.filter((h) => h.year >= next - 5 && h.year < next - 1 && h.tax > 0).length >= 3;
+          const ledger = t.picks.ledger;
+          const locked = ledger.freeze ?? [];
+          return (
+            t.finance.history.at(-1).repeater === repeated &&
+            locked.some((f) => f.year === next + 7) === final.includes(t.id) &&
+            locked.every(
+              (f) =>
+                !!f.last === f.over >= 2 &&
+                f.under < 3 &&
+                ledger.assets.some((a) => a.id === t.id + ':' + f.year + ':1' && a.frozen)
+            )
+          );
+        }),
+        '반복 납부 및 동결 이력'
+      );
+      const locks = s.teams.flatMap((t) => t.picks.ledger.freeze ?? []);
+      record.freezes = { total: locks.length, last: locks.filter((f) => f.last).length };
+      if (i === 0)
+        check(
+          s.teams
+            .filter((t) => t.finance.history.at(-1).repeater)
+            .map((t) => t.id)
+            .sort()
+            .join() === 'BOS,DEN,GSW,LAC,LAL,MIL,PHX',
+          '개막 반복 납부'
+        );
+    }
     const cash = sum(s.teams.map((t) => t.finance.history.at(-1).affiliateBonus ?? 0));
     check(cash === record.orders * 75000, 'affiliate bonus');
     record.fiscal = s.teams.map((t) => {

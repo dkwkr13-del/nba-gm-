@@ -106,6 +106,7 @@ export const sourceBook = {
   contracts: links,
   picks,
   cba: reference.cba,
+  taxes: reference.taxes,
   unmatched: compiled.unmatched.map((slug) => players.get(slug)!),
   baseline: compiled.baseline,
   checked: reference.checked,

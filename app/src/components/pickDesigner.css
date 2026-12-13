@@ -158,3 +158,20 @@
 .pk-ledger select {
   width: min(100%, 275px);
 }
+
+#pk-freeze {
+  margin-top: 14px;
+  border-color: #584936;
+  background: linear-gradient(125deg, #272331, #101b2e 85%);
+  gap: 6px;
+}
+#pk-freeze .pk-mark {
+  color: #ffcf77;
+}
+#pk-freeze b {
+  color: #f8f8ff;
+  margin-right: 12px;
+}
+#pk-freeze .pk-line {
+  color: #c1d2e8;
+}

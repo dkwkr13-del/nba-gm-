@@ -10,6 +10,7 @@ import {
   levy,
   salarySchedule,
   isRepeater,
+  taxHistory,
   type BudgetPlan,
 } from '../engine/financeBook';
 import {
@@ -754,7 +755,7 @@ function Business({ t, ctx, locked }: Props) {
           </div>
         </section>
       </div>
-      <section className="fn-panel">
+      <section id="fn-taxes" className="fn-panel">
         <h3>
           사치세 계산　<span>{isRepeater(t, year) ? '반복 납부' : '일반'}</span>
         </h3>
@@ -762,6 +763,17 @@ function Business({ t, ctx, locked }: Props) {
           직전 4시즌 중 3회 이상 납부하면 구간마다 $1당 $2를 추가합니다. 올해 구간 폭은{' '}
           {formatMoney(cba.taxMle)}입니다.
         </p>
+        <div className="fn-stats" aria-label="직전 4시즌 사치세">
+          {taxHistory(t, year).map(r => (
+            <div key={r.year}>
+              <small>{season(r.year)}</small>
+              <b title={r.tax == null ? undefined : formatMoney(r.tax)}>
+                {r.tax == null ? '기록 없음' : r.tax ? cash(r.tax) : '$0'}
+              </b>
+              <small>{r.reference ? '공개 기록' : r.tax == null ? '자료 없음' : '구단 결산'}</small>
+            </div>
+          ))}
+        </div>
         <div className="fn-list">
           {s.bands.map((v, i) => (
             <div key={i}>

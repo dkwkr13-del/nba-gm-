@@ -70,6 +70,25 @@ export function PicksTab() {
               원구단과 현재 권리자를 구분합니다. 추첨 전 기존 복합 조건은 원구단에 표시되며 배분이 확정된 후
               정산 기록에 남습니다.
             </small>
+            {book.freeze?.length ? (
+              <section className="pk-design" id="pk-freeze" aria-label="동결 픽">
+                <strong className="pk-mark">2차 에이프런 · 동결 픽 {book.freeze.length}장</strong>
+                {book.freeze.map((f) => (
+                  <div className="pk-line" key={f.year}>
+                    <b>{f.year}년 1라운드</b>
+                    <span>
+                      {f.last
+                        ? '맨 뒤 배정 확정'
+                        : '재초과 ' + f.over + '/2회 · 기준 이하 ' + f.under + '/3회'}
+                    </span>
+                  </div>
+                ))}
+                <small>
+                  동결 이후 4시즌 동안 정규시즌 종료일 급여로 판정합니다. 두 번 더 초과하면 1라운드 맨 뒤로
+                  이동하고, 세 번 기준 이하를 유지하면 거래할 수 있습니다.
+                </small>
+              </section>
+            ) : null}
             <div className="picks-grid" style={{ marginTop: 14 }}>
               {Array.from({ length: 7 }, (_, i) => start + i).map((y) => (
                 <div className="pick-year-card" key={y}>

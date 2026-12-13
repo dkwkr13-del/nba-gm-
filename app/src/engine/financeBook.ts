@@ -41,6 +41,7 @@ export type BudgetPlan = {
   focus: 'balanced' | 'academy' | 'health' | 'economy';
 };
 export type FinanceBook = {
+  priorTax?: { year: number; tax: number }[];
   tpe?: import('./exchange').Tpe[];
   charges: ReleaseCharge[];
   history: FiscalRecord[];
@@ -202,7 +203,17 @@ export function levy(pay: number, cba: CBAConfig, repeater = false) {
   return { bands, tax: bands.reduce((n, b) => n + b.tax, 0) };
 }
 export function isRepeater(t: Team, y: number) {
-  return book(t).history.filter((r) => r.year >= y - 4 && r.year < y && r.tax > 0).length >= 3;
+  return taxHistory(t, y).filter((r) => (r.tax ?? 0) > 0).length >= 3;
+}
+// 개막 전 자료는 결산·구단주 평가와 별개다. 겹치는 시즌은 실제 플레이 결과만 쓴다.
+export function taxHistory(t: Team, y: number) {
+  const account = book(t);
+  return Array.from({ length: 4 }, (_, i) => {
+    const year = y - 4 + i;
+    const played = account.history.findLast((r) => r.year === year);
+    const prior = account.priorTax?.find((r) => r.year === year);
+    return { year, tax: played?.tax ?? prior?.tax, reference: !played && !!prior };
+  });
 }
 export function apronAfterTrade(t: Team, out: number[], incoming: number, cba: CBAConfig) {
   const sum = out.reduce((a, b) => a + b, 0);
@@ -242,11 +253,7 @@ export function nextBook(t: Team, y: number): Partial<Team> {
 }
 export function projectTeam(t: Team, y: number, cba: CBAConfig, period = 5, date?:string) {
   const roster = t.players.filter((p) => !p.isTwoWay).map((p) => ({ p, lines: salaryLines(p, y,date) }));
-  const history = book(t)
-    .history.filter((r) => r.year < y)
-    .sort((a, b) => a.year - b.year)
-    .slice(-4)
-    .map((r) => r.tax > 0);
+  const history = taxHistory(t, y).map((r) => (r.tax ?? 0) > 0);
   return Array.from({ length: period }, (_, i) => {
     const year = y + i,
       rules = projectedCba(cba, i);

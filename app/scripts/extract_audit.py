@@ -268,6 +268,43 @@ def claims(document, year):
     return result
 
 
+def tax_history(read, caps):
+    """이전 시즌 납부액과 2026–27 적용 대상을 분리한다."""
+    ledger = {}
+    for year in range(2022, 2027):
+        key = f"tax{(year + 1) % 100}"
+        season = f"{year}-{(year + 1) % 100}"
+        doc = read(key)
+        assert text(doc.xpath("//h1")[0]).startswith(season)
+        row = caps.xpath(f'//tr[td[1][contains(.,"{season}")]]')[0]
+        teams = {}
+        repeaters = []
+        for r in doc.xpath("//tr[td]"):
+            team = text(r[0])
+            if team not in SLUGS.values():
+                continue
+            if text(r[2]) == "✓":
+                repeaters.append(team)
+            teams[team] = [dollars(text(r[1])), dollars(text(r[3]))]
+        assert len(teams) == 30
+        if year < 2026:
+            ledger[year] = dict(
+                source=key,
+                line=dollars(text(row[5])),
+                second=dollars(text(row[7])) if year >= 2024 else None,
+                teams=teams,
+            )
+        else:
+            bands = [
+                [float(text(v).removesuffix("x")) for v in tr.xpath("./td")[4:]]
+                for tr in doc.xpath("//tr[td]")[1:3]
+            ]
+            assert all(len(a) == 10 for a in bands)
+            return dict(
+                prior=ledger, source=key, rates=bands, repeaters=sorted(repeaters)
+            )
+
+
 def extract(folder, output):
     index = json.loads((folder / "index.json").read_text())
     index.update(json.loads((folder / "additions.json").read_text()))
@@ -305,7 +342,9 @@ def extract(folder, output):
     picks = {}
     for year in range(2027, 2034):
         picks.update(claims(read(f"draft{year}"), year))
-    table = read("capHistory").xpath('//tr[td[1][contains(.,"2026-27")]]')[0]
+    caps = read("capHistory")
+    taxes = tax_history(read, caps)
+    table = caps.xpath('//tr[td[1][contains(.,"2026-27")]]')[0]
     cba = dict(
         zip(CAP_FIELDS, [dollars(text(cell)) for cell in table[3:12]], strict=True)
     )
@@ -411,6 +450,7 @@ def extract(folder, output):
         sources=sources,
         teams=SLUGS,
         cba=cba,
+        taxes=taxes,
         players=players,
         charges=charges,
         profiles=profiles,

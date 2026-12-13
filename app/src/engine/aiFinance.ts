@@ -1,5 +1,5 @@
 import type { Team, FreeAgent, CBAConfig } from '../types/game';
-import { book, payroll, levy } from './financeBook';
+import { book, payroll, levy, isRepeater } from './financeBook';
 import { resolveOwnerArchetype } from './frontOfficeEngine';
 import { ownerLine } from './fiscal';
 
@@ -8,7 +8,7 @@ export function bidBudget(team: Team, fa: FreeAgent, cba: CBAConfig) {
   const owner = resolveOwnerArchetype(team);
   const finance = book(team);
   const prior = finance.history.at(-1);
-  const repeater = finance.history.slice(-4).filter((r) => r.tax > 0).length >= 3;
+  const repeater = isRepeater(team, prior ? prior.year + 1 : 2026);
   const pressure = prior?.grade === 'C' ? 0.065 : prior?.grade === 'B' ? 0.035 : 0;
   const core = fa.ovr >= 89 ? 0.06 : fa.ovr >= 85 ? 0.028 : 0;
   const retained = fa.prevTeamId === team.id && !fa.renounced;
