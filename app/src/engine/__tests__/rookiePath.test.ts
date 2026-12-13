@@ -55,6 +55,17 @@ describe('천장과 실제 성장 경로의 구분', () => {
     expect(r(74, 0.45)).toBeLessThan(r(74, 1));
     expect(r(81, 1)).toBeLessThanOrEqual(16);
   });
+  it('입단 준비가 크게 늦으면 정체 위험이 커지고, 같은 훈련 기회가 더 도움이 된다', () => {
+    const progress = (readiness: number, time: number) =>
+      growthDistance({ age: 18, ovr: readiness }, 95, 76, time, () => 0.5);
+    const effect = (readiness: number) => progress(readiness, 1) - progress(readiness, 0.45);
+    const early = progress(82, 0.45) - progress(78, 0.45);
+    const late = progress(78, 0.45) - progress(74, 0.45);
+    expect(late).toBeGreaterThan(early + 1);
+    expect(effect(74)).toBeGreaterThan(effect(82) + 1);
+    expect(progress(82, 1)).toBeLessThanOrEqual(95 - 76);
+    expect(progress(82, 1)).toBeGreaterThan(95 - 76 - 1);
+  });
   it('선수별 정체와 만개 가능성을 유지하고 실제 성장은 잠재력과 연간 상한 이내다', () => {
     let more = 0,
       stall = 0,
