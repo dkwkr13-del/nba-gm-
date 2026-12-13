@@ -49,8 +49,10 @@ function waivePlan(p, mode, pct) {   // mode: 'plain' | 'stretch' | 'buyout'(pct
 function cutPlayer(t, p, o = {}) {
   const R = G.teams[t], i = R.indexOf(p); if (i < 0) return null; const plan = o.plan || waivePlan(p, o.stretch ? 'stretch' : 'plain'), prev = p.sal;
   R.splice(i, 1); if (p.td) { if (!o.kind) o.kind = 'td'; p.tdBan = { y: G.year, t, end: p.td.end }; delete p.td; p.hship = null; p.pro = null; }   /* 10일 계약 조기 종료: 남은 날도 지급(전액 보장), 기간 안 재계약 불가 */
-  p.team = null; p.sal = 0; p.years = 0; p.sched = null; delete p.mxNo; G.fa.push(p); let e = null;
+  const wv = typeof wvOn === 'function' && wvOn(t, p, o) ? wvSnap(p) : null;   /* 웨이버(cdetail.js): 48시간 동안 다른 팀이 계약째 클레임할 수 있다 */
+  p.team = null; p.sal = 0; p.years = 0; p.sched = null; delete p.mxNo; delete p.kick; if (!wv) G.fa.push(p); let e = null;
   if (!plan.ng && plan.total > 1e-9) e = addDead(t, p, plan.amts, plan.buyout ? 'buyout' : plan.stretch ? 'stretch' : (o.kind || 'waive'), plan.orig);
+  if (wv) wvPut(t, p, wv, e);
   if (o.buyout) p.buyout = { y: G.year, prev, from: t }; deadWatch(t); return { plan, entry: e };
 }
 function waiveInfo(p) {

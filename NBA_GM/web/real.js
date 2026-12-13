@@ -33,6 +33,7 @@ function newRealLeague(seed, user) {
     assignRoles(t);
   }
   if (typeof ensurePicks === 'function') ensurePicks();
+  if (typeof kickInit === 'function') kickInit();   /* 실제 트레이드 키커(cdetail.js) */
   for (const d of REALDATA.fa) { const p = fromReal(d, null); p.sal = 0; p.years = 0; p.sched = null; G.fa.push(p); }
   for (let i = 0; i < 60; i++) { const p = makeFiller(null, uni(62, 71)); p.age = Math.floor(uni(22, 31)); p.sal = 0; p.years = 0; p.flag.push('gen'); G.fa.push(p); }
   G.fa.sort((a, b) => b.est - a.est);

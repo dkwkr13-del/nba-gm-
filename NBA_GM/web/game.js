@@ -40,6 +40,7 @@ function resolveEffect(m, key, auto) {
   else if (m.type === 'meeting' && p) { if (key === 'meet') p.mood = Math.min(100, p.mood + 12); else if (key === 'coach') { p.mood = Math.min(100, p.mood + 6); p.roleBoost = (p.roleBoost || 0) + .4; } else p.mood -= 14; }
   else if (m.type === 'ext' && p) { if (key === 'later') { p.mood -= 4; p.flag.includes('ext_later') || p.flag.push('ext_later'); } else if (key === 'cheap') { /* 협상은 모달에서 */ } }
   else if (m.type === 'trade_prop') { if (key === 'yes') { const r = typeof execTradeAB === 'function' && G.picks ? execTradeAB(me(), d.t, d.give, d.get, d.gp || [], d.tp || [], 'user') : executeTrade(me(), d.give, d.t, d.get, true); m.res = r.ok ? '수락 — 트레이드 성사' : '수락 시도 실패: ' + r.msg; } }
+  else if (m.type === 'waiver' && typeof wvUserAns === 'function') wvUserAns(m, key);
   else if (m.type === 'stash_opt') { if (key === 'stash') stashByMsg(m); }
   else if (m.type === 'treq' && typeof trqUserAns === 'function') trqUserAns(m, key);
   else if ((m.type === 'slot_cap' || m.type === 'holdout') && typeof slotByMsg === 'function') slotByMsg(m, key);
@@ -129,6 +130,7 @@ function startReg() {
   if (typeof campFinal === 'function') campFinal();
   if (typeof e10Finalize === 'function') e10Finalize();
   aiRosterFloor(); if (typeof floorFill === 'function') for (let t = 0; t < 30; t++) floorFill(t);
+  if (typeof kickSeason === 'function') kickSeason();   /* 트레이드 키커: 바뀐 계약 정리·AI 새 계약 키커(cdetail.js) */
   G.S = newSeason(); injCarryIn(G.S); G.S.roles = beginSeason(); G.phase = 'reg'; G.userLog = []; G.flags.deadlinePassed = false; if (typeof campReg === 'function') campReg(); if (typeof stfSeasonStart === 'function') stfSeasonStart(G.S); if (typeof cbaSeasonStart === 'function') cbaSeasonStart(); if (typeof floorOpen === 'function') floorOpen(); if (typeof slotHoldoutEnd === 'function') slotHoldoutEnd();
   addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 개막`, body: '개막했습니다. 목표 달성을 기대합니다.' }); say(`${seasonLabel()} 시즌 개막!`, 'hot');
 }
@@ -236,7 +238,7 @@ function tradeProposal() {
 }
 
 // ── 진행 ──
-function stepOne() { const r = stepCore(); if (r && typeof aiPlanTick === 'function') aiPlanTick(); if (r && typeof finDay === 'function') finDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof wkTick === 'function') wkTick(); if (r && typeof cmbTick === 'function') cmbTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof chemDay === 'function') chemDay(); if (r && typeof rumorTick === 'function') rumorTick(); if (r && typeof waitTick === 'function') waitTick(); if (r && typeof dr2Tick === 'function') dr2Tick(); if (r && typeof wtScan === 'function') wtScan(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); return r; }
+function stepOne() { const r = stepCore(); if (r && typeof aiPlanTick === 'function') aiPlanTick(); if (r && typeof finDay === 'function') finDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof wkTick === 'function') wkTick(); if (r && typeof cmbTick === 'function') cmbTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof chemDay === 'function') chemDay(); if (r && typeof rumorTick === 'function') rumorTick(); if (r && typeof waitTick === 'function') waitTick(); if (r && typeof dr2Tick === 'function') dr2Tick(); if (r && typeof wtScan === 'function') wtScan(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); if (r && typeof wvTick === 'function') wvTick(); return r; }
 function stepCore() {
   if (G.over) return false; const ph = G.phase; G.clock = (G.clock || 0) + 1;
   if (ph === 'pre') { G.t++; genEvents(); if (typeof campTick === 'function') campTick(); else if (G.t === 10 && typeof e10Camp === 'function') e10Camp(); if (G.t >= 22) startReg(); return true; }
@@ -289,14 +291,14 @@ function extendOffer(pid, sal, yrs) {      // 연장 협상: 선수 요구(ask)�
   if (sal >= need) { p.ext = { sal, years: yrs }; say(`연장 합의: ${p.name} (${fmt(sal)}×${yrs}년, 내년부터)`, 'trade'); return { ok: true, msg: `연장 합의! ${fmt(sal)} × ${yrs}년 (내년부터 적용)`, ask }; }
   p.mood -= 3; return { ok: false, msg: sal >= need * .93 ? '근접했지만 부족합니다. 조금 더 올려 주세요.' : '요구 조건과 차이가 큽니다.', ask };
 }
-function payrollAfter(t, out, inn) { return payroll(t) - out.reduce((a, p) => a + p.sal, 0) + inn.reduce((a, p) => a + p.sal, 0); }
+function payrollAfter(t, out, inn) { return payroll(t) - out.reduce((a, p) => a + p.sal, 0) + inn.reduce((a, p) => a + p.sal + (typeof kickNow === 'function' ? kickNow(p) : 0), 0); }   /* 받는 선수의 트레이드 키커는 받는 팀 캡에 더한다(cdetail.js) */
 function tradeCheck(uT, give, aT, get) {
   if (G.phase === 'reg' && G.flags.deadlinePassed) return { ok: false, msg: '트레이드 마감이 지났습니다.' }; if (G.phase === 'po' || G.phase === 'draft') return { ok: false, msg: '지금은 트레이드할 수 없습니다.' };
   const gv = give.map(findPlayer), gt = get.map(findPlayer); if (!gv.length && !gt.length) return { ok: false, msg: '선수를 선택하세요.' }; if (gv.some(p => !p || p.team !== uT) || gt.some(p => !p || p.team !== aT)) return { ok: false, msg: '잘못된 선수 선택' };
   if (typeof ntcConsent === 'function') { const nt = gv.find(p => p && p.ntc && !ntcConsent(p, aT)) || gt.find(p => p && p.ntc && !ntcConsent(p, uT)); if (nt) return { ok: false, msg: `${nt.name}은(는) 트레이드 거부권이 있어 본인 동의가 필요한데, 이 행선지는 거부했습니다.` }; }
   { const tdp = gv.concat(gt).find(p => p && p.td); if (tdp) return { ok: false, msg: `${tdp.name}은(는) 10일 계약 선수라 트레이드할 수 없습니다.` }; }
   const nU = G.teams[uT].length - gv.length + gt.length, nA = G.teams[aT].length - gt.length + gv.length; if (nU > 15 || nA > 15) return { ok: false, msg: '로스터 15명을 초과합니다.' }; if (G.phase === 'reg' && (nU < 12 || nA < 12)) return { ok: false, msg: '로스터가 너무 적어집니다(최소 12명).' };
-  const cap = capNow(), ap2 = P.AP2 * price(G.year), pu = payrollAfter(uT, gv, gt), pa = payrollAfter(aT, gt, gv), inU = gt.reduce((a, p) => a + p.sal, 0), outU = gv.reduce((a, p) => a + p.sal, 0), mS = p => typeof minExcOk === 'function' && minExcOk(p) ? 0 : p.sal, inUm = gt.reduce((a, p) => a + mS(p), 0), inAm = gv.reduce((a, p) => a + mS(p), 0);   /* 최저 연봉 예외 영입분은 받는 쪽 매칭에서 $0 */
+  const cap = capNow(), ap2 = P.AP2 * price(G.year), pu = payrollAfter(uT, gv, gt), pa = payrollAfter(aT, gt, gv), inU = gt.reduce((a, p) => a + p.sal, 0), outU = gv.reduce((a, p) => a + p.sal, 0), mS = p => typeof minExcOk === 'function' && minExcOk(p) ? 0 : p.sal + (typeof kickNow === 'function' ? kickNow(p) : 0), inUm = gt.reduce((a, p) => a + mS(p), 0), inAm = gv.reduce((a, p) => a + mS(p), 0);   /* 최저 연봉 예외 영입분은 받는 쪽 매칭에서 $0 */
   const mx = L => L.reduce((a, p) => Math.max(a, p.sal), 0), mU = tradeMatchErr(uT, inUm, outU, gv.filter(p => p.sal > 0).length, pu, mx(gv), inU), mA = tradeMatchErr(aT, inAm, inU, gt.filter(p => p.sal > 0).length, pa, mx(gt), outU);   /* 룰_트레이드FA §5 매칭 밴드(거래 뒤 연봉 기준) */
   if (mU) return { ok: false, msg: `급여 매칭 위반(우리 팀): ${mU}` }; if (mA) return { ok: false, msg: `급여 매칭 위반: ${mA}` };
   if (typeof ownerGate === 'function') { const og = ownerGate(pu - payroll(uT)); if (!og.ok) return og; }
@@ -306,6 +308,7 @@ function tradeCheck(uT, give, aT, get) {
 function executeTrade(uT, give, aT, get, quiet) {
   const r = tradeCheck(uT, give, aT, get); if (!r.ok) return r;
   { const mS = p => typeof minExcOk === 'function' && minExcOk(p) ? 0 : p.sal, iU = r.gt.reduce((a, p) => a + p.sal, 0), oU = r.gv.reduce((a, p) => a + p.sal, 0), iUm = r.gt.reduce((a, p) => a + mS(p), 0), oUm = r.gv.reduce((a, p) => a + mS(p), 0); hcAfterTrade(uT, iUm, oU, payrollAfter(uT, r.gv, r.gt), r.gv); hcAfterTrade(aT, oUm, iU, payrollAfter(aT, r.gt, r.gv), r.gt); }
+  if (typeof kickPay === 'function') { for (const p of r.gv) kickPay(p, uT, aT); for (const p of r.gt) kickPay(p, aT, uT); }
   for (const p of r.gv) { G.teams[uT].splice(G.teams[uT].indexOf(p), 1); p.team = aT; G.teams[aT].push(p); } for (const p of r.gt) { G.teams[aT].splice(G.teams[aT].indexOf(p), 1); p.team = uT; G.teams[uT].push(p); } for (const p of r.gv.concat(r.gt)) delete p.ntc;
   assignRoles(uT); assignRoles(aT); say(`트레이드: ${r.gv.map(p => p.name).join(', ') || '-'} ↔ ${r.gt.map(p => p.name).join(', ') || '-'} (${ABBR[aT]})`, 'trade'); return Object.assign(r, { msg: '트레이드 성사!' });
 }

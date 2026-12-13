@@ -461,7 +461,7 @@ function offseasonRest() {
       if (p.stashedY === Y) p.stashedY = null; else grow(p, p.roleBoost || 0, minutesRb(p));   /* 올해 스태시에서 합류한 선수는 해외 성장으로 이미 반영 */
       if (p.draftYear !== Y) { contractOptions(p, Y, +t); const sch = p.sched && Math.abs(p.sal - p.sched[0]) < 1e-6; if (p.years >= 3 || (p.sal > 0 && !isMinSal(p, Y))) p.mxNo = true; p.years--;   /* 최저 연봉 예외 트레이드 자격: 3년 이상 계약·최저 초과 연도 표시 */
         if (p.years <= 0) delete p.mxNo;
-        if (p.ext && p.years <= 0) { p.sal = p.ext.sal; p.years = p.ext.years; p.ext = null; p.sched = null; }
+        if (p.ext && p.years <= 0) { if (typeof extActivate === 'function') extActivate(p, Y); else { p.sal = p.ext.sal; p.years = p.ext.years; p.ext = null; p.sched = null; } }   /* 연장 조건(인상·옵션·키커): cdetail.js */
         else if (sch && p.years > 0 && p.sched.length > 1) { p.sched.shift(); p.sal = p.sched[0]; }   // 실제 계약: 확정 연봉표 그대로 (명목 $)
         else { p.sched = null; if (p.years > 0 && !p.rookie) p.sal *= 1.05; } }
       if (rnd() < retireProb(p, R)) { R.splice(R.indexOf(p), 1); G.retired.push(`${p.name} (${p.age}세, ${typeof ABBR !== 'undefined' ? ABBR[+t] : t})`); if (G.retired.length > 40) G.retired.shift();
@@ -833,7 +833,7 @@ function playDay() {
   if (S.day === ALLSTAR_DAY && !S.allstar) { pickAllstar(); midU24(); }
   return true;
 }
-const findPlayer = id => { for (const t in G.teams) { const p = G.teams[t].find(x => x.id === id); if (p) return p; } if (G.tw) for (const t in G.tw) { const p = G.tw[t].find(x => x.id === id); if (p) return p; } if (G.e10) for (const t in G.e10) { const p = G.e10[t].find(x => x.id === id); if (p) return p; } return G.fa.find(x => x.id === id) || G.pending.find(x => x.id === id) || (G.stash || []).find(x => x.id === id) || null; };
+const findPlayer = id => { for (const t in G.teams) { const p = G.teams[t].find(x => x.id === id); if (p) return p; } if (G.tw) for (const t in G.tw) { const p = G.tw[t].find(x => x.id === id); if (p) return p; } if (G.e10) for (const t in G.e10) { const p = G.e10[t].find(x => x.id === id); if (p) return p; } return G.fa.find(x => x.id === id) || G.pending.find(x => x.id === id) || (G.wv && (G.wv.find(w => w.p.id === id) || {}).p) || (G.stash || []).find(x => x.id === id) || null; };
 /* 디비전(실제 NBA) — 타이브레이커용. TEAMS 인덱스 */
 const DIVS = { 대서양: ['BOS', 'BKN', 'NYK', 'PHI', 'TOR'], 중부: ['CHI', 'CLE', 'DET', 'IND', 'MIL'], 남동부: ['ATL', 'CHA', 'MIA', 'ORL', 'WAS'], 북서부: ['DEN', 'MIN', 'OKC', 'POR', 'UTA'], 태평양: ['GSW', 'LAC', 'LAL', 'PHX', 'SAC'], 남서부: ['DAL', 'HOU', 'MEM', 'NOP', 'SAS'] };
 const DIV_OF = (() => { const m = []; for (const [k, L] of Object.entries(DIVS)) for (const a of L) m[ABBR.indexOf(a)] = k; return m; })();

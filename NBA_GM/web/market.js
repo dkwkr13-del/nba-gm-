@@ -205,7 +205,7 @@ const MT_AI_ABS = 8;   /* 흡수 후보 수 */
 /* 흡수 후보 팀마다 변하지 않는 것(돌려줄 2라운드 지명권·급여·내보낼 수 있는 선수)은 한 번의 탐색(bestMulti) 안에서 한 번만 계산한다 — 결과는 같고 속도만 다르다 */
 function mtTeamInfo(c) { const key = 'TI' + c, M = MT_MEMO_CUR; if (M && M.has(key)) return M.get(key);
   const back = picksOf(c).filter(q => q.rd === 2 && !q.cur && !(typeof frzOf === 'function' && frzOf(q))).sort((x, y) => aiPickVal(c, x) - aiPickVal(c, y))[0];
-  const ys = G.teams[c].filter(q => tradeSal(q) > 0 && !q.td && !q.tw && !(q.pro && q.pro.y === G.year) && !tradeBlockFA(q) && !(typeof trqOpen === 'function' && trqOpen(q)) && !isCore(c, q)).map(q => [q, tradeSal(q)]);
+  const ys = G.teams[c].filter(q => tradeSal(q) > 0 && !q.td && !q.tw && !(q.pro && q.pro.y === G.year) && !tradeBlockFA(q) && !(typeof wvTradeBlock === 'function' && wvTradeBlock(q)) && !(typeof trqOpen === 'function' && trqOpen(q)) && !isCore(c, q)).map(q => [q, tradeSal(q)]);
   const r = { back, pay: payroll(c), n: G.teams[c].length, tpe: tpeList(c), ys }; if (M) M.set(key, r); return r; }
 function mtAbsCands(s, F, ex) { const M = MT_MEMO_CUR, key = M && 'AC' + s + '|' + F.map(p => p.id).join(',') + '|' + ex.slice().sort((a, b) => a - b).join(','); let r = M && M.get(key);
   if (!r) { r = mtAbsCands0(s, F, ex); if (M) M.set(key, r); } return r.map(a => Object.assign({}, a)); }   /* 같은 탐색 안에서 같은 질문이면 저장해 둔 답(호출하는 쪽이 K를 붙이므로 복사본) */
@@ -219,7 +219,7 @@ function mtAbsCands0(s, F, ex) { const sal = F.reduce((a, p) => a + tradeSal(p),
   return L.sort((a, b) => b.sc - a.sc).slice(0, MT_AI_ABS); }
 function buildMulti(b, s, X, o = {}) {
   if (b === s || X.team !== s || b === G.user || s === G.user) return null;
-  const unw = G.teams[b].filter(p => !isCore(b, p) && tradeSal(p) > 0 && aiVal(s, p) <= -2 && aiVal(s, p) >= -15 && !p.td && !(p.pro && p.pro.y === G.year) && !tradeBlockFA(p) && !(typeof trqOpen === 'function' && trqOpen(p))).sort((a, c) => aiVal(s, c) - aiVal(s, a));   /* 덜 나쁜 계약부터(아무도 원치 않는 큰 악성 계약은 흡수 팀도 못 받는다) */
+  const unw = G.teams[b].filter(p => !isCore(b, p) && tradeSal(p) > 0 && aiVal(s, p) <= -2 && aiVal(s, p) >= -15 && !p.td && !(p.pro && p.pro.y === G.year) && !tradeBlockFA(p) && !(typeof wvTradeBlock === 'function' && wvTradeBlock(p)) && !(typeof trqOpen === 'function' && trqOpen(p))).sort((a, c) => aiVal(s, c) - aiVal(s, a));   /* 덜 나쁜 계약부터(아무도 원치 않는 큰 악성 계약은 흡수 팀도 못 받는다) */
   if (!unw.length) return null;
   const ok = (t, iP, oP, iK, oK, oo, fr = MT_FRICTION) => { const e = aiTradeEval(t, iP, oP, iK, oK, oo || {}); return { e, ok: e.ok && e.gain >= e.need + fr }; };
   const pool = G.teams[b].filter(p => !isCore(b, p) && !unw.includes(p) && aiVal(s, p) > 0 && !(typeof trqOpen === 'function' && trqOpen(p))).map(p => [p, aiVal(b, p)]).sort((a, c) => a[1] - c[1]);

@@ -105,8 +105,10 @@ function parseIntent(c, text) {
   if (c.topic === 'trade') return tradeIntent(c, t);
   if (c.topic === 'ext') {
     const sal = t.match(/(\d+(?:\.\d+)?)\s*(?:m|M|밀리언|백만|만 ?달러|\$)?/), yrs = t.match(/(\d)\s*년/);
-    if (yrs && sal && +sal[1] !== +yrs[1]) return { k: 'offer', sal: +sal[1], yrs: +yrs[1] };
-    if (sal && /연봉|\$|m\b|M\b|밀리언|백만|제시|제안/.test(t)) return { k: 'offer', sal: +sal[1], yrs: c.offer ? c.offer.yrs : c.hid.yrs };
+    const rsM = t.match(/([+-]?\d+(?:\.\d+)?)\s*%\s*(?:씩|인상|삭감)/) || t.match(/(?:인상|삭감)\s*([+-]?\d+(?:\.\d+)?)\s*%/), kkM = t.match(/키커\s*(\d+(?:\.\d+)?)/), op = /선수\s*옵션/.test(t) ? 'PO' : /팀\s*옵션/.test(t) ? 'TO' : /옵션\s*(?:없|빼)/.test(t) ? '' : undefined;
+    const ex = o => { if (rsM) o.rs = (/삭감/.test(t) ? -1 : 1) * Math.abs(+rsM[1]); if (kkM) o.kk = +kkM[1]; if (op !== undefined) o.op = op; return o; };
+    if (yrs && sal && +sal[1] !== +yrs[1]) return ex({ k: 'offer', sal: +sal[1], yrs: +yrs[1] });
+    if (sal && /연봉|\$|m\b|M\b|밀리언|백만|제시|제안/.test(t)) return ex({ k: 'offer', sal: +sal[1], yrs: c.offer ? c.offer.yrs : c.hid.yrs });
     if (/왜|중요|원하|우선/.test(t)) return { k: 'priority' }; if (/다른 ?팀|관심|시장|오퍼/.test(t)) return { k: 'market' };
     if (/주전|선발|역할/.test(t)) return { k: 'role' }; if (/나중|시즌 끝|다음에|그만/.test(t)) return { k: 'later' };
   } else {
@@ -132,7 +134,7 @@ function talkAct(cid, act) {
   return c.topic === 'meeting' ? meetingTurn(c, p, pl, act) : extTurn(c, p, pl, act);
 }
 function gmLine(c, act) { if (act.said) return; const L = { why: '왜 더 뛰어야 한다고 생각하나?', explain: '지금 로테이션 사정을 설명하겠네.', dev: '개인 훈련과 성장 계획을 함께 짜 보면 어떻겠나.', wait: '조금만 더 기다려 주게.', trade: '솔직히 묻겠네. 다른 팀에서 기회를 찾는 게 낫겠나?', locker: '요즘 라커룸 분위기는 어떤가?', end: '오늘은 여기까지 하지.', priority: '선수가 가장 중시하는 게 뭡니까?', market: '다른 팀 관심은 실제로 어느 정도입니까?', role: '주전급 역할도 함께 이야기해 봅시다.', later: '시즌 끝나고 다시 이야기합시다.', confirm: '좋습니다. 이 조건으로 확정하죠.', cancel: '잠깐, 확정은 조금 보류하겠습니다.' };
-  if (act.k === 'promise') say1(c, 'gm', `앞으로 ${act.games}경기 동안 평균 ${act.mpg}분 이상 뛰게 하겠네.`); else if (act.k === 'offer') say1(c, 'gm', `${fmt(act.sal)} × ${act.yrs}년을 제시합니다.`); else if (L[act.k]) say1(c, 'gm', L[act.k]); }
+  if (act.k === 'promise') say1(c, 'gm', `앞으로 ${act.games}경기 동안 평균 ${act.mpg}분 이상 뛰게 하겠네.`); else if (act.k === 'offer') say1(c, 'gm', `${act.rs != null && typeof extDesc === 'function' ? extDesc(act) : `${fmt(act.sal)} × ${act.yrs}년`}을 제시합니다.`); else if (L[act.k]) say1(c, 'gm', L[act.k]); }
 
 function meetingTurn(c, p, pl, act) {
   gmLine(c, act); const H = c.hid, k = act.k, r = (...x) => hrand(c.id, c.round, k, ...x);
@@ -177,22 +179,26 @@ function patienceCheck(c, p, pl) {
 }
 
 function extTurn(c, p, pl, act) {
+  if (act.k === 'offer') { const o = c.offer || {}; if (act.rs == null) act.rs = o.rs != null ? o.rs : 5; if (act.op == null) act.op = o.op || ''; if (act.kk == null) act.kk = o.kk || 0; act.rs = +act.rs; act.kk = +act.kk; if (act.op !== 'PO' && act.op !== 'TO') act.op = ''; }   /* 연장 조건: 해마다 인상·삭감, 마지막 해 옵션, 트레이드 키커(cdetail.js) */
   gmLine(c, act); const H = c.hid, ag = G.people[c.who], k = act.k;
   const resFor = yrs => H.res * (yrs === H.yrs ? 1 : yrs < H.yrs ? 1 + (H.yrs - yrs) * (.03 + pl.security * .04) : 1 + (yrs - H.yrs) * .02) * (c.flags.roleOk ? .96 : 1);
   if (k === 'offer') {
     const sal = Math.round(act.sal * 10) / 10, yrs = Math.round(act.yrs), mx = typeof maxFor === 'function' && p ? maxFor(p, G.year + 1) : P.MAXSAL * price(G.year + 1), mn = P.MINSAL * price(G.year + 1);
     if (!(yrs >= 1 && yrs <= 5)) { say1(c, 'sys', '연장 기간은 1~5년만 가능합니다.'); return { ok: false }; }
     if (!(sal >= mn && sal <= mx)) { say1(c, 'sys', `연봉은 ${fmt(mn)}~${fmt(mx)}(최대 연봉) 범위여야 합니다.`); return { ok: false }; }
-    const same = c.offer && c.offer.sal === sal && c.offer.yrs === yrs, prev = c.offer; c.offer = { sal, yrs, rev: ++c.rev }; const res = resFor(yrs);
-    if (sal >= res) { c.st = 'tentative'; c.tent = { kind: 'ext', sal, yrs };
+    const rs = act.rs, op = act.op, kk = act.kk, te = typeof extTermsErr === 'function' ? extTermsErr(yrs, rs, op, kk) : null; if (te) { say1(c, 'sys', te); return { ok: false }; }
+    const mul = typeof extNeedMul === 'function' ? extNeedMul(yrs, rs, op, kk) : 1, terms = typeof extDesc === 'function' ? extDesc({ sal, yrs, rs, op, kk }) : `${fmt(sal)} × ${yrs}년`;
+    const same = c.offer && c.offer.sal === sal && c.offer.yrs === yrs && c.offer.rs === rs && c.offer.op === op && c.offer.kk === kk, prev = c.offer; c.offer = { sal, yrs, rs, op, kk, rev: ++c.rev }; const resB = resFor(yrs), res = resB * mul;
+    if (sal >= res) { c.st = 'tentative'; c.tent = { kind: 'ext', sal, yrs, rs, op, kk };
       say1(c, 'them', hpick(['선수와 통화해 봤습니다. 그 조건이면 진행하겠습니다.', '좋습니다. 그 정도면 선수도 납득할 겁니다.', '쉽진 않았지만, 그 숫자면 합의할 수 있습니다.'], c.id, c.rev));
-      say1(c, 'sys', `확정 요약: ${p.name} 연장 ${fmt(sal)} × ${yrs}년 (${seasonLabel(G.year + 1)}부터). 확정 시 계약이 등록되며 되돌릴 수 없습니다.`); return { ok: true }; }
+      say1(c, 'sys', `확정 요약: ${p.name} 연장 ${terms} (${seasonLabel(G.year + 1)}부터). 확정 시 계약이 등록되며 되돌릴 수 없습니다.`); return { ok: true }; }
     if (same) { c.pat--; say1(c, 'them', '같은 숫자를 다시 들으니 답도 같을 수밖에 없네요.'); return patienceCheck(c, p, pl); }
     if (sal < res * .8) { c.pat--; ag.tension += .4; }
-    if (prev && sal < prev.sal && yrs === prev.yrs) { c.pat--; say1(c, 'them', '앞서보다 낮은 조건이라니, 진지하게 협상하시는 건지 모르겠습니다.'); return patienceCheck(c, p, pl); }
-    const conc = Math.min(1, c.rev * (.22 + (1 - ag.hard) * .22)), counter = Math.max(res, H.anchor - (H.anchor - res) * conc) * (yrs === H.yrs ? 1 : res / resFor(H.yrs));
-    c.last = { sal: Math.round(counter * 10) / 10, yrs };
-    say1(c, 'them', sal < res * .8 ? `${fmt(sal)}은 시장 평가와 거리가 멉니다. ${yrs}년이라면 ${fmt(c.last.sal)}은 돼야 합니다.` : `간격이 좁혀지고 있네요. ${yrs}년 기준 ${fmt(c.last.sal)}이면 선수를 설득해 보겠습니다.`, { claim: true });
+    if (prev && sal < prev.sal && yrs === prev.yrs && prev.rs === rs && prev.op === op && prev.kk === kk) { c.pat--; say1(c, 'them', '앞서보다 낮은 조건이라니, 진지하게 협상하시는 건지 모르겠습니다.'); return patienceCheck(c, p, pl); }
+    const conc = Math.min(1, c.rev * (.22 + (1 - ag.hard) * .22)), counter = Math.max(resB, H.anchor - (H.anchor - resB) * conc) * (yrs === H.yrs ? 1 : resB / resFor(H.yrs)) * mul;
+    c.last = { sal: Math.round(counter * 10) / 10, yrs, rs, op, kk }; const basis = rs === 5 && !op && !kk ? `${yrs}년` : `${yrs}년·${typeof extDesc === 'function' ? extDesc({ sal: c.last.sal, yrs, rs, op, kk }).split(' · ').slice(1).join('·') : ''}`;
+    if (op === 'TO' && hrand(c.id, c.rev, 'to') < .5) say1(c, 'them', '팀 옵션은 선수에게 불리한 조건이라 그만큼 연봉으로 보상받아야 합니다.');
+    say1(c, 'them', sal < res * .8 ? `${fmt(sal)}은 시장 평가와 거리가 멉니다. ${basis}이라면 ${fmt(c.last.sal)}은 돼야 합니다.` : `간격이 좁혀지고 있네요. ${basis} 기준 ${fmt(c.last.sal)}이면 선수를 설득해 보겠습니다.`, { claim: true });
     return patienceCheck(c, p, pl);
   }
   if (k === 'priority') { c.flags.priority = true; const top = [['security', pl.security, `선수는 장기 보장을 중요하게 생각합니다. 기간이 짧으면 연봉을 더 원할 겁니다.`], ['winning', pl.winning, '선수는 이기는 팀에서 뛰고 싶어 합니다. 팀 방향을 궁금해합니다.'], ['ego', pl.ego, '선수는 자기 역할에 민감합니다. 확실한 역할이 보장되면 대화가 쉬워질 겁니다.'], ['money', chTraits(p).money, '선수는 금액 자체를 중시합니다. 다른 팀 제안과 꼼꼼히 비교할 겁니다.']].sort((a, b) => b[1] - a[1])[0];
@@ -206,7 +212,7 @@ function extTurn(c, p, pl, act) {
     else say1(c, 'them', '역할보다는 계약 조건이 우선입니다.'); return { ok: true }; }
   if (k === 'later') { if (!p.flag.includes('ext_later')) p.flag.push('ext_later'); c.dm -= 4; say1(c, 'them', '알겠습니다. 그럼 시즌 뒤 시장에서 뵙죠.'); closeConv(c, 'later', '시즌 뒤로 미룸'); return { ok: true }; }
   if (k === 'confirm' && c.st === 'tentative') { const r2 = cmdExtend(c, p, pl); if (!r2.ok) { say1(c, 'sys', '확정 실패: ' + r2.msg); c.st = 'open'; return r2; }
-    say1(c, 'them', '좋은 협상이었습니다. 선수도 기뻐할 겁니다.'); c.dm += 6; closeConv(c, 'extended', `연장 합의 ${fmt(c.tent.sal)}×${c.tent.yrs}년`); return r2; }
+    say1(c, 'them', '좋은 협상이었습니다. 선수도 기뻐할 겁니다.'); c.dm += 6; closeConv(c, 'extended', `연장 합의 ${typeof extDesc === 'function' ? extDesc(c.tent) : `${fmt(c.tent.sal)}×${c.tent.yrs}년`}`); return r2; }
   if (k === 'cancel' && c.st === 'tentative') { c.st = 'open'; c.tent = null; c.pat--; say1(c, 'them', '합의 직전에 물러서시니 당황스럽네요.'); return patienceCheck(c, p, pl); }
   return { ok: false, msg: '지금은 할 수 없는 행동입니다.' };
 }
@@ -225,10 +231,12 @@ function cmdExtend(c, p, pl) {
   if (p.team !== me()) return { ok: false, msg: '우리 팀 선수가 아닙니다.' }; if (p.ext) return { ok: false, msg: '이미 연장 계약이 있습니다.' };
   if (p.years > 1) return { ok: false, msg: '계약이 1년 이상 남아 아직 연장할 수 없습니다.' }; if (typeof trqOpen === 'function' && trqOpen(p)) return { ok: false, msg: '트레이드를 요청한 선수라 연장 협상에 응하지 않습니다.' };
   const mx = typeof maxFor === 'function' ? maxFor(p, G.year + 1) : P.MAXSAL * price(G.year + 1); if (t.sal > mx + 1e-9 || t.yrs < 1 || t.yrs > 5) return { ok: false, msg: '규정 범위를 벗어난 조건입니다.' };
-  p.ext = { sal: t.sal, years: t.yrs }; p.flag = p.flag.filter(f => f !== 'ext_later');
+  { const te = typeof extTermsErr === 'function' ? extTermsErr(t.yrs, t.rs, t.op, t.kk) : null; if (te) return { ok: false, msg: te }; }
+  p.ext = t.rs != null ? { sal: t.sal, years: t.yrs, rs: t.rs, opt: t.op || '', kk: t.kk || 0 } : { sal: t.sal, years: t.yrs }; p.flag = p.flag.filter(f => f !== 'ext_later');
   if (c.flags.roleOk && G.phase === 'reg' && 82 - G.S.day >= 15 && !G.promises.some(q => q.pid === p.id && q.st === 'open')) {
     const ss = p.ss || { g: 0, min: 0 }; G.promises.push({ id: G.promises.length + 1, pid: p.id, who: pl.id, kind: 'minutes', mpg: 28, games: 15, from: G.S.day, until: G.S.day + 15, g0: ss.g, min0: ss.min, st: 'open', conv: c.id, d: dateStr() }); p.mpgTarget = 28; assignRoles(me()); }
-  say(`연장 합의: ${p.name} (${fmt(t.sal)}×${t.yrs}년, 내년부터)`, 'trade'); remember(pl.id, 'extended', `연장 계약 합의(${fmt(t.sal)}×${t.yrs}년)`); return { ok: true, msg: `연장 합의 ${fmt(t.sal)} × ${t.yrs}년` };
+  const ds = typeof extDesc === 'function' && t.rs != null ? extDesc(t) : `${fmt(t.sal)}×${t.yrs}년`;
+  say(`연장 합의: ${p.name} (${ds}, 내년부터)`, 'trade'); remember(pl.id, 'extended', `연장 계약 합의(${ds})`); return { ok: true, msg: `연장 합의 ${ds}` };
 }
 function closeConv(c, result, summary) {
   if (c.st === 'closed') return; c.st = 'closed'; c.result = result; c.summary = summary; c.d1 = dateStr();

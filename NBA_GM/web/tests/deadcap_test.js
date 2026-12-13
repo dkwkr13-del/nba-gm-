@@ -68,7 +68,7 @@ const { chromium } = require('playwright'); const path = require('path');
       ok('D11', !r.ok && /에이프런/.test(r.msg) && G.fa.includes(fa) && !G.mleUsed, `signFA: 1차 에이프런 초과 팀의 고연봉 바이아웃 선수 영입 거절 ("${r.msg.slice(0, 40)}…"), 상태·MLE 불변`); G.dead = {}; }
     // D12 AI 로스터 정리·재정 위기 연봉 정리가 데드캡을 남김
     { fresh(); t = me(); k = price(G.year); const q = (t + 1) % 30, R = G.teams[q]; const p = R.slice().sort((a, b2) => a.est - b2.est)[0]; Object.assign(p, { sal: 9 * k, years: 2, sched: null, rookie: false }); const pay0 = payroll(q); cutPlayer(q, p, { kind: 'cut' });
-      ok('D12a', deadOf(q) > 0 && near(payroll(q), pay0, 1e-9) && deadList(q)[0].kind === 'cut' && G.fa.includes(p), `AI 구단 보장 계약 정리 → 데드캡 ${fmt(deadOf(q))}, 페이롤 불변`);
+      ok('D12a', deadOf(q) > 0 && near(payroll(q), pay0, 1e-9) && deadList(q)[0].kind === 'cut' && (G.fa.includes(p) || (G.wv || []).some(w => w.p === p)), `AI 구단 보장 계약 정리(FA 또는 웨이버 48시간) → 데드캡 ${fmt(deadOf(q))}, 페이롤 불변`);
       const q2 = (t + 2) % 30, R2 = G.teams[q2]; ensureFin(); finAIg(q2).grade = 'C'; finAIg(q2).bad = 2; const v = R2.slice().sort((a, b2) => a.est - b2.est).slice(0, 6).sort((a, b2) => b2.sal - a.sal)[0]; Object.assign(v, { sal: payroll(q2) * 0 + aiPayCap(q2, G.year) + 5, years: 3, sched: null, rookie: false }); const n0 = R2.length; finAISeason();
       const e = deadList(q2); ok('D12b', R2.length === n0 - 1 && e.length >= 1 && e[0].kind === 'stretch' && e[0].amts.length === 7, `재정 위기(C) AI 구단의 연봉 정리는 스트레치(3년 잔여 → ${e[0] ? e[0].amts.length : 0}시즌 분할)`); }
     // D13 오프시즌 로스터 정리(15명 초과): 보장 계약은 데드캡을 남김. 우리 자동 방출도 동일

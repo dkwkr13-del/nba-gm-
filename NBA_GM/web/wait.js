@@ -132,7 +132,7 @@ function negRange(p, kind) { const ty = kind === 'resign' && typeof birdType ===
 function negAsk(p, kind) {   /* 선수 요구 = 시장가(p.sal·p.years, marketOffer) · 재계약은 기분이 낮으면 더 요구(resign과 같은 비율) · 맥스 한도 */
   const bump = kind === 'resign' ? 1 + Math.max(0, 60 - (p.mood || 60)) * .004 : 1; const R = negRange(p, kind); return { sal: Math.min(p.sal * bump, maxFor(p)), yrs: Math.min(R.ymax, Math.max(R.ymin, p.years || 1)) };   /* 요구 기간도 규정 안(FA 최대 4년 — 시장 제안이 5년이어도) */
 }
-const negTerms = (sal, yrs, opt, ntc) => ({ sal: Math.round(+sal * 1000) / 1000, yrs: Math.round(+yrs), opt: opt === 'PO' || opt === 'TO' ? opt : '', ntc: !!ntc && ntc !== '0' && ntc !== 'no' });
+const negTerms = (sal, yrs, opt, ntc, kk) => ({ sal: Math.round(+sal * 1000) / 1000, yrs: Math.round(+yrs), opt: opt === 'PO' || opt === 'TO' ? opt : '', ntc: !!ntc && ntc !== '0' && ntc !== 'no', kk: Math.max(0, Math.min(15, +kk || 0)) });   /* kk: 트레이드 키커 %(cdetail.js) */
 function negLegal(p, kind, T) {
   const R = negRange(p, kind), e = 1e-6;
   if (!(T.yrs >= R.ymin && T.yrs <= R.ymax)) return { ok: false, msg: R.ymin > 1 ? `Early Bird 재계약은 ${R.ymin}~${R.ymax}년입니다.` : `계약 기간은 1~${R.ymax}년입니다${R.ymax < 5 ? '(5년은 Full Bird 재계약만)' : ''}.` };
@@ -147,7 +147,7 @@ function negLegal(p, kind, T) {
 function negNeed(p, kind, T) {
   const a = negAsk(p, kind), old = p.age >= 30, d = T.yrs - a.yrs;
   let f = d < 0 ? 1 + (old ? .07 : .03) * -d : 1 - Math.min(.08, (old ? .03 : .01) * d);
-  if (T.opt === 'PO') f *= .95; else if (T.opt === 'TO') f *= 1.08; if (T.ntc) f *= .97;
+  if (T.opt === 'PO') f *= .95; else if (T.opt === 'TO') f *= 1.08; if (T.ntc) f *= .97; if (T.kk > 0) f *= 1 - T.kk * .0008;   /* 키커 15% ≈ 연봉 1.2% 양보(설계 추정) */
   f *= 1 - hrand('negx', p.id, G.year) * .03;   // 대리인이 조금 양보할 여지(0~3%)
   return clamp(a.sal * f, minHit(p, G.year, T.yrs), maxFor(p));
 }
@@ -160,12 +160,13 @@ function negEval(p, kind, T) {   /* accept: 서명 / counter: 같은 기간·옵
   return { res: 'decline', need };
 }
 const negDesc = T => { if (T.sal == null && T.pid != null) { const q = findPlayer(T.pid); T = Object.assign({}, T, { sal: q ? q.sal : 0, yrs: q ? q.years : 1 }); } return negDesc0(T); };
-const negDesc0 = T => `${fmt(T.sal)} × ${T.yrs}년${T.opt || (T.T && T.T.opt) ? ` (마지막 해 ${(T.opt || T.T.opt) === 'PO' ? '선수' : '팀'} 옵션)` : ''}${T.ntc || (T.T && T.T.ntc) ? ' · 트레이드 거부권' : ''}`;
+const negDesc0 = T => `${fmt(T.sal)} × ${T.yrs}년${T.opt || (T.T && T.T.opt) ? ` (마지막 해 ${(T.opt || T.T.opt) === 'PO' ? '선수' : '팀'} 옵션)` : ''}${T.ntc || (T.T && T.T.ntc) ? ' · 트레이드 거부권' : ''}${T.kk > 0 || (T.T && T.T.kk > 0) ? ` · 트레이드 키커 ${T.kk || T.T.kk}%` : ''}`;
 /* 서명 시 조건 적용: 옵션이 있으면 연봉표(해마다 5% 인상 — 연봉표 없는 계약의 해마다 인상과 같음)와 마지막 해 옵션을 남긴다 */
 function negApply(p, T) {
   if (!T) return; p.sal = T.sal; p.years = T.yrs; p.opt = null; p.sched = null; delete p.ntc;
   if (T.opt) { p.sched = [...Array(T.yrs).keys()].map(k => T.sal * Math.pow(1.05, k)); p.opt = [[G.year + T.yrs - 1, T.opt]]; }
   if (T.ntc) p.ntc = true;
+  delete p.kick; p.kseen = G.year + T.yrs - 1; if (T.kk > 0) p.kick = { pct: T.kk, end: G.year + T.yrs - 1, paid: false, src: 'neg' };   /* 트레이드 키커(cdetail.js) */
 }
 /* 바로 답(제안 대기 끔): 수락이면 서명, 아니면 역제안·거절 */
 function negOffer(pid, kind, T) {
