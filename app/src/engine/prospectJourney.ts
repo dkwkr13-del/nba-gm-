@@ -142,13 +142,7 @@ export function journeyIndex(s: League): Map<string, Journey> {
         rings: 0,
         allStar: 0,
         seasons: [],
-        foreign: right.reports.map(({ year, role, points, dominant, injured }) => ({
-          year,
-          role,
-          points,
-          dominant,
-          injured,
-        })),
+        foreign: right.reports.map((r) => ({ ...r })),
       });
     }
     for (const p of team.players) {

@@ -3631,7 +3631,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
     const date = state.currentDate > draftDay(state.scouting) ? state.currentDate : draftDay(state.scouting);
     const adv = advanceScoutingByDate(state.scouting, state.upcomingDraftClass, date, 'complete', state, true);
     const ordered = orderByPublicRank(eligibleClass(adv.scouting!,state.upcomingDraftClass), adv.scouting!.reports);
-    const teams = structuredClone(advanceRights(state.teams, draftYear));
+    const teams = structuredClone(advanceRights(state.teams, draftYear, adv.scouting?.world));
     for(const t of teams)reconcilePacts(t,date,true);
     const off = runDraftLottery(teams, draftYear, ordered, state.playoffs);
     const rounds:Record<string,number>={};
@@ -4490,7 +4490,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
     const {teams:afterRights,prospects:nextDraftClass,expired}=releaseExpiredRights(filled.teams,generated,nextStartYear,state.userTeamId);
     filled.teams=afterRights;
     const startDate = `${nextStartYear}-10-01`;
-    const nextScouting=startWorld(createInitialScoutingState(nextDraftClass, nextStartYear + 1, state.scouting, state.offseason),nextDraftClass,state.scouting);
+    const nextScouting=startWorld(createInitialScoutingState(nextDraftClass, nextStartYear + 1, state.scouting, state.offseason),nextDraftClass,state.scouting,undefined,filled.teams);
     const nextUserTeam = filled.teams.find((t) => t.id === state.userTeamId);
     const newSeasonInbox = nextUserTeam
       ? createInitialOnboardingInbox(nextUserTeam, state.cba, startDate, nextSeasonLabel)
@@ -4635,7 +4635,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
       seedLedger(teams,snap.state.offseason?snap.state.offseason.draftYear+1:yr+1,true,11);
       const draft=restoreDraft(snap.state,initialData);
       // 저장된 스카우팅 기록을 그대로 복원한 다음 남은 일정만 추가한다.
-      if(!draft.scouting.world)startWorld(draft.scouting,draft.upcomingDraftClass,null,snap.state.currentDate);
+      if(!draft.scouting.world)startWorld(draft.scouting,draft.upcomingDraftClass,null,snap.state.currentDate,teams);
       const userTeam = teams.find((t) => t.id === snap.state.userTeamId);
       const restoredInbox =
         snap.state.inbox && snap.state.inbox.length > 0

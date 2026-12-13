@@ -329,7 +329,10 @@ export interface DraftRight {
   pick: number;
   playerDecision: boolean;
   projection?: DraftProjection;
-  reports: { year: number; role: string; points: number; injured: boolean; dominant: boolean }[];
+  reports: {
+    year: number; role: string; points: number; injured: boolean; dominant: boolean;
+    club?: string; gp?: number; totalMin?: number; missed?: number;
+  }[];
 }
 export interface DraftProspect {
   developmentProfile?: import('../engine/playerGrowth').DevelopmentProfile;

@@ -133,13 +133,14 @@ function driftAt(age: number) {
 }
 // 장기 주전이 매 시즌 실제로 남긴 기여도에 따라 기본 하락 폭만 최대 30% 줄인다.
 // 부상 손실·부진·연간 변동성은 그대로 둔다. 예전 저장에서 없는 기본 기록은 보정하지 않는다.
-function veteranRetention(age: number, major: boolean, s?: PlayerSeasonStats) {
-  if (age < 32 || major || !s || s.gp < 40 || s.min < s.gp * 24 ||
+type GrowthStats = PlayerSeasonStats | Pick<PlayerSeasonStats, 'gp' | 'min'>;
+function veteranRetention(age: number, major: boolean, s?: GrowthStats) {
+  if (age < 32 || major || !s || !('pts' in s) || s.gp < 40 || s.min < s.gp * 24 ||
       s.fta === undefined || s.ftm === undefined || s.tov === undefined) return 0;
   const impact = (s.pts + s.reb + s.ast + s.stl + s.blk - (s.fga - s.fgm) - (s.fta - s.ftm) - s.tov) / s.gp;
   return Math.max(0, Math.min(.3, (impact - 16) * .04));
 }
-export function seasonGrowth(p: Athlete, year: number, stats?: PlayerSeasonStats, coach = 0, recovery = 0) {
+export function seasonGrowth(p: Athlete, year: number, stats?: GrowthStats, coach = 0, recovery = 0) {
   const d = detailFor(p);
   const { work, patience, seed, peak } = d.hidden;
   const chance = (key: string) => roll(seed + '/' + year + '/' + key);

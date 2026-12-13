@@ -108,7 +108,14 @@ function prepareReply(s: Scene, c: Card, route: Route, due: string): Card {
   } else if (lead.type === 'watch') {
     const r = s.scouting?.reports[c.subject!];
     const observed = r?.visits?.filter((v) => v.date <= s.currentDate).at(-1);
-    if (cross && observed) {
+    const world=s.scouting?.world, a=world?.members[c.subject!];
+    if (world && a?.stage==='rights') {
+      const club=world.clubs[a.club].name, b=a.stats;
+      const minutes=b.gp?' · 평균 '+(b.min/b.gp).toFixed(1)+'분':'';
+      if(cross) basis='해외 리그 출전 명단·지명 기록 대조 · '+s.currentDate+' 기준';
+      body=club+' 소속 · '+a.rightsClub+' 보유 · '+b.gp+'경기 출전'+minutes+
+        '. 현재까지의 출전 기록입니다. 다음 경기 역할과 NBA 합류 시점은 정해지지 않았습니다.';
+    } else if (cross && observed) {
       source = observed.name;
       verdict = '확인';
       body =

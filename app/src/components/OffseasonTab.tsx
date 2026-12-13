@@ -1,3 +1,4 @@
+import { overseasNote } from './overseasNote';
 import { canJoin, debutRequested, eligibleForStash, insistsOnStash, rightsSalary } from '../engine/draftStash';
 import { useMemo, useState } from 'react';
 import {
@@ -604,10 +605,7 @@ export function OffseasonTab() {
                   {last ? (
                     r.reports.map((v) => (
                       <small key={v.year}>
-                        {v.year - 1}–{String(v.year).slice(-2)}　{v.role} ·{' '}
-                        {v.injured
-                          ? '부상 결장 · 성장 정체'
-                          : v.points.toFixed(1) + '점' + (v.dominant ? ' · 맹활약' : '')}
+                        {v.year - 1}–{String(v.year).slice(-2)}　{overseasNote(v)}
                       </small>
                     ))
                   ) : (

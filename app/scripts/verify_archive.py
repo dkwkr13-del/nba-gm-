@@ -56,6 +56,19 @@ def run(page, url, folder, errors, samples):
     page.fill('input[aria-label="선수 소속 포지션 검색"]', "")
     page.select_option("#pw-cohort", "2027")
     expect(size).not_to_have_text("0명")
+    timeline = loc(".pw-timeline > div")
+    ages = [
+        int(value.split(" · ")[1].rstrip("세"))
+        for value in loc(".pw-timeline > div > small:first-child").all_text_contents()
+    ]
+    assert ages == list(range(ages[0], ages[0] + 5)), ages
+    expect(timeline).to_have_count(5)
+    for i in [1, 2, 3]:
+        expect(timeline.nth(i)).to_contain_text("해외 보유권")
+    expect(timeline.last).to_contain_text("보유권 만료")
+    page.select_option("select[aria-label='비교할 과거 시즌']", "2029")
+    expect(loc(".pw-legend")).to_contain_text("2028–29")
+    page.select_option("select[aria-label='비교할 과거 시즌']", "2027")
     check_sizes(page, loc("#prospect-world"), folder, "128-history")
     page.select_option("#pw-outcome", "")
     page.select_option("#pw-cohort", "0")

@@ -850,3 +850,29 @@
 .pw-pager button:disabled {
   opacity: 0.45;
 }
+
+.pw-rights {
+  color: #dfedff;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+  background: linear-gradient(105deg, #213043, #101d30);
+  border: 1px solid #35455d;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.pw-rights small {
+  display: block;
+  margin-top: 5px;
+}
+.pw-rights strong,
+.pw-timeline [data-stage='rights'] span {
+  color: #f4c36a;
+}
+.pw-rights span {
+  font-variant-numeric: tabular-nums;
+  line-height: 1.75;
+}

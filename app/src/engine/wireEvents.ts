@@ -266,7 +266,12 @@ function prospectCards(prev: Scene, s: Scene, out: Card[]) {
     if (!a) continue;
     const count = prior?.members[key]?.stats.gp ?? 0;
     if (count < 5 && a.stats.gp >= 5) {
-      const five = s.scouting!.reports[key].games?.filter((g) => g.minutes).slice(0, 5) ?? [];
+      const five =
+        s.scouting!.reports[key]?.games?.filter((g) => g.minutes).slice(0, 5) ??
+        w.fixtures
+          .filter((f) => f.reserves?.[key]?.[0])
+          .slice(0, 5)
+          .map((f) => ({ date: f.date, minutes: f.reserves![key][0] }));
       if (five.length !== 5) continue;
       out.push({
         id: 'form/' + w.year + '/' + key,

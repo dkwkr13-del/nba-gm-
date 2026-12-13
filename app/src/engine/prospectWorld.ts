@@ -1,16 +1,23 @@
-import type { DraftProspect, ScoutingState, ScoutObservation, ProspectScoutReport } from '../types/game';
+import type {
+  DraftProspect,
+  ScoutingState,
+  ScoutObservation,
+  ProspectScoutReport,
+  Team,
+} from '../types/game';
 import { generateClass, clamp, rate, randomFor, updatePublicRanks } from './draftClass';
 import { advanceGames, competitions, createSchools, blankStats, schedule, type Stats } from './prospectGames';
 import { roll } from './playerGrowth';
 
 export type LeagueCode = keyof typeof competitions;
-export type Stage = 'future' | 'projected' | 'declared' | 'withdrawn' | 'confirmed' | 'local';
+export type Stage = 'future' | 'projected' | 'declared' | 'withdrawn' | 'confirmed' | 'rights' | 'local';
 export const stageText: Record<Stage, string> = {
   future: '장기 관찰',
   projected: '참가 예상',
   declared: '참가 선언',
   withdrawn: '철회',
   confirmed: '참가 확정',
+  rights: '해외 보유권',
   local: '리그 선수',
 };
 export interface School {
@@ -34,6 +41,8 @@ export interface Amateur {
   injuries: { date: string; returnOn: string }[];
   returnOn?: string;
   stage: Stage;
+  rightsClub?: string;
+  rightsYear?: number;
   loanFrom?: string;
   returned?: boolean;
   early?: boolean;
@@ -124,6 +133,7 @@ export function seasonView(a: Amateur, s: ScoutingState): SeasonView {
     age: a.player.age,
     club: a.club,
     stage: a.stage,
+    destination: a.rightsClub ? a.rightsClub + ' · ' + a.rightsYear + '년 지명 후 해외 잔류' : undefined,
     measurements: a.player.measurements,
     stats: a.stats,
     injuries: a.injuries,
@@ -311,7 +321,7 @@ function place(
   }
   if (move) events(move, reason, club);
   const returned = prior?.stage === 'withdrawn',
-    early = !!prior && prior.year > year;
+    early = year > 0 && !!prior && prior.year > year;
   if (returned) events('재도전', '한 시즌 더 준비한 뒤 다시 참가', club);
   if (early) events('조기 참가', '출전 기록과 연령 요건을 충족해 예정보다 한 해 빨리 참가', club);
   if (p.reentry) events('보유권 만료', '해외 지명 보유권 종료 후 재참가', club);
@@ -348,7 +358,8 @@ export function startWorld(
   s: ScoutingState,
   current: DraftProspect[],
   previous?: ScoutingState | null,
-  from?: string
+  from?: string,
+  teams?: Pick<Team, 'id' | 'draftRights'>[]
 ): ScoutingState {
   if (s.world) return s;
   const year = s.draftYear,
@@ -384,6 +395,21 @@ export function startWorld(
         if (!w.members[p.id]) place(w, beforeDraft(p, ahead), upcoming);
     }
   }
+  // 권리 유효 기간에는 해외 리그의 정식 선수다. 이전 판의 중간 저장에는 지난 경기를 소급해 만들지 않는다.
+  if (teams && start === year - 1 + '-10-01') {
+    for (const team of teams)
+      for (const r of team.draftRights ?? []) {
+        const p = r.prospect,
+          prior = old?.members[p.id];
+        if (year <= r.year || year > r.year + 3 || w.members[p.id]) continue;
+        const abroad = prior && !domestic(w.clubs[prior.club].league) ? prior : undefined;
+        place(w, { ...p, age: p.age + 1 }, 0, abroad, 'international');
+        const member = w.members[p.id];
+        member.stage = 'rights';
+        member.rightsClub = team.id;
+        member.rightsYear = r.year;
+      }
+  }
   for (const a of Object.values(w.members)) {
     const school = w.clubs[a.club];
     if ((year > 2027 && !from && !a.player.reentry) || a.stage === 'future') {
@@ -395,6 +421,7 @@ export function startWorld(
           : competitions[school.league].name;
       a.player = { ...a.player, origin: region + ' · ' + school.name };
     }
+    if (a.stage === 'rights') continue;
     const rep = (s.reports[a.player.id] ??= futureReport(a, school));
     if (!from) rep.region = domestic(school.league) ? 'domestic' : 'international';
     else if (rep.setbacks?.length) {

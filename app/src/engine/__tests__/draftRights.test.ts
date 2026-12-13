@@ -45,7 +45,10 @@ describe('해외 지명권과 합류', () => {
     expect(result.offseason.selections[0]).toMatchObject({ salary: 0, contractType: 'stash' });
     expect(mine.draftRights).toBeUndefined();
     expect(
-      runPicks(context, off, { prospectId: pool.find((p) => !eligibleForStash(p))!.id, contractType: 'stash' })
+      runPicks(context, off, {
+        prospectId: pool.find((p) => !eligibleForStash(p))!.id,
+        contractType: 'stash',
+      })
     ).toBeUndefined();
     expect(
       runPicks(context, off, { prospectId: canStay.id, contractType: 'stash', waiveId: [mine.players[0].id] })
@@ -105,7 +108,9 @@ describe('해외 지명권과 합류', () => {
   });
   it('3년 내 미행사한 권리만 만료되고, 새 클래스에 같은 ID로 한 번만 재진입한다', () => {
     const fresh = generateClass(2031, 'foreign');
-    const current = [2028, 2029, 2030].reduce(advanceRights, [holding] as typeof teams);
+    const current = [2028, 2029, 2030].reduce((list, year) => advanceRights(list, year), [
+      holding,
+    ] as typeof teams);
     expect(releaseExpiredRights(current, fresh, 2029, userTeamId).expired).toHaveLength(0);
     const out = releaseExpiredRights(current, fresh, 2030, userTeamId);
     expect(out.expired).toEqual([canStay.name]);
@@ -113,7 +118,7 @@ describe('해외 지명권과 합류', () => {
     expect(out.teams[0].draftRights).toHaveLength(0);
     expect(out.prospects.every((p, i) => p.rank === i + 1)).toBe(true);
     const returning = out.prospects.find((p) => p.id === canStay.id)!;
-    expect(returning.age).toBe(canStay.age + 3);
+    expect(returning.age).toBe(canStay.age + 4);
     expect(eligibleForStash(returning)).toBe(false);
     expect(releaseExpiredRights(out.teams, out.prospects, 2030, userTeamId).prospects).toBe(out.prospects);
   });
@@ -137,15 +142,13 @@ describe('신인 계약 이후의 선수 이동', () => {
     expect(delegated.freeAgents).toHaveLength(0);
   });
   it('기존 다년 계약과 투웨이 만료를 읽고 날짜가 명시된 재계약은 과거 계약보다 우선한다', () => {
-    const players = mine.players
-      .slice(0, 3)
-      .map((p, i) => ({
-        ...p,
-        isExpiring: false,
-        isTwoWay: i === 2,
-        contract: i === 2 ? 'Two-Way (2026-27)' : '2026-28 (PO 27-28)',
-        contractEndYear: i === 0 ? 2029 : undefined,
-      }));
+    const players = mine.players.slice(0, 3).map((p, i) => ({
+      ...p,
+      isExpiring: false,
+      isTwoWay: i === 2,
+      contract: i === 2 ? 'Two-Way (2026-27)' : '2026-28 (PO 27-28)',
+      contractEndYear: i === 0 ? 2029 : undefined,
+    }));
     const a = rolloverToNextSeason([{ ...mine, players }], [], cba, 2027);
     expect(a.teams[0].players.map((p) => p.contractEndYear)).toEqual([2029, 2028]);
     const b = rolloverToNextSeason(a.teams, a.freeAgents, a.cba, 2028);

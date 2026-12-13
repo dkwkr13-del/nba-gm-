@@ -23,6 +23,7 @@ import {
 import { dispatchBlock, getScoutTripDays } from '../engine/scoutingEngine';
 import { TRIP_COST, TRIP_BUDGET, scoutTraits } from '../engine/draftIntel';
 import { formatMoney } from '../utils/format';
+import { overseasNote } from './overseasNote';
 import { WorldLeagues, ClubMark } from './WorldLeagues';
 import './prospectWorld.css';
 
@@ -63,7 +64,16 @@ function VisitCard({ row, caption }: { row: SeasonView; caption: string }) {
         {caption} <small>{yearName(row.year)}</small>
       </h4>
       {!observations.length ? (
-        <p>관찰 전 · 공개 경기 기록만 확인할 수 있습니다.</p>
+        <p>
+          {row.stage === 'rights'
+            ? (row.destination ?? '지명 뒤 해외 잔류') +
+              ' · ' +
+              row.stats.gp +
+              '경기 출전 · ' +
+              row.stats.missed +
+              '경기 결장'
+            : '관찰 전 · 공개 경기 기록만 확인할 수 있습니다.'}
+        </p>
       ) : (
         <>
           <ScoutNote v={observations[0]} />
@@ -259,8 +269,7 @@ function ProRecord({ pro }: { pro?: Journey }) {
       )}
       {foreign?.map((r) => (
         <p key={r.year}>
-          {r.year}년 해외 보고 · {r.role} · 평균 {r.points}점
-          {r.injured ? ' · 부상' : r.dominant ? ' · 리그 정상급' : ''}
+          {r.year}년 해외 보고 · {overseasNote(r)}
         </p>
       ))}
     </section>
@@ -320,7 +329,8 @@ function Details({
         <span>
           <b>{club.name}</b> · {competitions[club.league].name} ·{' '}
           {a
-            ? (a.stage === 'local' ? '' : a.year + '년 ') + stageText[a.stage]
+            ? (a.year ? a.year + '년 ' : '') +
+              (a.stage === 'rights' && pro?.status !== 'rights' ? '해외 시즌 종료' : stageText[a.stage])
             : (last.destination ?? '과거 기록')}
         </span>
         {a && a.year === w.year && a.stage !== 'withdrawn' && (
@@ -343,7 +353,21 @@ function Details({
           ))}
         </section>
       )}
-      {a ? <Dispatch s={s} a={a} /> : <ProRecord pro={pro} />}
+      {a && a.stage !== 'rights' ? <Dispatch s={s} a={a} /> : <ProRecord pro={pro} />}
+      {a?.stage === 'rights' && a.rightsYear && pro?.status === 'rights' && (
+        <div className="pw-rights" id="pw-held">
+          <div>
+            <strong>
+              {a.rightsClub} 보유 기한　{a.rightsYear + 3}년 6월
+            </strong>
+            <small>해외 {w.year - a.rightsYear}년차 · 보유 중에는 다시 지명할 수 없습니다.</small>
+          </div>
+          <span>
+            {yearName(w.year)}　<b>{a.stats.gp}경기</b> · 평균 <b>{average(a.stats.min, a.stats.gp)}분</b> ·{' '}
+            <b>{average(a.stats.pts, a.stats.gp)}점</b>
+          </span>
+        </div>
+      )}
       <div className="pw-totals">
         <strong>대학·해외 통산</strong>
         <span>
@@ -375,7 +399,7 @@ function Details({
       <Measures rows={rows} />
       <div className="pw-timeline" aria-label="선수 경로">
         {all.map((r, i) => (
-          <div key={r.year}>
+          <div key={r.year} data-stage={r.stage}>
             <small>
               {yearName(r.year)} · {r.age}세
             </small>
@@ -480,14 +504,18 @@ export function ProspectWorldPanel(props: Props) {
   const [order, sort] = useState('impact');
   const detail = useRef<HTMLDivElement>(null);
   const watch = new Set(w.watch);
-  const archive = year === 'archive';
+  const archive = year === 'archive',
+    held = year === 'rights';
   const [destination, filter] = useState('');
   const [cohort, setCohort] = useState(0);
   const [outcome, setOutcome] = useState<Outcome>('');
   const game = useGameStore();
   const index = useMemo(() => draftIndex(props.s.archive ?? []), [props.s.archive]);
-  const journeys = useMemo(() => (archive || watched ? journeyIndex(game) : null), [archive, watched, game]);
-  const active = Object.values(w.members).filter((a) => a.year);
+  const journeys = useMemo(
+    () => (archive || watched || held ? journeyIndex(game) : null),
+    [archive, watched, held, game]
+  );
+  const active = Object.values(w.members).filter((a) => (held ? a.stage === 'rights' : a.year));
   const ids = watched
     ? w.watch
     : archive
@@ -505,10 +533,17 @@ export function ProspectWorldPanel(props: Props) {
       const p = a?.player ?? w.history[key],
         club = w.clubs[(archive ? last?.club : (a?.club ?? last?.club)) ?? ''];
       const b = archive ? last?.stats : (a?.stats ?? last?.stats);
-      const pro = !a ? journeys?.get(key) : undefined;
-      const status = a && archive ? 'returning' : (pro?.status ?? 'unlisted');
+      const pro = !a || a.stage === 'rights' ? journeys?.get(key) : undefined;
+      const status = a && a.stage !== 'rights' && archive ? 'returning' : (pro?.status ?? 'unlisted');
       if (archive && destination && status !== destination) return [];
-      if (!club || !b || !p || (region && club.league !== region) || (!archive && year && a?.year !== +year))
+      if (
+        !club ||
+        !b ||
+        !p ||
+        (region && club.league !== region) ||
+        (!archive && !held && year && a?.year !== +year) ||
+        (held && a?.stage !== 'rights')
+      )
         return [];
       if (
         query &&
@@ -560,7 +595,7 @@ export function ProspectWorldPanel(props: Props) {
     show('people');
     only(false);
     find('');
-    classOf(w.members[key] ? '' : 'archive');
+    classOf(w.members[key]?.stage === 'rights' ? 'rights' : w.members[key] ? '' : 'archive');
     setCohort(0);
     setOutcome('');
     filter('');
@@ -596,7 +631,8 @@ export function ProspectWorldPanel(props: Props) {
           <div className="pw-panel pw-left">
             <div className="pw-flex">
               <h3>
-                {archive ? '과거 후보' : '관찰 명단'} <small id="pw-count">{rows.length}명</small>
+                {archive ? '과거 후보' : held ? '해외 잔류' : '관찰 명단'}{' '}
+                <small id="pw-count">{rows.length}명</small>
               </h3>
               <button
                 className="pw-minor"
@@ -644,7 +680,7 @@ export function ProspectWorldPanel(props: Props) {
                   setOutcome('');
                   filter('');
                   if (order === 'nba') sort('impact');
-                  if (e.target.value === 'archive') only(false);
+                  if (['archive', 'rights'].includes(e.target.value)) only(false);
                 }}
               >
                 <option value="">전 기수</option>
@@ -653,6 +689,9 @@ export function ProspectWorldPanel(props: Props) {
                     {y} 예상
                   </option>
                 ))}
+                {Object.values(w.members).some((a) => a.stage === 'rights') && (
+                  <option value="rights">지명 뒤 해외 잔류</option>
+                )}
                 {w.seasons.length > 0 && <option value="archive">과거 후보</option>}
               </select>
               <select aria-label="선수 정렬" value={order} onChange={(e) => sort(e.target.value)}>
@@ -787,7 +826,7 @@ export function ProspectWorldPanel(props: Props) {
                   <span data-status={a?.stage ?? status}>
                     {status === 'returning'
                       ? '후보로 복귀'
-                      : a
+                      : a && a.stage !== 'rights'
                         ? a.year + ' · ' + stageText[a.stage]
                         : (pro?.club ? pro.club + ' · ' : '') + proStatus[status]}
                   </span>

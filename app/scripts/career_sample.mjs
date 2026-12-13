@@ -49,7 +49,9 @@ const collectInjuries = (p, row) => {
 };
 const snapshot = (i) => {
   const byDraft = new Map();
+  const byPerson = new Map();
   for (const p of allPlayers()) {
+    if(p.rookieMeta?.prospectId)byPerson.set(p.rookieMeta.prospectId,p);
     const row = playerRow(p);
     if (!row) continue;
     row.id = p.id;
@@ -68,6 +70,9 @@ const snapshot = (i) => {
       retired = !!career?.retiredSeason;
     row.history.push({
       active,
+      // 기존 기수 성과와 같은 선수의 재도전 이후 NBA 진로를 분리한다.
+      activeById:byPerson.has(row.key),
+      latestDraft:byPerson.get(row.key)?.rookieMeta?.draftYear,
       tw: !!p?.isTwoWay,
       retired,
       ovr: p?.ovr ?? null,
@@ -547,7 +552,42 @@ for (let i = 0; i < Number(yearArg); i++) {
   const board = get().scouting?.world;
   if (board) {
     const games = board.fixtures.filter((v) => v.result);
+    const held=Object.values(board.members).filter(a=>a.stage==='rights');
+    const returns=get().upcomingDraftClass.filter(p=>p.reentry);
+    const activeRights=get().teams.flatMap(t=>(t.draftRights??[]).map(r=>({owner:t.id,r})));
+    for (const a of held) {
+      const id=a.player.id;
+      const right=activeRights.find(v=>v.owner===a.rightsClub && v.r.prospect.id===id)?.r;
+      const line=right?.reports.find(v=>v.year===next);
+      const boxes=games.flatMap(f=>f.reserves?.[id]?.[0]?[f.reserves[id]]:[]);
+      const b=a.stats;
+      check(line && line.gp===boxes.length && b.gp===line.gp && b.min===line.totalMin &&
+        line.missed===b.missed && line.club===board.clubs[a.club].name &&
+        line.points===Math.round(10*b.pts/Math.max(1,b.gp))/10 &&
+        b.min===sum(boxes.map(r=>r[0])) && b.pts===sum(boxes.map(r=>r[1])) &&
+        right.prospect.age===a.player.age && right.prospect.potential===a.player.potential,
+        '해외 경기와 평가 불일치 '+id);
+    }
+    for(const p of returns) {
+      const observations = board.history[p.id].years;
+      const recent=observations.slice(-4);
+      check(recent.length===4 && recent.every((v,i)=>v.age===p.age-4+i && v.year===next-4+i &&
+        (!i || v.stage==='rights')), '해외 보유 시즌 공백 '+p.id);
+      const who=alumni.get(p.id);
+      if(who) {
+        who.reentryYear=next;
+        who.reentryPick=draft.selections.find(d=>d.prospect.id===p.id)?.pickNumber ?? 0;
+      }
+    }
     record.amateur = {
+      heldCount:held.length,
+      heldPlayed:held.filter(a=>a.stats.gp).length,
+      heldGames:sum(held.map(a=>a.stats.gp)),
+      heldMinutes:sum(held.map(a=>a.stats.min)),
+      heldPoints:sum(held.map(a=>a.stats.pts)),
+      heldMissed:sum(held.map(a=>a.stats.missed)),
+      reentry:returns.length,
+      selectedAgain:draft.selections.filter(d=>d.prospect.reentry).length,
       games: games.length,
       clubs: Object.keys(board.clubs).length,
       champions: board.champions.length,
@@ -802,7 +842,15 @@ for (let i = 0; i < Number(yearArg); i++) {
       };
     };
     record.jobs = { gm: counts('gm'), coach: counts('coach'), news: s.wire.cards.length };
-    const candidates = Object.keys(s.scouting.world.members);
+    const members=Object.values(s.scouting.world.members);
+    const held=members.filter(a=>a.stage==='rights');
+    const rightsNow=s.teams.flatMap(t=>(t.draftRights??[]).map(r=>({owner:t.id,r})));
+    check(held.length===rightsNow.length && rightsNow.every(({owner,r})=>{
+      const a=s.scouting.world.members[r.prospect.id];
+      return a?.stage==='rights' && a.rightsClub===owner && a.rightsYear===r.year &&
+        !a.year && !s.scouting.reports[r.prospect.id] && !s.scouting.bigBoardIds.includes(r.prospect.id);
+    }), '지명권 보유 선수 등록 불일치');
+    const candidates = members.filter(a=>a.stage!=='rights').map(a=>a.player.id);
     const drafted = new Set(draft.selections.map((d) => d.prospect.id));
     check(!candidates.some((id) => drafted.has(id)), '이미 지명된 유망주 재등록');
   }

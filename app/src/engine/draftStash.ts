@@ -1,4 +1,5 @@
 import type { CBAConfig, DraftRight, DraftProspect, Team } from '../types/game';
+import type { ProspectWorld } from './prospectWorld';
 import { randomFor } from './draftClass';
 import { seasonGrowth } from './playerGrowth';
 import { getRookieScaleSalary, getSecondRoundSalary, prospectToPlayer } from './offseasonEngine';
@@ -16,18 +17,55 @@ export const debutRequested = (r: DraftRight) => r.reports.length === 3 && r.rep
 export const rightsSalary = (r: DraftRight, cba: CBAConfig) =>
   r.pick <= 30 ? getRookieScaleSalary(r.pick, cba.salaryCap / 164961000) : getSecondRoundSalary(r.pick, cba);
 
-function recordOverseas(r: DraftRight, year: number, abbr: string): DraftRight {
+function recordOverseas(r: DraftRight, year: number, team: Team, world?: ProspectWorld): DraftRight {
   if (year <= r.year || year > r.year + 3 || r.reports.some((row) => row.year === year)) return r;
   const p = r.prospect;
-  const injured = randomFor(p, 'stash/health/' + year) < 0.08;
   const player = prospectToPlayer(
     p,
-    abbr,
+    team.abbr,
     r.pick,
     r.year,
     0,
     r.pick <= 30 ? 'rookie_scale_1r' : 'second_round_std'
   );
+  const a = world?.members[p.id];
+  if (
+    world &&
+    world.year === year &&
+    a?.stage === 'rights' &&
+    a.rightsYear === r.year &&
+    a.rightsClub === team.id
+  ) {
+    // 현재의 시즌이 진행 중일 때는 평가를 앞당기거나 별도 수치를 생성하지 않는다.
+    if (world.through < year + '-03-26' || world.cursor < world.fixtures.length) return r;
+    const b = a.stats,
+      club = world.clubs[a.club];
+    const played = b.min / Math.max(1, b.gp) / club.duration;
+    const role = played >= 0.55 ? '주전' : played >= 0.25 ? '로테이션' : '벤치';
+    const points = b.gp ? Math.round((10 * b.pts) / b.gp) / 10 : 0;
+    const injured = b.missed >= 4 || !!(a.returnOn && a.returnOn > world.through);
+    const dominant = role === '주전' && b.gp >= 12 && points >= 12 && !injured;
+    const prospect = {
+      ...p,
+      ...(injured ? {} : seasonGrowth(player, year, b)),
+      age: p.age + 1,
+      origin: a.player.origin,
+    };
+    const report = {
+      year,
+      points,
+      role,
+      injured,
+      dominant,
+      club: club.name,
+      gp: b.gp,
+      totalMin: b.min,
+      missed: b.missed,
+    };
+    return { ...r, prospect, reports: [...r.reports, report] };
+  }
+  // 독립 리그에서 뛰지 않았던 구판 저장은 그 시즌까지 기존 평가 방식을 유지한다.
+  const injured = randomFor(p, 'stash/health/' + year) < 0.08;
   const next = { ...p, ...(injured ? {} : seasonGrowth(player, year)), age: p.age + 1 };
   const points =
     Math.round(
@@ -40,9 +78,11 @@ function recordOverseas(r: DraftRight, year: number, abbr: string): DraftRight {
 }
 
 // 로터리를 열 때 지난 시즌을 한 번 결산한다. 지명 직후에는 나이와 경력이 늘어나지 않는다.
-export function advanceRights(teams: Team[], year: number) {
+export function advanceRights(teams: Team[], year: number, world?: ProspectWorld) {
   return teams.map((t) =>
-    t.draftRights?.length ? { ...t, draftRights: t.draftRights.map((r) => recordOverseas(r, year, t.abbr)) } : t
+    t.draftRights?.length
+      ? { ...t, draftRights: t.draftRights.map((r) => recordOverseas(r, year, t, world)) }
+      : t
   );
 }
 
@@ -140,6 +180,8 @@ export function releaseExpiredRights(
       );
       returning.push({
         ...p,
+        // 세 번째 보유 시즌 종료 시점보다 한 해 뒤의 드래프트에서 다시 평가한다.
+        age: p.age + 1,
         reentry: true,
         rank,
         summary:
