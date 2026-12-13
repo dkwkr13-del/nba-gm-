@@ -3553,7 +3553,9 @@ export const useGameStore = create<GameStore>((commit, get) => {
         finalAwards,
         nextPo.championId,
         nextPo.finalsMvp,
-        state.allStar,state.freeAgents
+        state.allStar,
+        state.freeAgents,
+        state.seasonStartYear
       );
     }
 

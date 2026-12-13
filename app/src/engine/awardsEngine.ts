@@ -1,3 +1,4 @@
+import { proSeason } from './prospectJourney';
 import type {
   AwardWinner,
   HallOfFameInductee,
@@ -335,7 +336,8 @@ export function mergeSeasonIntoCareerStats(
   championId: string | null,
   finalsMvp: { playerId?:string; name: string; teamId: string } | null,
   allStar?: import('../types/game').AllStarWeekendState | null,
-  departed:import('../types/game').FreeAgent[]=[]
+  departed: import('../types/game').FreeAgent[] = [],
+  year?: number
 ): Record<string, PlayerCareerStats> {
   const next: Record<string, PlayerCareerStats> = structuredClone(prevCareer);
 
@@ -505,6 +507,10 @@ export function mergeSeasonIntoCareerStats(
 
   // Recalculate HoF index
   for (const rec of Object.values(next)) {
+    const line = playerStats[rec.playerId];
+    if (year && rec.prospectId && line?.gp > 0 && !rec.route?.some(r => r.year === year)) {
+      (rec.route ??= []).push(proSeason(line, year));
+    }
     rec.hofScore = computeHofScore(rec);
   }
 

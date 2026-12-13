@@ -1082,6 +1082,7 @@ export interface SeasonHistoryRecord {
 }
 
 export interface PlayerCareerStats {
+  route?: import('../engine/prospectJourney').ProSeason[];
   prospectId?:string;
   draftYear?:number;
   absences?:number;

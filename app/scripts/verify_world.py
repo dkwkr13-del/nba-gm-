@@ -139,6 +139,25 @@ def run(page, url, folder, errors, samples):
     click("#pw-leagues")
     page.select_option("#pw-season", "2027")
     expect(node).to_contain_text("우승")
+    click("#pw-people")
+    page.select_option("#pw-year", "archive")
+    page.select_option("#pw-pro-filter", "standard")
+    page.select_option("select[aria-label='선수 정렬']", "nba")
+    people.first.click()
+    pro = page.locator("#pw-pro")
+    expect(pro).to_contain_text("NBA 통산")
+    expect(pro).to_contain_text("2027–28")
+    expect(pro).to_contain_text("평균 시간")
+    expect(pro).to_contain_text("정규 계약")
+    expect(pro).not_to_contain_text("실제 잠재력")
+    check_sizes(page, node, folder, "86-alumni")
+    click("#pw-profile")
+    click("#btn-close-player-profile")
+    page.select_option("#pw-pro-filter", "free")
+    if people.count():
+        people.first.click()
+        expect(pro).to_contain_text("FA")
+        expect(page.locator("#pw-profile")).to_have_count(0)
     assert not errors, errors
 
 

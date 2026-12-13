@@ -197,7 +197,21 @@ for (let i = 0; i < Number(yearArg); i++) {
     const games = po.series.flatMap((s) => s.games);
     const boxes = games.flatMap((g) => [g.homeBox, g.awayBox]);
     const totals = {};
-    for (const key of ['pts', 'ast', 'reb', 'stl', 'blk', 'tov', 'fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta'])
+    for (const key of [
+      'pts',
+      'ast',
+      'reb',
+      'stl',
+      'blk',
+      'tov',
+      'fgm',
+      'fga',
+      'tpm',
+      'tpa',
+      'ftm',
+      'fta',
+      'fouls',
+    ])
       totals[key] = sum(boxes.flatMap((b) => b.map((p) => p[key] ?? 0)));
     check(new Set(games.map((g) => g.gameId)).size === games.length, '중복 PO 경기');
     check(
@@ -639,6 +653,27 @@ for (let i = 0; i < Number(yearArg); i++) {
         'alumni count'
       );
     }
+  }
+  const proCareers = Object.values(s.careerStats).filter((p) => p.prospectId);
+  if (proCareers.some((p) => p.route)) {
+    const routes = proCareers.flatMap((p) => p.route ?? []);
+    check(
+      proCareers.every((p) => {
+        const rows = p.route ?? [];
+        return (
+          rows.length === new Set(rows.map((v) => v.year)).size &&
+          sum(rows.map((v) => v.gp)) === p.gp &&
+          sum(rows.map((v) => v.points)) === p.pts &&
+          sum(rows.map((v) => v.minutes)) === p.minutes
+        );
+      }),
+      '프로 진로 통산 불일치'
+    );
+    record.journey = {
+      proCareers: proCareers.length,
+      seasons: routes.length,
+      moved: routes.filter((r) => r.teams.length > 1).length,
+    };
   }
   record.retired = Object.values(s.careerStats).filter((p) => p.retiredSeason).length;
   record.net = s.teams.map((t) => ratio(t.finance.history.at(-1).net, current.salaryCap));

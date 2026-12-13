@@ -1,7 +1,8 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useMemo } from 'react';
 import { Activity, ArrowRight, Binoculars, ChevronsRight, Globe2, Search, Star, Trophy } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import type { ScoutingState, ScoutObservation } from '../types/game';
+import { journeyIndex, proStatus, type Journey } from '../engine/prospectJourney';
 import { competitions, leagueCodes, type Stats } from '../engine/prospectGames';
 import {
   seasonView,
@@ -169,8 +170,96 @@ function Dispatch({ a, s }: { a: Amateur; s: ScoutingState }) {
     </div>
   );
 }
-function Details({ id, w, s, open }: Props & { id: string }) {
-  const { watchProspect, teams, openPlayerProfile } = useGameStore();
+function ProRecord({ pro }: { pro?: Journey }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!pro) return <p id="pw-pro">거취 미확인 · 아직 연결된 프로 기록이 없습니다.</p>;
+  const { gp, points, club, affiliate, seasons, foreign } = pro;
+  const rows = expanded ? seasons : seasons.slice(0, 3);
+  return (
+    <section id="pw-pro" aria-label="프로 진로">
+      <header className="pw-flex">
+        <h4>
+          프로 진로　
+          <strong>
+            {club && club + ' · '}
+            {proStatus[pro.status]} {pro.retired}
+          </strong>
+        </h4>
+        <small>
+          {gp ? (
+            <>
+              NBA 통산 <b>{gp.toLocaleString('ko-KR')}경기</b>　평균 <b>{average(points, gp)}점</b>
+            </>
+          ) : (
+            'NBA 출전 전'
+          )}
+          {pro.rings > 0 && '　우승 ' + pro.rings + '회'}
+          {pro.allStar > 0 && '　올스타 ' + pro.allStar + '회'}
+        </small>
+      </header>
+      {rows.length > 0 && (
+        <>
+          <div className="pw-pro-line pw-pro-head" aria-hidden="true">
+            <span>정규 시즌</span>
+            <span>출전</span>
+            <span>평균 시간</span>
+            <span>평균 기록</span>
+          </div>
+          {rows.map((r) => (
+            <div key={r.year} className="pw-pro-line">
+              <span>
+                <b>
+                  {yearName(r.year + 1)}
+                  {r.live && ' · 현재'}
+                </b>
+                <small>{r.teams.join(' → ')}</small>
+              </span>
+              <span>
+                {r.gp}경기{r.starts !== undefined && <small>선발 {r.starts}회</small>}
+              </span>
+              <span>
+                {average(r.minutes, r.gp)}분
+                <i>
+                  <em style={{ width: Math.min(100, (100 * r.minutes) / r.gp / 48) + '%' }} />
+                </i>
+              </span>
+              <span>
+                <b>{average(r.points, r.gp)}점</b>
+                <small>
+                  {average(r.rebounds, r.gp)}리바운드 · {average(r.assists, r.gp)}도움
+                </small>
+              </span>
+            </div>
+          ))}
+          {seasons.length > 3 && (
+            <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+              {expanded ? '최근 3시즌만 보기' : '출전한 ' + seasons.length + '시즌 모두 보기'}
+            </button>
+          )}
+        </>
+      )}
+      {seasons.reduce((n, r) => n + r.gp, 0) < gp && (
+        <p>이전 저장에 통산 기록만 있는 시즌은 상세 행에서 제외했습니다.</p>
+      )}
+      {affiliate && (
+        <p>
+          G리그{affiliate.assigned ? ' 배정 중' : ''}
+          {affiliate.year ? ' · ' + yearName(affiliate.year + 1) : ''}　{affiliate.gp}경기{' '}
+          {affiliate.gp > 0 && '· 평균 ' + affiliate.points.toFixed(1) + '점'}
+        </p>
+      )}
+      {foreign?.map((r) => (
+        <p key={r.year}>
+          {r.year}년 해외 보고 · {r.role} · 평균 {r.points}점
+          {r.injured ? ' · 부상' : r.dominant ? ' · 리그 정상급' : ''}
+        </p>
+      ))}
+    </section>
+  );
+}
+
+function Details({ id, w, s, open, pro }: Props & { id: string; pro?: Journey }) {
+  const { watchProspect, openPlayerProfile } = useGameStore();
   const [compare, choose] = useState(0);
   const a = Object.hasOwn(w.members, id) ? w.members[id] : undefined,
     bio = w.history[id],
@@ -191,7 +280,6 @@ function Details({ id, w, s, open }: Props & { id: string }) {
     }),
     { gp: 0, pts: 0, min: 0, missed: 0 }
   );
-  const pro = !a && teams.flatMap((t) => t.players).find((v) => v.rookieMeta?.prospectId === id);
   const club = w.clubs[last.club];
   return (
     <article id="pw-detail" className="pw-panel">
@@ -201,7 +289,8 @@ function Details({ id, w, s, open }: Props & { id: string }) {
           <div>
             <h3>{p.name}</h3>
             <small>
-              {p.pos} · {last.age}세 · {last.measurements}
+              {p.pos} · {!a && '당시 '}
+              {last.age}세 · {last.measurements}
             </small>
           </div>
         </div>
@@ -212,7 +301,7 @@ function Details({ id, w, s, open }: Props & { id: string }) {
       </div>
       <div className="pw-flex pw-context">
         <span>
-          <b>{club.name}</b> · {competitions[club.league].name}　
+          <b>{club.name}</b> · {competitions[club.league].name} ·{' '}
           {a
             ? (a.stage === 'local' ? '' : a.year + '년 ') + stageText[a.stage]
             : (last.destination ?? '과거 기록')}
@@ -222,15 +311,15 @@ function Details({ id, w, s, open }: Props & { id: string }) {
             드래프트 보드 <ArrowRight size={14} />
           </button>
         )}
-        {pro && (
-          <button onClick={() => openPlayerProfile(pro.id)}>
+        {pro?.playerId && ['standard', 'twoWay'].includes(pro.status) && (
+          <button id="pw-profile" onClick={() => openPlayerProfile(pro.playerId!)}>
             프로 선수 정보 <ArrowRight size={14} />
           </button>
         )}
       </div>
-      {a && <Dispatch s={s} a={a} />}
+      {a ? <Dispatch s={s} a={a} /> : <ProRecord pro={pro} />}
       <div className="pw-totals">
-        <strong>통산</strong>
+        <strong>대학·해외 통산</strong>
         <span>
           출전 <b>{sums.gp}경기</b>
         </span>
@@ -366,6 +455,9 @@ export function ProspectWorldPanel(props: Props) {
   const detail = useRef<HTMLDivElement>(null);
   const watch = new Set(w.watch);
   const archive = year === 'archive';
+  const [destination, filter] = useState('');
+  const game = useGameStore();
+  const journeys = useMemo(() => (archive || watched ? journeyIndex(game) : null), [archive, watched, game]);
   const active = Object.values(w.members).filter((a) => a.year);
   const ids = watched
     ? w.watch
@@ -379,11 +471,17 @@ export function ProspectWorldPanel(props: Props) {
       const p = a?.player ?? w.history[key],
         club = w.clubs[a?.club ?? last?.club ?? ''];
       const b = a?.stats ?? last?.stats;
+      const pro = !a ? journeys?.get(key) : undefined;
+      const status = pro?.status ?? 'unlisted';
+      if (archive && destination && status !== destination) return [];
       if (!club || !b || !p || (region && club.league !== region) || (!archive && year && a?.year !== +year))
         return [];
       if (
         query &&
-        ![p.name, p.pos, club.name].join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+        ![p.name, p.pos, club.name, pro?.club]
+          .join(' ')
+          .toLocaleLowerCase()
+          .includes(query.trim().toLocaleLowerCase())
       )
         return [];
       const impact = val(b.pts + 1.15 * b.ast + 0.65 * b.reb, b.gp);
@@ -395,7 +493,16 @@ export function ProspectWorldPanel(props: Props) {
           b,
           a,
           last,
-          score: order === 'minutes' ? val(b.min, b.gp) : order === 'points' ? val(b.pts, b.gp) : impact,
+          pro,
+          status,
+          score:
+            archive && order === 'nba'
+              ? (pro?.gp ?? 0)
+              : order === 'minutes'
+                ? val(b.min, b.gp)
+                : order === 'points'
+                  ? val(b.pts, b.gp)
+                  : impact,
         },
       ];
     })
@@ -416,6 +523,7 @@ export function ProspectWorldPanel(props: Props) {
     only(false);
     find('');
     classOf(w.members[key] ? '' : 'archive');
+    filter('');
     area('');
     take(key);
   };
@@ -457,6 +565,8 @@ export function ProspectWorldPanel(props: Props) {
                 onClick={() => {
                   only(!watched);
                   classOf('');
+                  filter('');
+                  if (order === 'nba') sort('impact');
                   area('');
                   find('');
                 }}
@@ -490,6 +600,8 @@ export function ProspectWorldPanel(props: Props) {
                 value={year}
                 onChange={(e) => {
                   classOf(e.target.value);
+                  filter('');
+                  if (order === 'nba') sort('impact');
                   if (e.target.value === 'archive') only(false);
                 }}
               >
@@ -506,10 +618,26 @@ export function ProspectWorldPanel(props: Props) {
                 <option value="points">득점순</option>
                 <option value="minutes">시간순</option>
                 <option value="name">이름순</option>
+                {archive && <option value="nba">NBA 출전</option>}
               </select>
             </div>
+            {archive && (
+              <select
+                id="pw-pro-filter"
+                aria-label="프로 진로"
+                value={destination}
+                onChange={(e) => filter(e.target.value)}
+              >
+                <option value="">진로 전체</option>
+                {Object.entries(proStatus).map(([code, name]) => (
+                  <option value={code} key={code}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            )}
             <div className="pw-list">
-              {rows.map(({ key, p, a, b, club, last }) => (
+              {rows.map(({ key, p, a, b, club, last, status, pro }) => (
                 <button
                   className="pw-person"
                   data-id={key}
@@ -525,9 +653,16 @@ export function ProspectWorldPanel(props: Props) {
                     <small>
                       {p.pos} · {club.name} · {b.gp ? average(b.pts, b.gp) + '점' : '출전 전'}
                     </small>
+                    {!a && (
+                      <small>
+                        {last?.year}년 · {pro?.gp ? 'NBA ' + pro.gp + '경기' : 'NBA 기록 없음'}
+                      </small>
+                    )}
                   </div>
-                  <span data-status={a?.stage}>
-                    {a ? a.year + ' · ' + stageText[a.stage] : (last?.year ?? '') + ' 기록'}
+                  <span data-status={a?.stage ?? status}>
+                    {a
+                      ? a.year + ' · ' + stageText[a.stage]
+                      : (pro?.club ? pro.club + ' · ' : '') + proStatus[status]}
                   </span>
                 </button>
               ))}
@@ -545,7 +680,7 @@ export function ProspectWorldPanel(props: Props) {
           </div>
           <div ref={detail} className="pw-file">
             {current ? (
-              <Details key={current.key} id={current.key} {...props} />
+              <Details key={current.key} id={current.key} pro={current.pro} {...props} />
             ) : (
               <div className="pw-panel pw-empty">
                 선수를 고르면 출전 기록과 파견 의견을 비교할 수 있습니다.
