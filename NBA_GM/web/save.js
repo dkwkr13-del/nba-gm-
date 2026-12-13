@@ -128,6 +128,7 @@ function afterLoad() {   // 기존 ensure* 체인 + 커리어 기본값
 // ── 슬롯 저장/불러오기 ──
 let SAVE_LAST = { k: null, rev: null };
 async function saveSlot(k, force) {   // → true / false (호환), 상세는 SAVE_RES
+  if (typeof coPend === 'function' && coPend()) { SAVE_RES = { ok: false, msg: '경기 도중(직접 지휘 중)에는 저장할 수 없습니다. 경기를 마친 뒤 저장하세요.' }; return false; }
   ensureGid(); const key = 'nbagm_' + k, prev = lsGet(k), ph = saveHead(prev);
   if (!force && ph && ph.gid === G.gid && ph.rev > G.rev) { SAVE_RES = { ok: false, stale: true, msg: `다른 탭(또는 다른 진행)에서 이 게임이 더 최근에 저장됐습니다(저장 ${ph.rev}차 > 현재 ${G.rev}차). 덮어쓰지 않았습니다.` }; return false; }
   G.rev++; let pk;

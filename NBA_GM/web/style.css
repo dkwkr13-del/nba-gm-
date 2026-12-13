@@ -276,3 +276,5 @@ select,input[type=text],input[type=number]{max-width:100%}select[data-a=tteam]{w
 .cl-b2b,.cl-tv,.cl-dl,.cl-as{display:inline-block;width:6px;height:6px;border-radius:50%}.cl-b2b{background:var(--gold)}.cl-tv{background:#4a90d9}.cl-dl{background:var(--red)}.cl-as{background:#fff}
 .lg{margin:0 3px 0 8px;vertical-align:0}
 @media(max-width:900px),(pointer:coarse){.wst{min-width:32px;min-height:32px;font-size:18px;padding:0}}
+.modal.coach{max-width:760px}.modal.coach tr.on td{color:#fff}.modal.coach .coRow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:5px 0}.modal.coach .coLab{min-width:64px;color:var(--tx2);font-size:var(--fs-sm)}.modal.coach .neg{color:var(--red,#e66)}
+.modal.coach .btn.sm{padding:4px 10px;font-size:var(--fs-sm)}
