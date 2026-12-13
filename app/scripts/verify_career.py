@@ -64,13 +64,47 @@ def run(page, url, folder, errors, samples):
     expect(offer).to_be_visible()
     target = offer.get_attribute("data-club")
     assert target and target != "BOS"
-    check_sizes(page, node, folder, "102-job")
+    offer.locator(".cr-examine").click()
+    comparison = node.locator("#cr-compare")
+    first = comparison.locator("thead th").first
+    second = comparison.locator("thead th").last
+    expect(first).to_have_attribute("data-club", target)
+    expect(node.locator("#cr-reference option")).to_have_count(29)
+    assert node.locator('#cr-reference option[value="' + target + '"]').count() == 0
+    comparison.locator("#cr-reference").select_option("BOS")
+    expect(second).to_have_attribute("data-club", "BOS")
+    expect(comparison).to_contain_text("사임")
+    expect(comparison).to_contain_text("2026-10-01")
+    expect(comparison).to_contain_text("23세 이하")
+    assert comparison.locator("thead th").count() == 2
+    # 구단을 다시 고르면 현재 지원 대상만 바뀌고 기존 제안은 보존된다.
+    others = [
+        v
+        for v in page.locator("#cr-opening option").evaluate_all(
+            "(els)=>els.map(e=>e.value)"
+        )
+        if v != target
+    ]
+    assert others
+    page.select_option("#cr-opening", others[0])
+    expect(first).to_have_attribute("data-club", others[0])
+    expect(second).to_have_attribute("data-club", "BOS")
+    offer.locator(".cr-examine").click()
+    expect(first).to_have_attribute("data-club", target)
+    check_sizes(page, node.locator("#cr-interviews"), folder, "102-job")
+    check_sizes(page, comparison, folder, "143-compare")
     with TemporaryDirectory() as tmp:
         idle = export_game(page, samples or Path(tmp), "10-career")
         loaded = json.loads(idle.read_bytes())
         s = loaded["state"]
         assert s["jobs"]["mode"] == "career"
         assert s["frontOffice"] is None and not s["inbox"]
+        card = next(d for d in s["jobs"]["offers"] if d["team"] == target)
+        expect(comparison).to_contain_text(card["until"])
+        assert not any(
+            key in comparison.inner_text()
+            for key in ("undefined", "NaN", "[object Object]")
+        )
         assert not any(v.get("scope") for v in s["wire"]["cards"])
         page.reload()
         import_game(page, idle, 2, "#career-waiting")

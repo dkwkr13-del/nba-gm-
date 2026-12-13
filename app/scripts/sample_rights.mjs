@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 
-const [out, source, club = 'OKC', seed = '31613'] = process.argv.slice(2);
+const [out, source, club = 'OKC', seed = '31617'] = process.argv.slice(2);
 let random = Number(seed) >>> 0,
   stamp = 1742000000000 + random * 1007;
 Date.now = () => ++stamp;

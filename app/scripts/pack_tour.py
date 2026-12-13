@@ -46,8 +46,8 @@ CHECKPOINTS = (
         "draft",
         None,
         "88-arrivals",
-        "세 선수, 남은 두 자리",
-        "해외에서 기다리는 선수를 누구부터 부를지 정하세요. 신인 옵션 선택에 따라 남은 자리가 바뀝니다.",
+        "세 선수, 남은 한 자리",
+        "신인 옵션을 모두 행사하면 한 명을 부를 수 있습니다. 기존 선수와 해외 유망주 중 누구에게 자리를 줄까요?",
         (
             "세 선수의 소속 리그 기록을 확인하고 합류를 예약하세요.",
             "합류 순서를 바꾸고 옵션 선택 후 예상 연봉과 정원을 확인하세요.",
@@ -105,8 +105,22 @@ CHECKPOINTS = (
         "다음 구단을 찾아서",
         "보스턴과의 첫 임기가 끝났습니다. 다음 직장에서 만날 사람들과 계약 조건을 살펴보세요.",
         (
-            "공석인 구단에 지원하거나 제안을 검토하세요.",
+            "채용 탭에서 구단 비교를 눌러 이전 팀과 새 제안을 비교하세요.",
             "새 구단에 부임한 뒤 단장 경력과 이전 인연을 확인하세요.",
+        ),
+    ),
+    Stop(
+        "10-return",
+        "BKN",
+        2029,
+        "office",
+        None,
+        "144-return",
+        "보스턴에서 다시 온 제안",
+        "두 번의 단장 임기와 한 시즌의 공백을 거쳤습니다. 첫 구단으로 돌아갈까요, 다른 구단에서 시작할까요?",
+        (
+            "채용 탭에서 BOS 제안의 구단 비교를 누르고 최근 세 시즌 성적과 첫 임기를 살펴보세요.",
+            "연봉과 계약 기간, 구단주와의 인연을 비교하고 새로 맡을 팀을 고르세요.",
         ),
     ),
     Stop(
@@ -186,6 +200,35 @@ def b64(data):
     return base64.b64encode(data).decode("ascii")
 
 
+def require_reunion(state):
+    jobs = state["jobs"]
+    me = jobs["people"][jobs["user"]]
+    posts = jobs["posts"]
+    offers = jobs["offers"]
+    teams = {o["team"] for o in offers}
+    if (
+        jobs["mode"] != "career"
+        or me["club"]
+        or me.get("retired")
+        or jobs.get("pendingClub")
+        or len(me["terms"]) != 2
+        or me["terms"][0]["club"] != "BOS"
+        or me["terms"][-1]["club"] != state["userTeamId"]
+        or len(state["seasonHistory"]) != 3
+        or len(offers) != len(teams)
+        or len(teams) < 2
+        or "BOS" not in teams
+        or not teams - {t["club"] for t in me["terms"]}
+        or any(
+            o["until"] < state["currentDate"]
+            or o["person"] != jobs["user"]
+            or o["incumbent"] != posts[o["team"]]["gm"]
+            for o in offers
+        )
+    ):
+        raise ValueError("이전 임기와 보스턴의 유효한 재영입 제안을 확인하세요.")
+
+
 def prepare(stop, path, photo):
     image = photo.read_bytes()
     if not image.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -203,6 +246,8 @@ def prepare(stop, path, photo):
         or not any(t["id"] == stop.team for t in teams)
     ):
         raise ValueError(f"시점 또는 로스터가 맞지 않습니다. {path}")
+    if stop.key == "10-return":
+        require_reunion(state)
     raw = json.dumps(
         snapshot, ensure_ascii=False, allow_nan=False, separators=(",", ":")
     ).encode("utf-8")

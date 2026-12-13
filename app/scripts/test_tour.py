@@ -7,13 +7,13 @@ from pathlib import Path
 import tempfile
 from unittest import TestCase
 
-from pack_tour import CHECKPOINTS, prepare, render
+from pack_tour import CHECKPOINTS, prepare, render, require_reunion
 
 
 class TourCase(TestCase):
     def test_campaign_and_identity(self):
-        self.assertEqual(len(CHECKPOINTS), 11)
-        self.assertEqual(len({v.key for v in CHECKPOINTS}), 11)
+        self.assertEqual(len(CHECKPOINTS), 12)
+        self.assertEqual(len({v.key for v in CHECKPOINTS}), 12)
         game = CHECKPOINTS[0]
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -44,6 +44,37 @@ class TourCase(TestCase):
             path.write_text(json.dumps(data))
             with self.assertRaises(ValueError):
                 prepare(game, path, picture)
+
+    def test_first_employer_can_rehire_and_other_offer_is_current(self):
+        me = dict(club=None, terms=[dict(club="BOS"), dict(club="BKN")])
+        posts = {"BOS": dict(gm="a"), "DEN": dict(gm=None)}
+        offers = [
+            dict(person="me", team=k, until="2029-10-15", incumbent=v["gm"])
+            for k, v in posts.items()
+        ]
+        jobs = dict(
+            people=dict(me=me), user="me", posts=posts, offers=offers, mode="career"
+        )
+        snap = dict(
+            currentDate="2029-10-08",
+            userTeamId="BKN",
+            seasonHistory=[1, 2, 3],
+            jobs=jobs,
+        )
+        require_reunion(snap)
+        for patch in [
+            dict(offers=offers[:1]),
+            dict(offers=offers[1:]),
+            dict(mode="club"),
+            dict(offers=[*offers, offers[0]]),
+            dict(pendingClub=offers[0]),
+            dict(people=dict(me={**me, "club": "DET"})),
+            dict(posts={**posts, "BOS": {"gm": "b"}}),
+        ]:
+            with self.assertRaises(ValueError):
+                require_reunion({**snap, "jobs": {**jobs, **patch}})
+        with self.assertRaises(ValueError):
+            require_reunion({**snap, "currentDate": "2029-10-16"})
 
     def test_isolated_build_only(self):
         with self.assertRaises(ValueError):

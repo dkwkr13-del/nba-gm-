@@ -431,3 +431,124 @@
   color: #9eb4ce;
   font-size: 12px;
 }
+
+#cr-compare {
+  scroll-margin-block: 28px;
+}
+#cr-compare:focus-visible {
+  outline: 2px solid var(--cr-ok);
+  outline-offset: 2px;
+}
+#cr-compare .cr-line label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.cr #cr-reference {
+  width: min(240px, 100%);
+}
+.cr-comparison {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+}
+.cr-comparison :is(th, td) {
+  text-align: left;
+  padding: 11px 16px;
+  vertical-align: top;
+  border-bottom: 1px solid var(--cr-edge);
+}
+.cr-comparison tr > :first-child {
+  width: 18%;
+  font-weight: 600;
+  color: var(--cr-faint);
+  padding-inline-start: 2px;
+}
+.cr-comparison tr > :nth-child(2) {
+  background: #6ce0c10a;
+}
+.cr-comparison thead th {
+  box-shadow: inset 0 3px #3b5775;
+  background: var(--cr-tint);
+}
+.cr-comparison thead th:nth-child(2) {
+  box-shadow: inset 0 3px var(--cr-ok);
+  background: #17363f;
+  color: var(--cr-ok);
+}
+.cr-comparison thead b {
+  display: block;
+  font-size: 19px;
+  letter-spacing: 0.04em;
+}
+.cr-comparison thead span,
+.cr-comparison small,
+.cr-none {
+  display: block;
+  color: var(--cr-faint);
+  font-weight: 450;
+  font-size: 12px;
+}
+.cr-contact,
+.cr-job-record {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+.cr-comparison time,
+.cr-comparison small span {
+  display: inline-block;
+  color: inherit;
+}
+.cr-job-record time {
+  color: var(--cr-faint);
+}
+.cr-job-record i {
+  height: 5px;
+  min-width: 72px;
+  flex: 1;
+  border-radius: 8px;
+  background: #283a54;
+  overflow: hidden;
+}
+.cr-job-record i b {
+  display: block;
+  height: 100%;
+  background: #89bafb;
+}
+.cr-comparison tr > :nth-child(2) .cr-job-record i b {
+  background: var(--cr-ok);
+}
+.cr-job-record span {
+  display: flex;
+  align-items: center;
+  gap: 3px 8px;
+  flex-wrap: wrap;
+}
+.cr-comparison strong + .cr-contact,
+.cr-comparison small {
+  margin-top: 3px;
+}
+@media (max-width: 620px) {
+  .cr-comparison {
+    font-size: 12px;
+  }
+  .cr-comparison :is(th, td) {
+    padding: 9px 5px;
+  }
+  .cr-comparison thead b {
+    font-size: 16px;
+  }
+  .cr-comparison tr > :first-child {
+    width: 58px;
+  }
+  .cr-job-record i {
+    flex-basis: 100%;
+  }
+  .cr-comparison small {
+    line-height: 1.5;
+  }
+}

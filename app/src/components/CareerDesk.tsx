@@ -28,6 +28,8 @@ import {
   type Executive,
 } from '../engine/personnel';
 import { formatMillions as money } from '../utils/format';
+import { publicOpenings } from '../engine/jobPreview';
+import { JobComparison } from './JobComparison';
 import './careerDesk.css';
 
 type Panel = 'profile' | 'coach' | 'jobs' | 'network' | 'history';
@@ -546,99 +548,113 @@ function CoachPanel({ s, j, confirm }: { s: GameStore; j: Employment; confirm: C
   );
 }
 function JobPanel({ s, j, confirm }: { s: GameStore; j: Employment; confirm: Confirm }) {
-  const positions = openings(s);
+  const positions = publicOpenings(
+    openings(s),
+    j.offers.map((d) => d.team)
+  );
   const [club, choose] = useState('');
   const selected = positions.find((p) => p.team === club) ?? positions[0];
   const [ask, set] = useState<{ club: string; pay: number; years: number }>();
   const pay = ask && ask.club === selected?.team ? ask.pay : (selected?.salary ?? 0) / 1000000;
   const years = ask && ask.club === selected?.team ? ask.years : (selected?.years ?? 3);
   const me = activeGM(j);
+  const lead = j.offers.find((d) => d.team === club)?.team ?? selected?.team ?? j.offers[0]?.team;
+  const inspect = (id: string) => {
+    choose(id);
+    document.getElementById('cr-compare')?.focus();
+  };
   return (
-    <div className="cr-columns">
-      <section className="cr-box">
-        <Heading label={'OFFERS　/　' + j.offers.length}>구단주 제안</Heading>
-        {j.pendingClub && <p>{j.pendingClub.team} 단장 계약 확정 · 다음 캠프 부임</p>}
-        {!j.offers.length && !j.pendingClub && (
-          <p>대기 중인 제안이 없습니다. 공석과 임기 종료를 앞둔 구단을 확인하세요.</p>
-        )}
-        {j.breakUntil && j.breakUntil > s.currentDate && <p>휴식 중 · {j.breakUntil} 구직 재개 예정</p>}
-        {j.offers.map((d) => (
-          <article className="cr-gm-deal cr-brief" key={d.id} data-club={d.team}>
-            <div className="cr-line">
-              <strong>{d.team} 단장</strong>
-              <span className="cr-amber">{d.until}까지</span>
-            </div>
-            <h3>
-              {money(d.salary)} × {d.years}년
-            </h3>
-            <p>{d.reason}</p>
-            <div className="cr-options">
+    <>
+      <div className="cr-columns" id="cr-interviews">
+        <section className="cr-box">
+          <Heading label={'OFFERS　/　' + j.offers.length}>구단주 제안</Heading>
+          {j.pendingClub && <p>{j.pendingClub.team} 단장 계약 확정 · 다음 캠프 부임</p>}
+          {!j.offers.length && !j.pendingClub && (
+            <p>대기 중인 제안이 없습니다. 공석과 임기 종료를 앞둔 구단을 확인하세요.</p>
+          )}
+          {j.breakUntil && j.breakUntil > s.currentDate && <p>휴식 중 · {j.breakUntil} 구직 재개 예정</p>}
+          {j.offers.map((d) => (
+            <article className="cr-gm-deal cr-brief" key={d.id} data-club={d.team}>
+              <div className="cr-line">
+                <strong>{d.team} 단장</strong>
+                <span className="cr-amber">{d.until}까지</span>
+              </div>
+              <h3>
+                {money(d.salary)} × {d.years}년
+              </h3>
+              <p>{d.reason}</p>
+              <div className="cr-options">
+                <button
+                  className="cr-action cr-accept"
+                  onClick={() =>
+                    confirm({
+                      move: { type: 'accept', id: d.id },
+                      title: d.team + ' 단장으로 부임할까요?',
+                      detail:
+                        d.years +
+                        '년간 연 ' +
+                        money(d.salary) +
+                        ' · ' +
+                        (s.offseason
+                          ? '드래프트와 FA가 끝나는 10월 캠프에 부임합니다.'
+                          : me.club
+                            ? '기존 구단의 비공개 기록과 인사 권한은 종료됩니다.'
+                            : '새 구단의 운영을 바로 맡습니다.'),
+                    })
+                  }
+                >
+                  계약 수락
+                </button>
+                <button onClick={() => inspect(d.team)} className="cr-examine">
+                  구단 비교
+                </button>
+                <button onClick={() => s.careerMove({ type: 'decline', id: d.id })}>거절</button>
+              </div>
+            </article>
+          ))}
+          <p>제안은 7일간 유효합니다. 다른 단장이 먼저 선임되면 계약할 수 없습니다.</p>
+        </section>
+        <section className="cr-box">
+          <Heading label="INTERVIEWS">관심 구단 · {positions.length}팀</Heading>
+          {selected ? (
+            <>
+              <label>
+                지원할 구단
+                <select id="cr-opening" value={selected.team} onChange={(e) => choose(e.target.value)}>
+                  {positions.map((v) => (
+                    <option key={v.team} value={v.team}>
+                      {v.team} · {v.reason}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="cr-brief">
+                <strong>{s.teams.find((v) => v.id === selected.team)?.name}</strong>
+                <p>{selected.reason}</p>
+                <p>{selected.match ? '운영 철학이 일치합니다.' : '구단주가 운영 계획을 검토합니다.'}</p>
+                {selected.previous && <p>전임 기록 · {selected.previous}</p>}
+              </div>
+              <Price
+                kind="gm"
+                pay={pay}
+                years={years}
+                change={(pay, years) => set({ club: selected.team, pay, years })}
+              />
               <button
-                className="cr-action cr-accept"
-                onClick={() =>
-                  confirm({
-                    move: { type: 'accept', id: d.id },
-                    title: d.team + ' 단장으로 부임할까요?',
-                    detail:
-                      d.years +
-                      '년간 연 ' +
-                      money(d.salary) +
-                      ' · ' +
-                      (s.offseason
-                        ? '드래프트와 FA가 끝나는 10월 캠프에 부임합니다.'
-                        : me.club
-                          ? '기존 구단의 비공개 기록과 인사 권한은 종료됩니다.'
-                          : '새 구단의 운영을 바로 맡습니다.'),
-                  })
-                }
+                className="cr-action"
+                id="cr-apply"
+                onClick={() => s.careerMove({ type: 'apply', team: selected.team, salary: cash(pay), years })}
               >
-                계약 수락
+                {selected.team}에 희망 조건 전달
               </button>
-              <button onClick={() => s.careerMove({ type: 'decline', id: d.id })}>거절</button>
-            </div>
-          </article>
-        ))}
-        <p>제안은 7일간 유효합니다. 다른 단장이 먼저 선임되면 계약할 수 없습니다.</p>
-      </section>
-      <section className="cr-box">
-        <Heading label="INTERVIEWS">관심 구단 · {positions.length}팀</Heading>
-        {selected ? (
-          <>
-            <label>
-              지원할 구단
-              <select id="cr-opening" value={selected.team} onChange={(e) => choose(e.target.value)}>
-                {positions.map((v) => (
-                  <option key={v.team} value={v.team}>
-                    {v.team} · {v.reason}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="cr-brief">
-              <strong>{s.teams.find((v) => v.id === selected.team)?.name}</strong>
-              <p>{selected.reason}</p>
-              <p>{selected.match ? '운영 철학이 일치합니다.' : '구단주가 운영 계획을 검토합니다.'}</p>
-              {selected.previous && <p>전임 기록 · {selected.previous.reason}</p>}
-            </div>
-            <Price
-              kind="gm"
-              pay={pay}
-              years={years}
-              change={(pay, years) => set({ club: selected.team, pay, years })}
-            />
-            <button
-              className="cr-action"
-              id="cr-apply"
-              onClick={() => s.careerMove({ type: 'apply', team: selected.team, salary: cash(pay), years })}
-            >
-              {selected.team}에 희망 조건 전달
-            </button>
-          </>
-        ) : (
-          <p>현재 지원 가능한 구단이 없습니다. 날짜를 진행하면 구단 상황이 달라집니다.</p>
-        )}
-      </section>
-    </div>
+            </>
+          ) : (
+            <p>현재 지원 가능한 구단이 없습니다. 날짜를 진행하면 구단 상황이 달라집니다.</p>
+          )}
+        </section>
+      </div>
+      {lead && <JobComparison s={s} j={j} lead={lead} />}
+    </>
   );
 }
 function Network({ j }: { j: Employment }) {
