@@ -4269,6 +4269,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
         wire:publishWire(state,{...state,freeAgency:nextFaState,wire:receiveCounter(state,fa,interest,offerObj.id)}),
         toast: { message: interest.agentComment, tone: 'info' },
       });
+      await get().saveToSlot(0, '자동 저장 (AUTO)');
       return false;
     }
 

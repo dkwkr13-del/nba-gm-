@@ -240,3 +240,38 @@ it('이미 로터리를 앞둔 팀이 스카우트 파견 종료로 이동해도
   verifyAlert(stop);
   expect(get().scouting?.staff[0].completeDate).toBe(due);
 }, 30000);
+
+it('7월 미합의 제안도 대리인의 비공개 답변과 함께 자동 저장한다', async () => {
+  openMarket();
+  const s = get();
+  const team = s.teams.find((t) => t.id === 'BOS')!;
+  set({
+    teams: s.teams.map((t) => t === team ? { ...t, players: t.players.slice(0, 10) } : t),
+    freeAgents: [
+      {
+        id: 'fa-july',
+        name: '미계약 선수',
+        pos: 'SF',
+        age: 25,
+        ovr: 91,
+        ratings: team.players[0].ratings,
+        askingSalary: 40000000,
+        expectedDeal: '4년',
+        draft: '2021',
+        note: '',
+      },
+    ],
+  });
+  expect(await get().submitFaOffer({
+    faId: 'fa-july',
+    years: 1,
+    firstYearSalary: s.cba.vetMinCapHit,
+    option: 'none',
+    hasNtc: false,
+    exceptionUsed: 'vet_min',
+  })).toBe(false);
+  const offer = get().freeAgency!.offers.find((o) => o.faId === 'fa-july' && o.teamId === 'BOS')!;
+  expect(offer).toMatchObject({ status: 'pending', firstYearSalary: s.cba.vetMinCapHit });
+  expect(get().wire.cards.find((c) => c.id === 'counter/' + offer.id)).toMatchObject({ scope: 'BOS' });
+  expect(auto).toHaveBeenCalledExactlyOnceWith(0, '자동 저장 (AUTO)');
+});
