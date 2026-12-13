@@ -528,9 +528,14 @@ function postgame(s: SummerLeagueState, g: SummerGame, team: Team, box: PlayerBo
     m.outUntil = long ? 6 : g.round + 1;
     const injury = long ? '발목 인대 손상' : '허벅지 근육 긴장';
     const games = long ? 3 + Math.floor(roll(key + '/return') * 7) : 0;
-    // 개막 이후 결장은 실제로 재활한 경기만 메디컬 장부에서 기록한다.
+    // 신규 진단은 한 번만 기록한다. 정규시즌 결장과 부위별 재활은 개막 후의 장부에 합산한다.
+    const site = long ? 'ankle' : 'thigh';
+    p.injurySites = {
+      ...p.injurySites,
+      [site]: { cases: (p.injurySites?.[site]?.cases ?? 0) + 1, remaining: long ? 0 : 20 },
+    };
     if (long) {
-      p.injury = { team: team.id, injury, status: '개막 후 재검', severity: 'managed', gamesOut: games, baseGamesOut: games, occurred: g.date, missed: 0 };
+      p.injury = { team: team.id, site, injury, status: '개막 후 재검', severity: 'managed', gamesOut: games, baseGamesOut: games, occurred: g.date, missed: 0 };
     } else {
       p.injuryHistory = [
         { date: g.date, injury, gamesMissed: 0, rehabProtocol: 'standard' as const },
@@ -540,6 +545,7 @@ function postgame(s: SummerLeagueState, g: SummerGame, team: Team, box: PlayerBo
     const held = team.players.find((v) => v.id === p.id);
     if (held) {
       held.injury = p.injury;
+      held.injurySites = p.injurySites;
       held.injuryHistory = p.injuryHistory;
     }
     s.events.push({

@@ -1,3 +1,4 @@
+import { leagueInjuries } from './injurySites';
 import { apronPay } from './financeBook';
 import type {
   Team,
@@ -86,6 +87,7 @@ export function seasonReport(
           injuries: sum(teams.map((t) => t.availability!.incidents)),
           major: sum(teams.map((t) => t.availability!.major)),
           recurring: sum(teams.map((t) => t.availability!.recurrence)),
+          sites: leagueInjuries(teams),
         }
       : undefined,
     teams: split,

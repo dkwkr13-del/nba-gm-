@@ -1,3 +1,4 @@
+import { medicalRecord } from '../engine/injurySites';
 import type { StartScene } from '../engine/scenario';
 import {finishAll, liveScores, seasonClock} from './seasonClock';
 import {restoreAssignments} from '../engine/affiliateRecord';
@@ -1757,9 +1758,9 @@ export const useGameStore = create<GameStore>((commit, get) => {
       rookieMeta: fa.rookieMeta,
       gLeagueStats:fa.gLeagueStats,
       gLeagueAdaptationGames:fa.gLeagueStats?.gp?3:0,
-      injuryHistory:fa.injuryHistory,contractHistory:fa.contractHistory,
+      ...medicalRecord(fa),contractHistory:fa.contractHistory,
       contractEndYear:state.seasonStartYear+1,
-      injury:fa.injury??null,availability:fa.availability,recovery:fa.recovery,rebound:fa.rebound,
+      injury:fa.injury??null,
     };
 
     const nextPlayers = [...team.players, newPlayer];
@@ -1888,9 +1889,8 @@ export const useGameStore = create<GameStore>((commit, get) => {
         developmentProfile: detailFor(player),
         rookieMeta: player.rookieMeta,
         gLeagueStats:player.gLeagueStats,
-        injuryHistory:player.injuryHistory,contractHistory:player.contractHistory,careerId:player.id,
+        ...medicalRecord(player),contractHistory:player.contractHistory,careerId:player.id,
         serviceRecord:player.serviceRecord,serviceYears:player.serviceRecord?.total,injury:player.injury,
-        availability:player.availability,recovery:player.recovery,rebound:player.rebound,
       };
       nextFreeAgents = [returnedFA, ...state.freeAgents];
     }

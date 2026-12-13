@@ -1,5 +1,6 @@
 import { rehabDecision } from './affiliateRecord';
 import {annualHealth,drawInjury} from './wellness';
+import {afterMedicalGame, onClearance, recordDiagnosis, siteExposure, siteHistory, siteName} from './injurySites';
 import { detailFor } from './playerGrowth';
 import type {
   ActivityLog,
@@ -106,7 +107,7 @@ export function shouldRestPlayerForGame(
 
 export interface InjuryRiskProfile {
   fatigue: number;
-  riskPct: number; // 0..100
+  riskPct: number; // 100점 기준으로 평가한 관리 지수
   riskTier: 'low' | 'moderate' | 'high' | 'critical';
   tierLabel: string;
   recommendation: string;
@@ -139,7 +140,7 @@ export function computeInjuryRiskProfile(player: Player, nextGameIsB2B = false):
     risk += player.injury.reinjuryRiskBonus;
   }
 
-  risk *= 1.2 - .4 * detailFor(player).hidden.durability;
+  risk *= (1.2 - .4 * detailFor(player).hidden.durability) * siteExposure(siteHistory(player)) / 100;
   const riskPct = Math.max(3, Math.min(96, Math.round(risk)));
 
   let riskTier: InjuryRiskProfile['riskTier'] = 'low';
@@ -253,6 +254,7 @@ export function applyPostGameFatigueAndMedical(params: {
       if(!params.playoff){
         annualHealth(p,year).missed++;
         club.missed++;
+        recordDiagnosis(club,p.injury,true);
         p.injury.missed=(p.injury.missed??0)+1;
       }
       if(p.injury.severity==='season'){p.fatigue=0;continue}
@@ -261,6 +263,7 @@ export function applyPostGameFatigueAndMedical(params: {
       if (nextOut <= 0) {
         const recoveredInjury = p.injury.injury;
         const missed = p.injury.missed ?? 0;
+        p.injurySites=onClearance(p,p.injury);
         p.recovery={remaining:20,risk:p.injury.reinjuryRiskBonus??0};
         p.injury = null;
         p.fatigue = protocol === 'conservative' ? 0 : 12;
@@ -329,21 +332,27 @@ export function applyPostGameFatigueAndMedical(params: {
     }
     p.fatigue=nextFatigue;
     const injury=drawInjury(team,p,gameDate,{b2b:isB2B,away:!!params.away,medical,rest,minutes,fatigue:nextFatigue},rand);
-    if(p.recovery&&--p.recovery.remaining<=0)p.recovery=undefined;
+    afterMedicalGame(p,injury);
+    if(p.recovery){
+      p.recovery=p.recovery.remaining>1?{...p.recovery,remaining:p.recovery.remaining-1}:undefined;
+    }
     if(injury){
-      const previous=p.injuryHistory?.[0]
+      if(!params.playoff)recordDiagnosis(club,injury);
       if(!params.playoff)for(const row of [annualHealth(p,year),club]){
         row.incidents++;
         if(injury.major)row.major++;
-        if(previous?.injury===injury.injury&&p.recovery)row.recurrence++;
+        if(injury.recurrence)row.recurrence++;
       }
       p.injury=injury;
       if(isUserTeam){
         const description=p.name+' · '+injury.injury+' · '+injury.status;
+        const repeat = injury.site && injury.recurrence
+          ? '\n'+siteName(injury.site)+' 재부상 · 복귀 후 20경기 관찰 기간에 같은 부위를 다시 다쳤습니다.'
+          : '';
         const advice=injury.major?'의료진이 완전한 회복을 확인할 때까지 출전할 수 없습니다.':"로스터의 메디컬 패널에서 신중 재활, 표준 재활, 조기 복귀를 선택할 수 있습니다.";
         newLogs.unshift({id:'log-inj-'+p.id+'-'+gameDate,date:gameDate,type:'injury',message:'[부상 발생] '+description});
         newInbox.unshift({id:'msg-inj-'+p.id+'-'+gameDate,date:gameDate,category:'medical',senderName:'의료 책임자',senderRole:'의료진 보고',
-        subject:'[부상 진단] '+description,body:description+'\\n현재 피로도 '+nextFatigue+'%'+(isB2B?' · 백투백':'')+'\\n'+advice,read:false,requiresAction:false,quickLinkTab:'roster',quickLinkLabel:'재활 현황 확인'});
+        subject:'[부상 진단] '+description,body:description+repeat+'\n현재 피로도 '+nextFatigue+'%'+(isB2B?' · 백투백':'')+'\n'+advice,read:false,requiresAction:false,quickLinkTab:'roster',quickLinkLabel:'재활 현황 확인'});
       }
       continue;
     }

@@ -1,3 +1,4 @@
+import { medicalRecord } from './injurySites';
 import { recall } from './affiliateRecord';
 import type { Team, Player, FreeAgent, CBAConfig, PlayerSeasonStats, PlayerBoxLine } from '../types/game';
 import { apronPay, convertMle, payroll, projectedCba, bookRelease, releaseQuote } from './financeBook';
@@ -252,11 +253,8 @@ export function fillTwoWay(
       injury: null,
       gLeagueStats: f.gLeagueStats,
       gLeagueAdaptationGames: f.gLeagueStats?.gp ? 3 : 0,
-      injuryHistory: f.injuryHistory,
+      ...medicalRecord(f),
       rookieMeta: f.rookieMeta,
-      availability: f.availability,
-      recovery: f.recovery,
-      rebound: f.rebound,
       contractHistory: [
         ...(f.contractHistory ?? []),
         {

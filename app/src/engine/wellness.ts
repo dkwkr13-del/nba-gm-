@@ -1,5 +1,6 @@
 import type { Availability, Player, FreeAgent, PlayerInjury, Team, PlayerSeasonStats } from '../types/game';
 import { detailFor, roll } from './playerGrowth';
+import { diagnosis, onClearance, selectSite, siteExposure, siteHistory } from './injurySites';
 
 export const emptyAvailability = (year: number): Availability => ({
   year,
@@ -13,16 +14,6 @@ export function annualHealth(a: Team | Player, year: number) {
   return a.availability;
 }
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
-const incidents = [
-  '발목 염좌',
-  '무릎 염좌',
-  '허벅지 타박상',
-  '햄스트링 긴장',
-  '종아리 통증',
-  '손목 염좌',
-  '허리 경직',
-  '어깨 충돌 증후군',
-];
 type Risk = { b2b: boolean; away: boolean; medical: number; rest: boolean; minutes: number; fatigue: number };
 export function gameRisk(p: Player, ctx: Risk) {
   const h = detailFor(p).hidden;
@@ -31,8 +22,14 @@ export function gameRisk(p: Player, ctx: Risk) {
   const load = ctx.rest ? 0.55 : ctx.minutes === 0 ? 0.64 : ctx.minutes > 34 ? 1.12 : 1;
   const protection = clamp(1 - ctx.medical / 100, 0.72, 1);
   const recovery = 1 + ((p.recovery?.remaining ?? 0) > 0 ? p.recovery!.risk : 0) / 100;
+  const sites = siteHistory(p);
+  const exposure = siteExposure(sites);
+  const head = sites?.head;
+  const concussion = head?.concussion && head.remaining > 15 ? 0.003 : 0;
+  // 재발은 해당 부위의 비중만 2배로 늘린다. 나머지 부위와 급성 질환의 발생률은 유지한다.
   const risk =
-    0.0238 *
+    0.022 *
+    (exposure / 100) *
     age *
     (1.42 - 0.76 * h.durability) *
     fatigue *
@@ -41,7 +38,7 @@ export function gameRisk(p: Player, ctx: Risk) {
     recovery *
     (ctx.b2b ? 1.1 : 1) *
     (ctx.away ? 1.1 : 1);
-  return { risk: clamp(risk, 0, 0.18), illness: 0.003 };
+  return { risk: clamp(risk, 0, 0.18), illness: 0.003, concussion, exposure };
 }
 // §54 · 발생률과 중증도는 분리한다. 결장 장부는 실제 소속팀 경기를 한 번씩 센다.
 export function drawInjury(
@@ -52,27 +49,36 @@ export function drawInjury(
   rng: () => number
 ): PlayerInjury | null {
   if (p.injury?.gamesOut) return null;
-  const { risk, illness } = gameRisk(p, ctx);
+  const { risk, illness, concussion, exposure } = gameRisk(p, ctx);
   const hit = rng();
-  if (hit >= risk + illness) return null;
-  const sick = hit >= risk;
+  if (hit >= risk + illness + concussion) return null;
+  const sick = hit >= risk && hit < risk + illness;
+  const extra = hit >= risk + illness;
   const severity = rng();
   const range = (lo: number, hi: number) => lo + Math.min(hi - lo, Math.floor(rng() * (hi - lo + 1)));
-  let injury = incidents[range(0, incidents.length - 1)];
-  const repeat = p.injuryHistory?.[0]?.injury === injury && (p.recovery?.remaining ?? 0) > 0;
+  const sites = siteHistory(p);
+  const area = selectSite(sites, exposure, rng());
+  let site = sick ? undefined : extra ? ('head' as const) : area;
   let size = severity < 0.39 ? 2 : severity < 0.72 ? 1 : severity < 0.875 ? 3 : severity < 0.983 ? 4 : 5;
-  if (sick) {
-    injury = '급성 질환';
-    size = severity < 0.7 ? 1 : 2;
-  } else if (repeat) size = Math.min(size + 1, 5);
+  const majorDraw = size === 5 && !sick && !extra;
+  if (sick) size = severity < 0.7 ? 1 : 2;
+  else if (!majorDraw && site && (sites?.[site]?.remaining ?? 0) > 0) size = Math.min(size + 1, 5);
   let games =
     size === 1 ? 1 : size === 2 ? range(2, sick ? 4 : 12) : size === 3 ? range(13, 30) : range(31, 75);
+  let injury = site ? diagnosis(site, size) : '급성 질환';
   let major: PlayerInjury['major'];
   let carry = 0;
   if (size === 5) {
     const type = rng();
-    major = type < 0.35 ? 'acl' : type < 0.55 ? 'achilles' : 'other';
-    injury = major === 'acl' ? '전방십자인대 파열' : major === 'achilles' ? '아킬레스건 파열' : '반월판 손상';
+    if (majorDraw) {
+      major = type < 0.35 ? 'acl' : type < 0.55 ? 'achilles' : 'other';
+      site = major === 'achilles' ? 'calf' : 'knee';
+      injury =
+        major === 'acl' ? '전방십자인대 파열' : major === 'achilles' ? '아킬레스건 파열' : '반월판 손상';
+    } else {
+      // 재발로 한 단계 악화된 경우 원래 부위를 유지한다.
+      major = 'other';
+    }
     const played = (t.wins ?? 0) + (t.losses ?? 0);
     games = Math.max(1, 82 - played);
     carry = major === 'acl' ? played : major === 'achilles' ? Math.max(0, played - 15) : 0;
@@ -80,6 +86,7 @@ export function drawInjury(
   return {
     team: t.abbr,
     injury,
+    ...(site ? { site, recurrence: (sites?.[site]?.remaining ?? 0) > 0 } : {}),
     occurred: date,
     missed: 0,
     major,
@@ -127,6 +134,8 @@ export function summerHealth(p: Athlete, year: number) {
       ? {
           team: inj.team,
           injury: inj.injury,
+          site: inj.site,
+          recurrence: inj.recurrence,
           occurred: inj.occurred,
           gamesOut: carry,
           missed: 0,
@@ -156,6 +165,9 @@ export function summerHealth(p: Athlete, year: number) {
     medical: {
       injury,
       injuryHistory: history,
+      injurySites: inj && !injury ? onClearance(p, inj) : siteHistory(p),
+      minuteCapGames: 0,
+      lastPlayedDate: undefined,
       rebound: loss - lasting,
       recovery: major ? { remaining: 20, risk: 40 } : undefined,
       availability: undefined,

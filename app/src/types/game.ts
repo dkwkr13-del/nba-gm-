@@ -11,6 +11,7 @@ export type LoadManagementPlan = 'normal' | 'rest_b2b' | 'minutes_cap' | 'rest_n
 export type InjuryRehabProtocol = 'conservative' | 'standard' | 'accelerated';
 
 export interface Availability {
+  sites?:import('../engine/injurySites').SiteSummary;
   year:number;
   missed:number;
   incidents:number;
@@ -19,6 +20,8 @@ export interface Availability {
 }
 
 export interface PlayerInjury {
+  site?:import('../engine/injurySites').Site;
+  recurrence?:boolean;
   occurred?:string;
   missed?:number;
   rehabElapsed?:number;
@@ -63,6 +66,7 @@ export interface Player {
   serviceRecord?:import('../engine/contractRecord').ServiceRecord;
   availability?: Availability;
   recovery?:{remaining:number; risk:number; assignment?:string};
+  injurySites?:import('../engine/injurySites').InjurySites;
   rebound?:number;
   salarySchedule?:import('../engine/financeBook').SalaryRow[];
   extendedIn?:number;
@@ -145,10 +149,13 @@ export interface FreeAgent {
   serviceYears?:number;
   availability?: Availability;
   recovery?:{remaining:number; risk:number; assignment?:string};
+  injurySites?:import('../engine/injurySites').InjurySites;
   rebound?:number;
   unsignedYears?:number;
   careerId?:string;
   summerInterest?: string[];
+  minuteCapGames?:number;
+  lastPlayedDate?:string;
   injury?: PlayerInjury | null;
   summerFocus?: string;
   declinedOptionLimit?: number;

@@ -1,3 +1,4 @@
+import { medicalRecord } from './injurySites';
 import { recall } from './affiliateRecord';
 import {changeClub,signedService,qualifyingOffer,qualifiesForNtc} from './contractRecord';
 import {targetSize} from './twoWaySeason';
@@ -798,8 +799,7 @@ export function finalizeFaSigningOnState(params: {
     isTwoWay,
     isExpiring: offer.years === 1,
     contractEndYear:nextFaState.offseasonYear+offer.years,
-    injuryHistory:fa.injuryHistory,
-    availability:fa.availability,recovery:fa.recovery,rebound:fa.rebound,
+    ...medicalRecord(fa),
     ovr: fa.ovr,
     ratings: fa.ratings,
     developmentProfile: detailFor(fa),

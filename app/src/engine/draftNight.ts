@@ -1,3 +1,4 @@
+import { medicalRecord } from './injurySites';
 import { clubWantsStash, eligibleForStash, insistsOnStash } from './draftStash';
 import type {
   CBAConfig,
@@ -43,8 +44,8 @@ export function releasedPlayer(p: Player, team: Team, year: number, cba: CBAConf
     developmentProfile: detailFor(p),
     rookieMeta: p.rookieMeta,
     gLeagueStats:p.gLeagueStats,
-    injuryHistory: p.injuryHistory,
-    injury:p.injury,availability:p.availability,recovery:p.recovery,rebound:p.rebound,
+    ...medicalRecord(p),
+    injury:p.injury,
     contractHistory: p.contractHistory,
   };
 }

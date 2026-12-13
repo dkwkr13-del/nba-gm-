@@ -1,3 +1,4 @@
+import { medicalRecord } from './injurySites';
 import { getSeasonCalendarMeta } from './schedule';
 import {changeClub} from './contractRecord';
 import {apronExtras,apronPay,bindCap,bookRelease,convertMle,leagueYear,cancelRelease,payroll} from './financeBook';
@@ -729,8 +730,8 @@ export function advanceDeadlineMarket(params: {
           developmentProfile: detailFor(entry.player),
           rookieMeta: entry.player.rookieMeta,
           gLeagueStats: entry.player.gLeagueStats,
-          injury:entry.player.injury,availability:entry.player.availability,recovery:entry.player.recovery,rebound:entry.player.rebound,
-          injuryHistory:entry.player.injuryHistory, contractHistory:entry.player.contractHistory,
+          injury:entry.player.injury,
+          ...medicalRecord(entry.player), contractHistory:entry.player.contractHistory,
         };
         nextFreeAgents = [faEntry, ...nextFreeAgents];
       }

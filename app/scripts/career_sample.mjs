@@ -384,6 +384,19 @@ for (let i = 0; i < Number(yearArg); i++) {
     record.injuries = measured.medical.injuries;
     record.missed = sum(measured.teams.map((t) => t.absent));
     record.absences = measured.teams.map((t) => t.absent);
+    if (process.env.CHECK_SITES === '1') {
+      const rows = Object.values(measured.medical.sites ?? {});
+      check(rows.length >= 1, '정규시즌 부상 부위 누락');
+      const count = (key) => sum(rows.map((row) => row[key]));
+      check(count('incidents') === record.injuries, '진단 건수 불일치');
+      check(count('missed') === record.missed, '부위별 결장 합계 불일치');
+      check(count('recurrence') === measured.medical.recurring, '재발 기록 불일치');
+      check(count('major') === measured.medical.major, '시즌 아웃 합계 불일치');
+      check(rows.every((row) => Object.values(row).every((v) => Number.isInteger(v) && v >= 0) &&
+        row.major <= row.incidents && row.recurrence <= row.incidents), '부위별 부상 집계 오류');
+      const sick = measured.medical.sites?.illness;
+      check(!sick || (!sick.recurrence && !sick.major), '질병과 부상 혼동');
+    }
     check(measured.count === 1230, 'game count');
     check(measured.tov > 0 && measured.pace > 0 && Number.isFinite(measured.ts), 'shot stats');
     const mins = sum(played.map((v) => v.min)),

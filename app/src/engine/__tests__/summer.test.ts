@@ -80,6 +80,15 @@ describe('서머리그', () => {
     expect(JSON.parse(JSON.stringify(end))).toEqual(JSON.parse(JSON.stringify(restored.offseason.summer)));
     expect(end.phase).toBe('priority');
     expect(end.games).toHaveLength(75);
+    const medical = end.events.filter((e) => /발목 인대 손상|허벅지 근육 긴장/.test(e.message));
+    expect(medical.length).toBeGreaterThan(0);
+    for (const event of medical) {
+      const p = end.squads[event.team].find((v) => v.player.id === event.playerId)!.player;
+      const site = event.message.includes('발목') ? 'ankle' : 'thigh';
+      expect(p.injurySites?.[site]?.cases).toBeGreaterThan(0);
+      const held = ctx.teams.find((t) => t.id === event.team)?.players.find((v) => v.id === p.id);
+      if (held) expect(held.injurySites).toEqual(p.injurySites);
+    }
     expect(new Set(end.games.map((g) => g.gameId)).size).toBe(75);
     for (const t of teams)
       expect(end.games.filter((g) => [g.homeTeamId, g.awayTeamId].includes(t.id))).toHaveLength(5);

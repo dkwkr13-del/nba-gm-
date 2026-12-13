@@ -1,3 +1,4 @@
+import { medicalRecord } from './injurySites';
 import {fillTwoWay} from './twoWaySeason';
 import {earnedService,signedService} from './contractRecord';
 import {bidBudget,campReserve} from './aiFinance';
@@ -245,8 +246,6 @@ export function rolloverToNextSeason(
         salary: p.isTwoWay ? newCba.twoWaySalary : (salaryLines(p,nextYearStart-1).find(r=>r.year===nextYearStart)?.salary??Math.round(p.salary*1.05)),
         ...health.medical,
         fatigue: 0,
-        minuteCapGames: 0,
-        lastPlayedDate: undefined,
         loadManagement: p.loadManagement === 'rest_next' ? 'normal' : p.loadManagement,
         rookieMeta: nextRookieMeta,
         ratings: growth.ratings,
@@ -340,8 +339,7 @@ export function fillUnderstaffedAiRosters(
         injury: fa.injury ?? null,
         summerFocus:fa.summerFocus,
         rookieMeta: fa.rookieMeta,
-        injuryHistory: fa.injuryHistory,
-        availability:fa.availability,recovery:fa.recovery,rebound:fa.rebound,
+        ...medicalRecord(fa),
         contractHistory: [
           ...(fa.contractHistory ?? []),
           {
