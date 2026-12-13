@@ -40,7 +40,27 @@ for (const year of [2027, 2028]) {
   }
   await get().simRestOfDraft();
   assert.equal(get().offseason.stage, 'udfa_tw');
-  if (year === 2027) await get().startNextSeason();
+  if (year === 2027) {
+    await get().startNextSeason();
+    if (process.argv.includes('--renew')) {
+      // 4년 차 가드와 연장 협상하고 역제안이 오면 수락한다. 이듬해 옵션과 합류가 공석을 두고 경쟁한다.
+      const roster = () => get().teams.find((t) => t.id === club);
+      for (const name of ['Nikola Topic', 'Jared McCain']) {
+        const { id } = roster().players.find((p) => p.name === name);
+        const talk = () => roster().finance?.extensions?.[id];
+        let offer = { salary: 10000000, years: 3, raise: 0.05, option: 'none', guarantee: 1 };
+        await get().extendContract(id, offer, false);
+        if (talk()?.status === 'counter') {
+          offer = talk().counter;
+          await get().extendContract(id, offer, false);
+        }
+        assert.equal(talk()?.status, 'agreed', name + ' ' + get().toast?.message);
+        await get().extendContract(id, offer, true);
+        assert.equal(talk()?.status, 'signed');
+        console.log(get().currentDate, name, '연장', offer.salary, offer.years);
+      }
+    }
+  }
 }
 await get().summerAction({ type: 'delegate' });
 const s = get();

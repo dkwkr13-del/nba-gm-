@@ -3,6 +3,25 @@ from save_fixture import export_game, import_game
 from playwright.sync_api import expect
 
 
+def check_amounts(page, expected):
+    """금액과 단위가 함께 읽히고 카드 밖으로 넘치지 않는지 확인한다."""
+    amounts = page.locator("#sl-center .sl-metrics b").filter(has_text="$")
+    expect(amounts).to_have_count(expected)
+    height = page.viewport_size["height"]
+    width = page.viewport_size["width"]
+    for size in (320, 390, 520, 610, 768):
+        page.set_viewport_size({"width": size, "height": height})
+        split = amounts.evaluate_all(
+            """items => items.filter(el => {
+              const r = document.createRange();
+              r.selectNodeContents(el);
+              return r.getClientRects().length !== 1 || el.scrollWidth > el.clientWidth + 1
+            }).map(el => el.textContent)"""
+        )
+        assert not split, (size, "금액 줄바꿈 또는 넘침", split)
+    page.set_viewport_size({"width": width, "height": height})
+
+
 def summer(page, url, folder, errors, samples=None):
     page.set_default_timeout(15000)
     click = page.click
@@ -61,6 +80,7 @@ def summer(page, url, folder, errors, samples=None):
     snap("51-invite")
     mobile("51")
     click("#sl-auto-invites")
+    check_amounts(page, 4)
     snap("52-options")
     for button in page.locator(".sl-options .sl-section:has(button)").all():
         button.locator("button").first.click()
@@ -93,6 +113,7 @@ def summer(page, url, folder, errors, samples=None):
     snap("55-three")
     click("#sl-auto-all")
     expect(center).to_contain_text("48시간 남음")
+    check_amounts(page, 1)
     stage("03-priority", 4)
     expect(center).to_contain_text("48시간 남음")
     snap("56-review")

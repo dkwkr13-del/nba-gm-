@@ -6,6 +6,7 @@ import json
 from playwright.sync_api import expect
 from save_fixture import export_game, import_game
 from ui_check import verify
+from verify_summer import check_amounts
 from verify_world import check_sizes
 
 
@@ -20,6 +21,7 @@ def run(page, url, folder, errors, samples):
     panel = loc("#sl-arrivals")
     expect(panel).to_be_visible(timeout=12000)
     expect(loc(".sl-call")).to_have_count(3)
+    check_amounts(page, 4)
     stage = json.loads(original.read_bytes())["state"]
     owned = next(t for t in stage["teams"] if t["id"] == "OKC")["draftRights"]
     rights = [v for v in owned if v["year"] == 2027]

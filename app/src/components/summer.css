@@ -532,6 +532,13 @@
     grid-template-columns: repeat(auto-fit, minmax(73px, 1fr));
     grid-auto-flow: row;
   }
+  .sl .sl-finance {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    word-break: keep-all;
+  }
+  .sl-finance > div:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
   .sl .sl-roles button,
   .sl-metrics > div,
   .sl-fixtures > div {
@@ -592,6 +599,12 @@
   align-items: center;
   padding: 14px 0;
   overflow-wrap: anywhere;
+}
+.sl-rights p {
+  word-break: keep-all;
+}
+.sl-call > p {
+  text-wrap: balance;
 }
 .sl-call > div, .sl-arrival-budget {
   display: grid;

@@ -366,7 +366,7 @@ function Options({ s, t }: Props) {
           </button>
         </div>
       </div>
-      <div className="sl-metrics">
+      <div className="sl-metrics sl-finance">
         <div>
           행사 예정<b>{money(cost)}</b>
         </div>
@@ -863,7 +863,7 @@ function Squad({ s, t, archive }: { s: Summer; t: Team; archive: boolean }) {
         </div>
       )}
       {!playing && !archive && (
-        <div className="sl-metrics">
+        <div className="sl-metrics sl-finance">
           <div>
             정규 계약<b>{size.standard}/15</b>
           </div>
