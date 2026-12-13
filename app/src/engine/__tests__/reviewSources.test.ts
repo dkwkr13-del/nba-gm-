@@ -7,9 +7,9 @@ describe('시작 계약과 공개 표를 같은 ID, 같은 연도로 비교한�
     const list = openingContracts.map(compareContract);
     expect(list).toHaveLength(526);
     expect(new Set(list.map((r) => r.key)).size).toBe(526);
-    expect(list.filter((r) => r.unresolved)).toHaveLength(38);
+    expect(list.filter((r) => r.unresolved)).toHaveLength(36);
     expect(list.filter((r) => r.unresolved && r.tw)).toHaveLength(0);
-    expect(list.filter((r) => r.action === 'correction')).toHaveLength(11);
+    expect(list.filter((r) => r.action === 'correction')).toHaveLength(13);
     expect(list.find((r) => r.key === 'min-lamelo-ball')).toMatchObject({
       before: 41240000,
       start: 40770520,

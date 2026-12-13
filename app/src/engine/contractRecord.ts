@@ -1,22 +1,34 @@
 import opening from '../data/openingContracts.json';
+import review from '../data/openingReview.json';
 import type { Player, FreeAgent, CBAConfig, ContractOptionType, RookieOption } from '../types/game';
 import type { SalaryRow } from './financeBook';
 
 interface Term {
   years: number;
   openingCap?: number;
+  restoreOption?: boolean;
   correctEnd?: number;
   signed?: number;
   acquired?: number;
   rows?: [number, number, ContractOptionType, string | null][];
 }
 const terms = opening as unknown as Record<string, Term>;
+const draftLabels: Record<string, string> = review.drafts;
 
 // 기준 연도 캠프 시작 전에 채운 경력만 저장한다. FA로 쉰 해에는 경력이 늘어나지 않는다.
 export type ServiceRecord = { year: number; total: number; bird: number; team: number };
 
-export function openingPlayer(p: Player): Player {
-  const t = terms[p.id];
+export function openingPlayer(original: Player): Player {
+  const t = terms[original.id];
+  const draft = draftLabels[original.id] ?? original.draft;
+  const p: Player =
+    t?.restoreOption || draft !== original.draft
+      ? {
+          ...original,
+          draft,
+          contract: t?.restoreOption ? 'RS (2024-28) TO 27-28' : original.contract,
+        }
+      : original;
   if (!t) return p;
   const drafted = Number(p.draft.match(/\d{4}/)?.[0]);
   const firstYear = /\bRS\b/.test(p.contract) && drafted ? drafted : (t.signed ?? 2026);

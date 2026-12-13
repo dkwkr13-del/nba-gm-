@@ -45,7 +45,13 @@ export type ContractLink = {
   move?: string;
   tracker?: string;
   profile?: string;
-  reason?: 'max' | 'separate';
+  reason?: 'max' | 'separate' | 'restored' | 'limit' | 'scale';
+  espn?: { team: string; name: string; id: number; amount: number | null };
+  maximum?: { rate: number; prior: number };
+  selection?: { year: number; pick: number };
+  scale?: { match: boolean; amounts: number[] };
+  precision?: { year: number; before: number; source: 'espn' | 'scale' }[];
+  subsequentDecline?: boolean;
   status: keyof typeof contractLabels;
   action: keyof typeof actionLabels;
 };
@@ -102,7 +108,8 @@ const picks = Object.fromEntries(
 ) as Record<string, PickEvidence>;
 export const sourceBook = {
   teamSource: byTeam,
-  sources: reference.sources as Record<string, Source>,
+  sources: { ...reference.sources, ...compiled.additionalSources } as Record<string, Source>,
+  unmatchedEspn: compiled.unmatchedEspn,
   details: reference.details,
   lottery: reference.lottery,
   contracts: links,

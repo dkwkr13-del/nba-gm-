@@ -4,13 +4,7 @@ import PickExample from './PickExample';
 import type { ExampleIndex } from '../engine/pickExamples';
 import allocations from '../../audit/allocations.json';
 import league from '../data/leagueData.json';
-import {
-  actionLabels,
-  contractLabels,
-  openingContracts,
-  openingPicks,
-  sourceBook,
-} from '../engine/sourceAudit';
+import { contractLabels, openingContracts, openingPicks, sourceBook } from '../engine/sourceAudit';
 import { priorCharges } from '../engine/openingReview';
 import { openingPlayer } from '../engine/contractRecord';
 import { capYear, salaryLines } from '../engine/financeBook';
@@ -56,6 +50,10 @@ const names: Record<string, string> = {
   realgm: 'RealGM 구단별 상세표',
   nbaCap: 'NBA 샐러리캡 발표',
   nbaLac: 'NBA 징계 발표',
+  nbpa: 'NBPA 단체협약',
+  cba2023: 'CBA 제2조 제7절 · PDF',
+  hoopsMax: 'Hoops Rumors 연장 상한',
+  recap2027: '신인 옵션 결정 기록',
   tax23: '2022–23 사치세',
   tax24: '2023–24 사치세',
   tax25: '2024–25 사치세',
@@ -88,11 +86,15 @@ function Sources({ ids }: { ids: (string | undefined)[] }) {
         if (!s) return null;
         const title =
           names[id] ??
-          (id.startsWith('draft')
-            ? id.slice(5) + ' 드래프트'
-            : id.startsWith('p-')
-              ? '개인 기록 · ' + id.slice(2).replaceAll('-', ' ')
-              : 'SalarySwish · ' + id);
+          (id.startsWith('espn-')
+            ? 'ESPN · ' + id.slice(5)
+            : id.startsWith('scale')
+              ? id.slice(5) + '년 신인 급여표'
+              : id.startsWith('draft')
+                ? id.slice(5) + ' 드래프트'
+                : id.startsWith('p-')
+                  ? '개인 기록 · ' + id.slice(2).replaceAll('-', ' ')
+                  : 'SalarySwish · ' + id);
         return (
           <a
             key={id}
@@ -122,6 +124,74 @@ function Facts({ rows }: { rows: [string, string][] }) {
   );
 }
 const optionName = (v?: 'team' | 'player') => (v === 'team' ? '팀 옵션' : v === 'player' ? '선수 옵션' : '');
+function ContractChecks({ audit }: { audit: ReturnType<typeof compareContract> }) {
+  const { espn, maximum, selection, precision, draftChange, scale } = audit;
+  return (
+    <>
+      {maximum && (
+        <section id="au-limit" className="au-check">
+          <h4>
+            2026–27 연장 첫해 상한 <small>CBA 제2조 제7절 (c)</small>
+          </h4>
+          <Facts
+            rows={[
+              ['직전 연봉', usd(maximum.prior)],
+              ['직전 연봉의 105%', usd(maximum.byPrior)],
+              ['확정 캡의 ' + maximum.rate + '%', usd(maximum.byCap)],
+              ['적용 상한', usd(Math.max(maximum.byCap, maximum.byPrior))],
+            ]}
+          />
+        </section>
+      )}
+      {espn && (
+        <div id="au-espn" className="au-check au-line">
+          <span>
+            <b>ESPN · {espn.team}</b>　{espn.name}
+          </span>
+          {espn.amount !== null && <strong>{usd(espn.amount)}</strong>}
+          <span>{espn.verdict}</span>
+        </div>
+      )}
+      {selection && (
+        <div id="au-selection">
+          {draftChange ? (
+            <span>
+              지명 이력　{draftChange.before} → <b>{draftChange.after}</b>
+            </span>
+          ) : (
+            <span>
+              {selection.year}년 {selection.pick <= 30 ? '1' : '2'}라운드 {selection.pick}순위
+            </span>
+          )}
+          {scale && (
+            <small>
+              　{scale.match ? '신인 급여표와 공개 캡 일치' : '신인 급여표와 공개 캡 차이 · 기존액 유지'}
+            </small>
+          )}
+        </div>
+      )}
+      {precision && (
+        <section id="au-precision">
+          <h4>
+            연도별 금액 조정{' '}
+            <small>
+              {precision[0].source === 'espn' ? 'ESPN·SalarySwish 대조' : '신인 급여표·SalarySwish 대조'}
+            </small>
+          </h4>
+          {precision.map((change) => (
+            <div className="au-line" key={change.year}>
+              <b>{season(change.year)}</b>
+              <span>
+                {usd(change.before)} →{' '}
+                {usd(audit.rows.find((r) => r.year === change.year)?.amount ?? undefined)}
+              </span>
+            </div>
+          ))}
+        </section>
+      )}
+    </>
+  );
+}
 function ContractView({ v }: { v: Contract }) {
   const { p, t, ref } = v;
   const audit = compareContract(v);
@@ -147,9 +217,7 @@ function ContractView({ v }: { v: Contract }) {
           </small>
           <h3>{p.name}</h3>
         </div>
-        <span className={'au-pill ' + (ref.action === 'correction' ? 'au-hot' : '')}>
-          {actionLabels[ref.action]}
-        </span>
+        <span className={'au-pill ' + (ref.action === 'correction' ? 'au-hot' : '')}>{audit.policy}</span>
       </header>
       {audit.unresolved ? (
         <div className="au-callout" id="au-unresolved">
@@ -159,7 +227,7 @@ function ContractView({ v }: { v: Contract }) {
       ) : (
         <p>{audit.note}</p>
       )}
-      {ref.action === 'correction' && start.contract !== p.contract && (
+      {start.contract !== p.contract && (
         <small>
           계약 표기　{p.contract} → {start.contract}
         </small>
@@ -181,7 +249,7 @@ function ContractView({ v }: { v: Contract }) {
       {first && (
         <>
           <h4>
-            공개 계약표{' '}
+            SalarySwish 공개 계약표{' '}
             <small>
               2026–27 · {ref.listed} {ref.alias ? '· ' + ref.listedName : ''}
             </small>
@@ -196,6 +264,7 @@ function ContractView({ v }: { v: Contract }) {
           />
         </>
       )}
+      <ContractChecks audit={audit} />
       <h4>
         시즌별 급여 <small>미국 달러</small>
       </h4>
@@ -577,7 +646,11 @@ function ChargeView({ team }: { team: string }) {
 
 const filters = {
   contracts: [
-    ['correction', '수정한 계약'],
+    ['correction', '주요 계약 수정'],
+    ['precision', '달러 단위 조정'],
+    ['restored', '복원한 팀 옵션'],
+    ['espn', 'ESPN 급여 대조'],
+    ['draftChange', '지명 이력 보완'],
     ['unresolved', '판단 보류 · 정규 계약'],
     ['linked', '추가한 연봉표'],
     ['option', '보완한 옵션'],
@@ -624,8 +697,15 @@ export function SourceDesk({ team, start = 'contracts' }: { team: string; start?
             (!filter ||
               v.ref.status === filter ||
               v.ref.action === filter ||
+              (filter === 'precision' && v.ref.precision?.length) ||
+              (filter === 'restored' && v.ref.reason === 'restored') ||
+              (filter === 'espn' && v.ref.espn?.amount != null) ||
+              (filter === 'draftChange' && openingPlayer(v.p).draft !== v.p.draft) ||
               (filter === 'unresolved' && unresolved(v.ref))) &&
-            (!q || normalize([v.p.name, v.p.id, v.ref.listedName].join(' ')).includes(q))
+            (!q ||
+              normalize(
+                [v.p.name, v.p.id, v.ref.listedName, v.ref.espn?.name, v.ref.espn?.id].join(' ')
+              ).includes(q))
         )
       : [];
   const picks =
@@ -697,7 +777,7 @@ export function SourceDesk({ team, start = 'contracts' }: { team: string; start?
                   ['대조 인원', counts.players + '명'],
                   ['검증 명단', counts.listed + '명'],
                   ['정규 연봉표', counts.scheduled + '명'],
-                  ['기간·금액 조정', counts.changes + '명'],
+                  ['주요 계약 수정', counts.changes + '명'],
                 ]
               : [
                   ['전체 원픽', allPicks.length + '장'],
@@ -809,7 +889,11 @@ export function SourceDesk({ team, start = 'contracts' }: { team: string; start?
                           : ''
                       }
                     >
-                      {contractLabels[ref.status]}
+                      {ref.reason === 'restored'
+                        ? '옵션 복원'
+                        : ref.precision?.length && !unresolved(ref)
+                          ? '금액 조정'
+                          : contractLabels[ref.status]}
                     </em>
                   </button>
                 ))}

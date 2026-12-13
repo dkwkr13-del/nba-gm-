@@ -270,6 +270,34 @@
   background: #3a3023;
   color: #ffce77;
 }
+#audit-desk .au-check {
+  background: #0f1d30;
+  border: 1px solid #253954;
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+#audit-desk #au-limit .au-facts {
+  margin-top: 9px;
+}
+#audit-desk #au-limit .au-facts > div:last-child dd,
+#audit-desk #au-espn strong {
+  color: #7ee3c8;
+}
+#audit-desk #au-espn {
+  padding: 9px 12px;
+  justify-content: space-between;
+}
+#audit-desk #au-espn span:last-child {
+  color: #bbcee6;
+}
+#audit-desk #au-selection {
+  overflow-wrap: anywhere;
+  color: #cbdcee;
+  font-size: 13px;
+}
+#audit-desk #au-precision .au-line {
+  gap: 10px;
+}
 #audit-desk .au-callout {
   padding: 10px 12px;
   border-left: 3px solid #eeb355;

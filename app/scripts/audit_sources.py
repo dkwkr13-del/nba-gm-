@@ -9,6 +9,7 @@ import re
 
 import contract_snapshot as snapshots
 import opening_review as review
+import roster_crosscheck as cross
 
 APP = Path(__file__).resolve().parents[1]
 FACTS = APP / "audit" / "observations.json"
@@ -218,6 +219,9 @@ def generate(write=False):
     terms, stats = snapshots.baseline()
     before = stats["연봉표 연결"]
     changes, original_charges = review.build(data, observed)
+    extra, rosters = cross.index()
+    changes["drafts"] = {}
+    assert not set(extra["sources"]) & set(observed["sources"])
     changes["priorTax"] = opening_taxes(data, observed["taxes"])
     assert len(observed["players"]) == 525
     assert len(observed["picks"]) == 420
@@ -248,6 +252,7 @@ def generate(write=False):
             else:
                 assert ref[1] not in used, ref[1]
                 used.add(ref[1])
+                cross.identify(extra, rosters, p, ref, row, changes["drafts"])
                 profile = observed["profiles"].get(ref[1])
                 if profile:
                     row["profile"] = profile["source"]
@@ -282,6 +287,8 @@ def generate(write=False):
             if prior.get("rows"):
                 assert "years" in prior, key
             row.update(status=status, action=action)
+            if ref:
+                cross.align(extra, observed, p, row, ref, prior)
             if prior.get("rows"):
                 for n, (salary, guaranteed, opt, _) in enumerate(prior["rows"]):
                     assert 0 <= guaranteed <= salary and opt in ("none", "PO", "TO"), (
@@ -304,14 +311,18 @@ def generate(write=False):
         for v in observed["picks"].values()
         for k in v[0]
     )
+    assert len(rosters) == 4 and len(links) == len(used) + 1
+    assert sum(v.get("subsequentDecline", False) for v in links.values()) == 7
     payload = dict(
+        additionalSources=extra["sources"],
+        unmatchedEspn=list(rosters.values()),
         contracts=links,
         unmatched=sorted(set(by_slug) - used),
         baseline=before,
         originalCharges=original_charges,
         digests={
             f.name: hashlib.sha256(f.read_bytes()).hexdigest()
-            for f in [OPENING, FACTS, snapshots.SOURCE]
+            for f in [OPENING, FACTS, cross.FACTS, snapshots.SOURCE]
         },
     )
     for path, values in [

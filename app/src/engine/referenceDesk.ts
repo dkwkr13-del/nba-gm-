@@ -29,8 +29,14 @@ function why(ref: ContractEvidence) {
       (ref.team === 'MIA' ? '30' : '25') +
       '%로 시작해 최초 금액의 8%씩 인상하는 계약입니다. 구단과 개인 연봉표를 확인해 반영했습니다.'
     );
-  if (ref.slug === 'luka-doncic')
-    return '공개표의 첫해 금액과 저장소의 금액이 모두 확정 캡의 30%와 다릅니다. 계약 산식이 추가로 확인될 때까지 기존 금액을 유지합니다.';
+  if (ref.reason === 'limit')
+    return '연장 첫해는 확정 캡의 30%가 전년도 급여의 105%보다 높습니다. 해당 상한에서 첫해 금액의 8%씩 올리고 마지막 선수 옵션을 유지했습니다. 공개 계약표의 추정액은 아래에 병기합니다.';
+  if (ref.maximum)
+    return '전년도 급여의 105%가 확정 캡의 35%보다 높아 첫해 상한으로 적용됩니다. 기존 계약표도 같은 금액입니다.';
+  if (ref.reason === 'restored')
+    return '10월 1일에는 4년차 팀 옵션이 남아 있었습니다. 나중에 공개된 거절 결과는 참고용입니다. 게임에서는 행사 여부를 직접 결정할 수 있습니다.';
+  if (ref.reason === 'scale')
+    return '2025년 3순위 신인 급여표와 개인·구단 계약표가 모두 일치해 잔여 세 시즌의 금액을 조정했습니다. 3년차와 4년차는 팀 옵션입니다.';
   if (ref.status === 'moved')
     return (
       ref.move +
@@ -48,6 +54,18 @@ function why(ref: ContractEvidence) {
       : '두 연봉표가 가리키는 같은 금액으로 개막 급여와 팀 총액을 조정했습니다.';
   if (ref.twoWay)
     return '투웨이는 일반 샐러리캡에서 제외합니다. 공개 급여에는 계약 시점에 따른 일할 계산이 포함될 수 있습니다.';
+  if (ref.precision?.length)
+    return (
+      (ref.precision[0].source === 'espn'
+        ? 'ESPN의 급여와 공개 계약표의 기본급·캡 산입액'
+        : '지명 순번별 신인 급여와 공개 캡 산입액') +
+      '이 일치하는 연도는 달러 단위로 조정했습니다.' +
+      (ref.action === 'option'
+        ? ' 옵션도 보완했습니다.'
+        : ref.action === 'linked'
+          ? ' 연도별 계약표도 추가했습니다.'
+          : '')
+    );
   if (ref.action === 'option') return '연도별 금액은 유지하고 개막 당시 남아 있던 옵션을 보완했습니다.';
   if (ref.status === 'round')
     return '개막액과 공개 캡 산입액의 차이가 5천 달러 이내라 기존 금액을 유지했습니다.';
@@ -89,19 +107,22 @@ function discrepancy(
     formatMoney(Math.abs(first.delta!)) +
     (first.delta! > 0 ? ' 높습니다.' : ' 낮습니다.');
   const reason =
-    ref.slug === 'luka-doncic'
-      ? why(ref)
-      : base && base.base === first.amount
-        ? base.incentive === first.delta
-          ? '기존 급여는 공개 기본급과 같고 차액은 공개 인센티브와 같습니다.'
-          : '기존 급여와 공개 기본급은 같습니다.'
-        : base?.incentive
-          ? '공개 기본급과 인센티브도 별도로 확인하세요.'
-          : '';
+    base && base.base === first.amount
+      ? base.incentive === first.delta
+        ? '기존 급여는 공개 기본급과 같고 차액은 공개 인센티브와 같습니다.'
+        : '기존 급여와 공개 기본급은 같습니다.'
+      : base?.incentive
+        ? '공개 기본급과 인센티브도 별도로 확인하세요.'
+        : '';
   const comparison = total
     ? '같은 기간 합계의 차이는 ' + formatMoney(Math.abs(total)) + '입니다.'
     : '연도별 배분이 달라도 총액은 같습니다.';
-  return [note, reason, comparison, ref.slug === 'luka-doncic' ? '' : '기존 계약을 유지했습니다.']
+  return [
+    note,
+    reason,
+    comparison,
+    ref.precision?.length ? '해당 기간의 나머지 조건은 유지했습니다.' : '기존 계약을 유지했습니다.',
+  ]
     .filter(Boolean)
     .join(' ');
 }
@@ -131,8 +152,37 @@ export function compareContract({ p, t, ref }: Contract) {
       delta: g && o && !p.isTwoWay ? o.cap - g.salary : null,
     };
   });
+  const salary = ref.espn?.amount;
+  const first = ref.rows[0];
+  const espn = ref.espn && {
+    ...ref.espn,
+    verdict:
+      salary == null
+        ? '급여 미표기'
+        : salary === first?.base && salary === first?.cap
+          ? '기본급·캡 모두 일치'
+          : salary === first?.base
+            ? '공개 기본급과 일치'
+            : salary === first?.cap && !ref.twoWay
+              ? '공개 캡 산입액과 일치'
+              : salary === start.salary
+                ? '검증 명단 급여와 일치'
+                : '비교 금액과 차이',
+  };
+  const maximum = ref.maximum && {
+    ...ref.maximum,
+    byCap: Math.round((sourceBook.cba.salaryCap * ref.maximum.rate) / 100),
+    byPrior: Math.round((ref.maximum.prior * 105) / 100),
+  };
   return {
     key: p.id,
+    espn,
+    maximum,
+    precision: ref.precision,
+    selection: ref.selection,
+    scale: ref.scale,
+    draftChange: p.draft !== start.draft ? { before: p.draft, after: start.draft } : undefined,
+    subsequentDecline: ref.subsequentDecline,
     name: p.name,
     alias: ref.alias ? ref.listedName : undefined,
     team: t.id,
@@ -141,7 +191,8 @@ export function compareContract({ p, t, ref }: Contract) {
     status: ref.status,
     label: contractLabels[ref.status],
     action: ref.action,
-    policy: actionLabels[ref.action],
+    policy:
+      ref.precision?.length && ref.action === 'baseline' ? '연봉표 정밀 조정' : actionLabels[ref.action],
     unresolved: unresolved(ref),
     note: discrepancy(ref, rows),
     before: ref.action === 'included' ? null : p.salary,
@@ -151,7 +202,12 @@ export function compareContract({ p, t, ref }: Contract) {
       ref.source ?? sourceBook.teamSource.get(t.id),
       ref.tracker,
       ref.profile,
-      ref.reason === 'max' ? 'nbaCap' : undefined,
+      ref.reason === 'max' || maximum ? 'nbaCap' : undefined,
+      ...(maximum ? ['nbpa', 'cba2023', 'hoopsMax'] : []),
+      ref.espn && 'espn-' + ref.espn.team,
+      ref.selection && 'draft' + ref.selection.year,
+      ref.scale && ref.selection && 'scale' + ref.selection.year,
+      ref.subsequentDecline ? 'recap2027' : undefined,
       p.id === 'uta-keyonte-george' ? sourceBook.checked['uta-keyonte-george'].source : undefined,
     ]),
   };
