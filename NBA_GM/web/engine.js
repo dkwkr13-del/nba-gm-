@@ -645,8 +645,8 @@ function boxRec(S, t, act, lines) {   /* 박스 한 줄씩 시즌(p.ss)·플레�
    난수: 경기마다 주 난수 1회로 시드를 받아 엔진 전용 난수(mulberry32)를 쓴다 — 경기 안의 난수 사용량이 바뀌어도 시즌 난수열(부상 등)은 경기 수만큼만 움직인다.
    보정값 출처: 리그 평균(B-Ref 2025-26 정규·2026 플레이오프 팀 경기당, boxaudit 표), 구역별 2점 성공률(설계 추정 — NBA 슛 거리별 리그 평균 근사),
    수비·OVR·숨은 기여·클러치 강도는 여러 시드 장기 시뮬레이션의 팀 승수 분포·실제 선수 기록 비율로 맞춘 설계값(측정은 룰_경기엔진 [ENG-PX]). */
-const PX = { pace: 97.6, poPace: 93.8, poTo: 1.035, poEff: .955, poAst: .86, poNs: .1, Z: [.655, .44, .425], ns: .07, tmReb: .115, stl: .58, kP: .08, kI: .08, kH: .003, kO: .005, kE: .03, kTo: .5, kC: .3, kOff: -.02, kT: .25, kOr: 1, kB: .9, kL: .06, lgStl: 8, lgAst: 78, ftOr: .5, eR: 1.25, eA: 1.25 };
-/* poTo(2026-12-13): 플레이오프 포제션당 실책 배율. 실제 2026 플레이오프 경기당 실책 14.4 = 정규 14.5와 거의 같은데 페이스는 느리다(포제션당 실책이 약 3.5% 많다, B-Ref).
+const PX = { pace: 97.6, poPace: 93.8, poTo: 1.035, poStl: .86, poEff: .955, poAst: .86, poNs: .1, Z: [.655, .44, .425], ns: .07, tmReb: .115, stl: .58, kP: .08, kI: .08, kH: .003, kO: .005, kE: .03, kTo: .5, kC: .3, kOff: -.02, kT: .25, kOr: 1, kB: .9, kL: .06, lgStl: 8, lgAst: 78, ftOr: .5, eR: 1.25, eA: 1.25 };
+/* poTo(2026-12-13): 플레이오프 포제션당 실책 배율. 실제 2026 플레이오프 경기당 실책 14.4 = 정규 14.5와 거의 같은데 페이스는 느리다(포제션당 실책이 약 3.5% 많다, B-Ref). poStl: 플레이오프 실책 중 스틸 비중 — 실제 8.0/14.4 = 56%(정규 8.4/14.5 = 58%)인데 게임은 65%(잘 막는 주전이 오래 뛰어서) → ×0.86.
    같은 실책률을 쓰면 게임 플레이오프 실책이 13.2~13.6(boxaudit B7, 시드 3묶음)으로 낮았다. 1.035 = (14.4/14.5)×(정규 페이스/플레이오프 페이스 97.6/93.8) */
 /* PX: pace·poPace 포제션(팀당 48분) · poEff·poAst·poNs 플레이오프 효율·어시스트·비슈팅 파울 · Z 구역별 리그 2점 성공률(골밑·근거리·중거리) · ns 비슈팅 파울 확률 · tmReb 팀 리바운드 비율 ·
    stl 턴오버 중 스틸 비율(8.4/14.5) · kP·kI 외곽·골밑 수비 능력치 10점당 로짓 · kH 숨은 기여 1점당 · kO 코트 위 OVR 1점당 · kE 기대 점수 차 1점당 · kTo 상대 스틸 → 턴오버 · kC 클러치 값 ·
@@ -741,7 +741,7 @@ function pxGame(S, h, a, ctx) {   /* 한 경기 전체: 결과 {ph, pa, ot, q, L
     if (R() < (po ? PX.poNs : PX.ns)) foul(D, ID);   /* 비슈팅 파울(팀 파울) */
     while (live && play < 6) {
       play++; const ui = pickW(O, IO, 'uw'), x = O.X[ui], s = O.st[ui], stlD = sum(D, ID, 'stl');
-      if (R() < x.to * (po ? PX.poTo : 1) * (1 + PX.kTo * (stlD / PX.lgStl - 1))) { s.tov++; if (R() < clamp(PX.stl * stlD / PX.lgStl, .3, .8)) D.st[pickW(D, ID, 'stl')].stl++; live = false; break; }
+      if (R() < x.to * (po ? PX.poTo : 1) * (1 + PX.kTo * (stlD / PX.lgStl - 1))) { s.tov++; if (R() < clamp(PX.stl * (po ? PX.poStl : 1) * stlD / PX.lgStl, .3, .8)) D.st[pickW(D, ID, 'stl')].stl++; live = false; break; }
       if (R() < x.q) { foul(D, ID); let last = false; for (let f = 0; f < 2; f++) { s.fta++; const mk = R() < x.pft; if (mk) { s.ftm++; s.pts++; sc[off]++; } if (f === 1) last = !mk; }
         if (!last) { live = false; break; } if (R() < PX.tmReb) { if (R() < .3) continue; live = false; break; } const or = sum(O, IO, 'orb') * PX.kOr * PX.ftOr, dr = sum(D, ID, 'drb');
         if (R() < or / (or + dr)) { const j = pickW(O, IO, 'orw'); O.st[j].reb++; O.st[j].orb++; dur += 5; continue; } D.st[pickW(D, ID, 'drw')].reb++; live = false; break; }
