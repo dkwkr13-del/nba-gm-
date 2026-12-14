@@ -68,10 +68,18 @@ def run(page, url, shots):
     expect(loc(".tour-load b")).to_have_text("0")
     for width in [320, 390, 768, 1024, 1500]:
         page.set_viewport_size({"width": width, "height": 965})
-        for key, count in [(8, 3), (9, 6), (10, 2), (11, 8), (0, len(CHECKPOINTS))]:
+        for key in (8, 9, 10, 11, 0):
+            scenes = [s.key for s in CHECKPOINTS if not key or int(s.key[:2]) == key]
+            count = len(scenes)
             click(f'[data-stage="{key}"]')
             expect(loc(".tour-list button")).to_have_count(count)
             expect(loc(".tour-menu option")).to_have_count(count)
+            assert loc(".tour-list button").evaluate_all(
+                "rows=>rows.map(b=>b.dataset.scene)"
+            ) == scenes
+            assert loc(".tour-menu option").evaluate_all(
+                "rows=>rows.map(o=>o.value)"
+            ) == scenes
             assert loc("body").evaluate("b=>b.scrollWidth<=innerWidth+1"), (width, key)
         if width < 700:
             page.select_option(".tour-menu select", "09-question")
@@ -112,6 +120,7 @@ def run(page, url, shots):
         "11-finals": "#po-calendar",
         "08-archive": "#pw-cohort",
     }
+    assert set(screens) == {s.key for s in CHECKPOINTS}
     with TemporaryDirectory() as folder:
         transfer = None
         for scene in CHECKPOINTS:
