@@ -17,7 +17,7 @@ function fromReal(d, t) {
     usgVis: d.usg ? clamp(d.usg + .015, .14, .36) : usgCeil(peak, d.a), latent: d.age <= 24 && rnd() < .15 ? uni(.03, .07) : 0,
     sal: d.sal ? d.sal[0] : 0, years: d.sal && d.sal[0] > 0 ? d.sal.length : 0, sched: d.sal && d.sal.length ? d.sal.slice() : null, opt: d.opt && d.opt.length ? d.opt.map(x => x.slice()) : null,
     rookie: d.ty === 'rookie', draftYear: d.dr && d.dr[0] ? d.dr[0] - 2027 : -9, pick: d.dr && d.dr[2] ? (d.dr[1] === 2 ? 30 + d.dr[2] : d.dr[2]) : null,
-    real: { pos: d.pos, pos2: d.pos2, born: d.born, ht: d.ht, wt: d.wt, cty: d.cty, cc: d.cc, col: d.col, yos: d.yos, num: d.num, dr: d.dr, src: d.src, mp, g: d.g, ss: d.ss, b: d.b, inj: d.inj, ty: d.ty, ng: d.ng, salEst: d.salEst || null } });
+    real: { pos: d.pos, pos2: d.pos2, born: d.born, ht: d.ht, wt: d.wt, cty: d.cty, cc: d.cc, col: d.col, yos: d.yos, num: d.num, dr: d.dr, src: d.src, mp, g: d.g, ss: d.ss, b: d.b, inj: d.inj, ty: d.ty, ng: d.ng, salEst: d.salEst || null, salSrc: d.salSrc || null } });
   if (d.inj) p.flag.push('inj_note');
   return p;
 }

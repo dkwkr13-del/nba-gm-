@@ -14,7 +14,8 @@ const { chromium } = require('playwright'); const path = require('path');
       `${G.picks.length}장(중복 없음 ${uniq}), ${yrs[0]}~${yrs[6]}, 스왑 ${G.pickSwaps.length}·묶음 ${G.pickGroups.length}, 추정 표시 ${G.picks.filter(k => !k.certain).length}장`);
     // S0 연봉 $0 보정
     const zero = Object.values(G.teams).flat().filter(p => !(p.sal > 0)), est = Object.values(G.teams).flat().filter(p => p.real && p.real.salEst);
-    ok('SAL0', !zero.length && est.length === 5 && est.every(p => p.years === 1 && p.sal > 2), `정식 로스터 연봉 0 선수 ${zero.length}명, 추정 연봉 표시 ${est.length}명 (${est.map(p => p.name + ' ' + fmt(p.sal)).join(', ')})`);
+    const esp = Object.values(G.teams).flat().filter(p => p.real && p.real.salSrc);   // ESPN 2026-27 연봉표로 첫해를 바로잡은 계약(최저 연봉 추정 4명 포함)
+    ok('SAL0', !zero.length && est.length === 1 && est.every(p => p.years === 1 && p.sal > 2) && esp.length === 14 && esp.every(p => p.sal > 2), `정식 로스터 연봉 0 선수 ${zero.length}명, 추정 연봉 표시 ${est.length}명 (${est.map(p => p.name + ' ' + fmt(p.sal)).join(', ')}) · ESPN 반영 ${esp.length}명`);
     // P3·P4 보호·스왑 정산 (고정 순번으로 직접 검증, 사본에서)
     const js0 = JSON.stringify({ G, rng: RNG.s });
     { const Y = draftYearNow(), den = G.picks.find(k => k.y === Y && k.rd === 1 && k.orig === ABBR.indexOf('DEN')), to = den.own, n28 = G.picks.find(k => k.y === Y + 1 && k.rd === 1 && k.orig === den.orig);

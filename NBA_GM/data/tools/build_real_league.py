@@ -22,6 +22,22 @@ import collections, json, re, unicodedata, os, math
 D = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.path.dirname(D))
 S = json.load(open(os.path.join(D, '../source/seed_bbr_2026-12-05.json'), encoding='utf-8'))
 R = json.load(open(os.path.join(D, '../source/real_ratings_bbr_2026-11-27.json'), encoding='utf-8'))['players']
+# 원자료(2026-12-05) 뒤 확인한 이동(2026-12-14 보정): 2026-12-03 PHX↔NOP 트레이드(AP 보도) — Jalen Green → NOP, Dejounte Murray → PHX, NOP 2033 2R → PHX
+# (같은 거래의 2032 2R 스왑 권리와 NOP가 받은 현금 $3M은 게임 원장에 2라운드 스왑이 없어 넣지 않는다)
+def _team(ab): return next(t for t in S['teams'] if t['abbr'] == ab)
+for _n, _fr, _to in [('Jalen Green', 'PHX', 'NOP'), ('Dejounte Murray', 'NOP', 'PHX')]:
+    _f, _t = _team(_fr), _team(_to); _p = next((x for x in _f['players'] if x['name'] == _n), None)
+    if _p:
+        _f['players'].remove(_p); _t['players'].append(_p); _amt = (_p['contract']['salaries'] or [0])[0]
+        if _f.get('payroll') is not None: _f['payroll'] -= _amt
+        if _t.get('payroll') is not None: _t['payroll'] += _amt
+for _t in S['teams']:
+    for _k in _t['picks']:
+        if _k.get('year') == 2033 and _k.get('round') == 2 and _k.get('original') == 'NOP' and _k.get('owner') == 'NOP':
+            _t['picks'].remove(_k); _k['owner'] = 'PHX'; _k['note'] = 'NOP 2R (2026-12-03 Murray-Green 트레이드)'; _team('PHX')['picks'].append(_k); break
+else:
+    if not any(k.get('year') == 2033 and k.get('round') == 2 and k.get('original') == 'NOP' for t in S['teams'] for k in t['picks']):
+        _team('PHX')['picks'].append({'year': 2033, 'round': 2, 'original': 'NOP', 'owner': 'PHX', 'protection': None, 'note': 'NOP 2R (2026-12-03 Murray-Green 트레이드)', 'certain': True})
 Q = json.load(open(os.path.join(D, 'engine_quantiles.json')))['q']
 FV = [[70, 1.2], [72, 2.2], [74, 4.5], [76, 8], [78, 13], [80, 18], [82, 23], [84, 28], [86, 33], [88, 38], [90, 44], [93, 50], [96, 56], [99, 62]]
 MIN_MP = 150
@@ -164,6 +180,33 @@ for t in teams.values():
             y = min(p['yos'] or 0, 10); k = min(mins, key=lambda x: (abs(x - y), -x)); v = sorted(mins[k])[len(mins[k]) // 2]
             p['sal'] = [v]; p['salEst'] = f'계약액 원자료 없음 — 같은 데이터의 경력 {k}년 최저 연봉 계약 중앙값 ${v}M로 추정(1년)'
             print('salEst', p['n'], v, 'yos', p['yos'])
+# ESPN 2026-27 연봉표 대조(2026-12-14): Basketball-Reference는 2026년 새 계약을 '총액'만 보여 주어 원자료가 해마다 같은 폭으로 오르도록 나눠 두었다.
+# 2026년에 맺은 계약(연도별 액수가 같은 폭)과 최저 연봉 추정치(salEst)는 ESPN의 실제 2026-27 연봉을 첫해로 쓰고, 총액은 유지한 채 남은 해를 같은 폭으로 다시 나눈다.
+# 같은 선수가 ESPN 표에 두 번 나오면(액수 다름) 건드리지 않는다. 투웨이는 일반 캡 밖이라 제외.
+ESPN = json.load(open(os.path.join(D, '../source/espn_salary_2026-27.json'), encoding='utf-8'))
+_E = collections.defaultdict(set)
+for _n, _tm, _a in ESPN['rows']: _E[(nn(_n), _tm)].add(_a)
+ESPN_FIX = []
+_RAW = {nn(x['name']): x['contract'].get('raw', '') for _, x in allp}
+_NEW26 = lambda n: bool(re.search(r'Signed \d+-yr/\$[\d.]+M [^.]*2026', _RAW.get(nn(n), '')))
+for ab, t in teams.items():
+    for p in t['players']:
+        if p['ty'] == 'twoway': continue
+        e = _E.get((nn(p['n']), ab))
+        if not e or len(e) != 1: continue
+        e = next(iter(e)) / 1e6; old = p['sal'][:]; n = len(old)
+        if abs(old[0] - e) / e < .03: continue
+        even = n >= 2 and _NEW26(p['n']) and all(abs((old[i + 1] - old[i]) - (old[1] - old[0])) < .01 for i in range(n - 1))
+        raw = p.get('salEst') or ''
+        if not (p.get('salEst') or even): continue
+        tot = sum(old)
+        if p.get('salEst') or n == 1: new = [round(e, 3)] + old[1:]
+        else:
+            d = (n * e - tot) / (n * (n - 1) / 2); new = [round(e - i * d, 3) for i in range(n)]
+            if min(new) < .5 * e: continue   # 총액과 ESPN 첫해가 맞지 않는 계약(부분 시즌 등)은 그대로 둔다
+        p['sal'] = new; p.pop('salEst', None); p['salSrc'] = 'ESPN 2026-27 연봉표(2026-12) 첫해 반영' + ('' if n == 1 else ', 총액 유지')
+        if t.get('payroll') is not None: t['payroll'] = round(t['payroll'] + (new[0] - old[0]) * 1e6)
+        ESPN_FIX.append((ab, p['n'], old, new)); print('espn', ab, p['n'], old, '->', new)
 ros = {nn(p['name']) for _, p in allp}
 fa = []
 for k, rr in R.items():
