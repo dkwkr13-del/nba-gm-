@@ -34,7 +34,8 @@ const { chromium } = require('playwright'); const path = require('path');
       if (slide >= 5) ok('S6', Math.abs(q6.sal - q6.slot * .8) < 1e-9 && q6.slotK === 'low' && q6.motiv && q6.motiv.v >= 15 && G.inbox.some(x => /하한 계약 수용/.test(x.title)) && /80% 하한/.test(playerModal(q6.id)), `슬라이드 ${slide}순위 → 80% 계약 ${q6.sal.toFixed(2)}M`);
       else { const t = { t: me0, n: 20, bb: 8 }; q6.slotK = null; q6.sal = rookieSal(20, G.year); G.inbox.length = 0; slotAtPick(t, q6); ok('S6', Math.abs(q6.sal - q6.slot * .8) < 1e-9 && q6.slotK === 'low' && q6.motiv && q6.motiv.v >= 15 && /하한 계약 수용/.test(G.inbox[0].title), `(직접 호출) 80% 계약 ${q6.sal.toFixed(2)}M`); } }
     // S7 대상 아님: AI 지명·2라운드·11픽 이후 상한 이벤트·슬라이드 작음·해외 지명
-    { d = fresh(); const id = findId(x => capHit(x) && lowHit(x)); let c0 = G.inbox.length; const q7 = d.cls.find(x => !x.drafted && !x.overseas); q7.id = id; let i = d.i; while (d.seq[i] === me0) i++; while (d.i < i) aiPickAt(d.i); const e = { t: (me0 + 1) % 30, n: 5, bb: 40 }; slotAtPick(e, Object.assign(q7, { rookie: true }));
+    { d = fresh(); const id = findId(x => capHit(x) && lowHit(x)); const q7 = d.cls.find(x => !x.drafted && !x.overseas); q7.id = id; let i = d.i; while (d.seq[i] === me0) i++; while (d.i < i) aiPickAt(d.i); const c0 = G.inbox.length;   /* 기준은 AI 지명들 뒤(그 사이 다른 소식이 올 수 있다) — 검사는 slotAtPick이 소식을 만들지 않는지 */
+      const e = { t: (me0 + 1) % 30, n: 5, bb: 40 }; slotAtPick(e, Object.assign(q7, { rookie: true }));
       const aiNo = G.inbox.length === c0; const e2 = { t: me0, n: 40, bb: 80 }; slotAtPick(e2, q7); const r2No = G.inbox.length === c0; const e3 = { t: me0, n: 15, bb: 15 }; slotAtPick(e3, q7); const noSlide = G.inbox.length === c0 && !q7.slotK; q7.overseas = true; slotAtPick({ t: me0, n: 5, bb: 40 }, q7); const ovNo = G.inbox.length === c0;
       ok('S7', aiNo && r2No && noSlide && ovNo, `AI ${aiNo} · 2라운드 ${r2No} · 11픽 이후 상한/슬라이드 없음 ${noSlide} · 해외 ${ovNo}`); }
     // S8 세이브 왕복

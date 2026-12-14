@@ -36,7 +36,7 @@ const { chromium } = require('playwright'); const path = require('path');
         ret35.push(Object.values(S).filter(v => v[0] >= 35).length); seasons++;
         if (prev) for (const [id, v] of Object.entries(prev)) { const w = S[id]; if (!w) continue; const a = v[0], k2 = a <= 22 ? '19-22' : a <= 26 ? '23-26' : a <= 29 ? '27-29' : a <= 31 ? '30-31' : a <= 34 ? '32-34' : '35+'; (D[k2] = D[k2] || []).push(w[1] - v[1]);
           if (a <= 23 && v[3] >= .9) (v[2] >= 28 ? mins.hi : v[2] < 12 ? mins.lo : []).push(w[1] - v[1]); }
-        prev = S; if (s === 5) for (const p of G.teams[G.user].slice().sort((x, y) => (x.mpg || 0) - (y.mpg || 0)).slice(0, 3)) { p.age = 35; p.ovr = Math.min(p.ovr, 72); }
+        prev = S; if (s === 5) for (const p of G.teams[G.user].filter(x => x.years >= 2).sort((x, y) => (x.mpg || 0) - (y.mpg || 0)).slice(0, 3)) { p.age = 35; p.ovr = Math.min(p.ovr, 72); }   /* 계약이 남은 선수 중에서(만료 선수는 오프시즌에 FA로 떠나 예고 대상이 아니다) */
         let m = 0; while (G.phase === 'po' && m++ < 400) stepOne(); } }
     const mean = a => a && a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN, M = k => mean(D[k]);
     const pk = {}; for (const h of Object.values(H)) { if (h[0][0] > 23 || h[h.length - 1][0] < 30) continue; let bb = h[0]; for (const v of h) if (v[1] > bb[1]) bb = v; pk[bb[0]] = (pk[bb[0]] || 0) + 1; }
@@ -45,7 +45,7 @@ const { chromium } = require('playwright'); const path = require('path');
     const r35 = mean(ret35);
     ok('G6', r35 >= 8 && r35 <= 30, `35세+ 로스터 선수 시즌당 ${r35.toFixed(1)}명 (B-Ref 2023-24~2025-26 500분+ 35세+ 15~17명, 시뮬은 전 로스터 기준·허용 8~30)`);
     ok('G7', mean(mins.hi) > mean(mins.lo), `23세 이하 건강 시즌 다음 해 변화: 28분+ ${mean(mins.hi).toFixed(2)}(${mins.hi.length}) vs 12분 미만 ${mean(mins.lo).toFixed(2)}(${mins.lo.length})`);
-    ok('G8', hint >= 1, `우리 구단 노장 은퇴 예고(뉴스+소식함) ${hint}건 (출전 최소 3명을 35세·OVR 72 이하로 만든 뒤 오프시즌)`);
+    ok('G8', hint >= 1, `우리 구단 노장 은퇴 예고(뉴스+소식함) ${hint}건 (계약 2년+ 남은 출전 최소 3명을 35세·OVR 72 이하로 만든 뒤 오프시즌)`);
     return out;
   });
   let fail = 0; for (const [id, pass, note] of R) { console.log(`${pass ? 'PASS' : 'FAIL'} ${id} — ${note}`); if (!pass) fail++; }
