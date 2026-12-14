@@ -74,7 +74,7 @@ function repOpinion(r) {
   const conf = r.n <= 3 && r.sdC > 3 ? '영상·기록 위주라 직접 볼 필요가 있습니다' : r.sdC <= 4 ? '확신이 있는 편입니다' : r.sdC <= 6 ? '표본이 조금 더 필요합니다' : '아직 판단을 유보하는 단계입니다';
   return `${now}, ${up}으로 봅니다. ${conf}.${r.sm ? ` (${SPEC_KO[r.spec]} 전문)` : ''}`;
 }
-const rng1 = (x, s) => `${o2kR(x - s)}~${o2kR(x + s)}`;   /* 화면 눈금(2K식, game.js o2k) */
+const rng1 = (x, s) => grRng(x, s);   /* 등급 범위(game.js grRng — 화면 2K식 눈금을 등급으로) */
 // 평가 엇갈림: 현재 보고서끼리 상한 4 이상 또는 현재 기량 3 이상 차이
 function repSplit(p) {
   const R = curReports(p); if (R.length < 2) return null; let a = null, b = null, gap = 0;
@@ -175,5 +175,56 @@ function draftSummary() {
   const reach = L.slice().sort((a, b) => (b.bb - b.n) - (a.bb - a.n))[0], steal = L.slice().sort((a, b) => (a.bb - a.n) - (b.bb - b.n))[0];
   const off = L.filter(e => Math.abs(e.bb - e.n) >= 3).length;
   addMsg({ from: '스카우트팀', title: `${seasonLabel()} 드래프트 결과 분석 — 빅보드 vs 실제 지명`, body: `1라운드 30명 중 빅보드와 3순위 이상 차이 난 지명: ${off}명.\n최대 REACH: ${ABBR[reach.t]} ${reach.n}순위 ${reach.name} (빅보드 ${reach.bb}위${reach.why ? ', ' + reach.why : ''})\n최대 STEAL: ${ABBR[steal.t]} ${steal.n}순위 ${steal.name} (빅보드 ${steal.bb}위)\n각 구단은 자체 스카우팅과 팀 니즈로 보드를 짭니다. 빅보드는 외부 여론일 뿐이며, 누가 옳았는지는 몇 년 뒤에 드러납니다.` });
+}
+
+/* ═══ 선수 카드 스카우팅 리포트 (2026-12-14, 사용자 요청 "선수카드에 스카우팅 리포트 상세하게") ═══
+   실제 프런트가 보는 것만: 우리 관측(game.js obsV·obsSd — 우리 선수는 코치진, 다른 팀은 공개 추정, 후보는 스카우트 종합), 공개 기록 성향(p.tn), 공개 컴바인·경기 기록.
+   숨은 OVR·잠재·정점·성장 난수는 쓰지 않는다. 잠재력은 숫자 대신 말과 등급 범위(스카우트 상한 추정이 있는 젊은 선수만).
+   같은 포지션군 리그 평균과 비교해 강점·약점을 고른다(평균은 원 능력치에서 바로 — rtSync를 부르지 않아 상태 불변). 표시 전용, 주 난수 미사용. */
+let SR_REF = null;
+function srRef() {   /* 포지션군별 화면 능력치 평균·표준편차(하루 한 번 계산) */
+  const key = G.year + ':' + (G.S ? G.S.day : -1) + ':' + G.phase; if (SR_REF && SR_REF.key === key) return SR_REF;
+  const acc = { G: [], W: [], B: [] }; for (const L of Object.values(G.teams)) for (const q of L) if (q.at) acc[rtGrp(q)].push(q.at.map((v, i) => rt2k(RT_AT[i], v)));
+  const ref = { key }; for (const g in acc) { const A = acc[g], n = A.length || 1; const m = RT_AT.map((k, i) => A.reduce((a, r) => a + r[i], 0) / n), sd = RT_AT.map((k, i) => Math.max(4, Math.sqrt(A.reduce((a, r) => a + (r[i] - m[i]) ** 2, 0) / n))); ref[g] = { m, sd }; }
+  return (SR_REF = ref);
+}
+const SR_ROLE = [[93, '리그 최상위 스타'], [88, '올스타급'], [84, '확실한 주전'], [80, '주전급'], [76, '로테이션 핵심'], [72, '로테이션 선수'], [68, '벤치 자원'], [0, '로스터 끝자리·육성 대상']];
+const SR_POS = { PG: '포인트가드', SG: '슈팅가드', SF: '스몰포워드', PF: '파워포워드', C: '센터' };
+const srRole = v => SR_ROLE.find(([t]) => v >= t)[1];
+function srConf(p) { const s = obsSd(p); return s <= .6 ? '확신 높음' : s <= 1.2 ? '어느 정도 확신' : s <= 2 ? '표본이 더 필요' : '판단 유보 단계'; }
+function srStyle(p) {   /* 기록 성향(공개 기록 비율)을 말로: 리그 평균 대비 뚜렷한 것만 */
+  const t = p.tn; if (!t) return []; const o = [];
+  if (t[0] >= .5) o.push('슛의 절반 이상을 3점으로 던지는 슈터형'); else if (t[0] <= .12) o.push('3점을 거의 던지지 않음');
+  if (t[1] >= .42) o.push('림 근처 마무리 위주'); if (t[3] >= .2) o.push('중거리 비중이 큰 편');
+  if (t[4] >= 28) o.push('팀 공격의 중심(사용률 높음)'); else if (t[4] <= 14) o.push('공을 오래 쥐지 않는 역할');
+  if (t[5] >= 28) o.push('주 볼 배급원'); else if (t[5] >= 20) o.push('패스로 기회를 만드는 편');
+  if (t[7] >= .4) o.push('파울을 잘 얻어냄'); if (t[10] >= 22) o.push('수비 리바운드를 적극적으로 걷어냄'); if (t[9] >= 9) o.push('공격 리바운드 가담이 많음');
+  if (t[12] >= 4) o.push('골밑 블록 위협'); if (t[11] >= 2.2) o.push('스틸로 공을 뺏는 수비'); if (t[6] >= 15) o.push('턴오버가 잦은 편');
+  return o.slice(0, 4);
+}
+function srOutlook(p) {   /* 발전 전망: 나이·관측 추이·스카우트 상한(범위)만 */
+  const a = p.age, H = (p.hist || []).filter(h => h[5] != null), tr = H.length >= 2 ? H[H.length - 1][5] - H[H.length - 2][5] : null;
+  const ceil = p.estCeil != null && a <= 24 && (p.draftYear != null ? G.year - p.draftYear <= 3 : true) ? ` 스카우트가 본 상한은 ${ceilShow(p)} 범위입니다.` : '';
+  const base = a <= 21 ? '아직 몸과 기술이 다 자라지 않은 나이라 성장 여지가 큽니다.' : a <= 24 ? '성장 구간이 남아 있어 한두 단계 더 오를 수 있습니다.' : a <= 27 ? '전성기에 들어서는 나이입니다. 큰 변화보다 지금 수준이 이어질 가능성이 큽니다.' : a <= 30 ? '전성기 나이입니다. 운동능력은 서서히 꺾이기 시작할 수 있습니다.' : a <= 33 ? '운동능력부터 하락이 시작되는 나이입니다. 슈팅·농구 IQ가 버팀목입니다.' : '하락 위험이 큰 나이입니다. 큰 부상 뒤에는 기량이 크게 꺾일 수 있습니다.';
+  const t = tr == null ? '' : tr >= 1.5 ? ' 지난 시즌보다 평가가 올라 상승세입니다.' : tr <= -1.5 ? ' 지난 시즌보다 평가가 내려갔습니다.' : '';
+  return base + t + ceil;
+}
+function scoutRepCard(p) {
+  if (!p || typeof obsV !== 'function') return ''; const A = typeof rtShown === 'function' ? rtShown(p) : null, v = o2k(obsV(p)), g = A ? rtGrp(p) : null;
+  const who = obsWho(p), own = isOwnObs(p), R = p.team == null && p.tc != null && typeof curReports === 'function' && G.scouts ? curReports(p) : [];
+  let str = [], wk = [];
+  if (A) { const ref = srRef()[g], z = RT_AT.map((k, i) => [k, (A[i] - ref.m[i]) / ref.sd[i], A[i]]).filter(([k]) => !(g === 'G' && ['intd', 'blk', 'oreb', 'postc', 'hook'].includes(k)));
+    const nm = ([k, , x]) => `${RT_KO[k]} <b class="${grCls(grL(x))}">${grL(x)}</b>`;
+    str = z.filter(x => x[1] >= .6 && x[2] >= 69.5).sort((a, b) => b[1] - a[1]).slice(0, 4).map(nm); wk = z.filter(x => x[1] <= -.6 || x[2] < 49.5).sort((a, b) => a[1] - b[1]).slice(0, 3).map(nm); }   /* 강점 = 포지션 평균보다 뚜렷이 높고 리그 기준 C+ 이상, 약점 = 뚜렷이 낮거나 F */
+  const grp = (ks) => { if (!A) return '—'; const x = ks.reduce((a, k) => a + A[RT_IX[k]], 0) / ks.length; return grL(x); };
+  const sty = srStyle(p), arch = ARCH_KO[p.arch] ? ARCH_KO[p.arch] + (p.arch2 && ARCH_KO[p.arch2] ? ' / ' + ARCH_KO[p.arch2] : '') : '';
+  const src = own ? '코치진 평가 — 훈련·경기를 매일 지켜본 판단이라 범위가 좁습니다' : p.team == null && p.tc != null && !obsMin(p) ? `스카우트 종합 — 현재 보고서 ${R.length}건${R.length ? ` (${[...new Set(R.map(r => r.nm))].join(', ')})` : ', 담당 스카우트 없이 공개 정보뿐'}` : `프로 스카우팅 — 공개 기록·영상 기준(리그 누적 출전 ${Math.round(obsMin(p)).toLocaleString()}분)`;
+  return `<div class="card mt-10"><h3>스카우팅 리포트 <span class="r small dim">${who} · ${srConf(p)}</span></h3>
+  <div class="small"><b>${SR_POS[posKo(p)] || posKo(p)} · ${esc(arch)}</b> — 지금 기량은 <b>${srRole(v)}</b>(OVR ${ovrRng(p)})로 봅니다.</div>
+  <div class="small mt-6"><b>강점</b> ${str.length ? str.join(' · ') : '<span class="dim">리그 수준에서 내세울 무기는 아직 없음</span>'}</div>${wk.length ? `<div class="small mt-4"><b>약점</b> ${wk.join(' · ')}</div>` : ''}
+  <div class="small mt-4"><b>묶음 평가</b> 슈팅 ${grp(['three', 'mid', 'ft'])} · 마무리 ${grp(['close', 'layup', 'dunk'])} · 플레이메이킹 ${grp(['pass', 'handle', 'spdball'])} · 외곽 수비 ${grp(['perim', 'lat', 'stl'])} · 골밑 수비 ${grp(['intd', 'blk', 'diq'])} · 리바운드 ${grp(['oreb', 'dreb'])} · 운동능력 ${grp(['spd', 'acc', 'vert', 'str'])}</div>
+  ${sty.length ? `<div class="small mt-4"><b>플레이 스타일</b> ${sty.join(' · ')}</div>` : ''}
+  <div class="small mt-4"><b>전망</b> ${srOutlook(p)}</div>
+  <div class="small dim mt-6">${src}. 강점·약점은 같은 포지션 리그 선수와 비교한 것입니다. 어디까지 클지는 정해진 숫자가 아니라 관측이 쌓이며 바뀌는 판단입니다.</div></div>`;
 }
 if (typeof module !== 'undefined') module.exports = { posGrp };

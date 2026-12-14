@@ -667,7 +667,7 @@ function normalizeUser() {
 }
 function labelsAndHist(wins) {
   const labels = {}; G.wins = Object.assign({}, wins); if (typeof gevRoleSnap === 'function') gevRoleSnap();
-  for (const t in G.teams) for (const p of G.teams[t]) { const L = label(p, G.year); if (L) labels[L] = (labels[L] || 0) + 1; p.hist.push([G.year, +p.ovr.toFixed(1), +(p.ppg || 0).toFixed(1), +t, L]); }
+  for (const t in G.teams) for (const p of G.teams[t]) { const L = label(p, G.year); if (L) labels[L] = (labels[L] || 0) + 1; p.hist.push([G.year, +p.ovr.toFixed(1), +(p.ppg || 0).toFixed(1), +t, L].concat(typeof histX === 'function' ? histX(p) : [])); }   /* [5~8] 선수 카드용 기록(game.js histX): 그 시즌 우리 평가·폭, 정규시즌·PO 기록 줄 — 표시 전용 */
   return labels;
 }
 /* 드래프트 로터리 — NBA 3-2-1 로터리(이사회 2026-05-28 승인, 2027~2029 드래프트 공식 규정. 2030년부터는 같은 제도를 이어 쓰는 게임 규칙).
@@ -1639,20 +1639,22 @@ function rtMin(p, base) { const w = [.6, .4, .2][G ? G.year : 9] || 0; return w 
 /* 선수 카드: 세부 능력치(공개 추정)·기록 성향. 숨은 실제 OVR이 새지 않게 능력치를 공개 추정 OVR(est) 기준으로 고르게 옮겨 보여 준다. */
 const RT_GRPS = [['운동능력', ['spd', 'acc', 'vert', 'str', 'sta']], ['마무리', ['close', 'layup', 'dunk', 'sdunk']], ['슈팅', ['three', 'mid', 'ft']], ['플레이메이킹', ['pass', 'handle', 'spdball', 'offball', 'hook', 'postc']], ['수비', ['perim', 'lat', 'diq', 'intd', 'blk', 'stl']], ['리바운드·허슬', ['oreb', 'dreb', 'hus']], ['농구 IQ', ['biq', 'siq', 'clutch']]];
 /* 관측 능력치(원 단위): 숨은 OVR과 공개 추정의 차이를 가중치 비례로 옮긴 값 — OVR 식과 맞물리는 내부 눈금 */
-function rtObsRaw(p) { rtSync(p); if (!p.at) return null; const W = RT_W[rtGrp(p)].w, sw = W.reduce((a, b) => a + b, 0) || 1, sh = ((p.est != null ? p.est : p.ovr) - p.ovr) / sw; return p.at.map(v => v + sh); }
+function rtObsRaw(p, c) { rtSync(p); if (!p.at) return null; const W = RT_W[rtGrp(p)].w, sw = W.reduce((a, b) => a + b, 0) || 1, sh = ((c != null ? c : p.est != null ? p.est : p.ovr) - p.ovr) / sw; return p.at.map(v => v + sh); }   /* c: 중심값(기본 공개 추정, 화면은 game.js obsV) */
 function rtObs(p) { const A = rtObsRaw(p); return A && A.map(v => clamp(Math.round(v), 20, 99)); }
 /* 화면 능력치 눈금 25~99: 원 능력치는 리그 백분위를 능력치마다 다른 [하한, 상한]으로 편 값(build-ratings.py MAP, 표본이 적으면 가운데로 축소)이라
    능력치마다 폭이 다르다. 시즌 1 로스터의 기록 보유 선수 459명에서 능력치별 최저·최고(RT_LH)를 25·99로 놓고 선형으로 편다
    (같은 순위가 능력치끼리 비슷한 화면 값이 됨). 성장으로 범위를 넘으면 25·99에서 멈춘다. 포지션 상한(가드 골밑 수비 등)은 그대로 따라온다. */
 const RT_LH = { three: [34, 90], mid: [39, 89], ft: [44, 93], close: [39, 87], layup: [43, 91], dunk: [29, 90], sdunk: [29, 87], hook: [29, 84], postc: [32, 86], pass: [42, 93], handle: [42, 91], spdball: [40, 90], offball: [44, 88], perim: [37, 90], lat: [39, 89], diq: [41, 91], intd: [31, 90], blk: [27, 91], stl: [35, 91], spd: [49, 91], acc: [49, 91], vert: [43, 91], str: [45, 91], sta: [60, 93], hus: [44, 89], biq: [45, 94], siq: [42, 91], clutch: [54, 86], oreb: [25, 89], dreb: [31, 93] };
 const rt2k = (k, v) => { const [lo, hi] = RT_LH[k]; return clamp(Math.round(25 + (v - lo) / (hi - lo) * 74), 25, 99); };
-function rtShown(p) { const A = rtObsRaw(p); return A && A.map((v, i) => rt2k(RT_AT[i], v)); }
+function rtShown(p) { const A = rtObsRaw(p, typeof obsV === 'function' ? obsV(p) : null); return A && A.map((v, i) => rt2k(RT_AT[i], v)); }
+/* 세부 능력치 화면 불확실성(화면 눈금 1 표준편차): 1 + 2 × OVR 추정 폭. 오래 뛴 다른 팀 선수 ±2.6 · 우리 베테랑 ±1.8 · 신인·유망주 ±6~8 */
+const rtSdShown = p => 1 + 2 * (typeof obsSd === 'function' ? obsSd(p) : 1);
 function rtCard(p) {
-  const A = rtShown(p); if (!A) return ''; const t = p.tn, pc = x => Math.round(x * 100) + '%', cell = k => { const v = A[RT_IX[k]]; return `<span class="small">${RT_KO[k]} <b class="${v >= 80 ? 'good' : v < 45 ? 'dim' : ''}">${v}</b></span>`; };
+  const A = rtShown(p); if (!A) return ''; const t = p.tn, pc = x => Math.round(x * 100) + '%', sd = rtSdShown(p), cell = k => { const v = A[RT_IX[k]], g = grR(v - sd, v + sd); return `<span class="small">${RT_KO[k]} <b class="${grCls(grL(v))}">${g}</b></span>`; };
   const rows = RT_GRPS.map(([g, ks]) => `<div class="mt-6"><b class="small">${g}</b> ${ks.map(cell).join(' · ')}</div>`).join('');
   const tn = t ? `<div class="small mt-8"><b>기록 성향</b> 3점 시도 비중 ${pc(t[0])} · 림 근처 ${pc(t[1])} · 자유투 비율 ${t[7].toFixed(2)} · 사용률 ${t[4].toFixed(0)}% · 어시스트 ${t[5].toFixed(0)}% · 리바운드 공격 ${t[9].toFixed(1)}%/수비 ${t[10].toFixed(1)}% · 스틸 ${t[11].toFixed(1)}% · 블록 ${t[12].toFixed(1)}%</div>` : '';
   const src = p.real && p.real.src === 'stats' ? '실제 기록(Basketball-Reference 최근 3시즌, 출전 가중)을 리그 백분위로 옮긴 값에서 출발해 게임 속 성장·쇠퇴를 반영' : '기록이 없어 같은 유형 실제 선수를 본뜬 추정';
-  return `<div class="card mt-10"><h3>세부 능력치 <span class="r small dim">공개 추정 · 25~99(리그 백분위)</span></h3>${rows}${tn}<div class="small dim mt-6">${src}. 경기 기록(리바운드·어시스트·스틸·블록·슛 구성)은 이 성향으로 나뉩니다.</div></div>`;
+  return `<details class="card mt-10"><summary><b>세부 능력치 30개</b> <span class="small dim">${typeof obsWho === 'function' ? obsWho(p) : '공개 추정'} · 등급(범위 = 불확실성) · 눌러서 펼치기</span></summary>${rows}${tn}<div class="small dim mt-6">${src}. 등급은 리그 안 순위 기준(A 상위권 · C 중간 · D 하위권)이고, 범위가 넓을수록 확신이 적습니다. 우리 선수는 코치진이 매일 봐서 좁고, 다른 팀 선수는 리그에서 뛴 시간이 쌓일수록 좁아집니다. 경기 기록(리바운드·어시스트·스틸·블록·슛 구성)은 이 성향으로 나뉩니다.</div></details>`;
 }
 if (false) module.exports = { RT_AT, rtEnsure, rtSync, rtBox, rtF };
 
@@ -1677,8 +1679,39 @@ function o2k(x) { const K = O2K, n = K.length; let y;
   return Math.max(25, Math.min(99, y)); }
 const o2kR = x => Math.round(o2k(x));
 const o2kSig = (x, s) => Math.max(0, Math.round((o2k(x + s) - o2k(x - s)) / 2));   /* 화면 눈금의 ± 폭 */
-function ovrShow(p) { return o2kR(p.est); }
-const ceilShow = p => o2kR(p.estCeil);
+/* 등급 표시(2026-12-14, 사용자 요청 "능력치 숫자로 x 등급으로 표시(불확실성)"): 화면에는 OVR·세부 능력치를 숫자 대신 등급과 범위로 보여 준다.
+   내부 OVR·능력치·공개 추정(est)은 그대로 — 엔진·AI·경제는 이전과 같은 값을 쓴다(결과·밸런스 불변). 보여 주는 값만 바뀐다.
+   등급 눈금(화면 2K식 값 기준): A+ 95 · A 90 · A- 86 · B+ 82 · B 78 · B- 74 · C+ 70 · C 66 · C- 62 · D+ 58 · D 54 · D- 50 · 그 아래 F.
+   OVR로는 A+ 리그 최상위 몇 명 · A 올스타급 · A-/B+ 주전 · B/B- 로테이션 · C 벤치 끝.
+   불확실성(1 표준편차, 내부 OVR 단위):
+   - 드래프트 후보(팀 없음·지명 전): 스카우트 종합 평가의 폭 sdN(scouting.js — 보고서 수·관찰 경기·파견·워크아웃·엇갈림이 반영).
+   - 리그 선수: 공개 추정 오차 0.8 + 2.2·e^(−누적 출전분/2000)(engine.js grow와 같은 식). 신인·출전 적은 선수는 넓고, 오래 뛴 선수는 좁다.
+   - 우리 선수: 코치진이 매일 보므로 공개 추정과 숨은 실제 값의 가운데를 보고(관측 오차 절반), 폭도 절반.
+   표시 계산은 해시·결정적 — 주 난수 미사용. */
+const GR_T = [[95, 'A+'], [90, 'A'], [86, 'A-'], [82, 'B+'], [78, 'B'], [74, 'B-'], [70, 'C+'], [66, 'C'], [62, 'C-'], [58, 'D+'], [54, 'D'], [50, 'D-']];
+function grL(v) { for (const [t, l] of GR_T) if (v >= t - .5) return l; return 'F'; }   /* 화면 값(25~99) → 등급 */
+const grR = (lo, hi) => { const a = grL(Math.min(lo, hi)), b = grL(Math.max(lo, hi)); return a === b ? a : `${a}~${b}`; };
+const grCls = l => l[0] === 'A' ? 'good' : l[0] === 'F' || l[0] === 'D' ? 'dim' : '';
+const isOwnObs = p => !!(G && p && p.team != null && p.team === G.user);
+const obsMin = p => (p.cmin != null ? p.cmin : (p.real && p.real.mp) || 0);
+function obsSd(p) {   /* 우리 추정의 1 표준편차(내부 OVR 단위) */
+  if (p.team == null && p.tc != null && p.sdN != null && !obsMin(p)) return Math.max(.6, p.sdN);
+  const s = .8 + 2.2 * Math.exp(-obsMin(p) / 2000); return isOwnObs(p) ? s * .5 : s;
+}
+function obsV(p) { const e = p.est != null ? p.est : p.ovr; return isOwnObs(p) ? e + .5 * (p.ovr - e) : e; }   /* 화면 중심값(내부 단위) */
+function ovrShow(p) { return grL(o2k(obsV(p))); }   /* 목록·문장용: 가운데 등급 */
+function ovrRng(p) { const v = obsV(p), s = obsSd(p); return grR(o2k(v - s), o2k(v + s)); }   /* 카드용: 범위 */
+const obsWho = p => isOwnObs(p) ? '코치진 평가' : p.team == null && p.tc != null && !obsMin(p) ? '스카우트 종합' : obsMin(p) < 1500 ? '표본 적은 추정' : '공개 추정';   /* 범위의 근거(말) */
+const grRng = (x, s) => grR(o2k(x - s), o2k(x + s));   /* 추정치 x ± s(내부 단위) → 등급 범위 */
+/* 선수 카드 시즌 기록(2026-12-14): 시즌 끝(labelsAndHist) p.hist 항목 뒤에 붙인다 — [5] 그 시즌 화면 평가 중심값(obsV) · [6] 폭(obsSd) · [7] 정규시즌 줄 · [8] 플레이오프 줄.
+   줄 = [경기, 분, 득점, 리바, 어시, 스틸, 블록, 턴오버, 야투 성공, 시도, 3점 성공, 시도, 자유투 성공, 시도](합계). 표시 전용 — 엔진·AI는 읽지 않는다(cba birdN은 항목 수만 센다). */
+const HX_F = ['g', 'min', 'pts', 'reb', 'ast', 'stl', 'blk', 'tov', 'fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta'];
+const hxLine = z => z && z.g ? HX_F.map(f => Math.round(z[f] || 0)) : null;   /* 저장 크기: 선수-시즌당 약 60바이트 */
+function histX(p) {
+  let po = null; if (p.ps) { const z = {}; for (const r of p.ps) if (r) for (const f of HX_F) z[f] = (z[f] || 0) + (r[f] || 0); po = hxLine(z); }
+  return [+obsV(p).toFixed(1), +obsSd(p).toFixed(2), hxLine(p.ss), po];
+}
+const ceilShow = p => grRng(p.estCeil, p.sdC != null ? p.sdC : p.sig * (p.m || 1));
 
 // ── 소식함 ──
 function addMsg(m) {
@@ -4782,7 +4815,7 @@ function repOpinion(r) {
   const conf = r.n <= 3 && r.sdC > 3 ? '영상·기록 위주라 직접 볼 필요가 있습니다' : r.sdC <= 4 ? '확신이 있는 편입니다' : r.sdC <= 6 ? '표본이 조금 더 필요합니다' : '아직 판단을 유보하는 단계입니다';
   return `${now}, ${up}으로 봅니다. ${conf}.${r.sm ? ` (${SPEC_KO[r.spec]} 전문)` : ''}`;
 }
-const rng1 = (x, s) => `${o2kR(x - s)}~${o2kR(x + s)}`;   /* 화면 눈금(2K식, game.js o2k) */
+const rng1 = (x, s) => grRng(x, s);   /* 등급 범위(game.js grRng — 화면 2K식 눈금을 등급으로) */
 // 평가 엇갈림: 현재 보고서끼리 상한 4 이상 또는 현재 기량 3 이상 차이
 function repSplit(p) {
   const R = curReports(p); if (R.length < 2) return null; let a = null, b = null, gap = 0;
@@ -4883,6 +4916,57 @@ function draftSummary() {
   const reach = L.slice().sort((a, b) => (b.bb - b.n) - (a.bb - a.n))[0], steal = L.slice().sort((a, b) => (a.bb - a.n) - (b.bb - b.n))[0];
   const off = L.filter(e => Math.abs(e.bb - e.n) >= 3).length;
   addMsg({ from: '스카우트팀', title: `${seasonLabel()} 드래프트 결과 분석 — 빅보드 vs 실제 지명`, body: `1라운드 30명 중 빅보드와 3순위 이상 차이 난 지명: ${off}명.\n최대 REACH: ${ABBR[reach.t]} ${reach.n}순위 ${reach.name} (빅보드 ${reach.bb}위${reach.why ? ', ' + reach.why : ''})\n최대 STEAL: ${ABBR[steal.t]} ${steal.n}순위 ${steal.name} (빅보드 ${steal.bb}위)\n각 구단은 자체 스카우팅과 팀 니즈로 보드를 짭니다. 빅보드는 외부 여론일 뿐이며, 누가 옳았는지는 몇 년 뒤에 드러납니다.` });
+}
+
+/* ═══ 선수 카드 스카우팅 리포트 (2026-12-14, 사용자 요청 "선수카드에 스카우팅 리포트 상세하게") ═══
+   실제 프런트가 보는 것만: 우리 관측(game.js obsV·obsSd — 우리 선수는 코치진, 다른 팀은 공개 추정, 후보는 스카우트 종합), 공개 기록 성향(p.tn), 공개 컴바인·경기 기록.
+   숨은 OVR·잠재·정점·성장 난수는 쓰지 않는다. 잠재력은 숫자 대신 말과 등급 범위(스카우트 상한 추정이 있는 젊은 선수만).
+   같은 포지션군 리그 평균과 비교해 강점·약점을 고른다(평균은 원 능력치에서 바로 — rtSync를 부르지 않아 상태 불변). 표시 전용, 주 난수 미사용. */
+let SR_REF = null;
+function srRef() {   /* 포지션군별 화면 능력치 평균·표준편차(하루 한 번 계산) */
+  const key = G.year + ':' + (G.S ? G.S.day : -1) + ':' + G.phase; if (SR_REF && SR_REF.key === key) return SR_REF;
+  const acc = { G: [], W: [], B: [] }; for (const L of Object.values(G.teams)) for (const q of L) if (q.at) acc[rtGrp(q)].push(q.at.map((v, i) => rt2k(RT_AT[i], v)));
+  const ref = { key }; for (const g in acc) { const A = acc[g], n = A.length || 1; const m = RT_AT.map((k, i) => A.reduce((a, r) => a + r[i], 0) / n), sd = RT_AT.map((k, i) => Math.max(4, Math.sqrt(A.reduce((a, r) => a + (r[i] - m[i]) ** 2, 0) / n))); ref[g] = { m, sd }; }
+  return (SR_REF = ref);
+}
+const SR_ROLE = [[93, '리그 최상위 스타'], [88, '올스타급'], [84, '확실한 주전'], [80, '주전급'], [76, '로테이션 핵심'], [72, '로테이션 선수'], [68, '벤치 자원'], [0, '로스터 끝자리·육성 대상']];
+const SR_POS = { PG: '포인트가드', SG: '슈팅가드', SF: '스몰포워드', PF: '파워포워드', C: '센터' };
+const srRole = v => SR_ROLE.find(([t]) => v >= t)[1];
+function srConf(p) { const s = obsSd(p); return s <= .6 ? '확신 높음' : s <= 1.2 ? '어느 정도 확신' : s <= 2 ? '표본이 더 필요' : '판단 유보 단계'; }
+function srStyle(p) {   /* 기록 성향(공개 기록 비율)을 말로: 리그 평균 대비 뚜렷한 것만 */
+  const t = p.tn; if (!t) return []; const o = [];
+  if (t[0] >= .5) o.push('슛의 절반 이상을 3점으로 던지는 슈터형'); else if (t[0] <= .12) o.push('3점을 거의 던지지 않음');
+  if (t[1] >= .42) o.push('림 근처 마무리 위주'); if (t[3] >= .2) o.push('중거리 비중이 큰 편');
+  if (t[4] >= 28) o.push('팀 공격의 중심(사용률 높음)'); else if (t[4] <= 14) o.push('공을 오래 쥐지 않는 역할');
+  if (t[5] >= 28) o.push('주 볼 배급원'); else if (t[5] >= 20) o.push('패스로 기회를 만드는 편');
+  if (t[7] >= .4) o.push('파울을 잘 얻어냄'); if (t[10] >= 22) o.push('수비 리바운드를 적극적으로 걷어냄'); if (t[9] >= 9) o.push('공격 리바운드 가담이 많음');
+  if (t[12] >= 4) o.push('골밑 블록 위협'); if (t[11] >= 2.2) o.push('스틸로 공을 뺏는 수비'); if (t[6] >= 15) o.push('턴오버가 잦은 편');
+  return o.slice(0, 4);
+}
+function srOutlook(p) {   /* 발전 전망: 나이·관측 추이·스카우트 상한(범위)만 */
+  const a = p.age, H = (p.hist || []).filter(h => h[5] != null), tr = H.length >= 2 ? H[H.length - 1][5] - H[H.length - 2][5] : null;
+  const ceil = p.estCeil != null && a <= 24 && (p.draftYear != null ? G.year - p.draftYear <= 3 : true) ? ` 스카우트가 본 상한은 ${ceilShow(p)} 범위입니다.` : '';
+  const base = a <= 21 ? '아직 몸과 기술이 다 자라지 않은 나이라 성장 여지가 큽니다.' : a <= 24 ? '성장 구간이 남아 있어 한두 단계 더 오를 수 있습니다.' : a <= 27 ? '전성기에 들어서는 나이입니다. 큰 변화보다 지금 수준이 이어질 가능성이 큽니다.' : a <= 30 ? '전성기 나이입니다. 운동능력은 서서히 꺾이기 시작할 수 있습니다.' : a <= 33 ? '운동능력부터 하락이 시작되는 나이입니다. 슈팅·농구 IQ가 버팀목입니다.' : '하락 위험이 큰 나이입니다. 큰 부상 뒤에는 기량이 크게 꺾일 수 있습니다.';
+  const t = tr == null ? '' : tr >= 1.5 ? ' 지난 시즌보다 평가가 올라 상승세입니다.' : tr <= -1.5 ? ' 지난 시즌보다 평가가 내려갔습니다.' : '';
+  return base + t + ceil;
+}
+function scoutRepCard(p) {
+  if (!p || typeof obsV !== 'function') return ''; const A = typeof rtShown === 'function' ? rtShown(p) : null, v = o2k(obsV(p)), g = A ? rtGrp(p) : null;
+  const who = obsWho(p), own = isOwnObs(p), R = p.team == null && p.tc != null && typeof curReports === 'function' && G.scouts ? curReports(p) : [];
+  let str = [], wk = [];
+  if (A) { const ref = srRef()[g], z = RT_AT.map((k, i) => [k, (A[i] - ref.m[i]) / ref.sd[i], A[i]]).filter(([k]) => !(g === 'G' && ['intd', 'blk', 'oreb', 'postc', 'hook'].includes(k)));
+    const nm = ([k, , x]) => `${RT_KO[k]} <b class="${grCls(grL(x))}">${grL(x)}</b>`;
+    str = z.filter(x => x[1] >= .6 && x[2] >= 69.5).sort((a, b) => b[1] - a[1]).slice(0, 4).map(nm); wk = z.filter(x => x[1] <= -.6 || x[2] < 49.5).sort((a, b) => a[1] - b[1]).slice(0, 3).map(nm); }   /* 강점 = 포지션 평균보다 뚜렷이 높고 리그 기준 C+ 이상, 약점 = 뚜렷이 낮거나 F */
+  const grp = (ks) => { if (!A) return '—'; const x = ks.reduce((a, k) => a + A[RT_IX[k]], 0) / ks.length; return grL(x); };
+  const sty = srStyle(p), arch = ARCH_KO[p.arch] ? ARCH_KO[p.arch] + (p.arch2 && ARCH_KO[p.arch2] ? ' / ' + ARCH_KO[p.arch2] : '') : '';
+  const src = own ? '코치진 평가 — 훈련·경기를 매일 지켜본 판단이라 범위가 좁습니다' : p.team == null && p.tc != null && !obsMin(p) ? `스카우트 종합 — 현재 보고서 ${R.length}건${R.length ? ` (${[...new Set(R.map(r => r.nm))].join(', ')})` : ', 담당 스카우트 없이 공개 정보뿐'}` : `프로 스카우팅 — 공개 기록·영상 기준(리그 누적 출전 ${Math.round(obsMin(p)).toLocaleString()}분)`;
+  return `<div class="card mt-10"><h3>스카우팅 리포트 <span class="r small dim">${who} · ${srConf(p)}</span></h3>
+  <div class="small"><b>${SR_POS[posKo(p)] || posKo(p)} · ${esc(arch)}</b> — 지금 기량은 <b>${srRole(v)}</b>(OVR ${ovrRng(p)})로 봅니다.</div>
+  <div class="small mt-6"><b>강점</b> ${str.length ? str.join(' · ') : '<span class="dim">리그 수준에서 내세울 무기는 아직 없음</span>'}</div>${wk.length ? `<div class="small mt-4"><b>약점</b> ${wk.join(' · ')}</div>` : ''}
+  <div class="small mt-4"><b>묶음 평가</b> 슈팅 ${grp(['three', 'mid', 'ft'])} · 마무리 ${grp(['close', 'layup', 'dunk'])} · 플레이메이킹 ${grp(['pass', 'handle', 'spdball'])} · 외곽 수비 ${grp(['perim', 'lat', 'stl'])} · 골밑 수비 ${grp(['intd', 'blk', 'diq'])} · 리바운드 ${grp(['oreb', 'dreb'])} · 운동능력 ${grp(['spd', 'acc', 'vert', 'str'])}</div>
+  ${sty.length ? `<div class="small mt-4"><b>플레이 스타일</b> ${sty.join(' · ')}</div>` : ''}
+  <div class="small mt-4"><b>전망</b> ${srOutlook(p)}</div>
+  <div class="small dim mt-6">${src}. 강점·약점은 같은 포지션 리그 선수와 비교한 것입니다. 어디까지 클지는 정해진 숫자가 아니라 관측이 쌓이며 바뀌는 판단입니다.</div></div>`;
 }
 if (false) module.exports = { posGrp };
 
@@ -9742,7 +9826,7 @@ const empty = t => `<div class="scrow empty">${t}</div>`;
 /* 정렬되는 선수 표: ptable('roster', 선수목록, p => `<td>…행 끝 칸…</td>`, { head: '<th></th>', def: null })
    열 키는 화면에 보이는 값만. 같은 표(id)의 정렬 상태는 UI.sort에 남아 다시 그려도 유지된다. 한 번 더 누르면 반대, 세 번째는 기본 순서. */
 const PT_COLS = [
-  ['name', '이름', '', p => p.name], ['pos', '포지션', '', p => posKo(p)], ['age', '나이', 'r', p => p.age], ['ovr', 'OVR', 'r', p => ovrShow(p)],
+  ['name', '이름', '', p => p.name], ['pos', '포지션', '', p => posKo(p)], ['age', '나이', 'r', p => p.age], ['ovr', 'OVR', 'r', p => obsV(p)],
   [null, '', 'hm'], ['arch', '아키타입', 'hm', p => ARCH_KO[p.arch] || p.arch], ['pts', 'PTS', 'r hm', p => p.ss && p.ss.g ? p.ss.pts / p.ss.g : -1],   /* hm: 좁은 화면에서 숨김 */
   ['rb', 'REB/AST', 'r hm', p => p.ss && p.ss.g ? (p.ss.reb + p.ss.ast) / p.ss.g : -1], ['sal', '계약', 'r', p => p.sal], [null, '라벨', '']];
 function ptable(id, list, extra = () => '', o = {}) {
@@ -10338,7 +10422,7 @@ function todoList() {
   if (ph === 'pre' || ph === 'off') { L.push({ t: '로스터 14~15명 유지', s: `현재 ${n}명${n > 15 ? ' — 개막 전 방출 필요(미조치 시 자동 방출)' : ''}`, ok: n >= 14 && n <= 15, go: 'roster' });
     L.push({ t: '재계약 대기 선수 처리', s: G.pending.length ? G.pending.map(p => p.name).join(', ') : '대기 없음', ok: !G.pending.length, go: 'market', sub: 'resign' });
     L.push({ t: '페이롤 택스 라인 이하', s: `${mon(pay)} / 택스 ${mon(tax)}`, ok: pay <= tax, go: 'finance' });
-    L.push({ t: 'FA 시장 점검', s: `상위 FA ${G.fa.filter(p => p.est >= 74).length}명 (${o2kR(74)}+) 대기 중`, ok: G.flags.fa, go: 'market', sub: 'fa' });
+    L.push({ t: 'FA 시장 점검', s: `상위 FA ${G.fa.filter(p => p.est >= 74).length}명 (${grL(o2k(74))} 이상) 대기 중`, ok: G.flags.fa, go: 'market', sub: 'fa' });
     L.push({ t: '스카우트 배치 점검', s: uncoveredRegions().length ? '미담당: ' + uncoveredRegions().join(', ') : '모든 지역 담당 배치', ok: !uncoveredRegions().length || G.flags.scoutLook, go: 'scout', sub: 'team' });
     L.push({ t: '결정할 일 처리', s: crit ? `${crit}건` : '없음', ok: !crit, go: 'inbox' }); }
   if (ph === 'reg') { L.push({ t: '결정할 일 처리', s: crit ? `${crit}건 대기` : '없음', ok: !crit, go: 'inbox' }); L.push({ t: '로스터 14명 이상', s: `현재 ${n}명`, ok: n >= 14, go: 'roster' });
@@ -10610,9 +10694,9 @@ function draftRoom() {
   ${i < 60 ? `<div class="fx fx-c g12 my-6">${logo(cur, 'lg')}<div><b class="fs-18">${mine ? '지금 우리 차례입니다' : teamName(cur) + ' 지명 중'}</b><div class="small muted">${mine ? '오른쪽 후보에서 지명하세요 · 추정 오차를 감안하세요' : ''}</div></div></div>${mine ? `<button class="btn g" data-a="dpick" data-v="${rec.id}">추천 지명: ${rec.name}</button>${passOk() ? `<div class="mt-8 small muted">로스터가 ${G.teams[me()].length}명으로 가득 찼습니다. 2라운드 지명은 포기할 수 있습니다.</div><div class="mt-6">${btn('지명 포기', 'dpass', { s: 1 })} ${btn('포기하고 현금 수령', 'dpass', { s: 1, k: 'cash', title: '$1M × 물가' })}</div>` : ''}` : `<button class="btn p" data-a="dtomine">${myNext >= 0 ? '우리 차례로' : '드래프트 마무리'}</button>`}` : `<button class="btn g" data-a="dfinish">오프시즌으로 →</button>`}
   ${dtCard()}
   <div class="mt-14"><b class="small">지명 현황</b>${draftLogHtml(d.log.slice(-14).reverse())}</div></div>
-  <div class="card"><h3>남은 후보 <span class="r">공개 빅보드 순 · 🛋 그린룸 초청(상위 20명 중 일부는 자택 대기) · 추정은 우리 스카우트</span></h3><div class="mh620 oa"><table class="mrows"><tr><th>BB</th><th>이름</th><th class="r">나이</th><th class="r">현재</th><th class="r">잠재</th>${mine ? '<th></th>' : ''}</tr>${rem.slice(0, 24).map(p => `<tr><td class="dim">${d.cls.indexOf(p) + 1}</td><td class="clk nm" data-a="prospect" data-v="${p.id}">${p.name}${pressGreenTag(p)}${typeof wkTag === 'function' ? wkTag(p) : ''}${typeof cmbMedTag === 'function' ? cmbMedTag(p) : ''}${curReports(p).length > 1 && repSplit(p) ? ' <span class="bad small">엇갈림</span>' : ''}<div class="small muted">${posKo(p)} · ${ARCH_KO[p.arch] || p.arch}${p.overseas ? ' · 해외' : ''}</div></td><td class="r" data-l="나이">${p.age}</td><td class="r" data-l="현재"><b>${ovrShow(p)}</b><span class="dim small">±${sigNow(p)}</span></td><td class="r" data-l="잠재"><b>${ceilShow(p)}</b><span class="dim small">±${sigCeil(p)}</span></td>${mine ? `<td><button class="btn s p" data-a="dpick" data-v="${p.id}">지명</button></td>` : ''}</tr>`).join('')}</table></div></div></div>`;
+  <div class="card"><h3>남은 후보 <span class="r">공개 빅보드 순 · 🛋 그린룸 초청(상위 20명 중 일부는 자택 대기) · 추정은 우리 스카우트</span></h3><div class="mh620 oa"><table class="mrows"><tr><th>BB</th><th>이름</th><th class="r">나이</th><th class="r">현재</th><th class="r">상한</th>${mine ? '<th></th>' : ''}</tr>${rem.slice(0, 24).map(p => `<tr><td class="dim">${d.cls.indexOf(p) + 1}</td><td class="clk nm" data-a="prospect" data-v="${p.id}">${p.name}${pressGreenTag(p)}${typeof wkTag === 'function' ? wkTag(p) : ''}${typeof cmbMedTag === 'function' ? cmbMedTag(p) : ''}${curReports(p).length > 1 && repSplit(p) ? ' <span class="bad small">엇갈림</span>' : ''}<div class="small muted">${posKo(p)} · ${ARCH_KO[p.arch] || p.arch}${p.overseas ? ' · 해외' : ''}</div></td><td class="r" data-l="나이">${p.age}</td><td class="r" data-l="현재"><b>${ovrRng(p)}</b></td><td class="r" data-l="상한"><b>${ceilShow(p)}</b></td>${mine ? `<td><button class="btn s p" data-a="dpick" data-v="${p.id}">지명</button></td>` : ''}</tr>`).join('')}</table></div></div></div>`;
 }
-const draftLogHtml = L => `<table>${L.map(x => x.pass ? `<tr class="${x.t === me() ? 'me' : ''}"><td class="dim">${x.n}</td><td>${logo(x.t, 'sm')} ${ABBR[x.t]}</td><td class="muted" colspan="2">지명 포기${x.cash ? ' (현금 수령)' : ''} — 미지명 처리</td></tr>` : `<tr class="${x.t === me() ? 'me' : ''}"><td class="dim">${x.n}</td><td>${logo(x.t, 'sm')} ${ABBR[x.t]}${x.via != null ? ` <span class="dim small">(${ABBR[x.via]} 픽)</span>` : ''}${x.rt != null ? ` <span class="small">→ ${ABBR[x.rt]} <span class="dim">(권리 이적)</span></span>` : ''}</td><td>${x.name}${x.stash ? ` <span class="small hot">${x.stash === 'decl' ? '해외 잔류 선언' : '해외 스태시'}</span>` : ''}${x.bb ? `<div class="small dim">빅보드 ${x.bb}위${dvTag(x.bb - x.n)}${x.why && x.t !== me() ? ' · ' + x.why + (x.fit && x.why !== '빅보드 존중' ? ' (' + x.fit + ')' : '') : ''}</div>` : ''}</td><td class="r muted">${x.age}세 · ${o2kR(x.est)}/${o2kR(x.ec)}</td></tr>`).join('')}</table>`;
+const draftLogHtml = L => `<table>${L.map(x => x.pass ? `<tr class="${x.t === me() ? 'me' : ''}"><td class="dim">${x.n}</td><td>${logo(x.t, 'sm')} ${ABBR[x.t]}</td><td class="muted" colspan="2">지명 포기${x.cash ? ' (현금 수령)' : ''} — 미지명 처리</td></tr>` : `<tr class="${x.t === me() ? 'me' : ''}"><td class="dim">${x.n}</td><td>${logo(x.t, 'sm')} ${ABBR[x.t]}${x.via != null ? ` <span class="dim small">(${ABBR[x.via]} 픽)</span>` : ''}${x.rt != null ? ` <span class="small">→ ${ABBR[x.rt]} <span class="dim">(권리 이적)</span></span>` : ''}</td><td>${x.name}${x.stash ? ` <span class="small hot">${x.stash === 'decl' ? '해외 잔류 선언' : '해외 스태시'}</span>` : ''}${x.bb ? `<div class="small dim">빅보드 ${x.bb}위${dvTag(x.bb - x.n)}${x.why && x.t !== me() ? ' · ' + x.why + (x.fit && x.why !== '빅보드 존중' ? ' (' + x.fit + ')' : '') : ''}</div>` : ''}</td><td class="r muted">${x.age}세 · ${grL(o2k(x.est))}/${grL(o2k(x.ec))}</td></tr>`).join('')}</table>`;
 const dvTag = df => df >= 6 ? ' <span class="bad">▲' + df + ' REACH</span>' : df >= 3 ? ' ▲' + df : df <= -6 ? ' <span class="good">▼' + (-df) + ' STEAL</span>' : df <= -3 ? ' ▼' + (-df) : '';
 
 // ── 스카우트 ──
@@ -10624,7 +10708,7 @@ function prospectModal(id) {
     <div class="small mt-4"><b>관찰</b> ${esc(r.how)} ${r.n}경기 · ${r.d} 기준</div><div class="small"><b>의견</b> ${esc(repOpinion(r))}</div><div class="small muted">이 스카우트의 추정 범위: 현재 기량 ${rng1(r.est, r.sdN)} · 상한 ${rng1(r.ceil, r.sdC)}</div></div>`; };
   const pend = G.sreq.filter(q => q.pid === p.id).map(q => (G.scouts.find(c => c.id === q.sid) || {}).name).filter(Boolean);
   return `<div class="modal wide"><div class="k">${seasonLabel()} 드래프트 후보 · ${posKo(p)} · ${p.age}세 · ${regOf(p)} · 공개 빅보드 ${cls.indexOf(p) + 1}위</div><h2>${esc(p.name)} <span class="muted fs-16">${ARCH_KO[p.arch] || p.arch}</span></h2>
-  <div class="kv"><span>우리 평가 (종합)</span><b>현재 ${ovrShow(p)}±${sigNow(p)} · 상한 ${ceilShow(p)}±${sigCeil(p)}</b><span>근거</span><b>현재 보고서 ${cur.length}건 + 공개 정보${cur.length ? '' : ' (담당 스카우트 없음 — 추가 관찰 필요)'}</b></div>
+  <div class="kv"><span>우리 평가 (종합)</span><b>현재 ${ovrRng(p)} · 상한 ${ceilShow(p)}</b><span>근거</span><b>현재 보고서 ${cur.length}건 + 공개 정보${cur.length ? '' : ' (담당 스카우트 없음 — 추가 관찰 필요)'}</b></div>
   ${sp ? `<div class="small bad mt-8">${esc(sp.txt)}</div>` : ''}${typeof pstText === 'function' ? pstText(p) : ''}
   <div class="mt-6">${cur.map(r => card(r, false)).join('')}${L.filter(r => !cur.includes(r)).map(r => card(r, true)).join('')}${!L.length ? '<div class="scrow empty">아직 우리 스카우트 보고서가 없습니다.</div>' : ''}</div>
   <div class="card mt-10"><h3>추가 관찰 요청 <span class="r">약 ${TRIP_DAYS}일 소요 · 스카우트당 시즌 ${TRIP_MAX}회</span></h3>${!can ? '<div class="scrow empty">드래프트 기간에는 파견할 수 없습니다.</div>' : G.scouts.map(c => { const busy = G.sreq.some(q => q.sid === c.id); return `<div class="scrow"><div><b>${c.name}</b> <span class="gold small">${stars(c.grade)}</span>${scoutProfile(c)}</div><button class="btn s" data-a="sobs" data-v="${p.id}" data-k="${c.id}" ${busy || (c.trips || 0) >= TRIP_MAX ? 'disabled' : ''}>${busy ? '파견 중' : '파견'}</button></div>`; }).join('')}${pend.length ? `<div class="small gold mt-6">관찰 중: ${pend.join(', ')}</div>` : ''}
@@ -10654,7 +10738,7 @@ function scoutClass() {
   const unc = uncoveredRegions();
   return `${typeof cmbSummary === 'function' ? cmbSummary() : ''}${typeof wkSummary === 'function' ? wkSummary() : ''}<div class="card"><h3>${seasonLabel()} 드래프트 클래스 <span class="r">상위 40명 · 오차는 담당 스카우트와 시점에 따라 달라집니다</span></h3>
   <div class="small muted mb-10">이름을 누르면 스카우트별 보고서와 추가 관찰 요청 화면이 열립니다. 「BB」는 다른 구단이 보는 공개 빅보드 순위 — 우리 평가와 다르면 <b class="gold">스틸 후보</b>(저평가) 또는 <b class="bad">거품 의심</b>입니다. ⚠ 표시는 담당 스카우트가 없는 지역입니다.</div>
-  <div class="oa"><table class="mrows"><tr><th>BB</th><th>이름</th><th>포지션·유형</th><th>지역</th><th class="small">시즌 기록</th><th class="r">나이</th><th class="r">현재 OVR</th><th class="r">잠재 OVR</th><th class="r">우리 순위</th><th>보고</th><th>메모</th></tr>${(() => { const by = cls.slice().sort((a, b) => (.5 * b.estCeil + .5 * b.est) - (.5 * a.estCeil + .5 * a.est)); return cls.slice(0, 40).map((p, i) => { const mr = by.indexOf(p) + 1, df = (i + 1) - mr, rg = regOf(p); const nr = curReports(p).length, sp = nr > 1 && repSplit(p); return `<tr><td class="dim">${i + 1}</td><td class="clk nm" data-a="prospect" data-v="${p.id}"><b>${p.name}</b></td><td class="muted small">${posKo(p)} · ${ARCH_KO[p.arch] || p.arch}</td><td class="small ${unc.includes(rg) ? 'bad' : 'muted'}">${unc.includes(rg) ? '⚠ ' : ''}${rg}</td><td class="small" data-l="기록">${typeof pstText === 'function' ? pstText(p, 1) : ''}</td><td class="r" data-l="나이">${p.age}</td><td class="r" data-l="현재"><b>${ovrShow(p)}</b><span class="dim small">±${sigNow(p)}</span></td><td class="r" data-l="잠재"><b>${ceilShow(p)}</b><span class="dim small">±${sigCeil(p)}</span></td><td class="r" data-l="우리 순위">${mr}</td><td class="small">${nr ? nr + '건' : '<span class="dim">공개 정보뿐</span>'}${sp ? ' <span class="bad">엇갈림</span>' : ''}${typeof wkStatusWord === 'function' && wkStatusWord(p.id) ? `<div class="${wkEntry(p.id).st === 'no' ? 'bad' : 'gold'}">${wkStatusWord(p.id)}</div>` : ''}</td><td class="small">${df >= 8 ? '<span class="gold">저평가 스틸 후보</span>' : df <= -8 ? '<span class="bad">거품 의심</span>' : ''}${typeof cmbMemo === 'function' && cmbMemo(p) ? `<div>${cmbMemo(p)}</div>` : ''}</td></tr>`; }).join(''); })()}</table></div></div>`;
+  <div class="oa"><table class="mrows"><tr><th>BB</th><th>이름</th><th>포지션·유형</th><th>지역</th><th class="small">시즌 기록</th><th class="r">나이</th><th class="r">현재</th><th class="r">상한</th><th class="r">우리 순위</th><th>보고</th><th>메모</th></tr>${(() => { const by = cls.slice().sort((a, b) => (.5 * b.estCeil + .5 * b.est) - (.5 * a.estCeil + .5 * a.est)); return cls.slice(0, 40).map((p, i) => { const mr = by.indexOf(p) + 1, df = (i + 1) - mr, rg = regOf(p); const nr = curReports(p).length, sp = nr > 1 && repSplit(p); return `<tr><td class="dim">${i + 1}</td><td class="clk nm" data-a="prospect" data-v="${p.id}"><b>${p.name}</b></td><td class="muted small">${posKo(p)} · ${ARCH_KO[p.arch] || p.arch}</td><td class="small ${unc.includes(rg) ? 'bad' : 'muted'}">${unc.includes(rg) ? '⚠ ' : ''}${rg}</td><td class="small" data-l="기록">${typeof pstText === 'function' ? pstText(p, 1) : ''}</td><td class="r" data-l="나이">${p.age}</td><td class="r" data-l="현재"><b>${ovrRng(p)}</b></td><td class="r" data-l="상한"><b>${ceilShow(p)}</b></td><td class="r" data-l="우리 순위">${mr}</td><td class="small">${nr ? nr + '건' : '<span class="dim">공개 정보뿐</span>'}${sp ? ' <span class="bad">엇갈림</span>' : ''}${typeof wkStatusWord === 'function' && wkStatusWord(p.id) ? `<div class="${wkEntry(p.id).st === 'no' ? 'bad' : 'gold'}">${wkStatusWord(p.id)}</div>` : ''}</td><td class="small">${df >= 8 ? '<span class="gold">저평가 스틸 후보</span>' : df <= -8 ? '<span class="bad">거품 의심</span>' : ''}${typeof cmbMemo === 'function' && cmbMemo(p) ? `<div>${cmbMemo(p)}</div>` : ''}</td></tr>`; }).join(''); })()}</table></div></div>`;
 }
 
 // ── 리그 ──
@@ -10913,20 +10997,60 @@ function trqCard() {   /* 트레이드 요청 선수(리그 공개 정보): 시�
 function talkCard(p) { if (!G.promises || p.team !== me()) return ''; const L = G.promises.filter(q => q.pid === p.id).slice(-3).reverse(), tr = p.flag.includes('trade_req') || (typeof trqOpen === 'function' && trqOpen(p)), soc = typeof chemSocial === 'function' ? chemSocial(p) : [];
   if (!L.length && !tr) return soc.length ? `<div class="card mt-10"><b class="small">라커룸 성향(코치진 관찰)</b><div class="small">${soc.join(' · ')}</div></div>` : ''; const ST = { open: '진행 중', kept: '지킴', broken: '어김', void: '판정 보류' };
   return `<div class="card mt-10"><b class="small">GM과의 약속·관계</b>${soc.length ? `<div class="small muted">라커룸 성향(코치진 관찰): ${soc.join(' · ')}</div>` : ''}${tr ? `<div class="small bad">${typeof trqOpen === 'function' && trqOpen(p) ? `공개적으로 트레이드를 요청했습니다(${trqOf(p).d}). 요청이 풀릴 때까지 연장 협상에 응하지 않습니다.` : '트레이드를 원한다는 뜻을 밝혔습니다.'}</div>` : ''}${L.map(q => `<div class="small">${q.d} · ${q.games}경기 평균 ${q.mpg}분 — <b class="${q.st === 'kept' ? 'good' : q.st === 'broken' ? 'bad' : ''}">${ST[q.st]}</b>${q.avg != null ? ` (실제 ${q.played}경기 ${q.avg}분)` : q.st === 'open' ? (q.from == null ? ' (개막 후 시작 — 해외 합류 때 약속)' : ` (${Math.max(0, q.until - G.S.day)}경기 남음)`) : ''}</div>`).join('')}</div>`; }
+/* 선수 카드 시즌별 기록·평가 추이(2026-12-14): p.hist [5~8](game.js histX). 숨은 OVR(h[1])은 보여 주지 않는다 — 평가는 그 시즌 우리 관측의 등급 범위 */
+/* 선수 카드: 계약·부상·수상 한곳에(2026-12-14) — 모두 공개 정보(연봉표·옵션·버드 권리·트레이드 거부권, 부상 이력, 게임 내 수상) */
+function pfMiscCard(p) {
+  const L = [], OPT = { PO: '선수 옵션', TO: '구단 옵션', ETO: '조기 해지 옵션' };
+  if (p.team != null && p.sal > 0 && !p.tw && !(p.real && p.sched)) { const n = Math.max(1, Math.round(p.years || 1)), sc = p.sched && p.sched.length ? p.sched.slice(0, n) : [...Array(n).keys()].map(i => p.sal * Math.pow(1.05, i));
+    L.push(`<div class="small"><b>연봉표</b> ${sc.map((v, i) => { const o = (p.opt || []).find(x => x[0] === G.year + i); return `<span class="pill">${seasonLabel(G.year + i)} ${mon(v)}${o ? ' ' + (OPT[o[1]] || o[1]) : ''}</span>`; }).join('')}${p.sched ? '' : ' <span class="dim">(해마다 5% 인상 기준)</span>'}</div>`); }
+  if (p.team != null && p.sal > 0 && !p.tw) { const bn = typeof birdN === 'function' ? birdN(p) : null, end = G.year + Math.max(1, Math.round(p.years || 1)) - 1;
+    L.push(`<div class="small mt-4"><b>계약 끝</b> ${seasonLabel(end)} 시즌 뒤 ${p.rookie ? '제한 FA(우선 협상권)' : 'FA'}${bn ? ` · 버드 권리 ${bn.n >= 3 ? '완전' : bn.n === 2 ? '조기' : '없음(논버드)'}${bn.est ? '(추정)' : ''}` : ''}${p.ntc ? ' · <span class="warn">트레이드 거부권</span>' : ''}</div>`); }
+  const IH = (p.injH || []).slice(-5).reverse();
+  L.push(`<div class="small mt-6"><b>부상 이력</b> ${IH.length ? IH.map(h => `${seasonLabel(h.y)} ${esc(h.k)}${h.re ? ' <span class="bad">재발</span>' : ''} (${h.g >= 900 ? '시즌 아웃' : h.g + '경기'})`).join(' · ') : '<span class="dim">게임 속 기록된 부상 없음</span>'}</div>${p.injB && typeof injBodyTxt === 'function' ? `<div class="small mt-4"><b>부위별 통산 부상</b> ${injBodyTxt(p)}</div>` : ''}`);
+  const rings = G.champs ? (p.hist || []).filter(h => G.champs.some(c => c.y === seasonLabel(h[0]) && c.t === h[3])).length : 0, hon = p.hon && typeof honText === 'function' ? honText(p) : '';
+  L.push(`<div class="small mt-6"><b>수상·선정</b> ${hon || rings ? [rings ? `우승 ${rings}회` : '', hon].filter(Boolean).join(' · ') : '<span class="dim">게임 속 수상 없음</span>'}</div>`);
+  return card('계약·부상·수상', L.join(''), { cls: 'flat', mt: 10 });
+}
+/* 선수 카드 최근 경기 로그(2026-12-14): 우리 팀 경기 박스(G.userLog — 우리 선수, 또는 우리와 맞붙은 상대 선수)에서 이번 시즌 최근 10경기.
+   우리와 경기가 없던 다른 팀 선수는 공개 박스 요약(p.ss.f10 — 득점·리바·어시)만. 표시 전용 */
+function gameLogP(p) {
+  const out = []; if (G.phase === 'reg' && G.userLog) for (let i = G.userLog.length - 1; i >= 0 && out.length < 10; i--) { const g = G.userLog[i], zh = (g.bh || []).find(z => z.id === p.id), za = zh ? null : (g.ba || []).find(z => z.id === p.id); if (zh || za) out.push([g, zh || za, !!zh]); }
+  const f10 = p.ss && p.ss.f10 && G.phase === 'reg' ? p.ss.f10 : null; if (!out.length && !(f10 && f10.length)) return '';
+  const pc = (m, a) => a ? `${m}/${a}` : '-';
+  const body = out.length ? `<div class="ovf"><table><tr><th>경기</th><th>상대</th><th>결과</th><th class="r">분</th><th class="r">득점</th><th class="r">리바</th><th class="r">어시</th><th class="r hm">야투</th><th class="r hm">3점</th></tr>${out.map(([g, z, hm]) => { const mf = hm ? g.ph : g.pa, of = hm ? g.pa : g.ph, opp = hm ? g.a : g.h;
+      return `<tr class="clk" data-a="box" data-v="${g.day}"><td class="dim">${g.day + 1}</td><td>${hm ? 'vs' : '@'} ${ABBR[opp]}</td><td class="${mf > of ? 'good' : 'bad'}">${mf > of ? '승' : '패'} ${mf}:${of}</td><td class="r">${Math.round(z.min || 0)}</td><td class="r"><b>${z.pts}</b></td><td class="r">${z.reb}</td><td class="r">${z.ast}</td><td class="r hm">${pc(z.fgm, z.fga)}</td><td class="r hm">${pc(z.tpm, z.tpa)}</td></tr>`; }).join('')}</table></div><div class="small dim mt-6">${p.team === me() ? '우리 경기 박스' : '우리와 맞붙은 경기만'}입니다. 줄을 누르면 경기센터가 열립니다.</div>`
+    : `<div class="small">최근 ${f10.length}경기 (득점-리바-어시): ${f10.slice().reverse().map(x => x.join('-')).join(' · ')}</div><div class="small dim mt-6">다른 팀 경기는 공개 박스 요약만 있습니다.</div>`;
+  return `<details class="card mt-10"><summary><b>최근 경기 로그</b> <span class="small dim">${out.length ? out.length + '경기' : '요약'} · 눌러서 펼치기</span></summary>${body}</details>`;
+}
+function careerCardP(p) {
+  const H = (p.hist || []).slice(), f1 = (a, g) => g ? (a / g).toFixed(1) : '-', pc = (m, a) => a ? (m / a * 100).toFixed(1) : '-';
+  const cur = p.ss && p.ss.g && ['reg', 'po'].includes(G.phase) ? [G.year, null, null, p.team, null, null, null, hxLine(p.ss), null, 1] : null; const R = cur ? H.concat([cur]) : H;
+  if (!R.length) return card('시즌별 기록', '<div class="small muted">게임 속 기록이 아직 없습니다.</div>', { cls: 'flat' });
+  const row = h => { const z = h[7], tm = h[3] != null ? ABBR[h[3]] : 'FA', ev = h[9] ? `<span class="dim">진행 중</span>` : h[5] != null ? `<b class="${grCls(grL(o2k(h[5])))}">${grRng(h[5], h[6] || 1)}</b>` : '<span class="dim">—</span>';
+    const st = z ? `<td class="r">${z[0]}</td><td class="r">${f1(z[1], z[0])}</td><td class="r"><b>${f1(z[2], z[0])}</b></td><td class="r">${f1(z[3], z[0])}</td><td class="r">${f1(z[4], z[0])}</td><td class="r hm">${pc(z[8], z[9])}</td><td class="r hm">${pc(z[10], z[11])}</td>` : `<td class="r dim">-</td><td class="r dim">-</td><td class="r"><b>${h[2] != null ? h[2] : '-'}</b></td><td class="r dim">-</td><td class="r dim">-</td><td class="r dim hm">-</td><td class="r dim hm">-</td>`;
+    const po = h[8] ? `<tr class="small dim"><td></td><td colspan="9">플레이오프 ${h[8][0]}경기 · ${f1(h[8][2], h[8][0])}점 ${f1(h[8][3], h[8][0])}리바 ${f1(h[8][4], h[8][0])}어시 · 야투 ${pc(h[8][8], h[8][9])}%</td></tr>` : '';
+    return `<tr><td>${seasonLabel(h[0])}</td><td>${tm}</td>${st}<td class="r">${ev}</td></tr>${po}`; };
+  const T = R.filter(h => h[7]).map(h => h[7]), sum = i => T.reduce((a, z) => a + z[i], 0), G0 = sum(0);
+  const tot = T.length >= 2 ? `<tr class="small"><td><b>통산</b></td><td></td><td class="r">${G0}</td><td class="r">${f1(sum(1), G0)}</td><td class="r"><b>${f1(sum(2), G0)}</b></td><td class="r">${f1(sum(3), G0)}</td><td class="r">${f1(sum(4), G0)}</td><td class="r hm">${pc(sum(8), sum(9))}</td><td class="r hm">${pc(sum(10), sum(11))}</td><td></td></tr>` : '';
+  const ev = H.filter(h => h[5] != null).slice(-6), trend = ev.length >= 2 ? `<div class="small mt-6"><b>평가 추이</b> ${ev.map(h => grL(o2k(h[5]))).join(' → ')} → 지금 ${ovrRng(p)}</div>` : '';
+  const shown = R.slice(-4).reverse(), more = R.length > 4 ? R.slice(0, -4).reverse() : [];
+  const head = '<tr><th>시즌</th><th>팀</th><th class="r">경기</th><th class="r">분</th><th class="r">득점</th><th class="r">리바</th><th class="r">어시</th><th class="r hm">야투%</th><th class="r hm">3점%</th><th class="r">평가</th></tr>';
+  return card('시즌별 기록 (게임 내)', `<div class="ovf"><table>${head}${shown.map(row).join('')}${tot}</table></div>${more.length ? `<details class="mt-6"><summary class="small">이전 ${more.length}시즌 펼치기</summary><div class="ovf"><table>${head}${more.map(row).join('')}</table></div></details>` : ''}${trend}<div class="small dim mt-6">경기당 평균. 평가는 그 시즌 끝에 우리가 본 등급 범위입니다(숨은 실제 능력치가 아님).</div>`, { cls: 'flat' });
+}
 function playerModal(id) {
   const p = findPlayer(+id); if (!p) return ''; const tv = tvEst(p), l = estLabel(p), hist = p.hist.slice(-5).reverse();
   const flags = p.flag.filter(f => ['폭발', '거품', '정체', 'major_inj'].includes(f)).map(f => `<span class="pill">${f === 'major_inj' ? '큰 부상 이력' : f === '폭발' ? '🔥 역할 폭발' : f === '거품' ? '거품 의심' : '정체'}</span>`).join('') + (typeof trqOpen === 'function' && trqOpen(p) ? '<span class="pill bad">트레이드 요청 중</span>' : '');
   const mood = p.mood >= 70 ? '😊 좋음' : p.mood >= 45 ? '😐 보통' : '😠 불만';
   const head = `<div class="pcard-h">${p.team != null ? logo(p.team, 'sm') : ''}<div><div class="k">${p.team != null ? teamName(p.team) : p.stashOf != null ? teamName(p.stashOf) + ' 드래프트 권리 (해외 스태시)' : 'FA'} · ${posKo(p)} · ${p.age}세</div><h2>${p.name} <span class="muted fs-16">${ARCH_KO[p.arch]}${p.arch2 ? ' / ' + ARCH_KO[p.arch2] : ''}${typeof isClo === 'function' && isClo(p) ? ' · 클로저' : ''}</span></h2>${flags ? `<div class="mt-6">${flags}</div>` : ''}</div></div>`;
-  const eval_ = card('평가', kv([['추정 OVR', `${ovrShow(p)} <span class="dim small">(±${p.age <= 22 ? 4 : 2})</span>`], ['시장 추정 가치', mon(value(p, G.year, p.est))], ['트레이드 가치', `<span class="${tv < 0 ? 'bad' : 'good'}">${tv >= 0 ? '+' : ''}${tv.toFixed(0)} ${tv < -3 ? '→ ' + dumpCost(tv) : ''}</span>`], ['기분', mood], ...(p.hon && honText(p) ? [['수상·선정(게임 내 기록)', honText(p)]] : [])]), { cls: 'flat' });
+  const eval_ = card('평가', kv([['OVR 평가', `<b>${ovrRng(p)}</b> <span class="dim small">${obsWho(p)}</span>`], ['시장 추정 가치', mon(value(p, G.year, p.est))], ['트레이드 가치', `<span class="${tv < 0 ? 'bad' : 'good'}">${tv >= 0 ? '+' : ''}${tv.toFixed(0)} ${tv < -3 ? '→ ' + dumpCost(tv) : ''}</span>`], ['기분', mood], ...(p.hon && honText(p) ? [['수상·선정(게임 내 기록)', honText(p)]] : [])]), { cls: 'flat' });
   const cont = card('계약·공개 지표', kv([['연봉', p.td && p.team != null ? `${mon(p.sal)} <span class="small warn">${p.td.hs ? '하드십 ' : ''}10일 계약 ${p.td.n}/2 · 트레이드 불가</span>` : p.slotK && p.team != null && p.rookie ? `${mon(p.sal)} × ${p.years}년 <span class="small ${p.slotK === 'low' ? 'good' : 'warn'}">${{ low: '슬롯 80% 하한 수용', cap: '슬롯 120% 상한 계약', agree: '슬롯 100% (협상 타결)', forced: '홀드아웃 후 슬롯 100% 합의' }[p.slotK]}</span>` : p.holdout ? `미계약 <span class="small bad">홀드아웃 중 (슬롯 ${mon(p.slot || p.sal)})</span>` : p.ng2 && p.team != null ? `${mon(p.sal)} × ${p.years}년 <span class="small warn">비보장 (개막 전 방출 시 데드캡 없음)</span>` : p.stashOf != null ? `해외 스태시 (드래프트 권리만 보유${p.stash && (p.stash.tr || []).length ? ' · 권리 이동: ' + p.stash.tr.map(x => `${x.d} ${ABBR[x.from]}→${ABBR[x.to]}`).join(', ') : ''})` : p.tw ? '투웨이 계약 (캡 미산입)' : `${mon(p.sal)} × ${p.years}년 ${chip(l)}${typeof kickTag === 'function' ? kickTag(p) : ''}${typeof wvTag === 'function' ? wvTag(p) : ''}${p.ext && p.ext.rs != null && typeof extDesc === 'function' ? ` <span class="small dim">연장 합의: ${extDesc(p.ext)} (현 계약 뒤)</span>` : ''}`], ['공개 사용률 상한', `${(p.usgVis * 100).toFixed(0)}%`], ['TS%', `${(p.ts * 100).toFixed(1)}%`]]), { cls: 'flat' });
-  const injb = p.injB && typeof injBodyTxt === 'function' ? `<div class="small mt-6"><b>부위별 통산 부상</b> ${injBodyTxt(p)}</div>` : '';
-  const rec = card('최근 시즌', `<table><tr><th>시즌</th><th class="r">OVR</th><th class="r">PTS</th><th>팀</th></tr>${hist.map(h => `<tr><td>${seasonLabel(h[0])}</td><td class="r">${Math.round(h[1])}</td><td class="r">${h[2]}</td><td>${h[3] != null ? ABBR[h[3]] : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">기록 없음</td></tr>'}</table>`, { cls: 'flat' });
+  const injb = pfMiscCard(p);   /* 계약·부상(부위별 통산 포함)·수상 */
+  const rec = careerCardP(p);
   const ssn = p.ss && p.ss.g && G.phase === 'reg' ? (() => { const z = p.ss, f = v => (v / z.g).toFixed(1); return `<div class="small mt-8"><b>이번 시즌 (게임 내 기록)</b> ${z.g}경기 · ${f(z.min)}분 · ${f(z.pts)}점 ${f(z.reb)}리바 ${f(z.ast)}어시${z.fga != null ? ` · 야투 ${gcPct(z.fgm, z.fga)} · 3점 ${gcPct(z.tpm, z.tpa)} · 자유투 ${gcPct(z.ftm, z.fta)} · 스틸 ${(z.stl / (z.gx || z.g)).toFixed(1)} 블록 ${(z.blk / (z.gx || z.g)).toFixed(1)} 턴오버 ${(z.tov / (z.gx || z.g)).toFixed(1)}` : ''}</div>`; })() : '';
   const psn = p.ps && G.po && typeof poShownOK === 'function' ? (() => { const z = { g: 0, min: 0, pts: 0, reb: 0, ast: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0 }; p.ps.forEach((r, k) => { if (r && poShownOK(k)) for (const f in z) z[f] += r[f] || 0; }); if (!z.g) return ''; const f = v => (v / z.g).toFixed(1);
     return `<div class="small mt-6"><b>${G.phase === 'po' ? '이번' : '최근'} 플레이오프 (게임 내 기록)</b> ${z.g}경기 · ${f(z.min)}분 · ${f(z.pts)}점 ${f(z.reb)}리바 ${f(z.ast)}어시 · 야투 ${gcPct(z.fgm, z.fga)} · 3점 ${gcPct(z.tpm, z.tpa)} · 자유투 ${gcPct(z.ftm, z.fta)}</div>`; })() : '';
-  return `<div class="modal wide">${head}<div class="grid g2 gtop">${eval_}${cont}</div>${ssn}${psn}${injb}<div class="mt-8">${rec}</div>
-  ${typeof formOf === 'function' && G.phase === 'reg' && formOf(p) ? (f => `<div class="card mt-10"><h3>폼 (최근 10경기)</h3><div class="small">${f.k === 'hot' ? '<span class="good">▲ 상승세</span>' : f.k === 'cold' ? '<span class="bad">▼ 하락세</span>' : '→ 평소 수준'} — 최근 10경기 평균 ${f.p10.toFixed(1)}점, 시즌 평균 ${f.ps.toFixed(1)}점. 흐름 표시일 뿐 능력치(OVR)는 바뀌지 않습니다.</div></div>`)(formOf(p)) : ''}${typeof gevCard === 'function' ? gevCard(p) : ''}${typeof rtCard === 'function' ? rtCard(p) : ''}${talkCard(p)}${typeof psCard === 'function' ? psCard(p) : ''}${typeof cmbPlayerCard === 'function' ? cmbPlayerCard(p) : ''}${typeof rumorCard === 'function' ? rumorCard(p) : ''}${typeof twInfo === 'function' ? twInfo(p) : ''}${p.draftRep ? `<div class="card mt-10"><h3>지명 당시 우리 평가 <span class="r">${p.draftRep.d} 기준</span></h3><div class="small">현재 기량 ${rng1(p.draftRep.est, p.draftRep.sdN)} · 상한 ${rng1(p.draftRep.ceil, p.draftRep.sdC)} · 보고서 ${p.draftRep.n}건 (${esc(p.draftRep.who.join(', ') || '공개 정보')})</div><div class="small dim">과거 관측입니다. 이후 성장·부상으로 지금과 다를 수 있습니다.</div></div>` : ''}${p.draftPress ? `<div class="small dim mt-10">지명 당시 언론 평가: ${p.draftPress.n}순위 · 공개 빅보드 ${p.draftPress.bb}위${p.draftPress.k ? ' · ' + PRESS_K[p.draftPress.k] : ''} (${p.draftPress.d} 기준 외부 여론)</div>` : ''}${realInfo(p)}
+  return `<div class="modal wide">${head}<div class="grid g2 gtop">${eval_}${cont}</div>${typeof scoutRepCard === 'function' ? scoutRepCard(p) : ''}${ssn}${psn}${injb}<div class="mt-8">${rec}</div>
+  ${typeof formOf === 'function' && G.phase === 'reg' && formOf(p) ? (f => `<div class="card mt-10"><h3>폼 (최근 10경기)</h3><div class="small">${f.k === 'hot' ? '<span class="good">▲ 상승세</span>' : f.k === 'cold' ? '<span class="bad">▼ 하락세</span>' : '→ 평소 수준'} — 최근 10경기 평균 ${f.p10.toFixed(1)}점, 시즌 평균 ${f.ps.toFixed(1)}점. 흐름 표시일 뿐 능력치(OVR)는 바뀌지 않습니다.</div></div>`)(formOf(p)) : ''}${typeof gevCard === 'function' ? gevCard(p) : ''}${typeof rtCard === 'function' ? rtCard(p) : ''}${gameLogP(p)}${talkCard(p)}${typeof psCard === 'function' ? psCard(p) : ''}${typeof cmbPlayerCard === 'function' ? cmbPlayerCard(p) : ''}${typeof rumorCard === 'function' ? rumorCard(p) : ''}${typeof twInfo === 'function' ? twInfo(p) : ''}${p.draftRep ? `<div class="card mt-10"><h3>지명 당시 우리 평가 <span class="r">${p.draftRep.d} 기준</span></h3><div class="small">현재 기량 ${rng1(p.draftRep.est, p.draftRep.sdN)} · 상한 ${rng1(p.draftRep.ceil, p.draftRep.sdC)} · 보고서 ${p.draftRep.n}건 (${esc(p.draftRep.who.join(', ') || '공개 정보')})</div><div class="small dim">과거 관측입니다. 이후 성장·부상으로 지금과 다를 수 있습니다.</div></div>` : ''}${p.draftPress ? `<div class="small dim mt-10">지명 당시 언론 평가: ${p.draftPress.n}순위 · 공개 빅보드 ${p.draftPress.bb}위${p.draftPress.k ? ' · ' + PRESS_K[p.draftPress.k] : ''} (${p.draftPress.d} 기준 외부 여론)</div>` : ''}${realInfo(p)}
   <div class="row">${typeof wtHas === 'function' ? `<button class="btn" data-a="watch" data-v="${p.id}" aria-pressed="${wtHas(p.id)}">${wtHas(p.id) ? '★ 관심 선수 해제' : '☆ 관심 선수 등록'}</button>` : ''}<button class="btn" data-a="close">닫기</button></div></div>`;
 }
 /* 구단 카드: 공개 정보만(성적·페이롤·로스터 추정 OVR·보유 지명권 수). 재정 등급·예산·시설·AI 평가값은 비공개 */

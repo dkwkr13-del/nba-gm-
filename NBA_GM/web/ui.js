@@ -27,7 +27,7 @@ const empty = t => `<div class="scrow empty">${t}</div>`;
 /* 정렬되는 선수 표: ptable('roster', 선수목록, p => `<td>…행 끝 칸…</td>`, { head: '<th></th>', def: null })
    열 키는 화면에 보이는 값만. 같은 표(id)의 정렬 상태는 UI.sort에 남아 다시 그려도 유지된다. 한 번 더 누르면 반대, 세 번째는 기본 순서. */
 const PT_COLS = [
-  ['name', '이름', '', p => p.name], ['pos', '포지션', '', p => posKo(p)], ['age', '나이', 'r', p => p.age], ['ovr', 'OVR', 'r', p => ovrShow(p)],
+  ['name', '이름', '', p => p.name], ['pos', '포지션', '', p => posKo(p)], ['age', '나이', 'r', p => p.age], ['ovr', 'OVR', 'r', p => obsV(p)],
   [null, '', 'hm'], ['arch', '아키타입', 'hm', p => ARCH_KO[p.arch] || p.arch], ['pts', 'PTS', 'r hm', p => p.ss && p.ss.g ? p.ss.pts / p.ss.g : -1],   /* hm: 좁은 화면에서 숨김 */
   ['rb', 'REB/AST', 'r hm', p => p.ss && p.ss.g ? (p.ss.reb + p.ss.ast) / p.ss.g : -1], ['sal', '계약', 'r', p => p.sal], [null, '라벨', '']];
 function ptable(id, list, extra = () => '', o = {}) {

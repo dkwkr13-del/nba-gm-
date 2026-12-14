@@ -382,7 +382,7 @@ function normalizeUser() {
 }
 function labelsAndHist(wins) {
   const labels = {}; G.wins = Object.assign({}, wins); if (typeof gevRoleSnap === 'function') gevRoleSnap();
-  for (const t in G.teams) for (const p of G.teams[t]) { const L = label(p, G.year); if (L) labels[L] = (labels[L] || 0) + 1; p.hist.push([G.year, +p.ovr.toFixed(1), +(p.ppg || 0).toFixed(1), +t, L]); }
+  for (const t in G.teams) for (const p of G.teams[t]) { const L = label(p, G.year); if (L) labels[L] = (labels[L] || 0) + 1; p.hist.push([G.year, +p.ovr.toFixed(1), +(p.ppg || 0).toFixed(1), +t, L].concat(typeof histX === 'function' ? histX(p) : [])); }   /* [5~8] 선수 카드용 기록(game.js histX): 그 시즌 우리 평가·폭, 정규시즌·PO 기록 줄 — 표시 전용 */
   return labels;
 }
 /* 드래프트 로터리 — NBA 3-2-1 로터리(이사회 2026-05-28 승인, 2027~2029 드래프트 공식 규정. 2030년부터는 같은 제도를 이어 쓰는 게임 규칙).

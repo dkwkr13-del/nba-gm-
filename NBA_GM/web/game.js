@@ -19,8 +19,39 @@ function o2k(x) { const K = O2K, n = K.length; let y;
   return Math.max(25, Math.min(99, y)); }
 const o2kR = x => Math.round(o2k(x));
 const o2kSig = (x, s) => Math.max(0, Math.round((o2k(x + s) - o2k(x - s)) / 2));   /* 화면 눈금의 ± 폭 */
-function ovrShow(p) { return o2kR(p.est); }
-const ceilShow = p => o2kR(p.estCeil);
+/* 등급 표시(2026-12-14, 사용자 요청 "능력치 숫자로 x 등급으로 표시(불확실성)"): 화면에는 OVR·세부 능력치를 숫자 대신 등급과 범위로 보여 준다.
+   내부 OVR·능력치·공개 추정(est)은 그대로 — 엔진·AI·경제는 이전과 같은 값을 쓴다(결과·밸런스 불변). 보여 주는 값만 바뀐다.
+   등급 눈금(화면 2K식 값 기준): A+ 95 · A 90 · A- 86 · B+ 82 · B 78 · B- 74 · C+ 70 · C 66 · C- 62 · D+ 58 · D 54 · D- 50 · 그 아래 F.
+   OVR로는 A+ 리그 최상위 몇 명 · A 올스타급 · A-/B+ 주전 · B/B- 로테이션 · C 벤치 끝.
+   불확실성(1 표준편차, 내부 OVR 단위):
+   - 드래프트 후보(팀 없음·지명 전): 스카우트 종합 평가의 폭 sdN(scouting.js — 보고서 수·관찰 경기·파견·워크아웃·엇갈림이 반영).
+   - 리그 선수: 공개 추정 오차 0.8 + 2.2·e^(−누적 출전분/2000)(engine.js grow와 같은 식). 신인·출전 적은 선수는 넓고, 오래 뛴 선수는 좁다.
+   - 우리 선수: 코치진이 매일 보므로 공개 추정과 숨은 실제 값의 가운데를 보고(관측 오차 절반), 폭도 절반.
+   표시 계산은 해시·결정적 — 주 난수 미사용. */
+const GR_T = [[95, 'A+'], [90, 'A'], [86, 'A-'], [82, 'B+'], [78, 'B'], [74, 'B-'], [70, 'C+'], [66, 'C'], [62, 'C-'], [58, 'D+'], [54, 'D'], [50, 'D-']];
+function grL(v) { for (const [t, l] of GR_T) if (v >= t - .5) return l; return 'F'; }   /* 화면 값(25~99) → 등급 */
+const grR = (lo, hi) => { const a = grL(Math.min(lo, hi)), b = grL(Math.max(lo, hi)); return a === b ? a : `${a}~${b}`; };
+const grCls = l => l[0] === 'A' ? 'good' : l[0] === 'F' || l[0] === 'D' ? 'dim' : '';
+const isOwnObs = p => !!(G && p && p.team != null && p.team === G.user);
+const obsMin = p => (p.cmin != null ? p.cmin : (p.real && p.real.mp) || 0);
+function obsSd(p) {   /* 우리 추정의 1 표준편차(내부 OVR 단위) */
+  if (p.team == null && p.tc != null && p.sdN != null && !obsMin(p)) return Math.max(.6, p.sdN);
+  const s = .8 + 2.2 * Math.exp(-obsMin(p) / 2000); return isOwnObs(p) ? s * .5 : s;
+}
+function obsV(p) { const e = p.est != null ? p.est : p.ovr; return isOwnObs(p) ? e + .5 * (p.ovr - e) : e; }   /* 화면 중심값(내부 단위) */
+function ovrShow(p) { return grL(o2k(obsV(p))); }   /* 목록·문장용: 가운데 등급 */
+function ovrRng(p) { const v = obsV(p), s = obsSd(p); return grR(o2k(v - s), o2k(v + s)); }   /* 카드용: 범위 */
+const obsWho = p => isOwnObs(p) ? '코치진 평가' : p.team == null && p.tc != null && !obsMin(p) ? '스카우트 종합' : obsMin(p) < 1500 ? '표본 적은 추정' : '공개 추정';   /* 범위의 근거(말) */
+const grRng = (x, s) => grR(o2k(x - s), o2k(x + s));   /* 추정치 x ± s(내부 단위) → 등급 범위 */
+/* 선수 카드 시즌 기록(2026-12-14): 시즌 끝(labelsAndHist) p.hist 항목 뒤에 붙인다 — [5] 그 시즌 화면 평가 중심값(obsV) · [6] 폭(obsSd) · [7] 정규시즌 줄 · [8] 플레이오프 줄.
+   줄 = [경기, 분, 득점, 리바, 어시, 스틸, 블록, 턴오버, 야투 성공, 시도, 3점 성공, 시도, 자유투 성공, 시도](합계). 표시 전용 — 엔진·AI는 읽지 않는다(cba birdN은 항목 수만 센다). */
+const HX_F = ['g', 'min', 'pts', 'reb', 'ast', 'stl', 'blk', 'tov', 'fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta'];
+const hxLine = z => z && z.g ? HX_F.map(f => Math.round(z[f] || 0)) : null;   /* 저장 크기: 선수-시즌당 약 60바이트 */
+function histX(p) {
+  let po = null; if (p.ps) { const z = {}; for (const r of p.ps) if (r) for (const f of HX_F) z[f] = (z[f] || 0) + (r[f] || 0); po = hxLine(z); }
+  return [+obsV(p).toFixed(1), +obsSd(p).toFixed(2), hxLine(p.ss), po];
+}
+const ceilShow = p => grRng(p.estCeil, p.sdC != null ? p.sdC : p.sig * (p.m || 1));
 
 // ── 소식함 ──
 function addMsg(m) {

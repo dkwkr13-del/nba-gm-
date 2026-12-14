@@ -9,7 +9,7 @@ const { chromium } = require('playwright'); const path = require('path');
     previewLeague(31, 'real'); startGame(24, 31); G.easy = true;
     const all = () => Object.values(G.teams).flat().concat(G.fa);
     // R9 화면 눈금(2K식): 공개 추정 OVR → 2K26 분포(Top 100: 1위 98 · 10위 93 · 24위 90 · 50위 85 · 100위 81, 90+ 24명 · 85+ 52명), 단조, 세부 능력치 화면 값 25~99
-    { const L = Object.values(G.teams).flat().map(ovrShow).sort((a, b) => b - a), c = v => L.filter(x => x >= v).length;
+    { const L = Object.values(G.teams).flat().map(p => o2kR(p.est)).sort((a, b) => b - a), c = v => L.filter(x => x >= v).length;
       let mono = true; for (let x = 40; x < 100; x += .25) if (o2k(x + .25) < o2k(x)) mono = false;
       const S = all().filter(p => p.real && p.real.src === 'stats').map(rtShown).filter(Boolean), lo = Math.min(...S.flat()), hi = Math.max(...S.flat()), per = RT_AT.map((k, i) => Math.max(...S.map(a => a[i])));
       ok('R9', mono && L[0] >= 96 && L[9] >= 91 && L[9] <= 95 && L[23] >= 88 && L[23] <= 92 && L[49] >= 83 && L[49] <= 87 && L[99] >= 79 && L[99] <= 83 && c(90) >= 18 && c(90) <= 30 && c(85) >= 44 && c(85) <= 60 && lo >= 25 && hi <= 99 && Math.min(...per) >= 90,
