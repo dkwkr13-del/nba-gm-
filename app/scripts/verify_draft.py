@@ -170,7 +170,11 @@ def verify_seasons(
         trends.screenshot(path=str(capture.with_name("72-league" + suffix + ".png")))
     sizes(trends, "72-league")
     trends.get_by_role("button", name="부상", exact=True).click()
-    trends.get_by_role("button", name="결장", exact=True).click()
+    team_stat = trends.locator('[aria-label="구단별 성적 및 급여"]')
+    team_stat.get_by_role("button", name="결장", exact=True).click()
+    expect(team_stat.locator("th[aria-sort=ascending]")).to_contain_text("결장")
+    team_stat.get_by_role("button", name="결장", exact=True).click()
+    expect(team_stat.locator("th[aria-sort=descending]")).to_contain_text("결장")
     trends.locator(".lc-detail summary").click()
     if capture:
         page.set_viewport_size({"width": 1500, "height": 1800})
