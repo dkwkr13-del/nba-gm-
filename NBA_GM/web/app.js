@@ -116,6 +116,16 @@ function twCard() {
   return `<div class="card mt-12"><h3>투웨이 계약 <span class="r">${L.length}/${TW_MAX} · 정규 로스터·캡 밖 · ${mon(twSal())}</span></h3><div class="oa"><table><tr><th>이름</th><th>포지션</th><th class="r">나이</th><th class="r">OVR</th><th class="r">NBA 출전</th><th class="r">NBA PTS</th><th>G리그 기록</th><th>운용</th><th></th></tr>${L.map(row).join('')}${L.length < TW_MAX ? `<tr><td colspan="9" class="muted">빈 슬롯 ${TW_MAX - L.length}개 — 영입·계약 > FA 시장의 '투웨이 후보'에서 계약할 수 있습니다.</td></tr>` : ''}</table></div>
   <div class="small muted mt-8">NBA 정규시즌 출전은 50경기까지(시즌 중 계약은 남은 기간만큼 줄어듦), 정규 계약 선수가 15명 미만인 날에는 투웨이 전원 합계 90경기까지, 플레이오프 출전 불가.${G.phase === 'reg' && G.teams[me()].length < 15 ? ` 지금 합계 ${twU15(G.S, me())}/${TW_U15}경기.` : ''} '자동'은 부상 등으로 정규 로스터 가용 인원이 13명 미만일 때만 콜업합니다. 콜업돼도 출전시간은 추정 OVR 상위 10명 안에 들 때만 받습니다. 정식 전환은 최저 연봉 2년(시즌 중에는 이번 시즌분이 남은 기간만큼 일할)이며 정규 로스터 자리가 필요합니다. G리그 기록은 게임 내 시뮬 결과(관측값)입니다.</div></div>`;
 }
+/* 정규 계약 선수 G리그 파견(twoway.js glaToggle): NBA 경력 3시즌 미만만 */
+function glaCard() {
+  if (typeof glaOk !== 'function') return ''; const S = G.S, L = G.teams[me()].filter(glaOk).sort((a, b) => b.est - a.est); if (!L.length) return '';
+  const win = typeof glaWin === 'function' && glaWin(S);
+  const row = p => { const on = glaOn(S, p), ij = S && S.inj[p.id], g = p.gl || (p.glLast && p.glLast.y === G.year ? p.glLast : null);
+    return `<tr><td class="clk" data-a="player" data-v="${p.id}"><b>${p.name}</b>${on ? ' <span class="pill">G리그 파견 중</span>' : ''}${ij ? ` <span class="bad small">🩹${ij.txt}</span>` : ''}</td><td class="muted">${posKo(p)}</td><td class="r">${p.age}</td><td class="r"><b>${ovrShow(p)}</b></td><td class="r muted">${yosOf(p)}시즌</td><td class="r muted">${p.ss && p.ss.g ? (p.ss.min / p.ss.g).toFixed(1) + '분' : '-'}</td><td class="small">${glLine(g)}</td>
+    <td><button class="btn s${on ? ' p' : ''}" data-a="glatog" data-v="${p.id}" ${win || on ? '' : 'disabled'}>${on ? 'NBA 복귀' : 'G리그 파견'}</button></td></tr>`; };
+  return `<div class="card mt-12"><h3>G리그 파견 (정규 계약) <span class="r">NBA 경력 3시즌 미만 · 동의 없이 파견·복귀</span></h3><div class="oa"><table><tr><th>이름</th><th>포지션</th><th class="r">나이</th><th class="r">OVR</th><th class="r">경력</th><th class="r">NBA 출전</th><th>G리그 기록</th><th></th></tr>${L.map(row).join('')}</table></div>
+  <div class="small muted mt-8">파견 중에도 정규 로스터·연봉은 그대로이고 그날 NBA 경기에는 못 나섭니다. 횟수 제한은 없고 언제든 불러올릴 수 있습니다. G리그 정규시즌(11월 중순~3월 말)에만 보낼 수 있고, 부상자가 생겨 뛸 선수가 모자라면 자동으로 복귀합니다. 25세 이하는 G리그에서 뛴 만큼 다음 오프시즌 성장에 조금 도움이 됩니다. 실제로는 시즌마다 약 100~115명이 평균 다섯 번쯤 오갑니다.</div></div>`;
+}
 function twFaCard() {
   if (typeof twEligible !== 'function' || !G.tw) return ''; const L = G.fa.filter(p => twEligible(p) && !(G.phase === 'off' && typeof slNow === 'function' && slNow() && isUdfa(p))).sort((a, b) => b.est - a.est).slice(0, 15), n = twOf(me()).length;
   const late = G.phase === 'reg' && G.S && G.S.day >= TW_SIGN_LAST;
@@ -206,7 +216,7 @@ function pageRoster() {
   const R = G.teams[me()].slice().sort((a, b) => b.est - a.est);
   return `${typeof campCard === 'function' ? campCard() : ''}${typeof chemCard === 'function' && G.phase !== 'off' ? chemCard() : ''}${typeof rlCard === 'function' ? rlCard() : ''}${typeof glanceCard === 'function' ? glanceCard() : ''}<div class="card"><h3>${teamName(me())} 로스터 <span class="r">${R.length}명 · 페이롤 ${mon(payroll(me()))}</span></h3>${ptable('roster', R, p => `<td>${btn('방출', 'waivem', { s: 1, d: 1, v: p.id })}</td>`)}
   <div class="small muted mt-10">OVR은 스카우트 <b>추정치</b>입니다. 실제 능력은 ±1~3 오차가 있고, 어린 선수일수록 잠재력의 불확실성이 큽니다. 라벨(혜자/악성/독약)은 추정 OVR 기준 시장가치 대비 연봉입니다.</div></div>
-  ${drpeCard()}${smaxCard()}${ng2Card()}${stashCard()}${twCard()}
+  ${drpeCard()}${smaxCard()}${ng2Card()}${stashCard()}${glaCard()}${twCard()}
   ${e10Card()}
   ${G.pending.length ? `<div class="card mt-12"><h3>재계약 대기 <span class="r"><button class="btn s" data-a="go" data-v="market" data-s="resign">재계약 화면</button></span></h3>${G.pending.map(p => p.name + ' (' + ovrShow(p) + ')').join(', ')}</div>` : ''}`;
 }
@@ -1020,6 +1030,7 @@ document.addEventListener('click', async e => {
     case 'e10mv': { const r = e10Move(me(), +v, k); toast(r.msg); autosaveDue = true; render(); break; }
     case 'camptw': { const r = campToTW(+v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'twsign': { const r = twSign(me(), +v); toast(r.msg); autosaveDue = true; render(); break; }
+    case 'glatog': { const r = glaToggle(+v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'twconv': { const r = twConvert(me(), +v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'twrel': { const r = twRelease(me(), +v); toast(r.msg); autosaveDue = true; render(); break; }
     case 'resign': { UI.modal = { t: 'neg', v: +v, k: 'resign' }; render(); break; }

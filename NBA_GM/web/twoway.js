@@ -66,7 +66,7 @@ function twAfterNba(p, t) {
 // 하루 진행 (playDay 마지막, S.day 증가 전)
 function twDay(S) {
   const d = S.day; if (G.tw) {
-  for (let t = 0; t < 30; t++) { const act = twActive(S, t, G.teams[t].filter(q => !S.inj[q.id] && !(S.dnp && S.dnp[q.id])).length);   /* 그날 휴식(load.js)도 빼야 엔진 activeOf와 같은 콜업 */
+  for (let t = 0; t < 30; t++) { const act = twActive(S, t, glaAct(S, G.teams[t].filter(q => !S.inj[q.id])).filter(q => !(S.dnp && S.dnp[q.id])).length);   /* 그날 휴식(load.js)도 빼야 엔진 activeOf와 같은 콜업 */
    for (const p of act) { p.twG = (p.twG || 0) + 1; p.twDay = d; }
    if (act.length && G.teams[t].length < 15) { S.u15 = S.u15 || {}; const b = twU15(S, t); S.u15[t] = b + act.length;
      if (t === G.user && b < TW_U15 - 10 && S.u15[t] >= TW_U15 - 10) addMsg({ from: '운영팀', title: `⚠️ 투웨이 합계 출전 ${S.u15[t]}/${TW_U15}`, body: `정규 계약 선수가 15명 미만인 날에는 투웨이 선수들의 NBA 출전이 팀 합계 ${TW_U15}경기로 묶입니다(현재 ${S.u15[t]}경기). 한도를 다 쓰면 15번째 정규 선수를 채우기 전까지 투웨이를 콜업할 수 없습니다.` });
@@ -79,6 +79,7 @@ function twDay(S) {
     glGame(p, d); twReadyCheck(p, t);
   } }
   }
+  if (typeof glaDay === 'function') glaDay(S);   // 정규 계약 선수 G리그 파견(아래)
   /* 로스터를 바꾸는 일은 그날 콜업(투웨이 현역 등록일) 집계 뒤에 — 경기 때 명단과 같은 인원으로 센다 */
   if (typeof tdDay === 'function') tdDay(S);   // 10일 계약 만료 정리
   if (typeof boDay === 'function') boDay(S);   // 트레이드 마감 뒤 AI 바이아웃 시장
@@ -315,6 +316,7 @@ function twSeasonReset() {
   ensureTW();
   for (const m of G.inbox || []) if (m.type === 'tw_exp' && m.opts && m.st !== 'done') { m.st = 'done'; m.res = '기한 지남 — 기본안: ' + m.opts.find(o => o.k === m.def).l; twExpDecide(m, m.def); }
   for (let t = 0; t < 30; t++) for (const p of twOf(t).slice()) { if (p.twExp) { twRelease(t, p.id, true); continue; } p.ss = null; p.twG = 0; p.gl = null; p.twDay = null; }
+  glaReset();
 }
 // offseasonRest 시작: 성장·계약 만료
 function twOffseasonGrow() {
@@ -342,3 +344,63 @@ function twOffseasonFill() {
     const p = pool.shift(); G.fa.splice(G.fa.indexOf(p), 1); Object.assign(p, { tw: true, team: t, sal: 0, years: 0, sched: null, opt: null, twYears: 1, twMode: 'auto', twG: 0, gl: null, ss: null }); G.tw[t].push(p); }
 }
 if (typeof module !== 'undefined') module.exports = { twEligible, yosOf };
+
+// ── 정규 계약 선수 G리그 파견 ──
+/* 룰(CBA 41조·Hoops Rumors 정리): NBA 경력 3시즌 미만 정규 계약 선수는 동의 없이 G리그 제휴팀으로 파견·복귀시킬 수 있고 횟수 제한이 없다(하루짜리도 많다).
+   파견 중에도 정규 로스터·연봉은 그대로이고 그날 NBA 경기에는 못 나선다. 3시즌 이상은 본인·선수협 동의가 있어야 해서 거의 없다(여기선 불가).
+   실제 규모(gleague.nba.com 역대 파견 기록): 2022-23 92명·551건, 2023-24 113명·585건, 2024-25 109명·481건 — 시즌당 약 100~115명, 1인당 약 5번.
+   AI는 그 수준: 로테이션 밖(구단 안 추정 OVR 8위 밖·76 미만) 25세 이하 신인급을 G리그 정규시즌(11월 중순~3월 말) 동안 짧게 자주 보낸다. 부상 등으로 가용 인원이 모자라면 바로 불러올린다.
+   G리그 기록은 투웨이와 같은 관측 기록이고, 25세 이하는 출전 경기만큼 다음 오프시즌 성장에 작은 보너스(최대 +0.5, 투웨이보다 작게). 판단은 추정 OVR(est), 해시 난수(주 난수열 불변) */
+const GLA_ON = 8, GLA_OFF = 76, GLA_MIN = 10;
+const glaOk = p => !!p && !p.tw && !p.td && typeof p.team === 'number' && yosOf(p) < 3;
+const glaOn = (S, p) => !!(S && S.gla && p && S.gla[p.id]);
+const glaWin = S => !!S && G.phase === 'reg' && S.day >= GLA_ON && S.day < GLA_OFF;
+/* 엔진 activeOf용: 파견 선수 제외. 빼면 9명도 안 되는 비상시에는 그날 불러올린 것으로 보고 넣는다(실제로도 당일 복귀 가능) */
+function glaAct(S, H) { if (!S || !S.gla) return H; const A = H.filter(p => !S.gla[p.id]); return A.length < 8 ? H : A; }   // 8명 = 경기 출전 최소 인원
+const glaRegHealthy = (S, t) => G.teams[t].filter(p => !S.inj[p.id] && !glaOn(S, p)).length;
+const glaAllHealthy = (S, t) => glaRegHealthy(S, t) + (G.tw ? twOf(t).filter(p => !S.inj[p.id]).length : 0);   // 투웨이는 그날 콜업으로 빈자리를 메울 수 있다
+function glaSend(S, t, p, end, user, rh) {
+  S.gla = S.gla || {}; S.glaN = (S.glaN || 0) + 1; (S.glaP = S.glaP || {})[p.id] = (S.glaP[p.id] || 0) + 1; S.gla[p.id] = { t, d0: S.day, end }; if (rh) S.gla[p.id].rh = 1;
+  if (t === G.user && !user) say(`${p.name} G리그 ${rh ? '재활 출전' : '파견'}`, 'news');
+}
+function glaBack(S, p, why) { if (!S.gla || !S.gla[p.id]) return; const x = S.gla[p.id]; delete S.gla[p.id]; if (x.t === G.user && why) say(`${p.name} G리그에서 복귀 (${why})`, 'news'); }
+/* 유저 조작: 파견/복귀 */
+function glaToggle(id) {
+  const S = G.S, p = G.teams[me()].find(q => q.id === +id); if (!p || !S) return { ok: false, msg: '선수를 찾을 수 없습니다' };
+  if (glaOn(S, p)) { glaBack(S, p); return { ok: true, msg: `${p.name}을(를) NBA로 불러올렸습니다` }; }
+  if (!glaOk(p)) return { ok: false, msg: 'NBA 경력 3시즌 미만 정규 계약 선수만 동의 없이 파견할 수 있습니다' };
+  if (!glaWin(S)) return { ok: false, msg: 'G리그 정규시즌(11월 중순~3월 말)에만 파견할 수 있습니다' };
+  if (S.inj[p.id]) return { ok: false, msg: '부상 중인 선수는 파견할 수 없습니다' };
+  if (glaRegHealthy(S, me()) - 1 < 10) return { ok: false, msg: '파견하면 뛸 수 있는 정규 계약 선수가 10명 아래로 내려갑니다' };
+  glaSend(S, me(), p, 999, true); return { ok: true, msg: `${p.name}을(를) G리그 제휴팀으로 보냈습니다. 복귀시킬 때까지 G리그 경기에 나섭니다` };
+}
+/* 하루 진행(twDay 안, 콜업 집계 뒤): 파견 선수 G리그 경기 → 복귀·새 파견 판단(다음 날부터 적용) */
+function glaDay(S) {
+  const d = S.day; S.gla = S.gla || {}; S.glaIW = S.glaIW || {};
+  for (const id of Object.keys(S.gla)) { const x = S.gla[id], p = G.teams[x.t] && G.teams[x.t].find(q => q.id === +id);
+    if (!p) { delete S.gla[id]; continue; }   // 트레이드·방출되면 파견 끝
+    if (!S.inj[p.id] && hrand(p.id, 'gl', G.year, d) < .62) glGame(p, d); }
+  if (d >= GLA_OFF - 1) { for (const id of Object.keys(S.gla)) { const p = findPlayer(+id); glaBack(S, p, 'G리그 정규시즌 종료'); } glaSeasonBonus(); return; }
+  for (let t = 0; t < 30; t++) {
+    for (const p of G.teams[t]) { const x = S.gla[p.id]; if (!x) continue;
+      if (glaRegHealthy(S, t) < 9 || (t !== G.user && glaAllHealthy(S, t) < GLA_MIN + 1)) glaBack(S, p, '부상자가 생겨 로스터 보강');
+      else if (t !== G.user && d >= x.end) glaBack(S, p); }
+    if (t === G.user || d < GLA_ON - 1) continue;
+    /* 재활 출전: 15경기 이상 결장했다 막 돌아온 선수는 복귀 전 G리그 1~2경기(실제 파견 집계에 포함, 3시즌 이상은 본인 동의 — 대개 응한다). 주전급은 드물게 */
+    for (const p of G.teams[t]) { const w = S.glaIW[p.id]; if (S.inj[p.id]) { if (S.inj[p.id].g0 >= 15 && S.inj[p.id].g !== 999) S.glaIW[p.id] = 1; continue; } if (!w) continue; delete S.glaIW[p.id];
+      if (p.tw || p.td || S.gla[p.id] || hrand('glarh', G.year, d, p.id) > (p.est >= 80 ? .12 : p.est >= 74 ? .3 : .45)) continue; glaSend(S, t, p, d + 1 + Math.floor(hrand('glarhn', G.year, d, p.id) * 2), false, 1); }
+    const use = hrand('glause', G.year, t) < (ABBR[t] === 'PHX' ? .45 : .9); if (!use) continue;   // 피닉스는 제휴팀이 없어 '유연 파견'만(실제로 드묾)
+    const R = G.teams[t].slice().sort((a, b) => b.est - a.est);
+    for (let i = 8; i < R.length; i++) { const p = R[i]; if (S.gla[p.id] || S.inj[p.id] || !glaOk(p) || p.age > 25 || p.est >= 76) continue;
+      if (hrand('glacand', G.year, p.id) > .85) continue;   // 이번 시즌 G리그를 쓸 선수인지(구단·코치 성향)
+      if (glaRegHealthy(S, t) - 1 < 9 || glaAllHealthy(S, t) - 1 < GLA_MIN + 2 || hrand('glago', G.year, d, p.id) > .34) continue;
+      const u = hrand('glalen', G.year, d, p.id), len = u < .4 ? 1 + Math.floor(u / .4 * 2) : 3 + Math.floor(hrand('glalen2', G.year, d, p.id) * 10);
+      glaSend(S, t, p, d + len); }
+  }
+}
+/* G리그 시즌 끝: 25세 이하 정규 계약 선수의 G리그 실전 경험 → 다음 오프시즌 성장 소폭(roleBoost, 시즌 시작 때 초기화). 기록은 glLast로 남긴다 */
+function glaSeasonBonus() {
+  for (let t = 0; t < 30; t++) for (const p of G.teams[t]) { if (p.tw || !p.gl || p.glDone === G.year) continue; p.glDone = G.year;
+    if (p.age <= 25) p.roleBoost = (p.roleBoost || 0) + Math.min(.5, .01 * p.gl.g); p.glLast = Object.assign({ y: G.year }, p.gl); }
+}
+function glaReset() { for (let t = 0; t < 30; t++) for (const p of G.teams[t]) if (!p.tw && p.gl) { if (p.glDone !== G.year - 1 && p.glDone !== G.year) p.glLast = Object.assign({ y: G.year - 1 }, p.gl); p.gl = null; } }
