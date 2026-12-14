@@ -278,11 +278,12 @@ if (typeof module !== 'undefined') module.exports = { tradeIntent, dealSig };
 /* ── 지명권 보호 조건 붙이기 (룰_트레이드FA [보호 조건], 실제 거래 관행) ──
    우리(보내는 팀) 자체 1라운드 미래 지명권에만, 보호 조건이 아직 없을 때. Top-N 보호: 그 해 순번이 N 이하면 원 팀에 남는다.
    보호 발동 시: 'convey' = 이듬해 같은 Top-N으로 이월(그 해도 걸리면 그다음 해 보호 없이 넘어감) · '2x2R' = 2라운드 지명권 2장으로 전환.
-   이월은 이듬해 자체 1라운드가 아직 우리 것이고 이 거래에 들어 있지 않을 때만. 정산은 picks.js resolveDraftPicks가 그대로 처리 */
-const PROT_N = [1, 3, 4, 5, 8, 10, 12, 14, 18, 20], PROT_FB = { convey: '이듬해 같은 보호로 이월, 그다음 해 보호 없음', '2x2R': '보호되면 2라운드 지명권 2장으로 전환' };
+   이월은 이듬해 자체 1라운드가 아직 우리 것이고 이 거래에 들어 있지 않을 때만. 정산은 picks.js resolveDraftPicks가 그대로 처리
+   새로 붙이는 보호는 Top-12~15를 쓸 수 없다(3-2-1 로터리 규정: 새로 거래되는 지명권에 Top-12~15 보호 금지). 기존 계약의 보호는 그대로 */
+const PROT_N = [1, 3, 4, 5, 8, 10, 16, 18, 20], PROT_FB = { convey: '이듬해 같은 보호로 이월, 그다음 해 보호 없음', '2x2R': '보호되면 2라운드 지명권 2장으로 전환' };
 function protErr(t, k, pr, allK) {
   if (!pr) return ''; if (!k || k.rd !== 1 || k.cur || k.orig !== t || k.own !== t) return '보호 조건은 우리 자체 미래 1라운드 지명권에만 붙일 수 있습니다.'; if (k.prot) return `${pickName(k, true)}에는 이미 보호 조건이 있습니다.`;
-  if (!PROT_N.includes(+pr.n)) return '보호 범위를 고르세요.'; if (!PROT_FB[pr.fb]) return '보호 발동 시 처리를 고르세요.';
+  if (+pr.n >= 12 && +pr.n <= 15) return '새로 거래하는 지명권에는 Top-12~15 보호를 붙일 수 없습니다(3-2-1 로터리 규정).'; if (!PROT_N.includes(+pr.n)) return '보호 범위를 고르세요.'; if (!PROT_FB[pr.fb]) return '보호 발동 시 처리를 고르세요.';
   if (pr.fb === 'convey') { const n = G.picks.find(x => x.y === k.y + 1 && x.rd === 1 && x.orig === t); if (!n || n.own !== t || n.prot || (allK || []).includes(n.id)) return `${pickName(k, true)}을 이월 조건으로 보호하려면 이듬해 자체 1라운드가 우리에게 남아 있어야 합니다.`; }
   return ''; }
 function protPatch(k, pr) { return pr ? { prot: +pr.n, chain: pr.fb === 'convey' ? [+pr.n] : [], fb: pr.fb === 'convey' ? 'convey' : '2x2R', fbFinal: pr.fb === 'convey' ? 'convey' : '2x2R', fbGuess: false } : null; }
