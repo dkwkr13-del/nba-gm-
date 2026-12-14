@@ -5,9 +5,11 @@ from pathlib import Path
 import json
 import subprocess
 from pick_check import check_paths, distinctions
+from protections import build as protection_evidence
 
 APP = Path(__file__).resolve().parents[1]
 OUT = APP / "audit/allocations.json"
+PROTECTIONS = APP / "audit/protections.json"
 DRAWS = 2048
 REPORT = APP.parent / "reports/phase11/source-index.json"
 
@@ -48,6 +50,15 @@ def main():
             raise ValueError(f"{r['id']} 수령 구단별 합계 불일치")
         constrained += lost or sorted(r["ref"]["clubs"]) == sorted(series)
     proof = check_paths(rows)
+    boundaries = protection_evidence(rows, proof)
+    compared = len(boundaries["cases"])
+    omitted = sum(bool(c["blocked"]) for c in boundaries["cases"])
+    print(
+        f"보호·교환 경계 {compared}개 · 양옆 순번 {compared * 2}개 · 3-2-1 추첨상 불가능 {omitted}개"
+    )
+    boundary_text = (
+        json.dumps(boundaries, ensure_ascii=False, separators=(",", ":")) + "\n"
+    )
     review = distinctions(by_id, examples, details["picks"])
     if len(review["gaps"]) != 420 - constrained:
         raise ValueError("차이 분류 누락")
@@ -72,6 +83,9 @@ def main():
     if args.write:
         OUT.write_text(data)
         REPORT.write_bytes(index)
+        PROTECTIONS.write_text(boundary_text)
+    elif not PROTECTIONS.exists() or PROTECTIONS.read_text() != boundary_text:
+        raise SystemExit(f"보호선 양쪽의 검산 경로가 다릅니다. {PROTECTIONS}")
     elif not REPORT.exists() or REPORT.read_bytes() != index:
         raise SystemExit(f"보고서의 계약·지명권 설명과 게임이 다릅니다. {REPORT}")
     elif not OUT.exists() or data != OUT.read_text():

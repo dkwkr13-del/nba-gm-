@@ -7,6 +7,62 @@ from threading import Thread
 from playwright.sync_api import sync_playwright, expect
 
 
+def exercise_protections(page, shots):
+    loc = page.locator
+    lab = loc("#protection-lab")
+    expect(lab).to_be_visible()
+    expect(loc("#protect-rule option")).to_have_count(29)
+    expect(loc("#protect-rule")).to_have_value("0")
+    sides = loc("#protect-cases article")
+    expect(sides).to_have_count(2)
+    for i, (rank, number, now, later) in enumerate(
+        [(14, 13, "MIA", "CHA"), (15, 14, "CHA", "MIA")]
+    ):
+        card = sides.nth(i)
+        expect(card).to_contain_text(f"{rank}순위")
+        expect(card).to_contain_text(f"추첨 #{number}")
+        expect(card.locator("[data-protect-pick='MIA:2027:1'] b")).to_have_text(now)
+        expect(card.locator("[data-protect-pick='MIA:2028:1'] b")).to_have_text(later)
+    sides.nth(0).locator("[data-protect-pick='MIA:2028:1']").click()
+    expect(loc("#origin-title")).to_contain_text("MIA · 2028년 1라운드")
+    expect(loc("#origin a").first).to_be_visible()
+    page.click("#origin-back")
+    for mode, total in [("mixed", 58), ("lottery", 56)]:
+        page.select_option("#protect-mode", mode)
+        count = 0
+        for i in range(29):
+            page.select_option("#protect-rule", str(i))
+            shown = loc("#protect-cases article [data-protect-rank]")
+            count += shown.count()
+            assert not lab.evaluate(
+                "e=>/NaN|undefined|\\[object Object\\]/.test(e.innerText)"
+            ), (mode, i)
+            if i in (5, 16):
+                if mode == "lottery":
+                    expect(sides.nth(0)).to_contain_text("추첨 제한")
+                    expect(sides.nth(0).locator("[data-protect-pick]")).to_have_count(0)
+                    page.click("#protect-mixed")
+                    expect(loc("#protect-mode")).to_have_value("mixed")
+                    expect(sides.nth(0)).to_contain_text("임의 순서")
+                    expect(sides.nth(0)).to_contain_text("5순위")
+                    page.select_option("#protect-mode", "lottery")
+                else:
+                    expect(sides.nth(0)).to_contain_text("임의 순서")
+                    expect(sides.nth(0)).to_contain_text("5순위")
+        assert count == total, (mode, count)
+    for width in [320, 390, 768, 1024, 1500]:
+        page.set_viewport_size({"width": width, "height": 1100})
+        for i in (0, 5, 11, 16, 17, 24, 27):
+            page.select_option("#protect-rule", str(i))
+            assert lab.evaluate(
+                """e=>[e,...e.querySelectorAll('article,button,.filters, label')].every(x=>x.scrollWidth<=x.clientWidth+2) && e.getBoundingClientRect().right<=innerWidth"""
+            ), (i, width)
+            if shots and i in (0, 16) and width in (390, 1500):
+                lab.locator("h2").click()
+                lab.screenshot(path=shots / f"protection-{i}-{width}.png")
+    page.select_option("#protect-rule", "0")
+
+
 def exercise_tactics(page):
     loc = page.locator
     for tactic in ["adjusted", "fresh"]:
@@ -453,6 +509,7 @@ def exercise(page, url, shots):
     expect(loc("#origin")).to_contain_text("4시즌")
     expect(loc("#origin")).to_contain_text("9,264,648")
     click("#origin-back")
+    exercise_protections(page, shots)
     for filter_id, count in [
         ("all", 420),
         ("diff", 77),

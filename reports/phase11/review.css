@@ -1381,3 +1381,111 @@ dialog h2 {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+#protection-lab {
+  margin-top: 30px;
+  font-variant-numeric: tabular-nums;
+}
+#protection-lab label {
+  min-width: 0;
+  max-width: 100%;
+}
+#protect-result h3 {
+  margin-bottom: 6px;
+  color: var(--sky);
+}
+#protect-result p {
+  margin-top: 8px;
+}
+#protect-cases {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+#protect-cases article {
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--surface);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#protect-cases article > div,
+#protect-cases [data-protect-pick] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+#protect-cases article > div {
+  font-size: 13px;
+  color: var(--sky);
+  margin-bottom: 4px;
+}
+#protect-cases strong {
+  font-size: 19px;
+  color: var(--ink);
+}
+#protect-cases [data-protect-pick] {
+  background: var(--bg);
+  padding: 10px 14px;
+  font-size: 14px;
+}
+#protect-cases [data-protect-pick]:hover {
+  background: var(--surface2);
+}
+#protect-cases [data-protect-pick]:nth-child(2) {
+  border-color: var(--sky);
+}
+#protect-cases small {
+  font-size: 13px;
+  color: var(--muted);
+}
+#protect-cases article > small {
+  margin-top: auto;
+  padding-top: 4px;
+}
+#protect-cases button small {
+  margin-inline: 4px;
+  font-weight: 500;
+}
+#protect-cases b {
+  display: inline-block;
+  min-width: 30px;
+  text-align: right;
+}
+#protect-cases .stays {
+  color: var(--mint);
+}
+#protect-cases .moves {
+  color: var(--gold);
+}
+#protect-cases .protect-blocked > div {
+  color: var(--coral);
+}
+@media (max-width: 740px) {
+  #protect-cases {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #protect-cases article {
+    padding: 12px;
+  }
+}
+@media (max-width: 420px) {
+  #protect-cases [data-protect-pick] {
+    padding: 8px;
+    font-size: 13px;
+  }
+  #protect-cases button small {
+    margin-inline: 1px;
+    font-size: 12px;
+  }
+  #protection-lab .filters label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    gap: 4px;
+  }
+}

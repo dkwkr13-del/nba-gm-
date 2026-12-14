@@ -2304,6 +2304,82 @@ function apronYears() {
     rows
   );
 }
+function protectionPanel() {
+  const choices = E.boundaries.map((b, i) => {
+    const [club, year, round] = b.ids[0].split(':');
+    return [i, esc(`${year} ${club} ${round}R · ${b.cut}–${b.cut + 1}순위　${b.title}`)];
+  });
+  return `<div id="protection-lab">
+    <h2>한 순위 차이로 달라지는 지명권</h2>
+    <p>시뮬레이션에서 보호선 바로 앞뒤의 순번과 최종 수령 구단을 비교하세요. 연결된 원픽을 누르면 정산 조건과 원문을 확인할 수 있습니다.</p>
+    <div class="filters">
+    ${options('protect-rule', '조건', Object.fromEntries(choices), '0')}
+    ${options('protect-mode', '검산 방식', { lottery: '3-2-1 추첨', mixed: '임의 순서' }, 'lottery')}
+    </div>
+    <div aria-live="polite" aria-atomic="true" id="protect-result"></div>
+  </div>`;
+}
+
+function showProtectionCases() {
+  const b = E.boundaries[Number(id('protect-rule').value)];
+  const mode = id('protect-mode').value;
+  const drawn = mode === 'lottery';
+  const cards = b[mode]
+    .map((item, index) => {
+      const title = `${esc(b.ids[0].split(':')[0])} ${b.cut + index}순위`;
+      if (!item.run)
+        return `<article class="protect-blocked">
+      <div><strong>${title}</strong><span>추첨 제한</span></div>
+      <p>${esc(b.blocked)}</p>
+      <button id="protect-mixed">임의 순서로 이 조건 보기</button></article>`;
+      const picked = item.slots
+        .map(([rank, owner], i) => {
+          const [club, year, round] = b.ids[i].split(':');
+          const kept = club === owner;
+          return `<button data-protect-pick="${esc(b.ids[i])}" title="정산 조건과 원문 열기">
+       <span>${year} · ${round}R <small>${rank}순위</small></span>
+       <span>${kept ? '' : esc(club)} <small>${kept ? '자체 보유' : '→'}</small> <b class="${kept ? 'stays' : 'moves'}">${esc(owner)}</b></span></button>`;
+        })
+        .join('');
+      return `<article><div>
+      <strong data-protect-rank="${b.cut + index}">${title}</strong>
+      <span>${drawn ? '추첨' : '임의 순서'} #${integer(item.run)}</span></div>
+      ${picked}
+      <small>해당 순번과 조건이 맞는 경로 ${integer(item.count)}개</small>
+      </article>`;
+    })
+    .join('');
+  put(
+    'protect-result',
+    `<h3>${esc(b.title)}</h3><p>${esc(b.note)}</p>
+    <div id="protect-cases">${cards}</div>` +
+      (drawn
+        ? paragraph(
+            `${integer(E.draws)}개 추첨 경로에서 순번과 선행 조건이 맞는 첫 사례씩 뽑았습니다. 다른 구단의 순번은 경로마다 다릅니다. 경로 수는 실제 확률을 뜻하지 않습니다.`
+          )
+        : notice(
+            '두 라운드를 따로 섞어 보호 조건만 시험했습니다. 실제 추첨에서 불가능한 순번이 포함될 수 있습니다.' +
+              (b.blocked ? ' ' + esc(b.blocked) : '')
+          ))
+  );
+}
+
+function connectProtectionPanel() {
+  on('protect-rule', showProtectionCases, 'change');
+  on('protect-mode', showProtectionCases, 'change');
+  on('protect-result', (e) => {
+    if (e.target.closest('#protect-mixed')) {
+      id('protect-mode').value = 'mixed';
+      showProtectionCases();
+      id('protect-mode').focus({ preventScroll: true });
+      return;
+    }
+    const key = e.target.closest('[data-protect-pick]')?.dataset.protectPick;
+    if (key) claimProfile(key);
+  });
+  showProtectionCases();
+}
+
 function claims() {
   const labels = {
     salaryCap: '샐러리캡',
@@ -2409,6 +2485,7 @@ function claims() {
       notice(
         '임의 순서에서는 345장 일치, 75장 차이였습니다. 3-2-1에서 1순위 팀의 2라운드는 46순위가 되므로 BOS가 2028년 1순위와 31~45순위를 동시에 받을 수 없습니다. DEN은 3년 연속 1~5순위 조건을 충족할 수 없습니다. 두 픽 모두 게임의 자료 검증에서 사례를 재생할 수 있습니다.'
       ) +
+      protectionPanel() +
       `<h2>3-2-1 로터리</h2>
  <p>공 37개를 16개 원구단에 나눕니다. 연속 1순위, 3년 연속 상위 5순위를 제한하고 최하위 세 팀은 12순위 안에 들어갑니다. 실제 공표 기간은 2027~2029년입니다. 2030년부터는 게임에서 같은 제도를 연장했습니다.</p>
  <div class="filters">${options('lottery-scope', '기간', { approved: '공표 기간 3년', lottery: '연장 포함 11년' }, 'approved')}</div>
@@ -2453,6 +2530,7 @@ function claims() {
     if (key) claimProfile(key);
   });
   contracts();
+  connectProtectionPanel();
   on('asset-year', assets, 'change');
   on('asset-filter', assets, 'change');
   on('asset-search', assets, 'input');

@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent
 APP = ROOT.parents[1] / "app"
 sys.path.insert(0, str(APP / "scripts"))
 from experience import validate_periods  # noqa: E402
+from protections import validate as verify_protections  # noqa: E402
 
 GROUPS = {
     "before": (40, 11),
@@ -829,6 +830,8 @@ def verify_salaries(contracts, aprons, cba):
 def public_data():
     obs = load(APP / "audit/observations.json")
     test = load(APP / "audit/allocations.json")
+    boundaries = load(APP / "audit/protections.json")
+    verify_protections(boundaries, test["checks"])
     links = load(APP / "src/data/sourceBook.json")
     obs["sources"].update(links["additionalSources"])
     cutoff = next(key[9:19] for key in links["digests"] if key.startswith("seed_bbr_"))
@@ -875,6 +878,7 @@ def public_data():
         paths=paths,
         groups=test["review"]["groups"],
         checks=test["checks"],
+        boundaries=boundaries["cases"],
         sources=sources,
         players=len(links["contracts"]),
         contracts=contracts,
