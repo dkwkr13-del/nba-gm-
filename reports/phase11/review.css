@@ -1000,7 +1000,10 @@ dialog h2 {
   }
 }
 @media (max-width: 920px) {
-  :is(#origin, #scout-test, #rotation-check) .stack-records {
+  #contracts .stack-records th:first-child {
+    max-width: none;
+  }
+  :is(main, #origin) .stack-records {
     overflow: visible;
   }
   .stack-records table,
@@ -1021,14 +1024,14 @@ dialog h2 {
     white-space: normal;
     border-bottom: 1px solid var(--edge);
   }
-  :is(#origin, #scout-test, #rotation-check) .stack-records th {
+  :is(main, #origin) .stack-records th {
     position: static;
     grid-column: span 2;
     padding: 9px 12px;
     color: var(--sky);
     border: 0;
   }
-  :is(#origin, #scout-test, #rotation-check) .stack-records td {
+  :is(main, #origin) .stack-records td {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
@@ -1039,7 +1042,7 @@ dialog h2 {
     border: 0;
     min-width: 0;
   }
-  :is(#origin, #scout-test, #rotation-check) .stack-records td::before {
+  :is(main, #origin) .stack-records td::before {
     content: attr(data-label);
     font-size: 12px;
     text-align: left;
@@ -1050,10 +1053,10 @@ dialog h2 {
   .stack-records tr {
     grid-template-columns: 1fr;
   }
-  :is(#origin, #scout-test, #rotation-check) .stack-records th {
+  :is(main, #origin) .stack-records th {
     grid-column: 1;
   }
-  :is(#origin, #scout-test, #rotation-check) .stack-records td {
+  :is(main, #origin) .stack-records td {
     padding: 5px 12px;
   }
 }

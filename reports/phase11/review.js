@@ -299,7 +299,9 @@ function showRanges() {
     <p class="foot">${who} 기준입니다. ${note}</p>`;
   const sparse = rows.some((r) => r[denominator] > 0 && r[denominator] < 10);
   const caution = sparse
-    ? paragraph('별표가 붙은 구간은 10명 미만입니다. 한 명뿐이면 세 지점의 값이 같고, 한 선수의 계약이나 부상으로도 분포가 크게 바뀝니다.')
+    ? paragraph(
+        '별표가 붙은 구간은 10명 미만입니다. 한 명뿐이면 세 지점의 값이 같고, 한 선수의 계약이나 부상으로도 분포가 크게 바뀝니다.'
+      )
     : '';
   const bar = (r) => {
     const values = [10, 50, 90].map((p) => r[key + '_p' + p]);
@@ -2207,6 +2209,65 @@ function clubCaps() {
     )
   );
 }
+function playerLink(player) {
+  return '<button class="table-link" data-player="' + esc(player.key) + '">' + esc(player.name) + '</button>';
+}
+// 연봉표의 캡 차액과 보장 열의 차이는 서로 다른 값이다. 두 값은 합산하지 않는다.
+function pendingContracts(players) {
+  const year = Number(id('pending-year').value);
+  const rows = [];
+  for (const player of players) {
+    const row = player.rows.find((r) => r.year === year);
+    if (!row) continue;
+    const guarantee =
+      row.guaranteed != null && row.gameGuarantee != null ? row.guaranteed - row.gameGuarantee : null;
+    rows.push({ player, row, guarantee });
+  }
+  const count = (field) => rows.filter((entry) => !!field(entry)).length;
+  const caps = count((x) => x.row.delta);
+  const guarantees = count((x) => x.guarantee);
+  put('contract-count', `해당 시즌 계약 ${rows.length}명 / 검색 조건에 맞는 보류 계약 ${players.length}명`);
+  put(
+    'pending-overview',
+    `<b>${year}–${String(year + 1).slice(2)}시즌</b>　캡 차이 ${caps}명　·　보장액 차이 ${guarantees}명`
+  );
+  const change = (value) => '<span class="' + (value ? 'hot' : '') + '">' + deltaMoney(value) + '</span>';
+  rows.sort(
+    (a, b) =>
+      Math.abs(b.row.delta ?? 0) - Math.abs(a.row.delta ?? 0) ||
+      Math.abs(b.guarantee ?? 0) - Math.abs(a.guarantee ?? 0)
+  );
+  put(
+    'contracts',
+    rows.length
+      ? table(
+          '보류 계약의 시즌별 캡과 보장액',
+          [
+            '선수 · 자세히',
+            '시작 구단',
+            '게임 캡',
+            '공개 캡',
+            '캡 차액',
+            '게임 보장액',
+            '공개 보장액',
+            '보장액 차이',
+          ],
+          rows.map(({ player, row, guarantee }) => [
+            playerLink(player),
+            esc(player.team),
+            dollars(row.amount),
+            dollars(row.cap),
+            change(row.delta),
+            dollars(row.gameGuarantee),
+            dollars(row.guaranteed),
+            change(guarantee),
+          ]),
+          false,
+          true
+        )
+      : '<p>해당 시즌에 비교할 계약이 없습니다. 연도나 검색 조건을 바꿔 보세요.</p>'
+  );
+}
 function contracts() {
   const team = id('contract-team').value;
   const filter = id('contract-filter').value;
@@ -2235,6 +2296,10 @@ function contracts() {
         (x) => x && personKey(x).includes(search)
       )
   );
+  const pending = filter === 'unresolved';
+  id('pending-controls').hidden = !pending;
+  if (pending) return pendingContracts(rows);
+  id('pending-year').value = '2026';
   put('contract-count', rows.length + '명 / ' + E.players + '명');
   put(
     'contracts',
@@ -2245,7 +2310,7 @@ function contracts() {
           rows.map((x) => {
             const start = x.rows.find((r) => r.year === 2026);
             return [
-              '<button class="table-link" data-player="' + esc(x.key) + '">' + esc(x.name) + '</button>',
+              playerLink(x),
               esc(x.team),
               dollars(x.start),
               x.tw ? '—' : dollars(start?.cap),
@@ -2487,6 +2552,9 @@ function claims() {
   const count = E.paths.length,
     diff = E.paths.filter((i) => i.diff).length;
   const precision = E.contracts.filter((p) => p.precision?.length);
+  const pending = E.contracts.filter((p) => p.unresolved);
+  const periods = new Set(pending.flatMap((p) => p.rows.map((r) => r.year)));
+  const years = Object.fromEntries([...periods].map((y) => [y, y + '–' + String(y + 1).slice(2)]));
   const matched = E.contracts.filter((p) => p.espn);
   const known = matched.filter((p) => p.espn.amount != null).length;
   const links = Object.values(E.sources).sort((a, b) => a.url.localeCompare(b.url));
@@ -2537,14 +2605,23 @@ function claims() {
  ${rankedChanges()}
  <details><summary>ESPN과 연결되지 않은 이름과 기준일</summary>
  <p>게임에서 제외된 바툼은 ESPN 명단에도 없습니다. ESPN 쪽에만 있는 ${E.unmatchedEspn.map((v) => esc(v.team) + ' ' + esc(v.name)).join(' · ')} 네 명은 12월 5일 계약 근거가 불충분해 추가하지 않았습니다. 12월 11일의 이적은 공개 명단에만 표시합니다.</p></details>
- <p>선수 이름을 누르면 연도별 급여와 보장액, 옵션, 적용 근거를 확인할 수 있습니다. 정규 계약 중 ${E.contracts.filter((p) => p.unresolved).length}명은 두 자료가 달라 판단을 보류했습니다.</p>
+ <p>선수 이름을 누르면 연도별 급여와 보장액, 옵션, 적용 근거를 확인할 수 있습니다. 정규 계약 중 ${pending.length}명은 자료가 달라 판단을 보류했습니다. 상태에서 <b>판단 보류</b>를 선택하면 시즌별로 비교할 수 있습니다.</p>
  <div class="filters">
    <input id="contract-search" type="search" maxlength="64" aria-label="선수 영문 이름 또는 ID" placeholder="선수 이름　LaMelo Ball">
    ${options('contract-team', '시작 구단', { '': '전체', ...Object.fromEntries([...new Set(E.contracts.map((r) => r.team))].sort().map((k) => [k, k])) }, '')}
    ${options('contract-filter', '상태', { all: '전체', unresolved: '판단 보류', deal: '계약 보도·산식 대조', bonus: '에이프런 추가 보너스', paid: '과거 트레이드 보너스', mutual: '양측 옵션', projection: '맥스 전망', second: '2라운드 계약', minimum: '최저 연봉 보전', correction: '주요 계약 수정', precision: '달러 단위 조정', restored: '복원한 팀 옵션', espn: 'ESPN 구단 명단 급여', ranked: 'ESPN 급여 순위 · 정규 계약', rankChange: '급여 순위 대조 후 조정', ambiguous: '급여 순위 중복 금액', draftChange: '지명 이력 보완', linked: '연봉표 추가', option: '옵션 보완', moved: '기준일 이후 이적', included: '선수 추가', excluded: '선수 제외', tw: '투웨이', 'tw-diff': '투웨이 금액 차이' }, 'all')}
  </div>
- <output id="contract-count" aria-live="polite"></output>
- <div id="contracts"></div>
+ <div id="pending-summary">
+   <div id="pending-controls" hidden>
+     <div class="filters">
+       ${options('pending-year', '비교 시즌', years, '2026')}
+       <output id="pending-overview" aria-live="polite"></output>
+     </div>
+     <p class="foot">차액은 공개 표에서 게임의 시작 명단 금액을 뺀 값입니다. 캡과 보장액을 따로 비교하며 두 차액을 합치지 않습니다. 공개 보장액이 0달러여도 실제 비보장 여부는 추가 확인이 필요합니다. 선수 이름을 눌러 사유와 출처를 확인하세요.</p>
+   </div>
+   <output id="contract-count" aria-live="polite"></output>
+   <div id="contracts"></div>
+ </div>
  <p class="foot">표에 표시된 구단은 시작 자료 기준입니다. 투웨이 계약은 캡에서 제외합니다. 좁은 화면에서는 표를 좌우로 밀어 나머지 항목을 볼 수 있습니다.</p>
  <h2>공개 요약과 실제 정산의 차이</h2>
  <p>두 방식으로 비교한 원픽은 ${integer(E.checks.mixed.entries + E.checks.lottery.entries)}건입니다. 수령 경로를 게임 외부에서 다시 계산해 순번별 수령 구단과 박탈 내역을 검산했습니다.</p>
@@ -2601,6 +2678,7 @@ function claims() {
     id('player-results').focus({ preventScroll: true });
     id('player-results').scrollIntoView({ block: 'start' });
   });
+  on('pending-year', contracts, 'change');
   on('contract-team', contracts, 'change');
   on('contract-filter', contracts, 'change');
   on('contract-search', contracts, 'input');

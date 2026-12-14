@@ -77,6 +77,45 @@ def exercise_ranges(page, shots):
     page.select_option("#range-metric", "min")
 
 
+def exercise_pending(page, shots):
+    """조건을 보류한 정규 계약의 캡 차액과 보장액 차이를 연도별로 따로 읽는다."""
+    loc = page.locator
+    rows = loc("#contracts tbody tr")
+    page.select_option("#contract-filter", "unresolved")
+    assert loc("#pending-year").count(), "판단 보류 계약 연도 비교"
+    expect(loc("#pending-year")).to_have_value("2026")
+    expect(rows).to_have_count(10)
+    expect(loc("#pending-overview")).to_contain_text("캡 차이 0명")
+    expect(loc("#pending-overview")).to_contain_text("보장액 차이 4명")
+    expect(rows.filter(has_text="Georges Niang")).to_contain_text("−$611,412")
+    for year, n in [(2031, 1), (2030, 2), (2029, 5), (2028, 6), (2027, 6)]:
+        page.select_option("#pending-year", str(year))
+        expect(rows).to_have_count(n)
+    expect(loc("#pending-overview")).to_contain_text("캡 차이 5명")
+    expect(rows.filter(has_text="Brandon Miller")).to_contain_text("+$7,965,517")
+    expect(rows.filter(has_text="Tari Eason")).to_contain_text("−$60,000")
+    page.select_option("#contract-team", "GSW")
+    expect(rows).to_have_count(0)
+    expect(loc("#contracts")).to_contain_text("계약이 없습니다")
+    page.select_option("#contract-team", "")
+    page.fill("#contract-search", "tari eason")
+    expect(rows).to_have_count(1)
+    page.click('[data-player="hou-tari-eason"]')
+    expect(loc("#origin")).to_contain_text("$15,177,624")
+    page.keyboard.press("Escape")
+    page.fill("#contract-search", "")
+    for width in (320, 360, 390, 600, 768, 920, 1024, 1280, 1500):
+        page.set_viewport_size({"width": width, "height": 1040})
+        expect(rows).to_have_count(6)
+        verify_stacked_titles(page, width)
+        assert page.evaluate("document.documentElement.scrollWidth<=innerWidth"), width
+        if shots and width in (390, 1500):
+            loc("#pending-summary").screenshot(path=shots / f"pending{width}.png")
+    page.select_option("#contract-filter", "all")
+    expect(loc("#pending-year")).to_be_hidden()
+    expect(rows).to_have_count(526)
+
+
 def exercise_protections(page, shots):
     loc = page.locator
     lab = loc("#protection-lab")
@@ -521,6 +560,7 @@ def exercise(page, url, shots):
     ]:
         page.select_option("#contract-filter", status)
         expect(loc("#contracts tbody tr")).to_have_count(count)
+    exercise_pending(page, shots)
     page.select_option("#contract-filter", "precision")
     click('[data-player="phi-vj-edgecombe"]')
     expect(loc("#origin")).to_contain_text("$12,219,720")
