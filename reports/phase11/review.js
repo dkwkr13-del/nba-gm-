@@ -2526,6 +2526,132 @@ function tactical() {
     `조건마다 ${integer(n)}경기, 기준을 포함해 ${integer(games)}경기입니다. 홈팀의 공격·수비·속도 기본값은 균형·대인·보통입니다. 출전 계획은 정규 계약 OVR 1위와 10위에게 22분과 26분을 지시합니다. 선발 변경은 10위를 1위 대신 선발로 씁니다. 득실 차이는 같은 경기의 기준 전술과 비교했습니다.`
   );
 }
+const duelLabels = {
+  balanced: '균형 공격',
+  motion: '모션 공격',
+  paint_attack: '페인트 공략',
+  pace_space: '페이스 & 스페이스',
+  man: '대인',
+  press: '전면 압박',
+  drop: '드롭',
+  switch_all: '스위치',
+};
+function matchupPanel() {
+  const band = { 0: '전체', 1: '상위 10팀', 2: '중위 10팀', 3: '하위 10팀' };
+  return `<section id="duel" aria-labelledby="duel-title">
+    <h2 id="duel-title">어떤 수비가 실점을 줄였을까?</h2>
+    <p>상대 공격을 고르고 홈팀의 수비를 바꿔 보세요. 조정에 쓰지 않은 시드로 <strong>대인 수비 대비 실점</strong>을 비교합니다.</p>
+    <div class="filters">
+      ${options('duel-offense', '상대 공격', { balanced: duelLabels.balanced, motion: duelLabels.motion, paint_attack: duelLabels.paint_attack, pace_space: duelLabels.pace_space }, 'paint_attack')}
+      ${options('duel-defense', '우리 수비', { drop: duelLabels.drop, press: duelLabels.press, switch_all: duelLabels.switch_all }, 'drop')}
+      ${options('duel-home', '우리 빅맨 기동력', band, '0')}
+      ${options('duel-away', '상대 3점 능력', band, '0')}
+    </div>
+    <div id="duel-plot" aria-live="polite"></div>
+    <p class="duel-help">표를 옆으로 밀면 유도 턴오버와 홈 득실까지 확인할 수 있습니다.</p>
+    <div id="duel-table"></div>
+    <div id="duel-calibration"></div>
+    <details class="duel-method"><summary>구단 분류와 경기 조건</summary><div id="duel-clubs"></div>
+      <p>개막 정규 계약자 중 종합 능력이 높은 PF·C 세 명의 스피드와 횡 이동 평균으로 기동력을 나눴습니다. 3점 능력은 포지션과 무관하게 종합 능력 상위 여덟 명의 3점슛 평균입니다. 높은 값부터 열 팀씩 나눴고 동점이면 구단 코드로 정렬했습니다.</p>
+      <p>30팀이 서로 한 번씩 홈과 원정을 바꿔 치르는 870개 대진마다 서로 다른 시드 네 개를 사용했습니다. 홈팀의 공격은 균형, 원정팀 수비는 대인, 양쪽 템포는 보통으로 고정했습니다. 전원 건강한 상태에서 시작해 16가지 전술 조합을 총 ${integer(data.matchups.games)}경기 비교했습니다.</p>
+      <p>대진마다 네 경기의 실점 차를 평균한 뒤 대진 간 편차로 95% 구간을 추정했습니다. 한 팀이 여러 대진에 반복되고 수십 가지 조건을 함께 비교합니다. 구단 분류는 능력치의 독립적인 효과를 증명하지 않습니다. 시즌 누적 피로, 선수 교체와 부상에 따라 결과가 달라집니다.</p>
+    </details>
+  </section>`;
+}
+function matchupView() {
+  const pick = (key) => id('duel-' + key).value;
+  const offense = pick('offense'),
+    home = Number(pick('home')),
+    away = Number(pick('away')),
+    defense = pick('defense');
+  const cell = data.matchups.cells.find((r) => r.offense === offense && r.home === home && r.away === away);
+  const base = cell.rows[0],
+    result = cell.rows.find((r) => r.defense === defense);
+  const bins = { rim: '골밑', mid: '중거리', three: '3점', ft: '자유투' };
+  const scale = Math.max(1, ...Object.keys(bins).map((k) => Math.abs(result[k] - base[k])));
+  const [lo, hi] = result.interval;
+  const direction =
+    lo > 0
+      ? '실점이 늘었습니다.'
+      : hi < 0
+        ? '실점이 줄었습니다.'
+        : '구간에 0이 포함돼 실점 차이의 방향을 확정하기 어렵습니다.';
+  const bars = Object.entries(bins)
+    .map(([k, title], i) => {
+      const change = result[k] - base[k];
+      const width = (49.5 * Math.abs(change)) / scale;
+      return `<div class="duel-zone"><span>${title}</span>
+      <div class="duel-line" aria-hidden="true"><i style="width:${width}%;${change < 0 ? 'right:50%' : 'left:50%;background:var(--coral)'}"></i></div>
+      <b class="${change < 0 ? 'less' : change > 0 ? 'more' : ''}">${signed(change, 2)}</b>
+      <small>시도 ${num(base.attempts[i])} → ${num(result.attempts[i])}</small></div>`;
+    })
+    .join('');
+  put(
+    'duel-plot',
+    `<div class="block duel-body"><div>
+    <div class="kicker">${duelLabels[offense]} 상대 · ${duelLabels[defense]} 수비</div>
+    <div class="duel-number ${result.change < 0 ? 'less' : result.change > 0 ? 'more' : ''}">${signed(result.change, 2)}<small>점 / 경기</small></div>
+    <span>${integer(cell.pairs)}대진 · 수비별 ${integer(cell.n)}경기</span>
+    <p>95% 구간 ${signed(lo, 2)} ~ ${signed(hi, 2)}점<br>${direction}</p>
+    </div><div><div class="duel-legend"><span class="less">← 실점 감소</span><span class="more">실점 증가 →</span></div>${bars}</div></div>`
+  );
+  put(
+    'duel-table',
+    table(
+      '수비별 상대 기록',
+      ['수비', '실점', '대인 대비', '95% 구간', '골밑', '중거리', '3점', '자유투', '유도 턴오버', '홈 득실'],
+      cell.rows.map((r) => [
+        r.defense === defense
+          ? `<span class="sky">${duelLabels[r.defense]} · 선택</span>`
+          : duelLabels[r.defense],
+        num(r.pts, 2),
+        r === base ? '기준' : signed(r.change, 2),
+        r === base ? '—' : r.interval.map((x) => signed(x, 2)).join(' ~ '),
+        ...Object.keys(bins).map((k) => num(r[k], 2)),
+        num(r.tov, 2),
+        signed(r.margin, 2),
+      ])
+    ) +
+      paragraph(
+        '골밑에는 풋백이 포함됩니다. 막대는 구역별 실점 변화, 시도는 대인 수비와 선택한 수비의 상대 슛 횟수입니다. 홈 득실은 홈팀 득점에서 원정팀 득점을 뺀 값입니다.'
+      )
+  );
+  const { before, adjusted, effect, interval } = cell.drop;
+  const runs = data.matchups.calibration;
+  const rows = [before, adjusted, result];
+  put(
+    'duel-calibration',
+    defense === 'drop'
+      ? `<h3>드롭 수비를 조정하니</h3>
+     <p>가장 믿을 만한 골밑 수비수의 체력과 상대 다섯 명의 3점 능력을 반영했습니다. 선택한 조건에서 같은 대진·시드의 드롭 수비 실점은 조정 전보다 <strong>${signed(effect, 2)}점</strong> 변했습니다. 변화의 95% 구간은 ${interval.map((x) => signed(x, 2)).join(' ~ ')}점입니다.</p>` +
+          table(
+            '드롭 수비 조정 전후와 별도 검증',
+            ['경기', '대인 대비', '95% 구간', '실점', '골밑', '3점'],
+            rows.map((r, i) => [
+              ['조정 전', '조정 후', '별도 검증'][i],
+              signed(r.change, 2),
+              r.interval.map((x) => signed(x, 2)).join(' ~ '),
+              num(r.pts, 2),
+              num(r.rim, 2),
+              num(r.three, 2),
+            ])
+          ) +
+          paragraph(
+            `각 행은 ${integer(cell.n)}경기입니다. 처음 두 행은 같은 시드에서 비교했고, 셋째 행은 새 시드로 확인했습니다. 전체 대진 중 드롭을 제외한 세 수비 ${integer(runs.unchanged)}경기는 조정 전후에 점수·시도·성공·턴오버 기록이 모두 같았습니다. 세 실험은 총 ${integer(runs.games + data.matchups.games)}경기입니다.`
+          )
+      : ''
+  );
+  const clubs = (side, group) =>
+    data.matchups.clubs
+      .filter((t) => !group || t[side] === group)
+      .map((t) => esc(t.id))
+      .sort()
+      .join(' · ');
+  put(
+    'duel-clubs',
+    `<p><strong>홈팀</strong>　${clubs('home', home)}</p><p><strong>원정팀</strong>　${clubs('away', away)}</p>`
+  );
+}
 function court() {
   const a = v.discipline.reference,
     b = v.discipline.final;
@@ -2606,10 +2732,12 @@ function court() {
       notice(
         '홈 승률의 구간은 0을 포함합니다. 에이스의 득점이 줄어도 반드시 승률이 오른다고 판단할 수 없습니다.'
       ) +
-      `<h2>전술별 강점과 대가</h2><div class="filters">${options('tactic-run', '실험', { adjusted: '300경기씩', fresh: '별도 시드 900경기씩' }, 'fresh')}</div><div id="tactical"></div><p class="foot" id="tactic-note"></p>`
+      `<h2>전술별 강점과 대가</h2><div class="filters">${options('tactic-run', '실험', { adjusted: '300경기씩', fresh: '별도 시드 900경기씩' }, 'fresh')}</div><div id="tactical"></div><p class="foot" id="tactic-note"></p>` + matchupPanel()
   );
   on('game-interval', gameData, 'change');
   on('tactic-run', tactical, 'change');
+  for (const key of ['offense', 'defense', 'home', 'away']) on('duel-' + key, matchupView, 'change');
+  matchupView();
   gameData();
   tactical();
 }

@@ -1253,3 +1253,131 @@ dialog h2 {
     flex-basis: 100%;
   }
 }
+
+/* 같은 대진에서 수비를 바꾼 실점 비교 */
+#duel {
+  container: duel / inline-size;
+}
+#duel .filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+#duel .filters label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+#duel select {
+  width: 100%;
+  min-width: 0;
+}
+.duel-help {
+  display: none;
+  color: var(--muted);
+  font-size: 13px;
+}
+@container duel (max-width: 790px) {
+  .duel-help {
+    display: block;
+  }
+}
+.duel-body {
+  display: grid;
+  grid-template-columns: minmax(210px, 1fr) minmax(0, 2.2fr);
+  align-items: center;
+  gap: clamp(20px, 4vw, 52px);
+  margin: 16px 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.duel-body p,
+.duel-body small,
+.duel-body > div > span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.duel-body p {
+  margin: 8px 0 0;
+}
+.duel-body .less {
+  color: var(--mint);
+}
+.duel-body .more {
+  color: var(--coral);
+}
+.duel-number {
+  font-size: 38px;
+  font-weight: 800;
+  margin: 8px 0 6px;
+  line-height: 1.2;
+}
+.duel-number small {
+  margin-left: 0.6em;
+  font-weight: 500;
+}
+.duel-legend {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.duel-zone {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 56px 128px;
+  text-align: right;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--edge);
+}
+.duel-zone span {
+  text-align: left;
+  font-weight: 700;
+}
+.duel-zone:last-child {
+  border-bottom: 0;
+}
+.duel-line {
+  background:
+    linear-gradient(
+      to right,
+      transparent calc(50% - 0.7px),
+      #adbed4 calc(50% - 0.7px) calc(50% + 0.7px),
+      transparent calc(50% + 0.7px)
+    ),
+    var(--surface2);
+  height: 14px;
+  border-radius: 4px;
+  position: relative;
+}
+.duel-line i {
+  background: var(--mint);
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 2px;
+}
+.duel-method p {
+  font-size: 14px;
+  color: var(--muted);
+}
+@container duel (max-width:850px) {
+  .duel-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #duel .filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container duel (max-width:490px) {
+  .duel-zone {
+    grid-template-columns: 44px minmax(0, 1fr) 50px;
+    gap: 4px;
+  }
+  .duel-zone small {
+    grid-column: 2 / -1;
+    font-size: 12px;
+  }
+  #duel .filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -999,6 +999,69 @@ def check_scouts(report):
         raise ValueError("관찰 검증의 필수 열을 찾을 수 없습니다.") from exc
 
 
+def verify_defenses(info):
+    if info["games"] != 55680 or info["cycles"] != 4 or info["seed"] != 85847:
+        raise ValueError("수비 비교의 경기 수와 시드 확인")
+    prior = info["calibration"]
+    if (prior["games"], prior["seed"], prior["unchanged"]) != (
+        111360,
+        29017,
+        41760,
+    ) or len({prior["before"], prior["adjusted"], info["sha256"]}) != 3:
+        raise ValueError("수비 조정 전후와 재검증 자료 구분")
+    clubs = info["clubs"]
+    if len({c["id"] for c in clubs}) != 30 or len(clubs) != 30:
+        raise ValueError("수비 비교 구단 중복")
+    for key in ("home", "away"):
+        if sorted(c[key] for c in clubs) != [1] * 10 + [2] * 10 + [3] * 10:
+            raise ValueError("수비 비교의 구단 분류 확인")
+    expected = {
+        (off, h, a)
+        for off in ("balanced", "motion", "paint_attack", "pace_space")
+        for h in range(4)
+        for a in range(4)
+    }
+    for cell in info["cells"]:
+        h, a = cell["home"], cell["away"]
+        k = (cell["offense"], h, a)
+        if k not in expected:
+            raise ValueError("수비 비교의 조건 중복")
+        expected.remove(k)
+        pairs = sum(
+            (not h or team["home"] == h) and (not a or opp["away"] == a) and team != opp
+            for team in clubs
+            for opp in clubs
+        )
+        if (
+            cell["pairs"] != pairs
+            or cell["n"] != pairs * 4
+            or [r["defense"] for r in cell["rows"]]
+            != ["man", "press", "drop", "switch_all"]
+        ):
+            raise ValueError("수비 비교의 대진 또는 수비 순서")
+        pair = cell["drop"]
+        before, adjusted = pair["before"], pair["adjusted"]
+        if (
+            before["defense"] != "drop"
+            or adjusted["defense"] != "drop"
+            or abs(adjusted["change"] - before["change"] - pair["effect"]) > 0.002
+            or abs(adjusted["pts"] - before["pts"] - pair["effect"]) > 0.002
+            or not pair["interval"][0] <= pair["effect"] <= pair["interval"][1]
+        ):
+            raise ValueError("드롭 수비 조정 전후의 실점 변화")
+        base = cell["rows"][0]["pts"]
+        for row in cell["rows"]:
+            if (
+                abs(sum(row[s] for s in ("rim", "mid", "three", "ft")) - row["pts"])
+                > 0.003
+                or abs(row["pts"] - base - row["change"]) > 0.002
+                or not row["interval"][0] <= row["change"] <= row["interval"][1]
+            ):
+                raise ValueError("구역별 실점과 대인 대비 차이 확인")
+    if expected:
+        raise ValueError("수비별 비교 조건 누락")
+
+
 def render(data, shots, output):
     paths = read_csv(data, "paths")
     validate(paths)
@@ -1026,6 +1089,7 @@ def render(data, shots, output):
     info.update(
         summary=load(data / "summary.json"),
         verification=load(data / "verification.json"),
+        matchups=load(data / "matchups.json"),
         fresh=load(data / "tactic-fresh.json"),
         adjusted=load(data / "tactic-adjusted.json"),
         history=load(data / "history.json"),
@@ -1034,6 +1098,7 @@ def render(data, shots, output):
         officialLoans=load(APP / "audit/assignments.json"),
         images=screenshots(shots),
     )
+    verify_defenses(info["matchups"])
     verify_history(info)
     check_scouts(info["scouts"])
     verify_assignments(paths, info["assignments"])

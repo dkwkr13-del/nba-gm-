@@ -7,6 +7,78 @@ from threading import Thread
 from playwright.sync_api import sync_playwright, expect
 
 
+def exercise_defenses(page, shots):
+    loc = page.locator
+    select = page.select_option
+    expect(loc("#duel-plot")).to_contain_text("3,480경기")
+    expect(loc("#duel-calibration")).to_contain_text("41,760경기")
+    expect(loc("#duel-calibration")).to_contain_text("167,040경기")
+    expect(loc("#duel-table tbody tr")).to_have_count(4)
+    expect(loc("#duel .duel-zone")).to_have_count(4)
+    expect(loc("#duel .duel-number")).to_be_visible()
+    page.click("#duel .duel-method summary")
+    expect(loc("#duel-clubs")).to_contain_text("BOS")
+    expect(loc("#duel .duel-method")).to_contain_text("55,680경기")
+    for attack, label in [
+        ("balanced", "균형 공격"),
+        ("motion", "모션 공격"),
+        ("paint_attack", "페인트 공략"),
+        ("pace_space", "페이스 & 스페이스"),
+    ]:
+        select("#duel-offense", attack)
+        expect(loc("#duel-plot .kicker")).to_contain_text(label)
+        for group in range(4):
+            select("#duel-home", str(group))
+            select("#duel-away", str(3 - group))
+            home, away = loc("#duel-clubs p").all_text_contents()
+            assert len(home.split(" · ")) == (10 if group else 30)
+            assert len(away.split(" · ")) == (10 if group != 3 else 30)
+            if group in (0, 3):
+                expect(loc("#duel-plot")).to_contain_text("1,160경기")
+            for strategy, display in [
+                ("press", "전면 압박"),
+                ("switch_all", "스위치"),
+                ("drop", "드롭"),
+            ]:
+                select("#duel-defense", strategy)
+                selected = loc("#duel-table tbody tr").filter(has_text="· 선택")
+                expect(selected).to_have_count(1)
+                expect(selected).to_contain_text(display)
+                number = selected.locator("td").nth(1).inner_text()
+                expect(loc("#duel-plot .duel-number")).to_contain_text(number)
+                if strategy == "drop":
+                    expect(loc("#duel-calibration tbody tr")).to_have_count(3)
+                    expect(
+                        loc("#duel-calibration tbody tr").last.locator("td").first
+                    ).to_have_text(number)
+                else:
+                    expect(loc("#duel-calibration")).to_be_empty()
+                assert not loc("#duel").evaluate(
+                    "e=>/NaN|undefined|\\[object Object\\]/.test(e.innerText)"
+                )
+    select("#duel-home", "0")
+    select("#duel-away", "0")
+    select("#duel-offense", "paint_attack")
+    page.click("#duel .duel-method summary")
+    for width in (320, 390, 768, 1024, 1500):
+        page.set_viewport_size({"width": width, "height": 1000})
+        assert loc("#duel").evaluate("e=>e.scrollWidth<=e.clientWidth+2"), width
+        assert loc("#duel-plot").evaluate("e=>e.scrollWidth<=e.clientWidth+2"), width
+        if width <= 390:
+            expect(loc(".duel-help")).to_be_visible()
+            assert loc("#duel-table .table-box").evaluate(
+                """e=>{
+                    const first=e.querySelector('tbody th').getBoundingClientRect().x;
+                    e.scrollLeft=e.scrollWidth;
+                    const moved=e.scrollLeft>0 && Math.abs(first-e.querySelector('tbody th').getBoundingClientRect().x)<1;
+                    e.scrollLeft=0;
+                    return moved;
+                }"""
+            )
+        if shots and width in (390, 1500):
+            loc("#duel").screenshot(path=shots / f"duel{width}.png")
+
+
 def exercise(page, url, shots):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -408,6 +480,7 @@ def exercise(page, url, shots):
     for tactic in ["adjusted", "fresh"]:
         page.select_option("#tactic-run", tactic)
         expect(loc("#tactical tbody tr")).to_have_count(14)
+    exercise_defenses(page, shots)
     for key in ["intro", "screens", "rookies", "career", "claims", "court"]:
         go(key)
         for width in [320, 390, 768, 1024, 1500]:
@@ -425,7 +498,7 @@ def exercise(page, url, shots):
     assert not errors, errors
     assert not external, external
     print(
-        f"화면 {frames}개, 모바일 전환, 6개 섹션 × 5종 너비, 경로·연도·보호 조건·경기 지표 통과",
+        f"화면 {frames}개, 모바일 전환, 6개 섹션 × 5종 너비, 경로·연도·보호 조건·경기·수비 비교 통과",
         flush=True,
     )
 
