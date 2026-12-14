@@ -1489,3 +1489,182 @@ dialog h2 {
     gap: 4px;
   }
 }
+
+#career-ranges .small-n {
+  color: var(--gold);
+}
+#career-ranges {
+  min-height: 0;
+  margin-block: 28px;
+  font-variant-numeric: tabular-nums;
+}
+#career-ranges h2 {
+  margin-top: 4px;
+}
+#career-ranges .filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+#career-ranges .filters label {
+  display: grid;
+  gap: 5px;
+}
+#career-ranges .filters select {
+  min-width: 0;
+  width: 100%;
+}
+.range-sub,
+.range-axis,
+.range-label {
+  display: flex;
+  gap: 4px 14px;
+  justify-content: space-between;
+}
+.range-sub {
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 20px;
+}
+.range-sub > b {
+  color: var(--sky);
+  font-size: 16px;
+}
+.range-sub > span,
+.range-key,
+.range-label span,
+.range-empty,
+.range-row dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.range-row {
+  display: grid;
+  grid-template-columns: 136px minmax(0, 1fr) minmax(356px, 36%);
+  align-items: center;
+  gap: 24px;
+  border-top: 1px solid var(--edge);
+  padding: 10px 0;
+}
+.range-label {
+  flex-direction: column;
+  gap: 2px;
+}
+.range-label strong {
+  font-size: 14px;
+}
+.range-row:last-child {
+  border-top-color: #487699;
+}
+.range-row:last-child .range-label strong {
+  color: var(--sky);
+}
+.range-row dl,
+.range-key > :last-child {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 0;
+  text-align: right;
+}
+.range-row dd,
+.range-empty {
+  margin: 0;
+  font-size: 13px;
+}
+.range-row dt {
+  display: none;
+}
+.range-row dl div:nth-child(2) dd,
+.range-key > :last-child span:nth-child(2) {
+  color: var(--gold);
+  font-weight: 750;
+}
+.range-axis {
+  margin-inline: -4px;
+  align-items: center;
+}
+.range-track {
+  height: 4px;
+  position: relative;
+  background: var(--edge);
+  border-radius: 8px;
+}
+.range-track i {
+  position: absolute;
+  top: -2px;
+  height: 8px;
+  min-width: 2px;
+  background: var(--sky);
+  border-radius: 6px;
+}
+.range-track em {
+  position: absolute;
+  top: 50%;
+  translate: -50% -50%;
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--gold);
+  border: 2px solid var(--surface);
+  box-sizing: border-box;
+}
+.range-track.empty {
+  opacity: 0.35;
+}
+@media (max-width: 880px) {
+  #career-ranges .filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .range-row {
+    grid-template-columns: 1fr;
+    gap: 12px;
+    padding: 13px 0;
+  }
+  .range-row .range-label {
+    flex-direction: row;
+    align-items: center;
+  }
+  .range-key {
+    display: none;
+  }
+  .range-track {
+    margin-inline: 6px;
+  }
+  .range-row dt {
+    display: block;
+    font-size: 11px;
+  }
+  .range-row dl div:first-child {
+    text-align: left;
+  }
+  .range-row dl div:nth-child(2) {
+    text-align: center;
+  }
+}
+@media (max-width: 500px) {
+  #career-ranges .filters {
+    grid-template-columns: 1fr;
+    gap: 7px;
+  }
+  #career-ranges .filters label {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+  .range-row dl {
+    gap: 2px;
+  }
+  .range-row dd {
+    font-size: clamp(11px, 3.2vw, 13px);
+  }
+}
+@media (max-width: 380px) {
+  .range-row dl {
+    grid-template-columns: 1fr;
+  }
+  .range-row dl div {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+  }
+}

@@ -7,6 +7,76 @@ from threading import Thread
 from playwright.sync_api import sync_playwright, expect
 
 
+def exercise_ranges(page, shots):
+    loc = page.locator
+    block = loc("#career-ranges")
+    rows = loc("#range-data .range-row[data-count]")
+    expect(block).to_be_visible()
+    expect(rows).to_have_count(7)
+    expect(rows.nth(5)).to_contain_text("미지명")
+    expect(rows.nth(6)).to_contain_text("지명 전체")
+    page.select_option("#range-mode", "generated")
+    page.select_option("#range-year", "0")
+    expect(loc("#roster-mode")).to_have_value("generated")
+    expect(loc("#year-at")).to_have_value("0")
+    expect(loc("#range-data")).to_contain_text("2027년 캠프")
+    expect(rows.nth(5)).to_contain_text("1,600 / 1,600명")
+    page.select_option("#range-metric", "mpg")
+    expect(loc("#range-data .range-empty")).to_have_count(7)
+    expect(loc("#range-data dd")).to_have_count(0)
+    page.select_option("#roster-mode", "default")
+    page.select_option("#year-at", "10")
+    expect(loc("#range-mode")).to_have_value("default")
+    expect(loc("#range-year")).to_have_value("10")
+    reference = page.locator("#snapshot").evaluate(
+        "e=>JSON.parse(e.textContent).ranges.filter(x=>x.mode==='default' && x.after_years===10)"
+    )
+    for group in ("before", "after", "holdout", "fresh", "long"):
+        page.select_option("#range-version", group)
+        sample = [r for r in reference if r["version"] == group]
+        assert len(sample) == 7
+        for key, base in (
+            ("min", "n"),
+            ("gp", "n"),
+            ("missed", "n"),
+            ("mpg", "played"),
+            ("share", "active"),
+            ("pay", "active"),
+        ):
+            page.select_option("#range-metric", key)
+            drawn = rows.evaluate_all(
+                """list=>list.map(e=>[+e.dataset.count,Array.from(e.querySelectorAll('dd'),d=>+d.innerText.replace(/[^0-9.]/g,''))])"""
+            )
+            expect(block.locator(".small-n")).to_have_count(
+                sum(0 < r[base] < 10 for r in sample)
+            )
+            for row, (n, figures) in zip(sample, drawn, strict=True):
+                assert n == row[base]
+                assert len(figures) == (3 if n else 0)
+                for p, val in zip([10, 50, 90], figures):
+                    real = row[f"{key}_p{p}"]
+                    tolerance = (
+                        0.00501
+                        if key == "share"
+                        else 0.05001
+                        if key in ("gp", "missed", "mpg")
+                        else 0.50001
+                    )
+                    assert abs(val - real) <= tolerance, (group, key, p, val, real)
+            assert not block.evaluate("el=>/NaN|undefined|Infinity/.test(el.innerText)")
+    page.select_option("#range-version", "after")
+    for width in [320, 375, 390, 440, 768, 881, 960, 1024, 1500]:
+        page.set_viewport_size({"width": width, "height": 1040})
+        for key in ("pay", "min", "share"):
+            page.select_option("#range-metric", key)
+            assert not block.evaluate(
+                """e=>[e,...e.querySelectorAll('.range-row,dd,.range-label,select')].some(c=>c.clientWidth+1<c.scrollWidth)"""
+            ), (key, width)
+            if shots and width in (390, 1500) and key in ("min", "pay"):
+                block.screenshot(path=shots / f"ranges-{key}-{width}.png")
+    page.select_option("#range-metric", "min")
+
+
 def exercise_protections(page, shots):
     loc = page.locator
     lab = loc("#protection-lab")
@@ -191,7 +261,7 @@ def exercise(page, url, shots):
     click('[data-stage="10"]')
     expect(loc("#photo-name")).to_contain_text("감독 교체")
     click('[data-group=""]')
-    frames = 74
+    frames = 77
     expect(loc("#film button")).to_have_count(frames)
     for view in ("wide", "mobile"):
         click(f'[data-view="{view}"]')
@@ -338,6 +408,7 @@ def exercise(page, url, shots):
             expect(loc("#cohort-chart .barline")).to_have_count(7)
             expect(loc("#trace-cohort")).to_contain_text("재참가")
             expect(loc("#trace-cohort")).to_contain_text(str(2027 + int(date)) + "년")
+    exercise_ranges(page, shots)
     expect(loc("#stash-compare tbody tr")).to_have_count(2)
     expect(loc("#stash-usage tbody tr")).to_have_count(8)
     expect(loc("#stash-people tbody tr")).to_have_count(3)

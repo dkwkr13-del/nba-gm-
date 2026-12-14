@@ -1,4 +1,4 @@
-"""같은 호스트에 둔 별도 체험판의 18개 저장, 장면 전환, 자동 저장 공간과 백업을 검사한다."""
+"""같은 호스트에 둔 별도 체험판의 19개 저장, 장면 전환, 자동 저장 공간과 백업을 검사한다."""
 
 from argparse import ArgumentParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -64,11 +64,11 @@ def run(page, url, shots):
     check_links(page, url + "tour")
     page.goto(url + "tour")
     expect(loc("#tour-play")).to_be_visible()
-    expect(loc(".tour-list button")).to_have_count(18)
+    expect(loc(".tour-list button")).to_have_count(len(CHECKPOINTS))
     expect(loc(".tour-load b")).to_have_text("0")
     for width in [320, 390, 768, 1024, 1500]:
         page.set_viewport_size({"width": width, "height": 965})
-        for key, count in [(8, 3), (9, 6), (10, 2), (11, 7), (0, 18)]:
+        for key, count in [(8, 3), (9, 6), (10, 2), (11, 8), (0, len(CHECKPOINTS))]:
             click(f'[data-stage="{key}"]')
             expect(loc(".tour-list button")).to_have_count(count)
             expect(loc(".tour-menu option")).to_have_count(count)
@@ -102,6 +102,7 @@ def run(page, url, shots):
         "10-career": "#career-waiting",
         "10-return": "#career-waiting",
         "11-affiliate": "#affiliate-desk",
+        "11-market": "#input-fa-search",
         "11-sign-trade": "#input-fa-search",
         "11-rehab": "#affiliate-consent",
         "11-audit": "#au-limit",
@@ -117,6 +118,12 @@ def run(page, url, shots):
             print("체험", key, flush=True)
             click('[data-scene="' + key + '"]')
             expect(loc("#tour-detail h2")).to_have_text(scene.title)
+            if key == "09-development":
+                description = loc("#tour-detail [aria-live] p").inner_text()
+                name, workload = description.removesuffix(". " + scene.summary).split(
+                    " · ", 1
+                )
+                assert name and "경기" in workload and scene.summary in description
             click("#tour-play")
             loc(screens[key]).first.wait_for(timeout=120000)
             if key == "08-world":
@@ -154,6 +161,8 @@ def run(page, url, shots):
                 card = loc("#nw-detail")
                 expect(card).to_contain_text("내부 전용")
                 expect(card).to_contain_text("육성 코치")
+                expect(card).to_contain_text(name)
+                expect(card).to_contain_text(workload)
                 card.get_by_role("button", name="선수 정보").click()
                 loc(".pd").get_by_role("button", name="성장 기록").click()
                 expect(loc(".pd .pd-leap").first).to_be_visible()
@@ -222,6 +231,24 @@ def run(page, url, shots):
             if key == "11-affiliate":
                 expect(loc("#affiliate-desk .ad-visit")).to_have_count(3)
                 expect(loc("#affiliate-desk")).to_contain_text("2명")
+            if key == "11-market":
+                loc("#input-fa-search").fill("Noah Clowney")
+                loc(".fa-workspace table tbody tr").filter(
+                    has_text="Noah Clowney"
+                ).first.click()
+                expect(loc("#direct-salary")).to_have_value("13082793")
+                expect(loc("#btn-submit-fa-offer")).to_be_enabled()
+                loc("#input-fa-search").fill("Grant Williams")
+                loc(".fa-workspace table tbody tr").filter(
+                    has_text="Grant Williams"
+                ).first.click()
+                click("#btn-mode-snt")
+                expect(loc("#btn-submit-snt")).to_be_disabled()
+                click("#btn-fa-moratorium-lift")
+                expect(loc(".fa-workspace")).to_contain_text(
+                    "선택한 선수의 FA 협상이 끝났습니다.", timeout=75000
+                )
+                expect(loc("#btn-submit-snt")).to_have_count(0)
             if key == "11-sign-trade":
                 loc("#input-fa-search").fill("Grant Williams")
                 loc(".fa-workspace table tbody tr").filter(
@@ -280,7 +307,7 @@ def run(page, url, shots):
         expect(loc("#fn-desk .fn-head")).to_contain_text("BOS")
     assert not errors, errors
     print(
-        "18개 장면, 같은 주소의 일반판과 체험판 5번 슬롯 분리, JSON 이관 통과",
+        "19개 장면, 같은 주소의 일반판과 체험판 5번 슬롯 분리, JSON 이관 통과",
         flush=True,
     )
 

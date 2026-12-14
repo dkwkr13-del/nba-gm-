@@ -117,7 +117,7 @@ CHECKPOINTS = (
         None,
         "151-development",
         "코치가 추천한 다음 시즌의 주역",
-        "디트로이트에서 줄리언 벤슨이 73경기를 뛰었습니다. 다음 시즌 역할에 대한 육성 코치의 평가를 들어 보세요.",
+        "다음 시즌의 역할에 대해 육성 코치의 평가를 들어 보세요.",
         (
             "뉴스에서 유형은 내부 보고, 분야는 유망주로 고르세요.",
             "육성 코치의 기사에서 선수 정보를 열고 성장 기록과 실제 출전을 비교하세요.",
@@ -191,6 +191,20 @@ CHECKPOINTS = (
         (
             "1순위 원구단의 2라운드 순번을 확인하세요.",
             "1순위 협상에서 상대를 TOR로 바꿔 보세요. 26순위와 케이타를 보내고 30순위와 시드를 받으면 토론토의 7월 한도는 얼마나 남을까요?",
+        ),
+    ),
+    Stop(
+        "11-market",
+        "ATL",
+        2027,
+        "fa",
+        None,
+        "172-review",
+        "7월 1일, 붙잡을까 기다릴까",
+        "애틀랜타는 샬럿의 그랜트 윌리엄스를 원합니다. 모라토리엄 중에 영입 의사를 전달할지, 사인앤트레이드를 기다릴지 결정하세요.",
+        (
+            "Grant Williams를 검색해 사인앤트레이드를 검토한 뒤 7월 6일까지 진행하세요. 협상이 끝나면 어느 팀과 계약했는지 확인하세요.",
+            "같은 날 Noah Clowney에게 기본 3년 조건을 제안하세요. 역제안을 반영한 뒤 다시 제출하면 6일에 계약을 확인할 수 있습니다.",
         ),
     ),
     Stop(
@@ -346,6 +360,26 @@ def development_report(state):
     raise ValueError("선수별 도약 이력과 단장 실적의 근거가 다릅니다.")
 
 
+def development_line(card, line):
+    """선택한 시즌의 코치 기사와 선수 성장 기록이 일치할 때만 표시한다."""
+    work = line["leap"]
+    gp = work["played"]
+    if gp > 0:
+        # 화면에서 사용하는 소수 첫째 자리 반올림 문구를 보존한다.
+        match = re.search(r"NBA (\d+)경기 · 평균 (\d+\.\d)분", card["body"])
+        if (
+            match
+            and int(match[1]) == gp
+            and abs(float(match[2]) - work["minutes"] / gp) <= 0.05000001
+        ):
+            return f"{card['person']} · {match[0]}"
+    elif gp == 0 and work.get("games", 0) > 0:
+        label = f"G리그 {work['games']}경기"
+        if label in card["body"]:
+            return f"{card['person']} · {label}"
+    raise ValueError("선수의 출전 기록과 내부 기사가 다릅니다.")
+
+
 def require_briefs(state):
     """두 비공개 질문이 실제 같은 회견과 각각의 인사·거래에 연결되는지 확인한다."""
     wire, jobs = state.get("wire", {}), state.get("jobs", {})
@@ -489,15 +523,29 @@ def require_draft_exchange(state):
         raise ValueError("첫 지명 전 26·30순위와 교환 선수를 확인하세요.")
 
 
-def require_sign_trade(state):
+def require_sign_trade(state, *, opening=False):
     """기사나 FA 번호의 출신지 대신 해당 시장의 직전 소속팀과 현재 자산을 대조한다."""
     team = next((t for t in state.get("teams", []) if t["id"] == "ATL"), {})
     market = state.get("freeAgency") or {}
     matches = [f for f in state.get("freeAgents", []) if f["name"] == "Grant Williams"]
+    if opening:
+        other = [f for f in state.get("freeAgents", []) if f["name"] == "Noah Clowney"]
+        if (
+            len(other) != 1
+            or other[0].get("askingSalary") != 13_082_793
+            or any(
+                o["faId"] == other[0]["id"]
+                and o["status"] in {"verbal_agreed", "offer_sheet_rfa"}
+                for o in market.get("offers", [])
+            )
+        ):
+            raise ValueError("7월 1일 클라우니의 희망 연봉과 협상 상태를 확인하세요.")
+    day = "2027-07-01" if opening else "2027-07-06"
     if not (
         state.get("userTeamId") == "ATL"
-        and state.get("currentDate") == market.get("currentDate") == "2027-07-06"
-        and market.get("isMoratorium") is False
+        and state.get("currentDate") == market.get("currentDate") == day
+        and market.get("isMoratorium") is opening
+        and (not opening or market.get("moratoriumEndDate") == "2027-07-06")
         and len(matches) == 1
         and matches[0].get("prevTeamId") == "CHA"
         and not matches[0].get("renounced")
@@ -564,16 +612,14 @@ def prepare(stop, path, photo):
             raise ValueError("복귀 승인 연락과 출전 자격을 확인하세요.")
     if stop.key == "11-lottery":
         require_draft_exchange(state)
-    if stop.key == "11-sign-trade":
-        require_sign_trade(state)
+    if stop.key in ("11-market", "11-sign-trade"):
+        require_sign_trade(state, opening=stop.key == "11-market")
     if stop.key == "10-return":
         require_reunion(state)
     if stop.key == "09-briefs":
         require_briefs(state)
     if stop.key == "09-counter":
         require_counter(state)
-    if stop.key == "09-development":
-        development_report(state)
     raw = json.dumps(
         snapshot, ensure_ascii=False, allow_nan=False, separators=(",", ":")
     ).encode("utf-8")
@@ -584,6 +630,9 @@ def prepare(stop, path, photo):
         for k, v in asdict(stop).items()
         if k not in ("photo", "year") and v is not None
     }
+    if stop.key == "09-development":
+        played = development_line(*development_report(state))
+        record["summary"] = f"{played}. {stop.summary}"
     record.update(
         image="data:image/png;base64," + b64(image),
         date=meta["currentDate"],

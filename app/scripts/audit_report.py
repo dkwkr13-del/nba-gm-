@@ -10,6 +10,7 @@ import json
 import balance_report as base
 from historical import compare_records, paired_development
 from assignment_report import assignment_table
+from career_ranges import career_ranges
 from experience import development_tables
 from opportunity import summarize_later, summarize_minutes, summarize_peaks
 
@@ -737,6 +738,7 @@ def generate(opts):
     samples = fixtures(opts.games)
     target = opts.out
     overview, _, _, sim = base.summarize(data, samples, target)
+    base.write_table(target / 'ranges.csv', career_ranges(data))
     verification = {
         "versions": {
             "before": "7단계",

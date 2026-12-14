@@ -252,7 +252,97 @@ const band = (a, b) => (a === 61 ? '미지명' : a === 1 && b === 60 ? '지명 �
 function twoGroups(rows, first, second) {
   return `<div class="legend"><span><i style="background:var(--sky)"></i>${first}</span><span><i style="background:var(--gold)"></i>${second}</span></div><div class="bars">${rows.map(([k, a, b]) => `<div class="barline"><strong>${k}</strong><span><i style="width:${a}%"></i></span><output>${pct(a)}</output><span><i class="gold" style="width:${b}%"></i></span><output>${pct(b)}</output></div>`).join('')}</div>`;
 }
+const observationTimes = { 0: '첫 캠프', 1: '1년 뒤', 3: '3년 뒤', 5: '5년 뒤', 10: '10년 뒤' };
+const rangeMetrics = {
+  min: ['누적 출전 시간', 'n', '전체 후보', (n) => integer(n) + '분'],
+  gp: ['누적 출전 경기', 'n', '전체 후보', (n) => num(n, Number.isInteger(n) ? 0 : 1) + '경기'],
+  missed: ['부상으로 결장한 경기', 'n', '전체 후보', (n) => num(n, Number.isInteger(n) ? 0 : 1) + '경기'],
+  mpg: ['경기당 출전 시간', 'played', '한 경기 이상 출전한 선수', (n) => num(n) + '분'],
+  pay: ['관찰 시점의 연봉', 'active', '현재 NBA 계약자', dollars],
+  share: ['연봉의 캡 비중', 'active', '현재 NBA 계약자', (n) => pct(n, 2)],
+};
+function rangesPanel() {
+  return `<section id="career-ranges" class="block" aria-labelledby="range-title">
+    <div class="kicker">2027 드래프트　/　경력 분포</div>
+    <h2 id="range-title">같은 지명 순위대에서 얼마나 차이 날까?</h2>
+    <div class="filters">
+      ${options('range-version', '실험', v.versions, 'after')}
+      ${options('range-mode', '상세 표본', maps, 'default')}
+      ${options('range-year', '관찰 시점', observationTimes, '10')}
+      ${options('range-metric', '지표', Object.fromEntries(Object.entries(rangeMetrics).map(([k, r]) => [k, r[0]])), 'min')}
+    </div>
+    <div id="range-data" aria-live="polite"></div>
+    <p class="foot">선은 하위 10%부터 상위 10% 경계까지의 범위입니다. 금색 점은 중앙값입니다. 같은 선수가 여러 커리어에 등장하므로 인원은 각 경로에서 관찰한 사례를 더한 값입니다. 첫 지명 당시의 기수와 순번을 유지합니다.</p>
+  </section>`;
+}
+function showRanges() {
+  const version = id('range-version').value;
+  const key = id('range-metric').value;
+  const [title, denominator, who, format] = rangeMetrics[key];
+  const mode = id('roster-mode').value;
+  const year = +id('year-at').value;
+  id('range-mode').value = mode;
+  id('range-year').value = String(year);
+  const sample = data.ranges.filter(
+    (r) => r.version === version && r.mode === mode && r.after_years === year
+  );
+  const rows = bands.map(([l, h]) => sample.find((r) => r.low === l && r.high === h));
+  const max = Math.max(...rows.map((r) => r[key + '_p90'] ?? 0));
+  const x = (n) => (max ? (100 * n) / max : 0);
+  const note =
+    denominator === 'active'
+      ? '정규·투웨이 계약자만 포함합니다. FA와 해외 보유권은 제외합니다.'
+      : denominator === 'played'
+        ? '선수마다 누적 출전 시간을 출전 경기 수로 나눈 뒤 분포를 계산합니다. 미출전자는 제외합니다.'
+        : '미출전자도 포함합니다. 기록이 없는 경우 0으로 셉니다.';
+  const header = `<div class="range-sub"><b>${2027 + year}년 캠프 · ${title}</b><span>${v.versions[version]} · ${maps[mode]} · 커리어 ${rows[0].careers}회</span></div>
+    <p class="foot">${who} 기준입니다. ${note}</p>`;
+  const sparse = rows.some((r) => r[denominator] > 0 && r[denominator] < 10);
+  const caution = sparse
+    ? paragraph('별표가 붙은 구간은 10명 미만입니다. 한 명뿐이면 세 지점의 값이 같고, 한 선수의 계약이나 부상으로도 분포가 크게 바뀝니다.')
+    : '';
+  const bar = (r) => {
+    const values = [10, 50, 90].map((p) => r[key + '_p' + p]);
+    const n = r[denominator];
+    const [a, mid, b] = values.map(x);
+    const range = n
+      ? `<div class="range-track" aria-hidden="true">
+      <i style="left:${a}%;width:${b - a}%"></i><em style="left:${mid}%"></em>
+    </div>`
+      : '<div class="range-track empty"></div>';
+    const numbers = n
+      ? `<dl>${values.map((v, i) => `<div><dt>${['하위 10%', '중앙값', '상위 10%'][i]}</dt><dd>${format(v)}</dd></div>`).join('')}</dl>`
+      : '<p class="range-empty">해당 선수 없음</p>';
+    return `<div class="range-row" data-count="${n}">
+      <div class="range-label"><strong>${band(r.low, r.high)}</strong><span>${integer(n)} / ${integer(r.n)}명${n > 0 && n < 10 ? ' <b class="small-n">*</b>' : ''}</span></div>
+      ${range}${numbers}
+    </div>`;
+  };
+  const marks = max
+    ? `<div class="range-axis"><span>0</span><span>${format(max)}</span></div>`
+    : '<span>관찰된 값이 모두 0이거나 대상이 없습니다.</span>';
+  const cols = `<div class="range-row range-key"><span>순번 · 관찰 인원</span>${marks}
+    <div><span>하위 10%</span><span>중앙값</span><span>상위 10%</span></div></div>`;
+  put('range-data', header + cols + rows.map(bar).join('') + caution);
+}
+function initRanges() {
+  for (const key of ['range-version', 'range-metric']) on(key, showRanges, 'change');
+  for (const [from, to] of [
+    ['range-mode', 'roster-mode'],
+    ['range-year', 'year-at'],
+  ]) {
+    on(
+      from,
+      () => {
+        id(to).value = id(from).value;
+        id(to).dispatchEvent(new Event('change'));
+      },
+      'change'
+    );
+  }
+}
 function rookieStats() {
+  showRanges();
   const mode = id('roster-mode').value,
     year = +id('year-at').value;
   const a = pickRow('after', mode, year),
@@ -1044,7 +1134,7 @@ function rookies() {
       '지명 이후에 남은 선수',
       '2027년 후보 중 지명된 60명을 지명 직후부터 열 시즌 동안 관찰했습니다. 1라운드와 2라운드, 미지명을 같은 시점에서 비교할 수 있습니다.'
     ) +
-      `<div class="filters">${options('roster-mode', '상세 표본', maps, 'default')}${options('year-at', '관찰 시점', { 0: '첫 캠프', 1: '1년 뒤', 3: '3년 뒤', 5: '5년 뒤', 10: '10년 뒤' }, '10')}</div>
+      `<div class="filters">${options('roster-mode', '상세 표본', maps, 'default')}${options('year-at', '관찰 시점', observationTimes, '10')}</div>
  <div class="ribbon" id="cohort-top"></div>
  <div id="trace-cohort" class="block" aria-live="polite"></div>
  <div class="split">
@@ -1061,6 +1151,7 @@ function rookies() {
       notice(
         '계약은 해당 시점의 NBA 정규·투웨이 계약을 셉니다. 해외 권리만 보유한 선수와 FA는 제외합니다. 미지명 분모는 초청에 탈락한 사람까지 포함해 기본 명단 41명, 생성 명단 80명입니다. 동일한 유망주가 여러 경로에서 다시 관찰됩니다.'
       ) +
+      rangesPanel() +
       pastControl() +
       `<h2>대학과 해외에서 먼저 일어난 일</h2>
  <div class="grid">${card('2029년 이후 · 시즌당 평균', num(world.transfers) + '건의 이동', '편입, 이적과 임대 이벤트를 합쳤습니다. 한 선수가 두 번 움직이면 각각 셉니다.')}${card('참가와 철회', num(world.withdrawn) + '명 철회', '조기 참가 ' + num(world.early) + '명, 재도전 ' + num(world.replay) + '명입니다. 다음 해에도 같은 선수의 관찰 기록을 엽니다.')}</div>
@@ -1076,6 +1167,7 @@ function rookies() {
       overseasSummary()
   );
   for (const k of ['roster-mode', 'year-at', 'split-metric']) on(k, rookieStats, 'change');
+  initRanges();
   rookieStats();
   initPast();
   for (const key of ['scout-group', 'scout-mode']) on(key, scoutComparison, 'change');

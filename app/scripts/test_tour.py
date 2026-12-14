@@ -31,6 +31,40 @@ class TourCase(TestCase):
                 with self.assertRaises(ValueError):
                     prepare(stop, path, photo)
 
+    def test_scene_summary_uses_the_selected_season(self):
+        from pack_tour import development_line
+
+        for name, games, minutes in [
+            ("줄리언 벤슨", 57, 1432),
+            ("다른 선수", 73, 1781),
+        ]:
+            detail = f"NBA {games}경기 · 평균 {minutes / games:.1f}분"
+            card = {
+                "person": name,
+                "body": "코치 평가입니다. " + detail + " / G리그 2경기",
+            }
+            line = {"leap": {"played": games, "minutes": minutes}}
+            self.assertEqual(development_line(card, line), f"{name} · {detail}")
+            with self.assertRaisesRegex(ValueError, "출전"):
+                development_line(dict(card, body="NBA 58경기 · 평균 25.1분"), line)
+            with self.assertRaisesRegex(ValueError, "출전"):
+                development_line(dict(card, body=f"NBA {games}경기 · 평균 1.5분"), line)
+        self.assertEqual(
+            development_line(
+                {
+                    "person": "다른 선수",
+                    "body": "코치 의견. G리그 31경기 / 서머리그 5경기",
+                },
+                {"leap": {"played": 0, "minutes": 0, "games": 31}},
+            ),
+            "다른 선수 · G리그 31경기",
+        )
+        with self.assertRaisesRegex(ValueError, "출전"):
+            development_line(
+                {"person": "선수", "body": "내부 보고"},
+                {"leap": {"played": 0, "minutes": 0}},
+            )
+
     def test_development_report_is_private_and_current(self):
         from pack_tour import development_report
 
@@ -134,6 +168,40 @@ class TourCase(TestCase):
             freeAgents=[fa],
         )
         require_sign_trade(data)
+        other = dict(id="atl-noah", name="Noah Clowney", askingSalary=13_082_793)
+        start = dict(
+            data,
+            freeAgents=[fa, other],
+            currentDate="2027-07-01",
+            freeAgency=dict(
+                market,
+                currentDate="2027-07-01",
+                isMoratorium=True,
+                moratoriumEndDate=day,
+            ),
+        )
+        require_sign_trade(start, opening=True)
+        for closed in (
+            data,
+            dict(start, freeAgents=[]),
+            dict(start, freeAgents=[fa]),
+            dict(start, freeAgents=[fa, dict(other, askingSalary=100)]),
+            dict(
+                start,
+                freeAgency=dict(
+                    start["freeAgency"],
+                    offers=[dict(faId=other["id"], status="verbal_agreed")],
+                ),
+            ),
+            dict(
+                start,
+                freeAgency=dict(start["freeAgency"], moratoriumEndDate="2027-07-09"),
+            ),
+        ):
+            with self.assertRaises(ValueError):
+                require_sign_trade(closed, opening=True)
+        with self.assertRaises(ValueError):
+            require_sign_trade(start)
         for change in (
             dict(freeAgents=[dict(fa, prevTeamId="IND")]),
             dict(freeAgents=[dict(fa, renounced=True)]),
@@ -266,8 +334,8 @@ class TourCase(TestCase):
                 require_briefs({**state, **bad})
 
     def test_campaign_and_identity(self):
-        self.assertEqual(len(CHECKPOINTS), 18)
-        self.assertEqual(len({v.key for v in CHECKPOINTS}), 18)
+        self.assertEqual(len(CHECKPOINTS), 19)
+        self.assertEqual(len({v.key for v in CHECKPOINTS}), 19)
         game = CHECKPOINTS[0]
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
