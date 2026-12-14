@@ -26,9 +26,9 @@ function coView(q) { const C = COP; if (!C) return null; if (!C.snap[q]) { const
 const coCnt = (SL, i, a, b) => { let c = 0; for (let s = a; s < b; s++) if (SL[s].includes(i)) c++; return c; };
 
 /* ── 엔진 쪽 도우미(pxGame이 부른다) ── */
-function coSnap(TM, sc, Q, qi, k) {   /* 쿼터 끝 상황(바꾸지 않고 복사만) */
+function coSnap(TM, sc, Q, qi, k, ev) {   /* 쿼터 끝 상황(바꾸지 않고 복사만). ev: 이 쿼터까지 중계 기록(live.js, 우리 경기만) */
   const s0 = (qi + 1) * 12;
-  return { stop: qi, sc: sc.slice(), Q: [Q[0].slice(), Q[1].slice()], k, T: TM.map(m => ({ t: m.t, on: m.SL[s0].slice(), P: m.act.map((p, i) => ({ id: p.id, n: p.name, pos: posP(p), est: p.est, min: coCnt(m.SL, i, 0, s0), rem: coCnt(m.SL, i, s0, 48), fo: i === m.fi, s: Object.assign({}, m.st[i]) })) })) };
+  return { ev, stop: qi, sc: sc.slice(), Q: [Q[0].slice(), Q[1].slice()], k, T: TM.map(m => ({ t: m.t, on: m.SL[s0].slice(), P: m.act.map((p, i) => ({ id: p.id, n: p.name, pos: posP(p), est: p.est, min: coCnt(m.SL, i, 0, s0), rem: coCnt(m.SL, i, s0, 48), fo: i === m.fi, s: Object.assign({}, m.st[i]) })) })) };
 }
 function coSet(k, d, qi) {   /* 결정 적용: 다음 쿼터부터 끝까지(연장 포함). 매번 처음 계획에서 다시 계산 — 결정은 '지금부터의 설정'이다 */
   const s0 = (qi + 1) * 12, n = k.act.length;
@@ -104,7 +104,7 @@ function coModal() {
   <div class="muted small">${ABBR[C.a]} @ ${ABBR[C.h]}${C.kind === 'po' ? ' · 플레이오프' : ''} — ${df > 0 ? `${df}점 앞섬` : df < 0 ? `${-df}점 뒤짐` : '동점'}${(() => { const m0 = C.prep && C.prep.ctx && C.prep.ctx.m0; if (m0 == null || typeof wpNow !== 'function') return ''; const p = wpNow(m0, v.sc[0] - v.sc[1], 2880 - 720 * qn), w = C.k === 0 ? p : 1 - p; return ` · 지금 승리 확률 <b>${Math.round(w * 100)}%</b>`; })()}</div>
   <table class="tbl small"><tr><th></th><th>1Q</th><th>2Q</th><th>3Q</th><th>합계</th></tr>${line(1)}${line(0)}</table>
   <div class="small">우리 야투 ${pc(tm.fgm, tm.fga)} · 3점 ${tm.tpm}/${tm.tpa} · 리바 ${tm.reb} · 실책 ${tm.tov} / 상대 야투 ${pc(to.fgm, to.fga)} · 3점 ${to.tpm}/${to.tpa} · 리바 ${to.reb} · 실책 ${to.tov}</div>
-  <div class="small muted">상대 득점: ${oppTop}</div>
+  <div class="small muted">상대 득점: ${oppTop}</div>${typeof lvQuarterList === 'function' ? lvQuarterList(v, C.k) : ''}
   <table class="tbl small"><tr><th>선수 (● 다음 쿼터 시작)</th><th>출전</th><th>득점</th><th>리바</th><th>어시</th><th>파울</th><th>야투</th><th>남은 계획</th></tr>${rows}</table>
   <h3>${qn + 1}쿼터부터 남은 경기</h3>
   ${grp('pace', '템포')}${grp('off', '공격')}${grp('def', '수비')}${grp('rot', '출전 시간')}${sel('out', '빼기')}${sel('more', '더 쓰기')}

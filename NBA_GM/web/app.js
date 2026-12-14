@@ -41,7 +41,7 @@ function shell(inner) {
   <span class="small muted">${standLine()}</span><span class="date">${dateKo()}</span>
   <div class="adv ${warn ? 'warn' : ''} ${G.over ? 'dis' : ''}"><button data-a="advance" data-v="${main ? main.k : ''}"><b>${main ? main.l : '진행 불가'} ▸▸</b><small>${warn ? '확인할 결정 ' + critPending().length + '건' : advSub()}</small></button><button class="dd" data-a="menu">▾</button></div></div>
   ${UI.page !== 'inbox' ? digestHtml() : ''}<div class="body"><div class="side">${NAV.map(n => n[0] === '--' ? '<div class="sep"></div>' : `<button class="nav ${UI.page === n[0] ? 'on' : ''}" data-a="go" data-v="${n[0]}" title="${n[2]}${NAV_KEYS.includes(n[0]) ? ' (' + ((NAV_KEYS.indexOf(n[0]) + 1) % 10) + ')' : n[0] === 'system' ? ' (,)' : ''}">${n[1]} <span>${n[2]}</span>${n[0] === 'inbox' && pend ? `<span class="badge">${pend}</span>` : ''}${n[0] === 'market' && G.pending.length ? '<i class="dot"></i>' : ''}</button>`).join('')}</div>
-  <div class="main" id="main" tabindex="-1">${inner}</div></div>${UI.menu ? `<div class="menu">${dd.map(d => `<button data-a="advance" data-v="${d.k}">${d.l}${d.s ? `<small>${d.s}</small>` : ''}</button>`).join('')}${G.phase === 'draft' ? '<button data-a="go" data-v="market" data-s="draft">드래프트룸 열기</button>' : ''}<button data-a="toggleeasy">쉬운 진행: <b>${G.easy ? '켜짐' : '꺼짐'}</b><small>켜면 일상 결정은 비서가 기본안으로 처리합니다</small></button>${typeof coToggle === 'function' ? `<button data-a="togglecoach">직접 지휘: <b>${G.co && G.co.on ? '켜짐' : '꺼짐'}</b><small>켜면 우리 경기(정규시즌·플레이오프)가 1·2·3쿼터 끝에서 멈추고 작전·출전 시간을 바꿀 수 있습니다</small></button>` : ''}</div>` : ''}`;
+  <div class="main" id="main" tabindex="-1">${inner}</div></div>${UI.menu ? `<div class="menu">${dd.map(d => `<button data-a="advance" data-v="${d.k}">${d.l}${d.s ? `<small>${d.s}</small>` : ''}</button>`).join('')}${G.phase === 'draft' ? '<button data-a="go" data-v="market" data-s="draft">드래프트룸 열기</button>' : ''}<button data-a="toggleeasy">쉬운 진행: <b>${G.easy ? '켜짐' : '꺼짐'}</b><small>켜면 일상 결정은 비서가 기본안으로 처리합니다</small></button>${typeof coToggle === 'function' ? `<button data-a="togglelive">우리 경기 중계: <b>${G.lvAuto ? '켜짐' : '꺼짐'}</b><small>켜면 우리 경기가 끝난 날 진행이 멈추고 경기를 중계로 보여 줍니다(결과는 똑같습니다). 닫으면 이어서 진행합니다</small></button><button data-a="togglecoach">직접 지휘: <b>${G.co && G.co.on ? '켜짐' : '꺼짐'}</b><small>켜면 우리 경기(정규시즌·플레이오프)가 1·2·3쿼터 끝에서 멈추고 작전·출전 시간을 바꿀 수 있습니다</small></button>` : ''}</div>` : ''}`;
 }
 function standLine() { if (G.phase !== 'reg') return ''; const r = G.S.rec[me()]; return `${r[0]}-${r[1]} · ${standings(conf(me())).indexOf(me()) + 1}위`; }
 function mainDest() { const d = dests(); if (G.phase === 'draft') return { k: 'draft', l: '드래프트룸 열기' }; return d.find(x => x.k === 'n7') || d[d.length - 1] || null; }
@@ -692,12 +692,13 @@ function boxModal(day) {   /* 경기센터 (gamecenter.js): 스코어보드·쿼
   const pk = String(day)[0] === 'p', g = pk ? (G.poLog || [])[+String(day).slice(1)] : G.userLog.find(x => x.day === +day); if (!g || (g.po && !poShownOK(g.rd))) return ''; const u = me(), nx = typeof gcPost === 'function' && g.bh.length && g.bh[0].fga != null;
   const QN = ['1Q', '2Q', '3Q', '4Q', 'OT', '2OT', '3OT'], q = g.q, rp = UI.modal.qs, nq = q ? 4 + (g.ot || 0) : 0, shown = q && rp != null ? rp : nq;   // 쿼터별로 다시 보기: rp = 공개한 쿼터 수
   const qv = (side, i) => i < 4 ? q[side][i] : q[side === 'h' ? 'oh' : 'oa'] ? q[side === 'h' ? 'oh' : 'oa'][i - 4] : q[side === 'h' ? 'oth' : 'ota'], cum = side => { let v = 0; for (let i = 0; i < shown; i++) v += qv(side, i); return v; };
-  const sh = q && shown < nq ? cum('h') : g.ph, sa = q && shown < nq ? cum('a') : g.pa, done = !q || shown >= nq;
+  const lv = UI.modal && UI.modal.lv && g.ev && typeof lvCard === 'function' ? UI.modal.lv : null, lvS = lv ? lvState(g, lv.c) : null;   // 중계 보기(live.js)
+  let sh = q && shown < nq ? cum('h') : g.ph, sa = q && shown < nq ? cum('a') : g.pa; const done = lvS ? lvS.done : !q || shown >= nq; if (lvS && !done) { sh = lvS.sc[0]; sa = lvS.sc[1]; }
   const tags = done ? [g.ot ? `<span class="tag">${g.ot > 1 ? g.ot + '차 연장' : '연장'}</span>` : '', g.fo ? '<span class="tag">6반칙 퇴장</span>' : '', g.cl && g.cl.close ? '<span class="tag">3점 차 이내 접전</span>' : '', g.cl && g.cl.flip ? '<span class="tag">막판 역전</span>' : ''].join(' ') : `<span class="tag">${shown === 0 ? '경기 전' : shown <= 4 ? QN[shown - 1] + ' 종료' : QN[shown - 1] + ' 종료'}</span>`;
   const side = (t, v, w) => `<div class="tc">${logo(t, 'lg')}<div><b>${ABBR[t]}</b> <span class="small muted">${t === g.h ? '홈' : '원정'}</span></div><div class="bignum ${done ? (w ? 'good' : 'dim') : ''}">${v}</div></div>`;
   const board = `<div class="fx fx-c fx-around my-8">${side(g.a, sa, g.pa > g.ph)}<b class="muted">@</b>${side(g.h, sh, g.ph > g.pa)}</div><div class="tc small">${tags}</div>`;
   const qt = q ? `<table class="mt-8 gc-q"><tr><th></th>${QN.slice(0, nq).map(z => `<th class="r">${z}</th>`).join('')}<th class="r">합계</th></tr>${[['a', g.a], ['h', g.h]].map(([sd, t]) => `<tr><td><b>${ABBR[t]}</b></td>${Array.from({ length: nq }, (_, i) => `<td class="r">${i < shown ? qv(sd, i) : '·'}</td>`).join('')}<td class="r"><b>${sd === 'h' ? sh : sa}</b></td></tr>`).join('')}</table>
-    <div class="row">${shown < nq ? btn(shown === 0 ? '1쿼터 보기' : '다음 쿼터 ›', 'gcq', { s: 1, v: shown + 1 }) + btn('결과 바로 보기', 'gcq', { s: 1, v: nq }) : btn('쿼터별로 다시 보기', 'gcq', { s: 1, v: 0 })}</div>` : '<div class="small dim">이 경기는 쿼터 기록 이전 세이브에서 치러졌습니다.</div>';
+    ${lv ? lvCard(g, lv) : `<div class="row">${g.ev ? btn('▶ 중계로 보기', 'lvgo', { s: 1 }) : ''}${shown < nq ? btn(shown === 0 ? '1쿼터 보기' : '다음 쿼터 ›', 'gcq', { s: 1, v: shown + 1 }) + btn('결과 바로 보기', 'gcq', { s: 1, v: nq }) : btn('쿼터별로 다시 보기', 'gcq', { s: 1, v: 0 })}</div>`}` : '<div class="small dim">이 경기는 쿼터 기록 이전 세이브에서 치러졌습니다.</div>';
   const wpC = g.wp && g.wp.length >= 48 && typeof gcWpSvg === 'function' ? card(`승리 확률 흐름 (${ABBR[u === g.a ? g.a : g.h]} 기준)`, gcWpSvg(g, u === g.a, shown), { cls: 'flat' }) : '';
   const tac = o => o ? `${TAC_OFF[o.off]} · ${TAC_DEF[o.def]} · 템포 ${TAC_PACE[o.pace]}` : '—';
   const plN = g.po ? [g.lock ? Object.entries(g.lock).map(([t, id]) => `<div class="small mt-6">${ABBR[t === String(g.h) ? g.a : g.h]} 에이스 잠금 → ${ABBR[t]} ${esc((findPlayer(id) || { name: '?' }).name)}</div>`).join('') : '', (g.sw || []).map(([t, f, to]) => `<div class="small mt-6">${ABBR[t]}: 2패 뒤 공격 전환 ${TAC_OFF[f]} → ${TAC_OFF[to]}</div>`).join(''), g.g7 ? '<div class="small gold mt-6">7차전</div>' : ''].join('') : '';
@@ -715,7 +716,7 @@ function boxModal(day) {   /* 경기센터 (gamecenter.js): 스코어보드·쿼
   if (done && G.phase === 'reg' && S && S.day < 82 && g === G.userLog[G.userLog.length - 1]) { for (let d = S.day; d < Math.min(82, S.day + 6) && !nxt; d++) { const z = (S.sched[d] || []).find(([h, a]) => h === u || a === u); if (z) { const op = z[0] === u ? z[1] : z[0]; nxt = `<div class="small mt-8"><b>다음 경기</b> · ${z[0] === u ? 'vs' : '@'} ${teamName(op)} (${d === S.day ? '다음 경기일' : d - S.day + 1 + '번째 경기일'}) · 상대 경향(경기 관찰): ${tacPub(op)} ${btn('전술 준비', 'gcprep', { s: 1 })}</div>`; } } }
   const head = g.po ? (() => { const [m, o] = poMy(g, u); return `플레이오프 ${G.po.rounds[g.rd]} ${g.gi}차전${done ? ` · 이 경기 후 시리즈 ${ABBR[u]} ${m}-${o}` : ''} ${btn('시리즈 보기', 'series', { s: 1, v: g.sid })}`; })() : `${g.day + 1}번째 경기일`;
   return `<div class="modal wide"><div class="k">경기센터 · ${head}</div>${board}${qt}${wpC}${typeof tmCard === 'function' ? tmCard(g, shown) : ''}${done ? tacC + tbl(g.a, g.ba) + tbl(g.h, g.bh) : '<div class="small muted mt-8">다시 보기 중 — 박스스코어·하이라이트는 경기가 끝나면 나옵니다.</div>'}${post}${nxt}
-  <div class="small dim mt-8">점수·쿼터·박스 기록은 포제션 단위 경기 엔진이 선수 세부 능력치·성향으로 치른 결과입니다(플레이바이플레이는 저장하지 않음). 슈팅 비중·성공률 기준은 2025-26 리그 평균(Basketball-Reference, 2026-12-10 열람)에 맞춘 설계 추정입니다.</div>
+  <div class="small dim mt-8">점수·쿼터·박스 기록은 포제션 단위 경기 엔진이 선수 세부 능력치·성향으로 치른 결과입니다(중계 기록은 우리 팀 최근 경기와 그 시즌 플레이오프만 남김). 슈팅 비중·성공률 기준은 2025-26 리그 평균(Basketball-Reference, 2026-12-10 열람)에 맞춘 설계 추정입니다.</div>
   <div class="row"><button class="btn" data-a="close">닫기</button></div></div>`;
 }
 function seriesModal(i) {   /* 플레이오프 시리즈(gamecenter.js): 경기별 결과·서사·주요 선수·우리 시리즈 로테이션 */
@@ -905,13 +906,15 @@ function advance(k) {
   const before = new Set(G.inbox.map(m => m.id)), mark = G.news[G.news.length - 1]; let n = 0; const total = d.n || null;
   UI.anim = { stop: false }; render();
   const tick = () => {
-    if (!UI.anim) return; const A = UI.anim; let steps = G.phase === 'reg' ? 1 : 1; let ok = true;
+    if (!UI.anim) return; const A = UI.anim; let steps = G.phase === 'reg' ? 1 : 1; let ok = true; const nU = G.userLog ? G.userLog.length : 0, nP = (G.poLog || []).length;
     for (let i = 0; i < steps && ok; i++) { const ph0 = G.phase; CO_LIVE = typeof coOn === 'function' && coOn(); try { ok = stepOne(); } finally { CO_LIVE = false; }
       if (ok === 'pause') { A.pause = true; UI.modal = { t: 'coach' }; render(); return; }   /* 직접 지휘: 우리 경기가 쿼터 끝에서 멈췄다 — 결정이 끝나면 A.resume으로 같은 날을 이어 간다 */
       n++; if (!ok) break; if (G.phase !== ph0 && G.phase !== 'reg') { A.stop = true; } }
     const newCrit = G.inbox.some(m => !before.has(m.id) && m.opts && m.st !== 'done' && m.crit);
     let done = A.stop || !ok || G.over || newCrit || (total && n >= total) || (d.until && d.until()) || G.phase === 'draft';
     if (G.phase === 'draft') { done = true; }
+    if (!done && typeof lvAuto === 'function' && lvAuto() && (G.userLog.length !== nU || (G.poLog || []).length !== nP)) { const pg = (G.poLog || []).length !== nP, gl = pg ? G.poLog[G.poLog.length - 1] : G.userLog[G.userLog.length - 1];   /* 우리 경기 중계: 경기가 끝난 날 멈추고 중계로 보여 준다 — 닫으면 이어 간다 */
+      if (gl && gl.ev) { A.pause = true; A.lw = true; lvOpen(pg ? 'p' + (G.poLog.length - 1) : gl.day, true); return; } }
     if (done) { UI.anim = null; autosaveDue = true; digestFrom(before, mark); if (newCrit) { toast('새로 확인할 결정이 있습니다 — 소식함을 확인하세요.'); } if (G.phase === 'draft') toast('드래프트가 열렸습니다 — 영입·계약 > 신인 드래프트'); render(); return; }
     render(); setTimeout(tick, G.phase === 'reg' ? 55 : 220);
   };
@@ -921,7 +924,7 @@ function advance(k) {
 // ── 이벤트 위임 ──
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-a]'); if (!el) return; const a = el.dataset.a, v = el.dataset.v, k = el.dataset.k; if (el.tagName === 'SELECT') return;
-  if (a === 'bg') { if (e.target === el && !(G && G.over) && !(UI.modal && UI.modal.t === 'coach')) { UI.modal = null; render(); } return; }
+  if (a === 'bg') { if (e.target === el && !(G && G.over) && !(UI.modal && UI.modal.t === 'coach')) { UI.modal = null; lvResume(); render(); } return; }
   switch (a) {
     case 'new': UI.teamPick = true; render(); setTimeout(() => { previewLeague((Math.random() * 1e9) | 0, v || 'real'); render(); }, 30); break;
     case 'backstart': UI.teamPick = null; render(); break;
@@ -990,7 +993,10 @@ document.addEventListener('click', async e => {
     case 'series': UI.modal = { t: 'series', v }; render(); break;
     case 'gcprep': UI.modal = null; go('staff', 'tac'); break;
     case 'gcq': if (UI.modal && UI.modal.t === 'box') { UI.modal.qs = +v; render(); } break;
-    case 'close': UI.modal = null; render(); break;
+    case 'lvgo': if (UI.modal && UI.modal.t === 'box') { UI.modal.lv = { c: 0, play: true, sp: 1 }; UI.modal.qs = 0; render(); lvStart(); } break;
+    case 'lvctl': lvCtl(v); break;
+    case 'togglelive': G.lvAuto = !G.lvAuto; UI.menu = false; autosaveDue = true; toast('우리 경기 중계 ' + (G.lvAuto ? '켜짐 — 우리 경기가 끝날 때마다 멈추고 중계로 보여 줍니다' : '꺼짐')); break;
+    case 'close': UI.modal = null; lvResume(); render(); break;
     case 'obtalk': { const r = startBudgetTalk(null); if (!r.ok) { toast(r.msg); break; } UI.modal = { t: 'talk', cid: r.c.id, f: {} }; render(); break; }
     case 'stfrole': UI.stfRole = v; render(); break;
     case 'cfire': { if (k === 'go') { const it = coachFire(me(), G.phase === 'reg'); UI.cfireArm = false; UI.stfRole = 'hc'; toast(it ? `감독 경질 — ${it.name} 대행 체제. 후보에서 새 감독을 선임하세요` : '경질할 감독이 없습니다'); autosaveDue = true; } else UI.cfireArm = k !== 'no'; render(); break; }
