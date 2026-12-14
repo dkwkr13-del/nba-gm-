@@ -84,11 +84,14 @@ const plSells = t => { const s = plStage(t); return s !== 'contend' && s !== 'wi
 const plRebuilding = t => { const s = plStage(t); return s === 'rebuild' || s === 'tank'; };
 const plWinNow = t => { const s = plStage(t); return s === 'contend' || s === 'winnow'; };
 
-/* 로스터 니즈·포지션 균형(트레이드 평가 보정): 로테이션(추정 OVR 상위 8명)에서 포지션군(가드 G·윙 W·빅 B)이 2명 미만이면 공백, 4명을 넘으면 과잉.
+/* 로스터 니즈·포지션 균형(트레이드 평가 보정): 로테이션(추정 OVR 상위 8명)의 포지션군(가드 PG·SG=G · 스몰포워드 SF=W · 빅 PF·C=B) 인원이
+   실제 NBA 로테이션 범위를 벗어나면 공백/과잉. 범위는 실제 2026-27 개막 로스터 30팀 상위 8명 분포: 가드 2~5명, SF 0~4명(1명이 최빈 16팀·0명 1~2팀), 빅 2~5명.
+   SF는 SG·PF가 겸하는 자리라 1명이면 정상(예전 기준 '2명 미만=공백'은 실제 절반 팀을 공백으로 봤다). 실제에서 안 나오는 구성(가드·빅 2명 미만, SF 0명, 상한 초과)만 비용.
    거래 전후 비용 차이를 gain 에 더한다(−4~+4, 우승 쪽 ×1.3·탱킹 ×0.4). 공개 정보(추정 OVR·포지션)만 쓰고 난수 미사용. AIPL_ON=false 이면 0. */
+const PL_GRP_MIN = { G: 2, W: 1, B: 2 }, PL_GRP_MAX = { G: 5, W: 4, B: 5 };
 function plNeedCost(R, t) {
   const top = R.slice().sort((a, b) => plEst(t, b) - plEst(t, a)).slice(0, 8), c = { G: 0, W: 0, B: 0 }; top.forEach(p => { c[posGrp(p)]++; });
-  let deficit = 0, surplus = 0; for (const g in c) { deficit += Math.max(0, 2 - c[g]); surplus += Math.max(0, c[g] - 4); } return deficit * 2.5 + surplus;
+  let deficit = 0, surplus = 0; for (const g in c) { deficit += Math.max(0, PL_GRP_MIN[g] - c[g]); surplus += Math.max(0, c[g] - PL_GRP_MAX[g]); } return deficit * 2.5 + surplus;
 }
 function aiNeedAdj(t, inP, outP) {
   if (!AIPL_ON || !G.teams[t]) return 0; const ids = new Set(outP.filter(p => p && p.team === t).map(p => p.id)), before = G.teams[t], after = before.filter(p => !ids.has(p.id)).concat(inP.filter(p => p && !isRight(p) && p.team !== t));
