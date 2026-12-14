@@ -1,0 +1,52 @@
+--- a/app/src/engine/draftStash.ts
++++ b/app/src/engine/draftStash.ts
+@@ -225,20 +225,18 @@
+   return order;
+ }
+
+-// 만료 계약과 은퇴가 반영된 다음 시즌 명단을 받는다. 기존 선수는 방출하지 않는다.
+-export function settleRights(
+-  teams: Team[],
+-  year: number,
+-  cba: CBAConfig,
+-  userTeamId: string | null,
+-  market: FreeAgent[] = []
+-) {
++// 이전 합류 정책 대조용으로 계약 만료·은퇴 전 빈자리와 원지명 순서를 사용한다.
++export function settleRights(teams: Team[], year: number, cba: CBAConfig, userTeamId: string | null) {
+   return teams.map((original) => {
+     if (!original.draftRights?.length || original.id === userTeamId) return original;
+-    const arrivals = recommendedArrivals(original, year);
+-    if (!arrivals.length) return original;
+-    const team = { ...original };
+-    for (const id of arrivals) bringOver(team, id, year, cba, market);
++    const team = structuredClone(original);
++    for (const r of [...team.draftRights!].sort((a, b) => a.pick - b.pick)) {
++      const last = r.reports.at(-1);
++      if (!last || last.injured) continue;
++      if (debutRequested(r) || last.dominant || (r.year + 3 === year && last.role !== '벤치')) {
++        bringOver(team, r.prospect.id, year, cba);
++      }
++    }
+     return team;
+   });
+ }
+--- a/app/src/engine/summerFlow.ts
++++ b/app/src/engine/summerFlow.ts
+@@ -97,13 +97,9 @@
+         resolveOptions(teams, s.year, cba, user, s.votes, delegate);
+         resolveEscalators(teams, s.year, cba, ctx.seasonHistory ?? []);
+         const decided = decideOptions(teams, s.year, cba, user, s.votes, delegate);
+-        const rolled = rolloverToNextSeason(decided, freeAgents, cba, s.year, ctx.playerStats);
+-        // 옵션·계약 만료·은퇴를 반영한 뒤, 서머리그 등록 전에 15인 명단을 확인한다.
+-        // 선수의 계약액은 같은 해 드래프트에서 즉시 합류할 때의 기준을 고정한다.
+-        teams = settleRights(rolled.teams, s.year, cba, user, rolled.freeAgents);
+-        const club = teams.find((t) => t.id === user)!;
+-        const order = s.arrivalOrder ?? (cmd.type === 'all' ? recommendedArrivals(club, s.year) : []);
+-        if (order.length) s.arrivals = confirmArrivals(club, s.year, cba, order, rolled.freeAgents);
++        const ready = settleRights(decided, s.year, cba, user);
++        const rolled = rolloverToNextSeason(ready, freeAgents, cba, s.year, ctx.playerStats);
++        teams = rolled.teams;
+         freeAgents = rolled.freeAgents;
+         cba = rolled.cba;
+         retired = rolled.retiredPlayers;

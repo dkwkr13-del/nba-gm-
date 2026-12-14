@@ -333,9 +333,55 @@ class TourCase(TestCase):
             with self.assertRaises(ValueError):
                 require_briefs({**state, **bad})
 
+    def test_rfa_match_needs_the_received_and_unsettled_memphis_offer(self):
+        from pack_tour import require_rfa
+
+        player = dict(
+            id="s",
+            name="Scoot Henderson",
+            prevTeamId="POR",
+            isRfa=True,
+            birdRights="full_bird",
+        )
+        day = "2027-07-03"
+        sheet = dict(
+            faId="s",
+            teamId="MEM",
+            firstYearSalary=44_127_068,
+            years=4,
+            option="PO",
+            status="offer_sheet_rfa",
+            rfaReceipt=dict(date=day, period="moratorium"),
+            rfaMatchDeadline="2027-07-07",
+        )
+        market = dict(currentDate=day, isMoratorium=True, offers=[sheet])
+        state = dict(currentDate=day, freeAgency=market, freeAgents=[player])
+        require_rfa(state)
+        for bad in [
+            dict(freeAgents=[dict(player, renounced=True)]),
+            dict(freeAgents=[dict(player, isRfa=False)]),
+            dict(freeAgents=[dict(player, prevTeamId="LAL")]),
+            dict(freeAgency=dict(market, isMoratorium=False)),
+            dict(freeAgency=dict(market, offers=[sheet, sheet])),
+            *[
+                dict(freeAgency=dict(market, offers=[dict(sheet, **change)]))
+                for change in (
+                    dict(status="verbal_agreed"),
+                    dict(teamId="LAL"),
+                    dict(firstYearSalary=44_127_067),
+                    dict(option="none"),
+                    dict(years=3),
+                    dict(rfaReceipt=None),
+                    dict(rfaMatchDeadline="2027-07-08"),
+                )
+            ],
+        ]:
+            with self.assertRaises(ValueError):
+                require_rfa({**state, **bad})
+
     def test_campaign_and_identity(self):
-        self.assertEqual(len(CHECKPOINTS), 19)
-        self.assertEqual(len({v.key for v in CHECKPOINTS}), 19)
+        self.assertEqual(len(CHECKPOINTS), 20)
+        self.assertEqual(len({v.key for v in CHECKPOINTS}), 20)
         game = CHECKPOINTS[0]
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

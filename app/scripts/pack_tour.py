@@ -112,7 +112,7 @@ CHECKPOINTS = (
     Stop(
         "09-development",
         "DET",
-        2034,
+        2035,
         "news",
         None,
         "151-development",
@@ -153,7 +153,7 @@ CHECKPOINTS = (
     ),
     Stop(
         "10-return",
-        "ATL",
+        "BKN",
         2029,
         "office",
         None,
@@ -208,6 +208,20 @@ CHECKPOINTS = (
         ),
     ),
     Stop(
+        "11-match",
+        "POR",
+        2027,
+        "fa",
+        None,
+        "176-match",
+        "헨더슨을 붙잡을까",
+        "멤피스가 스쿳 헨더슨에게 4년 1억 8,975만 달러를 제안했습니다. 마지막 해는 선수 옵션입니다. 포틀랜드는 7월 7일 밤까지 결정해야 합니다.",
+        (
+            "매칭하면 7월 6일에 계약이 발효됩니다. 첫해 급여와 에이프런 여유, 향후 1년의 이적 제한을 살펴보세요.",
+            "처음부터 다시 열어 5일 진행을 누르면 마감일에 멈춥니다. 당일 매칭한 경우와 하루를 더 넘긴 경우의 소속팀을 비교하세요.",
+        ),
+    ),
+    Stop(
         "11-sign-trade",
         "ATL",
         2027,
@@ -218,7 +232,7 @@ CHECKPOINTS = (
         "애틀랜타의 제안을 선수와 원소속팀 샬럿이 따로 검토합니다. 첫해 급여를 바꾸면 송출 인정액도 달라집니다.",
         (
             "Grant Williams를 검색해 사인앤트레이드를 선택하세요.",
-            "코리 키스퍼트와 2029 2R CLE를 넣어 3년을 제안하세요. 거절되면 4년, 선수 옵션과 첫해 18,350,000달러를 제시하고 BYC를 확인하세요.",
+            "코리 키스퍼트와 2029 2R CLE를 넣어 3년을 제안하세요. 4년과 선수 옵션을 요청하는 회신을 반영한 뒤, 첫해 연봉을 18,350,000달러로 올려 BYC를 확인하세요.",
         ),
     ),
     Stop(
@@ -523,6 +537,33 @@ def require_draft_exchange(state):
         raise ValueError("첫 지명 전 26·30순위와 교환 선수를 확인하세요.")
 
 
+def require_rfa(state):
+    """다른 구단의 검토 중인 제안과 실제 서명해 원구단에 통보한 문서를 구분한다."""
+    market = state.get("freeAgency") or {}
+    day = "2027-07-03"
+    players = [f for f in state.get("freeAgents", []) if f["name"] == "Scoot Henderson"]
+    sheets = [
+        o for o in market.get("offers", []) if o.get("status") == "offer_sheet_rfa"
+    ]
+    if not (
+        state["currentDate"] == market.get("currentDate") == day
+        and market.get("isMoratorium")
+        and len(players) == len(sheets) == 1
+        and players[0]["id"] == sheets[0]["faId"]
+        and players[0].get("prevTeamId") == "POR"
+        and players[0].get("isRfa")
+        and players[0].get("birdRights") == "full_bird"
+        and not players[0].get("renounced")
+        and sheets[0].get("teamId") == "MEM"
+        and sheets[0].get("years") == 4
+        and sheets[0].get("option") == "PO"
+        and sheets[0].get("firstYearSalary") == 44_127_068
+        and sheets[0].get("rfaReceipt") == {"date": day, "period": "moratorium"}
+        and sheets[0].get("rfaMatchDeadline") == "2027-07-07"
+    ):
+        raise ValueError("헨더슨의 원소속팀과 멤피스 오퍼시트 접수 상태를 확인하세요.")
+
+
 def require_sign_trade(state, *, opening=False):
     """기사나 FA 번호의 출신지 대신 해당 시장의 직전 소속팀과 현재 자산을 대조한다."""
     team = next((t for t in state.get("teams", []) if t["id"] == "ATL"), {})
@@ -612,6 +653,8 @@ def prepare(stop, path, photo):
             raise ValueError("복귀 승인 연락과 출전 자격을 확인하세요.")
     if stop.key == "11-lottery":
         require_draft_exchange(state)
+    if stop.key == "11-match":
+        require_rfa(state)
     if stop.key in ("11-market", "11-sign-trade"):
         require_sign_trade(state, opening=stop.key == "11-market")
     if stop.key == "10-return":

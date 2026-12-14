@@ -1,4 +1,4 @@
-"""같은 호스트에 둔 별도 체험판의 19개 저장, 장면 전환, 자동 저장 공간과 백업을 검사한다."""
+"""같은 호스트에 둔 별도 체험판의 20개 저장, 장면 전환, 자동 저장 공간과 백업을 검사한다."""
 
 from argparse import ArgumentParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -103,6 +103,7 @@ def run(page, url, shots):
         "10-return": "#career-waiting",
         "11-affiliate": "#affiliate-desk",
         "11-market": "#input-fa-search",
+        "11-match": ".rfa-urgent-banner",
         "11-sign-trade": "#input-fa-search",
         "11-rehab": "#affiliate-consent",
         "11-audit": "#au-limit",
@@ -249,6 +250,19 @@ def run(page, url, shots):
                     "선택한 선수의 FA 협상이 끝났습니다.", timeout=75000
                 )
                 expect(loc("#btn-submit-snt")).to_have_count(0)
+            if key == "11-match":
+                banner = loc(".rfa-urgent-banner")
+                expect(banner).to_contain_text("Scoot Henderson")
+                expect(banner).to_contain_text("2027-07-07 23:59 ET")
+                expect(loc('[id^="btn-match-rfa-"]')).to_be_enabled()
+                click("#btn-fa-day-5")
+                expect(banner).to_contain_text("오늘이 마지막 날")
+                loc('[id^="btn-match-rfa-"]').click()
+                expect(banner).to_have_count(0)
+                click("#btn-fa-tab-signings")
+                deal = loc("tr.row-selected").filter(has_text="Scoot Henderson")
+                expect(deal).to_contain_text("RFA 매칭")
+                expect(deal).to_contain_text("2027-07-07")
             if key == "11-sign-trade":
                 loc("#input-fa-search").fill("Grant Williams")
                 loc(".fa-workspace table tbody tr").filter(
@@ -262,10 +276,12 @@ def run(page, url, shots):
                 loc(".snt-picks").get_by_role("button", name="2029 2R CLE").click()
                 expect(loc("#btn-submit-snt")).to_be_enabled()
                 expect(loc("#snt-option")).to_be_disabled()
-                loc("#fa-proposal").get_by_role(
-                    "button", name="4년", exact=True
-                ).click()
-                click("#snt-option")
+                click("#btn-submit-snt")
+                expect(loc("#snt-reply")).to_contain_text("$15,815,141")
+                click("#snt-apply-reply")
+                expect(loc("#snt-salary")).to_have_value("15815141")
+                expect(loc("#snt-option")).to_have_attribute("aria-pressed", "true")
+                expect(loc("#fa-proposal")).to_contain_text("$2,765,141")
                 loc("#snt-salary").fill("18,350,000")
                 expect(loc("#fa-proposal")).to_contain_text("$1,215,750")
                 expect(loc("#btn-submit-snt")).to_be_enabled()
@@ -307,7 +323,7 @@ def run(page, url, shots):
         expect(loc("#fn-desk .fn-head")).to_contain_text("BOS")
     assert not errors, errors
     print(
-        "19개 장면, 같은 주소의 일반판과 체험판 5번 슬롯 분리, JSON 이관 통과",
+        "20개 장면, 같은 주소의 일반판과 체험판 5번 슬롯 분리, JSON 이관 통과",
         flush=True,
     )
 

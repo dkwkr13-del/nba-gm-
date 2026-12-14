@@ -261,7 +261,7 @@ def exercise(page, url, shots):
     click('[data-stage="10"]')
     expect(loc("#photo-name")).to_contain_text("감독 교체")
     click('[data-group=""]')
-    frames = 77
+    frames = 80
     expect(loc("#film button")).to_have_count(frames)
     for view in ("wide", "mobile"):
         click(f'[data-view="{view}"]')
