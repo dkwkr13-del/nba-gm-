@@ -4533,7 +4533,7 @@ function scoutApply(cls, m) {
     const V = []; for (const c of G.scouts) { const v = scoutView(c, p, m); if (!v) continue; V.push(v);
       sN += v.est / v.sdN ** 2; wN += 1 / v.sdN ** 2; sC += v.ceil / v.sdC ** 2; wC += 1 / v.sdC ** 2; fileReport(p, c, v, date); }
     const wk = typeof wkTerm === 'function' ? wkTerm(p) : null; if (wk) { V.push(Object.assign({ wk: 1 }, wk)); sN += wk.est / wk.sdN ** 2; wN += 1 / wk.sdN ** 2; sC += wk.ceil / wk.sdC ** 2; wC += 1 / wk.sdC ** 2; }   // 우리 개인 워크아웃 관찰(workout.js)
-    const ps = typeof pstObs === 'function' ? pstObs(p) : null; if (ps) { V.push({ wk: 1, pst: 1, est: ps.est, sdN: ps.sdN }); sN += ps.est / ps.sdN ** 2; wN += 1 / ps.sdN ** 2; }   // 공개 경기 기록(pstat.js): 현재 기량만
+    const ps = typeof pstObs === 'function' ? pstObs(p) : null; if (ps) { sN += ps.est / ps.sdN ** 2; wN += 1 / ps.sdN ** 2; }   // 공개 경기 기록(pstat.js): 현재 기량만. 공개 정보라 보고서 엇갈림(V) 계산에는 넣지 않는다
     p.est = sN / wN; p.estCeil = sC / wC; p.sdN = 1 / Math.sqrt(wN); p.sdC = 1 / Math.sqrt(wC);
     if (V.length >= 2) {   // 보고서끼리 엇갈리면 종합 범위도 넓힌다 (가중 분산)
       const dN = Math.sqrt(V.reduce((a, v) => a + (v.est - p.est) ** 2 / v.sdN ** 2, 0) / V.reduce((a, v) => a + 1 / v.sdN ** 2, 0)), VC = V.filter(v => !v.wk), dC = VC.length >= 2 ? Math.sqrt(VC.reduce((a, v) => a + (v.ceil - p.estCeil) ** 2 / v.sdC ** 2, 0) / VC.reduce((a, v) => a + 1 / v.sdC ** 2, 0)) : 0;   // 워크아웃은 상한 엇갈림 계산에서 뺀다(드릴은 상한을 거의 말하지 않음)

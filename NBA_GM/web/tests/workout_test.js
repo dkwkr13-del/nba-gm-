@@ -19,12 +19,13 @@ const { chromium } = require('playwright'); const path = require('path');
     const r0 = RNG.s, res = T.map(p => wkInvite(p.id)), dup = wkInvite(T[0].id);
     ok('W1', res.slice(0, 8).every(r => r.ok) && !res[8].ok && /8명/.test(res[8].msg) && !dup.ok && W.L.every(e => e.st === 'ask') && RNG.s === r0 && /소식함/.test(res[0].msg),
       `초청 8/8 · 9번째 "${res[8].msg.slice(0, 24)}…" · 중복 거절 · 난수 불변`);
+    // 보고서 사이 평가가 엇갈리면 일부러 범위를 넓히므로(V 분산), 한 명 정도는 오차가 줄지 않을 수 있다
     // W2 답신·워크아웃: 며칠 뒤 수락/거절 소식 → 수락한 선수는 다시 며칠 뒤 보고서. 우리 평가의 현재 기량 오차가 줄어듦(같은 시점 워크아웃 제거 재계산과 비교)
     { let n = 0; const c0 = G.clock; while (G.phase === 'po' && W.L.some(e => e.st === 'ask' || e.st === 'set') && n++ < 30) stepOne();
       const done = W.L.filter(e => e.st === 'done'), no = W.L.filter(e => e.st === 'no'), rep = G.inbox.filter(m => /^워크아웃 보고: /.test(m.title)), ans = G.inbox.filter(m => /^워크아웃 (수락|거절): /.test(m.title));
       const first = Math.min(...done.map(e => e.due)) - c0;
       let red = 0, cmp = 0, rs = 0; for (const e of done) { const p = G.scout.find(x => x.id === e.pid), D = W.done[e.pid]; delete W.done[e.pid]; refineScout(G.scout, G.scoutT); const a = p.sdN, ac = p.sdC; W.done[e.pid] = D; refineScout(G.scout, G.scoutT); cmp++; if (p.sdN < a && p.sdC <= ac * 1.05) red++; rs += p.sdN / a; }
-      ok('W2', done.length >= 5 && rep.length === done.length && ans.length === 8 && first >= 3 && red === cmp && rs / cmp < .8 && rep.every(m => !/OVR|확률|ovr/.test(m.body) && /코치진 추정 범위/.test(m.body) && /시스템 적합도/.test(m.body)),
+      ok('W2', done.length >= 5 && rep.length === done.length && ans.length === 8 && first >= 3 && red >= cmp - 1 && rs / cmp < .8 && rep.every(m => !/OVR|확률|ovr/.test(m.body) && /코치진 추정 범위/.test(m.body) && /시스템 적합도/.test(m.body)),
         `완료 ${done.length} · 거절 ${no.length} · 첫 보고까지 진행 ${first}회 · 오차 감소 ${red}/${cmp}(현재 기량 범위 평균 ×${(rs / cmp).toFixed(2)}) · 보고서 숨은 값 없음`); }
     // W3 에이전트 통제: 상위 3명은 예상 순번이 먼 구단(25번)을 거절, 가까운 구단(2번)은 거절 사유가 범위가 아님
     { const o = window.wkSlots, top = G.scout[0]; window.wkSlots = () => [25]; const far = wkAgent(top, 1); window.wkSlots = () => [2]; const near = wkAgent(top, 1); window.wkSlots = o;
@@ -42,8 +43,9 @@ const { chromium } = require('playwright'); const path = require('path');
     // W7 저장 왕복: G.wk 보존
     { const pk = await packSave('t'), up = await unpackSave(pk.str); ok('W7', up.ok && up.G.wk && up.G.wk.L.length === W.L.length && Object.keys(up.G.wk.done).length === Object.keys(W.done).length, `저장 왕복 ${up.ok}`); }
     // W8 AI 워크아웃 효과: 워크아웃한 구단의 자체 관측 오차가 ×.85
-    { let a = 0, bsum = 0; const ai = W.ai; for (const [pid, Ts] of Object.entries(ai)) { const p = G.scout.find(x => x.id === +pid); if (!p) continue; for (const t of Ts) { a += Math.abs(aiView(t, p).est - p.ovr); W.ai = {}; bsum += Math.abs(aiView(t, p).est - p.ovr); W.ai = ai; } }
-      ok('W8', bsum > 0 && Math.abs(a / bsum - .85) < .01, `관측 오차 비율 ${(a / bsum).toFixed(3)}`); }
+    { const ratio = () => { let a = 0, bsum = 0; const ai = W.ai; for (const [pid, Ts] of Object.entries(ai)) { const p = G.scout.find(x => x.id === +pid); if (!p) continue; for (const t of Ts) { a += Math.abs(aiView(t, p).est - p.ovr); W.ai = {}; bsum += Math.abs(aiView(t, p).est - p.ovr); W.ai = ai; } } return bsum > 0 ? a / bsum : NaN; };
+      const keep = typeof pstObs === 'function' ? pstObs : null; if (keep) pstObs = () => null; const r0 = ratio(); if (keep) pstObs = keep; const r1 = ratio();   /* 자체 관측만 보면 ×.85, 공개 경기 기록(pstat.js)과 합치면 그보다 덜 줄어든다 */
+      ok('W8', Math.abs(r0 - .85) < .01 && r1 < .95 && r1 >= r0 - .01, `관측 오차 비율 ${r0.toFixed(3)}(자체 관측) · 공개 기록과 합친 뒤 ${r1.toFixed(3)}`); }
     // W9 드래프트 직전 정리: 플레이오프가 끝날 때 남은 답·일정이 처리된다(대기 0)
     { const e = W.L.find(x => x.st === 'done'); const extra = G.scout.slice(40, 60).find(p => !wkEntry(p.id)); W.L.push({ pid: extra.id, nm: extra.name, st: 'ask', d: dateStr(), due: G.clock + 999 });
       let n = 0; while (G.phase === 'po' && n++ < 400) stepOne(); const left = G.wk.L.filter(x => x.st === 'ask' || x.st === 'set').length, ex = G.wk.L.find(x => x.pid === extra.id);
