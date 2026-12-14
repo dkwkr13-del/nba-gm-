@@ -13,6 +13,12 @@ def run(page, url, folder, errors, samples):
     page.set_default_timeout(75000)
     loc = page.locator
     click = page.click
+    # 일반 소집 시나리오는 같은 경기 수열로 반복한다. 장기 부상으로
+    # 3월 29일까지 채우지 못하는 경로는 verify_injured_assignment에서 별도 검사한다.
+    page.add_init_script("""{
+        let seed = 5521;
+        Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+    }""")
     page.goto(url)
     click("#select-team-bos")
     click("#tab-dev")

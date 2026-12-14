@@ -116,6 +116,70 @@ def run(page, url, folder, errors, samples):
             "안내",
             note["date"],
         )
+        # 실제 두 번째 사례는 12월 30일의 발 피로골절이었다.
+        # 원본에 같은 부상이 있으면 그 파일을 그대로 다시 불러온다.
+        long_path = path
+        long_save = json.loads(snapshot)
+        subject = player(club(long_save["state"]))
+        injury = subject.get("injury") or {}
+        if injury.get("injury") != "발 피로골절" or injury.get("gamesOut") != 64:
+            subject["injury"] = dict(
+                team="BOS",
+                injury="발 피로골절",
+                site="foot",
+                recurrence=False,
+                occurred=long_save["state"]["currentDate"],
+                missed=0,
+                carry=0,
+                rehabProtocol="standard",
+                reinjuryRiskBonus=0,
+                baseGamesOut=64,
+                gamesOut=64,
+                severity="long",
+                status="64경기 결장 예정 · 표준 재활",
+            )
+            long_path = d / "fracture.json"
+            long_path.write_text(json.dumps(long_save, ensure_ascii=False))
+        page.reload()
+        import_game(page, long_path, 3)
+        page.click("#tab-dev")
+        expect(plan).to_contain_text("발 피로골절")
+        expect(plan).to_contain_text("앞으로 2경기")
+        for _ in range(3):
+            page.click("#tab-schedule")
+            page.click("#btn-sim-30d")
+            page.click("#tab-dev")
+            expect(page.locator("#affiliate-desk")).to_be_visible(timeout=60000)
+        expect(page.locator("#btn-recall-" + pid)).to_have_count(0)
+        result = export_game(page, d, "schedule-end")
+        final = json.loads(result.read_text())["state"]
+        c = club(final)
+        [ended] = [
+            e
+            for e in c["affiliateLog"]["entries"]
+            if e["playerId"] == pid and e["opened"] == spell["opened"]
+        ]
+        assert not ended.get("scheduled") and ended["reason"] == "일정 종료"
+        assert ended["games"] == spell["games"] and not player(c).get("gLeagueAssigned")
+        assert player(c)["injury"]["gamesOut"] > 0
+        [note] = receipts(final)
+        assert note["date"] == ended["closed"] == "2027-03-29"
+        assert "예약 전 일정 종료" in note["subject"]
+        page.click("#tab-inbox")
+        page.click("#inbox-item-" + note["id"])
+        expect(page.locator("body")).to_contain_text(note["body"])
+        print(
+            pid,
+            "원본" if long_path == path else "부상 재현",
+            "예약",
+            spell["returnAt"],
+            "일정 종료",
+            ended["closed"],
+            "실제 출전",
+            ended["games"],
+            "남은 결장",
+            player(c)["injury"]["gamesOut"],
+        )
     assert not errors and path.read_bytes() == snapshot
 
 
