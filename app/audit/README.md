@@ -19,6 +19,36 @@
 
 입력을 바꿀 때는 먼저 원문을 별도 폴더에 보관하고 `python3 scripts/extract_audit.py --help`에서 수집 자료의 구조를 확인한다. `lxml`이 필요하다. 추가 수치는 `python3 scripts/extract_rosters.py --rosters <추가원문폴더> --archive <기존원문폴더>`로 만든다. 추가 폴더의 `index.json`은 수집 키마다 `file`, `url`, `date`, `sha256`을 기록한다. 수집 키는 `espn`과 ESPN의 대문자 구단 약칭, `scale23H`~`scale26H`, `sw2023`, `sw2024`, `hoopsH`, `toH`, `vje`, `embiid`, `nbaFAQ`, `CBA2023`이다. 기존 폴더에서는 `draft2025.html`, `draft2026.html`, `p-luka-doncic.html`을 조회한다. 원문 전체는 저장소에 재배포하지 않는다. 검토 후에만 `python3 scripts/audit_sources.py --write`와 `python3 scripts/audit_assets.py --write`로 파생 자료를 갱신한다.
 
+### 보관한 원문으로 수치를 확인하는 경우
+
+다음은 수집 당시의 원문을 보관한 사람이 사용할 수 있는 절차다. 소스 ZIP과 일반 게임에서는 위의 `npm run check:sources`만으로 저장된 입력과 계산의 일관성을 확인할 수 있다. 이 절차는 자료를 다시 내려받지 않는다. 2026년 12월 13일에 저장한 입력을 대상으로 확인했다. 같은 URL이라도 나중에 받은 문서는 내용과 날짜가 다를 수 있다.
+
+`RAW`는 원문 보관 경로다. `league`에 구단·원픽과 공식 발표 원문 111건, `contracts`에 스케일·명단 42건과 보도·계약 조항 100건, `salaries`에 급여 순위 13쪽, `history`에 지명과 출장 기록 48건, `gleague`에 산하팀 자료 3건을 놓는다. 앞의 두 폴더는 수집할 때 만든 파일 목록과 해시가 필요하고, 급여 순위 원문의 수정일은 UTC 기준 수집일로 보존한다.
+
+```sh
+set -e
+out=$(mktemp -d)
+base="$RAW/league"
+extras="$RAW/contracts"
+ranks="$RAW/salaries"
+careers="$RAW/history"
+gleague="$RAW/gleague"
+sha256sum audit/*.json > "$out/before.txt"
+python3 scripts/extract_audit.py "$base" --output "$out/observations.json"
+python3 scripts/extract_rosters.py --rosters "$extras" --archive "$base" --output "$out/roster-check.json"
+python3 scripts/extract_terms.py "$extras" --teams "$base" --output "$out/terms-check.json"
+for name in observations roster-check terms-check
+do
+  cmp "audit/$name.json" "$out/$name.json"
+done
+python3 scripts/salary_ranks.py --archive "$ranks"
+python3 scripts/extract_history.py "$careers" --date 2026-12-13
+python3 scripts/assignment_sources.py "$gleague" --date 2026-12-13
+sha256sum -c "$out/before.txt"
+```
+
+처음 세 표는 새 임시 폴더에 쓴 뒤 바이트로 대조하고, 뒤의 세 표는 추출 함수가 직접 대조한다. 마지막 명령은 이 과정에서 저장소의 검토 자료가 바뀌지 않았음을 확인한다. 일치 여부는 저장한 버전의 수치 재현에 관한 결과다. 출처끼리의 불일치, 보장 보도와 구단 표의 차이, 발표되지 않은 조건은 별도로 판정한다.
+
 ## 판정의 한계
 
 새 게임은 검증 명단 525명(정규 435명과 투웨이 90명)을 기본으로 한다. 기존 통합 명단 523명 중 정규 3명(IND 퀜턴 잭슨, SAC 딜런 카드웰, WAS 트리스탄 부크체비치)을 추가했고 은퇴·옵션 거절을 확인한 LAC 니콜라 바툼 1명은 제외했다. 526명을 한 번씩 살펴본 결과다. 합류 선수의 능력치는 기존 [생성식](../../scripts/build_game_data.py)을 적용한 추정치다. 기존 캠프를 선택하면 인원 변경 없이 예전처럼 방출과 승격을 직접 고를 수 있다. 계약과 데드캡 검토는 두 설정 모두에 적용한다.

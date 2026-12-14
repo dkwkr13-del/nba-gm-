@@ -254,7 +254,7 @@ def profile(doc, ref):
     return result
 
 
-def generate(folder, teams):
+def generate(folder, teams, output=DEST):
     manifest = json.loads((folder / "index.json").read_text())
     source = {}
 
@@ -402,7 +402,7 @@ def generate(folder, teams):
         profiles=checks,
         bonuses=totals,
     )
-    DEST.write_text(
+    output.write_text(
         json.dumps(facts, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         + "\n"
     )
@@ -415,5 +415,8 @@ if __name__ == "__main__":
     parser.add_argument(
         "--teams", type=Path, help="구단 계약표와 원문 해시가 있는 폴더"
     )
+    parser.add_argument(
+        "--output", type=Path, default=DEST, help="계약 조항 재추출 결과를 쓸 경로"
+    )
     args = parser.parse_args()
-    generate(args.folder, args.teams or args.folder)
+    generate(args.folder, args.teams or args.folder, args.output)
