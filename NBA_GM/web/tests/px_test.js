@@ -48,6 +48,19 @@ const { chromium } = require('playwright'); const path = require('path');
     { fresh(); const S = G.S; let okN = 0, nT = 0; for (let t = 0; t < 30; t++) { const m = pxMins(S, t, pxRng(t + 1), null), L = pxSlots(m.mins, m.act.map(p => p.est), m.fi), top = new Set([...m.act.keys()].filter(i => m.mins[i] >= 6).sort((x, y) => m.act[y].est - m.act[x].est).slice(0, 5)); nT++;
         const cnt = m.mins.map(() => 0); for (const I of L) for (const i of I) cnt[i]++; if (L.every(I => I.length === 5 && new Set(I).size === 5) && cnt.every((c, i) => c === m.mins[i]) && L.slice(44).every(I => I.filter(i => top.has(i)).length >= 4)) okN++; }
       ok('X8', okN === nT, `팀 ${okN}/${nT}: 48칸 모두 5명·배치 분 = 출전 분·마지막 4분 클로저 4명 이상`); }
+    // X9 포제션 보완: 앤드원·3점 슛 파울(자유투 3개)·팀 파울 보너스·속공 — 리그 수준(추정 목표, 엔진 주석 참고)과 파울 규칙·중계 기록
+    { fresh(); const S = G.S, K = globalThis.PXK = { pos: 0, fb: 0, fbp: 0, ft: 0, pf: 0, f2: 0, f3: 0, a1: 0, bon: 0, za: [0, 0, 0, 0], zm: [0, 0, 0, 0] }; let g = 0, fta = 0, pts = 0, last = 0, badP = 0, badN = 0, seqA = 0, badA = 0; const ty = [0, 0, 0, 0, 0, 0];
+      for (let k = 0; k < 600; k++) { const h = k % 30, a = (h + 1 + k % 17) % 30, r = pxGame(S, h, a, ctx0(4200 + k, { pbp: k < 80 })); g += 2; pts += r.ph + r.pa; for (const L of r.L) for (const z of L) fta += z.fta; if (r.ot >= 3 && r.q.oh.length === 3 && r.ph !== r.pa && Math.abs(r.ph - r.pa) === 1) last++;
+        if (!r.ev) continue; const s = r.ev.e, I = c => LV_I[c], E = []; for (let j = 0; j + 3 < s.length; j += 4) { const v = I(s[j]); E.push({ c: v >> 1, k: v & 1, i: I(s[j + 1]), x: I(s[j + 2]), y: I(s[j + 3]) }); }
+        let t = 0, per = -1; const TF = [0, 0], T2 = [0, 0];
+        E.forEach((z, j) => { if (z.c === 0) { t = z.x * 64 + z.y; const p = t < 2880 ? Math.floor(t / 720) : 4 + Math.floor((t - 2880) / 300); if (p !== per) { per = p; TF[0] = TF[1] = T2[0] = T2[1] = 0; } return; }
+          if (z.c !== 5) return; const end = per < 4 ? (per + 1) * 720 : 2880 + (per - 3) * 300, inP = TF[z.k] >= (per < 4 ? 4 : 3) || (end - t <= 120 && T2[z.k] >= 1); ty[z.x]++;
+          if (z.x === 4 && !inP) badP++; if (z.x === 0 && inP) badN++; TF[z.k]++; if (end - t <= 120) T2[z.k]++;
+          if (z.x === 2) { const sh = E[j - 1], f = E[j + 1]; if (sh && sh.c === 1 && (sh.x & 4) && sh.k !== z.k && f && f.c === 2 && f.k === sh.k && f.i === sh.i && !(E[j + 2] && E[j + 2].c === 2)) seqA++; else badA++; } }); }
+      const pg = v => v / g, fbF = K.fb / K.pos, fbP = K.fbp / K.fb, ppp = pts / K.pos;
+      const lvl = pg(K.a1) >= 1.6 && pg(K.a1) <= 3.4 && pg(K.f3) >= .3 && pg(K.f3) <= 1.2 && pg(K.f2) >= 5.5 && pg(K.f2) <= 9 && pg(K.bon) >= 1 && pg(K.bon) <= 4 && fbF >= .11 && fbF <= .19 && fbP >= ppp + .05 && pg(fta) >= 20 && pg(fta) <= 27;
+      ok('X9', lvl && fta === K.ft + last && !badP && !badN && !badA && seqA > 0 && ty[1] && ty[3] && ty[4] && ty[5] >= 0, `팀 경기당 앤드원 ${pg(K.a1).toFixed(2)} · 3점 슛 파울 ${pg(K.f3).toFixed(2)} · 2점 슛 파울 ${pg(K.f2).toFixed(2)} · 보너스 ${pg(K.bon).toFixed(2)} · 자유투 ${pg(fta).toFixed(1)} (엔진 자유투 ${K.ft} + 3OT 마지막 ${last} = 박스 ${fta}) · 속공 비중 ${(fbF * 100).toFixed(1)}% 득점/포제션 ${fbP.toFixed(2)} (전체 ${ppp.toFixed(2)}) · 중계 기록 파울 종류 ${ty.join('/')} · 보너스 규칙 위반 ${badP}/${badN} · 앤드원 순서 ${seqA}건(어긋남 ${badA})`);
+      globalThis.PXK = null; }
     return out;
   });
   for (const [id, c, n] of R) console.log(`${c ? 'PASS' : 'FAIL'} ${id} — ${n}`);

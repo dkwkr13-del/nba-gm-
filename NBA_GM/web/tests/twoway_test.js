@@ -15,6 +15,8 @@ const { chromium } = require('playwright'); const path = require('path');
       const el = G.fa.filter(p => twEligible(p)).sort((a, b) => b.est - a.est), n0 = mine.length; let last = null;
       for (const p of el) { if (twOf(me()).length >= TW_MAX) { last = twSign(me(), p.id); break; } twSign(me(), p.id); }
       ok('W5', !r1.ok && /자격/.test(r1.msg) && n0 === 1 && twOf(me()).length === TW_MAX && last && !last.ok && Math.abs(payroll(me()) - pay0) < 1e-9, `경력 ${vet ? yosOf(vet) : '?'}년 FA 거절(${r1.msg}); 슬롯 ${n0}→${twOf(me()).length}/3, 4번째 거절(${last && last.msg}); 페이롤 불변`); }
+    // W1 고정: 정규 로스터를 15명으로 채운다 — 15명 미만인 날엔 투웨이 3명 합계 90경기 한도(TW_U15)가 따로 걸려, 경기 결과(부상·콜업)에 따라 X가 50경기 전에 막힐 수 있다(2026-12-14 포제션 보완 뒤 45/50으로 드러남)
+    while (G.teams[me()].length < 15) G.teams[me()].push(makeFiller(me())); assignRoles(me());
     // 정규시즌 끝까지
     let n = 0, overLimitBox = 0, warn = 0; while (G.phase !== 'po' && n++ < 200) { stepOne();
       if (G.phase === 'reg' && (X.twG || 0) >= TW_GAMES) { const g = G.userLog[G.userLog.length - 1]; if (g && g.day > X.twDay) for (const L of [g.bh, g.ba]) if (L.some(l => l.id === X.id)) overLimitBox++; } }
