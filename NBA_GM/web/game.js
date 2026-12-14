@@ -173,6 +173,7 @@ function finishSeason() {
   const r1 = champ ? '우승' : round < 0 ? '플레이오프 탈락(진출 실패)' : ['1라운드 탈락', '2라운드 탈락', '컨퍼런스 파이널 탈락', '파이널 준우승'][Math.min(3, round)];
   addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 평가`, body: `성적 ${W}승 ${L}패 · ${r1}\n목표: ${G.goal.txt}\n구단주 반응: 신임이 ${dWords(res.dOwner)} — ${ownerWords(G.metrics.owner)}.` });
   if (G.over) { say('구단주가 GM 교체를 결정했습니다.', 'hot'); }
+  if (typeof gmWarnSeason === 'function') gmWarnSeason(res);
   refineScout(G.scout, .6); draftSetup(G.scout); G.scout = null; G.phase = 'draft'; G.t = 0; if (typeof curPickSync === 'function') curPickSync(); if (typeof cmbEnsure === 'function') cmbEnsure(); if (typeof wkFlush === 'function') wkFlush();
   if (typeof careerSeasonEnd === 'function') careerSeasonEnd(res);
   addMsg({ from: '스카우트팀', title: '신인 드래프트가 열립니다', body: `우리 팀 지명 순번: ${G.draft.seq.map((t, i) => t === me() ? (i + 1) + '번' + (G.draft.via && G.draft.via[i] != null ? `(${ABBR[G.draft.via[i]]}에서 받은 픽)` : '') : null).filter(Boolean).join(', ') || '없음'}.${G.draft.pickEv && G.draft.pickEv.length ? '\n\n지명권 정산:\n' + G.draft.pickEv.join('\n') : ''}\n영입·계약 > 신인 드래프트에서 드래프트룸을 여세요.` });
@@ -213,6 +214,7 @@ function genEvents() {
   if (ph !== 'reg') return; const d = S.day, M = rosterMe();
   if (d === 8) addMsg({ from: '구단주실', type: 'owner_invite', title: '구단주의 초대: 홈 경기 함께 보기', body: '구단주께서 이번 홈 경기를 함께 보자고 하십니다.', opts: [{ k: 'yes', l: '수락' }, { k: 'no', l: '정중히 거절' }], def: 'yes', data: {} });
   if (d === 30 || d === 65) addMsg({ from: '홍보팀', type: 'interview', title: d === 30 ? '[인터뷰 요청] 시즌 초반 평가' : '[인터뷰 요청] 후반기 전망', body: '데일리 매체가 인터뷰를 요청했습니다.', opts: [{ k: 'do', l: '인터뷰 참여' }, { k: 'no', l: '정중히 거절' }], def: 'no', crit: true, data: { kind: d === 30 ? 'early' : 'late' } });
+  if (typeof gmWarnDay === 'function') gmWarnDay(d);
   if (d === 20) { const w = S.rec[me()]; addMsg({ from: '비서 한소라', title: '20경기 점검', body: `${w[0]}승 ${w[1]}패. 구단주 목표: ${G.goal.txt}.` }); refineScout(G.scout, .85); }
   if (d === 40) { addMsg({ from: '스카우트팀', title: '드래프트 후보 추정 갱신', body: '후반기 관찰로 상위 후보 평가가 정교해졌습니다.' }); }
   if (d === DEADLINE_DAY - 3) addMsg({ from: '비서 한소라', title: '트레이드 마감 임박', body: '트레이드 마감이 3일 남았습니다. 이후에는 FA 영입만 가능합니다.' });
@@ -316,6 +318,7 @@ function executeTrade(uT, give, aT, get, quiet) {
 function interviewQs(kind, m) {
   if (kind === 'draft' && typeof pressQs === 'function') return pressQs(m);
   if (kind === 'contra' && typeof contraQs === 'function') return contraQs(m);
+  if (typeof firePressQs === 'function') { const fq = firePressQs(kind, m); if (fq) return fq; }
   const Q = { preview: [['올 시즌 목표는 무엇입니까?', [['방향', '"우승권으로 끌어올리겠습니다."', { f: 4, m: 2, o: -1, say: 'contend', sayTxt: '"우승권으로 끌어올리겠습니다."' }], ['현실', '"한 경기씩 차근차근 가겠습니다."', { f: 1, m: 3, o: 2 }], ['겸손', '"리빌딩의 첫걸음입니다."', { f: -2, m: 2, o: 1, say: 'rebuild', sayTxt: '"리빌딩의 첫걸음입니다."' }]]]],
     camp: [['캠프에서 가장 눈에 띄는 선수는?', [['신인', '"젊은 선수들의 성장이 반갑습니다."', { f: 3, m: 1, o: 0 }], ['베테랑', '"베테랑들이 중심을 잡고 있습니다."', { f: 1, m: 2, o: 2 }], ['비공개', '"개인 평가는 시즌 중에 말씀드리겠습니다."', { f: 0, m: -2, o: 1 }]]]],
     early: [['초반 성적을 어떻게 보십니까?', [['낙관', '"잘 되고 있습니다. 더 높이 가겠습니다."', { f: 3, m: 2, o: 1 }], ['냉정', '"아직 부족한 점이 많습니다."', { f: 0, m: 3, o: 2 }], ['불만', '"기대에 못 미칩니다. 변화가 필요합니다."', { f: -3, m: 4, o: -2 }]]]],

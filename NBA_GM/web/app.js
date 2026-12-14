@@ -624,7 +624,7 @@ function pageFinance() {
   return `<div class="sub">${tabs.map(([k, l]) => `<button class="${t === k ? 'on' : ''}" data-a="tab" data-v="finance" data-s="${k}">${l}</button>`).join('')}</div>${t === 'books' ? financeBooks() : t === 'fac' ? financeFac() : financeCap()}`;
 }
 function pageOwner() {
-  const M = G.metrics; return `<div class="grid g2"><div class="card"><h3>구단주 목표</h3><div class="fs-18 my-8"><b>${G.goal ? G.goal.txt : ''}</b></div><div class="small muted">목표를 이루면 구단주의 신임이 두터워지고, 미달·약속 불이행·과도한 지출이 쌓이면 자리가 위태로워집니다(정확한 기준은 공개되지 않습니다).</div><div class="mt-14"><div class="small mb-8">구단주 기류: <b>${ownerWords(M.owner)}</b></div>${meter('팬 여론', M.fan)}${meter('언론 논조', M.media)}</div></div>
+  const M = G.metrics; return `<div class="grid g2"><div class="card"><h3>구단주 목표</h3><div class="fs-18 my-8"><b>${G.goal ? G.goal.txt : ''}</b></div><div class="small muted">목표를 이루면 구단주의 신임이 두터워지고, 미달·약속 불이행·과도한 지출이 쌓이면 자리가 위태로워집니다(정확한 기준은 공개되지 않습니다).</div><div class="mt-14"><div class="small mb-8">구단주 기류: <b>${ownerWords(M.owner)}</b></div>${typeof gmWarnHtml === 'function' ? gmWarnHtml() : ''}${meter('팬 여론', M.fan)}${meter('언론 논조', M.media)}</div></div>
   ${ownerBudgetCard()}<div class="card"><h3>시즌 평가 기록</h3>${G.hist.length ? `<table>${G.hist.map(h => `<tr><td>${h.label}</td><td class="r">${h.W}-${h.L}</td><td class="muted small">${esc(h.goal)}${h.t != null && h.t !== me() ? ` · ${ABBR[h.t]}` : ''}</td><td class="${h.dOwner >= 2 ? 'good' : h.dOwner <= -2 ? 'bad' : 'muted'} small">구단주 반응 ${dWords(h.dOwner)}</td></tr>`).join('')}</table>` : '<div class="scrow empty">아직 평가된 시즌이 없습니다.</div>'}</div>${careerCard()}</div>`;
 }
 function pageSystem() {

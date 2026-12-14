@@ -23,7 +23,7 @@ function coachDay(S) {   // playDay 끝(S.day 증가 뒤)
       if (g >= 6) { const pct = W / g; if (pct <= .4) hsAdd(t, 12 + (ownArchT(t) === 'win' ? 10 : 0)); else if (pct >= .6) hsAdd(t, -12); }
       if (t !== G.user && hsOf(t) >= 70 && !S.hsN[t] && St.t[t].hc && !St.t[t].hc.interim) { S.hsN[t] = 1; say(`[언론] ${teamName(t)} ${St.t[t].hc.name} 감독 입지 흔들 — ${S.rec[t][0]}승 ${S.rec[t][1]}패, 구단 안팎에서 교체론`, 'news'); } }
     const x = St.t[t].hc;
-    if (t !== G.user && x && !x.interim && d % 7 === 0 && d <= 70 && (hsOf(t) >= 100 || (hsOf(t) >= 80 && hrand('hsfire', St.salt, t, G.year, d) < .3))) coachFire(t, true);
+    if (t !== G.user && x && !x.interim && d % 7 === 0 && d >= 21 && d <= 70 && hrand('hsfire', St.salt, t, G.year, d) < (hsOf(t) >= 100 ? .12 : hsOf(t) >= 85 ? .02 : 0)) coachFire(t, true);   /* 2026-12-14 실제 수준: 시즌 중 경질은 한 해 1~3명(2024-25 SAC·MEM·DEN, 2023-24 WAS), 대개 12월 이후 → 21경기일 이후 · 핫시트 100은 주 12%, 85+는 주 2% */
     if (t !== G.user && x && x.interim && St.intD && St.intD[t] != null && d - St.intD[t] >= 7) { delete St.intD[t]; St.t[t].hc = null; aiStfHire(t, 'hc'); const n = St.t[t].hc; if (n) { n.since = G.year; St.hs[t] = 10; say(`[스태프] ${teamName(t)}, 새 감독 ${n.name}(${n.arch}) 선임 — 대행 체제 종료`); } }
   }
   const u = G.user; if (u != null && hsOf(u) >= 80 && !S.hsOwn && St.t[u].hc && !St.t[u].hc.interim) { S.hsOwn = 1; const x = St.t[u].hc;
@@ -43,6 +43,7 @@ function coachFire(t, mid) {
   x.team = null; x.yrs = 0; x.exT = t; x.exY = G.year; x.pub = clamp(x.pub - .1, 0, 1); x.fired = (x.fired || 0) + 1; S.fa.push(x);
   const it = stfNew('hc', 'int' + t + '_' + G.year + '_' + (G.S ? G.S.day : 'off')); it.q = .3 + hrand('intq', S.salt, it.id) * .2; it.pub = .2; it.interim = true; it.team = t; it.since = G.year; it.yrs = 0; it.sal = STF_SAL.hc[0];
   S.t[t].hc = it; S.hs[t] = 10; S.intD = S.intD || {}; if (mid && G.S) S.intD[t] = G.S.day; if (!G.coachNew.includes(t)) G.coachNew.push(t); if (G.phase === 'reg' || G.phase === 'pre') assignRoles(t);
+  if (t === G.user && typeof pressCall === 'function') pressCall('coachfire', `[기자회견 요청] ${x.name} 감독 경질`, `${x.name} 감독 경질을 두고 기자회견 요청이 들어왔습니다. 답변에 따라 팬 여론·언론·구단주 신뢰가 달라집니다.`, { name: x.name });
   say(mid ? `속보: ${teamName(t)}, ${x.name} 감독 해임. 구단 성명: "이 시점에서 변화가 필요하다고 판단했다." ${it.name} 코치가 임시 감독을 맡는다.` : `[스태프] ${teamName(t)}, ${x.name} 감독과 결별`, 'hot');
   return it;
 }

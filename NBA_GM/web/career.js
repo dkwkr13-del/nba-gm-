@@ -61,11 +61,12 @@ function careerSeasonEnd(res) {
     addMsg({ from: `${teamName(t)} 구단주실`, type: 'gm_offer', crit: true, title: `[제안] ${teamName(t)} 단장직`, body: offerBody(o) + `\n수락하면 ${teamName(ut)} 단장직을 사임하고 바로 옮깁니다(되돌릴 수 없음). 첫 지명이 나오면 제안은 만료됩니다.`,
       opts: [{ k: 'yes', l: `이직 확정 — ${ABBR[t]}로 옮김` }, { k: 'no', l: '정중히 거절' }], def: 'no', data: { t } }); } }
 }
+const AI_GM_Q = ['우리 팬들이 기대하는 수준에 미치지 못했다. 새로운 방향이 필요하다.', '그동안의 헌신에 감사한다. 다음 단계를 위해 변화를 택했다.', '결과가 모든 것을 말해 준다. 책임 있는 결정을 내렸다.', '장기적인 경쟁력을 위해 프런트를 새로 꾸리겠다.'];
 function aiGmFire(t, W) {
   const a = carAI(t), old = G.people && G.people['GM' + t];
   if (old) { const nid = 'GM' + t + '#' + a.gen; G.people[nid] = Object.assign({}, old, { id: nid, team: null, exTeam: t, left: G.year }); delete G.people['GM' + t]; for (const m of G.mem || []) if (m.who === 'GM' + t) m.who = nid; }
   a.gen++; a.since = G.year + 1; a.recs = []; a.fired = (a.fired || 0) + 1;
-  addMsg({ from: '리그 소식', title: `${teamName(t)}, 단장 경질`, body: `${teamName(t)}이(가) ${W}승 시즌 뒤 단장을 경질했습니다. 새 단장 선임 절차에 들어갑니다(드래프트 전 발표 예정).` });
+  addMsg({ from: '리그 소식', title: `${teamName(t)}, 단장 경질`, body: `${teamName(t)}이(가) ${W}승 시즌 뒤 단장을 경질했습니다. 새 단장 선임 절차에 들어갑니다(드래프트 전 발표 예정).\n구단 성명: "${AI_GM_Q[Math.floor(hrand('aigmq', t, G.year) * AI_GM_Q.length)]}"` });
 }
 function careerFillVac() { const C = G.career; const L = C.vac.filter(t => !C.offers.some(o => o.t === t && o.st === 'open')); if (!L.length) return; for (const t of L) gmOf(t); say(`[프런트] 새 단장 선임: ${L.map(t => ABBR[t]).join(', ')}`, 'news'); C.vac = C.vac.filter(t => !L.includes(t)); }
 function mkOffer(t, kind) {
@@ -138,6 +139,7 @@ function careerJoin(nt, yrs) {   // 새 구단 취임: 새 구단의 AI 원장�
   setGoal(); if (typeof ensureFin === 'function') ensureFin(); if (typeof ensureOwner === 'function') ensureOwner(); if (typeof refreshScoutEst === 'function') refreshScoutEst();
   if (C.vac.length) careerFillVac(); MK_CACHE = { k: null, mode: {}, slot: {} };
   carLog(`${teamName(nt)} 단장 취임 (계약 ${yrs}시즌, ${seasonLabel()} 드래프트부터)`); say(`${teamName(nt)}, 새 단장 선임${ot != null && ot !== nt ? ` — ${teamName(ot)} 단장 출신` : ''}`, 'hot');
+  if (typeof pressCall === 'function') pressCall('gmhire', `[기자회견] ${teamName(nt)} 단장 취임`, '취임 기자회견이 잡혔습니다. 첫 인상이 팬 여론·언론·구단주 신뢰에 영향을 줍니다.', { team: teamName(nt) });
   addMsg({ from: `${teamName(nt)} 구단주실`, title: '취임을 환영합니다', body: `계약 ${yrs}시즌. 다음 시즌 목표는 [${G.goal.txt}] 입니다.\n스카우트 팀은 함께 옮겨 왔고, 이전 구단에서의 약속·면담은 모두 종료됐습니다. 지명권·계약은 새 구단 원장을 따릅니다.` });
 }
 function careerMove(nt, yrs) {
@@ -159,4 +161,50 @@ function careerRestRun(maxSteps = 8000) {   // 휴식 중 세계 진행: 시즌 
     if (!stepOne()) break;
   }
   return C.st === 'market';
+}
+
+// ── 단장 경고 단계 + 해임·선임 기자회견 ──
+/* 실제 NBA: 단장 경질은 대개 시즌 말, 그 전에 구단주 쪽 공개 불만·거취 보도가 먼저 나온다.
+   여기서는 (1) 시즌 중반(41일) 성적 흐름으로 본 시즌 말 신임 전망이 낮으면 경고, (2) 62일에 경질 위험이면 최후통첩,
+   (3) 시즌 말 신임이 낮으면 다음 시즌을 향한 경고·최후통첩과 기자회견, (4) 경질되면 통보. 경질 판정(신임 바닥) 자체는 그대로. */
+function ownWarnSt() { return G.ownWarn || (G.ownWarn = { mid: null, ult: null, end: null, last: null }); }
+function gmProj() {
+  const S = G.S, u = me(), g = G.goal; if (!S || u == null || !g || !S.rec[u]) return null; const r = S.rec[u], gp = r[0] + r[1]; if (gp < 10) return null;
+  const W = Math.round(r[0] / gp * 82); let o = clampN((W - g.wins) * .5, -10, 10); if (g.po && W < g.wins - 6) o -= 4;
+  return { W, v: G.metrics.owner + o, rec: `${r[0]}승 ${r[1]}패` };
+}
+function gmWarnMark(lvl, txt) { const w = ownWarnSt(); w.last = { y: G.year, lbl: seasonLabel(), lvl, txt }; if (typeof ownerLog === 'function' && G.ob) ownerLog('warn', `${seasonLabel()} ${txt}`); }
+function gmWarnDay(d) {
+  if (G.user == null || G.phase !== 'reg' || (d !== 41 && d !== 62)) return; const p = gmProj(); if (!p) return; const w = ownWarnSt(), g = G.goal;
+  if (d === 41 && p.v < 30 && w.mid !== G.year) { w.mid = G.year; gmWarnMark('warn', '시즌 중 경고');
+    addMsg({ from: '구단주실', crit: true, title: '구단주 경고: 단장 거취', body: `구단주가 현재 성적(${p.rec})을 크게 우려하고 있습니다. 지금 흐름이면 ${p.W}승 안팎으로 시즌이 끝나 목표(${g.wins}승)에 크게 못 미칩니다.\n${ownerWords(G.metrics.owner)}.\n시즌이 끝났을 때 구단주의 신임이 바닥나면 단장직에서 경질됩니다. 남은 경기 성적을 끌어올리거나, 약속과 지출을 지켜 신임을 되찾아야 합니다.` }); }
+  if (d === 62 && p.v < 20 && w.ult !== G.year) { w.ult = G.year; gmWarnMark('ult', '시즌 중 최후통첩');
+    addMsg({ from: '구단주실', crit: true, title: '구단주 최후통첩', body: `구단주가 단장 교체를 검토하고 있다는 보도가 나왔습니다(${p.rec}, 이 흐름이면 ${p.W}승 안팎).\n지금 흐름 그대로 시즌이 끝나면 경질이 유력합니다. 남은 경기에서 승수를 크게 늘리거나 플레이오프에 들어가야 자리를 지킬 수 있습니다.` }); }
+}
+function gmWarnSeason(res) {
+  if (G.user == null) return; const w = ownWarnSt(), v = G.metrics.owner, warned = w.mid === G.year || w.ult === G.year || (w.end && w.end.y === G.year - 1);
+  if (G.over) { w.fired = G.year;
+    addMsg({ from: '구단주실', crit: true, title: '단장 경질 통보', body: `${seasonLabel()} 시즌(${res.W}승 ${res.L}패)을 끝으로 구단주가 단장 교체를 결정했습니다.${warned ? ' 앞서 경고가 있었지만 신임이 회복되지 않았습니다.' : ' 시즌 말 정산(성적·약속·지출)에서 신임이 한꺼번에 무너졌습니다.'}\n구단 성명: "그동안의 노고에 감사드린다. 새로운 리더십으로 다음 단계를 준비하겠다."` }); return; }
+  const ult = v < 30; if (v >= 40) { w.end = null; return; }
+  w.end = { y: G.year, lvl: ult ? 'ult' : 'warn' }; gmWarnMark(w.end.lvl, ult ? '시즌 뒤 최후통첩' : '시즌 뒤 경고');
+  addMsg({ from: '구단주실', crit: true, title: ult ? '구단주 최후통첩: 다음 시즌이 마지막 기회' : '구단주 경고: 다음 시즌 결과로 판단', body: ult ? `구단주의 신임이 크게 흔들리고 있습니다. ${ownerWords(v)}.\n다음 시즌 목표에 못 미치거나 약속을 또 어기면 시즌 뒤 경질될 가능성이 큽니다. 목표 승수를 넘기거나 플레이오프에 들어가는 것이 가장 확실한 길입니다.` : `구단주가 다음 시즌 결과를 보고 단장 거취를 판단하겠다는 입장입니다. ${ownerWords(v)}.\n목표에 크게 못 미치거나 약속·예산을 어기는 일이 겹치면 경질 단계로 넘어갈 수 있습니다.` });
+  addMsg({ from: '홍보팀', type: 'interview', crit: true, title: '[기자회견 요청] 시즌 결산과 단장 거취', body: '시즌 결산 기자회견에서 단장 거취 질문이 나올 예정입니다. 답변에 따라 팬 여론·언론·구단주 신뢰가 달라집니다.', opts: [{ k: 'do', l: '기자회견 응하기' }, { k: 'no', l: '응하지 않음' }], def: 'no', data: { kind: 'gmwarn' } });
+}
+function gmWarnHtml() {
+  const w = G.ownWarn, l = w && w.last; if (!l || G.user == null || G.metrics.owner >= 40 || l.y < G.year - 1) return '';
+  return `<div class="small mt-8"><b>${l.lvl === 'ult' ? '최후통첩' : '경고'}</b> · ${l.lbl} ${l.txt} — 시즌 말 신임이 바닥나면 경질됩니다.</div>`;
+}
+function pressCall(kind, title, body, data) { if (G.user == null) return; addMsg({ from: '홍보팀', type: 'interview', crit: true, title, body, opts: [{ k: 'do', l: '기자회견 응하기' }, { k: 'no', l: '응하지 않음' }], def: 'no', data: Object.assign({ kind }, data || {}) }); }
+function firePressQs(kind, m) {
+  const d = (m && m.data) || {}, nm = d.name || '감독';
+  const Q = {
+    coachfire: [[`${nm} 감독을 왜 지금 경질했습니까?`, [['책임', '"결과가 기대에 못 미쳤고, 그 책임은 저에게도 있습니다."', { f: 1, m: 3, o: 1 }], ['방향', '"이 선수단은 지금보다 더 이길 수 있다고 봅니다."', { f: 3, m: 1, o: 0 }], ['말 아낌', '"감독님의 노고에 감사드립니다. 더는 말씀드리지 않겠습니다."', { f: 0, m: -2, o: 1 }]]],
+      ['남은 시즌 감독 체제는 어떻게 됩니까?', [['대행', '"대행 체제로 끝까지 가며 후보를 신중히 보겠습니다."', { f: 0, m: 2, o: 1 }], ['빠른 선임', '"곧 새 감독을 모시겠습니다."', { f: 2, m: 1, o: -1 }], ['비공개', '"정해지면 발표하겠습니다."', { f: -1, m: -1, o: 0 }]]]],
+    coachhire: [[`${nm} 감독을 고른 이유는 무엇입니까?`, [['철학', '"우리가 가려는 방향과 농구 철학이 맞습니다."', { f: 2, m: 2, o: 1 }], ['경험', '"이 리그에서 검증된 지도자입니다."', { f: 1, m: 2, o: 2 }], ['육성', '"젊은 선수들을 키워 낼 적임자입니다."', { f: 2, m: 1, o: 0 }]]],
+      ['감독에게 기대하는 첫 시즌 성과는?', [['우승권', '"바로 경쟁하는 팀을 만들 겁니다."', { f: 3, m: 1, o: -1 }], ['단계', '"정체성부터 세우겠습니다."', { f: 0, m: 2, o: 2 }], ['시간', '"시간을 충분히 드리겠습니다."', { f: -1, m: 2, o: 1 }]]]],
+    gmhire: [[`${d.team || ''} 단장 취임 소감을 부탁드립니다.`, [['포부', '"이기는 문화를 만들러 왔습니다."', { f: 3, m: 1, o: 0 }], ['경청', '"먼저 선수단과 코치진을 충분히 알아가겠습니다."', { f: 1, m: 3, o: 2 }], ['재건', '"길게 보고 탄탄한 팀을 만들겠습니다."', { f: -1, m: 2, o: 2 }]]],
+      ['첫 오프시즌 계획은?', [['적극', '"필요하면 과감히 움직입니다."', { f: 2, m: 1, o: -1 }], ['신중', '"성급한 결정은 하지 않겠습니다."', { f: 0, m: 2, o: 2 }], ['비공개', '"계획은 결과로 보여 드리겠습니다."', { f: 0, m: -1, o: 1 }]]]],
+    gmwarn: [['구단주가 단장 거취를 언급했다는 보도가 있습니다.', [['정면 돌파', '"결과로 증명하겠습니다. 다음 시즌을 지켜봐 주십시오."', { f: 2, m: 2, o: 2 }], ['책임', '"성적에 대한 책임은 전적으로 저에게 있습니다."', { f: 1, m: 3, o: 1 }], ['반박', '"보도된 내용은 사실과 다릅니다."', { f: 1, m: -3, o: -3 }]]],
+      ['다음 시즌 무엇이 달라집니까?', [['보강', '"전력 보강에 모든 수단을 쓰겠습니다."', { f: 3, m: 1, o: -1 }], ['기본', '"수비와 기본부터 다시 세우겠습니다."', { f: 1, m: 2, o: 1 }], ['인내', '"젊은 선수들이 한 단계 올라설 겁니다."', { f: -1, m: 1, o: 0 }]]]] };
+  return Q[kind] || null;
 }
