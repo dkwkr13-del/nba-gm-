@@ -22,6 +22,9 @@ function lvDecode(P) {   /* 저장 문자열 → 사건 목록 [{t, c, k, i, x, 
   const qEnd = t => t < 2880 ? (Math.floor(t / 720) + 1) * 720 : 2880 + (Math.floor((t - 2880) / 300) + 1) * 300;
   poss.forEach((p, n) => { const nx = poss[n + 1], end = Math.min(qEnd(p.t), nx ? Math.max(p.t, nx.t) : qEnd(p.t)), m = p.E.length;
     p.E.forEach((z, j) => { z.t = p.t + (end - p.t) * (j + 1) / (m + .3); z.o = p.k; R.push(z); }); });
+  for (let j = 0; j < R.length; j++) { const z = R[j];   /* 화면용 표시(기록 해석만): 자유투 몇 번째 구인지(fn/ft), 슛 동작 등 파울에 자유투를 받은 선수(fd) */
+    if (z.c === 2 && !(j && R[j - 1].c === 2 && R[j - 1].k === z.k && R[j - 1].i === z.i)) { let n = j; while (n < R.length && R[n].c === 2 && R[n].k === z.k && R[n].i === z.i) n++; for (let m2 = j; m2 < n; m2++) { R[m2].fn = m2 - j + 1; R[m2].ft = n - j; } }
+    if (z.c === 5 && z.x) for (let n = j + 1; n < Math.min(R.length, j + 4); n++) if (R[n].c === 2 && R[n].k !== z.k) { z.fd = R[n].i; break; } }
   return R;
 }
 const lvQ = t => t < 2880 ? Math.min(3, Math.floor(t / 720)) : 4 + Math.floor((t - 2880) / 300);   // 쿼터 번호(0부터, 4 = 1차 연장)
@@ -36,14 +39,15 @@ let LV_CACHE = null;
 function lvEvents(g) { if (LV_CACHE && LV_CACHE.g === g) return LV_CACHE.E; const E = lvDecode(g.ev); LV_CACHE = { g, E }; return E; }
 const lvNm = (g, k, i) => { const n = g.ev && g.ev.n[k] && g.ev.n[k][i]; if (!n) return '—'; const sp = n.indexOf(' '); return sp > 0 && sp < n.length - 1 ? n[0] + '. ' + n.slice(sp + 1) : n; };
 const LV_PT = ['', '속공 ', '컷인 ', '킥아웃 '], LV_ZN = ['3점슛', '골밑 슛', '근거리 슛', '중거리 슛'], LV_FOUL = ['', ' (슛 동작, 자유투 2개)', ' — 앤드원', ' (3점슛 동작, 자유투 3개)', ' (팀 파울 보너스, 자유투 2개)', ' (작전 반칙, 자유투 2개)'];
+const LV_FD = ['', '자유투 2개 (슛 동작)', '앤드원, 자유투 1개', '3점슛 동작, 자유투 3개', '자유투 2개 (팀 파울 보너스)', '자유투 2개 (작전 반칙)'];   // 파울 당한 선수를 알 때: 'A 파울 → B 앤드원, 자유투 1개'
 function lvText(g, z) {   /* 사건 한 줄(기록에 있는 것만) */
   const t = [g.h, g.a][z.k], N = (k, i) => esc(lvNm(g, k, i));
-  if (z.c === 1) { const made = z.x & 4, zn = z.x & 3, hv = z.x & 8, kind = hv ? '버저 직전 급한 슛' : (z.y & 32 ? '슛 시계에 쫓긴 ' : '') + LV_PT[(z.x >> 4) & 3] + LV_ZN[zn], y = z.y & 31;
+  if (z.c === 1) { const made = z.x & 4, zn = z.x & 3, hv = z.x & 8, kind = (hv ? (made ? '버저비터 ' : '버저 직전 ') : (z.y & 32 ? '슛 시계에 쫓긴 ' : '') + LV_PT[(z.x >> 4) & 3]) + LV_ZN[zn], y = z.y & 31;
     return made ? `${N(z.k, z.i)} ${kind} 성공${y ? ` (어시스트 ${N(z.k, y - 1)})` : ''}` : `${N(z.k, z.i)} ${kind} 실패${y ? ` — ${N(1 - z.k, y - 1)} 블록` : ''}`; }
-  if (z.c === 2) return `${N(z.k, z.i)} 자유투 ${z.x ? '성공' : '실패'}`;
+  if (z.c === 2) return `${N(z.k, z.i)} 자유투 ${z.ft > 1 ? z.fn + '/' + z.ft + ' ' : ''}${z.x ? '성공' : '실패'}`;
   if (z.c === 3) return z.i < 0 ? `${ABBR[t]} 팀 ${z.x ? '공격' : '수비'} 리바운드` : `${N(z.k, z.i)} ${z.x ? '공격' : '수비'} 리바운드`;
   if (z.c === 4) return `${N(z.k, z.i)} 실책${z.x ? ` — ${N(1 - z.k, z.x - 1)} 스틸` : ''}`;
-  if (z.c === 5) return `${N(z.k, z.i)} 파울${LV_FOUL[z.x] || ''}`;
+  if (z.c === 5) return z.x && z.fd != null && z.fd >= 0 && LV_FD[z.x] ? `${N(z.k, z.i)} 파울 → ${N(1 - z.k, z.fd)} ${LV_FD[z.x]}` : `${N(z.k, z.i)} 파울${LV_FOUL[z.x] || ''}`;
   return '';
 }
 function lvXY(g, j, z) {   /* 슛 점 자리(코트 94×50피트, 원정은 왼쪽 골대·홈은 오른쪽 골대) — 구역 안에서 해시로 */
@@ -59,26 +63,29 @@ function lvCourt(g, E, c) {   /* 지금 쿼터의 슛 점(성공 채움·실패 
   for (let j = 0; j < Math.min(c, E.length); j++) { const z = E[j]; if (z.c !== 1 || lvQ(z.t) !== cur) continue; const [x, y] = lvXY(g, j, z), col = z.k === 0 ? 'var(--acc)' : 'var(--tx2)', last = j === c - 1;
     dots += z.x & 4 ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${last ? 1.5 : 1}" fill="${col}"/>` : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${last ? 1.5 : 1}" fill="none" stroke="${col}" stroke-width=".4"/>`; }
   const ln = 'fill="none" stroke="var(--line2)" stroke-width=".35"', arc = (bx, s) => `<path d="M${bx - s * 5.25 + s * 0},3 L${bx + s * 8.75},3 A23.75 23.75 0 0 ${s > 0 ? 1 : 0} ${bx + s * 8.75},47 L${bx - s * 5.25},47" ${ln}/>`;
-  return `<svg viewBox="0 0 94 50" width="100%" role="img" aria-label="이번 쿼터 슛 위치" style="max-height:200px"><rect x=".2" y=".2" width="93.6" height="49.6" ${ln}/><line x1="47" y1="0" x2="47" y2="50" ${ln}/><circle cx="47" cy="25" r="6" ${ln}/>
+  return `<svg viewBox="0 0 94 54" width="100%" role="img" aria-label="이번 쿼터 슛 위치" style="max-height:216px"><rect x=".2" y=".2" width="93.6" height="49.6" ${ln}/><line x1="47" y1="0" x2="47" y2="50" ${ln}/><circle cx="47" cy="25" r="6" ${ln}/>
   <rect x="0" y="17" width="19" height="16" ${ln}/><rect x="75" y="17" width="19" height="16" ${ln}/>${arc(5.25, 1)}${arc(88.75, -1)}<circle cx="5.25" cy="25" r=".75" ${ln}/><circle cx="88.75" cy="25" r=".75" ${ln}/>${dots}
-  <text x="2" y="48.6" font-size="2.6" fill="var(--tx2)">${ABBR[g.a]} 공격 →</text><text x="92" y="48.6" font-size="2.6" fill="var(--tx2)" text-anchor="end">← ${ABBR[g.h]} 공격</text></svg>`;
+  <text x=".5" y="53" font-size="2.8" fill="var(--tx2)">← ${ABBR[g.a]} 공격</text><text x="93.5" y="53" font-size="2.8" fill="var(--tx2)" text-anchor="end">${ABBR[g.h]} 공격 →</text></svg>`;
 }
 function lvOnCourt(g, k, t) {   /* 그 시각 코트 위 5명 이름 */
   const s = g.ev && g.ev.sl && g.ev.sl[k]; if (!s) return ''; const [reg, ot] = s.split('|'), sl = t < 2880 ? Math.min(47, Math.floor(t / 60)) : -1, str = sl >= 0 ? reg.slice(sl * 5, sl * 5 + 5) : ot || '';
   return [...str].filter(ch => ch !== '.').map(ch => esc(lvNm(g, k, LV_I[ch]))).join(', ');
 }
-function lvCard(g, st) {   /* 중계 화면(경기센터 안). 이 부분만 타이머가 다시 그린다 */
+function lvLive(g, st) {   /* 중계 화면에서 재생 중 바뀌는 부분(점수·시각·코트·장면). 타이머는 이 부분만 다시 그린다 → 아래 조작 줄(선수 고르기 목록 등)이 재생 중에도 닫히지 않는다 */
   const S = lvState(g, st.c), E = S.E, n = Math.min(st.c, E.length), t = S.t, q = n ? lvQ(t) : 0, rows = [];
   const K = lvKeep(g, st), ks = K ? new Set(K) : null;
   for (let j = n - 1; j >= 0 && rows.length < 9; j--) { if (ks && !ks.has(j)) continue; const z = E[j], p = lvPts(z), sc = lvState(g, j + 1).sc;
     rows.push(`<tr${j === n - 1 ? ' class="hl"' : ''}><td class="small muted">${LV_QN[lvQ(z.t)]} ${lvClock(z.t)}</td><td>${logo([g.h, g.a][z.k], 'sm')}</td><td class="small">${lvText(g, z)}${p ? ` <b>+${p}</b>` : ''}</td><td class="r small muted">${sc[1]}-${sc[0]}</td></tr>`); }
-  const ctl = S.done ? `${btn('처음부터 다시', 'lvctl', { s: 1, v: 'restart' })}${btn('중계 닫기', 'lvctl', { s: 1, v: 'off' })}`
-    : `${btn(st.play ? '⏸ 멈춤' : '▶ 재생', 'lvctl', { s: 1, v: st.play ? 'pause' : 'play' })}${btn(`속도 ${st.sp}배`, 'lvctl', { s: 1, v: 'speed' })}${btn('이 쿼터 끝까지', 'lvctl', { s: 1, v: 'qend' })}${btn('결과 바로 보기', 'lvctl', { s: 1, v: 'end' })}`;
-  return `<div class="card flat" id="lvBox"><div class="fx fx-c fx-around"><div class="tc">${logo(g.a, 'sm')} <b>${ABBR[g.a]}</b> <span class="bignum">${S.sc[1]}</span></div>
+  return `<div id="lvLive"><div class="fx fx-c fx-around"><div class="tc">${logo(g.a, 'sm')} <b>${ABBR[g.a]}</b> <span class="bignum">${S.sc[1]}</span></div>
     <div class="tc"><b>${n ? (S.done ? '경기 끝' : `${LV_QN[q]} ${lvClock(t)}`) : '경기 전'}</b></div><div class="tc"><span class="bignum">${S.sc[0]}</span> <b>${ABBR[g.h]}</b> ${logo(g.h, 'sm')}</div></div>
     ${lvCourt(g, E, n)}${n ? `<div class="small muted">코트 위 · ${ABBR[g.a]}: ${lvOnCourt(g, 1, t)}<br>${ABBR[g.h]}: ${lvOnCourt(g, 0, t)}</div>` : ''}
-    <table class="mt-8 small"><tbody>${rows.join('') || '<tr><td class="muted">재생을 누르면 경기가 시작됩니다.</td></tr>'}</tbody></table>
-    <div class="row">${ctl}</div>${lvRpCtl(g, st)}<div class="small dim">슛 점: 채운 원 성공 · 빈 원 실패(이번 쿼터). 슛 구역·순서·결과는 엔진 기록 그대로이고, 점의 정확한 자리와 포제션 안 시각은 화면용 근사입니다.</div></div>`;
+    <table class="mt-8 small lvpbp"><tbody>${rows.join('') || '<tr><td class="muted">재생을 누르면 경기가 시작됩니다.</td></tr>'}</tbody></table></div>`;
+}
+function lvCard(g, st) {   /* 중계 화면(경기센터 안) */
+  const S = lvState(g, st.c), ctl = S.done ? `${btn('처음부터 다시', 'lvctl', { s: 1, v: 'restart' })}${btn('중계 닫기', 'lvctl', { s: 1, v: 'off' })}`
+    : `${btn(st.play ? '⏸ 멈춤' : '▶ 재생', 'lvctl', { s: 1, v: st.play ? 'pause' : 'play' })}${btn(`속도 ${st.sp}배`, 'lvctl', { s: 1, v: 'speed' })}${btn('이 쿼터 끝까지', 'lvctl', { s: 1, v: 'qend' })}${btn('결과 바로 보기', 'lvctl', { s: 1, v: 'end' })}`;
+  return `<div class="card flat" id="lvBox">${lvLive(g, st)}
+    <div class="row" style="justify-content:flex-start">${ctl}</div>${lvRpCtl(g, st)}<div class="small dim">슛 점: 채운 원 성공 · 빈 원 실패(이번 쿼터). 슛 구역·순서·결과는 엔진 기록 그대로이고, 점의 정확한 자리와 포제션 안 시각은 화면용 근사입니다.</div></div>`;
 }
 /* ── 리플레이(2026-12-14): 장면 걸러 보기·쿼터 건너뛰기·명경기 보관함 ──
    - 하이라이트: 기록에서만 고른다 — 3점 성공, 블록, 스틸, 버저 직전 슛, 4쿼터·연장 마지막 5분 6점 차 이내 득점, 역전·동점 득점.
@@ -116,7 +123,7 @@ function rpToggle(g) {   /* 명경기 보관/빼기 */
   const c = JSON.parse(JSON.stringify(g)); c.src = rpKey(g); c.rp = rpLabel(g); c.rpy = G.year; delete c.po; delete c.sw; delete c.lock; G.replays.push(c); return { ok: true, msg: '명경기 보관함에 넣었습니다' };
 }
 function rpListCard() {   /* 일정 > 다시 보기: 중계 기록이 남은 경기 + 보관함 */
-  const u = G.user, row = (g, v, lbl) => { const home = g.h === u, mf = home ? g.ph : g.pa, of = home ? g.pa : g.ph; return `<tr class="clk" data-a="rpopen" data-v="${v}"><td class="${mf > of ? 'good' : 'bad'}"><b>${mf > of ? '승' : '패'}</b></td><td class="small">${esc(lbl)}</td><td class="r">${mf} : ${of}</td><td class="muted small">▶</td></tr>`; };
+  const u = G.user, row = (g, v, lbl) => { const home = g.h === u, mf = home ? g.ph : g.pa, of = home ? g.pa : g.ph; return `<tr class="clk" data-a="rpopen" data-v="${v}"><td class="${mf > of ? 'good' : 'bad'}"><b>${mf > of ? '승' : '패'}</b></td><td class="small lvwrap">${esc(lbl)}</td><td class="r">${mf} : ${of}</td><td class="muted small">▶</td></tr>`; };
   const opp = g => `${g.h === u ? 'vs' : '@'} ${ABBR[g.h === u ? g.a : g.h]}`;
   const po = (G.poLog || []).map((g, i) => [g, i]).filter(([g]) => g.ev).reverse().map(([g, i]) => row(g, 'p' + i, `플레이오프 ${G.po && G.po.rounds ? G.po.rounds[g.rd] : ''} ${g.gi}차전 ${opp(g)}`));
   const rs = G.userLog.filter(g => g.ev).slice().reverse().map(g => row(g, g.day, `${g.day + 1}번째 경기일 ${opp(g)}`));
@@ -137,7 +144,11 @@ function lvSync(g, st) {   /* 끝난 쿼터 수를 경기센터 쿼터 표(UI.mo
 function lvTick() {
   const st = lvActive(); if (!st || !st.play) { lvStop(); return; } const g = lvGame(); if (!g || !g.ev) { lvStop(); return; } const E = lvEvents(g);
   const K = lvKeep(g, st); if (K) { const nx = K.find(j => j >= st.c); st.c = nx == null ? E.length : nx + 1; } else st.c = Math.min(E.length, st.c + 1); if (st.c >= E.length) st.play = false;
-  if (lvSync(g, st) || !st.play) { render(); return; } const el = document.getElementById('lvBox'); if (el) el.outerHTML = lvCard(g, st); else render();
+  if (lvSync(g, st) || !st.play) { lvRender(); return; } const el = document.getElementById('lvLive'); if (el) el.outerHTML = lvLive(g, st); else lvRender();
+}
+function lvRender() {   /* 쿼터가 바뀌어 경기센터 전체를 다시 그릴 때 보던 자리(스크롤)를 지킨다 */
+  const m = typeof document !== 'undefined' && document.querySelector ? document.querySelector('#modal .modal') : null, y = m ? m.scrollTop : 0; render();
+  const m2 = m && document.querySelector('#modal .modal'); if (m2 && y) m2.scrollTop = y;
 }
 function lvStop() { if (LV_TIMER) { clearInterval(LV_TIMER); LV_TIMER = null; } }
 function lvStart() { lvStop(); const st = lvActive(); if (!st || !st.play) return; LV_TIMER = setInterval(lvTick, Math.round(900 / st.sp)); }
@@ -153,7 +164,7 @@ function lvCtl(v) {
   else if (/^q\d$/.test(v)) { const q = +v.slice(1); let j = 0; while (j < E.length && lvQ(E[j].t) < q) j++; st.c = j; }   // 쿼터 건너뛰기: 그 쿼터 시작으로
   else if (v === 'fhl') st.f = 'hl'; else if (v === 'fall') st.f = null; else if (/^\d:\d+$/.test(v)) st.f = v; else if (v === 'fnone') st.f = null;
   else if (v === 'off') { lvStop(); delete UI.modal.lv; UI.modal.qs = null; render(); return; }
-  lvSync(g, st); render(); if (st.play) lvStart(); else lvStop();
+  lvSync(g, st); lvRender(); if (st.play) lvStart(); else lvStop();
 }
 const lvAuto = () => !!(G && G.lvAuto && G.user != null);
 function lvResume() {   /* 중계를 보느라 멈춘 진행: 닫으면 이어 간다 */
@@ -161,5 +172,5 @@ function lvResume() {   /* 중계를 보느라 멈춘 진행: 닫으면 이어 �
 }
 function lvQuarterList(snap, k) {   /* 직접 지휘 화면: 방금 끝난 쿼터 사건(최근 순) */
   if (!snap || !snap.ev) return ''; const g = { ev: snap.ev, h: snap.T[0].t, a: snap.T[1].t }, E = lvDecode(snap.ev), q = snap.stop, L = E.filter(z => lvQ(z.t) === q && z.c !== 5).reverse();
-  return `<details class="mt-8"><summary class="small">${q + 1}쿼터 중계 (${L.length}개 장면)</summary><div class="ovf" style="max-height:220px"><table class="small">${L.map(z => `<tr><td class="muted">${lvClock(z.t)}</td><td>${ABBR[[g.h, g.a][z.k]]}</td><td>${lvText(g, z)}</td></tr>`).join('')}</table></div></details>`;
+  return `<details class="mt-8"><summary class="small">${q + 1}쿼터 중계 (${L.length}개 장면)</summary><div class="ovf" style="max-height:220px"><table class="small lvpbp">${L.map(z => `<tr><td class="muted">${lvClock(z.t)}</td><td>${ABBR[[g.h, g.a][z.k]]}</td><td>${lvText(g, z)}</td></tr>`).join('')}</table></div></details>`;
 }

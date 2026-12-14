@@ -36,7 +36,7 @@ const { chromium } = require('playwright'); const path = require('path');
     const g = G.userLog[G.userLog.length - 1]; UI.modal = { t: 'box', v: g.day, qs: 0, lv: { c: 0, play: false, sp: 1 } }; let h0 = boxModal(g.day);
     const E = lvEvents(g); UI.modal.lv.c = Math.floor(E.length / 2); lvSync(g, UI.modal.lv); const h1 = boxModal(g.day), mid = lvState(g, UI.modal.lv.c);
     UI.modal.lv.c = E.length; lvSync(g, UI.modal.lv); const h2 = boxModal(g.day);
-    ok('L5', /재생을 누르면/.test(h0) && !/gc-box/.test(h0) && /<svg viewBox="0 0 94 50"/.test(h1) && h1.includes(`>${mid.sc[0]}<`) && !/gc-box/.test(h1) && /경기 끝/.test(h2) && /gc-box/.test(h2) && /중계로 보기/.test((UI.modal = { t: 'box', v: g.day }, boxModal(g.day))) && UI.modal && lvState(g, E.length).sc[0] === g.ph && lvState(g, E.length).sc[1] === g.pa,
+    ok('L5', /재생을 누르면/.test(h0) && !/gc-box/.test(h0) && /<svg viewBox="0 0 94 54"/.test(h1) && h1.includes(`>${mid.sc[0]}<`) && !/gc-box/.test(h1) && /경기 끝/.test(h2) && /gc-box/.test(h2) && /중계로 보기/.test((UI.modal = { t: 'box', v: g.day }, boxModal(g.day))) && UI.modal && lvState(g, E.length).sc[0] === g.ph && lvState(g, E.length).sc[1] === g.pa,
       `중간 ${mid.sc[1]}-${mid.sc[0]} · 끝 ${lvState(g, E.length).sc[1]}-${lvState(g, E.length).sc[0]} = 실제 ${g.pa}-${g.ph}`);
     // L6 직접 지휘 쿼터 끝 화면에 그 쿼터 중계가 나온다(우리 경기만 기록)
     const u = me(); let C = null; for (let d = 0; d < 6 && !C; d++) { const z = (S.sched[S.day] || []).find(([h, a]) => h === u || a === u); if (z) { C = coBegin('reg', S, z[0], z[1], {}); } else stepOne(); }
@@ -58,6 +58,14 @@ const { chromium } = require('playwright'); const path = require('path');
     ok('R3', r1.ok && rp.rp && /명경기 보관함/.test(card1) && card1.includes(rp.rp) && card2.includes(rp.rp) && hb.includes(esc(rp.rp)) && endS[0] === g2.ph && endS[1] === g2.pa && /중계 기록이 없는/.test(again.msg) === false,
       `보관 '${rp.rp}' · 원본 기록 지운 뒤에도 재생 ${endS[1]}-${endS[0]} · 다시 누르면 빼기 ${again.msg}`);
     // R4 보관함 한도
+    // L7 화면 다듬기(2026-12-14): 자유투 몇 번째 구·파울 당한 선수 문장, 공격 방향 글자는 코트 밖(아래)·공격하는 골대 쪽 화살표, 중계 중 위쪽 큰 점수판 숨김(점수 두 개가 어긋나지 않게), 재생 틱은 바뀌는 부분(lvLive)만
+    { G.replays = [rp]; const g3 = rp, E3 = lvEvents(g3), ftR = E3.filter(z => z.c === 2), fnOK = ftR.every(z => z.fn >= 1 && z.fn <= z.ft && z.ft <= 3), fo = E3.filter(z => z.c === 5 && z.x), fdOK = fo.length > 0 && fo.every(z => z.fd >= 0);
+      const t2 = ftR.find(z => z.ft === 2), txF = t2 ? lvText(g3, t2) : '', a1 = fo.find(z => z.x === 2), txA = a1 ? lvText(g3, a1) : '', sv = lvCourt(g3, E3, E3.length);
+      const lab = /<text x="\.5" y="53"[^>]*>← \w+ 공격<\/text>/.test(sv) && /y="53"[^>]*text-anchor="end">\w+ 공격 →<\/text>/.test(sv);
+      UI.modal = { t: 'box', v: 'r0', qs: 0, lv: { c: 40, play: false, sp: 1 } }; lvSync(lvFind('r0'), UI.modal.lv); const hm = boxModal('r0'); UI.modal.lv.c = E3.length; lvSync(lvFind('r0'), UI.modal.lv); const he = boxModal('r0');
+      const live1 = lvLive(lvFind('r0'), { c: 40, sp: 1 }), board = s2 => (s2.match(/class="bignum/g) || []).length;
+      ok('L7', fnOK && fdOK && /자유투 [12]\/2 (성공|실패)/.test(txF) && (!a1 || / 파울 → .+ 앤드원, 자유투 1개/.test(txA)) && lab && board(hm) === 2 && board(he) === 4 && /id="lvLive"/.test(live1) && !/lvctl/.test(live1) && /class="mt-8 small lvpbp"/.test(hm),
+        `자유투 ${ftR.length}개 번호 ${fnOK} · 파울 ${fo.length}개 대상 ${fdOK} · 예: '${txF.replace(/<[^>]+>/g, '')}' / '${txA.replace(/<[^>]+>/g, '')}' · 코트 글자 ${lab} · 점수판 중계 중 ${board(hm)}개·끝 ${board(he)}개`); }
     G.replays = []; const fake = Object.assign({}, g2, { ev: rp.ev }); let last; for (let i = 0; i < RP_MAX + 1; i++) last = rpToggle(Object.assign({}, fake, { day: 100 + i }));
     ok('R4', G.replays.length === RP_MAX && !last.ok, `보관 ${G.replays.length}경기 · 넘치면 '${last.msg}'`);
     return out;
