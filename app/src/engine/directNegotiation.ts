@@ -1,6 +1,7 @@
-import type { FreeAgencyState } from '../types/game';
+import type { Team, FreeAgent, CBAConfig, FaContractOffer, FreeAgencyState } from '../types/game';
 import {
-  finalizeFaSigningOnState,
+  validateCommitments,
+  matchingOffer,
   validateFaContractOffer,
   type FaOfferValidationResult,
 } from './freeAgencyEngine';
@@ -11,51 +12,31 @@ export function validateDirectOffer(
   params: DirectOffer,
   market?: FreeAgencyState | null
 ): FaOfferValidationResult {
-  const { team, fa, cba } = params;
   if (!market) return validateFaContractOffer(params);
-
-  const commitments = market.offers.filter(
-    (o) => o.status === 'verbal_agreed' || o.status === 'offer_sheet_rfa'
-  );
-  if (commitments.some((o) => o.faId === fa.id)) {
+  if (market.currentDate > market.closingDate)
     return {
       valid: false,
-      reasons: ['이미 구두 합의 또는 오퍼시트 매칭이 진행 중입니다.'],
+      reasons: ['신규 제안이 마감되어 남은 오퍼시트만 처리합니다.'],
       triggersHardCap: null,
     };
-  }
-  const current = validateFaContractOffer(params);
-  if (!current.valid) return current;
+  return validateCommitments(params, market);
+}
 
-  // 구두 합의 발효 후 상대가 매칭을 포기하는 경우까지 자리·예외 사용액을 검산한다.
-  // 실제 체결 절차가 반환한 팀과 예외 장부만 읽고 저장, 소식 발행, 선수 의향 평가는 하지 않는다.
-  const prior = commitments
-    .filter((o) => o.teamId === team.id)
-    .sort(
-      (a, b) =>
-        Number(a.status === 'offer_sheet_rfa') - Number(b.status === 'offer_sheet_rfa') ||
-        (a.rfaMatchDeadline ?? '').localeCompare(b.rfaMatchDeadline ?? '')
-    );
-  if (!prior.length) return current;
-  let projected = { teams: [team], freeAgents: params.freeAgents, freeAgency: market };
-  for (const offer of prior) {
-    const next = finalizeFaSigningOnState({
-      ...projected,
-      offer,
-      cba,
-      date: offer.rfaMatchDeadline ?? market.moratoriumEndDate,
-    });
-    if (!next.rejected)
-      projected = { teams: next.teams, freeAgents: next.freeAgents, freeAgency: next.freeAgency };
-  }
-  const checked = validateFaContractOffer({
-    ...params,
-    team: projected.teams[0],
-    freeAgents: projected.freeAgents,
-    usage: projected.freeAgency.teamExceptions[team.id] ?? params.usage,
-  });
-  return {
-    ...checked,
-    reasons: checked.reasons.map((reason) => '구두 합의·매칭 대기분 반영 후 ' + reason),
-  };
+/** 새 오퍼시트가 들어온 뒤에 구단이 결정할 때는 그 직전까지의 다른 약속도 함께 확인한다. */
+export function matchPreview(
+  team: Team,
+  fa: FreeAgent,
+  offer: FaContractOffer,
+  players: FreeAgent[],
+  cba: CBAConfig,
+  market: FreeAgencyState
+) {
+  if (
+    offer.status !== 'offer_sheet_rfa' ||
+    offer.faId !== fa.id ||
+    !market.offers.some((o) => o.id === offer.id && o.status === 'offer_sheet_rfa') ||
+    (offer.rfaMatchDeadline && offer.rfaMatchDeadline < market.currentDate)
+  )
+    return;
+  return matchingOffer(team, fa, offer, players, cba, market);
 }

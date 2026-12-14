@@ -1,10 +1,10 @@
-/** 구단에 손대지 않고 실제 2027년의 7월 1일·6일 저장과 제안 검사용 사본을 만든다. */
+/** 구단에 손대지 않고 실제 2027년 7월 시장 시작과 오퍼시트 통지·모라토리엄 해제 저장을 만든다. */
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 
-const [out, source, club = 'ATL', seed = '137'] = process.argv.slice(2);
+const [out, source, club = 'ATL', seed = '137', action] = process.argv.slice(2);
 let rng = +seed,
   stamp = 1742000000000 + rng * 1007;
 Date.now = () => ++stamp;
@@ -29,13 +29,26 @@ async function advance() {
 await advance();
 await get().enterFreeAgencyPhase();
 assert.equal(get().currentDate, '2027-07-01');
-writeFileSync(out + '/moratorium.json', get().exportCurrentSave());
-await get().advanceFaToMoratoriumLift();
-assert.equal(get().currentDate, '2027-07-06');
-writeFileSync(out + '/11-sign-trade.json', get().exportCurrentSave());
-console.log(
-  club,
-  get().currentDate,
-  get().freeAgents.filter((f) => f.prevTeamId && f.prevTeamId !== club && !f.renounced).length,
-  '타팀 FA'
-);
+if (action === '--match') {
+  await get().advanceFaDays(5);
+  const { currentDate, freeAgents, freeAgency } = get();
+  const player = freeAgents.find((f) => f.prevTeamId === club && f.isRfa && f.name === 'Scoot Henderson');
+  const sheet = freeAgency.offers.find((o) => o.status === 'offer_sheet_rfa' && o.faId === player?.id);
+  assert.equal(currentDate, '2027-07-03');
+  assert.equal(sheet?.teamId, 'MEM');
+  assert.equal(sheet.rfaMatchDeadline, '2027-07-07');
+  assert.equal(sheet.firstYearSalary, 44_127_068);
+  writeFileSync(out + '/11-match.json', get().exportCurrentSave());
+  console.log(club, currentDate, player.name, '오퍼시트 매칭 마감', sheet.rfaMatchDeadline);
+} else {
+  writeFileSync(out + '/moratorium.json', get().exportCurrentSave());
+  await get().advanceFaToMoratoriumLift();
+  assert.equal(get().currentDate, '2027-07-06');
+  writeFileSync(out + '/11-sign-trade.json', get().exportCurrentSave());
+  console.log(
+    club,
+    get().currentDate,
+    get().freeAgents.filter((f) => f.prevTeamId && f.prevTeamId !== club && !f.renounced).length,
+    '타팀 FA'
+  );
+}

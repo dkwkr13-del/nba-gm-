@@ -354,7 +354,9 @@ function transactionCards(prev: Scene, s: Scene, out: Card[], registrations: Com
             o.years +
             '년 첫해 ' +
             formatMillions(o.firstYearSalary) +
-            ' · 등록 절차가 남아 있습니다.',
+            (o.status === 'offer_sheet_rfa' && o.rfaMatchDeadline
+              ? ' · ' + fa.prevTeamId + ' 매칭 마감 ' + o.rfaMatchDeadline + ' 23:59 ET'
+              : ' · 등록 절차가 남아 있습니다.'),
           basis: '우리 구단에 전달된 문서',
         });
       } else if (o.status === 'pending' && s.userTeamId) {
@@ -464,6 +466,12 @@ function coverage(prev: Scene, s: Scene, out: Card[]) {
     const known = new Set(prev.inbox.map((m) => m.id));
     for (const m of s.inbox)
       if (!known.has(m.id) && m.date >= prev.currentDate && ['scouting', 'medical'].includes(m.category)) {
+        // 매칭 문서는 거래 뉴스로 먼저 발행했다. 소식함 원본을 유망주 기사로 중복 전재하지 않는다.
+        if (
+          m.id.startsWith('msg-rfa-sheet-') &&
+          out.some((c) => c.id === 'own/' + m.id.slice('msg-rfa-sheet-'.length) + '/offer_sheet_rfa')
+        )
+          continue;
         const scout = m.category === 'scouting' && m.subject.includes('관찰 보고');
         const target =
           scout && s.scouting

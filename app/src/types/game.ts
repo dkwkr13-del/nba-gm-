@@ -49,6 +49,10 @@ export interface ContractHistoryEntry {
   // 체결 당시의 구단 급여와 계약 조건으로 확정한다. 이후 이적·감액으로 바뀌지 않는다.
   lock?: 'bird' | 'extension' | 'designated';
   consent?: boolean;
+  /** 제한적 FA 오퍼시트로 성립한 계약은 양쪽 모두 1년간 변경할 수 없다. */
+  offerSheet?: boolean;
+  /** 매칭 후 1년 동안 제안 구단으로의 이적은 금지된다. */
+  matchedBidder?: string;
   season: string;
   date: string;
   teamAbbr: string;
@@ -460,6 +464,8 @@ export interface FaContractOffer {
   submittedDate: string;
   status: 'pending' | 'verbal_agreed' | 'offer_sheet_rfa' | 'signed' | 'matched' | 'declined';
   rfaMatchDeadline?: string;
+  rfaReceipt?: { date: string; period: 'moratorium' | 'am' | 'pm' };
+  matchedBidder?: string;
   /** 선수가 동의하지 않은 사용자 제안. 재협상 대기 중에는 AI가 대신 서명하지 않는다. */
   awaitingRevision?: boolean;
   interestScore: number;

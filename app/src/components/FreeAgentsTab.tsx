@@ -35,7 +35,8 @@ import {
   awaitingRevision,
   validateSignAndTrade,
 } from '../engine/freeAgencyEngine';
-import { validateDirectOffer } from '../engine/directNegotiation';
+import { matchPreview, validateDirectOffer } from '../engine/directNegotiation';
+import { canAdvanceMarket, isOutsideRfa, limitedOfferSheet, receiptLabel, rfaClock, type ReceiptPeriod } from '../engine/rfaRules';
 import { getTradablePicks } from '../engine/tradeEngine';
 import { useGameStore } from '../store/gameStore';
 import type {
@@ -244,7 +245,9 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
     ? computeTeamCapSheet(userTeam,freeAgents.filter(f=>f.id!==selectedFa.id),cba,userUsage) : capSheet,
     [userTeam,selectedFa,freeAgents,cba,userUsage,capSheet]);
 
+  const [received, setReceived] = useState<ReceiptPeriod>('pm');
   const handleSelectFa = (fa: FreeAgent) => {
+    setReceived('pm');
     setSelectedFaId(fa.id);
     setBuilderMode('direct');
     setSntSendPlayerIds([]);
@@ -395,6 +398,7 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
     if (!selectedFa || !directAmountOk || !directValidation?.valid) return;
     await submitFaOffer({
       faId: selectedFa.id,
+      received,
       years: effectiveYears,
       firstYearSalary: effectiveSalary,
       option: offerOption,
@@ -414,6 +418,11 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
   };
 
   if (!userTeam || !capSheet) return null;
+
+  const filed = myActiveOffers.find(o => o.faId === selectedFa?.id && o.status === 'offer_sheet_rfa');
+  const receipt = filed ?? (freeAgency && freeAgency.currentDate <= freeAgency.closingDate && selectedFa &&
+    isOutsideRfa(selectedFa, userTeam.id) && !myActiveOffers.some(o => o.faId === selectedFa.id && o.status === 'verbal_agreed')
+    ? rfaClock(freeAgency, received) : undefined);
 
   // Gauge percentages relative to 2nd Apron * 1.1
   const gaugeMax = cba.secondApron * 1.12;
@@ -452,7 +461,7 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                   <Calendar size={10} /> {freeAgency.currentDate} ·{' '}
                   {freeAgency.isMoratorium
                     ? '모라토리엄 (구두 합의 기간 · 7/6 발효)'
-                    : '공식 FA 시장 (즉시 발효 · RFA 48h)'}
+                    : freeAgency.currentDate > freeAgency.closingDate ? '오퍼시트 정산 기간' : '공식 FA 시장 · RFA는 접수 시각별 마감'}
                 </span>
               )}
             </div>
@@ -464,7 +473,7 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                 id="btn-fa-day-1"
                 type="button"
                 className="btn btn-sm"
-                disabled={freeAgency.currentDate >= freeAgency.closingDate}
+                disabled={!canAdvanceMarket(freeAgency)}
                 onClick={() => advanceFaDays(1)}
               >
                 <Clock size={13} />
@@ -485,7 +494,7 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                 id="btn-fa-day-5"
                 type="button"
                 className="btn btn-sm"
-                disabled={freeAgency.currentDate >= freeAgency.closingDate}
+                disabled={!canAdvanceMarket(freeAgency)}
                 onClick={() => advanceFaDays(5)}
               >
                 <FastForward size={13} />
@@ -591,16 +600,17 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
         </div>
       </div>
 
-      {/* URGENT: User-Owned RFA 48-Hour Offer Sheet Matching Alert */}
+      {/* URGENT: User-Owned RFA Offer Sheet Matching Alert */}
       {urgentOwnRfaSheets.length > 0 && (
         <div className="rfa-urgent-banner">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, fontWeight: 800, color: '#fda4af' }}>
             <AlertTriangle size={17} color="#e8174b" />
-            🚨 긴급 · 자팀 RFA 오퍼시트 48시간 매칭 결정 ({urgentOwnRfaSheets.length}건)
+            자팀 RFA 오퍼시트 · 매칭 결정 ({urgentOwnRfaSheets.length}건)
           </div>
           {urgentOwnRfaSheets.map((off) => {
             const fa = freeAgents.find((f) => f.id === off.faId);
-            if (!fa) return null;
+            if (!fa || !freeAgency) return null;
+            const available = matchPreview(userTeam, fa, off, freeAgents, cba, freeAgency);
             return (
               <div key={off.id} className="rfa-offer-row">
                 <div>
@@ -609,16 +619,27 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                     <span className="badge badge-muted">{fa.pos}</span>
                     <span className={`ovr-pill ovr-${getOvrTier(fa.ovr)}`}>{fa.ovr}</span>
                     <span className="badge badge-red">
-                      {off.teamAbbr} 오퍼시트: {off.years}년 {formatMillions(off.totalValue)} (첫해{' '}
-                      {formatMillions(off.firstYearSalary)})
+                      {off.teamAbbr} 제안 · {off.years}년 {formatMillions(off.totalValue)}
                     </span>
                   </div>
                   <div style={{ fontSize: 11.5, color: '#fde68a', marginTop: 3 }}>
-                    ⏰ 48시간 매칭 마감일: {off.rfaMatchDeadline} · 매칭 시 버드권으로 샐러리캡 초과 재계약 가능
+                    {receiptLabel(off.rfaReceipt)} · <b>{off.rfaMatchDeadline} 23:59 ET 마감</b>
+                    {off.rfaMatchDeadline === freeAgency.currentDate && <strong className="rfa-today">
+                      오늘이 마지막 날입니다. 다음 날로 넘기면 {off.teamAbbr}에 합류합니다.
+                    </strong>}
+                  </div>
+                  <div className="rfa-conditions">
+                    <div>첫해 {formatMoney(off.firstYearSalary)} · 연 {Math.round(off.annualRaisePct * 100)}% 인상 ·
+                      {off.option === 'PO' ? ' 선수 옵션' : off.option === 'TO' ? ' 팀 옵션' : ' 옵션 없음'}
+                    </div>
+                    {available ? <>{getExceptionLabel(available.exceptionUsed)} 매칭 가능 · {freeAgency.isMoratorium ? '7월 6일 발효' : '선택 즉시 발효'}
+                      <br />1년간 {off.teamAbbr} 이적 금지 · 다른 팀으로 이적 시 선수 동의 필요</>
+                      : '다른 약속과 명단을 반영한 뒤 매칭 가능한 버드권·캡 공간·최저연봉 예외가 없습니다.'}
                   </div>
                 </div>
-                <div style={{ display: 'flex', gap: 7 }}>
+                <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
                   <button
+                    disabled={!available}
                     id={`btn-match-rfa-${off.id}`}
                     type="button"
                     className="btn btn-sm btn-primary"
@@ -797,7 +818,7 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                               )}
                               {myOff?.status === 'offer_sheet_rfa' && (
                                 <span className="badge badge-sky" style={{ fontSize: 9.5 }}>
-                                  48h 대기
+                                  매칭 대기
                                 </span>
                               )}
                             </div>
@@ -913,6 +934,29 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                 </div>
                 {effectiveBuilderMode === 'direct' ? (
                   <>
+                    {receipt && freeAgency && (
+                      <section id="rfa-clock" aria-label="오퍼시트 접수와 마감">
+                        <div className="rfa-due">
+                          <strong><Clock size={14} /> {selectedFa.prevTeamId} 매칭 {filed ? '대기' : '기한'}</strong>
+                          <b id="rfa-deadline" aria-live="polite">{receipt.rfaMatchDeadline} 23:59 ET</b>
+                        </div>
+                        {!filed && freeAgency.currentDate > freeAgency.moratoriumEndDate ? (
+                          <div className="rfa-when" role="group" aria-label="미국 동부시간 접수 시각">
+                            <span>접수 시각 · 미국 동부</span>
+                            {(['am', 'pm'] as const).map(period =>
+                              <button className="btn btn-sm" key={period} id={'rfa-' + period}
+                                aria-pressed={received === period} onClick={() => setReceived(period)}>
+                                {period === 'am' ? '정오 전' : '정오 이후'}
+                              </button>)}
+                          </div>
+                        ) : <span>{receiptLabel(receipt.rfaReceipt)} · 미국 동부시간</span>}
+                        <div>{filed ? '원소속팀이 매칭하면 잔류합니다. 결정 전까지 자리와 급여를 확보하세요.' :
+                          <>옵션 제외 최소 2년 · 투웨이 불가
+                            {limitedOfferSheet(selectedFa, userTeam.id) && <> · 경력 1~2년 첫해 상한 {formatMillions(cba.nonTaxMle)}</>}
+                          </>}
+                        </div>
+                      </section>
+                    )}
                     {/* Exception Selector */}
                     <div>
                       <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 6 }}>
@@ -1414,7 +1458,7 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                             {off.status === 'verbal_agreed'
                               ? '구두 합의 (7/6 발효)'
                               : off.status === 'offer_sheet_rfa'
-                                ? `RFA 48h 대기 (~${off.rfaMatchDeadline})`
+                                ? `매칭 마감 ${off.rfaMatchDeadline} 23:59 ET`
                                 : awaitingRevision(off) ? '미합의 · 재제안 가능' : '검토 중'}
                           </span>
                         </td>

@@ -1,4 +1,5 @@
 import type { CBAConfig, Player } from '../types/game';
+import { rfaTradeTerms } from '../engine/rfaRules';
 import { leagueYear } from '../engine/financeBook';
 import {
   hasConsentRight,
@@ -26,6 +27,11 @@ export function tradeNote(p: Player, date: string, cba: CBAConfig) {
     return { blocked: true, text: restriction.slice((p.name + ' · ').length) };
   }
   const notes = [];
+  const match = rfaTradeTerms(p, date);
+  if (match)
+    notes.push(
+      (match.consent ? '매칭 후 동의 필요 · ' : '') + match.bidder + ' 이적은 ' + match.until + '부터'
+    );
   if (hasConsentRight(p, year)) notes.push('이적 동의 필요 · 이적 시 버드 연차 초기화');
   const value = outgoingValue(p, date),
     cost = incomingValue(p, year, cba);

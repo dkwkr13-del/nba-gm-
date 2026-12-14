@@ -1,4 +1,5 @@
 import { extensionLock,laterMonth } from './tradeRules';
+import { sheetAmendmentDate } from './rfaRules';
 import { agencyOf, agentKey, GM, playerKey, recordBond, relationDiscount } from './clubRelations';
 import type { CBAConfig, ContractOptionType, Player, SeasonHistoryRecord, Team } from '../types/game';
 import { yearsOfService,book, endYear, projectedCba, salaryLines, salarySchedule, upcomingOption, protectedSalary } from './financeBook';
@@ -72,7 +73,10 @@ export function extensionRules(p: Player, ctx: ContractContext) {
       : Math.min(ceiling, Math.round(Math.max(last?.salary ?? p.salary, cba.nonTaxMle) * 1.4));
   const maxYears = rookie ? 5 : Math.max(1, (veteran ? 6 : 5) - remaining);
   const when = date.slice(5);
-  const reason = p.isTwoWay
+  const amendmentDate = sheetAmendmentDate(p,date);
+  const reason = amendmentDate
+    ? `오퍼시트로 계약해 ${amendmentDate}부터 계약을 변경할 수 있습니다.`
+    : p.isTwoWay
     ? '투웨이 계약은 정규 전환 후 검토합니다.'
     : p.extendedIn === year
       ? '이번 시즌 이미 연장했습니다.'

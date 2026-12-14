@@ -74,14 +74,15 @@ import {
   createInitialFreeAgencyState,
   evaluateFaOfferInterest,
   evaluateSignAndTradeAI,
-  finalizeFaSigningOnState,matchingOffer,
+  finalizeFaSigningOnState, reservedIssue,
   getExceptionCeilingForFa,
   getExceptionLabel,
   renouncePlayerBirdRights,
   toggleRfaQualifyingOffer,
   validateSignAndTrade,
 } from '../engine/freeAgencyEngine';
-import {validateDirectOffer} from '../engine/directNegotiation';
+import { matchPreview, validateDirectOffer } from '../engine/directNegotiation';
+import { canAdvanceMarket, incomingSheet, isOutsideRfa, rfaClock, type ReceiptPeriod } from '../engine/rfaRules';
 import {
   createInitialFrontOfficeState,
   ensureTeamStaff,
@@ -390,12 +391,13 @@ export interface GameStore {
   summerAction:(cmd:SummerCommand|{type:'live'})=>Promise<void>;
   lastSummer:SummerLeagueState|null;
 
-  // Phase 6A: July Offseason Free Agency, RFA 48h Matching, S&T & Cap Holds
+  // Phase 6A: July Offseason Free Agency, RFA Matching, S&T & Cap Holds
   enterFreeAgencyPhase: () => Promise<void>;
   advanceFaDays: (days: number) => Promise<void>;
   advanceFaToMoratoriumLift: () => Promise<void>;
   submitFaOffer: (input: {
     faId: string;
+    received?: ReceiptPeriod;
     years: number;
     firstYearSalary: number;
     option: ContractOptionType;
@@ -1949,6 +1951,12 @@ export const useGameStore = create<GameStore>((commit, get) => {
       nextFreeAgents = [returnedFA, ...state.freeAgents];
     }
 
+    const issue = reservedIssue([nextTeam], nextFreeAgents, state.freeAgency, state.cba);
+    if (issue) {
+      set({ toast: { message: issue, tone: 'error' } });
+      return;
+    }
+
     const log: ActivityLog = {
       id: `log-waive-${Date.now()}`,
       date: state.currentDate,
@@ -2105,6 +2113,13 @@ export const useGameStore = create<GameStore>((commit, get) => {
       false,state.cba
     );
 
+    const issue = reservedIssue(nextTeams.filter(t => offer.proposal.teamIds.includes(t.id)),
+      state.freeAgents, state.freeAgency, state.cba);
+    if (issue) {
+      set({ toast: { message: issue, tone: 'error' } });
+      return;
+    }
+
     const movedUserIds = new Set(
       offer.proposal.playerTransfers.filter((tr) => tr.fromTeamId === state.userTeamId).map((tr) => tr.playerId)
     );
@@ -2215,6 +2230,13 @@ export const useGameStore = create<GameStore>((commit, get) => {
       state.season,
       false,state.cba
     );
+
+    const issue = reservedIssue(nextTeams.filter(t => proposal.teamIds.includes(t.id)),
+      state.freeAgents, state.freeAgency, state.cba);
+    if (issue) {
+      set({ toast: { message: issue, tone: 'error' } });
+      return false;
+    }
 
     const movedUserIds = new Set(
       proposal.playerTransfers.filter((tr) => tr.fromTeamId === state.userTeamId).map((tr) => tr.playerId)
@@ -4048,6 +4070,8 @@ export const useGameStore = create<GameStore>((commit, get) => {
         const market = state.freeAgency
           ? settleCampExceptions([owned], changes.cba, changes.freeAgents, state.freeAgency)
           : null;
+        const conflict = reservedIssue([owned], changes.freeAgents, market, changes.cba);
+        if (conflict) throw new Error(conflict);
         set({...changes,liveMatch:null,freeAgency:market,
           currentDate:retired?s.year+'-06-30':state.currentDate,gamePhase:state.freeAgency?state.gamePhase:gamePhase,
           seasonHistory:retired?state.seasonHistory.map(v=>v.season===state.season?{...v,retirements:retired,growth}:v):state.seasonHistory,
@@ -4124,7 +4148,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
     );
 
     for (let i = 0; i < days; i++) {
-      if (faState.currentDate >= faState.closingDate) break;
+      if (!canAdvanceMarket(faState)) break;
       const step = advanceFreeAgencyDay({
         teams,
         freeAgents,
@@ -4145,7 +4169,8 @@ export const useGameStore = create<GameStore>((commit, get) => {
         const fa = freeAgents.find((f) => f.id === o.faId);
         return fa?.prevTeamId === state.userTeamId;
       });
-      if (newUserRfa) {
+      const urgent = incomingSheet(faState, freeAgents, state.userTeamId);
+      if (newUserRfa || urgent?.rfaMatchDeadline === faState.currentDate) {
         urgentRfaHit = true;
         break;
       }
@@ -4161,11 +4186,11 @@ export const useGameStore = create<GameStore>((commit, get) => {
       logs: [...allLogs, ...state.logs].slice(0, 200),
       toast: {
         message: urgentRfaHit
-          ? `🚨 자팀 RFA에 타 구단 오퍼시트가 도착했습니다! 48시간 내에 매칭 여부를 결정하세요.`
+          ? `자팀 RFA 매칭 결정 · ${incomingSheet(faState, freeAgents, state.userTeamId)?.rfaMatchDeadline} 23:59 ET 마감`
           : lifted
             ? `🎉 7월 6일 모라토리엄 해제! 구두 합의 계약이 공식 발효되었습니다.`
             : faState.currentDate >= faState.closingDate
-              ? `7월 30일 FA 시장이 마감되었습니다. 상단 버튼으로 새 시즌을 개막하세요!`
+              ? canAdvanceMarket(faState) ? '남은 오퍼시트의 매칭을 진행 중입니다.' : '7월 FA 시장을 마쳤습니다. 새 시즌을 시작할 수 있습니다.'
               : `FA 시장 ${faState.currentDate} 진행 완료`,
         tone: urgentRfaHit ? 'error' : lifted ? 'success' : 'info',
       },
@@ -4304,29 +4329,26 @@ export const useGameStore = create<GameStore>((commit, get) => {
     }
 
     // Player accepted! Check opposing RFA vs Moratorium vs Immediate Official Signing
-    const isOpposingRfa = Boolean(fa.isRfa && fa.prevTeamId && fa.prevTeamId !== userTeam.id && !fa.renounced);
-
-    if (isOpposingRfa) {
-      const deadline = nextFaState.isMoratorium
-        ? addDaysIso(nextFaState.moratoriumEndDate, 2)
-        : addDaysIso(nextFaState.currentDate, 2);
+    if (isOutsideRfa(fa, userTeam.id)) {
+      const stamp = rfaClock(nextFaState, input.received);
+      const deadline = stamp.rfaMatchDeadline;
       nextFaState.offers = nextFaState.offers.filter((o) => o.faId !== fa.id);
       nextFaState.offers.push({
         ...offerObj,
         status: 'offer_sheet_rfa',
-        rfaMatchDeadline: deadline,
+        ...stamp,
       });
       const log: ActivityLog = {
         id: `log-os-${Date.now()}`,
         date: nextFaState.currentDate,
         type: 'system',
-        message: `[RFA 오퍼시트 서명] ${fa.name} → ${userTeam.abbr} (${input.years}년 ${formatMillions(totalValue)}) · ${fa.prevTeamId} 48시간 매칭 마감 ${deadline}`,
+        message: `[RFA 오퍼시트 서명] ${fa.name} → ${userTeam.abbr} (${input.years}년 ${formatMillions(totalValue)}) · ${fa.prevTeamId} 매칭 마감 ${deadline} 23:59 ET`,
       };
       set({
         freeAgency: nextFaState,
         logs: [log, ...state.logs].slice(0, 200),
         toast: {
-          message: `📝 ${fa.name} RFA 오퍼시트 서명 완료! ${fa.prevTeamId} 구단의 48시간 매칭 마감(${deadline})을 기다립니다.`,
+          message: `📝 ${fa.name} RFA 오퍼시트 서명 완료! ${fa.prevTeamId} 매칭 마감 ${deadline} 23:59 ET`,
           tone: 'success',
         },
       });
@@ -4508,16 +4530,23 @@ export const useGameStore = create<GameStore>((commit, get) => {
     }
     const nextClub={...club};
     convertMle(nextClub,state.cba,amount);
-    const converted=nextClub.finance!==club.finance;
+    const market = nextClub.finance !== club.finance && state.freeAgency && nextClub.finance?.usage
+      ? { ...state.freeAgency, teamExceptions: { ...state.freeAgency.teamExceptions, [club.id]: nextClub.finance.usage } }
+      : state.freeAgency;
+    const conflict = updated.qoExtended && reservedIssue([nextClub], nextFAs, market, state.cba);
+    if (conflict) {
+      set({ toast: { message: conflict, tone: 'error' } });
+      return;
+    }
     set({
-      ...(converted && state.freeAgency && nextClub.finance?.usage ? {
-        teams:state.teams.map(t=>t.id===club.id?nextClub:t),
-        freeAgency:{...state.freeAgency,teamExceptions:{...state.freeAgency.teamExceptions,[club.id]:nextClub.finance.usage}},
+      ...(market !== state.freeAgency ? {
+        teams: state.teams.map(t=>t.id === club.id ? nextClub : t),
+        freeAgency: market,
       } : {}),
       freeAgents: nextFAs,
       toast: {
         message: updated?.qoExtended
-          ? `${target.name}에게 퀄리파잉 오퍼(QO)를 부여해 RFA 48시간 매칭 권한을 확보했습니다.`
+          ? `${target.name}에게 퀄리파잉 오퍼(QO)를 부여해 RFA 매칭 권한을 확보했습니다.`
           : `${target.name}의 퀄리파잉 오퍼를 철회했습니다. (완전 자유계약 UFA 전환)`,
         tone: 'info',
       },
@@ -4532,23 +4561,32 @@ export const useGameStore = create<GameStore>((commit, get) => {
     if (!offer) return;
     const fa = state.freeAgents.find((f) => f.id === offer.faId);
     const userTeam = state.teams.find((t) => t.id === state.userTeamId);
-    if (!fa || !userTeam || fa.prevTeamId !== userTeam.id) return;
+    if (!fa || !userTeam || fa.prevTeamId !== userTeam.id || offer.teamId === userTeam.id ||
+        (offer.rfaMatchDeadline && offer.rfaMatchDeadline < state.freeAgency.currentDate)) return;
 
-    if (match) {
-      const after=apronPay(userTeam)+outstandingQo(userTeam,state.freeAgents,fa.id)+offer.firstYearSalary;
-      if (userTeam.hardCap === '1st' && after > state.cba.firstApron) {
-        set({ toast: { message: '1st Apron 하드캡 초과로 오퍼시트를 매칭할 수 없습니다.', tone: 'error' } });
-        return;
-      }
-      if (userTeam.hardCap === '2nd' && after > state.cba.secondApron) {
-        set({ toast: { message: '2nd Apron 하드캡 초과로 오퍼시트를 매칭할 수 없습니다.', tone: 'error' } });
-        return;
-      }
+    const approved = match ? matchPreview(userTeam, fa, offer, state.freeAgents, state.cba, state.freeAgency) : offer;
+    if (!approved) {
+      set({ toast: { message: '매칭 가능한 권리·급여 여유 또는 명단 자리가 없습니다.', tone: 'error' } });
+      return;
     }
-
-    const approved=match?matchingOffer(userTeam,fa,offer,state.freeAgents,state.cba,state.freeAgency):offer;
-    if(!approved){set({toast:{message:'매칭 가능한 권리·급여 여유 또는 명단 자리가 없습니다.',tone:'error'}});return}
-    const finalOffer:FaContractOffer={...approved,status:match?'matched':'signed'};
+    if (state.freeAgency.isMoratorium) {
+      const pending: FaContractOffer = { ...approved, status: 'verbal_agreed' };
+      const message = `${fa.name} 매칭 ${match ? '결정' : '포기'} · ${pending.teamAbbr} 계약은 7월 6일 발효 예정`;
+      const log: ActivityLog = {
+        id: 'rfa-decided-' + offer.id, date: state.freeAgency.currentDate, type: 'system', message
+      };
+      set({
+        freeAgency: {
+          ...state.freeAgency,
+          offers: [...state.freeAgency.offers.filter(o => o.faId !== fa.id), pending],
+        },
+        logs: [log, ...state.logs].slice(0, 200),
+        toast: { message, tone: 'info' },
+      });
+      await get().saveToSlot(0, '자동 저장 (AUTO)');
+      return;
+    }
+    const finalOffer: FaContractOffer = { ...approved, status: match ? 'matched' : 'signed' };
 
     const fin = finalizeFaSigningOnState({
       teams: state.teams,
@@ -4596,49 +4634,36 @@ export const useGameStore = create<GameStore>((commit, get) => {
     }
     let faState = state.freeAgency;
 
-    // 위임하더라도 같은 7월 일정을 거치며 구두 합의·48시간 매칭·예외 소진을 순서대로 적용한다.
-    const marketLogs:ActivityLog[]=[];
-    const marketInbox:InboxMessage[]=[];
-    const alarm = wireAlarm(state);
-    for(let i=0;i<31&&faState.currentDate<faState.closingDate;i++){
-      const day=advanceFreeAgencyDay({teams,freeAgents,freeAgency:faState,userTeamId:delegate?null:state.userTeamId,cba:state.cba});
-      teams=day.teams;
-      freeAgents=day.freeAgents;
-      faState=day.freeAgency;
-      marketLogs.unshift(...day.logs);
-      if (alarm) {
-        marketInbox.unshift(...day.inboxMessages);
-        if (alarm.date === faState.currentDate) {
-          set({
-            teams, freeAgents, freeAgency: faState, currentDate: faState.currentDate,
-            logs: [...marketLogs, ...state.logs].slice(0, 200),
-            inbox: [...marketInbox, ...state.inbox].slice(0, 80),
-            ...wireNotice(alarm, faState.currentDate),
-          });
-          await get().saveToSlot(0, '자동 저장 (AUTO)');
-          return;
-        }
-      }
+    // 신규 매칭 통보와 이미 받은 문서는 직접 결정할 기회를 남긴다.
+    if (!delegate && incomingSheet(faState, freeAgents, state.userTeamId)) {
+      set({ activeTab: 'fa', toast: { message: '먼저 자팀 RFA 오퍼시트의 매칭 여부를 선택하세요.', tone: 'error' } });
+      return;
     }
-    // Auto-settle any remaining verbal agreements or open RFA offer sheets
-    if (faState) {
-      const pendingSettles = faState.offers.filter(
-        (o) => o.status === 'verbal_agreed' || o.status === 'offer_sheet_rfa'
-      );
-      for (const off of pendingSettles) {
-        if (!freeAgents.some((f) => f.id === off.faId)) continue;
-        const fin = finalizeFaSigningOnState({
-          teams,
-          freeAgents,
-          freeAgency: faState,
-          offer: off,
-          cba: state.cba,
-          date: faState.currentDate,
+    const marketLogs: ActivityLog[] = [];
+    const marketInbox: InboxMessage[] = [];
+    const alarm = wireAlarm(state);
+    for (let i = 0; i < 35 && canAdvanceMarket(faState); i++) {
+      const day = advanceFreeAgencyDay({
+        teams, freeAgents, freeAgency: faState, userTeamId: delegate ? null : state.userTeamId, cba: state.cba,
+      });
+      teams = day.teams;
+      freeAgents = day.freeAgents;
+      faState = day.freeAgency;
+      marketLogs.unshift(...day.logs);
+      marketInbox.unshift(...day.inboxMessages);
+      const sheet = !delegate && incomingSheet(faState, freeAgents, state.userTeamId);
+      if (sheet || alarm?.date === faState.currentDate || (i === 34 && canAdvanceMarket(faState))) {
+        set({
+          teams, freeAgents, freeAgency: faState, currentDate: faState.currentDate,
+          logs: [...marketLogs, ...state.logs].slice(0, 200),
+          inbox: [...marketInbox, ...state.inbox].slice(0, 80),
+          ...(sheet ? {
+            activeTab: 'fa' as const,
+            toast: { message: `자팀 RFA 오퍼시트 도착 · ${sheet.rfaMatchDeadline} 23:59 ET 마감`, tone: 'error' as const },
+          } : wireNotice(alarm, faState.currentDate)),
         });
-        teams = fin.teams;
-        freeAgents = fin.freeAgents;
-        faState = fin.freeAgency;
-        if(fin.rejected)marketLogs.push({id:'defer-'+off.id,type:'system',date:faState.currentDate,message:'[FA 계약 보류] '+fin.signing.faName+' · '+fin.rejected});
+        await get().saveToSlot(0, '자동 저장 (AUTO)');
+        return;
       }
     }
 

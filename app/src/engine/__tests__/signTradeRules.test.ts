@@ -70,6 +70,27 @@ function setup() {
   return { rec, orig, fa, freeAgency, proposal, params, check };
 }
 describe('사인앤트레이드의 제안과 실제 정산', () => {
+  it('원구단이 타팀 RFA 오퍼시트에 확보해 둔 마지막 자리를 보상 선수로 채우지 않는다', () => {
+    const { orig, fa, freeAgency, params, check } = setup();
+    orig.players.push({ ...orig.players[0], id: '14번째' });
+    orig.payroll = payroll(orig);
+    const other = { ...fa, id: '타팀 RFA', isRfa: true, prevTeamId: 'CLE' };
+    params.freeAgents.push(other);
+    expect(check().valid).toBe(true);
+    freeAgency.offers.push({
+      id: 'reserved', faId: other.id, teamId: orig.id, teamAbbr: orig.abbr, years: 2, option: 'none',
+      firstYearSalary: cba.vetMinCapHit, totalValue: cba.vetMinCapHit * 2, annualRaisePct: 0, hasNtc: false,
+      exceptionUsed: 'vet_min', submittedDate: '2027-07-03', status: 'offer_sheet_rfa', interestScore: 82,
+      rfaMatchDeadline: '2027-07-07',
+    });
+    const before = structuredClone(params);
+    expect(check().reasons.join(' ')).toContain('대기분');
+    expect(() => applySignAndTrade({ ...params, season: '2027-28' })).toThrow('대기분');
+    expect(params).toEqual(before);
+    orig.players.pop();
+    orig.payroll = payroll(orig);
+    expect(check().valid).toBe(true);
+  });
   it('납세 MLE를 쓴 영입 구단은 급여가 줄어도 사인앤트레이드로 영입할 수 없다', () => {
     const { rec, params, freeAgency, check } = setup();
     const used = { ...createEmptyExceptionUsage(), taxMleUsed: 1_000_000 };

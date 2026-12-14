@@ -346,7 +346,7 @@ export function validateMultiTeamTradeCBA(
       const pl = team.players.find((p) => p.id === tr.playerId);
       const dest = teamsMap.get(tr.toTeamId);
       if (pl && dest) {
-        const issue = tradeRestriction(pl,currentDate) ?? consentRefusal(pl,dest,leagueYear(currentDate));
+        const issue = tradeRestriction(pl,currentDate) ?? consentRefusal(pl,dest,leagueYear(currentDate),currentDate);
         if (issue) teamReasons.push(issue);
       }
     }

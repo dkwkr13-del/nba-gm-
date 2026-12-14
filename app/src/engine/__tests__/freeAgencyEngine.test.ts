@@ -37,7 +37,7 @@ function setupJuly2027() {
   return rolloverToNextSeason(baseTeams, structuredClone(leagueData.freeAgents), leagueData.cba, 2027);
 }
 
-describe('Phase 6A: July Free Agency, Cap Holds, RFA 48h Matching, CBA Exceptions & Sign-and-Trade (BYC)', () => {
+describe('Phase 6A: July Free Agency, Cap Holds, RFA Matching, CBA Exceptions & Sign-and-Trade (BYC)', () => {
   it('generates Bird Rights, RFA QO & Cap Holds on rollover and unlocks Cap Space via Renounce', () => {
     const rolled = setupJuly2027();
     const cba = rolled.cba;
@@ -339,7 +339,7 @@ describe('Phase 6A: July Free Agency, Cap Holds, RFA 48h Matching, CBA Exception
     expect(applied.freeAgency.teamExceptions['LAL'].sntAcquired).toBe(true);
   });
 
-  it('progresses July 1-5 Moratorium verbal agreements into official July 6 signings and resolves RFA 48h clocks', () => {
+  it('progresses July 1-5 Moratorium verbal agreements into official July 6 signings and honors stored RFA deadlines', () => {
     const rolled = setupJuly2027();
     const cba = rolled.cba;
     const init = createInitialFreeAgencyState({
@@ -421,7 +421,7 @@ describe('Phase 6A: July Free Agency, Cap Holds, RFA 48h Matching, CBA Exception
     expect(teams.find((t) => t.id === 'BOS')!.players.some((p) => p.name === ufa.name)).toBe(true);
     expect(freeAgents.some((f) => f.id === ufa.id)).toBe(false);
 
-    // Advance 2 more days -> July 8 (48-hour RFA matching deadline resolves cleanly!)
+    // 구 저장의 7월 8일 통보를 그대로 적용한다. 신규 시트 시각은 rfaRules.test에서 검사한다.
     for (let d = 0; d < 2; d++) {
       const step = advanceFreeAgencyDay({ teams, freeAgents, freeAgency: faState, userTeamId: 'BOS', cba });
       teams = step.teams;

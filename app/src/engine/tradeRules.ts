@@ -8,6 +8,7 @@ import type {
   Team,
 } from '../types/game';
 import { addDaysIso } from '../utils/format';
+import { rfaTradeTerms } from './rfaRules';
 import { openingSignature } from './contractRecord';
 import { endYear, leagueYear, protectedSalary, salaryLines, type SalaryRow } from './financeBook';
 import { regularSeasonStart, regularSeasonEnd, summerCapYear } from './seasonDates';
@@ -83,16 +84,27 @@ export function hasConsentRight(p: Player, year: number) {
   return !p.salarySchedule?.some((r) => r.year === year + 1 && r.decided === 'exercise');
 }
 
-export function consentRefusal(p: Player, destination: Team, year: number) {
+export function consentRefusal(p: Player, destination: Team, year: number, date: string) {
+  const matched = rfaTradeTerms(p, date);
+  if (matched?.bidder === destination.id) {
+    return (
+      p.name +
+      ' · 매칭한 오퍼시트의 제안 구단 ' +
+      destination.abbr +
+      '에는 ' +
+      matched.until +
+      '부터 이적할 수 있습니다.'
+    );
+  }
   const ntc = p.contract.toUpperCase().includes('NTC');
-  if (!ntc && !hasConsentRight(p, year)) return;
+  if (!ntc && !matched?.consent && !hasConsentRight(p, year)) return;
   const games = (destination.wins ?? 0) + (destination.losses ?? 0);
   if (destination.gm.direction.includes('Contender') && (games < 12 || destination.wins / games >= 0.54))
     return;
   return (
     p.name +
     ' 선수가 ' +
-    (ntc ? '노트레이드 조항(NTC)' : '단년 재계약 동의권') +
+    (ntc ? '노트레이드 조항(NTC)' : matched?.consent ? 'RFA 매칭 후 이적 동의권' : '단년 재계약 동의권') +
     '을 행사해 ' +
     destination.abbr +
     ' 이적을 거부했습니다.'

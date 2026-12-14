@@ -181,7 +181,7 @@ export function validateDraftNightTrade(params: {
     const outStd = outPlayers.filter((p) => !p.isTwoWay);
     const inStd = inPlayers.filter((p) => !p.isTwoWay);
     for (const pl of outPlayers) {
-      const problem = tradeRestriction(pl,date) ?? consentRefusal(pl,other,offseason.draftYear-1);
+      const problem = tradeRestriction(pl,date) ?? consentRefusal(pl,other,offseason.draftYear-1,date);
       if (problem) reasons.push(problem);
     }
     const match = salaryMatch(team,outStd,inStd,cba,date);

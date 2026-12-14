@@ -1473,7 +1473,7 @@ button {
   background: rgba(56, 189, 248, 0.12);
 }
 
-/* Phase 6A: July Free Agency, Cap Holds, RFA 48h Matching & Sign-and-Trade */
+/* Phase 6A: July Free Agency, Cap Holds, RFA Matching & Sign-and-Trade */
 .cba-gauge-wrap {
   display: flex;
   flex-direction: column;
@@ -1681,6 +1681,24 @@ button {
     position: static;
   }
 }
+#rfa-clock {
+  border: 1px solid #87663c;
+  background: linear-gradient(105deg, #312622, #1a2132);
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  padding: 12px;
+  color: #d6dce8;
+}
+.rfa-due, .rfa-due strong, .rfa-when { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rfa-due { justify-content: space-between; color: #ffe098; font-size: 13px; }
+.rfa-when button[aria-pressed=true] { background: #ffdb88; color: #221b14; border-color: #ffdb88; }
+.rfa-conditions { color: #d3ddec; font-size: 12px; line-height: 1.6; margin-top: 4px; }
+.rfa-today { display: block; margin-top: 5px; color: #ffadbe; font-size: 13px; }
+.rfa-offer-row > div { min-width: 0; }
+.rfa-offer-row .badge { white-space: normal; line-height: 1.4; }
 .rfa-urgent-banner {
   background: linear-gradient(135deg, rgba(232, 23, 75, 0.16), rgba(253, 185, 39, 0.1));
   border: 1px solid rgba(232, 23, 75, 0.55);

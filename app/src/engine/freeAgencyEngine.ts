@@ -1,4 +1,5 @@
 import { medicalRecord } from './injurySites';
+import { canAdvanceMarket, isOutsideRfa, limitedOfferSheet, rfaClock } from './rfaRules';
 import {signedService,qualifyingOffer,qualifiesForNtc} from './contractRecord';
 import {targetSize} from './twoWaySeason';
 import {bidBudget,makeBidRoom} from './aiFinance';
@@ -179,6 +180,7 @@ export function buildExpiringFreeAgentMeta(
 }
 
 export interface TeamCapSheet {
+  teamId: string;
   committedPayroll: number;
   apronPayroll: number;
   qualifyingTotal: number;
@@ -292,6 +294,7 @@ export function computeTeamCapSheet(
   const canAcquireSnt = !isOverFirst && !spentTaxpayerMle(team,usage);
 
   return {
+    teamId: team.id,
     committedPayroll,
     apronPayroll,
     qualifyingTotal,
@@ -351,7 +354,9 @@ export function getExceptionCeilingForFa(
   sheet: TeamCapSheet,
   cba: CBAConfig
 ): { allowed: boolean; maxSalary: number; maxYears: number; raisePct: number; hardCapTrigger: '1st' | '2nd' | null; reason?: string } {
-  const playerMax = getPlayerMaxSalary(fa.age, cba,fa.serviceYears);
+  const playerMax = limitedOfferSheet(fa, sheet.teamId)
+    ? cba.nonTaxMle
+    : getPlayerMaxSalary(fa.age, cba, fa.serviceYears);
 
   if (exc==='qualifying') {
     const allowed=!!(fa.qoSalary&&fa.qoExtended&&fa.isRfa&&!fa.renounced);
@@ -416,6 +421,9 @@ export function getExceptionCeilingForFa(
   }
 
   if (exc === 'two_way') {
+    if (isOutsideRfa(fa, sheet.teamId)) {
+      return {allowed:false,maxSalary:0,maxYears:2,raisePct:0,hardCapTrigger:null,reason:'타 구단 RFA 오퍼시트는 투웨이 계약으로 제시할 수 없습니다.'};
+    }
     if (sheet.twCount >= 3) {
       return { allowed: false, maxSalary: 0, maxYears: 2, raisePct: 0, hardCapTrigger: null, reason: '투웨이 슬롯(3/3)이 가득 찼습니다.' };
     }
@@ -498,7 +506,7 @@ export function validateFaContractOffer(params: {
   }
 
   // RFA Offer Sheet must be at least 2 years (excluding option) if from opposing team
-  if (fa.isRfa && fa.prevTeamId && fa.prevTeamId !== team.id && years - Number(params.option!=='none') < 2 && !isTwoWay) {
+  if (isOutsideRfa(fa,team.id) && years - Number(params.option!=='none') < 2 && !isTwoWay) {
     reasons.push('NBA CBA 규정상 타 구단 RFA 오퍼시트는 옵션 제외 최소 2년 이상 계약이어야 합니다.');
   }
 
@@ -645,8 +653,8 @@ export function evaluateFaOfferInterest(params: {
   let agentComment = '';
   let counterAsk: FaInterestEvaluation['counterAsk'];
 
-  const playerMax = getPlayerMaxSalary(fa.age, cba, fa.serviceYears);
-  const rfaMinimum = fa.isRfa && fa.prevTeamId && fa.prevTeamId !== team.id ? 3 : 2;
+  const playerMax = limitedOfferSheet(fa,team.id) ? cba.nonTaxMle : getPlayerMaxSalary(fa.age, cba, fa.serviceYears);
+  const rfaMinimum = isOutsideRfa(fa,team.id) ? 3 : 2;
   const counterYears = Math.max(years, preferredYears, rfaMinimum);
   const canImprove = firstYearSalary < playerMax || years < counterYears || option !== 'PO';
   if (interestScore >= 74) {
@@ -769,7 +777,8 @@ export function finalizeFaSigningOnState(params: {
   signing: CompletedFaSigning;
   rejected?: string;
 } {
-  const { offer, cba, date, wasRfaMatch, wasSignAndTrade, fromTeamId } = params;
+  const { offer, cba, date, wasSignAndTrade, fromTeamId } = params;
+  const wasRfaMatch = offer.matchedBidder ? true : params.wasRfaMatch;
   // 서명 구단 외의 선수 명단과 7년치 원장은 변경하지 않는다.
   const nextTeams = params.teams.map(t=>t.id===offer.teamId?{...t,players:[...t.players]}:t);
   const nextFaState:FreeAgencyState = {...params.freeAgency,offers:params.freeAgency.offers.map(o=>({...o})),teamExceptions:{...params.freeAgency.teamExceptions},completedSignings:[...params.freeAgency.completedSignings]};
@@ -852,9 +861,13 @@ export function finalizeFaSigningOnState(params: {
         date,
         teamAbbr: team.abbr,
         type: histType,
+        ...(!wasSignAndTrade && (wasRfaMatch || isOutsideRfa(fa, team.id)) && { offerSheet: true }),
+        ...(wasRfaMatch && offer.matchedBidder && {matchedBidder:offer.matchedBidder}),
         ...qualifyingWindow(fa,team.id,offer.firstYearSalary,offer.years,offer.option,offer.exceptionUsed,
           signingOverCap(team,params.freeAgents,fa,offer.firstYearSalary,cba),cba),
-        summary: histSummary,
+        summary: histSummary + (wasRfaMatch && offer.matchedBidder
+          ? ' · 1년간 ' + offer.matchedBidder + ' 이적 불가'
+          : !wasSignAndTrade && isOutsideRfa(fa, team.id) ? ' · 오퍼시트 확정' : ''),
         annualSalary: isTwoWay ? cba.twoWaySalary : offer.firstYearSalary,
       },
     ],
@@ -914,6 +927,62 @@ export function finalizeFaSigningOnState(params: {
   nextFaState.completedSignings.unshift(signing);
 
   return { teams: nextTeams, freeAgents: nextFreeAgents, freeAgency: nextFaState, signing };
+}
+
+// 보류된 계약도 슬롯과 계약 수단을 점유한다. 저장·뉴스·의향 평가는 하지 않고
+// 실제 발효 때와 같은 장부를 순서대로 적용해 전원이 합류하는 경우를 검산한다.
+function projectAgreements(
+  teams: Team[], freeAgents: FreeAgent[], freeAgency: FreeAgencyState, cba: CBAConfig
+) {
+  const prior = freeAgency.offers
+    .filter(o => committed(o) && teams.some(t => t.id === o.teamId))
+    .sort((a,b) => Number(a.status === 'offer_sheet_rfa') - Number(b.status === 'offer_sheet_rfa') ||
+      (a.rfaMatchDeadline ?? '').localeCompare(b.rfaMatchDeadline ?? ''));
+  const projected = { teams, freeAgents, freeAgency };
+  let issue: string | undefined;
+  for (const offer of prior) {
+    const next = finalizeFaSigningOnState({
+      ...projected, offer, cba,
+      date: offer.status === 'verbal_agreed' ? freeAgency.moratoriumEndDate : offer.rfaMatchDeadline ?? freeAgency.currentDate,
+    });
+    if (next.rejected) {
+      issue = `${offer.teamAbbr} 구두 합의·매칭 대기분 반영 후 ${next.rejected}`;
+      break;
+    }
+    projected.teams = next.teams;
+    projected.freeAgents = next.freeAgents;
+    projected.freeAgency = next.freeAgency;
+  }
+  return { ...projected, issue, reserved: prior.length > 0 };
+}
+
+export function reservedIssue(
+  teams: Team[], pool: FreeAgent[], market: FreeAgencyState | null, cba: CBAConfig
+) {
+  if (!market) return;
+  return projectAgreements(teams, pool, market, cba).issue;
+}
+
+export function validateCommitments(
+  params: Parameters<typeof validateFaContractOffer>[0],
+  market: FreeAgencyState
+): FaOfferValidationResult {
+  const { team, fa, cba } = params;
+  if (market.offers.some(o => o.faId === fa.id && committed(o))) {
+    return { valid: false, reasons: ['이미 구두 합의 또는 오퍼시트 매칭이 진행 중입니다.'], triggersHardCap: null };
+  }
+  const current = validateFaContractOffer(params);
+  if (!current.valid) return current;
+  const projected = projectAgreements([team], params.freeAgents, market, cba);
+  if (!projected.reserved) return current;
+  if (projected.issue) return { valid: false, reasons: [projected.issue], triggersHardCap: null };
+  const checked = validateFaContractOffer({
+    ...params,
+    team: projected.teams[0],
+    freeAgents: projected.freeAgents,
+    usage: projected.freeAgency.teamExceptions[team.id] ?? params.usage,
+  });
+  return { ...checked, reasons: checked.reasons.map(reason => '구두 합의·매칭 대기분 반영 후 ' + reason) };
 }
 
 // =========================================================================
@@ -1057,7 +1126,7 @@ export function validateSignAndTrade(params: {
   if (origStdAfter > 15) reasons.push(`${origTeam.abbr}: 송출 선수 수령 시 표준 로스터 15명 초과 (${origStdAfter}명)`);
 
   for (const pl of sentPlayers) {
-    const issue = tradeRestriction(pl,freeAgency.currentDate) ?? consentRefusal(pl,origTeam,seasonStartYear);
+    const issue = tradeRestriction(pl,freeAgency.currentDate) ?? consentRefusal(pl,origTeam,seasonStartYear,freeAgency.currentDate);
     if (issue) reasons.push(issue);
   }
 
@@ -1085,7 +1154,7 @@ export function validateSignAndTrade(params: {
     }
   }
 
-  return {
+  const terms: SignAndTradeValidation = {
     valid: reasons.length === 0,
     reasons,
     ...origin,
@@ -1095,6 +1164,15 @@ export function validateSignAndTrade(params: {
     receivingPostPayroll: recPostPayroll,
     receivingPostApron: recPostApron,
   };
+  // 보상 선수와 1차 하드캡을 먼저 반영한 뒤, 두 구단 모두 기존 오퍼시트를 지킬 수 있어야 한다.
+  const involved = (id: string) => id === recTeam.id || id === origTeam.id;
+  if (terms.valid && freeAgency.offers.some(o => committed(o) && involved(o.teamId))) {
+    const { finalized } = stageSignAndTrade({ ...params, season: String(seasonStartYear) }, terms);
+    const issue = finalized.rejected ?? reservedIssue(finalized.teams.filter(t => involved(t.id)),
+      finalized.freeAgents, finalized.freeAgency, cba);
+    if (issue) return { ...terms, valid: false, reasons: [issue] };
+  }
+  return terms;
 }
 
 export function evaluateSignAndTradeAI(params: {
@@ -1155,24 +1233,8 @@ export function evaluateSignAndTradeAI(params: {
   };
 }
 
-export function applySignAndTrade(params: {
-  teams: Team[];
-  freeAgents: FreeAgent[];
-  freeAgency: FreeAgencyState;
-  proposal: SignAndTradeProposal;
-  cba: CBAConfig;
-  season: string;
-}): {
-  teams: Team[];
-  freeAgents: FreeAgent[];
-  freeAgency: FreeAgencyState;
-  record: LeagueTradeRecord;
-  signing: CompletedFaSigning;
-  inboxMessage: InboxMessage;
-} {
+function stageSignAndTrade(params: Parameters<typeof applySignAndTrade>[0], terms: SignAndTradeValidation) {
   const { proposal, cba, season } = params;
-  const terms = validateSignAndTrade({ ...params, seasonStartYear: params.freeAgency.offseasonYear });
-  if (!terms.valid) throw new Error(terms.reasons[0]);
   const fa = params.freeAgents.find((f) => f.id === proposal.faId)!;
   const recTeamOrig = params.teams.find((t) => t.id === proposal.receivingTeamId)!;
   const origTeamOrig = params.teams.find((t) => t.id === proposal.originTeamId)!;
@@ -1233,6 +1295,28 @@ export function applySignAndTrade(params: {
     fromTeamId: origTeamOrig.id,
   });
 
+  return { finalized, fa, recTeamOrig, origTeamOrig, totalValue, outPlayers };
+}
+
+export function applySignAndTrade(params: {
+  teams: Team[];
+  freeAgents: FreeAgent[];
+  freeAgency: FreeAgencyState;
+  proposal: SignAndTradeProposal;
+  cba: CBAConfig;
+  season: string;
+}): {
+  teams: Team[];
+  freeAgents: FreeAgent[];
+  freeAgency: FreeAgencyState;
+  record: LeagueTradeRecord;
+  signing: CompletedFaSigning;
+  inboxMessage: InboxMessage;
+} {
+  const { proposal, cba, season } = params;
+  const terms = validateSignAndTrade({ ...params, seasonStartYear: params.freeAgency.offseasonYear });
+  if (!terms.valid) throw new Error(terms.reasons[0]);
+  const { finalized, fa, recTeamOrig, origTeamOrig, totalValue, outPlayers } = stageSignAndTrade(params, terms);
   if(finalized.rejected)throw new Error(finalized.rejected);
   const record: LeagueTradeRecord = {
     id: `tr-snt-${Date.now()}`,
@@ -1290,12 +1374,14 @@ export function applySignAndTrade(params: {
 
 // 오퍼시트는 상대가 제시한 연봉·인상률·기간을 그대로 유지한다. 원구단 권리 및 한도는 새로 검사한다.
 export function matchingOffer(team:Team,fa:FreeAgent,offer:FaContractOffer,market:FreeAgent[],cba:CBAConfig,state:FreeAgencyState){
-  if(!fa.isRfa||fa.renounced||team.id!==fa.prevTeamId||team.id===offer.teamId)return;
+  if(!fa.isRfa||fa.renounced||team.id!==fa.prevTeamId||team.id===offer.teamId||fa.id!==offer.faId)return;
+  const others = {...state, offers: state.offers.filter(o => o.id !== offer.id)};
   const usage=state.teamExceptions[team.id]??team.finance?.usage??createEmptyExceptionUsage();
-  const options:FaExceptionType[]=['full_bird','early_bird','non_bird','cap_space','non_tax_mle','room_mle','tax_mle','bae','vet_min'];
+  // 제11조 5(c). 매칭은 원소속팀의 버드 계열 권리, 캡 공간 또는 최저연봉 예외로만 가능하다.
+  const options:FaExceptionType[]=['full_bird','early_bird','non_bird','cap_space','vet_min'];
   for(const exceptionUsed of options){
-    const candidate:FaContractOffer={...offer,teamId:team.id,teamAbbr:team.abbr,exceptionUsed};
-    const valid=validateFaContractOffer({team,fa,freeAgents:market,cba,usage,...candidate});
+    const candidate:FaContractOffer={...offer,teamId:team.id,teamAbbr:team.abbr,exceptionUsed,matchedBidder:offer.teamId};
+    const valid=validateCommitments({team,fa,freeAgents:market,cba,usage,...candidate},others);
     if(valid.valid)return candidate;
   }
 }
@@ -1379,7 +1465,12 @@ function runAiBiddingWave(params: {
     if (curDate < twoDaysAfter) continue;
 
     const buyer=teams.find(t=>t.id===off.teamId);
-    if(!buyer||bidBudget(buyer,fa,params.cba)<off.firstYearSalary){
+    if (!buyer || bidBudget(buyer,fa,params.cba) < off.firstYearSalary ||
+        !validateCommitments({
+          team: buyer, fa, freeAgents, cba: params.cba,
+          usage: faState.teamExceptions[buyer.id] ?? buyer.finance?.usage ?? createEmptyExceptionUsage(),
+          ...off,
+        }, faState).valid) {
       const ref=faState.offers.find(o=>o.id===off.id);
       if(ref)ref.status='declined';
       continue;
@@ -1389,19 +1480,17 @@ function runAiBiddingWave(params: {
       const targetRef = faState.offers.find((o) => o.id === off.id);
       if (targetRef) {
         targetRef.status = 'offer_sheet_rfa';
-        targetRef.rfaMatchDeadline = faState.isMoratorium
-          ? addDaysIso(faState.moratoriumEndDate, 2)
-          : addDaysIso(curDate, 2);
+        Object.assign(targetRef, rfaClock(faState));
         inboxMessages.push({
           id: `msg-rfa-sheet-${off.id}`,
           date: curDate,
           category: 'scouting',
           senderName: `${off.teamAbbr} 구단 오퍼시트 통보`,
           senderRole: 'RFA Offer Sheet Alert',
-          subject: `[긴급 · 48시간 매칭] ${fa.name}, ${off.teamAbbr} 오퍼시트(${off.years}년 ${formatMillions(off.totalValue)}) 서명!`,
+          subject: `[긴급 · RFA 매칭] ${fa.name}, ${off.teamAbbr} 오퍼시트(${off.years}년 ${formatMillions(off.totalValue)}) 서명!`,
           body:
             `우리 구단 제한적 자유계약선수(RFA) ${fa.name} (${fa.pos})가 ${off.teamAbbr}의 ${off.years}년 총액 ${formatMillions(off.totalValue)} (첫해 ${formatMillions(off.firstYearSalary)}) 오퍼시트에 서명했습니다!\n\n` +
-            `• 매칭 마감 시한: ${targetRef.rfaMatchDeadline} (48시간)\n` +
+            `• ${targetRef.rfaMatchDeadline} 미국 동부시간 23시 59분까지 매칭 가능\n` +
             `• [FA 시장] 탭에서 [오퍼시트 매칭 (잔류)] 또는 [매칭 포기]를 결정해 주세요.`,
           read: false,
           requiresAction: false,
@@ -1431,6 +1520,7 @@ function runAiBiddingWave(params: {
           ref.teamId = signingOffer.teamId;
           ref.teamAbbr = signingOffer.teamAbbr;
           ref.exceptionUsed=signingOffer.exceptionUsed;
+          if(match)ref.matchedBidder=match.matchedBidder;
           ref.status = 'verbal_agreed';
         }
       } else {
@@ -1574,7 +1664,7 @@ function runAiBiddingWave(params: {
       // 보유권을 지닌 상위 선수나 큰 캡 공간을 활용할 때 마지막 자리를 지킨다.
       if(day<=15&&roster>=14&&fa.ovr<82&&availableTop.some(v=>v.prevTeamId===aiTeam.id&&!v.renounced&&v.ovr>=82))continue;
       const ask = fa.shortMarket?.ask??(fa.askingSalary || computeFaMarketSalary(fa.ovr, fa.age, params.cba))*(1-wait*(fa.ovr>=85?.006:.01));
-      const promised=faState.offers.filter(o=>o.teamId===aiTeam.id&&o.faId!==fa.id&&o.status==='verbal_agreed');
+      const promised=faState.offers.filter(o=>o.teamId===aiTeam.id&&o.faId!==fa.id&&committed(o));
       if(promised.length)picked.maxSal-=promised.reduce((n,o)=>n+Math.max(0,o.firstYearSalary-params.cba.vetMinCapHit),0);
       if (picked.maxSal < ask * (fa.shortMarket?1:.72)) continue;
 
@@ -1684,7 +1774,7 @@ export function createInitialFreeAgencyState(params: {
       `• 새 시즌 샐러리캡: ${formatMillions(cba.salaryCap)} / 사치세 ${formatMillions(cba.luxuryTax)} / 1st Apron ${formatMillions(cba.firstApron)} / 2nd Apron ${formatMillions(cba.secondApron)}\n` +
       `• 자팀 만료 FA: ${userExpiringCount}명 (RFA ${userRfaCount}명 포함 · 캡 홀드 적용 중)\n` +
       `• 7월 1일~5일: 구두 합의(Verbal Agreement) 및 사인앤트레이드(S&T) 조율 기간\n` +
-      `• 7월 6일: 모라토리엄 공식 해제 → 구두 합의 일괄 계약 발효 및 RFA 48시간 매칭 개시!`,
+      `• 7월 6일: 모라토리엄 공식 해제 → 구두 합의 일괄 계약 발효 · 모라토리엄 중 받은 RFA 오퍼시트는 7월 7일 밤까지 매칭 가능`,
     read: false,
     requiresAction: false,
     quickLinkTab: 'fa',
@@ -1702,8 +1792,8 @@ export function createInitialFreeAgencyState(params: {
 
 /**
  * Advances July Free Agency by 1 day:
- * - On July 6: lifts Moratorium, officially signs all verbal agreements, starts 48h RFA clocks
- * - Checks expired RFA 48h matching deadlines (AI decides Match vs Walk; un-answered User RFA expires)
+ * - 모라토리엄 해제 시 구두 합의를 발효한다. 매칭 기한은 실제 오퍼시트 접수 시점에 정한다.
+ * - 원소속팀이 결정할 수 있는 마지막 날이 지난 뒤 미응답 건을 처리한다.
  * - Runs a daily AI competitive bidding wave
  */
 export function advanceFreeAgencyDay(params: {
@@ -1726,7 +1816,7 @@ export function advanceFreeAgencyDay(params: {
   const inboxMessages: InboxMessage[] = [];
   const logs: ActivityLog[] = [];
 
-  if (faState.currentDate >= faState.closingDate) {
+  if (!canAdvanceMarket(faState)) {
     return { teams, freeAgents, freeAgency: faState, inboxMessages, logs, moratoriumJustLifted: false };
   }
 
@@ -1736,7 +1826,7 @@ export function advanceFreeAgencyDay(params: {
   faState.isMoratorium = nextDate < faState.moratoriumEndDate;
   const moratoriumJustLifted = wasMoratorium && !faState.isMoratorium;
 
-  // 1. On July 6 Moratorium Lift: execute all verbal agreements + start 48h clock on queued RFA offer sheets
+  // 모라토리엄 중의 합의를 발효한다. 기존 저장에서 통보한 마감일은 보존한다.
   if (moratoriumJustLifted) {
     const verbalOffers = faState.offers.filter((o) => o.status === 'verbal_agreed');
     let liftedCount = 0;
@@ -1766,12 +1856,6 @@ export function advanceFreeAgencyDay(params: {
       });
     }
 
-    for (const o of faState.offers) {
-      if (o.status === 'offer_sheet_rfa') {
-        o.rfaMatchDeadline = addDaysIso(nextDate, 2);
-      }
-    }
-
     inboxMessages.push({
       id: `msg-moratorium-lift-${nextDate}`,
       date: nextDate,
@@ -1781,7 +1865,7 @@ export function advanceFreeAgencyDay(params: {
       subject: `[공식 발표] 7월 6일 FA 모라토리엄 해제! 구두 합의 ${liftedCount}건 공식 발효`,
       body:
         `7월 6일 모라토리엄이 공식 해제되어 구두 합의된 계약 ${liftedCount}건이 정식 발효되었습니다.\n` +
-        `• 이제부터 UFA 합의는 즉시 로스터에 반영되며, RFA 오퍼시트는 제출 시점부터 48시간(2일) 매칭 카운트다운이 시작됩니다.`,
+        `• UFA 합의는 즉시 로스터에 반영됩니다. RFA 오퍼시트는 미국 동부시간 정오 전 접수 시 다음 날, 이후 접수 시 이틀 뒤 밤에 마감합니다.`,
       read: false,
       requiresAction: false,
       quickLinkTab: 'fa',
@@ -1789,17 +1873,22 @@ export function advanceFreeAgencyDay(params: {
     });
   }
 
-  // 2. Check RFA 48-hour matching deadlines (post-moratorium)
+  // AI는 마감일에 결정한다. 사용자에게는 마감일의 마지막 행동까지 보장한다.
   if (!faState.isMoratorium) {
-    const dueRfas = faState.offers.filter(
-      (o) => o.status === 'offer_sheet_rfa' && o.rfaMatchDeadline && nextDate >= o.rfaMatchDeadline
-    );
+    const dueRfas = faState.offers.filter(o => o.status === 'offer_sheet_rfa');
     for (const rfaOff of dueRfas) {
       const fa = freeAgents.find((f) => f.id === rfaOff.faId);
-      if (!fa) continue;
+      if (!fa) {
+        faState.offers = faState.offers.filter(o => o.id !== rfaOff.id);
+        continue;
+      }
+      // 기한 정보가 없는 구버전은 제안일로 계산한다. 이미 통보한 날짜는 덮어쓰지 않는다.
+      rfaOff.rfaMatchDeadline ??= rfaClock({...faState,currentDate:rfaOff.submittedDate}).rfaMatchDeadline;
+      if (nextDate < rfaOff.rfaMatchDeadline ||
+          (nextDate === rfaOff.rfaMatchDeadline && fa.prevTeamId === params.userTeamId)) continue;
 
       if (fa.prevTeamId === params.userTeamId) {
-        // User let 48h deadline pass -> rival wins player
+        // 사용자가 기한까지 매칭하지 않아 제안 구단이 영입한다.
         const fin = finalizeFaSigningOnState({
           teams,
           freeAgents,
@@ -1827,8 +1916,8 @@ export function advanceFreeAgencyDay(params: {
           category: 'scouting',
           senderName: 'NBA 리그 사무국',
           senderRole: 'RFA Deadline Expired',
-          subject: `[RFA 이적 확정] ${fa.name} 48시간 매칭 기한 만료 → ${rfaOff.teamAbbr} 합류`,
-          body: `${fa.name} 선수의 48시간 매칭 시한이 종료되어 ${rfaOff.teamAbbr}로의 이적이 공식 확정되었습니다.`,
+          subject: `[RFA 이적 확정] ${fa.name} 매칭 기한 만료 → ${rfaOff.teamAbbr} 합류`,
+          body: `${fa.name} 선수의 매칭 시한이 종료되어 ${rfaOff.teamAbbr}로의 이적이 공식 확정되었습니다.`,
           read: false,
           requiresAction: false,
           quickLinkTab: 'fa',
@@ -1884,7 +1973,7 @@ export function advanceFreeAgencyDay(params: {
           senderRole: 'RFA Match Resolution',
           subject: msgSub,
           body: aiMatches
-            ? `${originTeam?.name}가 48시간 내에 ${fa.name} 선수의 ${rfaOff.years}년 ${formatMillions(rfaOff.totalValue)} 오퍼시트를 공식 매칭하여 잔류시켰습니다.`
+            ? `${originTeam?.name}가 기한 내에 ${fa.name} 선수의 ${rfaOff.years}년 ${formatMillions(rfaOff.totalValue)} 오퍼시트를 공식 매칭하여 잔류시켰습니다.`
             : `${originTeam?.name}가 ${fa.name} 선수의 오퍼시트 매칭을 포기했습니다! ${fa.name} 선수가 우리 구단에 공식 합류했습니다!`,
           read: false,
           requiresAction: false,
@@ -1896,6 +1985,9 @@ export function advanceFreeAgencyDay(params: {
   }
 
   // 3. Daily AI competitive bidding wave
+  if (nextDate > faState.closingDate) {
+    return {teams, freeAgents, freeAgency: faState, inboxMessages, logs, moratoriumJustLifted};
+  }
   const wave = runAiBiddingWave({
     teams,
     freeAgents,
