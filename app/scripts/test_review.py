@@ -13,6 +13,70 @@ spec.loader.exec_module(report)
 
 
 class ReviewCase(TestCase):
+    def test_all_salary_and_minute_distributions_keep_denominators_and_known_medians(
+        self,
+    ):
+        from career_ranges import career_ranges
+        from balance_report import bands
+        import copy
+
+        def observation(minutes, games, pay, share):
+            return dict(
+                min=minutes,
+                gp=games,
+                salary=pay,
+                active=bool(pay),
+                share=share,
+                tw=False,
+                missed=0,
+                starts15=0,
+                retired=False,
+                stars=0,
+            )
+
+        def item(pick, obs):
+            return dict(pick=pick, history=[obs] * 11, ovr=75)
+
+        def template(mode):
+            n = 101 if mode == "default" else 140
+            rows = [
+                item(min(i, 61), observation(i * 2, 1, i * 100_000, 0.01))
+                for i in range(1, 61)
+            ]
+            rows.extend(item(61, observation(0, 0, 0, 0)) for _ in range(n - 60))
+            return dict(mode=mode, cohort=rows, years=[{"league": {}}])
+
+        presets = [template("default"), template("generated")]
+        groups = {
+            label: presets * (count // 2) for label, (count, _) in report.GROUPS.items()
+        }
+        ranges = career_ranges(groups)
+        cohorts = [
+            row for label, paths in groups.items() for row in bands(paths, label)
+        ]
+        report.verify_ranges(ranges, cohorts)
+        for target, change in [
+            (0, dict(n=1)),
+            (0, dict(min_p10=500)),
+            (0, dict(mpg_p90=None)),
+            (0, dict(share_p50=99)),
+            (0, dict(pay_p90=float("inf"))),
+            (0, dict(tw=999)),
+            (0, dict(played=0)),
+            (0, dict(rotation=999)),
+            (0, dict(injured=1)),
+            (0, dict(low=70)),
+            (0, dict(retired=-1)),
+            (25, dict(pay_p50=0)),
+        ]:
+            broken = copy.deepcopy(ranges)
+            broken[target].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                report.verify_ranges(broken, cohorts)
+        for broken in (ranges[:-1], ranges + [ranges[0]], ranges[:-1] + [ranges[0]]):
+            with self.assertRaises(ValueError):
+                report.verify_ranges(broken, cohorts)
+
     def test_scout_replay_requires_the_same_denominators_in_all_nine_views(self):
         def sample(n, mode):
             count = n * {"both": 241, "default": 101, "generated": 140}[mode]

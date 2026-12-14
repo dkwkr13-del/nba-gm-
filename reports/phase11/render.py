@@ -4,6 +4,7 @@ from argparse import ArgumentParser
 from base64 import b64encode
 from hashlib import sha256
 from collections import Counter
+from math import isfinite
 import csv
 import json
 from pathlib import Path
@@ -516,6 +517,76 @@ def validate(rows):
             raise ValueError(f"중복 또는 미완료 경로 {key}")
         seen.add(key)
         digests.add(digest)
+
+
+def verify_ranges(rows, cohorts):
+    """행 누락·백분위 역전과 기존 기수 통계와의 분모 차이를 공개 전에 검사한다."""
+    cuts = (*BANDS, (61, 61))
+    expected = {
+        (name, mode, k, low, high)
+        for name in GROUPS
+        for mode in ("default", "generated")
+        for k in (0, 1, 3, 5, 10)
+        for low, high in cuts
+    }
+
+    def index(data):
+        lookup = {
+            (r["version"], r["mode"], r["after_years"], r["low"], r["high"]): r
+            for r in data
+        }
+        if len(data) != len(lookup) or set(lookup) != expected:
+            raise ValueError("지명 집단 또는 관찰 시점 누락·중복")
+        return lookup
+
+    reference = index(cohorts)
+    keys = index(rows)
+    totals = ("n", "active", "played", "tw", "rotation", "retired", "injured")
+    for key, r in keys.items():
+        label, mode, k, lo, hi = key
+        c = reference[key]
+        careers = GROUPS[label][0] // 2
+        n = careers * ((41 if mode == "default" else 80) if lo == 61 else hi - lo + 1)
+        if (
+            r["n"] != n
+            or r["careers"] != careers
+            or any(r[field] != c[field] for field in ("n", "active", "tw", "careers"))
+            or any(not isinstance(r[t], int) or not 0 <= r[t] <= n for t in totals)
+            or r["tw"] > r["active"]
+            or r["rotation"] > r["played"]
+            or any(
+                abs(100 * r[t] / n - c["pct_" + t]) > 0.00001
+                for t in ("played", "rotation", "retired")
+            )
+        ):
+            raise ValueError(f"기수의 해당 인원 불일치 {key}")
+        if (lo, hi) == (1, 60):
+            bands = [keys[label, mode, k, a, b] for a, b in BANDS if (a, b) != (1, 60)]
+            if any(sum(g[t] for g in bands) != r[t] for t in totals):
+                raise ValueError(f"순위별 합계와 전체가 다릅니다. {key}")
+        for metric in ("min", "gp", "missed", "mpg", "pay", "share"):
+            count = {"mpg": r["played"], "pay": r["active"], "share": r["active"]}.get(
+                metric, n
+            )
+            points = [r[metric + "_p" + str(p)] for p in (10, 50, 90)]
+            if not count:
+                if points != [None, None, None]:
+                    raise ValueError(f"해당 인원 없이 집계된 값 {key} {metric}")
+            elif not all(
+                isinstance(x, (int, float)) and isfinite(x) and x >= 0 for x in points
+            ) or points != sorted(points):
+                raise ValueError(f"백분위 누락·역전 {key} {metric}")
+        for col, other in (
+            ("min_p50", "median_minutes"),
+            ("share_p10", "share_p10"),
+            ("share_p50", "share_median"),
+            ("share_p90", "share_p90"),
+            ("pay_p50", "median_salary"),
+        ):
+            if r[col] != c[other]:
+                raise ValueError(
+                    f"출전 시간이나 급여가 기수 집계와 다릅니다. {key} {col}"
+                )
 
 
 def verify_assignments(paths, records):
@@ -1139,6 +1210,7 @@ def render(data, shots, output):
         officialLoans=load(APP / "audit/assignments.json"),
         images=screenshots(shots),
     )
+    verify_ranges(info["ranges"], info["cohorts"])
     verify_defenses(info["matchups"])
     verify_history(info)
     check_scouts(info["scouts"])
