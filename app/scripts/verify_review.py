@@ -7,6 +7,26 @@ from threading import Thread
 from playwright.sync_api import sync_playwright, expect
 
 
+def exercise_tactics(page):
+    loc = page.locator
+    for tactic in ["adjusted", "fresh"]:
+        page.select_option("#tactic-run", tactic)
+        expect(loc("#tactical tbody tr")).to_have_count(14)
+        rows = loc("#rotation-check tbody tr")
+        expect(rows).to_have_count(3)
+        expect(rows.nth(0)).to_contain_text("기준")
+        expect(rows.nth(1)).to_contain_text("22분 / 26분")
+        expect(rows.nth(2)).to_contain_text("10위 선발")
+        measured = {
+            "adjusted": ["23.16분", "25.76분", "-0.24"],
+            "fresh": ["22.99분", "25.97분", "-2.10"],
+        }
+        for result in measured[tactic]:
+            expect(rows.nth(1)).to_contain_text(result)
+        pressure = loc("#tactical tbody tr").filter(has_text="압박 수비")
+        expect(pressure.locator("td").last).to_have_text("16.7")
+
+
 def exercise_defenses(page, shots):
     loc = page.locator
     select = page.select_option
@@ -478,9 +498,7 @@ def exercise(page, url, shots):
     for phase in ["po", "first", "later", "career_po", "reg"]:
         page.select_option("#game-interval", phase)
         expect(loc("#comparison tbody tr")).to_have_count(12)
-    for tactic in ["adjusted", "fresh"]:
-        page.select_option("#tactic-run", tactic)
-        expect(loc("#tactical tbody tr")).to_have_count(14)
+    exercise_tactics(page)
     exercise_defenses(page, shots)
     for key in ["intro", "screens", "rookies", "career", "claims", "court"]:
         go(key)

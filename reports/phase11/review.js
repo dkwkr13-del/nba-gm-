@@ -2512,13 +2512,43 @@ function tactical() {
     'tactical',
     table(
       '홈팀 전술 실험',
-      ['조건', '득실 변화', '95% 구간', '홈 득점', '실점', '3점 시도', '자유투', '어시스트', '턴오버'],
+      [
+        '조건',
+        '득실 변화',
+        '95% 구간',
+        '홈 득점',
+        '실점',
+        '3점 시도',
+        '자유투',
+        '어시스트',
+        '홈 턴오버',
+        '상대 턴오버',
+      ],
       all.map((r) => [
         tacticLabels[r.name],
         signed(r.delta, 2),
         r.name === 'control' ? '—' : signed(r.lo, 2) + ' ~ ' + signed(r.hi, 2),
-        ...['pts', 'allowed', 'tpa', 'fta', 'ast', 'lost'].map((key) => num(r.values[key])),
+        ...['pts', 'allowed', 'tpa', 'fta', 'ast', 'lost', 'forced'].map((key) => num(r.values[key])),
       ])
+    )
+  );
+  const order = { control: '기준', plan: '22분 / 26분 지시', young: '1위 대신 10위 선발' };
+  put(
+    'rotation-check',
+    table(
+      '출전 지시와 선수별 실제 출전 시간',
+      ['홈팀 기용 방식', '1위 출전', '10위 출전', '득실 변화', '95% 구간'],
+      all
+        .filter((r) => Object.hasOwn(order, r.name))
+        .map((r) => [
+          order[r.name],
+          num(r.values.vet, 2) + '분',
+          num(r.values.young, 2) + '분',
+          signed(r.delta, 2),
+          r.name === 'control' ? '—' : signed(r.lo, 2) + ' ~ ' + signed(r.hi, 2),
+        ]),
+      false,
+      true
     )
   );
   put(
@@ -2732,7 +2762,8 @@ function court() {
       notice(
         '홈 승률의 구간은 0을 포함합니다. 에이스의 득점이 줄어도 반드시 승률이 오른다고 판단할 수 없습니다.'
       ) +
-      `<h2>전술별 강점과 대가</h2><div class="filters">${options('tactic-run', '실험', { adjusted: '300경기씩', fresh: '별도 시드 900경기씩' }, 'fresh')}</div><div id="tactical"></div><p class="foot" id="tactic-note"></p>` + matchupPanel()
+      `<h2>전술별 강점과 대가</h2><div class="filters">${options('tactic-run', '실험', { adjusted: '300경기씩', fresh: '별도 시드 900경기씩' }, 'fresh')}</div><div id="tactical"></div><p class="foot" id="tactic-note"></p><h3>출전 지시는 어떻게 반영됐을까?</h3><div id="rotation-check"></div><p class="foot">순위는 경기 전 홈팀 정규 계약 선수의 OVR 기준입니다. 시간은 실제 경기 기록의 평균입니다. 선수의 성장과 부상 위험은 이 단일 경기 실험으로 추정할 수 없습니다.</p>` +
+      matchupPanel()
   );
   on('game-interval', gameData, 'change');
   on('tactic-run', tactical, 'change');
