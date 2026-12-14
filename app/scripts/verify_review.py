@@ -27,6 +27,18 @@ def exercise_tactics(page):
         expect(pressure.locator("td").last).to_have_text("16.7")
 
 
+def verify_stacked_titles(page, width):
+    if width > 920:
+        return
+    missing = page.locator(".stack-records:visible td").evaluate_all(
+        """cells => cells.filter(td =>
+          !td.dataset.label ||
+          getComputedStyle(td, '::before').content !== JSON.stringify(td.dataset.label)
+        ).map(td => td.dataset.label)"""
+    )
+    assert not missing, (width, "모바일 항목명 누락", missing[:5])
+
+
 def exercise_defenses(page, shots):
     loc = page.locator
     select = page.select_option
@@ -512,6 +524,7 @@ def exercise(page, url, shots):
             assert not loc("#" + key).evaluate(
                 "e=>/NaN|undefined|\\[object Object\\]/.test(e.innerText)"
             ), (key, width, "값 누락")
+            verify_stacked_titles(page, width)
             if shots and width in [390, 1500]:
                 page.screenshot(path=shots / (key + str(width) + ".png"))
     assert not errors, errors
