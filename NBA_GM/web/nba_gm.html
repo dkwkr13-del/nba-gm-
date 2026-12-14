@@ -968,10 +968,11 @@ function boxRec(S, t, act, lines) {   /* 박스 한 줄씩 시즌(p.ss)·플레�
    보정값 출처: 리그 평균(B-Ref 2025-26 정규·2026 플레이오프 팀 경기당, boxaudit 표), 구역별 2점 성공률(설계 추정 — NBA 슛 거리별 리그 평균 근사),
    수비·OVR·숨은 기여·클러치 강도는 여러 시드 장기 시뮬레이션의 팀 승수 분포·실제 선수 기록 비율로 맞춘 설계값(측정은 룰_경기엔진 [ENG-PX]). */
 const PX = { pace: 98.2, poPace: 93.8, poTo: 1.035, poStl: .86, poEff: .915, poAst: .9, poNs: .12, Z: [.655, .44, .425], ns: .087, tmReb: .115, stl: .58, kP: .08, kI: .08, kH: .003, kO: .005, kE: .03, kTo: .5, kC: .3, kOff: -.048, k3: .05, kT: .25, kHv: 1.6, kOr: 1, kB: .9, kL: .06, lgStl: 8, lgAst: 78, ftOr: .5, eR: 1.25, eA: 1.25,
-  kq: .65, f3: .2, a1: [.105, .05, .017, .004], trS: .6, trD: .28, trO: .03, trT: 4, trQ: 1.2, tr3: .8, trR: 1.8, trE: .25, trDf: .5, hcL: 1.08, kTv: 1.06, hc3: 1.05, hcR: .63,
+  kq: .65, f3: .2, a1: [.105, .05, .017, .004], trS: .6, trD: .28, trO: .03, trT: 4, trQ: 1.2, tr3: .8, trR: 1.8, trE: .25, trDf: .5, hcL: 1.08, kTv: 1.06, hc3: 1.02, hcR: .63,
   mWp: .45, mWi: .3, hpB: .22, hpK: .05, hpS: .03, koB: .38, koS: .08, koE: .15, hlE: .35, nhE: .07, hlB: 1.5, nhB: .95, ct: .055, ctE: .15, ctO: .03, kSp: .05, rS: .05, sc3: .35, asK: .95, asP: .85, e3: .75,
   xsT: 1, xsK: 2, xsM: .45, xsD: 4, xsL: .35, xsB: .05, xsP: .3, hcM: 1.12,
-  rsS: 6, rsH: 4, rsB: 4, luT: .12, luS: .05 };
+  rsS: 6, rsH: 4, rsB: 4, luT: .12, luS: .05,
+  tpO: .25, tpB: .04, tpS: .03, tpT: .06 };
 /* 포제션 보완(2026-12-14): 앤드원·3점 슛 파울(자유투 3개)·팀 파울 보너스·속공.
    실제 기준: B-Ref 2025-26 리그 평균(팀 경기당 FTA 23.5·PF 19.9·TOV 14.5). 자유투가 어떤 파울에서 나왔는지(슛 파울·앤드원·3점 파울·보너스)와 속공 비중·효율은
    NBA 트래킹(stats.nba.com)·Synergy·Cleaning the Glass 자료라 여기서 열지 못해 설계 추정값이다:
@@ -985,6 +986,8 @@ const PX = { pace: 98.2, poPace: 93.8, poTo: 1.035, poStl: .86, poEff: .915, poA
    koB·koS·koE 도움이 왔을 때 킥아웃 확률·공간 배율·빈 3점 로짓 · hlE·nhE 견제된/견제 없는 골밑 로짓 · hlB·nhB 블록 배율 · ct·ctE·ctO 컷인 확률·로짓·오프볼 10점당 · kSp·rS 공간 1당 골밑 로짓·골밑 비중 ·
    xsT·xsK·xsM 슛 선택 기준 기대 득점·배율·최대 패스 확률 · xsD 패스 1번 시간 · xsB·xsL 슛 시계 막판 기본 확률·패스 1번당 · xsP 막판 슛 로짓 감점 · hcM 하프코트 중거리 배율(xPTS 슛 선택, 2026-12-14) · rsS·rsH·rsB 1분 배치 가점(에이스 엇갈림·볼 핸들러·빅맨 셋 감점, 분 단위) · luT·luS 볼 핸들러 없는 공격의 실책 배율·슛 로짓(로테이션·라인업, 2026-12-14) ·
    sc3 슈터 값 기준 3점 비중 · asK 일반 어시스트 배율 · asP 컷인·킥아웃 어시스트 확률 · e3 플레이오프 효율 하락 중 3점에서 되돌리는 몫(0.75 → 3점은 하락의 25%만) — 이때 poEff 0.945 → 0.915·poAst 0.86 → 0.9·kOff −0.052 → −0.058. 빈도·효율은 트래킹·Synergy 자료를 열지 못해 설계 추정, 리그 박스 평균(B-Ref 2025-26)에 맞춰 hcR·hc3·asK를 다시 잡았다. */
+/* tpO·tpB·tpS·tpT(2026-12-14 경기 중 전술 — ingame.js aiCo '에이스 봉쇄'): 봉쇄당한 선수가 공을 잡으면 tpO 확률로 다른 선수에게 빼고(받은 선수 슛 로짓 +tpB, 수적 우위) 아니면 본인 슛 로짓 −tpS·실책 ×(1+tpT). 설계 추정값.
+   hc3 1.05 → 1.02: 뒤진 팀이 3점을 늘리는 경기 중 조정이 생겨 리그 3점 시도가 경기당 약 1개 늘어난 만큼 되돌림(리그 평균은 그대로) */
 /* poTo(2026-12-13): 플레이오프 포제션당 실책 배율. 실제 2026 플레이오프 경기당 실책 14.4 = 정규 14.5와 거의 같은데 페이스는 느리다(포제션당 실책이 약 3.5% 많다, B-Ref). poStl: 플레이오프 실책 중 스틸 비중 — 실제 8.0/14.4 = 56%(정규 8.4/14.5 = 58%)인데 게임은 65%(잘 막는 주전이 오래 뛰어서) → ×0.86.
    같은 실책률을 쓰면 게임 플레이오프 실책이 13.2~13.6(boxaudit B7, 시드 3묶음)으로 낮았다. 1.035 = (14.4/14.5)×(정규 페이스/플레이오프 페이스 97.6/93.8) */
 /* PX: pace·poPace 포제션(팀당 48분) · poEff·poAst·poNs 플레이오프 효율·어시스트·비슈팅 파울 · Z 구역별 리그 2점 성공률(골밑·근거리·중거리) · ns 비슈팅 파울 확률 · tmReb 팀 리바운드 비율 ·
@@ -1080,6 +1083,7 @@ function pxGame(S, h, a, ctx) {   /* 한 경기 전체: 결과 {ph, pa, ot, q, L
   const ref = pxRef(), E = [ctx.e / 2, -ctx.e / 2], pace = (po ? PX.poPace : PX.pace) + ctx.pace, eff = po ? Math.log(PX.poEff) / .53 : 0, LEN = 2880 / (2 * pace) - .8;   /* 공격 리바운드 뒤 이어지는 플레이 시간(평균 약 6초) 만큼 첫 플레이를 줄인다 */
   const sc = [0, 0], Q = [[], []], OTL = [[], []]; let t = 0, ot = 0, lead2 = null, gb = null, end = 720, ps = [0, 0], off = R() < .5 ? 0 : 1; const tip = off;
   const CO = ctx.co || null, MOD = [null, null], CK = { run: 0, hack: 0, hold: 0, milk: 0, heave: 0 }; let pf = 1;
+  const AI = ctx.ai && typeof aiCo === 'function' ? ctx.ai : null, PF = [1, 1], DC = [null, null], AD = [];   /* 경기 중 전술 조정(ingame.js aiCo): 쿼터 끝마다 양 팀 감독이 상황·상대 설정을 보고 바꾼다. 난수 대신 해시 — 바꾸지 않는 경기는 결과 그대로 */
   const TF = [0, 0], T2 = [0, 0], XP = [0, 0], LU = [new Map(), new Map()], K = globalThis.PXK || null; let tn = 0;   /* 팀 파울(이번 쿼터·마지막 2분), 다음 공격의 속공 기회, 측정용 계수(PXK — 테스트에서만) */
   const WP = ctx.m0 != null ? [] : null; let wpM = 60;
   const EV = ctx.pbp ? [] : null, ev = (c, k, i, x, y) => { if (EV) EV.push(c * 2 + k, i == null || i < 0 ? 63 : i, x || 0, y || 0); };   /* 중계 기록(live.js): 우리 경기만. 난수를 쓰지 않으므로 결과는 그대로 */   /* 승리 확률(홈 기준) 기록: 1분마다 + 연장 끝 */   /* 직접 지휘(ingame.js): 쿼터 사이 결정. 결정이 없으면 아래 보정은 모두 0·1이라 결과가 그대로다(난수 호출 수도 같다) */
@@ -1131,8 +1135,9 @@ function pxGame(S, h, a, ctx) {   /* 한 경기 전체: 결과 {ph, pa, ot, q, L
     while (live && play < (hv ? 1 : 6 + pu)) {
       play++;
       if (bon) { bon = false; if (K) K.bon++; if (!fts(pickW(O, IO, 'uw'), 2)) { live = false; break; } if (ftReb()) continue; live = false; break; }
-      let ui = pickW(O, IO, 'uw'), x = O.X[ui], s = O.st[ui]; const stlD = sum(D, ID, 'stl');
-      if (!rp && R() < x.to * PX.kTv * (po ? PX.poTo : 1) * (1 + PX.kTo * (stlD / PX.lgStl - 1)) * (cO ? cO.to : 1) * (lub ? 1 + PX.luT : 1)) { s.tov++; let sj = -1; if (R() < clamp(PX.stl * (po ? PX.poStl : 1) * stlD / PX.lgStl, .3, .8)) { sj = pickW(D, ID, 'stl'); D.st[sj].stl++; nx = PX.trS; } ev(4, off, ui, sj + 1); live = false; break; }
+      let ui = pickW(O, IO, 'uw'), x = O.X[ui], s = O.st[ui], trA = 0, trT = 1; const stlD = sum(D, ID, 'stl');
+      if (cO && cO.tr != null && O.act[ui].id === cO.tr && !rp) { if (R() < PX.tpO && IO.length > 1) { ui = pickW(O, IO.filter(i => i !== ui), 'uw'); x = O.X[ui]; s = O.st[ui]; trA = PX.tpB; } else { trA = -PX.tpS; trT = 1 + PX.tpT; } }   /* 에이스 봉쇄(더블팀): 공을 빼면 다른 선수가 수적 우위로, 버티면 에이스가 두 명을 상대로 */
+      if (!rp && R() < x.to * PX.kTv * (po ? PX.poTo : 1) * (1 + PX.kTo * (stlD / PX.lgStl - 1)) * (cO ? cO.to : 1) * (lub ? 1 + PX.luT : 1) * trT) { s.tov++; let sj = -1; if (R() < clamp(PX.stl * (po ? PX.poStl : 1) * stlD / PX.lgStl, .3, .8)) { sj = pickW(D, ID, 'stl'); D.st[sj].stl++; nx = PX.trS; } ev(4, off, ui, sj + 1); live = false; break; }
       if (!rp && R() < x.q * PX.kq * (fb ? PX.trQ : 1) * (cO ? cO.q : 1)) { const f3 = R() < x.t3 * PX.f3; foul(D, ID, f3 ? 3 : 1); if (K) K[f3 ? 'f3' : 'f2']++;   /* 슛 동작 파울(슛 실패): 2점 2개, 3점 3개 */
         if (!fts(ui, f3 ? 3 : 2)) { live = false; break; } if (ftReb()) continue; live = false; break; }
       /* 매치업·도움 수비·공간·오프볼(2026-12-14): 하프코트 공격만. 컷인(공 없는 선수가 골밑으로, 패스한 선수 어시스트) → 그 외 슛 구역 → 골밑·근거리 돌파에 도움 수비가 오면 킥아웃(빈 슈터 3점) 또는 견제된 슛 */
@@ -1147,7 +1152,7 @@ function pxGame(S, h, a, ctx) {   /* 한 경기 전체: 결과 {ph, pa, ot, q, L
       /* 슛 선택(xPTS, 2026-12-14): 하프코트 보통 슛은 기대 득점(성공 확률 × 2·3)이 기준보다 낮으면 슈팅 IQ에 따라 패스하고 다시 고른다(공격당 2번까지, 1번에 약 4초).
          패스로 시간을 쓸수록 슛 시계 막판 슛이 되기 쉽고(+기본 4%), 막판 슛은 성공 로짓 −0.3에 다시 패스할 수 없다. 사용률 높은 선수는 덜 패스한다 */
       const late = hc && !pt && t3m === 1 && (pu >= 2 || R() < PX.xsB + PX.xsL * pu);
-      const pm = pxSig(pxLog(base) + sh - hv + dsh + (fb && !three ? PX.trE : 0) + (three ? PX.k3 - eff * PX.e3 : 0) + (cO ? (x.cs || 0) + (z >= 0 && z < 2 ? cO.zin : 0) : 0) - (late ? PX.xsP : 0));   /* 플레이오프 효율 하락은 2점에 온전히, 3점엔 e3배(실제 3P% −0.012, FG% −0.019) */
+      const pm = pxSig(pxLog(base) + sh - hv + dsh + (fb && !three ? PX.trE : 0) + (three ? PX.k3 - eff * PX.e3 : 0) + (cO ? (x.cs || 0) + trA + (z >= 0 && z < 2 ? cO.zin : 0) : 0) - (late ? PX.xsP : 0));   /* 플레이오프 효율 하락은 2점에 온전히, 3점엔 e3배(실제 3P% −0.012, FG% −0.019) */
       if (hc && !pt && !late && !fin && t3m === 1 && I2.length && R() < clamp(PX.xsK * (PX.xsT - pm * (three ? 3 : 2)), 0, PX.xsM) * clamp((x.siq - 35) / 40, .05, 1.4) * (1 - .5 * clamp((x.u - .22) / .12, 0, 1))) {
         pu++; rp = true; dur += PX.xsD; if (K) K.pu++; continue; }
       rp = false; XP[off] += pm * (three ? 3 : 2); if (K && late) K.late++; s.fga++; if (three) s.tpa++;
@@ -1173,8 +1178,12 @@ function pxGame(S, h, a, ctx) {   /* 한 경기 전체: 결과 {ph, pa, ot, q, L
       TF[0] = TF[1] = T2[0] = T2[1] = 0; tn = 0;
       if (end <= 2880) { const qi = Math.round(end / 720) - 1; Q[0][qi] = sc[0] - ps[0]; Q[1][qi] = sc[1] - ps[1]; ps = sc.slice();
         if (end < 2880) { t = end; end += 720; off = qi === 2 ? tip : 1 - tip;
-          if (CO && CO.stop === qi) return coSnap(TM, sc, Q, qi, CO.k, EV ? lvPack(EV, TM, ot) : null);   /* 직접 지휘: 이 쿼터 끝 상황만 돌려준다(아무것도 바꾸지 않는다) */
-          if (CO && CO.D && CO.D[qi]) { const m = coSet(TM[CO.k], CO.D[qi], qi); MOD[CO.k] = m.mod; pf = m.pf; }
+          if (CO && CO.stop === qi) return coSnap(TM, sc, Q, qi, CO.k, EV ? lvPack(EV, TM, ot) : null, AD, DC);   /* 직접 지휘: 이 쿼터 끝 상황만 돌려준다(아무것도 바꾸지 않는다) */
+          for (let k = 0; k < 2; k++) {   /* 우리가 한 번이라도 직접 바꿨으면 그 뒤로는 우리 설정(감독 자동 조정 없음), 아니면 감독이 판단 */
+            const own = !!(CO && CO.k === k && CO.D && CO.D.some((x, i) => x && i <= qi)); let d = own ? CO.D[qi] : AI ? aiCo(TM, k, sc, qi, AI, DC, po, ctx.seed) : null;
+            if (!d) continue; if (d.def === 'trap' && d.trap == null) { const st = TM[1 - k].st; let b = 0; st.forEach((z, i) => { if (z.pts > st[b].pts) b = i; }); d = Object.assign({}, d, { trap: TM[1 - k].act[b].id }); }
+            if (!own && coEq(d, DC[k] || coDef())) continue;
+            const m = coSet(TM[k], d, qi); MOD[k] = m.mod; PF[k] = m.pf; pf = PF[0] * PF[1]; DC[k] = d; AD.push([qi, k, d.pace, d.off, d.def, d.rot, own ? 1 : 0, d.def === 'trap' ? d.trap : null]); }
           continue; } }
       else { OTL[0].push(sc[0] - ps[0]); OTL[1].push(sc[1] - ps[1]); ps = sc.slice(); }
       if (WP && end > 2880) WP.push(sc[0] > sc[1] ? 1 : sc[0] < sc[1] ? 0 : .5);   // 연장 끝
@@ -1189,7 +1198,7 @@ function pxGame(S, h, a, ctx) {   /* 한 경기 전체: 결과 {ph, pa, ot, q, L
   for (const ln of L) for (const z of ln) { if (!z.fo) delete z.fo; if (!z.hurt) delete z.hurt; }
   const P = TM.map((k, j) => { const keep = k.act.map((p, i) => i < k.nr || k.mins[i] > 0); L[j] = L[j].filter((z, i) => keep[i]); return k.act.filter((p, i) => keep[i]); });   /* 안 뛴 벤치는 박스에서 뺀다 */
   const q = { h: Q[0], a: Q[1], ot }; if (ot) { q.oh = OTL[0]; q.oa = OTL[1]; q.oth = OTL[0].reduce((s, v) => s + v, 0); q.ota = OTL[1].reduce((s, v) => s + v, 0); }
-  const res = { ph: sc[0], pa: sc[1], ot, q, L, P, lead2, gb, clk: CK, xp: XP.map(v => Math.round(v * 10) / 10), lu: LU.map(M => [...M].sort((a, b) => b[1].s - a[1].s).slice(0, 3).map(([k, u]) => [k.split(',').map(Number), Math.round(u.s / 6) / 10, u.pm])) }; if (WP) { while (WP.length < 48) WP.push(WP.length ? WP[WP.length - 1] : .5); WP[WP.length - 1] = sc[0] > sc[1] ? 1 : 0; res.wp = WP; } if (EV) res.ev = lvPack(EV, TM, ot); if (CO && TM[CO.k].plan) res.co = { plan: TM[CO.k].act.map((p, i) => [p.id, TM[CO.k].plan[i]]) }; return res;
+  const res = { ph: sc[0], pa: sc[1], ot, q, L, P, lead2, gb, clk: CK, xp: XP.map(v => Math.round(v * 10) / 10), ad: AD, lu: LU.map(M => [...M].sort((a, b) => b[1].s - a[1].s).slice(0, 3).map(([k, u]) => [k.split(',').map(Number), Math.round(u.s / 6) / 10, u.pm])) }; if (WP) { while (WP.length < 48) WP.push(WP.length ? WP[WP.length - 1] : .5); WP[WP.length - 1] = sc[0] > sc[1] ? 1 : 0; res.wp = WP; } if (EV) res.ev = lvPack(EV, TM, ot); if (CO && TM[CO.k].plan) res.co = { plan: TM[CO.k].act.map((p, i) => [p.id, TM[CO.k].plan[i]]) }; return res;
 }
 /* 경기 중 승리 확률(홈 기준): 기대 점수 차가 남은 시간 비율만큼 남고, 남은 흔들림은 √(남은 비율)에 비례(정규분포 근사 — 실제 NBA 승리 확률 모형의 기본 형태).
    m0 = 경기 전 홈 기대 점수 차 = e(홈·케미·전술·스태프) + WP_K × 전력 차(strength). WP_K·WP_SD는 이 엔진으로 맞춘 값(tests/wp_test.js 보정 검사) */
@@ -1218,13 +1227,13 @@ function pgPrep(S, h, a) {   /* playGame 앞부분: 경기 전 보정과 엔진 
   const cl = tg && typeof tacCl === 'function' ? [tacCl(S, tg.H, h), tacCl(S, tg.A, a)] : [0, 0];
   if (S.poOn && S.poSid != null) e += PO_FORM_SD * (poForm(S, h) - poForm(S, a));   /* 플레이오프 시리즈 컨디션: 팀마다 시리즈 단위로 고정된 흔들림(부상 외 변수 — 매치업·컨디션·슛감) */
   const m0 = G.user != null && (h === G.user || a === G.user) ? wpPre(S, h, a, e) : null;   // 승리 확률 기록은 우리 경기만
-  return { h, a, tg, fo, ctx: { seed: (rnd() * 4294967296) >>> 0, fo: fo ? fo.ids : null, e, pace: tg ? tg.pts / 2 / 1.16 : 0, cl, m0, pbp: m0 != null } };   /* 주 난수 1회 */
+  return { h, a, tg, fo, ctx: { seed: (rnd() * 4294967296) >>> 0, fo: fo ? fo.ids : null, ai: tg ? [tg.H, tg.A].map(X => ({ adj: X.sk.adj, def: X.o.def })) : null, e, pace: tg ? tg.pts / 2 / 1.16 : 0, cl, m0, pbp: m0 != null } };   /* 주 난수 1회 */
 }
 function pgEnd(S, G0, r, box) {   /* playGame 뒷부분: 엔진 결과 → 전술 기록·박스 */
   const h = G0.h, a = G0.a, tg = G0.tg, fo = G0.fo;
   const ph = r.ph, pa = r.pa, ot = r.ot, close = Math.abs(ph - pa) <= 3, q3 = r.q ? r.q.h[0] + r.q.h[1] + r.q.h[2] - r.q.a[0] - r.q.a[1] - r.q.a[2] : 0, flip = close && !ot && (ph > pa ? q3 < 0 : q3 > 0);   /* 3쿼터까지 진 쪽이 이긴 접전 */
   if (close) S.gn = (S.gn || 0) + 1; if (tg) tacAfter(S, h, a, ph, pa, close, tg);
-  const x = { ot, close, flip, fo: fo ? fo.ids : null, q: r.q, gb: r.gb || null, th: tg ? { off: tg.H.o.off, def: tg.H.o.def, pace: tg.H.o.pace } : null, ta: tg ? { off: tg.A.o.off, def: tg.A.o.def, pace: tg.A.o.pace } : null, clo: close && tg ? ((ph > pa ? tg.H : tg.A).C.clo || {}).name || null : null, wp: r.wp || null, ev: r.ev || null, xp: r.xp || null, lu: r.lu || null };
+  const x = { ot, close, flip, fo: fo ? fo.ids : null, q: r.q, gb: r.gb || null, th: tg ? { off: tg.H.o.off, def: tg.H.o.def, pace: tg.H.o.pace } : null, ta: tg ? { off: tg.A.o.off, def: tg.A.o.def, pace: tg.A.o.pace } : null, clo: close && tg ? ((ph > pa ? tg.H : tg.A).C.clo || {}).name || null : null, wp: r.wp || null, ev: r.ev || null, xp: r.xp || null, lu: r.lu || null, ad: r.ad && r.ad.length ? r.ad : null };
   const bx = [{ L: r.L[0], P: r.P[0] }, { L: r.L[1], P: r.P[1] }];
   if (!box) return { ph, pa, x, bx }; return { ph, pa, x, bh: boxFor(S, h, ph, ot, bx[0]), ba: boxFor(S, a, pa, ot, bx[1]) };
 }
@@ -1278,7 +1287,7 @@ function playDay() {
     S.streak[w] = Math.max(0, S.streak[w]) + 1; S.streak[l] = Math.min(0, S.streak[l]) - 1;
     if (S.streak[w] === 10) say(`${ABBR[w]} 10연승!`, 'hot'); if (S.streak[l] === -10) say(`${ABBR[l]} 10연패...`);
     G.lastDay.push({ h, a, ph: r.ph, pa: r.pa });
-    if (h === G.user || a === G.user) { const x = r.x || {}; if (typeof tlLog === 'function') tlLog(S, h, a, r); G.userLog.push({ day: S.day, h, a, ph: r.ph, pa: r.pa, bh: r.bh, ba: r.ba, ot: x.ot || 0, fo: x.fo || null, cl: x.close ? { close: true, flip: x.flip, clo: x.clo } : null, th: x.th, ta: x.ta, q: typeof gcFlow === 'function' ? gcFlow(S, h, a, r.ph, r.pa, x) : null, tm: typeof tmRec === 'function' ? tmRec(h, a) : null, dnp: S.dnp ? { [h]: G.teams[h].filter(p => S.dnp[p.id]).map(p => [p.id, p.name, S.dnp[p.id]]), [a]: G.teams[a].filter(p => S.dnp[p.id]).map(p => [p.id, p.name, S.dnp[p.id]]) } : null, b2b: typeof rlB2B === 'function' ? [rlB2B(S, h, S.day), rlB2B(S, a, S.day)] : null, wp: x.wp || null, ev: x.ev || null, xp: x.xp || null, lu: x.lu || null }); if (G.userLog.length > 30) G.userLog.shift(); if (typeof lvTrim === 'function') lvTrim(G.userLog); }
+    if (h === G.user || a === G.user) { const x = r.x || {}; if (typeof tlLog === 'function') tlLog(S, h, a, r); G.userLog.push({ day: S.day, h, a, ph: r.ph, pa: r.pa, bh: r.bh, ba: r.ba, ot: x.ot || 0, fo: x.fo || null, cl: x.close ? { close: true, flip: x.flip, clo: x.clo } : null, th: x.th, ta: x.ta, q: typeof gcFlow === 'function' ? gcFlow(S, h, a, r.ph, r.pa, x) : null, tm: typeof tmRec === 'function' ? tmRec(h, a) : null, dnp: S.dnp ? { [h]: G.teams[h].filter(p => S.dnp[p.id]).map(p => [p.id, p.name, S.dnp[p.id]]), [a]: G.teams[a].filter(p => S.dnp[p.id]).map(p => [p.id, p.name, S.dnp[p.id]]) } : null, b2b: typeof rlB2B === 'function' ? [rlB2B(S, h, S.day), rlB2B(S, a, S.day)] : null, wp: x.wp || null, ev: x.ev || null, xp: x.xp || null, lu: x.lu || null, ad: x.ad || null }); if (G.userLog.length > 30) G.userLog.shift(); if (typeof lvTrim === 'function') lvTrim(G.userLog); }
   }
   if (typeof prkAfterDay === 'function') prkAfterDay(S);   // 파워 랭킹(asw.js)
   if (typeof cupAfterDay === 'function') cupAfterDay(S);   // NBA 컵(cup.js): 컵 경기 기록·다음 라운드 대진
@@ -4939,7 +4948,8 @@ function pstTick() { if (!G || G.phase !== 'reg' || !G.scout || !G.scout.length)
    결정의 크기는 설계 추정값이다(실제 감독 조정 효과를 경기 단위로 잰 공개 자료가 없음). 잰 결과(ingame_test I4, 2쿼터부터 적용, 400경기 짝 비교): 작전·템포·주전 더 쓰기는 경기당 득실 ±1점 안팎, 주전 쉬게 −2.5점, 에이스 빼기 −4.7점, 템포는 총점 +11/−10.
    - 템포: 빠르게 = 포제션 길이 −6%(양 팀 공격 횟수 늘어남), 속공 기회로 슛 +0.01 로짓, 실책 ×1.03 / 느리게 = 반대
    - 공격: 에이스 중심 = 1옵션 공격 비중 ×1.35, 그 선수 슛 −0.03 로짓(사용률이 오르면 효율이 떨어진다) / 3점 늘리기 = 3점 시도 비율 ×1.25 / 골밑 공략 = 3점 ×0.8, 자유투 얻기 ×1.12, 공격 리바운드 ×1.05
-   - 수비: 압박 = 상대 실책 ×1.10, 대신 쉬운 슛 허용 +0.015 로짓, 비슈팅 파울 ×1.35 / 지역 수비 = 상대 3점 시도 ×1.12, 상대 골밑·근거리 −0.05 로짓, 상대 공격 리바운드 ×1.08
+   - 수비: 압박 = 상대 실책 ×1.10, 대신 쉬운 슛 허용 +0.015 로짓, 비슈팅 파울 ×1.35 / 지역 수비 = 상대 3점 시도 ×1.12, 상대 골밑·근거리 −0.05 로짓, 상대 공격 리바운드 ×1.08 / 에이스 봉쇄 = 상대 최다 득점자에게 더블팀(엔진 PX.tp*)
+   - 직접 바꾸지 않은 쿼터는 우리 감독이 aiCo로 조정한다(상대 감독은 늘). 한 번 직접 바꾸면 그 뒤로 우리 팀 자동 조정은 멈춘다
    - 출전 시간: 주전 더 쓰기 = 주전 5명이 남은 쿼터마다 2분씩 더 / 주전 쉬게 = 2분씩 덜 / 한 명 빼기·한 명 더 쓰기(쿼터마다 3분)
    - 피로: 원래 계획보다(30분 미만이면 30분부터) 더 뛴 분마다 코트 위에서 슛 −0.012 로짓(1인당, 5명 평균), 수비 쪽은 그 60%. 정규시즌은 경기 뒤 누적 피로(load.js)도 실제 뛴 분으로 바꾼다(플레이오프는 원래 박스 분으로 쌓인다) */
 let COP = null, CO_LIVE = false;   /* COP: 멈춘 경기(저장하지 않는다 — 멈춘 동안엔 저장 불가). CO_LIVE: 화면 진행(advance)에서만 켠다 — 일괄 시뮬·테스트는 멈추지 않는다 */
@@ -4961,9 +4971,9 @@ function coView(q) { const C = COP; if (!C) return null; if (!C.snap[q]) { const
 const coCnt = (SL, i, a, b) => { let c = 0; for (let s = a; s < b; s++) if (SL[s].includes(i)) c++; return c; };
 
 /* ── 엔진 쪽 도우미(pxGame이 부른다) ── */
-function coSnap(TM, sc, Q, qi, k, ev) {   /* 쿼터 끝 상황(바꾸지 않고 복사만). ev: 이 쿼터까지 중계 기록(live.js, 우리 경기만) */
+function coSnap(TM, sc, Q, qi, k, ev, ad, dc) {   /* 쿼터 끝 상황(바꾸지 않고 복사만). ev: 이 쿼터까지 중계 기록(live.js, 우리 경기만) */
   const s0 = (qi + 1) * 12;
-  return { ev, stop: qi, sc: sc.slice(), Q: [Q[0].slice(), Q[1].slice()], k, T: TM.map(m => ({ t: m.t, on: m.SL[s0].slice(), P: m.act.map((p, i) => ({ id: p.id, n: p.name, pos: posP(p), est: p.est, min: coCnt(m.SL, i, 0, s0), rem: coCnt(m.SL, i, s0, 48), fo: i === m.fi, s: Object.assign({}, m.st[i]) })) })) };
+  return { ev, stop: qi, sc: sc.slice(), Q: [Q[0].slice(), Q[1].slice()], k, ad: (ad || []).slice(), dc: (dc || [null, null]).slice(), T: TM.map(m => ({ t: m.t, on: m.SL[s0].slice(), P: m.act.map((p, i) => ({ id: p.id, n: p.name, pos: posP(p), est: p.est, min: coCnt(m.SL, i, 0, s0), rem: coCnt(m.SL, i, s0, 48), fo: i === m.fi, s: Object.assign({}, m.st[i]) })) })) };
 }
 function coSet(k, d, qi) {   /* 결정 적용: 다음 쿼터부터 끝까지(연장 포함). 매번 처음 계획에서 다시 계산 — 결정은 '지금부터의 설정'이다 */
   const s0 = (qi + 1) * 12, n = k.act.length;
@@ -4974,6 +4984,7 @@ function coSet(k, d, qi) {   /* 결정 적용: 다음 쿼터부터 끝까지(연
   if (d.off === 'star') { const R = [...Array(k.nr).keys()].filter(i => i !== k.fi && k.plan[i] > 0), top = R.sort((a, b) => k.X[b].uw0 * k.plan[b] - k.X[a].uw0 * k.plan[a])[0]; if (top != null) { k.X[top].uw *= 1.35; k.X[top].cs = -.03; } }
   else if (d.off === 'three') m.t3 *= 1.25; else if (d.off === 'paint') { m.t3 *= .8; m.q *= 1.12; m.or *= 1.05; }
   if (d.def === 'press') { m.oto *= 1.1; m.osh += .015; m.ns *= 1.35; } else if (d.def === 'zone') { m.ot3 *= 1.12; m.ozin -= .05; m.oor *= 1.08; }
+  else if (d.def === 'trap' && d.trap != null) m.tr = d.trap;   /* 에이스 봉쇄: 상대 한 명(엔진이 고른 그 경기 최다 득점자) — 효과는 엔진 슛 단계(PX.tp*) */
   if (d.rot === 'base' && d.out == null && d.more == null) for (let s = s0; s < 48; s++) k.SL[s] = k.SL0[s].slice();
   else coFill(k, coRem(k, d, s0), s0);
   k.mins = k.act.map((p, i) => coCnt(k.SL, i, 0, 48));
@@ -4996,10 +5007,12 @@ function coRem(k, d, s0) {   /* 남은 출전 분(1분 칸 수) 다시 나누기
   if (d.out != null) { const i = ix(d.out); if (i >= 0 && i !== k.fi) move([...Array(n).keys()].filter(j => ok(j) && j !== i), [i], r[i], j => 1 + r[j]); }
   if (d.more != null) { const i = ix(d.more); if (i >= 0 && i !== k.fi && i !== ix(d.out)) { const oth = [...Array(n).keys()].filter(j => ok(j) && j !== i && j !== ix(d.out)).sort((a, b) => k.act[a].est - k.act[b].est); move([i], oth.slice(0, Math.max(1, oth.length - 3)), 3 * nq); } }
   /* 정수로: 합 = 5 × 남은 칸, 1인 ≤ 남은 칸 */
-  const T = 5 * left, base = r.map(v => Math.min(left, Math.floor(v + 1e-9))); let need = T - base.reduce((a, b) => a + b, 0);
+  const lim = i => ok(i) ? cap(i) : left;   /* 반올림도 1인 상한(42/46분)을 넘지 않는다(2026-12-14 고침: 반올림이 1분 넘겨 43분이 나올 수 있었다) */
+  const T = 5 * left, base = r.map((v, i) => Math.max(0, Math.min(lim(i), Math.floor(v + 1e-9)))); let need = T - base.reduce((a, b) => a + b, 0);
   const fr = i => r[i] - base[i], ord = [...Array(n).keys()].sort((a, b) => fr(b) - fr(a));
-  for (const i of ord) { if (need <= 0) break; if (base[i] < left && fr(i) > 1e-9) { base[i]++; need--; } }
-  for (const i of [...Array(n).keys()].sort((a, b) => ok(b) - ok(a) || r[b] - r[a])) { while (need > 0 && base[i] < left) { base[i]++; need--; } }
+  for (const i of ord) { if (need <= 0) break; if (base[i] < lim(i) && fr(i) > 1e-9) { base[i]++; need--; } }
+  for (const i of [...Array(n).keys()].sort((a, b) => ok(b) - ok(a) || r[b] - r[a])) { while (need > 0 && base[i] < lim(i)) { base[i]++; need--; } }
+  for (const i of [...Array(n).keys()].sort((a, b) => r[b] - r[a])) { while (need > 0 && base[i] < left) { base[i]++; need--; } }   /* 그래도 모자라면(거의 없음) 전과 같이 */
   while (need < 0) { const i = [...Array(n).keys()].filter(j => base[j] > 0).sort((a, b) => base[a] - base[b])[0]; base[i]--; need++; }
   return base;
 }
@@ -5015,13 +5028,46 @@ function coFill(k, rem, s0) {   /* 남은 칸에 5명씩: 끝 6분은 클로저(
 function coFat(m, I, sl) { const c = Math.min(48, sl); let s = 0; for (const i of I) { const o = m.cum[i][c] - m.thr[i]; if (o > 0) s += o; } return s * CO_FAT / 5; }
 function coPoss(mo, md, O, D, IO, ID, sl) {   /* 이번 포제션 보정(공격 팀 설정 mo, 수비 팀 설정 md) */
   const fo = mo ? coFat(mo, IO, sl) : 0, fd = md ? coFat(md, ID, sl) : 0;
-  return { sh: (mo ? mo.sh - fo : 0) + (md ? md.osh + fd * .6 : 0), ns: md ? md.ns : 1, to: (mo ? mo.to : 1) * (md ? md.oto : 1), q: (mo ? mo.q : 1) * (md ? md.oq : 1), t3: (mo ? mo.t3 : 1) * (md ? md.ot3 : 1), zin: md ? md.ozin : 0, or: (mo ? mo.or : 1) * (md ? md.oor : 1) };
+  return { tr: md && md.tr != null ? md.tr : null, sh: (mo ? mo.sh - fo : 0) + (md ? md.osh + fd * .6 : 0), ns: md ? md.ns : 1, to: (mo ? mo.to : 1) * (md ? md.oto : 1), q: (mo ? mo.q : 1) * (md ? md.oq : 1), t3: (mo ? mo.t3 : 1) * (md ? md.ot3 : 1), zin: md ? md.ozin : 0, or: (mo ? mo.or : 1) * (md ? md.oor : 1) };
+}
+
+/* ── 감독의 경기 중 조정(2026-12-14, 상대 대응 전술). 양 팀 모두(우리 팀도 우리가 직접 바꾸기 전까지는 우리 감독이) 1·2·3쿼터 끝에 판단한다.
+   - 판단 근거는 그 시점 점수·박스와 상대의 현재 설정뿐(숨은 능력치 안 봄). 상황을 읽는 빠르기 = 감독 조정 능력(숨김): 항목마다 0.3 + 0.6 × 조정 능력 확률(해시 — 주 난수·경기 난수 안 씀)
+   - 템포: 뒤지면(1Q 끝 14점·2Q 끝 11점·3Q 끝 7점 이상) 빠르게, 앞서면(18·14·10점 이상) 느리게, 상대가 압박하면(앞서거나 동점) 느리게 풀어 간다
+   - 공격: 3쿼터 끝 10점 이상 뒤지면 3점 늘리기 / 상대가 경기 중 에이스 봉쇄로 바꾸면(슈터가 있으면) 3점 늘리기 / 경기 중 지역 수비로 바꾸면(슈팅 공간 .50 이상) 3점 늘리기(경기 전 전술 상성은 tactics.js가 이미 반영)
+   - 수비: 상대 최다 득점자가 쿼터 끝 15·25·33점 이상이고 팀 득점 33% 이상이면 에이스 봉쇄(12·20·27점 아래나 28% 아래로 식으면 푼다) / 상대 2점이 58% 이상 들어가고 3점 비중이 낮으면 지역 수비 / 2·3쿼터 끝 14·10점 이상 뒤지면 압박
+   - 출전 시간은 건드리지 않는다(출전 분 계획이 이미 실제 평균 — 가비지 타임은 엔진이 따로 처리)
+   - 문턱·확률은 설계 추정값(쿼터별 감독 조정을 잰 공개 자료 없음). 실제 경향(뒤진 팀이 템포·3점 시도를 늘리고 앞선 팀이 늦춘다)만 따른다 */
+const coEq = (x, y) => coSame(x, y) && (x.def !== 'trap' || x.trap === y.trap);
+function aiCo(TM, k, sc, qi, AI, DC, po, seed) {
+  const me = AI[k], M = TM[k], O = TM[1 - k], P = DC[k] || coDef(), od = DC[1 - k] || coDef(), df = sc[k] - sc[1 - k], q = qi + 1;
+  const go = f => hrand('aico', seed, k, qi, f) < .3 + .6 * me.adj;
+  const tot = O.st.reduce((a, z) => ({ p: a.p + z.pts, ta: a.ta + z.tpa, tm: a.tm + z.tpm, fa: a.fa + z.fga, fm: a.fm + z.fgm }), { p: 0, ta: 0, tm: 0, fa: 0, fm: 0 });
+  let oi = 0; O.st.forEach((z, i) => { if (z.pts > O.st[oi].pts) oi = i; });
+  const ms = M.X.reduce((a, x, i) => a + x.sc * (M.mins[i] || 0), 0) / 240, ozn = od.def === 'zone';
+  const pace = df <= -[14, 11, 7][qi] ? 1 : df >= [18, 14, 10][qi] || (od.def === 'press' && df >= 0) ? -1 : 0;
+  const off = (qi === 2 && df <= -10) || (od.def === 'trap' && ms >= .45) || (ozn && ms >= .5) ? 'three' : 'base';
+  let def = 'base', tr = null; const o2a = tot.fa - tot.ta, o2m = tot.fm - tot.tm;
+  if (O.st[oi].pts >= [15, 25, 33][qi] && O.st[oi].pts >= .33 * tot.p) { def = 'trap'; tr = O.act[oi].id; }
+  else if (P.def === 'trap') { const j = O.act.findIndex(p => p.id === P.trap); if (j >= 0 && O.st[j].pts >= [12, 20, 27][qi] && O.st[j].pts >= .28 * tot.p) { def = 'trap'; tr = P.trap; } }
+  if (def === 'base') { if (me.def !== 'zone' && o2a >= 12 * q && o2m / o2a >= .58 && tot.ta < .38 * tot.fa) def = 'zone'; else if (qi >= 1 && df <= -[99, 14, 10][qi]) def = 'press'; }
+  const d = Object.assign({}, P);
+  if (pace !== P.pace && go('p')) d.pace = pace;
+  if (off !== P.off && go('o')) d.off = off;
+  if ((def !== P.def || (def === 'trap' && tr !== P.trap)) && go('d')) { d.def = def; if (def === 'trap') d.trap = tr; else delete d.trap; }
+  return d;
+}
+function coDesc(d, names) {   /* 설정 → 말(기본값은 뺀다). names: id → 이름 */
+  if (!d) return ''; const lab = (key, v) => (CO_OPT[key].find(o => o[0] === v) || [, ''])[1], out = [];
+  if (d.pace) out.push(lab('pace', d.pace)); if (d.off !== 'base') out.push(lab('off', d.off));
+  if (d.def !== 'base') out.push(d.def === 'trap' && d.trap != null && names && names[d.trap] ? `${names[d.trap]} 봉쇄` : lab('def', d.def)); if (d.rot !== 'base') out.push(lab('rot', d.rot));
+  return out.join(' · ') || '평소대로';
 }
 
 /* ── 화면 ── */
-const CO_OPT = { pace: [[-1, '느리게'], [0, '보통'], [1, '빠르게']], off: [['base', '평소대로'], ['star', '에이스 중심'], ['three', '3점 늘리기'], ['paint', '골밑 공략']], def: [['base', '평소대로'], ['press', '압박 수비'], ['zone', '지역 수비']], rot: [['base', '계획대로'], ['tight', '주전 더 쓰기'], ['rest', '주전 쉬게']] };
+const CO_OPT = { pace: [[-1, '느리게'], [0, '보통'], [1, '빠르게']], off: [['base', '평소대로'], ['star', '에이스 중심'], ['three', '3점 늘리기'], ['paint', '골밑 공략']], def: [['base', '평소대로'], ['press', '압박 수비'], ['zone', '지역 수비'], ['trap', '에이스 봉쇄']], rot: [['base', '계획대로'], ['tight', '주전 더 쓰기'], ['rest', '주전 쉬게']] };
 const CO_TIP = { pace: '빠르게: 공격 횟수가 늘어 점수 차가 크게 흔들린다(뒤질 때) · 느리게: 반대(앞설 때)', off: '에이스 중심은 1옵션 효율이 조금 떨어진다 · 3점은 결과가 크게 흔들린다 · 골밑은 자유투가 늘고 3점이 준다',
-  def: '압박: 실책을 더 끌어내지만 쉬운 슛과 파울을 더 내준다 · 지역: 골밑을 막는 대신 3점과 공격 리바운드를 더 내준다', rot: '계획보다 많이 뛰면(30분 넘게) 지쳐서 슛이 떨어지고, 정규시즌엔 다음 경기 피로도 쌓인다' };
+  def: '압박: 실책을 더 끌어내지만 쉬운 슛과 파울을 더 내준다 · 지역: 골밑을 막는 대신 3점과 공격 리바운드를 더 내준다 · 에이스 봉쇄: 상대 최다 득점자에게 두 명이 붙는다(공이 빠지면 다른 선수가 편하게 쏜다)', rot: '계획보다 많이 뛰면(30분 넘게) 지쳐서 슛이 떨어지고, 정규시즌엔 다음 경기 피로도 쌓인다' };
 function coModal() {
   const C = COP; if (!C) return ''; const v = coView(C.q); if (!v) return ''; const me = v.T[C.k], op = v.T[1 - C.k], qn = C.q + 1, cur = C.cur;
   const line = j => `<tr><td>${ABBR[v.T[j].t]}</td>${[0, 1, 2].map(i => `<td>${v.Q[j][i] != null ? v.Q[j][i] : '-'}</td>`).join('')}<td><b>${v.sc[j]}</b></td></tr>`;
@@ -5038,6 +5084,8 @@ function coModal() {
   return `<div class="modal coach"><h2>직접 지휘 · ${qn}쿼터 끝</h2>
   <div class="muted small">${ABBR[C.a]} @ ${ABBR[C.h]}${C.kind === 'po' ? ' · 플레이오프' : ''} — ${df > 0 ? `${df}점 앞섬` : df < 0 ? `${-df}점 뒤짐` : '동점'}${(() => { const m0 = C.prep && C.prep.ctx && C.prep.ctx.m0; if (m0 == null || typeof wpNow !== 'function') return ''; const p = wpNow(m0, v.sc[0] - v.sc[1], 2880 - 720 * qn), w = C.k === 0 ? p : 1 - p; return ` · 지금 승리 확률 <b>${Math.round(w * 100)}%</b>`; })()}</div>
   <table class="tbl small"><tr><th></th><th>1Q</th><th>2Q</th><th>3Q</th><th>합계</th></tr>${line(1)}${line(0)}</table>
+  ${(() => { const nm = {}; v.T.forEach(T => T.P.forEach(z => { nm[z.id] = z.n; })); const dc = v.dc || [null, null], own = C.D.some((x, i) => x && i < qn);
+    return `<div class="small">상대 감독 설정: <b>${coDesc(dc[1 - C.k] || coDef(), nm)}</b> · 우리 ${own ? '직접 지휘' : '감독'} 설정: <b>${coDesc(dc[C.k] || coDef(), nm)}</b>${own ? '' : ' <span class="muted">(직접 바꾸기 전까지는 감독이 쿼터마다 상황을 보고 조정한다)</span>'}</div>`; })()}
   <div class="small">우리 야투 ${pc(tm.fgm, tm.fga)} · 3점 ${tm.tpm}/${tm.tpa} · 리바 ${tm.reb} · 실책 ${tm.tov} / 상대 야투 ${pc(to.fgm, to.fga)} · 3점 ${to.tpm}/${to.tpa} · 리바 ${to.reb} · 실책 ${to.tov}</div>
   <div class="small muted">상대 득점: ${oppTop}</div>${typeof lvQuarterList === 'function' ? lvQuarterList(v, C.k) : ''}
   <table class="tbl small"><tr><th>선수 (● 다음 쿼터 시작)</th><th>출전</th><th>득점</th><th>리바</th><th>어시</th><th>파울</th><th>야투</th><th>남은 계획</th></tr>${rows}</table>
@@ -8325,7 +8373,7 @@ function poGameBox(S, o, agg) {   /* 플레이오프 한 경기 박스: 주 난�
   S._fo = o.x.fo; try { bh = boxFor(S, o.h, o.ph, o.x.ot || 0, o.bx && o.bx[0]); ba = boxFor(S, o.a, o.pa, o.x.ot || 0, o.bx && o.bx[1]); } finally { RNG.s = s0; delete S._fo; }
   for (const [t, L] of [[o.h, bh], [o.a, ba]]) for (const z of L) { const e = agg[z.id] = agg[z.id] || { id: z.id, n: z.n, t, g: 0, min: 0, pts: 0, reb: 0, ast: 0 }; e.g++; e.min += z.min; e.pts += z.pts; e.reb += z.reb; e.ast += z.ast; }
   const u = G.user; if (u == null || (o.h !== u && o.a !== u)) return { bh, ba };
-  G.poLog.push({ wp: o.x.wp || null, ev: o.x.ev || null, xp: o.x.xp || null, lu: o.x.lu || null, po: 1, sid: o.sid, rd: o.rd, gi: o.gi, day: -1, h: o.h, a: o.a, ph: o.ph, pa: o.pa, bh, ba, ot: o.x.ot || 0, cl: o.x.close ? { close: true, flip: o.x.flip, clo: o.x.clo } : null, th: o.x.th, ta: o.x.ta, q: gcFlow(S, o.h, o.a, o.ph, o.pa, o.x), tm: typeof tmRec === 'function' ? tmRec(o.h, o.a) : null, adj: o.adj, sa: o.A, st: o.st, lock: S.poLock && Object.keys(S.poLock).length ? Object.assign({}, S.poLock) : null, sw: Object.entries(S.poSw || {}).filter(([, v]) => v.gi <= o.gi).map(([t, v]) => [+t, v.from, v.to]), g7: o.gi === 7, fo: o.x.fo || null, hurt: S.poHurt ? Object.keys(S.poHurt).map(Number) : null });
+  G.poLog.push({ wp: o.x.wp || null, ev: o.x.ev || null, xp: o.x.xp || null, lu: o.x.lu || null, ad: o.x.ad || null, po: 1, sid: o.sid, rd: o.rd, gi: o.gi, day: -1, h: o.h, a: o.a, ph: o.ph, pa: o.pa, bh, ba, ot: o.x.ot || 0, cl: o.x.close ? { close: true, flip: o.x.flip, clo: o.x.clo } : null, th: o.x.th, ta: o.x.ta, q: gcFlow(S, o.h, o.a, o.ph, o.pa, o.x), tm: typeof tmRec === 'function' ? tmRec(o.h, o.a) : null, adj: o.adj, sa: o.A, st: o.st, lock: S.poLock && Object.keys(S.poLock).length ? Object.assign({}, S.poLock) : null, sw: Object.entries(S.poSw || {}).filter(([, v]) => v.gi <= o.gi).map(([t, v]) => [+t, v.from, v.to]), g7: o.gi === 7, fo: o.x.fo || null, hurt: S.poHurt ? Object.keys(S.poHurt).map(Number) : null });
   return { bh, ba };
 }
 function poLeaders(agg, a, b) {   /* 시리즈 주요 선수(팀별 평균 득점 상위 3) */
@@ -10909,6 +10957,8 @@ function boxModal(day) {   /* 경기센터 (gamecenter.js): 스코어보드·쿼
   const luC = done && g.lu ? (() => { const nm = {}; for (const z of g.bh.concat(g.ba)) nm[z.id] = z.n; const sn = id => { const n = nm[id] || '?', i = n.lastIndexOf(' '); return esc(i > 0 ? n.slice(i + 1) : n); };   /* 5인 조합(engine.js pxGame lu): 함께 뛴 시간 상위 3 */
     const side = (t, U) => `<div class="small mt-6"><b>${ABBR[t]}</b></div>` + (U || []).map(([ids, m, pm]) => `<div class="small">${ids.map(sn).join(' · ')} — ${m.toFixed(1)}분 · <b class="${pm > 0 ? 'good' : pm < 0 ? 'neg' : ''}">${pm > 0 ? '+' : ''}${pm}</b></div>`).join('');
     return card('주요 5인 조합 (함께 뛴 시간 · 득실)', side(g.a, g.lu[1]) + side(g.h, g.lu[0]), { cls: 'flat' }); })() : '';
+  const adC = done && g.ad && typeof coDesc === 'function' ? (() => { const nm = {}; for (const z of g.bh.concat(g.ba)) nm[z.id] = z.n;   /* 경기 중 전술 조정(engine.js pxGame ad, ingame.js aiCo): 쿼터 끝마다 감독(또는 직접 지휘)이 바꾼 설정 */
+    return card('경기 중 전술 조정', g.ad.map(([qi, k, pace, off, def, rot, own, tr]) => `<div class="small">${qi + 2}쿼터부터 <b>${ABBR[k ? g.a : g.h]}</b>${own ? ' (직접 지휘)' : ''}: ${esc(coDesc({ pace, off, def, rot, trap: tr }, nm))}</div>`).join(''), { cls: 'flat' }); })() : '';
   const tac = o => o ? `${TAC_OFF[o.off]} · ${TAC_DEF[o.def]} · 템포 ${TAC_PACE[o.pace]}` : '—';
   const plN = g.po ? [g.lock ? Object.entries(g.lock).map(([t, id]) => `<div class="small mt-6">${ABBR[t === String(g.h) ? g.a : g.h]} 에이스 잠금 → ${ABBR[t]} ${esc((findPlayer(id) || { name: '?' }).name)}</div>`).join('') : '', (g.sw || []).map(([t, f, to]) => `<div class="small mt-6">${ABBR[t]}: 2패 뒤 공격 전환 ${TAC_OFF[f]} → ${TAC_OFF[to]}</div>`).join(''), g.g7 ? '<div class="small gold mt-6">7차전</div>' : ''].join('') : '';
   const adjN = plN + (g.adj ? [[g.h, g.adj[0]], [g.a, g.adj[1]]].filter(z => z[1]).map(([t]) => `<div class="small mt-6">${ABBR[t]}: 직전 경기 패배 뒤 감독이 조정한 경기</div>`).join('') : '');
@@ -10924,7 +10974,7 @@ function boxModal(day) {   /* 경기센터 (gamecenter.js): 스코어보드·쿼
   let nxt = ''; const S = G.S;
   if (done && G.phase === 'reg' && S && S.day < 82 && g === G.userLog[G.userLog.length - 1]) { for (let d = S.day; d < Math.min(82, S.day + 6) && !nxt; d++) { const z = (S.sched[d] || []).find(([h, a]) => h === u || a === u); if (z) { const op = z[0] === u ? z[1] : z[0]; nxt = `<div class="small mt-8"><b>다음 경기</b> · ${z[0] === u ? 'vs' : '@'} ${teamName(op)} (${d === S.day ? '다음 경기일' : d - S.day + 1 + '번째 경기일'}) · 상대 경향(경기 관찰): ${tacPub(op)} ${btn('전술 준비', 'gcprep', { s: 1 })}</div>`; } } }
   const head = g.rp ? esc(g.rp) : g.po ? (() => { const [m, o] = poMy(g, u); return `플레이오프 ${G.po.rounds[g.rd]} ${g.gi}차전${done ? ` · 이 경기 후 시리즈 ${ABBR[u]} ${m}-${o}` : ''} ${btn('시리즈 보기', 'series', { s: 1, v: g.sid })}`; })() : `${g.day + 1}번째 경기일`;
-  return `<div class="modal wide"><div class="k">경기센터 · ${head}</div>${board}${qt}${wpC}${xpC}${luC}${typeof tmCard === 'function' ? tmCard(g, shown) : ''}${done ? tacC + tbl(g.a, g.ba) + tbl(g.h, g.bh) : '<div class="small muted mt-8">다시 보기 중 — 박스스코어·하이라이트는 경기가 끝나면 나옵니다.</div>'}${post}${nxt}
+  return `<div class="modal wide"><div class="k">경기센터 · ${head}</div>${board}${qt}${wpC}${xpC}${luC}${adC}${typeof tmCard === 'function' ? tmCard(g, shown) : ''}${done ? tacC + tbl(g.a, g.ba) + tbl(g.h, g.bh) : '<div class="small muted mt-8">다시 보기 중 — 박스스코어·하이라이트는 경기가 끝나면 나옵니다.</div>'}${post}${nxt}
   <div class="small dim mt-8">점수·쿼터·박스 기록은 포제션 단위 경기 엔진이 선수 세부 능력치·성향으로 치른 결과입니다(중계 기록은 우리 팀 최근 경기와 그 시즌 플레이오프만 남김). 슈팅 비중·성공률 기준은 2025-26 리그 평균(Basketball-Reference, 2026-12-10 열람)에 맞춘 설계 추정입니다.</div>
   <div class="row">${g.ev && typeof rpToggle === 'function' ? btn(g.rp || rpFind(g) >= 0 ? '보관함에서 빼기' : '★ 명경기 보관', 'rpsave', { s: 1 }) : ''}<button class="btn" data-a="close">닫기</button></div></div>`;
 }

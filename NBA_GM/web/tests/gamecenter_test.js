@@ -100,6 +100,11 @@ const { chromium } = require('playwright'); const path = require('path');
       if (g) { UI.modal = { qs: null }; html = g.po ? '' : boxModal(g.day); }
       const okX = L.length && L.every(g => g.xp.length === 2 && g.xp.every(v => v > 30 && v < 150)), okH = !g || g.po || (/슛 품질/.test(html) && (!g.lu || /주요 5인 조합/.test(html)));
       ok('G17', okX && okH, `기대 득점 기록 ${L.length}경기 · 최근 ${g ? g.xp.join(' / ') : '—'} · 카드 ${okH}`); }
+    // G18 경기 중 전술 조정 카드: 우리 경기 기록에 쿼터 끝 감독 조정(ad)이 남고 경기센터에 보인다
+    { const U = G.userLog.filter(g => g.bh), L = U.filter(g => g.ad), g = L[L.length - 1]; let html = '';
+      if (g) { UI.modal = { qs: null }; html = boxModal(g.day); }
+      const okA = L.every(g => g.ad.every(x => x.length === 8 && x[0] >= 0 && x[0] <= 2 && (x[1] === 0 || x[1] === 1))), okH = !g || /경기 중 전술 조정/.test(html);
+      ok('G18', U.length && L.length && okA && okH, `조정 있는 우리 경기 ${L.length}/${U.length} · 형식 ${okA} · 카드 ${okH}`); }
     return out;
   });
   let pass = 0; for (const [id, c, n] of R) { console.log(`${c ? 'PASS' : 'FAIL'} ${id} — ${n}`); if (c) pass++; }

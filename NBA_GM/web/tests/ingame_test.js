@@ -1,4 +1,4 @@
-// 직접 지휘 테스트(ingame.js): 아무것도 안 바꾸면 결과가 끈 것과 똑같다(정규시즌·플레이오프 한 시즌) · 멈춘 화면 = 실제 경기 그 쿼터 · 결정이 출전 시간·작전에 반영 · 결정 효과 크기 · 멈춘 동안 저장 막음
+// 직접 지휘 테스트(ingame.js): 감독 경기 중 조정(I6) · 아무것도 안 바꾸면 결과가 끈 것과 똑같다(정규시즌·플레이오프 한 시즌) · 멈춘 화면 = 실제 경기 그 쿼터 · 결정이 출전 시간·작전에 반영 · 결정 효과 크기 · 멈춘 동안 저장 막음
 // 실행: node NBA_GM/web/tests/ingame_test.js [시드=7]   (먼저 python3 NBA_GM/web/build.py)
 const { chromium } = require('playwright'); const path = require('path');
 const SEED = +(process.argv[2] || 7);
@@ -47,6 +47,15 @@ const SEED = +(process.argv[2] || 7);
     M.push('2쿼터부터 적용 시 우리 득실 변화: ' + Object.entries(E).map(([k, v]) => `${k} ${v.dm >= 0 ? '+' : ''}${v.dm.toFixed(2)}`).join(' · ') + ` · 에이스 빼기 ${outS.toFixed(2)} · 템포 빠르게 총점 ${E.fast.dp >= 0 ? '+' : ''}${E.fast.dp.toFixed(1)} 느리게 ${E.slow.dp.toFixed(1)}`);
     const tac = ['fast', 'slow', 'star', 'three', 'paint', 'press', 'zone', 'tight'].filter(k => Math.abs(E[k].dm) > 2);
     ok('I4', !tac.length && E.rest.dm < 0 && outS < -1 && E.fast.dp >= 6 && E.fast.dp <= 16 && E.slow.dp <= -5 && E.slow.dp >= -15, `작전 하나가 경기당 득실을 2점 넘게 바꾸지 않음(${tac.join(',') || '없음'}) · 주전 쉬게 ${E.rest.dm.toFixed(2)} · 에이스 빼기 ${outS.toFixed(2)} · 템포(3쿼터 동안) 총점 ${E.fast.dp.toFixed(1)}/${E.slow.dp.toFixed(1)}(실제 빠른·느린 팀 페이스 차 ±4포제션 근사)`);
+    // I6 감독의 경기 중 조정(ingame.js aiCo): 쿼터 끝마다 양 팀이 판단 · 에이스 봉쇄는 상대 선수 · 상대 봉쇄엔 3점으로 대응 · 조정 능력이 높을수록 자주 · 우리가 바꾼 뒤엔 우리 팀 자동 조정 없음
+    { const AIc = (x, y) => [{ adj: x, def: 'man' }, { adj: y, def: 'man' }], g2 = (i, ai, D) => pxGame(S, T, opp, { seed: 9000 + i * 7919, fo: null, e: 0, pace: 0, cl: [0, 0], ai, co: D ? { k: 0, D } : undefined });
+      let nA = 0, nG = 0, trN = 0, trOk = 0, ctr = 0, hi = 0, lo = 0, ownBad = 0; const N6 = 300;
+      for (let i = 0; i < N6; i++) { const r = g2(i, AIc(.5, .5)), ad = r.ad || []; nA += ad.length; if (ad.length) nG++;
+        for (const x of ad) if (x[4] === 'trap') { trN++; if (r.L[1 - x[1]].some(z => z.id === x[7])) trOk++; }
+        const rz = g2(i, AIc(.5, .9), [Object.assign({}, d0, { def: 'trap' }), null, null]); if ((rz.ad || []).some(x => x[1] === 1 && x[3] === 'three')) ctr++; ownBad += (rz.ad || []).filter(x => x[1] === 0 && !x[6]).length;
+        for (const [adj, add] of [[.9, 1], [.1, -1]]) for (const x of g2(i, AIc(adj, .5)).ad || []) if (x[0] === 0 && x[1] === 0) { if (add > 0) hi++; else lo++; } }   /* 같은 경기(1쿼터까지 같다)를 우리 감독 조정 능력만 바꿔 두 번 */
+      M.push(`감독 경기 중 조정: 경기당 ${(nA / N6).toFixed(2)}번 · 조정 있는 경기 ${(100 * nG / N6).toFixed(0)}% · 에이스 봉쇄 ${trN}번 · 우리 봉쇄에 상대가 3점 늘리기 ${(100 * ctr / N6).toFixed(0)}% · 같은 경기 우리 감독 조정 능력 .9 vs .1 — 1쿼터 끝 조정 ${hi}/${lo}`);
+      ok('I6', nA / N6 >= .5 && nA / N6 <= 4 && trN > 0 && trOk === trN && ctr / N6 >= .3 && hi > lo * 1.5 && ownBad === 0, `경기당 조정 ${(nA / N6).toFixed(2)}번 · 봉쇄 대상이 상대 선수 ${trOk}/${trN} · 우리 봉쇄에 상대 3점 대응 ${(100 * ctr / N6).toFixed(0)}% · 조정 능력 높은 감독이 더 빨리(1쿼터 끝) ${hi}/${lo} · 우리가 바꾼 뒤 우리 팀 자동 조정 ${ownBad}건`); }
     return { out, M };
   }, SEED);
   const out = [];
