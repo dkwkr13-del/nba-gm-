@@ -95,6 +95,11 @@ const { chromium } = require('playwright'); const path = require('path');
       ok('G15', !bad, `플레이오프 우리 경기 ${n} · 불일치 ${bad}`); }
     // G16 저장 왕복: 플레이오프 기록(poLog·시리즈 주요 선수·선수 라운드 기록) 보존, 구조 검증 통과
     { const g2 = JSON.parse(JSON.stringify(G)), v = validateSave(g2); ok('G16', !v.length && Array.isArray(g2.poLog) && g2.po.series[0].lead, `검증 오류 ${v.length} · poLog ${g2.poLog.length} · 주요 선수 보존`); }
+    // G17 슛 품질 카드: 우리 경기 기록에 팀별 야투 기대 득점(xp)이 남고 경기센터에 보인다(정규·플레이오프)
+    { const L = G.userLog.concat(G.poLog || []).filter(g => g.xp), g = L[L.length - 1]; let html = '';
+      if (g) { UI.modal = { qs: null }; html = g.po ? '' : boxModal(g.day); }
+      const okX = L.length && L.every(g => g.xp.length === 2 && g.xp.every(v => v > 30 && v < 150)), okH = !g || g.po || /슛 품질/.test(html);
+      ok('G17', okX && okH, `기대 득점 기록 ${L.length}경기 · 최근 ${g ? g.xp.join(' / ') : '—'} · 카드 ${okH}`); }
     return out;
   });
   let pass = 0; for (const [id, c, n] of R) { console.log(`${c ? 'PASS' : 'FAIL'} ${id} — ${n}`); if (c) pass++; }

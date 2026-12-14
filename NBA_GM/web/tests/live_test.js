@@ -16,7 +16,7 @@ const { chromium } = require('playwright'); const path = require('path');
       const E = lvDecode(r1.ev), B = [{}, {}], F = ['pts', 'fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta', 'reb', 'orb', 'ast', 'stl', 'blk', 'tov', 'pf'], Q = [[], []];
       const P = (k2, i) => { const id = r1.ev.p[k2][i]; return B[k2][id] = B[k2][id] || Object.fromEntries(F.map(f => [f, 0])); };
       for (const z of E) { const qi = lvQ(z.t), pt = lvPts(z); if (pt) Q[z.k][qi] = (Q[z.k][qi] || 0) + pt;
-        if (z.c === 1) { const p = P(z.k, z.i), th = (z.x & 3) === 0; p.fga++; if (th) p.tpa++; if (z.x & 4) { p.fgm++; if (th) p.tpm++; p.pts += th ? 3 : 2; if (z.y) P(z.k, z.y - 1).ast++; } else if (z.y) P(1 - z.k, z.y - 1).blk++; }
+        if (z.c === 1) { const p = P(z.k, z.i), th = (z.x & 3) === 0; p.fga++; if (th) p.tpa++; if (z.x & 4) { p.fgm++; if (th) p.tpm++; p.pts += th ? 3 : 2; if (z.y & 31) P(z.k, (z.y & 31) - 1).ast++; } else if (z.y & 31) P(1 - z.k, (z.y & 31) - 1).blk++; }   /* y의 32 = 슛 시계 막판 표시 */
         else if (z.c === 2) { const p = P(z.k, z.i); p.fta++; if (z.x) { p.ftm++; p.pts++; } } else if (z.c === 3) { if (z.i >= 0) { const p = P(z.k, z.i); p.reb++; if (z.x) p.orb++; } }
         else if (z.c === 4) { P(z.k, z.i).tov++; if (z.x) P(1 - z.k, z.x - 1).stl++; } else if (z.c === 5) P(z.k, z.i).pf++; }
       let mis = 0; r1.L.forEach((L, k2) => L.forEach(z => { const e = B[k2][z.id] || Object.fromEntries(F.map(f => [f, 0])); for (const f of F) { if (f === 'pf' && z.fo) continue; if ((e[f] || 0) !== (z[f] || 0)) { mis++; if (bad.length < 4) bad.push(`${k}:${z.n}:${f} ${e[f]}≠${z[f]}`); } } }));

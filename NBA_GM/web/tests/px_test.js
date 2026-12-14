@@ -77,6 +77,14 @@ const { chromium } = require('playwright'); const path = require('path');
       const sp = v => { pxP = (S2, p) => { const x = o(S2, p); x.sc = v; return x; }; K = globalThis.PXK = nK(); for (let k = 0; k < 250; k++) { const h = k % 30, a = (h + 5) % 30; pxGame(S, h, a, ctx0(7100 + k)); } pxP = o; return [K.zm[1] / K.za[1], K.hl / K.pos]; };
       const s1 = sp(1), s0 = sp(0); globalThis.PXK = null;
       ok('X10', lvl && dA >= .01 && dA > dT + .005 && s1[0] > s0[0] + .03 && s1[1] < s0[1], `${L0} / 스토퍼 ${st.name} → ${ace.name} FG% ${(b0[0] * 100).toFixed(1)} → ${(b1[0] * 100).toFixed(1)} (나머지 ${(b0[1] * 100).toFixed(1)} → ${(b1[1] * 100).toFixed(1)}) / 슈터 5명 vs 0명 골밑 ${(s1[0] * 100).toFixed(1)}% vs ${(s0[0] * 100).toFixed(1)}% · 도움 수비 ${(s1[1] * 100).toFixed(1)}% vs ${(s0[1] * 100).toFixed(1)}%`); }
+    // X11 슛 품질(xPTS): 기대 득점 합 = 실제 야투 득점(편향 없음) · 슛 시계 막판 슛 비중·효율 · 슈팅 IQ가 높으면 나쁜 슛을 덜 쏜다(같은 난수 시드)
+    { fresh(); const S = G.S, K = globalThis.PXK = { pos: 0, fb: 0, fbp: 0, ft: 0, pf: 0, f2: 0, f3: 0, a1: 0, bon: 0, za: [0, 0, 0, 0], zm: [0, 0, 0, 0], cut: 0, cutM: 0, ko: 0, koM: 0, hl: 0, hlM: 0, pu: 0, late: 0, lateM: 0 }; let xp = 0, fp = 0, fga = 0, fgm = 0;
+      for (let k = 0; k < 500; k++) { const h = k % 30, a = (h + 2 + k % 11) % 30, r = pxGame(S, h, a, ctx0(8200 + k)); xp += r.xp[0] + r.xp[1]; for (const L of r.L) for (const z of L) { fp += z.pts - z.ftm; fga += z.fga; fgm += z.fgm; } }
+      globalThis.PXK = null; const lr = K.late / fga, lf = K.lateM / K.late, bias = (xp - fp) / fp;
+      const u = me(), op = (u + 9) % 30, o = pxP, run = d => { pxP = (S2, p) => { const x = o(S2, p); if (p.tid === u || G.teams[u].includes(p)) x.siq = clamp(x.siq + d, 25, 99); return x; }; let pts = 0, fa = 0;
+        for (let k = 0; k < 500; k++) { const L = pxGame(S, u, op, ctx0(9100 + k)).L[0]; for (const z of L) { pts += z.pts - z.ftm; fa += z.fga; } } pxP = o; return pts / fa; };
+      const hi = run(30), lo = run(-30);
+      ok('X11', Math.abs(bias) < .012 && lr >= .04 && lr <= .09 && lf < fgm / fga - .05 && K.pu > 0 && hi > lo + .01, `기대 득점 ${xp.toFixed(0)} vs 실제 야투 득점 ${fp} (차 ${(bias * 100).toFixed(2)}%) · 슛 시계 막판 ${(lr * 100).toFixed(1)}% (성공 ${(lf * 100).toFixed(1)}%, 전체 ${(fgm / fga * 100).toFixed(1)}%) · 다시 고른 슛 ${(K.pu / fga * 100).toFixed(1)}% / 슈팅 IQ +30 vs −30 야투당 득점 ${hi.toFixed(3)} vs ${lo.toFixed(3)}`); }
     return out;
   });
   for (const [id, c, n] of R) console.log(`${c ? 'PASS' : 'FAIL'} ${id} — ${n}`);
