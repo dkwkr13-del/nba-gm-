@@ -59,6 +59,29 @@ export function pendingPros(market: League['deadlineMarket']) {
   return [...players.values()];
 }
 
+// 시즌 결산에서 마지막 구단은 출전 기록이 없는 신인의 소속을 복원하는 데만 쓴다.
+// FA 계약권을 계산하는 시장의 prevTeamId는 변경하지 않는다.
+export function departedPros(s: Pick<League, 'deadlineMarket' | 'freeAgents'>) {
+  const teams = new Map<string, string>();
+  for (const row of s.deadlineMarket?.waiverWire ?? []) {
+    if (!teams.has(row.player.id)) teams.set(row.player.id, row.waivedByTeamId);
+  }
+  for (const row of s.deadlineMarket?.buyoutMarket ?? []) {
+    if (row.status === 'available') teams.set(row.player.id, row.prevTeamId);
+  }
+  return [
+    ...s.freeAgents.map((f) => {
+      const club = teams.get(f.careerId ?? f.rookieMeta?.careerId ?? f.id);
+      return club ? { ...f, prevTeamId: club } : f;
+    }),
+    ...pendingPros(s.deadlineMarket).map(({ player }) => ({
+      ...player,
+      careerId: player.id,
+      prevTeamId: teams.get(player.id),
+    })),
+  ];
+}
+
 export function proSeason(stats: PlayerSeasonStats, year: number): ProSeason {
   return {
     year,

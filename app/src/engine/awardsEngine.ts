@@ -325,6 +325,10 @@ export function computeHofScore(c: PlayerCareerStats): number {
   return Math.round((awardPts + prodPts) * 10) / 10;
 }
 
+type ClosingPlayer = Pick<import('../types/game').FreeAgent,
+  'id' | 'name' | 'pos' | 'prevTeamId' | 'careerId' | 'rookieMeta' | 'availability'
+>;
+
 /**
  * Merges a completed season's stats, awards, All-Star honors, and championship rings into persistent multi-season careerStats.
  */
@@ -336,7 +340,7 @@ export function mergeSeasonIntoCareerStats(
   championId: string | null,
   finalsMvp: { playerId?:string; name: string; teamId: string } | null,
   allStar?: import('../types/game').AllStarWeekendState | null,
-  departed: Pick<import('../types/game').FreeAgent, 'id'|'careerId'|'rookieMeta'|'availability'>[] = [],
+  departed: ClosingPlayer[] = [],
   year?: number
 ): Record<string, PlayerCareerStats> {
   const next: Record<string, PlayerCareerStats> = structuredClone(prevCareer);
@@ -401,21 +405,38 @@ export function mergeSeasonIntoCareerStats(
     }
   }
 
-  // 미출전 시즌의 부상과 해외 지명권으로 늦게 합류한 선수도 같은 드래프트 이력에 연결한다.
-  for(const team of teams)for(const p of team.players){
-    if(!next[p.id]&&p.rookieMeta)next[p.id]={playerId:p.id,name:p.name,pos:p.pos,lastTeamId:team.id,seasons:0,gp:0,minutes:0,pts:0,reb:0,ast:0,stl:0,blk:0,fgm:0,fga:0,tpm:0,tpa:0,mvps:0,finalsMvps:0,dpoys:0,roys:0,sixthManAwards:0,allNbaFirst:0,allNbaSecond:0,allNbaThird:0,championships:0,hofScore:0};
-    const r=next[p.id];
-    if(!r)continue;
-    if(p.rookieMeta){r.prospectId=p.rookieMeta.prospectId;r.draftYear=p.rookieMeta.draftYear}
-    if(p.availability)r.absences=(r.absences??0)+p.availability.missed;
+  // 결장은 실제 출전과 별도다. 무출장 신인도 경력은 남기되 출전 시즌은 만들지 않는다.
+  const accounted = new Set<string>();
+  function recordHealth(id: string, athlete: ClosingPlayer, club: string, onRoster: boolean) {
+    if (accounted.has(id)) return;
+    const { availability, rookieMeta } = athlete;
+    const mark = year === undefined || availability?.year === year ? availability : undefined;
+    // 시장에만 머문 선수의 이전 시즌 의료 기록을 다시 더하지 않는다.
+    if (!onRoster && !playerStats[id] && !mark?.missed) return;
+    accounted.add(id);
+    if (!next[id] && (rookieMeta || mark?.missed)) {
+      next[id] = {
+        playerId: id, name: athlete.name, pos: athlete.pos, lastTeamId: club,
+        seasons: 0, gp: 0, minutes: 0, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0,
+        fgm: 0, fga: 0, tpm: 0, tpa: 0,
+        mvps: 0, finalsMvps: 0, dpoys: 0, roys: 0, sixthManAwards: 0,
+        allNbaFirst: 0, allNbaSecond: 0, allNbaThird: 0, championships: 0, hofScore: 0,
+      };
+    }
+    const record = next[id];
+    if (!record) return;
+    if (rookieMeta) {
+      record.prospectId = rookieMeta.prospectId;
+      record.draftYear = rookieMeta.draftYear;
+    }
+    if (mark) record.absences = (record.absences ?? 0) + mark.missed;
   }
 
-  for(const f of departed){
-    const id=f.careerId??f.rookieMeta?.careerId??f.id;
-    const r=id&&next[id];
-    if(!r||!playerStats[r.playerId])continue;
-    if(f.rookieMeta){r.prospectId=f.rookieMeta.prospectId;r.draftYear=f.rookieMeta.draftYear}
-    if(f.availability)r.absences=(r.absences??0)+f.availability.missed;
+  for (const team of teams) {
+    for (const p of team.players) recordHealth(p.id, p, team.id, true);
+  }
+  for (const f of departed) {
+    recordHealth(f.careerId ?? f.rookieMeta?.careerId ?? f.id, f, f.prevTeamId ?? 'FA', false);
   }
 
   // Ensure champion players receive rings even if injured/low GP

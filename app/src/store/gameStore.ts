@@ -11,7 +11,7 @@ import {signedService} from '../engine/contractRecord';
 import {seasonReport} from '../engine/seasonReport';
 import {clubAction,relationshipGame,applyOwnerFeedback,movedPlayer,recordBond,GM,playerKey,coachId,staffKey,ownerId,reconcilePacts,type ClubMove} from '../engine/clubRelations';
 import {apronPay,book,bookRelease,convertMle,payroll,type BudgetPlan} from '../engine/financeBook';
-import { pendingPros } from '../engine/prospectJourney';
+import { departedPros, pendingPros } from '../engine/prospectJourney';
 import {closeFinance,fiscalTrust,ownerLine} from '../engine/fiscal';
 import {negotiateExtension,type ExtensionOffer} from '../engine/extension';
 import {closeLedger,seedLedger} from '../engine/pickLedger';
@@ -3688,7 +3688,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
         nextPo.championId,
         nextPo.finalsMvp,
         state.allStar,
-        [...state.freeAgents, ...pendingPros(state.deadlineMarket).map(v => v.player)],
+        departedPros(state),
         state.seasonStartYear
       );
     }

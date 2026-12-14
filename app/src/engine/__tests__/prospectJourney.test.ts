@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { useGameStore } from '../../store/gameStore';
 import { mergeSeasonIntoCareerStats } from '../awardsEngine';
 import { createInitialDeadlineMarketState, createWaiverEntry } from '../deadlineMarketEngine';
-import { journeyIndex, pendingPros } from '../prospectJourney';
+import { departedPros, journeyIndex, pendingPros } from '../prospectJourney';
 import type { DraftProspect, FreeAgent, Player, PlayerSeasonStats } from '../../types/game';
 
 function game() {
@@ -164,6 +164,38 @@ describe('장기 관찰 선수가 아마추어 리그를 떠난 뒤의 실제 �
     expect(journeyIndex({ ...current, careerStats }).get('a')).toMatchObject({ status: 'buyout', gp: 30 });
     deadlineMarket.buyoutMarket[0].status = 'signed';
     expect(pendingPros(deadlineMarket)).toHaveLength(0);
+  });
+  it('방출 심사와 일반 FA 시장에서 같은 무출장 선수의 전 소속을 보존하되 계약권 정보는 건드리지 않는다', () => {
+    const { s, p, team } = game();
+    team.players = [];
+    const deadlineMarket = createInitialDeadlineMarketState([team], team.id, '2027-28', '2028-04-11', 2027);
+    p.availability = { year: 2027, incidents: 1, missed: 7, major: 0, recurrence: 0 };
+    const entry = createWaiverEntry(team, p, '2028-04-10', 'waived');
+    deadlineMarket.waiverWire.push(entry);
+    const history = (freeAgents: FreeAgent[]) =>
+      mergeSeasonIntoCareerStats(
+        {},
+        {},
+        s.teams,
+        null,
+        null,
+        null,
+        null,
+        departedPros({ deadlineMarket, freeAgents }),
+        2027
+      );
+    expect(history([])[p.id]).toMatchObject({ gp: 0, absences: 7, lastTeamId: team.id });
+    entry.status = 'cleared';
+    const agent = {
+      ...p,
+      id: 'fa-' + p.id,
+      careerId: p.id,
+      expectedDeal: 'minimum',
+      askingSalary: 1,
+      note: '',
+    };
+    expect(history([agent])[p.id]).toMatchObject({ gp: 0, absences: 7, lastTeamId: team.id });
+    expect(agent).not.toHaveProperty('prevTeamId');
   });
   it('선수가 어느 시장에도 남지 않아도 출전 당시 ID로 시즌을 보존한다', () => {
     const { s, p, stats } = game();

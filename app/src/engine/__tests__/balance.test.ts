@@ -336,6 +336,74 @@ describe('신인 추적과 시즌 성적', () => {
     expect(exited.salary).toBeUndefined();
     expect(exited.mpg).toBeCloseTo(1960 / 68, 2);
   });
+  it('첫 출전 전 부상으로 결장하고 방출되어도 명단에 없어진 신인의 이력이 사라지지 않는다', () => {
+    const p = person();
+    const left = {
+      ...candidate(66),
+      careerId: p.id,
+      rookieMeta: p.rookieMeta,
+      prevTeamId: 'BOS',
+      availability: { ...emptyAvailability(2027), missed: 9 },
+    };
+    const records = mergeSeasonIntoCareerStats({}, {}, [], null, null, null, null, [left], 2027);
+    expect(records[p.id]).toMatchObject({
+      playerId: p.id,
+      lastTeamId: 'BOS',
+      prospectId: 'player4',
+      draftYear: 2027,
+      absences: 9,
+      gp: 0,
+      seasons: 0,
+      minutes: 0,
+    });
+    expect(records[p.id].route).toBeUndefined();
+    const a = { year: 2027, rows: [], undrafted: ['player4'] };
+    expect(draftOutcomes(a, [], records).bands[0]).toMatchObject({ active: 0, debut: 0, missed: 9 });
+  });
+  it('지난해 출장한 선수가 이번 해에는 0경기로 떠나도 결장을 누적하고 같은 기록은 한 번만 센다', () => {
+    const t = team();
+    const p = person();
+    t.players = [p];
+    p.availability = { ...emptyAvailability(2027), missed: 4 };
+    const prior = mergeSeasonIntoCareerStats({}, { [p.id]: stats(p) }, [t], null, null, null, null, [], 2027);
+    const f = { ...p, availability: { ...emptyAvailability(2028), missed: 1 } };
+    const records = mergeSeasonIntoCareerStats(prior, {}, [], null, null, null, null, [f, f], 2028);
+    expect(records[p.id]).toMatchObject({ absences: 5, gp: 68, seasons: 1 });
+    expect(prior[p.id].absences).toBe(4);
+    const retained = mergeSeasonIntoCareerStats(
+      prior,
+      { [p.id]: stats(p) },
+      [t],
+      null,
+      null,
+      null,
+      null,
+      [p],
+      2027
+    );
+    expect(retained[p.id].absences).toBe(8);
+  });
+  it('지난 시즌 결장치를 다음 시즌 건강한 선수에게 다시 더하지 않는다', () => {
+    const t = team();
+    const p = person();
+    t.players = [p];
+    p.availability = { ...emptyAvailability(2027), missed: 16 };
+    const previous = mergeSeasonIntoCareerStats({}, {}, [t], null, null, null, null, [], 2027);
+    const next = mergeSeasonIntoCareerStats(previous, {}, [t], null, null, null, null, [], 2028);
+    expect(next[p.id].absences).toBe(16);
+    const left = mergeSeasonIntoCareerStats(
+      previous,
+      { [p.id]: stats(p) },
+      [],
+      null,
+      null,
+      null,
+      null,
+      [p],
+      2028
+    );
+    expect(left[p.id].absences).toBe(16);
+  });
   it('기존 세이브에서 수집 전인 부상·페이스를 0으로 꾸미지 않는다', () => {
     const t = team(),
       p = person(),
