@@ -18,9 +18,14 @@ const { chromium } = require('playwright'); const path = require('path');
     // S3 시뮬: 주 난수열 불변·결정적(같은 상태에서 다시 돌려도 같은 결과)·5경기·우리 루키 출전
     const pre = JSON.stringify(G), r0 = RNG.s; slSim(); const S = G.sl, box1 = JSON.stringify(S.box);
     { const keep = G; G = JSON.parse(pre); slSim(); const same = JSON.stringify(G.sl.box) === box1; G = keep;
-      const rk = G.teams[u].filter(p => p.draftYear === G.year - 1 && p.pick), allG = Object.values(S.box).every(a => a.g === SL_GAMES);
-      const games = Object.values(S.rec).reduce((a, r) => a + r[0] + r[1], 0);
-      ok('S3', RNG.s === r0 && same && allG && games === 30 * SL_GAMES && rk.every(p => S.box[p.id]) && S.mvp != null && S.champ != null, `난수열 불변, 재실행 동일(${same}), 팀당 ${SL_GAMES}경기, 우리 루키 ${rk.length}명 출전, MVP·우승 결정`); }
+      const rk = G.teams[u].filter(p => p.draftYear === G.year - 1 && p.pick), allG = Object.values(S.box).every(a => a.g >= 1 && a.g <= SL_GAMES + 1);
+      const gp = Object.values(S.rec).map(r => r[0] + r[1]), fin = S.games.find(x => x.k === 'final'), fw = fin && (fin.pa > fin.pb ? fin.a : fin.b);
+      ok('S3', RNG.s === r0 && same && allG && S.games.length === 76 && gp.filter(n => n === 6).length === 2 && gp.filter(n => n === 5).length === 28 && rk.every(p => S.box[p.id]) && S.mvp != null && S.champ === fw && S.games.every(x => x.pa !== x.pb),
+        `난수열 불변, 재실행 동일(${same}), 4경기 + 준결승·결승/순위전(팀당 5경기, 결승 두 팀 6경기), 우리 루키 ${rk.length}명 출전, 우승 = 결승 승자`); }
+    // S3b 실제 수준: 팀 평균 득점(2026 라스베이거스 90.7) · 상위 지명은 몇 경기 뛰고 휴식(실제 로터리 평균 약 4경기) · 초청 선수는 끝까지
+    { const pts = S.games.flatMap(x => [x.pa, x.pb]), avgP = pts.reduce((a, x) => a + x, 0) / pts.length, gOf = f => { const L = Object.entries(S.box).map(([id, a]) => [findPlayer(+id) || G.fa.find(q => q.id === +id), a]).filter(([p]) => p && f(p)); return L.reduce((x, [, a]) => x + a.g, 0) / Math.max(1, L.length); };
+      const lot = gOf(p => p.draftYear === G.year - 1 && p.pick && p.pick <= 14), inv = gOf(p => p.team == null);
+      const hv = summerHtml(); ok('S3b', avgP >= 86 && avgP <= 96 && lot >= 3 && lot <= 4.6 && inv >= 4.5 && /우리 경기/.test(hv) && /결승/.test(hv), `팀 평균 ${avgP.toFixed(1)}점 · 로터리 신인 평균 ${lot.toFixed(1)}경기 · 초청 선수 ${inv.toFixed(1)}경기`); }
     // S4 기록 수준: 1라운드 루키 > 2라운드 > 미지명 (평균 득점), MVP 기록 현실적
     { const avg = f => { const L = Object.entries(S.box).map(([id, a]) => [findPlayer(+id), a]).filter(([p]) => p && f(p)); return L.reduce((x, [, a]) => x + a.pts / a.g, 0) / Math.max(1, L.length); };
       const a1 = avg(p => p.pick && p.pick <= 30 && p.draftYear === G.year - 1), a2 = avg(p => p.pick > 30 && p.draftYear === G.year - 1), a3 = avg(p => p.udfa === G.year - 1), m = S.box[S.mvp];
@@ -28,7 +33,7 @@ const { chromium } = require('playwright'); const path = require('path');
     // S5 AI 초청: 하위 팀이 더 많이, 한 선수는 한 팀만
     { const all = Object.values(S.inv).flat(), byW = [...Array(30).keys()].filter(t => t !== u).sort((a, c) => G.wins[a] - G.wins[c]), lo = byW.slice(0, 5).reduce((a, t) => a + (S.inv[t] || []).length, 0), hi = byW.slice(-5).reduce((a, t) => a + (S.inv[t] || []).length, 0);
       ok('S5', new Set(all).size === all.length && lo > hi, `중복 초청 없음, 하위 5팀 ${lo}명 > 상위 5팀 ${hi}명`); }
-    // S6 효과: 참가자 추정치가 관측 경기력 쪽으로 이동(±3 이내), MVP 잠재 +3, 성장 보너스 표식
+    // S6 효과: 참가자 추정치가 관측 경기력 쪽으로 이동(±3 이내), 성장 보너스 표식(MVP라고 잠재가 오르지는 않음)
     { const ids = Object.keys(S.box).map(Number), ps = ids.map(findPlayer).filter(Boolean), mv = findPlayer(S.mvp);
       ok('S6', ps.every(p => p.sl && p.sl.y === G.year) && mv.slRb === 1 && ps.some(p => p.slRb === .5), `참가 ${ps.length}명 기록 저장, MVP 성장 보너스 1, 돌풍 .5 표식`); }
     // S7 Phase 4.5: 등급 부여, AI는 자기 초청 선수와 먼저 계약(Poor는 제안 없음), 우리 초청 선수는 독점 기간 동안 보류

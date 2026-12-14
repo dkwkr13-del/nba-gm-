@@ -8,7 +8,7 @@
         우리 초청 선수는 독점 기간(오프시즌 4일차까지 또는 [독점 협상 종료]) 동안 우리만 계약 가능. 이후 남은 선수는 리그 경쟁 입찰
      ④ Exhibit 10: 비보장 캠프 계약(최저 연봉, 캡 미산입·단순화). 캠프 중반 코치 평가 → 투웨이/정식 전환 또는 개막 때 방출(G리그 장려금 $75K × 물가)
    서머리그 기록은 게임 내 시뮬 결과(관측값)이며 결과는 선수·연도 해시로 결정한다(주 난수열 불변).
-   기록이 만드는 정보: 참가 선수의 추정치(est)가 관측된 경기력 쪽으로 일부 이동. 실제 능력치 변화는 MVP(+3 잠재, §80-B)와 성장 보너스(다음 오프시즌)뿐.
+   기록이 만드는 정보: 참가 선수의 추정치(est)가 관측된 경기력 쪽으로 일부 이동. 실제 능력치 변화는 성장 보너스(다음 오프시즌, 소폭)뿐 — 서머리그 MVP라고 잠재가 오르지는 않는다(2026-12-14: 실제 수준 맞춤으로 +3 잠재 삭제).
    summer.js는 deadcap.js 다음, logos.js 앞에 로드. */
 const SL_GAMES = 5, SL_INV = 4, E10_ROSTER = 21, E10_BONUS = .075, SL_WIN_DAY = 4;
 const SL_GRADE_KO = { elite: 'Elite', strong: 'Strong', avg: 'Average', poor: 'Poor' };
@@ -26,7 +26,7 @@ function slSetup() {
   if (G.user == null) return; ensureE10();
   G.sl = { y: G.year, st: 'inv', inv: { [me()]: [] }, box: {}, rec: {}, mvp: null, champ: null, res: {}, win: false, log: [] };
   const n = G.fa.filter(isUdfa).length;
-  addMsg({ from: '스카우트팀', title: '서머리그 초청 · 미지명 신인 시장', body: `드래프트에서 지명받지 못한 신인 ${n}명이 자유계약 대상입니다.\n① 영입·계약 > 서머리그에서 최대 ${SL_INV}명을 우리 서머리그 팀에 초청하거나, 바로 투웨이·Exhibit 10(캠프 계약)·최저 2년 계약을 맺을 수 있습니다.\n② 서머리그(팀당 ${SL_GAMES}경기)는 오프시즌 2일차에 열립니다. 우리 루키·2년차·투웨이 선수도 출전합니다.\n③ 끝나면 우리 초청 선수와는 오프시즌 ${SL_WIN_DAY}일차까지 독점 협상할 수 있습니다. 그 뒤엔 리그 전체 경쟁입니다.` });
+  addMsg({ from: '스카우트팀', title: '서머리그 초청 · 미지명 신인 시장', body: `드래프트에서 지명받지 못한 신인 ${n}명이 자유계약 대상입니다.\n① 영입·계약 > 서머리그에서 최대 ${SL_INV}명을 우리 서머리그 팀에 초청하거나, 바로 투웨이·Exhibit 10(캠프 계약)·최저 2년 계약을 맺을 수 있습니다.\n② 서머리그는 오프시즌 2일차에 열립니다(라스베이거스 방식: 팀당 4경기 뒤 상위 4팀 준결승·결승, 나머지는 순위전 1경기). 우리 루키·2년차·투웨이 선수도 출전하고, 상위 지명 신인은 실제처럼 몇 경기 뛴 뒤 쉬기도 합니다.\n③ 끝나면 우리 초청 선수와는 오프시즌 ${SL_WIN_DAY}일차까지 독점 협상할 수 있습니다. 그 뒤엔 리그 전체 경쟁입니다.` });
 }
 // AI 오프시즌 FA·투웨이 채우기가 서머리그 전에 미지명 신인을 데려가지 않도록 (engine/twoway에서 확인)
 const slHeld = p => !!(p && p.slHold && G.sl && G.sl.st === 'inv');
@@ -48,47 +48,61 @@ function slAIInvite() {
     for (const [p] of c) { S.inv[t].push(p.id); taken.add(p.id); } });
 }
 // ── ② 경기 (해시 결정) ──
+/* 라스베이거스 서머리그 실제 방식(2023~): 팀당 4경기 → 성적 상위 4팀 준결승·결승, 나머지 26팀은 순위전 1경기. 대부분 5경기, 결승 두 팀 6경기.
+   쉬는 선수(실제 2026: 로터리 14명 중 1·9순위 2경기, 4·8·10순위 4경기 뒤 종료, 2년차는 2~3경기가 흔함): 상위 지명·2년차는 몇 경기만 뛰고 빠지고,
+   초청·캠프·투웨이 선수(평가 받으러 온 선수)는 끝까지 뛴다. 그 밖에 가벼운 부상·휴식으로 한 경기 쉬는 일이 경기당 4% */
+const SL_REG = 4;
+function slStop(p) {   // 이 선수가 뛸 최대 경기 수
+  const h = hrand('slstop', G.year, p.id); if (p.team == null || p.e10 || p.tw) return 9;
+  const rk = p.draftYear === G.year - 1 && p.pick ? p.pick : null;
+  if (rk && rk <= 5) return 2 + Math.floor(h * 4); if (rk && rk <= 14) return 3 + Math.floor(h * 3); if (rk) return 4 + Math.floor(h * 3);
+  return 2 + Math.floor(h * 4);   // 2년차
+}
+const slPlays = (x, g) => g < x.stop && hrand('slknock', G.year, x.p.id, g) >= .04;
 function slSim() {
   const S = slNow(); if (!S || S.st !== 'inv') return { ok: false, msg: '서머리그 초청 기간이 아닙니다.' };
-  slAIInvite(); const R = {}, str = {}, base = [27, 26, 25, 24, 23, 21, 19, 17, 15, 13, 11, 9];
-  for (let t = 0; t < 30; t++) { const L = slRoster(t), sum = base.slice(0, L.length).reduce((a, b) => a + b, 0), sc = sum > 200 ? 200 / sum : 1;
-    R[t] = L.map((p, i) => ({ p, min: Math.max(base[i], p.team == null || p.e10 ? 18 : 0) * sc, form: p.ovr + 2.5 * slN(p.id, 'form') })); S.rec[t] = [0, 0, 0]; }   // 초청·캠프 선수는 평가 목적상 최소 18분
-  for (let g = 0; g < SL_GAMES; g++) {
-    const ord = [...Array(30).keys()].sort((a, b) => hrand('slp', G.year, g, a) - hrand('slp', G.year, g, b));
-    for (let k = 0; k < 30; k += 2) { const a = ord[k], b = ord[k + 1], pa = slTeamGame(R[a], g), pb = slTeamGame(R[b], g);
-      const sa = pa.str + 1.5 * slN('t' + a, g), sb = pb.str + 1.5 * slN('t' + b, g), wa = hrand('slw', G.year, g, a) < 1 / (1 + Math.exp(-(sa - sb) / 2.2));
-      S.rec[a][wa ? 0 : 1]++; S.rec[b][wa ? 1 : 0]++; S.rec[a][2] += pa.pts - pb.pts; S.rec[b][2] += pb.pts - pa.pts; } }
+  slAIInvite(); const R = {};
+  for (let t = 0; t < 30; t++) { R[t] = slRoster(t).map(p => ({ p, form: p.ovr + 2.5 * slN(p.id, 'form'), stop: slStop(p) })); S.rec[t] = [0, 0, 0]; }
+  S.games = []; const play = (a, b, r, k) => { const pa = slTeamGame(R[a], r), pb = slTeamGame(R[b], r); let sa = pa.pts, sb = pb.pts;
+    if (sa === sb) { const ot = 3 + Math.floor(hrand('slot', G.year, r, a, b) * 6); if (pa.str + slN('ot' + a, r) >= pb.str + slN('ot' + b, r)) sa += ot; else sb += ot; }   // 동점 → 연장(2분)
+    const wa = sa > sb; S.rec[a][wa ? 0 : 1]++; S.rec[b][wa ? 1 : 0]++; S.rec[a][2] += sa - sb; S.rec[b][2] += sb - sa; S.games.push({ r, k, a, b, pa: sa, pb: sb }); return wa ? a : b; };
+  for (let g = 0; g < SL_REG; g++) { const ord = [...Array(30).keys()].sort((a, b) => hrand('slp', G.year, g, a) - hrand('slp', G.year, g, b)); for (let k = 0; k < 30; k += 2) play(ord[k], ord[k + 1], g, 'reg'); }
+  const rank = [...Array(30).keys()].sort((a, b) => S.rec[b][0] - S.rec[a][0] || S.rec[b][2] - S.rec[a][2] || hrand('slrk', G.year, a) - hrand('slrk', G.year, b));
+  S.seed = rank.slice(0, 4); const w1 = play(rank[0], rank[3], SL_REG, 'semi'), w2 = play(rank[1], rank[2], SL_REG, 'semi');
+  for (let k = 4; k < 30; k += 2) play(rank[k], rank[k + 1], SL_REG, 'cons');
+  S.champ = play(w1, w2, SL_REG + 1, 'final');
   for (let t = 0; t < 30; t++) for (const x of R[t]) { const a = S.box[x.p.id]; if (a) a.t = t; }
-  // MVP·우승
+  // MVP: 3경기 이상, 기록 + 팀 성적(실제 MVP는 상위 팀 주득점원)
   const cand = Object.entries(S.box).filter(([, a]) => a.g >= 3).map(([id, a]) => [+id, (a.pts + .5 * a.reb + .7 * a.ast) / a.g * (1 + .05 * S.rec[a.t][0])]).sort((x, y) => y[1] - x[1]);
   S.mvp = cand.length ? cand[0][0] : null; if (S.mvp != null) S.box[S.mvp].mvp = true;
-  S.champ = [...Array(30).keys()].sort((a, b) => S.rec[b][0] - S.rec[a][0] || S.rec[b][2] - S.rec[a][2])[0];
   S.st = 'done'; S.win = true; slEffects(R); slEvaluate();
   return { ok: true, msg: '서머리그 종료' };
 }
 function slN(id, k) { const r = j => hrand('sl', G.year, id, k, j); return (r(1) + r(2) + r(3) + r(4) - 2) * 1.73; }
-function slTeamGame(L, g) {
-  const S = G.sl; let str = 0, pts = 0, used = 0;
-  for (const x of L) { const p = x.p, perf = x.form + 3 * slN(p.id, 'g' + g), lvl = perf - 64, min = clamp(x.min * (1 + .12 * slN(p.id, 'm' + g)), 4, 36), f = min / 30;
+const SL_BASE = [27, 26, 25, 24, 23, 21, 19, 17, 15, 13, 11, 9];
+function slTeamGame(Lall, g) {   // 40분 경기(팀 200분). 그날 뛰는 선수끼리 출전 시간을 나눈다
+  const S = G.sl, L = Lall.filter(x => slPlays(x, g)), sum = SL_BASE.slice(0, L.length).reduce((a, b) => a + b, 0), sc = sum > 200 ? 200 / sum : 1; let str = 0, pts = 0, used = 0;
+  L.forEach((x, i) => { const p = x.p, perf = x.form + 3 * slN(p.id, 'g' + g), lvl = perf - 64, min = clamp(Math.max(SL_BASE[i], p.team == null || p.e10 ? 18 : 0) * sc * (1 + .12 * slN(p.id, 'm' + g)), 4, 36), f = min / 30;   // 초청·캠프 선수는 평가 목적상 최소 18분
     const pt = clamp(Math.round((10.5 + .65 * lvl + (p.usgVis - .18) * 45) * f * (1 + .2 * slN(p.id, 'p' + g))), 0, 42);
     const big = BIGS.has(p.arch), gd = GUARDS.has(p.arch);
     const rb = Math.max(0, Math.round((big ? 8 : gd ? 3.5 : 5) * (1 + lvl * .02) * f * (1 + .3 * slN(p.id, 'r' + g))));
     const as = Math.max(0, Math.round((gd ? 5.5 : big ? 1.5 : 2.5) * (1 + lvl * .02) * f * (1 + .35 * slN(p.id, 'a' + g))));
     const a = S.box[p.id] = S.box[p.id] || { g: 0, min: 0, pts: 0, reb: 0, ast: 0, perf: 0 }; a.g++; a.min += min; a.pts += pt; a.reb += rb; a.ast += as; a.perf += perf;
-    str += (perf - 64) * min / 200; pts += pt; used += min; }
-  const fill = Math.max(0, 200 - used); str += -4 * fill / 200; pts += Math.round(fill * .35);   // 남는 시간은 이름 없는 초청 선수(기량 낮음)
+    str += (perf - 64) * min / 200; pts += pt; used += min; });
+  const fill = Math.max(0, 200 - used); str += -4 * fill / 200; pts += Math.round(fill * SL_FILL * (1 + .15 * slN('fill' + Lall.length, g)));   // 남는 시간은 이름 없는 초청 선수(G리그급)
   return { str, pts };
 }
+const SL_FILL = .56;   // G리그급 선수 분당 약 0.55점 → 팀 평균 약 91점(2026 라스베이거스 실제 90.7점, ESPN)
 // 결과 반영: 추정치 이동(관측 정보), MVP·돌풍·부진 이벤트
 function slEffects(R) {
   const S = G.sl, u = me(), M = G.metrics, ours = [];
   for (let t = 0; t < 30; t++) for (const x of R[t]) { const p = x.p, a = S.box[p.id]; if (!a || !a.g) continue;
-    const obs = a.perf / a.g, d = clamp(.25 * (obs - p.est), -3, 3); p.est += d; p.sl = { y: G.year, g: a.g, min: a.min, pts: a.pts, reb: a.reb, ast: a.ast, t, mvp: !!a.mvp };
+    const obs = a.perf / a.g, d = clamp(.25 * Math.min(1, a.g / 5) * (obs - p.est), -3, 3); p.est += d;   /* 실제 구단도 서머리그는 작게 본다: 5경기 기준 차이의 25%, 적게 뛰면 그만큼 덜 */ p.sl = { y: G.year, g: a.g, min: a.min, pts: a.pts, reb: a.reb, ast: a.ast, t, mvp: !!a.mvp };
     const ppg = a.pts / a.g; if (a.mvp || ppg >= 25) p.slRb = 1; else if (ppg >= 12 && S.rec[t][0] >= 3) p.slRb = .5;
-    if (a.mvp) p.peak += 3;
     if (t === u) ours.push(p); }
   const mv = S.mvp != null ? findPlayer(S.mvp) || G.fa.find(q => q.id === S.mvp) : null;
-  S.log.push(`🏆 서머리그 우승: ${teamName(S.champ)} (${S.rec[S.champ][0]}승 ${S.rec[S.champ][1]}패)`);
+  const fin = (S.games || []).find(x => x.k === 'final');
+  S.log.push(`🏆 서머리그 우승: ${teamName(S.champ)} (${S.rec[S.champ][0]}승 ${S.rec[S.champ][1]}패)${fin ? ` — 결승 ${ABBR[fin.a]} ${fin.pa} : ${fin.pb} ${ABBR[fin.b]}` : ''}`);
   if (mv) S.log.push(`⭐ 서머리그 MVP: ${mv.name} (${ABBR[S.box[S.mvp].t]}) — ${slLine(S.box[S.mvp])}`);
   say(`서머리그 우승 ${ABBR[S.champ]}${mv ? ` · MVP ${mv.name}(${ABBR[S.box[S.mvp].t]})` : ''}`, 'news');
   const flop = ours.filter(p => p.draftYear === G.year - 1 && p.pick && p.pick <= 30 && p.sl.pts / p.sl.g <= 10);

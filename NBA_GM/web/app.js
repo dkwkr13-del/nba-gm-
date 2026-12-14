@@ -265,9 +265,15 @@ function e10Card() {
     <td><button class="btn s p" data-a="e10mv" data-k="tw" data-v="${p.id}" ${on && twOf(me()).length < TW_MAX ? '' : 'disabled'}>투웨이 전환</button> <button class="btn s" data-a="e10mv" data-k="std" data-v="${p.id}" ${on && R.length < 15 ? '' : 'disabled'}>정식 계약</button> <button class="btn s d" data-a="e10mv" data-k="cut" data-v="${p.id}">방출</button></td></tr>`).join('')}</table></div>
   <div class="small muted mt-8">Exhibit 10: 최저 연봉 비보장 캠프 계약(이 게임에서는 캡 미산입으로 단순화). 개막까지 전환하지 않으면 방출되며 G리그 합류 장려금 ${mon(E10_BONUS * price(G.year))}을 지급합니다(룰_시즌수상 Phase 4.5 $75K × 물가). 오프시즌 로스터 한도는 정규+Exhibit 10 ${E10_ROSTER}명(투웨이 제외).</div></div>`;
 }
+function slGamesHtml(S, u) {   // 우리 경기 결과 + 4강
+  if (!S.games) return ''; const K = { reg: '조별', semi: '준결승', final: '결승', cons: '순위전' }, row = x => { const us = x.a === u ? 0 : x.b === u ? 1 : -1, me1 = us < 0 ? null : us === 0 ? x.pa > x.pb : x.pb > x.pa;
+    return `<tr><td class="small dim">${K[x.k]}</td><td>${ABBR[x.a]} <b>${x.pa}</b> : <b>${x.pb}</b> ${ABBR[x.b]}</td><td class="${me1 == null ? 'muted' : me1 ? 'good' : 'bad'} small">${me1 == null ? '' : me1 ? '승' : '패'}</td></tr>`; };
+  const ours = S.games.filter(x => x.a === u || x.b === u), po = S.games.filter(x => x.k === 'semi' || x.k === 'final');
+  return `<div class="grid g2 mt-8"><div><b class="small">우리 경기</b><table>${ours.map(row).join('')}</table></div><div><b class="small">4강 (조별 성적 ${(S.seed || []).map(t => ABBR[t]).join('·')})</b><table>${po.map(row).join('')}</table></div></div>`;
+}
 function summerHtml() {
   if (typeof slNow !== 'function') return ''; const S = slNow(), u = me();
-  if (!S) return `<div class="card"><h3>서머리그</h3><div class="muted">서머리그는 드래프트가 끝난 뒤 오프시즌에 열립니다(7월, 팀당 ${SL_GAMES}경기). 미지명 신인 시장도 그때 열립니다.</div></div>${e10Card()}`;
+  if (!S) return `<div class="card"><h3>서머리그</h3><div class="muted">서머리그는 드래프트가 끝난 뒤 오프시즌에 열립니다(7월 라스베이거스, 팀당 4경기 뒤 준결승·결승 또는 순위전). 미지명 신인 시장도 그때 열립니다.</div></div>${e10Card()}`;
   const tag = p => p.e10 ? 'Exhibit 10' : p.tw ? '투웨이' : p.team == null ? '초청' : p.draftYear === G.year - 1 && p.pick ? `${p.pick}순위 루키` : '저연차';
   const off = (pid, k) => (S.offers || []).some(o => o.pid === pid && o.kind === k && !o.ok);
   const btns = p => { const R = G.teams[u], twn = twOf(u).length; return ['std', 'tw', 'e10'].map(k => `<button class="btn s ${k === 'std' ? 'p' : ''}" data-a="slsign" data-k="${k}" data-v="${p.id}" ${off(p.id, k) || (k === 'std' && R.length >= 15) || (k === 'tw' && twn >= TW_MAX) || (k === 'e10' && R.length + e10Of(u).length >= E10_ROSTER) ? 'disabled' : ''}>${off(p.id, k) ? '거절됨' : { std: '2년', tw: '투웨이', e10: 'E10' }[k]}</button>`).join(' '); };
@@ -286,7 +292,7 @@ function summerHtml() {
     const can = (p, r) => isUdfa(p) && G.fa.includes(p) && !(p.slHold && r.t !== u) && !(r.t !== u && S.win && !r.out && p.slHold);
     const outTxt = (p, r) => r.out ? `${ABBR[r.out.t]} ${SL_KIND_KO[r.out.kind]}` : !isUdfa(p) ? (p.team != null ? `${ABBR[p.team]} 계약` : '-') : r.t === u && S.win ? '<span class="gold">우리 독점 협상 중</span>' : r.g === 'poor' ? '계약 제안 없음(G리그)' : '미계약';
     body = `<div class="card"><h3>서머리그 결과 <span class="r">${teamName(u)} ${rec[0]}승 ${rec[1]}패 ${S.win ? '<button class="btn s" data-a="slclose">독점 협상 종료</button>' : ''}</span></h3><div class="small">${S.log.map(esc).join('<br>')}</div>
-    <table class="mt-8"><tr><th>우리 선수</th><th>구분</th><th>기록 (평균)</th><th>등급</th></tr>${ours.map(([p, a]) => `<tr><td class="clk" data-a="player" data-v="${p.id}">${p.name}</td><td class="small">${tag(p)}</td><td class="small">${slLine(a)}${a.mvp ? ' ⭐MVP' : ''}</td><td>${SL_GRADE_KO[slGrade(a)]}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">출전 없음</td></tr>'}</table>${src}</div>
+    <table class="mt-8"><tr><th>우리 선수</th><th>구분</th><th>기록 (평균)</th><th>등급</th></tr>${ours.map(([p, a]) => `<tr><td class="clk" data-a="player" data-v="${p.id}">${p.name}</td><td class="small">${tag(p)}</td><td class="small">${slLine(a)}${a.mvp ? ' ⭐MVP' : ''}</td><td>${SL_GRADE_KO[slGrade(a)]}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">출전 없음</td></tr>'}</table>${slGamesHtml(S, u)}${src}</div>
     <div class="card mt-12"><h3>미지명 신인 계약 현황 <span class="r">${S.win ? `독점 협상 기간 (오프시즌 ${SL_WIN_DAY}일차까지)` : '리그 경쟁 종료 · 남은 선수는 일반 FA'}</span></h3><div class="oa"><table><tr><th>이름</th><th>초청</th><th>서머리그</th><th>등급</th><th>결과</th><th></th></tr>${rows.map(([p, r, a]) => `<tr ${r.t === u ? 'class="me"' : ''}><td class="clk" data-a="player" data-v="${p.id}"><b>${p.name}</b> <span class="dim small">${posKo(p)} · ${p.age}세 · OVR ${ovrShow(p)}</span></td><td>${ABBR[r.t]}</td><td class="small">${slLine(a)}</td><td>${SL_GRADE_KO[r.g]}</td><td class="small">${outTxt(p, r)}</td><td>${can(p, r) ? btns(p) : ''}</td></tr>`).join('')}</table></div>
     <div class="small muted mt-6">각 팀이 자기 초청 선수와 먼저 계약합니다(48시간 독점 협상권, 룰_시즌수상 Phase 4.5). Elite는 보장 계약 경쟁, Strong은 투웨이 이상을 원합니다. 같은 선수에게 같은 조건을 다시 내도 답은 같습니다.</div></div>`;
   }
