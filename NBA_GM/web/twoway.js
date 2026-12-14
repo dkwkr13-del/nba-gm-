@@ -363,7 +363,7 @@ function glaSend(S, t, p, end, user, rh) {
   S.gla = S.gla || {}; S.glaN = (S.glaN || 0) + 1; (S.glaP = S.glaP || {})[p.id] = (S.glaP[p.id] || 0) + 1; S.gla[p.id] = { t, d0: S.day, end }; if (rh) S.gla[p.id].rh = 1;
   if (t === G.user && !user) say(`${p.name} G리그 ${rh ? '재활 출전' : '파견'}`, 'news');
 }
-function glaBack(S, p, why) { if (!S.gla || !S.gla[p.id]) return; const x = S.gla[p.id]; delete S.gla[p.id]; if (x.t === G.user && why) say(`${p.name} G리그에서 복귀 (${why})`, 'news'); }
+function glaBack(S, p, why) { if (!p || !S.gla || !S.gla[p.id]) return; const x = S.gla[p.id]; delete S.gla[p.id]; if (x.t === G.user && why) say(`${p.name} G리그에서 복귀 (${why})`, 'news'); }
 /* 유저 조작: 파견/복귀 */
 function glaToggle(id) {
   const S = G.S, p = G.teams[me()].find(q => q.id === +id); if (!p || !S) return { ok: false, msg: '선수를 찾을 수 없습니다' };
