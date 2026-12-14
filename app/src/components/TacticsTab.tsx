@@ -15,7 +15,7 @@ const OFFENSE_OPTIONS: { id: TeamTactics['offense']; name: string; desc: string 
 const DEFENSE_OPTIONS: { id: TeamTactics['defense']; name: string; desc: string }[] = [
   { id: 'man', name: '기본 맨투맨', desc: '개인 수비 능력을 살려 각자 한 명씩 맡습니다.' },
   { id: 'switch_all', name: '전원 스위치', desc: '외곽 슛을 견제합니다. 골밑에 작은 수비수가 남으면 실점과 파울 위험이 커집니다.' },
-  { id: 'drop', name: '드롭 수비', desc: '빅맨이 뒤로 물러나 림을 지킵니다. 상대에게 중거리와 3점 공간을 내줍니다.' },
+  { id: 'drop', name: '드롭 수비', desc: '체력이 남은 골밑 수비수가 림을 지킵니다. 중거리와 3점 공간을 내줘 슈터가 많은 팀에 취약합니다.' },
   { id: 'press', name: '전면 압박', desc: '턴오버를 유도합니다. 지치거나 압박이 풀리면 골밑과 자유투를 내주기 쉽습니다.' },
 ];
 

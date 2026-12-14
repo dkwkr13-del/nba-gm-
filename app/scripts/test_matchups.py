@@ -2,7 +2,7 @@
 
 import json
 from unittest import TestCase
-from matchups import collect
+from matchups import collect, with_calibration
 
 
 def fixture():
@@ -34,7 +34,46 @@ def fixture():
     return data
 
 
+def second_seed():
+    data = fixture()
+    data["seed"] += 1
+    for row in data["pairs"]:
+        row[2] += 1
+    return data
+
+
 class TestMatchups(TestCase):
+    def test_separate_validation_and_paired_change(self):
+        before, adjusted, separate = fixture(), fixture(), second_seed()
+        for row in adjusted["pairs"]:
+            for match in row[3]:
+                match[2][1] -= 2
+                match[2][4] -= 1
+        chart = with_calibration(before, adjusted, separate)
+        self.assertEqual(chart["seed"], 54)
+        self.assertEqual(chart["calibration"]["seed"], 53)
+        self.assertEqual(chart["calibration"]["unchanged"], 10440)
+        for cell in chart["cells"]:
+            values = cell["drop"]
+            self.assertEqual(values["before"]["change"], -1)
+            self.assertEqual(values["adjusted"]["change"], -3)
+            self.assertEqual(cell["rows"][2]["change"], -1)
+            self.assertEqual(values["effect"], -2)
+            self.assertEqual(values["interval"], [-2, -2])
+
+    def test_reject_changed_controls_and_reused_seeds(self):
+        a, b, c = fixture(), fixture(), second_seed()
+        with self.assertRaisesRegex(ValueError, "별도 시드"):
+            with_calibration(a, b, a)
+        b["pairs"][10][3][0][1][0] += 2
+        with self.assertRaisesRegex(ValueError, "다른 수비"):
+            with_calibration(a, b, c)
+        with self.assertRaisesRegex(ValueError, "조정 전후"):
+            with_calibration(a, c, b)
+        c["clubs"][5][2] -= 1
+        with self.assertRaisesRegex(ValueError, "구단 능력"):
+            with_calibration(a, a, c)
+
     def test_groups_and_scoring(self):
         summary = collect(fixture())
         self.assertEqual(summary["games"], 13920)

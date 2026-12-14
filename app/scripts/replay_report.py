@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 from audit_report import generate, ROOT
 from scout_report import generate as scout_report
+from matchups import generate as matchup_report
 
 
 def tables(folder):
@@ -60,6 +61,12 @@ def replay(raw, expected):
             )
         )
         scout_report(raw / "scouts", raw / "after", raw / "fresh", output)
+        matchup_report(
+            raw / "matchups.json",
+            output,
+            raw / "before-matchups.json",
+            raw / "adjusted-matchups.json",
+        )
         return compare_tables(expected, output)
 
 

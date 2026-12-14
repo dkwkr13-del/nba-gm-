@@ -143,9 +143,67 @@ def collect(source):
     )
 
 
-def generate(src, folder):
+def with_calibration(before, adjusted, separate):
+    """같은 대진의 전후 차이와 보지 않은 경기의 대인 대비 실점을 구별한다."""
+    require(before["clubs"] == adjusted["clubs"] == separate["clubs"], "구단 능력 변경")
+    require(
+        before["seed"] == adjusted["seed"]
+        and before["cycles"] == adjusted["cycles"] == separate["cycles"],
+        "조정 전후 시드 또는 회차 불일치",
+    )
+    require(
+        {r[2] for r in adjusted["pairs"]}.isdisjoint(r[2] for r in separate["pairs"]),
+        "별도 시드 중복",
+    )
+    old, new, result = [collect(s) for s in (before, adjusted, separate)]
+    changes = defaultdict(list)
+    drop = DEFENSES.index("drop")
+    unchanged = 0
+    for x, y, z in zip(
+        before["pairs"], adjusted["pairs"], separate["pairs"], strict=True
+    ):
+        h, a = x[:2]
+        require(x[:3] == y[:3] and z[:2] == [h, a], "조정 전후 대진과 시드 확인")
+        for offense, group, control in zip(OFFENSES, y[3], x[3], strict=True):
+            for index in range(len(DEFENSES)):
+                if index == drop:
+                    continue
+                require(group[index] == control[index], "다른 수비의 기록 변경")
+                unchanged += 1
+            for home in (0, result["clubs"][h]["home"]):
+                for away in (0, result["clubs"][a]["away"]):
+                    changes[offense, home, away].append(
+                        (h, a, (control[drop], group[drop]))
+                    )
+    for original, active, cell in zip(
+        old["cells"], new["cells"], result["cells"], strict=True
+    ):
+        rows = changes[cell["offense"], cell["home"], cell["away"]]
+        require(len(rows) == cell["n"], "전후 표본 일치 확인")
+        paired = summarize(rows, 1)
+        cell["drop"] = dict(
+            before=original["rows"][drop],
+            adjusted=active["rows"][drop],
+            effect=paired["change"],
+            interval=paired["interval"],
+        )
+    result["calibration"] = dict(
+        seed=old["seed"], unchanged=unchanged, games=old["games"] + new["games"]
+    )
+    return result
+
+
+def generate(src, folder, before=None, adjusted=None):
     raw = src.read_bytes()
-    info = collect(json.loads(raw))
+    require((before is None) == (adjusted is None), "조정 전후 두 자료 필요")
+    if before is not None:
+        old, new = before.read_bytes(), adjusted.read_bytes()
+        info = with_calibration(json.loads(old), json.loads(new), json.loads(raw))
+        info["calibration"].update(
+            before=sha256(old).hexdigest(), adjusted=sha256(new).hexdigest()
+        )
+    else:
+        info = collect(json.loads(raw))
     info["sha256"] = sha256(raw).hexdigest()
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "matchups.json").write_text(
@@ -157,7 +215,9 @@ def generate(src, folder):
 if __name__ == "__main__":
     p = ArgumentParser(description=__doc__)
     p.add_argument("input", type=Path)
+    p.add_argument("--before", type=Path)
+    p.add_argument("--adjusted", type=Path)
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args()
-    data = generate(args.input, args.out)
+    data = generate(args.input, args.out, args.before, args.adjusted)
     print(len(data["cells"]), "개 조건 조합,", data["games"], "경기 검산 완료")

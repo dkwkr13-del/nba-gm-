@@ -79,6 +79,39 @@ describe('한 공격권에 한 번 적용되는 전술', () => {
     expect(quick.three).toBeLessThan(0);
     expect(quick.rim).toBeGreaterThan(0);
   });
+  it('드롭은 한 명의 골밑 수비수에게도 도움을 받지만 지친 수비수에게 같은 보상을 주지 않는다', () => {
+    const drop: TeamTactics = { ...regular, defense: 'drop' };
+    const defenders = lineup(64);
+    defenders[4] = lineup(89)[0];
+    const anchor = tacticalMatchup(regular, drop, fair, defenders);
+    const average = tacticalMatchup(regular, drop, fair, lineup(69));
+    expect(anchor.rim).toBeLessThan(average.rim);
+    defenders[4].stamina = 24;
+    const exhausted = tacticalMatchup(regular, drop, fair, defenders);
+    expect(exhausted.rim).toBeGreaterThan(anchor.rim);
+    expect(exhausted.rim).toBeLessThan(0);
+    expect(exhausted.mid).toBe(anchor.mid);
+    expect(exhausted.three).toBe(anchor.three);
+  });
+  it('드롭이 외곽에 내주는 공간은 상대 3점 능력에 따라 달라지며 다른 수비에는 적용되지 않는다', () => {
+    const shooters = (p3: number) => lineup().map((p) => ({ ...p, shotProfile: { ...p.shotProfile!, p3 } }));
+    const drop: TeamTactics = { ...regular, defense: 'drop' };
+    const attack: TeamTactics = { ...regular, offense: 'paint_attack' };
+    const weak = tacticalMatchup(attack, drop, shooters(0.26), fair);
+    const normal = tacticalMatchup(attack, drop, fair, fair);
+    const strong = tacticalMatchup(attack, drop, shooters(0.45), fair);
+    expect(weak.three).toBeGreaterThan(0);
+    expect(weak.three).toBeLessThan(normal.three);
+    expect(strong.three).toBeGreaterThan(normal.three);
+    expect(strong.three).toBeLessThanOrEqual(0.016);
+    expect(strong.rim).toBe(weak.rim);
+    for (const defense of ['man', 'switch_all', 'press'] as const) {
+      const scheme = { ...regular, defense };
+      expect(tacticalMatchup(attack, scheme, shooters(0.26), fair)).toEqual(
+        tacticalMatchup(attack, scheme, shooters(0.45), fair)
+      );
+    }
+  });
   it('공격 방식과 속도를 별도로 조절하며 기본 설정에는 보정이 없다', () => {
     const base = tacticalMatchup(regular, regular, fair, fair);
     expect([base.rim, base.mid, base.three, base.seconds, base.turnover, base.assist]).toEqual([

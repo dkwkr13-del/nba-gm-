@@ -77,9 +77,22 @@ export function tacticalMatchup(
     m.three += 0.007 + 0.008 * fatigue;
     m.seconds -= 0.2;
   } else if (def.defense === 'drop') {
-    m.rim -= 0.04 + 0.009 * fit(average(defenders, 'paint'));
-    m.mid += 0.021;
-    m.three += 0.012;
+    // 림을 맡을 수 있는 최선의 수비수와 나머지 협력 수비를 함께 본다.
+    // 체력이 65 아래로 떨어지면 도움 수비를 반복하기 어렵다.
+    let anchor = 0;
+    for (const player of defenders) {
+      const paint = player.shotProfile?.paint ?? 69;
+      anchor = Math.max(anchor, paint - 0.35 * Math.max(0, 65 - player.stamina));
+    }
+    const inside = defenders.length ? (anchor + average(defenders, 'paint')) / 2 : 73;
+    // 코트 위 다섯 명의 3점 성공 기대치가 높으면 외곽에 내준 공간이 더 위험하다.
+    const outside = attackers.length
+      ? attackers.reduce((sum, player) => sum + (player.shotProfile?.p3 ?? 0.36), 0) / attackers.length
+      : 0.36;
+    const shooting = Math.min(1, Math.max(-1, (outside - 0.36) / 0.04));
+    m.rim -= 0.048 + 0.014 * fit(inside - 4);
+    m.mid += 0.014;
+    m.three += 0.008 + 0.007 * shooting;
   } else if (def.defense === 'switch_all') {
     m.three -= 0.02 + 0.007 * fit(average(defenders, 'perimeter'));
     m.rim += 0.028;
