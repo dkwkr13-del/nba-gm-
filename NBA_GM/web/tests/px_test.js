@@ -49,7 +49,7 @@ const { chromium } = require('playwright'); const path = require('path');
         const cnt = m.mins.map(() => 0); for (const I of L) for (const i of I) cnt[i]++; if (L.every(I => I.length === 5 && new Set(I).size === 5) && cnt.every((c, i) => c === m.mins[i]) && L.slice(44).every(I => I.filter(i => top.has(i)).length >= 4)) okN++; }
       ok('X8', okN === nT, `팀 ${okN}/${nT}: 48칸 모두 5명·배치 분 = 출전 분·마지막 4분 클로저 4명 이상`); }
     // X9 포제션 보완: 앤드원·3점 슛 파울(자유투 3개)·팀 파울 보너스·속공 — 리그 수준(추정 목표, 엔진 주석 참고)과 파울 규칙·중계 기록
-    { fresh(); const S = G.S, K = globalThis.PXK = { pos: 0, fb: 0, fbp: 0, ft: 0, pf: 0, f2: 0, f3: 0, a1: 0, bon: 0, za: [0, 0, 0, 0], zm: [0, 0, 0, 0] }; let g = 0, fta = 0, pts = 0, last = 0, badP = 0, badN = 0, seqA = 0, badA = 0; const ty = [0, 0, 0, 0, 0, 0];
+    { fresh(); const S = G.S, K = globalThis.PXK = { pos: 0, fb: 0, fbp: 0, ft: 0, pf: 0, f2: 0, f3: 0, a1: 0, bon: 0, za: [0, 0, 0, 0], zm: [0, 0, 0, 0], cut: 0, cutM: 0, ko: 0, koM: 0, hl: 0, hlM: 0 }; let g = 0, fta = 0, pts = 0, last = 0, badP = 0, badN = 0, seqA = 0, badA = 0; const ty = [0, 0, 0, 0, 0, 0];
       for (let k = 0; k < 600; k++) { const h = k % 30, a = (h + 1 + k % 17) % 30, r = pxGame(S, h, a, ctx0(4200 + k, { pbp: k < 80 })); g += 2; pts += r.ph + r.pa; for (const L of r.L) for (const z of L) fta += z.fta; if (r.ot >= 3 && r.q.oh.length === 3 && r.ph !== r.pa && Math.abs(r.ph - r.pa) === 1) last++;
         if (!r.ev) continue; const s = r.ev.e, I = c => LV_I[c], E = []; for (let j = 0; j + 3 < s.length; j += 4) { const v = I(s[j]); E.push({ c: v >> 1, k: v & 1, i: I(s[j + 1]), x: I(s[j + 2]), y: I(s[j + 3]) }); }
         let t = 0, per = -1; const TF = [0, 0], T2 = [0, 0];
@@ -61,6 +61,22 @@ const { chromium } = require('playwright'); const path = require('path');
       const lvl = pg(K.a1) >= 1.6 && pg(K.a1) <= 3.4 && pg(K.f3) >= .3 && pg(K.f3) <= 1.2 && pg(K.f2) >= 5.5 && pg(K.f2) <= 9 && pg(K.bon) >= 1 && pg(K.bon) <= 4 && fbF >= .11 && fbF <= .19 && fbP >= ppp + .05 && pg(fta) >= 20 && pg(fta) <= 27;
       ok('X9', lvl && fta === K.ft + last && !badP && !badN && !badA && seqA > 0 && ty[1] && ty[3] && ty[4] && ty[5] >= 0, `팀 경기당 앤드원 ${pg(K.a1).toFixed(2)} · 3점 슛 파울 ${pg(K.f3).toFixed(2)} · 2점 슛 파울 ${pg(K.f2).toFixed(2)} · 보너스 ${pg(K.bon).toFixed(2)} · 자유투 ${pg(fta).toFixed(1)} (엔진 자유투 ${K.ft} + 3OT 마지막 ${last} = 박스 ${fta}) · 속공 비중 ${(fbF * 100).toFixed(1)}% 득점/포제션 ${fbP.toFixed(2)} (전체 ${ppp.toFixed(2)}) · 중계 기록 파울 종류 ${ty.join('/')} · 보너스 규칙 위반 ${badP}/${badN} · 앤드원 순서 ${seqA}건(어긋남 ${badA})`);
       globalThis.PXK = null; }
+    // X10 매치업·도움 수비·공간·오프볼: 리그 수준(추정 목표) + 스토퍼가 상대 1옵션을 맡는다 + 슈터가 많으면 골밑이 넓다
+    { fresh(); const S = G.S, nK = () => ({ pos: 0, fb: 0, fbp: 0, ft: 0, pf: 0, f2: 0, f3: 0, a1: 0, bon: 0, za: [0, 0, 0, 0], zm: [0, 0, 0, 0], cut: 0, cutM: 0, ko: 0, koM: 0, hl: 0, hlM: 0 }); let K = globalThis.PXK = nK(), g = 0;
+      for (let k = 0; k < 400; k++) { const h = k % 30, a = (h + 3 + k % 13) % 30; pxGame(S, h, a, ctx0(5200 + k)); g += 2; }
+      const pg = v => v / g, rimFG = K.zm[1] / K.za[1], tp = K.zm[0] / K.za[0], cutF = K.cutM / K.cut, koF = K.koM / K.ko, hlF = K.hlM / K.hl;
+      const L0 = `팀 경기당 컷인 ${pg(K.cut).toFixed(2)}(성공 ${(cutF * 100).toFixed(1)}%) · 킥아웃 3점 ${pg(K.ko).toFixed(2)}(${(koF * 100).toFixed(1)}%, 전체 3점 ${(tp * 100).toFixed(1)}%) · 도움 수비에 막힌 골밑 ${pg(K.hl).toFixed(2)}(${(hlF * 100).toFixed(1)}%, 전체 골밑 ${(rimFG * 100).toFixed(1)}%)`;
+      const lvl = pg(K.cut) >= 3.5 && pg(K.cut) <= 8 && cutF >= .6 && cutF <= .82 && pg(K.ko) >= 1 && pg(K.ko) <= 4 && koF >= tp + .02 && pg(K.hl) >= 2 && pg(K.hl) <= 6 && hlF <= rimFG - .1;
+      // 스토퍼: 상대 1옵션(빅맨 아님) 담당 수비수의 외곽 수비를 크게 올리면 그 선수 3점·중거리가 떨어진다(같은 난수 시드)
+      const u = me(), op = (u + 7) % 30, ace = G.teams[op].filter(p => !BIGS.has(p.arch)).sort((x, y) => (y.usg || 0) - (x.usg || 0))[0], o = pxP;
+      const st = G.teams[u].slice().sort((x, y) => y.ovr - x.ovr).slice(0, 8).filter(p => pxPn(p) < 4.5).sort((x, y) => pxDef(y)[0] - pxDef(x)[0])[0];
+      const run = boost => { pxP = (S2, p) => { const x = o(S2, p); if (boost && p.id === st.id) x.dP += 40; return x; }; const r = [0, 0, 0, 0]; globalThis.PXK = null;
+        for (let k = 0; k < 300; k++) for (const z of pxGame(S, u, op, ctx0(6100 + k)).L[1]) { const j = z.id === ace.id ? 0 : 2; r[j] += z.fgm - 0; r[j + 1] += z.fga; } pxP = o; return [r[0] / r[1], r[2] / r[3]]; };
+      const b0 = run(false), b1 = run(true), dA = b0[0] - b1[0], dT = b0[1] - b1[1];
+      // 공간: 모두 슈터(0~1 값 1) vs 아무도 슈터 아님 — 골밑 성공률·도움 수비 빈도
+      const sp = v => { pxP = (S2, p) => { const x = o(S2, p); x.sc = v; return x; }; K = globalThis.PXK = nK(); for (let k = 0; k < 250; k++) { const h = k % 30, a = (h + 5) % 30; pxGame(S, h, a, ctx0(7100 + k)); } pxP = o; return [K.zm[1] / K.za[1], K.hl / K.pos]; };
+      const s1 = sp(1), s0 = sp(0); globalThis.PXK = null;
+      ok('X10', lvl && dA >= .01 && dA > dT + .005 && s1[0] > s0[0] + .03 && s1[1] < s0[1], `${L0} / 스토퍼 ${st.name} → ${ace.name} FG% ${(b0[0] * 100).toFixed(1)} → ${(b1[0] * 100).toFixed(1)} (나머지 ${(b0[1] * 100).toFixed(1)} → ${(b1[1] * 100).toFixed(1)}) / 슈터 5명 vs 0명 골밑 ${(s1[0] * 100).toFixed(1)}% vs ${(s0[0] * 100).toFixed(1)}% · 도움 수비 ${(s1[1] * 100).toFixed(1)}% vs ${(s0[1] * 100).toFixed(1)}%`); }
     return out;
   });
   for (const [id, c, n] of R) console.log(`${c ? 'PASS' : 'FAIL'} ${id} — ${n}`);
