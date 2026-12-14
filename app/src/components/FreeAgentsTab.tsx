@@ -2,6 +2,7 @@ import {qualifiesForNtc} from '../engine/contractRecord';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TradePlayer } from './TradeAvailability';
 import { SignTradePreview } from './SignTradePreview';
+import { SignTradeReply } from './SignTradeReply';
 import { articleFreeAgent } from './articleMarket';
 import { visible } from '../engine/wireModel';
 import {
@@ -157,7 +158,9 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
   }, [entry]);
 
   const [selectedFaId, setSelectedFaId] = useState<string | null>(entry?.id ?? null);
-  const [builderMode, setBuilderMode] = useState<BuilderMode>('direct');
+  const [builderMode, setBuilderMode] = useState<BuilderMode>(
+    entry && story && story.id.startsWith('snt-reply/') ? 'snt' : 'direct'
+  );
 
   // Direct Offer Builder controls
   const [selectedException, setSelectedException] = useState<FaExceptionType>(entry?.terms?.exception ?? 'vet_min');
@@ -370,6 +373,18 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
       sendPicks: userTradablePicks.filter((p) => sntSendPickKeys.includes(p.assetId??`${p.year}-${p.round}`)),
     };
   }, [canOpenSntForSelected, selectedFa, userTeamId, sntYears, sntSalary, sntOption, sntSendPlayerIds, userTradablePicks, sntSendPickKeys]);
+
+  const sntReply = freeAgency && sntProposal && wire.cards.find(c =>
+    c.kind === 'direct' && c.id.startsWith('snt-reply/') && c.scope === userTeamId &&
+    c.subject === sntProposal.faId && c.teams.includes(sntProposal.originTeamId) &&
+    c.date <= currentDate && c.deadline && c.deadline >= currentDate
+  );
+  const replyCheck = useMemo(() => {
+    if (!freeAgency || !sntProposal || !sntReply?.counter) return;
+    return validateSignAndTrade({
+      teams, freeAgents, freeAgency, proposal: { ...sntProposal, ...sntReply.counter }, cba, seasonStartYear,
+    });
+  }, [teams, freeAgents, freeAgency, sntProposal, sntReply, cba, seasonStartYear]);
 
   const sntValidation = useMemo(() => {
     if (!freeAgency || !sntProposal) return null;
@@ -1161,6 +1176,15 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                     >
                       <strong>원소속팀 {selectedFa.prevTeamId}과 협상</strong> · 옵션을 빼고 최소 3년입니다. 4년 계약은 마지막 해에 선수 옵션을 넣을 수 있습니다.
                     </div>
+
+                    {sntReply && sntProposal && (
+                      <SignTradeReply card={sntReply} proposal={sntProposal} validAmount={sntAmountOk}
+                        reasons={replyCheck?.reasons} apply={(terms) => {
+                          setSntYears(terms.years);
+                          setSntOption(terms.option);
+                          setSntSalary(terms.firstYearSalary);
+                        }} />
+                    )}
 
                     {/* Step 1: S&T Contract Terms */}
                     <div

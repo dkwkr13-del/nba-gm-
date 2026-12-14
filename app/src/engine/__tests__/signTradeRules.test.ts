@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import league from '../../data/leagueData.json';
 import { useGameStore } from '../../store/gameStore';
 import type { FreeAgencyState, FreeAgent, SignAndTradeProposal, Team } from '../../types/game';
@@ -78,9 +78,20 @@ describe('사인앤트레이드의 제안과 실제 정산', () => {
     params.freeAgents.push(other);
     expect(check().valid).toBe(true);
     freeAgency.offers.push({
-      id: 'reserved', faId: other.id, teamId: orig.id, teamAbbr: orig.abbr, years: 2, option: 'none',
-      firstYearSalary: cba.vetMinCapHit, totalValue: cba.vetMinCapHit * 2, annualRaisePct: 0, hasNtc: false,
-      exceptionUsed: 'vet_min', submittedDate: '2027-07-03', status: 'offer_sheet_rfa', interestScore: 82,
+      id: 'reserved',
+      faId: other.id,
+      teamId: orig.id,
+      teamAbbr: orig.abbr,
+      years: 2,
+      option: 'none',
+      firstYearSalary: cba.vetMinCapHit,
+      totalValue: cba.vetMinCapHit * 2,
+      annualRaisePct: 0,
+      hasNtc: false,
+      exceptionUsed: 'vet_min',
+      submittedDate: '2027-07-03',
+      status: 'offer_sheet_rfa',
+      interestScore: 82,
       rfaMatchDeadline: '2027-07-07',
     });
     const before = structuredClone(params);
@@ -276,6 +287,109 @@ describe('사인앤트레이드의 제안과 실제 정산', () => {
     const answer = evaluateSignAndTradeAI(params);
     expect(answer.originAccepted).toBe(false);
     expect(answer.originComment).not.toMatch(/현재 가치|필요 [0-9]|점수|수락선/);
+  });
+
+  it('선수와 합의하고 원구단이 거절하면 보상 회신만 기록한다', async () => {
+    const { params, proposal, fa, rec } = setup();
+    const { teams, freeAgents, freeAgency } = params;
+    Object.assign(fa, {
+      ovr: 92,
+      priorities: { money: 1, contender: 0, role: 0, loyalty: 0, label: '연봉' },
+    });
+    Object.assign(rec.players[0], { age: 38, ovr: 62 });
+    const reply = evaluateSignAndTradeAI(params);
+    expect(reply).toMatchObject({ playerAccepted: true, originAccepted: false });
+    const before = useGameStore.getState();
+    try {
+      useGameStore.setState({
+        teams,
+        freeAgents,
+        freeAgency,
+        cba,
+        seasonStartYear: 2027,
+        jobs: null,
+        userTeamId: rec.id,
+        currentDate: freeAgency.currentDate,
+        saveToSlot: vi.fn(async () => {}),
+        wire: { ...before.wire, asOf: freeAgency.currentDate, cards: [] },
+      });
+      expect(await useGameStore.getState().submitSignAndTrade(proposal)).toBe(false);
+      const s = useGameStore.getState();
+      expect(s.wire.cards).toHaveLength(1);
+      const card = s.wire.cards[0];
+      expect(card).toMatchObject({
+        scope: rec.id,
+        source: 'BOS 단장',
+        subject: fa.id,
+        body: reply.originComment,
+      });
+      expect(card.counter).toBeUndefined();
+      expect(card.headline).toContain('구단 회신');
+      expect(s.teams).toBe(teams);
+      expect(s.freeAgency).toBe(freeAgency);
+    } finally {
+      useGameStore.setState(before, true);
+    }
+  });
+
+  it('선수 옵션을 요구하는 역제안에는 3개 보장 시즌을 남기고 거부한 조건을 비공개로 보관한다', async () => {
+    const { params, proposal, fa, check } = setup();
+    const { teams, freeAgents, freeAgency } = params;
+    Object.assign(fa, {
+      age: 30,
+      askingSalary: proposal.firstYearSalary,
+      priorities: {
+        money: 0.25,
+        contender: 0,
+        role: 0,
+        loyalty: 0.75,
+        label: '의리',
+      },
+    });
+    const reply = evaluateSignAndTradeAI(params);
+    expect(reply.playerAccepted).toBe(false);
+    expect(reply.playerComment).toContain('선수 옵션');
+    expect(reply.playerComment).toContain('4년');
+    expect(reply.playerComment).toContain('연평균 연봉은 희망액을 충족');
+    expect(reply.counterAsk).toEqual({ years: 4, option: 'PO', firstYearSalary: 13_440_000 });
+    expect(check(reply.counterAsk).valid).toBe(true);
+    const previous = useGameStore.getState();
+    try {
+      const saveToSlot = vi.fn(async () => {});
+      useGameStore.setState({
+        teams,
+        freeAgents,
+        freeAgency,
+        cba,
+        seasonStartYear: 2027,
+        userTeamId: proposal.receivingTeamId,
+        jobs: null,
+        currentDate: freeAgency.currentDate,
+        wire: { ...previous.wire, asOf: freeAgency.currentDate, cards: [] },
+        saveToSlot,
+      });
+      expect(await useGameStore.getState().submitSignAndTrade(proposal)).toBe(false);
+      const state = useGameStore.getState();
+      expect(state.wire.cards).toHaveLength(1);
+      const card = state.wire.cards[0];
+      expect(card.id).toMatch(/^snt-reply\//);
+      expect(card).toMatchObject({
+        scope: 'LAL',
+        subject: fa.id,
+        topic: 'market',
+        kind: 'direct',
+        counter: reply.counterAsk,
+        deadline: '2027-07-11',
+      });
+      expect(JSON.stringify(card)).not.toMatch(/playerInterest|originAccepted|필요 점수|관심도/);
+      expect(state.teams).toBe(teams);
+      expect(state.freeAgents).toBe(freeAgents);
+      expect(state.freeAgency).toBe(freeAgency);
+      expect(state.leagueTrades).toBe(previous.leagueTrades);
+      expect(saveToSlot).toHaveBeenCalledTimes(1);
+    } finally {
+      useGameStore.setState(previous, true);
+    }
   });
 
   it('이직한 뒤 이전 소속팀 명의의 사인앤트레이드 제출은 합의 전 거절한다', async () => {

@@ -293,7 +293,7 @@ export function changeDesk(s: Scene, action: DeskAction): DeskResult {
   }
   const c = w.cards.find((v) => v.id === action.id && visible(v, s.userTeamId));
   if (!c) return { error: '접근할 수 없는 기사입니다.' };
-  if (action.type === 'brief') return brief(s,c,action.answer);
+  if (action.type === 'brief') return brief(s, c, action.answer);
   if (action.type === 'pin') return { wire: { ...w, pinned: toggle(w.pinned, c.id) } };
   const read = w.read.includes(c.id) ? w.read : [c.id, ...w.read];
   if (action.type === 'read' || action.type === 'open') return { wire: { ...w, read } };
@@ -439,6 +439,42 @@ export function receiveCounter(
     basis: '구단이 제출한 조건에 대한 대리인의 직접 회신',
     counter: interest.counterAsk,
     deadline: addDaysIso(s.currentDate, 5),
+  };
+  return extend(s.wire, [card], s.currentDate);
+}
+
+/** 직접 계약 회신과 분리한다. 제안과 수신한 답변만 저장하고 상대의 평가 점수는 기록하지 않는다. */
+export function receiveSignTradeReply(
+  s: Scene,
+  fa: import('../types/game').FreeAgent,
+  proposal: import('../types/game').SignAndTradeProposal,
+  reply: ReturnType<typeof import('./freeAgencyEngine').evaluateSignAndTradeAI>
+) {
+  const { receivingTeamId: club, originTeamId: origin, years, firstYearSalary, option } = proposal;
+  const fromClub = reply.playerAccepted;
+  const due = addDaysIso(s.currentDate, 5);
+  const end = s.freeAgency?.closingDate;
+  const card: Card = {
+    id: 'snt-reply/' + fa.id + '/' + Date.now(),
+    source: fromClub ? origin + ' 단장' : agentPitch(s, fa).source,
+    date: s.currentDate,
+    kind: 'direct',
+    topic: 'market',
+    scope: club,
+    teams: [club, origin],
+    subject: fa.id,
+    person: fa.name,
+    headline:
+      fa.name + ' · 사인앤트레이드 ' + (fromClub ? '구단 회신' : reply.counterAsk ? '역제안' : '선수 회신'),
+    body: fromClub ? reply.originComment : reply.playerComment,
+    basis:
+      '제출한 조건 · ' +
+      years +
+      '년, 첫해 $' +
+      firstYearSalary.toLocaleString('en-US') +
+      (option === 'PO' ? ' · 선수 옵션' : option === 'TO' ? ' · 팀 옵션' : ' · 옵션 없음'),
+    counter: fromClub ? undefined : reply.counterAsk,
+    deadline: end && end < due ? end : due,
   };
   return extend(s.wire, [card], s.currentDate);
 }

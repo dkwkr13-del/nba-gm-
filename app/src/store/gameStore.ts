@@ -35,7 +35,7 @@ import { reconcileOffers, sourceOffer } from '../engine/tradeInbox';
 import { remember } from '../engine/gmRelations';
 import { detailFor, preparePlayer } from '../engine/playerGrowth';
 import { create } from 'zustand';
-import {changeDesk,publishWire,openedWire,agentPitch,receiveCounter} from '../engine/newsWire';
+import {changeDesk,publishWire,openedWire,agentPitch,receiveCounter,receiveSignTradeReply} from '../engine/newsWire';
 import {emptyWire,nextWireAlert,type NewsWire,type DeskAction} from '../engine/wireModel';
 import type {CompletedFaSigning} from '../types/game';
 import { startWorld, nextWorldClass, eligibleClass, toggleWatch } from '../engine/prospectWorld';
@@ -4440,12 +4440,13 @@ export const useGameStore = create<GameStore>((commit, get) => {
       cba: state.cba,
       seasonStartYear: state.seasonStartYear,
     });
-    if (!ai.playerAccepted) {
-      set({ toast: { message: ai.playerComment, tone: 'error' } });
-      return false;
-    }
-    if (!ai.originAccepted) {
-      set({ toast: { message: ai.originComment, tone: 'error' } });
+    if (!ai.playerAccepted || !ai.originAccepted) {
+      const player = state.freeAgents.find(f => f.id === proposal.faId)!;
+      set({
+        wire: receiveSignTradeReply(state, player, proposal, ai),
+        toast: { message: ai.playerAccepted ? ai.originComment : ai.playerComment, tone: 'error' },
+      });
+      await get().saveToSlot(0, '자동 저장 (AUTO)');
       return false;
     }
 

@@ -80,19 +80,36 @@ def run(page, url, folder, errors, samples):
     )
     expect(decline).to_contain_text("연평균 연봉은 희망액을 충족")
     expect(decline).not_to_contain_text("대비 낮습니다")
-    print("3년 제안", decline.inner_text(), flush=True)
+    reply = loc("#snt-reply")
+    apply = loc("#snt-apply-reply")
+    expect(reply).to_contain_text("4년 계약")
+    expect(reply).to_contain_text("$15,815,141")
+    expect(apply).to_be_enabled()
+    check_sizes(page, reply, folder, "177-agent")
+    print("3년 제안", reply.inner_text(), flush=True)
     expect(submit).to_be_enabled()
 
     with TemporaryDirectory() as tmp:
-        refused = json.loads(
-            export_game(page, Path(tmp), "refused", "ATL").read_bytes()
-        )["state"]
+        refused_bytes = export_game(page, Path(tmp), "refused", "ATL").read_bytes()
+        refused = json.loads(refused_bytes)["state"]
         for k in ("teams", "freeAgents", "freeAgency", "leagueTrades", "currentDate"):
             assert refused[k] == loaded[k], k
+        replies = [
+            c for c in refused["wire"]["cards"] if c["id"].startswith("snt-reply/")
+        ]
+        assert len(replies) == 1 and replies[0]["scope"] == "ATL"
+        assert replies[0]["counter"] == dict(
+            years=4, firstYearSalary=15_815_141, option="PO"
+        )
+        assert replies[0]["deadline"] == "2027-07-11"
+        assert "playerInterest" not in replies[0]
         del refused, loaded
 
-    proposal.get_by_role("button", name="4년", exact=True).click()
-    click("#snt-option")
+    apply.click()
+    expect(apply).to_be_disabled()
+    expect(loc("#snt-salary")).to_have_value("15815141")
+    expect(proposal).to_contain_text("$2,765,141")
+    expect(proposal.get_by_role("checkbox", name="Corey Kispert 송출")).to_be_checked()
     expect(loc("#snt-option")).to_have_attribute("aria-pressed", "true")
     expect(pick).to_have_attribute("aria-pressed", "true")
     expect(submit).to_be_enabled()
@@ -101,7 +118,9 @@ def run(page, url, folder, errors, samples):
     asking = (market_player.get("shortMarket") or {}).get("ask") or market_player[
         "askingSalary"
     ]
+    raw.fill(str(asking))
     expect(raw).to_have_value(str(asking))
+    expect(proposal).to_contain_text("$1,070,662")
     print("7월 6일 제시 시작액", asking, flush=True)
     for invalid in ("", "-5000000", "10000000000", "13.6M", "18,35,000"):
         raw.fill(invalid)
@@ -121,7 +140,7 @@ def run(page, url, folder, errors, samples):
     expect(loc(".toast")).to_contain_text("사인앤트레이드 성사")
     expect(loc(".fa-workspace")).to_contain_text("FA 협상이 끝났습니다")
 
-    def balance(copy):
+    def balance(copy, salary=18_350_000, credit=1_215_750):
         def team(key):
             return next(t for t in copy["teams"] if t["id"] == key)
 
@@ -145,7 +164,7 @@ def run(page, url, folder, errors, samples):
         assert team(origin)["hardCap"] == "2nd"
         assert (
             sum(
-                a["snt"] and a["amount"] == 1215750
+                a["snt"] and a["amount"] == credit
                 for a in team(origin)["finance"]["tpe"]
             )
             == 1
@@ -154,7 +173,7 @@ def run(page, url, folder, errors, samples):
             "salarySchedule"
         ]
         assert len(schedule) == 4 and schedule[-1]["option"] == "PO"
-        assert schedule[0]["salary"] == schedule[0]["guaranteed"] == 18350000
+        assert schedule[0]["salary"] == schedule[0]["guaranteed"] == salary
         assert len(copy["leagueTrades"]) == min(120, len(after["leagueTrades"]) + 1)
         for t in (team("ATL"), team(origin)):
             assert t["payroll"] == t["deadCap"] + sum(
@@ -175,6 +194,38 @@ def run(page, url, folder, errors, samples):
         import_game(page, signed, 3)
         restored = export_game(page, Path(tmp), "restored", "ATL")
         balance(json.loads(restored.read_bytes())["state"])
+        for slot, salary, credit in [
+            (4, 15_815_141, 2_765_141),
+            (5, 14_120_662, 1_070_662),
+        ]:
+            page.reload()
+            start = Path(tmp) / "rejected.json"
+            start.write_bytes(refused_bytes)
+            import_game(page, start, slot)
+            click("#tab-fa")
+            loc("#input-fa-search").fill(PLAYER)
+            loc(".fa-workspace table tbody tr").filter(has_text=PLAYER).first.click()
+            click("#btn-mode-snt")
+            expect(apply).to_be_disabled()
+            expect(reply).to_contain_text("보상")
+            kispert = proposal.get_by_role("checkbox", name="Corey Kispert 송출")
+            kispert.check()
+            pick.click()
+            expect(apply).to_be_enabled()
+            expect(reply).to_contain_text("$15,815,141")
+            apply.click()
+            if salary == 14_120_662:
+                raw.fill(str(salary))
+                expect(apply).to_be_enabled()
+            expect(loc("#snt-option")).to_have_attribute("aria-pressed", "true")
+            expect(pick).to_have_attribute("aria-pressed", "true")
+            expect(kispert).to_be_checked()
+            expect(proposal).to_contain_text(f"${credit:,}")
+            submit.click()
+            expect(loc(".toast")).to_contain_text("사인앤트레이드 성사")
+            contract = export_game(page, Path(tmp), str(salary), "ATL")
+            balance(json.loads(contract.read_bytes())["state"], salary, credit)
+            print(salary, "예외", credit, flush=True)
     assert not errors, errors
 
 

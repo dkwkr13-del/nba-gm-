@@ -1574,7 +1574,7 @@ button {
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
-#fa-counter {
+#fa-counter, #snt-reply {
   display: grid;
   gap: 8px;
   padding: 13px;
@@ -1584,8 +1584,10 @@ button {
   font-size: 12px;
   line-height: 1.55;
 }
-#fa-counter strong { color: #8dd8ff; }
-#fa-counter p { margin: 0; }
+#snt-reply .snt-old { color: #adbdd4; }
+#snt-reply .snt-conflict { color: #ffb5bb; }
+#fa-counter strong, #snt-reply strong { color: #8dd8ff; }
+#fa-counter p, #snt-reply p { margin: 0; }
 .fa-counter-terms {
   display: flex;
   flex-wrap: wrap;
@@ -1597,13 +1599,13 @@ button {
 .fa-counter-terms b { color: #fdb927; }
 #fa-counter-note { color: var(--text-secondary); }
 #fa-counter-note .fa-limit { color: #ffb5bb; margin-bottom: 4px; }
-#btn-apply-agent {
+#btn-apply-agent, #snt-apply-reply {
   justify-self: start;
   min-height: 36px;
   border-color: #896934;
   color: #fde68a;
 }
-#btn-apply-agent:disabled {
+#btn-apply-agent:disabled, #snt-apply-reply:disabled {
   color: var(--text-secondary);
   border-color: #465569;
   opacity: 1;

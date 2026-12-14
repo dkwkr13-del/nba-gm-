@@ -580,6 +580,7 @@ export function evaluateFaOfferInterest(params: {
   hasNtc: boolean;
   competingOffers: FaContractOffer[];
   cba: CBAConfig;
+  signAndTrade?: boolean;
 }): FaInterestEvaluation {
   const { fa, team, years, firstYearSalary, annualRaisePct, option, hasNtc, competingOffers, cba } = params;
   const priorities = fa.priorities ?? buildFaPriorityProfile(fa.id, fa.ovr, fa.age, Boolean(fa.prevTeamId));
@@ -653,14 +654,17 @@ export function evaluateFaOfferInterest(params: {
   let agentComment = '';
   let counterAsk: FaInterestEvaluation['counterAsk'];
 
-  const playerMax = limitedOfferSheet(fa,team.id) ? cba.nonTaxMle : getPlayerMaxSalary(fa.age, cba, fa.serviceYears);
-  const rfaMinimum = isOutsideRfa(fa,team.id) ? 3 : 2;
-  const counterYears = Math.max(years, preferredYears, rfaMinimum);
+  // 사인앤트레이드는 원구단과 먼저 계약한다. 외부 오퍼시트의 경력별 상한은 적용하지 않는다.
+  const outside = !params.signAndTrade && isOutsideRfa(fa, team.id);
+  const playerMax = outside && limitedOfferSheet(fa, team.id)
+    ? cba.nonTaxMle : getPlayerMaxSalary(fa.age, cba, fa.serviceYears);
+  const guaranteed = params.signAndTrade ? 3 : outside ? 2 : 1;
+  const counterYears = Math.max(years, preferredYears, guaranteed + 1);
   const canImprove = firstYearSalary < playerMax || years < counterYears || option !== 'PO';
   if (interestScore >= 74) {
     verdict = 'accept_ready';
     agentComment =
-      fa.isRfa && fa.prevTeamId && fa.prevTeamId !== team.id
+      outside
         ? `선수 측은 오퍼시트에 서명할 의향이 있습니다. 원소속 구단(${fa.prevTeamId})에 매칭 권리가 있습니다.`
         : `${team.name}의 제안에 만족합니다. 서명 절차를 진행하고 싶습니다.`;
   } else if (interestScore >= 60 && canImprove) {
@@ -675,7 +679,8 @@ export function evaluateFaOfferInterest(params: {
       option: 'PO',
     };
     const competition = topCompetingOffer ? '다른 구단에서도 제안을 받았습니다. ' : '';
-    agentComment = competition + `${counterAsk.years}년 계약을 원합니다. 첫해 ${formatMoney(bumpedSal)}에 마지막 해 선수 옵션을 포함하면 다시 검토하겠습니다.`;
+    const met = params.signAndTrade && aav >= asking ? '연평균 연봉은 희망액을 충족합니다. ' : '';
+    agentComment = met + competition + `${counterAsk.years}년 계약을 원합니다. 첫해 ${formatMoney(bumpedSal)}에 마지막 해 선수 옵션을 포함하면 다시 검토하겠습니다.`;
   } else if (interestScore >= 46) {
     verdict = 'considering';
     const amount = aav < asking
@@ -1186,6 +1191,7 @@ export function evaluateSignAndTradeAI(params: {
   playerAccepted: boolean;
   originAccepted: boolean;
   playerInterest: number;
+  counterAsk?: FaInterestEvaluation['counterAsk'];
   originComment: string;
   playerComment: string;
 } {
@@ -1204,6 +1210,7 @@ export function evaluateSignAndTradeAI(params: {
     hasNtc: false,
     competingOffers: freeAgency.offers,
     cba,
+    signAndTrade: true,
   });
 
   const dir = origTeam.gm.direction;
@@ -1228,6 +1235,7 @@ export function evaluateSignAndTradeAI(params: {
     playerAccepted: playerEval.interestScore >= 68,
     originAccepted,
     playerInterest: playerEval.interestScore,
+    counterAsk: playerEval.interestScore < 68 ? playerEval.counterAsk : undefined,
     originComment,
     playerComment: playerEval.agentComment,
   };
