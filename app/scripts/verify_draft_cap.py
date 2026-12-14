@@ -16,6 +16,12 @@ def run(page, url, folder, errors, samples):
     page.goto(url)
     import_game(page, samples / "11-lottery.json", 1)
     click("#tab-draft")
+    # 결과 화면과 지명권 협상을 같은 추첨으로 남긴다.
+    click("#dr-tab-lottery")
+    panel = loc("#lottery-321")
+    expect(panel).to_contain_text("추첨 결과")
+    expect(panel.locator("[data-balls]")).to_have_count(16)
+    check_sizes(page, panel, folder, "124-order")
     click("#btn-trade-up-clock")
     modal = loc(".draft-trade-modal")
     change = modal.get_by_label("협상 상대 구단 선택")
