@@ -45,7 +45,10 @@ const SEASONS = +(process.argv[2] || 4);
     // W2 우선순위와 우리 클레임: 우리가 자격이 있고 신청하면, 우리보다 앞선 AI가 원하지 않는 한 우리가 데려온다
     { const u = me(), tA = (u + 7) % 30, p = G.teams[tA].slice().sort((a, b2) => b2.est - a.est)[5]; while (G.teams[u].length >= 15) { const lo = G.teams[u].slice().sort((a, b2) => a.est - b2.est)[0]; G.teams[u].splice(G.teams[u].indexOf(lo), 1); lo.team = null; G.fa.push(lo); }
       const sal = p.sal; cutPlayer(tA, p, { kind: 'cut' }); const w = G.wv.find(x => x.p === p), can = wvCanClaim(u, p, w.snap); w.uc = true; const ord = wvOrder(), ahead = ord.slice(0, ord.indexOf(u)).filter(x => x !== tA && wvCanClaim(x, p, w.snap) && wvAiWants(x, p, w.snap, w.c0));
-      stepOne(); stepOne(); ok('W2', !can || (ahead.length ? p.team === ahead[0] : p.team === u && near(p.sal, sal)), `자격 ${can} · 앞선 AI 희망 ${ahead.map(x => ABBR[x]).join(',') || '없음'} → ${p.team != null ? ABBR[p.team] : 'FA'}`); }
+      // 우선순위는 결정 순간의 성적으로 매긴다(그 사이 경기·로스터가 바뀔 수 있음) → 결정 직전에 기대 팀을 다시 계산
+      let exp = null; const wvR0 = wvResolve; wvResolve = function (x) { if (x === w) { const o2 = wvOrder(), a2 = o2.slice(0, o2.indexOf(u)).filter(y => y !== tA && wvCanClaim(y, p, w.snap) && wvAiWants(y, p, w.snap, w.c0)); exp = { a: a2, can: wvCanClaim(u, p, w.snap) }; } return wvR0(x); };
+      stepOne(); stepOne(); wvResolve = wvR0; const e2 = exp || { a: ahead, can };
+      ok('W2', !e2.can || (e2.a.length ? p.team === e2.a[0] : p.team === u && near(p.sal, sal)), `자격 ${can} · 앞선 AI 희망 ${ahead.map(x => ABBR[x]).join(',') || '없음'} (결정 때 ${e2.a.map(x => ABBR[x]).join(',') || '없음'}) → ${p.team != null ? ABBR[p.team] : 'FA'}`); }
     // W3 바이아웃·10일 계약 종료는 웨이버를 거치지 않는다
     { const tA = (me() + 9) % 30, p = G.teams[tA].slice().sort((a, b2) => a.est - b2.est)[2]; cutPlayer(tA, p, { plan: waivePlan(p, 'buyout', .8), buyout: true }); ok('W3', G.fa.includes(p) && !G.wv.some(w => w.p === p), '바이아웃 → 바로 FA'); }
     { const E = validateSave(G, RNG.s); ok('S1', !E.length, E.slice(0, 2).join(' / ') || '저장 구조 정상'); }
