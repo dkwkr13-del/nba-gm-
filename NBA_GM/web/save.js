@@ -157,12 +157,15 @@ async function slotMeta(k) {
 
 // ── 내보내기/가져오기(파일) ──
 async function exportSaveText() { ensureGid(); const body = packBody(); const head = { f: 'nbagm', fv: SAVE_FV, gv: G.v || 0, gid: G.gid, rev: G.rev, t: Date.now(), meta: saveMetaText(), sha: sha256Hex(body), n: body.length }; return JSON.stringify(Object.assign(head, { body })); }
+/* 기기 옮기기용: 슬롯과 같은 압축 형식(머리말 + gzip·base64, JSON의 약 30%). 파일은 .txt라 휴대폰 파일 선택기에서도 보이고, 같은 글을 '세이브 코드'로 복사·붙여넣기할 수도 있다 */
+async function saveCodeText() { return (await packSave(saveMetaText(), true)).str; }
+const saveFileName = () => `nbagm_${me() != null ? ABBR[me()] : 'GM'}_${seasonLabel().replace(/[^0-9A-Za-z-]/g, '')}_${G.phase}.txt`;
 async function exportSave() {
-  const txt = await exportSaveText(), name = `nbagm_${ABBR[me()]}_${seasonLabel().replace(/[^0-9A-Za-z-]/g, '')}_${G.phase}.json`;
+  const txt = await saveCodeText(), name = saveFileName();
   const dl = await saveDL(); if (dl) {   /* claude.ai 아티팩트 뷰어: 직접 다운로드가 막혀 있어 downloads 기능으로 저장(뷰어가 확인) */
-    try { const r = await dl.save({ filename: name, data: new Blob([txt], { type: 'application/json' }) }); return { ok: true, name, n: txt.length, st: r && r.status }; }
+    try { const r = await dl.save({ filename: name, data: new Blob([txt], { type: 'text/plain' }) }); return { ok: true, name, n: txt.length, st: r && r.status }; }
     catch (e) { const c = e && e.code; return { ok: false, msg: c === 'declined' ? '내려받기를 취소했습니다.' : c === 'rate_limited' ? '다른 저장 확인 창이 열려 있습니다. 잠시 뒤 다시 시도하세요.' : c === 'host_unavailable' ? '이 앱에서는 파일을 저장할 수 없습니다. 브라우저나 컴퓨터에서 여세요.' : '이 화면에서는 파일 저장을 쓸 수 없습니다(' + (c || '알 수 없음') + ').' }; } }
-  try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'application/json' })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); return { ok: true, name, n: txt.length }; }
+  try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain' })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); return { ok: true, name, n: txt.length }; }
   catch (e) { return { ok: false, msg: '파일 내려받기를 시작하지 못했습니다(브라우저 제한).' }; }
 }
 let SAVE_DLP = null;
@@ -170,7 +173,16 @@ function saveDL() {   // 뷰어 downloads 기능(없으면 null). 로컬 file://
   if (typeof window === 'undefined' || !window.claude || typeof window.claude.use !== 'function') return Promise.resolve(null);
   if (!SAVE_DLP) SAVE_DLP = window.claude.use('downloads').catch(() => null); return Promise.race([SAVE_DLP, new Promise(r => setTimeout(() => r(null), 8000))]);
 }
-async function importSaveText(txt) { const r = await loadFromString((txt || '').trim()); SAVE_RES = r; if (r.ok) SAVE_LAST = { k: null, rev: G.rev }; return r; }
+/* 메신저·메모 앱을 거친 코드는 줄바꿈·공백이 섞이거나 머리말 뒤 줄바꿈이 사라질 수 있다 → 본문(base64)의 공백을 지우고 머리말과 본문을 다시 나눈다 */
+function normSaveText(t) {
+  t = (t || '').replace(/^\uFEFF/, '').trim(); if (t[0] !== 'E') return t;
+  for (let k = t.indexOf('}'); k >= 0; k = t.indexOf('}', k + 1)) {   // 머리말 JSON이 닫히는 첫 '}'
+    const raw = t.slice(1, k + 1); let o = null; for (const h of [raw.replace(/[\r\n]+/g, ''), raw.replace(/[\r\n]+/g, ' ')]) { try { o = JSON.parse(h); break; } catch (e) { /* 다음 방법 */ } } if (!o) continue;
+    if (o && o.f === 'nbagm') return 'E' + JSON.stringify(o) + '\n' + t.slice(k + 1).replace(/\s+/g, '');
+  }
+  return t;
+}
+async function importSaveText(txt) { const r = await loadFromString(normSaveText(txt)); SAVE_RES = r; if (r.ok) SAVE_LAST = { k: null, rev: G.rev }; return r; }
 
 if (typeof window !== 'undefined') setTimeout(() => { if (window.claude) saveDL(); }, 0);   /* 뷰어 기능 미리 요청 */
 // ── 다른 탭 감지 ──
