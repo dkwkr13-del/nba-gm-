@@ -98,7 +98,7 @@ const { chromium } = require('playwright'); const path = require('path');
     // G17 슛 품질 카드: 우리 경기 기록에 팀별 야투 기대 득점(xp)이 남고 경기센터에 보인다(정규·플레이오프)
     { const L = G.userLog.concat(G.poLog || []).filter(g => g.xp), g = L[L.length - 1]; let html = '';
       if (g) { UI.modal = { qs: null }; html = g.po ? '' : boxModal(g.day); }
-      const okX = L.length && L.every(g => g.xp.length === 2 && g.xp.every(v => v > 30 && v < 150)), okH = !g || g.po || /슛 품질/.test(html);
+      const okX = L.length && L.every(g => g.xp.length === 2 && g.xp.every(v => v > 30 && v < 150)), okH = !g || g.po || (/슛 품질/.test(html) && (!g.lu || /주요 5인 조합/.test(html)));
       ok('G17', okX && okH, `기대 득점 기록 ${L.length}경기 · 최근 ${g ? g.xp.join(' / ') : '—'} · 카드 ${okH}`); }
     return out;
   });

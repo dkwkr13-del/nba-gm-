@@ -85,6 +85,17 @@ const { chromium } = require('playwright'); const path = require('path');
         for (let k = 0; k < 500; k++) { const L = pxGame(S, u, op, ctx0(9100 + k)).L[0]; for (const z of L) { pts += z.pts - z.ftm; fa += z.fga; } } pxP = o; return pts / fa; };
       const hi = run(30), lo = run(-30);
       ok('X11', Math.abs(bias) < .012 && lr >= .04 && lr <= .09 && lf < fgm / fga - .05 && K.pu > 0 && hi > lo + .01, `기대 득점 ${xp.toFixed(0)} vs 실제 야투 득점 ${fp} (차 ${(bias * 100).toFixed(2)}%) · 슛 시계 막판 ${(lr * 100).toFixed(1)}% (성공 ${(lf * 100).toFixed(1)}%, 전체 ${(fgm / fga * 100).toFixed(1)}%) · 다시 고른 슛 ${(K.pu / fga * 100).toFixed(1)}% / 슈팅 IQ +30 vs −30 야투당 득점 ${hi.toFixed(3)} vs ${lo.toFixed(3)}`); }
+    // X12 로테이션·라인업: 에이스 둘을 엇갈려 쉬게(둘 다 없는 시간↓)·빅맨 3명 조합↓, 배치 불변식 · 5인 조합 기록 · 볼 핸들러 없는 조합은 실책↑ 득점↓
+    { fresh(); const S = G.S; let n0 = 0, n1 = 0, b0 = 0, b1 = 0, sl = 0, bad = 0;
+      for (let t = 0; t < 30; t++) for (let g = 0; g < 4; g++) { const m = pxMins(S, t, pxRng(t * 10 + g + 1), null), X = m.act.map(p => pxP(S, p)), est = m.act.map(p => p.est), ro = { pn: X.map(x => x.pn), bh: X.map(x => x.bh) };
+        const A = pxSlots(m.mins, est, m.fi), B = pxSlots(m.mins, est, m.fi, ro), top = [...est.keys()].filter(i => i !== m.fi && m.mins[i] >= 20).sort((a, c) => est[c] - est[a]).slice(0, 2);
+        const cl = new Set([...m.act.keys()].filter(i => i !== m.fi && m.mins[i] >= 6).sort((a, c) => est[c] - est[a]).slice(0, 5)), cnt = m.mins.map(() => 0);
+        for (const I of B) for (const i of I) cnt[i]++; if (!(B.every(I => I.length === 5 && new Set(I).size === 5) && cnt.every((c, i) => c === m.mins[i]) && B.slice(44).every(I => I.filter(i => cl.has(i)).length >= 4))) bad++;
+        for (let k = 0; k < 48; k++) { sl++; if (!A[k].some(i => top.includes(i))) n0++; if (!B[k].some(i => top.includes(i))) n1++; if (A[k].filter(i => ro.pn[i] >= 4).length >= 3) b0++; if (B[k].filter(i => ro.pn[i] >= 4).length >= 3) b1++; } }
+      let lm = 0, ln = 0, lbad = 0; for (let k = 0; k < 120; k++) { const r = pxGame(S, k % 30, (k + 4) % 30, ctx0(10100 + k)); for (const U of r.lu) { if (!U.length || U[0][1] > 48 + 5 * r.ot || U.some(u => u[0].length !== 5)) lbad++; lm += U[0][1]; ln++; } }
+      const u = me(), op = (u + 11) % 30, o = pxP, run = nb => { pxP = (S2, p) => { const x = o(S2, p); if (nb && G.teams[u].includes(p)) x.bh = false; return x; }; let pts = 0, to = 0; for (let k = 0; k < 300; k++) { const L = pxGame(S, u, op, ctx0(11100 + k)).L[0]; for (const z of L) { pts += z.pts; to += z.tov; } } pxP = o; return [pts / 300, to / 300]; };
+      const w = run(false), wo = run(true);
+      ok('X12', !bad && n1 / sl <= .12 && n1 < n0 * .5 && b1 < b0 && !lbad && lm / ln >= 8 && lm / ln <= 25 && wo[1] > w[1] + .8 && wo[0] < w[0] - 1, `에이스 둘 다 없는 시간 ${(n0 / sl * 100).toFixed(1)}% → ${(n1 / sl * 100).toFixed(1)}% · 빅맨 3명 조합 ${(b0 / sl * 100).toFixed(1)}% → ${(b1 / sl * 100).toFixed(1)}% · 배치 위반 ${bad} / 가장 많이 뛴 5인 평균 ${(lm / ln).toFixed(1)}분(기록 오류 ${lbad}) / 볼 핸들러 없음: 득점 ${w[0].toFixed(1)} → ${wo[0].toFixed(1)} · 실책 ${w[1].toFixed(1)} → ${wo[1].toFixed(1)}`); }
     return out;
   });
   for (const [id, c, n] of R) console.log(`${c ? 'PASS' : 'FAIL'} ${id} — ${n}`);
