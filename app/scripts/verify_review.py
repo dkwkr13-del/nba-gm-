@@ -103,15 +103,16 @@ def exercise(page, url, shots):
     click('[data-stage="10"]')
     expect(loc("#photo-name")).to_contain_text("감독 교체")
     click('[data-group=""]')
-    frames = 71
+    frames = 72
     expect(loc("#film button")).to_have_count(frames)
-    click('[data-view="mobile"]')
-    for i in range(frames):
-        expect(loc("#photo-count")).to_contain_text(f"{i + 1} / {frames}")
-        assert loc("#still img").evaluate(
-            "async e=>{await e.decode();return e.naturalWidth>100}"
-        )
-        click("#next")
+    for view in ("wide", "mobile"):
+        click(f'[data-view="{view}"]')
+        for i in range(frames):
+            expect(loc("#photo-count")).to_contain_text(f"{i + 1} / {frames}")
+            assert loc("#still img").evaluate(
+                "async e=>{await e.decode();return e.naturalWidth>100 && e.naturalHeight>50}"
+            ), (view, i)
+            click("#next")
     click("#back")
     click("#still")
     expect(loc("#picture-title")).to_contain_text("파울과 재개")
