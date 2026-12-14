@@ -1,6 +1,7 @@
 """공 배정과 플레이인 결과, 보호·교환 후의 소유자, 백업 왕복을 확인한다."""
 
 from pathlib import Path
+from shutil import copyfile
 from tempfile import TemporaryDirectory
 import json
 from playwright.sync_api import expect
@@ -40,7 +41,9 @@ def run(page, url, folder, errors, samples):
     check_sizes(page, panel, folder, "124-order")
     before = panel.inner_text()
     with TemporaryDirectory() as tmp:
-        path = export_game(page, samples or Path(tmp), "11-lottery")
+        # 동시에 다른 추첨을 검증하더라도 내보낸 파일을 다시 읽기 전에
+        # 공유 경로의 다른 결과로 바뀌지 않게 이번 실행의 파일만 쓴다.
+        path = export_game(page, Path(tmp), "11-lottery")
         save = json.loads(path.read_bytes())["state"]["offseason"]
         for row in save["lottery"]:
             assert row["finish"] >= row["earliest"]
@@ -56,7 +59,10 @@ def run(page, url, folder, errors, samples):
         click("#btn-bulk-confirm")
         click("#btn-board-results")
         expect(page.locator(".dr-log tbody tr")).to_have_count(30)
-    assert not errors, errors
+        assert not errors, errors
+        if samples:
+            samples.mkdir(parents=True, exist_ok=True)
+            copyfile(path, samples / path.name)
 
 
 if __name__ == "__main__":

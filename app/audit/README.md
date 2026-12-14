@@ -155,6 +155,13 @@ sha256sum -c "$out/before.txt"
 | DAL PJ 워싱턴 | 첫해 19,813,044달러와 8% 인상에는 이견이 없다. 연봉표 합계 88,762,436달러, [계약 보도](https://www.hoopsrumors.com/2025/09/mavs-washington-agree-to-four-year-extension.html) 88,762,437달러, 연장 목록 88,762,440달러가 달라 기존 배분을 유지한다. |
 | HOU 아이재아 크로퍼드 | 기존 2시즌을 4시즌으로 수정했다. 보도 총액은 11,274,871달러이고 구단·개인 연봉표와 경력별 최저액의 합계는 11,274,781달러다. 90달러 차이를 유지한다. |
 | TOR 자말 셰드 | 두 자료에서 급여·캡이 일치하는 첫해 2,296,271달러만 조정했다. 이후 3년 합계는 2,400만 달러지만 연간 배분이 달라 추가 검토 대상으로 남긴다. |
+| CHA 브랜던 밀러 | 현재 15,104,626달러는 일치한다. 2027년 시작하는 5년 연장의 [보도](https://www.hoopsrumors.com/2026/10/brandon-miller-hornets-agree-to-five-year-extension.html)는 208,800,000달러, [개인표](https://www.salaryswish.com/players/brandon-miller)의 연도별 합은 229,659,024달러다. 다음 해 캡과 연간 배분이 확정되기 전에는 게임의 209,000,000달러 추정을 유지한다. |
+| DEN 마빈 배글리 3세 | [구단별 계약 정리](https://www.hoopsrumors.com/2026/09/nba-2026-offseason-check-in-denver-nuggets.html)는 완전 보장, 급여표의 보장 열은 0달러다. 기본급은 3,506,659달러다. |
+| LAL 자이어 윌리엄스 | [구단별 계약 정리](https://www.hoopsrumors.com/2026/08/nba-2026-offseason-check-in-los-angeles-lakers.html)는 완전 보장, 급여표의 보장 열은 0달러다. 기본급은 2,845,883달러다. |
+| GSW 조지 니앵 | 10년 이상 최저액과 공개 기본급의 차이는 1달러다. 게임의 기존 경력은 9년이라 [부분 보장 보도](https://www.hoopsrumors.com/2026/09/nba-2026-offseason-check-in-golden-state-warriors.html)와 표의 1,838,009달러를 방출 비용에 적용하는 판단을 보류했다. |
+| SAC 벤 시몬스 | 기본급 3,524,115달러는 경력 9년 구간이다. 기존 경력은 7년이다. [구단별 계약 정리](https://www.hoopsrumors.com/2026/09/nba-2026-offseason-check-in-sacramento-kings.html)와 표의 보장액 0달러를 방출 비용에 적용하는 판단을 보류했다. |
+
+마지막 네 명은 1년 최저 연봉 계약이다. 게임의 구단 부담액과 현재 보장액은 네 명 모두 경력 2년 구간인 2,449,421달러다. CBA 제4조 §6(h)와 제7조 §3(f)에 따라 리그가 보전하는 액수를 제외했다. 기본급과 캡 산입액이 다르다는 사실만으로 보장 여부를 판단할 수 없다. 표에서 0으로 읽힌 값도 그 자체로 비보장을 확정하는 근거로 삼지 않았다.
 
 금액의 차이는 같은 기간의 명목 합계이며 보장액과 구분한다. 투웨이는 일반 캡에서 제외하며 공개 기본급만 참고한다. 게임의 현재 계약과 검증 명단을 구분해 표시한다. 보고서의 [연도별 계약과 원픽 설명](../../reports/phase11/source-index.json)은 [공통 비교 함수](../src/engine/referenceDesk.ts)로 생성한다. `npm run check:sources`는 설명 파일과 게임의 계산이 일치하는지 확인한다.
 
