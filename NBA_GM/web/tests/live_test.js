@@ -42,6 +42,24 @@ const { chromium } = require('playwright'); const path = require('path');
     const u = me(); let C = null; for (let d = 0; d < 6 && !C; d++) { const z = (S.sched[S.day] || []).find(([h, a]) => h === u || a === u); if (z) { C = coBegin('reg', S, z[0], z[1], {}); } else stepOne(); }
     const v = C ? coView(0) : null, hc = C ? coModal() : ''; if (C) COP = null;
     ok('L6', v && v.ev && /1쿼터 중계/.test(hc), `쿼터 끝 기록 ${v && v.ev ? v.ev.e.length / 4 : 0}개 사건`);
+    // R1 리플레이: 하이라이트·선수별 거르기는 조건에 맞는 장면만, 재생은 그 장면만 차례로 밟는다
+    const g2 = G.userLog.filter(x => x.ev).slice(-1)[0], E2 = lvEvents(g2); UI.modal = { t: 'box', v: g2.day, qs: 0, lv: { c: 0, play: true, sp: 1, f: 'hl' } }; const st = UI.modal.lv, K = lvKeep(g2, st);
+    const steps = []; for (let i = 0; i < 6; i++) { const nx = K.find(j => j >= st.c); st.c = nx == null ? E2.length : nx + 1; steps.push(st.c - 1); }
+    const hlOK = K.length > 5 && K.every(j => lvHl(E2, j)) && steps.every((j, i) => j === K[i]);
+    const pl = g2.bh.slice().sort((x, y) => y.pts - x.pts)[0], pi = g2.ev.p[0].indexOf(pl.id); st.f = '0:' + pi; const KP = lvKeep(g2, st);
+    const ptsP = KP.reduce((s2, j) => s2 + (E2[j].k === 0 && E2[j].i === pi ? lvPts(E2[j]) : 0), 0);
+    ok('R1', hlOK && ptsP === pl.pts && KP.every(j => lvWho(E2[j], 0, pi)), `하이라이트 ${K.length}장면 · ${pl.n} 장면 ${KP.length}개(득점 합 ${ptsP} = 박스 ${pl.pts})`);
+    // R2 쿼터 건너뛰기: 그 쿼터 첫 장면으로, 쿼터 표도 맞춤
+    st.f = null; lvCtl('q2'); const fq = E2[st.c], prev = E2[st.c - 1];
+    ok('R2', lvQ(fq.t) === 2 && lvQ(prev.t) === 1 && UI.modal.qs === 2, `3쿼터 시작 ${LV_QN[lvQ(fq.t)]} ${lvClock(fq.t)} · 끝난 쿼터 ${UI.modal.qs}`);
+    // R3 명경기 보관: 다시 보기 목록에 나오고, 정규시즌 기록이 지워져도 보관본은 남아 그대로 재생된다
+    const r1 = rpToggle(g2), card1 = rpListCard(), rp = G.replays[0]; G.userLog.forEach(x => x.ev = null); const card2 = rpListCard(); UI.modal = { t: 'box', v: 'r0', qs: 0, lv: { c: 0, play: false, sp: 1 } };
+    const hb = boxModal('r0'), Er = lvEvents(lvFind('r0')); lvCtl('end'); const endS = lvState(lvFind('r0'), Er.length).sc, again = rpToggle(g2);
+    ok('R3', r1.ok && rp.rp && /명경기 보관함/.test(card1) && card1.includes(rp.rp) && card2.includes(rp.rp) && hb.includes(esc(rp.rp)) && endS[0] === g2.ph && endS[1] === g2.pa && /중계 기록이 없는/.test(again.msg) === false,
+      `보관 '${rp.rp}' · 원본 기록 지운 뒤에도 재생 ${endS[1]}-${endS[0]} · 다시 누르면 빼기 ${again.msg}`);
+    // R4 보관함 한도
+    G.replays = []; const fake = Object.assign({}, g2, { ev: rp.ev }); let last; for (let i = 0; i < RP_MAX + 1; i++) last = rpToggle(Object.assign({}, fake, { day: 100 + i }));
+    ok('R4', G.replays.length === RP_MAX && !last.ok, `보관 ${G.replays.length}경기 · 넘치면 '${last.msg}'`);
     return out;
   });
   let f = 0; for (const [id, c, n] of R) { console.log(`${c ? 'PASS' : 'FAIL'} ${id} ${n}`); if (!c) f++; }
