@@ -67,7 +67,7 @@ function fatPost(S, s, sid, g, x, bx) {   /* 경기 뒤: 피로 누적·휴식 1
     const o = S.inj[p.id]; if (o) { if (o.g !== 999) o.g--; if (o.g <= 0) { delete S.inj[p.id]; if (t === G.user) say(`${p.name} 부상 복귀`, 'injury'); if (typeof stfReturn === 'function') stfReturn(S, p, o); } }
   }
   for (const id of Object.keys(S.poHurt || {})) { const p = findPlayer(+id); if (!p || typeof p.team !== 'number') continue; const t = p.team, k = ['poinjg', G.year, s.round, sid, g, id].join('|'), r = hrand(k, 'r');
-    let hi = 0; const ir = injRoll(() => hrand(k, 'u' + (hi++)), false); let n = ir.g;
+    let hi = 0; const ir = injRoll(() => hrand(k, 'u' + (hi++)), false, p); let n = ir.g;
     if (n !== 999 && typeof facInjLen === 'function' && G.user != null) n = Math.max(1, Math.round(n * facInjLen(t))); if (n !== 999 && typeof stfInjLen === 'function') n = Math.max(1, Math.round(n * stfInjLen(t)));
     let txt = ir.txt; const re = typeof stfReinj === 'function' ? stfReinj(S, p, n) : null; if (re) { n = re.g; txt = '재발 — ' + txt; }
     if (n !== 999 && n > PO_THRU) n = Math.max(PO_THRU + 1, Math.round(n * PO_URG));

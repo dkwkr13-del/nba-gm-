@@ -868,10 +868,23 @@ const INJ_PART = [[18, ['무릎 타박상', '무릎 염좌', '무릎 내측인�
   [7, ['손가락 염좌', '손목 염좌', '손가락 골절', '손목 골절']], [6, ['종아리 통증', '종아리 긴장', '종아리 근육 파열', '아킬레스건염']], [4, ['어깨 통증', '어깨 염좌', '어깨 탈구', '어깨 와순 파열']],
   [4, ['안면 타박상', '뇌진탕 프로토콜', '뇌진탕', '안와 골절']], [13, ['늑골 타박상', '갈비뼈 타박상', '갈비뼈 골절', '흉부 골절']]];
 const ILL_TXT = ['독감', '장염', '감기 몸살', '편도염'], INJ_OTH = ['정강이뼈 골절', '반월판 파열 수술', '발 주상골 골절', '슬개골 골절', '손목 골절 수술'];
-/* u: [0,1) 난수 함수(정규시즌 rnd, 플레이오프는 해시). ill: 질병이면 1~3경기. 반환 {g, txt, mt} — mt: 'acl' | 'ach' | 'oth' (시즌 아웃만) */
-function injRoll(u, ill) {
+/* 부위별 통산 부상 이력 p.injB = { 부위 번호: { n 횟수, g 누적 결장, s 가중치, y 마지막 시즌 } }. injH(최근 10건)와 달리 은퇴까지 남는다.
+   다친 적 있는 부위는 다음 부상이 그 부위일 가능성이 커진다(가중치 s 1 ≈ 1.5배, 2 ≈ 2배, 최대 3배 — 발목 염좌·햄스트링 병력이 같은 부위 재부상 위험을 약 2배로 올린다는 연구 수준).
+   부상 '횟수' 확률은 그대로이고 어느 부위가 다치는지만 바뀌므로 리그 전체 부상률·결장 경기는 변하지 않는다. 병력이 없는 선수는 난수 사용도 예전과 같다. */
+const INJ_BODY = ['무릎', '발목', '고관절·허벅지', '발', '허리', '손·손목', '종아리·아킬레스', '어깨', '얼굴·머리', '갈비뼈·흉부'];
+const INJ_BODY_X = { '전방십자인대 파열': 0, '아킬레스건 파열': 6, '정강이뼈 골절': 6, '반월판 파열 수술': 0, '발 주상골 골절': 3, '슬개골 골절': 0, '손목 골절 수술': 5 };
+function injBodyOf(txt) { const k = String(txt || '').replace(/^재발 — /, ''); if (k in INJ_BODY_X) return INJ_BODY_X[k]; return INJ_PART.findIndex(([, tx]) => tx.includes(k)); }
+function injBodyRec(p, txt, g) {
+  const i = injBodyOf(txt); if (i < 0) return; const B = p.injB || (p.injB = {}), b = B[i] || (B[i] = { n: 0, g: 0, s: 0, y: G.year });
+  b.n++; b.g += g === 999 ? 82 : g; b.s = Math.round((b.s + (g === 999 ? 2 : g >= 31 ? 1.6 : g >= 13 ? 1.3 : g >= 2 ? 1 : .3)) * 10) / 10; b.y = G.year;
+}
+const injBodyMul = (p, i) => { const b = p && p.injB && p.injB[i]; return b ? 1 + .5 * Math.min(4, b.s) : 1; };
+function injBodyTxt(p) { const B = p.injB; if (!B) return ''; return Object.keys(B).map(Number).sort((a, b) => B[b].n - B[a].n || B[b].g - B[a].g).map(i => `${INJ_BODY[i]} ${B[i].n}회(누적 ${B[i].g}경기)${injBodyMul(p, i) >= 2 ? ' <span class="bad">재부상 위험</span>' : ''}`).join(' · '); }
+/* u: [0,1) 난수 함수(정규시즌 rnd, 플레이오프는 해시). ill: 질병이면 1~3경기. p: 선수(부위별 병력 반영, 없으면 예전 그대로). 반환 {g, txt, mt} — mt: 'acl' | 'ach' | 'oth' (시즌 아웃만) */
+function injRoll(u, ill, p) {
   if (ill) return { g: 1 + Math.floor(u() * u() * 3), txt: ILL_TXT[Math.floor(u() * ILL_TXT.length)] };
-  const r = u(); let k = u() * 100, part = INJ_PART[INJ_PART.length - 1][1]; for (const [w, tx] of INJ_PART) { if (k < w) { part = tx; break; } k -= w; }
+  const W = p && p.injB ? INJ_PART.map(([w], i) => w * injBodyMul(p, i)) : INJ_PART.map(([w]) => w), WS = W.reduce((a, b) => a + b, 0);
+  const r = u(); let k = u() * WS, part = INJ_PART[INJ_PART.length - 1][1]; for (let i = 0; i < W.length; i++) { if (k < W[i]) { part = INJ_PART[i][1]; break; } k -= W[i]; }
   if (r < .33) return { g: 1, txt: part[0] };
   if (r < .72) return { g: 2 + Math.floor(Math.pow(u(), 1.6) * 11), txt: part[1] };
   if (r < .875) return { g: 13 + Math.floor(u() * 18), txt: part[2] };
@@ -1149,7 +1162,7 @@ function playDay() {
   for (const id of Object.keys(S.inj)) { S.inj[id].g--; if (S.inj[id].g <= 0) { const p = findPlayer(+id), o = S.inj[id]; if (p && p.est >= 78) say(`${p.name} 부상 복귀`); delete S.inj[id]; if (p && typeof stfReturn === 'function') stfReturn(S, p, o); } }
   if (typeof rlPre === 'function') rlPre(S);   // 정규시즌 피로 회복·그날 휴식(load.js)
   const road = {}; for (const [, a] of S.sched[S.day]) road[a] = 1;
-  for (const t in G.teams) for (const p of G.teams[t]) { const ill = rnd() < ILL_P; if (S.inj[p.id] || (!ill && rnd() > INJ_P * (road[t] ? 1.1 : 1) * (typeof facInjRate === 'function' && G.user != null ? facInjRate(+t) : 1) * (typeof stfInjMul === 'function' ? stfInjMul(S, p, +t) : 1) * (typeof tacInjMul === 'function' ? tacInjMul(+t) : 1) * (typeof rlInjMul === 'function' ? rlInjMul(S, p, +t) : 1) * (typeof medInjMul === 'function' ? medInjMul(p) : 1) * (typeof sgInjMul === 'function' ? sgInjMul(S, p) : 1))) continue; const ir = injRoll(rnd, ill); let g = ir.g;
+  for (const t in G.teams) for (const p of G.teams[t]) { const ill = rnd() < ILL_P; if (S.inj[p.id] || (!ill && rnd() > INJ_P * (road[t] ? 1.1 : 1) * (typeof facInjRate === 'function' && G.user != null ? facInjRate(+t) : 1) * (typeof stfInjMul === 'function' ? stfInjMul(S, p, +t) : 1) * (typeof tacInjMul === 'function' ? tacInjMul(+t) : 1) * (typeof rlInjMul === 'function' ? rlInjMul(S, p, +t) : 1) * (typeof medInjMul === 'function' ? medInjMul(p) : 1) * (typeof sgInjMul === 'function' ? sgInjMul(S, p) : 1))) continue; const ir = injRoll(rnd, ill, p); let g = ir.g;
     if (g !== 999 && typeof facInjLen === 'function' && G.user != null) g = Math.max(1, Math.round(g * facInjLen(+t)));
     if (g !== 999 && typeof stfInjLen === 'function') g = Math.max(1, Math.round(g * stfInjLen(+t)));
     let txt = ir.txt; const re = !ill && typeof stfReinj === 'function' ? stfReinj(S, p, g) : null; if (re) { g = re.g; txt = '재발 — ' + txt; }
@@ -7241,7 +7254,7 @@ function stfInjMul(S, p, t) {
 const stfInjLen = t => (1 - .3 * (stfQ(t, 'med') - .5)) * (stfArch(t, 'med') === '재활 전문' ? .92 : 1);
 function stfReinj(S, p, g) { const r = S.ret && S.ret[p.id]; if (!r || r.g <= 0) return null; return { g: g === 999 ? 999 : Math.round(g * 1.6) + 3 }; }   // 재발: 심각도 한 단계 위
 function stfInjRec(S, p, t, g, txt) {
-  const k = txt.replace(/^재발 — /, ''); (p.injH = p.injH || []).push({ y: G.year, d: S.day, k, g: g === 999 ? 999 : g, re: txt !== k }); if (p.injH.length > 10) p.injH.shift();
+  const k = txt.replace(/^재발 — /, ''); (p.injH = p.injH || []).push({ y: G.year, d: S.day, k, g: g === 999 ? 999 : g, re: txt !== k }); if (p.injH.length > 10) p.injH.shift(); if (typeof injBodyRec === 'function') injBodyRec(p, k, g);
   const St = ensureStaff(); St.inj[t] = (St.inj[t] || 0) + Math.min(g, 82 - S.day); if (S.ret) delete S.ret[p.id];
 }
 function stfDay(S) {   // 하루 한 번(playDay 시작): 복귀 관리 구간 차감
@@ -8347,7 +8360,7 @@ function fatPost(S, s, sid, g, x, bx) {   /* 경기 뒤: 피로 누적·휴식 1
     const o = S.inj[p.id]; if (o) { if (o.g !== 999) o.g--; if (o.g <= 0) { delete S.inj[p.id]; if (t === G.user) say(`${p.name} 부상 복귀`, 'injury'); if (typeof stfReturn === 'function') stfReturn(S, p, o); } }
   }
   for (const id of Object.keys(S.poHurt || {})) { const p = findPlayer(+id); if (!p || typeof p.team !== 'number') continue; const t = p.team, k = ['poinjg', G.year, s.round, sid, g, id].join('|'), r = hrand(k, 'r');
-    let hi = 0; const ir = injRoll(() => hrand(k, 'u' + (hi++)), false); let n = ir.g;
+    let hi = 0; const ir = injRoll(() => hrand(k, 'u' + (hi++)), false, p); let n = ir.g;
     if (n !== 999 && typeof facInjLen === 'function' && G.user != null) n = Math.max(1, Math.round(n * facInjLen(t))); if (n !== 999 && typeof stfInjLen === 'function') n = Math.max(1, Math.round(n * stfInjLen(t)));
     let txt = ir.txt; const re = typeof stfReinj === 'function' ? stfReinj(S, p, n) : null; if (re) { n = re.g; txt = '재발 — ' + txt; }
     if (n !== 999 && n > PO_THRU) n = Math.max(PO_THRU + 1, Math.round(n * PO_URG));
@@ -10342,9 +10355,9 @@ function staffInj() {
   const cur = Sx && ['reg', 'po'].includes(G.phase) ? R.filter(p => Sx.inj[p.id] || (Sx.ret && Sx.ret[p.id])) : [];
   const rows = cur.map(p => { const ij = Sx.inj[p.id], r = Sx.ret && Sx.ret[p.id];
     return `<tr><td><b>${p.name}</b></td><td data-l="상태">${ij ? `<span class="bad">결장</span> ${ij.txt} · ${ij.g >= 900 ? '시즌 아웃' : `약 ${ij.g}경기 남음`}` : '복귀'}</td><td data-l="재발 위험">${r && r.g > 0 ? `${r.g}경기 남음` : '—'}</td><td data-l="출전 제한">${r && r.lim > 0 ? `${r.lim}경기` : r ? '없음' : '—'}${r && r.rust > 0 ? ` · 감각 회복 ${r.rust}경기` : ''}</td><td>${r && r.g > 0 && !ij ? btn(r.lim > 0 ? '제한 해제' : '제한 걸기', 'stflim', { s: 1, v: p.id }) + ' ' + btn('트레이너와 상의', 'stkopen', { s: 1, v: 'ret|' + p.id }) : ''}</td></tr>`; }).join('');
-  const hist = R.filter(p => (p.injH || []).length).map(p => `<tr><td>${p.name}</td><td class="small">${p.injH.slice(-4).map(h => `${seasonLabel(h.y)} ${h.k}${h.re ? ' <span class="bad">재발</span>' : ''} (${h.g >= 900 ? '시즌 아웃' : h.g + '경기'})`).join(' · ')}</td></tr>`).join('');
+  const hist = R.filter(p => (p.injH || []).length).map(p => `<tr><td>${p.name}</td><td class="small">${p.injH.slice(-4).map(h => `${seasonLabel(h.y)} ${h.k}${h.re ? ' <span class="bad">재발</span>' : ''} (${h.g >= 900 ? '시즌 아웃' : h.g + '경기'})`).join(' · ')}${p.injB ? `<br><span class="muted">통산 부위별: ${injBodyTxt(p)}</span>` : ''}</td></tr>`).join('');
   return `<div class="card"><h3>부상·복귀 관리 <span class="r">${md ? `수석 트레이너 ${md.name}` : '수석 트레이너 공석'}</span></h3>
-  <div class="small muted">10경기 이상 결장한 선수는 복귀 뒤 20경기 동안 재발 위험 구간입니다. 이 구간에 다시 다치면 결장이 길어집니다. 출전 제한을 걸면 재발 위험이 크게 줄지만 그동안 경기력 기여가 줄고, 복귀 직후 몇 경기는 감각이 떨어집니다. 같은 부상을 세 번 이상 당하면 취약해집니다. 시즌 아웃 부상은 다음 시즌 초반에 관리 구간이 이어집니다.</div>
+  <div class="small muted">10경기 이상 결장한 선수는 복귀 뒤 20경기 동안 재발 위험 구간입니다. 이 구간에 다시 다치면 결장이 길어집니다. 출전 제한을 걸면 재발 위험이 크게 줄지만 그동안 경기력 기여가 줄고, 복귀 직후 몇 경기는 감각이 떨어집니다. 같은 부상을 세 번 이상 당하면 취약해집니다. 다친 적 있는 부위는 은퇴할 때까지 그 부위를 다시 다치기 쉽습니다(통산 부위별 기록). 시즌 아웃 부상은 다음 시즌 초반에 관리 구간이 이어집니다.</div>
   ${cur.length ? `<table class="mt-8"><tr><th>선수</th><th>상태</th><th>재발 위험 구간</th><th>출전 제한</th><th></th></tr>${rows}</table>` : empty(['reg', 'po'].includes(G.phase) ? '결장·복귀 관리 중인 선수가 없습니다' : '정규시즌·플레이오프 중에 표시됩니다')}</div>
   ${card('부상 이력 (우리 선수)', hist ? `<table>${hist}</table>` : empty('기록된 부상이 없습니다'), { mt: 12 })}`;
 }
@@ -10403,11 +10416,12 @@ function playerModal(id) {
   const head = `<div class="pcard-h">${p.team != null ? logo(p.team, 'sm') : ''}<div><div class="k">${p.team != null ? teamName(p.team) : p.stashOf != null ? teamName(p.stashOf) + ' 드래프트 권리 (해외 스태시)' : 'FA'} · ${posKo(p)} · ${p.age}세</div><h2>${p.name} <span class="muted fs-16">${ARCH_KO[p.arch]}${p.arch2 ? ' / ' + ARCH_KO[p.arch2] : ''}${typeof isClo === 'function' && isClo(p) ? ' · 클로저' : ''}</span></h2>${flags ? `<div class="mt-6">${flags}</div>` : ''}</div></div>`;
   const eval_ = card('평가', kv([['추정 OVR', `${ovrShow(p)} <span class="dim small">(±${p.age <= 22 ? 4 : 2})</span>`], ['시장 추정 가치', mon(value(p, G.year, p.est))], ['트레이드 가치', `<span class="${tv < 0 ? 'bad' : 'good'}">${tv >= 0 ? '+' : ''}${tv.toFixed(0)} ${tv < -3 ? '→ ' + dumpCost(tv) : ''}</span>`], ['기분', mood], ...(p.hon && honText(p) ? [['수상·선정(게임 내 기록)', honText(p)]] : [])]), { cls: 'flat' });
   const cont = card('계약·공개 지표', kv([['연봉', p.td && p.team != null ? `${mon(p.sal)} <span class="small warn">${p.td.hs ? '하드십 ' : ''}10일 계약 ${p.td.n}/2 · 트레이드 불가</span>` : p.slotK && p.team != null && p.rookie ? `${mon(p.sal)} × ${p.years}년 <span class="small ${p.slotK === 'low' ? 'good' : 'warn'}">${{ low: '슬롯 80% 하한 수용', cap: '슬롯 120% 상한 계약', agree: '슬롯 100% (협상 타결)', forced: '홀드아웃 후 슬롯 100% 합의' }[p.slotK]}</span>` : p.holdout ? `미계약 <span class="small bad">홀드아웃 중 (슬롯 ${mon(p.slot || p.sal)})</span>` : p.ng2 && p.team != null ? `${mon(p.sal)} × ${p.years}년 <span class="small warn">비보장 (개막 전 방출 시 데드캡 없음)</span>` : p.stashOf != null ? `해외 스태시 (드래프트 권리만 보유${p.stash && (p.stash.tr || []).length ? ' · 권리 이동: ' + p.stash.tr.map(x => `${x.d} ${ABBR[x.from]}→${ABBR[x.to]}`).join(', ') : ''})` : p.tw ? '투웨이 계약 (캡 미산입)' : `${mon(p.sal)} × ${p.years}년 ${chip(l)}${typeof kickTag === 'function' ? kickTag(p) : ''}${typeof wvTag === 'function' ? wvTag(p) : ''}${p.ext && p.ext.rs != null && typeof extDesc === 'function' ? ` <span class="small dim">연장 합의: ${extDesc(p.ext)} (현 계약 뒤)</span>` : ''}`], ['공개 사용률 상한', `${(p.usgVis * 100).toFixed(0)}%`], ['TS%', `${(p.ts * 100).toFixed(1)}%`]]), { cls: 'flat' });
+  const injb = p.injB && typeof injBodyTxt === 'function' ? `<div class="small mt-6"><b>부위별 통산 부상</b> ${injBodyTxt(p)}</div>` : '';
   const rec = card('최근 시즌', `<table><tr><th>시즌</th><th class="r">OVR</th><th class="r">PTS</th><th>팀</th></tr>${hist.map(h => `<tr><td>${seasonLabel(h[0])}</td><td class="r">${Math.round(h[1])}</td><td class="r">${h[2]}</td><td>${h[3] != null ? ABBR[h[3]] : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">기록 없음</td></tr>'}</table>`, { cls: 'flat' });
   const ssn = p.ss && p.ss.g && G.phase === 'reg' ? (() => { const z = p.ss, f = v => (v / z.g).toFixed(1); return `<div class="small mt-8"><b>이번 시즌 (게임 내 기록)</b> ${z.g}경기 · ${f(z.min)}분 · ${f(z.pts)}점 ${f(z.reb)}리바 ${f(z.ast)}어시${z.fga != null ? ` · 야투 ${gcPct(z.fgm, z.fga)} · 3점 ${gcPct(z.tpm, z.tpa)} · 자유투 ${gcPct(z.ftm, z.fta)} · 스틸 ${(z.stl / (z.gx || z.g)).toFixed(1)} 블록 ${(z.blk / (z.gx || z.g)).toFixed(1)} 턴오버 ${(z.tov / (z.gx || z.g)).toFixed(1)}` : ''}</div>`; })() : '';
   const psn = p.ps && G.po && typeof poShownOK === 'function' ? (() => { const z = { g: 0, min: 0, pts: 0, reb: 0, ast: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0 }; p.ps.forEach((r, k) => { if (r && poShownOK(k)) for (const f in z) z[f] += r[f] || 0; }); if (!z.g) return ''; const f = v => (v / z.g).toFixed(1);
     return `<div class="small mt-6"><b>${G.phase === 'po' ? '이번' : '최근'} 플레이오프 (게임 내 기록)</b> ${z.g}경기 · ${f(z.min)}분 · ${f(z.pts)}점 ${f(z.reb)}리바 ${f(z.ast)}어시 · 야투 ${gcPct(z.fgm, z.fga)} · 3점 ${gcPct(z.tpm, z.tpa)} · 자유투 ${gcPct(z.ftm, z.fta)}</div>`; })() : '';
-  return `<div class="modal wide">${head}<div class="grid g2 gtop">${eval_}${cont}</div>${ssn}${psn}<div class="mt-8">${rec}</div>
+  return `<div class="modal wide">${head}<div class="grid g2 gtop">${eval_}${cont}</div>${ssn}${psn}${injb}<div class="mt-8">${rec}</div>
   ${typeof formOf === 'function' && G.phase === 'reg' && formOf(p) ? (f => `<div class="card mt-10"><h3>폼 (최근 10경기)</h3><div class="small">${f.k === 'hot' ? '<span class="good">▲ 상승세</span>' : f.k === 'cold' ? '<span class="bad">▼ 하락세</span>' : '→ 평소 수준'} — 최근 10경기 평균 ${f.p10.toFixed(1)}점, 시즌 평균 ${f.ps.toFixed(1)}점. 흐름 표시일 뿐 능력치(OVR)는 바뀌지 않습니다.</div></div>`)(formOf(p)) : ''}${typeof gevCard === 'function' ? gevCard(p) : ''}${typeof rtCard === 'function' ? rtCard(p) : ''}${talkCard(p)}${typeof psCard === 'function' ? psCard(p) : ''}${typeof cmbPlayerCard === 'function' ? cmbPlayerCard(p) : ''}${typeof rumorCard === 'function' ? rumorCard(p) : ''}${typeof twInfo === 'function' ? twInfo(p) : ''}${p.draftRep ? `<div class="card mt-10"><h3>지명 당시 우리 평가 <span class="r">${p.draftRep.d} 기준</span></h3><div class="small">현재 기량 ${rng1(p.draftRep.est, p.draftRep.sdN)} · 상한 ${rng1(p.draftRep.ceil, p.draftRep.sdC)} · 보고서 ${p.draftRep.n}건 (${esc(p.draftRep.who.join(', ') || '공개 정보')})</div><div class="small dim">과거 관측입니다. 이후 성장·부상으로 지금과 다를 수 있습니다.</div></div>` : ''}${p.draftPress ? `<div class="small dim mt-10">지명 당시 언론 평가: ${p.draftPress.n}순위 · 공개 빅보드 ${p.draftPress.bb}위${p.draftPress.k ? ' · ' + PRESS_K[p.draftPress.k] : ''} (${p.draftPress.d} 기준 외부 여론)</div>` : ''}${realInfo(p)}
   <div class="row">${typeof wtHas === 'function' ? `<button class="btn" data-a="watch" data-v="${p.id}" aria-pressed="${wtHas(p.id)}">${wtHas(p.id) ? '★ 관심 선수 해제' : '☆ 관심 선수 등록'}</button>` : ''}<button class="btn" data-a="close">닫기</button></div></div>`;
 }

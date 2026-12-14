@@ -58,7 +58,7 @@ function stfInjMul(S, p, t) {
 const stfInjLen = t => (1 - .3 * (stfQ(t, 'med') - .5)) * (stfArch(t, 'med') === '재활 전문' ? .92 : 1);
 function stfReinj(S, p, g) { const r = S.ret && S.ret[p.id]; if (!r || r.g <= 0) return null; return { g: g === 999 ? 999 : Math.round(g * 1.6) + 3 }; }   // 재발: 심각도 한 단계 위
 function stfInjRec(S, p, t, g, txt) {
-  const k = txt.replace(/^재발 — /, ''); (p.injH = p.injH || []).push({ y: G.year, d: S.day, k, g: g === 999 ? 999 : g, re: txt !== k }); if (p.injH.length > 10) p.injH.shift();
+  const k = txt.replace(/^재발 — /, ''); (p.injH = p.injH || []).push({ y: G.year, d: S.day, k, g: g === 999 ? 999 : g, re: txt !== k }); if (p.injH.length > 10) p.injH.shift(); if (typeof injBodyRec === 'function') injBodyRec(p, k, g);
   const St = ensureStaff(); St.inj[t] = (St.inj[t] || 0) + Math.min(g, 82 - S.day); if (S.ret) delete S.ret[p.id];
 }
 function stfDay(S) {   // 하루 한 번(playDay 시작): 복귀 관리 구간 차감

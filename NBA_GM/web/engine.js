@@ -586,10 +586,23 @@ const INJ_PART = [[18, ['무릎 타박상', '무릎 염좌', '무릎 내측인�
   [7, ['손가락 염좌', '손목 염좌', '손가락 골절', '손목 골절']], [6, ['종아리 통증', '종아리 긴장', '종아리 근육 파열', '아킬레스건염']], [4, ['어깨 통증', '어깨 염좌', '어깨 탈구', '어깨 와순 파열']],
   [4, ['안면 타박상', '뇌진탕 프로토콜', '뇌진탕', '안와 골절']], [13, ['늑골 타박상', '갈비뼈 타박상', '갈비뼈 골절', '흉부 골절']]];
 const ILL_TXT = ['독감', '장염', '감기 몸살', '편도염'], INJ_OTH = ['정강이뼈 골절', '반월판 파열 수술', '발 주상골 골절', '슬개골 골절', '손목 골절 수술'];
-/* u: [0,1) 난수 함수(정규시즌 rnd, 플레이오프는 해시). ill: 질병이면 1~3경기. 반환 {g, txt, mt} — mt: 'acl' | 'ach' | 'oth' (시즌 아웃만) */
-function injRoll(u, ill) {
+/* 부위별 통산 부상 이력 p.injB = { 부위 번호: { n 횟수, g 누적 결장, s 가중치, y 마지막 시즌 } }. injH(최근 10건)와 달리 은퇴까지 남는다.
+   다친 적 있는 부위는 다음 부상이 그 부위일 가능성이 커진다(가중치 s 1 ≈ 1.5배, 2 ≈ 2배, 최대 3배 — 발목 염좌·햄스트링 병력이 같은 부위 재부상 위험을 약 2배로 올린다는 연구 수준).
+   부상 '횟수' 확률은 그대로이고 어느 부위가 다치는지만 바뀌므로 리그 전체 부상률·결장 경기는 변하지 않는다. 병력이 없는 선수는 난수 사용도 예전과 같다. */
+const INJ_BODY = ['무릎', '발목', '고관절·허벅지', '발', '허리', '손·손목', '종아리·아킬레스', '어깨', '얼굴·머리', '갈비뼈·흉부'];
+const INJ_BODY_X = { '전방십자인대 파열': 0, '아킬레스건 파열': 6, '정강이뼈 골절': 6, '반월판 파열 수술': 0, '발 주상골 골절': 3, '슬개골 골절': 0, '손목 골절 수술': 5 };
+function injBodyOf(txt) { const k = String(txt || '').replace(/^재발 — /, ''); if (k in INJ_BODY_X) return INJ_BODY_X[k]; return INJ_PART.findIndex(([, tx]) => tx.includes(k)); }
+function injBodyRec(p, txt, g) {
+  const i = injBodyOf(txt); if (i < 0) return; const B = p.injB || (p.injB = {}), b = B[i] || (B[i] = { n: 0, g: 0, s: 0, y: G.year });
+  b.n++; b.g += g === 999 ? 82 : g; b.s = Math.round((b.s + (g === 999 ? 2 : g >= 31 ? 1.6 : g >= 13 ? 1.3 : g >= 2 ? 1 : .3)) * 10) / 10; b.y = G.year;
+}
+const injBodyMul = (p, i) => { const b = p && p.injB && p.injB[i]; return b ? 1 + .5 * Math.min(4, b.s) : 1; };
+function injBodyTxt(p) { const B = p.injB; if (!B) return ''; return Object.keys(B).map(Number).sort((a, b) => B[b].n - B[a].n || B[b].g - B[a].g).map(i => `${INJ_BODY[i]} ${B[i].n}회(누적 ${B[i].g}경기)${injBodyMul(p, i) >= 2 ? ' <span class="bad">재부상 위험</span>' : ''}`).join(' · '); }
+/* u: [0,1) 난수 함수(정규시즌 rnd, 플레이오프는 해시). ill: 질병이면 1~3경기. p: 선수(부위별 병력 반영, 없으면 예전 그대로). 반환 {g, txt, mt} — mt: 'acl' | 'ach' | 'oth' (시즌 아웃만) */
+function injRoll(u, ill, p) {
   if (ill) return { g: 1 + Math.floor(u() * u() * 3), txt: ILL_TXT[Math.floor(u() * ILL_TXT.length)] };
-  const r = u(); let k = u() * 100, part = INJ_PART[INJ_PART.length - 1][1]; for (const [w, tx] of INJ_PART) { if (k < w) { part = tx; break; } k -= w; }
+  const W = p && p.injB ? INJ_PART.map(([w], i) => w * injBodyMul(p, i)) : INJ_PART.map(([w]) => w), WS = W.reduce((a, b) => a + b, 0);
+  const r = u(); let k = u() * WS, part = INJ_PART[INJ_PART.length - 1][1]; for (let i = 0; i < W.length; i++) { if (k < W[i]) { part = INJ_PART[i][1]; break; } k -= W[i]; }
   if (r < .33) return { g: 1, txt: part[0] };
   if (r < .72) return { g: 2 + Math.floor(Math.pow(u(), 1.6) * 11), txt: part[1] };
   if (r < .875) return { g: 13 + Math.floor(u() * 18), txt: part[2] };
@@ -867,7 +880,7 @@ function playDay() {
   for (const id of Object.keys(S.inj)) { S.inj[id].g--; if (S.inj[id].g <= 0) { const p = findPlayer(+id), o = S.inj[id]; if (p && p.est >= 78) say(`${p.name} 부상 복귀`); delete S.inj[id]; if (p && typeof stfReturn === 'function') stfReturn(S, p, o); } }
   if (typeof rlPre === 'function') rlPre(S);   // 정규시즌 피로 회복·그날 휴식(load.js)
   const road = {}; for (const [, a] of S.sched[S.day]) road[a] = 1;
-  for (const t in G.teams) for (const p of G.teams[t]) { const ill = rnd() < ILL_P; if (S.inj[p.id] || (!ill && rnd() > INJ_P * (road[t] ? 1.1 : 1) * (typeof facInjRate === 'function' && G.user != null ? facInjRate(+t) : 1) * (typeof stfInjMul === 'function' ? stfInjMul(S, p, +t) : 1) * (typeof tacInjMul === 'function' ? tacInjMul(+t) : 1) * (typeof rlInjMul === 'function' ? rlInjMul(S, p, +t) : 1) * (typeof medInjMul === 'function' ? medInjMul(p) : 1) * (typeof sgInjMul === 'function' ? sgInjMul(S, p) : 1))) continue; const ir = injRoll(rnd, ill); let g = ir.g;
+  for (const t in G.teams) for (const p of G.teams[t]) { const ill = rnd() < ILL_P; if (S.inj[p.id] || (!ill && rnd() > INJ_P * (road[t] ? 1.1 : 1) * (typeof facInjRate === 'function' && G.user != null ? facInjRate(+t) : 1) * (typeof stfInjMul === 'function' ? stfInjMul(S, p, +t) : 1) * (typeof tacInjMul === 'function' ? tacInjMul(+t) : 1) * (typeof rlInjMul === 'function' ? rlInjMul(S, p, +t) : 1) * (typeof medInjMul === 'function' ? medInjMul(p) : 1) * (typeof sgInjMul === 'function' ? sgInjMul(S, p) : 1))) continue; const ir = injRoll(rnd, ill, p); let g = ir.g;
     if (g !== 999 && typeof facInjLen === 'function' && G.user != null) g = Math.max(1, Math.round(g * facInjLen(+t)));
     if (g !== 999 && typeof stfInjLen === 'function') g = Math.max(1, Math.round(g * stfInjLen(+t)));
     let txt = ir.txt; const re = !ill && typeof stfReinj === 'function' ? stfReinj(S, p, g) : null; if (re) { g = re.g; txt = '재발 — ' + txt; }
