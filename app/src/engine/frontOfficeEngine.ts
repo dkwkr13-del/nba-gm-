@@ -1,3 +1,4 @@
+import type { Post } from './personnel';
 import { apronPay } from './financeBook';
 import {clubStaffEffect} from './clubRelations';
 import {budgetEffects} from './fiscal';
@@ -819,11 +820,35 @@ export function createInitialFrontOfficeState(
   };
 }
 
-/**
- * Evaluates live Owner Goal progress, GM Trust (0..100), and Head Coach Hot Seat (0..100)
- * cleanly during the season and playoffs.
- */
+// 구단주가 정규시즌 성적을 평가하는 시점은 진행 버튼을 누른 횟수와 무관하다.
+export function nextOwnerReview(played: number) {
+  return played >= 82 ? null : Math.min(82, (Math.floor(played / 5) + 1) * 5);
+}
+
+// 라운드 중간에 중계나 뉴스로 멈췄다면 이미 플레이한 시리즈까지 포함해 종료 시 한 번만 본다.
+export function playedInRound(playoffs: PlayoffState, club: string) {
+  const stage = playoffs.stage;
+  if (stage === 'complete') return false;
+  const round = { playin_1: 0, playin_2: 0, r1: 1, r2: 2, cf: 3, finals: 4 }[stage];
+  return playoffs.series.some(s =>
+    (s.highSeedId === club || s.lowSeedId === club) && s.round === round &&
+    (round !== 0 || s.id.endsWith('-8th') === (stage === 'playin_2'))
+  );
+}
+
+// 구단 목표는 시즌 전체다. 개인 성적은 직책별 부임 당시 기록을 제외한다.
+export function recordSinceAppointment(team: Team, start: Post['gmStart']) {
+  const wins = Math.max(0, team.wins - (start?.[0] ?? 0));
+  const losses = Math.max(0, team.losses - (start?.[1] ?? 0));
+  const games = wins + losses;
+  const slump = Math.min(losses, Math.max(0, -team.streak));
+  return { wins, games, slump, pct: wins / Math.max(1, games) };
+}
+
 export function evaluateFrontOfficeProgress(params: {
+  post?: Pick<Post, 'gmStart' | 'coachStart'>;
+  // 진행 중의 목표와 순위는 항상 갱신한다. 신임·감독 입지는 성적 평가일에만 반영한다.
+  assessRecord?: boolean;
   frontOffice: FrontOfficeState;
   team: Team;
   allTeams: Team[];
@@ -863,7 +888,12 @@ export function evaluateFrontOfficeProgress(params: {
       (s) => s.round >= 2 && (s.highSeedId === team.id || s.lowSeedId === team.id)
     )
   );
-  const poComplete = playoffs?.stage === 'complete';
+  const mySeries = playoffs?.series.filter(s => s.highSeedId === team.id || s.lowSeedId === team.id) ?? [];
+  const direct = playoffs && [...playoffs.eastSeeds.slice(0, 6), ...playoffs.westSeeds.slice(0, 6)].includes(team.id);
+  const qualified = poInR1 || direct ||
+    mySeries.some(s => s.round === 0 && s.winnerId === team.id && (s.id.endsWith('-78') || s.id.endsWith('-8th')));
+  const out = playoffs && !qualified && !mySeries.some(s => s.round === 0 && !s.winnerId);
+  const lostFirst = mySeries.some(s => s.round === 1 && s.winnerId && s.winnerId !== team.id);
 
   // Update each goal
   for (const g of next.goals) {
@@ -899,25 +929,26 @@ export function evaluateFrontOfficeProgress(params: {
         g.currentLabel = '플레이오프 2라운드 이상 달성!';
         g.progressPct = 100;
         g.status = 'achieved';
-      } else if (poInR1) {
-        g.currentLabel = '플레이오프 1라운드 진행 중';
+      } else if (qualified) {
+        g.currentLabel = lostFirst ? '플레이오프 1라운드 탈락'
+          : poInR1 ? '플레이오프 1라운드 진행 중' : direct ? '플레이오프 직행 확정' : '플레이인 통과';
         g.progressPct = 60;
-        g.status = poComplete ? 'failed' : 'in_progress';
+        g.status = lostFirst ? 'failed' : 'in_progress';
       } else if (playoffs) {
-        g.currentLabel = confRank <= 10 ? '플레이인 경쟁 중' : '플레이오프 탈락';
-        g.progressPct = confRank <= 10 ? 30 : 0;
-        g.status = poComplete || confRank > 10 ? 'failed' : 'at_risk';
+        g.currentLabel = out ? '플레이오프 탈락' : '플레이인 경쟁 중';
+        g.progressPct = out ? 0 : 30;
+        g.status = out ? 'failed' : 'at_risk';
       } else {
         g.currentLabel = `현재 컨퍼런스 ${confRank}위`;
         g.progressPct = confRank <= 4 ? 50 : confRank <= 6 ? 35 : 15;
         g.status = gp >= 25 && confRank > 8 ? 'at_risk' : 'in_progress';
       }
     } else if (g.id === 'goal-sust-po') {
-      if (poInR1) {
-        g.currentLabel = '플레이오프 본선 진출 확정!';
+      if (qualified) {
+        g.currentLabel = direct ? '플레이오프 직행 확정' : '플레이오프 본선 진출 확정!';
         g.progressPct = 100;
         g.status = 'achieved';
-      } else if (playoffs && poComplete) {
+      } else if (out) {
         g.currentLabel = '플레이오프 미진출';
         g.progressPct = 0;
         g.status = 'failed';
@@ -979,7 +1010,7 @@ export function evaluateFrontOfficeProgress(params: {
   }
 
   // Dynamic GM Trust & Coach Hot Seat recalculation anchored cleanly to performance + goal status
-  if (gp >= 4) {
+  if (gp >= 4 && params.assessRecord !== false) {
     const expectedPct =
       next.ownerArchetype === 'win_now'
         ? 0.6
@@ -989,27 +1020,32 @@ export function evaluateFrontOfficeProgress(params: {
             ? 0.45
             : 0.3;
 
-    const perfDelta = (winPct - expectedPct) * 92; // strong owner reaction to over/underperforming expectations
-    const streakPenalty = team.streak <= -4 ? Math.min(12, Math.abs(team.streak) * 2) : 0;
-    const achievedBonus = next.goals.filter((g) => g.status === 'achieved').length * 4;
-    const riskPenalty =
-      next.goals.filter((g) => g.status === 'at_risk').length * 5 +
-      next.goals.filter((g) => g.status === 'failed').length * 8;
+    const gm = recordSinceAppointment(team, params.post?.gmStart);
+    const coach = recordSinceAppointment(team, params.post?.coachStart);
     const cupBonus = cupChamp ? 9 : cupMadeQf ? 4 : 0;
-    const poBonus = playoffs?.championId === team.id ? 18 : poInR2 ? 8 : poInR1 ? 4 : 0;
-
-    const targetTrust = Math.max(
-      8,
-      Math.min(99, Math.round(68 + perfDelta + achievedBonus - riskPenalty - streakPenalty + cupBonus + poBonus))
-    );
-    // Smooth transition toward targetTrust so single games don't whipsaw wildly
-    next.gmTrust = Math.round(next.gmTrust * 0.55 + targetTrust * 0.45);
-
-    const targetHotSeat = Math.max(
-      5,
-      Math.min(96, Math.round(28 - perfDelta * 0.95 + (team.streak <= -4 ? Math.abs(team.streak) * 3 : 0) - cupBonus))
-    );
-    team.coach.hotSeat = Math.round(team.coach.hotSeat * 0.55 + targetHotSeat * 0.45);
+    if (gm.games >= 4) {
+      const perfDelta = (gm.pct - expectedPct) * 92;
+      const streakPenalty = gm.slump >= 4 ? Math.min(12, gm.slump * 2) : 0;
+      const achievedBonus = next.goals.filter((g) => g.status === 'achieved').length * 4;
+      const riskPenalty =
+        next.goals.filter((g) => g.status === 'at_risk').length * 5 +
+        next.goals.filter((g) => g.status === 'failed').length * 8;
+      const poBonus = playoffs?.championId === team.id ? 18 : poInR2 ? 8 : qualified ? 4 : 0;
+      const targetTrust = Math.max(
+        8,
+        Math.min(99, Math.round(68 + perfDelta + achievedBonus - riskPenalty - streakPenalty + cupBonus + poBonus))
+      );
+      next.gmTrust = Math.round(next.gmTrust * 0.55 + targetTrust * 0.45);
+      next.lastEvaluationDate = currentDate;
+    }
+    if (!team.coach.interimUntil && coach.games >= 4) {
+      const perfDelta = (coach.pct - expectedPct) * 92;
+      const targetHotSeat = Math.max(
+        5,
+        Math.min(96, Math.round(28 - perfDelta * 0.95 + (coach.slump >= 4 ? coach.slump * 3 : 0) - cupBonus))
+      );
+      team.coach.hotSeat = Math.round(team.coach.hotSeat * 0.55 + targetHotSeat * 0.45);
+    }
   }
 
   // Owner hot-seat warning mail if trust falls into critical danger zone (<= 35)
@@ -1039,7 +1075,6 @@ export function evaluateFrontOfficeProgress(params: {
     });
   }
 
-  next.lastEvaluationDate = currentDate;
   return next;
 }
 

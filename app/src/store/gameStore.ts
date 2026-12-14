@@ -22,7 +22,7 @@ import {pendingPicks} from '../engine/summerApron';
 import {advanceRights,bringOver,canJoin,releaseExpiredRights} from '../engine/draftStash';
 import { createEmployment,publicFront,stepStaff,activeGM,type Employment,type PersonalProfile } from '../engine/personnel';
 import {attachSigners,recoverSigners} from '../engine/tradeTenure';
-import { jobAction,inactive,updateEmployment,employmentNews,type CareerMove } from '../engine/employment';
+import { dismissalDue,jobAction,inactive,updateEmployment,employmentNews,type CareerMove } from '../engine/employment';
 import { runPicks, makeDraftSpace, releasedPlayer, type DraftAction } from '../engine/draftNight';
 import { orderByPublicRank, reviewClasses } from '../engine/draftSelection';
 import { nextScoutDate, planScoutingTrip, draftDay } from '../engine/scoutingEngine';
@@ -86,6 +86,8 @@ import {
   createInitialFrontOfficeState,
   ensureTeamStaff,
   evaluateFrontOfficeProgress,
+  nextOwnerReview,
+  playedInRound,
   hireAssistantStaffFromMarket,
 } from '../engine/frontOfficeEngine';
 import {
@@ -691,6 +693,7 @@ function* calendarSteps(
     }
   }
 
+  let nextFrontOffice = state.frontOffice;
   // Process games day-by-day so dynamically scheduled NBA Cup knockouts run seamlessly in chronological order
   while (true) {
     let nextDay: string | null = null;
@@ -851,6 +854,33 @@ function* calendarSteps(
     if (cupScheduleChanged) {
       nextSchedule.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
     }
+    // 휴식과 일괄 진행의 길이가 인사 평가 횟수를 바꾸지 않도록 경기 종료일에 반영한다.
+    const employer = teamMap.get(state.userTeamId ?? '');
+    const appearance = employer && dayGames.find(g => g.played && !g.isPreseason &&
+      (g.homeTeamId === employer.id || g.awayTeamId === employer.id));
+    if (employer && appearance && nextFrontOffice) {
+      const gp = employer.wins + employer.losses;
+      if (appearance.eventType === 'nba_cup_final' ||
+          (appearance.countsForStandings !== false && gp > 0 && nextOwnerReview(gp - 1) === gp)) {
+        nextFrontOffice = evaluateFrontOfficeProgress({
+          frontOffice: nextFrontOffice,
+          post: jobs?.posts[employer.id],
+          team: employer,
+          allTeams: nextTeams,
+          cba: state.cba,
+          nbaCup: nextCup,
+          playoffs: null,
+          currentDate: nextDay,
+          newInbox,
+          newLogs,
+        });
+      }
+      nextFrontOffice = applyOwnerFeedback(employer, nextFrontOffice);
+      if (jobs && nextFrontOffice && dismissalDue(jobs, employer, nextFrontOffice.gmTrust)) {
+        targetDate = nextDay;
+        break;
+      }
+    }
     if(report && nextDay<targetDate && nextDay>state.currentDate){
       const recent = state.userTeamId && newResults.length ? newResults : dayGames.slice(-4).flatMap(g=>resultsByGameId.get(g.id)??[]);
       const finish: boolean=yield liveScores(nextDay,resultsByGameId.size,teamMap.get(state.userTeamId??''),recent,settled,{
@@ -985,7 +1015,6 @@ function* calendarSteps(
     }
   }
 
-  let nextFrontOffice = state.frontOffice;
   let nextLockerRoom = state.lockerRoom;
   let nextDevelopment = state.development;
   if (userTeam) {
@@ -994,6 +1023,7 @@ function* calendarSteps(
       createInitialFrontOfficeState(userTeam, finalTeams, state.cba, targetDate);
     nextFrontOffice = evaluateFrontOfficeProgress({
       frontOffice: baseFo,
+      assessRecord: false,
       team: userTeam,
       allTeams: finalTeams,
       cba: state.cba,
@@ -3671,6 +3701,8 @@ export const useGameStore = create<GameStore>((commit, get) => {
       userTeamForPo && state.frontOffice
         ? evaluateFrontOfficeProgress({
             frontOffice: state.frontOffice,
+            post: state.jobs?.posts[userTeamForPo.id],
+            assessRecord: nextPo.stage !== state.playoffs.stage && playedInRound(state.playoffs, userTeamForPo.id),
             team: userTeamForPo,
             allTeams: postseasonTeams,
             cba: state.cba,

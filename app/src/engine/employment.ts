@@ -5,6 +5,7 @@ import { createInitialLockerRoomState } from './narrativeEngine';
 import { createInitialDevelopmentState } from './analyticsDevEngine';
 import {
   createInitialFrontOfficeState,
+  recordSinceAppointment,
   computeTeamStaffSynergy,
   resolveOwnerArchetype,
 } from './frontOfficeEngine';
@@ -40,6 +41,12 @@ export type CareerMove =
   | { type: 'apply'; team: string; salary?: number; years?: number }
   | { type: 'renew' | 'resign' | 'retire' | 'break' | 'resume' | 'cancelOffer' };
 type Result = { patch?: Partial<GameStore>; error?: string; message?: string };
+
+export function dismissalDue(j: Employment, team: Team, trust: number) {
+  if (j.mode !== 'career' || j.pendingClub || activeGM(j).club !== team.id) return false;
+  const { games, wins } = recordSinceAppointment(team, j.posts[team.id]?.gmStart);
+  return trust <= 15 || (trust <= 28 && games >= 35 && wins < 0.35 * games);
+}
 
 export const inactive = (s: Pick<GameStore, 'jobs'>) =>
   !!s.jobs && s.jobs.mode === 'career' && !activeGM(s.jobs)?.club;
@@ -775,10 +782,7 @@ export function updateEmployment(prev: GameStore, s: GameStore): Partial<GameSto
       clone();
       release(j, teams.find((v) => v.id === t.id)!, 'coach', s.currentDate, '해임', '위기 지수 100 도달');
     }
-    const severe =
-      fo.gmTrust <= 15 ||
-      (fo.gmTrust <= 28 && t.wins + t.losses >= 35 && t.wins < 0.35 * (t.wins + t.losses));
-    if (j.mode === 'career' && severe && !s.liveMatch && !s.offseason && !j.pendingClub) {
+    if (!s.liveMatch && !s.offseason && dismissalDue(j, t, fo.gmTrust)) {
       clone();
       release(
         j,
@@ -816,6 +820,12 @@ export function updateEmployment(prev: GameStore, s: GameStore): Partial<GameSto
   if (currentEmployer(prev) !== me.club) {
     clone();
     Object.assign(patch, { teams }, switchOffice(prev, { ...s, teams }, j));
+    if (!me.club && me.terms.at(-1)?.reason?.includes('해임')) {
+      patch.toast = {
+        tone: 'error',
+        message: `${s.currentDate} · ${currentEmployer(prev)} 단장직에서 해임됐습니다. 내 경력에서 사유를 확인하고 새 일자리를 알아보세요.`,
+      };
+    }
   } else if (!me.club) {
     Object.assign(patch, {
       frontOffice: null,

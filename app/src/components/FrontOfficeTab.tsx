@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import {
   computeTeamStaffSynergy,
+  nextOwnerReview,
+  recordSinceAppointment,
   createInitialFrontOfficeState,
   ensureTeamStaff,
   getOwnerArchetypeMeta,
@@ -74,6 +76,10 @@ export function FrontOfficeTab() {
 
   if (!team || !activeFo) return null;
 
+  const nextReview = nextOwnerReview(team.wins + team.losses);
+  const post = jobs?.posts[team.id];
+  const gmRecord = recordSinceAppointment(team, post?.gmStart);
+  const coachRecord = recordSinceAppointment(team, post?.coachStart);
   const archMeta = getOwnerArchetypeMeta(activeFo.ownerArchetype);
   const trustInfo = getTrustStatus(activeFo.gmTrust);
   const synergy = computeTeamStaffSynergy(team);
@@ -255,6 +261,17 @@ export function FrontOfficeTab() {
               >
                 <strong style={{ color: 'var(--text-primary)' }}>{activeFo.ownerName} 구단주 방침:</strong>{' '}
                 {activeFo.ownerPhilosophy}
+                <div style={{ marginTop: 8 }}>
+                  <strong>{nextReview ? `다음 성적 평가 · 정규시즌 ${nextReview}경기째` : '정규시즌 성적 평가 종료'}</strong>
+                  <div>
+                    이번 시즌 재임 성적 · 단장 {gmRecord.wins}승 {gmRecord.games - gmRecord.wins}패
+                    {' · '}{team.coach.interimUntil ? '감독 대행 중' : `감독 ${coachRecord.wins}승 ${coachRecord.games - coachRecord.wins}패`}
+                  </div>
+                  <div style={{ marginTop: 4 }}>
+                    정규시즌 5경기마다, 82번째 경기와 컵 결승, 참가한 포스트시즌 라운드 종료 시 평가합니다.
+                    부임 후 4경기부터 재임 승률을 반영하며 휴식일에는 다시 평가하지 않습니다.
+                  </div>
+                </div>
               </div>
 
               {activeFo.goals.map((goal) => {

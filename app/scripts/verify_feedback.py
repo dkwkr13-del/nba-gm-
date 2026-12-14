@@ -38,6 +38,10 @@ def run(page, url, folder, errors):
         0
     )
     expect(loc(".fo-two-col")).to_contain_text("감독 거취")
+    expect(loc(".fo-two-col")).to_contain_text("다음 성적 평가 · 정규시즌 5경기째")
+    expect(loc(".fo-two-col")).to_contain_text(
+        "이번 시즌 재임 성적 · 단장 0승 0패 · 감독 0승 0패"
+    )
     check_private(loc(".fo-two-col"))
     page.evaluate("() => document.fonts.ready")
     check_sizes(page, loc(".kpi-grid").first, folder, "162-owner")
