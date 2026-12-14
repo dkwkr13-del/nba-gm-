@@ -1,4 +1,4 @@
-"""같은 호스트에 둔 별도 체험판의 17개 저장, 장면 전환, 자동 저장 공간과 백업을 검사한다."""
+"""같은 호스트에 둔 별도 체험판의 18개 저장, 장면 전환, 자동 저장 공간과 백업을 검사한다."""
 
 from argparse import ArgumentParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -64,11 +64,11 @@ def run(page, url, shots):
     check_links(page, url + "tour")
     page.goto(url + "tour")
     expect(loc("#tour-play")).to_be_visible()
-    expect(loc(".tour-list button")).to_have_count(17)
+    expect(loc(".tour-list button")).to_have_count(18)
     expect(loc(".tour-load b")).to_have_text("0")
     for width in [320, 390, 768, 1024, 1500]:
         page.set_viewport_size({"width": width, "height": 965})
-        for key, count in [(8, 3), (9, 5), (10, 2), (11, 7), (0, 17)]:
+        for key, count in [(8, 3), (9, 6), (10, 2), (11, 7), (0, 18)]:
             click(f'[data-stage="{key}"]')
             expect(loc(".tour-list button")).to_have_count(count)
             expect(loc(".tour-menu option")).to_have_count(count)
@@ -94,6 +94,7 @@ def run(page, url, shots):
         "08-world": "#prospect-world",
         "08-arrivals": "#sl-arrivals",
         "09-question": "#nw-brief-own",
+        "09-briefs": "#nw-brief-list",
         "09-wire": "#nw-detail",
         "09-pause": "#btn-sim-reg-end",
         "09-development": "#nw-kind",
@@ -130,6 +131,15 @@ def run(page, url, shots):
             if key == "09-question":
                 click("#nw-brief-own")
                 expect(loc("#news-desk")).to_contain_text("서면 답변 완료")
+            if key == "09-briefs":
+                expect(loc("#nw-brief-list button")).to_have_count(2)
+                click('[data-issue="trade"]')
+                click("#nw-brief-explain")
+                expect(loc("#nw-questions")).to_contain_text("1건")
+                click("#nw-questions")
+                expect(loc("#nw-detail")).to_contain_text("감독 해임")
+                click("#nw-brief-own")
+                expect(loc("#nw-questions")).to_have_count(0)
             if key == "09-wire":
                 expect(loc("#nw-detail")).to_contain_text("교차 취재")
                 click("#nw-market")
@@ -270,7 +280,7 @@ def run(page, url, shots):
         expect(loc("#fn-desk .fn-head")).to_contain_text("BOS")
     assert not errors, errors
     print(
-        "17개 장면, 같은 주소의 일반판과 체험판 5번 슬롯 분리, JSON 이관 통과",
+        "18개 장면, 같은 주소의 일반판과 체험판 5번 슬롯 분리, JSON 이관 통과",
         flush=True,
     )
 

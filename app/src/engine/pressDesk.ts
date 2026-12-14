@@ -29,15 +29,17 @@ function inquiry(
   s: Scene,
   root: Card,
   type: NonNullable<Card['question']>,
-  date: string,
+  occurred: string,
   topic: string,
   prompt: string,
   subject?: string,
   person?: string
 ): Card {
+  // 일괄 진행 중에는 사건이 먼저 일어나고 취재 요청은 진행이 끝날 때 단장에게 전달된다.
+  const date = s.currentDate;
   const deadline = addDaysIso(date, 3);
   return {
-    id: 'question/' + root.id,
+    id: 'question/' + type + '/' + root.id,
     parent: root.id,
     question: type,
     kind: 'report',
@@ -53,6 +55,8 @@ function inquiry(
     body: root.date + ' 회견에서 ' + root.body + '라고 말씀하셨습니다. ' + prompt,
     basis:
       '공개 발언과 ' +
+      occurred +
+      ' ' +
       (type === 'exit' ? '시리즈 결과' : type === 'dismiss' ? '감독 해임 공시' : '거래 등록') +
       ' 대조',
   };
@@ -73,17 +77,35 @@ export function pressQuestions(prev: Scene, s: Scene): Card[] {
       !c.scope
   );
   if (!roots.length) return [];
-  // 같은 공개 약속을 반복한 경우 최신 인용문 하나만 사용한다.
-  const last = (kind: 'contend' | 'roster', date: string, days: number) => {
-    const c = roots.find((c) => c.statement!.type === kind && c.date <= date);
-    return c &&
-      date <= s.currentDate &&
-      addDaysIso(c.date, days) >= date &&
-      !s.wire.cards.some((q) => q.parent === c.id && q.question)
-      ? c
-      : undefined;
-  };
   const out: Card[] = [];
+  // 한 회견에서 감독과 특정 선수를 함께 지지할 수 있다. 당사자와 사안별로 최근 발언만 인용한다.
+  const last = (question: NonNullable<Card['question']>, date: string, person?: string) => {
+    if (date > s.currentDate) return;
+    const root = roots.find(
+      (c) =>
+        c.date <= date &&
+        (question === 'exit'
+          ? c.statement!.type === 'contend'
+          : c.statement!.type === 'roster' &&
+            !!person &&
+            (question === 'dismiss' ? c.statement!.coach === person : c.subject === person))
+    );
+    if (!root || addDaysIso(root.date, question === 'exit' ? 285 : 120) < date) return;
+    const asked = (q: Card) => q.parent === root.id && q.question === question;
+    if (out.some(asked) || s.wire.cards.some(asked)) return;
+    // 이전 구단의 질문은 사라져도 이미 공개한 답변은 복직 후 다시 묻지 않는다.
+    if (
+      s.wire.cards.some(
+        (q) =>
+          q.parent === root.id &&
+          q.verdict === '답변' &&
+          (q.id === 'answer/' + question + '/' + root.id ||
+            (q.id === 'answer/' + root.id && q.subject === person))
+      )
+    )
+      return;
+    return root;
+  };
   if (s.jobs !== prev.jobs && s.jobs) {
     for (const e of s.jobs.events) {
       if (
@@ -95,9 +117,9 @@ export function pressQuestions(prev: Scene, s: Scene): Card[] {
         Number(e.id.split('/').at(-1)) <= prev.jobs.serial
       )
         continue;
-      const c = last('roster', e.date, 120);
+      const c = last('dismiss', e.date, e.person);
       const coach = s.jobs.people[e.person];
-      if (c?.statement?.coach === e.person && coach) {
+      if (c && coach) {
         out.push(
           inquiry(
             s,
@@ -110,30 +132,37 @@ export function pressQuestions(prev: Scene, s: Scene): Card[] {
             coach.name
           )
         );
-        break;
       }
     }
   }
-  if (!out.length && s.leagueTrades !== prev.leagueTrades) {
+  if (s.leagueTrades !== prev.leagueTrades) {
+    const prior = new Set(prev.teams.find((t) => t.id === id)?.players.map((p) => p.id));
+    const seen = new Set(prev.leagueTrades.map((t) => t.id));
     for (const trade of s.leagueTrades) {
-      if (!trade.teams.includes(id) || prev.leagueTrades.some((p) => p.id === trade.id)) continue;
-      const c = last('roster', trade.date, 120);
-      if (!c?.person || !c.subject) continue;
-      const moved = trade.summary.find((x) => x.teamId !== id && x.receivedPlayerIds?.includes(c.subject!));
-      if (!moved || !prev.teams.find((t) => t.id === id)?.players.some((p) => p.id === c.subject)) continue;
-      out.push(
-        inquiry(
-          s,
-          c,
-          'trade',
-          trade.date,
-          c.person + ' 이적',
-          c.person + ' 선수를 ' + moved.teamId + '에 보낸 이번 결정과 그때의 구상을 어떻게 설명하시겠습니까?',
-          c.subject,
-          c.person
-        )
-      );
-      break;
+      if (!trade.teams.includes(id) || seen.has(trade.id)) continue;
+      for (const moved of trade.summary) {
+        if (moved.teamId === id) continue;
+        for (const subject of moved.receivedPlayerIds ?? []) {
+          if (!prior.has(subject)) continue;
+          const c = last('trade', trade.date, subject);
+          if (!c?.person) continue;
+          out.push(
+            inquiry(
+              s,
+              c,
+              'trade',
+              trade.date,
+              c.person + ' 이적',
+              c.person +
+                ' 선수를 ' +
+                moved.teamId +
+                '에 보낸 이번 결정과 그때의 구상을 어떻게 설명하시겠습니까?',
+              subject,
+              c.person
+            )
+          );
+        }
+      }
     }
   }
   if (s.playoffs && s.playoffs !== prev.playoffs) {
@@ -147,7 +176,7 @@ export function pressQuestions(prev: Scene, s: Scene): Card[] {
     );
     if (loss) {
       const d = loss.lastGame?.date ?? s.currentDate,
-        c = last('contend', d, 285);
+        c = last('exit', d);
       // 라운드 자동 진행이 끝난 시점부터 사흘간 답할 수 있다.
       if (c)
         out.push(
@@ -155,7 +184,7 @@ export function pressQuestions(prev: Scene, s: Scene): Card[] {
             s,
             c,
             'exit',
-            s.currentDate,
+            d,
             loss.label + ' 탈락',
             d +
               ' ' +
@@ -168,6 +197,15 @@ export function pressQuestions(prev: Scene, s: Scene): Card[] {
     }
   }
   return out;
+}
+
+// 기존 저장의 단일 질문과 답변은 원래의 ID를 유지한다.
+function replyId(c: Card) {
+  return c.id === 'question/' + c.parent ? 'answer/' + c.parent : 'answer/' + c.question + '/' + c.parent;
+}
+export function replyFor(wire: Scene['wire'], c: Card) {
+  const id = replyId(c);
+  return wire.cards.find((item) => item.id === id && item.parent === c.parent && item.verdict === '답변');
 }
 
 type Reply = 'own' | 'explain' | 'hold';
@@ -223,8 +261,7 @@ export function brief(s: Scene, c: Card, answer: Reply): DeskResult {
     (s.jobs && s.jobs.people[s.jobs.user]?.club !== id)
   )
     return { error: '이 질문에 답할 권한이 없습니다.' };
-  if (w.handled.includes(c.id) || w.cards.some((v) => v.id === 'answer/' + root.id))
-    return { error: '이미 답변했습니다.' };
+  if (w.handled.includes(c.id) || replyFor(w, c)) return { error: '이미 답변했습니다.' };
   if (c.date > date || c.deadline < date) return { error: '답변 기한을 확인하세요.' };
   const own = answer === 'own',
     detail = answer === 'explain',
@@ -251,7 +288,7 @@ export function brief(s: Scene, c: Card, answer: Reply): DeskResult {
     }
   }
   const response: Card = {
-    id: 'answer/' + root.id,
+    id: replyId(c),
     parent: root.id,
     source: id + ' 공보실',
     topic: 'press',

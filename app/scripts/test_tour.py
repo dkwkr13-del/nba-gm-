@@ -201,9 +201,73 @@ class TourCase(TestCase):
             with self.assertRaises(ValueError):
                 require_counter({**state, **kwargs})
 
+    def test_two_questions_share_one_on_record_statement(self):
+        from pack_tour import require_briefs
+
+        coach, player = "coach/BOS", "bos-jayson-tatum"
+        opening = dict(
+            id="press",
+            subject=player,
+            statement=dict(coach=coach, gm="gm/BOS"),
+            teams=["BOS"],
+        )
+        trade = dict(
+            id="q1",
+            parent="press",
+            question="trade",
+            date="2026-10-01",
+            deadline="2026-10-04",
+            subject=player,
+            scope="BOS",
+        )
+        dismissal = dict(
+            id="q2",
+            parent="press",
+            question="dismiss",
+            date="2026-10-02",
+            deadline="2026-10-05",
+            subject=coach,
+            scope="BOS",
+        )
+        sale = dict(
+            date="2026-10-01",
+            teams=["BOS", "HOU"],
+            summary=[dict(teamId="HOU", receivedPlayerIds=[player])],
+        )
+        decision = dict(
+            date="2026-10-02", club="BOS", person=coach, role="coach", kind="해임"
+        )
+        state = dict(
+            currentDate="2026-10-02",
+            userTeamId="BOS",
+            wire=dict(cards=[opening, trade, dismissal], handled=[]),
+            jobs=dict(user="gm/BOS", events=[decision]),
+            leagueTrades=[sale],
+        )
+        require_briefs(state)
+        for bad in [
+            dict(currentDate="2026-10-03"),
+            dict(leagueTrades=[]),
+            dict(jobs=dict(user="gm/BOS", events=[])),
+            dict(wire=dict(cards=[opening, trade, dismissal], handled=["q1"])),
+            dict(wire=dict(cards=[opening, trade])),
+            *[
+                dict(wire=dict(cards=[opening, trade, dict(dismissal, **changes)]))
+                for changes in (
+                    dict(subject=player),
+                    dict(scope="UTA"),
+                    dict(id="q1"),
+                    dict(parent="old"),
+                    dict(deadline="2026-10-03"),
+                )
+            ],
+        ]:
+            with self.assertRaises(ValueError):
+                require_briefs({**state, **bad})
+
     def test_campaign_and_identity(self):
-        self.assertEqual(len(CHECKPOINTS), 17)
-        self.assertEqual(len({v.key for v in CHECKPOINTS}), 17)
+        self.assertEqual(len(CHECKPOINTS), 18)
+        self.assertEqual(len({v.key for v in CHECKPOINTS}), 18)
         game = CHECKPOINTS[0]
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

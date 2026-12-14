@@ -32,7 +32,7 @@ import {
   related,
   type Card,
 } from '../engine/wireModel';
-import { optionsFor } from '../engine/pressDesk';
+import { optionsFor, replyFor } from '../engine/pressDesk';
 import { blockAction, callDate, costOf } from '../engine/newsWire';
 import { addDaysIso } from '../utils/format';
 import { articleFreeAgent } from './articleMarket';
@@ -131,7 +131,7 @@ function Directory({ show }: { show: (source: string) => void }) {
 function FollowUp({ c }: { c: Card }) {
   const { wire, currentDate, actOnNews } = useGameStore();
   if (!c.question || !c.deadline) return null;
-  const answer = wire.cards.find((item) => item.parent === c.parent && item.verdict === '답변');
+  const answer = replyFor(wire, c);
   return (
     <div className="nw-decisions nw-brief">
       {answer ? (
@@ -530,6 +530,26 @@ export function NewsDesk({ openMarket }: Navigation) {
           )}
         </div>
       </div>
+      {questions.length > 1 && (
+        <section id="nw-brief-list" aria-label="답변 대기 중인 질문">
+          {questions.map((entry) => (
+            <button
+              key={entry.id}
+              type="button"
+              data-issue={entry.question}
+              aria-pressed={mode === 'feed' && current?.id === entry.id}
+              onClick={() => go(entry.id)}
+            >
+              <span>
+                <small>{entry.source} 기자</small>
+                <b>{clubText(entry.headline.replace(/^추가 질문 · /, ''))}</b>
+              </span>
+              <time dateTime={entry.deadline}>{entry.deadline!.slice(5)} 마감</time>
+              <ChevronRight size={15} aria-hidden />
+            </button>
+          ))}
+        </section>
+      )}
       {mode === 'sources' ? (
         <Directory
           show={(source) => {

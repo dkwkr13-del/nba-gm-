@@ -639,3 +639,48 @@
 .nw .nw-brief small {
   line-height: 1.6;
 }
+
+#nw-brief-list {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+}
+#nw-brief-list button {
+  gap: 12px;
+  border: 1px solid var(--nw-line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--nw-bg);
+  line-height: 1.45;
+}
+#nw-brief-list button:hover,
+#nw-brief-list button[aria-pressed='true'] {
+  border-color: var(--nw-sky);
+  background: var(--nw-panel);
+}
+#nw-brief-list span {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+}
+#nw-brief-list small {
+  color: var(--nw-gray);
+  font-weight: 500;
+}
+#nw-brief-list time {
+  font-size: 12px;
+  color: var(--nw-gold);
+}
+#nw-brief-list time,
+#nw-brief-list svg {
+  flex-shrink: 0;
+}
+#nw-brief-list svg {
+  color: var(--nw-sky);
+}
+@media (max-width: 420px) {
+  #nw-brief-list button {
+    gap: 6px;
+    padding: 9px 10px;
+  }
+}

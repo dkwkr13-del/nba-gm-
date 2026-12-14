@@ -57,7 +57,7 @@ def check(page, url, capture, standalone):
         expect(loc("#select-team-was")).to_be_visible(timeout=90000)
         assert page.url == url + GAME
         page.goto(url)
-        for scene in ("08-arrivals", "09-question", "10-return", "11-sign-trade"):
+        for scene in ("08-arrivals", "09-briefs", "10-return", "11-sign-trade"):
             page.click(f'a[href$="#{scene}"]')
             expected = next(s.title for s in CHECKPOINTS if s.key == scene)
             expect(loc("#tour-detail h2")).to_have_text(expected, timeout=90000)

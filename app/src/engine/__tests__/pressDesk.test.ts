@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { useGameStore } from '../../store/gameStore';
 import { changeDesk, publishWire } from '../newsWire';
 import { contact } from '../wireModel';
+import { pressQuestions, replyFor } from '../pressDesk';
 import { addDaysIso } from '../../utils/format';
 
 const get = useGameStore.getState;
@@ -97,6 +98,125 @@ describe('과거 공개 석상 발언을 대조하는 담당 기자', () => {
         (c) => c.question
       )
     ).toHaveLength(1);
+  });
+  it('뒤에 다른 선수 이야기를 해도 앞선 감독 지지 발언이 사라지지 않는다', async () => {
+    const s = await support();
+    const item = s.wire.cards.find((c) => c.statement)!;
+    const statement = { ...item.statement!, coach: undefined };
+    const next = {
+      ...item,
+      id: 'press-other',
+      statement,
+      subject: 'another',
+      person: '다른 선수',
+      body: '로스터를 믿습니다',
+    };
+    useGameStore.setState({ wire: { ...s.wire, cards: [next, ...s.wire.cards] } });
+    expect(await get().careerMove({ type: 'dismiss', id: coach().personId! })).toBe(true);
+    expect(get().wire.cards.find((c) => c.question === 'dismiss')?.parent).toBe(item.id);
+  });
+  it('같은 회견의 감독과 선수에 대한 질문은 따로 받고 답변 및 마감을 독립적으로 보존한다', async () => {
+    const s = await support(),
+      root = s.wire.cards.find((c) => c.statement)!;
+    const old = coach();
+    expect(await s.careerMove({ type: 'dismiss', id: old.personId! })).toBe(true);
+    const current = get();
+    const date = addDaysIso(s.currentDate, 2);
+    const sale = {
+      id: 't2',
+      date,
+      season: s.season,
+      headline: '확정',
+      teams: ['BOS', 'BKN'],
+      isMultiTeam: false,
+      isAiGenerated: false,
+      summary: [
+        {
+          teamId: 'BKN',
+          receivedPlayerIds: [root.subject!],
+          receivedPlayers: [root.person!],
+          receivedPicks: [],
+        },
+      ],
+    };
+    // 여러 날을 한 번에 정산한 경우도 두 가지 질문을 놓치지 않는다.
+    const both = { ...current, currentDate: date, leagueTrades: [sale], wire: s.wire };
+    const questions = pressQuestions(s, both);
+    expect(questions.map((c) => c.question).sort()).toEqual(['dismiss', 'trade']);
+    expect(new Set(questions.map((c) => c.id)).size).toBe(2);
+    const wire = publishWire(s, both);
+    expect(wire.cards.filter((c) => c.parent === root.id && c.question)).toHaveLength(2);
+    const first = questions.find((c) => c.question === 'trade')!;
+    const second = questions.find((c) => c.question === 'dismiss')!;
+    const sent = changeDesk({ ...both, wire }, { type: 'brief', id: first.id, answer: 'explain' });
+    expect(sent.wire!.handled).toContain(first.id);
+    expect(sent.wire!.handled).not.toContain(second.id);
+    const reply = changeDesk(
+      { ...both, ...sent, wire: structuredClone(sent.wire!) },
+      { type: 'brief', id: second.id, answer: 'hold' }
+    );
+    expect(reply.error).toBeUndefined();
+    const answers = reply.wire!.cards.filter((c) => c.parent === root.id && c.verdict === '답변');
+    expect(answers).toHaveLength(2);
+    expect(answers.map((c) => c.subject).sort()).toEqual([old.personId, root.subject].sort());
+    expect(
+      changeDesk({ ...both, ...reply, wire: reply.wire! }, { type: 'brief', id: second.id, answer: 'own' })
+        .error
+    ).toMatch(/이미/);
+    const next = { ...current, currentDate: date, leagueTrades: [sale] };
+    const successive = publishWire(current, next);
+    expect(successive.cards.filter((c) => c.question)).toHaveLength(2);
+  });
+  it('일괄 진행 중에 발생한 해임은 원래 결정일을 밝히고 실제 질문을 받은 시점부터 답변할 수 있다', async () => {
+    const s = await support();
+    await s.careerMove({ type: 'dismiss', id: coach().personId! });
+    const date = addDaysIso(s.currentDate, 25);
+    const after = { ...get(), wire: s.wire, currentDate: date };
+    const wire = publishWire(s, after);
+    const q = wire.cards.find((c) => c.question === 'dismiss')!;
+    expect(q.date).toBe(date);
+    expect(q.deadline).toBe(addDaysIso(date, 3));
+    expect(q.basis).toContain(s.currentDate);
+    expect(changeDesk({ ...after, wire }, { type: 'brief', id: q.id, answer: 'own' }).error).toBeUndefined();
+  });
+  it('구형 저장에서 이미 받은 감독 질문과 답변을 복원한 뒤 새 선수 질문을 구분한다', async () => {
+    const s = await support();
+    const root = s.wire.cards.find((c) => c.statement)!;
+    await s.careerMove({ type: 'dismiss', id: coach().personId! });
+    const after = get();
+    const wire = structuredClone(after.wire);
+    const legacy = wire.cards.find((c) => c.question === 'dismiss')!;
+    legacy.id = 'question/' + root.id;
+    const issued = changeDesk({ ...after, wire }, { type: 'brief', id: legacy.id, answer: 'own' });
+    expect(replyFor(issued.wire!, legacy)?.id).toBe('answer/' + root.id);
+    const stored = JSON.parse(JSON.stringify(issued.wire));
+    const sale = {
+      id: 't3',
+      date: s.currentDate,
+      season: s.season,
+      headline: '확정',
+      teams: ['BOS', 'BKN'],
+      isMultiTeam: false,
+      isAiGenerated: false,
+      summary: [
+        {
+          teamId: 'BKN',
+          receivedPlayerIds: [root.subject!],
+          receivedPlayers: [root.person!],
+          receivedPicks: [],
+        },
+      ],
+    };
+    const next = { ...after, wire: stored, leagueTrades: [sale] };
+    const published = publishWire(after, next);
+    const q = published.cards.find((c) => c.question === 'trade')!;
+    expect(q).toBeDefined();
+    expect(replyFor(published, q)).toBeUndefined();
+    expect(replyFor(published, legacy)).toBeDefined();
+    const res = changeDesk({ ...next, wire: published }, { type: 'brief', id: q.id, answer: 'explain' });
+    expect(res.error).toBeUndefined();
+    expect(replyFor(res.wire!, q)?.subject).toBe(root.subject);
+    expect(replyFor(res.wire!, legacy)?.subject).toBe(legacy.subject);
   });
   it('우승 도전 발언 뒤 실제 탈락을 물을 때는 승리한 팀으로 혼동하지 않는다', async () => {
     const event = await opening();

@@ -68,6 +68,20 @@ CHECKPOINTS = (
         ),
     ),
     Stop(
+        "09-briefs",
+        "BOS",
+        2026,
+        "news",
+        "question",
+        "170-briefs",
+        "한 회견에 돌아온 두 질문",
+        "전폭 신뢰를 약속한 직후 테이텀을 휴스턴으로 보내고 마줄라 감독을 해임했습니다. 두 기자에게 어떤 설명을 하시겠어요?",
+        (
+            "선수 이적은 10월 4일, 감독 해임은 5일이 마감입니다. 먼저 답할 질문을 고르세요.",
+            "뉴스에서 멈춤을 켜고 한 건에 답한 뒤 7일 진행을 눌러 남은 질문과 두 답변을 비교하세요.",
+        ),
+    ),
+    Stop(
         "09-wire",
         "BOS",
         2026,
@@ -332,6 +346,79 @@ def development_report(state):
     raise ValueError("선수별 도약 이력과 단장 실적의 근거가 다릅니다.")
 
 
+def require_briefs(state):
+    """두 비공개 질문이 실제 같은 회견과 각각의 인사·거래에 연결되는지 확인한다."""
+    wire, jobs = state.get("wire", {}), state.get("jobs", {})
+    cards = wire.get("cards", [])
+    questions = [c for c in cards if c.get("question")]
+    by_issue = {c["question"]: c for c in questions}
+    if (
+        state.get("currentDate") != "2026-10-02"
+        or state.get("userTeamId") != "BOS"
+        or len(questions) != 2
+        or set(by_issue) != {"dismiss", "trade"}
+        or len({c.get("id") for c in questions}) != 2
+        or any(
+            not c.get("id")
+            or c.get("scope") != "BOS"
+            or c["id"] in wire.get("handled", [])
+            for c in questions
+        )
+    ):
+        raise ValueError("보스턴의 미답변 서면 질문 두 건을 확인하세요.")
+    player, coach = by_issue["trade"], by_issue["dismiss"]
+    original = next(
+        (
+            c
+            for c in cards
+            if c.get("id") == player.get("parent") and c.get("statement")
+        ),
+        None,
+    )
+    if (
+        not original
+        or original["id"] != coach.get("parent")
+        or original.get("scope")
+        or original.get("teams") != ["BOS"]
+        or original["statement"].get("gm") != jobs.get("user")
+        or not jobs.get("user")
+    ):
+        raise ValueError("구단과 단장의 공개 회견을 확인하세요.")
+    subject, person = original.get("subject"), original["statement"].get("coach")
+    if (
+        subject != "bos-jayson-tatum"
+        or not person
+        or subject != player.get("subject")
+        or person != coach.get("subject")
+        or (player.get("date"), player.get("deadline")) != ("2026-10-01", "2026-10-04")
+        or (coach.get("date"), coach.get("deadline")) != ("2026-10-02", "2026-10-05")
+        or any(
+            c.get("parent") == original["id"] and c.get("verdict") == "답변"
+            for c in cards
+        )
+    ):
+        raise ValueError("질문 대상, 기한과 이미 발표한 답변을 확인하세요.")
+    moved = any(
+        t.get("date") == player["date"]
+        and "BOS" in t.get("teams", [])
+        and any(
+            r.get("teamId") == "HOU" and subject in r.get("receivedPlayerIds", [])
+            for r in t.get("summary", [])
+        )
+        for t in state.get("leagueTrades", [])
+    )
+    gone = any(
+        e.get("club") == "BOS"
+        and e.get("role") == "coach"
+        and e.get("person") == person
+        and e.get("kind") == "해임"
+        and e.get("date") == coach["date"]
+        for e in jobs.get("events", [])
+    )
+    if not moved or not gone:
+        raise ValueError("휴스턴행 거래와 감독 인사 발령을 확인하세요.")
+
+
 def require_counter(state):
     """두 구단의 요청과 2차 협상에 필요한 두 팀의 원픽을 확인한다."""
     messages = [m for m in state.get("inbox", []) if m.get("tradeOffer")]
@@ -481,6 +568,8 @@ def prepare(stop, path, photo):
         require_sign_trade(state)
     if stop.key == "10-return":
         require_reunion(state)
+    if stop.key == "09-briefs":
+        require_briefs(state)
     if stop.key == "09-counter":
         require_counter(state)
     if stop.key == "09-development":
