@@ -32,9 +32,10 @@ import {
   getExceptionCeilingForFa,
   getExceptionLabel,
   getPlayerMaxSalary,
-  validateFaContractOffer,
+  awaitingRevision,
   validateSignAndTrade,
 } from '../engine/freeAgencyEngine';
+import { validateDirectOffer } from '../engine/directNegotiation';
 import { getTradablePicks } from '../engine/tradeEngine';
 import { useGameStore } from '../store/gameStore';
 import type {
@@ -193,7 +194,7 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
 
   const myActiveOffers = useMemo(() => {
     if (!freeAgency || !userTeamId) return [];
-    return freeAgency.offers.filter((o) => o.teamId === userTeamId);
+    return freeAgency.offers.filter((o) => o.teamId === userTeamId && o.status !== 'declined');
   }, [freeAgency, userTeamId]);
 
   // 정식 매칭권자에게 전달된 RFA 문서를 제외하면 확인된 정보만 공개한다.
@@ -305,23 +306,37 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
       ? cba.twoWaySalary * effectiveYears
       : computeContractTotalValue(effectiveSalary, effectiveYears, effectiveRaisePct);
 
-  const directValidation = useMemo(() => {
+  const directTerms = useMemo(() => {
     if (!userTeam || !selectedFa) return null;
-    return validateFaContractOffer({
-      team: userTeam,
-      fa: selectedFa,
-      years: effectiveYears,
-      firstYearSalary: effectiveSalary,
-      option: offerOption,
-      hasNtc: offerNtc,
-      exceptionUsed: selectedException,
-      freeAgents,
-      cba,
-      usage: userUsage,
-    });
-  }, [userTeam, selectedFa, effectiveYears, effectiveSalary, offerOption, offerNtc, selectedException, freeAgents, cba, userUsage]);
+    return { team: userTeam, fa: selectedFa, exceptionUsed: selectedException, freeAgents, cba, usage: userUsage };
+  }, [userTeam, selectedFa, selectedException, freeAgents, cba, userUsage]);
 
-  const directInterest=selectedFa?wire.cards.find(c=>c.kind==='direct'&&c.id.startsWith('counter/')&&c.scope===userTeamId&&c.subject===selectedFa.id&&c.deadline&&c.deadline>=currentDate):undefined;
+  const directValidation = useMemo(() => {
+    if (!directTerms) return null;
+    return validateDirectOffer({
+      ...directTerms, years: effectiveYears, firstYearSalary: effectiveSalary, option: offerOption, hasNtc: offerNtc,
+    }, freeAgency);
+  }, [directTerms, effectiveYears, effectiveSalary, offerOption, offerNtc, freeAgency]);
+
+  const activeBid = myActiveOffers.find((o) => o.faId === selectedFa?.id && awaitingRevision(o));
+  const directInterest = selectedFa && wire.cards.find(c =>
+    c.kind === 'direct' && c.id.startsWith('counter/') && c.scope === userTeamId &&
+    c.subject === selectedFa.id && c.deadline && c.deadline >= currentDate &&
+    (!freeAgency || (activeBid && c.id === 'counter/' + activeBid.id))
+  );
+  const counter = directInterest?.counter;
+  const counterCheck = useMemo(() => {
+    if (!directTerms || !counter) return null;
+    const check = (exceptionUsed: FaExceptionType) => validateDirectOffer({
+      ...directTerms, ...counter, exceptionUsed, hasNtc: false,
+    }, freeAgency);
+    const current = check(directTerms.exceptionUsed);
+    const alternative = !current.valid && ALL_EXCEPTIONS.find(exc =>
+      exc !== directTerms.exceptionUsed && check(exc).valid
+    );
+    return { ...current, alternative };
+  }, [directTerms, counter, freeAgency]);
+
   // 계약 규정만 미리 검산한다. 선수·원소속팀의 답변은 제출 뒤에 받는다.
   const canOpenSntForSelected = Boolean(
     freeAgency &&
@@ -365,13 +380,15 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
     });
   }, [teams, freeAgents, freeAgency, sntProposal, cba, seasonStartYear]);
 
+  const matchesCounter = counter && counterCheck?.valid && directAmountOk &&
+    effectiveYears === counter.years && effectiveSalary === counter.firstYearSalary &&
+    offerOption === counter.option && !offerNtc;
   const handleApplyCounterAsk = () => {
-    if (!directInterest?.counter || !excCeiling) return;
-    setOfferYears(Math.min(excCeiling.maxYears, directInterest.counter.years));
-    setOfferSalary(
-      Math.max(cba.vetMinCapHit, Math.min(effectiveMaxSal, directInterest.counter.firstYearSalary))
-    );
-    setOfferOption(directInterest.counter.option);
+    if (!counter || !counterCheck?.valid) return;
+    setOfferYears(counter.years);
+    setOfferSalary(counter.firstYearSalary);
+    setOfferOption(counter.option);
+    setOfferNtc(false);
   };
 
   const handleSubmitDirect = async () => {
@@ -738,7 +755,7 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                       const isSel = selectedFa?.id === fa.id;
                       const rival = reportsByFa.get(fa.id);
                       const myOff = freeAgency?.offers.find(
-                        (o) => o.faId === fa.id && o.teamId === userTeamId
+                        (o) => o.faId === fa.id && o.teamId === userTeamId && o.status !== 'declined'
                       );
                       const prio =
                         fa.priorities ??
@@ -769,6 +786,9 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                                 <span className="badge badge-amber" style={{ fontSize: 9.5 }}>
                                   자팀 버드
                                 </span>
+                              )}
+                              {myOff && awaitingRevision(myOff) && (
+                                <span className="badge badge-amber">재협상</span>
                               )}
                               {myOff?.status === 'verbal_agreed' && (
                                 <span className="badge badge-green" style={{ fontSize: 9.5 }}>
@@ -913,6 +933,8 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                           return (
                             <button
                               key={exc}
+                              data-exception={exc}
+                              aria-pressed={selectedException === exc}
                               type="button"
                               disabled={!ceil.allowed}
                               className={`exception-chip ${selectedException === exc ? 'active' : ''} ${limit ? 'hardcap-warn' : ''}`}
@@ -976,6 +998,7 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                           {(['none', 'PO', 'TO'] as const).map((opt) => (
                             <button
                               key={opt}
+                              aria-pressed={offerOption === opt}
                               type="button"
                               className={`btn btn-sm ${offerOption === opt ? 'btn-primary' : ''}`}
                               style={{ fontSize: 11 }}
@@ -999,25 +1022,48 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                     </div>
 
                     {/* 제안 이후의 비공개 회신 */}
-                    <div style={{fontSize:12,color:'var(--text-secondary)'}}>
-                      제안 전에는 공개 희망 연봉과 선수 선호만 표시합니다. 조건을 제출하면 대리인의 답변을 받습니다.
-                    </div>
-                    {directInterest && (
-                      <div className="panel" style={{padding:12,fontSize:12}}>
-                        <b>{directInterest.source} · {directInterest.date} 회신</b>
-                        <p>{directInterest.body}</p>
-                        {directInterest.counter && (
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            style={{ alignSelf: 'flex-start', borderColor: 'rgba(253, 185, 39, 0.5)', color: '#fde68a' }}
-                            onClick={handleApplyCounterAsk}
-                          >
-                            에이전트 역제안 조건 바로 맞추기 ({directInterest.counter.years}년{' '}
-                            {formatMillions(directInterest.counter.firstYearSalary)} · PO)
-                          </button>
-                        )}
+                    {!directInterest && !myActiveOffers.some(o => o.faId === selectedFa.id) && (
+                      <div style={{fontSize:12,color:'var(--text-secondary)'}}>
+                        제안 전에는 공개 희망 연봉과 선수 선호만 표시합니다. 조건을 제출하면 대리인의 답변을 받습니다.
                       </div>
+                    )}
+                    {directInterest && (
+                      <section id="fa-counter" aria-label="대리인 회신" aria-live="polite">
+                        <strong>{directInterest.source} · {directInterest.date} 회신</strong>
+                        <p>{directInterest.body}</p>
+                        {counter && counterCheck && (
+                          <>
+                            <div className="fa-counter-terms">
+                              <span>{counter.years}년</span><b>{formatMoney(counter.firstYearSalary)}</b>
+                              <span>{counter.option === 'PO' ? '선수 옵션' : counter.option === 'TO' ? '팀 옵션' : '옵션 없음'}</span>
+                            </div>
+                            <div id="fa-counter-note">
+                              {matchesCounter ? (
+                                <>제안서에 요청 조건을 반영했습니다. 아래에서 제안을 제출하면 선수 측이 다시 검토합니다.</>
+                              ) : counterCheck.valid ? (
+                                <>아래 버튼은 제안서만 수정합니다. {offerNtc && '트레이드 거부권은 제외됩니다.'}</>
+                              ) : (
+                                <>
+                                  {counterCheck.reasons.map((r, i) => <div key={i} className="fa-limit">{r}</div>)}
+                                  {counterCheck.alternative
+                                    ? `대신 ${getExceptionLabel(counterCheck.alternative)} 항목을 선택하면 요청 조건을 옮길 수 있습니다.`
+                                    : '현재 수단으로는 조건을 맞출 수 없습니다. 허용 범위 안에서 다른 조건을 제시하세요.'}
+                                </>
+                              )}
+                            </div>
+                            <button
+                              id="btn-apply-agent"
+                              className="btn btn-sm"
+                              type="button"
+                              aria-describedby="fa-counter-note"
+                              disabled={!counterCheck.valid || !!matchesCounter}
+                              onClick={handleApplyCounterAsk}
+                            >
+                              {matchesCounter ? '조건 반영 완료' : counterCheck.valid ? '역제안 조건 바로 맞추기' : '역제안 적용 불가'}
+                            </button>
+                          </>
+                        )}
+                      </section>
                     )}
 
                     {/* CBA Validation & Hard Cap Warning */}
@@ -1369,7 +1415,7 @@ export function FreeAgentsTab({ storyId }: { storyId?: string }) {
                               ? '구두 합의 (7/6 발효)'
                               : off.status === 'offer_sheet_rfa'
                                 ? `RFA 48h 대기 (~${off.rfaMatchDeadline})`
-                                : '검토 중'}
+                                : awaitingRevision(off) ? '미합의 · 재제안 가능' : '검토 중'}
                           </span>
                         </td>
                         <td style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>

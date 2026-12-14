@@ -487,12 +487,12 @@ export function validateFaContractOffer(params: {
     if (years < 1 || years > ceil.maxYears) {
       reasons.push(`${getExceptionLabel(exceptionUsed)} 최대 계약 기간은 ${ceil.maxYears}년입니다.`);
     }
-    if (firstYearSalary > ceil.maxSalary + 1) {
+    if (firstYearSalary > ceil.maxSalary) {
       reasons.push(
-        `${getExceptionLabel(exceptionUsed)} 한도 초과: 제시 ${formatMoney(firstYearSalary)} > 허용 ${formatMoney(ceil.maxSalary)}`
+        `${getExceptionLabel(exceptionUsed)} 한도 ${formatMoney(ceil.maxSalary)} · ${formatMoney(firstYearSalary - ceil.maxSalary)} 부족`
       );
     }
-    if (!isTwoWay && firstYearSalary < cba.vetMinCapHit - 1) {
+    if (!isTwoWay && firstYearSalary < cba.vetMinCapHit) {
       reasons.push(`최소 연봉(${formatMoney(cba.vetMinCapHit)}) 미만으로는 제안할 수 없습니다.`);
     }
   }
@@ -541,6 +541,19 @@ export function validateFaContractOffer(params: {
   };
 }
 
+export function awaitingRevision(o: FaContractOffer): boolean {
+  // 11단계 이전 저장에서는 사용자 제안을 고유 ID로 구분한다.
+  return o.status === 'pending' && (o.awaitingRevision ?? o.id.startsWith('offer-usr-'));
+}
+
+function openBid(o: FaContractOffer) {
+  return o.status === 'pending' && !awaitingRevision(o);
+}
+
+function committed(o: FaContractOffer) {
+  return o.status === 'offer_sheet_rfa' || o.status === 'verbal_agreed';
+}
+
 export interface FaInterestEvaluation {
   interestScore: number; // 0..100
   verdict: 'accept_ready' | 'considering' | 'counter' | 'reject';
@@ -569,7 +582,7 @@ export function evaluateFaOfferInterest(params: {
 
   // Competing offers from other teams
   const rivals = competingOffers
-    .filter((o) => o.faId === fa.id && o.teamId !== team.id && o.status !== 'declined')
+    .filter((o) => o.faId === fa.id && o.teamId !== team.id && openBid(o))
     .sort((a, b) => b.totalValue - a.totalValue);
   const topCompetingOffer = rivals[0] ?? null;
 
@@ -632,32 +645,47 @@ export function evaluateFaOfferInterest(params: {
   let agentComment = '';
   let counterAsk: FaInterestEvaluation['counterAsk'];
 
+  const playerMax = getPlayerMaxSalary(fa.age, cba, fa.serviceYears);
+  const rfaMinimum = fa.isRfa && fa.prevTeamId && fa.prevTeamId !== team.id ? 3 : 2;
+  const counterYears = Math.max(years, preferredYears, rfaMinimum);
+  const canImprove = firstYearSalary < playerMax || years < counterYears || option !== 'PO';
   if (interestScore >= 74) {
     verdict = 'accept_ready';
     agentComment =
       fa.isRfa && fa.prevTeamId && fa.prevTeamId !== team.id
-        ? `에이전트: "훌륭한 조건입니다! 지금 바로 오퍼시트에 서명해 원소속 구단(${fa.prevTeamId})에 48시간 매칭 결단을 넘기겠습니다."`
-        : `에이전트: "${team.name}의 제안에 매우 만족합니다! 즉시 합의에 서명할 준비가 되어 있습니다."`;
-  } else if (interestScore >= 60) {
+        ? `선수 측은 오퍼시트에 서명할 의향이 있습니다. 원소속 구단(${fa.prevTeamId})에 매칭 권리가 있습니다.`
+        : `${team.name}의 제안에 만족합니다. 서명 절차를 진행하고 싶습니다.`;
+  } else if (interestScore >= 60 && canImprove) {
     verdict = 'counter';
     const bumpedSal = Math.min(
-      getPlayerMaxSalary(fa.age, cba,fa.serviceYears),
+      playerMax,
       Math.round(Math.max(firstYearSalary * 1.12, benchmarkAav * 1.02))
     );
     counterAsk = {
-      years: Math.max(years, preferredYears),
+      years: counterYears,
       firstYearSalary: bumpedSal,
       option: 'PO',
     };
-    agentComment = topCompetingOffer
-      ? `에이전트: "다른 구단도 서면 제안을 보냈습니다. 첫해 ${formatMillions(bumpedSal)} + 플레이어 옵션(PO) 수준이면 바로 합의하겠습니다."`
-      : `에이전트: "방향성은 좋지만 조건이 살짝 아쉽습니다. ${counterAsk.years}년 첫해 ${formatMillions(bumpedSal)} (PO 포함)으로 조정해 주시면 서명하겠습니다."`;
+    const competition = topCompetingOffer ? '다른 구단에서도 제안을 받았습니다. ' : '';
+    agentComment = competition + `${counterAsk.years}년 계약을 원합니다. 첫해 ${formatMoney(bumpedSal)}에 마지막 해 선수 옵션을 포함하면 다시 검토하겠습니다.`;
   } else if (interestScore >= 46) {
     verdict = 'considering';
-    agentComment = `에이전트: "현재 조건은 시장 평가(${formatMillions(asking)}) 대비 낮습니다. 연봉을 높이거나 플레이어 옵션·장기 계약으로 매력도를 올려주세요."`;
+    const amount = aav < asking
+      ? `제안하신 연평균 연봉 ${formatMoney(aav)}은 희망액 ${formatMoney(asking)}에 못 미칩니다.`
+      : '연평균 연봉은 희망액을 충족합니다.';
+    const concern = topCompetingOffer && totalVal < topCompetingOffer.totalValue
+      ? '다른 구단이 더 큰 총액을 제시해 비교하고 있습니다.'
+      : years < preferredYears
+        ? `${preferredYears}년 이상 계약을 선호합니다.`
+        : roleScore < 78
+          ? '같은 포지션에 경쟁자가 있어 출전 기회가 걱정됩니다.'
+          : contenderScore < 60
+            ? '우승에 도전할 수 있는 팀인지도 중요합니다.'
+            : '출전 기회와 팀 전력도 고려하고 있습니다.';
+    agentComment = [amount, concern, option === 'PO' ? '' : '선수 옵션을 포함해 주실 수 있을까요?'].filter(Boolean).join(' ');
   } else {
     verdict = 'reject';
-    agentComment = `에이전트: "선수의 가치와 성향(${priorities.label})에 한참 못 미치는 제안입니다. 협상이 어렵습니다."`;
+    agentComment = '현재 조건으로는 계약하기 어렵습니다.';
   }
 
   return { interestScore, verdict, agentComment, counterAsk, topCompetingOffer };
@@ -1336,13 +1364,14 @@ function runAiBiddingWave(params: {
   const offersSnapshot = [...faState.offers];
   for (const off of offersSnapshot) {
     if (off.teamId === params.userTeamId) continue;
-    if (off.status !== 'pending') continue;
+    if (!openBid(off)) continue;
+    if (faState.offers.some((o) => o.faId === off.faId && committed(o))) continue;
     const fa = freeAgents.find((f) => f.id === off.faId);
     if (!fa) continue;
 
     // Skip if another offer on this FA has higher total value
     const bestForFa = faState.offers
-      .filter((o) => o.faId === fa.id && o.status !== 'declined')
+      .filter((o) => o.faId === fa.id && openBid(o))
       .sort((a, b) => b.totalValue - a.totalValue)[0];
     if (bestForFa && bestForFa.id !== off.id) continue;
 
@@ -1462,17 +1491,23 @@ function runAiBiddingWave(params: {
     }
   }
 
+  // 미합의 회신은 5일 동안 다시 제안할 수 있다. 선수가 다른 팀과 합의하면 즉시 닫는다.
+  const settled = new Set(faState.offers.filter(committed).map((o) => o.faId));
+  faState.offers = faState.offers.filter((o) =>
+    !awaitingRevision(o) || (!settled.has(o.faId) && addDaysIso(o.submittedDate, 5) >= curDate)
+  );
+
   // 2. Generate fresh AI competing offers on top unsigned FAs
   const aiTeams = teams.filter((t) => t.id !== params.userTeamId);
   if(curDate.endsWith('-07-01')||curDate.endsWith('-07-06')){
-    const locked=new Set(faState.offers.filter(o=>o.status!=='declined').map(o=>o.faId));
+    const locked=new Set(faState.offers.filter(o=>committed(o)||openBid(o)).map(o=>o.faId));
     const open=aiTeams.filter(t=>{
       const u=faState.teamExceptions[t.id];return !u?.baeUsed&&!u?.nonTaxMleUsed&&!u?.taxMleUsed;
     });
     freeAgents=makeBidRoom(open,freeAgents,params.cba,locked);
   }
   if(curDate.endsWith('-07-10')){
-    const activeOffers=new Set(faState.offers.filter(o=>o.status!=='declined').map(o=>o.faId));
+    const activeOffers=new Set(faState.offers.filter(o=>committed(o)||openBid(o)).map(o=>o.faId));
     // 7월 초 협상이 끝난 구단은 보유 권리의 기회비용과 시장에 남은 핵심 선수를 비교한다.
     freeAgents=freeAgents.map(f=>{
       if(!f.prevTeamId||f.prevTeamId===params.userTeamId||f.renounced||f.isRfa||activeOffers.has(f.id))return f;
@@ -1486,7 +1521,7 @@ function runAiBiddingWave(params: {
   const dayInJuly=Number(curDate.slice(-2));
   if([8,13,17,23,27].includes(dayInJuly)){
     freeAgents=freeAgents.map(f=>{
-      if(f.ovr<85||faState.offers.some(o=>o.faId===f.id&&o.status!=='declined'))return f;
+      if(f.ovr<85||faState.offers.some(o=>o.faId===f.id&&(committed(o)||openBid(o))))return f;
       const years=f.isRfa?2:1;
       const limits=teams.map(t=>{
         const sheet=pickBestExceptionForAiTeam(t,f,freeAgents,params.cba,faState.teamExceptions[t.id]??createEmptyExceptionUsage());
@@ -1551,7 +1586,7 @@ function runAiBiddingWave(params: {
 
       const totalVal = computeContractTotalValue(offerSal, yrs, picked.raisePct);
       const existingBest = faState.offers
-        .filter((o) => o.faId === fa.id && o.status !== 'declined')
+        .filter((o) => o.faId === fa.id && openBid(o))
         .sort((a, b) => b.totalValue - a.totalValue)[0];
       if (existingBest && totalVal <= existingBest.totalValue * 0.98) continue;
 

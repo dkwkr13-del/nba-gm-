@@ -16,7 +16,7 @@ def run(page, url, folder, errors, samples):
     page.set_default_timeout(75000)
     page.goto(url)
     click, loc = page.click, page.locator
-    src = samples / "moratorium.json"
+    src = samples / "11-market.json"
     state = json.loads(src.read_bytes())["state"]
     who = next(f["id"] for f in state["freeAgents"] if f["name"] == PLAYER)
     assert state["freeAgency"]["isMoratorium"]
@@ -71,9 +71,26 @@ def run(page, url, folder, errors, samples):
         raw.fill(f"${hi:,}")
         expect(slider).to_have_value(str(hi))
         submit.click()
+        counter = loc("#fa-counter")
+        expect(counter).to_be_visible()
+        expect(counter).to_contain_text("$18,028,730")
+        expect(counter).to_contain_text("$16,097,080")
+        expect(counter).to_contain_text("$1,931,650 부족")
+        expect(counter).to_contain_text("다시 검토")
+        expect(loc("#btn-apply-agent")).to_be_disabled()
+        expect(slider).to_have_value(str(hi))
+        expect(
+            panel.get_by_role("button", name="옵션 없음", exact=True)
+        ).to_have_attribute("aria-pressed", "true")
+        expect(submit).to_be_enabled()
+        check_sizes(page, panel, folder, "173-limit")
         updated = export_game(page, tmp, "offered", "ATL")
         second = checked(updated, hi)
         assert first[0]["id"] != second[0]["id"]
+        assert second[0]["awaitingRevision"]
+        assert second[1]["counter"] == dict(
+            years=3, firstYearSalary=18_028_730, option="PO"
+        )
         page.reload()
         import_game(page, updated, 2)
         assert checked(export_game(page, tmp, "restored", "ATL"), hi) == second
@@ -82,6 +99,27 @@ def run(page, url, folder, errors, samples):
         click("#btn-load-slot-0", timeout=12000)
         page.wait_for_selector("#tab-home")
         assert checked(export_game(page, tmp, "automatic", "ATL"), hi) == second
+        assert hi == 16097080
+        print("제안 상한", hi, "답변", second[1]["body"], flush=True)
+        click("#tab-fa")
+        loc("#input-fa-search").fill(PLAYER)
+        loc(".fa-workspace table tbody tr").filter(has_text=PLAYER).first.click()
+        expect(counter).to_contain_text("$1,931,650 부족")
+        expect(loc("#btn-apply-agent")).to_be_disabled()
+        click("#btn-fa-moratorium-lift")
+        expect(loc("#btn-fa-moratorium-lift")).to_have_count(0, timeout=75000)
+        path = export_game(page, tmp, "decision", "ATL")
+        result = json.loads(path.read_bytes())["state"]
+        assert result["currentDate"] == "2027-07-06"
+        signed = [
+            (t["id"], p["salary"])
+            for t in result["teams"]
+            for p in t["players"]
+            if p["name"] == PLAYER
+        ]
+        assert signed == [("CHA", 15645885)], signed
+        assert not any(f["id"] == who for f in result["freeAgents"])
+        print("재제안 뒤 계약", signed, flush=True)
     assert not errors, errors
 
 

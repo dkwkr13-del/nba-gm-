@@ -23,6 +23,10 @@ def run(page, url, folder, errors, samples):
     def open_file(name, slot):
         path = samples / (name + ".json")
         state = json.loads(path.read_bytes())["state"]
+        if not any(f["name"] == PLAYER for f in state["freeAgents"]):
+            raise AssertionError(
+                f"{state['currentDate']} 시장에 {PLAYER} 선수가 없습니다."
+            )
         import_game(page, path, slot)
         click("#tab-fa")
         loc("#input-fa-search").fill(PLAYER)
@@ -74,6 +78,8 @@ def run(page, url, folder, errors, samples):
         w in decline.inner_text()
         for w in ("현재 가치", "선수 관심도", "수락선", "필요 점수")
     )
+    expect(decline).to_contain_text("연평균 연봉은 희망액을 충족")
+    expect(decline).not_to_contain_text("대비 낮습니다")
     print("3년 제안", decline.inner_text(), flush=True)
     expect(submit).to_be_enabled()
 
@@ -91,7 +97,12 @@ def run(page, url, folder, errors, samples):
     expect(pick).to_have_attribute("aria-pressed", "true")
     expect(submit).to_be_enabled()
     raw = loc("#snt-salary")
-    expect(raw).to_have_value("16238761")
+    market_player = next(f for f in after["freeAgents"] if f["name"] == PLAYER)
+    asking = (market_player.get("shortMarket") or {}).get("ask") or market_player[
+        "askingSalary"
+    ]
+    expect(raw).to_have_value(str(asking))
+    print("7월 6일 제시 시작액", asking, flush=True)
     for invalid in ("", "-5000000", "10000000000", "13.6M", "18,35,000"):
         raw.fill(invalid)
         expect(raw).to_have_attribute("aria-invalid", "true")

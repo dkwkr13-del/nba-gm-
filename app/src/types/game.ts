@@ -460,6 +460,8 @@ export interface FaContractOffer {
   submittedDate: string;
   status: 'pending' | 'verbal_agreed' | 'offer_sheet_rfa' | 'signed' | 'matched' | 'declined';
   rfaMatchDeadline?: string;
+  /** 선수가 동의하지 않은 사용자 제안. 재협상 대기 중에는 AI가 대신 서명하지 않는다. */
+  awaitingRevision?: boolean;
   interestScore: number;
 }
 

@@ -1574,6 +1574,42 @@ button {
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
+#fa-counter {
+  display: grid;
+  gap: 8px;
+  padding: 13px;
+  background: #101c2c;
+  border: 1px solid #2f465f;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  line-height: 1.55;
+}
+#fa-counter strong { color: #8dd8ff; }
+#fa-counter p { margin: 0; }
+.fa-counter-terms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 7px 0;
+  border-block: 1px solid #304761;
+  font-variant-numeric: tabular-nums;
+}
+.fa-counter-terms b { color: #fdb927; }
+#fa-counter-note { color: var(--text-secondary); }
+#fa-counter-note .fa-limit { color: #ffb5bb; margin-bottom: 4px; }
+#btn-apply-agent {
+  justify-self: start;
+  min-height: 36px;
+  border-color: #896934;
+  color: #fde68a;
+}
+#btn-apply-agent:disabled {
+  color: var(--text-secondary);
+  border-color: #465569;
+  opacity: 1;
+  background: transparent;
+  cursor: not-allowed;
+}
 .snt-preview {
   padding: 13px;
   font-size: 12px;

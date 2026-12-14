@@ -79,9 +79,9 @@ import {
   getExceptionLabel,
   renouncePlayerBirdRights,
   toggleRfaQualifyingOffer,
-  validateFaContractOffer,
   validateSignAndTrade,
 } from '../engine/freeAgencyEngine';
+import {validateDirectOffer} from '../engine/directNegotiation';
 import {
   createInitialFrontOfficeState,
   ensureTeamStaff,
@@ -4192,7 +4192,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
 
     if(state.offseason&&!state.freeAgency){set({toast:{message:'서머리그 우선 협상 종료 후 7월 1일 FA가 열립니다.',tone:'info'}});return false}
     const usage = state.freeAgency?.teamExceptions[userTeam.id] ?? userTeam.finance?.usage??createEmptyExceptionUsage();
-    const valCheck = validateFaContractOffer({
+    const valCheck = validateDirectOffer({
       team: userTeam,
       fa,
       years: input.years,
@@ -4203,10 +4203,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
       freeAgents: state.freeAgents,
       cba: state.cba,
       usage,
-    });
-    if(state.freeAgency?.offers.some(o=>o.faId===fa.id&&(o.status==='offer_sheet_rfa'||o.status==='verbal_agreed'))){
-      set({toast:{message:'이미 구두 합의 또는 오퍼시트 매칭이 진행 중입니다.',tone:'error'}});return false;
-    }
+    },state.freeAgency);
     if (!valCheck.valid) {
       set({ toast: { message: valCheck.reasons[0] ?? 'CBA 규정 위반으로 제안할 수 없습니다.', tone: 'error' } });
       return false;
@@ -4296,7 +4293,7 @@ export const useGameStore = create<GameStore>((commit, get) => {
     );
 
     if (interest.verdict !== 'accept_ready') {
-      nextFaState.offers.push(offerObj);
+      nextFaState.offers.push({ ...offerObj, awaitingRevision: true });
       set({
         freeAgency: nextFaState,
         wire:publishWire(state,{...state,freeAgency:nextFaState,wire:receiveCounter(state,fa,interest,offerObj.id)}),
