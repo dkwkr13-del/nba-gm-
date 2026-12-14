@@ -101,7 +101,7 @@ function coModal() {
   const sel = (key, lab) => `<div class="coRow"><span class="coLab">${lab}</span><select data-a="cosel" data-k="${key}"><option value="">없음</option>${pl.map(o => `<option value="${o.z.id}" ${cur[key] === o.z.id ? 'selected' : ''}>${esc(o.z.n)}</option>`).join('')}</select></div>`;
   const myS = v.sc[C.k], opS = v.sc[1 - C.k], df = myS - opS;
   return `<div class="modal coach"><h2>직접 지휘 · ${qn}쿼터 끝</h2>
-  <div class="muted small">${ABBR[C.a]} @ ${ABBR[C.h]}${C.kind === 'po' ? ' · 플레이오프' : ''} — ${df > 0 ? `${df}점 앞섬` : df < 0 ? `${-df}점 뒤짐` : '동점'}</div>
+  <div class="muted small">${ABBR[C.a]} @ ${ABBR[C.h]}${C.kind === 'po' ? ' · 플레이오프' : ''} — ${df > 0 ? `${df}점 앞섬` : df < 0 ? `${-df}점 뒤짐` : '동점'}${(() => { const m0 = C.prep && C.prep.ctx && C.prep.ctx.m0; if (m0 == null || typeof wpNow !== 'function') return ''; const p = wpNow(m0, v.sc[0] - v.sc[1], 2880 - 720 * qn), w = C.k === 0 ? p : 1 - p; return ` · 지금 승리 확률 <b>${Math.round(w * 100)}%</b>`; })()}</div>
   <table class="tbl small"><tr><th></th><th>1Q</th><th>2Q</th><th>3Q</th><th>합계</th></tr>${line(1)}${line(0)}</table>
   <div class="small">우리 야투 ${pc(tm.fgm, tm.fga)} · 3점 ${tm.tpm}/${tm.tpa} · 리바 ${tm.reb} · 실책 ${tm.tov} / 상대 야투 ${pc(to.fgm, to.fga)} · 3점 ${to.tpm}/${to.tpa} · 리바 ${to.reb} · 실책 ${to.tov}</div>
   <div class="small muted">상대 득점: ${oppTop}</div>

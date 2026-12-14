@@ -102,7 +102,7 @@ function poGameBox(S, o, agg) {   /* 플레이오프 한 경기 박스: 주 난�
   S._fo = o.x.fo; try { bh = boxFor(S, o.h, o.ph, o.x.ot || 0, o.bx && o.bx[0]); ba = boxFor(S, o.a, o.pa, o.x.ot || 0, o.bx && o.bx[1]); } finally { RNG.s = s0; delete S._fo; }
   for (const [t, L] of [[o.h, bh], [o.a, ba]]) for (const z of L) { const e = agg[z.id] = agg[z.id] || { id: z.id, n: z.n, t, g: 0, min: 0, pts: 0, reb: 0, ast: 0 }; e.g++; e.min += z.min; e.pts += z.pts; e.reb += z.reb; e.ast += z.ast; }
   const u = G.user; if (u == null || (o.h !== u && o.a !== u)) return { bh, ba };
-  G.poLog.push({ po: 1, sid: o.sid, rd: o.rd, gi: o.gi, day: -1, h: o.h, a: o.a, ph: o.ph, pa: o.pa, bh, ba, ot: o.x.ot || 0, cl: o.x.close ? { close: true, flip: o.x.flip, clo: o.x.clo } : null, th: o.x.th, ta: o.x.ta, q: gcFlow(S, o.h, o.a, o.ph, o.pa, o.x), tm: typeof tmRec === 'function' ? tmRec(o.h, o.a) : null, adj: o.adj, sa: o.A, st: o.st, lock: S.poLock && Object.keys(S.poLock).length ? Object.assign({}, S.poLock) : null, sw: Object.entries(S.poSw || {}).filter(([, v]) => v.gi <= o.gi).map(([t, v]) => [+t, v.from, v.to]), g7: o.gi === 7, fo: o.x.fo || null, hurt: S.poHurt ? Object.keys(S.poHurt).map(Number) : null });
+  G.poLog.push({ wp: o.x.wp || null, po: 1, sid: o.sid, rd: o.rd, gi: o.gi, day: -1, h: o.h, a: o.a, ph: o.ph, pa: o.pa, bh, ba, ot: o.x.ot || 0, cl: o.x.close ? { close: true, flip: o.x.flip, clo: o.x.clo } : null, th: o.x.th, ta: o.x.ta, q: gcFlow(S, o.h, o.a, o.ph, o.pa, o.x), tm: typeof tmRec === 'function' ? tmRec(o.h, o.a) : null, adj: o.adj, sa: o.A, st: o.st, lock: S.poLock && Object.keys(S.poLock).length ? Object.assign({}, S.poLock) : null, sw: Object.entries(S.poSw || {}).filter(([, v]) => v.gi <= o.gi).map(([t, v]) => [+t, v.from, v.to]), g7: o.gi === 7, fo: o.x.fo || null, hurt: S.poHurt ? Object.keys(S.poHurt).map(Number) : null });
   return { bh, ba };
 }
 function poLeaders(agg, a, b) {   /* 시리즈 주요 선수(팀별 평균 득점 상위 3) */
@@ -183,4 +183,16 @@ function gcHighlights(g) {   /* 박스에서 뽑은 기록 하이라이트(실�
   }
   if (g.ot) out.push('정규 시간 동점 → 연장전'); if (g.cl && g.cl.close && g.cl.clo) out.push(`3점 차 이내 접전 — 이긴 쪽 클로저형 ${g.cl.clo}`);
   return out.slice(0, 6);
+}
+
+/* 승리 확률 흐름 그래프(engine.js wpNow로 경기 중 1분마다 기록한 홈 승리 확률). flip: 원정 팀 기준으로 뒤집기. shown: 공개한 쿼터 수(쿼터별 다시 보기) */
+function gcWpSvg(g, flip, shown) {
+  const W = g.wp.map(p => flip ? 1 - p : p), nq = 4 + (g.ot || 0), cut = shown >= nq ? W.length : Math.min(48, shown * 12), L = W.slice(0, cut);
+  if (!L.length) return '<div class="small muted">1쿼터를 보면 흐름이 나옵니다.</div>';
+  const n = W.length, X = i => (8 + (i + 1) / n * 284).toFixed(1), Y = p => (6 + (1 - p) * 78).toFixed(1);
+  const pts = `8,${Y(.5)} ` + L.map((p, i) => `${X(i)},${Y(p)}`).join(' '), qx = [12, 24, 36, 48].filter(m => m < n).map(m => `<line x1="${X(m - 1)}" y1="4" x2="${X(m - 1)}" y2="86" stroke="var(--line)" stroke-width="1"/>`).join('');
+  const lo = Math.min(...L), hi = Math.max(...L), last = L[L.length - 1], done = cut === W.length;
+  const txt = done ? (last >= .5 ? (lo < .25 ? `한때 ${Math.round(lo * 100)}%까지 떨어졌다가 뒤집은 경기` : hi - lo < .35 ? '처음부터 끝까지 앞선 쪽' : `가장 낮을 때 ${Math.round(lo * 100)}%`) : (hi > .75 ? `한때 ${Math.round(hi * 100)}%까지 올랐다가 놓친 경기` : `가장 높을 때 ${Math.round(hi * 100)}%`)) : `지금 ${Math.round(last * 100)}%`;
+  return `<svg viewBox="0 0 300 90" width="100%" height="90" role="img" aria-label="승리 확률 흐름"><line x1="8" y1="${Y(.5)}" x2="292" y2="${Y(.5)}" stroke="var(--line2)" stroke-dasharray="3 3"/>${qx}<polyline points="${pts}" fill="none" stroke="var(--acc)" stroke-width="2"/></svg>
+  <div class="small muted">${txt} · 점수 차·남은 시간·경기 전 전력 차로 계산한 확률입니다.</div>`;
 }
