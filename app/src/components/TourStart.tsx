@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, ChevronRight, FolderOpen, Maximize2, Play, ShieldCheck, X } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import { decodeScenario, type Scene } from '../engine/scenario';
@@ -16,19 +16,37 @@ const phase = (scene: Scene) => Number(scene.key.split('-')[0]);
 const code = (n: number) => String(n).padStart(2, '0');
 const catalog = JSON.parse(document.getElementById('tour-list')?.textContent || '[]') as Scene[];
 
+// 주소는 목록에 있는 장면만 가리킨다. 실제 저장 해제와 불러오기는 시작 버튼만 실행한다.
+const initialScene = () => Math.max(0, catalog.findIndex((s) => location.hash === '#' + s.key));
+
 export default function TourStart({ onOpenLoadModal }: { onOpenLoadModal: () => void }) {
   const [group, filter] = useState(0);
-  const [selected, select] = useState(0);
+  const [selected, select] = useState(initialScene);
   const [busy, opening] = useState(false);
   const [error, fail] = useState('');
   const image = useRef<HTMLDialogElement>(null);
   const list = catalog.filter((s) => !group || phase(s) === group);
   const item = catalog[selected];
   const saves = useGameStore((s) => s.saveMetas.length);
+  useEffect(() => {
+    function followScene() {
+      if (busy) return;
+      filter(0);
+      select(initialScene());
+      fail('');
+    }
+    window.addEventListener('hashchange', followScene);
+    return () => window.removeEventListener('hashchange', followScene);
+  }, [busy]);
   function jump(entry: Scene) {
     if (!busy) {
       select(catalog.indexOf(entry));
       fail('');
+      try {
+        history.replaceState(history.state, '', '#' + entry.key);
+      } catch {
+        // 일부 로컬 파일 뷰어는 주소 변경을 막는다. 선택한 장면은 그대로 유지한다.
+      }
     }
   }
   async function start() {

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>NBA GM 통합판 · 시작하기</title>
+  <style>
+    :root{--bg:#0a0e1a;--panel:#111b2b;--edge:#2b3a50;--muted:#acbdd3;--paper:#f6f8ff;--blue:#77d6ff;--gold:#ffcb69;--red:#ff5478}
+    *{box-sizing:border-box}
+    html{background:var(--bg);color:var(--paper);font:16px/1.6 "Pretendard","Noto Sans KR","Malgun Gothic",system-ui,sans-serif}
+    body{max-width:1220px;margin:0 auto;padding:0 clamp(16px,4.2vw,48px);word-break:keep-all;overflow-wrap:anywhere}
+    a{color:inherit;text-decoration:none}
+    a:focus-visible,summary:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+    header,.split,.link,.nav,a[data-scene]{display:flex;align-items:center;justify-content:space-between;gap:12px}
+    header{border-bottom:1px solid var(--edge);padding-block:20px;color:var(--muted);font-size:14px}
+    .brand{display:flex;align-items:center;gap:9px;font-size:20px;letter-spacing:-.04em;color:var(--paper);font-weight:900}
+    .brand b{color:var(--red)}
+    .lead{position:relative;padding:clamp(35px,5.55vw,76px) 0;isolation:isolate}
+    .court{position:absolute;right:0;top:5%;height:90%;max-width:51%;z-index:-1;overflow:visible}
+    .over{font-size:14px;font-weight:750;color:var(--blue);letter-spacing:.03em}
+    h1,h2,h3,p{margin:0;letter-spacing:-.024em}
+    h1{font-family:inherit;font-size:clamp(35px,4vw,58px);font-weight:900;letter-spacing:-.065em;line-height:1.24;margin:10px 0 15px}
+    h2{font-size:clamp(19px,2.4vw,24px);font-weight:800;letter-spacing:-.04em}
+    p{color:var(--muted)}
+    .lead p{max-width:51%}
+    .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+    .card{border:1px solid var(--edge);padding:clamp(18px,2vw,26px);border-radius:16px;background:var(--panel);display:flex;flex-direction:column;align-items:flex-start}
+    .card .over{color:var(--tone)}
+    .card h2{margin:14px 0 6px}
+    .card p{font-size:15px;flex-grow:1}
+    .card .link{color:var(--tone);margin-top:22px;border-top:1px solid var(--edge);padding-top:14px;width:100%;font-weight:750}
+    .card:hover,.card:focus-visible{border-color:var(--tone);background:#17243a}
+    .split{margin:36px 0 14px}
+    .split span{color:var(--muted);font-size:14px}
+    .scenes{display:grid;grid-template-columns:1fr 1fr;gap:0 30px}
+    a[data-scene]{padding:16px 0;border-top:1px solid var(--edge);justify-content:start}
+    .id{font-variant-numeric:tabular-nums;color:var(--blue);font-weight:800;font-size:13px;min-width:54px}
+    a[data-scene] strong{display:block;font-size:17px}
+    a[data-scene] small{font-size:14px;color:var(--muted)}
+    a[data-scene] i{margin-left:auto;font-style:normal;font-size:18px;color:var(--blue)}
+    a[data-scene]:hover strong,.nav a:hover{color:var(--blue);text-decoration:underline;text-underline-offset:5px}
+    .nav{flex-wrap:wrap;justify-content:flex-start;gap:8px 22px;padding:18px 0;border-block:1px solid var(--edge);font-size:15px}
+    .nav b{color:var(--gold)}
+    .nav a{padding:5px 0}
+    footer{color:var(--muted);font-size:14px;padding-block:20px 40px}
+    summary{cursor:pointer;color:var(--paper);font-weight:700;padding-block:9px}
+    footer p{margin-top:8px;max-width:90ch}
+    @media(max-width:850px){
+      .grid{gap:10px}
+      .card{padding:15px}
+      .lead p{max-width:61%}
+      .court{opacity:.55;max-width:43%}
+      .scenes{grid-template-columns:1fr}
+      .nav b{width:100%}
+    }
+    @media(max-width:680px){
+      .grid{grid-template-columns:1fr}
+      .card{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:18px}
+      .card h2{grid-row:2;margin:3px 0}
+      .card p{grid-column:1/-1;font-size:14px}
+      .card .link{grid-column:2;grid-row:1/3;border:none;padding:0;margin:0;font-size:14px;gap:5px}
+      .split{align-items:flex-start;flex-direction:column;gap:4px}
+      .lead p{max-width:440px;font-size:15px}
+      .lead{padding:32px 0}
+      .court{opacity:.26;max-width:62%}
+      .brand{font-size:17px;gap:6px}
+      header{font-size:12px;padding-block:14px}
+      .id{min-width:42px}
+      a[data-scene] strong{font-size:16px}
+    }
+    @media(max-width:360px){.card .link{grid-row:1;align-self:start}.card h2{grid-column:1/-1}.id{min-width:36px}}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg width="32" height="32" viewBox="0 0 40 40" aria-hidden="true">
+        <circle cx="20" cy="20" r="19" fill="#f14369"/>
+        <path d="M7 7L33 33M7 33L33 7M2 18Q15 18 18 2M22 38Q25 22 38 22" stroke="#0a0e1a" stroke-width="2.4" fill="none"/>
+      </svg>
+      NBA GM <b>통합판</b>
+    </div>
+    <span>2026–27 시즌</span>
+  </header>
+  <main>
+    <section class="lead">
+      <svg class="court" viewBox="0 0 470 250" fill="none" stroke="#2c405e" stroke-width="1.5" aria-hidden="true">
+        <rect x="2" y="2" width="466" height="246" rx="3"/>
+        <path d="M235 2v246"/><circle cx="235" cy="125" r="30"/>
+        <g id="side">
+          <path d="M2 16h70a117.5 117.5 0 0 1 0 218H2M2 85h95v80H2"/>
+          <path d="M96 95a30 30 0 0 1 0 60M22 110v30M23 125h5"/>
+          <path d="M96 95a30 30 0 0 0 0 60" stroke-dasharray="5 6"/>
+          <circle cx="31" cy="125" r="4"/>
+        </g>
+        <use href="#side" transform="translate(470 0) scale(-1 1)"/>
+        <path d="M211 186Q274 195 304 110T383 60" stroke="#6bbcdf" stroke-width="2.2" stroke-dasharray="7 7"/>
+        <path d="M372 49l14 12-18 6" stroke="#6bbcdf" stroke-width="2.2"/>
+        <g fill="#0a0e1a" stroke-width="3"><circle cx="209" cy="186" r="8" stroke="#7cd8ff"/>
+          <circle cx="335" cy="145" r="8" stroke="#7cd8ff"/><circle cx="413" cy="207" r="8" stroke="#7cd8ff"/>
+          <circle cx="399" cy="67" r="10" stroke="#ffcb69"/></g>
+        <path d="M275 140l14 14m-14 0 14-14m33-71 14 14m-14 0 14-14m56 40 14 14m-14 0 14-14" stroke="#fe6282" stroke-width="3" stroke-linecap="round"/>
+      </svg>
+      <div class="over">단장실　/　8–11단계</div>
+      <h1>어떤 팀을<br>만드시겠어요?</h1>
+      <p>30개 구단 중 하나를 맡거나, 중요한 결정을 앞둔 날부터 시작하세요.</p>
+    </section>
+    <section aria-label="실행할 파일 선택" class="grid">
+      <a href="NBA-GM-Phase11.html" style="--tone:#ff889e" class="card">
+        <span class="over">일반판</span><h2>내 구단 운영하기</h2>
+        <p>새 시즌을 열거나 이전 통합판의 저장을 이어서 플레이합니다.</p>
+        <span class="link">게임 열기 <span aria-hidden="true">→</span></span>
+      </a>
+      <a href="NBA-GM-Phase11-tour.html" style="--tone:#77d6ff" class="card">
+        <span class="over">체험판</span><h2>17개 장면 둘러보기</h2>
+        <p>실제 플레이 중 저장한 장면을 골라 같은 상황에서 다른 선택을 해 보세요.</p>
+        <span class="link">장면 선택 <span aria-hidden="true">→</span></span>
+      </a>
+      <a href="NBA-GM-Phase11-report.html" style="--tone:#ffcb69" class="card">
+        <span class="over">검증 보고서</span><h2>10년 뒤의 신인들</h2>
+        <p>지명 순위에 따라 계약과 출전 기회가 어떻게 달라지는지 비교합니다.</p>
+        <span class="link">결과 보기 <span aria-hidden="true">→</span></span>
+      </a>
+    </section>
+    <section aria-labelledby="choices">
+      <div class="split"><h2 id="choices">오늘의 결정</h2><span>설명을 읽고 ‘이 장면부터 플레이’를 누르세요.</span></div>
+      <div class="scenes">
+        <a data-scene href="NBA-GM-Phase11-tour.html#08-arrivals"><span class="id">08<br>OKC</span><span><strong>해외 신인 세 명을 모두 부를까?</strong><small>팀 옵션을 거절할 때마다 예상 급여가 달라집니다.</small></span><i aria-hidden="true">↗</i></a>
+        <a data-scene href="NBA-GM-Phase11-tour.html#09-question"><span class="id">09<br>BOS</span><span><strong>해임 이유를 어디까지 밝힐까?</strong><small>기자에게 답하고 후속 기사와 구단주 반응을 확인합니다.</small></span><i aria-hidden="true">↗</i></a>
+        <a data-scene href="NBA-GM-Phase11-tour.html#10-return"><span class="id">10<br>구직</span><span><strong>보스턴에 다시 돌아갈까?</strong><small>이전 구단의 기억과 세 팀의 단장 제안을 비교합니다.</small></span><i aria-hidden="true">↗</i></a>
+        <a data-scene href="NBA-GM-Phase11-tour.html#11-sign-trade"><span class="id">11<br>ATL</span><span><strong>4년 계약으로 설득할 수 있을까?</strong><small>선수와 원소속팀에 조건을 다시 제안하고 보상을 계산합니다.</small></span><i aria-hidden="true">↗</i></a>
+      </div>
+    </section>
+    <nav aria-label="보고서 바로가기" class="nav">
+      <b>검증 보고서</b>
+      <a href="NBA-GM-Phase11-report.html#screens">플레이 화면</a>
+      <a href="NBA-GM-Phase11-report.html#rookies">지명자 추적</a>
+      <a href="NBA-GM-Phase11-report.html#career">장기 경력</a>
+      <a href="NBA-GM-Phase11-report.html#claims">계약과 지명권</a>
+      <a href="NBA-GM-Phase11-report.html#court">전술 비교</a>
+    </nav>
+  </main>
+  <footer>
+    <details>
+      <summary>게임을 이어서 하려면</summary>
+      <p>일반판과 체험판은 저장 공간이 다릅니다. 체험판의 경력을 일반판으로 옮기려면 JSON으로 내보낸 다음 일반판에서 빈 수동 슬롯으로 가져오세요. 저장 파일에는 숨은 능력치와 비공개 정보가 포함됩니다.</p>
+      <p>브라우저 프로필, 실행 주소나 포트를 바꾸면 기존 저장이 보이지 않을 수 있습니다. 직접 실행이 차단된 경우 함께 받은 ‘시작하기.txt’의 로컬 실행 방법을 참고하세요.</p>
+      <p>추첨 체험은 급여 순위 대조 전의 보스턴 26순위·토론토 30순위 저장을 사용합니다. 같은 상황을 최신 게임에서 다시 플레이할 수 있게 당시 계약과 지명 순서를 보존했습니다.</p>
+    </details>
+    <p>선수와 구단의 대화, 가상 기사와 경기 결과는 게임에서 생성됩니다.</p>
+  </footer>
+</body>
+</html>

@@ -13,6 +13,28 @@ from save_fixture import export_game, import_game
 from verify_package import save
 
 
+def check_links(page, location):
+    # 장면 주소는 설명만 선택한다. 존재하지 않는 장면은 첫 항목으로 돌아간다.
+    page.goto(location + "#10-return")
+    expect(page.locator("#tour-play")).to_be_visible()
+    for key in ("10-return", "08-arrivals", "09-question", "11-sign-trade", "invalid"):
+        if key != "10-return":
+            page.goto(location + "#" + key)
+        scene = next((s for s in CHECKPOINTS if s.key == key), CHECKPOINTS[0])
+        expect(page.locator("#tour-detail h2")).to_have_text(scene.title)
+        expect(page.locator(".tour-menu select")).to_have_value(scene.key)
+        expect(page.locator(".tour-load b")).to_have_text("0")
+    page.click('[data-stage="10"]')
+    page.click('[data-scene="10-return"]')
+    expect(page).to_have_url(location + "#10-return")
+    page.reload()
+    expect(page.locator('[data-scene="10-return"]')).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    expect(page.locator("#tour-play")).to_be_visible()
+    expect(page.locator(".tour-load b")).to_have_text("0")
+
+
 def run(page, url, shots):
     errors = []
     page.set_default_timeout(90000)
@@ -39,6 +61,7 @@ def run(page, url, shots):
     assert not errors, errors[:2]
     click("#select-team-was")
     save(page, 5)
+    check_links(page, url + "tour")
     page.goto(url + "tour")
     expect(loc("#tour-play")).to_be_visible()
     expect(loc(".tour-list button")).to_have_count(17)
@@ -202,7 +225,9 @@ def run(page, url, shots):
                 loc(".snt-picks").get_by_role("button", name="2029 2R CLE").click()
                 expect(loc("#btn-submit-snt")).to_be_enabled()
                 expect(loc("#snt-option")).to_be_disabled()
-                loc("#fa-proposal").get_by_role("button", name="4년", exact=True).click()
+                loc("#fa-proposal").get_by_role(
+                    "button", name="4년", exact=True
+                ).click()
                 click("#snt-option")
                 loc("#snt-salary").fill("18,350,000")
                 expect(loc("#fa-proposal")).to_contain_text("$1,215,750")
