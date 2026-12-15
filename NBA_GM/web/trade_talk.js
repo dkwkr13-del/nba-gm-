@@ -15,7 +15,7 @@ function teamMode(t) {
 }
 function teamMode0(t) {
   const S = G.S; if (G.phase === 'reg' && S && S.day >= 12) { const [w, l] = S.rec[t], pct = w / Math.max(1, w + l); if (pct >= .56 && !(pct < .66 && typeof glStarOut === 'function' && glStarOut(t))) return 'contend';   /* 에이스 장기 결장(공개 부상 정보)이면 우승 경쟁 기조를 접는다(aiplan.js) */ if (pct <= .42) return 'rebuild'; }
-  const rk = [...Array(30).keys()].sort((a, b) => ratingEst(b) - ratingEst(a)).indexOf(t); return rk < 10 ? 'contend' : rk >= 20 ? 'rebuild' : 'middle';
+  const rk = typeof plRankOf === 'function' ? plRankOf(t) : [...Array(30).keys()].sort((a, b) => ratingEst(b) - ratingEst(a)).indexOf(t); return rk < 10 ? 'contend' : rk >= 20 ? 'rebuild' : 'middle';
 }
 const MODE_KO = { contend: '우승 경쟁', rebuild: '리빌딩', middle: '중위권 정비' };
 // AI 단장의 선수 평가: 추정 OVR·나이·계약만 사용 (실제 OVR·잠재 접근 금지 — N11)

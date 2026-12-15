@@ -26,10 +26,12 @@ const plCoreAge = t => { const R = G.teams[t].slice().sort((a, b) => plEst(t, b)
 const plPicks = t => { const y = draftYearNow(); return picksOf(t).filter(k => k.rd === 1 && k.y <= y + 2).length; };
 function plCache() { const C = mkCache(); C.plan = C.plan || {}; C.pw = C.pw || {}; return C; }
 function planCalc(t) { return planWhy(t).st; }
+/* 개막 전 전력 순위(0 = 1위). 같은 상태 안에서는 한 번만 계산(2026-12-15: 드래프트 중 팀마다 30팀 정렬을 반복해 오프시즌이 70% 느려졌다) */
+function plRankOf(t) { const C = plCache(); if (!C.rk) { const E = [...Array(30).keys()].map(i => [i, ratingEst(i)]); E.sort((a, b) => b[1] - a[1]); C.rk = {}; E.forEach(([i], j) => C.rk[i] = j); } return C.rk[t]; }
 /* 방향 + 이유(구단 목표 화면·뉴스용 키). 2026-12-14: 구단주 성향·단장 임기를 방향 판정에 넣었다(아래 GL_ 주석). */
 function planWhy(t) {
   const tier = teamMode(t), S = G.S, inS = G.phase === 'reg' && S && S.day >= 12, pct = inS ? S.rec[t][0] / Math.max(1, S.rec[t][0] + S.rec[t][1]) : null, late = inS && S.day >= 20;
-  const rk = [...Array(30).keys()].sort((a, b) => ratingEst(b) - ratingEst(a)).indexOf(t), ca = plCoreAge(t), pk = plPicks(t), why = [inS ? 'rec' : 'rank'];
+  const rk = plRankOf(t), ca = plCoreAge(t), pk = plPicks(t), why = [inS ? 'rec' : 'rank'];
   if (tier === 'contend') { if (ca >= 29.3) return { st: 'winnow', why: why.concat('age') }; if (pk <= 1 && ca >= 27.5) return { st: 'winnow', why: why.concat('picks') }; return { st: 'contend', why }; }
   const own = glOwner(t), gm = glGm(t);
   if (tier === 'rebuild') {
