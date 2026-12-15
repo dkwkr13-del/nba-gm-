@@ -103,9 +103,9 @@ function waitResolve(o) {
   const tr = typeof chTraits === 'function' ? chTraits(p) : null, worry = typeof chemFaWorry === 'function' ? chemFaWorry(p) : null;
   if (worry && hrand('faworry', o.id) < (fa ? .5 : tr && tr.loyalty < .35 ? .5 : 0)) { if (!fa) p.rsNo = (G.clock || 0) + 3;
     return done('declined', `[답신] ${p.name}: 제안 거절`, `${ag.name}: "선수가 지금 라커룸 분위기(${worry})를 마음에 걸려 합니다. 이번 제안은 정중히 사양하겠습니다."${fa ? '' : ' (며칠 뒤 다시 제안할 수 있습니다)'}`); }
-  if (ev && ev.res === 'counter') { o.ct = ev.ct; return done('countered', `[답신] ${p.name}: 역제안`, `${ag.name}: "그 조건으로는 어렵습니다. ${negDesc(ev.ct)}이면 바로 서명하겠습니다."\n역제안을 받아들이면 그 조건으로 서명합니다(캡·로스터·구단주 예산은 서명 시점에 다시 확인). 거절하면 다시 제안할 수 있습니다.`,
+  if (ev && ev.res === 'counter') { o.ct = ev.ct; negCtAdd(p, o.kind); return done('countered', `[답신] ${p.name}: 역제안`, `${ag.name}: "그 조건으로는 어렵습니다. ${negDesc(ev.ct)}이면 바로 서명하겠습니다."\n역제안을 받아들이면 그 조건으로 서명합니다(캡·로스터·구단주 예산은 서명 시점에 다시 확인). 거절하면 다시 제안할 수 있습니다.`,
     { opts: [{ k: 'ctok', l: '역제안 수락(서명)' }, { k: 'drop', l: '거절' }], def: 'drop', crit: true, due: G.phase === 'reg' && G.S ? G.S.day + 3 : null }); }
-  if (ev && ev.res === 'decline') { p.mood = (p.mood || 60) - 2; ag.trust = (ag.trust || 0) - .1; p.rsNo = (G.clock || 0) + 3; return done('declined', `[답신] ${p.name}: 제안 거절`, `${ag.name}: "이 조건은 진지하게 받아들이기 어렵습니다. 선수 요구(≈ ${fmt(negAsk(p, o.kind).sal)} × ${negAsk(p, o.kind).yrs}년)에 가까운 조건이면 며칠 뒤 다시 얘기하시죠."`); }
+  if (ev && ev.res === 'decline') { p.mood = (p.mood || 60) - 2; ag.trust = (ag.trust || 0) - .1; p.rsNo = (G.clock || 0) + 3; return done('declined', `[답신] ${p.name}: 제안 거절`, negCt(p, o.kind) >= NEG_CT_MAX && o.T.sal >= ev.need * .85 ? `${ag.name}: "이미 여러 번 조건을 드렸습니다. 마지막으로 말씀드린 조건보다 낮으면 서명하지 않겠습니다. 며칠 뒤 다시 얘기하시죠."` : `${ag.name}: "이 조건은 진지하게 받아들이기 어렵습니다. 선수 요구(≈ ${fmt(negAsk(p, o.kind).sal)} × ${negAsk(p, o.kind).yrs}년)에 가까운 조건이면 며칠 뒤 다시 얘기하시죠."`); }
   done('agreed', `[답신] ${p.name}: ${fa ? '영입' : '재계약'} 조건 동의 — 서명 대기`, `${ag.name}: "선수가 ${negDesc(o)}에 동의했습니다. 서류 준비되면 서명하시죠."\n서명하면 계약이 등록됩니다(캡·로스터·구단주 예산은 서명 시점에 다시 확인).`,
     { opts: [{ k: 'sign', l: '계약서 서명(확정)' }, { k: 'drop', l: '없던 일로 한다' }], def: 'sign', crit: true, due: G.phase === 'reg' && G.S ? G.S.day + 3 : null });
 }
@@ -147,11 +147,18 @@ function negNeed(p, kind, T) {
   let f = d < 0 ? 1 + (old ? .07 : .03) * -d : 1 - Math.min(.08, (old ? .03 : .01) * d);
   if (T.opt === 'PO') f *= .95; else if (T.opt === 'TO') f *= 1.08; if (T.ntc) f *= .97; if (T.kk > 0) f *= 1 - T.kk * .0008;   /* 키커 15% ≈ 연봉 1.2% 양보(설계 추정) */
   f *= 1 - hrand('negx', p.id, G.year) * .03;   // 대리인이 조금 양보할 여지(0~3%)
+  f *= 1 + NEG_CT_UP * negCt(p, kind);   /* 역제안을 받을수록 요구가 오른다(아래 negCt) */
   return clamp(a.sal * f, minHit(p, G.year, T.yrs), maxFor(p));
 }
+/* 역제안 횟수(2026-12-15 계약 점검): 예전에는 역제안을 몇 번 받아도 손해가 없어, 조금씩 올려 부르면 숨은 최저선에 딱 맞출 수 있었다.
+   이제 같은 리그 연도·같은 협상(FA/재계약)에서 역제안을 받을 때마다 요구가 2%씩 오르고, 3번 받은 뒤에는 요구보다 낮은 제안을 거절한다(설계 추정 —
+   실제 에이전트도 같은 줄다리기를 오래 끌면 '최종 조건'을 내민다) */
+const NEG_CT_UP = .02, NEG_CT_MAX = 3;
+const negCt = (p, kind) => (p.negC && p.negC.y === G.year && p.negC.k === kind) ? p.negC.n : 0;
+function negCtAdd(p, kind) { if (!p.negC || p.negC.y !== G.year || p.negC.k !== kind) p.negC = { y: G.year, k: kind, n: 0 }; p.negC.n++; }
 function negEval(p, kind, T) {   /* accept: 서명 / counter: 같은 기간·옵션에 받아들일 연봉으로 역제안 / decline: 요구의 85% 미만 */
   const need = negNeed(p, kind, T); if (T.sal >= need - 1e-6) return { res: 'accept', need };
-  if (T.sal >= need * .85) {   /* 역제안(§67-D STEP 3): 요구보다 짧으면 1년 더(36세 이하), 78+ 선수는 선수 옵션·82+는 거부권(자격 있을 때)을 붙이고, 연봉은 받아들일 선 × 1.05~1.15 */
+  if (T.sal >= need * .85 && negCt(p, kind) < NEG_CT_MAX) {   /* 역제안(§67-D STEP 3): 요구보다 짧으면 1년 더(36세 이하), 78+ 선수는 선수 옵션·82+는 거부권(자격 있을 때)을 붙이고, 연봉은 받아들일 선 × 1.05~1.15 */
     const a = negAsk(p, kind), R = negRange(p, kind), ct = Object.assign({}, T); if (T.yrs < a.yrs && p.age <= 36) ct.yrs = Math.min(R.ymax, T.yrs + 1);
     if (!ct.opt && ct.yrs >= 2 && p.est >= 78 && hrand('negpo', p.id, G.year) < .5) ct.opt = 'PO'; if (!ct.ntc && p.est >= 82 && negNtcOk(p, kind)) ct.ntc = true;
     ct.sal = Math.min(maxFor(p), Math.ceil(negNeed(p, kind, ct) * (1.05 + .10 * hrand('negct', p.id, G.year, T.yrs)) * 10) / 10); return { res: 'counter', need, ct }; }
@@ -174,9 +181,9 @@ function negOffer(pid, kind, T) {
   const lg = negLegal(p, kind, T); if (!lg.ok) return lg; const dry = kind === 'fa' ? signFA(pid, true, T) : resign(pid, true, T); if (!dry.ok) return dry;
   const ev = negEval(p, kind, T);
   if (ev.res === 'accept') return kind === 'fa' ? signFA(pid, false, T) : resign(pid, false, T);
-  if (ev.res === 'counter') return { ok: false, ct: ev.ct, msg: `${agentOf(p).name}: "${negDesc(ev.ct)}이면 서명하겠습니다."` };
+  if (ev.res === 'counter') { negCtAdd(p, kind); return { ok: false, ct: ev.ct, msg: `${agentOf(p).name}: "${negDesc(ev.ct)}이면 서명하겠습니다."` }; }
   p.mood = (p.mood || 60) - 2; const ag = agentOf(p); ag.trust = (ag.trust || 0) - .1; p.rsNo = (G.clock || 0) + 3;
-  return { ok: false, msg: `${ag.name}: "이 조건은 진지하게 받아들이기 어렵습니다. 며칠 뒤 다시 얘기하시죠."` };
+  return { ok: false, msg: negCt(p, kind) >= NEG_CT_MAX && T.sal >= ev.need * .85 ? `${ag.name}: "이미 여러 번 조건을 드렸습니다. 마지막으로 말씀드린 조건보다 낮으면 서명하지 않겠습니다. 며칠 뒤 다시 얘기하시죠."` : `${ag.name}: "이 조건은 진지하게 받아들이기 어렵습니다. 며칠 뒤 다시 얘기하시죠."` };
 }
 /* 트레이드 거부권 선수의 동의(숨김): 우승 경쟁 팀일수록 받아들인다(슈퍼맥스 동의와 같은 방식) */
 function ntcConsent(p, dest) { const w = G.wins && G.wins[dest] != null ? G.wins[dest] / 82 : .5; return hrand('ntctr', p.id, G.year, dest) < .05 + .6 * Math.max(0, w - .3); }

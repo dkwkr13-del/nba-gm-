@@ -27,14 +27,23 @@ function extTermsErr(yrs, rs, op, kk) {
   if (kk && !(kk >= 0 && kk <= 15)) return '트레이드 키커는 0~15%입니다.';
   return null;
 }
+/* 베테랑 연장 한도(2023 CBA, Hoops Rumors 연장 용어집): 새 계약 기간은 최대 4년(지명 선수 연장 = 슈퍼맥스만 5년), 첫해 연봉은 현재 연봉의 140%와
+   리그 평균 연봉의 140% 중 큰 값까지. 루키 스케일 선수는 루키 연장 규칙(rookie.js)이라 이 한도를 쓰지 않는다. 예전에는 누구나 5년·맥스까지 연장할 수 있었다 */
+function extCap(p, y = G.year + 1) {
+  const mx = typeof maxFor === 'function' ? maxFor(p, y) : P.MAXSAL * price(y);
+  if (!p || p.rookie) return { yrs: 5, sal: mx, vet: false };
+  const avg = typeof leagueAvgSal === 'function' ? leagueAvgSal() : p.sal;
+  return { yrs: 4, sal: Math.min(mx, Math.max(p.sal, avg) * 1.4), vet: true };
+}
 function extDesc(t) {
   const rs = t.rs == null ? 5 : t.rs;
   return `${fmt(t.sal)} × ${t.yrs || t.years}년 · 해마다 ${rs > 0 ? '+' : ''}${rs}%${t.op || t.opt ? ` · 마지막 해 ${(t.op || t.opt) === 'PO' ? '선수' : '팀'} 옵션` : ''}${t.kk > 0 ? ` · 트레이드 키커 ${t.kk}%` : ''}`;
 }
-/* 연장 발효(engine.js offseasonRest, Y = 끝난 시즌): 조건이 있는 연장은 연봉표·옵션·키커를 남긴다. 조건 없는 예전 연장(AI·슈퍼맥스)은 예전대로(해마다 5%) */
+/* 연장 발효(engine.js offseasonRest, Y = 끝난 시즌): 조건이 있는 연장은 연봉표·옵션·키커를 남긴다. 조건 없는 연장(AI·슈퍼맥스·루키 연장)은 해마다 8%(p.rz) */
 function extActivate(p, Y) {
   const e = p.ext; p.sal = e.sal; p.years = e.years; p.ext = null; p.sched = null;
-  if (e.rs == null) return;
+  if (e.rs == null) { p.rz = 8; return; }   /* 조건 없는 연장(슈퍼맥스·루키 연장·AI)은 해마다 8%(2023 CBA 연장 최대 인상) — 예전 5% */
+  delete p.rz;
   p.sched = [...Array(e.years).keys()].map(i => e.sal * Math.pow(1 + e.rs / 100, i)); p.opt = e.opt ? [[Y + e.years, e.opt]] : null;
   if (e.kk > 0) p.kick = { pct: e.kk, end: Y + e.years, paid: false, src: 'ext' }; else delete p.kick; p.kseen = Y + e.years;
 }
@@ -65,7 +74,7 @@ function kickSeason() {   // 개막(game.js startReg): 계약이 바뀐 선수�
     if (hrand('kick', p.id, G.year, end) < kickRollP(p)) { const u = hrand('kickp', p.id, G.year); p.kick = { pct: u < .65 ? 15 : u < .8 ? 10 : u < .92 ? 7.5 : 5, end, paid: false, src: 'ai' }; }
   }
 }
-function kickBase(p) { const sch = p.sched && Math.abs(p.sal - p.sched[0]) < 1e-6; return i => sch ? (p.sched[i] != null ? p.sched[i] : p.sched[p.sched.length - 1] * (p.rookie ? 1 : 1.05)) : p.sal * (p.rookie ? 1 : Math.pow(1.05, i)); }
+function kickBase(p) { const sch = p.sched && Math.abs(p.sal - p.sched[0]) < 1e-6; return i => sch ? (p.sched[i] != null ? p.sched[i] : p.sched[p.sched.length - 1] * (p.rookie ? 1 : raiseOf(p))) : p.sal * (p.rookie ? 1 : Math.pow(raiseOf(p), i)); }
 /* 지금 트레이드되면: 보너스 총액(실제 지급액)과 연도별 캡 가산(add[i] — i = 이번 시즌부터) */
 function kickCalc(p) {
   if (!kickValid(p) || p.kick.paid) return null; const n = Math.round(p.years), base = kickBase(p), draft = G.phase === 'draft';

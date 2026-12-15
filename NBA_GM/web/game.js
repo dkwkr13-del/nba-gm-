@@ -311,17 +311,15 @@ function signFA(pid, dry, T) {   /* T: 협상 조건(wait.js negTerms) — 없�
   if (typeof tdBanned === 'function' && G.S && tdBanned(p, t, G.S.day)) return { ok: false, msg: '10일 계약을 일찍 끝낸 선수는 그 10일이 끝나기 전에 다시 계약할 수 없습니다.' };
   if (G.phase === 'off' && typeof slNow === 'function' && slNow() && isUdfa(p)) return { ok: false, msg: '미지명 신인은 영입·계약 > 서머리그에서 계약하세요.' };
   faQuote(p);
-  const sal = T ? T.sal : p.sal, pay = payroll(t), cap = capNow(), hold = typeof capHolds === 'function' ? capHolds() : 0; let how = null;
-  const k = price(G.year);   /* MLE는 서명 뒤 연봉 기준: NT-MLE는 1차 에이프런 이하, TP-MLE는 2차 이하(룰_CBA재정 §4 [하드캡 발동 조건]) */
-  if (pay + hold + sal <= cap) how = '캡 공간'; else if (sal <= minPay(p, G.year) * 1.001 + 1e-6) how = '베테랑 미니멈';
-  else if (!G.mleUsed && sal <= P.NTMLE * k && pay + sal <= P.AP1 * k) how = 'NT-MLE';
-  else if (!G.mleUsed && sal <= P.TPMLE * k && pay + sal <= P.AP2 * k) how = 'TP-MLE';
-  if (!how) return { ok: false, msg: `연봉 ${fmt(sal)}: 캡 공간·미니멈·MLE 어느 것으로도 영입 불가 (페이롤 ${fmt(pay)}${hold > 0 ? ` + 캡 홀드 ${fmt(hold)}` : ''} / 캡 ${fmt(cap)})` };
+  const sal = T ? T.sal : p.sal, pay = payroll(t), cap = capNow(), hold = typeof capHolds === 'function' ? capHolds() : 0;
+  const k = price(G.year);   /* 수단·기간은 서명 뒤 연봉 기준(engine.js excPick): 캡 공간 → 미니멈 → BAE → NT-MLE(1차 에이프런 이하) → TP-MLE(2차 이하) → 룸 예외(캡 공간을 쓴 팀) */
+  const ex = excPick(t, sal, T ? T.yrs : null, pay, hold, G.year, minPay(p, G.year)), how = ex.how;
+  if (!how) return { ok: false, msg: ex.msg ? `연봉 ${fmt(sal)}: ${ex.msg}` : `연봉 ${fmt(sal)}: 캡 공간·미니멈·예외 어느 것으로도 영입 불가 (페이롤 ${fmt(pay)}${hold > 0 ? ` + 캡 홀드 ${fmt(hold)}` : ''} / 캡 ${fmt(cap)}${(() => { const F = excFree(t); return F.room ? ` · 캡 공간을 써서 남은 건 룸 예외 ${fmt(F.rm)}` : ` · 남은 MLE ${fmt(pay + Math.min(F.nt, sal) <= P.AP1 * k ? F.nt : F.tp)}${F.bae > 0 ? ` · BAE ${fmt(F.bae)}` : ''}`; })()})` };
   if (pay + sal > hcLine(t, k) + 1e-6) return { ok: false, msg: `이번 시즌 ${hcOf(t) === 1 ? '1차' : '2차'} 에이프런 하드캡이 걸려 있어 서명 뒤 ${fmt(hcLine(t, k))}를 넘을 수 없습니다.` };
   if (typeof buyoutBlock === 'function') { const bb = buyoutBlock(t, p); if (bb) return { ok: false, msg: bb }; }
   if (typeof ownerGate === 'function') { const og = ownerGate(sal); if (!og.ok) return og; }
   if (dry) return { ok: true, how, msg: '' };
-  if (how === 'NT-MLE' || how === 'TP-MLE') { G.mleUsed = true; hcSet(t, how === 'NT-MLE' && sal > P.TPMLE * k ? 1 : 2); }
+  excUse(t, how, sal); if (!T && p.years > Math.min(4, ex.yrsMax)) p.years = Math.min(4, ex.yrsMax);   /* 예외 장부 · 요구 조건 그대로 서명할 때도 FA 최대 4년·예외별 기간 */
   if (T && typeof negApply === 'function') negApply(p, T); G.fa.splice(G.fa.indexOf(p), 1); p.team = t; R.push(p); if (typeof markFA === 'function') markFA(p, t); assignRoles(t); say(`FA 영입: ${p.name} (${how}, ${fmt(p.sal)}×${p.years}년)`, 'trade'); return { ok: true, msg: `${p.name} 영입 완료 (${how}, ${fmt(p.sal)} × ${p.years}년)` };
 }
 function resign(pid, dry, T) { const p = G.pending.find(q => q.id === pid), R = G.teams[me()]; if (!p) return { ok: false, msg: '대기 명단에 없습니다.' }; if (R.length >= 15) return { ok: false, msg: '로스터가 가득 찼습니다.' };
@@ -329,6 +327,7 @@ function resign(pid, dry, T) { const p = G.pending.find(q => q.id === pid), R = 
 function extendOffer(pid, sal, yrs) {      // 연장 협상: 선수 요구(ask)와 비교
   const p = findPlayer(pid); if (p && typeof trqOpen === 'function' && trqOpen(p)) return { ok: false, msg: '트레이드를 요청한 선수라 연장 협상에 응하지 않습니다.' }; const o = G.extAsk && G.extAsk[pid] || (G.extAsk = G.extAsk || {}, G.extAsk[pid] = marketOffer(p, G.year + 1, 0)); const ask = o.sal * (1 + Math.max(0, 60 - p.mood) * .004);
   const need = ask * (yrs >= o.yrs ? .97 : yrs < 2 ? 1.04 : 1.0);
+  { const xc = typeof extCap === 'function' ? extCap(p) : null; if (xc && (yrs > xc.yrs || sal > xc.sal + 1e-9)) return { ok: false, msg: `연장 한도: 최대 ${xc.yrs}년, 첫해 ${fmt(xc.sal)}까지${xc.vet ? '(현재 연봉·리그 평균 연봉 중 큰 값의 140%, 맥스 이내)' : ''}.`, ask }; }
   if (sal >= need) { p.ext = { sal, years: yrs }; if (typeof extMark === 'function') extMark(p); say(`연장 합의: ${p.name} (${fmt(sal)}×${yrs}년, 내년부터)`, 'trade'); return { ok: true, msg: `연장 합의! ${fmt(sal)} × ${yrs}년 (내년부터 적용)`, ask }; }
   p.mood -= 3; return { ok: false, msg: sal >= need * .93 ? '근접했지만 부족합니다. 조금 더 올려 주세요.' : '요구 조건과 차이가 큽니다.', ask };
 }

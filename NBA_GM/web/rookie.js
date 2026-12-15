@@ -93,17 +93,17 @@ function rfaQoAccept() {
 /* 우리 → AI 구단 RFA 오퍼시트 */
 function rfaOffer(pid, sal, yrs) {
   const p = findPlayer(pid); if (!p || !rfaPoolAI().includes(p)) return { ok: false, msg: '제한 FA 오퍼시트를 낼 수 없는 선수입니다.' }; if (p.rfaTry === G.year) return { ok: false, msg: '이번 오프시즌에는 이미 오퍼시트를 냈습니다.' };
-  const u = me(), t = p.team, R = G.teams[u], k = price(G.year); if (yrs < 1 || yrs > 5) return { ok: false, msg: '기간은 1~5년입니다.' };
-  if (sal > P.MAXSAL * k) return { ok: false, msg: `맥스(${fmt(P.MAXSAL * k)})를 넘을 수 없습니다.` }; if (sal < p.sal * .97) return { ok: false, msg: `선수가 응하지 않습니다(요구 ≈ ${fmt(p.sal)} 이상).` };
+  const u = me(), t = p.team, R = G.teams[u], k = price(G.year); if (yrs < 1 || yrs > 4) return { ok: false, msg: '오퍼시트는 1~4년입니다.' };   /* 2023 CBA: 오퍼시트 최대 4년, 맥스는 선수 경력별(25/30/35%) — 예전에는 5년·35% 맥스까지 낼 수 있었다 */
+  if (sal > maxFor(p) + 1e-9) return { ok: false, msg: `맥스(경력 ${yosAt(p)}년 → ${fmt(maxFor(p))})를 넘을 수 없습니다.` }; if (sal < p.sal * .97) return { ok: false, msg: `선수가 응하지 않습니다(요구 ≈ ${fmt(p.sal)} 이상).` };
   if (R.length >= 15) return { ok: false, msg: '로스터가 가득 찼습니다(15명).' };
-  const pay = payroll(u), cap = capNow(), hold = typeof capHolds === 'function' ? capHolds() : 0; let how = null; if (pay + hold + sal <= cap) how = '캡 공간'; else if (sal <= P.NTMLE * k && pay + sal <= P.AP1 * k && !G.mleUsed) how = 'NT-MLE'; else if (sal <= P.TPMLE * k && pay + sal <= P.AP2 * k && !G.mleUsed) how = 'TP-MLE';
+  const pay = payroll(u), cap = capNow(), hold = typeof capHolds === 'function' ? capHolds() : 0; const ex = excPick(u, sal, yrs, pay, hold, G.year, null), how = ex.how;
   if (how && pay + sal > hcLine(u, k) + 1e-6) return { ok: false, msg: `이번 시즌 에이프런 하드캡이 걸려 있어 서명 뒤 ${fmt(hcLine(u, k))}를 넘을 수 없습니다.` };
-  if (!how) return { ok: false, msg: `캡 공간·MLE로 낼 수 없는 금액입니다 (페이롤 ${fmt(pay)}${hold > 0 ? ` + 캡 홀드 ${fmt(hold)}` : ''} / 캡 ${fmt(cap)}).` };
+  if (!how) return { ok: false, msg: ex.msg ? `오퍼시트: ${ex.msg}` : `캡 공간·예외로 낼 수 없는 금액입니다 (페이롤 ${fmt(pay)}${hold > 0 ? ` + 캡 홀드 ${fmt(hold)}` : ''} / 캡 ${fmt(cap)}).` };
   if (typeof ownerGate === 'function') { const g = ownerGate(sal); if (!g.ok) return g; }
   p.rfaTry = G.year; const after = payroll(t) + (sal - p.sal), can = after <= aiPayCap(t, G.year) && G.teams[t].length >= 12;
   const match = can && sal <= p.sal * 1.4 && (sal <= p.sal * 1.06 || hrand('rfamatch', G.year, p.id, t) < .75);
   if (match) { p.sal = sal; p.years = yrs; p.rfaY = null; say(`RFA 매칭: ${ABBR[t]}가 ${p.name}의 오퍼시트(${fmt(sal)}×${yrs}년)를 매칭`, 'news'); return { ok: false, matched: true, msg: `${teamName(t)}이(가) 오퍼시트를 매칭했습니다. ${p.name}은(는) ${fmt(sal)} × ${yrs}년으로 잔류합니다.` }; }
-  if (how === 'NT-MLE' || how === 'TP-MLE') { G.mleUsed = true; hcSet(u, how === 'NT-MLE' && sal > P.TPMLE * k ? 1 : 2); } G.teams[t].splice(G.teams[t].indexOf(p), 1); p.team = u; p.sal = sal; p.years = yrs; p.rfaY = null; p.rkExp = null; p.rookie = false; R.push(p); if (typeof markFA === 'function') markFA(p, u); if (G.teams[t].length < 13) G.teams[t].push(makeFiller(t)); assignRoles(u); assignRoles(t);
+  excUse(u, how, sal); G.teams[t].splice(G.teams[t].indexOf(p), 1); p.team = u; p.sal = sal; p.years = yrs; p.rfaY = null; p.rkExp = null; p.rookie = false; R.push(p); if (typeof markFA === 'function') markFA(p, u); if (G.teams[t].length < 13) G.teams[t].push(makeFiller(t)); assignRoles(u); assignRoles(t);
   say(`RFA 영입: ${p.name} (${how}, ${fmt(sal)}×${yrs}년, ${ABBR[t]}는 매칭하지 않음)`, 'trade'); return { ok: true, msg: `${teamName(t)}이(가) 매칭하지 않았습니다. ${p.name} 영입 완료 (${how}, ${fmt(sal)} × ${yrs}년)` };
 }
 if (typeof module !== 'undefined') module.exports = { honText };

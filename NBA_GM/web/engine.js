@@ -1,7 +1,7 @@
 'use strict';
 /* NBA GM 엔진 (sim/*.py 의 JS 포팅). 모든 상태는 직렬화 가능한 G 객체 하나. */
 const P = {
-  CAP: 164.961, TAX: 200.428, AP1: 209.015, AP2: 221.686, MAXSAL: 57.736, MINSAL: 1.357763, GROW: 1.07, NTMLE: 15.044, TPMLE: 6.064, TPEX: 9.096,   /* 2026-27 NBA 공식(pr.nba.com). TPEX = 확장 TPE 금액(2025-26 $8.527M × 캡 비율, 추정) */
+  CAP: 164.961, TAX: 200.428, AP1: 209.015, AP2: 221.686, MAXSAL: 57.736, MINSAL: 1.357763, GROW: 1.07, NTMLE: 15.044, TPMLE: 6.064, RMLE: 9.366, BAE: 5.477, TPEX: 9.096,   /* 2026-27 NBA 공식(pr.nba.com; RMLE = 룸 예외. BAE = 비연례 예외 — Hoops Rumors 2026-27 MLE·BAE 금액 정리). TPEX = 확장 TPE 금액(2025-26 $8.527M × 캡 비율, 추정) */
   AGE_P: [18, 19, 20, 21, 22, 23, 24], AGE_W: [.07, .27, .15, .10, .22, .17, .02], BOARD_AGE: 2.5, GAP: { 18: 11, 19: 7.5, 20: 6.5, 21: 5, 22: 4, 23: 3.5, 24: 3 }, RK_KNEE: 79, RK_SLOPE: .4, AS_ROOKIE: 4,
   FV: [[70, 2.45], [72, 3.1], [74, 5.8], [76, 9.2], [78, 13], [80, 19], [82, 25], [84, 33], [86, 41], [88, 48], [90, 53], [93, 58], [96, 63], [99, 68]],
   ROOKIE: [[1, 16.4], [5, 10.3], [10, 7.4], [15, 5.9], [20, 5.1], [30, 3.5]],
@@ -102,13 +102,14 @@ const MIN_SC = [1.357763, 2.185116, 2.449421, 2.537526, 2.625627, 2.845883, 3.06
 const yosAt = (p, y = G.year) => Math.max(0, (typeof yosOf === 'function' ? yosOf(p) : 0) + (y - G.year));
 const minPay = (p, y = G.year) => MIN_SC[Math.min(10, yosAt(p, y))] * price(y);
 const minHit = (p, y = G.year, yrs = 1) => (yrs <= 1 && yosAt(p, y) >= 3 ? MIN_SC[2] * price(y) : minPay(p, y));
+const raiseOf = p => p && p.rz ? 1 + p.rz / 100 : 1.05;   /* 연봉표 없는 계약의 해마다 인상: 버드 재계약·연장 8%(p.rz), 그 밖 5% */
 const isMinSal = (p, y = G.year) => p.sal > 0 && p.sal <= minPay(p, y) * 1.001 + 1e-6;
 /* 최저 연봉 예외로 트레이드 영입 가능한 계약(Hoops Rumors: 최저 연봉 예외로 받을 수 없는 선수, 최저 연봉 예외 용어집):
    최저 연봉 예외로 맺을 수 있었던 계약 = 2년 이하 · 남은 해 모두 최저 연봉 이하 · 이전 해에 최저를 넘은 적 없음. 받는 쪽 매칭에서 $0.
    p.mxNo: 이 계약이 3년 이상이었거나 최저를 넘은 해가 있었음(시즌 넘김에서 표시, 계약이 끝나면 지움). 1라운드 루키 스케일 제외 */
 function minExcOk(p) {
   if (!p || p.tw || !(p.sal > 0) || p.years > 2 || p.mxNo || (p.rookie && p.pick && p.pick <= 30)) return false;
-  for (let i = 0; i < Math.max(1, p.years); i++) { const s = p.sched && p.sched.length > i && Math.abs(p.sched[0] - p.sal) < 1e-6 ? p.sched[i] : p.sal * (i ? Math.pow(1.05, i) : 1); if (s > minPay(p, G.year + i) * 1.001 + 1e-6) return false; }
+  for (let i = 0; i < Math.max(1, p.years); i++) { const s = p.sched && p.sched.length > i && Math.abs(p.sched[0] - p.sal) < 1e-6 ? p.sched[i] : p.sal * (i ? Math.pow(raiseOf(p), i) : 1); if (s > minPay(p, G.year + i) * 1.001 + 1e-6) return false; }
   return true;
 }
 /* ── 트레이드 연봉 매칭·하드캡 (룰_트레이드FA §5, 룰_CBA재정 §4 — 2023 CBA, 2024-25부터) ──
@@ -118,6 +119,45 @@ function matchMax(out, k = price(G.year)) { return Math.max(Math.min(2 * out + .
 const hcOf = t => (G.hcap && G.hcap.y === G.year && G.hcap.t[t]) || 0;
 function hcSet(t, lv) { if (!G.hcap || G.hcap.y !== G.year) G.hcap = { y: G.year, t: {} }; const c = G.hcap.t[t]; G.hcap.t[t] = c ? Math.min(c, lv) : lv; }
 const hcLine = (t, k = price(G.year)) => { const h = hcOf(t); return h === 1 ? P.AP1 * k : h === 2 ? P.AP2 * k : Infinity; };
+/* 예외 사용 장부(2026-12-15 계약 점검, 2023 CBA · Hoops Rumors 2026-27 MLE·BAE 정리): 팀마다 리그 연도별로 쓴 금액을 적는다.
+   - 캡 공간으로 영입한 팀(room)은 NT-MLE·TP-MLE·BAE를 잃고 룸 예외(RMLE $9.366M, 최대 3년)만 쓴다.
+   - NT-MLE($15.044M, 최대 4년)·TP-MLE($6.064M, 최대 2년)는 한 묶음으로 나눠 쓸 수 있다. 합계가 TP-MLE 금액을 넘으면 1차 에이프런 하드캡, 아니면 2차.
+   - BAE($5.477M, 최대 2년): 2년에 한 번(지난 리그 연도에 썼으면 못 씀), 서명 뒤 1차 에이프런 이하, 1차 에이프런 하드캡.
+   - 베테랑 미니멈: 최대 2년. 예전에는 MLE를 한 번 쓰면 남은 금액이 사라지고, 캡 공간을 쓴 팀도 NT-MLE를 또 썼고, 우리 MLE는 정규시즌 개막에 다시 생겼다(한 리그 연도에 두 번). */
+const BAE_USED_2526 = ['CHA', 'DET', 'LAL', 'UTA', 'WAS'];   /* 2025-26에 BAE를 쓴 팀 → 2026-27(게임 첫해)에는 못 씀(Hoops Rumors) */
+function excLed(t, y = G.year) {   /* G.exc[리그 연도][팀] — 최근 2개 연도만 남긴다 */
+  const E = G.exc || (G.exc = {});
+  if (!E[y]) { E[y] = {}; for (const k in E) if (+k < y - 1) delete E[k];
+    if (y > G.year) G.mleUsed = false;   /* 새 리그 연도(오프시즌 FA 시장): 우리 MLE도 새로 */
+    else if (y === G.year && G.mleUsed && G.user != null) E[y][G.user] = { room: false, mle: P.NTMLE * price(y), bae: 0, rm: 0 }; }   /* 예전 저장: 이미 MLE를 썼으면 다 쓴 것으로 */
+  return E[y][t] || (E[y][t] = { room: false, mle: 0, bae: 0, rm: 0 });
+}
+function excFree(t, y = G.year) {
+  const L = excLed(t, y), k = price(y), baeY = G.baeY || {}, bOk = !L.room && baeY[t] !== y - 1 && !(y === 0 && G.mode === 'real' && typeof ABBR !== 'undefined' && BAE_USED_2526.includes(ABBR[t]));
+  return { room: L.room, nt: L.room ? 0 : Math.max(0, P.NTMLE * k - L.mle), tp: L.room ? 0 : Math.max(0, P.TPMLE * k - L.mle), bae: bOk ? Math.max(0, P.BAE * k - L.bae) : 0, rm: L.room ? Math.max(0, P.RMLE * k - L.rm) : 0 };
+}
+const EXC_YRS = { '캡 공간': 5, '베테랑 미니멈': 2, 'BAE': 2, 'NT-MLE': 4, 'TP-MLE': 2, '룸 예외': 3 };
+/* 영입 수단 고르기(우리 FA·오퍼시트): 캡 공간 → 미니멈 → BAE(MLE를 아낌) → NT-MLE → TP-MLE → 룸 예외. yrs가 있으면 그 기간을 허용하는 수단만 */
+function excPick(t, sal, yrs, pay, hold, y, minS) {
+  const k = price(y), F = excFree(t, y), e = 1e-6, C = [];
+  if (pay + hold + sal <= P.CAP * k + e) C.push('캡 공간');
+  if (minS != null && sal <= minS * 1.001 + e) C.push('베테랑 미니멈');
+  if (F.bae >= sal - e && pay + sal <= P.AP1 * k + e) C.push('BAE');
+  if (F.nt >= sal - e && pay + sal <= P.AP1 * k + e) C.push('NT-MLE');
+  else if (F.tp >= sal - e && pay + sal <= P.AP2 * k + e) C.push('TP-MLE');
+  if (F.rm >= sal - e) C.push('룸 예외');
+  const ok = C.filter(h => !(yrs > EXC_YRS[h]));
+  if (ok.length) return { how: ok[0], yrsMax: EXC_YRS[ok[0]] };
+  if (C.length) return { how: null, msg: `${C.map(h => `${h} 최대 ${EXC_YRS[h]}년`).join(', ')} — ${yrs}년 계약은 이 수단으로 맺을 수 없습니다.` };
+  return { how: null };
+}
+function excUse(t, how, sal, y = G.year) {
+  const L = excLed(t, y), k = price(y);
+  if (how === '캡 공간' || how === 'room') L.room = true;
+  else if (how === 'BAE' || how === 'bae') { L.bae += sal; (G.baeY || (G.baeY = {}))[t] = y; if (y === G.year) hcSet(t, 1); }
+  else if (how === 'NT-MLE' || how === 'TP-MLE' || how === 'ntmle' || how === 'tpmle') { L.mle += sal; if (t === G.user) G.mleUsed = true; if (y === G.year) hcSet(t, L.mle > P.TPMLE * k + 1e-6 ? 1 : 2); }
+  else if (how === '룸 예외' || how === 'rmle') L.rm += sal;
+}
 function tradeMatchErr(t, inS, outS, nOut, payAfter, maxOut = outS, inAll = inS) {   /* t가 inS(매칭용 — 최저 연봉 예외 영입 제외)를 받고 outS(nOut명, 그중 최고 연봉 maxOut)를 보낸 뒤 연봉 payAfter — 위반이면 사유, 아니면 null. 하드캡은 최저 연봉 영입도 포함(inAll) */
   const k = price(G.year), e = 1e-6;
   if (payAfter > hcLine(t, k) + e && inAll > outS + e) return `${ABBR[t]}는 이번 시즌 ${hcOf(t) === 1 ? '1차' : '2차'} 에이프런 하드캡이 걸려 있어 거래 뒤 ${fmt(hcLine(t, k))}를 넘을 수 없습니다`;
@@ -285,17 +325,22 @@ function label(p, t = G.year) {
 }
 /* 시장 예상 요구액(2026-12-15): 아직 요구액을 내지 않은 FA를 화면에 보여 줄 때 쓰는 기댓값 — 난수를 쓰지 않는다(marketOffer의 잡음·추첨을 평균으로).
    실제 요구액은 협상·영입 시점에 marketOffer로 정해진다(화면을 연다고 시뮬레이션이 바뀌지 않게) */
+/* 몸값 보정(2026-12-15 계약 점검): 실제 2026-27 시작 연봉(루키 계약 제외)을 OVR 구간별 중앙값으로 비교하면 시장가 곡선(FV)이 78~88 구간에서 10~20% 낮고
+   72~74는 높았다. 그대로 두면 AI 계약이 쌓이면서 캡 25% 이상 선수가 37명(실제) → 5시즌 뒤 22명, 30% 이상이 19명 → 8명으로 줄었다.
+   FV는 트레이드 가치에도 쓰이므로 몸값에만 곱한다 */
+const MKT_ADJ = [[70, .9], [72, .85], [74, .9], [76, 1], [78, 1.12], [84, 1.15], [88, 1.06], [91, 1]];
+const mktAdj = o => interp(MKT_ADJ, clamp(o, 70, 91));
 function marketEst(p, t) {
   const est = p.ovr + .1 * 3.5; let yrs = p.age <= 27 ? 4 : p.age <= 31 ? 3 : 2; if (est < 73) yrs = Math.min(yrs, 2);
   let o = est, num = 0, den = 0; for (let k = 0; k < yrs; k++) { num += FV(o) * Math.pow(P.GROW, k) * Math.pow(.92, k); den += Math.pow(1.05, k) * Math.pow(.92, k); o += driftExp(p.age + k); }
-  const sal = clamp(num / den * price(t), minHit(p, t, yrs), typeof maxFor === 'function' ? maxFor(p, t) : P.MAXSAL * price(t)); return { sal, yrs, est };
+  const sal = clamp(num / den * mktAdj(est) * price(t), minHit(p, t, yrs), typeof maxFor === 'function' ? maxFor(p, t) : P.MAXSAL * price(t)); return { sal, yrs, est };
 }
 function marketOffer(p, t, bubble = 0) {
   let est = p.ovr + gauss(0, 1.4) + bubble + (rnd() < .10 ? uni(2, 5) : 0);
   let yrs = p.age <= 27 ? pick([4, 5]) : p.age <= 31 ? pick([3, 4]) : pick([1, 2]); if (est < 73) yrs = Math.min(yrs, 2);
   let o = est, num = 0, den = 0;
   for (let k = 0; k < yrs; k++) { num += FV(o) * Math.pow(P.GROW, k) * Math.pow(.92, k); den += Math.pow(1.05, k) * Math.pow(.92, k); o += driftExp(p.age + k); }
-  let sal = num / den * (1 + gauss(0, .07)) * price(t);
+  let sal = num / den * mktAdj(est) * (1 + gauss(0, .07)) * price(t);
   sal = clamp(sal, minHit(p, t, yrs), typeof maxFor === 'function' ? maxFor(p, t) : P.MAXSAL * price(t)); return { sal, yrs, est };   /* 맥스는 경력별 25/30/35%(wait.js maxFor) */
 }
 function rookieSal(pk, t) { return (pk <= 30 ? interp(P.ROOKIE, pk) : pk <= 45 ? 1.9 : 1.5) * price(t); }
@@ -383,7 +428,7 @@ function uvNorm() {
 function beginSeason() {
   normalizeUser(); for (const t in G.teams) for (const p of G.teams[t]) { p.roleBoost = 0; p.ss = null; p.ps = null; } if (typeof twSeasonReset === 'function') twSeasonReset();
   if (typeof gevRole === 'function') gevRole(); uvNorm(); for (const t in G.teams) if (+t !== G.user) assignRoles(+t);   /* 시즌 시작 역할 재배정: 오프시즌 배정(offseasonRest)은 G.year 증가 전이라 신인 경력(rkExp)이 한 해 밀려 1년차 배율이 새 신인 대신 2년차에 걸렸다(우리 팀은 normalizeUser에서 배정) */
-  G.mleUsed = false; return judgeRoles();
+  return judgeRoles();   /* MLE는 리그 연도(오프시즌)에 새로 생긴다(excLed) — 예전에는 개막에 다시 생겨 한 해에 두 번 쓸 수 있었다 */
 }
 function normalizeUser() {
   const t = G.user; if (t == null) return; const R = G.teams[t];
@@ -459,14 +504,18 @@ function contractOptions(p, Y, t) {   // 실제 계약의 선수/팀 옵션 (opt
    예전에는 1차 에이프런 아래이기만 하면 캡 위 팀도 어떤 FA든 요구액 그대로 데려가, 실제로는 캡 공간이 있는 팀에 가거나 MLE로 몸값을 낮춰야 할 선수가 강팀에 그대로 갔다.
    cap: 내줄 수 있는 최고액(요구액이 넘으면 늦은 시장 할인에 씀). 반환 { how, cap } 또는 null */
 function aiFaHow(t, p, pay, yi) {
-  const k = price(yi), room = P.CAP * k - pay, mle = !(G.aiMle && G.aiMle.y === yi && G.aiMle.t[t]), lim = Math.min(P.AP1 * k, typeof aiPayCap === 'function' && (G.user != null || G.fin) ? aiPayCap(t, yi) : 1e9, typeof glPayLim === 'function' ? glPayLim(t, yi) : 1e9);
+  const k = price(yi), room = P.CAP * k - pay, lim = Math.min(P.AP1 * k, typeof aiPayCap === 'function' && (G.user != null || G.fin) ? aiPayCap(t, yi) : 1e9, typeof glPayLim === 'function' ? glPayLim(t, yi) : 1e9);
   const minS = minPay(p, yi);
-  if (p.sal <= minS * 1.001 + 1e-6) return { how: 'min', cap: p.sal };
-  const opts = [];
-  if (room > minS && pay + Math.min(room, p.sal) <= lim + 1e-6) opts.push({ how: 'room', cap: room });
-  if (mle && pay + P.NTMLE * k <= P.AP1 * k && pay <= lim) opts.push({ how: 'ntmle', cap: Math.min(P.NTMLE * k, P.AP1 * k - pay) });
-  else if (mle && pay + P.TPMLE * k <= P.AP2 * k && pay <= lim) opts.push({ how: 'tpmle', cap: Math.min(P.TPMLE * k, P.AP2 * k - pay) });
-  if (!opts.length) return { how: 'min', cap: minS };
+  if (p.sal <= minS * 1.001 + 1e-6) return { how: 'min', cap: p.sal, yrs: 2 };
+  const opts = [], F = excFree(t, yi);
+  if (room > minS && pay + Math.min(room, p.sal) <= lim + 1e-6) opts.push({ how: 'room', cap: room, yrs: 5 });
+  if (pay <= lim) {
+    if (F.nt > 0 && pay + F.nt <= P.AP1 * k) opts.push({ how: 'ntmle', cap: F.nt, yrs: 4 });
+    else if (F.tp > 0 && pay + F.tp <= P.AP2 * k) opts.push({ how: 'tpmle', cap: F.tp, yrs: 2 });
+    if (F.bae > 0 && pay + F.bae <= P.AP1 * k) opts.push({ how: 'bae', cap: F.bae, yrs: 2 });
+    if (F.rm > 0) opts.push({ how: 'rmle', cap: F.rm, yrs: 3 });
+  }
+  if (!opts.length) return { how: 'min', cap: minS, yrs: 2 };
   return opts.sort((a, b) => b.cap - a.cap)[0];
 }
 /* 늦은 시장: 첫 번째 돌림에선 요구액 그대로, 두 번째부터 내줄 수 있는 돈이 요구액의 75%·50% 이상이면 그 돈에 계약한다(설계 추정 — 실제로도 여름이 지나며
@@ -519,7 +568,7 @@ function offseasonRest() {
         if (p.years <= 0) delete p.mxNo;
         if (p.ext && p.years <= 0) { if (typeof extActivate === 'function') extActivate(p, Y); else { p.sal = p.ext.sal; p.years = p.ext.years; p.ext = null; p.sched = null; } }   /* 연장 조건(인상·옵션·키커): cdetail.js */
         else if (sch && p.years > 0 && p.sched.length > 1) { p.sched.shift(); p.sal = p.sched[0]; }   // 실제 계약: 확정 연봉표 그대로 (명목 $)
-        else { p.sched = null; if (p.years > 0 && !p.rookie) p.sal *= 1.05; } }
+        else { p.sched = null; if (p.years > 0 && !p.rookie) p.sal *= raiseOf(p); } }
       if (rnd() < retireProb(p, R)) { R.splice(R.indexOf(p), 1); G.retired.push(`${p.name} (${p.age}세, ${typeof ABBR !== 'undefined' ? ABBR[+t] : t})`); if (G.retired.length > 40) G.retired.shift();
         if (+t === G.user && typeof addMsg === 'function') addMsg({ from: '구단 프런트', title: `은퇴 발표: ${p.name}`, body: `${p.name}(${p.age}세)이(가) 현역 은퇴를 발표했습니다. 로스터 자리가 하나 비었습니다.` });
         if (+t === G.user || (p.lastPpg || 0) >= 10 || (p.real && p.age >= 35)) say(`[은퇴] ${p.name}(${p.age}세)이(가) 은퇴를 발표했습니다${+t === G.user ? ' — 우리 구단 선수' : ''}`, +t === G.user ? 'hot' : 'news'); }
@@ -541,7 +590,7 @@ function offseasonRest() {
       if (keep) { const prev = p.sal; p.sal = o.sal; p.years = o.yrs; if (typeof markRS === 'function') markRS(p, +t, prev, Y + 1); if (p.rkExp && typeof rfaOpen === 'function') rfaOpen(p, Y + 1); } else { R.splice(R.indexOf(p), 1); p.team = null; p.sal = o.sal; p.years = o.yrs; p.exT = +t; p.exY = Y + 1; G.fa.push(p); } } }   /* exT·exY: 지난 시즌을 마친 팀 — 사인 앤 트레이드 자격(wait.js sntFrom) */
   G.coachNew = Object.keys(G.teams).map(Number).filter(t => rnd() < .16 || (G.wins[t] < 25 && rnd() < .3));
   if (typeof stfOffseason === 'function') stfOffseason();   /* 스태프: 우리 감독은 우리가 정한다 · AI 감독 교체 · 계약 만료 (staff.js) */
-  G.fa.sort((a, b) => b.est - a.est);
+  G.fa.sort((a, b) => b.est - a.est); excLed(0, Y + 1);   /* 새 리그 연도의 예외 장부를 연다(우리 MLE도 새로) */
   for (let pass = 0; pass < 3; pass++) for (const t of Object.keys(G.teams).map(Number).sort((a, b) => G.wins[a] - G.wins[b])) {
     const R = G.teams[t]; if (t === G.user || !G.fa.length || R.length >= (typeof aiStdTarget === 'function' ? aiStdTarget(t, Y + 1) : 15)) continue; const pay = payroll(t);   /* 택스 팀 다수는 15번째 자리를 비워 둔다(twoway.js aiStdTarget) */
     const elig = G.fa.filter(p => !(typeof buyoutBlock === 'function' && p.buyout && buyoutBlock(t, p)) && !p.slHold && aiFaFits(t, p, pay, Y + 1) && aiFaAfford(t, p, pay, Y + 1, pass));
@@ -551,7 +600,7 @@ function offseasonRest() {
       const h = aiFaHow(t, p, pay, Y + 1); p.sal = Math.min(p.sal, h.cap);   /* 수단 한도 안에서(늦은 시장이면 한도까지 낮춰) */
       if (h.how === 'room' && p.est >= 76) p.sal = Math.min(p.sal * 1.12, h.cap);   /* 캡 공간 팀의 웃돈(공간 안에서) */
       if (typeof glFaYears === 'function') p.years = glFaYears(t, p);   /* 캡 여유를 지키는 팀·탱킹 팀은 베테랑과 짧게 계약 */
-      if (h.how === 'ntmle' || h.how === 'tpmle') { if (!G.aiMle || G.aiMle.y !== Y + 1) G.aiMle = { y: Y + 1, t: {} }; G.aiMle.t[t] = h.how; }
+      p.years = Math.max(1, Math.min(p.years, h.yrs || 5)); excUse(t, h.how, p.sal, Y + 1);   /* 예외별 최대 기간 · 예외 장부(위 excLed) */
       G.fa.splice(G.fa.indexOf(p), 1); p.team = t; R.push(p); if (typeof markFA === 'function') markFA(p, t, Y + 1); } }
   for (const t in G.teams) { const R = G.teams[t]; if (+t === G.user) continue;
     while (R.length > 15) { const c = R.reduce((a, b) => (a.est + (a.rookie && a.pick && a.pick <= 30 ? 5 : 0)) < (b.est + (b.rookie && b.pick && b.pick <= 30 ? 5 : 0)) ? a : b); if (typeof cutPlayer === 'function') cutPlayer(+t, c, { kind: 'cut' }); else { R.splice(R.indexOf(c), 1); c.team = null; c.sal = 0; G.fa.push(c); } }

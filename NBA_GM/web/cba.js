@@ -6,14 +6,15 @@
    - 캡 홀드: 재계약 대기 명단(우리 권리 보유 중)의 선수마다 이전 연봉 × Full Bird 190%(이전 연봉 ≤ 리그 평균)/150%, Early 130%, Non 120%, 루키 계약이 끝난 1라운드 300%/250%, 최저~맥스 범위. 캡 공간(FA·오퍼시트)을 계산할 때만 페이롤에 더한다.
      권리 포기(Renounce)하면 홀드가 사라지고 선수는 즉시 FA(버드 권리 상실 — 다시 데려오려면 캡 공간·예외로).
    - 슈퍼맥스(지명선수 연장): 7~9년차, 최근 3시즌 MVP·DPOY·올-NBA 1회 이상, 이 팀과 FA 계약으로 온 선수가 아님(드래프트 팀 재직 또는 트레이드 후 1시즌+), 잔여 1~2년,
-     오프시즌~프리시즌(7/1~10/15 창구의 단순화). 캡의 35% × 최대 5년(연봉은 평탄화 — 8% 인상 미반영). 수락은 선수 만족도(숨김)에 따른다(룰 §79-B: 90+ 85%, 70~89 60%, 60 이하 거절).
+     오프시즌~프리시즌(7/1~10/15 창구의 단순화). 캡의 35% × 최대 5년(해마다 8% 인상, 2026-12-15 — 예전에는 5%). 수락은 선수 만족도(숨김)에 따른다(룰 §79-B: 90+ 85%, 70~89 60%, 60 이하 거절).
      AI 구단도 같은 자격·수락식(재정 위기 B·C 등급은 제시 안 함). 슈퍼맥스 선수는 트레이드에 본인 동의가 필요하다(행선지 전력 기준, 숨김).
    - 주 난수 미사용(hrand). coach.js 다음에 로드. */
 
 const SMAX_PCT = .35, HOLD_HI = 1.5, HOLD_LO = 1.9;
-function markFA(p, t, y) { p.fasY = y != null ? y : G.year; p.fasT = t; }   /* y: 계약이 시작되는 시즌(드래프트 뒤 연도 전환 전 offseasonRest에서 맺은 계약은 다음 시즌) */
+function markFA(p, t, y) { p.fasY = y != null ? y : G.year; p.fasT = t; delete p.rz; }   /* rz: 해마다 인상률(%) — FA·예외 계약은 5%(engine.js raiseOf) */   /* y: 계약이 시작되는 시즌(드래프트 뒤 연도 전환 전 offseasonRest에서 맺은 계약은 다음 시즌) */
 /* 재계약 표시(트레이드 제한, trade_talk.js tradeBlockWhy): 12월 15일, 20% 넘게 오르고 최저 연봉보다 크며 캡 위에서 맺은 버드 재계약은 1월 15일 */
-function markRS(p, t, prev, y) { const yy = y != null ? y : G.year, k = price(yy); p.rsY = yy; p.rsJ = prev > 0 && p.sal > prev * 1.2 + 1e-9 && p.sal > P.MINSAL * k * 1.01 && payroll(t) > P.CAP * k + 1e-6; }
+/* 버드 권리(Full·Early) 재계약은 해마다 8% 인상(2023 CBA), Non-Bird는 5% — 예전에는 모두 5%라 캡이 7%씩 오르는 동안 맥스 계약 비중이 해마다 줄었다 */
+function markRS(p, t, prev, y) { const yy = y != null ? y : G.year, k = price(yy); p.rsY = yy; if (birdType(p) !== 'non') p.rz = 8; else delete p.rz; p.rsJ = prev > 0 && p.sal > prev * 1.2 + 1e-9 && p.sal > P.MINSAL * k * 1.01 && payroll(t) > P.CAP * k + 1e-6; }
 /* 베테랑 연장 표시: 연장 뒤 트레이드 한도(첫해 20% 초과 인상·해마다 5% 초과 인상·4년 초과)를 넘으면 6개월 제한. 루키 스케일 연장은 해당 없음 */
 function extMark(p) { const e = p.ext; if (!e || p.rookie || typeof dOrd !== 'function') return; p.extD = dOrd(); p.extX = e.sal > p.sal * 1.2 + 1e-9 || e.years > 4 || (e.rs != null && e.rs > 5 + 1e-9); }
 function birdN(p) { const since = p.fasY != null ? p.fasY : -99, n = (p.hist || []).filter(h => h[0] >= since).length; if (p.fasY == null && p.real && n < 3) return { n: 3, est: true }; return { n, est: false }; }

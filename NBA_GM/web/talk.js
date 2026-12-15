@@ -183,9 +183,9 @@ function extTurn(c, p, pl, act) {
   gmLine(c, act); const H = c.hid, ag = G.people[c.who], k = act.k;
   const resFor = yrs => H.res * (yrs === H.yrs ? 1 : yrs < H.yrs ? 1 + (H.yrs - yrs) * (.03 + pl.security * .04) : 1 + (yrs - H.yrs) * .02) * (c.flags.roleOk ? .96 : 1);
   if (k === 'offer') {
-    const sal = Math.round(act.sal * 10) / 10, yrs = Math.round(act.yrs), mx = typeof maxFor === 'function' && p ? maxFor(p, G.year + 1) : P.MAXSAL * price(G.year + 1), mn = P.MINSAL * price(G.year + 1);
-    if (!(yrs >= 1 && yrs <= 5)) { say1(c, 'sys', '연장 기간은 1~5년만 가능합니다.'); return { ok: false }; }
-    if (!(sal >= mn && sal <= mx)) { say1(c, 'sys', `연봉은 ${fmt(mn)}~${fmt(mx)}(최대 연봉) 범위여야 합니다.`); return { ok: false }; }
+    const xc = typeof extCap === 'function' ? extCap(p) : { yrs: 5, sal: P.MAXSAL * price(G.year + 1), vet: false }, sal = Math.round(act.sal * 10) / 10, yrs = Math.round(act.yrs), mx = xc.sal, mn = P.MINSAL * price(G.year + 1);
+    if (!(yrs >= 1 && yrs <= xc.yrs)) { say1(c, 'sys', `연장 기간은 1~${xc.yrs}년만 가능합니다${xc.vet ? '(베테랑 연장 최대 4년 — 5년은 슈퍼맥스만)' : ''}.`); return { ok: false }; }
+    if (!(sal >= mn && sal <= mx + 1e-9)) { say1(c, 'sys', `연봉은 ${fmt(mn)}~${fmt(mx)}(${xc.vet && mx < maxFor(p, G.year + 1) - 1e-6 ? '베테랑 연장 첫해 한도: 현재 연봉·리그 평균 연봉 중 큰 값의 140%' : '최대 연봉'}) 범위여야 합니다.`); return { ok: false }; }
     const rs = act.rs, op = act.op, kk = act.kk, te = typeof extTermsErr === 'function' ? extTermsErr(yrs, rs, op, kk) : null; if (te) { say1(c, 'sys', te); return { ok: false }; }
     const mul = typeof extNeedMul === 'function' ? extNeedMul(yrs, rs, op, kk) : 1, terms = typeof extDesc === 'function' ? extDesc({ sal, yrs, rs, op, kk }) : `${fmt(sal)} × ${yrs}년`;
     const same = c.offer && c.offer.sal === sal && c.offer.yrs === yrs && c.offer.rs === rs && c.offer.op === op && c.offer.kk === kk, prev = c.offer; c.offer = { sal, yrs, rs, op, kk, rev: ++c.rev }; const resB = resFor(yrs), res = resB * mul;
@@ -230,7 +230,7 @@ function cmdExtend(c, p, pl) {
   const t = c.tent; if (!t || c.st !== 'tentative') return { ok: false, msg: '확정할 제안이 없습니다.' };
   if (p.team !== me()) return { ok: false, msg: '우리 팀 선수가 아닙니다.' }; if (p.ext) return { ok: false, msg: '이미 연장 계약이 있습니다.' };
   if (p.years > 1) return { ok: false, msg: '계약이 1년 이상 남아 아직 연장할 수 없습니다.' }; if (typeof trqOpen === 'function' && trqOpen(p)) return { ok: false, msg: '트레이드를 요청한 선수라 연장 협상에 응하지 않습니다.' };
-  const mx = typeof maxFor === 'function' ? maxFor(p, G.year + 1) : P.MAXSAL * price(G.year + 1); if (t.sal > mx + 1e-9 || t.yrs < 1 || t.yrs > 5) return { ok: false, msg: '규정 범위를 벗어난 조건입니다.' };
+  const xc = typeof extCap === 'function' ? extCap(p) : { yrs: 5, sal: P.MAXSAL * price(G.year + 1) }; if (t.sal > xc.sal + 1e-9 || t.yrs < 1 || t.yrs > xc.yrs) return { ok: false, msg: '규정 범위를 벗어난 조건입니다.' };
   { const te = typeof extTermsErr === 'function' ? extTermsErr(t.yrs, t.rs, t.op, t.kk) : null; if (te) return { ok: false, msg: te }; }
   p.ext = t.rs != null ? { sal: t.sal, years: t.yrs, rs: t.rs, opt: t.op || '', kk: t.kk || 0 } : { sal: t.sal, years: t.yrs }; p.flag = p.flag.filter(f => f !== 'ext_later'); if (typeof extMark === 'function') extMark(p);
   if (c.flags.roleOk && G.phase === 'reg' && 82 - G.S.day >= 15 && !G.promises.some(q => q.pid === p.id && q.st === 'open')) {
