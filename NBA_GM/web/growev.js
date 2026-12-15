@@ -191,23 +191,4 @@ function gevNote(p, k, x) {
   else if (k !== 'mte' && k !== 'sls' && (p.pick && p.pick <= 14 || p.est >= 76) && typeof say === 'function') say(`[성장] ${T[0]} (${typeof ABBR !== 'undefined' && typeof p.team === 'number' ? ABBR[p.team] : 'FA'})`, 'news');
 }
 
-/* ── 화면 ── */
-function gevCard(p) {   /* 선수 카드: 성장 이벤트 기록(말로만) + 멘토링 */
-  const L = (p.gev || []).filter(e => e.k !== 'mt'), pr = mtPairOf(p), mtees = mtPairs().filter(x => x.m === p.id).map(x => findPlayer(x.p)).filter(Boolean);
-  if (!L.length && !pr && !mtees.length) return '';
-  const row = e => `<div class="small">· ${typeof seasonLabel === 'function' ? seasonLabel(e.y) : e.y} 오프시즌 — <b>${GEV_KO[e.k]}</b>${e.m ? ` (${e.m})` : ''}</div>`;
-  return `<div class="card mt-10"><h3>성장 기록 <span class="r small muted">사건만 · 수치 비공개</span></h3>${L.map(row).join('')}
-    ${pr ? `<div class="small mt-6">멘토: <b>${(findPlayer(pr.m) || {}).name || '?'}</b> (${MT_TIER[pr.tier].ko}) · ${pr.n}/${MT_MAX_SEASONS}시즌</div>` : ''}${mtees.length ? `<div class="small mt-6">멘토 역할: ${mtees.map(q => q.name).join(', ')}</div>` : ''}</div>`;
-}
-function mentorCard() {   /* 직원·훈련 → 훈련 계획: 멘토 지정(§55 [멘토 지정] 선수명A → 선수명B) */
-  const u = me(), R = G.teams[u], mine = mtPairs().filter(x => x.t === u && mtValid(x));
-  const young = R.filter(p => p.age <= 24).sort((a, b) => b.est - a.est), sel = UI.mtSel && R.find(p => p.id === UI.mtSel) ? UI.mtSel : (young.find(p => !mtPairOf(p)) || young[0] || {}).id;
-  const mp = sel != null ? findPlayer(sel) : null, cands = mp ? mtCands(mp) : [];
-  const pairRows = mine.map(x => { const v = mtValid(x); return `<tr><td><b>${v.m.name}</b> → <b>${v.p.name}</b></td><td>${MT_TIER[x.tier].ko}</td><td class="r" data-l="진행">${x.n}/${MT_MAX_SEASONS}시즌</td><td>${btn('해제', 'mtdel', { s: 1, v: v.p.id })}</td></tr>`; }).join('');
-  return `<div class="card mt-10"><h3>멘토링 <span class="r small muted">룰 §55 · 다음 오프시즌 성장부터 반영</span></h3>
-  <div class="small muted">같은 포지션군(가드·윙·빅맨)에서 나이 7세 이상·평가 10 이상 차이 나는 선배를 24세 이하 선수의 멘토로 지정합니다. 등급(레전드·스타·베테랑)은 선배의 평가·경력과 코치진이 본 리더십으로 정해지고, 높을수록 성장과 2년차 슬럼프 예방에 도움이 됩니다. 최대 ${MT_MAX_SEASONS}시즌, 트레이드·방출 시 끝납니다. 효과 수치는 공개하지 않습니다.</div>
-  ${pairRows ? `<table class="mt-8"><tr><th>멘토 → 멘티</th><th>등급</th><th class="r">진행</th><th></th></tr>${pairRows}</table>` : '<div class="small mt-6 dim">지정된 멘토링이 없습니다.</div>'}
-  ${young.length ? `<div class="row mt-8"><select data-a="mtsel" aria-label="멘티 선택">${young.map(p => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${p.name} (${p.age}세 · ${GRP_KO[posGrp(p)]})${mtPairOf(p) ? ' · 멘토 있음' : ''}</option>`).join('')}</select>
-    ${cands.length ? cands.map(m => btn(`${m.name} — ${MT_TIER[mtTier(m)].ko}`, 'mtset', { s: 1, v: m.id + ':' + sel })).join(' ') : '<span class="small dim">조건에 맞는 선배가 없습니다.</span>'}</div>` : '<div class="small mt-6 dim">24세 이하 선수가 없습니다.</div>'}</div>`;
-}
 if (typeof module !== 'undefined') module.exports = { gevStep, boConds, mtTier };

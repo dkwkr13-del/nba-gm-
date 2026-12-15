@@ -28,18 +28,3 @@ function psMeetLine(p) {
   if (T.coach > .8) { psObs(p, 'coach', '+', '출전 시간 면담', '감독 지시는 따르고 있다고 말했다'); return ' 감독님 지시는 따르고 있습니다. 다만 제 역할이 궁금합니다.'; }
   return '';
 }
-function psSummary(L) {   // 관찰 단서 → 축별 말(숫자 없음)
-  const out = [];
-  for (const [ax, name] of PS_AX) {
-    const up = L.filter(o => o.k === ax + '+').length, dn = L.filter(o => o.k === ax + '-').length; if (!up && !dn) continue;
-    if (up && dn) out.push(`${name}: 단서가 엇갈림(+${up}/−${dn}) — 아직 판단하기 이르다`);
-    else { const k = ax + (up ? '+' : '-'), n = up || dn; out.push(n >= 2 ? `${name}: ${PS_WORD[k]} (추정 · 관찰 ${n}건)` : `${name}: ${PS_WORD[k]}일 수도 있다 (단서 1건)`); }
-  }
-  return out;
-}
-function psCard(p) {
-  if (G.user == null || !p) return ''; const L = (G.psObs && G.psObs[p.id]) || [], mine = p.team === G.user; if (!L.length && !mine) return '';
-  const sum = psSummary(L);
-  return `<div class="card mt-10"><h3>성향 관찰 <span class="r small muted">사건에서 드러난 단서만 · 추정</span></h3>${L.length ? `${sum.map(s => `<div class="small">· ${esc(s)}</div>`).join('')}<table class="mt-6">${L.slice().reverse().map(o => `<tr><td class="dim small">${esc(o.d.slice(2))}</td><td class="small muted">${esc(o.src)}</td><td class="small">${esc(o.txt)}</td></tr>`).join('')}</table>` : '<div class="small muted">아직 관찰된 단서가 없습니다. 면담·연장 협상·프리시즌 캠프·라커룸 이야기에서 드러납니다.</div>'}
-    <div class="small dim mt-6">성격 점수나 유형은 공개되지 않습니다. 단서는 우연일 수 있어 같은 방향이 쌓일수록 믿을 만해집니다.</div></div>`;
-}

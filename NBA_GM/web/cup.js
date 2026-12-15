@@ -92,13 +92,3 @@ function cupFinal(S) {
 /* 우리 팀 경기 표시용: 그날 경기가 컵 경기인지 */
 function cupTag(S, d, h, a) { if (!cupOn(S)) return ''; const C = S.cup, k = h + '_' + a;
   if (C.gd[d] && C.gd[d].includes(k)) return '컵 조별'; if (d === CUP_QF && (C.qf || []).some(p => p[0] === h && p[1] === a)) return '컵 8강'; if (d === CUP_SF && (C.sf || []).some(p => p[0] === h && p[1] === a)) return '컵 4강'; return ''; }
-function cupHtml() {
-  const S = G.S, u = typeof me === 'function' ? me() : G.user, hist = (G.cupHist || []).slice().reverse();
-  const H = hist.length ? `<h3 class="mt-14">역대 NBA 컵</h3>${hist.map(c => `<div>${2026 + c.y}-${String(2027 + c.y).slice(2)} <b>${TEAMS[c.w][1]}</b> ${c.s} ${TEAMS[c.l][1]} <span class="small muted">MVP ${c.mvp}</span></div>`).join('')}` : '';
-  if (!cupOn(S)) return `<div class="card"><h3>NBA 컵</h3><div class="small muted">11월 조별 리그 → 12월 8강·4강·결승(라스베이거스). 조별·8강·4강은 정규시즌 성적에 들어가고, 결승만 빠집니다.</div>${H || '<div class="scrow empty">아직 기록이 없습니다.</div>'}</div>`;
-  const C = S.cup, row = (r, i, g) => `<tr class="${r.t === u ? 'me' : ''}"><td class="dim">${i + 1}</td><td>${TEAMS[r.t][1]}</td><td class="r">${r.w}-${r.l}</td><td class="r">${r.pd > 0 ? '+' : ''}${r.pd}</td></tr>`;
-  const grp = `<div class="grid g2">${C.grp.map(g => `<div><b>${g.n}</b><table><tr><th></th><th>팀</th><th class="r">승-패</th><th class="r">득실</th></tr>${cupGrpTable(S, g).map((r, i) => row(r, i, g)).join('')}</table></div>`).join('')}</div>`;
-  const ko = C.g.filter(x => x.k !== 'g').map(x => { const w = x.ph > x.pa ? x.h : x.a, l = w === x.h ? x.a : x.h; return `<div style="${w === u || l === u ? 'color:var(--gold)' : ''}">${cupLab(x.k)} · <b>${TEAMS[w][1]}</b> ${Math.max(x.ph, x.pa)}-${Math.min(x.ph, x.pa)} ${TEAMS[l][1]}</div>`; }).join('');
-  const nxt = C.done ? `<div class="gold">우승 ${TEAMS[C.w][1]} · MVP ${(findPlayer(C.mvp) || {}).name || '-'}</div>` : C.fin ? `<div class="small">결승: ${C.fin.map(t => ABBR[t]).join(' vs ')} (12월 16일, 정규시즌 미반영)</div>` : C.qf ? '' : `<div class="small muted">조별 리그 경기일: 10월 31일 · 11월 6·13·19·26일. 조 1위 3팀 + 조 2위 중 최고 1팀이 컨퍼런스 8강.</div>`;
-  return `<div class="card"><h3>${typeof seasonLabel === 'function' ? seasonLabel() : ''} NBA 컵</h3>${nxt}${ko ? `<div class="mt-8">${ko}</div>` : ''}<div class="mt-8">${grp}</div><div class="small muted mt-8">상금(선수 1인당): 우승 $530,933 · 준우승 $212,373 · 4강 $106,187 · 8강 $53,093 — 리그가 선수에게 주며 구단 캡·재정과는 관계없습니다.</div>${H}</div>`;
-}

@@ -84,17 +84,6 @@ function dhScoutStats() {   /* 스카우트별 누적: 자기 평가(현재·상
       o.hn += hi.length; o.hg += hi.filter(x => x.g).length; o.ln += lo.length; o.lg += lo.filter(x => x.g).length; o.cl++; } }
   return Object.values(S).map(o => Object.assign(o, { cur: (G.scouts || []).some(x => String(x.id) === String(o.sid)), word: o.hn + o.ln < 12 ? '표본 부족' : (o.hg / o.hn - o.lg / o.ln >= .15 ? '높게 본 선수가 더 잘 풀림' : o.hg / o.hn - o.lg / o.ln <= -.05 ? '평가와 결과가 엇갈림' : '뚜렷한 경향 없음') }));
 }
-function dhScoutCard() {
-  const S = dhScoutStats(), n2 = dhList().filter(c => (c.k || 0) >= 2 && c.rows.some(r => r.sr)).length;
-  return `<div class="card mt-12"><h3>스카우트 적중 기록 <span class="r small muted">2시즌 이상 지난 클래스 ${n2}개 기준</span></h3>
-  ${S.length ? `<table class="mrows"><tr><th>스카우트</th><th>높게 본 쪽</th><th>낮게 본 쪽</th><th>경향</th></tr>${S.map(o => `<tr><td class="nm"><b>${esc(o.nm)}</b> <span class="small dim">${o.spec ? SPEC_KO[o.spec] || '' : ''}${o.cur ? '' : ' · 퇴사'}</span></td><td data-l="높게 본 쪽" class="small">${o.hn}명 중 주전급↑ ${o.hg}명</td><td data-l="낮게 본 쪽" class="small">${o.ln}명 중 주전급↑ ${o.lg}명</td><td data-l="경향" class="small">${o.word}</td></tr>`).join('')}</table>`
-  : '<div class="scrow empty">드래프트 지명자 중 2시즌이 지난 클래스가 생기면, 스카우트별로 자기 평가의 상위·하위 절반이 실제로 어떻게 풀렸는지 집계합니다.</div>'}
-  <div class="small dim mt-6">각 스카우트가 보고서를 올린 드래프트 지명자 기준이며, 자기 평가(현재·상한 평균)의 상위 절반과 하위 절반으로 나눈 결과입니다. 출전 기회·성장·부상에 좌우되는 공개 기록이라 표본이 작으면 참고만 하세요. 경향 구분(표본 12명 이상)은 설계 추정입니다.</div></div>`;
-}
-function dhBoardCard(c) {
-  const B = dhBoardStats(c); if (!B) return c.rows.some(r => r.bd) ? '<div class="small dim mt-6">우리 보드: 첫 시즌을 치른 뒤부터 결과와 비교합니다.</div>' : '<div class="small dim mt-6">이 클래스는 우리 보드 기록이 없습니다.</div>';
-  return `<div class="small mt-6"><b>우리 보드</b> 상위 10명 중 주전급↑ ${B.top.g}명${B.hi.n ? ` · 시장(공개 빅보드)보다 5순위 이상 높게 본 ${B.hi.n}명 중 ${B.hi.g}명` : ''}${B.lo.n ? ` · 5순위 이상 낮게 본 ${B.lo.n}명 중 ${B.lo.g}명` : ''}${c.k < 2 ? ' <span class="dim">(첫 시즌 기준 참고)</span>' : ''}</div>`;
-}
 /* 1·3·5·10년 뒤 소식함 재평가(스카우트팀): 공개 기록 기준 스틸·버스트·우리 지명자 결과 */
 const DH_REVIEW_YEARS = [1, 3, 5, 10];
 function dhReview(c) {
@@ -110,42 +99,5 @@ function dhClassSum(c) {
   const T = {}; let n = 0; for (const r of c.rows) { const k = dhTier(c, r); if (!k) continue; T[k] = (T[k] || 0) + 1; n++; }
   const F = {}; for (const r of c.rows) if (r.n > 30) F[r.f] = (F[r.f] || 0) + 1;
   return { T, F, n };
-}
-function dhCur(r) {
-  if (r.pass) return '<span class="dim">—</span>'; const p = findPlayer(r.id), st = dhStatus(p);
-  if (!p) return r.s ? '<span class="dim">은퇴·리그 이탈</span>' : '<span class="dim">확인 불가</span>';
-  return st.k === 'nba' ? `${logo(st.t, 'sm')} ${ABBR[st.t]}` : st.k === 'tw' ? `${ABBR[st.t]} <span class="small dim">투웨이</span>` : st.k === 'stash' ? `${ABBR[st.t]} <span class="small dim">보유권(해외)</span>` : '<span class="small">FA</span>';
-}
-function dhRow(c, r) {
-  const me_ = r.t === me(), tier = dhTier(c, r), vd = dhVerdict(c, r, tier), s = r.s, live = r.id != null && findPlayer(r.id);
-  if (r.pass) return `<tr class="${me_ ? 'me' : ''}"><td class="nm"><span class="dim">${r.n}</span> <span class="muted">지명 포기${r.cash ? ' (현금 수령)' : ''}</span></td><td data-l="지명">${logo(r.t, 'sm')} ${ABBR[r.t]}</td></tr>`;
-  const df = r.bb ? r.bb - r.n : 0, honor = s && (s.as || s.a || s.mvp) ? [s.as ? `올스타 ${s.as}` : '', s.a ? `올-NBA ${s.a}` : '', s.mvp ? `MVP·DPOY·파이널MVP ${s.mvp}` : ''].filter(Boolean).join(' · ') : '';
-  return `<tr class="${me_ ? 'me' : ''}"><td class="nm ${live ? 'clk' : ''}" ${live ? `data-a="player" data-v="${r.id}"` : ''}><span class="dim">${r.n}</span> <b>${esc(r.name)}</b> <span class="small dim">${r.pos} · ${r.age}세</span></td>
-  <td data-l="지명">${logo(r.t, 'sm')} ${ABBR[r.t]}${r.via != null ? ` <span class="dim small">(${ABBR[r.via]} 픽)</span>` : ''}${r.rt != null ? ` <span class="small dim">→ ${ABBR[r.rt]} 권리</span>` : ''}</td>
-  <td data-l="빅보드" class="small">${r.bb ? `${r.bb}위${dvTag(df)}` : '<span class="dim">—</span>'}${r.bd ? `<div class="dim">우리 ${r.bd}위${r.wk ? ' · 워크아웃' : ''}</div>` : ''}</td>
-  <td data-l="진로" class="small">${DH_FATE_KO[r.f]}</td><td data-l="현재" class="small">${dhCur(r)}</td>
-  <td data-l="최근 시즌" class="small">${c.k && s && s.k !== 'out' && s.mpg ? `${s.ppg}점 · ${s.mpg}분${honor ? ` <span class="gold">${honor}</span>` : ''}` : c.k && s && s.k === 'out' ? '<span class="dim">기록 종료</span>' : '<span class="dim">—</span>'}</td>
-  <td data-l="${c.k}년 뒤" class="small">${tier ? DH_TIER[tier][1] : '<span class="dim">첫 시즌 전</span>'}${vd ? ` <span class="${vd === 'bust' || vd === 'down' ? 'bad' : 'good'}">${DH_V_KO[vd]}</span>` : ''}</td></tr>`;
-}
-function dhPage() {
-  const L = dhList(); if (!L.length) return `<div class="card"><h3>드래프트 결과</h3><div class="scrow empty">아직 마친 드래프트가 없습니다. 드래프트가 끝나면 60순번 결과와 2라운드 지명자의 진로가 여기에 쌓입니다.</div></div>`;
-  let y = UI.dhy; if (!L.some(c => c.y === y)) y = L[L.length - 1].y; const c = L.find(x => x.y === y), sm = dhClassSum(c), f = UI.dhf || 'all';
-  const r1 = c.rows.filter(r => r.n <= 30), r2 = c.rows.filter(r => r.n > 30 && (f === 'all' || r.f === f));
-  const head = `<tr><th>순번·선수</th><th>지명</th><th>빅보드</th><th>진로</th><th>현재</th><th>최근 시즌</th><th>${c.k ? c.k + '년 뒤' : '재평가'}</th></tr>`;
-  const mine = c.rows.filter(r => r.t === me() && !r.pass).map(r => `${r.n}순위 ${esc(r.name)}`).join(', ');
-  const fkeys = ['std', 'tw', 'ng2', 'camp', 'stash', 'pass', 'x'].filter(k => sm.F[k]);
-  const tsum = Object.keys(DH_TIER).sort((a, b) => DH_TIER[b][0] - DH_TIER[a][0]).filter(k => sm.T[k]).map(k => `${DH_TIER[k][1]} ${sm.T[k]}명`).join(' · ');
-  return `<div class="card"><h3>드래프트 결과 <span class="r small muted">${L.length}개 클래스 보관 · 공개 기록 기준</span></h3>
-  <div class="fbar">${L.slice().reverse().map(x => `<button class="fchip ${x.y === y ? 'on' : ''}" data-a="dhy" data-v="${x.y}" aria-pressed="${x.y === y}">${x.lb}</button>`).join('')}</div>
-  <div class="small mt-8"><b>${c.lb} 드래프트</b> · 지명 ${c.rows.filter(r => !r.pass).length}명${mine ? ` · 우리 지명: ${mine}` : ''}</div>
-  <div class="small mt-4">${c.k ? `${c.k}시즌을 마친 뒤의 관측입니다 — ${tsum || '기록 없음'}.` : '아직 첫 시즌을 치르기 전입니다. 시즌을 마치면 출전·이력으로 재평가합니다.'}</div>
-  <div class="small dim mt-4">재평가는 공개 기록(출전 시간·올스타·올-NBA 이력)만으로 나눈 설계 추정 구간입니다. 진로는 지명 직후 계약 발표 기준입니다.</div>
-  ${dhBoardCard(c)}</div>
-  ${dhScoutCard()}
-  <div class="card mt-12"><h3>1라운드 <span class="r small muted">1~30번</span></h3><table class="mrows">${head}${r1.map(r => dhRow(c, r)).join('')}</table></div>
-  <div class="card mt-12"><h3>2라운드 진로 <span class="r small muted">31~60번</span></h3>
-  <div class="small">${fkeys.map(k => `${DH_FATE_KO[k]} ${sm.F[k]}명`).join(' · ') || '—'}</div>
-  <div class="fbar mt-8"><button class="fchip ${f === 'all' ? 'on' : ''}" data-a="dhf" data-v="all" aria-pressed="${f === 'all'}">전체</button>${fkeys.map(k => `<button class="fchip ${f === k ? 'on' : ''}" data-a="dhf" data-v="${k}" aria-pressed="${f === k}">${DH_FATE_KO[k]}</button>`).join('')}</div>
-  <table class="mrows mt-8">${head}${r2.map(r => dhRow(c, r)).join('') || '<tr><td class="muted">해당하는 지명자가 없습니다.</td></tr>'}</table></div>`;
 }
 if (typeof module !== 'undefined') module.exports = { dhFate, dhTier, dhScoutStats, dhBoardStats };

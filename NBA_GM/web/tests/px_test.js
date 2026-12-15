@@ -7,7 +7,7 @@ const { chromium } = require('playwright'); const path = require('path');
   const R = await pg.evaluate(() => {
     const out = [], ok = (id, c, n) => out.push([id, !!c, n || '']); localStorage.clear();
     previewLeague(5, 'real'); startGame(2, 5); G.easy = true; let n = 0; while (G.phase !== 'reg' && n++ < 400) stepOne();
-    const snap = JSON.stringify(G), rs0 = RNG.s, fresh = () => { G = JSON.parse(snap); RNG.s = rs0; G.easy = true; PX_REF = null; };
+    const snap = JSON.stringify(G), rs0 = RNG.s, fresh = () => { G = JSON.parse(snap); RNG.s = rs0; G.easy = true; delete G.pxRef; };
     const ctx0 = (seed, o = {}) => Object.assign({ seed, fo: null, e: 0, pace: 0, cl: [0, 0] }, o);
     const sim = (h, a, N, o = {}, each) => { const S = G.S; let w = 0, ph = 0, pa = 0; for (let k = 0; k < N; k++) { const r = pxGame(S, h, a, ctx0(9000 + k, o)); if (r.ph > r.pa) w++; ph += r.ph; pa += r.pa; if (each) each(r); } return { w: w / N, ph: ph / N, pa: pa / N }; };
     // X1 재현·난수: 같은 시드 = 같은 경기, playGame 한 판이 쓰는 주 난수는 1회

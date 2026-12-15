@@ -283,6 +283,13 @@ function label(p, t = G.year) {
   if (d <= -Math.max(.15 * p.sal, .01 * cap)) return '악성';
   return '적정';
 }
+/* 시장 예상 요구액(2026-12-15): 아직 요구액을 내지 않은 FA를 화면에 보여 줄 때 쓰는 기댓값 — 난수를 쓰지 않는다(marketOffer의 잡음·추첨을 평균으로).
+   실제 요구액은 협상·영입 시점에 marketOffer로 정해진다(화면을 연다고 시뮬레이션이 바뀌지 않게) */
+function marketEst(p, t) {
+  const est = p.ovr + .1 * 3.5; let yrs = p.age <= 27 ? 4 : p.age <= 31 ? 3 : 2; if (est < 73) yrs = Math.min(yrs, 2);
+  let o = est, num = 0, den = 0; for (let k = 0; k < yrs; k++) { num += FV(o) * Math.pow(P.GROW, k) * Math.pow(.92, k); den += Math.pow(1.05, k) * Math.pow(.92, k); o += driftExp(p.age + k); }
+  const sal = clamp(num / den * price(t), minHit(p, t, yrs), typeof maxFor === 'function' ? maxFor(p, t) : P.MAXSAL * price(t)); return { sal, yrs, est };
+}
 function marketOffer(p, t, bubble = 0) {
   let est = p.ovr + gauss(0, 1.4) + bubble + (rnd() < .10 ? uni(2, 5) : 0);
   let yrs = p.age <= 27 ? pick([4, 5]) : p.age <= 31 ? pick([3, 4]) : pick([1, 2]); if (est < 73) yrs = Math.min(yrs, 2);
@@ -598,7 +605,6 @@ function injBodyRec(p, txt, g) {
   b.n++; b.g += g === 999 ? 82 : g; b.s = Math.round((b.s + (g === 999 ? 2 : g >= 31 ? 1.6 : g >= 13 ? 1.3 : g >= 2 ? 1 : .3)) * 10) / 10; b.y = G.year;
 }
 const injBodyMul = (p, i) => { const b = p && p.injB && p.injB[i]; return b ? 1 + .5 * Math.min(4, b.s) : 1; };
-function injBodyTxt(p) { const B = p.injB; if (!B) return ''; return Object.keys(B).map(Number).sort((a, b) => B[b].n - B[a].n || B[b].g - B[a].g).map(i => `${INJ_BODY[i]} ${B[i].n}회(누적 ${B[i].g}경기)${injBodyMul(p, i) >= 2 ? ' <span class="bad">재부상 위험</span>' : ''}`).join(' · '); }
 /* u: [0,1) 난수 함수(정규시즌 rnd, 플레이오프는 해시). ill: 질병이면 1~3경기. p: 선수(부위별 병력 반영, 없으면 예전 그대로). 반환 {g, txt, mt} — mt: 'acl' | 'ach' | 'oth' (시즌 아웃만) */
 function injRoll(u, ill, p) {
   if (ill) return { g: 1 + Math.floor(u() * u() * 3), txt: ILL_TXT[Math.floor(u() * ILL_TXT.length)] };
@@ -711,13 +717,12 @@ const PX = { pace: 98.2, poPace: 93.8, poTo: 1.035, poStl: .86, poEff: .915, poA
    kOff 전체 효율 · kT 막판 1~3점 뒤진 공격 집중 · kB 블록 · kL 점수 차 10점당 · lgStl·lgAst 코트 위 STL%·AST% 합 기준 · ftOr 자유투 뒤 공격 리바운드 배율 · eR·eA 리바·어시 기록 집중 지수 */
 function pxRng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const pxSig = x => 1 / (1 + Math.exp(-x)), pxLog = p => Math.log(p / (1 - p));
-let PX_REF = null;
 function pxRef() {   /* 리그 기준 수비 능력치(코트 위 평균 비교용): 팀별 OVR 상위 8명 평균 — 해마다 다시 */
-  const k = G.year + '|' + (G.S ? 1 : 0); if (PX_REF && PX_REF.k === k) return PX_REF; let n = 0, a = 0, b = 0;
+  const k = G.year + '|' + (G.S ? 1 : 0), c = G.pxRef; if (c && c.k === k) return c;   /* 게임 상태(G.pxRef)에 둔다 — 전에는 모듈 변수라 같은 페이지의 다른 리그 값을 다시 쓰고, 저장을 불러오면 시즌 중간 로스터로 다시 계산돼 결과가 달라졌다 */ let n = 0, a = 0, b = 0;
   for (const t in G.teams) for (const p of G.teams[t].slice().sort((x, y) => y.ovr - x.ovr).slice(0, 8)) { const d = pxDef(p); a += d[0]; b += d[1]; n++; }
   let sp = 0, hd = 0, nt = 0; for (const t in G.teams) { const L = G.teams[t].slice().sort((x, y) => y.ovr - x.ovr), L8 = L.slice(0, 8), L5 = L.slice(0, 5); if (!L5.length) continue; nt++;
     sp += L8.reduce((s, p) => { const b = rtBox(p); return s + pxSc(clamp(b.t3, 0, .95), clamp(b.p3, .15, .5)); }, 0) / L8.length * 5; hd += Math.max(...L5.map(p => pxDef(p)[1])); }   /* 리그 기준 공간(코트 위 슈터 값 합)·도움 수비수(주전 5명 중 골밑 수비 최고) */
-  return (PX_REF = { k, dP: n ? a / n : 55, dI: n ? b / n : 55, sp: nt ? sp / nt : 3, hd: nt ? hd / nt : 62 });
+  return (G.pxRef = { k, dP: n ? a / n : 55, dI: n ? b / n : 55, sp: nt ? sp / nt : 3, hd: nt ? hd / nt : 62 });
 }
 function pxSc(t3, p3) { return clamp(t3 / PX.sc3, 0, 1) * clamp((p3 - .31) / .06, 0, 1); }   /* 슈터 값 0~1(공간): 3점 비중 0.35 이상·3P% 0.37 이상이면 1 — 수비가 떨어질 수 없는 선수 */
 const pxPn = p => { const q = String(posP(p)); return q[0] === 'C' ? 5 : q === 'PF' ? 4 : q === 'SF' ? 3 : q === 'SG' ? 2 : q === 'PG' ? 1 : q[0] === 'G' ? 1.5 : q[0] === 'F' ? 3.5 : 3; };   /* 포지션 번호(매치업 짝짓기) */

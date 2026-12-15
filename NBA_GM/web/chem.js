@@ -139,17 +139,4 @@ function chemMeetLine(p, pl) {
 /* FA: 라커룸 평판이 나쁜 팀은 이기고 싶어 하는 선수가 꺼린다(wait.js FA 답변에서 사용) */
 function chemFaWorry(p) { const u = G.user, C = ensureChem(), w = chWord(chemOf(u) + ((C && C.shock[u]) || 0)), tr = chTraits(p); return (w === '독성' || w === '균열') && tr.winning > .6 ? w : null; }
 
-// ── 화면: 선수단 '라커룸' 카드 (말·사건만) ──
-function chemTrend(u) { const C = ensureChem(), tg = chTarget(u).v + (C.shock[u] || 0), v = chemOf(u) + (C.shock[u] || 0); return tg - v > 4 ? '좋아지는 중' : v - tg > 4 ? '나빠지는 중' : '큰 변화 없음'; }
 function chemSocial(p) { const T = chTraits(p), L = []; if (T.lead > .75 && p.age >= 27) L.push('리더형'); if (T.temper > .78) L.push('다혈질'); if (T.ego > .8) L.push('자기주장 강함'); if (T.ego < .25 && T.winning > .6) L.push('팀 우선'); if (T.tone === '유머러스') L.push('분위기 메이커'); return L; }
-function chemCard() {
-  const C = ensureChem(), u = G.user; if (!C || u == null) return ''; const v = chemOf(u) + (C.shock[u] || 0), w = chWord(v), cls = w === '단단함' || w === '좋음' ? 'good' : w === '보통' ? '' : 'warn';
-  const why = chWhyWords(u).slice(0, 4), news = G.teams[u].filter(p => (p.chG || 0) < 15 && p.chT === u).map(p => p.name), K = C.known.filter(k => k.y === G.year && [k.a, k.b].every(id => { const q = findPlayer(id); return q && q.team === u; })).slice(-4);
-  const ld = chLeaders(u).map(p => p.name);
-  return `<div class="card mb-12"><h3>라커룸 분위기 <span class="tag ${cls}">${w}</span> <span class="r small muted">${chemTrend(u)} · 코치진 보고(숫자 비공개)</span></h3>
-    <div class="small">${why.length ? why.map(x => '· ' + esc(x)).join('<br>') : '· 아직 판단할 만큼 경기를 치르지 않았습니다.'}</div>
-    ${news.length ? `<div class="small mt-6">적응 중인 새 얼굴: ${news.map(esc).join(', ')}</div>` : ''}${ld.length && !why.some(x => /라커룸 리더/.test(x)) ? `<div class="small mt-6">라커룸 리더: ${ld.map(esc).join(', ')}</div>` : ''}
-    ${K.length ? `<div class="small mt-6">드러난 마찰: ${K.map(k => `${esc(findPlayer(k.a).name)} ↔ ${esc(findPlayer(k.b).name)} (${CH_WHY[k.why] || '불화'} · ${esc(k.how)})`).join(', ')}</div>` : ''}
-    ${C.log.length ? `<div class="small muted mt-6">최근: ${C.log.slice(-3).reverse().map(l => `${l.d.slice(5)} ${esc(l.txt)}`).join(' / ')}</div>` : ''}
-    <div class="small dim mt-6">분위기는 경기력에 작게 반영됩니다. 선수 성향·궁합 점수는 공개되지 않으며, 마찰은 사건이나 면담으로 드러난 것만 표시합니다.</div></div>`;
-}

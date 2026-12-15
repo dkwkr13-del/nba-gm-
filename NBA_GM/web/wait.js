@@ -119,8 +119,6 @@ function waitDecide(m, key) {
 }
 function waitCancel(id) { const o = (G.dealWait || []).find(x => x.id === +id); if (!o || o.st !== 'open') return { ok: false, msg: '철회할 제안이 없습니다.' }; o.st = 'withdrawn'; o.d1 = dateStr(); if (o.kind === 'fa' && typeof rmFaResolve === 'function') rmFaResolve(o, 'withdrawn'); return { ok: true, msg: `${o.name}에게 보낸 제안을 철회했습니다.` }; }
 const DW_ST = { open: '답 대기', agreed: '동의 — 서명 대기', signed: '서명 완료', declined: '거절', lost: '다른 구단과 계약', gone: '시장에서 사라짐', withdrawn: '철회', dropped: '없던 일로 함', failed: '서명 실패', countered: '역제안 도착' };
-function waitCard() { const L = (G.dealWait || []).filter(o => o.st === 'open' || o.st === 'agreed' || o.st === 'countered' || (o.d1 && o.d1 === dateStr())).slice(-8).reverse(); if (!L.length) return '';
-  return `<div class="card mb-12"><h3>보낸 계약 제안 <span class="r small muted">답은 1~3일 뒤 소식함으로</span></h3><table>${L.map(o => `<tr><td>${esc(o.name)}</td><td class="small">${o.kind === 'fa' ? 'FA' : '재계약'} · ${mon(o.sal)}×${o.yrs}년${o.T && o.T.opt ? ' ' + o.T.opt : ''}${o.T && o.T.ntc ? ' · NTC' : ''}</td><td class="small"><span class="tag ${o.st === 'agreed' ? 'good' : o.st === 'open' || o.st === 'countered' ? 'gold' : 'muted'}">${DW_ST[o.st]}</span>${o.st === 'open' ? ` <span class="dim">${waitLeft(o)}일 안</span>` : ''}</td><td class="r">${o.st === 'open' ? btn('철회', 'dwx', { s: 1, v: o.id }) : o.st === 'agreed' ? btn('소식함에서 서명', 'gotoinbox', { s: 1 }) : o.st === 'countered' ? btn('소식함에서 답', 'gotoinbox', { s: 1 }) : ''}</td></tr>`).join('')}</table></div>`; }
 
 // ── FA 조건 협상 (룰_트레이드FA §67-N) — 연봉·기간·마지막 해 옵션·트레이드 거부권을 사용자가 정하고 선수가 수락/역제안/거절 ──
 /* 맥스 연봉(2023 CBA Article II): 경력 0~6년 캡의 25%, 7~9년 30%, 10년 이상 35% */

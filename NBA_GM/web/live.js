@@ -5,16 +5,6 @@
    - 시각: 엔진은 포제션 시작 시각만 안다. 한 포제션 안의 사건은 다음 포제션 시작까지 고르게 나눠 보여 준다(화면용 근사).
    - 슛 위치: 엔진은 구역(골밑 0~3피트·근거리 3~10피트·중거리 10피트~3점 선 안·3점)만 정한다. 점의 정확한 자리는 구역 안에서 기록 순번 해시로 찍는다(화면용, 결과와 무관).
      3점 중 코너 비율 25%는 설계 추정(실제 리그 코너 3점 비중 자료를 여기서 열지 못함). */
-const LV_B = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_', LV_KEEP = 10, LV_CORNER = .25;
-const LV_I = (() => { const m = {}; for (let i = 0; i < 64; i++) m[LV_B[i]] = i; return m; })();
-function lvPack(EV, TM, ot) {   /* 엔진 기록 → 저장용 {e, p(선수 id), n(이름), sl(1분 단위 코트 위 5명 + 연장 5명), ot} */
-  let e = ''; for (const v of EV) e += LV_B[v & 63];
-  const sl = TM.map(k => k.SL.map(I => { let s = ''; for (let j = 0; j < 5; j++) s += I[j] != null ? LV_B[I[j]] : '.'; return s; }).join('') + (k.OT ? '|' + k.OT.map(i => LV_B[i]).join('') : ''));
-  return { e, p: TM.map(k => k.act.map(p => p.id)), n: TM.map(k => k.act.map(p => p.name)), sl, ot };
-}
-function lvTrim(L) {   /* 정규시즌 기록은 최근 LV_KEEP경기만 사건 기록을 남긴다(세이브 크기) */
-  let n = 0; for (let i = L.length - 1; i >= 0; i--) if (L[i].ev) { if (++n > LV_KEEP) L[i].ev = null; }
-}
 function lvDecode(P) {   /* 저장 문자열 → 사건 목록 [{t, c, k, i, x, y}] — 포제션 안 사건 시각은 다음 포제션까지 고르게 나눈다 */
   if (!P || !P.e) return []; const s = P.e, R = [], poss = []; let cur = null;
   for (let j = 0; j + 3 < s.length; j += 4) { const v = LV_I[s[j]], c = v >> 1, k = v & 1, i = LV_I[s[j + 1]], x = LV_I[s[j + 2]], y = LV_I[s[j + 3]];
@@ -144,7 +134,7 @@ function lvSync(g, st) {   /* 끝난 쿼터 수를 경기센터 쿼터 표(UI.mo
 function lvTick() {
   const st = lvActive(); if (!st || !st.play) { lvStop(); return; } const g = lvGame(); if (!g || !g.ev) { lvStop(); return; } const E = lvEvents(g);
   const K = lvKeep(g, st); if (K) { const nx = K.find(j => j >= st.c); st.c = nx == null ? E.length : nx + 1; } else st.c = Math.min(E.length, st.c + 1); if (st.c >= E.length) st.play = false;
-  if (lvSync(g, st) || !st.play) { lvRender(); return; } const el = document.getElementById('lvLive'); if (el) el.outerHTML = lvLive(g, st); else lvRender();
+  if (lvSync(g, st) || !st.play) { lvRender(); return; } const el = document.getElementById('lvLive'); if (el) el.outerHTML = viewSandbox(() => lvLive(lvGame(), st)); else lvRender();
 }
 function lvRender() {   /* 쿼터가 바뀌어 경기센터 전체를 다시 그릴 때 보던 자리(스크롤)를 지킨다 */
   const m = typeof document !== 'undefined' && document.querySelector ? document.querySelector('#modal .modal') : null, y = m ? m.scrollTop : 0; render();

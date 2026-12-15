@@ -129,14 +129,4 @@ function campReg() {   // startReg에서 G.S 생성 뒤
 function campRegDay() {   // 정규시즌 하루 뒤: 기한이 지난 몸 상태 효과 되돌리기
   const S = G.S; if (!S) return; for (const p of allPlayers().concat(G.fa, Object.values(G.tw || {}).flat())) { const s = p.shape; if (s && s.on && s.y === G.year && S.day >= s.until) { p.ovr -= s.d; s.on = false; } }
 }
-function campCard() {
-  const C = campNow(); if (!C || G.phase !== 'pre') return ''; const u = me(), B = C.g || C.evald ? campBubble(u) : [], rec = C.rec[u];
-  const tag = p => p.e10 ? 'Exhibit 10' : p.tw ? '투웨이' : guarNG(p) ? '비보장' : '보장';
-  const act = p => p.e10 || p.tw ? '' : `${guarNG(p) && twEligible(Object.assign({}, p, { tw: false, team: null })) ? `<button class="btn s" data-a="camptw" data-v="${p.id}" ${twOf(u).length >= TW_MAX ? 'disabled' : ''}>투웨이로</button> ` : ''}<button class="btn s d" data-a="waivem" data-v="${p.id}">방출</button>`;
-  const shp = campPool(u).filter(p => p.shape && p.shape.y === G.year && p.shape.k !== 'norm');
-  return `<div class="card" style="margin-bottom:12px"><h3>트레이닝 캠프 <span class="r">${G.t}일차 · 프리시즌 ${C.g}/${CAMP_PRE_DAYS.length}경기${rec ? ` (${rec[0]}승 ${rec[1]}패, 비공식)` : ''} · 정규 ${G.teams[u].length}/15 · 투웨이 ${twOf(u).length}/${TW_MAX}</span></h3>
-  ${shp.length ? `<div class="small">몸 상태: ${shp.map(p => `${esc(p.name)} <span class="${p.shape.k === 'good' ? 'good' : 'bad'}">${SHAPE_KO[p.shape.k]}</span>`).join(' · ')}</div>` : ''}
-  ${B.length ? `<table class="mt-8"><tr><th>로스터 경쟁</th><th>계약</th><th class="r">OVR</th><th>프리시즌</th><th>코치 평가</th><th></th></tr>${B.map(p => `<tr><td class="clk" data-a="player" data-v="${p.id}">${esc(p.name)} <span class="dim small">${posKo(p)}</span>${C.star[u] === p.id ? ' ⭐' : ''}</td><td class="small">${tag(p)}</td><td class="r">${ovrShow(p)}</td><td class="small">${preLine(p.pre && p.pre.y === G.year ? p.pre : null)}</td><td class="small">${C.evald ? BUBBLE_KO[bubbleOf(p, u)] : '평가 중'}</td><td>${act(p)}</td></tr>`).join('')}</table>` : `<div class="small muted">로스터 경쟁은 캠프 ${CAMP_EVENT_DAY}일차에 시작합니다.</div>`}
-  <div class="small dim mt-6">프리시즌 기록은 게임 내 시뮬 결과(관측값, 순위 미반영). 코치 평가는 ${CAMP_EVAL_DAY}일차에 나오며 훈련·프리시즌 관찰 의견입니다. 비보장 = 프리시즌 중 최저 연봉 1년 비신인 계약(방출 비용 없음).</div></div>`;
-}
 if (typeof module !== 'undefined') module.exports = { campScore };

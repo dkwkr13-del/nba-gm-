@@ -43,13 +43,5 @@ function pstLine(p) {
 /* 스카우트 반영용 관측: 기록에서 읽는 현재 기량과 그 불확실성 */
 function pstObs(p) { const L = pstLine(p); return L ? { est: L.z, sdN: L.sd } : null; }
 const pstPct = x => (x * 100).toFixed(1) + '%';
-function pstText(p, short) {
-  const L = pstLine(p); if (!L) return short ? '<span class="dim">시즌 전</span>' : '';
-  if (short) return `${L.pts}점 ${L.reb}리 ${L.ast}어`;
-  return `<div class="card mt-10"><h3>이번 시즌 기록 <span class="r small muted">${L.lg} · ${L.g}경기${L.K < 6 ? ' (시즌 중)' : ''}</span></h3>
-  <div class="small">${L.mpg}분 · <b>${L.pts}점</b> · ${L.reb}리바운드 · ${L.ast}어시스트 · ${L.stl}스틸 · ${L.blk}블록</div>
-  <div class="small">야투 ${pstPct(L.fg)} · 3점 ${L.tp != null ? `${pstPct(L.tp)} (경기당 ${L.tpa}개 시도)` : '거의 안 던짐'} · 자유투 ${pstPct(L.ft)}</div>
-  <div class="small muted mt-6">${L.k === '해외' ? '성인 프로 리그라 출전 시간과 득점이 대학보다 적게 나옵니다.' : L.k === '프렙' ? '상대 수준이 낮아 기록이 실력을 덜 말해 줍니다.' : '같은 실력이면 나이 많은 선수가 대학에서 더 많이 넣습니다.'} 모든 구단이 보는 공개 기록이라 우리와 다른 구단 평가에 함께 반영됩니다.</div></div>`;
-}
 /* 대학 시즌 구간이 바뀌는 날 우리 종합 평가를 다시 계산(기록이 쌓인 만큼 반영) */
 function pstTick() { if (!G || G.phase !== 'reg' || !G.scout || !G.scout.length) return; const K = Math.floor(pstFrac(G.scout.find(p => pstKind(p) === '대학') || G.scout[0]) * 6 + 1e-9); if (K !== G.pstK) { G.pstK = K; if (typeof refreshScoutEst === 'function') refreshScoutEst(); } }

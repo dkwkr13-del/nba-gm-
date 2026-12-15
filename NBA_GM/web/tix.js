@@ -26,10 +26,3 @@ function tixSet(v) {
   finLog('tix', `입장권 가격 ${Math.round(old * 100)}% → ${Math.round(x * 100)}%`); if (Math.abs(x - old) >= .2) say(`[구단] 입장권 가격을 리그 평균의 ${Math.round(x * 100)}%로 ${x > old ? '올렸습니다' : '내렸습니다'}`, 'news');
   return { ok: true, msg: `입장권 가격을 리그 평균의 ${Math.round(x * 100)}%로 정했습니다. 지금 수요라면 좌석 점유율 약 ${Math.round(m.att * 100)}%입니다.` };
 }
-function tixHtml() {
-  const f = ensureFin(); if (!f || G.user == null) return ''; const x = tixLv(), d = tixNow(), c = f.cur;
-  const row = v => { const m = tixMul(v, d); return `<tr class="${v === x ? 'me' : ''}"><td>${Math.round(v * 100)}%${v === 1 ? ' (기본)' : ''}</td><td class="r">${Math.round(m.att * 100)}%</td><td class="r ${m.rev > 1.005 ? 'good' : m.rev < .995 ? 'bad' : 'dim'}">${m.rev >= 1 ? '+' : ''}${Math.round((m.rev - 1) * 100)}%</td><td class="r small">${v === 1 ? '–' : (v > 1 ? '−' : '+') + (Math.abs(v - 1) * TIX_FAN * 82).toFixed(1)}</td><td class="r">${v === x ? '<span class="gold">지금</span>' : `<button class="btn s" data-a="tixset" data-v="${v}">정하기</button>`}</td></tr>`; };
-  return `<div class="card mb-12"><h3>입장권 가격 <span class="r small muted">${c.tN ? `이번 시즌 평균 좌석 점유율 ${Math.round(c.tAt / c.tN * 100)}%` : `지금 수요 기준 점유율 ${Math.round(tixMul(x, d).att * 100)}%`}</span></h3>
-  <table><tr><th>가격(리그 평균 대비)</th><th class="r">예상 점유율</th><th class="r">입장권 수입</th><th class="r">시즌 팬 여론</th><th></th></tr>${TIX_LV.map(row).join('')}</table>
-  <div class="small muted mt-6">팬 여론·성적·경기장 시설로 수요가 정해집니다. 매진되는 팀은 올려도 좌석이 차지만, 빈자리가 많은 팀은 올리면 관중과 수입이 함께 줄어듭니다. 매점·주차 수입도 관중 수를 따라갑니다. 수요 반응 크기는 설계 추정입니다.</div></div>`;
-}

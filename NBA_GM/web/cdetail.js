@@ -85,11 +85,6 @@ function kickPay(p, from, to) {   // 트레이드 체결(trade_talk.js moveAsset
   if (f) for (const [t, v] of [[from, -c.bonus], [to, c.bonus]]) { if (G.user != null && t === me()) { f.cur.trc = (f.cur.trc || 0) + v; if (typeof finLog === 'function') finLog('kick', `트레이드 키커 ${p.name}: ${v < 0 ? '지급' : '연봉 인상분 보전'} ${fmt(Math.abs(v))}`, v); } else { const o = f.cur.trcAI || (f.cur.trcAI = {}); o[t] = (o[t] || 0) + v; } }
   if (from === G.user || to === G.user || c.bonus >= 2 * price(G.year)) say(`[트레이드 키커] ${p.name} ${k.pct}% → ${fmt(c.bonus)} (${ABBR[from]} 지급, ${ABBR[to]} 캡에 남은 ${c.add.filter(x => x > 0).length}시즌 나눠 반영)`, from === G.user || to === G.user ? 'trade' : 'news');
 }
-function kickTag(p) {
-  if (!p || !p.kick || !(p.kick.pct > 0) || p.kick.end !== kickEnd(p)) return ''; const k = p.kick;
-  if (k.paid) return ` <span class="small dim">트레이드 키커 ${k.pct}% (이번 계약에서 ${k.amt > 0 ? '이미 지급' : '맥스라 무효 처리'})</span>`;
-  const c = kickCalc(p); return ` <span class="small warn" title="${k.src === 'real' ? esc(KICK_SRC) : '계약 조건'}">트레이드 키커 ${k.pct}%${c ? c.void ? ' · 맥스 연봉이라 지금은 무효' : ` · 지금 트레이드 시 ${fmt(c.bonus)}` : ''}</span>`;
-}
 const kickActive = () => { let n = 0, v = 0; for (const t in G.teams) for (const p of G.teams[t]) if (kickValid(p) && !p.kick.paid) { const c = kickCalc(p); if (c && c.void) v++; else n++; } return { n, v }; };
 
 // ── 3. 웨이버 클레임 ──

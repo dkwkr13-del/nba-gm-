@@ -132,25 +132,6 @@ function wkAtPick(e, p) {
 function wkStatusWord(pid) {
   const e = wkEntry(pid); if (!e) return ''; return { ask: '워크아웃 답 대기', set: '워크아웃 예정', done: '워크아웃 완료', no: '워크아웃 거절' }[e.st] || '';
 }
-function wkTag(p) { const e = wkEntry(p.id); return e && e.st === 'done' ? ' <span class="tag" title="우리 개인 워크아웃 완료">W</span>' : ''; }
-function wkSummary() {
-  const W = G.wk && G.wk.y === G.year ? G.wk : null, open = wkOpenNow(), L = W ? W.L : [];
-  const n = k => L.filter(e => e.st === k).length, used = W ? wkUsed(W) : 0;
-  const sl = G.user != null && (G.phase === 'po' || G.phase === 'reg') ? wkSlots(G.user) : [];
-  const head = open ? `초청 ${used}/${WK_MAX}명 · 답 대기 ${n('ask')} · 예정 ${n('set')} · 완료 ${n('done')}${n('no') ? ` · 거절 ${n('no')}` : ''}` : G.phase === 'reg' ? '정규시즌이 끝나면(플레이오프 기간) 초청할 수 있습니다' : G.phase === 'draft' && used ? `완료 ${n('done')}명${n('no') ? ` · 거절 ${n('no')}` : ''}` : '워크아웃 기간이 아닙니다';
-  return `<div class="card mb-10"><h3>개인 워크아웃 <span class="r small muted">${head}</span></h3><div class="small muted">후보 이름을 눌러 초청합니다. 구단당 ${WK_MAX}명, 선수 1명은 최대 ${WK_PLAYER_MAX}개 구단. 에이전트 답은 며칠 뒤 소식함으로 옵니다. 상위 지명이 유력한 선수는 예상 순번이 먼 구단을 거절할 수 있습니다.${sl.length ? ` 우리 예상 순번(정규시즌 성적 기준, 로터리·보호 미반영): ${sl.slice(0, 3).join(', ')}번.` : G.phase === 'po' ? ' 이번 드래프트 지명권이 없습니다 — 미지명 영입 대비로만 의미가 있습니다.' : ''}</div></div>`;
-}
-function wkCard(p) {
-  const e = wkEntry(p.id), W = G.wk, D = e && e.st === 'done' && W.done[p.id], ai = G.phase === 'po' || G.phase === 'draft' ? wkAICount(p.id) : 0;
-  let b = '';
-  if (D) b = `<div class="small"><b>${D.d}</b> 우리 시설 · 코치진 추정 범위: 현재 기량 ${rng1(D.est, D.sdN)} · 상한 ${rng1(D.ceil, D.sdC)}${D.imp ? ' <span class="gold">임팩트 워크아웃</span>' : ''}</div><div class="small">시스템 적합도: ${esc(D.fit)}</div><div class="small">인터뷰: 코치진 인상 ${esc(D.impr)} · 루키 계약 의지 ${esc(D.deal)}${D.clue ? ` · 관찰 단서: ${esc(D.clue)}` : ''}</div>${D.med ? `<div class="small ${D.med === 'major' ? 'bad' : ''}">메디컬(우리 의료진): ${CMB_MED_KO[D.med]}</div>` : ''}${D.leak ? '<div class="small bad">워크아웃 영상 유출 — 다른 구단도 같은 장면을 봤습니다.</div>' : ''}`;
-  else if (e && e.st === 'no') b = `<div class="small bad">거절 (${e.ad}): ${esc(e.why)}</div>`;
-  else if (e && e.st === 'ask') b = `<div class="small gold">초청장 발송 (${e.d}) — 에이전트 답 대기 중</div>`;
-  else if (e && e.st === 'set') b = `<div class="small gold">수락 — 워크아웃 예정 (약 ${wkDays(Math.max(0, e.due - (G.clock || 0)))}일 뒤)</div>`;
-  else if (wkOpenNow()) { const full = wkUsed(wkState()) >= WK_MAX; b = `<div class="scrow"><div class="small muted">1:1 드릴·시스템 적합도·심층 인터뷰. 현재 기량 판단에 도움이 되고, 상한은 조금만 좁혀집니다.</div><button class="btn s p" data-a="wkinv" data-v="${p.id}" ${full ? 'disabled' : ''}>${full ? `${WK_MAX}명 다 씀` : '워크아웃 초청'}</button></div>`; }
-  else b = `<div class="scrow empty">${G.phase === 'reg' ? '정규시즌이 끝나면(플레이오프 기간) 초청할 수 있습니다.' : '워크아웃 기간이 아닙니다.'}</div>`;
-  return `<div class="card mt-10"><h3>개인 워크아웃 <span class="r small muted">${ai ? `다른 구단 ${ai}곳 (보도·예정 포함)` : ''}</span></h3>${b}</div>`;
-}
 function wkBriefItem() {
   if (!wkOpenNow()) return null; const W = wkState(), used = wkUsed(W); if (used >= WK_MAX || !wkSlots(G.user).length) return null;
   return { tone: 'gold', t: `개인 워크아웃 초청 ${used}/${WK_MAX}명`, s: '드래프트 전까지 — 후보를 불러 직접 확인할 수 있습니다', a: { act: 'go', v: 'scout', sub: 'cls', label: '드래프트 후보' } };

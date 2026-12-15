@@ -190,10 +190,6 @@ function gmWarnSeason(res) {
   addMsg({ from: '구단주실', crit: true, title: ult ? '구단주 최후통첩: 다음 시즌이 마지막 기회' : '구단주 경고: 다음 시즌 결과로 판단', body: ult ? `구단주의 신임이 크게 흔들리고 있습니다. ${ownerWords(v)}.\n다음 시즌 목표에 못 미치거나 약속을 또 어기면 시즌 뒤 경질될 가능성이 큽니다. 목표 승수를 넘기거나 플레이오프에 들어가는 것이 가장 확실한 길입니다.` : `구단주가 다음 시즌 결과를 보고 단장 거취를 판단하겠다는 입장입니다. ${ownerWords(v)}.\n목표에 크게 못 미치거나 약속·예산을 어기는 일이 겹치면 경질 단계로 넘어갈 수 있습니다.` });
   addMsg({ from: '홍보팀', type: 'interview', crit: true, title: '[기자회견 요청] 시즌 결산과 단장 거취', body: '시즌 결산 기자회견에서 단장 거취 질문이 나올 예정입니다. 답변에 따라 팬 여론·언론·구단주 신뢰가 달라집니다.', opts: [{ k: 'do', l: '기자회견 응하기' }, { k: 'no', l: '응하지 않음' }], def: 'no', data: { kind: 'gmwarn' } });
 }
-function gmWarnHtml() {
-  const w = G.ownWarn, l = w && w.last; if (!l || G.user == null || G.metrics.owner >= 40 || l.y < G.year - 1) return '';
-  return `<div class="small mt-8"><b>${l.lvl === 'ult' ? '최후통첩' : '경고'}</b> · ${l.lbl} ${l.txt} — 시즌 말 신임이 바닥나면 경질됩니다.</div>`;
-}
 function pressCall(kind, title, body, data) { if (G.user == null) return; addMsg({ from: '홍보팀', type: 'interview', crit: true, title, body, opts: [{ k: 'do', l: '기자회견 응하기' }, { k: 'no', l: '응하지 않음' }], def: 'no', data: Object.assign({ kind }, data || {}) }); }
 function firePressQs(kind, m) {
   const d = (m && m.data) || {}, nm = d.name || '감독';

@@ -2,18 +2,10 @@
 /* 시즌 흐름 타임라인 (통합개발프롬프트 F.1 '일정·날짜 진행' 필수 화면, 숨은 값 노출 금지).
    - 82경기를 한 줄(82칸)로 펼쳐 지난 경기 결과·남은 일정(홈/원정)·백투백·전국 중계·트레이드 마감·올스타 휴식·
      주요 선수 결장 구간·연승/연패를 같은 가로 축 위에 겹쳐 보여준다. 읽기 전용(화면에서는 아무것도 쓰지 않는다).
-   - 기록: playDay가 우리 경기를 치른 직후 tlLog(S,h,a,r)를 부른다. 난수 미사용, S에 문자열 3개만 쌓는다.
+   - 기록: playDay가 우리 경기를 치른 직후 tlLog(S,h,a,r)를 부른다(엔진 쪽 notify.js). 난수 미사용, S에 문자열 3개만 쌓는다.
        S.tlR = 날짜 칸별 'W'/'L'/'-'(기록 없음), S.tlI = 그날 주요 선수(추정 상위 8) 결장 수 한 자리, S.tlD = 그날 휴식(DNP) 수 한 자리.
      옛 세이브에는 이 문자열이 없다 → 이미 지난 날짜는 '-'(기록 없음)로 채우고 그다음 경기부터 쌓는다.
    - 표시 값은 모두 공개 정보(경기 결과·일정·부상 발표 기간·휴식 여부). 피로·케미 등 숨은 값은 쓰지 않는다. */
-const TL_N = 82;
-function tlLog(S, h, a, r) {
-  const u = G.user, win = h === u ? r.ph > r.pa : r.pa > r.ph, d = S.day;
-  const pad = (s, c) => (s || '').slice(0, d).padEnd(d, c);
-  const top = (G.teams[u] || []).slice().sort((x, y) => y.est - x.est).slice(0, 8);
-  const inj = top.filter(p => S.inj && S.inj[p.id]).length, rest = (G.teams[u] || []).filter(p => S.dnp && S.dnp[p.id]).length;
-  S.tlR = pad(S.tlR, '-') + (win ? 'W' : 'L'); S.tlI = pad(S.tlI, '0') + Math.min(9, inj); S.tlD = pad(S.tlD, '0') + Math.min(9, rest);
-}
 function tlDate(d) { const [, m, dd] = dayDate(2026 + G.year, d); return `${m}월 ${dd}일`; }
 function tlStats(S) {
   const R = (S.tlR || '').slice(0, S.day); let bw = 0, bl = 0, cw = 0, cl = 0;

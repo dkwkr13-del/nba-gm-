@@ -185,14 +185,3 @@ function gcHighlights(g) {   /* 박스에서 뽑은 기록 하이라이트(실�
   return out.slice(0, 6);
 }
 
-/* 승리 확률 흐름 그래프(engine.js wpNow로 경기 중 1분마다 기록한 홈 승리 확률). flip: 원정 팀 기준으로 뒤집기. shown: 공개한 쿼터 수(쿼터별 다시 보기) */
-function gcWpSvg(g, flip, shown) {
-  const W = g.wp.map(p => flip ? 1 - p : p), nq = 4 + (g.ot || 0), cut = shown >= nq ? W.length : Math.min(48, shown * 12), L = W.slice(0, cut);
-  if (!L.length) return '<div class="small muted">1쿼터를 보면 흐름이 나옵니다.</div>';
-  const n = W.length, X = i => (8 + (i + 1) / n * 284).toFixed(1), Y = p => (6 + (1 - p) * 78).toFixed(1);
-  const pts = `8,${Y(.5)} ` + L.map((p, i) => `${X(i)},${Y(p)}`).join(' '), qx = [12, 24, 36, 48].filter(m => m < n).map(m => `<line x1="${X(m - 1)}" y1="4" x2="${X(m - 1)}" y2="86" stroke="var(--line)" stroke-width="1"/>`).join('');
-  const lo = Math.min(...L), hi = Math.max(...L), last = L[L.length - 1], done = cut === W.length;
-  const txt = done ? (last >= .5 ? (lo < .25 ? `한때 ${Math.round(lo * 100)}%까지 떨어졌다가 뒤집은 경기` : hi - lo < .35 ? '처음부터 끝까지 앞선 쪽' : `가장 낮을 때 ${Math.round(lo * 100)}%`) : (hi > .75 ? `한때 ${Math.round(hi * 100)}%까지 올랐다가 놓친 경기` : `가장 높을 때 ${Math.round(hi * 100)}%`)) : `지금 ${Math.round(last * 100)}%`;
-  return `<svg viewBox="0 0 300 90" width="100%" height="90" role="img" aria-label="승리 확률 흐름"><line x1="8" y1="${Y(.5)}" x2="292" y2="${Y(.5)}" stroke="var(--line2)" stroke-dasharray="3 3"/>${qx}<polyline points="${pts}" fill="none" stroke="var(--acc)" stroke-width="2"/></svg>
-  <div class="small muted">${txt} · 점수 차·남은 시간·경기 전 전력 차로 계산한 확률입니다.</div>`;
-}

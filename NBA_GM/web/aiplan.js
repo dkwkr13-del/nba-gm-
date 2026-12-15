@@ -195,9 +195,3 @@ function glStance(t) {
   return { dir: GL_KO[g.dir], mk: glMarket(t), fin: g.fin ? GL_FIN_KO[g.fin] : null, why };
 }
 function glStanceLine(t) { const s = glStance(t); if (!s) return ''; return `언론 평가: ${s.dir}${s.mk ? ' · ' + s.mk : ''}${s.fin ? ' · ' + s.fin : ''}${s.why.length ? ' — ' + s.why.join(', ') : ''}`; }
-function glFrontHtml() {
-  const rows = [...Array(30).keys()].filter(t => t !== G.user).map(t => [t, glStance(t)]).filter(x => x[1]), ord = Object.keys(GL_KO), key = t => ord.indexOf(aiGoalOf(t).dir);
-  rows.sort((a, b) => key(a[0]) - key(b[0]) || ratingEst(b[0]) - ratingEst(a[0]));
-  return `<div class="card"><h3>구단 방향 <span class="r small muted">언론·업계 평가 기준</span></h3><table><tr><th>팀</th>${G.phase === 'reg' && G.S ? '<th class="r">승-패</th>' : ''}<th>방향</th><th>마감 시장</th><th>재정</th><th>이유</th></tr>${rows.map(([t, s]) => `<tr class="clk" data-a="team" data-v="${t}"><td>${TEAMS[t][1]}</td>${G.phase === 'reg' && G.S ? `<td class="r">${G.S.rec[t].join('-')}</td>` : ''}<td>${s.dir}</td><td>${s.mk || '-'}</td><td>${s.fin || '-'}</td><td class="small">${s.why.join(', ') || '-'}</td></tr>`).join('')}</table>
-  <div class="small muted mt-6">보도와 업계 평가를 모은 것이라 실제 구단 내부 판단과 다를 수 있습니다. 성적·부상·연봉 사정에 따라 시즌 중에도 바뀝니다.</div></div>`;
-}

@@ -116,11 +116,6 @@ function stfGrow(p) {
 }
 function stfAfterGrow(p) { if (p.condY === G.year && p.avail < 1) p.avail = Math.min(1, p.avail + .2); }   // grow 끝(avail 판정 뒤)
 const TIER_KO = { 3: '기대 이상의 큰 성과', 2: '뚜렷한 성과', 1: '소폭 향상', 0: '변화 미미', '-1': '역효과(과훈련)' };
-function trResWords(p) {
-  const r = G.staff && G.staff.res[p.id]; if (!r) return '<span class="dim">기록 없음</span>';
-  const base = r.f === 'rehab' ? '재활 진행' : r.f === 'body' ? (r.tier >= 1 ? '내구도 관리 성과' : '내구도 변화 없음') : TIER_KO[r.tier];
-  return `${seasonLabel(r.y)} ${TR_KO[r.f]}: ${base}${r.inj ? ' · <span class="bad">훈련 중 부상</span>' : ''}`;
-}
 function stfSetFocus(pid, f) { const p = findPlayer(+pid), S = ensureStaff(); if (!p || p.team !== G.user || !TR_KO[f] || f === 'rehab') return; if (f === 'auto') delete S.trn[p.id]; else S.trn[p.id] = f; }
 function ptHire(pid, tier) {
   const p = findPlayer(+pid), S = ensureStaff(); if (!p || p.team !== G.user) return { ok: false, msg: '우리 선수가 아닙니다' }; tier = +tier;

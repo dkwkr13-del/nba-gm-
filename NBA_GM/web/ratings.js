@@ -123,14 +123,6 @@ function rtObs(p) { const A = rtObsRaw(p); return A && A.map(v => clamp(Math.rou
    (같은 순위가 능력치끼리 비슷한 화면 값이 됨). 성장으로 범위를 넘으면 25·99에서 멈춘다. 포지션 상한(가드 골밑 수비 등)은 그대로 따라온다. */
 const RT_LH = { three: [34, 90], mid: [39, 89], ft: [44, 93], close: [39, 87], layup: [43, 91], dunk: [29, 90], sdunk: [29, 87], hook: [29, 84], postc: [32, 86], pass: [42, 93], handle: [42, 91], spdball: [40, 90], offball: [44, 88], perim: [37, 90], lat: [39, 89], diq: [41, 91], intd: [31, 90], blk: [27, 91], stl: [35, 91], spd: [49, 91], acc: [49, 91], vert: [43, 91], str: [45, 91], sta: [60, 93], hus: [44, 89], biq: [45, 94], siq: [42, 91], clutch: [54, 86], oreb: [25, 89], dreb: [31, 93] };
 const rt2k = (k, v) => { const [lo, hi] = RT_LH[k]; return clamp(Math.round(25 + (v - lo) / (hi - lo) * 74), 25, 99); };
-function rtShown(p) { const A = rtObsRaw(p, typeof obsV === 'function' ? obsV(p) : null); return A && A.map((v, i) => rt2k(RT_AT[i], v)); }
 /* 세부 능력치 화면 불확실성(화면 눈금 1 표준편차): 1 + 2 × OVR 추정 폭. 오래 뛴 다른 팀 선수 ±2.6 · 우리 베테랑 ±1.8 · 신인·유망주 ±6~8 */
 const rtSdShown = p => 1 + 2 * (typeof obsSd === 'function' ? obsSd(p) : 1);
-function rtCard(p) {
-  const A = rtShown(p); if (!A) return ''; const t = p.tn, pc = x => Math.round(x * 100) + '%', sd = rtSdShown(p), cell = k => { const v = A[RT_IX[k]], g = grR(v - sd, v + sd); return `<span class="small">${RT_KO[k]} <b class="${grCls(grL(v))}">${g}</b></span>`; };
-  const rows = RT_GRPS.map(([g, ks]) => `<div class="mt-6"><b class="small">${g}</b> ${ks.map(cell).join(' · ')}</div>`).join('');
-  const tn = t ? `<div class="small mt-8"><b>기록 성향</b> 3점 시도 비중 ${pc(t[0])} · 림 근처 ${pc(t[1])} · 자유투 비율 ${t[7].toFixed(2)} · 사용률 ${t[4].toFixed(0)}% · 어시스트 ${t[5].toFixed(0)}% · 리바운드 공격 ${t[9].toFixed(1)}%/수비 ${t[10].toFixed(1)}% · 스틸 ${t[11].toFixed(1)}% · 블록 ${t[12].toFixed(1)}%</div>` : '';
-  const src = p.real && p.real.src === 'stats' ? '실제 기록(Basketball-Reference 최근 3시즌, 출전 가중)을 리그 백분위로 옮긴 값에서 출발해 게임 속 성장·쇠퇴를 반영' : '기록이 없어 같은 유형 실제 선수를 본뜬 추정';
-  return `<details class="card mt-10"><summary><b>세부 능력치 30개</b> <span class="small dim">${typeof obsWho === 'function' ? obsWho(p) : '공개 추정'} · 등급(범위 = 불확실성) · 눌러서 펼치기</span></summary>${rows}${tn}<div class="small dim mt-6">${src}. 등급은 리그 안 순위 기준(A 상위권 · C 중간 · D 하위권)이고, 범위가 넓을수록 확신이 적습니다. 우리 선수는 코치진이 매일 봐서 좁고, 다른 팀 선수는 리그에서 뛴 시간이 쌓일수록 좁아집니다. 경기 기록(리바운드·어시스트·스틸·블록·슛 구성)은 이 성향으로 나뉩니다.</div></details>`;
-}
 if (typeof module !== 'undefined') module.exports = { RT_AT, rtEnsure, rtSync, rtBox, rtF };

@@ -110,25 +110,3 @@ function medInjMul(p) { const m = p.medH; if (!m || p.draftYear == null || p.rea
 
 // ── 화면 ──
 const cmbMedTag = p => p.cmb && p.cmb.y === p.draftYear ? (p.cmb.med === 'major' ? ' <span class="bad small" title="컴바인 메디컬 레드 플래그">🚩</span>' : p.cmb.med === 'minor' ? ' <span class="warn small" title="컴바인 메디컬 경미한 이슈">⚕</span>' : '') : '';
-function cmbMemo(p) { const c = p.cmb; if (!c || c.y !== p.draftYear) return ''; if (c.skip) return '<span class="dim">컴바인 불참</span>'; return `<span class="${c.gr >= 4 ? 'gold' : c.gr <= 2 ? 'bad' : 'muted'}">컴바인 ${cmbStars(c.gr)}</span>${c.mv ? ` <span class="dim">${c.mv > 0 ? '▲' + c.mv : '▼' + -c.mv}</span>` : ''}${c.med === 'major' ? ' <span class="bad">🚩 메디컬</span>' : ''}`; }
-function cmbSummary() {
-  const cls = G.phase === 'draft' && G.draft ? G.draft.cls : G.scout, y = cls && cls[0] ? cls[0].draftYear : null, C = G.cmb && G.cmb.y === y ? G.cmb : null;
-  if (!C) return `<div class="card mb-10"><h3>드래프트 컴바인 <span class="r small muted">5월 중순 · 시카고</span></h3><div class="small muted">플레이오프 중 5월 중순에 열립니다. 신체 측정·운동능력·스킬 드릴·5대5·메디컬·구단 면담 결과가 나오고 공개 빅보드가 다시 정렬됩니다.</div></div>`;
-  const E = C.ev; return `<div class="card mb-10"><h3>드래프트 컴바인 <span class="r small muted">${C.d} · 참가 ${E.part.length}명${E.skip.length ? ` · 불참 ${E.skip.length}` : ''} · 레드 플래그 ${E.red.length}</span></h3><div class="small muted">표의 BB는 컴바인 뒤 빅보드입니다. 메모의 ▲▼는 컴바인으로 움직인 순위. 측정·메디컬은 공개 정보, 인터뷰 등급은 우리 면담 결과입니다. 이름을 누르면 컴바인 리포트가 열립니다.</div></div>`;
-}
-function cmbCard(p) {
-  const c = p.cmb, B = p.body || null, our = typeof wkEntry === 'function' && wkEntry(p.id) && wkEntry(p.id).st === 'done' && G.wk.done[p.id] && G.wk.done[p.id].med;
-  if (!c || c.y !== p.draftYear) return `<div class="card mt-10"><h3>드래프트 컴바인</h3><div class="scrow empty">${G.phase === 'reg' || G.phase === 'pre' ? '컴바인은 플레이오프 중 5월 중순에 열립니다.' : '컴바인 초청 명단(빅보드 상위 ' + CMB_INV + '명) 밖입니다.'}</div></div>`;
-  if (c.skip) return `<div class="card mt-10"><h3>드래프트 컴바인 <span class="r small muted">불참 선언</span></h3><div class="small">상위 지명이 유력해 컴바인에 나오지 않았습니다. 측정·메디컬 정보가 공개되지 않았습니다.${our ? ` 우리 워크아웃 의료진 검사: <b class="${our === 'major' ? 'bad' : ''}">${CMB_MED_KO[our]}</b>.` : ' 개인 워크아웃에서 우리 의료진이 직접 볼 수 있습니다.'}</div></div>`;
-  const r = (k, v) => `<tr><td class="muted">${k}</td><td>${v}</td></tr>`, a = c.ath, s = c.sk, g = c.scr, gr = CMB_GR(c.sc);
-  return `<div class="card mt-10"><h3>드래프트 컴바인 리포트 <span class="r small"><span class="gold">${cmbStars(gr[0])}</span> ${gr[1]} · 빅보드 ${c.rk0}위 → ${c.rk1}위${c.sur ? ' · <b class="gold">컴바인 스타</b>' : ''}</span></h3>
-  <div class="grid g2"><table>${r('신장(신발)', `${(B.ht + 3.2).toFixed(1)}cm <span class="dim small">(등록 ${B.list}cm)</span>`)}${r('신장(맨발)', B.ht.toFixed(1) + 'cm')}${r('윙스팬', `${B.ws.toFixed(1)}cm <span class="dim small">(${B.ws - B.ht >= 0 ? '+' : ''}${(B.ws - B.ht).toFixed(1)})</span>${B.ws / B.ht >= 1.07 ? ' <span class="gold small">장완</span>' : ''}`)}${r('스탠딩 리치', B.reach.toFixed(1) + 'cm' + (B.reach >= 275 ? ' <span class="gold small">림 프로텍터 잠재력</span>' : ''))}${r('체중 · 핸드', `${B.wt.toFixed(1)}kg · ${B.hand.toFixed(1)}cm`)}</table>
-  <table>${a ? r('맥스 버티컬', `${a.vert}cm (${c.athG[0]})${c.vrec ? ' <span class="gold small">컴바인 신기록</span>' : ''}`) + r('레인 어질리티', `${a.lane.toFixed(2)}초 (${c.athG[1]})`) + r('3/4 코트 스프린트', `${a.spr.toFixed(2)}초 (${c.athG[2]})`) + r('벤치프레스', `${a.bench}회 (${c.athG[3]})`) : r('운동능력·스킬', '<span class="dim">해외 일정 — 신체 측정·메디컬만 참가</span>')}
-  ${r('메디컬', `<b class="${c.med === 'major' ? 'bad' : c.med === 'minor' ? 'warn' : 'good'}">${CMB_MED_KO[c.med]}</b>`)}${r('우리 면담', `${c.iv}등급`)}</table></div>
-  ${s ? `<div class="small mt-6"><b>스킬 드릴</b> 슈팅 ${s.shot}/15${s.shot >= 11 ? ' ✓' : ''} · 핸들링 ${s.hand} · P&R IQ ${s.iq}/10 · 패스 ${s.pass}/10</div>` : ''}<div class="small mt-4"><b>5대5</b> ${g ? `${g.pts}점 ${g.reb}리바 ${g.ast}어시 ${g.stl}스틸 ${g.blk}블록 ${g.to}TO · 코치 점수 ${g.coach}/10` : '<span class="dim">참가하지 않음(빅보드 상위권은 보통 뛰지 않습니다)</span>'}</div>
-  <div class="small dim mt-6">종합 ${c.sc}점(신체·운동능력·스킬·5대5·메디컬·면담). 운동능력 테스트는 경기력과 따로 놀 수 있고, 메디컬 소견은 실제 위험을 모두 잡지 못할 수 있습니다.</div></div>`;
-}
-function cmbPlayerCard(p) {   /* 선수 카드: 지명 뒤에도 남는 공개 컴바인 기록 */
-  const c = p.cmb; if (!c || c.skip || !p.body) return ''; const B = p.body;
-  return `<div class="small muted mt-6">드래프트 컴바인(${2027 + c.y}): 신장 ${(B.ht + 3.2).toFixed(1)}cm · 윙스팬 ${B.ws.toFixed(1)}cm${c.ath ? ` · 버티컬 ${c.ath.vert}cm` : ''} · 메디컬 ${CMB_MED_KO[c.med]} · ${CMB_GR(c.sc)[1]}</div>`;
-}

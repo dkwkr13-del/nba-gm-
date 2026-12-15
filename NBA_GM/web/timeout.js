@@ -85,10 +85,6 @@ function tmEvents(g) {   /* → { ev:[{q,pos,t,k,...}], to:{[t]:사용 개수} }
   return { ev, to: used, rt };
 }
 
-function tmText(e, g, shown) {
-  const t = tmText0(e, g, shown), part = shown != null && shown < (g.ot ? 5 : 4);
-  return part ? t.replace(/\((?:[^()]*?)(?:최종|출전)[^()]*\)/g, '').replace(/\s+([.·])/g, '$1').replace(/\s{2,}/g, ' ') : t;   // 다시 보기 중에는 최종 파울·출전·점수 차를 가린다
-}
 function tmText0(e, g, shown) {   /* 한 줄 문장 — 기록(점수·파울·출전)에 있는 숫자만 쓴다 */
   const T = ABBR[e.t], O = ABBR[e.t === g.h ? g.a : g.h], c = e.arch ? `${T} ${e.arch}` : `${T} 감독`, pos = TM_POS[e.pos];
   switch (e.k) {
@@ -106,14 +102,6 @@ function tmText0(e, g, shown) {   /* 한 줄 문장 — 기록(점수·파울·�
 }
 const tmTag = k => ({ to: '작전타임', late: '작전타임', foul: '파울 교체', five: '파울', keep: '파울', out: '퇴장', hurt: '부상', dsub: '막판 교체', osub: '막판 교체' }[k] || '');
 
-function tmCard(g, shown) {   /* 경기센터 카드: shown = 공개한 쿼터 수(다시 보기용) */
-  const f = tmEvents(g); if (!f) return '';
-  const ev = f.ev.filter(e => e.q < shown), by = {};
-  ev.forEach(e => (by[e.q] = by[e.q] || []).push(e));
-  const body = ev.length ? Object.keys(by).map(i => `<div class="small mt-6"><b>${TM_QN[i]}</b></div>${by[i].map(e => `<div class="small mt-6"><span class="tag">${tmTag(e.k)}</span> ${esc(tmText(e, g, shown))}</div>`).join('')}`).join('') : empty('여기까지 눈에 띄는 작전타임·교체는 없었습니다');
-  const sum = shown >= (g.ot ? 5 : 4) ? `<div class="small mt-8 muted">눈에 띈 작전타임 ${ABBR[g.a]} ${f.to[g.a]}회 · ${ABBR[g.h]} ${f.to[g.h]}회 + 점수 흐름과 무관한 일상 운용 추정 ${ABBR[g.a]} ${f.rt[g.a]}개 · ${ABBR[g.h]} ${f.rt[g.h]}개 (팀당 상한 ${TM_MAX}개)</div>` : '';
-  return card('작전타임·교체', body + sum + `<div class="small dim mt-8">경기 엔진의 점수·쿼터·박스(출전·파울)와 맞게 감독 유형별로 배치한 흐름입니다. 연속 득점의 크기와 시점은 쿼터 점수 안에서 정한 추정이며 포제션 기록이 아닙니다. 타임아웃 상한 7개는 룰(§82-B), 요청 기준은 설계 추정입니다. 일상 운용 작전타임은 개수만 추정했고 개별 장면은 적지 않았습니다(실제 사용량은 일반 관찰 팀당 5~6개, 통계 미확인).</div>`, { cls: 'flat', mt: 8 });
-}
 
 function tmPostLine(g) {   /* 감독 경기 후 한 줄: 우리 작전타임 다음 쿼터 점수로 확인되는 것만 */
   const f = tmEvents(g), u = G.user; if (!f || !g.q) return null;

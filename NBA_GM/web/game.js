@@ -40,7 +40,6 @@ function obsSd(p) {   /* 우리 추정의 1 표준편차(내부 OVR 단위) */
 }
 function obsV(p) { const e = p.est != null ? p.est : p.ovr; return isOwnObs(p) ? e + .5 * (p.ovr - e) : e; }   /* 화면 중심값(내부 단위) */
 function ovrShow(p) { return grL(o2k(obsV(p))); }   /* 목록·문장용: 가운데 등급 */
-function ovrRng(p) { const v = obsV(p), s = obsSd(p); return grR(o2k(v - s), o2k(v + s)); }   /* 카드용: 범위 */
 const obsWho = p => isOwnObs(p) ? '코치진 평가' : p.team == null && p.tc != null && !obsMin(p) ? '스카우트 종합' : obsMin(p) < 1500 ? '표본 적은 추정' : '공개 추정';   /* 범위의 근거(말) */
 const grRng = (x, s) => grR(o2k(x - s), o2k(x + s));   /* 추정치 x ± s(내부 단위) → 등급 범위 */
 /* 선수 카드 시즌 기록(2026-12-14): 시즌 끝(labelsAndHist) p.hist 항목 뒤에 붙인다 — [5] 그 시즌 화면 평가 중심값(obsV) · [6] 폭(obsSd) · [7] 정규시즌 줄 · [8] 플레이오프 줄.
@@ -180,6 +179,13 @@ function finishSeasonIdle() {   // 무직(휴식) 시즌 말: 리그 기록·AI 
   say(`🏆 ${seasonLabel()} 우승: ${teamName(po.champ)}`, 'hot'); refineScout(G.scout, .6); draftSetup(G.scout); G.scout = null; G.phase = 'draft'; G.t = 0; if (typeof curPickSync === 'function') curPickSync(); if (typeof cmbEnsure === 'function') cmbEnsure(); if (typeof wkFlush === 'function') wkFlush();
   if (typeof careerSeasonEnd === 'function') careerSeasonEnd(null);
 }
+/* 새 게임 시작(엔진 진입점, 2026-12-15): 화면이든 화면 없는 실행기(sim_node.js)든 이 함수 하나로 같은 게임을 만든다.
+   코치진(ensureStaff)·팀 케미(ensureChem)를 여기서 만든다 — 예전엔 홈·스태프 화면을 처음 그린 시점에 만들어져(코치진 추첨이 그때의 난수 상태를 씀)
+   화면을 언제 열었는지에 따라 코치진이 달라졌다. 테스트가 쓰는 startGame 단독 호출은 그대로(기존 결과 유지). */
+function newGame(user, seed, mode) {
+  startGame(user, seed); if (typeof careerInit === 'function') careerInit(mode || 'fixed');
+  if (typeof ensureStaff === 'function') ensureStaff(); if (typeof ensureChem === 'function') ensureChem(); return G;
+}
 function poReveal() {
   const po = G.po;
   if (po.mode === 'day') {   // 경기별 진행: 하루에 진행 중인 시리즈마다 1경기
@@ -298,12 +304,13 @@ function dests() {          // 현재 단계에서 고를 수 있는 진행 목�
 function dateAt() { return ''; }
 
 // ── GM 조작 ──
+function faQuote(p) { if (!(p.sal > 0)) { const o = marketOffer(p, G.year); p.sal = o.sal; p.years = o.yrs; } return p; }   /* FA 요구 조건 확정(협상 창을 열 때·서명할 때) */
 function signFA(pid, dry, T) {   /* T: 협상 조건(wait.js negTerms) — 없으면 선수 요구 조건 */
   const t = me(), p = G.fa.find(q => q.id === pid); if (!p) return { ok: false, msg: '그런 FA가 없습니다.' }; const R = G.teams[t];
   if (R.length >= 15) return { ok: false, msg: '로스터가 가득 찼습니다(15명). 먼저 방출하세요.' };
   if (typeof tdBanned === 'function' && G.S && tdBanned(p, t, G.S.day)) return { ok: false, msg: '10일 계약을 일찍 끝낸 선수는 그 10일이 끝나기 전에 다시 계약할 수 없습니다.' };
   if (G.phase === 'off' && typeof slNow === 'function' && slNow() && isUdfa(p)) return { ok: false, msg: '미지명 신인은 영입·계약 > 서머리그에서 계약하세요.' };
-  if (!(p.sal > 0)) { const o = marketOffer(p, G.year); p.sal = o.sal; p.years = o.yrs; }
+  faQuote(p);
   const sal = T ? T.sal : p.sal, pay = payroll(t), cap = capNow(), hold = typeof capHolds === 'function' ? capHolds() : 0; let how = null;
   const k = price(G.year);   /* MLE는 서명 뒤 연봉 기준: NT-MLE는 1차 에이프런 이하, TP-MLE는 2차 이하(룰_CBA재정 §4 [하드캡 발동 조건]) */
   if (pay + hold + sal <= cap) how = '캡 공간'; else if (sal <= minPay(p, G.year) * 1.001 + 1e-6) how = '베테랑 미니멈';

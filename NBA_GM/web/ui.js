@@ -144,3 +144,38 @@ document.addEventListener('keydown', e => {
   else if (k === 'n' || k === 'N') { const b = document.querySelector('.adv button[data-a=advance]'); if (b && !G.over) { b.click(); e.preventDefault(); } }
   else if (k === 'd' || k === 'D') { setDense(!uiDense()); toast('표시 밀도: ' + (uiDense() ? '촘촘' : '편안')); e.preventDefault(); }
 });
+
+/* ── 화면 그리기 격리 (2026-12-15, 엔진·화면 분리) ──
+   화면은 게임 상태(G)와 난수를 읽기만 한다. 그리는 동안 G를 덧칠 프록시로 바꿔, 화면 코드가 게으른 초기화·캐시로 G에 쓰는 것은
+   덧칠(overlay)에만 남기고 끝나면 버린다. 난수 상태(RNG.s)도 되돌린다. → 어떤 화면을 언제 몇 번 열어도 시뮬레이션 결과는 같다
+   (예전: FA 시장을 열면 요구액 추첨에 난수를 써 그 뒤 시즌이 바뀌었고, 홈을 처음 그린 시점에 따라 코치진이 달라졌다).
+   사용자 행동으로 남겨야 하는 것(읽음 표시·점검 체크)은 그리기 밖의 조작 처리(app.js uiNoteView)에서 쓴다. */
+let VIEW_SB = 0, VIEW_LEAK = 0, VIEW_LEAK_THROW = false, VIEW_REAL = null;   /* 격리가 끝난 뒤에도 남은 대리 객체를 쓰면 진짜 객체로 그대로 넘기고 센다(테스트는 0이어야 한다) */
+const viewRealG = () => VIEW_REAL || G;   /* 격리 안에서도 진짜 리그 객체(화면 전용 숫자 캐시의 열쇠로만 쓴다 — 읽거나 쓰지 말 것) */
+function viewSandbox(fn) {
+  if (VIEW_SB || typeof G === 'undefined' || !G || typeof G !== 'object') return fn();
+  const real = G, rs = RNG.s, PX = new WeakMap(), st = { live: true };
+  const dead = () => { VIEW_LEAK++; if (VIEW_LEAK_THROW) throw new Error('view proxy used after render'); };
+  const wrap = o => {
+    if (o === null || typeof o !== 'object') return o; let p = PX.get(o); if (p) return p;
+    const ov = new Map(), del = new Set();
+    p = new Proxy(o, {
+      get(t, k) { if (!st.live) { dead(); return t[k]; } if (ov.has(k)) return ov.get(k); if (del.has(k)) return undefined; const v = t[k]; return v !== null && typeof v === 'object' ? wrap(v) : v; },
+      set(t, k, v) { if (!st.live) { dead(); t[k] = v; return true; } del.delete(k); ov.set(k, v); return true; },
+      has(t, k) { if (!st.live) { dead(); return k in t; } return ov.has(k) || (!del.has(k) && k in t); },
+      deleteProperty(t, k) { if (!st.live) { dead(); return delete t[k]; } if (Array.isArray(t) && k === 'length') return false; ov.delete(k); del.add(k); return true; },
+      ownKeys(t) { if (!st.live) { dead(); return Reflect.ownKeys(t); } const ks = Reflect.ownKeys(t).filter(k => !del.has(k)); for (const k of ov.keys()) if (!ks.includes(k)) ks.push(k); return ks; },
+      getOwnPropertyDescriptor(t, k) {
+        const d = Reflect.getOwnPropertyDescriptor(t, k); if (!st.live) { dead(); return d; }
+        if (ov.has(k)) return { value: ov.get(k), writable: true, enumerable: d ? d.enumerable : true, configurable: d ? d.configurable : true };
+        if (del.has(k)) return undefined; if (d && 'value' in d && d.value !== null && typeof d.value === 'object') d.value = wrap(d.value); return d;
+      },
+      defineProperty(t, k, d) { if (!st.live) { dead(); return Reflect.defineProperty(t, k, d); } del.delete(k); ov.set(k, d.value); return true; }
+    });
+    PX.set(o, p); return p;
+  };
+  /* 계산 캐시는 리그(G)별로 쌓이는데, 격리 안에서는 G가 대리 객체라 따로 계산된다 — 끝나면 엔진 쪽 캐시를 그대로 되돌린다(화면을 봐도 엔진 계산 순서·부수 효과가 같게) */
+  const keep = [MK_CACHE, ACH, TAC_LG, AIV_MEMO, MT_MEMO_CUR];
+  VIEW_SB = 1; VIEW_REAL = real; G = wrap(real);
+  try { return fn(); } finally { st.live = false; G = real; RNG.s = rs; VIEW_SB = 0; [MK_CACHE, ACH, TAC_LG, AIV_MEMO, MT_MEMO_CUR] = keep; VIEW_REAL = null; }
+}

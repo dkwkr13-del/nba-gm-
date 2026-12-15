@@ -175,31 +175,6 @@ function rlCoachView(S, p, Fm) {
   if (p.age >= 30 || arch === '데이터 분석가' || arch === '선수 조련가' || rlCtx(S, u, d).tank) return '백투백엔 쉬게 할 수 있음';
   return '상황 봐서';
 }
-/* 일정 표시: 다음 n경기 */
-function rlNext(n = 5) {
-  const S = G.S, u = G.user, out = []; if (!rlOn() || u == null) return out;
-  for (let d = S.day; d < Math.min(82, S.day + n); d++) { const g = rlGame(S, u, d); if (!g) continue; const home = g[0] === u; out.push({ d, opp: home ? g[1] : g[0], home, b2b: rlB2B(S, u, d), tv: rlTV(S, d, g[0], g[1]), road: home ? 0 : rlRoad(S, u, d), alt: !home && g[0] === RL_DEN, gap: rlGap(S, u, d) }); }
-  return out;
-}
 const rlBadges = z => [z.b2b ? '<span class="tag warn">B2B</span>' : '', z.tv ? '<span class="tag">전국 중계</span>' : '', z.road >= 3 ? `<span class="tag muted">원정 ${z.road}연속</span>` : '', z.alt ? '<span class="tag muted">고지대</span>' : ''].filter(Boolean).join(' ');
-function rlRows() {   /* 화면용(말만) */
-  const S = G.S, u = G.user; if (!rlOn() || u == null) return []; const Fm = rlRecov(S, u, S.day), plan = rlUserPlan(S, S.day, Fm), O = S.rlo || {};   // 몸 상태 = 다음 경기 전(휴식일 회복 반영) — 계획과 같은 값
-  return G.teams[u].filter(p => p.mpg > 0 || S.inj[p.id]).sort((a, b) => b.est - a.est).slice(0, 12).map(p => ({ p, inj: S.inj[p.id], f: fatBand(Fm[p.id] || 0), n: (S.rn && S.rn[p.id]) || 0, pol: p.rlp || 'coach', view: rlCoachView(S, p, Fm), next: plan.find(z => z.id === p.id), ord: O[p.id] && O[p.id].d === S.day ? O[p.id].v : null }));
-}
-function rlCard() {
-  if (!rlOn() || G.user == null) return ''; const S = G.S, N = rlNext(5), x = stfOf(G.user, 'hc'), R = rlRows(), nb = N.filter(z => z.b2b).length;
-  const strip = N.map(z => `<div class="rlg${z.b2b ? ' b2b' : ''}"><div class="small dim">${z.d + 1}경기${z.d === S.day ? ' · 다음' : ''}</div><b>${z.home ? 'vs' : '@'} ${ABBR[z.opp]}</b><div class="small">${z.gap === 0 ? '전날 경기' : `휴식 ${z.gap >= 7 ? '올스타 휴식기' : z.gap + '일'}`}</div><div>${rlBadges(z)}</div></div>`).join('');
-  const fw = f => f >= 3 ? `<span class="bad">${FAT_WORD[f]}</span>` : f >= 2 ? `<span class="gold">${FAT_WORD[f]}</span>` : f === 1 ? FAT_WORD[f] : '<span class="dim">정상</span>';
-  const rows = R.map(r => r.inj ? `<tr><td><b>${esc(r.p.name)}</b></td><td data-l="몸 상태"><span class="bad">부상</span> ${esc(r.inj.txt)}</td><td data-l="시즌 휴식">${r.n}경기</td><td data-l="감독 의견" class="small dim">—</td><td data-l="다음 경기">결장</td><td></td></tr>`
-    : `<tr><td><b>${esc(r.p.name)}</b> <span class="small dim">${posKo(r.p)} · ${r.p.age}세</span></td><td data-l="몸 상태">${fw(r.f)}</td><td data-l="시즌 휴식">${r.n}경기</td><td data-l="감독 의견" class="small">${esc(r.view)}</td>
-      <td data-l="다음 경기">${r.next ? `<span class="gold">휴식</span> <span class="small dim">${RL_WHY[r.next.why]}</span>` : '출전'}${r.ord ? ' <span class="tag">직권</span>' : ''}</td>
-      <td data-l="방침·지시"><div class="fx fx-wrap rlbtn">${Object.keys(RL_POL).map(k => `<button class="btn s${r.pol === k ? ' p' : ''}" data-a="rlpol" data-v="${r.p.id}|${k}">${RL_POL[k]}</button>`).join('')}
-      ${r.ord ? `<button class="btn s" data-a="rlord" data-v="${r.p.id}|clear">지시 취소</button>` : r.next ? `<button class="btn s" data-a="rlord" data-v="${r.p.id}|play">출전 지시</button>` : `<button class="btn s" data-a="rlord" data-v="${r.p.id}|rest">휴식 지시</button>`}</div></td></tr>`).join('');
-  return card(`체력·휴식 관리 <span class="small dim">다음 5경기 백투백 ${nb}회</span>`, `<div class="rlstrip">${strip}</div>
-  <table class="mt-8"><tr><th>선수</th><th>몸 상태(다음 경기 전)</th><th>시즌 휴식</th><th>감독 의견</th><th>다음 경기</th><th>방침·지시</th></tr>${rows}</table>
-  <div class="small muted mt-8">출전 시간·휴식은 ${x ? esc(x.name) + ' 감독' : '코치진'}이 정합니다. 단장은 선수별 방침을 정하거나 다음 경기를 직권으로 지시할 수 있고, 감독 판단과 다르면 관계가 나빠집니다. 몸 상태는 트레이너 보고(말)이며 피로 수치는 보이지 않습니다.
-  백투백 2차전에는 모든 선수의 경기력이 떨어지고 부상 위험이 커집니다. 스타를 부상 없이 전국 중계 경기에 쉬게 하면 리그 벌금($100,000), 시즌 5회째부터 리그 경고·팬 불만.
-  경기 사이 휴식일은 게임 일정(경기일 82개) 위에 덧입힌 설계 추정이며 실제 NBA 일정이 아닙니다.</div>`, { mt: 12 });
-}
 /* 플레이오프 시작값에 정규시즌 막판 피로를 반영 */
 const rlPoSeed = id => Math.min(30, Math.round(rlF(G.S, id) * .4));

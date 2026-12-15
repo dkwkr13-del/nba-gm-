@@ -77,10 +77,10 @@ function inboxFiltered(names) {
 }
 
 // ── 화면 ──
+function inboxSelected() { const names = new Map(); for (const p of allNamed()) if (!names.has(p.name)) names.set(p.name, p); const L = inboxFiltered(names), all = G.inbox; return all.find(m => m.id === UI.msgSel) || L[0] || all[0]; }
 function pageInbox() {
   const names = new Map(); for (const p of allNamed()) if (!names.has(p.name)) names.set(p.name, p); const F = UI.ibx, L = inboxFiltered(names), all = G.inbox;
-  const sel = all.find(m => m.id === UI.msgSel) || L[0] || all[0];
-  if (sel && sel.st === 'new' && !sel.opts) sel.st = 'read';
+  const sel = all.find(m => m.id === UI.msgSel) || L[0] || all[0];   /* 읽음 표시는 그리기 밖(app.js uiNoteView → inboxSelected) */
   const nDec = pendingDecisions().length, nNew = all.filter(m => m.st === 'new').length, nRt = routine().length, cnt = { all: all.length, decide: nDec, new: nNew };
   const item = m => `<button class="mi ${m.st === 'new' ? 'new' : ''} ${sel && sel.id === m.id ? 'on' : ''}" data-a="msg" data-v="${m.id}"><div class="f">${esc(m.from)} · ${m.d.slice(5)} ${m.opts ? (m.st === 'done' ? '<span class="tag done">처리 완료</span>' : '<span class="tag">' + (m.crit ? '핵심 결정' : '결정') + '</span>') : ''}</div><div class="t">${esc(m.title)}</div></button>`;
   const links = sel ? msgLinks(sel, names) : [], nx = sel && sel.opts && sel.st !== 'done' ? nextPending(sel.id) : (nDec ? nextPending(-1) : null);

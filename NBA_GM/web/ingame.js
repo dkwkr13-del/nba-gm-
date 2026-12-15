@@ -23,7 +23,6 @@ function coFinish(S) {
   if (used) say(`[직접 지휘] ${ABBR[C.a]} @ ${ABBR[C.h]} ${r.pa}-${r.ph}${r.ot ? ' (연장)' : ''} — 경기 중 ${C.D.filter(Boolean).length}번 조정`, 'hot');
   return out;
 }
-function coView(q) { const C = COP; if (!C) return null; if (!C.snap[q]) { const S = G.S, rs = RNG.s; C.snap[q] = pxGame(S, C.h, C.a, Object.assign({}, C.prep.ctx, { co: { k: C.k, D: C.D, stop: q } })); RNG.s = rs; } return C.snap[q]; }
 const coCnt = (SL, i, a, b) => { let c = 0; for (let s = a; s < b; s++) if (SL[s].includes(i)) c++; return c; };
 
 /* ── 엔진 쪽 도우미(pxGame이 부른다) ── */
@@ -113,43 +112,11 @@ function aiCo(TM, k, sc, qi, AI, DC, po, seed) {
   if ((def !== P.def || (def === 'trap' && tr !== P.trap)) && go('d')) { d.def = def; if (def === 'trap') d.trap = tr; else delete d.trap; }
   return d;
 }
-function coDesc(d, names) {   /* 설정 → 말(기본값은 뺀다). names: id → 이름 */
-  if (!d) return ''; const lab = (key, v) => (CO_OPT[key].find(o => o[0] === v) || [, ''])[1], out = [];
-  if (d.pace) out.push(lab('pace', d.pace)); if (d.off !== 'base') out.push(lab('off', d.off));
-  if (d.def !== 'base') out.push(d.def === 'trap' && d.trap != null && names && names[d.trap] ? `${names[d.trap]} 봉쇄` : lab('def', d.def)); if (d.rot !== 'base') out.push(lab('rot', d.rot));
-  return out.join(' · ') || '평소대로';
-}
 
 /* ── 화면 ── */
 const CO_OPT = { pace: [[-1, '느리게'], [0, '보통'], [1, '빠르게']], off: [['base', '평소대로'], ['star', '에이스 중심'], ['three', '3점 늘리기'], ['paint', '골밑 공략']], def: [['base', '평소대로'], ['press', '압박 수비'], ['zone', '지역 수비'], ['trap', '에이스 봉쇄']], rot: [['base', '계획대로'], ['tight', '주전 더 쓰기'], ['rest', '주전 쉬게']] };
 const CO_TIP = { pace: '빠르게: 공격 횟수가 늘어 점수 차가 크게 흔들린다(뒤질 때) · 느리게: 반대(앞설 때)', off: '에이스 중심은 1옵션 효율이 조금 떨어진다 · 3점은 결과가 크게 흔들린다 · 골밑은 자유투가 늘고 3점이 준다',
   def: '압박: 실책을 더 끌어내지만 쉬운 슛과 파울을 더 내준다 · 지역: 골밑을 막는 대신 3점과 공격 리바운드를 더 내준다 · 에이스 봉쇄: 상대 최다 득점자에게 두 명이 붙는다(공이 빠지면 다른 선수가 편하게 쏜다)', rot: '계획보다 많이 뛰면(30분 넘게) 지쳐서 슛이 떨어지고, 정규시즌엔 다음 경기 피로도 쌓인다' };
-function coModal() {
-  const C = COP; if (!C) return ''; const v = coView(C.q); if (!v) return ''; const me = v.T[C.k], op = v.T[1 - C.k], qn = C.q + 1, cur = C.cur;
-  const line = j => `<tr><td>${ABBR[v.T[j].t]}</td>${[0, 1, 2].map(i => `<td>${v.Q[j][i] != null ? v.Q[j][i] : '-'}</td>`).join('')}<td><b>${v.sc[j]}</b></td></tr>`;
-  const fg = s => `${s.fgm}/${s.fga}${s.tpa ? ` · 3점 ${s.tpm}/${s.tpa}` : ''}`;
-  const rows = me.P.filter(z => z.min > 0 || z.rem > 0).sort((a, b) => (me.on.includes(me.P.indexOf(b)) - me.on.includes(me.P.indexOf(a))) || b.min - a.min).map(z => { const i = me.P.indexOf(z), on = me.on.includes(i);
-    return `<tr${on ? ' class="on"' : ''}><td>${on ? '● ' : ''}${esc(z.n)} <span class="muted small">${z.pos}</span></td><td>${z.min}분</td><td>${z.s.pts}</td><td>${z.s.reb}</td><td>${z.s.ast}</td><td>${z.s.pf >= 4 ? `<b class="neg">${z.s.pf}</b>` : z.s.pf}</td><td class="small">${fg(z.s)}</td><td class="small muted">${z.rem}분</td></tr>`; }).join('');
-  const oppTop = op.P.slice().sort((a, b) => b.s.pts - a.s.pts).slice(0, 3).map(z => `${esc(z.n)} ${z.s.pts}점`).join(' · ');
-  const tot = P => P.reduce((a, z) => ({ fgm: a.fgm + z.s.fgm, fga: a.fga + z.s.fga, tpm: a.tpm + z.s.tpm, tpa: a.tpa + z.s.tpa, tov: a.tov + z.s.tov, reb: a.reb + z.s.reb }), { fgm: 0, fga: 0, tpm: 0, tpa: 0, tov: 0, reb: 0 });
-  const tm = tot(me.P), to = tot(op.P), pc = (a, b) => b ? (100 * a / b).toFixed(0) + '%' : '-';
-  const grp = (key, lab) => `<div class="coRow"><span class="coLab">${lab}</span>${CO_OPT[key].map(([val, l]) => `<button class="btn sm ${cur[key] === val ? 'p' : ''}" data-a="coset" data-k="${key}" data-v="${val}">${l}</button>`).join('')}</div>`;
-  const pl = me.P.map((z, i) => ({ z, i })).filter(o => o.z.min > 0 || o.z.rem > 0).filter(o => !o.z.fo);
-  const sel = (key, lab) => `<div class="coRow"><span class="coLab">${lab}</span><select data-a="cosel" data-k="${key}"><option value="">없음</option>${pl.map(o => `<option value="${o.z.id}" ${cur[key] === o.z.id ? 'selected' : ''}>${esc(o.z.n)}</option>`).join('')}</select></div>`;
-  const myS = v.sc[C.k], opS = v.sc[1 - C.k], df = myS - opS;
-  return `<div class="modal coach"><h2>직접 지휘 · ${qn}쿼터 끝</h2>
-  <div class="muted small">${ABBR[C.a]} @ ${ABBR[C.h]}${C.kind === 'po' ? ' · 플레이오프' : ''} — ${df > 0 ? `${df}점 앞섬` : df < 0 ? `${-df}점 뒤짐` : '동점'}${(() => { const m0 = C.prep && C.prep.ctx && C.prep.ctx.m0; if (m0 == null || typeof wpNow !== 'function') return ''; const p = wpNow(m0, v.sc[0] - v.sc[1], 2880 - 720 * qn), w = C.k === 0 ? p : 1 - p; return ` · 지금 승리 확률 <b>${Math.round(w * 100)}%</b>`; })()}</div>
-  <table class="tbl small"><tr><th></th><th>1Q</th><th>2Q</th><th>3Q</th><th>합계</th></tr>${line(1)}${line(0)}</table>
-  ${(() => { const nm = {}; v.T.forEach(T => T.P.forEach(z => { nm[z.id] = z.n; })); const dc = v.dc || [null, null], own = C.D.some((x, i) => x && i < qn);
-    return `<div class="small">상대 감독 설정: <b>${coDesc(dc[1 - C.k] || coDef(), nm)}</b> · 우리 ${own ? '직접 지휘' : '감독'} 설정: <b>${coDesc(dc[C.k] || coDef(), nm)}</b>${own ? '' : ' <span class="muted">(직접 바꾸기 전까지는 감독이 쿼터마다 상황을 보고 조정한다)</span>'}</div>`; })()}
-  <div class="small">우리 야투 ${pc(tm.fgm, tm.fga)} · 3점 ${tm.tpm}/${tm.tpa} · 리바 ${tm.reb} · 실책 ${tm.tov} / 상대 야투 ${pc(to.fgm, to.fga)} · 3점 ${to.tpm}/${to.tpa} · 리바 ${to.reb} · 실책 ${to.tov}</div>
-  <div class="small muted">상대 득점: ${oppTop}</div>${typeof lvQuarterList === 'function' ? lvQuarterList(v, C.k) : ''}
-  <table class="tbl small"><tr><th>선수 (● 다음 쿼터 시작)</th><th>출전</th><th>득점</th><th>리바</th><th>어시</th><th>파울</th><th>야투</th><th>남은 계획</th></tr>${rows}</table>
-  <h3>${qn + 1}쿼터부터 남은 경기</h3>
-  ${grp('pace', '템포')}${grp('off', '공격')}${grp('def', '수비')}${grp('rot', '출전 시간')}${sel('out', '빼기')}${sel('more', '더 쓰기')}
-  <div class="small muted">${Object.values(CO_TIP).join('<br>')}</div>
-  <div class="fx g8" style="margin-top:10px;flex-wrap:wrap"><button class="btn p" data-a="cogo">${C.q < 2 ? `이대로 ${qn + 1}쿼터 진행 ▸` : '이대로 끝까지 ▸'}</button>${C.q < 2 ? '<button class="btn" data-a="coauto">남은 경기 이 설정으로 맡기기</button>' : ''}<button class="btn" data-a="cooff">직접 지휘 끄기</button></div></div>`;
-}
 function coAct(a, k, v) {   /* app.js 클릭: 결정 바꾸기·진행 */
   const C = COP; if (!C) return false;
   if (a === 'coset') { C.cur[k] = k === 'pace' ? +v : v; return true; }
