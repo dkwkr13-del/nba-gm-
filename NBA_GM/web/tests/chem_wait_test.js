@@ -32,7 +32,7 @@ const { chromium } = require('playwright'); const path = require('path');
       const t2 = dealAct(c.id, { text: `${extra.name} 추가` }), mod = c.deal.give.includes(extra.id) && !!c.wait;
       ok('W3', qa.ok && !again.ok && w.ok && back && mod, `대기 중 질문 ${qa.ok} · 중복 제안 거절 ${!again.ok} · 철회 ${w.ok} 후 제안 가능 ${back} · "추가" 발언 → 조건 반영+대기 ${mod}`); }
     // W4 연장 조건 제시도 대기 → 답신 → 확정 시 등록
-    { reset(); const p = G.teams[u()].filter(p => p.years <= 1 && !p.ext).sort((a, b) => b.est - a.est)[0]; const m = addMsg({ from: '에이전트', type: 'ext', title: 't', body: 't', opts: [{ k: 'talk', l: 't' }, { k: 'later', l: 'l' }], def: 'later', data: { pid: p.id } }), c = openTalk(m);
+    { reset(); const p = G.teams[u()].filter(p => p.years <= 1 && !p.ext && marketEst(p, G.year + 1).sal * 1.35 < extCap(p).sal).sort((a, b) => b.est - a.est)[0];   /* 연장 한도(베테랑: 현재 연봉·리그 평균의 140%) 안에서 합의할 수 있는 선수 */ const m = addMsg({ from: '에이전트', type: 'ext', title: 't', body: 't', opts: [{ k: 'talk', l: 't' }, { k: 'later', l: 'l' }], def: 'later', data: { pid: p.id } }), c = openTalk(m);
       const sal = Math.min(P.MAXSAL * price(G.year + 1), Math.ceil(c.hid.res * 1.08 * 10) / 10), r = dealAct(c.id, { k: 'offer', sal, yrs: c.hid.yrs }), w = !!c.wait && !c.offer; steps(4, () => !c.wait);
       const rep = G.inbox.find(x => x.type === 'deal_reply' && x.data.cid === c.id), cf = c.st === 'tentative' ? talkAct(c.id, { k: 'confirm' }) : null;
       ok('W4', r.wait && w && rep && /에이전트/.test(rep.from) && msgCat(rep) === 'deal' && cf && cf.ok && p.ext && p.ext.sal === sal, `연장 ${sal}M×${c.hid.yrs} → 답신 "${rep && rep.title}" (분류 ${rep && msgCat(rep)}) → 확정 ${cf && cf.ok}`); }

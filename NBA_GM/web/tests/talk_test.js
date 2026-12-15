@@ -33,7 +33,7 @@ const { chromium } = require('playwright'); const path = require('path');
     talkAct(c6.id, { k: 'promise', mpg: 8, games: 15 }); const a2 = c6.turns[c6.turns.length - 1].txt;
     ok('N06', c6.pat < pat1 && c6.st !== 'tentative' && st1 !== 'tentative' && /같은 말씀|대화|실례|이만|됐습니다|연장전/.test(a2), `1차 "${a1.slice(0, 22)}…" → 반복 "${a2.slice(0, 22)}…", 인내 ${pat1}→${c6.pat}`);
     // N03 다회차 연장 협상: 수정·역제안
-    const exP = T.filter(p => p.years <= 1 && !p.ext && p.est >= 60).sort((a, b) => b.est - a.est)[0];
+    const exP = T.filter(p => p.years <= 1 && !p.ext && p.est >= 60 && marketEst(p, G.year + 1).sal * 1.35 < extCap(p).sal).sort((a, b) => b.est - a.est)[0];   /* 연장 한도(베테랑: 현재 연봉·리그 평균의 140%) 안에서 합의할 수 있는 선수 */
     let r3 = 'no-candidate', N14 = 'no-candidate';
     if (exP) {
       addMsg({ from: '에이전트', type: 'ext', title: 'e', body: '', opts: [{ k: 'talk', l: 'x' }, { k: 'later', l: 'l' }], def: 'later', crit: true, data: { pid: exP.id }, due: G.S.day + 8 });

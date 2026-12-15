@@ -2411,7 +2411,8 @@ function newConv(topic, p, msgId) {
   } else {
     const o = marketOffer(p, G.year + 1, 0); const walked = memOf(pl.id, 'ext_walked').length;
     const T = chTraits(p), res = o.sal * (1 + Math.max(0, 60 - p.mood) * .004) * (1 + walked * .05) * (1 + (T.money - .5) * .10);   // 금전 지향이 강하면 같은 가치에도 더 높게 부른다(±5%)
-    c.hid = { res, yrs: clamp(o.yrs + (pl.security > .6 ? 1 : 0), 1, 5), anchor: res * (1.08 + ag.hard * .14) };
+    const xc = typeof extCap === 'function' ? extCap(p) : null;   /* 원하는 기간도 연장 한도 안(베테랑 4년·루키 5년, cdetail.js extCap) */
+    c.hid = { res, yrs: clamp(o.yrs + (pl.security > .6 ? 1 : 0), 1, xc ? xc.yrs : 5), anchor: res * (1.08 + ag.hard * .14) };
     c.pat = 2 + Math.round((1 - ag.hard) * 3);
     say1(c, 'them', `${p.name} 측 ${ag.name}입니다. ${hpick(['시간 내 주셔서 감사합니다.', '바로 본론으로 가죠.', '좋은 이야기가 오가길 바랍니다.'], c.id, 'g')} 우리는 ${fmt(c.hid.anchor)} × ${c.hid.yrs}년 수준을 생각하고 있습니다.${psExtLine(p, T)}${walked ? ' 지난번 협상이 결렬됐던 걸 선수도 기억하고 있습니다.' : ''}`);
   }
@@ -2552,6 +2553,7 @@ function extTurn(c, p, pl, act) {
     if (same) { c.pat--; say1(c, 'them', '같은 숫자를 다시 들으니 답도 같을 수밖에 없네요.'); return patienceCheck(c, p, pl); }
     if (sal < res * .8) { c.pat--; ag.tension += .4; }
     if (prev && sal < prev.sal && yrs === prev.yrs && prev.rs === rs && prev.op === op && prev.kk === kk) { c.pat--; say1(c, 'them', '앞서보다 낮은 조건이라니, 진지하게 협상하시는 건지 모르겠습니다.'); return patienceCheck(c, p, pl); }
+    if (res > mx + 1e-6) { c.st = 'closed'; say1(c, 'them', `솔직히 말씀드리면, 연장 한도(첫해 ${fmt(mx)})로는 선수가 생각하는 가치에 못 미칩니다. 이번에는 연장 대신 계약이 끝난 뒤 시장에서 판단하겠답니다.`); return { ok: false, msg: '연장 한도로는 합의할 수 없음' }; }   /* 2026-12-15 계약 점검: 한도를 넘는 역제안을 내던 문제 — 실제로도 한도 때문에 연장을 미루고 FA로 가는 선수가 많다 */
     const conc = Math.min(1, c.rev * (.22 + (1 - ag.hard) * .22)), counter = Math.max(resB, H.anchor - (H.anchor - resB) * conc) * (yrs === H.yrs ? 1 : resB / resFor(H.yrs)) * mul;
     c.last = { sal: Math.round(counter * 10) / 10, yrs, rs, op, kk }; const basis = rs === 5 && !op && !kk ? `${yrs}년` : `${yrs}년·${typeof extDesc === 'function' ? extDesc({ sal: c.last.sal, yrs, rs, op, kk }).split(' · ').slice(1).join('·') : ''}`;
     if (op === 'TO' && hrand(c.id, c.rev, 'to') < .5) say1(c, 'them', '팀 옵션은 선수에게 불리한 조건이라 그만큼 연봉으로 보상받아야 합니다.');

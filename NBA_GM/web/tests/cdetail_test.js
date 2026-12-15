@@ -30,8 +30,8 @@ const SEASONS = +(process.argv[2] || 4);
       const Y = G.year; extActivate(p, Y);
       ok('E2', p.sched.length === 4 && near(p.sched[3], 20 * Math.pow(1.08, 3)) && p.opt[0][0] === Y + 4 && p.opt[0][1] === 'PO' && p.kick && p.kick.pct === 15 && p.kick.end === Y + 4, `연봉표 ${p.sched.map(x => x.toFixed(1)).join('/')} · 옵션 ${p.opt[0]} · 키커 끝 ${p.kick.end}`); }
     // E3 협상 대화: 조건이 담긴 제시 → 확정 → p.ext에 조건
-    { const p = G.teams[me()].find(q => !q.rookie && q.est >= 70 && !q.ext) || G.teams[me()][0]; p.years = 1; p.ext = null; p.flag = p.flag.filter(f => f !== 'ext_later'); const c = newConv('ext', p, null);
-      const o = marketOffer(p, G.year + 1, 0); talkAct(c.id, { k: 'offer', sal: Math.min(maxFor(p, G.year + 1), Math.round(o.sal * 1.6 * 10) / 10), yrs: 3, rs: 8, op: 'PO', kk: 10 }); const st = c.st; if (st === 'tentative') talkAct(c.id, { k: 'confirm' });
+    { const p = G.teams[me()].find(q => !q.rookie && q.est >= 70 && !q.ext && marketEst(q, G.year + 1).sal * 1.3 < extCap(q).sal) || G.teams[me()][0];   /* 베테랑 연장 한도(현재 연봉·리그 평균의 140%) 안에서 넉넉히 받아들일 선수 */ p.years = 1; p.ext = null; p.flag = p.flag.filter(f => f !== 'ext_later'); const c = newConv('ext', p, null);
+      const o = marketOffer(p, G.year + 1, 0); talkAct(c.id, { k: 'offer', sal: Math.min(maxFor(p, G.year + 1), extCap(p).sal, Math.round(o.sal * 1.6 * 10) / 10), yrs: 3, rs: 8, op: 'PO', kk: 10 }); const st = c.st; if (st === 'tentative') talkAct(c.id, { k: 'confirm' });
       ok('E3', st === 'tentative' && p.ext && p.ext.rs === 8 && p.ext.opt === 'PO' && p.ext.kk === 10, `대화 상태 ${st} · 연장 ${p.ext ? extDesc(p.ext) : '없음'}`);
       const c2 = newConv('ext', G.teams[me()].find(q => q !== p && !q.ext) || p, null), r2 = talkAct(c2.id, { k: 'offer', sal: 10, yrs: 1, rs: 5, op: 'TO', kk: 0 }); ok('E4', !r2.ok, '1년 연장에 옵션은 거절'); }
     // W1 웨이버: 정규시즌 AI 방출 → FA가 아니라 웨이버 명단, 2번 진행 뒤 정리. 클레임되면 방출 팀 데드캡이 사라지고 30일 트레이드 금지
