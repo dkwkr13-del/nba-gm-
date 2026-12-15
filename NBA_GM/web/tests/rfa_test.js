@@ -12,11 +12,11 @@ const { chromium } = require('playwright'); const path = require('path');
     const findId = f => { for (let x = 700000; x < 900000; x++) if (f(x)) return x; return -1; };
     const setExp = (t, k, o) => { const p = G.teams[t].filter(x => !x.rookie)[k]; Object.assign(p, { years: 1, rookie: true, sched: null, opt: null, ext: null, drpe: false, sal: 5, draftYear: G.year - 4 }, o); return p; };
     // F1 QO 정보(2023 CBA): 1라운드 140%(1순위)~160%(30순위) — 8순위 140% + 20%×7/29, 2라운드·언드래프트 max(135%, 최저 연봉 + $200K), 일반 계약은 해당 없음. 최저 연봉 = 그 선수 다음 시즌 경력의 최저 연봉(engine.js minPay)
-    fresh(); const u1 = setExp(me0, 0, { pick: 8, sal: 5, est: 75 }), u2 = setExp(me0, 1, { pick: 44, sal: 2 }), u3 = setExp(me0, 2, { pick: null, sal: 1 }), u4 = G.teams[me0].find(x => !x.rookie && x.years > 1); const u4y = u4.years; const k0 = price(G.year + 1), m1 = minPay(u1, G.year + 1), m2 = minPay(u2, G.year + 1), m3 = minPay(u3, G.year + 1);
+    fresh(); const u1 = setExp(me0, 0, { pick: 8, sal: 5, est: 75 }), u2 = setExp(me0, 1, { pick: 44, sal: 2, est: 70, ovr: 70 }), u3 = setExp(me0, 2, { pick: null, sal: 1 }), u4 = G.teams[me0].find(x => !x.rookie && x.years > 1); const u4y = u4.years; const k0 = price(G.year + 1), m1 = minPay(u1, G.year + 1), m2 = minPay(u2, G.year + 1), m3 = minPay(u3, G.year + 1);
     draftFinish(); const pend = G.pending.map(x => x.id);
     ok('F1', pend.includes(u1.id) && Math.abs(u1.rkExp.qo - Math.max(5 * (1.4 + .2 * 7 / 29), m1)) < 1e-9 && u1.rkExp.r1 && Math.abs(u2.rkExp.qo - Math.max(2 * 1.35, m2 + .2 * k0)) < 1e-9 && !u2.rkExp.r1 && Math.abs(u3.rkExp.qo - Math.max(1.35, m3 + .2 * k0)) < 1e-9 && !u4.rkExp, `QO 1R ${fmt(u1.rkExp.qo)}(8순위 ×1.448) · 2R ${fmt(u2.rkExp.qo)} · 언드래프트 ${fmt(u3.rkExp.qo)}(최저) · 일반 계약 없음`);
     const snapOff = JSON.stringify(G); const freshOff = () => { G = JSON.parse(snapOff); G.easy = false; const P_ = id => G.pending.find(x => x.id === id); return P_; };
-    // F2 QO 제출·철회·대상 아님
+    // F2 QO 제출·철회·대상 아님 (u2는 OVR·추정 70의 2라운드 출신으로 고정: 로스터 둘째 선수가 스타면 요구 연봉이 커서 오퍼시트를 낼 캡 여유 팀이 없고, 오퍼시트 확률은 추정 62 이상 35%·미만 8%)
     { const P_ = freshOff(); const p = P_(u1.id); G.phase = 'off'; const r = qoSubmit(p.id), again = qoSubmit(p.id), has = p.rfa && Math.abs(p.rfa.qo - p.rkExp.qo) < 1e-9; const w = qoWithdraw(p.id), after = !p.rfa; const fa = G.fa.find(x => !x.rkExp); const bad = qoSubmit(fa ? fa.id : -1); G.phase = 'reg'; const late = qoSubmit(p.id);
       ok('F2', r.ok && has && !again.ok && w.ok && after && !bad.ok && !late.ok, `제출 ${r.ok} · 중복 거부 ${!again.ok} · 철회 ${w.ok} · 대상 아님/시즌 중 거부`); }
     // F3~F5 오퍼시트 도착·매칭·포기

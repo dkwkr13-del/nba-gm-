@@ -320,11 +320,11 @@ const doDeal = (d, tag) => d.multi ? mtExec(d.T, d.mv, {}, tag) : doBid(d, tag);
    Damian Lillard·Jimmy Butler(2025)·De'Aaron Fox 등. 약 70%가 오프시즌(드래프트 뒤~캠프 전), 나머지는 시즌 중 12월~마감 전. 거의 모두 1년 안에 트레이드됐고(대개 1~3개월, Davis·Simmons는 5~8개월),
    요청한 쪽 구단은 협상력을 잃어 시장가보다 덜 받는 경우가 많다. 그 아래 주전·로테이션 선수의 공개 요청은 시즌당 2명 남짓이고 남는 경우가 조금 더 많다.
    게임: 리그 추정 OVR 30위 안 = 스타, 31~150위 = 주전·로테이션. 계기는 공개 정보로만 정한다 — 팀 성적(지난 시즌 승률, 시즌 중엔 현재 승률)·리빌딩 기조·성격(충성도·승리욕·자존심)·기분·출전 시간. */
-const TRQ_STAR = 30, TRQ_ROLE = 150, TRQ_OFF = { s: .08, r: .015 }, TRQ_REG = { s: .0015, r: .00035 }, TRQ_D0 = 15, TRQ_DISC = .75, TRQ_NEED = .5;
+const TRQ_STAR = 30, TRQ_ROLE = 150, TRQ_OFF = { s: .08, r: .015 }, TRQ_REG = { s: .0015, r: .00035 }, TRQ_D0 = 15, TRQ_DISC = .9, TRQ_DISC_T = .1, TRQ_NEED = .5;
 const trqList = () => G.treqs || (G.treqs = []);
 const trqOf = p => p && p.treq != null && G.treqs ? G.treqs.find(q => q.id === p.treq && q.st === 'open') || null : null;
 const trqOpen = p => !!trqOf(p);
-const trqDisc = p => { const q = trqOf(p); return q ? TRQ_DISC - .25 * clamp(trqDays(q) / 150, 0, 1) : 1; };   /* 원소속 구단 평가: 요청 직후 75% → 다섯 달 뒤 50%(오래 끌수록 협상력이 더 떨어진다) */
+const trqDisc = p => { const q = trqOf(p); return q ? TRQ_DISC - TRQ_DISC_T * clamp(trqDays(q) / 150, 0, 1) : 1; };   /* 원소속 구단 평가: 요청 직후 90% → 다섯 달 뒤 80%. 2026-12-15 75→50%에서 조정 — 실제 요청 스타 거래는 시장가에 가깝다(Davis 2019: 볼·잉그램·하트+1R 3장, George 2019: SGA·갈리나리+1R 5장, Durant 2023: 브리지스·존슨+1R 4장). 덜 받은 경우(Lillard 2023·Butler 2025·Irving 2023)는 나이·큰 계약·만료 계약 때문이고 그건 aiVal이 이미 반영한다. 협상력 하락은 요구치(TRQ_NEED)와 이 10~20% 할인으로 */
 function trqRanks() { const A = []; for (let t = 0; t < 30; t++) for (const p of G.teams[t]) A.push(p); A.sort((a, b) => b.est - a.est); const r = {}; A.forEach((p, i) => { r[p.id] = i + 1; }); return r; }
 function trqPct(t) { const S = G.S, rec = G.phase === 'reg' && S && S.day >= 10 ? S.rec[t] : null; return rec ? rec[0] / Math.max(1, rec[0] + rec[1]) : G.wins && G.wins[t] != null ? G.wins[t] / 82 : .5; }
 function trqElig(t, p, rk) {

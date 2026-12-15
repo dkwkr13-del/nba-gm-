@@ -20,9 +20,9 @@ const { chromium } = require('playwright'); const path = require('path');
     { fresh(); const t = ts().find(x => star(x)), p = star(t), q = trqMake(t, p, true, 'reg'), rk = trqRanks();
       const news = G.news.slice(-3).some(x => x.txt.includes('[트레이드 요청]') && x.txt.includes(p.name));
       ok('R2', trqOpen(p) && q.want.length === 2 && !q.want.includes(t) && q.want[0] !== q.want[1] && news && !trqElig(t, p, rk[p.id]) && p.flag.includes('trade_req'), `${p.name}(${ABBR[t]}) 선호 ${q.want.map(x => ABBR[x]).join('·')} · ${q.why}`); }
-    // R3 판매 팀 평가: 요청 선수는 원소속 구단이 25% 낮게 보고(오래 끌수록 더) 요구치도 낮다
+    // R3 판매 팀 평가: 요청 선수는 원소속 구단이 10% 낮게 보고(오래 끌수록 20%까지) 요구치도 낮다 — 실제 요청 스타 거래는 시장가에 가깝다
     { fresh(); const t = ts().find(x => star(x)), p = star(t), e0 = aiTradeEval(t, [], [p], [], []); trqMake(t, p, true, 'reg'); const e1 = aiTradeEval(t, [], [p], [], []), e2 = aiTradeEval(t, [], [p], [], [], { req: true });
-      ok('R3', e1.gain > e0.gain && Math.abs((e1.gain - e0.gain) - (1 - trqDisc(p)) * Math.max(0, aiVal(t, p))) < .01 && Math.abs(1 - trqDisc(p) - .25) < .01 && Math.abs(e2.need - TRQ_NEED * e1.need) < .01, `내줄 때 손실 ${(-e0.gain).toFixed(1)} → ${(-e1.gain).toFixed(1)} · 요구치 ${e1.need.toFixed(1)} → ${e2.need.toFixed(1)}`); }
+      ok('R3', e1.gain > e0.gain && Math.abs((e1.gain - e0.gain) - (1 - trqDisc(p)) * Math.max(0, aiVal(t, p))) < .01 && Math.abs(1 - trqDisc(p) - (1 - TRQ_DISC)) < .01 && TRQ_DISC >= .85 && TRQ_DISC < 1 && Math.abs(e2.need - TRQ_NEED * e1.need) < .01, `내줄 때 손실 ${(-e0.gain).toFixed(1)} → ${(-e1.gain).toFixed(1)} · 요구치 ${e1.need.toFixed(1)} → ${e2.need.toFixed(1)}`); }
     // R4 AI 구단: 마감 주간엔 요청 선수를 실제 입찰로 판다 → 요청 종료(이적)·표시 해제
     { fresh(); let done = null; for (const t of ts()) { const rk = trqRanks(); for (const p of G.teams[t].filter(q => trqElig(t, q, rk[q.id]))) { trqMake(t, p, rk[p.id] <= TRQ_STAR, 'reg'); } }
       while (G.S.day < DEADLINE_DAY - 4) stepOne(); const open0 = G.treqs.filter(q => q.st === 'open').length; trqTick(); const tr = G.treqs.filter(q => q.st === 'traded');
