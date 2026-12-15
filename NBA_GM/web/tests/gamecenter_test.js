@@ -23,10 +23,10 @@ const { chromium } = require('playwright'); const path = require('path');
       ok('G2', games.length === 82 && !bad, `우리 경기 ${games.length} · 선수 줄 ${nl} · 위반 ${bad}`); }
     // G3 쿼터 흐름은 엔진 결과와 일치: 쿼터 합 = 최종, 연장은 정규 동점, 클러치 역전은 3쿼터까지 진 쪽이 앞섬
     { const sum = (Q, o) => Q.reduce((a, c) => a + c, 0) + (o || 0); let bad = 0, ot = 0, fl = 0;
-      const chk = (g, x) => { const q = g.q; if (sum(q.h, q.oth) !== g.ph || sum(q.a, q.ota) !== g.pa || q.h.some(v => v < 10) || q.a.some(v => v < 10)) bad++;
+      const chk = (g, x, lo = 10) => { const q = g.q; if (sum(q.h, q.oth) !== g.ph || sum(q.a, q.ota) !== g.pa || q.h.some(v => v < lo) || q.a.some(v => v < lo)) bad++;
         if (x.ot) { ot++; if (sum(q.h) !== sum(q.a) || Math.sign(q.oth - q.ota) !== Math.sign(g.ph - g.pa)) bad++; }
         if (!x.ot && x.flip) { fl++; const W = g.ph > g.pa ? q.h : q.a, L = W === q.h ? q.a : q.h; if (W[0] + W[1] + W[2] >= L[0] + L[1] + L[2]) bad++; } };
-      for (const g of games) chk(g, { ot: g.ot, flip: g.cl && g.cl.flip });
+      for (const g of games) chk(g, { ot: g.ot, flip: g.cl && g.cl.flip }, 6);   /* 실경기는 엔진이 센 쿼터 점수: 한 자릿수 쿼터도 드물게 나온다(리그 전체 시즌당 3~4번, 2026-12-15 측정). 분해 경로(합성)는 10점 이상 */
       for (let d = 0; d < 60; d++) { G.S.day = d; const ph = 100 + d % 17, pa = ph + (d % 2 ? 2 : -3); chk({ ph, pa, q: gcFlow(G.S, 3, 9, ph, pa, { ot: 0, flip: true }) }, { flip: true }); const p2 = 104 + d % 9, q2 = p2 + [-2, 3, 1][d % 3]; chk({ ph: p2, pa: q2, q: gcFlow(G.S, 3, 9, p2, q2, { ot: 1 }) }, { ot: 1 }); }
       ok('G3', !bad && fl >= 60 && ot >= 60, `실경기 ${games.length} + 합성 120 · 연장 ${ot} · 역전 ${fl} · 위반 ${bad}`); }
     // G4 주 난수 불변: 경기센터 분해(gcMins·gcLines·gcFlow)를 끄고 같은 시즌을 돌려도 점수·승패·난수 위치가 같다

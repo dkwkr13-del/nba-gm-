@@ -13,7 +13,8 @@ const { chromium } = require('playwright'); const path = require('path');
     const setPay = (t, keep, target) => { const L = G.teams[t]; L.sort((x, y) => y.est - x.est); while (L.length > keep) { const p = L.pop(); p.team = null; G.fa.push(p); }
       const d = deadOf(t), s0 = L.reduce((a, p) => a + p.sal, 0), f = (target - d) / s0; for (const p of L) p.sal *= f; };
     setPay(A, 13, .8 * cap); setPay(B, 15, .85 * cap); setPay(u, 15, .86 * cap);
-    let sp = 0; while (G.phase !== 'reg' && sp++ < 400) stepOne();
+    /* 개막 전 AI 트레이드가 MIL 페이롤을 바꾸면 '15명 꽉 참·캡 85%' 구성이 깨진다(2026-12-15 트레이드 가치 조정 뒤 9월 말 다자 트레이드로 MIL이 연봉을 받아 플로어를 넘음) — 플로어 시험 동안만 AI 트레이드 시도를 멈춘다 */
+    const aiT0 = aiTryTrade; aiTryTrade = () => 0; let sp = 0; while (G.phase !== 'reg' && sp++ < 400) stepOne(); aiTryTrade = aiT0;
     const F = G.floorY, fin = ensureFin();
     ok('F1', Math.abs(F.fl - fl) < e && F.y === G.year, `플로어 ${fmt(F.fl)} = 캡 ${fmt(cap)}의 90%`);
     ok('F2', payroll(A) >= fl - e && !(F.sf[A] > 0) && G.teams[A].length <= 15, `${ABBR[A]}: 13명·캡 80% → 개막 전 FA 1년 계약으로 채움 (페이롤 ${fmt(payroll(A))}, ${G.teams[A].length}명)`);

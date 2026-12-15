@@ -82,8 +82,8 @@ function execTradeAB(s, b, sendP, recvP, sendK, recvK, tag, cs) {
   const lg = tradeLegal(s, sendP, b, recvP, sendK, recvK, cs); if (!lg.ok) return lg;
   { const e = aiRosterLow(sendP.map(id => ({ P: findPlayer(id), from: s, to: b })).concat(recvP.map(id => ({ P: findPlayer(id), from: b, to: s }))), tag); if (e) return e; }
   tradeCapSettle(s, b, lg);
-  for (const p of lg.gv) moveAsset(p, s, b);
-  for (const p of lg.gt) moveAsset(p, b, s);
+  for (const p of lg.gv) moveAsset(p, s, b, lg.pa <= capNow() + 1e-6);
+  for (const p of lg.gt) moveAsset(p, b, s, lg.pu <= capNow() + 1e-6);
   for (const k of lg.kg) { k.own = b; k.note = (k.note ? k.note + ' · ' : '') + `${dateStr()} 트레이드로 ${ABBR[b]} 이동`; } for (const k of lg.kt) { k.own = s; k.note = (k.note ? k.note + ' · ' : '') + `${dateStr()} 트레이드로 ${ABBR[s]} 이동`; }
   if (typeof curPickPush === 'function') curPickPush();
   assignRoles(s); assignRoles(b);

@@ -79,7 +79,7 @@ function rfaTick() {
 }
 function rfaMatchByMsg(m, key) {
   const p = G.pending.find(q => q.id === m.data.pid); if (!p || !p.rfa || !p.rfa.sheet) return; const sh = p.rfa.sheet, R = G.teams[me()];
-  if (key === 'yes') { const g = typeof ownerGate === 'function' ? ownerGate(sh.sal) : { ok: true }; if (R.length < 15 && g.ok) { p.sal = sh.sal; p.years = sh.yrs; p.rfa = null; p.rkExp = null; G.pending.splice(G.pending.indexOf(p), 1); p.team = me(); R.push(p); assignRoles(me()); say(`RFA 매칭: ${p.name} (${fmt(sh.sal)}×${sh.yrs}년)`, 'trade'); return; }
+  if (key === 'yes') { const g = typeof ownerGate === 'function' ? ownerGate(sh.sal) : { ok: true }; if (R.length < 15 && g.ok) { const prev = prevSalOf(p); p.sal = sh.sal; p.years = sh.yrs; p.rfa = null; p.rkExp = null; G.pending.splice(G.pending.indexOf(p), 1); p.team = me(); R.push(p); if (typeof markRS === 'function') markRS(p, me(), prev); assignRoles(me()); say(`RFA 매칭: ${p.name} (${fmt(sh.sal)}×${sh.yrs}년)`, 'trade'); return; }
     m.res = (m.res || '') + ` — 매칭 불가(${R.length >= 15 ? '로스터 15명' : g.msg}) → 이적`; }
   const T = G.teams[sh.t]; G.pending.splice(G.pending.indexOf(p), 1); p.sal = sh.sal; p.years = sh.yrs; p.team = sh.t; p.rfa = null; p.rkExp = null; p.rookie = false; T.push(p); if (typeof markFA === 'function') markFA(p, sh.t);
   while (T.length > 15) { const c = T.reduce((a, b) => a.est < b.est ? a : b); if (c === p) break; cutPlayer(sh.t, c, { kind: 'cut' }); } assignRoles(sh.t); say(`RFA 이적: ${p.name} → ${ABBR[sh.t]} (${fmt(sh.sal)}×${sh.yrs}년, 우리는 매칭하지 않음)`, 'trade');

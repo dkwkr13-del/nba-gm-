@@ -232,7 +232,7 @@ function cmdExtend(c, p, pl) {
   if (p.years > 1) return { ok: false, msg: '계약이 1년 이상 남아 아직 연장할 수 없습니다.' }; if (typeof trqOpen === 'function' && trqOpen(p)) return { ok: false, msg: '트레이드를 요청한 선수라 연장 협상에 응하지 않습니다.' };
   const mx = typeof maxFor === 'function' ? maxFor(p, G.year + 1) : P.MAXSAL * price(G.year + 1); if (t.sal > mx + 1e-9 || t.yrs < 1 || t.yrs > 5) return { ok: false, msg: '규정 범위를 벗어난 조건입니다.' };
   { const te = typeof extTermsErr === 'function' ? extTermsErr(t.yrs, t.rs, t.op, t.kk) : null; if (te) return { ok: false, msg: te }; }
-  p.ext = t.rs != null ? { sal: t.sal, years: t.yrs, rs: t.rs, opt: t.op || '', kk: t.kk || 0 } : { sal: t.sal, years: t.yrs }; p.flag = p.flag.filter(f => f !== 'ext_later');
+  p.ext = t.rs != null ? { sal: t.sal, years: t.yrs, rs: t.rs, opt: t.op || '', kk: t.kk || 0 } : { sal: t.sal, years: t.yrs }; p.flag = p.flag.filter(f => f !== 'ext_later'); if (typeof extMark === 'function') extMark(p);
   if (c.flags.roleOk && G.phase === 'reg' && 82 - G.S.day >= 15 && !G.promises.some(q => q.pid === p.id && q.st === 'open')) {
     const ss = p.ss || { g: 0, min: 0 }; G.promises.push({ id: G.promises.length + 1, pid: p.id, who: pl.id, kind: 'minutes', mpg: 28, games: 15, from: G.S.day, until: G.S.day + 15, g0: ss.g, min0: ss.min, st: 'open', conv: c.id, d: dateStr() }); p.mpgTarget = 28; assignRoles(me()); }
   const ds = typeof extDesc === 'function' && t.rs != null ? extDesc(t) : `${fmt(t.sal)}×${t.yrs}년`;

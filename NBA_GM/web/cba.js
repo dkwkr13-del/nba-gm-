@@ -11,7 +11,11 @@
    - 주 난수 미사용(hrand). coach.js 다음에 로드. */
 
 const SMAX_PCT = .35, HOLD_HI = 1.5, HOLD_LO = 1.9;
-function markFA(p, t) { p.fasY = G.year; p.fasT = t; }
+function markFA(p, t, y) { p.fasY = y != null ? y : G.year; p.fasT = t; }   /* y: 계약이 시작되는 시즌(드래프트 뒤 연도 전환 전 offseasonRest에서 맺은 계약은 다음 시즌) */
+/* 재계약 표시(트레이드 제한, trade_talk.js tradeBlockWhy): 12월 15일, 20% 넘게 오르고 최저 연봉보다 크며 캡 위에서 맺은 버드 재계약은 1월 15일 */
+function markRS(p, t, prev, y) { const yy = y != null ? y : G.year, k = price(yy); p.rsY = yy; p.rsJ = prev > 0 && p.sal > prev * 1.2 + 1e-9 && p.sal > P.MINSAL * k * 1.01 && payroll(t) > P.CAP * k + 1e-6; }
+/* 베테랑 연장 표시: 연장 뒤 트레이드 한도(첫해 20% 초과 인상·해마다 5% 초과 인상·4년 초과)를 넘으면 6개월 제한. 루키 스케일 연장은 해당 없음 */
+function extMark(p) { const e = p.ext; if (!e || p.rookie || typeof dOrd !== 'function') return; p.extD = dOrd(); p.extX = e.sal > p.sal * 1.2 + 1e-9 || e.years > 4 || (e.rs != null && e.rs > 5 + 1e-9); }
 function birdN(p) { const since = p.fasY != null ? p.fasY : -99, n = (p.hist || []).filter(h => h[0] >= since).length; if (p.fasY == null && p.real && n < 3) return { n: 3, est: true }; return { n, est: false }; }
 const birdType = p => { const n = birdN(p).n; return n >= 3 ? 'full' : n === 2 ? 'early' : 'non'; };
 const BIRD_KO = { full: 'Full Bird', early: 'Early Bird', non: 'Non-Bird' };
@@ -51,7 +55,7 @@ function desAward(p) {
 }
 const smaxWhy = e => e.rec.map(r => `${seasonLabel(r.y)} ${SMAX_K[r.k]}`).join(', ');
 const smaxProb = p => { const m = p.mood == null ? 60 : p.mood; return m >= 90 ? .85 : m >= 70 ? .6 : m > 60 ? .35 : 0; };
-function smaxSign(p, t, yrs, e) { p.ext = { sal: e.sal, years: yrs }; p.smax = G.year; p.mood = Math.min(100, (p.mood || 60) + 6); say(`[계약] ${ABBR[t]}: ${p.name} 슈퍼맥스 연장 (${yrs}년/$${(e.sal * yrs).toFixed(0)}M, 현 계약 종료 후)`, 'trade'); }
+function smaxSign(p, t, yrs, e) { p.ext = { sal: e.sal, years: yrs }; p.smax = G.year; if (typeof dOrd === 'function') p.smaxD = dOrd(); p.mood = Math.min(100, (p.mood || 60) + 6); say(`[계약] ${ABBR[t]}: ${p.name} 슈퍼맥스 연장 (${yrs}년/$${(e.sal * yrs).toFixed(0)}M, 현 계약 종료 후)`, 'trade'); }
 function smaxOffer(pid, yrs) {
   const p = findPlayer(+pid), u = G.user; if (!p || p.team !== u) return { ok: false, msg: '우리 선수가 아닙니다' }; if (!['off', 'pre'].includes(G.phase)) return { ok: false, msg: '슈퍼맥스 연장은 오프시즌~프리시즌에만 제시할 수 있습니다' };
   const e = smaxElig(p, u); if (!e) return { ok: false, msg: '슈퍼맥스 자격이 없습니다' }; if (typeof trqOpen === 'function' && trqOpen(p)) return { ok: false, msg: '트레이드를 요청한 선수라 연장 제안에 응하지 않습니다' }; if (p.smaxTry === G.year) return { ok: false, msg: '이번 오프시즌 제시는 이미 끝났습니다' }; yrs = +yrs; if (!(yrs >= 1 && yrs <= 5)) return { ok: false, msg: '기간은 1~5년' };

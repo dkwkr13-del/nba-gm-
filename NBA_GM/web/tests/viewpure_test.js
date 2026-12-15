@@ -43,7 +43,8 @@ const { chromium } = require('playwright'); const path = require('path');
 
     // V5 FA 목록은 예상 연봉(난수 없음)을 보여 주고, 협상 창을 열 때 실제 요구가 정해진다
     { start(); adv(() => G.phase === 'off'); const p = G.fa.filter(q => !(q.sal > 0)).sort((a, b) => b.est - a.est)[0]; UI.page = 'market'; UI.tab = { market: 'fa' }; UI.modal = null; const r0 = RNG.s; render();
-      const html = viewSandbox(pageMarket), e = marketEst(p, G.year), quoted0 = p.sal > 0; UI.modal = { t: 'neg', v: p.id, k: 'fa' }; render(); const q1 = p.sal > 0, s1 = p.sal; render(); UI.modal = null;
+      const fa0 = G.fa; G.fa = fa0.filter(q => !(q.sal > 0)); const html = viewSandbox(pageMarket); G.fa = fa0;   /* 상위 40명이 모두 요구액을 낸 해도 있어, 목록은 요구 전 선수만으로 그린다(p가 맨 위) */
+      const e = marketEst(p, G.year), quoted0 = p.sal > 0; UI.modal = { t: 'neg', v: p.id, k: 'fa' }; render(); const q1 = p.sal > 0, s1 = p.sal; render(); UI.modal = null;
       ok('V5', p && !quoted0 && /예상/.test(html) && e.sal > 0 && q1 && p.sal === s1 && RNG.s !== r0, `${p.name}: 목록 전 요구 없음, 예상 ${e.sal.toFixed(1)}, 창을 연 뒤 요구 ${s1.toFixed(1)}(다시 그려도 같음)`); }
 
     return out; });

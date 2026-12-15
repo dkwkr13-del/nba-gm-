@@ -299,9 +299,15 @@ function marketOffer(p, t, bubble = 0) {
   sal = clamp(sal, minHit(p, t, yrs), typeof maxFor === 'function' ? maxFor(p, t) : P.MAXSAL * price(t)); return { sal, yrs, est };   /* 맥스는 경력별 25/30/35%(wait.js maxFor) */
 }
 function rookieSal(pk, t) { return (pk <= 30 ? interp(P.ROOKIE, pk) : pk <= 45 ? 1.9 : 1.5) * price(t); }
+/* 트레이드 가치용 '코트 가치' 곡선(2026-12-15): 시장 연봉 곡선 FV는 맥스 계약(캡 25~35%)에 눌려 90+에서 납작하다(94 ≈ $60M = 조키치 연봉 → 잉여 0).
+   실제 트레이드 시장에서 슈퍼스타는 연봉보다 훨씬 비싸다(승리 기여 ≈ 1승 $3.5~4M: 올NBA 3팀 ~12승 ≈ $48M, MVP급 ~22승 ≈ $85M).
+   86 이하는 FV 그대로, 그 위만 승리 기여 기준으로 편다. 적용 전 측정: 조키치·타운스·카와이를 주전 2명 + 1라운드 1장에 내줬다(working notes). */
+const TVW = [[86, 41], [88, 52], [90, 60], [93, 72], [96, 86], [99, 100]];
+const tvWorth = (p, t, o) => { if (o < 86) return value(p, t, o); const c = Math.min(o, 99); return Math.exp(interp(TVW.map(([a, v]) => [a, Math.log(v)]), c)) * Math.pow(P.GROW, t) * Math.pow(p.avail, .9); };
 function tradeValue(p, t = G.year) {
   let tv = 0, o = p.ovr;
-  for (let k = 0; k < Math.max(1, p.years); k++) { tv += (value(p, t + k, o) - p.sal * Math.pow(1.05, k)) * Math.pow(.9, k); o += (p.age + k <= 25 ? 1.5 : p.age + k <= 29 ? 0 : -2); }
+  /* 나이 곡선: 25세 이하 +1.5(성장 몫은 아래 정점 가산과 함께), 26세부터는 계약 산정과 같은 기대 변화(driftExp — 30세 −0.5 · 33세 −1.3 · 35세 −2.3). 예전 30세부터 일률 −2는 30대 초반 스타 장기 계약을 크게 깎았다 */
+  for (let k = 0; k < Math.max(1, p.years); k++) { tv += (tvWorth(p, t + k, o) - p.sal * Math.pow(1.05, k)) * Math.pow(.9, k); o += (p.age + k <= 25 ? 1.5 : driftExp(p.age + k)); }
   if (p.age <= 23) tv += Math.max(0, p.peak - p.ovr) * 1.5;
   return tv / price(t);       // 2026-27 달러 환산
 }
@@ -532,7 +538,7 @@ function offseasonRest() {
       const o = marketOffer(p, Y + 1, bub);
       if (+t === G.user) { R.splice(R.indexOf(p), 1); p.team = null; p.prevSal = p.sal; p.sal = o.sal; p.years = o.yrs; p.rookie = false; G.pending.push(p); continue; }
       const keep = rnd() < (typeof glKeepP === 'function' ? glKeepP(+t, p, coreLine, o) : p.est >= coreLine ? .775 : .25);   /* 구단 목표 반영(aiplan.js glKeepP) */ p.rookie = false; p.flag = p.flag.filter(f => f !== '거품' && f !== '폭발');
-      if (keep) { p.sal = o.sal; p.years = o.yrs; if (p.rkExp && typeof rfaOpen === 'function') rfaOpen(p, Y + 1); } else { R.splice(R.indexOf(p), 1); p.team = null; p.sal = o.sal; p.years = o.yrs; p.exT = +t; p.exY = Y + 1; G.fa.push(p); } } }   /* exT·exY: 지난 시즌을 마친 팀 — 사인 앤 트레이드 자격(wait.js sntFrom) */
+      if (keep) { const prev = p.sal; p.sal = o.sal; p.years = o.yrs; if (typeof markRS === 'function') markRS(p, +t, prev, Y + 1); if (p.rkExp && typeof rfaOpen === 'function') rfaOpen(p, Y + 1); } else { R.splice(R.indexOf(p), 1); p.team = null; p.sal = o.sal; p.years = o.yrs; p.exT = +t; p.exY = Y + 1; G.fa.push(p); } } }   /* exT·exY: 지난 시즌을 마친 팀 — 사인 앤 트레이드 자격(wait.js sntFrom) */
   G.coachNew = Object.keys(G.teams).map(Number).filter(t => rnd() < .16 || (G.wins[t] < 25 && rnd() < .3));
   if (typeof stfOffseason === 'function') stfOffseason();   /* 스태프: 우리 감독은 우리가 정한다 · AI 감독 교체 · 계약 만료 (staff.js) */
   G.fa.sort((a, b) => b.est - a.est);
@@ -546,7 +552,7 @@ function offseasonRest() {
       if (h.how === 'room' && p.est >= 76) p.sal = Math.min(p.sal * 1.12, h.cap);   /* 캡 공간 팀의 웃돈(공간 안에서) */
       if (typeof glFaYears === 'function') p.years = glFaYears(t, p);   /* 캡 여유를 지키는 팀·탱킹 팀은 베테랑과 짧게 계약 */
       if (h.how === 'ntmle' || h.how === 'tpmle') { if (!G.aiMle || G.aiMle.y !== Y + 1) G.aiMle = { y: Y + 1, t: {} }; G.aiMle.t[t] = h.how; }
-      G.fa.splice(G.fa.indexOf(p), 1); p.team = t; R.push(p); if (typeof markFA === 'function') markFA(p, t); } }
+      G.fa.splice(G.fa.indexOf(p), 1); p.team = t; R.push(p); if (typeof markFA === 'function') markFA(p, t, Y + 1); } }
   for (const t in G.teams) { const R = G.teams[t]; if (+t === G.user) continue;
     while (R.length > 15) { const c = R.reduce((a, b) => (a.est + (a.rookie && a.pick && a.pick <= 30 ? 5 : 0)) < (b.est + (b.rookie && b.pick && b.pick <= 30 ? 5 : 0)) ? a : b); if (typeof cutPlayer === 'function') cutPlayer(+t, c, { kind: 'cut' }); else { R.splice(R.indexOf(c), 1); c.team = null; c.sal = 0; G.fa.push(c); } }
     while (R.length < 14) R.push(makeFiller(+t)); }

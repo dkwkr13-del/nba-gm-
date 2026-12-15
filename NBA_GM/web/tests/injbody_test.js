@@ -21,9 +21,9 @@ const { chromium } = require('playwright'); const path = require('path');
     previewLeague(11, 'real'); startGame(5, 11); G.easy = true; let n = 0; while (G.phase !== 'po' && n++ < 1600) stepOne();
     const P = Object.values(G.teams).flat(); let hN = 0, bN = 0, bad = 0, gm = 0; for (const p of P) { const H = (p.injH || []).filter(h => h.y === G.year && injBodyOf(h.k) >= 0); hN += H.length; gm += H.reduce((a, h) => a + (h.g === 999 ? 82 : h.g), 0); const c = Object.values(p.injB || {}).reduce((a, x) => a + x.n, 0); bN += c; if (c < H.length) bad++; }
     ok('I4', hN > 300 && bN >= hN && bad === 0, `정규시즌 부상 ${hN}건 · 통산 기록 ${bN}건 · 누락 ${bad}명`);
-    // I5 다음 시즌까지 남고 선수 카드·부상 관리 화면에 보인다
+    // I5 다음 시즌까지 남고 선수 카드·부상 관리 화면에 보인다 (은퇴 선수는 team 값이 남아 있어도 리그 밖이라 제외)
     let k = 0; while (G.year === 0 && k++ < 6000) { if (G.phase === 'po') { poReveal(); continue; } if (G.phase === 'draft') { const d = G.draft; while (d.i < 60) aiPickAt(d.i); draftFinish(); continue; } stepOne(); }
-    const q = P.filter(p => p.injB && typeof p.team === 'number').sort((a, b) => Object.values(b.injB).reduce((s, x) => s + x.n, 0) - Object.values(a.injB).reduce((s, x) => s + x.n, 0))[0];
+    const q = P.filter(p => p.injB && typeof p.team === 'number' && findPlayer(p.id)).sort((a, b) => Object.values(b.injB).reduce((s, x) => s + x.n, 0) - Object.values(a.injB).reduce((s, x) => s + x.n, 0))[0];
     const html = q ? playerModal(q.id) : '';
     ok('I5', G.year === 1 && q && /부위별 통산 부상/.test(html) && html.includes(INJ_BODY[+Object.keys(q.injB)[0]]), q ? `${G.phase} ${q.name}: ${injBodyTxt(q).replace(/<[^>]+>/g, '')}` : '없음');
     return out;

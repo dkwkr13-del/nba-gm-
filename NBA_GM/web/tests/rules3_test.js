@@ -15,7 +15,7 @@ const { chromium } = require('playwright'); const path = require('path');
     const P0 = FP[0], ovr0 = P0.ovr; formOf(P0); ok('M2', P0.ovr === ovr0 && typeof formTag(hot[0]) === 'string' && /▲/.test(formTag(hot[0])), '폼은 OVR을 바꾸지 않고 선수단 표에 ▲/▼로만 표시');
     // ── 24세 이하 올스타 휴식기 ±1 ──
     while (G.S.day < ALLSTAR_DAY - 1 && n++ < 600) stepOne();
-    const young = Object.values(G.teams).flat().filter(p => p.age <= 24).map(p => [p.id, p.ovr]); stepOne();   // 올스타 휴식기 직전 스냅샷 → 그날 한 번 진행
+    const young = Object.values(G.teams).flat().concat(...Object.values(G.tw || {})).filter(p => p.age <= 24).map(p => [p.id, p.ovr]); stepOne();   // 올스타 휴식기 직전 스냅샷(투웨이 포함 — 그날 정식 전환되는 선수도 같은 검사) → 그날 한 번 진행
     const mv = Object.values(G.teams).flat().filter(p => p.midG && p.midG.y === G.year), up = mv.filter(p => p.midG.v > 0).length, dn = mv.length - up;
     const ok1 = mv.every(p => { const o = young.find(x => x[0] === p.id); return (!o || p.ovr - o[1] === p.midG.v) && p.age <= 24 && p.ss.g >= 20; }) && mv.filter(p => !young.find(x => x[0] === p.id)).length <= 2;   // 그날 로스터에 들어온 선수(투웨이 콜업 등)는 스냅샷에 없을 수 있음
     ok('U1', mv.length >= 5 && ok1, `올스타 휴식기 조정 ${mv.length}명 (+1 ${up} / −1 ${dn}), 모두 24세 이하·20경기 이상, 변화폭 ±1`);
