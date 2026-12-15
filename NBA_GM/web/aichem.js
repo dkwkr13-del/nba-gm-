@@ -40,7 +40,7 @@ function achPref(t, p, yi) {
 /* FA 영입: 후보(이미 규정을 통과한 목록, 추정 OVR 순) 중 구단 t가 고르는 선수. pass 0~2(셋째 차례엔 거절당해도 받는다) */
 function aiFaPick(t, elig, pass) {
   const cand = elig.slice(0, 6); let best = null, bs = -1e9;
-  cand.forEach((p, i) => { const pr = achPref(t, p, G.year + 1); if (pr <= -2.5 && pass < 2) return; const s = p.est - i * .01 + achFit(t, p).v * .8 + pr * .8; if (s > bs) { bs = s; best = p; } });
+  cand.forEach((p, i) => { const pr = achPref(t, p, G.year + 1); if (pr <= -2.5 && pass < 2) return; const s = p.est - i * .01 + achFit(t, p).v * .8 + pr * .8 + (typeof glFaFit === 'function' ? glFaFit(t, p) : 0); if (s > bs) { bs = s; best = p; } });
   return best || (pass >= 2 ? cand[0] || null : null);
 }
 /* 트레이드 평가 보정: 받는 선수 궁합 +, 내주는 선수 궁합 − (잘 안 맞는 선수는 정리). note: 결정적일 때 협상 발언에 쓰는 요인 */

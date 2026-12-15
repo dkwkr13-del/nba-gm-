@@ -14,7 +14,7 @@ function teamMode(t) {
   const C = typeof mkCache === 'function' ? mkCache() : null; if (C && C.mode[t]) return C.mode[t]; const r = teamMode0(t); if (C) C.mode[t] = r; return r;
 }
 function teamMode0(t) {
-  const S = G.S; if (G.phase === 'reg' && S && S.day >= 12) { const [w, l] = S.rec[t], pct = w / Math.max(1, w + l); if (pct >= .56) return 'contend'; if (pct <= .42) return 'rebuild'; }
+  const S = G.S; if (G.phase === 'reg' && S && S.day >= 12) { const [w, l] = S.rec[t], pct = w / Math.max(1, w + l); if (pct >= .56 && !(pct < .66 && typeof glStarOut === 'function' && glStarOut(t))) return 'contend';   /* 에이스 장기 결장(공개 부상 정보)이면 우승 경쟁 기조를 접는다(aiplan.js) */ if (pct <= .42) return 'rebuild'; }
   const rk = [...Array(30).keys()].sort((a, b) => ratingEst(b) - ratingEst(a)).indexOf(t); return rk < 10 ? 'contend' : rk >= 20 ? 'rebuild' : 'middle';
 }
 const MODE_KO = { contend: '우승 경쟁', rebuild: '리빌딩', middle: '중위권 정비' };
@@ -111,7 +111,7 @@ function newTradeConv(t, give, get, msgId, theirs, gp = [], tp = [], cs = [0, 0]
   else if (deal.get.length) { const tg = findPlayer(deal.get[0]); L.push(isCore(t, tg) ? `${tg.name}에게 관심 있다는 얘기는 들었습니다. 그런데 지금 굳이 그 선수를 보낼 이유가 있을까요?` : `${tg.name} 건이군요. 들어는 보겠습니다.`); }
   else if (deal.tp.length) L.push(`${pickName(deal.tp[0], true)} 이야기군요. 지명권은 우리 미래라 쉽게 내주진 않습니다.`);
   else L.push('어떤 그림을 생각하고 계신가요?');
-  L.push(`우리는 지금 ${MODE_KO[mode]} 쪽으로 가고 있습니다.`);
+  L.push(`우리는 지금 ${typeof glStance === 'function' && glStance(t) ? glStance(t).dir : MODE_KO[mode]} 쪽으로 가고 있습니다.`);
   if (typeof AIPL_ON !== 'undefined' && AIPL_ON && typeof aiPlan === 'function' && PL_SAY[aiPlan(t)]) L.push(PL_SAY[aiPlan(t)]);
   say1(c, 'them', L.join(' ')); G.convs.push(c); return c;
 }

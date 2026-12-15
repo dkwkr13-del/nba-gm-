@@ -43,12 +43,14 @@ const rlStar = p => typeof rmStar === 'function' ? rmStar(p) : p.est >= 80;
 const rlTop = t => G.teams[t].filter(p => !G.S.inj[p.id]).sort((a, b) => b.est - a.est);
 function rlCtx(S, t, d) {   /* 공개 정보로 본 팀 사정 */
   const r = S.rec[t], gp = r[0] + r[1], pct = gp ? r[0] / gp : .5, c = conf(t), rk = standings(c).indexOf(t) + 1;
-  return { tank: gp >= 25 && pct < .36, race: d >= 58 && rk >= 4 && rk <= 11, lock: d >= 72 && rk <= 2, rk };
+  return { tank: (gp >= 25 && pct < .36) || (gp >= 20 && t !== G.user && typeof aiPlan === 'function' && aiPlan(t) === 'tank'), race: d >= 58 && rk >= 4 && rk <= 11, lock: d >= 72 && rk <= 2, rk };
 }
 /* 감독의 휴식 판단(숨김 확률 → 해시). 반환: 사유 코드 또는 null */
 function rlCoachWants(S, t, p, d, F) {
   if (S.inj[p.id] || !p.mpg) return null; const f = F != null ? F : rlF(S, p.id), band = fatBand(f); if (band >= 4) return 'limit';
-  const R = rlTop(t), top = R.indexOf(p), star = (top >= 0 && top < 2 && p.est >= 76) || p.est >= 80, b2b = rlB2B(S, t, d); if (!star && band < 3) return null;
+  const R = rlTop(t), top = R.indexOf(p), star = (top >= 0 && top < 2 && p.est >= 76) || p.est >= 80, b2b = rlB2B(S, t, d);
+  if (!b2b && band < 3 && t !== G.user && d > DEADLINE_DAY && top >= 0 && top < 5 && p.age >= 24 && rlCtx(S, t, d).tank && hrand(hsalt(), 'rlshut', G.year, d, p.id) < RL_SHUT) return 'shut';   /* 마감 뒤 탱킹 AI 팀: 주축 출전 관리(실제 시즌 막판 '셧다운'·잔부상 결장 처리, 비율 설계 추정) */
+  if (!star && band < 3) return null;
   let pr; if (b2b && star) pr = .18 + (p.age >= 33 ? .3 : p.age >= 30 ? .18 : p.age >= 27 ? .05 : 0) + (band >= 2 ? .25 : band === 1 ? .1 : 0) + ((p.injH || []).some(h => h.y === G.year) ? .12 : 0);
   else if (band >= 3) pr = .4; else return null;
   const x = stfOf(t, 'hc'), arch = x && x.arch; pr += arch === '데이터 분석가' ? .18 : arch === '선수 조련가' ? .12 : arch === '베테랑 멘토' ? -.15 : 0;
@@ -56,7 +58,8 @@ function rlCoachWants(S, t, p, d, F) {
   if (rlTVof(S, t, d) && rlStar(p)) pr *= band >= 3 ? .5 : .08; const n = (S.rn && S.rn[p.id]) || 0; if (n >= 4) pr *= .5;
   return hrand(hsalt(), 'rlrest', G.year, d, p.id) < pr ? (b2b ? 'b2b' : 'heavy') : null;
 }
-const RL_WHY = { limit: '트레이너 휴식 권고(한계)', b2b: '백투백 2차전 부하 관리', heavy: '피로 누적 관리', gm: '단장 지시', pol: '단장 방침(백투백 휴식)' };
+const RL_SHUT = .22;
+const RL_WHY = { shut: '시즌 막판 출전 관리', limit: '트레이너 휴식 권고(한계)', b2b: '백투백 2차전 부하 관리', heavy: '피로 누적 관리', gm: '단장 지시', pol: '단장 방침(백투백 휴식)' };
 function rlRecov(S, t, d) {   /* 다음 경기 전 회복을 반영한 예상 피로(계획용, 상태 변경 없음) */
   const g = rlGap(S, t, d), o = {}; for (const p of G.teams[t]) { const f = rlF(S, p.id); if (!f) continue; const age = p.age >= 32 ? .8 : p.age <= 24 ? 1.15 : 1; o[p.id] = d === ALLSTAR_DAY ? 0 : Math.max(0, f - RL_REC[Math.min(3, g)] * age); } return o;
 }

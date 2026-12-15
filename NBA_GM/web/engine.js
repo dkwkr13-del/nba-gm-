@@ -446,7 +446,7 @@ function contractOptions(p, Y, t) {   // 실제 계약의 선수/팀 옵션 (opt
    예전에는 1차 에이프런 아래이기만 하면 캡 위 팀도 어떤 FA든 요구액 그대로 데려가, 실제로는 캡 공간이 있는 팀에 가거나 MLE로 몸값을 낮춰야 할 선수가 강팀에 그대로 갔다.
    cap: 내줄 수 있는 최고액(요구액이 넘으면 늦은 시장 할인에 씀). 반환 { how, cap } 또는 null */
 function aiFaHow(t, p, pay, yi) {
-  const k = price(yi), room = P.CAP * k - pay, mle = !(G.aiMle && G.aiMle.y === yi && G.aiMle.t[t]), lim = Math.min(P.AP1 * k, typeof aiPayCap === 'function' && (G.user != null || G.fin) ? aiPayCap(t, yi) : 1e9);
+  const k = price(yi), room = P.CAP * k - pay, mle = !(G.aiMle && G.aiMle.y === yi && G.aiMle.t[t]), lim = Math.min(P.AP1 * k, typeof aiPayCap === 'function' && (G.user != null || G.fin) ? aiPayCap(t, yi) : 1e9, typeof glPayLim === 'function' ? glPayLim(t, yi) : 1e9);
   const minS = minPay(p, yi);
   if (p.sal <= minS * 1.001 + 1e-6) return { how: 'min', cap: p.sal };
   const opts = [];
@@ -462,7 +462,7 @@ const FA_LATE = [1, .75, .5];
 function aiFaAsk(p, yi) { if (!(p.sal > 0)) { const o = marketOffer(p, yi); p.sal = o.sal; p.years = o.yrs; } return p.sal; }
 function aiFaAfford(t, p, pay, yi, pass) { const h = aiFaHow(t, p, pay, yi), a = aiFaAsk(p, yi); return a <= h.cap + 1e-6 || h.cap >= a * FA_LATE[Math.min(2, pass)] - 1e-6; }
 function aiFaFits(t, p, pay, yi) {
-  return p.sal <= 0 || pay + p.sal <= Math.min(P.AP1 * price(yi), typeof aiPayCap === 'function' && (G.user != null || G.fin) ? aiPayCap(t, yi) : 1e9) || p.sal <= 3 * price(yi);
+  return p.sal <= 0 || pay + p.sal <= Math.min(P.AP1 * price(yi), typeof aiPayCap === 'function' && (G.user != null || G.fin) ? aiPayCap(t, yi) : 1e9, typeof glPayLim === 'function' ? glPayLim(t, yi) : 1e9) || p.sal <= 3 * price(yi);
 }
 /* 은퇴 확률 — 룰_선수시스템 §55 [은퇴 결정 시스템]: 나이 보정(36세 5% · 37 15% · 38 35% · 39 55% · 40+ 70%)
    + OVR 73 이하 +20% + 로스터 끄트머리 역할 +15% + 성실성 S −10%/F +20% + 우승 미달성 +10%.
@@ -524,7 +524,7 @@ function offseasonRest() {
       const bub = p.flag.includes('거품') ? uni(1.5, 4) : p.flag.includes('폭발') ? uni(.5, 2) : 0;
       const o = marketOffer(p, Y + 1, bub);
       if (+t === G.user) { R.splice(R.indexOf(p), 1); p.team = null; p.prevSal = p.sal; p.sal = o.sal; p.years = o.yrs; p.rookie = false; G.pending.push(p); continue; }
-      const keep = (p.est >= coreLine && rnd() < .7) || rnd() < .25; p.rookie = false; p.flag = p.flag.filter(f => f !== '거품' && f !== '폭발');
+      const keep = rnd() < (typeof glKeepP === 'function' ? glKeepP(+t, p, coreLine, o) : p.est >= coreLine ? .775 : .25);   /* 구단 목표 반영(aiplan.js glKeepP) */ p.rookie = false; p.flag = p.flag.filter(f => f !== '거품' && f !== '폭발');
       if (keep) { p.sal = o.sal; p.years = o.yrs; if (p.rkExp && typeof rfaOpen === 'function') rfaOpen(p, Y + 1); } else { R.splice(R.indexOf(p), 1); p.team = null; p.sal = o.sal; p.years = o.yrs; p.exT = +t; p.exY = Y + 1; G.fa.push(p); } } }   /* exT·exY: 지난 시즌을 마친 팀 — 사인 앤 트레이드 자격(wait.js sntFrom) */
   G.coachNew = Object.keys(G.teams).map(Number).filter(t => rnd() < .16 || (G.wins[t] < 25 && rnd() < .3));
   if (typeof stfOffseason === 'function') stfOffseason();   /* 스태프: 우리 감독은 우리가 정한다 · AI 감독 교체 · 계약 만료 (staff.js) */
@@ -537,6 +537,7 @@ function offseasonRest() {
       if (p.sal <= 0) { const o = marketOffer(p, Y + 1); p.sal = o.sal; p.years = o.yrs; }
       const h = aiFaHow(t, p, pay, Y + 1); p.sal = Math.min(p.sal, h.cap);   /* 수단 한도 안에서(늦은 시장이면 한도까지 낮춰) */
       if (h.how === 'room' && p.est >= 76) p.sal = Math.min(p.sal * 1.12, h.cap);   /* 캡 공간 팀의 웃돈(공간 안에서) */
+      if (typeof glFaYears === 'function') p.years = glFaYears(t, p);   /* 캡 여유를 지키는 팀·탱킹 팀은 베테랑과 짧게 계약 */
       if (h.how === 'ntmle' || h.how === 'tpmle') { if (!G.aiMle || G.aiMle.y !== Y + 1) G.aiMle = { y: Y + 1, t: {} }; G.aiMle.t[t] = h.how; }
       G.fa.splice(G.fa.indexOf(p), 1); p.team = t; R.push(p); if (typeof markFA === 'function') markFA(p, t); } }
   for (const t in G.teams) { const R = G.teams[t]; if (+t === G.user) continue;

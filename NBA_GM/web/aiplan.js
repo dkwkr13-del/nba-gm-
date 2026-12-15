@@ -25,12 +25,67 @@ const plEst = (t, p) => freshRight(p) && typeof aiView === 'function' ? aiView(t
 const plCoreAge = t => { const R = G.teams[t].slice().sort((a, b) => plEst(t, b) - plEst(t, a)).slice(0, 5); return R.reduce((a, p) => a + p.age, 0) / Math.max(1, R.length); };
 const plPicks = t => { const y = draftYearNow(); return picksOf(t).filter(k => k.rd === 1 && k.y <= y + 2).length; };
 function plCache() { const C = mkCache(); C.plan = C.plan || {}; C.pw = C.pw || {}; return C; }
-function planCalc(t) {
+function planCalc(t) { return planWhy(t).st; }
+/* 방향 + 이유(구단 목표 화면·뉴스용 키). 2026-12-14: 구단주 성향·단장 임기를 방향 판정에 넣었다(아래 GL_ 주석). */
+function planWhy(t) {
   const tier = teamMode(t), S = G.S, inS = G.phase === 'reg' && S && S.day >= 12, pct = inS ? S.rec[t][0] / Math.max(1, S.rec[t][0] + S.rec[t][1]) : null, late = inS && S.day >= 20;
-  const rk = [...Array(30).keys()].sort((a, b) => ratingEst(b) - ratingEst(a)).indexOf(t), ca = plCoreAge(t), pk = plPicks(t);
-  if (tier === 'contend') return ca >= 29.3 || (pk <= 1 && ca >= 27.5) ? 'winnow' : 'contend';
-  if (tier === 'rebuild') return (late ? pct <= .30 : rk >= 27) ? 'tank' : 'rebuild';
-  return (inS ? pct >= .44 && pct <= .55 : rk >= 12 && rk <= 17) ? 'tween' : 'retool';
+  const rk = [...Array(30).keys()].sort((a, b) => ratingEst(b) - ratingEst(a)).indexOf(t), ca = plCoreAge(t), pk = plPicks(t), why = [inS ? 'rec' : 'rank'];
+  if (tier === 'contend') { if (ca >= 29.3) return { st: 'winnow', why: why.concat('age') }; if (pk <= 1 && ca >= 27.5) return { st: 'winnow', why: why.concat('picks') }; return { st: 'contend', why }; }
+  const own = glOwner(t), gm = glGm(t);
+  if (tier === 'rebuild') {
+    let tank = late ? pct <= GL_TANK_PCT : rk >= 26; const lean = own === 'pat' || gm === 'new';   /* 기다릴 줄 아는 구단주·새 단장: 바닥까지 내려가 지명권을 노리는 쪽으로 기운다 */
+    if (!tank && lean && (late ? pct <= GL_TANK_LEAN : rk >= 24)) { tank = true; why.push(own === 'pat' ? 'owner' : 'gm'); }
+    if (tank && (own === 'win' || own === 'media') && (late ? pct > GL_TANK_VETO : rk < 29)) return { st: 'rebuild', why: why.concat('owner') };   /* 성적·화제를 원하는 구단주는 대놓고 지는 시즌을 막는다 */
+    if (tank && gm === 'hot') return { st: 'rebuild', why: why.concat('gm') };   /* 자리가 위태로운 단장은 바닥을 선택하지 못한다 */
+    if (ca <= 25.5) why.push('young'); return { st: tank ? 'tank' : 'rebuild', why };
+  }
+  if (inS && glStarOut(t)) why.push('inj');
+  if (gm === 'hot' && (inS ? pct >= .40 : rk <= 19)) return { st: 'tween', why: why.concat('gm') };   /* 자리가 위태로운 단장: 플레이인이라도 노린다 */
+  return { st: (inS ? pct >= .44 && pct <= .55 : rk >= 12 && rk <= 17) ? 'tween' : 'retool', why };
+}
+/* ── 구단 목표(2026-12-14, 목표 지향 프런트오피스) ──
+   방향(위 계획 6종) + 재정 목표 + 시간 지평 + 이유. 입력은 관측 가능한 것과 그 구단 자신의 사정(구단주 성향·재정 등급·단장 임기)뿐, 난수 미사용.
+   재정 목표: tax(사치세 라인 아래로) · apron(2차 에이프런 아래로) · flex(다음 시즌 캡 여유 지키기) · spend(우승 창구를 위해 택스 감수) · null(특별한 제약 없음).
+   시간 지평(hor, 시즌): 우승 쪽 0 · 갈림길 1 · 재정비 2 · 리빌딩 3 · 탱킹 4 — 트레이드·FA·재계약·드래프트가 이 지평으로 선수·지명권·연봉을 잰다.
+   구단주: win·media = 지는 시즌 거부, pat = 바닥 허용. 단장: 'new'(부임 1년 이내) = 리빌딩 결단, 'hot'(부임 3년+·최근 2시즌 모두 33승 미만) = 탱킹 불가·플레이인 집착.
+   임계값(.32/.36/.22, 개막 전 전력 26위 이하)은 설계 추정: 실제 2025-26 25승 이하 6팀·2024-25 4팀·2023-24 6팀(statmuse)에 탱킹 팀 수를 맞추는 용도. */
+/* 에이스(추정 OVR 1위, 76+)가 남은 정규시즌의 60% 이상 결장 예정인지 */
+function glStarOut(t) { const S = G.S; if (!S || !S.inj) return false; const top = G.teams[t].slice().sort((a, b) => plEst(t, b) - plEst(t, a))[0], ij = top && S.inj[top.id];
+  if (!ij || plEst(t, top) < 76) return false; const left = Math.max(1, 82 - (S.rec[t][0] + S.rec[t][1])); return (ij.g === 999 ? 99 : ij.g) >= left * .6; }
+/* 방향 전환 소식(정규시즌, 사는 쪽 ↔ 갈림길 ↔ 파는 쪽, 탱킹 돌입). 언론 보도 말투 — 계획 이름·점수는 내지 않는다 */
+const GL_SIDE = d => d === 'contend' || d === 'winnow' ? 'buy' : d === 'tween' ? 'mid' : 'sell';
+function glNews(t, a, b) {
+  if (G.phase !== 'reg' || t === G.user || !G.S || G.flags.deadlinePassed) return; const g = aiGoalOf(t), w = g ? g.why : [], n = ABBR[t];
+  const tx = b === 'tank' && a !== 'tank' ? `${n}, 주축 출전 시간을 줄이며 드래프트 순위 쪽으로 기울었다는 평가` :
+    GL_SIDE(a) === GL_SIDE(b) ? null :
+    GL_SIDE(b) === 'sell' ? (w.includes('inj') ? `${n}, 에이스 장기 결장 뒤 마감 시장에서 파는 쪽으로 돌아섰다는 보도` : `${n}, 부진한 출발에 마감 시장 셀러로 돌아섰다는 보도`) :
+    GL_SIDE(b) === 'buy' ? `${n}, 기대 이상의 성적에 마감 전 전력 보강을 노린다는 보도` :
+    GL_SIDE(a) === 'buy' ? `${n}, 우승 도전 기조를 접고 상황을 지켜보는 중이라는 보도` : `${n}, 플레이인 경쟁에 남기로 하고 정리 계획을 미뤘다는 보도`;
+  if (tx) say(`[리그] ${tx}`, 'news', { goal: t });
+}
+const GL_TANK_PCT = .32, GL_TANK_LEAN = .36, GL_TANK_VETO = .22;
+const GL_HOR = { contend: 0, winnow: 0, tween: 1, retool: 2, rebuild: 3, tank: 4 };
+const glOwner = t => typeof ownerArchOf === 'function' ? ownerArchOf(t) : null;
+function glGm(t) { const a = G.career && G.career.ai && G.career.ai[t]; if (!a || t === G.user) return null; const ten = a.since == null ? 9 : G.year - a.since, R = a.recs || [];
+  if (ten <= 1 && a.gen > 0) return 'new'; if (ten >= 3 && R.length >= 2 && R[R.length - 1] < 33 && R[R.length - 2] < 33) return 'hot'; return null; }
+const glNextPay = t => G.teams[t].reduce((a, p) => a + (p.years >= 2 ? p.sal : 0), 0);   /* 다음 시즌에도 남는 연봉(이번 시즌 만료분 제외) */
+function glFin(t, dir) {
+  const k = price(G.year), pay = payroll(t), arch = glOwner(t), A = arch && typeof OWN_ARCH !== 'undefined' ? OWN_ARCH[arch] : { sens: 1, flex: .3 }, fa = G.fin && G.fin.ai && G.fin.ai[t], gr = fa ? fa.grade : 'A', rep = fa && fa.tx && fa.tx.slice(-4).filter(Boolean).length >= 3, win = dir === 'contend' || dir === 'winnow';
+  if (pay > P.AP2 * k) return win && A.sens <= .6 && gr !== 'C' ? 'spend' : 'apron';
+  if (pay > P.TAX * k - 2 * k) return win && A.sens < 1 && gr !== 'C' && !(rep && A.sens >= .8) ? 'spend' : 'tax';
+  if (!win && glNextPay(t) < (P.CAP - 12) * k) return 'flex';
+  if (win && A.flex >= .45 && gr !== 'B' && gr !== 'C') return 'spend';
+  return null;
+}
+/* 구단 t의 현재 목표 { dir, fin, hor, why[] } (캐시: 같은 날·같은 상태 안에서만) */
+function aiGoalOf(t) {
+  if (!G.teams || !G.teams[t]) return null; const C = plCache(); C.goal = C.goal || {}; if (C.goal[t]) return C.goal[t];
+  const dir = aiPlan(t), w = planWhy(t), fin = glFin(t, dir), why = (w.st === dir ? w.why : ['rec']).slice();
+  const top = G.teams[t].slice().sort((a, b) => plEst(t, b) - plEst(t, a))[0];
+  if (top && plEst(t, top) >= 76 && (dir === 'contend' || dir === 'winnow') && top.age >= 31) why.push('star');
+  if (top && plEst(t, top) >= 76 && top.years <= 1 && dir !== 'contend' && dir !== 'winnow') why.push('starfa');
+  if (fin) why.push(fin);
+  return C.goal[t] = { dir, fin, hor: GL_HOR[dir], why };
 }
 function aiPlan(t) {
   const pl = G.aiPl && G.aiPl[t]; if (pl && pl.y === G.year && pl.ph === G.phase) return pl.st;   /* 국면이 바뀐 직후엔 틱 전이라도 새로 계산한 값 */
@@ -43,7 +98,7 @@ function aiPlanTick() {
     const c = planCalc(t);
     if (!pl) G.aiPl[t] = { st: c, nx: null, y: G.year, ph: G.phase, wk, d: day };
     else if (chg) { pl.st = c; pl.nx = null; pl.y = G.year; pl.ph = G.phase; pl.wk = wk; pl.d = day; }
-    else { pl.wk = wk; if (c === pl.st) pl.nx = null; else if (pl.nx === c) { pl.st = c; pl.nx = null; pl.d = day; } else pl.nx = c; } }
+    else { pl.wk = wk; if (c === pl.st) pl.nx = null; else if (pl.nx === c) { const a = pl.st; pl.st = c; pl.nx = null; pl.d = day; glNews(t, a, c); } else pl.nx = c; } }
 }
 /* 계획별 가중치(구단마다 .85~1.15배 '성향 강도'가 다르다) */
 function plW(t, mo) {
@@ -96,4 +151,51 @@ function plNeedCost(R, t) {
 function aiNeedAdj(t, inP, outP) {
   if (!AIPL_ON || !G.teams[t]) return 0; const ids = new Set(outP.filter(p => p && p.team === t).map(p => p.id)), before = G.teams[t], after = before.filter(p => !ids.has(p.id)).concat(inP.filter(p => p && !isRight(p) && p.team !== t));
   const d = plNeedCost(before, t) - plNeedCost(after, t), w = { contend: 1.3, winnow: 1.3, tank: .4 }[plStage(t)] || 1; return clamp(d * w, -4, 4);
+}
+/* 목표 기준 트레이드 보정(2026-12-14): 재정 목표에 맞춰 연봉 변화를 값으로 친다(가치 단위 ≈ 당해 $1M ÷ 물가).
+   tax·apron: 거래로 줄거나 늘어나는 사치세(반복 납부 세율 포함)의 35%·50% + 라인을 넘나드는 순간의 구단주 부담(2) · flex: 다음 시즌 이후로 남는 연봉 1년치당 15% · spend: 보정 없음.
+   비율은 설계 추정(실제 덜기 거래에서 택스 팀이 2라운드·현금을 얹어 가며 연봉을 내보낸 규모에 맞춘 값). 우리 구단은 0. */
+const GL_TX_W = { tax: .35, apron: .5 }, GL_FLEX_W = .15;
+function glTradeAdj(t, inP, outP) {
+  if (!AIPL_ON || t === G.user || !G.teams[t]) return 0; const g = aiGoalOf(t); if (!g || !g.fin || g.fin === 'spend') return 0;
+  const k = price(G.year), sal = p => isRight(p) ? 0 : p.sal || 0, dPay = inP.reduce((a, p) => a + sal(p), 0) - outP.reduce((a, p) => a + sal(p), 0);
+  if (g.fin === 'flex') { const yrs = p => isRight(p) ? 0 : Math.max(0, (p.years || 0) - 1) * sal(p); return clamp(-GL_FLEX_W * (inP.reduce((a, p) => a + yrs(p), 0) - outP.reduce((a, p) => a + yrs(p), 0)) / k, -6, 6); }
+  const pay = payroll(t), fa = G.fin && G.fin.ai && G.fin.ai[t], rep = !!(fa && fa.tx && fa.tx.slice(-4).filter(Boolean).length >= 3), tx = typeof taxOf === 'function' ? q => taxOf(q, rep) : () => 0, line = (g.fin === 'apron' ? P.AP2 : P.TAX) * k;
+  let v = -(tx(pay + dPay) - tx(pay)) * GL_TX_W[g.fin] / k; if (pay > line && pay + dPay <= line) v += 2; else if (pay <= line && pay + dPay > line) v -= 2;
+  return clamp(v, -12, 12);
+}
+/* 목표 기준 재계약·FA·드래프트(2026-12-14). 모두 설계 추정 — 아래 비율은 재계약률·FA 계약 길이·택스 팀 수가 실제 범위에 들도록 측정으로 맞췄다(working notes).
+   재계약: 기본(핵심 77.5%·그 밖 25%)에서 리빌딩·탱킹은 30세+를 보내고 25세 이하를 붙잡고, 우승 쪽은 핵심·로테이션을 붙잡는다. 택스·에이프런 목표 팀은 비싼 비핵심(연 $5M+)을, 캡 여유 목표 팀은 27세+ 3년+ 계약을 절반만 붙잡는다. */
+function glKeepP(t, p, coreLine, o) {
+  const core = p.est >= coreLine; let k = core ? .775 : .25; if (!AIPL_ON || t === G.user) return k; const g = aiGoalOf(t); if (!g) return k; const d = g.dir, kk = price(G.year + 1);
+  if (d === 'rebuild' || d === 'tank') { if (p.age >= 30) k = core ? .45 : .08; else if (p.age <= 25) k = Math.min(.92, k + .15); }
+  else if (d === 'contend' || d === 'winnow') { if (core) k = .85; else if (G.teams[t].filter(q => q !== p && q.est > p.est).length < 9) k = .45; }
+  if (!core && (g.fin === 'tax' || g.fin === 'apron') && o && o.sal >= 5 * kk) k *= .5;
+  if (!core && g.fin === 'flex' && o && o.yrs >= 3 && p.age >= 27) k *= .5;
+  return k;
+}
+/* FA 페이롤 한도: 택스 목표 = 사치세 라인 · 에이프런 목표 = 2차 에이프런(최저 연봉·$3M 이하 계약은 aiFaFits 예외대로 허용) */
+function glPayLim(t, yi) { if (!AIPL_ON || t === G.user) return 1e9; const g = aiGoalOf(t), k = price(yi); return !g ? 1e9 : g.fin === 'tax' ? P.TAX * k : g.fin === 'apron' ? P.AP2 * k : 1e9; }
+function glFaYears(t, p) { if (!AIPL_ON || t === G.user) return p.years; const g = aiGoalOf(t); if (!g || p.age < 28) return p.years; if (g.dir === 'tank') return Math.min(p.years, 1); if (g.fin === 'flex') return Math.min(p.years, 2); return p.years; }
+function glFaFit(t, p) { if (!AIPL_ON || t === G.user) return 0; const g = aiGoalOf(t); if (!g) return 0; const d = g.dir;
+  if (d === 'rebuild' || d === 'tank') return p.age <= 25 ? 2 : p.age >= 30 ? -3 : 0; if (d === 'contend' || d === 'winnow') return p.age <= 22 && p.est < 70 ? -1.5 : p.age >= 27 ? .5 : 0; return 0; }
+/* 드래프트 보드: 승수 대신 구단 방향으로 [_, BPA 가중치, 현재 기량 비중](scouting.js SIT 값 재사용) — 탱킹·리빌딩은 천장, 우승 쪽은 당장 뛸 선수 */
+const GL_DSIT = { tank: [0, .75, .2], rebuild: [0, .6, .3], retool: [0, .4, .45], tween: [0, .4, .45], contend: [0, .25, .6], winnow: [0, .15, .7] };
+function glDraftSit(t) { if (!AIPL_ON || t === G.user) return teamSit(t); const g = aiGoalOf(t); return g && GL_DSIT[g.dir] || teamSit(t); }
+/* 팬이 읽는 구단 방향(2026-12-14): 언론 평가 말투로 방향·마감 시장 입장·재정 목표·이유 두 가지를 보여 준다. 점수·가중치·계획 키는 내지 않는다. 우리 구단은 표시하지 않는다. */
+const GL_KO = { contend: '우승 도전', winnow: '윈나우(마지막 창)', tween: '플레이오프 경계선', retool: '재정비', rebuild: '리빌딩', tank: '탱킹' };
+const GL_FIN_KO = { tax: '사치세 줄이기', apron: '2차 에이프런 탈출', flex: '캡 여유 지키기', spend: '택스 감수' };
+const GL_WHY_KO = { rec: '올 시즌 성적', rank: '로스터 전력', age: '주축 노쇠', picks: '지명권 소진', young: '젊은 핵심', owner: '구단주 성향', gm: '단장 입지', inj: '에이스 장기 결장', star: '에이스 나이', starfa: '에이스 계약 만료 임박' };
+function glMarket(t) { const g = aiGoalOf(t); if (!g || G.phase !== 'reg' || !G.S || G.flags.deadlinePassed) return null; const s = GL_SIDE(g.dir); return s === 'buy' ? '마감 바이어' : s === 'sell' ? '마감 셀러' : '관망'; }
+function glStance(t) {
+  if (!AIPL_ON || t === G.user || !G.teams || !G.teams[t]) return null; const g = aiGoalOf(t); if (!g) return null;
+  const why = g.why.filter(k => GL_WHY_KO[k]).sort((a, b) => (['rec', 'rank'].includes(a) ? 1 : 0) - (['rec', 'rank'].includes(b) ? 1 : 0)).slice(0, 2).map(k => GL_WHY_KO[k]);
+  return { dir: GL_KO[g.dir], mk: glMarket(t), fin: g.fin ? GL_FIN_KO[g.fin] : null, why };
+}
+function glStanceLine(t) { const s = glStance(t); if (!s) return ''; return `언론 평가: ${s.dir}${s.mk ? ' · ' + s.mk : ''}${s.fin ? ' · ' + s.fin : ''}${s.why.length ? ' — ' + s.why.join(', ') : ''}`; }
+function glFrontHtml() {
+  const rows = [...Array(30).keys()].filter(t => t !== G.user).map(t => [t, glStance(t)]).filter(x => x[1]), ord = Object.keys(GL_KO), key = t => ord.indexOf(aiGoalOf(t).dir);
+  rows.sort((a, b) => key(a[0]) - key(b[0]) || ratingEst(b[0]) - ratingEst(a[0]));
+  return `<div class="card"><h3>구단 방향 <span class="r small muted">언론·업계 평가 기준</span></h3><table><tr><th>팀</th>${G.phase === 'reg' && G.S ? '<th class="r">승-패</th>' : ''}<th>방향</th><th>마감 시장</th><th>재정</th><th>이유</th></tr>${rows.map(([t, s]) => `<tr class="clk" data-a="team" data-v="${t}"><td>${TEAMS[t][1]}</td>${G.phase === 'reg' && G.S ? `<td class="r">${G.S.rec[t].join('-')}</td>` : ''}<td>${s.dir}</td><td>${s.mk || '-'}</td><td>${s.fin || '-'}</td><td class="small">${s.why.join(', ') || '-'}</td></tr>`).join('')}</table>
+  <div class="small muted mt-6">보도와 업계 평가를 모은 것이라 실제 구단 내부 판단과 다를 수 있습니다. 성적·부상·연봉 사정에 따라 시즌 중에도 바뀝니다.</div></div>`;
 }

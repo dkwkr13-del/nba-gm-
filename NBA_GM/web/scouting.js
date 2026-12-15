@@ -136,7 +136,7 @@ function teamNeed(t, p) {
   if (same.length >= 7) return [-1.5, '포지션 과잉']; return [0, '니즈 무관'];
 }
 function aiBoardScore(t, p, salt) {
-  const [, bpaW, a] = teamSit(t), v = aiView(t, p), own = a * v.est + (1 - a) * v.ceil, wOwn = { H: .5, M: .4, L: .3 }[teamScoutTier(t)];   // 투자가 작은 팀일수록 외부 여론(빅보드)에 기댐
+  const [, bpaW, a] = typeof glDraftSit === 'function' ? glDraftSit(t) : teamSit(t), v = aiView(t, p), own = a * v.est + (1 - a) * v.ceil, wOwn = { H: .5, M: .4, L: .3 }[teamScoutTier(t)];   // 투자가 작은 팀일수록 외부 여론(빅보드)에 기댐
   const bpa = wOwn * own + (1 - wOwn) * p.board, [np, fit] = teamNeed(t, p), needW = 1 - bpaW;
   const ch = draftChemTerm(t, p);
   const med = typeof cmbAIPenalty === 'function' ? cmbAIPenalty(t, p) : 0;   // 공개 메디컬 소견 × 팀 위험 회피(combine.js)
