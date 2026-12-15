@@ -95,8 +95,16 @@ function waitResolve(o) {
   const fa = o.kind === 'fa', p = (fa ? G.fa : G.pending).find(q => q.id === o.pid), ag = p ? agentOf(p) : null, from = `${ag ? ag.name : '대리인'} (에이전트)`;
   const done = (st, title, body, x) => { o.st = st; o.d1 = dateStr(); if (fa && st !== 'countered' && typeof rmFaResolve === 'function') rmFaResolve(o, st); addMsg(Object.assign({ from, type: 'fa_reply', title, body, data: { pid: o.pid, oid: o.id } }, x || {})); };
   if (!p) return done('gone', `[답신] ${o.name}: 이미 시장에 없음`, `${o.name}은(는) 답을 주기 전에 다른 길(다른 구단 계약 등)을 택했습니다.`);
+  if (typeof FA_ON === 'function' && FA_ON() && G.phase === 'off') {   /* 오프시즌 FA 시장(famkt.js): 다른 구단 제안과 성향으로 비교 */
+    const W = faPref(p), L = faOffs(p.id), mine = { t: G.user, sal: (o.T || o).sal, yrs: (o.T || o).yrs }, Um = faUtil(p, mine, W); let best = null, bu = -1e9;
+    for (const x of L) { const U = faUtil(p, x, W); if (U.u > bu) { bu = U.u; best = { x, U }; } }
+    if (best && bu > Um.u && faAccept(p, best.x, best.U, 1)) { if (faSignAI(p, best.x, G.fam.y, faWhy(p, best.x, mine, W))) return; }
+    if (!o.ask && (G.fam.d || 0) <= 3 && p.est >= 74 && hrand('faask', o.id, p.id) < .35 + .4 * chTraits(p).patience) {   /* 시장을 조금 더 보고 싶다 — 하루이틀 미룬다(한 번만) */
+      o.ask = 1; const n = 1 + Math.floor(hrand('faaskn', o.id) * 2); o.due = (G.clock || 0) + n; G.fam.seen[p.id] = -1;
+      addMsg({ from, type: 'fa_reply', title: `[답신] ${p.name}: 조금 더 생각할 시간 요청`, body: `${ag.name}: "제안 감사합니다. ${L.length ? `다른 구단(${L.length}곳) 제안도 들어와 있어` : '시장이 막 열려'} 선수가 ${n}일만 더 보고 정하겠답니다. 조건은 그대로 검토 중입니다."` , data: { pid: o.pid, oid: o.id } });
+      return; } }
   const tr0 = typeof chTraits === 'function' ? chTraits(p) : null, rv = o.hid.rv, ev = o.T ? negEval(p, o.kind, o.T) : null, gap = ev ? Math.max(0, 1 - o.T.sal / ev.need) : 0, pr = Math.min(.85, (.25 + (p.est - 72) * .04) * (1 + ((tr0 ? tr0.money : .5) - .5) * .6) * (1 + 2 * gap));   // 요구보다 낮게 부를수록 경쟁 구단에 뺏기기 쉽다   // 금전 지향이 강한 선수는 더 센 조건을 내미는 구단으로 간다(평균 그대로)
-  if (fa && rv != null && G.teams[rv].length < 15 && aiFaFits(rv, p, payroll(rv), G.year) && hrand('farvgo', o.id, p.id) < pr) {
+  if (fa && rv != null && !(typeof FA_ON === 'function' && FA_ON()) && G.teams[rv].length < 15 && aiFaFits(rv, p, payroll(rv), G.year) && hrand('farvgo', o.id, p.id) < pr) {
     if (tr0 && tr0.money > .7 && typeof psObs === 'function') psObs(p, 'money', '+', 'FA 제안 답신', '더 센 조건을 낸 구단을 택했다(금액이 가장 큰 기준이라고 전해 들음)', true);
     G.fa.splice(G.fa.indexOf(p), 1); p.team = rv; G.teams[rv].push(p); if (typeof markFA === 'function') markFA(p, rv); assignRoles(rv); say(`FA 계약: ${p.name} → ${teamName(rv)} (${fmt(p.sal)}×${p.years}년)`, 'trade');
     return done('lost', `[답신] ${p.name}: ${ABBR[rv]}와 계약`, `${ag.name}: "죄송합니다. ${teamName(rv)}이(가) 먼저 확실한 조건을 내밀었고, 선수가 그쪽을 택했습니다."${tr0 && tr0.money > .7 ? ' 이번에는 금액이 가장 큰 기준이었다고 합니다.' : ''}`); }
@@ -148,6 +156,8 @@ function negNeed(p, kind, T) {
   if (T.opt === 'PO') f *= .95; else if (T.opt === 'TO') f *= 1.08; if (T.ntc) f *= .97; if (T.kk > 0) f *= 1 - T.kk * .0008;   /* 키커 15% ≈ 연봉 1.2% 양보(설계 추정) */
   f *= 1 - hrand('negx', p.id, G.year) * .03;   // 대리인이 조금 양보할 여지(0~3%)
   f *= 1 + NEG_CT_UP * negCt(p, kind);   /* 역제안을 받을수록 요구가 오른다(아래 negCt) */
+  if (typeof faPref === 'function' && G.user != null && G.teams[G.user]) {   /* 계약 성향(famkt.js): 우리 팀의 전력·역할·정·시장이 성향에 맞으면 덜, 안 맞으면 더 요구(±8%) */
+    const W = faPref(p), x = faUtil(p, { t: G.user, sal: a.sal, yrs: T.yrs }, W).x, o = (W.win * x.win + W.role * x.role + W.loyal * (kind === 'resign' ? 1 : x.loyal) + W.market * x.market) / Math.max(.25, 1 - W.money); f *= 1 - .08 * clamp(o, -1, 1); }
   return clamp(a.sal * f, minHit(p, G.year, T.yrs), maxFor(p));
 }
 /* 역제안 횟수(2026-12-15 계약 점검): 예전에는 역제안을 몇 번 받아도 손해가 없어, 조금씩 올려 부르면 숨은 최저선에 딱 맞출 수 있었다.

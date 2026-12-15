@@ -53,13 +53,13 @@ const { chromium } = require('playwright'); const path = require('path');
       const l1 = run(2, -3, 'spotlight', mine), obs = ((G.psObs || {})[mine.id] || []).filter(o => /스포트라이트/.test(o.t || o.txt || '')), l2 = run(2, -3, 'misfit', mine), l3 = run(2, -3, 'leaderOut', give), l4 = run(14, -3, 'spotlight', mine);
       const clean = [l1, l2, l3].every(l => l && !/\d|ego|media|temper|궁합|점수|OVR/i.test(l.replace(/[가-힣\s]*[A-Za-z' .-]+[은는이가의를을]*/g, '')));
       ok('A7', /주목받는 스타/.test(l1) && /성향이 우리 라커룸/.test(l2) && /중심을 잡아/.test(l3) && !/주목받는 스타|라커룸/.test(l4 || '') && obs.length >= 1 && clean, `스포트라이트 “${(l1 || '').slice(0, 40)}…” · 큰 격차 “${(l4 || '').slice(0, 30)}…” · 단서 ${obs.length}건`); }
-    // A8 오프시즌 통합: 같은 시작점에서 켠 채 두 번 돌리면 결과가 같다(결정적). 끄면 일부 영입이 달라지고, 리그 전력 분포는 거의 변하지 않는다
+    // A8 오프시즌 통합(FA 시장이 며칠 열리므로 시장이 닫히는 프리시즌 시작까지): 같은 시작점에서 켠 채 두 번 돌리면 결과가 같다(결정적). 끄면 일부 영입이 달라지고, 리그 전력 분포는 거의 변하지 않는다
     { const sig = () => { const m = {}; for (const t in G.teams) for (const p of G.teams[t]) m[p.id] = +t; return m; };
       const sd2 = () => { const L = Object.keys(G.teams).map(t => mean(G.teams[t].map(p => p.est).sort((a, b) => b - a).slice(0, 8))); return sd(L); };
-      const run = off => { reset(); const orig = aiFaPick; if (off) aiFaPick = (t, e) => e[0] || null; try { G.easy = true; let k = 0; while (!(G.phase === 'off') && k++ < 6000) { if (G.phase === 'draft') { careerDraftStart(); const d = G.draft; while (d.i < 60) aiPickAt(d.i); draftFinish(); continue; } stepOne(); } G.easy = false; } finally { aiFaPick = orig; } const r = { sig: sig(), sd: sd2(), phase: G.phase, y: G.year }; return r; };
+      const run = off => { reset(); const orig = aiFaPick; if (off) aiFaPick = (t, e) => e[0] || null; try { G.easy = true; let k = 0; while (!(G.phase === 'pre') && k++ < 6000) { if (G.phase === 'draft') { careerDraftStart(); const d = G.draft; while (d.i < 60) aiPickAt(d.i); draftFinish(); continue; } stepOne(); } G.easy = false; } finally { aiFaPick = orig; } const r = { sig: sig(), sd: sd2(), phase: G.phase, y: G.year }; return r; };
       const a = run(false), b2 = run(false), c = run(true);
       const diff = Object.keys(a.sig).filter(id => a.sig[id] !== c.sig[id]).length, same = JSON.stringify(a.sig) === JSON.stringify(b2.sig);
-      ok('A8', a.phase === 'off' && same && diff > 0 && diff < 120 && Math.abs(a.sd - c.sd) < .8, `끝 단계 ${a.phase}, 재실행 동일 ${same}, 끄면 달라지는 선수 ${diff}명, 팀 전력 편차 ${a.sd.toFixed(2)} vs ${c.sd.toFixed(2)}`); }
+      ok('A8', a.phase === 'pre' && same && diff > 0 && diff < 120 && Math.abs(a.sd - c.sd) < .8, `끝 단계 ${a.phase}, 재실행 동일 ${same}, 끄면 달라지는 선수 ${diff}명, 팀 전력 편차 ${a.sd.toFixed(2)} vs ${c.sd.toFixed(2)}`); }
     // A9 저장 왕복·옛 세이브: 새 저장 항목이 없고(계산값만), 불러온 뒤에도 같은 점수가 나온다
     { reset(); const t = AI()[1], o = G.teams[AI()[11]][1], before = achFit(t, o).v, keys0 = Object.keys(G).sort().join(','); const pk = await packSave({ slot: 0 }); const ld = await unpackSave(pk.str); const keys1 = Object.keys(ld.G).sort().join(','); G = ld.G; RNG.s = ld.rng; achReset(); const o2 = findPlayer(o.id);
       ok('A9', before === achFit(t, o2).v && keys0 === keys1 && !('ach' in G) && !('achFit' in G), `저장 전 ${before.toFixed(2)} = 불러온 뒤 ${achFit(t, o2).v.toFixed(2)}, 저장 키 변화 없음`); }

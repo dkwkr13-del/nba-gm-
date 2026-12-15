@@ -425,3 +425,29 @@ function aswHtml() {
   return `<div class="card"><h3>${typeof seasonLabel === 'function' ? seasonLabel() : ''} 올스타 주말</h3><div class="grid g2"><div><b>3점슛 콘테스트</b> <span class="small dim">만점 40</span>${tbl(A.tp)}</div><div><b>슬램덩크 콘테스트</b> <span class="small dim">덩크 2개 합(덩크당 30~50)</span>${tbl(A.dk)}</div></div>
   <div class="mt-8"><b>올스타 게임</b>: 동부 ${A.asg.e} - ${A.asg.w} 서부 · MVP ${A.asg.mvpN}</div>${H ? `<h3 class="mt-14">지난 기록</h3>${H}` : ''}</div>`;
 }
+
+/* ── famkt.js(FA 시장·계약 성향) 화면 ── */
+const FA_AVG = { money: .31, win: .2, role: .19, loyal: .1, market: .07, secure: .14 };   /* 리그 평균 가중치(설계 추정) — 등급 기준 */
+function faPrefCard(p) {
+  if (G.user == null || !p || typeof faPref !== 'function') return ''; const W = faPref(p), mine = p.team === G.user, inMkt = G.fa.includes(p) || G.pending.includes(p);
+  const nObs = ((G.psObs && G.psObs[p.id]) || []).length, sd = Math.max(3, (mine ? 3 : inMkt ? 7 : 11) - nObs);
+  const v = k => clamp(70 + 30 * (W[k] / FA_AVG[k] - 1), 40, 99), cell = k => { const x = v(k), g = grR(x - sd, x + sd); return `<span class="small">${FA_PK_KO[k]} <b class="${grCls(grL(x))}">${g}</b></span>`; };
+  const top = FA_PK.slice().sort((a, b) => v(b) - v(a)).slice(0, 2).map(k => FA_PK_KO[k]);
+  return `<div class="card mt-10"><h3>계약 성향 <span class="r small muted">${mine ? '구단 면담·대리인 기준' : '대리인·업계 평판 기준'} · 등급(범위 = 불확실성)</span></h3><div class="small">${FA_PK.map(cell).join(' · ')}</div>
+    <div class="small mt-6">계약을 정할 때 크게 따지는 것(추정): <b>${top.join(', ')}</b></div>
+    <div class="small dim mt-6">FA·재계약·연장·트레이드 요청 판단에 쓰입니다. 가장 큰 금액이 늘 이기지는 않습니다. 우리 선수일수록, 사건으로 드러난 단서가 쌓일수록 범위가 좁아집니다.</div></div>`;
+}
+/* FA 목록 칸: 다른 구단 제안 현황(보도·업계 소문 수준 — 금액은 비공개) */
+function faMktTag(p) {
+  if (typeof FA_ON !== 'function' || !FA_ON()) return ''; const L = faOffs(p.id); if (!L.length) return '';
+  const F = G.fam, soon = p.faDue == null || p.faDue <= F.d; return `<span class="tag ${G.pending.includes(p) ? 'warn' : ''}" title="${L.map(o => ABBR[o.t]).join('·')}">다른 구단 제안 ${L.length}곳${soon ? ' · 결정 임박' : ' · 고민 중'}</span> `;
+}
+function faMktCard() {
+  if (typeof FA_ON !== 'function' || !FA_ON()) return ''; const F = G.fam, L = F.log.slice(-6).reverse(), own = G.pending.filter(p => faOffs(p.id).length);
+  const hot = faPool(F.y).filter(p => p.est >= 74 && faOffs(p.id).length && !G.pending.includes(p)).slice(0, 5);
+  return `<div class="card mb-12"><h3>FA 시장 ${F.d}일째 <span class="r small muted">프리시즌 시작과 함께 닫힘 · 지금까지 계약 ${F.log.length}건</span></h3>
+    ${own.length ? `<div class="small"><span class="warn">다른 구단 제안을 받는 우리 재계약 대상:</span> ${own.map(p => `${esc(p.name)}(${faOffs(p.id).map(o => ABBR[o.t]).join('·')})`).join(', ')}</div>` : ''}
+    ${hot.length ? `<div class="small mt-6">고민 중인 주요 FA: ${hot.map(p => `${esc(p.name)}(${faOffs(p.id).map(o => ABBR[o.t]).join('·')})`).join(', ')}</div>` : ''}
+    ${L.length ? `<div class="small mt-6">최근 계약: ${L.map(x => `${esc(x.n)} → ${ABBR[x.t]} ${fmt(x.sal)}×${x.yrs}년`).join(' / ')}</div>` : '<div class="small mt-6 muted">아직 계약 소식이 없습니다. 구단들이 제안을 내고 있습니다.</div>'}
+    <div class="small dim mt-6">선수는 제안을 며칠 비교해 정합니다(금액·우승 가능성·역할·정든 팀·시장·계약 기간을 성향대로 따짐). 우리 재계약 대상도 다른 구단이 첫날부터 데려갈 수 있습니다.</div></div>`;
+}

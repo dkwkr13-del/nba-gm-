@@ -427,6 +427,7 @@ function uvNorm() {
 }
 function beginSeason() {
   normalizeUser(); for (const t in G.teams) for (const p of G.teams[t]) { p.roleBoost = 0; p.ss = null; p.ps = null; } if (typeof twSeasonReset === 'function') twSeasonReset();
+  if (typeof faTopUp === 'function') faTopUp();   /* 트레이드로 14명 아래가 된 AI 팀 보강(famkt.js) */
   if (typeof gevRole === 'function') gevRole(); uvNorm(); for (const t in G.teams) if (+t !== G.user) assignRoles(+t);   /* 시즌 시작 역할 재배정: 오프시즌 배정(offseasonRest)은 G.year 증가 전이라 신인 경력(rkExp)이 한 해 밀려 1년차 배율이 새 신인 대신 2년차에 걸렸다(우리 팀은 normalizeUser에서 배정) */
   return judgeRoles();   /* MLE는 리그 연도(오프시즌)에 새로 생긴다(excLed) — 예전에는 개막에 다시 생겨 한 해에 두 번 쓸 수 있었다 */
 }
@@ -557,7 +558,7 @@ function injAftermath() {
 }
 function injCarryIn(S) { for (const t in G.teams) for (const p of G.teams[t]) { const c = p.injCarry; if (!c) continue; delete p.injCarry; S.inj[p.id] = { g: c.g, txt: c.txt, g0: c.g, carry: 1 }; }
   for (const p of G.fa) delete p.injCarry; }
-function offseasonRest() {
+function offseasonRest(inst) {
   const Y = G.year; injAftermath(); rivSeason(); if (typeof stashSeason === 'function') stashSeason(Y); if (typeof deadRoll === 'function') deadRoll();
   for (const t in G.teams) for (const p of G.teams[t]) { p.prevMpg = p.lastMpg; p.lastUsg = p.usg; p.lastPpg = p.ppg; p.lastMpg = p.mpg; }
   if (typeof gevOffseason === 'function') gevOffseason();   // 멘토링 짝 정리·AI 자동 지정(growev.js)
@@ -591,17 +592,12 @@ function offseasonRest() {
   G.coachNew = Object.keys(G.teams).map(Number).filter(t => rnd() < .16 || (G.wins[t] < 25 && rnd() < .3));
   if (typeof stfOffseason === 'function') stfOffseason();   /* 스태프: 우리 감독은 우리가 정한다 · AI 감독 교체 · 계약 만료 (staff.js) */
   G.fa.sort((a, b) => b.est - a.est); excLed(0, Y + 1);   /* 새 리그 연도의 예외 장부를 연다(우리 MLE도 새로) */
-  for (let pass = 0; pass < 3; pass++) for (const t of Object.keys(G.teams).map(Number).sort((a, b) => G.wins[a] - G.wins[b])) {
-    const R = G.teams[t]; if (t === G.user || !G.fa.length || R.length >= (typeof aiStdTarget === 'function' ? aiStdTarget(t, Y + 1) : 15)) continue; const pay = payroll(t);   /* 택스 팀 다수는 15번째 자리를 비워 둔다(twoway.js aiStdTarget) */
-    const elig = G.fa.filter(p => !(typeof buyoutBlock === 'function' && p.buyout && buyoutBlock(t, p)) && !p.slHold && aiFaFits(t, p, pay, Y + 1) && aiFaAfford(t, p, pay, Y + 1, pass));
-    const p = typeof aiFaPick === 'function' ? aiFaPick(t, elig, pass) : elig[0];   /* 궁합·선수 선호 반영(aichem.js) — 없으면 추정 OVR 순 첫 후보 */
-    if (p) {
-      if (p.sal <= 0) { const o = marketOffer(p, Y + 1); p.sal = o.sal; p.years = o.yrs; }
-      const h = aiFaHow(t, p, pay, Y + 1); p.sal = Math.min(p.sal, h.cap);   /* 수단 한도 안에서(늦은 시장이면 한도까지 낮춰) */
-      if (h.how === 'room' && p.est >= 76) p.sal = Math.min(p.sal * 1.12, h.cap);   /* 캡 공간 팀의 웃돈(공간 안에서) */
-      if (typeof glFaYears === 'function') p.years = glFaYears(t, p);   /* 캡 여유를 지키는 팀·탱킹 팀은 베테랑과 짧게 계약 */
-      p.years = Math.max(1, Math.min(p.years, h.yrs || 5)); excUse(t, h.how, p.sal, Y + 1);   /* 예외별 최대 기간 · 예외 장부(위 excLed) */
-      G.fa.splice(G.fa.indexOf(p), 1); p.team = t; R.push(p); if (typeof markFA === 'function') markFA(p, t, Y + 1); } }
+  /* FA 시장(famkt.js): 실제 게임은 'off' 며칠 동안 제안·결정이 오가고 프리시즌 시작에 닫힌다. 번인(inst)은 같은 규칙을 바로 끝까지 */
+  const instM = inst || G.user == null && !G.career; if (!instM && typeof faOpen === 'function' && typeof twOffseasonFill === 'function') twOffseasonFill();   /* 투웨이는 드래프트 직후(서머리그 전) 바로 — 실제로 미지명 신인 투웨이는 드래프트 밤·다음 날 몰린다. 시장이 닫힐 때(offseasonFinish) 빈자리를 한 번 더 채운다 */
+  if (typeof faOpen === 'function') faOpen(Y + 1, instM); else offseasonFinish(Y + 1);
+}
+/* 시장이 닫힌 뒤 로스터 정리(15명 초과 방출·14명 미만 채우기·투웨이·FA 명단 정리·역할 배정) */
+function offseasonFinish(yi) {
   for (const t in G.teams) { const R = G.teams[t]; if (+t === G.user) continue;
     while (R.length > 15) { const c = R.reduce((a, b) => (a.est + (a.rookie && a.pick && a.pick <= 30 ? 5 : 0)) < (b.est + (b.rookie && b.pick && b.pick <= 30 ? 5 : 0)) ? a : b); if (typeof cutPlayer === 'function') cutPlayer(+t, c, { kind: 'cut' }); else { R.splice(R.indexOf(c), 1); c.team = null; c.sal = 0; G.fa.push(c); } }
     while (R.length < 14) R.push(makeFiller(+t)); }
@@ -616,7 +612,7 @@ function summarySeason() {
   const m = Object.values(r).reduce((a, b) => a + b, 0) / 30, s = Math.sqrt(Object.values(r).reduce((a, b) => a + (b - m) ** 2, 0) / 30) || 1; const wins = {};
   for (const t in G.teams) { const pw = clamp(.5 + .135 * (r[t] - m) / s, .18, .82); let w = 0; for (let i = 0; i < 82; i++) if (rnd() < pw) w++; wins[t] = w; }
   labelsAndHist(wins); draftSetup(makeClass(G.year));
-  while (G.draft.i < 60) aiPickAt(G.draft.i); draftEnd(); offseasonRest(); G.year++;
+  while (G.draft.i < 60) aiPickAt(G.draft.i); draftEnd(); offseasonRest(true); G.year++;
 }
 function newLeague(seed, user) {
   RNG.s = seed >>> 0 || 1;

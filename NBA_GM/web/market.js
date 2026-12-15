@@ -182,7 +182,7 @@ const glDumpMul = t => { if (typeof aiGoalOf !== 'function' || !AIPL_ON) return 
 /* 우승권이 아닌데 택스·에이프런 위에 있는 팀(실제로는 거의 남지 않는다 — 2025-26 택스 7팀 모두 플레이오프권): 더 자주, 더 깊게(상위 3명 밖·캡의 20%까지, 하루 두 번) 덜어 낸다 */
 const GL_DUMP_NW = 2.2, glDumpDeep = t => { if (typeof aiGoalOf !== 'function' || !AIPL_ON) return false; const g = aiGoalOf(t); return !!g && (g.fin === 'tax' || g.fin === 'apron') && !glWinDir(g); };
 function aiDumpOff() { const k = price(G.year); let n = 0;
-  for (let t = 0; t < 30; t++) { if (t === G.user || payroll(t) <= P.TAX * k || G.teams[t].length <= 12 || hrand('dumpo', G.year, G.t, t) >= DUMP_P_OFF * glDumpMul(t)) continue; n += dumpTry(t, 1); }
+  for (let t = 0; t < 30; t++) { if (t === G.user || payroll(t) <= P.TAX * k || G.teams[t].length <= 12 || hrand('dumpo', G.year, G.t + (G.phase === 'pre' ? 10 : 0), t) >= DUMP_P_OFF * glDumpMul(t)) continue; n += dumpTry(t, 1); }
   return n; }
 function aiDumpDay() {
   const S = G.S; if (G.phase !== 'reg' || !S || G.flags.deadlinePassed || S.day < DUMP_D0 || S.day >= DEADLINE_DAY || S.dumpD === S.day) return 0; S.dumpD = S.day;
@@ -196,7 +196,7 @@ function aiMarketTick() {
   if (G.phase === 'reg' && !G.flags.deadlinePassed && G.S && G.S.day < DEADLINE_DAY && G.S.day > 5) { if (G.S.day >= DEADLINE_DAY - 4) { for (let i = 0; i < DLWK_TRIES; i++) aiTryTrade(false, 'dlwk'); } else if (rnd() < tradeP(G.S.day)) aiTryTrade(false); }   /* 마감 주간은 하루 여러 팀이 시장에 나오고, 협상을 길게 끌지 않고 바로 체결 */
   if (G.phase === 'reg') aiDumpDay();
   else if (G.phase === 'off') { aiTryTrade(false); for (let i = 1; i < OFF_TRIES; i++) aiTryTrade(false, 'off'); aiDumpOff(); }   /* 오프시즌: 실제 드래프트 밖 트레이드 2024년 18건·2025년 25건(Hoops Rumors 오프시즌 목록), 대부분 7월 — 단계마다 1건은 며칠 걸리는 협상(aineg.js, 소문이 남)으로, 나머지는 바로 체결 */
-  else if (G.phase === 'pre') { if (rnd() < PRE_P) aiTryTrade(false, 'off'); }   /* 9~10월 캠프 무렵에도 가끔(2024 KAT 10월 2일·McDaniels 10월 15일, 2025 Bufkin 9월 16일) */
+  else if (G.phase === 'pre') { if (rnd() < PRE_P) aiTryTrade(false, 'off'); if (G.t <= 3 && G.fam && G.fam.y === G.year && !G.fam.inst) aiDumpOff(); }   /* 연봉 덜어내기는 FA 시장이 닫혀 페이롤이 정해진 뒤에도 며칠 더(famkt.js — 시장이 며칠에 걸쳐 열리면서 7월 초 페이롤이 낮아 덜어내기가 줄었다) */   /* 9~10월 캠프 무렵에도 가끔(2024 KAT 10월 2일·McDaniels 10월 15일, 2025 Bufkin 9월 16일) */
   if (G.phase === 'reg' && G.S && G.S.day >= TRQ_D0 && G.S.day < DEADLINE_DAY - 5 && G.S.trqD !== G.S.day) { G.S.trqD = G.S.day; trqRoll('reg'); }   /* 트레이드 요청(시즌 중) */
   trqTick();
   if (typeof negTick === 'function') negTick();
@@ -335,17 +335,19 @@ function trqElig(t, p, rk) {
 }
 function trqWeight(t, p, rk) {
   const pct = trqPct(t), tr = chTraits(p); let w = pct <= .35 ? 3 : pct <= .45 ? 2 : pct <= .55 ? 1 : pct <= .65 ? .5 : .25;
-  w *= clamp(2.6 - 2.4 * tr.loyalty, .3, 2.4) * (.7 + .6 * tr.ego); if (pct < .45) w *= .6 + tr.winning;
+  const W = typeof faPref === 'function' ? faPref(p) : null;   /* 계약 성향(famkt.js): 우승을 중시하면 지는 팀에서, 역할을 중시하면 출전이 줄 때 더 요청한다 */
+  w *= clamp(2.6 - 2.4 * tr.loyalty, .3, 2.4) * (.7 + .6 * tr.ego); if (pct < .45) w *= W ? clamp(1.1 * W.win / .2, .5, 2.2) : .6 + tr.winning;
   if (p.age >= 27 && (typeof plRebuilding === 'function' ? plRebuilding(t) : teamMode(t) === 'rebuild')) w *= 1.5;
   w *= p.age <= 26 ? .7 : p.age <= 31 ? 1 : .7;
   const m = p.mood == null ? 65 : p.mood; w *= m < 35 ? 2.5 : m < 50 ? 1.5 : m > 80 ? .5 : 1;
-  if (rk > TRQ_STAR && p.mpg > 0 && p.mpg < 18) w *= 1.5;
+  if (rk > TRQ_STAR && p.mpg > 0 && p.mpg < 18) w *= 1.5 * (W ? clamp(W.role / .19, .5, 2) : 1);
   if (rk <= 5) w *= .5;   /* MVP급 상위 5명: 공개 요청은 드물다(Durant 2022 정도) */
   { const mv = aiVal(t, p, 'middle'); w *= mv < -15 ? .2 : mv < 0 ? .45 : mv > 70 ? .5 : 1; }   /* 시장가: 받아 줄 팀이 없을 큰 계약이나 막 뜨는 싼 계약 선수는 공개 요청이 드물다(실제 요청자는 대부분 트레이드 가치가 있는 선수) */
   return w;
 }
 function trqWhy(t, p, rk) { const pct = trqPct(t), m = p.mood == null ? 65 : p.mood;
-  return m < 45 ? '구단과의 관계 악화' : rk > TRQ_STAR && p.mpg > 0 && p.mpg < 18 ? '출전 시간 불만' : pct <= .45 ? '팀 성적·방향에 대한 불만' : '새 환경을 원함'; }
+  const W = typeof faPref === 'function' ? faPref(p) : null, low = rk > TRQ_STAR && p.mpg > 0 && p.mpg < 18;
+  if (m < 45) return '구단과의 관계 악화'; if (low && (!W || pct > .45 || W.role >= W.win)) return '출전 시간 불만'; if (pct <= .45) return W && W.win >= .24 ? '우승할 수 있는 팀에서 뛰고 싶어 함' : '팀 성적·방향에 대한 불만'; return W && W.market >= .1 ? '더 큰 무대를 원함' : '새 환경을 원함'; }
 function trqWant(t, p) {   /* 선호 행선지(보도): 전력 상위 팀 중 2곳 — 실제로는 원하는 곳으로 가지 못하는 경우도 많다 */
   const C = [...Array(30).keys()].filter(b => b !== t).sort((a, b) => ratingEst(b) - ratingEst(a)).slice(0, 10);
   const a = C[Math.floor(hrand('trqw', p.id, G.year, 1) * C.length)], R = C.filter(x => x !== a), b = R[Math.floor(hrand('trqw', p.id, G.year, 2) * R.length)]; return [a, b]; }

@@ -29,8 +29,8 @@ const { chromium } = require('playwright'); const path = require('path');
     // X1 베테랑 연장: 첫해 20% 넘게 오르면 6개월 트레이드 금지, 한도 안 연장은 제한 없음
     { const p = G.teams[u].filter(q => !q.rookie && q.years <= 1 && !q.ext && q.sal > 3 * k)[0]; if (p) { p.ext = { sal: p.sal * 1.3, years: 3 }; extMark(p); const w1 = tradeBlockWhy(p); p.ext = { sal: p.sal * 1.1, years: 3 }; extMark(p); const w2 = tradeBlockWhy(p); p.ext = null; delete p.extD; delete p.extX;
       ok('X1', /6개월/.test(w1 || '') && !w2, `${p.name}: 30% 인상 → ${w1 || '제한 없음'} · 10% 인상 → ${w2 || '제한 없음'}`); } else ok('X1', false, '연장 대상 없음'); }
-    // F1·F2·F3 다음 오프시즌: AI 첫 FA 물결 계약은 이번 시즌 계약으로 찍혀 12월 15일까지 막히고, 재계약도 막힌다(20% 초과 버드 재계약은 1월 15일)
-    { let g = 0; while (G.phase !== 'off' && g++ < 9000) { if (G.phase === 'draft') { careerDraftStart(); const d = G.draft; while (d.i < 60) aiPickAt(d.i); draftFinish(); continue; } if (!stepOne()) { if (G.phase === 'po') poReveal(); } }
+    // F1·F2·F3 다음 오프시즌: AI 첫 FA 물결 계약은 이번 시즌 계약으로 찍혀 12월 15일까지 막히고, 재계약도 막힌다(20% 초과 버드 재계약은 1월 15일) — FA 시장이 며칠 열리므로(famkt.js) 시장이 닫힌 프리시즌 시작에서 본다
+    { let g = 0; while (G.phase !== 'pre' && g++ < 9000) { if (G.phase === 'draft') { careerDraftStart(); const d = G.draft; while (d.i < 60) aiPickAt(d.i); draftFinish(); continue; } if (!stepOne()) { if (G.phase === 'po') poReveal(); } }
       const all = Object.keys(G.teams).map(Number).filter(t => t !== u).flatMap(t => G.teams[t]), fa = all.filter(p => p.fasY === G.year), rsg = all.filter(p => p.rsY === G.year), rj = rsg.filter(p => p.rsJ);
       ok('F1', fa.length >= 20 && fa.every(p => tradeBlockFA(p)) && fa.every(p => birdN(p).n === 0), `AI FA 계약 ${fa.length}명 · 모두 제한 ${fa.every(p => tradeBlockFA(p))} · 버드 0년 ${fa.filter(p => birdN(p).n === 0).length}`);
       ok('F2', rsg.length >= 5 && rsg.every(p => /재계약/.test(tradeBlockWhy(p) || '')), `AI 재계약 ${rsg.length}명 (1월 15일 대상 ${rj.length}명)`);
