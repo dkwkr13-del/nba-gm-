@@ -40,7 +40,7 @@ function saveMetaText() { if (me() == null) return `무직(휴식) · ${seasonLa
 // ── 본문: 같은 선수 객체를 한 번만 쓴다(드래프트 클래스 ↔ 로스터·FA·스태시) ──
 // G.drafted는 G.draft.cls와 같은 배열이고, 지명된 선수는 로스터에도 있다. JSON은 이를 2~3벌로 복제하고, 불러온 뒤엔
 // 서로 다른 객체가 돼 정체성 비교(summer.js slBoard 등)가 깨졌다. 살아 있는 명단에 있는 선수는 {'@p': id}로 쓰고 불러올 때 같은 객체로 잇는다.
-function liveLists(g) { const L = [g.fa, g.pending, g.stash, g.reentry]; for (const t in g.teams || {}) L.push(g.teams[t]); for (const t in g.tw || {}) L.push(g.tw[t]); return L.filter(Array.isArray); }
+function liveLists(g) { const L = [g.fa, g.pending, g.stash, g.reentry]; for (const t in g.teams || {}) L.push(g.teams[t]); for (const t in g.tw || {}) L.push(g.tw[t]); for (const t in g.e10 || {}) L.push(g.e10[t]); return L.filter(Array.isArray); }   /* e10: 미지명 신인 Exhibit 10 명단(드래프트 클래스와 같은 객체) */
 function packBody() {
   const live = new Set(); for (const a of liveLists(G)) for (const p of a) if (p && typeof p.id === 'number') live.add(p);
   const refOf = arr => arr.map(p => live.has(p) ? { '@p': p.id } : p), g2 = Object.assign({}, G);

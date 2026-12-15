@@ -1795,7 +1795,7 @@ function saveMetaText() { if (me() == null) return `무직(휴식) · ${seasonLa
 // ── 본문: 같은 선수 객체를 한 번만 쓴다(드래프트 클래스 ↔ 로스터·FA·스태시) ──
 // G.drafted는 G.draft.cls와 같은 배열이고, 지명된 선수는 로스터에도 있다. JSON은 이를 2~3벌로 복제하고, 불러온 뒤엔
 // 서로 다른 객체가 돼 정체성 비교(summer.js slBoard 등)가 깨졌다. 살아 있는 명단에 있는 선수는 {'@p': id}로 쓰고 불러올 때 같은 객체로 잇는다.
-function liveLists(g) { const L = [g.fa, g.pending, g.stash, g.reentry]; for (const t in g.teams || {}) L.push(g.teams[t]); for (const t in g.tw || {}) L.push(g.tw[t]); return L.filter(Array.isArray); }
+function liveLists(g) { const L = [g.fa, g.pending, g.stash, g.reentry]; for (const t in g.teams || {}) L.push(g.teams[t]); for (const t in g.tw || {}) L.push(g.tw[t]); for (const t in g.e10 || {}) L.push(g.e10[t]); return L.filter(Array.isArray); }   /* e10: 미지명 신인 Exhibit 10 명단(드래프트 클래스와 같은 객체) */
 function packBody() {
   const live = new Set(); for (const a of liveLists(G)) for (const p of a) if (p && typeof p.id === 'number') live.add(p);
   const refOf = arr => arr.map(p => live.has(p) ? { '@p': p.id } : p), g2 = Object.assign({}, G);
@@ -3664,8 +3664,8 @@ function rumorAsk(id) {
    ⑤ 단장 공개 발언 원장(G.pubSay)과 기자 모순 지적(D.6): 공개 발언(시즌 전망·공개 성명)과 실제 거래가 어긋나면 기자가 날짜·발언·거래를 근거로 질문.
       답변 효과는 맥락(선수 인지도·구단주 성향·상대 구단)에 따라 다르고 고정 보상이 아니다. */
 /* 스타 = 리그 공개 추정 상위 30명 또는 올스타(추정치 분포가 시즌마다 달라 고정 문턱 대신 순위) */
-let RM_SL = null;
-function rmStarLine() { const k = G.gid + '|' + G.year + '|' + G.phase + '|' + rmDay(); if (RM_SL && RM_SL.k === k) return RM_SL.v; const e = Object.values(G.teams).flat().map(p => p.est).sort((a, b) => b - a); RM_SL = { k, v: e[Math.min(29, e.length - 1)] || 99 }; return RM_SL.v; }
+function rmStarLine() {   /* 게임 상태(G.rmSl)에 둔다 — 오프시즌엔 날짜가 멈춰 한 번 정한 값을 오래 쓰므로, 불러온 뒤 다시 계산하면 결과가 달라졌다 */
+  const k = G.year + '|' + G.phase + '|' + rmDay(), c = G.rmSl; if (c && c.k === k) return c.v; const e = Object.values(G.teams).flat().map(p => p.est).sort((a, b) => b - a); G.rmSl = { k, v: e[Math.min(29, e.length - 1)] || 99 }; return G.rmSl.v; }
 const rmStar = p => !!p && (p.est >= rmStarLine() || !!(G.S && G.S.allstar && ['E', 'W'].some(c => (G.S.allstar[c] || []).includes(p.id))));
 const rmByName = nm => { for (const t in G.teams) { const p = G.teams[t].find(q => q.name === nm); if (p) return p; } return null; };
 function rmLeague(title, body, pid) { addMsg({ from: '리그 소식', type: 'league', title, body, data: { pid: pid || null } }); }
@@ -7648,13 +7648,12 @@ function tacRawDef(C, s) {
   return f;
 }
 /* 적합도 = 리그 30구단 대비 위치(같은 전술을 쓴다면 어느 팀 로스터가 더 맞나). 리그 분포는 시즌 단계·20일 단위로 갱신 */
-let TAC_LG = { k: null };
 function tacLeague() {
-  const S = G.S, k = `${G.year}|${G.phase}|${S ? Math.floor(S.day / 20) : '-'}`; if (TAC_LG.k === k && TAC_LG.g === G) return TAC_LG;
+  const S = G.S, k = `${G.year}|${G.phase}|${S ? Math.floor(S.day / 20) : '-'}`; const c = G.tacLg; if (c && c.k === k) return c;   /* 게임 상태(G.tacLg)에 둔다 — 20일 구간 첫 계산값을 저장해 두어야 불러온 뒤에도 같은 결과(전에는 불러오면 구간 중간 로스터로 다시 계산) */
   const Cs = [...Array(30).keys()].map(t => tacComp(tacRotOf(S && G.phase === 'reg' ? S : null, t))), st = {};
   const add = (key, f) => { const v = Cs.map(f), m = v.reduce((a, b) => a + b, 0) / 30, sd = Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / 30) || 1; st[key] = [m, sd]; };
   for (const s of Object.keys(TAC_OFF)) add('o' + s, C => tacRawOff(C, s)); for (const s of Object.keys(TAC_DEF)) add('d' + s, C => tacRawDef(C, s));
-  return (TAC_LG = { k, g: G, st });
+  return (G.tacLg = { k, st });
 }
 const tacNorm = (key, v) => { const [m, sd] = tacLeague().st[key]; return clamp((v - m) / sd / 1.6, -1, 1); };
 const tacFitOff = (C, s) => tacNorm('o' + s, tacRawOff(C, s)), tacFitDef = (C, s) => tacNorm('d' + s, tacRawDef(C, s));

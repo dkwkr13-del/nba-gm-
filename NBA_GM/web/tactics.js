@@ -79,13 +79,12 @@ function tacRawDef(C, s) {
   return f;
 }
 /* 적합도 = 리그 30구단 대비 위치(같은 전술을 쓴다면 어느 팀 로스터가 더 맞나). 리그 분포는 시즌 단계·20일 단위로 갱신 */
-let TAC_LG = { k: null };
 function tacLeague() {
-  const S = G.S, k = `${G.year}|${G.phase}|${S ? Math.floor(S.day / 20) : '-'}`; if (TAC_LG.k === k && TAC_LG.g === G) return TAC_LG;
+  const S = G.S, k = `${G.year}|${G.phase}|${S ? Math.floor(S.day / 20) : '-'}`; const c = G.tacLg; if (c && c.k === k) return c;   /* 게임 상태(G.tacLg)에 둔다 — 20일 구간 첫 계산값을 저장해 두어야 불러온 뒤에도 같은 결과(전에는 불러오면 구간 중간 로스터로 다시 계산) */
   const Cs = [...Array(30).keys()].map(t => tacComp(tacRotOf(S && G.phase === 'reg' ? S : null, t))), st = {};
   const add = (key, f) => { const v = Cs.map(f), m = v.reduce((a, b) => a + b, 0) / 30, sd = Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / 30) || 1; st[key] = [m, sd]; };
   for (const s of Object.keys(TAC_OFF)) add('o' + s, C => tacRawOff(C, s)); for (const s of Object.keys(TAC_DEF)) add('d' + s, C => tacRawDef(C, s));
-  return (TAC_LG = { k, g: G, st });
+  return (G.tacLg = { k, st });
 }
 const tacNorm = (key, v) => { const [m, sd] = tacLeague().st[key]; return clamp((v - m) / sd / 1.6, -1, 1); };
 const tacFitOff = (C, s) => tacNorm('o' + s, tacRawOff(C, s)), tacFitDef = (C, s) => tacNorm('d' + s, tacRawDef(C, s));

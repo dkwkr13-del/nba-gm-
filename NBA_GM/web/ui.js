@@ -175,7 +175,7 @@ function viewSandbox(fn) {
     PX.set(o, p); return p;
   };
   /* 계산 캐시는 리그(G)별로 쌓이는데, 격리 안에서는 G가 대리 객체라 따로 계산된다 — 끝나면 엔진 쪽 캐시를 그대로 되돌린다(화면을 봐도 엔진 계산 순서·부수 효과가 같게) */
-  const keep = [MK_CACHE, ACH, TAC_LG, AIV_MEMO, MT_MEMO_CUR];
+  const keep = [MK_CACHE, ACH, AIV_MEMO, MT_MEMO_CUR];
   VIEW_SB = 1; VIEW_REAL = real; G = wrap(real);
-  try { return fn(); } finally { st.live = false; G = real; RNG.s = rs; VIEW_SB = 0; [MK_CACHE, ACH, TAC_LG, AIV_MEMO, MT_MEMO_CUR] = keep; VIEW_REAL = null; }
+  try { return fn(); } finally { st.live = false; G = real; RNG.s = rs; VIEW_SB = 0; [MK_CACHE, ACH, AIV_MEMO, MT_MEMO_CUR] = keep; VIEW_REAL = null; }
 }

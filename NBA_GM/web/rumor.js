@@ -132,8 +132,8 @@ function rumorAsk(id) {
    ⑤ 단장 공개 발언 원장(G.pubSay)과 기자 모순 지적(D.6): 공개 발언(시즌 전망·공개 성명)과 실제 거래가 어긋나면 기자가 날짜·발언·거래를 근거로 질문.
       답변 효과는 맥락(선수 인지도·구단주 성향·상대 구단)에 따라 다르고 고정 보상이 아니다. */
 /* 스타 = 리그 공개 추정 상위 30명 또는 올스타(추정치 분포가 시즌마다 달라 고정 문턱 대신 순위) */
-let RM_SL = null;
-function rmStarLine() { const k = G.gid + '|' + G.year + '|' + G.phase + '|' + rmDay(); if (RM_SL && RM_SL.k === k) return RM_SL.v; const e = Object.values(G.teams).flat().map(p => p.est).sort((a, b) => b - a); RM_SL = { k, v: e[Math.min(29, e.length - 1)] || 99 }; return RM_SL.v; }
+function rmStarLine() {   /* 게임 상태(G.rmSl)에 둔다 — 오프시즌엔 날짜가 멈춰 한 번 정한 값을 오래 쓰므로, 불러온 뒤 다시 계산하면 결과가 달라졌다 */
+  const k = G.year + '|' + G.phase + '|' + rmDay(), c = G.rmSl; if (c && c.k === k) return c.v; const e = Object.values(G.teams).flat().map(p => p.est).sort((a, b) => b - a); G.rmSl = { k, v: e[Math.min(29, e.length - 1)] || 99 }; return G.rmSl.v; }
 const rmStar = p => !!p && (p.est >= rmStarLine() || !!(G.S && G.S.allstar && ['E', 'W'].some(c => (G.S.allstar[c] || []).includes(p.id))));
 const rmByName = nm => { for (const t in G.teams) { const p = G.teams[t].find(q => q.name === nm); if (p) return p; } return null; };
 function rmLeague(title, body, pid) { addMsg({ from: '리그 소식', type: 'league', title, body, data: { pid: pid || null } }); }
