@@ -1359,6 +1359,84 @@ export interface DeadlineMarketState {
   buyoutWaveTriggered: boolean;
 }
 
+export interface ExpansionFranchiseBlueprint {
+  id: string;
+  abbr: string;
+  name: string;
+  city: string;
+  nickname: string;
+  conference: 'East' | 'West';
+  division: string;
+  colors: {
+    primary: string;
+    secondary: string;
+  };
+  arena: string;
+  marketLabel: string;
+  gmName: string;
+  coachName: string;
+  description: string;
+  isPreset?: boolean;
+}
+
+export interface LeagueRealignmentMove {
+  teamId: string;
+  teamAbbr: string;
+  teamName: string;
+  fromConference: 'East' | 'West';
+  toConference: 'East' | 'West';
+  fromDivision: string;
+  toDivision: string;
+}
+
+export interface ExpansionDraftPick {
+  pickNumber: number;
+  round: number;
+  expansionTeamId: string;
+  expansionTeamAbbr: string;
+  fromTeamId: string;
+  fromTeamAbbr: string;
+  playerId: string;
+  playerName: string;
+  pos: string;
+  age: number;
+  ovr: number;
+  salary: number;
+}
+
+export interface ExpansionDraftState {
+  stage: 'protect' | 'draft' | 'complete';
+  newFranchises: ExpansionFranchiseBlueprint[];
+  realignmentMoves: LeagueRealignmentMove[];
+  takeOverTeamId: string | null;
+  protectionLists: Record<string, string[]>;
+  maxProtectedPerTeam: number;
+  picksPerExpansionTeam: number;
+  maxLossesPerExistingTeam: number;
+  draftOrder: string[];
+  currentPickIdx: number;
+  selections: ExpansionDraftPick[];
+  lossesByTeamId: Record<string, number>;
+}
+
+export type ContractionMode = 'dispersal_draft' | 'fa_release';
+
+export interface ContractionSummary {
+  removedTeamIds: string[];
+  removedTeamNames: string[];
+  mode: ContractionMode;
+  movedPlayersCount: number;
+  realignmentMoves: LeagueRealignmentMove[];
+  dispersalPicks: {
+    toTeamId: string;
+    toTeamAbbr: string;
+    fromTeamAbbr: string;
+    playerName: string;
+    pos: string;
+    ovr: number;
+  }[];
+}
+
 export interface PersistedGameSnapshot {
   meta: SaveSlotMeta;
   state: {
@@ -1392,7 +1470,9 @@ export interface PersistedGameSnapshot {
     development?: DevelopmentState | null;
     deadlineMarket?: DeadlineMarketState | null;
     leagueSettings?: LeagueSettings;
+    expansionDraft?: ExpansionDraftState | null;
   };
 }
+
 
 

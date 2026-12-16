@@ -397,6 +397,16 @@ export function OffseasonTab() {
             {draftYear} NBA 드래프트 스카우팅 · 컴바인 & 오프시즌 센터
           </h2>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <button
+              id="btn-offseason-expansion-center"
+              type="button"
+              className="btn btn-sm"
+              style={{ borderColor: 'rgba(56, 189, 248, 0.55)', color: '#7dd3fc' }}
+              onClick={() => useGameStore.getState().setExpansionModalOpen(true)}
+            >
+              <Globe size={13} />
+              리그 확장 · 축소 ({teams.length}구단)
+            </button>
             {!seasonFinished && (
               <span className="badge badge-sky">
                 예상 1R 순번 #{userProjectedPick} · 프리드래프트 스카우팅 가동 중
@@ -405,7 +415,7 @@ export function OffseasonTab() {
             {seasonFinished && !offseason && (
               <button id="btn-start-lottery" className="btn btn-primary" onClick={startDraftLottery}>
                 <Dices size={14} />
-                {draftYear} 드래프트 로터리 추첨 시작 (1R·2R 60픽)
+                {draftYear} 드래프트 로터리 추첨 시작 (1R·2R {teams.length * 2}픽)
               </button>
             )}
             {offseason?.stage === 'draft' && (

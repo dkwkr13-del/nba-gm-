@@ -767,6 +767,16 @@ export function SaveLoadModal({ initialTab = 'saves', onClose }: SaveLoadModalPr
                     우리 구단 전원 완치 & 피로 0%
                   </button>
                 )}
+                <button
+                  id="btn-open-expansion-center"
+                  className="btn btn-sm btn-primary"
+                  onClick={() => {
+                    onClose();
+                    useGameStore.getState().setExpansionModalOpen(true);
+                  }}
+                >
+                  🏀 32구단 확장 · 축소 센터 ({teams.length}구단)
+                </button>
               </div>
             </div>
 

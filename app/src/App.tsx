@@ -48,6 +48,9 @@ const PlayerProfileModal = lazy(() =>
   import('./components/PlayerProfileModal').then((m) => ({ default: m.PlayerProfileModal }))
 );
 const SaveLoadModal = lazy(() => import('./components/SaveLoadModal').then((m) => ({ default: m.SaveLoadModal })));
+const ExpansionCenterModal = lazy(() =>
+  import('./components/ExpansionCenterModal').then((m) => ({ default: m.ExpansionCenterModal }))
+);
 
 function TabLoadingFallback() {
   return (
@@ -125,6 +128,7 @@ export default function App() {
     setActiveBoxScore,
     liveMatch,
     activeEvent,
+    expansionModalOpen,
     toast,
     clearToast,
   } = useGameStore();
@@ -270,6 +274,7 @@ export default function App() {
 
       <Suspense fallback={null}>
         {saveModalTab && <SaveLoadModal initialTab={saveModalTab} onClose={() => setSaveModalTab(null)} />}
+        {expansionModalOpen && <ExpansionCenterModal />}
         {liveMatch && <LiveMatchModal />}
         {activeBoxScore && <BoxScoreModal result={activeBoxScore} onClose={() => setActiveBoxScore(null)} />}
         {profilePlayerId && (

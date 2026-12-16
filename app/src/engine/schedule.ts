@@ -118,12 +118,13 @@ export function drawNbaCupGroups(teams: Team[], seed = 202627): Record<string, s
       .sort((a, b) => b.teamOvr - a.teamOvr || a.id.localeCompare(b.id));
     const names = [`${conf} Group A`, `${conf} Group B`, `${conf} Group C`];
 
-    // 5 pots of 3 teams -> 1 team from each pot goes to Group A, B, C
-    for (let pot = 0; pot < 5; pot++) {
+    // Dynamic pots of 3 teams -> 1 team from each pot goes to Group A, B, C
+    const numPots = Math.ceil(confTeams.length / 3);
+    for (let pot = 0; pot < numPots; pot++) {
       const slice = confTeams.slice(pot * 3, pot * 3 + 3);
       const shuffled = seededShuffle(slice, seed + (conf === 'East' ? 100 : 200) + pot * 17);
       shuffled.forEach((t, idx) => {
-        groups[names[idx]].push(t.id);
+        groups[names[idx % 3]].push(t.id);
       });
     }
   }
@@ -158,6 +159,33 @@ function buildFiveTeamCupRounds(t: string[]): [string, string][][] {
       [t[0], t[1]],
     ],
   ];
+}
+
+/**
+ * Dynamic round-robin generator for Cup groups of any size (4, 5, 6, etc.) up to 5 rounds.
+ */
+function buildCupGroupRounds(members: string[]): [string, string][][] {
+  if (members.length === 5) return buildFiveTeamCupRounds(members);
+  if (members.length < 2) return [];
+  const list = members.length % 2 === 0 ? [...members] : [...members, '__BYE__'];
+  const n = list.length;
+  const maxRounds = Math.min(5, n - 1);
+  const rounds: [string, string][][] = [];
+  for (let r = 0; r < maxRounds; r++) {
+    const pairs: [string, string][] = [];
+    for (let i = 0; i < n / 2; i++) {
+      const a = list[i];
+      const b = list[n - 1 - i];
+      if (a !== '__BYE__' && b !== '__BYE__') {
+        pairs.push((r + i) % 2 === 0 ? [a, b] : [b, a]);
+      }
+    }
+    rounds.push(pairs);
+    // Rotate all except index 0
+    const last = list.pop()!;
+    list.splice(1, 0, last);
+  }
+  return rounds;
 }
 
 // Preferred real-world NBA rivalry & marquee pairings for Opening Night & Christmas Day
@@ -281,34 +309,73 @@ export function generateSeasonScheduleBundle(
     });
   }
 
-  // 2. Full 1,230 regular-season matchup pool (exact 82 games/team: 41H / 41A)
+  // 2. Full regular-season matchup pool (exact 82 games/team: 41H / 41A for balanced leagues)
   const regPool: RawMatchup[] = [];
-  // Inter-conference: 15 x 15 x 2 = 450 games (30 per team: 15H/15A)
+  // Inter-conference: East x West x 2 (each team plays every opposite-conference team 1H / 1A)
   for (const e of east) {
     for (const w of west) {
       regPool.push({ home: e, away: w });
       regPool.push({ home: w, away: e });
     }
   }
-  // Intra-conference: 52 games per team (26H/26A) -> every ordered pair (u, v) appears at least once
-  for (const conf of [east, west]) {
-    const n = conf.length;
-    for (let i = 0; i < n; i++) {
-      for (let d = 1; d <= 7; d++) {
-        const j = (i + d) % n;
-        if (d <= 5) {
-          regPool.push({ home: conf[i], away: conf[j] });
-          regPool.push({ home: conf[j], away: conf[i] });
-          regPool.push({ home: conf[i], away: conf[j] });
-          regPool.push({ home: conf[j], away: conf[i] });
-        } else if (d === 6) {
-          regPool.push({ home: conf[i], away: conf[j] });
-          regPool.push({ home: conf[i], away: conf[j] });
-          regPool.push({ home: conf[j], away: conf[i] });
+
+  if (east.length === 15 && west.length === 15) {
+    // Authentic 30-team NBA intra-conference: 52 games per team (26H/26A)
+    for (const conf of [east, west]) {
+      const n = conf.length;
+      for (let i = 0; i < n; i++) {
+        for (let d = 1; d <= 7; d++) {
+          const j = (i + d) % n;
+          if (d <= 5) {
+            regPool.push({ home: conf[i], away: conf[j] });
+            regPool.push({ home: conf[j], away: conf[i] });
+            regPool.push({ home: conf[i], away: conf[j] });
+            regPool.push({ home: conf[j], away: conf[i] });
+          } else if (d === 6) {
+            regPool.push({ home: conf[i], away: conf[j] });
+            regPool.push({ home: conf[i], away: conf[j] });
+            regPool.push({ home: conf[j], away: conf[i] });
+          } else {
+            regPool.push({ home: conf[j], away: conf[i] });
+            regPool.push({ home: conf[j], away: conf[i] });
+            regPool.push({ home: conf[i], away: conf[j] });
+          }
+        }
+      }
+    }
+  } else {
+    // Dynamic league size (20..36 teams): exact 82 games/team (41H/41A) for any even conference size
+    for (const [conf, otherLen] of [
+      [east, west.length],
+      [west, east.length],
+    ] as [string[], number][]) {
+      const n = conf.length;
+      if (n < 2) continue;
+      const targetIntra = Math.max(2 * (n - 1), 82 - otherLen * 2);
+      const maxChord = Math.floor((n - 1) / 2);
+      const hasDiameter = n % 2 === 0;
+      let addedPerTeam = 0;
+      let chord = 1;
+
+      while (addedPerTeam + 2 <= targetIntra) {
+        if (chord <= maxChord) {
+          for (let i = 0; i < n; i++) {
+            const j = (i + chord) % n;
+            regPool.push({ home: conf[i], away: conf[j] });
+          }
+          addedPerTeam += 2;
+          chord += 1;
+        } else if (hasDiameter) {
+          const half = n / 2;
+          for (let i = 0; i < half; i++) {
+            const j = i + half;
+            regPool.push({ home: conf[i], away: conf[j] });
+            regPool.push({ home: conf[j], away: conf[i] });
+          }
+          addedPerTeam += 2;
+          chord = 1;
         } else {
-          regPool.push({ home: conf[j], away: conf[i] });
-          regPool.push({ home: conf[j], away: conf[i] });
-          regPool.push({ home: conf[i], away: conf[j] });
+          chord = 1;
         }
       }
     }
@@ -352,13 +419,13 @@ export function generateSeasonScheduleBundle(
     }
   }
 
-  // 4. Pull fixed showcase & NBA Cup games directly from regPool (preserving exact 1,230 & 41H/41A)
+  // 4. Pull fixed showcase & NBA Cup games directly from regPool
   const placedGames: PlacedGameMeta[] = [];
 
-  // 4a. Emirates NBA Cup Group Stage (60 games across 5 November Cup Nights)
+  // 4a. Emirates NBA Cup Group Stage across 5 November Cup Nights
   const cupGroups = drawNbaCupGroups(teams, seed + 55);
   for (const [groupName, members] of Object.entries(cupGroups)) {
-    const rounds = buildFiveTeamCupRounds(members);
+    const rounds = buildCupGroupRounds(members);
     rounds.forEach((pairs, rIdx) => {
       const cupDate = meta.cupGroupDates[rIdx] ?? meta.cupGroupDates[meta.cupGroupDates.length - 1];
       const dayIdx = dateToIdx.get(cupDate)!;
@@ -586,6 +653,8 @@ export function generateSeasonScheduleBundle(
     return cost;
   };
 
+  const maxDailyCap = Math.max(15, Math.ceil(teams.length / 2));
+  const softDailyCap = Math.max(13, maxDailyCap - 2);
   const remaining = seededShuffle(regPool, seed + 99);
   for (let idx = 0; idx < remaining.length; idx++) {
     const m = remaining[idx];
@@ -593,16 +662,16 @@ export function generateSeasonScheduleBundle(
     let bestCost = Number.POSITIVE_INFINITY;
 
     for (const d of flexDayIndices) {
-      const c = evalPlacementCost(m.home, m.away, d, 13, idx);
+      const c = evalPlacementCost(m.home, m.away, d, softDailyCap, idx);
       if (c < bestCost) {
         bestCost = c;
         bestDay = d;
       }
     }
     if (bestDay < 0) {
-      // Relax daily cap to 15 as fallback
+      // Relax daily cap to maxDailyCap as fallback
       for (const d of flexDayIndices) {
-        const c = evalPlacementCost(m.home, m.away, d, 15, idx);
+        const c = evalPlacementCost(m.home, m.away, d, maxDailyCap, idx);
         if (c < bestCost) {
           bestCost = c;
           bestDay = d;
@@ -645,13 +714,13 @@ export function generateSeasonScheduleBundle(
       if (!needsFix) continue;
 
       removeOccupancy(g.home, g.away, d);
-      const currentCost = evalPlacementCost(g.home, g.away, d, 15, i);
+      const currentCost = evalPlacementCost(g.home, g.away, d, maxDailyCap, i);
       let bestDay = d;
       let bestCost = currentCost;
 
       for (const cand of flexDayIndices) {
         if (cand === d) continue;
-        const c = evalPlacementCost(g.home, g.away, cand, 14, i);
+        const c = evalPlacementCost(g.home, g.away, cand, maxDailyCap - 1, i);
         if (c + 100 < bestCost) {
           bestCost = c;
           bestDay = cand;

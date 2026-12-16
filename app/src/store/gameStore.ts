@@ -193,7 +193,21 @@ import type {
   Team,
   TeamTactics,
   TrainingFocus,
+  ContractionMode,
+  ContractionSummary,
+  ExpansionDraftState,
+  ExpansionFranchiseBlueprint,
+  LeagueRealignmentMove,
 } from '../types/game';
+import {
+  chooseAiExpansionPick,
+  computeAiProtectionList,
+  createExpansionDraftState,
+  executeExpansionDraftPick,
+  executeLeagueContraction,
+  finalizeLeagueExpansion,
+  getAvailableExpansionPool,
+} from '../engine/expansionEngine';
 import { addDaysIso, computeTeamOvr, formatMillions, formatMoney } from '../utils/format';
 import { deleteSnapshot, listSaveMetas, loadSnapshot, saveSnapshot } from './saveLoad';
 
@@ -429,6 +443,26 @@ interface GameStore {
   commissionerHealTeam: (teamId: string) => Promise<void>;
   commissionerForceTrade: (proposal: MultiTeamTradeProposal) => Promise<void>;
   commissionerSetSeasonGames: (games: 82 | 58 | 29) => Promise<void>;
+
+  // Phase 10B: Dynamic League Expansion & Contraction Actions
+  expansionDraft: ExpansionDraftState | null;
+  expansionModalOpen: boolean;
+  lastContractionSummary: ContractionSummary | null;
+  setExpansionModalOpen: (open: boolean) => void;
+  startExpansionDraft: (
+    newFranchises: ExpansionFranchiseBlueprint[],
+    realignmentMoves: LeagueRealignmentMove[],
+    takeOverTeamId: string | null
+  ) => void;
+  toggleUserProtectedPlayer: (playerId: string) => void;
+  autoFillUserProtectionList: () => void;
+  lockProtectionListsAndStartDraft: () => void;
+  makeExpansionDraftPick: (playerId: string) => void;
+  simNextExpansionPick: () => void;
+  simAllExpansionDraft: () => void;
+  finalizeExpansionDraft: () => Promise<void>;
+  cancelExpansionDraft: () => void;
+  executeContraction: (removeTeamIds: string[], mode: ContractionMode) => Promise<ContractionSummary | null>;
 }
 
 function buildSnapshot(state: GameStore, slotId: number, saveName?: string): PersistedGameSnapshot | null {
@@ -481,6 +515,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       development: state.development,
       deadlineMarket: state.deadlineMarket,
       leagueSettings: state.leagueSettings,
+      expansionDraft: state.expansionDraft,
     },
   };
 }
@@ -1163,6 +1198,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
   development: null,
   deadlineMarket: null,
   leagueSettings: { ...DEFAULT_LEAGUE_SETTINGS },
+  expansionDraft: null,
+  expansionModalOpen: false,
+  lastContractionSummary: null,
   logs: [],
   activeTab: 'home',
   selectedPlayerId: null,
@@ -5140,4 +5178,354 @@ export const useGameStore = create<GameStore>((set, get) => ({
       await get().saveToSlot(0, '자동 저장 (AUTO)');
     }
   },
+
+  // ================= PHASE 10B: DYNAMIC LEAGUE EXPANSION & CONTRACTION =================
+  setExpansionModalOpen: (open) => {
+    set({ expansionModalOpen: open });
+  },
+
+  startExpansionDraft: (newFranchises, realignmentMoves, takeOverTeamId) => {
+    const state = get();
+    if (newFranchises.length === 0) return;
+    const draftState = createExpansionDraftState({
+      existingTeams: state.teams,
+      newFranchises,
+      realignmentMoves,
+      takeOverTeamId,
+      maxProtectedPerTeam: 8,
+      picksPerExpansionTeam: 14,
+    });
+    set({
+      expansionDraft: draftState,
+      lastContractionSummary: null,
+      toast: {
+        message: `확장 드래프트 준비 완료 — 8인 보호 명단을 확인·제출해 주세요!`,
+        tone: 'info',
+      },
+    });
+  },
+
+  toggleUserProtectedPlayer: (playerId) => {
+    const state = get();
+    const draft = state.expansionDraft;
+    if (!draft || draft.stage !== 'protect' || !state.userTeamId) return;
+    const currentList = draft.protectionLists[state.userTeamId] ?? [];
+    const exists = currentList.includes(playerId);
+    let nextList: string[];
+    if (exists) {
+      nextList = currentList.filter((id) => id !== playerId);
+    } else {
+      if (currentList.length >= draft.maxProtectedPerTeam) {
+        set({
+          toast: {
+            message: `최대 ${draft.maxProtectedPerTeam}명까지만 보호할 수 있습니다. 기존 보호 선수를 해제한 뒤 선택하세요.`,
+            tone: 'error',
+          },
+        });
+        return;
+      }
+      nextList = [...currentList, playerId];
+    }
+    set({
+      expansionDraft: {
+        ...draft,
+        protectionLists: {
+          ...draft.protectionLists,
+          [state.userTeamId]: nextList,
+        },
+      },
+    });
+  },
+
+  autoFillUserProtectionList: () => {
+    const state = get();
+    const draft = state.expansionDraft;
+    if (!draft || draft.stage !== 'protect' || !state.userTeamId) return;
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    if (!userTeam) return;
+    const aiList = computeAiProtectionList(userTeam, draft.maxProtectedPerTeam);
+    set({
+      expansionDraft: {
+        ...draft,
+        protectionLists: {
+          ...draft.protectionLists,
+          [state.userTeamId]: aiList,
+        },
+      },
+      toast: { message: `AI 추천 핵심 ${aiList.length}인 보호 명단이 자동 구성되었습니다.`, tone: 'success' },
+    });
+  },
+
+  lockProtectionListsAndStartDraft: () => {
+    const state = get();
+    const draft = state.expansionDraft;
+    if (!draft || draft.stage !== 'protect') return;
+    set({
+      expansionDraft: {
+        ...draft,
+        stage: 'draft',
+      },
+      toast: {
+        message: `${state.teams.length}개 구단 보호 명단 마감! 확장 드래프트를 시작합니다.`,
+        tone: 'success',
+      },
+    });
+  },
+
+  makeExpansionDraftPick: (playerId) => {
+    const state = get();
+    const draft = state.expansionDraft;
+    if (!draft || draft.stage !== 'draft') return;
+    const nextDraft = executeExpansionDraftPick(state.teams, draft, playerId);
+    const lastPick = nextDraft.selections[nextDraft.selections.length - 1];
+    set({
+      expansionDraft: nextDraft,
+      toast: lastPick
+        ? {
+            message: `[확장 #${lastPick.pickNumber}] ${lastPick.expansionTeamAbbr}, ${lastPick.fromTeamAbbr} ${lastPick.playerName} (${lastPick.pos}, OVR ${lastPick.ovr}) 지명!`,
+            tone: lastPick.fromTeamId === state.userTeamId ? 'error' : 'info',
+          }
+        : state.toast,
+    });
+  },
+
+  simNextExpansionPick: () => {
+    const state = get();
+    const draft = state.expansionDraft;
+    if (!draft || draft.stage !== 'draft') return;
+    const onClockId = draft.draftOrder[draft.currentPickIdx];
+    if (!onClockId) {
+      set({ expansionDraft: { ...draft, stage: 'complete' } });
+      return;
+    }
+    const pool = getAvailableExpansionPool(state.teams, draft);
+    const chosen = chooseAiExpansionPick(onClockId, draft, pool, state.cba);
+    if (!chosen) {
+      set({ expansionDraft: { ...draft, stage: 'complete' } });
+      return;
+    }
+    const nextDraft = executeExpansionDraftPick(state.teams, draft, chosen.player.id);
+    const lastPick = nextDraft.selections[nextDraft.selections.length - 1];
+    set({
+      expansionDraft: nextDraft,
+      toast: lastPick
+        ? {
+            message: `[확장 #${lastPick.pickNumber}] ${lastPick.expansionTeamAbbr}, ${lastPick.fromTeamAbbr} ${lastPick.playerName} (OVR ${lastPick.ovr}) 지명`,
+            tone: lastPick.fromTeamId === state.userTeamId ? 'error' : 'info',
+          }
+        : state.toast,
+    });
+  },
+
+  simAllExpansionDraft: () => {
+    const state = get();
+    let draft = state.expansionDraft;
+    if (!draft || draft.stage !== 'draft') return;
+    let safety = 0;
+    while (draft.stage === 'draft' && safety < 200) {
+      safety += 1;
+      const onClockId = draft.draftOrder[draft.currentPickIdx];
+      if (!onClockId) {
+        draft = { ...draft, stage: 'complete' };
+        break;
+      }
+      const pool = getAvailableExpansionPool(state.teams, draft);
+      const chosen = chooseAiExpansionPick(onClockId, draft, pool, state.cba);
+      if (!chosen) {
+        draft = { ...draft, stage: 'complete' };
+        break;
+      }
+      draft = executeExpansionDraftPick(state.teams, draft, chosen.player.id);
+    }
+    const userLost = draft.selections.find((s) => s.fromTeamId === state.userTeamId);
+    set({
+      expansionDraft: draft,
+      toast: {
+        message: userLost
+          ? `확장 드래프트 완료 (${draft.selections.length}명 지명) — 우리 구단 ${userLost.playerName}이(가) ${userLost.expansionTeamAbbr}로 이적했습니다.`
+          : `확장 드래프트 전체 완료 (${draft.selections.length}명 지명)! 최종 확정 버튼을 눌러 리그에 반영하세요.`,
+        tone: 'success',
+      },
+    });
+  },
+
+  finalizeExpansionDraft: async () => {
+    const state = get();
+    const draft = state.expansionDraft;
+    if (!draft || draft.stage !== 'complete') return;
+
+    const { teams: expandedRaw, createdTeamIds } = finalizeLeagueExpansion({
+      existingTeams: state.teams,
+      draftState: draft,
+      cba: state.cba,
+      season: state.season,
+      currentDate: state.currentDate,
+    });
+    const nextTeams = expandedRaw.map((t) => ensureTeamLockerProfile(ensureTeamStaff(t)));
+
+    const nextUserTeamId =
+      draft.takeOverTeamId && createdTeamIds.includes(draft.takeOverTeamId)
+        ? draft.takeOverTeamId
+        : state.userTeamId;
+
+    // Regenerate schedule & NBA Cup immediately if regular season hasn't started yet
+    const regPlayed = state.schedule.some((g) => !g.isPreseason && g.played);
+    let nextSchedule = state.schedule;
+    let nextCup = state.nbaCup;
+    if (!regPlayed) {
+      const bundle = generateSeasonScheduleBundle(
+        nextTeams,
+        (state.seasonStartYear * 100 + nextTeams.length) % 100000,
+        state.seasonStartYear
+      );
+      nextSchedule = bundle.schedule;
+      nextCup = createInitialNbaCupState(state.season, bundle.cupGroups, state.seasonStartYear);
+    }
+
+    const activeUserTeam = nextTeams.find((t) => t.id === nextUserTeamId);
+    const nextFrontOffice =
+      activeUserTeam && nextUserTeamId !== state.userTeamId
+        ? createInitialFrontOfficeState(activeUserTeam, nextTeams, state.cba, state.currentDate)
+        : state.frontOffice;
+    const nextLockerRoom =
+      activeUserTeam && nextUserTeamId !== state.userTeamId
+        ? createInitialLockerRoomState(activeUserTeam, state.season, state.currentDate)
+        : state.lockerRoom;
+
+    const newNames = draft.newFranchises.map((f) => `${f.name} (${f.abbr})`).join(', ');
+    const moveSummary =
+      draft.realignmentMoves.length > 0
+        ? draft.realignmentMoves
+            .map((m) => `${m.teamAbbr}: ${m.fromConference} → ${m.toConference}(${m.toDivision})`)
+            .join(', ')
+        : '컨퍼런스 이동 없음';
+
+    const log: ActivityLog = {
+      id: `log-expansion-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: `[리그 확장 공식 확정 · ${nextTeams.length}구단 체제] 신생 구단 창단: ${newNames} | 재편: ${moveSummary}`,
+    };
+    const inboxMsg: InboxMessage = {
+      id: `inbox-expansion-${Date.now()}`,
+      date: state.currentDate,
+      senderName: '아담 실버 · NBA 커미셔너 사무국',
+      senderRole: '리그 사무국',
+      category: 'owner',
+      subject: `🏀 NBA 공식 ${nextTeams.length}구단 체제 출범 — ${newNames} 합류!`,
+      body: `NBA 이사회가 만장일치로 리그 확장을 승인했습니다.\n\n• 신규 창단 구단: ${newNames}\n• 확장 드래프트 총 지명: ${draft.selections.length}명\n• 컨퍼런스 재편: ${moveSummary}\n• 일정 반영: ${!regPlayed ? `${nextTeams.length}구단 정규시즌 일정 & NBA 컵 조 편성 즉시 갱신 완료` : `차기 시즌부터 ${nextTeams.length}구단 전체 일정 적용`}`,
+      read: false,
+      requiresAction: false,
+      quickLinkTab: 'standings',
+      quickLinkLabel: '재편된 순위표 확인',
+    };
+
+    set({
+      teams: nextTeams,
+      userTeamId: nextUserTeamId,
+      schedule: nextSchedule,
+      nbaCup: nextCup,
+      frontOffice: nextFrontOffice,
+      lockerRoom: nextLockerRoom,
+      expansionDraft: null,
+      expansionModalOpen: false,
+      logs: [log, ...state.logs].slice(0, 200),
+      inbox: [inboxMsg, ...state.inbox].slice(0, 80),
+      toast: {
+        message: `🏀 NBA ${nextTeams.length}구단 확장 완료! (${newNames})`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  cancelExpansionDraft: () => {
+    set({ expansionDraft: null });
+  },
+
+  executeContraction: async (removeTeamIds, mode) => {
+    const state = get();
+    const filteredIds = removeTeamIds.filter((id) => id !== state.userTeamId);
+    if (filteredIds.length === 0) {
+      set({
+        toast: { message: '현재 지휘 중인 구단은 축소할 수 없습니다. AI 구단을 선택해 주세요.', tone: 'error' },
+      });
+      return null;
+    }
+    const { teams: contractedTeams, freeAgents: nextFas, summary } = executeLeagueContraction({
+      teams: state.teams,
+      freeAgents: state.freeAgents,
+      removeTeamIds: filteredIds,
+      mode,
+      season: state.season,
+      currentDate: state.currentDate,
+    });
+    if (summary.removedTeamIds.length === 0) {
+      set({
+        toast: { message: '리그 최소 구단 수(20구단) 미만으로는 축소할 수 없습니다.', tone: 'error' },
+      });
+      return null;
+    }
+
+    const removedSet = new Set(summary.removedTeamIds);
+    const regPlayed = state.schedule.some((g) => !g.isPreseason && g.played);
+    let nextSchedule = state.schedule;
+    let nextCup = state.nbaCup;
+
+    if (!regPlayed) {
+      const bundle = generateSeasonScheduleBundle(
+        contractedTeams,
+        (state.seasonStartYear * 100 + contractedTeams.length) % 100000,
+        state.seasonStartYear
+      );
+      nextSchedule = bundle.schedule;
+      nextCup = createInitialNbaCupState(state.season, bundle.cupGroups, state.seasonStartYear);
+    } else {
+      nextSchedule = state.schedule.filter(
+        (g) => g.played || (!removedSet.has(g.homeTeamId) && !removedSet.has(g.awayTeamId))
+      );
+    }
+
+    const moveSummary =
+      summary.realignmentMoves.length > 0
+        ? summary.realignmentMoves.map((m) => `${m.teamAbbr}: ${m.fromConference} → ${m.toConference}`).join(', ')
+        : '컨퍼런스 이동 없음';
+
+    const log: ActivityLog = {
+      id: `log-contraction-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: `[리그 축소 완료 · ${contractedTeams.length}구단 체제] 해산: ${summary.removedTeamNames.join(', ')} (${mode === 'dispersal_draft' ? '해산 드래프트' : 'FA 방출'} · ${summary.movedPlayersCount}명 처리)`,
+    };
+    const inboxMsg: InboxMessage = {
+      id: `inbox-contraction-${Date.now()}`,
+      date: state.currentDate,
+      senderName: '아담 실버 · NBA 커미셔너 사무국',
+      senderRole: '리그 사무국',
+      category: 'owner',
+      subject: `🏛️ NBA 리그 축소 단행 — ${contractedTeams.length}구단 체제 전환`,
+      body: `리그 재편에 따라 ${summary.removedTeamNames.join(', ')} 구단이 해산되었습니다.\n\n• 선수 처리 방식: ${mode === 'dispersal_draft' ? `역순위 해산 드래프트 (${summary.dispersalPicks.length}명 배정)` : `전원 FA 시장 방출 (${summary.movedPlayersCount}명)`}\n• 컨퍼런스 재편: ${moveSummary}`,
+      read: false,
+      requiresAction: false,
+      quickLinkTab: 'standings',
+      quickLinkLabel: '재편된 순위표 확인',
+    };
+
+    set({
+      teams: contractedTeams,
+      freeAgents: nextFas,
+      schedule: nextSchedule,
+      nbaCup: nextCup,
+      lastContractionSummary: summary,
+      logs: [log, ...state.logs].slice(0, 200),
+      inbox: [inboxMsg, ...state.inbox].slice(0, 80),
+      toast: {
+        message: `🏛️ 리그 축소 완료! 현재 ${contractedTeams.length}구단 체제 (${summary.movedPlayersCount}명 처리)`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+    return summary;
+  },
 }));
+

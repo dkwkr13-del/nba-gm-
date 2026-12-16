@@ -299,14 +299,17 @@ export function runDraftLottery(teams: Team[], draftYear: number, prospects: Dra
     return (a.pointsFor - a.pointsAgainst) - (b.pointsFor - b.pointsAgainst);
   });
 
-  const lotteryTeams = byWorst.slice(0, 14);
-  const playoffTeams = byWorst.slice(14);
-  const weights = [140, 140, 140, 125, 105, 90, 75, 60, 45, 30, 20, 15, 10, 5];
+  const teamCount = byWorst.length;
+  const lotteryCount =
+    teamCount > 16 ? Math.min(teamCount - 16, 18) : Math.max(4, Math.floor(teamCount / 2));
+  const lotteryTeams = byWorst.slice(0, lotteryCount);
+  const playoffTeams = byWorst.slice(lotteryCount);
+  const weights = [140, 140, 140, 125, 105, 90, 75, 60, 45, 30, 20, 15, 10, 5, 5, 5, 5, 5];
 
   const remaining = lotteryTeams.map((t, idx) => ({ id: t.id, w: weights[idx] ?? 5 }));
   const top4: string[] = [];
 
-  for (let draw = 0; draw < 4; draw++) {
+  for (let draw = 0; draw < Math.min(4, remaining.length); draw++) {
     const sum = remaining.reduce((a, r) => a + r.w, 0);
     let r = Math.random() * sum;
     let chosenIdx = 0;
@@ -325,7 +328,7 @@ export function runDraftLottery(teams: Team[], draftYear: number, prospects: Dra
   const order2R = byWorst.map((t) => t.id);
 
   let pickSlots: DraftPickSlot[];
-  if (draftYear === 2027) {
+  if (draftYear === 2027 && teamCount === 30) {
     pickSlots = resolve2027DraftPickOwnership(order1R, order2R);
   } else {
     pickSlots = [
@@ -336,7 +339,7 @@ export function runDraftLottery(teams: Team[], draftYear: number, prospects: Dra
         ownerTeamId: tid,
       })),
       ...order2R.map((tid, idx) => ({
-        pickNumber: 31 + idx,
+        pickNumber: teamCount + 1 + idx,
         round: 2 as const,
         originalTeamId: tid,
         ownerTeamId: tid,
