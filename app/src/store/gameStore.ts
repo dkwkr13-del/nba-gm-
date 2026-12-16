@@ -127,6 +127,13 @@ import {
   createInitialScoutingState,
   inviteProspectToPrivateWorkout,
 } from '../engine/scoutingEngine';
+import {
+  DEFAULT_LEAGUE_SETTINGS,
+  LEAGUE_PRESETS,
+  type LeaguePresetKey,
+  normalizeLeagueSettings,
+  validateSaveSnapshotJson,
+} from '../engine/settingsEngine';
 import { applyMultiTeamTrade, getTradeDeadlineDate, validateMultiTeamTradeCBA } from '../engine/tradeEngine';
 import type {
   ActivityLog,
@@ -149,6 +156,7 @@ import type {
   IncomingTradeOffer,
   InjuryRehabProtocol,
   LeagueDataFile,
+  LeagueSettings,
   LeagueTradeRecord,
   LiveFoulStrategy,
   LiveMatchState,
@@ -255,6 +263,7 @@ interface GameStore {
   lockerRoom: LockerRoomState | null;
   development: DevelopmentState | null;
   deadlineMarket: DeadlineMarketState | null;
+  leagueSettings: LeagueSettings;
   logs: ActivityLog[];
   activeTab: ActiveTab;
   selectedPlayerId: string | null;
@@ -369,7 +378,8 @@ interface GameStore {
   loadFromSlot: (slotId: number) => Promise<void>;
   deleteSlot: (slotId: number) => Promise<void>;
   exportCurrentSave: () => string | null;
-  importSaveJson: (jsonText: string, slotId: number) => Promise<void>;
+  exportSlotJson: (slotId: number) => Promise<string | null>;
+  importSaveJson: (jsonText: string, slotId: number, loadImmediately?: boolean) => Promise<boolean>;
 
   // Phase 8B: All-Star Weekend Interactive Actions
   simToAllStarBreak: () => Promise<void>;
@@ -394,6 +404,11 @@ interface GameStore {
   negotiatePlayerBuyout: (playerId: string) => Promise<void>;
   signBuyoutPlayer: (candidateId: string) => Promise<void>;
   simToTradeDeadline: (target: 'warroom' | 'buyout') => Promise<void>;
+
+  // Phase 8D: Custom League Settings
+  updateLeagueSettings: (patch: Partial<LeagueSettings>) => Promise<void>;
+  applyLeaguePreset: (preset: LeaguePresetKey) => Promise<void>;
+  resetLeagueSettings: () => Promise<void>;
 }
 
 function buildSnapshot(state: GameStore, slotId: number, saveName?: string): PersistedGameSnapshot | null {
@@ -411,7 +426,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
     userTeamName: team.name,
     teamRecord: `${team.wins}승 ${team.losses}패`,
     payroll: team.payroll,
-    version: '2.0.0',
+    version: '2.1.0',
   };
   return {
     meta,
@@ -445,6 +460,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       lockerRoom: state.lockerRoom,
       development: state.development,
       deadlineMarket: state.deadlineMarket,
+      leagueSettings: state.leagueSettings,
     },
   };
 }
@@ -641,6 +657,7 @@ function runSimulationUntil(
           isUserTeam: home.id === state.userTeamId,
           newLogs,
           newInbox,
+          injuryFrequency: state.leagueSettings.injuryFrequency,
         });
         applyPostGameFatigueAndMedical({
           team: away,
@@ -650,6 +667,7 @@ function runSimulationUntil(
           isUserTeam: away.id === state.userTeamId,
           newLogs,
           newInbox,
+          injuryFrequency: state.leagueSettings.injuryFrequency,
         });
         lastGameDateByTeam.set(home.id, g.date);
         lastGameDateByTeam.set(away.id, g.date);
@@ -728,16 +746,18 @@ function runSimulationUntil(
   const existingSeasonAiCount = state.leagueTrades.filter(
     (t) => t.season === state.season && t.isAiGenerated
   ).length;
-  const aiTradeRes = simulateAiTradesForWindow(
-    nextTeams,
-    state.userTeamId,
-    state.cba,
-    state.currentDate,
-    targetDate,
-    state.season,
-    state.seasonStartYear,
-    existingSeasonAiCount
-  );
+  const aiTradeRes = state.leagueSettings.aiTradesEnabled
+    ? simulateAiTradesForWindow(
+        nextTeams,
+        state.userTeamId,
+        state.cba,
+        state.currentDate,
+        targetDate,
+        state.season,
+        state.seasonStartYear,
+        existingSeasonAiCount
+      )
+    : { teams: nextTeams, trades: [], logs: [], inboxMessages: [] };
   const finalTeams = aiTradeRes.teams;
   const finalTeamMap = new Map(finalTeams.map((t) => [t.id, t]));
   if (aiTradeRes.trades.length > 0) {
@@ -1122,6 +1142,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   lockerRoom: null,
   development: null,
   deadlineMarket: null,
+  leagueSettings: { ...DEFAULT_LEAGUE_SETTINGS },
   logs: [],
   activeTab: 'home',
   selectedPlayerId: null,
@@ -1231,7 +1252,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const prospect = state.upcomingDraftClass.find((p) => p.id === prospectId);
     if (!prospect) return;
 
-    const res = assignScoutToProspect(state.scouting, scoutId, prospect, state.currentDate);
+    const res = assignScoutToProspect(
+      state.scouting,
+      scoutId,
+      prospect,
+      state.currentDate,
+      state.leagueSettings.scoutingSpeed
+    );
     if (res.error) {
       set({ toast: { message: res.error, tone: 'error' } });
       return;
@@ -1768,7 +1795,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     // Re-validate against live teams & CBA
     const teamsMap = new Map(state.teams.map((t) => [t.id, t]));
-    const check = validateMultiTeamTradeCBA(teamsMap, offer.proposal, state.cba, state.currentDate, state.seasonStartYear);
+    const check = validateMultiTeamTradeCBA(
+      teamsMap,
+      offer.proposal,
+      state.cba,
+      state.currentDate,
+      state.seasonStartYear,
+      { enforceSecondApron: state.leagueSettings.enforceSecondApron }
+    );
     if (!check.valid || state.currentDate > offer.expiresDate) {
       const nextInbox = state.inbox.map((m) =>
         m.id === messageId && m.tradeOffer
@@ -3863,7 +3897,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     const nextStartYear = state.seasonStartYear + 1;
     const nextSeasonLabel = `${nextStartYear}-${String(nextStartYear + 1).slice(2)}`;
-    const rolled = rolloverToNextSeason(state.teams, state.freeAgents, state.cba, nextStartYear);
+    const rolled = rolloverToNextSeason(
+      state.teams,
+      state.freeAgents,
+      state.cba,
+      nextStartYear,
+      state.leagueSettings.capGrowthRatePct
+    );
 
     const existingHofIds = new Set(state.hallOfFame.map((h) => h.playerId));
     const hofRes = inductRetiredToHallOfFame(
@@ -4519,7 +4559,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
     const nextStartYear = state.seasonStartYear + 1;
     const nextSeasonLabel = `${nextStartYear}-${String(nextStartYear + 1).slice(2)}`;
-    const rolled = rolloverToNextSeason(state.teams, state.freeAgents, state.cba, nextStartYear);
+    const rolled = rolloverToNextSeason(
+      state.teams,
+      state.freeAgents,
+      state.cba,
+      nextStartYear,
+      state.leagueSettings.capGrowthRatePct
+    );
     const filled = fillUnderstaffedAiRosters(rolled.teams, rolled.freeAgents, rolled.cba, state.userTeamId, nextStartYear);
 
     const existingHofIds = new Set(state.hallOfFame.map((h) => h.playerId));
@@ -4752,6 +4798,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         lockerRoom: restoredLockerRoom,
         development: restoredDevelopment,
         deadlineMarket: restoredDeadlineMarket,
+        leagueSettings: normalizeLeagueSettings(snap.state.leagueSettings),
         activeTab: 'home',
         selectedPlayerId: null,
         profilePlayerId: null,
@@ -4778,18 +4825,76 @@ export const useGameStore = create<GameStore>((set, get) => ({
     return snap ? JSON.stringify(snap, null, 2) : null;
   },
 
-  importSaveJson: async (jsonText, slotId) => {
+  exportSlotJson: async (slotId) => {
     try {
-      const parsed = JSON.parse(jsonText) as PersistedGameSnapshot;
-      if (!parsed?.state?.userTeamId || !Array.isArray(parsed.state.teams)) {
-        throw new Error('Invalid format');
-      }
-      parsed.meta.slotId = slotId;
-      await saveSnapshot(parsed);
-      const metas = await listSaveMetas();
-      set({ saveMetas: metas, toast: { message: `백업 파일을 슬롯 ${slotId}에 가져왔습니다.`, tone: 'success' } });
+      const snap = await loadSnapshot(slotId);
+      if (!snap) return null;
+      return JSON.stringify(snap, null, 2);
     } catch {
-      set({ toast: { message: '유효하지 않은 세이브 JSON 파일입니다.', tone: 'error' } });
+      return null;
+    }
+  },
+
+  importSaveJson: async (jsonText, slotId, loadImmediately = false) => {
+    const check = validateSaveSnapshotJson(jsonText);
+    if (!check.valid || !check.snapshot) {
+      set({ toast: { message: check.error ?? '유효하지 않은 세이브 JSON 파일입니다.', tone: 'error' } });
+      return false;
+    }
+    try {
+      const targetSlot = Math.max(1, Math.min(5, slotId));
+      check.snapshot.meta.slotId = targetSlot;
+      await saveSnapshot(check.snapshot);
+      const metas = await listSaveMetas();
+      set({
+        saveMetas: metas,
+        toast: {
+          message: `백업 파일(${check.summary?.userTeamName ?? '세이브'})을 슬롯 ${targetSlot}에 복원했습니다.`,
+          tone: 'success',
+        },
+      });
+      if (loadImmediately) {
+        await get().loadFromSlot(targetSlot);
+      }
+      return true;
+    } catch {
+      set({ toast: { message: '세이브 복원 중 오류가 발생했습니다.', tone: 'error' } });
+      return false;
+    }
+  },
+
+  updateLeagueSettings: async (patch) => {
+    const state = get();
+    const nextSettings = normalizeLeagueSettings({ ...state.leagueSettings, ...patch });
+    set({
+      leagueSettings: nextSettings,
+      toast: { message: '커스텀 리그 설정이 즉시 반영되었습니다.', tone: 'success' },
+    });
+    if (state.userTeamId) {
+      await get().saveToSlot(0, '자동 저장 (AUTO)');
+    }
+  },
+
+  applyLeaguePreset: async (preset) => {
+    const state = get();
+    const meta = LEAGUE_PRESETS[preset];
+    set({
+      leagueSettings: { ...meta.settings },
+      toast: { message: `[${meta.label}] 리그 프리셋이 적용되었습니다.`, tone: 'success' },
+    });
+    if (state.userTeamId) {
+      await get().saveToSlot(0, '자동 저장 (AUTO)');
+    }
+  },
+
+  resetLeagueSettings: async () => {
+    const state = get();
+    set({
+      leagueSettings: { ...DEFAULT_LEAGUE_SETTINGS },
+      toast: { message: '리그 설정을 2026-27 NBA 표준 기본값으로 초기화했습니다.', tone: 'info' },
+    });
+    if (state.userTeamId) {
+      await get().saveToSlot(0, '자동 저장 (AUTO)');
     }
   },
 }));

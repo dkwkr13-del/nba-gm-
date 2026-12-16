@@ -370,15 +370,22 @@ function buildScoutedFields(prospect: DraftProspect, date: string, scoutName: st
   };
 }
 
-export function getScoutTripDays(scoutRegion: ScoutRegion, prospectRegion: ScoutRegion): number {
-  return scoutRegion === prospectRegion ? 8 : 13;
+export function getScoutTripDays(
+  scoutRegion: ScoutRegion,
+  prospectRegion: ScoutRegion,
+  speed: import('../types/game').ScoutingSpeed = 'normal'
+): number {
+  const base = scoutRegion === prospectRegion ? 8 : 13;
+  const mult = speed === 'fast' ? 0.55 : speed === 'slow' ? 1.45 : 1.0;
+  return Math.max(3, Math.round(base * mult));
 }
 
 export function assignScoutToProspect(
   scouting: ScoutingState,
   scoutId: string,
   prospect: DraftProspect,
-  currentDate: string
+  currentDate: string,
+  scoutingSpeed: import('../types/game').ScoutingSpeed = 'normal'
 ): { scouting: ScoutingState; days: number; error?: string } {
   const next = structuredClone(scouting);
   const scout = next.staff.find((s) => s.id === scoutId);
@@ -396,7 +403,7 @@ export function assignScoutToProspect(
   }
 
   const pRegion = rep?.region ?? detectProspectRegion(prospect.origin);
-  const days = getScoutTripDays(scout.region, pRegion);
+  const days = getScoutTripDays(scout.region, pRegion, scoutingSpeed);
   scout.assignedProspectId = prospect.id;
   scout.assignedProspectName = prospect.name;
   scout.startedDate = currentDate;

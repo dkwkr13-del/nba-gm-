@@ -67,6 +67,7 @@ export function TradeTab() {
     inbox,
     deadlineMarket,
     leagueTrades,
+    leagueSettings,
     userTradeBlockIds,
     counterOfferDraft,
     executeMultiTeamTrade,
@@ -174,8 +175,18 @@ export function TradeTab() {
     };
   })();
 
-  const cbaCheck = validateMultiTeamTradeCBA(teamsMap, proposal, cba, currentDate, seasonStartYear);
-  const aiEval = evaluateMultiTeamTradeAI(teamsMap, proposal, userTeam.id, teams, currentDate, seasonStartYear);
+  const cbaCheck = validateMultiTeamTradeCBA(teamsMap, proposal, cba, currentDate, seasonStartYear, {
+    enforceSecondApron: leagueSettings.enforceSecondApron,
+  });
+  const aiEval = evaluateMultiTeamTradeAI(
+    teamsMap,
+    proposal,
+    userTeam.id,
+    teams,
+    currentDate,
+    seasonStartYear,
+    leagueSettings.tradeDifficulty
+  );
 
   const deadlineDate = getTradeDeadlineDate(seasonStartYear);
   const daysLeft = getDaysUntilDeadline(currentDate, seasonStartYear);

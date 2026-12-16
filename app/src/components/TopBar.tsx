@@ -1,12 +1,13 @@
-import { Calendar, FastForward, LogOut, Mail, Play, Save } from 'lucide-react';
+import { Calendar, FastForward, LogOut, Mail, Play, Save, Settings } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import { formatKoreanDate, formatMillionsShort, getCapTier } from '../utils/format';
 
 interface TopBarProps {
   onOpenSaveModal: () => void;
+  onOpenSettingsModal: () => void;
 }
 
-export function TopBar({ onOpenSaveModal }: TopBarProps) {
+export function TopBar({ onOpenSaveModal, onOpenSettingsModal }: TopBarProps) {
   const {
     season,
     currentDate,
@@ -110,9 +111,13 @@ export function TopBar({ onOpenSaveModal }: TopBarProps) {
             <FastForward size={13} />
             +7일
           </button>
-          <button id="btn-open-save" className="btn btn-sm" onClick={onOpenSaveModal}>
+          <button id="btn-open-save" className="btn btn-sm" onClick={onOpenSaveModal} title="세이브 슬롯 및 JSON 백업/복원">
             <Save size={13} />
             세이브
+          </button>
+          <button id="btn-open-settings" className="btn btn-sm" onClick={onOpenSettingsModal} title="커스텀 리그 설정">
+            <Settings size={13} />
+            설정
           </button>
           <button
             id="btn-change-team"

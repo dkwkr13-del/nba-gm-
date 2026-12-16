@@ -128,7 +128,7 @@ export default function App() {
     toast,
     clearToast,
   } = useGameStore();
-  const [showSaveModal, setShowSaveModal] = useState(false);
+  const [saveModalTab, setSaveModalTab] = useState<'saves' | 'settings' | null>(null);
 
   const unreadCount = inbox.filter((m) => !m.read).length;
   const actionCount = inbox.filter((m) => m.requiresAction).length;
@@ -156,10 +156,13 @@ export default function App() {
   return (
     <>
       {!userTeamId ? (
-        <TeamSelect onOpenLoadModal={() => setShowSaveModal(true)} />
+        <TeamSelect onOpenLoadModal={() => setSaveModalTab('saves')} />
       ) : (
         <div className="app-shell">
-          <TopBar onOpenSaveModal={() => setShowSaveModal(true)} />
+          <TopBar
+            onOpenSaveModal={() => setSaveModalTab('saves')}
+            onOpenSettingsModal={() => setSaveModalTab('settings')}
+          />
 
           {/* Compact Mobile/Narrow Tab Bar */}
           <nav className="tabbar-wrap mobile-only-nav" aria-label="Compact Navigation">
@@ -265,7 +268,7 @@ export default function App() {
       )}
 
       <Suspense fallback={null}>
-        {showSaveModal && <SaveLoadModal onClose={() => setShowSaveModal(false)} />}
+        {saveModalTab && <SaveLoadModal initialTab={saveModalTab} onClose={() => setSaveModalTab(null)} />}
         {liveMatch && <LiveMatchModal />}
         {activeBoxScore && <BoxScoreModal result={activeBoxScore} onClose={() => setActiveBoxScore(null)} />}
         {profilePlayerId && (

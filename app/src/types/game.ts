@@ -1073,6 +1073,18 @@ export interface ScoutingState {
   bigBoardIds: string[];
 }
 
+export type TradeDifficulty = 'casual' | 'realistic' | 'hardcore';
+export type ScoutingSpeed = 'fast' | 'normal' | 'slow';
+
+export interface LeagueSettings {
+  injuryFrequency: number; // 0.0 .. 2.0 (1.0 = realistic NBA)
+  tradeDifficulty: TradeDifficulty;
+  capGrowthRatePct: number; // 3 .. 10 (7 = realistic NBA)
+  scoutingSpeed: ScoutingSpeed;
+  aiTradesEnabled: boolean;
+  enforceSecondApron: boolean;
+}
+
 export interface SaveSlotMeta {
   slotId: number;
   saveName: string;
@@ -1318,6 +1330,7 @@ export interface PersistedGameSnapshot {
     logs: ActivityLog[];
     schedule?: ScheduledGame[];
     nbaCup?: NbaCupState | null;
+    allStar?: AllStarWeekendState | null;
     showcaseResults?: Record<string, GameResult>;
     recentResults?: GameResult[];
     playerStats?: Record<string, PlayerSeasonStats>;
@@ -1334,10 +1347,10 @@ export interface PersistedGameSnapshot {
     careerStats?: Record<string, PlayerCareerStats>;
     hallOfFame?: HallOfFameInductee[];
     frontOffice?: FrontOfficeState | null;
-    allStar?: AllStarWeekendState | null;
     lockerRoom?: LockerRoomState | null;
     development?: DevelopmentState | null;
     deadlineMarket?: DeadlineMarketState | null;
+    leagueSettings?: LeagueSettings;
   };
 }
 

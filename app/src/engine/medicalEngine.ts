@@ -222,9 +222,11 @@ export function applyPostGameFatigueAndMedical(params: {
   newLogs: ActivityLog[];
   newInbox: InboxMessage[];
   rng?: () => number;
+  injuryFrequency?: number;
 }): void {
   const { team, boxScore, gameDate, lastTeamGameDate, isUserTeam, newLogs, newInbox } = params;
   const rand = params.rng ?? Math.random;
+  const injuryFrequency = Math.max(0, Math.min(2, params.injuryFrequency ?? 1.0));
   const isB2B = isBackToBackDate(lastTeamGameDate, gameDate);
   const offDays = Math.max(0, daysBetweenIso(lastTeamGameDate, gameDate) - 1);
   const boxMap = new Map(boxScore.map((b) => [b.playerId, b]));
@@ -327,8 +329,8 @@ export function applyPostGameFatigueAndMedical(params: {
     }
 
     // 4. Fatigue-driven realistic injury check (only meaningful when fatigued >= 66 or B2B overload)
-    if (!p.injury && nextFatigue >= 66) {
-      let injProb = (nextFatigue - 62) * 0.00055 * medFactor; // ~1.5% at 90 fatigue, reduced by Medical Director
+    if (!p.injury && nextFatigue >= 66 && injuryFrequency > 0) {
+      let injProb = (nextFatigue - 62) * 0.00055 * medFactor * injuryFrequency; // ~1.5% at 90 fatigue, scaled by LeagueSettings
       if (isB2B) injProb *= 1.65;
       if (p.age >= 32) injProb *= 1.35;
       if (hasMinuteRestriction(p)) injProb *= 0.4;

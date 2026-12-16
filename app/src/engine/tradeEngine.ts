@@ -181,12 +181,13 @@ function calculateTeamMaxIncoming(
   team: Team,
   outStd: Player[],
   inStd: Player[],
-  cba: CBAConfig
+  cba: CBAConfig,
+  enforceSecondApron = true
 ): { maxIn: number; err?: string } {
   const outSalary = outStd.reduce((a, p) => a + p.salary, 0);
   const inSalary = inStd.reduce((a, p) => a + p.salary, 0);
 
-  if (team.payroll >= cba.secondApron) {
+  if (enforceSecondApron && team.payroll >= cba.secondApron) {
     if (outStd.length >= 2) {
       const maxSingleOut = Math.max(...outStd.map((p) => p.salary));
       if (inStd.some((p) => p.salary > maxSingleOut) || (inStd.length === 1 && inSalary > maxSingleOut)) {
@@ -236,8 +237,9 @@ export function validateMultiTeamTradeCBA(
   cba: CBAConfig,
   currentDate: string,
   seasonStartYear = 2026,
-  options?: { allowOffseasonDraftNight?: boolean }
+  options?: { allowOffseasonDraftNight?: boolean; enforceSecondApron?: boolean }
 ): MultiTeamTradeValidationResult {
+  const enforceSecondApron = options?.enforceSecondApron ?? true;
   const reasons: string[] = [];
   const perTeam: Record<string, TeamTradeCBAStatus> = {};
 
@@ -316,7 +318,7 @@ export function validateMultiTeamTradeCBA(
     const outSalary = outStd.reduce((a, p) => a + p.salary, 0);
     const inSalary = inStd.reduce((a, p) => a + p.salary, 0);
 
-    const match = calculateTeamMaxIncoming(team, outStd, inStd, cba);
+    const match = calculateTeamMaxIncoming(team, outStd, inStd, cba, enforceSecondApron);
     if (match.err) teamReasons.push(match.err);
 
     if (inSalary > match.maxIn && inSalary > 0) {
@@ -342,7 +344,7 @@ export function validateMultiTeamTradeCBA(
     if (team.hardCap === '1st' && postPayroll > cba.firstApron && postPayroll > team.payroll) {
       teamReasons.push(`${team.abbr}: 1st Apron 하드캡(${formatMillions(cba.firstApron)}) 초과 불가`);
     }
-    if (team.hardCap === '2nd' && postPayroll > cba.secondApron && postPayroll > team.payroll) {
+    if (enforceSecondApron && team.hardCap === '2nd' && postPayroll > cba.secondApron && postPayroll > team.payroll) {
       teamReasons.push(`${team.abbr}: 2nd Apron 하드캡(${formatMillions(cba.secondApron)}) 초과 불가`);
     }
 
@@ -502,9 +504,11 @@ export function evaluateMultiTeamTradeAI(
   userTeamId: string | null,
   allTeams: Team[],
   currentDate: string,
-  seasonStartYear = 2026
+  seasonStartYear = 2026,
+  tradeDifficulty: import('../types/game').TradeDifficulty = 'realistic'
 ): MultiTeamTradeEvaluationResult {
   const panic = isDeadlinePanicWindow(currentDate, seasonStartYear);
+  const diffDelta = tradeDifficulty === 'casual' ? -0.09 : tradeDifficulty === 'hardcore' ? 0.09 : 0;
   const evaluations: TeamTradeAIEval[] = [];
 
   for (const tid of [...new Set(proposal.teamIds)]) {
@@ -553,6 +557,9 @@ export function evaluateMultiTeamTradeAI(
     if (panic && liveStance === 'Seller' && !givingSuperstar) {
       threshold = 0.9;
     }
+
+    // Apply LeagueSettings tradeDifficulty modifier
+    threshold = Math.round(Math.max(0.75, threshold + diffDelta) * 100) / 100;
 
     const accepted = ratio >= threshold;
 

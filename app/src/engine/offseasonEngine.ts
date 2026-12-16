@@ -527,7 +527,8 @@ export function rolloverToNextSeason(
   teams: Team[],
   freeAgents: FreeAgent[],
   cba: CBAConfig,
-  nextYearStart: number
+  nextYearStart: number,
+  capGrowthRatePct = 7
 ): {
   teams: Team[];
   freeAgents: FreeAgent[];
@@ -535,19 +536,21 @@ export function rolloverToNextSeason(
   retiredNames: string[];
   retiredPlayers: { id: string; name: string; teamId: string; ovr: number }[];
 } {
+  const clampedGrowth = Math.max(3, Math.min(10, capGrowthRatePct));
+  const capFactor = 1 + clampedGrowth / 100;
   const newCba: CBAConfig = {
-    salaryFloor: Math.round(cba.salaryFloor * 1.07),
-    salaryCap: Math.round(cba.salaryCap * 1.07),
-    luxuryTax: Math.round(cba.luxuryTax * 1.07),
-    firstApron: Math.round(cba.firstApron * 1.07),
-    secondApron: Math.round(cba.secondApron * 1.07),
-    nonTaxMle: Math.round(cba.nonTaxMle * 1.07),
-    taxMle: Math.round(cba.taxMle * 1.07),
-    roomMle: Math.round(cba.roomMle * 1.07),
-    bae: Math.round(cba.bae * 1.07),
-    twoWaySalary: Math.round(cba.twoWaySalary * 1.07),
-    vetMinCapHit: Math.round(cba.vetMinCapHit * 1.07),
-    tradeCashLimit: Math.round(cba.tradeCashLimit * 1.07),
+    salaryFloor: Math.round(cba.salaryFloor * capFactor),
+    salaryCap: Math.round(cba.salaryCap * capFactor),
+    luxuryTax: Math.round(cba.luxuryTax * capFactor),
+    firstApron: Math.round(cba.firstApron * capFactor),
+    secondApron: Math.round(cba.secondApron * capFactor),
+    nonTaxMle: Math.round(cba.nonTaxMle * capFactor),
+    taxMle: Math.round(cba.taxMle * capFactor),
+    roomMle: Math.round(cba.roomMle * capFactor),
+    bae: Math.round(cba.bae * capFactor),
+    twoWaySalary: Math.round(cba.twoWaySalary * capFactor),
+    vetMinCapHit: Math.round(cba.vetMinCapHit * capFactor),
+    tradeCashLimit: Math.round(cba.tradeCashLimit * capFactor),
   };
 
   const retiredNames: string[] = [];
