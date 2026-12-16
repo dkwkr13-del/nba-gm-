@@ -152,7 +152,9 @@ function aiDraftChoice(i) {
   const d = G.draft, t = d.seq[i], rem = d.cls.filter(x => !x.drafted); if (!rem.length) return null;
   if (d.salt == null) d.salt = RNG.s >>> 0;
   if (d.surp == null) d.surp = hrand('surp', d.salt) < .12 ? Math.floor(hrand('surpi', d.salt) * 3) : -1;
-  if (i < 3 && i !== d.surp) { d.why = d.why || {}; d.why[rem[0].id] = ['빅보드 존중', null]; return rem[0]; }
+  /* 1~3순위: 합의 상위 3명 안에서 자기 관측으로 고른다(실제 상위 지명은 대부분 합의 1위지만, 구단 자체 평가로 갈리는 해도 있다). 빅보드 1위를 넘으려면 자체 점수가 확실히 높아야 한다 */
+  if (i < 3 && i !== d.surp) { d.why = d.why || {}; const top = rem.slice(0, 3).map((p, k) => [p, aiBoardScore(t, p, d.salt).bpa + (k === 0 ? 1.5 : 0)]).sort((a, b) => b[1] - a[1])[0][0];
+    d.why[top.id] = [top === rem[0] ? '빅보드 존중' : '서프라이즈 픽', null]; return top; }
   const win = rem.slice(0, i < 30 ? 12 : 18);   // 현실적 후보 범위: 빅보드 기준 남은 상위 12명(2라운드 18명) 안에서 자체 보드로 고른다
   let best = null; for (const p of win) { const r = aiBoardScore(t, p, d.salt); if (!best || r.sc > best.r.sc) best = { p, r }; }
   const byBpa = win.map(p => [p, aiBoardScore(t, p, d.salt).bpa]).sort((a, b) => b[1] - a[1])[0][0];

@@ -18,8 +18,8 @@ function honorsSeason(aw) {
 const honText = p => { const h = p.hon; if (!h) return ''; const a = []; if (h.mvp) a.push(`MVP ${h.mvp}`); if (h.fmvp) a.push(`파이널 MVP ${h.fmvp}`); if (h.dpoy) a.push(`DPOY ${h.dpoy}`); const n = h.a1 + h.a2 + h.a3; if (n) a.push(`올-NBA ${n}회${h.a1 ? `(1팀 ${h.a1})` : ''}`); if (h.as) a.push(`올스타 ${h.as}회`); return a.join(' · '); };
 
 /* ── 팀 옵션 ── */
-function rookieContract(p, slot) {   /* draftApply (1라운드): 4년, 3·4년차 팀 옵션 */
-  const Y = G.year; p.sched = [slot, slot, slot, slot]; p.opt = [[Y + 3, 'TO'], [Y + 4, 'TO']];
+function rookieContract(p, slot, y0) {   /* draftApply·스태시 합류 (1라운드): 4년, 3·4년차 팀 옵션, 실제 스케일처럼 해마다 인상(engine rookieSched). y0 = 계약 첫 시즌 */
+  y0 = y0 == null ? G.year + 1 : y0; p.sched = rookieSched(p.pick || 30, slot); p.opt = [[y0 + 2, 'TO'], [y0 + 3, 'TO']];
 }
 function rkSetSal(p, sal) { const f = p.sal > 0 ? sal / p.sal : 1; p.sal = sal; if (p.sched) p.sched = p.sched.map(x => x * f); }
 function rkOptAsk(p, o, next) {   /* engine contractOptions: 우리 루키 스케일 팀 옵션은 직접 결정 */

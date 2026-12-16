@@ -4,13 +4,13 @@
    ─ 스태시: 해외 출신(p.overseas) 지명자는 ① 선수 '해외 잔류 선언'(해시 15%, 강제) ② 우리는 선택(즉시 합류/스태시), AI는 순번별 확률로 스태시.
      스태시 선수는 로스터·페이롤·캡에서 빠지고(G.stash), 구단이 드래프트 권리를 최대 3시즌(지명 연도+3) 보유한다.
      매 오프시즌(offseasonRest): 해외 성장(난수 소모 없는 해시 롤)·부상 8%(그 해 성장 정지)·관측 기록(득점·역할)·3시즌 연속 지배적 활약이면 NBA 데뷔 선언.
-     합류 계약: 루키 스케일(지명 순번 기준, 1라운드 4년/2라운드 2년), 로스터 자리 필요. 권리가 만료되면 다음 드래프트 클래스로 재진입(G.reentry).
+     합류 계약: 루키 스케일(지명 순번 기준, 1라운드 4년·해마다 인상·3·4년차 팀 옵션/2라운드 2~4년), 로스터 자리 필요. 권리가 만료되면 다음 드래프트 클래스로 재진입(G.reentry).
      AI는 데뷔 선언 또는 마지막 해에 자리가 있으면 합류시킨다.
    ─ 권리 트레이드(드래프트_드래프트데이 2-3: 기간 내 가능, 픽 가치의 20~50%): 트레이드 화면·협상실·AI 시장에서 선수처럼 거래(급여 0·로스터 미포함, trade_talk.js isRight/moveAsset).
      AI 평가(stashVal, 숨은 값)는 원 지명 순번 가치표×20~50%: 공개 관측(해외 역할·연속 지배적 활약·데뷔 선언·부상·남은 기간)만 본다. AI끼리 지명권 1~2장으로 사고팔고, 우리 권리에도 매입 제안을 보낸다. 급여가 오가지 않는 거래는 에이프런 제한에서 제외(trade_talk.js).
    ─ 지명 포기: 2라운드 차례에 로스터가 이미 15명 이상이면 포기(또는 포기 대신 현금 $1M×물가) 가능. AI도 같은 조건에서 해시 3%로만 포기(실제로 거의 없음 — 대부분 지명 후 해외 잔류·투웨이). 포기한 순번은 '미지명'(선수는 UDFA 시장으로).
-   ─ 2라운드 계약(드래프트_드래프트데이 4-1·4-2, 룰_드래프트 프로세스 4): 2라운드 지명자는 2년 비보장 계약(p.ng2) — 정규시즌 개막 전 방출하면 데드캡 없음.
-     '보장 조건 분쟁'(해시 20%, 우리 지명자): 수용 → 완전 보장 2년(p.ng2 해제·기분 상승) / 거부 → 비보장 유지, 캠프 경쟁 구도(기분 하락·캠프 버블 대상).
+   ─ 2라운드 계약(드래프트_드래프트데이 4-1·4-2, 룰_드래프트 프로세스 4): 2라운드 지명자는 2~4년 비보장 계약(p.ng2, engine r2Years) — 정규시즌 개막 전 방출하면 데드캡 없음.
+     '보장 조건 분쟁'(해시 20%, 우리 지명자): 수용 → 완전 보장(계약 연수 그대로, p.ng2 해제·기분 상승) / 거부 → 비보장 유지, 캠프 경쟁 구도(기분 하락·캠프 버블 대상).
      서머리그 기록 등급(summer.js)을 보고 개막 전 '보장 전환' 또는 방출을 선수단 화면에서 결정. AI는 분쟁 없이 비보장으로 두고 로스터 정리 때 데드캡 없이 방출.
    ─ 1라운드 슬롯 협상(드래프트_드래프트데이 4-1·4-2): 슬롯 연봉의 80~120% 범위. 우리 1라운드 지명자(해외 합류 대기 제외)에 한해
      [슬롯 상한 협상] 상위 10픽 5%: 에이전트가 120% 요구 → 수용(연봉 ×1.2·기분 +10) / 거부(해시 50% 합의 기분 -3, 아니면 홀드아웃: 기분 -10·캠프 불참 수준 감점, 해결 전까지 메시지로 재협상 가능)
@@ -30,7 +30,7 @@ function stashPlayer(p, t, why) {
 /* ── 1라운드 슬롯 협상: 상한 120% 요구·홀드아웃 / 하한 80% 수용 ── */
 const SLOT_HI = 1.2, SLOT_LO = .8;
 function slotAtPick(e, p) {
-  if (e.t !== G.user || e.n > 30 || p.overseas || p.stashOf != null || !p.rookie) return; const slot = rookieSal(e.n, G.year), slide = e.bb ? e.n - e.bb : 0;
+  if (e.t !== G.user || e.n > 30 || p.overseas || p.stashOf != null || !p.rookie) return; const slot = rookieSal(e.n, (p.draftYear != null ? p.draftYear : G.year) + 1), slide = e.bb ? e.n - e.bb : 0;
   p.slot = slot;
   if (e.n <= 10 && hrand('slotcap', G.year, p.id) < .05) {
     addMsg({ from: '에이전트', type: 'slot_cap', title: `슬롯 상한 협상: ${p.name} (${e.n}순위)`, data: { pid: p.id }, body: `${p.name}의 에이전트가 슬롯 연봉(${mon(slot)})의 120%인 ${mon(slot * SLOT_HI)}를 요구합니다. 수용하면 선수 만족도가 오르지만 연봉이 늘어납니다. 슬롯대로 가자고 하면 협상이 틀어져 홀드아웃(캠프 불참)으로 이어질 수 있습니다.`, opts: [{ k: 'yes', l: `120% 수용 (${mon(slot * SLOT_HI)})` }, { k: 'no', l: '슬롯 고수' }], def: 'no' }); return; }
@@ -40,7 +40,7 @@ function slotAtPick(e, p) {
   }
 }
 function slotByMsg(m, key) {
-  const p = findPlayer(m.data.pid); if (!p || p.team !== me() || p.slotK) return; const slot = p.slot || rookieSal(p.pick, G.year);
+  const p = findPlayer(m.data.pid); if (!p || p.team !== me() || p.slotK) return; const slot = p.slot || rookieSal(p.pick, (p.draftYear != null ? p.draftYear : G.year) + 1);
   if (m.type === 'slot_cap') {
     if (key === 'yes') { rkSetSal(p, slot * SLOT_HI); p.slotK = 'cap'; p.mood = Math.min(100, p.mood + 10); return; }
     if (hrand('slotneg', G.year, p.id) < .5) { p.slotK = 'agree'; p.mood = Math.max(0, p.mood - 3); addMsg({ from: '에이전트', title: `협상 타결: ${p.name}`, body: `${p.name} 측이 한발 물러나 슬롯 연봉 ${mon(slot)}에 합의했습니다. 다소 섭섭해하지만 큰 문제는 없습니다.` }); return; }
@@ -57,7 +57,7 @@ const ng2Of = t => G.teams[t].filter(p => p.ng2 && p.rookie);
 function ng2AtPick(e, p) {   /* 지명 직후(draftNote): 2라운드 지명자는 비보장 */
   if (e.n <= 30 || e.t == null || p.stashOf != null) return; p.ng2 = true; if (e.t !== G.user) return;
   if (hrand('guardisp', G.year, p.id) >= .2) return;
-  addMsg({ from: '에이전트', type: 'guar_disp', title: `보장 조건 분쟁: ${p.name} (${e.n}순위)`, data: { pid: p.id }, body: `${p.name}의 에이전트가 2년 비보장 대신 완전 보장 2년 계약을 요구합니다. 수용하면 선수 만족도가 오르지만 개막 전에 방출해도 연봉(${mon(p.sal)} × 2년)이 데드캡으로 남습니다. 거부하면 비보장으로 트레이닝캠프에서 로스터 경쟁을 하게 되고, 선수는 섭섭해합니다.`, opts: [{ k: 'yes', l: '보장 2년 수용' }, { k: 'no', l: '거부 (캠프 경쟁)' }], def: 'no' });
+  addMsg({ from: '에이전트', type: 'guar_disp', title: `보장 조건 분쟁: ${p.name} (${e.n}순위)`, data: { pid: p.id }, body: `${p.name}의 에이전트가 ${p.years}년 비보장 대신 완전 보장 ${p.years}년 계약을 요구합니다. 수용하면 선수 만족도가 오르지만 개막 전에 방출해도 연봉(${mon(p.sal)} × ${p.years}년)이 데드캡으로 남습니다. 거부하면 비보장으로 트레이닝캠프에서 로스터 경쟁을 하게 되고, 선수는 섭섭해합니다.`, opts: [{ k: 'yes', l: `보장 ${p.years}년 수용` }, { k: 'no', l: '거부 (캠프 경쟁)' }], def: 'no' });
 }
 function ng2Guarantee(p, why) { if (!p || !p.ng2) return false; p.ng2 = false; p.guar2 = true; p.mood = Math.min(100, p.mood + (why === 'disp' ? 10 : 6)); return true; }
 function ng2ByMsg(m, key) {
@@ -97,16 +97,16 @@ function stashSeason(Y) {
     if (s.dom >= 3 && !s.ready) { s.ready = true; if (p.stashOf === G.user) addMsg({ from: '스카우트팀', title: `${p.name} NBA 데뷔 선언`, data: { pid: p.id }, body: `${p.name}이(가) 3시즌 연속 해외 리그에서 지배적인 활약을 보였고 NBA 도전을 선언했습니다. 선수단 화면에서 루키 계약으로 합류시킬 수 있습니다(권리 ${s.exp}년까지).` }); }
     if (p.stashOf === G.user) rep.push(`${p.name} (${p.age}세): ${inj ? '부상으로 시즌 대부분 결장 — 성장 정체' : `${ppg}점, ${role}${dom ? ' · 지배적 활약' : ''}`} · 권리 ${s.exp}년까지`);
   }
-  for (const p of stashList().slice()) { const t = p.stashOf; if (t === G.user || t == null) continue; const s = p.stash; if ((s.ready || Y + 1 >= s.exp) && G.teams[t].length < PASS_ROSTER && (s.ready || p.ovr >= 60) && (typeof osAIOk !== 'function' || osAIOk(p, t, Y))) stashSign(p, t); }
+  for (const p of stashList().slice()) { const t = p.stashOf; if (t === G.user || t == null) continue; const s = p.stash; if ((s.ready || Y + 1 >= s.exp) && G.teams[t].length < PASS_ROSTER && (s.ready || p.ovr >= 60) && (typeof osAIOk !== 'function' || osAIOk(p, t, Y))) stashSign(p, t, Y + 1); }
   if (rep.length) addMsg({ from: '스카우트팀', title: `${Y + 1}시즌 해외 스태시 보고`, body: rep.join('\n') + '\n해외 리그 관측 기록(게임 내 시뮬)입니다. 실제 능력은 추정이며 오차가 있습니다.' });
 }
 function stashLapse(p) {
   const t = p.stashOf, i = stashList().indexOf(p); if (i >= 0) stashList().splice(i, 1); p.stashOf = null; p.stash = null; (G.reentry = G.reentry || []).push(p);
   if (t === G.user) addMsg({ from: '스카우트팀', title: `드래프트 권리 소멸: ${p.name}`, data: { pid: p.id }, body: `${p.name}의 드래프트 권리 보유 기간(${STASH_YEARS}년)이 끝나 권리가 소멸했습니다. 선수는 다음 드래프트에 재진입할 수 있습니다.` });
 }
-function stashSign(p, t) {   // 루키 스케일로 로스터 합류
-  const i = stashList().indexOf(p); if (i >= 0) stashList().splice(i, 1); const pk = p.pick || 45;
-  p.team = t; p.stashOf = null; p.rookie = true; p.sal = rookieSal(pk, G.year); p.years = pk <= 30 ? 4 : 2; p.stash = null; p.stashed = true; p.stashedY = G.year; G.teams[t].push(p);
+function stashSign(p, t, y0) {   // 루키 스케일로 로스터 합류. y0 = 계약 첫 시즌(오프시즌 처리·드래프트 중이면 다음 시즌, 오프시즌·프리시즌이면 이번 시즌)
+  const i = stashList().indexOf(p); if (i >= 0) stashList().splice(i, 1); const pk = p.pick || 45; y0 = y0 == null ? (G.phase === 'draft' ? G.year + 1 : G.year) : y0;
+  p.team = t; p.stashOf = null; p.rookie = true; p.sal = rookieSal(pk, y0); p.years = pk <= 30 ? 4 : r2Years(pk, p.id); p.sched = null; p.opt = null; if (pk <= 30 && typeof rookieContract === 'function') rookieContract(p, p.sal, y0); else if (pk > 30) r2Contract(p, y0); if (y0 > G.year) p.rkY = y0; p.stash = null; p.stashed = true; p.stashedY = G.year; G.teams[t].push(p);
 }
 function stashSignUser(id) {
   const p = stashList().find(x => x.id === id && x.stashOf === me()); if (!p) return { ok: false, msg: '해당 권리를 찾을 수 없습니다.' };

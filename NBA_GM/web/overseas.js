@@ -103,7 +103,7 @@ function osAct(k, quiet) {
   if (k === 'deal') {
     if (v.w < 0) { s.osPl = G.year; osEnd(x, p, `${p.name}이(가) 올해는 해외 잔류를 택함`); osSay(x, 'them', `죄송합니다. 올해는 남겠습니다. ${(v.why.find(z => z[0] === '-') || [0, ''])[1]}`); remember('PL' + p.id, 'os_declined', '해외 잔류를 택함'); return { ok: true }; }
     const r = stashSignUser(p.id); if (!r.ok) { osSay(x, 'sys', r.msg); return { ok: false, msg: r.msg }; }
-    if (x.scale && (p.pick || 45) <= 30) { p.sal = Math.round(p.sal * 1.2 * 1000) / 1000; p.slotK = 'cap'; }
+    if (x.scale && (p.pick || 45) <= 30) { const v = Math.round(p.sal * 1.2 * 1000) / 1000; if (typeof rkSetSal === 'function') rkSetSal(p, v); else p.sal = v; p.slotK = 'cap'; }
     if (t.pay > 0 && x.club !== 'free') { const f = ensureFin(); if (f) { const kk = G.phase === 'pre' ? 'osb' : 'osbOff'; f.cur[kk] = (f.cur[kk] || 0) + t.pay; finLog('osbuy', `${p.name} 해외 바이아웃 ${osM(x.ask)} 중 구단 부담(EIPPA 한도, 캡 제외)`, -t.pay); } }
     const sh = x.club === 'free' ? 0 : Math.max(0, t.share - t.comp); if (sh > 0) p.mood = clamp(p.mood - Math.min(10, sh / price(G.year) * 4), 0, 100); else p.mood = clamp(p.mood + 4, 0, 100);
     if (x.prom) { ensureTalk(); G.promises.push({ id: G.promises.length + 1, pid: p.id, who: 'PL' + p.id, kind: 'minutes', mpg: OS_PROM.mpg, games: OS_PROM.games, from: null, until: null, g0: 0, min0: 0, st: 'open', os: 1, d: dateStr() }); }

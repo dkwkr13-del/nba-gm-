@@ -4,9 +4,12 @@ const P = {
   CAP: 164.961, TAX: 200.428, AP1: 209.015, AP2: 221.686, MAXSAL: 57.736, MINSAL: 1.357763, GROW: 1.07, NTMLE: 15.044, TPMLE: 6.064, RMLE: 9.366, BAE: 5.477, TPEX: 9.096,   /* 2026-27 NBA 공식(pr.nba.com; RMLE = 룸 예외. BAE = 비연례 예외 — Hoops Rumors 2026-27 MLE·BAE 금액 정리). TPEX = 확장 TPE 금액(2025-26 $8.527M × 캡 비율, 추정) */
   AGE_P: [18, 19, 20, 21, 22, 23, 24], AGE_W: [.07, .27, .15, .10, .22, .17, .02], BOARD_AGE: 2.5, GAP: { 18: 11, 19: 7.5, 20: 6.5, 21: 5, 22: 4, 23: 3.5, 24: 3 }, RK_KNEE: 79, RK_SLOPE: .4, AS_ROOKIE: 4,
   FV: [[70, 2.45], [72, 3.1], [74, 5.8], [76, 9.2], [78, 13], [80, 19], [82, 25], [84, 33], [86, 41], [88, 48], [90, 53], [93, 58], [96, 63], [99, 68]],
-  ROOKIE: [[1, 16.4], [5, 10.3], [10, 7.4], [15, 5.9], [20, 5.1], [30, 3.5]],
+  /* 1라운드 루키 스케일 1년차(120%, 2026-27 달러): 2025 드래프트 실제 1년차(Hoops Rumors: 1번 $13.83M·5번 $9.07M·10번 $6.02M·15번 $4.66M·20번 $3.66M·25번 $2.98M·30번 $2.74M) × 캡 인상 1.0667.
+     2026 1번 4년 총액 약 $67M(실제 계약 보도)과 맞음. 2~4년차는 RK_YR(1년차 대비 배수, 실제 4년 총액에서 역산: 2년차 +5%·3년차 +10%·4년차 옵션 연도 큰 폭 인상, 뒤 순번일수록 4년차 인상률이 큼) */
+  ROOKIE: [[1, 14.75], [2, 13.2], [3, 11.85], [5, 9.67], [10, 6.42], [15, 4.97], [20, 3.9], [25, 3.18], [30, 2.93]],
+  RK_Y4: [[1, 1.387], [10, 1.402], [14, 1.405], [15, 1.686], [20, 1.696], [24, 1.7], [25, 1.981], [30, 1.986]],
   MPG: [34, 32, 30, 28, 26, 24, 22, 18, 14, 12], GMPG: [34, 32, 30, 28, 26, 24, 22, 18, 14, 12],   /* 시즌 역할 출전도 팀 합 240분(옛 220분은 사용률 정규화 Σ USG×MPG=48과 겹쳐 상위 선수 USG가 약 9% 부풀었다 — 룰_선수시스템 §ROLE-OPP B) */
-  EST_SIG: { 18: 11, 19: 9, 20: 9, 21: 6.5, 22: 3.8, 23: 3.4, 24: 3.2 },
+  EST_SIG: { 18: 11, 19: 9, 20: 9, 21: 6.5, 22: 3.8, 23: 3.4, 24: 3.2 }, BOARD_NZ: .4,
 };
 const TEAMS = [['ATL', '애틀랜타'], ['BOS', '보스턴'], ['BKN', '브루클린'], ['CHA', '샬럿'], ['CHI', '시카고'], ['CLE', '클리블랜드'], ['DET', '디트로이트'], ['IND', '인디애나'], ['MIA', '마이애미'], ['MIL', '밀워키'], ['NYK', '뉴욕'], ['ORL', '올랜도'], ['PHI', '필라델피아'], ['TOR', '토론토'], ['WAS', '워싱턴'],
   ['DAL', '댈러스'], ['DEN', '덴버'], ['GSW', '골든스테이트'], ['HOU', '휴스턴'], ['LAC', 'LA 클리퍼스'], ['LAL', 'LA 레이커스'], ['MEM', '멤피스'], ['MIN', '미네소타'], ['NOP', '뉴올리언스'], ['OKC', '오클라호마시티'], ['PHX', '피닉스'], ['POR', '포틀랜드'], ['SAC', '새크라멘토'], ['SAS', '샌안토니오'], ['UTA', '유타']];
@@ -227,14 +230,19 @@ function makeClass(year) {
     const injP = .14 * bust / MEAN_BUST, bloomP = .10 * steal / MEAN_STEAL;
     let loss = Math.max(0, gauss(3.7, 1.9)); const r = rnd();
     let medH = 0; if (r < injP) { const li = uni(5, 14); loss += li; medH = li >= 9.5 ? 2 : 1; } else if (r < injP + bloomP) loss -= uni(3, 9);   // medH: 숨은 부상 이력(정점 손실 원인) — 메디컬 검사로 일부만 드러난다(combine.js). 난수 호출 수 불변
-    const peak = ceil - loss, raw = ceil - P.GAP[age] + gauss(0, 2), overseas = rnd() < .15;
+    const id = nextId();
+    /* 지명 뒤 발달의 불확실성(2026-12-15, 실제 드래프트 결과 분포 보정): 정점의 일부는 드래프트 때 아무도 볼 수 없다.
+       공개 관측(ceil·tc)과 무관한 숨은 발달 편차 N(0,4) + 늦게 피는 선수 5%(+5~12)를 더하고, 리그 전체 재능 분포가 그대로이도록 정점 편차를 0.88배로 줄인다.
+       근거: 1989~2019 드래프트 올스타 배출(1순위 63%, 로터리 25.7%, 15~30순위 7.8%, 2라운드 2.5%, 요키치 41·버틀러 30·그린 35순위 등) — 보정 전 게임은 15순위 이후 스타가 실제의 1/3이었다. 해시라 주 난수열 불변 */
+    const DEV_MU = 66.2 + shock, hk = i + ':' + ceil.toFixed(5), dev = nrmH('dev', year, hk) * 4 + (hrand('lb', year, hk) < .05 ? 5 + 7 * hrand('lba', year, hk) : 0) - .425;   // 해시 키는 순번·상한(같은 난수 상태면 같은 결과, id 카운터와 무관)
+    const peak = DEV_MU + (ceil - loss - DEV_MU) * .88 + dev, raw = ceil - P.GAP[age] + gauss(0, 2), overseas = rnd() < .15;
     /* 입단 즉시 리그 상위권이 되는 것을 막는 압축(설계 추정): 79 초과분은 40%만 반영. 정점(peak)은 그대로라 27세까지의 성장으로 따라잡는다. 난수 호출 수 불변 */
     const now = raw > P.RK_KNEE ? P.RK_KNEE + (raw - P.RK_KNEE) * P.RK_SLOPE : raw;
     const sig = P.EST_SIG[age] + (overseas ? 2 : 0);
-    const ec = ceil + gauss(0, sig) + gauss(0, 5), en = now + gauss(0, sig * .6);
+    const ec = ceil + (gauss(0, sig) + gauss(0, 5)) * P.BOARD_NZ, en = now + gauss(0, sig * .6);   /* 공개 빅보드 = 30개 구단 관측의 합의라 한 구단 관측(scouting.js aiView, 오차 sig×0.33~0.6)보다 나쁘지 않다(예전엔 오차가 훨씬 커서 빅보드만 따르는 1~3순위가 4~10순위보다 못했다) */
     const board = .5 * ec + .35 * en + .15 * (en + (age - 20) * 2.5) - (age - 20) * (P.BOARD_AGE || 0);
     const lat = rnd() < .22 ? uni(.04, .09) : 0;
-    pool.push({ id: nextId(), name: mkName(), age, ovr: now, peak, tc: ceil, sig, dp: dname, arch, arch2, est: en, estCeil: ec, board, usgVis: usgCeil(peak, arch) - lat * .3, uo: peak, latent: lat,
+    pool.push({ id, name: mkName(), age, ovr: now, peak, tc: ceil, sig, dp: dname, arch, arch2, est: en, estCeil: ec, board, usgVis: usgCeil(peak, arch) - lat * .3, uo: peak, latent: lat,
       ts: .555 + (peak - 78) * .002 + gauss(0, .02), medH, draftYear: year, team: null, sal: 0, years: 0, rookie: false, hist: [], flag: [], avail: 1, overseas, maxOvr: now, pick: null,
       usg: 0, mpg: 0, ppg: 0, lastPpg: null, lastUsg: null, lastMpg: null, roleBoost: 0, ss: null, mood: 70, m: 1 });
     const q = pool[pool.length - 1]; q.gpos = genPos(q);
@@ -343,7 +351,12 @@ function marketOffer(p, t, bubble = 0) {
   let sal = num / den * mktAdj(est) * (1 + gauss(0, .07)) * price(t);
   sal = clamp(sal, minHit(p, t, yrs), typeof maxFor === 'function' ? maxFor(p, t) : P.MAXSAL * price(t)); return { sal, yrs, est };   /* 맥스는 경력별 25/30/35%(wait.js maxFor) */
 }
-function rookieSal(pk, t) { return (pk <= 30 ? interp(P.ROOKIE, pk) : pk <= 45 ? 1.9 : 1.5) * price(t); }
+function rookieSal(pk, t) { return (pk <= 30 ? interp(P.ROOKIE, pk) : pk <= 45 ? 1.9 : 1.5) * price(t); }   // t = 계약 첫 시즌 인덱스(드래프트는 G.year 시즌이 끝난 뒤 → 첫 시즌 G.year+1)
+const rookieSched = (pk, slot) => [slot, slot * 1.05, slot * 1.1, slot * interp(P.RK_Y4, pk)];
+/* 2라운드 표준 계약 연수: 2023 CBA 2라운드 예외로 3~4년 계약이 흔함(2026 실제: 34번 4년·37번 3년·45번 3년·52번 4년), 하위 순번은 2년도 많음. 상당수는 투웨이(stash.js dr2AI) */
+const r2Years = (pk, id) => { const h = hrand('r2y', id); return pk <= 40 ? (h < .35 ? 4 : 3) : (h < .45 ? 2 : h < .85 ? 3 : 4); };
+/* 2라운드 표준 계약: 같은 금액, 3년 이상이면 마지막 해 팀 옵션(실제 3년차·4년차 팀 옵션). y0 = 계약 첫 시즌 */
+function r2Contract(p, y0) { p.sched = Array(p.years).fill(p.sal); p.opt = p.years >= 3 ? [[y0 + p.years - 1, 'TO']] : null; }
 /* 트레이드 가치용 '코트 가치' 곡선(2026-12-15): 시장 연봉 곡선 FV는 맥스 계약(캡 25~35%)에 눌려 90+에서 납작하다(94 ≈ $60M = 조키치 연봉 → 잉여 0).
    실제 트레이드 시장에서 슈퍼스타는 연봉보다 훨씬 비싸다(승리 기여 ≈ 1승 $3.5~4M: 올NBA 3팀 ~12승 ≈ $48M, MVP급 ~22승 ≈ $85M).
    86 이하는 FV 그대로, 그 위만 승리 기여 기준으로 편다. 적용 전 측정: 조키치·타운스·카와이를 주전 2명 + 1라운드 1장에 내줬다(working notes). */
@@ -449,7 +462,7 @@ function labelsAndHist(wins) {
    추첨 공: 플레이인 못 간 팀 3개, 그중 성적 최하위 3팀은 '강등'돼 2개 · 9·10위 2개 · 7-8위전 패자 1개 (합 37개). 1~16순위를 모두 추첨.
    강등 3팀은 12순위 아래로 떨어지지 않는다(남은 강등 팀 수 = 12순위까지 남은 자리면 강등 팀만 추첨).
    자기 원지명권은 2년 연속 1순위, 3년 연속 Top-5가 될 수 없다(트레이드된 지명권도 원구단 기준) — 해당 순위 추첨에서 빠진다.
-   1라운드 17~30순위는 나머지 14팀 성적 역순, 2라운드는 30팀 성적 역순(동률은 추첨 순서). 플레이인 기록이 없으면(요약 시즌) 정규시즌 컨퍼런스 순위로 같은 16팀을 고른다. */
+   1라운드 17~30순위는 나머지 14팀 성적 역순, 2라운드는 30팀 성적 역순(동률은 추첨 순서, 2라운드에서는 동률 팀 순서를 돌림). 플레이인 기록이 없으면(요약 시즌) 정규시즌 컨퍼런스 순위로 같은 16팀을 고른다. */
 const LOT_REAL_HIST = { 2025: ['DAL', 'SAS', 'PHI', 'CHA', 'UTA'], 2026: ['WAS', 'UTA', 'MEM', 'CHI', 'IND'] };   // 실제 1~5순위 원구단(2026 5순위는 LAC가 행사한 IND 원지명권)
 function lotHist() {
   if (!G.lotHist) { G.lotHist = {}; if (G.mode === 'real') for (const y in LOT_REAL_HIST) G.lotHist[y] = LOT_REAL_HIST[y].map(a => ABBR.indexOf(a)); }
@@ -476,11 +489,13 @@ function lotteryOrder() {
     const ok = cand.filter(t => okAt(t, s)); if (ok.length) cand = ok;
     const c = wpick(cand, cand.map(balls)); top.push(c); left = left.filter(t => t !== c);
   }
-  return top.concat(order.filter(t => !grp[t])).concat(order);
+  /* 2라운드: 성적 역순. 동률 팀은 1라운드 동률 추첨 순서를 돌려 쓴다(1라운드에서 동률 중 가장 앞이던 팀이 2라운드에서는 맨 뒤 — 두 팀이면 순서가 뒤바뀜, NBA 드래프트 동률 규정) */
+  const r2 = []; for (let i = 0; i < order.length;) { let j = i; while (j + 1 < order.length && G.wins[order[j + 1]] === G.wins[order[i]]) j++; const g = order.slice(i, j + 1); r2.push(...g.slice(1), g[0]); i = j + 1; }
+  return top.concat(order.filter(t => !grp[t])).concat(r2);
 }
 function draftSetup(cls) { G.draft = { cls, seq: lotteryOrder(), i: 0, log: [], salt: RNG.s >>> 0 }; { const H = lotHist(), Y = typeof draftYearNow === "function" ? draftYearNow() : 2027 + G.year; H[Y] = G.draft.seq.slice(0, 5); for (const y in H) if (+y < Y - 2) delete H[y]; } if (typeof resolveDraftPicks === 'function') resolveDraftPicks(G.draft); G.drafted = cls; }
 function draftApply(i, p) {
-  const d = G.draft, t = d.seq[i]; p.team = t; p.rookie = true; p.pick = i + 1; p.drafted = true; p.sal = rookieSal(i + 1, G.year); p.years = i < 30 ? 4 : 2; if (i < 30 && typeof rookieContract === 'function') rookieContract(p, p.sal);
+  const d = G.draft, t = d.seq[i]; p.team = t; p.rookie = true; p.pick = i + 1; p.drafted = true; p.sal = rookieSal(i + 1, G.year + 1); p.years = i < 30 ? 4 : r2Years(i + 1, p.id); if (i < 30 && typeof rookieContract === 'function') rookieContract(p, p.sal); else if (i >= 30) r2Contract(p, G.year + 1);
   G.teams[t].push(p); if (G.picks && G.picks.some(k => k.cur)) { G.picks = G.picks.filter(k => !(k.cur && k.slot === i)); curPickVoid(id => id === curPickId(draftYearNow(), i)); } d.log.push({ n: i + 1, t, via: d.via ? d.via[i] : null, id: p.id, name: p.name, age: p.age, arch: p.arch, est: p.est, ec: p.estCeil }); if (typeof draftNote === 'function') draftNote(d.log[d.log.length - 1], p);
 }
 function aiPickAt(i) { if (typeof dtAIBefore === 'function') dtAIBefore(i); if (typeof aiPass === 'function' && aiPass(i)) { draftSlotPass(i, false); d_adv(); return; } const p = (typeof aiDraftChoice === 'function' && G.draft.seq[i] !== G.user ? aiDraftChoice(i) : null) || G.draft.cls.find(x => !x.drafted); draftApply(i, p); if (typeof dtRightsAI === 'function') dtRightsAI(i, p); d_adv(); }   // AI 구단 자체 보드 (scouting.js)
@@ -564,8 +579,9 @@ function offseasonRest(inst) {
   if (typeof gevOffseason === 'function') gevOffseason();   // 멘토링 짝 정리·AI 자동 지정(growev.js)
   for (const t in G.teams) { const R = G.teams[t];
     for (const p of R.slice()) {
+      const rkNew = p.rkY === Y + 1; if (rkNew) delete p.rkY;   /* 이번 오프시즌(드래프트·스태시 합류)에 맺은 계약은 다음 시즌부터: 연수를 깎지 않는다 */
       if (p.stashedY === Y) p.stashedY = null; else grow(p, p.roleBoost || 0, minutesRb(p));   /* 올해 스태시에서 합류한 선수는 해외 성장으로 이미 반영 */
-      if (p.draftYear !== Y) { contractOptions(p, Y, +t); const sch = p.sched && Math.abs(p.sal - p.sched[0]) < 1e-6; if (p.years >= 3 || (p.sal > 0 && !isMinSal(p, Y))) p.mxNo = true; p.years--;   /* 최저 연봉 예외 트레이드 자격: 3년 이상 계약·최저 초과 연도 표시 */
+      if (p.draftYear !== Y && !rkNew) { contractOptions(p, Y, +t); const sch = p.sched && Math.abs(p.sal - p.sched[0]) < 1e-6; if (p.years >= 3 || (p.sal > 0 && !isMinSal(p, Y))) p.mxNo = true; p.years--;   /* 최저 연봉 예외 트레이드 자격: 3년 이상 계약·최저 초과 연도 표시 */
         if (p.years <= 0) delete p.mxNo;
         if (p.ext && p.years <= 0) { if (typeof extActivate === 'function') extActivate(p, Y); else { p.sal = p.ext.sal; p.years = p.ext.years; p.ext = null; p.sched = null; } }   /* 연장 조건(인상·옵션·키커): cdetail.js */
         else if (sch && p.years > 0 && p.sched.length > 1) { p.sched.shift(); p.sal = p.sched[0]; }   // 실제 계약: 확정 연봉표 그대로 (명목 $)
@@ -622,7 +638,7 @@ function newLeague(seed, user) {
   for (let i = 0; i < 15; i++) summarySeason();
   // 시계 리셋: 지금을 2026-27(인덱스 0)로
   const n = G.year, D = Math.pow(P.GROW, n); const ap = allPlayers().concat(G.fa, G.pending, G.tw ? Object.values(G.tw).flat() : []);
-  for (const p of ap) { p.sal /= D; p.draftYear -= n; p.hist = []; if (p.ext) p.ext = null; }
+  for (const p of ap) { p.sal /= D; if (p.sched) p.sched = p.sched.map(x => x / D); p.draftYear -= n; p.hist = []; if (p.ext) p.ext = null; }
   G.year = 0; G.news = []; G.drafted = []; G.draft = null; G.retired = []; G.lotHist = null;
   for (const t in G.teams) assignRoles(+t);
   G.scout = makeClass(0); refineScout(G.scout, 1);

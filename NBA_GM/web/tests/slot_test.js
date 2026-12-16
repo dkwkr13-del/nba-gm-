@@ -14,7 +14,7 @@ const { chromium } = require('playwright'); const path = require('path');
     const Y = () => G.year, capHit = x => hrand('slotcap', Y(), x) < .05, lowHit = x => hrand('slotlow', Y(), x) < .1;
     // S1 상한 요구 이벤트: 상위 10픽·우리·해시 5%, 메시지 옵션·기본 '슬롯 고수', 숨은 값 없음
     let d = fresh(); let q = pickAs(d, 4, capHit); let m = G.inbox.find(x => x.type === 'slot_cap');
-    ok('S1', m && m.opts.length === 2 && m.def === 'no' && m.data.pid === q.id && !/잠재|확률|실제 OVR/.test(m.body) && Math.abs(q.slot - rookieSal(4, G.year)) < 1e-9, `상한 요구 메시지 ${m ? m.title : '없음'}`);
+    ok('S1', m && m.opts.length === 2 && m.def === 'no' && m.data.pid === q.id && !/잠재|확률|실제 OVR/.test(m.body) && Math.abs(q.slot - rookieSal(4, G.year + 1)) < 1e-9, `상한 요구 메시지 ${m ? m.title : '없음'}`);
     // S2 수용: ×1.2, 기분 +10
     { const slot = q.slot, m0 = q.mood; slotByMsg(m, 'yes'); ok('S2', Math.abs(q.sal - slot * 1.2) < 1e-9 && q.mood === Math.min(100, m0 + 10) && q.slotK === 'cap' && /120% 상한/.test(playerModal(q.id)), `수용 연봉 ${q.sal.toFixed(2)}M (슬롯 ${slot.toFixed(2)}M×1.2), 기분 ${m0}→${q.mood}`); }
     // S3 거부 → 해시 50%로 타결 또는 홀드아웃

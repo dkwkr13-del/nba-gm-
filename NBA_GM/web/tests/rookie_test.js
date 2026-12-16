@@ -14,7 +14,7 @@ const { chromium } = require('playwright'); const path = require('path');
     // 드래프트 진행 → 1라운드 루키 계약 구조
     const d = G.draft; while (d.i < 60) { if (d.seq[d.i] === me0) draftUserPick(d.cls.find(x => !x.drafted && !x.overseas).id); else aiPickAt(d.i); }
     const r1 = [], r2 = []; for (let t = 0; t < 30; t++) for (const p of G.teams[t]) if (p.rookie && p.draftYear === G.year && p.pick) (p.pick <= 30 ? r1 : r2).push(p);
-    const Y = G.year; ok('R2', r1.length === 30 && r1.every(p => p.sched && p.sched.length === 4 && p.opt.length === 2 && p.opt[0][0] === Y + 3 && p.opt[1][0] === Y + 4 && Math.abs(p.sched[0] - p.sal) < 1e-9) && r2.every(p => !p.opt), `1라운드 ${r1.length}명 4년(옵션 ${Y + 3}·${Y + 4}년), 2라운드 옵션 없음`);
+    const Y = G.year; ok('R2', r1.length === 30 && r1.every(p => p.sched && p.sched.length === 4 && p.opt.length === 2 && p.opt[0][0] === Y + 3 && p.opt[1][0] === Y + 4 && Math.abs(p.sched[0] - p.sal) < 1e-9 && p.sched[3] > p.sched[0] * 1.3) && r2.every(p => p.tw || (p.years >= 2 && p.years <= 4 && (p.years >= 3 ? p.opt && p.opt.length === 1 && p.opt[0][0] === Y + p.years && p.opt[0][1] === 'TO' : !p.opt))), `1라운드 ${r1.length}명 4년(옵션 ${Y + 3}·${Y + 4}년, 4년차 인상), 2라운드 2~4년(3년 이상은 마지막 해 팀 옵션)`);
     const snap = JSON.stringify(G); const fresh = () => { G = JSON.parse(snap); G.easy = false; };
     // R3 우리 팀 옵션: 자동 처리 대신 메시지, 포기 → FA(데드캡 없음), 행사 → 유지, AI는 자동
     { fresh(); G.phase = 'off'; const p = G.teams[me0].find(x => x.rookie && x.pick <= 30) || (() => { const z = G.teams[me0][0]; z.rookie = true; z.pick = 12; return z; })(); p.sched = [5, 5, 5, 5]; p.sal = 5; p.years = 3; p.opt = [[G.year + 1, 'TO'], [G.year + 2, 'TO']]; p.draftYear = G.year - 2;
