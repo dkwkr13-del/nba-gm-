@@ -322,17 +322,17 @@ export function SaveLoadModal({ initialTab = 'saves', onClose }: SaveLoadModalPr
               </div>
 
               <div className="settings-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8, flexWrap: 'wrap' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     <Upload size={15} color="#38bdf8" />
                     <strong style={{ fontSize: 13.5 }}>JSON 백업 파일 가져오기 & 복원</strong>
                   </div>
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
                     복원 슬롯
                     <select
                       id="select-import-slot"
                       className="search-input"
-                      style={{ height: 26, fontSize: 11.5, padding: '0 6px' }}
+                      style={{ height: 26, width: 84, minWidth: 84, fontSize: 11.5, padding: '0 6px' }}
                       value={importTargetSlot}
                       onChange={(e) => setImportTargetSlot(Number(e.target.value))}
                     >
