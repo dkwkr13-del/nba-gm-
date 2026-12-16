@@ -1437,6 +1437,56 @@ export interface ContractionSummary {
   }[];
 }
 
+export interface BusinessDealOption {
+  id: string;
+  category: 'tv' | 'sponsor';
+  partnerName: string;
+  tierLabel: string;
+  annualValue: number;
+  years: number;
+  winBonusPerWin: number;
+  minFanSatisfaction?: number;
+  description: string;
+}
+
+export interface MonthlyCashFlowItem {
+  month: string; // '10월', '11월', ...
+  ticketAndConcession: number;
+  tvAndSponsor: number;
+  merchRevenue: number;
+  payrollExpense: number;
+  luxuryTaxExpense: number;
+  operatingExpense: number;
+  netProfit: number;
+}
+
+export interface TeamBusinessState {
+  teamId: string;
+  arenaName: string;
+  arenaCapacity: number;
+  marketTier: 'mega' | 'large' | 'mid' | 'small';
+  marketLabel: string;
+  marketMultiplier: number;
+  generalTicketPrice: number; // $45..$220
+  vipTicketPrice: number; // $250..$1200
+  arenaLevel: number; // 1..5
+  trainingFacilityLevel: number; // 1..5
+  merchFacilityLevel: number; // 1..5
+  cashReserve: number; // available operating cash for facility upgrades
+  seasonTicketRevenueYtd: number;
+  seasonHomeGamesHosted: number;
+  fanSatisfaction: number; // 0..100
+  activeTvDeal: BusinessDealOption;
+  activeSponsorDeal: BusinessDealOption;
+  availableTvOffers: BusinessDealOption[];
+  availableSponsorOffers: BusinessDealOption[];
+  upgradeHistory: {
+    date: string;
+    label: string;
+    cost: number;
+  }[];
+}
+
 export interface PersistedGameSnapshot {
   meta: SaveSlotMeta;
   state: {
@@ -1471,8 +1521,10 @@ export interface PersistedGameSnapshot {
     deadlineMarket?: DeadlineMarketState | null;
     leagueSettings?: LeagueSettings;
     expansionDraft?: ExpansionDraftState | null;
+    business?: TeamBusinessState | null;
   };
 }
+
 
 
 

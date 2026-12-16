@@ -198,7 +198,16 @@ import type {
   ExpansionDraftState,
   ExpansionFranchiseBlueprint,
   LeagueRealignmentMove,
+  TeamBusinessState,
 } from '../types/game';
+import {
+  type FacilityKey,
+  applyFacilityUpgrade,
+  computeOptimalTicketPrices,
+  createInitialBusinessState,
+  recordHomeGameBusinessRevenue,
+  signBusinessDeal,
+} from '../engine/businessEngine';
 import {
   chooseAiExpansionPick,
   computeAiProtectionList,
@@ -463,6 +472,13 @@ interface GameStore {
   finalizeExpansionDraft: () => Promise<void>;
   cancelExpansionDraft: () => void;
   executeContraction: (removeTeamIds: string[], mode: ContractionMode) => Promise<ContractionSummary | null>;
+
+  // Phase 11A: Team Business, Arena Pricing, Facilities & Broadcast/Sponsor Center
+  business: TeamBusinessState | null;
+  updateTicketPrices: (general: number, vip: number) => void;
+  optimizeTicketPrices: () => void;
+  upgradeBusinessFacility: (facility: FacilityKey) => Promise<boolean>;
+  selectBusinessDeal: (dealId: string) => Promise<boolean>;
 }
 
 function buildSnapshot(state: GameStore, slotId: number, saveName?: string): PersistedGameSnapshot | null {
@@ -516,6 +532,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       deadlineMarket: state.deadlineMarket,
       leagueSettings: state.leagueSettings,
       expansionDraft: state.expansionDraft,
+      business: state.business,
     },
   };
 }
@@ -983,6 +1000,27 @@ function runSimulationUntil(
     nextDevelopment = devAdvance.development;
   }
 
+  let nextBusiness = state.business;
+  if (userTeam) {
+    const latestUserTeam = finalTeams.find((t) => t.id === userTeam.id) ?? userTeam;
+    let curBiz =
+      nextBusiness && nextBusiness.teamId === latestUserTeam.id
+        ? nextBusiness
+        : createInitialBusinessState(latestUserTeam);
+    const userHomeGames = newResults.filter(
+      (r) => !r.isPreseason && r.homeTeamId === latestUserTeam.id
+    );
+    for (const hg of userHomeGames) {
+      curBiz = recordHomeGameBusinessRevenue(
+        latestUserTeam,
+        curBiz,
+        state.cba,
+        hg.homeScore > hg.awayScore
+      );
+    }
+    nextBusiness = curBiz;
+  }
+
   const baseDeadlineMarket =
     state.deadlineMarket ??
     createInitialDeadlineMarketState(
@@ -1022,6 +1060,7 @@ function runSimulationUntil(
     lockerRoom: nextLockerRoom,
     development: nextDevelopment,
     deadlineMarket: marketAdvance.market,
+    business: nextBusiness,
     logs: [...newLogs, ...state.logs].slice(0, 200),
     gamePhase: nextPhase,
     playoffs: nextPlayoffs,
@@ -1201,6 +1240,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   expansionDraft: null,
   expansionModalOpen: false,
   lastContractionSummary: null,
+  business: null,
   logs: [],
   activeTab: 'home',
   selectedPlayerId: null,
@@ -1294,6 +1334,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       lockerRoom: freshLockerRoom,
       development: freshDevelopment,
       deadlineMarket: freshDeadlineMarket,
+      business: createInitialBusinessState(team),
       logs: [initLog],
       activeTab: 'home',
       selectedPlayerId: null,
@@ -2808,6 +2849,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       frontOffice: sim.frontOffice,
       lockerRoom: sim.lockerRoom,
       development: sim.development,
+      business: sim.business,
       deadlineMarket: sim.deadlineMarket,
       logs: sim.logs,
       activeTab: 'trade',
@@ -2857,6 +2899,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       frontOffice: sim.frontOffice,
       lockerRoom: sim.lockerRoom,
       development: sim.development,
+      business: sim.business,
       deadlineMarket: sim.deadlineMarket,
       logs: sim.logs,
       activeTab: 'allstar',
@@ -2996,6 +3039,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       frontOffice: sim.frontOffice,
       lockerRoom: sim.lockerRoom,
       development: sim.development,
+      business: sim.business,
       deadlineMarket: sim.deadlineMarket,
       logs: sim.logs,
       toast: {
@@ -3048,6 +3092,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       frontOffice: sim.frontOffice,
       lockerRoom: sim.lockerRoom,
       development: sim.development,
+      business: sim.business,
       deadlineMarket: sim.deadlineMarket,
       logs: sim.logs,
       activeBoxScore: sim.latestUserGame,
@@ -3293,6 +3338,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         frontOffice: sim.frontOffice,
         lockerRoom: sim.lockerRoom,
         development: sim.development,
+      business: sim.business,
         deadlineMarket: sim.deadlineMarket,
         logs: sim.logs,
         liveMatch: null,
@@ -3376,6 +3422,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       frontOffice: sim.frontOffice,
       lockerRoom: sim.lockerRoom,
       development: sim.development,
+      business: sim.business,
       deadlineMarket: sim.deadlineMarket,
       logs: sim.logs,
       activeTab: 'standings',
@@ -5527,5 +5574,115 @@ export const useGameStore = create<GameStore>((set, get) => ({
     await get().saveToSlot(0, '자동 저장 (AUTO)');
     return summary;
   },
+
+  // ================= PHASE 11A: TEAM BUSINESS, ARENA PRICING, FACILITIES & BROADCAST/SPONSOR =================
+  updateTicketPrices: (general, vip) => {
+    const state = get();
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    if (!userTeam) return;
+    const base =
+      state.business && state.business.teamId === userTeam.id
+        ? state.business
+        : createInitialBusinessState(userTeam);
+    const nextGen = Math.max(45, Math.min(220, Math.round(general)));
+    const nextVip = Math.max(250, Math.min(1200, Math.round(vip)));
+    set({
+      business: {
+        ...base,
+        generalTicketPrice: nextGen,
+        vipTicketPrice: nextVip,
+      },
+    });
+  },
+
+  optimizeTicketPrices: () => {
+    const state = get();
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    if (!userTeam) return;
+    const base =
+      state.business && state.business.teamId === userTeam.id
+        ? state.business
+        : createInitialBusinessState(userTeam);
+    const optimal = computeOptimalTicketPrices(userTeam, base, state.cba);
+    set({
+      business: {
+        ...base,
+        generalTicketPrice: optimal.generalTicketPrice,
+        vipTicketPrice: optimal.vipTicketPrice,
+      },
+      toast: {
+        message: `🎯 티켓 가격 자동 최적화 완료 (일반석 $${optimal.generalTicketPrice} / VIP $${optimal.vipTicketPrice})`,
+        tone: 'success',
+      },
+    });
+  },
+
+  upgradeBusinessFacility: async (facility) => {
+    const state = get();
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    if (!userTeam) return false;
+    const base =
+      state.business && state.business.teamId === userTeam.id
+        ? state.business
+        : createInitialBusinessState(userTeam);
+    const res = applyFacilityUpgrade(base, facility, state.currentDate);
+    if (!res.upgraded) {
+      set({
+        toast: { message: res.reason ?? '시설 업그레이드에 실패했습니다.', tone: 'error' },
+      });
+      return false;
+    }
+    const log: ActivityLog = {
+      id: `log-biz-upg-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: `[구단 비즈니스 투자] ${res.label} 완료 (-${formatMillions(res.cost)})`,
+    };
+    set({
+      business: res.business,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: `🏟️ ${res.label} 완료! (-${formatMillions(res.cost)})`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+    return true;
+  },
+
+  selectBusinessDeal: async (dealId) => {
+    const state = get();
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    if (!userTeam) return false;
+    const base =
+      state.business && state.business.teamId === userTeam.id
+        ? state.business
+        : createInitialBusinessState(userTeam);
+    const res = signBusinessDeal(base, dealId);
+    if (!res.signed || !res.deal) {
+      set({
+        toast: { message: res.reason ?? '계약 체결에 실패했습니다.', tone: 'error' },
+      });
+      return false;
+    }
+    const catLabel = res.deal.category === 'tv' ? '지역 중계권' : '유니폼/아레나 스폰서십';
+    const log: ActivityLog = {
+      id: `log-biz-deal-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: `[${catLabel} 계약 체결] ${res.deal.partnerName} (연 ${formatMillions(res.deal.annualValue)} · ${res.deal.years}년)`,
+    };
+    set({
+      business: res.business,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: `📺 ${catLabel} 계약 체결: ${res.deal.partnerName} (연 ${formatMillions(res.deal.annualValue)})`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+    return true;
+  },
 }));
+
 
