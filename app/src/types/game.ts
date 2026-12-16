@@ -28,11 +28,21 @@ export interface PlayerInjuryHistoryEntry {
   rehabProtocol: InjuryRehabProtocol;
 }
 
+export type ContractYearStatus = 'guaranteed' | 'PO' | 'TO' | 'two_way' | 'UFA' | 'RFA';
+
+export interface ContractYearEntry {
+  seasonStartYear: number;
+  seasonLabel: string; // e.g. '2026-27'
+  salary: number; // 0 when UFA / RFA
+  status: ContractYearStatus;
+  optionDecision?: 'pending' | 'exercised' | 'declined';
+}
+
 export interface ContractHistoryEntry {
   season: string;
   date: string;
   teamAbbr: string;
-  type: 'draft' | 'fa_signing' | 'rfa_match' | 'sign_and_trade' | 'trade' | 'initial';
+  type: 'draft' | 'fa_signing' | 'rfa_match' | 'sign_and_trade' | 'trade' | 'extension' | 'option' | 'initial';
   summary: string;
   annualSalary: number;
 }
@@ -44,6 +54,9 @@ export interface Player {
   age: number;
   salary: number;
   contract: string;
+  contractYears?: ContractYearEntry[];
+  extensionSignedYear?: number;
+  extensionDeclinedYear?: number;
   draft: string;
   isTwoWay: boolean;
   isExpiring: boolean;
@@ -1485,6 +1498,15 @@ export interface TeamBusinessState {
     label: string;
     cost: number;
   }[];
+}
+
+export type ExtensionKind = 'rookie_max' | 'veteran_max' | 'veteran_std';
+
+export interface ExtensionOfferInput {
+  years: number; // 2..5
+  firstYearSalary: number;
+  option: ContractOptionType; // 'none' | 'PO' | 'TO'
+  hasNtc: boolean;
 }
 
 export interface PersistedGameSnapshot {

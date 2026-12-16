@@ -9,6 +9,7 @@ import type {
   Team,
 } from '../types/game';
 import { computeTeamOvr } from '../utils/format';
+import { resolveContractOnSeasonRollover } from './contractEngine';
 import { buildExpiringFreeAgentMeta, buildFaPriorityProfile } from './freeAgencyEngine';
 import { computeTeamStaffSynergy } from './frontOfficeEngine';
 import { advanceRookieCeilingForNewSeason, buildInitialRookieCeiling } from './scoutingEngine';
@@ -605,7 +606,9 @@ export function rolloverToNextSeason(
       const bump = (v: number) => Math.max(50, Math.min(99, v + delta));
       const nextRookieMeta = advanceRookieCeilingForNewSeason(p, nextOvr, delta);
 
-      if (p.isExpiring && !p.isTwoWay) {
+      const rolloverContract = resolveContractOnSeasonRollover(p, nextYearStart, newCba);
+
+      if (rolloverContract.becomesFreeAgent && !p.isTwoWay) {
         const faMeta = buildExpiringFreeAgentMeta({ ...p, ovr: nextOvr }, t.id, newCba);
         nextFAs.push({
           id: `fa-${nextYearStart}-${p.id}`,
@@ -645,7 +648,10 @@ export function rolloverToNextSeason(
         ...p,
         age: nextAge,
         ovr: nextOvr,
-        salary: p.isTwoWay ? newCba.twoWaySalary : Math.round(p.salary * 1.05),
+        salary: rolloverContract.nextSalary,
+        contract: rolloverContract.nextContract,
+        contractYears: rolloverContract.nextContractYears,
+        isExpiring: rolloverContract.nextIsExpiring,
         injury: null, // Fresh health for new season
         fatigue: 0,
         minuteCapGames: 0,

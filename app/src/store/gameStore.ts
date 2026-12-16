@@ -197,9 +197,15 @@ import type {
   ContractionSummary,
   ExpansionDraftState,
   ExpansionFranchiseBlueprint,
+  ExtensionOfferInput,
   LeagueRealignmentMove,
   TeamBusinessState,
 } from '../types/game';
+import {
+  applyExtensionSigning,
+  resolvePlayerOptionDecision,
+  resolveTeamOptionDecision,
+} from '../engine/contractEngine';
 import {
   type FacilityKey,
   applyFacilityUpgrade,
@@ -479,6 +485,15 @@ interface GameStore {
   optimizeTicketPrices: () => void;
   upgradeBusinessFacility: (facility: FacilityKey) => Promise<boolean>;
   selectBusinessDeal: (dealId: string) => Promise<boolean>;
+
+  // Phase 12A: Multi-Year Cap, Extensions & TO/PO Decisions
+  offerContractExtension: (playerId: string, offer: ExtensionOfferInput) => Promise<boolean>;
+  decideTeamOption: (
+    playerId: string,
+    targetSeasonStartYear: number,
+    decision: 'exercised' | 'declined'
+  ) => Promise<void>;
+  requestPlayerOptionDecision: (playerId: string, targetSeasonStartYear: number) => Promise<boolean>;
 }
 
 function buildSnapshot(state: GameStore, slotId: number, saveName?: string): PersistedGameSnapshot | null {
@@ -5683,6 +5698,112 @@ export const useGameStore = create<GameStore>((set, get) => ({
     await get().saveToSlot(0, '자동 저장 (AUTO)');
     return true;
   },
+
+  // ================= PHASE 12A: MULTI-YEAR CAP, EXTENSIONS & TO/PO DECISIONS =================
+  offerContractExtension: async (playerId, offer) => {
+    const state = get();
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    if (!userTeam) return false;
+
+    const res = applyExtensionSigning({
+      team: userTeam,
+      playerId,
+      cba: state.cba,
+      currentSeasonStartYear: state.seasonStartYear,
+      currentDate: state.currentDate,
+      season: state.season,
+      offer,
+    });
+
+    const nextTeams = state.teams.map((t) => (t.id === userTeam.id ? res.team : t));
+    const log: ActivityLog = {
+      id: `log-ext-${Date.now()}`,
+      date: state.currentDate,
+      type: 'signing',
+      message: res.accepted ? `[연장 계약 체결] ${res.summaryMessage}` : `[연장 협상 결렬] ${res.summaryMessage}`,
+    };
+
+    set({
+      teams: nextTeams,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: res.accepted ? `✍️ ${res.summaryMessage}` : `❌ ${res.summaryMessage}`,
+        tone: res.accepted ? 'success' : 'error',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+    return res.accepted;
+  },
+
+  decideTeamOption: async (playerId, targetSeasonStartYear, decision) => {
+    const state = get();
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    if (!userTeam) return;
+
+    const res = resolveTeamOptionDecision({
+      team: userTeam,
+      playerId,
+      targetSeasonStartYear,
+      decision,
+      currentSeasonStartYear: state.seasonStartYear,
+      currentDate: state.currentDate,
+      season: state.season,
+    });
+
+    const nextTeams = state.teams.map((t) => (t.id === userTeam.id ? res.team : t));
+    const log: ActivityLog = {
+      id: `log-to-${Date.now()}`,
+      date: state.currentDate,
+      type: 'signing',
+      message: `[팀 옵션 ${decision === 'exercised' ? '실행' : '거절'}] ${res.message}`,
+    };
+
+    set({
+      teams: nextTeams,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: decision === 'exercised' ? `✅ ${res.message}` : `✂️ ${res.message}`,
+        tone: decision === 'exercised' ? 'success' : 'info',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  requestPlayerOptionDecision: async (playerId, targetSeasonStartYear) => {
+    const state = get();
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    if (!userTeam) return true;
+
+    const res = resolvePlayerOptionDecision({
+      team: userTeam,
+      playerId,
+      targetSeasonStartYear,
+      cba: state.cba,
+      currentSeasonStartYear: state.seasonStartYear,
+      currentDate: state.currentDate,
+      season: state.season,
+    });
+
+    const nextTeams = state.teams.map((t) => (t.id === userTeam.id ? res.team : t));
+    const log: ActivityLog = {
+      id: `log-po-${Date.now()}`,
+      date: state.currentDate,
+      type: 'signing',
+      message: `[플레이어 옵션 ${res.optedIn ? '옵트인' : '옵트아웃'}] ${res.message}`,
+    };
+
+    set({
+      teams: nextTeams,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: res.optedIn ? `🛡️ ${res.message}` : `📢 ${res.message}`,
+        tone: res.optedIn ? 'success' : 'info',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+    return res.optedIn;
+  },
 }));
+
 
 

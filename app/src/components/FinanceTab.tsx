@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   Award,
   Building2,
+  CalendarRange,
   CheckCircle2,
   DollarSign,
   ShieldAlert,
@@ -21,6 +22,7 @@ import {
 import { computeTeamCapSheet, createEmptyExceptionUsage } from '../engine/freeAgencyEngine';
 import { useGameStore } from '../store/gameStore';
 import { formatMillions, formatMillionsShort, formatMoney, getCapTier } from '../utils/format';
+import { MultiYearCapPanel } from './MultiYearCapPanel';
 
 export function FinanceTab() {
   const {
@@ -36,7 +38,7 @@ export function FinanceTab() {
     selectBusinessDeal,
   } = useGameStore();
 
-  const [subTab, setSubTab] = useState<'business' | 'cba'>('business');
+  const [subTab, setSubTab] = useState<'multiyear' | 'business' | 'cba'>('multiyear');
   const [dealTab, setDealTab] = useState<'tv' | 'sponsor'>('tv');
 
   const team = teams.find((t) => t.id === userTeamId);
@@ -204,24 +206,34 @@ export function FinanceTab() {
             </strong>
             <span className="badge badge-sky">{activeBiz.marketLabel}</span>
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              id="tab-finance-multiyear"
+              className={`btn btn-sm ${subTab === 'multiyear' ? 'btn-primary' : ''}`}
+              onClick={() => setSubTab('multiyear')}
+            >
+              <CalendarRange size={13} /> 다년도 캡 · 연장 & 옵션
+            </button>
             <button
               id="tab-finance-business"
               className={`btn btn-sm ${subTab === 'business' ? 'btn-primary' : ''}`}
               onClick={() => setSubTab('business')}
             >
-              <Building2 size={13} /> 비즈니스 · 아레나 수익 경영
+              <Building2 size={13} /> 비즈니스 · 아레나 수익
             </button>
             <button
               id="tab-finance-cba"
               className={`btn btn-sm ${subTab === 'cba' ? 'btn-primary' : ''}`}
               onClick={() => setSubTab('cba')}
             >
-              <ShieldAlert size={13} /> CBA 샐러리캡 · 예외조항
+              <ShieldAlert size={13} /> CBA 캡 · 예외조항
             </button>
           </div>
         </div>
       </div>
+
+      {/* ================= SUB-TAB 0: MULTI-YEAR CAP, EXTENSIONS & TO/PO ================= */}
+      {subTab === 'multiyear' && <MultiYearCapPanel />}
 
       {/* ================= SUB-TAB 1: BUSINESS & ARENA REVENUE CENTER ================= */}
       {subTab === 'business' && (
