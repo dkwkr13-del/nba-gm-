@@ -6901,10 +6901,12 @@ if (false) module.exports = { pressKind, pressGrade };
    ─ 2라운드 계약(드래프트_드래프트데이 4-1·4-2, 룰_드래프트 프로세스 4): 2라운드 지명자는 2~4년 비보장 계약(p.ng2, engine r2Years) — 정규시즌 개막 전 방출하면 데드캡 없음.
      '보장 조건 분쟁'(해시 20%, 우리 지명자): 수용 → 완전 보장(계약 연수 그대로, p.ng2 해제·기분 상승) / 거부 → 비보장 유지, 캠프 경쟁 구도(기분 하락·캠프 버블 대상).
      서머리그 기록 등급(summer.js)을 보고 개막 전 '보장 전환' 또는 방출을 선수단 화면에서 결정. AI는 분쟁 없이 비보장으로 두고 로스터 정리 때 데드캡 없이 방출.
-   ─ 1라운드 슬롯 협상(드래프트_드래프트데이 4-1·4-2): 슬롯 연봉의 80~120% 범위. 우리 1라운드 지명자(해외 합류 대기 제외)에 한해
-     [슬롯 상한 협상] 상위 10픽 5%: 에이전트가 120% 요구 → 수용(연봉 ×1.2·기분 +10) / 거부(해시 50% 합의 기분 -3, 아니면 홀드아웃: 기분 -10·캠프 불참 수준 감점, 해결 전까지 메시지로 재협상 가능)
-     [하한 계약 수용] 빅보드보다 5순위 이상 밀린 지명자 10%: 80% 계약 수용(연봉 ×0.8·반발 심리 성장 가산 v15) — 알림만.
-     홀드아웃은 개막(startReg)까지 남으면 슬롯 100%로 강제 합의(기분 -6, 개막 10경기 결장).
+   ─ 1라운드 계약·합류(2026-12-16 실제 규칙으로 수정): 1라운드 연봉은 루키 스케일의 80~120%이고 거의 모두 120%(게임 슬롯 = rookieSal = 상한)에 사인한다.
+     신인이 돈으로 버틸 여지는 없다 — 사인하지 않으면 지명 구단이 권리를 쥐고 있어 NBA 다른 팀에서 뛸 수 없다. 그래서 실제 갈등은 '행선지'다:
+     [합류 거부] 우리 상위 10픽 3%(해시): 선수 측이 우리 팀 합류를 원치 않아 사인을 미루고 트레이드를 원함(1999 2순위 스티브 프랜시스 → 밴쿠버 거부, 두 달 만에 휴스턴 트레이드).
+       트레이드 추진 → 공개 트레이드 요청(market.js trq, 우리가 '추진' 답한 상태로)으로 시장에 나옴 / 설득 → 해시 50% 합류(기분 -3), 아니면 캠프 불참(기분 -10·캠프 점수 감점, 그 사이 트레이드 추진 전환 가능)
+       캠프 불참이 개막까지 이어지면 슬롯대로 합류(기분 -6, 캠프를 건너뛴 컨디션 조절로 5경기 결장).
+     [하위 지명 자극] 빅보드보다 5순위 이상 밀린 지명자 10%: 연봉은 그대로(슬롯), '증명하겠다'는 반발 심리 성장 가산 v15 — 알림만.
    저장: G.stash(선수 객체 배열, p.stash 상태), G.reentry, 지명 로그 항목 e.stash/e.pass. 숨은 OVR은 화면에 쓰지 않는다(관측 득점·역할 라벨과 추정 OVR만). */
 const STASH_YEARS = 3, PASS_CASH = 1.0, PASS_ROSTER = 15;
 const stashList = () => G.stash || (G.stash = []);
@@ -6916,30 +6918,36 @@ function stashPlayer(p, t, why) {
   p.stashOf = t; p.team = null; p.sal = 0; p.years = 0; p.rookie = false; p.ng2 = false;
   p.stash = { y: p.draftYear, exp: p.draftYear + STASH_YEARS, why, dom: 0, inj: 0, rec: [], ready: false }; if (!stashList().includes(p)) stashList().push(p);
 }
-/* ── 1라운드 슬롯 협상: 상한 120% 요구·홀드아웃 / 하한 80% 수용 ── */
-const SLOT_HI = 1.2, SLOT_LO = .8;
+/* ── 1라운드 합류: 합류 거부(행선지 갈등)·캠프 불참 / 하위 지명 자극 ── */
+const SLOT_REFUSE = .03, SLOT_CAMP_G = 5;
 function slotAtPick(e, p) {
   if (e.t !== G.user || e.n > 30 || p.overseas || p.stashOf != null || !p.rookie) return; const slot = rookieSal(e.n, (p.draftYear != null ? p.draftYear : G.year) + 1), slide = e.bb ? e.n - e.bb : 0;
   p.slot = slot;
-  if (e.n <= 10 && hrand('slotcap', G.year, p.id) < .05) {
-    addMsg({ from: '에이전트', type: 'slot_cap', title: `슬롯 상한 협상: ${p.name} (${e.n}순위)`, data: { pid: p.id }, body: `${p.name}의 에이전트가 슬롯 연봉(${mon(slot)})의 120%인 ${mon(slot * SLOT_HI)}를 요구합니다. 수용하면 선수 만족도가 오르지만 연봉이 늘어납니다. 슬롯대로 가자고 하면 협상이 틀어져 홀드아웃(캠프 불참)으로 이어질 수 있습니다.`, opts: [{ k: 'yes', l: `120% 수용 (${mon(slot * SLOT_HI)})` }, { k: 'no', l: '슬롯 고수' }], def: 'no' }); return; }
+  if (e.n <= 10 && hrand('slotcap', G.year, p.id) < SLOT_REFUSE) {
+    addMsg({ from: '에이전트', type: 'slot_cap', title: `합류 거부: ${p.name} (${e.n}순위)`, data: { pid: p.id }, body: `${p.name} 측이 우리 팀에서 뛰고 싶지 않다며 루키 계약 사인을 미루고 트레이드를 원합니다. 1라운드 신인 연봉은 규정상 루키 스케일의 120%(${mon(slot)})가 최대라 돈으로 달랠 수는 없습니다. 사인하지 않으면 다른 NBA 팀에서 뛸 수 없어 대개 결국 합류하지만, 버티면 훈련캠프에 나오지 않을 수 있습니다. 1999년 2순위 스티브 프랜시스는 밴쿠버 합류를 거부해 두 달 뒤 트레이드됐습니다.`, opts: [{ k: 'yes', l: '트레이드 추진' }, { k: 'no', l: '설득한다' }], def: 'no' }); return; }
   if (slide >= 5 && hrand('slotlow', G.year, p.id) < .1) {
-    rkSetSal(p, slot * SLOT_LO); p.slotK = 'low'; p.motiv = p.motiv && p.motiv.v >= 15 ? p.motiv : { v: 15, n: 2 };
-    addMsg({ from: '에이전트', title: `하한 계약 수용: ${p.name} (${e.n}순위)`, data: { pid: p.id }, body: `${p.name}은(는) 공개 빅보드(${e.bb}위)보다 낮은 순위에 지명된 데 자극받아, 슬롯 연봉(${mon(slot)})의 80%인 ${mon(p.sal)}에 사인하기로 했습니다. 증명하겠다는 의지가 강합니다.` });
+    p.slotK = 'chip'; p.motiv = p.motiv && p.motiv.v >= 15 ? p.motiv : { v: 15, n: 2 };
+    addMsg({ from: '에이전트', title: `하위 지명 자극: ${p.name} (${e.n}순위)`, data: { pid: p.id }, body: `${p.name}은(는) 공개 빅보드(${e.bb}위)보다 낮은 순위에 지명된 데 자극받았습니다. 슬롯 연봉 ${mon(p.sal)}에 바로 사인했고, 지나친 팀들에게 증명하겠다는 의지가 강합니다.` });
   }
 }
-function slotByMsg(m, key) {
-  const p = findPlayer(m.data.pid); if (!p || p.team !== me() || p.slotK) return; const slot = p.slot || rookieSal(p.pick, (p.draftYear != null ? p.draftYear : G.year) + 1);
-  if (m.type === 'slot_cap') {
-    if (key === 'yes') { rkSetSal(p, slot * SLOT_HI); p.slotK = 'cap'; p.mood = Math.min(100, p.mood + 10); return; }
-    if (hrand('slotneg', G.year, p.id) < .5) { p.slotK = 'agree'; p.mood = Math.max(0, p.mood - 3); addMsg({ from: '에이전트', title: `협상 타결: ${p.name}`, body: `${p.name} 측이 한발 물러나 슬롯 연봉 ${mon(slot)}에 합의했습니다. 다소 섭섭해하지만 큰 문제는 없습니다.` }); return; }
-    p.holdout = true; p.mood = Math.max(0, p.mood - 10);
-    addMsg({ from: '에이전트', type: 'holdout', title: `홀드아웃: ${p.name}`, data: { pid: p.id }, body: `협상이 결렬됐습니다. ${p.name}은(는) 계약에 사인하지 않고 훈련캠프 참가를 거부할 수 있습니다. 지금이라도 120%(${mon(slot * SLOT_HI)})로 사인시키거나, 버틸 수 있습니다. 개막까지 해결되지 않으면 슬롯대로 강제 합의되지만 선수의 불만이 남고 개막 초반 결장합니다.`, opts: [{ k: 'yes', l: `120% 수용 (${mon(slot * SLOT_HI)})` }, { k: 'no', l: '버틴다' }], def: 'no' });
-  } else if (m.type === 'holdout' && p.holdout) { if (key === 'yes') { p.holdout = false; rkSetSal(p, slot * SLOT_HI); p.slotK = 'cap'; p.mood = Math.min(100, p.mood + 14); } }
+function slotShop(p) {   /* 합류 거부 → 트레이드 추진: 공개 트레이드 요청으로 시장에 내놓고 우리 답은 '추진'으로 둔다(같은 질문을 두 번 묻지 않음) */
+  p.holdout = false; p.slotK = 'trq';
+  if (typeof trqMake !== 'function') return; const q = trqMake(G.user, p, false, 'off', '지명 구단 합류 거부'); q.ans = 'shop';
+  const i = G.inbox.findIndex(x => x.type === 'treq' && x.data && x.data.q === q.id); if (i >= 0) G.inbox.splice(i, 1);
+  if (typeof remember === 'function') remember('PL' + p.id, 'trade_req', '구단이 트레이드 추진을 약속함');
 }
-function slotHoldoutEnd() {   /* startReg (G.S 생성 뒤): 남은 홀드아웃 강제 합의 */
-  for (const p of G.teams[G.user == null ? 0 : me()] || []) if (p.holdout) { p.holdout = false; p.slotK = 'forced'; p.mood = Math.max(0, p.mood - 6); if (G.S) G.S.inj[p.id] = { g: 10, txt: '홀드아웃 합의 후 컨디션 조절' };
-    addMsg({ from: '에이전트', title: `홀드아웃 종료: ${p.name}`, body: `${p.name}이(가) 개막에 맞춰 슬롯 연봉에 사인했습니다. 컨디션 조절로 초반 10경기를 결장하고, 구단에 대한 섭섭함이 남아 있습니다.` }); }
+function slotByMsg(m, key) {
+  const p = findPlayer(m.data.pid); if (!p || p.team !== me() || (p.slotK && !(m.type === 'holdout' && p.holdout))) return; const slot = p.slot || rookieSal(p.pick, (p.draftYear != null ? p.draftYear : G.year) + 1);
+  if (m.type === 'slot_cap') {
+    if (key === 'yes') { slotShop(p); return; }
+    if (hrand('slotneg', G.year, p.id) < .5) { p.slotK = 'agree'; p.mood = Math.max(0, p.mood - 3); addMsg({ from: '에이전트', title: `합류 결정: ${p.name}`, body: `${p.name} 측이 마음을 돌려 슬롯 연봉 ${mon(slot)}에 사인했습니다. 다소 섭섭해하지만 큰 문제는 없습니다.` }); return; }
+    p.holdout = true; p.slotK = 'camp'; p.mood = Math.max(0, p.mood - 10);
+    addMsg({ from: '에이전트', type: 'holdout', title: `캠프 불참: ${p.name}`, data: { pid: p.id }, body: `설득이 통하지 않았습니다. ${p.name}은(는) 사인하지 않고 훈련캠프에 나오지 않을 생각입니다. 지금이라도 트레이드를 추진하거나 계속 버틸 수 있습니다. 개막까지 버티면 결국 슬롯 연봉에 사인하지만 불만이 남고, 캠프를 건너뛴 만큼 초반 ${SLOT_CAMP_G}경기를 결장합니다.`, opts: [{ k: 'yes', l: '트레이드 추진' }, { k: 'no', l: '계속 버틴다' }], def: 'no' });
+  } else if (m.type === 'holdout' && p.holdout) { if (key === 'yes') slotShop(p); }
+}
+function slotHoldoutEnd() {   /* startReg (G.S 생성 뒤): 개막까지 남은 캠프 불참은 슬롯대로 합류 */
+  for (const p of G.teams[G.user == null ? 0 : me()] || []) if (p.holdout) { p.holdout = false; p.slotK = 'forced'; p.mood = Math.max(0, p.mood - 6); if (G.S) G.S.inj[p.id] = { g: SLOT_CAMP_G, txt: '캠프 불참 후 컨디션 조절' };
+    addMsg({ from: '에이전트', title: `합류: ${p.name}`, body: `${p.name}이(가) 개막에 맞춰 슬롯 연봉에 사인했습니다. 캠프를 건너뛴 컨디션 조절로 초반 ${SLOT_CAMP_G}경기를 결장하고, 구단에 대한 섭섭함이 남아 있습니다.` }); }
 }
 /* ── 2라운드 비보장 계약·보장 조건 분쟁 ── */
 const ng2Of = t => G.teams[t].filter(p => p.ng2 && p.rookie);
@@ -7177,7 +7185,7 @@ function osOpen(pid) {
 const seasonOf = y => `${2026 + y}-${String(2027 + y).slice(2)}`;
 function osSay(x, who, t) { x.log.push([who, t]); if (x.log.length > 40) x.log.shift(); }
 function osPay(x) { const e = eippa(osTs()), c = Math.min(x.ask, e); return x.pay === 'half' ? Math.round(c * 50) / 100 : c; }
-function osTerms(x, p) { const pay = osPay(x), share = Math.max(0, x.ask - pay), comp = x.scale ? .2 * rookieSal(p.pick || 45, G.year) : 0; return { pay, share, comp }; }
+function osTerms(x, p) { const pay = osPay(x), share = Math.max(0, x.ask - pay), comp = x.scale && (p.pick || 45) <= 30 ? rookieSal(p.pick, G.phase === 'draft' ? G.year + 1 : G.year) / 6 : 0; return { pay, share, comp }; }
 function osOpts(x) {
   const p = findPlayer(x.pid), O = [], r1 = (p.pick || 45) <= 30;
   if (x.club === 'open') { O.push(['cut', '바이아웃 인하 요구']); if (x.n === 1 && !x.waited) O.push(['wait', '계약 만료까지 기다리겠다고 말하기']); O.push(['agree', `구단 요구액 ${osM(x.ask)} 수용`]); }
@@ -7215,7 +7223,7 @@ function osAct(k, quiet) {
   if (k === 'deal') {
     if (v.w < 0) { s.osPl = G.year; osEnd(x, p, `${p.name}이(가) 올해는 해외 잔류를 택함`); osSay(x, 'them', `죄송합니다. 올해는 남겠습니다. ${(v.why.find(z => z[0] === '-') || [0, ''])[1]}`); remember('PL' + p.id, 'os_declined', '해외 잔류를 택함'); return { ok: true }; }
     const r = stashSignUser(p.id); if (!r.ok) { osSay(x, 'sys', r.msg); return { ok: false, msg: r.msg }; }
-    if (x.scale && (p.pick || 45) <= 30) { const v = Math.round(p.sal * 1.2 * 1000) / 1000; if (typeof rkSetSal === 'function') rkSetSal(p, v); else p.sal = v; p.slotK = 'cap'; }
+    if ((p.pick || 45) <= 30) { if (x.scale) p.slotK = 'cap'; else { const v = Math.round(p.sal / 1.2 * 1000) / 1000; if (typeof rkSetSal === 'function') rkSetSal(p, v); else p.sal = v; p.slotK = 'base'; } }   /* 슬롯(rookieSal) = 스케일 120% 상한. 이 협상에선 기본 100%로 사인하고, '120%' 카드는 상한까지 올려 주는 양보(2026-12-16: 전엔 상한에 다시 ×1.2 = 144%로 규정 초과) */
     if (t.pay > 0 && x.club !== 'free') { const f = ensureFin(); if (f) { const kk = G.phase === 'pre' ? 'osb' : 'osbOff'; f.cur[kk] = (f.cur[kk] || 0) + t.pay; finLog('osbuy', `${p.name} 해외 바이아웃 ${osM(x.ask)} 중 구단 부담(EIPPA 한도, 캡 제외)`, -t.pay); } }
     const sh = x.club === 'free' ? 0 : Math.max(0, t.share - t.comp); if (sh > 0) p.mood = clamp(p.mood - Math.min(10, sh / price(G.year) * 4), 0, 100); else p.mood = clamp(p.mood + 4, 0, 100);
     if (x.prom) { ensureTalk(); G.promises.push({ id: G.promises.length + 1, pid: p.id, who: 'PL' + p.id, kind: 'minutes', mpg: OS_PROM.mpg, games: OS_PROM.games, from: null, until: null, g0: 0, min0: 0, st: 'open', os: 1, d: dateStr() }); }
@@ -11606,7 +11614,7 @@ function playerModal(id) {
   const mood = p.mood >= 70 ? '😊 좋음' : p.mood >= 45 ? '😐 보통' : '😠 불만';
   const head = `<div class="pcard-h">${p.team != null ? logo(p.team, 'sm') : ''}<div><div class="k">${p.team != null ? teamName(p.team) : p.stashOf != null ? teamName(p.stashOf) + ' 드래프트 권리 (해외 스태시)' : 'FA'} · ${posKo(p)} · ${p.age}세</div><h2>${p.name} <span class="muted fs-16">${ARCH_KO[p.arch]}${p.arch2 ? ' / ' + ARCH_KO[p.arch2] : ''}${typeof isClo === 'function' && isClo(p) ? ' · 클로저' : ''}</span></h2>${flags ? `<div class="mt-6">${flags}</div>` : ''}</div></div>`;
   const eval_ = card('평가', kv([['OVR 평가', `<b>${ovrRng(p)}</b> <span class="dim small">${obsWho(p)}</span>`], ['시장 추정 가치', mon(value(p, G.year, p.est))], ['트레이드 가치', `<span class="${tv < 0 ? 'bad' : 'good'}">${tv >= 0 ? '+' : ''}${tv.toFixed(0)} ${tv < -3 ? '→ ' + dumpCost(tv) : ''}</span>`], ['기분', mood], ...(p.hon && honText(p) ? [['수상·선정(게임 내 기록)', honText(p)]] : [])]), { cls: 'flat' });
-  const cont = card('계약·공개 지표', kv([[p.salEst ? '연봉(시장 예상)' : '연봉', p.td && p.team != null ? `${mon(p.sal)} <span class="small warn">${p.td.hs ? '하드십 ' : ''}10일 계약 ${p.td.n}/2 · 트레이드 불가</span>` : p.slotK && p.team != null && p.rookie ? `${mon(p.sal)} × ${p.years}년 <span class="small ${p.slotK === 'low' ? 'good' : 'warn'}">${{ low: '슬롯 80% 하한 수용', cap: '슬롯 120% 상한 계약', agree: '슬롯 100% (협상 타결)', forced: '홀드아웃 후 슬롯 100% 합의' }[p.slotK]}</span>` : p.holdout ? `미계약 <span class="small bad">홀드아웃 중 (슬롯 ${mon(p.slot || p.sal)})</span>` : p.ng2 && p.team != null ? `${mon(p.sal)} × ${p.years}년 <span class="small warn">비보장 (개막 전 방출 시 데드캡 없음)</span>` : p.stashOf != null ? `해외 스태시 (드래프트 권리만 보유${p.stash && (p.stash.tr || []).length ? ' · 권리 이동: ' + p.stash.tr.map(x => `${x.d} ${ABBR[x.from]}→${ABBR[x.to]}`).join(', ') : ''})` : p.tw ? '투웨이 계약 (캡 미산입)' : `${mon(p.sal)} × ${p.years}년 ${chip(l)}${typeof kickTag === 'function' ? kickTag(p) : ''}${typeof wvTag === 'function' ? wvTag(p) : ''}${p.ext && p.ext.rs != null && typeof extDesc === 'function' ? ` <span class="small dim">연장 합의: ${extDesc(p.ext)} (현 계약 뒤)</span>` : ''}`], ['공개 사용률 상한', `${(p.usgVis * 100).toFixed(0)}%`], ['TS%', `${(p.ts * 100).toFixed(1)}%`]]), { cls: 'flat' });
+  const cont = card('계약·공개 지표', kv([[p.salEst ? '연봉(시장 예상)' : '연봉', p.td && p.team != null ? `${mon(p.sal)} <span class="small warn">${p.td.hs ? '하드십 ' : ''}10일 계약 ${p.td.n}/2 · 트레이드 불가</span>` : p.slotK && p.team != null && p.rookie ? `${mon(p.sal)} × ${p.years}년 <span class="small ${p.slotK === 'chip' ? 'good' : 'warn'}">${{ chip: '하위 지명 자극 — 증명 의지', cap: '루키 스케일 120% (상한)', base: '루키 스케일 100%', agree: '합류 거부 뒤 설득', forced: '캠프 불참 뒤 합류', trq: '합류 거부 — 트레이드 요청', camp: '캠프 불참 중', low: '슬롯 80% 하한 수용' }[p.slotK] || ''}</span>` : p.holdout ? `미계약 <span class="small bad">캠프 불참 중 (슬롯 ${mon(p.slot || p.sal)})</span>` : p.ng2 && p.team != null ? `${mon(p.sal)} × ${p.years}년 <span class="small warn">비보장 (개막 전 방출 시 데드캡 없음)</span>` : p.stashOf != null ? `해외 스태시 (드래프트 권리만 보유${p.stash && (p.stash.tr || []).length ? ' · 권리 이동: ' + p.stash.tr.map(x => `${x.d} ${ABBR[x.from]}→${ABBR[x.to]}`).join(', ') : ''})` : p.tw ? '투웨이 계약 (캡 미산입)' : `${mon(p.sal)} × ${p.years}년 ${chip(l)}${typeof kickTag === 'function' ? kickTag(p) : ''}${typeof wvTag === 'function' ? wvTag(p) : ''}${p.ext && p.ext.rs != null && typeof extDesc === 'function' ? ` <span class="small dim">연장 합의: ${extDesc(p.ext)} (현 계약 뒤)</span>` : ''}`], ['공개 사용률 상한', `${(p.usgVis * 100).toFixed(0)}%`], ['TS%', `${(p.ts * 100).toFixed(1)}%`]]), { cls: 'flat' });
   const injb = pfMiscCard(p);   /* 계약·부상(부위별 통산 포함)·수상 */
   const rec = careerCardP(p);
   const ssn = p.ss && p.ss.g && G.phase === 'reg' ? (() => { const z = p.ss, f = v => (v / z.g).toFixed(1); return `<div class="small mt-8"><b>이번 시즌 (게임 내 기록)</b> ${z.g}경기 · ${f(z.min)}분 · ${f(z.pts)}점 ${f(z.reb)}리바 ${f(z.ast)}어시${z.fga != null ? ` · 야투 ${gcPct(z.fgm, z.fga)} · 3점 ${gcPct(z.tpm, z.tpa)} · 자유투 ${gcPct(z.ftm, z.fta)} · 스틸 ${(z.stl / (z.gx || z.g)).toFixed(1)} 블록 ${(z.blk / (z.gx || z.g)).toFixed(1)} 턴오버 ${(z.tov / (z.gx || z.g)).toFixed(1)}` : ''}</div>`; })() : '';

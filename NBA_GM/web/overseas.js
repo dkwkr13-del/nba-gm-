@@ -65,7 +65,7 @@ function osOpen(pid) {
 const seasonOf = y => `${2026 + y}-${String(2027 + y).slice(2)}`;
 function osSay(x, who, t) { x.log.push([who, t]); if (x.log.length > 40) x.log.shift(); }
 function osPay(x) { const e = eippa(osTs()), c = Math.min(x.ask, e); return x.pay === 'half' ? Math.round(c * 50) / 100 : c; }
-function osTerms(x, p) { const pay = osPay(x), share = Math.max(0, x.ask - pay), comp = x.scale ? .2 * rookieSal(p.pick || 45, G.year) : 0; return { pay, share, comp }; }
+function osTerms(x, p) { const pay = osPay(x), share = Math.max(0, x.ask - pay), comp = x.scale && (p.pick || 45) <= 30 ? rookieSal(p.pick, G.phase === 'draft' ? G.year + 1 : G.year) / 6 : 0; return { pay, share, comp }; }
 function osOpts(x) {
   const p = findPlayer(x.pid), O = [], r1 = (p.pick || 45) <= 30;
   if (x.club === 'open') { O.push(['cut', '바이아웃 인하 요구']); if (x.n === 1 && !x.waited) O.push(['wait', '계약 만료까지 기다리겠다고 말하기']); O.push(['agree', `구단 요구액 ${osM(x.ask)} 수용`]); }
@@ -103,7 +103,7 @@ function osAct(k, quiet) {
   if (k === 'deal') {
     if (v.w < 0) { s.osPl = G.year; osEnd(x, p, `${p.name}이(가) 올해는 해외 잔류를 택함`); osSay(x, 'them', `죄송합니다. 올해는 남겠습니다. ${(v.why.find(z => z[0] === '-') || [0, ''])[1]}`); remember('PL' + p.id, 'os_declined', '해외 잔류를 택함'); return { ok: true }; }
     const r = stashSignUser(p.id); if (!r.ok) { osSay(x, 'sys', r.msg); return { ok: false, msg: r.msg }; }
-    if (x.scale && (p.pick || 45) <= 30) { const v = Math.round(p.sal * 1.2 * 1000) / 1000; if (typeof rkSetSal === 'function') rkSetSal(p, v); else p.sal = v; p.slotK = 'cap'; }
+    if ((p.pick || 45) <= 30) { if (x.scale) p.slotK = 'cap'; else { const v = Math.round(p.sal / 1.2 * 1000) / 1000; if (typeof rkSetSal === 'function') rkSetSal(p, v); else p.sal = v; p.slotK = 'base'; } }   /* 슬롯(rookieSal) = 스케일 120% 상한. 이 협상에선 기본 100%로 사인하고, '120%' 카드는 상한까지 올려 주는 양보(2026-12-16: 전엔 상한에 다시 ×1.2 = 144%로 규정 초과) */
     if (t.pay > 0 && x.club !== 'free') { const f = ensureFin(); if (f) { const kk = G.phase === 'pre' ? 'osb' : 'osbOff'; f.cur[kk] = (f.cur[kk] || 0) + t.pay; finLog('osbuy', `${p.name} 해외 바이아웃 ${osM(x.ask)} 중 구단 부담(EIPPA 한도, 캡 제외)`, -t.pay); } }
     const sh = x.club === 'free' ? 0 : Math.max(0, t.share - t.comp); if (sh > 0) p.mood = clamp(p.mood - Math.min(10, sh / price(G.year) * 4), 0, 100); else p.mood = clamp(p.mood + 4, 0, 100);
     if (x.prom) { ensureTalk(); G.promises.push({ id: G.promises.length + 1, pid: p.id, who: 'PL' + p.id, kind: 'minutes', mpg: OS_PROM.mpg, games: OS_PROM.games, from: null, until: null, g0: 0, min0: 0, st: 'open', os: 1, d: dateStr() }); }

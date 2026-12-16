@@ -36,7 +36,7 @@ const { chromium } = require('playwright'); const path = require('path');
       ok('O6', v.w < 0 && !/\d+점|점수|확률/.test(said) && /남고 싶|정하지 못/.test(said) && p.stash.osPl === G.year && stashList().includes(p) && !G.teams[me0].includes(p) && !osOpen(p.id).ok, `의사 낮음 → "${said.slice(0, 40)}…" → 잔류 결정, 권리 유지`); }
     // O7 합의: 구단 부담(EIPPA 한도)은 재정 원장, 선수 부담은 기분, 1라운드 120% 계약, 역할 약속은 개막 후 시작
     { fresh(); const p = mk(me0, { role: '벤치', n: 1, pick: 20, ready: true }); const f = ensureFin(); f.cur.osbOff = 0; const m0 = p.mood, led0 = f.led.length; osOpen(p.id); osAct('prom'); osAct('scale'); osAct('agree'); const t = osTerms(G.osx, p), ask = G.osx.ask; const r = osAct('deal');
-      const q = G.promises.find(z => z.pid === p.id && z.os); const sal = rookieSal(20, G.year) * 1.2;
+      const q = G.promises.find(z => z.pid === p.id && z.os); const sal = rookieSal(20, G.year);   /* 120% 카드 = 스케일 상한(슬롯) 그대로, 상한 초과 없음 */
       ok('O7', r.ok && G.teams[me0].includes(p) && !stashList().includes(p) && Math.abs(p.sal - Math.round(sal * 1000) / 1000) < 1e-9 && p.slotK === 'cap' && Math.abs(f.cur.osbOff - Math.min(ask, eippa(G.year))) < 1e-9 && f.led.length === led0 + 1 && /해외 바이아웃/.test(f.led[f.led.length - 1].text)
         && q && q.from == null && q.mpg === 20 && (t.share - t.comp > 0 ? p.mood < m0 : p.mood >= m0), `바이아웃 ${osM(ask)}: 구단 ${osM(t.pay)} / 선수 ${osM(t.share)}, ${mon(p.sal)}(120%), 약속 대기`);
       // O8 오프시즌 바이아웃 → 프리시즌 새 원장의 지출로 이월, 개막 첫 경기에 약속 기간 시작
