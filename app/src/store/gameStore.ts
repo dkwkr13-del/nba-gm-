@@ -128,6 +128,14 @@ import {
   inviteProspectToPrivateWorkout,
 } from '../engine/scoutingEngine';
 import {
+  applyCommissionerCbaEdit,
+  applyCommissionerPlayerEdit,
+  createCustomProspectObject,
+  customProspectToFreeAgent,
+  healAllPlayersOnTeam,
+  insertCustomProspectIntoDraftClass,
+} from '../engine/commissionerEngine';
+import {
   DEFAULT_LEAGUE_SETTINGS,
   LEAGUE_PRESETS,
   type LeaguePresetKey,
@@ -139,7 +147,9 @@ import type {
   ActivityLog,
   AllStarWeekendState,
   CBAConfig,
+  CommissionerPlayerEdit,
   ContractOptionType,
+  CustomProspectDraftInput,
   DeadlineMarketState,
   DevelopmentState,
   DraftContractType,
@@ -409,6 +419,16 @@ interface GameStore {
   updateLeagueSettings: (patch: Partial<LeagueSettings>) => Promise<void>;
   applyLeaguePreset: (preset: LeaguePresetKey) => Promise<void>;
   resetLeagueSettings: () => Promise<void>;
+
+  // Phase 10A: Commissioner God Mode Actions
+  commissionerEditPlayer: (playerId: string, edit: CommissionerPlayerEdit) => Promise<boolean>;
+  commissionerCreateProspect: (input: CustomProspectDraftInput) => Promise<boolean>;
+  commissionerUpdateCba: (
+    patch: Partial<Pick<CBAConfig, 'salaryCap' | 'luxuryTax' | 'firstApron' | 'secondApron'>>
+  ) => Promise<void>;
+  commissionerHealTeam: (teamId: string) => Promise<void>;
+  commissionerForceTrade: (proposal: MultiTeamTradeProposal) => Promise<void>;
+  commissionerSetSeasonGames: (games: 82 | 58 | 29) => Promise<void>;
 }
 
 function buildSnapshot(state: GameStore, slotId: number, saveName?: string): PersistedGameSnapshot | null {
@@ -4892,6 +4912,229 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({
       leagueSettings: { ...DEFAULT_LEAGUE_SETTINGS },
       toast: { message: '리그 설정을 2026-27 NBA 표준 기본값으로 초기화했습니다.', tone: 'info' },
+    });
+    if (state.userTeamId) {
+      await get().saveToSlot(0, '자동 저장 (AUTO)');
+    }
+  },
+
+  commissionerEditPlayer: async (playerId, edit) => {
+    const state = get();
+    const res = applyCommissionerPlayerEdit({
+      teams: state.teams,
+      playerId,
+      edit,
+      season: state.season,
+      currentDate: state.currentDate,
+    });
+    if (!res.updatedPlayer) {
+      set({ toast: { message: '편집할 선수를 찾지 못했습니다.', tone: 'error' } });
+      return false;
+    }
+
+    const logMsg = res.movedTeam
+      ? `⚡ [God Mode 편집] ${res.updatedPlayer.name} (${res.fromTeamAbbr} → ${res.toTeamAbbr} 이적 · OVR ${res.updatedPlayer.ovr} · 연 ${formatMillions(res.updatedPlayer.salary)})`
+      : `⚡ [God Mode 편집] ${res.updatedPlayer.name} (${res.toTeamAbbr} · OVR ${res.updatedPlayer.ovr} · 연 ${formatMillions(res.updatedPlayer.salary)} · ${res.updatedPlayer.contract})`;
+
+    const log: ActivityLog = {
+      id: `log-god-edit-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: logMsg,
+    };
+
+    set({
+      teams: res.teams,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: { message: `⚡ ${res.updatedPlayer.name} 커미셔너 편집 저장 완료!`, tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+    return true;
+  },
+
+  commissionerCreateProspect: async (input) => {
+    const state = get();
+    const draftYear = state.seasonStartYear + 1;
+    const prospect = createCustomProspectObject(input, String(Date.now()));
+
+    if (input.destination === 'draft_class') {
+      const nextDraftClass = insertCustomProspectIntoDraftClass(
+        state.upcomingDraftClass,
+        prospect,
+        input.targetDraftRank ?? 1
+      );
+      // Sync scouting board if initialized
+      let nextScouting = state.scouting ? structuredClone(state.scouting) : null;
+      if (nextScouting) {
+        const freshInit = createInitialScoutingState(nextDraftClass, draftYear);
+        nextScouting.reports[prospect.id] = freshInit.reports[prospect.id];
+      }
+      const log: ActivityLog = {
+        id: `log-god-prospect-${Date.now()}`,
+        date: state.currentDate,
+        type: 'system',
+        message: `⚡ [God Mode 유망주 생성] ${prospect.name} (${prospect.pos} · OVR ${prospect.ovr} · 실링 ${prospect.potential}) → ${draftYear} 드래프트 클래스 #${input.targetDraftRank ?? 1} 등록!`,
+      };
+      set({
+        upcomingDraftClass: nextDraftClass,
+        scouting: nextScouting,
+        logs: [log, ...state.logs].slice(0, 200),
+        toast: {
+          message: `⚡ ${prospect.name} 유망주가 ${draftYear} 드래프트 클래스 #${input.targetDraftRank ?? 1}에 등록되었습니다!`,
+          tone: 'success',
+        },
+      });
+      await get().saveToSlot(0, '자동 저장 (AUTO)');
+      return true;
+    }
+
+    if (input.destination === 'free_agents') {
+      const fa = customProspectToFreeAgent(prospect, draftYear);
+      const log: ActivityLog = {
+        id: `log-god-fa-${Date.now()}`,
+        date: state.currentDate,
+        type: 'system',
+        message: `⚡ [God Mode 선수 생성] ${fa.name} (${fa.pos} · OVR ${fa.ovr}) → FA 시장 즉시 등록!`,
+      };
+      set({
+        freeAgents: [fa, ...state.freeAgents],
+        logs: [log, ...state.logs].slice(0, 200),
+        toast: { message: `⚡ ${fa.name} 선수가 FA 시장에 즉시 등록되었습니다!`, tone: 'success' },
+      });
+      await get().saveToSlot(0, '자동 저장 (AUTO)');
+      return true;
+    }
+
+    // destination === 'team_roster'
+    const targetTid = input.targetTeamId || state.userTeamId || state.teams[0]?.id;
+    const nextTeams = structuredClone(state.teams);
+    const destTeam = nextTeams.find((t) => t.id === targetTid);
+    if (!destTeam) return false;
+
+    const rookieSal = getRookieScaleSalary(Math.max(1, Math.min(30, input.targetDraftRank ?? 1)));
+    const newPlayer = prospectToPlayer(prospect, destTeam.abbr, 1, draftYear, rookieSal, 'rookie_scale_1r');
+    newPlayer.contractHistory = [
+      {
+        season: state.season,
+        date: state.currentDate,
+        teamAbbr: destTeam.abbr,
+        type: 'draft',
+        summary: `[God Mode 커스텀 영입] ${destTeam.abbr} 즉시 입단 (${newPlayer.contract})`,
+        annualSalary: newPlayer.salary,
+      },
+    ];
+    destTeam.players.push(newPlayer);
+    destTeam.payroll += newPlayer.salary;
+    destTeam.teamOvr = computeTeamOvr(destTeam.players);
+
+    const log: ActivityLog = {
+      id: `log-god-roster-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: `⚡ [God Mode 유망주 입단] ${newPlayer.name} (${newPlayer.pos} · OVR ${newPlayer.ovr}) → ${destTeam.name} 로스터 즉시 합류!`,
+    };
+    set({
+      teams: nextTeams,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: { message: `⚡ ${newPlayer.name} 선수가 ${destTeam.abbr} 로스터에 즉시 합류했습니다!`, tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+    return true;
+  },
+
+  commissionerUpdateCba: async (patch) => {
+    const state = get();
+    const nextCba = applyCommissionerCbaEdit(state.cba, patch);
+    const log: ActivityLog = {
+      id: `log-god-cba-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: `⚡ [God Mode CBA 수정] 샐러리캡 ${formatMillions(nextCba.salaryCap)} · 사치세 ${formatMillions(nextCba.luxuryTax)} · 1st Apron ${formatMillions(nextCba.firstApron)} · 2nd Apron ${formatMillions(nextCba.secondApron)}`,
+    };
+    set({
+      cba: nextCba,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: { message: `⚡ 리그 샐러리캡(${formatMillions(nextCba.salaryCap)}) & 에이프런 기준이 즉시 적용되었습니다!`, tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  commissionerHealTeam: async (teamId) => {
+    const state = get();
+    const res = healAllPlayersOnTeam(state.teams, teamId);
+    const team = res.teams.find((t) => t.id === teamId);
+    const log: ActivityLog = {
+      id: `log-god-heal-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: `⚡ [God Mode 메디컬] ${team?.abbr ?? teamId} 선수단 전원 피로도 0% 초기화 및 부상 ${res.healedCount}명 즉시 완치!`,
+    };
+    set({
+      teams: res.teams,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: { message: `⚡ ${team?.abbr ?? teamId} 전원 부상 완치(${res.healedCount}명) & 피로도 0% 복구 완료!`, tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  commissionerForceTrade: async (proposal) => {
+    const state = get();
+    if (!state.leagueSettings.godMode || !state.leagueSettings.forceTrades) return;
+    const { teams: nextTeams, record } = applyMultiTeamTrade(
+      state.teams,
+      proposal,
+      state.currentDate,
+      state.season,
+      false
+    );
+    const log: ActivityLog = {
+      id: `log-god-trade-${Date.now()}`,
+      date: state.currentDate,
+      type: 'trade',
+      message: `⚡ [God Mode 강제 트레이드] ${record.headline}`,
+    };
+    set({
+      teams: nextTeams,
+      leagueTrades: [record, ...state.leagueTrades].slice(0, 120),
+      counterOfferDraft: null,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: { message: `⚡ God Mode 강제 트레이드 성사: ${record.headline}`, tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  commissionerSetSeasonGames: async (games) => {
+    const state = get();
+    const nextSettings = normalizeLeagueSettings({ ...state.leagueSettings, regularSeasonGames: games });
+    const regPlayed = state.schedule.some((g) => !g.isPreseason && g.played);
+    let nextSchedule = state.schedule;
+    if (!regPlayed && games < 82) {
+      // Trim regular-season non-cup games proportionally per team while keeping preseason & special events intact
+      const countByTeam = new Map<string, number>();
+      nextSchedule = state.schedule.filter((g) => {
+        if (g.isPreseason || g.countsForStandings === false) return true;
+        const hCnt = countByTeam.get(g.homeTeamId) ?? 0;
+        const aCnt = countByTeam.get(g.awayTeamId) ?? 0;
+        if (hCnt < games && aCnt < games) {
+          countByTeam.set(g.homeTeamId, hCnt + 1);
+          countByTeam.set(g.awayTeamId, aCnt + 1);
+          return true;
+        }
+        return false;
+      });
+    } else if (!regPlayed && games === 82) {
+      nextSchedule = generateSeasonScheduleBundle(state.teams, state.seasonStartYear * 100 + 7, state.seasonStartYear).schedule;
+    }
+
+    set({
+      leagueSettings: nextSettings,
+      schedule: nextSchedule,
+      toast: {
+        message: !regPlayed
+          ? `⚡ 정규시즌 경기 수가 팀당 ${games}경기로 즉시 반영되었습니다!`
+          : `⚡ 차기 시즌부터 정규시즌 ${games}경기 규정이 적용됩니다.`,
+        tone: 'success',
+      },
     });
     if (state.userTeamId) {
       await get().saveToSlot(0, '자동 저장 (AUTO)');

@@ -1,13 +1,14 @@
-import { Calendar, FastForward, LogOut, Mail, Play, Save, Settings } from 'lucide-react';
+import { Calendar, FastForward, LogOut, Mail, Play, Save, Settings, Zap } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import { formatKoreanDate, formatMillionsShort, getCapTier } from '../utils/format';
 
 interface TopBarProps {
   onOpenSaveModal: () => void;
   onOpenSettingsModal: () => void;
+  onOpenGodModeModal: () => void;
 }
 
-export function TopBar({ onOpenSaveModal, onOpenSettingsModal }: TopBarProps) {
+export function TopBar({ onOpenSaveModal, onOpenSettingsModal, onOpenGodModeModal }: TopBarProps) {
   const {
     season,
     currentDate,
@@ -16,6 +17,7 @@ export function TopBar({ onOpenSaveModal, onOpenSettingsModal }: TopBarProps) {
     userTeamId,
     teams,
     inbox,
+    leagueSettings,
     simNextUserGame,
     advanceDays,
     setActiveTab,
@@ -119,6 +121,23 @@ export function TopBar({ onOpenSaveModal, onOpenSettingsModal }: TopBarProps) {
             <Settings size={13} />
             설정
           </button>
+          {leagueSettings.godMode && (
+            <button
+              id="btn-open-godmode"
+              className="btn btn-sm"
+              style={{
+                borderColor: 'rgba(253, 185, 39, 0.7)',
+                background: 'rgba(253, 185, 39, 0.16)',
+                color: '#fdb927',
+                fontWeight: 800,
+              }}
+              onClick={onOpenGodModeModal}
+              title="커미셔너 God Mode 패널 열기"
+            >
+              <Zap size={13} />
+              GOD
+            </button>
+          )}
           <button
             id="btn-change-team"
             className="btn btn-sm"

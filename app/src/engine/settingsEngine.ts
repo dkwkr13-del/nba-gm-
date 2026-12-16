@@ -7,6 +7,9 @@ export const DEFAULT_LEAGUE_SETTINGS: LeagueSettings = {
   scoutingSpeed: 'normal',
   aiTradesEnabled: true,
   enforceSecondApron: true,
+  godMode: false,
+  forceTrades: false,
+  regularSeasonGames: 82,
 };
 
 export type LeaguePresetKey = 'realistic' | 'casual' | 'hardcore';
@@ -32,6 +35,9 @@ export const LEAGUE_PRESETS: Record<
       scoutingSpeed: 'fast',
       aiTradesEnabled: true,
       enforceSecondApron: false,
+      godMode: false,
+      forceTrades: false,
+      regularSeasonGames: 82,
     },
   },
   hardcore: {
@@ -45,6 +51,9 @@ export const LEAGUE_PRESETS: Record<
       scoutingSpeed: 'slow',
       aiTradesEnabled: true,
       enforceSecondApron: true,
+      godMode: false,
+      forceTrades: false,
+      regularSeasonGames: 82,
     },
   },
 };
@@ -68,6 +77,9 @@ export function normalizeLeagueSettings(raw?: Partial<LeagueSettings> | null): L
       ? raw.scoutingSpeed
       : DEFAULT_LEAGUE_SETTINGS.scoutingSpeed;
 
+  const regularSeasonGames: 82 | 58 | 29 =
+    raw.regularSeasonGames === 58 || raw.regularSeasonGames === 29 ? raw.regularSeasonGames : 82;
+
   return {
     injuryFrequency: Math.round(Math.max(0, Math.min(2, injRaw)) * 10) / 10,
     tradeDifficulty,
@@ -75,6 +87,9 @@ export function normalizeLeagueSettings(raw?: Partial<LeagueSettings> | null): L
     scoutingSpeed,
     aiTradesEnabled: typeof raw.aiTradesEnabled === 'boolean' ? raw.aiTradesEnabled : true,
     enforceSecondApron: typeof raw.enforceSecondApron === 'boolean' ? raw.enforceSecondApron : true,
+    godMode: typeof raw.godMode === 'boolean' ? raw.godMode : false,
+    forceTrades: typeof raw.forceTrades === 'boolean' ? raw.forceTrades : false,
+    regularSeasonGames,
   };
 }
 

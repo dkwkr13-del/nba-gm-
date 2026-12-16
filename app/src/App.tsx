@@ -128,7 +128,7 @@ export default function App() {
     toast,
     clearToast,
   } = useGameStore();
-  const [saveModalTab, setSaveModalTab] = useState<'saves' | 'settings' | null>(null);
+  const [saveModalTab, setSaveModalTab] = useState<'saves' | 'settings' | 'godmode' | null>(null);
 
   const unreadCount = inbox.filter((m) => !m.read).length;
   const actionCount = inbox.filter((m) => m.requiresAction).length;
@@ -162,6 +162,7 @@ export default function App() {
           <TopBar
             onOpenSaveModal={() => setSaveModalTab('saves')}
             onOpenSettingsModal={() => setSaveModalTab('settings')}
+            onOpenGodModeModal={() => setSaveModalTab('godmode')}
           />
 
           {/* Compact Mobile/Narrow Tab Bar */}

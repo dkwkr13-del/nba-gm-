@@ -6,6 +6,7 @@ import {
   Download,
   FileJson,
   FolderOpen,
+  HeartPulse,
   RotateCcw,
   Save,
   Settings,
@@ -14,8 +15,11 @@ import {
   Trash2,
   TrendingUp,
   Upload,
+  UserPlus,
   X,
+  Zap,
 } from 'lucide-react';
+import { CUSTOM_PROSPECT_TEMPLATES, computeOvrFromRatings } from '../engine/commissionerEngine';
 import {
   LEAGUE_PRESETS,
   type LeaguePresetKey,
@@ -26,19 +30,22 @@ import {
   validateSaveSnapshotJson,
 } from '../engine/settingsEngine';
 import { useGameStore } from '../store/gameStore';
-import type { ScoutingSpeed, TradeDifficulty } from '../types/game';
+import type { CustomProspectDraftInput, PlayerRatings, ScoutingSpeed, TradeDifficulty } from '../types/game';
 import { formatMillions, formatMillionsShort } from '../utils/format';
 
 interface SaveLoadModalProps {
-  initialTab?: 'saves' | 'settings';
+  initialTab?: 'saves' | 'settings' | 'godmode';
   onClose: () => void;
 }
 
 export function SaveLoadModal({ initialTab = 'saves', onClose }: SaveLoadModalProps) {
   const {
     season,
+    seasonStartYear,
     cba,
+    teams,
     userTeamId,
+    upcomingDraftClass,
     saveMetas,
     leagueSettings,
     saveToSlot,
@@ -50,9 +57,13 @@ export function SaveLoadModal({ initialTab = 'saves', onClose }: SaveLoadModalPr
     updateLeagueSettings,
     applyLeaguePreset,
     resetLeagueSettings,
+    commissionerCreateProspect,
+    commissionerUpdateCba,
+    commissionerHealTeam,
+    commissionerSetSeasonGames,
   } = useGameStore();
 
-  const [activeTab, setActiveTab] = useState<'saves' | 'settings'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'saves' | 'settings' | 'godmode'>(initialTab);
   const [slotNames, setSlotNames] = useState<Record<number, string>>({});
   const [importTargetSlot, setImportTargetSlot] = useState<number>(5);
   const [stagedJsonText, setStagedJsonText] = useState<string | null>(null);
@@ -61,6 +72,20 @@ export function SaveLoadModal({ initialTab = 'saves', onClose }: SaveLoadModalPr
   const [isDragging, setIsDragging] = useState(false);
   const [copiedNotice, setCopiedNotice] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  // God Mode CBA sandbox local draft
+  const [capDraftM, setCapDraftM] = useState<number>(() => Math.round(cba.salaryCap / 1_000_000));
+  const [taxDraftM, setTaxDraftM] = useState<number>(() => Math.round(cba.luxuryTax / 1_000_000));
+  const [firstApDraftM, setFirstApDraftM] = useState<number>(() => Math.round(cba.firstApron / 1_000_000));
+  const [secondApDraftM, setSecondApDraftM] = useState<number>(() => Math.round(cba.secondApron / 1_000_000));
+
+  // God Mode Custom Prospect Generator draft
+  const [prospectDraft, setProspectDraft] = useState<CustomProspectDraftInput>({
+    ...CUSTOM_PROSPECT_TEMPLATES.korean_pg,
+    destination: 'draft_class',
+    targetTeamId: userTeamId ?? teams[0]?.id ?? 'BOS',
+    targetDraftRank: 1,
+  });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -154,7 +179,12 @@ export function SaveLoadModal({ initialTab = 'saves', onClose }: SaveLoadModalPr
         <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <h2 className="panel-title">
-              {activeTab === 'settings' ? (
+              {activeTab === 'godmode' ? (
+                <>
+                  <Zap size={17} color="#fdb927" />
+                  커미셔너 God Mode & 커스텀 유망주 생성기 (§74)
+                </>
+              ) : activeTab === 'settings' ? (
                 <>
                   <Settings size={17} color="#fdb927" />
                   커스텀 리그 설정 & 밸런스 센터
@@ -166,7 +196,7 @@ export function SaveLoadModal({ initialTab = 'saves', onClose }: SaveLoadModalPr
                 </>
               )}
             </h2>
-            <div style={{ display: 'flex', gap: 6 }}>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <button
                 id="tab-modal-saves"
                 className={`btn btn-sm ${activeTab === 'saves' ? 'btn-primary' : ''}`}
@@ -182,6 +212,19 @@ export function SaveLoadModal({ initialTab = 'saves', onClose }: SaveLoadModalPr
               >
                 <Sliders size={13} />
                 커스텀 리그 설정
+              </button>
+              <button
+                id="tab-modal-godmode"
+                className={`btn btn-sm ${activeTab === 'godmode' ? 'btn-primary' : ''}`}
+                style={
+                  activeTab !== 'godmode' && leagueSettings.godMode
+                    ? { borderColor: 'rgba(253, 185, 39, 0.6)', color: '#fdb927' }
+                    : undefined
+                }
+                onClick={() => setActiveTab('godmode')}
+              >
+                <Zap size={13} />
+                커미셔너 God Mode {leagueSettings.godMode ? 'ON' : ''}
               </button>
             </div>
           </div>
@@ -661,6 +704,384 @@ export function SaveLoadModal({ initialTab = 'saves', onClose }: SaveLoadModalPr
                     </div>
                   </div>
                 </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================= TAB 3: COMMISSIONER GOD MODE & CUSTOM PROSPECT GENERATOR ================= */}
+        {activeTab === 'godmode' && (
+          <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {/* Top Master God Mode Control Banner */}
+            <div
+              className="settings-card"
+              style={{
+                borderColor: leagueSettings.godMode ? 'rgba(253, 185, 39, 0.65)' : 'var(--border-subtle)',
+                background: leagueSettings.godMode
+                  ? 'linear-gradient(155deg, rgba(253, 185, 39, 0.14), var(--bg-elevated))'
+                  : 'var(--bg-elevated)',
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 12,
+              }}
+            >
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 800, fontSize: 14, color: leagueSettings.godMode ? '#fdb927' : 'var(--text-primary)' }}>
+                  <Zap size={16} color="#fdb927" />
+                  커미셔너 God Mode (샌드박스 전권 활성화)
+                  <span className={`badge ${leagueSettings.godMode ? 'badge-amber' : 'badge-muted'}`}>
+                    {leagueSettings.godMode ? '활성화됨 (ON)' : '비활성 (OFF)'}
+                  </span>
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
+                  ON 시 어떤 선수의 <strong>선수 프로필 카드</strong>에서도 능력치·연봉·NTC·부상·소속팀 이적을 직접 편집할 수 있으며, 강제 트레이드·캡 상한 수정·커스텀 유망주 생성이 해금됩니다.
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  id="toggle-god-mode"
+                  className={`btn btn-sm ${leagueSettings.godMode ? 'btn-primary' : 'btn-sky'}`}
+                  onClick={() => updateLeagueSettings({ godMode: !leagueSettings.godMode })}
+                >
+                  <Zap size={13} />
+                  {leagueSettings.godMode ? 'God Mode 끄기' : 'God Mode 켜기'}
+                </button>
+                <button
+                  id="toggle-force-trades"
+                  className={`btn btn-sm ${leagueSettings.forceTrades ? 'btn-primary' : ''}`}
+                  disabled={!leagueSettings.godMode}
+                  onClick={() => updateLeagueSettings({ forceTrades: !leagueSettings.forceTrades })}
+                >
+                  강제 트레이드 {leagueSettings.forceTrades ? 'ON' : 'OFF'}
+                </button>
+                {userTeamId && (
+                  <button
+                    id="btn-god-heal-team"
+                    className="btn btn-sm btn-sky"
+                    disabled={!leagueSettings.godMode}
+                    onClick={() => commissionerHealTeam(userTeamId)}
+                  >
+                    <HeartPulse size={13} />
+                    우리 구단 전원 완치 & 피로 0%
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="settings-two-col">
+              {/* Left: League CBA Sandbox & Season Length */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div className="settings-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <strong style={{ fontSize: 13.5, color: '#38bdf8' }}>리그 샐러리캡 · 에이프런 샌드박스</strong>
+                    <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      현재 캡 {formatMillions(cba.salaryCap)}
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
+                    <label className="god-field">
+                      <span>샐러리캡 ($M) · 현재 {capDraftM}M</span>
+                      <input
+                        id="input-god-cap"
+                        type="number"
+                        min={100}
+                        max={350}
+                        className="search-input font-mono"
+                        value={capDraftM}
+                        onChange={(e) => setCapDraftM(Number(e.target.value))}
+                      />
+                    </label>
+                    <label className="god-field">
+                      <span>사치세 기준 ($M) · 현재 {taxDraftM}M</span>
+                      <input
+                        id="input-god-tax"
+                        type="number"
+                        min={110}
+                        max={380}
+                        className="search-input font-mono"
+                        value={taxDraftM}
+                        onChange={(e) => setTaxDraftM(Number(e.target.value))}
+                      />
+                    </label>
+                    <label className="god-field">
+                      <span>1st Apron ($M) · 현재 {firstApDraftM}M</span>
+                      <input
+                        id="input-god-1st-apron"
+                        type="number"
+                        min={115}
+                        max={400}
+                        className="search-input font-mono"
+                        value={firstApDraftM}
+                        onChange={(e) => setFirstApDraftM(Number(e.target.value))}
+                      />
+                    </label>
+                    <label className="god-field">
+                      <span>2nd Apron ($M) · 현재 {secondApDraftM}M</span>
+                      <input
+                        id="input-god-2nd-apron"
+                        type="number"
+                        min={120}
+                        max={420}
+                        className="search-input font-mono"
+                        value={secondApDraftM}
+                        onChange={(e) => setSecondApDraftM(Number(e.target.value))}
+                      />
+                    </label>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      예외조항(MLE/BAE)도 캡 비율에 맞춰 자동 스케일링됩니다.
+                    </span>
+                    <button
+                      id="btn-god-apply-cba"
+                      className="btn btn-sm btn-primary"
+                      disabled={!leagueSettings.godMode}
+                      onClick={() =>
+                        commissionerUpdateCba({
+                          salaryCap: capDraftM * 1_000_000,
+                          luxuryTax: taxDraftM * 1_000_000,
+                          firstApron: firstApDraftM * 1_000_000,
+                          secondApron: secondApDraftM * 1_000_000,
+                        })
+                      }
+                    >
+                      캡 · 에이프런 즉시 적용
+                    </button>
+                  </div>
+                </div>
+
+                {/* Season Length Sandbox */}
+                <div className="settings-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <strong style={{ fontSize: 13.5 }}>정규시즌 경기 수 규정</strong>
+                    <span className="badge badge-sky font-mono">{leagueSettings.regularSeasonGames}경기</span>
+                  </div>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                    정규시즌 개막 전(0경기)에는 즉시 일정에 반영되며, 시즌 중 변경 시 차기 시즌부터 적용됩니다.
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+                    {([82, 58, 29] as const).map((g) => (
+                      <button
+                        key={g}
+                        id={`btn-season-games-${g}`}
+                        className={`btn btn-sm ${leagueSettings.regularSeasonGames === g ? 'btn-primary' : ''}`}
+                        disabled={!leagueSettings.godMode}
+                        onClick={() => commissionerSetSeasonGames(g)}
+                      >
+                        {g === 82 ? '82경기 (정규)' : g === 58 ? '58경기 (단축)' : '29경기 (초고속)'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Right: Custom Prospect & Draft Class Generator */}
+              <div className="settings-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <UserPlus size={15} color="#fdb927" />
+                    <strong style={{ fontSize: 13.5 }}>커스텀 유망주 & 드래프트 생성기</strong>
+                  </div>
+                  <span className="badge badge-muted font-mono">
+                    {seasonStartYear + 1} 클래스 {upcomingDraftClass.length}명
+                  </span>
+                </div>
+
+                {/* 3 Quick Templates */}
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    id="btn-tpl-korean-pg"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      setProspectDraft((prev) => ({ ...prev, ...CUSTOM_PROSPECT_TEMPLATES.korean_pg }))
+                    }
+                  >
+                    🇰🇷 한국인 특급 PG
+                  </button>
+                  <button
+                    id="btn-tpl-unicorn-c"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      setProspectDraft((prev) => ({ ...prev, ...CUSTOM_PROSPECT_TEMPLATES.unicorn_c }))
+                    }
+                  >
+                    🦄 226cm 유니콘 C
+                  </button>
+                  <button
+                    id="btn-tpl-two-way-wing"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      setProspectDraft((prev) => ({ ...prev, ...CUSTOM_PROSPECT_TEMPLATES.two_way_wing }))
+                    }
+                  >
+                    🛡️ 투웨이 윙 SF
+                  </button>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(0, 0.7fr) minmax(0, 0.6fr)', gap: 8 }}>
+                  <label className="god-field">
+                    <span>유망주 이름</span>
+                    <input
+                      id="input-prospect-name"
+                      className="search-input"
+                      value={prospectDraft.name}
+                      onChange={(e) => setProspectDraft({ ...prospectDraft, name: e.target.value })}
+                    />
+                  </label>
+                  <label className="god-field">
+                    <span>포지션</span>
+                    <select
+                      id="select-prospect-pos"
+                      className="search-input"
+                      value={prospectDraft.pos}
+                      onChange={(e) => setProspectDraft({ ...prospectDraft, pos: e.target.value })}
+                    >
+                      {['PG', 'SG', 'SF', 'PF', 'C'].map((pos) => (
+                        <option key={pos} value={pos}>{pos}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="god-field">
+                    <span>나이</span>
+                    <input
+                      type="number"
+                      min={18}
+                      max={25}
+                      className="search-input font-mono"
+                      value={prospectDraft.age}
+                      onChange={(e) => setProspectDraft({ ...prospectDraft, age: Number(e.target.value) })}
+                    />
+                  </label>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+                  <label className="god-field">
+                    <span>출신 리그/대학</span>
+                    <input
+                      className="search-input"
+                      value={prospectDraft.origin}
+                      onChange={(e) => setProspectDraft({ ...prospectDraft, origin: e.target.value })}
+                    />
+                  </label>
+                  <label className="god-field">
+                    <span>아키타입</span>
+                    <input
+                      className="search-input"
+                      value={prospectDraft.archetype}
+                      onChange={(e) => setProspectDraft({ ...prospectDraft, archetype: e.target.value })}
+                    />
+                  </label>
+                </div>
+
+                {/* 6-Axis Compact Sliders + OVR / Ceiling */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
+                  {(['off', 'def', 'sht', 'ply', 'ath', 'iq'] as (keyof PlayerRatings)[]).map((k) => (
+                    <div key={k} className="god-rating-box" style={{ padding: '5px 8px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, fontWeight: 700 }}>
+                        <span>{k.toUpperCase()}</span>
+                        <span className="font-mono" style={{ color: '#38bdf8' }}>{prospectDraft.ratings[k]}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={50}
+                        max={99}
+                        value={prospectDraft.ratings[k]}
+                        onChange={(e) => {
+                          const nextR = { ...prospectDraft.ratings, [k]: Number(e.target.value) };
+                          setProspectDraft({
+                            ...prospectDraft,
+                            ratings: nextR,
+                            ovr: computeOvrFromRatings(nextR),
+                          });
+                        }}
+                        className="settings-range"
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+                  <label className="god-field">
+                    <span>현재 OVR</span>
+                    <input
+                      id="input-prospect-ovr"
+                      type="number"
+                      min={60}
+                      max={96}
+                      className="search-input font-mono"
+                      value={prospectDraft.ovr}
+                      onChange={(e) => setProspectDraft({ ...prospectDraft, ovr: Number(e.target.value) })}
+                    />
+                  </label>
+                  <label className="god-field">
+                    <span>숨겨진 실링 (POT)</span>
+                    <input
+                      id="input-prospect-pot"
+                      type="number"
+                      min={65}
+                      max={99}
+                      className="search-input font-mono"
+                      value={prospectDraft.potential}
+                      onChange={(e) => setProspectDraft({ ...prospectDraft, potential: Number(e.target.value) })}
+                    />
+                  </label>
+                  <label className="god-field">
+                    <span>투입 경로</span>
+                    <select
+                      id="select-prospect-dest"
+                      className="search-input"
+                      value={prospectDraft.destination}
+                      onChange={(e) =>
+                        setProspectDraft({
+                          ...prospectDraft,
+                          destination: e.target.value as CustomProspectDraftInput['destination'],
+                        })
+                      }
+                    >
+                      <option value="draft_class">{seasonStartYear + 1} 드래프트 #1</option>
+                      <option value="team_roster">구단 즉시 입단</option>
+                      <option value="free_agents">FA 시장 등록</option>
+                    </select>
+                  </label>
+                </div>
+
+                {prospectDraft.destination === 'team_roster' && (
+                  <label className="god-field">
+                    <span>입단 대상 구단</span>
+                    <select
+                      id="select-prospect-team"
+                      className="search-input"
+                      value={prospectDraft.targetTeamId ?? userTeamId ?? 'BOS'}
+                      onChange={(e) => setProspectDraft({ ...prospectDraft, targetTeamId: e.target.value })}
+                    >
+                      {teams.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.abbr} — {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
+                <button
+                  id="btn-god-create-prospect"
+                  className="btn btn-primary"
+                  disabled={!leagueSettings.godMode}
+                  onClick={() => commissionerCreateProspect(prospectDraft)}
+                >
+                  <UserPlus size={14} />
+                  {leagueSettings.godMode
+                    ? prospectDraft.destination === 'draft_class'
+                      ? `${prospectDraft.name} → ${seasonStartYear + 1} 드래프트 #1 등록`
+                      : prospectDraft.destination === 'team_roster'
+                        ? `${prospectDraft.name} → 구단 로스터 즉시 입단`
+                        : `${prospectDraft.name} → FA 시장 즉시 등록`
+                    : '먼저 상단에서 God Mode를 켜주세요'}
+                </button>
               </div>
             </div>
           </div>

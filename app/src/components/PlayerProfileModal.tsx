@@ -1,7 +1,8 @@
-import { useEffect } from 'react';
-import { Activity, Award, Calendar, Crown, DollarSign, HeartPulse, History, Shield, TrendingUp, Trophy, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Activity, Award, Calendar, Crown, DollarSign, HeartPulse, History, Save, Shield, TrendingUp, Trophy, X, Zap } from 'lucide-react';
 import { computeSinglePlayerAdvancedStats } from '../engine/analyticsDevEngine';
 import { computeHofScore } from '../engine/awardsEngine';
+import { computeOvrFromRatings } from '../engine/commissionerEngine';
 import {
   buildPlayerContractHistory,
   computeInjuryRiskProfile,
@@ -10,7 +11,7 @@ import {
 } from '../engine/medicalEngine';
 import { getYoungPlayerCeilingView } from '../engine/scoutingEngine';
 import { useGameStore } from '../store/gameStore';
-import type { Player, PlayerCareerStats, PlayerRatings, Team } from '../types/game';
+import type { CommissionerPlayerEdit, Player, PlayerCareerStats, PlayerRatings, Team } from '../types/game';
 import { formatMillions, formatMoney, getOvrTier } from '../utils/format';
 
 interface PlayerProfileModalProps {
@@ -200,7 +201,14 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
     careerStats,
     hallOfFame,
     allStar,
+    leagueSettings,
+    commissionerEditPlayer,
   } = useGameStore();
+
+  const [godEditOpen, setGodEditOpen] = useState(false);
+  const [editDraft, setEditDraft] = useState<CommissionerPlayerEdit | null>(null);
+  const [customInjuryName, setCustomInjuryName] = useState('');
+  const [customInjuryGames, setCustomInjuryGames] = useState(10);
 
   let activePlayer: Player | null = null;
   let activeTeam: Team | null = null;
@@ -363,13 +371,302 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
             </div>
           </div>
 
-          <button id="btn-close-player-profile" className="btn btn-sm" onClick={onClose}>
-            <X size={14} />
-            닫기
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {leagueSettings.godMode && activePlayer && activeTeam && (
+              <button
+                id="btn-toggle-god-edit"
+                className="btn btn-sm"
+                style={{
+                  borderColor: 'rgba(253, 185, 39, 0.7)',
+                  background: godEditOpen ? 'rgba(253, 185, 39, 0.25)' : 'rgba(253, 185, 39, 0.12)',
+                  color: '#fdb927',
+                  fontWeight: 700,
+                }}
+                onClick={() => {
+                  if (!godEditOpen) {
+                    setEditDraft({
+                      name: activePlayer.name,
+                      pos: activePlayer.pos,
+                      age: activePlayer.age,
+                      teamId: activeTeam.id,
+                      ovr: activePlayer.ovr,
+                      ratings: { ...activePlayer.ratings },
+                      salary: activePlayer.salary,
+                      contract: activePlayer.contract,
+                      isExpiring: activePlayer.isExpiring,
+                      isTwoWay: activePlayer.isTwoWay,
+                      hasNtc: activePlayer.contract.toUpperCase().includes('NTC'),
+                      fatigue: activePlayer.fatigue ?? 0,
+                      clearInjury: false,
+                      customInjury: null,
+                    });
+                    setCustomInjuryName(activePlayer.injury?.injury ?? '');
+                    setCustomInjuryGames(activePlayer.injury?.gamesOut ?? 10);
+                    setGodEditOpen(true);
+                  } else {
+                    setGodEditOpen(false);
+                  }
+                }}
+              >
+                <Zap size={13} />
+                {godEditOpen ? '편집 닫기' : 'God Mode 편집'}
+              </button>
+            )}
+            <button id="btn-close-player-profile" className="btn btn-sm" onClick={onClose}>
+              <X size={14} />
+              닫기
+            </button>
+          </div>
         </div>
 
         <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {/* Commissioner God Mode Live Player Editor */}
+          {leagueSettings.godMode && godEditOpen && editDraft && activePlayer && (
+            <div
+              id="god-player-editor"
+              style={{
+                padding: 16,
+                borderRadius: 'var(--radius-md)',
+                background: 'linear-gradient(155deg, rgba(253, 185, 39, 0.12), rgba(15, 23, 42, 0.94))',
+                border: '1px solid rgba(253, 185, 39, 0.55)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 14,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 7, color: '#fdb927', fontWeight: 800, fontSize: 14 }}>
+                  <Zap size={16} />
+                  커미셔너 God Mode — 실시간 선수 카드 편집기
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    id="btn-god-auto-ovr"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      setEditDraft((prev) => (prev ? { ...prev, ovr: computeOvrFromRatings(prev.ratings) } : prev))
+                    }
+                  >
+                    OVR 자동 산출
+                  </button>
+                  <button
+                    id="btn-god-save-player"
+                    className="btn btn-sm btn-primary"
+                    onClick={async () => {
+                      const ok = await commissionerEditPlayer(activePlayer.id, editDraft);
+                      if (ok) setGodEditOpen(false);
+                    }}
+                  >
+                    <Save size={13} />
+                    변경 사항 즉시 저장
+                  </button>
+                </div>
+              </div>
+
+              {/* Row 1: Identity, Team Transfer, Contract */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+                <label className="god-field">
+                  <span>선수명</span>
+                  <input
+                    id="input-god-name"
+                    className="search-input"
+                    value={editDraft.name}
+                    onChange={(e) => setEditDraft({ ...editDraft, name: e.target.value })}
+                  />
+                </label>
+                <label className="god-field">
+                  <span>포지션</span>
+                  <select
+                    id="select-god-pos"
+                    className="search-input"
+                    value={editDraft.pos}
+                    onChange={(e) => setEditDraft({ ...editDraft, pos: e.target.value })}
+                  >
+                    {['PG', 'SG', 'SF', 'PF', 'C', 'PG/SG', 'SG/SF', 'SF/PF', 'PF/C'].map((pos) => (
+                      <option key={pos} value={pos}>{pos}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="god-field">
+                  <span>나이</span>
+                  <input
+                    id="input-god-age"
+                    type="number"
+                    min={18}
+                    max={46}
+                    className="search-input font-mono"
+                    value={editDraft.age}
+                    onChange={(e) => setEditDraft({ ...editDraft, age: Number(e.target.value) })}
+                  />
+                </label>
+                <label className="god-field">
+                  <span>소속팀 (즉시 이적)</span>
+                  <select
+                    id="select-god-team"
+                    className="search-input"
+                    value={editDraft.teamId}
+                    onChange={(e) => setEditDraft({ ...editDraft, teamId: e.target.value })}
+                  >
+                    {teams.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.abbr} — {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              {/* Row 2: 6-Axis Ratings + OVR */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))', gap: 10 }}>
+                <div className="god-rating-box">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, fontWeight: 700, color: '#fdb927' }}>
+                    <span>종합 OVR</span>
+                    <span className="font-mono">{editDraft.ovr}</span>
+                  </div>
+                  <input
+                    id="slider-god-ovr"
+                    type="range"
+                    min={55}
+                    max={99}
+                    value={editDraft.ovr}
+                    onChange={(e) => setEditDraft({ ...editDraft, ovr: Number(e.target.value) })}
+                    className="settings-range"
+                  />
+                </div>
+                {AXES.map((a) => (
+                  <div key={a.key} className="god-rating-box">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, fontWeight: 700, color: a.color }}>
+                      <span>{a.label}</span>
+                      <span className="font-mono">{editDraft.ratings[a.key]}</span>
+                    </div>
+                    <input
+                      id={`slider-god-${a.key}`}
+                      type="range"
+                      min={40}
+                      max={99}
+                      value={editDraft.ratings[a.key]}
+                      onChange={(e) => {
+                        const nextRatings = { ...editDraft.ratings, [a.key]: Number(e.target.value) };
+                        setEditDraft({
+                          ...editDraft,
+                          ratings: nextRatings,
+                          ovr: computeOvrFromRatings(nextRatings),
+                        });
+                      }}
+                      className="settings-range"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              {/* Row 3: Salary, Contract, NTC / EXP / TW Toggles & Injury/Fatigue */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
+                <label className="god-field">
+                  <span>연봉 (단위: $M · 현재 {formatMillions(editDraft.salary)})</span>
+                  <input
+                    id="input-god-salary"
+                    type="number"
+                    step={0.5}
+                    min={0.6}
+                    max={85}
+                    className="search-input font-mono"
+                    value={Number((editDraft.salary / 1_000_000).toFixed(2))}
+                    onChange={(e) => setEditDraft({ ...editDraft, salary: Math.round(Number(e.target.value) * 1_000_000) })}
+                  />
+                </label>
+                <label className="god-field">
+                  <span>계약 표기 라벨</span>
+                  <input
+                    id="input-god-contract"
+                    className="search-input"
+                    value={editDraft.contract}
+                    onChange={(e) => setEditDraft({ ...editDraft, contract: e.target.value })}
+                  />
+                </label>
+                <div className="god-field">
+                  <span>계약 조항 토글</span>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+                    <button
+                      id="toggle-god-ntc"
+                      type="button"
+                      className={`btn btn-sm ${editDraft.hasNtc ? 'btn-primary' : ''}`}
+                      onClick={() => setEditDraft({ ...editDraft, hasNtc: !editDraft.hasNtc })}
+                    >
+                      NTC {editDraft.hasNtc ? 'ON' : 'OFF'}
+                    </button>
+                    <button
+                      id="toggle-god-exp"
+                      type="button"
+                      className={`btn btn-sm ${editDraft.isExpiring ? 'btn-sky' : ''}`}
+                      onClick={() => setEditDraft({ ...editDraft, isExpiring: !editDraft.isExpiring })}
+                    >
+                      EXP {editDraft.isExpiring ? 'ON' : 'OFF'}
+                    </button>
+                    <button
+                      id="toggle-god-tw"
+                      type="button"
+                      className={`btn btn-sm ${editDraft.isTwoWay ? 'btn-sky' : ''}`}
+                      onClick={() => setEditDraft({ ...editDraft, isTwoWay: !editDraft.isTwoWay })}
+                    >
+                      TW {editDraft.isTwoWay ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Row 4: Health / Injury / Fatigue */}
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    id="btn-god-heal-player"
+                    type="button"
+                    className="btn btn-sm btn-sky"
+                    onClick={() => setEditDraft({ ...editDraft, fatigue: 0, clearInjury: true, customInjury: null })}
+                  >
+                    즉시 부상 완치 & 피로도 0%
+                  </button>
+                  <span className="font-mono" style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                    피로도 {editDraft.fatigue}% · {editDraft.clearInjury ? '완치 예정' : editDraft.customInjury ? `부상 지정(${editDraft.customInjury.gamesOut}G)` : activePlayer.injury ? activePlayer.injury.injury : '건강'}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <input
+                    className="search-input"
+                    style={{ width: 130, height: 28, fontSize: 11.5 }}
+                    placeholder="부상명 (예: 발목 염좌)"
+                    value={customInjuryName}
+                    onChange={(e) => setCustomInjuryName(e.target.value)}
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    max={82}
+                    className="search-input font-mono"
+                    style={{ width: 62, height: 28, fontSize: 11.5 }}
+                    value={customInjuryGames}
+                    onChange={(e) => setCustomInjuryGames(Number(e.target.value))}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    onClick={() =>
+                      setEditDraft({
+                        ...editDraft,
+                        clearInjury: false,
+                        customInjury: {
+                          injury: customInjuryName || '발목 염좌',
+                          gamesOut: customInjuryGames,
+                          severity: customInjuryGames >= 40 ? 'season' : customInjuryGames >= 12 ? 'long' : 'managed',
+                        },
+                      })
+                    }
+                  >
+                    부상 부여
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
           {/* Award Badges Strip */}
           {trophyBadges.length > 0 && (
             <div

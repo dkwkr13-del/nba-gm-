@@ -71,6 +71,7 @@ export function TradeTab() {
     userTradeBlockIds,
     counterOfferDraft,
     executeMultiTeamTrade,
+    commissionerForceTrade,
     toggleUserTradeBlock,
     shopPlayerForOffers,
     clearCounterOfferDraft,
@@ -780,15 +781,35 @@ export function TradeTab() {
                   )}
                 </div>
 
-                <button
-                  id="btn-propose-trade"
-                  className="btn btn-primary"
-                  disabled={!cbaCheck.valid}
-                  onClick={handlePropose}
-                >
-                  <ArrowLeftRight size={14} />
-                  {tradeMode === '3team' ? '3팀 트레이드 제안하기' : '트레이드 제안하기'}
-                </button>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {leagueSettings.godMode && leagueSettings.forceTrades && totalAssetsMoved > 0 && (
+                    <button
+                      id="btn-force-trade"
+                      className="btn"
+                      style={{
+                        borderColor: 'rgba(253, 185, 39, 0.7)',
+                        background: 'rgba(253, 185, 39, 0.16)',
+                        color: '#fdb927',
+                        fontWeight: 700,
+                      }}
+                      onClick={async () => {
+                        await commissionerForceTrade(proposal);
+                        clearSelections();
+                      }}
+                    >
+                      ⚡ 강제 트레이드 (God Mode)
+                    </button>
+                  )}
+                  <button
+                    id="btn-propose-trade"
+                    className="btn btn-primary"
+                    disabled={!cbaCheck.valid}
+                    onClick={handlePropose}
+                  >
+                    <ArrowLeftRight size={14} />
+                    {tradeMode === '3team' ? '3팀 트레이드 제안하기' : '트레이드 제안하기'}
+                  </button>
+                </div>
               </div>
 
               {/* GM Responses after clicking Propose */}

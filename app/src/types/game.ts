@@ -1083,6 +1083,47 @@ export interface LeagueSettings {
   scoutingSpeed: ScoutingSpeed;
   aiTradesEnabled: boolean;
   enforceSecondApron: boolean;
+  godMode: boolean;
+  forceTrades: boolean;
+  regularSeasonGames: 82 | 58 | 29;
+}
+
+export interface CommissionerPlayerEdit {
+  name: string;
+  pos: string;
+  age: number;
+  teamId: string;
+  ovr: number;
+  ratings: PlayerRatings;
+  salary: number;
+  contract: string;
+  isExpiring: boolean;
+  isTwoWay: boolean;
+  hasNtc: boolean;
+  fatigue: number;
+  clearInjury: boolean;
+  customInjury?: {
+    injury: string;
+    gamesOut: number;
+    severity: 'season' | 'long' | 'managed';
+  } | null;
+}
+
+export interface CustomProspectDraftInput {
+  name: string;
+  pos: string;
+  age: number;
+  origin: string;
+  measurements: string;
+  archetype: string;
+  potentialLabel: string;
+  summary: string;
+  ovr: number;
+  potential: number;
+  ratings: PlayerRatings;
+  destination: 'draft_class' | 'team_roster' | 'free_agents';
+  targetTeamId?: string;
+  targetDraftRank?: number;
 }
 
 export interface SaveSlotMeta {
