@@ -23,7 +23,7 @@ export default defineConfig({
             },
             {
               name: 'engine-core',
-              test: /src[\\/]engine[\\/](matchEngine|liveMatchEngine|playoffs|playoffTacticsEngine|schedule|nbaCupEngine|allStarEngine|awardsEngine|recordsEngine|progressionEngine|medicalEngine)\.ts/,
+              test: /src[\\/]engine[\\/](matchEngine|liveMatchEngine|playoffs|playoffTacticsEngine|schedule|nbaCupEngine|allStarEngine|awardsEngine|recordsEngine|progressionEngine|medicalEngine|advancedAnalyticsEngine)\.ts/,
             },
             {
               name: 'engine-frontoffice',

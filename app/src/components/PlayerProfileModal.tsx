@@ -13,6 +13,7 @@ import { getYoungPlayerCeilingView } from '../engine/scoutingEngine';
 import { useGameStore } from '../store/gameStore';
 import type { CommissionerPlayerEdit, Player, PlayerCareerStats, PlayerRatings, Team } from '../types/game';
 import { formatMillions, formatMoney, getOvrTier } from '../utils/format';
+import { PlayerShotChartAnalytics } from './PlayerShotChartAnalytics';
 
 interface PlayerProfileModalProps {
   playerId: string;
@@ -1053,6 +1054,15 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
                 </div>
               </div>
             </div>
+          )}
+
+          {/* Phase 16: Season 4-Zone Shot Chart & Sabermetrics */}
+          {activePlayer && (
+            <PlayerShotChartAnalytics
+              player={activePlayer}
+              seasonStat={liveStat}
+              teamId={displayTeamId}
+            />
           )}
 
           {/* Season & Career Stats Comparison */}

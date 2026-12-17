@@ -1262,3 +1262,209 @@ export function maybeGenerateWeeklyColumn(params: {
     weeklyColumnDate: currentDate,
   };
 }
+
+/**
+ * Generates NBA Finals Championship & Finals MVP special feature article, broadcast panel celebration,
+ * X breaking posts, and Inbox commemoration alert.
+ */
+export function generatePlayoffChampionNews(params: {
+  season: string;
+  date: string;
+  champion: Team;
+  runnerUp: Team;
+  finalsMvpName: string;
+  finalsMvpId?: string;
+  seriesScore: string;
+}): NewsGenerationBundle {
+  const { season, date, champion, runnerUp, finalsMvpName, finalsMvpId, seriesScore } = params;
+  const beat = getBeatMeta(champion.abbr, champion.name);
+  const seed = hashSeed(`champ-${season}-${champion.id}`);
+
+  const headline = `🏆 [NBA 파이널 우승 특보] ${champion.name}(${champion.abbr}), ${runnerUp.abbr} 꺾고 ${season} NBA 챔피언 등극! (시리즈 ${seriesScore})`;
+  const art: NewsArticle = {
+    id: `art-champ-${season}-${champion.id}`,
+    date,
+    season,
+    category: 'game_recap',
+    importance: 'headline',
+    outlet: 'ESPN · The Athletic 합동 파이널 특집',
+    author: `${beat.writer} · Shams Charania`,
+    headline,
+    subheadline: `파이널 MVP ${finalsMvpName} 선정 · ${champion.abbr} 홈 아레나에 새 우승 배너 헌정 확정`,
+    body:
+      `${season} NBA 파이널이 대단원의 막을 내렸습니다. ${champion.name}(${champion.abbr})은 ${runnerUp.name}(${runnerUp.abbr})과의 혈투 끝에 시리즈 전적 ${seriesScore}로 래리 오브라이언 트로피를 들어 올렸습니다.\n\n` +
+      `빌 러셀 NBA 파이널 MVP 트로피는 결정적 클러치 활약을 펼친 ${finalsMvpName}에게 돌아갔습니다. ` +
+      `${champion.name} 프런트와 코칭스태프는 올 시즌 로스터 구성과 플레이오프 전술 조정이 완벽하게 적중했음을 증명했으며, 구단 아카이브 '왕조 배너 홀'에 공식 우승 배너가 헌정됩니다.`,
+    teamIds: [champion.id, runnerUp.id],
+    playerIds: finalsMvpId ? [finalsMvpId] : [],
+    tags: ['NBA 파이널 우승', '파이널 MVP', champion.abbr, season],
+    panelComments: [
+      {
+        panelistName: '찰스 바클리 (TNT)',
+        showName: 'Inside the Hardwood',
+        stance: 'praise',
+        quote: `${champion.abbr}에게 진심으로 박수를 보낸다! ${finalsMvpName}의 이번 플레이오프 퍼포먼스는 역대 전설들과 어깨를 나란히 할 수준이었어.`,
+      },
+      {
+        panelistName: '잭 로우 (분석가)',
+        showName: 'The Lowe Post',
+        stance: 'analytical',
+        quote: `정규시즌부터 트레이드 데드라인, 그리고 파이널 전술 조정까지 ${champion.abbr} 프런트의 모든 승부수가 우승으로 연결됐습니다. 이제 왕조(Dynasty) 수성 여부가 관건입니다.`,
+      },
+    ],
+    fanReactions: [
+      {
+        id: `fan-champ-1-${seed}`,
+        handle: beat.fanHandle,
+        teamAbbr: champion.abbr,
+        sentiment: 'hype',
+        text: `우리가 해냈다!! ${season} NBA 챔피언 ${champion.abbr}!! ${finalsMvpName} 영구결번 동상 당장 세워라 🏆🔥`,
+        likes: 18400 + (seed % 12000),
+      },
+      {
+        id: `fan-champ-2-${seed}`,
+        handle: getBeatMeta(runnerUp.abbr, runnerUp.name).fanHandle,
+        teamAbbr: runnerUp.abbr,
+        sentiment: 'shocked',
+        text: `아쉽지만 ${runnerUp.abbr} 선수들 파이널까지 정말 잘 싸웠다... 다음 시즌에 반드시 리벤지 간다`,
+        likes: 6200 + (seed % 5000),
+      },
+    ],
+    read: false,
+  };
+
+  const social: InsiderSocialPost = {
+    id: `soc-champ-${season}-${champion.id}`,
+    date,
+    authorName: 'Shams Charania',
+    handle: '@ShamsCharania',
+    verified: true,
+    tag: 'BREAKING',
+    text: `🏆 CHAMPIONSHIP FINAL: ${champion.name}(${champion.abbr})이 ${runnerUp.abbr}을 ${seriesScore}로 꺾고 ${season} NBA 정상에 올랐습니다! Finals MVP: ${finalsMvpName}.`,
+    teamIds: [champion.id, runnerUp.id],
+    playerIds: finalsMvpId ? [finalsMvpId] : [],
+    likes: 84200 + (seed % 32000),
+    reposts: 29400 + (seed % 14000),
+    replies: [
+      {
+        id: `rep-champ-${seed}`,
+        handle: beat.fanHandle,
+        teamAbbr: champion.abbr,
+        sentiment: 'hype',
+        text: `우승 배너 하나 더 추가!! ${finalsMvpName} GOAT!! 🏆`,
+        likes: 4200 + (seed % 3000),
+      },
+    ],
+  };
+
+  const inboxMsg: InboxMessage = {
+    id: `inbox-champ-${season}-${champion.id}`,
+    date,
+    category: 'media',
+    senderName: 'NBA 리그 사무국 & 미디어 데스크',
+    senderRole: 'NBA Finals Special',
+    subject: `🏆 [${season} NBA 챔피언 확정] ${champion.name} 우승 · Finals MVP ${finalsMvpName}`,
+    body:
+      `${champion.name}(${champion.abbr})이 ${runnerUp.name}(${runnerUp.abbr})을 시리즈 ${seriesScore}로 제압하고 ${season} NBA 챔피언에 등극했습니다.\n\n` +
+      `• 파이널 MVP: ${finalsMvpName}\n` +
+      `• 구단 아카이브 [왕조 배너 홀 & 타임라인]에 새 우승 배너가 등록되었습니다.`,
+    read: false,
+    requiresAction: false,
+    quickLinkTab: 'archive',
+    quickLinkLabel: '왕조 배너 홀 확인 →',
+  };
+
+  return { articles: [art], socialPosts: [social], inboxMessages: [inboxMsg] };
+}
+
+/**
+ * Generates NBA Draft Night Top-3 / #1 Overall Pick special article & X breaking post.
+ */
+export function generateDraftTopPickNews(params: {
+  season: string;
+  date: string;
+  pickNo: number;
+  team: Team;
+  prospectName: string;
+  pos: string;
+  school: string;
+  ovr: number;
+  pot: number;
+}): NewsGenerationBundle {
+  const { season, date, pickNo, team, prospectName, pos, school, ovr, pot } = params;
+  if (pickNo > 3) {
+    return { articles: [], socialPosts: [], inboxMessages: [] };
+  }
+  const beat = getBeatMeta(team.abbr, team.name);
+  const seed = hashSeed(`draft-${season}-${pickNo}-${prospectName}`);
+  const isNo1 = pickNo === 1;
+  const draftYear = season.split('-')[1] ? `20${season.split('-')[1]}` : '2027';
+
+  const headline = isNo1
+    ? `🎓 [드래프트 전체 1순위] ${team.name}(${team.abbr}), '${school}' 초특급 유망주 ${prospectName}(${pos}) 지명!`
+    : `🎓 [드래프트 전체 ${pickNo}순위] ${team.name}(${team.abbr}), ${prospectName}(${pos}·${school}) 지명 확정!`;
+
+  const art: NewsArticle = {
+    id: `art-draft-${season}-p${pickNo}-${team.id}`,
+    date,
+    season,
+    category: 'breaking',
+    importance: isNo1 ? 'headline' : 'major',
+    outlet: 'ESPN Draft Central · Shams Charania',
+    author: 'Shams Charania · Jonathan Givony',
+    headline,
+    subheadline: `${draftYear} NBA 드래프트 1라운드 ${pickNo}순위 · 프랜차이즈 미래 코어 탄생`,
+    body:
+      `${draftYear} NBA 드래프트 현장에서 아담 실버 커미셔너가 ${team.name}(${team.abbr})의 1라운드 전체 ${pickNo}순위 지명자로 ${school} 출신 ${prospectName}(${pos})의 이름을 호명했습니다.\n\n` +
+      `스카우팅 데스크는 ${prospectName}에 대해 즉전감(OVR ${ovr})과 장기 실링(잠재력 ${pot})을 겸비한 프랜차이즈급 재능으로 평가하고 있으며, ` +
+      `${beat.outlet}은 "${team.abbr} 리빌딩·왕조 플랜의 핵심 퍼즐이 완성됐다"고 보도했습니다.`,
+    teamIds: [team.id],
+    playerIds: [],
+    tags: [`${draftYear} 드래프트`, `전체 ${pickNo}순위`, team.abbr, pos],
+    panelComments: [
+      {
+        panelistName: '조나단 기보니 (ESPN Draft)',
+        showName: 'NBA Draft Special',
+        stance: 'analytical',
+        quote: `${prospectName}은 ${pickNo}순위에서 절대 놓칠 수 없는 천장(Ceiling)을 가진 유망주입니다. ${team.abbr}의 육성 시스템과 만나면 올스타급 성장이 유력합니다.`,
+      },
+      {
+        panelistName: '스티븐 A. 스미스 (ESPN)',
+        showName: 'First Take',
+        stance: 'hot_take',
+        quote: isNo1
+          ? `${team.abbr} 팬 여러분 축하합니다! ${prospectName}은 향후 10년 리그 판도를 바꿀 슈퍼스타 재목이에요!`
+          : `${pickNo}순위에서 ${prospectName}을 데려간 건 이번 드래프트 최고의 스틸 중 하나가 될 겁니다!`,
+      },
+    ],
+    fanReactions: [
+      {
+        id: `fan-draft-${seed}`,
+        handle: beat.fanHandle,
+        teamAbbr: team.abbr,
+        sentiment: 'hype',
+        text: `${prospectName} ${team.abbr} 온 걸 환영한다!! 당장 유니폼 주문하러 갑니다 🔥🎓`,
+        likes: (isNo1 ? 9400 : 4100) + (seed % 4500),
+      },
+    ],
+    read: false,
+  };
+
+  const social: InsiderSocialPost = {
+    id: `soc-draft-${season}-p${pickNo}-${team.id}`,
+    date,
+    authorName: 'Shams Charania',
+    handle: '@ShamsCharania',
+    verified: true,
+    tag: 'BREAKING',
+    text: `NBA DRAFT: With the No. ${pickNo} pick in the ${draftYear} NBA Draft, the ${team.name}(${team.abbr}) select ${prospectName} (${pos}, ${school})!`,
+    teamIds: [team.id],
+    playerIds: [],
+    likes: (isNo1 ? 42000 : 18500) + (seed % 15000),
+    reposts: (isNo1 ? 14200 : 5400) + (seed % 6000),
+    replies: [],
+  };
+
+  return { articles: [art], socialPosts: [social], inboxMessages: [] };
+}
+

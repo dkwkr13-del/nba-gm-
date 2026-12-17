@@ -11,6 +11,7 @@ import {
   Minus,
   Search,
   Trophy,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -21,8 +22,9 @@ import { useGameStore } from '../store/gameStore';
 import type { Team } from '../types/game';
 import { formatMillionsShort, formatMoney, getCapTier, getOvrTier } from '../utils/format';
 import { AiGmMarketPanel } from './AiGmMarketPanel';
+import { LineupAnalyticsPanel } from './LineupAnalyticsPanel';
 
-type LeagueSubTab = 'power' | 'gm_market' | 'advanced' | 'teams';
+type LeagueSubTab = 'power' | 'gm_market' | 'advanced' | 'lineups' | 'teams';
 type PowerSortKey = 'powerScore' | 'netRtg' | 'ortg' | 'drtg' | 'pace' | 'sos';
 type AdvSortKey = 'per' | 'tsPct' | 'efgPct' | 'usgPct' | 'gameScore' | 'ppg';
 
@@ -235,6 +237,14 @@ export function LeagueTab() {
               선수 2차 고급 스탯 (§32)
             </button>
             <button
+              id="btn-league-sub-lineups"
+              className={`btn btn-sm ${subTab === 'lineups' ? 'btn-primary' : ''}`}
+              onClick={() => setSubTab('lineups')}
+            >
+              <Users size={13} />
+              5인 라인업 · BPM/VORP 분석실
+            </button>
+            <button
               id="btn-league-sub-teams"
               className={`btn btn-sm ${subTab === 'teams' ? 'btn-primary' : ''}`}
               onClick={() => setSubTab('teams')}
@@ -244,7 +254,7 @@ export function LeagueTab() {
             </button>
           </div>
 
-          {subTab !== 'advanced' && subTab !== 'gm_market' && (
+          {subTab !== 'advanced' && subTab !== 'gm_market' && subTab !== 'lineups' && (
             <div className="filter-group">
               {(['ALL', 'East', 'West'] as const).map((c) => (
                 <button
@@ -412,6 +422,9 @@ export function LeagueTab() {
           </div>
         </div>
       )}
+
+      {/* SUB-TAB 2B: 5-MAN LINEUP NET RTG & SABERMETRICS LAB (PHASE 16) */}
+      {subTab === 'lineups' && <LineupAnalyticsPanel />}
 
       {/* SUB-TAB 2: PLAYER 2ND-TIER ADVANCED STATS (§32) */}
       {subTab === 'advanced' && (

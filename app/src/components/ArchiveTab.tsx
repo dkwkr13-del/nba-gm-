@@ -9,8 +9,9 @@ import {
 import { useGameStore } from '../store/gameStore';
 import type { AwardWinner, PlayerCareerStats } from '../types/game';
 import { getOvrTier } from '../utils/format';
+import { DynastyBannerHall } from './DynastyBannerHall';
 
-type ArchiveSubTab = 'awards' | 'history' | 'career' | 'hof' | 'records';
+type ArchiveSubTab = 'awards' | 'history' | 'career' | 'hof' | 'records' | 'dynasty';
 type CareerSortKey = 'pts' | 'ppg' | 'reb' | 'ast' | 'championships' | 'mvps' | 'hofScore';
 
 function WinnerCard({
@@ -263,12 +264,26 @@ export function ArchiveTab() {
               {leagueRecords.retiredJerseys.length}
             </span>
           </button>
+          <button
+            id="subtab-archive-dynasty"
+            className={`trade-subtab-btn ${subTab === 'dynasty' ? 'active' : ''}`}
+            onClick={() => setSubTab('dynasty')}
+          >
+            <Sparkles size={14} />
+            왕조 배너 홀 &amp; 타임라인
+            <span className="badge badge-amber">
+              {seasonHistory.length + 1}S
+            </span>
+          </button>
         </div>
 
         <span className={`badge ${isFinalized ? 'badge-green' : 'badge-sky'}`} style={{ padding: '5px 10px' }}>
           {season} · {isFinalized ? '어워드 공식 확정' : hasStats ? '실시간 어워드 레이스 집계 중' : '정규시즌 개막 대기'}
         </span>
       </div>
+
+      {/* ======================== SUB-TAB 6: DYNASTY BANNER HALL & TIMELINE (PHASE 16) ======================== */}
+      {subTab === 'dynasty' && <DynastyBannerHall />}
 
       {/* ======================== SUB-TAB 1: SEASON AWARDS & MVP RACE ======================== */}
       {subTab === 'awards' && (

@@ -215,9 +215,11 @@ import type {
 } from '../types/game';
 import {
   createInitialNewsFeed,
+  generateDraftTopPickNews,
   generateFaSigningNews,
   generateGameNews,
   generateMarketShiftNews,
+  generatePlayoffChampionNews,
   generateStarInjuryNews,
   generateTradeNews,
   maybeGenerateWeeklyColumn,
@@ -3912,6 +3914,30 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
     }
 
+    let nextNewsPo = state.newsFeed;
+    if (nextPo.stage === 'complete' && champTeam) {
+      const finalsSeriesPo = nextPo.series.find((s) => s.round === 4);
+      const runnerUpIdPo =
+        finalsSeriesPo && nextPo.championId
+          ? finalsSeriesPo.highSeedId === nextPo.championId
+            ? finalsSeriesPo.lowSeedId
+            : finalsSeriesPo.highSeedId
+          : null;
+      const runnerUpPo = state.teams.find((t) => t.id === runnerUpIdPo) ?? champTeam;
+      const seriesScoreStr = finalsSeriesPo
+        ? `${Math.max(finalsSeriesPo.highWins, finalsSeriesPo.lowWins)}-${Math.min(finalsSeriesPo.highWins, finalsSeriesPo.lowWins)}`
+        : '4-2';
+      const champNews = generatePlayoffChampionNews({
+        season: state.season,
+        date: nextDate,
+        champion: champTeam,
+        runnerUp: runnerUpPo,
+        finalsMvpName: nextPo.finalsMvp?.name ?? champTeam.players[0]?.name ?? champTeam.abbr,
+        seriesScore: seriesScoreStr,
+      });
+      nextNewsPo = mergeNewsUpdates(nextNewsPo, champNews);
+    }
+
     set({
       currentDate: nextDate,
       gamePhase: nextPo.stage === 'complete' ? '오프시즌' : '플레이오프',
@@ -3922,6 +3948,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       careerStats: nextCareer,
       frontOffice: nextFoPo,
       leagueRecords: nextRecordsPo,
+      newsFeed: nextNewsPo,
       inbox: [...extraInbox, ...state.inbox].slice(0, 80),
       logs: [
         ...recordLogsPo,
@@ -3979,6 +4006,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   draftProspectForUser: async (prospectId, contractType, waiveTwoWayPlayerId) => {
     const state = get();
     if (!state.offseason || state.offseason.stage !== 'draft') return;
+    const pickNoBefore = (state.offseason.currentPickIdx ?? 0) + 1;
+    const pickedProspect = state.offseason.availableProspects.find((p) => p.id === prospectId);
     const res = executeSingleDraftPick(state.teams, state.offseason, prospectId, state.cba, {
       userTeamId: state.userTeamId,
       contractType,
@@ -3986,9 +4015,28 @@ export const useGameStore = create<GameStore>((set, get) => ({
       seasonStartYear: state.seasonStartYear,
       refreshTradeOffers: true,
     });
+    let nextNews = state.newsFeed;
+    const userTeamObj = res.teams.find((t) => t.id === state.userTeamId);
+    if (pickNoBefore <= 3 && pickedProspect && userTeamObj) {
+      nextNews = mergeNewsUpdates(
+        nextNews,
+        generateDraftTopPickNews({
+          season: state.season,
+          date: state.currentDate,
+          pickNo: pickNoBefore,
+          team: userTeamObj,
+          prospectName: pickedProspect.name,
+          pos: pickedProspect.pos,
+          school: pickedProspect.origin,
+          ovr: pickedProspect.ovr,
+          pot: pickedProspect.potential,
+        })
+      );
+    }
     set({
       teams: res.teams,
       offseason: res.offseason,
+      newsFeed: nextNews,
       logs: [{ id: `log-dp-${Date.now()}`, date: state.currentDate, type: 'signing' as const, message: res.log }, ...state.logs].slice(0, 200),
       toast: { message: res.log, tone: 'success' },
     });
@@ -4000,12 +4048,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!state.offseason || state.offseason.stage !== 'draft') return;
     let teams = state.teams;
     let off = state.offseason;
+    let nextNews = state.newsFeed;
     const newLogs: ActivityLog[] = [];
 
     while (
       off.stage === 'draft' &&
       (off.pickSlots[off.currentPickIdx]?.ownerTeamId ?? off.draftOrder[off.currentPickIdx]) !== state.userTeamId
     ) {
+      const pickNoBefore = off.currentPickIdx + 1;
+      const ownerIdBefore = off.pickSlots[off.currentPickIdx]?.ownerTeamId ?? off.draftOrder[off.currentPickIdx];
+      const prevCount = off.selections.length;
       const res = executeSingleDraftPick(teams, off, null, state.cba, {
         userTeamId: state.userTeamId,
         seasonStartYear: state.seasonStartYear,
@@ -4013,6 +4065,26 @@ export const useGameStore = create<GameStore>((set, get) => ({
       });
       teams = res.teams;
       off = res.offseason;
+      if (pickNoBefore <= 3 && off.selections.length > prevCount) {
+        const latestRec = off.selections[off.selections.length - 1];
+        const pickingTeam = teams.find((t) => t.id === ownerIdBefore);
+        if (latestRec && pickingTeam) {
+          nextNews = mergeNewsUpdates(
+            nextNews,
+            generateDraftTopPickNews({
+              season: state.season,
+              date: state.currentDate,
+              pickNo: pickNoBefore,
+              team: pickingTeam,
+              prospectName: latestRec.prospect.name,
+              pos: latestRec.prospect.pos,
+              school: latestRec.prospect.origin,
+              ovr: latestRec.prospect.ovr,
+              pot: latestRec.prospect.potential,
+            })
+          );
+        }
+      }
       newLogs.unshift({
         id: `log-dp-${off.currentPickIdx}-${Date.now()}`,
         date: state.currentDate,
@@ -4041,6 +4113,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({
       teams,
       offseason: off,
+      newsFeed: nextNews,
       logs: [...newLogs, ...state.logs].slice(0, 200),
       toast: {
         message:
