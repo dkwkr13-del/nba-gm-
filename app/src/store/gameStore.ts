@@ -630,6 +630,95 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
   };
 }
 
+function applyPlayoffMedicalForGames(params: {
+  teams: Team[];
+  games: GameResult[];
+  userTeamId: string | null;
+  season: string;
+  injuryFrequency: number;
+  userTrainingLv: number;
+  newsFeed: NewsFeedState;
+}): {
+  teams: Team[];
+  logs: ActivityLog[];
+  inbox: InboxMessage[];
+  newsFeed: NewsFeedState;
+} {
+  if (params.games.length === 0) {
+    return { teams: params.teams, logs: [], inbox: [], newsFeed: params.newsFeed };
+  }
+  const nextTeams = structuredClone(params.teams);
+  const teamMap = new Map(nextTeams.map((t) => [t.id, t]));
+  const newLogs: ActivityLog[] = [];
+  const newInbox: InboxMessage[] = [];
+  let nextNews = params.newsFeed;
+
+  for (const res of params.games) {
+    const home = teamMap.get(res.homeTeamId);
+    const away = teamMap.get(res.awayTeamId);
+    if (!home || !away) continue;
+
+    const prevInjHome = new Set(home.players.filter((p) => p.injury && p.injury.gamesOut > 0).map((p) => p.id));
+    const prevInjAway = new Set(away.players.filter((p) => p.injury && p.injury.gamesOut > 0).map((p) => p.id));
+
+    const lastHome = home.players.reduce<string | undefined>((m, p) => (p.lastPlayedDate && (!m || p.lastPlayedDate > m) ? p.lastPlayedDate : m), undefined);
+    const lastAway = away.players.reduce<string | undefined>((m, p) => (p.lastPlayedDate && (!m || p.lastPlayedDate > m) ? p.lastPlayedDate : m), undefined);
+
+    applyPostGameFatigueAndMedical({
+      team: home,
+      boxScore: res.homeBox,
+      gameDate: res.date,
+      lastTeamGameDate: lastHome,
+      isUserTeam: home.id === params.userTeamId,
+      isPlayoff: true,
+      newLogs,
+      newInbox,
+      injuryFrequency: params.injuryFrequency,
+      trainingFacilityLevel: home.id === params.userTeamId ? params.userTrainingLv : 2,
+    });
+    applyPostGameFatigueAndMedical({
+      team: away,
+      boxScore: res.awayBox,
+      gameDate: res.date,
+      lastTeamGameDate: lastAway,
+      isUserTeam: away.id === params.userTeamId,
+      isPlayoff: true,
+      newLogs,
+      newInbox,
+      injuryFrequency: params.injuryFrequency,
+      trainingFacilityLevel: away.id === params.userTeamId ? params.userTrainingLv : 2,
+    });
+
+    for (const [tm, prevSet] of [
+      [home, prevInjHome],
+      [away, prevInjAway],
+    ] as const) {
+      for (const pl of tm.players) {
+        if (
+          !prevSet.has(pl.id) &&
+          pl.ovr >= 84 &&
+          pl.injury &&
+          (pl.injury.gamesOut >= 7 || pl.injury.severity === 'season')
+        ) {
+          const injNews = generateStarInjuryNews({
+            team: tm,
+            player: pl,
+            date: res.date,
+            season: params.season,
+            isUserTeam: tm.id === params.userTeamId,
+          });
+          nextNews = mergeNewsUpdates(nextNews, injNews);
+          if (injNews.inboxMessages.length > 0) {
+            newInbox.unshift(...injNews.inboxMessages);
+          }
+        }
+      }
+    }
+  }
+
+  return { teams: nextTeams, logs: newLogs, inbox: newInbox, newsFeed: nextNews };
+}
+
 function accumulateBox(statsMap: Record<string, PlayerSeasonStats>, box: PlayerBoxLine[], teamId: string) {
   for (const line of box) {
     const existing = statsMap[line.playerId];
@@ -3688,11 +3777,24 @@ export const useGameStore = create<GameStore>((set, get) => ({
           message: `[플레이오프 실시간 지휘] ${live.roundLabel ?? s.label}: ${result.awayTeamId} ${result.awayScore} - ${result.homeScore} ${result.homeTeamId} (시리즈 ${s.highSeedId} ${s.highWins}-${s.lowWins} ${s.lowSeedId})`,
         };
 
+        const poMed = applyPlayoffMedicalForGames({
+          teams: state.teams,
+          games: [result],
+          userTeamId: state.userTeamId,
+          season: state.season,
+          injuryFrequency: state.leagueSettings.injuryFrequency,
+          userTrainingLv: state.business?.trainingFacilityLevel ?? 2,
+          newsFeed: state.newsFeed,
+        });
+
         set({
           currentDate: live.date,
+          teams: poMed.teams,
           playoffs: nextPo,
+          newsFeed: poMed.newsFeed,
+          inbox: [...poMed.inbox, ...state.inbox].slice(0, 80),
           recentResults: [result, ...state.recentResults].slice(0, 140),
-          logs: [poLog, ...state.logs].slice(0, 200),
+          logs: [...poMed.logs, poLog, ...state.logs].slice(0, 200),
           liveMatch: null,
           activeBoxScore: result,
           toast: {
@@ -3914,7 +4016,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
     }
 
-    let nextNewsPo = state.newsFeed;
+    const roundGames: GameResult[] = nextPo.series
+      .filter((ser) => ser.lastGame && ser.lastGame.date === nextDate)
+      .map((ser) => ser.lastGame!);
+    const roundMed = applyPlayoffMedicalForGames({
+      teams: state.teams,
+      games: roundGames,
+      userTeamId: state.userTeamId,
+      season: state.season,
+      injuryFrequency: state.leagueSettings.injuryFrequency,
+      userTrainingLv: state.business?.trainingFacilityLevel ?? 2,
+      newsFeed: state.newsFeed,
+    });
+
+    let nextNewsPo = roundMed.newsFeed;
     if (nextPo.stage === 'complete' && champTeam) {
       const finalsSeriesPo = nextPo.series.find((s) => s.round === 4);
       const runnerUpIdPo =
@@ -3923,7 +4038,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
             ? finalsSeriesPo.lowSeedId
             : finalsSeriesPo.highSeedId
           : null;
-      const runnerUpPo = state.teams.find((t) => t.id === runnerUpIdPo) ?? champTeam;
+      const runnerUpPo = roundMed.teams.find((t) => t.id === runnerUpIdPo) ?? champTeam;
       const seriesScoreStr = finalsSeriesPo
         ? `${Math.max(finalsSeriesPo.highWins, finalsSeriesPo.lowWins)}-${Math.min(finalsSeriesPo.highWins, finalsSeriesPo.lowWins)}`
         : '4-2';
@@ -3941,6 +4056,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({
       currentDate: nextDate,
       gamePhase: nextPo.stage === 'complete' ? '오프시즌' : '플레이오프',
+      teams: roundMed.teams,
       playoffs: nextPo,
       scouting: scoutAdv.scouting,
       currentAwards: finalAwards,
@@ -3949,8 +4065,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       frontOffice: nextFoPo,
       leagueRecords: nextRecordsPo,
       newsFeed: nextNewsPo,
-      inbox: [...extraInbox, ...state.inbox].slice(0, 80),
+      inbox: [...roundMed.inbox, ...extraInbox, ...state.inbox].slice(0, 80),
       logs: [
+        ...roundMed.logs,
         ...recordLogsPo,
         ...scoutAdv.logs,
         { id: `log-po-${Date.now()}`, date: nextDate, type: 'system' as const, message: logMsg },
@@ -6464,15 +6581,29 @@ export const useGameStore = create<GameStore>((set, get) => ({
       : '';
     const logMsg = `[${updatedTarget.label} G${gameNum}] ${scoreStr} (시리즈 ${hi?.abbr ?? updatedTarget.highSeedId} ${updatedTarget.highWins}-${updatedTarget.lowWins} ${lo?.abbr ?? updatedTarget.lowSeedId})`;
 
+    const singlePoMed = applyPlayoffMedicalForGames({
+      teams: state.teams,
+      games: updatedTarget.lastGame ? [updatedTarget.lastGame] : [],
+      userTeamId: state.userTeamId,
+      season: state.season,
+      injuryFrequency: state.leagueSettings.injuryFrequency,
+      userTrainingLv: state.business?.trainingFacilityLevel ?? 2,
+      newsFeed: state.newsFeed,
+    });
+
     set({
       currentDate: nextDate,
+      teams: singlePoMed.teams,
       playoffs: {
         ...state.playoffs,
         series: nextSeriesList,
       },
       leagueRecords: nextRecords,
+      newsFeed: singlePoMed.newsFeed,
+      inbox: [...singlePoMed.inbox, ...state.inbox].slice(0, 80),
       activeBoxScore: updatedTarget.lastGame ?? state.activeBoxScore,
       logs: [
+        ...singlePoMed.logs,
         ...extraLogs,
         { id: `log-po-g-${seriesId}-${gameNum}-${Date.now()}`, date: nextDate, type: 'game' as const, message: logMsg },
         ...state.logs,

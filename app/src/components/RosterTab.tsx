@@ -93,7 +93,7 @@ export function RosterTab() {
 
   const selectedPlayer =
     team.players.find((p) => p.id === selectedPlayerId) ?? standard[0] ?? twoWays[0] ?? null;
-  const injuredCount = team.players.filter((p) => p.injury).length;
+  const injuredCount = team.players.filter((p) => p.injury && p.injury.gamesOut > 0).length;
   const expiringCount = standard.filter((p) => p.isExpiring).length;
   const avgFatigue = Math.round(
     standard.reduce((a, p) => a + (p.fatigue ?? 0), 0) / Math.max(1, standard.length)
@@ -245,18 +245,29 @@ export function RosterTab() {
                       </td>
                       <td>
                         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                          {p.injury && (
-                            <span className="badge badge-red">
+                          {p.injury && p.injury.gamesOut > 0 && (
+                            <span className={`badge ${p.injury.severity === 'season' ? 'badge-red' : p.injury.severity === 'long' ? 'badge-amber' : 'badge-red'}`}>
                               <Activity size={10} />
-                              {p.injury.severity === 'season' ? '시즌아웃' : `부상 ${p.injury.gamesOut}G`}
+                              {p.injury.severity === 'season'
+                                ? '시즌아웃'
+                                : p.injury.severity === 'long'
+                                  ? `장기 ${p.injury.gamesOut}G`
+                                  : `단기 ${p.injury.gamesOut}G`}
                             </span>
                           )}
-                          {!p.injury && plan !== 'normal' && (
+                          {(!p.injury || p.injury.gamesOut <= 0) && plan !== 'normal' && (
                             <span className="badge badge-sky">{getLoadManagementLabel(plan)}</span>
                           )}
-                          {!p.injury && (p.minuteCapGames ?? 0) > 0 && (
+                          {(!p.injury || p.injury.gamesOut <= 0) && (p.minuteCapGames ?? 0) > 0 && (
                             <span className="badge badge-amber">복귀 24분 ({p.minuteCapGames}G)</span>
                           )}
+                          {(!p.injury || p.injury.gamesOut <= 0) &&
+                            (p.reinjuryRiskGames ?? 0) > 0 &&
+                            (p.reinjuryRiskPenalty ?? 0) >= 8 && (
+                              <span className="badge badge-red" title="조기 복귀/대형 부상 직후 재부상 주의 구간">
+                                재부상 +{p.reinjuryRiskPenalty}% ({p.reinjuryRiskGames}G)
+                              </span>
+                            )}
                           {userTradeBlockIds.includes(p.id) && (
                             <span className="badge badge-sky">
                               <Store size={10} />
@@ -269,9 +280,10 @@ export function RosterTab() {
                               exp
                             </span>
                           )}
-                          {!p.injury &&
+                          {(!p.injury || p.injury.gamesOut <= 0) &&
                             plan === 'normal' &&
                             !(p.minuteCapGames ?? 0) &&
+                            !((p.reinjuryRiskGames ?? 0) > 0 && (p.reinjuryRiskPenalty ?? 0) >= 8) &&
                             !p.isExpiring &&
                             !userTradeBlockIds.includes(p.id) && (
                               <span className="badge badge-green">정상</span>
@@ -513,6 +525,21 @@ export function RosterTab() {
                     {(selectedPlayer.minuteCapGames ?? 0) > 0 && (
                       <div style={{ fontSize: 11, color: '#fde68a' }}>
                         ⏱️ 부상 복귀 점진 출전(24분 제한) 자동 적용 잔여: <strong>{selectedPlayer.minuteCapGames}경기</strong>
+                      </div>
+                    )}
+                    {(selectedPlayer.reinjuryRiskGames ?? 0) > 0 && (selectedPlayer.reinjuryRiskPenalty ?? 0) > 0 && (
+                      <div
+                        style={{
+                          fontSize: 11,
+                          color: '#fda4af',
+                          background: 'rgba(232, 23, 75, 0.14)',
+                          border: '1px solid rgba(232, 23, 75, 0.4)',
+                          borderRadius: 6,
+                          padding: '5px 8px',
+                        }}
+                      >
+                        ⚠️ 부상 복귀 재부상 위험 구간: 위험도 <strong>+{selectedPlayer.reinjuryRiskPenalty}%</strong> (잔여{' '}
+                        <strong>{selectedPlayer.reinjuryRiskGames}경기</strong>)
                       </div>
                     )}
                     <div className="load-plan-grid">

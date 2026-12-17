@@ -79,7 +79,8 @@ function scoreAllStarCandidate(player: Player, team: Team, stat: PlayerSeasonSta
 
   const teamGp = Math.max(1, team.wins + team.losses);
   const winPct = team.wins + team.losses > 0 ? team.wins / teamGp : 0.5;
-  const injuredPenalty = player.injury?.severity === 'season' ? -35 : player.injury ? -6 : 0;
+  const injuredPenalty =
+    player.injury?.severity === 'season' ? -35 : player.injury && player.injury.gamesOut > 0 ? -6 : 0;
 
   // Blend live production with star pedigree (OVR) & team winning record
   const statWeight = Math.min(1, gp / 18);

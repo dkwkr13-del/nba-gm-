@@ -17,6 +17,7 @@ export interface PlayerInjury {
   severity: 'season' | 'long' | 'managed';
   gamesOut: number;
   baseGamesOut?: number;
+  occurredDate?: string;
   rehabProtocol?: InjuryRehabProtocol;
   reinjuryRiskBonus?: number;
 }
@@ -26,6 +27,7 @@ export interface PlayerInjuryHistoryEntry {
   injury: string;
   gamesMissed: number;
   rehabProtocol: InjuryRehabProtocol;
+  agingApplied?: boolean;
 }
 
 export type ContractYearStatus = 'guaranteed' | 'PO' | 'TO' | 'two_way' | 'UFA' | 'RFA';
@@ -67,6 +69,9 @@ export interface Player {
   fatigue?: number; // 0..100
   loadManagement?: LoadManagementPlan;
   minuteCapGames?: number; // post-injury ramp-up games (<= 24 min)
+  reinjuryRiskGames?: number; // remaining games with elevated reinjury risk after recovery
+  reinjuryRiskPenalty?: number; // percentage risk bonus (e.g. +18 for accelerated rehab)
+  seasonTrainingOvrGains?: number; // OVR gains accrued from in-season training slots this season
   lastPlayedDate?: string;
   injuryHistory?: PlayerInjuryHistoryEntry[];
   contractHistory?: ContractHistoryEntry[];

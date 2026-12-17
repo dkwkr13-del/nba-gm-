@@ -17,6 +17,7 @@ import {
   canAssignToGLeague,
   createInitialDevelopmentState,
   getGLeagueAdaptationMultiplier,
+  getSeasonTrainingOvrCap,
 } from '../engine/analyticsDevEngine';
 import { computeTeamStaffSynergy, ensureTeamStaff } from '../engine/frontOfficeEngine';
 import { useGameStore } from '../store/gameStore';
@@ -222,10 +223,17 @@ export function DevelopmentTab() {
                             style={{ width: `${slot.progress}%`, background: focusMeta.color }}
                           />
                         </div>
-                        <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 4 }}>
-                          현재 {focusMeta.primaryKey.toUpperCase()} {assignedPlayer.ratings[focusMeta.primaryKey]} ·{' '}
-                          {focusMeta.secondaryKey.toUpperCase()} {assignedPlayer.ratings[focusMeta.secondaryKey]}
-                          {slot.completedCount > 0 ? ` · 이번 시즌 ${slot.completedCount}회 돌파 완료` : ''}
+                        <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 4, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 }}>
+                          <span>
+                            현재 {focusMeta.primaryKey.toUpperCase()} {assignedPlayer.ratings[focusMeta.primaryKey]} ·{' '}
+                            {focusMeta.secondaryKey.toUpperCase()} {assignedPlayer.ratings[focusMeta.secondaryKey]}
+                            {slot.completedCount > 0 ? ` · 이번 시즌 ${slot.completedCount}회 돌파` : ''}
+                          </span>
+                          <span style={{ color: getSeasonTrainingOvrCap(assignedPlayer) > 0 ? '#38bdf8' : '#94a3b8', fontWeight: 700 }}>
+                            {getSeasonTrainingOvrCap(assignedPlayer) > 0
+                              ? `시즌 훈련 OVR +${assignedPlayer.seasonTrainingOvrGains ?? 0} / 상한 +${getSeasonTrainingOvrCap(assignedPlayer)}`
+                              : '기술 연마 전용 (OVR 상한 0)'}
+                          </span>
                         </div>
                       </div>
                     )}

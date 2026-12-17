@@ -12,7 +12,11 @@ import type {
 } from '../types/game';
 import { computeTeamOvr } from '../utils/format';
 import { resolveContractOnSeasonRollover } from './contractEngine';
-import { buildExpiringFreeAgentMeta, buildFaPriorityProfile } from './freeAgencyEngine';
+import {
+  buildExpiringFreeAgentMeta,
+  buildFaPriorityProfile,
+  computeFaMarketSalary,
+} from './freeAgencyEngine';
 import { computeTeamStaffSynergy } from './frontOfficeEngine';
 import { computeRealisticPlayerProgression } from './progressionEngine';
 import { advanceRookieCeilingForNewSeason, buildInitialRookieCeiling } from './scoutingEngine';
@@ -581,24 +585,52 @@ export function rolloverToNextSeason(
   const retiredNames: string[] = [];
   const retiredPlayers: { id: string; name: string; teamId: string; ovr: number }[] = [];
   const progressionChanges: PlayerProgressionChange[] = [];
-  const nextFAs: FreeAgent[] = freeAgents
-    .map((f) => {
-      const nextAge = f.age + 1;
-      return {
-        ...f,
-        age: nextAge,
-        prevTeamId: undefined,
-        prevSalary: undefined,
-        isRfa: false,
-        qoExtended: false,
-        qoSalary: undefined,
-        birdRights: 'none' as const,
-        capHold: 0,
-        renounced: false,
-        priorities: buildFaPriorityProfile(f.id, f.ovr, nextAge, false),
-      };
-    })
-    .filter((f) => f.age < 40);
+  const nextFAs: FreeAgent[] = [];
+  for (const f of freeAgents) {
+    const pseudoPlayer: Player = {
+      id: f.id,
+      name: f.name,
+      pos: f.pos,
+      age: f.age,
+      salary: f.askingSalary,
+      contract: f.expectedDeal,
+      draft: f.draft,
+      isTwoWay: false,
+      isExpiring: true,
+      ovr: f.ovr,
+      ratings: f.ratings,
+      injury: null,
+      rookieMeta: f.rookieMeta,
+    };
+    const faProg = computeRealisticPlayerProgression({ player: pseudoPlayer });
+    if (faProg.shouldRetire) continue;
+
+    const nextAge = f.age + 1;
+    const nextOvr = faProg.nextOvr;
+    const nextAsking = computeFaMarketSalary(nextOvr, nextAge, newCba);
+    const nextRookieMeta = advanceRookieCeilingForNewSeason(pseudoPlayer, nextOvr, faProg.ovrDelta);
+    nextFAs.push({
+      ...f,
+      age: nextAge,
+      ovr: nextOvr,
+      ratings: faProg.nextRatings,
+      askingSalary: nextAsking,
+      expectedDeal:
+        nextAsking <= newCba.vetMinCapHit * 1.15
+          ? '베테랑 미니멈'
+          : `연 $${(nextAsking / 1_000_000).toFixed(1)}M 수준`,
+      prevTeamId: undefined,
+      prevSalary: undefined,
+      isRfa: false,
+      qoExtended: false,
+      qoSalary: undefined,
+      birdRights: 'none' as const,
+      capHold: 0,
+      renounced: false,
+      priorities: buildFaPriorityProfile(f.id, nextOvr, nextAge, false),
+      rookieMeta: nextRookieMeta,
+    });
+  }
 
   const nextTeams = teams.map((t) => {
     const devBoost = t.staff ? Math.round(computeTeamStaffSynergy(t).devBonus * 0.6) : 0;
@@ -624,6 +656,48 @@ export function rolloverToNextSeason(
       const nextOvr = prog.nextOvr;
       const actualDelta = prog.ovrDelta;
       const nextRookieMeta = advanceRookieCeilingForNewSeason(p, nextOvr, actualDelta);
+
+      // Mark injury history entries as agingApplied so the same past injury never penalizes ATH/DEF again
+      const nextInjuryHistory = (p.injuryHistory ?? []).map((h) =>
+        h.gamesMissed >= 15 ? { ...h, agingApplied: true } : h
+      );
+
+      // Carry over late-season season-ending injuries (e.g. Jan~May ACL/Achilles) as realistic opening-month rehab
+      let carryoverInjury: Player['injury'] = null;
+      let openerMinuteCap = 0;
+      let openerReinjGames = 0;
+      let openerReinjPenalty = 0;
+
+      if (p.injury?.severity === 'season') {
+        nextInjuryHistory.unshift({
+          date: p.injury.occurredDate ?? `${nextYearStart}-02-01`,
+          injury: p.injury.injury,
+          gamesMissed: p.injury.baseGamesOut ?? p.injury.gamesOut ?? 60,
+          rehabProtocol: 'standard',
+          agingApplied: true,
+        });
+        const occurredLate =
+          Boolean(p.injury.occurredDate && p.injury.occurredDate >= `${nextYearStart}-01-01`);
+        if (occurredLate) {
+          const carryGames = p.injury.occurredDate! >= `${nextYearStart}-03-01` ? 22 : 14;
+          carryoverInjury = {
+            team: t.abbr,
+            injury: `${p.injury.injury} (전 시즌 장기 재활 이월)`,
+            status: `${carryGames}경기 결장 예정 · 표준 재활`,
+            severity: 'long',
+            gamesOut: carryGames,
+            baseGamesOut: carryGames,
+            occurredDate: p.injury.occurredDate,
+            rehabProtocol: 'standard',
+            reinjuryRiskBonus: 0,
+          };
+        } else {
+          // Early-season tear fully recovered by October, starts season on cautious ramp-up
+          openerMinuteCap = 5;
+          openerReinjGames = 6;
+          openerReinjPenalty = 8;
+        }
+      }
 
       const rolloverContract = resolveContractOnSeasonRollover(p, nextYearStart, newCba);
 
@@ -681,9 +755,13 @@ export function rolloverToNextSeason(
         contract: rolloverContract.nextContract,
         contractYears: rolloverContract.nextContractYears,
         isExpiring: rolloverContract.nextIsExpiring,
-        injury: null, // Fresh health for new season
+        injury: carryoverInjury,
+        injuryHistory: nextInjuryHistory.slice(0, 12),
         fatigue: 0,
-        minuteCapGames: 0,
+        minuteCapGames: openerMinuteCap,
+        reinjuryRiskGames: openerReinjGames,
+        reinjuryRiskPenalty: openerReinjPenalty,
+        seasonTrainingOvrGains: 0,
         lastPlayedDate: undefined,
         loadManagement: p.loadManagement === 'rest_next' ? 'normal' : p.loadManagement,
         rookieMeta: nextRookieMeta,

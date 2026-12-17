@@ -11,14 +11,36 @@ import type {
 } from '../types/game';
 import { computeTeamStaffSynergy } from './frontOfficeEngine';
 
-const MINOR_INJURIES: { name: string; minGames: number; maxGames: number; severity: 'managed' | 'long' }[] = [
+interface InjuryCatalogItem {
+  name: string;
+  minGames: number;
+  maxGames: number;
+  severity: 'managed' | 'long' | 'season';
+}
+
+const MINOR_INJURIES: InjuryCatalogItem[] = [
   { name: '발목 염좌 (Ankle Sprain)', minGames: 2, maxGames: 5, severity: 'managed' },
-  { name: '햄스트링 긴장 (Hamstring Tightness)', minGames: 3, maxGames: 7, severity: 'managed' },
+  { name: '햄스트링 긴장 (Hamstring Tightness)', minGames: 3, maxGames: 6, severity: 'managed' },
   { name: '종아리 타박상 (Calf Strain)', minGames: 3, maxGames: 6, severity: 'managed' },
   { name: '무릎 통증 관리 (Knee Soreness)', minGames: 2, maxGames: 4, severity: 'managed' },
   { name: '허리 경직 (Lower Back Spasms)', minGames: 2, maxGames: 5, severity: 'managed' },
-  { name: '내전근 염좌 (Groin Strain)', minGames: 5, maxGames: 10, severity: 'long' },
-  { name: '어깨 충돌 증후군 (Shoulder Impingement)', minGames: 4, maxGames: 9, severity: 'long' },
+  { name: '손가락 염좌 (Sprained Finger)', minGames: 2, maxGames: 4, severity: 'managed' },
+];
+
+const MODERATE_LONG_INJURIES: InjuryCatalogItem[] = [
+  { name: '햄스트링 2도 파열 (Grade 2 Hamstring Strain)', minGames: 12, maxGames: 22, severity: 'long' },
+  { name: '고위 발목 염좌 (High Ankle Sprain)', minGames: 14, maxGames: 24, severity: 'long' },
+  { name: '내전근 부분 파열 (Groin Tear)', minGames: 12, maxGames: 20, severity: 'long' },
+  { name: '어깨 관절순 염좌 (Shoulder Labrum Strain)', minGames: 15, maxGames: 26, severity: 'long' },
+  { name: '내측측부인대 염좌 (MCL Sprain)', minGames: 16, maxGames: 28, severity: 'long' },
+  { name: '손목 미세 골절 (Wrist Fracture)', minGames: 18, maxGames: 30, severity: 'long' },
+];
+
+const SEASON_ENDING_INJURIES: InjuryCatalogItem[] = [
+  { name: '전방십자인대 파열 (Torn ACL)', minGames: 65, maxGames: 82, severity: 'season' },
+  { name: '아킬레스건 파열 (Torn Achilles)', minGames: 70, maxGames: 82, severity: 'season' },
+  { name: '반월판 완전 파열 (Torn Meniscus)', minGames: 52, maxGames: 74, severity: 'season' },
+  { name: '슬개건 파열 (Patellar Tendon Tear)', minGames: 60, maxGames: 82, severity: 'season' },
 ];
 
 export function daysBetweenIso(fromIso: string | undefined, toIso: string): number {
@@ -140,6 +162,9 @@ export function computeInjuryRiskProfile(player: Player, nextGameIsB2B = false):
   if (player.injury?.reinjuryRiskBonus) {
     risk += player.injury.reinjuryRiskBonus;
   }
+  if ((player.reinjuryRiskGames ?? 0) > 0 && (player.reinjuryRiskPenalty ?? 0) > 0) {
+    risk += player.reinjuryRiskPenalty!;
+  }
 
   const riskPct = Math.max(3, Math.min(96, Math.round(risk)));
 
@@ -159,6 +184,10 @@ export function computeInjuryRiskProfile(player: Player, nextGameIsB2B = false):
     riskTier = 'moderate';
     tierLabel = '보통 (관리 권장)';
     recommendation = '베테랑이거나 연전이 예정되어 있다면 B2B 자동 휴식을 고려해 보세요.';
+  }
+
+  if ((player.reinjuryRiskGames ?? 0) > 0 && (player.reinjuryRiskPenalty ?? 0) >= 12) {
+    recommendation = `⚠️ 조기 복귀 후 재부상 위험(+${player.reinjuryRiskPenalty}% · 잔여 ${player.reinjuryRiskGames}경기)! 24분 제한 및 B2B 휴식을 강력 권장합니다.`;
   }
 
   return { fatigue, riskPct, riskTier, tierLabel, recommendation };
@@ -211,7 +240,7 @@ export function applyRehabProtocolToPlayer(
 
 /**
  * Updates team fatigue, rest recovery, injury countdowns, post-injury minute ramp-up,
- * and fatigue-driven injury rolls after a regular-season game.
+ * accelerated-rehab reinjury risk, and 3-tier acute/chronic injury rolls after regular-season & playoff games.
  */
 export function applyPostGameFatigueAndMedical(params: {
   team: Team;
@@ -219,6 +248,7 @@ export function applyPostGameFatigueAndMedical(params: {
   gameDate: string;
   lastTeamGameDate?: string;
   isUserTeam: boolean;
+  isPlayoff?: boolean;
   newLogs: ActivityLog[];
   newInbox: InboxMessage[];
   rng?: () => number;
@@ -226,6 +256,7 @@ export function applyPostGameFatigueAndMedical(params: {
   trainingFacilityLevel?: number;
 }): void {
   const { team, boxScore, gameDate, lastTeamGameDate, isUserTeam, newLogs, newInbox } = params;
+  const isPlayoff = Boolean(params.isPlayoff);
   const rand = params.rng ?? Math.random;
   const injuryFrequency = Math.max(0, Math.min(2, params.injuryFrequency ?? 1.0));
   const facilityLevel = params.trainingFacilityLevel ?? 2;
@@ -241,8 +272,16 @@ export function applyPostGameFatigueAndMedical(params: {
   for (const p of team.players) {
     const prevFatigue = p.fatigue ?? 0;
 
-    // 1. Recover fatigue from off-days between team games (plus overnight recovery)
-    let nextFatigue = Math.max(0, prevFatigue - offDays * 14 - (isB2B ? 0 : 2));
+    // 0. Clear legacy gamesOut===0 recovery markers (e.g. preseason return-from-ACL tags) into proper ramp-up tracking
+    if (p.injury && p.injury.gamesOut <= 0 && p.injury.severity !== 'season') {
+      p.injury = null;
+      p.minuteCapGames = Math.max(p.minuteCapGames ?? 0, 4);
+      p.reinjuryRiskGames = Math.max(p.reinjuryRiskGames ?? 0, 6);
+      p.reinjuryRiskPenalty = Math.max(p.reinjuryRiskPenalty ?? 0, 8);
+    }
+
+    // 1. Recover fatigue from off-days between team games (rebalanced so 36mpg starters accumulate realistic B2B/road-trip fatigue)
+    let nextFatigue = Math.max(0, Math.round(prevFatigue - offDays * 9.5 - (isB2B ? 0 : 1.5)));
 
     // 2. Active injury countdown & recovery protocol (+ Phase 12C Medical Facility accelerated recovery)
     if (p.injury && p.injury.gamesOut > 0 && p.injury.severity !== 'season') {
@@ -252,21 +291,43 @@ export function applyPostGameFatigueAndMedical(params: {
       if (nextOut <= 0) {
         const recoveredInjury = p.injury.injury;
         const missed = p.injury.baseGamesOut ?? 3;
+        const reinjuryCarryBonus =
+          protocol === 'accelerated'
+            ? Math.max(12, p.injury.reinjuryRiskBonus ?? 18)
+            : protocol === 'standard'
+              ? 4
+              : 0;
+        const reinjuryCarryGames =
+          protocol === 'accelerated' ? 10 : protocol === 'standard' ? 4 : 0;
+
         p.injury = null;
         p.fatigue = protocol === 'conservative' ? 0 : 12;
         // Post-injury ramp-up minute cap (conservative: 2g, standard: 3g, accelerated: 5g)
         p.minuteCapGames = protocol === 'conservative' ? 2 : protocol === 'accelerated' ? 5 : 3;
+        // Carry accelerated/standard reinjury risk into active games!
+        p.reinjuryRiskGames = reinjuryCarryGames;
+        p.reinjuryRiskPenalty = reinjuryCarryBonus;
         p.injuryHistory = [
-          { date: gameDate, injury: recoveredInjury, gamesMissed: missed, rehabProtocol: protocol },
+          {
+            date: gameDate,
+            injury: recoveredInjury,
+            gamesMissed: missed,
+            rehabProtocol: protocol,
+            agingApplied: false,
+          },
           ...(p.injuryHistory ?? []),
         ].slice(0, 12);
 
         if (isUserTeam) {
+          const reinjWarn =
+            reinjuryCarryBonus >= 12
+              ? ` · ⚠️ 조기 복귀 재부상 위험(+${reinjuryCarryBonus}%, ${reinjuryCarryGames}경기)`
+              : '';
           newLogs.unshift({
             id: `log-heal-${p.id}-${gameDate}`,
             date: gameDate,
             type: 'injury',
-            message: `[메디컬 복귀] ${p.name} 부상(${recoveredInjury}) 완치! 향후 ${p.minuteCapGames}경기 출전시간 제한(24분) 권장 적용`,
+            message: `[메디컬 복귀] ${p.name} 부상(${recoveredInjury}) 완치! 향후 ${p.minuteCapGames}경기 출전시간 제한(24분) 권장 적용${reinjWarn}`,
           });
           newInbox.unshift({
             id: `msg-heal-${p.id}-${gameDate}`,
@@ -278,6 +339,9 @@ export function applyPostGameFatigueAndMedical(params: {
             body:
               `${p.name} 선수가 ${recoveredInjury} 재활(${getRehabProtocolLabel(protocol)})을 마치고 복귀 승인을 받았습니다.\n\n` +
               `• 재부상 방지를 위해 향후 ${p.minuteCapGames}경기 동안 자동으로 **24분 출전 시간 제한(Ramp-Up)**이 적용됩니다.\n` +
+              (reinjuryCarryBonus >= 12
+                ? `• ⚠️ **조기 복귀 주의**: 향후 ${reinjuryCarryGames}경기 동안 재부상 위험이 크게 상승(+${reinjuryCarryBonus}%)되어 있으므로 백투백(B2B) 휴식을 권장합니다.\n`
+                : '') +
               `• [로스터] 또는 [전술 & 로테이션] 탭에서 피로도와 로드 매니지먼트 계획을 조정할 수 있습니다.`,
             read: false,
             requiresAction: false,
@@ -296,11 +360,17 @@ export function applyPostGameFatigueAndMedical(params: {
       continue;
     }
 
+    // Season-ending injured players stay out until offseason rollover
+    if (p.injury && p.injury.severity === 'season') {
+      p.fatigue = 0;
+      continue;
+    }
+
     const line = boxMap.get(p.id);
     if (!line || line.min <= 0) {
       // Player rested / DNP -> strong fatigue recovery!
-      p.fatigue = Math.max(0, nextFatigue - 26);
-      if (p.loadManagement === 'rest_next') {
+      p.fatigue = Math.max(0, nextFatigue - 28);
+      if (!isPlayoff && p.loadManagement === 'rest_next') {
         p.loadManagement = 'normal';
         if (isUserTeam) {
           newLogs.unshift({
@@ -317,8 +387,8 @@ export function applyPostGameFatigueAndMedical(params: {
     // 3. Player played -> accumulate fatigue based on minutes, B2B, age, tactical pace, Medical Director & Facility synergy
     const medBonus = (team.staff ? computeTeamStaffSynergy(team).medBonus : 0) + facilityMedBonus;
     const medFactor = Math.max(0.62, 1 - medBonus / 100);
-    const minLoad = line.min * 0.28;
-    const b2bLoad = isB2B ? 7 : 0;
+    const minLoad = line.min * 0.36;
+    const b2bLoad = isB2B ? 9 : 0;
     const ageLoad = p.age >= 34 ? 4 : p.age >= 31 ? 2 : 0;
     const capReduction = hasMinuteRestriction(p) ? 0.65 : 1.0;
 
@@ -333,33 +403,74 @@ export function applyPostGameFatigueAndMedical(params: {
       p.minuteCapGames = Math.max(0, (p.minuteCapGames ?? 0) - 1);
     }
 
-    // 4. Fatigue-driven realistic injury check (only meaningful when fatigued >= 66 or B2B overload)
-    if (!p.injury && nextFatigue >= 66 && injuryFrequency > 0) {
-      let injProb = (nextFatigue - 62) * 0.00055 * medFactor * injuryFrequency; // ~1.5% at 90 fatigue, scaled by LeagueSettings
-      if (isB2B) injProb *= 1.65;
-      if (p.age >= 32) injProb *= 1.35;
-      if (hasMinuteRestriction(p)) injProb *= 0.4;
+    // 4. Realistic 3-Tier Injury Check (Acute Contact/Non-Contact + Chronic Fatigue + Reinjury Risk)
+    const activeReinjBonus =
+      (p.reinjuryRiskGames ?? 0) > 0 && (p.reinjuryRiskPenalty ?? 0) > 0
+        ? p.reinjuryRiskPenalty!
+        : 0;
+
+    if (!p.injury && injuryFrequency > 0) {
+      const baseAcute = (line.min / 36) * 0.0020; // ~0.20% per 36-min game
+      const fatigueAdd = nextFatigue >= 58 ? (nextFatigue - 55) * 0.00024 : 0;
+      let injProb = (baseAcute + fatigueAdd) * medFactor * (isPlayoff ? 0.72 : 1.0) * injuryFrequency;
+      if (isB2B) injProb *= 1.45;
+      if (p.age >= 35) injProb *= 1.42;
+      else if (p.age >= 32) injProb *= 1.24;
+      if (hasMinuteRestriction(p)) injProb *= 0.55;
+      if (activeReinjBonus > 0) {
+        // Accelerated rehab (+18) makes reinjury ~2.5x more likely!
+        injProb *= 1 + activeReinjBonus * 0.085;
+      }
 
       if (rand() < injProb) {
-        const picked = MINOR_INJURIES[Math.floor(rand() * MINOR_INJURIES.length)];
+        // Select severity tier: Minor (~73%), Moderate/Long (~22%), Season-Ending (~4.5%)
+        // Minor occupies [0, minorCutoff) so deterministic low-rand tests reliably get minor sprains
+        const seasonChance =
+          0.036 +
+          (nextFatigue >= 82 ? 0.012 : 0) +
+          (activeReinjBonus >= 15 ? 0.03 : 0);
+        const longChance =
+          0.18 +
+          (nextFatigue >= 72 ? 0.04 : 0) +
+          (activeReinjBonus >= 15 ? 0.14 : 0);
+        const minorCutoff = Math.max(0.45, 1 - seasonChance - longChance);
+        const tierRoll = rand();
+
+        const pool =
+          tierRoll < minorCutoff
+            ? MINOR_INJURIES
+            : tierRoll < 1 - seasonChance
+              ? MODERATE_LONG_INJURIES
+              : SEASON_ENDING_INJURIES;
+
+        const picked = pool[Math.floor(rand() * pool.length)];
         const span = picked.maxGames - picked.minGames + 1;
         const gamesOut = picked.minGames + Math.floor(rand() * span);
+        const isSeasonOut = picked.severity === 'season';
+
         p.injury = {
           team: team.abbr,
           injury: picked.name,
-          status: `${gamesOut}경기 결장 예정 · 표준 재활`,
+          status: isSeasonOut
+            ? '시즌 아웃 (장기 재활 필요)'
+            : `${gamesOut}경기 결장 예정 · 표준 재활`,
           severity: picked.severity,
           gamesOut,
           baseGamesOut: gamesOut,
+          occurredDate: gameDate,
           rehabProtocol: 'standard',
           reinjuryRiskBonus: 0,
         };
+        p.reinjuryRiskGames = 0;
+        p.reinjuryRiskPenalty = 0;
+
         if (isUserTeam) {
+          const reinjNote = activeReinjBonus >= 12 ? ' · ⚠️ 조기 복귀 후 재부상!' : '';
           newLogs.unshift({
             id: `log-inj-${p.id}-${gameDate}`,
             date: gameDate,
             type: 'injury',
-            message: `[부상 발생] ${p.name} — ${picked.name} (${gamesOut}경기 결장 · 누적 피로도 ${nextFatigue}%)`,
+            message: `[${isSeasonOut ? '시즌아웃 충격' : picked.severity === 'long' ? '장기 부상' : '부상 발생'}] ${p.name} — ${picked.name} (${isSeasonOut ? '시즌 아웃' : `${gamesOut}경기 결장`} · 누적 피로도 ${nextFatigue}%${reinjNote})`,
           });
           newInbox.unshift({
             id: `msg-inj-${p.id}-${gameDate}`,
@@ -367,11 +478,13 @@ export function applyPostGameFatigueAndMedical(params: {
             category: 'medical',
             senderName: '메디컬 디렉터',
             senderRole: 'Medical Injury Report',
-            subject: `[부상 진단] ${p.name}, ${picked.name} (${gamesOut}경기 결장)`,
+            subject: `[${isSeasonOut ? '긴급 시즌아웃 진단' : '부상 진단'}] ${p.name}, ${picked.name} (${isSeasonOut ? '시즌 아웃' : `${gamesOut}경기 결장`})`,
             body:
-              `${p.name} 선수가 경기 중 ${picked.name} 진단을 받았습니다. (발생 시점 피로도 ${nextFatigue}%${isB2B ? ' · 백투백 연전' : ''})\n\n` +
-              `• 예상 결장 기간: ${gamesOut}경기 (표준 재활 기준)\n` +
-              `• [로스터] 탭의 메디컬 패널에서 **신중 재활(+2경기)** / **표준 재활** / **조기 복귀(-30%)** 프로토콜을 직접 선택할 수 있습니다.`,
+              `${p.name} 선수가 경기 중 ${picked.name} 진단을 받았습니다. (발생 시점 피로도 ${nextFatigue}%${isB2B ? ' · 백투백 연전' : ''}${reinjNote})\n\n` +
+              `• 예상 결장 기간: ${isSeasonOut ? '잔여 시즌 전체 결장 (수술 및 장기 재활)' : `${gamesOut}경기 (표준 재활 기준)`}\n` +
+              (isSeasonOut
+                ? `• 트레이드 블록·FA 시장·G-리그 콜업으로 대체 로테이션을 즉시 점검하세요.`
+                : `• [로스터] 탭의 메디컬 패널에서 **신중 재활(+2경기)** / **표준 재활** / **조기 복귀(-30% · 재부상 위험 ↑)** 프로토콜을 선택할 수 있습니다.`),
             read: false,
             requiresAction: false,
             quickLinkTab: 'roster',
@@ -382,8 +495,24 @@ export function applyPostGameFatigueAndMedical(params: {
       }
     }
 
+    // Decrement remaining post-recovery reinjury risk window after completing a healthy game
+    if ((p.reinjuryRiskGames ?? 0) > 0) {
+      p.reinjuryRiskGames = Math.max(0, (p.reinjuryRiskGames ?? 0) - 1);
+      if (p.reinjuryRiskGames === 0) {
+        p.reinjuryRiskPenalty = 0;
+      }
+    }
+
     // 5. Proactive Medical Overload Warning Inbox mail for user's key stars (fatigue >= 80)
-    if (isUserTeam && !warningSentThisGame && p.ovr >= 78 && nextFatigue >= 80 && p.loadManagement !== 'rest_b2b' && p.loadManagement !== 'rest_next') {
+    if (
+      !isPlayoff &&
+      isUserTeam &&
+      !warningSentThisGame &&
+      p.ovr >= 78 &&
+      nextFatigue >= 80 &&
+      p.loadManagement !== 'rest_b2b' &&
+      p.loadManagement !== 'rest_next'
+    ) {
       warningSentThisGame = true;
       const alreadyRecent = newInbox.some((m) => m.id.startsWith(`msg-overload-${p.id}-`));
       if (!alreadyRecent) {
@@ -409,15 +538,18 @@ export function applyPostGameFatigueAndMedical(params: {
 
 /**
  * Returns player IDs on a team recommended for B2B Load Management
- * (veterans age >= 32, high fatigue >= 65, or injury-prone stars).
+ * (veterans age >= 32, high fatigue >= 60, recent accelerated rehab returnees, or injury-prone stars).
  */
 export function getRecommendedLoadManagementIds(team: Team): string[] {
   return team.players
     .filter(
       (p) =>
         !p.isTwoWay &&
-        !p.injury &&
-        (p.age >= 32 || (p.fatigue ?? 0) >= 65 || (p.injuryHistory?.length ?? 0) >= 1)
+        (!p.injury || p.injury.gamesOut <= 0) &&
+        (p.age >= 32 ||
+          (p.fatigue ?? 0) >= 60 ||
+          (p.reinjuryRiskGames ?? 0) > 0 ||
+          (p.injuryHistory?.length ?? 0) >= 1)
     )
     .map((p) => p.id);
 }

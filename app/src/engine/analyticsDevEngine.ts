@@ -258,9 +258,10 @@ export function computeLeaguePowerRankings(
     const sosLabel: TeamPowerRankingEntry['sosLabel'] =
       sos >= 52.0 ? '어려움' : sos <= 48.0 ? '쉬움' : '보통';
 
-    const last10Wins = t.last10.filter((x) => x === 'W').length;
-    const last10Losses = t.last10.filter((x) => x === 'L').length;
-    const last10WinPct = t.last10.length > 0 ? last10Wins / t.last10.length : winPct;
+    const last10 = t.last10 ?? [];
+    const last10Wins = last10.filter((x) => x === 'W').length;
+    const last10Losses = last10.filter((x) => x === 'L').length;
+    const last10WinPct = last10.length > 0 ? last10Wins / last10.length : winPct;
 
     // Clutch / momentum proxy (win% + streak + team chemistry synergy)
     const chemBonus = ((t.chemistry ?? 74) - 70) * 0.12;
@@ -587,6 +588,17 @@ export function clearTrainingSlot(dev: DevelopmentState, slotIndex: 0 | 1 | 2): 
 }
 
 /**
+ * Computes the realistic maximum OVR gain a player can earn from in-season focused training slots
+ * within a single NBA season, preventing veteran/superstar OVR farming exploits.
+ */
+export function getSeasonTrainingOvrCap(player: Pick<Player, 'age' | 'ovr'>): number {
+  if (player.ovr >= 90 || player.age >= 26) return 0;
+  if (player.ovr >= 85) return 1;
+  if (player.age <= 22) return 2;
+  return 1;
+}
+
+/**
  * Advances G-League game stats (with 0.6x G-League Adj. §33), individual training progress (§56),
  * post-recall adaptation countdown, and weekly Power Ranking snapshots during simulation.
  */
@@ -679,16 +691,23 @@ export function advanceDevelopmentProgress(params: {
     // Age growth speed multiplier: <=22 fast (1.35x), 23..26 normal (1.05x), 27..30 slow (0.75x), 31+ vet (0.45x)
     const ageMult = pl.age <= 22 ? 1.35 : pl.age <= 26 ? 1.05 : pl.age <= 30 ? 0.75 : 0.45;
     const gLeagueMult = pl.gLeagueAssigned ? 1.15 : 1.0;
-    const gain = Math.round(daysElapsed * 2.4 * ageMult * devCoachFactor * facilitySpeedFactor * gLeagueMult);
+    const gain = Math.round(daysElapsed * 2.15 * ageMult * devCoachFactor * facilitySpeedFactor * gLeagueMult);
     slot.progress = clamp(slot.progress + Math.max(1, gain), 0, 100);
 
     if (slot.progress >= 100) {
       const meta = TRAINING_FOCUS_META[slot.focus];
       const beforeOvr = pl.ovr;
-      pl.ratings[meta.primaryKey] = clamp(pl.ratings[meta.primaryKey] + meta.primaryDelta, 50, 99);
-      pl.ratings[meta.secondaryKey] = clamp(pl.ratings[meta.secondaryKey] + meta.secondaryDelta, 50, 99);
-      if (pl.ovr < 97) {
+      const effPrimary = pl.age <= 27 ? meta.primaryDelta : 1;
+      const effSecondary = pl.age <= 27 ? meta.secondaryDelta : Math.min(1, meta.secondaryDelta);
+      pl.ratings[meta.primaryKey] = clamp(pl.ratings[meta.primaryKey] + effPrimary, 50, 99);
+      pl.ratings[meta.secondaryKey] = clamp(pl.ratings[meta.secondaryKey] + effSecondary, 50, 99);
+
+      const annualOvrCap = getSeasonTrainingOvrCap(pl);
+      const currentSeasonGains = pl.seasonTrainingOvrGains ?? 0;
+      const canRaiseOvr = currentSeasonGains < annualOvrCap && pl.ovr < 97;
+      if (canRaiseOvr) {
         pl.ovr = clamp(pl.ovr + 1, 65, 98);
+        pl.seasonTrainingOvrGains = currentSeasonGains + 1;
       }
 
       slot.progress = 0;
@@ -696,7 +715,13 @@ export function advanceDevelopmentProgress(params: {
       nextDev.totalBreakthroughs += 1;
       breakthroughCount += 1;
 
-      const summary = `${meta.shortLabel} 집중 훈련 완료 (${meta.primaryKey.toUpperCase()} +${meta.primaryDelta}, ${meta.secondaryKey.toUpperCase()} +${meta.secondaryDelta}${pl.ovr > beforeOvr ? `, OVR ${beforeOvr}→${pl.ovr}` : ''})`;
+      const ovrNote =
+        pl.ovr > beforeOvr
+          ? `, OVR ${beforeOvr}→${pl.ovr} (시즌 훈련 +${pl.seasonTrainingOvrGains}/${annualOvrCap})`
+          : annualOvrCap === 0
+            ? ' (전성기/베테랑 기술 연마)'
+            : ` (시즌 OVR 상한 +${annualOvrCap} 도달 · 세부 기술 강화)`;
+      const summary = `${meta.shortLabel} 집중 훈련 완료 (${meta.primaryKey.toUpperCase()} +${effPrimary}, ${meta.secondaryKey.toUpperCase()} +${effSecondary}${ovrNote})`;
 
       nextDev.recentBreakthroughs = [
         {

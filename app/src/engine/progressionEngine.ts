@@ -41,6 +41,7 @@ export interface RealisticProgressionResult {
   reasonLabel: string;
   ratingDiffSummary: string;
   shouldRetire: boolean;
+  appliedMajorInjuryPenalty: boolean;
 }
 
 /**
@@ -48,7 +49,7 @@ export interface RealisticProgressionResult {
  * - Separates physical decline (`ath`, `def`) from skill longevity (`sht`, `iq`, `ply`)
  * - Applies archetype-specific aging (Shooters/Playmakers age gracefully; Athletic Slashers drop steeper post-31)
  * - Protects elite superstars (OVR >= 90) with realistic "Superstar Longevity" (Curry/KD/LeBron curve)
- * - Accounts for major/season-ending injury history (`ath` penalty)
+ * - Accounts for NEW major/season-ending injuries exactly ONCE (`!h.agingApplied`), never compounding forever
  * - Models realistic youth trajectories (Breakout / Steady / Plateau) + rookie ceiling gravitation
  */
 export function computeRealisticPlayerProgression(params: {
@@ -65,18 +66,25 @@ export function computeRealisticPlayerProgression(params: {
   const archetype = classifyAgingArchetype(player);
   const r = player.ratings;
 
+  // Check if player suffered a NEW unapplied major/season-ending injury this past season
+  const hasActiveSeasonEnding = player.injury?.severity === 'season';
+  const hadMajorInjury =
+    hasActiveSeasonEnding ||
+    (player.injuryHistory ?? []).some((h) => h.gamesMissed >= 15 && !h.agingApplied);
+
   // Realistic NBA retirement check:
-  // Role players retire earlier (36~39 if OVR <= 74), superstars can play to 39~42!
+  // Role players retire earlier (36~39 if OVR <= 74), superstars can play to 39~42,
+  // and 36+ veterans suffering a season-ending tear face realistic career-ending retirement risk.
+  const careerEndingRetire =
+    hasActiveSeasonEnding &&
+    nextAge >= 36 &&
+    ((player.ovr < 78 && rand() < 0.85) || (player.ovr < 84 && rand() < 0.55));
   const shouldRetire =
+    careerEndingRetire ||
     nextAge >= 42 ||
     (nextAge >= 40 && player.ovr < 84) ||
     (nextAge >= 38 && player.ovr < 78) ||
     (nextAge >= 36 && player.ovr < 71 && rand() < 0.55);
-
-  // Check if player suffered a major injury recently
-  const hadMajorInjury =
-    player.injury?.severity === 'season' ||
-    (player.injuryHistory ?? []).some((h) => h.gamesMissed >= 15);
 
   const isSuperstar = player.ovr >= 90;
   const isAllStar = player.ovr >= 85;
@@ -269,5 +277,6 @@ export function computeRealisticPlayerProgression(params: {
     reasonLabel,
     ratingDiffSummary,
     shouldRetire,
+    appliedMajorInjuryPenalty: hadMajorInjury,
   };
 }
