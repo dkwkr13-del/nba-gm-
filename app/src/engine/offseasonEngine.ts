@@ -489,8 +489,24 @@ export function generateFutureDraftClass(draftYear: number): DraftProspect[] {
     const name = `${fn} ${ln}${suffix}`;
     const pos = POSITIONS[(i + draftYear) % POSITIONS.length];
     const age = 18 + (i % 4);
-    const ovr = Math.max(66, Math.min(82, Math.round(82 - (i - 1) * 0.22 + (Math.random() - 0.5) * 3)));
-    const pot = Math.max(ovr + 3, Math.min(95, Math.round(94 - (i - 1) * 0.25 + (Math.random() - 0.5) * 4)));
+    const baseOvr =
+      i <= 3
+        ? 80 - (i - 1) * 1.2
+        : i <= 14
+          ? 77 - (i - 4) * 0.4
+          : i <= 30
+            ? 73 - (i - 15) * 0.22
+            : 69 - (i - 31) * 0.1;
+    const ovr = Math.max(64, Math.min(82, Math.round(baseOvr + (Math.random() - 0.5) * 2.4)));
+    const basePot =
+      i <= 3
+        ? 92 - (i - 1) * 1.3
+        : i <= 10
+          ? 87 - (i - 4) * 0.65
+          : i <= 30
+            ? 82 - (i - 11) * 0.22
+            : 76 - (i - 31) * 0.08 + (i % 13 === 0 ? 6 : 0);
+    const pot = Math.max(ovr + 2, Math.min(94, Math.round(basePot + (Math.random() - 0.5) * 3)));
     list.push({
       id: `d${draftYear}-${i}`,
       rank: i,

@@ -93,18 +93,18 @@ export function computeRealisticPlayerProgression(params: {
     let tierBase = 1;
     if (player.rookieMeta && player.rookieMeta.yearsPro < 4 && player.ovr < player.rookieMeta.trueCeiling) {
       const gap = player.rookieMeta.trueCeiling - player.ovr;
-      tierBase = Math.max(1, Math.min(5, Math.round(gap * 0.36)));
+      tierBase = Math.max(1, Math.min(4, Math.round(gap * 0.30)));
       reasonLabel =
-        tierBase >= 4
+        tierBase >= 3
           ? '루키 잠재력 대폭 개화'
           : facilityYouthBonus > 0
             ? '루키 성장 + 트레이닝 시설'
             : '루키 스케일 성장 구간';
-    } else if (roll < 0.19 + facilityYouthBonus * 0.06) {
+    } else if (roll < 0.14 + facilityYouthBonus * 0.04) {
       // Breakout season!
-      tierBase = nextAge <= 22 ? 4 : 3;
+      tierBase = nextAge <= 22 ? 3 : 2;
       reasonLabel = facilityYouthBonus > 0 ? '유망주 브레이크아웃 (시설 시너지)' : '유망주 브레이크아웃 급성장';
-    } else if (roll < 0.82) {
+    } else if (roll < 0.70) {
       tierBase = nextAge <= 22 ? 2 : 1;
       reasonLabel = facilityYouthBonus > 0 ? '젊은 코어 성장 + 트레이닝 시설' : '젊은 코어 꾸준한 성장';
     } else {
@@ -113,35 +113,43 @@ export function computeRealisticPlayerProgression(params: {
       reasonLabel = '성장 정체기 (전술·경험 축적)';
     }
 
-    const bonus = (devBoost > 0 ? 1 : 0) + (facilityYouthBonus > 0 && rand() < 0.7 ? 1 : 0);
-    const jitter = () => (rand() < 0.35 ? 1 : rand() < 0.65 ? 0 : -1);
+    // Elite-OVR diminishing returns: already-elite young stars (86~92+) grow much more slowly
+    if (player.ovr >= 91) {
+      tierBase = Math.min(tierBase, rand() < 0.35 ? 1 : 0);
+    } else if (player.ovr >= 86) {
+      tierBase = Math.max(0, tierBase - 1);
+    }
 
-    deltas.off = Math.max(0, tierBase + bonus + jitter());
-    deltas.sht = Math.max(0, tierBase + (rand() < 0.45 ? 1 : 0) + (facilityYouthBonus > 0 ? 1 : 0));
-    deltas.iq = Math.max(1, tierBase + (rand() < 0.5 ? 1 : 0));
-    deltas.ply = Math.max(0, tierBase + jitter());
-    deltas.def = Math.max(0, tierBase + (devBoost > 0 ? 1 : 0) + jitter());
+    const bonus = (devBoost > 0 ? 1 : 0) + (facilityYouthBonus > 0 && rand() < 0.55 ? 1 : 0);
+    const jitter = () => (rand() < 0.28 ? 1 : rand() < 0.72 ? 0 : -1);
+
+    deltas.off = tierBase === 0 ? jitter() : Math.max(0, tierBase + bonus + jitter());
+    deltas.sht = tierBase === 0 ? (rand() < 0.3 ? 1 : 0) : Math.max(0, tierBase + (rand() < 0.35 ? 1 : 0) + (facilityYouthBonus > 0 ? 1 : 0));
+    deltas.iq = tierBase === 0 ? (rand() < 0.45 ? 1 : 0) : Math.max(1, tierBase + (rand() < 0.35 ? 1 : 0));
+    deltas.ply = tierBase === 0 ? jitter() : Math.max(0, tierBase + jitter());
+    deltas.def = tierBase === 0 ? jitter() : Math.max(0, tierBase + (devBoost > 0 ? 1 : 0) + jitter());
     // Athleticism peaks early (20~23), then stabilizes
-    deltas.ath = nextAge <= 22 ? Math.max(0, Math.min(3, tierBase + (rand() < 0.4 ? 1 : 0))) : rand() < 0.45 ? 1 : 0;
+    deltas.ath = nextAge <= 22 ? Math.max(0, Math.min(2, tierBase)) : rand() < 0.3 ? 1 : 0;
   }
   // ---------------- PHASE 2: PRIME PEAK & LATE BLOOMERS (AGE 25..29) ----------------
   else if (nextAge <= 29) {
-    const lateBloomer = nextAge <= 27 && player.ovr <= 83 && rand() < 0.22 + facilityYouthBonus * 0.05;
+    const lateBloomer = nextAge <= 27 && player.ovr <= 80 && rand() < 0.12 + facilityYouthBonus * 0.03;
     if (lateBloomer) {
-      deltas.off = 2 + (rand() < 0.4 ? 1 : 0);
-      deltas.sht = 2 + (rand() < 0.5 ? 1 : 0);
+      deltas.off = 2;
+      deltas.sht = 2;
       deltas.iq = 2;
-      deltas.ply = 1 + (rand() < 0.5 ? 1 : 0);
+      deltas.ply = 1;
       deltas.def = 1;
       deltas.ath = 0;
       reasonLabel = '만개형 늦깎이 전성기 진입';
     } else {
-      deltas.iq = rand() < 0.65 ? 1 : 0;
-      deltas.sht = rand() < 0.5 ? 1 : 0;
-      deltas.ply = rand() < 0.45 ? 1 : 0;
-      deltas.off = rand() < 0.38 ? 1 : rand() < 0.85 ? 0 : -1;
-      deltas.def = rand() < 0.4 ? 1 : rand() < 0.82 ? 0 : -1;
-      deltas.ath = nextAge >= 29 ? (rand() < 0.55 ? -1 : 0) : 0;
+      // Net ~0 prime maintenance: veteran BQ/shooting trade off with slight physical wear
+      deltas.iq = rand() < 0.42 ? 1 : 0;
+      deltas.sht = rand() < 0.30 ? 1 : rand() < 0.85 ? 0 : -1;
+      deltas.ply = rand() < 0.25 ? 1 : rand() < 0.80 ? 0 : -1;
+      deltas.off = rand() < 0.22 ? 1 : rand() < 0.74 ? 0 : -1;
+      deltas.def = rand() < 0.20 ? 1 : rand() < 0.72 ? 0 : -1;
+      deltas.ath = nextAge >= 28 ? (rand() < 0.60 ? -1 : 0) : rand() < 0.25 ? -1 : 0;
       reasonLabel = '전성기 기량 유지 · BQ 상승';
     }
   }

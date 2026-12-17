@@ -1,17 +1,41 @@
 import { useMemo, useState } from 'react';
-import { BarChart3, Layers, TrendingUp, Users } from 'lucide-react';
+import { BarChart3, Layers, ShieldCheck, TrendingUp, Users } from 'lucide-react';
 import {
   computePlayerAdvancedStats,
   computeTeamLineupAnalytics,
 } from '../engine/advancedAnalyticsEngine';
+import { computeLeagueHealthSnapshot } from '../engine/leagueBalanceAuditEngine';
 import { useGameStore } from '../store/gameStore';
+import { formatMillionsShort } from '../utils/format';
 
 type AdvancedSortKey = 'bpm' | 'vorp' | 'per' | 'tsPct' | 'usgPct' | 'netImpact';
 
 export function LineupAnalyticsPanel() {
-  const { teams, userTeamId, playerStats, openPlayerProfile } = useGameStore();
+  const {
+    season,
+    seasonStartYear,
+    teams,
+    cba,
+    upcomingDraftClass,
+    userTeamId,
+    playerStats,
+    openPlayerProfile,
+  } = useGameStore();
   const [selectedTeamId, setSelectedTeamId] = useState<string>(userTeamId ?? teams[0]?.id ?? 'LAL');
   const [sortBy, setSortBy] = useState<AdvancedSortKey>('bpm');
+
+  const leagueHealth = useMemo(
+    () =>
+      computeLeagueHealthSnapshot({
+        season,
+        seasonStartYear,
+        teams,
+        cba,
+        upcomingDraftClass,
+        playerStats,
+      }),
+    [season, seasonStartYear, teams, cba, upcomingDraftClass, playerStats]
+  );
 
   const selectedTeam = useMemo(
     () => teams.find((t) => t.id === selectedTeamId) ?? teams[0],
@@ -40,6 +64,73 @@ export function LineupAnalyticsPanel() {
 
   return (
     <div id="lineup-sabermetrics-lab" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* Section 0: Live League Economy & Balance Health Audit (Phase 17) */}
+      <div className="card" id="league-health-audit-card" style={{ borderColor: 'rgba(74, 222, 128, 0.3)' }}>
+        <div className="card-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <div>
+            <span className="card-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#4ade80' }}>
+              <ShieldCheck size={15} />
+              리그 경제 · 샐러리캡 · 인재 피라미드 건전성 감사 ({season})
+            </span>
+            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>
+              다시즌 장기 플레이 시 연봉 인플레이션·2차 에이프런 고착·슈퍼스타 과잉·드래프트 포지션 편향을 실시간 감시합니다.
+            </div>
+          </div>
+          <span
+            className={`badge ${leagueHealth.healthScore >= 90 ? 'badge-green' : leagueHealth.healthScore >= 75 ? 'badge-amber' : 'badge-red'}`}
+            style={{ fontSize: 12, fontWeight: 800, padding: '4px 10px' }}
+          >
+            건전성 지수 {leagueHealth.healthScore} / 100
+          </span>
+        </div>
+
+        <div
+          className="font-mono"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
+            gap: 8,
+            fontSize: 11.5,
+          }}
+        >
+          <div style={{ padding: '8px 10px', borderRadius: 8, background: '#0b1220', border: '1px solid var(--border-subtle)' }}>
+            <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>평균 페이롤 / 캡</div>
+            <div style={{ fontWeight: 800, color: '#38bdf8', marginTop: 2 }}>
+              {formatMillionsShort(leagueHealth.avgPayroll)} ({leagueHealth.avgPayrollToCapPct}%)
+            </div>
+          </div>
+          <div style={{ padding: '8px 10px', borderRadius: 8, background: '#0b1220', border: '1px solid var(--border-subtle)' }}>
+            <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>1차 / 2차 에이프런</div>
+            <div style={{ fontWeight: 800, color: '#fdb927', marginTop: 2 }}>
+              {leagueHealth.firstApronCount}팀 / {leagueHealth.secondApronCount}팀
+            </div>
+          </div>
+          <div style={{ padding: '8px 10px', borderRadius: 8, background: '#0b1220', border: '1px solid var(--border-subtle)' }}>
+            <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>평균 OVR · 연령</div>
+            <div style={{ fontWeight: 800, color: '#f8fafc', marginTop: 2 }}>
+              {leagueHealth.avgLeagueOvr} · {leagueHealth.avgAge}세
+            </div>
+          </div>
+          <div style={{ padding: '8px 10px', borderRadius: 8, background: '#0b1220', border: '1px solid var(--border-subtle)' }}>
+            <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>90+ / 85+ 스타</div>
+            <div style={{ fontWeight: 800, color: '#4ade80', marginTop: 2 }}>
+              {leagueHealth.superstars90Plus}명 / {leagueHealth.stars85Plus}명
+            </div>
+          </div>
+          <div style={{ padding: '8px 10px', borderRadius: 8, background: '#0b1220', border: '1px solid var(--border-subtle)' }}>
+            <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>로스터 인원 범위</div>
+            <div style={{ fontWeight: 800, color: '#e2e8f0', marginTop: 2 }}>
+              {leagueHealth.minRosterSize} ~ {leagueHealth.maxRosterSize}명
+            </div>
+          </div>
+          <div style={{ padding: '8px 10px', borderRadius: 8, background: '#0b1220', border: '1px solid var(--border-subtle)' }}>
+            <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>차기 드래프트 분포</div>
+            <div style={{ fontWeight: 700, color: '#cbd5e1', marginTop: 2, fontSize: 10.5 }}>
+              PG {leagueHealth.draftPosDistribution.PG} · SG {leagueHealth.draftPosDistribution.SG} · SF {leagueHealth.draftPosDistribution.SF} · PF {leagueHealth.draftPosDistribution.PF} · C {leagueHealth.draftPosDistribution.C}
+            </div>
+          </div>
+        </div>
+      </div>
       {/* Section 1: 5-Man Lineup Net Rating Comparison */}
       <div className="card">
         <div className="card-header" style={{ flexWrap: 'wrap', gap: 10 }}>
@@ -220,8 +311,15 @@ export function LineupAnalyticsPanel() {
                   <td style={{ fontFamily: 'inherit' }}>
                     <button
                       type="button"
-                      className="btn-link"
-                      style={{ fontWeight: 700, color: '#f8fafc', textAlign: 'left' }}
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        padding: 0,
+                        cursor: 'pointer',
+                        fontWeight: 700,
+                        color: '#f8fafc',
+                        textAlign: 'left',
+                      }}
                       onClick={() => openPlayerProfile(player.id)}
                     >
                       {player.name}{' '}
