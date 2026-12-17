@@ -23,6 +23,7 @@ import {
   getAgingArchetypeLabel,
 } from '../engine/progressionEngine';
 import { getYoungPlayerCeilingView } from '../engine/scoutingEngine';
+import { ARCHETYPE_TIER_META, assignPlayerArchetypes } from '../engine/archetypeEngine';
 import { useGameStore } from '../store/gameStore';
 import type {
   BadgeCategory,
@@ -321,6 +322,7 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
       ? computeOvrBreakdown(profile2K.subRatings, profile2K.badges, activePlayer.pos)
       : null;
   const agingArch = activePlayer ? classifyAgingArchetype(activePlayer) : null;
+  const archAssign = activePlayer ? assignPlayerArchetypes(activePlayer) : null;
   const hiddenNotes = activePlayer ? buildHiddenScoutingNotes(activePlayer) : null;
 
   // Include live in-progress season All-Star honors before season archival
@@ -393,6 +395,32 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
                     title="포지션 가중 30종 세부 스탯 기본 OVR + 2K 뱃지 보정"
                   >
                     기본 {ovrBreakdown.baseOvr} + 뱃지 +{ovrBreakdown.badgeBonus}
+                  </span>
+                )}
+                {archAssign && (
+                  <span
+                    id="player-primary-archetype"
+                    className="badge font-mono"
+                    style={{
+                      fontSize: 10.5,
+                      fontWeight: 800,
+                      color: ARCHETYPE_TIER_META[archAssign.primary.tier].color,
+                      border: `1px solid ${ARCHETYPE_TIER_META[archAssign.primary.tier].color}`,
+                      background: 'rgba(10, 14, 26, 0.6)',
+                    }}
+                    title={`Primary 아키타입 (${ARCHETYPE_TIER_META[archAssign.primary.tier].label}) · ${archAssign.primary.nameEn} — ${archAssign.primary.summary} · 적합도 ${archAssign.primaryFit}`}
+                  >
+                    {archAssign.primary.code} {archAssign.primary.nameKo}
+                  </span>
+                )}
+                {archAssign?.secondary && (
+                  <span
+                    id="player-secondary-archetype"
+                    className="badge badge-muted font-mono"
+                    style={{ fontSize: 10 }}
+                    title={`Secondary 아키타입 (효과 50%) · ${archAssign.secondary.nameEn} — ${archAssign.secondary.summary} · 적합도 ${archAssign.secondaryFit}`}
+                  >
+                    보조 {archAssign.secondary.code} {archAssign.secondary.nameKo}
                   </span>
                 )}
                 {agingArch && (

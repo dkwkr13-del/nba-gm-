@@ -1,5 +1,6 @@
 import type { FreeAgent, Player, PlayerSubRatings } from '../types/game';
 import { BADGE_TIER_META, ensurePlayer2KProfile } from './badgeEngine';
+import { assignPlayerArchetypes } from './archetypeEngine';
 import { classifyAgingArchetype } from './progressionEngine';
 
 /**
@@ -26,6 +27,8 @@ interface FilterContext {
   ovr: number;
   age: number;
   archetype: ReturnType<typeof classifyAgingArchetype>;
+  primaryCode: string;
+  secondaryCode: string | null;
 }
 
 type Predicate = (ctx: FilterContext) => boolean;
@@ -52,6 +55,8 @@ export const QUICK_FILTER_PRESETS: QuickFilterPreset[] = [
   { id: 'arch_iq_playmaker', label: 'BQ·리딩 장수형', hint: 'BQ·리딩 장수형 아키타입', group: 'archetype', accent: '#a855f7' },
   { id: 'arch_rim_anchor', label: '림 앵커형', hint: '림 프로텍터 앵커형 아키타입', group: 'archetype', accent: '#22c55e' },
   { id: 'arch_athletic_slasher', label: '슬래셔형', hint: '운동능력 의존 슬래셔형 아키타입', group: 'archetype', accent: '#f97316' },
+  { id: 'arch_tier_ss', label: 'SS 아키타입', hint: '슈퍼스타 계층 Primary 아키타입 (§29-A)', group: 'archetype', accent: '#fdb927' },
+  { id: 'arch_3d', label: '3&D 계열', hint: 'Primary/Secondary 가 3&D·투웨이 윙 계열 (AS-01·AS-16·RP-01)', group: 'archetype', accent: '#22c55e' },
   { id: 'ovr80', label: 'OVR 80+', hint: '종합 80 이상', group: 'profile', accent: '#e8174b' },
   { id: 'young', label: '만 24세 이하', hint: '유망주 연령대', group: 'profile', accent: '#4ade80' },
 ];
@@ -73,6 +78,8 @@ const PREDICATES: Record<string, Predicate> = {
   arch_iq_playmaker: (c) => c.archetype === 'iq_playmaker',
   arch_rim_anchor: (c) => c.archetype === 'rim_anchor',
   arch_athletic_slasher: (c) => c.archetype === 'athletic_slasher',
+  arch_tier_ss: (c) => c.primaryCode.startsWith('SS'),
+  arch_3d: (c) => [c.primaryCode, c.secondaryCode].some((x) => x === 'AS-01' || x === 'AS-16' || x === 'RP-01'),
   ovr80: (c) => c.ovr >= 80,
   young: (c) => c.age <= 24,
 };
@@ -96,7 +103,12 @@ function buildContext(subject: FilterableSubject): FilterContext {
     ovr: subject.ovr,
     age: subject.age,
     archetype: classifyAgingArchetype(pseudo),
+    primaryCode: '',
+    secondaryCode: null,
   };
+  const assigned = assignPlayerArchetypes(pseudo);
+  ctx.primaryCode = assigned.primary.code;
+  ctx.secondaryCode = assigned.secondary?.code ?? null;
   ctxCache.set(subject, ctx);
   return ctx;
 }

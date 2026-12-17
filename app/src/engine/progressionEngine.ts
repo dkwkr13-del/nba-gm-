@@ -13,43 +13,20 @@ import {
   evolvePlayerBadgesOnProgression,
   SUB_RATING_FIELDS,
 } from './badgeEngine';
+import { assignPlayerArchetypes } from './archetypeEngine';
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, Math.round(v)));
 }
 
 /**
- * Classifies a player's aging archetype from their 2K 30-attribute & tendency profile
+ * Classifies a player's aging archetype from their document-based Primary archetype (§29/§96)
  * (with clean fallback for legacy mock objects without `subRatings`).
  */
 export function classifyAgingArchetype(player: Player): AgingArchetype {
   if (player.subRatings && player.hiddenProfile) {
-    const sub = player.subRatings;
-    const tend = player.hiddenProfile.tendencies;
-    const pos = player.pos.toUpperCase();
-    const shootScore = sub.threePoint * 0.5 + sub.midRange * 0.25 + sub.offDribbleShot * 0.25;
-    const playScore = sub.passVision * 0.45 + sub.passAccuracy * 0.35 + sub.passIQ * 0.2;
-    const athScore =
-      sub.speed * 0.3 + sub.agility * 0.25 + sub.vertical * 0.25 + sub.drivingDunk * 0.2;
-    const rimScore = sub.interiorDef * 0.45 + sub.block * 0.3 + sub.boxout * 0.25;
-
-    if ((pos.includes('C') || pos.includes('PF')) && rimScore >= 82 && sub.threePoint < 78 && sub.speed < 80) {
-      return 'rim_anchor';
-    }
-    if (
-      athScore >= 81 &&
-      (sub.drivingDunk >= 78 || sub.speed >= 86) &&
-      (athScore >= shootScore + 4 || tend.shotRim >= 36)
-    ) {
-      return 'athletic_slasher';
-    }
-    if (playScore >= 80 && playScore >= shootScore - 2 && tend.passOut >= 48) {
-      return 'iq_playmaker';
-    }
-    if (shootScore >= 78 && (sub.threePoint >= 80 || sub.midRange >= 84) && tend.shotThree >= 40) {
-      return 'skill_shooter';
-    }
-    return 'balanced_two_way';
+    // 문서(§29·§95·§96) 기반 Primary 아키타입 → 5대 에이징 곡선 클래스로 매핑
+    return assignPlayerArchetypes(player).primary.agingClass;
   }
 
   // Legacy fallback for simplified test mocks without 2K subRatings
