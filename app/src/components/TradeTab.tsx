@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   ArrowRight,
+  Briefcase,
   CheckCircle2,
   Clock,
   Flame,
@@ -30,9 +31,10 @@ import {
 import { useGameStore } from '../store/gameStore';
 import type { IncomingTradeOffer, MultiTeamTradeProposal, Team } from '../types/game';
 import { formatMillions, formatMoney, getCapTier, getOvrTier } from '../utils/format';
+import { AiGmMarketPanel, PartnerGmBriefingStrip } from './AiGmMarketPanel';
 import { BuyoutMarketPanel, WaiverWirePanel, WarRoomPanel } from './DeadlineWarRoomPanels';
 
-type TradeSubTab = 'warroom' | 'machine' | 'waivers' | 'buyout' | 'block' | 'history';
+type TradeSubTab = 'warroom' | 'machine' | 'gm_market' | 'waivers' | 'buyout' | 'block' | 'history';
 type TradeMode = '2team' | '3team';
 
 function stanceMeta(stance: LiveTradeStance): { label: string; badgeClass: string } {
@@ -70,23 +72,27 @@ export function TradeTab() {
     leagueSettings,
     userTradeBlockIds,
     counterOfferDraft,
+    tradePartnerDraftId,
     executeMultiTeamTrade,
     commissionerForceTrade,
     toggleUserTradeBlock,
     shopPlayerForOffers,
     clearCounterOfferDraft,
+    clearTradePartnerDraft,
     openPlayerProfile,
   } = useGameStore();
   const userTeam = teams.find((t) => t.id === userTeamId);
   const otherTeams = useMemo(() => teams.filter((t) => t.id !== userTeamId), [teams, userTeamId]);
 
   const initialRoutes = buildRoutesFromDraft(counterOfferDraft);
-  const [subTab, setSubTab] = useState<TradeSubTab>(counterOfferDraft ? 'machine' : 'warroom');
+  const [subTab, setSubTab] = useState<TradeSubTab>(
+    counterOfferDraft || tradePartnerDraftId ? 'machine' : 'warroom'
+  );
   const [tradeMode, setTradeMode] = useState<TradeMode>(
     counterOfferDraft?.proposal.teamIds.length === 3 ? '3team' : '2team'
   );
   const [partnerBId, setPartnerBId] = useState<string>(
-    counterOfferDraft?.proposingTeamId ?? otherTeams[0]?.id ?? ''
+    counterOfferDraft?.proposingTeamId ?? tradePartnerDraftId ?? otherTeams[0]?.id ?? ''
   );
   const [partnerCId, setPartnerCId] = useState<string>(otherTeams[1]?.id ?? '');
 
@@ -97,6 +103,7 @@ export function TradeTab() {
   const [pickDest, setPickDest] = useState<Record<string, string>>(initialRoutes.pickDest);
   const [lastResponses, setLastResponses] = useState<TeamTradeAIEval[] | null>(null);
   const [appliedDraftId, setAppliedDraftId] = useState<string | null>(counterOfferDraft?.id ?? null);
+  const [appliedPartnerDraftId, setAppliedPartnerDraftId] = useState<string | null>(tradePartnerDraftId);
 
   if (counterOfferDraft && counterOfferDraft.id !== appliedDraftId) {
     const routes = buildRoutesFromDraft(counterOfferDraft);
@@ -106,6 +113,16 @@ export function TradeTab() {
     setPartnerBId(counterOfferDraft.proposingTeamId);
     setPlayerDest(routes.playerDest);
     setPickDest(routes.pickDest);
+    setLastResponses(null);
+  }
+
+  if (tradePartnerDraftId && tradePartnerDraftId !== appliedPartnerDraftId) {
+    setAppliedPartnerDraftId(tradePartnerDraftId);
+    setSubTab('machine');
+    setTradeMode('2team');
+    setPartnerBId(tradePartnerDraftId);
+    setPlayerDest({});
+    setPickDest({});
     setLastResponses(null);
   }
 
@@ -186,7 +203,8 @@ export function TradeTab() {
     teams,
     currentDate,
     seasonStartYear,
-    leagueSettings.tradeDifficulty
+    leagueSettings.tradeDifficulty,
+    cba
   );
 
   const deadlineDate = getTradeDeadlineDate(seasonStartYear);
@@ -387,6 +405,15 @@ export function TradeTab() {
             트레이드 머신
           </button>
           <button
+            id="subtab-trade-gm"
+            className={`trade-subtab-btn ${subTab === 'gm_market' ? 'active' : ''}`}
+            onClick={() => setSubTab('gm_market')}
+          >
+            <Briefcase size={14} />
+            AI 단장 성향 센터
+            <span className="badge badge-sky">{teams.length}</span>
+          </button>
+          <button
             id="subtab-trade-waivers"
             className={`trade-subtab-btn ${subTab === 'waivers' ? 'active' : ''}`}
             onClick={() => setSubTab('waivers')}
@@ -458,6 +485,16 @@ export function TradeTab() {
 
       {/* ======================== SUB-TAB 0: TRADE DEADLINE WAR ROOM ======================== */}
       {subTab === 'warroom' && <WarRoomPanel onSwitchSubTab={(t) => setSubTab(t)} />}
+
+      {/* ======================== SUB-TAB 0A: AI GM TENDENCIES & MARKET CENTER ======================== */}
+      {subTab === 'gm_market' && (
+        <AiGmMarketPanel
+          onSelectTradePartner={(tid) => {
+            clearTradePartnerDraft();
+            openNegotiationFromBlock(tid);
+          }}
+        />
+      )}
 
       {/* ======================== SUB-TAB 0B: 48-HOUR WAIVER WIRE ======================== */}
       {subTab === 'waivers' && <WaiverWirePanel />}
@@ -567,6 +604,11 @@ export function TradeTab() {
             </div>
 
             <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {/* Live Partner AI GM Tendency Briefing Strip */}
+              <PartnerGmBriefingStrip
+                partnerTeams={tradeMode === '3team' ? [safePartnerB, safePartnerC] : [safePartnerB]}
+              />
+
               {/* Per-Team Simultaneous CBA Salary & Roster Cards */}
               <div
                 style={{
@@ -745,13 +787,27 @@ export function TradeTab() {
                         </strong>
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
-                        기조: {ev.direction}
+                        노선: {ev.marketTierLabel ?? ev.direction}
+                        {ev.gmArchetypeLabel ? ` · ${ev.gmArchetypeLabel}` : ''}
                         {!hasAssets
                           ? ' · 선수나 드래프트 픽을 선택해 제안을 구성하세요'
                           : panicWindow && ev.liveStance === 'Seller'
                             ? ' · 🔥 데드라인 패닉 할인 적용'
                             : ''}
                       </div>
+                      {hasAssets && ev.tendencyNotes && ev.tendencyNotes.length > 0 && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
+                          {ev.tendencyNotes.map((note) => (
+                            <span
+                              key={note}
+                              className="badge badge-sky"
+                              style={{ fontSize: 10, padding: '2px 6px' }}
+                            >
+                              {note}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   );
                 })}

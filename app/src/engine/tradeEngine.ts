@@ -7,6 +7,22 @@ import type {
   Team,
 } from '../types/game';
 import { computeTeamOvr, formatMillions } from '../utils/format';
+import { buildTeamGmProfile, computeGmTradeModifiers } from './gmTendencyEngine';
+
+const DEFAULT_EVAL_CBA: CBAConfig = {
+  salaryFloor: 148_464_900,
+  salaryCap: 164_961_000,
+  luxuryTax: 200_428_000,
+  firstApron: 208_780_000,
+  secondApron: 221_785_000,
+  nonTaxMle: 15_164_000,
+  taxMle: 6_090_000,
+  roomMle: 9_443_000,
+  bae: 5_499_000,
+  twoWaySalary: 681_484,
+  vetMinCapHit: 3_634_153,
+  tradeCashLimit: 7_500_000,
+};
 
 export interface TradePickItem {
   year: string;
@@ -43,6 +59,9 @@ export interface TeamTradeAIEval {
   gmName: string;
   direction: string;
   liveStance: LiveTradeStance;
+  marketTierLabel?: string;
+  gmArchetypeLabel?: string;
+  tendencyNotes?: string[];
   accepted: boolean;
   valueGiven: number;
   valueReceived: number;
@@ -505,7 +524,8 @@ export function evaluateMultiTeamTradeAI(
   allTeams: Team[],
   currentDate: string,
   seasonStartYear = 2026,
-  tradeDifficulty: import('../types/game').TradeDifficulty = 'realistic'
+  tradeDifficulty: import('../types/game').TradeDifficulty = 'realistic',
+  cba: CBAConfig = DEFAULT_EVAL_CBA
 ): MultiTeamTradeEvaluationResult {
   const panic = isDeadlinePanicWindow(currentDate, seasonStartYear);
   const diffDelta = tradeDifficulty === 'casual' ? -0.09 : tradeDifficulty === 'hardcore' ? 0.09 : 0;
@@ -518,6 +538,7 @@ export function evaluateMultiTeamTradeAI(
 
     const dir = team.gm.direction;
     const liveStance = getTeamLiveStance(team, allTeams);
+    const gmProfile = buildTeamGmProfile(team, allTeams, cba, seasonStartYear);
 
     const outPlayers = proposal.playerTransfers
       .filter((t) => t.fromTeamId === tid)
@@ -532,30 +553,75 @@ export function evaluateMultiTeamTradeAI(
     const outPicks = proposal.pickTransfers.filter((t) => t.fromTeamId === tid);
     const inPicks = proposal.pickTransfers.filter((t) => t.toTeamId === tid);
 
-    let valueReceived =
-      inPlayers.reduce((sum, p) => sum + playerTradeValue(p, dir, liveStance), 0) +
-      inPicks.reduce((sum, pk) => sum + pickTradeValue(pk, dir, liveStance, seasonStartYear), 0);
+    const gmMods = computeGmTradeModifiers(gmProfile, inPlayers, outPlayers);
+    const tendencyNotes: string[] = [];
 
-    const valueGiven =
-      outPlayers.reduce((sum, p) => sum + playerTradeValue(p, dir, liveStance), 0) +
-      outPicks.reduce((sum, pk) => sum + pickTradeValue(pk, dir, liveStance, seasonStartYear), 0);
+    // Blend archetype multipliers gently with base player/pick values
+    const adjustedPlayerVal = (p: Player, isIncoming: boolean): number => {
+      let v = playerTradeValue(p, dir, liveStance);
+      if (isIncoming) {
+        if (p.ovr >= 83) v *= 0.65 + gmMods.starMult * 0.35;
+        if (p.age <= 23) v *= 0.65 + gmMods.youthMult * 0.35;
+      }
+      return Math.round(v);
+    };
+    const adjustedPickVal = (pk: { year: string; round: '1R' | '2R' }): number => {
+      const base = pickTradeValue(pk, dir, liveStance, seasonStartYear);
+      return Math.round(base * (0.65 + gmMods.pickMult * 0.35));
+    };
+
+    let valueReceived =
+      inPlayers.reduce((sum, p) => sum + adjustedPlayerVal(p, true), 0) +
+      inPicks.reduce((sum, pk) => sum + adjustedPickVal(pk), 0);
+
+    let valueGiven =
+      outPlayers.reduce((sum, p) => sum + adjustedPlayerVal(p, false), 0) +
+      outPicks.reduce((sum, pk) => sum + adjustedPickVal(pk), 0);
+
+    // Trade Block discount: team actively shopping a veteran values keeping them slightly less
+    if (gmMods.tradeBlockDiscount > 0 && valueGiven > 0) {
+      valueGiven = Math.round(valueGiven * (1 - gmMods.tradeBlockDiscount));
+      tendencyNotes.push(`🏷️ 트레이드 블록 매물 협상 유연화 (${gmMods.tradeBlockOutNames.join(', ')})`);
+    }
+
+    // Team Need Fit Bonus (e.g., 3PT shooter / rim protector / young core)
+    if (gmMods.needMatchBonusRatio > 0 && valueReceived > 0) {
+      valueReceived = Math.round(valueReceived * (1 + gmMods.needMatchBonusRatio));
+      tendencyNotes.push(
+        `🎯 팀 니즈 충족 (${gmMods.matchedNeeds.join(', ')}) +${Math.round(gmMods.needMatchBonusRatio * 100)}%`
+      );
+    }
+
+    // Asset hoarder / future-picks orientation note when receiving 1R picks
+    if (inPicks.some((pk) => pk.round === '1R') && gmProfile.futurePicksScore >= 65) {
+      tendencyNotes.push(`📦 1R 픽 고평가 성향 (Future Picks ${gmProfile.futurePicksScore}%)`);
+    }
 
     // Salary relief bonus if team dumps significant money while over luxury tax
     const outSal = outPlayers.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
     const inSal = inPlayers.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
-    if (team.payroll >= 200_428_000 && outSal - inSal >= 6_000_000) {
-      valueReceived += Math.round(((outSal - inSal) / 1_000_000) * 8);
+    if (team.payroll >= cba.luxuryTax && outSal - inSal >= 6_000_000) {
+      valueReceived += Math.round(((outSal - inSal) / 1_000_000) * gmMods.capReliefBonusPerM);
+      tendencyNotes.push(`💰 사치세·에이프런 절감 보너스 (${formatMillions(outSal - inSal)} 감축)`);
     }
 
     const ratio = valueGiven > 0 ? valueReceived / valueGiven : 1.5;
 
-    // Franchise cornerstone protection
+    // Franchise cornerstone & untouchable protection
     const givingSuperstar = outPlayers.some((p) => p.ovr >= 91 && p.age <= 31);
     let threshold = givingSuperstar ? 1.28 : 0.96;
 
+    if (!givingSuperstar && gmMods.untouchableThresholdPenalty > 0) {
+      threshold += gmMods.untouchableThresholdPenalty;
+      tendencyNotes.push(`🔒 언터처블 보호 적용 (${gmMods.untouchableOutNames.join(', ')})`);
+    } else if (givingSuperstar) {
+      tendencyNotes.push(`👑 프랜차이즈 슈퍼스타 코어 보호`);
+    }
+
     // §84-B Deadline Panic: sellers become more willing to deal veterans near deadline
     if (panic && liveStance === 'Seller' && !givingSuperstar) {
-      threshold = 0.9;
+      threshold = Math.min(threshold, 0.9);
+      tendencyNotes.push(`⏰ 트레이드 데드라인 임박 패닉 매각`);
     }
 
     // Apply LeagueSettings tradeDifficulty modifier
@@ -565,13 +631,17 @@ export function evaluateMultiTeamTradeAI(
 
     let comment = '';
     if (accepted) {
-      comment = `GM ${team.gm.name} (${team.abbr} · ${liveStance}): "우리 팀의 [${dir}] 기조와 맞는 합리적인 딜입니다. 승인합니다!"`;
-    } else if (givingSuperstar) {
-      comment = `GM ${team.gm.name} (${team.abbr}): "프랜차이즈 코어 슈퍼스타를 내주려면 압도적인 1라운드 픽과 젊은 핵심 패키지가 필요합니다."`;
+      comment = `GM ${team.gm.name} (${team.abbr} · ${gmProfile.marketTierLabel}): "${gmMods.matchedNeeds.length > 0 ? `필요했던 [${gmMods.matchedNeeds[0]}] 보강과 ` : ''}우리 구단의 [${gmProfile.gmArchetypeLabel}] 방향성에 부합하는 딜입니다. 승인합니다!"`;
+    } else if (givingSuperstar || gmMods.untouchableOutNames.length > 0) {
+      const protectedNames =
+        gmMods.untouchableOutNames.length > 0
+          ? gmMods.untouchableOutNames.join(', ')
+          : '프랜차이즈 코어 슈퍼스타';
+      comment = `GM ${team.gm.name} (${team.abbr}): "${protectedNames}는 구단 언터처블 핵심 자산입니다. 압도적인 1라운드 픽과 젊은 코어 패키지가 아니면 불가합니다."`;
     } else if (ratio >= threshold - 0.14) {
-      comment = `GM ${team.gm.name} (${team.abbr}): "거의 근접했지만 가치가 살짝 부족합니다. 드래프트 픽이나 로테이션 자원을 보태 주세요."`;
+      comment = `GM ${team.gm.name} (${team.abbr}): "거의 근접했지만 가치가 살짝 부족합니다. ${gmProfile.futurePicksScore >= 60 ? '드래프트 픽이나 유망주를' : '즉시전력 로테이션 자원이나 픽을'} 조금 더 보태 주세요."`;
     } else {
-      comment = `GM ${team.gm.name} (${team.abbr}): "현재 제안은 우리 구단에 불리합니다. 협상이 어렵습니다."`;
+      comment = `GM ${team.gm.name} (${team.abbr}): "현재 제안은 우리 구단의 [${gmProfile.marketTierLabel}] 노선과 맞지 않습니다. 협상이 어렵습니다."`;
     }
 
     evaluations.push({
@@ -580,6 +650,9 @@ export function evaluateMultiTeamTradeAI(
       gmName: team.gm.name,
       direction: dir,
       liveStance,
+      marketTierLabel: gmProfile.marketTierLabel,
+      gmArchetypeLabel: gmProfile.gmArchetypeLabel,
+      tendencyNotes,
       accepted,
       valueGiven,
       valueReceived,

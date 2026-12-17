@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowUp,
   BarChart3,
+  Briefcase,
   Eye,
   Flame,
   Globe,
@@ -19,8 +20,9 @@ import {
 import { useGameStore } from '../store/gameStore';
 import type { Team } from '../types/game';
 import { formatMillionsShort, formatMoney, getCapTier, getOvrTier } from '../utils/format';
+import { AiGmMarketPanel } from './AiGmMarketPanel';
 
-type LeagueSubTab = 'power' | 'advanced' | 'teams';
+type LeagueSubTab = 'power' | 'gm_market' | 'advanced' | 'teams';
 type PowerSortKey = 'powerScore' | 'netRtg' | 'ortg' | 'drtg' | 'pace' | 'sos';
 type AdvSortKey = 'per' | 'tsPct' | 'efgPct' | 'usgPct' | 'gameScore' | 'ppg';
 
@@ -217,6 +219,14 @@ export function LeagueTab() {
               주간 파워랭킹 (§88)
             </button>
             <button
+              id="btn-league-sub-gm"
+              className={`btn btn-sm ${subTab === 'gm_market' ? 'btn-primary' : ''}`}
+              onClick={() => setSubTab('gm_market')}
+            >
+              <Briefcase size={13} />
+              AI 단장 성향 &amp; 시장 동향
+            </button>
+            <button
               id="btn-league-sub-advanced"
               className={`btn btn-sm ${subTab === 'advanced' ? 'btn-primary' : ''}`}
               onClick={() => setSubTab('advanced')}
@@ -230,11 +240,11 @@ export function LeagueTab() {
               onClick={() => setSubTab('teams')}
             >
               <Globe size={13} />
-              30구단 페이롤 & 로스터
+              {teams.length}구단 페이롤 &amp; 로스터
             </button>
           </div>
 
-          {subTab !== 'advanced' && (
+          {subTab !== 'advanced' && subTab !== 'gm_market' && (
             <div className="filter-group">
               {(['ALL', 'East', 'West'] as const).map((c) => (
                 <button
@@ -250,6 +260,9 @@ export function LeagueTab() {
           )}
         </div>
       </div>
+
+      {/* SUB-TAB 1B: AI GM TENDENCIES & TRADE MARKET CENTER */}
+      {subTab === 'gm_market' && <AiGmMarketPanel />}
 
       {/* SUB-TAB 1: WEEKLY POWER RANKINGS (§88) */}
       {subTab === 'power' && (

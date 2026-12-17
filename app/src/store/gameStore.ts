@@ -316,6 +316,7 @@ interface GameStore {
   leagueTrades: LeagueTradeRecord[];
   userTradeBlockIds: string[];
   counterOfferDraft: IncomingTradeOffer | null;
+  tradePartnerDraftId: string | null;
   scouting: ScoutingState | null;
   currentAwards: SeasonAwards | null;
   seasonHistory: SeasonHistoryRecord[];
@@ -540,6 +541,10 @@ interface GameStore {
     honorsLabel: string;
     dedicationNote: string;
   }) => Promise<boolean>;
+
+  // Phase 13A: AI GM Tendencies quick-jump to Trade Machine
+  openTradeWithTeam: (teamId: string) => void;
+  clearTradePartnerDraft: () => void;
 }
 
 function buildSnapshot(state: GameStore, slotId: number, saveName?: string): PersistedGameSnapshot | null {
@@ -1329,6 +1334,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   leagueTrades: [],
   userTradeBlockIds: [],
   counterOfferDraft: null,
+  tradePartnerDraftId: null,
   scouting: createInitialScoutingState(initialData.draft2027, 2027),
   currentAwards: null,
   seasonHistory: [],
@@ -2121,6 +2127,23 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   clearCounterOfferDraft: () => set({ counterOfferDraft: null }),
+
+  openTradeWithTeam: (teamId: string) => {
+    const state = get();
+    const target = state.teams.find((t) => t.id === teamId);
+    if (!target || target.id === state.userTeamId) return;
+    set({
+      tradePartnerDraftId: teamId,
+      counterOfferDraft: null,
+      activeTab: 'trade',
+      toast: {
+        message: `🤝 ${target.name} (${target.abbr} · GM ${target.gm.name})와의 트레이드 협상 테이블을 열었습니다.`,
+        tone: 'info',
+      },
+    });
+  },
+
+  clearTradePartnerDraft: () => set({ tradePartnerDraftId: null }),
 
   executeMultiTeamTrade: async (proposal) => {
     const state = get();
