@@ -14,6 +14,7 @@ import { computeTeamOvr } from '../utils/format';
 import { resolveContractOnSeasonRollover } from './contractEngine';
 import { buildExpiringFreeAgentMeta, buildFaPriorityProfile } from './freeAgencyEngine';
 import { computeTeamStaffSynergy } from './frontOfficeEngine';
+import { computeRealisticPlayerProgression } from './progressionEngine';
 import { advanceRookieCeilingForNewSeason, buildInitialRookieCeiling } from './scoutingEngine';
 
 // 2026-27 rookie scale 1st round salaries (120% scale, picks 1..30)
@@ -592,43 +593,20 @@ export function rolloverToNextSeason(
     const keptPlayers: Player[] = [];
     for (const p of t.players) {
       const nextAge = p.age + 1;
-      if (nextAge >= 39 && (p.ovr < 82 || nextAge >= 42)) {
+      const prog = computeRealisticPlayerProgression({
+        player: p,
+        devBoost,
+        facilityYouthBonus,
+      });
+
+      if (prog.shouldRetire) {
         retiredNames.push(`${p.name} (${t.abbr})`);
         retiredPlayers.push({ id: p.id, name: p.name, teamId: t.id, ovr: p.ovr });
         continue;
       }
 
-      // §55-A Growth / Decline (+ Phase 12C Training Facility Lv.4+ youth bonus)
-      let delta = 0;
-      let reasonLabel = '전성기 기량 유지';
-      if (p.rookieMeta && p.rookieMeta.yearsPro < 4 && p.ovr < p.rookieMeta.trueCeiling) {
-        const gap = p.rookieMeta.trueCeiling - p.ovr;
-        const baseStep = Math.max(1, Math.min(5, Math.round(gap * 0.34)));
-        delta = Math.max(0, baseStep + Math.floor(Math.random() * 3) - 1) + (devBoost > 0 ? 1 : 0) + facilityYouthBonus;
-        reasonLabel = facilityYouthBonus > 0 ? '루키 잠재력 폭발 + 시설 보너스' : '루키 잠재력 개화';
-      } else if (nextAge <= 22) {
-        delta = Math.floor(Math.random() * 4) + 1 + devBoost + facilityYouthBonus;
-        reasonLabel = facilityYouthBonus > 0 ? '유망주 급성장 + 트레이닝 시설' : '유망주 성장 구간';
-      } else if (nextAge <= 25) {
-        delta = Math.floor(Math.random() * 3) + 1 + (devBoost >= 1 ? 1 : 0) + (facilityYouthBonus > 0 && Math.random() < 0.65 ? 1 : 0);
-        reasonLabel = facilityYouthBonus > 0 ? '젊은 코어 성장 + 시설 보너스' : '젊은 코어 기량 상승';
-      } else if (nextAge <= 29) {
-        delta = Math.floor(Math.random() * 3) - 1;
-        reasonLabel = delta > 0 ? '전성기 커리어 하이' : delta < 0 ? '소폭 폼 저하' : '전성기 기량 유지';
-      } else if (nextAge <= 31) {
-        delta = -Math.floor(Math.random() * 2) - 1;
-        reasonLabel = '30대 초반 완만한 노화';
-      } else if (nextAge <= 34) {
-        delta = -Math.floor(Math.random() * 2) - 2;
-        reasonLabel = '베테랑 체력·운동능력 하락';
-      } else {
-        delta = -Math.floor(Math.random() * 3) - 2;
-        reasonLabel = '노장 뚜렷한 에이징 커브';
-      }
-
-      const nextOvr = Math.max(65, Math.min(98, p.ovr + delta));
-      const actualDelta = nextOvr - p.ovr;
-      const bump = (v: number) => Math.max(50, Math.min(99, v + actualDelta));
+      const nextOvr = prog.nextOvr;
+      const actualDelta = prog.ovrDelta;
       const nextRookieMeta = advanceRookieCeilingForNewSeason(p, nextOvr, actualDelta);
 
       const rolloverContract = resolveContractOnSeasonRollover(p, nextYearStart, newCba);
@@ -647,14 +625,7 @@ export function rolloverToNextSeason(
             ? `${t.abbr} 루키 스케일 만료 RFA (QO 부여)`
             : `${t.abbr} 계약 만료 UFA (${faMeta.birdRights === 'full_bird' ? '풀 버드권' : faMeta.birdRights === 'early_bird' ? '얼리 버드권' : '논-버드'})`,
           ovr: nextOvr,
-          ratings: {
-            off: bump(p.ratings.off),
-            def: bump(p.ratings.def),
-            sht: bump(p.ratings.sht),
-            ply: bump(p.ratings.ply),
-            ath: bump(p.ratings.ath),
-            iq: bump(p.ratings.iq),
-          },
+          ratings: prog.nextRatings,
           prevTeamId: t.id,
           prevSalary: p.salary,
           isRfa: faMeta.isRfa,
@@ -680,7 +651,9 @@ export function rolloverToNextSeason(
           prevOvr: p.ovr,
           nextOvr,
           delta: actualDelta,
-          reasonLabel,
+          reasonLabel: prog.reasonLabel,
+          ratingDiffSummary: prog.ratingDiffSummary,
+          agingArchetype: prog.agingArchetype,
         });
       }
 
@@ -698,14 +671,7 @@ export function rolloverToNextSeason(
         lastPlayedDate: undefined,
         loadManagement: p.loadManagement === 'rest_next' ? 'normal' : p.loadManagement,
         rookieMeta: nextRookieMeta,
-        ratings: {
-          off: bump(p.ratings.off),
-          def: bump(p.ratings.def),
-          sht: bump(p.ratings.sht),
-          ply: bump(p.ratings.ply),
-          ath: bump(p.ratings.ath),
-          iq: bump(p.ratings.iq),
-        },
+        ratings: prog.nextRatings,
       });
     }
 

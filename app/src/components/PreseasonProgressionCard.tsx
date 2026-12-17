@@ -1,5 +1,6 @@
 import { Building2, Dumbbell, HeartPulse, Sparkles, TrendingDown, TrendingUp, UserPlus, X } from 'lucide-react';
 import { computeFacilityBonuses } from '../engine/businessEngine';
+import { classifyAgingArchetype, getAgingArchetypeLabel } from '../engine/progressionEngine';
 import { useGameStore } from '../store/gameStore';
 
 export function PreseasonProgressionCard({ compact = false }: { compact?: boolean }) {
@@ -26,11 +27,11 @@ export function PreseasonProgressionCard({ compact = false }: { compact?: boolea
   const youngProspects = [...team.players]
     .filter((p) => !p.isTwoWay && p.age <= 25)
     .sort((a, b) => b.ovr - a.ovr)
-    .slice(0, 4);
+    .slice(0, 5);
   const agingVets = [...team.players]
-    .filter((p) => !p.isTwoWay && p.age >= 30)
-    .sort((a, b) => b.age - a.age)
-    .slice(0, 3);
+    .filter((p) => !p.isTwoWay && p.age >= 27)
+    .sort((a, b) => b.age - a.age || b.ovr - a.ovr)
+    .slice(0, 5);
 
   return (
     <div id="preseason-progression-card" className="panel" style={{ borderColor: 'rgba(56, 189, 248, 0.35)' }}>
@@ -45,8 +46,8 @@ export function PreseasonProgressionCard({ compact = false }: { compact?: boolea
         <h2 className="panel-title">
           <Sparkles size={16} color="#38bdf8" />
           {hasReport
-            ? `${preseasonReport!.season} 프리시즌 선수 성장 · 쇠퇴 변화 리포트`
-            : '구단 시설 시너지 & 오프시즌 성장 · 에이징 전망'}
+            ? `${preseasonReport!.season} 프리시즌 현실적 성장 · 쇠퇴 변화 리포트`
+            : '구단 시설 시너지 & 현실적 NBA 성장 · 에이징 커브 전망'}
         </h2>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
           <button
@@ -114,15 +115,30 @@ export function PreseasonProgressionCard({ compact = false }: { compact?: boolea
           </div>
         </div>
 
+        {/* Realistic Multi-Attribute Aging Engine Note */}
+        <div
+          style={{
+            fontSize: 11.5,
+            color: 'var(--text-secondary)',
+            padding: '8px 12px',
+            borderRadius: 8,
+            background: 'rgba(15, 23, 42, 0.55)',
+            border: '1px solid var(--border-subtle)',
+          }}
+        >
+          <strong style={{ color: '#38bdf8' }}>현실적 NBA 6대 능력치 독립 성장 · 노화 엔진 (§55) 적용 중:</strong>{' '}
+          신체 능력(<span className="font-mono">ATH · DEF</span>)은 30대 초반부터 먼저 하락하는 반면, 기술·농구 지능(<span className="font-mono">SHT · IQ · PLY</span>)은 30대 중후반까지 유지·상승합니다. 유망주는 브레이크아웃/꾸준한 성장/정체기 변수를 가지며, <span className="font-mono">OVR 90+</span> 슈퍼스타 롱제비티와 대형 부상 <span className="font-mono">ATH</span> 여파가 반영됩니다.
+        </div>
+
         {/* Actual Preseason Rollover Report OR Season-1 Growth Outlook */}
         {hasReport && preseasonReport ? (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 12 }}>
             {/* User Team Changes */}
             <div className="settings-card" style={{ padding: '12px 14px' }}>
               <div style={{ fontWeight: 800, fontSize: 13, marginBottom: 8, color: '#4ade80' }}>
-                우리 구단 선수 OVR 변화 ({preseasonReport.userChanges.length}명)
+                우리 구단 선수 OVR · 세부 능력치 변화 ({preseasonReport.userChanges.length}명)
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 210, overflowY: 'auto' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 240, overflowY: 'auto' }}>
                 {preseasonReport.userChanges.map((c) => (
                   <div
                     key={c.playerId}
@@ -130,27 +146,44 @@ export function PreseasonProgressionCard({ compact = false }: { compact?: boolea
                       display: 'flex',
                       justifyContent: 'space-between',
                       alignItems: 'center',
+                      gap: 8,
                       fontSize: 12,
-                      padding: '5px 8px',
+                      padding: '6px 8px',
                       borderRadius: 6,
                       background: 'rgba(15, 23, 42, 0.65)',
                     }}
                   >
-                    <div>
-                      <button
-                        type="button"
-                        className="btn-link"
-                        style={{ fontWeight: 700 }}
-                        onClick={() => openPlayerProfile(c.playerId)}
-                      >
-                        {c.name}
-                      </button>{' '}
-                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                        ({c.pos} · {c.age}세 · {c.reasonLabel})
-                      </span>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="player-link"
+                          style={{ fontWeight: 700 }}
+                          onClick={() => openPlayerProfile(c.playerId)}
+                        >
+                          {c.name}
+                        </button>
+                        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                          ({c.pos} · {c.age}세)
+                        </span>
+                        {c.agingArchetype && (
+                          <span className="badge badge-sky" style={{ fontSize: 9.5 }}>
+                            {getAgingArchetypeLabel(c.agingArchetype)}
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
+                        {c.reasonLabel}
+                        {c.ratingDiffSummary && (
+                          <span className="font-mono" style={{ marginLeft: 6, color: '#38bdf8' }}>
+                            [{c.ratingDiffSummary}]
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <span
                       className={`badge font-mono ${c.delta > 0 ? 'badge-green' : c.delta < 0 ? 'badge-red' : 'badge-muted'}`}
+                      style={{ flexShrink: 0 }}
                     >
                       {c.prevOvr} → {c.nextOvr} ({c.delta > 0 ? `+${c.delta}` : c.delta})
                     </span>
@@ -195,39 +228,119 @@ export function PreseasonProgressionCard({ compact = false }: { compact?: boolea
             </div>
           </div>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 10 }}>
             <div className="settings-card" style={{ padding: '10px 12px' }}>
-              <div style={{ fontSize: 12.5, fontWeight: 800, color: '#4ade80', marginBottom: 6 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 800, color: '#4ade80', marginBottom: 8 }}>
                 <TrendingUp size={13} style={{ display: 'inline', marginRight: 4 }} />
-                차기 오프시즌 핵심 성장 기대주 (25세 이하)
+                차기 오프시즌 핵심 성장 기대주 (25세 이하 · 브레이크아웃 후보)
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {youngProspects.length === 0 ? (
                   <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>25세 이하 주전 유망주 없음</span>
                 ) : (
-                  youngProspects.map((p) => (
-                    <span key={p.id} className="badge badge-green" style={{ fontSize: 11 }}>
-                      {p.name} ({p.age}세 · OVR {p.ovr}) 예상 +{bonuses.offseasonYouthBonus > 0 ? '2~5' : '1~4'}
-                    </span>
-                  ))
+                  youngProspects.map((p) => {
+                    const arch = classifyAgingArchetype(p);
+                    return (
+                      <div
+                        key={p.id}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '5px 8px',
+                          borderRadius: 6,
+                          background: 'rgba(15, 23, 42, 0.55)',
+                          fontSize: 11.5,
+                        }}
+                      >
+                        <div>
+                          <button
+                            type="button"
+                            className="player-link"
+                            style={{ fontWeight: 700 }}
+                            onClick={() => openPlayerProfile(p.id)}
+                          >
+                            {p.name}
+                          </button>{' '}
+                          <span style={{ color: 'var(--text-muted)' }}>({p.age}세 · OVR {p.ovr})</span>
+                          <span className="badge badge-sky" style={{ marginLeft: 6, fontSize: 9.5 }}>
+                            {getAgingArchetypeLabel(arch)}
+                          </span>
+                        </div>
+                        <span className="badge badge-green font-mono" style={{ fontSize: 10.5 }}>
+                          예상 +{bonuses.offseasonYouthBonus > 0 ? '1~5' : '0~4'}
+                        </span>
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </div>
 
             <div className="settings-card" style={{ padding: '10px 12px' }}>
-              <div style={{ fontSize: 12.5, fontWeight: 800, color: '#fb7185', marginBottom: 6 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 800, color: '#fb7185', marginBottom: 8 }}>
                 <TrendingDown size={13} style={{ display: 'inline', marginRight: 4 }} />
-                차기 오프시즌 에이징 관리 대상 (30세 이상)
+                전성기 · 베테랑 에이징 커브 관리 (27세+ · 유형별 롱제비티)
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {agingVets.length === 0 ? (
-                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>30세 이상 노화 위험 베테랑 없음</span>
+                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>27세 이상 핵심 전성기·베테랑 없음</span>
                 ) : (
-                  agingVets.map((p) => (
-                    <span key={p.id} className="badge badge-amber" style={{ fontSize: 11 }}>
-                      {p.name} ({p.age}세 · OVR {p.ovr}) 예상 -1~-3
-                    </span>
-                  ))
+                  agingVets.map((p) => {
+                    const arch = classifyAgingArchetype(p);
+                    const isGraceful = arch === 'skill_shooter' || arch === 'iq_playmaker';
+                    const isSuperstar = p.ovr >= 90;
+                    const isPrime = p.age < 30;
+                    const note = isSuperstar
+                      ? '슈퍼스타 롱제비티 (SHT·IQ 유지)'
+                      : isPrime
+                        ? '전성기 유지 · BQ 상승 구간'
+                        : isGraceful
+                          ? '완만 에이징 (ATH↓ · SHT 유지)'
+                          : arch === 'athletic_slasher'
+                            ? 'ATH 하락 주의 (급감 위험)'
+                            : '표준 에이징 (ATH·DEF 하락)';
+                    return (
+                      <div
+                        key={p.id}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '5px 8px',
+                          borderRadius: 6,
+                          background: 'rgba(15, 23, 42, 0.55)',
+                          fontSize: 11.5,
+                        }}
+                      >
+                        <div>
+                          <button
+                            type="button"
+                            className="player-link"
+                            style={{ fontWeight: 700 }}
+                            onClick={() => openPlayerProfile(p.id)}
+                          >
+                            {p.name}
+                          </button>{' '}
+                          <span style={{ color: 'var(--text-muted)' }}>({p.age}세 · OVR {p.ovr})</span>
+                          <span
+                            className={`badge ${isGraceful || isSuperstar ? 'badge-sky' : 'badge-amber'}`}
+                            style={{ marginLeft: 6, fontSize: 9.5 }}
+                          >
+                            {getAgingArchetypeLabel(arch)}
+                          </span>
+                        </div>
+                        <span
+                          className={`badge ${isPrime || isSuperstar ? 'badge-green' : isGraceful ? 'badge-amber' : 'badge-red'}`}
+                          style={{ fontSize: 10 }}
+                        >
+                          {note}
+                        </span>
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </div>
@@ -237,3 +350,4 @@ export function PreseasonProgressionCard({ compact = false }: { compact?: boolea
     </div>
   );
 }
+

@@ -681,6 +681,13 @@ export interface PlayerSeasonStats {
   fta?: number;
 }
 
+export type PlayoffAdjustmentId =
+  | 'balanced_default'
+  | 'double_star'
+  | 'small_ball_switch'
+  | 'run_off_3pt'
+  | 'attack_paint';
+
 export interface PlayoffSeries {
   id: string;
   round: 0 | 1 | 2 | 3 | 4; // 0 = Play-In, 1 = R1, 2 = Semis, 3 = Conf Finals, 4 = NBA Finals
@@ -695,6 +702,8 @@ export interface PlayoffSeries {
   bestOf: 1 | 7;
   winnerId: string | null;
   lastGame?: GameResult;
+  highAdjustment?: PlayoffAdjustmentId;
+  lowAdjustment?: PlayoffAdjustmentId;
 }
 
 export interface PlayoffState {
@@ -1509,6 +1518,13 @@ export interface ExtensionOfferInput {
   hasNtc: boolean;
 }
 
+export type AgingArchetype =
+  | 'skill_shooter'
+  | 'iq_playmaker'
+  | 'rim_anchor'
+  | 'athletic_slasher'
+  | 'balanced_two_way';
+
 export interface PlayerProgressionChange {
   playerId: string;
   name: string;
@@ -1520,6 +1536,8 @@ export interface PlayerProgressionChange {
   nextOvr: number;
   delta: number;
   reasonLabel: string;
+  ratingDiffSummary?: string;
+  agingArchetype?: AgingArchetype;
 }
 
 export interface PreseasonProgressionReport {
@@ -1605,6 +1623,48 @@ export interface GmCareerState {
   pendingReview: SeasonEndCareerReview | null;
 }
 
+export type LeagueRecordKey =
+  | 'single_game_pts'
+  | 'single_game_reb'
+  | 'single_game_ast'
+  | 'single_game_3pm'
+  | 'single_game_blk'
+  | 'single_game_stl'
+  | 'playoff_game_pts'
+  | 'team_season_wins';
+
+export interface LeagueRecordEntry {
+  key: LeagueRecordKey;
+  title: string;
+  category: 'single_game' | 'playoff' | 'team_season';
+  value: number;
+  unitLabel: string;
+  holderName: string;
+  teamAbbr: string;
+  opponentAbbr?: string;
+  date: string;
+  season: string;
+  isUserEraRecord: boolean; // true if broken during user's live simulation
+}
+
+export interface RetiredJerseyEntry {
+  id: string;
+  teamId: string;
+  teamAbbr: string;
+  jerseyNumber: number;
+  playerName: string;
+  playerId?: string;
+  retiredSeason: string;
+  honorsLabel: string;
+  dedicationNote: string;
+  isUserInducted?: boolean;
+}
+
+export interface LeagueRecordsState {
+  records: LeagueRecordEntry[];
+  retiredJerseys: RetiredJerseyEntry[];
+}
+
 export interface PersistedGameSnapshot {
   meta: SaveSlotMeta;
   state: {
@@ -1642,6 +1702,7 @@ export interface PersistedGameSnapshot {
     business?: TeamBusinessState | null;
     gmCareer?: GmCareerState | null;
     preseasonReport?: PreseasonProgressionReport | null;
+    leagueRecords?: LeagueRecordsState | null;
   };
 }
 

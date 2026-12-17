@@ -119,7 +119,13 @@ import {
   createInitialNbaCupState,
   reconstructNbaCupFromSchedule,
 } from '../engine/nbaCupEngine';
-import { advancePlayoffRound, initializePlayoffs, sortConferenceStandings } from '../engine/playoffs';
+import {
+  advancePlayoffRound,
+  initializePlayoffs,
+  simSinglePlayoffSeriesGame,
+  sortConferenceStandings,
+} from '../engine/playoffs';
+import { getPlayoffAdjustmentMeta } from '../engine/playoffTacticsEngine';
 import { generateSeasonSchedule, generateSeasonScheduleBundle, getSeasonCalendarMeta } from '../engine/schedule';
 import {
   advanceScoutingByDate,
@@ -201,9 +207,17 @@ import type {
   ExtensionOfferInput,
   GmCareerState,
   LeagueRealignmentMove,
+  LeagueRecordsState,
+  PlayoffAdjustmentId,
   PreseasonProgressionReport,
   TeamBusinessState,
 } from '../types/game';
+import {
+  createInitialLeagueRecordsState,
+  retireFranchiseJersey,
+  updateRecordsFromGameResult,
+  updateTeamSeasonWinsRecord,
+} from '../engine/recordsEngine';
 import {
   applyExtensionSigning,
   resolvePlayerOptionDecision,
@@ -514,6 +528,18 @@ interface GameStore {
     choice: { action: 'stay' } | { action: 'switch'; offerId: string }
   ) => Promise<void>;
   dismissPreseasonReport: () => void;
+
+  // Phase 12B: Playoff Tactical Adjustments, All-Time League Records & Jersey Retirement
+  leagueRecords: LeagueRecordsState;
+  setPlayoffSeriesAdjustment: (seriesId: string, adjustmentId: PlayoffAdjustmentId) => void;
+  simSinglePlayoffGame: (seriesId: string) => Promise<void>;
+  retireJerseyForUserTeam: (input: {
+    jerseyNumber: number;
+    playerName: string;
+    playerId?: string;
+    honorsLabel: string;
+    dedicationNote: string;
+  }) => Promise<boolean>;
 }
 
 function buildSnapshot(state: GameStore, slotId: number, saveName?: string): PersistedGameSnapshot | null {
@@ -570,6 +596,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       business: state.business,
       gmCareer: state.gmCareer,
       preseasonReport: state.preseasonReport,
+      leagueRecords: state.leagueRecords,
     },
   };
 }
@@ -656,6 +683,7 @@ function runSimulationUntil(
     : reconstructNbaCupFromSchedule(state.season, nextTeams, nextSchedule, state.seasonStartYear);
   const nextShowcaseResults: Record<string, GameResult> = { ...state.showcaseResults };
   const nextStats: Record<string, PlayerSeasonStats> = structuredClone(state.playerStats);
+  let nextRecords: LeagueRecordsState = state.leagueRecords ?? createInitialLeagueRecordsState();
   const newResults: GameResult[] = [];
   const newLogs: ActivityLog[] = [];
   const newInbox: InboxMessage[] = [];
@@ -719,6 +747,23 @@ function runSimulationUntil(
       g.homeScore = res.homeScore;
       g.awayScore = res.awayScore;
       resultsByGameId.set(g.id, res);
+
+      if (!g.isPreseason) {
+        const recUpdate = updateRecordsFromGameResult({
+          state: nextRecords,
+          result: res,
+          season: state.season,
+        });
+        nextRecords = recUpdate.state;
+        for (const br of recUpdate.brokenRecords) {
+          newLogs.unshift({
+            id: `log-rec-${br.key}-${g.id}`,
+            date: g.date,
+            type: 'system',
+            message: `🏆 [NBA 역대 신기록!] ${br.holderName} (${br.teamAbbr}) — ${br.title} ${br.value}${br.unitLabel} 경신!`,
+          });
+        }
+      }
 
       if (
         isCupKnockout ||
@@ -836,6 +881,21 @@ function runSimulationUntil(
 
   if (allRegPlayed) {
     nextPhase = '플레이오프';
+    const winRec = updateTeamSeasonWinsRecord({
+      state: nextRecords,
+      teams: nextTeams,
+      season: state.season,
+      date: targetDate,
+    });
+    nextRecords = winRec.state;
+    if (winRec.broken) {
+      newLogs.unshift({
+        id: `log-rec-wins-${Date.now()}`,
+        date: targetDate,
+        type: 'system',
+        message: `🏆 [NBA 역대 팀 신기록!] ${winRec.broken.holderName} — 단일 시즌 ${winRec.broken.value}승 경신!`,
+      });
+    }
     if (!nextPlayoffs) {
       nextPlayoffs = initializePlayoffs(nextTeams);
       playoffsJustStarted = true;
@@ -1102,6 +1162,7 @@ function runSimulationUntil(
     development: nextDevelopment,
     deadlineMarket: marketAdvance.market,
     business: nextBusiness,
+    leagueRecords: nextRecords,
     logs: [...newLogs, ...state.logs].slice(0, 200),
     gamePhase: nextPhase,
     playoffs: nextPlayoffs,
@@ -1285,6 +1346,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   gmCareer: createInitialGmCareerState(),
   careerReviewModalOpen: false,
   preseasonReport: null,
+  leagueRecords: createInitialLeagueRecordsState(),
   logs: [],
   activeTab: 'home',
   selectedPlayerId: null,
@@ -1382,6 +1444,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       gmCareer: createInitialGmCareerState(),
       careerReviewModalOpen: false,
       preseasonReport: null,
+      leagueRecords: createInitialLeagueRecordsState(),
       logs: [initLog],
       activeTab: 'home',
       selectedPlayerId: null,
@@ -2897,6 +2960,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       lockerRoom: sim.lockerRoom,
       development: sim.development,
       business: sim.business,
+      leagueRecords: sim.leagueRecords,
       deadlineMarket: sim.deadlineMarket,
       logs: sim.logs,
       activeTab: 'trade',
@@ -2947,6 +3011,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       lockerRoom: sim.lockerRoom,
       development: sim.development,
       business: sim.business,
+      leagueRecords: sim.leagueRecords,
       deadlineMarket: sim.deadlineMarket,
       logs: sim.logs,
       activeTab: 'allstar',
@@ -3087,6 +3152,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       lockerRoom: sim.lockerRoom,
       development: sim.development,
       business: sim.business,
+      leagueRecords: sim.leagueRecords,
       deadlineMarket: sim.deadlineMarket,
       logs: sim.logs,
       toast: {
@@ -3140,6 +3206,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       lockerRoom: sim.lockerRoom,
       development: sim.development,
       business: sim.business,
+      leagueRecords: sim.leagueRecords,
       deadlineMarket: sim.deadlineMarket,
       logs: sim.logs,
       activeBoxScore: sim.latestUserGame,
@@ -3386,6 +3453,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         lockerRoom: sim.lockerRoom,
         development: sim.development,
       business: sim.business,
+      leagueRecords: sim.leagueRecords,
         deadlineMarket: sim.deadlineMarket,
         logs: sim.logs,
         liveMatch: null,
@@ -3470,6 +3538,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       lockerRoom: sim.lockerRoom,
       development: sim.development,
       business: sim.business,
+      leagueRecords: sim.leagueRecords,
       deadlineMarket: sim.deadlineMarket,
       logs: sim.logs,
       activeTab: 'standings',
@@ -3622,6 +3691,27 @@ export const useGameStore = create<GameStore>((set, get) => ({
           })
         : state.frontOffice;
 
+    let nextRecordsPo = state.leagueRecords ?? createInitialLeagueRecordsState();
+    const recordLogsPo: ActivityLog[] = [];
+    for (const ser of nextPo.series) {
+      if (ser.lastGame) {
+        const recRes = updateRecordsFromGameResult({
+          state: nextRecordsPo,
+          result: ser.lastGame,
+          season: state.season,
+        });
+        nextRecordsPo = recRes.state;
+        for (const br of recRes.brokenRecords) {
+          recordLogsPo.push({
+            id: `log-rec-po-${br.key}-${ser.id}-${Date.now()}`,
+            date: nextDate,
+            type: 'system',
+            message: `🏆 [NBA 플레이오프 신기록!] ${br.holderName} (${br.teamAbbr}) — ${br.title} ${br.value}${br.unitLabel} 달성!`,
+          });
+        }
+      }
+    }
+
     set({
       currentDate: nextDate,
       gamePhase: nextPo.stage === 'complete' ? '오프시즌' : '플레이오프',
@@ -3631,8 +3721,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       seasonHistory: nextHistory,
       careerStats: nextCareer,
       frontOffice: nextFoPo,
+      leagueRecords: nextRecordsPo,
       inbox: [...extraInbox, ...state.inbox].slice(0, 80),
       logs: [
+        ...recordLogsPo,
         ...scoutAdv.logs,
         { id: `log-po-${Date.now()}`, date: nextDate, type: 'system' as const, message: logMsg },
         ...state.logs,
@@ -4976,6 +5068,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
         development: restoredDevelopment,
         deadlineMarket: restoredDeadlineMarket,
         leagueSettings: normalizeLeagueSettings(snap.state.leagueSettings),
+        business:
+          snap.state.business ??
+          (restoredUserTeam ? createInitialBusinessState(restoredUserTeam) : null),
+        gmCareer: snap.state.gmCareer ?? createInitialGmCareerState(),
+        preseasonReport: snap.state.preseasonReport ?? null,
+        leagueRecords: snap.state.leagueRecords ?? createInitialLeagueRecordsState(),
         activeTab: 'home',
         selectedPlayerId: null,
         profilePlayerId: null,
@@ -6023,6 +6121,150 @@ export const useGameStore = create<GameStore>((set, get) => ({
         dismissed: true,
       },
     });
+  },
+
+  setPlayoffSeriesAdjustment: (seriesId, adjustmentId) => {
+    const state = get();
+    if (!state.playoffs || !state.userTeamId) return;
+    const meta = getPlayoffAdjustmentMeta(adjustmentId);
+    const updatedSeries = state.playoffs.series.map((s) => {
+      if (s.id !== seriesId) return s;
+      if (s.highSeedId === state.userTeamId) {
+        return { ...s, highAdjustment: adjustmentId };
+      }
+      if (s.lowSeedId === state.userTeamId) {
+        return { ...s, lowAdjustment: adjustmentId };
+      }
+      return s;
+    });
+    set({
+      playoffs: {
+        ...state.playoffs,
+        series: updatedSeries,
+      },
+      toast: {
+        message: `🎯 플레이오프 시리즈 전술 변경: [${meta.shortTitle}] 적용 완료!`,
+        tone: 'info',
+      },
+    });
+  },
+
+  simSinglePlayoffGame: async (seriesId) => {
+    const state = get();
+    if (!state.playoffs) return;
+    const target = state.playoffs.series.find((s) => s.id === seriesId);
+    if (!target || target.winnerId) return;
+
+    const nextDate = addDaysIso(state.currentDate, 2);
+    const updatedTarget = simSinglePlayoffSeriesGame(target, state.teams, nextDate);
+    const nextSeriesList = state.playoffs.series.map((s) =>
+      s.id === seriesId ? updatedTarget : s
+    );
+
+    let nextRecords = state.leagueRecords ?? createInitialLeagueRecordsState();
+    const extraLogs: ActivityLog[] = [];
+    if (updatedTarget.lastGame) {
+      const recRes = updateRecordsFromGameResult({
+        state: nextRecords,
+        result: updatedTarget.lastGame,
+        season: state.season,
+      });
+      nextRecords = recRes.state;
+      for (const br of recRes.brokenRecords) {
+        extraLogs.push({
+          id: `log-rec-po1-${br.key}-${Date.now()}`,
+          date: nextDate,
+          type: 'system',
+          message: `🏆 [NBA 플레이오프 신기록!] ${br.holderName} (${br.teamAbbr}) — ${br.title} ${br.value}${br.unitLabel} 경신!`,
+        });
+      }
+    }
+
+    const gameNum = updatedTarget.highWins + updatedTarget.lowWins;
+    const hi = state.teams.find((t) => t.id === updatedTarget.highSeedId);
+    const lo = state.teams.find((t) => t.id === updatedTarget.lowSeedId);
+    const scoreStr = updatedTarget.lastGame
+      ? `${updatedTarget.lastGame.awayTeamId} ${updatedTarget.lastGame.awayScore} - ${updatedTarget.lastGame.homeScore} ${updatedTarget.lastGame.homeTeamId}`
+      : '';
+    const logMsg = `[${updatedTarget.label} G${gameNum}] ${scoreStr} (시리즈 ${hi?.abbr ?? updatedTarget.highSeedId} ${updatedTarget.highWins}-${updatedTarget.lowWins} ${lo?.abbr ?? updatedTarget.lowSeedId})`;
+
+    set({
+      currentDate: nextDate,
+      playoffs: {
+        ...state.playoffs,
+        series: nextSeriesList,
+      },
+      leagueRecords: nextRecords,
+      activeBoxScore: updatedTarget.lastGame ?? state.activeBoxScore,
+      logs: [
+        ...extraLogs,
+        { id: `log-po-g-${seriesId}-${gameNum}-${Date.now()}`, date: nextDate, type: 'game' as const, message: logMsg },
+        ...state.logs,
+      ].slice(0, 200),
+      toast: {
+        message: updatedTarget.winnerId
+          ? `🏆 ${updatedTarget.label} 종료! 시리즈 승자 확정 (${updatedTarget.winnerId})`
+          : `🏀 ${logMsg}`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  retireJerseyForUserTeam: async (input) => {
+    const state = get();
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    if (!userTeam) return false;
+    const baseRecords = state.leagueRecords ?? createInitialLeagueRecordsState();
+    const res = retireFranchiseJersey({
+      state: baseRecords,
+      teamId: userTeam.id,
+      teamAbbr: userTeam.abbr,
+      jerseyNumber: input.jerseyNumber,
+      playerName: input.playerName,
+      playerId: input.playerId,
+      season: state.season,
+      honorsLabel: input.honorsLabel,
+      dedicationNote: input.dedicationNote,
+    });
+    if (!res.added) {
+      set({
+        toast: { message: res.error ?? '영구결번 등록에 실패했습니다.', tone: 'error' },
+      });
+      return false;
+    }
+
+    const log: ActivityLog = {
+      id: `log-retire-jersey-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: `🏛️ [${userTeam.abbr} 구단 영구결번 헌액] #${res.added.jerseyNumber} ${res.added.playerName} — ${res.added.honorsLabel}`,
+    };
+    const inboxMsg: InboxMessage = {
+      id: `msg-retire-jersey-${Date.now()}`,
+      date: state.currentDate,
+      category: 'media',
+      senderName: `${userTeam.name} 홍보실`,
+      senderRole: '프랜차이즈 공식 발표',
+      subject: `🏛️ ${userTeam.abbr} #${res.added.jerseyNumber} ${res.added.playerName} 영구결번 식전 행사 완료!`,
+      body: `${userTeam.name} 홈 아레나 천장에 #${res.added.jerseyNumber} ${res.added.playerName} 선수의 영구결번 배너가 영구 헌액되었습니다.\n\n• 주요 업적: ${res.added.honorsLabel}\n• 헌정 문구: ${res.added.dedicationNote}\n• 헌액 시즌: ${res.added.retiredSeason}`,
+      read: false,
+      requiresAction: false,
+      quickLinkTab: 'archive',
+      quickLinkLabel: '영구결번실 보기',
+    };
+
+    set({
+      leagueRecords: res.state,
+      logs: [log, ...state.logs].slice(0, 200),
+      inbox: [inboxMsg, ...state.inbox].slice(0, 80),
+      toast: {
+        message: `🏛️ ${userTeam.abbr} #${res.added.jerseyNumber} ${res.added.playerName} 영구결번 헌액 완료!`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+    return true;
   },
 }));
 

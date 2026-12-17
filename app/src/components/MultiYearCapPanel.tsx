@@ -288,7 +288,7 @@ export function MultiYearCapPanel() {
                   <td>
                     <button
                       type="button"
-                      className="btn-link"
+                      className="player-link"
                       style={{ fontWeight: 700, textAlign: 'left' }}
                       onClick={() => openPlayerProfile(row.player.id)}
                     >

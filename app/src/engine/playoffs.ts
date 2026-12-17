@@ -1,5 +1,6 @@
-import type { PlayoffSeries, PlayoffState, Team } from '../types/game';
+import type { PlayoffAdjustmentId, PlayoffSeries, PlayoffState, Team } from '../types/game';
 import { simulateMatch } from './matchEngine';
+import { chooseAiSeriesAdjustment } from './playoffTacticsEngine';
 
 export function sortConferenceStandings(teams: Team[], conference: 'East' | 'West'): Team[] {
   return teams
@@ -91,34 +92,52 @@ function getTeam(teams: Team[], id: string): Team {
   return teams.find((t) => t.id === id)!;
 }
 
-function playSeriesToCompletion(s: PlayoffSeries, teams: Team[], date: string): PlayoffSeries {
+export function simSinglePlayoffSeriesGame(
+  s: PlayoffSeries,
+  teams: Team[],
+  date: string
+): PlayoffSeries {
   if (s.winnerId) return s;
   const needed = s.bestOf === 1 ? 1 : 4;
-  let highWins = s.highWins;
-  let lowWins = s.lowWins;
-  let lastGame = s.lastGame;
-  let g = highWins + lowWins;
+  const g = s.highWins + s.lowWins + 1;
+  const highIsHome = s.bestOf === 1 || [1, 2, 5, 7].includes(g);
+  const highTeam = getTeam(teams, s.highSeedId);
+  const lowTeam = getTeam(teams, s.lowSeedId);
+  const home = highIsHome ? highTeam : lowTeam;
+  const away = highIsHome ? lowTeam : highTeam;
 
-  while (highWins < needed && lowWins < needed) {
-    g++;
-    const highIsHome = s.bestOf === 1 || [1, 2, 5, 7].includes(g);
-    const home = getTeam(teams, highIsHome ? s.highSeedId : s.lowSeedId);
-    const away = getTeam(teams, highIsHome ? s.lowSeedId : s.highSeedId);
-    const res = simulateMatch(`${s.id}-g${g}`, date, home, away, false, true, `${s.label} G${g}`);
-    lastGame = res;
-    const highWon =
-      (highIsHome && res.homeScore > res.awayScore) || (!highIsHome && res.awayScore > res.homeScore);
-    if (highWon) highWins++;
-    else lowWins++;
-  }
+  const highAdj: PlayoffAdjustmentId = s.highAdjustment ?? chooseAiSeriesAdjustment(highTeam, lowTeam);
+  const lowAdj: PlayoffAdjustmentId = s.lowAdjustment ?? chooseAiSeriesAdjustment(lowTeam, highTeam);
+
+  const res = simulateMatch(`${s.id}-g${g}`, date, home, away, false, true, `${s.label} G${g}`, {
+    seriesAdjustments: {
+      home: highIsHome ? highAdj : lowAdj,
+      away: highIsHome ? lowAdj : highAdj,
+    },
+  });
+
+  const highWon =
+    (highIsHome && res.homeScore > res.awayScore) || (!highIsHome && res.awayScore > res.homeScore);
+  const highWins = s.highWins + (highWon ? 1 : 0);
+  const lowWins = s.lowWins + (highWon ? 0 : 1);
 
   return {
     ...s,
     highWins,
     lowWins,
-    winnerId: highWins >= needed ? s.highSeedId : s.lowSeedId,
-    lastGame,
+    highAdjustment: highAdj,
+    lowAdjustment: lowAdj,
+    winnerId: highWins >= needed ? s.highSeedId : lowWins >= needed ? s.lowSeedId : null,
+    lastGame: res,
   };
+}
+
+function playSeriesToCompletion(s: PlayoffSeries, teams: Team[], date: string): PlayoffSeries {
+  let current = s;
+  while (!current.winnerId) {
+    current = simSinglePlayoffSeriesGame(current, teams, date);
+  }
+  return current;
 }
 
 export function advancePlayoffRound(playoffs: PlayoffState, teams: Team[], date: string): PlayoffState {

@@ -1,8 +1,9 @@
-import type { GameResult, Player, PlayerBoxLine, Team } from '../types/game';
+import type { GameResult, Player, PlayerBoxLine, PlayoffAdjustmentId, Team } from '../types/game';
 import { getGLeagueAdaptationMultiplier } from './analyticsDevEngine';
 import { computeTeamStaffSynergy } from './frontOfficeEngine';
 import { hasMinuteRestriction, shouldRestPlayerForGame } from './medicalEngine';
 import { computeChemistryMatchModifier } from './narrativeEngine';
+import { computeSeriesAdjustmentModifiers } from './playoffTacticsEngine';
 
 function randNormal(): number {
   let u = 0;
@@ -219,6 +220,10 @@ export function simulateMatch(
     awayB2B?: boolean;
     eventType?: GameResult['eventType'];
     eventLabel?: string;
+    seriesAdjustments?: {
+      home?: PlayoffAdjustmentId;
+      away?: PlayoffAdjustmentId;
+    };
   }
 ): GameResult {
   const homeRot = getAvailableRotation(homeTeam, Boolean(matchOpts?.homeB2B), isPlayoff);
@@ -226,6 +231,27 @@ export function simulateMatch(
 
   const homeStr = computeTeamStrength(homeTeam, homeRot, true);
   const awayStr = computeTeamStrength(awayTeam, awayRot, false);
+
+  if (isPlayoff && matchOpts?.seriesAdjustments) {
+    const hMod = computeSeriesAdjustmentModifiers(
+      homeTeam,
+      awayTeam,
+      matchOpts.seriesAdjustments.home,
+      matchOpts.seriesAdjustments.away
+    );
+    const aMod = computeSeriesAdjustmentModifiers(
+      awayTeam,
+      homeTeam,
+      matchOpts.seriesAdjustments.away,
+      matchOpts.seriesAdjustments.home
+    );
+    homeStr.off += hMod.offDelta;
+    homeStr.def += hMod.defDelta;
+    homeStr.paceDelta += hMod.paceDelta;
+    awayStr.off += aMod.offDelta;
+    awayStr.def += aMod.defDelta;
+    awayStr.paceDelta += aMod.paceDelta;
+  }
 
   const leagueAvg = (isPlayoff ? 109.5 : 114.2) + (homeStr.paceDelta + awayStr.paceDelta) * 0.5;
   const homeExp = leagueAvg + (homeStr.off - awayStr.def) * 0.68;
