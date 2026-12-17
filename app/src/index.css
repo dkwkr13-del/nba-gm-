@@ -2039,6 +2039,48 @@ button {
   max-height: 238px;
   display: block;
 }
+.court-token-slide {
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+.court-ball-slide {
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+@keyframes courtTrapPulse {
+  0%, 100% {
+    opacity: 0.92;
+    stroke-width: 1.5;
+  }
+  50% {
+    opacity: 0.45;
+    stroke-width: 2.3;
+  }
+}
+.court-trap-pulse {
+  animation: courtTrapPulse 1.4s ease-in-out infinite;
+}
+@keyframes courtDashFlow {
+  from {
+    stroke-dashoffset: 14;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.court-shot-arc {
+  animation: courtDashFlow 0.7s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .court-token-slide,
+  .court-ball-slide {
+    transition: none;
+  }
+  .court-trap-pulse,
+  .court-shot-arc {
+    animation: none;
+  }
+}
 .live-wp-box {
   padding: 10px 12px;
   flex: 1;

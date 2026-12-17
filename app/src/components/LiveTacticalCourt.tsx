@@ -516,6 +516,7 @@ export function LiveTacticalCourt({ liveMatch, homeTeam, awayTeam }: LiveTactica
               {/* Pass Trajectory Vector */}
               {passerToken && liveMatch.lastAction && (
                 <line
+                  className="court-shot-arc"
                   x1={toSvgX(passerToken.x)}
                   y1={toSvgY(passerToken.y)}
                   x2={toSvgX(liveMatch.lastAction.x)}
@@ -530,6 +531,7 @@ export function LiveTacticalCourt({ liveMatch, homeTeam, awayTeam }: LiveTactica
               {/* Shot Trajectory Vector to Hoop */}
               {liveMatch.lastAction && liveMatch.lastAction.kind === 'shot' && (
                 <line
+                  className={liveMatch.lastAction.made ? undefined : 'court-shot-arc'}
                   x1={toSvgX(liveMatch.lastAction.x)}
                   y1={toSvgY(liveMatch.lastAction.y)}
                   x2={160}
@@ -546,6 +548,7 @@ export function LiveTacticalCourt({ liveMatch, homeTeam, awayTeam }: LiveTactica
               {doubleTrapLine && (
                 <g>
                   <line
+                    className="court-shot-arc"
                     x1={toSvgX(doubleTrapLine.from.x)}
                     y1={toSvgY(doubleTrapLine.from.y)}
                     x2={toSvgX(doubleTrapLine.to.x)}
@@ -554,47 +557,59 @@ export function LiveTacticalCourt({ liveMatch, homeTeam, awayTeam }: LiveTactica
                     strokeWidth="2"
                     strokeDasharray="3 2"
                   />
-                  <circle
-                    cx={toSvgX(doubleTrapLine.target.x)}
-                    cy={toSvgY(doubleTrapLine.target.y)}
-                    r="16"
-                    fill="rgba(232, 23, 75, 0.14)"
-                    stroke="#e8174b"
-                    strokeWidth="1.5"
-                    strokeDasharray="3 2"
-                  />
-                  <text
-                    x={toSvgX(doubleTrapLine.target.x)}
-                    y={toSvgY(doubleTrapLine.target.y) - 18}
-                    textAnchor="middle"
-                    fill="#fb7185"
-                    fontSize="8.5"
-                    fontWeight="800"
+                  <g
+                    className="court-token-slide"
+                    style={{
+                      transform: `translate(${toSvgX(doubleTrapLine.target.x)}px, ${toSvgY(doubleTrapLine.target.y)}px)`,
+                    }}
                   >
-                    2x TRAP
-                  </text>
+                    <circle
+                      className="court-trap-pulse"
+                      cx={0}
+                      cy={0}
+                      r="16"
+                      fill="rgba(232, 23, 75, 0.14)"
+                      stroke="#e8174b"
+                      strokeWidth="1.5"
+                      strokeDasharray="3 2"
+                    />
+                    <text
+                      x={0}
+                      y={-18}
+                      textAnchor="middle"
+                      fill="#fb7185"
+                      fontSize="8.5"
+                      fontWeight="800"
+                    >
+                      2x TRAP
+                    </text>
+                  </g>
                 </g>
               )}
 
-              {/* 5 Defensive Player Tokens (Diamonds/Hollow Rings) */}
+              {/* 5 Defensive Player Tokens (Smooth CSS Transform Slide) */}
               {defTokens.map((t) => {
                 const cx = toSvgX(t.x);
                 const cy = toSvgY(t.y);
                 const isLock = matchupDefId === t.player.playerId;
                 return (
-                  <g key={`def-${t.player.playerId}`}>
+                  <g
+                    key={`def-${t.player.playerId}`}
+                    className="court-token-slide"
+                    style={{ transform: `translate(${cx}px, ${cy}px)` }}
+                  >
                     {isLock && (
-                      <circle cx={cx} cy={cy} r="12.5" fill="none" stroke="#fdb927" strokeWidth="1.6" strokeDasharray="2 2" />
+                      <circle cx={0} cy={0} r="12.5" fill="none" stroke="#fdb927" strokeWidth="1.6" strokeDasharray="2 2" />
                     )}
                     <circle
-                      cx={cx}
-                      cy={cy}
+                      cx={0}
+                      cy={0}
                       r="8.5"
                       fill="#0f172a"
                       stroke={defTeam.colors.primary || '#94a3b8'}
                       strokeWidth="2"
                     />
-                    <text x={cx} y={cy + 3} textAnchor="middle" fill="#cbd5e1" fontSize="7" fontWeight="700">
+                    <text x={0} y={3} textAnchor="middle" fill="#cbd5e1" fontSize="7" fontWeight="700">
                       {t.player.pos.split('/')[0]}
                     </text>
                     <title>{`${defTeam.abbr} 수비 · ${t.player.name} (DEF ${t.player.ratings.def} · 체력 ${Math.round(t.player.stamina)}%)`}</title>
@@ -602,18 +617,22 @@ export function LiveTacticalCourt({ liveMatch, homeTeam, awayTeam }: LiveTactica
                 );
               })}
 
-              {/* 5 Offensive Player Tokens (Solid Team-Colored Circles) */}
+              {/* 5 Offensive Player Tokens (Smooth CSS Transform Slide) */}
               {offTokens.map((t) => {
                 const cx = toSvgX(t.x);
                 const cy = toSvgY(t.y);
                 const isShooter = liveMatch.lastAction?.shooterId === t.player.playerId;
                 const isFocus = userOnOffense && liveMatch.userCoaching.focusPlayerId === t.player.playerId;
                 return (
-                  <g key={`off-${t.player.playerId}`}>
+                  <g
+                    key={`off-${t.player.playerId}`}
+                    className="court-token-slide"
+                    style={{ transform: `translate(${cx}px, ${cy}px)` }}
+                  >
                     {(isShooter || isFocus) && (
                       <circle
-                        cx={cx}
-                        cy={cy}
+                        cx={0}
+                        cy={0}
                         r="13.5"
                         fill="none"
                         stroke={isShooter ? '#fdb927' : '#38bdf8'}
@@ -622,17 +641,17 @@ export function LiveTacticalCourt({ liveMatch, homeTeam, awayTeam }: LiveTactica
                       />
                     )}
                     <circle
-                      cx={cx}
-                      cy={cy}
+                      cx={0}
+                      cy={0}
                       r="9.5"
                       fill={offTeam.colors.primary || '#38bdf8'}
                       stroke="#f8fafc"
                       strokeWidth="1.4"
                     />
-                    <text x={cx} y={cy + 3} textAnchor="middle" fill="#ffffff" fontSize="7.2" fontWeight="800">
+                    <text x={0} y={3} textAnchor="middle" fill="#ffffff" fontSize="7.2" fontWeight="800">
                       {t.player.pos.split('/')[0]}
                     </text>
-                    <text x={cx} y={cy + 18} textAnchor="middle" fill="#e2e8f0" fontSize="7.3" fontWeight="700">
+                    <text x={0} y={18} textAnchor="middle" fill="#e2e8f0" fontSize="7.3" fontWeight="700">
                       {shortSurname(t.player.name)}
                     </text>
                     <title>{`${offTeam.abbr} 공격 · ${t.player.name} (${t.player.pts}P · 체력 ${Math.round(t.player.stamina)}%)`}</title>
@@ -640,16 +659,16 @@ export function LiveTacticalCourt({ liveMatch, homeTeam, awayTeam }: LiveTactica
                 );
               })}
 
-              {/* Live Basketball Icon */}
+              {/* Live Basketball Icon (Smooth CSS Transform Slide) */}
               {liveMatch.lastAction && (
-                <circle
-                  cx={toSvgX(liveMatch.lastAction.x) + 8}
-                  cy={toSvgY(liveMatch.lastAction.y) - 8}
-                  r="4.2"
-                  fill="#f97316"
-                  stroke="#0a0e1a"
-                  strokeWidth="1"
-                />
+                <g
+                  className="court-ball-slide"
+                  style={{
+                    transform: `translate(${toSvgX(liveMatch.lastAction.x) + 8}px, ${toSvgY(liveMatch.lastAction.y) - 8}px)`,
+                  }}
+                >
+                  <circle cx={0} cy={0} r="4.2" fill="#f97316" stroke="#0a0e1a" strokeWidth="1" />
+                </g>
               )}
             </g>
           )}
