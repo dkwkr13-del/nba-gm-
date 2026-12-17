@@ -1282,7 +1282,7 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
                 </span>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 8, fontSize: 11.5, lineHeight: 1.5, color: 'var(--text-secondary)' }}>
+              <div id="player-hidden-notes-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gridAutoRows: '1fr', gap: 8, fontSize: 11.5, lineHeight: 1.5, color: 'var(--text-secondary)' }}>
                 <div style={{ padding: '8px 10px', borderRadius: 6, background: 'rgba(10, 14, 26, 0.55)', border: '1px solid var(--border-subtle)' }}>
                   <div style={{ fontWeight: 700, color: '#fb7185', marginBottom: 3 }}>🩺 메디컬 · 내구성 추정</div>
                   {hiddenNotes.medicalEstimate}

@@ -15,7 +15,9 @@ import {
   getLoadManagementLabel,
   getUpcomingBackToBackDates,
 } from '../engine/medicalEngine';
+import { applyQuickFilters } from '../engine/playerFilterEngine';
 import { useGameStore } from '../store/gameStore';
+import { PlayerQuickFilterBar } from './PlayerQuickFilterBar';
 import type { InjuryRehabProtocol, LoadManagementPlan, Player } from '../types/game';
 import { formatMoney, getOvrTier } from '../utils/format';
 
@@ -67,6 +69,7 @@ export function RosterTab() {
     waivePlayer,
   } = useGameStore();
   const [sortBy, setSortBy] = useState<SortKey>('salary');
+  const [quickFilters, setQuickFilters] = useState<string[]>([]);
   const team = teams.find((t) => t.id === userTeamId);
 
   const upcomingB2Bs = useMemo(
@@ -88,6 +91,9 @@ export function RosterTab() {
       twoWays: team.players.filter((p) => p.isTwoWay).sort(cmp),
     };
   }, [team, sortBy]);
+
+  const shownStandard = useMemo(() => applyQuickFilters(standard, quickFilters), [standard, quickFilters]);
+  const shownTwoWays = useMemo(() => applyQuickFilters(twoWays, quickFilters), [twoWays, quickFilters]);
 
   if (!team) return null;
 
@@ -181,6 +187,14 @@ export function RosterTab() {
             </div>
           </div>
 
+          <PlayerQuickFilterBar
+            idPrefix="roster"
+            pool={team.players}
+            active={quickFilters}
+            onChange={setQuickFilters}
+            matchedCount={shownStandard.length + shownTwoWays.length}
+          />
+
           <div className="table-wrap">
             <table className="data-table">
               <thead>
@@ -195,7 +209,7 @@ export function RosterTab() {
                 </tr>
               </thead>
               <tbody>
-                {standard.map((p) => {
+                {shownStandard.map((p) => {
                   const isSel = selectedPlayer?.id === p.id;
                   const fat = Math.round(p.fatigue ?? 0);
                   const plan = p.loadManagement ?? 'normal';
@@ -312,7 +326,7 @@ export function RosterTab() {
                   </tr>
                 )}
 
-                {twoWays.map((p) => {
+                {shownTwoWays.map((p) => {
                   const isSel = selectedPlayer?.id === p.id;
                   const fat = Math.round(p.fatigue ?? 0);
                   return (

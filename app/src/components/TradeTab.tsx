@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { applyQuickFilters } from '../engine/playerFilterEngine';
+import { PlayerQuickFilterBar } from './PlayerQuickFilterBar';
 import {
   ArrowLeftRight,
   ArrowRight,
@@ -127,6 +129,7 @@ export function TradeTab() {
   }
 
   // Filters for Trade Block & History
+  const [tradeQuickFilters, setTradeQuickFilters] = useState<string[]>([]);
   const [blockFilter, setBlockFilter] = useState<'all' | 'Seller' | 'Watcher' | 'expiring'>('all');
   const [historyFilter, setHistoryFilter] = useState<'all' | 'multi' | 'ai' | 'user'>('all');
 
@@ -892,6 +895,21 @@ export function TradeTab() {
             </div>
           </div>
 
+          {/* 2K 퀵 필터 — 모든 팀 컬럼의 선수 테이블에 공통 적용 */}
+          <div className="panel" style={{ marginBottom: 10 }}>
+            <PlayerQuickFilterBar
+              idPrefix="trade"
+              pool={activeTeams.flatMap((t) => t.players.filter((p) => !p.isTwoWay))}
+              active={tradeQuickFilters}
+              onChange={setTradeQuickFilters}
+              matchedCount={activeTeams.reduce(
+                (n, t) => n + applyQuickFilters(t.players.filter((p) => !p.isTwoWay), tradeQuickFilters).length,
+                0
+              )}
+              compact
+            />
+          </div>
+
           {/* 2-Team or 3-Team Asset Selector Columns */}
           <div className={tradeMode === '3team' ? 'trade-teams-grid-3' : 'trade-teams-grid-2'}>
             {activeTeams.map((team, idx) => {
@@ -933,8 +951,10 @@ export function TradeTab() {
                         </tr>
                       </thead>
                       <tbody>
-                        {[...team.players]
-                          .filter((p) => !p.isTwoWay)
+                        {applyQuickFilters(
+                          [...team.players].filter((p) => !p.isTwoWay),
+                          tradeQuickFilters
+                        )
                           .sort((a, b) => b.salary - a.salary)
                           .map((p) => {
                             const destId = playerDest[p.id];

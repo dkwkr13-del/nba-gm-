@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { applyQuickFilters } from '../engine/playerFilterEngine';
+import { PlayerQuickFilterBar } from './PlayerQuickFilterBar';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -102,6 +104,7 @@ export function FreeAgentsTab() {
   const [posFilter, setPosFilter] = useState<'ALL' | 'PG' | 'SG' | 'SF' | 'PF' | 'C'>('ALL');
   const [marketFilter, setMarketFilter] = useState<MarketFilter>('all');
   const [query, setQuery] = useState('');
+  const [quickFilters, setQuickFilters] = useState<string[]>([]);
   const [selectedFaId, setSelectedFaId] = useState<string | null>(null);
   const [builderMode, setBuilderMode] = useState<BuilderMode>('direct');
 
@@ -186,8 +189,9 @@ export function FreeAgentsTab() {
           fa.note.toLowerCase().includes(q) ||
           (fa.prevTeamId ?? '').toLowerCase().includes(q)
       )
+      .filter((fa) => applyQuickFilters([fa], quickFilters).length > 0)
       .sort((a, b) => b.ovr - a.ovr || b.askingSalary - a.askingSalary);
-  }, [freeAgents, posFilter, marketFilter, query, userTeamId]);
+  }, [freeAgents, posFilter, marketFilter, query, userTeamId, quickFilters]);
 
   const selectedFa: FreeAgent | null = useMemo(() => {
     if (selectedFaId) {
@@ -685,6 +689,14 @@ export function FreeAgentsTab() {
                 <option value="C">C</option>
               </select>
             </div>
+
+            <PlayerQuickFilterBar
+              idPrefix="fa"
+              pool={freeAgents}
+              active={quickFilters}
+              onChange={setQuickFilters}
+              matchedCount={filteredFAs.length}
+            />
 
             <div className="table-wrap" style={{ maxHeight: 620, overflowY: 'auto' }}>
               <table className="data-table">
