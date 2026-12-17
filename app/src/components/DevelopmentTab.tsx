@@ -21,6 +21,7 @@ import {
 import { computeTeamStaffSynergy, ensureTeamStaff } from '../engine/frontOfficeEngine';
 import { useGameStore } from '../store/gameStore';
 import type { TrainingFocus } from '../types/game';
+import { PreseasonProgressionCard } from './PreseasonProgressionCard';
 import { getOvrTier } from '../utils/format';
 
 export function DevelopmentTab() {
@@ -72,6 +73,9 @@ export function DevelopmentTab() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      {/* Phase 12C: Facility Synergies & Preseason Growth/Decline Change Report */}
+      <PreseasonProgressionCard />
+
       {/* Top 4-KPI Development & G-League Hero Strip */}
       <div className="kpi-grid">
         <div className="kpi-card" style={{ borderColor: 'rgba(56, 189, 248, 0.45)' }}>

@@ -572,3 +572,51 @@ export function recordHomeGameBusinessRevenue(
     fanSatisfaction: nextFan,
   };
 }
+
+export interface FacilitySynergyBonuses {
+  trainingLevel: number;
+  arenaLevel: number;
+  merchLevel: number;
+  /** Multiplier for individual focused training speed (0.92x .. 1.24x) */
+  trainingSpeedMult: number;
+  trainingSpeedPctLabel: string;
+  /** Extra medical fatigue/injury reduction points (-4 .. +12) */
+  medicalProtectionBonus: number;
+  /** Extra chance (0..0.25) for injured players to recover 1 extra game faster per matchday */
+  extraRecoveryChance: number;
+  /** FA signing interest bonus (-2.7 .. +8.1) */
+  faAppealBonus: number;
+  /** Offseason youth growth OVR bonus (+1 at Lv.4+) */
+  offseasonYouthBonus: number;
+}
+
+/**
+ * Phase 12C: Translates Arena & Training/Medical Complex levels into real gameplay synergies
+ * across Player Development (§56), Medical/Fatigue (§54), Free Agency (§43), and Offseason Growth (§55).
+ */
+export function computeFacilityBonuses(business?: TeamBusinessState | null): FacilitySynergyBonuses {
+  const trainingLevel = business?.trainingFacilityLevel ?? 2;
+  const arenaLevel = business?.arenaLevel ?? 2;
+  const merchLevel = business?.merchFacilityLevel ?? 2;
+
+  const trainingSpeedMult = Number((1 + (trainingLevel - 2) * 0.08).toFixed(2));
+  const speedPct = Math.round((trainingSpeedMult - 1) * 100);
+  const trainingSpeedPctLabel = speedPct >= 0 ? `+${speedPct}%` : `${speedPct}%`;
+  const medicalProtectionBonus = (trainingLevel - 2) * 4; // Lv.1: -4%, Lv.2: 0%, Lv.3: +4%, Lv.4: +8%, Lv.5: +12%
+  const extraRecoveryChance = trainingLevel >= 5 ? 0.25 : trainingLevel === 4 ? 0.14 : trainingLevel === 3 ? 0.06 : 0;
+  const faAppealBonus = Number(((arenaLevel - 2) * 1.5 + (trainingLevel - 2) * 1.2).toFixed(1));
+  const offseasonYouthBonus = trainingLevel >= 4 ? 1 : 0;
+
+  return {
+    trainingLevel,
+    arenaLevel,
+    merchLevel,
+    trainingSpeedMult,
+    trainingSpeedPctLabel,
+    medicalProtectionBonus,
+    extraRecoveryChance,
+    faAppealBonus,
+    offseasonYouthBonus,
+  };
+}
+

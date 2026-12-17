@@ -480,6 +480,7 @@ export function evaluateFaOfferInterest(params: {
   hasNtc: boolean;
   competingOffers: FaContractOffer[];
   cba: CBAConfig;
+  facilityAppealBonus?: number;
 }): FaInterestEvaluation {
   const { fa, team, years, firstYearSalary, annualRaisePct, option, hasNtc, competingOffers, cba } = params;
   const priorities = fa.priorities ?? buildFaPriorityProfile(fa.id, fa.ovr, fa.age, Boolean(fa.prevTeamId));
@@ -535,6 +536,11 @@ export function evaluateFaOfferInterest(params: {
   // Phase 8C: Locker-room chemistry culture appeal bonus/penalty (-3..+3.5)
   if (team.chemistry !== undefined) {
     weighted += Math.max(-3, Math.min(3.5, (team.chemistry - 70) * 0.14));
+  }
+
+  // Phase 12C: Arena & Training Facility appeal bonus (-2.7..+8.1)
+  if (params.facilityAppealBonus) {
+    weighted += Math.max(-3, Math.min(8.5, params.facilityAppealBonus));
   }
 
   // If beating top competing offer's total value decisively, boost

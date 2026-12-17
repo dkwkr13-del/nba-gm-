@@ -18,6 +18,7 @@ import { sortConferenceStandings } from '../engine/playoffs';
 import { getDaysUntilDeadline, getTradeDeadlineDate } from '../engine/tradeEngine';
 import { type ActiveTab, useGameStore } from '../store/gameStore';
 import { formatKoreanDate, formatMillions, getCapTier, getOvrTier } from '../utils/format';
+import { PreseasonProgressionCard } from './PreseasonProgressionCard';
 
 export function HomeTab() {
   const {
@@ -223,6 +224,7 @@ export function HomeTab() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <PreseasonProgressionCard compact />
       {/* Urgent Decisions Bar */}
       {urgentItems.length > 0 && (
         <div className="urgent-bar" role="region" aria-label="긴급 결정 사항">

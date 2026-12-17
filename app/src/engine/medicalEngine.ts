@@ -223,10 +223,14 @@ export function applyPostGameFatigueAndMedical(params: {
   newInbox: InboxMessage[];
   rng?: () => number;
   injuryFrequency?: number;
+  trainingFacilityLevel?: number;
 }): void {
   const { team, boxScore, gameDate, lastTeamGameDate, isUserTeam, newLogs, newInbox } = params;
   const rand = params.rng ?? Math.random;
   const injuryFrequency = Math.max(0, Math.min(2, params.injuryFrequency ?? 1.0));
+  const facilityLevel = params.trainingFacilityLevel ?? 2;
+  const facilityMedBonus = (facilityLevel - 2) * 4; // -4..+12
+  const facilityExtraHealChance = facilityLevel >= 5 ? 0.25 : facilityLevel === 4 ? 0.14 : facilityLevel === 3 ? 0.06 : 0;
   const isB2B = isBackToBackDate(lastTeamGameDate, gameDate);
   const offDays = Math.max(0, daysBetweenIso(lastTeamGameDate, gameDate) - 1);
   const boxMap = new Map(boxScore.map((b) => [b.playerId, b]));
@@ -240,9 +244,10 @@ export function applyPostGameFatigueAndMedical(params: {
     // 1. Recover fatigue from off-days between team games (plus overnight recovery)
     let nextFatigue = Math.max(0, prevFatigue - offDays * 14 - (isB2B ? 0 : 2));
 
-    // 2. Active injury countdown & recovery protocol
+    // 2. Active injury countdown & recovery protocol (+ Phase 12C Medical Facility accelerated recovery)
     if (p.injury && p.injury.gamesOut > 0 && p.injury.severity !== 'season') {
-      const nextOut = p.injury.gamesOut - 1;
+      const extraHeal = facilityExtraHealChance > 0 && p.injury.gamesOut >= 2 && rand() < facilityExtraHealChance ? 1 : 0;
+      const nextOut = Math.max(0, p.injury.gamesOut - 1 - extraHeal);
       const protocol = p.injury.rehabProtocol ?? 'standard';
       if (nextOut <= 0) {
         const recoveredInjury = p.injury.injury;
@@ -309,9 +314,9 @@ export function applyPostGameFatigueAndMedical(params: {
       continue;
     }
 
-    // 3. Player played -> accumulate fatigue based on minutes, B2B, age, tactical pace, and Medical Director synergy
-    const medBonus = team.staff ? computeTeamStaffSynergy(team).medBonus : 0;
-    const medFactor = Math.max(0.7, 1 - medBonus / 100);
+    // 3. Player played -> accumulate fatigue based on minutes, B2B, age, tactical pace, Medical Director & Facility synergy
+    const medBonus = (team.staff ? computeTeamStaffSynergy(team).medBonus : 0) + facilityMedBonus;
+    const medFactor = Math.max(0.62, 1 - medBonus / 100);
     const minLoad = line.min * 0.28;
     const b2bLoad = isB2B ? 7 : 0;
     const ageLoad = p.age >= 34 ? 4 : p.age >= 31 ? 2 : 0;

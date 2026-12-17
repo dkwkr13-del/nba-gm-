@@ -6,6 +6,8 @@ import type {
   FreeAgent,
   OffseasonState,
   Player,
+  PlayerProgressionChange,
+  PreseasonProgressionReport,
   Team,
 } from '../types/game';
 import { computeTeamOvr } from '../utils/format';
@@ -532,13 +534,15 @@ export function rolloverToNextSeason(
   freeAgents: FreeAgent[],
   cba: CBAConfig,
   nextYearStart: number,
-  capGrowthRatePct = 7
+  capGrowthRatePct = 7,
+  options?: { userTeamId?: string | null; trainingFacilityLevel?: number }
 ): {
   teams: Team[];
   freeAgents: FreeAgent[];
   cba: CBAConfig;
   retiredNames: string[];
   retiredPlayers: { id: string; name: string; teamId: string; ovr: number }[];
+  progressionChanges: PlayerProgressionChange[];
 } {
   const clampedGrowth = Math.max(3, Math.min(10, capGrowthRatePct));
   const capFactor = 1 + clampedGrowth / 100;
@@ -559,6 +563,7 @@ export function rolloverToNextSeason(
 
   const retiredNames: string[] = [];
   const retiredPlayers: { id: string; name: string; teamId: string; ovr: number }[] = [];
+  const progressionChanges: PlayerProgressionChange[] = [];
   const nextFAs: FreeAgent[] = freeAgents
     .map((f) => {
       const nextAge = f.age + 1;
@@ -580,6 +585,10 @@ export function rolloverToNextSeason(
 
   const nextTeams = teams.map((t) => {
     const devBoost = t.staff ? Math.round(computeTeamStaffSynergy(t).devBonus * 0.6) : 0;
+    const facilityYouthBonus =
+      options?.userTeamId && t.id === options.userTeamId && (options.trainingFacilityLevel ?? 2) >= 4
+        ? 1
+        : 0;
     const keptPlayers: Player[] = [];
     for (const p of t.players) {
       const nextAge = p.age + 1;
@@ -589,22 +598,38 @@ export function rolloverToNextSeason(
         continue;
       }
 
-      // §55-A Growth / Decline (drafted rookies naturally gravitate toward their hidden trueCeiling over 1~3 seasons)
+      // §55-A Growth / Decline (+ Phase 12C Training Facility Lv.4+ youth bonus)
       let delta = 0;
+      let reasonLabel = '전성기 기량 유지';
       if (p.rookieMeta && p.rookieMeta.yearsPro < 4 && p.ovr < p.rookieMeta.trueCeiling) {
         const gap = p.rookieMeta.trueCeiling - p.ovr;
         const baseStep = Math.max(1, Math.min(5, Math.round(gap * 0.34)));
-        delta = Math.max(0, baseStep + Math.floor(Math.random() * 3) - 1) + (devBoost > 0 ? 1 : 0);
-      } else if (nextAge <= 22) delta = Math.floor(Math.random() * 4) + 1 + devBoost; // +1..+4 (+dev)
-      else if (nextAge <= 25) delta = Math.floor(Math.random() * 3) + 1 + (devBoost >= 1 ? 1 : 0); // +1..+3 (+dev)
-      else if (nextAge <= 29) delta = Math.floor(Math.random() * 3) - 1; // -1..+1
-      else if (nextAge <= 31) delta = -Math.floor(Math.random() * 2) - 1; // -1..-2
-      else if (nextAge <= 34) delta = -Math.floor(Math.random() * 2) - 2; // -2..-3
-      else delta = -Math.floor(Math.random() * 3) - 2; // -2..-4
+        delta = Math.max(0, baseStep + Math.floor(Math.random() * 3) - 1) + (devBoost > 0 ? 1 : 0) + facilityYouthBonus;
+        reasonLabel = facilityYouthBonus > 0 ? '루키 잠재력 폭발 + 시설 보너스' : '루키 잠재력 개화';
+      } else if (nextAge <= 22) {
+        delta = Math.floor(Math.random() * 4) + 1 + devBoost + facilityYouthBonus;
+        reasonLabel = facilityYouthBonus > 0 ? '유망주 급성장 + 트레이닝 시설' : '유망주 성장 구간';
+      } else if (nextAge <= 25) {
+        delta = Math.floor(Math.random() * 3) + 1 + (devBoost >= 1 ? 1 : 0) + (facilityYouthBonus > 0 && Math.random() < 0.65 ? 1 : 0);
+        reasonLabel = facilityYouthBonus > 0 ? '젊은 코어 성장 + 시설 보너스' : '젊은 코어 기량 상승';
+      } else if (nextAge <= 29) {
+        delta = Math.floor(Math.random() * 3) - 1;
+        reasonLabel = delta > 0 ? '전성기 커리어 하이' : delta < 0 ? '소폭 폼 저하' : '전성기 기량 유지';
+      } else if (nextAge <= 31) {
+        delta = -Math.floor(Math.random() * 2) - 1;
+        reasonLabel = '30대 초반 완만한 노화';
+      } else if (nextAge <= 34) {
+        delta = -Math.floor(Math.random() * 2) - 2;
+        reasonLabel = '베테랑 체력·운동능력 하락';
+      } else {
+        delta = -Math.floor(Math.random() * 3) - 2;
+        reasonLabel = '노장 뚜렷한 에이징 커브';
+      }
 
       const nextOvr = Math.max(65, Math.min(98, p.ovr + delta));
-      const bump = (v: number) => Math.max(50, Math.min(99, v + delta));
-      const nextRookieMeta = advanceRookieCeilingForNewSeason(p, nextOvr, delta);
+      const actualDelta = nextOvr - p.ovr;
+      const bump = (v: number) => Math.max(50, Math.min(99, v + actualDelta));
+      const nextRookieMeta = advanceRookieCeilingForNewSeason(p, nextOvr, actualDelta);
 
       const rolloverContract = resolveContractOnSeasonRollover(p, nextYearStart, newCba);
 
@@ -642,6 +667,21 @@ export function rolloverToNextSeason(
           rookieMeta: nextRookieMeta,
         });
         continue;
+      }
+
+      if (actualDelta !== 0 || t.id === options?.userTeamId) {
+        progressionChanges.push({
+          playerId: p.id,
+          name: p.name,
+          teamId: t.id,
+          teamAbbr: t.abbr,
+          pos: p.pos,
+          age: nextAge,
+          prevOvr: p.ovr,
+          nextOvr,
+          delta: actualDelta,
+          reasonLabel,
+        });
       }
 
       keptPlayers.push({
@@ -691,7 +731,47 @@ export function rolloverToNextSeason(
     };
   });
 
-  return { teams: nextTeams, freeAgents: nextFAs, cba: newCba, retiredNames, retiredPlayers };
+  return {
+    teams: nextTeams,
+    freeAgents: nextFAs,
+    cba: newCba,
+    retiredNames,
+    retiredPlayers,
+    progressionChanges,
+  };
+}
+
+export function buildPreseasonProgressionReport(params: {
+  season: string;
+  userTeamId: string;
+  changes: PlayerProgressionChange[];
+  retiredNames: string[];
+  trainingFacilityLevel: number;
+}): PreseasonProgressionReport {
+  const userChanges = params.changes
+    .filter((c) => c.teamId === params.userTeamId)
+    .sort((a, b) => b.delta - a.delta || b.nextOvr - a.nextOvr);
+
+  const leagueTopRisers = [...params.changes]
+    .filter((c) => c.delta > 0)
+    .sort((a, b) => b.delta - a.delta || b.nextOvr - a.nextOvr)
+    .slice(0, 6);
+
+  const leagueTopDecliners = [...params.changes]
+    .filter((c) => c.delta < 0)
+    .sort((a, b) => a.delta - b.delta || b.prevOvr - a.prevOvr)
+    .slice(0, 6);
+
+  return {
+    season: params.season,
+    userTeamId: params.userTeamId,
+    userChanges,
+    leagueTopRisers,
+    leagueTopDecliners,
+    retiredNames: params.retiredNames.slice(0, 12),
+    trainingFacilityLevel: params.trainingFacilityLevel,
+    dismissed: false,
+  };
 }
 
 /**

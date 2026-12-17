@@ -104,6 +104,7 @@ import {
   maybeTriggerNarrativeEvent,
 } from '../engine/narrativeEngine';
 import {
+  buildPreseasonProgressionReport,
   chooseAiDraftProspect,
   fillUnderstaffedAiRosters,
   generateFutureDraftClass,
@@ -198,7 +199,9 @@ import type {
   ExpansionDraftState,
   ExpansionFranchiseBlueprint,
   ExtensionOfferInput,
+  GmCareerState,
   LeagueRealignmentMove,
+  PreseasonProgressionReport,
   TeamBusinessState,
 } from '../types/game';
 import {
@@ -209,11 +212,17 @@ import {
 import {
   type FacilityKey,
   applyFacilityUpgrade,
+  computeFacilityBonuses,
   computeOptimalTicketPrices,
   createInitialBusinessState,
   recordHomeGameBusinessRevenue,
   signBusinessDeal,
 } from '../engine/businessEngine';
+import {
+  applyGmCareerDecision,
+  createInitialGmCareerState,
+  evaluateSeasonEndCareer,
+} from '../engine/gmCareerEngine';
 import {
   chooseAiExpansionPick,
   computeAiProtectionList,
@@ -494,6 +503,17 @@ interface GameStore {
     decision: 'exercised' | 'declined'
   ) => Promise<void>;
   requestPlayerOptionDecision: (playerId: string, targetSeasonStartYear: number) => Promise<boolean>;
+
+  // Phase 9B & 12C: GM Career Review, Rival Offers & Preseason Progression Report
+  gmCareer: GmCareerState;
+  careerReviewModalOpen: boolean;
+  preseasonReport: PreseasonProgressionReport | null;
+  openCareerReviewModal: () => void;
+  closeCareerReviewModal: () => void;
+  resolveGmCareerDecision: (
+    choice: { action: 'stay' } | { action: 'switch'; offerId: string }
+  ) => Promise<void>;
+  dismissPreseasonReport: () => void;
 }
 
 function buildSnapshot(state: GameStore, slotId: number, saveName?: string): PersistedGameSnapshot | null {
@@ -548,6 +568,8 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       leagueSettings: state.leagueSettings,
       expansionDraft: state.expansionDraft,
       business: state.business,
+      gmCareer: state.gmCareer,
+      preseasonReport: state.preseasonReport,
     },
   };
 }
@@ -736,6 +758,7 @@ function runSimulationUntil(
 
         accumulateBox(nextStats, res.homeBox, home.id);
         accumulateBox(nextStats, res.awayBox, away.id);
+        const userTrainingLv = state.business?.trainingFacilityLevel ?? 2;
         applyPostGameFatigueAndMedical({
           team: home,
           boxScore: res.homeBox,
@@ -745,6 +768,7 @@ function runSimulationUntil(
           newLogs,
           newInbox,
           injuryFrequency: state.leagueSettings.injuryFrequency,
+          trainingFacilityLevel: home.id === state.userTeamId ? userTrainingLv : 2,
         });
         applyPostGameFatigueAndMedical({
           team: away,
@@ -755,6 +779,7 @@ function runSimulationUntil(
           newLogs,
           newInbox,
           injuryFrequency: state.leagueSettings.injuryFrequency,
+          trainingFacilityLevel: away.id === state.userTeamId ? userTrainingLv : 2,
         });
         lastGameDateByTeam.set(home.id, g.date);
         lastGameDateByTeam.set(away.id, g.date);
@@ -1008,6 +1033,7 @@ function runSimulationUntil(
       currentDate: targetDate,
       userGamesSimulated: userNewResults.filter((r) => !r.isPreseason).length,
       newLogs,
+      trainingFacilityLevel: state.business?.trainingFacilityLevel ?? 2,
     });
     if (userIdx >= 0) {
       finalTeams[userIdx] = devAdvance.team;
@@ -1256,6 +1282,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
   expansionModalOpen: false,
   lastContractionSummary: null,
   business: null,
+  gmCareer: createInitialGmCareerState(),
+  careerReviewModalOpen: false,
+  preseasonReport: null,
   logs: [],
   activeTab: 'home',
   selectedPlayerId: null,
@@ -1350,6 +1379,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       development: freshDevelopment,
       deadlineMarket: freshDeadlineMarket,
       business: createInitialBusinessState(team),
+      gmCareer: createInitialGmCareerState(),
+      careerReviewModalOpen: false,
+      preseasonReport: null,
       logs: [initLog],
       activeTab: 'home',
       selectedPlayerId: null,
@@ -4017,13 +4049,24 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     const nextStartYear = state.seasonStartYear + 1;
     const nextSeasonLabel = `${nextStartYear}-${String(nextStartYear + 1).slice(2)}`;
+    const trainingLv = state.business?.trainingFacilityLevel ?? 2;
     const rolled = rolloverToNextSeason(
       state.teams,
       state.freeAgents,
       state.cba,
       nextStartYear,
-      state.leagueSettings.capGrowthRatePct
+      state.leagueSettings.capGrowthRatePct,
+      { userTeamId: state.userTeamId, trainingFacilityLevel: trainingLv }
     );
+    const nextPreseasonReport = state.userTeamId
+      ? buildPreseasonProgressionReport({
+          season: nextSeasonLabel,
+          userTeamId: state.userTeamId,
+          changes: rolled.progressionChanges,
+          retiredNames: rolled.retiredNames,
+          trainingFacilityLevel: trainingLv,
+        })
+      : null;
 
     const existingHofIds = new Set(state.hallOfFame.map((h) => h.playerId));
     const hofRes = inductRetiredToHallOfFame(
@@ -4082,6 +4125,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       offseason: state.offseason ? { ...state.offseason, stage: 'free_agency' } : null,
       careerStats: hofRes.careerStats,
       hallOfFame: nextHallOfFame,
+      preseasonReport: nextPreseasonReport,
       inbox: [...extraInbox, ...state.inbox].slice(0, 80),
       logs: [openLog, ...faInit.logs, ...state.logs].slice(0, 200),
       activeTab: 'fa',
@@ -4229,6 +4273,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       hasNtc: input.hasNtc,
       competingOffers: state.freeAgency?.offers ?? [],
       cba: state.cba,
+      facilityAppealBonus: computeFacilityBonuses(state.business).faAppealBonus,
     });
 
     const offerObj: FaContractOffer = {
@@ -4679,13 +4724,24 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
     const nextStartYear = state.seasonStartYear + 1;
     const nextSeasonLabel = `${nextStartYear}-${String(nextStartYear + 1).slice(2)}`;
+    const trainingLv = state.business?.trainingFacilityLevel ?? 2;
     const rolled = rolloverToNextSeason(
       state.teams,
       state.freeAgents,
       state.cba,
       nextStartYear,
-      state.leagueSettings.capGrowthRatePct
+      state.leagueSettings.capGrowthRatePct,
+      { userTeamId: state.userTeamId, trainingFacilityLevel: trainingLv }
     );
+    const nextPreseasonReport = state.userTeamId
+      ? buildPreseasonProgressionReport({
+          season: nextSeasonLabel,
+          userTeamId: state.userTeamId,
+          changes: rolled.progressionChanges,
+          retiredNames: rolled.retiredNames,
+          trainingFacilityLevel: trainingLv,
+        })
+      : null;
     const filled = fillUnderstaffedAiRosters(rolled.teams, rolled.freeAgents, rolled.cba, state.userTeamId, nextStartYear);
 
     const existingHofIds = new Set(state.hallOfFame.map((h) => h.playerId));
@@ -4782,6 +4838,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       lockerRoom: nextLockerRoomNew,
       development: nextDevelopmentNew,
       deadlineMarket: nextDeadlineNew,
+      preseasonReport: nextPreseasonReport,
       inbox: [...newSeasonInbox, ...state.inbox].slice(0, 80),
       selectedMessageId: newSeasonInbox[0]?.id ?? null,
       prepReviewed: false,
@@ -5803,7 +5860,172 @@ export const useGameStore = create<GameStore>((set, get) => ({
     await get().saveToSlot(0, '자동 저장 (AUTO)');
     return res.optedIn;
   },
+
+  // ================= PHASE 9B & 12C: GM CAREER REVIEW, RIVAL OFFERS & PRESEASON REPORT =================
+  openCareerReviewModal: () => {
+    const state = get();
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    if (!userTeam) return;
+    const fo =
+      state.frontOffice ??
+      createInitialFrontOfficeState(userTeam, state.teams, state.cba, state.currentDate);
+    const review = evaluateSeasonEndCareer({
+      season: state.season,
+      team: userTeam,
+      allTeams: state.teams,
+      frontOffice: fo,
+      business: state.business,
+      playoffs: state.playoffs,
+      cba: state.cba,
+      career: state.gmCareer,
+    });
+    set({
+      gmCareer: {
+        ...state.gmCareer,
+        pendingReview: review,
+      },
+      careerReviewModalOpen: true,
+    });
+  },
+
+  closeCareerReviewModal: () => {
+    set({ careerReviewModalOpen: false });
+  },
+
+  resolveGmCareerDecision: async (choice) => {
+    const state = get();
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    if (!userTeam) return;
+
+    const fo =
+      state.frontOffice ??
+      createInitialFrontOfficeState(userTeam, state.teams, state.cba, state.currentDate);
+    const review =
+      state.gmCareer.pendingReview ??
+      evaluateSeasonEndCareer({
+        season: state.season,
+        team: userTeam,
+        allTeams: state.teams,
+        frontOffice: fo,
+        business: state.business,
+        playoffs: state.playoffs,
+        cba: state.cba,
+        career: state.gmCareer,
+      });
+
+    if (choice.action === 'stay' && review.verdict === 'fired') {
+      set({
+        toast: { message: '구단주로부터 경질 통보를 받았습니다. 타 구단 GM 이적 오퍼를 선택해 주세요.', tone: 'error' },
+      });
+      return;
+    }
+
+    const res = applyGmCareerDecision({
+      career: state.gmCareer,
+      review,
+      choice,
+    });
+
+    if (res.switched && res.chosenOffer) {
+      const newTeam = state.teams.find((t) => t.id === res.nextTeamId);
+      if (!newTeam) return;
+      const newFo = {
+        ...createInitialFrontOfficeState(newTeam, state.teams, state.cba, state.currentDate),
+        gmTrust: res.nextTrust,
+        gmContractYears: res.nextContractYears,
+        gmCareerSeasons: res.career.seasonsCompleted + 1,
+      };
+      const newLr = createInitialLockerRoomState(newTeam, state.season, state.currentDate);
+      const newDev = createInitialDevelopmentState(newTeam, state.teams, state.schedule, state.currentDate);
+      const newBiz = createInitialBusinessState(newTeam);
+      const newMarket = createInitialDeadlineMarketState(
+        state.teams,
+        newTeam.id,
+        state.season,
+        state.currentDate,
+        state.seasonStartYear
+      );
+
+      const log: ActivityLog = {
+        id: `log-gm-switch-${Date.now()}`,
+        date: state.currentDate,
+        type: 'system',
+        message: `[GM 구단 이적] ${userTeam.abbr} → ${newTeam.name} (${newTeam.abbr}) 단장 취임! (${res.chosenOffer.contractYears}년 · 연 ${formatMillions(res.chosenOffer.annualSalary)})`,
+      };
+      const inboxMsg: InboxMessage = {
+        id: `msg-gm-switch-${Date.now()}`,
+        date: state.currentDate,
+        category: 'owner',
+        senderName: `${newFo.ownerName} · ${newTeam.abbr} 구단주`,
+        senderRole: '구단주',
+        subject: `🤝 ${newTeam.name} 신임 단장 취임을 환영합니다!`,
+        body: `${newTeam.name}의 새로운 단장으로 합류하신 것을 환영합니다.\n\n• 계약 조건: ${res.chosenOffer.contractYears}년 · 연봉 ${formatMillions(res.chosenOffer.annualSalary)}\n• 구단주 방침: ${newFo.ownerTitle}\n• 초기 신임도: ${res.nextTrust}/100\n\n새로운 로스터와 비즈니스·스카우팅 데스크가 모두 인계되었습니다.`,
+        read: false,
+        requiresAction: false,
+        quickLinkTab: 'office',
+        quickLinkLabel: '새 프런트 오피스 확인',
+      };
+
+      set({
+        userTeamId: newTeam.id,
+        gmCareer: res.career,
+        careerReviewModalOpen: false,
+        frontOffice: newFo,
+        lockerRoom: newLr,
+        development: newDev,
+        business: newBiz,
+        deadlineMarket: newMarket,
+        userTradeBlockIds: [],
+        preseasonReport: null,
+        logs: [log, ...state.logs].slice(0, 200),
+        inbox: [inboxMsg, ...state.inbox].slice(0, 80),
+        toast: {
+          message: `🤝 ${newTeam.name} (${newTeam.abbr}) 신임 GM으로 부임했습니다! (${res.chosenOffer.contractYears}년 연 ${formatMillions(res.chosenOffer.annualSalary)})`,
+          tone: 'success',
+        },
+      });
+      await get().saveToSlot(0, '자동 저장 (AUTO)');
+      return;
+    }
+
+    // Staying with current team (renewal / retained / hot seat)
+    const nextFo: FrontOfficeState = {
+      ...fo,
+      gmTrust: res.nextTrust,
+      gmContractYears: res.nextContractYears,
+      gmCareerSeasons: res.career.seasonsCompleted + 1,
+    };
+    const log: ActivityLog = {
+      id: `log-gm-stay-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: `[구단주 결산 완료 · 등급 ${review.overallGrade}] ${userTeam.abbr} 잔류 확정 (${res.nextContractYears}년 · 연 ${formatMillions(res.career.gmSalary)} · 신뢰도 ${res.nextTrust})`,
+    };
+    set({
+      gmCareer: res.career,
+      careerReviewModalOpen: false,
+      frontOffice: nextFo,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: `📋 ${userTeam.abbr} 구단주 결산 완료 (종합 ${review.overallGrade} · 재정 ${review.businessGrade}) — ${res.nextContractYears}년 계약 확정!`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  dismissPreseasonReport: () => {
+    const state = get();
+    if (!state.preseasonReport) return;
+    set({
+      preseasonReport: {
+        ...state.preseasonReport,
+        dismissed: true,
+      },
+    });
+  },
 }));
+
 
 
 

@@ -600,6 +600,7 @@ export function advanceDevelopmentProgress(params: {
   currentDate: string;
   userGamesSimulated: number;
   newLogs: ActivityLog[];
+  trainingFacilityLevel?: number;
 }): {
   team: Team;
   development: DevelopmentState;
@@ -658,9 +659,11 @@ export function advanceDevelopmentProgress(params: {
     }
   }
 
-  // 3. Advance Individual Focused Training Slots (§56)
+  // 3. Advance Individual Focused Training Slots (§56 + Phase 12C Training Facility Synergy)
   const staffSyn = computeTeamStaffSynergy(nextTeam);
   const devCoachFactor = 1 + staffSyn.devBonus * 0.12; // player_dev staff accelerates training!
+  const facilityLevel = params.trainingFacilityLevel ?? 2;
+  const facilitySpeedFactor = Math.max(0.88, 1 + (facilityLevel - 2) * 0.08);
   let breakthroughCount = 0;
 
   for (const slot of nextDev.trainingSlots) {
@@ -676,7 +679,7 @@ export function advanceDevelopmentProgress(params: {
     // Age growth speed multiplier: <=22 fast (1.35x), 23..26 normal (1.05x), 27..30 slow (0.75x), 31+ vet (0.45x)
     const ageMult = pl.age <= 22 ? 1.35 : pl.age <= 26 ? 1.05 : pl.age <= 30 ? 0.75 : 0.45;
     const gLeagueMult = pl.gLeagueAssigned ? 1.15 : 1.0;
-    const gain = Math.round(daysElapsed * 2.4 * ageMult * devCoachFactor * gLeagueMult);
+    const gain = Math.round(daysElapsed * 2.4 * ageMult * devCoachFactor * facilitySpeedFactor * gLeagueMult);
     slot.progress = clamp(slot.progress + Math.max(1, gain), 0, 100);
 
     if (slot.progress >= 100) {

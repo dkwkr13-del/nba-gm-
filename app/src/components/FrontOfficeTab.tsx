@@ -14,6 +14,7 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
+import { computeFacilityBonuses } from '../engine/businessEngine';
 import {
   computeTeamStaffSynergy,
   createInitialFrontOfficeState,
@@ -21,11 +22,12 @@ import {
   getOwnerArchetypeMeta,
   getStaffRoleLabel,
 } from '../engine/frontOfficeEngine';
+import { evaluateSeasonEndCareer } from '../engine/gmCareerEngine';
 import { useGameStore } from '../store/gameStore';
 import type { StaffMember, StaffRole } from '../types/game';
 import { formatMillions } from '../utils/format';
 
-type FrontOfficeSubTab = 'owner' | 'market' | 'logs';
+type FrontOfficeSubTab = 'owner' | 'career' | 'market' | 'logs';
 type MarketRoleFilter = 'all' | StaffRole;
 
 function getRatingTierBadge(rating: number): { label: string; cls: string } {
@@ -50,10 +52,14 @@ export function FrontOfficeTab() {
     teams,
     userTeamId,
     frontOffice,
+    business,
+    playoffs,
+    gmCareer,
     logs,
     hireHeadCoach,
     hireStaffMember,
     openPlayerProfile,
+    openCareerReviewModal,
   } = useGameStore();
 
   const [subTab, setSubTab] = useState<FrontOfficeSubTab>('owner');
@@ -66,6 +72,22 @@ export function FrontOfficeTab() {
     if (!team) return null;
     return frontOffice ?? createInitialFrontOfficeState(team, teams, cba, currentDate);
   }, [frontOffice, team, teams, cba, currentDate]);
+
+  const liveCareerPreview = useMemo(() => {
+    if (!team || !activeFo) return null;
+    return evaluateSeasonEndCareer({
+      season,
+      team,
+      allTeams: teams,
+      frontOffice: activeFo,
+      business,
+      playoffs,
+      cba,
+      career: gmCareer,
+    });
+  }, [season, team, teams, activeFo, business, playoffs, cba, gmCareer]);
+
+  const facilityBonuses = useMemo(() => computeFacilityBonuses(business), [business]);
 
   if (!team || !activeFo) return null;
 
@@ -198,6 +220,14 @@ export function FrontOfficeTab() {
               구단주 목표 & GM 핫시트
             </button>
             <button
+              id="tab-fo-career"
+              className={`btn btn-sm ${subTab === 'career' ? 'btn-primary' : ''}`}
+              onClick={() => setSubTab('career')}
+            >
+              <Briefcase size={13} />
+              GM 커리어 · 결산 & 이적 오퍼
+            </button>
+            <button
               id="tab-fo-market"
               className={`btn btn-sm ${subTab === 'market' ? 'btn-primary' : ''}`}
               onClick={() => setSubTab('market')}
@@ -214,14 +244,190 @@ export function FrontOfficeTab() {
               프런트 로그 & 리그 부상 ({leagueInjuries.length})
             </button>
           </div>
-          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-            잔여 스태프 예산:{' '}
-            <strong className="font-mono" style={{ color: remainingBudget >= 0 ? '#4ade80' : '#fb7185' }}>
-              {formatMillions(remainingBudget)}
-            </strong>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <button
+              id="btn-open-career-review-top"
+              className="btn btn-sm btn-sky"
+              onClick={openCareerReviewModal}
+            >
+              <Award size={13} /> 시즌 결산 평가 & 이적 오퍼 열기
+            </button>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+              잔여 스태프 예산:{' '}
+              <strong className="font-mono" style={{ color: remainingBudget >= 0 ? '#4ade80' : '#fb7185' }}>
+                {formatMillions(remainingBudget)}
+              </strong>
+            </div>
           </div>
         </div>
       </div>
+
+      {/* ================= SUB-TAB 1B: GM CAREER, OWNER EVALUATION & RIVAL OFFERS ================= */}
+      {subTab === 'career' && liveCareerPreview && (
+        <div id="fo-career-panel" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {/* GM Career KPI Row */}
+          <div className="kpi-grid">
+            <div className="kpi-card">
+              <div className="kpi-label">GM 통산 성적 ({gmCareer.seasonsCompleted}시즌 결산)</div>
+              <div className="kpi-value font-mono">
+                {gmCareer.totalWins + team.wins}승 {gmCareer.totalLosses + team.losses}패
+              </div>
+              <div className="kpi-sub">
+                우승 {gmCareer.championships}회 · 플레이오프 {gmCareer.playoffAppearances}회
+              </div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">GM 리그 명성 & 연봉</div>
+              <div className="kpi-value font-mono" style={{ color: '#fdb927' }}>
+                {gmCareer.gmReputation} / 100
+              </div>
+              <div className="kpi-sub">
+                현재 연봉 <strong className="font-mono">{formatMillions(gmCareer.gmSalary)}</strong> · 잔여 {activeFo.gmContractYears}년
+              </div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">{season} 실시간 구단주 예상 등급</div>
+              <div className="kpi-value font-display" style={{ color: '#4ade80' }}>
+                {liveCareerPreview.overallGrade} 등급
+              </div>
+              <div className="kpi-sub">
+                비즈니스 수익성 <strong>{liveCareerPreview.businessGrade}</strong> · 미션 {liveCareerPreview.goalsAchieved}/{liveCareerPreview.goalsTotal}
+              </div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">구단 시설 시너지 요약</div>
+              <div className="kpi-value font-mono" style={{ fontSize: 18, color: '#38bdf8' }}>
+                훈련 {facilityBonuses.trainingSpeedPctLabel} · FA {facilityBonuses.faAppealBonus >= 0 ? `+${facilityBonuses.faAppealBonus}` : facilityBonuses.faAppealBonus}
+              </div>
+              <div className="kpi-sub">
+                트레이닝 Lv.{facilityBonuses.trainingLevel} · 아레나 Lv.{facilityBonuses.arenaLevel} · 부상방어 {facilityBonuses.medicalProtectionBonus >= 0 ? `+${facilityBonuses.medicalProtectionBonus}%` : `${facilityBonuses.medicalProtectionBonus}%`}
+              </div>
+            </div>
+          </div>
+
+          {/* Season-End Owner Evaluation Banner */}
+          <div className="panel">
+            <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <h2 className="panel-title">
+                <Award size={16} color="#fdb927" />
+                {season} 구단주 종합 결산 · 재계약 & 타 구단 GM 이적 오퍼 센터
+              </h2>
+              <button
+                id="btn-open-career-review"
+                className="btn btn-primary"
+                onClick={openCareerReviewModal}
+              >
+                <Sparkles size={14} /> 구단주 결산 면담 & {liveCareerPreview.jobOffers.length}개 구단 이적 오퍼 결정하기
+              </button>
+            </div>
+            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div
+                className="settings-card"
+                style={{
+                  borderLeft: '3px solid #fdb927',
+                  fontSize: 12.5,
+                  lineHeight: 1.55,
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <strong style={{ color: 'var(--text-primary)' }}>예상 판정: {liveCareerPreview.verdictTitle}</strong>
+                <div style={{ marginTop: 4 }}>&ldquo;{liveCareerPreview.ownerQuote}&rdquo;</div>
+              </div>
+
+              {/* Preview of Rival Team GM Offers */}
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                  gap: 10,
+                }}
+              >
+                {liveCareerPreview.jobOffers.map((offer) => (
+                  <div
+                    key={offer.id}
+                    className="settings-card"
+                    style={{
+                      borderColor: `${offer.colors.primary}66`,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span
+                          className="team-monogram"
+                          style={{ width: 26, height: 26, fontSize: 10, background: offer.colors.primary }}
+                        >
+                          {offer.teamAbbr}
+                        </span>
+                        <strong style={{ fontSize: 13 }}>{offer.teamName}</strong>
+                      </div>
+                      <span className="badge badge-amber" style={{ fontSize: 10 }}>{offer.tierLabel}</span>
+                    </div>
+                    <div style={{ fontSize: 11.5, color: '#38bdf8' }} className="font-mono">
+                      연 {formatMillions(offer.annualSalary)} × {offer.contractYears}년 · OVR {offer.teamOvr} · 1R 픽 {offer.firstRoundPicksCount}장
+                    </div>
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                      {offer.pitch}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Career History Table */}
+          <div className="panel">
+            <div className="panel-header">
+              <h2 className="panel-title">
+                <ScrollText size={16} color="#38bdf8" />
+                GM 커리어 역대 시즌 결산 기록 ({gmCareer.history.length}시즌)
+              </h2>
+            </div>
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>시즌</th>
+                    <th>지휘 구단</th>
+                    <th>정규 성적</th>
+                    <th>플레이오프</th>
+                    <th>종합 등급</th>
+                    <th>재정 등급</th>
+                    <th>결산 결과</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {gmCareer.history.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)' }}>
+                        아직 완료된 시즌 결산 기록이 없습니다. 상단 [구단주 결산 면담] 버튼으로 결산 및 이적 오퍼를 진행할 수 있습니다.
+                      </td>
+                    </tr>
+                  ) : (
+                    gmCareer.history.map((h, i) => (
+                      <tr key={`${h.season}-${h.teamId}-${i}`}>
+                        <td className="font-mono">{h.season}</td>
+                        <td><strong>{h.teamName} ({h.teamAbbr})</strong></td>
+                        <td className="font-mono">{h.wins}승 {h.losses}패</td>
+                        <td>{h.playoffResultLabel}</td>
+                        <td><span className="badge badge-amber font-mono">{h.overallGrade}</span></td>
+                        <td><span className="badge badge-green font-mono">{h.businessGrade}</span></td>
+                        <td>
+                          <span className={`badge ${h.fired ? 'badge-red' : h.championship ? 'badge-amber' : 'badge-sky'}`}>
+                            {h.fired ? '경질' : h.championship ? '🏆 우승' : `신뢰도 ${h.gmTrustEnd}`}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ================= SUB-TAB 1: OWNER GOALS & HOT SEAT ================= */}
       {subTab === 'owner' && (

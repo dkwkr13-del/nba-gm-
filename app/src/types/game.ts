@@ -1509,6 +1509,102 @@ export interface ExtensionOfferInput {
   hasNtc: boolean;
 }
 
+export interface PlayerProgressionChange {
+  playerId: string;
+  name: string;
+  teamId: string;
+  teamAbbr: string;
+  pos: string;
+  age: number;
+  prevOvr: number;
+  nextOvr: number;
+  delta: number;
+  reasonLabel: string;
+}
+
+export interface PreseasonProgressionReport {
+  season: string;
+  userTeamId: string;
+  userChanges: PlayerProgressionChange[];
+  leagueTopRisers: PlayerProgressionChange[];
+  leagueTopDecliners: PlayerProgressionChange[];
+  retiredNames: string[];
+  trainingFacilityLevel: number;
+  dismissed?: boolean;
+}
+
+export interface GmJobOffer {
+  id: string;
+  teamId: string;
+  teamAbbr: string;
+  teamName: string;
+  conference: 'East' | 'West';
+  colors: { primary: string; secondary: string };
+  teamOvr: number;
+  projectedCapSpace: number;
+  firstRoundPicksCount: number;
+  ownerArchetype: OwnerArchetype;
+  ownerTitle: string;
+  annualSalary: number;
+  contractYears: number;
+  tierLabel: string;
+  pitch: string;
+}
+
+export interface GmCareerSeasonRecord {
+  season: string;
+  teamId: string;
+  teamAbbr: string;
+  teamName: string;
+  wins: number;
+  losses: number;
+  playoffResultLabel: string;
+  overallGrade: 'S' | 'A' | 'B' | 'C' | 'F';
+  businessGrade: 'A+' | 'A' | 'B+' | 'B' | 'C' | 'D';
+  netProfit: number;
+  gmTrustEnd: number;
+  championship: boolean;
+  fired: boolean;
+}
+
+export interface SeasonEndCareerReview {
+  season: string;
+  teamId: string;
+  teamAbbr: string;
+  teamName: string;
+  wins: number;
+  losses: number;
+  playoffResultLabel: string;
+  goalsAchieved: number;
+  goalsTotal: number;
+  businessGrade: 'A+' | 'A' | 'B+' | 'B' | 'C' | 'D';
+  projectedNetProfit: number;
+  overallGrade: 'S' | 'A' | 'B' | 'C' | 'F';
+  trustBefore: number;
+  trustAfter: number;
+  trustDelta: number;
+  gmSalaryBefore: number;
+  gmSalaryOffered: number;
+  renewalYearsOffered: number;
+  verdict: 'extended' | 'retained' | 'hot_seat' | 'fired';
+  verdictTitle: string;
+  ownerQuote: string;
+  jobOffers: GmJobOffer[];
+  resolved: boolean;
+}
+
+export interface GmCareerState {
+  gmSalary: number;
+  gmReputation: number; // 0..100
+  totalWins: number;
+  totalLosses: number;
+  championships: number;
+  playoffAppearances: number;
+  seasonsCompleted: number;
+  history: GmCareerSeasonRecord[];
+  pendingReview: SeasonEndCareerReview | null;
+}
+
 export interface PersistedGameSnapshot {
   meta: SaveSlotMeta;
   state: {
@@ -1544,8 +1640,11 @@ export interface PersistedGameSnapshot {
     leagueSettings?: LeagueSettings;
     expansionDraft?: ExpansionDraftState | null;
     business?: TeamBusinessState | null;
+    gmCareer?: GmCareerState | null;
+    preseasonReport?: PreseasonProgressionReport | null;
   };
 }
+
 
 
 
