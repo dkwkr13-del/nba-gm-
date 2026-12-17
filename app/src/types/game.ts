@@ -1367,6 +1367,30 @@ export interface DeadlineRumorItem {
   involvedTeams: string[];
 }
 
+export type MarketShiftType = 'fire_sale' | 'injury_retool' | 'seller_pivot' | 'buyer_surge';
+
+export interface MarketShiftEvent {
+  id: string;
+  date: string;
+  teamId: string;
+  teamAbbr: string;
+  teamName: string;
+  gmName: string;
+  type: MarketShiftType;
+  prevStance: 'Buyer' | 'Seller' | 'Watcher';
+  newStance: 'Buyer' | 'Seller' | 'Watcher';
+  triggerReason: string;
+  headline: string;
+  featuredPlayers: {
+    playerId: string;
+    name: string;
+    pos: string;
+    ovr: number;
+    salary: number;
+  }[];
+  discountPct: number;
+}
+
 export interface DeadlineMarketState {
   season: string;
   deadlineDate: string;
@@ -1379,6 +1403,9 @@ export interface DeadlineMarketState {
   lastProcessedDate: string | null;
   deadlineWaveTriggered: boolean;
   buyoutWaveTriggered: boolean;
+  lastKnownStances?: Record<string, 'Buyer' | 'Seller' | 'Watcher'>;
+  marketShifts?: MarketShiftEvent[];
+  fireSaleTeamIds?: string[];
 }
 
 export interface ExpansionFranchiseBlueprint {

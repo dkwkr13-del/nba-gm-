@@ -1149,6 +1149,46 @@ function runSimulationUntil(
     newLogs,
   });
 
+  // Phase 13B: When an AI team declares a mid-season Fire Sale, invite them to immediately
+  // pitch an urgent incoming trade offer to the user's Inbox if user has room (< 3 pending offers).
+  if (
+    state.userTeamId &&
+    marketAdvance.newFireSaleTeamIds.length > 0 &&
+    existingPendingOffers.length + incomingOfferRes.offers.length < 3
+  ) {
+    const fsSet = new Set(marketAdvance.newFireSaleTeamIds);
+    const excludeNonFireSale = new Set(
+      marketAdvance.teams
+        .filter((t) => t.id !== state.userTeamId && !fsSet.has(t.id))
+        .map((t) => t.id)
+    );
+    const fsOfferRes = generateIncomingOffersForUser({
+      teams: marketAdvance.teams,
+      userTeamId: state.userTeamId,
+      userTradeBlockIds: state.userTradeBlockIds,
+      cba: state.cba,
+      currentDate: targetDate,
+      seasonStartYear: state.seasonStartYear,
+      excludeTeamIds: excludeNonFireSale,
+      maxOffers: 1,
+    });
+    if (fsOfferRes.messages.length > 0) {
+      const taggedMsgs = fsOfferRes.messages.map((m) => ({
+        ...m,
+        subject: `🔥 [파이어세일 긴급 오퍼] ${m.subject}`,
+      }));
+      newInbox.unshift(...taggedMsgs);
+      for (const off of fsOfferRes.offers) {
+        newLogs.unshift({
+          id: `log-fs-offer-${off.id}`,
+          date: off.date,
+          type: 'trade',
+          message: `🔥 [파이어세일 긴급 오퍼 도착] ${off.proposingTeamAbbr} GM ${off.proposingGmName} — 베테랑 매각 제안 도착!`,
+        });
+      }
+    }
+  }
+
   return {
     teams: marketAdvance.teams,
     freeAgents: marketAdvance.freeAgents,

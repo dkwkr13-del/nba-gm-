@@ -88,6 +88,7 @@ export function WarRoomPanel({
     acceptIncomingTradeOffer,
     rejectIncomingTradeOffer,
     openCounterOfferInMachine,
+    openTradeWithTeam,
     simToTradeDeadline,
     openPlayerProfile,
   } = useGameStore();
@@ -249,6 +250,93 @@ export function WarRoomPanel({
           </div>
         </div>
       </div>
+
+      {/* Phase 13B: Mid-Season Market Shifts & Fire-Sale Radar inside War Room */}
+      {(market.marketShifts?.length ?? 0) > 0 && (
+        <div
+          id="warroom-market-shifts"
+          className="panel"
+          style={{ borderColor: 'rgba(232, 23, 75, 0.58)' }}
+        >
+          <div
+            className="panel-header"
+            style={{
+              background: 'linear-gradient(135deg, rgba(232, 23, 75, 0.16), rgba(253, 185, 39, 0.08))',
+              flexWrap: 'wrap',
+              gap: 8,
+            }}
+          >
+            <h3 className="panel-title">
+              <Radio size={15} color="#e8174b" />
+              실시간 AI 구단 노선 급변 · 파이어세일 속보 ({market.marketShifts!.length}건)
+            </h3>
+            <span className="badge badge-red">
+              🔥 파이어세일 구단 협상 할인 (-7%) 실시간 적용 중
+            </span>
+          </div>
+          <div className="panel-body">
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: 10 }}>
+              {market.marketShifts!.slice(0, 4).map((s) => {
+                const isFire = s.type === 'fire_sale' || s.type === 'injury_retool';
+                const isSurge = s.type === 'buyer_surge';
+                return (
+                  <div
+                    key={s.id}
+                    className="settings-card"
+                    style={{
+                      padding: '10px 12px',
+                      borderColor: isFire ? 'rgba(232, 23, 75, 0.65)' : isSurge ? 'rgba(74, 222, 128, 0.48)' : 'rgba(253, 185, 39, 0.45)',
+                      background: 'rgba(15, 23, 42, 0.82)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span className={`badge ${isFire ? 'badge-red' : isSurge ? 'badge-green' : 'badge-amber'}`}>
+                          {s.prevStance} → {s.newStance}
+                        </span>
+                        <strong style={{ fontSize: 12.5 }}>{s.teamAbbr} · GM {s.gmName}</strong>
+                      </div>
+                      <span className="font-mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                        {s.date}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: isFire ? '#fda4af' : '#f8fafc' }}>
+                      {s.headline}
+                    </div>
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{s.triggerReason}</div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                        {s.featuredPlayers.slice(0, 2).map((fp) => (
+                          <button
+                            key={fp.playerId}
+                            type="button"
+                            className="badge badge-sky"
+                            style={{ cursor: 'pointer', border: 'none', fontSize: 10 }}
+                            onClick={() => openPlayerProfile(fp.playerId)}
+                          >
+                            {fp.name} ({fp.ovr})
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        onClick={() => openTradeWithTeam(s.teamId)}
+                      >
+                        <ArrowLeftRight size={11} />
+                        즉시 협상
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Main 2-Column War Room Workspace: Incoming Offers + Live Insider Rumor Feed */}
       <div className="dev-two-col">

@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeftRight,
   Briefcase,
   Crosshair,
   Flame,
   Lock,
+  Radio,
   Search,
   Sparkles,
   Tag,
@@ -13,11 +15,13 @@ import {
 import {
   buildLeagueGmProfiles,
   buildTeamGmProfile,
+  computePivotWatchlist,
   type TeamGmIntelligenceProfile,
   type TeamMarketTier,
 } from '../engine/gmTendencyEngine';
 import { useGameStore } from '../store/gameStore';
 import type { Team } from '../types/game';
+import { formatMillions } from '../utils/format';
 
 function tierStyle(tier: TeamMarketTier): { badgeClass: string; border: string; accent: string } {
   switch (tier) {
@@ -53,11 +57,12 @@ export function PartnerGmBriefingStrip({
 }: {
   partnerTeams: Team[];
 }) {
-  const { teams, cba, seasonStartYear, openPlayerProfile } = useGameStore();
+  const { teams, cba, seasonStartYear, deadlineMarket, openPlayerProfile } = useGameStore();
+  const fireSaleTeamIds = deadlineMarket?.fireSaleTeamIds;
 
   const profiles = useMemo(
-    () => partnerTeams.map((t) => buildTeamGmProfile(t, teams, cba, seasonStartYear)),
-    [partnerTeams, teams, cba, seasonStartYear]
+    () => partnerTeams.map((t) => buildTeamGmProfile(t, teams, cba, seasonStartYear, fireSaleTeamIds)),
+    [partnerTeams, teams, cba, seasonStartYear, fireSaleTeamIds]
   );
 
   if (profiles.length === 0) return null;
@@ -169,6 +174,7 @@ export function AiGmMarketPanel({
     userTeamId,
     cba,
     seasonStartYear,
+    deadlineMarket,
     openPlayerProfile,
     openTradeWithTeam,
   } = useGameStore();
@@ -177,9 +183,23 @@ export function AiGmMarketPanel({
   const [confFilter, setConfFilter] = useState<'ALL' | 'East' | 'West'>('ALL');
   const [query, setQuery] = useState('');
 
+  const fireSaleTeamIds = useMemo(
+    () => deadlineMarket?.fireSaleTeamIds ?? [],
+    [deadlineMarket?.fireSaleTeamIds]
+  );
+  const marketShifts = useMemo(
+    () => deadlineMarket?.marketShifts ?? [],
+    [deadlineMarket?.marketShifts]
+  );
+
   const { profiles, overview } = useMemo(
-    () => buildLeagueGmProfiles(teams, cba, seasonStartYear),
-    [teams, cba, seasonStartYear]
+    () => buildLeagueGmProfiles(teams, cba, seasonStartYear, fireSaleTeamIds),
+    [teams, cba, seasonStartYear, fireSaleTeamIds]
+  );
+
+  const pivotWatchlist = useMemo(
+    () => computePivotWatchlist(teams, cba, userTeamId, fireSaleTeamIds),
+    [teams, cba, userTeamId, fireSaleTeamIds]
   );
 
   const filteredProfiles = useMemo(() => {
@@ -204,16 +224,190 @@ export function AiGmMarketPanel({
     });
   }, [profiles, tierFilter, confFilter, query]);
 
-  const handleOpenTrade = (p: TeamGmIntelligenceProfile) => {
+  const handleOpenTradeById = (teamId: string) => {
     if (onSelectTradePartner) {
-      onSelectTradePartner(p.teamId);
+      onSelectTradePartner(teamId);
     } else {
-      openTradeWithTeam(p.teamId);
+      openTradeWithTeam(teamId);
     }
+  };
+
+  const handleOpenTrade = (p: TeamGmIntelligenceProfile) => {
+    handleOpenTradeById(p.teamId);
   };
 
   return (
     <div id="ai-gm-market-panel" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {/* Phase 13B: Mid-Season Market Shifts & Fire-Sale Alert Tracker */}
+      <div
+        id="market-shift-alerts-panel"
+        className="panel"
+        style={{
+          borderColor: marketShifts.length > 0 ? 'rgba(232, 23, 75, 0.58)' : 'rgba(253, 185, 39, 0.38)',
+        }}
+      >
+        <div
+          className="panel-header"
+          style={{
+            flexWrap: 'wrap',
+            gap: 8,
+            background:
+              marketShifts.length > 0
+                ? 'linear-gradient(135deg, rgba(232, 23, 75, 0.16), rgba(253, 185, 39, 0.1))'
+                : 'linear-gradient(135deg, rgba(253, 185, 39, 0.1), rgba(56, 189, 248, 0.08))',
+          }}
+        >
+          <h3 className="panel-title">
+            <Radio size={15} color={marketShifts.length > 0 ? '#e8174b' : '#fdb927'} />
+            시즌 중 AI 구단 노선 급변 · 파이어세일 속보 레이더
+            {marketShifts.length > 0 && (
+              <span className="badge badge-red">{marketShifts.length}건 발생</span>
+            )}
+            {fireSaleTeamIds.length > 0 && (
+              <span className="badge badge-amber">🔥 파이어세일 {fireSaleTeamIds.length}구단 (-7% 할인)</span>
+            )}
+          </h3>
+          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+            성적 급락·연패·에이스 장기 부상 발생 시 소식함 속보 + 긴급 AI 트레이드 오퍼 자동 발송
+          </span>
+        </div>
+
+        <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '12px 14px' }}>
+          {marketShifts.length > 0 ? (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 10 }}>
+              {marketShifts.slice(0, 6).map((s) => {
+                const isFire = s.type === 'fire_sale' || s.type === 'injury_retool';
+                const isSurge = s.type === 'buyer_surge';
+                return (
+                  <div
+                    key={s.id}
+                    className="settings-card"
+                    style={{
+                      padding: '10px 12px',
+                      borderColor: isFire
+                        ? 'rgba(232, 23, 75, 0.65)'
+                        : isSurge
+                          ? 'rgba(74, 222, 128, 0.5)'
+                          : 'rgba(253, 185, 39, 0.45)',
+                      background: 'rgba(15, 23, 42, 0.84)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span className={`badge ${isFire ? 'badge-red' : isSurge ? 'badge-green' : 'badge-amber'}`}>
+                          {s.prevStance} → {s.newStance}
+                        </span>
+                        <strong style={{ fontSize: 12.5, color: '#f8fafc' }}>
+                          {s.teamAbbr} · GM {s.gmName}
+                        </strong>
+                        {s.discountPct > 0 && (
+                          <span className="badge badge-red font-mono" style={{ fontSize: 10 }}>
+                            🔥 매각 할인 -{s.discountPct}%
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                        {s.date}
+                      </span>
+                    </div>
+
+                    <div style={{ fontSize: 12, fontWeight: 700, color: isFire ? '#fda4af' : '#e2e8f0' }}>
+                      {s.headline}
+                    </div>
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                      배경: {s.triggerReason}
+                    </div>
+
+                    {s.featuredPlayers.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center', marginTop: 2 }}>
+                        <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>신규 매물:</span>
+                        {s.featuredPlayers.map((fp) => (
+                          <button
+                            key={fp.playerId}
+                            type="button"
+                            className="badge badge-sky"
+                            style={{ cursor: 'pointer', fontSize: 10.5, border: 'none' }}
+                            onClick={() => openPlayerProfile(fp.playerId)}
+                          >
+                            {fp.name} ({fp.ovr} · {formatMillions(fp.salary)})
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 2 }}>
+                      <button
+                        id={`btn-shift-trade-${s.teamAbbr}`}
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        onClick={() => handleOpenTradeById(s.teamId)}
+                      >
+                        <ArrowLeftRight size={12} />
+                        {isFire ? '🔥 파이어세일 즉시 협상' : '트레이드 협상 열기'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <AlertTriangle size={14} color="#fdb927" />
+                <span>
+                  아직 확정된 시즌 중 노선 급변 속보는 없습니다. 정규시즌 진행 중 아래 <strong>셀러 전환 위험 워치리스트</strong> 구단들이 부진·연패·에이스 부상에 빠지면 긴급 파이어세일 속보와 AI 오퍼가 소식함으로 발송됩니다.
+                </span>
+              </div>
+              {pivotWatchlist.length > 0 && (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 8 }}>
+                  {pivotWatchlist.map((w) => (
+                    <div
+                      key={w.teamId}
+                      className="settings-card"
+                      style={{
+                        padding: '8px 10px',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                        background: 'rgba(15, 23, 42, 0.72)',
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span
+                            className="team-monogram"
+                            style={{ width: 22, height: 22, fontSize: 9.5, background: w.primaryColor }}
+                          >
+                            {w.teamAbbr}
+                          </span>
+                          <strong style={{ fontSize: 12 }}>{w.teamAbbr}</strong>
+                          <span className="badge badge-amber" style={{ fontSize: 9.5 }}>{w.riskLabel}</span>
+                        </div>
+                        <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 3 }}>
+                          {w.riskReason} · 주목: <span style={{ color: '#38bdf8' }}>{w.keyVetName} ({w.keyVetOvr})</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ flexShrink: 0 }}
+                        onClick={() => handleOpenTradeById(w.teamId)}
+                      >
+                        타진
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
       {/* Header & Market Telemetry */}
       <div className="panel" style={{ borderColor: 'rgba(56, 189, 248, 0.35)' }}>
         <div
@@ -336,8 +530,14 @@ export function AiGmMarketPanel({
               key={p.teamId}
               className="panel"
               style={{
-                borderColor: isUser ? 'rgba(56, 189, 248, 0.7)' : ts.border,
-                background: 'linear-gradient(180deg, rgba(17, 24, 39, 0.96), rgba(10, 14, 26, 0.98))',
+                borderColor: p.isFireSale
+                  ? 'rgba(232, 23, 75, 0.85)'
+                  : isUser
+                    ? 'rgba(56, 189, 248, 0.7)'
+                    : ts.border,
+                background: p.isFireSale
+                  ? 'linear-gradient(180deg, rgba(45, 16, 28, 0.96), rgba(10, 14, 26, 0.98))'
+                  : 'linear-gradient(180deg, rgba(17, 24, 39, 0.96), rgba(10, 14, 26, 0.98))',
                 display: 'flex',
                 flexDirection: 'column',
               }}

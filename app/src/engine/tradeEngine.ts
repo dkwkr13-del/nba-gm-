@@ -584,6 +584,12 @@ export function evaluateMultiTeamTradeAI(
       tendencyNotes.push(`🏷️ 트레이드 블록 매물 협상 유연화 (${gmMods.tradeBlockOutNames.join(', ')})`);
     }
 
+    // Fire-Sale urgent discount when a team abruptly pivots mid-season to sell off veterans
+    if (gmMods.fireSaleDiscount > 0 && valueGiven > 0) {
+      valueGiven = Math.round(valueGiven * (1 - gmMods.fireSaleDiscount));
+      tendencyNotes.push(`🔥 긴급 파이어세일 매각 할인 (-${Math.round(gmMods.fireSaleDiscount * 100)}%)`);
+    }
+
     // Team Need Fit Bonus (e.g., 3PT shooter / rim protector / young core)
     if (gmMods.needMatchBonusRatio > 0 && valueReceived > 0) {
       valueReceived = Math.round(valueReceived * (1 + gmMods.needMatchBonusRatio));

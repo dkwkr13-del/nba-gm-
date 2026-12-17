@@ -1,5 +1,14 @@
-import type { CBAConfig, Player, Team } from '../types/game';
-import { formatMillionsShort } from '../utils/format';
+import type {
+  ActivityLog,
+  CBAConfig,
+  DeadlineRumorItem,
+  InboxMessage,
+  MarketShiftEvent,
+  MarketShiftType,
+  Player,
+  Team,
+} from '../types/game';
+import { formatMillions, formatMillionsShort } from '../utils/format';
 
 export type GmLiveTradeStance = 'Buyer' | 'Seller' | 'Watcher';
 export type TeamMarketTier = 'contender' | 'buyer' | 'seller' | 'tanking';
@@ -43,6 +52,7 @@ export interface TeamGmIntelligenceProfile {
   marketTier: TeamMarketTier;
   marketTierLabel: string;
   liveStance: GmLiveTradeStance;
+  isFireSale: boolean;
   winNowScore: number; // 5..98
   futurePicksScore: number; // 5..98
   aggressiveness: number; // 20..95
@@ -73,6 +83,7 @@ export interface GmTradeNegotiationModifiers {
   youthMult: number;
   untouchableThresholdPenalty: number;
   tradeBlockDiscount: number;
+  fireSaleDiscount: number;
   capReliefBonusPerM: number;
   needMatchBonusRatio: number;
   matchedNeeds: string[];
@@ -316,19 +327,20 @@ export function buildTeamGmProfile(
   team: Team,
   allTeams: Team[],
   cba: CBAConfig,
-  seasonStartYear = 2026
+  seasonStartYear = 2026,
+  fireSaleTeamIds?: string[]
 ): TeamGmIntelligenceProfile {
-  const liveStance = deriveTeamLiveStance(team, allTeams);
+  const isFireSale =
+    Boolean(fireSaleTeamIds?.includes(team.id)) ||
+    team.gm.tradeStance.includes('파이어세일');
+  const liveStance: GmLiveTradeStance = isFireSale ? 'Seller' : deriveTeamLiveStance(team, allTeams);
   const confSize = allTeams.filter((t) => t.conference === team.conference).length;
   const confRank = getConferenceRank(team, allTeams);
   const firstRoundPickCount = countFutureFirstRoundPicks(team, seasonStartYear);
   const { archetype, label: gmArchetypeLabel } = classifyGmArchetype(team, firstRoundPickCount);
-  const { tier: marketTier, label: marketTierLabel } = classifyMarketTier(
-    team,
-    liveStance,
-    confRank,
-    confSize
-  );
+  const rawTier = classifyMarketTier(team, liveStance, confRank, confSize);
+  const marketTier: TeamMarketTier = isFireSale ? 'seller' : rawTier.tier;
+  const marketTierLabel = isFireSale ? '🔥 긴급 파이어세일' : rawTier.label;
 
   // Compute Win-Now vs Future-Picks orientation scores (5..98)
   const gp = team.wins + team.losses;
@@ -481,6 +493,7 @@ export function buildTeamGmProfile(
     marketTier,
     marketTierLabel,
     liveStance,
+    isFireSale,
     winNowScore,
     futurePicksScore,
     aggressiveness,
@@ -498,14 +511,15 @@ export function buildTeamGmProfile(
 export function buildLeagueGmProfiles(
   teams: Team[],
   cba: CBAConfig,
-  seasonStartYear = 2026
+  seasonStartYear = 2026,
+  fireSaleTeamIds?: string[]
 ): {
   profiles: TeamGmIntelligenceProfile[];
   overview: LeagueMarketOverview;
 } {
   const profiles = teams
-    .map((t) => buildTeamGmProfile(t, teams, cba, seasonStartYear))
-    .sort((a, b) => b.winNowScore - a.winNowScore || b.teamOvr - a.teamOvr);
+    .map((t) => buildTeamGmProfile(t, teams, cba, seasonStartYear, fireSaleTeamIds))
+    .sort((a, b) => Number(b.isFireSale) - Number(a.isFireSale) || b.winNowScore - a.winNowScore || b.teamOvr - a.teamOvr);
 
   const contenderCount = profiles.filter((p) => p.marketTier === 'contender').length;
   const buyerCount = profiles.filter((p) => p.marketTier === 'buyer').length;
@@ -595,6 +609,8 @@ export function computeGmTradeModifiers(
   const untouchableThresholdPenalty = untouchableOutNames.length > 0 ? 0.14 : 0;
   const tradeBlockDiscount =
     tradeBlockOutNames.length > 0 && untouchableOutNames.length === 0 ? 0.04 : 0;
+  const fireSaleDiscount =
+    profile.isFireSale && untouchableOutNames.length === 0 && outPlayers.length > 0 ? 0.07 : 0;
   const capReliefBonusPerM =
     profile.capReliefPriority >= 75 ? 11 : profile.capReliefPriority >= 55 ? 8 : 5;
 
@@ -604,6 +620,7 @@ export function computeGmTradeModifiers(
     youthMult: profile.youthValuationMult,
     untouchableThresholdPenalty,
     tradeBlockDiscount,
+    fireSaleDiscount,
     capReliefBonusPerM,
     needMatchBonusRatio,
     matchedNeeds,
@@ -611,3 +628,368 @@ export function computeGmTradeModifiers(
     tradeBlockOutNames,
   };
 }
+
+export function buildInitialStanceMap(teams: Team[]): Record<string, GmLiveTradeStance> {
+  const map: Record<string, GmLiveTradeStance> = {};
+  for (const t of teams) {
+    map[t.id] = deriveTeamLiveStance(t, teams);
+  }
+  return map;
+}
+
+export interface PivotWatchlistEntry {
+  teamId: string;
+  teamAbbr: string;
+  teamName: string;
+  gmName: string;
+  primaryColor: string;
+  riskLabel: string;
+  riskReason: string;
+  keyVetName: string;
+  keyVetOvr: number;
+}
+
+/**
+ * Highlights 3-4 bubble/high-payroll AI franchises most vulnerable to a mid-season Seller / Fire-Sale pivot
+ * so the GM can monitor future targets even before regular-season shifts trigger.
+ */
+export function computePivotWatchlist(
+  teams: Team[],
+  cba: CBAConfig,
+  userTeamId: string | null,
+  fireSaleTeamIds: string[] = []
+): PivotWatchlistEntry[] {
+  const fsSet = new Set(fireSaleTeamIds);
+  const scored: { score: number; entry: PivotWatchlistEntry }[] = [];
+
+  for (const t of teams) {
+    if (t.id === userTeamId || fsSet.has(t.id)) continue;
+    const stance = deriveTeamLiveStance(t, teams);
+    if (stance === 'Seller') continue;
+
+    const gp = t.wins + t.losses;
+    const winPct = gp > 0 ? t.wins / gp : 0.5;
+    const injuredStar = t.players.find(
+      (p) => !p.isTwoWay && p.ovr >= 84 && p.injury && p.injury.gamesOut >= 8
+    );
+    const vets = t.players
+      .filter(
+        (p) =>
+          !p.isTwoWay &&
+          p.ovr >= 78 &&
+          (p.age >= 28 || p.isExpiring) &&
+          !p.contract.toUpperCase().includes('NTC')
+      )
+      .sort((a, b) => b.ovr - a.ovr);
+    const keyVet = vets[0];
+    if (!keyVet) continue;
+
+    let riskScore = 0;
+    const reasons: string[] = [];
+    if (injuredStar) {
+      riskScore += 35;
+      reasons.push(`에이스 ${injuredStar.name} 부상(${injuredStar.injury!.gamesOut}G)`);
+    }
+    if (gp >= 8 && winPct < 0.48) {
+      riskScore += 30;
+      reasons.push(`부진한 성적(${t.wins}승 ${t.losses}패)`);
+    }
+    if (t.streak <= -3) {
+      riskScore += 18;
+      reasons.push(`${Math.abs(t.streak)}연패 슬럼프`);
+    }
+    if (t.payroll >= cba.luxuryTax) {
+      riskScore += 16;
+      reasons.push('사치세 압박');
+    }
+    if (t.gm.direction.includes('Play-In') || t.gm.direction.includes('Retool')) {
+      riskScore += 14;
+      reasons.push('플레이인 경계 노선');
+    }
+
+    if (riskScore >= 14) {
+      scored.push({
+        score: riskScore,
+        entry: {
+          teamId: t.id,
+          teamAbbr: t.abbr,
+          teamName: t.name,
+          gmName: t.gm.name,
+          primaryColor: t.colors.primary,
+          riskLabel: riskScore >= 40 ? '전환 임박 (높음)' : '주시 대상 (보통)',
+          riskReason: reasons.slice(0, 2).join(' · '),
+          keyVetName: keyVet.name,
+          keyVetOvr: keyVet.ovr,
+        },
+      });
+    }
+  }
+
+  return scored
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 4)
+    .map((x) => x.entry);
+}
+
+/**
+ * Pure detector for Mid-Season AI Franchise Market Pivots (Fire-Sale / Injury Retool / Seller Pivot / Buyer Surge).
+ * Compares live records, losing streaks, major star injuries, and standings rank against prior stances,
+ * mutating pivoted AI teams' `gm.tradeStance` on a cloned teams array and emitting Inbox briefings,
+ * Breaking War Room rumors, and Activity Logs.
+ */
+export function detectMidSeasonMarketShifts(params: {
+  teams: Team[];
+  userTeamId: string | null;
+  cba: CBAConfig;
+  currentDate: string;
+  seasonStartYear: number;
+  lastKnownStances?: Record<string, GmLiveTradeStance>;
+  existingShifts?: MarketShiftEvent[];
+  existingFireSaleTeamIds?: string[];
+}): {
+  teams: Team[];
+  lastKnownStances: Record<string, GmLiveTradeStance>;
+  marketShifts: MarketShiftEvent[];
+  fireSaleTeamIds: string[];
+  newShifts: MarketShiftEvent[];
+  newFireSaleTeamIds: string[];
+  inboxMessages: InboxMessage[];
+  rumors: DeadlineRumorItem[];
+  logs: ActivityLog[];
+} {
+  const { userTeamId, cba, currentDate, seasonStartYear } = params;
+  const nextTeams = params.teams.map((t) => ({ ...t, gm: { ...t.gm } }));
+  const prevStances: Record<string, GmLiveTradeStance> =
+    params.lastKnownStances && Object.keys(params.lastKnownStances).length > 0
+      ? { ...params.lastKnownStances }
+      : buildInitialStanceMap(nextTeams);
+
+  const existingShifts = params.existingShifts ? [...params.existingShifts] : [];
+  const fireSaleSet = new Set<string>(params.existingFireSaleTeamIds ?? []);
+  const newShifts: MarketShiftEvent[] = [];
+  const newFireSaleTeamIds: string[] = [];
+  const inboxMessages: InboxMessage[] = [];
+  const rumors: DeadlineRumorItem[] = [];
+  const logs: ActivityLog[] = [];
+
+  const deadlineDate = `${seasonStartYear + 1}-02-05`;
+  const regularSeasonActive = currentDate >= `${seasonStartYear}-11-10` && currentDate <= deadlineDate;
+
+  if (!regularSeasonActive) {
+    return {
+      teams: nextTeams,
+      lastKnownStances: prevStances,
+      marketShifts: existingShifts,
+      fireSaleTeamIds: [...fireSaleSet],
+      newShifts,
+      newFireSaleTeamIds,
+      inboxMessages,
+      rumors,
+      logs,
+    };
+  }
+
+  for (const team of nextTeams) {
+    if (team.id === userTeamId) continue;
+
+    const gp = team.wins + team.losses;
+    const winPct = gp > 0 ? team.wins / gp : 0.5;
+    const confRank = getConferenceRank(team, nextTeams);
+    const prevStance = prevStances[team.id] ?? deriveTeamLiveStance(team, nextTeams);
+    const liveStance = deriveTeamLiveStance(team, nextTeams);
+
+    // Check major injury to a top star (OVR >= 85, out 15+ games or season)
+    const injuredStar = team.players.find(
+      (p) =>
+        !p.isTwoWay &&
+        p.ovr >= 85 &&
+        p.injury &&
+        (p.injury.severity === 'season' || p.injury.gamesOut >= 15)
+    );
+
+    const alreadyHadShift = existingShifts.some((s) => s.teamId === team.id);
+    const alreadyFireSale = fireSaleSet.has(team.id);
+
+    let shiftType: MarketShiftType | null = null;
+    let triggerReason = '';
+    let effectiveNewStance: GmLiveTradeStance = liveStance;
+    let discountPct = 0;
+
+    // 1) Injury Retool: Contender/Buyer loses core star to major injury while struggling below .500
+    if (
+      !alreadyFireSale &&
+      injuredStar &&
+      gp >= 10 &&
+      prevStance !== 'Seller' &&
+      winPct < 0.5
+    ) {
+      shiftType = 'injury_retool';
+      effectiveNewStance = 'Seller';
+      discountPct = 7;
+      triggerReason = `에이스 ${injuredStar.name}(OVR ${injuredStar.ovr}) 장기 부상 (${injuredStar.injury!.gamesOut}경기 결장) + ${team.wins}승 ${team.losses}패`;
+    }
+    // 2) Fire Sale: Buyer/Watcher collapses into Seller with severe slide or bottom standing
+    else if (
+      !alreadyFireSale &&
+      gp >= 14 &&
+      prevStance !== 'Seller' &&
+      (liveStance === 'Seller' || (winPct <= 0.39 && confRank >= 11))
+    ) {
+      shiftType = 'fire_sale';
+      effectiveNewStance = 'Seller';
+      discountPct = 8;
+      triggerReason =
+        team.streak <= -4
+          ? `최근 ${Math.abs(team.streak)}연패 추락 · ${team.conference === 'East' ? '동부' : '서부'} ${confRank}위 (${team.wins}승 ${team.losses}패)`
+          : `${team.conference === 'East' ? '동부' : '서부'} ${confRank}위 부진 (${team.wins}승 ${team.losses}패 · 승률 ${(winPct * 100).toFixed(1)}%)`;
+    }
+    // 3) Seller Pivot: Watcher falls to Seller
+    else if (
+      !alreadyHadShift &&
+      gp >= 16 &&
+      prevStance === 'Watcher' &&
+      liveStance === 'Seller'
+    ) {
+      shiftType = 'seller_pivot';
+      effectiveNewStance = 'Seller';
+      discountPct = 5;
+      triggerReason = `플레이인권 이탈 (${team.conference === 'East' ? '동부' : '서부'} ${confRank}위 · ${team.wins}승 ${team.losses}패)`;
+    }
+    // 4) Buyer Surge: Watcher/Seller surges into top 6 contender contention!
+    else if (
+      !alreadyHadShift &&
+      gp >= 16 &&
+      prevStance !== 'Buyer' &&
+      liveStance === 'Buyer' &&
+      confRank <= 6 &&
+      winPct >= 0.56
+    ) {
+      shiftType = 'buyer_surge';
+      effectiveNewStance = 'Buyer';
+      discountPct = 0;
+      triggerReason = `시즌 돌풍 (${team.conference === 'East' ? '동부' : '서부'} ${confRank}위 · ${team.wins}승 ${team.losses}패 · 승률 ${(winPct * 100).toFixed(1)}%)`;
+    }
+
+    prevStances[team.id] = effectiveNewStance;
+
+    if (!shiftType) continue;
+
+    // Limit breaking shift spam per single sim step (max 2 new shifts per advance call)
+    if (newShifts.length >= 2) continue;
+
+    // Pick newly featured tradable veterans or core targets
+    const featuredPlayers = team.players
+      .filter(
+        (p) =>
+          !p.isTwoWay &&
+          p.ovr >= 75 &&
+          !p.contract.toUpperCase().includes('NTC') &&
+          !(p.ovr >= 91 && p.age <= 30) &&
+          (shiftType === 'buyer_surge' ? p.age <= 24 || p.isExpiring : p.age >= 26 || p.isExpiring)
+      )
+      .sort((a, b) => b.ovr - a.ovr)
+      .slice(0, 3)
+      .map((p) => ({
+        playerId: p.id,
+        name: p.name,
+        pos: p.pos,
+        ovr: p.ovr,
+        salary: p.salary,
+      }));
+
+    if (shiftType === 'fire_sale' || shiftType === 'injury_retool') {
+      fireSaleSet.add(team.id);
+      newFireSaleTeamIds.push(team.id);
+      team.gm.tradeStance = `🔥 긴급 파이어세일 (${triggerReason})`;
+    } else if (shiftType === 'seller_pivot') {
+      team.gm.tradeStance = `셀러 전환 (베테랑·만기 계약 매각 개방)`;
+    } else if (shiftType === 'buyer_surge') {
+      team.gm.tradeStance = `바이어 급부상 (플레이오프 상위권 올인 보강)`;
+    }
+
+    const featuredStr =
+      featuredPlayers.length > 0
+        ? featuredPlayers.map((fp) => `${fp.name}(${fp.pos}·OVR ${fp.ovr}·${formatMillions(fp.salary)})`).join(', ')
+        : '주요 로테이션 베테랑 및 만기 계약 자원';
+
+    const headline =
+      shiftType === 'fire_sale'
+        ? `🔥 [긴급 파이어세일] ${team.name}(${team.abbr}), 우승 도전 포기 → 베테랑 전면 매각 선언!`
+        : shiftType === 'injury_retool'
+          ? `🚨 [에이스 부상·셀러 선회] ${team.name}(${team.abbr}), ${injuredStar?.name ?? '핵심 스타'} 부상 여파로 파이어세일 돌입`
+          : shiftType === 'seller_pivot'
+            ? `📉 [셀러 전환 속보] ${team.name}(${team.abbr}), 관망 기조 접고 트레이드 블록 개방`
+            : `🚀 [바이어 급부상] ${team.name}(${team.abbr}), 깜짝 상위권 돌풍으로 데드라인 공격적 매수 선언!`;
+
+    const evt: MarketShiftEvent = {
+      id: `shift-${currentDate}-${team.id}-${shiftType}`,
+      date: currentDate,
+      teamId: team.id,
+      teamAbbr: team.abbr,
+      teamName: team.name,
+      gmName: team.gm.name,
+      type: shiftType,
+      prevStance,
+      newStance: effectiveNewStance,
+      triggerReason,
+      headline,
+      featuredPlayers,
+      discountPct,
+    };
+
+    newShifts.push(evt);
+    existingShifts.unshift(evt);
+
+    rumors.unshift({
+      id: `rumor-shift-${evt.id}`,
+      date: currentDate,
+      urgency: shiftType === 'fire_sale' || shiftType === 'injury_retool' ? 'breaking' : 'hot',
+      reporter: 'Shams Charania (ESPN)',
+      headline,
+      detail: `${team.gm.name} 단장이 ${triggerReason} 여파로 노선을 [${prevStance} → ${effectiveNewStance}]로 급선회했습니다. 주요 시장 매물: ${featuredStr}.${discountPct > 0 ? ` (긴급 매각 할인 -${discountPct}% 적용)` : ''}`,
+      involvedTeams: [team.id],
+    });
+
+    inboxMessages.unshift({
+      id: `msg-shift-${evt.id}`,
+      date: currentDate,
+      category: 'media',
+      senderName: 'Shams Charania · NBA 트레이드 속보',
+      senderRole: 'League Market Alert',
+      subject: headline,
+      body:
+        `${team.name}(${team.abbr} · GM ${team.gm.name})이 시즌 중 프런트 노선을 [${prevStance} → ${effectiveNewStance}]로 전격 변경했습니다.\n\n` +
+        `• 전환 배경: ${triggerReason}\n` +
+        `• 구단 페이롤 현황: ${formatMillions(team.payroll)} (사치세 기준 ${formatMillions(cba.luxuryTax)})\n` +
+        `• 신규 트레이드 블록 주목 자원: ${featuredStr}\n` +
+        (discountPct > 0
+          ? `• 협상 어드밴티지: 파이어세일 긴급 매각 할인(-${discountPct}%)이 트레이드 머신에 즉시 적용됩니다!\n\n`
+          : `• 시장 영향: ${team.abbr}이 미래 픽을 활용해 즉시전력 영입 경쟁에 가세했습니다.\n\n`) +
+        `[트레이드 & 바이아웃 → AI 단장 성향 센터 / 트레이드 머신]에서 바로 협상을 시작하세요.`,
+      read: false,
+      requiresAction: false,
+      quickLinkTab: 'trade',
+      quickLinkLabel: `${team.abbr} 트레이드 시장 확인`,
+    });
+
+    logs.unshift({
+      id: `log-shift-${evt.id}`,
+      date: currentDate,
+      type: 'trade',
+      message: `${headline} — ${triggerReason}`,
+    });
+  }
+
+  return {
+    teams: nextTeams,
+    lastKnownStances: prevStances,
+    marketShifts: existingShifts.slice(0, 12),
+    fireSaleTeamIds: [...fireSaleSet],
+    newShifts,
+    newFireSaleTeamIds,
+    inboxMessages,
+    rumors,
+    logs,
+  };
+}
+

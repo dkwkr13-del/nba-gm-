@@ -12,6 +12,7 @@ import type {
   WarRoomStage,
 } from '../types/game';
 import { addDaysIso, computeTeamOvr, formatMillions, formatMoney } from '../utils/format';
+import { buildInitialStanceMap, detectMidSeasonMarketShifts } from './gmTendencyEngine';
 import { getDaysUntilDeadline, getTeamLiveStance, getTradeDeadlineDate } from './tradeEngine';
 
 function hashStr(s: string): number {
@@ -323,6 +324,9 @@ export function createInitialDeadlineMarketState(
     lastProcessedDate: currentDate,
     deadlineWaveTriggered: false,
     buyoutWaveTriggered: false,
+    lastKnownStances: buildInitialStanceMap(teams),
+    marketShifts: [],
+    fireSaleTeamIds: [],
   };
 }
 
@@ -587,6 +591,8 @@ export function advanceDeadlineMarket(params: {
   market: DeadlineMarketState;
   teams: Team[];
   freeAgents: FreeAgent[];
+  newFireSaleTeamIds: string[];
+  newShiftsCount: number;
 } {
   const {
     market,
@@ -983,6 +989,27 @@ export function advanceDeadlineMarket(params: {
     nextRumors = [...fresh, ...nextRumors].slice(0, 18);
   }
 
+  // 5) Phase 13B: Mid-Season AI Market Shifts (Fire-Sale / Injury Retool / Seller Pivot / Buyer Surge)
+  const shiftRes = detectMidSeasonMarketShifts({
+    teams: nextTeams,
+    userTeamId,
+    cba,
+    currentDate,
+    seasonStartYear,
+    lastKnownStances: market.lastKnownStances,
+    existingShifts: market.marketShifts,
+    existingFireSaleTeamIds: market.fireSaleTeamIds,
+  });
+  if (shiftRes.inboxMessages.length > 0) {
+    newInbox.unshift(...shiftRes.inboxMessages);
+  }
+  if (shiftRes.logs.length > 0) {
+    newLogs.unshift(...shiftRes.logs);
+  }
+  if (shiftRes.rumors.length > 0) {
+    nextRumors = [...shiftRes.rumors, ...nextRumors].slice(0, 18);
+  }
+
   return {
     market: {
       ...market,
@@ -996,8 +1023,13 @@ export function advanceDeadlineMarket(params: {
       lastProcessedDate: currentDate,
       deadlineWaveTriggered,
       buyoutWaveTriggered,
+      lastKnownStances: shiftRes.lastKnownStances,
+      marketShifts: shiftRes.marketShifts,
+      fireSaleTeamIds: shiftRes.fireSaleTeamIds,
     },
-    teams: nextTeams,
+    teams: shiftRes.teams,
     freeAgents: nextFreeAgents,
+    newFireSaleTeamIds: shiftRes.newFireSaleTeamIds,
+    newShiftsCount: shiftRes.newShifts.length,
   };
 }
