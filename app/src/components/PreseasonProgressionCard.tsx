@@ -115,19 +115,108 @@ export function PreseasonProgressionCard({ compact = false }: { compact?: boolea
           </div>
         </div>
 
-        {/* Realistic Multi-Attribute Aging Engine Note */}
+        {/* Realistic 2K 30-Attribute & 36-Badge Growth/Aging Engine Note + 5-Archetype SVG Curve */}
         <div
           style={{
-            fontSize: 11.5,
-            color: 'var(--text-secondary)',
-            padding: '8px 12px',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+            gap: 10,
+            alignItems: 'center',
+            padding: '10px 12px',
             borderRadius: 8,
             background: 'rgba(15, 23, 42, 0.55)',
             border: '1px solid var(--border-subtle)',
           }}
         >
-          <strong style={{ color: '#38bdf8' }}>현실적 NBA 6대 능력치 독립 성장 · 노화 엔진 (§55) 적용 중:</strong>{' '}
-          신체 능력(<span className="font-mono">ATH · DEF</span>)은 30대 초반부터 먼저 하락하는 반면, 기술·농구 지능(<span className="font-mono">SHT · IQ · PLY</span>)은 30대 중후반까지 유지·상승합니다. 유망주는 브레이크아웃/꾸준한 성장/정체기 변수를 가지며, <span className="font-mono">OVR 90+</span> 슈퍼스타 롱제비티와 대형 부상 <span className="font-mono">ATH</span> 여파가 반영됩니다.
+          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+            <strong style={{ color: '#38bdf8' }}>2K 30종 세부 능력치 · 36종 뱃지 성장/쇠퇴 2.0 엔진 적용 중:</strong>
+            <br />
+            • <strong>신체 vs 기술 분리 노화</strong>: <span className="font-mono">스피드·민첩·탄력·덩크</span>가 29~30세부터 먼저 하락하고, <span className="font-mono">3점·미드·자유투·포스트·BQ·박스아웃</span>은 30대 후반까지 장수합니다.
+            <br />
+            • <strong>초고변동 현실 변수</strong>: 1군 출전시간(MPG) 연동 · 만 24세 이하 <strong>버스트/역성장 12~15%</strong> · 극소수 <strong>대기만성 급상승</strong> · 32세+ 슬래셔/유리몸 대형 부상 시 <strong>에이징 절벽 &amp; 신체 뱃지 강등</strong>.
+            <br />
+            • <strong>G-리그 무보너스 원칙</strong>: 훈련 가속 <strong style={{ color: '#fdb927' }}>0% (1.00×)</strong> · 오직 1군 벤치 DNP(&lt;8분) 퇴보 방지 &amp; 폼 점검 전용.
+          </div>
+
+          <div
+            id="aging-archetype-curve-svg"
+            style={{
+              background: 'rgba(10, 14, 26, 0.72)',
+              border: '1px solid rgba(56, 189, 248, 0.2)',
+              borderRadius: 8,
+              padding: '8px 10px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: '#e2e8f0' }}>
+                5대 아키타입 연령별 기량 궤적 (20→38세)
+              </span>
+              <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>상대 지수</span>
+            </div>
+            <svg viewBox="0 0 320 96" width="100%" height="96" aria-label="5대 아키타입 에이징 커브">
+              {/* Grid lines */}
+              {[20, 45, 70].map((y) => (
+                <line key={y} x1="22" y1={y} x2="310" y2={y} stroke="rgba(148,163,184,0.14)" strokeDasharray="3 3" />
+              ))}
+              {/* Peak zone marker (26~30) */}
+              <rect x="116" y="10" width="64" height="68" fill="rgba(56,189,248,0.06)" rx="3" />
+              {/* Skill Shooter (slowest decline) */}
+              <polyline
+                fill="none"
+                stroke="#38bdf8"
+                strokeWidth="2.2"
+                points="26,58 70,36 120,22 176,18 226,22 268,30 306,42"
+              />
+              {/* IQ Playmaker */}
+              <polyline
+                fill="none"
+                stroke="#a855f7"
+                strokeWidth="2"
+                points="26,60 70,39 120,24 176,20 226,25 268,34 306,47"
+              />
+              {/* Balanced Two-Way */}
+              <polyline
+                fill="none"
+                stroke="#4ade80"
+                strokeWidth="1.8"
+                strokeDasharray="4 2"
+                points="26,56 70,34 120,22 176,24 226,35 268,50 306,66"
+              />
+              {/* Rim Anchor */}
+              <polyline
+                fill="none"
+                stroke="#fdb927"
+                strokeWidth="1.8"
+                points="26,62 70,40 120,27 176,26 226,33 268,46 306,62"
+              />
+              {/* Athletic Slasher (early peak + steep 32+ cliff) */}
+              <polyline
+                fill="none"
+                stroke="#e8174b"
+                strokeWidth="2.2"
+                points="26,44 70,22 120,16 176,26 226,48 268,69 306,82"
+              />
+              {/* X-axis age labels */}
+              {[
+                { x: 26, lbl: '20세' },
+                { x: 120, lbl: '26세' },
+                { x: 176, lbl: '30세' },
+                { x: 226, lbl: '33세' },
+                { x: 302, lbl: '38세' },
+              ].map((a) => (
+                <text key={a.lbl} x={a.x} y="92" fontSize="8.5" fill="#94a3b8" textAnchor="middle">
+                  {a.lbl}
+                </text>
+              ))}
+            </svg>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 9.5, marginTop: 2, color: 'var(--text-secondary)' }}>
+              <span><strong style={{ color: '#38bdf8' }}>━</strong> 슈팅 장수</span>
+              <span><strong style={{ color: '#a855f7' }}>━</strong> BQ 리딩</span>
+              <span><strong style={{ color: '#4ade80' }}>┅</strong> 투웨이</span>
+              <span><strong style={{ color: '#fdb927' }}>━</strong> 림 앵커</span>
+              <span><strong style={{ color: '#e8174b' }}>━</strong> 슬래셔(절벽 주의)</span>
+            </div>
+          </div>
         </div>
 
         {/* Actual Preseason Rollover Report OR Season-1 Growth Outlook */}
@@ -136,9 +225,9 @@ export function PreseasonProgressionCard({ compact = false }: { compact?: boolea
             {/* User Team Changes */}
             <div className="settings-card" style={{ padding: '12px 14px' }}>
               <div style={{ fontWeight: 800, fontSize: 13, marginBottom: 8, color: '#4ade80' }}>
-                우리 구단 선수 OVR · 세부 능력치 변화 ({preseasonReport.userChanges.length}명)
+                우리 구단 선수 OVR · 세부 능력치 · 뱃지 변화 ({preseasonReport.userChanges.length}명)
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 240, overflowY: 'auto' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 260, overflowY: 'auto' }}>
                 {preseasonReport.userChanges.map((c) => (
                   <div
                     key={c.playerId}
@@ -180,6 +269,22 @@ export function PreseasonProgressionCard({ compact = false }: { compact?: boolea
                           </span>
                         )}
                       </div>
+                      {c.badgeChanges && c.badgeChanges.length > 0 && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+                          {c.badgeChanges.map((bc, bIdx) => {
+                            const isUp = bc.startsWith('+') || bc.startsWith('▲');
+                            return (
+                              <span
+                                key={bIdx}
+                                className={`badge ${isUp ? 'badge-amber' : 'badge-red'}`}
+                                style={{ fontSize: 9.5, padding: '1px 5px' }}
+                              >
+                                {bc}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                     <span
                       className={`badge font-mono ${c.delta > 0 ? 'badge-green' : c.delta < 0 ? 'badge-red' : 'badge-muted'}`}

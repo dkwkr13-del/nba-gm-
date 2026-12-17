@@ -2,6 +2,7 @@ import type {
   ActivityLog,
   ContractHistoryEntry,
   InboxMessage,
+  InjuryProneArea,
   InjuryRehabProtocol,
   LoadManagementPlan,
   Player,
@@ -9,6 +10,7 @@ import type {
   ScheduledGame,
   Team,
 } from '../types/game';
+import { computePlayerBadgeMatchModifiers } from './badgeEngine';
 import { computeTeamStaffSynergy } from './frontOfficeEngine';
 
 interface InjuryCatalogItem {
@@ -384,9 +386,10 @@ export function applyPostGameFatigueAndMedical(params: {
       continue;
     }
 
-    // 3. Player played -> accumulate fatigue based on minutes, B2B, age, tactical pace, Medical Director & Facility synergy
+    // 3. Player played -> accumulate fatigue based on minutes, B2B, age, tactical pace, Workhorse badge, Medical Director & Facility synergy
     const medBonus = (team.staff ? computeTeamStaffSynergy(team).medBonus : 0) + facilityMedBonus;
     const medFactor = Math.max(0.62, 1 - medBonus / 100);
+    const workhorseMult = computePlayerBadgeMatchModifiers(p).fatigueMult; // 0.80..1.00
     const minLoad = line.min * 0.36;
     const b2bLoad = isB2B ? 9 : 0;
     const ageLoad = p.age >= 34 ? 4 : p.age >= 31 ? 2 : 0;
@@ -394,7 +397,7 @@ export function applyPostGameFatigueAndMedical(params: {
 
     nextFatigue = Math.min(
       100,
-      Math.round(nextFatigue + (minLoad + b2bLoad + ageLoad + pacePenalty) * capReduction * medFactor)
+      Math.round(nextFatigue + (minLoad + b2bLoad + ageLoad + pacePenalty) * capReduction * medFactor * workhorseMult)
     );
     p.fatigue = nextFatigue;
     p.lastPlayedDate = gameDate;
@@ -403,16 +406,25 @@ export function applyPostGameFatigueAndMedical(params: {
       p.minuteCapGames = Math.max(0, (p.minuteCapGames ?? 0) - 1);
     }
 
-    // 4. Realistic 3-Tier Injury Check (Acute Contact/Non-Contact + Chronic Fatigue + Reinjury Risk)
+    // 4. Realistic 3-Tier Injury Check (Acute Contact/Non-Contact + Chronic Fatigue + Hidden Durability + Reinjury Risk)
     const activeReinjBonus =
       (p.reinjuryRiskGames ?? 0) > 0 && (p.reinjuryRiskPenalty ?? 0) > 0
         ? p.reinjuryRiskPenalty!
         : 0;
 
     if (!p.injury && injuryFrequency > 0) {
-      const baseAcute = (line.min / 36) * 0.0020; // ~0.20% per 36-min game
+      const hiddenDurability = p.hiddenProfile?.durability ?? 82;
+      // Ironmen (93~98) -> ~0.68~0.78x | Standard / Two-Way / DNP-CD (76~86) -> ~0.93~1.12x | Glass (40~58) -> ~1.46~1.80x
+      const durabilityMult = Math.max(0.58, Math.min(1.82, 1.0 + (82.5 - hiddenDurability) * 0.019));
+
+      const baseAcute = (line.min / 36) * 0.00205; // ~0.205% per 36-min game
       const fatigueAdd = nextFatigue >= 58 ? (nextFatigue - 55) * 0.00024 : 0;
-      let injProb = (baseAcute + fatigueAdd) * medFactor * (isPlayoff ? 0.72 : 1.0) * injuryFrequency;
+      let injProb =
+        (baseAcute + fatigueAdd) *
+        medFactor *
+        durabilityMult *
+        (isPlayoff ? 0.72 : 1.0) *
+        injuryFrequency;
       if (isB2B) injProb *= 1.45;
       if (p.age >= 35) injProb *= 1.42;
       else if (p.age >= 32) injProb *= 1.24;
@@ -423,17 +435,20 @@ export function applyPostGameFatigueAndMedical(params: {
       }
 
       if (rand() < injProb) {
-        // Select severity tier: Minor (~73%), Moderate/Long (~22%), Season-Ending (~4.5%)
+        // Select severity tier: Minor (~72%), Moderate/Long (~22%), Season-Ending (~4.8%)
         // Minor occupies [0, minorCutoff) so deterministic low-rand tests reliably get minor sprains
+        const glassExtra = hiddenDurability <= 56 ? 0.014 : 0;
         const seasonChance =
-          0.036 +
+          0.044 +
+          glassExtra +
           (nextFatigue >= 82 ? 0.012 : 0) +
           (activeReinjBonus >= 15 ? 0.03 : 0);
         const longChance =
           0.18 +
+          (hiddenDurability <= 60 ? 0.06 : 0) +
           (nextFatigue >= 72 ? 0.04 : 0) +
           (activeReinjBonus >= 15 ? 0.14 : 0);
-        const minorCutoff = Math.max(0.45, 1 - seasonChance - longChance);
+        const minorCutoff = Math.max(0.42, 1 - seasonChance - longChance);
         const tierRoll = rand();
 
         const pool =
@@ -443,7 +458,28 @@ export function applyPostGameFatigueAndMedical(params: {
               ? MODERATE_LONG_INJURIES
               : SEASON_ENDING_INJURIES;
 
-        const picked = pool[Math.floor(rand() * pool.length)];
+        // Bias selection toward hidden injuryProneArea when player has documented chronic region
+        const proneArea: InjuryProneArea = p.hiddenProfile?.injuryProneArea ?? 'none';
+        let picked = pool[Math.floor(rand() * pool.length)];
+        if (proneArea !== 'none' && rand() < 0.58) {
+          const areaKeywords: Partial<Record<InjuryProneArea, string[]>> = {
+            knee: ['무릎', 'MCL', '전방십자인대', '반월판', '슬개건'],
+            ankle: ['발목'],
+            achilles: ['아킬레스', '종아리'],
+            hamstring: ['햄스트링', '내전근'],
+            back: ['허리'],
+            shoulder: ['어깨'],
+            wrist: ['손목', '손가락'],
+            calf: ['종아리', '아킬레스'],
+            foot: ['발목'],
+            finger: ['손가락'],
+          };
+          const kws = areaKeywords[proneArea] ?? [];
+          const matched = pool.filter((item) => kws.some((kw) => item.name.includes(kw)));
+          if (matched.length > 0) {
+            picked = matched[Math.floor(rand() * matched.length)];
+          }
+        }
         const span = picked.maxGames - picked.minGames + 1;
         const gamesOut = picked.minGames + Math.floor(rand() * span);
         const isSeasonOut = picked.severity === 'season';

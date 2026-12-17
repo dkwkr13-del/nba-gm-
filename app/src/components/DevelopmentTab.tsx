@@ -185,7 +185,7 @@ export function DevelopmentTab() {
                             </span>
                             {assignedPlayer.gLeagueAssigned && (
                               <span className="badge badge-sky" style={{ fontSize: 9.5 }}>
-                                G-리그 1.15×
+                                G-리그 실전 유지 (보너스 0%)
                               </span>
                             )}
                           </>
@@ -363,7 +363,7 @@ export function DevelopmentTab() {
                 <div style={{ fontSize: 12.5, color: 'var(--text-muted)', padding: '10px 4px', lineHeight: 1.55 }}>
                   현재 <strong>{activeDev.affiliateName}</strong>에 파견된 선수가 없습니다.
                   <br />
-                  아래 로스터에서 투웨이(TW) 선수나 24세 이하 유망주를 파견하면 실전 스탯 축적과 집중 훈련 1.15× 가속 효과를 얻을 수 있습니다.
+                  투웨이(TW) 선수나 1군 출전시간이 부족한 24세 이하 유망주를 파견하면 <strong>벤치 DNP 방치 퇴보를 방지</strong>하고 콜업 전 실전 폼을 점검할 수 있습니다. (훈련 가속 보너스 0% · 현실화 적용)
                 </div>
               ) : (
                 gLeaguePlayers.map((p) => {
@@ -496,8 +496,9 @@ export function DevelopmentTab() {
           >
             <Info size={15} color="#38bdf8" style={{ flexShrink: 0, marginTop: 1 }} />
             <span>
-              <strong style={{ color: '#38bdf8' }}>G-리그 현실화 규정 (§33):</strong> G-리그 득점은 수비 강도 차이를 반영해{' '}
-              <strong>0.6배(G-League Adj.)</strong>로 NBA 환산 표기됩니다. 1군 콜업 시 첫 3경기 동안 적응 보정(-15% → -10% → -5%)이 경기 엔진에 실시간 반영됩니다.
+              <strong style={{ color: '#38bdf8' }}>G-리그 현실화 규정 (§33 · 무보너스 원칙):</strong> 현실 NBA와 동일하게 G-리그 파견은{' '}
+              <strong style={{ color: '#fdb927' }}>훈련 가속 및 오프시즌 성장 보너스가 0% (1.00×)</strong>입니다. 오직 1군 벤치 DNP(&lt;8분) 방치 퇴보를 막고,{' '}
+              <strong>0.6배(G-League Adj.)</strong> 환산 기록으로 콜업 폼을 점검하는 용도로 작동하며 콜업 직후 3경기 적응 보정(-15% → -10% → -5%)이 적용됩니다.
             </span>
             <TrendingUp size={15} color="#4ade80" style={{ flexShrink: 0, marginTop: 1 }} />
           </div>

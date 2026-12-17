@@ -13,6 +13,7 @@ import type {
   TrainingSlot,
 } from '../types/game';
 import { computeTeamOvr } from '../utils/format';
+import { aggregateMasterRatings, ensurePlayer2KProfile, evaluateBadges } from './badgeEngine';
 import { computeTeamStaffSynergy } from './frontOfficeEngine';
 import { diffDaysIso } from './narrativeEngine';
 
@@ -689,8 +690,9 @@ export function advanceDevelopmentProgress(params: {
     if (pl.injury && pl.injury.gamesOut > 5) continue;
 
     // Age growth speed multiplier: <=22 fast (1.35x), 23..26 normal (1.05x), 27..30 slow (0.75x), 31+ vet (0.45x)
+    // Phase 19 Rule: G-League gives ZERO training speed bonus (1.00x); it only prevents 1st-team bench DNP rust.
     const ageMult = pl.age <= 22 ? 1.35 : pl.age <= 26 ? 1.05 : pl.age <= 30 ? 0.75 : 0.45;
-    const gLeagueMult = pl.gLeagueAssigned ? 1.15 : 1.0;
+    const gLeagueMult = 1.0;
     const gain = Math.round(daysElapsed * 2.15 * ageMult * devCoachFactor * facilitySpeedFactor * gLeagueMult);
     slot.progress = clamp(slot.progress + Math.max(1, gain), 0, 100);
 
@@ -699,14 +701,61 @@ export function advanceDevelopmentProgress(params: {
       const beforeOvr = pl.ovr;
       const effPrimary = pl.age <= 27 ? meta.primaryDelta : 1;
       const effSecondary = pl.age <= 27 ? meta.secondaryDelta : Math.min(1, meta.secondaryDelta);
-      pl.ratings[meta.primaryKey] = clamp(pl.ratings[meta.primaryKey] + effPrimary, 50, 99);
-      pl.ratings[meta.secondaryKey] = clamp(pl.ratings[meta.secondaryKey] + effSecondary, 50, 99);
+
+      if (pl.subRatings) {
+        const sr = { ...pl.subRatings };
+        const bump = (k: keyof typeof sr, d: number) => {
+          sr[k] = clamp(sr[k] + d, 28, 99);
+        };
+        if (slot.focus === 'shooting') {
+          bump('threePoint', effPrimary);
+          bump('midRange', effPrimary);
+          bump('offDribbleShot', effSecondary);
+          bump('freeThrow', 1);
+        } else if (slot.focus === 'defense') {
+          bump('perimeterDef', effPrimary);
+          bump('helpDefIQ', effPrimary);
+          bump('interiorDef', effSecondary);
+          bump('steal', 1);
+        } else if (slot.focus === 'playmaking') {
+          bump('passAccuracy', effPrimary);
+          bump('passVision', effPrimary);
+          bump('ballHandle', effSecondary);
+          bump('passIQ', 1);
+        } else if (slot.focus === 'athleticism') {
+          bump('speed', effSecondary);
+          bump('agility', effPrimary);
+          bump('vertical', effSecondary);
+          bump('stamina', effPrimary);
+          bump('hustle', 1);
+        } else {
+          bump('shotIQ', effPrimary);
+          bump('closeShot', effPrimary);
+          bump('postControl', effSecondary);
+          bump('drawFoul', 1);
+        }
+        pl.subRatings = sr;
+        const agg = aggregateMasterRatings(sr);
+        pl.ratings = {
+          off: Math.max(agg.off, clamp(pl.ratings.off + (meta.primaryKey === 'off' ? effPrimary : meta.secondaryKey === 'off' ? effSecondary : 0), 50, 99)),
+          def: Math.max(agg.def, clamp(pl.ratings.def + (meta.primaryKey === 'def' ? effPrimary : meta.secondaryKey === 'def' ? effSecondary : 0), 50, 99)),
+          sht: Math.max(agg.sht, clamp(pl.ratings.sht + (meta.primaryKey === 'sht' ? effPrimary : meta.secondaryKey === 'sht' ? effSecondary : 0), 50, 99)),
+          ply: Math.max(agg.ply, clamp(pl.ratings.ply + (meta.primaryKey === 'ply' ? effPrimary : meta.secondaryKey === 'ply' ? effSecondary : 0), 50, 99)),
+          ath: Math.max(agg.ath, clamp(pl.ratings.ath + (meta.primaryKey === 'ath' ? effPrimary : meta.secondaryKey === 'ath' ? effSecondary : 0), 45, 99)),
+          iq: Math.max(agg.iq, clamp(pl.ratings.iq + (meta.primaryKey === 'iq' ? effPrimary : meta.secondaryKey === 'iq' ? effSecondary : 0), 50, 99)),
+        };
+        const { hiddenProfile } = ensurePlayer2KProfile(pl);
+        pl.badges = evaluateBadges(sr, hiddenProfile.tendencies, hiddenProfile, pl.pos);
+      } else {
+        pl.ratings[meta.primaryKey] = clamp(pl.ratings[meta.primaryKey] + effPrimary, 50, 99);
+        pl.ratings[meta.secondaryKey] = clamp(pl.ratings[meta.secondaryKey] + effSecondary, 50, 99);
+      }
 
       const annualOvrCap = getSeasonTrainingOvrCap(pl);
       const currentSeasonGains = pl.seasonTrainingOvrGains ?? 0;
       const canRaiseOvr = currentSeasonGains < annualOvrCap && pl.ovr < 97;
       if (canRaiseOvr) {
-        pl.ovr = clamp(pl.ovr + 1, 65, 98);
+        pl.ovr = clamp(pl.ovr + 1, 60, 98);
         pl.seasonTrainingOvrGains = currentSeasonGains + 1;
       }
 

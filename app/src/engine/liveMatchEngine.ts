@@ -12,6 +12,7 @@ import type {
   Team,
   TeamTactics,
 } from '../types/game';
+import { computePlayerBadgeMatchModifiers } from './badgeEngine';
 import { hasMinuteRestriction, shouldRestPlayerForGame } from './medicalEngine';
 import { chooseAiSeriesAdjustment, getPlayoffAdjustmentMeta } from './playoffTacticsEngine';
 
@@ -50,6 +51,8 @@ function getLiveRotation(team: Team, isB2B: boolean, isPlayoff: boolean): Player
 function toLivePlayers(rotation: Player[], isPlayoff: boolean): LivePlayerState[] {
   return rotation.map((p, idx) => {
     const startStamina = Math.max(58, Math.min(100, 100 - Math.round((p.fatigue ?? 0) * 0.32)));
+    const bMod = computePlayerBadgeMatchModifiers(p);
+    const tend = p.hiddenProfile?.tendencies;
     return {
       playerId: p.id,
       name: p.name,
@@ -72,6 +75,16 @@ function toLivePlayers(rotation: Player[], isPlayoff: boolean): LivePlayerState[
       tpa: 0,
       ftm: 0,
       fta: 0,
+      live2k: {
+        threeBonus: bMod.threeBonus,
+        rimBonus: bMod.rimBonus,
+        midBonus: bMod.midBonus,
+        defBonus: bMod.defBonus,
+        clutchBonus: bMod.clutchBonus,
+        shotThree: tend?.shotThree ?? 38,
+        shotRim: tend?.shotRim ?? 32,
+        freeThrow: p.subRatings?.freeThrow ?? 78,
+      },
     };
   });
 }
@@ -672,11 +685,22 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
           replaceFouledOutPlayer(state, defTeamId, primaryDef, clockStr);
         }
       } else {
-        // 6. Field Goal Attempt (Rim / Midrange / Corner 3 / Wing 3)
+        // 6. Field Goal Attempt (Rim / Midrange / Corner 3 / Wing 3) — driven by hidden 2K shot tendencies & badges
         const pos = shooter.pos.toUpperCase();
         const isBig = pos.includes('C') || pos.includes('PF');
-        let threeShare = isBig ? 0.22 : 0.43;
-        let rimShare = isBig ? 0.56 : 0.34;
+        const l2k = shooter.live2k;
+        let threeShare = l2k
+          ? l2k.shotThree <= 8
+            ? 0.01
+            : Math.min(0.66, Math.max(0.05, (l2k.shotThree / 100) * 0.64))
+          : isBig
+            ? 0.22
+            : 0.43;
+        let rimShare = l2k
+          ? Math.min(0.76, Math.max(0.14, (l2k.shotRim / 100) * 0.72))
+          : isBig
+            ? 0.56
+            : 0.34;
         if (offTactics.offense === 'pace_space' || offAdj === 'small_ball_switch') {
           threeShare += 0.09;
           rimShare -= 0.03;
@@ -720,6 +744,15 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
                 ? 0.39
                 : 0.355;
         makeProb += offDefDelta + staminaEff + matchupDelta;
+        if (l2k) {
+          if (isThree) makeProb += l2k.threeBonus * 0.65;
+          else if (zone === 'rim') makeProb += l2k.rimBonus * 0.55;
+          else makeProb += l2k.midBonus * 0.6;
+          if (isClutch) makeProb += l2k.clutchBonus * 0.65;
+        }
+        if (primaryDef.live2k) {
+          makeProb -= primaryDef.live2k.defBonus * 0.55;
+        }
         if (offTeamId === state.homeTeamId) makeProb += 0.012;
         if (offTactics.offense === 'pace_space' && isThree) makeProb += 0.024;
         if (offTactics.offense === 'motion') makeProb += 0.018;

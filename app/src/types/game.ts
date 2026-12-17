@@ -7,6 +7,156 @@ export interface PlayerRatings {
   iq: number;
 }
 
+export interface PlayerSubRatings {
+  // 슈팅 (5)
+  midRange: number;
+  threePoint: number;
+  freeThrow: number;
+  offDribbleShot: number;
+  shotIQ: number;
+  // 마무리 (6)
+  closeShot: number;
+  drivingLayup: number;
+  drivingDunk: number;
+  standingDunk: number;
+  postControl: number;
+  drawFoul: number;
+  // 플레이메이킹 (5)
+  passAccuracy: number;
+  passVision: number;
+  ballHandle: number;
+  speedWithBall: number;
+  passIQ: number;
+  // 수비 (5)
+  perimeterDef: number;
+  interiorDef: number;
+  steal: number;
+  block: number;
+  helpDefIQ: number;
+  // 피지컬 (6)
+  speed: number;
+  agility: number;
+  strength: number;
+  vertical: number;
+  stamina: number;
+  hustle: number;
+  // 리바운드 (3)
+  offRebound: number;
+  defRebound: number;
+  boxout: number;
+}
+
+export interface PlayerTendencies {
+  // 샷 존 (5)
+  shotRim: number;
+  shotClose: number;
+  shotMid: number;
+  shotThree: number;
+  shotPost: number;
+  // 공격 방식 (5)
+  drive: number;
+  pullUp: number;
+  catchAndShoot: number;
+  stepBack: number;
+  drawFoul: number;
+  // 볼 분배 · 운영 (4)
+  touches: number;
+  passOut: number;
+  pickAndRoll: number;
+  transition: number;
+  // 수비 · 리바운드 (4)
+  contestShot: number;
+  passInterception: number;
+  onBallSteal: number;
+  crashGlass: number;
+}
+
+export type InjuryProneArea =
+  | 'none'
+  | 'knee'
+  | 'ankle'
+  | 'achilles'
+  | 'hamstring'
+  | 'back'
+  | 'foot'
+  | 'shoulder'
+  | 'hip'
+  | 'wrist'
+  | 'calf'
+  | 'toe'
+  | 'oblique'
+  | 'finger';
+
+export interface PlayerHiddenProfile {
+  durability: number; // 38..98 (비공개 · DNP-CD/투웨이 무감점)
+  injuryProneArea: InjuryProneArea;
+  potential: number; // 60..99 (비공개)
+  workEthic: number; // 50..99 (비공개)
+  peakAge: number; // 25..31 (비공개)
+  declineSlope: number; // 0.7..1.5 (비공개)
+  clutch: number; // 45..99 (비공개)
+  tendencies: PlayerTendencies;
+}
+
+export type BadgeCategory =
+  | 'shooting'
+  | 'finishing'
+  | 'playmaking'
+  | 'defense'
+  | 'physical'
+  | 'rebounding';
+
+export type BadgeTier = 'bronze' | 'silver' | 'gold' | 'hof';
+
+export type BadgeId =
+  // 슈팅 (6)
+  | 'limitless_range'
+  | 'set_shot_specialist'
+  | 'deadeye'
+  | 'shifty_shooter'
+  | 'clutch_shooter'
+  | 'slippery_off_ball'
+  // 마무리 (6)
+  | 'posterizer'
+  | 'paint_prodigy'
+  | 'layup_mixmaster'
+  | 'physical_finisher'
+  | 'aerial_wizard'
+  | 'post_powerhouse'
+  // 플레이메이킹 (6)
+  | 'dimer'
+  | 'versatile_visionary'
+  | 'post_playmaker'
+  | 'handles_for_days'
+  | 'ankle_assassin'
+  | 'bail_out'
+  // 수비 (6)
+  | 'paint_patroller'
+  | 'on_ball_menace'
+  | 'challenger'
+  | 'interceptor'
+  | 'glove'
+  | 'pick_dodger'
+  // 피지컬 (6)
+  | 'lightning_launch'
+  | 'strong_handle'
+  | 'immovable_enforcer'
+  | 'high_flying_denier'
+  | 'transition_takeover'
+  | 'workhorse'
+  // 리바운드 (6)
+  | 'rebound_chaser'
+  | 'boxout_beast'
+  | 'putback_boss'
+  | 'break_starter'
+  | 'off_glass_hunter'
+  | 'pogo_stick';
+
+export interface PlayerBadge {
+  id: BadgeId;
+  tier: BadgeTier;
+}
+
 export type LoadManagementPlan = 'normal' | 'rest_b2b' | 'minutes_cap' | 'rest_next';
 export type InjuryRehabProtocol = 'conservative' | 'standard' | 'accelerated';
 
@@ -64,6 +214,9 @@ export interface Player {
   isExpiring: boolean;
   ovr: number;
   ratings: PlayerRatings;
+  subRatings?: PlayerSubRatings;
+  badges?: PlayerBadge[];
+  hiddenProfile?: PlayerHiddenProfile;
   injury: PlayerInjury | null;
   rookieMeta?: RookieCeilingProfile;
   fatigue?: number; // 0..100
@@ -125,6 +278,9 @@ export interface FreeAgent {
   note: string;
   ovr: number;
   ratings: PlayerRatings;
+  subRatings?: PlayerSubRatings;
+  badges?: PlayerBadge[];
+  hiddenProfile?: PlayerHiddenProfile;
   prevTeamId?: string;
   prevSalary?: number;
   isRfa?: boolean;
@@ -654,6 +810,16 @@ export interface LivePlayerState {
   tpa: number;
   ftm: number;
   fta: number;
+  live2k?: {
+    threeBonus: number;
+    rimBonus: number;
+    midBonus: number;
+    defBonus: number;
+    clutchBonus: number;
+    shotThree: number;
+    shotRim: number;
+    freeThrow: number;
+  };
 }
 
 export interface LiveMatchState {
@@ -1175,6 +1341,12 @@ export interface CommissionerPlayerEdit {
     gamesOut: number;
     severity: 'season' | 'long' | 'managed';
   } | null;
+  hiddenProfile?: Partial<
+    Pick<
+      PlayerHiddenProfile,
+      'durability' | 'injuryProneArea' | 'potential' | 'workEthic' | 'peakAge' | 'declineSlope' | 'clutch'
+    >
+  >;
 }
 
 export interface CustomProspectDraftInput {
@@ -1611,6 +1783,7 @@ export interface PlayerProgressionChange {
   reasonLabel: string;
   ratingDiffSummary?: string;
   agingArchetype?: AgingArchetype;
+  badgeChanges?: string[];
 }
 
 export interface PreseasonProgressionReport {

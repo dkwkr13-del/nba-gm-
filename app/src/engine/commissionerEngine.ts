@@ -9,6 +9,7 @@ import type {
   Team,
 } from '../types/game';
 import { computeTeamOvr, formatMillionsShort } from '../utils/format';
+import { ensurePlayer2KProfile, evaluateBadges } from './badgeEngine';
 
 export function computeOvrFromRatings(r: PlayerRatings): number {
   const weighted = r.off * 0.22 + r.def * 0.18 + r.sht * 0.18 + r.ply * 0.14 + r.ath * 0.14 + r.iq * 0.14;
@@ -28,7 +29,7 @@ function recalcTeamPayroll(team: Team): number {
 
 /**
  * Pure Commissioner God Mode player editor:
- * Updates ratings, OVR, salary, contract (including NTC), injury/fatigue, and optionally transfers player to another team.
+ * Updates ratings, OVR, salary, contract (including NTC), injury/fatigue, hidden profile, and optionally transfers player to another team.
  */
 export function applyCommissionerPlayerEdit(params: {
   teams: Team[];
@@ -90,13 +91,54 @@ export function applyCommissionerPlayerEdit(params: {
     };
   }
 
+  const base2K = ensurePlayer2KProfile(orig);
+  const hpPatch = params.edit.hiddenProfile;
+  const nextHiddenProfile = hpPatch
+    ? {
+        ...base2K.hiddenProfile,
+        durability:
+          hpPatch.durability !== undefined
+            ? Math.max(35, Math.min(99, Math.round(hpPatch.durability)))
+            : base2K.hiddenProfile.durability,
+        injuryProneArea: hpPatch.injuryProneArea ?? base2K.hiddenProfile.injuryProneArea,
+        potential:
+          hpPatch.potential !== undefined
+            ? Math.max(60, Math.min(99, Math.round(hpPatch.potential)))
+            : base2K.hiddenProfile.potential,
+        workEthic:
+          hpPatch.workEthic !== undefined
+            ? Math.max(45, Math.min(99, Math.round(hpPatch.workEthic)))
+            : base2K.hiddenProfile.workEthic,
+        peakAge:
+          hpPatch.peakAge !== undefined
+            ? Math.max(24, Math.min(33, Math.round(hpPatch.peakAge)))
+            : base2K.hiddenProfile.peakAge,
+        declineSlope:
+          hpPatch.declineSlope !== undefined
+            ? Math.max(0.6, Math.min(1.8, Number(hpPatch.declineSlope.toFixed(2))))
+            : base2K.hiddenProfile.declineSlope,
+        clutch:
+          hpPatch.clutch !== undefined
+            ? Math.max(40, Math.min(99, Math.round(hpPatch.clutch)))
+            : base2K.hiddenProfile.clutch,
+      }
+    : orig.hiddenProfile;
+
+  const nextPos = params.edit.pos.trim() || orig.pos;
+  const nextBadges =
+    hpPatch && orig.subRatings && nextHiddenProfile
+      ? evaluateBadges(orig.subRatings, nextHiddenProfile.tendencies, nextHiddenProfile, nextPos)
+      : orig.badges;
+
   const updated: Player = {
     ...orig,
     name: params.edit.name.trim() || orig.name,
-    pos: params.edit.pos.trim() || orig.pos,
+    pos: nextPos,
     age: Math.max(18, Math.min(46, Math.round(params.edit.age))),
     ovr: Math.max(55, Math.min(99, Math.round(params.edit.ovr))),
     ratings,
+    badges: nextBadges,
+    hiddenProfile: nextHiddenProfile,
     salary,
     contract,
     isExpiring: params.edit.isExpiring,

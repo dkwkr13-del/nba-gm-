@@ -1,5 +1,6 @@
 import type { GameResult, Player, PlayerBoxLine, PlayoffAdjustmentId, Team } from '../types/game';
 import { getGLeagueAdaptationMultiplier } from './analyticsDevEngine';
+import { computePlayerBadgeMatchModifiers } from './badgeEngine';
 import { computeTeamStaffSynergy } from './frontOfficeEngine';
 import { hasMinuteRestriction, shouldRestPlayerForGame } from './medicalEngine';
 import { computeChemistryMatchModifier } from './narrativeEngine';
@@ -30,20 +31,47 @@ function getAvailableRotation(team: Team, isB2B: boolean, isPlayoff: boolean): P
     .slice(0, 10);
 }
 
-function computeTeamStrength(team: Team, rotation: Player[], isHome: boolean): { off: number; def: number; paceDelta: number } {
+function computeTeamStrength(
+  team: Team,
+  rotation: Player[],
+  isHome: boolean,
+  isPlayoff = false
+): { off: number; def: number; paceDelta: number } {
   const top8 = rotation.slice(0, 8);
   const weights = [0.22, 0.18, 0.15, 0.13, 0.11, 0.08, 0.07, 0.06];
   let off = 0;
   let def = 0;
   let paceDelta = 0;
+  let teamDimerBoost = 0;
+
   top8.forEach((p, idx) => {
     const w = weights[idx] ?? 0.05;
     const fat = p.fatigue ?? 0;
     const fatPenalty = fat >= 85 ? 3.2 : fat >= 72 ? 1.5 : 0;
     const adaptMult = getGLeagueAdaptationMultiplier(p);
-    off += Math.max(45, ((p.ratings.off * 0.55 + p.ratings.sht * 0.25 + p.ratings.ply * 0.2) * adaptMult) - fatPenalty) * w;
-    def += Math.max(45, ((p.ratings.def * 0.65 + p.ratings.ath * 0.2 + p.ratings.iq * 0.15) * adaptMult) - fatPenalty) * w;
+    const bMod = computePlayerBadgeMatchModifiers(p);
+    const clutchEdge = isPlayoff ? bMod.clutchBonus * 18 : 0;
+    const badgeOffEdge = (bMod.offBonus + bMod.threeBonus * 0.45 + bMod.rimBonus * 0.45 - 0.024) * 28 + clutchEdge;
+    const badgeDefEdge = (bMod.defBonus - 0.015) * 32;
+    teamDimerBoost = Math.max(teamDimerBoost, bMod.teamDimerBonus * 35);
+
+    off +=
+      Math.max(
+        45,
+        (p.ratings.off * 0.55 + p.ratings.sht * 0.25 + p.ratings.ply * 0.2) * adaptMult +
+          badgeOffEdge -
+          fatPenalty
+      ) * w;
+    def +=
+      Math.max(
+        45,
+        (p.ratings.def * 0.65 + p.ratings.ath * 0.2 + p.ratings.iq * 0.15) * adaptMult +
+          badgeDefEdge -
+          fatPenalty
+      ) * w;
   });
+
+  off += teamDimerBoost;
 
   // Coach archetype micro-modifiers
   if (team.coach.archetype === 'Offensive Guru') off += 1.4;
@@ -136,9 +164,12 @@ function generateBoxScore(rotation: Player[], teamScore: number, isOt: boolean, 
     return scaled;
   });
 
-  // Distribute team points proportional to player offensive rating & minutes
+  // Distribute team points proportional to offensive rating, hidden usage/touches tendency, badges, and minutes
   const scoreWeights = rotation.map((p, i) => {
-    const offPower = Math.pow(Math.max(55, p.ratings.off) / 70, 3.1);
+    const tend = p.hiddenProfile?.tendencies;
+    const bMod = computePlayerBadgeMatchModifiers(p);
+    const touchesFactor = tend ? 0.72 + (tend.touches / 100) * 0.62 : 1.0;
+    const offPower = Math.pow(Math.max(55, p.ratings.off) / 70, 2.75) * touchesFactor * (1 + bMod.offBonus);
     return offPower * (normMins[i] / 30) * (0.82 + Math.random() * 0.36);
   });
   const swSum = scoreWeights.reduce((a, b) => a + b, 0);
@@ -156,13 +187,27 @@ function generateBoxScore(rotation: Player[], teamScore: number, isOt: boolean, 
     const pos = p.pos.toUpperCase();
     const isBig = pos.includes('C') || pos.includes('PF');
     const isGuard = pos.includes('PG') || pos.includes('SG');
+    const sr = p.subRatings;
+    const tend = p.hiddenProfile?.tendencies;
+    const bMod = computePlayerBadgeMatchModifiers(p);
 
-    // Shooting breakdown consistent with pts
-    const ftm = Math.min(pts, Math.max(0, Math.round((pts * (0.14 + Math.random() * 0.14)))));
-    const fta = ftm + (Math.random() < 0.35 ? 1 : 0);
+    // Free throws driven by hidden drawFoul tendency, physical_finisher badge, and freeThrow subRating
+    const ftRate = tend
+      ? (0.09 + (tend.drawFoul / 100) * 0.21) * bMod.ftaMult
+      : 0.14 + Math.random() * 0.14;
+    const ftm = Math.min(pts, Math.max(0, Math.round(pts * ftRate * (0.75 + Math.random() * 0.5))));
+    const ftPct = sr ? Math.min(0.95, Math.max(0.52, 0.45 + (sr.freeThrow - 42) / 114)) : 0.79;
+    const fta = ftm > 0 ? Math.max(ftm, Math.round(ftm / ftPct)) : Math.random() < 0.2 ? 1 : 0;
+
+    // 3PT share driven directly by hidden shotThree tendency & threePoint subRating (Gobert takes 0, Curry bombs 3s!)
     const remPts = Math.max(0, pts - ftm);
-    const threeShare = isGuard ? 0.36 : pos.includes('SF') ? 0.3 : 0.16;
-    const tpm = Math.min(Math.floor(remPts / 3), Math.max(0, Math.round((remPts * threeShare) / 3)));
+    let threeShare: number;
+    if (tend && sr) {
+      threeShare = tend.shotThree <= 8 || sr.threePoint < 46 ? 0 : Math.min(0.68, (tend.shotThree / 100) * 0.62);
+    } else {
+      threeShare = isGuard ? 0.36 : pos.includes('SF') ? 0.3 : 0.16;
+    }
+    const tpm = threeShare <= 0 ? 0 : Math.min(Math.floor(remPts / 3), Math.max(0, Math.round((remPts * threeShare) / 3)));
     const twoPts = Math.max(0, remPts - tpm * 3);
     const twoM = Math.floor(twoPts / 2);
     const fgm = tpm + twoM;
@@ -170,22 +215,38 @@ function generateBoxScore(rotation: Player[], teamScore: number, isOt: boolean, 
     const finalFtm = ftm + (pts - adjustedPts);
     const finalFta = Math.max(finalFtm, fta);
 
-    const fgPct = Math.min(0.66, Math.max(0.36, 0.43 + (p.ratings.sht - 75) * 0.004 + (Math.random() - 0.5) * 0.1));
-    const fga = Math.max(fgm, Math.round(fgm / fgPct));
-    const tpa = Math.max(tpm, Math.round(tpm / Math.max(0.28, 0.35 + (p.ratings.sht - 75) * 0.004)));
-
-    const rebBase = isBig ? 9.2 : pos.includes('SF') ? 5.2 : 3.4;
-    const reb = Math.max(0, Math.round((rebBase * (min / 32) * (0.65 + Math.random() * 0.7))));
-
-    const astBase = pos.includes('PG') ? 7.4 : isGuard ? 4.0 : 2.5;
-    const ast = Math.max(
-      0,
-      Math.round(astBase * (p.ratings.ply / 80) * (min / 32) * (0.6 + Math.random() * 0.8))
+    const effShoot = sr ? (sr.closeShot * 0.45 + sr.midRange * 0.25 + sr.threePoint * 0.3) : p.ratings.sht;
+    const fgPct = Math.min(
+      0.68,
+      Math.max(0.35, 0.435 + (effShoot - 73) * 0.004 + bMod.rimBonus * 0.5 + bMod.midBonus * 0.3 + (Math.random() - 0.5) * 0.1)
     );
+    const fga = Math.max(fgm, Math.round(fgm / fgPct));
+    const threePct = sr
+      ? Math.min(0.47, Math.max(0.24, 0.28 + (sr.threePoint - 55) * 0.0038 + bMod.threeBonus))
+      : Math.max(0.28, 0.35 + (p.ratings.sht - 75) * 0.004);
+    const tpa = tpm > 0 ? Math.max(tpm, Math.round(tpm / threePct)) : threeShare > 0.15 && Math.random() < 0.45 ? 1 : 0;
 
-    const stl = Math.max(0, Math.round((p.ratings.def / 82) * (min / 34) * (Math.random() * 2.1)));
-    const blkBase = isBig ? 1.5 : 0.4;
-    const blk = Math.max(0, Math.round(blkBase * (p.ratings.def / 82) * (min / 34) * (Math.random() * 1.8)));
+    // Rebounds driven by defRebound/offRebound subRatings, crashGlass tendency, and rebounding badges
+    const rebBase = sr
+      ? ((sr.defRebound * 0.7 + sr.offRebound * 0.3 - 38) / 5.4) * (1 + bMod.rebBonus)
+      : isBig ? 9.2 : pos.includes('SF') ? 5.2 : 3.4;
+    const reb = Math.max(0, Math.round(Math.max(1.2, rebBase) * (min / 32) * (0.65 + Math.random() * 0.7)));
+
+    // Assists driven by passVision/passAccuracy + passOut tendency + playmaking badges (Jokic/Luka/Trae shine!)
+    const astBase = sr && tend
+      ? ((sr.passVision * 0.55 + sr.passAccuracy * 0.45 - 40) / 8.8) *
+        (0.55 + (tend.passOut / 100) * 0.95) *
+        (1 + bMod.astBonus)
+      : (pos.includes('PG') ? 7.4 : isGuard ? 4.0 : 2.5) * (p.ratings.ply / 80);
+    const ast = Math.max(0, Math.round(Math.max(0.4, astBase) * (min / 32) * (0.6 + Math.random() * 0.8)));
+
+    // Steals & Blocks driven by steal/block subRatings + defensive tendencies + defensive badges
+    const stlSkill = sr ? sr.steal / 80 : p.ratings.def / 82;
+    const stlTend = tend ? 0.6 + ((tend.onBallSteal + tend.passInterception) / 200) * 0.85 : 1.0;
+    const stl = Math.max(0, Math.round(stlSkill * stlTend * (1 + bMod.stlBonus) * (min / 34) * (Math.random() * 1.9)));
+
+    const blkSkill = sr ? Math.max(0.15, (sr.block - 32) / 34) : isBig ? 1.5 : 0.4;
+    const blk = Math.max(0, Math.round(blkSkill * (1 + bMod.blkBonus) * (min / 34) * (Math.random() * 1.65)));
 
     return {
       playerId: p.id,
@@ -229,8 +290,8 @@ export function simulateMatch(
   const homeRot = getAvailableRotation(homeTeam, Boolean(matchOpts?.homeB2B), isPlayoff);
   const awayRot = getAvailableRotation(awayTeam, Boolean(matchOpts?.awayB2B), isPlayoff);
 
-  const homeStr = computeTeamStrength(homeTeam, homeRot, true);
-  const awayStr = computeTeamStrength(awayTeam, awayRot, false);
+  const homeStr = computeTeamStrength(homeTeam, homeRot, true, isPlayoff);
+  const awayStr = computeTeamStrength(awayTeam, awayRot, false, isPlayoff);
 
   if (isPlayoff && matchOpts?.seriesAdjustments) {
     const hMod = computeSeriesAdjustmentModifiers(

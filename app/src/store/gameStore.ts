@@ -2027,6 +2027,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       isExpiring: true,
       ovr: fa.ovr,
       ratings: fa.ratings,
+      subRatings: fa.subRatings,
+      badges: fa.badges,
+      hiddenProfile: fa.hiddenProfile,
       injury: null,
     };
 
@@ -4538,7 +4541,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       state.cba,
       nextStartYear,
       state.leagueSettings.capGrowthRatePct,
-      { userTeamId: state.userTeamId, trainingFacilityLevel: trainingLv }
+      { userTeamId: state.userTeamId, trainingFacilityLevel: trainingLv, playerStats: state.playerStats }
     );
     const nextPreseasonReport = state.userTeamId
       ? buildPreseasonProgressionReport({
@@ -5213,7 +5216,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       state.cba,
       nextStartYear,
       state.leagueSettings.capGrowthRatePct,
-      { userTeamId: state.userTeamId, trainingFacilityLevel: trainingLv }
+      { userTeamId: state.userTeamId, trainingFacilityLevel: trainingLv, playerStats: state.playerStats }
     );
     const nextPreseasonReport = state.userTeamId
       ? buildPreseasonProgressionReport({

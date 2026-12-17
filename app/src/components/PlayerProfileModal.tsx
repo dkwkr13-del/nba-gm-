@@ -1,7 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Activity, Award, Calendar, Crown, DollarSign, HeartPulse, History, Save, Shield, TrendingUp, Trophy, X, Zap } from 'lucide-react';
+import { Activity, Award, Calendar, Crown, DollarSign, Eye, HeartPulse, History, Save, Shield, Sparkles, TrendingUp, Trophy, X, Zap } from 'lucide-react';
 import { computeSinglePlayerAdvancedStats } from '../engine/analyticsDevEngine';
 import { computeHofScore } from '../engine/awardsEngine';
+import {
+  BADGE_CATALOG,
+  BADGE_CATEGORY_META,
+  BADGE_TIER_META,
+  computeOvrBreakdown,
+  ensurePlayer2KProfile,
+  SUB_RATING_FIELDS,
+} from '../engine/badgeEngine';
 import { computeOvrFromRatings } from '../engine/commissionerEngine';
 import {
   buildPlayerContractHistory,
@@ -9,9 +17,22 @@ import {
   getLoadManagementLabel,
   getRehabProtocolLabel,
 } from '../engine/medicalEngine';
+import {
+  buildHiddenScoutingNotes,
+  classifyAgingArchetype,
+  getAgingArchetypeLabel,
+} from '../engine/progressionEngine';
 import { getYoungPlayerCeilingView } from '../engine/scoutingEngine';
 import { useGameStore } from '../store/gameStore';
-import type { CommissionerPlayerEdit, Player, PlayerCareerStats, PlayerRatings, Team } from '../types/game';
+import type {
+  BadgeCategory,
+  CommissionerPlayerEdit,
+  InjuryProneArea,
+  Player,
+  PlayerCareerStats,
+  PlayerRatings,
+  Team,
+} from '../types/game';
 import { formatMillions, formatMoney, getOvrTier } from '../utils/format';
 import { PlayerShotChartAnalytics } from './PlayerShotChartAnalytics';
 
@@ -210,6 +231,7 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
   const [editDraft, setEditDraft] = useState<CommissionerPlayerEdit | null>(null);
   const [customInjuryName, setCustomInjuryName] = useState('');
   const [customInjuryGames, setCustomInjuryGames] = useState(10);
+  const [badgeCategoryFilter, setBadgeCategoryFilter] = useState<'all' | BadgeCategory>('all');
 
   let activePlayer: Player | null = null;
   let activeTeam: Team | null = null;
@@ -293,6 +315,13 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
   const ceilingView = activePlayer ? getYoungPlayerCeilingView(activePlayer, seasonStartYear) : null;
   const contractHistory = activePlayer ? buildPlayerContractHistory(activePlayer, displayTeamId, seasonStartYear) : [];
   const medicalRisk = activePlayer ? computeInjuryRiskProfile(activePlayer, false) : null;
+  const profile2K = activePlayer ? ensurePlayer2KProfile(activePlayer) : null;
+  const ovrBreakdown =
+    activePlayer && profile2K
+      ? computeOvrBreakdown(profile2K.subRatings, profile2K.badges, activePlayer.pos)
+      : null;
+  const agingArch = activePlayer ? classifyAgingArchetype(activePlayer) : null;
+  const hiddenNotes = activePlayer ? buildHiddenScoutingNotes(activePlayer) : null;
 
   // Include live in-progress season All-Star honors before season archival
   const liveAllStarSelected =
@@ -356,6 +385,21 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
                     OVR {activePlayer.ovr}
                   </span>
                 )}
+                {ovrBreakdown && (
+                  <span
+                    id="ovr-breakdown-pill"
+                    className="badge badge-sky font-mono"
+                    style={{ fontSize: 11, fontWeight: 700 }}
+                    title="포지션 가중 30종 세부 스탯 기본 OVR + 2K 뱃지 보정"
+                  >
+                    기본 {ovrBreakdown.baseOvr} + 뱃지 +{ovrBreakdown.badgeBonus}
+                  </span>
+                )}
+                {agingArch && (
+                  <span className="badge badge-muted" style={{ fontSize: 10.5 }}>
+                    {getAgingArchetypeLabel(agingArch)}
+                  </span>
+                )}
                 {archivedCareer?.retiredSeason && (
                   <span className="badge badge-amber">은퇴 ({archivedCareer.retiredSeason})</span>
                 )}
@@ -385,6 +429,7 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
                 }}
                 onClick={() => {
                   if (!godEditOpen) {
+                    const hp = ensurePlayer2KProfile(activePlayer).hiddenProfile;
                     setEditDraft({
                       name: activePlayer.name,
                       pos: activePlayer.pos,
@@ -400,6 +445,15 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
                       fatigue: activePlayer.fatigue ?? 0,
                       clearInjury: false,
                       customInjury: null,
+                      hiddenProfile: {
+                        durability: hp.durability,
+                        injuryProneArea: hp.injuryProneArea,
+                        potential: hp.potential,
+                        workEthic: hp.workEthic,
+                        peakAge: hp.peakAge,
+                        declineSlope: hp.declineSlope,
+                        clutch: hp.clutch,
+                      },
                     });
                     setCustomInjuryName(activePlayer.injury?.injury ?? '');
                     setCustomInjuryGames(activePlayer.injury?.gamesOut ?? 10);
@@ -666,6 +720,141 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
                   </button>
                 </div>
               </div>
+
+              {/* Row 5: God Mode ONLY Raw Hidden Profile Editor */}
+              {editDraft.hiddenProfile && (
+                <div
+                  id="god-hidden-profile-editor"
+                  style={{
+                    paddingTop: 10,
+                    borderTop: '1px dashed rgba(253, 185, 39, 0.35)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ fontSize: 11.5, fontWeight: 700, color: '#fde68a' }}>
+                    🔒 비공개 히든 원본 수치 편집 (커미셔너 God Mode 전용 — 일반 UI 비노출)
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(125px, 1fr))', gap: 8 }}>
+                    <label className="god-field">
+                      <span>내구성 ({editDraft.hiddenProfile.durability})</span>
+                      <input
+                        type="number"
+                        min={35}
+                        max={99}
+                        className="search-input font-mono"
+                        value={editDraft.hiddenProfile.durability ?? 80}
+                        onChange={(e) =>
+                          setEditDraft({
+                            ...editDraft,
+                            hiddenProfile: { ...editDraft.hiddenProfile, durability: Number(e.target.value) },
+                          })
+                        }
+                      />
+                    </label>
+                    <label className="god-field">
+                      <span>취약 부위</span>
+                      <select
+                        className="search-input"
+                        value={editDraft.hiddenProfile.injuryProneArea ?? 'none'}
+                        onChange={(e) =>
+                          setEditDraft({
+                            ...editDraft,
+                            hiddenProfile: {
+                              ...editDraft.hiddenProfile,
+                              injuryProneArea: e.target.value as InjuryProneArea,
+                            },
+                          })
+                        }
+                      >
+                        {(
+                          [
+                            ['none', '없음'],
+                            ['knee', '무릎'],
+                            ['ankle', '발목'],
+                            ['achilles', '아킬레스건'],
+                            ['hamstring', '햄스트링'],
+                            ['back', '허리'],
+                            ['shoulder', '어깨'],
+                            ['foot', '족부'],
+                            ['calf', '종아리'],
+                          ] as [InjuryProneArea, string][]
+                        ).map(([val, lbl]) => (
+                          <option key={val} value={val}>
+                            {lbl}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="god-field">
+                      <span>잠재력 ({editDraft.hiddenProfile.potential})</span>
+                      <input
+                        type="number"
+                        min={60}
+                        max={99}
+                        className="search-input font-mono"
+                        value={editDraft.hiddenProfile.potential ?? 80}
+                        onChange={(e) =>
+                          setEditDraft({
+                            ...editDraft,
+                            hiddenProfile: { ...editDraft.hiddenProfile, potential: Number(e.target.value) },
+                          })
+                        }
+                      />
+                    </label>
+                    <label className="god-field">
+                      <span>워크에식 ({editDraft.hiddenProfile.workEthic})</span>
+                      <input
+                        type="number"
+                        min={45}
+                        max={99}
+                        className="search-input font-mono"
+                        value={editDraft.hiddenProfile.workEthic ?? 82}
+                        onChange={(e) =>
+                          setEditDraft({
+                            ...editDraft,
+                            hiddenProfile: { ...editDraft.hiddenProfile, workEthic: Number(e.target.value) },
+                          })
+                        }
+                      />
+                    </label>
+                    <label className="god-field">
+                      <span>클러치 ({editDraft.hiddenProfile.clutch})</span>
+                      <input
+                        type="number"
+                        min={40}
+                        max={99}
+                        className="search-input font-mono"
+                        value={editDraft.hiddenProfile.clutch ?? 75}
+                        onChange={(e) =>
+                          setEditDraft({
+                            ...editDraft,
+                            hiddenProfile: { ...editDraft.hiddenProfile, clutch: Number(e.target.value) },
+                          })
+                        }
+                      />
+                    </label>
+                    <label className="god-field">
+                      <span>노화 기울기 ({editDraft.hiddenProfile.declineSlope})</span>
+                      <input
+                        type="number"
+                        step={0.05}
+                        min={0.6}
+                        max={1.8}
+                        className="search-input font-mono"
+                        value={editDraft.hiddenProfile.declineSlope ?? 1.0}
+                        onChange={(e) =>
+                          setEditDraft({
+                            ...editDraft,
+                            hiddenProfile: { ...editDraft.hiddenProfile, declineSlope: Number(e.target.value) },
+                          })
+                        }
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
             </div>
           )}
           {/* Award Badges Strip */}
@@ -818,6 +1007,297 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
 
                 <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 'auto' }}>
                   2026-27 샐러리캡 기준 {formatMillions(cba.salaryCap)} · 연 5% 추정 인상 기준 표시
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Phase 19: NBA 2K 6-Category 36-Badge 4-Tier Showcase */}
+          {activePlayer && profile2K && (
+            <div
+              id="player-2k-badges-panel"
+              style={{
+                background: 'linear-gradient(160deg, rgba(168, 85, 247, 0.08), rgba(15, 23, 42, 0.92))',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid rgba(168, 85, 247, 0.32)',
+                padding: 14,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 800, color: '#e9d5ff' }}>
+                  <Sparkles size={15} color="#c084fc" />
+                  2K 특화 뱃지 ({profile2K.badges.length}개 보유 · OVR 보정 +{ovrBreakdown?.badgeBonus ?? 0})
+                </span>
+                <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', fontSize: 10.5 }} className="font-mono">
+                  {(['hof', 'gold', 'silver', 'bronze'] as const).map((tier) => {
+                    const cnt = profile2K.badges.filter((b) => b.tier === tier).length;
+                    if (cnt === 0) return null;
+                    const tm = BADGE_TIER_META[tier];
+                    return (
+                      <span
+                        key={tier}
+                        style={{
+                          padding: '2px 7px',
+                          borderRadius: 999,
+                          background: tm.bg,
+                          border: `1px solid ${tm.border}`,
+                          color: tm.text,
+                          fontWeight: 700,
+                        }}
+                      >
+                        {tm.label} {cnt}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Category Filter Strip */}
+              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${badgeCategoryFilter === 'all' ? 'btn-primary' : ''}`}
+                  style={{ height: 24, padding: '0 9px', fontSize: 11 }}
+                  onClick={() => setBadgeCategoryFilter('all')}
+                >
+                  전체 ({profile2K.badges.length})
+                </button>
+                {(['shooting', 'finishing', 'playmaking', 'defense', 'physical', 'rebounding'] as BadgeCategory[]).map((cat) => {
+                  const cnt = profile2K.badges.filter((b) => BADGE_CATALOG[b.id]?.category === cat).length;
+                  const meta = BADGE_CATEGORY_META[cat];
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      className={`btn btn-sm ${badgeCategoryFilter === cat ? 'btn-sky' : ''}`}
+                      style={{ height: 24, padding: '0 8px', fontSize: 11, opacity: cnt === 0 ? 0.5 : 1 }}
+                      onClick={() => setBadgeCategoryFilter(cat)}
+                    >
+                      {meta.icon} {meta.shortLabel} ({cnt})
+                    </button>
+                  );
+                })}
+              </div>
+
+              {(() => {
+                const visibleBadges =
+                  badgeCategoryFilter === 'all'
+                    ? profile2K.badges
+                    : profile2K.badges.filter((b) => BADGE_CATALOG[b.id]?.category === badgeCategoryFilter);
+                if (visibleBadges.length === 0) {
+                  return (
+                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)', padding: '6px 2px' }}>
+                      해당 영역에 보유한 특화 뱃지가 없습니다. 집중 훈련 및 시즌 성장으로 해금할 수 있습니다.
+                    </div>
+                  );
+                }
+                return (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(188px, 1fr))', gap: 7 }}>
+                    {visibleBadges.map((b) => {
+                      const def = BADGE_CATALOG[b.id];
+                      const tm = BADGE_TIER_META[b.tier];
+                      const catMeta = BADGE_CATEGORY_META[def.category];
+                      return (
+                        <div
+                          key={b.id}
+                          title={`${def.name} (${tm.label}) — ${def.description}`}
+                          style={{
+                            padding: '7px 9px',
+                            borderRadius: 7,
+                            background: tm.bg,
+                            border: `1px solid ${tm.border}`,
+                            boxShadow: b.tier === 'hof' ? '0 0 12px rgba(168, 85, 247, 0.28)' : 'none',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 3,
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                            <span style={{ fontSize: 12, fontWeight: 800, color: tm.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {def.icon} {def.name}
+                            </span>
+                            <span
+                              className="font-mono"
+                              style={{
+                                fontSize: 9.5,
+                                fontWeight: 800,
+                                padding: '1px 5px',
+                                borderRadius: 4,
+                                background: 'rgba(10, 14, 26, 0.55)',
+                                color: tm.text,
+                                flexShrink: 0,
+                              }}
+                            >
+                              {tm.shortLabel}
+                            </span>
+                          </div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10, color: 'var(--text-secondary)' }}>
+                            <span style={{ color: catMeta.accent }}>{catMeta.label}</span>
+                            {def.agingClass === 'physical' ? (
+                              <span style={{ color: '#fb7185', fontSize: 9.5 }}>⚡ 신체 노화 민감</span>
+                            ) : def.agingClass === 'skill' || def.agingClass === 'mental' ? (
+                              <span style={{ color: '#4ade80', fontSize: 9.5 }}>🛡️ 기술 장수</span>
+                            ) : (
+                              <span style={{ opacity: 0.75, fontSize: 9.5 }}>혼합형</span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+
+          {/* Phase 19: NBA 2K 30 Sub-Attributes 6-Category Grid */}
+          {activePlayer && profile2K && (
+            <div
+              id="player-2k-subratings-panel"
+              style={{
+                background: 'var(--bg-elevated)',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid var(--border-subtle)',
+                padding: 14,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 800 }}>
+                  <Shield size={15} color="#38bdf8" />
+                  2K 30종 세부 능력치 (6대 영역 · 강점/약점 실제 기록 반영)
+                </span>
+                <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                  <strong style={{ color: '#c084fc' }}>90+</strong> 특급 ·{' '}
+                  <strong style={{ color: '#4ade80' }}>82+</strong> 우수 ·{' '}
+                  <strong style={{ color: '#38bdf8' }}>72+</strong> 준수 ·{' '}
+                  <strong style={{ color: '#fdb927' }}>60+</strong> 보통 ·{' '}
+                  <strong style={{ color: '#fb7185' }}>&lt;60</strong> 약점
+                </span>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(225px, 1fr))', gap: 10 }}>
+                {(['shooting', 'finishing', 'playmaking', 'defense', 'physical', 'rebounding'] as BadgeCategory[]).map((cat) => {
+                  const meta = BADGE_CATEGORY_META[cat];
+                  const fields = SUB_RATING_FIELDS.filter((f) => f.category === cat);
+                  const catAvg = Math.round(
+                    fields.reduce((s, f) => s + profile2K.subRatings[f.key], 0) / fields.length
+                  );
+                  return (
+                    <div
+                      key={cat}
+                      style={{
+                        background: 'rgba(10, 14, 26, 0.55)',
+                        borderRadius: 7,
+                        border: '1px solid var(--border-subtle)',
+                        padding: '9px 11px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-subtle)', paddingBottom: 5 }}>
+                        <span style={{ fontSize: 11.5, fontWeight: 800, color: meta.accent }}>
+                          {meta.icon} {meta.label} ({fields.length})
+                        </span>
+                        <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 700 }}>
+                          평균 {catAvg}
+                        </span>
+                      </div>
+                      {fields.map((f) => {
+                        const val = profile2K.subRatings[f.key];
+                        const barColor =
+                          val >= 90
+                            ? '#c084fc'
+                            : val >= 82
+                              ? '#4ade80'
+                              : val >= 72
+                                ? '#38bdf8'
+                                : val >= 60
+                                  ? '#fdb927'
+                                  : '#fb7185';
+                        return (
+                          <div key={f.key} style={{ display: 'grid', gridTemplateColumns: '94px 1fr 26px', alignItems: 'center', gap: 6 }}>
+                            <span style={{ fontSize: 10.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {f.label}
+                            </span>
+                            <div className="rating-bar-bg" style={{ height: 5 }}>
+                              <div className="rating-bar-fill" style={{ width: `${val}%`, background: barColor }} />
+                            </div>
+                            <span className="font-mono" style={{ fontSize: 11, fontWeight: 800, color: barColor, textAlign: 'right' }}>
+                              {val}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Phase 19: Private Scouting & Medical Estimate Notes (100% Natural Language — ZERO Raw Hidden Numbers!) */}
+          {activePlayer && hiddenNotes && (
+            <div
+              id="player-hidden-scouting-notes"
+              style={{
+                background: 'linear-gradient(160deg, rgba(56, 189, 248, 0.08), rgba(15, 23, 42, 0.9))',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid rgba(56, 189, 248, 0.3)',
+                padding: 14,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 800, color: '#bae6fd' }}>
+                  <Eye size={15} color="#38bdf8" />
+                  비공개 스카우팅 · 메디컬 추정 노트 (원본 히든 수치 비공개)
+                </span>
+                <span
+                  className={`badge ${
+                    hiddenNotes.medicalTone === 'ironman'
+                      ? 'badge-green'
+                      : hiddenNotes.medicalTone === 'solid'
+                        ? 'badge-sky'
+                        : hiddenNotes.medicalTone === 'caution'
+                          ? 'badge-amber'
+                          : 'badge-red'
+                  }`}
+                >
+                  {hiddenNotes.medicalTone === 'ironman'
+                    ? '강철 내구도 추정'
+                    : hiddenNotes.medicalTone === 'solid'
+                      ? '내구도 양호 추정'
+                      : hiddenNotes.medicalTone === 'caution'
+                        ? '부상 주의군 추정'
+                        : '고위험 메디컬 추정'}
+                </span>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 8, fontSize: 11.5, lineHeight: 1.5, color: 'var(--text-secondary)' }}>
+                <div style={{ padding: '8px 10px', borderRadius: 6, background: 'rgba(10, 14, 26, 0.55)', border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontWeight: 700, color: '#fb7185', marginBottom: 3 }}>🩺 메디컬 · 내구성 추정</div>
+                  {hiddenNotes.medicalEstimate}
+                </div>
+                <div style={{ padding: '8px 10px', borderRadius: 6, background: 'rgba(10, 14, 26, 0.55)', border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontWeight: 700, color: '#38bdf8', marginBottom: 3 }}>🎯 관찰된 경기 성향</div>
+                  {hiddenNotes.playstyleEstimate}
+                </div>
+                <div style={{ padding: '8px 10px', borderRadius: 6, background: 'rgba(10, 14, 26, 0.55)', border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontWeight: 700, color: '#4ade80', marginBottom: 3 }}>📈 잠재력 · 훈련 태도 인상</div>
+                  {hiddenNotes.growthEstimate}
+                </div>
+                <div style={{ padding: '8px 10px', borderRadius: 6, background: 'rgba(10, 14, 26, 0.55)', border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontWeight: 700, color: '#fdb927', marginBottom: 3 }}>⏳ 에이징 · 승부처 전망</div>
+                  {hiddenNotes.longevityClutchEstimate}
                 </div>
               </div>
             </div>

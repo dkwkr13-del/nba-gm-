@@ -7,10 +7,12 @@ import type {
   OffseasonState,
   Player,
   PlayerProgressionChange,
+  PlayerSeasonStats,
   PreseasonProgressionReport,
   Team,
 } from '../types/game';
 import { computeTeamOvr } from '../utils/format';
+import { ensurePlayer2KProfile } from './badgeEngine';
 import { resolveContractOnSeasonRollover } from './contractEngine';
 import {
   buildExpiringFreeAgentMeta,
@@ -443,7 +445,7 @@ export function prospectToPlayer(
     ? `${teamAbbr.toLowerCase()}-udfa-${draftYear}-${prospect.id.slice(-8)}`
     : `${teamAbbr.toLowerCase()}-rookie-${draftYear}-${pickNumber}`;
 
-  return {
+  const rookieSeed: Player = {
     id: idPrefix,
     name: prospect.name,
     pos: prospect.pos,
@@ -469,6 +471,14 @@ export function prospectToPlayer(
         annualSalary: salary,
       },
     ],
+  };
+  const hydrated = ensurePlayer2KProfile(rookieSeed);
+  hydrated.hiddenProfile.potential = Math.max(hydrated.hiddenProfile.potential, prospect.potential);
+  return {
+    ...rookieSeed,
+    subRatings: hydrated.subRatings,
+    badges: hydrated.badges,
+    hiddenProfile: hydrated.hiddenProfile,
   };
 }
 
@@ -546,7 +556,7 @@ export function generateFutureDraftClass(draftYear: number): DraftProspect[] {
 
 /**
  * Advances all 30 teams by 1 NBA season:
- * - Ages players +1, applies §55-A growth/decline, retires age 39+
+ * - Ages players +1, applies Phase 19 30-attribute & 36-badge growth/decline, retires age 39+
  * - Moves expiring contracts to FA pool, bumps CBA cap by +7%
  * - Resets W-L records for new season
  */
@@ -556,7 +566,11 @@ export function rolloverToNextSeason(
   cba: CBAConfig,
   nextYearStart: number,
   capGrowthRatePct = 7,
-  options?: { userTeamId?: string | null; trainingFacilityLevel?: number }
+  options?: {
+    userTeamId?: string | null;
+    trainingFacilityLevel?: number;
+    playerStats?: Record<string, PlayerSeasonStats>;
+  }
 ): {
   teams: Team[];
   freeAgents: FreeAgent[];
@@ -599,6 +613,9 @@ export function rolloverToNextSeason(
       isExpiring: true,
       ovr: f.ovr,
       ratings: f.ratings,
+      subRatings: f.subRatings,
+      badges: f.badges,
+      hiddenProfile: f.hiddenProfile,
       injury: null,
       rookieMeta: f.rookieMeta,
     };
@@ -614,6 +631,9 @@ export function rolloverToNextSeason(
       age: nextAge,
       ovr: nextOvr,
       ratings: faProg.nextRatings,
+      subRatings: faProg.nextSubRatings,
+      badges: faProg.nextBadges,
+      hiddenProfile: f.hiddenProfile,
       askingSalary: nextAsking,
       expectedDeal:
         nextAsking <= newCba.vetMinCapHit * 1.15
@@ -632,6 +652,7 @@ export function rolloverToNextSeason(
     });
   }
 
+  const statsMap = options?.playerStats;
   const nextTeams = teams.map((t) => {
     const devBoost = t.staff ? Math.round(computeTeamStaffSynergy(t).devBonus * 0.6) : 0;
     const facilityYouthBonus =
@@ -641,10 +662,16 @@ export function rolloverToNextSeason(
     const keptPlayers: Player[] = [];
     for (const p of t.players) {
       const nextAge = p.age + 1;
+      const st = statsMap?.[p.id];
+      const seasonMpg = st && st.gp > 0 ? st.min / st.gp : statsMap ? 0 : undefined;
+      const seasonGp = st ? st.gp : statsMap ? 0 : undefined;
       const prog = computeRealisticPlayerProgression({
         player: p,
         devBoost,
         facilityYouthBonus,
+        seasonMpg,
+        seasonGp,
+        gLeagueGp: p.gLeagueStats?.gp ?? 0,
       });
 
       if (prog.shouldRetire) {
@@ -716,6 +743,9 @@ export function rolloverToNextSeason(
             : `${t.abbr} 계약 만료 UFA (${faMeta.birdRights === 'full_bird' ? '풀 버드권' : faMeta.birdRights === 'early_bird' ? '얼리 버드권' : '논-버드'})`,
           ovr: nextOvr,
           ratings: prog.nextRatings,
+          subRatings: prog.nextSubRatings,
+          badges: prog.nextBadges,
+          hiddenProfile: p.hiddenProfile,
           prevTeamId: t.id,
           prevSalary: p.salary,
           isRfa: faMeta.isRfa,
@@ -730,7 +760,7 @@ export function rolloverToNextSeason(
         continue;
       }
 
-      if (actualDelta !== 0 || t.id === options?.userTeamId) {
+      if (actualDelta !== 0 || prog.badgeChanges.length > 0 || t.id === options?.userTeamId) {
         progressionChanges.push({
           playerId: p.id,
           name: p.name,
@@ -744,6 +774,7 @@ export function rolloverToNextSeason(
           reasonLabel: prog.reasonLabel,
           ratingDiffSummary: prog.ratingDiffSummary,
           agingArchetype: prog.agingArchetype,
+          badgeChanges: prog.badgeChanges.length > 0 ? prog.badgeChanges : undefined,
         });
       }
 
@@ -766,6 +797,8 @@ export function rolloverToNextSeason(
         loadManagement: p.loadManagement === 'rest_next' ? 'normal' : p.loadManagement,
         rookieMeta: nextRookieMeta,
         ratings: prog.nextRatings,
+        subRatings: prog.nextSubRatings,
+        badges: prog.nextBadges,
       });
     }
 
@@ -865,6 +898,9 @@ export function fillUnderstaffedAiRosters(
         isExpiring: true,
         ovr: fa.ovr,
         ratings: fa.ratings,
+        subRatings: fa.subRatings,
+        badges: fa.badges,
+        hiddenProfile: fa.hiddenProfile,
         injury: null,
         rookieMeta: fa.rookieMeta,
       });
