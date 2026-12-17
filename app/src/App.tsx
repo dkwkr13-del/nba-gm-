@@ -12,6 +12,7 @@ import {
   Layers,
   Mail,
   MessageSquare,
+  Newspaper,
   Sliders,
   Star,
   Trophy,
@@ -25,6 +26,7 @@ import { type ActiveTab, useGameStore } from './store/gameStore';
 // Tab-level & modal-level code splitting for fast initial load
 const HomeTab = lazy(() => import('./components/HomeTab').then((m) => ({ default: m.HomeTab })));
 const InboxTab = lazy(() => import('./components/InboxTab').then((m) => ({ default: m.InboxTab })));
+const NewsTab = lazy(() => import('./components/NewsTab').then((m) => ({ default: m.NewsTab })));
 const LockerRoomTab = lazy(() => import('./components/LockerRoomTab').then((m) => ({ default: m.LockerRoomTab })));
 const ScheduleTab = lazy(() => import('./components/ScheduleTab').then((m) => ({ default: m.ScheduleTab })));
 const AllStarTab = lazy(() => import('./components/AllStarTab').then((m) => ({ default: m.AllStarTab })));
@@ -79,6 +81,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: 'home', label: '홈 대시보드', icon: Home },
       { id: 'inbox', label: '소식함', icon: Mail },
+      { id: 'news', label: 'NBA 뉴스룸', icon: Newspaper },
       { id: 'locker', label: '라커룸 & 미디어', icon: MessageSquare },
     ],
   },
@@ -122,6 +125,7 @@ export default function App() {
     activeTab,
     setActiveTab,
     inbox,
+    newsFeed,
     lockerRoom,
     deadlineMarket,
     refreshSaveMetas,
@@ -140,6 +144,7 @@ export default function App() {
 
   const unreadCount = inbox.filter((m) => !m.read).length;
   const actionCount = inbox.filter((m) => m.requiresAction).length;
+  const unreadNewsCount = newsFeed.articles.filter((a) => !a.read).length;
   const userTeam = teams.find((t) => t.id === userTeamId);
   const unhappyCount =
     userTeam?.players.filter(
@@ -189,6 +194,11 @@ export default function App() {
                       {unreadCount}
                     </span>
                   )}
+                  {id === 'news' && unreadNewsCount > 0 && (
+                    <span className="badge badge-sky" style={{ padding: '0 5px', fontSize: 10 }}>
+                      {unreadNewsCount}
+                    </span>
+                  )}
                   {id === 'locker' && lockerAlertCount > 0 && (
                     <span className="badge badge-amber" style={{ padding: '0 5px', fontSize: 10 }}>
                       {lockerAlertCount}
@@ -229,6 +239,14 @@ export default function App() {
                           {unreadCount}
                         </span>
                       )}
+                      {id === 'news' && unreadNewsCount > 0 && (
+                        <span
+                          className="badge badge-sky"
+                          style={{ padding: '1px 6px', fontSize: 10 }}
+                        >
+                          {unreadNewsCount}
+                        </span>
+                      )}
                       {id === 'locker' && lockerAlertCount > 0 && (
                         <span
                           className={`badge ${lockerRoom?.activePressConference ? 'badge-red' : 'badge-amber'}`}
@@ -255,6 +273,7 @@ export default function App() {
               <Suspense fallback={<TabLoadingFallback />}>
                 {activeTab === 'home' && <HomeTab />}
                 {activeTab === 'inbox' && <InboxTab />}
+                {activeTab === 'news' && <NewsTab />}
                 {activeTab === 'locker' && <LockerRoomTab />}
                 {activeTab === 'schedule' && <ScheduleTab />}
                 {activeTab === 'allstar' && <AllStarTab />}

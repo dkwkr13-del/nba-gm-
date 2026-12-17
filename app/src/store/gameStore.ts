@@ -208,10 +208,21 @@ import type {
   GmCareerState,
   LeagueRealignmentMove,
   LeagueRecordsState,
+  NewsFeedState,
   PlayoffAdjustmentId,
   PreseasonProgressionReport,
   TeamBusinessState,
 } from '../types/game';
+import {
+  createInitialNewsFeed,
+  generateFaSigningNews,
+  generateGameNews,
+  generateMarketShiftNews,
+  generateStarInjuryNews,
+  generateTradeNews,
+  maybeGenerateWeeklyColumn,
+  mergeNewsUpdates,
+} from '../engine/newsEngine';
 import {
   createInitialLeagueRecordsState,
   retireFranchiseJersey,
@@ -274,6 +285,7 @@ function cloneInitialFAs(): FreeAgent[] {
 export type ActiveTab =
   | 'home'
   | 'inbox'
+  | 'news'
   | 'schedule'
   | 'allstar'
   | 'locker'
@@ -545,6 +557,12 @@ interface GameStore {
   // Phase 13A: AI GM Tendencies quick-jump to Trade Machine
   openTradeWithTeam: (teamId: string) => void;
   clearTradePartnerDraft: () => void;
+
+  // Phase 14: NBA Newsroom (News Mode)
+  newsFeed: NewsFeedState;
+  markNewsArticleRead: (articleId: string) => void;
+  toggleBookmarkNewsArticle: (articleId: string) => void;
+  markAllNewsRead: () => void;
 }
 
 function buildSnapshot(state: GameStore, slotId: number, saveName?: string): PersistedGameSnapshot | null {
@@ -602,6 +620,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       gmCareer: state.gmCareer,
       preseasonReport: state.preseasonReport,
       leagueRecords: state.leagueRecords,
+      newsFeed: state.newsFeed,
     },
   };
 }
@@ -689,6 +708,8 @@ function runSimulationUntil(
   const nextShowcaseResults: Record<string, GameResult> = { ...state.showcaseResults };
   const nextStats: Record<string, PlayerSeasonStats> = structuredClone(state.playerStats);
   let nextRecords: LeagueRecordsState = state.leagueRecords ?? createInitialLeagueRecordsState();
+  let nextNews: NewsFeedState =
+    state.newsFeed ?? createInitialNewsFeed(nextTeams, state.userTeamId, state.season, state.currentDate);
   const newResults: GameResult[] = [];
   const newLogs: ActivityLog[] = [];
   const newInbox: InboxMessage[] = [];
@@ -768,6 +789,19 @@ function runSimulationUntil(
             message: `🏆 [NBA 역대 신기록!] ${br.holderName} (${br.teamAbbr}) — ${br.title} ${br.value}${br.unitLabel} 경신!`,
           });
         }
+        const gameNews = generateGameNews({
+          result: res,
+          teams: nextTeams,
+          season: state.season,
+          userTeamId: state.userTeamId,
+          brokenRecords: recUpdate.brokenRecords,
+        });
+        if (gameNews.articles.length > 0 || gameNews.socialPosts.length > 0) {
+          nextNews = mergeNewsUpdates(nextNews, gameNews);
+          if (gameNews.inboxMessages.length > 0) {
+            newInbox.unshift(...gameNews.inboxMessages);
+          }
+        }
       }
 
       if (
@@ -809,6 +843,12 @@ function runSimulationUntil(
         accumulateBox(nextStats, res.homeBox, home.id);
         accumulateBox(nextStats, res.awayBox, away.id);
         const userTrainingLv = state.business?.trainingFacilityLevel ?? 2;
+        const prevInjuredHome = new Set(
+          home.players.filter((p) => p.injury && p.injury.gamesOut > 0).map((p) => p.id)
+        );
+        const prevInjuredAway = new Set(
+          away.players.filter((p) => p.injury && p.injury.gamesOut > 0).map((p) => p.id)
+        );
         applyPostGameFatigueAndMedical({
           team: home,
           boxScore: res.homeBox,
@@ -831,6 +871,31 @@ function runSimulationUntil(
           injuryFrequency: state.leagueSettings.injuryFrequency,
           trainingFacilityLevel: away.id === state.userTeamId ? userTrainingLv : 2,
         });
+        for (const [tm, prevSet] of [
+          [home, prevInjuredHome],
+          [away, prevInjuredAway],
+        ] as const) {
+          for (const pl of tm.players) {
+            if (
+              !prevSet.has(pl.id) &&
+              pl.ovr >= 84 &&
+              pl.injury &&
+              (pl.injury.gamesOut >= 7 || pl.injury.severity === 'season')
+            ) {
+              const injNews = generateStarInjuryNews({
+                team: tm,
+                player: pl,
+                date: g.date,
+                season: state.season,
+                isUserTeam: tm.id === state.userTeamId,
+              });
+              nextNews = mergeNewsUpdates(nextNews, injNews);
+              if (injNews.inboxMessages.length > 0) {
+                newInbox.unshift(...injNews.inboxMessages);
+              }
+            }
+          }
+        }
         lastGameDateByTeam.set(home.id, g.date);
         lastGameDateByTeam.set(away.id, g.date);
       }
@@ -940,6 +1005,18 @@ function runSimulationUntil(
   if (aiTradeRes.trades.length > 0) {
     newLogs.unshift(...aiTradeRes.logs);
     newInbox.unshift(...aiTradeRes.inboxMessages);
+    for (const tr of aiTradeRes.trades) {
+      const trNews = generateTradeNews({
+        record: tr,
+        teams: finalTeams,
+        season: state.season,
+        isUserInvolved: false,
+      });
+      nextNews = mergeNewsUpdates(nextNews, trNews);
+      if (trNews.inboxMessages.length > 0) {
+        newInbox.unshift(...trNews.inboxMessages);
+      }
+    }
   }
 
   const userTeam = finalTeamMap.get(state.userTeamId ?? '');
@@ -1189,6 +1266,29 @@ function runSimulationUntil(
     }
   }
 
+  // Phase 14: Emit Newsroom features for any newly detected Mid-Season Market Shifts (Fire-Sale / Buyer Surge)
+  const prevShiftIds = new Set((baseDeadlineMarket.marketShifts ?? []).map((s) => s.id));
+  for (const sh of marketAdvance.market.marketShifts ?? []) {
+    if (!prevShiftIds.has(sh.id)) {
+      const shNews = generateMarketShiftNews({ shift: sh, season: state.season });
+      nextNews = mergeNewsUpdates(nextNews, shNews);
+    }
+  }
+
+  // Phase 14: Weekly POTW + MVP Race + Power Ranking Column every 7 regular-season days
+  const weeklyBundle = maybeGenerateWeeklyColumn({
+    newsFeed: nextNews,
+    teams: marketAdvance.teams,
+    playerStats: nextStats,
+    userTeamId: state.userTeamId,
+    currentDate: targetDate,
+    season: state.season,
+    seasonStartYear: state.seasonStartYear,
+  });
+  if (weeklyBundle.articles.length > 0 || weeklyBundle.socialPosts.length > 0) {
+    nextNews = mergeNewsUpdates(nextNews, weeklyBundle);
+  }
+
   return {
     teams: marketAdvance.teams,
     freeAgents: marketAdvance.freeAgents,
@@ -1208,6 +1308,7 @@ function runSimulationUntil(
     deadlineMarket: marketAdvance.market,
     business: nextBusiness,
     leagueRecords: nextRecords,
+    newsFeed: nextNews,
     logs: [...newLogs, ...state.logs].slice(0, 200),
     gamePhase: nextPhase,
     playoffs: nextPlayoffs,
@@ -1393,6 +1494,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   careerReviewModalOpen: false,
   preseasonReport: null,
   leagueRecords: createInitialLeagueRecordsState(),
+  newsFeed: createInitialNewsFeed(cloneInitialTeams(), null, initialData.meta.season, initialData.meta.startDate),
   logs: [],
   activeTab: 'home',
   selectedPlayerId: null,
@@ -1491,6 +1593,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       careerReviewModalOpen: false,
       preseasonReport: null,
       leagueRecords: createInitialLeagueRecordsState(),
+      newsFeed: createInitialNewsFeed(freshTeams, teamId, initialData.meta.season, initialData.meta.startDate),
       logs: [initLog],
       activeTab: 'home',
       selectedPlayerId: null,
@@ -1852,9 +1955,22 @@ export const useGameStore = create<GameStore>((set, get) => ({
       message: `${fa.name} (${fa.pos}, OVR ${fa.ovr}) 영입 — ${contractLabel} (${formatMoney(newPlayer.salary)})`,
     };
 
+    const faNews = generateFaSigningNews({
+      playerName: fa.name,
+      pos: fa.pos,
+      ovr: fa.ovr,
+      salary: newPlayer.salary,
+      contractLabel,
+      team: nextTeam,
+      date: state.currentDate,
+      season: state.season,
+    });
+    const nextNewsFeed = mergeNewsUpdates(state.newsFeed, faNews);
+
     set({
       teams: nextTeams,
       freeAgents: nextFAs,
+      newsFeed: nextNewsFeed,
       logs: [log, ...state.logs],
       toast: { message: `${fa.name} 영입 완료!`, tone: 'success' },
     });
@@ -2248,11 +2364,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
         )
       : state.inbox;
 
+    const tradeNews = generateTradeNews({
+      record,
+      teams: nextTeams,
+      season: state.season,
+      isUserInvolved: true,
+    });
+    const nextNewsFeed = mergeNewsUpdates(state.newsFeed, tradeNews);
+
     set({
       teams: nextTeams,
       leagueTrades: [record, ...state.leagueTrades].slice(0, 120),
       userTradeBlockIds: state.userTradeBlockIds.filter((id) => !movedUserIds.has(id)),
       counterOfferDraft: null,
+      newsFeed: nextNewsFeed,
       inbox: [tradeMail, ...baseInbox].slice(0, 80),
       logs: [log, ...state.logs].slice(0, 200),
       toast: {
@@ -3024,6 +3149,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       development: sim.development,
       business: sim.business,
       leagueRecords: sim.leagueRecords,
+      newsFeed: sim.newsFeed,
       deadlineMarket: sim.deadlineMarket,
       logs: sim.logs,
       activeTab: 'trade',
@@ -3075,6 +3201,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       development: sim.development,
       business: sim.business,
       leagueRecords: sim.leagueRecords,
+      newsFeed: sim.newsFeed,
       deadlineMarket: sim.deadlineMarket,
       logs: sim.logs,
       activeTab: 'allstar',
@@ -3216,6 +3343,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       development: sim.development,
       business: sim.business,
       leagueRecords: sim.leagueRecords,
+      newsFeed: sim.newsFeed,
       deadlineMarket: sim.deadlineMarket,
       logs: sim.logs,
       toast: {
@@ -3270,6 +3398,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       development: sim.development,
       business: sim.business,
       leagueRecords: sim.leagueRecords,
+      newsFeed: sim.newsFeed,
       deadlineMarket: sim.deadlineMarket,
       logs: sim.logs,
       activeBoxScore: sim.latestUserGame,
@@ -3517,6 +3646,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         development: sim.development,
       business: sim.business,
       leagueRecords: sim.leagueRecords,
+      newsFeed: sim.newsFeed,
         deadlineMarket: sim.deadlineMarket,
         logs: sim.logs,
         liveMatch: null,
@@ -3602,6 +3732,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       development: sim.development,
       business: sim.business,
       leagueRecords: sim.leagueRecords,
+      newsFeed: sim.newsFeed,
       deadlineMarket: sim.deadlineMarket,
       logs: sim.logs,
       activeTab: 'standings',
@@ -5137,6 +5268,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
         gmCareer: snap.state.gmCareer ?? createInitialGmCareerState(),
         preseasonReport: snap.state.preseasonReport ?? null,
         leagueRecords: snap.state.leagueRecords ?? createInitialLeagueRecordsState(),
+        newsFeed:
+          snap.state.newsFeed ??
+          createInitialNewsFeed(staffTeams, snap.state.userTeamId, snap.state.season, snap.state.currentDate),
         activeTab: 'home',
         selectedPlayerId: null,
         profilePlayerId: null,
@@ -6328,6 +6462,43 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
     return true;
+  },
+
+  markNewsArticleRead: (articleId) => {
+    const state = get();
+    set({
+      newsFeed: {
+        ...state.newsFeed,
+        articles: state.newsFeed.articles.map((a) =>
+          a.id === articleId ? { ...a, read: true } : a
+        ),
+        lastReadNewsDate: state.currentDate,
+      },
+    });
+  },
+
+  toggleBookmarkNewsArticle: (articleId) => {
+    const state = get();
+    set({
+      newsFeed: {
+        ...state.newsFeed,
+        articles: state.newsFeed.articles.map((a) =>
+          a.id === articleId ? { ...a, bookmarked: !a.bookmarked } : a
+        ),
+      },
+    });
+  },
+
+  markAllNewsRead: () => {
+    const state = get();
+    set({
+      newsFeed: {
+        ...state.newsFeed,
+        articles: state.newsFeed.articles.map((a) => ({ ...a, read: true })),
+        lastReadNewsDate: state.currentDate,
+      },
+      toast: { message: 'NBA 뉴스룸의 모든 기사를 읽음 처리했습니다.', tone: 'info' },
+    });
   },
 }));
 

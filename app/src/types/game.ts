@@ -1692,6 +1692,95 @@ export interface LeagueRecordsState {
   retiredJerseys: RetiredJerseyEntry[];
 }
 
+// ---------------- PHASE 14: NBA NEWSROOM & MEDIA ECOSYSTEM ----------------
+
+export type NewsCategory =
+  | 'breaking'
+  | 'game_recap'
+  | 'trade_grade'
+  | 'injury'
+  | 'column'
+  | 'team_beat';
+
+export interface PanelComment {
+  panelistName: string;
+  showName: string;
+  stance: 'praise' | 'critical' | 'hot_take' | 'analytical';
+  quote: string;
+}
+
+export interface FanReactionComment {
+  id: string;
+  handle: string;
+  teamAbbr?: string;
+  sentiment: 'hype' | 'angry' | 'shocked' | 'meme';
+  text: string;
+  likes: number;
+}
+
+export interface TradeGradeEntry {
+  teamId: string;
+  teamAbbr: string;
+  grade: 'A+' | 'A' | 'A-' | 'B+' | 'B' | 'B-' | 'C+' | 'C' | 'D' | 'F';
+  summary: string;
+}
+
+export interface NewsArticle {
+  id: string;
+  date: string;
+  season: string;
+  category: NewsCategory;
+  importance: 'headline' | 'major' | 'standard';
+  outlet: string;
+  author: string;
+  headline: string;
+  subheadline: string;
+  body: string;
+  teamIds: string[];
+  playerIds: string[];
+  tags: string[];
+  tradeGrades?: TradeGradeEntry[];
+  panelComments: PanelComment[];
+  fanReactions: FanReactionComment[];
+  relatedGameId?: string;
+  bookmarked?: boolean;
+  read?: boolean;
+}
+
+export interface InsiderSocialPost {
+  id: string;
+  date: string;
+  authorName: string;
+  handle: string;
+  verified: boolean;
+  tag: 'BREAKING' | 'INJURY' | 'TRADE' | 'STATS' | 'BUZZ';
+  text: string;
+  teamIds: string[];
+  playerIds: string[];
+  likes: number;
+  reposts: number;
+  replies: FanReactionComment[];
+}
+
+export interface PlayerOfWeekEntry {
+  weekDate: string;
+  conference: 'East' | 'West';
+  playerId: string;
+  name: string;
+  teamId: string;
+  ppg: number;
+  rpg: number;
+  apg: number;
+}
+
+export interface NewsFeedState {
+  articles: NewsArticle[];
+  socialPosts: InsiderSocialPost[];
+  potwHistory: PlayerOfWeekEntry[];
+  lastWeeklyColumnDate: string | null;
+  lastReadNewsDate: string | null;
+}
+
 export interface PersistedGameSnapshot {
   meta: SaveSlotMeta;
   state: {
@@ -1730,6 +1819,7 @@ export interface PersistedGameSnapshot {
     gmCareer?: GmCareerState | null;
     preseasonReport?: PreseasonProgressionReport | null;
     leagueRecords?: LeagueRecordsState | null;
+    newsFeed?: NewsFeedState | null;
   };
 }
 
