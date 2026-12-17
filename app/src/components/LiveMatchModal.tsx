@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   CheckCircle2,
+  Crosshair,
   FastForward,
   Pause,
   Play,
@@ -9,13 +10,18 @@ import {
   Shield,
   SkipForward,
   Sliders,
-  Target,
   Timer,
   X,
 } from 'lucide-react';
 import { formatGameClock, formatQuarterLabel } from '../engine/liveMatchEngine';
+import {
+  PLAYOFF_ADJUSTMENTS,
+  computeSeriesAdjustmentModifiers,
+  getPlayoffAdjustmentMeta,
+} from '../engine/playoffTacticsEngine';
 import { useGameStore } from '../store/gameStore';
 import type { LiveFoulStrategy, TeamTactics } from '../types/game';
+import { LiveTacticalCourt } from './LiveTacticalCourt';
 
 const OFFENSE_BTNS: { id: TeamTactics['offense']; label: string }[] = [
   { id: 'balanced', label: '밸런스' },
@@ -63,7 +69,6 @@ export function LiveMatchModal() {
   const [autoPlay, setAutoPlay] = useState(false);
   const [speedMs, setSpeedMs] = useState<number>(480); // 1x=850, 2x=480, 4x=200
   const [pbpQuarterFilter, setPbpQuarterFilter] = useState<'all' | number>('all');
-  const [shotTeamFilter, setShotTeamFilter] = useState<'all' | 'user' | 'opp'>('all');
   const [selectedOutId, setSelectedOutId] = useState<string | null>(null);
 
   const isStreaming = Boolean(autoPlay && liveMatch && liveMatch.status === 'playing');
@@ -88,6 +93,8 @@ export function LiveMatchModal() {
   if (!liveMatch || !homeTeam || !awayTeam) return null;
 
   const userIsHome = liveMatch.userTeamId === liveMatch.homeTeamId;
+  const userTeamObj = userIsHome ? homeTeam : awayTeam;
+  const oppTeamObj = userIsHome ? awayTeam : homeTeam;
   const userTactics = userIsHome ? liveMatch.homeTactics : liveMatch.awayTactics;
   const userPlayers = userIsHome ? liveMatch.homePlayers : liveMatch.awayPlayers;
   const oppPlayers = userIsHome ? liveMatch.awayPlayers : liveMatch.homePlayers;
@@ -95,6 +102,16 @@ export function LiveMatchModal() {
 
   const onCourtUser = userPlayers.filter((p) => p.onCourt);
   const benchUser = userPlayers.filter((p) => !p.onCourt);
+
+  const liveAdjId = liveMatch.userCoaching.liveAdjustment ?? 'balanced_default';
+  const aiAdjId = liveMatch.userCoaching.aiAdjustment ?? 'balanced_default';
+  const liveMatchupEval = computeSeriesAdjustmentModifiers(
+    userTeamObj,
+    oppTeamObj,
+    liveAdjId,
+    aiAdjId
+  );
+  const aiAdjMeta = getPlayoffAdjustmentMeta(aiAdjId);
 
   const latestProbHome =
     liveMatch.winProbTimeline[liveMatch.winProbTimeline.length - 1]?.homePct ?? 50;
@@ -104,12 +121,6 @@ export function LiveMatchModal() {
     pbpQuarterFilter === 'all'
       ? liveMatch.plays
       : liveMatch.plays.filter((p) => p.quarter === pbpQuarterFilter);
-
-  const filteredShots = liveMatch.shots.filter((s) => {
-    if (shotTeamFilter === 'user') return s.teamId === liveMatch.userTeamId;
-    if (shotTeamFilter === 'opp') return s.teamId !== liveMatch.userTeamId;
-    return true;
-  });
 
   const sumShooting = (roster: typeof userPlayers) => {
     const fgm = roster.reduce((a, p) => a + p.fgm, 0);
@@ -469,89 +480,9 @@ export function LiveMatchModal() {
             </div>
           </div>
 
-          {/* COLUMN 2: HALF-COURT SHOT CHART + WIN PROBABILITY GRAPH */}
+          {/* COLUMN 2: 2D TACTICAL HALF-COURT + WIN PROBABILITY GRAPH */}
           <div className="live-col-panel">
-            {/* Shot Chart Section */}
-            <div className="live-col-header">
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13 }}>
-                <Target size={14} color="#fdb927" />
-                코트 슈팅 차트 ({filteredShots.length}슛)
-              </span>
-              <div style={{ display: 'flex', gap: 3 }}>
-                {(
-                  [
-                    ['all', '양 팀'],
-                    ['user', '내 팀'],
-                    ['opp', '상대'],
-                  ] as const
-                ).map(([k, lbl]) => (
-                  <button
-                    key={k}
-                    className={`btn btn-sm ${shotTeamFilter === k ? 'btn-primary' : ''}`}
-                    style={{ padding: '2px 7px', fontSize: 11 }}
-                    onClick={() => setShotTeamFilter(k)}
-                  >
-                    {lbl}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="live-court-wrap">
-              <svg viewBox="0 0 260 210" className="live-court-svg" aria-label="NBA 하프코트 슈팅 차트">
-                {/* Court floor */}
-                <rect x="4" y="4" width="252" height="202" rx="8" fill="#0d1424" stroke="#26334d" strokeWidth="1.5" />
-                {/* Paint / Key */}
-                <rect x="92" y="4" width="76" height="86" fill="rgba(56, 189, 248, 0.08)" stroke="#334155" strokeWidth="1.3" />
-                {/* Free throw circle */}
-                <circle cx="130" cy="90" r="26" fill="none" stroke="#334155" strokeWidth="1.2" strokeDasharray="3 3" />
-                {/* Restricted area arc */}
-                <path d="M 114 20 A 16 16 0 0 0 146 20" fill="none" stroke="#475569" strokeWidth="1.2" />
-                {/* 3-Point corner lines & arc */}
-                <line x1="22" y1="4" x2="22" y2="54" stroke="#475569" strokeWidth="1.4" />
-                <line x1="238" y1="4" x2="238" y2="54" stroke="#475569" strokeWidth="1.4" />
-                <path d="M 22 54 A 110 105 0 0 0 238 54" fill="none" stroke="#475569" strokeWidth="1.4" />
-                {/* Backboard & Hoop */}
-                <line x1="116" y1="14" x2="144" y2="14" stroke="#94a3b8" strokeWidth="2.2" />
-                <circle cx="130" cy="20" r="4.5" fill="none" stroke="#f97316" strokeWidth="2" />
-                {/* Half-court center circle */}
-                <path d="M 102 206 A 28 28 0 0 1 158 206" fill="none" stroke="#334155" strokeWidth="1.2" />
-
-                {/* Shot Markers */}
-                {filteredShots.map((s, idx) => {
-                  const cx = 8 + (s.x / 100) * 244;
-                  const cy = 10 + (s.y / 100) * 186;
-                  const isLatest = idx === filteredShots.length - 1;
-                  const isUserShot = s.teamId === liveMatch.userTeamId;
-                  if (s.made) {
-                    const fill = isUserShot ? '#4ade80' : '#fdb927';
-                    return (
-                      <g key={s.id}>
-                        {isLatest && <circle cx={cx} cy={cy} r="7.5" fill="none" stroke={fill} strokeWidth="1.5" opacity="0.7" />}
-                        <circle cx={cx} cy={cy} r="3.8" fill={fill} stroke="#0a0e1a" strokeWidth="0.9">
-                          <title>{`${formatQuarterLabel(s.quarter)} ${s.clock} · ${s.playerName} (${s.teamId}) ${s.shotType} 성공 (+${s.points})`}</title>
-                        </circle>
-                      </g>
-                    );
-                  }
-                  const stroke = isUserShot ? '#fb7185' : '#64748b';
-                  return (
-                    <g key={s.id} stroke={stroke} strokeWidth="1.4" opacity="0.78">
-                      <line x1={cx - 3} y1={cy - 3} x2={cx + 3} y2={cy + 3} />
-                      <line x1={cx + 3} y1={cy - 3} x2={cx - 3} y2={cy + 3} />
-                      <title>{`${formatQuarterLabel(s.quarter)} ${s.clock} · ${s.playerName} (${s.teamId}) ${s.shotType} 실패`}</title>
-                    </g>
-                  );
-                })}
-              </svg>
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-secondary)', marginTop: 6 }}>
-                <span>● 초록(내 팀 성공) · ● 골드(상대 성공) · × 실패</span>
-                <span className="font-mono">
-                  3P: {awayTeam.abbr} {awayShoot.tp} · {homeTeam.abbr} {homeShoot.tp}
-                </span>
-              </div>
-            </div>
+            <LiveTacticalCourt liveMatch={liveMatch} homeTeam={homeTeam} awayTeam={awayTeam} />
 
             {/* Win Probability Section */}
             <div className="live-wp-box">
@@ -614,6 +545,121 @@ export function LiveMatchModal() {
             </div>
 
             <div className="live-coaching-scroll">
+              {/* Phase 15: Live Playoff Tactical Adjustments & Double-Team / Matchup Board */}
+              <div className="live-coach-block" id="live-tactical-board-controls">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                  <span className="live-coach-label" style={{ marginBottom: 0 }}>
+                    <Crosshair size={11} color="#fdb927" /> 실시간 작전 보드 · 더블팀 &amp; 매치업
+                  </span>
+                  {liveMatch.isPlayoff && (
+                    <span className="badge badge-amber" style={{ fontSize: 9.5 }}>
+                      상대 AI: {aiAdjMeta.shortTitle}
+                    </span>
+                  )}
+                </div>
+
+                {/* 5 Real-Time Tactical Adjustments */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 4, marginBottom: 6 }}>
+                  {PLAYOFF_ADJUSTMENTS.map((adj) => {
+                    const active = liveAdjId === adj.id;
+                    return (
+                      <button
+                        key={adj.id}
+                        id={`btn-live-adj-${adj.id}`}
+                        type="button"
+                        className={`btn btn-sm ${active ? 'btn-primary' : ''}`}
+                        style={{
+                          justifyContent: 'space-between',
+                          fontSize: 10.5,
+                          padding: '4px 7px',
+                          gridColumn: adj.id === 'balanced_default' ? '1 / -1' : undefined,
+                          borderColor: active ? adj.color : undefined,
+                        }}
+                        title={`${adj.description} | 리스크: ${adj.riskNote}`}
+                        onClick={() => updateLiveCoaching({ liveAdjustment: adj.id })}
+                      >
+                        <span style={{ fontWeight: 700 }}>{adj.shortTitle}</span>
+                        <span style={{ fontSize: 9.5, opacity: 0.8 }}>{adj.tag}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Matchup Evaluation Note */}
+                <div
+                  style={{
+                    fontSize: 10.5,
+                    color:
+                      liveMatchupEval.offDelta + liveMatchupEval.defDelta > 0.5
+                        ? '#4ade80'
+                        : liveMatchupEval.offDelta + liveMatchupEval.defDelta < -0.5
+                          ? '#fb7185'
+                          : 'var(--text-secondary)',
+                    background: 'rgba(15, 23, 42, 0.65)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 6,
+                    padding: '4px 7px',
+                    marginBottom: 7,
+                  }}
+                >
+                  📊 상성 분석: <strong>{liveMatchupEval.matchupNote}</strong>
+                  {liveMatchupEval.offDelta !== 0 || liveMatchupEval.defDelta !== 0
+                    ? ` (공격 ${liveMatchupEval.offDelta >= 0 ? '+' : ''}${liveMatchupEval.offDelta.toFixed(1)} · 수비 ${liveMatchupEval.defDelta >= 0 ? '+' : ''}${liveMatchupEval.defDelta.toFixed(1)})`
+                    : ''}
+                </div>
+
+                {/* Double-Team Target & Dedicated Defender */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 5 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span style={{ fontSize: 10.5, color: '#fb7185', fontWeight: 700, whiteSpace: 'nowrap', width: 66 }}>
+                      2x 더블팀:
+                    </span>
+                    <select
+                      id="select-live-double-team"
+                      className="scouting-select"
+                      style={{ flex: 1, fontSize: 11 }}
+                      value={liveMatch.userCoaching.doubleTeamTargetId ?? ''}
+                      onChange={(e) =>
+                        updateLiveCoaching({ doubleTeamTargetId: e.target.value || null })
+                      }
+                    >
+                      <option value="">더블팀 없음 (표준 수비)</option>
+                      {[...oppPlayers]
+                        .sort((a, b) => b.pts - a.pts || b.ovr - a.ovr)
+                        .map((p) => (
+                          <option key={p.playerId} value={p.playerId}>
+                            {p.name} ({p.pos} · {p.pts}점 · OVR {p.ovr}{p.onCourt ? ' · 코트' : ''})
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span style={{ fontSize: 10.5, color: '#fdb927', fontWeight: 700, whiteSpace: 'nowrap', width: 66 }}>
+                      전담 수비수:
+                    </span>
+                    <select
+                      id="select-live-matchup-def"
+                      className="scouting-select"
+                      style={{ flex: 1, fontSize: 11 }}
+                      value={liveMatch.userCoaching.matchupDefenderId ?? ''}
+                      onChange={(e) =>
+                        updateLiveCoaching({ matchupDefenderId: e.target.value || null })
+                      }
+                    >
+                      <option value="">자동 포지션 매치업</option>
+                      {[...userPlayers]
+                        .sort((a, b) => b.ratings.def - a.ratings.def)
+                        .map((p) => (
+                          <option key={p.playerId} value={p.playerId}>
+                            {p.name} ({p.pos} · DEF {p.ratings.def} · 체력 {Math.round(p.stamina)}%)
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+
               {/* Tactical Quick Switches */}
               <div className="live-coach-block">
                 <div className="live-coach-label">공격 · 수비 · 템포 실시간 변경</div>

@@ -411,6 +411,9 @@ interface GameStore {
     foulStrategy?: LiveFoulStrategy;
     focusPlayerId?: string | null;
     autoRotate?: boolean;
+    doubleTeamTargetId?: string | null;
+    matchupDefenderId?: string | null;
+    liveAdjustment?: PlayoffAdjustmentId;
   }) => void;
   resumeLiveMatch: () => void;
   commitLiveMatchResult: () => Promise<void>;
@@ -3520,6 +3523,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const awayTeam = state.teams.find((t) => t.id === (highIsHome ? s.lowSeedId : s.highSeedId));
     if (!homeTeam || !awayTeam) return;
 
+    const userSeriesAdj =
+      s.highSeedId === state.userTeamId ? s.highAdjustment : s.lowAdjustment;
     const liveSession = createLiveMatchSession({
       mode: 'playoff',
       gameId: `${s.id}-g${gameNum}`,
@@ -3533,6 +3538,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       homeTeam,
       awayTeam,
       userTeamId: state.userTeamId,
+      initialAdjustment: userSeriesAdj ?? 'balanced_default',
     });
 
     set({

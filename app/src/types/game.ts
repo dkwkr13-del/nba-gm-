@@ -551,6 +551,37 @@ export interface GameResult {
 
 export type LiveFoulStrategy = 'normal' | 'protect_lead' | 'clutch_hero' | 'intentional_foul';
 
+export type LiveShotZone = 'rim' | 'mid' | 'corner3' | 'wing3';
+
+export interface LivePossessionStats {
+  homePoss: number;
+  awayPoss: number;
+  homePaintPts: number;
+  awayPaintPts: number;
+  homeThreePts: number;
+  awayThreePts: number;
+  homeTov: number;
+  awayTov: number;
+}
+
+export interface LiveCourtAction {
+  offTeamId: string;
+  shooterId: string;
+  shooterName: string;
+  passerId?: string | null;
+  passerName?: string | null;
+  defenderId?: string | null;
+  defenderName?: string | null;
+  doubleTeamed?: boolean;
+  x: number;
+  y: number;
+  made: boolean;
+  points?: 0 | 1 | 2 | 3;
+  kind: 'shot' | 'turnover' | 'steal' | 'block' | 'ft';
+  zone?: LiveShotZone;
+  label: string;
+}
+
 export interface LiveShotPoint {
   id: string;
   quarter: number;
@@ -565,6 +596,10 @@ export interface LiveShotPoint {
   made: boolean;
   points: 2 | 3;
   shotType: string;
+  zone?: LiveShotZone;
+  assistedById?: string;
+  assistedByName?: string;
+  doubleTeamed?: boolean;
 }
 
 export interface LivePlayEvent {
@@ -650,12 +685,18 @@ export interface LiveMatchState {
     focusPlayerId: string | null;
     momentumBoost: number; // decays over next possessions after timeout
     autoRotate: boolean; // coach auto-manages user subs by stamina/fouls when true
+    doubleTeamTargetId?: string | null; // opponent player to blitz/double-team
+    matchupDefenderId?: string | null; // dedicated user defender assigned to target
+    liveAdjustment?: PlayoffAdjustmentId; // real-time 5 tactical adjustments
+    aiAdjustment?: PlayoffAdjustmentId; // opponent AI coach's active adjustment
   };
   homePlayers: LivePlayerState[];
   awayPlayers: LivePlayerState[];
   plays: LivePlayEvent[];
   shots: LiveShotPoint[];
   winProbTimeline: { step: number; quarter: number; clock: string; homePct: number }[];
+  possessionStats?: LivePossessionStats;
+  lastAction?: LiveCourtAction | null;
   status: 'pregame' | 'playing' | 'timeout' | 'quarter_break' | 'finished';
   overtime: boolean;
   committed: boolean;

@@ -4,6 +4,8 @@ import type { LeagueDataFile, Team } from '../../types/game';
 import {
   autoSubstituteLineup,
   callLiveTimeout,
+  computeLiveScoringRun,
+  computeLiveZoneEfficiency,
   computeWinProbabilityHome,
   createLiveMatchSession,
   liveMatchToGameResult,
@@ -232,5 +234,68 @@ describe('Phase 7A: Live Play-by-Play Engine, Shot Chart, Win Probability & Time
     const manualSub = substituteLivePlayer(init, home.id, outP.playerId, inP.playerId);
     expect(manualSub.ok).toBe(true);
     expect(manualSub.state.userCoaching.autoRotate).toBe(false);
+  });
+
+  it('tracks possessionStats, lastAction, zone efficiency, and live tactical adjustment / double-team directives (Phase 15)', () => {
+    const home = cloneTeam('LAL');
+    const away = cloneTeam('DEN');
+    const init = createLiveMatchSession({
+      mode: 'playoff',
+      gameId: 'po-tactics-g1',
+      playoffSeriesId: 'w-r1-1',
+      roundLabel: '서부 1R G1',
+      date: '2027-04-20',
+      isPreseason: false,
+      isPlayoff: true,
+      countsForStandings: false,
+      homeTeam: home,
+      awayTeam: away,
+      userTeamId: home.id,
+      initialAdjustment: 'double_star',
+    });
+
+    expect(init.userCoaching.liveAdjustment).toBe('double_star');
+    expect(init.userCoaching.aiAdjustment).toBeDefined();
+
+    // Activate double-team on opponent top star and assign dedicated defender
+    const oppStar = [...init.awayPlayers].sort((a, b) => b.ovr - a.ovr)[0];
+    const bestDef = [...init.homePlayers].sort((a, b) => b.ratings.def - a.ratings.def)[0];
+    let state = updateLiveUserCoaching(init, {
+      doubleTeamTargetId: oppStar.playerId,
+      matchupDefenderId: bestDef.playerId,
+      liveAdjustment: 'run_off_3pt',
+    });
+
+    expect(state.userCoaching.doubleTeamTargetId).toBe(oppStar.playerId);
+    expect(state.userCoaching.matchupDefenderId).toBe(bestDef.playerId);
+    expect(state.userCoaching.liveAdjustment).toBe('run_off_3pt');
+    expect(state.plays.some((p) => p.text.includes('더블팀(2x TRAP)'))).toBe(true);
+    expect(state.plays.some((p) => p.text.includes('실시간 작전 변경'))).toBe(true);
+
+    // Simulate 1st quarter and verify possessionStats, lastAction, and zone efficiency
+    state = simLiveToQuarterEnd(state, makeSeededRng(2028));
+    expect(state.possessionStats).toBeDefined();
+    expect((state.possessionStats?.homePoss ?? 0) + (state.possessionStats?.awayPoss ?? 0)).toBeGreaterThanOrEqual(30);
+    expect(state.lastAction).not.toBeNull();
+    expect(state.shots.length).toBeGreaterThan(15);
+    expect(state.shots.every((s) => s.zone !== undefined)).toBe(true);
+
+    const zones = computeLiveZoneEfficiency(state.shots, home.id);
+    expect(zones).toHaveLength(4);
+    const totalZoneFga = zones.reduce((s, z) => s + z.fga, 0);
+    expect(totalZoneFga).toBe(state.shots.filter((s) => s.teamId === home.id).length);
+
+    // Verify scoring run detection on a synthetic 10-2 run
+    const run = computeLiveScoringRun(
+      [
+        { id: 'p4', seq: 4, quarter: 1, clock: '08:00', teamId: 'LAL', text: '3pt', type: 'score_3', homeScore: 20, awayScore: 12, winProbHome: 65 },
+        { id: 'p3', seq: 3, quarter: 1, clock: '08:40', teamId: 'LAL', text: '2pt', type: 'score_2', homeScore: 17, awayScore: 12, winProbHome: 60 },
+        { id: 'p2', seq: 2, quarter: 1, clock: '09:10', teamId: 'DEN', text: '2pt', type: 'score_2', homeScore: 15, awayScore: 12, winProbHome: 56 },
+        { id: 'p1', seq: 1, quarter: 1, clock: '10:00', teamId: 'LAL', text: 'start', type: 'score_2', homeScore: 10, awayScore: 10, winProbHome: 50 },
+      ],
+      'LAL',
+      'DEN'
+    );
+    expect(run).toEqual({ teamId: 'LAL', ptsFor: 10, ptsAgainst: 2 });
   });
 });
