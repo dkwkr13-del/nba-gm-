@@ -12,12 +12,16 @@ for (let y = 2028; y < 2068; y++) generated.push(generateFutureDraftClass(y));
 const all = generated.flat();
 
 describe('Phase 22 · 드래프트 신인 아키타입 생성기', () => {
-  it('모든 신인에게 템플릿 코드와 숨은 진짜 잠재력이 부여된다', () => {
+  it('모든 신인에게 템플릿 코드와 숨은 진짜 잠재력이 부여된다 (버스트는 스카우팅 OVR보다 낮을 수 있음)', () => {
+    let belowOvr = 0;
     for (const p of all) {
       expect(p.archetypeCode).toMatch(/^(SS|AS|RP)-\d{2}$/);
-      expect(p.hiddenProfile?.potential).toBeGreaterThan(p.ovr);
+      expect(p.hiddenProfile?.potential).toBeGreaterThanOrEqual(62);
+      expect(p.hiddenProfile?.potential).toBeLessThanOrEqual(97);
+      if (p.hiddenProfile!.potential < p.ovr) belowOvr += 1;
       expect(p.subRatings).toBeTruthy();
     }
+    expect(belowOvr).toBeGreaterThan(0);
   });
 
   it('볼호그(RP-16) 비율 3~5%', () => {
@@ -34,9 +38,11 @@ describe('Phase 22 · 드래프트 신인 아키타입 생성기', () => {
     expect(live / all.length).toBeLessThanOrEqual(0.1);
   });
 
-  it('생성 드래프트 클래스당 SS 템플릿 최대 2명', () => {
+  it('생성 드래프트 클래스당 SS 템플릿 최대 2명 · 진짜 잠재력 90+ 최대 2명 · 85+ 최대 7명', () => {
     for (const c of generated) {
       expect(c.filter((p) => p.archetypeCode?.startsWith('SS')).length).toBeLessThanOrEqual(DRAFT_SS_MAX_PER_CLASS);
+      expect(c.filter((p) => (p.hiddenProfile?.potential ?? 0) >= 90).length).toBeLessThanOrEqual(2);
+      expect(c.filter((p) => (p.hiddenProfile?.potential ?? 0) >= 85).length).toBeLessThanOrEqual(7);
     }
   });
 

@@ -5,6 +5,7 @@ import {
   computeTeamLineupAnalytics,
 } from '../engine/advancedAnalyticsEngine';
 import { computeLeagueHealthSnapshot } from '../engine/leagueBalanceAuditEngine';
+import { ARCHETYPE_AUDIT_RANGES, computeArchetypeDistributionSnapshot } from '../engine/archetypeAuditEngine';
 import { useGameStore } from '../store/gameStore';
 import { formatMillionsShort } from '../utils/format';
 
@@ -15,6 +16,8 @@ export function LineupAnalyticsPanel() {
     season,
     seasonStartYear,
     teams,
+    freeAgents,
+    currentDate,
     cba,
     upcomingDraftClass,
     userTeamId,
@@ -35,6 +38,11 @@ export function LineupAnalyticsPanel() {
         playerStats,
       }),
     [season, seasonStartYear, teams, cba, upcomingDraftClass, playerStats]
+  );
+
+  const archAudit = useMemo(
+    () => computeArchetypeDistributionSnapshot({ season, teams, freeAgents, currentDate }),
+    [season, teams, freeAgents, currentDate]
   );
 
   const selectedTeam = useMemo(
@@ -131,6 +139,72 @@ export function LineupAnalyticsPanel() {
           </div>
         </div>
       </div>
+
+      {/* Section 0-B: Archetype Ecosystem Audit (Phase 24) */}
+      <div className="card" id="archetype-ecosystem-audit-card" style={{ borderColor: 'rgba(232, 23, 75, 0.3)' }}>
+        <div className="card-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <div>
+            <span className="card-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#fb7185' }}>
+              <Layers size={15} />
+              아키타입 생태계 감사 ({season})
+            </span>
+            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>
+              SS·AS 티어 비율, 볼호그 비율, 단일 아키타입 쏠림, 드래프트 붐/버스트를 현실 NBA 기준 범위와 비교합니다.
+            </div>
+          </div>
+          <span
+            className={`badge ${archAudit.warnings.length === 0 ? 'badge-green' : 'badge-amber'}`}
+            style={{ fontSize: 12, fontWeight: 800, padding: '4px 10px' }}
+          >
+            {archAudit.warnings.length === 0 ? '현실 범위 정상' : `경고 ${archAudit.warnings.length}건`}
+          </span>
+        </div>
+        <div className="font-mono" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8, fontSize: 11.5 }}>
+          {[
+            { label: 'SS 슈퍼스타', value: `${archAudit.tierCounts.SS}명 (${(archAudit.ssRate * 100).toFixed(1)}%)`, range: ARCHETYPE_AUDIT_RANGES.ssRate, color: '#fdb927' },
+            { label: 'AS 올스타', value: `${archAudit.tierCounts.AS}명 (${(archAudit.asRate * 100).toFixed(1)}%)`, range: ARCHETYPE_AUDIT_RANGES.asRate, color: '#38bdf8' },
+            { label: '볼호그 RP-16', value: `${archAudit.ballHogCount}명 (${(archAudit.ballHogRate * 100).toFixed(1)}%)`, range: ARCHETYPE_AUDIT_RANGES.ballHogRate, color: '#fb7185' },
+            { label: `최빈 ${archAudit.topCode}`, value: `${(archAudit.topCodeShare * 100).toFixed(1)}%`, range: ARCHETYPE_AUDIT_RANGES.topCodeShare, color: '#e2e8f0' },
+            { label: '아키타입 다양성', value: `${archAudit.distinctCodes}종`, range: null, color: '#4ade80' },
+            {
+              label: '드래프트 붐 / 버스트',
+              value:
+                archAudit.draftRetro.evaluated > 0
+                  ? `${(archAudit.draftRetro.boomRate * 100).toFixed(0)}% / ${(archAudit.draftRetro.bustRate * 100).toFixed(0)}%`
+                  : '집계 대기 (3년 차부터)',
+              range: null,
+              color: '#cbd5e1',
+            },
+          ].map((k) => {
+            const fmtBound = (v: number) => {
+              const p = Math.round(v * 1000) / 10;
+              return Number.isInteger(p) ? String(p) : p.toFixed(1);
+            };
+            return (
+              <div key={k.label} style={{ padding: '8px 10px', borderRadius: 8, background: '#0b1220', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>{k.label}</div>
+                <div style={{ fontWeight: 800, color: k.color, marginTop: 2 }}>{k.value}</div>
+                {k.range && (
+                  <div style={{ fontSize: 9.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                    기준 {fmtBound(k.range[0])}~{fmtBound(k.range[1])}%
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {archAudit.warnings.length > 0 && (
+          <ul style={{ margin: '8px 0 0', paddingLeft: 16, fontSize: 11.5, color: '#fdb927' }}>
+            {archAudit.warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        )}
+        <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 8 }}>
+          드래프트 붐/버스트는 게임 내 지명 클래스(2027~)의 3년 차 이상만 집계 · 10시즌 시드 고정 시뮬레이션 회귀 테스트로 범위 유지를 검증합니다.
+        </div>
+      </div>
+
       {/* Section 1: 5-Man Lineup Net Rating Comparison */}
       <div className="card">
         <div className="card-header" style={{ flexWrap: 'wrap', gap: 10 }}>

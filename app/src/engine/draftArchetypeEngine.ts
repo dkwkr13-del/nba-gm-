@@ -190,7 +190,10 @@ export function rollTruePotential(params: {
   let outcome: 'boom' | 'bust' | 'normal';
   if (r < bustProb) {
     outcome = 'bust';
-    potential = scoutedPotential - (5 + Math.floor(rng() * 6)); // -5..-10
+    potential = scoutedPotential - (8 + Math.floor(rng() * 7)); // -8..-14 (과대평가 버스트)
+    const bustFloor = Math.max(62, ovr - 8);
+    const bustCeil = Math.max(bustFloor, ovr - 2);
+    return { potential: clamp(Math.round(potential), bustFloor, Math.min(97, bustCeil)), outcome };
   } else if (r < bustProb + boomProb) {
     outcome = 'boom';
     potential = scoutedPotential + (5 + Math.floor(rng() * 8)); // +5..+12
@@ -348,9 +351,59 @@ export function hydrateDraftClassArchetypes(
   }
   const rng = options?.rng ?? createDraftRng(draftYear * 7919 + prospects.length);
   const templates = assignDraftTemplates(prospects, rng, options?.respectDocCodes ?? true);
-  return prospects.map((p) => {
+  const hydrated = prospects.map((p) => {
     if (p.archetypeCode && p.hiddenProfile && p.subRatings) return p;
     const code = templates.get(p.id) ?? 'RP-07';
     return applyDraftArchetype(p, code, rng);
   });
+  return enforceClassStarScarcity(hydrated, rng);
+}
+
+/**
+ * Phase 24 · 클래스당 스타 희소성 보정 (10시즌 아키타입 감사 결과 반영)
+ *
+ * 현실 NBA: 드래프트 1개 클래스에서 미래 OVR 90+ 슈퍼스타는 평균 약 1명(0~2명),
+ * 올스타급(85+)은 5~7명 수준. 붐 굴림이 독립적으로 쌓이면 클래스당 4~6명이 90+ 잠재력을 가져
+ * 10시즌 뒤 SS 비율이 2.3% → 8%까지 부풀었다. 초과분은 85~89 / 80~84 로 눌러 담는다.
+ * 누가 살아남을지는 템플릿(SS/AS/RP)·순위와 무관한 가중 무작위 → RP 템플릿 슈퍼스타도 가능.
+ */
+export const CLASS_SUPERSTAR_CAP_WEIGHTS: [number, number][] = [
+  [0, 0.3],
+  [1, 0.45],
+  [2, 0.25],
+];
+export const CLASS_ALLSTAR_POT_CAP = 7;
+
+export function enforceClassStarScarcity(list: DraftProspect[], rng: () => number): DraftProspect[] {
+  const pot = (p: DraftProspect) => p.hiddenProfile?.potential ?? 0;
+  const out = list.map((p) => (p.hiddenProfile ? { ...p, hiddenProfile: { ...p.hiddenProfile } } : p));
+  const pickKeepers = (cands: DraftProspect[], k: number): Set<string> => {
+    const pool = [...cands];
+    const keep = new Set<string>();
+    while (keep.size < k && pool.length) {
+      const chosen = pickWeighted(pool, (p) => Math.max(1, pot(p) - 84), rng);
+      keep.add(chosen.id);
+      pool.splice(pool.indexOf(chosen), 1);
+    }
+    return keep;
+  };
+  const setPot = (p: DraftProspect, lo: number) => {
+    p.hiddenProfile!.potential = clamp(lo + Math.floor(rng() * 5), p.ovr + 1, 97);
+  };
+
+  // 1) 진짜 잠재력 90+ : 클래스당 0~2명
+  const k90 = pickWeighted(CLASS_SUPERSTAR_CAP_WEIGHTS, ([, w]) => w, rng)[0];
+  const elite = out.filter((p) => p.hiddenProfile && pot(p) >= 90);
+  const keepElite = pickKeepers(elite, k90);
+  for (const p of elite) if (!keepElite.has(p.id)) setPot(p, 85);
+
+  // 2) 진짜 잠재력 85+ : 클래스당 최대 7명
+  const allStar = out.filter((p) => p.hiddenProfile && pot(p) >= 85);
+  if (allStar.length > CLASS_ALLSTAR_POT_CAP) {
+    const keepAs = new Set([...allStar.filter((p) => pot(p) >= 90).map((p) => p.id)]);
+    const rest = allStar.filter((p) => !keepAs.has(p.id));
+    for (const id of pickKeepers(rest, CLASS_ALLSTAR_POT_CAP - keepAs.size)) keepAs.add(id);
+    for (const p of allStar) if (!keepAs.has(p.id)) setPot(p, 80);
+  }
+  return out;
 }

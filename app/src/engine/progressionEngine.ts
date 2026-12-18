@@ -326,31 +326,38 @@ export function computeRealisticPlayerProgression(params: {
   // ---------------- PHASE 1: ULTRA-HIGH-VARIANCE YOUTH (AGE <= 24) ----------------
   if (nextAge <= 24) {
     const potGap = Math.max(0, trueCeiling - player.ovr);
+    const overratedGap = Math.max(0, player.ovr - trueCeiling);
     const ethicNorm = (hiddenProfile.workEthic - 78) / 20; // ~ -1.0 .. +1.0
 
     // Base probabilities: Bust 12~15%, Breakout 11~15%, Steady ~50%, Plateau ~22%
-    const bustProb = clamp(
-      13.5 - ethicNorm * 3.5 - (playedMeaningfulNbaMins ? 1.5 : -2.5) + (hasBenchDnpRust ? 7.0 : 0) - (potGap >= 10 ? 2.5 : 0),
-      8,
-      26
-    ) / 100;
-    const breakoutProb =
-      player.ovr >= 91
-        ? 0.03
+    // Phase 24: 스카우팅 과대평가(ovr > trueCeiling) 유망주는 NBA 적응 실패로 하락 확률이 크게 오른다.
+    const bustProb =
+      overratedGap > 0
+        ? clamp(56 + overratedGap * 6 - ethicNorm * 4 + (hasBenchDnpRust ? 10 : 0), 54, 85) / 100
         : clamp(
-            12.0 +
-              ethicNorm * 3.5 +
-              facilityYouthBonus * 2.0 +
-              (potGap >= 8 ? 4.0 : 0) +
-              (potGap >= 12 && nextAge <= 23 ? 4.0 : 0) +
-              (mentorBoost ? 4.0 : 0) -
-              (hasBenchDnpRust ? 8.0 : 0),
-            3,
-            24
+            13.5 - ethicNorm * 3.5 - (playedMeaningfulNbaMins ? 1.5 : -2.5) + (hasBenchDnpRust ? 7.0 : 0) - (potGap >= 10 ? 2.5 : 0),
+            8,
+            26
           ) / 100;
-    const steadyProb = hasBenchDnpRust ? 0.34 : 0.50;
+    const breakoutProb =
+      overratedGap > 0
+        ? 0
+        : player.ovr >= 91
+          ? 0.03
+          : clamp(
+              12.0 +
+                ethicNorm * 3.5 +
+                facilityYouthBonus * 2.0 +
+                (potGap >= 8 ? 4.0 : 0) +
+                (potGap >= 12 && nextAge <= 23 ? 4.0 : 0) +
+                (mentorBoost ? 4.0 : 0) -
+                (hasBenchDnpRust ? 8.0 : 0),
+              3,
+              24
+            ) / 100;
+    const steadyProb = overratedGap > 0 ? 0 : hasBenchDnpRust ? 0.34 : 0.50;
     const steadyEnd = Math.min(0.72, breakoutProb + steadyProb);
-    const bustEnd = Math.min(0.87, steadyEnd + bustProb);
+    const bustEnd = Math.min(0.92, steadyEnd + bustProb);
 
     const roll = rand();
     let baseGrowth = 0;
@@ -379,10 +386,21 @@ export function computeRealisticPlayerProgression(params: {
     } else if (roll < bustEnd) {
       // Realistic bust / sophomore slump / bench-rust regression (12~15% baseline)
       trajectory = 'bust';
-      baseGrowth = hasBenchDnpRust ? -2 : rand() < 0.55 ? -1 : -2;
+      baseGrowth =
+        overratedGap >= 4
+          ? -3
+          : overratedGap > 0
+            ? -2
+            : hasBenchDnpRust
+              ? -2
+              : rand() < 0.55
+                ? -1
+                : -2;
       reasonLabel = hasBenchDnpRust
         ? '1군 DNP 방치 퇴보 (실전 감각 저하)'
-        : '유망주 성장 부진 · 역성장 (버스트 주의)';
+        : overratedGap > 0
+          ? '프로 적응 난항 · 기대치 대비 하락 (버스트 주의)'
+          : '유망주 성장 부진 · 역성장 (버스트 주의)';
     } else {
       trajectory = 'plateau';
       baseGrowth = 0;
@@ -617,6 +635,18 @@ export function computeRealisticPlayerProgression(params: {
     // Phase 22: 24세 이하 성장은 진짜 잠재력(히든)을 넘지 못함
     if (nextAge <= 24 && trueCeiling > 0 && clampedOvr > Math.max(player.ovr, trueCeiling)) {
       clampedOvr = Math.max(player.ovr, trueCeiling);
+      hitPotentialCap = true;
+    }
+    // Phase 24 (10시즌 아키타입 감사): 25~29세 프라임도 진짜 잠재력 +1 을 넘지 못함.
+    // 캡이 없을 때 R19·R41·R52 지명자가 IQ·스킬 미세 상승 누적으로 90+ 에 도달해 SS 비율이 8%까지 부풀었다.
+    // 레이트 블루머(HD-05 포함)는 '숨은 상한 돌파' 서사이므로 예외.
+    else if (
+      nextAge <= 29 &&
+      trajectory !== 'late_bloomer' &&
+      trueCeiling > 0 &&
+      clampedOvr > Math.max(player.ovr, trueCeiling + 1)
+    ) {
+      clampedOvr = Math.max(player.ovr, trueCeiling + 1);
       hitPotentialCap = true;
     }
     nextOvr = clampedOvr;
