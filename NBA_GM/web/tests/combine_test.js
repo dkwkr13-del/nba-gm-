@@ -11,13 +11,13 @@ const { chromium } = require('playwright'); const path = require('path');
     start(4242); let n = 0; while (G.phase !== 'po' && n++ < 400) stepOne(); const none = !G.cmb;
     while (G.po.day < CMB_DAY - 1) stepOne(); const before = !G.cmb, vals0 = G.scout.map(p => p.board).sort((a, c) => c - a), ids0 = G.scout.map(p => p.id), r0 = RNG.s;
     const inv0 = new Set(G.scout.slice(0, CMB_INV).map(p => p.id)), rk0 = new Map(G.scout.map((p, i) => [p.id, i + 1]));
-    stepOne(); const C = G.cmb, cls = G.scout;
+    stepOne(); const C = G.cmb, cls0 = G.scout, W = (G.eeRet || []).filter(p => p.draftYear === cls0[0].draftYear), cls = cls0.concat(W).sort((a, c) => c.board - a.board);   // 컴바인 직후 얼리 엔트리 철회(draftmock.js)로 빠진 선수도 컴바인 참가자
     ok('C0', none && before && C && C.y === cls[0].draftYear && /\.5\./.test(C.d) && cls.filter(p => p.cmb && p.cmb.y === C.y).length === CMB_INV && cls.filter(p => p.cmb).every(p => inv0.has(p.id)),
       `플레이오프 ${G.po.day}일째 ${C && C.d} · 초청 ${cls.filter(p => p.cmb).length}명(빅보드 상위 ${CMB_INV}명)`);
     // C1 빅보드 재정렬: 값 분포 유지·내림차순·rk1 일치·불참 선언은 빅보드 20위 안에서만·Top 5 상승 상한 2
     { const vals1 = cls.map(p => p.board), sorted = vals1.every((v, i) => !i || vals1[i - 1] >= v), same = JSON.stringify(vals1.slice().sort((a, c) => c - a)) === JSON.stringify(vals0);
       const sk = cls.filter(p => p.cmb && p.cmb.skip), top5 = cls.filter(p => p.cmb && !p.cmb.skip && rk0.get(p.id) <= 5), moved = cls.filter(p => p.cmb && p.cmb.mv).length;
-      ok('C1', sorted && same && cls.every((p, i) => !p.cmb || p.cmb.skip || p.cmb.rk1 === i + 1) && sk.every(p => p.cmb.rk0 <= 20) && top5.every(p => p.cmb.mv <= 2) && moved >= 20 && ids0.length === cls.length,
+      ok('C1', W.every(p => !cls0.includes(p)) && sorted && same && cls.every((p, i) => !p.cmb || p.cmb.skip || p.cmb.rk1 === i + 1) && sk.every(p => p.cmb.rk0 <= 20) && top5.every(p => p.cmb.mv <= 2) && moved >= 20 && ids0.length === cls.length,
         `값 분포 유지 ${same} · 순위 이동 ${moved}명 · 불참 ${sk.length}명(모두 20위 안) · 상위 5명 상승 ≤2`); }
     // C2 메디컬 판정: 숨은 부상 이력 없는 선수는 '중대' 없음, 중대 이력은 대부분 레드 플래그. 레드 플래그는 빅보드 하락
     { const P = cls.filter(p => p.cmb && !p.cmb.skip), t = {}; for (const p of P) { const k = (p.medH || 0) + p.cmb.med; t[k] = (t[k] || 0) + 1; }
@@ -50,7 +50,7 @@ const { chromium } = require('playwright'); const path = require('path');
     { const sig = () => JSON.stringify(G.scout.slice(0, 60).map(p => [p.id, p.cmb ? [p.cmb.sc, p.cmb.med, p.cmb.mv] : 0])); const a = sig();
       start(4242); let k = 0; while (!G.cmb && k++ < 600) stepOne(); const bb = sig();
       start(4242); const o = window.cmbTick; window.cmbTick = () => {}; k = 0; while (G.phase !== 'draft' && k++ < 600) stepOne(); window.cmbTick = o;
-      ok('C10', a === bb && G.cmb && G.cmb.y === G.draft.cls[0].draftYear && G.draft.i === 0 && G.draft.cls.filter(p => p.cmb).length === CMB_INV, `같은 시드 동일 ${a === bb} · 드래프트 직전 보완 ${!!G.cmb}`); }
+      ok('C10', a === bb && G.cmb && G.cmb.y === G.draft.cls[0].draftYear && G.draft.i === 0 && G.draft.cls.concat((G.eeRet || []).filter(p => p.draftYear === G.draft.cls[0].draftYear)).filter(p => p.cmb).length === CMB_INV, `같은 시드 동일 ${a === bb} · 드래프트 직전 보완 ${!!G.cmb}`); }
     // C11 지명 뒤 선수 카드에 공개 컴바인 기록이 남고, 숨은 부상 이력이 생성 클래스에 있다(약 10~25%)
     { careerDraftStart(); const d = G.draft; while (d.i < 60) aiPickAt(d.i); const p = d.cls.find(x => x.drafted && x.cmb && !x.cmb.skip), h = playerModal(p.id); draftFinish();
       let k = 0; while (!G.scout && k++ < 60) stepOne(); const cl = G.scout, r = cl.filter(x => x.medH).length / cl.length;

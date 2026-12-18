@@ -84,7 +84,7 @@ function cmbRun(cls) {
     if (c && !c.skip) { m = c.sur ? 10 + Math.floor(hrand('cmbsm', y, p.id) * 11) : cmbMove(c.sc, rk, hrand('cmbmv', y, p.id)); if (c.med === 'major') m -= 5 + Math.floor(hrand('cmbrf', y, p.id) * 6); c.mv = m; c.gr = CMB_GR(c.sc)[0]; if (c.gr === 5) ev.king.push(p.id); }
     tgt.set(p, rk - m + (m > 0 ? -.5 : m < 0 ? .5 : 0)); }
   cls.sort((a, b) => tgt.get(a) - tgt.get(b) || rk0.get(a) - rk0.get(b)); cls.forEach((p, i) => { p.board = vals[i]; if (p.cmb) p.cmb.rk1 = i + 1; });
-  G.cmb = { y, d: dateStr(), ev }; cmbNews(cls); return G.cmb;
+  G.cmb = { y, d: dateStr(), ev }; cmbNews(cls); if (typeof eeWithdraw === 'function') eeWithdraw(cls); if (typeof bustWarn === 'function') bustWarn(cls); return G.cmb;
 }
 function cmbNews(cls) {
   const E = G.cmb.ev, F = id => cls.find(p => p.id === id), nm = id => (F(id) || {}).name;

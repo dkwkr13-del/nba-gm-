@@ -9,11 +9,11 @@
 const PST_SD = { 대학: 4, 해외: 3.5, 프렙: 7 }, PST_G = { 대학: [31, 37], 해외: [28, 44], 프렙: [20, 30] };
 const PST_CONF = ['SEC', '빅텐', '빅12', 'ACC', '빅이스트'], PST_MID = ['마운틴웨스트', 'WCC', 'A-10', '아메리칸', '미주리밸리', '빅웨스트'];
 const PST_EU = ['스페인 ACB', '프랑스 LNB', '독일 BBL', '아드리아틱 ABA', '이탈리아 LBA', '유로리그'], PST_AS = ['호주 NBL(넥스트 스타)', '일본 B리그', '중국 CBA'];
-const pstH = (p, ...k) => hrand(hsalt(), 'pst', p.id, ...k);
+const pstH = (p, ...k) => hrand(hsalt(), 'pst', p.eeBack ? p.id + 'r' + p.draftYear : p.id, ...k);   // 얼리 엔트리 철회 뒤 복귀한 선수는 새 시즌 기록
 const pstN = (p, ...k) => (pstH(p, ...k, 1) + pstH(p, ...k, 2) + pstH(p, ...k, 3) + pstH(p, ...k, 4) - 2) * 1.732;
-const pstKind = p => p.overseas ? '해외' : p.age <= 18 ? '프렙' : '대학';
+const pstKind = p => p.pros ? (p.overseas ? '해외' : '대학') : p.overseas ? '해외' : p.age <= 18 ? '프렙' : '대학';
 function pstLeague(p) {
-  const k = pstKind(p), h = pstH(p, 'lg');
+  const k = pstKind(p), h = pstH(p, 'lg'); if (p.pros) return `${p.pros.col} · ${p.pros.lg}`;   /* 2027 실제 유망주: 실제 학교·구단 */
   if (k === '해외') return regOf(p) === '유럽' ? PST_EU[Math.floor(h * (p.ovr >= 72 ? 6 : 5))] : PST_AS[Math.floor(h * 3)];
   if (k === '프렙') return h < .45 ? '오버타임 엘리트' : '고교(프렙 스쿨)';
   return p.ovr + 6 * (h - .5) >= 64 ? PST_CONF[Math.floor(pstH(p, 'cf') * 5)] : PST_MID[Math.floor(pstH(p, 'cf') * 6)];
@@ -44,4 +44,4 @@ function pstLine(p) {
 function pstObs(p) { const L = pstLine(p); return L ? { est: L.z, sdN: L.sd } : null; }
 const pstPct = x => (x * 100).toFixed(1) + '%';
 /* 대학 시즌 구간이 바뀌는 날 우리 종합 평가를 다시 계산(기록이 쌓인 만큼 반영) */
-function pstTick() { if (!G || G.phase !== 'reg' || !G.scout || !G.scout.length) return; const K = Math.floor(pstFrac(G.scout.find(p => pstKind(p) === '대학') || G.scout[0]) * 6 + 1e-9); if (K !== G.pstK) { G.pstK = K; if (typeof refreshScoutEst === 'function') refreshScoutEst(); } }
+function pstTick() { if (!G || G.phase !== 'reg' || !G.scout || !G.scout.length) return; const K = Math.floor(pstFrac(G.scout.find(p => pstKind(p) === '대학') || G.scout[0]) * 6 + 1e-9); if (K !== G.pstK) { G.pstK = K; if (K >= 1 && typeof mockUpdate === 'function') mockUpdate(K); if (typeof refreshScoutEst === 'function') refreshScoutEst(); } }

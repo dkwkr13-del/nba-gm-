@@ -91,6 +91,41 @@ const LAST = ['Walker', 'Johnson', 'Brooks', 'Carter', 'Hayes', 'Mitchell', 'Ree
 let REAL_NM = null;   // 생성 인물 이름이 실존 선수(실제 로스터 데이터)와 같으면 ' II'를 붙여 구분한다(난수 호출 수 불변)
 const realNameSet = () => REAL_NM || (REAL_NM = typeof REALDATA === 'undefined' ? new Set() : new Set([...Object.values(REALDATA.teams).flatMap(T => (T.players || []).map(d => d.n)), ...(REALDATA.fa || []).map(d => d.n)]));
 const mkName = () => { const n = pick(FIRST) + ' ' + pick(LAST); return realNameSet().has(n) ? n + ' II' : n; };
+/* 해외 유망주 국적·이름(2026-12-16, 문서 드래프트_자동생성 「국적 배분」·「NAME POOL」의 실제 버전): 해외 출신 지명자 국적 비중은 2015~2025 드래프트의
+   국제 지명자 분포(프랑스 최다 → 발칸·스페인·독일·리투아니아·그리스, 호주 NBL 넥스트 스타·아프리카 아카데미 출신 등)를 따른다(설계 추정).
+   지역(유럽 / 아시아·기타)은 기존 regOf 규칙 그대로고 그 안에서 나라만 고른다. 해시라 주 난수열 불변. 현역 스타 실명과 겹치는 성은 뺐다. */
+const NAT = {
+  유럽: [['프랑스', 26, 'Mathis Hugo Lucas Theo Enzo Noah Killian Yanis Ibrahima Sekou Amadou Rayan Nolan Bastien', 'Moreau Lefevre Girard Durand Bonnet Mercier Fontaine Diallo Traore Camara Kone Sissoko Mbaye Laurent'],
+    ['세르비아', 10, 'Nikola Stefan Marko Uros Filip Aleksa Nemanja Dusan Vuk Lazar', 'Petrovic Jovanovic Markovic Stojanovic Ilic Pavlovic Djordjevic Milosevic Lazic Radovanovic Simic Todorovic'],
+    ['스페인', 8, 'Pablo Alejandro Sergio Mario Iker Alvaro Javier Daniel Adrian Hugo', 'Garcia Martinez Lopez Sanchez Navarro Torres Dominguez Ruiz Moreno Iglesias Castillo Ortega'],
+    ['독일', 9, 'Jonas Leon Finn Lukas Niklas Paul Elias Jannik Tim Felix', 'Muller Schmidt Weber Becker Hoffmann Schafer Koch Richter Klein Wolf Neumann Kruger'],
+    ['리투아니아', 6, 'Mantas Rokas Matas Tadas Arnas Ignas Paulius Deividas', 'Kazlauskas Petrauskas Jankauskas Butkus Vaitkus Zukauskas Stankevicius Urbonas Navickas Balciunas'],
+    ['슬로베니아', 4, 'Jaka Ziga Gregor Klemen Matic Rok Nejc Tilen', 'Novak Horvat Kovacic Krajnc Zupancic Potocnik Mlakar Kos Vidmar Golob'],
+    ['크로아티아', 6, 'Ivan Ante Karlo Josip Dario Matej Roko Fran', 'Babic Maric Juric Kovac Knezevic Vukovic Peric Tomic Grgic Lovric'],
+    ['그리스', 6, 'Giorgos Nikos Kostas Dimitris Vasilis Panagiotis Stelios Alexandros', 'Papadopoulos Georgiou Pappas Konstantinou Nikolaidis Dimitriou Vlachos Karras Makris Oikonomou'],
+    ['튀르키예', 5, 'Emre Mehmet Burak Arda Kerem Yusuf Efe Ege', 'Yilmaz Kaya Demir Sahin Celik Aydin Ozturk Arslan Dogan Kilic'],
+    ['이탈리아', 6, 'Matteo Lorenzo Alessandro Francesco Gabriele Riccardo Tommaso Davide', 'Rossi Russo Ferrari Esposito Bianchi Romano Colombo Ricci Marino Greco'],
+    ['라트비아', 4, 'Davis Rihards Arturs Janis Roberts Edgars Martins Kristers', 'Berzins Kalnins Ozolins Jansons Liepins Krumins Vitols Balodis'],
+    ['우크라이나', 4, 'Oleksandr Dmytro Artem Maksym Andriy Bogdan Yaroslav', 'Shevchenko Kovalenko Bondarenko Tkachenko Kravchenko Melnyk Boyko Lysenko'],
+    ['이스라엘', 3, 'Yoav Itay Omer Noam Ariel Eitan', 'Cohen Levi Mizrahi Peretz Biton Friedman Katz Shapira'],
+    ['핀란드', 3, 'Eetu Aleksi Joonas Ville Onni Elias', 'Virtanen Korhonen Nieminen Makinen Hamalainen Laine Heikkinen Koskinen']],
+  '아시아·기타': [['호주', 30, 'Jack Liam Josh Mitch Harrison Lachlan Max Will Kody Hamish', 'Harris Kelly Murphy Wilson Taylor Brown Ryan Walsh Clarke Fraser Gordon Lee'],
+    ['나이지리아', 12, 'Chidi Emeka Obinna Ifeanyi Tobi Femi Chukwudi Uche Kelechi Babatunde', 'Okafor Okonkwo Adeyemi Nwosu Eze Obi Okeke Balogun Olawale Chukwu Ogunleye Nnamdi'],
+    ['카메룬', 9, 'Yves Christian Brice Franck Arnaud Landry Herve Junior', 'Mbarga Ngono Essomba Atangana Tchoumi Fotso Nkoulou Owona'],
+    ['세네갈', 8, 'Mamadou Cheikh Ousmane Abdoulaye Moustapha Ibrahima Pape Babacar', 'Ndiaye Diop Fall Sarr Gueye Faye Seck Mbengue Cisse'],
+    ['남수단', 5, 'Majok Garang Akol Mabior Manyang Kuol Deng', 'Akech Chol Mading Ajak Kuany Ater Mayen Malual'],
+    ['일본', 8, 'Yuki Kenta Ryota Haruto Sota Daiki Kaito Ren', 'Sato Suzuki Takahashi Tanaka Watanabe Ito Nakamura Kobayashi Yamamoto Kato'],
+    ['중국', 8, 'Wei Hao Jun Lei Tao Yu Zhi Bo', 'Wang Li Zhang Liu Zhao Huang Zhou Wu Xu Sun'],
+    ['브라질', 7, 'Lucas Gabriel Matheus Rafael Vinicius Caio Bruno Thiago', 'Silva Santos Oliveira Souza Pereira Costa Ferreira Almeida Lima Carvalho'],
+    ['아르헨티나', 6, 'Facundo Santiago Tomas Nicolas Agustin Franco Joaquin Lautaro', 'Gonzalez Rodriguez Fernandez Gomez Diaz Alvarez Benitez Acosta Medina'],
+    ['뉴질랜드', 4, 'Finn Ollie Tom Hamish Sam Ethan', 'Smith Henare Campbell Reid Parata Ngata'],
+    ['한국', 3, 'Ji-hoon Min-jun Seo-jun Hyun-woo Do-yun Jae-won', 'Kim Lee Park Choi Jung Yoon']] };
+function natName(p, year, hk) {   // 해외 유망주(생성)에게 국적과 그 나라 이름을 붙인다. 중국은 성-이름 순
+  const L = NAT[regOf(p)] || NAT['유럽'], tot = L.reduce((s, x) => s + x[1], 0); let u = hrand('nat', year, hk) * tot, row = L[L.length - 1];
+  for (const x of L) { if ((u -= x[1]) < 0) { row = x; break; } }
+  const F = row[2].split(' '), S = row[3].split(' '), f = F[Math.floor(hrand('natf', year, hk) * F.length)], s = S[Math.floor(hrand('nats', year, hk) * S.length)];
+  const n = row[0] === '중국' ? s + ' ' + f : f + ' ' + s; p.cty = row[0]; p.name = realNameSet().has(n) ? n + ' II' : n;
+}
 
 // ── 상태 ──
 let G = null;
@@ -242,10 +277,10 @@ function makeClass(year) {
     const ec = ceil + (gauss(0, sig) + gauss(0, 5)) * P.BOARD_NZ, en = now + gauss(0, sig * .6);   /* 공개 빅보드 = 30개 구단 관측의 합의라 한 구단 관측(scouting.js aiView, 오차 sig×0.33~0.6)보다 나쁘지 않다(예전엔 오차가 훨씬 커서 빅보드만 따르는 1~3순위가 4~10순위보다 못했다) */
     const board = .5 * ec + .35 * en + .15 * (en + (age - 20) * 2.5) - (age - 20) * (P.BOARD_AGE || 0);
     const lat = rnd() < .22 ? uni(.04, .09) : 0;
-    pool.push({ id, name: mkName(), age, ovr: now, peak, tc: ceil, sig, dp: dname, arch, arch2, est: en, estCeil: ec, board, usgVis: usgCeil(peak, arch) - lat * .3, uo: peak, latent: lat,
+    pool.push({ id, name: mkName(), age, ovr: now, peak, tc: ceil, sig, dp: dname, arch, arch2, est: en, estCeil: ec, board, en0: en, usgVis: usgCeil(peak, arch) - lat * .3, uo: peak, latent: lat,
       ts: .555 + (peak - 78) * .002 + gauss(0, .02), medH, draftYear: year, team: null, sal: 0, years: 0, rookie: false, hist: [], flag: [], avail: 1, overseas, maxOvr: now, pick: null,
       usg: 0, mpg: 0, ppg: 0, lastPpg: null, lastUsg: null, lastMpg: null, roleBoost: 0, ss: null, mood: 70, m: 1 });
-    const q = pool[pool.length - 1]; q.gpos = genPos(q);
+    const q = pool[pool.length - 1]; q.gpos = genPos(q); if (overseas) natName(q, year, hk);
   }
   pool.sort((a, b) => b.board - a.board);
   return pool;
@@ -641,7 +676,7 @@ function newLeague(seed, user) {
   for (const p of ap) { p.sal /= D; if (p.sched) p.sched = p.sched.map(x => x / D); p.draftYear -= n; p.hist = []; if (p.ext) p.ext = null; }
   G.year = 0; G.news = []; G.drafted = []; G.draft = null; G.retired = []; G.lotHist = null;
   for (const t in G.teams) assignRoles(+t);
-  G.scout = makeClass(0); refineScout(G.scout, 1);
+  G.scout = makeClass(0); refineScout(G.scout, 1); if (typeof clsNews === 'function' && G.news) clsNews(G.scout);
   G.coachNew = []; G.user = user;
   return G;
 }

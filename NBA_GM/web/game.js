@@ -95,7 +95,7 @@ function resolveEffect(m, key, auto) {
 
 // ── 스카우트팀 ──
 const REGIONS = ['고교·프렙', '대학', '유럽', '아시아·기타'], SCOUT_MAX = 4, SCOUT_BUDGET = 4.5;
-const regOf = p => p.overseas ? (p.id % 3 === 0 ? '아시아·기타' : '유럽') : (p.age <= 18 ? '고교·프렙' : '대학');
+const regOf = p => p.pros ? p.pros.reg : p.overseas ? (p.id % 3 === 0 ? '아시아·기타' : '유럽') : (p.age <= 18 ? '고교·프렙' : '대학');
 function regMult(reg) { if (!G || !G.scouts) return 1; let s = 0; for (const c of G.scouts) if (c.reg === reg) s += c.grade; return s > 0 ? 1 / (1 + .16 * s) : 1.25; }
 const scoutBudget = () => (typeof ownerScout === 'function' && ownerScout()) || SCOUT_BUDGET;
 const scoutSal = g => Math.round((.35 + .3 * g) * 100) / 100;
@@ -232,7 +232,7 @@ function draftFinish() {
 }
 function startPre() {
   if (typeof slFinishAll === 'function') slFinishAll(); if (typeof faClose === 'function') faClose();   /* FA 시장 닫기·로스터 정리·AI 연장 계획(famkt.js) */
-  G.phase = 'pre'; G.t = 0; if (typeof trqExpire === 'function') trqExpire(); if (typeof chemSeason === 'function') chemSeason(); G.scout = makeClass(G.year); if (typeof stashReentry === 'function') stashReentry(G.scout); refineScout(G.scout, 1); scoutOffseason(); scoutAlert(); if (G.user != null) setGoal(); if (typeof finSeason === 'function') finSeason(); if (typeof ownerSeason === 'function') ownerSeason(); G.flags = {}; G.S = null;
+  G.phase = 'pre'; G.t = 0; if (typeof trqExpire === 'function') trqExpire(); if (typeof chemSeason === 'function') chemSeason(); G.scout = makeClass(G.year); if (typeof stashReentry === 'function') stashReentry(G.scout); if (typeof eeReturn === 'function') eeReturn(G.scout); refineScout(G.scout, 1); if (typeof clsNews === 'function') clsNews(G.scout); scoutOffseason(); scoutAlert(); if (G.user != null) setGoal(); if (typeof finSeason === 'function') finSeason(); if (typeof ownerSeason === 'function') ownerSeason(); G.flags = {}; G.S = null;
   if (G.goal && G.user != null) addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 목표`, body: `목표: ${G.goal.txt}` });
   addMsg({ from: '스카우트팀', title: '새 드래프트 클래스 1차 평가', body: `후보 ${G.scout.length}명 1차 평가 완료.` });
 }

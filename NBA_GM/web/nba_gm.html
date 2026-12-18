@@ -383,6 +383,41 @@ const LAST = ['Walker', 'Johnson', 'Brooks', 'Carter', 'Hayes', 'Mitchell', 'Ree
 let REAL_NM = null;   // 생성 인물 이름이 실존 선수(실제 로스터 데이터)와 같으면 ' II'를 붙여 구분한다(난수 호출 수 불변)
 const realNameSet = () => REAL_NM || (REAL_NM = typeof REALDATA === 'undefined' ? new Set() : new Set([...Object.values(REALDATA.teams).flatMap(T => (T.players || []).map(d => d.n)), ...(REALDATA.fa || []).map(d => d.n)]));
 const mkName = () => { const n = pick(FIRST) + ' ' + pick(LAST); return realNameSet().has(n) ? n + ' II' : n; };
+/* 해외 유망주 국적·이름(2026-12-16, 문서 드래프트_자동생성 「국적 배분」·「NAME POOL」의 실제 버전): 해외 출신 지명자 국적 비중은 2015~2025 드래프트의
+   국제 지명자 분포(프랑스 최다 → 발칸·스페인·독일·리투아니아·그리스, 호주 NBL 넥스트 스타·아프리카 아카데미 출신 등)를 따른다(설계 추정).
+   지역(유럽 / 아시아·기타)은 기존 regOf 규칙 그대로고 그 안에서 나라만 고른다. 해시라 주 난수열 불변. 현역 스타 실명과 겹치는 성은 뺐다. */
+const NAT = {
+  유럽: [['프랑스', 26, 'Mathis Hugo Lucas Theo Enzo Noah Killian Yanis Ibrahima Sekou Amadou Rayan Nolan Bastien', 'Moreau Lefevre Girard Durand Bonnet Mercier Fontaine Diallo Traore Camara Kone Sissoko Mbaye Laurent'],
+    ['세르비아', 10, 'Nikola Stefan Marko Uros Filip Aleksa Nemanja Dusan Vuk Lazar', 'Petrovic Jovanovic Markovic Stojanovic Ilic Pavlovic Djordjevic Milosevic Lazic Radovanovic Simic Todorovic'],
+    ['스페인', 8, 'Pablo Alejandro Sergio Mario Iker Alvaro Javier Daniel Adrian Hugo', 'Garcia Martinez Lopez Sanchez Navarro Torres Dominguez Ruiz Moreno Iglesias Castillo Ortega'],
+    ['독일', 9, 'Jonas Leon Finn Lukas Niklas Paul Elias Jannik Tim Felix', 'Muller Schmidt Weber Becker Hoffmann Schafer Koch Richter Klein Wolf Neumann Kruger'],
+    ['리투아니아', 6, 'Mantas Rokas Matas Tadas Arnas Ignas Paulius Deividas', 'Kazlauskas Petrauskas Jankauskas Butkus Vaitkus Zukauskas Stankevicius Urbonas Navickas Balciunas'],
+    ['슬로베니아', 4, 'Jaka Ziga Gregor Klemen Matic Rok Nejc Tilen', 'Novak Horvat Kovacic Krajnc Zupancic Potocnik Mlakar Kos Vidmar Golob'],
+    ['크로아티아', 6, 'Ivan Ante Karlo Josip Dario Matej Roko Fran', 'Babic Maric Juric Kovac Knezevic Vukovic Peric Tomic Grgic Lovric'],
+    ['그리스', 6, 'Giorgos Nikos Kostas Dimitris Vasilis Panagiotis Stelios Alexandros', 'Papadopoulos Georgiou Pappas Konstantinou Nikolaidis Dimitriou Vlachos Karras Makris Oikonomou'],
+    ['튀르키예', 5, 'Emre Mehmet Burak Arda Kerem Yusuf Efe Ege', 'Yilmaz Kaya Demir Sahin Celik Aydin Ozturk Arslan Dogan Kilic'],
+    ['이탈리아', 6, 'Matteo Lorenzo Alessandro Francesco Gabriele Riccardo Tommaso Davide', 'Rossi Russo Ferrari Esposito Bianchi Romano Colombo Ricci Marino Greco'],
+    ['라트비아', 4, 'Davis Rihards Arturs Janis Roberts Edgars Martins Kristers', 'Berzins Kalnins Ozolins Jansons Liepins Krumins Vitols Balodis'],
+    ['우크라이나', 4, 'Oleksandr Dmytro Artem Maksym Andriy Bogdan Yaroslav', 'Shevchenko Kovalenko Bondarenko Tkachenko Kravchenko Melnyk Boyko Lysenko'],
+    ['이스라엘', 3, 'Yoav Itay Omer Noam Ariel Eitan', 'Cohen Levi Mizrahi Peretz Biton Friedman Katz Shapira'],
+    ['핀란드', 3, 'Eetu Aleksi Joonas Ville Onni Elias', 'Virtanen Korhonen Nieminen Makinen Hamalainen Laine Heikkinen Koskinen']],
+  '아시아·기타': [['호주', 30, 'Jack Liam Josh Mitch Harrison Lachlan Max Will Kody Hamish', 'Harris Kelly Murphy Wilson Taylor Brown Ryan Walsh Clarke Fraser Gordon Lee'],
+    ['나이지리아', 12, 'Chidi Emeka Obinna Ifeanyi Tobi Femi Chukwudi Uche Kelechi Babatunde', 'Okafor Okonkwo Adeyemi Nwosu Eze Obi Okeke Balogun Olawale Chukwu Ogunleye Nnamdi'],
+    ['카메룬', 9, 'Yves Christian Brice Franck Arnaud Landry Herve Junior', 'Mbarga Ngono Essomba Atangana Tchoumi Fotso Nkoulou Owona'],
+    ['세네갈', 8, 'Mamadou Cheikh Ousmane Abdoulaye Moustapha Ibrahima Pape Babacar', 'Ndiaye Diop Fall Sarr Gueye Faye Seck Mbengue Cisse'],
+    ['남수단', 5, 'Majok Garang Akol Mabior Manyang Kuol Deng', 'Akech Chol Mading Ajak Kuany Ater Mayen Malual'],
+    ['일본', 8, 'Yuki Kenta Ryota Haruto Sota Daiki Kaito Ren', 'Sato Suzuki Takahashi Tanaka Watanabe Ito Nakamura Kobayashi Yamamoto Kato'],
+    ['중국', 8, 'Wei Hao Jun Lei Tao Yu Zhi Bo', 'Wang Li Zhang Liu Zhao Huang Zhou Wu Xu Sun'],
+    ['브라질', 7, 'Lucas Gabriel Matheus Rafael Vinicius Caio Bruno Thiago', 'Silva Santos Oliveira Souza Pereira Costa Ferreira Almeida Lima Carvalho'],
+    ['아르헨티나', 6, 'Facundo Santiago Tomas Nicolas Agustin Franco Joaquin Lautaro', 'Gonzalez Rodriguez Fernandez Gomez Diaz Alvarez Benitez Acosta Medina'],
+    ['뉴질랜드', 4, 'Finn Ollie Tom Hamish Sam Ethan', 'Smith Henare Campbell Reid Parata Ngata'],
+    ['한국', 3, 'Ji-hoon Min-jun Seo-jun Hyun-woo Do-yun Jae-won', 'Kim Lee Park Choi Jung Yoon']] };
+function natName(p, year, hk) {   // 해외 유망주(생성)에게 국적과 그 나라 이름을 붙인다. 중국은 성-이름 순
+  const L = NAT[regOf(p)] || NAT['유럽'], tot = L.reduce((s, x) => s + x[1], 0); let u = hrand('nat', year, hk) * tot, row = L[L.length - 1];
+  for (const x of L) { if ((u -= x[1]) < 0) { row = x; break; } }
+  const F = row[2].split(' '), S = row[3].split(' '), f = F[Math.floor(hrand('natf', year, hk) * F.length)], s = S[Math.floor(hrand('nats', year, hk) * S.length)];
+  const n = row[0] === '중국' ? s + ' ' + f : f + ' ' + s; p.cty = row[0]; p.name = realNameSet().has(n) ? n + ' II' : n;
+}
 
 // ── 상태 ──
 let G = null;
@@ -534,10 +569,10 @@ function makeClass(year) {
     const ec = ceil + (gauss(0, sig) + gauss(0, 5)) * P.BOARD_NZ, en = now + gauss(0, sig * .6);   /* 공개 빅보드 = 30개 구단 관측의 합의라 한 구단 관측(scouting.js aiView, 오차 sig×0.33~0.6)보다 나쁘지 않다(예전엔 오차가 훨씬 커서 빅보드만 따르는 1~3순위가 4~10순위보다 못했다) */
     const board = .5 * ec + .35 * en + .15 * (en + (age - 20) * 2.5) - (age - 20) * (P.BOARD_AGE || 0);
     const lat = rnd() < .22 ? uni(.04, .09) : 0;
-    pool.push({ id, name: mkName(), age, ovr: now, peak, tc: ceil, sig, dp: dname, arch, arch2, est: en, estCeil: ec, board, usgVis: usgCeil(peak, arch) - lat * .3, uo: peak, latent: lat,
+    pool.push({ id, name: mkName(), age, ovr: now, peak, tc: ceil, sig, dp: dname, arch, arch2, est: en, estCeil: ec, board, en0: en, usgVis: usgCeil(peak, arch) - lat * .3, uo: peak, latent: lat,
       ts: .555 + (peak - 78) * .002 + gauss(0, .02), medH, draftYear: year, team: null, sal: 0, years: 0, rookie: false, hist: [], flag: [], avail: 1, overseas, maxOvr: now, pick: null,
       usg: 0, mpg: 0, ppg: 0, lastPpg: null, lastUsg: null, lastMpg: null, roleBoost: 0, ss: null, mood: 70, m: 1 });
-    const q = pool[pool.length - 1]; q.gpos = genPos(q);
+    const q = pool[pool.length - 1]; q.gpos = genPos(q); if (overseas) natName(q, year, hk);
   }
   pool.sort((a, b) => b.board - a.board);
   return pool;
@@ -933,7 +968,7 @@ function newLeague(seed, user) {
   for (const p of ap) { p.sal /= D; if (p.sched) p.sched = p.sched.map(x => x / D); p.draftYear -= n; p.hist = []; if (p.ext) p.ext = null; }
   G.year = 0; G.news = []; G.drafted = []; G.draft = null; G.retired = []; G.lotHist = null;
   for (const t in G.teams) assignRoles(+t);
-  G.scout = makeClass(0); refineScout(G.scout, 1);
+  G.scout = makeClass(0); refineScout(G.scout, 1); if (typeof clsNews === 'function' && G.news) clsNews(G.scout);
   G.coachNew = []; G.user = user;
   return G;
 }
@@ -1595,9 +1630,93 @@ function newRealLeague(seed, user) {
   for (let i = 0; i < 60; i++) { const p = makeFiller(null, uni(62, 71)); p.age = Math.floor(uni(22, 31)); p.sal = 0; p.years = 0; p.flag.push('gen'); G.fa.push(p); }
   G.fa.sort((a, b) => b.est - a.est);
   for (let t = 0; t < 30; t++) G.wins[t] = 41;
-  G.scout = makeClass(0); refineScout(G.scout, 1);
+  G.scout = realClass27(makeClass(0)); refineScout(G.scout, 1); if (typeof clsNews === 'function' && G.news) clsNews(G.scout);
   G.coachNew = []; G.user = user;
   return G;
+}
+/* ═══ 2027 드래프트 실제 유망주 (2026-12-16) ═══
+   공개 모의 드래프트·빅보드 4곳의 순위를 평균한 합의 순위 상위 60명: ESPN 60픽 모의(2026-12-03) · Bleacher Report 2라운드 모의(12-08) · Fansided 빅보드 100(12-04, 12-09 갱신) · Hoops HQ 모의(12-04).
+   빠진 매체 순위는 목록 길이+15로 계산. 키·학교·포지션은 B/R → Hoops HQ → ESPN → Fansided 순, 나이는 Fansided 드래프트 나이 → 학년(1학년 19·2학년 20·3학년 21·4학년 22), 게임 범위 18~24.
+   방식: 생성 클래스(makeClass)의 재능 분포는 그대로 두고, 공개 빅보드 상위권 생성 선수에 실제 이름·나이·포지션·학교를 입힌다(합의 순위와 보드 순위·포지션군·나이가 가까운 선수끼리 짝).
+   공개 빅보드 순서는 합의 순위로 맞추고(보드 값 집합은 그대로), 숨은 실제 기량·정점은 생성 값이라 실제 유망주도 터지거나 실패할 수 있다. 2라운드 하위·미지명은 생성 선수. 실제 리그 모드의 첫 클래스만, 주 난수 미사용. */
+const D27_SRC = 'ESPN(12/3)·Bleacher Report(12/8)·Fansided(12/4, 12/9 갱신)·Hoops HQ(12/4) 합의 순위';
+const D27 = [   /* [이름, 포지션, 키(cm, 0=미상), 학교·구단, 리그, 국적(대학 선수는 비움), 해외 여부, 드래프트 나이] — 합의 순위 순 */
+  ["Tyran Stokes", "SF", 203, "Kansas", "빅12", "", 0, 19],
+  ["Quentin Coleman", "PG", 193, "Illinois", "빅텐", "", 0, 19],
+  ["Caleb Holt", "SG", 196, "Arizona", "빅12", "", 0, 19],
+  ["Stefan Joksimovic", "SG", 201, "Baskonia", "스페인 ACB", "슬로베니아", 1, 19],
+  ["Motiejus Krivas", "C", 218, "Arizona", "빅12", "", 0, 22],
+  ["Jordan Smith Jr.", "PG", 188, "Arkansas", "SEC", "", 0, 19],
+  ["Ivan Kharchenkov", "SG", 201, "Arizona", "빅12", "", 0, 20],
+  ["Alijah Arenas", "SG", 198, "USC", "빅텐", "", 0, 20],
+  ["Bruce Branch III", "SF", 203, "BYU", "빅12", "", 0, 19],
+  ["Amari Allen", "SG", 198, "Alabama", "SEC", "", 0, 20],
+  ["Patrick Ngongba II", "C", 211, "Duke", "ACC", "", 0, 21],
+  ["Thomas Haugh", "SF", 206, "Florida", "SEC", "", 0, 22],
+  ["Braylon Mullins", "SG", 198, "UConn", "빅이스트", "", 0, 21],
+  ["Billy Richmond III", "SF", 201, "Arkansas", "SEC", "", 0, 21],
+  ["Malachi Moreno", "C", 213, "Kentucky", "SEC", "", 0, 20],
+  ["Luigi Suigo", "C", 221, "Villanova", "빅이스트", "", 0, 20],
+  ["Tounde Yessoufou", "SG", 196, "St. John's", "빅이스트", "", 0, 20],
+  ["Davis Fogle", "SF", 201, "Gonzaga", "WCC", "", 0, 21],
+  ["Colben Landrew", "SG", 198, "UConn", "빅이스트", "", 0, 19],
+  ["Hugo Yimga-Moukouri", "SF", 203, "Nanterre 92", "프랑스 LNB", "프랑스", 1, 18],
+  ["Jason Crowe Jr.", "SG", 193, "Missouri", "SEC", "", 0, 19],
+  ["Jordan Scott", "SF", 203, "Michigan State", "빅텐", "", 0, 20],
+  ["Obinna Ekezie Jr.", "C", 218, "Louisville", "ACC", "", 0, 19],
+  ["David Mirkovic", "PF", 206, "Illinois", "빅텐", "", 0, 21],
+  ["Andrej Stojakovic", "SF", 201, "Illinois", "빅텐", "", 0, 22],
+  ["Tyler Tanner", "PG", 183, "Vanderbilt", "SEC", "", 0, 21],
+  ["Brandon McCoy Jr.", "PG", 196, "Michigan", "빅텐", "", 0, 19],
+  ["Matas Vokietaitis", "C", 213, "Texas", "SEC", "", 0, 22],
+  ["Miles Sadler", "PG", 183, "West Virginia", "빅12", "", 0, 19],
+  ["Pryce Sandfort", "SF", 201, "Nebraska", "빅텐", "", 0, 22],
+  ["Dylan Mingo", "PG", 196, "Baylor", "빅12", "", 0, 19],
+  ["Adonis Ratliff", "PF", 211, "USC", "빅텐", "", 0, 20],
+  ["Alex Condon", "C", 211, "Florida", "SEC", "", 0, 22],
+  ["Dash Daniels", "PG", 196, "SE Melbourne", "호주 NBL(넥스트 스타)", "호주", 1, 19],
+  ["Caleb Gaskins", "SF", 203, "Miami", "ACC", "", 0, 18],
+  ["Michael Ruzic", "PF", 213, "LSU", "SEC", "", 0, 19],
+  ["Jeremy Fears Jr.", "PG", 188, "Michigan State", "빅텐", "", 0, 22],
+  ["Austin Goosby", "SG", 196, "Texas", "SEC", "", 0, 19],
+  ["Shelton Henderson", "SG", 198, "Miami", "ACC", "", 0, 20],
+  ["Toni Bryant", "C", 208, "Missouri", "SEC", "", 0, 20],
+  ["Cheickh Niang", "SG", 196, "Trento", "이탈리아 LBA", "", 1, 18],
+  ["Christian Collins", "SG", 206, "USC", "빅텐", "", 0, 19],
+  ["Mercy Miller", "SG", 193, "Houston", "빅12", "", 0, 21],
+  ["Maximo Adams", "SF", 0, "North Carolina", "ACC", "", 0, 19],
+  ["Na'jai Hines", "C", 0, "UConn", "빅이스트", "", 0, 20],
+  ["Jake Hall", "SG", 193, "New Mexico", "마운틴웨스트", "", 0, 20],
+  ["Miikka Muurinen", "PF", 213, "Arkansas", "SEC", "", 0, 19],
+  ["Paulius Murauskas", "PF", 203, "Arizona State", "빅12", "", 0, 22],
+  ["Rueben Chinyelu", "C", 208, "Florida", "SEC", "", 0, 23],
+  ["Silas Demary Jr.", "PG", 193, "UConn", "빅이스트", "", 0, 23],
+  ["Joseph Tugler", "PF", 203, "Houston", "빅12", "", 0, 22],
+  ["Tim Ibukunoluwa", "PF", 203, "Siena", "MAAC", "", 0, 19],
+  ["Daniel Jacobsen", "C", 224, "Purdue", "빅텐", "", 0, 21],
+  ["Brady Koehler", "PF", 0, "Notre Dame", "ACC", "", 0, 20],
+  ["Sayon Keita", "C", 0, "North Carolina", "ACC", "", 0, 19],
+  ["Milan Momcilovic", "SF", 206, "Kentucky", "SEC", "", 0, 22],
+  ["Miles Byrd", "SG", 198, "Providence", "빅이스트", "", 0, 22],
+  ["Paul McNeil Jr.", "SG", 198, "NC State", "ACC", "", 0, 21],
+  ["Matt Able", "SG", 196, "North Carolina", "ACC", "", 0, 20],
+  ["Collin Chandler", "SG", 198, "BYU", "빅12", "", 0, 23]
+];
+function realClass27(cls) {
+  const grp = a => BIGS.has(a) ? 'B' : GUARDS.has(a) ? 'G' : 'W', ok = { PG: 'G', SG: 'GW', SF: 'W', PF: 'BW', C: 'B' };
+  cls.sort((a, b) => b.board - a.board); const N = Math.min(D27.length, cls.length), C = cls.slice(0, N + 20), used = new Set(), S = [];
+  D27.forEach(([n, pos, ht, col, lg, cty, ov, age], k) => {
+    let best = null, bc = 1e9;
+    C.forEach((p, j) => { if (used.has(p)) return; const g = grp(p.arch), pm = ok[pos].includes(g) ? 0 : 40;
+      const c = Math.abs(j - k) + pm + 3 * Math.abs(p.age - age) + (!!p.overseas !== !!ov ? 4 : 0); if (c < bc) { bc = c; best = p; } });
+    used.add(best); S.push(best);
+    Object.assign(best, { name: n, age, overseas: !!ov, gpos: pos, sig: P.EST_SIG[age] + (ov ? 2 : 0), cty: cty || null });
+    best.pros = { ht: ht || null, col, lg, cty: cty || null, reg: ov ? (lg.startsWith('호주') ? '아시아·기타' : '유럽') : '대학', mk: k + 1 };
+  });
+  /* 공개 빅보드: 상위 N명의 보드 값을 합의 순위 순서로 실제 선수에 주고, 상위 N 안에 있던 생성 선수는 밀려난 실제 선수의 값을 받는다(값 집합 불변) */
+  const T = cls.slice(0, N), V = T.map(p => p.board).sort((a, b) => b - a), out = S.filter(p => !T.includes(p)).map(p => p.board).sort((a, b) => b - a), stay = T.filter(p => !used.has(p));
+  S.forEach((p, k) => { p.board = V[k]; }); stay.forEach((p, i) => { p.board = out[i]; });
+  cls.sort((a, b) => b.board - a.board); return cls;
 }
 if (false) module.exports = { fromReal, newRealLeague };
 
@@ -1827,7 +1946,7 @@ function resolveEffect(m, key, auto) {
 
 // ── 스카우트팀 ──
 const REGIONS = ['고교·프렙', '대학', '유럽', '아시아·기타'], SCOUT_MAX = 4, SCOUT_BUDGET = 4.5;
-const regOf = p => p.overseas ? (p.id % 3 === 0 ? '아시아·기타' : '유럽') : (p.age <= 18 ? '고교·프렙' : '대학');
+const regOf = p => p.pros ? p.pros.reg : p.overseas ? (p.id % 3 === 0 ? '아시아·기타' : '유럽') : (p.age <= 18 ? '고교·프렙' : '대학');
 function regMult(reg) { if (!G || !G.scouts) return 1; let s = 0; for (const c of G.scouts) if (c.reg === reg) s += c.grade; return s > 0 ? 1 / (1 + .16 * s) : 1.25; }
 const scoutBudget = () => (typeof ownerScout === 'function' && ownerScout()) || SCOUT_BUDGET;
 const scoutSal = g => Math.round((.35 + .3 * g) * 100) / 100;
@@ -1964,7 +2083,7 @@ function draftFinish() {
 }
 function startPre() {
   if (typeof slFinishAll === 'function') slFinishAll(); if (typeof faClose === 'function') faClose();   /* FA 시장 닫기·로스터 정리·AI 연장 계획(famkt.js) */
-  G.phase = 'pre'; G.t = 0; if (typeof trqExpire === 'function') trqExpire(); if (typeof chemSeason === 'function') chemSeason(); G.scout = makeClass(G.year); if (typeof stashReentry === 'function') stashReentry(G.scout); refineScout(G.scout, 1); scoutOffseason(); scoutAlert(); if (G.user != null) setGoal(); if (typeof finSeason === 'function') finSeason(); if (typeof ownerSeason === 'function') ownerSeason(); G.flags = {}; G.S = null;
+  G.phase = 'pre'; G.t = 0; if (typeof trqExpire === 'function') trqExpire(); if (typeof chemSeason === 'function') chemSeason(); G.scout = makeClass(G.year); if (typeof stashReentry === 'function') stashReentry(G.scout); if (typeof eeReturn === 'function') eeReturn(G.scout); refineScout(G.scout, 1); if (typeof clsNews === 'function') clsNews(G.scout); scoutOffseason(); scoutAlert(); if (G.user != null) setGoal(); if (typeof finSeason === 'function') finSeason(); if (typeof ownerSeason === 'function') ownerSeason(); G.flags = {}; G.S = null;
   if (G.goal && G.user != null) addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 목표`, body: `목표: ${G.goal.txt}` });
   addMsg({ from: '스카우트팀', title: '새 드래프트 클래스 1차 평가', body: `후보 ${G.scout.length}명 1차 평가 완료.` });
 }
@@ -5217,11 +5336,11 @@ if (false) module.exports = { posGrp };
 const PST_SD = { 대학: 4, 해외: 3.5, 프렙: 7 }, PST_G = { 대학: [31, 37], 해외: [28, 44], 프렙: [20, 30] };
 const PST_CONF = ['SEC', '빅텐', '빅12', 'ACC', '빅이스트'], PST_MID = ['마운틴웨스트', 'WCC', 'A-10', '아메리칸', '미주리밸리', '빅웨스트'];
 const PST_EU = ['스페인 ACB', '프랑스 LNB', '독일 BBL', '아드리아틱 ABA', '이탈리아 LBA', '유로리그'], PST_AS = ['호주 NBL(넥스트 스타)', '일본 B리그', '중국 CBA'];
-const pstH = (p, ...k) => hrand(hsalt(), 'pst', p.id, ...k);
+const pstH = (p, ...k) => hrand(hsalt(), 'pst', p.eeBack ? p.id + 'r' + p.draftYear : p.id, ...k);   // 얼리 엔트리 철회 뒤 복귀한 선수는 새 시즌 기록
 const pstN = (p, ...k) => (pstH(p, ...k, 1) + pstH(p, ...k, 2) + pstH(p, ...k, 3) + pstH(p, ...k, 4) - 2) * 1.732;
-const pstKind = p => p.overseas ? '해외' : p.age <= 18 ? '프렙' : '대학';
+const pstKind = p => p.pros ? (p.overseas ? '해외' : '대학') : p.overseas ? '해외' : p.age <= 18 ? '프렙' : '대학';
 function pstLeague(p) {
-  const k = pstKind(p), h = pstH(p, 'lg');
+  const k = pstKind(p), h = pstH(p, 'lg'); if (p.pros) return `${p.pros.col} · ${p.pros.lg}`;   /* 2027 실제 유망주: 실제 학교·구단 */
   if (k === '해외') return regOf(p) === '유럽' ? PST_EU[Math.floor(h * (p.ovr >= 72 ? 6 : 5))] : PST_AS[Math.floor(h * 3)];
   if (k === '프렙') return h < .45 ? '오버타임 엘리트' : '고교(프렙 스쿨)';
   return p.ovr + 6 * (h - .5) >= 64 ? PST_CONF[Math.floor(pstH(p, 'cf') * 5)] : PST_MID[Math.floor(pstH(p, 'cf') * 6)];
@@ -5252,7 +5371,7 @@ function pstLine(p) {
 function pstObs(p) { const L = pstLine(p); return L ? { est: L.z, sdN: L.sd } : null; }
 const pstPct = x => (x * 100).toFixed(1) + '%';
 /* 대학 시즌 구간이 바뀌는 날 우리 종합 평가를 다시 계산(기록이 쌓인 만큼 반영) */
-function pstTick() { if (!G || G.phase !== 'reg' || !G.scout || !G.scout.length) return; const K = Math.floor(pstFrac(G.scout.find(p => pstKind(p) === '대학') || G.scout[0]) * 6 + 1e-9); if (K !== G.pstK) { G.pstK = K; if (typeof refreshScoutEst === 'function') refreshScoutEst(); } }
+function pstTick() { if (!G || G.phase !== 'reg' || !G.scout || !G.scout.length) return; const K = Math.floor(pstFrac(G.scout.find(p => pstKind(p) === '대학') || G.scout[0]) * 6 + 1e-9); if (K !== G.pstK) { G.pstK = K; if (K >= 1 && typeof mockUpdate === 'function') mockUpdate(K); if (typeof refreshScoutEst === 'function') refreshScoutEst(); } }
 
 /* 직접 지휘(경기 중 코칭). 켜 두면 우리 팀 정규시즌·플레이오프 경기가 1·2·3쿼터 끝에서 멈추고, 남은 경기의 작전과 출전 시간을 바꿀 수 있다.
    엔진(pxGame)은 한 경기를 쿼터 단위로 이어 계산한다: 멈출 때는 같은 시드로 그 쿼터 끝까지 다시 계산해 상황만 보여 주고, 결정이 모이면 처음부터 결정을 넣어 끝까지 치른다.
@@ -5613,7 +5732,7 @@ function cmbRun(cls) {
     if (c && !c.skip) { m = c.sur ? 10 + Math.floor(hrand('cmbsm', y, p.id) * 11) : cmbMove(c.sc, rk, hrand('cmbmv', y, p.id)); if (c.med === 'major') m -= 5 + Math.floor(hrand('cmbrf', y, p.id) * 6); c.mv = m; c.gr = CMB_GR(c.sc)[0]; if (c.gr === 5) ev.king.push(p.id); }
     tgt.set(p, rk - m + (m > 0 ? -.5 : m < 0 ? .5 : 0)); }
   cls.sort((a, b) => tgt.get(a) - tgt.get(b) || rk0.get(a) - rk0.get(b)); cls.forEach((p, i) => { p.board = vals[i]; if (p.cmb) p.cmb.rk1 = i + 1; });
-  G.cmb = { y, d: dateStr(), ev }; cmbNews(cls); return G.cmb;
+  G.cmb = { y, d: dateStr(), ev }; cmbNews(cls); if (typeof eeWithdraw === 'function') eeWithdraw(cls); if (typeof bustWarn === 'function') bustWarn(cls); return G.cmb;
 }
 function cmbNews(cls) {
   const E = G.cmb.ev, F = id => cls.find(p => p.id === id), nm = id => (F(id) || {}).name;
@@ -5639,6 +5758,86 @@ function medInjMul(p) { const m = p.medH; if (!m || p.draftYear == null || p.rea
 
 // ── 화면 ──
 const cmbMedTag = p => p.cmb && p.cmb.y === p.draftYear ? (p.cmb.med === 'major' ? ' <span class="bad small" title="컴바인 메디컬 레드 플래그">🚩</span>' : p.cmb.med === 'minor' ? ' <span class="warn small" title="컴바인 메디컬 경미한 이슈">⚕</span>' : '') : '';
+
+'use strict';
+/* 드래프트 시즌 흐름(2026-12-16, 문서 룰_드래프트 §44·§53, 드래프트_드래프트데이 5-1·5-2, 드래프트_자동생성 「특수 생성 이벤트」의 실제 버전). combine.js·pstat.js 다음에 로드. 주 난수 미사용(해시).
+   1) 클래스 평가: 공개 빅보드 상위 10명 평균 값으로 역대급(상위 5%)·풍년(상위 20%)·평년·약체(하위 10%)·역대 최약(하위 3%)을 매긴다.
+      기준값은 생성 클래스 300개 분포(상위 10명 평균 5%=77.3·10%≈78.3·20%=79.5·80%=83.3·95%=85.6)에서 잡았다. 빅맨 풍년(상위 5명 중 빅맨 3명 이상, 상위 10명 중 6명 이상)·
+      해외파 강세(상위 5명 중 해외 2명 이상, 2024년 리세셰·사르 1·2순위 같은 해) 꼬리표. 언론 평가일 뿐 지명 행동은 바꾸지 않는다.
+   2) 시즌 중 모의 드래프트: 대학 시즌 구간(pstat 6구간, 대략 12월~4월 토너먼트 뒤)마다 공개 빅보드를 다시 매긴다. 30개 구단 합의 = 시즌 전 평가 + 이번 시즌 기록.
+      현재 기량 관측을 기록(오차 pstat sd)으로 보정하는 베이지안 가중 w = σ보드² / (σ보드² + σ기록²), 빅보드에서 현재 기량 몫은 0.5 → 이동 = 0.5·w·(기록 − 시즌 전 관측).
+      값 분포는 그대로(컴바인과 같은 재배치)라 리그 재능 총량은 변하지 않는다. 실제 모의 드래프트도 로터리 바깥은 시즌 동안 ±5~15순위씩 움직인다.
+   3) 얼리 엔트리 철회: 실제 NCAA 철회 마감(5월 말, 컴바인 뒤)·해외 마감(6월 중순)에 맞춰 컴바인 직후, 21세 이하 후보 중 빅보드 46~90위(2라운드 하위·미지명 예상)가
+      학교·소속팀으로 돌아간다(46~60위 25% · 61~90위 35%, 해외 선수는 절반). 실제로 얼리 엔트리 신청자의 절반가량이 철회한다(2024 NCAA 신청 약 200명 중 100명 이상).
+      다음 해 클래스에 한 살 많아져 다시 나오고, 1년 성장(나이별 미완성 폭 P.GAP 차이)과 줄어든 관측 오차가 붙는다. 정점은 그대로.
+   4) 버스트 우려 경고: 드래프트 직전 공개 빅보드 상위 10명 중 공개 신호(메디컬 소견·시즌 기록 부진·컴바인 하위 등급)가 가장 나쁜 1명이 기준을 넘으면 전문가 경고 뉴스.
+      실제로 거의 매년 상위권 한두 명에게 이런 평이 붙는다. 정보는 이미 공개된 것이라 AI 지명은 그대로 둔다(뉴스·카드 표시만). */
+const CLS_CUT = [[85.5, '역대급'], [83.3, '풍년'], [78.3, '평년'], [77.0, '약체'], [-1e9, '역대 최약']];
+function clsGrade(cls) {
+  const L = (cls || []).filter(p => !p.drafted).slice().sort((a, b) => b.board - a.board); if (L.length < 10) return null;
+  const m = L.slice(0, 10).reduce((s, p) => s + p.board, 0) / 10, g = CLS_CUT.find(c => m >= c[0])[1], tags = [];
+  if (L.slice(0, 5).filter(p => BIGS.has(p.arch)).length >= 3 && L.slice(0, 10).filter(p => BIGS.has(p.arch)).length >= 6) tags.push('빅맨 풍년');
+  if (L.slice(0, 5).filter(p => p.overseas).length >= 2) tags.push('해외파 강세');
+  return { g, tags, m };
+}
+const clsLabel = cls => { const r = clsGrade(cls); return r ? r.g + (r.tags.length ? ' · ' + r.tags.join(' · ') : '') : ''; };
+function clsNews(cls, when) {
+  const r = clsGrade(cls); if (!r) return; const Y = typeof draftYearNow === 'function' ? draftYearNow() : 2027 + G.year, top = cls.slice().sort((a, b) => b.board - a.board).slice(0, 3).map(p => p.name).join('·');
+  const txt = { 역대급: '전문가들이 역대급 클래스로 평가합니다. 하위권 팀들의 탱킹 경쟁이 거셀 전망', 풍년: '상위권이 두터운 풍년 클래스라는 평가', 평년: '예년 수준의 클래스라는 평가', 약체: '확실한 상위권이 적은 약체 클래스라는 평가', '역대 최약': '역대 최약 클래스 논란 — 일부 팀은 FA 시장으로 눈을 돌릴 전망' }[r.g];
+  say(`📋 ${Y} 드래프트 클래스 ${when || '시즌 전'} 평가: ${txt}${r.tags.length ? ` (${r.tags.join(', ')})` : ''}. 상위권: ${top}`, 'news');
+}
+/* ── 모의 드래프트 ── */
+const MOCK_LB = ['12월', '1월', '2월', '3월', '4월', '최종'];
+function mockUpdate(K) {
+  const cls = G.scout; if (!cls || !cls.length || typeof pstLine !== 'function') return;
+  for (const p of cls) if (p.bd0 == null) { p.bd0 = p.board; p.en0 = p.en0 != null ? p.en0 : p.est; }
+  const prev = new Map(cls.slice().sort((a, b) => b.board - a.board).map((p, i) => [p, i + 1])), vals = cls.map(p => p.bd0).sort((a, b) => b - a), sc = new Map();
+  for (const p of cls) { const L = pstLine(p), se = (p.sig || 6) * .6; let s = p.bd0; if (L) { const w = se * se / (se * se + L.sd * L.sd); s += .5 * w * (L.z - p.en0); } sc.set(p, s); }
+  cls.sort((a, b) => sc.get(b) - sc.get(a)); cls.forEach((p, i) => { p.board = vals[i]; p.mkD = prev.get(p) - (i + 1); p.mkR = i + 1; });
+  G.mock = { y: cls[0].draftYear, K, d: dateStr() };
+  const top = cls.slice(0, 60), up = top.slice().sort((a, b) => b.mkD - a.mkD)[0], dn = cls.slice(0, 45).sort((a, b) => a.mkD - b.mkD)[0], f = p => `${p.name} ${prev.get(p)}→${p.mkR}위`;
+  const mo = +(String(dateStr()).split('.')[1] || 0); say(`📋 [${K === 6 ? '최종' : mo ? mo + '월' : MOCK_LB[K - 1]} 모의 드래프트] 1순위 예상 ${cls[0].name}${up && up.mkD >= 4 ? ` · 급상승 ${f(up)}` : ''}${dn && dn.mkD <= -4 ? ` · 급하락 ${f(dn)}` : ''}`, 'news');
+  if (K === 6) clsNews(cls, '시즌 종료');
+}
+const mkTag = p => !p.mkD || !G.mock || G.mock.y !== p.draftYear ? '' : p.mkD > 0 ? ` <span class="good small">▲${p.mkD}</span>` : ` <span class="bad small">▼${-p.mkD}</span>`;
+/* ── 얼리 엔트리 철회 → 다음 해 복귀 ── */
+function eeWithdraw(cls) {
+  if (!cls || !cls.length) return; const y = cls[0].draftYear; if (G.ee && G.ee.y === y) return; G.ee = { y, n: 0 }; G.eeRet = G.eeRet || [];
+  const out = [];
+  cls.forEach((p, i) => { const rk = i + 1; if (p.drafted || p.age > 21 || rk < 46 || rk > 90 || p.stash || p.reentry) return;
+    const pr = (rk <= 60 ? .25 : .35) * (p.overseas ? .5 : 1); if (hrand('eewd', hsalt(), y, p.id) < pr) out.push(p); });
+  for (const p of out) { cls.splice(cls.indexOf(p), 1); G.eeRet.push(p); }
+  G.ee.n = out.length; if (!out.length) return;
+  const nm = out.slice(0, 4).map(p => `${p.name}(${p.overseas ? (p.cty || '해외') : '대학'})`).join(', ');
+  say(`📰 얼리 엔트리 철회 마감: ${nm}${out.length > 4 ? ` 외 ${out.length - 4}명` : ''}이 드래프트 신청을 철회하고 한 시즌 더 뜁니다`, 'news');
+}
+function eeReturn(cls) {
+  if (!cls || !G.eeRet || !G.eeRet.length) return; const y = cls[0].draftYear, back = G.eeRet.filter(p => p.draftYear < y); if (!back.length) return;
+  G.eeRet = G.eeRet.filter(p => !back.includes(p));
+  for (const p of back) {
+    const a0 = p.age, a1 = Math.min(24, a0 + 1), d = (P.GAP[a0] || 3) - (P.GAP[a1] || 3) + nrmH('eegr', hsalt(), y, p.id) * 1.5;
+    const ovr0 = p.ovr, raw0 = p.ovr > P.RK_KNEE ? P.RK_KNEE + (p.ovr - P.RK_KNEE) / P.RK_SLOPE : p.ovr, raw = raw0 < p.peak ? Math.min(p.peak, raw0 + d) : raw0 + (p.peak - raw0) * .2;   /* 정점보다 높은 현재치(숨은 부상 손실 등)는 정점 쪽으로 조금 내려간다 */
+    p.ovr = raw > P.RK_KNEE ? P.RK_KNEE + (raw - P.RK_KNEE) * P.RK_SLOPE : raw; p.maxOvr = p.ovr; p.age = a1; p.sig = P.EST_SIG[a1] + (p.overseas ? 2 : 0);
+    p.board += .5 * (p.ovr - ovr0) + .375 - (P.BOARD_AGE || 0);   /* 빅보드 = .5·상한 + .5·현재 + 나이항: 현재 기량 성장분 절반, 한 살 많아진 감점 */
+    p.draftYear = y; p.eeBack = 1; delete p.cmb; delete p.bd0; if (p.en0 != null) p.en0 += p.ovr - ovr0; delete p.mkD; delete p.mkR; delete p.bust; if (p.pros) p.pros.mk = null;
+    cls.push(p);
+  }
+  cls.sort((a, b) => b.board - a.board);
+  say(`📰 지난해 드래프트 신청을 철회했던 ${back.length}명이 ${back.slice(0, 3).map(p => p.name).join('·')}${back.length > 3 ? ' 등' : ''} 다시 드래프트 후보로 나옵니다`, 'news');
+}
+/* ── 버스트 우려 경고 ── */
+function bustWarn(cls) {
+  if (!cls || cls.length < 10) return; const y = cls[0].draftYear; if (G.bustW && G.bustW.y === y) return; G.bustW = { y, id: null };
+  const T = cls.filter(p => !p.drafted).slice(0, 10), risk = p => { const c = p.cmb, L = typeof pstLine === 'function' ? pstLine(p) : null; let r = 0, why = [];
+    if (c && c.med === 'major') { r += 2; why.push('메디컬 소견'); } else if (c && c.med === 'minor') { r += .7; why.push('부상 이력'); }
+    if (L && p.en0 != null) { const g = (L.z - p.en0) / Math.max(1, L.sd); if (g < -.8) { r += -g * .8; why.push('시즌 기록 부진'); } }
+    if (c && c.gr != null && c.gr <= 1) { r += .6; why.push('컴바인 하위 등급'); }
+    return [r + hrand('bustw', hsalt(), y, p.id) * .4, why]; };
+  const R = T.map(p => [p, ...risk(p)]).sort((a, b) => b[1] - a[1])[0]; if (!R || R[1] < 1.3 || !R[2].length) return;
+  const p = R[0]; p.bust = y; G.bustW.id = p.id;
+  say(`📰 버스트 우려: 빅보드 ${cls.indexOf(p) + 1}위 ${p.name} — 일부 구단 스카우트가 ${R[2].join('·')}을 이유로 기대치를 낮췄다는 보도`, 'news');
+}
+if (false) module.exports = { clsGrade, mockUpdate, eeWithdraw, eeReturn, bustWarn };
 
 'use strict';
 /* 구단주 예산 협상 (N4: D.4 / E.6). talk.js(대화 엔진)·scouting.js 다음, logos.js 이전에 로드.
@@ -11276,8 +11475,9 @@ function prospectModal(id) {
   const card = (r, old) => { const c = G.scouts.find(x => x.id === r.sid); return `<div class="card" style="margin-top:8px${old ? ';opacity:.6' : ''}"><div><b>${esc(r.nm)}</b> <span class="gold small">${stars(r.gr)}</span> <span class="small muted">${SPEC_KO[r.spec]} 전문 · 성향 ${BIAS_KO[r.bias]}${old ? ' · ' + (c ? '이전 보고서(과거 관측)' : '퇴사한 스카우트의 보고서') : ''}</span></div>
     <div class="small mt-4"><b>관찰</b> ${esc(r.how)} ${r.n}경기 · ${r.d} 기준</div><div class="small"><b>의견</b> ${esc(repOpinion(r))}</div><div class="small muted">이 스카우트의 추정 범위: 현재 기량 ${rng1(r.est, r.sdN)} · 상한 ${rng1(r.ceil, r.sdC)}</div></div>`; };
   const pend = G.sreq.filter(q => q.pid === p.id).map(q => (G.scouts.find(c => c.id === q.sid) || {}).name).filter(Boolean);
-  return `<div class="modal wide"><div class="k">${seasonLabel()} 드래프트 후보 · ${posKo(p)} · ${p.age}세 · ${regOf(p)} · 공개 빅보드 ${cls.indexOf(p) + 1}위</div><h2>${esc(p.name)} <span class="muted fs-16">${ARCH_KO[p.arch] || p.arch}</span></h2>
+  return `<div class="modal wide"><div class="k">${seasonLabel()} 드래프트 후보 · ${posKo(p)} · ${p.age}세 · ${regOf(p)}${p.cty && !p.pros ? ' · ' + esc(p.cty) : ''} · 공개 빅보드 ${cls.indexOf(p) + 1}위</div><h2>${esc(p.name)} <span class="muted fs-16">${ARCH_KO[p.arch] || p.arch}</span></h2>
   <div class="kv"><span>우리 평가 (종합)</span><b>현재 ${ovrRng(p)} · 상한 ${ceilShow(p)}</b><span>근거</span><b>현재 보고서 ${cur.length}건 + 공개 정보${cur.length ? '' : ' (담당 스카우트 없음 — 추가 관찰 필요)'}</b></div>
+  ${p.pros ? `<div class="small muted mt-6">실제 유망주 · ${esc(p.pros.col)}(${esc(p.pros.lg)})${p.pros.ht ? ' · ' + p.pros.ht + 'cm' : ''}${p.pros.cty ? ' · ' + esc(p.pros.cty) : ''}${p.pros.mk ? ` · 모의 드래프트 합의 ${p.pros.mk}위 (${esc(D27_SRC)})` : ''} — 능력치는 스카우팅 추정</div>` : ''}
   ${sp ? `<div class="small bad mt-8">${esc(sp.txt)}</div>` : ''}${typeof pstText === 'function' ? pstText(p) : ''}
   <div class="mt-6">${cur.map(r => card(r, false)).join('')}${L.filter(r => !cur.includes(r)).map(r => card(r, true)).join('')}${!L.length ? '<div class="scrow empty">아직 우리 스카우트 보고서가 없습니다.</div>' : ''}</div>
   <div class="card mt-10"><h3>추가 관찰 요청 <span class="r">약 ${TRIP_DAYS}일 소요 · 스카우트당 시즌 ${TRIP_MAX}회</span></h3>${!can ? '<div class="scrow empty">드래프트 기간에는 파견할 수 없습니다.</div>' : G.scouts.map(c => { const busy = G.sreq.some(q => q.sid === c.id); return `<div class="scrow"><div><b>${c.name}</b> <span class="gold small">${stars(c.grade)}</span>${scoutProfile(c)}</div><button class="btn s" data-a="sobs" data-v="${p.id}" data-k="${c.id}" ${busy || (c.trips || 0) >= TRIP_MAX ? 'disabled' : ''}>${busy ? '파견 중' : '파견'}</button></div>`; }).join('')}${pend.length ? `<div class="small gold mt-6">관찰 중: ${pend.join(', ')}</div>` : ''}
@@ -11305,9 +11505,9 @@ function scoutTeam() {
 function scoutClass() {
   const cls = G.draft && G.phase === 'draft' ? G.draft.cls : G.scout; if (!cls) return `<div class="card">스카우트 대상 클래스가 없습니다.</div>`;
   const unc = uncoveredRegions();
-  return `${typeof cmbSummary === 'function' ? cmbSummary() : ''}${typeof wkSummary === 'function' ? wkSummary() : ''}<div class="card"><h3>${seasonLabel()} 드래프트 클래스 <span class="r">상위 40명 · 오차는 담당 스카우트와 시점에 따라 달라집니다</span></h3>
+  return `${typeof cmbSummary === 'function' ? cmbSummary() : ''}${typeof wkSummary === 'function' ? wkSummary() : ''}<div class="card"><h3>${seasonLabel()} 드래프트 클래스${typeof clsLabel === 'function' && clsLabel(cls) ? ` <span class="gold small">${clsLabel(cls)}</span>` : ''} <span class="r">상위 40명 · 오차는 담당 스카우트와 시점에 따라 달라집니다</span></h3>
   <div class="small muted mb-10">이름을 누르면 스카우트별 보고서와 추가 관찰 요청 화면이 열립니다. 「BB」는 다른 구단이 보는 공개 빅보드 순위 — 우리 평가와 다르면 <b class="gold">스틸 후보</b>(저평가) 또는 <b class="bad">거품 의심</b>입니다. ⚠ 표시는 담당 스카우트가 없는 지역입니다.</div>
-  <div class="oa"><table class="mrows"><tr><th>BB</th><th>이름</th><th>포지션·유형</th><th>지역</th><th class="small">시즌 기록</th><th class="r">나이</th><th class="r">현재</th><th class="r">상한</th><th class="r">우리 순위</th><th>보고</th><th>메모</th></tr>${(() => { const by = cls.slice().sort((a, b) => (.5 * b.estCeil + .5 * b.est) - (.5 * a.estCeil + .5 * a.est)); return cls.slice(0, 40).map((p, i) => { const mr = by.indexOf(p) + 1, df = (i + 1) - mr, rg = regOf(p); const nr = curReports(p).length, sp = nr > 1 && repSplit(p); return `<tr><td class="dim">${i + 1}</td><td class="clk nm" data-a="prospect" data-v="${p.id}"><b>${p.name}</b></td><td class="muted small">${posKo(p)} · ${ARCH_KO[p.arch] || p.arch}</td><td class="small ${unc.includes(rg) ? 'bad' : 'muted'}">${unc.includes(rg) ? '⚠ ' : ''}${rg}</td><td class="small" data-l="기록">${typeof pstText === 'function' ? pstText(p, 1) : ''}</td><td class="r" data-l="나이">${p.age}</td><td class="r" data-l="현재"><b>${ovrRng(p)}</b></td><td class="r" data-l="상한"><b>${ceilShow(p)}</b></td><td class="r" data-l="우리 순위">${mr}</td><td class="small">${nr ? nr + '건' : '<span class="dim">공개 정보뿐</span>'}${sp ? ' <span class="bad">엇갈림</span>' : ''}${typeof wkStatusWord === 'function' && wkStatusWord(p.id) ? `<div class="${wkEntry(p.id).st === 'no' ? 'bad' : 'gold'}">${wkStatusWord(p.id)}</div>` : ''}</td><td class="small">${df >= 8 ? '<span class="gold">저평가 스틸 후보</span>' : df <= -8 ? '<span class="bad">거품 의심</span>' : ''}${typeof cmbMemo === 'function' && cmbMemo(p) ? `<div>${cmbMemo(p)}</div>` : ''}</td></tr>`; }).join(''); })()}</table></div></div>`;
+  <div class="oa"><table class="mrows"><tr><th>BB</th><th>이름</th><th>포지션·유형</th><th>지역</th><th class="small">시즌 기록</th><th class="r">나이</th><th class="r">현재</th><th class="r">상한</th><th class="r">우리 순위</th><th>보고</th><th>메모</th></tr>${(() => { const by = cls.slice().sort((a, b) => (.5 * b.estCeil + .5 * b.est) - (.5 * a.estCeil + .5 * a.est)); return cls.slice(0, 40).map((p, i) => { const mr = by.indexOf(p) + 1, df = (i + 1) - mr, rg = regOf(p); const nr = curReports(p).length, sp = nr > 1 && repSplit(p); return `<tr><td class="dim">${i + 1}${typeof mkTag === 'function' ? mkTag(p) : ''}</td><td class="clk nm" data-a="prospect" data-v="${p.id}"><b>${p.name}</b>${p.bust === p.draftYear ? ' <span class="bad small">버스트 우려</span>' : ''}${p.eeBack ? ' <span class="muted small">복귀</span>' : ''}</td><td class="muted small">${posKo(p)} · ${ARCH_KO[p.arch] || p.arch}</td><td class="small ${unc.includes(rg) ? 'bad' : 'muted'}">${unc.includes(rg) ? '⚠ ' : ''}${rg}</td><td class="small" data-l="기록">${typeof pstText === 'function' ? pstText(p, 1) : ''}</td><td class="r" data-l="나이">${p.age}</td><td class="r" data-l="현재"><b>${ovrRng(p)}</b></td><td class="r" data-l="상한"><b>${ceilShow(p)}</b></td><td class="r" data-l="우리 순위">${mr}</td><td class="small">${nr ? nr + '건' : '<span class="dim">공개 정보뿐</span>'}${sp ? ' <span class="bad">엇갈림</span>' : ''}${typeof wkStatusWord === 'function' && wkStatusWord(p.id) ? `<div class="${wkEntry(p.id).st === 'no' ? 'bad' : 'gold'}">${wkStatusWord(p.id)}</div>` : ''}</td><td class="small">${df >= 8 ? '<span class="gold">저평가 스틸 후보</span>' : df <= -8 ? '<span class="bad">거품 의심</span>' : ''}${typeof cmbMemo === 'function' && cmbMemo(p) ? `<div>${cmbMemo(p)}</div>` : ''}</td></tr>`; }).join(''); })()}</table></div></div>`;
 }
 
 // ── 리그 ──
@@ -11552,6 +11752,7 @@ async function fillSlots() { const el = $('#slots'); if (!el) return; let h = ''
 const SRC_KO = { stats: '기록 기반 추정', draft: '기록 부족 — 지명 순위 기반 추정', salary: '기록 부족 — 연봉 기반 추정', twoway: '기록 부족 — 투웨이 기본값' };
 function realInfo(p) {
   const r = p.real; const sch = p.sched ? p.sched.map((s, i) => `<span class="pill">${seasonLabel(G.year + i)} ${mon(s)}${(p.opt || []).some(o => o[0] === G.year + i) ? ' ' + p.opt.find(o => o[0] === G.year + i)[1] : ''}</span>`).join('') : '';
+  if (!r && p.pros) { const q = p.pros; return `<div class="mt-12"><b class="small">실제 유망주 정보</b><div class="kv small"><span>포지션</span><b>${esc(posP(p))}</b><span>키</span><b>${q.ht ? q.ht + 'cm' : '-'}</b><span>소속</span><b>${esc(q.col)} · ${esc(q.lg)}</b>${q.cty ? `<span>국적</span><b>${esc(q.cty)}</b>` : ''}${q.mk ? `<span>모의 드래프트</span><b>합의 ${q.mk}위</b>` : ''}</div><div class="small dim mt-8">${esc(D27_SRC)}. 이름·나이·포지션·소속은 실제, 능력치는 스카우팅 추정이라 실제와 다를 수 있습니다.</div></div>`; }
   if (!r) return `<div class="small muted mt-12">${p.flag.includes('gen') || G.mode === 'real' ? '엔진이 생성한 가상 선수입니다.' : ''}</div>`;
   const b = r.b || {}; const dr = r.dr && r.dr[0] ? `${r.dr[0]} ${r.dr[1]}라운드 ${r.dr[2] || '-'}순위` : '미지명';
   return `<div class="grid g2 mt-12"><div><b class="small">실측 정보</b><div class="kv small"><span>포지션</span><b>${esc(r.pos2 || r.pos)}</b><span>신체</span><b>${r.ht ? r.ht + 'cm' : '-'} / ${r.wt ? r.wt + 'kg' : '-'}</b><span>국적</span><b>${esc(r.cty || '-')}</b><span>출신</span><b>${esc(r.col || '-')}</b><span>드래프트</span><b>${dr}</b><span>경력</span><b>${r.yos != null ? r.yos + '년' : '-'}${r.num ? ' · #' + esc(r.num) : ''}</b>${r.inj ? `<span>부상 메모</span><b class="bad">${typeof r.inj === 'string' ? esc(r.inj) : `${esc(r.inj.label || r.inj.part || '부상')}${r.inj.basis ? ' · ' + esc(r.inj.basis) : ''}${r.inj.updated ? ` <span class="dim small">(보고 ${esc(r.inj.updated)})</span>` : ''}${r.inj.note ? `<div class="small muted fw-n">${esc(r.inj.note)}</div>` : ''}`}</b>` : ''}</div>
