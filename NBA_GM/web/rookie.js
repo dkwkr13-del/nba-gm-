@@ -55,10 +55,24 @@ const drpeList = () => G.user == null ? [] : G.teams[me()].filter(p => drpeInfo(
    ─ AI: 루키 출신을 붙잡는 AI 구단의 선수는 오프시즌(off·pre) 동안 RFA(p.rfaY). 우리가 오퍼시트(연봉·기간)를 내면 원 소속이 숨은 기준(페이롤 한도·시장가 대비 금액·기여도)으로 매칭 여부를 정한다. 미매칭이면 우리 선수가 된다.
    단순화: 48시간 매칭 기간은 즉시 결정, 독소 조항(poison pill)·QO 거부 후 이탈·QO 철회 없음. */
 /* QO(2023 CBA, 2023 드래프트부터): 1라운드 = 4년차 연봉 × 140%(1순위)~160%(30순위, 순번에 비례) / 그 밖의 3년 이하 선수 = max(직전 연봉 135%, 최저 연봉 + $200K)
-   (hoopsrumors QO 용어집 2026-05). 스타터 기준 보정(15·9·21순위 금액 연동)은 미구현 — 출전 시작 기록이 없음 */
+   (hoopsrumors QO 용어집 2026-05).
+   선발 기준(starter criteria, 2026-12-18): 직전 시즌 선발 41경기 또는 2,000분, 또는 직전 두 시즌 평균이 그만큼이면 충족.
+   · 1~14순위가 못 채우면 QO = 15순위 금액 · 10~30순위가 채우면 9순위 금액 · 2라운드·언드래프트가 채우면 21순위 금액(일반 QO보다 크면).
+   'n순위 금액' = 같은 해 루키 스케일 n순위 4년차 연봉 × n순위 QO 비율. 선발 = 그 경기 출전 분 상위 5명(engine.js boxRec). */
 const QO_1R = pick => 1.4 + .2 * (Math.max(1, Math.min(30, pick)) - 1) / 29, QO_2R = 1.35, QO_ADD = .2;
+const qoPickAmt = n => rookieSched(n, rookieSal(n, G.year - 3))[3] * QO_1R(n);   /* n순위 QO 금액(4년 전 계약 시작 기준 스케일) */
+function qoStarter(p) {   /* 선발 기준 충족 여부 — 끝난 시즌(G.year)과 그 전 시즌. 기록이 없는 시즌은 0 */
+  const ln = y => { const h = (p.hist || []).filter(e => e[0] === y).pop(), x = h && h[7]; return { gs: x && x.length > 14 ? x[14] : 0, min: x ? x[1] : 0 }; };
+  const a = p.ss && G.phase !== 'off' ? { gs: p.ss.gs || 0, min: p.ss.min || 0 } : ln(G.year), b = ln(G.year - 1);
+  return a.gs >= 41 || a.min >= 2000 || (a.gs + b.gs) / 2 >= 41 || (a.min + b.min) / 2 >= 2000;
+}
 function rkExpTag(p) {   /* offseasonRest: 루키 스케일 계약 종료 선수에 QO 정보를 붙임 */
-  const r1 = p.pick && p.pick <= 30, prev = p.sal, k = price(G.year + 1); p.rkExp = { pick: p.pick || null, prev, qo: r1 ? Math.max(prev * QO_1R(p.pick), minPay(p, G.year + 1)) : Math.max(prev * QO_2R, minPay(p, G.year + 1) + QO_ADD * k), r1: !!r1, y: G.year };
+  const r1 = p.pick && p.pick <= 30, prev = p.sal, k = price(G.year + 1), st = qoStarter(p);
+  let qo = r1 ? Math.max(prev * QO_1R(p.pick), minPay(p, G.year + 1)) : Math.max(prev * QO_2R, minPay(p, G.year + 1) + QO_ADD * k), sc = null;
+  if (r1 && p.pick <= 14 && !st) { qo = Math.max(qoPickAmt(15), minPay(p, G.year + 1)); sc = 'down'; }
+  else if (r1 && p.pick >= 10 && st) { const a = qoPickAmt(9); if (a > qo) { qo = a; sc = 'up'; } }
+  else if (!r1 && st) { const a = qoPickAmt(21); if (a > qo) { qo = a; sc = 'up'; } }
+  p.rkExp = { pick: p.pick || null, prev, qo, r1: !!r1, y: G.year, st, sc };
 }
 function rfaOpen(p, yr) { p.rfaY = yr; p.rfaT = p.team; }
 const rfaOn = () => ['off', 'pre'].includes(G.phase);
@@ -74,7 +88,7 @@ function rfaTick() {
   if (G.phase !== 'off' || (G.t !== 3 && G.t !== 4) || G.user == null) return;
   for (const p of G.pending) { if (!p.rfa || p.rfa.sheet || hrand('rfaosh', G.year, p.id, G.t) >= (p.est >= 62 ? .35 : .08)) continue;
     const base = p.sal, cand = [...Array(30).keys()].filter(t => t !== me() && G.teams[t].length < 15).map(t => [t, payroll(t)]).filter(([t, pay]) => pay + base <= Math.min(P.AP1 * price(G.year), aiPayCap(t, G.year))).sort((a, b) => hrand('rfat', G.year, p.id, a[0]) - hrand('rfat', G.year, p.id, b[0]));
-    if (!cand.length) continue; const t = cand[0][0], sal = Math.round(base * (1 + hrand('rfas', G.year, p.id) * .18) * 100) / 100, yrs = Math.max(2, Math.min(5, p.years)); p.rfa.sheet = { t, sal, yrs };
+    if (!cand.length) continue; const t = cand[0][0], sal = Math.round(Math.min(base * (1 + hrand('rfas', G.year, p.id) * .18), typeof arenasCap === 'function' ? arenasCap(p) : Infinity) * 100) / 100,   /* 아레나스 조항(cbax.js) */ yrs = Math.max(2, Math.min(5, p.years)); p.rfa.sheet = { t, sal, yrs };
     addMsg({ from: `${teamName(t)} 단장`, type: 'rfa_match', crit: true, title: `오퍼시트 도착: ${p.name} (${ABBR[t]})`, data: { pid: p.id }, body: `${teamName(t)}이(가) 제한 FA ${p.name}에게 ${fmt(sal)} × ${yrs}년 오퍼시트를 냈습니다. 우리가 매칭하면 이 조건 그대로 재계약하고, 포기하면 선수는 ${ABBR[t]}로 이적합니다(QO ${fmt(p.rfa.qo)}).\\n추정 OVR ${ovrShow(p)} · ${p.age}세 · ${estLabel(p)}\\n시즌이 시작되기 전까지 정해야 하며, 정하지 않으면 포기로 처리됩니다.`, opts: [{ k: 'yes', l: `매칭 (${fmt(sal)} × ${yrs}년)` }, { k: 'no', l: '포기 → 이적' }], def: 'no' }); }
 }
 function rfaMatchByMsg(m, key) {
@@ -94,7 +108,8 @@ function rfaQoAccept() {
 function rfaOffer(pid, sal, yrs) {
   const p = findPlayer(pid); if (!p || !rfaPoolAI().includes(p)) return { ok: false, msg: '제한 FA 오퍼시트를 낼 수 없는 선수입니다.' }; if (p.rfaTry === G.year) return { ok: false, msg: '이번 오프시즌에는 이미 오퍼시트를 냈습니다.' };
   const u = me(), t = p.team, R = G.teams[u], k = price(G.year); if (yrs < 1 || yrs > 4) return { ok: false, msg: '오퍼시트는 1~4년입니다.' };   /* 2023 CBA: 오퍼시트 최대 4년, 맥스는 선수 경력별(25/30/35%) — 예전에는 5년·35% 맥스까지 낼 수 있었다 */
-  if (sal > maxFor(p) + 1e-9) return { ok: false, msg: `맥스(경력 ${yosAt(p)}년 → ${fmt(maxFor(p))})를 넘을 수 없습니다.` }; if (sal < p.sal * .97) return { ok: false, msg: `선수가 응하지 않습니다(요구 ≈ ${fmt(p.sal)} 이상).` };
+  if (sal > maxFor(p) + 1e-9) return { ok: false, msg: `맥스(경력 ${yosAt(p)}년 → ${fmt(maxFor(p))})를 넘을 수 없습니다.` };
+  if (typeof arenasCap === 'function' && sal > arenasCap(p, k) + 1e-9) return { ok: false, msg: `아레나스 조항: 경력 ${yosAt(p)}년 제한 FA에게 내는 오퍼시트는 첫해 연봉이 NT-MLE(${fmt(arenasCap(p, k))})를 넘을 수 없습니다.` }; if (sal < p.sal * .97) return { ok: false, msg: `선수가 응하지 않습니다(요구 ≈ ${fmt(p.sal)} 이상).` };
   if (R.length >= 15) return { ok: false, msg: '로스터가 가득 찼습니다(15명).' };
   const pay = payroll(u), cap = capNow(), hold = typeof capHolds === 'function' ? capHolds() : 0; const ex = excPick(u, sal, yrs, pay, hold, G.year, null), how = ex.how;
   if (how && pay + sal > hcLine(u, k) + 1e-6) return { ok: false, msg: `이번 시즌 에이프런 하드캡이 걸려 있어 서명 뒤 ${fmt(hcLine(u, k))}를 넘을 수 없습니다.` };

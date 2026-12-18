@@ -130,7 +130,10 @@ const DW_ST = { open: '답 대기', agreed: '동의 — 서명 대기', signed: 
 
 // ── FA 조건 협상 (룰_트레이드FA §67-N) — 연봉·기간·마지막 해 옵션·트레이드 거부권을 사용자가 정하고 선수가 수락/역제안/거절 ──
 /* 맥스 연봉(2023 CBA Article II): 경력 0~6년 캡의 25%, 7~9년 30%, 10년 이상 35% */
-function maxFor(p, y = G.year) { const s = yosAt(p, y); return (s >= 10 ? .35 : s >= 7 ? .30 : .25) * P.CAP * price(y); }
+/* 맥스: 경력별 캡의 25/30/35% — 또는 직전 시즌 연봉의 105% 중 큰 값(2023 CBA, Hoops Rumors 맥스·연장 용어집). 직전 연봉 = 계약이 끝난 해 연봉(p.lastSal, 다음 리그 해까지) 또는 마지막 해를 뛰는 선수의 지금 연봉(연장) */
+function maxFor(p, y = G.year) { const s = yosAt(p, y), b = (s >= 10 ? .35 : s >= 7 ? .30 : .25) * P.CAP * price(y);
+  const pr = p && p.lastSal > 0 && p.lastSalY != null && y >= p.lastSalY - 1 && y <= p.lastSalY ? p.lastSal : p && p.team != null && p.years <= 1 && p.sal > 0 && y > G.year && !p.tw ? p.sal : 0;
+  return Math.max(b, pr * 1.05); }
 const negBird = (p, kind) => kind === 'resign' && typeof birdType === 'function' && birdType(p) === 'full';
 /* 트레이드 거부권(NTC): 리그 8년 + 현 소속 4년 이상인 선수와의 버드 재계약에만(2023 CBA Article VII) */
 const negNtcOk = (p, kind) => negBird(p, kind) && yosOf(p) >= 8 && birdN(p).n >= 4;

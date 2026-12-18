@@ -44,7 +44,7 @@ const obsWho = p => isOwnObs(p) ? '코치진 평가' : p.team == null && p.tc !=
 const grRng = (x, s) => grR(o2k(x - s), o2k(x + s));   /* 추정치 x ± s(내부 단위) → 등급 범위 */
 /* 선수 카드 시즌 기록(2026-12-14): 시즌 끝(labelsAndHist) p.hist 항목 뒤에 붙인다 — [5] 그 시즌 화면 평가 중심값(obsV) · [6] 폭(obsSd) · [7] 정규시즌 줄 · [8] 플레이오프 줄.
    줄 = [경기, 분, 득점, 리바, 어시, 스틸, 블록, 턴오버, 야투 성공, 시도, 3점 성공, 시도, 자유투 성공, 시도](합계). 표시 전용 — 엔진·AI는 읽지 않는다(cba birdN은 항목 수만 센다). */
-const HX_F = ['g', 'min', 'pts', 'reb', 'ast', 'stl', 'blk', 'tov', 'fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta'];
+const HX_F = ['g', 'min', 'pts', 'reb', 'ast', 'stl', 'blk', 'tov', 'fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta', 'gs'];   /* gs(선발 출전)는 2026-12-18 추가 — 예전 기록은 14칸 */
 const hxLine = z => z && z.g ? HX_F.map(f => Math.round(z[f] || 0)) : null;   /* 저장 크기: 선수-시즌당 약 60바이트 */
 function histX(p) {
   let po = null; if (p.ps) { const z = {}; for (const r of p.ps) if (r) for (const f of HX_F) z[f] = (z[f] || 0) + (r[f] || 0); po = hxLine(z); }
@@ -278,7 +278,7 @@ function tradeProposal() {
 }
 
 // ── 진행 ──
-function stepOne() { const r = stepCore(); if (r === 'pause') return r; if (r && typeof aiPlanTick === 'function') aiPlanTick(); if (r && typeof finDay === 'function') finDay(); if (r && typeof tixDay === 'function') tixDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof pstTick === 'function') pstTick(); if (r && typeof wkTick === 'function') wkTick(); if (r && typeof cmbTick === 'function') cmbTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof chemDay === 'function') chemDay(); if (r && typeof rumorTick === 'function') rumorTick(); if (r && typeof waitTick === 'function') waitTick(); if (r && typeof dr2Tick === 'function') dr2Tick(); if (r && typeof wtScan === 'function') wtScan(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); if (r && typeof wvTick === 'function') wvTick(); return r; }
+function stepOne() { const r = stepCore(); if (r === 'pause') return r; if (r && typeof aiPlanTick === 'function') aiPlanTick(); if (r && typeof finDay === 'function') finDay(); if (r && typeof tixDay === 'function') tixDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof pstTick === 'function') pstTick(); if (r && typeof wkTick === 'function') wkTick(); if (r && typeof cmbTick === 'function') cmbTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof chemDay === 'function') chemDay(); if (r && typeof rumorTick === 'function') rumorTick(); if (r && typeof waitTick === 'function') waitTick(); if (r && typeof dr2Tick === 'function') dr2Tick(); if (r && typeof wtScan === 'function') wtScan(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); if (r && typeof wvTick === 'function') wvTick(); if (r && typeof cbaxTick === 'function') cbaxTick(); return r; }
 function stepCore() {
   if (G.over) return false; const ph = G.phase, cp = typeof coPend === 'function' && coPend(); if (!cp) G.clock = (G.clock || 0) + 1;   /* 직접 지휘로 멈췄던 날을 이어 갈 때는 하루를 다시 세지 않는다 */
   if (ph === 'pre') { G.t++; genEvents(); if (typeof faExtTick === 'function') faExtTick(); if (typeof campTick === 'function') campTick(); else if (G.t === 10 && typeof e10Camp === 'function') e10Camp(); if (G.t >= 22) startReg(); return true; }

@@ -11,7 +11,7 @@
    - 주 난수 미사용(hrand). coach.js 다음에 로드. */
 
 const SMAX_PCT = .35, HOLD_HI = 1.5, HOLD_LO = 1.9;
-function markFA(p, t, y) { p.fasY = y != null ? y : G.year; p.fasT = t; delete p.rz; }   /* rz: 해마다 인상률(%) — FA·예외 계약은 5%(engine.js raiseOf) */   /* y: 계약이 시작되는 시즌(드래프트 뒤 연도 전환 전 offseasonRest에서 맺은 계약은 다음 시즌) */
+function markFA(p, t, y) { p.fasY = y != null ? y : G.year; p.fasT = t; delete p.rz; if (G.phase === 'reg' && y == null && typeof dOrd === 'function') p.fasD = dOrd(); else delete p.fasD; }   /* fasD: 시즌 중 FA 계약일 — 3개월 트레이드 금지(cbax.js tradeBanX) */   /* rz: 해마다 인상률(%) — FA·예외 계약은 5%(engine.js raiseOf) */   /* y: 계약이 시작되는 시즌(드래프트 뒤 연도 전환 전 offseasonRest에서 맺은 계약은 다음 시즌) */
 /* 재계약 표시(트레이드 제한, trade_talk.js tradeBlockWhy): 12월 15일, 20% 넘게 오르고 최저 연봉보다 크며 캡 위에서 맺은 버드 재계약은 1월 15일 */
 /* 버드 권리(Full·Early) 재계약은 해마다 8% 인상(2023 CBA), Non-Bird는 5% — 예전에는 모두 5%라 캡이 7%씩 오르는 동안 맥스 계약 비중이 해마다 줄었다 */
 function markRS(p, t, prev, y) { const yy = y != null ? y : G.year, k = price(yy); p.rsY = yy; if (birdType(p) !== 'non') p.rz = 8; else delete p.rz; p.rsJ = prev > 0 && p.sal > prev * 1.2 + 1e-9 && p.sal > P.MINSAL * k * 1.01 && payroll(t) > P.CAP * k + 1e-6; }
@@ -93,7 +93,7 @@ const dOrd = () => { const [y, m, d] = dateParts(); return Date.UTC(y, m - 1, d)
 function tpeList(t) { if (!G) return []; const now = dOrd(); G.tpe = (G.tpe || []).filter(x => x.exp > now && x.left > 1e-6); return t == null ? G.tpe : G.tpe.filter(x => x.t === t); }
 function tpeUsable(x, payAfter) { const k = price(G.year), e = 1e-6; if (x.y !== G.year && payAfter > P.AP1 * k + e) return false; if (x.snt && payAfter > P.AP2 * k + e) return false; return true; }
 function tpeFor(t, inS, payAfter) { const k = price(G.year), pad = payAfter <= P.AP1 * k + 1e-6 ? .25 * k : 0; if (!(inS > 1e-6)) return null;
-  return tpeList(t).filter(x => tpeUsable(x, payAfter) && inS <= x.left + pad + 1e-6).sort((a, b) => a.left - b.left)[0] || null; }
+  return tpeList(t).filter(x => !x.dpe && tpeUsable(x, payAfter) && inS <= x.left + pad + 1e-6).sort((a, b) => a.left - b.left)[0] || null; }
 function tpeMake(t, outL, inS, payBefore, payAfter, snt) {
   const k = price(G.year), cap = P.CAP * k, e = 1e-6; if (payAfter <= cap + e || payBefore <= cap + e) return null;
   const L = outL.filter(p => tradeSal(p) > 0).sort((a, b) => tradeSal(b) - tradeSal(a)); if (!L.length) return null; const outS = L.reduce((a, p) => a + tradeSal(p), 0);
@@ -104,7 +104,7 @@ function tpeMake(t, outL, inS, payBefore, payAfter, snt) {
   const [y, m, d] = dateParts(), x = { id: (G.tpeId = (G.tpeId || 0) + 1), t, amt, left: amt, y: G.year, d: dateStr(), exp: Date.UTC(y + 1, m - 1, d) / 864e5, from: who.name, snt: !!snt };
   (G.tpe = G.tpe || []).push(x); if (t === G.user) say(`[TPE] ${fmt(amt)} 트레이드 예외 생성 (${who.name} 트레이드, 1년 안에 사용)`, 'trade'); return x;
 }
-function tpeUse(t, id, inS) { const x = (G.tpe || []).find(z => z.id === id); if (!x) return; if (x.y !== G.year) hcSet(t, 1); x.left = Math.max(0, x.left - inS); if (t === G.user) say(`[TPE] ${x.from} TPE로 ${fmt(inS)} 흡수 — 남은 ${fmt(x.left)}`, 'trade'); }
-function tpeHold(t) { return tpeList(t).reduce((a, x) => a + x.left, 0); }
+function tpeUse(t, id, inS) { const x = (G.tpe || []).find(z => z.id === id); if (!x) return; if (x.dpe) { x.left = 0; x.used = dateStr(); if (t === G.user) say(`[DPE] ${x.from} 장애 선수 예외로 ${fmt(inS)} 흡수`, 'trade'); return; }   /* DPE(cbax.js): 한 명에게만 — 남은 금액 없음 */ if (x.y !== G.year) hcSet(t, 1); x.left = Math.max(0, x.left - inS); if (t === G.user) say(`[TPE] ${x.from} TPE로 ${fmt(inS)} 흡수 — 남은 ${fmt(x.left)}`, 'trade'); }
+function tpeHold(t) { return tpeList(t).filter(x => !x.dpe).reduce((a, x) => a + x.left, 0); }
 function tpeRenounce(id) { const x = (G.tpe || []).find(z => z.id === +id && z.t === G.user); if (!x) return { ok: false, msg: '포기할 TPE가 없습니다.' }; G.tpe.splice(G.tpe.indexOf(x), 1); return { ok: true, msg: `${x.from} TPE(${fmt(x.left)})를 포기했습니다.` }; }
 const tpeExpTxt = x => { const dt = new Date(x.exp * 864e5); return `${dt.getUTCFullYear()}.${dt.getUTCMonth() + 1}.${dt.getUTCDate()}`; };

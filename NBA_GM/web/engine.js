@@ -187,12 +187,13 @@ function excFree(t, y = G.year) {
   const L = excLed(t, y), k = price(y), baeY = G.baeY || {}, bOk = !L.room && baeY[t] !== y - 1 && !(y === 0 && G.mode === 'real' && typeof ABBR !== 'undefined' && BAE_USED_2526.includes(ABBR[t]));
   return { room: L.room, nt: L.room ? 0 : Math.max(0, P.NTMLE * k - L.mle), tp: L.room ? 0 : Math.max(0, P.TPMLE * k - L.mle), bae: bOk ? Math.max(0, P.BAE * k - L.bae) : 0, rm: L.room ? Math.max(0, P.RMLE * k - L.rm) : 0 };
 }
-const EXC_YRS = { '캡 공간': 5, '베테랑 미니멈': 2, 'BAE': 2, 'NT-MLE': 4, 'TP-MLE': 2, '룸 예외': 3 };
+const EXC_YRS = { '캡 공간': 5, '베테랑 미니멈': 2, 'DPE': 1, 'BAE': 2, 'NT-MLE': 4, 'TP-MLE': 2, '룸 예외': 3 };   /* DPE: 장애 선수 예외 — 정규시즌 남은 기간 1년(cbax.js) */
 /* 영입 수단 고르기(우리 FA·오퍼시트): 캡 공간 → 미니멈 → BAE(MLE를 아낌) → NT-MLE → TP-MLE → 룸 예외. yrs가 있으면 그 기간을 허용하는 수단만 */
 function excPick(t, sal, yrs, pay, hold, y, minS) {
   const k = price(y), F = excFree(t, y), e = 1e-6, C = [];
   if (pay + hold + sal <= P.CAP * k + e) C.push('캡 공간');
   if (minS != null && sal <= minS * 1.001 + e) C.push('베테랑 미니멈');
+  if (typeof dpeLeft === 'function' && dpeLeft(t, y) >= sal - e) C.push('DPE');
   if (F.bae >= sal - e && pay + sal <= P.AP1 * k + e) C.push('BAE');
   if (F.nt >= sal - e && pay + sal <= P.AP1 * k + e) C.push('NT-MLE');
   else if (F.tp >= sal - e && pay + sal <= P.AP2 * k + e) C.push('TP-MLE');
@@ -208,6 +209,7 @@ function excUse(t, how, sal, y = G.year) {
   else if (how === 'BAE' || how === 'bae') { L.bae += sal; (G.baeY || (G.baeY = {}))[t] = y; if (y === G.year) hcSet(t, 1); }
   else if (how === 'NT-MLE' || how === 'TP-MLE' || how === 'ntmle' || how === 'tpmle') { L.mle += sal; if (t === G.user) G.mleUsed = true; if (y === G.year) hcSet(t, L.mle > P.TPMLE * k + 1e-6 ? 1 : 2); }
   else if (how === '룸 예외' || how === 'rmle') L.rm += sal;
+  else if (how === 'DPE' && typeof dpeUse === 'function') dpeUse(t, sal);
 }
 function tradeMatchErr(t, inS, outS, nOut, payAfter, maxOut = outS, inAll = inS) {   /* t가 inS(매칭용 — 최저 연봉 예외 영입 제외)를 받고 outS(nOut명, 그중 최고 연봉 maxOut)를 보낸 뒤 연봉 payAfter — 위반이면 사유, 아니면 null. 하드캡은 최저 연봉 영입도 포함(inAll) */
   const k = price(G.year), e = 1e-6;
@@ -647,7 +649,7 @@ function offseasonRest(inst) {
   if (typeof twOffseasonGrow === 'function') twOffseasonGrow();
   if (typeof dr2AI === 'function') dr2AI();   // 2라운드 지명자 진로(정식·투웨이) — 투웨이 만료 정리 뒤, AI FA 영입 전   // 정규·FA 성장 뒤에 (방출·전환된 투웨이가 두 번 성장하지 않도록)
   for (const t in G.teams) { const R = G.teams[t]; const sorted = R.map(q => q.est).sort((a, b) => b - a); const coreLine = R.length > 5 ? sorted[4] : 0;
-    for (const p of R.slice()) { if (p.years > 0) continue; if (p.rookie && typeof rkExpTag === 'function') rkExpTag(p);
+    for (const p of R.slice()) { if (p.years > 0) continue; if (p.rookie && typeof rkExpTag === 'function') rkExpTag(p); if (p.sal > 0) { p.lastSal = p.sal; p.lastSalY = Y + 1; }   /* 맥스 105% 기준(wait.js maxFor) */
       const bub = p.flag.includes('거품') ? uni(1.5, 4) : p.flag.includes('폭발') ? uni(.5, 2) : 0;
       const o = marketOffer(p, Y + 1, bub);
       if (+t === G.user) { R.splice(R.indexOf(p), 1); p.team = null; p.prevSal = p.sal; p.sal = o.sal; p.years = o.yrs; p.rookie = false; G.pending.push(p); continue; }
@@ -788,9 +790,9 @@ function boxFor(S, t, pts, ot = 0, pre) {   /* pre: 포제션 엔진이 만든 �
   return boxRec(S, t, act, lines);
 }
 function boxRec(S, t, act, lines) {   /* 박스 한 줄씩 시즌(p.ss)·플레이오프 라운드(p.ps) 누적, 폼·투웨이 출전·소식 */
-  const po = !!S.poOn && typeof poGMPG === 'function';
+  const po = !!S.poOn && typeof poGMPG === 'function', st5 = new Set(po ? [] : lines.map((l, i) => i).sort((a, b) => lines[b].min - lines[a].min || a - b).slice(0, 5));   /* 선발 = 그 경기 출전 분 상위 5명(포제션 엔진 pxSlots와 같은 기준) — QO 선발 기준(rookie.js)에 쓴다 */
   act.forEach((p, i) => { const ln = lines[i]; let ss; if (po) { const R = p.ps = p.ps || []; ss = R[S.poRound || 0] = R[S.poRound || 0] || { g: 0, min: 0, pts: 0, reb: 0, ast: 0, hi: 0 }; } else { ss = p.ss; if (!ss) ss = p.ss = { g: 0, min: 0, pts: 0, reb: 0, ast: 0, hi: 0 }; }
-    ss.g++; if (!po) { if (ln.min >= 20) ss.g20 = (ss.g20 || 0) + 1; else if (ln.min >= 15) ss.g15 = (ss.g15 || 0) + 1; } ss.min += ln.min; ss.pts += ln.pts; ss.reb += ln.reb; ss.ast += ln.ast; ss.hi = Math.max(ss.hi, ln.pts); if (!po) { const f = ss.f10 = ss.f10 || []; f.push([ln.pts, ln.reb, ln.ast]); if (f.length > 10) f.shift(); }   /* 폼: 최근 10경기 박스(§75-A) */ if (!po && p.tw && typeof twPlayed === 'function') twPlayed(p, S);
+    ss.g++; if (!po) { if (st5.has(i)) ss.gs = (ss.gs || 0) + 1; if (ln.min >= 20) ss.g20 = (ss.g20 || 0) + 1; else if (ln.min >= 15) ss.g15 = (ss.g15 || 0) + 1; } ss.min += ln.min; ss.pts += ln.pts; ss.reb += ln.reb; ss.ast += ln.ast; ss.hi = Math.max(ss.hi, ln.pts); if (!po) { const f = ss.f10 = ss.f10 || []; f.push([ln.pts, ln.reb, ln.ast]); if (f.length > 10) f.shift(); }   /* 폼: 최근 10경기 박스(§75-A) */ if (!po && p.tw && typeof twPlayed === 'function') twPlayed(p, S);
     if (ln.fga != null) { ss.gx = (ss.gx || 0) + 1; for (const f of ['fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta', 'stl', 'blk', 'tov', 'pf']) ss[f] = (ss[f] || 0) + ln[f]; if (ln.orb != null) ss.oreb = (ss.oreb || 0) + ln.orb; if (ln.fo) ss.fo = (ss.fo || 0) + 1; }
     if (po) return;   // 플레이오프는 라운드 공개 전에 소식을 내지 않는다
     if (ln.pts >= 40) say(`${p.name}(${ABBR[t]}) ${ln.pts}점 폭발!`, 'hot'); else if (ln.pts >= 10 && ln.reb >= 10 && ln.ast >= 10) say(`${p.name}(${ABBR[t]}) 트리플더블 ${ln.pts}-${ln.reb}-${ln.ast}`, 'hot'); });

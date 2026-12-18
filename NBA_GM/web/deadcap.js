@@ -37,43 +37,45 @@ function guarAmts(p) {   // 현재 시즌부터 잔여 보장 연봉표(명목 $
   if (p.sched && p.sched.length && Math.abs(p.sal - p.sched[0]) < 1e-6) { const a = p.sched.slice(0, n); while (a.length < n) a.push(a[a.length - 1]); return a; }
   return [...Array(n).keys()].map(i => p.sal * (p.rookie || i === 0 ? 1 : Math.pow(raiseOf(p), i)));
 }
-function waivePlan(p, mode, pct) {   // mode: 'plain' | 'stretch' | 'buyout'(pct: 지급 비율)
+function waivePlan(p, mode, pct, t = p && p.team) {   // mode: 'plain' | 'stretch' | 'buyout'(pct: 지급 비율). 스트레치가 안 되면(9월 뒤 마지막 해·15% 한도, cbax.js) 일반 방출 계획 + noStr 사유
   if (!(p.sal > 0)) return { ng: true, amts: [], total: 0, orig: 0 };
   if (mode !== 'buyout' && guarNG(p)) return { ng: true, amts: [], total: 0, orig: 0 };
   const a = guarAmts(p), T = a.reduce((x, y) => x + y, 0);
   if (mode === 'buyout') { const q = clamp(pct, 0, 1); return { ng: false, amts: a.map(x => x * q), total: T * q, orig: T, buyout: true }; }
-  if (mode === 'stretch') { const y = 2 * a.length + 1; return { ng: false, amts: Array(y).fill(T / y), total: T, orig: T, stretch: true }; }
+  if (mode === 'stretch') { const s = typeof strPlan === 'function' ? strPlan(a) : Array(2 * a.length + 1).fill(T / (2 * a.length + 1)), why = !s ? '9월 1일 뒤에는 마지막 해 계약을 스트레치할 수 없습니다(7~8월 방출만 올해 연봉까지 나눌 수 있습니다).' : typeof strLimErr === 'function' && typeof t === 'number' ? strLimErr(t, s) : null;
+    if (!why) return { ng: false, amts: s, total: T, orig: T, stretch: true }; return { ng: false, amts: a, total: T, orig: T, noStr: why }; }
   return { ng: false, amts: a, total: T, orig: T };
 }
 // 로스터에서 내보내는 공통 처리 (우리·AI 모두): 데드캡 기록, FA 풀로
 function cutPlayer(t, p, o = {}) {
-  const R = G.teams[t], i = R.indexOf(p); if (i < 0) return null; const plan = o.plan || waivePlan(p, o.stretch ? 'stretch' : 'plain'), prev = p.sal;
+  const R = G.teams[t], i = R.indexOf(p); if (i < 0) return null; const plan = o.plan || waivePlan(p, o.stretch ? 'stretch' : 'plain', null, t), prev = p.sal;
   R.splice(i, 1); if (G.S && typeof glaBack === 'function') glaBack(G.S, p);   /* G리그 파견 중 방출되면 파견도 그날로 끝 */
   if (p.td) { if (!o.kind) o.kind = 'td'; p.tdBan = { y: G.year, t, end: p.td.end }; delete p.td; p.hship = null; p.pro = null; }   /* 10일 계약 조기 종료: 남은 날도 지급(전액 보장), 기간 안 재계약 불가 */
   const wv = typeof wvOn === 'function' && wvOn(t, p, o) ? wvSnap(p) : null;   /* 웨이버(cdetail.js): 48시간 동안 다른 팀이 계약째 클레임할 수 있다 */
-  p.team = null; p.sal = 0; p.years = 0; p.sched = null; delete p.mxNo; delete p.kick; if (!wv) G.fa.push(p); let e = null;
+  p.team = null; p.sal = 0; p.years = 0; p.sched = null; delete p.mxNo; delete p.kick; if (typeof dOrd === 'function') p.cutD = dOrd(); if (!wv) G.fa.push(p); let e = null;   /* cutD: 재영입 금지(cbax.js rqSignBan) */
   if (!plan.ng && plan.total > 1e-9) e = addDead(t, p, plan.amts, plan.buyout ? 'buyout' : plan.stretch ? 'stretch' : (o.kind || 'waive'), plan.orig);
   if (wv) wvPut(t, p, wv, e);
   if (o.buyout) p.buyout = { y: G.year, prev, from: t }; deadWatch(t); return { plan, entry: e };
 }
 function waiveInfo(p) {
-  const plain = waivePlan(p, 'plain'), st = waivePlan(p, 'stretch'), pay = payroll(me()), tax = P.TAX * price(G.year), cap = capNow(), ob = typeof ensureOwner === 'function' ? ensureOwner() : null;
+  const plain = waivePlan(p, 'plain'), st = waivePlan(p, 'stretch', null, me()), pay = payroll(me()), tax = P.TAX * price(G.year), cap = capNow(), ob = typeof ensureOwner === 'function' ? ensureOwner() : null;
   return { plain, st, ng: plain.ng, pay, after: pay - p.sal + (plain.amts[0] || 0), afterSt: pay - p.sal + (st.amts[0] || 0), tax, cap, ob, boOk: !plain.ng && plain.total >= BO_MIN * price(G.year) && !['po', 'draft'].includes(G.phase) };
 }
 function dumpMsg(p, plan) {
   if (plan.ng) return `${p.name} 방출 — 비보장 캠프 계약이라 데드캡이 없습니다.`;
-  if (plan.stretch) return `${p.name} 스트레치 방출 — 잔여 보장 ${fmt(plan.total)}을(를) ${plan.amts.length}시즌에 걸쳐 매년 ${fmt(plan.amts[0])}씩 데드캡으로 안고 갑니다.`;
+  if (plan.stretch) return `${p.name} 스트레치 방출 — 잔여 보장 ${fmt(plan.total)}을(를) ${plan.amts.length}시즌에 걸쳐 ${plan.amts.length > 1 && Math.abs(plan.amts[0] - plan.amts[1]) > 1e-6 ? `올해 ${fmt(plan.amts[0])}, 이후 매년 ${fmt(plan.amts[1])}씩` : `매년 ${fmt(plan.amts[0])}씩`} 데드캡으로 안고 갑니다.`;
   return `${p.name} 방출 — 잔여 보장 ${fmt(plan.total)}이(가) ${plan.amts.length}시즌 동안 데드캡으로 남습니다(올해 ${fmt(plan.amts[0])}).`;
 }
 function waive(pid, mode) {
   const t = me(), R = G.teams[t], p = R.find(q => q.id === pid); if (!p) return { ok: false, msg: '우리 팀 선수가 아닙니다.' };
   if (R.length <= 13 && G.phase === 'reg') return { ok: false, msg: '시즌 중 로스터는 최소 13명입니다.' }; if (G.over) return { ok: false, msg: '더 이상 단장이 아닙니다.' };
   if (mode === 'stretch' && guarNG(p)) mode = 'plain';
-  const plan = waivePlan(p, mode === 'stretch' ? 'stretch' : 'plain'), name = p.name; cutPlayer(t, p, { plan }); assignRoles(t);
+  const plan = waivePlan(p, mode === 'stretch' ? 'stretch' : 'plain', null, t), name = p.name; if (plan.noStr) return { ok: false, msg: plan.noStr }; cutPlayer(t, p, { plan }); assignRoles(t);
   if (!plan.ng && typeof finLog === 'function') finLog('dead', `${name} ${plan.stretch ? '스트레치 ' : ''}방출 — 데드캡 ${fmt(plan.total)} (올해 ${fmt(plan.amts[0])}, ${plan.amts.length}시즌)`, -plan.total);
   say(`방출: ${name}${plan.ng ? '' : plan.stretch ? ` (스트레치, 데드캡 ${fmt(plan.amts[0])}×${plan.amts.length}년)` : ` (데드캡 ${fmt(plan.total)})`}`); return { ok: true, msg: dumpMsg({ name }, plan), plan };
 }
 function buyoutBlock(t, p) {   // 바이아웃 시장 영입 제한 (룰_CBA재정 §4: 1차 에이프런 초과 팀 → 이번 시즌 방출 선수 중 방출 전 연봉이 NT-MLE를 넘는 선수 영입 불가. 2차 에이프런 전면 차단은 실제 규정에 없음)
+  if (typeof rqSignBan === 'function' && rqSignBan(p, t)) return `${p.name}은(는) 우리가 트레이드로 보낸 뒤 방출된 선수라 트레이드 1년 뒤까지 다시 계약할 수 없습니다.`;
   if (!p.buyout || p.buyout.y !== G.year) return null; const k = price(G.year), pay = payroll(t);
   if (pay > P.AP1 * k && p.buyout.prev > P.NTMLE * k) return `1차 에이프런 초과 팀은 방출 전 연봉이 NT-MLE(${fmt(P.NTMLE * k)})를 넘는 선수를 영입할 수 없습니다(방출 전 ${fmt(p.buyout.prev)}).`;
   return null;

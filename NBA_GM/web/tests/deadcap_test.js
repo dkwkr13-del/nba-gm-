@@ -21,8 +21,8 @@ const { chromium } = require('playwright'); const path = require('path');
       runTo('reg'); G.S.day = 12; while (G.teams[t].length < 15) G.teams[t].push(makeFiller(t)); const b2 = mk(t, P.MINSAL * k, 1); const r2 = waive(b2.id);
       const hi = (() => { fresh(); const t2 = me(), k2 = price(G.year); const c = mk(t2, 6 * k2, 1); const r = waive(c.id); return deadOf(t2) > 0 && !/비보장/.test(r.msg); })();
       ok('D2', pre && free && r2.ok && deadOf(t) > 0 && /데드캡/.test(r2.msg) && hi, `프리시즌 최저급 1년: 비용 없음(${free}); 정규시즌 같은 계약: 데드캡 ${fmt(deadOf(t))}; 프리시즌이라도 6M 계약은 보장(${hi})`); }
-    // D3 스트레치: 잔여 2시즌 $20M×2 → 5시즌 매년 $8M (룰 문서 예시), 올해 부담 감소·총액 동일
-    { fresh(); t = me(); k = price(G.year); runTo('reg'); G.S.day = 5; const p = mk(t, 20 * k, 2, { rookie: true }), pay0 = payroll(t), plan = waivePlan(p, 'stretch'), plain = waivePlan(p, 'plain');
+    // D3 스트레치(7월 방출): 잔여 2시즌 $20M×2 → 5시즌 매년 $8M (룰 문서 예시), 올해 부담 감소·총액 동일
+    { fresh(); t = me(); k = price(G.year); G.phase = 'off'; G.t = 1; const p = mk(t, 20 * k, 2, { rookie: true }), pay0 = payroll(t), plan = waivePlan(p, 'stretch'), plain = waivePlan(p, 'plain');
       const r = waive(p.id, 'stretch'), e = deadList(t)[0];
       ok('D3', plan.amts.length === 5 && near(plan.amts[0], 8 * k, 1e-9) && near(plan.total, 40 * k, 1e-9) && near(plain.total, plan.total) && r.ok && e.kind === 'stretch' && e.amts.length === 5 && near(payroll(t), pay0 - 20 * k + 8 * k, 1e-9) && near(e.amts.reduce((a, b2) => a + b2, 0), 40 * k, 1e-9),
         `20M×2년 스트레치: ${e.amts.length}시즌 × ${fmt(e.amts[0])} (총 ${fmt(e.amts.reduce((a, b2) => a + b2, 0))}), 올해 페이롤 −${fmt(12 * k)} 절감`); }
@@ -69,8 +69,8 @@ const { chromium } = require('playwright'); const path = require('path');
     // D12 AI 로스터 정리·재정 위기 연봉 정리가 데드캡을 남김
     { fresh(); t = me(); k = price(G.year); const q = (t + 1) % 30, R = G.teams[q]; const p = R.slice().sort((a, b2) => a.est - b2.est)[0]; Object.assign(p, { sal: 9 * k, years: 2, sched: null, rookie: false }); const pay0 = payroll(q); cutPlayer(q, p, { kind: 'cut' });
       ok('D12a', deadOf(q) > 0 && near(payroll(q), pay0, 1e-9) && deadList(q)[0].kind === 'cut' && (G.fa.includes(p) || (G.wv || []).some(w => w.p === p)), `AI 구단 보장 계약 정리(FA 또는 웨이버 48시간) → 데드캡 ${fmt(deadOf(q))}, 페이롤 불변`);
-      const q2 = (t + 2) % 30, R2 = G.teams[q2]; ensureFin(); finAIg(q2).grade = 'C'; finAIg(q2).bad = 2; const v = R2.slice().sort((a, b2) => a.est - b2.est).slice(0, 6).sort((a, b2) => b2.sal - a.sal)[0]; Object.assign(v, { sal: payroll(q2) * 0 + aiPayCap(q2, G.year) + 5, years: 3, sched: null, rookie: false }); const n0 = R2.length; finAISeason();
-      const e = deadList(q2); ok('D12b', R2.length === n0 - 1 && e.length >= 1 && e[0].kind === 'stretch' && e[0].amts.length === 7, `재정 위기(C) AI 구단의 연봉 정리는 스트레치(3년 잔여 → ${e[0] ? e[0].amts.length : 0}시즌 분할)`); }
+      const q2 = (t + 2) % 30, R2 = G.teams[q2]; ensureFin(); finAIg(q2).grade = 'C'; finAIg(q2).bad = 2; const v = R2.slice().sort((a, b2) => a.est - b2.est).slice(0, 6).sort((a, b2) => b2.sal - a.sal)[0]; Object.assign(v, { sal: Math.max(v.sal, aiPayCap(q2, G.year) - (payroll(q2) - v.sal) + 5), years: 3, sched: null, rookie: false });   /* 페이롤이 AI 상한을 막 넘게(스트레치 15% 한도 안의 실제 연봉 수준) */ const n0 = R2.length, vs = v.sal; finAISeason();
+      const e = deadList(q2); ok('D12b', R2.length === n0 - 1 && e.length >= 1 && e[0].kind === 'stretch' && e[0].amts.length === 6 && near(e[0].amts[0], vs, .01), `재정 위기(C) AI 구단의 프리시즌 연봉 정리는 스트레치(9월 뒤 방출: 올해 그대로 + 남은 2년 → 5시즌, ${e[0] ? e[0].amts.length : 0}칸)`); }
     // D13 오프시즌 로스터 정리(15명 초과): 보장 계약은 데드캡을 남김. 우리 자동 방출도 동일
     { fresh(); t = me(); k = price(G.year); const R = G.teams[t]; while (R.length < 15) R.push(makeFiller(t)); const x = makeFiller(t); Object.assign(x, { sal: 6 * k, years: 2, est: 30, ovr: 30, sched: null, rookie: false, team: t }); R.push(x); const pay0 = payroll(t); normalizeUser();
       ok('D13', R.length === 15 && !R.includes(x) && deadOf(t) > 0 && near(payroll(t), pay0, 1e-9) && G.autoCut.includes(x.name), `16번째 선수 자동 정리 → 데드캡 ${fmt(deadOf(t))}(보장 6M×2년), 페이롤 불변`); }
@@ -78,8 +78,8 @@ const { chromium } = require('playwright'); const path = require('path');
     { fresh(); t = me(); k = price(G.year); const base = finStatement({ W: 41, L: 41, made: false, round: -1, champ: false, payAvg: 170, payEnd: 170 }), sp = finStatement({ W: 41, L: 41, made: false, round: -1, champ: false, payAvg: 170, deadAvg: 12, payEnd: 170 });
       ok('D14', near(sp.exp.dead, 12) && near(sp.exp.pay, 158) && near(sp.X, base.X, 1e-9), `지출: 선수 ${fmt(sp.exp.pay)} + 데드캡 ${fmt(sp.exp.dead)} (합계 불변)`); }
     // D15 구단주 상한: 데드캡도 페이롤 상한을 차지 → 같은 방출 뒤 영입 여유 변화 없음, 스트레치는 올해 여유↑
-    { fresh(); t = me(); k = price(G.year); runTo('reg'); G.S.day = 5; const p = mk(t, 25 * k, 2, { rookie: true }), o = ensureOwner(); o.pay = payroll(t) + 2; const gate0 = ownerGate(30 * k).ok; waive(p.id, 'stretch'); const room = o.pay - payroll(t);
-      ok('D15', !gate0 && room > 2 && near(room, 2 + 25 * k - 10 * k, 1e-6), `스트레치로 올해 상한 여유 +${fmt(15 * k)} (25M×2년 → 5시즌 10M)`); }
+    { fresh(); t = me(); k = price(G.year); G.phase = 'off'; G.t = 1; const p = mk(t, 25 * k, 2, { rookie: true }),   /* 7월 방출만 올해 연봉까지 나눈다(cbax.js) */ o = ensureOwner(); o.pay = payroll(t) + 2; const gate0 = ownerGate(30 * k).ok; waive(p.id, 'stretch'); const room = o.pay - payroll(t);
+      ok('D15', !gate0 && room > 2 && near(room, 2 + 25 * k - 10 * k, 1e-6), `7월 스트레치로 올해 상한 여유 +${fmt(15 * k)} (25M×2년 → 5시즌 10M)`); }
     // D16 저장·기존 세이브: JSON 왕복 유지, G.dead 없는 세이브도 정상
     { fresh(); t = me(); k = price(G.year); addDead(t, { id: 999993, name: 'S' }, [5, 4, 3], 'waive', 12); const g2 = JSON.parse(JSON.stringify(G)); G = g2; const okA = deadOf(t) === 5 && deadList(t)[0].amts.length === 3; delete G.dead; delete G.did; const okB = deadOf(t) === 0 && deadList(t).length === 0 && payroll(t) === G.teams[t].reduce((a, p) => a + p.sal, 0);
       const p = G.teams[t][0]; Object.assign(p, { sal: 7 * k, years: 2, sched: null, rookie: false }); const r = waive(p.id); ok('D16', okA && okB && r.ok && deadList(t).length === 1, '저장 왕복 후 데드캡 유지, 원장 없는 구 세이브는 0으로 처리하고 이후 방출이 정상 기록'); }
