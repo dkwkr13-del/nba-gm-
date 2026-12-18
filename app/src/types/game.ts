@@ -1313,6 +1313,10 @@ export interface RookieCeilingProfile {
   currentEstimate: string;
   trajectoryNote: string;
   confidenceStage: '초기 윤곽 (1년차)' | '성장 곡선 확인 (2년차)' | '실링 윤곽 확정 (3년차+)';
+  /** Phase 23: 지명 당시 공개 OVR (붐/버스트 회고용 · 공개 정보) */
+  draftOvr?: number;
+  /** Phase 23: 지명 당시 예상 스타일(드래프트 템플릿 코드 · 공개 정보, 성공 보장 아님) */
+  draftTemplate?: string;
 }
 
 export interface ScoutStaffMember {

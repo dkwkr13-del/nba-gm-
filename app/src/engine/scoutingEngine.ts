@@ -726,6 +726,8 @@ export function buildInitialRookieCeiling(
     currentEstimate: initialEstimate,
     confidenceStage: '초기 윤곽 (1년차)',
     trajectoryNote: `${draftYear}년 1라운드 #${draftPick} 지명 신인 — 데뷔 시즌 실전 적응을 거치며 진짜 실링 윤곽이 점진적으로 드러납니다.`,
+    draftOvr: prospect.ovr,
+    draftTemplate: prospect.archetypeCode,
   };
 }
 

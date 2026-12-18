@@ -23,6 +23,7 @@ import { computeTeamStaffSynergy, ensureTeamStaff } from '../engine/frontOfficeE
 import { useGameStore } from '../store/gameStore';
 import type { TrainingFocus } from '../types/game';
 import { PreseasonProgressionCard } from './PreseasonProgressionCard';
+import { DraftRetroReportCard } from './DraftRetroReportCard';
 import { getOvrTier } from '../utils/format';
 
 export function DevelopmentTab() {
@@ -504,6 +505,9 @@ export function DevelopmentTab() {
           </div>
         </div>
       </div>
+
+      {/* Phase 23: 드래프트 붐/버스트 회고 리포트 */}
+      <DraftRetroReportCard />
     </div>
   );
 }
