@@ -24,6 +24,7 @@ import type {
   TenDayContractInfo,
   TradedPlayerException,
 } from '../types/game';
+import { computeTeamOvr } from '../utils/format';
 
 /** YYYY-MM-DD 문자열에 N일을 더한다 (UTC 기준, 타임존 오차 없음) */
 export function addCalendarDays(dateStr: string, days: number): string {
@@ -1805,5 +1806,391 @@ export function processExpiredTenDayContracts(params: {
     inboxMessages,
   };
 }
+
+// ============================================================================
+// 11. Phase 28 · AI 구단 자율 10일/하드십 긴급 영입 & DPE 신청·활용 엔진
+// ============================================================================
+
+export interface AiEmergencyRosterEvent {
+  id: string;
+  type: 'dpe_granted' | 'dpe_signed' | 'hardship_10day' | 'regular_10day';
+  teamId: string;
+  teamAbbr: string;
+  teamName: string;
+  playerName: string;
+  playerPos: string;
+  playerOvr: number;
+  salary: number;
+  detail: string;
+  date: string;
+}
+
+function posOverlapScore(faPos: string, neededPositions: string[]): number {
+  if (neededPositions.length === 0) return 0;
+  const faTokens = faPos.toUpperCase().split(/[\s/-]+/).filter(Boolean);
+  for (const np of neededPositions) {
+    const nTokens = np.toUpperCase().split(/[\s/-]+/).filter(Boolean);
+    if (faTokens.some((tok) => nTokens.includes(tok))) return 3.5;
+  }
+  return 0;
+}
+
+/**
+ * 29개 AI 구단이 시즌 중 자율적으로:
+ *  1) 시즌 아웃급 장기 부상 발생 시 1월 15일 전 NBA 사무국에 DPE 신청·발급
+ *  2) 컨텐더/플레이오프권 AI 구단이 3월 10일 전 활성 DPE로 즉시 전력 FA 1년 계약 영입
+ *  3) 4명+ 장기 부상 시 하드십(16~17인, 1월 5일 전에도 허용) 또는 1월 5일 이후 로스터 공백 시
+ *     일반 10일 단기 계약으로 포지션 보강 (동일 선수 2회 상한 · 만료 자동 회수 완벽 연동)
+ * 사용자 구단(userTeamId)은 절대 자동 변경하지 않는다.
+ */
+export function processAiEmergencyRosterMoves(params: {
+  teams: Team[];
+  freeAgents: FreeAgent[];
+  currentDate: string;
+  seasonStartYear: number;
+  cba: CBAConfig;
+  userTeamId: string | null;
+  enforceSecondApron?: boolean;
+  maxSigningsPerTick?: number;
+}): {
+  teams: Team[];
+  freeAgents: FreeAgent[];
+  logs: ActivityLog[];
+  events: AiEmergencyRosterEvent[];
+} {
+  const {
+    teams,
+    freeAgents,
+    currentDate,
+    seasonStartYear,
+    cba,
+    userTeamId,
+    enforceSecondApron = true,
+    maxSigningsPerTick = 2,
+  } = params;
+
+  const seasonOpen = `${seasonStartYear}-10-20`;
+  const regularClose = `${seasonStartYear + 1}-04-10`;
+  if (currentDate < seasonOpen || currentDate > regularClose) {
+    return { teams, freeAgents, logs: [], events: [] };
+  }
+
+  const tenDayOpen = getTenDayOpenDate(seasonStartYear);
+  const tenDayClose = getTenDayCloseDate(seasonStartYear);
+  const logs: ActivityLog[] = [];
+  const events: AiEmergencyRosterEvent[] = [];
+
+  let anyChanged = false;
+  const workingTeams = teams.map((t) => t);
+  const workingFAs = [...freeAgents];
+  let signingsDone = 0;
+
+  // 1) AI DPE 신청 (1월 15일 이전, 시즌 아웃 부상자 보유 2nd Apron 미만 구단)
+  for (let i = 0; i < workingTeams.length; i++) {
+    const team = workingTeams[i];
+    if (team.id === userTeamId) continue;
+
+    const scan = getDpeEligibleInjuredPlayers({
+      team,
+      currentDate,
+      seasonStartYear,
+      cba,
+      enforceSecondApron,
+    });
+    if (!scan.applicationOpen) continue;
+
+    const bestCandidate = scan.candidates
+      .filter((c) => c.eligible && c.projectedAmount >= cba.vetMinCapHit)
+      .sort((a, b) => b.projectedAmount - a.projectedAmount)[0];
+    if (!bestCandidate) continue;
+
+    const app = evaluateDpeApplication({
+      team,
+      injuredPlayerId: bestCandidate.player.id,
+      currentDate,
+      seasonStartYear,
+      cba,
+      enforceSecondApron,
+    });
+    if (!app.approved || !app.dpe) continue;
+
+    anyChanged = true;
+    workingTeams[i] = {
+      ...team,
+      disabledPlayerException: app.dpe,
+    };
+    const amtLabel = `$${(app.dpe.amount / 1_000_000).toFixed(2)}M`;
+    logs.push({
+      id: `log-ai-dpe-grant-${team.id}-${currentDate}`,
+      date: currentDate,
+      type: 'system',
+      message: `🏥 [AI DPE 승인] ${team.abbr}, ${bestCandidate.player.name} 시즌 아웃 부상으로 ${amtLabel} 부상 예외조항 발급 (만료 ${app.dpe.expiresDate})`,
+    });
+    events.push({
+      id: `ev-ai-dpe-grant-${team.id}-${bestCandidate.player.id}-${currentDate}`,
+      type: 'dpe_granted',
+      teamId: team.id,
+      teamAbbr: team.abbr,
+      teamName: team.name,
+      playerName: bestCandidate.player.name,
+      playerPos: bestCandidate.player.pos,
+      playerOvr: bestCandidate.player.ovr,
+      salary: app.dpe.amount,
+      detail: `${bestCandidate.player.name} 시즌 아웃으로 ${amtLabel} DPE 승인 (${app.dpe.expiresDate}까지 사용 가능)`,
+      date: currentDate,
+    });
+  }
+
+  // 2) AI DPE 활용 FA 1년 계약 영입 (3월 10일 이전 · 컨텐더/플레이오프 경쟁 구단 우선)
+  for (let i = 0; i < workingTeams.length && signingsDone < maxSigningsPerTick; i++) {
+    const team = workingTeams[i];
+    if (team.id === userTeamId) continue;
+
+    const stdCount = team.players.filter((p) => !p.isTwoWay).length;
+    if (stdCount >= 15) continue;
+
+    const dpeCheck = getActiveDpe({
+      team,
+      cba,
+      currentDate,
+      enforceSecondApron,
+    });
+    if (!dpeCheck.dpe || !dpeCheck.usable) continue;
+
+    const gp = (team.wins ?? 0) + (team.losses ?? 0);
+    const winPct = gp > 0 ? (team.wins ?? 0) / gp : 0.5;
+    const isContending =
+      team.gm.direction.includes('Contender') ||
+      team.gm.direction.includes('Playoff') ||
+      winPct >= 0.44 ||
+      stdCount <= 13;
+    if (!isContending) continue;
+
+    const injuredDpePlayer = team.players.find((p) => p.id === dpeCheck.dpe!.injuredPlayerId);
+    const neededPos = injuredDpePlayer ? [injuredDpePlayer.pos] : [];
+
+    // DPE 한도 내 영입 가능한 최상위 즉시전력 FA 선택
+    let bestFaIdx = -1;
+    let bestScore = -1;
+    let bestSalary = 0;
+
+    for (let j = 0; j < workingFAs.length; j++) {
+      const fa = workingFAs[j];
+      if (fa.ovr < 73) continue;
+      if (fa.askingSalary > dpeCheck.dpe.amount + 100_000) continue;
+      const signSalary = Math.min(dpeCheck.dpe.amount, Math.max(cba.vetMinCapHit, fa.askingSalary));
+      const salCheck = getActiveDpe({
+        team,
+        cba,
+        currentDate,
+        enforceSecondApron,
+        incomingSalary: signSalary,
+      });
+      if (!salCheck.usable) continue;
+
+      const score = fa.ovr + posOverlapScore(fa.pos, neededPos) - (fa.age >= 35 ? 1.5 : 0);
+      if (score > bestScore) {
+        bestScore = score;
+        bestFaIdx = j;
+        bestSalary = signSalary;
+      }
+    }
+
+    if (bestFaIdx < 0) continue;
+
+    const chosen = workingFAs.splice(bestFaIdx, 1)[0];
+    const newPlayer: Player = {
+      id: `p-ai-dpe-${team.id}-${chosen.id}-${currentDate}`,
+      name: chosen.name,
+      pos: chosen.pos,
+      age: chosen.age,
+      yos: chosen.yos ?? Math.max(1, chosen.age - 20),
+      salary: bestSalary,
+      contract: '1yr (DPE)',
+      draft: chosen.draft,
+      isTwoWay: false,
+      isExpiring: true,
+      ovr: chosen.ovr,
+      ratings: structuredClone(chosen.ratings),
+      subRatings: chosen.subRatings ? structuredClone(chosen.subRatings) : undefined,
+      badges: chosen.badges ? structuredClone(chosen.badges) : undefined,
+      hiddenProfile: chosen.hiddenProfile ? structuredClone(chosen.hiddenProfile) : undefined,
+      injury: null,
+      rookieMeta: chosen.rookieMeta ? structuredClone(chosen.rookieMeta) : undefined,
+      archetypeState: chosen.archetypeState ? structuredClone(chosen.archetypeState) : undefined,
+      hiddenArchetypes: chosen.hiddenArchetypes ? structuredClone(chosen.hiddenArchetypes) : undefined,
+      tradeRestriction: buildFaTradeRestriction({
+        signedDate: currentDate,
+        seasonStartYear,
+        exceptionUsed: 'non_tax_mle',
+        newSalary: bestSalary,
+        teamOverCap: team.payroll >= cba.salaryCap,
+      }),
+    };
+
+    const nextPlayers = [...team.players, newPlayer];
+    const nextPayroll = nextPlayers.filter((p) => !p.isTwoWay).reduce((s, p) => s + p.salary, 0);
+    anyChanged = true;
+    signingsDone += 1;
+    workingTeams[i] = {
+      ...team,
+      players: nextPlayers,
+      payroll: nextPayroll,
+      teamOvr: computeTeamOvr(nextPlayers),
+      disabledPlayerException: { ...dpeCheck.dpe, used: true },
+    };
+
+    const salLabel = `$${(bestSalary / 1_000_000).toFixed(2)}M`;
+    logs.push({
+      id: `log-ai-dpe-sign-${team.id}-${chosen.id}-${currentDate}`,
+      date: currentDate,
+      type: 'signing',
+      message: `🩺 [AI DPE 영입] ${team.abbr}, 부상 예외조항(${salLabel})으로 ${chosen.name} (${chosen.pos} · OVR ${chosen.ovr}) 1년 계약 체결`,
+    });
+    events.push({
+      id: `ev-ai-dpe-sign-${team.id}-${chosen.id}-${currentDate}`,
+      type: 'dpe_signed',
+      teamId: team.id,
+      teamAbbr: team.abbr,
+      teamName: team.name,
+      playerName: chosen.name,
+      playerPos: chosen.pos,
+      playerOvr: chosen.ovr,
+      salary: bestSalary,
+      detail: `${dpeCheck.dpe.injuredPlayerName} 대체 자원으로 DPE ${salLabel} 1년 계약 영입`,
+      date: currentDate,
+    });
+  }
+
+  // 3) AI 하드십(16~17인 · 1월 5일 전에도 허용) & 일반 10일 단기 계약 긴급 영입
+  for (let i = 0; i < workingTeams.length && signingsDone < maxSigningsPerTick; i++) {
+    const team = workingTeams[i];
+    if (team.id === userTeamId) continue;
+
+    const hardship = getTeamHardshipStatus(team);
+    const stdCount = team.players.filter((p) => !p.isTwoWay).length;
+    const injuredStd = team.players.filter((p) => !p.isTwoWay && p.injury && p.injury.gamesOut >= 2);
+
+    const needsHardship = hardship.active && hardship.availableHardshipSlots > 0;
+    const needsRegular10Day =
+      !needsHardship &&
+      currentDate >= tenDayOpen &&
+      currentDate <= tenDayClose &&
+      stdCount < 15 &&
+      (injuredStd.length >= 2 || stdCount <= 13);
+
+    if (!needsHardship && !needsRegular10Day) continue;
+
+    const neededPos = injuredStd.map((p) => p.pos);
+    let bestFaIdx = -1;
+    let bestScore = -1;
+    let bestCheck: TenDayEligibilityCheck | null = null;
+
+    for (let j = 0; j < workingFAs.length; j++) {
+      const fa = workingFAs[j];
+      // 스타급 FA는 10일 계약 대상에서 제외해 NBA 현실성 유지
+      if (fa.ovr > 80 || fa.askingSalary > cba.nonTaxMle * 1.15) continue;
+      const chk = canSignTenDayContract({
+        team,
+        faName: fa.name,
+        currentDate,
+        seasonStartYear,
+        cba,
+      });
+      if (!chk.eligible) continue;
+
+      const score = fa.ovr + posOverlapScore(fa.pos, neededPos) - (fa.age >= 36 ? 2 : 0);
+      if (score > bestScore) {
+        bestScore = score;
+        bestFaIdx = j;
+        bestCheck = chk;
+      }
+    }
+
+    if (bestFaIdx < 0 || !bestCheck) continue;
+
+    const chosen = workingFAs.splice(bestFaIdx, 1)[0];
+    const tdInfo: TenDayContractInfo = {
+      signedDate: currentDate,
+      expiresDate: bestCheck.expiresDate,
+      stintNumber: bestCheck.nextStint,
+      isHardship: bestCheck.isHardship,
+      proratedSalary: bestCheck.proratedSalary,
+      gamesPlayedOnDeal: 0,
+    };
+    const newPlayer: Player = {
+      id: `p-ai-10d-${team.id}-${chosen.id}-${currentDate}`,
+      name: chosen.name,
+      pos: chosen.pos,
+      age: chosen.age,
+      yos: chosen.yos ?? Math.max(1, chosen.age - 20),
+      salary: bestCheck.proratedSalary,
+      contract: bestCheck.isHardship ? '하드십 10일' : `${bestCheck.nextStint}차 10일`,
+      draft: chosen.draft,
+      isTwoWay: false,
+      isExpiring: true,
+      ovr: chosen.ovr,
+      ratings: structuredClone(chosen.ratings),
+      subRatings: chosen.subRatings ? structuredClone(chosen.subRatings) : undefined,
+      badges: chosen.badges ? structuredClone(chosen.badges) : undefined,
+      hiddenProfile: chosen.hiddenProfile ? structuredClone(chosen.hiddenProfile) : undefined,
+      injury: null,
+      rookieMeta: chosen.rookieMeta ? structuredClone(chosen.rookieMeta) : undefined,
+      archetypeState: chosen.archetypeState ? structuredClone(chosen.archetypeState) : undefined,
+      hiddenArchetypes: chosen.hiddenArchetypes ? structuredClone(chosen.hiddenArchetypes) : undefined,
+      tenDayContract: tdInfo,
+    };
+
+    const nextPlayers = [...team.players, newPlayer];
+    const nextHistory = {
+      ...(team.tenDayHistory ?? {}),
+      [getTenDayPlayerKey(chosen.name)]: bestCheck.nextStint,
+    };
+    const nextPayroll = bestCheck.isHardship
+      ? team.payroll
+      : team.payroll + bestCheck.proratedSalary;
+
+    anyChanged = true;
+    signingsDone += 1;
+    workingTeams[i] = {
+      ...team,
+      players: nextPlayers,
+      payroll: nextPayroll,
+      teamOvr: computeTeamOvr(nextPlayers),
+      tenDayHistory: nextHistory,
+    };
+
+    const label = bestCheck.isHardship
+      ? `하드십 긴급 10일 계약 (${nextPlayers.filter((p) => !p.isTwoWay).length}인 임시 로스터)`
+      : `${bestCheck.nextStint}차 10일 단기 계약`;
+    logs.push({
+      id: `log-ai-10d-${team.id}-${chosen.id}-${currentDate}`,
+      date: currentDate,
+      type: 'signing',
+      message: `🚑 [AI ${bestCheck.isHardship ? '하드십' : '10일 계약'}] ${team.abbr}, ${chosen.name} (${chosen.pos} · OVR ${chosen.ovr}) ${label} 체결 (~${bestCheck.expiresDate})`,
+    });
+    events.push({
+      id: `ev-ai-10d-${team.id}-${chosen.id}-${currentDate}`,
+      type: bestCheck.isHardship ? 'hardship_10day' : 'regular_10day',
+      teamId: team.id,
+      teamAbbr: team.abbr,
+      teamName: team.name,
+      playerName: chosen.name,
+      playerPos: chosen.pos,
+      playerOvr: chosen.ovr,
+      salary: bestCheck.proratedSalary,
+      detail: `${label} (만료 ${bestCheck.expiresDate} · 부상 공백 ${injuredStd.length}명 보강)`,
+      date: currentDate,
+    });
+  }
+
+  return {
+    teams: anyChanged ? workingTeams : teams,
+    freeAgents: anyChanged ? workingFAs : freeAgents,
+    logs,
+    events,
+  };
+}
+
 
 

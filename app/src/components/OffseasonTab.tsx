@@ -5,6 +5,7 @@ import {
   ArrowLeftRight,
   ArrowUp,
   Binoculars,
+  CalendarClock,
   CheckCircle2,
   ClipboardCheck,
   Dices,
@@ -51,7 +52,9 @@ import type {
 } from '../types/game';
 import { formatMoney } from '../utils/format';
 import { DraftTradeModal } from './DraftTradeModal';
+import { OffseasonOptionHub } from './OffseasonOptionHub';
 
+type OffseasonSubView = 'draft' | 'option_hub';
 type BoardViewMode = 'consensus' | 'bigboard' | 'results';
 type StatusFilter = 'all' | 'media' | 'tracking' | 'scouted' | 'workout';
 type ResultsRoundFilter = 'all' | '1' | '2';
@@ -146,6 +149,7 @@ export function OffseasonTab() {
     openPlayerProfile,
   } = useGameStore();
 
+  const [subView, setSubView] = useState<OffseasonSubView>('draft');
   const [boardMode, setBoardMode] = useState<BoardViewMode>('consensus');
   const [stripRound, setStripRound] = useState<1 | 2>(1);
   const [resultsRoundFilter, setResultsRoundFilter] = useState<ResultsRoundFilter>('all');
@@ -427,6 +431,67 @@ export function OffseasonTab() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* Phase 28 · 오프시즌 센터 서브 뷰 전환 바 (드래프트 워룸 vs 6/29 옵션·QO 캡 시뮬레이터) */}
+      <div
+        id="offseason-subview-bar"
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 10,
+          flexWrap: 'wrap',
+          padding: '8px 12px',
+          borderRadius: 'var(--radius-md)',
+          background: 'rgba(17, 24, 39, 0.85)',
+          border: '1px solid var(--border-subtle)',
+        }}
+      >
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <button
+            id="btn-subtab-draft-warroom"
+            type="button"
+            className={`btn btn-sm ${subView === 'draft' ? 'btn-primary' : ''}`}
+            onClick={() => setSubView('draft')}
+          >
+            <GraduationCap size={14} />
+            드래프트 워룸 · 스카우팅
+            {offseason?.stage === 'draft' && (
+              <span className="badge badge-amber font-mono" style={{ marginLeft: 4, fontSize: 10 }}>
+                LIVE #{offseason.currentPickIdx + 1}
+              </span>
+            )}
+          </button>
+          <button
+            id="btn-subtab-option-hub"
+            type="button"
+            className={`btn btn-sm ${subView === 'option_hub' ? 'btn-primary' : 'btn-sky'}`}
+            onClick={() => setSubView('option_hub')}
+          >
+            <CalendarClock size={14} />
+            6/29 옵션 · QO · 캡 시뮬레이터
+            {(offseason?.stage === 'udfa_tw' || offseason?.stage === 'ready_next_season') && !freeAgency && (
+              <span className="badge badge-amber" style={{ marginLeft: 4, fontSize: 10 }}>
+                마감 검토
+              </span>
+            )}
+          </button>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {offseason && (offseason.draftNightTrades?.length ?? 0) > 0 && (
+            <span className="badge badge-amber font-mono">
+              ⚡ 드래프트 당일 트레이드 {offseason.draftNightTrades!.length}건
+            </span>
+          )}
+          <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+            6/24 드래프트 → 6/29 옵션·QO 마감 → 7/1 FA 개막
+          </span>
+        </div>
+      </div>
+
+      {subView === 'option_hub' ? (
+        <OffseasonOptionHub />
+      ) : (
+        <>
       {/* Offseason & Draft Control Banner */}
       <div className="panel">
         <div className="panel-header">
@@ -894,14 +959,93 @@ export function OffseasonTab() {
                   </div>
                 </div>
               </div>
-              <span className="badge badge-green font-mono">
-                UDFA 영입 완료 {offseason.udfaSignedIds.length}명
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span className="badge badge-green font-mono">
+                  UDFA 영입 완료 {offseason.udfaSignedIds.length}명
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-sky"
+                  onClick={() => setSubView('option_hub')}
+                >
+                  <CalendarClock size={13} />
+                  6/29 옵션 · QO 마감 검토 →
+                </button>
+              </div>
             </div>
           ) : (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#4ade80', fontWeight: 600, fontSize: 13 }}>
-              <Sparkles size={16} />
-              {offseason.draftYear} NBA 드래프트(60픽) 및 언드래프트 신인 영입이 완료되었습니다! 상단 버튼으로 다음 시즌을 개막하세요.
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, color: '#4ade80', fontWeight: 600, fontSize: 13 }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Sparkles size={16} />
+                {offseason.draftYear} NBA 드래프트(60픽) 및 언드래프트 신인 영입이 완료되었습니다! 6/29 옵션 마감 후 7/1 FA 시장을 개막하세요.
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm btn-sky"
+                onClick={() => setSubView('option_hub')}
+              >
+                <CalendarClock size={13} />
+                6/29 옵션 · QO 캡 시뮬레이터 열기 →
+              </button>
+            </div>
+          )}
+
+          {/* Phase 28 · 드래프트 당일 실시간 픽 트레이드 속보 티커 (AI-to-AI & 내 구단 포함) */}
+          {offseason && (offseason.draftNightTrades?.length ?? 0) > 0 && (
+            <div
+              id="draft-ai-trades-ticker"
+              style={{
+                padding: '10px 12px',
+                borderRadius: 'var(--radius-sm)',
+                background: 'linear-gradient(135deg, rgba(253, 185, 39, 0.1), rgba(56, 189, 248, 0.08))',
+                border: '1px solid rgba(253, 185, 39, 0.42)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, color: '#fdb927' }}>
+                  <Flame size={14} color="#fdb927" />
+                  드래프트 나이트 실시간 픽 트레이드 속보 ({offseason.draftNightTrades!.length}건)
+                </div>
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  AI 구단 간 실시간 트레이드업 · 미래 보호 1R / 스왑 권리 자동 등록
+                </span>
+              </div>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))',
+                  gap: 8,
+                }}
+              >
+                {offseason.draftNightTrades!.slice(0, 6).map((tr) => (
+                  <div
+                    key={tr.id}
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 6,
+                      background: 'rgba(10, 14, 26, 0.72)',
+                      border: `1px solid ${tr.isAiOnly ? 'rgba(56, 189, 248, 0.35)' : 'rgba(232, 23, 75, 0.48)'}`,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                      <span className={`badge ${tr.isAiOnly ? 'badge-sky' : 'badge-red'} font-mono`} style={{ fontSize: 10 }}>
+                        {tr.isAiOnly ? '⚡ AI 당일 트레이드' : '🔥 내 구단 트레이드'}
+                      </span>
+                      <span className="badge badge-amber font-mono" style={{ fontSize: 10 }}>
+                        #{tr.pickNumber} 픽 이동
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: '#ffffff' }}>{tr.headline}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.4 }}>{tr.details}</div>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
@@ -2188,6 +2332,8 @@ export function OffseasonTab() {
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

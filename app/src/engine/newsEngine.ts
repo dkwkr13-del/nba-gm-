@@ -15,6 +15,7 @@ import type {
   TradeGradeEntry,
 } from '../types/game';
 import { formatMillions } from '../utils/format';
+import type { AiEmergencyRosterEvent } from './cbaRulesEngine';
 
 function hashSeed(input: string): number {
   let h = 2166136261;
@@ -1467,4 +1468,239 @@ export function generateDraftTopPickNews(params: {
 
   return { articles: [art], socialPosts: [social], inboxMessages: [] };
 }
+
+/**
+ * Phase 28: AI 구단의 DPE 발급/영입 및 하드십·10일 단기 계약 긴급 영입을
+ * NBA 뉴스룸 속보 기사 및 인사이더 X(트위터) 포스트로 발행한다.
+ */
+export function generateEmergencyRosterNews(params: {
+  season: string;
+  events: AiEmergencyRosterEvent[];
+}): NewsGenerationBundle {
+  const { season, events } = params;
+  if (events.length === 0) {
+    return { articles: [], socialPosts: [], inboxMessages: [] };
+  }
+
+  const articles: NewsArticle[] = [];
+  const socialPosts: InsiderSocialPost[] = [];
+
+  for (const ev of events.slice(0, 3)) {
+    const beat = getBeatMeta(ev.teamAbbr, ev.teamName);
+    const seed = hashSeed(ev.id);
+    const salLabel = formatMillions(ev.salary);
+
+    if (ev.type === 'dpe_granted') {
+      socialPosts.push({
+        id: `soc-${ev.id}`,
+        date: ev.date,
+        authorName: 'Bobby Marks',
+        handle: '@BobbyMarks42',
+        verified: true,
+        tag: 'INJURY',
+        text: `NBA 사무국이 ${ev.teamName}(${ev.teamAbbr})에 ${ev.playerName} 시즌 아웃 부상에 따른 ${salLabel} 부상 예외조항(DPE)을 공식 승인했습니다. 3월 10일까지 1년 계약 FA 영입·트레이드·웨이버 흡수에 활용할 수 있습니다.`,
+        teamIds: [ev.teamId],
+        playerIds: [],
+        likes: 4100 + (seed % 3200),
+        reposts: 1200 + (seed % 900),
+        replies: [],
+      });
+      articles.push({
+        id: `art-${ev.id}`,
+        date: ev.date,
+        season,
+        category: 'injury',
+        importance: 'standard',
+        outlet: 'ESPN CBA Front Office · Bobby Marks',
+        author: 'Bobby Marks (CBA 전문 분석가)',
+        headline: `🏥 [CBA 속보] ${ev.teamName}(${ev.teamAbbr}), ${ev.playerName} 부상 예외조항(DPE ${salLabel}) 공식 승인`,
+        subheadline: `시즌 아웃 판정 완료 · 3월 10일 전까지 1년 계약 대체 전력 수혈 가능`,
+        body:
+          `NBA 독립 의료진이 ${ev.teamName}(${ev.teamAbbr})의 ${ev.playerName} 선수가 시즌 잔여 일정 복귀가 어렵다고 판정함에 따라, ` +
+          `리그 사무국이 ${salLabel} 규모의 Disabled Player Exception(DPE)을 승인했습니다.\n\n` +
+          `${beat.outlet}은 "${ev.teamAbbr} 프론트오피스가 트레이드 데드라인 및 바이아웃 시장을 겨냥해 즉전감 FA 영입 카드 확보에 성공했다"고 보도했습니다.`,
+        teamIds: [ev.teamId],
+        playerIds: [],
+        tags: ['CBA DPE', '부상 예외조항', ev.teamAbbr],
+        panelComments: [
+          {
+            panelistName: '바비 막스 (ESPN CBA)',
+            showName: 'Front Office Insider',
+            stance: 'analytical',
+            quote: `2nd Apron 미만 구간이라 DPE 활용이 열려 있습니다. 3월 10일 만료 전 만기 계약 자원이나 FA 베테랑을 수혈하는 시나리오가 유력합니다.`,
+          },
+        ],
+        fanReactions: [
+          {
+            id: `fan-${ev.id}`,
+            handle: beat.fanHandle,
+            teamAbbr: ev.teamAbbr,
+            sentiment: 'shocked',
+            text: `${ev.playerName} 공백이 너무 크지만 DPE ${salLabel} 확보했으니 당장 수비 윙이나 백업 빅맨 데려옵시다!`,
+            likes: 640 + (seed % 500),
+          },
+        ],
+        read: false,
+      });
+      continue;
+    }
+
+    const isDpeSign = ev.type === 'dpe_signed';
+    const isHardship = ev.type === 'hardship_10day';
+    const headline = isDpeSign
+      ? `🩺 [DPE 영입 확정] ${ev.teamName}(${ev.teamAbbr}), 부상 예외조항으로 ${ev.playerName}(${ev.playerPos}) 1년 ${salLabel} 계약!`
+      : isHardship
+        ? `🚑 [하드십 긴급 영입] ${ev.teamName}(${ev.teamAbbr}), 부상 속출 속 ${ev.playerName}(${ev.playerPos}) 하드십 10일 계약 체결`
+        : `📋 [10일 계약] ${ev.teamName}(${ev.teamAbbr}), 베테랑 FA ${ev.playerName}(${ev.playerPos}) 단기 로스터 보강`;
+
+    socialPosts.push({
+      id: `soc-${ev.id}`,
+      date: ev.date,
+      authorName: isDpeSign ? 'Shams Charania' : 'Marc Stein',
+      handle: isDpeSign ? '@ShamsCharania' : '@TheSteinLine',
+      verified: true,
+      tag: 'BREAKING',
+      text: isDpeSign
+        ? `Free agent ${ev.playerName} (${ev.playerPos}, OVR ${ev.playerOvr}) has agreed to a 1-year, ${salLabel} deal with the ${ev.teamName}(${ev.teamAbbr}) via their Disabled Player Exception!`
+        : `${ev.teamName}(${ev.teamAbbr}) is signing free agent ${ev.playerName} (${ev.playerPos}) to a ${isHardship ? 'Hardship 10-day' : '10-day'} contract to address roster depth.`,
+      teamIds: [ev.teamId],
+      playerIds: [],
+      likes: (isDpeSign ? 9600 : 3200) + (seed % 3800),
+      reposts: (isDpeSign ? 2900 : 880) + (seed % 1100),
+      replies: [],
+    });
+
+    articles.push({
+      id: `art-${ev.id}`,
+      date: ev.date,
+      season,
+      category: isDpeSign ? 'breaking' : 'team_beat',
+      importance: isDpeSign ? 'major' : 'standard',
+      outlet: isDpeSign ? 'ESPN Insider · Shams Charania' : beat.outlet,
+      author: isDpeSign ? 'Shams Charania' : beat.writer,
+      headline,
+      subheadline: ev.detail,
+      body:
+        `${ev.teamName}(${ev.teamAbbr}) 프론트오피스가 시즌 중 부상 악재에 대응해 FA 시장에서 ${ev.playerName}(${ev.playerPos} · OVR ${ev.playerOvr}) 선수를 신속히 영입했습니다.\n\n` +
+        `• 계약 조건: ${ev.detail}\n` +
+        `${beat.outlet}은 "${ev.playerName} 합류로 ${ev.teamAbbr} 벤치 로테이션과 수비 에너지 부담이 크게 덜어질 전망"이라고 전했습니다.`,
+      teamIds: [ev.teamId],
+      playerIds: [],
+      tags: [isDpeSign ? 'DPE 영입' : isHardship ? '하드십 예외' : '10일 계약', ev.teamAbbr, ev.playerPos],
+      panelComments: [
+        {
+          panelistName: '마크 스타인 (The Stein Line)',
+          showName: 'NBA Insider Desk',
+          stance: 'praise',
+          quote: isDpeSign
+            ? `DPE 만료 전에 즉전감을 1년 계약으로 깔끔하게 수혈했습니다. 플레이오프 로테이션에 곧바로 힘을 보탤 영입입니다.`
+            : `부상 병동 상황에서도 NBA CBA 규정을 적극 활용해 로스터 공백을 빠르게 메운 기민한 프론트오피스 대응입니다.`,
+        },
+      ],
+      fanReactions: [
+        {
+          id: `fan-${ev.id}`,
+          handle: beat.fanHandle,
+          teamAbbr: ev.teamAbbr,
+          sentiment: 'hype',
+          text: `${ev.playerName} 어서 와!! 지금 로테이션 얇았는데 딱 필요한 포지션 보강이다 🔥`,
+          likes: 520 + (seed % 700),
+        },
+      ],
+      read: false,
+    });
+  }
+
+  return { articles, socialPosts, inboxMessages: [] };
+}
+
+/**
+ * Phase 28: 드래프트 당일 AI 구단 간 실시간 픽 트레이드업/다운 속보 기사 & X 포스트 생성.
+ */
+export function generateDraftNightAiTradeNews(params: {
+  season: string;
+  date: string;
+  draftYear: number;
+  pickNumber: number;
+  buyerTeam: Team;
+  sellerTeam: Team;
+  buyerReceives: string[];
+  sellerReceives: string[];
+  targetHint?: string;
+}): NewsGenerationBundle {
+  const {
+    season,
+    date,
+    draftYear,
+    pickNumber,
+    buyerTeam,
+    sellerTeam,
+    buyerReceives,
+    sellerReceives,
+    targetHint,
+  } = params;
+  const seed = hashSeed(`draft-ai-tr-${draftYear}-${pickNumber}-${buyerTeam.id}-${sellerTeam.id}`);
+  const buyerBeat = getBeatMeta(buyerTeam.abbr, buyerTeam.name);
+
+  const headline = `⚡ [드래프트 당일 블록버스터] ${buyerTeam.abbr}, ${sellerTeam.abbr}와 거래로 전체 #${pickNumber} 픽 전격 트레이드업!`;
+  const subheadline = `${buyerTeam.abbr} 수령: ${buyerReceives.join(' + ')} ↔ ${sellerTeam.abbr} 수령: ${sellerReceives.join(' + ')}`;
+
+  const art: NewsArticle = {
+    id: `art-draft-ai-tr-${draftYear}-p${pickNumber}-${buyerTeam.id}`,
+    date,
+    season,
+    category: 'breaking',
+    importance: pickNumber <= 10 ? 'headline' : 'major',
+    outlet: 'ESPN Draft War Room · Shams Charania',
+    author: 'Shams Charania · Jonathan Givony',
+    headline,
+    subheadline,
+    body:
+      `${draftYear} NBA 드래프트 현장이 들썩이고 있습니다! ${buyerTeam.name}(${buyerTeam.abbr}) 프론트오피스가 ${sellerTeam.name}(${sellerTeam.abbr})와의 전격적인 당일 픽 트레이드를 통해 1라운드 전체 #${pickNumber} 지명권을 확보했습니다.\n\n` +
+      `▶ ${buyerTeam.abbr} 수령: ${buyerReceives.join(', ')}\n` +
+      `▶ ${sellerTeam.abbr} 수령: ${sellerReceives.join(', ')}\n\n` +
+      `${targetHint ? `리그 소식통에 따르면 ${buyerTeam.abbr}는 보드에 남은 핵심 타깃(${targetHint})을 선점하기 위해 과감히 순번을 끌어올렸으며, ` : ''}` +
+      `${sellerTeam.abbr} 역시 추가 미래 픽 자산을 축적하며 합리적인 트레이드 다운에 합의했다는 평가입니다.`,
+    teamIds: [buyerTeam.id, sellerTeam.id],
+    playerIds: [],
+    tags: [`${draftYear} 드래프트`, '당일 트레이드업', buyerTeam.abbr, sellerTeam.abbr],
+    panelComments: [
+      {
+        panelistName: '조나단 기보니 (ESPN Draft)',
+        showName: 'NBA Draft Special',
+        stance: 'analytical',
+        quote: `티어 절벽이 눈앞인 순번에서 ${buyerTeam.abbr}가 완벽한 타이밍에 방아쇠를 당겼습니다. ${sellerTeam.abbr}도 미래 자산 밸류를 확실히 챙겼습니다.`,
+      },
+    ],
+    fanReactions: [
+      {
+        id: `fan-dtr-${seed}`,
+        handle: buyerBeat.fanHandle,
+        teamAbbr: buyerTeam.abbr,
+        sentiment: 'hype',
+        text: `와 #${pickNumber} 픽으로 바로 올라갔다!! 우리 단장님 드래프트 밤 제대로 일하네 🔥🔥`,
+        likes: 2800 + (seed % 2600),
+      },
+    ],
+    read: false,
+  };
+
+  const social: InsiderSocialPost = {
+    id: `soc-draft-ai-tr-${draftYear}-p${pickNumber}-${buyerTeam.id}`,
+    date,
+    authorName: 'Shams Charania',
+    handle: '@ShamsCharania',
+    verified: true,
+    tag: 'TRADE',
+    text: `DRAFT NIGHT TRADE: The ${buyerTeam.name}(${buyerTeam.abbr}) are trading up to No. ${pickNumber} in a deal with the ${sellerTeam.name}(${sellerTeam.abbr})! ${sellerTeam.abbr} receives ${sellerReceives.join(' + ')}.`,
+    teamIds: [buyerTeam.id, sellerTeam.id],
+    playerIds: [],
+    likes: 18400 + (seed % 11000),
+    reposts: 6200 + (seed % 3400),
+    replies: [],
+  };
+
+  return { articles: [art], socialPosts: [social], inboxMessages: [] };
+}
+
 

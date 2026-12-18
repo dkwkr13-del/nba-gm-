@@ -2,6 +2,7 @@ import type {
   CBAConfig,
   DraftFuturePickItem,
   DraftNightTradeProposal,
+  DraftNightTradeTickerEntry,
   DraftProspect,
   DraftTradeOffer,
   InboxMessage,
@@ -861,6 +862,19 @@ export function applyDraftNightTrade(params: {
     quickLinkLabel: '드래프트 워룸으로 돌아가기',
   };
 
+  const tickerEntry: DraftNightTradeTickerEntry = {
+    id: record.id,
+    pickNumber: Math.min(highestUserRec, highestUserGive, nextOff.currentPickIdx + 1),
+    headline: moveLabel,
+    fromTeamId: partnerTeam.id,
+    fromTeamAbbr: partnerTeam.abbr,
+    toTeamId: userTeam.id,
+    toTeamAbbr: userTeam.abbr,
+    details: `${userTeam.abbr} 수령: ${[...userRecPicks, ...partnerOutPlayers.map((p) => p.name)].join(' + ') || '없음'} ↔ ${partnerTeam.abbr} 수령: ${[...partnerRecPicks, ...userOutPlayers.map((p) => p.name)].join(' + ') || '없음'}`,
+    isAiOnly: false,
+  };
+  nextOff.draftNightTrades = [tickerEntry, ...(nextOff.draftNightTrades ?? [])].slice(0, 12);
+
   return { teams: nextTeams, offseason: nextOff, record, inboxMessage };
 }
 
@@ -1349,4 +1363,257 @@ export function findDraftTradeUpPackages(params: {
     .sort((a, b) => a.userCostScore - b.userCostScore || Number(b.hasProtectedOrSwap) - Number(a.hasProtectedOrSwap))
     .slice(0, maxResults);
 }
+
+// ============================================================================
+// Phase 28 · 드래프트 나이트 AI-to-AI 실시간 픽 트레이드업 엔진
+// ============================================================================
+
+export interface AiToAiDraftTradeResult {
+  traded: boolean;
+  teams: Team[];
+  offseason: OffseasonState;
+  record?: LeagueTradeRecord;
+  logMessage?: string;
+  tickerEntry?: DraftNightTradeTickerEntry;
+  buyerTeam?: Team;
+  sellerTeam?: Team;
+  buyerReceives?: string[];
+  sellerReceives?: string[];
+  targetHint?: string;
+}
+
+/**
+ * AI 구단이 온더클락 상태일 때(1R #2~#26), 뒤 순번의 다른 AI 구단이
+ * 티어 절벽 유망주 선점을 위해 CBA/Stepien 합법 픽 패키지(당해 하위 픽 + 미래 보호 1R/스왑/2R)로
+ * 실시간 트레이드업을 단행한다. 사용자 구단(userTeamId)의 픽과 로스터는 절대 건드리지 않는다.
+ */
+export function maybeRunAiToAiDraftTrade(params: {
+  teams: Team[];
+  userTeamId: string | null;
+  offseason: OffseasonState;
+  cba: CBAConfig;
+  date: string;
+  season: string;
+  seasonStartYear: number;
+  forceChance?: number;
+}): AiToAiDraftTradeResult {
+  const { teams, userTeamId, offseason, cba, date, season, seasonStartYear, forceChance } = params;
+  if (offseason.stage !== 'draft') {
+    return { traded: false, teams, offseason };
+  }
+
+  const pickIdx = offseason.currentPickIdx;
+  const pickNumber = pickIdx + 1;
+  if (pickNumber < 2 || pickNumber > 26) {
+    return { traded: false, teams, offseason };
+  }
+
+  const curSlot = offseason.pickSlots[pickIdx];
+  if (!curSlot || curSlot.ownerTeamId === userTeamId) {
+    return { traded: false, teams, offseason };
+  }
+
+  // 동일 픽에서 연속 트레이드 핑퐁 방지
+  if (curSlot.viaNote?.includes('당일 트레이드')) {
+    return { traded: false, teams, offseason };
+  }
+
+  // 드래프트 당일 AI-to-AI 트레이드 현실적 상한 (최대 4건)
+  const existingAiCount = (offseason.draftNightTrades ?? []).filter((t) => t.isAiOnly).length;
+  if (existingAiCount >= 4 && forceChance === undefined) {
+    return { traded: false, teams, offseason };
+  }
+
+  const cliff = analyzeDraftTierCliff(offseason.availableProspects);
+  const isCliffHot =
+    (cliff.tier1Remaining > 0 && cliff.tier1Remaining <= 2) ||
+    (cliff.tier1Remaining === 0 && cliff.tier2Remaining > 0 && cliff.tier2Remaining <= 2);
+
+  const baseChance = isCliffHot ? 0.36 : pickNumber <= 16 ? 0.24 : 0.16;
+  const chance = forceChance ?? baseChance;
+  if (chance <= 0) {
+    return { traded: false, teams, offseason };
+  }
+  if (chance < 1 && Math.random() >= chance) {
+    return { traded: false, teams, offseason };
+  }
+
+  const sellerTeam = teams.find((t) => t.id === curSlot.ownerTeamId);
+  if (!sellerTeam) {
+    return { traded: false, teams, offseason };
+  }
+
+  const teamMap = new Map(teams.map((t) => [t.id, t]));
+  const searchEnd = Math.min(29, pickIdx + 9); // 1R 내 2~9순위 뒤 AI 구단 탐색
+  const seenBuyers = new Set<string>([sellerTeam.id]);
+  if (userTeamId) seenBuyers.add(userTeamId);
+
+  const candidates: { team: Team; pickNumber: number }[] = [];
+  for (let i = pickIdx + 2; i <= searchEnd; i++) {
+    const sl = offseason.pickSlots[i];
+    if (!sl || seenBuyers.has(sl.ownerTeamId)) continue;
+    const bt = teamMap.get(sl.ownerTeamId);
+    if (!bt) continue;
+    seenBuyers.add(sl.ownerTeamId);
+    candidates.push({ team: bt, pickNumber: sl.pickNumber });
+  }
+
+  if (candidates.length === 0) {
+    return { traded: false, teams, offseason };
+  }
+
+  // 2~9순위 뒤 구단 중 가장 먼저 CBA·Stepien·가치 기준을 충족하는 현실적 패키지 선택
+  for (const cand of candidates) {
+    const buyerTeam = cand.team;
+    const buyerLaterPicks = offseason.pickSlots
+      .filter((s) => s.ownerTeamId === buyerTeam.id && s.pickNumber > cand.pickNumber && s.pickNumber >= pickNumber)
+      .sort((a, b) => b.pickNumber - a.pickNumber);
+    const buyerFuture = getFutureTradablePicksForDraftNight(buyerTeam, offseason.draftYear);
+    const f1s = buyerFuture.filter((p) => p.round === '1R');
+    const f2s = buyerFuture.filter((p) => p.round === '2R');
+
+    const packages: { curGive: number[]; futGive: DraftFuturePickItem[] }[] = [];
+    if (buyerLaterPicks[0]) packages.push({ curGive: [cand.pickNumber, buyerLaterPicks[0].pickNumber], futGive: [] });
+    if (f2s[0]) packages.push({ curGive: [cand.pickNumber], futGive: [f2s[0]] });
+    if (f2s[0] && f2s[1]) packages.push({ curGive: [cand.pickNumber], futGive: [f2s[0], f2s[1]] });
+    if (f1s[0]) {
+      packages.push({ curGive: [cand.pickNumber], futGive: [{ ...f1s[0], isSwap: true }] });
+      packages.push({ curGive: [cand.pickNumber], futGive: [{ ...f1s[0], protection: 'lottery' }] });
+      packages.push({ curGive: [cand.pickNumber], futGive: [{ ...f1s[0], protection: 'top10' }] });
+      packages.push({ curGive: [cand.pickNumber], futGive: [{ ...f1s[0], protection: 'top4' }] });
+    }
+    if (f1s[0] && f2s[0]) {
+      packages.push({ curGive: [cand.pickNumber], futGive: [{ ...f1s[0], protection: 'top10' }, f2s[0]] });
+      packages.push({ curGive: [cand.pickNumber], futGive: [{ ...f1s[0], protection: 'top4' }, f2s[0]] });
+    }
+    if (f1s[0] && f1s[1]) {
+      packages.push({
+        curGive: [cand.pickNumber],
+        futGive: [{ ...f1s[0], protection: 'top10' }, { ...f1s[1], isSwap: true }],
+      });
+    }
+
+    for (const pkg of packages) {
+      const proposal: DraftNightTradeProposal = {
+        partnerTeamId: sellerTeam.id,
+        userGivePickNumbers: pkg.curGive,
+        partnerGivePickNumbers: [pickNumber],
+        userGiveFuturePicks: pkg.futGive,
+        partnerGiveFuturePicks: [],
+        userGivePlayerIds: [],
+        partnerGivePlayerIds: [],
+      };
+      const check = validateDraftNightTrade({
+        teams,
+        userTeamId: buyerTeam.id,
+        offseason,
+        proposal,
+        cba,
+        seasonStartYear,
+      });
+      if (!check.valid) continue;
+
+      const ev = evaluateDraftNightTradeAI({
+        teams,
+        userTeamId: buyerTeam.id,
+        offseason,
+        proposal,
+        seasonStartYear,
+      });
+      if (!ev.accepted || ev.ratio > 1.32) continue;
+
+      // CBA/Stepien & Fair Value 통과 — AI-to-AI 드래프트 당일 픽 트레이드 즉시 집행
+      const nextTeams = structuredClone(teams);
+      const nextOff = structuredClone(offseason);
+      const nextBuyer = nextTeams.find((t) => t.id === buyerTeam.id)!;
+      const nextSeller = nextTeams.find((t) => t.id === sellerTeam.id)!;
+
+      const slotMap = new Map(nextOff.pickSlots.map((s) => [s.pickNumber, s]));
+      const targetSlot = slotMap.get(pickNumber);
+      if (targetSlot) {
+        targetSlot.ownerTeamId = nextBuyer.id;
+        targetSlot.viaNote = `AI 당일 트레이드업 (from ${nextSeller.abbr})`;
+      }
+      for (const n of pkg.curGive) {
+        const sl = slotMap.get(n);
+        if (sl) {
+          sl.ownerTeamId = nextSeller.id;
+          sl.viaNote = `AI 당일 트레이드다운 (from ${nextBuyer.abbr})`;
+        }
+      }
+      nextOff.draftOrder = nextOff.pickSlots.map((s) => s.ownerTeamId);
+      nextOff.draftTradesCount = (nextOff.draftTradesCount ?? 0) + 1;
+
+      for (const pk of pkg.futGive) {
+        transferFutureDraftPick(nextBuyer, nextSeller, pk, date);
+      }
+
+      const formatSlot = (n: number) => `${nextOff.draftYear} ${n <= 30 ? '1R' : '2R'} #${n}`;
+      const buyerReceives = [formatSlot(pickNumber)];
+      const sellerReceives = [
+        ...pkg.curGive.map(formatSlot),
+        ...pkg.futGive.map((pk) => `${formatPickTransferLabel(pk)} (from ${nextBuyer.abbr})`),
+      ];
+
+      const headline = `[AI 당일 트레이드] ${nextBuyer.abbr}, #${pickNumber} 픽 트레이드업 (↔ ${nextSeller.abbr} #${cand.pickNumber})`;
+      const details = `${nextBuyer.abbr} 수령: ${buyerReceives.join(' + ')} ↔ ${nextSeller.abbr} 수령: ${sellerReceives.join(' + ')}`;
+      const topTarget = nextOff.availableProspects[0];
+      const targetHint = topTarget ? `${topTarget.name} (${topTarget.pos})` : undefined;
+
+      const recordId = `dtr-ai-${nextOff.draftYear}-p${pickNumber}-${nextBuyer.id}-${Date.now()}`;
+      const record: LeagueTradeRecord = {
+        id: recordId,
+        date,
+        season,
+        isMultiTeam: false,
+        isAiGenerated: true,
+        teams: [nextBuyer.id, nextSeller.id],
+        headline,
+        summary: [
+          {
+            teamId: nextBuyer.id,
+            receivedPlayers: [],
+            receivedPicks: buyerReceives,
+          },
+          {
+            teamId: nextSeller.id,
+            receivedPlayers: [],
+            receivedPicks: sellerReceives,
+          },
+        ],
+      };
+
+      const tickerEntry: DraftNightTradeTickerEntry = {
+        id: recordId,
+        pickNumber,
+        headline: `${nextBuyer.abbr} → #${pickNumber} 트레이드업 (from ${nextSeller.abbr})`,
+        fromTeamId: nextSeller.id,
+        fromTeamAbbr: nextSeller.abbr,
+        toTeamId: nextBuyer.id,
+        toTeamAbbr: nextBuyer.abbr,
+        details,
+        isAiOnly: true,
+      };
+      nextOff.draftNightTrades = [tickerEntry, ...(nextOff.draftNightTrades ?? [])].slice(0, 12);
+
+      const logMessage = `⚡ ${headline} | ${details}`;
+      return {
+        traded: true,
+        teams: nextTeams,
+        offseason: nextOff,
+        record,
+        logMessage,
+        tickerEntry,
+        buyerTeam: nextBuyer,
+        sellerTeam: nextSeller,
+        buyerReceives,
+        sellerReceives,
+        targetHint,
+      };
+    }
+  }
+
+  return { traded: false, teams, offseason };
+}
+
 

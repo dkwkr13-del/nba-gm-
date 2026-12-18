@@ -8,6 +8,7 @@ import type {
   Player,
   PlayerProgressionChange,
   PlayerSeasonStats,
+  PreFaDecisionMap,
   PreseasonProgressionReport,
   Team,
 } from '../types/game';
@@ -24,6 +25,7 @@ import { evolvePlayerArchetype } from './archetypeEngine';
 import { advanceTeamCbaHistoryOnRollover, getActiveTeamTpes, getPlayerYos } from './cbaRulesEngine';
 import { createDraftRng, hydrateDraftClassArchetypes } from './draftArchetypeEngine';
 import { getLatentHiddenArchetypes, hasHiddenArchetype, recordHiddenActivation } from './hiddenArchetypeEngine';
+import { computeDeclinedQoUfaCapHold } from './offseasonOptionHubEngine';
 import { applySecondApronPickDrops, resolveStructuredPickObligations } from './pickProtectionEngine';
 import { computeRealisticPlayerProgression } from './progressionEngine';
 
@@ -615,6 +617,7 @@ export function rolloverToNextSeason(
     userTeamId?: string | null;
     trainingFacilityLevel?: number;
     playerStats?: Record<string, PlayerSeasonStats>;
+    preFaDecisions?: PreFaDecisionMap;
   }
 ): {
   teams: Team[];
@@ -824,6 +827,32 @@ export function rolloverToNextSeason(
 
       if (rolloverContract.becomesFreeAgent && !p.isTwoWay) {
         const faMeta = buildExpiringFreeAgentMeta({ ...p, ovr: nextOvr, yos: nextYos }, t.id, newCba);
+        const preDec =
+          !options?.userTeamId || t.id === options.userTeamId
+            ? options?.preFaDecisions?.[p.id]
+            : undefined;
+        const isRenounced = preDec === 'renounce';
+        const isDeclinedQo = !isRenounced && preDec === 'decline_qo' && faMeta.isRfa;
+        const finalIsRfa = isRenounced || isDeclinedQo ? false : faMeta.isRfa;
+        const finalQoExtended = isRenounced || isDeclinedQo ? false : faMeta.qoExtended;
+        const finalCapHold = isRenounced
+          ? 0
+          : isDeclinedQo
+            ? computeDeclinedQoUfaCapHold(p.salary, faMeta.birdRights, newCba)
+            : faMeta.capHold;
+        const birdLabel =
+          faMeta.birdRights === 'full_bird'
+            ? '풀 버드권'
+            : faMeta.birdRights === 'early_bird'
+              ? '얼리 버드권'
+              : '논-버드';
+        const faNote = isRenounced
+          ? `${t.abbr} 6/29 버드권·캡 홀드 포기 UFA`
+          : isDeclinedQo
+            ? `${t.abbr} 6/29 QO 미제시 → UFA 전환 (${birdLabel})`
+            : finalIsRfa
+              ? `${t.abbr} 루키 스케일 만료 RFA (QO 부여)`
+              : `${t.abbr} 계약 만료 UFA (${birdLabel})`;
         nextFAs.push({
           id: `fa-${nextYearStart}-${p.id}`,
           name: p.name,
@@ -835,9 +864,7 @@ export function rolloverToNextSeason(
           expectedDeal: faMeta.expectedDeal,
           askingSalary: faMeta.askingSalary,
           draft: p.draft,
-          note: faMeta.isRfa
-            ? `${t.abbr} 루키 스케일 만료 RFA (QO 부여)`
-            : `${t.abbr} 계약 만료 UFA (${faMeta.birdRights === 'full_bird' ? '풀 버드권' : faMeta.birdRights === 'early_bird' ? '얼리 버드권' : '논-버드'})`,
+          note: faNote,
           ovr: nextOvr,
           ratings: prog.nextRatings,
           subRatings: prog.nextSubRatings,
@@ -845,12 +872,12 @@ export function rolloverToNextSeason(
           hiddenProfile: p.hiddenProfile,
           prevTeamId: t.id,
           prevSalary: p.salary,
-          isRfa: faMeta.isRfa,
-          qoExtended: faMeta.qoExtended,
-          qoSalary: faMeta.qoSalary,
-          birdRights: faMeta.birdRights,
-          capHold: faMeta.capHold,
-          renounced: false,
+          isRfa: finalIsRfa,
+          qoExtended: finalQoExtended,
+          qoSalary: finalIsRfa ? faMeta.qoSalary : undefined,
+          birdRights: isRenounced ? 'none' : faMeta.birdRights,
+          capHold: finalCapHold,
+          renounced: isRenounced,
           priorities: faMeta.priorities,
           rookieMeta: nextRookieMeta,
           archetypeState: evo.state,

@@ -756,6 +756,21 @@ export interface FreeAgencyState {
   completedSignings: CompletedFaSigning[];
 }
 
+export type PreFaDecisionAction = 'keep' | 'decline_qo' | 'renounce';
+export type PreFaDecisionMap = Record<string, PreFaDecisionAction>;
+
+export interface DraftNightTradeTickerEntry {
+  id: string;
+  pickNumber: number;
+  headline: string;
+  fromTeamId: string;
+  fromTeamAbbr: string;
+  toTeamId: string;
+  toTeamAbbr: string;
+  details: string;
+  isAiOnly: boolean;
+}
+
 export interface OffseasonState {
   draftYear: number;
   stage: 'lottery' | 'draft' | 'udfa_tw' | 'free_agency' | 'ready_next_season';
@@ -771,6 +786,8 @@ export interface OffseasonState {
   pickResolutionLogs?: string[];
   /** Phase 25: 보호 발동으로 차기 연도로 이월된 신규 픽 의무 (스토어 팀 데이터에 반영) */
   rolloverObligations?: StructuredPickObligation[];
+  /** Phase 28: 드래프트 당일 실시간 픽 트레이드(AI-to-AI 포함) 속보 티커 */
+  draftNightTrades?: DraftNightTradeTickerEntry[];
 }
 
 export interface LeagueDataFile {
@@ -2264,6 +2281,7 @@ export interface PersistedGameSnapshot {
     preseasonReport?: PreseasonProgressionReport | null;
     leagueRecords?: LeagueRecordsState | null;
     newsFeed?: NewsFeedState | null;
+    preFaDecisions?: PreFaDecisionMap;
   };
 }
 
