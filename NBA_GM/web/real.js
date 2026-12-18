@@ -38,7 +38,7 @@ function newRealLeague(seed, user) {
   for (let i = 0; i < 60; i++) { const p = makeFiller(null, uni(62, 71)); p.age = Math.floor(uni(22, 31)); p.sal = 0; p.years = 0; p.flag.push('gen'); G.fa.push(p); }
   G.fa.sort((a, b) => b.est - a.est);
   for (let t = 0; t < 30; t++) G.wins[t] = 41;
-  G.scout = realClass27(makeClass(0)); refineScout(G.scout, 1); if (typeof clsNews === 'function' && G.news) clsNews(G.scout);
+  G.scout = realClass27(makeClass(0)); refineScout(G.scout, 1); if (typeof clPortal === 'function') clPortal(G.scout, 1); if (typeof clsNews === 'function' && G.news) clsNews(G.scout);
   G.coachNew = []; G.user = user;
   return G;
 }
@@ -66,7 +66,7 @@ const D27 = [   /* [이름, 포지션, 키(cm, 0=미상), 학교·구단, 리그
   ["Malachi Moreno", "C", 213, "Kentucky", "SEC", "", 0, 20],
   ["Luigi Suigo", "C", 221, "Villanova", "빅이스트", "", 0, 20],
   ["Tounde Yessoufou", "SG", 196, "St. John's", "빅이스트", "", 0, 20],
-  ["Davis Fogle", "SF", 201, "Gonzaga", "WCC", "", 0, 21],
+  ["Davis Fogle", "SF", 201, "Gonzaga", "팩12", "", 0, 21],
   ["Colben Landrew", "SG", 198, "UConn", "빅이스트", "", 0, 19],
   ["Hugo Yimga-Moukouri", "SF", 203, "Nanterre 92", "프랑스 LNB", "프랑스", 1, 18],
   ["Jason Crowe Jr.", "SG", 193, "Missouri", "SEC", "", 0, 19],

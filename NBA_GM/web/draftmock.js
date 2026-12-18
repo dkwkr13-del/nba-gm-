@@ -45,7 +45,7 @@ function eeWithdraw(cls) {
   const out = [];
   cls.forEach((p, i) => { const rk = i + 1; if (p.drafted || p.age > 21 || rk < 46 || rk > 90 || p.stash || p.reentry) return;
     const pr = (rk <= 60 ? .25 : .35) * (p.overseas ? .5 : 1); if (hrand('eewd', hsalt(), y, p.id) < pr) out.push(p); });
-  for (const p of out) { cls.splice(cls.indexOf(p), 1); G.eeRet.push(p); }
+  for (const p of out) { if (typeof clTeamOf === 'function') { const t = clTeamOf(p); if (t >= 0) p.clPrev = t; } cls.splice(cls.indexOf(p), 1); G.eeRet.push(p); }   // 대학 복귀 선수는 원래 학교(이적 포털에서 옮길 수 있음)
   G.ee.n = out.length; if (!out.length) return;
   const nm = out.slice(0, 4).map(p => `${p.name}(${p.overseas ? (p.cty || '해외') : '대학'})`).join(', ');
   say(`📰 얼리 엔트리 철회 마감: ${nm}${out.length > 4 ? ` 외 ${out.length - 4}명` : ''}이 드래프트 신청을 철회하고 한 시즌 더 뜁니다`, 'news');

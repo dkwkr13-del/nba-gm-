@@ -232,7 +232,7 @@ function draftFinish() {
 }
 function startPre() {
   if (typeof slFinishAll === 'function') slFinishAll(); if (typeof faClose === 'function') faClose();   /* FA 시장 닫기·로스터 정리·AI 연장 계획(famkt.js) */
-  G.phase = 'pre'; G.t = 0; if (typeof trqExpire === 'function') trqExpire(); if (typeof chemSeason === 'function') chemSeason(); G.scout = makeClass(G.year); if (typeof stashReentry === 'function') stashReentry(G.scout); if (typeof eeReturn === 'function') eeReturn(G.scout); refineScout(G.scout, 1); if (typeof clsNews === 'function') clsNews(G.scout); scoutOffseason(); scoutAlert(); if (G.user != null) setGoal(); if (typeof finSeason === 'function') finSeason(); if (typeof ownerSeason === 'function') ownerSeason(); G.flags = {}; G.S = null;
+  G.phase = 'pre'; G.t = 0; if (typeof trqExpire === 'function') trqExpire(); if (typeof chemSeason === 'function') chemSeason(); G.scout = makeClass(G.year); if (typeof stashReentry === 'function') stashReentry(G.scout); if (typeof eeReturn === 'function') eeReturn(G.scout); refineScout(G.scout, 1); if (typeof clPortal === 'function') clPortal(G.scout); if (typeof clsNews === 'function') clsNews(G.scout); scoutOffseason(); scoutAlert(); if (G.user != null) setGoal(); if (typeof finSeason === 'function') finSeason(); if (typeof ownerSeason === 'function') ownerSeason(); G.flags = {}; G.S = null;
   if (G.goal && G.user != null) addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 목표`, body: `목표: ${G.goal.txt}` });
   addMsg({ from: '스카우트팀', title: '새 드래프트 클래스 1차 평가', body: `후보 ${G.scout.length}명 1차 평가 완료.` });
 }

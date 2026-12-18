@@ -142,13 +142,73 @@ function scoutRepCard(p) {
   <div class="small dim mt-6">${src}. 강점·약점은 같은 포지션 리그 선수와 비교한 것입니다. 어디까지 클지는 정해진 숫자가 아니라 관측이 쌓이며 바뀌는 판단입니다.</div></div>`;
 }
 
+/* ── college.js 화면 ── */
+/* 후보 카드: 팀 성적·토너먼트·최근 5경기 */
+function clCard(p, L) {
+  const X = clCtx(p); if (!X) return ''; const t = L.team, r = clRec(t, Math.min(X.d, 67), X.C), P = clPoll(Math.min(X.d, 68), X.C), rk = P.indexOf(t), fate = clFate(t, X.d, X.C);
+  const last = L.games.slice(-5).reverse().map(e => `<tr><td class="muted">${clDateTxt(e.d, X.C.Y)}</td><td>${e.at === '원정' ? '@' : e.at === '중립' ? 'vs' : ''} ${esc(clName(e.opp))}${e.g.rd ? ` <span class="muted small">${e.g.k === 'ncaa' ? 'NCAA ' + CL_RD[e.g.rd] : esc(e.g.rd)}</span>` : ''}</td><td class="${e.w ? 'good' : 'bad'}">${e.w ? '승' : '패'} ${e.sc}</td><td class="r">${e.min}분</td><td class="r"><b>${e.pts}</b>점 ${e.reb}리 ${e.ast}어</td></tr>`).join('');
+  return `<div class="small mt-6"><b>${esc(clName(t))}</b>${p.clFrom && p.clY === p.draftYear ? ` <span class="muted">(이적생 · 지난 시즌 ${esc(p.clFrom)})</span>` : ''} ${r ? `${r.w}승 ${r.l}패 (컨퍼런스 ${r.cw}-${r.cl})` : ''}${rk >= 0 ? ` · AP ${rk + 1}위` : ''}${fate ? ' · ' + fate : ''}</div>
+  ${last ? `<div class="oa mt-4"><table class="small"><tr><th>날짜</th><th>상대</th><th>결과</th><th class="r">출전</th><th class="r">기록</th></tr>${last}</table></div>` : ''}`;
+}
+const clDateTxt = (d, Y) => { const [, m, dd] = dayDate(2026 + Y, d); return `${m}/${dd}`; };
+/* 스카우트 › 대학 리그 탭: AP 25 · 컨퍼런스 순위 · NCAA 토너먼트 · 역대 우승 */
+function clPage() {
+  const V = typeof clView === 'function' ? clView() : null, C = V && V.C, hist = (G.clHist || []).slice().reverse();
+  const H = hist.length ? `<div class="card mt-12"><h3>역대 NCAA 우승</h3>${hist.map(h => `<div class="small">${seasonLabel(h.y)} <b>${esc(h.ch)}</b> ${h.sc} ${esc(h.ru)}</div>`).join('')}</div>` : '';
+  if (!C) return `<div class="card">대학 시즌은 드래프트 후보 클래스가 정해지면 시작합니다. 11월 초 개막 · 3월 중순 76팀 NCAA 토너먼트 · 4월 5일 결승.</div>` + H;
+  const d = V.d, { T } = clTeams(), cls = V.cls, nP = t => cls.filter(p => clTeamOf(p) === t).sort((a, b) => b.board - a.board);
+  if (d < 7) return `<div class="card"><h3>${seasonLabel(V.Y)} 대학 농구</h3><div class="small">11월 초에 개막합니다. 프리시즌 AP 1위 후보: ${clPoll(0).slice(0, 5).map(t => esc(clName(t))).join(', ')}</div></div>` + H;
+  const dd = Math.min(d, 67), st = C.stand(dd), P = clPoll(d), cfSel = UI.clcf || (cls.length ? T[clTeamOf(cls.slice().sort((a, b) => b.board - a.board).find(p => clTeamOf(p) >= 0)) || 0].cf : 'SEC');
+  const pr = t => { const L = nP(t); return L.length ? `<span class="small muted">${L.slice(0, 2).map(p => esc(p.name)).join(', ')}${L.length > 2 ? ` 외 ${L.length - 2}` : ''}</span>` : ''; };
+  const ap = `<div class="card"><h3>AP 랭킹 <span class="r small muted">${d >= 68 ? '셀렉션 직전' : clDateTxt(d, V.Y) + ' 기준'}</span></h3><div class="oa"><table class="small"><tr><th>#</th><th>팀</th><th>기록</th><th>컨퍼런스</th><th>드래프트 후보</th></tr>${P.map((t, i) => `<tr><td>${i + 1}</td><td><b>${esc(T[t].n)}</b></td><td>${st.W[t]}-${st.L[t]}</td><td class="muted">${T[t].cf}</td><td>${pr(t)}</td></tr>`).join('')}</table></div></div>`;
+  const mem = clTeams().by[cfSel].slice().sort((x, y) => (st.CW[y] - st.CL[y]) - (st.CW[x] - st.CL[x]) || (st.W[y] - st.L[y]) - (st.W[x] - st.L[x]));
+  const cf = `<div class="card"><h3>컨퍼런스 순위 <span class="r"><select data-a="clcf">${CL_CF.map(c => `<option ${c[0] === cfSel ? 'selected' : ''}>${c[0]}</option>`).join('')}</select></span></h3><div class="oa"><table class="small"><tr><th>팀</th><th>컨퍼런스</th><th>전체</th><th>드래프트 후보</th></tr>${mem.map(t => `<tr><td>${esc(T[t].n)}${d >= CL_DAY.ct[2] && C.champs[cfSel] === t ? ' 🏆' : ''}</td><td>${st.CW[t]}-${st.CL[t]}</td><td>${st.W[t]}-${st.L[t]}</td><td>${pr(t)}</td></tr>`).join('')}</table></div></div>`;
+  let br = '';
+  if (d >= CL_DAY.sel) { const gl = (g, done) => { const sa = C.seedOf.get(g.a), sb = C.seedOf.get(g.b), wa = g.sa > g.sb; return `<div class="small">${sa ? `(${sa[1]})` : ''} ${done && wa ? '<b>' : ''}${esc(clName(g.a))}${done && wa ? '</b>' : ''} ${done ? `${g.sa}-${g.sb}` : 'vs'} ${done && !wa ? '<b>' : ''}${esc(clName(g.b))}${done && !wa ? '</b>' : ''} ${sb ? `(${sb[1]})` : ''}</div>`; };
+    const rows = Object.keys(CL_RD).filter(rd => CL_DAY[rd] <= d || rd === 'or' || rd === 'r64').map(rd => { const gs = C.rounds[rd]; return `<div class="mt-6"><b>${CL_RD[rd]}</b>${rd === 'r64' || rd === 'r32' ? CL_REG.map((rg, ri) => `<div class="small muted mt-4">${rg}</div>${gs.filter(g => g.reg === ri).map(g => gl(g, CL_DAY[rd] <= d)).join('')}`).join('') : gs.map(g => gl(g, CL_DAY[rd] <= d)).join('')}</div>`; }).join('');
+    br = `<div class="card mt-12"><h3>NCAA 토너먼트 <span class="r small muted">76팀 · 개막 라운드 12경기 → 64강</span></h3>${d >= CL_DAY.f ? `<div>🏆 <b>${esc(clName(C.champ))}</b> 우승</div>` : ''}${rows}</div>`; }
+  return `<div class="grid g2 gtop">${ap}${cf}</div>${br}${H}`;
+}
+
+/* ── oleague.js 화면 ── */
+/* 해외 선수 카드: 구단·대회 성적, 유로리그 기록, 최근 5경기 */
+function olCard(p, OLn) {
+  const pc = olClubOf(p); if (!pc || !OLn) return ''; const c = olToday(), comps = olComps(pc[0], pc[1]);
+  const st = comps.map(([k]) => { const S = olSeason(k), ci = S.cl.indexOf(pc[1]), T = olStand(S, c), r = T.find(x => x.i === ci), f = olFate(k, ci, c); return r ? `${OL_L[k][0]} ${r.w}승 ${r.l}패 (${T.indexOf(r) + 1}위)${f ? ' · ' + f : ''}` : ''; }).filter(Boolean).join(' / ');
+  const last = OLn.gs.slice(-5).reverse().map(e => `<tr><td class="muted">${olDate(e.d, G.year)}</td><td>${e.at === '원정' ? '@' : ''} ${esc(e.oppN)} <span class="muted small">${e.k === 'EL' ? '유로리그' : ''}${e.g.rd !== 'reg' ? ' 플레이오프' : ''}</span></td><td class="${e.w ? 'good' : 'bad'}">${e.w ? '승' : '패'} ${e.sc}</td><td class="r">${e.min}분</td><td class="r"><b>${e.pts}</b>점 ${e.reb}리 ${e.ast}어</td></tr>`).join('');
+  return `<div class="small mt-6"><b>${esc(pc[1])}</b> ${st}</div>${OLn.el ? `<div class="small">유로리그 ${OLn.el.g}경기 · ${OLn.el.min}분 · ${OLn.el.pts}점 ${OLn.el.reb}리바운드 ${OLn.el.ast}어시스트</div>` : ''}
+  ${last ? `<div class="oa mt-4"><table class="small"><tr><th>날짜</th><th>상대</th><th>결과</th><th class="r">출전</th><th class="r">기록</th></tr>${last}</table></div>` : ''}`;
+}
+/* 스태시 선수: 이번 시즌 해외 기록 카드(선수 화면) · 한 줄(스태시 목록) */
+function olStashCard(p) {
+  if (!p.stash || p.stashOf == null || typeof olLine !== 'function') return ''; const L = olLine(p), pc = olClubOf(p); if (!pc) return '';
+  if (!L || !L.gs.length) return `<div class="card mt-10"><h3>이번 시즌 해외 기록 <span class="r small muted">${esc(pc[1])} · ${OL_L[pc[0]][0]}</span></h3><div class="small dim">시즌 전입니다.</div></div>`;
+  const D = L.dom || L.el; return `<div class="card mt-10"><h3>이번 시즌 해외 기록 <span class="r small muted">${D.g}경기</span></h3><div class="small">${D.min}분 · <b>${D.pts}점</b> · ${D.reb}리바운드 · ${D.ast}어시스트 · ${D.stl}스틸 · ${D.blk}블록</div>${olCard(p, L)}
+  <div class="small muted mt-6">게임 안 해외 리그 경기 기록입니다. 실제 능력은 추정이며 오차가 있습니다.</div></div>`;
+}
+const olStashTxt = p => { if (typeof olLine !== 'function') return ''; const L = olLine(p), pc = olClubOf(p); if (!pc || !L || !L.gs.length) return ''; const D = L.dom || L.el; return `<div class="small dim">이번 시즌 ${esc(pc[1])} ${D.g}경기 ${D.pts}점</div>`; };
+/* 스카우트 › 해외 리그 탭 */
+function olPage() {
+  const c = olToday(), Y = c < -50 ? G.year - 1 : G.year, cc = c < -50 ? 999 : c, k = UI.olk || 'EL', S = olSeason(k, Y), T = olStand(S, cc), hist = (G.olHist || []).filter(h => h.k === k).slice().reverse();
+  if (Y < 0) return `<div class="card">해외 리그는 10월에 개막합니다(호주 NBL은 9월).</div>`;
+  const who = ci => { const P = []; for (const p of (G.stash || [])) { const pc = p.stash && p.stashOf != null ? olClubOf(p) : null; if (pc && olComps(pc[0], pc[1]).some(([kk, c2]) => kk === k && c2 === S.cl[ci])) P.push(`<span class="${p.stashOf === G.user ? 'gold' : 'dim'}">${esc(p.name)}</span>`); }
+    for (const p of (G.scout || [])) { const pc = Y === G.year ? olClubOf(p) : null; if (pc && olComps(pc[0], pc[1]).some(([kk, c2]) => kk === k && c2 === S.cl[ci])) P.push(`<span class="muted">${esc(p.name)}(후보)</span>`); } return P.join(', '); };
+  const sel = `<select data-a="olk">${Object.keys(OL_L).map(x => `<option value="${x}" ${x === k ? 'selected' : ''}>${OL_L[x][0]}</option>`).join('')}</select>`;
+  const tb = `<div class="card"><h3>${OL_L[k][0]} 순위 <span class="r">${sel}</span></h3><div class="small muted">${seasonLabel(Y)} · ${T.reduce((a, r) => a + r.w + r.l, 0) / 2}경기 진행${cc < 900 ? ` · ${olDate(Math.max(0, cc), Y)} 기준` : ''}</div><div class="oa"><table class="small"><tr><th>#</th><th>구단</th><th>기록</th><th>NBA 권리·후보</th></tr>${T.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(S.cl[r.i])}${S.champ === r.i && cc >= S.end ? ' 🏆' : ''}</td><td>${r.w}-${r.l}</td><td>${who(r.i)}</td></tr>`).join('')}</table></div></div>`;
+  const lab = { pi: '플레이인', qf: '8강', sf: '4강', f: '결승' };
+  const po = S.PO.filter(R => R.S.some(x => x.gs[0].d <= cc)).map(R => `<div class="mt-6"><b>${k === 'EL' && R.rd === 'sf' ? '파이널 포 4강' : lab[R.rd]}</b>${R.S.filter(x => x.gs[0].d <= cc).map(x => { const gs = x.gs.filter(g => g.d <= cc), done = gs.length === x.gs.length, wa = gs.filter(g => (g.sa > g.sb) === (g.a === x.a)).length, wb = gs.length - wa;
+    return `<div class="small">${done && x.w === x.a ? '<b>' : ''}${esc(S.cl[x.a])}${done && x.w === x.a ? '</b>' : ''} ${x.gs.length > 1 ? `${wa}-${wb}` : `${gs[0].a === x.a ? gs[0].sa : gs[0].sb}-${gs[0].a === x.a ? gs[0].sb : gs[0].sa}`} ${done && x.w === x.b ? '<b>' : ''}${esc(S.cl[x.b])}${done && x.w === x.b ? '</b>' : ''}${done ? '' : ' <span class="dim">진행 중</span>'}</div>`; }).join('')}</div>`).join('');
+  const mine = (G.stash || []).filter(p => p.stashOf === G.user && p.stash).map(p => { const L = Y === G.year ? olLine(p, cc) : null, pc = olClubOf(p), D = L && (L.dom || L.el); return `<div class="small"><b class="clk" data-a="player" data-v="${p.id}">${esc(p.name)}</b> ${esc(pc[1])} · ${OL_L[pc[0]][0]}${D ? ` · ${D.g}경기 ${D.min}분 ${D.pts}점 ${D.reb}리 ${D.ast}어` : ' · 기록 전'}</div>`; }).join('');
+  return `<div class="grid g2 gtop">${tb}<div>${mine ? `<div class="card"><h3>우리 스태시 선수</h3>${mine}</div>` : ''}${po ? `<div class="card mt-12"><h3>플레이오프</h3>${po}</div>` : ''}${hist.length ? `<div class="card mt-12"><h3>역대 우승</h3>${hist.map(h => `<div class="small">${seasonLabel(h.y)} <b>${esc(h.ch)}</b></div>`).join('')}</div>` : ''}</div></div>`;
+}
+
 /* ── pstat.js에서 옮김 ── */
 function pstText(p, short) {
   const L = pstLine(p); if (!L) return short ? '<span class="dim">시즌 전</span>' : '';
   if (short) return `${L.pts}점 ${L.reb}리 ${L.ast}어`;
   return `<div class="card mt-10"><h3>이번 시즌 기록 <span class="r small muted">${L.lg} · ${L.g}경기${L.K < 6 ? ' (시즌 중)' : ''}</span></h3>
   <div class="small">${L.mpg}분 · <b>${L.pts}점</b> · ${L.reb}리바운드 · ${L.ast}어시스트 · ${L.stl}스틸 · ${L.blk}블록</div>
-  <div class="small">야투 ${pstPct(L.fg)} · 3점 ${L.tp != null ? `${pstPct(L.tp)} (경기당 ${L.tpa}개 시도)` : '거의 안 던짐'} · 자유투 ${pstPct(L.ft)}</div>
+  <div class="small">야투 ${pstPct(L.fg)} · 3점 ${L.tp != null ? `${pstPct(L.tp)} (경기당 ${L.tpa}개 시도)` : '거의 안 던짐'} · 자유투 ${pstPct(L.ft)}</div>${L.games ? clCard(p, L) : L.ol ? olCard(p, L.ol) : ''}
   <div class="small muted mt-6">${L.k === '해외' ? '성인 프로 리그라 출전 시간과 득점이 대학보다 적게 나옵니다.' : L.k === '프렙' ? '상대 수준이 낮아 기록이 실력을 덜 말해 줍니다.' : '같은 실력이면 나이 많은 선수가 대학에서 더 많이 넣습니다.'} 모든 구단이 보는 공개 기록이라 우리와 다른 구단 평가에 함께 반영됩니다.</div></div>`;
 }
 

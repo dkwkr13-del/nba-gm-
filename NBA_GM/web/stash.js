@@ -92,15 +92,22 @@ function stashByMsg(m) {   // 메시지 결정 'stash' (game.js resolveEffect)
   const p = findPlayer(m.data.pid); if (!p || p.team !== me() || !p.rookie) return; stashPlayer(p, me(), 'user'); say(`[드래프트] ${p.name}을(를) 해외 스태시로 보냈습니다 (권리 ${p.stash.exp}년까지)`, 'trade');
 }
 const stashRole = o => o >= 64 ? '주전' : o >= 56 ? '로테이션' : '벤치';
+/* 시즌 Y 해외 성과(해시, 주 난수 미사용): 부상 8%(성장 정지)·성장 뒤 기량 o·득점·역할·지배적 활약. 오프시즌 보고(stashSeason)와 시즌 중 경기 기록(oleague.js)이 같은 값을 쓴다 */
+function stashProj(p, Y) {
+  const inj = hrand('stinj', Y, p.id) < .08; let o = p.ovr;
+  if (!inj) { const g = p.age <= 26 ? (p.peak - p.ovr) / Math.max(1, 27 - p.age) + (hrand('stg', Y, p.id) - .5) * 2 + .3 : (hrand('stg', Y, p.id) - .5) * 2 - .3; o = Math.min(99, p.ovr + Math.max(-2, Math.min(5, g))); }
+  const ppg = Math.round(Math.max(1.5, Math.min(26, (o - 48) * .55 + (hrand('stp', Y, p.id) - .5) * 5)) * 10) / 10, role = stashRole(o);
+  return { inj, o, ppg, role, dom: role === '주전' && ppg >= 12 && !inj };
+}
 /* 오프시즌마다(engine.js offseasonRest 시작): 해외 성장·성과 롤·데뷔 선언·AI 합류·권리 만료 */
 function stashSeason(Y) {
   const L = stashList().slice(); if (!L.length) return; const rep = [];
   for (const p of L) {
     const s = p.stash; if (!s) { stashList().splice(stashList().indexOf(p), 1); continue; } if (Y >= s.exp) { stashLapse(p); continue; }
-    const o0 = p.ovr, inj = hrand('stinj', Y, p.id) < .08;
-    if (!inj) { const g = p.age <= 26 ? (p.peak - p.ovr) / Math.max(1, 27 - p.age) + (hrand('stg', Y, p.id) - .5) * 2 + .3 : (hrand('stg', Y, p.id) - .5) * 2 - .3; p.ovr = Math.min(99, p.ovr + Math.max(-2, Math.min(5, g))); p.maxOvr = Math.max(p.maxOvr, p.ovr); }
+    const o0 = p.ovr, P = stashProj(p, Y), inj = P.inj;
+    if (!inj) { p.ovr = P.o; p.maxOvr = Math.max(p.maxOvr, p.ovr); }
     p.age++; p.est += (p.ovr - o0) + (hrand('stn', Y, p.id) - .5) * 1.2;
-    const ppg = Math.round(Math.max(1.5, Math.min(26, (p.ovr - 48) * .55 + (hrand('stp', Y, p.id) - .5) * 5)) * 10) / 10, role = stashRole(p.ovr), dom = role === '주전' && ppg >= 12 && !inj;
+    const ppg = P.ppg, role = P.role, dom = P.dom;
     s.dom = dom ? s.dom + 1 : 0; s.inj = inj ? 1 : 0; s.rec.push({ y: Y, ppg, role, inj: inj ? 1 : 0, dom: dom ? 1 : 0 }); if (s.rec.length > 4) s.rec.shift();
     if (s.dom >= 3 && !s.ready) { s.ready = true; if (p.stashOf === G.user) addMsg({ from: '스카우트팀', title: `${p.name} NBA 데뷔 선언`, data: { pid: p.id }, body: `${p.name}이(가) 3시즌 연속 해외 리그에서 지배적인 활약을 보였고 NBA 도전을 선언했습니다. 선수단 화면에서 루키 계약으로 합류시킬 수 있습니다(권리 ${s.exp}년까지).` }); }
     if (p.stashOf === G.user) rep.push(`${p.name} (${p.age}세): ${inj ? '부상으로 시즌 대부분 결장 — 성장 정체' : `${ppg}점, ${role}${dom ? ' · 지배적 활약' : ''}`} · 권리 ${s.exp}년까지`);

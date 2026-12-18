@@ -5,6 +5,7 @@
    - 성향은 계통 오차라 관찰을 늘려도 사라지지 않는다. 화면에는 성향을 말로만 알린다(수치 비공개).
    - 우리 평가 = 공개 정보 + 현재 스카우트 보고의 신뢰도 가중 합. 보고서는 관찰 방법·경기 수·기준일과 의견을 분리해 기록한다.
    - 추가 관찰 요청: 스카우트를 특정 후보에게 파견(7일 소요, 시즌당 3회) → 새 보고서, 이전 보고서는 과거 관측으로 남음.
+     정규시즌 중이면 그 후보의 다음 경기 직관(college.js scoutGame): 경기 다음 날 보고, 그 경기에 뛴 양 팀 후보 모두 관찰 1회. 후보가 결장하면 그 선수는 못 본다.
    engine.js refineScout가 scoutApply를 부른다. twoway.js 다음, logos.js 앞에 로드. */
 const SPEC_KO = { G: '가드', W: '윙', B: '빅맨' };
 const BIAS_KO = { upside: '잠재력 낙관파', polish: '완성도 중시', homer: '담당 지역에 후한 편', none: '균형형' };
@@ -93,13 +94,20 @@ function requestObs(sid, pid) {
   if (G.sreq.some(q => q.sid === sid)) return { ok: false, msg: `${c.name}은(는) 이미 다른 파견 중입니다.` };
   if ((c.trips || 0) >= TRIP_MAX) return { ok: false, msg: `${c.name}의 이번 시즌 파견 횟수(${TRIP_MAX}회)를 다 썼습니다.` };
   if (typeof ownerTripCharge === 'function') { const tg = ownerTripCharge(); if (tg) return tg; }
-  c.trips = (c.trips || 0) + 1; G.sreq.push({ sid, pid, due: (G.clock || 0) + TRIP_DAYS, d: dateStr() });
+  const gm = typeof scoutGame === 'function' ? scoutGame(p) : null;   /* 시즌 중이면 그 후보의 다음 경기 직관(양 팀 후보 모두 관찰) */
+  c.trips = (c.trips || 0) + 1; G.sreq.push(Object.assign({ sid, pid, due: gm ? gm.due : (G.clock || 0) + TRIP_DAYS, d: dateStr() }, gm ? { gm: { txt: gm.txt, ids: gm.ids, gk: gm.gk, gid: gm.gid, gd: gm.gd } } : {}));
+  if (gm) { const o = gm.ids.filter(i => i !== p.id).length; return { ok: true, msg: `${c.name}을(를) ${gm.txt} 경기 직관에 파견 — 경기 다음 날 보고${o ? ` (같은 경기 후보 ${o}명도 관찰)` : ''} (이번 시즌 ${c.trips}/${TRIP_MAX}회)` }; }
   return { ok: true, msg: `${c.name}을(를) ${p.name} 관찰에 파견 — 약 ${TRIP_DAYS}일 뒤 보고 (이번 시즌 ${c.trips}/${TRIP_MAX}회)` };
 }
 function scoutTick() {
   if (!G || !G.sreq || !G.sreq.length) return; const cls = scoutCls();
   for (const q of G.sreq.slice()) { if ((G.clock || 0) < q.due) continue; G.sreq.splice(G.sreq.indexOf(q), 1);
     const c = G.scouts.find(x => x.id === q.sid), p = cls && cls.find(x => x.id === q.pid); if (!c || !p) continue;
+    if (q.gm) { const seen = q.gm.ids.map(i => cls.find(x => x.id === i)).filter(Boolean); for (const x of seen) { G.sobs[x.id] = G.sobs[x.id] || {}; G.sobs[x.id][c.id] = (G.sobs[x.id][c.id] || 0) + 1; } refineScout(cls, G.scoutT || 1);
+      const other = seen.filter(x => x !== p), ln = x => { const e = typeof scoutGameLine === 'function' ? scoutGameLine(x, q.gm) : ''; return `${x.name}${e ? ' ' + e : ''}`; };
+      if (!seen.includes(p)) { addMsg({ from: '스카우트팀', title: `직관 보고: ${p.name} 결장 (${c.name})`, body: `${q.gm.txt} 경기를 직접 봤지만 ${p.name}은(는) 이날 뛰지 않았습니다.${other.length ? `\n같은 경기에서 본 후보: ${other.map(ln).join(', ')}` : ''}\n파견 1회는 쓰였습니다.` }); continue; }
+      const r = (G.sreps[p.id] || []).filter(x => x.sid === c.id).pop(), sp = repSplit(p);
+      addMsg({ from: '스카우트팀', title: `직관 보고: ${p.name} (${c.name})`, body: `${q.gm.txt} 경기 직관 · ${ln(p)}${other.length ? `\n같은 경기에서 본 후보: ${other.map(ln).join(', ')}` : ''}${r ? `\n관찰: ${r.how} 누적 ${r.n}경기 (${r.d} 기준)\n의견: ${repOpinion(r)}\n현재 기량 ${rng1(r.est, r.sdN)} · 상한 ${rng1(r.ceil, r.sdC)} (이 스카우트의 추정 범위)` : ''}${sp ? '\n\n' + sp.txt : ''}\n\n스카우트 > 드래프트 후보에서 보고서 전체를 볼 수 있습니다.` }); continue; }
     G.sobs[p.id] = G.sobs[p.id] || {}; G.sobs[p.id][c.id] = (G.sobs[p.id][c.id] || 0) + 1; refineScout(cls, G.scoutT || 1);
     const r = (G.sreps[p.id] || []).filter(x => x.sid === c.id).pop(), sp = repSplit(p);
     addMsg({ from: '스카우트팀', title: `추가 관찰 보고: ${p.name} (${c.name})`, body: `관찰: ${r.how} 누적 ${r.n}경기 (${r.d} 기준)\n의견: ${repOpinion(r)}\n현재 기량 ${rng1(r.est, r.sdN)} · 상한 ${rng1(r.ceil, r.sdC)} (이 스카우트의 추정 범위)${sp ? '\n\n' + sp.txt : ''}\n\n스카우트 > 드래프트 후보에서 보고서 전체를 볼 수 있습니다.` }); }

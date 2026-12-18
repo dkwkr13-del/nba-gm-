@@ -689,7 +689,7 @@ function newLeague(seed, user) {
   for (const p of ap) { p.sal /= D; if (p.sched) p.sched = p.sched.map(x => x / D); p.draftYear -= n; p.hist = []; if (p.ext) p.ext = null; }
   G.year = 0; G.news = []; G.drafted = []; G.draft = null; G.retired = []; G.lotHist = null;
   for (const t in G.teams) assignRoles(+t);
-  G.scout = makeClass(0); refineScout(G.scout, 1); if (typeof clsNews === 'function' && G.news) clsNews(G.scout);
+  G.scout = makeClass(0); refineScout(G.scout, 1); if (typeof clPortal === 'function') clPortal(G.scout, 1); if (typeof clsNews === 'function' && G.news) clsNews(G.scout);
   G.coachNew = []; G.user = user;
   return G;
 }
