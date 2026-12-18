@@ -34,8 +34,10 @@ import {
 import { formatPickTransferLabel } from '../engine/pickProtectionEngine';
 import { getSecondRoundSalary } from '../engine/offseasonEngine';
 import {
+  computeProspectFogOfWar,
   createInitialScoutingState,
   estimateUserProjectedPickSlot,
+  evaluateProspectMedicalProfile,
   getCombineMeasurables,
   getScoutTripDays,
 } from '../engine/scoutingEngine';
@@ -1400,6 +1402,173 @@ export function OffseasonTab() {
         </div>
       </div>
 
+      {/* Phase 30: Chicago Combine Risers / Fallers & Medical Red Flag Summary Panel */}
+      {activeScouting.combineCompleted && (() => {
+        const movers = activeScouting.combineMoversSummary;
+        const riserIds = movers?.riserIds ?? [];
+        const fallerIds = movers?.fallerIds ?? [];
+        const redFlagIds = movers?.redFlagIds ?? [];
+        if (riserIds.length === 0 && fallerIds.length === 0 && redFlagIds.length === 0) return null;
+
+        return (
+          <div
+            id="combine-movers-medical-panel"
+            className="panel"
+            style={{ borderColor: 'rgba(253, 185, 39, 0.38)' }}
+          >
+            <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <h3 className="panel-title" style={{ fontSize: 13.5 }}>
+                <Ruler size={15} color="#fdb927" />
+                시카고 컴바인 빅보드 변동 (Risers · Fallers) &amp; 메디컬 레드플래그 리포트
+              </h3>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <span className="badge badge-green font-mono">급등주 {riserIds.length}명</span>
+                <span className="badge badge-red font-mono">급락주 {fallerIds.length}명</span>
+                <span className="badge badge-amber font-mono">🏥 메디컬 경고 {redFlagIds.length}명</span>
+              </div>
+            </div>
+            <div
+              className="panel-body"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
+                gap: 12,
+              }}
+            >
+              {/* Risers */}
+              <div style={{ background: 'rgba(34, 197, 94, 0.08)', border: '1px solid rgba(34, 197, 94, 0.28)', borderRadius: 8, padding: 10 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: '#4ade80', marginBottom: 6 }}>
+                  📈 컴바인 빅보드 급등주 (Risers)
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  {riserIds.slice(0, 5).map((pid) => {
+                    const pr = prospectMap.get(pid);
+                    const mv = activeScouting.reports[pid]?.combineMovement;
+                    if (!pr || !mv) return null;
+                    return (
+                      <button
+                        key={pid}
+                        type="button"
+                        onClick={() => setSelectedProspectId(pid)}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 6,
+                          padding: '5px 8px',
+                          borderRadius: 6,
+                          background: selectedProspect?.id === pid ? 'rgba(74, 222, 128, 0.2)' : 'rgba(15, 23, 42, 0.65)',
+                          border: '1px solid rgba(74, 222, 128, 0.25)',
+                          color: '#f8fafc',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          fontSize: 11.5,
+                        }}
+                      >
+                        <span style={{ fontWeight: 600 }}>
+                          {pr.name} <span style={{ color: 'var(--text-muted)' }}>({pr.pos})</span>
+                        </span>
+                        <span className="badge badge-green font-mono" style={{ fontSize: 10 }}>
+                          #{mv.preCombineRank}→#{mv.postCombineRank} (▲+{mv.rankDelta})
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Fallers */}
+              <div style={{ background: 'rgba(232, 23, 75, 0.08)', border: '1px solid rgba(232, 23, 75, 0.28)', borderRadius: 8, padding: 10 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: '#fb7185', marginBottom: 6 }}>
+                  📉 컴바인 빅보드 급락주 (Fallers)
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  {fallerIds.slice(0, 5).map((pid) => {
+                    const pr = prospectMap.get(pid);
+                    const mv = activeScouting.reports[pid]?.combineMovement;
+                    if (!pr || !mv) return null;
+                    return (
+                      <button
+                        key={pid}
+                        type="button"
+                        onClick={() => setSelectedProspectId(pid)}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 6,
+                          padding: '5px 8px',
+                          borderRadius: 6,
+                          background: selectedProspect?.id === pid ? 'rgba(232, 23, 75, 0.22)' : 'rgba(15, 23, 42, 0.65)',
+                          border: '1px solid rgba(232, 23, 75, 0.28)',
+                          color: '#f8fafc',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          fontSize: 11.5,
+                        }}
+                      >
+                        <span style={{ fontWeight: 600 }}>
+                          {pr.name} <span style={{ color: 'var(--text-muted)' }}>({pr.pos})</span>
+                        </span>
+                        <span className="badge badge-red font-mono" style={{ fontSize: 10 }}>
+                          #{mv.preCombineRank}→#{mv.postCombineRank} (▼{mv.rankDelta})
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Medical Red Flags */}
+              <div style={{ background: 'rgba(253, 185, 39, 0.08)', border: '1px solid rgba(253, 185, 39, 0.32)', borderRadius: 8, padding: 10 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: '#fde68a', marginBottom: 6 }}>
+                  🏥 메디컬 레드플래그 경고 (Medical Red Flags)
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  {redFlagIds.length === 0 ? (
+                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>중대 메디컬 레드플래그가 발견되지 않았습니다.</div>
+                  ) : (
+                    redFlagIds.slice(0, 5).map((pid) => {
+                      const pr = prospectMap.get(pid);
+                      const med = activeScouting.reports[pid]?.medicalReport;
+                      if (!pr || !med) return null;
+                      return (
+                        <button
+                          key={pid}
+                          type="button"
+                          onClick={() => setSelectedProspectId(pid)}
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 6,
+                            padding: '5px 8px',
+                            borderRadius: 6,
+                            background: selectedProspect?.id === pid ? 'rgba(253, 185, 39, 0.2)' : 'rgba(15, 23, 42, 0.65)',
+                            border: '1px solid rgba(232, 23, 75, 0.35)',
+                            color: '#f8fafc',
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                            fontSize: 11.5,
+                          }}
+                        >
+                          <span style={{ fontWeight: 600 }}>
+                            {pr.name} <span style={{ color: 'var(--text-muted)' }}>#{pr.rank}</span>
+                          </span>
+                          <span className="badge badge-red" style={{ fontSize: 10 }}>
+                            {med.bodyPart} · 위험 {med.durabilityRiskPct}%
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Main Unified Scouting Board (Left) + Detailed Prospect Dossier (Right) */}
       <div className="scouting-workspace">
         {/* LEFT PANEL: Unified Board */}
@@ -1638,6 +1807,12 @@ export function OffseasonTab() {
                         const isUdfaSigned = udfaSignedSet.has(pr.id);
                         const bigBoardIdx = activeScouting.bigBoardIds.indexOf(pr.id);
                         const hasDetailed = rep?.stage === 'scouted' || rep?.stage === 'workout';
+                        const fogStage = rep?.stage ?? (tracking ? 'tracking' : 'media');
+                        const fog =
+                          rep?.fogOfWar ??
+                          computeProspectFogOfWar(pr, fogStage, activeScouting.combineCompleted);
+                        const mv = rep?.combineMovement;
+                        const med = rep?.medicalReport;
 
                         return (
                           <tr
@@ -1670,7 +1845,20 @@ export function OffseasonTab() {
                                   </button>
                                 </div>
                               ) : (
-                                `#${pr.rank}`
+                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}>
+                                  <span>#{pr.rank}</span>
+                                  {mv && mv.rankDelta !== 0 && (
+                                    <span
+                                      style={{
+                                        fontSize: 9.5,
+                                        fontWeight: 700,
+                                        color: mv.rankDelta > 0 ? '#4ade80' : '#fb7185',
+                                      }}
+                                    >
+                                      {mv.rankDelta > 0 ? `▲+${mv.rankDelta}` : `▼${mv.rankDelta}`}
+                                    </span>
+                                  )}
+                                </div>
                               )}
                             </td>
                             <td style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
@@ -1700,6 +1888,11 @@ export function OffseasonTab() {
                                 >
                                   {(rep?.region ?? 'domestic') === 'international' ? '해외' : '국내'}
                                 </span>
+                                {med?.revealed && med.severity === 'red_flag' && (
+                                  <span className="badge badge-red" style={{ fontSize: 9.5 }}>
+                                    🏥 레드플래그
+                                  </span>
+                                )}
                                 {draftedInfo && (
                                   <span className="badge badge-red" style={{ fontSize: 9.5 }}>
                                     {draftedInfo.round}R #{draftedInfo.pickNumber} {draftedInfo.teamId} 지명
@@ -1733,15 +1926,19 @@ export function OffseasonTab() {
                                     {rep.trueRoleProjection}
                                   </div>
                                   <div style={{ fontSize: 11, color: rep.stage === 'workout' ? '#fdb927' : '#38bdf8' }}>
-                                    실링: {rep.ceilingEstimate}
-                                    {rep.tacticalFitPct !== undefined ? ` · 궁합 ${rep.tacticalFitPct}%` : ''}
+                                    추정 OVR {fog.ovrMin}~{fog.ovrMax} (신뢰 {fog.confidencePct}%) · {rep.ceilingEstimate}
                                   </div>
                                 </div>
                               ) : (
                                 <div>
-                                  <div style={{ color: 'var(--text-secondary)' }}>{rep?.mediaTier ?? '매체 평가 대기'}</div>
+                                  <div style={{ color: 'var(--text-secondary)' }}>
+                                    {rep?.mediaTier ?? '매체 평가 대기'} ·{' '}
+                                    <span className="font-mono" style={{ color: '#94a3b8' }}>
+                                      OVR {fog.ovrMin}~{fog.ovrMax}
+                                    </span>
+                                  </div>
                                   <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                                    {pr.archetype} · 현장 관찰 미완료
+                                    {pr.archetype} · 신뢰도 {fog.confidencePct}% (±{fog.uncertaintyBand})
                                   </div>
                                 </div>
                               )}
@@ -1824,6 +2021,18 @@ export function OffseasonTab() {
                   const b = getConfidenceBadge(selectedReport, selectedTracking?.name ?? null);
                   return <span className={`badge ${b.className}`}>{b.label}</span>;
                 })()}
+                {selectedReport?.combineMovement && selectedReport.combineMovement.rankDelta !== 0 && (
+                  <span
+                    className={`badge ${selectedReport.combineMovement.rankDelta > 0 ? 'badge-green' : 'badge-red'} font-mono`}
+                    title={selectedReport.combineMovement.reason}
+                  >
+                    컴바인 #{selectedReport.combineMovement.preCombineRank}→#{selectedReport.combineMovement.postCombineRank} (
+                    {selectedReport.combineMovement.rankDelta > 0
+                      ? `▲+${selectedReport.combineMovement.rankDelta} 급등`
+                      : `▼${selectedReport.combineMovement.rankDelta} 급락`}
+                    )
+                  </span>
+                )}
                 <span className="badge badge-muted" title="템플릿 등급(SS/AS/RP)과 실제 성장 상한은 별개입니다">
                   예상 스타일: {selectedProspect.archetype} · 성공 보장 아님
                 </span>
@@ -1836,6 +2045,147 @@ export function OffseasonTab() {
             </div>
 
             <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {/* Phase 30: Fog of War Confidence & Estimated OVR Range Card (Never exposes exact raw OVR/POT) */}
+              {(() => {
+                const fogStage = selectedReport?.stage ?? (selectedTracking ? 'tracking' : 'media');
+                const fog =
+                  selectedReport?.fogOfWar ??
+                  computeProspectFogOfWar(selectedProspect, fogStage, activeScouting.combineCompleted);
+                const med =
+                  selectedReport?.medicalReport ??
+                  evaluateProspectMedicalProfile(
+                    selectedProspect,
+                    activeScouting.combineCompleted || selectedReport?.workoutStatus === 'completed'
+                  );
+                const mv = selectedReport?.combineMovement;
+
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div
+                      id="dossier-fog-of-war-card"
+                      style={{
+                        background: 'rgba(15, 23, 42, 0.82)',
+                        border: '1px solid rgba(56, 189, 248, 0.35)',
+                        borderRadius: 'var(--radius-sm)',
+                        padding: 11,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: 12, fontWeight: 700, color: '#38bdf8', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                          <Binoculars size={13} />
+                          Fog of War 스카우팅 신뢰도 · 추정 오차 범위
+                        </span>
+                        <span className="badge badge-sky font-mono" style={{ fontSize: 10.5 }}>
+                          신뢰도 {fog.confidencePct}% · 오차 ±{fog.uncertaintyBand}
+                        </span>
+                      </div>
+                      <div className="rating-bar-bg" style={{ height: 6 }}>
+                        <div
+                          className="rating-bar-fill"
+                          style={{
+                            width: `${fog.confidencePct}%`,
+                            background: fog.confidencePct >= 85 ? '#4ade80' : fog.confidencePct >= 60 ? '#38bdf8' : '#fdb927',
+                          }}
+                        />
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--text-secondary)', flexWrap: 'wrap', gap: 6 }}>
+                        <span>
+                          추정 현재 OVR 범위:{' '}
+                          <strong className="font-mono" style={{ color: '#f8fafc' }}>
+                            {fog.ovrMin} ~ {fog.ovrMax}
+                          </strong>
+                        </span>
+                        <span style={{ color: 'var(--text-muted)' }}>
+                          실제 OVR·POT 단일 수치는 드래프트 지명 전 비공개
+                        </span>
+                      </div>
+                      {mv && mv.rankDelta !== 0 && (
+                        <div
+                          style={{
+                            fontSize: 11.5,
+                            color: mv.rankDelta > 0 ? '#86efac' : '#fda4af',
+                            paddingTop: 4,
+                            borderTop: '1px solid var(--border-subtle)',
+                          }}
+                        >
+                          {mv.rankDelta > 0 ? '📈' : '📉'} <strong>컴바인 빅보드 변동:</strong> {mv.reason}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Phase 30: Medical Red Flag & Durability Report Card */}
+                    <div
+                      id="dossier-medical-card"
+                      style={{
+                        background:
+                          !med.revealed
+                            ? 'var(--bg-elevated)'
+                            : med.severity === 'red_flag'
+                              ? 'rgba(232, 23, 75, 0.13)'
+                              : med.severity === 'minor'
+                                ? 'rgba(253, 185, 39, 0.1)'
+                                : 'rgba(34, 197, 94, 0.08)',
+                        border: `1px solid ${
+                          !med.revealed
+                            ? 'var(--border-subtle)'
+                            : med.severity === 'red_flag'
+                              ? 'rgba(232, 23, 75, 0.5)'
+                              : med.severity === 'minor'
+                                ? 'rgba(253, 185, 39, 0.4)'
+                                : 'rgba(74, 222, 128, 0.35)'
+                        }`,
+                        borderRadius: 'var(--radius-sm)',
+                        padding: 11,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 5,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: 12, fontWeight: 700, color: '#f8fafc' }}>
+                          🏥 메디컬 검진 &amp; 내구성 리포트
+                        </span>
+                        {!med.revealed ? (
+                          <span className="badge badge-muted" style={{ fontSize: 10 }}>
+                            🔒 미공개
+                          </span>
+                        ) : (
+                          <span
+                            className={`badge ${
+                              med.severity === 'red_flag'
+                                ? 'badge-red'
+                                : med.severity === 'minor'
+                                  ? 'badge-amber'
+                                  : 'badge-green'
+                            }`}
+                            style={{ fontSize: 10.5 }}
+                          >
+                            {med.severity === 'red_flag'
+                              ? `레드플래그 · 위험 ${med.durabilityRiskPct}%`
+                              : med.severity === 'minor'
+                                ? `경미 주의 · 위험 ${med.durabilityRiskPct}%`
+                                : `정상 통과 · 위험 ${med.durabilityRiskPct}%`}
+                          </span>
+                        )}
+                      </div>
+                      {med.revealed ? (
+                        <div style={{ fontSize: 11.5, color: med.severity === 'red_flag' ? '#fda4af' : 'var(--text-secondary)', lineHeight: 1.45 }}>
+                          <strong>{med.label}</strong> ({med.bodyPart}) — {med.detail}
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <Lock size={12} />
+                          5월 시카고 컴바인 공식 검진 또는 구단 비공개 워크아웃 초청 시 메디컬 레드플래그 여부가 공개됩니다.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* Section A: Scouting Report (NO raw OVR/POT numbers) */}
               {selectedReport?.stage === 'scouted' || selectedReport?.stage === 'workout' ? (
                 <>

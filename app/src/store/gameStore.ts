@@ -31,6 +31,7 @@ import {
   validateDraftNightTrade,
 } from '../engine/draftTradeEngine';
 import {
+  advanceFaNegotiationRound,
   advanceFreeAgencyDay,
   applySignAndTrade,
   computeContractTotalValue,
@@ -50,8 +51,10 @@ import {
   createInitialFrontOfficeState,
   ensureTeamStaff,
   evaluateFrontOfficeProgress,
+  evaluateOwnerLuxuryTaxGate,
   hireAssistantStaffFromMarket,
   hireHeadCoachFromMarket,
+  requestOwnerBudgetApproval,
 } from '../engine/frontOfficeEngine';
 import {
   createInitialOnboardingInbox,
@@ -185,6 +188,8 @@ import type {
   DraftProspect,
   FaContractOffer,
   FaExceptionType,
+  FaNegotiationOfferDraft,
+  FaNegotiationSession,
   FreeAgencyState,
   FreeAgent,
   FrontOfficeState,
@@ -484,6 +489,15 @@ interface GameStore {
     exceptionUsed: FaExceptionType;
   }) => Promise<boolean>;
   submitSignAndTrade: (proposal: SignAndTradeProposal) => Promise<boolean>;
+  // Phase 30: Owner Luxury Tax Approval Gate (FA + Trade) & Multi-Round Interactive FA Negotiation
+  faNegotiations: Record<string, FaNegotiationSession>;
+  requestOwnerBudgetException: (
+    projectedPayroll: number,
+    context: 'fa' | 'trade' | 'snt',
+    dealLabel?: string
+  ) => Promise<boolean>;
+  negotiateFaRound: (faId: string, offer: FaNegotiationOfferDraft) => Promise<FaNegotiationSession | null>;
+  resetFaNegotiation: (faId: string) => void;
   renounceCapHold: (faId: string) => Promise<void>;
   toggleOwnRfaQo: (faId: string) => Promise<void>;
   decideRfaMatch: (offerId: string, match: boolean) => Promise<void>;
@@ -1574,6 +1588,7 @@ function runSimulationUntil(
     inbox: [...newInbox, ...updatedPrevInbox].slice(0, 80),
     leagueTrades: [...aiTradeRes.trades, ...state.leagueTrades].slice(0, 120),
     scouting: scoutAdvance.scouting,
+    upcomingDraftClass: scoutAdvance.updatedProspects ?? state.upcomingDraftClass,
     currentAwards: nextAwards,
     frontOffice: nextFrontOffice,
     lockerRoom: nextLockerRoom,
@@ -1740,6 +1755,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   playoffs: null,
   offseason: null,
   freeAgency: null,
+  faNegotiations: {},
   upcomingDraftClass: structuredClone(HYDRATED_DRAFT_2027),
   activeEvent: null,
   inbox: [],
@@ -3140,6 +3156,37 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const state = get();
     if (!state.userTeamId) return;
 
+    // Phase 30: 구단주 사치세 · 2nd Apron 예산 승인 게이트 (트레이드 포함)
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    if (userTeam && proposal.teamIds.includes(userTeam.id)) {
+      const cbaPre = validateMultiTeamTradeCBA(
+        new Map(state.teams.map((t) => [t.id, t])),
+        proposal,
+        state.cba,
+        state.currentDate,
+        state.seasonStartYear,
+        { enforceSecondApron: state.leagueSettings.enforceSecondApron }
+      );
+      const userPostPayroll = cbaPre.perTeam[userTeam.id]?.postPayroll ?? userTeam.payroll;
+      const gate = evaluateOwnerLuxuryTaxGate({
+        team: userTeam,
+        projectedPayroll: userPostPayroll,
+        context: 'trade',
+        frontOffice: state.frontOffice,
+        cba: state.cba,
+        seasonStartYear: state.seasonStartYear,
+      });
+      if (!gate.allowed) {
+        set({
+          toast: {
+            message: `⛔ ${gate.reason} (트레이드 머신에서 [구단주 예산 승인 요청]을 먼저 완료하세요)`,
+            tone: 'error',
+          },
+        });
+        return;
+      }
+    }
+
     const { teams: nextTeams, record } = applyMultiTeamTrade(
       state.teams,
       proposal,
@@ -3979,6 +4026,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       inbox: nextInbox,
       leagueTrades: sim.leagueTrades,
       scouting: sim.scouting,
+      upcomingDraftClass: sim.upcomingDraftClass,
       currentAwards: sim.currentAwards,
       frontOffice: sim.frontOffice,
       lockerRoom: sim.lockerRoom,
@@ -4031,6 +4079,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       inbox: sim.inbox,
       leagueTrades: sim.leagueTrades,
       scouting: sim.scouting,
+      upcomingDraftClass: sim.upcomingDraftClass,
       currentAwards: sim.currentAwards,
       frontOffice: sim.frontOffice,
       lockerRoom: sim.lockerRoom,
@@ -4173,6 +4222,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       inbox: sim.inbox,
       leagueTrades: sim.leagueTrades,
       scouting: sim.scouting,
+      upcomingDraftClass: sim.upcomingDraftClass,
       currentAwards: sim.currentAwards,
       frontOffice: sim.frontOffice,
       lockerRoom: sim.lockerRoom,
@@ -4228,6 +4278,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       inbox: sim.inbox,
       leagueTrades: sim.leagueTrades,
       scouting: sim.scouting,
+      upcomingDraftClass: sim.upcomingDraftClass,
       currentAwards: sim.currentAwards,
       frontOffice: sim.frontOffice,
       lockerRoom: sim.lockerRoom,
@@ -4279,6 +4330,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         inbox: preSim.inbox,
         leagueTrades: preSim.leagueTrades,
         scouting: preSim.scouting,
+        upcomingDraftClass: preSim.upcomingDraftClass,
         currentAwards: preSim.currentAwards,
         frontOffice: preSim.frontOffice,
         lockerRoom: preSim.lockerRoom,
@@ -4479,6 +4531,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         inbox: sim.inbox,
         leagueTrades: sim.leagueTrades,
         scouting: sim.scouting,
+      upcomingDraftClass: sim.upcomingDraftClass,
         currentAwards: sim.currentAwards,
         frontOffice: sim.frontOffice,
         lockerRoom: sim.lockerRoom,
@@ -4578,6 +4631,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       inbox: sim.inbox,
       leagueTrades: sim.leagueTrades,
       scouting: sim.scouting,
+      upcomingDraftClass: sim.upcomingDraftClass,
       currentAwards: sim.currentAwards,
       frontOffice: sim.frontOffice,
       lockerRoom: sim.lockerRoom,
@@ -4805,6 +4859,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       teams: roundMed.teams,
       playoffs: nextPo,
       scouting: scoutAdv.scouting,
+      upcomingDraftClass: scoutAdv.updatedProspects ?? state.upcomingDraftClass,
       currentAwards: finalAwards,
       seasonHistory: nextHistory,
       careerStats: nextCareer,
@@ -5717,6 +5772,27 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return false;
     }
 
+    // Phase 30: 구단주 사치세 · 2nd Apron 예산 승인 게이트 (FA 계약)
+    const faCapHit = input.exceptionUsed === 'two_way' ? 0 : input.firstYearSalary;
+    const ownerGate = evaluateOwnerLuxuryTaxGate({
+      team: userTeam,
+      projectedPayroll: userTeam.payroll + faCapHit,
+      context: 'fa',
+      frontOffice: state.frontOffice,
+      cba: state.cba,
+      seasonStartYear: state.seasonStartYear,
+      dealLabel: `${fa.name} FA 계약`,
+    });
+    if (!ownerGate.allowed) {
+      set({
+        toast: {
+          message: `⛔ ${ownerGate.reason} (FA 빌더에서 [구단주 예산 승인 요청]을 먼저 완료하세요)`,
+          tone: 'error',
+        },
+      });
+      return false;
+    }
+
     const sheet = {
       committedPayroll: userTeam.payroll,
       capHoldsTotal: 0,
@@ -5772,9 +5848,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       interestScore: interest.interestScore,
     };
 
-    // Regular Season (non-July FA) immediate signing when player accepts
+    const agreedSession = state.faNegotiations[fa.id]?.status === 'agreed';
+
+    // Regular Season (non-July FA) immediate signing when player accepts or multi-round negotiation agreed
     if (!state.freeAgency) {
-      if (interest.verdict !== 'accept_ready' && input.exceptionUsed !== 'two_way') {
+      if (interest.verdict !== 'accept_ready' && !agreedSession && input.exceptionUsed !== 'two_way') {
         set({ toast: { message: interest.agentComment, tone: 'error' } });
         return false;
       }
@@ -5912,6 +5990,136 @@ export const useGameStore = create<GameStore>((set, get) => ({
     return true;
   },
 
+  requestOwnerBudgetException: async (projectedPayroll, context, dealLabel) => {
+    const state = get();
+    if (!state.userTeamId) return false;
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    if (!userTeam) return false;
+
+    const baseFo =
+      state.frontOffice ??
+      createInitialFrontOfficeState(userTeam, state.teams, state.cba, state.currentDate);
+    const res = requestOwnerBudgetApproval({
+      team: userTeam,
+      projectedPayroll,
+      context,
+      frontOffice: baseFo,
+      cba: state.cba,
+      seasonStartYear: state.seasonStartYear,
+      currentDate: state.freeAgency?.currentDate ?? state.currentDate,
+      dealLabel,
+    });
+
+    set({
+      frontOffice: res.frontOffice,
+      logs: [res.log, ...state.logs].slice(0, 200),
+      inbox: [res.inboxMessage, ...state.inbox].slice(0, 80),
+      toast: {
+        message: res.message,
+        tone: res.approved ? 'success' : 'error',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+    return res.approved;
+  },
+
+  negotiateFaRound: async (faId, offer) => {
+    const state = get();
+    if (!state.userTeamId) return null;
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    const fa = state.freeAgents.find((f) => f.id === faId);
+    if (!userTeam || !fa) return null;
+
+    const activeDate = state.freeAgency?.currentDate ?? state.currentDate;
+    const prevSession = state.faNegotiations[faId] ?? null;
+    if (
+      prevSession?.status === 'walked_away' &&
+      prevSession.cooldownUntilDate &&
+      activeDate < prevSession.cooldownUntilDate
+    ) {
+      set({
+        toast: {
+          message: `⛔ ${fa.name} 에이전트가 협상 철수 상태입니다 (${prevSession.cooldownUntilDate}까지 쿨다운).`,
+          tone: 'error',
+        },
+      });
+      return prevSession;
+    }
+
+    const usage = state.freeAgency?.teamExceptions[userTeam.id] ?? createEmptyExceptionUsage();
+    const valCheck = validateFaContractOffer({
+      team: userTeam,
+      fa,
+      years: offer.years,
+      firstYearSalary: offer.firstYearSalary,
+      option: offer.option,
+      hasNtc: offer.hasNtc,
+      exceptionUsed: offer.exceptionUsed,
+      freeAgents: state.freeAgents,
+      cba: state.cba,
+      usage,
+    });
+    if (!valCheck.valid) {
+      set({
+        toast: {
+          message: valCheck.reasons[0] ?? 'CBA 규정 위반으로 협상안을 제시할 수 없습니다.',
+          tone: 'error',
+        },
+      });
+      return prevSession;
+    }
+
+    const raisePct =
+      offer.exceptionUsed === 'full_bird' || offer.exceptionUsed === 'early_bird'
+        ? 0.08
+        : offer.exceptionUsed === 'two_way'
+          ? 0
+          : 0.05;
+
+    const res = advanceFaNegotiationRound({
+      session: prevSession?.status === 'walked_away' ? null : prevSession,
+      fa,
+      team: userTeam,
+      offer,
+      annualRaisePct: raisePct,
+      competingOffers: state.freeAgency?.offers ?? [],
+      cba: state.cba,
+      currentDate: activeDate,
+      facilityAppealBonus: computeFacilityBonuses(state.business).faAppealBonus,
+    });
+
+    const nextNegotiations = {
+      ...state.faNegotiations,
+      [faId]: res.session,
+    };
+
+    set({
+      faNegotiations: nextNegotiations,
+      toast: {
+        message:
+          res.turn.status === 'accepted'
+            ? `🤝 ${fa.name} 다중 라운드 협상 최종 합의! 이제 [공식 계약서 서명]을 눌러 영입을 완료하세요.`
+            : res.turn.status === 'walked_away'
+              ? `⛔ ${fa.name} 협상 결렬 (인내심 소진 · ${res.session.cooldownUntilDate}까지 쿨다운)`
+              : `💬 ${fa.name} 에이전트 역제안 도착 (${res.session.round}/${res.session.maxRounds}R · 인내심 ${res.session.patience}%)`,
+        tone:
+          res.turn.status === 'accepted'
+            ? 'success'
+            : res.turn.status === 'walked_away'
+              ? 'error'
+              : 'info',
+      },
+    });
+    return res.session;
+  },
+
+  resetFaNegotiation: (faId) => {
+    const state = get();
+    const next = { ...state.faNegotiations };
+    delete next[faId];
+    set({ faNegotiations: next });
+  },
+
   submitSignAndTrade: async (proposal) => {
     const state = get();
     if (!state.freeAgency || !state.userTeamId) return false;
@@ -5927,6 +6135,34 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!val.valid) {
       set({ toast: { message: val.reasons[0] ?? '사인앤트레이드 CBA 규정 위반입니다.', tone: 'error' } });
       return false;
+    }
+
+    // Phase 30: 구단주 사치세 · 2nd Apron 예산 승인 게이트 (사인앤트레이드)
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    if (userTeam) {
+      const sentOutSal = proposal.sendPlayerIds.reduce((s, pid) => {
+        const pl = userTeam.players.find((p) => p.id === pid);
+        return s + (pl && !pl.isTwoWay ? pl.salary : 0);
+      }, 0);
+      const projectedPayroll = userTeam.payroll - sentOutSal + proposal.firstYearSalary;
+      const gate = evaluateOwnerLuxuryTaxGate({
+        team: userTeam,
+        projectedPayroll,
+        context: 'snt',
+        frontOffice: state.frontOffice,
+        cba: state.cba,
+        seasonStartYear: state.seasonStartYear,
+        dealLabel: '사인앤트레이드',
+      });
+      if (!gate.allowed) {
+        set({
+          toast: {
+            message: `⛔ ${gate.reason} (FA 빌더에서 [구단주 예산 승인 요청]을 먼저 완료하세요)`,
+            tone: 'error',
+          },
+        });
+        return false;
+      }
     }
 
     const ai = evaluateSignAndTradeAI({

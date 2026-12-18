@@ -35,6 +35,7 @@ import {
   getPlayerTradeKickerInfo,
   getTeamTradeCashStatus,
 } from '../engine/cbaRulesEngine';
+import { evaluateOwnerLuxuryTaxGate } from '../engine/frontOfficeEngine';
 import { formatPickTransferLabel, PICK_PROTECTION_META } from '../engine/pickProtectionEngine';
 import {
   evaluateMultiTeamTradeAI,
@@ -106,6 +107,7 @@ export function TradeTab() {
     currentDate,
     seasonStartYear,
     inbox,
+    frontOffice,
     deadlineMarket,
     leagueTrades,
     leagueSettings,
@@ -114,6 +116,7 @@ export function TradeTab() {
     tradePartnerDraftId,
     executeMultiTeamTrade,
     commissionerForceTrade,
+    requestOwnerBudgetException,
     toggleUserTradeBlock,
     shopPlayerForOffers,
     clearCounterOfferDraft,
@@ -274,6 +277,16 @@ export function TradeTab() {
 
   const cbaCheck = validateMultiTeamTradeCBA(teamsMap, proposal, cba, currentDate, seasonStartYear, {
     enforceSecondApron: leagueSettings.enforceSecondApron,
+  });
+  const userPostTradePayroll = cbaCheck.perTeam[userTeam.id]?.postPayroll ?? userTeam.payroll;
+  const tradeOwnerGate = evaluateOwnerLuxuryTaxGate({
+    team: userTeam,
+    projectedPayroll: userPostTradePayroll,
+    context: 'trade',
+    frontOffice,
+    cba,
+    seasonStartYear,
+    dealLabel: `${activeTeams.map((t) => t.abbr).join('↔')} 트레이드`,
   });
   const aiEval = evaluateMultiTeamTradeAI(
     teamsMap,
@@ -1275,6 +1288,67 @@ export function TradeTab() {
                 })}
               </div>
 
+              {/* Phase 30: Owner Luxury Tax & Payroll Approval Gate Banner (Trade) */}
+              {totalAssetsMoved > 0 && tradeOwnerGate.requiresApproval && (
+                <div
+                  id="trade-owner-budget-gate"
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'rgba(232, 23, 75, 0.12)',
+                    border: '1px solid rgba(232, 23, 75, 0.5)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#fda4af', fontWeight: 700, fontSize: 13 }}>
+                      <ShieldAlert size={16} color="#e8174b" />
+                      💼 구단주 사치세 예산 승인 게이트 — {tradeOwnerGate.policy.ownerName} ({tradeOwnerGate.policy.ownerTitle})
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <span className="badge badge-red font-mono" style={{ fontSize: 11 }}>
+                        예상 사치세 증가 +{formatMillions(tradeOwnerGate.luxuryTaxDelta)}
+                      </span>
+                      <span className="badge badge-amber font-mono" style={{ fontSize: 11 }}>
+                        승인율 {tradeOwnerGate.approvalChancePct}%
+                      </span>
+                    </div>
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                    {tradeOwnerGate.reason}
+                    {' · '}트레이드 후 연봉 <strong className="font-mono" style={{ color: '#f8fafc' }}>{formatMillions(tradeOwnerGate.projectedPayroll)}</strong>{' '}
+                    (승인 상한 {formatMillions(tradeOwnerGate.policy.effectiveApprovedCeiling)})
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      지출 의지 {tradeOwnerGate.policy.spendingWillingness}/100 · 승인 시 이번 시즌 상한선이 상향되어 트레이드 제안이 즉시 해금됩니다.
+                    </span>
+                    <button
+                      id="btn-trade-request-owner-approval"
+                      type="button"
+                      className="btn btn-sm"
+                      style={{
+                        borderColor: 'rgba(253, 185, 39, 0.7)',
+                        background: 'rgba(253, 185, 39, 0.16)',
+                        color: '#fde68a',
+                        fontWeight: 700,
+                      }}
+                      onClick={() =>
+                        requestOwnerBudgetException(
+                          userPostTradePayroll,
+                          'trade',
+                          `${activeTeams.map((t) => t.abbr).join('↔')} 트레이드`
+                        )
+                      }
+                    >
+                      💼 구단주 사치세 예산 승인 요청 (승인율 {tradeOwnerGate.approvalChancePct}%)
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* CBA Validation Banner & Propose Button */}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1 }}>
@@ -1287,7 +1361,8 @@ export function TradeTab() {
                   ) : cbaCheck.valid ? (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#4ade80', fontWeight: 600, fontSize: 13 }}>
                       <CheckCircle2 size={16} />
-                      2026-27 NBA CBA 동시 검증 통과 ({activeTeams.length}개 팀 모두 충족) — 트레이드 제안 가능
+                      2026-27 NBA CBA 동시 검증 통과 ({activeTeams.length}개 팀 모두 충족)
+                      {tradeOwnerGate.requiresApproval ? ' — 구단주 사치세 예산 승인 대기 중' : ' — 트레이드 제안 가능'}
                     </div>
                   ) : (
                     cbaCheck.reasons.map((r, i) => (
@@ -1346,11 +1421,15 @@ export function TradeTab() {
                   <button
                     id="btn-propose-trade"
                     className="btn btn-primary"
-                    disabled={!cbaCheck.valid}
+                    disabled={!cbaCheck.valid || !tradeOwnerGate.allowed}
                     onClick={handlePropose}
                   >
                     <ArrowLeftRight size={14} />
-                    {tradeMode === '3team' ? '3팀 트레이드 제안하기' : '트레이드 제안하기'}
+                    {tradeOwnerGate.requiresApproval
+                      ? '구단주 예산 승인 필요'
+                      : tradeMode === '3team'
+                        ? '3팀 트레이드 제안하기'
+                        : '트레이드 제안하기'}
                   </button>
                 </div>
               </div>

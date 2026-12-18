@@ -20,6 +20,7 @@ import {
   createInitialFrontOfficeState,
   ensureTeamStaff,
   getOwnerArchetypeMeta,
+  getOwnerBudgetPolicy,
   getStaffRoleLabel,
 } from '../engine/frontOfficeEngine';
 import { evaluateSeasonEndCareer } from '../engine/gmCareerEngine';
@@ -47,6 +48,7 @@ function getTrustStatus(trust: number): { label: string; color: string; badgeCls
 export function FrontOfficeTab() {
   const {
     season,
+    seasonStartYear,
     currentDate,
     cba,
     teams,
@@ -456,6 +458,98 @@ export function FrontOfficeTab() {
                 <strong style={{ color: 'var(--text-primary)' }}>{activeFo.ownerName} 구단주 방침:</strong>{' '}
                 {activeFo.ownerPhilosophy}
               </div>
+
+              {/* Phase 30: Owner Luxury Tax & Payroll Approval Policy Card */}
+              {(() => {
+                const policy = getOwnerBudgetPolicy(team, activeFo, cba, seasonStartYear);
+                const ceilingPct = Math.min(100, Math.round((team.payroll / Math.max(1, policy.effectiveApprovedCeiling)) * 100));
+                const overCeiling = team.payroll > policy.effectiveApprovedCeiling;
+                const activeSeasonApproval =
+                  activeFo.budgetApproval && activeFo.budgetApproval.seasonStartYear === seasonStartYear
+                    ? activeFo.budgetApproval
+                    : null;
+                const secondApronAllowed =
+                  policy.allowsSecondApronByDefault || Boolean(activeSeasonApproval?.secondApronApproved);
+                return (
+                  <div
+                    id="fo-owner-budget-policy-card"
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 10,
+                      background: 'rgba(15, 23, 42, 0.78)',
+                      border: `1px solid ${overCeiling ? 'rgba(232, 23, 75, 0.45)' : 'rgba(56, 189, 248, 0.32)'}`,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                      <strong style={{ fontSize: 13, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: 6 }}>
+                        💼 구단주 사치세 예산 승인 정책 (FA · 트레이드 · S&amp;T 공통)
+                      </strong>
+                      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                        <span className="badge badge-amber font-mono" style={{ fontSize: 10.5 }}>
+                          지출 의지 {policy.spendingWillingness}/100
+                        </span>
+                        <span
+                          className={`badge ${secondApronAllowed ? 'badge-green' : 'badge-red'}`}
+                          style={{ fontSize: 10.5 }}
+                        >
+                          {secondApronAllowed ? '2nd Apron 승인됨' : '2nd Apron 승인 필요'}
+                        </span>
+                        {policy.isRepeaterTaxpayer && (
+                          <span className="badge badge-red" style={{ fontSize: 10.5 }}>
+                            리피터 사치세 ({policy.taxpayerSeasonsLast4}/4시즌)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                      <span>
+                        현재 총 연봉 <strong className="font-mono" style={{ color: '#f8fafc' }}>{formatMillions(team.payroll)}</strong>
+                      </span>
+                      <span>
+                        구단주 승인 상한선{' '}
+                        <strong className="font-mono" style={{ color: overCeiling ? '#fb7185' : '#4ade80' }}>
+                          {formatMillions(policy.effectiveApprovedCeiling)}
+                        </strong>
+                      </span>
+                    </div>
+
+                    <div className="rating-bar-bg" style={{ height: 8 }}>
+                      <div
+                        className="rating-bar-fill"
+                        style={{
+                          width: `${ceilingPct}%`,
+                          background: overCeiling ? '#e8174b' : ceilingPct >= 92 ? '#fdb927' : '#38bdf8',
+                        }}
+                      />
+                    </div>
+
+                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                      {policy.ownerTitle} — 연봉이 증가하는 FA 계약·S&amp;T·트레이드가 승인 상한선 또는 2nd Apron·리피터 사치세 구간에 진입하면 구단주 예산 승인이 필요합니다.
+                    </div>
+
+                    {activeSeasonApproval && (
+                      <div
+                        style={{
+                          padding: '6px 10px',
+                          borderRadius: 6,
+                          background: 'rgba(34, 197, 94, 0.12)',
+                          border: '1px solid rgba(34, 197, 94, 0.35)',
+                          fontSize: 11.5,
+                          color: '#86efac',
+                        }}
+                      >
+                        ✅ 시즌 예산 예외 승인 활성 ({activeSeasonApproval.approvedDate}) · 상향 한도{' '}
+                        <strong className="font-mono">{formatMillions(activeSeasonApproval.approvedCeiling)}</strong>
+                        {activeSeasonApproval.note ? ` · ${activeSeasonApproval.note}` : ''}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {activeFo.goals.map((goal) => {
                 const statusBadge =

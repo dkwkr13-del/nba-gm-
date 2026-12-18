@@ -1,12 +1,15 @@
 import type {
   ActivityLog,
   CombineMeasurables,
+  CombineStockMovement,
   DraftProspect,
   InboxMessage,
   OffseasonState,
   Player,
   PlayerRatings,
   PlayoffState,
+  ProspectFogOfWarEstimate,
+  ProspectMedicalReport,
   ProspectScoutReport,
   RookieCeilingProfile,
   ScoutingState,
@@ -284,6 +287,286 @@ function buildWorkEthicGrade(prospect: DraftProspect): string {
   return '보통 (B- · 동기부여 및 멘토링 관리 필요)';
 }
 
+// ============================================================================
+// Phase 30 · 메디컬 레드플래그 · Fog of War 오차 범위 · 컴바인 빅보드 급등락
+// ============================================================================
+
+const RED_FLAG_CONDITIONS = [
+  {
+    bodyPart: '우측 무릎 반월판',
+    label: '⚠️ 무릎 반월판 정밀 경고 (Red Flag)',
+    detail: '대학 시절 반월판 부분 절제 이력 및 연골 마모 소견 — 장기 내구성 리스크 존재',
+    riskBase: 76,
+  },
+  {
+    bodyPart: '요추(허리) 디스크',
+    label: '⚠️ 허리 디스크 소견 (Red Flag)',
+    detail: 'MRI 검진상 요추 추간판 돌출 이력 확인 — NBA 82경기 백투백 소화 시 관리 필수',
+    riskBase: 72,
+  },
+  {
+    bodyPart: '좌측 발목 인대',
+    label: '⚠️ 만성 발목 불안정 (Red Flag)',
+    detail: '반복적 발목 염좌 및 인대 이완 소견 — 착지·방향 전환 부상 재발 위험',
+    riskBase: 68,
+  },
+  {
+    bodyPart: '어깨 관절순',
+    label: '⚠️ 어깨 관절순 수술 이력 (Red Flag)',
+    detail: '과거 관절순 봉합술 이력 — 컨택 피니시 및 리바운드 경합 시 재부상 주의',
+    riskBase: 66,
+  },
+];
+
+const MINOR_MEDICAL_CONDITIONS = [
+  {
+    bodyPart: '발목 염좌 이력',
+    label: '경미한 발목 이력 (주의)',
+    detail: '단순 발목 염좌 회복 완료 — 현재 훈련 제한 없음',
+    riskBase: 34,
+  },
+  {
+    bodyPart: '햄스트링 긴장',
+    label: '경미한 근육 피로 이력',
+    detail: '시즌 중 단기 햄스트링 결장 이력 — NBA 트레이닝 적응 후 정상 예상',
+    riskBase: 30,
+  },
+];
+
+/** 유망주의 결정론적 메디컬 프로파일 산출 (~11% Red Flag, ~18% Minor, ~71% Clean) */
+export function evaluateProspectMedicalProfile(
+  prospect: DraftProspect,
+  revealed = false
+): ProspectMedicalReport {
+  const h = hashString(`${prospect.id}-medical-v30`);
+  const roll = h % 100;
+  if (roll < 11) {
+    const cond = RED_FLAG_CONDITIONS[(h >>> 8) % RED_FLAG_CONDITIONS.length];
+    return {
+      severity: 'red_flag',
+      label: cond.label,
+      bodyPart: cond.bodyPart,
+      detail: cond.detail,
+      durabilityRiskPct: Math.min(88, cond.riskBase + ((h >>> 12) % 12)),
+      revealed,
+    };
+  }
+  if (roll < 29) {
+    const cond = MINOR_MEDICAL_CONDITIONS[(h >>> 8) % MINOR_MEDICAL_CONDITIONS.length];
+    return {
+      severity: 'minor',
+      label: cond.label,
+      bodyPart: cond.bodyPart,
+      detail: cond.detail,
+      durabilityRiskPct: cond.riskBase + ((h >>> 12) % 8),
+      revealed,
+    };
+  }
+  return {
+    severity: 'clean',
+    label: '메디컬 통과 (정상)',
+    bodyPart: '전신 이상 없음',
+    detail: '정형외과·심폐·MRI 정밀 검진 결과 특이사항 없음 (높은 내구성 기대)',
+    durabilityRiskPct: 10 + (h % 14),
+    revealed,
+  };
+}
+
+/**
+ * 스카우팅 신뢰도 단계(media -> tracking -> scouted -> workout)에 따라
+ * 실제 OVR 숫자를 숨긴 채 오차 범위(Fog of War)를 단계적으로 좁혀 반환한다.
+ */
+export function computeProspectFogOfWar(
+  prospect: DraftProspect,
+  stage: 'media' | 'tracking' | 'scouted' | 'workout',
+  combineCompleted = false
+): ProspectFogOfWarEstimate {
+  const h = hashString(`${prospect.id}-fow-v30`);
+  const combineBonus = combineCompleted ? 6 : 0;
+
+  let baseConf = 38;
+  let band = 6;
+  let tierLabel = '매체 추정 · 안개 짙음';
+
+  if (stage === 'workout') {
+    baseConf = 92;
+    band = 1;
+    tierLabel = '워크아웃 완료 · 초정밀';
+  } else if (stage === 'scouted') {
+    baseConf = 78;
+    band = 2;
+    tierLabel = '현장 스카우팅 · 높음';
+  } else if (stage === 'tracking') {
+    baseConf = 58;
+    band = 4;
+    tierLabel = '현장 관찰 중 · 보통';
+  }
+
+  const confidencePct = Math.min(97, baseConf + combineBonus + (h % 4));
+  // 결정론적 스카우팅 노이즈(실제 OVR가 정확히 중앙에 오지 않도록 미세 편향)
+  const biasRange = Math.max(1, Math.floor(band * 0.5));
+  const bias = ((h >> 5) % (biasRange * 2 + 1)) - biasRange;
+  const center = prospect.ovr + bias;
+  const ovrMin = Math.max(62, Math.min(prospect.ovr, center - band));
+  const ovrMax = Math.min(92, Math.max(prospect.ovr, center + band));
+
+  return {
+    confidencePct,
+    ovrMin,
+    ovrMax,
+    uncertaintyBand: band,
+    tierLabel,
+  };
+}
+
+/**
+ * 5월 시카고 드래프트 컴바인 실측(윙스팬·버티컬·민첩성) + 메디컬 레드플래그를 반영해
+ * 전체 유망주 빅보드 순위(rank)를 실제로 급등락(Riser/Faller) 재정렬하고 스카우팅 리포트를 갱신한다.
+ */
+export function applyCombineMeasurablesAndBoardShifts(
+  scouting: ScoutingState,
+  prospects: DraftProspect[]
+): {
+  scouting: ScoutingState;
+  prospects: DraftProspect[];
+  risers: DraftProspect[];
+  fallers: DraftProspect[];
+  redFlags: DraftProspect[];
+} {
+  const nextScouting = structuredClone(scouting);
+  nextScouting.combineCompleted = true;
+
+  // 각 유망주의 컴바인 실측 점수 + 메디컬 레드플래그 패널티로 변동 점수 산출
+  const scored = prospects.map((p) => {
+    const meas = getCombineMeasurables(p);
+    const med = evaluateProspectMedicalProfile(p, true);
+    const h = hashString(`${p.id}-combine-shift`);
+
+    // 윙스팬 차이(cm) & 맥스 버티컬(inch) 파싱
+    const spanMatch = meas.wingspan.match(/\+(\d+(?:\.\d+)?)cm/);
+    const spanDiff = spanMatch ? Number(spanMatch[1]) : 10;
+    const vertMatch = meas.maxVertical.match(/\((\d+(?:\.\d+)?)"\)/);
+    const vertInch = vertMatch ? Number(vertMatch[1]) : 36;
+
+    let shiftScore = 0; // 음수일수록 순위 상승(Riser: rank 숫자 감소), 양수일수록 하락(Faller)
+    const reasons: string[] = [];
+
+    if (vertInch >= 39.5) {
+      shiftScore -= 3.6;
+      reasons.push(`맥스 버티컬 ${vertInch.toFixed(1)}" 폭발`);
+    } else if (vertInch <= 33.8) {
+      shiftScore += 2.6;
+      reasons.push(`수직점프 ${vertInch.toFixed(1)}" 기대 이하`);
+    }
+
+    if (spanDiff >= 14.5) {
+      shiftScore -= 2.8;
+      reasons.push(`윙스팬 +${spanDiff.toFixed(1)}cm 측정 대박`);
+    } else if (spanDiff <= 9.2) {
+      shiftScore += 2.2;
+      reasons.push(`윙스팬(+${spanDiff.toFixed(1)}cm) 신장 대비 짧음`);
+    }
+
+    // 스카우팅 인터뷰/스크리미지 변동성 (±2.5)
+    const scrimmageRoll = ((h % 11) - 5) * 0.6;
+    shiftScore += scrimmageRoll;
+    if (scrimmageRoll <= -2.2 && reasons.length === 0) {
+      reasons.push('컴바인 5대5 스크리미지 맹활약');
+    } else if (scrimmageRoll >= 2.2 && reasons.length === 0) {
+      reasons.push('컴바인 슈팅 드릴·스크리미지 부진');
+    }
+
+    // 메디컬 레드플래그: 빅보드 대폭 하락 (-4 ~ -8순위)
+    if (med.severity === 'red_flag') {
+      shiftScore += 5.5 + ((h >> 6) % 3);
+      reasons.unshift(`${med.bodyPart} 메디컬 레드플래그 검출`);
+    }
+
+    // Top 3 초특급 유망주는 메디컬 레드플래그가 아니면 과도한 변동 제한
+    const maxMove = p.rank <= 3 && med.severity !== 'red_flag' ? 2.5 : 8.5;
+    const clampedShift = Math.max(-maxMove, Math.min(maxMove, shiftScore));
+
+    return {
+      prospect: structuredClone(p),
+      preRank: p.rank,
+      effectiveOrder: p.rank + clampedShift,
+      med,
+      reason: reasons.length > 0 ? reasons.join(' · ') : '컴바인 실측치 기대 수준 충족',
+    };
+  });
+
+  scored.sort((a, b) => a.effectiveOrder - b.effectiveOrder || a.preRank - b.preRank);
+
+  const updatedProspects: DraftProspect[] = [];
+  const risers: DraftProspect[] = [];
+  const fallers: DraftProspect[] = [];
+  const redFlags: DraftProspect[] = [];
+
+  scored.forEach((item, idx) => {
+    const newRank = idx + 1;
+    const rankDelta = item.preRank - newRank; // +N = Riser, -N = Faller
+    item.prospect.rank = newRank;
+    updatedProspects.push(item.prospect);
+
+    const tag: CombineStockMovement['tag'] =
+      rankDelta >= 3 ? 'riser' : rankDelta <= -3 ? 'faller' : 'steady';
+
+    if (tag === 'riser') risers.push(item.prospect);
+    if (tag === 'faller') fallers.push(item.prospect);
+    if (item.med.severity === 'red_flag') redFlags.push(item.prospect);
+
+    const prevRep = nextScouting.reports[item.prospect.id] ?? {
+      prospectId: item.prospect.id,
+      stage: 'media' as const,
+      region: detectProspectRegion(item.prospect.origin),
+      mediaTier: mediaTierFromRank(newRank, item.prospect.id),
+      mediaBlurb: buildMediaBlurb(item.prospect),
+      workoutStatus: 'none' as const,
+    };
+
+    const fogStage =
+      prevRep.stage === 'workout'
+        ? 'workout'
+        : prevRep.stage === 'scouted'
+          ? 'scouted'
+          : 'media';
+
+    nextScouting.reports[item.prospect.id] = {
+      ...prevRep,
+      mediaTier: mediaTierFromRank(newRank, item.prospect.id),
+      fogOfWar: computeProspectFogOfWar(item.prospect, fogStage, true),
+      medicalReport: item.med,
+      combineMovement: {
+        preCombineRank: item.preRank,
+        postCombineRank: newRank,
+        rankDelta,
+        tag,
+        reason: item.reason,
+      },
+    };
+  });
+
+  nextScouting.combineMoversSummary = {
+    riserIds: risers
+      .sort((a, b) => (nextScouting.reports[b.id]?.combineMovement?.rankDelta ?? 0) - (nextScouting.reports[a.id]?.combineMovement?.rankDelta ?? 0))
+      .slice(0, 8)
+      .map((p) => p.id),
+    fallerIds: fallers
+      .sort((a, b) => (nextScouting.reports[a.id]?.combineMovement?.rankDelta ?? 0) - (nextScouting.reports[b.id]?.combineMovement?.rankDelta ?? 0))
+      .slice(0, 8)
+      .map((p) => p.id),
+    redFlagIds: redFlags.map((p) => p.id),
+  };
+
+  return {
+    scouting: nextScouting,
+    prospects: updatedProspects,
+    risers,
+    fallers,
+    redFlags,
+  };
+}
+
 export function createInitialScoutingState(prospects: DraftProspect[], draftYear: number): ScoutingState {
   const staff: ScoutStaffMember[] = [
     {
@@ -327,6 +610,8 @@ export function createInitialScoutingState(prospects: DraftProspect[], draftYear
       mediaTier: mediaTierFromRank(p.rank, p.id),
       mediaBlurb: buildMediaBlurb(p),
       workoutStatus: 'none',
+      fogOfWar: computeProspectFogOfWar(p, 'media', false),
+      medicalReport: evaluateProspectMedicalProfile(p, false),
     };
   }
 
@@ -342,7 +627,12 @@ export function createInitialScoutingState(prospects: DraftProspect[], draftYear
   };
 }
 
-function buildScoutedFields(prospect: DraftProspect, date: string, scoutName: string): Partial<ProspectScoutReport> {
+function buildScoutedFields(
+  prospect: DraftProspect,
+  date: string,
+  scoutName: string,
+  combineCompleted = false
+): Partial<ProspectScoutReport> {
   const grades: Record<keyof PlayerRatings, SkillGrade> = {
     off: ratingToSkillGrade(prospect.ratings.off),
     def: ratingToSkillGrade(prospect.ratings.def),
@@ -367,6 +657,7 @@ function buildScoutedFields(prospect: DraftProspect, date: string, scoutName: st
     weaknesses,
     riskNote: risk.note,
     riskTone: risk.tone,
+    fogOfWar: computeProspectFogOfWar(prospect, 'scouted', combineCompleted),
   };
 }
 
@@ -438,12 +729,13 @@ export function advanceScoutingByDate(
   logs: ActivityLog[];
   completedCount: number;
   combineJustUnlocked: boolean;
+  updatedProspects?: DraftProspect[];
 } {
   if (!scouting) {
     return { scouting: null, inboxMessages: [], logs: [], completedCount: 0, combineJustUnlocked: false };
   }
 
-  const next = structuredClone(scouting);
+  let next = structuredClone(scouting);
   const prospectMap = new Map(prospects.map((p) => [p.id, p]));
   const inboxMessages: InboxMessage[] = [];
   const logs: ActivityLog[] = [];
@@ -460,7 +752,7 @@ export function advanceScoutingByDate(
           mediaTier: mediaTierFromRank(prospect.rank, prospect.id),
           mediaBlurb: buildMediaBlurb(prospect),
         };
-        const fields = buildScoutedFields(prospect, scout.completeDate, scout.name);
+        const fields = buildScoutedFields(prospect, scout.completeDate, scout.name, next.combineCompleted);
         const merged: ProspectScoutReport = {
           ...existing,
           ...fields,
@@ -486,6 +778,7 @@ export function advanceScoutingByDate(
           body:
             `${prospect.name} (${prospect.origin}) 선수의 현장 경기 관찰 및 분석을 완료했습니다.\n\n` +
             `• 예상 NBA 역할: ${merged.trueRoleProjection}\n` +
+            `• 스카우팅 추정 OVR 범위: ${merged.fogOfWar ? `${merged.fogOfWar.ovrMin}~${merged.fogOfWar.ovrMax} (신뢰도 ${merged.fogOfWar.confidencePct}%)` : '정밀 분석 완료'}\n` +
             `• 현재 준비도: ${merged.currentReadiness}\n` +
             `• 실링 추정치: ${merged.ceilingEstimate}\n` +
             `• 플로어 추정치: ${merged.floorEstimate}\n` +
@@ -506,6 +799,7 @@ export function advanceScoutingByDate(
   }
 
   let combineJustUnlocked = false;
+  let updatedProspects: DraftProspect[] | undefined;
   const shouldUnlockCombine =
     !next.combineCompleted &&
     (currentDate >= next.combineDate ||
@@ -514,13 +808,31 @@ export function advanceScoutingByDate(
       playoffStage === 'complete');
 
   if (shouldUnlockCombine) {
-    next.combineCompleted = true;
+    const shifted = applyCombineMeasurablesAndBoardShifts(next, prospects);
+    next = shifted.scouting;
+    updatedProspects = shifted.prospects;
     combineJustUnlocked = true;
+
+    const topRisersText = shifted.risers
+      .slice(0, 3)
+      .map((p) => {
+        const mv = next.reports[p.id]?.combineMovement;
+        return `${p.name} (+${mv?.rankDelta ?? 0} → #${p.rank})`;
+      })
+      .join(', ');
+    const topFallersText = shifted.fallers
+      .slice(0, 3)
+      .map((p) => {
+        const mv = next.reports[p.id]?.combineMovement;
+        return `${p.name} (${mv?.rankDelta ?? 0} → #${p.rank})`;
+      })
+      .join(', ');
+
     logs.push({
       id: `log-combine-${next.draftYear}-${Date.now()}`,
       date: currentDate,
       type: 'system',
-      message: `📏 ${next.draftYear} 시카고 NBA 드래프트 컴바인 완료! 전 유망주의 공식 윙스팬·수직점프·민첩성 측정치가 공개되었습니다.`,
+      message: `📏 ${next.draftYear} 시카고 컴바인 완료! 빅보드 급등 ${shifted.risers.length}명 · 급락 ${shifted.fallers.length}명 · 메디컬 레드플래그 ${shifted.redFlags.length}명 검출!`,
     });
     inboxMessages.push({
       id: `msg-combine-${next.draftYear}`,
@@ -528,20 +840,21 @@ export function advanceScoutingByDate(
       category: 'scouting',
       senderName: 'NBA 드래프트 컴바인 사무국',
       senderRole: 'Chicago Draft Combine',
-      subject: `[공식 발표] ${next.draftYear} 시카고 NBA 드래프트 컴바인 측정치 일괄 공개!`,
+      subject: `[공식 발표] ${next.draftYear} 시카고 컴바인 실측 · 빅보드 급등락 & 메디컬 리포트 공개!`,
       body:
-        `${next.draftYear} NBA 드래프트 컴바인이 시카고에서 공식 종료되었습니다.\n\n` +
-        `• 미확인이었던 유망주들의 맨발 신장, 윙스팬, 스탠딩 리치가 모두 공식 측정되었습니다.\n` +
-        `• 최대 수직점프, 레인 민첩성, 3/4 코트 스프린트 기록이 스카우팅 보드에 반영되었습니다.\n` +
-        `• 이제 구단 훈련장으로 최대 ${next.workoutsMax}명의 유망주를 초청해 [비공개 워크아웃]을 진행할 수 있습니다!`,
+        `${next.draftYear} NBA 드래프트 컴바인이 시카고에서 공식 종료되어 전체 유망주 빅보드가 실측치·메디컬 결과에 따라 대폭 재편되었습니다.\n\n` +
+        `• 🔥 주요 급등주 (Risers): ${topRisersText || '소폭 변동'}\n` +
+        `• 📉 주요 급락주 (Fallers): ${topFallersText || '소폭 변동'}\n` +
+        `• 🏥 메디컬 레드플래그 검출: 총 ${shifted.redFlags.length}명 (무릎·허리·발목 정밀 경고)\n` +
+        `• 이제 구단 훈련장으로 최대 ${next.workoutsMax}명의 유망주를 초청해 [비공개 워크아웃]을 진행하고 Fog of War 오차 범위를 ±1 수준까지 좁힐 수 있습니다!`,
       read: false,
       requiresAction: false,
       quickLinkTab: 'draft',
-      quickLinkLabel: '컴바인 측정치 확인하기',
+      quickLinkLabel: '컴바인 빅보드 변동 확인하기',
     });
   }
 
-  return { scouting: next, inboxMessages, logs, completedCount, combineJustUnlocked };
+  return { scouting: next, inboxMessages, logs, completedCount, combineJustUnlocked, updatedProspects };
 }
 
 export function estimateUserProjectedPickSlot(
@@ -644,12 +957,14 @@ export function inviteProspectToPrivateWorkout(params: {
   // Workout Accepted & Completed!
   const scoutFields =
     existing.stage === 'media'
-      ? buildScoutedFields(prospect, currentDate, '구단 프런트 합동 평가')
+      ? buildScoutedFields(prospect, currentDate, '구단 프런트 합동 평가', next.combineCompleted)
       : {};
   const fit = evaluateTacticalFit(prospect, userTeam);
   const workEthicGrade = buildWorkEthicGrade(prospect);
   const nbaComp = buildNbaComparison(prospect);
   const combineEarly = getCombineMeasurables(prospect);
+  const revealedMedical = evaluateProspectMedicalProfile(prospect, true);
+  const workoutFog = computeProspectFogOfWar(prospect, 'workout', next.combineCompleted);
 
   const upgraded: ProspectScoutReport = {
     ...existing,
@@ -663,6 +978,8 @@ export function inviteProspectToPrivateWorkout(params: {
     tacticalFitNote: fit.note,
     nbaComp,
     combineEarly,
+    fogOfWar: workoutFog,
+    medicalReport: revealedMedical,
   };
 
   next.reports[prospect.id] = upgraded;

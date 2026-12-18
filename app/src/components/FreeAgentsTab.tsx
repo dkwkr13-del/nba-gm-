@@ -27,18 +27,22 @@ import {
   createEmptyExceptionUsage,
   evaluateFaOfferInterest,
   evaluateSignAndTradeAI,
+  FA_ROLE_PROMISE_META,
   getExceptionCeilingForFa,
   getExceptionLabel,
   getPlayerMaxSalary,
+  getRecommendedRolePromiseForFa,
   validateFaContractOffer,
   validateSignAndTrade,
 } from '../engine/freeAgencyEngine';
 import { canSignTenDayContract, getActiveDpe } from '../engine/cbaRulesEngine';
+import { evaluateOwnerLuxuryTaxGate } from '../engine/frontOfficeEngine';
 import { getTradablePicks } from '../engine/tradeEngine';
 import { useGameStore } from '../store/gameStore';
 import type {
   ContractOptionType,
   FaExceptionType,
+  FaRolePromise,
   FreeAgent,
   SignAndTradeProposal,
 } from '../types/game';
@@ -86,6 +90,8 @@ export function FreeAgentsTab() {
   const {
     freeAgents,
     freeAgency,
+    faNegotiations,
+    frontOffice,
     cba,
     teams,
     userTeamId,
@@ -97,6 +103,9 @@ export function FreeAgentsTab() {
     advanceFaToMoratoriumLift,
     submitFaOffer,
     submitSignAndTrade,
+    requestOwnerBudgetException,
+    negotiateFaRound,
+    resetFaNegotiation,
     renounceCapHold,
     toggleOwnRfaQo,
     decideRfaMatch,
@@ -119,6 +128,7 @@ export function FreeAgentsTab() {
   const [offerSalary, setOfferSalary] = useState<number>(cba.vetMinCapHit);
   const [offerOption, setOfferOption] = useState<ContractOptionType>('none');
   const [offerNtc, setOfferNtc] = useState<boolean>(false);
+  const [offerRolePromise, setOfferRolePromise] = useState<FaRolePromise>('rotation');
 
   // Sign-and-Trade Builder controls
   const [sntYears, setSntYears] = useState<number>(3);
@@ -213,6 +223,7 @@ export function FreeAgentsTab() {
     setSntSendPickKeys([]);
     setOfferOption('none');
     setOfferNtc(false);
+    setOfferRolePromise(getRecommendedRolePromiseForFa(fa));
     if (userTeam && capSheet) {
       const defExc = pickDefaultException(fa, userTeam.id, capSheet, cba);
       const ceil = getExceptionCeilingForFa(defExc, fa, capSheet, cba);
@@ -299,6 +310,29 @@ export function FreeAgentsTab() {
     });
   }, [userTeam, selectedFa, effectiveYears, effectiveSalary, effectiveRaisePct, offerOption, offerNtc, freeAgency, cba]);
 
+  // Phase 30: Multi-round FA Negotiation Session + Owner Luxury Tax Gate
+  const activeNegotiation = selectedFa ? (faNegotiations[selectedFa.id] ?? null) : null;
+  const isNegotiationAgreed = activeNegotiation?.status === 'agreed';
+  const isNegotiationWalkedAway =
+    activeNegotiation?.status === 'walked_away' &&
+    Boolean(activeNegotiation.cooldownUntilDate && currentDate < activeNegotiation.cooldownUntilDate);
+
+  const directProjectedPayroll = userTeam
+    ? userTeam.payroll + (selectedException === 'two_way' ? 0 : effectiveSalary)
+    : 0;
+  const directOwnerGate = useMemo(() => {
+    if (!userTeam || !selectedFa) return null;
+    return evaluateOwnerLuxuryTaxGate({
+      team: userTeam,
+      projectedPayroll: directProjectedPayroll,
+      context: 'fa',
+      frontOffice,
+      cba,
+      seasonStartYear,
+      dealLabel: `${selectedFa.name} FA 계약`,
+    });
+  }, [userTeam, selectedFa, frontOffice, cba, seasonStartYear, directProjectedPayroll]);
+
   // Sign-and-Trade live validation & AI evaluation
   const canOpenSntForSelected = Boolean(
     freeAgency &&
@@ -354,6 +388,27 @@ export function FreeAgentsTab() {
     });
   }, [teams, freeAgents, freeAgency, sntProposal, cba, seasonStartYear]);
 
+  const sntSendOutPayroll = useMemo(() => {
+    if (!userTeam) return 0;
+    return userTeam.players
+      .filter((p) => sntSendPlayerIds.includes(p.id))
+      .reduce((s, p) => s + p.salary, 0);
+  }, [userTeam, sntSendPlayerIds]);
+
+  const sntProjectedPayroll = userTeam ? Math.max(0, userTeam.payroll - sntSendOutPayroll + sntSalary) : 0;
+  const sntOwnerGate = useMemo(() => {
+    if (!userTeam || !selectedFa || !sntProposal) return null;
+    return evaluateOwnerLuxuryTaxGate({
+      team: userTeam,
+      projectedPayroll: sntProjectedPayroll,
+      context: 'snt',
+      frontOffice,
+      cba,
+      seasonStartYear,
+      dealLabel: `${selectedFa.name} S&T 영입`,
+    });
+  }, [userTeam, selectedFa, sntProposal, frontOffice, cba, seasonStartYear, sntProjectedPayroll]);
+
   const handleApplyCounterAsk = () => {
     if (!directInterest?.counterAsk || !excCeiling) return;
     setOfferYears(Math.min(excCeiling.maxYears, directInterest.counterAsk.years));
@@ -361,6 +416,31 @@ export function FreeAgentsTab() {
       Math.max(cba.vetMinCapHit, Math.min(effectiveMaxSal, directInterest.counterAsk.firstYearSalary))
     );
     setOfferOption(directInterest.counterAsk.option);
+  };
+
+  const handleNegotiateRound = () => {
+    if (!selectedFa) return;
+    negotiateFaRound(selectedFa.id, {
+      years: effectiveYears,
+      firstYearSalary: effectiveSalary,
+      option: offerOption,
+      hasNtc: offerNtc,
+      rolePromise: offerRolePromise,
+      exceptionUsed: selectedException,
+    });
+  };
+
+  const activeNegCounter =
+    activeNegotiation && activeNegotiation.turns.length > 0
+      ? (activeNegotiation.turns[activeNegotiation.turns.length - 1].counterProposal ?? null)
+      : null;
+
+  const handleApplyNegotiationCounter = () => {
+    if (!activeNegCounter || !excCeiling) return;
+    setOfferYears(Math.max(1, Math.min(excCeiling.maxYears, activeNegCounter.years)));
+    setOfferSalary(Math.max(effectiveMinSal, Math.min(effectiveMaxSal, activeNegCounter.firstYearSalary)));
+    setOfferOption(activeNegCounter.option);
+    setOfferRolePromise(activeNegCounter.rolePromise);
   };
 
   const handleSubmitDirect = async () => {
@@ -999,6 +1079,210 @@ export function FreeAgentsTab() {
                           </label>
                         )}
                       </div>
+
+                      {/* Phase 30: Role Promise Selector */}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 5, paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5 }}>
+                          <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>역할 약속 (Role Promise)</span>
+                          <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                            권장: {FA_ROLE_PROMISE_META[getRecommendedRolePromiseForFa(selectedFa)].label}
+                          </span>
+                        </div>
+                        <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                          {(['starter', 'sixth_man', 'rotation', 'mentor'] as FaRolePromise[]).map((roleKey) => {
+                            const meta = FA_ROLE_PROMISE_META[roleKey];
+                            return (
+                              <button
+                                key={roleKey}
+                                id={`btn-role-promise-${roleKey}`}
+                                type="button"
+                                className={`btn btn-sm ${offerRolePromise === roleKey ? 'btn-sky' : ''}`}
+                                style={{ fontSize: 11 }}
+                                title={meta.desc}
+                                onClick={() => setOfferRolePromise(roleKey)}
+                              >
+                                {meta.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Phase 30: Multi-Round Interactive FA Negotiation Dialog */}
+                    <div
+                      id="fa-negotiation-dialog"
+                      style={{
+                        background: 'rgba(15, 23, 42, 0.85)',
+                        borderRadius: 'var(--radius-sm)',
+                        border: `1px solid ${
+                          isNegotiationAgreed
+                            ? 'rgba(74, 222, 128, 0.55)'
+                            : isNegotiationWalkedAway
+                              ? 'rgba(232, 23, 75, 0.55)'
+                              : 'rgba(56, 189, 248, 0.35)'
+                        }`,
+                        padding: 12,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                        <span style={{ fontSize: 12.5, fontWeight: 700, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: 6 }}>
+                          🤝 다중 라운드 에이전트 협상 테이블
+                        </span>
+                        <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+                          <span className="badge badge-sky font-mono" style={{ fontSize: 10.5 }}>
+                            라운드 {activeNegotiation?.round ?? 0}/{activeNegotiation?.maxRounds ?? 4}
+                          </span>
+                          <span
+                            className={`badge ${
+                              (activeNegotiation?.patience ?? 100) >= 60
+                                ? 'badge-green'
+                                : (activeNegotiation?.patience ?? 100) >= 30
+                                  ? 'badge-amber'
+                                  : 'badge-red'
+                            } font-mono`}
+                            style={{ fontSize: 10.5 }}
+                          >
+                            인내심 {activeNegotiation?.patience ?? 100}%
+                          </span>
+                          {activeNegotiation && (
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              style={{ fontSize: 10, padding: '2px 6px' }}
+                              onClick={() => resetFaNegotiation(selectedFa.id)}
+                              title="협상 기록 초기화"
+                            >
+                              초기화
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Agent Patience Meter */}
+                      <div className="rating-bar-bg" style={{ height: 6 }}>
+                        <div
+                          className="rating-bar-fill"
+                          style={{
+                            width: `${activeNegotiation?.patience ?? 100}%`,
+                            background:
+                              (activeNegotiation?.patience ?? 100) >= 60
+                                ? '#4ade80'
+                                : (activeNegotiation?.patience ?? 100) >= 30
+                                  ? '#fdb927'
+                                  : '#e8174b',
+                          }}
+                        />
+                      </div>
+
+                      {/* Breakdown & Turn History */}
+                      {activeNegotiation && activeNegotiation.turns.length > 0 ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 170, overflowY: 'auto' }}>
+                          {(() => {
+                            const lastTurn = activeNegotiation.turns[activeNegotiation.turns.length - 1];
+                            return (
+                              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                                <span className="badge badge-muted font-mono" style={{ fontSize: 10 }}>
+                                  금액 {lastTurn.breakdown.money}
+                                </span>
+                                <span className="badge badge-muted font-mono" style={{ fontSize: 10 }}>
+                                  기간 {lastTurn.breakdown.years}
+                                </span>
+                                <span className="badge badge-muted font-mono" style={{ fontSize: 10 }}>
+                                  옵션 {lastTurn.breakdown.option}
+                                </span>
+                                <span className="badge badge-sky font-mono" style={{ fontSize: 10 }}>
+                                  역할 {lastTurn.breakdown.role}
+                                </span>
+                                <span className="badge badge-muted font-mono" style={{ fontSize: 10 }}>
+                                  팀 매력 {lastTurn.breakdown.team}
+                                </span>
+                              </div>
+                            );
+                          })()}
+                          {activeNegotiation.turns.map((turn) => (
+                            <div
+                              key={turn.round}
+                              style={{
+                                padding: '7px 9px',
+                                borderRadius: 6,
+                                background:
+                                  turn.status === 'accepted'
+                                    ? 'rgba(34, 197, 94, 0.12)'
+                                    : turn.status === 'walked_away'
+                                      ? 'rgba(232, 23, 75, 0.12)'
+                                      : 'var(--bg-elevated)',
+                                border: `1px solid ${
+                                  turn.status === 'accepted'
+                                    ? 'rgba(74, 222, 128, 0.4)'
+                                    : turn.status === 'walked_away'
+                                      ? 'rgba(232, 23, 75, 0.45)'
+                                      : 'var(--border-subtle)'
+                                }`,
+                                fontSize: 11.5,
+                                lineHeight: 1.45,
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-muted)', fontSize: 10.5, marginBottom: 3 }}>
+                                <span>
+                                  R{turn.round} 제안: {turn.offer.years}년 {formatMillions(turn.offer.firstYearSalary)} ·{' '}
+                                  {turn.offer.option === 'none' ? '옵션없음' : turn.offer.option} ·{' '}
+                                  {FA_ROLE_PROMISE_META[turn.offer.rolePromise].label}
+                                </span>
+                                <strong className="font-mono" style={{ color: turn.interestScore >= 72 ? '#4ade80' : '#fdb927' }}>
+                                  관심도 {turn.interestScore}%
+                                </strong>
+                              </div>
+                              <div style={{ color: 'var(--text-primary)' }}>{turn.agentMessage}</div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                          금액 · 기간 · 옵션 · 역할 약속을 조정한 뒤 <strong>[에이전트 협상 라운드 제안]</strong>을 눌러
+                          에이전트의 역제안과 반응을 확인하세요. (최대 4라운드 · 관심도 72% 이상 시 구두 합의 완료)
+                        </div>
+                      )}
+
+                      {/* Negotiation Action Row */}
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <button
+                          id="btn-fa-negotiate-round"
+                          type="button"
+                          className="btn btn-sm btn-sky"
+                          style={{ flex: 1, justifyContent: 'center', fontWeight: 700 }}
+                          disabled={!directValidation?.valid || isNegotiationAgreed || isNegotiationWalkedAway}
+                          onClick={handleNegotiateRound}
+                        >
+                          🤝 에이전트 협상 라운드 제안 ({(activeNegotiation?.round ?? 0) + 1}/{activeNegotiation?.maxRounds ?? 4})
+                        </button>
+                        {activeNegCounter && !isNegotiationAgreed && !isNegotiationWalkedAway && (
+                          <button
+                            id="btn-fa-apply-counter"
+                            type="button"
+                            className="btn btn-sm"
+                            style={{
+                              borderColor: 'rgba(253, 185, 39, 0.6)',
+                              background: 'rgba(253, 185, 39, 0.14)',
+                              color: '#fde68a',
+                              fontWeight: 600,
+                            }}
+                            onClick={handleApplyNegotiationCounter}
+                          >
+                            ✨ 에이전트 역제안 적용 ({activeNegCounter.years}년{' '}
+                            {formatMillions(activeNegCounter.firstYearSalary)} ·{' '}
+                            {FA_ROLE_PROMISE_META[activeNegCounter.rolePromise].label})
+                          </button>
+                        )}
+                      </div>
+                      {isNegotiationWalkedAway && activeNegotiation?.cooldownUntilDate && (
+                        <div style={{ fontSize: 11, color: '#fda4af' }}>
+                          ❌ 에이전트 협상 결렬 — {activeNegotiation.cooldownUntilDate}까지 쿨다운 (초기화 또는 날짜 진행 후 재협상 가능)
+                        </div>
+                      )}
                     </div>
 
                     {/* Player Interest Meter & Agent Counter-Ask */}
@@ -1007,37 +1291,37 @@ export function FreeAgentsTab() {
                         style={{
                           background: 'var(--bg-elevated)',
                           borderRadius: 'var(--radius-sm)',
-                          border: `1px solid ${directInterest.verdict === 'accept_ready' ? 'rgba(74, 222, 128, 0.45)' : 'var(--border-subtle)'}`,
-                          padding: 12,
+                          border: `1px solid ${directInterest.verdict === 'accept_ready' || isNegotiationAgreed ? 'rgba(74, 222, 128, 0.45)' : 'var(--border-subtle)'}`,
+                          padding: 10,
                           display: 'flex',
                           flexDirection: 'column',
-                          gap: 7,
+                          gap: 6,
                         }}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
-                          <span style={{ fontWeight: 700 }}>선수 계약 관심도 (Interest Meter)</span>
+                          <span style={{ fontWeight: 700 }}>실시간 계약 매력도 (Live Interest)</span>
                           <strong
                             className="font-mono"
                             style={{
-                              fontSize: 14,
+                              fontSize: 13.5,
                               color:
-                                directInterest.interestScore >= 74
+                                directInterest.interestScore >= 74 || isNegotiationAgreed
                                   ? '#4ade80'
                                   : directInterest.interestScore >= 60
                                     ? '#fdb927'
                                     : '#fb7185',
                             }}
                           >
-                            {directInterest.interestScore}%
+                            {isNegotiationAgreed ? '합의 완료' : `${directInterest.interestScore}%`}
                           </strong>
                         </div>
-                        <div className="rating-bar-bg" style={{ height: 7 }}>
+                        <div className="rating-bar-bg" style={{ height: 6 }}>
                           <div
                             className="rating-bar-fill"
                             style={{
-                              width: `${directInterest.interestScore}%`,
+                              width: `${isNegotiationAgreed ? 100 : directInterest.interestScore}%`,
                               background:
-                                directInterest.interestScore >= 74
+                                directInterest.interestScore >= 74 || isNegotiationAgreed
                                   ? '#4ade80'
                                   : directInterest.interestScore >= 60
                                     ? '#fdb927'
@@ -1045,20 +1329,66 @@ export function FreeAgentsTab() {
                             }}
                           />
                         </div>
-                        <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                          {directInterest.agentComment}
-                        </div>
-                        {directInterest.counterAsk && (
+                        {directInterest.counterAsk && !activeNegCounter && (
                           <button
                             type="button"
                             className="btn btn-sm"
                             style={{ alignSelf: 'flex-start', borderColor: 'rgba(253, 185, 39, 0.5)', color: '#fde68a' }}
                             onClick={handleApplyCounterAsk}
                           >
-                            에이전트 역제안 조건 바로 맞추기 ({directInterest.counterAsk.years}년{' '}
+                            시장 요구 조건 바로 맞추기 ({directInterest.counterAsk.years}년{' '}
                             {formatMillions(directInterest.counterAsk.firstYearSalary)} · PO)
                           </button>
                         )}
+                      </div>
+                    )}
+
+                    {/* Phase 30: Owner Luxury Tax & Payroll Approval Gate (Direct FA) */}
+                    {directOwnerGate?.requiresApproval && (
+                      <div
+                        id="fa-owner-budget-gate"
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: 'var(--radius-sm)',
+                          background: 'rgba(232, 23, 75, 0.12)',
+                          border: '1px solid rgba(232, 23, 75, 0.5)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 6,
+                          fontSize: 11.5,
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                          <strong style={{ color: '#fda4af', display: 'flex', alignItems: 'center', gap: 5 }}>
+                            <ShieldAlert size={14} color="#e8174b" />
+                            구단주 사치세 예산 승인 필요 ({directOwnerGate.policy.ownerName})
+                          </strong>
+                          <span className="badge badge-red font-mono" style={{ fontSize: 10.5 }}>
+                            사치세 +{formatMillions(directOwnerGate.luxuryTaxDelta)}
+                          </span>
+                        </div>
+                        <div style={{ color: 'var(--text-secondary)', lineHeight: 1.45 }}>{directOwnerGate.reason}</div>
+                        <button
+                          id="btn-fa-request-owner-approval"
+                          type="button"
+                          className="btn btn-sm"
+                          style={{
+                            alignSelf: 'flex-start',
+                            borderColor: 'rgba(253, 185, 39, 0.7)',
+                            background: 'rgba(253, 185, 39, 0.16)',
+                            color: '#fde68a',
+                            fontWeight: 700,
+                          }}
+                          onClick={() =>
+                            requestOwnerBudgetException(
+                              directProjectedPayroll,
+                              'fa',
+                              `${selectedFa.name} FA 계약`
+                            )
+                          }
+                        >
+                          💼 구단주 사치세 예산 승인 요청 (승인율 {directOwnerGate.approvalChancePct}%)
+                        </button>
                       </div>
                     )}
 
@@ -1087,15 +1417,23 @@ export function FreeAgentsTab() {
                       type="button"
                       className="btn btn-primary"
                       style={{ justifyContent: 'center', padding: '10px 14px', fontSize: 13.5 }}
-                      disabled={!directValidation?.valid}
+                      disabled={
+                        !directValidation?.valid ||
+                        Boolean(directOwnerGate?.requiresApproval) ||
+                        isNegotiationWalkedAway
+                      }
                       onClick={handleSubmitDirect}
                     >
                       <FileSignature size={15} />
-                      {selectedFa.isRfa && selectedFa.prevTeamId !== userTeam.id && !selectedFa.renounced
-                        ? `RFA 오퍼시트 제출 (${effectiveYears}년 ${formatMillions(effectiveTotalValue)})`
-                        : freeAgency?.isMoratorium
-                          ? `모라토리엄 구두 합의 제안 (${effectiveYears}년 ${formatMillions(effectiveTotalValue)})`
-                          : `공식 계약 체결 (${effectiveYears}년 ${formatMillions(effectiveTotalValue)})`}
+                      {directOwnerGate?.requiresApproval
+                        ? '구단주 사치세 예산 승인 필요'
+                        : isNegotiationAgreed
+                          ? `✍️ 합의 계약서 공식 서명 (${effectiveYears}년 ${formatMillions(effectiveTotalValue)})`
+                          : selectedFa.isRfa && selectedFa.prevTeamId !== userTeam.id && !selectedFa.renounced
+                            ? `RFA 오퍼시트 제출 (${effectiveYears}년 ${formatMillions(effectiveTotalValue)})`
+                            : freeAgency?.isMoratorium
+                              ? `모라토리엄 구두 합의 제안 (${effectiveYears}년 ${formatMillions(effectiveTotalValue)})`
+                              : `공식 계약 체결 (${effectiveYears}년 ${formatMillions(effectiveTotalValue)})`}
                     </button>
 
                     {/* Phase 27: 시즌 중 10일 단기/하드십 계약 & 부상 예외조항(DPE) 긴급 영입 */}
@@ -1345,18 +1683,72 @@ export function FreeAgentsTab() {
                       </div>
                     )}
 
+                    {/* Phase 30: Owner Luxury Tax Gate (Sign-and-Trade) */}
+                    {sntOwnerGate?.requiresApproval && (
+                      <div
+                        id="snt-owner-budget-gate"
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: 'var(--radius-sm)',
+                          background: 'rgba(232, 23, 75, 0.12)',
+                          border: '1px solid rgba(232, 23, 75, 0.5)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 6,
+                          fontSize: 11.5,
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <strong style={{ color: '#fda4af', display: 'flex', alignItems: 'center', gap: 5 }}>
+                            <ShieldAlert size={14} color="#e8174b" />
+                            구단주 사치세 예산 승인 필요 (S&amp;T · {sntOwnerGate.policy.ownerName})
+                          </strong>
+                          <span className="badge badge-red font-mono" style={{ fontSize: 10.5 }}>
+                            사치세 +{formatMillions(sntOwnerGate.luxuryTaxDelta)}
+                          </span>
+                        </div>
+                        <div style={{ color: 'var(--text-secondary)', lineHeight: 1.45 }}>{sntOwnerGate.reason}</div>
+                        <button
+                          id="btn-snt-request-owner-approval"
+                          type="button"
+                          className="btn btn-sm"
+                          style={{
+                            alignSelf: 'flex-start',
+                            borderColor: 'rgba(253, 185, 39, 0.7)',
+                            background: 'rgba(253, 185, 39, 0.16)',
+                            color: '#fde68a',
+                            fontWeight: 700,
+                          }}
+                          onClick={() =>
+                            requestOwnerBudgetException(
+                              sntProjectedPayroll,
+                              'snt',
+                              `${selectedFa.name} S&T 영입`
+                            )
+                          }
+                        >
+                          💼 구단주 사치세 예산 승인 요청 (승인율 {sntOwnerGate.approvalChancePct}%)
+                        </button>
+                      </div>
+                    )}
+
                     <button
                       id="btn-submit-snt"
                       type="button"
                       className="btn btn-primary"
                       style={{ justifyContent: 'center', padding: '10px 14px', fontSize: 13.5 }}
                       disabled={
-                        !sntValidation?.valid || !sntAiEval?.playerAccepted || !sntAiEval?.originAccepted
+                        !sntValidation?.valid ||
+                        !sntAiEval?.playerAccepted ||
+                        !sntAiEval?.originAccepted ||
+                        Boolean(sntOwnerGate?.requiresApproval)
                       }
                       onClick={handleSubmitSnt}
                     >
                       <ArrowLeftRight size={15} />
-                      사인앤트레이드 공식 실행 (1st Apron 하드캡 적용)
+                      {sntOwnerGate?.requiresApproval
+                        ? '구단주 사치세 예산 승인 필요 (S&T)'
+                        : '사인앤트레이드 공식 실행 (1st Apron 하드캡 적용)'}
                     </button>
                   </div>
                 )}

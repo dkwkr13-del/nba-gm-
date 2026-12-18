@@ -1225,3 +1225,398 @@ export function hireAssistantStaffFromMarket(params: {
     log,
   };
 }
+
+// ============================================================================
+// Phase 30 · 구단주 사치세 · 2nd Apron 예산 승인 게이트 (FA · 트레이드 · S&T 공통)
+// ============================================================================
+
+export interface OwnerBudgetPolicy {
+  archetype: OwnerArchetype;
+  ownerName: string;
+  ownerTitle: string;
+  spendingWillingness: number; // 0..100
+  baseApprovedCeiling: number;
+  effectiveApprovedCeiling: number;
+  allowsSecondApronByDefault: boolean;
+  allowsRepeaterTaxByDefault: boolean;
+  isRepeaterTaxpayer: boolean;
+  taxpayerSeasonsLast4: number;
+  hasActiveApproval: boolean;
+  approvalNote?: string;
+}
+
+export interface OwnerLuxuryTaxGateResult {
+  allowed: boolean;
+  requiresApproval: boolean;
+  reason?: string;
+  triggerType: 'none' | 'luxury_tax' | 'repeater_tax' | 'second_apron';
+  policy: OwnerBudgetPolicy;
+  currentPayroll: number;
+  projectedPayroll: number;
+  payrollDelta: number;
+  projectedLuxuryTaxBill: number;
+  luxuryTaxDelta: number;
+  approvalChancePct: number;
+}
+
+/** 2026-27 NBA CBA 누진 사치세(리피터 +$1.00 중과세 포함) 계산 */
+function estimateLuxuryTaxBill(payroll: number, luxuryTaxLine: number, isRepeater: boolean): number {
+  const over = Math.max(0, payroll - luxuryTaxLine);
+  if (over <= 0) return 0;
+  const repAdd = isRepeater ? 1.0 : 0;
+  const brackets = [
+    { span: 5_000_000, rate: 1.5 + repAdd },
+    { span: 5_000_000, rate: 1.75 + repAdd },
+    { span: 5_000_000, rate: 2.5 + repAdd },
+    { span: 5_000_000, rate: 3.25 + repAdd },
+  ];
+  let rem = over;
+  let bill = 0;
+  for (const b of brackets) {
+    if (rem <= 0) break;
+    const chunk = Math.min(rem, b.span);
+    bill += chunk * b.rate;
+    rem -= chunk;
+  }
+  let topRate = 3.75 + repAdd;
+  while (rem > 0) {
+    const chunk = Math.min(rem, 5_000_000);
+    bill += chunk * topRate;
+    rem -= chunk;
+    topRate += 0.5;
+  }
+  return Math.round(bill);
+}
+
+function countRepeaterSeasonsFromTeam(team: Team, seasonStartYear: number): number {
+  const seasons = team.cbaHistory?.taxpayerSeasons ?? [];
+  return seasons.filter((y) => y < seasonStartYear && y >= seasonStartYear - 4).length;
+}
+
+/** 구단주 성향·리피터 사치세 이력·현재 시즌 승인 이력을 반영한 예산 정책 산출 */
+export function getOwnerBudgetPolicy(
+  team: Team,
+  frontOffice: FrontOfficeState | null,
+  cba: CBAConfig,
+  seasonStartYear = 2026
+): OwnerBudgetPolicy {
+  const archetype = frontOffice?.ownerArchetype ?? resolveOwnerArchetype(team);
+  const meta = getOwnerArchetypeMeta(archetype);
+  const ownerName = frontOffice?.ownerName ?? TEAM_OWNERS[team.id] ?? `${team.name} 구단주 그룹`;
+  const taxpayerSeasonsLast4 = countRepeaterSeasonsFromTeam(team, seasonStartYear);
+  const isRepeaterTaxpayer = taxpayerSeasonsLast4 >= 3;
+
+  let spendingWillingness = 58;
+  let baseApprovedCeiling = cba.firstApron;
+  let allowsSecondApronByDefault = false;
+  let allowsRepeaterTaxByDefault = false;
+
+  if (archetype === 'win_now') {
+    spendingWillingness = isRepeaterTaxpayer ? 78 : 88;
+    // 우승 올인형은 1st Apron까지는 자유 지출, 2nd Apron 진입 또는 리피터 중과세 추가 지출 시 승인 요구
+    baseApprovedCeiling = isRepeaterTaxpayer
+      ? cba.firstApron + 6_000_000
+      : cba.secondApron + 2_000_000;
+    allowsSecondApronByDefault = !isRepeaterTaxpayer;
+    allowsRepeaterTaxByDefault = !isRepeaterTaxpayer;
+  } else if (archetype === 'sustainable_contender') {
+    spendingWillingness = isRepeaterTaxpayer ? 55 : 68;
+    baseApprovedCeiling = isRepeaterTaxpayer ? cba.luxuryTax + 4_000_000 : cba.firstApron + 2_000_000;
+    allowsSecondApronByDefault = false;
+    allowsRepeaterTaxByDefault = false;
+  } else if (archetype === 'tax_saver') {
+    spendingWillingness = 34;
+    baseApprovedCeiling = cba.luxuryTax;
+    allowsSecondApronByDefault = false;
+    allowsRepeaterTaxByDefault = false;
+  } else {
+    // rebuilder
+    spendingWillingness = 30;
+    baseApprovedCeiling = cba.luxuryTax;
+    allowsSecondApronByDefault = false;
+    allowsRepeaterTaxByDefault = false;
+  }
+
+  const activeApproval =
+    frontOffice?.budgetApproval && frontOffice.budgetApproval.seasonStartYear === seasonStartYear
+      ? frontOffice.budgetApproval
+      : null;
+
+  const effectiveApprovedCeiling = activeApproval
+    ? Math.max(baseApprovedCeiling, activeApproval.approvedCeiling)
+    : baseApprovedCeiling;
+
+  return {
+    archetype,
+    ownerName,
+    ownerTitle: meta.title,
+    spendingWillingness,
+    baseApprovedCeiling,
+    effectiveApprovedCeiling,
+    allowsSecondApronByDefault,
+    allowsRepeaterTaxByDefault,
+    isRepeaterTaxpayer,
+    taxpayerSeasonsLast4,
+    hasActiveApproval: Boolean(activeApproval),
+    approvalNote: activeApproval?.note,
+  };
+}
+
+/**
+ * FA 계약 · 트레이드 · 사인앤트레이드 실행 전 구단주 사치세·2nd Apron 예산 승인 게이트 평가.
+ * - 페이롤이 줄어들거나 동결되는 거래(projectedPayroll <= team.payroll)는 항상 자동 승인.
+ * - 2nd Apron 진입/추가 지출, 리피터 사치세 추가 지출, 또는 구단주 허용선 초과 시 승인 게이트 발동.
+ */
+export function evaluateOwnerLuxuryTaxGate(params: {
+  team: Team;
+  projectedPayroll: number;
+  context: 'fa' | 'trade' | 'snt';
+  frontOffice: FrontOfficeState | null;
+  cba: CBAConfig;
+  seasonStartYear?: number;
+  dealLabel?: string;
+}): OwnerLuxuryTaxGateResult {
+  const { team, projectedPayroll, context, frontOffice, cba } = params;
+  const seasonStartYear = params.seasonStartYear ?? 2026;
+  const policy = getOwnerBudgetPolicy(team, frontOffice, cba, seasonStartYear);
+  const currentPayroll = team.payroll;
+  const payrollDelta = projectedPayroll - currentPayroll;
+
+  const currentTax = estimateLuxuryTaxBill(currentPayroll, cba.luxuryTax, policy.isRepeaterTaxpayer);
+  const projectedLuxuryTaxBill = estimateLuxuryTaxBill(
+    projectedPayroll,
+    cba.luxuryTax,
+    policy.isRepeaterTaxpayer
+  );
+  const luxuryTaxDelta = Math.max(0, projectedLuxuryTaxBill - currentTax);
+
+  // 페이롤 감축/동결 거래는 구단주 예산 게이트 즉시 통과
+  if (payrollDelta <= 0) {
+    return {
+      allowed: true,
+      requiresApproval: false,
+      triggerType: 'none',
+      policy,
+      currentPayroll,
+      projectedPayroll,
+      payrollDelta,
+      projectedLuxuryTaxBill,
+      luxuryTaxDelta: 0,
+      approvalChancePct: 100,
+    };
+  }
+
+  const hitsSecondApron = projectedPayroll >= cba.secondApron;
+  const hitsRepeaterTax = policy.isRepeaterTaxpayer && projectedPayroll > cba.luxuryTax;
+  const exceedsCeiling = projectedPayroll > policy.effectiveApprovedCeiling;
+  const secondApronUnapproved =
+    hitsSecondApron &&
+    !policy.allowsSecondApronByDefault &&
+    !(frontOffice?.budgetApproval?.seasonStartYear === seasonStartYear && frontOffice.budgetApproval.secondApronApproved);
+
+  let triggerType: OwnerLuxuryTaxGateResult['triggerType'] = 'none';
+  if (secondApronUnapproved || (hitsSecondApron && exceedsCeiling)) {
+    triggerType = 'second_apron';
+  } else if (hitsRepeaterTax && exceedsCeiling) {
+    triggerType = 'repeater_tax';
+  } else if (exceedsCeiling) {
+    triggerType = 'luxury_tax';
+  }
+
+  if (triggerType === 'none') {
+    return {
+      allowed: true,
+      requiresApproval: false,
+      triggerType: 'none',
+      policy,
+      currentPayroll,
+      projectedPayroll,
+      payrollDelta,
+      projectedLuxuryTaxBill,
+      luxuryTaxDelta,
+      approvalChancePct: 100,
+    };
+  }
+
+  // 구단주 설득 승인 확률 산정 (신뢰도 + 성향 + 팀 경쟁력 + 요청 규모)
+  const gmTrust = frontOffice?.gmTrust ?? 72;
+  const gp = team.wins + team.losses;
+  const winPct = gp >= 8 ? team.wins / gp : team.teamOvr >= 82 ? 0.62 : 0.48;
+  const overMillion = Math.max(0, (projectedPayroll - policy.effectiveApprovedCeiling) / 1_000_000);
+  const baseProb =
+    policy.spendingWillingness * 0.58 +
+    gmTrust * 0.42 +
+    (winPct >= 0.58 ? 10 : winPct <= 0.42 ? -10 : 0) -
+    overMillion * 1.15 -
+    (triggerType === 'second_apron' ? 12 : triggerType === 'repeater_tax' ? 8 : 3);
+  const approvalChancePct = Math.max(22, Math.min(94, Math.round(baseProb)));
+
+  const ctxLabel = context === 'trade' ? '트레이드' : context === 'snt' ? '사인앤트레이드' : 'FA 계약';
+  const reason =
+    triggerType === 'second_apron'
+      ? `구단주(${policy.ownerName}) 2nd Apron 예산 승인 필요: ${ctxLabel} 후 페이롤 ${formatMillions(projectedPayroll)}가 2nd Apron(${formatMillions(cba.secondApron)})을 초과합니다 (추가 사치세 +${formatMillions(luxuryTaxDelta)}).`
+      : triggerType === 'repeater_tax'
+        ? `구단주(${policy.ownerName}) 리피터 사치세 승인 필요: 최근 4년 중 ${policy.taxpayerSeasonsLast4}회 사치세 납부 상태로 추가 사치세 +${formatMillions(luxuryTaxDelta)}이 발생합니다.`
+        : `구단주(${policy.ownerName}) 사치세 예산 승인 필요: 예상 페이롤 ${formatMillions(projectedPayroll)}가 승인 한도(${formatMillions(policy.effectiveApprovedCeiling)})를 초과합니다.`;
+
+  return {
+    allowed: false,
+    requiresApproval: true,
+    reason,
+    triggerType,
+    policy,
+    currentPayroll,
+    projectedPayroll,
+    payrollDelta,
+    projectedLuxuryTaxBill,
+    luxuryTaxDelta,
+    approvalChancePct,
+  };
+}
+
+/**
+ * 구단주에게 사치세/2nd Apron 특별 예산 승인을 요청한다.
+ * 승인 시 해당 시즌의 approvedCeiling을 projectedPayroll + $2.5M 수준으로 상향한다.
+ */
+export function requestOwnerBudgetApproval(params: {
+  team: Team;
+  projectedPayroll: number;
+  context: 'fa' | 'trade' | 'snt';
+  frontOffice: FrontOfficeState;
+  cba: CBAConfig;
+  seasonStartYear: number;
+  currentDate: string;
+  dealLabel?: string;
+  roll?: number; // 0..100 for deterministic testing
+}): {
+  approved: boolean;
+  frontOffice: FrontOfficeState;
+  gate: OwnerLuxuryTaxGateResult;
+  message: string;
+  log: ActivityLog;
+  inboxMessage: InboxMessage;
+} {
+  const { team, projectedPayroll, context, frontOffice, cba, seasonStartYear, currentDate, dealLabel } = params;
+  const gate = evaluateOwnerLuxuryTaxGate({
+    team,
+    projectedPayroll,
+    context,
+    frontOffice,
+    cba,
+    seasonStartYear,
+    dealLabel,
+  });
+
+  const nextFo = structuredClone(frontOffice);
+  nextFo.budgetRequestsUsed = (nextFo.budgetRequestsUsed ?? 0) + 1;
+
+  if (!gate.requiresApproval) {
+    const msg = `구단주 ${nextFo.ownerName}: 이미 사전 승인된 예산 범위(${formatMillions(gate.policy.effectiveApprovedCeiling)}) 내 거래입니다.`;
+    return {
+      approved: true,
+      frontOffice: nextFo,
+      gate,
+      message: msg,
+      log: {
+        id: `log-owner-budget-${Date.now()}`,
+        date: currentDate,
+        type: 'system',
+        message: `[구단주 예산] ${msg}`,
+      },
+      inboxMessage: {
+        id: `msg-owner-budget-${Date.now()}`,
+        date: currentDate,
+        category: 'owner',
+        senderName: `${nextFo.ownerName} (구단주)`,
+        senderRole: 'Owner Office',
+        subject: '[구단주 예산] 사전 승인 범위 확인',
+        body: msg,
+        read: true,
+        requiresAction: false,
+      },
+    };
+  }
+
+  const rollVal = params.roll ?? Math.random() * 100;
+  const approved = rollVal < gate.approvalChancePct;
+  const ctxLabel = context === 'trade' ? '트레이드' : context === 'snt' ? '사인앤트레이드' : 'FA 영입';
+  const targetTitle = dealLabel ? `(${dealLabel})` : '';
+
+  if (approved) {
+    const newCeiling = Math.max(
+      gate.policy.effectiveApprovedCeiling,
+      Math.round((projectedPayroll + 2_500_000) / 100_000) * 100_000
+    );
+    const secondApronApproved = projectedPayroll >= cba.secondApron || Boolean(nextFo.budgetApproval?.secondApronApproved);
+    nextFo.budgetApproval = {
+      seasonStartYear,
+      approvedCeiling: newCeiling,
+      secondApronApproved,
+      approvedDate: currentDate,
+      note: `${ctxLabel}${targetTitle} 사치세 특별 예산 승인 (한도 ${formatMillions(newCeiling)} · ${secondApronApproved ? '2nd Apron 허용' : '사치세 상향'})`,
+    };
+    const msg = `✅ 구단주 ${nextFo.ownerName} 승인! ${ctxLabel}${targetTitle} 예산 한도가 ${formatMillions(newCeiling)}로 상향되었습니다. (예상 사치세 +${formatMillions(gate.luxuryTaxDelta)})`;
+    return {
+      approved: true,
+      frontOffice: nextFo,
+      gate,
+      message: msg,
+      log: {
+        id: `log-owner-approve-${Date.now()}`,
+        date: currentDate,
+        type: 'system',
+        message: `[구단주 예산 승인] ${msg}`,
+      },
+      inboxMessage: {
+        id: `msg-owner-approve-${Date.now()}`,
+        date: currentDate,
+        category: 'owner',
+        senderName: `${nextFo.ownerName} (구단주)`,
+        senderRole: nextFo.ownerTitle,
+        subject: `✅ [구단주 승인] ${ctxLabel} 사치세·에이프런 특별 예산 승인 완료`,
+        body:
+          `단장님의 우승 구상과 프런트 신뢰도(${nextFo.gmTrust}/100)를 믿고 이번 ${ctxLabel}${targetTitle}에 필요한 추가 사치세 지출을 승인합니다.\n\n` +
+          `• 상향된 페이롤 승인 한도: ${formatMillions(newCeiling)}\n` +
+          `• 2nd Apron 특별 허용: ${secondApronApproved ? '승인됨' : '미해당'}\n` +
+          `• 예상 추가 사치세 부담: +${formatMillions(gate.luxuryTaxDelta)}\n\n` +
+          `큰 투자를 결정한 만큼 이번 시즌 반드시 코트 위 성적으로 보답해 주십시오.`,
+        read: false,
+        requiresAction: false,
+        quickLinkTab: context === 'trade' ? 'trade' : 'fa',
+        quickLinkLabel: context === 'trade' ? '트레이드 머신으로 돌아가기' : 'FA 협상 센터로 돌아가기',
+      },
+    };
+  }
+
+  nextFo.gmTrust = Math.max(15, nextFo.gmTrust - 2);
+  const msg = `⛔ 구단주 ${nextFo.ownerName} 예산 거절: "${nextFo.ownerTitle} 기조상 사치세 +${formatMillions(gate.luxuryTaxDelta)} 추가 지출은 수용할 수 없습니다." (승인율 ${gate.approvalChancePct}%)`;
+  return {
+    approved: false,
+    frontOffice: nextFo,
+    gate,
+    message: msg,
+    log: {
+      id: `log-owner-deny-${Date.now()}`,
+      date: currentDate,
+      type: 'system',
+      message: `[구단주 예산 거절] ${msg}`,
+    },
+    inboxMessage: {
+      id: `msg-owner-deny-${Date.now()}`,
+      date: currentDate,
+      category: 'owner',
+      senderName: `${nextFo.ownerName} (구단주)`,
+      senderRole: nextFo.ownerTitle,
+      subject: `⛔ [구단주 반려] ${ctxLabel} 사치세 예산 초과 요청 거절`,
+      body:
+        `현재 ${team.name}의 재정 기조(${nextFo.ownerTitle})와 누적 사치세 부담을 고려할 때, 페이롤 ${formatMillions(projectedPayroll)} 규모의 추가 지출은 승인하기 어렵습니다.\n\n` +
+        `• 현재 승인 페이롤 한도: ${formatMillions(gate.policy.effectiveApprovedCeiling)}\n` +
+        `• 팁: 기존 고액 계약을 트레이드·스트레치 방출해 페이롤을 줄이거나, 팀 승률과 구단주 신뢰도(${nextFo.gmTrust}/100)를 높인 뒤 다시 요청하세요.`,
+      read: false,
+      requiresAction: false,
+      quickLinkTab: 'finance',
+      quickLinkLabel: '재정 & CBA 센터 보기',
+    },
+  };
+}
+

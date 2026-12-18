@@ -1739,3 +1739,268 @@ export function advanceFreeAgencyDay(params: {
     moratoriumJustLifted,
   };
 }
+
+// ============================================================================
+// Phase 30 · 다중 라운드 대화형 FA 협상 엔진 (금액 · 기간 · 옵션 · 역할 약속)
+// ============================================================================
+
+export const FA_ROLE_PROMISE_META: Record<
+  import('../types/game').FaRolePromise,
+  { label: string; shortLabel: string; desc: string }
+> = {
+  starter: {
+    label: '확고한 주전 보장 (Starter)',
+    shortLabel: '주전 보장',
+    desc: '개막전 베스트5 및 30분+ 핵심 출전시간 약속',
+  },
+  sixth_man: {
+    label: '핵심 식스맨 (6th Man)',
+    shortLabel: '식스맨',
+    desc: '벤치 에이스 및 클로징 라인업 우선 기용 약속',
+  },
+  rotation: {
+    label: '안정적 로테이션 (Rotation)',
+    shortLabel: '로테이션',
+    desc: '경기당 18~24분 꾸준한 로테이션 출전 보장',
+  },
+  mentor: {
+    label: '라커룸 멘토 · 스페셜리스트 (Mentor)',
+    shortLabel: '멘토',
+    desc: '유망주 멘토링 및 상황별 베테랑 기용',
+  },
+};
+
+export function getRecommendedRolePromiseForFa(
+  fa: FreeAgent
+): import('../types/game').FaRolePromise {
+  if (fa.ovr >= 79) return 'starter';
+  if (fa.ovr >= 75) return 'sixth_man';
+  if (fa.age >= 33 && fa.ovr <= 74) return 'mentor';
+  return 'rotation';
+}
+
+export function evaluateRolePromiseDelta(
+  fa: FreeAgent,
+  rolePromise: import('../types/game').FaRolePromise
+): { delta: number; feedback: string } {
+  const want = getRecommendedRolePromiseForFa(fa);
+  const rankMap = { starter: 4, sixth_man: 3, rotation: 2, mentor: 1 } as const;
+  const diff = rankMap[rolePromise] - rankMap[want];
+
+  if (diff >= 1) {
+    return {
+      delta: rolePromise === 'starter' ? 7 : 4,
+      feedback: `${FA_ROLE_PROMISE_META[rolePromise].shortLabel} 약속에 선수가 크게 고무되었습니다.`,
+    };
+  }
+  if (diff === 0) {
+    return {
+      delta: 3,
+      feedback: `기대하던 ${FA_ROLE_PROMISE_META[rolePromise].shortLabel} 역할과 정확히 일치합니다.`,
+    };
+  }
+  if (diff === -1) {
+    return {
+      delta: -4,
+      feedback: `선수는 최소 ${FA_ROLE_PROMISE_META[want].shortLabel} 역할을 원하고 있습니다.`,
+    };
+  }
+  return {
+    delta: -10,
+    feedback: `${FA_ROLE_PROMISE_META[rolePromise].shortLabel} 역할은 선수의 위상(OVR ${fa.ovr})에 비해 지나치게 낮습니다.`,
+  };
+}
+
+/**
+ * 다중 라운드(최대 4라운드) 에이전트 대화형 FA 협상 1개 라운드를 진행한다.
+ * 금액 · 계약 기간 · 옵션(PO/TO) · 역할 약속을 종합 평가해 합의 / 역제안 / 결렬(인내심 소진)을 반환한다.
+ */
+export function advanceFaNegotiationRound(params: {
+  session: import('../types/game').FaNegotiationSession | null;
+  fa: FreeAgent;
+  team: Team;
+  offer: import('../types/game').FaNegotiationOfferDraft;
+  annualRaisePct: number;
+  competingOffers: FaContractOffer[];
+  cba: CBAConfig;
+  currentDate: string;
+  facilityAppealBonus?: number;
+}): {
+  session: import('../types/game').FaNegotiationSession;
+  turn: import('../types/game').FaNegotiationTurn;
+} {
+  const { fa, team, offer, annualRaisePct, competingOffers, cba, currentDate, facilityAppealBonus } = params;
+  const maxRounds = 4;
+
+  // 기존 세션이 다른 선수이거나 없으면 새 세션 생성
+  const prev =
+    params.session && params.session.faId === fa.id
+      ? structuredClone(params.session)
+      : {
+          faId: fa.id,
+          faName: fa.name,
+          round: 0,
+          maxRounds,
+          patience: 100,
+          status: 'active' as const,
+          turns: [],
+        };
+
+  const nextRound = prev.round + 1;
+  const baseEval = evaluateFaOfferInterest({
+    fa,
+    team,
+    years: offer.years,
+    firstYearSalary: offer.firstYearSalary,
+    annualRaisePct,
+    option: offer.option,
+    hasNtc: offer.hasNtc,
+    competingOffers,
+    cba,
+    facilityAppealBonus,
+  });
+
+  const roleFit = evaluateRolePromiseDelta(fa, offer.rolePromise);
+  // 2라운드 이상 협상 진행 시 에이전트도 소폭 양보(라운드당 +2)
+  const roundGoodwill = Math.min(6, (nextRound - 1) * 2);
+  const adjustedScore = Math.max(
+    5,
+    Math.min(99, Math.round(baseEval.interestScore + roleFit.delta + roundGoodwill))
+  );
+
+  const asking = Math.max(cba.vetMinCapHit, fa.askingSalary || computeFaMarketSalary(fa.ovr, fa.age, cba));
+  const preferredYears = fa.age <= 27 ? 4 : fa.age <= 32 ? 3 : 2;
+  const preferredRole = getRecommendedRolePromiseForFa(fa);
+
+  // 항목별 만족도 분해 (UI 칩 시각화용)
+  const moneyPct = Math.min(100, Math.max(15, Math.round((offer.firstYearSalary / Math.max(1, asking)) * 88)));
+  const yearsPct = offer.years >= preferredYears ? 92 : offer.years === preferredYears - 1 ? 72 : 48;
+  const optionPct = offer.option === 'PO' ? 95 : offer.option === 'TO' ? 45 : 75;
+  const rolePct = Math.min(100, Math.max(20, 76 + roleFit.delta * 3));
+  const teamPct = Math.min(98, Math.max(35, Math.round((team.teamOvr - 68) * 4.5 + (fa.prevTeamId === team.id ? 12 : 0))));
+
+  const breakdown = {
+    money: moneyPct,
+    years: yearsPct,
+    option: optionPct,
+    role: rolePct,
+    team: teamPct,
+  };
+
+  // 합의 판정 (1~2라운드 74+, 3~4라운드 70+)
+  const acceptThreshold = nextRound >= 3 ? 70 : 74;
+  if (adjustedScore >= acceptThreshold) {
+    const turn: import('../types/game').FaNegotiationTurn = {
+      round: nextRound,
+      offer,
+      interestScore: adjustedScore,
+      patienceAfter: prev.patience,
+      status: 'accepted',
+      agentMessage: `에이전트: "협상 테이블에서 성의를 확인했습니다! ${offer.years}년 첫해 ${formatMillions(offer.firstYearSalary)} · ${FA_ROLE_PROMISE_META[offer.rolePromise].shortLabel}${offer.option !== 'none' ? ` · 최종년 ${offer.option}` : ''} 조건에 최종 합의합니다. 공식 계약서에 서명하겠습니다!"`,
+      breakdown,
+    };
+    const nextSession: import('../types/game').FaNegotiationSession = {
+      ...prev,
+      round: nextRound,
+      status: 'agreed',
+      turns: [...prev.turns, turn],
+      agreedOffer: offer,
+    };
+    return { session: nextSession, turn };
+  }
+
+  // 인내심 차감: 점수 차이가 클수록 크게 하락
+  const gap = Math.max(1, acceptThreshold - adjustedScore);
+  const patienceDrop =
+    gap >= 26 ? 38 : gap >= 16 ? 26 : gap >= 8 ? 18 : 12;
+  const patienceAfter = Math.max(0, prev.patience - patienceDrop);
+
+  // 결렬 판정 (인내심 0 또는 마지막 4라운드 초과)
+  if (patienceAfter <= 0 || nextRound >= maxRounds) {
+    const cooldownUntilDate = addDaysIso(currentDate, 5);
+    const turn: import('../types/game').FaNegotiationTurn = {
+      round: nextRound,
+      offer,
+      interestScore: adjustedScore,
+      patienceAfter,
+      status: 'walked_away',
+      agentMessage:
+        patienceAfter <= 0
+          ? `에이전트: "제시하신 조건과 저희 기대치의 간극이 너무 큽니다. 협상 테이블에서 철수하겠습니다. (${cooldownUntilDate}까지 재협상 불가)"`
+          : `에이전트: "4라운드까지 대화를 이어갔지만 최종 합의에 이르지 못했습니다. 다른 구단 오퍼를 우선 검토하겠습니다. (${cooldownUntilDate}까지 쿨다운)"`,
+      breakdown,
+    };
+    const nextSession: import('../types/game').FaNegotiationSession = {
+      ...prev,
+      round: nextRound,
+      patience: patienceAfter,
+      status: 'walked_away',
+      turns: [...prev.turns, turn],
+      cooldownUntilDate,
+    };
+    return { session: nextSession, turn };
+  }
+
+  // 구체적 역제안(Counter-Proposal) 구성: 가장 부족한 요소를 콕 집어 수정 요구
+  const maxSal = getPlayerMaxSalary(fa, cba, {
+    teamId: team.id,
+    isResigningWithCurrentTeam: fa.prevTeamId === team.id,
+  });
+  const targetSal = Math.min(
+    maxSal,
+    Math.max(
+      cba.vetMinCapHit,
+      Math.round(Math.max(offer.firstYearSalary * 1.1, asking * (nextRound >= 2 ? 0.96 : 1.02)) / 100_000) * 100_000
+    )
+  );
+  const targetYears = Math.max(offer.years, Math.min(4, preferredYears));
+  const targetOption: ContractOptionType = offer.option === 'TO' ? 'none' : 'PO';
+  const targetRole =
+    roleFit.delta < 0 ? preferredRole : offer.rolePromise;
+
+  const demands: string[] = [];
+  if (targetSal > offer.firstYearSalary + 400_000) {
+    demands.push(`첫해 연봉 ${formatMillions(targetSal)} 이상`);
+  }
+  if (targetYears > offer.years) {
+    demands.push(`${targetYears}년 보장 기간`);
+  }
+  if (offer.option === 'TO') {
+    demands.push('팀 옵션(TO) 삭제');
+  } else if (offer.option === 'none' && gap >= 10) {
+    demands.push('최종년 플레이어 옵션(PO) 포함');
+  }
+  if (roleFit.delta < 0) {
+    demands.push(`${FA_ROLE_PROMISE_META[preferredRole].shortLabel} 역할 약속`);
+  }
+  if (demands.length === 0) {
+    demands.push(`연봉 소폭 상향(${formatMillions(targetSal)}) 또는 PO 추가`);
+  }
+
+  const turn: import('../types/game').FaNegotiationTurn = {
+    round: nextRound,
+    offer,
+    interestScore: adjustedScore,
+    patienceAfter,
+    status: 'counter',
+    agentMessage: `에이전트 (${nextRound}/${maxRounds}R): "${roleFit.delta < 0 ? `${roleFit.feedback} ` : ''}${demands.join(' + ')} 조건으로 맞춰주시면 바로 사인하겠습니다. (인내심 ${patienceAfter}%)"`,
+    counterProposal: {
+      years: targetYears,
+      firstYearSalary: targetSal,
+      option: targetOption,
+      rolePromise: targetRole,
+    },
+    breakdown,
+  };
+
+  const nextSession: import('../types/game').FaNegotiationSession = {
+    ...prev,
+    round: nextRound,
+    patience: patienceAfter,
+    status: 'active',
+    turns: [...prev.turns, turn],
+  };
+
+  return { session: nextSession, turn };
+}
+

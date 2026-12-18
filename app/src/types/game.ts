@@ -485,6 +485,14 @@ export interface StaffMember {
   medBonus: number; // % fatigue & injury risk reduction (0..25)
 }
 
+export interface OwnerBudgetApprovalRecord {
+  seasonStartYear: number;
+  approvedCeiling: number;
+  secondApronApproved: boolean;
+  approvedDate: string;
+  note: string;
+}
+
 export interface FrontOfficeState {
   ownerName: string;
   ownerArchetype: OwnerArchetype;
@@ -500,6 +508,9 @@ export interface FrontOfficeState {
   firedCoaches: { name: string; date: string; record: string; buyout: number }[];
   lastEvaluationDate: string;
   warningSentThisSeason?: boolean;
+  /** Phase 30: 구단주 사치세·2nd Apron 예산 승인 게이트 이력 */
+  budgetApproval?: OwnerBudgetApprovalRecord | null;
+  budgetRequestsUsed?: number;
 }
 
 /** Phase 25 · 2028+ 구조화된 드래프트 픽 보호 유형 */
@@ -779,6 +790,51 @@ export interface CompletedFaSigning {
   fromTeamId?: string;
 }
 
+export type FaRolePromise = 'starter' | 'sixth_man' | 'rotation' | 'mentor';
+
+export interface FaNegotiationOfferDraft {
+  years: number;
+  firstYearSalary: number;
+  option: ContractOptionType;
+  hasNtc: boolean;
+  rolePromise: FaRolePromise;
+  exceptionUsed: FaExceptionType;
+}
+
+export interface FaNegotiationTurn {
+  round: number;
+  offer: FaNegotiationOfferDraft;
+  interestScore: number;
+  patienceAfter: number;
+  status: 'accepted' | 'counter' | 'walked_away';
+  agentMessage: string;
+  counterProposal?: {
+    years: number;
+    firstYearSalary: number;
+    option: ContractOptionType;
+    rolePromise: FaRolePromise;
+  };
+  breakdown: {
+    money: number;
+    years: number;
+    option: number;
+    role: number;
+    team: number;
+  };
+}
+
+export interface FaNegotiationSession {
+  faId: string;
+  faName: string;
+  round: number;
+  maxRounds: number;
+  patience: number; // 0..100
+  status: 'active' | 'agreed' | 'walked_away';
+  turns: FaNegotiationTurn[];
+  agreedOffer?: FaNegotiationOfferDraft;
+  cooldownUntilDate?: string;
+}
+
 export interface FreeAgencyState {
   offseasonYear: number;
   currentDate: string; // YYYY-07-01 .. YYYY-07-30
@@ -788,6 +844,8 @@ export interface FreeAgencyState {
   offers: FaContractOffer[];
   teamExceptions: Record<string, TeamExceptionUsage>;
   completedSignings: CompletedFaSigning[];
+  /** Phase 30: 다중 라운드 대화형 FA 협상 세션 (faId -> session) */
+  negotiations?: Record<string, FaNegotiationSession>;
 }
 
 export type PreFaDecisionAction = 'keep' | 'decline_qo' | 'renounce';
@@ -1569,6 +1627,33 @@ export interface CombineMeasurables {
   athleticVerdict: string;
 }
 
+export type ProspectMedicalSeverity = 'clean' | 'minor' | 'red_flag';
+
+export interface ProspectMedicalReport {
+  severity: ProspectMedicalSeverity;
+  label: string;
+  bodyPart: string;
+  detail: string;
+  durabilityRiskPct: number; // 8..88
+  revealed: boolean;
+}
+
+export interface ProspectFogOfWarEstimate {
+  confidencePct: number; // 35..96
+  ovrMin: number;
+  ovrMax: number;
+  uncertaintyBand: number; // +/- 6 -> 4 -> 2 -> 1
+  tierLabel: string;
+}
+
+export interface CombineStockMovement {
+  preCombineRank: number;
+  postCombineRank: number;
+  rankDelta: number; // +N = Riser, -N = Faller
+  tag: 'riser' | 'faller' | 'steady';
+  reason: string;
+}
+
 export interface ProspectScoutReport {
   prospectId: string;
   stage: ScoutingConfidence;
@@ -1594,6 +1679,12 @@ export interface ProspectScoutReport {
   tacticalFitNote?: string;
   nbaComp?: string;
   combineEarly?: CombineMeasurables;
+  /** Phase 30: 스카우팅 신뢰도 기반 Fog of War OVR 추정 범위 */
+  fogOfWar?: ProspectFogOfWarEstimate;
+  /** Phase 30: 메디컬 검진 및 레드플래그 리포트 (컴바인/워크아웃에서 해금) */
+  medicalReport?: ProspectMedicalReport;
+  /** Phase 30: 컴바인 실측·메디컬 반영 빅보드 급등락(Riser/Faller) */
+  combineMovement?: CombineStockMovement;
 }
 
 export interface ScoutingState {
@@ -1605,6 +1696,12 @@ export interface ScoutingState {
   workoutsMax: number;
   reports: Record<string, ProspectScoutReport>;
   bigBoardIds: string[];
+  /** Phase 30: 컴바인 빅보드 급등락 요약 */
+  combineMoversSummary?: {
+    riserIds: string[];
+    fallerIds: string[];
+    redFlagIds: string[];
+  };
 }
 
 export type TradeDifficulty = 'casual' | 'realistic' | 'hardcore';
