@@ -367,6 +367,8 @@ export interface Player {
   morale?: number; // 0..100
   roleSatisfaction?: 'thrilled' | 'happy' | 'neutral' | 'unhappy' | 'trade_request';
   roleExpectation?: 'franchise' | 'starter' | 'sixth_man' | 'rotation' | 'prospect';
+  /** Phase 32 P1-4: FA 협상 시 체결한 역할 약속(주전/식스맨/로테이션/멘토) 및 시즌 중 이행 감사 추적 */
+  rolePromise?: PlayerRolePromise;
   lastMeetingDate?: string;
   archetypeState?: PlayerArchetypeState;
   hiddenArchetypes?: PlayerHiddenArchetype[];
@@ -380,6 +382,40 @@ export interface Player {
     fgPct: number;
     nbaAdjPpg: number; // 0.6x G-League Adj. (§33)
   };
+}
+
+export type RolePromiseStatus = 'fulfilled' | 'borderline' | 'breached';
+
+export interface PlayerRolePromise {
+  role: FaRolePromise;
+  promisedSeason: number;
+  promisedDate: string;
+  resolvedDate?: string;
+  resolutionNote?: string;
+}
+
+export interface RolePromiseAuditItem {
+  playerId: string;
+  playerName: string;
+  pos: string;
+  ovr: number;
+  salary: number;
+  promisedRole: FaRolePromise;
+  promisedLabel: string;
+  targetMpgLabel: string;
+  actualGp: number;
+  actualMpg: number;
+  actualStarts: number;
+  startsPct: number;
+  isCurrentStarter: boolean;
+  status: RolePromiseStatus;
+  statusLabel: string;
+  moraleImpact: number;
+  tradeRequestRiskPct: number;
+  summaryNote: string;
+  isExplicitFaPromise: boolean;
+  resolvedDate?: string;
+  resolutionNote?: string;
 }
 
 export type BirdRightsType = 'full_bird' | 'early_bird' | 'non_bird' | 'none';
@@ -646,6 +682,21 @@ export interface Team {
   tradeCashSent?: number;
   /** Phase 29: 시즌 누적 트레이드 현금 수령액 */
   tradeCashReceived?: number;
+  /** Phase 32 P1-2: 해외 드래프트-앤-스태시(Draft-and-Stash) 보유 권리 목록 */
+  stashedRights?: StashedProspectRight[];
+}
+
+export interface StashedProspectRight {
+  id: string;
+  player: Player;
+  draftYear: number;
+  pickNumber: number;
+  round: 1 | 2;
+  overseasLeague: string;
+  buyoutCost: number;
+  seasonsStashed: number;
+  initialOvr: number;
+  overseasNote: string;
 }
 
 export interface CBAConfig {
@@ -713,7 +764,7 @@ export interface NarrativeEvent {
   choices: NarrativeChoice[];
 }
 
-export type DraftContractType = 'rookie_scale_1r' | 'second_round_std' | 'two_way';
+export type DraftContractType = 'rookie_scale_1r' | 'second_round_std' | 'two_way' | 'draft_and_stash';
 
 export interface DraftPickSlot {
   pickNumber: number; // 1..60
@@ -785,6 +836,8 @@ export interface FaContractOffer {
   status: 'pending' | 'verbal_agreed' | 'offer_sheet_rfa' | 'signed' | 'matched' | 'declined';
   rfaMatchDeadline?: string;
   interestScore: number;
+  /** Phase 32 P1-4: FA 협상 시 약속한 역할 */
+  rolePromise?: FaRolePromise;
 }
 
 export interface TeamExceptionUsage {
@@ -933,6 +986,81 @@ export interface OffseasonState {
   lotteryBoard?: LotteryBoardEntry[];
   /** Phase 29: 플레이인 탈락팀(#11~#14) Top 4 역전 당첨 내러티브 알림 */
   playInLotteryMiracleNote?: string | null;
+  /** Phase 32 P1-2: 라스베이거스 서머리그 미니 대회 결과 */
+  summerLeague?: SummerLeagueState | null;
+  /** Phase 32 P1-2: 유저 구단 1R 지명 루키 스케일(80~120% · 2+2 TO) 계약 협상 대기열 */
+  pendingRookieScaleDeals?: RookieScaleContractOffer[];
+}
+
+export interface RookieScaleContractOffer {
+  playerId: string;
+  playerName: string;
+  pos: string;
+  pickNumber: number;
+  draftYear: number;
+  scale100Salary: number;
+  scalePct: number; // 80..120
+  firstYearSalary: number;
+  totalFourYearValue: number;
+  status: 'pending' | 'signed';
+  agentNote?: string;
+}
+
+export interface SummerLeagueTeamStanding {
+  teamId: string;
+  teamAbbr: string;
+  teamName: string;
+  wins: number;
+  losses: number;
+  pointDiff: number;
+  isChampion?: boolean;
+}
+
+export interface SummerLeaguePlayerStat {
+  playerId: string;
+  name: string;
+  pos: string;
+  teamId: string;
+  teamAbbr: string;
+  pickNumber?: number;
+  gp: number;
+  ppg: number;
+  rpg: number;
+  apg: number;
+  spg: number;
+  bpg: number;
+  fgPct: number;
+  tpPct: number;
+  slScore: number;
+  stockTag: 'riser' | 'steady' | 'faller';
+}
+
+export interface SummerLeagueRookieReport {
+  playerId: string;
+  name: string;
+  pos: string;
+  pickNumber: number;
+  ppg: number;
+  rpg: number;
+  apg: number;
+  fgPct: number;
+  stockTag: 'riser' | 'steady' | 'faller';
+  scoutingVerdict: string;
+  ceilingRefinement: string;
+}
+
+export interface SummerLeagueState {
+  draftYear: number;
+  completed: boolean;
+  championTeamId: string;
+  championTeamAbbr: string;
+  mvpPlayerId: string;
+  mvpName: string;
+  mvpTeamId: string;
+  mvpStatLine: string;
+  standings: SummerLeagueTeamStanding[];
+  playerLeaders: SummerLeaguePlayerStat[];
+  userRookieReports: SummerLeagueRookieReport[];
 }
 
 export interface LeagueDataFile {
@@ -1312,6 +1440,11 @@ export interface PlayerSeasonStats {
   games20PlusMin?: number;
   /** Phase 25 · CBA 65경기 규정: 15~19분 출전 경기 수 (최대 2경기 인정) */
   games15to19Min?: number;
+  /** Phase 32: 정밀 박스스코어 누적 (턴오버 · 파울 · 득실마진 · 선발 출전) */
+  tov?: number;
+  pf?: number;
+  plusMinus?: number;
+  starts?: number;
 }
 
 export type PlayoffAdjustmentId =
@@ -2027,6 +2160,12 @@ export interface PlayerAdvancedStatEntry {
   per: number;
   usgPct: number;
   gameScore: number;
+  /** Phase 32: 정밀 누적 기반 TOV/G · PF/G · +/-/G · AST/TOV · 선발(GS) */
+  tpg: number;
+  fpg: number;
+  plusMinusAvg: number;
+  astToTov: number;
+  starts: number;
 }
 
 export type WarRoomStage = 'pre_deadline' | 'panic_window' | 'deadline_day' | 'buyout_season' | 'closed';

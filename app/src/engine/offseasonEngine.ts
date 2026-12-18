@@ -12,6 +12,7 @@ import type {
   PlayoffState,
   PreFaDecisionMap,
   PreseasonProgressionReport,
+  StashedProspectRight,
   Team,
 } from '../types/game';
 import { computeTeamOvr } from '../utils/format';
@@ -579,9 +580,173 @@ export function runDraftLottery(
   };
 }
 
+export type DraftTeamStance = 'rebuilding' | 'contender' | 'balanced';
+
+export interface AiTeamDraftProfile {
+  teamId: string;
+  teamAbbr: string;
+  stance: DraftTeamStance;
+  stanceLabel: string;
+  bpaWeightPct: number;
+  needWeightPct: number;
+  readinessWeightPct: number;
+  posDepth: Record<'PG' | 'SG' | 'SF' | 'PF' | 'C', { count: number; bestOvr: number; deficitScore: number }>;
+  topNeeds: ('PG' | 'SG' | 'SF' | 'PF' | 'C')[];
+}
+
+export interface AiMockDraftPickForecast {
+  pickNumber: number;
+  ownerTeamId: string;
+  ownerTeamAbbr: string;
+  ownerTeamName: string;
+  isUserPick: boolean;
+  stance: DraftTeamStance;
+  stanceLabel: string;
+  bpaWeightPct: number;
+  needWeightPct: number;
+  topNeeds: ('PG' | 'SG' | 'SF' | 'PF' | 'C')[];
+  predictedProspectId: string;
+  predictedProspectName: string;
+  predictedPos: string;
+  predictedArchetype: string;
+  confidencePct: number;
+  rationale: string;
+  threatToUserBigBoard: boolean;
+  tradeUpThreatNote?: string;
+}
+
+const POS_KEYS: ('PG' | 'SG' | 'SF' | 'PF' | 'C')[] = ['PG', 'SG', 'SF', 'PF', 'C'];
+
 /**
- * Selects a prospect for an AI team considering talent, positional need, and slight
- * draft-day board variance (producing realistic sliding prospects for Trade Up opportunities).
+ * Phase 32 P1-4: 팀 성적·기조·전력을 종합해 드래프트 스탠스(리빌딩/컨텐더/밸런스)와 포지션 결손(니즈)을 산출한다.
+ */
+export function evaluateTeamDraftProfile(team: Team): AiTeamDraftProfile {
+  const gp = team.wins + team.losses;
+  const winPct = gp > 0 ? team.wins / gp : (team.teamOvr - 70) / 22;
+  const dir = (team.gm?.direction ?? '').toLowerCase();
+
+  let stance: DraftTeamStance = 'balanced';
+  if (
+    dir.includes('rebuild') ||
+    dir.includes('tank') ||
+    dir.includes('youth') ||
+    (gp >= 20 && winPct < 0.4) ||
+    team.teamOvr <= 76
+  ) {
+    stance = 'rebuilding';
+  } else if (
+    dir.includes('contend') ||
+    dir.includes('dynasty') ||
+    dir.includes('win') ||
+    (gp >= 20 && winPct >= 0.56) ||
+    team.teamOvr >= 82
+  ) {
+    stance = 'contender';
+  }
+
+  const posDepth = {} as AiTeamDraftProfile['posDepth'];
+  for (const k of POS_KEYS) {
+    const matching = team.players.filter((p) => !p.isTwoWay && p.pos.includes(k));
+    const bestOvr = matching.reduce((m, p) => Math.max(m, p.ovr), 0);
+    const youngCore = matching.some((p) => p.age <= 24 && p.ovr >= 78);
+    let deficitScore = 0;
+    if (matching.length === 0) deficitScore += 9;
+    else if (matching.length === 1) deficitScore += 5.5;
+    else if (matching.length === 2) deficitScore += 2.2;
+    else if (matching.length >= 4) deficitScore -= 2.5;
+
+    if (bestOvr < 76) deficitScore += 4.5;
+    else if (bestOvr < 80) deficitScore += 2.2;
+    else if (bestOvr >= 88) deficitScore -= 3.0;
+
+    if (stance === 'rebuilding' && !youngCore) deficitScore += 1.4;
+    posDepth[k] = { count: matching.length, bestOvr, deficitScore: Math.round(deficitScore * 10) / 10 };
+  }
+
+  const topNeeds = [...POS_KEYS]
+    .sort((a, b) => posDepth[b].deficitScore - posDepth[a].deficitScore)
+    .slice(0, 2);
+
+  if (stance === 'rebuilding') {
+    return {
+      teamId: team.id,
+      teamAbbr: team.abbr,
+      stance,
+      stanceLabel: '리빌딩 · BPA/실링 최우선',
+      bpaWeightPct: 72,
+      needWeightPct: 16,
+      readinessWeightPct: 12,
+      posDepth,
+      topNeeds,
+    };
+  }
+  if (stance === 'contender') {
+    return {
+      teamId: team.id,
+      teamAbbr: team.abbr,
+      stance,
+      stanceLabel: '컨텐더 · 포지션 니즈·즉시전력',
+      bpaWeightPct: 38,
+      needWeightPct: 36,
+      readinessWeightPct: 26,
+      posDepth,
+      topNeeds,
+    };
+  }
+  return {
+    teamId: team.id,
+    teamAbbr: team.abbr,
+    stance,
+    stanceLabel: '플레이인 경쟁 · 균형형',
+    bpaWeightPct: 56,
+    needWeightPct: 26,
+    readinessWeightPct: 18,
+    posDepth,
+    topNeeds,
+  };
+}
+
+function scoreProspectForTeam(
+  team: Team,
+  profile: AiTeamDraftProfile,
+  pr: DraftProspect,
+  idxInPool: number,
+  pickNumber: number
+): number {
+  const primaryPos = POS_KEYS.find((k) => pr.pos.includes(k)) ?? 'SF';
+  const secondaryPos = POS_KEYS.find((k) => k !== primaryPos && pr.pos.includes(k));
+  const bestDeficit = Math.max(
+    profile.posDepth[primaryPos].deficitScore,
+    secondaryPos ? profile.posDepth[secondaryPos].deficitScore * 0.85 : -10
+  );
+
+  // Youth upside factor (rebuilders strongly favor 18~20yo high-ceiling prospects)
+  const youthUpside = Math.max(0, (22 - pr.age) * 1.45);
+  const bpaRaw = pr.potential * 0.72 + pr.ovr * 0.28 + youthUpside;
+  const readinessRaw = pr.ovr * 1.05 + (pr.age >= 20 ? 1.8 : 0);
+  const needRaw = 75 + bestDeficit * 2.4;
+
+  // Top-3 picks always lean heavily toward BPA even for contenders
+  const topPickBpaFloor = pickNumber <= 3 ? 0.22 : pickNumber <= 7 ? 0.1 : 0;
+  const wBpa = Math.min(0.88, profile.bpaWeightPct / 100 + topPickBpaFloor);
+  const remain = 1 - wBpa;
+  const origNonBpa = Math.max(1, profile.needWeightPct + profile.readinessWeightPct);
+  const wNeed = remain * (profile.needWeightPct / origNonBpa);
+  const wReady = remain * (profile.readinessWeightPct / origNonBpa);
+
+  const composite = bpaRaw * wBpa + needRaw * wNeed + readinessRaw * wReady;
+  const rankAnchor = -idxInPool * (pickNumber <= 5 ? 0.55 : 0.35);
+
+  // Deterministic slight team-specific board flavor
+  let h = pickNumber * 31 + idxInPool * 17;
+  for (let i = 0; i < team.id.length; i++) h = (h * 33 + team.id.charCodeAt(i)) >>> 0;
+  const boardNoise = ((h % 7) - 3) * (pickNumber <= 3 ? 0.25 : 0.55);
+
+  return composite + rankAnchor + boardNoise;
+}
+
+/**
+ * Selects a prospect for an AI team using Phase 32 Team-Context BPA vs Positional Needs & Immediate Readiness.
  */
 export function chooseAiDraftProspect(
   team: Team,
@@ -589,31 +754,16 @@ export function chooseAiDraftProspect(
   pickNumber: number
 ): DraftProspect {
   if (availableProspects.length <= 1) return availableProspects[0];
-  const poolSize = pickNumber <= 3 ? 3 : pickNumber <= 14 ? 6 : 8;
+  const poolSize = pickNumber <= 3 ? 4 : pickNumber <= 14 ? 7 : 10;
   const candidates = availableProspects.slice(0, Math.min(poolSize, availableProspects.length));
-
-  const posCounts: Record<string, number> = { PG: 0, SG: 0, SF: 0, PF: 0, C: 0 };
-  for (const p of team.players) {
-    if (p.isTwoWay) continue;
-    for (const k of ['PG', 'SG', 'SF', 'PF', 'C']) {
-      if (p.pos.includes(k)) posCounts[k] += 1;
-    }
-  }
+  const profile = evaluateTeamDraftProfile(team);
 
   let best = candidates[0];
   let bestScore = -Infinity;
 
   for (let idx = 0; idx < candidates.length; idx++) {
     const pr = candidates[idx];
-    const talent = pr.ovr * 0.42 + pr.potential * 0.58;
-    const primaryPos = (['PG', 'SG', 'SF', 'PF', 'C'].find((k) => pr.pos.includes(k)) ?? 'SF');
-    const needBonus = posCounts[primaryPos] <= 2 ? 2.2 : posCounts[primaryPos] >= 5 ? -1.4 : 0;
-    const rankAnchor = -idx * 0.45;
-    // Deterministic slight team-specific board flavor so AI teams diverge slightly
-    let h = pickNumber * 31 + idx * 17;
-    for (let i = 0; i < team.id.length; i++) h = (h * 33 + team.id.charCodeAt(i)) >>> 0;
-    const boardNoise = ((h % 7) - 3) * (pickNumber <= 3 ? 0.35 : 0.7);
-    const total = talent + needBonus + rankAnchor + boardNoise;
+    const total = scoreProspectForTeam(team, profile, pr, idx, pickNumber);
     if (total > bestScore) {
       bestScore = total;
       best = pr;
@@ -621,6 +771,111 @@ export function chooseAiDraftProspect(
   }
 
   return best;
+}
+
+/**
+ * Phase 32 P1-4: 1라운드(최대 14~30순위) AI 모의 드래프트 예측 보드 & 라이벌 트레이드-업 위협 레이더 산출.
+ * (숨김 POT/HD 원본 숫자는 절대 반환하지 않음)
+ */
+export function buildAiMockDraftBoard(params: {
+  teams: Team[];
+  prospects: DraftProspect[];
+  pickSlots?: DraftPickSlot[];
+  userTeamId: string | null;
+  bigBoardIds?: string[];
+  limit?: number;
+}): AiMockDraftPickForecast[] {
+  const { teams, prospects, pickSlots, userTeamId, bigBoardIds = [], limit = 14 } = params;
+  if (teams.length === 0 || prospects.length === 0) return [];
+
+  const teamMap = new Map(teams.map((t) => [t.id, t]));
+  const bigBoardSet = new Set(bigBoardIds);
+
+  const orderedOwners: { pickNumber: number; ownerTeamId: string }[] =
+    pickSlots && pickSlots.length > 0
+      ? pickSlots.slice(0, limit).map((s) => ({ pickNumber: s.pickNumber, ownerTeamId: s.ownerTeamId }))
+      : [...teams]
+          .sort((a, b) => {
+            const pa = a.wins / Math.max(1, a.wins + a.losses);
+            const pb = b.wins / Math.max(1, b.wins + b.losses);
+            if (pa !== pb) return pa - pb;
+            return a.teamOvr - b.teamOvr;
+          })
+          .slice(0, limit)
+          .map((t, idx) => ({ pickNumber: idx + 1, ownerTeamId: t.id }));
+
+  const remaining = [...prospects];
+  const forecasts: AiMockDraftPickForecast[] = [];
+
+  for (const slot of orderedOwners) {
+    if (remaining.length === 0) break;
+    const team = teamMap.get(slot.ownerTeamId);
+    if (!team) continue;
+    const profile = evaluateTeamDraftProfile(team);
+    const pool = remaining.slice(0, Math.min(slot.pickNumber <= 3 ? 4 : 8, remaining.length));
+    const scored = pool
+      .map((pr, idx) => ({
+        pr,
+        score: scoreProspectForTeam(team, profile, pr, idx, slot.pickNumber),
+      }))
+      .sort((a, b) => b.score - a.score);
+
+    const top = scored[0];
+    const second = scored[1];
+    const margin = second ? Math.max(0.2, top.score - second.score) : 3.5;
+    const confidencePct = Math.max(42, Math.min(91, Math.round(52 + margin * 7.5)));
+
+    const matchesNeed = profile.topNeeds.some((n) => top.pr.pos.includes(n));
+    const rationale =
+      profile.stance === 'rebuilding'
+        ? matchesNeed
+          ? `리빌딩 최상위 실링(BPA) + 결손 포지션(${profile.topNeeds[0]}) 동시 충족`
+          : `포지션 중복보다 최상위 실링(BPA ${profile.bpaWeightPct}%) 우선 지명 예상`
+        : profile.stance === 'contender'
+          ? matchesNeed
+            ? `컨텐더 급선무(${profile.topNeeds[0]}) 보강 및 즉시 로테이션 투입 가능`
+            : `즉시 전력 완성도(${profile.readinessWeightPct}%)와 전술 핏 기준 최선 선택`
+          : matchesNeed
+            ? `밸런스형 구단의 니즈(${profile.topNeeds[0]})·성장성 균형 픽`
+            : `잔여 풀 내 종합 가치 최상위 유망주 확보 예상`;
+
+    const isUserPick = team.id === userTeamId;
+    const threatToUserBigBoard = !isUserPick && bigBoardSet.has(top.pr.id);
+
+    // Check if next-tier contender behind this slot has an urgent overlapping need -> trade-up threat
+    let tradeUpThreatNote: string | undefined;
+    if (threatToUserBigBoard) {
+      tradeUpThreatNote = `⚠️ 관심 빅보드 타겟(${top.pr.name}) 선점 유력 — 트레이드-업 검토 필요`;
+    } else if (!isUserPick && slot.pickNumber <= 10 && matchesNeed && profile.stance === 'contender') {
+      tradeUpThreatNote = `${team.abbr}의 ${profile.topNeeds[0]} 니즈 강렬 · 상위 지명권 점프 가능성`;
+    }
+
+    forecasts.push({
+      pickNumber: slot.pickNumber,
+      ownerTeamId: team.id,
+      ownerTeamAbbr: team.abbr,
+      ownerTeamName: team.name,
+      isUserPick,
+      stance: profile.stance,
+      stanceLabel: profile.stanceLabel,
+      bpaWeightPct: profile.bpaWeightPct,
+      needWeightPct: profile.needWeightPct,
+      topNeeds: profile.topNeeds,
+      predictedProspectId: top.pr.id,
+      predictedProspectName: top.pr.name,
+      predictedPos: top.pr.pos,
+      predictedArchetype: top.pr.archetype,
+      confidencePct,
+      rationale,
+      threatToUserBigBoard,
+      tradeUpThreatNote,
+    });
+
+    const removeIdx = remaining.findIndex((p) => p.id === top.pr.id);
+    if (removeIdx >= 0) remaining.splice(removeIdx, 1);
+  }
+
+  return forecasts;
 }
 
 export function prospectToPlayer(
@@ -632,14 +887,17 @@ export function prospectToPlayer(
   contractType: DraftContractType = 'rookie_scale_1r'
 ): Player {
   const isTwoWay = contractType === 'two_way';
+  const isStash = contractType === 'draft_and_stash';
   const isRound1 = pickNumber >= 1 && pickNumber <= 30 && contractType === 'rookie_scale_1r';
   const isUdfa = pickNumber <= 0;
 
-  const contract = isTwoWay
-    ? `2yr/TW (${draftYear}-${String(draftYear + 2).slice(2)})`
-    : isRound1
-      ? `4yr/RS (${draftYear}-${String(draftYear + 4).slice(2)}) TO`
-      : `3yr/2R-Exc (${draftYear}-${String(draftYear + 3).slice(2)}) TO`;
+  const contract = isStash
+    ? `Draft & Stash (${draftYear} #${pickNumber})`
+    : isTwoWay
+      ? `2yr/TW (${draftYear}-${String(draftYear + 2).slice(2)})`
+      : isRound1
+        ? `4yr/RS (${draftYear}-${String(draftYear + 4).slice(2)}) TO`
+        : `3yr/2R-Exc (${draftYear}-${String(draftYear + 3).slice(2)}) TO`;
 
   const draftLabel = isUdfa
     ? `${draftYear} UDFA`
@@ -1131,12 +1389,59 @@ export function rolloverToNextSeason(
 
     // Phase 29: 스트레치 프로비전 잔여 다년도 데드캡 이월 (차기 시즌 페이롤·캡에 실반영)
     const stretchCarry = carryOverStretchedDeadCapOnRollover(t, nextYearStart);
+    // Phase 32: 해외 드래프트-앤-스태시 권리 유망주 해외 리그 성장 (결정론적, 캡 히트 $0 유지)
+    const nextStashedRights: StashedProspectRight[] | undefined =
+      t.stashedRights && t.stashedRights.length > 0
+        ? t.stashedRights
+            .map((right) => {
+              const nextSeasons = right.seasonsStashed + 1;
+              const pl = structuredClone(right.player);
+              pl.age += 1;
+              const ceil = pl.hiddenProfile?.potential ?? Math.min(90, pl.ovr + 10);
+              let h = 2166136261;
+              const seed = `stash-grow-${right.id}-${nextYearStart}`;
+              for (let i = 0; i < seed.length; i++) {
+                h ^= seed.charCodeAt(i);
+                h = Math.imul(h, 16777619);
+              }
+              const roll = ((h >>> 0) % 10000) / 10000;
+              let gain = 0;
+              if (pl.age <= 24 && pl.ovr < ceil) {
+                gain = Math.min(roll > 0.62 ? 3 : roll > 0.24 ? 2 : 1, Math.max(0, ceil - pl.ovr));
+              } else if (pl.age <= 26 && pl.ovr < ceil) {
+                gain = roll > 0.55 ? 1 : 0;
+              }
+              if (gain > 0) {
+                pl.ovr = Math.min(96, pl.ovr + gain);
+                pl.ratings = {
+                  off: Math.min(98, pl.ratings.off + gain),
+                  def: Math.min(98, pl.ratings.def + Math.max(0, gain - (roll > 0.5 ? 0 : 1))),
+                  sht: Math.min(98, pl.ratings.sht + gain),
+                  ply: Math.min(98, pl.ratings.ply + Math.max(0, gain - 1)),
+                  ath: Math.min(98, pl.ratings.ath + (pl.age <= 22 ? 1 : 0)),
+                  iq: Math.min(98, pl.ratings.iq + gain + 1),
+                };
+                const rehydrated = ensurePlayer2KProfile(pl);
+                pl.subRatings = rehydrated.subRatings;
+                pl.badges = rehydrated.badges;
+              }
+              const totalGain = pl.ovr - right.initialOvr;
+              return {
+                ...right,
+                player: pl,
+                seasonsStashed: nextSeasons,
+                overseasNote: `${right.overseasLeague} ${nextSeasons}시즌차 (지명 대비 OVR ${totalGain >= 0 ? `+${totalGain}` : totalGain}) · NBA 콜업 준비 완료`,
+              };
+            })
+            .filter((r) => r.seasonsStashed <= 5 && r.player.age <= 29)
+        : t.stashedRights;
     const newPayroll =
       keptPlayers.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0) +
       stretchCarry.deadCap;
     return {
       ...t,
       players: keptPlayers,
+      stashedRights: nextStashedRights,
       payroll: newPayroll,
       picks: {
         ...t.picks,

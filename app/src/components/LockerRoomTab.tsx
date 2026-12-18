@@ -9,6 +9,7 @@ import {
   MessageSquare,
   Mic,
   Newspaper,
+  ShieldCheck,
   Sparkles,
   ThumbsUp,
   TrendingUp,
@@ -26,6 +27,7 @@ import {
   getRoleExpectationLabel,
   getRoleSatisfactionMeta,
 } from '../engine/narrativeEngine';
+import { auditTeamRolePromises } from '../engine/rolePromiseEngine';
 import { useGameStore } from '../store/gameStore';
 import type { MediaPostCategory, NarrativeChoice, NarrativeChoiceTone } from '../types/game';
 import { getOvrTier } from '../utils/format';
@@ -94,19 +96,27 @@ export function LockerRoomTab() {
     teams,
     userTeamId,
     userTradeBlockIds,
+    playerStats,
     lockerRoom,
     holdPlayerMeeting,
     convenePressConference,
     answerPressConference,
+    resolvePlayerRolePromise,
     openPlayerProfile,
   } = useGameStore();
 
   const [subTab, setSubTab] = useState<LockerSubTab>('hub');
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>('all');
   const [selectedMeetingPlayerId, setSelectedMeetingPlayerId] = useState<string | null>(null);
+  const [selectedAuditPlayerId, setSelectedAuditPlayerId] = useState<string | null>(null);
 
   const rawTeam = teams.find((t) => t.id === userTeamId) ?? null;
   const team = useMemo(() => (rawTeam ? ensureTeamLockerProfile(rawTeam) : null), [rawTeam]);
+
+  const rolePromiseAudits = useMemo(
+    () => (team ? auditTeamRolePromises(team, playerStats) : []),
+    [team, playerStats]
+  );
 
   const activeLr = useMemo(() => {
     if (!team) return null;
@@ -329,9 +339,253 @@ export function LockerRoomTab() {
         </div>
       </div>
 
-      {/* SUB-TAB 1: PRESS CONFERENCE + 1:1 PLAYER MEETING + ROSTER MORALE */}
-      {subTab === 'hub' && (
-        <div className="lr-two-col">
+      {/* SUB-TAB 1: FA ROLE PROMISE AUDIT + PRESS CONFERENCE + 1:1 PLAYER MEETING + ROSTER MORALE */}
+      {subTab === 'hub' && (() => {
+        const fulfilledCnt = rolePromiseAudits.filter((a) => a.status === 'fulfilled').length;
+        const borderlineCnt = rolePromiseAudits.filter((a) => a.status === 'borderline').length;
+        const breachedCnt = rolePromiseAudits.filter((a) => a.status === 'breached').length;
+        const activeAudit =
+          rolePromiseAudits.find((a) => a.playerId === selectedAuditPlayerId) ??
+          rolePromiseAudits[0] ??
+          null;
+
+        return (
+        <>
+          {/* Phase 32 P1-4: FA 역할 약속 라커룸 사후 감사 & 3지선다 면담 해결 패널 */}
+          <div
+            id="lr-role-promise-audit-panel"
+            className="panel"
+            style={{
+              borderTop:
+                breachedCnt > 0
+                  ? '3px solid #e8174b'
+                  : borderlineCnt > 0
+                    ? '3px solid #fdb927'
+                    : '3px solid #4ade80',
+            }}
+          >
+            <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
+              <h2 className="panel-title">
+                <ShieldCheck size={16} color={breachedCnt > 0 ? '#fb7185' : '#38bdf8'} />
+                FA 역할 약속 · 로테이션 사후 감사 &amp; 라커룸 면담 해결
+              </h2>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span className="badge badge-green font-mono">약속 이행 {fulfilledCnt}명</span>
+                {borderlineCnt > 0 && (
+                  <span className="badge badge-amber font-mono">경계 주의 {borderlineCnt}명</span>
+                )}
+                <span className={`badge font-mono ${breachedCnt > 0 ? 'badge-red' : 'badge-muted'}`}>
+                  약속 위반 {breachedCnt}명
+                </span>
+              </div>
+            </div>
+
+            <div
+              className="panel-body"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'minmax(420px, 1.45fr) minmax(300px, 1fr)',
+                gap: 14,
+                alignItems: 'start',
+              }}
+            >
+              {/* Left: Promise Fulfillment Tracker Table */}
+              <div className="table-wrap" style={{ margin: 0 }}>
+                <table id="lr-role-promise-table" className="data-table">
+                  <thead>
+                    <tr>
+                      <th>선수</th>
+                      <th>약속 역할</th>
+                      <th>목표 기준</th>
+                      <th>실제 MPG / 선발%</th>
+                      <th>감사 상태</th>
+                      <th>트레이드 위험</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rolePromiseAudits.map((item) => {
+                      const isSel = activeAudit?.playerId === item.playerId;
+                      const badgeCls =
+                        item.status === 'fulfilled'
+                          ? 'badge-green'
+                          : item.status === 'borderline'
+                            ? 'badge-amber'
+                            : 'badge-red';
+                      return (
+                        <tr
+                          key={item.playerId}
+                          className={isSel ? 'row-selected' : ''}
+                          style={{ cursor: 'pointer' }}
+                          onClick={() => setSelectedAuditPlayerId(item.playerId)}
+                        >
+                          <td>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                              <button
+                                type="button"
+                                className="player-link"
+                                style={{ fontWeight: 700 }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openPlayerProfile(item.playerId);
+                                }}
+                              >
+                                {item.playerName}
+                              </button>
+                              <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{item.pos}</span>
+                              {item.isExplicitFaPromise && (
+                                <span className="badge badge-sky" style={{ fontSize: 9.5, padding: '1px 5px' }}>
+                                  FA 약속
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td style={{ fontSize: 12, fontWeight: 600 }}>{item.promisedLabel}</td>
+                          <td style={{ fontSize: 11, color: 'var(--text-muted)' }}>{item.targetMpgLabel}</td>
+                          <td className="font-mono" style={{ fontSize: 12 }}>
+                            {item.actualGp > 0
+                              ? `${item.actualMpg.toFixed(1)}분 · GS ${item.startsPct}%`
+                              : item.isCurrentStarter
+                                ? '선발 예정 (0G)'
+                                : '벤치 예정 (0G)'}
+                          </td>
+                          <td>
+                            <span className={`badge ${badgeCls}`} style={{ fontSize: 10.5 }}>
+                              {item.statusLabel}
+                            </span>
+                          </td>
+                          <td
+                            className="font-mono"
+                            style={{
+                              fontWeight: 700,
+                              color:
+                                item.tradeRequestRiskPct >= 30
+                                  ? '#fb7185'
+                                  : item.tradeRequestRiskPct >= 15
+                                    ? '#fdb927'
+                                    : '#4ade80',
+                            }}
+                          >
+                            {item.tradeRequestRiskPct}%
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Right: Selected Player 3-Choice GM Resolution Card */}
+              {activeAudit && (
+                <div
+                  id="lr-role-promise-resolver"
+                  style={{
+                    padding: 12,
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'rgba(15, 23, 42, 0.85)',
+                    border: '1px solid var(--border-subtle)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                    <div>
+                      <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-primary)' }}>
+                        {activeAudit.playerName}{' '}
+                        <span style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 500 }}>
+                          {activeAudit.pos} · OVR {activeAudit.ovr}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 11.5, color: '#38bdf8', marginTop: 2 }}>
+                        약속: {activeAudit.promisedLabel} ({activeAudit.isExplicitFaPromise ? 'FA 계약 명시' : '코어 기대치'})
+                      </div>
+                    </div>
+                    <span
+                      className={`badge ${
+                        activeAudit.status === 'fulfilled'
+                          ? 'badge-green'
+                          : activeAudit.status === 'borderline'
+                            ? 'badge-amber'
+                            : 'badge-red'
+                      }`}
+                    >
+                      {activeAudit.statusLabel}
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 6,
+                      background: 'rgba(30, 41, 59, 0.72)',
+                      fontSize: 12,
+                      color: 'var(--text-secondary)',
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    {activeAudit.summaryNote}
+                    {activeAudit.resolutionNote && (
+                      <div style={{ marginTop: 5, color: '#4ade80', fontWeight: 600 }}>
+                        ✓ 최근 면담 조치 ({activeAudit.resolvedDate}): {activeAudit.resolutionNote}
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <button
+                      id="btn-role-resolve-promote"
+                      type="button"
+                      className="lr-choice-btn"
+                      style={{ padding: '8px 10px' }}
+                      onClick={() => void resolvePlayerRolePromise(activeAudit.playerId, 'promote_starter')}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                        <span style={{ fontSize: 12.5, fontWeight: 700 }}>1. 주전 라인업 승격 보장</span>
+                        <span className="badge badge-green" style={{ fontSize: 9.5 }}>선발 즉시 편입 · 사기 +14</span>
+                      </div>
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                        실제 주전 5인에 즉시 투입해 FA 약속을 완전 이행하고 선수 신뢰(+4)를 확보합니다.
+                      </div>
+                    </button>
+
+                    <button
+                      id="btn-role-resolve-renegotiate"
+                      type="button"
+                      className="lr-choice-btn"
+                      style={{ padding: '8px 10px' }}
+                      onClick={() => void resolvePlayerRolePromise(activeAudit.playerId, 'renegotiate_role')}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                        <span style={{ fontSize: 12.5, fontWeight: 700 }}>2. GM 평판으로 역할 재협상 설득</span>
+                        <span className="badge badge-sky" style={{ fontSize: 9.5 }}>GM {rep.grade} · 케미 +4</span>
+                      </div>
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                        단장 신뢰도와 우승 비전으로 한 단계 낮은 역할(식스맨/로테이션) 수용을 설득합니다.
+                      </div>
+                    </button>
+
+                    <button
+                      id="btn-role-resolve-firm"
+                      type="button"
+                      className="lr-choice-btn"
+                      style={{ padding: '8px 10px' }}
+                      onClick={() => void resolvePlayerRolePromise(activeAudit.playerId, 'firm_stance')}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                        <span style={{ fontSize: 12.5, fontWeight: 700 }}>3. 팀 기강·감독 로테이션 원칙 고수</span>
+                        <span className="badge badge-amber" style={{ fontSize: 9.5 }}>문화 +4 · 선수 사기 -9</span>
+                      </div>
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                        선수 개인 약속보다 감독 전술과 라커룸 규율을 우선시합니다.
+                      </div>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="lr-two-col">
           {/* LEFT COLUMN: Official Press Conference Studio + Selected 1:1 Player Meeting */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             {/* Official Press Conference Card (§81) */}
@@ -631,7 +885,9 @@ export function LockerRoomTab() {
             </div>
           </div>
         </div>
-      )}
+        </>
+        );
+      })()}
 
       {/* SUB-TAB 2: LEAGUE SOCIAL & MEDIA FEED */}
       {subTab === 'media' && (

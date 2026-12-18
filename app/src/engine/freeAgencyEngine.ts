@@ -790,6 +790,21 @@ export function finalizeFaSigningOnState(params: {
     hiddenArchetypes: fa.hiddenArchetypes,
     fatigue: 0,
     loadManagement: 'normal',
+    ...(offer.rolePromise
+      ? {
+          rolePromise: {
+            role: offer.rolePromise,
+            promisedSeason: nextFaState.offseasonYear,
+            promisedDate: date,
+          },
+          roleExpectation:
+            offer.rolePromise === 'starter'
+              ? ('starter' as const)
+              : offer.rolePromise === 'sixth_man'
+                ? ('sixth_man' as const)
+                : ('rotation' as const),
+        }
+      : {}),
     contractHistory: [
       {
         season: seasonLabel,

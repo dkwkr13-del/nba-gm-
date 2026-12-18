@@ -5,6 +5,7 @@ import {
   ArrowLeftRight,
   ArrowUp,
   Binoculars,
+  BrainCircuit,
   CalendarClock,
   CheckCircle2,
   ClipboardCheck,
@@ -20,6 +21,7 @@ import {
   Search,
   Sparkles,
   Star,
+  Sun,
   UserCheck,
   UserPlus,
   X,
@@ -53,10 +55,12 @@ import type {
   SkillGrade,
 } from '../types/game';
 import { formatMoney } from '../utils/format';
+import { AiDraftNeedsBoard } from './AiDraftNeedsBoard';
 import { DraftTradeModal } from './DraftTradeModal';
 import { OffseasonOptionHub } from './OffseasonOptionHub';
+import { SummerLeagueStashCenter } from './SummerLeagueStashCenter';
 
-type OffseasonSubView = 'draft' | 'option_hub';
+type OffseasonSubView = 'draft' | 'ai_mock_board' | 'summer_stash' | 'option_hub';
 type BoardViewMode = 'consensus' | 'bigboard' | 'results';
 type StatusFilter = 'all' | 'media' | 'tracking' | 'scouted' | 'workout';
 type ResultsRoundFilter = 'all' | '1' | '2';
@@ -114,6 +118,7 @@ function getConfidenceBadge(
 }
 
 function contractBadgeInfo(type: DraftContractType): { label: string; className: string } {
+  if (type === 'draft_and_stash') return { label: '해외 스태시', className: 'badge-green' };
   if (type === 'two_way') return { label: 'TWO-WAY', className: 'badge-green' };
   if (type === 'second_round_std') return { label: '2R 표준', className: 'badge-sky' };
   return { label: '1R RS', className: 'badge-amber' };
@@ -464,6 +469,31 @@ export function OffseasonTab() {
             )}
           </button>
           <button
+            id="btn-subtab-ai-mock-board"
+            type="button"
+            className={`btn btn-sm ${subView === 'ai_mock_board' ? 'btn-primary' : ''}`}
+            onClick={() => setSubView('ai_mock_board')}
+          >
+            <BrainCircuit size={14} />
+            AI 팀별 BPA · 니즈 보드
+          </button>
+          <button
+            id="btn-subtab-summer-stash"
+            type="button"
+            className={`btn btn-sm ${subView === 'summer_stash' ? 'btn-primary' : ''}`}
+            onClick={() => setSubView('summer_stash')}
+          >
+            <Sun size={14} />
+            서머리그 · 루키계약 &amp; 스태시
+            {((offseason?.pendingRookieScaleDeals?.some((d) => d.status === 'pending')) ||
+              (userTeam?.stashedRights?.length ?? 0) > 0) && (
+              <span className="badge badge-amber font-mono" style={{ marginLeft: 4, fontSize: 10 }}>
+                {(offseason?.pendingRookieScaleDeals?.filter((d) => d.status === 'pending').length ?? 0) +
+                  (userTeam?.stashedRights?.length ?? 0)}
+              </span>
+            )}
+          </button>
+          <button
             id="btn-subtab-option-hub"
             type="button"
             className={`btn btn-sm ${subView === 'option_hub' ? 'btn-primary' : 'btn-sky'}`}
@@ -485,13 +515,17 @@ export function OffseasonTab() {
             </span>
           )}
           <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-            6/24 드래프트 → 6/29 옵션·QO 마감 → 7/1 FA 개막
+            6/24 드래프트 → 서머리그·루키계약 → 6/29 옵션·QO → 7/1 FA
           </span>
         </div>
       </div>
 
       {subView === 'option_hub' ? (
         <OffseasonOptionHub />
+      ) : subView === 'ai_mock_board' ? (
+        <AiDraftNeedsBoard />
+      ) : subView === 'summer_stash' ? (
+        <SummerLeagueStashCenter />
       ) : (
         <>
       {/* Offseason & Draft Control Banner */}
@@ -2758,6 +2792,23 @@ export function OffseasonTab() {
                       샐러리캡·사치세 불산입, G리그 병행 육성 (현재 투웨이 {userTwoWayPlayers.length}/3명).
                     </div>
                   </button>
+
+                  <button
+                    type="button"
+                    className={`contract-choice-card ${chosenContract === 'draft_and_stash' ? 'active' : ''}`}
+                    onClick={() => setChosenContract('draft_and_stash')}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong style={{ fontSize: 13 }}>해외 스태시 (Draft &amp; Stash)</strong>
+                      <span className="badge badge-amber">캡 $0 · 권리 보관</span>
+                    </div>
+                    <div className="font-mono" style={{ fontSize: 12.5, color: '#fdb927', fontWeight: 700 }}>
+                      해외 프로리그 임대 육성 · 캡 $0
+                    </div>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                      NBA 로스터·샐러리캡을 차지하지 않고 해외 리그에서 성장시킨 뒤 원할 때 콜업할 수 있습니다.
+                    </div>
+                  </button>
                 </div>
               )}
 
@@ -2817,9 +2868,11 @@ export function OffseasonTab() {
                   onClick={handleConfirmContractDialog}
                 >
                   {pendingDialog.mode === 'round2_draft'
-                    ? chosenContract === 'two_way'
-                      ? `투웨이 계약으로 2R #${pendingDialog.pickNumber} 지명 확정`
-                      : `표준 2R 계약으로 #${pendingDialog.pickNumber} 지명 확정`
+                    ? chosenContract === 'draft_and_stash'
+                      ? `해외 스태시(캡 $0)로 2R #${pendingDialog.pickNumber} 지명 확정`
+                      : chosenContract === 'two_way'
+                        ? `투웨이 계약으로 2R #${pendingDialog.pickNumber} 지명 확정`
+                        : `표준 2R 계약으로 #${pendingDialog.pickNumber} 지명 확정`
                     : `${pendingDialog.prospect.name} 투웨이 영입 확정`}
                 </button>
               </div>

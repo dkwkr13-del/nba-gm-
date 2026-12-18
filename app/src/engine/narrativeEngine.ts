@@ -190,14 +190,16 @@ export function ensureTeamLockerProfile(team: Team): Team {
   const std = team.players.filter((p) => !p.isTwoWay).sort((a, b) => b.ovr - a.ovr);
   const starterSet = getEffectiveStarterSet(team);
 
-  const gamesPlayed = team.wins + team.losses;
-  const winPct = gamesPlayed > 0 ? team.wins / gamesPlayed : 0.5;
-  const winAdj = Math.round((winPct - 0.5) * 18) + clamp(team.streak * 2, -8, 8);
+  const wins = team.wins ?? 0;
+  const losses = team.losses ?? 0;
+  const gamesPlayed = wins + losses;
+  const winPct = gamesPlayed > 0 ? wins / gamesPlayed : 0.5;
+  const winAdj = Math.round((winPct - 0.5) * 18) + clamp((team.streak ?? 0) * 2, -8, 8);
 
   const players = team.players.map((p) => {
     const roleExpectation = p.roleExpectation ?? computeRoleExpectation(p, std);
     const isStarter = starterSet.has(p.id);
-    let morale = p.morale;
+    let morale = Number.isFinite(p.morale) ? p.morale : undefined;
     if (morale === undefined) {
       const base = 74 + (isStarter ? 4 : roleExpectation === 'starter' || roleExpectation === 'franchise' ? -10 : 0);
       const expAdj = p.isExpiring && p.ovr >= 78 ? -3 : 0;
@@ -213,15 +215,16 @@ export function ensureTeamLockerProfile(team: Team): Team {
     };
   });
 
-  const stdMorales = players.filter((p) => !p.isTwoWay).map((p) => p.morale ?? 72);
+  const stdMorales = players.filter((p) => !p.isTwoWay).map((p) => (Number.isFinite(p.morale) ? p.morale! : 72));
   const avgMorale = stdMorales.length
     ? Math.round(stdMorales.reduce((a, b) => a + b, 0) / stdMorales.length)
     : 74;
 
+  const hotSeat = Number.isFinite(team.coach?.hotSeat) ? team.coach.hotSeat : 20;
   const baseChem =
-    team.chemistry !== undefined
+    team.chemistry !== undefined && Number.isFinite(team.chemistry)
       ? clamp(Math.round(team.chemistry), 15, 99)
-      : clamp(Math.round(avgMorale * 0.72 + (100 - team.coach.hotSeat) * 0.28), 45, 92);
+      : clamp(Math.round(avgMorale * 0.72 + (100 - hotSeat) * 0.28), 45, 92);
 
   return {
     ...team,
@@ -1136,6 +1139,7 @@ export function advanceLockerRoomProgress(params: {
   lockerRoom: LockerRoomState;
   newUserResults: GameResult[];
   currentDate: string;
+  playerStats?: Record<string, import('../types/game').PlayerSeasonStats>;
 }): {
   team: Team;
   lockerRoom: LockerRoomState;
@@ -1165,13 +1169,32 @@ export function advanceLockerRoomProgress(params: {
 
   const starterSet = getEffectiveStarterSet(nextTeam);
   for (const pl of nextTeam.players) {
+    const isStarter = starterSet.has(pl.id);
     const mismatch =
       (pl.roleExpectation === 'franchise' || pl.roleExpectation === 'starter') &&
-      !starterSet.has(pl.id) &&
+      !isStarter &&
       !pl.injury;
-    const pShift = clamp(netWins + (mismatch ? -2 : 0), -5, 4);
+    // Phase 32 P1-4: FA 역할 약속(rolePromise) 실제 로테이션/출전시간 대조 사기 반영 (결정론적)
+    let promiseDelta = 0;
+    if (pl.rolePromise && !pl.injury) {
+      const st = params.playerStats?.[pl.id];
+      const gp = st?.gp ?? 0;
+      const mpg = gp > 0 ? (st?.min ?? 0) / gp : 0;
+      const startsPct = gp > 0 ? ((st?.starts ?? (isStarter ? gp : 0)) / gp) * 100 : isStarter ? 100 : 0;
+      if (pl.rolePromise.role === 'starter') {
+        if (!isStarter || (gp >= 4 && (mpg < 21 || startsPct < 55))) promiseDelta = -3;
+        else if (gp >= 4 && mpg >= 27 && startsPct >= 70) promiseDelta = 1;
+      } else if (pl.rolePromise.role === 'sixth_man') {
+        if (gp >= 4 && !isStarter && mpg < 16.5) promiseDelta = -2;
+        else if (gp >= 4 && (isStarter || mpg >= 21)) promiseDelta = 1;
+      } else if (pl.rolePromise.role === 'rotation') {
+        if (gp >= 4 && !isStarter && mpg < 10.5) promiseDelta = -2;
+        else if (gp >= 4 && mpg >= 14) promiseDelta = 1;
+      }
+    }
+    const pShift = clamp(netWins + (mismatch ? -2 : 0) + promiseDelta, -6, 4);
     pl.morale = clamp((pl.morale ?? 74) + pShift, 18, 99);
-    pl.roleSatisfaction = computeRoleSatisfaction(pl, starterSet.has(pl.id), pl.morale);
+    pl.roleSatisfaction = computeRoleSatisfaction(pl, isStarter, pl.morale);
   }
 
   nextTeam.chemistry = clamp((nextTeam.chemistry ?? nextLr.teamChemistry) + chemShift, 18, 99);

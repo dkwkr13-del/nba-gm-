@@ -175,6 +175,19 @@ import {
   TWO_WAY_REGULAR_SEASON_LIMIT,
 } from '../engine/cbaRulesEngine';
 import { applyMultiTeamTrade, getTradeDeadlineDate, validateMultiTeamTradeCBA } from '../engine/tradeEngine';
+import {
+  applyRookieScaleContractSigning,
+  buildPendingRookieScaleOffer,
+  callUpStashedRight,
+  createStashedRightFromProspect,
+  isInternationalProspect,
+  simulateLasVegasSummerLeague,
+  stashRosteredRookie,
+} from '../engine/summerLeagueAndStashEngine';
+import {
+  resolveRolePromiseMeeting,
+  type RolePromiseResolutionAction,
+} from '../engine/rolePromiseEngine';
 import type {
   ActivityLog,
   AllStarWeekendState,
@@ -191,6 +204,7 @@ import type {
   FaExceptionType,
   FaNegotiationOfferDraft,
   FaNegotiationSession,
+  FaRolePromise,
   FreeAgencyState,
   FreeAgent,
   FrontOfficeState,
@@ -489,7 +503,14 @@ interface GameStore {
     option: ContractOptionType;
     hasNtc: boolean;
     exceptionUsed: FaExceptionType;
+    rolePromise?: FaRolePromise;
   }) => Promise<boolean>;
+  // Phase 32: Las Vegas Summer League · 1R Rookie Scale (80-120%) · Draft-and-Stash · FA Role Promise Resolution
+  runLasVegasSummerLeague: () => Promise<void>;
+  signRookieScaleDeal: (playerId: string, scalePct: number) => Promise<boolean>;
+  stashUserDraftedRookie: (playerId: string) => Promise<boolean>;
+  callUpStashedPlayer: (stashId: string) => Promise<boolean>;
+  resolvePlayerRolePromise: (playerId: string, resolution: RolePromiseResolutionAction) => Promise<boolean>;
   submitSignAndTrade: (proposal: SignAndTradeProposal) => Promise<boolean>;
   // Phase 30: Owner Luxury Tax Approval Gate (FA + Trade) & Multi-Round Interactive FA Negotiation
   faNegotiations: Record<string, FaNegotiationSession>;
@@ -792,10 +813,15 @@ function applyPlayoffMedicalForGames(params: {
 }
 
 function accumulateBox(statsMap: Record<string, PlayerSeasonStats>, box: PlayerBoxLine[], teamId: string) {
-  for (const line of box) {
+  for (let i = 0; i < box.length; i++) {
+    const line = box[i];
     const existing = statsMap[line.playerId];
     const g20 = line.min >= 20 ? 1 : 0;
     const g15 = line.min >= 15 && line.min < 20 ? 1 : 0;
+    const lineTov = line.tov ?? 0;
+    const linePf = line.pf ?? 0;
+    const linePm = line.plusMinus ?? 0;
+    const lineStart = (line.isStarter ?? i < 5) ? 1 : 0;
     if (!existing) {
       statsMap[line.playerId] = {
         playerId: line.playerId,
@@ -817,6 +843,10 @@ function accumulateBox(statsMap: Record<string, PlayerSeasonStats>, box: PlayerB
         fta: line.fta,
         games20PlusMin: g20,
         games15to19Min: g15,
+        tov: lineTov,
+        pf: linePf,
+        plusMinus: linePm,
+        starts: lineStart,
       };
     } else {
       existing.gp += 1;
@@ -834,6 +864,10 @@ function accumulateBox(statsMap: Record<string, PlayerSeasonStats>, box: PlayerB
       existing.fta = (existing.fta ?? 0) + line.fta;
       existing.games20PlusMin = (existing.games20PlusMin ?? 0) + g20;
       existing.games15to19Min = (existing.games15to19Min ?? 0) + g15;
+      existing.tov = (existing.tov ?? 0) + lineTov;
+      existing.pf = (existing.pf ?? 0) + linePf;
+      existing.plusMinus = (existing.plusMinus ?? 0) + linePm;
+      existing.starts = (existing.starts ?? 0) + lineStart;
     }
   }
 }
@@ -1360,6 +1394,7 @@ function runSimulationUntil(
       lockerRoom: baseLr,
       newUserResults: userNewResults,
       currentDate: targetDate,
+      playerStats: nextStats,
     });
     const userIdx = finalTeams.findIndex((t) => t.id === userTeam.id);
     if (userIdx >= 0) {
@@ -1643,9 +1678,13 @@ function executeSingleDraftPick(
   const tw = team.players.filter((p) => p.isTwoWay);
 
   let effectiveContract: DraftContractType = 'rookie_scale_1r';
-  if (round === 2) {
+  if (options?.contractType === 'draft_and_stash') {
+    effectiveContract = 'draft_and_stash';
+  } else if (round === 2) {
     if (options?.contractType) {
       effectiveContract = options.contractType;
+    } else if (pickNumber >= 48 && isInternationalProspect(chosen) && std.length >= 14) {
+      effectiveContract = 'draft_and_stash';
     } else {
       // AI teams pick Two-Way in late Round 2 (#43..#60) if standard roster is full or has TW room
       effectiveContract = pickNumber >= 43 && (std.length >= 15 || tw.length < 3) ? 'two_way' : 'second_round_std';
@@ -1654,35 +1693,63 @@ function executeSingleDraftPick(
 
   const growthMult = cba.salaryCap / 164_961_000;
   const sal =
-    effectiveContract === 'two_way'
-      ? cba.twoWaySalary
-      : round === 1
-        ? getRookieScaleSalary(pickNumber, growthMult)
-        : getSecondRoundSalary(pickNumber, cba);
+    effectiveContract === 'draft_and_stash'
+      ? 0
+      : effectiveContract === 'two_way'
+        ? cba.twoWaySalary
+        : round === 1
+          ? getRookieScaleSalary(pickNumber, growthMult)
+          : getSecondRoundSalary(pickNumber, cba);
 
-  const newPlayer = prospectToPlayer(chosen, team.abbr, pickNumber, offseason.draftYear, sal, effectiveContract);
+  let nextPendingRookieDeals = [...(offseason.pendingRookieScaleDeals ?? [])];
 
-  if (effectiveContract === 'two_way') {
-    if (tw.length >= 3) {
-      const targetWaive =
-        (options?.waiveTwoWayPlayerId
-          ? tw.find((p) => p.id === options.waiveTwoWayPlayerId)
-          : null) ?? [...tw].sort((a, b) => a.ovr - b.ovr)[0];
-      if (targetWaive) {
-        team.players = team.players.filter((p) => p.id !== targetWaive.id);
+  if (effectiveContract === 'draft_and_stash') {
+    const stashed = createStashedRightFromProspect({
+      prospect: chosen,
+      teamAbbr: team.abbr,
+      pickNumber,
+      round,
+      draftYear: offseason.draftYear,
+    });
+    team.stashedRights = [...(team.stashedRights ?? []), stashed];
+  } else {
+    const newPlayer = prospectToPlayer(chosen, team.abbr, pickNumber, offseason.draftYear, sal, effectiveContract);
+
+    if (effectiveContract === 'two_way') {
+      if (tw.length >= 3) {
+        const targetWaive =
+          (options?.waiveTwoWayPlayerId
+            ? tw.find((p) => p.id === options.waiveTwoWayPlayerId)
+            : null) ?? [...tw].sort((a, b) => a.ovr - b.ovr)[0];
+        if (targetWaive) {
+          team.players = team.players.filter((p) => p.id !== targetWaive.id);
+        }
+      }
+    } else if (std.length >= 15) {
+      const lowest = [...std].sort((a, b) => a.ovr - b.ovr)[0];
+      team.players = team.players.filter((p) => p.id !== lowest.id);
+      if (team.starterIds) {
+        team.starterIds = team.starterIds.filter((id) => id !== lowest.id);
       }
     }
-  } else if (std.length >= 15) {
-    const lowest = [...std].sort((a, b) => a.ovr - b.ovr)[0];
-    team.players = team.players.filter((p) => p.id !== lowest.id);
-    if (team.starterIds) {
-      team.starterIds = team.starterIds.filter((id) => id !== lowest.id);
+
+    team.players.push(newPlayer);
+    team.payroll = team.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0) + team.deadCap;
+    team.teamOvr = computeTeamOvr(team.players);
+
+    // Phase 32 P1-2: 유저 구단 1R 지명 신인은 80~120% 루키 스케일(2+2 TO) 협상 대기열에 등록
+    if (round === 1 && teamId === options?.userTeamId && effectiveContract === 'rookie_scale_1r') {
+      nextPendingRookieDeals = [
+        ...nextPendingRookieDeals.filter((d) => d.playerId !== newPlayer.id),
+        buildPendingRookieScaleOffer({
+          player: newPlayer,
+          pickNumber,
+          draftYear: offseason.draftYear,
+          capGrowthMult: growthMult,
+        }),
+      ];
     }
   }
-
-  team.players.push(newPlayer);
-  team.payroll = team.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
-  team.teamOvr = computeTeamOvr(team.players);
 
   const nextAvail = offseason.availableProspects.filter((p) => p.id !== chosen.id);
   const nextSel = [
@@ -1708,6 +1775,7 @@ function executeSingleDraftPick(
     availableProspects: nextAvail,
     selections: nextSel,
     activeTradeOffers: [],
+    pendingRookieScaleDeals: nextPendingRookieDeals,
   };
 
   if (
@@ -1726,11 +1794,13 @@ function executeSingleDraftPick(
   }
 
   const contractTag =
-    effectiveContract === 'two_way'
-      ? '투웨이 계약'
-      : round === 1
-        ? '1R 루키 스케일'
-        : '2R 표준 계약';
+    effectiveContract === 'draft_and_stash'
+      ? '해외 드래프트-앤-스태시'
+      : effectiveContract === 'two_way'
+        ? '투웨이 계약'
+        : round === 1
+          ? '1R 루키 스케일'
+          : '2R 표준 계약';
 
   return {
     teams: nextTeams,
@@ -5856,6 +5926,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       submittedDate: state.freeAgency?.currentDate ?? state.currentDate,
       status: 'pending',
       interestScore: interest.interestScore,
+      rolePromise: input.rolePromise ?? state.faNegotiations[fa.id]?.agreedOffer?.rolePromise,
     };
 
     const agreedSession = state.faNegotiations[fa.id]?.status === 'agreed';
@@ -8080,6 +8151,276 @@ export const useGameStore = create<GameStore>((set, get) => ({
       },
       toast: { message: 'NBA 뉴스룸의 모든 기사를 읽음 처리했습니다.', tone: 'info' },
     });
+  },
+
+  runLasVegasSummerLeague: async () => {
+    const state = get();
+    if (!state.offseason) {
+      set({ toast: { message: '드래프트 진행 이후 라스베이거스 서머리그를 시뮬레이션할 수 있습니다.', tone: 'error' } });
+      return;
+    }
+    const sl = simulateLasVegasSummerLeague({
+      teams: state.teams,
+      offseason: state.offseason,
+      userTeamId: state.userTeamId,
+    });
+
+    // Refine drafted rookies' scouting trajectory notes qualitatively (no hidden POT exposure)
+    const nextTeams = structuredClone(state.teams);
+    if (state.userTeamId && sl.userRookieReports.length > 0) {
+      const ut = nextTeams.find((t) => t.id === state.userTeamId);
+      if (ut) {
+        for (const rep of sl.userRookieReports) {
+          const pl = ut.players.find((p) => p.id === rep.playerId);
+          if (pl?.rookieMeta) {
+            pl.rookieMeta.currentEstimate = rep.ceilingRefinement;
+            pl.rookieMeta.trajectoryNote = `[서머리그 검증] ${rep.scoutingVerdict}`;
+          }
+        }
+      }
+    }
+
+    const log: ActivityLog = {
+      id: `log-sl-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: `☀️ [${sl.draftYear} 라스베이거스 서머리그 종료] 우승: ${sl.championTeamAbbr} · MVP: ${sl.mvpName} (${sl.mvpTeamId}, ${sl.mvpStatLine})`,
+    };
+    const inboxMsg: InboxMessage = {
+      id: `msg-sl-${Date.now()}`,
+      date: state.currentDate,
+      category: 'scouting',
+      senderName: '스카우팅 디렉터',
+      senderRole: '라스베이거스 서머리그 종합 리포트',
+      subject: `☀️ ${sl.draftYear} 서머리그 결산 — 우승 ${sl.championTeamAbbr} · MVP ${sl.mvpName}`,
+      body:
+        `라스베이거스 서머리그 5경기 토너먼트가 종료되었습니다.\n\n` +
+        `• 우승팀: ${sl.championTeamAbbr}\n` +
+        `• 서머리그 MVP: ${sl.mvpName} (${sl.mvpTeamId}) — ${sl.mvpStatLine}\n` +
+        (sl.userRookieReports.length > 0
+          ? `\n[자팀 신인 실전 스카우팅 검증]\n` +
+            sl.userRookieReports
+              .map((r) => `• #${r.pickNumber} ${r.name} (${r.pos}): ${r.ppg}득점 ${r.rpg}리바 ${r.apg}어시 (FG ${r.fgPct}%) — ${r.scoutingVerdict}`)
+              .join('\n')
+          : '\n이번 드래프트 자팀 합류 신인은 서머리그 로스터에서 휴식·비공개 훈련을 진행했습니다.'),
+      read: false,
+      requiresAction: false,
+      quickLinkTab: 'offseason',
+      quickLinkLabel: '서머리그 결과 보기',
+    };
+
+    set({
+      teams: nextTeams,
+      offseason: {
+        ...state.offseason,
+        summerLeague: sl,
+      },
+      logs: [log, ...state.logs].slice(0, 200),
+      inbox: [inboxMsg, ...state.inbox].slice(0, 80),
+      toast: {
+        message: `☀️ 서머리그 완료! 우승 ${sl.championTeamAbbr} · MVP ${sl.mvpName}`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  signRookieScaleDeal: async (playerId, scalePct) => {
+    const state = get();
+    if (!state.userTeamId || !state.offseason) return false;
+    const teamIdx = state.teams.findIndex((t) => t.id === state.userTeamId);
+    if (teamIdx < 0) return false;
+
+    const deals = state.offseason.pendingRookieScaleDeals ?? [];
+    let deal = deals.find((d) => d.playerId === playerId);
+    if (!deal) {
+      const pl = state.teams[teamIdx].players.find((p) => p.id === playerId);
+      const pickNum = pl?.rookieMeta?.draftPick ?? 15;
+      if (!pl || pickNum > 30) return false;
+      deal = buildPendingRookieScaleOffer({
+        player: pl,
+        pickNumber: pickNum,
+        draftYear: state.offseason.draftYear,
+        capGrowthMult: state.cba.salaryCap / 164_961_000,
+      });
+    }
+
+    const res = applyRookieScaleContractSigning({
+      team: state.teams[teamIdx],
+      deal,
+      scalePct,
+      cba: state.cba,
+      currentDate: state.currentDate,
+    });
+    if (res.error) {
+      set({ toast: { message: res.error, tone: 'error' } });
+      return false;
+    }
+
+    const nextTeams = [...state.teams];
+    nextTeams[teamIdx] = res.team;
+    const nextDeals = deals.some((d) => d.playerId === playerId)
+      ? deals.map((d) => (d.playerId === playerId ? res.updatedDeal : d))
+      : [...deals, res.updatedDeal];
+
+    const log: ActivityLog = {
+      id: `log-rs-${Date.now()}`,
+      date: state.currentDate,
+      type: 'signing',
+      message: `[1R 루키 스케일 확정] ${res.team.abbr} — #${deal.pickNumber} ${deal.playerName} (${res.terms.scalePct}% · 1년차 ${formatMillions(res.terms.year1Salary)} · 2+2 TO)`,
+    };
+
+    set({
+      teams: nextTeams,
+      offseason: {
+        ...state.offseason,
+        pendingRookieScaleDeals: nextDeals,
+      },
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: `✍️ ${deal.playerName} 1R 루키 스케일 ${res.terms.scalePct}% 확정! (${formatMillions(res.terms.year1Salary)} / 2+2 TO)`,
+        tone: res.terms.scalePct >= 100 ? 'success' : 'info',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+    return true;
+  },
+
+  stashUserDraftedRookie: async (playerId) => {
+    const state = get();
+    if (!state.userTeamId || !state.offseason) return false;
+    const teamIdx = state.teams.findIndex((t) => t.id === state.userTeamId);
+    if (teamIdx < 0) return false;
+
+    const pl = state.teams[teamIdx].players.find((p) => p.id === playerId);
+    if (!pl) return false;
+
+    const sel = state.offseason.selections.find(
+      (s) => s.teamId === state.userTeamId && s.prospect.name === pl.name
+    );
+    const pickNumber = sel?.pickNumber ?? pl.rookieMeta?.draftPick ?? 35;
+    const round: 1 | 2 = pickNumber <= 30 ? 1 : 2;
+
+    const res = stashRosteredRookie({
+      team: state.teams[teamIdx],
+      playerId,
+      draftYear: state.offseason.draftYear,
+      pickNumber,
+      round,
+      originHint: sel?.prospect.origin,
+    });
+    if (res.error || !res.right) {
+      set({ toast: { message: res.error ?? '해외 스태시 전환에 실패했습니다.', tone: 'error' } });
+      return false;
+    }
+
+    const nextTeams = [...state.teams];
+    nextTeams[teamIdx] = res.team;
+    const nextDeals = (state.offseason.pendingRookieScaleDeals ?? []).filter(
+      (d) => d.playerId !== playerId
+    );
+
+    const log: ActivityLog = {
+      id: `log-stash-${Date.now()}`,
+      date: state.currentDate,
+      type: 'signing',
+      message: `✈️ [해외 스태시 권리 보관] ${res.team.abbr} — ${pl.name} (#${pickNumber}) → ${res.right.overseasLeague} 파견 (캡 $0 · 로스터 슬롯 확보)`,
+    };
+
+    set({
+      teams: nextTeams,
+      offseason: {
+        ...state.offseason,
+        pendingRookieScaleDeals: nextDeals,
+      },
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: `✈️ ${pl.name} 해외 드래프트-앤-스태시 보관 완료 (${res.right.overseasLeague} · 캡 $0)`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+    return true;
+  },
+
+  callUpStashedPlayer: async (stashId) => {
+    const state = get();
+    if (!state.userTeamId) return false;
+    const teamIdx = state.teams.findIndex((t) => t.id === state.userTeamId);
+    if (teamIdx < 0) return false;
+
+    const res = callUpStashedRight({
+      team: state.teams[teamIdx],
+      stashId,
+      cba: state.cba,
+      seasonStartYear: state.seasonStartYear,
+      currentDate: state.currentDate,
+    });
+    if (res.error || !res.calledUpPlayer) {
+      set({ toast: { message: res.error ?? '콜업에 실패했습니다.', tone: 'error' } });
+      return false;
+    }
+
+    const nextTeams = [...state.teams];
+    nextTeams[teamIdx] = res.team;
+    const log: ActivityLog = {
+      id: `log-callup-${Date.now()}`,
+      date: state.currentDate,
+      type: 'signing',
+      message: `🛬 [해외 스태시 NBA 콜업] ${res.team.abbr} — ${res.calledUpPlayer.name} (OVR ${res.calledUpPlayer.ovr}, ${res.calledUpPlayer.contract}) 정식 합류!`,
+    };
+
+    set({
+      teams: nextTeams,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: `🛬 ${res.calledUpPlayer.name} NBA 정식 콜업 완료! (${res.calledUpPlayer.contract})`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+    return true;
+  },
+
+  resolvePlayerRolePromise: async (playerId, resolution) => {
+    const state = get();
+    if (!state.userTeamId) return false;
+    const teamIdx = state.teams.findIndex((t) => t.id === state.userTeamId);
+    if (teamIdx < 0) return false;
+
+    const team = state.teams[teamIdx];
+    const baseLr =
+      state.lockerRoom ?? createInitialLockerRoomState(team, state.season, state.currentDate);
+
+    const res = resolveRolePromiseMeeting({
+      team,
+      lockerRoom: baseLr,
+      playerId,
+      resolution,
+      currentDate: state.currentDate,
+      seasonStartYear: state.seasonStartYear,
+    });
+
+    const nextTeams = [...state.teams];
+    nextTeams[teamIdx] = res.team;
+    const log: ActivityLog = {
+      id: `log-role-promise-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: res.summary,
+    };
+
+    set({
+      teams: nextTeams,
+      lockerRoom: res.lockerRoom,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: res.summary,
+        tone: res.success ? 'success' : 'info',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+    return res.success;
   },
 }));
 

@@ -377,9 +377,15 @@ export function computeSinglePlayerAdvancedStats(
   const tsDenom = 2 * (stat.fga + 0.44 * fta);
   const tsPct = tsDenom > 0 ? round1((stat.pts / tsDenom) * 100) : 0;
 
-  // Estimate turnovers & personal fouls proportionally for Hollinger GameScore / PER
-  const estTovPerGame = Math.max(0.4, ppg * 0.085 + apg * 0.24);
-  const estPfPerGame = 1.9 + (bpg > 1.2 ? 0.6 : 0);
+  // Phase 32: 정밀 박스스코어 누적 TOV/PF/+/-/선발 반영 (레거시 세이브는 비례 추정 폴백)
+  const hasRealTov = stat.tov !== undefined;
+  const hasRealPf = stat.pf !== undefined;
+  const tpg = round1(hasRealTov ? (stat.tov ?? 0) / gp : Math.max(0.4, ppg * 0.085 + apg * 0.24));
+  const fpg = round1(hasRealPf ? (stat.pf ?? 0) / gp : 1.9 + (bpg > 1.2 ? 0.6 : 0));
+  const plusMinusAvg = round1(stat.plusMinus !== undefined ? stat.plusMinus / gp : 0);
+  const astToTov = round1(tpg > 0.05 ? apg / tpg : apg > 0 ? apg * 2 : 0);
+  const starts = stat.starts ?? 0;
+
   const fgaPg = stat.fga / gp;
   const fgmPg = stat.fgm / gp;
   const ftaPg = fta / gp;
@@ -398,8 +404,8 @@ export function computeSinglePlayerAdvancedStats(
       spg +
       0.7 * apg +
       0.7 * bpg -
-      0.4 * estPfPerGame -
-      estTovPerGame
+      0.4 * fpg -
+      tpg
   );
 
   // League-normalized PER approximation (NBA average = 15.0, MVP caliber = 26..33)
@@ -412,13 +418,13 @@ export function computeSinglePlayerAdvancedStats(
           bpg * 1.15 -
           (fgaPg - fgmPg) * 0.46 -
           (ftaPg - ftmPg) * 0.24 -
-          estTovPerGame * 0.78) /
+          tpg * 0.78) /
         Math.max(8, mpg)
       : 0;
   const per = round1(clamp(rawPerMin * 33.5, 4.0, 38.5));
 
   // Usage Rate % estimate (possessions used per 48 min scaled against ~99 team possessions)
-  const usedPossPg = fgaPg + 0.44 * ftaPg + estTovPerGame;
+  const usedPossPg = fgaPg + 0.44 * ftaPg + tpg;
   const usgPct =
     mpg > 0 ? round1(clamp((usedPossPg / Math.max(8, mpg)) * 48 * (100 / 99.5) * 0.92, 8.0, 41.0)) : 0;
 
@@ -443,6 +449,11 @@ export function computeSinglePlayerAdvancedStats(
     per,
     usgPct,
     gameScore,
+    tpg,
+    fpg,
+    plusMinusAvg,
+    astToTov,
+    starts,
   };
 }
 

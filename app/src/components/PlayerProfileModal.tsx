@@ -1659,7 +1659,19 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700 }}>
                 <Award size={15} color="#fdb927" />
-                시즌 & 통산 커리어 스탯
+                시즌 &amp; 통산 커리어 스탯
+                {activePlayer?.rolePromise && (
+                  <span className="badge badge-sky" style={{ fontSize: 10.5 }}>
+                    🤝 FA 역할 약속:{' '}
+                    {activePlayer.rolePromise.role === 'starter'
+                      ? '주전 보장'
+                      : activePlayer.rolePromise.role === 'sixth_man'
+                        ? '핵심 식스맨'
+                        : activePlayer.rolePromise.role === 'rotation'
+                          ? '로테이션'
+                          : '베테랑 멘토'}
+                  </span>
+                )}
               </span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 {liveStat && liveStat.gp > 0 && (() => {
@@ -1670,7 +1682,10 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
                       <span className="badge badge-green">TS% {adv.tsPct.toFixed(1)}%</span>
                       <span className="badge badge-sky">eFG% {adv.efgPct.toFixed(1)}%</span>
                       <span className="badge badge-muted">USG% {adv.usgPct.toFixed(1)}%</span>
-                      <span className="badge badge-muted">GmSc {adv.gameScore.toFixed(1)}</span>
+                      <span className="badge badge-muted">AST/TOV {adv.astToTov.toFixed(2)}</span>
+                      <span className={`badge ${adv.plusMinusAvg >= 0 ? 'badge-green' : 'badge-red'}`}>
+                        +/- {adv.plusMinusAvg >= 0 ? `+${adv.plusMinusAvg.toFixed(1)}` : adv.plusMinusAvg.toFixed(1)}
+                      </span>
                     </div>
                   );
                 })()}
@@ -1684,44 +1699,65 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
             </div>
 
             <div className="table-wrap">
-              <table className="data-table">
+              <table id="player-season-stats-table" className="data-table">
                 <thead>
                   <tr>
                     <th>구분</th>
-                    <th>GP</th>
+                    <th>GP (GS)</th>
                     <th>PPG</th>
                     <th>RPG</th>
                     <th>APG</th>
                     <th>SPG</th>
                     <th>BPG</th>
+                    <th>TOV</th>
+                    <th>PF</th>
+                    <th>+/-</th>
                     <th>FG%</th>
                     <th>3P%</th>
                     <th>누적 PTS</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {liveStat && liveStat.gp > 0 && (
-                    <tr>
-                      <td>
-                        <strong>{season} 시즌</strong>
-                      </td>
-                      <td className="font-mono">{liveStat.gp}</td>
-                      <td className="font-mono" style={{ fontWeight: 700, color: '#fdb927' }}>
-                        {(liveStat.pts / liveStat.gp).toFixed(1)}
-                      </td>
-                      <td className="font-mono">{(liveStat.reb / liveStat.gp).toFixed(1)}</td>
-                      <td className="font-mono">{(liveStat.ast / liveStat.gp).toFixed(1)}</td>
-                      <td className="font-mono">{(liveStat.stl / liveStat.gp).toFixed(1)}</td>
-                      <td className="font-mono">{(liveStat.blk / liveStat.gp).toFixed(1)}</td>
-                      <td className="font-mono">
-                        {liveStat.fga > 0 ? `${((liveStat.fgm / liveStat.fga) * 100).toFixed(1)}%` : '-'}
-                      </td>
-                      <td className="font-mono">
-                        {liveStat.tpa > 0 ? `${((liveStat.tpm / liveStat.tpa) * 100).toFixed(1)}%` : '-'}
-                      </td>
-                      <td className="font-mono">{liveStat.pts.toLocaleString()}</td>
-                    </tr>
-                  )}
+                  {liveStat && liveStat.gp > 0 && (() => {
+                    const adv = computeSinglePlayerAdvancedStats(liveStat, activePlayer ?? undefined);
+                    return (
+                      <tr>
+                        <td>
+                          <strong>{season} 시즌</strong>
+                        </td>
+                        <td className="font-mono">
+                          {liveStat.gp} ({adv.starts})
+                        </td>
+                        <td className="font-mono" style={{ fontWeight: 700, color: '#fdb927' }}>
+                          {(liveStat.pts / liveStat.gp).toFixed(1)}
+                        </td>
+                        <td className="font-mono">{(liveStat.reb / liveStat.gp).toFixed(1)}</td>
+                        <td className="font-mono">{(liveStat.ast / liveStat.gp).toFixed(1)}</td>
+                        <td className="font-mono">{(liveStat.stl / liveStat.gp).toFixed(1)}</td>
+                        <td className="font-mono">{(liveStat.blk / liveStat.gp).toFixed(1)}</td>
+                        <td className="font-mono" style={{ color: adv.tpg >= 3.2 ? '#fb7185' : 'var(--text-secondary)' }}>
+                          {adv.tpg.toFixed(1)}
+                        </td>
+                        <td className="font-mono">{adv.fpg.toFixed(1)}</td>
+                        <td
+                          className="font-mono"
+                          style={{
+                            fontWeight: 700,
+                            color: adv.plusMinusAvg > 0 ? '#4ade80' : adv.plusMinusAvg < 0 ? '#fb7185' : 'var(--text-secondary)',
+                          }}
+                        >
+                          {adv.plusMinusAvg > 0 ? `+${adv.plusMinusAvg.toFixed(1)}` : adv.plusMinusAvg.toFixed(1)}
+                        </td>
+                        <td className="font-mono">
+                          {liveStat.fga > 0 ? `${((liveStat.fgm / liveStat.fga) * 100).toFixed(1)}%` : '-'}
+                        </td>
+                        <td className="font-mono">
+                          {liveStat.tpa > 0 ? `${((liveStat.tpm / liveStat.tpa) * 100).toFixed(1)}%` : '-'}
+                        </td>
+                        <td className="font-mono">{liveStat.pts.toLocaleString()}</td>
+                      </tr>
+                    );
+                  })()}
                   {combinedCareer && combinedCareer.gp > 0 && (
                     <tr className="row-selected">
                       <td>
@@ -1735,6 +1771,9 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
                       <td className="font-mono">{(combinedCareer.ast / combinedCareer.gp).toFixed(1)}</td>
                       <td className="font-mono">{(combinedCareer.stl / combinedCareer.gp).toFixed(1)}</td>
                       <td className="font-mono">{(combinedCareer.blk / combinedCareer.gp).toFixed(1)}</td>
+                      <td className="font-mono" style={{ color: 'var(--text-muted)' }}>—</td>
+                      <td className="font-mono" style={{ color: 'var(--text-muted)' }}>—</td>
+                      <td className="font-mono" style={{ color: 'var(--text-muted)' }}>—</td>
                       <td className="font-mono">
                         {combinedCareer.fga > 0 ? `${((combinedCareer.fgm / combinedCareer.fga) * 100).toFixed(1)}%` : '-'}
                       </td>
@@ -1748,7 +1787,7 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
                   )}
                   {(!liveStat || liveStat.gp === 0) && (!combinedCareer || combinedCareer.gp === 0) && (
                     <tr>
-                      <td colSpan={10} style={{ textAlign: 'center', padding: 18, color: 'var(--text-muted)' }}>
+                      <td colSpan={13} style={{ textAlign: 'center', padding: 18, color: 'var(--text-muted)' }}>
                         아직 정규시즌 경기 출전 기록이 없습니다. 시즌을 진행하면 스탯이 자동 누적됩니다.
                       </td>
                     </tr>

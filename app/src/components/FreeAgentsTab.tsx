@@ -452,6 +452,7 @@ export function FreeAgentsTab() {
       option: offerOption,
       hasNtc: offerNtc,
       exceptionUsed: selectedException,
+      rolePromise: offerRolePromise,
     });
   };
 

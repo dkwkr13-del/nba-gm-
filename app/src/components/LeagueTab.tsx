@@ -26,7 +26,7 @@ import { LineupAnalyticsPanel } from './LineupAnalyticsPanel';
 
 type LeagueSubTab = 'power' | 'gm_market' | 'advanced' | 'lineups' | 'teams';
 type PowerSortKey = 'powerScore' | 'netRtg' | 'ortg' | 'drtg' | 'pace' | 'sos';
-type AdvSortKey = 'per' | 'tsPct' | 'efgPct' | 'usgPct' | 'gameScore' | 'ppg';
+type AdvSortKey = 'per' | 'tsPct' | 'efgPct' | 'usgPct' | 'gameScore' | 'ppg' | 'plusMinusAvg' | 'astToTov';
 
 export function LeagueTab() {
   const {
@@ -488,12 +488,15 @@ export function LeagueTab() {
                 { id: 'tsPct', label: 'TS%' },
                 { id: 'efgPct', label: 'eFG%' },
                 { id: 'usgPct', label: 'USG%' },
+                { id: 'plusMinusAvg', label: '+/-' },
+                { id: 'astToTov', label: 'AST/TOV' },
                 { id: 'gameScore', label: 'GameScore' },
                 { id: 'ppg', label: 'PPG' },
               ] as { id: AdvSortKey; label: string }[]
             ).map((s) => (
               <button
                 key={s.id}
+                id={`btn-adv-sort-${s.id}`}
                 className={`btn btn-sm ${advSort === s.id ? 'btn-primary' : ''}`}
                 style={{ height: 26, fontSize: 11 }}
                 onClick={() => setAdvSort(s.id)}
@@ -509,7 +512,7 @@ export function LeagueTab() {
                 집계된 정규시즌 고급 스탯 기록이 아직 없습니다.
               </div>
               <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 14 }}>
-                경기를 진행하면 모든 NBA 선수의 TS%, eFG%, PER, USG%, Hollinger GameScore가 실시간 집계됩니다.
+                경기를 진행하면 모든 NBA 선수의 TS%, eFG%, PER, USG%, TOV, PF, +/-, AST/TOV가 실시간 집계됩니다.
               </div>
               <button className="btn btn-primary btn-sm" onClick={simNextUserGame}>
                 다음 경기 시뮬레이션 진행
@@ -517,7 +520,7 @@ export function LeagueTab() {
             </div>
           ) : (
             <div className="table-wrap">
-              <table className="data-table">
+              <table id="league-advanced-stats-table" className="data-table">
                 <thead>
                   <tr>
                     <th>#</th>
@@ -528,6 +531,10 @@ export function LeagueTab() {
                     <th>GP</th>
                     <th>MPG</th>
                     <th>PPG</th>
+                    <th>TOV</th>
+                    <th>PF</th>
+                    <th>+/-</th>
+                    <th>AST/TOV</th>
                     <th>eFG%</th>
                     <th>TS%</th>
                     <th>USG%</th>
@@ -562,6 +569,30 @@ export function LeagueTab() {
                         <td className="font-mono">{p.gp}</td>
                         <td className="font-mono">{p.mpg.toFixed(1)}</td>
                         <td className="font-mono" style={{ fontWeight: 700 }}>{p.ppg.toFixed(1)}</td>
+                        <td className="font-mono" style={{ color: p.tpg >= 3.2 ? '#fb7185' : 'var(--text-secondary)' }}>
+                          {p.tpg.toFixed(1)}
+                        </td>
+                        <td className="font-mono" style={{ color: p.fpg >= 3.5 ? '#fdb927' : 'var(--text-secondary)' }}>
+                          {p.fpg.toFixed(1)}
+                        </td>
+                        <td
+                          className="font-mono"
+                          style={{
+                            fontWeight: 700,
+                            color: p.plusMinusAvg > 0 ? '#4ade80' : p.plusMinusAvg < 0 ? '#fb7185' : 'var(--text-secondary)',
+                          }}
+                        >
+                          {p.plusMinusAvg > 0 ? `+${p.plusMinusAvg.toFixed(1)}` : p.plusMinusAvg.toFixed(1)}
+                        </td>
+                        <td
+                          className="font-mono"
+                          style={{
+                            fontWeight: 700,
+                            color: p.astToTov >= 2.5 ? '#38bdf8' : p.astToTov < 1.0 ? '#fb7185' : 'var(--text-primary)',
+                          }}
+                        >
+                          {p.astToTov.toFixed(2)}
+                        </td>
                         <td className="font-mono">{p.efgPct.toFixed(1)}%</td>
                         <td
                           className="font-mono"

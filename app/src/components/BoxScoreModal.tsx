@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { X } from 'lucide-react';
 import { getSchemeLabel } from '../engine/tacticsMatchupEngine';
 import { useGameStore } from '../store/gameStore';
@@ -46,29 +47,29 @@ function BoxTable({
   );
 
   return (
-    <div style={{ marginTop: 16 }}>
+    <div style={{ marginTop: 10 }}>
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 8,
-          padding: '8px 14px',
+          padding: '6px 12px',
           background: 'var(--bg-elevated)',
           borderLeft: `4px solid ${color}`,
           fontFamily: 'var(--font-display)',
-          fontSize: 16,
+          fontSize: 14.5,
           fontWeight: 700,
         }}
       >
         <span>{title}</span>
-        <span className="font-mono" style={{ fontSize: 11.5, color: 'var(--text-secondary)', fontWeight: 600 }}>
+        <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600 }}>
           출전 {lines.length}명 · 총 {totals.min}분 · FG {fmtPct(totals.fgm, totals.fga)} · 3P {fmtPct(totals.tpm, totals.tpa)} · FT {fmtPct(totals.ftm, totals.fta)}
         </span>
       </div>
-      <div className="table-wrap">
+      <div className="table-wrap" style={{ overflow: 'visible' }}>
         <table className="data-table">
-          <thead>
+          <thead style={{ position: 'sticky', top: 0, zIndex: 2, background: '#0f172a' }}>
             <tr>
               <th>선수</th>
               <th>POS</th>
@@ -218,6 +219,7 @@ function BoxTable({
 
 export function BoxScoreModal({ result, onClose }: BoxScoreModalProps) {
   const { teams, openPlayerProfile } = useGameStore();
+  const [teamFilter, setTeamFilter] = useState<'both' | 'away' | 'home'>('both');
   const home = teams.find((t) => t.id === result.homeTeamId);
   const away = teams.find((t) => t.id === result.awayTeamId);
   if (!home || !away) return null;
@@ -228,10 +230,21 @@ export function BoxScoreModal({ result, onClose }: BoxScoreModalProps) {
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card modal-card-wide" onClick={(e) => e.stopPropagation()}>
-        <div className="panel-header">
+      <div
+        id="boxscore-modal-card"
+        className="modal-card modal-card-wide"
+        style={{
+          maxHeight: '90vh',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Pinned Header Bar */}
+        <div className="panel-header" style={{ flexShrink: 0, padding: '10px 16px' }}>
           <div>
-            <h2 className="panel-title">
+            <h2 className="panel-title" style={{ fontSize: 15 }}>
               BOX SCORE · {result.date}{' '}
               {result.isPreseason
                 ? '(프리시즌)'
@@ -242,93 +255,180 @@ export function BoxScoreModal({ result, onClose }: BoxScoreModalProps) {
                     : '(정규시즌)'}
             </h2>
           </div>
-          <button id="btn-close-boxscore" className="btn btn-sm" onClick={onClose}>
-            <X size={14} />
-            닫기
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div className="filter-group">
+              {(
+                [
+                  { id: 'both', label: '양 팀 전체' },
+                  { id: 'away', label: `${away.abbr} (AWAY)` },
+                  { id: 'home', label: `${home.abbr} (HOME)` },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  id={`btn-boxscore-view-${opt.id}`}
+                  type="button"
+                  className={`filter-btn ${teamFilter === opt.id ? 'active' : ''}`}
+                  style={{ height: 26, padding: '0 9px', fontSize: 11 }}
+                  onClick={() => setTeamFilter(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <button id="btn-close-boxscore" className="btn btn-sm" onClick={onClose}>
+              <X size={14} />
+              닫기
+            </button>
+          </div>
         </div>
 
-        <div className="panel-body">
-          {/* Scoreboard Banner */}
+        {/* Phase 32: Pinned Top Scoreboard + Quarter Strip + Realism Badges */}
+        <div
+          id="boxscore-pinned-summary"
+          style={{
+            flexShrink: 0,
+            padding: '10px 16px',
+            borderBottom: '1px solid var(--border-subtle)',
+            background: 'rgba(10, 14, 26, 0.96)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}
+        >
+          {/* Compact Scoreboard + Quarter Grid side-by-side */}
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: '1fr auto 1fr',
+              gridTemplateColumns: 'minmax(320px, 1.35fr) minmax(240px, 1fr)',
               alignItems: 'center',
-              gap: 16,
-              padding: '16px 20px',
-              borderRadius: 'var(--radius-md)',
-              background: 'var(--bg-elevated)',
-              marginBottom: 12,
+              gap: 12,
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <div className="team-monogram" style={{ background: away.colors.primary }}>
-                {away.abbr}
-              </div>
-              <div>
-                <div className="font-display" style={{ fontSize: 22, fontWeight: 700 }}>
-                  {away.name}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr auto 1fr',
+                alignItems: 'center',
+                gap: 10,
+                padding: '10px 14px',
+                borderRadius: 'var(--radius-sm)',
+                background: 'var(--bg-elevated)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                <div className="team-monogram" style={{ width: 32, height: 32, fontSize: 12, background: away.colors.primary }}>
+                  {away.abbr}
                 </div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>AWAY</div>
+                <div>
+                  <div className="font-display" style={{ fontSize: 16, fontWeight: 700, lineHeight: 1.15 }}>
+                    {away.name}
+                  </div>
+                  <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>AWAY</div>
+                </div>
+              </div>
+
+              <div style={{ textAlign: 'center' }}>
+                <div className="font-display" style={{ fontSize: 28, fontWeight: 700, letterSpacing: '0.03em', lineHeight: 1 }}>
+                  <span style={{ color: result.awayScore > result.homeScore ? '#fdb927' : '#94a3b8' }}>
+                    {result.awayScore}
+                  </span>
+                  <span style={{ margin: '0 6px', color: 'var(--text-muted)' }}>:</span>
+                  <span style={{ color: result.homeScore > result.awayScore ? '#fdb927' : '#94a3b8' }}>
+                    {result.homeScore}
+                  </span>
+                </div>
+                <div className="badge badge-muted" style={{ fontSize: 9.5, marginTop: 3 }}>
+                  {result.overtime ? 'FINAL / OT' : 'FINAL'}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 9 }}>
+                <div style={{ textAlign: 'right' }}>
+                  <div className="font-display" style={{ fontSize: 16, fontWeight: 700, lineHeight: 1.15 }}>
+                    {home.name}
+                  </div>
+                  <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>HOME</div>
+                </div>
+                <div className="team-monogram" style={{ width: 32, height: 32, fontSize: 12, background: home.colors.primary }}>
+                  {home.abbr}
+                </div>
               </div>
             </div>
 
-            <div style={{ textAlign: 'center' }}>
-              <div className="font-display" style={{ fontSize: 38, fontWeight: 700, letterSpacing: '0.04em' }}>
-                <span style={{ color: result.awayScore > result.homeScore ? '#fdb927' : '#94a3b8' }}>
-                  {result.awayScore}
-                </span>
-                <span style={{ margin: '0 10px', color: 'var(--text-muted)' }}>:</span>
-                <span style={{ color: result.homeScore > result.awayScore ? '#fdb927' : '#94a3b8' }}>
-                  {result.homeScore}
-                </span>
-              </div>
-              <div className="badge badge-muted">{result.overtime ? 'FINAL / OT' : 'FINAL'}</div>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 12 }}>
-              <div style={{ textAlign: 'right' }}>
-                <div className="font-display" style={{ fontSize: 22, fontWeight: 700 }}>
-                  {home.name}
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>HOME</div>
-              </div>
-              <div className="team-monogram" style={{ background: home.colors.primary }}>
-                {home.abbr}
-              </div>
+            {/* Compact Quarter Breakdown */}
+            <div className="table-wrap" style={{ margin: 0 }}>
+              <table className="data-table" style={{ fontSize: 11.5 }}>
+                <thead>
+                  <tr>
+                    <th style={{ padding: '4px 8px' }}>TEAM</th>
+                    {qHeaders.map((q) => (
+                      <th key={q} style={{ padding: '4px 8px' }}>
+                        {q}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td style={{ padding: '4px 8px' }}>
+                      <strong>{away.abbr}</strong>
+                    </td>
+                    {result.awayQuarters.map((q, idx) => (
+                      <td key={idx} className="font-mono" style={{ padding: '4px 8px' }}>
+                        {q}
+                      </td>
+                    ))}
+                    <td className="font-mono" style={{ padding: '4px 8px', fontWeight: 700, color: result.awayScore > result.homeScore ? '#fdb927' : undefined }}>
+                      {result.awayScore}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style={{ padding: '4px 8px' }}>
+                      <strong>{home.abbr}</strong>
+                    </td>
+                    {result.homeQuarters.map((q, idx) => (
+                      <td key={idx} className="font-mono" style={{ padding: '4px 8px' }}>
+                        {q}
+                      </td>
+                    ))}
+                    <td className="font-mono" style={{ padding: '4px 8px', fontWeight: 700, color: result.homeScore > result.awayScore ? '#fdb927' : undefined }}>
+                      {result.homeScore}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
           </div>
 
-          {/* Phase 31: Match Realism Summary Badges (Altitude · 7x6 Tactical Matchup · Halftime · Garbage Time) */}
+          {/* Phase 31/32: Pinned Match Realism Summary Badges */}
           {(result.garbageTimeTriggered || result.altitudeImpact || tacSum || halfSum) && (
             <div
               id="boxscore-realism-badges"
               style={{
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 6,
-                padding: '10px 12px',
+                gap: 4,
+                padding: '7px 10px',
                 borderRadius: 'var(--radius-sm)',
-                background: 'rgba(15, 23, 42, 0.78)',
+                background: 'rgba(15, 23, 42, 0.85)',
                 border: '1px solid var(--border-subtle)',
-                marginBottom: 14,
-                fontSize: 11.5,
+                fontSize: 11,
               }}
             >
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                 {result.garbageTimeTriggered && (
-                  <span className="badge badge-amber">
-                    🧹 가비지타임 발동 (20점차+ · 주전 조기 휴식 &amp; 딥벤치 투입)
+                  <span className="badge badge-amber" style={{ fontSize: 10.5 }}>
+                    🧹 가비지타임 (20점차+ · 딥벤치 투입)
                   </span>
                 )}
                 {result.altitudeImpact?.isHighAltitude && (
-                  <span className="badge badge-red">
+                  <span className="badge badge-red" style={{ fontSize: 10.5 }}>
                     🏔️ {result.altitudeImpact.city} 고지대 ({result.altitudeImpact.elevationM.toLocaleString()}m · 원정 4Q -{result.altitudeImpact.awayQ4PenaltyPct}%)
                   </span>
                 )}
                 {tacSum && (
-                  <span className="badge badge-sky font-mono">
+                  <span className="badge badge-sky font-mono" style={{ fontSize: 10.5 }}>
                     전술 상성: {home.abbr} {getSchemeLabel(tacSum.homeOffense)} vs {getSchemeLabel(tacSum.awayDefense)} ({tacSum.homeOffEdge >= 0 ? `+${tacSum.homeOffEdge.toFixed(1)}` : tacSum.homeOffEdge.toFixed(1)})
                     {' · '}
                     {away.abbr} {getSchemeLabel(tacSum.awayOffense)} vs {getSchemeLabel(tacSum.homeDefense)} ({tacSum.awayOffEdge >= 0 ? `+${tacSum.awayOffEdge.toFixed(1)}` : tacSum.awayOffEdge.toFixed(1)})
@@ -336,7 +436,7 @@ export function BoxScoreModal({ result, onClose }: BoxScoreModalProps) {
                 )}
               </div>
               {halfSum && (
-                <div style={{ color: 'var(--text-secondary)', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                <div style={{ color: 'var(--text-secondary)', display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 11 }}>
                   <span>
                     <strong>{home.abbr} 하프타임:</strong> {halfSum.homeNote}
                   </span>
@@ -347,53 +447,38 @@ export function BoxScoreModal({ result, onClose }: BoxScoreModalProps) {
               )}
             </div>
           )}
+        </div>
 
-          {/* Quarter Breakdown */}
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>TEAM</th>
-                  {qHeaders.map((q) => (
-                    <th key={q}>{q}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>
-                    <strong>{away.abbr}</strong>
-                  </td>
-                  {result.awayQuarters.map((q, idx) => (
-                    <td key={idx} className="font-mono">
-                      {q}
-                    </td>
-                  ))}
-                  <td className="font-mono" style={{ fontWeight: 700 }}>
-                    {result.awayScore}
-                  </td>
-                </tr>
-                <tr>
-                  <td>
-                    <strong>{home.abbr}</strong>
-                  </td>
-                  {result.homeQuarters.map((q, idx) => (
-                    <td key={idx} className="font-mono">
-                      {q}
-                    </td>
-                  ))}
-                  <td className="font-mono" style={{ fontWeight: 700 }}>
-                    {result.homeScore}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <BoxTable title={`${away.name} (AWAY)`} color={away.colors.primary} lines={result.awayBox} onSelectPlayer={openPlayerProfile} />
-          <BoxTable title={`${home.name} (HOME)`} color={home.colors.primary} lines={result.homeBox} onSelectPlayer={openPlayerProfile} />
+        {/* Dedicated Independently Scrollable Box Tables Pane */}
+        <div
+          id="boxscore-tables-scroll"
+          className="panel-body"
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflowY: 'auto',
+            padding: '6px 16px 16px',
+          }}
+        >
+          {(teamFilter === 'both' || teamFilter === 'away') && (
+            <BoxTable
+              title={`${away.name} (AWAY)`}
+              color={away.colors.primary}
+              lines={result.awayBox}
+              onSelectPlayer={openPlayerProfile}
+            />
+          )}
+          {(teamFilter === 'both' || teamFilter === 'home') && (
+            <BoxTable
+              title={`${home.name} (HOME)`}
+              color={home.colors.primary}
+              lines={result.homeBox}
+              onSelectPlayer={openPlayerProfile}
+            />
+          )}
         </div>
       </div>
     </div>
   );
 }
+
