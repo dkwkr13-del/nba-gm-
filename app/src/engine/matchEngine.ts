@@ -3,6 +3,7 @@ import { getGLeagueAdaptationMultiplier } from './analyticsDevEngine';
 import { ARCHETYPE_EDGE_CENTER, computeArchetypeMatchEffect } from './archetypeEngine';
 import { computePlayerBadgeMatchModifiers } from './badgeEngine';
 import { computeTeamStaffSynergy } from './frontOfficeEngine';
+import { evaluateLineupStructureAndTactics } from './lineupStructureEngine';
 import { hasMinuteRestriction, shouldRestPlayerForGame } from './medicalEngine';
 import { computeChemistryMatchModifier } from './narrativeEngine';
 import { computeSeriesAdjustmentModifiers } from './playoffTacticsEngine';
@@ -26,9 +27,12 @@ function randNormal(): number {
   return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
 }
 
-function getAvailableRotation(team: Team, isB2B: boolean, isPlayoff: boolean): Player[] {
-  const nbaActive = team.players.filter((p) => !p.gLeagueAssigned);
-  const basePool = nbaActive.length >= 8 ? nbaActive : team.players;
+export function getAvailableRotation(team: Team, isB2B: boolean, isPlayoff: boolean): Player[] {
+  // Phase 25 NBA CBA: 투웨이(Two-Way) 계약 선수는 정규 계약 전환 없이 플레이오프 출전 불가
+  const playoffEligible = isPlayoff ? team.players.filter((p) => !p.isTwoWay) : team.players;
+  const rosterPool = playoffEligible.length >= 5 ? playoffEligible : team.players;
+  const nbaActive = rosterPool.filter((p) => !p.gLeagueAssigned);
+  const basePool = nbaActive.length >= 8 ? nbaActive : rosterPool;
   const available = basePool.filter((p) => !shouldRestPlayerForGame(p, isB2B, isPlayoff).resting);
   const healthyFallback = basePool.filter((p) => !p.injury || p.injury.gamesOut <= 0);
   const pool = available.length >= 8 ? available : healthyFallback.length >= 8 ? healthyFallback : basePool;
@@ -141,35 +145,11 @@ export function computeTeamStrength(
     def += chemMod.defDelta;
   }
 
-  // User tactics modifiers
-  const tac = team.tactics;
-  if (tac) {
-    if (tac.offense === 'pace_space') {
-      off += 1.4;
-      def -= 0.7;
-      paceDelta += 2.2;
-    } else if (tac.offense === 'motion') {
-      off += 0.9;
-      def += 0.2;
-    } else if (tac.offense === 'paint_attack') {
-      off += 1.0;
-      paceDelta -= 1.2;
-    }
-
-    if (tac.defense === 'switch_all') {
-      def += 1.2;
-    } else if (tac.defense === 'drop') {
-      def += 0.8;
-      paceDelta -= 1.0;
-    } else if (tac.defense === 'press') {
-      def += 1.5;
-      off -= 0.5;
-      paceDelta += 2.5;
-    }
-
-    if (tac.pace === 'fast') paceDelta += 3.0;
-    if (tac.pace === 'slow') paceDelta -= 3.0;
-  }
+  // Phase 25: 농구 구조(스페이싱·메인 핸들러·림 프로텍션·볼호그 중복) + 전술-로스터 정합성 반영
+  const structure = evaluateLineupStructureAndTactics(rotation, team.tactics);
+  off += structure.totalOffDelta;
+  def += structure.totalDefDelta;
+  paceDelta += structure.paceDelta;
 
   if (isHome) {
     off += 1.4;

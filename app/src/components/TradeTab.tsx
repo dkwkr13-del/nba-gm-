@@ -19,6 +19,8 @@ import {
   XCircle,
 } from 'lucide-react';
 import { generateTradeBlock } from '../engine/aiTradeEngine';
+import { formatTradeRestrictionBadge, getActiveTradeRestriction } from '../engine/cbaRulesEngine';
+import { formatPickTransferLabel, PICK_PROTECTION_META } from '../engine/pickProtectionEngine';
 import {
   evaluateMultiTeamTradeAI,
   getDaysUntilDeadline,
@@ -31,7 +33,7 @@ import {
   validateMultiTeamTradeCBA,
 } from '../engine/tradeEngine';
 import { useGameStore } from '../store/gameStore';
-import type { IncomingTradeOffer, MultiTeamTradeProposal, Team } from '../types/game';
+import type { IncomingTradeOffer, MultiTeamTradeProposal, PickProtectionType, Team } from '../types/game';
 import { formatMillions, formatMoney, getCapTier, getOvrTier } from '../utils/format';
 import { AiGmMarketPanel, PartnerGmBriefingStrip } from './AiGmMarketPanel';
 import { BuyoutMarketPanel, WaiverWirePanel, WarRoomPanel } from './DeadlineWarRoomPanels';
@@ -101,8 +103,10 @@ export function TradeTab() {
   // Routing maps:
   // playerDest[playerId] = destination teamId
   // pickDest["${fromTeamId}-${year}-${round}"] = destination teamId
+  // pickTerms[key] = { protection, isSwap } (Phase 25 1R 픽 보호/스왑)
   const [playerDest, setPlayerDest] = useState<Record<string, string>>(initialRoutes.playerDest);
   const [pickDest, setPickDest] = useState<Record<string, string>>(initialRoutes.pickDest);
+  const [pickTerms, setPickTerms] = useState<Record<string, { protection: PickProtectionType; isSwap: boolean }>>({});
   const [lastResponses, setLastResponses] = useState<TeamTradeAIEval[] | null>(null);
   const [appliedDraftId, setAppliedDraftId] = useState<string | null>(counterOfferDraft?.id ?? null);
   const [appliedPartnerDraftId, setAppliedPartnerDraftId] = useState<string | null>(tradePartnerDraftId);
@@ -115,6 +119,7 @@ export function TradeTab() {
     setPartnerBId(counterOfferDraft.proposingTeamId);
     setPlayerDest(routes.playerDest);
     setPickDest(routes.pickDest);
+    setPickTerms({});
     setLastResponses(null);
   }
 
@@ -125,6 +130,7 @@ export function TradeTab() {
     setPartnerBId(tradePartnerDraftId);
     setPlayerDest({});
     setPickDest({});
+    setPickTerms({});
     setLastResponses(null);
   }
 
@@ -178,12 +184,15 @@ export function TradeTab() {
         const key = `${srcTeam.id}-${pk.year}-${pk.round}`;
         const dst = pickDest[key];
         if (dst && dst !== srcTeam.id && activeIdSet.has(dst)) {
+          const term = pk.round === '1R' ? pickTerms[key] : undefined;
           pickTransfers.push({
             year: pk.year,
             round: pk.round,
             desc: pk.desc,
             fromTeamId: srcTeam.id,
             toTeamId: dst,
+            protection: term && !term.isSwap ? term.protection : undefined,
+            isSwap: term?.isSwap || undefined,
           });
         }
       }
@@ -221,6 +230,7 @@ export function TradeTab() {
   const clearSelections = () => {
     setPlayerDest({});
     setPickDest({});
+    setPickTerms({});
     setLastResponses(null);
   };
 
@@ -314,6 +324,7 @@ export function TradeTab() {
       await executeMultiTeamTrade(proposal);
       setPlayerDest({});
       setPickDest({});
+      setPickTerms({});
     }
   };
 
@@ -326,6 +337,7 @@ export function TradeTab() {
     setTradeMode('2team');
     setPlayerDest(playerId ? { [playerId]: userTeam.id } : {});
     setPickDest({});
+    setPickTerms({});
     setLastResponses(null);
     setSubTab('machine');
   };
@@ -360,7 +372,7 @@ export function TradeTab() {
       if (!legMap.has(legKey)) legMap.set(legKey, { from, to, players: [], picks: [] });
       legMap.get(legKey)!.picks.push({
         key: `${pk.fromTeamId}-${pk.year}-${pk.round}`,
-        label: `${pk.year} ${pk.round}`,
+        label: formatPickTransferLabel(pk),
       });
     }
 
@@ -960,6 +972,7 @@ export function TradeTab() {
                             const destId = playerDest[p.id];
                             const isSelected = Boolean(destId && activeIdSet.has(destId));
                             const hasNtc = p.contract.toUpperCase().includes('NTC');
+                            const tradeLock = getActiveTradeRestriction(p, currentDate);
                             return (
                               <tr
                                 key={p.id}
@@ -972,16 +985,25 @@ export function TradeTab() {
                                 }}
                               >
                                 <td>
-                                  <div style={{ fontWeight: 600, fontSize: 12.5 }}>
-                                    {p.name}{' '}
+                                  <div style={{ fontWeight: 600, fontSize: 12.5, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 3 }}>
+                                    <span>{p.name}</span>
                                     {hasNtc && (
                                       <span className="badge badge-red" style={{ fontSize: 9, padding: '1px 4px' }}>
                                         NTC
                                       </span>
                                     )}
                                     {p.isExpiring && (
-                                      <span className="badge badge-amber" style={{ fontSize: 9, padding: '1px 4px', marginLeft: 3 }}>
+                                      <span className="badge badge-amber" style={{ fontSize: 9, padding: '1px 4px' }}>
                                         EXP
+                                      </span>
+                                    )}
+                                    {tradeLock && (
+                                      <span
+                                        className={`badge ${tradeLock.aggregationOnly ? 'badge-amber' : 'badge-red'}`}
+                                        style={{ fontSize: 9, padding: '1px 4px' }}
+                                        title={tradeLock.reason}
+                                      >
+                                        {formatTradeRestrictionBadge(tradeLock)}
                                       </span>
                                     )}
                                   </div>
@@ -1028,50 +1050,153 @@ export function TradeTab() {
                     </table>
                   </div>
 
-                  {/* Tradable Draft Picks */}
-                  <div className="panel-body" style={{ borderTop: '1px solid var(--border-subtle)', padding: 12 }}>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8 }}>
-                      트레이드 가능 드래프트 픽 ({picksAvail.length}개)
-                    </div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                      {picksAvail.map((pk) => {
-                        const key = `${team.id}-${pk.year}-${pk.round}`;
-                        const destId = pickDest[key];
-                        const routed = Boolean(destId && activeIdSet.has(destId));
+                  {/* Tradable Draft Picks + Phase 25 1R Protection / Swap Terms */}
+                  {(() => {
+                    const routedFirstRounders = picksAvail.filter((pk) => {
+                      if (pk.round !== '1R') return false;
+                      const k = `${team.id}-${pk.year}-${pk.round}`;
+                      const d = pickDest[k];
+                      return Boolean(d && activeIdSet.has(d));
+                    });
+                    const protectionOptions: PickProtectionType[] = ['unprotected', 'top4', 'top10', 'lottery'];
+                    return (
+                      <div className="panel-body" style={{ borderTop: '1px solid var(--border-subtle)', padding: 12 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 6 }}>
+                          <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>
+                            트레이드 가능 드래프트 픽 ({picksAvail.length}개)
+                          </span>
+                          <span style={{ fontSize: 10, color: '#38bdf8' }}>
+                            1R 선택 시 보호/스왑 설정 가능
+                          </span>
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                          {picksAvail.map((pk) => {
+                            const key = `${team.id}-${pk.year}-${pk.round}`;
+                            const destId = pickDest[key];
+                            const routed = Boolean(destId && activeIdSet.has(destId));
+                            const term = pk.round === '1R' ? pickTerms[key] : undefined;
+                            const termTag = routed && pk.round === '1R'
+                              ? term?.isSwap
+                                ? ' · 스왑'
+                                : term && term.protection !== 'unprotected'
+                                  ? ` · ${PICK_PROTECTION_META[term.protection].shortLabel}`
+                                  : ''
+                              : '';
 
-                        if (tradeMode === '2team') {
-                          return (
-                            <button
-                              key={key}
-                              className={`btn btn-sm ${routed ? 'btn-primary' : ''}`}
-                              onClick={() => togglePickRoute(key, otherDestinations[0].id)}
-                              title={pk.desc}
-                            >
-                              {pk.year} {pk.round}
-                            </button>
-                          );
-                        }
+                            if (tradeMode === '2team') {
+                              return (
+                                <button
+                                  key={key}
+                                  className={`btn btn-sm ${routed ? 'btn-primary' : ''}`}
+                                  onClick={() => togglePickRoute(key, otherDestinations[0].id)}
+                                  title={pk.desc}
+                                >
+                                  {pk.year} {pk.round}
+                                  {termTag}
+                                </button>
+                              );
+                            }
 
-                        return (
-                          <div key={key} className={`pick-route-chip ${routed ? 'routed' : ''}`} title={pk.desc}>
-                            <span style={{ fontWeight: 600 }}>
-                              {pk.year} {pk.round}
-                            </span>
-                            {otherDestinations.map((dst) => (
-                              <button
-                                key={dst.id}
-                                className={`dest-pill ${destId === dst.id ? 'active' : ''}`}
-                                style={{ padding: '1px 5px', fontSize: 10 }}
-                                onClick={() => togglePickRoute(key, dst.id)}
-                              >
-                                {dst.abbr}
-                              </button>
-                            ))}
+                            return (
+                              <div key={key} className={`pick-route-chip ${routed ? 'routed' : ''}`} title={pk.desc}>
+                                <span style={{ fontWeight: 600 }}>
+                                  {pk.year} {pk.round}
+                                  {termTag}
+                                </span>
+                                {otherDestinations.map((dst) => (
+                                  <button
+                                    key={dst.id}
+                                    className={`dest-pill ${destId === dst.id ? 'active' : ''}`}
+                                    style={{ padding: '1px 5px', fontSize: 10 }}
+                                    onClick={() => togglePickRoute(key, dst.id)}
+                                  >
+                                    {dst.abbr}
+                                  </button>
+                                ))}
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {routedFirstRounders.length > 0 && (
+                          <div
+                            id={`trade-pick-terms-${team.id}`}
+                            style={{
+                              marginTop: 10,
+                              padding: '8px 10px',
+                              borderRadius: 8,
+                              background: 'rgba(56,189,248,0.08)',
+                              border: '1px solid rgba(56,189,248,0.28)',
+                              display: 'grid',
+                              gap: 8,
+                            }}
+                          >
+                            <div style={{ fontSize: 10.5, fontWeight: 700, color: '#38bdf8' }}>
+                              🛡️ 1라운드 픽 보호 · 스왑 조건 (스왑은 스테피언 룰 미위반)
+                            </div>
+                            {routedFirstRounders.map((pk) => {
+                              const key = `${team.id}-${pk.year}-${pk.round}`;
+                              const curTerm = pickTerms[key] ?? { protection: 'unprotected' as PickProtectionType, isSwap: false };
+                              const dstAbbr = teamsMap.get(pickDest[key])?.abbr ?? '';
+                              return (
+                                <div key={key} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                  <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-primary)' }}>
+                                    {pk.year} 1R → {dstAbbr}{' '}
+                                    <span style={{ fontSize: 10, color: 'var(--text-muted)', fontWeight: 400 }}>
+                                      ({curTerm.isSwap
+                                        ? '상위 픽 스왑 권리'
+                                        : PICK_PROTECTION_META[curTerm.protection].label})
+                                    </span>
+                                  </div>
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                                    {protectionOptions.map((prot) => {
+                                      const active = !curTerm.isSwap && curTerm.protection === prot;
+                                      return (
+                                        <button
+                                          key={prot}
+                                          type="button"
+                                          className={`btn btn-sm ${active ? 'btn-primary' : ''}`}
+                                          style={{ fontSize: 10, padding: '2px 7px' }}
+                                          onClick={() => {
+                                            setLastResponses(null);
+                                            setPickTerms((prev) => ({
+                                              ...prev,
+                                              [key]: { protection: prot, isSwap: false },
+                                            }));
+                                          }}
+                                        >
+                                          {PICK_PROTECTION_META[prot].label}
+                                        </button>
+                                      );
+                                    })}
+                                    <button
+                                      type="button"
+                                      className={`btn btn-sm ${curTerm.isSwap ? 'btn-primary' : ''}`}
+                                      style={{
+                                        fontSize: 10,
+                                        padding: '2px 7px',
+                                        borderColor: curTerm.isSwap ? '#fdb927' : 'rgba(253,185,39,0.45)',
+                                        color: curTerm.isSwap ? undefined : '#fdb927',
+                                      }}
+                                      onClick={() => {
+                                        setLastResponses(null);
+                                        setPickTerms((prev) => ({
+                                          ...prev,
+                                          [key]: { protection: 'unprotected', isSwap: true },
+                                        }));
+                                      }}
+                                    >
+                                      픽 스왑
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
-                        );
-                      })}
-                    </div>
-                  </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })}

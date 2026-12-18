@@ -19,6 +19,10 @@ import {
   createInitialBusinessState,
   getFacilityUpgradeCost,
 } from '../engine/businessEngine';
+import {
+  countSecondApronSeasonsLast5,
+  getTeamCbaHistory,
+} from '../engine/cbaRulesEngine';
 import { computeTeamCapSheet, createEmptyExceptionUsage } from '../engine/freeAgencyEngine';
 import { useGameStore } from '../store/gameStore';
 import { formatMillions, formatMillionsShort, formatMoney, getCapTier } from '../utils/format';
@@ -29,6 +33,7 @@ export function FinanceTab() {
     teams,
     userTeamId,
     cba,
+    seasonStartYear,
     freeAgents,
     freeAgency,
     business,
@@ -56,8 +61,8 @@ export function FinanceTab() {
 
   const projection = useMemo(() => {
     if (!team || !activeBiz) return null;
-    return computeBusinessProjection(team, activeBiz, cba);
-  }, [team, activeBiz, cba]);
+    return computeBusinessProjection(team, activeBiz, cba, seasonStartYear);
+  }, [team, activeBiz, cba, seasonStartYear]);
 
   if (!team || !capSheet || !activeBiz || !projection) return null;
 
@@ -784,11 +789,75 @@ export function FinanceTab() {
                 >
                   <ShieldAlert size={16} color="#fb7185" style={{ flexShrink: 0, marginTop: 2 }} />
                   <div>
-                    <strong style={{ color: '#fb7185' }}>2nd Apron 제약 활성화 ($221.7M 초과):</strong>{' '}
-                    Taxpayer MLE·BAE 사용 불가, 바이아웃 영입 차단, 트레이드 100% 매칭(합산 불가), 현금 송출 불가, 7년 뒤 1라운드 픽 동결.
+                    <strong style={{ color: '#fb7185' }}>2nd Apron 제약 활성화 ({formatMillions(cba.secondApron)} 초과):</strong>{' '}
+                    Taxpayer MLE·BAE 사용 불가, 바이아웃 영입 차단, 트레이드 100% 매칭(합산 불가), 현금 송출 불가, 7년 뒤 1라운드 픽 동결(5년 중 3회 초과 시 30순위 강등).
                   </div>
                 </div>
               )}
+
+              {/* Phase 25: Real Repeater Luxury Tax & 2nd Apron Pick Freeze Tracker */}
+              {(() => {
+                const cbaHist = getTeamCbaHistory(team);
+                const apron5 = countSecondApronSeasonsLast5(team, seasonStartYear);
+                const frozenList = cbaHist.frozenFirstRoundPicks ?? [];
+                return (
+                  <div
+                    id="cba-history-audit-panel"
+                    style={{
+                      marginTop: 14,
+                      padding: 12,
+                      borderRadius: 'var(--radius-sm)',
+                      background: '#0b1220',
+                      border: '1px solid var(--border-subtle)',
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+                      gap: 10,
+                      fontSize: 12,
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>리피터 사치세 이력 (최근 4시즌)</div>
+                      <div style={{ marginTop: 4, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <strong className="font-mono" style={{ color: projection.isRepeaterTaxpayer ? '#fb7185' : '#4ade80' }}>
+                          {projection.taxpayerSeasonsLast4} / 4시즌 납부
+                        </strong>
+                        <span className={`badge ${projection.isRepeaterTaxpayer ? 'badge-red' : 'badge-green'}`} style={{ fontSize: 10 }}>
+                          {projection.isRepeaterTaxpayer ? '리피터 중과세(+$1.00)' : '일반 사치세율'}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 3 }}>
+                        예상 사치세: <span className="font-mono">{formatMillions(projection.luxuryTaxBill)}</span>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>2nd Apron 누적 (최근 5시즌)</div>
+                      <div style={{ marginTop: 4, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <strong className="font-mono" style={{ color: apron5 >= 2 ? '#fb7185' : apron5 === 1 ? '#fdb927' : '#38bdf8' }}>
+                          {apron5} / 5시즌 초과
+                        </strong>
+                        <span className={`badge ${apron5 >= 3 ? 'badge-red' : apron5 >= 1 ? 'badge-amber' : 'badge-muted'}`} style={{ fontSize: 10 }}>
+                          {apron5 >= 3 ? '30순위 강등 발동 구간' : apron5 >= 1 ? '픽 동결 주의' : '안전'}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 3 }}>
+                        5년 중 3회 초과 시 동결 1R 픽 → 1R 최하위(#30) 강등
+                      </div>
+                    </div>
+
+                    <div>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>2nd Apron 동결 1R 픽</div>
+                      <div style={{ marginTop: 4, fontSize: 11.5, color: frozenList.length > 0 ? '#fdb927' : 'var(--text-secondary)' }}>
+                        {frozenList.length === 0
+                          ? '동결된 1라운드 픽 없음'
+                          : frozenList
+                              .map((f) => `${f.year} 1R (${f.movedToEndOfFirstRound ? '#30 강등 확정' : '동결'})`)
+                              .join(', ')}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
 

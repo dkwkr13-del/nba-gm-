@@ -17,6 +17,7 @@ import type {
   TeamExceptionUsage,
 } from '../types/game';
 import { addDaysIso, computeTeamOvr, formatMillions, formatMoney } from '../utils/format';
+import { buildFaTradeRestriction, evaluatePlayerMaxTier } from './cbaRulesEngine';
 import {
   countOwnedPicksInSlot,
   getTeamLiveStance,
@@ -44,10 +45,33 @@ export function createEmptyExceptionUsage(): TeamExceptionUsage {
   };
 }
 
-export function getPlayerMaxSalary(age: number, cba: CBAConfig): number {
-  if (age >= 29) return Math.round(cba.salaryCap * 0.35);
-  if (age >= 25) return Math.round(cba.salaryCap * 0.3);
-  return Math.round(cba.salaryCap * 0.25);
+type MaxSalarySubject =
+  | number
+  | (Pick<Player | FreeAgent, 'name' | 'age' | 'draft' | 'yos' | 'rookieMeta' | 'accolades' | 'dvpeEligibleTeamId'> & {
+      contractHistory?: Player['contractHistory'];
+    });
+
+/**
+ * Phase 25: 공식 NBA 연차(YOS) + 어워드 자격(로즈 룰 30% / 슈퍼맥스 DVPE 35%) 기반 맥스 연봉 산출.
+ * 숫자(age)만 전달하는 기존 호출도 하위 호환 유지.
+ */
+export function getPlayerMaxSalary(
+  subject: MaxSalarySubject,
+  cba: CBAConfig,
+  options?: { currentSeasonStartYear?: number; teamId?: string | null; isResigningWithCurrentTeam?: boolean }
+): number {
+  if (typeof subject === 'number') {
+    if (subject >= 29) return Math.round(cba.salaryCap * 0.35);
+    if (subject >= 25) return Math.round(cba.salaryCap * 0.3);
+    return Math.round(cba.salaryCap * 0.25);
+  }
+  return evaluatePlayerMaxTier({
+    player: subject,
+    cba,
+    currentSeasonStartYear: options?.currentSeasonStartYear ?? 2026,
+    teamId: options?.teamId ?? null,
+    isResigningWithCurrentTeam: options?.isResigningWithCurrentTeam ?? false,
+  }).maxSalary;
 }
 
 export function computeContractTotalValue(
@@ -119,7 +143,10 @@ export function buildExpiringFreeAgentMeta(
 } {
   const isRookieScale = /\bRS\b/i.test(player.contract) || (player.age <= 23 && player.draft.includes('R1'));
   const isRfa = isRookieScale;
-  const maxSal = getPlayerMaxSalary(player.age + 1, cba);
+  const maxSal = getPlayerMaxSalary(player, cba, {
+    teamId: prevTeamId,
+    isResigningWithCurrentTeam: true,
+  });
 
   let birdRights: BirdRightsType = 'non_bird';
   if (isRfa || player.salary >= 7_000_000 || /[345]yr/i.test(player.contract)) {
@@ -298,7 +325,10 @@ export function getExceptionCeilingForFa(
   sheet: TeamCapSheet,
   cba: CBAConfig
 ): { allowed: boolean; maxSalary: number; maxYears: number; raisePct: number; hardCapTrigger: '1st' | '2nd' | null; reason?: string } {
-  const playerMax = getPlayerMaxSalary(fa.age, cba);
+  const playerMax = getPlayerMaxSalary(fa, cba, {
+    teamId: fa.prevTeamId ?? null,
+    isResigningWithCurrentTeam: exc === 'full_bird' || exc === 'early_bird',
+  });
 
   if (exc === 'cap_space') {
     if (sheet.capSpace < cba.vetMinCapHit) {
@@ -724,11 +754,26 @@ export function finalizeFaSigningOnState(params: {
       ? `RFA 오퍼시트 매칭 잔류 (${offer.years}년 ${formatMillions(offer.totalValue)})`
       : `FA 계약 체결 (${offer.years}년 ${formatMillions(offer.totalValue)} · ${getExceptionLabel(offer.exceptionUsed)})`;
 
+  const tradeRestriction = !isTwoWay
+    ? buildFaTradeRestriction({
+        signedDate: date,
+        seasonStartYear: nextFaState.offseasonYear,
+        exceptionUsed: offer.exceptionUsed,
+        prevSalary: fa.prevSalary,
+        newSalary: offer.firstYearSalary,
+        teamOverCap: team.payroll >= cba.salaryCap,
+      })
+    : undefined;
+
   const newPlayer: Player = {
     id: `${team.abbr.toLowerCase()}-fa-${nextFaState.offseasonYear}-${fa.id.replace(/[^a-z0-9]/gi, '').slice(-10)}`,
     name: fa.name,
     pos: fa.pos,
     age: fa.age,
+    yos: fa.yos,
+    accolades: fa.accolades,
+    dvpeEligibleTeamId: fa.prevTeamId === team.id ? fa.dvpeEligibleTeamId : null,
+    tradeRestriction,
     salary: isTwoWay ? cba.twoWaySalary : offer.firstYearSalary,
     contract: contractLabel,
     draft: fa.draft,

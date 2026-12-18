@@ -14,12 +14,14 @@ import {
   simulateAiTradesForWindow,
 } from '../engine/aiTradeEngine';
 import {
+  applySeasonAwardsToPlayers,
   buildAwardsInboxMessage,
   computeLeagueStatLeaders,
   computeSeasonAwards,
   inductRetiredToHallOfFame,
   mergeSeasonIntoCareerStats,
 } from '../engine/awardsEngine';
+import { applyRolloverObligationsToTeams } from '../engine/pickProtectionEngine';
 import {
   applyDraftNightTrade,
   evaluateDraftNightTradeAI,
@@ -388,6 +390,7 @@ interface GameStore {
 
   signFreeAgent: (faId: string, salary: number, contractLabel: string, isTwoWay: boolean) => Promise<void>;
   waivePlayer: (playerId: string) => Promise<void>;
+  convertTwoWayToStandard: (playerId: string) => Promise<void>;
   executeMultiTeamTrade: (proposal: MultiTeamTradeProposal) => Promise<void>;
   updateTactics: (tactics: TeamTactics) => Promise<void>;
   toggleStarter: (playerId: string) => Promise<void>;
@@ -736,6 +739,8 @@ function applyPlayoffMedicalForGames(params: {
 function accumulateBox(statsMap: Record<string, PlayerSeasonStats>, box: PlayerBoxLine[], teamId: string) {
   for (const line of box) {
     const existing = statsMap[line.playerId];
+    const g20 = line.min >= 20 ? 1 : 0;
+    const g15 = line.min >= 15 && line.min < 20 ? 1 : 0;
     if (!existing) {
       statsMap[line.playerId] = {
         playerId: line.playerId,
@@ -755,6 +760,8 @@ function accumulateBox(statsMap: Record<string, PlayerSeasonStats>, box: PlayerB
         tpa: line.tpa,
         ftm: line.ftm,
         fta: line.fta,
+        games20PlusMin: g20,
+        games15to19Min: g15,
       };
     } else {
       existing.gp += 1;
@@ -770,6 +777,8 @@ function accumulateBox(statsMap: Record<string, PlayerSeasonStats>, box: PlayerB
       existing.tpa += line.tpa;
       existing.ftm = (existing.ftm ?? 0) + line.ftm;
       existing.fta = (existing.fta ?? 0) + line.fta;
+      existing.games20PlusMin = (existing.games20PlusMin ?? 0) + g20;
+      existing.games15to19Min = (existing.games15to19Min ?? 0) + g15;
     }
   }
 }
@@ -1406,8 +1415,13 @@ function runSimulationUntil(
     nextNews = mergeNewsUpdates(nextNews, weeklyBundle);
   }
 
+  const teamsWithAwards =
+    nextAwards && !state.currentAwards
+      ? applySeasonAwardsToPlayers(marketAdvance.teams, nextAwards, state.seasonStartYear)
+      : marketAdvance.teams;
+
   return {
-    teams: marketAdvance.teams,
+    teams: teamsWithAwards,
     freeAgents: marketAdvance.freeAgents,
     schedule: nextSchedule,
     nbaCup: nextCup,
@@ -2183,6 +2197,98 @@ export const useGameStore = create<GameStore>((set, get) => ({
           ? `${player.name} 48시간 웨이버 공시 완료 (타 구단 클레임 시 데드캡 절감)`
           : `${player.name} 웨이브 완료`,
         tone: 'info',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  convertTwoWayToStandard: async (playerId) => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const teamIdx = state.teams.findIndex((t) => t.id === state.userTeamId);
+    if (teamIdx < 0) return;
+
+    const team = state.teams[teamIdx];
+    const player = team.players.find((p) => p.id === playerId);
+    if (!player || !player.isTwoWay) return;
+
+    const stdCount = team.players.filter((p) => !p.isTwoWay).length;
+    if (stdCount >= 15) {
+      set({
+        toast: {
+          message: '표준 로스터 15명이 가득 찼습니다. 먼저 1명을 웨이브하거나 트레이드해야 정규 전환이 가능합니다.',
+          tone: 'error',
+        },
+      });
+      return;
+    }
+
+    const convertSalary = state.cba.vetMinCapHit;
+    const nextPayroll = team.payroll + convertSalary;
+    if (team.hardCap === '1st' && nextPayroll > state.cba.firstApron) {
+      set({
+        toast: {
+          message: '1st Apron 하드캡 초과로 정규 계약 전환이 불가합니다.',
+          tone: 'error',
+        },
+      });
+      return;
+    }
+    if (state.leagueSettings.enforceSecondApron && team.hardCap === '2nd' && nextPayroll > state.cba.secondApron) {
+      set({
+        toast: {
+          message: '2nd Apron 하드캡 초과로 정규 계약 전환이 불가합니다.',
+          tone: 'error',
+        },
+      });
+      return;
+    }
+
+    const contractLabel = `1yr/Min (${state.season}) 정규 전환`;
+    const nextPlayers = team.players.map((p) =>
+      p.id === playerId
+        ? {
+            ...p,
+            isTwoWay: false,
+            isExpiring: true,
+            salary: convertSalary,
+            contract: contractLabel,
+            contractHistory: [
+              {
+                season: state.season,
+                date: state.currentDate,
+                teamAbbr: team.abbr,
+                type: 'fa_signing' as const,
+                summary: `투웨이 → 정규 NBA 계약 전환 (플레이오프 출전 자격 해금 · ${formatMoney(convertSalary)})`,
+                annualSalary: convertSalary,
+              },
+              ...(p.contractHistory ?? []),
+            ],
+          }
+        : p
+    );
+
+    const nextTeams = [...state.teams];
+    nextTeams[teamIdx] = {
+      ...team,
+      players: nextPlayers,
+      payroll: nextPayroll,
+      teamOvr: computeTeamOvr(nextPlayers),
+    };
+
+    const log: ActivityLog = {
+      id: `log-tw-conv-${Date.now()}`,
+      date: state.currentDate,
+      type: 'signing',
+      message: `✅ ${player.name} 투웨이 → 정규 NBA 계약 전환 완료 (${formatMoney(convertSalary)} · 플레이오프 출전 가능)`,
+    };
+
+    set({
+      teams: nextTeams,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: `${player.name} 선수를 정규 계약으로 전환했습니다! 이제 플레이오프 출전이 가능합니다.`,
+        tone: 'success',
       },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
@@ -4047,8 +4153,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const roundGames: GameResult[] = nextPo.series
       .filter((ser) => ser.lastGame && ser.lastGame.date === nextDate)
       .map((ser) => ser.lastGame!);
+    const baseTeamsForRoundMed =
+      nextPo.stage === 'complete' && !state.currentAwards && finalAwards
+        ? applySeasonAwardsToPlayers(state.teams, finalAwards, state.seasonStartYear)
+        : state.teams;
     const roundMed = applyPlayoffMedicalForGames({
-      teams: state.teams,
+      teams: baseTeamsForRoundMed,
       games: roundGames,
       userTeamId: state.userTeamId,
       season: state.season,
@@ -4116,9 +4226,19 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const draftYear = state.seasonStartYear + 1;
     const off = runDraftLottery(state.teams, draftYear, state.upcomingDraftClass);
 
+    // Phase 25: 해소된 해당 연도 의무 정리 + 보호 발동 이월 의무 팀 데이터에 영구 반영
+    const resolvedIds = state.teams.flatMap((t) =>
+      (t.picks.obligations ?? []).filter((o) => o.year === draftYear).map((o) => o.id)
+    );
+    const nextTeams = applyRolloverObligationsToTeams(
+      state.teams,
+      off.rolloverObligations ?? [],
+      resolvedIds
+    );
+
     if (state.userTeamId && off.pickSlots[0]?.ownerTeamId === state.userTeamId) {
       off.activeTradeOffers = generateAiTradeDownOffers({
-        teams: state.teams,
+        teams: nextTeams,
         userTeamId: state.userTeamId,
         offseason: off,
         cba: state.cba,
@@ -4127,7 +4247,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
 
     const slot1 = off.pickSlots[0];
-    const top1 = state.teams.find((t) => t.id === slot1.ownerTeamId)?.name ?? slot1.ownerTeamId;
+    const top1 = nextTeams.find((t) => t.id === slot1.ownerTeamId)?.name ?? slot1.ownerTeamId;
     const userPicks = off.pickSlots
       .filter((s) => s.ownerTeamId === state.userTeamId)
       .map((s) => `${s.round}R #${s.pickNumber}`);
@@ -4137,9 +4257,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
       type: 'system',
       message: `[${draftYear} 로터리 결과] 전체 1순위: ${top1}${slot1.viaNote ? ` (${slot1.viaNote})` : ''}! 내 보유 픽: ${userPicks.join(', ') || '없음 (트레이드 업 가능)'}`,
     };
+    const resolutionActivityLogs: ActivityLog[] = (off.pickResolutionLogs ?? []).map((msg, idx) => ({
+      id: `log-pick-res-${draftYear}-${idx}-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: msg,
+    }));
     set({
+      teams: nextTeams,
       offseason: off,
-      logs: [log, ...state.logs].slice(0, 200),
+      logs: [log, ...resolutionActivityLogs, ...state.logs].slice(0, 200),
       toast: {
         message: `${draftYear} 로터리 1순위: ${top1}! (총 60픽 · 내 보유 픽 ${userPicks.length}장)`,
         tone: 'success',
@@ -4622,6 +4749,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       type: 'system',
       message: `🔥 ${nextStartYear} 7월 1일 NBA FA 시장(모라토리엄) 개막! (신규 만료 FA 합류 · 총 ${faInit.freeAgents.length}명 · 캡 +7%)`,
     };
+    const cbaEventLogs: ActivityLog[] = (rolled.cbaEvents ?? []).map((msg, idx) => ({
+      id: `log-cba-roll-${nextStartYear}-${idx}-${Date.now()}`,
+      date: `${nextStartYear}-07-01`,
+      type: 'system',
+      message: msg,
+    }));
 
     set({
       season: nextSeasonLabel,
@@ -4637,7 +4770,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       hallOfFame: nextHallOfFame,
       preseasonReport: nextPreseasonReport,
       inbox: [...extraInbox, ...state.inbox].slice(0, 80),
-      logs: [openLog, ...faInit.logs, ...state.logs].slice(0, 200),
+      logs: [openLog, ...cbaEventLogs, ...faInit.logs, ...state.logs].slice(0, 200),
       activeTab: 'fa',
       toast: {
         message: `${nextStartYear} 7월 1일 FA 시장 개막! 모라토리엄(7/1~7/5) 구두 합의 및 캡 홀드/RFA 관리를 시작하세요.`,
@@ -5293,11 +5426,18 @@ export const useGameStore = create<GameStore>((set, get) => ({
       });
     }
 
+    const cbaEventLogs: ActivityLog[] = (rolled.cbaEvents ?? []).map((msg, idx) => ({
+      id: `log-cba-roll-skip-${nextStartYear}-${idx}-${Date.now()}`,
+      date: startDate,
+      type: 'system',
+      message: msg,
+    }));
+
     const log: ActivityLog = {
       id: `log-newseason-${Date.now()}`,
       date: startDate,
       type: 'system',
-      message: `🎉 ${nextSeasonLabel} 시즌 개막! (샐러리캡 +7% 상승, 은퇴 ${rolled.retiredNames.length}명${hofRes.newInductees.length > 0 ? ` · 명예의 전당 헌액 ${hofRes.newInductees.length}명` : ''})`,
+      message: `🎉 ${nextSeasonLabel} 시즌 개막! (샐러리캡 +${state.leagueSettings.capGrowthRatePct}% 상승, 은퇴 ${rolled.retiredNames.length}명${hofRes.newInductees.length > 0 ? ` · 명예의 전당 헌액 ${hofRes.newInductees.length}명` : ''})`,
     };
 
     const nextFrontOfficeNew = nextUserTeam
@@ -5353,7 +5493,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       selectedMessageId: newSeasonInbox[0]?.id ?? null,
       prepReviewed: false,
       activeTab: 'home',
-      logs: [log, ...state.logs].slice(0, 200),
+      logs: [log, ...cbaEventLogs, ...state.logs].slice(0, 200),
       toast: { message: `${nextSeasonLabel} 프리시즌이 시작되었습니다!`, tone: 'success' },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');

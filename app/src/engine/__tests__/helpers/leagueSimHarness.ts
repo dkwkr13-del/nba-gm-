@@ -107,6 +107,8 @@ export function runLeagueSim(
       ] as const) {
         for (const line of box) {
           const prev = playerStats[line.playerId];
+          const g20 = line.min >= 20 ? 1 : 0;
+          const g15 = line.min >= 15 && line.min < 20 ? 1 : 0;
           if (prev) {
             prev.gp += 1;
             prev.min += line.min;
@@ -121,6 +123,8 @@ export function runLeagueSim(
             prev.tpa += line.tpa;
             prev.ftm = (prev.ftm ?? 0) + line.ftm;
             prev.fta = (prev.fta ?? 0) + line.fta;
+            prev.games20PlusMin = (prev.games20PlusMin ?? 0) + g20;
+            prev.games15to19Min = (prev.games15to19Min ?? 0) + g15;
           } else {
             playerStats[line.playerId] = {
               playerId: line.playerId,
@@ -140,6 +144,8 @@ export function runLeagueSim(
               tpa: line.tpa,
               ftm: line.ftm,
               fta: line.fta,
+              games20PlusMin: g20,
+              games15to19Min: g15,
             };
           }
         }

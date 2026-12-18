@@ -238,11 +238,34 @@ export interface HiddenArchetypeTrigger {
   delta: number; // 적용된 능력치 보정 (음수 = 역효과)
 }
 
+/** Phase 25 · 2023~26 CBA 선수 트레이드 제한 (Dec 15 / Jan 15 / 60일 합산 금지 / 연장 6개월) */
+export interface PlayerTradeRestriction {
+  kind: 'fa_dec15' | 'bird_jan15' | 'extension_6mo' | 'recent_trade_agg';
+  untilDate: string; // YYYY-MM-DD (해당 날짜부터 해제)
+  reason: string;
+  /** true이면 단독 트레이드는 가능하고 2인 이상 연봉 합산(Aggregation)만 금지 */
+  aggregationOnly?: boolean;
+}
+
+/** Phase 25 · 슈퍼맥스(DVPE) · 로즈 룰 자격 판정용 시즌 수상 이력 */
+export interface PlayerAccolade {
+  seasonStartYear: number;
+  type: 'mvp' | 'dpoy' | 'all_nba_1' | 'all_nba_2' | 'all_nba_3' | 'roy' | 'sixth_man';
+}
+
 export interface Player {
   id: string;
   name: string;
   pos: string;
   age: number;
+  /** NBA 공식 연차 (Years of Service: 0 = 루키) */
+  yos?: number;
+  /** 드래프트 원소속 또는 루키 계약 중 이적 구단 ID (DVPE 슈퍼맥스 자격 확인용) */
+  dvpeEligibleTeamId?: string | null;
+  /** 시즌 어워드 수상 이력 (MVP/DPOY/All-NBA → 로즈 룰·슈퍼맥스 연동) */
+  accolades?: PlayerAccolade[];
+  /** 신규 FA/연장/최근 트레이드 영입에 따른 CBA 트레이드 제한 */
+  tradeRestriction?: PlayerTradeRestriction;
   salary: number;
   contract: string;
   contractYears?: ContractYearEntry[];
@@ -334,6 +357,9 @@ export interface FreeAgent {
   rookieMeta?: RookieCeilingProfile;
   archetypeState?: PlayerArchetypeState;
   hiddenArchetypes?: PlayerHiddenArchetype[];
+  yos?: number;
+  accolades?: PlayerAccolade[];
+  dvpeEligibleTeamId?: string | null;
 }
 
 export interface TeamGM {
@@ -402,9 +428,47 @@ export interface FrontOfficeState {
   warningSentThisSeason?: boolean;
 }
 
+/** Phase 25 · 2028+ 구조화된 드래프트 픽 보호 유형 */
+export type PickProtectionType = 'unprotected' | 'top4' | 'top10' | 'lottery';
+
+export interface StructuredPickObligation {
+  id: string;
+  kind: 'conveyance' | 'swap';
+  year: number;
+  round: '1R' | '2R';
+  /** 원래 픽 순위를 생산하는 팀 (성적 기반 순위 산정 팀) */
+  originTeamId: string;
+  /** 픽 또는 스왑 권리를 수령하는 팀 */
+  recipientTeamId: string;
+  /** 보호 조건 (conveyance일 때 1..N 이내면 원소속 유지 후 이월) */
+  protection: PickProtectionType;
+  /** 보호 발동 시 이월 대상 연도 */
+  rolloverToYear?: number;
+  /** 보호 발동 시 이월 조건 (다음 해 보호 완화 또는 2라운드 전환) */
+  rolloverProtection?: PickProtectionType | 'convert_2r';
+  createdDate?: string;
+  note?: string;
+}
+
+/** Phase 25 · 구단별 사치세·2nd Apron 누적 이력 (리피터 사치세 & 7년 뒤 1R 픽 동결/30순위 강등) */
+export interface TeamCbaHistory {
+  /** 사치세(Luxury Tax)를 납부한 시즌 시작 연도 (최근 4년 중 3회 이상 → 리피터 세율) */
+  taxpayerSeasons: number[];
+  /** 2nd Apron을 초과 마감한 시즌 시작 연도 */
+  secondApronSeasons: number[];
+  /** 2nd Apron 제재로 동결/강등 추적 중인 자팀 1라운드 픽 */
+  frozenFirstRoundPicks?: {
+    year: number;
+    frozenAtSeason: number;
+    movedToEndOfFirstRound: boolean;
+  }[];
+}
+
 export interface TeamPicks {
   firstRound: Record<string, string>;
   secondRound: Record<string, string>;
+  /** Phase 25: 이 팀이 원래 생산(origin)하는 구조화된 보호 픽·스왑 의무 목록 */
+  obligations?: StructuredPickObligation[];
 }
 
 export interface TeamTactics {
@@ -448,6 +512,8 @@ export interface Team {
   streak: number; // +N win streak, -N loss streak
   last10: ('W' | 'L')[];
   chemistry?: number; // 0..100 locker-room chemistry
+  /** Phase 25: 구단별 사치세/2nd Apron 누적 이력 */
+  cbaHistory?: TeamCbaHistory;
 }
 
 export interface CBAConfig {
@@ -637,6 +703,10 @@ export interface OffseasonState {
   activeTradeOffers: DraftTradeOffer[];
   udfaSignedIds: string[];
   draftTradesCount: number;
+  /** Phase 25: 로터리 당일 픽 보호 발동/이월·스왑 행사·2nd Apron #30 강등 내역 */
+  pickResolutionLogs?: string[];
+  /** Phase 25: 보호 발동으로 차기 연도로 이월된 신규 픽 의무 (스토어 팀 데이터에 반영) */
+  rolloverObligations?: StructuredPickObligation[];
 }
 
 export interface LeagueDataFile {
@@ -957,6 +1027,10 @@ export interface PlayerSeasonStats {
   tpa: number;
   ftm?: number;
   fta?: number;
+  /** Phase 25 · CBA 65경기 규정: 20분 이상 출전 경기 수 */
+  games20PlusMin?: number;
+  /** Phase 25 · CBA 65경기 규정: 15~19분 출전 경기 수 (최대 2경기 인정) */
+  games15to19Min?: number;
 }
 
 export type PlayoffAdjustmentId =
@@ -1028,6 +1102,10 @@ export interface TradePickTransfer {
   desc: string;
   fromTeamId: string;
   toTeamId: string;
+  /** Phase 25: 1라운드 픽 보호 설정 (생략 시 비보호) */
+  protection?: PickProtectionType;
+  /** Phase 25: true이면 픽 완전 양도가 아닌 '더 유리한 픽 스왑 권리' 부여 (스텝이언 룰 비위반) */
+  isSwap?: boolean;
 }
 
 export interface MultiTeamTradeProposal {
@@ -1080,6 +1158,8 @@ export interface AwardWinner {
   pos: string;
   ovr: number;
   gp: number;
+  /** Phase 25: 20분+ 출전 인정 경기 수 (15~19분 최대 2경기 포함) */
+  qualifyingGames?: number;
   ppg: number;
   rpg: number;
   apg: number;
@@ -1098,6 +1178,10 @@ export interface SeasonAwards {
   allNbaFirst: AwardWinner[];
   allNbaSecond: AwardWinner[];
   allNbaThird: AwardWinner[];
+  /** Phase 25: 65경기(20분+) 기준 경기 수 (시즌 중 비례 환산 포함) */
+  minQualifyingGames?: number;
+  /** Phase 25: 65경기×20분 규정 미달로 MVP/All-NBA에서 제외된 주요 스타 목록 */
+  ineligibleStars?: AwardWinner[];
 }
 
 export interface AllStarPlayerEntry {

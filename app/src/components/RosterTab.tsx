@@ -11,6 +11,11 @@ import {
   UserMinus,
 } from 'lucide-react';
 import {
+  formatTradeRestrictionBadge,
+  getActiveTradeRestriction,
+  getPlayerYos,
+} from '../engine/cbaRulesEngine';
+import {
   computeInjuryRiskProfile,
   getLoadManagementLabel,
   getUpcomingBackToBackDates,
@@ -57,6 +62,7 @@ export function RosterTab() {
     userTeamId,
     schedule,
     currentDate,
+    seasonStartYear,
     selectedPlayerId,
     setSelectedPlayerId,
     openPlayerProfile,
@@ -67,6 +73,7 @@ export function RosterTab() {
     setPlayerRehabProtocol,
     applyRecommendedLoadManagement,
     waivePlayer,
+    convertTwoWayToStandard,
   } = useGameStore();
   const [sortBy, setSortBy] = useState<SortKey>('salary');
   const [quickFilters, setQuickFilters] = useState<string[]>([]);
@@ -117,10 +124,12 @@ export function RosterTab() {
     <div>
       <div className="kpi-grid">
         <div className="kpi-card">
-          <div className="kpi-label">표준 로스터</div>
-          <div className="kpi-value font-mono">{standard.length} / 15</div>
+          <div className="kpi-label">표준 로스터 (NBA 최소 14명 규정)</div>
+          <div className="kpi-value font-mono" style={{ color: standard.length < 14 ? '#fdb927' : undefined }}>
+            {standard.length} / 15
+          </div>
           <div className="kpi-sub">
-            투웨이 {twoWays.length} / 3 · 만료 예정(exp) {expiringCount}명
+            투웨이 {twoWays.length} / 3 (PO 출전 불가) · 만료 예정 {expiringCount}명
           </div>
         </div>
         <div className="kpi-card">
@@ -321,7 +330,7 @@ export function RosterTab() {
                         textTransform: 'uppercase',
                       }}
                     >
-                      TWO-WAY CONTRACTS ({twoWays.length} / 3 — 샐러리캡 불산입)
+                      TWO-WAY CONTRACTS ({twoWays.length} / 3 — 샐러리캡 불산입 · 플레이오프 출전 불가)
                     </td>
                   </tr>
                 )}
@@ -363,8 +372,23 @@ export function RosterTab() {
                         {formatMoney(p.salary)}
                       </td>
                       <td>
-                        <div style={{ display: 'flex', gap: 4 }}>
+                        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
                           <span className="badge badge-sky">TW</span>
+                          <span className="badge badge-amber" style={{ fontSize: 10 }}>PO 불가</span>
+                          {standard.length < 15 && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-sky"
+                              style={{ padding: '2px 6px', fontSize: 10 }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                convertTwoWayToStandard(p.id);
+                              }}
+                              title="표준 NBA 계약으로 전환하여 플레이오프 출전 자격 해금"
+                            >
+                              정규 전환
+                            </button>
+                          )}
                           {p.injury && <span className="badge badge-red">부상</span>}
                         </div>
                       </td>
@@ -385,7 +409,7 @@ export function RosterTab() {
                   {selectedPlayer.name}
                 </h3>
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-                  {selectedPlayer.pos} · {selectedPlayer.age}세 · {selectedPlayer.draft}
+                  {selectedPlayer.pos} · {selectedPlayer.age}세 · NBA {getPlayerYos(selectedPlayer, seasonStartYear)}년차 · {selectedPlayer.draft}
                 </div>
               </div>
               <span className={`ovr-pill ovr-${getOvrTier(selectedPlayer.ovr)}`} style={{ height: 32, fontSize: 19 }}>
@@ -415,8 +439,20 @@ export function RosterTab() {
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ color: 'var(--text-muted)' }}>구분</span>
-                  <span>{selectedPlayer.isTwoWay ? '투웨이 (캡 불산입)' : '표준 계약'}</span>
+                  <span>{selectedPlayer.isTwoWay ? '투웨이 (캡 불산입 · PO 출전 불가)' : '표준 계약 (PO 출전 가능)'}</span>
                 </div>
+                {(() => {
+                  const lock = getActiveTradeRestriction(selectedPlayer, currentDate);
+                  if (!lock) return null;
+                  return (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                      <span style={{ color: 'var(--text-muted)' }}>CBA 트레이드 제한</span>
+                      <span className="badge badge-red" style={{ fontSize: 10 }} title={lock.reason}>
+                        {formatTradeRestrictionBadge(lock)} (~{lock.untilDate})
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Medical, Fatigue & Load Management Control Box */}
@@ -608,6 +644,20 @@ export function RosterTab() {
                   <Award size={14} />
                   스카우팅 카드 · 계약 히스토리 · 메디컬 상세
                 </button>
+                {selectedPlayer.isTwoWay && (
+                  <button
+                    id="btn-convert-twoway-standard"
+                    className="btn btn-primary"
+                    style={{ width: '100%' }}
+                    disabled={standard.length >= 15}
+                    onClick={() => convertTwoWayToStandard(selectedPlayer.id)}
+                  >
+                    <ShieldCheck size={14} />
+                    {standard.length >= 15
+                      ? '표준 로스터 15/15 (정규 전환 불가)'
+                      : '정규 NBA 계약 전환 (플레이오프 출전 해금)'}
+                  </button>
+                )}
                 {!selectedPlayer.isTwoWay && (
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                     <button

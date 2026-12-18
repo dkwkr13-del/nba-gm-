@@ -437,14 +437,36 @@ export function MultiYearCapPanel() {
 
                 {/* Contract Years & Salary Sliders */}
                 <div className="settings-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-                    <strong style={{ fontSize: 13.5, color: '#38bdf8' }}>
-                      제안 규모: {extYears}년 총 {formatMillions(liveEval.totalValue)}
-                    </strong>
-                    <span className="font-mono" style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                      시작 시즌: {formatSeasonLabel(activeEligibility.extensionStartYear)} · 연 +8% 인상
-                    </span>
-                  </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: 13.5, color: '#38bdf8' }}>
+                          제안 규모: {extYears}년 총 {formatMillions(liveEval.totalValue)}
+                        </strong>
+                        {activeEligibility.yos !== undefined && (
+                          <span className="badge badge-muted" style={{ fontSize: 10 }}>
+                            NBA {activeEligibility.yos}년차 (상한 {Math.round((activeEligibility.maxCapPct ?? 0.25) * 100)}%)
+                          </span>
+                        )}
+                        {activeEligibility.supermaxEligible && (
+                          <span className="badge badge-amber" style={{ fontSize: 10 }}>
+                            👑 슈퍼맥스 DVPE 35% 자격
+                          </span>
+                        )}
+                        {activeEligibility.roseRuleEligible && (
+                          <span className="badge badge-green" style={{ fontSize: 10 }}>
+                            🌹 로즈 룰 30% 자격
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-mono" style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                        시작 시즌: {formatSeasonLabel(activeEligibility.extensionStartYear)} · 연 +8% 인상
+                      </span>
+                    </div>
+                    {activeEligibility.eligibilityNote && (
+                      <div style={{ fontSize: 11, color: activeEligibility.supermaxEligible || activeEligibility.roseRuleEligible ? '#fdb927' : 'var(--text-muted)' }}>
+                        CBA 맥스 근거: {activeEligibility.eligibilityNote}
+                      </div>
+                    )}
 
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>

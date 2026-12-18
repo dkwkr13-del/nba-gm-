@@ -8,6 +8,7 @@ import type {
   SeasonAwards,
   Team,
 } from '../types/game';
+import { getMinQualifyingAwardGames, getQualifyingAwardGames } from './cbaRulesEngine';
 
 interface CandidateRow {
   stat: PlayerSeasonStats;
@@ -21,6 +22,7 @@ interface CandidateRow {
   mpg: number;
   fgPct: number;
   winPct: number;
+  qualifyingGames: number;
   isStarter: boolean;
   isRookie: boolean;
 }
@@ -33,12 +35,14 @@ function buildCandidates(
   teams: Team[],
   playerStats: Record<string, PlayerSeasonStats>,
   seasonStartYear: number
-): { candidates: CandidateRow[]; minGp: number } {
+): { allRows: CandidateRow[]; eligible65: CandidateRow[]; minQualifyingGames: number; maxTeamGp: number } {
   const teamMap = new Map(teams.map((t) => [t.id, t]));
   const playerMap = new Map<string, { player: Player; team: Team }>();
   const starterSet = new Set<string>();
+  let maxTeamGp = 0;
 
   for (const t of teams) {
+    maxTeamGp = Math.max(maxTeamGp, (t.wins ?? 0) + (t.losses ?? 0));
     const teamStarters =
       t.starterIds && t.starterIds.length > 0
         ? t.starterIds
@@ -54,44 +58,47 @@ function buildCandidates(
   }
 
   const allStats = Object.values(playerStats).filter((s) => s.gp > 0);
-  if (allStats.length === 0) return { candidates: [], minGp: 1 };
+  if (allStats.length === 0) {
+    return { allRows: [], eligible65: [], minQualifyingGames: 1, maxTeamGp: 0 };
+  }
 
   const maxGp = Math.max(...allStats.map((s) => s.gp));
-  // Modern NBA 65-game rule scaled proportionally for mid-season races
-  const minGp = maxGp >= 60 ? Math.min(65, Math.floor(maxGp * 0.72)) : Math.max(1, Math.floor(maxGp * 0.6));
+  const refGames = Math.max(maxGp, maxTeamGp);
+  // Phase 25: 실제 2023~26 NBA CBA 65경기 × 20분 이상 출전 규정 (15~19분 최대 2경기 인정)
+  const minQualifyingGames = getMinQualifyingAwardGames(refGames);
 
-  const candidates: CandidateRow[] = allStats
-    .filter((s) => s.gp >= minGp)
-    .map((stat) => {
-      const found = playerMap.get(stat.playerId);
-      const team = found?.team ?? teamMap.get(stat.teamId) ?? null;
-      const player = found?.player ?? null;
-      const gp = Math.max(1, stat.gp);
-      const teamGp = team ? Math.max(1, (team.wins ?? 0) + (team.losses ?? 0)) : 1;
-      const winPct = team ? (team.wins ?? 0) / teamGp : 0.5;
-      const draftStr = player?.draft ?? '';
-      const isRookie =
-        draftStr.includes(String(seasonStartYear)) ||
-        (player !== null && player.age <= 20 && draftStr.includes(String(seasonStartYear - 1)));
+  const allRows: CandidateRow[] = allStats.map((stat) => {
+    const found = playerMap.get(stat.playerId);
+    const team = found?.team ?? teamMap.get(stat.teamId) ?? null;
+    const player = found?.player ?? null;
+    const gp = Math.max(1, stat.gp);
+    const teamGp = team ? Math.max(1, (team.wins ?? 0) + (team.losses ?? 0)) : 1;
+    const winPct = team ? (team.wins ?? 0) / teamGp : 0.5;
+    const draftStr = player?.draft ?? '';
+    const isRookie =
+      draftStr.includes(String(seasonStartYear)) ||
+      (player !== null && player.age <= 20 && draftStr.includes(String(seasonStartYear - 1)));
 
-      return {
-        stat,
-        player,
-        team,
-        ppg: stat.pts / gp,
-        rpg: stat.reb / gp,
-        apg: stat.ast / gp,
-        spg: stat.stl / gp,
-        bpg: stat.blk / gp,
-        mpg: stat.min / gp,
-        fgPct: stat.fga > 0 ? (stat.fgm / stat.fga) * 100 : 45,
-        winPct,
-        isStarter: starterSet.has(stat.playerId),
-        isRookie,
-      };
-    });
+    return {
+      stat,
+      player,
+      team,
+      ppg: stat.pts / gp,
+      rpg: stat.reb / gp,
+      apg: stat.ast / gp,
+      spg: stat.stl / gp,
+      bpg: stat.blk / gp,
+      mpg: stat.min / gp,
+      fgPct: stat.fga > 0 ? (stat.fgm / stat.fga) * 100 : 45,
+      winPct,
+      qualifyingGames: getQualifyingAwardGames(stat),
+      isStarter: starterSet.has(stat.playerId),
+      isRookie,
+    };
+  });
 
-  return { candidates, minGp };
+  const eligible65 = allRows.filter((c) => c.qualifyingGames >= minQualifyingGames);
+  return { allRows, eligible65, minQualifyingGames, maxTeamGp: refGames };
 }
 
 function toAwardWinner(c: CandidateRow, score: number): AwardWinner {
@@ -102,6 +109,7 @@ function toAwardWinner(c: CandidateRow, score: number): AwardWinner {
     pos: c.stat.pos,
     ovr: c.player?.ovr ?? 80,
     gp: c.stat.gp,
+    qualifyingGames: c.qualifyingGames,
     ppg: round1(c.ppg),
     rpg: round1(c.rpg),
     apg: round1(c.apg),
@@ -136,6 +144,8 @@ function sixthManScore(c: CandidateRow): number {
 
 /**
  * Computes official NBA regular-season awards (MVP, DPOY, ROY, 6MOY, and positionless All-NBA 1st/2nd/3rd).
+ * - MVP / DPOY / All-NBA: 65경기 × 20분 이상 출전 규정 엄격 적용 (15~19분 최대 2경기 인정)
+ * - ROY / 6MOY: 실제 NBA CBA에 따라 65경기×20분 규정 면제 (합리적 출전 기준만 적용)
  */
 export function computeSeasonAwards(
   teams: Team[],
@@ -143,9 +153,13 @@ export function computeSeasonAwards(
   season: string,
   seasonStartYear: number
 ): SeasonAwards {
-  const { candidates } = buildCandidates(teams, playerStats, seasonStartYear);
+  const { allRows, eligible65, minQualifyingGames, maxTeamGp } = buildCandidates(
+    teams,
+    playerStats,
+    seasonStartYear
+  );
 
-  if (candidates.length === 0) {
+  if (allRows.length === 0) {
     return {
       season,
       mvp: null,
@@ -155,30 +169,45 @@ export function computeSeasonAwards(
       allNbaFirst: [],
       allNbaSecond: [],
       allNbaThird: [],
+      minQualifyingGames,
+      ineligibleStars: [],
     };
   }
 
-  const mvpRanked = [...candidates]
+  const mvpRanked = [...eligible65]
     .map((c) => ({ c, s: mvpScore(c) }))
     .sort((a, b) => b.s - a.s);
 
-  const dpoyRanked = [...candidates]
+  const dpoyRanked = [...eligible65]
     .map((c) => ({ c, s: dpoyScore(c) }))
     .sort((a, b) => b.s - a.s);
 
-  const rookiePool = candidates.filter((c) => c.isRookie);
-  const youngFallback = candidates.filter((c) => (c.player?.age ?? 25) <= 21);
+  // ROY & 6MOY: NBA CBA상 65경기×20분 룰 면제 (완주 시 최소 45경기, 시즌 중 비례)
+  const minNon65Gp = maxTeamGp >= 70 ? 45 : Math.max(1, Math.floor(maxTeamGp * 0.55));
+  const royBase = allRows.filter((c) => c.stat.gp >= minNon65Gp);
+  const rookiePool = royBase.filter((c) => c.isRookie);
+  const youngFallback = royBase.filter((c) => (c.player?.age ?? 25) <= 21);
   const royPool = rookiePool.length > 0 ? rookiePool : youngFallback;
   const royRanked = [...royPool]
     .map((c) => ({ c, s: royScore(c) }))
     .sort((a, b) => b.s - a.s);
 
-  const benchPool = candidates.filter((c) => !c.isStarter && c.mpg >= 12);
+  const benchPool = royBase.filter((c) => !c.isStarter && c.mpg >= 12);
   const sixthRanked = [...benchPool]
     .map((c) => ({ c, s: sixthManScore(c) }))
     .sort((a, b) => b.s - a.s);
 
   const top15 = mvpRanked.slice(0, 15).map((x) => toAwardWinner(x.c, x.s));
+
+  // 65경기(20분+) 규정 미달로 MVP/All-NBA에서 제외된 상위 스타 추적
+  const cutoffScore = top15[top15.length - 1]?.score ?? 28;
+  const ineligibleStars = allRows
+    .filter((c) => c.qualifyingGames < minQualifyingGames && c.stat.gp >= Math.max(10, Math.floor(maxTeamGp * 0.25)))
+    .map((c) => ({ c, s: mvpScore(c) }))
+    .filter((x) => x.s >= cutoffScore * 0.92 || (x.c.player?.ovr ?? 0) >= 87)
+    .sort((a, b) => b.s - a.s)
+    .slice(0, 5)
+    .map((x) => toAwardWinner(x.c, x.s));
 
   return {
     season,
@@ -189,19 +218,21 @@ export function computeSeasonAwards(
     allNbaFirst: top15.slice(0, 5),
     allNbaSecond: top15.slice(5, 10),
     allNbaThird: top15.slice(10, 15),
+    minQualifyingGames,
+    ineligibleStars,
   };
 }
 
 /**
- * Returns Top 5 MVP race contenders for live mid-season tracking.
+ * Returns Top 5 MVP race contenders for live mid-season tracking (65-game × 20-min scaled).
  */
 export function computeMvpRaceTop5(
   teams: Team[],
   playerStats: Record<string, PlayerSeasonStats>,
   seasonStartYear: number
 ): AwardWinner[] {
-  const { candidates } = buildCandidates(teams, playerStats, seasonStartYear);
-  return [...candidates]
+  const { eligible65 } = buildCandidates(teams, playerStats, seasonStartYear);
+  return [...eligible65]
     .map((c) => ({ c, s: mvpScore(c) }))
     .sort((a, b) => b.s - a.s)
     .slice(0, 5)
@@ -222,14 +253,19 @@ export function computeLeagueStatLeaders(
   playerStats: Record<string, PlayerSeasonStats>,
   seasonStartYear = 2026
 ): LeagueStatLeaders {
-  const { candidates } = buildCandidates(teams, playerStats, seasonStartYear);
+  const { allRows, maxTeamGp } = buildCandidates(teams, playerStats, seasonStartYear);
+  // NBA 공식 스탯 리더 자격: 팀 경기수의 70% (82경기 기준 58경기)
+  const minLeaderGp = maxTeamGp >= 78 ? 58 : Math.max(1, Math.floor(maxTeamGp * 0.7));
+  const qualified = allRows.filter((c) => c.stat.gp >= minLeaderGp);
+  const pool = qualified.length >= 5 ? qualified : allRows;
+
   const topBy = (fn: (c: CandidateRow) => number) =>
-    [...candidates]
+    [...pool]
       .sort((a, b) => fn(b) - fn(a))
       .slice(0, 5)
       .map((c) => toAwardWinner(c, fn(c)));
 
-  const tpm = [...candidates]
+  const tpm = [...pool]
     .sort((a, b) => b.stat.tpm / b.stat.gp - a.stat.tpm / a.stat.gp)
     .slice(0, 5)
     .map((c) => ({
@@ -555,3 +591,52 @@ export function inductRetiredToHallOfFame(
 
   return { careerStats: nextCareer, newInductees };
 }
+
+/**
+ * Phase 25: 시즌 어워드(MVP/DPOY/All-NBA/ROY/6MOY) 수상 내역을 선수 accolades에 누적 기록한다.
+ * 이후 슈퍼맥스(DVPE 35%) · 로즈 룰(30%) 자격 판정에 자동 반영된다.
+ */
+export function applySeasonAwardsToPlayers(
+  teams: Team[],
+  awards: SeasonAwards,
+  seasonStartYear: number
+): Team[] {
+  const byPlayer = new Map<string, import('../types/game').PlayerAccolade[]>();
+  const add = (w: AwardWinner | null | undefined, type: import('../types/game').PlayerAccolade['type']) => {
+    if (!w) return;
+    const list = byPlayer.get(w.playerId) ?? [];
+    list.push({ seasonStartYear, type });
+    byPlayer.set(w.playerId, list);
+  };
+  add(awards.mvp, 'mvp');
+  add(awards.dpoy, 'dpoy');
+  add(awards.roy, 'roy');
+  add(awards.sixthMan, 'sixth_man');
+  for (const w of awards.allNbaFirst) add(w, 'all_nba_1');
+  for (const w of awards.allNbaSecond) add(w, 'all_nba_2');
+  for (const w of awards.allNbaThird) add(w, 'all_nba_3');
+  if (byPlayer.size === 0) return teams;
+
+  return teams.map((t) => {
+    if (!t.players.some((p) => byPlayer.has(p.id))) return t;
+    return {
+      ...t,
+      players: t.players.map((p) => {
+        const added = byPlayer.get(p.id);
+        if (!added) return p;
+        const existing = p.accolades ?? [];
+        const seen = new Set(existing.map((a) => `${a.seasonStartYear}:${a.type}`));
+        const merged = [...existing];
+        for (const a of added) {
+          const k = `${a.seasonStartYear}:${a.type}`;
+          if (!seen.has(k)) {
+            seen.add(k);
+            merged.push(a);
+          }
+        }
+        return { ...p, accolades: merged };
+      }),
+    };
+  });
+}
+

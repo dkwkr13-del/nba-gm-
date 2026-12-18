@@ -331,13 +331,13 @@ export function ArchiveTab() {
           {/* MVP Race Top 5 */}
           {mvpRace.length > 0 && (
             <div className="panel">
-              <div className="panel-header">
+              <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
                 <h3 className="panel-title">
                   <Star size={16} color="#fdb927" />
                   {season} MVP 레이스 Top 5
                 </h3>
                 <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                  개인 생산력 + 야투 효율 + 팀 승률 가중치 반영
+                  NBA CBA 65경기×20분+ 규정 적용 (현재 기준 {activeAwards?.minQualifyingGames ?? 1}경기+ · 15~19분 최대 2경기 인정)
                 </span>
               </div>
               <div className="table-wrap">
@@ -347,7 +347,7 @@ export function ArchiveTab() {
                       <th>순위</th>
                       <th>선수명</th>
                       <th>팀</th>
-                      <th>GP</th>
+                      <th>GP (20m+)</th>
                       <th>PPG</th>
                       <th>RPG</th>
                       <th>APG</th>
@@ -370,7 +370,14 @@ export function ArchiveTab() {
                         <td>
                           <span className="badge badge-muted">{w.teamId}</span>
                         </td>
-                        <td className="font-mono">{w.gp}</td>
+                        <td className="font-mono">
+                          {w.gp}
+                          {w.qualifyingGames !== undefined && (
+                            <span style={{ fontSize: 10.5, color: '#4ade80', marginLeft: 4 }}>
+                              ({w.qualifyingGames})
+                            </span>
+                          )}
+                        </td>
                         <td className="font-mono" style={{ fontWeight: 700, color: '#fdb927' }}>
                           {w.ppg}
                         </td>
@@ -385,6 +392,22 @@ export function ArchiveTab() {
                   </tbody>
                 </table>
               </div>
+              {activeAwards?.ineligibleStars && activeAwards.ineligibleStars.length > 0 && (
+                <div
+                  style={{
+                    padding: '9px 14px',
+                    borderTop: '1px solid var(--border-subtle)',
+                    background: 'rgba(232, 23, 75, 0.08)',
+                    fontSize: 11.5,
+                    color: '#fda4af',
+                  }}
+                >
+                  <strong>65경기×20분 규정 미달 제외 주요 선수:</strong>{' '}
+                  {activeAwards.ineligibleStars
+                    .map((s) => `${s.name}(${s.teamId}, 20분+ ${s.qualifyingGames ?? s.gp}G / ${s.ppg} PPG)`)
+                    .join(' · ')}
+                </div>
+              )}
             </div>
           )}
 

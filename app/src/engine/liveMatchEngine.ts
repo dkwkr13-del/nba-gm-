@@ -42,9 +42,12 @@ export function formatQuarterLabel(quarter: number): string {
 }
 
 function getLiveRotation(team: Team, isB2B: boolean, isPlayoff: boolean): Player[] {
-  const available = team.players.filter((p) => !shouldRestPlayerForGame(p, isB2B, isPlayoff).resting);
-  const healthyFallback = team.players.filter((p) => !p.injury || p.injury.gamesOut <= 0);
-  const pool = available.length >= 8 ? available : healthyFallback.length >= 8 ? healthyFallback : team.players;
+  // Phase 25 NBA CBA: 투웨이(Two-Way) 계약 선수는 플레이오프 출전 불가
+  const playoffEligible = isPlayoff ? team.players.filter((p) => !p.isTwoWay) : team.players;
+  const rosterPool = playoffEligible.length >= 5 ? playoffEligible : team.players;
+  const available = rosterPool.filter((p) => !shouldRestPlayerForGame(p, isB2B, isPlayoff).resting);
+  const healthyFallback = rosterPool.filter((p) => !p.injury || p.injury.gamesOut <= 0);
+  const pool = available.length >= 8 ? available : healthyFallback.length >= 8 ? healthyFallback : rosterPool;
   const starterSet = new Set(team.starterIds ?? []);
   return [...pool]
     .sort((a, b) => {
@@ -822,10 +825,26 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
           makeProb -= primaryDef.live2k.defBonus * 0.55;
         }
         if (offTeamId === state.homeTeamId) makeProb += 0.012;
-        if (offTactics.offense === 'pace_space' && isThree) makeProb += 0.024;
-        if (offTactics.offense === 'motion') makeProb += 0.018;
-        if (defTactics.defense === 'switch_all' && isThree) makeProb -= 0.026;
-        if (defTactics.defense === 'drop' && zone === 'rim') makeProb -= 0.04;
+        // Phase 25: 라이브 온코트 5인 구조 & 전술 적합도 반영
+        const onCourtShooters = activeOff.filter((p) => p.ratings.sht >= 76 && (p.live2k?.shotThree ?? 40) >= 24).length;
+        const onCourtNonShooters = activeOff.filter((p) => p.ratings.sht < 68 || (p.live2k?.shotThree ?? 40) < 16).length;
+        const defHasRimAnchor = activeDef.some((d) => (d.pos.includes('C') || d.pos.includes('PF')) && d.ratings.def >= 76);
+        const defPureBigs = activeDef.filter((d) => d.pos === 'C').length;
+        if (onCourtNonShooters >= 3 && zone === 'rim') makeProb -= 0.036; // 논슈터 3인+ 페인트 과밀
+        if (!defHasRimAnchor && zone === 'rim') makeProb += 0.034; // 림 프로텍터 부재
+        if (offTactics.offense === 'pace_space') {
+          if (isThree) makeProb += onCourtShooters >= 3 ? 0.024 : -0.018;
+        }
+        if (offTactics.offense === 'motion') {
+          const avgPly = activeOff.reduce((s, p) => s + p.ratings.ply, 0) / Math.max(1, activeOff.length);
+          makeProb += avgPly >= 74 ? 0.018 : -0.01;
+        }
+        if (defTactics.defense === 'switch_all' && isThree) {
+          makeProb -= defPureBigs >= 2 ? -0.016 : 0.026;
+        }
+        if (defTactics.defense === 'drop' && zone === 'rim') {
+          makeProb -= defHasRimAnchor ? 0.04 : -0.02;
+        }
 
         // Live Playoff Tactical Adjustments & Double-Team Tradeoffs
         if (offAdj === 'small_ball_switch' && isThree) makeProb += 0.024;

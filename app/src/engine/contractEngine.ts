@@ -8,6 +8,11 @@ import type {
   Team,
 } from '../types/game';
 import { formatMillionsShort } from '../utils/format';
+import {
+  buildExtensionTradeRestriction,
+  evaluatePlayerMaxTier,
+  getPlayerYos,
+} from './cbaRulesEngine';
 
 export function formatSeasonLabel(startYear: number): string {
   const nextTwo = String((startYear + 1) % 100).padStart(2, '0');
@@ -414,18 +419,25 @@ export interface ExtensionEligibility {
   maxFirstYearSalary: number;
   recommendedSalary: number;
   annualRaisePct: number; // 0.08
+  /** Phase 25: 공식 NBA 연차(YOS) 및 어워드 연동 자격 정보 */
+  yos?: number;
+  maxCapPct?: 0.25 | 0.30 | 0.35;
+  supermaxEligible?: boolean;
+  roseRuleEligible?: boolean;
+  eligibilityNote?: string | null;
 }
 
 /**
  * Evaluates whether a player is eligible for a Rookie Scale Extension or Veteran Extension
- * under 2026-27 NBA CBA rules.
+ * under 2026-27 NBA CBA rules (actual YOS + Rose Rule 30% + DVPE Supermax 35%).
  */
 export function evaluateExtensionEligibility(
   player: Player,
-  _team: Team,
+  team: Team,
   cba: CBAConfig,
   currentSeasonStartYear: number
 ): ExtensionEligibility {
+  const yosNow = getPlayerYos(player, currentSeasonStartYear);
   const baseFail = (reason: string): ExtensionEligibility => ({
     eligible: false,
     reason,
@@ -438,6 +450,7 @@ export function evaluateExtensionEligibility(
     maxFirstYearSalary: cba.vetMinCapHit,
     recommendedSalary: cba.vetMinCapHit,
     annualRaisePct: 0.08,
+    yos: yosNow,
   });
 
   if (player.isTwoWay) return baseFail('투웨이 계약 선수는 연장 대상이 아닙니다.');
@@ -469,6 +482,17 @@ export function evaluateExtensionEligibility(
   // Projected cap for the extension start year (+7%/yr)
   const yearsUntilStart = Math.max(1, extensionStartYear - currentSeasonStartYear);
   const projectedCap = Math.round(cba.salaryCap * Math.pow(1.07, yearsUntilStart));
+  const projectedCba: CBAConfig = { ...cba, salaryCap: projectedCap };
+  const yosAtStart = yosNow + yearsUntilStart;
+
+  const maxEval = evaluatePlayerMaxTier({
+    player,
+    cba: projectedCba,
+    currentSeasonStartYear,
+    teamId: team.id,
+    yosOverride: yosAtStart,
+    isResigningWithCurrentTeam: true,
+  });
 
   const fairAav = estimateFairAnnualSalary(player.ovr, player.age, cba);
 
@@ -478,30 +502,33 @@ export function evaluateExtensionEligibility(
   let maxYears = 4;
   let maxFirstYearSalary: number;
 
-  if (isRookieScale && player.age <= 25) {
+  if (isRookieScale && yosNow <= 4 && player.age <= 25) {
     kind = 'rookie_max';
-    kindLabel = '루키 스케일 맥스 연장 (Rookie Extension)';
     maxYears = 5;
-    const maxPct = player.ovr >= 88 ? 0.30 : 0.25; // Rose Rule 30% vs Standard Rookie Max 25%
+    const maxPct = maxEval.roseRuleEligible ? 0.30 : 0.25;
+    kindLabel = maxEval.roseRuleEligible
+      ? '로즈 룰 지정 루키 맥스 연장 (30% Max)'
+      : '루키 스케일 맥스 연장 (25% Max)';
     maxFirstYearSalary = Math.round((projectedCap * maxPct) / 100_000) * 100_000;
-  } else if (player.ovr >= 86) {
+  } else if (player.ovr >= 86 || maxEval.supermaxEligible) {
     kind = 'veteran_max';
-    kindLabel = '슈퍼맥스 · 지정 베테랑 연장 (Designated Max)';
-    maxYears = activeYears.length >= 2 ? 4 : 5;
-    const maxPct = player.ovr >= 91 ? 0.35 : 0.30;
+    kindLabel = maxEval.supermaxEligible
+      ? `슈퍼맥스 · DVPE 지정 베테랑 연장 (35% · ${yosAtStart}년차)`
+      : maxEval.maxCapPct === 0.35
+        ? `10년차+ 베테랑 맥스 연장 (35% · ${yosAtStart}년차)`
+        : `베테랑 맥스 연장 (${Math.round(maxEval.maxCapPct * 100)}% · ${yosAtStart}년차)`;
+    maxYears = maxEval.supermaxEligible ? 5 : activeYears.length >= 2 ? 4 : 5;
     const cba140Rule = Math.round((player.salary * 1.4) / 100_000) * 100_000;
-    maxFirstYearSalary = Math.max(
-      cba140Rule,
-      Math.round((projectedCap * maxPct) / 100_000) * 100_000
-    );
+    const maxByTier = Math.round((projectedCap * maxEval.maxCapPct) / 100_000) * 100_000;
+    maxFirstYearSalary = Math.max(Math.min(cba140Rule, Math.round((projectedCap * 0.35) / 100_000) * 100_000), maxByTier);
   } else {
     kind = 'veteran_std';
-    kindLabel = '베테랑 연장 계약 (140% CBA 룰)';
+    kindLabel = `베테랑 연장 계약 (140% CBA 룰 · ${yosNow}년차)`;
     maxYears = 4;
     // 2023/2026 CBA Veteran Extension rule: up to 140% of previous salary or 140% of league average (~$19M)
     const leagueAvgEst = Math.round(projectedCap * 0.092);
     const cba140 = Math.max(player.salary * 1.4, leagueAvgEst * 1.4);
-    maxFirstYearSalary = Math.round(Math.min(projectedCap * 0.30, cba140) / 100_000) * 100_000;
+    maxFirstYearSalary = Math.round(Math.min(projectedCap * maxEval.maxCapPct, cba140) / 100_000) * 100_000;
   }
 
   const minFirstYearSalary = Math.max(
@@ -524,6 +551,11 @@ export function evaluateExtensionEligibility(
     maxFirstYearSalary,
     recommendedSalary,
     annualRaisePct: 0.08,
+    yos: yosNow,
+    maxCapPct: maxEval.maxCapPct,
+    supermaxEligible: maxEval.supermaxEligible,
+    roseRuleEligible: maxEval.roseRuleEligible,
+    eligibilityNote: maxEval.criteriaReason,
   };
 }
 
@@ -714,6 +746,7 @@ export function applyExtensionSigning(params: {
     player.contract = evaluation.previewContractString;
     player.isExpiring = false;
     player.extensionSignedYear = params.currentSeasonStartYear;
+    player.tradeRestriction = buildExtensionTradeRestriction(params.currentDate);
     player.morale = Math.min(100, (player.morale ?? 78) + 12);
     if (player.roleSatisfaction === 'unhappy' || player.roleSatisfaction === 'trade_request') {
       player.roleSatisfaction = 'happy';

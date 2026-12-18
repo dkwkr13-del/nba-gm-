@@ -220,7 +220,7 @@ export function FreeAgentsTab() {
       setOfferYears(Math.min(ceil.maxYears, fa.isRfa ? Math.max(2, Math.min(4, ceil.maxYears)) : Math.min(3, ceil.maxYears)));
       setOfferSalary(clampSal);
       setSntYears(3);
-      setSntSalary(Math.max(cba.vetMinCapHit, Math.min(getPlayerMaxSalary(fa.age, cba), ask)));
+      setSntSalary(Math.max(cba.vetMinCapHit, Math.min(getPlayerMaxSalary(fa, cba), ask)));
     }
   };
 
@@ -1162,7 +1162,7 @@ export function FreeAgentsTab() {
                         aria-label="S&T 첫해 연봉"
                         type="range"
                         min={cba.vetMinCapHit}
-                        max={getPlayerMaxSalary(selectedFa.age, cba)}
+                        max={getPlayerMaxSalary(selectedFa, cba)}
                         step={250_000}
                         value={sntSalary}
                         onChange={(e) => setSntSalary(Number(e.target.value))}

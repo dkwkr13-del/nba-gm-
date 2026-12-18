@@ -3,11 +3,23 @@ import type {
   LeagueTradeRecord,
   LeagueTradeTeamSummary,
   MultiTeamTradeProposal,
+  PickProtectionType,
   Player,
   Team,
 } from '../types/game';
 import { computeTeamOvr, formatMillions } from '../utils/format';
+import {
+  buildAcquiredAggregationRestriction,
+  getActiveTradeRestriction,
+  getPlayerYos,
+} from './cbaRulesEngine';
 import { buildTeamGmProfile, computeGmTradeModifiers } from './gmTendencyEngine';
+import {
+  computePickValueMultiplier,
+  createStructuredPickObligation,
+  formatPickTransferLabel,
+  PICK_PROTECTION_META,
+} from './pickProtectionEngine';
 
 const DEFAULT_EVAL_CBA: CBAConfig = {
   salaryFloor: 148_464_900,
@@ -377,11 +389,22 @@ export function validateMultiTeamTradeCBA(
       teamReasons.push(`${team.abbr}: 최소 표준 로스터 10명 미달 (${stdCountAfter}명)`);
     }
 
-    // No-Trade Clause (NTC) check
+    // No-Trade Clause (NTC) & Phase 25 CBA Trade Restrictions (Dec 15 / Jan 15 / 60-day agg / 6mo ext)
     for (const tr of outTransfers) {
       const pl = team.players.find((p) => p.id === tr.playerId);
       const dest = teamsMap.get(tr.toTeamId);
-      if (pl && dest && pl.contract.toUpperCase().includes('NTC')) {
+      if (!pl) continue;
+
+      const restriction = getActiveTradeRestriction(pl, currentDate);
+      if (restriction) {
+        if (!restriction.aggregationOnly) {
+          teamReasons.push(`${team.abbr} ${pl.name}: ${restriction.reason}`);
+        } else if (outStd.length >= 2) {
+          teamReasons.push(`${team.abbr} ${pl.name}: ${restriction.reason}`);
+        }
+      }
+
+      if (dest && pl.contract.toUpperCase().includes('NTC')) {
         const destWins = dest.wins ?? 0;
         const destLosses = dest.losses ?? 0;
         const destGp = destWins + destLosses;
@@ -407,6 +430,16 @@ export function validateMultiTeamTradeCBA(
           `${team.abbr}: ${pk.year}년 ${pk.round} 픽은 보유 중이 아니거나 동결(Frozen)되어 트레이드할 수 없습니다.`
         );
       }
+      if (pk.isSwap && pk.round === '1R') {
+        const alreadySwapped = (team.picks.obligations ?? []).some(
+          (o) => o.kind === 'swap' && o.round === '1R' && String(o.year) === pk.year
+        );
+        if (alreadySwapped) {
+          teamReasons.push(
+            `${team.abbr}: ${pk.year}년 1라운드 픽은 이미 타 구단에 스왑 권리가 부여되어 중복 스왑할 수 없습니다.`
+          );
+        }
+      }
     }
 
     // 2nd Apron 7-year pick trade restriction & Stepien Rule for outgoing 1R picks
@@ -421,25 +454,43 @@ export function validateMultiTeamTradeCBA(
         }
       }
 
-      // Stepien Rule: check consecutive years touched by outgoing 1R picks
+      // Phase 25 Stepien Rule:
+      // - 픽 스왑(isSwap=true)은 팀이 해당 연도 1라운드 픽을 유지하므로 스텝이언 룰을 위반하지 않는다.
+      // - 보호 픽(top4/top10/lottery)은 미이관 시 차년도로 이월될 수 있으므로 이월 연도 공백 충돌도 함께 점검한다.
+      const out1RConvey = out1R.filter((pk) => !pk.isSwap);
+      const in1RConvey = inPicks.filter((pk) => pk.round === '1R' && !pk.isSwap);
       const postHas1R: Record<number, boolean> = {};
       for (let y = seasonStartYear + 1; y <= seasonStartYear + 7; y++) {
         const yr = String(y);
         const orig = team.picks.firstRound[yr];
-        const outCount = out1R.filter((pk) => pk.year === yr).length;
-        const inCount = inPicks.filter((pk) => pk.round === '1R' && pk.year === yr).length;
+        const outCount = out1RConvey.filter((pk) => pk.year === yr).length;
+        const inCount = in1RConvey.filter((pk) => pk.year === yr).length;
         const ownedBefore = countOwnedPicksInSlot(orig);
         postHas1R[y] = Math.max(0, ownedBefore - outCount) + inCount > 0;
       }
 
-      for (const pk of out1R) {
+      for (const pk of out1RConvey) {
         const y = Number(pk.year);
         if (!postHas1R[y]) {
           const prevEmpty = y - 1 >= seasonStartYear + 1 && !postHas1R[y - 1];
           const nextEmpty = y + 1 <= seasonStartYear + 7 && !postHas1R[y + 1];
           if (prevEmpty || nextEmpty) {
             teamReasons.push(
-              `${team.abbr}: 스텝이언 룰 위반 — ${y}년 1라운드 픽 송출 시 연속 2년 1라운드 픽 공백이 발생합니다.`
+              `${team.abbr}: 스텝이언 룰 위반 — ${y}년 1라운드 픽 송출 시 연속 2년 1라운드 픽 공백이 발생합니다. (픽 스왑 권리로 변경하면 합법)`
+            );
+            break;
+          }
+        }
+        // 보호 픽이 이월될 수 있는 차년도(y+1)도 별도 1R 픽을 송출해 연쇄 공백 위험이 있는지 점검
+        const isProtected = Boolean(pk.protection && pk.protection !== 'unprotected');
+        if (isProtected && y + 1 <= seasonStartYear + 7) {
+          const nextYearAlsoSent = out1RConvey.some((other) => Number(other.year) === y + 1);
+          const nextYearOwnedAfter =
+            Math.max(0, countOwnedPicksInSlot(team.picks.firstRound[String(y + 1)]) - (nextYearAlsoSent ? 1 : 0)) +
+            in1RConvey.filter((ip) => Number(ip.year) === y + 1).length;
+          if (nextYearAlsoSent || (nextYearOwnedAfter <= 1 && y + 2 <= seasonStartYear + 7 && !postHas1R[y + 2])) {
+            teamReasons.push(
+              `${team.abbr}: 보호 픽 스텝이언 룰 위반 — ${y}년 보호 1R 픽이 ${y + 1}년으로 이월될 경우 연속 1R 공백이 발생합니다.`
             );
             break;
           }
@@ -503,15 +554,26 @@ export function playerTradeValue(p: Player, direction: string, liveStance: LiveT
 }
 
 export function pickTradeValue(
-  pick: { year: string; round: '1R' | '2R' },
+  pick: { year: string; round: '1R' | '2R'; protection?: PickProtectionType; isSwap?: boolean },
   direction: string,
   liveStance: LiveTradeStance,
-  seasonStartYear = 2026
+  seasonStartYear = 2026,
+  context?: { senderTeam?: Team; receiverTeam?: Team }
 ): number {
   const isRebuilder = liveStance === 'Seller' || direction.includes('Rebuilder') || direction.includes('Young');
   const base = pick.round === '1R' ? 290 : 58;
   const nearBonus = Number(pick.year) <= seasonStartYear + 2 ? 1.12 : 1.0;
-  return Math.round(base * nearBonus * (isRebuilder ? 1.32 : 0.9));
+  const hasRealismContext = Boolean(pick.isSwap || (pick.protection && pick.protection !== 'unprotected') || context?.senderTeam);
+  const structMult = hasRealismContext
+    ? computePickValueMultiplier({
+        round: pick.round,
+        protection: pick.protection,
+        isSwap: pick.isSwap,
+        senderTeam: context?.senderTeam,
+        receiverTeam: context?.receiverTeam,
+      })
+    : 1.0;
+  return Math.round(base * nearBonus * (isRebuilder ? 1.32 : 0.9) * structMult);
 }
 
 /**
@@ -565,8 +627,11 @@ export function evaluateMultiTeamTradeAI(
       }
       return Math.round(v);
     };
-    const adjustedPickVal = (pk: { year: string; round: '1R' | '2R' }): number => {
-      const base = pickTradeValue(pk, dir, liveStance, seasonStartYear);
+    const adjustedPickVal = (pk: MultiTeamTradeProposal['pickTransfers'][number]): number => {
+      const base = pickTradeValue(pk, dir, liveStance, seasonStartYear, {
+        senderTeam: teamsMap.get(pk.fromTeamId),
+        receiverTeam: teamsMap.get(pk.toTeamId),
+      });
       return Math.round(base * (0.65 + gmMods.pickMult * 0.35));
     };
 
@@ -711,9 +776,19 @@ export function applyMultiTeamTrade(
   }
 
   // Add incoming players to destination teams
+  const tradeSeasonStart = Number(season.slice(0, 4)) || 2026;
   for (const mv of movedPlayers) {
     const src = teamMap.get(mv.fromId)!;
     const dst = teamMap.get(mv.toId)!;
+    // Phase 25 CBA: 트레이드 영입 선수 60일 연봉 합산 제한 부여 (단독 트레이드는 가능)
+    mv.player.tradeRestriction = buildAcquiredAggregationRestriction(date);
+    // 루키 계약 이후(YOS >= 4) 트레이드 시 원소속 DVPE 슈퍼맥스 자격 소멸
+    if (getPlayerYos(mv.player, tradeSeasonStart) >= 4) {
+      mv.player.dvpeEligibleTeamId = null;
+    } else if (mv.player.dvpeEligibleTeamId === undefined || mv.player.dvpeEligibleTeamId === src.id) {
+      // 루키 스케일 중 트레이드된 선수는 새 구단에서 DVPE 자격 승계 (실제 NBA CBA 규정)
+      mv.player.dvpeEligibleTeamId = dst.id;
+    }
     mv.player.contractHistory = [
       {
         season,
@@ -731,16 +806,59 @@ export function applyMultiTeamTrade(
     }
   }
 
-  // Transfer draft picks
+  // Transfer draft picks (including Phase 25 protected picks & swap rights)
   for (const pk of proposal.pickTransfers) {
     const src = teamMap.get(pk.fromTeamId);
     const dst = teamMap.get(pk.toTeamId);
     if (!src || !dst) continue;
     const srcBucket = pk.round === '1R' ? src.picks.firstRound : src.picks.secondRound;
     const dstBucket = pk.round === '1R' ? dst.picks.firstRound : dst.picks.secondRound;
-    srcBucket[pk.year] = removeOnePickFromSlot(srcBucket[pk.year], dst.abbr);
+    const yrNum = Number(pk.year);
+
+    if (pk.round === '1R' && pk.isSwap) {
+      // 픽 스왑 권리 부여: 송출 팀은 해당 연도 1R 픽을 유지하며 스왑 의무만 추가
+      const ob = createStructuredPickObligation({
+        year: yrNum,
+        round: '1R',
+        originTeamId: src.id,
+        recipientTeamId: dst.id,
+        isSwap: true,
+        date,
+      });
+      src.picks.obligations = [...(src.picks.obligations ?? []), ob];
+      const curSrc = srcBucket[pk.year] ?? 'Own 1R';
+      srcBucket[pk.year] = `${curSrc} (swap right to ${dst.abbr})`;
+      const prevDst = dstBucket[pk.year];
+      dstBucket[pk.year] = prevDst ? `${prevDst} + ${src.abbr} 1R swap` : `${src.abbr} 1R swap`;
+      continue;
+    }
+
+    const prot = pk.round === '1R' ? (pk.protection ?? 'unprotected') : 'unprotected';
+    const isProtected = prot !== 'unprotected';
+    const protTag = isProtected ? ` (${PICK_PROTECTION_META[prot].shortLabel})` : '';
+
+    // 구조화된 픽 의무 저장 (보호 픽 또는 2028년 이후 모든 픽 트레이드)
+    if (isProtected || yrNum >= 2028) {
+      const ob = createStructuredPickObligation({
+        year: yrNum,
+        round: pk.round,
+        originTeamId: src.id,
+        recipientTeamId: dst.id,
+        protection: prot,
+        isSwap: false,
+        date,
+      });
+      src.picks.obligations = [...(src.picks.obligations ?? []), ob];
+    }
+
+    if (isProtected) {
+      const removed = removeOnePickFromSlot(srcBucket[pk.year], dst.abbr);
+      srcBucket[pk.year] = removed.startsWith(`To ${dst.abbr}`) ? `To ${dst.abbr}${protTag}` : removed;
+    } else {
+      srcBucket[pk.year] = removeOnePickFromSlot(srcBucket[pk.year], dst.abbr);
+    }
     const prevDst = dstBucket[pk.year];
-    dstBucket[pk.year] = prevDst ? `${prevDst} + ${src.abbr} ${pk.round}` : `${src.abbr} ${pk.round}`;
+    dstBucket[pk.year] = prevDst ? `${prevDst} + ${src.abbr} ${pk.round}${protTag}` : `${src.abbr} ${pk.round}${protTag}`;
   }
 
   // Recompute teamOvr for involved teams
@@ -756,7 +874,7 @@ export function applyMultiTeamTrade(
       .map((m) => `${m.player.name} (${m.player.pos}, OVR ${m.player.ovr})`);
     const recPicks = proposal.pickTransfers
       .filter((pk) => pk.toTeamId === tid)
-      .map((pk) => `${pk.year} ${pk.round} (from ${pk.fromTeamId})`);
+      .map((pk) => `${formatPickTransferLabel(pk)} (from ${pk.fromTeamId})`);
     return { teamId: tid, receivedPlayers: recPlayers, receivedPicks: recPicks };
   });
 

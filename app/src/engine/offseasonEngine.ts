@@ -21,8 +21,10 @@ import {
 } from './freeAgencyEngine';
 import { computeTeamStaffSynergy } from './frontOfficeEngine';
 import { evolvePlayerArchetype } from './archetypeEngine';
+import { advanceTeamCbaHistoryOnRollover, getPlayerYos } from './cbaRulesEngine';
 import { createDraftRng, hydrateDraftClassArchetypes } from './draftArchetypeEngine';
 import { getLatentHiddenArchetypes, hasHiddenArchetype, recordHiddenActivation } from './hiddenArchetypeEngine';
+import { applySecondApronPickDrops, resolveStructuredPickObligations } from './pickProtectionEngine';
 import { computeRealisticPlayerProgression } from './progressionEngine';
 
 /** Phase 22: 2K 프로필이 있는 선수만 HD 코드 조회 (레거시 목 선수 제외) */
@@ -282,13 +284,15 @@ export function resolve2027DraftPickOwnership(
 function applyInSeasonTradedPicks(
   slots: DraftPickSlot[],
   teams: Team[],
-  draftYear: number
+  draftYear: number,
+  structuredHandledKeys: Set<string>
 ): DraftPickSlot[] {
   const yr = String(draftYear);
   const validTeamIds = new Set(teams.map((t) => t.id));
 
   for (const round of [1, 2] as const) {
     for (const team of teams) {
+      if (structuredHandledKeys.has(`${team.id}:${round}`)) continue;
       const desc = round === 1 ? team.picks.firstRound[yr] : team.picks.secondRound[yr];
       if (!desc) continue;
       const match = desc.match(/^To ([A-Z]{3}) \(traded\)$/);
@@ -308,7 +312,8 @@ function applyInSeasonTradedPicks(
 /**
  * Runs NBA-style weighted draft lottery for bottom 14 teams (1R #1..#30)
  * plus reverse regular-season record for 2nd Round (#31..#60),
- * resolving 2027 actual pick protections/swaps and in-season traded picks.
+ * resolving 2nd Apron #30 drops, 2027 actual pick protections/swaps,
+ * 2028+ structured pick protections/rollovers/swaps, and legacy traded picks.
  */
 export function runDraftLottery(teams: Team[], draftYear: number, prospects: DraftProspect[]): OffseasonState {
   const byWorst = [...teams].sort((a, b) => {
@@ -366,7 +371,26 @@ export function runDraftLottery(teams: Team[], draftYear: number, prospects: Dra
     ];
   }
 
-  pickSlots = applyInSeasonTradedPicks(pickSlots, teams, draftYear);
+  // Phase 25 Step 1: 2nd Apron 5년 중 3회 초과 팀의 동결 1R 픽을 1라운드 최하위(#30)로 이동
+  const dropRes = applySecondApronPickDrops({ slots: pickSlots, teams, draftYear });
+  pickSlots = dropRes.slots;
+
+  // Phase 25 Step 2: 구조화된 픽 보호(이관/이월/2R전환) & 스왑 권리 해석
+  const structRes = resolveStructuredPickObligations({ slots: pickSlots, teams, draftYear });
+  pickSlots = structRes.slots;
+  const structuredHandledKeys = new Set<string>();
+  for (const t of teams) {
+    for (const ob of t.picks.obligations ?? []) {
+      if (ob.year === draftYear && ob.kind === 'conveyance') {
+        structuredHandledKeys.add(`${ob.originTeamId}:${ob.round === '1R' ? 1 : 2}`);
+      }
+    }
+  }
+
+  // 레거시 단순 문자열 트레이드 호환 처리
+  pickSlots = applyInSeasonTradedPicks(pickSlots, teams, draftYear, structuredHandledKeys);
+
+  const pickResolutionLogs = [...dropRes.logs, ...structRes.logs];
 
   return {
     draftYear,
@@ -379,6 +403,8 @@ export function runDraftLottery(teams: Team[], draftYear: number, prospects: Dra
     activeTradeOffers: [],
     udfaSignedIds: [],
     draftTradesCount: 0,
+    pickResolutionLogs,
+    rolloverObligations: structRes.rolloverObligations,
   };
 }
 
@@ -459,6 +485,8 @@ export function prospectToPlayer(
     name: prospect.name,
     pos: prospect.pos,
     age: prospect.age,
+    yos: 0,
+    dvpeEligibleTeamId: teamAbbr,
     salary,
     contract,
     draft: draftLabel,
@@ -595,6 +623,8 @@ export function rolloverToNextSeason(
   retiredNames: string[];
   retiredPlayers: { id: string; name: string; teamId: string; ovr: number }[];
   progressionChanges: PlayerProgressionChange[];
+  /** Phase 25: 2nd Apron 7년 뒤 1R 픽 동결 / 30순위 강등 / 동결 해제 로그 */
+  cbaEvents: string[];
 } {
   const clampedGrowth = Math.max(3, Math.min(10, capGrowthRatePct));
   const capFactor = 1 + clampedGrowth / 100;
@@ -616,7 +646,10 @@ export function rolloverToNextSeason(
   const retiredNames: string[] = [];
   const retiredPlayers: { id: string; name: string; teamId: string; ovr: number }[] = [];
   const progressionChanges: PlayerProgressionChange[] = [];
+  const cbaEvents: string[] = [];
   const nextFAs: FreeAgent[] = [];
+  const endingSeasonStartYear = nextYearStart - 1;
+  const rolloverDate = `${nextYearStart}-07-01`;
   const nextSeasonLabel = `${nextYearStart}-${String((nextYearStart + 1) % 100).padStart(2, '0')}`;
   for (const f of freeAgents) {
     const pseudoPlayer: Player = {
@@ -785,13 +818,20 @@ export function rolloverToNextSeason(
       if (hiddenCodesOf(p).length > 0) carriedHidden.hiddenArchetypes = getLatentHiddenArchetypes(p);
       for (const code of prog.hiddenTriggered) recordHiddenActivation(carriedHidden, code, `${nextYearStart}-07-01`);
 
+      const nextYos = getPlayerYos(p, endingSeasonStartYear) + 1;
+      const nextTradeRestriction =
+        p.tradeRestriction && p.tradeRestriction.untilDate > rolloverDate ? p.tradeRestriction : undefined;
+
       if (rolloverContract.becomesFreeAgent && !p.isTwoWay) {
-        const faMeta = buildExpiringFreeAgentMeta({ ...p, ovr: nextOvr }, t.id, newCba);
+        const faMeta = buildExpiringFreeAgentMeta({ ...p, ovr: nextOvr, yos: nextYos }, t.id, newCba);
         nextFAs.push({
           id: `fa-${nextYearStart}-${p.id}`,
           name: p.name,
           pos: p.pos,
           age: nextAge,
+          yos: nextYos,
+          accolades: p.accolades,
+          dvpeEligibleTeamId: p.dvpeEligibleTeamId,
           expectedDeal: faMeta.expectedDeal,
           askingSalary: faMeta.askingSalary,
           draft: p.draft,
@@ -841,6 +881,8 @@ export function rolloverToNextSeason(
       keptPlayers.push({
         ...p,
         age: nextAge,
+        yos: nextYos,
+        tradeRestriction: nextTradeRestriction,
         ovr: nextOvr,
         salary: rolloverContract.nextSalary,
         contract: rolloverContract.nextContract,
@@ -868,11 +910,34 @@ export function rolloverToNextSeason(
       if (kept) recordHiddenActivation(kept, 'HD-13', `${nextYearStart}-07-01`);
     }
 
+    // Phase 25: 종료 시즌 기준 사치세·2nd Apron 이력 갱신 & 7년 뒤 1R 픽 자동 동결/30순위 강등
+    const cbaRoll = advanceTeamCbaHistoryOnRollover({
+      team: t,
+      endingSeasonStartYear,
+      cba,
+    });
+    if (cbaRoll.events.length > 0) cbaEvents.push(...cbaRoll.events);
+
+    // 차기 7년 창(nextYearStart + 1 .. nextYearStart + 7) 픽 슬롯 보장
+    const nextFirstRound = { ...cbaRoll.firstRound };
+    const nextSecondRound = { ...t.picks.secondRound };
+    for (let y = nextYearStart + 1; y <= nextYearStart + 7; y++) {
+      const yr = String(y);
+      if (!nextFirstRound[yr]) nextFirstRound[yr] = 'Own 1R';
+      if (!nextSecondRound[yr]) nextSecondRound[yr] = 'Own 2R';
+    }
+
     const newPayroll = keptPlayers.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
     return {
       ...t,
       players: keptPlayers,
       payroll: newPayroll,
+      picks: {
+        ...t.picks,
+        firstRound: nextFirstRound,
+        secondRound: nextSecondRound,
+      },
+      cbaHistory: cbaRoll.cbaHistory,
       hardCap: null,
       deadCap: 0,
       deadCapNote: '없음',
@@ -897,6 +962,7 @@ export function rolloverToNextSeason(
     retiredNames,
     retiredPlayers,
     progressionChanges,
+    cbaEvents,
   };
 }
 

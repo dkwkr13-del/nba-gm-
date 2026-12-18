@@ -5,6 +5,7 @@ import type {
   Team,
   TeamBusinessState,
 } from '../types/game';
+import { countTaxpayerSeasonsLast4, isRepeaterTaxpayer } from './cbaRulesEngine';
 
 interface MarketMeta {
   arenaName: string;
@@ -244,6 +245,9 @@ export interface BusinessProjection {
   totalProjectedRevenue: number;
   payrollExpense: number;
   luxuryTaxBill: number;
+  /** Phase 25: 최근 4시즌 중 3시즌 이상 사치세 납부(실제 NBA 리피터 세율) 여부 */
+  isRepeaterTaxpayer: boolean;
+  taxpayerSeasonsLast4: number;
   staffAndArenaOperatingCost: number;
   totalProjectedExpense: number;
   projectedNetProfit: number;
@@ -256,7 +260,8 @@ export interface BusinessProjection {
 export function computeBusinessProjection(
   team: Team,
   business: TeamBusinessState,
-  cba: CBAConfig
+  cba: CBAConfig,
+  currentSeasonStartYear = 2026
 ): BusinessProjection {
   const gp = team.wins + team.losses;
   const winPct = gp >= 5 ? team.wins / gp : Math.max(0.28, Math.min(0.74, 0.5 + (team.teamOvr - 80) * 0.032));
@@ -325,7 +330,9 @@ export function computeBusinessProjection(
     sponsorRevenue +
     merchRevenue;
 
-  const isRepeater = team.payroll >= cba.secondApron;
+  // Phase 25: 실제 NBA CBA 리피터 사치세 (최근 4시즌 중 3시즌 이상 사치세 납부 구단)
+  const taxpayerSeasonsLast4 = countTaxpayerSeasonsLast4(team, currentSeasonStartYear);
+  const isRepeater = isRepeaterTaxpayer(team, currentSeasonStartYear);
   const luxuryTaxBill = computeProgressiveLuxuryTax(team.payroll, cba.luxuryTax, isRepeater);
 
   // Staff + arena operations & facility maintenance
@@ -432,6 +439,8 @@ export function computeBusinessProjection(
     totalProjectedRevenue,
     payrollExpense: team.payroll,
     luxuryTaxBill,
+    isRepeaterTaxpayer: isRepeater,
+    taxpayerSeasonsLast4,
     staffAndArenaOperatingCost,
     totalProjectedExpense,
     projectedNetProfit,
