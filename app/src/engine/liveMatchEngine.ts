@@ -1,5 +1,6 @@
 import type {
   GameResult,
+  HiddenArchetypeTrigger,
   LiveFoulStrategy,
   LiveMatchState,
   LivePlayEvent,
@@ -12,7 +13,14 @@ import type {
   Team,
   TeamTactics,
 } from '../types/game';
+import { computeArchetypeMatchEffect } from './archetypeEngine';
 import { computePlayerBadgeMatchModifiers } from './badgeEngine';
+import {
+  computeHiddenArchetypeEdge,
+  computeTeamHiddenChemistryEdge,
+  isNationalTvGame,
+  type HiddenGameContext,
+} from './hiddenArchetypeEngine';
 import { hasMinuteRestriction, shouldRestPlayerForGame } from './medicalEngine';
 import { chooseAiSeriesAdjustment, getPlayoffAdjustmentMeta } from './playoffTacticsEngine';
 
@@ -48,11 +56,25 @@ function getLiveRotation(team: Team, isB2B: boolean, isPlayoff: boolean): Player
     .slice(0, 10);
 }
 
-function toLivePlayers(rotation: Player[], isPlayoff: boolean): LivePlayerState[] {
+/** HD 능력치 포인트 → 라이브 슛 성공률 환산 (8pt ≈ +2.4%p) */
+const HD_MAKE_PER_POINT = 0.003;
+/** 아키타입 클러치 포인트 → 라이브 클러치 성공률 환산 (1pt ≈ +1%p) */
+const ARCH_CLUTCH_PER_POINT = 0.01;
+
+function toLivePlayers(
+  rotation: Player[],
+  isPlayoff: boolean,
+  hiddenCtx?: HiddenGameContext,
+  triggersOut?: HiddenArchetypeTrigger[]
+): LivePlayerState[] {
   return rotation.map((p, idx) => {
     const startStamina = Math.max(58, Math.min(100, 100 - Math.round((p.fatigue ?? 0) * 0.32)));
     const bMod = computePlayerBadgeMatchModifiers(p);
     const tend = p.hiddenProfile?.tendencies;
+    // Phase 22: 아키타입 효과 (Primary 100% · Secondary 50%) + HD 컨텍스트 효과
+    const arch = computeArchetypeMatchEffect(p);
+    const hd = hiddenCtx ? computeHiddenArchetypeEdge(p, hiddenCtx) : null;
+    if (hd?.trigger && triggersOut && idx < 8) triggersOut.push(hd.trigger);
     return {
       playerId: p.id,
       name: p.name,
@@ -84,6 +106,13 @@ function toLivePlayers(rotation: Player[], isPlayoff: boolean): LivePlayerState[
         shotThree: tend?.shotThree ?? 38,
         shotRim: tend?.shotRim ?? 32,
         freeThrow: p.subRatings?.freeThrow ?? 78,
+        archUsage: arch.usage,
+        archThree: arch.three,
+        archRim: arch.rim,
+        archFgPct: arch.fgPct,
+        archThreePct: arch.threePct,
+        archClutch: arch.clutch * ARCH_CLUTCH_PER_POINT + (hd?.clutch ?? 0),
+        hdMake: hd ? hd.off * HD_MAKE_PER_POINT : 0,
       },
     };
   });
@@ -140,8 +169,35 @@ export function createLiveMatchSession(params: {
 }): LiveMatchState {
   const homeRot = getLiveRotation(params.homeTeam, Boolean(params.homeB2B), params.isPlayoff);
   const awayRot = getLiveRotation(params.awayTeam, Boolean(params.awayB2B), params.isPlayoff);
-  const homePlayers = toLivePlayers(homeRot, params.isPlayoff);
-  const awayPlayers = toLivePlayers(awayRot, params.isPlayoff);
+  const hiddenTriggers: HiddenArchetypeTrigger[] = [];
+  let homeCtx: HiddenGameContext | undefined;
+  let awayCtx: HiddenGameContext | undefined;
+  if (!params.isPreseason) {
+    const nationalTv = isNationalTvGame(params.gameId, params.eventType, params.isPlayoff);
+    homeCtx = {
+      gameId: params.gameId,
+      date: params.date,
+      isPlayoff: params.isPlayoff,
+      isHome: true,
+      isNationalTv: nationalTv,
+      team: params.homeTeam,
+      opponent: params.awayTeam,
+      opponentHasSuperstar: awayRot.some((p) => p.ovr >= 90),
+    };
+    awayCtx = {
+      ...homeCtx,
+      isHome: false,
+      team: params.awayTeam,
+      opponent: params.homeTeam,
+      opponentHasSuperstar: homeRot.some((p) => p.ovr >= 90),
+    };
+    hiddenTriggers.push(
+      ...computeTeamHiddenChemistryEdge(params.homeTeam, homeRot).triggers,
+      ...computeTeamHiddenChemistryEdge(params.awayTeam, awayRot).triggers
+    );
+  }
+  const homePlayers = toLivePlayers(homeRot, params.isPlayoff, homeCtx, hiddenTriggers);
+  const awayPlayers = toLivePlayers(awayRot, params.isPlayoff, awayCtx, hiddenTriggers);
 
   const userIsHome = params.userTeamId === params.homeTeam.id;
   const userPlayers = userIsHome ? homePlayers : awayPlayers;
@@ -154,6 +210,7 @@ export function createLiveMatchSession(params: {
 
   const base: LiveMatchState = {
     mode: params.mode,
+    hiddenTriggers,
     gameId: params.gameId,
     playoffSeriesId: params.playoffSeriesId,
     roundLabel: params.roundLabel,
@@ -507,6 +564,8 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
   // 2. Pick primary shooter/ball-handler (double-team forces kick-outs to teammates)
   const shooterWeights = activeOff.map((p) => {
     let w = Math.pow(Math.max(55, p.ratings.off) / 68, 2.7) * (0.7 + (p.stamina / 100) * 0.45);
+    // Phase 22: 아키타입 슛 점유(usage) — 볼호그는 슛을 독점, 롤플레이어는 양보
+    w *= Math.max(0.6, 1 + (p.live2k?.archUsage ?? 0));
     if (userOnOffense && state.userCoaching.focusPlayerId === p.playerId) {
       w *= state.userCoaching.foulStrategy === 'clutch_hero' ? 2.4 : 1.45;
     }
@@ -715,6 +774,11 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
         if (isOpenKickoutFromDouble) {
           threeShare += 0.06;
         }
+        // Phase 22: 아키타입 슛 선택 (3점 비중 / 림 어택 비중)
+        if (l2k && threeShare > 0.02) {
+          threeShare = Math.min(0.72, Math.max(0.02, threeShare + (l2k.archThree ?? 0)));
+        }
+        if (l2k) rimShare = Math.min(0.8, Math.max(0.1, rimShare + (l2k.archRim ?? 0)));
         const rZone = rand();
         const zone: LiveShotZone =
           rZone < threeShare
@@ -749,6 +813,10 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
           else if (zone === 'rim') makeProb += l2k.rimBonus * 0.55;
           else makeProb += l2k.midBonus * 0.6;
           if (isClutch) makeProb += l2k.clutchBonus * 0.65;
+          // Phase 22: 아키타입 성공률 + 클러치 + HD 컨텍스트
+          makeProb += isThree ? (l2k.archThreePct ?? 0) : (l2k.archFgPct ?? 0);
+          makeProb += l2k.hdMake ?? 0;
+          if (isClutch) makeProb += l2k.archClutch ?? 0;
         }
         if (primaryDef.live2k) {
           makeProb -= primaryDef.live2k.defBonus * 0.55;
@@ -1361,5 +1429,6 @@ export function liveMatchToGameResult(state: LiveMatchState): GameResult {
     overtime: state.overtime,
     homeBox: livePlayersToBox(state.homePlayers),
     awayBox: livePlayersToBox(state.awayPlayers),
+    hiddenTriggers: state.hiddenTriggers ? [...state.hiddenTriggers] : undefined,
   };
 }

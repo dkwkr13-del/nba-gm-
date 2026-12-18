@@ -12,6 +12,13 @@ import type {
 } from '../types/game';
 import { computePlayerBadgeMatchModifiers } from './badgeEngine';
 import { computeTeamStaffSynergy } from './frontOfficeEngine';
+import { buildHiddenRevealInbox, hasHiddenArchetype, recordHiddenActivation } from './hiddenArchetypeEngine';
+
+/** Phase 22 HD-08 아이언맨 보유 여부 (2K 프로필 없는 레거시 목 선수는 제외) */
+function isIronMan(p: Team['players'][number]): boolean {
+  if (!p.subRatings && !p.hiddenArchetypes) return false;
+  return hasHiddenArchetype(p, 'HD-08');
+}
 
 interface InjuryCatalogItem {
   name: string;
@@ -273,6 +280,7 @@ export function applyPostGameFatigueAndMedical(params: {
 
   for (const p of team.players) {
     const prevFatigue = p.fatigue ?? 0;
+    const ironMan = isIronMan(p);
 
     // 0. Clear legacy gamesOut===0 recovery markers (e.g. preseason return-from-ACL tags) into proper ramp-up tracking
     if (p.injury && p.injury.gamesOut <= 0 && p.injury.severity !== 'season') {
@@ -309,6 +317,17 @@ export function applyPostGameFatigueAndMedical(params: {
         // Carry accelerated/standard reinjury risk into active games!
         p.reinjuryRiskGames = reinjuryCarryGames;
         p.reinjuryRiskPenalty = reinjuryCarryBonus;
+        // Phase 22 HD-08 아이언맨: 복귀 즉시 정상 컨디션 (램프업·재부상 윈도우 없음) + 발동 기록
+        if (ironMan) {
+          p.fatigue = 0;
+          p.minuteCapGames = 0;
+          p.reinjuryRiskGames = 0;
+          p.reinjuryRiskPenalty = 0;
+          const revealedNow = recordHiddenActivation(p, 'HD-08', gameDate);
+          if (revealedNow && isUserTeam) {
+            newInbox.unshift(buildHiddenRevealInbox(p, team.abbr, 'HD-08', gameDate, '부상 복귀 직후 정상 컨디션'));
+          }
+        }
         p.injuryHistory = [
           {
             date: gameDate,
@@ -394,10 +413,11 @@ export function applyPostGameFatigueAndMedical(params: {
     const b2bLoad = isB2B ? 9 : 0;
     const ageLoad = p.age >= 34 ? 4 : p.age >= 31 ? 2 : 0;
     const capReduction = hasMinuteRestriction(p) ? 0.65 : 1.0;
+    const ironManLoad = ironMan ? 0.5 : 1.0; // HD-08: 피로 누적 절반
 
     nextFatigue = Math.min(
       100,
-      Math.round(nextFatigue + (minLoad + b2bLoad + ageLoad + pacePenalty) * capReduction * medFactor * workhorseMult)
+      Math.round(nextFatigue + (minLoad + b2bLoad + ageLoad + pacePenalty) * capReduction * medFactor * workhorseMult * ironManLoad)
     );
     p.fatigue = nextFatigue;
     p.lastPlayedDate = gameDate;
@@ -426,6 +446,7 @@ export function applyPostGameFatigueAndMedical(params: {
         (isPlayoff ? 0.72 : 1.0) *
         injuryFrequency;
       if (isB2B) injProb *= 1.45;
+      if (ironMan) injProb *= 0.7; // HD-08: 부상 확률 -30%
       if (p.age >= 35) injProb *= 1.42;
       else if (p.age >= 32) injProb *= 1.24;
       if (hasMinuteRestriction(p)) injProb *= 0.55;

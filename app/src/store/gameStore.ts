@@ -55,7 +55,9 @@ import {
   getRecommendedTacticsForCoach,
   narrativeEventToInboxMessage,
 } from '../engine/inboxEngine';
-import { simulateMatch } from '../engine/matchEngine';
+import { computeHiddenTriggersForGame, simulateMatch } from '../engine/matchEngine';
+import { applyHiddenTriggersInPlace } from '../engine/hiddenArchetypeEngine';
+import { hydrateDraftClassArchetypes } from '../engine/draftArchetypeEngine';
 import {
   autoSubstituteLineup,
   callLiveTimeout,
@@ -263,6 +265,8 @@ import { addDaysIso, computeTeamOvr, formatMillions, formatMoney } from '../util
 import { deleteSnapshot, listSaveMetas, loadSnapshot, saveSnapshot } from './saveLoad';
 
 const initialData = rawLeagueData as unknown as LeagueDataFile;
+// Phase 22: 2027 드래프트 클래스에 아키타입 템플릿 · 세부 능력치 · 비공개 붐/버스트 잠재력 적용 (결정론적)
+const HYDRATED_DRAFT_2027 = hydrateDraftClassArchetypes(initialData.draft2027, 2027, { respectDocCodes: true });
 
 function cloneInitialTeams(): Team[] {
   return structuredClone(initialData.teams).map((t) => ({
@@ -658,6 +662,16 @@ function applyPlayoffMedicalForGames(params: {
     const away = teamMap.get(res.awayTeamId);
     if (!home || !away) continue;
 
+    // Phase 22: 히든 아키타입 발동 누적 (플레이오프 — 라이브 결과는 별도 산출)
+    newInbox.unshift(
+      ...applyHiddenTriggersInPlace(
+        nextTeams,
+        res.hiddenTriggers ?? computeHiddenTriggersForGame(res.gameId, res.date, home, away, true, res.eventType),
+        res.date,
+        params.userTeamId
+      )
+    );
+
     const prevInjHome = new Set(home.players.filter((p) => p.injury && p.injury.gamesOut > 0).map((p) => p.id));
     const prevInjAway = new Set(away.players.filter((p) => p.injury && p.injury.gamesOut > 0).map((p) => p.id));
 
@@ -936,6 +950,15 @@ function runSimulationUntil(
 
         accumulateBox(nextStats, res.homeBox, home.id);
         accumulateBox(nextStats, res.awayBox, away.id);
+        // Phase 22: 히든 아키타입 발동 누적 · 공개 시 GM 인박스 (라이브 결과는 기록만 별도 산출)
+        newInbox.unshift(
+          ...applyHiddenTriggersInPlace(
+            nextTeams,
+            res.hiddenTriggers ?? computeHiddenTriggersForGame(g.id, g.date, home, away, isCupKnockout, g.eventType),
+            g.date,
+            state.userTeamId
+          )
+        );
         const userTrainingLv = state.business?.trainingFacilityLevel ?? 2;
         const prevInjuredHome = new Set(
           home.players.filter((p) => p.injury && p.injury.gamesOut > 0).map((p) => p.id)
@@ -1561,7 +1584,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   playoffs: null,
   offseason: null,
   freeAgency: null,
-  upcomingDraftClass: structuredClone(initialData.draft2027),
+  upcomingDraftClass: structuredClone(HYDRATED_DRAFT_2027),
   activeEvent: null,
   inbox: [],
   selectedMessageId: null,
@@ -1639,7 +1662,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       initialData.meta.startDate,
       2026
     );
-    const freshDraftClass = structuredClone(initialData.draft2027);
+    const freshDraftClass = structuredClone(HYDRATED_DRAFT_2027);
     const initInbox = createInitialOnboardingInbox(team, initialData.cba, initialData.meta.startDate, initialData.meta.season);
     const initLog: ActivityLog = {
       id: `log-init-${Date.now()}`,
@@ -2030,6 +2053,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       subRatings: fa.subRatings,
       badges: fa.badges,
       hiddenProfile: fa.hiddenProfile,
+      archetypeState: fa.archetypeState,
+      hiddenArchetypes: fa.hiddenArchetypes,
       injury: null,
     };
 

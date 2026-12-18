@@ -199,6 +199,45 @@ export interface ContractHistoryEntry {
   annualSalary: number;
 }
 
+/** §15 아키타입 진화 이력 1건 (시즌 종료 시 성장·쇠퇴로 전환) */
+export interface ArchetypeTransition {
+  season: string;
+  from: string; // 이전 Primary 코드 (예: 'RP-01')
+  to: string; // 새 Primary 코드 (예: 'AS-01')
+  kind: 'tier_up' | 'tier_down' | 'evolve';
+  reason: string;
+}
+
+/** 시즌 단위로 고정되는 공개 아키타입 상태 (Primary 100% · Secondary 50%) */
+export interface PlayerArchetypeState {
+  primary: string;
+  secondary: string | null;
+  tier: 'SS' | 'AS' | 'RP';
+  since: string; // 현재 Primary 가 확정된 시즌
+  history: ArchetypeTransition[];
+}
+
+/** 히든 아키타입(HD-01~14) — 스카우팅 불가 · 조건 충족 시 발동 · 누적 발동 후 공개 */
+export interface PlayerHiddenArchetype {
+  code: string;
+  revealed: boolean;
+  activations: number;
+  firstActivatedDate?: string;
+  revealedDate?: string;
+  /** HD-14 트레이드 서지: 70% 'surge' / 30% 'slump' */
+  variant?: 'surge' | 'slump';
+}
+
+/** 경기 중 히든 아키타입 효과가 실제 적용된 기록 (발동 이벤트) */
+export interface HiddenArchetypeTrigger {
+  playerId: string;
+  playerName: string;
+  teamId: string;
+  code: string;
+  context: string; // 예: '플레이오프', '부상 복귀', '전국 중계'
+  delta: number; // 적용된 능력치 보정 (음수 = 역효과)
+}
+
 export interface Player {
   id: string;
   name: string;
@@ -232,6 +271,8 @@ export interface Player {
   roleSatisfaction?: 'thrilled' | 'happy' | 'neutral' | 'unhappy' | 'trade_request';
   roleExpectation?: 'franchise' | 'starter' | 'sixth_man' | 'rotation' | 'prospect';
   lastMeetingDate?: string;
+  archetypeState?: PlayerArchetypeState;
+  hiddenArchetypes?: PlayerHiddenArchetype[];
   gLeagueAssigned?: boolean;
   gLeagueAdaptationGames?: number; // 3..0 post-recall adaptation games (§33)
   gLeagueStats?: {
@@ -291,6 +332,8 @@ export interface FreeAgent {
   renounced?: boolean;
   priorities?: FaPriorityProfile;
   rookieMeta?: RookieCeilingProfile;
+  archetypeState?: PlayerArchetypeState;
+  hiddenArchetypes?: PlayerHiddenArchetype[];
 }
 
 export interface TeamGM {
@@ -436,6 +479,12 @@ export interface DraftProspect {
   ovr: number;
   potential: number;
   ratings: PlayerRatings;
+  /** Phase 22 드래프트 아키타입 템플릿 코드 (예: 'SS-08') — 스타일 예측일 뿐 성공 보장 아님 */
+  archetypeCode?: string;
+  subRatings?: PlayerSubRatings;
+  badges?: PlayerBadge[];
+  /** 비공개: 진짜 잠재력(potential)은 스카우팅 예상치(prospect.potential)와 다를 수 있음 (붐/버스트) */
+  hiddenProfile?: PlayerHiddenProfile;
 }
 
 export type NarrativeChoiceTone = 'supportive' | 'balanced' | 'firm' | 'provocative';
@@ -708,6 +757,8 @@ export interface GameResult {
   overtime: boolean;
   homeBox: PlayerBoxLine[];
   awayBox: PlayerBoxLine[];
+  /** 이 경기에서 실제로 효과가 적용된 히든 아키타입 발동 기록 */
+  hiddenTriggers?: HiddenArchetypeTrigger[];
 }
 
 export type LiveFoulStrategy = 'normal' | 'protect_lead' | 'clutch_hero' | 'intentional_foul';
@@ -819,11 +870,26 @@ export interface LivePlayerState {
     shotThree: number;
     shotRim: number;
     freeThrow: number;
+    /** Phase 22: 아키타입(P100%/S50%) 슛 점유 배수 증감 */
+    archUsage?: number;
+    /** Phase 22: 아키타입 3점 선택 비중 증감 */
+    archThree?: number;
+    /** Phase 22: 아키타입 림 어택 비중 증감 */
+    archRim?: number;
+    /** Phase 22: 아키타입 야투/3점 성공률 가산 */
+    archFgPct?: number;
+    archThreePct?: number;
+    /** Phase 22: 아키타입 + HD 클러치 성공률 가산 */
+    archClutch?: number;
+    /** Phase 22: HD 경기 컨텍스트 효과(성공률 가산, 공개 여부와 무관하게 내부 적용) */
+    hdMake?: number;
   };
 }
 
 export interface LiveMatchState {
   mode: 'schedule' | 'playoff';
+  /** Phase 22: 이 경기에서 발동된 히든 아키타입 기록 (결과 커밋 시 누적) */
+  hiddenTriggers?: HiddenArchetypeTrigger[];
   gameId: string;
   playoffSeriesId?: string;
   roundLabel?: string;
@@ -916,6 +982,8 @@ export interface PlayoffSeries {
   lastGame?: GameResult;
   highAdjustment?: PlayoffAdjustmentId;
   lowAdjustment?: PlayoffAdjustmentId;
+  /** 시리즈 누적 히든 아키타입 발동 기록 (스토어가 신규분만 반영) */
+  hiddenTriggers?: HiddenArchetypeTrigger[];
 }
 
 export interface PlayoffState {
@@ -1784,6 +1852,8 @@ export interface PlayerProgressionChange {
   ratingDiffSummary?: string;
   agingArchetype?: AgingArchetype;
   badgeChanges?: string[];
+  /** §15 아키타입 진화 (예: 'RP-01 3&D 스페셜리스트 → AS-01 엘리트 3&D 윙 · 성장 승격') */
+  archetypeChange?: string;
 }
 
 export interface PreseasonProgressionReport {

@@ -23,7 +23,8 @@ import {
   getAgingArchetypeLabel,
 } from '../engine/progressionEngine';
 import { getYoungPlayerCeilingView } from '../engine/scoutingEngine';
-import { ARCHETYPE_TIER_META, assignPlayerArchetypes } from '../engine/archetypeEngine';
+import { ARCHETYPE_BY_CODE, ARCHETYPE_TIER_META, resolvePlayerArchetypes } from '../engine/archetypeEngine';
+import { HIDDEN_ARCHETYPE_BY_CODE, getRevealedHiddenArchetypes } from '../engine/hiddenArchetypeEngine';
 import { useGameStore } from '../store/gameStore';
 import type {
   BadgeCategory,
@@ -322,7 +323,10 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
       ? computeOvrBreakdown(profile2K.subRatings, profile2K.badges, activePlayer.pos)
       : null;
   const agingArch = activePlayer ? classifyAgingArchetype(activePlayer) : null;
-  const archAssign = activePlayer ? assignPlayerArchetypes(activePlayer) : null;
+  const archAssign = activePlayer ? resolvePlayerArchetypes(activePlayer) : null;
+  const archHistory = activePlayer?.archetypeState?.history ?? [];
+  // 공개(revealed)된 히든 기질만 — 미공개 HD 는 존재 여부조차 노출하지 않음
+  const revealedHidden = activePlayer ? getRevealedHiddenArchetypes(activePlayer) : [];
   const hiddenNotes = activePlayer ? buildHiddenScoutingNotes(activePlayer) : null;
 
   // Include live in-progress season All-Star honors before season archival
@@ -1328,6 +1332,76 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
                   {hiddenNotes.longevityClutchEstimate}
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* Phase 22: 아키타입 진화 경로 (시즌 종료 성장·쇠퇴 반영) + 공개된 히든 기질만 표시 */}
+          {activePlayer && archAssign && (
+            <div
+              id="player-archetype-evolution"
+              style={{
+                background: 'linear-gradient(160deg, rgba(232, 23, 75, 0.07), rgba(15, 23, 42, 0.9))',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid rgba(232, 23, 75, 0.28)',
+                padding: 14,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <span style={{ fontSize: 13, fontWeight: 800, color: '#fecdd3' }}>🧬 아키타입 진화 경로</span>
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  경기 효과: 주 아키타입 100% · 보조 50%
+                </span>
+              </div>
+              {archHistory.length === 0 ? (
+                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                  아직 전환 이력 없음 · 현재 <b style={{ color: ARCHETYPE_TIER_META[archAssign.tier].color }}>{archAssign.primary.code} {archAssign.primary.nameKo}</b> 유지
+                  {activePlayer.archetypeState?.since ? ` (${activePlayer.archetypeState.since} 시즌부터)` : ''}
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {archHistory.slice(-6).map((h, i) => {
+                    const toDef = ARCHETYPE_BY_CODE[h.to];
+                    const fromDef = ARCHETYPE_BY_CODE[h.from];
+                    const kindMeta =
+                      h.kind === 'tier_up'
+                        ? { label: '티어 상승', cls: 'badge-green' }
+                        : h.kind === 'tier_down'
+                          ? { label: '티어 하락', cls: 'badge-red' }
+                          : { label: '스타일 진화', cls: 'badge-sky' };
+                    return (
+                      <div
+                        key={`${h.season}-${i}`}
+                        style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 11.5, padding: '6px 10px', borderRadius: 6, background: 'rgba(10, 14, 26, 0.55)', border: '1px solid var(--border-subtle)' }}
+                      >
+                        <span style={{ fontWeight: 700, color: '#fdb927', minWidth: 62 }}>{h.season}</span>
+                        <span style={{ color: 'var(--text-muted)' }}>{h.from}{fromDef ? ` ${fromDef.nameKo}` : ''}</span>
+                        <span style={{ color: '#e8174b', fontWeight: 800 }}>→</span>
+                        <span style={{ fontWeight: 700, color: '#f8fafc' }}>{h.to}{toDef ? ` ${toDef.nameKo}` : ''}</span>
+                        <span className={`badge ${kindMeta.cls}`}>{kindMeta.label}</span>
+                        <span style={{ color: 'var(--text-secondary)' }}>{h.reason}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {revealedHidden.length > 0 && (
+                <div id="player-revealed-hidden-traits" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <span style={{ fontSize: 12, fontWeight: 800, color: '#fde68a' }}>🔓 발동 확인된 숨은 기질</span>
+                  {revealedHidden.map((hd) => {
+                    const def = HIDDEN_ARCHETYPE_BY_CODE[hd.code];
+                    if (!def) return null;
+                    return (
+                      <div key={hd.code} style={{ fontSize: 11.5, padding: '6px 10px', borderRadius: 6, background: 'rgba(253, 185, 39, 0.08)', border: '1px solid rgba(253, 185, 39, 0.3)', color: 'var(--text-secondary)' }}>
+                        <b style={{ color: '#fdb927' }}>{def.nameKo}</b> · {def.effect}
+                        {hd.revealedDate ? <span style={{ color: 'var(--text-muted)' }}> · {hd.revealedDate} 확인</span> : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 

@@ -741,6 +741,8 @@ export function finalizeFaSigningOnState(params: {
     hiddenProfile: fa.hiddenProfile,
     injury: null,
     rookieMeta: fa.rookieMeta,
+    archetypeState: fa.archetypeState,
+    hiddenArchetypes: fa.hiddenArchetypes,
     fatigue: 0,
     loadManagement: 'normal',
     contractHistory: [

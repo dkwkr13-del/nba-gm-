@@ -720,7 +720,8 @@ export function buildInitialRookieCeiling(
     draftYear,
     draftPick,
     yearsPro: 0,
-    trueCeiling: prospect.potential,
+    // Phase 22: 진짜 실링 = 비공개 잠재력(붐/버스트 반영). 초기 추정치는 스카우팅 예상치 기반.
+    trueCeiling: prospect.hiddenProfile?.potential ?? prospect.potential,
     initialEstimate,
     currentEstimate: initialEstimate,
     confidenceStage: '초기 윤곽 (1년차)',
@@ -743,7 +744,7 @@ export function advanceRookieCeilingForNewSeason(
 
   // Slightly adapt trueCeiling based on breakout or stagnation
   const adjustedCeiling = Math.max(
-    newOvr + 1,
+    newOvr,
     Math.min(98, prev.trueCeiling + (ovrDelta >= 4 ? 1 : ovrDelta <= 0 && nextYears <= 2 ? -1 : 0))
   );
 

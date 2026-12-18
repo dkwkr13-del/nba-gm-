@@ -13,7 +13,7 @@ import {
   evolvePlayerBadgesOnProgression,
   SUB_RATING_FIELDS,
 } from './badgeEngine';
-import { assignPlayerArchetypes } from './archetypeEngine';
+import { resolvePlayerArchetypes } from './archetypeEngine';
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, Math.round(v)));
@@ -26,7 +26,7 @@ function clamp(v: number, lo: number, hi: number): number {
 export function classifyAgingArchetype(player: Player): AgingArchetype {
   if (player.subRatings && player.hiddenProfile) {
     // 문서(§29·§95·§96) 기반 Primary 아키타입 → 5대 에이징 곡선 클래스로 매핑
-    return assignPlayerArchetypes(player).primary.agingClass;
+    return resolvePlayerArchetypes(player).primary.agingClass;
   }
 
   // Legacy fallback for simplified test mocks without 2K subRatings
@@ -225,6 +225,10 @@ export interface RealisticProgressionResult {
   appliedMajorInjuryPenalty: boolean;
   hadAgingCliff: boolean;
   trajectory: ProgressionTrajectory;
+  /** Phase 22: 이번 오프시즌 발동된 히든 아키타입 코드 (HD-05 레이트 블루머 등) */
+  hiddenTriggered: string[];
+  /** Phase 22: 진짜 잠재력(히든) 한계에 도달해 성장이 멈췄는지 */
+  hitPotentialCap: boolean;
 }
 
 /**
@@ -247,6 +251,10 @@ export function computeRealisticPlayerProgression(params: {
   seasonGp?: number;
   gLeagueGp?: number;
   rng?: () => number;
+  /** Phase 22: 선수 보유 히든 아키타입 코드 (HD-05/06 성장 이벤트) */
+  hiddenCodes?: string[];
+  /** Phase 22: 팀에 HD-13 멘토 촉매자(30+ 베테랑) 존재 → 25세 이하 성장 가속 */
+  mentorBoost?: boolean;
 }): RealisticProgressionResult {
   const { player } = params;
   const rand = params.rng ?? Math.random;
@@ -307,13 +315,17 @@ export function computeRealisticPlayerProgression(params: {
 
   let reasonLabel = '전성기 기량 유지';
   let trajectory: ProgressionTrajectory = 'prime';
+  const hiddenCodes = params.hiddenCodes ?? [];
+  const hiddenTriggered: string[] = [];
+  let hitPotentialCap = false;
+  let lateBloomerHd = false;
+  // 진짜 잠재력(히든) — 드래프트 템플릿(SS/AS/RP)과 무관하게 붐/버스트가 반영된 값
+  const trueCeiling = Math.max(hiddenProfile.potential, player.rookieMeta?.trueCeiling ?? 0);
+  const mentorBoost = Boolean(params.mentorBoost) && nextAge <= 25;
 
   // ---------------- PHASE 1: ULTRA-HIGH-VARIANCE YOUTH (AGE <= 24) ----------------
   if (nextAge <= 24) {
-    const potGap = Math.max(
-      0,
-      Math.max(hiddenProfile.potential, player.rookieMeta?.trueCeiling ?? 0) - player.ovr
-    );
+    const potGap = Math.max(0, trueCeiling - player.ovr);
     const ethicNorm = (hiddenProfile.workEthic - 78) / 20; // ~ -1.0 .. +1.0
 
     // Base probabilities: Bust 12~15%, Breakout 11~15%, Steady ~50%, Plateau ~22%
@@ -329,7 +341,9 @@ export function computeRealisticPlayerProgression(params: {
             12.0 +
               ethicNorm * 3.5 +
               facilityYouthBonus * 2.0 +
-              (potGap >= 8 ? 4.0 : 0) -
+              (potGap >= 8 ? 4.0 : 0) +
+              (potGap >= 12 && nextAge <= 23 ? 4.0 : 0) +
+              (mentorBoost ? 4.0 : 0) -
               (hasBenchDnpRust ? 8.0 : 0),
             3,
             24
@@ -343,7 +357,7 @@ export function computeRealisticPlayerProgression(params: {
 
     if (roll < breakoutProb) {
       trajectory = 'breakout';
-      baseGrowth = nextAge <= 22 ? (potGap >= 8 ? 4 : 3) : 3;
+      baseGrowth = nextAge <= 22 ? (potGap >= 12 ? 5 : potGap >= 8 ? 4 : 3) : potGap >= 12 ? 4 : 3;
       if (player.ovr >= 88) baseGrowth = Math.min(baseGrowth, 2);
       reasonLabel =
         player.rookieMeta && player.rookieMeta.yearsPro < 4
@@ -353,7 +367,7 @@ export function computeRealisticPlayerProgression(params: {
             : '유망주 브레이크아웃 급성장';
     } else if (roll < steadyEnd) {
       trajectory = 'steady';
-      baseGrowth = nextAge <= 22 && potGap >= 5 ? 2 : 1;
+      baseGrowth = (nextAge <= 22 && potGap >= 5) || potGap >= 12 ? 2 : 1;
       if (player.ovr >= 91) baseGrowth = rand() < 0.35 ? 1 : 0;
       else if (player.ovr >= 86) baseGrowth = Math.min(baseGrowth, 1);
       reasonLabel =
@@ -375,6 +389,17 @@ export function computeRealisticPlayerProgression(params: {
       reasonLabel = hasBenchDnpRust
         ? '출전 시간 부족 · 성장 정체'
         : '성장 정체기 (전술·경험 축적)';
+    }
+
+    // Phase 22: 진짜 잠재력 한계 도달 → 성장 정지 (SS/AS 템플릿이어도 잠재력이 낮으면 여기서 멈춤)
+    if (potGap <= 0 && baseGrowth > 0) {
+      baseGrowth = 0;
+      trajectory = 'plateau';
+      hitPotentialCap = true;
+      reasonLabel = '잠재력 한계 도달 · 성장 정체';
+    }
+    if (mentorBoost && baseGrowth > 0) {
+      reasonLabel = `${reasonLabel} · 베테랑 멘토 효과`;
     }
 
     const coachPlus = devBoost > 0 && baseGrowth > 0 && rand() < 0.45 ? 1 : 0;
@@ -402,6 +427,12 @@ export function computeRealisticPlayerProgression(params: {
   }
   // ---------------- PHASE 2: PRIME PEAK & RARE LATE BLOOMERS (AGE 25..29) ----------------
   else if (nextAge <= 29) {
+    // Phase 22 HD-05 레이트 블루머: 26~29세 특정 오프시즌 1회성 급성장 (+4~6)
+    const hd05 = hiddenCodes.includes('HD-05') && nextAge >= 26 && !hasBenchDnpRust;
+    if (hd05 && rand() < 0.45) {
+      lateBloomerHd = true;
+      hiddenTriggered.push('HD-05');
+    }
     const lateBloomEligible =
       nextAge <= 27 &&
       player.ovr <= 82 &&
@@ -410,16 +441,19 @@ export function computeRealisticPlayerProgression(params: {
       !hasBenchDnpRust;
     const lateBloomProb = lateBloomEligible ? 0.075 + (hiddenProfile.workEthic - 82) * 0.003 + facilityYouthBonus * 0.015 : 0;
 
-    if (lateBloomEligible && rand() < lateBloomProb) {
+    if (lateBloomerHd || (lateBloomEligible && rand() < lateBloomProb)) {
       trajectory = 'late_bloomer';
-      reasonLabel = '대기만성형 늦깎이 급상승 (버틀러·브런슨형)';
+      reasonLabel = lateBloomerHd
+        ? '숨은 기질 각성 · 레이트 블루머 급성장 (HD)'
+        : '대기만성형 늦깎이 급상승 (버틀러·브런슨형)';
+      const hdExtra = lateBloomerHd ? 2 : 0;
       for (const field of SUB_RATING_FIELDS) {
         if (field.agingClass === 'athletic') {
           addSub(field.key, rand() < 0.5 ? 1 : 0);
         } else if (field.agingClass === 'skill') {
-          addSub(field.key, 3 + (rand() < 0.45 ? 1 : 0));
+          addSub(field.key, 3 + hdExtra + (rand() < 0.45 ? 1 : 0));
         } else {
-          addSub(field.key, 2 + (rand() < 0.5 ? 1 : 0));
+          addSub(field.key, 2 + hdExtra + (rand() < 0.5 ? 1 : 0));
         }
       }
     } else {
@@ -543,6 +577,14 @@ export function computeRealisticPlayerProgression(params: {
     reasonLabel = `${reasonLabel} · 대형 부상 여파`;
   }
 
+  // Phase 22 HD-06 원이어 원더: 계약해 종료 후 반동 하락 (스킬 -2)
+  if (hiddenCodes.includes('HD-06') && player.isExpiring) {
+    for (const field of SUB_RATING_FIELDS) {
+      if (field.agingClass === 'skill') addSub(field.key, -2);
+    }
+    reasonLabel = `${reasonLabel} · 계약해 이후 반동`;
+  }
+
   const nextMasterFromSub = aggregateMasterRatings(nextSub);
   const { nextBadges, badgeChanges } = evolvePlayerBadgesOnProgression(
     origBadges,
@@ -560,17 +602,22 @@ export function computeRealisticPlayerProgression(params: {
     nextRatings = nextMasterFromSub;
     const rawOvr = computeOvrBreakdown(nextSub, nextBadges, player.pos).totalOvr;
     // Guard single-summer delta into realistic NBA envelope
-    const maxUp = trajectory === 'breakout' || trajectory === 'late_bloomer' ? 5 : 3;
+    const maxUp = lateBloomerHd ? 6 : trajectory === 'breakout' || trajectory === 'late_bloomer' ? 5 : 3;
     const maxDown = hadAgingCliff ? 7 : trajectory === 'bust' ? 3 : nextAge >= 35 ? 5 : 4;
     let clampedOvr = clamp(rawOvr, Math.max(60, player.ovr - maxDown), Math.min(98, player.ovr + maxUp));
 
     // Guarantee authentic visible outcome on cliff / late bloomer / bust
     if (hadAgingCliff && player.ovr - clampedOvr < 5) {
       clampedOvr = Math.max(60, player.ovr - 5);
-    } else if (trajectory === 'late_bloomer' && clampedOvr - player.ovr < 3) {
-      clampedOvr = Math.min(92, player.ovr + 3);
+    } else if (trajectory === 'late_bloomer' && clampedOvr - player.ovr < (lateBloomerHd ? 4 : 3)) {
+      clampedOvr = Math.min(92, player.ovr + (lateBloomerHd ? 4 : 3));
     } else if (trajectory === 'bust' && clampedOvr >= player.ovr) {
       clampedOvr = Math.max(60, player.ovr - 1);
+    }
+    // Phase 22: 24세 이하 성장은 진짜 잠재력(히든)을 넘지 못함
+    if (nextAge <= 24 && trueCeiling > 0 && clampedOvr > Math.max(player.ovr, trueCeiling)) {
+      clampedOvr = Math.max(player.ovr, trueCeiling);
+      hitPotentialCap = true;
     }
     nextOvr = clampedOvr;
   } else {
@@ -641,5 +688,7 @@ export function computeRealisticPlayerProgression(params: {
     appliedMajorInjuryPenalty: hadMajorInjury,
     hadAgingCliff,
     trajectory,
+    hiddenTriggered,
+    hitPotentialCap,
   };
 }

@@ -1286,7 +1286,9 @@ export function OffseasonTab() {
                   const b = getConfidenceBadge(selectedReport, selectedTracking?.name ?? null);
                   return <span className={`badge ${b.className}`}>{b.label}</span>;
                 })()}
-                <span className="badge badge-muted">아키타입: {selectedProspect.archetype}</span>
+                <span className="badge badge-muted" title="템플릿 등급(SS/AS/RP)과 실제 성장 상한은 별개입니다">
+                  예상 스타일: {selectedProspect.archetype} · 성공 보장 아님
+                </span>
                 {selectedDrafted && (
                   <span className="badge badge-red">
                     {selectedDrafted.round}R #{selectedDrafted.pickNumber} {selectedDrafted.teamId} 지명 완료

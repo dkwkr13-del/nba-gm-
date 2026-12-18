@@ -260,6 +260,11 @@ export function PreseasonProgressionCard({ compact = false }: { compact?: boolea
                             {getAgingArchetypeLabel(c.agingArchetype)}
                           </span>
                         )}
+                        {c.archetypeChange && (
+                          <span className="badge badge-amber" style={{ fontSize: 9.5 }} title="시즌 종료 아키타입 전환">
+                            🧬 {c.archetypeChange}
+                          </span>
+                        )}
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
                         {c.reasonLabel}

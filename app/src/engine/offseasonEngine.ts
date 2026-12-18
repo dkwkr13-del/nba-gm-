@@ -20,7 +20,16 @@ import {
   computeFaMarketSalary,
 } from './freeAgencyEngine';
 import { computeTeamStaffSynergy } from './frontOfficeEngine';
+import { evolvePlayerArchetype } from './archetypeEngine';
+import { hydrateDraftClassArchetypes } from './draftArchetypeEngine';
+import { getLatentHiddenArchetypes, hasHiddenArchetype, recordHiddenActivation } from './hiddenArchetypeEngine';
 import { computeRealisticPlayerProgression } from './progressionEngine';
+
+/** Phase 22: 2K 프로필이 있는 선수만 HD 코드 조회 (레거시 목 선수 제외) */
+function hiddenCodesOf(p: Pick<Player, 'subRatings' | 'hiddenArchetypes'> & Player): string[] {
+  if (!p.subRatings && !p.hiddenArchetypes) return [];
+  return getLatentHiddenArchetypes(p).map((h) => h.code);
+}
 import { advanceRookieCeilingForNewSeason, buildInitialRookieCeiling } from './scoutingEngine';
 
 // 2026-27 rookie scale 1st round salaries (120% scale, picks 1..30)
@@ -457,6 +466,9 @@ export function prospectToPlayer(
     isExpiring: false,
     ovr: prospect.ovr,
     ratings: prospect.ratings,
+    subRatings: prospect.subRatings,
+    badges: prospect.badges,
+    hiddenProfile: prospect.hiddenProfile ? { ...prospect.hiddenProfile, tendencies: { ...prospect.hiddenProfile.tendencies } } : undefined,
     injury: null,
     rookieMeta: buildInitialRookieCeiling(prospect, draftYear, isUdfa ? 61 : pickNumber),
     fatigue: 0,
@@ -473,7 +485,10 @@ export function prospectToPlayer(
     ],
   };
   const hydrated = ensurePlayer2KProfile(rookieSeed);
-  hydrated.hiddenProfile.potential = Math.max(hydrated.hiddenProfile.potential, prospect.potential);
+  if (!prospect.hiddenProfile) {
+    // 레거시(아키타입 미적용) 신인: 기존 규칙 유지
+    hydrated.hiddenProfile.potential = Math.max(hydrated.hiddenProfile.potential, prospect.potential);
+  }
   return {
     ...rookieSeed,
     subRatings: hydrated.subRatings,
@@ -551,7 +566,8 @@ export function generateFutureDraftClass(draftYear: number): DraftProspect[] {
       },
     });
   }
-  return list;
+  // Phase 22: 아키타입 템플릿 + 30종 세부 능력치 + 비공개 붐/버스트 잠재력
+  return hydrateDraftClassArchetypes(list, draftYear, { respectDocCodes: false });
 }
 
 /**
@@ -600,6 +616,7 @@ export function rolloverToNextSeason(
   const retiredPlayers: { id: string; name: string; teamId: string; ovr: number }[] = [];
   const progressionChanges: PlayerProgressionChange[] = [];
   const nextFAs: FreeAgent[] = [];
+  const nextSeasonLabel = `${nextYearStart}-${String((nextYearStart + 1) % 100).padStart(2, '0')}`;
   for (const f of freeAgents) {
     const pseudoPlayer: Player = {
       id: f.id,
@@ -618,14 +635,22 @@ export function rolloverToNextSeason(
       hiddenProfile: f.hiddenProfile,
       injury: null,
       rookieMeta: f.rookieMeta,
+      archetypeState: f.archetypeState,
+      hiddenArchetypes: f.hiddenArchetypes,
     };
-    const faProg = computeRealisticPlayerProgression({ player: pseudoPlayer });
+    const faProg = computeRealisticPlayerProgression({ player: pseudoPlayer, hiddenCodes: hiddenCodesOf(pseudoPlayer) });
     if (faProg.shouldRetire) continue;
 
     const nextAge = f.age + 1;
     const nextOvr = faProg.nextOvr;
     const nextAsking = computeFaMarketSalary(nextOvr, nextAge, newCba);
     const nextRookieMeta = advanceRookieCeilingForNewSeason(pseudoPlayer, nextOvr, faProg.ovrDelta);
+    const faEvo = evolvePlayerArchetype(
+      pseudoPlayer,
+      { ...pseudoPlayer, age: nextAge, ovr: nextOvr, ratings: faProg.nextRatings, subRatings: faProg.nextSubRatings, badges: faProg.nextBadges },
+      nextSeasonLabel
+    );
+    const faHidden = pseudoPlayer.hiddenArchetypes ?? (hiddenCodesOf(pseudoPlayer).length > 0 ? getLatentHiddenArchetypes(pseudoPlayer) : undefined);
     nextFAs.push({
       ...f,
       age: nextAge,
@@ -649,6 +674,8 @@ export function rolloverToNextSeason(
       renounced: false,
       priorities: buildFaPriorityProfile(f.id, nextOvr, nextAge, false),
       rookieMeta: nextRookieMeta,
+      archetypeState: faEvo.state,
+      hiddenArchetypes: faHidden,
     });
   }
 
@@ -660,6 +687,11 @@ export function rolloverToNextSeason(
         ? 1
         : 0;
     const keptPlayers: Player[] = [];
+    // Phase 22 HD-13 멘토 촉매자: 30세+ 베테랑 보유 시 팀 25세 이하 성장 가속
+    const mentor = t.players.find(
+      (mp) => mp.age >= 30 && (mp.subRatings || mp.hiddenArchetypes) && hasHiddenArchetype(mp, 'HD-13')
+    );
+    let mentorUsed = false;
     for (const p of t.players) {
       const nextAge = p.age + 1;
       const st = statsMap?.[p.id];
@@ -672,7 +704,10 @@ export function rolloverToNextSeason(
         seasonMpg,
         seasonGp,
         gLeagueGp: p.gLeagueStats?.gp ?? 0,
+        hiddenCodes: hiddenCodesOf(p),
+        mentorBoost: Boolean(mentor) && mentor!.id !== p.id,
       });
+      if (mentor && mentor.id !== p.id && nextAge <= 25 && prog.ovrDelta > 0) mentorUsed = true;
 
       if (prog.shouldRetire) {
         retiredNames.push(`${p.name} (${t.abbr})`);
@@ -728,6 +763,16 @@ export function rolloverToNextSeason(
 
       const rolloverContract = resolveContractOnSeasonRollover(p, nextYearStart, newCba);
 
+      // Phase 22: 시즌 종료 아키타입 진화 (성장·쇠퇴 반영) + HD 기록 유지
+      const evo = evolvePlayerArchetype(
+        p,
+        { ...p, age: nextAge, ovr: nextOvr, ratings: prog.nextRatings, subRatings: prog.nextSubRatings, badges: prog.nextBadges },
+        nextSeasonLabel
+      );
+      const carriedHidden: Player = { ...p };
+      if (hiddenCodesOf(p).length > 0) carriedHidden.hiddenArchetypes = getLatentHiddenArchetypes(p);
+      for (const code of prog.hiddenTriggered) recordHiddenActivation(carriedHidden, code, `${nextYearStart}-07-01`);
+
       if (rolloverContract.becomesFreeAgent && !p.isTwoWay) {
         const faMeta = buildExpiringFreeAgentMeta({ ...p, ovr: nextOvr }, t.id, newCba);
         nextFAs.push({
@@ -756,11 +801,13 @@ export function rolloverToNextSeason(
           renounced: false,
           priorities: faMeta.priorities,
           rookieMeta: nextRookieMeta,
+          archetypeState: evo.state,
+          hiddenArchetypes: carriedHidden.hiddenArchetypes,
         });
         continue;
       }
 
-      if (actualDelta !== 0 || prog.badgeChanges.length > 0 || t.id === options?.userTeamId) {
+      if (actualDelta !== 0 || prog.badgeChanges.length > 0 || evo.label || t.id === options?.userTeamId) {
         progressionChanges.push({
           playerId: p.id,
           name: p.name,
@@ -775,6 +822,7 @@ export function rolloverToNextSeason(
           ratingDiffSummary: prog.ratingDiffSummary,
           agingArchetype: prog.agingArchetype,
           badgeChanges: prog.badgeChanges.length > 0 ? prog.badgeChanges : undefined,
+          archetypeChange: evo.label ?? undefined,
         });
       }
 
@@ -799,7 +847,13 @@ export function rolloverToNextSeason(
         ratings: prog.nextRatings,
         subRatings: prog.nextSubRatings,
         badges: prog.nextBadges,
+        archetypeState: evo.state,
+        hiddenArchetypes: carriedHidden.hiddenArchetypes,
       });
+    }
+    if (mentor && mentorUsed) {
+      const kept = keptPlayers.find((kp) => kp.id === mentor.id);
+      if (kept) recordHiddenActivation(kept, 'HD-13', `${nextYearStart}-07-01`);
     }
 
     const newPayroll = keptPlayers.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
@@ -903,6 +957,8 @@ export function fillUnderstaffedAiRosters(
         hiddenProfile: fa.hiddenProfile,
         injury: null,
         rookieMeta: fa.rookieMeta,
+        archetypeState: fa.archetypeState,
+        hiddenArchetypes: fa.hiddenArchetypes,
       });
       stdCount += 1;
     }

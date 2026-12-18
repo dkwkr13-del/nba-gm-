@@ -1,6 +1,6 @@
 import type { FreeAgent, Player, PlayerSubRatings } from '../types/game';
 import { BADGE_TIER_META, ensurePlayer2KProfile } from './badgeEngine';
-import { assignPlayerArchetypes } from './archetypeEngine';
+import { resolvePlayerArchetypes } from './archetypeEngine';
 import { classifyAgingArchetype } from './progressionEngine';
 
 /**
@@ -106,7 +106,7 @@ function buildContext(subject: FilterableSubject): FilterContext {
     primaryCode: '',
     secondaryCode: null,
   };
-  const assigned = assignPlayerArchetypes(pseudo);
+  const assigned = resolvePlayerArchetypes(pseudo);
   ctx.primaryCode = assigned.primary.code;
   ctx.secondaryCode = assigned.secondary?.code ?? null;
   ctxCache.set(subject, ctx);

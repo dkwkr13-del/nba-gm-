@@ -1,4 +1,12 @@
-import type { AgingArchetype, FreeAgent, Player, PlayerSubRatings, PlayerTendencies } from '../types/game';
+import type {
+  AgingArchetype,
+  ArchetypeTransition,
+  FreeAgent,
+  Player,
+  PlayerArchetypeState,
+  PlayerSubRatings,
+  PlayerTendencies,
+} from '../types/game';
 import { ensurePlayer2KProfile } from './badgeEngine';
 
 /**
@@ -325,4 +333,307 @@ export function rankArchetypeFits(player: ArchetypeSubject | FreeAgent): { code:
   return ARCHETYPE_CATALOG.map((a) => ({ code: a.code, fit: toFit(archetypeDistance(a, ctx, groups)) }))
     .filter((x) => x.fit > 0)
     .sort((a, b) => b.fit - a.fit);
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Phase 22-A. 시즌 고정 아키타입 상태 (§15 진화 경로) — 시즌 종료 시에만 전환
+// ════════════════════════════════════════════════════════════════════════════
+
+type ResolvableSubject = (ArchetypeSubject | FreeAgent) & { archetypeState?: PlayerArchetypeState };
+
+const resolvedCache = new WeakMap<object, ArchetypeAssignment>();
+
+/**
+ * 표시 · 경기 엔진 · 에이징 분류에 쓰는 '현재 시즌' 아키타입.
+ * - `archetypeState`(직전 오프시즌에 확정)가 있으면 그것을 그대로 사용 → 시즌 중 훈련으로 능력치가 바뀌어도 고정
+ * - 없으면(개막 시즌 · 신규 선수) 현재 능력치로 즉시 산출
+ */
+export function resolvePlayerArchetypes(player: ResolvableSubject): ArchetypeAssignment {
+  const cached = resolvedCache.get(player);
+  if (cached) return cached;
+  const live = assignPlayerArchetypes(player);
+  const st = player.archetypeState;
+  let result = live;
+  if (st && ARCHETYPE_BY_CODE[st.primary]) {
+    const fits = new Map(rankArchetypeFits(player).map((f) => [f.code, f.fit]));
+    const primary = ARCHETYPE_BY_CODE[st.primary];
+    const secondary = st.secondary ? ARCHETYPE_BY_CODE[st.secondary] ?? null : null;
+    result = {
+      primary,
+      primaryFit: fits.get(primary.code) ?? live.primaryFit,
+      secondary,
+      secondaryFit: secondary ? fits.get(secondary.code) ?? 0 : 0,
+      tier: st.tier,
+    };
+  }
+  resolvedCache.set(player, result);
+  return result;
+}
+
+/** §15 [아키타입 진화 경로] 표의 공식 전환 사유 */
+const DOC_TRANSITION_REASONS: Record<string, string> = {
+  'AS-04>AS-12': '§15 나이 32+ · 운동능력 하락 · 3점 B+ 유지 → 플로어 스페이서 전환',
+  'SS-01>SS-02': '§15 34세+ · 볼륨 감소 수용 · BQ S → 포인트 갓 전환',
+  'AS-09>AS-03': '§15 3점 훈련 성공 · 기동력 향상 → 스트레치 빅 전환',
+  'RP-05>RP-01': '§15 Work Ethic S · 3점 C→B+ 개발 → 3&D 스페셜리스트 전환',
+  'AS-02>SS-02': '§15 30세+ · 패스 우선 운영으로 진화 → 포인트 갓',
+  'RP-15>AS-04': '§15 원석 운동능력 유망주 3시즌 개발 성공 → 슬래셔',
+  'RP-15>AS-01': '§15 원석 운동능력 유망주 3시즌 개발 성공 → 엘리트 3&D 윙',
+  'SS-08>AS-08': '§15 35세+ · 운동능력 급락 → 포인트 포워드로 역할 전환',
+  'AS-13>AS-03': '§15 슈팅 개발 성공(3PT C+) → 스트레치 빅 전환',
+  'RP-07>RP-01': '§15 수비 집중 훈련 + 3점 유지 → 3&D 스페셜리스트 전환',
+  'AS-14>AS-02': '§15 득점 능력치 급성장 → 스코어링 포인트가드 전환',
+};
+
+const CATEGORY_KO: Record<ArchetypeCategory, string> = {
+  FIN: '마무리',
+  SHT: '슈팅',
+  PLY: '플레이메이킹',
+  DEF: '수비',
+  ATH: '운동능력',
+  IQ: 'BQ',
+};
+
+/** 프라이머리 교체 히스테리시스: 같은 계층 내 전환은 새 적합도가 이 값 이상 높아야 함 (시즌마다 들쭉날쭉 방지) */
+export const ARCHETYPE_EVOLVE_MARGIN = 6;
+/** 계층 강등 히스테리시스: 계층 기준 OVR 보다 이만큼 더 떨어져야 강등 */
+export const ARCHETYPE_DEMOTE_BUFFER = 1;
+
+export interface ArchetypeEvolutionResult {
+  state: PlayerArchetypeState;
+  transition: ArchetypeTransition | null;
+  label: string | null;
+}
+
+const TIER_RANK: Record<ArchetypeTier, number> = { RP: 0, AS: 1, SS: 2 };
+
+/**
+ * 시즌 종료(오프시즌 롤오버) 시 성장·쇠퇴 결과로 아키타입 전환을 판정한다.
+ * @param prev  롤오버 직전 선수 (지난 시즌 능력치 · 저장된 상태)
+ * @param next  성장/쇠퇴가 반영된 선수 (새 능력치 · 새 나이 · 새 OVR)
+ */
+export function evolvePlayerArchetype(
+  prev: ResolvableSubject,
+  next: ResolvableSubject,
+  season: string
+): ArchetypeEvolutionResult {
+  const before = resolvePlayerArchetypes(prev);
+  const liveNext = assignPlayerArchetypes({ ...next, archetypeState: undefined } as ResolvableSubject);
+  const fitsNext = new Map(rankArchetypeFits(next).map((f) => [f.code, f.fit]));
+
+  // 1) 계층 판정 (강등은 버퍼 적용)
+  let tier = liveNext.tier;
+  if (TIER_RANK[tier] < TIER_RANK[before.tier]) {
+    const keepThreshold = before.tier === 'SS' ? ARCHETYPE_TIER_OVR.SS : ARCHETYPE_TIER_OVR.AS;
+    if (next.ovr >= keepThreshold - ARCHETYPE_DEMOTE_BUFFER - TIER_PROMOTION_MARGIN && before.tier !== 'SS') {
+      tier = before.tier;
+    } else if (before.tier === 'SS' && next.ovr >= ARCHETYPE_TIER_OVR.SS - ARCHETYPE_DEMOTE_BUFFER) {
+      tier = before.tier;
+    }
+  }
+
+  // 2) 프라이머리 판정
+  let primary: ArchetypeDef;
+  let secondary: ArchetypeDef | null;
+  const prevFitNow = fitsNext.get(before.primary.code) ?? 0;
+  if (tier === liveNext.tier) {
+    primary = liveNext.primary;
+    secondary = liveNext.secondary;
+    // 같은 계층에서 기존 프라이머리가 여전히 유효하면 히스테리시스 적용
+    const forcedBallHog = primary.code === 'RP-16';
+    if (
+      !forcedBallHog &&
+      before.tier === tier &&
+      primary.code !== before.primary.code &&
+      prevFitNow > 0 &&
+      (fitsNext.get(primary.code) ?? 0) - prevFitNow < ARCHETYPE_EVOLVE_MARGIN
+    ) {
+      primary = before.primary;
+      secondary = liveNext.secondary && liveNext.secondary.code !== primary.code ? liveNext.secondary : before.secondary;
+    }
+  } else {
+    // 강등 버퍼로 계층을 유지한 경우: 그 계층에서 가장 적합한 아키타입 (기존 우선)
+    const inTier = rankArchetypeFits(next)
+      .map((f) => ({ def: ARCHETYPE_BY_CODE[f.code], fit: f.fit }))
+      .filter((x) => x.def.tier === tier);
+    const keep = inTier.find((x) => x.def.code === before.primary.code);
+    const best = inTier[0];
+    primary = keep && (!best || best.fit - keep.fit < ARCHETYPE_EVOLVE_MARGIN) ? keep.def : best?.def ?? before.primary;
+    secondary = before.secondary && before.secondary.code !== primary.code ? before.secondary : null;
+  }
+  if (secondary && secondary.code === primary.code) secondary = null;
+
+  const prevState = prev.archetypeState;
+  const history = [...(prevState?.history ?? [])];
+  let transition: ArchetypeTransition | null = null;
+  let label: string | null = null;
+
+  if (primary.code !== before.primary.code) {
+    const kind: ArchetypeTransition['kind'] =
+      TIER_RANK[tier] > TIER_RANK[before.tier] ? 'tier_up' : TIER_RANK[tier] < TIER_RANK[before.tier] ? 'tier_down' : 'evolve';
+    const docReason = DOC_TRANSITION_REASONS[`${before.primary.code}>${primary.code}`];
+    let reason = docReason ?? '';
+    if (!reason) {
+      const prevCats = computeArchetypeCategories(ensurePlayer2KProfile(prev as Player).subRatings);
+      const nextCats = computeArchetypeCategories(ensurePlayer2KProfile(next as Player).subRatings);
+      const deltas = ARCHETYPE_CATEGORIES.map((c) => ({ c, d: nextCats[c] - prevCats[c] })).sort(
+        (a, b) => Math.abs(b.d) - Math.abs(a.d)
+      );
+      const top = deltas[0];
+      const driver =
+        top && Math.abs(top.d) >= 1
+          ? `${CATEGORY_KO[top.c]} ${top.d > 0 ? '+' : ''}${top.d.toFixed(1)}`
+          : '역할 재정의';
+      reason =
+        kind === 'tier_up'
+          ? `성장 승격 (${ARCHETYPE_TIER_META[tier].label} 계층 진입 · ${driver})`
+          : kind === 'tier_down'
+            ? `쇠퇴 강등 (${ARCHETYPE_TIER_META[tier].label} 계층 · ${driver})`
+            : `플레이스타일 진화 (${driver})`;
+    }
+    transition = { season, from: before.primary.code, to: primary.code, kind, reason };
+    history.push(transition);
+    label = `${formatArchetypeLabel(before.primary)} → ${formatArchetypeLabel(primary)} · ${reason}`;
+  }
+
+  const state: PlayerArchetypeState = {
+    primary: primary.code,
+    secondary: secondary?.code ?? null,
+    tier,
+    since: transition ? season : prevState?.since ?? season,
+    history: history.slice(-8),
+  };
+  return { state, transition, label };
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Phase 22-B. 아키타입 경기 엔진 효과 — Primary 100% · Secondary 50% (§29 가중치 규칙)
+// ════════════════════════════════════════════════════════════════════════════
+
+/**
+ * 경기 엔진 보정치.
+ * - usage: 득점 점유 배수 증감 / three·rim: 슛 선택 비중 증감(절대값) / ftRate: 자유투 유도 배수 증감
+ * - fgPct·threePct: 성공률 가산 / ast·reb·stl·blk: 생산 배수 증감
+ * - off·def: 팀 전력 기여(능력치 포인트) / clutch: 플레이오프·클러치 가산(능력치 포인트)
+ */
+export interface ArchetypeMatchEffect {
+  usage: number;
+  three: number;
+  rim: number;
+  ftRate: number;
+  fgPct: number;
+  threePct: number;
+  ast: number;
+  reb: number;
+  stl: number;
+  blk: number;
+  off: number;
+  def: number;
+  clutch: number;
+}
+
+const ZERO_EFFECT: ArchetypeMatchEffect = {
+  usage: 0,
+  three: 0,
+  rim: 0,
+  ftRate: 0,
+  fgPct: 0,
+  threePct: 0,
+  ast: 0,
+  reb: 0,
+  stl: 0,
+  blk: 0,
+  off: 0,
+  def: 0,
+  clutch: 0,
+};
+
+const fx = (e: Partial<ArchetypeMatchEffect>): ArchetypeMatchEffect => ({ ...ZERO_EFFECT, ...e });
+
+export const ARCHETYPE_MATCH_EFFECTS: Record<string, ArchetypeMatchEffect> = {
+  // ── SS ──
+  'SS-01': fx({ usage: 0.14, fgPct: 0.012, threePct: 0.008, off: 1.2, clutch: 1.0 }),
+  'SS-02': fx({ usage: -0.04, ast: 0.28, off: 1.0, clutch: 0.6 }),
+  'SS-03': fx({ ast: 0.15, stl: 0.1, blk: 0.1, off: 0.3, def: 1.4 }),
+  'SS-04': fx({ usage: 0.12, fgPct: 0.018, ftRate: 0.1, off: 1.1 }),
+  'SS-05': fx({ usage: 0.06, fgPct: 0.006, off: 0.6, clutch: 2.0 }),
+  'SS-06': fx({ rim: 0.12, three: -0.1, fgPct: 0.02, ftRate: 0.22, reb: 0.1, off: 1.0 }),
+  'SS-07': fx({ usage: 0.1, fgPct: 0.01, threePct: 0.01, off: 1.0 }),
+  'SS-08': fx({ stl: 0.12, off: 0.6, def: 1.2 }),
+  'SS-09': fx({ usage: 0.08, three: 0.14, threePct: 0.02, off: 1.2 }),
+  'SS-10': fx({ usage: 0.12, ftRate: 0.1, fgPct: 0.006, off: 0.8, clutch: 0.8 }),
+  'SS-11': fx({ rim: 0.16, three: -0.18, fgPct: 0.03, ftRate: 0.2, reb: 0.15, off: 0.8 }),
+  'SS-12': fx({ usage: -0.02, ast: 0.32, reb: 0.08, off: 1.1 }),
+  'SS-13': fx({ ast: 0.2, reb: 0.2, off: 0.9 }),
+  'SS-14': fx({ usage: 0.14, fgPct: 0.01, off: 1.0, def: -1.2 }),
+  'SS-15': fx({ usage: -0.1, three: -0.06, stl: 0.2, blk: 0.1, off: -0.4, def: 1.8 }),
+  // ── AS ──
+  'AS-01': fx({ usage: -0.04, three: 0.1, threePct: 0.015, stl: 0.06, def: 0.7 }),
+  'AS-02': fx({ usage: 0.08, three: 0.04, ast: 0.08, off: 0.6 }),
+  'AS-03': fx({ three: 0.14, rim: -0.06, threePct: 0.01, reb: 0.04, off: 0.5 }),
+  'AS-04': fx({ rim: 0.12, three: -0.08, ftRate: 0.15, fgPct: 0.012, off: 0.5 }),
+  'AS-05': fx({ usage: -0.08, stl: 0.15, def: 1.2 }),
+  'AS-06': fx({ three: -0.05, fgPct: 0.008, off: 0.5, clutch: 0.6 }),
+  'AS-07': fx({ ast: 0.15, off: 0.6 }),
+  'AS-08': fx({ ast: 0.16, reb: 0.06, off: 0.5 }),
+  'AS-09': fx({ usage: -0.08, three: -0.1, blk: 0.3, reb: 0.12, def: 1.2 }),
+  'AS-10': fx({ stl: 0.08, blk: 0.08, def: 1.1 }),
+  'AS-11': fx({ usage: 0.08, fgPct: 0.006, off: 0.6, clutch: 0.5 }),
+  'AS-12': fx({ usage: -0.04, three: 0.14, threePct: 0.018, off: 0.5 }),
+  'AS-13': fx({ rim: 0.06, reb: 0.22, off: 0.3, def: 0.4 }),
+  'AS-14': fx({ ast: 0.15, off: 0.4 }),
+  'AS-15': fx({ usage: -0.04, three: 0.16, threePct: 0.02, off: 0.5 }),
+  'AS-16': fx({ stl: 0.1, off: 0.3, def: 0.7 }),
+  'AS-17': fx({ rim: 0.08, three: -0.1, fgPct: 0.012, ftRate: 0.1, off: 0.5 }),
+  // ── RP ──
+  'RP-01': fx({ usage: -0.08, three: 0.1, threePct: 0.01, def: 0.5 }),
+  'RP-02': fx({ usage: -0.04, ast: 0.12, off: 0.2 }),
+  'RP-03': fx({ usage: -0.1, three: -0.1, reb: 0.22 }),
+  'RP-04': fx({ usage: -0.12, stl: 0.08, off: -0.2, def: 0.9 }),
+  'RP-05': fx({ usage: -0.1, reb: 0.14, blk: 0.1, def: 0.4 }),
+  'RP-06': fx({ usage: -0.08, three: 0.14, threePct: 0.012 }),
+  'RP-07': fx({ usage: 0.08, off: 0.3, def: -0.2 }),
+  'RP-08': fx({ rim: 0.08, fgPct: 0.008, off: 0.3 }),
+  'RP-09': fx({ usage: -0.12, ast: 0.04, off: 0.3 }),
+  'RP-10': fx({ usage: -0.06, rim: 0.16, three: -0.15, fgPct: 0.03 }),
+  'RP-11': fx({ usage: -0.08, stl: 0.2, def: 0.6 }),
+  'RP-12': fx({ three: 0.12, rim: -0.05, threePct: 0.008, reb: -0.04 }),
+  'RP-13': fx({ usage: -0.1, reb: 0.06, stl: 0.06, off: 0.2, def: 0.3 }),
+  'RP-14': fx({ usage: -0.1, ast: 0.05, off: 0.4, def: 0.3 }),
+  'RP-15': fx({ rim: 0.08, three: -0.06, fgPct: -0.01, off: -0.2 }),
+  // §71-A 볼호그: 슛 점유율 폭증 · 어시스트 급감 · 효율 하락 → 팀 오펜스 손해
+  'RP-16': fx({ usage: 0.2, ast: -0.3, fgPct: -0.012, off: -0.6 }),
+  'RP-17': fx({ rim: 0.04, ast: 0.08, off: 0.3 }),
+  'RP-18': fx({ ftRate: 0.12, fgPct: 0.006, off: 0.3, clutch: 0.4 }),
+};
+
+/** Secondary 아키타입 효과 반영 비율 (§29: Secondary 는 Primary 효과의 50%) */
+export const SECONDARY_EFFECT_WEIGHT = 0.5;
+
+/**
+ * 리그 평균 아키타입 off/def 기여 중심값.
+ * 아키타입은 '스타일 분화'이지 리그 전체 인플레이션이 아니므로 평균값을 빼서 득점 환경(~114 PPG)을 유지.
+ */
+export const ARCHETYPE_EDGE_CENTER = { off: 0.33, def: 0.35 } as const;
+
+const matchEffectCache = new WeakMap<object, ArchetypeMatchEffect>();
+
+/** 선수 1명의 아키타입 경기 효과 (Primary 100% + Secondary 50%) */
+export function computeArchetypeMatchEffect(player: ResolvableSubject): ArchetypeMatchEffect {
+  const cached = matchEffectCache.get(player);
+  if (cached) return cached;
+  if (!player.subRatings && !player.archetypeState) {
+    // 레거시 목(mock) 선수: 효과 없음 (기존 회귀 테스트 보존)
+    matchEffectCache.set(player, ZERO_EFFECT);
+    return ZERO_EFFECT;
+  }
+  const a = resolvePlayerArchetypes(player);
+  const p = ARCHETYPE_MATCH_EFFECTS[a.primary.code] ?? ZERO_EFFECT;
+  const s = a.secondary ? ARCHETYPE_MATCH_EFFECTS[a.secondary.code] ?? ZERO_EFFECT : ZERO_EFFECT;
+  const out = { ...ZERO_EFFECT };
+  for (const k of Object.keys(out) as (keyof ArchetypeMatchEffect)[]) {
+    out[k] = p[k] + s[k] * SECONDARY_EFFECT_WEIGHT;
+  }
+  matchEffectCache.set(player, out);
+  return out;
 }
