@@ -11,6 +11,7 @@
 import type {
   ActivityLog,
   CBAConfig,
+  DisabledPlayerException,
   FaExceptionType,
   FreeAgent,
   InboxMessage,
@@ -20,6 +21,7 @@ import type {
   PlayerTradeRestriction,
   Team,
   TeamCbaHistory,
+  TenDayContractInfo,
   TradedPlayerException,
 } from '../types/game';
 
@@ -1243,4 +1245,565 @@ export function processJan10GuaranteeDeadline(params: {
 
   return { teams: outTeams, logs, inboxMessages, jan10NoticeSent, jan10LockedDone };
 }
+
+// ============================================================================
+// 8. Phase 27 · 부상 예외조항 (Disabled Player Exception — DPE)
+// ============================================================================
+
+export const DPE_MIN_GAMES_OUT = 42;
+
+/** NBA 공식 DPE 신청 마감일 (매년 1월 15일) */
+export function getDpeApplicationDeadlineDate(seasonStartYear: number): string {
+  return `${seasonStartYear + 1}-01-15`;
+}
+
+/** NBA 공식 DPE 사용 만료일 (매년 3월 10일) */
+export function getDpeExpirationDate(seasonStartYear: number): string {
+  return `${seasonStartYear + 1}-03-10`;
+}
+
+/** DPE 발급 예상 금액: 부상 선수 연봉의 50% 또는 Non-Taxpayer MLE 중 적은 금액 */
+export function computeDpeAmount(injuredPlayerSalary: number, cba: CBAConfig): number {
+  return Math.min(Math.round(injuredPlayerSalary * 0.5), cba.nonTaxMle);
+}
+
+/**
+ * 구단의 현재 활성(미사용·미만료) DPE 상태 및 2023~26 CBA 에이프런 사용 가능 여부를 판정한다.
+ * - 3월 10일 이후 자동 만료
+ * - 2nd Apron 초과 구단은 2023 CBA 기준 DPE 사용 제한
+ */
+export function getActiveDpe(params: {
+  team: Pick<Team, 'payroll' | 'hardCap' | 'disabledPlayerException'>;
+  cba: CBAConfig;
+  currentDate: string;
+  enforceSecondApron?: boolean;
+  incomingSalary?: number;
+}): {
+  dpe: DisabledPlayerException | null;
+  usable: boolean;
+  daysLeft: number;
+  reason?: string;
+} {
+  const { team, cba, currentDate, enforceSecondApron = true, incomingSalary = 0 } = params;
+  const dpe = team.disabledPlayerException ?? null;
+  if (!dpe || dpe.used || currentDate >= dpe.expiresDate) {
+    return { dpe: null, usable: false, daysLeft: 0 };
+  }
+
+  const daysLeft = Math.max(0, getDaysUntilDate(currentDate, dpe.expiresDate));
+
+  if (enforceSecondApron && team.payroll >= cba.secondApron) {
+    return {
+      dpe,
+      usable: false,
+      daysLeft,
+      reason: '2nd Apron 초과 구단은 2023 CBA 규정상 DPE를 사용할 수 없습니다.',
+    };
+  }
+
+  if (incomingSalary > 0) {
+    if (incomingSalary > dpe.amount + 100_000) {
+      return {
+        dpe,
+        usable: false,
+        daysLeft,
+        reason: `영입 연봉($${(incomingSalary / 1_000_000).toFixed(2)}M)이 DPE 한도(+$100K)를 초과합니다.`,
+      };
+    }
+    const postPayroll = team.payroll + incomingSalary;
+    if (enforceSecondApron && postPayroll > cba.secondApron) {
+      return {
+        dpe,
+        usable: false,
+        daysLeft,
+        reason: 'DPE 영입으로 2nd Apron을 초과할 수 없습니다.',
+      };
+    }
+    if (team.hardCap === '1st' && postPayroll > cba.firstApron) {
+      return {
+        dpe,
+        usable: false,
+        daysLeft,
+        reason: '1st Apron 하드캡을 초과할 수 없습니다.',
+      };
+    }
+    if (enforceSecondApron && team.hardCap === '2nd' && postPayroll > cba.secondApron) {
+      return {
+        dpe,
+        usable: false,
+        daysLeft,
+        reason: '2nd Apron 하드캡을 초과할 수 없습니다.',
+      };
+    }
+  }
+
+  return { dpe, usable: true, daysLeft };
+}
+
+export interface DpeCandidatePlayer {
+  player: Player;
+  projectedAmount: number;
+  eligible: boolean;
+  reason?: string;
+}
+
+/**
+ * 구단 로스터 내 DPE 심사 신청 가능한 시즌 아웃급 장기 부상자(42G+ 결장)를 조회한다.
+ */
+export function getDpeEligibleInjuredPlayers(params: {
+  team: Team;
+  currentDate: string;
+  seasonStartYear: number;
+  cba: CBAConfig;
+  enforceSecondApron?: boolean;
+}): {
+  applicationDeadline: string;
+  expirationDate: string;
+  applicationOpen: boolean;
+  candidates: DpeCandidatePlayer[];
+} {
+  const { team, currentDate, seasonStartYear, cba, enforceSecondApron = true } = params;
+  const applicationDeadline = getDpeApplicationDeadlineDate(seasonStartYear);
+  const expirationDate = getDpeExpirationDate(seasonStartYear);
+  const applicationOpen = currentDate <= applicationDeadline;
+  const alreadyHasSeasonDpe = Boolean(
+    team.disabledPlayerException && team.disabledPlayerException.seasonStartYear === seasonStartYear
+  );
+
+  const injuredStd = team.players
+    .filter((p) => !p.isTwoWay && !p.tenDayContract && p.injury && p.injury.gamesOut > 0)
+    .sort((a, b) => (b.injury?.gamesOut ?? 0) - (a.injury?.gamesOut ?? 0));
+
+  const candidates: DpeCandidatePlayer[] = injuredStd.map((p) => {
+    const gamesOut = p.injury?.gamesOut ?? 0;
+    const isSeasonEnding =
+      p.injury?.severity === 'season' ||
+      gamesOut >= DPE_MIN_GAMES_OUT ||
+      (p.injury?.injury ?? '').includes('시즌');
+    const projectedAmount = computeDpeAmount(p.salary, cba);
+    if (alreadyHasSeasonDpe) {
+      return { player: p, projectedAmount, eligible: false, reason: '이번 시즌 DPE가 이미 발급/사용되었습니다.' };
+    }
+    if (!applicationOpen) {
+      return { player: p, projectedAmount, eligible: false, reason: `DPE 신청 마감(${applicationDeadline}) 경과` };
+    }
+    if (enforceSecondApron && team.payroll >= cba.secondApron) {
+      return { player: p, projectedAmount, eligible: false, reason: '2nd Apron 초과 구단 신청 제한' };
+    }
+    if (!isSeasonEnding) {
+      return {
+        player: p,
+        projectedAmount,
+        eligible: false,
+        reason: `시즌 아웃 판정 필요 (현재 ${gamesOut}G 결장 · 기준 ${DPE_MIN_GAMES_OUT}G 이상)`,
+      };
+    }
+    return { player: p, projectedAmount, eligible: true };
+  });
+
+  return { applicationDeadline, expirationDate, applicationOpen, candidates };
+}
+
+/**
+ * NBA 독립 의료진 DPE 심사를 실행해 승인된 DisabledPlayerException 객체를 생성한다.
+ */
+export function evaluateDpeApplication(params: {
+  team: Team;
+  injuredPlayerId: string;
+  currentDate: string;
+  seasonStartYear: number;
+  cba: CBAConfig;
+  enforceSecondApron?: boolean;
+}): {
+  approved: boolean;
+  dpe?: DisabledPlayerException;
+  reason?: string;
+} {
+  const { team, injuredPlayerId, currentDate, seasonStartYear, cba, enforceSecondApron = true } = params;
+  const scan = getDpeEligibleInjuredPlayers({
+    team,
+    currentDate,
+    seasonStartYear,
+    cba,
+    enforceSecondApron,
+  });
+  const target = scan.candidates.find((c) => c.player.id === injuredPlayerId);
+  if (!target) {
+    return { approved: false, reason: '해당 부상 선수를 로스터에서 찾을 수 없습니다.' };
+  }
+  if (!target.eligible) {
+    return { approved: false, reason: target.reason ?? 'DPE 발급 요건을 충족하지 못했습니다.' };
+  }
+
+  const dpe: DisabledPlayerException = {
+    id: `dpe-${team.id}-${seasonStartYear}-${target.player.id}`,
+    injuredPlayerId: target.player.id,
+    injuredPlayerName: target.player.name,
+    injuredPlayerSalary: target.player.salary,
+    amount: target.projectedAmount,
+    grantedDate: currentDate,
+    expiresDate: scan.expirationDate,
+    seasonStartYear,
+    used: false,
+  };
+  return { approved: true, dpe };
+}
+
+/**
+ * 3월 10일 경과 시 미사용 DPE를 자동 만료 처리한다.
+ */
+export function pruneExpiredDpeOnTeams(
+  teams: Team[],
+  currentDate: string,
+  userTeamId: string | null
+): { teams: Team[]; logs: ActivityLog[] } {
+  const logs: ActivityLog[] = [];
+  let changed = false;
+
+  const nextTeams = teams.map((t) => {
+    const dpe = t.disabledPlayerException;
+    if (!dpe || dpe.used || currentDate < dpe.expiresDate) return t;
+    changed = true;
+    if (t.id === userTeamId) {
+      logs.push({
+        id: `log-dpe-exp-${dpe.id}-${currentDate}`,
+        date: currentDate,
+        type: 'system',
+        message: `⏰ [CBA DPE 만료] ${dpe.injuredPlayerName} 부상 예외조항($${(dpe.amount / 1_000_000).toFixed(2)}M)이 3월 10일 시한 도래로 자동 소멸되었습니다.`,
+      });
+    }
+    return { ...t, disabledPlayerException: { ...dpe, used: true } };
+  });
+
+  return { teams: changed ? nextTeams : teams, logs };
+}
+
+// ============================================================================
+// 9. Phase 27 · 하드십 예외조항 (Hardship Exception — 16~17인 긴급 임시 슬롯)
+// ============================================================================
+
+export const HARDSHIP_MIN_INJURED_STANDARD = 4;
+
+export interface HardshipStatus {
+  active: boolean;
+  injuredStandardCount: number;
+  injuredNames: string[];
+  extraSlots: number; // 0, 1, or 2
+  standardCount: number;
+  maxStandardRoster: number; // 15 + extraSlots
+  currentHardshipPlayers: Player[];
+  availableHardshipSlots: number;
+  note: string;
+}
+
+/**
+ * 실제 NBA CBA 하드십 예외조항(Hardship Exception):
+ * 표준 로스터(10일 계약 제외 정규 선수) 중 3경기 이상 결장 부상자가 4명 이상 발생하면
+ * 16인(4명 부상) ~ 최대 17인(5명+ 부상) 긴급 임시 로스터 슬롯이 개방된다.
+ */
+export function getTeamHardshipStatus(team: Team): HardshipStatus {
+  const stdAll = team.players.filter((p) => !p.isTwoWay);
+  const coreStd = stdAll.filter((p) => !p.tenDayContract?.isHardship);
+  const injuredCore = coreStd.filter((p) => Boolean(p.injury && p.injury.gamesOut >= 3));
+  const injuredStandardCount = injuredCore.length;
+  const active = injuredStandardCount >= HARDSHIP_MIN_INJURED_STANDARD;
+  const extraSlots = active ? Math.min(2, injuredStandardCount - 3) : 0;
+  const maxStandardRoster = 15 + extraSlots;
+  const currentHardshipPlayers = stdAll.filter((p) => Boolean(p.tenDayContract?.isHardship));
+  const availableHardshipSlots = active ? Math.max(0, maxStandardRoster - stdAll.length) : 0;
+
+  const note = active
+    ? `부상자 ${injuredStandardCount}명 발생 — ${maxStandardRoster}인 임시 로스터 슬롯 개방 중 (1월 5일 전에도 긴급 10일 계약 가능)`
+    : `발동 기준: 표준 로스터 3G+ 결장 부상자 4명 이상 (현재 ${injuredStandardCount}/4명)`;
+
+  return {
+    active,
+    injuredStandardCount,
+    injuredNames: injuredCore.map((p) => `${p.name} (${p.injury?.gamesOut ?? 0}G)`),
+    extraSlots,
+    standardCount: stdAll.length,
+    maxStandardRoster,
+    currentHardshipPlayers,
+    availableHardshipSlots,
+    note,
+  };
+}
+
+// ============================================================================
+// 10. Phase 27 · 10일 단기 계약 (10-Day Contract · 최대 2회 / 정규 전환)
+// ============================================================================
+
+export function getTenDayOpenDate(seasonStartYear: number): string {
+  return `${seasonStartYear + 1}-01-05`;
+}
+
+export function getTenDayCloseDate(seasonStartYear: number): string {
+  return `${seasonStartYear + 1}-04-04`;
+}
+
+/** 10일 단기 계약 1회분 일할 베테랑 미니멈 급여 (10 / 170 시즌 일수) */
+export function computeTenDaySalary(cba: CBAConfig): number {
+  return Math.round((cba.vetMinCapHit * 10) / 170);
+}
+
+/** 10일 계약 선수를 잔여 시즌 정규 계약으로 전환할 때의 일할 베테랑 미니멈 연봉 */
+export function computeRestOfSeasonVetMin(
+  currentDate: string,
+  seasonStartYear: number,
+  cba: CBAConfig
+): number {
+  const seasonStart = `${seasonStartYear}-10-20`;
+  const seasonEnd = `${seasonStartYear + 1}-04-14`;
+  const totalDays = Math.max(1, getDaysUntilDate(seasonStart, seasonEnd));
+  const remDays = Math.max(10, getDaysUntilDate(currentDate, seasonEnd));
+  const ratio = Math.max(0.15, Math.min(1.0, remDays / totalDays));
+  return Math.round(cba.vetMinCapHit * ratio);
+}
+
+/** 선수 고유 10일 계약 이력 키 (방출 후 재영입 시에도 동일 선수 2회 상한 유지) */
+export function getTenDayPlayerKey(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+export interface TenDayEligibilityCheck {
+  eligible: boolean;
+  isHardship: boolean;
+  nextStint: 1 | 2;
+  stintsUsed: number;
+  proratedSalary: number;
+  expiresDate: string;
+  reason?: string;
+}
+
+/**
+ * 구단이 특정 FA 선수와 10일 단기 계약(또는 하드십 긴급 10일 계약)을 체결할 수 있는지 검증한다.
+ */
+export function canSignTenDayContract(params: {
+  team: Team;
+  faName: string;
+  currentDate: string;
+  seasonStartYear: number;
+  cba: CBAConfig;
+}): TenDayEligibilityCheck {
+  const { team, faName, currentDate, seasonStartYear, cba } = params;
+  const openDate = getTenDayOpenDate(seasonStartYear);
+  const closeDate = getTenDayCloseDate(seasonStartYear);
+  const hardship = getTeamHardshipStatus(team);
+  const proratedSalary = computeTenDaySalary(cba);
+  const expiresDate = addCalendarDays(currentDate, 10);
+
+  const key = getTenDayPlayerKey(faName);
+  const stintsUsed = team.tenDayHistory?.[key] ?? 0;
+  const nextStint = (Math.min(2, stintsUsed + 1) as 1 | 2);
+
+  const stdCount = team.players.filter((p) => !p.isTwoWay).length;
+  const isHardship = hardship.active && (currentDate < openDate || stdCount >= 15);
+
+  if (stintsUsed >= 2) {
+    return {
+      eligible: false,
+      isHardship,
+      nextStint: 2,
+      stintsUsed,
+      proratedSalary,
+      expiresDate,
+      reason: '동일 구단 10일 계약 2회 한도 소진 — 3차 10일 불가, 잔여 시즌 정규 계약 영입 필수',
+    };
+  }
+
+  if (currentDate > closeDate) {
+    return {
+      eligible: false,
+      isHardship: false,
+      nextStint,
+      stintsUsed,
+      proratedSalary,
+      expiresDate,
+      reason: `정규시즌 막판(${closeDate} 이후)에는 10일 계약을 신규 체결할 수 없습니다.`,
+    };
+  }
+
+  if (currentDate < openDate && !hardship.active) {
+    return {
+      eligible: false,
+      isHardship: false,
+      nextStint,
+      stintsUsed,
+      proratedSalary,
+      expiresDate,
+      reason: `일반 10일 계약은 ${openDate}(1월 5일) 오픈 (부상자 4명+ 하드십 발동 시 조기 체결 가능)`,
+    };
+  }
+
+  const allowedRosterMax = hardship.active ? hardship.maxStandardRoster : 15;
+  if (stdCount >= allowedRosterMax) {
+    return {
+      eligible: false,
+      isHardship,
+      nextStint,
+      stintsUsed,
+      proratedSalary,
+      expiresDate,
+      reason: hardship.active
+        ? `하드십 임시 로스터 상한(${allowedRosterMax}인)에 도달했습니다.`
+        : '표준 로스터(15인) 만석 — 선수를 웨이브하거나 부상자 4명+ 하드십 발동 시 체결 가능',
+    };
+  }
+
+  // 하드캡 초과 체크 (일반 10일 계약만 하드캡 산입, 하드십 긴급 계약은 최소 예외 허용)
+  const postPayroll = team.payroll + (isHardship ? 0 : proratedSalary);
+  if (!isHardship && team.hardCap === '1st' && postPayroll > cba.firstApron) {
+    return {
+      eligible: false,
+      isHardship,
+      nextStint,
+      stintsUsed,
+      proratedSalary,
+      expiresDate,
+      reason: '1st Apron 하드캡 여유가 부족합니다.',
+    };
+  }
+  if (!isHardship && team.hardCap === '2nd' && postPayroll > cba.secondApron) {
+    return {
+      eligible: false,
+      isHardship,
+      nextStint,
+      stintsUsed,
+      proratedSalary,
+      expiresDate,
+      reason: '2nd Apron 하드캡 여유가 부족합니다.',
+    };
+  }
+
+  return {
+    eligible: true,
+    isHardship,
+    nextStint,
+    stintsUsed,
+    proratedSalary,
+    expiresDate,
+  };
+}
+
+/**
+ * 캘린더 시뮬레이션 도중 만료된 10일 계약(또는 부상자 복귀로 해제된 하드십 10일 계약)을
+ * 자동 종료하고 FA 풀로 복귀시키며, 사용자 구단에는 인박스/로그 알림을 발행한다.
+ */
+export function processExpiredTenDayContracts(params: {
+  teams: Team[];
+  freeAgents: FreeAgent[];
+  currentDate: string;
+  cba: CBAConfig;
+  userTeamId: string | null;
+}): {
+  teams: Team[];
+  freeAgents: FreeAgent[];
+  logs: ActivityLog[];
+  inboxMessages: InboxMessage[];
+} {
+  const { teams, freeAgents, currentDate, cba, userTeamId } = params;
+  const logs: ActivityLog[] = [];
+  const inboxMessages: InboxMessage[] = [];
+  const returnedFAs: FreeAgent[] = [];
+  let anyChanged = false;
+
+  const nextTeams = teams.map((team) => {
+    const tenDayPlayers = team.players.filter((p) => Boolean(p.tenDayContract));
+    if (tenDayPlayers.length === 0) return team;
+
+    const hardship = getTeamHardshipStatus(team);
+    const stdCount = team.players.filter((p) => !p.isTwoWay).length;
+    let excessHardshipToRelease = Math.max(0, stdCount - hardship.maxStandardRoster);
+
+    const expiredList: { player: Player; reason: string }[] = [];
+    const expiredIds = new Set<string>();
+
+    for (const p of tenDayPlayers) {
+      const td = p.tenDayContract!;
+      if (currentDate >= td.expiresDate) {
+        expiredIds.add(p.id);
+        expiredList.push({ player: p, reason: `${td.stintNumber}차 10일 계약 만료` });
+      } else if (td.isHardship && excessHardshipToRelease > 0) {
+        expiredIds.add(p.id);
+        excessHardshipToRelease -= 1;
+        expiredList.push({ player: p, reason: '부상자 복귀로 하드십 임시 슬롯 종료' });
+      }
+    }
+
+    if (expiredIds.size === 0) return team;
+    anyChanged = true;
+
+    const nextPlayers = team.players.filter((p) => !expiredIds.has(p.id));
+    const nextStarterIds = team.starterIds ? team.starterIds.filter((id) => !expiredIds.has(id)) : undefined;
+
+    for (const item of expiredList) {
+      const p = item.player;
+      const td: TenDayContractInfo = p.tenDayContract!;
+      returnedFAs.push({
+        id: `fa-10d-ret-${Date.now()}-${p.id}`,
+        name: p.name,
+        pos: p.pos,
+        age: p.age,
+        expectedDeal: 'Vet Min',
+        askingSalary: cba.vetMinCapHit,
+        draft: p.draft,
+        note: `${team.abbr} ${td.stintNumber}차 10일 계약 종료`,
+        ovr: p.ovr,
+        ratings: p.ratings,
+        subRatings: p.subRatings,
+        badges: p.badges,
+        hiddenProfile: p.hiddenProfile,
+        archetypeState: p.archetypeState,
+        hiddenArchetypes: p.hiddenArchetypes,
+      });
+
+      if (team.id === userTeamId) {
+        const nextActionHint =
+          td.stintNumber === 1
+            ? 'FA 시장 또는 CBA 긴급 로스터 센터에서 [2차 10일 재계약] 또는 [잔여 시즌 정규 계약]을 체결할 수 있습니다.'
+            : '동일 구단 10일 계약 2회 상한을 모두 사용했으므로, 재영입하려면 반드시 [잔여 시즌 정규 계약]을 제시해야 합니다.';
+        logs.push({
+          id: `log-10d-exp-${p.id}-${currentDate}`,
+          date: currentDate,
+          type: 'system',
+          message: `📋 [${item.reason}] ${p.name} (${p.pos} · OVR ${p.ovr}) 선수가 FA 풀로 복귀했습니다.`,
+        });
+        inboxMessages.push({
+          id: `msg-10d-exp-${p.id}-${currentDate}`,
+          date: currentDate,
+          category: 'scouting',
+          senderName: '프론트오피스 계약 관리팀',
+          senderRole: '10-Day Contract Desk',
+          subject: `📋 ${p.name} ${item.reason} 안내`,
+          body:
+            `${p.name} (${p.pos} · OVR ${p.ovr}) 선수의 ${item.reason} 처리가 완료되어 FA 시장으로 복귀했습니다.\n\n` +
+            `▶ 계약 이력: ${td.signedDate} ~ ${td.expiresDate} (${td.isHardship ? '하드십 긴급 10일' : `${td.stintNumber}차 10일 계약`})\n` +
+            `▶ 후속 조치: ${nextActionHint}`,
+          read: false,
+          requiresAction: false,
+          quickLinkTab: 'finance',
+          quickLinkLabel: 'CBA 긴급 로스터 센터 이동',
+        });
+      }
+    }
+
+    return {
+      ...team,
+      players: nextPlayers,
+      starterIds: nextStarterIds,
+    };
+  });
+
+  if (!anyChanged) {
+    return { teams, freeAgents, logs, inboxMessages };
+  }
+
+  return {
+    teams: nextTeams,
+    freeAgents: [...returnedFAs, ...freeAgents],
+    logs,
+    inboxMessages,
+  };
+}
+
 

@@ -265,6 +265,30 @@ export interface TradedPlayerException {
   note?: string;
 }
 
+/** Phase 27 · NBA 부상 예외조항 (Disabled Player Exception, 연봉 50% vs Non-Tax MLE 중 적은 금액 · 3/10 만료) */
+export interface DisabledPlayerException {
+  id: string;
+  injuredPlayerId: string;
+  injuredPlayerName: string;
+  injuredPlayerSalary: number;
+  amount: number;
+  grantedDate: string; // YYYY-MM-DD
+  expiresDate: string; // YYYY-03-10
+  seasonStartYear: number;
+  used: boolean;
+  usedOnPlayerName?: string;
+}
+
+/** Phase 27 · NBA 10일 단기 계약 / 하드십 긴급 계약 정보 (동일 구단 최대 2회) */
+export interface TenDayContractInfo {
+  signedDate: string;
+  expiresDate: string; // signedDate + 10일
+  stintNumber: 1 | 2;
+  isHardship: boolean;
+  proratedSalary: number;
+  gamesPlayedOnDeal: number;
+}
+
 export interface Player {
   id: string;
   name: string;
@@ -293,6 +317,8 @@ export interface Player {
   guaranteedAmount?: number;
   /** Phase 26: 계약 보장 마감일 (YYYY-01-10) */
   guaranteeDeadlineDate?: string;
+  /** Phase 27: 10일 단기 계약 / 하드십 긴급 10일 계약 상태 */
+  tenDayContract?: TenDayContractInfo | null;
   isExpiring: boolean;
   ovr: number;
   ratings: PlayerRatings;
@@ -536,6 +562,10 @@ export interface Team {
   cbaHistory?: TeamCbaHistory;
   /** Phase 26: 보유 트레이드 예외조항(TPE · 1년 유효) */
   tradeExceptions?: TradedPlayerException[];
+  /** Phase 27: 보유 부상 예외조항(DPE · 3월 10일 만료 · 시즌당 최대 1건) */
+  disabledPlayerException?: DisabledPlayerException | null;
+  /** Phase 27: 시즌 내 선수별 10일 계약 체결 차수 기록 (동일 선수 최대 2회 상한) */
+  tenDayHistory?: Record<string, number>;
 }
 
 export interface CBAConfig {
@@ -623,6 +653,16 @@ export interface DraftSelection {
   contractType: DraftContractType;
 }
 
+export interface DraftFuturePickItem {
+  year: string;
+  round: '1R' | '2R';
+  desc: string;
+  /** Phase 27: 드래프트 나이트 미래 1R 보호 조건 (생략 시 비보호) */
+  protection?: PickProtectionType;
+  /** Phase 27: true이면 미래 1R 스왑 권리 (스텝이언 룰 비위반) */
+  isSwap?: boolean;
+}
+
 export interface DraftTradeOffer {
   id: string;
   pickNumber: number; // user's on-the-clock pick number
@@ -631,18 +671,20 @@ export interface DraftTradeOffer {
   proposingGmName: string;
   targetPickOffered: number; // AI's later current-year pick offered in return
   extraPickNumbers: number[]; // additional current-year picks offered by AI
-  extraFuturePicks: { year: string; round: '1R' | '2R'; desc: string }[];
+  extraFuturePicks: DraftFuturePickItem[];
   extraPlayerIds: string[];
   pitch: string;
   valueRatio: number;
+  /** Phase 27: 보호 조건 역제안 1회 사용 여부 */
+  countered?: boolean;
 }
 
 export interface DraftNightTradeProposal {
   partnerTeamId: string;
   userGivePickNumbers: number[];
   partnerGivePickNumbers: number[];
-  userGiveFuturePicks: { year: string; round: '1R' | '2R'; desc: string }[];
-  partnerGiveFuturePicks: { year: string; round: '1R' | '2R'; desc: string }[];
+  userGiveFuturePicks: DraftFuturePickItem[];
+  partnerGiveFuturePicks: DraftFuturePickItem[];
   userGivePlayerIds: string[];
   partnerGivePlayerIds: string[];
 }

@@ -12,7 +12,7 @@ import type {
   WarRoomStage,
 } from '../types/game';
 import { addDaysIso, computeTeamOvr, formatMillions, formatMoney } from '../utils/format';
-import { consumeTpeList, findBestTpeForAbsorption, getActiveTeamTpes } from './cbaRulesEngine';
+import { consumeTpeList, findBestTpeForAbsorption, getActiveDpe, getActiveTeamTpes } from './cbaRulesEngine';
 import { buildInitialStanceMap, detectMidSeasonMarketShifts } from './gmTendencyEngine';
 import { getDaysUntilDeadline, getTeamLiveStance, getTradeDeadlineDate } from './tradeEngine';
 
@@ -99,11 +99,12 @@ export interface WaiverClaimEligibility {
   method: string;
   reason?: string;
   usedTpeId?: string;
+  usedDpe?: boolean;
 }
 
 /**
  * Checks 2026-27 NBA CBA rules for claiming a player off the 48-hour Waiver Wire.
- * Claiming team inherits the player's existing contract via Cap Space, Minimum Salary Exception, or an eligible TPE.
+ * Claiming team inherits the player's existing contract via Cap Space, Minimum Salary Exception, TPE, or DPE.
  */
 export function canClaimWaiverPlayer(
   team: Team,
@@ -168,10 +169,27 @@ export function canClaimWaiverPlayer(
     };
   }
 
+  // Phase 27 CBA: 보유 부상 예외조항(DPE)으로 1년 만기 웨이버 원계약 흡수 가능
+  if (entry.player.isExpiring) {
+    const dpeCheck = getActiveDpe({
+      team,
+      cba,
+      currentDate: tpeDate,
+      incomingSalary: salary,
+    });
+    if (dpeCheck.dpe && dpeCheck.usable) {
+      return {
+        eligible: true,
+        method: `DPE 부상 예외 흡수 (${formatMillions(dpeCheck.dpe.amount)} DPE)`,
+        usedDpe: true,
+      };
+    }
+  }
+
   return {
     eligible: false,
-    method: '캡 스페이스·TPE 부족',
-    reason: `원계약(${formatMillions(salary)})을 흡수할 캡 스페이스(${formatMillions(capSpace)}) 또는 가용 TPE가 부족합니다. 웨이버 통과 후 바이아웃/FA 시장에서 영입을 노리세요.`,
+    method: '캡 스페이스·TPE·DPE 부족',
+    reason: `원계약(${formatMillions(salary)})을 흡수할 캡 스페이스(${formatMillions(capSpace)}) 또는 가용 TPE/DPE가 부족합니다. 웨이버 통과 후 바이아웃/FA 시장에서 영입을 노리세요.`,
   };
 }
 
@@ -664,6 +682,7 @@ export function advanceDeadlineMarket(params: {
     // Re-validate all claimants in strict reverse-standings waiver priority order
     let winnerTeamId: string | null = null;
     let winnerUsedTpeId: string | undefined;
+    let winnerUsedDpe = false;
     for (const tid of priorityOrder) {
       if (!claimants.has(tid)) continue;
       const teamObj = nextTeams.find((t) => t.id === tid);
@@ -672,6 +691,7 @@ export function advanceDeadlineMarket(params: {
       if (wChk.eligible) {
         winnerTeamId = tid;
         winnerUsedTpeId = wChk.usedTpeId;
+        winnerUsedDpe = Boolean(wChk.usedDpe);
         break;
       }
     }
@@ -683,6 +703,13 @@ export function advanceDeadlineMarket(params: {
       if (winnerUsedTpeId) {
         const curTpes = getActiveTeamTpes(winner, currentDate);
         winner.tradeExceptions = consumeTpeList(curTpes, winnerUsedTpeId, entry.originalSalary);
+      }
+      if (winnerUsedDpe && winner.disabledPlayerException) {
+        winner.disabledPlayerException = {
+          ...winner.disabledPlayerException,
+          used: true,
+          usedOnPlayerName: entry.player.name,
+        };
       }
       const claimedPlayer: Player = {
         ...entry.player,

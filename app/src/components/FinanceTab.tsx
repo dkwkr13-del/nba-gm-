@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
 import {
+  Activity,
   Award,
   Building2,
   CalendarRange,
   CheckCircle2,
+  Clock,
   DollarSign,
   ShieldAlert,
   ShoppingBag,
@@ -20,13 +22,20 @@ import {
   getFacilityUpgradeCost,
 } from '../engine/businessEngine';
 import {
+  canSignTenDayContract,
   canTeamUseTpe,
+  computeTenDaySalary,
   computeWaiveDeadCap,
   countSecondApronSeasonsLast5,
+  getActiveDpe,
   getActiveTeamTpes,
   getDaysUntilDate,
+  getDpeEligibleInjuredPlayers,
   getGuaranteeDeadlineDate,
   getTeamCbaHistory,
+  getTeamHardshipStatus,
+  getTenDayOpenDate,
+  getTenDayPlayerKey,
   getTwoWayGamesPlayed,
   isPlayerNonGuaranteed,
   TWO_WAY_REGULAR_SEASON_LIMIT,
@@ -55,6 +64,10 @@ export function FinanceTab() {
     selectBusinessDeal,
     waivePlayer,
     convertTwoWayToStandard,
+    applyForDisabledPlayerException,
+    signFreeAgentWithDpe,
+    signTenDayFreeAgent,
+    convertTenDayToStandard,
     setActiveTab,
   } = useGameStore();
 
@@ -1194,6 +1207,362 @@ export function FinanceTab() {
                         })}
                       </div>
                     )}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Phase 27 · 부상 예외조항(DPE) · 10일 단기 계약 · 하드십 긴급 로스터 센터 */}
+          {(() => {
+            const dpeScan = getDpeEligibleInjuredPlayers({
+              team,
+              currentDate,
+              seasonStartYear,
+              cba,
+              enforceSecondApron: leagueSettings.enforceSecondApron,
+            });
+            const activeDpeState = getActiveDpe({
+              team,
+              cba,
+              currentDate,
+              enforceSecondApron: leagueSettings.enforceSecondApron,
+            });
+            const hardship = getTeamHardshipStatus(team);
+            const tenDayOpenDate = getTenDayOpenDate(seasonStartYear);
+            const tenDaySalary = computeTenDaySalary(cba);
+            const tenDayRosterPlayers = team.players.filter((p) => Boolean(p.tenDayContract));
+            const topEmergencyFAs = [...freeAgents]
+              .sort((a, b) => b.ovr - a.ovr)
+              .slice(0, 6);
+
+            const dpeWindowTotal = Math.max(
+              1,
+              getDaysUntilDate(`${seasonStartYear}-10-20`, dpeScan.expirationDate)
+            );
+            const dpeRemainPct = activeDpeState.dpe
+              ? Math.max(5, Math.min(100, Math.round((activeDpeState.daysLeft / dpeWindowTotal) * 100)))
+              : 0;
+
+            return (
+              <div
+                id="cba-emergency-center"
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'minmax(320px, 1fr) minmax(420px, 1.45fr)',
+                  gap: 14,
+                  alignItems: 'start',
+                }}
+              >
+                {/* 좌측 열: DPE 심사 패널 + 하드십 예외조항 모니터 */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  <div className="panel" style={{ marginBottom: 0 }}>
+                    <div className="panel-header" style={{ flexWrap: 'wrap', gap: 6 }}>
+                      <h2 className="panel-title">
+                        <Activity size={16} color="#fdb927" />
+                        Disabled Player Exception (DPE) 심사 패널
+                      </h2>
+                      <span className="badge badge-amber" style={{ fontSize: 10 }}>
+                        신청 마감 {dpeScan.applicationDeadline} · 만료 {dpeScan.expirationDate}
+                      </span>
+                    </div>
+                    <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {activeDpeState.dpe ? (
+                        <div
+                          className="settings-card"
+                          style={{
+                            padding: 12,
+                            background: 'linear-gradient(135deg, rgba(253, 185, 39, 0.14), rgba(15, 23, 42, 0.9))',
+                            borderColor: activeDpeState.usable ? 'rgba(253, 185, 39, 0.55)' : 'rgba(232, 23, 75, 0.5)',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                            <strong className="font-mono" style={{ fontSize: 16, color: '#fde68a' }}>
+                              DPE 승인: {formatMillions(activeDpeState.dpe.amount)}
+                            </strong>
+                            <span className={`badge ${activeDpeState.usable ? 'badge-green' : 'badge-red'}`}>
+                              {activeDpeState.usable ? '사용 가능' : '2nd Apron 제한'}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 4 }}>
+                            대상 부상자: <strong>{activeDpeState.dpe.injuredPlayerName}</strong> (연봉 {formatMillions(activeDpeState.dpe.injuredPlayerSalary)}의 50% vs Non-Tax MLE 중 적은 금액)
+                          </div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#fdb927', marginTop: 8, marginBottom: 4 }}>
+                            <span>만료일: {activeDpeState.dpe.expiresDate} (3월 10일)</span>
+                            <strong className="font-mono">D-{activeDpeState.daysLeft} 남음</strong>
+                          </div>
+                          <div className="rating-bar-bg" style={{ height: 7 }}>
+                            <div
+                              className="rating-bar-fill"
+                              style={{ width: `${dpeRemainPct}%`, background: activeDpeState.usable ? '#fdb927' : '#e8174b' }}
+                            />
+                          </div>
+                          {!activeDpeState.usable && activeDpeState.reason && (
+                            <div style={{ fontSize: 11, color: '#fb7185', marginTop: 6 }}>
+                              ⛔ {activeDpeState.reason}
+                            </div>
+                          )}
+                          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 6 }}>
+                            우측 스카우팅 보드에서 1년 만기 FA 영입 또는 1년 만기 웨이버 클레임에 단독 사용할 수 있습니다.
+                          </div>
+                        </div>
+                      ) : team.disabledPlayerException?.used ? (
+                        <div className="settings-card" style={{ padding: 11, background: '#0b1220', fontSize: 12, color: 'var(--text-secondary)' }}>
+                          이번 시즌 DPE({formatMillions(team.disabledPlayerException.amount)})는{' '}
+                          <strong>
+                            {team.disabledPlayerException.usedOnPlayerName
+                              ? `${team.disabledPlayerException.usedOnPlayerName} 영입으로 사용 완료`
+                              : '만료/소진 완료'}
+                          </strong>
+                          되었습니다.
+                        </div>
+                      ) : dpeScan.candidates.length === 0 ? (
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                          현재 표준 로스터에 부상자가 없습니다. 시즌 아웃(42G+ 결장) 부상자 발생 시 <strong>1월 15일 이전</strong> 독립 의료진 심사를 신청해{' '}
+                          <strong className="font-mono">min(연봉 50%, Non-Tax MLE {formatMillions(cba.nonTaxMle)})</strong> 한도의 DPE를 발급받을 수 있습니다.
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          {dpeScan.candidates.slice(0, 4).map((cand) => (
+                            <div
+                              key={cand.player.id}
+                              className="settings-card"
+                              style={{
+                                padding: '9px 11px',
+                                background: '#0b1220',
+                                borderColor: cand.eligible ? 'rgba(253, 185, 39, 0.48)' : 'var(--border-subtle)',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: 8,
+                                flexWrap: 'wrap',
+                              }}
+                            >
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontSize: 12.5, fontWeight: 700 }}>
+                                  {cand.player.name}{' '}
+                                  <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>
+                                    ({cand.player.pos} · {formatMillions(cand.player.salary)} · {cand.player.injury?.gamesOut ?? 0}G 결장)
+                                  </span>
+                                </div>
+                                <div style={{ fontSize: 11, color: cand.eligible ? '#fde68a' : 'var(--text-muted)', marginTop: 2 }}>
+                                  {cand.eligible
+                                    ? `예상 DPE 승인액: ${formatMillions(cand.projectedAmount)} (3/10 만료)`
+                                    : cand.reason}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                className={`btn btn-sm ${cand.eligible ? 'btn-primary' : ''}`}
+                                disabled={!cand.eligible}
+                                onClick={() => applyForDisabledPlayerException(cand.player.id)}
+                              >
+                                {cand.eligible ? 'DPE 심사 신청' : '요건 미충족'}
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 하드십 예외조항 (Hardship Exception) */}
+                  <div className="panel" style={{ marginBottom: 0 }}>
+                    <div className="panel-header" style={{ flexWrap: 'wrap', gap: 6 }}>
+                      <h2 className="panel-title">
+                        <ShieldAlert size={16} color={hardship.active ? '#e8174b' : '#38bdf8'} />
+                        하드십 예외조항 (Hardship Exception)
+                      </h2>
+                      <span className={`badge ${hardship.active ? 'badge-red' : 'badge-muted'}`}>
+                        {hardship.active
+                          ? `활성화 (${hardship.maxStandardRoster}인 임시 슬롯)`
+                          : `대기 (${hardship.injuredStandardCount}/4명 부상)`}
+                      </span>
+                    </div>
+                    <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: 'var(--radius-sm)',
+                          background: hardship.active ? 'rgba(232, 23, 75, 0.12)' : '#0b1220',
+                          border: `1px solid ${hardship.active ? 'rgba(232, 23, 75, 0.45)' : 'var(--border-subtle)'}`,
+                          fontSize: 12,
+                          lineHeight: 1.5,
+                        }}
+                      >
+                        <div style={{ fontWeight: 700, color: hardship.active ? '#fb7185' : 'var(--text-primary)' }}>
+                          {hardship.active ? '⚠️ 하드십 긴급 예외조항 발동 중' : '하드십 예외조항 비활성 상태'}
+                        </div>
+                        <div style={{ color: 'var(--text-secondary)', marginTop: 3 }}>{hardship.note}</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 5 }}>
+                          현재 표준 로스터: <strong className="font-mono">{hardship.standardCount}/{hardship.maxStandardRoster}</strong>
+                          {hardship.injuredNames.length > 0 && ` · 3G+ 부상: ${hardship.injuredNames.join(', ')}`}
+                        </div>
+                      </div>
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        ※ 부상자 복귀로 3G+ 결장 인원이 4명 미만이 되면 임시 슬롯(15인 초과분) 하드십 계약자는 자동 종료되어 FA 풀로 복귀합니다.
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 우측 열: 10일 단기 계약(10-Day Contract) 스카우팅 보드 */}
+                <div className="panel" style={{ marginBottom: 0 }}>
+                  <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+                    <h2 className="panel-title">
+                      <Clock size={16} color="#38bdf8" />
+                      10일 단기 계약 (10-Day Contract) 스카우팅 보드
+                    </h2>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <span className={`badge ${currentDate >= tenDayOpenDate || hardship.active ? 'badge-green' : 'badge-amber'}`} style={{ fontSize: 10.5 }}>
+                        {hardship.active
+                          ? '하드십 조기 개방 중'
+                          : currentDate >= tenDayOpenDate
+                            ? '10일 계약 오픈 중'
+                            : `1/5 오픈 (D-${Math.max(0, getDaysUntilDate(currentDate, tenDayOpenDate))})`}
+                      </span>
+                      <span className="badge badge-sky font-mono" style={{ fontSize: 10.5 }}>
+                        일할 {formatMoney(tenDaySalary)}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {/* 현재 로스터 소속 10일 계약 선수 관리 */}
+                    {tenDayRosterPlayers.length > 0 && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <div style={{ fontSize: 11.5, fontWeight: 700, color: '#38bdf8' }}>
+                          현재 보유 중인 10일 단기 계약 선수 ({tenDayRosterPlayers.length}명)
+                        </div>
+                        {tenDayRosterPlayers.map((p) => {
+                          const td = p.tenDayContract!;
+                          const dLeft = Math.max(0, getDaysUntilDate(currentDate, td.expiresDate));
+                          return (
+                            <div
+                              key={p.id}
+                              className="settings-card"
+                              style={{
+                                padding: '8px 11px',
+                                background: 'rgba(56, 189, 248, 0.08)',
+                                borderColor: 'rgba(56, 189, 248, 0.35)',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: 8,
+                                flexWrap: 'wrap',
+                              }}
+                            >
+                              <div style={{ fontSize: 12 }}>
+                                <strong>{p.name}</strong> ({p.pos} · OVR {p.ovr}){' '}
+                                <span className={`badge ${td.isHardship ? 'badge-red' : 'badge-sky'}`} style={{ fontSize: 10, marginLeft: 4 }}>
+                                  {td.isHardship ? '하드십 ' : ''}{td.stintNumber}차 10일 · D-{dLeft}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-primary"
+                                onClick={() => convertTenDayToStandard(p.id)}
+                              >
+                                잔여 시즌 정규 전환
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* FA / G-리그 긴급 대체 스카우팅 테이블 */}
+                    <div className="table-wrap">
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>선수명</th>
+                            <th>포지션</th>
+                            <th>OVR</th>
+                            <th>10일 계약 차수</th>
+                            <th>일할 연봉</th>
+                            <th style={{ textAlign: 'right' }}>계약 실행</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {topEmergencyFAs.map((fa) => {
+                            const chk = canSignTenDayContract({
+                              team,
+                              faName: fa.name,
+                              currentDate,
+                              seasonStartYear,
+                              cba,
+                            });
+                            const usedCnt = team.tenDayHistory?.[getTenDayPlayerKey(fa.name)] ?? 0;
+                            const dpeEligibleForFa =
+                              Boolean(activeDpeState.dpe && activeDpeState.usable) &&
+                              (fa.askingSalary || cba.vetMinCapHit) <= (activeDpeState.dpe?.amount ?? 0) + 100_000 &&
+                              team.players.filter((p) => !p.isTwoWay).length < 15;
+                            return (
+                              <tr key={fa.id}>
+                                <td>
+                                  <strong style={{ fontSize: 12.5 }}>{fa.name}</strong>
+                                  <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                                    {fa.age}세 · 희망 {formatMillions(fa.askingSalary || cba.vetMinCapHit)}
+                                  </div>
+                                </td>
+                                <td>
+                                  <span className="badge badge-muted">{fa.pos}</span>
+                                </td>
+                                <td className="font-mono" style={{ fontWeight: 700, color: '#38bdf8' }}>
+                                  {fa.ovr}
+                                </td>
+                                <td style={{ fontSize: 11.5 }}>
+                                  {usedCnt >= 2 ? (
+                                    <span className="badge badge-red" style={{ fontSize: 10 }}>
+                                      2/2회 소진 (정규 필수)
+                                    </span>
+                                  ) : (
+                                    <span className="badge badge-sky" style={{ fontSize: 10 }}>
+                                      {usedCnt + 1}차 10일 가능
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="font-mono" style={{ fontSize: 12 }}>
+                                  {formatMoney(tenDaySalary)}
+                                </td>
+                                <td style={{ textAlign: 'right' }}>
+                                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 5, flexWrap: 'wrap' }}>
+                                    {dpeEligibleForFa && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-sm"
+                                        style={{
+                                          borderColor: 'rgba(253, 185, 39, 0.55)',
+                                          background: 'rgba(253, 185, 39, 0.14)',
+                                          color: '#fde68a',
+                                          fontSize: 11,
+                                        }}
+                                        onClick={() => signFreeAgentWithDpe(fa.id)}
+                                      >
+                                        DPE 1년
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      className={`btn btn-sm ${chk.eligible ? 'btn-sky' : ''}`}
+                                      disabled={!chk.eligible}
+                                      title={chk.reason ?? `${chk.isHardship ? '하드십 긴급 ' : ''}${chk.nextStint}차 10일 계약 체결 (~${chk.expiresDate})`}
+                                      onClick={() => signTenDayFreeAgent(fa.id)}
+                                      style={{ fontSize: 11 }}
+                                    >
+                                      {chk.isHardship && chk.eligible ? '하드십 10일' : '10일 체결'}
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      ※ NBA CBA 규정: 동일 선수와는 시즌 내 최대 2회까지 10일 계약 가능하며, 3차 계약 시 반드시 잔여 시즌 정규 계약으로 전환해야 합니다.
+                    </div>
                   </div>
                 </div>
               </div>

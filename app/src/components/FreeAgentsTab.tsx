@@ -33,6 +33,7 @@ import {
   validateFaContractOffer,
   validateSignAndTrade,
 } from '../engine/freeAgencyEngine';
+import { canSignTenDayContract, getActiveDpe } from '../engine/cbaRulesEngine';
 import { getTradablePicks } from '../engine/tradeEngine';
 import { useGameStore } from '../store/gameStore';
 import type {
@@ -88,6 +89,8 @@ export function FreeAgentsTab() {
     cba,
     teams,
     userTeamId,
+    currentDate,
+    leagueSettings,
     season,
     seasonStartYear,
     advanceFaDays,
@@ -98,6 +101,8 @@ export function FreeAgentsTab() {
     toggleOwnRfaQo,
     decideRfaMatch,
     finishFreeAgencyAndStartSeason,
+    signFreeAgentWithDpe,
+    signTenDayFreeAgent,
   } = useGameStore();
 
   const [activeSubTab, setActiveSubTab] = useState<FaCenterTab>('market');
@@ -1092,6 +1097,75 @@ export function FreeAgentsTab() {
                           ? `모라토리엄 구두 합의 제안 (${effectiveYears}년 ${formatMillions(effectiveTotalValue)})`
                           : `공식 계약 체결 (${effectiveYears}년 ${formatMillions(effectiveTotalValue)})`}
                     </button>
+
+                    {/* Phase 27: 시즌 중 10일 단기/하드십 계약 & 부상 예외조항(DPE) 긴급 영입 */}
+                    {!freeAgency && (() => {
+                      const tdCheck = canSignTenDayContract({
+                        team: userTeam,
+                        faName: selectedFa.name,
+                        currentDate,
+                        seasonStartYear,
+                        cba,
+                      });
+                      const dpeState = getActiveDpe({
+                        team: userTeam,
+                        cba,
+                        currentDate,
+                        enforceSecondApron: leagueSettings.enforceSecondApron,
+                        incomingSalary: Math.max(
+                          cba.vetMinCapHit,
+                          Math.min(selectedFa.askingSalary || cba.vetMinCapHit, userTeam.disabledPlayerException?.amount ?? 0)
+                        ),
+                      });
+                      const canUseDpeHere =
+                        Boolean(dpeState.dpe && dpeState.usable) &&
+                        userTeam.players.filter((p) => !p.isTwoWay).length < 15;
+                      return (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4 }}>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            <button
+                              id="btn-sign-tenday-fa"
+                              type="button"
+                              className={`btn btn-sm ${tdCheck.eligible ? 'btn-sky' : ''}`}
+                              style={{ flex: 1, justifyContent: 'center' }}
+                              disabled={!tdCheck.eligible}
+                              title={tdCheck.reason ?? `${tdCheck.isHardship ? '하드십 긴급 ' : ''}${tdCheck.nextStint}차 10일 단기 계약`}
+                              onClick={() => signTenDayFreeAgent(selectedFa.id)}
+                            >
+                              <Clock size={13} />
+                              {tdCheck.isHardship && tdCheck.eligible
+                                ? `하드십 긴급 10일 (${tdCheck.nextStint}차 · ${formatMoney(tdCheck.proratedSalary)})`
+                                : `10일 단기 계약 (${tdCheck.nextStint}차 · ${formatMoney(tdCheck.proratedSalary)})`}
+                            </button>
+                            {dpeState.dpe && (
+                              <button
+                                id="btn-sign-dpe-fa"
+                                type="button"
+                                className="btn btn-sm"
+                                style={{
+                                  flex: 1,
+                                  justifyContent: 'center',
+                                  borderColor: canUseDpeHere ? 'rgba(253, 185, 39, 0.55)' : undefined,
+                                  background: canUseDpeHere ? 'rgba(253, 185, 39, 0.14)' : undefined,
+                                  color: canUseDpeHere ? '#fde68a' : undefined,
+                                }}
+                                disabled={!canUseDpeHere}
+                                title={dpeState.reason ?? `DPE(${formatMillions(dpeState.dpe.amount)}) 1년 긴급 영입`}
+                                onClick={() => signFreeAgentWithDpe(selectedFa.id)}
+                              >
+                                <Sparkles size={13} />
+                                DPE 1년 영입 ({formatMillions(dpeState.dpe.amount)})
+                              </button>
+                            )}
+                          </div>
+                          {!tdCheck.eligible && tdCheck.reason && (
+                            <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                              ℹ️ 10일 계약 안내: {tdCheck.reason}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </>
                 ) : (
                   /* MODE 2: INTEGRATED SIGN-AND-TRADE (S&T) BUILDER WITH BYC 50% & 1ST APRON HARD CAP */

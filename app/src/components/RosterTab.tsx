@@ -14,6 +14,7 @@ import {
   computeWaiveDeadCap,
   formatTradeRestrictionBadge,
   getActiveTradeRestriction,
+  getDaysUntilDate,
   getPlayerYos,
   getTwoWayGamesPlayed,
   isPlayerNonGuaranteed,
@@ -80,6 +81,7 @@ export function RosterTab() {
     applyRecommendedLoadManagement,
     waivePlayer,
     convertTwoWayToStandard,
+    convertTenDayToStandard,
   } = useGameStore();
   const [sortBy, setSortBy] = useState<SortKey>('salary');
   const [quickFilters, setQuickFilters] = useState<string[]>([]);
@@ -309,6 +311,16 @@ export function RosterTab() {
                               exp
                             </span>
                           )}
+                          {p.tenDayContract && (
+                            <span
+                              className={`badge ${p.tenDayContract.isHardship ? 'badge-red' : 'badge-sky'}`}
+                              style={{ fontSize: 10 }}
+                              title={`만료일 ${p.tenDayContract.expiresDate} · 동일 구단 최대 2회`}
+                            >
+                              {p.tenDayContract.isHardship ? '하드십 ' : ''}
+                              {p.tenDayContract.stintNumber}차 10일 (D-{Math.max(0, getDaysUntilDate(currentDate, p.tenDayContract.expiresDate))})
+                            </span>
+                          )}
                           {isPlayerNonGuaranteed(p, currentDate, seasonStartYear, cba) && (
                             <span
                               className="badge badge-sky"
@@ -323,6 +335,7 @@ export function RosterTab() {
                             !(p.minuteCapGames ?? 0) &&
                             !((p.reinjuryRiskGames ?? 0) > 0 && (p.reinjuryRiskPenalty ?? 0) >= 8) &&
                             !p.isExpiring &&
+                            !p.tenDayContract &&
                             !isPlayerNonGuaranteed(p, currentDate, seasonStartYear, cba) &&
                             !userTradeBlockIds.includes(p.id) && (
                               <span className="badge badge-green">정상</span>
@@ -694,6 +707,20 @@ export function RosterTab() {
                     {standard.length >= 15
                       ? '표준 로스터 15/15 (정규 전환 불가)'
                       : '정규 NBA 계약 전환 (플레이오프 출전 해금)'}
+                  </button>
+                )}
+                {selectedPlayer.tenDayContract && (
+                  <button
+                    id="btn-convert-tenday-standard"
+                    className="btn btn-primary"
+                    style={{ width: '100%' }}
+                    disabled={standard.length > 15}
+                    onClick={() => convertTenDayToStandard(selectedPlayer.id)}
+                  >
+                    <ShieldCheck size={14} />
+                    {standard.length > 15
+                      ? '하드십 15인 초과 상태 (먼저 1명 웨이브 필요)'
+                      : `10일 계약 → 잔여 시즌 정규 계약 전환 (~${selectedPlayer.tenDayContract.expiresDate})`}
                   </button>
                 )}
                 {!selectedPlayer.isTwoWay && (

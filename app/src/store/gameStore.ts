@@ -26,6 +26,7 @@ import {
   applyDraftNightTrade,
   evaluateDraftNightTradeAI,
   generateAiTradeDownOffers,
+  generateDraftTradeDownCounterOffer,
   validateDraftNightTrade,
 } from '../engine/draftTradeEngine';
 import {
@@ -154,8 +155,15 @@ import {
   validateSaveSnapshotJson,
 } from '../engine/settingsEngine';
 import {
+  canSignTenDayContract,
+  computeRestOfSeasonVetMin,
   computeWaiveDeadCap,
+  evaluateDpeApplication,
+  getActiveDpe,
+  getTenDayPlayerKey,
+  processExpiredTenDayContracts,
   processJan10GuaranteeDeadline,
+  pruneExpiredDpeOnTeams,
   pruneExpiredTpesOnTeams,
   TWO_WAY_REGULAR_SEASON_LIMIT,
 } from '../engine/cbaRulesEngine';
@@ -397,6 +405,10 @@ interface GameStore {
   signFreeAgent: (faId: string, salary: number, contractLabel: string, isTwoWay: boolean) => Promise<void>;
   waivePlayer: (playerId: string) => Promise<void>;
   convertTwoWayToStandard: (playerId: string) => Promise<void>;
+  applyForDisabledPlayerException: (injuredPlayerId: string) => Promise<boolean>;
+  signFreeAgentWithDpe: (faId: string) => Promise<boolean>;
+  signTenDayFreeAgent: (faId: string) => Promise<boolean>;
+  convertTenDayToStandard: (playerId: string) => Promise<boolean>;
   executeMultiTeamTrade: (proposal: MultiTeamTradeProposal) => Promise<void>;
   updateTactics: (tactics: TeamTactics) => Promise<void>;
   toggleStarter: (playerId: string) => Promise<void>;
@@ -445,6 +457,8 @@ interface GameStore {
   simRestOfDraft: () => Promise<void>;
   executeDraftNightTrade: (proposal: DraftNightTradeProposal) => Promise<boolean>;
   acceptDraftTradeDownOffer: (offerId: string) => Promise<void>;
+  dismissDraftTradeDownOffer: (offerId: string) => void;
+  counterDraftTradeDownOffer: (offerId: string) => { improved: boolean; summary: string; gmQuote: string };
   signUndraftedTwoWay: (prospectId: string, waiveTwoWayPlayerId?: string) => Promise<void>;
   finishUdfaAndReadyNextSeason: () => Promise<void>;
 
@@ -1469,14 +1483,28 @@ function runSimulationUntil(
     jan10LockedDone: jan10Res.jan10LockedDone,
   };
 
+  // Phase 27: DPE 3월 10일 자동 만료 + 10일 계약 / 하드십 임시 로스터 만료 정리
+  const dpePruned = pruneExpiredDpeOnTeams(jan10Res.teams, targetDate, state.userTeamId);
+  if (dpePruned.logs.length > 0) newLogs.unshift(...dpePruned.logs);
+
+  const tenDayRes = processExpiredTenDayContracts({
+    teams: dpePruned.teams,
+    freeAgents: marketAdvance.freeAgents,
+    currentDate: targetDate,
+    cba: state.cba,
+    userTeamId: state.userTeamId,
+  });
+  if (tenDayRes.logs.length > 0) newLogs.unshift(...tenDayRes.logs);
+  if (tenDayRes.inboxMessages.length > 0) newInbox.unshift(...tenDayRes.inboxMessages);
+
   const teamsWithAwards =
     nextAwards && !state.currentAwards
-      ? applySeasonAwardsToPlayers(jan10Res.teams, nextAwards, state.seasonStartYear)
-      : jan10Res.teams;
+      ? applySeasonAwardsToPlayers(tenDayRes.teams, nextAwards, state.seasonStartYear)
+      : tenDayRes.teams;
 
   return {
     teams: teamsWithAwards,
-    freeAgents: marketAdvance.freeAgents,
+    freeAgents: tenDayRes.freeAgents,
     schedule: nextSchedule,
     nbaCup: nextCup,
     allStar: nextAllStar,
@@ -2354,6 +2382,353 @@ export const useGameStore = create<GameStore>((set, get) => ({
       },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  applyForDisabledPlayerException: async (injuredPlayerId) => {
+    const state = get();
+    if (!state.userTeamId) return false;
+    const teamIdx = state.teams.findIndex((t) => t.id === state.userTeamId);
+    if (teamIdx < 0) return false;
+    const team = state.teams[teamIdx];
+
+    const res = evaluateDpeApplication({
+      team,
+      injuredPlayerId,
+      currentDate: state.currentDate,
+      seasonStartYear: state.seasonStartYear,
+      cba: state.cba,
+      enforceSecondApron: state.leagueSettings.enforceSecondApron,
+    });
+
+    if (!res.approved || !res.dpe) {
+      set({ toast: { message: res.reason ?? 'DPE 심사 요건을 충족하지 못했습니다.', tone: 'error' } });
+      return false;
+    }
+
+    const nextTeams = [...state.teams];
+    nextTeams[teamIdx] = { ...team, disabledPlayerException: res.dpe };
+
+    const amtM = (res.dpe.amount / 1_000_000).toFixed(2);
+    const log: ActivityLog = {
+      id: `log-dpe-grant-${Date.now()}`,
+      date: state.currentDate,
+      type: 'signing',
+      message: `🏥 [DPE 승인] ${res.dpe.injuredPlayerName} 시즌 아웃 판정 — $${amtM}M 부상 예외조항 발급 (만료 ${res.dpe.expiresDate})`,
+    };
+    const msg: InboxMessage = {
+      id: `msg-dpe-grant-${res.dpe.id}`,
+      date: state.currentDate,
+      category: 'scouting',
+      senderName: 'NBA 리그 독립 의료 심사위원회',
+      senderRole: 'Disabled Player Exception Approval',
+      subject: `🏥 [DPE 공식 승인] $${amtM}M 부상 예외조항 발급 완료`,
+      body:
+        `NBA 독립 의료진이 ${res.dpe.injuredPlayerName} 선수의 시즌 아웃 장기 결장을 공식 확인해 ${team.name} 구단에 부상 예외조항(DPE)을 승인했습니다.\n\n` +
+        `▶ 발급 금액: $${amtM}M (연봉 50% vs Non-Tax MLE 중 적은 금액)\n` +
+        `▶ 사용 기한: ${res.dpe.expiresDate} (3월 10일 만료)\n` +
+        `▶ 용도: 1년 만기 FA 영입 또는 1년 만기 웨이버 클레임(단회 사용)`,
+      read: false,
+      requiresAction: false,
+      quickLinkTab: 'finance',
+      quickLinkLabel: 'DPE · 긴급 로스터 센터 이동',
+    };
+
+    set({
+      teams: nextTeams,
+      inbox: [msg, ...state.inbox].slice(0, 80),
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: { message: `🏥 $${amtM}M 부상 예외조항(DPE) 승인 완료! (만료 ${res.dpe.expiresDate})`, tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+    return true;
+  },
+
+  signFreeAgentWithDpe: async (faId) => {
+    const state = get();
+    if (!state.userTeamId) return false;
+    const teamIdx = state.teams.findIndex((t) => t.id === state.userTeamId);
+    const fa = state.freeAgents.find((f) => f.id === faId);
+    if (teamIdx < 0 || !fa) return false;
+
+    const team = state.teams[teamIdx];
+    const stdCount = team.players.filter((p) => !p.isTwoWay).length;
+    if (stdCount >= 15) {
+      set({ toast: { message: '표준 로스터(15인)가 가득 찼습니다. 먼저 1명을 웨이브하세요.', tone: 'error' } });
+      return false;
+    }
+
+    const offerSalary = Math.max(
+      state.cba.vetMinCapHit,
+      Math.min(fa.askingSalary || state.cba.vetMinCapHit, team.disabledPlayerException?.amount ?? 0)
+    );
+    const dpeCheck = getActiveDpe({
+      team,
+      cba: state.cba,
+      currentDate: state.currentDate,
+      enforceSecondApron: state.leagueSettings.enforceSecondApron,
+      incomingSalary: offerSalary,
+    });
+    if (!dpeCheck.dpe || !dpeCheck.usable) {
+      set({ toast: { message: dpeCheck.reason ?? '사용 가능한 부상 예외조항(DPE)이 없습니다.', tone: 'error' } });
+      return false;
+    }
+
+    const contractLabel = `1yr/DPE (${state.season})`;
+    const newPlayer: Player = {
+      id: `${team.abbr.toLowerCase()}-dpe-${fa.id}`,
+      name: fa.name,
+      pos: fa.pos,
+      age: fa.age,
+      salary: offerSalary,
+      contract: contractLabel,
+      draft: fa.draft,
+      isTwoWay: false,
+      isExpiring: true,
+      ovr: fa.ovr,
+      ratings: fa.ratings,
+      subRatings: fa.subRatings,
+      badges: fa.badges,
+      hiddenProfile: fa.hiddenProfile,
+      archetypeState: fa.archetypeState,
+      hiddenArchetypes: fa.hiddenArchetypes,
+      injury: null,
+      contractHistory: [
+        {
+          season: state.season,
+          date: state.currentDate,
+          teamAbbr: team.abbr,
+          type: 'fa_signing',
+          summary: `부상 예외조항(DPE) 1년 긴급 영입 (${formatMoney(offerSalary)})`,
+          annualSalary: offerSalary,
+        },
+      ],
+    };
+
+    const nextPlayers = [...team.players, newPlayer];
+    const nextTeam: Team = {
+      ...team,
+      players: nextPlayers,
+      payroll: team.payroll + offerSalary,
+      teamOvr: computeTeamOvr(nextPlayers),
+      disabledPlayerException: {
+        ...dpeCheck.dpe,
+        used: true,
+        usedOnPlayerName: fa.name,
+      },
+    };
+    const nextTeams = [...state.teams];
+    nextTeams[teamIdx] = nextTeam;
+    const nextFAs = state.freeAgents.filter((f) => f.id !== faId);
+
+    const log: ActivityLog = {
+      id: `log-dpe-sign-${Date.now()}`,
+      date: state.currentDate,
+      type: 'signing',
+      message: `🏥 [DPE 영입] ${fa.name} (${fa.pos}, OVR ${fa.ovr}) — 1년 ${formatMoney(offerSalary)} 계약 완료 (DPE 소진)`,
+    };
+    const faNews = generateFaSigningNews({
+      playerName: fa.name,
+      pos: fa.pos,
+      ovr: fa.ovr,
+      salary: offerSalary,
+      contractLabel,
+      team: nextTeam,
+      date: state.currentDate,
+      season: state.season,
+    });
+
+    set({
+      teams: nextTeams,
+      freeAgents: nextFAs,
+      newsFeed: mergeNewsUpdates(state.newsFeed, faNews),
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: { message: `🏥 DPE 예외조항으로 ${fa.name} 1년 계약 체결 완료!`, tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+    return true;
+  },
+
+  signTenDayFreeAgent: async (faId) => {
+    const state = get();
+    if (!state.userTeamId) return false;
+    const teamIdx = state.teams.findIndex((t) => t.id === state.userTeamId);
+    const fa = state.freeAgents.find((f) => f.id === faId);
+    if (teamIdx < 0 || !fa) return false;
+
+    const team = state.teams[teamIdx];
+    const check = canSignTenDayContract({
+      team,
+      faName: fa.name,
+      currentDate: state.currentDate,
+      seasonStartYear: state.seasonStartYear,
+      cba: state.cba,
+    });
+    if (!check.eligible) {
+      set({ toast: { message: check.reason ?? '10일 단기 계약 체결 불가', tone: 'error' } });
+      return false;
+    }
+
+    const contractLabel = check.isHardship
+      ? `10일 하드십 (${check.nextStint}차 · ~${check.expiresDate})`
+      : `10일 단기 (${check.nextStint}차 · ~${check.expiresDate})`;
+
+    const newPlayer: Player = {
+      id: `${team.abbr.toLowerCase()}-10d-${fa.id}`,
+      name: fa.name,
+      pos: fa.pos,
+      age: fa.age,
+      salary: check.proratedSalary,
+      contract: contractLabel,
+      draft: fa.draft,
+      isTwoWay: false,
+      isExpiring: true,
+      ovr: fa.ovr,
+      ratings: fa.ratings,
+      subRatings: fa.subRatings,
+      badges: fa.badges,
+      hiddenProfile: fa.hiddenProfile,
+      archetypeState: fa.archetypeState,
+      hiddenArchetypes: fa.hiddenArchetypes,
+      injury: null,
+      tenDayContract: {
+        signedDate: state.currentDate,
+        expiresDate: check.expiresDate,
+        stintNumber: check.nextStint,
+        isHardship: check.isHardship,
+        proratedSalary: check.proratedSalary,
+        gamesPlayedOnDeal: 0,
+      },
+      contractHistory: [
+        {
+          season: state.season,
+          date: state.currentDate,
+          teamAbbr: team.abbr,
+          type: 'fa_signing',
+          summary: `${contractLabel} (${formatMoney(check.proratedSalary)})`,
+          annualSalary: check.proratedSalary,
+        },
+      ],
+    };
+
+    const nextPlayers = [...team.players, newPlayer];
+    const pKey = getTenDayPlayerKey(fa.name);
+    const nextHistory = {
+      ...(team.tenDayHistory ?? {}),
+      [pKey]: check.nextStint,
+    };
+    const nextTeam: Team = {
+      ...team,
+      players: nextPlayers,
+      payroll: team.payroll + (check.isHardship ? 0 : check.proratedSalary),
+      teamOvr: computeTeamOvr(nextPlayers),
+      tenDayHistory: nextHistory,
+    };
+
+    const nextTeams = [...state.teams];
+    nextTeams[teamIdx] = nextTeam;
+    const nextFAs = state.freeAgents.filter((f) => f.id !== faId);
+
+    const log: ActivityLog = {
+      id: `log-10d-sign-${Date.now()}`,
+      date: state.currentDate,
+      type: 'signing',
+      message: `⚡ [${check.isHardship ? '하드십 긴급 ' : ''}${check.nextStint}차 10일 계약] ${fa.name} (${fa.pos} · OVR ${fa.ovr}) 영입 (${formatMoney(check.proratedSalary)} · 만료 ${check.expiresDate})`,
+    };
+
+    set({
+      teams: nextTeams,
+      freeAgents: nextFAs,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: {
+        message: `⚡ ${fa.name} ${check.isHardship ? '하드십 긴급 ' : ''}${check.nextStint}차 10일 계약 체결 완료! (~${check.expiresDate})`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+    return true;
+  },
+
+  convertTenDayToStandard: async (playerId) => {
+    const state = get();
+    if (!state.userTeamId) return false;
+    const teamIdx = state.teams.findIndex((t) => t.id === state.userTeamId);
+    if (teamIdx < 0) return false;
+
+    const team = state.teams[teamIdx];
+    const player = team.players.find((p) => p.id === playerId);
+    if (!player || !player.tenDayContract) return false;
+
+    const stdCount = team.players.filter((p) => !p.isTwoWay).length;
+    if (stdCount > 15) {
+      set({
+        toast: {
+          message: '현재 하드십 임시 슬롯으로 15인을 초과 중입니다. 정규 전환 전 다른 선수 1명을 웨이브해 15인 이내로 맞춰주세요.',
+          tone: 'error',
+        },
+      });
+      return false;
+    }
+
+    const rosSalary = computeRestOfSeasonVetMin(state.currentDate, state.seasonStartYear, state.cba);
+    const prevCountedSalary = player.tenDayContract.isHardship ? 0 : player.salary;
+    const delta = Math.max(0, rosSalary - prevCountedSalary);
+    const nextPayroll = team.payroll + delta;
+
+    if (team.hardCap === '1st' && nextPayroll > state.cba.firstApron) {
+      set({ toast: { message: '1st Apron 하드캡 초과로 잔여 시즌 정규 전환이 불가합니다.', tone: 'error' } });
+      return false;
+    }
+    if (state.leagueSettings.enforceSecondApron && team.hardCap === '2nd' && nextPayroll > state.cba.secondApron) {
+      set({ toast: { message: '2nd Apron 하드캡 초과로 잔여 시즌 정규 전환이 불가합니다.', tone: 'error' } });
+      return false;
+    }
+
+    const contractLabel = `1yr/ROS Min (${state.season}) 정규 전환`;
+    const nextPlayers = team.players.map((p) =>
+      p.id === playerId
+        ? {
+            ...p,
+            tenDayContract: null,
+            salary: rosSalary,
+            contract: contractLabel,
+            isExpiring: true,
+            contractHistory: [
+              {
+                season: state.season,
+                date: state.currentDate,
+                teamAbbr: team.abbr,
+                type: 'fa_signing' as const,
+                summary: `10일 계약 → 잔여 시즌 정규 계약 전환 (${formatMoney(rosSalary)})`,
+                annualSalary: rosSalary,
+              },
+              ...(p.contractHistory ?? []),
+            ],
+          }
+        : p
+    );
+
+    const nextTeams = [...state.teams];
+    nextTeams[teamIdx] = {
+      ...team,
+      players: nextPlayers,
+      payroll: nextPayroll,
+      teamOvr: computeTeamOvr(nextPlayers),
+    };
+
+    const log: ActivityLog = {
+      id: `log-10d-conv-${Date.now()}`,
+      date: state.currentDate,
+      type: 'signing',
+      message: `✅ [정규 전환] ${player.name} 선수의 10일 계약을 잔여 시즌 정규 계약(${formatMoney(rosSalary)})으로 전환했습니다.`,
+    };
+
+    set({
+      teams: nextTeams,
+      logs: [log, ...state.logs].slice(0, 200),
+      toast: { message: `✅ ${player.name} 잔여 시즌 정규 계약 전환 완료!`, tone: 'success' },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+    return true;
   },
 
   toggleUserTradeBlock: async (playerId) => {
@@ -4670,6 +5045,52 @@ export const useGameStore = create<GameStore>((set, get) => ({
       },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  dismissDraftTradeDownOffer: (offerId) => {
+    const state = get();
+    if (!state.offseason) return;
+    set({
+      offseason: {
+        ...state.offseason,
+        activeTradeOffers: state.offseason.activeTradeOffers.filter((o) => o.id !== offerId),
+      },
+    });
+  },
+
+  counterDraftTradeDownOffer: (offerId) => {
+    const state = get();
+    if (!state.userTeamId || !state.offseason || state.offseason.stage !== 'draft') {
+      return { improved: false, summary: '드래프트 진행 중이 아닙니다.', gmQuote: '' };
+    }
+    const targetOffer = state.offseason.activeTradeOffers.find((o) => o.id === offerId);
+    if (!targetOffer) {
+      return { improved: false, summary: '오퍼를 찾을 수 없습니다.', gmQuote: '' };
+    }
+    const res = generateDraftTradeDownCounterOffer({
+      teams: state.teams,
+      userTeamId: state.userTeamId,
+      offseason: state.offseason,
+      offer: targetOffer,
+      cba: state.cba,
+      seasonStartYear: state.seasonStartYear,
+    });
+    const nextOffers = state.offseason.activeTradeOffers.map((o) =>
+      o.id === offerId ? res.offer : o
+    );
+    set({
+      offseason: {
+        ...state.offseason,
+        activeTradeOffers: nextOffers,
+      },
+      toast: {
+        message: res.improved
+          ? `🛡️ ${targetOffer.proposingTeamAbbr} GM이 보호 조건 역제안을 수용했습니다! (${res.summary})`
+          : `${targetOffer.proposingTeamAbbr} GM: 추가 양보 불가 (최종 한도)`,
+        tone: res.improved ? 'success' : 'info',
+      },
+    });
+    return { improved: res.improved, summary: res.summary, gmQuote: res.gmQuote };
   },
 
   signUndraftedTwoWay: async (prospectId, waiveTwoWayPlayerId) => {

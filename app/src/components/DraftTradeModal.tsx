@@ -1,28 +1,53 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeftRight, CheckCircle2, ShieldAlert, Sparkles, X } from 'lucide-react';
 import {
+  type DraftModalCounterResult,
   evaluateDraftNightTradeAI,
+  generateDraftModalCounterOffer,
   getDraftSlotTradeValue,
   getFutureTradablePicksForDraftNight,
   validateDraftNightTrade,
 } from '../engine/draftTradeEngine';
+import { formatPickTransferLabel } from '../engine/pickProtectionEngine';
 import { useGameStore } from '../store/gameStore';
-import type { DraftNightTradeProposal, DraftTradeOffer } from '../types/game';
+import type {
+  DraftFuturePickItem,
+  DraftNightTradeProposal,
+  DraftTradeOffer,
+  PickProtectionType,
+} from '../types/game';
 import { formatMillions } from '../utils/format';
 
 interface DraftTradeModalProps {
   initialPartnerTeamId: string;
   initialUserGivePickNumbers?: number[];
   initialPartnerGivePickNumbers?: number[];
-  initialPartnerFuturePicks?: { year: string; round: '1R' | '2R'; desc: string }[];
+  initialUserFuturePicks?: DraftFuturePickItem[];
+  initialPartnerFuturePicks?: DraftFuturePickItem[];
   counterOfferContext?: DraftTradeOffer | null;
   onClose: () => void;
+}
+
+type PickTermState = { protection: PickProtectionType; isSwap: boolean };
+
+function buildTermMap(list: DraftFuturePickItem[]): Record<string, PickTermState> {
+  const map: Record<string, PickTermState> = {};
+  for (const p of list) {
+    if (p.round === '1R') {
+      map[`${p.year}-${p.round}`] = {
+        protection: p.protection ?? 'unprotected',
+        isSwap: Boolean(p.isSwap),
+      };
+    }
+  }
+  return map;
 }
 
 export function DraftTradeModal({
   initialPartnerTeamId,
   initialUserGivePickNumbers = [],
   initialPartnerGivePickNumbers = [],
+  initialUserFuturePicks = [],
   initialPartnerFuturePicks = [],
   counterOfferContext = null,
   onClose,
@@ -40,12 +65,21 @@ export function DraftTradeModal({
   const [partnerTeamId, setPartnerTeamId] = useState(initialPartnerTeamId);
   const [userGivePickNumbers, setUserGivePickNumbers] = useState<number[]>(initialUserGivePickNumbers);
   const [partnerGivePickNumbers, setPartnerGivePickNumbers] = useState<number[]>(initialPartnerGivePickNumbers);
-  const [userGiveFutureKeys, setUserGiveFutureKeys] = useState<string[]>([]);
+  const [userGiveFutureKeys, setUserGiveFutureKeys] = useState<string[]>(
+    initialUserFuturePicks.map((p) => `${p.year}-${p.round}`)
+  );
   const [partnerGiveFutureKeys, setPartnerGiveFutureKeys] = useState<string[]>(
     initialPartnerFuturePicks.map((p) => `${p.year}-${p.round}`)
   );
+  const [userFutureTerms, setUserFutureTerms] = useState<Record<string, PickTermState>>(() =>
+    buildTermMap(initialUserFuturePicks)
+  );
+  const [partnerFutureTerms, setPartnerFutureTerms] = useState<Record<string, PickTermState>>(() =>
+    buildTermMap(initialPartnerFuturePicks)
+  );
   const [userGivePlayerIds, setUserGivePlayerIds] = useState<string[]>([]);
   const [partnerGivePlayerIds, setPartnerGivePlayerIds] = useState<string[]>([]);
+  const [aiCounter, setAiCounter] = useState<DraftModalCounterResult | null>(null);
 
   const userTeam = useMemo(() => teams.find((t) => t.id === userTeamId) ?? null, [teams, userTeamId]);
   const partnerTeam = useMemo(() => teams.find((t) => t.id === partnerTeamId) ?? null, [teams, partnerTeamId]);
@@ -87,15 +121,32 @@ export function DraftTradeModal({
     setPartnerTeamId(newPartnerId);
     setPartnerGivePickNumbers([]);
     setPartnerGiveFutureKeys([]);
+    setPartnerFutureTerms({});
     setPartnerGivePlayerIds([]);
+    setAiCounter(null);
   };
 
   const toggleNumber = (list: number[], val: number, setter: (next: number[]) => void) => {
+    setAiCounter(null);
     setter(list.includes(val) ? list.filter((x) => x !== val) : [...list, val].sort((a, b) => a - b));
   };
 
   const toggleStr = (list: string[], val: string, setter: (next: string[]) => void) => {
+    setAiCounter(null);
     setter(list.includes(val) ? list.filter((x) => x !== val) : [...list, val]);
+  };
+
+  const setTerm = (
+    side: 'user' | 'partner',
+    key: string,
+    patch: Partial<PickTermState>
+  ) => {
+    setAiCounter(null);
+    const setter = side === 'user' ? setUserFutureTerms : setPartnerFutureTerms;
+    setter((prev) => {
+      const cur = prev[key] ?? { protection: 'unprotected' as PickProtectionType, isSwap: false };
+      return { ...prev, [key]: { ...cur, ...patch } };
+    });
   };
 
   const proposal: DraftNightTradeProposal = useMemo(
@@ -103,8 +154,28 @@ export function DraftTradeModal({
       partnerTeamId,
       userGivePickNumbers,
       partnerGivePickNumbers,
-      userGiveFuturePicks: userFuturePicks.filter((p) => userGiveFutureKeys.includes(`${p.year}-${p.round}`)),
-      partnerGiveFuturePicks: partnerFuturePicks.filter((p) => partnerGiveFutureKeys.includes(`${p.year}-${p.round}`)),
+      userGiveFuturePicks: userFuturePicks
+        .filter((p) => userGiveFutureKeys.includes(`${p.year}-${p.round}`))
+        .map((p) => {
+          const term = userFutureTerms[`${p.year}-${p.round}`];
+          if (p.round !== '1R' || !term) return p;
+          return {
+            ...p,
+            isSwap: term.isSwap || undefined,
+            protection: term.isSwap ? undefined : term.protection,
+          };
+        }),
+      partnerGiveFuturePicks: partnerFuturePicks
+        .filter((p) => partnerGiveFutureKeys.includes(`${p.year}-${p.round}`))
+        .map((p) => {
+          const term = partnerFutureTerms[`${p.year}-${p.round}`];
+          if (p.round !== '1R' || !term) return p;
+          return {
+            ...p,
+            isSwap: term.isSwap || undefined,
+            protection: term.isSwap ? undefined : term.protection,
+          };
+        }),
       userGivePlayerIds,
       partnerGivePlayerIds,
     }),
@@ -114,8 +185,10 @@ export function DraftTradeModal({
       partnerGivePickNumbers,
       userFuturePicks,
       userGiveFutureKeys,
+      userFutureTerms,
       partnerFuturePicks,
       partnerGiveFutureKeys,
+      partnerFutureTerms,
       userGivePlayerIds,
       partnerGivePlayerIds,
     ]
@@ -149,6 +222,31 @@ export function DraftTradeModal({
   const canConfirm = validation.valid && Boolean(aiEval?.accepted);
   const ratioPct = aiEval ? Math.round(aiEval.ratio * 100) : 0;
   const thresholdPct = aiEval ? Math.round(aiEval.threshold * 100) : 97;
+
+  const handleRequestAiCounter = () => {
+    if (!userTeamId) return;
+    const res = generateDraftModalCounterOffer({
+      teams,
+      userTeamId,
+      offseason,
+      proposal,
+      cba,
+      seasonStartYear,
+    });
+    setAiCounter(res);
+  };
+
+  const handleApplyAiCounter = () => {
+    if (!aiCounter?.proposal) return;
+    const next = aiCounter.proposal;
+    setUserGivePickNumbers(next.userGivePickNumbers);
+    setPartnerGivePickNumbers(next.partnerGivePickNumbers);
+    setUserGiveFutureKeys(next.userGiveFuturePicks.map((p) => `${p.year}-${p.round}`));
+    setPartnerGiveFutureKeys(next.partnerGiveFuturePicks.map((p) => `${p.year}-${p.round}`));
+    setUserFutureTerms(buildTermMap(next.userGiveFuturePicks));
+    setPartnerFutureTerms(buildTermMap(next.partnerGiveFuturePicks));
+    setAiCounter(null);
+  };
 
   const handleSubmit = async () => {
     const ok = await executeDraftNightTrade(proposal);
@@ -279,29 +377,64 @@ export function DraftTradeModal({
               {/* Future Tradable Picks */}
               <div>
                 <div style={{ fontSize: 11, fontWeight: 700, color: '#38bdf8', marginBottom: 5 }}>
-                  미래 드래프트 픽 ({offseason.draftYear + 1}~)
+                  미래 드래프트 픽 ({offseason.draftYear + 1}~ · 1R 보호/스왑 설정 가능)
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 130, overflowY: 'auto' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 155, overflowY: 'auto' }}>
                   {userFuturePicks.map((pk) => {
                     const key = `${pk.year}-${pk.round}`;
                     const checked = userGiveFutureKeys.includes(key);
+                    const term = userFutureTerms[key] ?? { protection: 'unprotected' as PickProtectionType, isSwap: false };
+                    const lbl = formatPickTransferLabel({
+                      ...pk,
+                      protection: term.isSwap ? undefined : term.protection,
+                      isSwap: term.isSwap,
+                    });
                     return (
-                      <label key={key} className={`draft-asset-row ${checked ? 'selected' : ''}`}>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleStr(userGiveFutureKeys, key, setUserGiveFutureKeys)}
-                          />
-                          <span>
-                            {pk.year} {pk.round}
+                      <div key={key} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <label className={`draft-asset-row ${checked ? 'selected' : ''}`}>
+                          <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleStr(userGiveFutureKeys, key, setUserGiveFutureKeys)}
+                            />
+                            <span>{checked ? lbl : `${pk.year} ${pk.round}`}</span>
+                            <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                              {pk.desc.slice(0, 22)}
+                            </span>
                           </span>
-                          <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                            {pk.desc.slice(0, 26)}
-                          </span>
-                        </span>
-                        <span className="badge badge-muted">{pk.round}</span>
-                      </label>
+                          <span className="badge badge-muted">{pk.round}</span>
+                        </label>
+                        {checked && pk.round === '1R' && (
+                          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', paddingLeft: 22 }}>
+                            {(['unprotected', 'top4', 'top10', 'lottery'] as PickProtectionType[]).map((prot) => (
+                              <button
+                                key={prot}
+                                type="button"
+                                className={`btn btn-sm ${!term.isSwap && term.protection === prot ? 'btn-primary' : ''}`}
+                                style={{ padding: '1px 6px', fontSize: 10 }}
+                                onClick={() => setTerm('user', key, { protection: prot, isSwap: false })}
+                              >
+                                {prot === 'unprotected'
+                                  ? '비보호'
+                                  : prot === 'top4'
+                                    ? 'Top-4'
+                                    : prot === 'top10'
+                                      ? 'Top-10'
+                                      : '로터리'}
+                              </button>
+                            ))}
+                            <button
+                              type="button"
+                              className={`btn btn-sm ${term.isSwap ? 'btn-sky' : ''}`}
+                              style={{ padding: '1px 6px', fontSize: 10 }}
+                              onClick={() => setTerm('user', key, { isSwap: !term.isSwap })}
+                            >
+                              스왑
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
@@ -419,29 +552,64 @@ export function DraftTradeModal({
               {/* Partner Future Picks */}
               <div>
                 <div style={{ fontSize: 11, fontWeight: 700, color: '#38bdf8', marginBottom: 5 }}>
-                  미래 드래프트 픽 ({offseason.draftYear + 1}~)
+                  미래 드래프트 픽 ({offseason.draftYear + 1}~ · 1R 보호/스왑 설정 가능)
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 130, overflowY: 'auto' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 155, overflowY: 'auto' }}>
                   {partnerFuturePicks.map((pk) => {
                     const key = `${pk.year}-${pk.round}`;
                     const checked = partnerGiveFutureKeys.includes(key);
+                    const term = partnerFutureTerms[key] ?? { protection: 'unprotected' as PickProtectionType, isSwap: false };
+                    const lbl = formatPickTransferLabel({
+                      ...pk,
+                      protection: term.isSwap ? undefined : term.protection,
+                      isSwap: term.isSwap,
+                    });
                     return (
-                      <label key={key} className={`draft-asset-row ${checked ? 'selected' : ''}`}>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleStr(partnerGiveFutureKeys, key, setPartnerGiveFutureKeys)}
-                          />
-                          <span>
-                            {pk.year} {pk.round}
+                      <div key={key} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <label className={`draft-asset-row ${checked ? 'selected' : ''}`}>
+                          <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleStr(partnerGiveFutureKeys, key, setPartnerGiveFutureKeys)}
+                            />
+                            <span>{checked ? lbl : `${pk.year} ${pk.round}`}</span>
+                            <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                              {pk.desc.slice(0, 22)}
+                            </span>
                           </span>
-                          <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                            {pk.desc.slice(0, 26)}
-                          </span>
-                        </span>
-                        <span className="badge badge-muted">{pk.round}</span>
-                      </label>
+                          <span className="badge badge-muted">{pk.round}</span>
+                        </label>
+                        {checked && pk.round === '1R' && (
+                          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', paddingLeft: 22 }}>
+                            {(['unprotected', 'top4', 'top10', 'lottery'] as PickProtectionType[]).map((prot) => (
+                              <button
+                                key={prot}
+                                type="button"
+                                className={`btn btn-sm ${!term.isSwap && term.protection === prot ? 'btn-primary' : ''}`}
+                                style={{ padding: '1px 6px', fontSize: 10 }}
+                                onClick={() => setTerm('partner', key, { protection: prot, isSwap: false })}
+                              >
+                                {prot === 'unprotected'
+                                  ? '비보호'
+                                  : prot === 'top4'
+                                    ? 'Top-4'
+                                    : prot === 'top10'
+                                      ? 'Top-10'
+                                      : '로터리'}
+                              </button>
+                            ))}
+                            <button
+                              type="button"
+                              className={`btn btn-sm ${term.isSwap ? 'btn-sky' : ''}`}
+                              style={{ padding: '1px 6px', fontSize: 10 }}
+                              onClick={() => setTerm('partner', key, { isSwap: !term.isSwap })}
+                            >
+                              스왑
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
@@ -544,9 +712,55 @@ export function DraftTradeModal({
               </div>
             )}
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 2 }}>
+            {aiCounter && (
+              <div
+                id="draft-modal-ai-counter-card"
+                style={{
+                  padding: '9px 11px',
+                  borderRadius: 6,
+                  background: aiCounter.found ? 'rgba(56, 189, 248, 0.12)' : 'rgba(245, 158, 11, 0.1)',
+                  border: `1px solid ${aiCounter.found ? 'rgba(56, 189, 248, 0.45)' : 'rgba(245, 158, 11, 0.4)'}`,
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div style={{ fontSize: 12, color: 'var(--text-primary)', flex: 1 }}>
+                  <div style={{ fontWeight: 700, color: aiCounter.found ? '#7dd3fc' : '#fde68a', marginBottom: 2 }}>
+                    {aiCounter.found
+                      ? `✨ AI 보호 픽 · 스왑 역제안 (+ ${aiCounter.addedLabels.join(' + ')})`
+                      : 'AI 픽 역제안 불가'}
+                  </div>
+                  <div>{aiCounter.gmQuote}</div>
+                </div>
+                {aiCounter.found && aiCounter.proposal && (
+                  <button
+                    id="btn-apply-draft-modal-counter"
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={handleApplyAiCounter}
+                  >
+                    역제안 즉시 적용
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 2, flexWrap: 'wrap' }}>
               <button type="button" className="btn" onClick={onClose}>
                 취소
+              </button>
+              <button
+                id="btn-draft-modal-ai-counter"
+                type="button"
+                className="btn btn-sky"
+                disabled={!validation.valid || Boolean(aiEval?.accepted)}
+                onClick={handleRequestAiCounter}
+              >
+                <Sparkles size={13} />
+                AI 보호 픽 · 스왑 역제안
               </button>
               <button
                 id="btn-confirm-draft-trade"

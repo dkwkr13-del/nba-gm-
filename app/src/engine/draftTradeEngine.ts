@@ -1,15 +1,23 @@
 import type {
   CBAConfig,
+  DraftFuturePickItem,
   DraftNightTradeProposal,
+  DraftProspect,
   DraftTradeOffer,
   InboxMessage,
   LeagueTradeRecord,
   LeagueTradeTeamSummary,
   OffseasonState,
+  PickProtectionType,
   Player,
   Team,
 } from '../types/game';
 import { computeTeamOvr, formatMillions } from '../utils/format';
+import {
+  createStructuredPickObligation,
+  formatPickTransferLabel,
+  PICK_PROTECTION_META,
+} from './pickProtectionEngine';
 import {
   countOwnedPicksInSlot,
   getTeamLiveStance,
@@ -288,6 +296,7 @@ export function validateDraftNightTrade(params: {
     }
 
     const out1R = side.outFuturePicks.filter((pk) => pk.round === '1R');
+    const out1RNonSwap = out1R.filter((pk) => !pk.isSwap);
     if (out1R.length > 0) {
       if (team.payroll >= cba.secondApron) {
         const forbidden7th = out1R.find((pk) => Number(pk.year) >= seasonStartYear + 7);
@@ -296,23 +305,27 @@ export function validateDraftNightTrade(params: {
         }
       }
 
-      const postHas1R: Record<number, boolean> = {};
-      for (let y = offseason.draftYear + 1; y <= seasonStartYear + 7; y++) {
-        const yr = String(y);
-        const orig = team.picks.firstRound[yr];
-        const outCount = out1R.filter((pk) => pk.year === yr).length;
-        const inCount = side.inFuturePicks.filter((pk) => pk.round === '1R' && pk.year === yr).length;
-        postHas1R[y] = Math.max(0, countOwnedPicksInSlot(orig) - outCount) + inCount > 0;
-      }
+      if (out1RNonSwap.length > 0) {
+        const postHas1R: Record<number, boolean> = {};
+        for (let y = offseason.draftYear + 1; y <= seasonStartYear + 7; y++) {
+          const yr = String(y);
+          const orig = team.picks.firstRound[yr];
+          const outCount = out1RNonSwap.filter((pk) => pk.year === yr).length;
+          const inCount = side.inFuturePicks.filter(
+            (pk) => pk.round === '1R' && !pk.isSwap && pk.year === yr
+          ).length;
+          postHas1R[y] = Math.max(0, countOwnedPicksInSlot(orig) - outCount) + inCount > 0;
+        }
 
-      for (const pk of out1R) {
-        const y = Number(pk.year);
-        if (!postHas1R[y]) {
-          const prevEmpty = y - 1 >= offseason.draftYear + 1 && !postHas1R[y - 1];
-          const nextEmpty = y + 1 <= seasonStartYear + 7 && !postHas1R[y + 1];
-          if (prevEmpty || nextEmpty) {
-            reasons.push(`${team.abbr}: 스텝이언 룰 위반 — ${y}년 미래 1R 송출 시 연속 2년 1R 공백 발생`);
-            break;
+        for (const pk of out1RNonSwap) {
+          const y = Number(pk.year);
+          if (!postHas1R[y]) {
+            const prevEmpty = y - 1 >= offseason.draftYear + 1 && !postHas1R[y - 1];
+            const nextEmpty = y + 1 <= seasonStartYear + 7 && !postHas1R[y + 1];
+            if (prevEmpty || nextEmpty) {
+              reasons.push(`${team.abbr}: 스텝이언 룰 위반 — ${y}년 미래 1R 송출 시 연속 2년 1R 공백 발생 (스왑 권리는 합법)`);
+              break;
+            }
           }
         }
       }
@@ -366,11 +379,21 @@ export function evaluateDraftNightTradeAI(params: {
   );
 
   const partnerGivesFuture = proposal.partnerGiveFuturePicks.reduce(
-    (sum, pk) => sum + pickTradeValue(pk, dir, liveStance, seasonStartYear),
+    (sum, pk) =>
+      sum +
+      pickTradeValue(pk, dir, liveStance, seasonStartYear, {
+        senderTeam: partnerTeam,
+        receiverTeam: userTeam,
+      }),
     0
   );
   const partnerReceivesFuture = proposal.userGiveFuturePicks.reduce(
-    (sum, pk) => sum + pickTradeValue(pk, dir, liveStance, seasonStartYear),
+    (sum, pk) =>
+      sum +
+      pickTradeValue(pk, dir, liveStance, seasonStartYear, {
+        senderTeam: userTeam,
+        receiverTeam: partnerTeam,
+      }),
     0
   );
 
@@ -465,6 +488,8 @@ export function generateAiTradeDownOffers(params: {
   const offers: DraftTradeOffer[] = [];
   const topRemainingPos = offseason.availableProspects[0]?.pos ?? '유망주';
 
+  const userTeam = teamMap.get(userTeamId);
+
   for (const cand of candidatePartners) {
     if (offers.length >= 3) break;
     const aiTeam = teamMap.get(cand.teamId);
@@ -473,7 +498,7 @@ export function generateAiTradeDownOffers(params: {
     const baseOfferVal = getDraftSlotTradeValue(cand.pickNumber);
     let currentOfferVal = baseOfferVal;
     const extraPickNumbers: number[] = [];
-    const extraFuturePicks: { year: string; round: '1R' | '2R'; desc: string }[] = [];
+    const extraFuturePicks: DraftFuturePickItem[] = [];
 
     // Collect AI's other unpicked current-year picks (later than cand.pickNumber)
     const otherCurrentPicks = offseason.pickSlots
@@ -494,24 +519,78 @@ export function generateAiTradeDownOffers(params: {
       }
     }
 
-    // Add future picks (strictly > draftYear) to reach fair/tempting ratio
+    // Add future picks (strictly > draftYear) — Phase 27: 현실적인 보호 1R / 스왑 권리 우선 평가
     const futurePool = getFutureTradablePicksForDraftNight(aiTeam, offseason.draftYear);
     const future2Rs = futurePool.filter((p) => p.round === '2R');
     const future1Rs = futurePool.filter((p) => p.round === '1R');
+    const aiStance = getTeamLiveStance(aiTeam, teams);
 
     const needed = userPickVal * 1.04 - currentOfferVal;
-    if (needed >= 175 && future1Rs.length > 0) {
+    if (needed >= 95 && future1Rs.length > 0) {
       const f1 = future1Rs[0];
-      const f1Val = pickTradeValue(f1, aiTeam.gm.direction, 'Watcher', seasonStartYear);
-      if (currentOfferVal + f1Val <= userPickVal * 1.28) {
-        extraFuturePicks.push(f1);
-        currentOfferVal += f1Val;
+      const f1Variants: DraftFuturePickItem[] = [
+        { ...f1, isSwap: true },
+        { ...f1, protection: 'lottery' },
+        { ...f1, protection: 'top10' },
+        { ...f1, protection: 'top4' },
+        { ...f1, protection: 'unprotected' },
+      ];
+      let chosenVariant: { item: DraftFuturePickItem; val: number } | null = null;
+      for (const v of f1Variants) {
+        const val = pickTradeValue(v, aiTeam.gm.direction, aiStance, seasonStartYear, {
+          senderTeam: aiTeam,
+          receiverTeam: userTeam,
+        });
+        if (currentOfferVal + val <= userPickVal * 1.32) {
+          const testCheck = validateDraftNightTrade({
+            teams,
+            userTeamId,
+            offseason,
+            proposal: {
+              partnerTeamId: aiTeam.id,
+              userGivePickNumbers: [userPickNum],
+              partnerGivePickNumbers: [cand.pickNumber, ...extraPickNumbers],
+              userGiveFuturePicks: [],
+              partnerGiveFuturePicks: [v],
+              userGivePlayerIds: [],
+              partnerGivePlayerIds: [],
+            },
+            cba,
+            seasonStartYear,
+          });
+          if (!testCheck.valid) continue;
+          // Choose the lightest protection/swap that bridges the gap cleanly
+          if (!chosenVariant || Math.abs(currentOfferVal + val - userPickVal * 1.06) < Math.abs(currentOfferVal + chosenVariant.val - userPickVal * 1.06)) {
+            chosenVariant = { item: v, val };
+          }
+          if (currentOfferVal + val >= userPickVal * 1.02) break;
+        }
+      }
+      if (chosenVariant) {
+        extraFuturePicks.push(chosenVariant.item);
+        currentOfferVal += chosenVariant.val;
+      }
+    }
+
+    // Add a future 1R swap if still slightly short and another future 1R exists
+    if (currentOfferVal < userPickVal * 1.0 && future1Rs.length >= 2) {
+      const fSwap: DraftFuturePickItem = { ...future1Rs[1], isSwap: true };
+      const swapVal = pickTradeValue(fSwap, aiTeam.gm.direction, aiStance, seasonStartYear, {
+        senderTeam: aiTeam,
+        receiverTeam: userTeam,
+      });
+      if (currentOfferVal + swapVal <= userPickVal * 1.28) {
+        extraFuturePicks.push(fSwap);
+        currentOfferVal += swapVal;
       }
     }
 
     for (const f2 of future2Rs) {
       if (currentOfferVal >= userPickVal * 1.03 || extraFuturePicks.length >= 2) break;
-      const f2Val = pickTradeValue(f2, aiTeam.gm.direction, 'Watcher', seasonStartYear);
+      const f2Val = pickTradeValue(f2, aiTeam.gm.direction, aiStance, seasonStartYear, {
+        senderTeam: aiTeam,
+        receiverTeam: userTeam,
+      });
       extraFuturePicks.push(f2);
       currentOfferVal += f2Val;
     }
@@ -541,11 +620,15 @@ export function generateAiTradeDownOffers(params: {
     });
     if (!check.valid) continue;
 
+    const futureTag =
+      extraFuturePicks.length > 0
+        ? ` + ${extraFuturePicks.map((fp) => formatPickTransferLabel(fp)).join(' + ')}`
+        : '';
     const pitch =
       userPickNum <= 10
-        ? `"보드에 남아 있는 핵심 ${topRemainingPos} 타깃을 잡기 위해 #${userPickNum} 픽으로 올라가고 싶습니다. #${cand.pickNumber} 픽에 추가 지명권을 얹어 제안합니다."`
+        ? `"보드에 남아 있는 핵심 ${topRemainingPos} 타깃을 잡기 위해 #${userPickNum} 픽으로 올라가고 싶습니다. #${cand.pickNumber} 픽${futureTag} 조건을 제안합니다."`
         : userPickNum <= 30
-          ? `"1라운드 #${userPickNum} 순번에서 꼭 데려오고 싶은 유망주가 있습니다. #${cand.pickNumber} 픽으로 내려가시면서 추가 픽 자산을 확보해 보세요."`
+          ? `"1라운드 #${userPickNum} 순번에서 꼭 데려오고 싶은 유망주가 있습니다. #${cand.pickNumber} 픽으로 내려가시면서 추가 미래 픽 자산을 확보해 보세요."`
           : `"2라운드 #${userPickNum} 순번에 노리는 숨은 원석이 남았습니다. #${cand.pickNumber} 픽과 추가 2R 자산을 드리겠습니다."`;
 
     offers.push({
@@ -566,10 +649,61 @@ export function generateAiTradeDownOffers(params: {
   return offers;
 }
 
+function transferFutureDraftPick(src: Team, dst: Team, pk: DraftFuturePickItem, date: string): void {
+  const srcBucket = pk.round === '1R' ? src.picks.firstRound : src.picks.secondRound;
+  const dstBucket = pk.round === '1R' ? dst.picks.firstRound : dst.picks.secondRound;
+  const yrNum = Number(pk.year);
+
+  if (pk.round === '1R' && pk.isSwap) {
+    const ob = createStructuredPickObligation({
+      year: yrNum,
+      round: '1R',
+      originTeamId: src.id,
+      recipientTeamId: dst.id,
+      isSwap: true,
+      date,
+    });
+    src.picks.obligations = [...(src.picks.obligations ?? []), ob];
+    const curSrc = srcBucket[pk.year] ?? 'Own 1R';
+    srcBucket[pk.year] = `${curSrc} (swap right to ${dst.abbr})`;
+    dstBucket[pk.year] = dstBucket[pk.year]
+      ? `${dstBucket[pk.year]} + ${src.abbr} 1R swap`
+      : `${src.abbr} 1R swap`;
+    return;
+  }
+
+  const prot: PickProtectionType = pk.round === '1R' ? (pk.protection ?? 'unprotected') : 'unprotected';
+  const isProtected = prot !== 'unprotected';
+  const protTag = isProtected ? ` (${PICK_PROTECTION_META[prot].shortLabel})` : '';
+
+  if (pk.round === '1R' && yrNum >= 2027) {
+    const ob = createStructuredPickObligation({
+      year: yrNum,
+      round: '1R',
+      originTeamId: src.id,
+      recipientTeamId: dst.id,
+      protection: prot,
+      isSwap: false,
+      date,
+    });
+    src.picks.obligations = [...(src.picks.obligations ?? []), ob];
+  }
+
+  if (isProtected) {
+    const removed = removeOneFuturePick(srcBucket[pk.year], dst.abbr);
+    srcBucket[pk.year] = removed.startsWith(`To ${dst.abbr}`) ? `To ${dst.abbr}${protTag}` : removed;
+  } else {
+    srcBucket[pk.year] = removeOneFuturePick(srcBucket[pk.year], dst.abbr);
+  }
+  dstBucket[pk.year] = dstBucket[pk.year]
+    ? `${dstBucket[pk.year]} + ${src.abbr} ${pk.round}${protTag}`
+    : `${src.abbr} ${pk.round}${protTag}`;
+}
+
 /**
  * Atomically executes a validated Draft-Night trade:
  * - Updates OffseasonState.pickSlots & draftOrder
- * - Moves any included active players & future picks on Teams
+ * - Moves any included active players & future picks (including Phase 27 protected 1R & swap obligations) on Teams
  * - Logs LeagueTradeRecord & builds InboxMessage
  * - Refreshes activeTradeOffers if user is now On The Clock
  */
@@ -640,22 +774,12 @@ export function applyDraftNightTrade(params: {
   userTeam.teamOvr = computeTeamOvr(userTeam.players);
   partnerTeam.teamOvr = computeTeamOvr(partnerTeam.players);
 
-  // 3. Transfer any included future picks
+  // 3. Transfer any included future picks (with Phase 27 protection/swap StructuredPickObligation registration)
   for (const pk of proposal.userGiveFuturePicks) {
-    const srcBucket = pk.round === '1R' ? userTeam.picks.firstRound : userTeam.picks.secondRound;
-    const dstBucket = pk.round === '1R' ? partnerTeam.picks.firstRound : partnerTeam.picks.secondRound;
-    srcBucket[pk.year] = removeOneFuturePick(srcBucket[pk.year], partnerTeam.abbr);
-    dstBucket[pk.year] = dstBucket[pk.year]
-      ? `${dstBucket[pk.year]} + ${userTeam.abbr} ${pk.round}`
-      : `${userTeam.abbr} ${pk.round}`;
+    transferFutureDraftPick(userTeam, partnerTeam, pk, date);
   }
   for (const pk of proposal.partnerGiveFuturePicks) {
-    const srcBucket = pk.round === '1R' ? partnerTeam.picks.firstRound : partnerTeam.picks.secondRound;
-    const dstBucket = pk.round === '1R' ? userTeam.picks.firstRound : userTeam.picks.secondRound;
-    srcBucket[pk.year] = removeOneFuturePick(srcBucket[pk.year], userTeam.abbr);
-    dstBucket[pk.year] = dstBucket[pk.year]
-      ? `${dstBucket[pk.year]} + ${partnerTeam.abbr} ${pk.round}`
-      : `${partnerTeam.abbr} ${pk.round}`;
+    transferFutureDraftPick(partnerTeam, userTeam, pk, date);
   }
 
   // 4. Refresh activeTradeOffers according to new On-The-Clock owner
@@ -674,11 +798,15 @@ export function applyDraftNightTrade(params: {
 
   const userRecPicks = [
     ...proposal.partnerGivePickNumbers.map(formatSlotChip),
-    ...proposal.partnerGiveFuturePicks.map((pk) => `${pk.year} ${pk.round} (from ${partnerTeam.abbr})`),
+    ...proposal.partnerGiveFuturePicks.map(
+      (pk) => `${formatPickTransferLabel(pk)} (from ${partnerTeam.abbr})`
+    ),
   ];
   const partnerRecPicks = [
     ...proposal.userGivePickNumbers.map(formatSlotChip),
-    ...proposal.userGiveFuturePicks.map((pk) => `${pk.year} ${pk.round} (from ${userTeam.abbr})`),
+    ...proposal.userGiveFuturePicks.map(
+      (pk) => `${formatPickTransferLabel(pk)} (from ${userTeam.abbr})`
+    ),
   ];
 
   const summary: LeagueTradeTeamSummary[] = [
@@ -735,3 +863,490 @@ export function applyDraftNightTrade(params: {
 
   return { teams: nextTeams, offseason: nextOff, record, inboxMessage };
 }
+
+// ============================================================================
+// Phase 27 · 드래프트 나이트 실시간 워룸: 티어 절벽 레이더 · 보호 조건 역제안 · 트레이드업 탐색기
+// ============================================================================
+
+export interface DraftTierCliffReport {
+  tier1Remaining: number; // Big Board Rank 1..5 (프랜차이즈급)
+  tier2Remaining: number; // Big Board Rank 6..14 (로터리 주전급)
+  tier3Remaining: number; // Big Board Rank 15..30 (1R 즉시전력)
+  activeTierLabel: string;
+  cliffTone: 'red' | 'amber' | 'sky' | 'muted';
+  cliffWarning: string;
+  topAvailable: {
+    id: string;
+    rank: number;
+    name: string;
+    pos: string;
+    age: number;
+    tierTag: string;
+    potentialLabel: string;
+  }[];
+}
+
+/**
+ * 공개 빅보드 랭크(rank) 기준으로 현재 남은 유망주 티어 분포와 티어 절벽 경고를 계산한다.
+ * (히든 진짜 잠재력/정확한 OVR은 절대 노출하지 않음)
+ */
+export function analyzeDraftTierCliff(availableProspects: DraftProspect[]): DraftTierCliffReport {
+  const sorted = [...availableProspects].sort((a, b) => a.rank - b.rank);
+  const tier1Remaining = sorted.filter((p) => p.rank <= 5).length;
+  const tier2Remaining = sorted.filter((p) => p.rank >= 6 && p.rank <= 14).length;
+  const tier3Remaining = sorted.filter((p) => p.rank >= 15 && p.rank <= 30).length;
+
+  let activeTierLabel = '티어 4 · 2R 원석 구간';
+  let cliffTone: DraftTierCliffReport['cliffTone'] = 'muted';
+  let cliffWarning = '2라운드 잠재력·즉시전력 롤플레이어 탐색 구간';
+
+  if (tier1Remaining > 0) {
+    activeTierLabel = `티어 1 · 프랜차이즈 코어 (잔여 ${tier1Remaining}명)`;
+    if (tier1Remaining <= 2) {
+      cliffTone = 'red';
+      cliffWarning = `⚠️ 티어 1 마감 임박! 프랜차이즈급 유망주 단 ${tier1Remaining}명 남음 — 트레이드업 골든타임`;
+    } else {
+      cliffTone = 'amber';
+      cliffWarning = `최상위 티어 1 유망주 ${tier1Remaining}명 대기 중`;
+    }
+  } else if (tier2Remaining > 0) {
+    activeTierLabel = `티어 2 · 로터리 주전급 (잔여 ${tier2Remaining}명)`;
+    if (tier2Remaining <= 2) {
+      cliffTone = 'red';
+      cliffWarning = `⚡ 로터리 티어 2 절벽 직전! 핵심 주전급 ${tier2Remaining}명 남음`;
+    } else {
+      cliffTone = 'sky';
+      cliffWarning = `로터리 티어 2 유망주 ${tier2Remaining}명 가용`;
+    }
+  } else if (tier3Remaining > 0) {
+    activeTierLabel = `티어 3 · 1R 로테이션급 (잔여 ${tier3Remaining}명)`;
+    cliffTone = tier3Remaining <= 3 ? 'amber' : 'sky';
+    cliffWarning =
+      tier3Remaining <= 3
+        ? `1라운드 티어 3 마감 임박 (${tier3Remaining}명 남음)`
+        : `1라운드 즉시전력 유망주 ${tier3Remaining}명 가용`;
+  }
+
+  const topAvailable = sorted.slice(0, 4).map((p) => ({
+    id: p.id,
+    rank: p.rank,
+    name: p.name,
+    pos: p.pos,
+    age: p.age,
+    tierTag: p.rank <= 5 ? '티어 1' : p.rank <= 14 ? '티어 2' : p.rank <= 30 ? '티어 3' : '티어 4',
+    potentialLabel: p.potentialLabel,
+  }));
+
+  return {
+    tier1Remaining,
+    tier2Remaining,
+    tier3Remaining,
+    activeTierLabel,
+    cliffTone,
+    cliffWarning,
+    topAvailable,
+  };
+}
+
+export interface DraftTradeDownCounterResult {
+  improved: boolean;
+  offer: DraftTradeOffer;
+  summary: string;
+  gmQuote: string;
+}
+
+/**
+ * 사용자가 AI 트레이드다운 오퍼에서 [🛡️ 보호 조건 역제안]을 요청했을 때,
+ * AI가 추가로 양보할 수 있는 조건(1R 보호 완화: 로터리→Top-10→Top-4→비보호, 또는 1R 스왑/2R 추가)을 산출한다.
+ */
+export function generateDraftTradeDownCounterOffer(params: {
+  teams: Team[];
+  userTeamId: string;
+  offseason: OffseasonState;
+  offer: DraftTradeOffer;
+  cba: CBAConfig;
+  seasonStartYear: number;
+}): DraftTradeDownCounterResult {
+  const { teams, userTeamId, offseason, offer, cba, seasonStartYear } = params;
+  const aiTeam = teams.find((t) => t.id === offer.proposingTeamId);
+  const userTeam = teams.find((t) => t.id === userTeamId);
+  if (!aiTeam || !userTeam) {
+    return {
+      improved: false,
+      offer,
+      summary: '상대 구단 정보를 찾을 수 없습니다.',
+      gmQuote: '협상 대상을 찾을 수 없습니다.',
+    };
+  }
+
+  const userPickVal = getDraftSlotTradeValue(offer.pickNumber);
+  const aiStance = getTeamLiveStance(aiTeam, teams);
+  const maxAiConcedeVal = userPickVal * 1.26;
+
+  const evalOfferValue = (futurePicks: DraftFuturePickItem[], extraNums: number[]) =>
+    getDraftSlotTradeValue(offer.targetPickOffered) +
+    extraNums.reduce((s, n) => s + getDraftSlotTradeValue(n), 0) +
+    futurePicks.reduce(
+      (s, fp) =>
+        s +
+        pickTradeValue(fp, aiTeam.gm.direction, aiStance, seasonStartYear, {
+          senderTeam: aiTeam,
+          receiverTeam: userTeam,
+        }),
+      0
+    );
+
+  const tryCandidate = (
+    nextFuture: DraftFuturePickItem[],
+    nextExtraNums: number[],
+    changeDesc: string
+  ): DraftTradeDownCounterResult | null => {
+    const nextVal = evalOfferValue(nextFuture, nextExtraNums);
+    const prevVal = evalOfferValue(offer.extraFuturePicks, offer.extraPickNumbers);
+    if (nextVal <= prevVal + 8 || nextVal > maxAiConcedeVal) return null;
+
+    const testProp: DraftNightTradeProposal = {
+      partnerTeamId: aiTeam.id,
+      userGivePickNumbers: [offer.pickNumber],
+      partnerGivePickNumbers: [offer.targetPickOffered, ...nextExtraNums],
+      userGiveFuturePicks: [],
+      partnerGiveFuturePicks: nextFuture,
+      userGivePlayerIds: [],
+      partnerGivePlayerIds: offer.extraPlayerIds,
+    };
+    const valid = validateDraftNightTrade({
+      teams,
+      userTeamId,
+      offseason,
+      proposal: testProp,
+      cba,
+      seasonStartYear,
+    });
+    if (!valid.valid) return null;
+
+    const nextRatio = nextVal / Math.max(1, userPickVal);
+    const nextOffer: DraftTradeOffer = {
+      ...offer,
+      extraPickNumbers: nextExtraNums,
+      extraFuturePicks: nextFuture,
+      valueRatio: nextRatio,
+      countered: true,
+      pitch: `GM ${aiTeam.gm.name}: "좋습니다. 역제안을 수용해 [${changeDesc}] 조건으로 상향하겠습니다. 이 조건이 저희 최종 한도입니다!"`,
+    };
+    return {
+      improved: true,
+      offer: nextOffer,
+      summary: changeDesc,
+      gmQuote: nextOffer.pitch,
+    };
+  };
+
+  // 1) 기존 미래 1R 보호 조건 완화 (스왑 → 로터리 → Top-10 → Top-4 → 비보호)
+  const loosenOrder: { protection?: PickProtectionType; isSwap?: boolean }[] = [
+    { protection: 'lottery' },
+    { protection: 'top10' },
+    { protection: 'top4' },
+    { protection: 'unprotected' },
+  ];
+  for (let i = 0; i < offer.extraFuturePicks.length; i++) {
+    const fp = offer.extraFuturePicks[i];
+    if (fp.round !== '1R') continue;
+    const curStep = fp.isSwap
+      ? -1
+      : fp.protection === 'lottery'
+        ? 0
+        : fp.protection === 'top10'
+          ? 1
+          : fp.protection === 'top4'
+            ? 2
+            : 3;
+    for (let nextStep = curStep + 1; nextStep < loosenOrder.length; nextStep++) {
+      const targetTerm = loosenOrder[nextStep];
+      const nextFuture = offer.extraFuturePicks.map((item, idx) =>
+        idx === i
+          ? { ...item, protection: targetTerm.protection, isSwap: false }
+          : item
+      );
+      const label = `${formatPickTransferLabel(fp)} → ${formatPickTransferLabel(nextFuture[i])} 완화`;
+      const res = tryCandidate(nextFuture, offer.extraPickNumbers, label);
+      if (res) return res;
+    }
+  }
+
+  // 2) 미사용 미래 2R 픽 또는 미래 1R 스왑 권리 추가 요청
+  const usedKeys = new Set(offer.extraFuturePicks.map((fp) => `${fp.year}-${fp.round}`));
+  const availFuture = getFutureTradablePicksForDraftNight(aiTeam, offseason.draftYear).filter(
+    (fp) => !usedKeys.has(`${fp.year}-${fp.round}`)
+  );
+  const avail2R = availFuture.find((fp) => fp.round === '2R');
+  if (avail2R) {
+    const nextFuture = [...offer.extraFuturePicks, avail2R];
+    const res = tryCandidate(nextFuture, offer.extraPickNumbers, `${avail2R.year} 2R 픽 추가`);
+    if (res) return res;
+  }
+  const avail1R = availFuture.find((fp) => fp.round === '1R');
+  if (avail1R) {
+    const swapPick: DraftFuturePickItem = { ...avail1R, isSwap: true };
+    const nextFuture = [...offer.extraFuturePicks, swapPick];
+    const res = tryCandidate(nextFuture, offer.extraPickNumbers, `${formatPickTransferLabel(swapPick)} 추가`);
+    if (res) return res;
+  }
+
+  return {
+    improved: false,
+    offer: { ...offer, countered: true },
+    summary: 'AI 단장 최종 한도 도달',
+    gmQuote: `GM ${aiTeam.gm.name} (${aiTeam.abbr}): "이미 최선의 패키지를 드렸습니다. 여기서 더 픽 보호를 풀거나 자산을 얹기는 어렵습니다."`,
+  };
+}
+
+export interface DraftModalCounterResult {
+  found: boolean;
+  proposal?: DraftNightTradeProposal;
+  addedLabels: string[];
+  gmQuote: string;
+}
+
+/**
+ * DraftTradeModal에서 AI가 거절한 픽 트레이드업/다운 제안에 대해,
+ * 가치 간극을 채울 최소 보호 픽/스왑 추가 역제안을 산출한다.
+ */
+export function generateDraftModalCounterOffer(params: {
+  teams: Team[];
+  userTeamId: string;
+  offseason: OffseasonState;
+  proposal: DraftNightTradeProposal;
+  cba: CBAConfig;
+  seasonStartYear: number;
+}): DraftModalCounterResult {
+  const { teams, userTeamId, offseason, proposal, cba, seasonStartYear } = params;
+  const userTeam = teams.find((t) => t.id === userTeamId);
+  const partnerTeam = teams.find((t) => t.id === proposal.partnerTeamId);
+  if (!userTeam || !partnerTeam) {
+    return { found: false, addedLabels: [], gmQuote: '협상 구단 정보를 찾을 수 없습니다.' };
+  }
+
+  const baseValid = validateDraftNightTrade({ teams, userTeamId, offseason, proposal, cba, seasonStartYear });
+  if (!baseValid.valid) {
+    return { found: false, addedLabels: [], gmQuote: baseValid.reasons[0] ?? '먼저 CBA 규정을 충족해야 합니다.' };
+  }
+
+  const baseEval = evaluateDraftNightTradeAI({ teams, userTeamId, offseason, proposal, seasonStartYear });
+  if (baseEval.accepted) {
+    return {
+      found: true,
+      proposal,
+      addedLabels: [],
+      gmQuote: `GM ${partnerTeam.gm.name} (${partnerTeam.abbr}): "현재 조건 그대로 바로 승인 가능합니다!"`,
+    };
+  }
+
+  const usedFutureKeys = new Set(proposal.userGiveFuturePicks.map((fp) => `${fp.year}-${fp.round}`));
+  const usedCurrentNums = new Set(proposal.userGivePickNumbers);
+  const curPickNum = offseason.currentPickIdx + 1;
+
+  const availUserCurrent = offseason.pickSlots
+    .filter((s) => s.ownerTeamId === userTeamId && s.pickNumber >= curPickNum && !usedCurrentNums.has(s.pickNumber))
+    .sort((a, b) => b.pickNumber - a.pickNumber); // cheapest (latest) first
+  const availFuture = getFutureTradablePicksForDraftNight(userTeam, offseason.draftYear).filter(
+    (fp) => !usedFutureKeys.has(`${fp.year}-${fp.round}`)
+  );
+  const avail2R = availFuture.filter((p) => p.round === '2R');
+  const avail1R = availFuture.filter((p) => p.round === '1R');
+
+  const candidates: { addCurr: number[]; addFut: DraftFuturePickItem[] }[] = [];
+  if (availUserCurrent[0] && availUserCurrent[0].round === 2) {
+    candidates.push({ addCurr: [availUserCurrent[0].pickNumber], addFut: [] });
+  }
+  if (avail2R[0]) candidates.push({ addCurr: [], addFut: [avail2R[0]] });
+  if (avail2R[0] && avail2R[1]) candidates.push({ addCurr: [], addFut: [avail2R[0], avail2R[1]] });
+  for (const r1 of avail1R.slice(0, 2)) {
+    candidates.push({ addCurr: [], addFut: [{ ...r1, isSwap: true }] });
+    candidates.push({ addCurr: [], addFut: [{ ...r1, protection: 'lottery' }] });
+    candidates.push({ addCurr: [], addFut: [{ ...r1, protection: 'top10' }] });
+    candidates.push({ addCurr: [], addFut: [{ ...r1, protection: 'top4' }] });
+    candidates.push({ addCurr: [], addFut: [{ ...r1, protection: 'unprotected' }] });
+  }
+  if (avail1R[0] && avail2R[0]) {
+    candidates.push({ addCurr: [], addFut: [{ ...avail1R[0], protection: 'top10' }, avail2R[0]] });
+    candidates.push({ addCurr: [], addFut: [{ ...avail1R[0], protection: 'unprotected' }, avail2R[0]] });
+  }
+  if (avail1R[0] && avail1R[1]) {
+    candidates.push({
+      addCurr: [],
+      addFut: [{ ...avail1R[0], protection: 'top10' }, { ...avail1R[1], isSwap: true }],
+    });
+    candidates.push({
+      addCurr: [],
+      addFut: [{ ...avail1R[0], protection: 'unprotected' }, { ...avail1R[1], isSwap: true }],
+    });
+  }
+
+  for (const cand of candidates) {
+    const nextProp: DraftNightTradeProposal = {
+      ...proposal,
+      userGivePickNumbers: [...proposal.userGivePickNumbers, ...cand.addCurr].sort((a, b) => a - b),
+      userGiveFuturePicks: [...proposal.userGiveFuturePicks, ...cand.addFut],
+    };
+    const v = validateDraftNightTrade({ teams, userTeamId, offseason, proposal: nextProp, cba, seasonStartYear });
+    if (!v.valid) continue;
+    const ev = evaluateDraftNightTradeAI({ teams, userTeamId, offseason, proposal: nextProp, seasonStartYear });
+    if (ev.accepted) {
+      const addedLabels = [
+        ...cand.addCurr.map((n) => `${offseason.draftYear} ${n <= 30 ? '1R' : '2R'} #${n}`),
+        ...cand.addFut.map((fp) => formatPickTransferLabel(fp)),
+      ];
+      return {
+        found: true,
+        proposal: nextProp,
+        addedLabels,
+        gmQuote: `GM ${partnerTeam.gm.name} (${partnerTeam.abbr}): "[${addedLabels.join(' + ')}] 조건만 얹어 주시면 드래프트 픽 트레이드를 바로 승인하겠습니다."`,
+      };
+    }
+  }
+
+  return {
+    found: false,
+    addedLabels: [],
+    gmQuote: `GM ${partnerTeam.gm.name} (${partnerTeam.abbr}): "픽 추가만으로는 순번 차이를 메우기 어렵습니다. 상위 당해 픽이나 로테이션 선수를 포함해 주세요."`,
+  };
+}
+
+export interface DraftTradeUpPackage {
+  id: string;
+  targetPickNumber: number;
+  partnerTeamId: string;
+  partnerTeamAbbr: string;
+  partnerGmName: string;
+  proposal: DraftNightTradeProposal;
+  userGiveLabels: string[];
+  partnerGiveLabels: string[];
+  approvalPct: number;
+  thresholdPct: number;
+  hasProtectedOrSwap: boolean;
+  userCostScore: number;
+}
+
+/**
+ * 현재 온더클락(또는 지정 순번) 타 구단 픽으로 즉시 트레이드업할 수 있는
+ * CBA·Stepien·AI 승인 통과 패키지(보호 1R·스왑·당해 픽 조합) 1~5건을 자동 탐색한다.
+ */
+export function findDraftTradeUpPackages(params: {
+  teams: Team[];
+  userTeamId: string;
+  offseason: OffseasonState;
+  targetPickNumber: number;
+  cba: CBAConfig;
+  seasonStartYear: number;
+  maxResults?: number;
+}): DraftTradeUpPackage[] {
+  const { teams, userTeamId, offseason, targetPickNumber, cba, seasonStartYear, maxResults = 4 } = params;
+  if (offseason.stage !== 'draft') return [];
+
+  const targetSlot = offseason.pickSlots.find((s) => s.pickNumber === targetPickNumber);
+  if (!targetSlot || targetSlot.ownerTeamId === userTeamId) return [];
+  if (targetPickNumber < offseason.currentPickIdx + 1) return [];
+
+  const userTeam = teams.find((t) => t.id === userTeamId);
+  const partnerTeam = teams.find((t) => t.id === targetSlot.ownerTeamId);
+  if (!userTeam || !partnerTeam) return [];
+
+  const curPickNum = offseason.currentPickIdx + 1;
+  const userSlots = offseason.pickSlots
+    .filter((s) => s.ownerTeamId === userTeamId && s.pickNumber > targetPickNumber && s.pickNumber >= curPickNum)
+    .sort((a, b) => a.pickNumber - b.pickNumber);
+
+  const userFuture = getFutureTradablePicksForDraftNight(userTeam, offseason.draftYear);
+  const f1s = userFuture.filter((p) => p.round === '1R');
+  const f2s = userFuture.filter((p) => p.round === '2R');
+
+  const baseCurrentCombos: number[][] = [];
+  if (userSlots[0]) baseCurrentCombos.push([userSlots[0].pickNumber]);
+  if (userSlots[0] && userSlots[1]) baseCurrentCombos.push([userSlots[0].pickNumber, userSlots[1].pickNumber]);
+  if (userSlots[1]) baseCurrentCombos.push([userSlots[1].pickNumber]);
+  if (baseCurrentCombos.length === 0) baseCurrentCombos.push([]);
+
+  const futureSweeteners: DraftFuturePickItem[][] = [[]];
+  if (f2s[0]) futureSweeteners.push([f2s[0]]);
+  if (f2s[0] && f2s[1]) futureSweeteners.push([f2s[0], f2s[1]]);
+  for (const r1 of f1s.slice(0, 2)) {
+    futureSweeteners.push([{ ...r1, isSwap: true }]);
+    futureSweeteners.push([{ ...r1, protection: 'lottery' }]);
+    futureSweeteners.push([{ ...r1, protection: 'top10' }]);
+    futureSweeteners.push([{ ...r1, protection: 'top4' }]);
+    futureSweeteners.push([{ ...r1, protection: 'unprotected' }]);
+  }
+  if (f1s[0] && f2s[0]) {
+    futureSweeteners.push([{ ...f1s[0], protection: 'top10' }, f2s[0]]);
+    futureSweeteners.push([{ ...f1s[0], protection: 'top4' }, f2s[0]]);
+    futureSweeteners.push([{ ...f1s[0], protection: 'unprotected' }, f2s[0]]);
+  }
+  if (f1s[0] && f1s[1]) {
+    futureSweeteners.push([{ ...f1s[0], protection: 'top10' }, { ...f1s[1], isSwap: true }]);
+    futureSweeteners.push([{ ...f1s[0], protection: 'top4' }, { ...f1s[1], isSwap: true }]);
+    futureSweeteners.push([{ ...f1s[0], protection: 'unprotected' }, { ...f1s[1], isSwap: true }]);
+  }
+  if (f1s[0] && f1s[2]) {
+    futureSweeteners.push([{ ...f1s[0], protection: 'top4' }, { ...f1s[2], protection: 'top10' }]);
+    futureSweeteners.push([{ ...f1s[0], protection: 'unprotected' }, { ...f1s[2], protection: 'unprotected' }]);
+  }
+
+  const results: DraftTradeUpPackage[] = [];
+  const seen = new Set<string>();
+
+  for (const curGive of baseCurrentCombos) {
+    for (const futGive of futureSweeteners) {
+      if (curGive.length === 0 && futGive.length === 0) continue;
+      const sig = `${curGive.join(',')}__${futGive
+        .map((f) => `${f.year}-${f.round}-${f.protection ?? ''}-${f.isSwap ? 'S' : ''}`)
+        .join(',')}`;
+      if (seen.has(sig)) continue;
+
+      const proposal: DraftNightTradeProposal = {
+        partnerTeamId: partnerTeam.id,
+        userGivePickNumbers: curGive,
+        partnerGivePickNumbers: [targetPickNumber],
+        userGiveFuturePicks: futGive,
+        partnerGiveFuturePicks: [],
+        userGivePlayerIds: [],
+        partnerGivePlayerIds: [],
+      };
+      const valid = validateDraftNightTrade({ teams, userTeamId, offseason, proposal, cba, seasonStartYear });
+      if (!valid.valid) continue;
+
+      const ev = evaluateDraftNightTradeAI({ teams, userTeamId, offseason, proposal, seasonStartYear });
+      if (!ev.accepted) continue;
+
+      seen.add(sig);
+      const userGiveLabels = [
+        ...curGive.map((n) => `${offseason.draftYear} ${n <= 30 ? '1R' : '2R'} #${n}`),
+        ...futGive.map((f) => formatPickTransferLabel(f)),
+      ];
+      const partnerGiveLabels = [
+        `${offseason.draftYear} ${targetPickNumber <= 30 ? '1R' : '2R'} #${targetPickNumber}`,
+      ];
+      const hasProtectedOrSwap = futGive.some(
+        (f) => Boolean(f.isSwap) || (Boolean(f.protection) && f.protection !== 'unprotected')
+      );
+      results.push({
+        id: `dtu-${targetPickNumber}-${results.length}-${sig.slice(0, 16)}`,
+        targetPickNumber,
+        partnerTeamId: partnerTeam.id,
+        partnerTeamAbbr: partnerTeam.abbr,
+        partnerGmName: partnerTeam.gm.name,
+        proposal,
+        userGiveLabels,
+        partnerGiveLabels,
+        approvalPct: Math.round(ev.ratio * 100),
+        thresholdPct: Math.round(ev.threshold * 100),
+        hasProtectedOrSwap,
+        userCostScore: ev.partnerReceivesValue,
+      });
+    }
+  }
+
+  return results
+    .sort((a, b) => a.userCostScore - b.userCostScore || Number(b.hasProtectedOrSwap) - Number(a.hasProtectedOrSwap))
+    .slice(0, maxResults);
+}
+

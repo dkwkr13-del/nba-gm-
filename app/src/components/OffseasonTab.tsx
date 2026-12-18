@@ -24,7 +24,13 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { getDraftSlotTradeValue } from '../engine/draftTradeEngine';
+import {
+  analyzeDraftTierCliff,
+  type DraftTradeUpPackage,
+  findDraftTradeUpPackages,
+  getDraftSlotTradeValue,
+} from '../engine/draftTradeEngine';
+import { formatPickTransferLabel } from '../engine/pickProtectionEngine';
 import { getSecondRoundSalary } from '../engine/offseasonEngine';
 import {
   createInitialScoutingState,
@@ -35,6 +41,7 @@ import {
 import { useGameStore } from '../store/gameStore';
 import type {
   DraftContractType,
+  DraftFuturePickItem,
   DraftProspect,
   DraftTradeOffer,
   PlayerRatings,
@@ -54,7 +61,8 @@ interface DraftTradeModalConfig {
   partnerTeamId: string;
   userGivePickNumbers: number[];
   partnerGivePickNumbers: number[];
-  partnerFuturePicks: { year: string; round: '1R' | '2R'; desc: string }[];
+  userFuturePicks?: DraftFuturePickItem[];
+  partnerFuturePicks: DraftFuturePickItem[];
   counterOfferContext: DraftTradeOffer | null;
 }
 
@@ -123,7 +131,10 @@ export function OffseasonTab() {
     simToNextUserDraftPick,
     simCurrentRound,
     simRestOfDraft,
+    executeDraftNightTrade,
     acceptDraftTradeDownOffer,
+    dismissDraftTradeDownOffer,
+    counterDraftTradeDownOffer,
     signUndraftedTwoWay,
     enterFreeAgencyPhase,
     startNextSeason,
@@ -147,6 +158,7 @@ export function OffseasonTab() {
   const [pendingDialog, setPendingDialog] = useState<PendingContractDialog | null>(null);
   const [chosenContract, setChosenContract] = useState<DraftContractType>('second_round_std');
   const [chosenWaiveTwId, setChosenWaiveTwId] = useState<string>('');
+  const [tradeUpFinderPick, setTradeUpFinderPick] = useState<number | null>(null);
 
   const draftYear = offseason?.draftYear ?? seasonStartYear + 1;
   const activeScouting = useMemo(
@@ -167,6 +179,32 @@ export function OffseasonTab() {
   const currentTeamId = activeSlot?.ownerTeamId ?? null;
   const isUserOnClock = offseason?.stage === 'draft' && currentTeamId === userTeamId;
   const isUdfaStage = offseason?.stage === 'udfa_tw';
+
+  const tierCliff = useMemo(
+    () => analyzeDraftTierCliff(offseason?.availableProspects ?? upcomingDraftClass),
+    [offseason?.availableProspects, upcomingDraftClass]
+  );
+
+  const tradeUpPackages: DraftTradeUpPackage[] = useMemo(() => {
+    if (
+      !offseason ||
+      offseason.stage !== 'draft' ||
+      !userTeamId ||
+      !activeSlot ||
+      tradeUpFinderPick !== activeSlot.pickNumber
+    ) {
+      return [];
+    }
+    return findDraftTradeUpPackages({
+      teams,
+      userTeamId,
+      offseason,
+      targetPickNumber: activeSlot.pickNumber,
+      cba,
+      seasonStartYear,
+      maxResults: 4,
+    });
+  }, [offseason, userTeamId, activeSlot, tradeUpFinderPick, teams, cba, seasonStartYear]);
 
   const userProjectedPick = useMemo(
     () => (userTeamId ? estimateUserProjectedPickSlot(userTeamId, teams, offseason) : 15),
@@ -531,29 +569,203 @@ export function OffseasonTab() {
                       ? activeSlot.round === 1
                         ? '아래 빅보드에서 유망주를 바로 지명하거나 트레이드 다운을 협상하세요!'
                         : '2라운드 지명 시 [표준 2R 계약] 또는 [투웨이 계약]을 직접 선택할 수 있습니다!'
-                      : '아래 60픽 순번 스트립에서 원하는 타 구단 픽을 클릭해 트레이드 업을 제안할 수 있습니다.'}
+                      : '온더클락 픽으로 트레이드 업을 즉시 탐색하거나 아래 60픽 스트립에서 원하는 픽을 클릭하세요.'}
                   </div>
-                  {isUserOnClock && (
-                    <button
-                      id="btn-trade-down-manual"
-                      type="button"
-                      className="btn btn-sm"
-                      style={{ borderColor: 'rgba(56, 189, 248, 0.5)', color: '#bae6fd' }}
-                      onClick={() => openTradeDownModal(activeSlot.pickNumber)}
-                    >
-                      <ArrowLeftRight size={13} />
-                      다른 구단에 #{activeSlot.pickNumber} 트레이드 다운 제안
-                    </button>
-                  )}
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {isUserOnClock ? (
+                      <button
+                        id="btn-trade-down-manual"
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ borderColor: 'rgba(56, 189, 248, 0.5)', color: '#bae6fd' }}
+                        onClick={() => openTradeDownModal(activeSlot.pickNumber)}
+                      >
+                        <ArrowLeftRight size={13} />
+                        다른 구단에 #{activeSlot.pickNumber} 트레이드 다운 제안
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          id="btn-find-draft-tradeup"
+                          type="button"
+                          className={`btn btn-sm ${tradeUpFinderPick === activeSlot.pickNumber ? 'btn-primary' : 'btn-sky'}`}
+                          onClick={() =>
+                            setTradeUpFinderPick((prev) =>
+                              prev === activeSlot.pickNumber ? null : activeSlot.pickNumber
+                            )
+                          }
+                        >
+                          <Sparkles size={13} />
+                          현재 #{activeSlot.pickNumber} 픽 트레이드업 즉시 탐색기
+                        </button>
+                        <button
+                          id="btn-open-tradeup-modal-clock"
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => openTradeUpForSlot(activeSlot.pickNumber, activeSlot.ownerTeamId)}
+                        >
+                          <ArrowLeftRight size={13} />
+                          직접 협상
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
 
+              {/* Phase 27 · 빅보드 & 티어 절벽 레이더 (공개 빅보드 순위 기준 · 히든 잠재력 미노출) */}
+              <div
+                id="draft-tier-cliff-banner"
+                style={{
+                  marginTop: 10,
+                  padding: '9px 12px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'rgba(10, 14, 26, 0.65)',
+                  border: `1px solid ${
+                    tierCliff.cliffTone === 'red'
+                      ? 'rgba(232, 23, 75, 0.48)'
+                      : tierCliff.cliffTone === 'amber'
+                        ? 'rgba(253, 185, 39, 0.42)'
+                        : 'rgba(56, 189, 248, 0.32)'
+                  }`,
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span
+                    className={`badge ${
+                      tierCliff.cliffTone === 'red'
+                        ? 'badge-red'
+                        : tierCliff.cliffTone === 'amber'
+                          ? 'badge-amber'
+                          : tierCliff.cliffTone === 'sky'
+                            ? 'badge-sky'
+                            : 'badge-muted'
+                    }`}
+                  >
+                    {tierCliff.activeTierLabel}
+                  </span>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: tierCliff.cliffTone === 'red' ? '#fda4af' : 'var(--text-primary)' }}>
+                    {tierCliff.cliffWarning}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                  {tierCliff.topAvailable.slice(0, 3).map((tp) => (
+                    <span
+                      key={tp.id}
+                      className="badge badge-muted"
+                      style={{ fontSize: 10.5, padding: '2px 7px' }}
+                    >
+                      #{tp.rank} {tp.name} ({tp.pos} · {tp.tierTag})
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {/* Phase 27 · 타 구단 온더클락 트레이드업 즉시 탐색 결과 */}
+              {!isUserOnClock && tradeUpFinderPick === activeSlot.pickNumber && (
+                <div
+                  id="draft-tradeup-finder-strip"
+                  style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid rgba(255,255,255,0.1)' }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, color: '#fdb927' }}>
+                      <Sparkles size={14} />
+                      #{activeSlot.pickNumber} ({activeSlot.ownerTeamId}) 트레이드업 즉시 합의 가능 패키지 ({tradeUpPackages.length}건)
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setTradeUpFinderPick(null)}
+                    >
+                      닫기
+                    </button>
+                  </div>
+                  {tradeUpPackages.length === 0 ? (
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '6px 4px' }}>
+                      보유 픽 조합만으로는 #{activeSlot.pickNumber} 픽의 가치 기준을 충족하기 어렵습니다. [직접 협상]에서 현역 로테이션 선수를 포함해 트레이드업을 시도해 보세요.
+                    </div>
+                  ) : (
+                    <div className="trade-down-offer-grid">
+                      {tradeUpPackages.map((pkg) => (
+                        <div key={pkg.id} className="trade-down-offer-card" style={{ borderColor: 'rgba(253, 185, 39, 0.4)' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <span className="badge badge-amber font-mono">
+                                → #{pkg.targetPickNumber} ({pkg.partnerTeamAbbr})
+                              </span>
+                              {pkg.hasProtectedOrSwap && (
+                                <span className="badge badge-sky" style={{ fontSize: 10 }}>
+                                  🛡️ 보호·스왑
+                                </span>
+                              )}
+                            </div>
+                            <span className="badge badge-green font-mono" style={{ fontSize: 10.5 }}>
+                              GM 승인 {pkg.approvalPct}%
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>내 구단 송출 패키지:</div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                            {pkg.userGiveLabels.map((lbl, idx) => (
+                              <span key={idx} className="badge badge-red font-mono" style={{ fontSize: 10.5 }}>
+                                - {lbl}
+                              </span>
+                            ))}
+                          </div>
+                          <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                            {pkg.partnerTeamAbbr} GM {pkg.partnerGmName} 승인 기준({pkg.thresholdPct}%) 충족 · CBA/Stepien 합법
+                          </div>
+                          <div style={{ display: 'flex', gap: 6, marginTop: 'auto' }}>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-primary"
+                              style={{ flex: 1, justifyContent: 'center' }}
+                              onClick={async () => {
+                                const ok = await executeDraftNightTrade(pkg.proposal);
+                                if (ok) setTradeUpFinderPick(null);
+                              }}
+                            >
+                              즉시 트레이드업
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              style={{ flex: 1, justifyContent: 'center' }}
+                              onClick={() =>
+                                setTradeModalCfg({
+                                  key: `up-pkg-${pkg.id}`,
+                                  partnerTeamId: pkg.partnerTeamId,
+                                  userGivePickNumbers: pkg.proposal.userGivePickNumbers,
+                                  partnerGivePickNumbers: pkg.proposal.partnerGivePickNumbers,
+                                  userFuturePicks: pkg.proposal.userGiveFuturePicks,
+                                  partnerFuturePicks: pkg.proposal.partnerGiveFuturePicks,
+                                  counterOfferContext: null,
+                                })
+                              }
+                            >
+                              모달 수정
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Incoming AI Trade-Down Offers when User is On The Clock */}
               {isUserOnClock && offseason.activeTradeOffers.length > 0 && (
-                <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+                <div
+                  id="draft-tradedown-warroom"
+                  style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid rgba(255,255,255,0.1)' }}
+                >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, color: '#38bdf8' }}>
                     <Mail size={14} />
-                    AI 구단 트레이드 다운 오퍼 도착! ({offseason.activeTradeOffers.length}건 · 내 #{activeSlot.pickNumber} 픽 매수 제안)
+                    실시간 AI 단장 픽 트레이드다운 제안 도착! ({offseason.activeTradeOffers.length}건 · 내 #{activeSlot.pickNumber} 픽 매수 오퍼)
                   </div>
                   <div className="trade-down-offer-grid">
                     {offseason.activeTradeOffers.map((off) => {
@@ -561,8 +773,12 @@ export function OffseasonTab() {
                       const offeredChips = [
                         `${off.targetPickOffered <= 30 ? '1R' : '2R'} #${off.targetPickOffered}`,
                         ...off.extraPickNumbers.map((n) => `${n <= 30 ? '1R' : '2R'} #${n}`),
-                        ...off.extraFuturePicks.map((fp) => `${fp.year} ${fp.round}`),
+                        ...off.extraFuturePicks.map((fp) => formatPickTransferLabel(fp)),
                       ];
+                      const hasProtOrSwap = off.extraFuturePicks.some(
+                        (fp) => Boolean(fp.isSwap) || (Boolean(fp.protection) && fp.protection !== 'unprotected')
+                      );
+                      const ratioPct = Math.round(off.valueRatio * 100);
                       return (
                         <div key={off.id} className="trade-down-offer-card">
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
@@ -579,10 +795,35 @@ export function OffseasonTab() {
                                 {off.proposingTeamAbbr}
                               </span>
                               <strong style={{ fontSize: 12.5 }}>{off.proposingGmName} GM</strong>
+                              {hasProtOrSwap && (
+                                <span className="badge badge-sky" style={{ fontSize: 9.5 }}>
+                                  보호·스왑
+                                </span>
+                              )}
                             </div>
-                            <span className="badge badge-green font-mono">
-                              가치 {Math.round(off.valueRatio * 100)}%
-                            </span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                              <span className="badge badge-green font-mono">
+                                가치 {ratioPct}%
+                              </span>
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                style={{ padding: '2px 5px' }}
+                                title="오퍼 거절"
+                                onClick={() => dismissDraftTradeDownOffer(off.id)}
+                              >
+                                <X size={11} />
+                              </button>
+                            </div>
+                          </div>
+                          <div className="rating-bar-bg" style={{ height: 5 }}>
+                            <div
+                              className="rating-bar-fill"
+                              style={{
+                                width: `${Math.min(100, Math.round((ratioPct / 120) * 100))}%`,
+                                background: ratioPct >= 108 ? '#4ade80' : '#38bdf8',
+                              }}
+                            />
                           </div>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                             {offeredChips.map((chip, idx) => (
@@ -594,7 +835,7 @@ export function OffseasonTab() {
                           <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
                             {off.pitch}
                           </div>
-                          <div style={{ display: 'flex', gap: 6, marginTop: 'auto' }}>
+                          <div style={{ display: 'flex', gap: 5, marginTop: 'auto', flexWrap: 'wrap' }}>
                             <button
                               type="button"
                               className="btn btn-sm btn-primary"
@@ -605,11 +846,20 @@ export function OffseasonTab() {
                             </button>
                             <button
                               type="button"
-                              className="btn btn-sm"
+                              className="btn btn-sm btn-sky"
                               style={{ flex: 1, justifyContent: 'center' }}
+                              disabled={Boolean(off.countered)}
+                              title="AI 단장에게 미래 1R 보호 조건 완화 또는 추가 픽을 역제안합니다"
+                              onClick={() => counterDraftTradeDownOffer(off.id)}
+                            >
+                              {off.countered ? '역제안 완료' : '🛡️ 보호 조건 역제안'}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
                               onClick={() => openTradeDownModal(activeSlot.pickNumber, off)}
                             >
-                              역제안 수정
+                              수정
                             </button>
                           </div>
                         </div>
@@ -1813,6 +2063,7 @@ export function OffseasonTab() {
           initialPartnerTeamId={tradeModalCfg.partnerTeamId}
           initialUserGivePickNumbers={tradeModalCfg.userGivePickNumbers}
           initialPartnerGivePickNumbers={tradeModalCfg.partnerGivePickNumbers}
+          initialUserFuturePicks={tradeModalCfg.userFuturePicks}
           initialPartnerFuturePicks={tradeModalCfg.partnerFuturePicks}
           counterOfferContext={tradeModalCfg.counterOfferContext}
           onClose={() => setTradeModalCfg(null)}
