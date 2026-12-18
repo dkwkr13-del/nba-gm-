@@ -21,7 +21,7 @@ import {
 } from './freeAgencyEngine';
 import { computeTeamStaffSynergy } from './frontOfficeEngine';
 import { evolvePlayerArchetype } from './archetypeEngine';
-import { advanceTeamCbaHistoryOnRollover, getPlayerYos } from './cbaRulesEngine';
+import { advanceTeamCbaHistoryOnRollover, getActiveTeamTpes, getPlayerYos } from './cbaRulesEngine';
 import { createDraftRng, hydrateDraftClassArchetypes } from './draftArchetypeEngine';
 import { getLatentHiddenArchetypes, hasHiddenArchetype, recordHiddenActivation } from './hiddenArchetypeEngine';
 import { applySecondApronPickDrops, resolveStructuredPickObligations } from './pickProtectionEngine';
@@ -883,6 +883,10 @@ export function rolloverToNextSeason(
         age: nextAge,
         yos: nextYos,
         tradeRestriction: nextTradeRestriction,
+        twoWayGamesPlayed: 0,
+        isNonGuaranteed: undefined,
+        guaranteedAmount: undefined,
+        guaranteeDeadlineDate: undefined,
         ovr: nextOvr,
         salary: rolloverContract.nextSalary,
         contract: rolloverContract.nextContract,
@@ -938,6 +942,7 @@ export function rolloverToNextSeason(
         secondRound: nextSecondRound,
       },
       cbaHistory: cbaRoll.cbaHistory,
+      tradeExceptions: getActiveTeamTpes(t, rolloverDate),
       hardCap: null,
       deadCap: 0,
       deadCapNote: '없음',

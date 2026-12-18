@@ -153,6 +153,12 @@ import {
   normalizeLeagueSettings,
   validateSaveSnapshotJson,
 } from '../engine/settingsEngine';
+import {
+  computeWaiveDeadCap,
+  processJan10GuaranteeDeadline,
+  pruneExpiredTpesOnTeams,
+  TWO_WAY_REGULAR_SEASON_LIMIT,
+} from '../engine/cbaRulesEngine';
 import { applyMultiTeamTrade, getTradeDeadlineDate, validateMultiTeamTradeCBA } from '../engine/tradeEngine';
 import type {
   ActivityLog,
@@ -959,6 +965,31 @@ function runSimulationUntil(
 
         accumulateBox(nextStats, res.homeBox, home.id);
         accumulateBox(nextStats, res.awayBox, away.id);
+        // Phase 26 CBA: 투웨이(Two-Way) 정규시즌 50경기 출전 상한 카운터 갱신
+        for (const [teamObj, box] of [
+          [home, res.homeBox],
+          [away, res.awayBox],
+        ] as const) {
+          for (const line of box) {
+            if (line.min <= 0) continue;
+            const pl = teamObj.players.find((p) => p.id === line.playerId);
+            if (!pl || !pl.isTwoWay) continue;
+            const prevG = pl.twoWayGamesPlayed ?? 0;
+            const nextG = Math.min(TWO_WAY_REGULAR_SEASON_LIMIT, prevG + 1);
+            pl.twoWayGamesPlayed = nextG;
+            if (teamObj.id === state.userTeamId && (nextG === 45 || nextG === TWO_WAY_REGULAR_SEASON_LIMIT)) {
+              newLogs.unshift({
+                id: `log-tw-limit-${pl.id}-${nextG}-${g.date}`,
+                date: g.date,
+                type: 'system',
+                message:
+                  nextG >= TWO_WAY_REGULAR_SEASON_LIMIT
+                    ? `🚨 [투웨이 50경기 상한 도달] ${pl.name} 선수가 정규시즌 50경기를 모두 소진했습니다. 추가 출전을 위해 정규 NBA 계약으로 전환하세요.`
+                    : `⚠️ [투웨이 50경기 임박] ${pl.name} 선수가 정규시즌 ${nextG}/50경기에 도달했습니다 (잔여 ${TWO_WAY_REGULAR_SEASON_LIMIT - nextG}경기).`,
+              });
+            }
+          }
+        }
         // Phase 22: 히든 아키타입 발동 누적 · 공개 시 GM 인박스 (라이브 결과는 기록만 별도 산출)
         newInbox.unshift(
           ...applyHiddenTriggersInPlace(
@@ -1415,10 +1446,33 @@ function runSimulationUntil(
     nextNews = mergeNewsUpdates(nextNews, weeklyBundle);
   }
 
+  // Phase 26: TPE 1년 만료 정리 + 1월 10일 비보장 계약 보장 마감 처리
+  const tpePruned = pruneExpiredTpesOnTeams(marketAdvance.teams, targetDate, state.userTeamId);
+  if (tpePruned.logs.length > 0) newLogs.unshift(...tpePruned.logs);
+
+  const jan10Res = processJan10GuaranteeDeadline({
+    teams: tpePruned.teams,
+    prevDate: state.currentDate,
+    nextDate: targetDate,
+    seasonStartYear: state.seasonStartYear,
+    cba: state.cba,
+    userTeamId: state.userTeamId,
+    jan10NoticeSent: marketAdvance.market.jan10NoticeSent,
+    jan10LockedDone: marketAdvance.market.jan10LockedDone,
+  });
+  if (jan10Res.logs.length > 0) newLogs.unshift(...jan10Res.logs);
+  if (jan10Res.inboxMessages.length > 0) newInbox.unshift(...jan10Res.inboxMessages);
+
+  const nextDeadlineMarket: DeadlineMarketState = {
+    ...marketAdvance.market,
+    jan10NoticeSent: jan10Res.jan10NoticeSent,
+    jan10LockedDone: jan10Res.jan10LockedDone,
+  };
+
   const teamsWithAwards =
     nextAwards && !state.currentAwards
-      ? applySeasonAwardsToPlayers(marketAdvance.teams, nextAwards, state.seasonStartYear)
-      : marketAdvance.teams;
+      ? applySeasonAwardsToPlayers(jan10Res.teams, nextAwards, state.seasonStartYear)
+      : jan10Res.teams;
 
   return {
     teams: teamsWithAwards,
@@ -1436,7 +1490,7 @@ function runSimulationUntil(
     frontOffice: nextFrontOffice,
     lockerRoom: nextLockerRoom,
     development: nextDevelopment,
-    deadlineMarket: marketAdvance.market,
+    deadlineMarket: nextDeadlineMarket,
     business: nextBusiness,
     leagueRecords: nextRecords,
     newsFeed: nextNews,
@@ -2124,17 +2178,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!player) return;
 
     const nextPlayers = team.players.filter((p) => p.id !== playerId);
-    const addedDeadCap = player.isTwoWay ? 0 : player.salary;
+    const waiveQuote = computeWaiveDeadCap(player, state.currentDate, state.seasonStartYear, state.cba);
+    const addedDeadCap = waiveQuote.deadCap;
+    const nextPayroll = Math.max(0, team.payroll - waiveQuote.capSaved);
     const nextDeadNote =
       addedDeadCap > 0
         ? team.deadCapNote === '없음'
-          ? `${player.name} ($${(addedDeadCap / 1_000_000).toFixed(2)}M)`
-          : `${team.deadCapNote}, ${player.name} ($${(addedDeadCap / 1_000_000).toFixed(2)}M)`
+          ? `${player.name} ($${(addedDeadCap / 1_000_000).toFixed(2)}M${waiveQuote.isNonGuaranteedWaive ? ' 비보장 일할' : ''})`
+          : `${team.deadCapNote}, ${player.name} ($${(addedDeadCap / 1_000_000).toFixed(2)}M${waiveQuote.isNonGuaranteedWaive ? ' 비보장 일할' : ''})`
         : team.deadCapNote;
 
     const nextTeam: Team = {
       ...team,
       players: nextPlayers,
+      payroll: nextPayroll,
       deadCap: team.deadCap + addedDeadCap,
       deadCapNote: nextDeadNote,
       teamOvr: computeTeamOvr(nextPlayers),
@@ -2182,7 +2239,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       id: `log-waive-${Date.now()}`,
       date: state.currentDate,
       type: 'waive',
-      message: `${player.name} ${useWaiverWire ? '48시간 웨이버 공시' : '웨이브 처리'}${addedDeadCap > 0 ? ` (데드캡 +${formatMoney(addedDeadCap)})` : ' (투웨이 슬롯 확보)'}`,
+      message: waiveQuote.isNonGuaranteedWaive
+        ? `[1/10 전 비보장 웨이브] ${player.name} 방출 — 데드캡 +${formatMoney(addedDeadCap)} · 샐러리캡 ${formatMoney(waiveQuote.capSaved)} 절감!`
+        : `${player.name} ${useWaiverWire ? '48시간 웨이버 공시' : '웨이브 처리'}${addedDeadCap > 0 ? ` (데드캡 +${formatMoney(addedDeadCap)})` : ' (투웨이 슬롯 확보)'}`,
     };
 
     set({
@@ -2193,10 +2252,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       logs: [log, ...state.logs],
       selectedPlayerId: state.selectedPlayerId === playerId ? null : state.selectedPlayerId,
       toast: {
-        message: useWaiverWire
-          ? `${player.name} 48시간 웨이버 공시 완료 (타 구단 클레임 시 데드캡 절감)`
-          : `${player.name} 웨이브 완료`,
-        tone: 'info',
+        message: waiveQuote.isNonGuaranteedWaive
+          ? `✅ ${player.name} 비보장 조기 웨이브 완료! (캡 ${formatMoney(waiveQuote.capSaved)} 즉시 절감)`
+          : useWaiverWire
+            ? `${player.name} 48시간 웨이버 공시 완료 (타 구단 클레임 시 데드캡 절감)`
+            : `${player.name} 웨이브 완료`,
+        tone: waiveQuote.isNonGuaranteedWaive ? 'success' : 'info',
       },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
@@ -2250,6 +2311,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         ? {
             ...p,
             isTwoWay: false,
+            twoWayGamesPlayed: undefined,
             isExpiring: true,
             salary: convertSalary,
             contract: contractLabel,
@@ -2430,7 +2492,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       offer.proposal,
       state.currentDate,
       state.season,
-      false
+      false,
+      state.cba
     );
 
     const movedUserIds = new Set(
@@ -2538,7 +2601,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       proposal,
       state.currentDate,
       state.season,
-      false
+      false,
+      state.cba
     );
 
     const movedUserIds = new Set(
@@ -5901,7 +5965,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       proposal,
       state.currentDate,
       state.season,
-      false
+      false,
+      state.cba
     );
     const log: ActivityLog = {
       id: `log-god-trade-${Date.now()}`,

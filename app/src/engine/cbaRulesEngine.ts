@@ -9,15 +9,18 @@
  *  5) 65경기 × 20분 이상 출전 어워드 자격 규정 (15~19분 출전 최대 2경기 인정)
  */
 import type {
+  ActivityLog,
   CBAConfig,
   FaExceptionType,
   FreeAgent,
+  InboxMessage,
   Player,
   PlayerAccolade,
   PlayerSeasonStats,
   PlayerTradeRestriction,
   Team,
   TeamCbaHistory,
+  TradedPlayerException,
 } from '../types/game';
 
 /** YYYY-MM-DD 문자열에 N일을 더한다 (UTC 기준, 타임존 오차 없음) */
@@ -602,3 +605,642 @@ export function getMinQualifyingAwardGames(maxTeamGp: number): number {
   if (maxTeamGp >= 55) return Math.min(65, Math.floor((maxTeamGp * 65) / 82));
   return Math.max(1, Math.floor(maxTeamGp * 0.6));
 }
+
+// ============================================================================
+// 5. Phase 26 · 트레이드 예외조항 (TPE · Traded Player Exception · 1년 유효)
+// ============================================================================
+
+/** 두 YYYY-MM-DD 날짜 사이 일수 (toDate - fromDate, UTC 기준) */
+export function getDaysUntilDate(fromDate: string, toDate: string): number {
+  const [y1, m1, d1] = fromDate.split('-').map(Number);
+  const [y2, m2, d2] = toDate.split('-').map(Number);
+  const t1 = Date.UTC(y1 || 2026, (m1 || 1) - 1, d1 || 1);
+  const t2 = Date.UTC(y2 || 2026, (m2 || 1) - 1, d2 || 1);
+  return Math.round((t2 - t1) / 86_400_000);
+}
+
+/**
+ * 2026-27 개막 시점 주요 NBA 구단의 보유 트레이드 예외조항(TPE) 시드.
+ * - 직전 시즌(2025-26) 생성 TPE는 1st Apron 초과 구단에서 사용 제한(2023~26 CBA).
+ * - 당해 리그연도(2026-07-01 이후) 생성 TPE는 2nd Apron 미만 구단에서 사용 가능.
+ */
+const INITIAL_REAL_TPES_2026: Record<string, TradedPlayerException[]> = {
+  OKC: [
+    {
+      id: 'tpe-init-okc-2026',
+      amount: 8_200_000,
+      originalAmount: 8_200_000,
+      createdDate: '2026-07-06',
+      expiresDate: '2027-07-06',
+      createdSeasonStartYear: 2026,
+      sourcePlayerName: '오프시즌 트레이드 차액',
+      note: '2026-27 리그연도 생성 (2nd Apron 미만 사용 가능)',
+    },
+    {
+      id: 'tpe-init-okc-2025',
+      amount: 5_100_000,
+      originalAmount: 5_100_000,
+      createdDate: '2026-02-05',
+      expiresDate: '2027-02-05',
+      createdSeasonStartYear: 2025,
+      sourcePlayerName: '25-26 데드라인 차액',
+      note: '직전 시즌 생성 (1st Apron 초과 시 사용 제한)',
+    },
+  ],
+  BOS: [
+    {
+      id: 'tpe-init-bos-2026',
+      amount: 7_600_000,
+      originalAmount: 7_600_000,
+      createdDate: '2026-07-08',
+      expiresDate: '2027-07-08',
+      createdSeasonStartYear: 2026,
+      sourcePlayerName: '오프시즌 트레이드 차액',
+    },
+  ],
+  LAL: [
+    {
+      id: 'tpe-init-lal-2026',
+      amount: 6_400_000,
+      originalAmount: 6_400_000,
+      createdDate: '2026-07-07',
+      expiresDate: '2027-07-07',
+      createdSeasonStartYear: 2026,
+      sourcePlayerName: '오프시즌 트레이드 차액',
+    },
+  ],
+  DEN: [
+    {
+      id: 'tpe-init-den-2026',
+      amount: 9_200_000,
+      originalAmount: 9_200_000,
+      createdDate: '2026-07-06',
+      expiresDate: '2027-07-06',
+      createdSeasonStartYear: 2026,
+      sourcePlayerName: '오프시즌 트레이드 차액',
+    },
+  ],
+  DAL: [
+    {
+      id: 'tpe-init-dal-2026',
+      amount: 10_500_000,
+      originalAmount: 10_500_000,
+      createdDate: '2026-07-09',
+      expiresDate: '2027-07-09',
+      createdSeasonStartYear: 2026,
+      sourcePlayerName: '오프시즌 트레이드 차액',
+    },
+  ],
+  NYK: [
+    {
+      id: 'tpe-init-nyk-2026',
+      amount: 6_800_000,
+      originalAmount: 6_800_000,
+      createdDate: '2026-07-10',
+      expiresDate: '2027-07-10',
+      createdSeasonStartYear: 2026,
+      sourcePlayerName: '오프시즌 트레이드 차액',
+    },
+  ],
+  GSW: [
+    {
+      id: 'tpe-init-gsw-2026',
+      amount: 8_100_000,
+      originalAmount: 8_100_000,
+      createdDate: '2026-07-06',
+      expiresDate: '2027-07-06',
+      createdSeasonStartYear: 2026,
+      sourcePlayerName: '오프시즌 트레이드 차액',
+    },
+  ],
+  SAS: [
+    {
+      id: 'tpe-init-sas-2026',
+      amount: 11_400_000,
+      originalAmount: 11_400_000,
+      createdDate: '2026-07-06',
+      expiresDate: '2027-07-06',
+      createdSeasonStartYear: 2026,
+      sourcePlayerName: '오프시즌 트레이드 차액',
+    },
+  ],
+  MIA: [
+    {
+      id: 'tpe-init-mia-2026',
+      amount: 7_200_000,
+      originalAmount: 7_200_000,
+      createdDate: '2026-07-08',
+      expiresDate: '2027-07-08',
+      createdSeasonStartYear: 2026,
+      sourcePlayerName: '오프시즌 트레이드 차액',
+    },
+  ],
+  PHI: [
+    {
+      id: 'tpe-init-phi-2026',
+      amount: 6_100_000,
+      originalAmount: 6_100_000,
+      createdDate: '2026-07-07',
+      expiresDate: '2027-07-07',
+      createdSeasonStartYear: 2026,
+      sourcePlayerName: '오프시즌 트레이드 차액',
+    },
+  ],
+  HOU: [
+    {
+      id: 'tpe-init-hou-2026',
+      amount: 8_900_000,
+      originalAmount: 8_900_000,
+      createdDate: '2026-07-06',
+      expiresDate: '2027-07-06',
+      createdSeasonStartYear: 2026,
+      sourcePlayerName: '오프시즌 트레이드 차액',
+    },
+  ],
+  ORL: [
+    {
+      id: 'tpe-init-orl-2026',
+      amount: 5_800_000,
+      originalAmount: 5_800_000,
+      createdDate: '2026-07-07',
+      expiresDate: '2027-07-07',
+      createdSeasonStartYear: 2026,
+      sourcePlayerName: '오프시즌 트레이드 차액',
+    },
+  ],
+};
+
+/** 구단의 현재 유효한(미만료 · 잔여 $250K 이상) TPE 목록 반환 */
+export function getActiveTeamTpes(
+  team: Pick<Team, 'id' | 'tradeExceptions'>,
+  currentDate: string
+): TradedPlayerException[] {
+  const source =
+    team.tradeExceptions !== undefined
+      ? team.tradeExceptions
+      : (INITIAL_REAL_TPES_2026[team.id] ?? []);
+  return source
+    .filter((t) => t.amount >= 250_000 && currentDate < t.expiresDate)
+    .map((t) => ({ ...t }))
+    .sort((a, b) => a.expiresDate.localeCompare(b.expiresDate));
+}
+
+export interface TpeUsabilityCheck {
+  usable: boolean;
+  reason?: string;
+}
+
+/**
+ * 2023~26 NBA CBA 기준 특정 TPE 사용 가능 여부 판정:
+ * - 만료일 경과 시 불가
+ * - 2nd Apron 초과 구단은 모든 TPE 사용 불가
+ * - 1st Apron 초과 구단은 직전 시즌(createdSeasonStartYear < currentSeasonStartYear) TPE 사용 불가
+ */
+export function canTeamUseTpe(params: {
+  team: Pick<Team, 'payroll' | 'hardCap'>;
+  tpe: TradedPlayerException;
+  cba: CBAConfig;
+  currentDate: string;
+  currentSeasonStartYear: number;
+  enforceSecondApron?: boolean;
+  incomingSalary?: number;
+}): TpeUsabilityCheck {
+  const {
+    team,
+    tpe,
+    cba,
+    currentDate,
+    currentSeasonStartYear,
+    enforceSecondApron = true,
+    incomingSalary = 0,
+  } = params;
+
+  if (currentDate >= tpe.expiresDate) {
+    return { usable: false, reason: `TPE 만료 (${tpe.expiresDate})` };
+  }
+  if (enforceSecondApron && team.payroll >= cba.secondApron) {
+    return { usable: false, reason: '2nd Apron 초과 구단은 TPE 사용 불가' };
+  }
+  const isPriorYearTpe = tpe.createdSeasonStartYear < currentSeasonStartYear;
+  if (isPriorYearTpe && team.payroll >= cba.firstApron) {
+    return { usable: false, reason: '1st Apron 초과 구단은 직전 시즌 TPE 사용 불가 (2023 CBA)' };
+  }
+
+  if (incomingSalary > 0) {
+    if (incomingSalary > tpe.amount + 250_000) {
+      return { usable: false, reason: '영입 연봉이 TPE 잔여 한도(+$250K)를 초과' };
+    }
+    const postPayroll = team.payroll + incomingSalary;
+    if (isPriorYearTpe && postPayroll > cba.firstApron) {
+      return { usable: false, reason: '직전 시즌 TPE 사용 시 1st Apron을 초과할 수 없음' };
+    }
+    if (enforceSecondApron && postPayroll > cba.secondApron) {
+      return { usable: false, reason: 'TPE 흡수로 2nd Apron을 초과할 수 없음' };
+    }
+    if (team.hardCap === '1st' && postPayroll > cba.firstApron) {
+      return { usable: false, reason: '1st Apron 하드캡 초과 불가' };
+    }
+    if (enforceSecondApron && team.hardCap === '2nd' && postPayroll > cba.secondApron) {
+      return { usable: false, reason: '2nd Apron 하드캡 초과 불가' };
+    }
+  }
+
+  return { usable: true };
+}
+
+/**
+ * 영입 연봉을 타 선수 연봉 합산 없이 단독 흡수할 수 있는 최적(만료 임박·최소 충족) TPE 탐색.
+ * NBA CBA상 TPE는 송출 선수 연봉과 합산(Aggregation)할 수 없다.
+ */
+export function findBestTpeForAbsorption(params: {
+  team: Pick<Team, 'id' | 'payroll' | 'hardCap' | 'tradeExceptions'>;
+  incomingSalary: number;
+  outgoingSalary: number;
+  cba: CBAConfig;
+  currentDate: string;
+  currentSeasonStartYear: number;
+  enforceSecondApron?: boolean;
+}): TradedPlayerException | null {
+  const {
+    team,
+    incomingSalary,
+    outgoingSalary,
+    cba,
+    currentDate,
+    currentSeasonStartYear,
+    enforceSecondApron = true,
+  } = params;
+  if (incomingSalary <= 0) return null;
+
+  // 순수 영입(송출 선수 0명) 또는 비동시 분할 거래(incomingSalary 전체를 단일 TPE로 완전 흡수 가능할 때만 허용 — 연봉 합산 금지!)
+  const active = getActiveTeamTpes(team, currentDate);
+  const netTeamForCheck = {
+    payroll: team.payroll - outgoingSalary,
+    hardCap: team.hardCap,
+  };
+  const candidates = active.filter((tpe) => {
+    const chk = canTeamUseTpe({
+      team: netTeamForCheck,
+      tpe,
+      cba,
+      currentDate,
+      currentSeasonStartYear,
+      enforceSecondApron,
+      incomingSalary,
+    });
+    // 현재 팀 상태도 2nd Apron/1st Apron 제한 준수해야 함
+    const curChk = canTeamUseTpe({
+      team,
+      tpe,
+      cba,
+      currentDate,
+      currentSeasonStartYear,
+      enforceSecondApron,
+    });
+    return chk.usable && curChk.usable;
+  });
+
+  if (candidates.length === 0) return null;
+  // 한도에 가장 근접하고 만료가 빠른 TPE 우선 소진
+  return candidates.sort((a, b) => a.amount - b.amount || a.expiresDate.localeCompare(b.expiresDate))[0];
+}
+
+/**
+ * 오버캡 구단이 트레이드에서 송출 연봉 > 영입 연봉(차액 $1M 이상)을 기록할 때 1년 유효 TPE 생성.
+ */
+export function createTradeException(params: {
+  teamId: string;
+  amount: number;
+  createdDate: string;
+  seasonStartYear: number;
+  sourcePlayerName: string;
+}): TradedPlayerException {
+  const cleanAmt = Math.round(params.amount);
+  return {
+    id: `tpe-${params.teamId}-${params.createdDate}-${Math.floor(Math.random() * 100_000)}`,
+    amount: cleanAmt,
+    originalAmount: cleanAmt,
+    createdDate: params.createdDate,
+    expiresDate: addCalendarDays(params.createdDate, 365),
+    createdSeasonStartYear: params.seasonStartYear,
+    sourcePlayerName: params.sourcePlayerName,
+    note: `${params.sourcePlayerName} 트레이드 차액 생성 (1년 유효)`,
+  };
+}
+
+/** TPE 사용 후 잔여액 차감 ($250K 미만 잔액은 자동 소멸) */
+export function consumeTpeList(
+  tpes: TradedPlayerException[],
+  tpeId: string,
+  usedAmount: number
+): TradedPlayerException[] {
+  const next: TradedPlayerException[] = [];
+  for (const t of tpes) {
+    if (t.id !== tpeId) {
+      next.push(t);
+      continue;
+    }
+    const remaining = Math.max(0, t.amount - usedAmount);
+    if (remaining >= 250_000) {
+      next.push({ ...t, amount: remaining });
+    }
+  }
+  return next;
+}
+
+/** 캘린더 진행 시 만료된 TPE를 정리하고 사용자 구단 만료 로그 반환 */
+export function pruneExpiredTpesOnTeams(
+  teams: Team[],
+  currentDate: string,
+  userTeamId: string | null
+): { teams: Team[]; logs: ActivityLog[] } {
+  const logs: ActivityLog[] = [];
+  let changed = false;
+
+  const nextTeams = teams.map((t) => {
+    const rawList =
+      t.tradeExceptions !== undefined
+        ? t.tradeExceptions
+        : (INITIAL_REAL_TPES_2026[t.id] ?? []);
+    if (rawList.length === 0) return t;
+
+    const expired = rawList.filter((e) => currentDate >= e.expiresDate);
+    if (expired.length === 0) return t;
+
+    changed = true;
+    const kept = rawList.filter((e) => currentDate < e.expiresDate);
+    if (t.id === userTeamId) {
+      for (const ex of expired) {
+        logs.push({
+          id: `log-tpe-exp-${ex.id}-${currentDate}`,
+          date: currentDate,
+          type: 'system',
+          message: `⌛ [${t.abbr} TPE 만료] $${(ex.amount / 1_000_000).toFixed(2)}M 트레이드 예외조항 (${ex.sourcePlayerName})이 1년 기한(${ex.expiresDate}) 도달로 소멸했습니다.`,
+        });
+      }
+    }
+    return { ...t, tradeExceptions: kept };
+  });
+
+  return { teams: changed ? nextTeams : teams, logs };
+}
+
+// ============================================================================
+// 6. Phase 26 · 투웨이(Two-Way) 정규시즌 50경기 출전 상한
+// ============================================================================
+
+export const TWO_WAY_REGULAR_SEASON_LIMIT = 50;
+
+/** 투웨이 선수의 현재 시즌 NBA 정규시즌 출전 경기 수 */
+export function getTwoWayGamesPlayed(
+  player: Pick<Player, 'id' | 'isTwoWay' | 'twoWayGamesPlayed'>,
+  statsMap?: Record<string, PlayerSeasonStats>
+): number {
+  if (!player.isTwoWay) return 0;
+  const fromField = player.twoWayGamesPlayed ?? 0;
+  const fromStats = statsMap?.[player.id]?.gp ?? 0;
+  return Math.min(TWO_WAY_REGULAR_SEASON_LIMIT, Math.max(fromField, fromStats));
+}
+
+/** 투웨이 선수가 정규시즌 경기에 추가 출전 가능한지(50경기 미만) 판정 */
+export function isTwoWayRegularSeasonEligible(
+  player: Pick<Player, 'isTwoWay' | 'twoWayGamesPlayed'>
+): boolean {
+  if (!player.isTwoWay) return true;
+  return (player.twoWayGamesPlayed ?? 0) < TWO_WAY_REGULAR_SEASON_LIMIT;
+}
+
+// ============================================================================
+// 7. Phase 26 · 1월 10일 비보장 계약 보장 마감 (Jan 10 Guarantee Deadline)
+// ============================================================================
+
+export function getGuaranteeDeadlineDate(seasonStartYear: number): string {
+  return `${seasonStartYear + 1}-01-10`;
+}
+
+/**
+ * 선수가 현재 날짜 기준으로 '1월 10일 전 비보장/부분보장 계약' 상태인지 판정한다.
+ * - 1월 10일(YYYY-01-10) 이후에는 모든 정규 계약이 전액 보장 확정되므로 false.
+ * - 명시적 player.isNonGuaranteed 가 있으면 그 값을 우선 적용.
+ * - 미지정 초기 로스터는 실제 NBA 기준(비루키스케일 1년 만기 미니멈/말단 벤치 계약)으로 결정론적 판정.
+ */
+export function isPlayerNonGuaranteed(
+  player: Pick<Player, 'isTwoWay' | 'isExpiring' | 'salary' | 'contract' | 'ovr' | 'isNonGuaranteed'>,
+  currentDate: string,
+  seasonStartYear: number,
+  cba: CBAConfig
+): boolean {
+  if (player.isTwoWay) return false;
+  const deadline = getGuaranteeDeadlineDate(seasonStartYear);
+  if (currentDate >= deadline) return false;
+
+  if (typeof player.isNonGuaranteed === 'boolean') {
+    return player.isNonGuaranteed;
+  }
+
+  const c = (player.contract ?? '').toUpperCase();
+  if (
+    c.includes('RS') ||
+    c.includes('R1') ||
+    c.includes('MAX') ||
+    c.includes('NTC') ||
+    c.includes('PO') ||
+    c.includes('TO') ||
+    c.includes('EXT')
+  ) {
+    return false;
+  }
+
+  const isOneYearOrExp = player.isExpiring || c.includes('1YR') || c.includes('EXP');
+  if (!isOneYearOrExp) return false;
+
+  const vetMinCutoff = Math.round(cba.vetMinCapHit * 1.35);
+  if (player.salary <= vetMinCutoff && player.ovr <= 76) return true;
+  if (player.isExpiring && player.salary <= 5_500_000 && player.ovr <= 72) return true;
+  return false;
+}
+
+export interface WaiveDeadCapQuote {
+  deadCap: number;
+  capSaved: number;
+  isNonGuaranteedWaive: boolean;
+  guaranteeDeadline: string;
+  daysUntilDeadline: number;
+  note: string;
+}
+
+/**
+ * 선수를 현재 날짜에 웨이브(방출)할 때 발생하는 실제 데드캡과 캡 절감액을 산출한다.
+ * - 투웨이: 데드캡 $0
+ * - 1월 10일 이전 비보장 계약: 경과 일수 비례 일할(또는 명시적 guaranteedAmount)만 데드캡, 잔여 연봉 전액 캡 절감!
+ * - 1월 10일 이후 또는 보장 계약: 연봉 100% 데드캡
+ */
+export function computeWaiveDeadCap(
+  player: Pick<Player, 'isTwoWay' | 'isExpiring' | 'salary' | 'contract' | 'ovr' | 'isNonGuaranteed' | 'guaranteedAmount'>,
+  currentDate: string,
+  seasonStartYear: number,
+  cba: CBAConfig
+): WaiveDeadCapQuote {
+  const guaranteeDeadline = getGuaranteeDeadlineDate(seasonStartYear);
+  const daysUntilDeadline = getDaysUntilDate(currentDate, guaranteeDeadline);
+
+  if (player.isTwoWay) {
+    return {
+      deadCap: 0,
+      capSaved: 0,
+      isNonGuaranteedWaive: false,
+      guaranteeDeadline,
+      daysUntilDeadline,
+      note: '투웨이 계약 (데드캡 $0)',
+    };
+  }
+
+  if (isPlayerNonGuaranteed(player, currentDate, seasonStartYear, cba)) {
+    const seasonStart = `${seasonStartYear}-10-20`;
+    const seasonEnd = `${seasonStartYear + 1}-04-14`;
+    const totalDays = Math.max(1, getDaysUntilDate(seasonStart, seasonEnd));
+    const elapsedDays = Math.max(0, getDaysUntilDate(seasonStart, currentDate));
+    const proratedRatio = Math.max(0.15, Math.min(0.55, elapsedDays / totalDays));
+    const deadCap =
+      typeof player.guaranteedAmount === 'number'
+        ? Math.min(player.salary, Math.max(0, Math.round(player.guaranteedAmount)))
+        : Math.round(player.salary * proratedRatio);
+    const capSaved = Math.max(0, player.salary - deadCap);
+    return {
+      deadCap,
+      capSaved,
+      isNonGuaranteedWaive: true,
+      guaranteeDeadline,
+      daysUntilDeadline,
+      note: `1/10 비보장 조기 웨이브 (일할 ${Math.round((deadCap / Math.max(1, player.salary)) * 100)}% 데드캡 · $${(capSaved / 1_000_000).toFixed(2)}M 절감)`,
+    };
+  }
+
+  return {
+    deadCap: player.salary,
+    capSaved: 0,
+    isNonGuaranteedWaive: false,
+    guaranteeDeadline,
+    daysUntilDeadline,
+    note: '전액 보장 계약 (연봉 100% 데드캡)',
+  };
+}
+
+/**
+ * 캘린더 시뮬레이션 도중 1월 5일(D-5 예고) 및 1월 10일(전액 보장 확정)을 처리한다.
+ */
+export function processJan10GuaranteeDeadline(params: {
+  teams: Team[];
+  prevDate: string;
+  nextDate: string;
+  seasonStartYear: number;
+  cba: CBAConfig;
+  userTeamId: string | null;
+  jan10NoticeSent?: boolean;
+  jan10LockedDone?: boolean;
+}): {
+  teams: Team[];
+  logs: ActivityLog[];
+  inboxMessages: InboxMessage[];
+  jan10NoticeSent: boolean;
+  jan10LockedDone: boolean;
+} {
+  const { teams, prevDate, nextDate, seasonStartYear, cba, userTeamId } = params;
+  const noticeDate = `${seasonStartYear + 1}-01-05`;
+  const guaranteeDate = getGuaranteeDeadlineDate(seasonStartYear);
+
+  let jan10NoticeSent = Boolean(params.jan10NoticeSent);
+  let jan10LockedDone = Boolean(params.jan10LockedDone);
+  const logs: ActivityLog[] = [];
+  const inboxMessages: InboxMessage[] = [];
+  let outTeams = teams;
+
+  // 1) D-5 예고 알림 (1월 5일 통과 시)
+  if (!jan10NoticeSent && prevDate < noticeDate && nextDate >= noticeDate && nextDate < guaranteeDate) {
+    jan10NoticeSent = true;
+    const userTeam = teams.find((t) => t.id === userTeamId);
+    const userNg = (userTeam?.players ?? []).filter((p) =>
+      isPlayerNonGuaranteed(p, nextDate, seasonStartYear, cba)
+    );
+    if (userTeam && userNg.length > 0) {
+      const lines = userNg.map((p) => {
+        const q = computeWaiveDeadCap(p, nextDate, seasonStartYear, cba);
+        return `• ${p.name} (${p.pos} · OVR ${p.ovr} · 연봉 $${(p.salary / 1_000_000).toFixed(2)}M → 지금 웨이브 시 $${(q.capSaved / 1_000_000).toFixed(2)}M 절감)`;
+      });
+      inboxMessages.push({
+        id: `msg-jan10-warn-${seasonStartYear}`,
+        date: nextDate,
+        category: 'scouting',
+        senderName: 'NBA 샐러리캡 & 계약 관리팀',
+        senderRole: 'Capologist Briefing',
+        subject: `⏰ [D-5] 1월 10일 비보장 계약 전액 보장 마감 임박 (${userNg.length}명)`,
+        body:
+          `NBA CBA 규정에 따라 ${guaranteeDate}(1월 10일)이 지나면 로스터의 모든 비보장 계약이 잔여 시즌 전액 보장으로 전환됩니다.\n\n` +
+          `▶ ${userTeam.abbr} 비보장 대상 선수:\n${lines.join('\n')}\n\n` +
+          `사치세/에이프런 절감이 필요하다면 1월 10일 전에 [로스터] 또는 [재정 & CBA] 탭에서 웨이브를 결정하세요.`,
+        read: false,
+        requiresAction: false,
+        quickLinkTab: 'finance',
+        quickLinkLabel: 'CBA 계약 마감 센터 이동',
+      });
+    }
+  }
+
+  // 2) 1월 10일 도달 → 리그 전체 잔여 비보장 계약 일괄 전액 보장 확정
+  if (!jan10LockedDone && prevDate < guaranteeDate && nextDate >= guaranteeDate) {
+    jan10LockedDone = true;
+    const lockedUserNames: string[] = [];
+    let totalLocked = 0;
+
+    outTeams = teams.map((t) => {
+      let teamChanged = false;
+      const nextPlayers = t.players.map((p) => {
+        if (isPlayerNonGuaranteed(p, prevDate < guaranteeDate ? prevDate : `${seasonStartYear + 1}-01-09`, seasonStartYear, cba)) {
+          teamChanged = true;
+          totalLocked += 1;
+          if (t.id === userTeamId) {
+            lockedUserNames.push(`${p.name} ($${(p.salary / 1_000_000).toFixed(2)}M)`);
+          }
+          return {
+            ...p,
+            isNonGuaranteed: false,
+            guaranteedAmount: p.salary,
+            guaranteeDeadlineDate: guaranteeDate,
+          };
+        }
+        return p;
+      });
+      return teamChanged ? { ...t, players: nextPlayers } : t;
+    });
+
+    if (totalLocked > 0) {
+      logs.push({
+        id: `log-jan10-lock-${seasonStartYear}`,
+        date: guaranteeDate,
+        type: 'system',
+        message: `🔒 [CBA 1월 10일 마감] 리그 전체 비보장 계약 ${totalLocked}건이 잔여 시즌 전액 보장 계약으로 확정되었습니다.${lockedUserNames.length > 0 ? ` (우리 팀: ${lockedUserNames.join(', ')})` : ''}`,
+      });
+    }
+    if (lockedUserNames.length > 0) {
+      inboxMessages.push({
+        id: `msg-jan10-locked-${seasonStartYear}`,
+        date: guaranteeDate,
+        category: 'media',
+        senderName: 'NBA 리그 사무국 (CBA)',
+        senderRole: 'League Office',
+        subject: `🔒 [1월 10일 보장 확정] ${lockedUserNames.length}명 전액 보장 전환 완료`,
+        body:
+          `${guaranteeDate} NBA 계약 보장 마감 시한이 통과되어 아래 선수들의 잔여 시즌 연봉이 100% 보장 계약으로 확정되었습니다.\n\n` +
+          `• ${lockedUserNames.join('\n• ')}\n\n` +
+          `이제부터 해당 선수를 웨이브할 경우 연봉 전액이 데드캡으로 산입됩니다.`,
+        read: false,
+        requiresAction: false,
+        quickLinkTab: 'finance',
+        quickLinkLabel: '재정 & CBA 확인',
+      });
+    }
+  }
+
+  return { teams: outTeams, logs, inboxMessages, jan10NoticeSent, jan10LockedDone };
+}
+

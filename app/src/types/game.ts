@@ -253,6 +253,18 @@ export interface PlayerAccolade {
   type: 'mvp' | 'dpoy' | 'all_nba_1' | 'all_nba_2' | 'all_nba_3' | 'roy' | 'sixth_man';
 }
 
+/** Phase 26 · NBA 트레이드 예외조항 (Traded Player Exception, 1년 유효) */
+export interface TradedPlayerException {
+  id: string;
+  amount: number; // 현재 잔여 한도 ($)
+  originalAmount: number;
+  createdDate: string; // YYYY-MM-DD
+  expiresDate: string; // YYYY-MM-DD (생성일 + 365일)
+  createdSeasonStartYear: number;
+  sourcePlayerName: string;
+  note?: string;
+}
+
 export interface Player {
   id: string;
   name: string;
@@ -273,6 +285,14 @@ export interface Player {
   extensionDeclinedYear?: number;
   draft: string;
   isTwoWay: boolean;
+  /** Phase 26: 투웨이 정규시즌 출전 경기 수 (상한 50경기) */
+  twoWayGamesPlayed?: number;
+  /** Phase 26: 1월 10일 전 비보장/부분보장 계약 여부 */
+  isNonGuaranteed?: boolean;
+  /** Phase 26: 1월 10일 전 웨이브 시 이미 확정된 보장 금액(미지정 시 일할 계산) */
+  guaranteedAmount?: number;
+  /** Phase 26: 계약 보장 마감일 (YYYY-01-10) */
+  guaranteeDeadlineDate?: string;
   isExpiring: boolean;
   ovr: number;
   ratings: PlayerRatings;
@@ -514,6 +534,8 @@ export interface Team {
   chemistry?: number; // 0..100 locker-room chemistry
   /** Phase 25: 구단별 사치세/2nd Apron 누적 이력 */
   cbaHistory?: TeamCbaHistory;
+  /** Phase 26: 보유 트레이드 예외조항(TPE · 1년 유효) */
+  tradeExceptions?: TradedPlayerException[];
 }
 
 export interface CBAConfig {
@@ -1780,6 +1802,9 @@ export interface DeadlineMarketState {
   lastKnownStances?: Record<string, 'Buyer' | 'Seller' | 'Watcher'>;
   marketShifts?: MarketShiftEvent[];
   fireSaleTeamIds?: string[];
+  /** Phase 26: 1월 10일 비보장 계약 보장 마감 예고/확정 처리 플래그 */
+  jan10NoticeSent?: boolean;
+  jan10LockedDone?: boolean;
 }
 
 export interface ExpansionFranchiseBlueprint {

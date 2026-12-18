@@ -11,9 +11,13 @@ import {
   UserMinus,
 } from 'lucide-react';
 import {
+  computeWaiveDeadCap,
   formatTradeRestrictionBadge,
   getActiveTradeRestriction,
   getPlayerYos,
+  getTwoWayGamesPlayed,
+  isPlayerNonGuaranteed,
+  TWO_WAY_REGULAR_SEASON_LIMIT,
 } from '../engine/cbaRulesEngine';
 import {
   computeInjuryRiskProfile,
@@ -24,7 +28,7 @@ import { applyQuickFilters } from '../engine/playerFilterEngine';
 import { useGameStore } from '../store/gameStore';
 import { PlayerQuickFilterBar } from './PlayerQuickFilterBar';
 import type { InjuryRehabProtocol, LoadManagementPlan, Player } from '../types/game';
-import { formatMoney, getOvrTier } from '../utils/format';
+import { formatMillions, formatMoney, getOvrTier } from '../utils/format';
 
 type SortKey = 'salary' | 'ovr' | 'fatigue' | 'age' | 'name';
 
@@ -60,6 +64,8 @@ export function RosterTab() {
   const {
     teams,
     userTeamId,
+    cba,
+    playerStats,
     schedule,
     currentDate,
     seasonStartYear,
@@ -303,11 +309,21 @@ export function RosterTab() {
                               exp
                             </span>
                           )}
+                          {isPlayerNonGuaranteed(p, currentDate, seasonStartYear, cba) && (
+                            <span
+                              className="badge badge-sky"
+                              style={{ fontSize: 10 }}
+                              title="1월 10일 전 웨이브 시 잔여 연봉 캡 절감 가능 (비보장 계약)"
+                            >
+                              1/10 비보장
+                            </span>
+                          )}
                           {(!p.injury || p.injury.gamesOut <= 0) &&
                             plan === 'normal' &&
                             !(p.minuteCapGames ?? 0) &&
                             !((p.reinjuryRiskGames ?? 0) > 0 && (p.reinjuryRiskPenalty ?? 0) >= 8) &&
                             !p.isExpiring &&
+                            !isPlayerNonGuaranteed(p, currentDate, seasonStartYear, cba) &&
                             !userTradeBlockIds.includes(p.id) && (
                               <span className="badge badge-green">정상</span>
                             )}
@@ -330,7 +346,7 @@ export function RosterTab() {
                         textTransform: 'uppercase',
                       }}
                     >
-                      TWO-WAY CONTRACTS ({twoWays.length} / 3 — 샐러리캡 불산입 · 플레이오프 출전 불가)
+                      TWO-WAY CONTRACTS ({twoWays.length} / 3 — 샐러리캡 불산입 · 정규 50G 상한 · 플레이오프 출전 불가)
                     </td>
                   </tr>
                 )}
@@ -338,6 +354,7 @@ export function RosterTab() {
                 {shownTwoWays.map((p) => {
                   const isSel = selectedPlayer?.id === p.id;
                   const fat = Math.round(p.fatigue ?? 0);
+                  const twPlayed = getTwoWayGamesPlayed(p, playerStats);
                   return (
                     <tr
                       key={p.id}
@@ -374,6 +391,21 @@ export function RosterTab() {
                       <td>
                         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
                           <span className="badge badge-sky">TW</span>
+                          <span
+                            className={`badge ${
+                              twPlayed >= TWO_WAY_REGULAR_SEASON_LIMIT
+                                ? 'badge-red'
+                                : twPlayed >= 40
+                                  ? 'badge-amber'
+                                  : 'badge-muted'
+                            }`}
+                            style={{ fontSize: 10 }}
+                            title="NBA CBA 투웨이 정규시즌 50경기 출전 상한"
+                          >
+                            {twPlayed >= TWO_WAY_REGULAR_SEASON_LIMIT
+                              ? '50G 소진'
+                              : `${twPlayed}/${TWO_WAY_REGULAR_SEASON_LIMIT}G`}
+                          </span>
                           <span className="badge badge-amber" style={{ fontSize: 10 }}>PO 불가</span>
                           {standard.length < 15 && (
                             <button
@@ -439,7 +471,13 @@ export function RosterTab() {
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ color: 'var(--text-muted)' }}>구분</span>
-                  <span>{selectedPlayer.isTwoWay ? '투웨이 (캡 불산입 · PO 출전 불가)' : '표준 계약 (PO 출전 가능)'}</span>
+                  <span>
+                    {selectedPlayer.isTwoWay
+                      ? `투웨이 (${getTwoWayGamesPlayed(selectedPlayer, playerStats)}/${TWO_WAY_REGULAR_SEASON_LIMIT}G · PO 불가)`
+                      : isPlayerNonGuaranteed(selectedPlayer, currentDate, seasonStartYear, cba)
+                        ? '비보장 계약 (1/10 전 조기 웨이브 절감 가능)'
+                        : '표준 보장 계약 (PO 출전 가능)'}
+                  </span>
                 </div>
                 {(() => {
                   const lock = getActiveTradeRestriction(selectedPlayer, currentDate);
@@ -679,15 +717,39 @@ export function RosterTab() {
                     </button>
                   </div>
                 )}
-                <button
-                  id="btn-waive-selected-player"
-                  className="btn btn-danger"
-                  style={{ width: '100%' }}
-                  onClick={() => waivePlayer(selectedPlayer.id)}
-                >
-                  <UserMinus size={14} />
-                  {selectedPlayer.name} 웨이브 (방출)
-                </button>
+                {(() => {
+                  const wq = computeWaiveDeadCap(selectedPlayer, currentDate, seasonStartYear, cba);
+                  return (
+                    <>
+                      {wq.isNonGuaranteedWaive && (
+                        <div
+                          style={{
+                            fontSize: 11,
+                            color: '#4ade80',
+                            background: 'rgba(34, 197, 94, 0.1)',
+                            border: '1px solid rgba(34, 197, 94, 0.35)',
+                            borderRadius: 6,
+                            padding: '5px 8px',
+                          }}
+                        >
+                          💡 1/10 비보장 조기 웨이브 혜택: 데드캡 {formatMillions(wq.deadCap)} · 샐러리캡{' '}
+                          <strong>+{formatMillions(wq.capSaved)}</strong> 절감
+                        </div>
+                      )}
+                      <button
+                        id="btn-waive-selected-player"
+                        className="btn btn-danger"
+                        style={{ width: '100%' }}
+                        onClick={() => waivePlayer(selectedPlayer.id)}
+                      >
+                        <UserMinus size={14} />
+                        {wq.isNonGuaranteedWaive
+                          ? `${selectedPlayer.name} 비보장 웨이브 (+${formatMillions(wq.capSaved)} 절감)`
+                          : `${selectedPlayer.name} 웨이브 (방출)`}
+                      </button>
+                    </>
+                  );
+                })()}
               </div>
             </div>
           </aside>

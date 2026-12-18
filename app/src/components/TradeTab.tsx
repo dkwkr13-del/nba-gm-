@@ -10,16 +10,24 @@ import {
   Flame,
   History,
   RotateCcw,
+  Search,
   Send,
   ShieldAlert,
+  Sparkles,
   Store,
   UserCheck,
   Users,
   X,
   XCircle,
 } from 'lucide-react';
-import { generateTradeBlock } from '../engine/aiTradeEngine';
-import { formatTradeRestrictionBadge, getActiveTradeRestriction } from '../engine/cbaRulesEngine';
+import {
+  type AiCounterOfferResult,
+  findMultiTeamTradeProposals,
+  generateAiCounterOfferForProposal,
+  generateTradeBlock,
+  type TradeFinderResult,
+} from '../engine/aiTradeEngine';
+import { formatTradeRestrictionBadge, getActiveTeamTpes, getActiveTradeRestriction } from '../engine/cbaRulesEngine';
 import { formatPickTransferLabel, PICK_PROTECTION_META } from '../engine/pickProtectionEngine';
 import {
   evaluateMultiTeamTradeAI,
@@ -38,7 +46,7 @@ import { formatMillions, formatMoney, getCapTier, getOvrTier } from '../utils/fo
 import { AiGmMarketPanel, PartnerGmBriefingStrip } from './AiGmMarketPanel';
 import { BuyoutMarketPanel, WaiverWirePanel, WarRoomPanel } from './DeadlineWarRoomPanels';
 
-type TradeSubTab = 'warroom' | 'machine' | 'gm_market' | 'waivers' | 'buyout' | 'block' | 'history';
+type TradeSubTab = 'warroom' | 'machine' | 'finder' | 'gm_market' | 'waivers' | 'buyout' | 'block' | 'history';
 type TradeMode = '2team' | '3team';
 
 function stanceMeta(stance: LiveTradeStance): { label: string; badgeClass: string } {
@@ -47,20 +55,33 @@ function stanceMeta(stance: LiveTradeStance): { label: string; badgeClass: strin
   return { label: 'Watcher (관망)', badgeClass: 'badge-amber' };
 }
 
-function buildRoutesFromDraft(draft: IncomingTradeOffer | null): {
+function buildRoutesFromProposal(proposal: MultiTeamTradeProposal | null): {
   playerDest: Record<string, string>;
   pickDest: Record<string, string>;
+  pickTerms: Record<string, { protection: PickProtectionType; isSwap: boolean }>;
 } {
-  if (!draft) return { playerDest: {}, pickDest: {} };
+  if (!proposal) return { playerDest: {}, pickDest: {}, pickTerms: {} };
   const playerDest: Record<string, string> = {};
-  for (const tr of draft.proposal.playerTransfers) {
+  for (const tr of proposal.playerTransfers) {
     playerDest[tr.playerId] = tr.toTeamId;
   }
   const pickDest: Record<string, string> = {};
-  for (const pk of draft.proposal.pickTransfers) {
-    pickDest[`${pk.fromTeamId}-${pk.year}-${pk.round}`] = pk.toTeamId;
+  const pickTerms: Record<string, { protection: PickProtectionType; isSwap: boolean }> = {};
+  for (const pk of proposal.pickTransfers) {
+    const key = `${pk.fromTeamId}-${pk.year}-${pk.round}`;
+    pickDest[key] = pk.toTeamId;
+    if (pk.round === '1R' && (pk.isSwap || (pk.protection && pk.protection !== 'unprotected'))) {
+      pickTerms[key] = {
+        protection: pk.isSwap ? 'unprotected' : (pk.protection ?? 'unprotected'),
+        isSwap: Boolean(pk.isSwap),
+      };
+    }
   }
-  return { playerDest, pickDest };
+  return { playerDest, pickDest, pickTerms };
+}
+
+function buildRoutesFromDraft(draft: IncomingTradeOffer | null) {
+  return buildRoutesFromProposal(draft?.proposal ?? null);
 }
 
 export function TradeTab() {
@@ -106,10 +127,19 @@ export function TradeTab() {
   // pickTerms[key] = { protection, isSwap } (Phase 25 1R 픽 보호/스왑)
   const [playerDest, setPlayerDest] = useState<Record<string, string>>(initialRoutes.playerDest);
   const [pickDest, setPickDest] = useState<Record<string, string>>(initialRoutes.pickDest);
-  const [pickTerms, setPickTerms] = useState<Record<string, { protection: PickProtectionType; isSwap: boolean }>>({});
+  const [pickTerms, setPickTerms] = useState<Record<string, { protection: PickProtectionType; isSwap: boolean }>>(
+    initialRoutes.pickTerms
+  );
   const [lastResponses, setLastResponses] = useState<TeamTradeAIEval[] | null>(null);
+  const [aiCounterOffer, setAiCounterOffer] = useState<AiCounterOfferResult | null>(null);
   const [appliedDraftId, setAppliedDraftId] = useState<string | null>(counterOfferDraft?.id ?? null);
   const [appliedPartnerDraftId, setAppliedPartnerDraftId] = useState<string | null>(tradePartnerDraftId);
+
+  // Phase 26: Multi-Team Trade Finder state
+  const [finderMode, setFinderMode] = useState<'acquire' | 'shop'>('acquire');
+  const [finderTeamId, setFinderTeamId] = useState<string>(otherTeams[0]?.id ?? '');
+  const [finderPlayerId, setFinderPlayerId] = useState<string>('');
+  const [finderResults, setFinderResults] = useState<TradeFinderResult[] | null>(null);
 
   if (counterOfferDraft && counterOfferDraft.id !== appliedDraftId) {
     const routes = buildRoutesFromDraft(counterOfferDraft);
@@ -119,8 +149,9 @@ export function TradeTab() {
     setPartnerBId(counterOfferDraft.proposingTeamId);
     setPlayerDest(routes.playerDest);
     setPickDest(routes.pickDest);
-    setPickTerms({});
+    setPickTerms(routes.pickTerms);
     setLastResponses(null);
+    setAiCounterOffer(null);
   }
 
   if (tradePartnerDraftId && tradePartnerDraftId !== appliedPartnerDraftId) {
@@ -132,6 +163,7 @@ export function TradeTab() {
     setPickDest({});
     setPickTerms({});
     setLastResponses(null);
+    setAiCounterOffer(null);
   }
 
   // Filters for Trade Block & History
@@ -232,12 +264,76 @@ export function TradeTab() {
     setPickDest({});
     setPickTerms({});
     setLastResponses(null);
+    setAiCounterOffer(null);
+  };
+
+  const applyProposalToMachine = (nextProp: MultiTeamTradeProposal) => {
+    const partnerIds = nextProp.teamIds.filter((id) => id !== userTeam.id);
+    if (partnerIds.length >= 2) {
+      setTradeMode('3team');
+      setPartnerBId(partnerIds[0]);
+      setPartnerCId(partnerIds[1]);
+    } else if (partnerIds.length === 1) {
+      setTradeMode('2team');
+      setPartnerBId(partnerIds[0]);
+    }
+    const routes = buildRoutesFromProposal(nextProp);
+    setPlayerDest(routes.playerDest);
+    setPickDest(routes.pickDest);
+    setPickTerms(routes.pickTerms);
+    setLastResponses(null);
+    setAiCounterOffer(null);
+    setSubTab('machine');
+  };
+
+  const handleRequestAiCounter = () => {
+    const res = generateAiCounterOfferForProposal({
+      teams,
+      userTeamId: userTeam.id,
+      proposal,
+      cba,
+      currentDate,
+      seasonStartYear,
+      tradeDifficulty: leagueSettings.tradeDifficulty,
+      enforceSecondApron: leagueSettings.enforceSecondApron,
+    });
+    setAiCounterOffer(res);
+  };
+
+  const safeFinderTeam =
+    teamsMap.get(finderTeamId) && finderTeamId !== userTeam.id
+      ? teamsMap.get(finderTeamId)!
+      : otherTeams[0];
+  const finderPlayerPool =
+    finderMode === 'acquire'
+      ? [...(safeFinderTeam?.players ?? [])].filter((p) => !p.isTwoWay).sort((a, b) => b.ovr - a.ovr)
+      : [...userTeam.players].filter((p) => !p.isTwoWay).sort((a, b) => b.ovr - a.ovr);
+  const safeFinderPlayer =
+    finderPlayerPool.find((p) => p.id === finderPlayerId) ?? finderPlayerPool[0] ?? null;
+
+  const handleRunTradeFinder = () => {
+    if (!safeFinderPlayer) return;
+    const found = findMultiTeamTradeProposals({
+      teams,
+      userTeamId: userTeam.id,
+      mode: finderMode,
+      targetPlayerId: safeFinderPlayer.id,
+      targetTeamId: finderMode === 'acquire' ? safeFinderTeam?.id : undefined,
+      cba,
+      currentDate,
+      seasonStartYear,
+      tradeDifficulty: leagueSettings.tradeDifficulty,
+      enforceSecondApron: leagueSettings.enforceSecondApron,
+      maxResults: 6,
+    });
+    setFinderResults(found);
   };
 
   const handleModeSwitch = (nextMode: TradeMode) => {
     if (nextMode === tradeMode) return;
     setTradeMode(nextMode);
     setLastResponses(null);
+    setAiCounterOffer(null);
     if (nextMode === '2team') {
       // Remove any routes to/from Partner C
       const allowed = new Set([userTeam.id, safePartnerB.id]);
@@ -289,10 +385,12 @@ export function TradeTab() {
       return next;
     });
     setLastResponses(null);
+    setAiCounterOffer(null);
   };
 
   const togglePlayerRoute = (playerId: string, toTeamId: string) => {
     setLastResponses(null);
+    setAiCounterOffer(null);
     setPlayerDest((prev) => {
       const next = { ...prev };
       if (next[playerId] === toTeamId) {
@@ -306,6 +404,7 @@ export function TradeTab() {
 
   const togglePickRoute = (key: string, toTeamId: string) => {
     setLastResponses(null);
+    setAiCounterOffer(null);
     setPickDest((prev) => {
       const next = { ...prev };
       if (next[key] === toTeamId) {
@@ -325,6 +424,19 @@ export function TradeTab() {
       setPlayerDest({});
       setPickDest({});
       setPickTerms({});
+      setAiCounterOffer(null);
+    } else {
+      const counter = generateAiCounterOfferForProposal({
+        teams,
+        userTeamId: userTeam.id,
+        proposal,
+        cba,
+        currentDate,
+        seasonStartYear,
+        tradeDifficulty: leagueSettings.tradeDifficulty,
+        enforceSecondApron: leagueSettings.enforceSecondApron,
+      });
+      setAiCounterOffer(counter);
     }
   };
 
@@ -339,6 +451,7 @@ export function TradeTab() {
     setPickDest({});
     setPickTerms({});
     setLastResponses(null);
+    setAiCounterOffer(null);
     setSubTab('machine');
   };
 
@@ -418,6 +531,15 @@ export function TradeTab() {
           >
             <ArrowLeftRight size={14} />
             트레이드 머신
+          </button>
+          <button
+            id="subtab-trade-finder"
+            className={`trade-subtab-btn ${subTab === 'finder' ? 'active' : ''}`}
+            onClick={() => setSubTab('finder')}
+          >
+            <Search size={14} />
+            트레이드 파인더
+            <span className="badge badge-sky">2·3팀 · TPE</span>
           </button>
           <button
             id="subtab-trade-gm"
@@ -516,6 +638,192 @@ export function TradeTab() {
 
       {/* ======================== SUB-TAB 0C: POST-DEADLINE BUYOUT MARKET ======================== */}
       {subTab === 'buyout' && <BuyoutMarketPanel />}
+
+      {/* ======================== SUB-TAB 1A: PHASE 26 MULTI-TEAM TRADE FINDER ======================== */}
+      {subTab === 'finder' && (
+        <div id="trade-finder-panel" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="panel">
+            <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <Search size={17} color="#38bdf8" />
+                <h2 className="panel-title">다자간 트레이드 파인더 (2팀 · TPE 흡수 · 3팀 샐러리 중개)</h2>
+                <span className="badge badge-sky">보호 픽 · 스왑 자동 조합</span>
+              </div>
+              <div className="dest-pill-group">
+                <button
+                  id="btn-finder-mode-acquire"
+                  className={`btn btn-sm ${finderMode === 'acquire' ? 'btn-primary' : ''}`}
+                  onClick={() => {
+                    setFinderMode('acquire');
+                    setFinderPlayerId('');
+                    setFinderResults(null);
+                  }}
+                >
+                  타겟 선수 영입 탐색
+                </button>
+                <button
+                  id="btn-finder-mode-shop"
+                  className={`btn btn-sm ${finderMode === 'shop' ? 'btn-primary' : ''}`}
+                  onClick={() => {
+                    setFinderMode('shop');
+                    setFinderPlayerId('');
+                    setFinderResults(null);
+                  }}
+                >
+                  내 선수 매각 탐색
+                </button>
+              </div>
+            </div>
+            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                선택한 선수에 대해 <strong>2026-27 CBA 규정(에이프런·스테피언·TPE)</strong>과 <strong>AI 단장 승인 기준</strong>을 동시에 통과하는 현실적인 2팀 딜, TPE 단독 흡수 딜, 그리고 제3 구단 샐러리 중개 3팀 다자간 패키지를 자동 탐색합니다.
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                {finderMode === 'acquire' && (
+                  <select
+                    id="select-finder-team"
+                    className="search-input"
+                    style={{ minWidth: 210 }}
+                    value={safeFinderTeam?.id ?? ''}
+                    onChange={(e) => {
+                      setFinderTeamId(e.target.value);
+                      setFinderPlayerId('');
+                      setFinderResults(null);
+                    }}
+                  >
+                    {otherTeams.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.abbr} — {t.name} ({stanceMap.get(t.id) ?? 'Watcher'})
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <select
+                  id="select-finder-player"
+                  className="search-input"
+                  style={{ minWidth: 260 }}
+                  value={safeFinderPlayer?.id ?? ''}
+                  onChange={(e) => {
+                    setFinderPlayerId(e.target.value);
+                    setFinderResults(null);
+                  }}
+                >
+                  {finderPlayerPool.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.pos} · OVR {p.ovr} · {formatMillions(p.salary)})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  id="btn-run-trade-finder"
+                  className="btn btn-primary"
+                  disabled={!safeFinderPlayer || isClosed}
+                  onClick={handleRunTradeFinder}
+                >
+                  <Sparkles size={14} />
+                  패키지 즉시 탐색
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {finderResults !== null && (
+            <div className="panel">
+              <div className="panel-header">
+                <h3 className="panel-title">
+                  탐색 완료 — 즉시 합의 가능한 CBA 합법 패키지 ({finderResults.length}건)
+                </h3>
+              </div>
+              <div className="panel-body">
+                {finderResults.length === 0 ? (
+                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)', padding: 12 }}>
+                    조건을 충족하는 즉시 합의 패키지를 찾지 못했습니다. 상대 프랜차이즈 언터처블 선수이거나 연봉 매칭/TPE 여유가 부족할 수 있습니다. (트레이드 머신에서 직접 조합 후 [AI 역제안 받기]를 활용해 보세요.)
+                  </div>
+                ) : (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 12 }}>
+                    {finderResults.map((res) => (
+                      <div
+                        key={res.id}
+                        className="settings-card"
+                        style={{
+                          padding: 12,
+                          background: '#0b1220',
+                          borderColor:
+                            res.modeTag === '3팀 다자간'
+                              ? 'rgba(253, 185, 39, 0.45)'
+                              : res.modeTag === 'TPE 흡수'
+                                ? 'rgba(56, 189, 248, 0.48)'
+                                : 'var(--border-subtle)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 8,
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <span
+                              className={`badge ${
+                                res.modeTag === '3팀 다자간'
+                                  ? 'badge-amber'
+                                  : res.modeTag === 'TPE 흡수'
+                                    ? 'badge-sky'
+                                    : 'badge-green'
+                              }`}
+                            >
+                              {res.modeTag}
+                            </span>
+                            {res.hasProtectedOrSwap && (
+                              <span className="badge badge-sky" style={{ fontSize: 10 }}>
+                                🛡️ 보호 픽 · 스왑
+                              </span>
+                            )}
+                            <strong style={{ fontSize: 13 }}>{res.headline}</strong>
+                          </div>
+                        </div>
+                        {res.tpeUsedLabel && (
+                          <div style={{ fontSize: 11, color: '#38bdf8' }}>
+                            ✨ TPE 단독 흡수: {res.tpeUsedLabel}
+                          </div>
+                        )}
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 11.5 }}>
+                          <div style={{ background: 'rgba(34, 197, 94, 0.08)', padding: 8, borderRadius: 6 }}>
+                            <div style={{ fontWeight: 700, color: '#4ade80', marginBottom: 4 }}>내 팀 영입 (IN)</div>
+                            {res.userInLabels.map((lbl, idx) => (
+                              <div key={idx} style={{ color: 'var(--text-primary)' }}>• {lbl}</div>
+                            ))}
+                          </div>
+                          <div style={{ background: 'rgba(232, 23, 75, 0.08)', padding: 8, borderRadius: 6 }}>
+                            <div style={{ fontWeight: 700, color: '#fb7185', marginBottom: 4 }}>내 팀 송출 (OUT)</div>
+                            {res.userOutLabels.map((lbl, idx) => (
+                              <div key={idx} style={{ color: 'var(--text-primary)' }}>• {lbl}</div>
+                            ))}
+                          </div>
+                        </div>
+                        {res.thirdTeamNote && (
+                          <div style={{ fontSize: 11, color: '#fde68a' }}>
+                            🤝 제3팀 중개: {res.thirdTeamNote}
+                          </div>
+                        )}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 'auto', paddingTop: 4 }}>
+                          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{res.aiSummary}</span>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-primary"
+                            onClick={() => applyProposalToMachine(res.proposal)}
+                          >
+                            <ArrowLeftRight size={12} />
+                            머신으로 불러오기
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ======================== SUB-TAB 1: 2-TEAM / 3-TEAM MACHINE ======================== */}
       {subTab === 'machine' && (
@@ -637,6 +945,8 @@ export function TradeTab() {
                   const cap = getCapTier(team.payroll, cba);
                   const liveSt = stanceMap.get(team.id) ?? 'Watcher';
                   const stInfo = stanceMeta(liveSt);
+                  const activeTpes = getActiveTeamTpes(team, currentDate);
+                  const maxTpeAmt = activeTpes.reduce((m, t) => Math.max(m, t.amount), 0);
                   return (
                     <div
                       key={team.id}
@@ -687,6 +997,25 @@ export function TradeTab() {
                         거래 후 페이롤: <strong className="font-mono">{formatMillions(st?.postPayroll ?? team.payroll)}</strong>
                         {team.hardCap ? ` · ${team.hardCap} AP 하드캡` : ''}
                       </div>
+                      {(activeTpes.length > 0 || st?.usedTpeLabel || (st?.createdTpeAmount ?? 0) > 0) && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
+                          {activeTpes.length > 0 && !st?.usedTpeLabel && (
+                            <span className="badge badge-muted" style={{ fontSize: 10, padding: '2px 6px' }}>
+                              TPE {activeTpes.length}건 (최대 {formatMillions(maxTpeAmt)})
+                            </span>
+                          )}
+                          {st?.usedTpeLabel && (
+                            <span className="badge badge-sky" style={{ fontSize: 10, padding: '2px 6px' }}>
+                              ✨ TPE 흡수: {st.usedTpeLabel}
+                            </span>
+                          )}
+                          {(st?.createdTpeAmount ?? 0) > 0 && (
+                            <span className="badge badge-green" style={{ fontSize: 10, padding: '2px 6px' }}>
+                              + 신규 TPE {formatMillions(st!.createdTpeAmount!)} 생성 (1년)
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -872,6 +1201,31 @@ export function TradeTab() {
                     </button>
                   )}
                   <button
+                    id="btn-request-ai-counter"
+                    className="btn"
+                    disabled={totalAssetsMoved === 0 || !cbaCheck.valid || aiEval.allAccepted}
+                    onClick={handleRequestAiCounter}
+                    style={{
+                      borderColor:
+                        totalAssetsMoved > 0 && cbaCheck.valid && !aiEval.allAccepted
+                          ? 'rgba(56, 189, 248, 0.55)'
+                          : undefined,
+                      background:
+                        totalAssetsMoved > 0 && cbaCheck.valid && !aiEval.allAccepted
+                          ? 'rgba(56, 189, 248, 0.14)'
+                          : undefined,
+                      color:
+                        totalAssetsMoved > 0 && cbaCheck.valid && !aiEval.allAccepted
+                          ? '#38bdf8'
+                          : undefined,
+                      fontWeight: 600,
+                    }}
+                    title="AI 단장에게 가치 차이를 좁힐 최소 보호 픽·스왑 역제안을 요청합니다"
+                  >
+                    <Sparkles size={14} />
+                    AI 역제안 (보호 픽 · 스왑)
+                  </button>
+                  <button
                     id="btn-propose-trade"
                     className="btn btn-primary"
                     disabled={!cbaCheck.valid}
@@ -902,6 +1256,80 @@ export function TradeTab() {
                       {resp.comment}
                     </div>
                   ))}
+                </div>
+              )}
+
+              {/* Phase 26: AI GM Protected Pick / Swap Counter-Offer Card */}
+              {aiCounterOffer && (
+                <div
+                  id="trade-ai-counter-card"
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 'var(--radius-sm)',
+                    background: aiCounterOffer.found
+                      ? 'linear-gradient(135deg, rgba(56, 189, 248, 0.14), rgba(253, 185, 39, 0.08))'
+                      : 'rgba(245, 158, 11, 0.1)',
+                    border: `1px solid ${
+                      aiCounterOffer.found ? 'rgba(56, 189, 248, 0.48)' : 'rgba(245, 158, 11, 0.42)'
+                    }`,
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 12,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div style={{ flex: 1, minWidth: 260, display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <Sparkles size={15} color={aiCounterOffer.found ? '#38bdf8' : '#fbbf24'} />
+                      <strong style={{ fontSize: 13, color: aiCounterOffer.found ? '#7dd3fc' : '#fde68a' }}>
+                        {aiCounterOffer.found
+                          ? `AI 단장 픽 보호 · 스왑 역제안 도착 (${aiCounterOffer.targetTeamAbbr ?? ''})`
+                          : 'AI 단장 역제안 불가 — 추가 주전/유망주 필요'}
+                      </strong>
+                      <span className="badge badge-amber" style={{ fontSize: 10 }}>
+                        {aiCounterOffer.summary}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 12.5, color: 'var(--text-primary)', lineHeight: 1.45 }}>
+                      {aiCounterOffer.gmQuote}
+                    </div>
+                    {aiCounterOffer.addedPicks.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
+                        {aiCounterOffer.addedPicks.map((pk, idx) => (
+                          <span
+                            key={`${pk.year}-${pk.round}-${idx}`}
+                            className="badge badge-sky"
+                            style={{ fontSize: 11, padding: '3px 8px' }}
+                          >
+                            + 🎟 {formatPickTransferLabel(pk)} → {pk.toTeamId}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {!aiCounterOffer.found && aiCounterOffer.reason && (
+                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{aiCounterOffer.reason}</div>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    {aiCounterOffer.found && aiCounterOffer.counterProposal && (
+                      <button
+                        id="btn-apply-ai-counter"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => applyProposalToMachine(aiCounterOffer.counterProposal!)}
+                      >
+                        <Sparkles size={13} />
+                        역제안 머신에 적용
+                      </button>
+                    )}
+                    <button
+                      className="btn btn-sm"
+                      onClick={() => setAiCounterOffer(null)}
+                      title="역제안 닫기"
+                    >
+                      닫기
+                    </button>
+                  </div>
                 </div>
               )}
             </div>

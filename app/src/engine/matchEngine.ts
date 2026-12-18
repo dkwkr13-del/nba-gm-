@@ -2,6 +2,7 @@ import type { GameResult, HiddenArchetypeTrigger, Player, PlayerBoxLine, Playoff
 import { getGLeagueAdaptationMultiplier } from './analyticsDevEngine';
 import { ARCHETYPE_EDGE_CENTER, computeArchetypeMatchEffect } from './archetypeEngine';
 import { computePlayerBadgeMatchModifiers } from './badgeEngine';
+import { isTwoWayRegularSeasonEligible } from './cbaRulesEngine';
 import { computeTeamStaffSynergy } from './frontOfficeEngine';
 import { evaluateLineupStructureAndTactics } from './lineupStructureEngine';
 import { hasMinuteRestriction, shouldRestPlayerForGame } from './medicalEngine';
@@ -28,9 +29,11 @@ function randNormal(): number {
 }
 
 export function getAvailableRotation(team: Team, isB2B: boolean, isPlayoff: boolean): Player[] {
-  // Phase 25 NBA CBA: 투웨이(Two-Way) 계약 선수는 정규 계약 전환 없이 플레이오프 출전 불가
-  const playoffEligible = isPlayoff ? team.players.filter((p) => !p.isTwoWay) : team.players;
-  const rosterPool = playoffEligible.length >= 5 ? playoffEligible : team.players;
+  // Phase 25 & 26 NBA CBA: 투웨이 선수는 플레이오프 출전 불가 · 정규시즌 최대 50경기 상한
+  const cbaEligible = isPlayoff
+    ? team.players.filter((p) => !p.isTwoWay)
+    : team.players.filter((p) => isTwoWayRegularSeasonEligible(p));
+  const rosterPool = cbaEligible.length >= 5 ? cbaEligible : team.players;
   const nbaActive = rosterPool.filter((p) => !p.gLeagueAssigned);
   const basePool = nbaActive.length >= 8 ? nbaActive : rosterPool;
   const available = basePool.filter((p) => !shouldRestPlayerForGame(p, isB2B, isPlayoff).resting);

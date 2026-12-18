@@ -15,6 +15,7 @@ import type {
 } from '../types/game';
 import { computeArchetypeMatchEffect } from './archetypeEngine';
 import { computePlayerBadgeMatchModifiers } from './badgeEngine';
+import { isTwoWayRegularSeasonEligible } from './cbaRulesEngine';
 import {
   computeHiddenArchetypeEdge,
   computeTeamHiddenChemistryEdge,
@@ -42,9 +43,11 @@ export function formatQuarterLabel(quarter: number): string {
 }
 
 function getLiveRotation(team: Team, isB2B: boolean, isPlayoff: boolean): Player[] {
-  // Phase 25 NBA CBA: 투웨이(Two-Way) 계약 선수는 플레이오프 출전 불가
-  const playoffEligible = isPlayoff ? team.players.filter((p) => !p.isTwoWay) : team.players;
-  const rosterPool = playoffEligible.length >= 5 ? playoffEligible : team.players;
+  // Phase 25 & 26 NBA CBA: 투웨이 선수는 플레이오프 출전 불가 · 정규시즌 최대 50경기 상한
+  const cbaEligible = isPlayoff
+    ? team.players.filter((p) => !p.isTwoWay)
+    : team.players.filter((p) => isTwoWayRegularSeasonEligible(p));
+  const rosterPool = cbaEligible.length >= 5 ? cbaEligible : team.players;
   const available = rosterPool.filter((p) => !shouldRestPlayerForGame(p, isB2B, isPlayoff).resting);
   const healthyFallback = rosterPool.filter((p) => !p.injury || p.injury.gamesOut <= 0);
   const pool = available.length >= 8 ? available : healthyFallback.length >= 8 ? healthyFallback : rosterPool;

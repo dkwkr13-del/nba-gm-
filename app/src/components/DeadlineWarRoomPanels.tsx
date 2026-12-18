@@ -22,6 +22,7 @@ import {
   createInitialDeadlineMarketState,
   getTeamWaiverPriorityRank,
 } from '../engine/deadlineMarketEngine';
+import { formatPickTransferLabel } from '../engine/pickProtectionEngine';
 import { getDaysUntilDeadline, getTeamLiveStance, getTradeDeadlineDate } from '../engine/tradeEngine';
 import { useGameStore } from '../store/gameStore';
 import type { Team, WarRoomStage } from '../types/game';
@@ -429,7 +430,7 @@ export function WarRoomPanel({
                         ))}
                         {incomingPicks.map((pk, idx) => (
                           <div key={`in-pk-${idx}`} style={{ fontSize: 12, color: '#fde68a' }}>
-                            🎟 {pk.year} {pk.round} ({pk.desc})
+                            🎟 {formatPickTransferLabel(pk)}
                           </div>
                         ))}
                       </div>
@@ -449,7 +450,7 @@ export function WarRoomPanel({
                         ))}
                         {outgoingPicks.map((pk, idx) => (
                           <div key={`out-pk-${idx}`} style={{ fontSize: 12, color: '#fca5a5' }}>
-                            🎟 {pk.year} {pk.round} ({pk.desc})
+                            🎟 {formatPickTransferLabel(pk)}
                           </div>
                         ))}
                       </div>
@@ -634,7 +635,7 @@ export function WaiverWirePanel() {
             </thead>
             <tbody>
               {activeWaivers.map((entry) => {
-                const check = canClaimWaiverPlayer(userTeam, entry, cba);
+                const check = canClaimWaiverPlayer(userTeam, entry, cba, currentDate, seasonStartYear);
                 const userClaimed = entry.claimTeamIds.includes(userTeam.id);
                 return (
                   <tr key={entry.id}>

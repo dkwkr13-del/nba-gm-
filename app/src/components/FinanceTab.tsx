@@ -20,8 +20,16 @@ import {
   getFacilityUpgradeCost,
 } from '../engine/businessEngine';
 import {
+  canTeamUseTpe,
+  computeWaiveDeadCap,
   countSecondApronSeasonsLast5,
+  getActiveTeamTpes,
+  getDaysUntilDate,
+  getGuaranteeDeadlineDate,
   getTeamCbaHistory,
+  getTwoWayGamesPlayed,
+  isPlayerNonGuaranteed,
+  TWO_WAY_REGULAR_SEASON_LIMIT,
 } from '../engine/cbaRulesEngine';
 import { computeTeamCapSheet, createEmptyExceptionUsage } from '../engine/freeAgencyEngine';
 import { useGameStore } from '../store/gameStore';
@@ -33,7 +41,11 @@ export function FinanceTab() {
     teams,
     userTeamId,
     cba,
+    currentDate,
     seasonStartYear,
+    playerStats,
+    deadlineMarket,
+    leagueSettings,
     freeAgents,
     freeAgency,
     business,
@@ -41,6 +53,9 @@ export function FinanceTab() {
     optimizeTicketPrices,
     upgradeBusinessFacility,
     selectBusinessDeal,
+    waivePlayer,
+    convertTwoWayToStandard,
+    setActiveTab,
   } = useGameStore();
 
   const [subTab, setSubTab] = useState<'multiyear' | 'business' | 'cba'>('multiyear');
@@ -904,6 +919,286 @@ export function FinanceTab() {
               </table>
             </div>
           </div>
+
+          {/* Phase 26 · CBA 심화 2탄: TPE 만료 타이머 · 1/10 비보장 마감 · 바이아웃 에이프런 · 투웨이 50G 센터 */}
+          {(() => {
+            const activeTpes = getActiveTeamTpes(team, currentDate);
+            const guaranteeDate = getGuaranteeDeadlineDate(seasonStartYear);
+            const daysToJan10 = getDaysUntilDate(currentDate, guaranteeDate);
+            const nonGuaranteedPlayers = team.players.filter((p) =>
+              isPlayerNonGuaranteed(p, currentDate, seasonStartYear, cba)
+            );
+            const twoWayPlayers = team.players.filter((p) => p.isTwoWay);
+            const stdRosterCount = team.players.filter((p) => !p.isTwoWay).length;
+            const isOverFirstApron = team.payroll >= cba.firstApron;
+            const availBuyouts = (deadlineMarket?.buyoutMarket ?? []).filter((b) => b.status === 'available');
+            const blockedBuyoutsCount = isOverFirstApron
+              ? availBuyouts.filter((b) => b.previousSalary > cba.nonTaxMle).length
+              : 0;
+
+            return (
+              <div id="cba-advanced-center" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 14 }}>
+                  {/* 1) 보유 트레이드 예외조항 (TPE) 만료 타이머 */}
+                  <div className="panel" style={{ marginBottom: 0 }}>
+                    <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+                      <h2 className="panel-title">
+                        <Sparkles size={16} color="#38bdf8" />
+                        보유 트레이드 예외조항 (TPE) 만료 타이머
+                      </h2>
+                      <span className="badge badge-sky">보유 {activeTpes.length}건 · 1년 유효</span>
+                    </div>
+                    <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {activeTpes.length === 0 ? (
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '10px 4px' }}>
+                          현재 보유 중인 유효 TPE가 없습니다. 오버캡 상태에서 송출 연봉이 영입 연봉보다 $1.0M 이상 큰 트레이드를 실행하면 차액만큼 1년 유효 TPE가 자동 생성됩니다.
+                        </div>
+                      ) : (
+                        activeTpes.map((tpe) => {
+                          const daysLeft = Math.max(0, getDaysUntilDate(currentDate, tpe.expiresDate));
+                          const remainPct = Math.max(4, Math.min(100, Math.round((daysLeft / 365) * 100)));
+                          const usability = canTeamUseTpe({
+                            team,
+                            tpe,
+                            cba,
+                            currentDate,
+                            currentSeasonStartYear: seasonStartYear,
+                            enforceSecondApron: leagueSettings.enforceSecondApron,
+                          });
+                          const barColor = !usability.usable
+                            ? '#e8174b'
+                            : daysLeft <= 45
+                              ? '#f59e0b'
+                              : '#38bdf8';
+                          return (
+                            <div
+                              key={tpe.id}
+                              className="settings-card"
+                              style={{
+                                padding: '10px 12px',
+                                background: '#0b1220',
+                                borderColor: usability.usable ? 'rgba(56, 189, 248, 0.35)' : 'rgba(232, 23, 75, 0.45)',
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                  <strong className="font-mono" style={{ fontSize: 14, color: '#f8fafc' }}>
+                                    {formatMillions(tpe.amount)} TPE
+                                  </strong>
+                                  <span className={`badge ${usability.usable ? 'badge-green' : 'badge-red'}`} style={{ fontSize: 10 }}>
+                                    {usability.usable ? '사용 가능' : '에이프런 제한'}
+                                  </span>
+                                </div>
+                                <span
+                                  className={`badge ${daysLeft <= 45 ? 'badge-red' : daysLeft <= 120 ? 'badge-amber' : 'badge-sky'}`}
+                                  style={{ fontSize: 10.5 }}
+                                >
+                                  만료 D-{daysLeft} ({tpe.expiresDate})
+                                </span>
+                              </div>
+                              <div className="rating-bar-bg" style={{ height: 7, marginBottom: 6 }}>
+                                <div className="rating-bar-fill" style={{ width: `${remainPct}%`, background: barColor }} />
+                              </div>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-secondary)', gap: 6, flexWrap: 'wrap' }}>
+                                <span>출처: {tpe.sourcePlayerName} ({tpe.createdDate})</span>
+                                <span className="font-mono">최대 흡수: {formatMillions(tpe.amount + 250_000)}</span>
+                              </div>
+                              {!usability.usable && usability.reason && (
+                                <div style={{ fontSize: 10.5, color: '#fb7185', marginTop: 4 }}>
+                                  ⛔ {usability.reason}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                        ※ 2023~26 NBA CBA: TPE는 타 선수 연봉과 합산 불가(단독 흡수 전용)이며, 1st Apron 초과 팀은 직전 시즌 TPE 사용 제한 · 2nd Apron 초과 팀은 모든 TPE 사용이 금지됩니다.
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 2) 1월 10일 비보장 계약 마감 + 바이아웃 에이프런 제한 판정 */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    <div className="panel" style={{ marginBottom: 0 }}>
+                      <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+                        <h2 className="panel-title">
+                          <CalendarRange size={16} color="#fdb927" />
+                          1월 10일 비보장 계약 보장 마감
+                        </h2>
+                        <span className={`badge ${daysToJan10 <= 0 ? 'badge-muted' : daysToJan10 <= 10 ? 'badge-red' : 'badge-amber'}`}>
+                          {daysToJan10 <= 0 ? `전액 보장 확정 (${guaranteeDate})` : `마감 D-${daysToJan10} (${guaranteeDate})`}
+                        </span>
+                      </div>
+                      <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {daysToJan10 <= 0 ? (
+                          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                            🔒 {guaranteeDate} 계약 보장 마감 시한이 경과하여 로스터의 모든 표준 계약이 잔여 시즌 전액 보장으로 확정되었습니다.
+                          </div>
+                        ) : nonGuaranteedPlayers.length === 0 ? (
+                          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                            현재 로스터에 1월 10일 전 비보장 표준 계약 대상 선수가 없습니다. (전원 보장 계약)
+                          </div>
+                        ) : (
+                          nonGuaranteedPlayers.map((p) => {
+                            const q = computeWaiveDeadCap(p, currentDate, seasonStartYear, cba);
+                            return (
+                              <div
+                                key={p.id}
+                                className="settings-card"
+                                style={{
+                                  padding: '8px 10px',
+                                  background: '#0b1220',
+                                  borderColor: 'rgba(253, 185, 39, 0.35)',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  gap: 8,
+                                  flexWrap: 'wrap',
+                                }}
+                              >
+                                <div>
+                                  <div style={{ fontSize: 12.5, fontWeight: 700 }}>
+                                    {p.name}{' '}
+                                    <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 400 }}>
+                                      ({p.pos} · OVR {p.ovr} · 연봉 {formatMillions(p.salary)})
+                                    </span>
+                                  </div>
+                                  <div style={{ fontSize: 11, color: '#4ade80', marginTop: 2 }}>
+                                    1/10 전 웨이브 시 데드캡 <span className="font-mono">{formatMillions(q.deadCap)}</span> · 캡{' '}
+                                    <strong className="font-mono">+{formatMillions(q.capSaved)}</strong> 절감
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  id={`btn-cba-waive-ng-${p.id}`}
+                                  className="btn btn-sm btn-danger"
+                                  onClick={() => waivePlayer(p.id)}
+                                >
+                                  비보장 웨이브
+                                </button>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="panel" style={{ marginBottom: 0 }}>
+                      <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+                        <h2 className="panel-title">
+                          <ShieldAlert size={16} color={isOverFirstApron ? '#fb7185' : '#4ade80'} />
+                          바이아웃 마켓 · 에이프런 제한 판정
+                        </h2>
+                        <span className={`badge ${isOverFirstApron ? 'badge-red' : 'badge-green'}`}>
+                          {overSecondApron
+                            ? '2nd Apron 초과 (제한)'
+                            : isOverFirstApron
+                              ? '1st Apron 초과 (제한)'
+                              : '1st Apron 미만 (자유)'}
+                        </span>
+                      </div>
+                      <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                          {isOverFirstApron ? (
+                            <>
+                              ⚠️ <strong style={{ color: '#fb7185' }}>에이프런 바이아웃 금지 발동 중:</strong> 직전 연봉이 Non-Tax MLE(
+                              <strong className="font-mono">{formatMillions(cba.nonTaxMle)}</strong>)를 초과한 바이아웃 선수는 영입할 수 없습니다.
+                            </>
+                          ) : (
+                            <>
+                              ✅ <strong style={{ color: '#4ade80' }}>전원 영입 가능:</strong> 1st Apron({formatMillions(cba.firstApron)}) 미만으로 직전 연봉 무관 모든 바이아웃 베테랑 영입이 가능합니다.
+                            </>
+                          )}
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                            현재 바이아웃 시장 {availBuyouts.length}명
+                            {blockedBuyoutsCount > 0 ? ` (에이프런 차단 ${blockedBuyoutsCount}명)` : ''} · PO 자격 마감 3/1
+                          </span>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-sky"
+                            onClick={() => setActiveTab('trade')}
+                          >
+                            바이아웃 · 트레이드 데스크 이동
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3) 투웨이(Two-Way) 정규시즌 50경기 출전 상한 카운터 */}
+                <div className="panel" style={{ marginBottom: 0 }}>
+                  <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+                    <h2 className="panel-title">
+                      <Users size={16} color="#38bdf8" />
+                      투웨이(Two-Way) 정규시즌 50경기 출전 상한 카운터 ({twoWayPlayers.length} / 3)
+                    </h2>
+                    <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                      50경기 소진 또는 플레이오프 진출 시 정규 NBA 계약 전환 필수 (현재 표준 {stdRosterCount}/15)
+                    </span>
+                  </div>
+                  <div className="panel-body">
+                    {twoWayPlayers.length === 0 ? (
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                        현재 보유 중인 투웨이(Two-Way) 계약 선수가 없습니다.
+                      </div>
+                    ) : (
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 10 }}>
+                        {twoWayPlayers.map((p) => {
+                          const played = getTwoWayGamesPlayed(p, playerStats);
+                          const remain = Math.max(0, TWO_WAY_REGULAR_SEASON_LIMIT - played);
+                          const pctUsed = Math.min(100, Math.round((played / TWO_WAY_REGULAR_SEASON_LIMIT) * 100));
+                          const barColor =
+                            played >= TWO_WAY_REGULAR_SEASON_LIMIT
+                              ? '#e8174b'
+                              : played >= 40
+                                ? '#f59e0b'
+                                : '#38bdf8';
+                          return (
+                            <div
+                              key={p.id}
+                              className="settings-card"
+                              style={{ padding: '10px 12px', background: '#0b1220' }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
+                                <strong style={{ fontSize: 12.5 }}>
+                                  {p.name} <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>({p.pos}·{p.ovr})</span>
+                                </strong>
+                                <span className={`badge ${played >= TWO_WAY_REGULAR_SEASON_LIMIT ? 'badge-red' : played >= 40 ? 'badge-amber' : 'badge-sky'}`} style={{ fontSize: 10 }}>
+                                  {played} / {TWO_WAY_REGULAR_SEASON_LIMIT}G
+                                </span>
+                              </div>
+                              <div className="rating-bar-bg" style={{ height: 7, marginBottom: 6 }}>
+                                <div className="rating-bar-fill" style={{ width: `${pctUsed}%`, background: barColor }} />
+                              </div>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, color: 'var(--text-muted)', gap: 6 }}>
+                                <span>
+                                  {remain === 0 ? '상한 소진 (정규 전환 필요)' : `잔여 ${remain}경기 · PO 불가`}
+                                </span>
+                                {stdRosterCount < 15 && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm btn-sky"
+                                    style={{ padding: '2px 7px', fontSize: 10 }}
+                                    onClick={() => convertTwoWayToStandard(p.id)}
+                                  >
+                                    정규 전환
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </>
       )}
     </div>

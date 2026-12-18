@@ -12,6 +12,7 @@ import type {
   WarRoomStage,
 } from '../types/game';
 import { addDaysIso, computeTeamOvr, formatMillions, formatMoney } from '../utils/format';
+import { consumeTpeList, findBestTpeForAbsorption, getActiveTeamTpes } from './cbaRulesEngine';
 import { buildInitialStanceMap, detectMidSeasonMarketShifts } from './gmTendencyEngine';
 import { getDaysUntilDeadline, getTeamLiveStance, getTradeDeadlineDate } from './tradeEngine';
 
@@ -97,16 +98,19 @@ export interface WaiverClaimEligibility {
   eligible: boolean;
   method: string;
   reason?: string;
+  usedTpeId?: string;
 }
 
 /**
  * Checks 2026-27 NBA CBA rules for claiming a player off the 48-hour Waiver Wire.
- * Claiming team inherits the player's existing contract via Cap Space or Minimum Salary Exception.
+ * Claiming team inherits the player's existing contract via Cap Space, Minimum Salary Exception, or an eligible TPE.
  */
 export function canClaimWaiverPlayer(
   team: Team,
   entry: WaiverWireEntry,
-  cba: CBAConfig
+  cba: CBAConfig,
+  currentDate?: string,
+  seasonStartYear = 2026
 ): WaiverClaimEligibility {
   if (entry.status !== 'on_waivers') {
     return { eligible: false, method: '종료됨', reason: '이미 웨이버 절차가 종료된 선수입니다.' };
@@ -146,10 +150,28 @@ export function canClaimWaiverPlayer(
     return { eligible: true, method: '미니멈 샐러리 예외 흡수' };
   }
 
+  // Phase 26 CBA: 보유 트레이드 예외조항(TPE)으로 웨이버 원계약 흡수 가능
+  const tpeDate = currentDate ?? entry.waivedDate;
+  const matchedTpe = findBestTpeForAbsorption({
+    team,
+    incomingSalary: salary,
+    outgoingSalary: 0,
+    cba,
+    currentDate: tpeDate,
+    currentSeasonStartYear: seasonStartYear,
+  });
+  if (matchedTpe) {
+    return {
+      eligible: true,
+      method: `TPE 흡수 (${formatMillions(matchedTpe.amount)} TPE)`,
+      usedTpeId: matchedTpe.id,
+    };
+  }
+
   return {
     eligible: false,
-    method: '캡 스페이스 부족',
-    reason: `원계약(${formatMillions(salary)})을 흡수할 캡 스페이스(현재 ${formatMillions(capSpace)})가 부족합니다. 웨이버 통과 후 바이아웃/FA 시장에서 영입을 노리세요.`,
+    method: '캡 스페이스·TPE 부족',
+    reason: `원계약(${formatMillions(salary)})을 흡수할 캡 스페이스(${formatMillions(capSpace)}) 또는 가용 TPE가 부족합니다. 웨이버 통과 후 바이아웃/FA 시장에서 영입을 노리세요.`,
   };
 }
 
@@ -630,7 +652,7 @@ export function advanceDeadlineMarket(params: {
     for (const t of nextTeams) {
       if (t.id === userTeamId || t.id === entry.waivedByTeamId) continue;
       if (entry.player.ovr < 75) continue;
-      const check = canClaimWaiverPlayer(t, entry, cba);
+      const check = canClaimWaiverPlayer(t, entry, cba, currentDate, seasonStartYear);
       if (!check.eligible) continue;
       const h = hashStr(`${entry.id}-${t.id}`) % 100;
       const claimChance = entry.player.ovr >= 78 ? 28 : 14;
@@ -641,12 +663,15 @@ export function advanceDeadlineMarket(params: {
 
     // Re-validate all claimants in strict reverse-standings waiver priority order
     let winnerTeamId: string | null = null;
+    let winnerUsedTpeId: string | undefined;
     for (const tid of priorityOrder) {
       if (!claimants.has(tid)) continue;
       const teamObj = nextTeams.find((t) => t.id === tid);
       if (!teamObj) continue;
-      if (canClaimWaiverPlayer(teamObj, entry, cba).eligible) {
+      const wChk = canClaimWaiverPlayer(teamObj, entry, cba, currentDate, seasonStartYear);
+      if (wChk.eligible) {
         winnerTeamId = tid;
+        winnerUsedTpeId = wChk.usedTpeId;
         break;
       }
     }
@@ -655,6 +680,10 @@ export function advanceDeadlineMarket(params: {
       const winnerIdx = nextTeams.findIndex((t) => t.id === winnerTeamId);
       const prevIdx = nextTeams.findIndex((t) => t.id === entry.waivedByTeamId);
       const winner = nextTeams[winnerIdx];
+      if (winnerUsedTpeId) {
+        const curTpes = getActiveTeamTpes(winner, currentDate);
+        winner.tradeExceptions = consumeTpeList(curTpes, winnerUsedTpeId, entry.originalSalary);
+      }
       const claimedPlayer: Player = {
         ...entry.player,
         id: `${winner.abbr.toLowerCase()}-wv-${entry.player.id.replace(/[^a-z0-9]/gi, '').slice(-10)}`,

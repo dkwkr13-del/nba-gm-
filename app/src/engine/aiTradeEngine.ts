@@ -5,10 +5,15 @@ import type {
   IncomingTradeOffer,
   LeagueTradeRecord,
   MultiTeamTradeProposal,
+  PickProtectionType,
   Player,
   Team,
+  TradeDifficulty,
+  TradePickTransfer,
 } from '../types/game';
 import { addDaysIso, formatMillions } from '../utils/format';
+import { findBestTpeForAbsorption } from './cbaRulesEngine';
+import { formatPickTransferLabel } from './pickProtectionEngine';
 import {
   applyMultiTeamTrade,
   evaluateMultiTeamTradeAI,
@@ -19,8 +24,39 @@ import {
   type LiveTradeStance,
   pickTradeValue,
   playerTradeValue,
+  type TradePickItem,
   validateMultiTeamTradeCBA,
 } from './tradeEngine';
+
+type PickDraftOption = {
+  pick: TradePickItem;
+  protection?: PickProtectionType;
+  isSwap?: boolean;
+};
+
+function buildRealisticPickOptions(
+  picks: TradePickItem[],
+  direction: string
+): PickDraftOption[][] {
+  const firsts = picks.filter((pk) => pk.round === '1R');
+  const seconds = picks.filter((pk) => pk.round === '2R');
+  const isRebuilder = direction.includes('Rebuilder');
+  const combos: PickDraftOption[][] = [[]];
+  if (seconds[0]) combos.push([{ pick: seconds[0] }]);
+  if (firsts[0]) {
+    // 픽 스왑 권리 (스테피언 룰 미위반 · 저렴한 1R 카드)
+    combos.push([{ pick: firsts[0], isSwap: true }]);
+    // 보호 1R (리빌더는 로터리/Top-10 보호 선호, 컨텐더는 Top-4/비보호 가능)
+    combos.push([{ pick: firsts[0], protection: isRebuilder ? 'lottery' : 'top10' }]);
+    combos.push([{ pick: firsts[0], protection: 'top4' }]);
+    combos.push([{ pick: firsts[0], protection: 'unprotected' }]);
+    if (seconds[0]) {
+      combos.push([{ pick: firsts[0], protection: 'top10' }, { pick: seconds[0] }]);
+      combos.push([{ pick: firsts[0], protection: 'unprotected' }, { pick: seconds[0] }]);
+    }
+  }
+  return combos;
+}
 
 export interface TradeBlockEntry {
   teamId: string;
@@ -119,8 +155,7 @@ function findValidTwoTeamAiTrade(
     for (const buyer of buyers.slice(0, 10)) {
       if (buyer.id === seller.id) continue;
       const buyerPicks = getTradablePicks(buyer, seasonStartYear);
-      const buyer1R = buyerPicks.filter((pk) => pk.round === '1R');
-      const buyer2R = buyerPicks.filter((pk) => pk.round === '2R');
+      const pickCombos = buildRealisticPickOptions(buyerPicks, buyer.gm.direction);
 
       for (const target of sellerTargets) {
         // Buyer looks for a matching salary player (lower OVR or younger prospect/expiring)
@@ -136,14 +171,6 @@ function findValidTwoTeamAiTrade(
           .slice(0, 3);
 
         for (const bp of buyerMatches) {
-          // Try package with 0, 1x 2R, 1x 1R, or 1x 1R + 2R pick sweetener
-          const pickCombos: typeof buyerPicks[] = [
-            [],
-            ...(buyer2R[0] ? [[buyer2R[0]]] : []),
-            ...(buyer1R[0] ? [[buyer1R[0]]] : []),
-            ...(buyer1R[0] && buyer2R[0] ? [[buyer1R[0], buyer2R[0]]] : []),
-          ];
-
           for (const sweetPicks of pickCombos) {
             const proposal: MultiTeamTradeProposal = {
               teamIds: [buyer.id, seller.id],
@@ -151,17 +178,19 @@ function findValidTwoTeamAiTrade(
                 { playerId: target.id, fromTeamId: seller.id, toTeamId: buyer.id },
                 { playerId: bp.id, fromTeamId: buyer.id, toTeamId: seller.id },
               ],
-              pickTransfers: sweetPicks.map((pk) => ({
-                ...pk,
+              pickTransfers: sweetPicks.map((opt) => ({
+                ...opt.pick,
                 fromTeamId: buyer.id,
                 toTeamId: seller.id,
+                protection: opt.isSwap ? undefined : opt.protection,
+                isSwap: opt.isSwap || undefined,
               })),
             };
 
             const cbaRes = validateMultiTeamTradeCBA(teamsMap, proposal, cba, date, seasonStartYear);
             if (!cbaRes.valid) continue;
 
-            const aiRes = evaluateMultiTeamTradeAI(teamsMap, proposal, userTeamId, teams, date, seasonStartYear);
+            const aiRes = evaluateMultiTeamTradeAI(teamsMap, proposal, userTeamId, teams, date, seasonStartYear, 'realistic', cba);
             if (aiRes.allAccepted) {
               return proposal;
             }
@@ -376,7 +405,7 @@ export function simulateAiTradesForWindow(
     }
     if (!proposal) break;
 
-    const applied = applyMultiTeamTrade(workingTeams, proposal, effectiveEnd, season, true);
+    const applied = applyMultiTeamTrade(workingTeams, proposal, effectiveEnd, season, true, cba);
     workingTeams = applied.teams;
     trades.push(applied.record);
     logs.push({
@@ -418,11 +447,11 @@ export function buildIncomingOfferInboxMessage(
 
   const userGiveLines = [
     ...userOutPlayers.map((p) => `${p.name} (${p.pos}, OVR ${p.ovr}, ${formatMillions(p.salary)})`),
-    ...userOutPicks.map((pk) => `${pk.year} ${pk.round} 드래프트 픽`),
+    ...userOutPicks.map((pk) => formatPickTransferLabel(pk)),
   ];
   const userGetLines = [
     ...aiOutPlayers.map((p) => `${p.name} (${p.pos}, OVR ${p.ovr}, ${formatMillions(p.salary)})`),
-    ...aiOutPicks.map((pk) => `${pk.year} ${pk.round} 드래프트 픽`),
+    ...aiOutPicks.map((pk) => formatPickTransferLabel(pk)),
   ];
 
   const headTarget = userOutPlayers[0]?.name ?? '트레이드 패키지';
@@ -553,26 +582,39 @@ export function generateIncomingOffersForUser(params: {
 
       const candidatePackages: {
         aiPlayers: Player[];
-        aiPicks: typeof aiPicks;
+        aiPicks: PickDraftOption[];
       }[] = [];
 
-      // 1) Cap-space absorption package (pick-only offer if AI team has room)
+      // 1) Cap-space OR TPE absorption package (pick-only offer if AI team has room or eligible TPE)
       const capRoom = Math.max(0, cba.salaryCap - aiTeam.payroll);
-      if (capRoom >= target.salary) {
-        if (ai1R[0]) candidatePackages.push({ aiPlayers: [], aiPicks: [ai1R[0]] });
-        if (ai2R[0]) candidatePackages.push({ aiPlayers: [], aiPicks: [ai2R[0]] });
+      const aiTpe = findBestTpeForAbsorption({
+        team: aiTeam,
+        incomingSalary: target.salary,
+        outgoingSalary: 0,
+        cba,
+        currentDate,
+        currentSeasonStartYear: seasonStartYear,
+      });
+      if (capRoom >= target.salary || Boolean(aiTpe)) {
+        if (ai2R[0]) candidatePackages.push({ aiPlayers: [], aiPicks: [{ pick: ai2R[0] }] });
+        if (ai1R[0]) {
+          candidatePackages.push({ aiPlayers: [], aiPicks: [{ pick: ai1R[0], isSwap: true }] });
+          candidatePackages.push({ aiPlayers: [], aiPicks: [{ pick: ai1R[0], protection: 'top10' }] });
+          candidatePackages.push({ aiPlayers: [], aiPicks: [{ pick: ai1R[0], protection: 'top4' }] });
+          candidatePackages.push({ aiPlayers: [], aiPicks: [{ pick: ai1R[0], protection: 'unprotected' }] });
+        }
       }
 
-      // 2) Single matching player + 0 / 2R / 1R / 1R+2R pick combos
+      // 2) Single matching player + realistic protected/swap 1R / 2R pick combos
       const singleMatches = aiPool
         .filter((p) => p.salary >= target.salary * 0.52 && p.salary <= target.salary * 1.45)
         .slice(0, 5);
+      const pickCombos = buildRealisticPickOptions(aiPicks, aiTeam.gm.direction);
 
       for (const mp of singleMatches) {
-        candidatePackages.push({ aiPlayers: [mp], aiPicks: [] });
-        if (ai2R[0]) candidatePackages.push({ aiPlayers: [mp], aiPicks: [ai2R[0]] });
-        if (ai1R[0]) candidatePackages.push({ aiPlayers: [mp], aiPicks: [ai1R[0]] });
-        if (ai1R[0] && ai2R[0]) candidatePackages.push({ aiPlayers: [mp], aiPicks: [ai1R[0], ai2R[0]] });
+        for (const pc of pickCombos) {
+          candidatePackages.push({ aiPlayers: [mp], aiPicks: pc });
+        }
       }
 
       // 3) 2-for-1 salary aggregation package (only if AI team is below 2nd Apron and target salary >= $15M)
@@ -586,7 +628,14 @@ export function generateIncomingOffersForUser(params: {
             if (sum >= target.salary * 0.78 && sum <= target.salary * 1.25) {
               candidatePackages.push({ aiPlayers: [midContracts[i], midContracts[j]], aiPicks: [] });
               if (ai1R[0]) {
-                candidatePackages.push({ aiPlayers: [midContracts[i], midContracts[j]], aiPicks: [ai1R[0]] });
+                candidatePackages.push({
+                  aiPlayers: [midContracts[i], midContracts[j]],
+                  aiPicks: [{ pick: ai1R[0], protection: 'top10' }],
+                });
+                candidatePackages.push({
+                  aiPlayers: [midContracts[i], midContracts[j]],
+                  aiPicks: [{ pick: ai1R[0], protection: 'unprotected' }],
+                });
               }
             }
           }
@@ -597,29 +646,37 @@ export function generateIncomingOffersForUser(params: {
       let bestUserRatio = 0;
 
       for (const pkg of candidatePackages) {
+        const pickTransfers: TradePickTransfer[] = pkg.aiPicks.map((opt) => ({
+          ...opt.pick,
+          fromTeamId: aiTeam.id,
+          toTeamId: userTeamId,
+          protection: opt.isSwap ? undefined : opt.protection,
+          isSwap: opt.isSwap || undefined,
+        }));
         const proposal: MultiTeamTradeProposal = {
           teamIds: [userTeamId, aiTeam.id],
           playerTransfers: [
             { playerId: target.id, fromTeamId: userTeamId, toTeamId: aiTeam.id },
             ...pkg.aiPlayers.map((p) => ({ playerId: p.id, fromTeamId: aiTeam.id, toTeamId: userTeamId })),
           ],
-          pickTransfers: pkg.aiPicks.map((pk) => ({
-            ...pk,
-            fromTeamId: aiTeam.id,
-            toTeamId: userTeamId,
-          })),
+          pickTransfers,
         };
 
         const cbaRes = validateMultiTeamTradeCBA(teamsMap, proposal, cba, currentDate, seasonStartYear);
         if (!cbaRes.valid) continue;
 
-        const aiEval = evaluateMultiTeamTradeAI(teamsMap, proposal, userTeamId, teams, currentDate, seasonStartYear);
+        const aiEval = evaluateMultiTeamTradeAI(teamsMap, proposal, userTeamId, teams, currentDate, seasonStartYear, 'realistic', cba);
         if (!aiEval.allAccepted) continue;
 
         const userValReceived =
           pkg.aiPlayers.reduce((sum, p) => sum + playerTradeValue(p, userTeam.gm.direction, userStance), 0) +
-          pkg.aiPicks.reduce(
-            (sum, pk) => sum + pickTradeValue(pk, userTeam.gm.direction, userStance, seasonStartYear),
+          pickTransfers.reduce(
+            (sum, pk) =>
+              sum +
+              pickTradeValue(pk, userTeam.gm.direction, userStance, seasonStartYear, {
+                senderTeam: aiTeam,
+                receiverTeam: userTeam,
+              }),
             0
           );
         const userRatio = targetValForUser > 0 ? userValReceived / targetValForUser : 1;
@@ -739,4 +796,656 @@ export function maybeGeneratePeriodicIncomingOffer(params: {
     maxOffers: 1,
   });
 }
+
+// ============================================================================
+// Phase 26 · AI 단장 픽 보호/스왑 역제안(Counter-Offer) 협상 엔진
+// ============================================================================
+
+export interface AiCounterOfferResult {
+  found: boolean;
+  reason?: string;
+  counterProposal?: MultiTeamTradeProposal;
+  addedPicks: TradePickTransfer[];
+  targetTeamAbbr?: string;
+  gmName?: string;
+  gmQuote: string;
+  summary: string;
+}
+
+/**
+ * 사용자가 트레이드 머신에서 제시한 2팀/3팀 딜을 AI 단장이 거절했을 때,
+ * 가치 차이를 정확히 메울 수 있는 최소한의 [2R / 1R 픽 스왑 / 로터리·Top-10·Top-4 보호 1R / 비보호 1R]
+ * 카운터 오퍼를 CBA 합법성(스테피언 룰 포함) 검증과 함께 즉시 산출한다.
+ */
+export function generateAiCounterOfferForProposal(params: {
+  teams: Team[];
+  userTeamId: string;
+  proposal: MultiTeamTradeProposal;
+  cba: CBAConfig;
+  currentDate: string;
+  seasonStartYear: number;
+  tradeDifficulty?: TradeDifficulty;
+  enforceSecondApron?: boolean;
+}): AiCounterOfferResult {
+  const {
+    teams,
+    userTeamId,
+    proposal,
+    cba,
+    currentDate,
+    seasonStartYear,
+    tradeDifficulty = 'realistic',
+    enforceSecondApron = true,
+  } = params;
+
+  const teamsMap = new Map(teams.map((t) => [t.id, t]));
+  const userTeam = teamsMap.get(userTeamId);
+  if (!userTeam) {
+    return { found: false, addedPicks: [], gmQuote: '', summary: '', reason: '사용자 구단 정보를 찾을 수 없습니다.' };
+  }
+
+  const baseCba = validateMultiTeamTradeCBA(teamsMap, proposal, cba, currentDate, seasonStartYear, {
+    enforceSecondApron,
+  });
+  if (!baseCba.valid) {
+    return {
+      found: false,
+      addedPicks: [],
+      gmQuote: '',
+      summary: '',
+      reason: '먼저 기본 트레이드 제안의 NBA CBA 규정(연봉 매칭·로스터·락)을 충족해야 AI 역제안을 받을 수 있습니다.',
+    };
+  }
+
+  const baseEval = evaluateMultiTeamTradeAI(
+    teamsMap,
+    proposal,
+    userTeamId,
+    teams,
+    currentDate,
+    seasonStartYear,
+    tradeDifficulty,
+    cba
+  );
+  if (baseEval.allAccepted) {
+    return {
+      found: true,
+      counterProposal: proposal,
+      addedPicks: [],
+      gmQuote: '현재 제안 조건 그대로 즉시 합의 가능합니다!',
+      summary: '추가 자산 불필요 (이미 승인 가능)',
+    };
+  }
+
+  const rejectingEvals = baseEval.evaluations.filter((e) => !e.accepted);
+  const primaryReject = rejectingEvals[0];
+  if (!primaryReject) {
+    return { found: false, addedPicks: [], gmQuote: '', summary: '', reason: '역제안 대상 AI 구단이 없습니다.' };
+  }
+
+  // 이미 제안서에 올라간 사용자 픽은 제외
+  const usedPickKeys = new Set(
+    proposal.pickTransfers
+      .filter((pk) => pk.fromTeamId === userTeamId)
+      .map((pk) => `${pk.year}-${pk.round}`)
+  );
+  const availUserPicks = getTradablePicks(userTeam, seasonStartYear).filter(
+    (pk) => !usedPickKeys.has(`${pk.year}-${pk.round}`)
+  );
+  const avail1R = availUserPicks.filter((pk) => pk.round === '1R');
+  const avail2R = availUserPicks.filter((pk) => pk.round === '2R');
+
+  const toTeamId = primaryReject.teamId;
+  const secondReject = rejectingEvals[1];
+
+  // 비용이 낮은 순서(가장 사용자에게 유리한 최소 요구치)부터 1R 보호·스왑 조합을 생성
+  const candidateAdds: TradePickTransfer[][] = [];
+  const mkPick = (
+    pk: TradePickItem,
+    destId: string,
+    opts?: { protection?: PickProtectionType; isSwap?: boolean }
+  ): TradePickTransfer => ({
+    ...pk,
+    fromTeamId: userTeamId,
+    toTeamId: destId,
+    protection: opts?.isSwap ? undefined : opts?.protection,
+    isSwap: opts?.isSwap || undefined,
+  });
+
+  if (avail2R[0]) candidateAdds.push([mkPick(avail2R[0], toTeamId)]);
+  if (avail2R[0] && avail2R[1]) candidateAdds.push([mkPick(avail2R[0], toTeamId), mkPick(avail2R[1], toTeamId)]);
+
+  for (const r1 of avail1R.slice(0, 3)) {
+    candidateAdds.push([mkPick(r1, toTeamId, { isSwap: true })]);
+    candidateAdds.push([mkPick(r1, toTeamId, { protection: 'lottery' })]);
+    candidateAdds.push([mkPick(r1, toTeamId, { protection: 'top10' })]);
+    candidateAdds.push([mkPick(r1, toTeamId, { protection: 'top4' })]);
+    candidateAdds.push([mkPick(r1, toTeamId, { protection: 'unprotected' })]);
+  }
+  if (avail1R[0] && avail2R[0]) {
+    candidateAdds.push([mkPick(avail1R[0], toTeamId, { protection: 'top10' }), mkPick(avail2R[0], toTeamId)]);
+    candidateAdds.push([mkPick(avail1R[0], toTeamId, { protection: 'top4' }), mkPick(avail2R[0], toTeamId)]);
+    candidateAdds.push([mkPick(avail1R[0], toTeamId, { protection: 'unprotected' }), mkPick(avail2R[0], toTeamId)]);
+  }
+  if (avail1R[0] && avail1R[1]) {
+    // 1R 보호 + 차년도 스왑 조합 (스테피언 룰 완전 합법!)
+    candidateAdds.push([
+      mkPick(avail1R[0], toTeamId, { protection: 'top10' }),
+      mkPick(avail1R[1], toTeamId, { isSwap: true }),
+    ]);
+    candidateAdds.push([
+      mkPick(avail1R[0], toTeamId, { protection: 'top4' }),
+      mkPick(avail1R[1], toTeamId, { isSwap: true }),
+    ]);
+    candidateAdds.push([
+      mkPick(avail1R[0], toTeamId, { protection: 'unprotected' }),
+      mkPick(avail1R[1], toTeamId, { isSwap: true }),
+    ]);
+  }
+  if (avail1R[0] && avail1R[2]) {
+    candidateAdds.push([
+      mkPick(avail1R[0], toTeamId, { protection: 'top4' }),
+      mkPick(avail1R[2], toTeamId, { protection: 'top10' }),
+    ]);
+    candidateAdds.push([
+      mkPick(avail1R[0], toTeamId, { protection: 'unprotected' }),
+      mkPick(avail1R[2], toTeamId, { protection: 'unprotected' }),
+    ]);
+  }
+
+  // 3팀 트레이드에서 두 AI 팀 모두 거절한 경우, 2번째 거절 팀에도 2R/스왑 분배 시도
+  if (secondReject && avail2R[0]) {
+    if (avail1R[0]) {
+      candidateAdds.push([
+        mkPick(avail1R[0], toTeamId, { protection: 'top10' }),
+        mkPick(avail2R[0], secondReject.teamId),
+      ]);
+      candidateAdds.push([
+        mkPick(avail1R[0], toTeamId, { protection: 'top4' }),
+        mkPick(avail2R[0], secondReject.teamId),
+      ]);
+      candidateAdds.push([
+        mkPick(avail1R[0], toTeamId, { isSwap: true }),
+        mkPick(avail2R[0], secondReject.teamId),
+      ]);
+    }
+    if (avail2R[1]) {
+      candidateAdds.push([mkPick(avail2R[0], toTeamId), mkPick(avail2R[1], secondReject.teamId)]);
+    }
+  }
+
+  for (const adds of candidateAdds) {
+    const nextProposal: MultiTeamTradeProposal = {
+      teamIds: proposal.teamIds,
+      playerTransfers: proposal.playerTransfers,
+      pickTransfers: [...proposal.pickTransfers, ...adds],
+    };
+    const cbaOk = validateMultiTeamTradeCBA(teamsMap, nextProposal, cba, currentDate, seasonStartYear, {
+      enforceSecondApron,
+    });
+    if (!cbaOk.valid) continue;
+
+    const evalRes = evaluateMultiTeamTradeAI(
+      teamsMap,
+      nextProposal,
+      userTeamId,
+      teams,
+      currentDate,
+      seasonStartYear,
+      tradeDifficulty,
+      cba
+    );
+    if (evalRes.allAccepted) {
+      const addedLabels = adds.map((pk) => `${formatPickTransferLabel(pk)} → ${pk.toTeamId}`).join(' + ');
+      return {
+        found: true,
+        counterProposal: nextProposal,
+        addedPicks: adds,
+        targetTeamAbbr: primaryReject.teamAbbr,
+        gmName: primaryReject.gmName,
+        gmQuote: `GM ${primaryReject.gmName} (${primaryReject.teamAbbr}): "가치 차이를 좁히기 위해 [${addedLabels}] 조건만 보태 주시면 즉시 악수하겠습니다."`,
+        summary: `역제안 추가 자산: ${addedLabels}`,
+      };
+    }
+  }
+
+  return {
+    found: false,
+    addedPicks: [],
+    targetTeamAbbr: primaryReject.teamAbbr,
+    gmName: primaryReject.gmName,
+    gmQuote: `GM ${primaryReject.gmName} (${primaryReject.teamAbbr}): "드래프트 픽 추가만으로는 간극이 큽니다. 젊은 유망주나 주전급 선수를 패키지에 포함해 주세요."`,
+    summary: '픽 보호/스왑 추가만으로 간극 해소 불가',
+    reason: '요구 가치 격차가 크거나 상대 프랜차이즈 언터처블 자산이어서 픽 추가만으로는 합의가 어렵습니다.',
+  };
+}
+
+// ============================================================================
+// Phase 26 · 다자간 트레이드 파인더 (2팀 / TPE 흡수 / 3팀 샐러리 중개 · 보호/스왑 자동 탐색)
+// ============================================================================
+
+export interface TradeFinderResult {
+  id: string;
+  modeTag: 'TPE 흡수' | '2팀 딜' | '3팀 다자간';
+  hasProtectedOrSwap: boolean;
+  tpeUsedLabel?: string;
+  headline: string;
+  aiSummary: string;
+  proposal: MultiTeamTradeProposal;
+  userOutLabels: string[];
+  userInLabels: string[];
+  thirdTeamNote?: string;
+  costScore: number; // 낮을수록 사용자에게 효율적인 패키지
+}
+
+/**
+ * 타겟 선수 영입('acquire') 또는 내 선수 매각('shop')에 대해
+ * 2팀 딜 · TPE 순수 흡수 딜 · 3팀 샐러리 중개 다자간 딜(보호 1R · 픽 스왑 포함)을
+ * 모두 CBA 합법성 + AI 단장 승인 통과 기준으로 자동 탐색한다.
+ */
+export function findMultiTeamTradeProposals(params: {
+  teams: Team[];
+  userTeamId: string;
+  mode: 'acquire' | 'shop';
+  targetPlayerId: string;
+  targetTeamId?: string;
+  cba: CBAConfig;
+  currentDate: string;
+  seasonStartYear: number;
+  tradeDifficulty?: TradeDifficulty;
+  enforceSecondApron?: boolean;
+  maxResults?: number;
+}): TradeFinderResult[] {
+  const {
+    teams,
+    userTeamId,
+    mode,
+    targetPlayerId,
+    targetTeamId,
+    cba,
+    currentDate,
+    seasonStartYear,
+    tradeDifficulty = 'realistic',
+    enforceSecondApron = true,
+    maxResults = 6,
+  } = params;
+
+  const teamsMap = new Map(teams.map((t) => [t.id, t]));
+  const userTeam = teamsMap.get(userTeamId);
+  if (!userTeam) return [];
+
+  const deadline = getTradeDeadlineDate(seasonStartYear);
+  const offseasonOpen = `${seasonStartYear + 1}-06-25`;
+  if (currentDate > deadline && currentDate < offseasonOpen) return [];
+
+  const userStance = getTeamLiveStance(userTeam, teams);
+  const userPicks = getTradablePicks(userTeam, seasonStartYear);
+  const user1R = userPicks.filter((pk) => pk.round === '1R');
+  const user2R = userPicks.filter((pk) => pk.round === '2R');
+  const results: TradeFinderResult[] = [];
+  const seenSignatures = new Set<string>();
+
+  const tryAccept = (
+    proposal: MultiTeamTradeProposal,
+    modeTag: TradeFinderResult['modeTag'],
+    thirdTeamNote?: string
+  ) => {
+    if (results.length >= maxResults * 2) return;
+    const sig = [
+      ...proposal.playerTransfers.map((p) => `${p.playerId}:${p.toTeamId}`).sort(),
+      ...proposal.pickTransfers
+        .map((pk) => `${pk.fromTeamId}-${pk.year}-${pk.round}-${pk.protection ?? ''}-${pk.isSwap ? 'S' : ''}:${pk.toTeamId}`)
+        .sort(),
+    ].join('|');
+    if (seenSignatures.has(sig)) return;
+
+    const cbaRes = validateMultiTeamTradeCBA(teamsMap, proposal, cba, currentDate, seasonStartYear, {
+      enforceSecondApron,
+    });
+    if (!cbaRes.valid) return;
+
+    const aiRes = evaluateMultiTeamTradeAI(
+      teamsMap,
+      proposal,
+      userTeamId,
+      teams,
+      currentDate,
+      seasonStartYear,
+      tradeDifficulty,
+      cba
+    );
+    if (!aiRes.allAccepted) return;
+
+    seenSignatures.add(sig);
+
+    const userOutPlayers = proposal.playerTransfers
+      .filter((tr) => tr.fromTeamId === userTeamId)
+      .map((tr) => userTeam.players.find((p) => p.id === tr.playerId))
+      .filter((p): p is Player => Boolean(p));
+    const userInPlayers = proposal.playerTransfers
+      .filter((tr) => tr.toTeamId === userTeamId)
+      .map((tr) => teamsMap.get(tr.fromTeamId)?.players.find((p) => p.id === tr.playerId))
+      .filter((p): p is Player => Boolean(p));
+    const userOutPicks = proposal.pickTransfers.filter((pk) => pk.fromTeamId === userTeamId);
+    const userInPicks = proposal.pickTransfers.filter((pk) => pk.toTeamId === userTeamId);
+
+    const userOutCost =
+      userOutPlayers.reduce((s, p) => s + playerTradeValue(p, userTeam.gm.direction, userStance), 0) +
+      userOutPicks.reduce((s, pk) => {
+        const recv = teamsMap.get(pk.toTeamId);
+        return (
+          s +
+          pickTradeValue(pk, userTeam.gm.direction, userStance, seasonStartYear, {
+            senderTeam: userTeam,
+            receiverTeam: recv,
+          })
+        );
+      }, 0);
+    const userInGain =
+      userInPlayers.reduce((s, p) => s + playerTradeValue(p, userTeam.gm.direction, userStance), 0) +
+      userInPicks.reduce((s, pk) => {
+        const snd = teamsMap.get(pk.fromTeamId);
+        return (
+          s +
+          pickTradeValue(pk, userTeam.gm.direction, userStance, seasonStartYear, {
+            senderTeam: snd,
+            receiverTeam: userTeam,
+          })
+        );
+      }, 0);
+
+    const userCba = cbaRes.perTeam[userTeamId];
+    const hasProtectedOrSwap = proposal.pickTransfers.some(
+      (pk) => Boolean(pk.isSwap) || (Boolean(pk.protection) && pk.protection !== 'unprotected')
+    );
+    const partnerAbbrs = proposal.teamIds.filter((id) => id !== userTeamId).map((id) => teamsMap.get(id)?.abbr ?? id);
+
+    results.push({
+      id: `finder-${results.length}-${Date.now()}-${sig.slice(0, 12)}`,
+      modeTag: userCba?.usedTpeId ? 'TPE 흡수' : modeTag,
+      hasProtectedOrSwap,
+      tpeUsedLabel: userCba?.usedTpeLabel,
+      headline:
+        proposal.teamIds.length === 3
+          ? `3팀 딜 (${userTeam.abbr} · ${partnerAbbrs.join(' · ')})`
+          : `2팀 딜 (${userTeam.abbr} ↔ ${partnerAbbrs[0]})`,
+      aiSummary: aiRes.evaluations.map((e) => `${e.teamAbbr} GM ${e.gmName} 승인 (${Math.round(e.ratio * 100)}%)`).join(' · '),
+      proposal,
+      userOutLabels: [
+        ...userOutPlayers.map((p) => `${p.name} (${p.pos}·${p.ovr}·${formatMillions(p.salary)})`),
+        ...userOutPicks.map((pk) => `${formatPickTransferLabel(pk)} → ${pk.toTeamId}`),
+      ],
+      userInLabels: [
+        ...userInPlayers.map((p) => `${p.name} (${p.pos}·${p.ovr}·${formatMillions(p.salary)})`),
+        ...userInPicks.map((pk) => `${formatPickTransferLabel(pk)} (from ${pk.fromTeamId})`),
+      ],
+      thirdTeamNote,
+      costScore: mode === 'acquire' ? userOutCost : -userInGain,
+    });
+  };
+
+  if (mode === 'acquire') {
+    const sellerTeam =
+      (targetTeamId ? teamsMap.get(targetTeamId) : undefined) ??
+      teams.find((t) => t.id !== userTeamId && t.players.some((p) => p.id === targetPlayerId));
+    const target = sellerTeam?.players.find((p) => p.id === targetPlayerId && !p.isTwoWay);
+    if (!sellerTeam || !target) return [];
+
+    // 1) TPE 또는 캡 스페이스 순수 흡수 딜 (선수 방출 없이 픽/스왑만으로 영입)
+    const userTpe = findBestTpeForAbsorption({
+      team: userTeam,
+      incomingSalary: target.salary,
+      outgoingSalary: 0,
+      cba,
+      currentDate,
+      currentSeasonStartYear: seasonStartYear,
+      enforceSecondApron,
+    });
+    const userCapSpace = Math.max(0, cba.salaryCap - userTeam.payroll);
+    if (userTpe || userCapSpace >= target.salary) {
+      const purePickOpts = buildRealisticPickOptions(userPicks, userTeam.gm.direction).filter((c) => c.length > 0);
+      for (const pc of purePickOpts) {
+        tryAccept(
+          {
+            teamIds: [userTeamId, sellerTeam.id],
+            playerTransfers: [{ playerId: target.id, fromTeamId: sellerTeam.id, toTeamId: userTeamId }],
+            pickTransfers: pc.map((opt) => ({
+              ...opt.pick,
+              fromTeamId: userTeamId,
+              toTeamId: sellerTeam.id,
+              protection: opt.isSwap ? undefined : opt.protection,
+              isSwap: opt.isSwap || undefined,
+            })),
+          },
+          userTpe ? 'TPE 흡수' : '2팀 딜'
+        );
+      }
+    }
+
+    // 2) 2팀 직접 매칭 + 보호 픽/스왑 딜
+    const userMovable = userTeam.players
+      .filter((p) => !p.isTwoWay && !p.contract.toUpperCase().includes('NTC') && !(p.ovr >= 92 && p.age <= 30))
+      .sort((a, b) => Math.abs(a.salary - target.salary) - Math.abs(b.salary - target.salary));
+
+    const directMatches = userMovable
+      .filter((p) => p.salary >= target.salary * 0.5 && p.salary <= target.salary * 1.45)
+      .slice(0, 6);
+    const pickCombos = buildRealisticPickOptions(userPicks, userTeam.gm.direction);
+
+    for (const up of directMatches) {
+      for (const pc of pickCombos) {
+        tryAccept(
+          {
+            teamIds: [userTeamId, sellerTeam.id],
+            playerTransfers: [
+              { playerId: target.id, fromTeamId: sellerTeam.id, toTeamId: userTeamId },
+              { playerId: up.id, fromTeamId: userTeamId, toTeamId: sellerTeam.id },
+            ],
+            pickTransfers: pc.map((opt) => ({
+              ...opt.pick,
+              fromTeamId: userTeamId,
+              toTeamId: sellerTeam.id,
+              protection: opt.isSwap ? undefined : opt.protection,
+              isSwap: opt.isSwap || undefined,
+            })),
+          },
+          '2팀 딜'
+        );
+      }
+    }
+
+    // 3) 3팀 다자간 샐러리 중개 딜:
+    //    - 사용자 → 제3팀(샐러리 중개 구단): 매칭 연봉 선수 + 2R/스왑 보상
+    //    - 제3팀 → 셀러: 소규모/만기 계약 선수
+    //    - 사용자 → 셀러: 보호 1R 또는 픽 스왑
+    //    - 셀러 → 사용자: 타겟 선수
+    const facilitators = teams
+      .filter((t) => t.id !== userTeamId && t.id !== sellerTeam.id && t.payroll < cba.firstApron)
+      .sort((a, b) => a.payroll - b.payroll)
+      .slice(0, 8);
+
+    const userDumpCandidates = userMovable
+      .filter((p) => p.salary >= target.salary * 0.65 && p.salary <= target.salary * 1.45)
+      .slice(0, 4);
+
+    for (const third of facilitators) {
+      if (results.filter((r) => r.modeTag === '3팀 다자간').length >= 3) break;
+      for (const up of userDumpCandidates) {
+        const thirdOut = third.players
+          .filter(
+            (tp) =>
+              !isProtectedCore(tp) &&
+              tp.salary >= up.salary * 0.45 &&
+              tp.salary <= target.salary * 1.15 &&
+              tp.ovr <= up.ovr + 3
+          )
+          .sort((a, b) => Math.abs(a.salary - up.salary * 0.8) - Math.abs(b.salary - up.salary * 0.8))[0];
+        if (!thirdOut) continue;
+
+        const thirdCompPick = user2R[0] ?? (user1R[1] ? user1R[1] : undefined);
+        const sellerPickOptions: TradePickTransfer[][] = [];
+        if (user1R[0]) {
+          sellerPickOptions.push([
+            { ...user1R[0], fromTeamId: userTeamId, toTeamId: sellerTeam.id, protection: 'top10' },
+          ]);
+          sellerPickOptions.push([
+            { ...user1R[0], fromTeamId: userTeamId, toTeamId: sellerTeam.id, protection: 'top4' },
+          ]);
+          sellerPickOptions.push([
+            { ...user1R[0], fromTeamId: userTeamId, toTeamId: sellerTeam.id, isSwap: true },
+          ]);
+        } else if (user2R[1]) {
+          sellerPickOptions.push([{ ...user2R[1], fromTeamId: userTeamId, toTeamId: sellerTeam.id }]);
+        }
+
+        for (const sPicks of sellerPickOptions) {
+          const usedYears = new Set(sPicks.map((p) => `${p.year}-${p.round}`));
+          const compToThird: TradePickTransfer[] =
+            thirdCompPick && !usedYears.has(`${thirdCompPick.year}-${thirdCompPick.round}`)
+              ? [
+                  {
+                    ...thirdCompPick,
+                    fromTeamId: userTeamId,
+                    toTeamId: third.id,
+                    isSwap: thirdCompPick.round === '1R' ? true : undefined,
+                  },
+                ]
+              : [];
+          tryAccept(
+            {
+              teamIds: [userTeamId, sellerTeam.id, third.id],
+              playerTransfers: [
+                { playerId: target.id, fromTeamId: sellerTeam.id, toTeamId: userTeamId },
+                { playerId: up.id, fromTeamId: userTeamId, toTeamId: third.id },
+                { playerId: thirdOut.id, fromTeamId: third.id, toTeamId: sellerTeam.id },
+              ],
+              pickTransfers: [...sPicks, ...compToThird],
+            },
+            '3팀 다자간',
+            `${third.abbr}이 ${up.name} 연봉을 중개 흡수하고 ${thirdOut.name}을 ${sellerTeam.abbr}로 전달`
+          );
+        }
+      }
+    }
+  } else {
+    // mode === 'shop': 내 선수를 매각하는 2팀 / 3팀 패키지 탐색
+    const shopPlayer = userTeam.players.find((p) => p.id === targetPlayerId && !p.isTwoWay);
+    if (!shopPlayer) return [];
+
+    const suitors = teams
+      .filter((t) => t.id !== userTeamId)
+      .sort((a, b) => {
+        const ra = getTeamLiveStance(a, teams) === 'Buyer' ? 0 : 1;
+        const rb = getTeamLiveStance(b, teams) === 'Buyer' ? 0 : 1;
+        return ra - rb || b.teamOvr - a.teamOvr;
+      })
+      .slice(0, 14);
+
+    for (const buyer of suitors) {
+      const bPicks = getTradablePicks(buyer, seasonStartYear);
+      const b1R = bPicks.filter((pk) => pk.round === '1R');
+      const b2R = bPicks.filter((pk) => pk.round === '2R');
+
+      // 1) Buyer TPE / Cap Space pure absorption
+      const buyerTpe = findBestTpeForAbsorption({
+        team: buyer,
+        incomingSalary: shopPlayer.salary,
+        outgoingSalary: 0,
+        cba,
+        currentDate,
+        currentSeasonStartYear: seasonStartYear,
+        enforceSecondApron,
+      });
+      if (buyerTpe || cba.salaryCap - buyer.payroll >= shopPlayer.salary) {
+        const purePicks = buildRealisticPickOptions(bPicks, buyer.gm.direction).filter((c) => c.length > 0);
+        for (const pc of purePicks) {
+          tryAccept(
+            {
+              teamIds: [userTeamId, buyer.id],
+              playerTransfers: [{ playerId: shopPlayer.id, fromTeamId: userTeamId, toTeamId: buyer.id }],
+              pickTransfers: pc.map((opt) => ({
+                ...opt.pick,
+                fromTeamId: buyer.id,
+                toTeamId: userTeamId,
+                protection: opt.isSwap ? undefined : opt.protection,
+                isSwap: opt.isSwap || undefined,
+              })),
+            },
+            '2팀 딜'
+          );
+        }
+      }
+
+      // 2) Buyer matching player + protected/swap picks
+      const bMatches = buyer.players
+        .filter((p) => !isProtectedCore(p) && p.salary >= shopPlayer.salary * 0.55 && p.salary <= shopPlayer.salary * 1.35)
+        .sort((a, b) => Math.abs(a.salary - shopPlayer.salary) - Math.abs(b.salary - shopPlayer.salary))
+        .slice(0, 3);
+      const bCombos = buildRealisticPickOptions(bPicks, buyer.gm.direction);
+      for (const mp of bMatches) {
+        for (const pc of bCombos) {
+          tryAccept(
+            {
+              teamIds: [userTeamId, buyer.id],
+              playerTransfers: [
+                { playerId: shopPlayer.id, fromTeamId: userTeamId, toTeamId: buyer.id },
+                { playerId: mp.id, fromTeamId: buyer.id, toTeamId: userTeamId },
+              ],
+              pickTransfers: pc.map((opt) => ({
+                ...opt.pick,
+                fromTeamId: buyer.id,
+                toTeamId: userTeamId,
+                protection: opt.isSwap ? undefined : opt.protection,
+                isSwap: opt.isSwap || undefined,
+              })),
+            },
+            '2팀 딜'
+          );
+        }
+      }
+
+      // 3) 3-team shop deal where a low-payroll facilitator takes buyer's matching contract
+      if (results.filter((r) => r.modeTag === '3팀 다자간').length < 2 && bMatches[0] && (b1R[0] || b2R[0])) {
+        const third = teams.find(
+          (t) =>
+            t.id !== userTeamId &&
+            t.id !== buyer.id &&
+            t.payroll < cba.luxuryTax &&
+            t.players.some((tp) => !isProtectedCore(tp) && tp.salary <= shopPlayer.salary * 0.9 && tp.salary >= bMatches[0].salary * 0.5)
+        );
+        if (third) {
+          const thirdOut = third.players.find(
+            (tp) => !isProtectedCore(tp) && tp.salary <= shopPlayer.salary * 0.9 && tp.salary >= bMatches[0].salary * 0.5
+          );
+          if (thirdOut) {
+            const pForUser: TradePickTransfer[] = b1R[0]
+              ? [{ ...b1R[0], fromTeamId: buyer.id, toTeamId: userTeamId, protection: 'top10' }]
+              : b2R[0]
+                ? [{ ...b2R[0], fromTeamId: buyer.id, toTeamId: userTeamId }]
+                : [];
+            const pForThird: TradePickTransfer[] = b2R.find((pk) => !pForUser.some((u) => u.year === pk.year && u.round === pk.round))
+              ? [{ ...b2R.find((pk) => !pForUser.some((u) => u.year === pk.year && u.round === pk.round))!, fromTeamId: buyer.id, toTeamId: third.id }]
+              : [];
+            tryAccept(
+              {
+                teamIds: [userTeamId, buyer.id, third.id],
+                playerTransfers: [
+                  { playerId: shopPlayer.id, fromTeamId: userTeamId, toTeamId: buyer.id },
+                  { playerId: bMatches[0].id, fromTeamId: buyer.id, toTeamId: third.id },
+                  { playerId: thirdOut.id, fromTeamId: third.id, toTeamId: userTeamId },
+                ],
+                pickTransfers: [...pForUser, ...pForThird],
+              },
+              '3팀 다자간',
+              `${third.abbr}이 ${buyer.abbr}의 ${bMatches[0].name}을 흡수하고 ${thirdOut.name}을 귀 구단에 전달`
+            );
+          }
+        }
+      }
+    }
+  }
+
+  return results.sort((a, b) => a.costScore - b.costScore).slice(0, maxResults);
+}
+
 

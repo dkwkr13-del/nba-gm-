@@ -10,6 +10,10 @@ import type {
 import { computeTeamOvr, formatMillions } from '../utils/format';
 import {
   buildAcquiredAggregationRestriction,
+  consumeTpeList,
+  createTradeException,
+  findBestTpeForAbsorption,
+  getActiveTeamTpes,
   getActiveTradeRestriction,
   getPlayerYos,
 } from './cbaRulesEngine';
@@ -57,6 +61,12 @@ export interface TeamTradeCBAStatus {
   inAssetCount: number;
   passed: boolean;
   reasons: string[];
+  /** Phase 26: TPE(트레이드 예외조항)로 영입 연봉을 흡수한 경우 */
+  usedTpeId?: string;
+  usedTpeAmount?: number;
+  usedTpeLabel?: string;
+  /** Phase 26: 오버캡 구단이 연봉 차액으로 신규 생성할 1년 유효 TPE 금액 */
+  createdTpeAmount?: number;
 }
 
 export interface MultiTeamTradeValidationResult {
@@ -350,18 +360,42 @@ export function validateMultiTeamTradeCBA(
     const inSalary = inStd.reduce((a, p) => a + p.salary, 0);
 
     const match = calculateTeamMaxIncoming(team, outStd, inStd, cba, enforceSecondApron);
-    if (match.err) teamReasons.push(match.err);
+    let effectiveMaxIn = match.maxIn;
+    let usedTpeId: string | undefined;
+    let usedTpeAmount: number | undefined;
+    let usedTpeLabel: string | undefined;
 
     if (inSalary > match.maxIn && inSalary > 0) {
+      const matchedTpe = findBestTpeForAbsorption({
+        team,
+        incomingSalary: inSalary,
+        outgoingSalary: outSalary,
+        cba,
+        currentDate,
+        currentSeasonStartYear: seasonStartYear,
+        enforceSecondApron,
+      });
+      if (matchedTpe) {
+        usedTpeId = matchedTpe.id;
+        usedTpeAmount = matchedTpe.amount;
+        usedTpeLabel = `${formatMillions(matchedTpe.amount)} TPE (${matchedTpe.expiresDate} 만료)`;
+        effectiveMaxIn = Math.max(match.maxIn, matchedTpe.amount + 250_000);
+      }
+    }
+
+    if (match.err && !usedTpeId) teamReasons.push(match.err);
+
+    if (inSalary > effectiveMaxIn && inSalary > 0) {
       teamReasons.push(
-        `${team.abbr} 연봉 매칭 초과: 수령 ${formatMillions(inSalary)} > 허용 ${formatMillions(match.maxIn)}`
+        `${team.abbr} 연봉 매칭 초과: 수령 ${formatMillions(inSalary)} > 허용 ${formatMillions(effectiveMaxIn)}`
       );
     }
 
     const postPayroll = team.payroll - outSalary + inSalary;
 
-    // 2023 CBA: Non-taxpayer expanded matching cannot push a team above 1st Apron
+    // 2023 CBA: Non-taxpayer expanded matching cannot push a team above 1st Apron (TPE는 자체 에이프런 룰로 검증 완료)
     if (
+      !usedTpeId &&
       team.payroll < cba.firstApron &&
       postPayroll > cba.firstApron &&
       inSalary > Math.floor(outSalary * 1.1)
@@ -498,12 +532,19 @@ export function validateMultiTeamTradeCBA(
       }
     }
 
+    // Phase 26: 오버캡 구단이 송출 연봉 > 영입 연봉($1M 이상 차액) 시 1년 유효 TPE 생성 예정
+    const tpeDiff = usedTpeId ? outSalary : outSalary - inSalary;
+    const createdTpeAmount =
+      tpeDiff >= 1_000_000 && team.payroll >= cba.salaryCap && postPayroll >= cba.salaryCap
+        ? tpeDiff
+        : undefined;
+
     perTeam[tid] = {
       teamId: tid,
       teamAbbr: team.abbr,
       outSalary,
       inSalary,
-      maxIn: match.maxIn,
+      maxIn: effectiveMaxIn,
       prePayroll: team.payroll,
       postPayroll,
       stdCountAfter,
@@ -511,6 +552,10 @@ export function validateMultiTeamTradeCBA(
       inAssetCount,
       passed: teamReasons.length === 0,
       reasons: teamReasons,
+      usedTpeId,
+      usedTpeAmount,
+      usedTpeLabel,
+      createdTpeAmount,
     };
 
     reasons.push(...teamReasons);
@@ -748,10 +793,13 @@ export function applyMultiTeamTrade(
   proposal: MultiTeamTradeProposal,
   date: string,
   season: string,
-  isAiGenerated: boolean
+  isAiGenerated: boolean,
+  cba: CBAConfig = DEFAULT_EVAL_CBA
 ): { teams: Team[]; record: LeagueTradeRecord } {
   const nextTeams = structuredClone(teams);
   const teamMap = new Map(nextTeams.map((t) => [t.id, t]));
+  const preTeamsMap = new Map(teams.map((t) => [t.id, t]));
+  const tradeSeasonStart = Number(season.slice(0, 4)) || 2026;
 
   // Snapshot players being moved before mutating rosters
   const movedPlayers: { player: Player; fromId: string; toId: string }[] = [];
@@ -761,6 +809,49 @@ export function applyMultiTeamTrade(
     if (src && pl) {
       movedPlayers.push({ player: structuredClone(pl), fromId: tr.fromTeamId, toId: tr.toTeamId });
     }
+  }
+
+  // Phase 26: 트레이드 전 각 구단별 TPE 소진·생성 판정
+  const uniqueIds = [...new Set(proposal.teamIds)];
+  const tpeUpdates = new Map<
+    string,
+    { usedTpeId?: string; inSalary: number; createdTpeAmount?: number; sourceName?: string }
+  >();
+  for (const tid of uniqueIds) {
+    const preTeam = preTeamsMap.get(tid);
+    if (!preTeam) continue;
+    const outStd = movedPlayers.filter((m) => m.fromId === tid && !m.player.isTwoWay).map((m) => m.player);
+    const inStd = movedPlayers.filter((m) => m.toId === tid && !m.player.isTwoWay).map((m) => m.player);
+    const outSalary = outStd.reduce((a, p) => a + p.salary, 0);
+    const inSalary = inStd.reduce((a, p) => a + p.salary, 0);
+    const postPayroll = preTeam.payroll - outSalary + inSalary;
+
+    const normalMatch = calculateTeamMaxIncoming(preTeam, outStd, inStd, cba, true);
+    let usedTpeId: string | undefined;
+    if (inSalary > normalMatch.maxIn && inSalary > 0) {
+      const tpe = findBestTpeForAbsorption({
+        team: preTeam,
+        incomingSalary: inSalary,
+        outgoingSalary: outSalary,
+        cba,
+        currentDate: date,
+        currentSeasonStartYear: tradeSeasonStart,
+      });
+      if (tpe) usedTpeId = tpe.id;
+    }
+
+    const tpeDiff = usedTpeId ? outSalary : outSalary - inSalary;
+    const createdTpeAmount =
+      tpeDiff >= 1_000_000 && preTeam.payroll >= cba.salaryCap && postPayroll >= cba.salaryCap
+        ? tpeDiff
+        : undefined;
+    const leadOut = [...outStd].sort((a, b) => b.salary - a.salary)[0];
+    tpeUpdates.set(tid, {
+      usedTpeId,
+      inSalary,
+      createdTpeAmount,
+      sourceName: leadOut?.name ?? `${preTeam.abbr} 트레이드`,
+    });
   }
 
   // Remove outgoing players from source teams & clean starterIds
@@ -776,7 +867,6 @@ export function applyMultiTeamTrade(
   }
 
   // Add incoming players to destination teams
-  const tradeSeasonStart = Number(season.slice(0, 4)) || 2026;
   for (const mv of movedPlayers) {
     const src = teamMap.get(mv.fromId)!;
     const dst = teamMap.get(mv.toId)!;
@@ -861,11 +951,32 @@ export function applyMultiTeamTrade(
     dstBucket[pk.year] = prevDst ? `${prevDst} + ${src.abbr} ${pk.round}${protTag}` : `${src.abbr} ${pk.round}${protTag}`;
   }
 
-  // Recompute teamOvr for involved teams
-  const uniqueIds = [...new Set(proposal.teamIds)];
+  // Recompute teamOvr & apply Phase 26 TPE consumption / creation for involved teams
   for (const tid of uniqueIds) {
     const t = teamMap.get(tid);
-    if (t) t.teamOvr = computeTeamOvr(t.players);
+    if (!t) continue;
+    t.teamOvr = computeTeamOvr(t.players);
+
+    const upd = tpeUpdates.get(tid);
+    if (upd && (upd.usedTpeId || upd.createdTpeAmount)) {
+      let tpeList = getActiveTeamTpes(t, date);
+      if (upd.usedTpeId) {
+        tpeList = consumeTpeList(tpeList, upd.usedTpeId, upd.inSalary);
+      }
+      if (upd.createdTpeAmount) {
+        tpeList = [
+          ...tpeList,
+          createTradeException({
+            teamId: t.id,
+            amount: upd.createdTpeAmount,
+            createdDate: date,
+            seasonStartYear: tradeSeasonStart,
+            sourcePlayerName: upd.sourceName ?? `${t.abbr} 트레이드`,
+          }),
+        ];
+      }
+      t.tradeExceptions = tpeList;
+    }
   }
 
   const summary: LeagueTradeTeamSummary[] = uniqueIds.map((tid) => {
