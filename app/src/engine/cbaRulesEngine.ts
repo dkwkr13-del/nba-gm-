@@ -11,6 +11,7 @@
 import type {
   ActivityLog,
   CBAConfig,
+  ContractYearEntry,
   DisabledPlayerException,
   FaExceptionType,
   FreeAgent,
@@ -19,6 +20,7 @@ import type {
   PlayerAccolade,
   PlayerSeasonStats,
   PlayerTradeRestriction,
+  StretchedDeadCapEntry,
   Team,
   TeamCbaHistory,
   TenDayContractInfo,
@@ -2191,6 +2193,529 @@ export function processAiEmergencyRosterMoves(params: {
     events,
   };
 }
+
+// ============================================================================
+// 12. Phase 29 · CBA 정밀 제약 4종 (스트레치 · 트레이드 키커 · 포이즌 필 · 트레이드 현금)
+// ============================================================================
+
+/** 스트레치 프로비전 잔여 보장 연수 추정 (contractYears 우선, 없으면 contract 문자열 파싱) */
+function estimateGuaranteedRemainingSchedule(
+  player: Pick<Player, 'salary' | 'contract' | 'isExpiring' | 'isTwoWay' | 'contractYears'>,
+  seasonStartYear: number,
+  explicitSchedule?: ContractYearEntry[]
+): { years: number; totalGuaranteed: number } {
+  const sched = explicitSchedule ?? player.contractYears;
+  if (sched && sched.length > 0) {
+    const active = sched.filter(
+      (e) =>
+        e.seasonStartYear >= seasonStartYear &&
+        (e.status === 'guaranteed' || e.status === 'PO') &&
+        e.salary > 0
+    );
+    if (active.length > 0) {
+      return {
+        years: active.length,
+        totalGuaranteed: active.reduce((sum, e) => sum + e.salary, 0),
+      };
+    }
+  }
+
+  if (player.isExpiring) {
+    return { years: 1, totalGuaranteed: player.salary };
+  }
+
+  const raw = player.contract ?? '';
+  let totalYears = 1;
+  // 예: 2026-30, 2026-28 등 연도 범위
+  const spanMatch = raw.match(/(20\d{2})-(\d{2})/);
+  if (spanMatch) {
+    const endTwo = Number(spanMatch[2]);
+    const endFull = 2000 + endTwo;
+    const rem = Math.max(1, endFull - seasonStartYear);
+    totalYears = Math.min(5, rem);
+  } else {
+    const yrMatch = raw.match(/(\d)\s*yr/i);
+    if (yrMatch) {
+      totalYears = Math.max(1, Math.min(5, Number(yrMatch[1])));
+    }
+  }
+
+  // TO(팀 옵션) 포함 시 마지막 TO 연도는 보장 제외
+  const hasTo = /\bTO\b/i.test(raw);
+  const guaranteedYears = hasTo && totalYears >= 2 ? totalYears - 1 : totalYears;
+  let totalGuaranteed = 0;
+  for (let i = 0; i < guaranteedYears; i++) {
+    totalGuaranteed += Math.round(player.salary * Math.pow(1.05, i));
+  }
+  return { years: guaranteedYears, totalGuaranteed };
+}
+
+export interface StretchProvisionQuote {
+  eligible: boolean;
+  reason?: string;
+  remainingYears: number;
+  totalRemainingGuaranteed: number;
+  stretchYears: number; // (remainingYears * 2 + 1)
+  annualDeadCap: number;
+  immediateCapRelief: number;
+  startSeasonYear: number;
+  endSeasonYear: number;
+  /** NBA CBA: 스트레치 누적 연간 데드캡이 샐러리캡의 15% 초과 여부 */
+  exceeds15PctRule: boolean;
+  projectedTotalStretchedAnnual: number;
+  stretchCapLimit15Pct: number;
+}
+
+/** 구단의 특정 시즌 활성 스트레치 데드캡 총액 및 항목 조회 */
+export function getTeamStretchedDeadCapForYear(
+  team: Pick<Team, 'stretchedDeadCap'>,
+  seasonStartYear: number
+): { total: number; entries: StretchedDeadCapEntry[] } {
+  const entries = (team.stretchedDeadCap ?? []).filter(
+    (e) => seasonStartYear >= e.startSeasonYear && seasonStartYear <= e.endSeasonYear
+  );
+  const total = entries.reduce((sum, e) => sum + e.annualAmount, 0);
+  return { total, entries };
+}
+
+/**
+ * NBA CBA 스트레치 프로비전 (Stretch Provision) 견적 산출:
+ * - 잔여 보장 연봉 총액을 (잔여 보장 연수 × 2 + 1)년으로 균등 분할
+ * - 예: 잔여 2년 $40M → 5년간 매년 $8M 데드캡 (올해 즉시 캡 절감 = 현재 연봉 - 연간 데드캡)
+ * - NBA CBA 15% 룰: 구단 전체 스트레치 데드캡 연간 합계는 샐러리캡의 15%를 초과할 수 없음
+ */
+export function computeStretchProvisionQuote(params: {
+  team: Pick<Team, 'payroll' | 'deadCap' | 'stretchedDeadCap'>;
+  player: Player;
+  currentDate: string;
+  seasonStartYear: number;
+  cba: CBAConfig;
+  explicitSchedule?: ContractYearEntry[];
+}): StretchProvisionQuote {
+  const { team, player, currentDate, seasonStartYear, cba, explicitSchedule } = params;
+  const stretchCapLimit15Pct = Math.round(cba.salaryCap * 0.15);
+  const existingAnnual = getTeamStretchedDeadCapForYear(team, seasonStartYear).total;
+
+  if (player.isTwoWay || player.tenDayContract) {
+    return {
+      eligible: false,
+      reason: '투웨이 및 10일 계약은 스트레치 프로비전 대상이 아닙니다.',
+      remainingYears: 0,
+      totalRemainingGuaranteed: 0,
+      stretchYears: 0,
+      annualDeadCap: 0,
+      immediateCapRelief: 0,
+      startSeasonYear: seasonStartYear,
+      endSeasonYear: seasonStartYear,
+      exceeds15PctRule: false,
+      projectedTotalStretchedAnnual: existingAnnual,
+      stretchCapLimit15Pct,
+    };
+  }
+
+  const normalWaive = computeWaiveDeadCap(player, currentDate, seasonStartYear, cba);
+  if (normalWaive.isNonGuaranteedWaive) {
+    return {
+      eligible: false,
+      reason: '1/10 전 비보장 계약은 일반 웨이브로 즉시 캡 절감이 가능해 스트레치가 불필요합니다.',
+      remainingYears: 1,
+      totalRemainingGuaranteed: normalWaive.deadCap,
+      stretchYears: 3,
+      annualDeadCap: Math.round(normalWaive.deadCap / 3),
+      immediateCapRelief: normalWaive.capSaved,
+      startSeasonYear: seasonStartYear,
+      endSeasonYear: seasonStartYear + 2,
+      exceeds15PctRule: false,
+      projectedTotalStretchedAnnual: existingAnnual,
+      stretchCapLimit15Pct,
+    };
+  }
+
+  const { years: remainingYears, totalGuaranteed: totalRemainingGuaranteed } =
+    estimateGuaranteedRemainingSchedule(player, seasonStartYear, explicitSchedule);
+  const stretchYears = remainingYears * 2 + 1;
+  const annualDeadCap = Math.round(totalRemainingGuaranteed / stretchYears);
+  const immediateCapRelief = Math.max(0, player.salary - annualDeadCap);
+  const projectedTotalStretchedAnnual = existingAnnual + annualDeadCap;
+  const exceeds15PctRule = projectedTotalStretchedAnnual > stretchCapLimit15Pct;
+
+  if (exceeds15PctRule) {
+    return {
+      eligible: false,
+      reason: `NBA CBA 15% 룰 초과: 스트레치 연간 데드캡 합계($${(projectedTotalStretchedAnnual / 1_000_000).toFixed(2)}M)가 샐러리캡 15% 한도($${(stretchCapLimit15Pct / 1_000_000).toFixed(2)}M)를 초과합니다.`,
+      remainingYears,
+      totalRemainingGuaranteed,
+      stretchYears,
+      annualDeadCap,
+      immediateCapRelief,
+      startSeasonYear: seasonStartYear,
+      endSeasonYear: seasonStartYear + stretchYears - 1,
+      exceeds15PctRule: true,
+      projectedTotalStretchedAnnual,
+      stretchCapLimit15Pct,
+    };
+  }
+
+  return {
+    eligible: true,
+    remainingYears,
+    totalRemainingGuaranteed,
+    stretchYears,
+    annualDeadCap,
+    immediateCapRelief,
+    startSeasonYear: seasonStartYear,
+    endSeasonYear: seasonStartYear + stretchYears - 1,
+    exceeds15PctRule: false,
+    projectedTotalStretchedAnnual,
+    stretchCapLimit15Pct,
+  };
+}
+
+/** 스트레치 프로비전 방출을 구단 로스터·페이롤·다년도 데드캡에 적용 */
+export function applyStretchWaiveToTeam(params: {
+  team: Team;
+  playerId: string;
+  currentDate: string;
+  seasonStartYear: number;
+  cba: CBAConfig;
+  explicitSchedule?: ContractYearEntry[];
+}): {
+  ok: boolean;
+  team: Team;
+  quote: StretchProvisionQuote;
+  entry?: StretchedDeadCapEntry;
+  player?: Player;
+  reason?: string;
+} {
+  const { team, playerId, currentDate, seasonStartYear, cba, explicitSchedule } = params;
+  const player = team.players.find((p) => p.id === playerId);
+  if (!player) {
+    return {
+      ok: false,
+      team,
+      quote: {
+        eligible: false,
+        reason: '해당 선수를 로스터에서 찾을 수 없습니다.',
+        remainingYears: 0,
+        totalRemainingGuaranteed: 0,
+        stretchYears: 0,
+        annualDeadCap: 0,
+        immediateCapRelief: 0,
+        startSeasonYear: seasonStartYear,
+        endSeasonYear: seasonStartYear,
+        exceeds15PctRule: false,
+        projectedTotalStretchedAnnual: getTeamStretchedDeadCapForYear(team, seasonStartYear).total,
+        stretchCapLimit15Pct: Math.round(cba.salaryCap * 0.15),
+      },
+      reason: '해당 선수를 로스터에서 찾을 수 없습니다.',
+    };
+  }
+
+  const quote = computeStretchProvisionQuote({
+    team,
+    player,
+    currentDate,
+    seasonStartYear,
+    cba,
+    explicitSchedule,
+  });
+  if (!quote.eligible) {
+    return { ok: false, team, quote, player, reason: quote.reason };
+  }
+
+  const entry: StretchedDeadCapEntry = {
+    id: `stretch-${team.id}-${player.id}-${seasonStartYear}`,
+    playerId: player.id,
+    playerName: player.name,
+    waivedDate: currentDate,
+    startSeasonYear: quote.startSeasonYear,
+    endSeasonYear: quote.endSeasonYear,
+    annualAmount: quote.annualDeadCap,
+    totalRemaining: quote.totalRemainingGuaranteed,
+    stretchYears: quote.stretchYears,
+  };
+
+  const nextPlayers = team.players.filter((p) => p.id !== playerId);
+  const nextStarterIds = team.starterIds ? team.starterIds.filter((id) => id !== playerId) : undefined;
+  const nextPayroll = Math.max(0, team.payroll - player.salary + quote.annualDeadCap);
+  const nextDeadCap = team.deadCap + quote.annualDeadCap;
+  const stretchTag = `${player.name} 스트레치 ($${(quote.annualDeadCap / 1_000_000).toFixed(2)}M × ${quote.stretchYears}년)`;
+  const nextDeadNote =
+    team.deadCapNote === '없음' || !team.deadCapNote
+      ? stretchTag
+      : `${team.deadCapNote}, ${stretchTag}`;
+
+  const nextTeam: Team = {
+    ...team,
+    players: nextPlayers,
+    starterIds: nextStarterIds,
+    payroll: nextPayroll,
+    deadCap: nextDeadCap,
+    deadCapNote: nextDeadNote,
+    stretchedDeadCap: [...(team.stretchedDeadCap ?? []), entry],
+    teamOvr: computeTeamOvr(nextPlayers),
+  };
+
+  return { ok: true, team: nextTeam, quote, entry, player };
+}
+
+/** 시즌 롤오버 시 잔여 기간이 남은 스트레치 데드캡을 차기 시즌으로 이월 */
+export function carryOverStretchedDeadCapOnRollover(
+  team: Pick<Team, 'stretchedDeadCap'>,
+  nextYearStart: number
+): {
+  entries: StretchedDeadCapEntry[];
+  deadCap: number;
+  deadCapNote: string;
+} {
+  const active = (team.stretchedDeadCap ?? []).filter((e) => e.endSeasonYear >= nextYearStart);
+  if (active.length === 0) {
+    return { entries: [], deadCap: 0, deadCapNote: '없음' };
+  }
+  const deadCap = active.reduce((s, e) => s + e.annualAmount, 0);
+  const deadCapNote = active
+    .map(
+      (e) =>
+        `${e.playerName} 스트레치 ($${(e.annualAmount / 1_000_000).toFixed(2)}M · ~${e.endSeasonYear}-${String((e.endSeasonYear + 1) % 100).padStart(2, '0')})`
+    )
+    .join(', ');
+  return { entries: active, deadCap, deadCapNote };
+}
+
+// ---------- 12B. 트레이드 키커 (Trade Kicker · 최대 15% · 맥시멈 상한) ----------
+
+export interface TradeKickerInfo {
+  hasKicker: boolean;
+  kickerPct: number;
+  rawBonus: number;
+  effectiveBonus: number;
+  adjustedSalary: number;
+  maxSalaryCap: number;
+  cappedByMax: boolean;
+}
+
+/**
+ * 선수의 트레이드 키커(최대 15%) 보너스 금액 산출.
+ * - 이미 트레이드로 발동된 경우(tradeKickerTriggered === true) 중복 적용 금지
+ * - 키커 가산 후 연봉이 해당 선수의 공식 YOS 맥스 연봉을 초과하면 맥스까지만 인정 (실제 NBA CBA §3)
+ */
+export function getPlayerTradeKickerInfo(
+  player: Player,
+  cba: CBAConfig,
+  seasonStartYear = 2026
+): TradeKickerInfo {
+  if (player.isTwoWay || player.tradeKickerTriggered) {
+    return {
+      hasKicker: false,
+      kickerPct: 0,
+      rawBonus: 0,
+      effectiveBonus: 0,
+      adjustedSalary: player.salary,
+      maxSalaryCap: player.salary,
+      cappedByMax: false,
+    };
+  }
+
+  let pct = 0;
+  if (typeof player.tradeKickerPct === 'number' && player.tradeKickerPct > 0) {
+    pct = Math.min(15, player.tradeKickerPct);
+  } else {
+    const m = (player.contract ?? '').match(/\bTK\s*(\d+(?:\.\d+)?)%/i);
+    if (m) pct = Math.min(15, Number(m[1]));
+  }
+
+  if (pct <= 0) {
+    return {
+      hasKicker: false,
+      kickerPct: 0,
+      rawBonus: 0,
+      effectiveBonus: 0,
+      adjustedSalary: player.salary,
+      maxSalaryCap: player.salary,
+      cappedByMax: false,
+    };
+  }
+
+  const maxTier = evaluatePlayerMaxTier({
+    player,
+    cba,
+    currentSeasonStartYear: seasonStartYear,
+  });
+  // 현재 연봉이 이미 슈퍼맥스/구 계약 맥스라면 그 이상으로 늘어나지 않음
+  const maxSalaryCap = Math.max(player.salary, maxTier.maxSalary);
+  const rawBonus = Math.round(player.salary * (pct / 100));
+  const headroom = Math.max(0, maxSalaryCap - player.salary);
+  const effectiveBonus = Math.min(rawBonus, headroom);
+
+  return {
+    hasKicker: true,
+    kickerPct: pct,
+    rawBonus,
+    effectiveBonus,
+    adjustedSalary: player.salary + effectiveBonus,
+    maxSalaryCap,
+    cappedByMax: rawBonus > effectiveBonus,
+  };
+}
+
+// ---------- 12C. 포이즌 필 (Poison Pill Provision · 루키 연장 발신/수신 비대칭 매칭) ----------
+
+export interface PoisonPillEvaluation {
+  active: boolean;
+  outgoingMatchingSalary: number;
+  incomingMatchingSalary: number;
+  mismatchDelta: number;
+  note?: string;
+}
+
+/**
+ * NBA CBA 포이즌 필 (Poison Pill Provision):
+ * 루키 스케일 마지막 해에 연장 계약을 체결한 선수를 7월 1일 이전에 트레이드할 때,
+ * - 발신팀(Outgoing): 현재 시즌 루키 스케일 연봉 기준 매칭
+ * - 수신팀(Incoming): (현재 연봉 + 연장 계약 총액) / (1 + 연장 연수) 평균 연봉 기준 매칭
+ */
+export function getPlayerPoisonPillInfo(
+  player: Player,
+  cba: CBAConfig,
+  seasonStartYear = 2026
+): PoisonPillEvaluation {
+  if (player.isTwoWay) {
+    return {
+      active: false,
+      outgoingMatchingSalary: player.salary,
+      incomingMatchingSalary: player.salary,
+      mismatchDelta: 0,
+    };
+  }
+
+  // 1) 명시적 poisonPill 메타데이터 (인게임 루키 연장 체결 시 자동 부여)
+  if (player.poisonPill && player.poisonPill.seasonStartYear === seasonStartYear) {
+    const outSal = player.poisonPill.outgoingSalary;
+    const inSal = Math.max(outSal, player.poisonPill.incomingSalary);
+    if (inSal > outSal + 500_000) {
+      return {
+        active: true,
+        outgoingMatchingSalary: outSal,
+        incomingMatchingSalary: inSal,
+        mismatchDelta: inSal - outSal,
+        note: `포이즌 필: 발신 $${(outSal / 1_000_000).toFixed(2)}M vs 수신 매칭 $${(inSal / 1_000_000).toFixed(2)}M (${player.poisonPill.extensionYears}년 연장 평균)`,
+      };
+    }
+  }
+
+  // 2) 초기 2026-27 로스터의 2023 드래프트 1R 루키 연장 계약자 자동 판별
+  //    (4년차 루키 스케일 연봉 진행 중 + 2027년부터 대형 연장 발효 예정)
+  const rookieClassYear = seasonStartYear - 3; // 2026-27 → 2023 R1
+  const isFourthYearR1 = (player.draft ?? '').includes(`${rookieClassYear} R1`);
+  const hasExtTag = /\bext\b/i.test(player.contract ?? '');
+  if (isFourthYearR1 && hasExtTag && player.salary <= 22_000_000) {
+    const isMaxExt = /\bmax\s+ext\b/i.test(player.contract ?? '');
+    const extYearsMatch = (player.contract ?? '').match(/(\d)\s*yr[^)]*ext/i);
+    const extYears = extYearsMatch ? Math.max(3, Math.min(5, Number(extYearsMatch[1]))) : isMaxExt ? 5 : 4;
+    const maxStart = Math.round(cba.salaryCap * (player.ovr >= 90 ? 0.30 : 0.25));
+    const estExtFirstYear = isMaxExt
+      ? maxStart
+      : Math.max(
+          Math.round(player.salary * 2.2),
+          Math.min(maxStart, Math.round(cba.salaryCap * (player.ovr >= 83 ? 0.22 : player.ovr >= 78 ? 0.16 : 0.12)))
+        );
+    let extTotal = 0;
+    for (let i = 0; i < extYears; i++) {
+      extTotal += Math.round(estExtFirstYear * Math.pow(1.08, i));
+    }
+    const avgIncoming = Math.round((player.salary + extTotal) / (1 + extYears));
+    if (avgIncoming > player.salary + 1_000_000) {
+      return {
+        active: true,
+        outgoingMatchingSalary: player.salary,
+        incomingMatchingSalary: avgIncoming,
+        mismatchDelta: avgIncoming - player.salary,
+        note: `포이즌 필: 발신 $${(player.salary / 1_000_000).toFixed(2)}M vs 수신 매칭 $${(avgIncoming / 1_000_000).toFixed(2)}M (${extYears}년 루키 연장 평균)`,
+      };
+    }
+  }
+
+  return {
+    active: false,
+    outgoingMatchingSalary: player.salary,
+    incomingMatchingSalary: player.salary,
+    mismatchDelta: 0,
+  };
+}
+
+/**
+ * 선수의 트레이드 시 발신팀 매칭 연봉 / 수신팀 매칭 연봉 / 실제 페이롤 증감을 통합 산출한다.
+ * (포이즌 필 + 트레이드 키커를 동시에 정확히 반영)
+ */
+export function getPlayerTradeMatchingSalaries(
+  player: Player,
+  cba: CBAConfig,
+  seasonStartYear = 2026
+): {
+  outgoingMatching: number;
+  incomingMatching: number;
+  actualPayrollOut: number;
+  actualPayrollIn: number;
+  kicker: TradeKickerInfo;
+  poisonPill: PoisonPillEvaluation;
+} {
+  const kicker = getPlayerTradeKickerInfo(player, cba, seasonStartYear);
+  const poisonPill = getPlayerPoisonPillInfo(player, cba, seasonStartYear);
+
+  const actualPayrollOut = player.isTwoWay ? 0 : player.salary;
+  const actualPayrollIn = player.isTwoWay ? 0 : player.salary + kicker.effectiveBonus;
+  const outgoingMatching = player.isTwoWay ? 0 : poisonPill.outgoingMatchingSalary;
+  const incomingMatching = player.isTwoWay
+    ? 0
+    : poisonPill.incomingMatchingSalary + kicker.effectiveBonus;
+
+  return {
+    outgoingMatching,
+    incomingMatching,
+    actualPayrollOut,
+    actualPayrollIn,
+    kicker,
+    poisonPill,
+  };
+}
+
+// ---------- 12D. 트레이드 현금 (Cash Considerations · $8.495M 한도 · 2nd Apron 송출 금지) ----------
+
+export interface TeamTradeCashStatus {
+  limit: number;
+  sent: number;
+  received: number;
+  remainingSend: number;
+  canSendCash: boolean;
+  blockedReason?: string;
+}
+
+/** 구단의 시즌 트레이드 현금 송출 한도 및 2nd Apron 제한 상태 조회 */
+export function getTeamTradeCashStatus(
+  team: Pick<Team, 'payroll' | 'tradeCashSent' | 'tradeCashReceived'>,
+  cba: CBAConfig,
+  enforceSecondApron = true
+): TeamTradeCashStatus {
+  const limit = cba.tradeCashLimit;
+  const sent = Math.max(0, Math.round(team.tradeCashSent ?? 0));
+  const received = Math.max(0, Math.round(team.tradeCashReceived ?? 0));
+  const blockedByApron = enforceSecondApron && team.payroll >= cba.secondApron;
+  const remainingSend = blockedByApron ? 0 : Math.max(0, limit - sent);
+
+  return {
+    limit,
+    sent,
+    received,
+    remainingSend,
+    canSendCash: !blockedByApron && remainingSend > 0,
+    blockedReason: blockedByApron
+      ? '2nd Apron 초과 구단은 트레이드 현금 송출이 전면 금지됩니다 (2023 CBA)'
+      : remainingSend <= 0
+        ? `시즌 트레이드 현금 한도($${(limit / 1_000_000).toFixed(2)}M)를 모두 소진했습니다.`
+        : undefined,
+  };
+}
+
 
 
 

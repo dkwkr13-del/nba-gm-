@@ -4,10 +4,12 @@ import type {
   DraftPickSlot,
   DraftProspect,
   FreeAgent,
+  LotteryBoardEntry,
   OffseasonState,
   Player,
   PlayerProgressionChange,
   PlayerSeasonStats,
+  PlayoffState,
   PreFaDecisionMap,
   PreseasonProgressionReport,
   Team,
@@ -22,7 +24,12 @@ import {
 } from './freeAgencyEngine';
 import { computeTeamStaffSynergy } from './frontOfficeEngine';
 import { evolvePlayerArchetype } from './archetypeEngine';
-import { advanceTeamCbaHistoryOnRollover, getActiveTeamTpes, getPlayerYos } from './cbaRulesEngine';
+import {
+  advanceTeamCbaHistoryOnRollover,
+  carryOverStretchedDeadCapOnRollover,
+  getActiveTeamTpes,
+  getPlayerYos,
+} from './cbaRulesEngine';
 import { createDraftRng, hydrateDraftClassArchetypes } from './draftArchetypeEngine';
 import { getLatentHiddenArchetypes, hasHiddenArchetype, recordHiddenActivation } from './hiddenArchetypeEngine';
 import { computeDeclinedQoUfaCapHold } from './offseasonOptionHubEngine';
@@ -312,32 +319,168 @@ function applyInSeasonTradedPicks(
 }
 
 /**
- * Runs NBA-style weighted draft lottery for bottom 14 teams (1R #1..#30)
- * plus reverse regular-season record for 2nd Round (#31..#60),
+ * Runs NBA-style weighted draft lottery for the 14 non-playoff teams (10 pure non-playoff + 4 Play-In losers)
+ * plus reverse regular-season record for playoff teams (#15..#30) and 2nd Round (#31..#60),
  * resolving 2nd Apron #30 drops, 2027 actual pick protections/swaps,
  * 2028+ structured pick protections/rollovers/swaps, and legacy traded picks.
  */
-export function runDraftLottery(teams: Team[], draftYear: number, prospects: DraftProspect[]): OffseasonState {
-  const byWorst = [...teams].sort((a, b) => {
+export function runDraftLottery(
+  teams: Team[],
+  draftYear: number,
+  prospects: DraftProspect[],
+  options?: {
+    playoffs?: PlayoffState | null;
+    rng?: () => number;
+  }
+): OffseasonState {
+  const rand = options?.rng ?? Math.random;
+  const compareWorstFirst = (a: Team, b: Team): number => {
     const pctA = a.wins / Math.max(1, a.wins + a.losses);
     const pctB = b.wins / Math.max(1, b.wins + b.losses);
     if (pctA !== pctB) return pctA - pctB;
     return (a.pointsFor - a.pointsAgainst) - (b.pointsFor - b.pointsAgainst);
-  });
+  };
 
+  const byWorst = [...teams].sort(compareWorstFirst);
   const teamCount = byWorst.length;
-  const lotteryCount =
-    teamCount > 16 ? Math.min(teamCount - 16, 18) : Math.max(4, Math.floor(teamCount / 2));
-  const lotteryTeams = byWorst.slice(0, lotteryCount);
-  const playoffTeams = byWorst.slice(lotteryCount);
   const weights = [140, 140, 140, 125, 105, 90, 75, 60, 45, 30, 20, 15, 10, 5, 5, 5, 5, 5];
 
-  const remaining = lotteryTeams.map((t, idx) => ({ id: t.id, w: weights[idx] ?? 5 }));
-  const top4: string[] = [];
+  interface LotterySeedMeta {
+    team: Team;
+    source: 'non_playoff' | 'playin_loser';
+    playInExitRound?: number; // 1 = 9/10 패배 즉시 탈락, 2 = 8시드 결정전 패배 탈락
+    playInExitNote?: string;
+  }
+
+  let lotterySeedMetas: LotterySeedMeta[] = [];
+  let playoffTeams: Team[] = [];
+  const playInLotteryLogs: string[] = [];
+
+  const po = options?.playoffs ?? null;
+  const piE78 = po?.series.find((s) => s.id === 'pi-e-78');
+  const piE910 = po?.series.find((s) => s.id === 'pi-e-910');
+  const piE8th = po?.series.find((s) => s.id === 'pi-e-8th');
+  const piW78 = po?.series.find((s) => s.id === 'pi-w-78');
+  const piW910 = po?.series.find((s) => s.id === 'pi-w-910');
+  const piW8th = po?.series.find((s) => s.id === 'pi-w-8th');
+
+  const hasResolvedPlayIn = Boolean(
+    po &&
+      piE78?.winnerId &&
+      piE910?.winnerId &&
+      piE8th?.winnerId &&
+      piW78?.winnerId &&
+      piW910?.winnerId &&
+      piW8th?.winnerId &&
+      po.eastSeeds.length >= 10 &&
+      po.westSeeds.length >= 10
+  );
+
+  if (hasResolvedPlayIn && po) {
+    const teamMap = new Map(teams.map((t) => [t.id, t]));
+    const loserOf = (s: NonNullable<typeof piE910>) =>
+      s.winnerId === s.highSeedId ? s.lowSeedId : s.highSeedId;
+
+    const seedLabelOf = (teamId: string, conf: 'East' | 'West') => {
+      const arr = conf === 'East' ? po.eastSeeds : po.westSeeds;
+      const idx = arr.indexOf(teamId);
+      return idx >= 0 ? `${idx + 1}시드` : '';
+    };
+
+    const rawPlayInLosers: { id: string; exitRound: number; note: string }[] = [
+      {
+        id: loserOf(piE910!),
+        exitRound: 1,
+        note: `동부 ${seedLabelOf(loserOf(piE910!), 'East')} 플레이인 2차전 탈락`,
+      },
+      {
+        id: loserOf(piW910!),
+        exitRound: 1,
+        note: `서부 ${seedLabelOf(loserOf(piW910!), 'West')} 플레이인 2차전 탈락`,
+      },
+      {
+        id: loserOf(piE8th!),
+        exitRound: 2,
+        note: `동부 ${seedLabelOf(loserOf(piE8th!), 'East')} 8시드 결정전 탈락`,
+      },
+      {
+        id: loserOf(piW8th!),
+        exitRound: 2,
+        note: `서부 ${seedLabelOf(loserOf(piW8th!), 'West')} 8시드 결정전 탈락`,
+      },
+    ];
+
+    const playInLoserSet = new Set(rawPlayInLosers.map((x) => x.id));
+    const playoffTeamIdSet = new Set<string>([
+      ...po.eastSeeds.slice(0, 6),
+      ...po.westSeeds.slice(0, 6),
+      piE78!.winnerId!,
+      piE8th!.winnerId!,
+      piW78!.winnerId!,
+      piW8th!.winnerId!,
+    ]);
+
+    // 1) 순수 비플레이오프팀 (동·서부 11위 이하 — 30구단 기준 10팀, 32구단 기준 12팀)
+    const pureNonPlayoff = byWorst
+      .filter((t) => !playoffTeamIdSet.has(t.id) && !playInLoserSet.has(t.id))
+      .map((team): LotterySeedMeta => ({ team, source: 'non_playoff' }));
+
+    // 2) 플레이인 탈락 4팀 (§8: 정규시즌 승률 역순 → 동률 시 이른 라운드 탈락팀 우선 → 득실차)
+    const playInLosersSorted = rawPlayInLosers
+      .map((item) => {
+        const team = teamMap.get(item.id);
+        return team
+          ? ({
+              team,
+              source: 'playin_loser' as const,
+              playInExitRound: item.exitRound,
+              playInExitNote: item.note,
+            })
+          : null;
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x))
+      .sort((a, b) => {
+        const pctA = a.team.wins / Math.max(1, a.team.wins + a.team.losses);
+        const pctB = b.team.wins / Math.max(1, b.team.wins + b.team.losses);
+        if (pctA !== pctB) return pctA - pctB;
+        if ((a.playInExitRound ?? 2) !== (b.playInExitRound ?? 2)) {
+          return (a.playInExitRound ?? 2) - (b.playInExitRound ?? 2);
+        }
+        return (a.team.pointsFor - a.team.pointsAgainst) - (b.team.pointsFor - b.team.pointsAgainst);
+      });
+
+    lotterySeedMetas = [...pureNonPlayoff, ...playInLosersSorted];
+    playoffTeams = byWorst.filter((t) => playoffTeamIdSet.has(t.id));
+
+    playInLotteryLogs.push(
+      `🎰 [플레이인 로터리 편입 확정] 탈락 4구단 자동 배치: ${playInLosersSorted
+        .map((m, i) => `#${pureNonPlayoff.length + i + 1} ${m.team.abbr} (${m.team.wins}승 · ${m.playInExitNote})`)
+        .join(' · ')}`
+    );
+  } else {
+    const lotteryCount =
+      teamCount > 16 ? Math.min(teamCount - 16, 18) : Math.max(4, Math.floor(teamCount / 2));
+    lotterySeedMetas = byWorst.slice(0, lotteryCount).map((team, idx) => ({
+      team,
+      source: idx >= Math.max(0, lotteryCount - 4) ? ('playin_loser' as const) : ('non_playoff' as const),
+      playInExitNote: idx >= Math.max(0, lotteryCount - 4) ? '플레이인 구간 시드' : undefined,
+    }));
+    playoffTeams = byWorst.slice(lotteryCount);
+  }
+
+  const totalWeight = lotterySeedMetas.reduce((acc, _, idx) => acc + (weights[idx] ?? 5), 0);
+  const remaining = lotterySeedMetas.map((meta, idx) => ({
+    id: meta.team.id,
+    meta,
+    seed: idx + 1,
+    w: weights[idx] ?? 5,
+    oddsPct: Math.round(((weights[idx] ?? 5) / Math.max(1, totalWeight)) * 1000) / 10,
+  }));
+  const top4: typeof remaining = [];
 
   for (let draw = 0; draw < Math.min(4, remaining.length); draw++) {
     const sum = remaining.reduce((a, r) => a + r.w, 0);
-    let r = Math.random() * sum;
+    let r = rand() * sum;
     let chosenIdx = 0;
     for (let i = 0; i < remaining.length; i++) {
       r -= remaining[i].w;
@@ -346,11 +489,35 @@ export function runDraftLottery(teams: Team[], draftYear: number, prospects: Dra
         break;
       }
     }
-    top4.push(remaining[chosenIdx].id);
+    top4.push(remaining[chosenIdx]);
     remaining.splice(chosenIdx, 1);
   }
 
-  const order1R = [...top4, ...remaining.map((r) => r.id), ...playoffTeams.map((t) => t.id)];
+  const finalLotteryOrder = [...top4, ...remaining];
+  const lotteryBoard: LotteryBoardEntry[] = finalLotteryOrder.map((entry, idx) => ({
+    seed: entry.seed,
+    finalPick: idx + 1,
+    teamId: entry.id,
+    teamAbbr: entry.meta.team.abbr,
+    teamName: entry.meta.team.name,
+    wins: entry.meta.team.wins,
+    losses: entry.meta.team.losses,
+    oddsPct: entry.oddsPct,
+    source: entry.meta.source,
+    playInExitNote: entry.meta.playInExitNote,
+    movedUp: entry.seed - (idx + 1),
+  }));
+
+  // §8 플레이인 탈락팀 로터리 역전 이벤트 감지 (#11~#14 탈락팀이 Top 4 당첨 시)
+  const miracleHit = lotteryBoard.find((b) => b.source === 'playin_loser' && b.finalPick <= 4);
+  const playInLotteryMiracleNote = miracleHit
+    ? `⚡ ${miracleHit.teamName}(${miracleHit.teamAbbr}), ${miracleHit.oddsPct.toFixed(1)}% 확률 역전! 플레이인 탈락팀(#${miracleHit.seed})의 기적적 전체 #${miracleHit.finalPick} 당첨!`
+    : null;
+  if (playInLotteryMiracleNote) {
+    playInLotteryLogs.unshift(playInLotteryMiracleNote);
+  }
+
+  const order1R = [...finalLotteryOrder.map((r) => r.id), ...playoffTeams.map((t) => t.id)];
   const order2R = byWorst.map((t) => t.id);
 
   let pickSlots: DraftPickSlot[];
@@ -392,7 +559,7 @@ export function runDraftLottery(teams: Team[], draftYear: number, prospects: Dra
   // 레거시 단순 문자열 트레이드 호환 처리
   pickSlots = applyInSeasonTradedPicks(pickSlots, teams, draftYear, structuredHandledKeys);
 
-  const pickResolutionLogs = [...dropRes.logs, ...structRes.logs];
+  const pickResolutionLogs = [...playInLotteryLogs, ...dropRes.logs, ...structRes.logs];
 
   return {
     draftYear,
@@ -407,6 +574,8 @@ export function runDraftLottery(teams: Team[], draftYear: number, prospects: Dra
     draftTradesCount: 0,
     pickResolutionLogs,
     rolloverObligations: structRes.rolloverObligations,
+    lotteryBoard,
+    playInLotteryMiracleNote,
   };
 }
 
@@ -910,6 +1079,7 @@ export function rolloverToNextSeason(
         age: nextAge,
         yos: nextYos,
         tradeRestriction: nextTradeRestriction,
+        poisonPill: null,
         twoWayGamesPlayed: 0,
         isNonGuaranteed: undefined,
         guaranteedAmount: undefined,
@@ -959,7 +1129,11 @@ export function rolloverToNextSeason(
       if (!nextSecondRound[yr]) nextSecondRound[yr] = 'Own 2R';
     }
 
-    const newPayroll = keptPlayers.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
+    // Phase 29: 스트레치 프로비전 잔여 다년도 데드캡 이월 (차기 시즌 페이롤·캡에 실반영)
+    const stretchCarry = carryOverStretchedDeadCapOnRollover(t, nextYearStart);
+    const newPayroll =
+      keptPlayers.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0) +
+      stretchCarry.deadCap;
     return {
       ...t,
       players: keptPlayers,
@@ -973,9 +1147,12 @@ export function rolloverToNextSeason(
       tradeExceptions: getActiveTeamTpes(t, rolloverDate),
       disabledPlayerException: null,
       tenDayHistory: {},
+      stretchedDeadCap: stretchCarry.entries,
+      tradeCashSent: 0,
+      tradeCashReceived: 0,
       hardCap: null,
-      deadCap: 0,
-      deadCapNote: '없음',
+      deadCap: stretchCarry.deadCap,
+      deadCapNote: stretchCarry.deadCapNote,
       teamOvr: computeTeamOvr(keptPlayers),
       wins: 0,
       losses: 0,

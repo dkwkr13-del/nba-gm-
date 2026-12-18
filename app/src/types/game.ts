@@ -289,6 +289,28 @@ export interface TenDayContractInfo {
   gamesPlayedOnDeal: number;
 }
 
+/** Phase 29 · NBA 스트레치 프로비전 (2N+1년 다년도 분할 데드캡) */
+export interface StretchedDeadCapEntry {
+  id: string;
+  playerId: string;
+  playerName: string;
+  waivedDate: string;
+  startSeasonYear: number;
+  endSeasonYear: number;
+  annualAmount: number;
+  totalRemaining: number;
+  stretchYears: number;
+}
+
+/** Phase 29 · 루키 연장 포이즌 필(Poison Pill) 발신 vs 수신 연봉 매칭 불일치 */
+export interface PoisonPillInfo {
+  seasonStartYear: number;
+  outgoingSalary: number;
+  incomingSalary: number;
+  extensionYears: number;
+  extensionTotal: number;
+}
+
 export interface Player {
   id: string;
   name: string;
@@ -302,6 +324,12 @@ export interface Player {
   accolades?: PlayerAccolade[];
   /** 신규 FA/연장/최근 트레이드 영입에 따른 CBA 트레이드 제한 */
   tradeRestriction?: PlayerTradeRestriction;
+  /** Phase 29: 명시적 트레이드 키커 % (0..15, 미지정 시 contract 문자열 TK X% 자동 파싱) */
+  tradeKickerPct?: number;
+  /** Phase 29: 트레이드 키커 기발동 여부 (중복 발동 방지) */
+  tradeKickerTriggered?: boolean;
+  /** Phase 29: 루키 스케일 연장 포이즌 필 매칭 정보 */
+  poisonPill?: PoisonPillInfo | null;
   salary: number;
   contract: string;
   contractYears?: ContractYearEntry[];
@@ -566,6 +594,12 @@ export interface Team {
   disabledPlayerException?: DisabledPlayerException | null;
   /** Phase 27: 시즌 내 선수별 10일 계약 체결 차수 기록 (동일 선수 최대 2회 상한) */
   tenDayHistory?: Record<string, number>;
+  /** Phase 29: 스트레치 프로비전 다년도 분할 데드캡 목록 */
+  stretchedDeadCap?: StretchedDeadCapEntry[];
+  /** Phase 29: 시즌 누적 트레이드 현금 송출액 (한도 cba.tradeCashLimit · 2nd Apron 금지) */
+  tradeCashSent?: number;
+  /** Phase 29: 시즌 누적 트레이드 현금 수령액 */
+  tradeCashReceived?: number;
 }
 
 export interface CBAConfig {
@@ -771,6 +805,20 @@ export interface DraftNightTradeTickerEntry {
   isAiOnly: boolean;
 }
 
+export interface LotteryBoardEntry {
+  seed: number;
+  finalPick: number;
+  teamId: string;
+  teamAbbr: string;
+  teamName: string;
+  wins: number;
+  losses: number;
+  oddsPct: number;
+  source: 'non_playoff' | 'playin_loser';
+  playInExitNote?: string;
+  movedUp: number;
+}
+
 export interface OffseasonState {
   draftYear: number;
   stage: 'lottery' | 'draft' | 'udfa_tw' | 'free_agency' | 'ready_next_season';
@@ -788,6 +836,10 @@ export interface OffseasonState {
   rolloverObligations?: StructuredPickObligation[];
   /** Phase 28: 드래프트 당일 실시간 픽 트레이드(AI-to-AI 포함) 속보 티커 */
   draftNightTrades?: DraftNightTradeTickerEntry[];
+  /** Phase 29: 플레이인 탈락 4구단 편입 반영 공식 로터리 보드 (#1~#14) */
+  lotteryBoard?: LotteryBoardEntry[];
+  /** Phase 29: 플레이인 탈락팀(#11~#14) Top 4 역전 당첨 내러티브 알림 */
+  playInLotteryMiracleNote?: string | null;
 }
 
 export interface LeagueDataFile {
@@ -1189,10 +1241,19 @@ export interface TradePickTransfer {
   isSwap?: boolean;
 }
 
+/** Phase 29 · 트레이드 현금(Cash Considerations) 송출 항목 */
+export interface TradeCashTransfer {
+  fromTeamId: string;
+  toTeamId: string;
+  amount: number; // $ (연봉 매칭 비포함 · 시즌 한도 cba.tradeCashLimit · 2nd Apron 금지)
+}
+
 export interface MultiTeamTradeProposal {
   teamIds: string[]; // 2 or 3 distinct team IDs
   playerTransfers: TradePlayerTransfer[];
   pickTransfers: TradePickTransfer[];
+  /** Phase 29: 트레이드 현금(Cash Considerations) 송출 내역 */
+  cashTransfers?: TradeCashTransfer[];
 }
 
 export interface IncomingTradeOffer {
@@ -1212,6 +1273,8 @@ export interface LeagueTradeTeamSummary {
   teamId: string;
   receivedPlayers: string[];
   receivedPicks: string[];
+  receivedCash?: number;
+  sentCash?: number;
 }
 
 export interface LeagueTradeRecord {

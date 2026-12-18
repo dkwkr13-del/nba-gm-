@@ -156,6 +156,7 @@ import {
   validateSaveSnapshotJson,
 } from '../engine/settingsEngine';
 import {
+  applyStretchWaiveToTeam,
   canSignTenDayContract,
   computeRestOfSeasonVetMin,
   computeWaiveDeadCap,
@@ -257,6 +258,7 @@ import {
 } from '../engine/recordsEngine';
 import {
   applyExtensionSigning,
+  parsePlayerContractSchedule,
   resolvePlayerOptionDecision,
   resolveTeamOptionDecision,
 } from '../engine/contractEngine';
@@ -410,6 +412,7 @@ interface GameStore {
 
   signFreeAgent: (faId: string, salary: number, contractLabel: string, isTwoWay: boolean) => Promise<void>;
   waivePlayer: (playerId: string) => Promise<void>;
+  stretchWaivePlayer: (playerId: string) => Promise<boolean>;
   convertTwoWayToStandard: (playerId: string) => Promise<void>;
   applyForDisabledPlayerException: (injuredPlayerId: string) => Promise<boolean>;
   signFreeAgentWithDpe: (faId: string) => Promise<boolean>;
@@ -2348,6 +2351,113 @@ export const useGameStore = create<GameStore>((set, get) => ({
       },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  stretchWaivePlayer: async (playerId) => {
+    const state = get();
+    if (!state.userTeamId) return false;
+    const teamIdx = state.teams.findIndex((t) => t.id === state.userTeamId);
+    if (teamIdx < 0) return false;
+
+    const team = state.teams[teamIdx];
+    const targetPlayer = team.players.find((p) => p.id === playerId);
+    if (!targetPlayer) {
+      set({ toast: { message: '해당 선수를 로스터에서 찾을 수 없습니다.', tone: 'error' } });
+      return false;
+    }
+
+    const curStdCount = team.players.filter((p) => !p.isTwoWay).length;
+    if (!targetPlayer.isTwoWay && curStdCount <= 10) {
+      set({
+        toast: {
+          message: '최소 표준 로스터(10명) 미만으로는 스트레치 방출할 수 없습니다.',
+          tone: 'error',
+        },
+      });
+      return false;
+    }
+
+    const explicitSchedule = parsePlayerContractSchedule(targetPlayer, state.seasonStartYear, 6);
+    const res = applyStretchWaiveToTeam({
+      team,
+      playerId,
+      currentDate: state.currentDate,
+      seasonStartYear: state.seasonStartYear,
+      cba: state.cba,
+      explicitSchedule,
+    });
+
+    if (!res.ok || !res.player || !res.entry) {
+      set({
+        toast: {
+          message: res.reason ?? '스트레치 프로비전 방출 조건을 충족하지 못했습니다.',
+          tone: 'error',
+        },
+      });
+      return false;
+    }
+
+    const nextTeams = [...state.teams];
+    nextTeams[teamIdx] = res.team;
+
+    const useWaiverWire =
+      !res.player.isTwoWay && (state.gamePhase === '정규시즌' || state.gamePhase === '프리시즌');
+    let nextMarket = state.deadlineMarket;
+    let nextFreeAgents = state.freeAgents;
+
+    if (useWaiverWire) {
+      const baseMarket =
+        nextMarket ??
+        createInitialDeadlineMarketState(
+          nextTeams,
+          state.userTeamId,
+          state.season,
+          state.currentDate,
+          state.seasonStartYear
+        );
+      const waiverEntry = createWaiverEntry(team, res.player, state.currentDate, 'waived');
+      nextMarket = {
+        ...baseMarket,
+        waiverWire: [waiverEntry, ...baseMarket.waiverWire].slice(0, 40),
+      };
+    } else {
+      const returnedFA: FreeAgent = {
+        id: `fa-stretch-${Date.now()}`,
+        name: res.player.name,
+        pos: res.player.pos,
+        age: res.player.age,
+        expectedDeal: 'Vet Min',
+        askingSalary: state.cba.vetMinCapHit,
+        draft: res.player.draft,
+        note: `${team.abbr}에서 스트레치 방출됨`,
+        ovr: res.player.ovr,
+        ratings: res.player.ratings,
+      };
+      nextFreeAgents = [returnedFA, ...state.freeAgents];
+    }
+
+    const q = res.quote;
+    const log: ActivityLog = {
+      id: `log-stretch-${Date.now()}`,
+      date: state.currentDate,
+      type: 'waive',
+      message: `✂️ [스트레치 프로비전 방출] ${res.player.name} — 잔여 보장 ${formatMoney(q.totalRemainingGuaranteed)} → ${q.stretchYears}년 분할(연 ${formatMoney(q.annualDeadCap)}) · 올해 캡 ${formatMoney(q.immediateCapRelief)} 즉시 절감!`,
+    };
+
+    set({
+      teams: nextTeams,
+      freeAgents: nextFreeAgents,
+      deadlineMarket: nextMarket,
+      userTradeBlockIds: state.userTradeBlockIds.filter((id) => id !== playerId),
+      logs: [log, ...state.logs].slice(0, 200),
+      selectedPlayerId: state.selectedPlayerId === playerId ? null : state.selectedPlayerId,
+      toast: {
+        message: `✂️ ${res.player.name} 스트레치 방출 완료! (${q.stretchYears}년 × 연 ${formatMoney(q.annualDeadCap)} · 올해 ${formatMoney(q.immediateCapRelief)} 절감)`,
+        tone: 'success',
+      },
+    });
+    await get().saveToSlot(0, '자동 저장 (AUTO)');
+    return true;
   },
 
   convertTwoWayToStandard: async (playerId) => {
@@ -4722,7 +4832,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
   startDraftLottery: async () => {
     const state = get();
     const draftYear = state.seasonStartYear + 1;
-    const off = runDraftLottery(state.teams, draftYear, state.upcomingDraftClass);
+    const off = runDraftLottery(state.teams, draftYear, state.upcomingDraftClass, {
+      playoffs: state.playoffs,
+    });
 
     // Phase 25: 해소된 해당 연도 의무 정리 + 보호 발동 이월 의무 팀 데이터에 영구 반영
     const resolvedIds = state.teams.flatMap((t) =>
@@ -4749,12 +4861,25 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const userPicks = off.pickSlots
       .filter((s) => s.ownerTeamId === state.userTeamId)
       .map((s) => `${s.round}R #${s.pickNumber}`);
+    const playInLoserAbbrs = (off.lotteryBoard ?? [])
+      .filter((b) => b.source === 'playin_loser')
+      .map((b) => b.teamAbbr);
     const log: ActivityLog = {
       id: `log-lotto-${Date.now()}`,
       date: state.currentDate,
       type: 'system',
-      message: `[${draftYear} 로터리 결과] 전체 1순위: ${top1}${slot1.viaNote ? ` (${slot1.viaNote})` : ''}! 내 보유 픽: ${userPicks.join(', ') || '없음 (트레이드 업 가능)'}`,
+      message: `[${draftYear} 로터리 결과] 전체 1순위: ${top1}${slot1.viaNote ? ` (${slot1.viaNote})` : ''}!${playInLoserAbbrs.length > 0 ? ` · 플레이인 탈락 로터리 편입(#11~#14): ${playInLoserAbbrs.join(', ')}` : ''} · 내 보유 픽: ${userPicks.join(', ') || '없음 (트레이드 업 가능)'}`,
     };
+    const miracleLogs: ActivityLog[] = off.playInLotteryMiracleNote
+      ? [
+          {
+            id: `log-lotto-miracle-${Date.now()}`,
+            date: state.currentDate,
+            type: 'system',
+            message: off.playInLotteryMiracleNote,
+          },
+        ]
+      : [];
     const resolutionActivityLogs: ActivityLog[] = (off.pickResolutionLogs ?? []).map((msg, idx) => ({
       id: `log-pick-res-${draftYear}-${idx}-${Date.now()}`,
       date: state.currentDate,
@@ -4764,9 +4889,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({
       teams: nextTeams,
       offseason: off,
-      logs: [log, ...resolutionActivityLogs, ...state.logs].slice(0, 200),
+      logs: [...miracleLogs, log, ...resolutionActivityLogs, ...state.logs].slice(0, 200),
       toast: {
-        message: `${draftYear} 로터리 1순위: ${top1}! (총 60픽 · 내 보유 픽 ${userPicks.length}장)`,
+        message: off.playInLotteryMiracleNote
+          ? `${draftYear} 로터리 1순위: ${top1}! ${off.playInLotteryMiracleNote}`
+          : `${draftYear} 로터리 1순위: ${top1}! (총 60픽 · 내 보유 픽 ${userPicks.length}장)`,
         tone: 'success',
       },
     });

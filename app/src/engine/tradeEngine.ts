@@ -15,7 +15,10 @@ import {
   findBestTpeForAbsorption,
   getActiveTeamTpes,
   getActiveTradeRestriction,
+  getPlayerTradeKickerInfo,
+  getPlayerTradeMatchingSalaries,
   getPlayerYos,
+  getTeamTradeCashStatus,
 } from './cbaRulesEngine';
 import { buildTeamGmProfile, computeGmTradeModifiers } from './gmTendencyEngine';
 import {
@@ -37,7 +40,7 @@ const DEFAULT_EVAL_CBA: CBAConfig = {
   bae: 5_499_000,
   twoWaySalary: 681_484,
   vetMinCapHit: 3_634_153,
-  tradeCashLimit: 7_500_000,
+  tradeCashLimit: 8_495_000,
 };
 
 export interface TradePickItem {
@@ -53,6 +56,9 @@ export interface TeamTradeCBAStatus {
   teamAbbr: string;
   outSalary: number;
   inSalary: number;
+  /** Phase 29: 포이즌 필 가상 매칭을 제외한 실제 당해 페이롤 증감 */
+  outActualPayroll?: number;
+  inActualPayroll?: number;
   maxIn: number;
   prePayroll: number;
   postPayroll: number;
@@ -67,6 +73,12 @@ export interface TeamTradeCBAStatus {
   usedTpeLabel?: string;
   /** Phase 26: 오버캡 구단이 연봉 차액으로 신규 생성할 1년 유효 TPE 금액 */
   createdTpeAmount?: number;
+  /** Phase 29: 트레이드 현금(Cash Considerations) 송출/수령 금액 */
+  cashSent?: number;
+  cashReceived?: number;
+  /** Phase 29: 트레이드 키커 / 포이즌 필 안내 태그 */
+  tradeKickerNotes?: string[];
+  poisonPillNotes?: string[];
 }
 
 export interface MultiTeamTradeValidationResult {
@@ -220,18 +232,21 @@ export function getTeamLiveStance(team: Team, allTeams: Team[]): LiveTradeStance
 
 function calculateTeamMaxIncoming(
   team: Team,
-  outStd: Player[],
-  inStd: Player[],
+  outMatchSalaries: number[],
+  inMatchSalaries: number[],
   cba: CBAConfig,
   enforceSecondApron = true
 ): { maxIn: number; err?: string } {
-  const outSalary = outStd.reduce((a, p) => a + p.salary, 0);
-  const inSalary = inStd.reduce((a, p) => a + p.salary, 0);
+  const outSalary = outMatchSalaries.reduce((a, v) => a + v, 0);
+  const inSalary = inMatchSalaries.reduce((a, v) => a + v, 0);
 
   if (enforceSecondApron && team.payroll >= cba.secondApron) {
-    if (outStd.length >= 2) {
-      const maxSingleOut = Math.max(...outStd.map((p) => p.salary));
-      if (inStd.some((p) => p.salary > maxSingleOut) || (inStd.length === 1 && inSalary > maxSingleOut)) {
+    if (outMatchSalaries.length >= 2) {
+      const maxSingleOut = Math.max(...outMatchSalaries);
+      if (
+        inMatchSalaries.some((v) => v > maxSingleOut) ||
+        (inMatchSalaries.length === 1 && inSalary > maxSingleOut)
+      ) {
         return {
           maxIn: outSalary,
           err: `${team.abbr}: 2nd Apron 초과 팀은 2인 이상 연봉 합산(Aggregation)이 불가합니다.`,
@@ -322,6 +337,20 @@ export function validateMultiTeamTradeCBA(
     seenPicks.add(key);
   }
 
+  // Phase 29: Cash Considerations transfer structural validation
+  const cashTransfers = proposal.cashTransfers ?? [];
+  for (const ct of cashTransfers) {
+    if (ct.fromTeamId === ct.toTeamId) {
+      reasons.push('같은 팀으로 트레이드 현금을 송출할 수 없습니다.');
+    }
+    if (ct.amount <= 0) {
+      reasons.push('트레이드 현금 금액은 $0보다 커야 합니다.');
+    }
+    if (!uniqueTeamIds.includes(ct.fromTeamId) || !uniqueTeamIds.includes(ct.toTeamId)) {
+      reasons.push('트레이드 현금은 참가 구단 간에만 송수신할 수 있습니다.');
+    }
+  }
+
   // Validate each participating team
   for (const tid of uniqueTeamIds) {
     const team = teamsMap.get(tid);
@@ -335,6 +364,12 @@ export function validateMultiTeamTradeCBA(
     const inTransfers = proposal.playerTransfers.filter((t) => t.toTeamId === tid);
     const outPicks = proposal.pickTransfers.filter((t) => t.fromTeamId === tid);
     const inPicks = proposal.pickTransfers.filter((t) => t.toTeamId === tid);
+    const cashSent = cashTransfers
+      .filter((ct) => ct.fromTeamId === tid && ct.amount > 0)
+      .reduce((s, ct) => s + Math.round(ct.amount), 0);
+    const cashReceived = cashTransfers
+      .filter((ct) => ct.toTeamId === tid && ct.amount > 0)
+      .reduce((s, ct) => s + Math.round(ct.amount), 0);
 
     const outPlayers = outTransfers
       .map((t) => team.players.find((p) => p.id === t.playerId))
@@ -347,19 +382,74 @@ export function validateMultiTeamTradeCBA(
       })
       .filter((p): p is Player => Boolean(p));
 
-    const outAssetCount = outPlayers.length + outPicks.length;
-    const inAssetCount = inPlayers.length + inPicks.length;
+    const outAssetCount = outPlayers.length + outPicks.length + (cashSent > 0 ? 1 : 0);
+    const inAssetCount = inPlayers.length + inPicks.length + (cashReceived > 0 ? 1 : 0);
 
     if (outAssetCount === 0 || inAssetCount === 0) {
       teamReasons.push(`${team.abbr}: 모든 참가 팀은 최소 1개 자산을 송출하고 1개 이상 수령해야 합니다.`);
     }
 
+    // Phase 29: Cash Considerations CBA limits ($8.495M season cap + 2nd Apron send ban)
+    if (cashSent > 0) {
+      const cashStatus = getTeamTradeCashStatus(team, cba, enforceSecondApron);
+      if (enforceSecondApron && team.payroll >= cba.secondApron) {
+        teamReasons.push(
+          `${team.abbr}: 2nd Apron 초과 구단은 트레이드 현금(Cash Considerations) 송출이 전면 금지됩니다.`
+        );
+      } else if (cashSent > cashStatus.remainingSend) {
+        teamReasons.push(
+          `${team.abbr}: 시즌 트레이드 현금 송출 한도 초과 (요청 ${formatMillions(cashSent)} > 잔여 ${formatMillions(cashStatus.remainingSend)} / 한도 ${formatMillions(cashStatus.limit)})`
+        );
+      }
+    }
+
     const outStd = outPlayers.filter((p) => !p.isTwoWay);
     const inStd = inPlayers.filter((p) => !p.isTwoWay);
-    const outSalary = outStd.reduce((a, p) => a + p.salary, 0);
-    const inSalary = inStd.reduce((a, p) => a + p.salary, 0);
 
-    const match = calculateTeamMaxIncoming(team, outStd, inStd, cba, enforceSecondApron);
+    // Phase 29: Poison Pill & Trade Kicker matching vs actual payroll delta
+    const tradeKickerNotes: string[] = [];
+    const poisonPillNotes: string[] = [];
+    const outMatchSalaries: number[] = [];
+    const inMatchSalaries: number[] = [];
+    let outActualPayroll = 0;
+    let inActualPayroll = 0;
+
+    for (const p of outStd) {
+      const m = getPlayerTradeMatchingSalaries(p, cba, seasonStartYear);
+      outMatchSalaries.push(m.outgoingMatching);
+      outActualPayroll += m.actualPayrollOut;
+      if (m.poisonPill.active) {
+        poisonPillNotes.push(
+          `${p.name} 포이즌 필(발신 ${formatMillions(m.outgoingMatching)} 기준)`
+        );
+      }
+    }
+    for (const p of inStd) {
+      const m = getPlayerTradeMatchingSalaries(p, cba, seasonStartYear);
+      inMatchSalaries.push(m.incomingMatching);
+      inActualPayroll += m.actualPayrollIn;
+      if (m.kicker.hasKicker) {
+        if (m.kicker.effectiveBonus > 0) {
+          tradeKickerNotes.push(
+            `${p.name} TK ${m.kicker.kickerPct}% (+${formatMillions(m.kicker.effectiveBonus)}${m.kicker.cappedByMax ? ' · 맥스상한' : ''})`
+          );
+        } else {
+          tradeKickerNotes.push(
+            `${p.name} TK ${m.kicker.kickerPct}% (맥스 상한 도달 · 추가액 $0)`
+          );
+        }
+      }
+      if (m.poisonPill.active) {
+        poisonPillNotes.push(
+          `${p.name} 포이즌 필(수신 매칭 ${formatMillions(m.poisonPill.incomingMatchingSalary)} vs 실제 ${formatMillions(p.salary)})`
+        );
+      }
+    }
+
+    const outSalary = outMatchSalaries.reduce((a, v) => a + v, 0);
+    const inSalary = inMatchSalaries.reduce((a, v) => a + v, 0);
+
+    const match = calculateTeamMaxIncoming(team, outMatchSalaries, inMatchSalaries, cba, enforceSecondApron);
     let effectiveMaxIn = match.maxIn;
     let usedTpeId: string | undefined;
     let usedTpeAmount: number | undefined;
@@ -369,7 +459,7 @@ export function validateMultiTeamTradeCBA(
       const matchedTpe = findBestTpeForAbsorption({
         team,
         incomingSalary: inSalary,
-        outgoingSalary: outSalary,
+        outgoingSalary: outActualPayroll,
         cba,
         currentDate,
         currentSeasonStartYear: seasonStartYear,
@@ -387,11 +477,11 @@ export function validateMultiTeamTradeCBA(
 
     if (inSalary > effectiveMaxIn && inSalary > 0) {
       teamReasons.push(
-        `${team.abbr} 연봉 매칭 초과: 수령 ${formatMillions(inSalary)} > 허용 ${formatMillions(effectiveMaxIn)}`
+        `${team.abbr} 연봉 매칭 초과: 수령 매칭 ${formatMillions(inSalary)} > 허용 ${formatMillions(effectiveMaxIn)}`
       );
     }
 
-    const postPayroll = team.payroll - outSalary + inSalary;
+    const postPayroll = team.payroll - outActualPayroll + inActualPayroll;
 
     // 2023 CBA: Non-taxpayer expanded matching cannot push a team above 1st Apron (TPE는 자체 에이프런 룰로 검증 완료)
     if (
@@ -544,6 +634,8 @@ export function validateMultiTeamTradeCBA(
       teamAbbr: team.abbr,
       outSalary,
       inSalary,
+      outActualPayroll,
+      inActualPayroll,
       maxIn: effectiveMaxIn,
       prePayroll: team.payroll,
       postPayroll,
@@ -556,6 +648,10 @@ export function validateMultiTeamTradeCBA(
       usedTpeAmount,
       usedTpeLabel,
       createdTpeAmount,
+      cashSent: cashSent > 0 ? cashSent : undefined,
+      cashReceived: cashReceived > 0 ? cashReceived : undefined,
+      tradeKickerNotes: tradeKickerNotes.length > 0 ? tradeKickerNotes : undefined,
+      poisonPillNotes: poisonPillNotes.length > 0 ? poisonPillNotes : undefined,
     };
 
     reasons.push(...teamReasons);
@@ -659,6 +755,13 @@ export function evaluateMultiTeamTradeAI(
 
     const outPicks = proposal.pickTransfers.filter((t) => t.fromTeamId === tid);
     const inPicks = proposal.pickTransfers.filter((t) => t.toTeamId === tid);
+    const cashList = proposal.cashTransfers ?? [];
+    const outCash = cashList
+      .filter((ct) => ct.fromTeamId === tid && ct.amount > 0)
+      .reduce((s, ct) => s + Math.round(ct.amount), 0);
+    const inCash = cashList
+      .filter((ct) => ct.toTeamId === tid && ct.amount > 0)
+      .reduce((s, ct) => s + Math.round(ct.amount), 0);
 
     const gmMods = computeGmTradeModifiers(gmProfile, inPlayers, outPlayers);
     const tendencyNotes: string[] = [];
@@ -680,13 +783,25 @@ export function evaluateMultiTeamTradeAI(
       return Math.round(base * (0.65 + gmMods.pickMult * 0.35));
     };
 
+    const isRebuilderCash =
+      liveStance === 'Seller' || dir.includes('Rebuilder') || dir.includes('Young');
+    const cashPtsPerM = isRebuilderCash ? 14 : 9;
+    const inCashVal = inCash > 0 ? Math.round((inCash / 1_000_000) * cashPtsPerM) : 0;
+    const outCashVal = outCash > 0 ? Math.round((outCash / 1_000_000) * cashPtsPerM) : 0;
+
     let valueReceived =
       inPlayers.reduce((sum, p) => sum + adjustedPlayerVal(p, true), 0) +
-      inPicks.reduce((sum, pk) => sum + adjustedPickVal(pk), 0);
+      inPicks.reduce((sum, pk) => sum + adjustedPickVal(pk), 0) +
+      inCashVal;
 
     let valueGiven =
       outPlayers.reduce((sum, p) => sum + adjustedPlayerVal(p, false), 0) +
-      outPicks.reduce((sum, pk) => sum + adjustedPickVal(pk), 0);
+      outPicks.reduce((sum, pk) => sum + adjustedPickVal(pk), 0) +
+      outCashVal;
+
+    if (inCash > 0) {
+      tendencyNotes.push(`💵 트레이드 현금 수령 (+${formatMillions(inCash)})`);
+    }
 
     // Trade Block discount: team actively shopping a veteran values keeping them slightly less
     if (gmMods.tradeBlockDiscount > 0 && valueGiven > 0) {
@@ -811,7 +926,7 @@ export function applyMultiTeamTrade(
     }
   }
 
-  // Phase 26: 트레이드 전 각 구단별 TPE 소진·생성 판정
+  // Phase 26 + 29: 트레이드 전 각 구단별 TPE 소진·생성 판정 (포이즌 필·트레이드 키커 매칭 일관 반영)
   const uniqueIds = [...new Set(proposal.teamIds)];
   const tpeUpdates = new Map<
     string,
@@ -822,17 +937,27 @@ export function applyMultiTeamTrade(
     if (!preTeam) continue;
     const outStd = movedPlayers.filter((m) => m.fromId === tid && !m.player.isTwoWay).map((m) => m.player);
     const inStd = movedPlayers.filter((m) => m.toId === tid && !m.player.isTwoWay).map((m) => m.player);
-    const outSalary = outStd.reduce((a, p) => a + p.salary, 0);
-    const inSalary = inStd.reduce((a, p) => a + p.salary, 0);
-    const postPayroll = preTeam.payroll - outSalary + inSalary;
+    const outMatches = outStd.map((p) => getPlayerTradeMatchingSalaries(p, cba, tradeSeasonStart));
+    const inMatches = inStd.map((p) => getPlayerTradeMatchingSalaries(p, cba, tradeSeasonStart));
+    const outSalary = outMatches.reduce((a, m) => a + m.outgoingMatching, 0);
+    const inSalary = inMatches.reduce((a, m) => a + m.incomingMatching, 0);
+    const outActual = outMatches.reduce((a, m) => a + m.actualPayrollOut, 0);
+    const inActual = inMatches.reduce((a, m) => a + m.actualPayrollIn, 0);
+    const postPayroll = preTeam.payroll - outActual + inActual;
 
-    const normalMatch = calculateTeamMaxIncoming(preTeam, outStd, inStd, cba, true);
+    const normalMatch = calculateTeamMaxIncoming(
+      preTeam,
+      outMatches.map((m) => m.outgoingMatching),
+      inMatches.map((m) => m.incomingMatching),
+      cba,
+      true
+    );
     let usedTpeId: string | undefined;
     if (inSalary > normalMatch.maxIn && inSalary > 0) {
       const tpe = findBestTpeForAbsorption({
         team: preTeam,
         incomingSalary: inSalary,
-        outgoingSalary: outSalary,
+        outgoingSalary: outActual,
         cba,
         currentDate: date,
         currentSeasonStartYear: tradeSeasonStart,
@@ -866,10 +991,30 @@ export function applyMultiTeamTrade(
     }
   }
 
-  // Add incoming players to destination teams
+  // Add incoming players to destination teams (with Phase 29 Trade Kicker trigger)
   for (const mv of movedPlayers) {
     const src = teamMap.get(mv.fromId)!;
     const dst = teamMap.get(mv.toId)!;
+    // Phase 29: Trade Kicker 발동 (최대 15%, YOS 맥스 상한 준수, 1회 발동 후 중복 방지)
+    const kicker = getPlayerTradeKickerInfo(mv.player, cba, tradeSeasonStart);
+    let kickerTag = '';
+    if (kicker.hasKicker) {
+      mv.player.tradeKickerTriggered = true;
+      if (kicker.effectiveBonus > 0) {
+        mv.player.salary += kicker.effectiveBonus;
+        if (mv.player.contractYears && mv.player.contractYears.length > 0) {
+          mv.player.contractYears = mv.player.contractYears.map((cy) =>
+            cy.seasonStartYear === tradeSeasonStart
+              ? { ...cy, salary: cy.salary + kicker.effectiveBonus }
+              : cy
+          );
+        }
+        kickerTag = ` · ⚡ 트레이드 키커 +${kicker.kickerPct}% (+${formatMillions(kicker.effectiveBonus)}) 발동`;
+      } else {
+        kickerTag = ` · ⚡ TK ${kicker.kickerPct}% (맥스 상한 도달)`;
+      }
+    }
+
     // Phase 25 CBA: 트레이드 영입 선수 60일 연봉 합산 제한 부여 (단독 트레이드는 가능)
     mv.player.tradeRestriction = buildAcquiredAggregationRestriction(date);
     // 루키 계약 이후(YOS >= 4) 트레이드 시 원소속 DVPE 슈퍼맥스 자격 소멸
@@ -885,7 +1030,7 @@ export function applyMultiTeamTrade(
         date,
         teamAbbr: dst.abbr,
         type: 'trade',
-        summary: `트레이드 이적 (${src.abbr} → ${dst.abbr} · ${mv.player.contract})`,
+        summary: `트레이드 이적 (${src.abbr} → ${dst.abbr} · ${mv.player.contract}${kickerTag})`,
         annualSalary: mv.player.salary,
       },
       ...(mv.player.contractHistory ?? []),
@@ -894,6 +1039,18 @@ export function applyMultiTeamTrade(
     if (!mv.player.isTwoWay) {
       dst.payroll += mv.player.salary;
     }
+  }
+
+  // Phase 29: Apply Cash Considerations transfers (non-payroll, tracked against annual $8.495M cap)
+  const cashTransfers = proposal.cashTransfers ?? [];
+  for (const ct of cashTransfers) {
+    if (ct.amount <= 0) continue;
+    const src = teamMap.get(ct.fromTeamId);
+    const dst = teamMap.get(ct.toTeamId);
+    if (!src || !dst) continue;
+    const amt = Math.round(ct.amount);
+    src.tradeCashSent = (src.tradeCashSent ?? 0) + amt;
+    dst.tradeCashReceived = (dst.tradeCashReceived ?? 0) + amt;
   }
 
   // Transfer draft picks (including Phase 25 protected picks & swap rights)
@@ -986,7 +1143,21 @@ export function applyMultiTeamTrade(
     const recPicks = proposal.pickTransfers
       .filter((pk) => pk.toTeamId === tid)
       .map((pk) => `${formatPickTransferLabel(pk)} (from ${pk.fromTeamId})`);
-    return { teamId: tid, receivedPlayers: recPlayers, receivedPicks: recPicks };
+    const recCashTransfers = cashTransfers.filter((ct) => ct.toTeamId === tid && ct.amount > 0);
+    const receivedCash = recCashTransfers.reduce((s, ct) => s + Math.round(ct.amount), 0);
+    const sentCash = cashTransfers
+      .filter((ct) => ct.fromTeamId === tid && ct.amount > 0)
+      .reduce((s, ct) => s + Math.round(ct.amount), 0);
+    for (const ct of recCashTransfers) {
+      recPicks.push(`💵 현금 ${formatMillions(ct.amount)} (from ${ct.fromTeamId})`);
+    }
+    return {
+      teamId: tid,
+      receivedPlayers: recPlayers,
+      receivedPicks: recPicks,
+      ...(receivedCash > 0 ? { receivedCash } : {}),
+      ...(sentCash > 0 ? { sentCash } : {}),
+    };
   });
 
   // Build crisp headline highlighting top OVR player moved

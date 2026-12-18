@@ -27,7 +27,14 @@ import {
   generateTradeBlock,
   type TradeFinderResult,
 } from '../engine/aiTradeEngine';
-import { formatTradeRestrictionBadge, getActiveTeamTpes, getActiveTradeRestriction } from '../engine/cbaRulesEngine';
+import {
+  formatTradeRestrictionBadge,
+  getActiveTeamTpes,
+  getActiveTradeRestriction,
+  getPlayerPoisonPillInfo,
+  getPlayerTradeKickerInfo,
+  getTeamTradeCashStatus,
+} from '../engine/cbaRulesEngine';
 import { formatPickTransferLabel, PICK_PROTECTION_META } from '../engine/pickProtectionEngine';
 import {
   evaluateMultiTeamTradeAI,
@@ -59,8 +66,9 @@ function buildRoutesFromProposal(proposal: MultiTeamTradeProposal | null): {
   playerDest: Record<string, string>;
   pickDest: Record<string, string>;
   pickTerms: Record<string, { protection: PickProtectionType; isSwap: boolean }>;
+  cashOut: Record<string, { toTeamId: string; amount: number }>;
 } {
-  if (!proposal) return { playerDest: {}, pickDest: {}, pickTerms: {} };
+  if (!proposal) return { playerDest: {}, pickDest: {}, pickTerms: {}, cashOut: {} };
   const playerDest: Record<string, string> = {};
   for (const tr of proposal.playerTransfers) {
     playerDest[tr.playerId] = tr.toTeamId;
@@ -77,7 +85,13 @@ function buildRoutesFromProposal(proposal: MultiTeamTradeProposal | null): {
       };
     }
   }
-  return { playerDest, pickDest, pickTerms };
+  const cashOut: Record<string, { toTeamId: string; amount: number }> = {};
+  for (const ct of proposal.cashTransfers ?? []) {
+    if (ct.amount > 0) {
+      cashOut[ct.fromTeamId] = { toTeamId: ct.toTeamId, amount: ct.amount };
+    }
+  }
+  return { playerDest, pickDest, pickTerms, cashOut };
 }
 
 function buildRoutesFromDraft(draft: IncomingTradeOffer | null) {
@@ -125,10 +139,14 @@ export function TradeTab() {
   // playerDest[playerId] = destination teamId
   // pickDest["${fromTeamId}-${year}-${round}"] = destination teamId
   // pickTerms[key] = { protection, isSwap } (Phase 25 1R 픽 보호/스왑)
+  // cashOut[fromTeamId] = { toTeamId, amount } (Phase 29 트레이드 현금)
   const [playerDest, setPlayerDest] = useState<Record<string, string>>(initialRoutes.playerDest);
   const [pickDest, setPickDest] = useState<Record<string, string>>(initialRoutes.pickDest);
   const [pickTerms, setPickTerms] = useState<Record<string, { protection: PickProtectionType; isSwap: boolean }>>(
     initialRoutes.pickTerms
+  );
+  const [cashOut, setCashOut] = useState<Record<string, { toTeamId: string; amount: number }>>(
+    initialRoutes.cashOut
   );
   const [lastResponses, setLastResponses] = useState<TeamTradeAIEval[] | null>(null);
   const [aiCounterOffer, setAiCounterOffer] = useState<AiCounterOfferResult | null>(null);
@@ -150,6 +168,7 @@ export function TradeTab() {
     setPlayerDest(routes.playerDest);
     setPickDest(routes.pickDest);
     setPickTerms(routes.pickTerms);
+    setCashOut(routes.cashOut);
     setLastResponses(null);
     setAiCounterOffer(null);
   }
@@ -162,6 +181,7 @@ export function TradeTab() {
     setPlayerDest({});
     setPickDest({});
     setPickTerms({});
+    setCashOut({});
     setLastResponses(null);
     setAiCounterOffer(null);
   }
@@ -199,10 +219,11 @@ export function TradeTab() {
   const activeTeams: Team[] = tradeMode === '3team' ? [userTeam, safePartnerB, safePartnerC] : [userTeam, safePartnerB];
   const activeIdSet = new Set(activeTeams.map((t) => t.id));
 
-  // Build normalized MultiTeamTradeProposal from playerDest & pickDest
+  // Build normalized MultiTeamTradeProposal from playerDest, pickDest & cashOut
   const proposal: MultiTeamTradeProposal = (() => {
     const playerTransfers: MultiTeamTradeProposal['playerTransfers'] = [];
     const pickTransfers: MultiTeamTradeProposal['pickTransfers'] = [];
+    const cashTransfers: NonNullable<MultiTeamTradeProposal['cashTransfers']> = [];
 
     for (const srcTeam of activeTeams) {
       for (const p of srcTeam.players) {
@@ -228,12 +249,26 @@ export function TradeTab() {
           });
         }
       }
+      const cashEntry = cashOut[srcTeam.id];
+      if (
+        cashEntry &&
+        cashEntry.amount > 0 &&
+        cashEntry.toTeamId !== srcTeam.id &&
+        activeIdSet.has(cashEntry.toTeamId)
+      ) {
+        cashTransfers.push({
+          fromTeamId: srcTeam.id,
+          toTeamId: cashEntry.toTeamId,
+          amount: cashEntry.amount,
+        });
+      }
     }
 
     return {
       teamIds: activeTeams.map((t) => t.id),
       playerTransfers,
       pickTransfers,
+      ...(cashTransfers.length > 0 ? { cashTransfers } : {}),
     };
   })();
 
@@ -257,12 +292,16 @@ export function TradeTab() {
   const offseasonOpen = `${seasonStartYear + 1}-06-25`;
   const isClosed = currentDate > deadlineDate && currentDate < offseasonOpen;
 
-  const totalAssetsMoved = proposal.playerTransfers.length + proposal.pickTransfers.length;
+  const totalAssetsMoved =
+    proposal.playerTransfers.length +
+    proposal.pickTransfers.length +
+    (proposal.cashTransfers?.length ?? 0);
 
   const clearSelections = () => {
     setPlayerDest({});
     setPickDest({});
     setPickTerms({});
+    setCashOut({});
     setLastResponses(null);
     setAiCounterOffer(null);
   };
@@ -281,6 +320,7 @@ export function TradeTab() {
     setPlayerDest(routes.playerDest);
     setPickDest(routes.pickDest);
     setPickTerms(routes.pickTerms);
+    setCashOut(routes.cashOut);
     setLastResponses(null);
     setAiCounterOffer(null);
     setSubTab('machine');
@@ -353,6 +393,13 @@ export function TradeTab() {
         }
         return next;
       });
+      setCashOut((prev) => {
+        const next: Record<string, { toTeamId: string; amount: number }> = {};
+        for (const [fromId, entry] of Object.entries(prev)) {
+          if (allowed.has(fromId) && allowed.has(entry.toTeamId)) next[fromId] = entry;
+        }
+        return next;
+      });
     }
   };
 
@@ -381,6 +428,13 @@ export function TradeTab() {
       for (const [k, dst] of Object.entries(prev)) {
         const fromId = k.split('-')[0];
         if (fromId !== prevTeam.id && dst !== prevTeam.id) next[k] = dst;
+      }
+      return next;
+    });
+    setCashOut((prev) => {
+      const next: Record<string, { toTeamId: string; amount: number }> = {};
+      for (const [fromId, entry] of Object.entries(prev)) {
+        if (fromId !== prevTeam.id && entry.toTeamId !== prevTeam.id) next[fromId] = entry;
       }
       return next;
     });
@@ -416,6 +470,20 @@ export function TradeTab() {
     });
   };
 
+  const setTeamCashTransfer = (fromTeamId: string, toTeamId: string, amount: number) => {
+    setLastResponses(null);
+    setAiCounterOffer(null);
+    setCashOut((prev) => {
+      const next = { ...prev };
+      if (amount <= 0) {
+        delete next[fromTeamId];
+      } else {
+        next[fromTeamId] = { toTeamId, amount: Math.round(amount) };
+      }
+      return next;
+    });
+  };
+
   const handlePropose = async () => {
     if (!cbaCheck.valid) return;
     setLastResponses(aiEval.evaluations);
@@ -424,6 +492,7 @@ export function TradeTab() {
       setPlayerDest({});
       setPickDest({});
       setPickTerms({});
+      setCashOut({});
       setAiCounterOffer(null);
     } else {
       const counter = generateAiCounterOfferForProposal({
@@ -450,6 +519,7 @@ export function TradeTab() {
     setPlayerDest(playerId ? { [playerId]: userTeam.id } : {});
     setPickDest({});
     setPickTerms({});
+    setCashOut({});
     setLastResponses(null);
     setAiCounterOffer(null);
     setSubTab('machine');
@@ -464,6 +534,7 @@ export function TradeTab() {
         to: Team;
         players: { id: string; name: string; ovr: number; salary: number }[];
         picks: { key: string; label: string }[];
+        cash: number;
       }
     >();
 
@@ -473,7 +544,7 @@ export function TradeTab() {
       const pl = from?.players.find((p) => p.id === tr.playerId);
       if (!from || !to || !pl) continue;
       const legKey = `${from.id}->${to.id}`;
-      if (!legMap.has(legKey)) legMap.set(legKey, { from, to, players: [], picks: [] });
+      if (!legMap.has(legKey)) legMap.set(legKey, { from, to, players: [], picks: [], cash: 0 });
       legMap.get(legKey)!.players.push({ id: pl.id, name: pl.name, ovr: pl.ovr, salary: pl.salary });
     }
 
@@ -482,11 +553,20 @@ export function TradeTab() {
       const to = teamsMap.get(pk.toTeamId);
       if (!from || !to) continue;
       const legKey = `${from.id}->${to.id}`;
-      if (!legMap.has(legKey)) legMap.set(legKey, { from, to, players: [], picks: [] });
+      if (!legMap.has(legKey)) legMap.set(legKey, { from, to, players: [], picks: [], cash: 0 });
       legMap.get(legKey)!.picks.push({
         key: `${pk.fromTeamId}-${pk.year}-${pk.round}`,
         label: formatPickTransferLabel(pk),
       });
+    }
+
+    for (const ct of proposal.cashTransfers ?? []) {
+      const from = teamsMap.get(ct.fromTeamId);
+      const to = teamsMap.get(ct.toTeamId);
+      if (!from || !to || ct.amount <= 0) continue;
+      const legKey = `${from.id}->${to.id}`;
+      if (!legMap.has(legKey)) legMap.set(legKey, { from, to, players: [], picks: [], cash: 0 });
+      legMap.get(legKey)!.cash += ct.amount;
     }
 
     return [...legMap.values()];
@@ -997,7 +1077,13 @@ export function TradeTab() {
                         거래 후 페이롤: <strong className="font-mono">{formatMillions(st?.postPayroll ?? team.payroll)}</strong>
                         {team.hardCap ? ` · ${team.hardCap} AP 하드캡` : ''}
                       </div>
-                      {(activeTpes.length > 0 || st?.usedTpeLabel || (st?.createdTpeAmount ?? 0) > 0) && (
+                      {(activeTpes.length > 0 ||
+                        st?.usedTpeLabel ||
+                        (st?.createdTpeAmount ?? 0) > 0 ||
+                        (st?.cashSent ?? 0) > 0 ||
+                        (st?.cashReceived ?? 0) > 0 ||
+                        (st?.tradeKickerNotes?.length ?? 0) > 0 ||
+                        (st?.poisonPillNotes?.length ?? 0) > 0) && (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
                           {activeTpes.length > 0 && !st?.usedTpeLabel && (
                             <span className="badge badge-muted" style={{ fontSize: 10, padding: '2px 6px' }}>
@@ -1014,6 +1100,26 @@ export function TradeTab() {
                               + 신규 TPE {formatMillions(st!.createdTpeAmount!)} 생성 (1년)
                             </span>
                           )}
+                          {(st?.cashSent ?? 0) > 0 && (
+                            <span className="badge badge-amber" style={{ fontSize: 10, padding: '2px 6px' }}>
+                              💵 현금 송출 -{formatMillions(st!.cashSent!)}
+                            </span>
+                          )}
+                          {(st?.cashReceived ?? 0) > 0 && (
+                            <span className="badge badge-green" style={{ fontSize: 10, padding: '2px 6px' }}>
+                              💵 현금 수령 +{formatMillions(st!.cashReceived!)}
+                            </span>
+                          )}
+                          {st?.tradeKickerNotes?.map((note, ni) => (
+                            <span key={`tk-${ni}`} className="badge badge-amber" style={{ fontSize: 10, padding: '2px 6px' }}>
+                              ⚡ {note}
+                            </span>
+                          ))}
+                          {st?.poisonPillNotes?.map((note, ni) => (
+                            <span key={`pp-${ni}`} className="badge badge-red" style={{ fontSize: 10, padding: '2px 6px' }}>
+                              ☣️ {note}
+                            </span>
+                          ))}
                         </div>
                       )}
                     </div>
@@ -1057,6 +1163,18 @@ export function TradeTab() {
                           </button>
                         </div>
                       ))}
+                      {leg.cash > 0 && (
+                        <div className="trade-flow-chip" style={{ borderColor: 'rgba(74, 222, 128, 0.4)' }}>
+                          <span style={{ color: '#86efac' }}>💵 현금 {formatMillions(leg.cash)}</span>
+                          <button
+                            style={{ background: 'none', border: 'none', color: 'var(--text-muted)', padding: 0, display: 'inline-flex' }}
+                            onClick={() => setTeamCashTransfer(leg.from.id, leg.to.id, 0)}
+                            title="현금 제거"
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1401,6 +1519,8 @@ export function TradeTab() {
                             const isSelected = Boolean(destId && activeIdSet.has(destId));
                             const hasNtc = p.contract.toUpperCase().includes('NTC');
                             const tradeLock = getActiveTradeRestriction(p, currentDate);
+                            const tkInfo = getPlayerTradeKickerInfo(p, cba, seasonStartYear);
+                            const ppInfo = getPlayerPoisonPillInfo(p, cba, seasonStartYear);
                             return (
                               <tr
                                 key={p.id}
@@ -1418,6 +1538,24 @@ export function TradeTab() {
                                     {hasNtc && (
                                       <span className="badge badge-red" style={{ fontSize: 9, padding: '1px 4px' }}>
                                         NTC
+                                      </span>
+                                    )}
+                                    {tkInfo.hasKicker && (
+                                      <span
+                                        className="badge badge-amber"
+                                        style={{ fontSize: 9, padding: '1px 4px' }}
+                                        title={`트레이드 키커 ${tkInfo.kickerPct}% (이적 시 +${formatMillions(tkInfo.effectiveBonus)} · 맥스 상한 ${formatMillions(tkInfo.maxSalaryCap)})`}
+                                      >
+                                        ⚡ TK {tkInfo.kickerPct}%
+                                      </span>
+                                    )}
+                                    {ppInfo.active && (
+                                      <span
+                                        className="badge badge-red"
+                                        style={{ fontSize: 9, padding: '1px 4px' }}
+                                        title={ppInfo.note ?? `포이즌 필: 발신 ${formatMillions(ppInfo.outgoingMatchingSalary)} vs 수신 ${formatMillions(ppInfo.incomingMatchingSalary)}`}
+                                      >
+                                        ☣️ 포이즌 필
                                       </span>
                                     )}
                                     {p.isExpiring && (
@@ -1622,6 +1760,96 @@ export function TradeTab() {
                             })}
                           </div>
                         )}
+                      </div>
+                    );
+                  })()}
+
+                  {/* Phase 29 · 트레이드 현금 (Cash Considerations · $8.495M 한도 · 2nd Apron 송출 금지) */}
+                  {(() => {
+                    const cashSt = getTeamTradeCashStatus(team, cba, leagueSettings.enforceSecondApron);
+                    const curCash = cashOut[team.id];
+                    const activeToId =
+                      curCash && otherDestinations.some((d) => d.id === curCash.toTeamId)
+                        ? curCash.toTeamId
+                        : otherDestinations[0].id;
+                    const activeAmount = curCash?.amount ?? 0;
+                    const presets = [
+                      { label: '$0', val: 0 },
+                      { label: '$1M', val: 1_000_000 },
+                      { label: '$3M', val: 3_000_000 },
+                      { label: '$5M', val: 5_000_000 },
+                      { label: `최대(${formatMillions(cashSt.remainingSend)})`, val: cashSt.remainingSend },
+                    ];
+                    const over2ndApronBan =
+                      leagueSettings.enforceSecondApron && team.payroll >= cba.secondApron;
+                    return (
+                      <div
+                        id={`trade-cash-controls-${team.id}`}
+                        className="panel-body"
+                        style={{
+                          borderTop: '1px solid var(--border-subtle)',
+                          padding: '10px 12px',
+                          background: 'rgba(11, 18, 32, 0.55)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 6,
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: 11, fontWeight: 700, color: '#86efac' }}>
+                            💵 트레이드 현금 송출 (Cash Considerations)
+                          </span>
+                          {over2ndApronBan ? (
+                            <span className="badge badge-red" style={{ fontSize: 10 }}>
+                              ⛔ 2nd Apron 송출 금지
+                            </span>
+                          ) : (
+                            <span className="badge badge-muted font-mono" style={{ fontSize: 10 }}>
+                              잔여 {formatMillions(cashSt.remainingSend)} / {formatMillions(cashSt.limit)}
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
+                          {presets.map((pr) => {
+                            const disabled =
+                              pr.val > 0 && (over2ndApronBan || pr.val > cashSt.remainingSend);
+                            const isActive =
+                              pr.val === 0 ? activeAmount === 0 : activeAmount === pr.val && pr.val > 0;
+                            return (
+                              <button
+                                key={pr.label}
+                                id={pr.val === 3_000_000 ? `btn-cash-3m-${team.id}` : undefined}
+                                type="button"
+                                className={`btn btn-sm font-mono ${isActive ? 'btn-primary' : ''}`}
+                                style={{ fontSize: 10.5, padding: '2px 7px' }}
+                                disabled={disabled}
+                                onClick={() => setTeamCashTransfer(team.id, activeToId, pr.val)}
+                                title={
+                                  over2ndApronBan && pr.val > 0
+                                    ? '2nd Apron 초과 구단은 트레이드 현금 송출이 전면 금지됩니다.'
+                                    : undefined
+                                }
+                              >
+                                {pr.label}
+                              </button>
+                            );
+                          })}
+                          {tradeMode === '3team' && activeAmount > 0 && (
+                            <div className="dest-pill-group" style={{ marginLeft: 'auto' }}>
+                              {otherDestinations.map((dst) => (
+                                <button
+                                  key={dst.id}
+                                  type="button"
+                                  className={`dest-pill ${activeToId === dst.id ? 'active' : ''}`}
+                                  style={{ padding: '1px 6px', fontSize: 10 }}
+                                  onClick={() => setTeamCashTransfer(team.id, dst.id, activeAmount)}
+                                >
+                                  →{dst.abbr}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     );
                   })()}

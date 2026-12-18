@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   DollarSign,
+  Scissors,
   ShieldAlert,
   ShoppingBag,
   Sparkles,
@@ -14,6 +15,7 @@ import {
   TrendingUp,
   Tv,
   Users,
+  Zap,
 } from 'lucide-react';
 import {
   type FacilityKey,
@@ -24,6 +26,7 @@ import {
 import {
   canSignTenDayContract,
   canTeamUseTpe,
+  computeStretchProvisionQuote,
   computeTenDaySalary,
   computeWaiveDeadCap,
   countSecondApronSeasonsLast5,
@@ -32,14 +35,19 @@ import {
   getDaysUntilDate,
   getDpeEligibleInjuredPlayers,
   getGuaranteeDeadlineDate,
+  getPlayerPoisonPillInfo,
+  getPlayerTradeKickerInfo,
   getTeamCbaHistory,
   getTeamHardshipStatus,
+  getTeamStretchedDeadCapForYear,
+  getTeamTradeCashStatus,
   getTenDayOpenDate,
   getTenDayPlayerKey,
   getTwoWayGamesPlayed,
   isPlayerNonGuaranteed,
   TWO_WAY_REGULAR_SEASON_LIMIT,
 } from '../engine/cbaRulesEngine';
+import { parsePlayerContractSchedule } from '../engine/contractEngine';
 import { computeTeamCapSheet, createEmptyExceptionUsage } from '../engine/freeAgencyEngine';
 import { useGameStore } from '../store/gameStore';
 import { formatMillions, formatMillionsShort, formatMoney, getCapTier } from '../utils/format';
@@ -63,6 +71,7 @@ export function FinanceTab() {
     upgradeBusinessFacility,
     selectBusinessDeal,
     waivePlayer,
+    stretchWaivePlayer,
     convertTwoWayToStandard,
     applyForDisabledPlayerException,
     signFreeAgentWithDpe,
@@ -73,6 +82,7 @@ export function FinanceTab() {
 
   const [subTab, setSubTab] = useState<'multiyear' | 'business' | 'cba'>('multiyear');
   const [dealTab, setDealTab] = useState<'tv' | 'sponsor'>('tv');
+  const [stretchPlayerId, setStretchPlayerId] = useState<string>('');
 
   const team = teams.find((t) => t.id === userTeamId);
 
@@ -756,15 +766,34 @@ export function FinanceTab() {
             <div className="kpi-card">
               <div className="kpi-label">데드캡 (Dead Cap)</div>
               <div className="kpi-value font-mono">{formatMillions(team.deadCap)}</div>
-              <div className="kpi-sub">{team.deadCapNote}</div>
-            </div>
-            <div className="kpi-card">
-              <div className="kpi-label">트레이드 현금 한도 (26-27)</div>
-              <div className="kpi-value font-mono">{formatMillions(cba.tradeCashLimit)}</div>
               <div className="kpi-sub">
-                {overSecondApron ? '2nd Apron 초과로 현금 송출 불가' : '시즌 내 송출 가능'}
+                {team.deadCapNote}
+                {(team.stretchedDeadCap?.length ?? 0) > 0 && (
+                  <span className="badge badge-amber" style={{ marginLeft: 6, fontSize: 10 }}>
+                    스트레치 {team.stretchedDeadCap!.length}건
+                  </span>
+                )}
               </div>
             </div>
+            {(() => {
+              const cashSt = getTeamTradeCashStatus(team, cba, leagueSettings.enforceSecondApron);
+              return (
+                <div className="kpi-card" id="kpi-trade-cash-status">
+                  <div className="kpi-label">트레이드 현금 잔여 한도 (26-27)</div>
+                  <div
+                    className="kpi-value font-mono"
+                    style={{ color: cashSt.canSendCash ? '#4ade80' : '#fb7185' }}
+                  >
+                    {formatMillions(cashSt.remainingSend)}
+                  </div>
+                  <div className="kpi-sub">
+                    {overSecondApron && leagueSettings.enforceSecondApron
+                      ? `⛔ 2nd Apron 초과로 송출 전면 금지 (한도 ${formatMillions(cashSt.limit)})`
+                      : `사용 ${formatMillions(cashSt.sent)} / 한도 ${formatMillions(cashSt.limit)}${cashSt.received > 0 ? ` · 수령 ${formatMillions(cashSt.received)}` : ''}`}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           <div className="panel">
@@ -932,6 +961,346 @@ export function FinanceTab() {
               </table>
             </div>
           </div>
+
+          {/* Phase 29 · 스트레치 프로비전 (2N+1 분할 방출) · 트레이드 키커 · 포이즌 필 감사 센터 */}
+          {(() => {
+            const stdPlayersSorted = [...team.players]
+              .filter((p) => !p.isTwoWay)
+              .sort((a, b) => b.salary - a.salary);
+            const selectedStretchPlayer =
+              stdPlayersSorted.find((p) => p.id === stretchPlayerId) ??
+              stdPlayersSorted.find((p) => !isPlayerNonGuaranteed(p, currentDate, seasonStartYear, cba)) ??
+              stdPlayersSorted[0] ??
+              null;
+            const stretchSchedule = selectedStretchPlayer
+              ? parsePlayerContractSchedule(selectedStretchPlayer, seasonStartYear, 6)
+              : undefined;
+            const stretchQuote = selectedStretchPlayer
+              ? computeStretchProvisionQuote({
+                  team,
+                  player: selectedStretchPlayer,
+                  currentDate,
+                  seasonStartYear,
+                  cba,
+                  explicitSchedule: stretchSchedule,
+                })
+              : null;
+            const activeStretched = getTeamStretchedDeadCapForYear(team, seasonStartYear);
+            const stretchLimit15 = Math.round(cba.salaryCap * 0.15);
+            const projectedStretchTotal = stretchQuote
+              ? stretchQuote.projectedTotalStretchedAnnual
+              : activeStretched.total;
+            const stretchUsagePct = Math.min(
+              100,
+              Math.round((projectedStretchTotal / Math.max(1, stretchLimit15)) * 100)
+            );
+
+            const kickerPlayers = team.players
+              .map((p) => ({ player: p, info: getPlayerTradeKickerInfo(p, cba, seasonStartYear) }))
+              .filter((x) => x.info.hasKicker);
+            const poisonPillPlayers = team.players
+              .map((p) => ({ player: p, info: getPlayerPoisonPillInfo(p, cba, seasonStartYear) }))
+              .filter((x) => x.info.active);
+
+            return (
+              <div
+                id="cba-stretch-provision-panel"
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))',
+                  gap: 14,
+                }}
+              >
+                {/* 좌측: 스트레치 프로비전 (2N+1) 계산기 & 다년도 데드캡 실행 */}
+                <div className="panel" style={{ marginBottom: 0 }}>
+                  <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+                    <h2 className="panel-title">
+                      <Scissors size={16} color="#fdb927" />
+                      스트레치 프로비전 (Stretch Provision · 2N+1 분할 방출)
+                    </h2>
+                    <span className="badge badge-amber font-mono" style={{ fontSize: 10.5 }}>
+                      CBA 15% 한도 {formatMillions(stretchLimit15)}/년
+                    </span>
+                  </div>
+                  <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <select
+                        id="select-stretch-player"
+                        className="search-input"
+                        style={{ flex: 1, minWidth: 220 }}
+                        value={selectedStretchPlayer?.id ?? ''}
+                        onChange={(e) => setStretchPlayerId(e.target.value)}
+                      >
+                        {stdPlayersSorted.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} ({p.pos} · OVR {p.ovr} · {formatMillions(p.salary)} · {p.contract})
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        id="btn-execute-stretch-waive"
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        disabled={!selectedStretchPlayer || !stretchQuote?.eligible || stdPlayersSorted.length <= 10}
+                        onClick={async () => {
+                          if (!selectedStretchPlayer) return;
+                          const ok = await stretchWaivePlayer(selectedStretchPlayer.id);
+                          if (ok) setStretchPlayerId('');
+                        }}
+                      >
+                        <Scissors size={13} />
+                        스트레치 방출 실행
+                      </button>
+                    </div>
+
+                    {selectedStretchPlayer && stretchQuote && (
+                      <div
+                        className="settings-card"
+                        style={{
+                          padding: '10px 12px',
+                          background: '#0b1220',
+                          borderColor: stretchQuote.eligible
+                            ? 'rgba(253, 185, 39, 0.38)'
+                            : 'rgba(232, 23, 75, 0.45)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 8,
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                            gap: 8,
+                            fontSize: 11.5,
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>잔여 보장 총액</div>
+                            <strong className="font-mono" style={{ color: '#f8fafc', fontSize: 13 }}>
+                              {formatMillions(stretchQuote.totalRemainingGuaranteed)}
+                            </strong>
+                            <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                              잔여 {stretchQuote.remainingYears}년
+                            </div>
+                          </div>
+                          <div>
+                            <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>분할 기간 (2N+1)</div>
+                            <strong className="font-mono" style={{ color: '#38bdf8', fontSize: 13 }}>
+                              {stretchQuote.stretchYears}년
+                            </strong>
+                            <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                              {stretchQuote.startSeasonYear}~{stretchQuote.endSeasonYear}
+                            </div>
+                          </div>
+                          <div>
+                            <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>연간 분할 데드캡</div>
+                            <strong className="font-mono" style={{ color: '#fdb927', fontSize: 13 }}>
+                              {formatMillions(stretchQuote.annualDeadCap)}/년
+                            </strong>
+                            <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>매년 샐러리 반영</div>
+                          </div>
+                          <div>
+                            <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>올해 즉시 캡 절감</div>
+                            <strong className="font-mono" style={{ color: '#4ade80', fontSize: 13 }}>
+                              +{formatMillions(stretchQuote.immediateCapRelief)}
+                            </strong>
+                            <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>사치세·에이프런 완화</div>
+                          </div>
+                        </div>
+
+                        <div>
+                          <div
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              fontSize: 10.5,
+                              color: 'var(--text-secondary)',
+                              marginBottom: 4,
+                            }}
+                          >
+                            <span>스트레치 연간 데드캡 합계 (CBA 15% 상한 검증)</span>
+                            <span
+                              className="font-mono"
+                              style={{ color: stretchQuote.exceeds15PctRule ? '#fb7185' : '#38bdf8' }}
+                            >
+                              {formatMillions(projectedStretchTotal)} / {formatMillions(stretchLimit15)} ({stretchUsagePct}%)
+                            </span>
+                          </div>
+                          <div className="rating-bar-bg" style={{ height: 6 }}>
+                            <div
+                              className="rating-bar-fill"
+                              style={{
+                                width: `${stretchUsagePct}%`,
+                                background: stretchQuote.exceeds15PctRule ? '#e8174b' : '#fdb927',
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        {!stretchQuote.eligible && stretchQuote.reason && (
+                          <div style={{ fontSize: 11, color: '#fb7185', fontWeight: 600 }}>
+                            ⛔ {stretchQuote.reason}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 현재 구단 다년도 스트레치 데드캡 이월 현황 */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5 }}>
+                        <strong style={{ color: 'var(--text-secondary)' }}>
+                          활성 다년도 스트레치 데드캡 ({activeStretched.entries.length}건)
+                        </strong>
+                        <span className="font-mono" style={{ color: '#fdb927', fontWeight: 700 }}>
+                          연 {formatMillions(activeStretched.total)}
+                        </span>
+                      </div>
+                      {activeStretched.entries.length === 0 ? (
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                          현재 다년도 스트레치 분할 데드캡이 없습니다. 보장 계약을 스트레치 방출하면 잔여 기간(2N+1년) 동안 매년 자동 이월됩니다.
+                        </div>
+                      ) : (
+                        activeStretched.entries.map((ent) => {
+                          const remainYrs = Math.max(1, ent.endSeasonYear - seasonStartYear + 1);
+                          return (
+                            <div
+                              key={ent.id}
+                              className="settings-card"
+                              style={{
+                                padding: '8px 10px',
+                                background: 'rgba(253, 185, 39, 0.08)',
+                                borderColor: 'rgba(253, 185, 39, 0.35)',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: 8,
+                                flexWrap: 'wrap',
+                              }}
+                            >
+                              <div style={{ fontSize: 12 }}>
+                                <strong>{ent.playerName}</strong>
+                                <span className="badge badge-amber font-mono" style={{ marginLeft: 6, fontSize: 10 }}>
+                                  연 {formatMillions(ent.annualAmount)}
+                                </span>
+                                <span style={{ fontSize: 11, color: 'var(--text-secondary)', marginLeft: 6 }}>
+                                  ({ent.startSeasonYear}-{String((ent.startSeasonYear + 1) % 100).padStart(2, '0')} ~ {ent.endSeasonYear}-{String((ent.endSeasonYear + 1) % 100).padStart(2, '0')} · 잔여 {remainYrs}시즌)
+                                </span>
+                              </div>
+                              <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                                총 {formatMillions(ent.totalRemaining)} / {ent.stretchYears}년 분할
+                              </span>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 우측: 트레이드 키커(TK 최대 15%) · 포이즌 필(Poison Pill) 계약 조항 감사 */}
+                <div className="panel" style={{ marginBottom: 0 }}>
+                  <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+                    <h2 className="panel-title">
+                      <Zap size={16} color="#38bdf8" />
+                      트레이드 키커(TK) · 포이즌 필 조항 감사
+                    </h2>
+                    <div style={{ display: 'flex', gap: 5 }}>
+                      <span className="badge badge-amber" style={{ fontSize: 10.5 }}>
+                        TK {kickerPlayers.length}명
+                      </span>
+                      <span className="badge badge-red" style={{ fontSize: 10.5 }}>
+                        포이즌 필 {poisonPillPlayers.length}명
+                      </span>
+                    </div>
+                  </div>
+                  <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {kickerPlayers.length === 0 && poisonPillPlayers.length === 0 ? (
+                      <div
+                        className="settings-card"
+                        style={{ padding: '10px 12px', background: '#0b1220', fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.55 }}
+                      >
+                        현재 <strong>{team.abbr}</strong> 로스터에는 활성화된 트레이드 키커(TK) 또는 포이즌 필 조항 보유 선수가 없습니다.
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 6 }}>
+                          • <strong>트레이드 키커(최대 15%)</strong>: 이적 시 잔여 연봉에 보너스 가산(YOS 맥스 상한 준수) · 수신팀 매칭 및 페이롤에 즉시 반영<br />
+                          • <strong>포이즌 필</strong>: 루키 스케일 연장 체결 후 7월 1일 전 트레이드 시 발신팀(루키 연봉) vs 수신팀(연장 평균 연봉) 비대칭 매칭 적용
+                        </div>
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {poisonPillPlayers.map(({ player, info }) => (
+                          <div
+                            key={`pp-${player.id}`}
+                            className="settings-card"
+                            style={{
+                              padding: '9px 11px',
+                              background: 'rgba(232, 23, 75, 0.08)',
+                              borderColor: 'rgba(232, 23, 75, 0.38)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 4,
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <strong style={{ fontSize: 12.5 }}>{player.name}</strong>
+                                <span className="badge badge-red" style={{ fontSize: 10 }}>
+                                  ☣️ 포이즌 필 (7/1 해제)
+                                </span>
+                              </div>
+                              <span className="font-mono" style={{ fontSize: 11.5, color: '#fda4af' }}>
+                                발신 {formatMillions(info.outgoingMatchingSalary)} vs 수신 {formatMillions(info.incomingMatchingSalary)}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                              {info.note ?? '루키 연장 비대칭 매칭 적용 중 (7월 1일 롤오버 시 자동 해제)'}
+                            </div>
+                          </div>
+                        ))}
+
+                        {kickerPlayers.map(({ player, info }) => (
+                          <div
+                            key={`tk-${player.id}`}
+                            className="settings-card"
+                            style={{
+                              padding: '9px 11px',
+                              background: 'rgba(253, 185, 39, 0.08)',
+                              borderColor: 'rgba(253, 185, 39, 0.38)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 4,
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <strong style={{ fontSize: 12.5 }}>{player.name}</strong>
+                                <span className="badge badge-amber" style={{ fontSize: 10 }}>
+                                  ⚡ TK {info.kickerPct}%
+                                </span>
+                              </div>
+                              <span className="font-mono" style={{ fontSize: 11.5, color: '#fde68a' }}>
+                                {info.effectiveBonus > 0
+                                  ? `이적 시 +${formatMillions(info.effectiveBonus)} (→ ${formatMillions(info.adjustedSalary)})`
+                                  : `맥스 상한 도달 (+$0.00M)`}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                              계약: {player.contract} · YOS 맥스 상한 {formatMillions(info.maxSalaryCap)}
+                              {info.cappedByMax ? ' (맥스 초과분 자동 절삭)' : ''}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                      ※ 트레이드 머신에서 <strong>TK(트레이드 키커)</strong> · <strong>포이즌 필</strong> 보유 선수를 거래에 포함하면 발신/수신 비대칭 매칭과 키커 발동 연봉이 실시간 CBA 검증에 자동 반영됩니다.
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Phase 26 · CBA 심화 2탄: TPE 만료 타이머 · 1/10 비보장 마감 · 바이아웃 에이프런 · 투웨이 50G 센터 */}
           {(() => {

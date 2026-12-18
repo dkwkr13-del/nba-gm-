@@ -10,6 +10,7 @@ import type {
   Team,
 } from '../types/game';
 import { estimateFairAnnualSalary, parsePlayerContractSchedule } from './contractEngine';
+import { getTeamStretchedDeadCapForYear } from './cbaRulesEngine';
 import { buildExpiringFreeAgentMeta } from './freeAgencyEngine';
 
 export interface OffseasonCalendarStage {
@@ -291,7 +292,9 @@ export function analyzeOffseasonOptionDecisions(params: {
   const targetCba = isLiveFreeAgency ? cba : buildNextSeasonCapConfig(cba, capGrowthRatePct);
 
   let committedPlayersCount = 0;
-  let committedPayroll = 0;
+  let committedPayroll = isLiveFreeAgency
+    ? team.deadCap ?? 0
+    : getTeamStretchedDeadCapForYear(team, targetYear).total;
   const teamOptions: OptionDecisionItem[] = [];
   const playerOptions: OptionDecisionItem[] = [];
   const expiringRfas: ExpiringCapHoldItem[] = [];

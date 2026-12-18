@@ -12,6 +12,7 @@ import {
   buildExtensionTradeRestriction,
   evaluatePlayerMaxTier,
   getPlayerYos,
+  getTeamStretchedDeadCapForYear,
 } from './cbaRulesEngine';
 
 export function formatSeasonLabel(startYear: number): string {
@@ -347,7 +348,8 @@ export function buildTeamMultiYearCapSheet(
     const projectedFirstApron = Math.round(cba.firstApron * mult);
     const projectedSecondApron = Math.round(cba.secondApron * mult);
 
-    let guaranteedPayroll = idx === 0 ? team.deadCap ?? 0 : 0;
+    let guaranteedPayroll =
+      idx === 0 ? team.deadCap ?? 0 : getTeamStretchedDeadCapForYear(team, yr).total;
     let poPayroll = 0;
     let toPayroll = 0;
 
@@ -730,6 +732,12 @@ export function applyExtensionSigning(params: {
     throw new Error(`Player ${params.playerId} not found`);
   }
 
+  const elig = evaluateExtensionEligibility(
+    player,
+    nextTeam,
+    params.cba,
+    params.currentSeasonStartYear
+  );
   const evaluation = evaluateExtensionOffer(
     player,
     nextTeam,
@@ -747,6 +755,18 @@ export function applyExtensionSigning(params: {
     player.isExpiring = false;
     player.extensionSignedYear = params.currentSeasonStartYear;
     player.tradeRestriction = buildExtensionTradeRestriction(params.currentDate);
+    if (elig.kind === 'rookie_max') {
+      const avgIncoming = Math.round(
+        (player.salary + evaluation.totalValue) / (1 + params.offer.years)
+      );
+      player.poisonPill = {
+        seasonStartYear: params.currentSeasonStartYear,
+        outgoingSalary: player.salary,
+        incomingSalary: Math.max(player.salary, avgIncoming),
+        extensionYears: params.offer.years,
+        extensionTotal: evaluation.totalValue,
+      };
+    }
     player.morale = Math.min(100, (player.morale ?? 78) + 12);
     if (player.roleSatisfaction === 'unhappy' || player.roleSatisfaction === 'trade_request') {
       player.roleSatisfaction = 'happy';

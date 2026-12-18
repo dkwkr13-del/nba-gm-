@@ -591,6 +591,149 @@ export function OffseasonTab() {
               )}
             </div>
           ) : offseason.stage === 'draft' && activeSlot ? (
+            <>
+              {/* Phase 29 · 플레이인 탈락 4구단 자동 편입 드래프트 로터리 공식 보드 (룰_드래프트 §8) */}
+              {offseason.lotteryBoard && offseason.lotteryBoard.length > 0 && (
+                <div
+                  id="draft-lottery-board"
+                  style={{
+                    padding: 12,
+                    borderRadius: 'var(--radius-md)',
+                    background: 'rgba(11, 18, 32, 0.92)',
+                    border: '1px solid rgba(56, 189, 248, 0.35)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <Dices size={15} color="#fdb927" />
+                      <strong style={{ fontSize: 13.5, color: '#f8fafc' }}>
+                        {offseason.draftYear} NBA 드래프트 로터리 공식 추첨 보드 (14구단)
+                      </strong>
+                      <span className="badge badge-muted" style={{ fontSize: 10.5 }}>
+                        #1~#10 비플레이오프 10구단
+                      </span>
+                      <span className="badge badge-sky" style={{ fontSize: 10.5 }}>
+                        ⚡ #11~#14 플레이인 탈락 4구단 자동 편입
+                      </span>
+                    </div>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      플레이인 승자·상위 6시드(16구단)는 #15~#30 고정 (로터리 제외)
+                    </span>
+                  </div>
+
+                  {offseason.playInLotteryMiracleNote && (
+                    <div
+                      id="playin-lottery-miracle-banner"
+                      style={{
+                        padding: '8px 12px',
+                        borderRadius: 'var(--radius-sm)',
+                        background: 'linear-gradient(90deg, rgba(253,185,39,0.2), rgba(232,23,75,0.18))',
+                        border: '1px solid rgba(253, 185, 39, 0.55)',
+                        fontSize: 12,
+                        fontWeight: 700,
+                        color: '#fde68a',
+                      }}
+                    >
+                      {offseason.playInLotteryMiracleNote}
+                    </div>
+                  )}
+
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fill, minmax(185px, 1fr))',
+                      gap: 7,
+                    }}
+                  >
+                    {offseason.lotteryBoard.map((entry) => {
+                      const isPlayIn = entry.source === 'playin_loser';
+                      const isUser = entry.teamId === userTeamId;
+                      const jump = entry.movedUp;
+                      return (
+                        <div
+                          key={entry.teamId}
+                          style={{
+                            padding: '7px 9px',
+                            borderRadius: 8,
+                            background: isPlayIn
+                              ? 'rgba(56, 189, 248, 0.1)'
+                              : isUser
+                                ? 'rgba(232, 23, 75, 0.14)'
+                                : 'rgba(17, 24, 39, 0.85)',
+                            border: `1px solid ${
+                              isUser
+                                ? 'rgba(232, 23, 75, 0.55)'
+                                : isPlayIn
+                                  ? 'rgba(56, 189, 248, 0.42)'
+                                  : 'var(--border-subtle)'
+                            }`,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 4,
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                              <span
+                                className={`badge font-mono ${
+                                  entry.finalPick <= 4 ? 'badge-amber' : isPlayIn ? 'badge-sky' : 'badge-muted'
+                                }`}
+                                style={{ fontSize: 10.5, padding: '1px 6px' }}
+                              >
+                                최종 #{entry.finalPick}
+                              </span>
+                              <strong style={{ fontSize: 12.5, color: '#f8fafc' }}>{entry.teamAbbr}</strong>
+                            </div>
+                            <span
+                              className="font-mono"
+                              style={{
+                                fontSize: 10.5,
+                                fontWeight: 700,
+                                color: jump > 0 ? '#4ade80' : jump < 0 ? '#fb7185' : 'var(--text-muted)',
+                              }}
+                            >
+                              {jump > 0 ? `▲ +${jump}` : jump < 0 ? `▼ ${jump}` : '— 유지'}
+                            </span>
+                          </div>
+                          <div
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              fontSize: 10.5,
+                              color: 'var(--text-secondary)',
+                            }}
+                          >
+                            <span className="font-mono">
+                              시드 #{entry.seed} · {entry.wins}-{entry.losses}
+                            </span>
+                            <span className="font-mono" style={{ color: '#fdb927' }}>
+                              1R {entry.oddsPct.toFixed(1)}%
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 10, color: isPlayIn ? '#7dd3fc' : 'var(--text-muted)' }}>
+                            {isPlayIn
+                              ? `⚡ ${entry.playInExitNote ?? '플레이인 탈락 편입'}`
+                              : '비플레이오프 로터리'}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
             <div
               style={{
                 padding: 14,
@@ -934,6 +1077,7 @@ export function OffseasonTab() {
                 </div>
               )}
             </div>
+            </>
           ) : offseason.stage === 'udfa_tw' ? (
             <div
               style={{
