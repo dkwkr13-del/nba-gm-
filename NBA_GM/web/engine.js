@@ -132,7 +132,20 @@ let G = null;
 const nextId = () => ++G.nid;
 const FV = o => { o = clamp(o, 70, 99); return interp(P.FV.map(([a, v]) => [a, Math.log(v)]), o) && Math.exp(interp(P.FV.map(([a, v]) => [a, Math.log(v)]), o)); };
 const ageCoef = a => a <= 24 ? 1.10 : a <= 27 ? 1.05 : a <= 30 ? 1.0 : a <= 33 ? .92 : a <= 36 ? .82 : .7;
-const price = (y) => Math.pow(P.GROW, y);          // 시즌 인덱스 y의 물가 (0 = 2026-27)
+/* 샐러리캡 변동(2026-12-18): 예전엔 해마다 똑같이 7%. 실제 캡은 해마다 다르다 — 2017-18 +5.3% · 18-19 +2.8% · 19-20 +7.1% · 20-21 0%(코로나) · 21-22 +3.0% ·
+   22-23 +10.0% · 23-24 +10.0% · 24-25 +3.4%... 실제 순서: 99.093→101.869→109.140→109.140→112.414→123.655→136.021→140.588→154.647→164.961($M). 2023 CBA는 한 해 인상을 10%로 묶고(스무딩),
+   새 중계권 계약(2025-26~) 아래 리그 전망은 해마다 7% 안팎. → 인상률 = 7% + N(0, 2%), 2~10%로 자른다(리그 시드 해시, 주 난수 미사용, 평균 7%라 장기 물가 그대로. 2~10% 자르기로 깎이는 몫 +0.06%p 보정). 이 규칙 전에 만든 저장(G.capV 없음)은 예전처럼 해마다 7%.
+   사치세·에이프런·최고·최저 연봉·MLE·루키 스케일(2023 CBA: 캡 인상률만큼 함께 오름)은 모두 이 물가를 곱해 따라간다. */
+const CAPG_SD = .02, CAPG_MIN = .02, CAPG_MAX = .10;
+let PRICE_C = { k: null, a: [1] };
+const capGrowth = y => !G || !G.capV ? P.GROW - 1 : clamp(P.GROW - 1 + .0006 + CAPG_SD * (typeof nrmH === 'function' ? nrmH('capg', hsalt(), y) : 0), CAPG_MIN, CAPG_MAX);   // 시즌 y-1 → y 인상률 (y ≥ 1)
+const price = (y) => {          // 시즌 인덱스 y의 물가 (0 = 2026-27). 소수 시즌은 남은 몫을 기대 인상률로
+  if (!(y > 0)) return Math.pow(P.GROW, y); const k = hsalt() + (G && G.capV ? ':v' : ''); if (PRICE_C.k !== k) PRICE_C = { k, a: [1] }; const a = PRICE_C.a, n = Math.floor(y);
+  while (a.length <= n) a.push(a[a.length - 1] * (1 + capGrowth(a.length))); return n === y ? a[n] : a[n] * Math.pow(P.GROW, y - n); };
+function capNews() {   /* 7월 모라토리엄 무렵 새 시즌 캡 확정 발표(실제는 7월 초). G.year가 막 오른 시점에 부른다 */
+  if (!G || !(G.year > 0)) return; const g = price(G.year) / price(G.year - 1) - 1, pc = (g * 100).toFixed(1);
+  say(`💵 ${seasonLabel()} 샐러리캡 확정: ${mon(capNow())} (전 시즌 대비 +${pc}%). 사치세·에이프런·최고·최저 연봉·예외 금액과 신인 루키 스케일도 같은 비율로 오릅니다`, 'news');
+}
 const capNow = () => P.CAP * price(G.year);
 /* ── 최저 연봉 (2026-27 경력별 표 × 물가, Hoops Rumors·Yardbarker 2026-27 최저 연봉) ──
    경력 3년 이상이 1년 최저 계약이면 캡·페이롤에는 2년차 최저($2.449M)만 잡히고 차액은 리그가 보전(구단 실부담도 같음). 2년 계약은 표 금액 그대로 */
@@ -358,9 +371,9 @@ function grow(p, rb = 0, mrb = 0) {
     p.est = p.ovr + .6 * e0 + .8 * gauss(0, sdE); }
   if (typeof stfAfterGrow === 'function') stfAfterGrow(p);
 }
-function value(p, t = 0, ovr = null) { const o = ovr == null ? p.ovr : ovr; const v = o >= 70 ? FV(o) : FV(70) * .6; return v * Math.pow(P.GROW, t) * Math.pow(p.avail, .9); }
+function value(p, t = 0, ovr = null) { const o = ovr == null ? p.ovr : ovr; const v = o >= 70 ? FV(o) : FV(70) * .6; return v * price(t) * Math.pow(p.avail, .9); }
 function label(p, t = G.year) {
-  if (!(p.sal > 0)) return null; const d = value(p, t) - p.sal, cap = P.CAP * Math.pow(P.GROW, t);
+  if (!(p.sal > 0)) return null; const d = value(p, t) - p.sal, cap = P.CAP * price(t);
   if (d >= Math.max(.25 * p.sal, .01 * cap)) return '혜자';
   if (p.years >= 2 && d <= -Math.max(.40 * p.sal, .03 * cap)) return '독약';
   if (d <= -Math.max(.15 * p.sal, .01 * cap)) return '악성';
@@ -396,7 +409,7 @@ function r2Contract(p, y0) { p.sched = Array(p.years).fill(p.sal); p.opt = p.yea
    실제 트레이드 시장에서 슈퍼스타는 연봉보다 훨씬 비싸다(승리 기여 ≈ 1승 $3.5~4M: 올NBA 3팀 ~12승 ≈ $48M, MVP급 ~22승 ≈ $85M).
    86 이하는 FV 그대로, 그 위만 승리 기여 기준으로 편다. 적용 전 측정: 조키치·타운스·카와이를 주전 2명 + 1라운드 1장에 내줬다(working notes). */
 const TVW = [[86, 41], [88, 52], [90, 60], [93, 72], [96, 86], [99, 100]];
-const tvWorth = (p, t, o) => { if (o < 86) return value(p, t, o); const c = Math.min(o, 99); return Math.exp(interp(TVW.map(([a, v]) => [a, Math.log(v)]), c)) * Math.pow(P.GROW, t) * Math.pow(p.avail, .9); };
+const tvWorth = (p, t, o) => { if (o < 86) return value(p, t, o); const c = Math.min(o, 99); return Math.exp(interp(TVW.map(([a, v]) => [a, Math.log(v)]), c)) * price(t) * Math.pow(p.avail, .9); };
 function tradeValue(p, t = G.year) {
   let tv = 0, o = p.ovr;
   /* 나이 곡선: 25세 이하 +1.5(성장 몫은 아래 정점 가산과 함께), 26세부터는 계약 산정과 같은 기대 변화(driftExp — 30세 −0.5 · 33세 −1.3 · 35세 −2.3). 예전 30세부터 일률 −2는 30대 초반 스타 장기 계약을 크게 깎았다 */
@@ -667,12 +680,12 @@ function summarySeason() {
 }
 function newLeague(seed, user) {
   RNG.s = seed >>> 0 || 1;
-  G = { v: 1, lseed: seed >>> 0, nid: 0, year: 0, user: null, teams: {}, fa: [], pending: [], retired: [], news: [], champs: [], wins: {}, coachNew: [], draft: null, drafted: [], scout: null, mleUsed: false,
+  G = { v: 1, lseed: seed >>> 0, capV: 1, nid: 0, year: 0, user: null, teams: {}, fa: [], pending: [], retired: [], news: [], champs: [], wins: {}, coachNew: [], draft: null, drafted: [], scout: null, mleUsed: false,
     inbox: [], iid: 0, metrics: { owner: 55, fan: 55, media: 50 }, easy: true, hist: [], phase: 'pre', t: 0, S: null, po: null, goal: null, autoCut: [], flags: {}, userLog: [], over: false };
   for (let t = 0; t < 30; t++) { G.teams[t] = []; for (let i = 0; i < 15; i++) { const p = makeFiller(t, uni(66, 80)); p.age = Math.floor(uni(21, 32)); p.peak = p.ovr; p.sal = marketOffer(p, 0).sal; p.years = 1 + Math.floor(rnd() * 4); G.teams[t].push(p); } assignRoles(t); }
   for (let i = 0; i < 15; i++) summarySeason();
   // 시계 리셋: 지금을 2026-27(인덱스 0)로
-  const n = G.year, D = Math.pow(P.GROW, n); const ap = allPlayers().concat(G.fa, G.pending, G.tw ? Object.values(G.tw).flat() : []);
+  const n = G.year, D = price(n); const ap = allPlayers().concat(G.fa, G.pending, G.tw ? Object.values(G.tw).flat() : []);
   for (const p of ap) { p.sal /= D; if (p.sched) p.sched = p.sched.map(x => x / D); p.draftYear -= n; p.hist = []; if (p.ext) p.ext = null; }
   G.year = 0; G.news = []; G.drafted = []; G.draft = null; G.retired = []; G.lotHist = null;
   for (const t in G.teams) assignRoles(+t);

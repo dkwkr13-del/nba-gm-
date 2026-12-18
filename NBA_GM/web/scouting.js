@@ -54,7 +54,7 @@ function scoutApply(cls, m) {
     const ps = typeof pstObs === 'function' ? pstObs(p) : null; if (ps) { sN += ps.est / ps.sdN ** 2; wN += 1 / ps.sdN ** 2; }   // 공개 경기 기록(pstat.js): 현재 기량만. 공개 정보라 보고서 엇갈림(V) 계산에는 넣지 않는다
     p.est = sN / wN; p.estCeil = sC / wC; p.sdN = 1 / Math.sqrt(wN); p.sdC = 1 / Math.sqrt(wC);
     if (V.length >= 2) {   // 보고서끼리 엇갈리면 종합 범위도 넓힌다 (가중 분산)
-      const dN = Math.sqrt(V.reduce((a, v) => a + (v.est - p.est) ** 2 / v.sdN ** 2, 0) / V.reduce((a, v) => a + 1 / v.sdN ** 2, 0)), VC = V.filter(v => !v.wk), dC = VC.length >= 2 ? Math.sqrt(VC.reduce((a, v) => a + (v.ceil - p.estCeil) ** 2 / v.sdC ** 2, 0) / VC.reduce((a, v) => a + 1 / v.sdC ** 2, 0)) : 0;   // 워크아웃은 상한 엇갈림 계산에서 뺀다(드릴은 상한을 거의 말하지 않음)
+      const dN = Math.sqrt(V.reduce((a, v) => a + (v.est - p.est) ** 2 / v.sdN ** 2, 0) / V.reduce((a, v) => a + 1 / v.sdN ** 2, 0)), VC = V.filter(v => !v.wk), wVC = VC.reduce((a, v) => a + 1 / v.sdC ** 2, 0), cC = VC.reduce((a, v) => a + v.ceil / v.sdC ** 2, 0) / (wVC || 1), dC = VC.length >= 2 ? Math.sqrt(VC.reduce((a, v) => a + (v.ceil - cC) ** 2 / v.sdC ** 2, 0) / wVC) : 0;   // 워크아웃은 상한 엇갈림 계산에서 뺀다(드릴은 상한을 거의 말하지 않음). 중심도 스카우트 보고서끼리의 평균이라, 워크아웃 한 건이 엇갈림을 키우지 않는다
       p.sdN = Math.max(p.sdN, dN); p.sdC = Math.max(p.sdC, dC); }
     p.m = p.sdN / (p.sig * .6); }
 }
